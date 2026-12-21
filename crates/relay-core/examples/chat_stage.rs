@@ -456,11 +456,11 @@ fn host(root: &Path, args: &[String]) {
                 head: if state == "MERGED" { merged_head.clone() } else { String::new() }, merged_at: String::new(),
             };
             let found = match branches.get(branch).copied() {
-                Some("open") => relay_core::chat_pr::Found { prs: vec![pr(41, "OPEN", false)], on_github: true },
-                Some("conflicts") => relay_core::chat_pr::Found { prs: vec![pr(42, "OPEN", true)], on_github: true },
-                Some("merged") => relay_core::chat_pr::Found { prs: vec![pr(38, "MERGED", false)], on_github: false },
-                Some("closed") => relay_core::chat_pr::Found { prs: vec![pr(35, "CLOSED", false)], on_github: true },
-                Some("deleted") => relay_core::chat_pr::Found { prs: vec![pr(33, "CLOSED", false)], on_github: false },
+                Some("open") => relay_core::chat_pr::Found { prs: vec![pr(41, "OPEN", false)], on_github: true, tip: None },
+                Some("conflicts") => relay_core::chat_pr::Found { prs: vec![pr(42, "OPEN", true)], on_github: true, tip: None },
+                Some("merged") => relay_core::chat_pr::Found { prs: vec![pr(38, "MERGED", false)], on_github: false, tip: None },
+                Some("closed") => relay_core::chat_pr::Found { prs: vec![pr(35, "CLOSED", false)], on_github: true, tip: None },
+                Some("deleted") => relay_core::chat_pr::Found { prs: vec![pr(33, "CLOSED", false)], on_github: false, tip: None },
                 _ => relay_core::chat_pr::Found::default(),
             };
             (branch.clone(), found)

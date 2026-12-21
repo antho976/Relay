@@ -450,7 +450,7 @@ fn repos(app: &mut App) {
 }
 
 /// The models New agent offers, as `claude --model` takes them; None is Claude Code's own default.
-pub const MODELS: [(Option<&str>, &str); 4] = [(None, "Auto"), (Some("opus"), "Opus"), (Some("sonnet"), "Sonnet"), (Some("haiku"), "Haiku")];
+pub const MODELS: [(Option<&str>, &str); 5] = [(None, "Auto"), (Some("fable"), "Fable"), (Some("opus"), "Opus"), (Some("sonnet"), "Sonnet"), (Some("haiku"), "Haiku")];
 /// The efforts, as `claude --effort` takes them.
 pub const EFFORTS: [(Option<&str>, &str); 6] = [(None, "Auto"), (Some("low"), "Low"), (Some("medium"), "Med"), (Some("high"), "High"), (Some("xhigh"), "Extra"), (Some("max"), "Max")];
 

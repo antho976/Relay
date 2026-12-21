@@ -292,6 +292,21 @@ fn changed(ctx: &mut Ctx, id: Id) -> Result<Ask, BusError> {
     Ok(ask)
 }
 
+/// The open questions of `session`, taken back with it: it closed.
+pub(crate) fn withdraw_all(ctx: &mut Ctx, session: Id) -> Result<(), BusError> {
+    let open: Vec<Id> = {
+        let mut stmt = ctx.tx().prepare_cached("SELECT id FROM asks WHERE session_id=?1 AND state='open'").bus()?;
+        let ids = stmt.query_map([session], |r| r.get(0)).bus()?.collect::<rusqlite::Result<_>>().bus()?;
+        ids
+    };
+    for id in open {
+        ctx.tx().execute("UPDATE asks SET state='withdrawn', answered_at=?1 WHERE id=?2", params![ctx.now, id]).bus()?;
+        changed(ctx, id)?;
+        read_notice(ctx, id)?;
+    }
+    Ok(())
+}
+
 /// Its notification has done its work.
 fn read_notice(ctx: &mut Ctx, id: Id) -> Result<(), BusError> {
     let read = ctx.tx().execute(

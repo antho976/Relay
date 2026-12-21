@@ -67,6 +67,30 @@ pub fn own_session(cmd: &mut Command) {
     }
 }
 
+/// Take in the ended processes left to this one as their reaper (`peer::become_subreaper`), or each
+/// stays a dead entry for as long as this process runs. `own` is the one child something here
+/// waits for, which is its waiter's to take. For a process with that one child, `relay turn`; the
+/// engine, which has many, has a reaper of its own (`peer::spawn_orphan_reaper`).
+pub fn bury(own: Option<u32>) {
+    loop {
+        // SAFETY: `info` is plain data the call fills in; WNOWAIT leaves the child to be taken.
+        let ended = unsafe {
+            let mut info: libc::siginfo_t = std::mem::zeroed();
+            if libc::waitid(libc::P_ALL, 0, &mut info, libc::WEXITED | libc::WNOHANG | libc::WNOWAIT) != 0 {
+                return;
+            }
+            info.si_pid()
+        };
+        if ended <= 0 || u32::try_from(ended).ok() == own {
+            return;
+        }
+        // SAFETY: takes one child already seen to have ended.
+        unsafe {
+            libc::waitpid(ended, std::ptr::null_mut(), libc::WNOHANG);
+        }
+    }
+}
+
 /// Run `cmd` to completion, or kill it once `timeout` elapses.
 ///
 /// Returns `Ok(None)` when the child outlived the deadline. `stdin` is closed, and one wait is

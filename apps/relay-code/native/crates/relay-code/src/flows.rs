@@ -445,15 +445,15 @@ fn new_agent_remembers_the_model_and_effort_last_chosen() {
     a.st.newagent.open = true;
     frames(&mut a, &mut clock, 5);
     let s = new_agent_sheet();
-    // The tracks start after a 64-unit label: Opus is the second of four, High the fourth of six.
+    // The tracks start after a 64-unit label: Opus is the third of five, High the fourth of six.
     let (x0, w) = (16.0 + 64.0, 390.0 - 32.0 - 64.0);
-    tap(&mut a, &mut clock, x0 + w / 4.0 * 1.5, s.model_y);
+    tap(&mut a, &mut clock, x0 + w / 5.0 * 2.5, s.model_y);
     tap(&mut a, &mut clock, x0 + w / 6.0 * 3.5, s.effort_y);
     assert_eq!(a.last_choice(), (Some("opus".into()), Some("high".into())));
     assert!(a.st.newagent.open, "choosing keeps the sheet up");
     assert_eq!(a.route(), &Route::Home, "and reaches nothing under it");
     // Auto goes back to Claude Code's own default.
-    tap(&mut a, &mut clock, x0 + w / 4.0 * 0.5, s.model_y);
+    tap(&mut a, &mut clock, x0 + w / 5.0 * 0.5, s.model_y);
     assert_eq!(a.last_choice(), (None, Some("high".into())));
 }
 

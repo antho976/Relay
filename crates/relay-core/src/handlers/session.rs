@@ -790,7 +790,11 @@ fn retire_session(ctx: &mut Ctx, s: &Session) -> Result<(), BusError> {
     // time, on a thread of its own: a long chat is no wait for the request.
     let id = s.id;
     ctx.after_commit(move |engine| {
-        let _ = std::thread::Builder::new().name("chat-forget".into()).spawn(move || crate::chat::forget(&engine, id));
+        let _ = std::thread::Builder::new().name("chat-forget".into()).spawn(move || {
+            crate::chat::forget(&engine, id);
+            crate::undo::forget(&engine, id);
+            crate::behind::forget(&engine, id);
+        });
     });
     // A partner left pointing at the closed session takes the next member still linked to it:
     // a reviewer whose first builder closes keeps its second one, so the group stays whole
@@ -820,6 +824,8 @@ fn retire_session(ctx: &mut Ctx, s: &Session) -> Result<(), BusError> {
          WHERE session_id = ?2 AND state = 'open'",
         params![ctx.now, s.id],
     ).bus()?;
+    // Its open questions too: nobody is left to hear the answers.
+    super::ask::withdraw_all(ctx, s.id)?;
     let row = sessions::by_id(ctx.tx(), s.id)?.ok_or_else(|| BusError::internal("session vanished"))?;
     emit_session(ctx, &row.session);
     if expired > 0 {
@@ -2521,6 +2527,15 @@ pub fn register(e: &mut Engine) {
             // The command behind a device lease has finished; keep the lease only briefly. A new
             // prompt ends the turn before it, however it ended.
             crate::handlers::device_lease::command_finished(ctx.engine(), s.id, data.get("tool_input"), p.kind != "tool_use");
+        }
+        // What the turn does to the files can be taken back (`undo`): they are looked at beside it.
+        if p.kind == "prompt" || p.kind == "stop" {
+            let (id, worktree) = (s.id, std::path::PathBuf::from(&s.worktree));
+            let said = (p.kind == "prompt").then(|| data.get("prompt").and_then(Value::as_str).unwrap_or_default().to_string());
+            ctx.after_commit(move |engine| match said {
+                Some(said) => crate::undo::turn_begins(&engine, id, &worktree, &said),
+                None => crate::undo::turn_ends(&engine, id),
+            });
         }
         if p.kind == "stop" {
             if let (Some(completed), Some(current)) = (pending_stop, s.task_id) {

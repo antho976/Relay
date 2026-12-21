@@ -6,7 +6,8 @@
 //!
 //! Two ways to ask:
 //! - `relay turn --memory 11 --gpu 5 -- command` waits, runs the command, and the turn lasts as
-//!   long as the command does (its `pid` says so, however it ends);
+//!   long as the command does (its `pid` says so, however it ends), and then as long as the editor
+//!   it left running, if it did ([`Turns::hand_over`]);
 //! - `machine.claim` holds one across several steps, until `machine.release`, its time is up, or
 //!   its session ends. A session asleep when its turn comes is woken.
 //!
@@ -50,6 +51,11 @@ const WAITS_AT_MOST: Duration = Duration::from_secs(12 * 60 * 60);
 /// Between looks at the machine while something waits, and while something only runs.
 const LOOK: Duration = Duration::from_secs(3);
 const LOOK_RUNNING: Duration = Duration::from_secs(10);
+/// A turn handed to a program its command left running has this long to become what the turn was
+/// for. One that then still takes next to nothing ([`LEFTOVER`], in MB) is a helper that stayed
+/// behind, and gives the turn back.
+const SETTLES: Duration = Duration::from_secs(5 * 60);
+const LEFTOVER: f64 = 256.0;
 /// Kept free whatever is asked for, as a part of the machine's memory.
 const KEEP: f64 = 0.05;
 
@@ -128,7 +134,7 @@ struct Turn {
     card_full: bool,
     /// It belongs to a program that outlives whoever started it: nobody is there to say that it
     /// finished, so its end alone is no news.
-    handed: bool,
+    handed: Option<Instant>,
     /// Its session was told it is on hold, and why last ([`hold`]).
     told: Option<String>,
 }
@@ -178,6 +184,13 @@ impl Turn {
     fn to_come(&self) -> (f64, f64) {
         ((self.ask.memory - self.uses.0).max(0.0), (self.ask.gpu - self.uses.1).max(0.0))
     }
+    /// Handed over a while ago to a program that takes next to nothing of what was asked for: a
+    /// helper that stayed behind, not the program the turn is for.
+    fn leftover(&self, now: Instant, card: bool) -> bool {
+        let little = |uses: f64, asked: f64| asked <= 0.0 || uses < LEFTOVER.min(asked / 4.0);
+        self.handed.is_some_and(|at| now.saturating_duration_since(at) >= SETTLES)
+            && little(self.uses.0, self.ask.memory) && (little(self.uses.1, self.ask.gpu) || !card)
+    }
     fn who(&self) -> &str {
         self.session.as_ref().map_or("you", |(_, name)| name)
     }
@@ -222,7 +235,7 @@ impl Turn {
         if killed_here {
             return Some("it reached its session's memory limit".into());
         }
-        if self.handed && !watched {
+        if self.handed.is_some() && !watched {
             return None;
         }
         if self.card_full && (signal.is_some() || !watched) {
@@ -401,7 +414,7 @@ impl Turns {
         let id = state.last;
         state.turns.push(Turn {
             id, session, ask, pid_started: started, asked: Instant::now(), asked_at: crate::time::now(),
-            granted: None, baseline: (0.0, 0.0), uses: (0.0, 0.0), why: STARTING.into(), marks: None, card_full: false, handed: false, told: None,
+            granted: None, baseline: (0.0, 0.0), uses: (0.0, 0.0), why: STARTING.into(), marks: None, card_full: false, handed: None, told: None,
         });
         Ok(id)
     }
@@ -417,12 +430,13 @@ impl Turns {
         if turn.granted.is_none() {
             return Err(BusError::conflict("machine.claim", format!("turn {id} has not come yet")));
         }
-        turn.ask = Ask { pid: Some(pid), command: ask.command, cwd: ask.cwd, ..turn.ask.clone() };
+        // A background run's is no longer the run's: its command has ended, and it with it.
+        turn.ask = Ask { pid: Some(pid), command: ask.command, cwd: ask.cwd, run: ask.run, expect: ask.run.and(turn.ask.expect), ..turn.ask.clone() };
         turn.pid_started = Some(at);
         // Counted from its own process now, not from what the session used before.
         turn.baseline = (0.0, 0.0);
         turn.marks = Some(Marks::read(pid));
-        turn.handed = true;
+        turn.handed = Some(Instant::now());
         Ok(id)
     }
 
@@ -465,7 +479,7 @@ impl Turns {
         let now = crate::time::now();
         state.turns.push(Turn {
             id, session, ask, pid_started, asked: Instant::now(), asked_at: now.clone(), granted: Some((Instant::now(), now)),
-            baseline: (0.0, 0.0), uses: (0.0, 0.0), why: String::new(), marks, card_full: false, handed: false, told: None,
+            baseline: (0.0, 0.0), uses: (0.0, 0.0), why: String::new(), marks, card_full: false, handed: None, told: None,
         });
     }
 
@@ -496,7 +510,7 @@ impl Turns {
     fn take_gone(&self, session: Id) -> Vec<Turn> {
         let mut state = self.lock();
         let (gone, kept): (Vec<Turn>, Vec<Turn>) = std::mem::take(&mut state.turns).into_iter()
-            .partition(|turn| turn.session.as_ref().is_some_and(|(id, _)| *id == session) && turn.granted.is_some() && !turn.alive());
+            .partition(|turn| turn.session.as_ref().is_some_and(|(id, _)| *id == session) && (turn.granted.is_some() || turn.ask.run.is_some()) && !turn.alive());
         state.turns = kept;
         gone
     }
@@ -519,6 +533,16 @@ impl Turns {
         self.list().turns.into_iter().find(|turn| turn.turn_id == id)
     }
 
+    /// The sessions a turn of theirs waits for.
+    pub fn waiting(&self) -> Vec<Id> {
+        self.lock().turns.iter().filter(|turn| turn.granted.is_none()).filter_map(|turn| turn.session.as_ref().map(|(id, _)| *id)).collect()
+    }
+
+    /// The person plays: nothing new starts.
+    pub fn is_playing(&self) -> bool {
+        self.lock().playing
+    }
+
     fn is_empty(&self) -> bool {
         self.lock().turns.is_empty()
     }
@@ -533,7 +557,8 @@ impl Turns {
         let mut gone = Vec::new();
         state.turns.retain(|turn| {
             let keep = turn.alive() && turn.expires().is_none_or(|at| at > now) && (turn.granted.is_some() || now.saturating_duration_since(turn.asked) < WAITS_AT_MOST);
-            if !turn.alive() && turn.granted.is_some() {
+            // A background run's record waits on its process, started or not: it is told either way.
+            if !turn.alive() && (turn.granted.is_some() || turn.ask.run.is_some()) {
                 gone.push(turn.clone());
             }
             keep
@@ -545,6 +570,9 @@ impl Turns {
             turn.uses = ((now.0 - turn.baseline.0).max(0.0), (now.1 - turn.baseline.1).max(0.0));
             turn.card_full = turn.uses.1 > 256.0 && card.as_ref().is_some_and(|card| card.free < card.total * 0.03);
         }
+        let running = state.turns.len();
+        state.turns.retain(|turn| !turn.leftover(now, card.is_some()));
+        changed |= state.turns.len() != running;
         let mut started = Vec::new();
         while let Some(room) = room {
             let playing = state.playing;
@@ -630,13 +658,7 @@ pub fn look(engine: &Arc<Engine>) {
     let others = if waits { others(engine, gpu.as_deref()) } else { Vec::new() };
     let (started, gone, held, changed) = turns.look(room.as_ref(), &others, &|ask, session| uses_now(engine, gpu.as_deref(), ask, session));
     for turn in gone {
-        // A run's process went without saying how its command ended.
-        if let Some(run) = turn.ask.run {
-            let why = turn.why_ended(None, false);
-            crate::runs::ended(engine, run, crate::runs::End::Said { code: None, signal: None, why });
-            continue;
-        }
-        ended(engine, turn, None, false);
+        went(engine, turn);
     }
     for held in held {
         hold(engine, &held);
@@ -644,6 +666,7 @@ pub fn look(engine: &Arc<Engine>) {
     for (session, turn, wake, held) in started {
         if let (Some(id), true) = (session, held) {
             crate::chat::hold_note(engine, id, "");
+            crate::pace::turn_came(engine, id);
         }
         if let Some(run) = turn.run_id {
             crate::runs::started(engine, run);
@@ -745,8 +768,19 @@ pub fn report_run(engine: &Engine, run: Id, signal: Option<i32>) -> Option<Strin
 /// A session's agent ended: its jobs whose process went with it were ended too.
 pub fn session_gone(engine: &Engine, session: Id) {
     for turn in engine.turns.take_gone(session) {
-        ended(engine, turn, None, false);
+        went(engine, turn);
     }
+}
+
+/// The process of `turn` went without saying how its command ended: a background run's record
+/// ends with it, any other turn is told by itself.
+fn went(engine: &Engine, turn: Turn) {
+    let Some(run) = turn.ask.run else { return ended(engine, turn, None, false) };
+    let end = match turn.granted {
+        Some(_) => crate::runs::End::Said { code: None, signal: None, why: turn.why_ended(None, false) },
+        None => crate::runs::End::Gone("never started: the process that waited for its turn is gone".into()),
+    };
+    crate::runs::ended(engine, run, end);
 }
 
 /// Tell the session and the person that `turn` was ended and why, with how to start it again.
@@ -835,9 +869,10 @@ pub fn announce(engine: &Engine) {
 /// only they can end it without losing work. Off: the line goes on by itself.
 pub fn playing(engine: &Arc<Engine>, playing: bool, until: Option<&str>) {
     let running = engine.turns.play(playing);
+    crate::local_models::settings_changed(engine);
     for (id, what) in running {
         let until = until.map(|at| format!(" until {at}")).unwrap_or_default();
-        let text = format!("The person is playing a game now{until}. Please finish {what} in the next 5 minutes, save what you need and end it: the turn goes back by itself, and you can ask for another, which starts when they are done.");
+        let text = format!("The person is playing a game now{until}. Please finish {what} in the next 5 minutes, save what you need and end it (an editor open for you too: save, then close it, as it holds the graphics memory): the turn goes back by itself, and you can ask for another, which starts when they are done.");
         let told = engine.system_write("machine.playing", None, None, Some(id), json!({"what": what}), |tx, now| {
             let mut events = Vec::new();
             if let Some(row) = crate::sessions::by_id(tx, id)? {
@@ -911,7 +946,7 @@ mod tests {
     fn turn(id: Id, ask: Ask, waited: Duration) -> Turn {
         Turn {
             id, session: Some((id, format!("s{id}"))), ask, pid_started: None, asked: Instant::now() - waited, asked_at: String::new(),
-            granted: None, baseline: (0.0, 0.0), uses: (0.0, 0.0), why: String::new(), marks: None, card_full: false, handed: false, told: None,
+            granted: None, baseline: (0.0, 0.0), uses: (0.0, 0.0), why: String::new(), marks: None, card_full: false, handed: None, told: None,
         }
     }
     fn running(id: Id, ask: Ask, uses: (f64, f64)) -> Turn {
@@ -934,7 +969,7 @@ mod tests {
         assert_eq!(full.why_ended(Some(6), true).as_deref(), Some("the graphics card's memory was full"));
         assert_eq!(full.why_ended(None, true), None, "a full card is no news when nothing ended it");
         assert!(full.why_ended(None, false).is_some(), "what watched it went too");
-        let editor = Turn { handed: true, ..full };
+        let editor = Turn { handed: Some(Instant::now()), ..full };
         assert_eq!(editor.why_ended(None, false), None, "nobody watches an editor, and people close them");
         let line = again(&Ask { command: Some("UnrealEditor 'My Game.uproject' -game".into()), cwd: Some("/w/it's".into()), ..ask(11.0, 5.2) });
         assert_eq!(line, "To start it again (it waits for room), from the folder /w/it's: relay turn --memory 11 --gpu 5.2 --for 'the editor' -- UnrealEditor 'My Game.uproject' -game");
