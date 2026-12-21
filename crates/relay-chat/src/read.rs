@@ -238,7 +238,7 @@ fn outputs(parent: Parent, content: &Value) -> Vec<Event> {
         if longer {
             text.push_str("\n…");
         }
-        Event::Output { parent: parent.clone(), id: block["tool_use_id"].as_str().unwrap_or_default().to_string(), error: block["is_error"] == true, text }
+        Event::Output { parent: parent.clone(), id: block["tool_use_id"].as_str().unwrap_or_default().to_string(), error: block["is_error"] == true, text, pictures: Vec::new() }
     }).collect()
 }
 
@@ -384,7 +384,7 @@ mod tests {
         assert_eq!(said(json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "Done."}, {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "ls"}}]}})),
             [Event::Text { parent: None, text: "Done.".into() }, Event::Call { parent: None, id: "t1".into(), name: "Bash".into(), summary: "ls".into(), input: json!({"command": "ls"}), plus: 0, minus: 0 }]);
         assert_eq!(said(user(json!([{"type": "tool_result", "tool_use_id": "t1", "content": [{"type": "text", "text": "a"}, {"type": "image"}], "is_error": true}]), json!({}))),
-            [Event::Output { parent: None, id: "t1".into(), error: true, text: "a\n[picture]".into() }]);
+            [Event::Output { parent: None, id: "t1".into(), error: true, text: "a\n[picture]".into(), pictures: Vec::new() }]);
     }
 
     #[test]

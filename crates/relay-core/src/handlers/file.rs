@@ -1487,10 +1487,11 @@ fn decode(bytes: Vec<u8>, truncated: bool) -> (Option<String>, Option<String>) {
     }
 }
 
-/// Whether `file.read` leaves a file's bytes out unless asked for them: a video, which no reader
-/// shows from its bytes, or a file past [`SHOWN_BYTES`] that is not text.
+/// Whether `file.read` leaves a file's bytes out unless asked for them: a video or a 3D model,
+/// which a window shows from the file itself (its `path`), or a file past [`SHOWN_BYTES`] that
+/// is not text.
 fn unshown(mime: &str, size: u64, text: impl FnOnce() -> bool) -> bool {
-    mime.starts_with("video/") || (size > SHOWN_BYTES && !text())
+    mime.starts_with("video/") || mime.starts_with("model/") || (size > SHOWN_BYTES && !text())
 }
 
 /// Whether a file's first 8 KiB read as text (UTF-8 with no NUL; a character cut at the end is
@@ -1527,6 +1528,8 @@ fn mime(path: &Path) -> String {
         "webm" => "video/webm",
         "mov" => "video/quicktime",
         "mkv" => "video/x-matroska",
+        "glb" => "model/gltf-binary",
+        "stl" => "model/stl",
         _ => "application/octet-stream",
     }
     .to_string()

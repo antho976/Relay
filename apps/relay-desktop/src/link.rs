@@ -251,7 +251,12 @@ impl Link {
         }
         // Making a checkout and taking one away are what take a while; a message to a chat whose
         // checkout is gone makes it first.
-        let limit = Duration::from_secs(if matches!(op, "session.create" | "session.close" | "chat.write") { 180 } else { 30 });
+        // A clone is the network's time, which the engine bounds at 29 minutes.
+        let limit = Duration::from_secs(match op {
+            "project.clone" => 30 * 60,
+            "session.create" | "session.close" | "chat.write" => 180,
+            _ => 30,
+        });
         match answer.recv_timeout(limit) {
             Ok(answer) => answer,
             Err(mpsc::RecvTimeoutError::Timeout) => {

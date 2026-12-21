@@ -191,7 +191,7 @@ fn load(engine: &Arc<Engine>, session: &Session, model: &'static Model, serial: 
             Ok(_) => (false, String::new()),
             Err(why) => (true, why.clone()),
         };
-        record(engine, session.id, &session.name, &Event::Output { parent: None, id: call, error, text });
+        record(engine, session.id, &session.name, &Event::Output { parent: None, id: call, error, text, pictures: Vec::new() });
     }
     let port = match port {
         Ok(port) => port,
