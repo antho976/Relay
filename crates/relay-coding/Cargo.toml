@@ -1,0 +1,15 @@
+[package]
+name = "relay-coding"
+description = "What makes coding cheaper for an agent: where something is in the code and what uses it, a long log as its errors, and the tests a change affects. No engine, no index, no daemon."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+memchr = "2"
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
