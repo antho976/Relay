@@ -117,7 +117,7 @@ pub(crate) fn begin(engine: &Engine, session: &Session, model: &'static Model, t
     with_db(engine, |db| db.ensure(session.id, &now))?;
     let seq = record(engine, session.id, &session.name, &Event::User { text: text.to_string(), from: Who::Person, about: about.map(|about| about.label.trim().to_string()), pictures: Vec::new() })
         .ok_or_else(|| BusError::internal("the chat could not store the message"))?;
-    let told = super::as_told(text, about, &[]);
+    let told = super::with_unread(engine, session.id, &super::as_told(text, about, &[]));
     let text = told.as_str();
     let first = {
         let mut loading = lock(&engine.chats.loading);
@@ -154,9 +154,8 @@ fn take(engine: &Engine, session_id: Id, which: impl FnOnce(&Loading) -> bool) -
 
 /// The turn that waited for the model ends here, saying why.
 fn fail(engine: &Engine, session: &Session, serial: u64, why: &str) {
-    if take(engine, session.id, |waiting| waiting.serial == serial).is_none() {
-        return;
-    }
+    let Some(waiting) = take(engine, session.id, |waiting| waiting.serial == serial) else { return };
+    super::left_unread(engine, session.id, waiting.words);
     ended(engine, session.id, &session.name, why);
 }
 
@@ -257,7 +256,8 @@ pub(crate) fn deliver(engine: &Arc<Engine>, session_id: Id) {
     let Some(agent) = agent(engine, session_id) else {
         // It left as it started. Its load, the one that started it, is over: the chat does not
         // read as working for good, nor the model's server as busy.
-        if take(engine, session_id, |waiting| waiting.ready.is_some()).is_some() {
+        if let Some(waiting) = take(engine, session_id, |waiting| waiting.ready.is_some()) {
+            super::left_unread(engine, session_id, waiting.words);
             let name = session_of(engine, session_id).map(|session| session.name).unwrap_or_default();
             ended(engine, session_id, &name, "The agent stopped before it read the message. Write again to start it.");
         }
@@ -278,6 +278,7 @@ pub(crate) fn deliver(engine: &Arc<Engine>, session_id: Id) {
         content.push_str("\n\n");
         content.push_str(late);
     }
+    super::hand(&agent, &content);
     // The answers it reads are heard, and the model's server used, once the line was written:
     // queued, it may still never be read ([`super::send`]).
     let answers = ready.answers;

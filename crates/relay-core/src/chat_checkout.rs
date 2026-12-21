@@ -7,7 +7,7 @@
 //! has started there (`chat.start`), as a chat on a model of this PC hands over what waited for
 //! its model.
 
-use super::{agent, emit_changed, lock, record, session_of, turn_of, user_line, with_db, write_line};
+use super::{agent, emit_changed, give, left_unread, lock, record, session_of, turn_of, with_db, with_unread};
 use crate::engine::Engine;
 use relay_bus::ops::chat::About;
 use relay_bus::types::{Id, Session};
@@ -68,8 +68,15 @@ pub(crate) fn keep(engine: &Engine, session: &Session, text: &str, about: Option
         record(engine, session.id, &session.name, &Event::Call { parent: None, id: call.clone(), name: CHECKOUT.into(), summary: waiting.branch.clone(), input: json!({"branch": waiting.branch}), plus: 0, minus: 0 });
         waiting.call = Some(call);
     }
-    waiting.words.push(told);
+    waiting.words.push(with_unread(engine, session.id, &told));
     Ok(Some(seq))
+}
+
+/// `words` for an agent started now on a checkout that is there: its last one left with a
+/// conversation Claude no longer has.
+pub(super) fn again(engine: &Arc<Engine>, session_id: Id, words: Vec<String>) {
+    lock(&engine.chats.making).insert(session_id, Making { branch: String::new(), words, ready: false, call: None });
+    made(engine, session_id, Ok(()));
 }
 
 /// The call shown for the checkout ends, as it went.
@@ -98,9 +105,10 @@ pub(crate) fn made(engine: &Arc<Engine>, session_id: Id, outcome: Result<(), Str
                 return;
             }
             Err(why) => {
-                let words = making.remove(&session_id).is_some_and(|waiting| !waiting.words.is_empty());
+                let words = making.remove(&session_id).map(|waiting| waiting.words).unwrap_or_default();
                 drop(making);
-                if words {
+                if !words.is_empty() {
+                    left_unread(engine, session_id, words);
                     record(engine, session_id, &session.name, &Event::Done { ok: false, stop: "error".into(), error: Some(why.clone()), ms: 0, turns: 0, cost: None, tokens_in: 0, tokens_out: 0, context: 0, window: 0 });
                 }
                 emit_changed(engine, session_id);
@@ -110,7 +118,9 @@ pub(crate) fn made(engine: &Arc<Engine>, session_id: Id, outcome: Result<(), Str
     }
     let start = relay_bus::Request::new(relay_bus::Actor::User, "chat.start", json!({"session": session.name}));
     if let Err(e) = engine.dispatch(start, crate::engine::Door::InProcess).into_result() {
-        if lock(&engine.chats.making).remove(&session_id).is_some() {
+        let waiting = lock(&engine.chats.making).remove(&session_id);
+        if let Some(waiting) = waiting {
+            left_unread(engine, session_id, waiting.words);
             record(engine, session_id, &session.name, &Event::Done { ok: false, stop: "error".into(), error: Some(e.message), ms: 0, turns: 0, cost: None, tokens_in: 0, tokens_out: 0, context: 0, window: 0 });
             emit_changed(engine, session_id);
         }
@@ -133,6 +143,7 @@ pub(crate) fn deliver(engine: &Arc<Engine>, session_id: Id) {
             if !waiting.words.is_empty() {
                 let name = session_of(engine, session_id).map(|session| session.name).unwrap_or_default();
                 let error = Some("The agent stopped before it read the message. Write again to start it.".to_string());
+                left_unread(engine, session_id, waiting.words);
                 record(engine, session_id, &name, &Event::Done { ok: false, stop: "error".into(), error, ms: 0, turns: 0, cost: None, tokens_in: 0, tokens_out: 0, context: 0, window: 0 });
             }
             emit_changed(engine, session_id);
@@ -145,7 +156,7 @@ pub(crate) fn deliver(engine: &Arc<Engine>, session_id: Id) {
     if words.is_empty() {
         // Stopped as its agent started: it has nothing to answer.
         turn_of(&agent).end();
-    } else if let Err(e) = write_line(&agent, &user_line(&words.join("\n\n"))) {
+    } else if let Err(e) = give(&agent, &words.join("\n\n")) {
         record(engine, session_id, &agent.name, &Event::Note { kind: "error".into(), text: format!("The agent did not take the message: {e}") });
     }
     emit_changed(engine, session_id);

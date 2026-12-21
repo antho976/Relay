@@ -155,12 +155,39 @@ fn model(raw: &Value) -> Option<ProviderModel> {
     } else {
         Vec::new()
     };
-    Some(ProviderModel { name: text("displayName").unwrap_or_else(|| value.clone()), model: text("resolvedModel"), efforts, more: raw["overflow"] == true, value })
+    let resolved = text("resolvedModel");
+    let name = text("displayName").unwrap_or_else(|| value.clone());
+    let name = resolved.as_deref().and_then(|model| versioned(&name, model)).unwrap_or(name);
+    Some(ProviderModel { name, model: resolved, efforts, more: raw["overflow"] == true, value })
+}
+
+/// "Opus" with the version its full id has, `claude-opus-5-6`: "Opus 5.6". Claude Code names its main
+/// choices by family alone since 2.1.354, and a chat that says "Opus" does not say which one it
+/// runs on. `None` for a name that says it already, or one that is no family ("Default").
+fn versioned(name: &str, model: &str) -> Option<String> {
+    let version = model.strip_prefix("claude-")?.strip_prefix(&name.to_ascii_lowercase())?.strip_prefix('-')?;
+    let parts: Vec<&str> = version.split('-').take_while(|part| (1..=2).contains(&part.len()) && part.bytes().all(|c| c.is_ascii_digit())).collect();
+    (!parts.is_empty()).then(|| format!("{name} {}", parts.join(".")))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_family_alone_is_named_with_the_version_it_stands_for() {
+        // As Claude Code 2.1.354 lists them.
+        let line = serde_json::to_string(&json!({"type":"control_response","response":{"subtype":"success","request_id":"relay-models","response":{"models":[
+            {"value":"default","resolvedModel":"claude-opus-5-6","displayName":"Default (recommended)"},
+            {"value":"opus","resolvedModel":"claude-opus-5-6","displayName":"Opus"},
+            {"value":"fable","resolvedModel":"claude-fable-5-2","displayName":"Fable"},
+            {"value":"sonnet","resolvedModel":"claude-sonnet-5-6","displayName":"Sonnet"},
+            {"value":"haiku","resolvedModel":"claude-haiku-4-5-20251001","displayName":"Haiku"},
+            {"value":"opus[1m]","displayName":"Opus"}]}}})).unwrap();
+        let names: Vec<String> = answered(&line).unwrap().into_iter().map(|model| model.name).collect();
+        assert_eq!(names, ["Default (recommended)", "Opus 5.6", "Fable 5.2", "Sonnet 5.6", "Haiku 4.5", "Opus"]);
+        assert_eq!(versioned("Opus 5.5", "claude-opus-5-5"), None, "said already");
+    }
 
     #[test]
     fn the_initialize_answer_gives_each_model_its_name_id_and_efforts() {

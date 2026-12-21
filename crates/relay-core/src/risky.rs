@@ -1212,7 +1212,58 @@ impl<'a> Judge<'a> {
         }
         let branch: Option<&str> = self.reach.branch;
         let own = |name: &str| branch.is_some_and(|branch| name.trim_start_matches("refs/heads/") == branch);
+        // What git runs or writes besides, wherever its options stand among the rest.
+        for (index, arg) in args.iter().enumerate().take_while(|(_, arg)| **arg != "--") {
+            let next = args.get(index + 1).copied();
+            // `--output=x`, `--output x`; git takes any clear start of a long option (`--outp`).
+            let long = |full: &str, least: usize| {
+                let (name, value) = arg.split_once('=').map_or((*arg, None), |(name, value)| (name, Some(value)));
+                (name.len() >= least && full.starts_with(name)).then(|| value.or(next).unwrap_or_default())
+            };
+            let program = match sub {
+                "fetch" | "pull" | "clone" | "ls-remote" | "fetch-pack" => long("--upload-pack", 5).or_else(|| arg.strip_prefix("-u").filter(|_| sub == "clone")),
+                "push" | "send-pack" => long("--receive-pack", 6).or_else(|| long("--exec", 4)),
+                _ => None,
+            };
+            if program.is_some() {
+                return Some(format!("It runs git {sub} with {arg}, which runs a program of its choosing."));
+            }
+            let written = match sub {
+                "diff" | "log" | "show" | "diff-tree" | "diff-index" | "diff-files" | "stash" | "reflog" | "whatchanged" | "range-diff" => long("--output", 8).filter(|_| !arg.starts_with("--output-")),
+                "format-patch" => long("--output-directory", 9).or_else(|| (*arg == "-o").then_some(next).flatten()).or_else(|| arg.strip_prefix("-o").filter(|dir| !dir.is_empty())),
+                "archive" => long("--output", 4).or_else(|| (*arg == "-o").then_some(next).flatten()).or_else(|| arg.strip_prefix("-o").filter(|file| !file.is_empty())),
+                "bundle" => (*arg == "create").then_some(next).flatten(),
+                _ => None,
+            };
+            if let Some(why) = written.and_then(|place| self.write(place, sandboxed)) {
+                return Some(why);
+            }
+            // A command of the line's own, which runs where git does.
+            let runs = match sub {
+                "rebase" => long("--exec", 4).or_else(|| (*arg == "-x").then_some(next).flatten()).or_else(|| arg.strip_prefix("-x").filter(|line| !line.is_empty())),
+                "grep" => long("--open-files-in-pager", 5).filter(|_| arg.contains('=')).or_else(|| arg.strip_prefix("-O").filter(|pager| !pager.is_empty())),
+                "difftool" => long("--extcmd", 5).or_else(|| (*arg == "-x").then_some(next).flatten()),
+                "submodule" => (*arg == "foreach").then(|| args[index + 1..].iter().copied().find(|word| !word.starts_with('-'))).flatten(),
+                _ => None,
+            };
+            for command in runs.map(crate::guardrail::shell_commands).unwrap_or_default() {
+                if let Some(why) = self.command(&command, sandboxed) {
+                    return Some(why);
+                }
+            }
+        }
         match sub {
+            // `git fetch origin main:dev` moves the branch after the colon.
+            "fetch" | "pull" => {
+                let values = ["--depth", "--deepen", "--shallow-since", "--shallow-exclude", "-j", "--jobs", "-o", "--server-option", "--negotiation-tip", "--filter", "--refmap", "-s", "--strategy", "-X", "--strategy-option"];
+                let moved = operands(args, &values).into_iter().skip(1).filter_map(|spec| spec.split_once(':')).map(|(_, target)| target)
+                    .find(|target| !target.is_empty() && !target.starts_with("refs/remotes/") && !own(target));
+                moved.map(|target| format!("It moves {target}, which other checkouts share."))
+            }
+            "bisect" => (named.first() == Some(&"run")).then(|| {
+                let at = args.iter().position(|arg| *arg == "run").map_or(args.len(), |at| at + 1);
+                args.get(at).and_then(|_| self.program(&args[at..], sandboxed))
+            }).flatten(),
             "push" => {
                 let forced = has(&["--force", "-f", "--force-with-lease", "--force-if-includes", "--mirror", "--delete", "-d", "--prune"])
                     || args.iter().any(|arg| arg.starts_with("-") && !arg.starts_with("--") && arg.contains('f'))
@@ -1249,9 +1300,12 @@ impl<'a> Judge<'a> {
             }
             "rebase" => {
                 // `git rebase <upstream> <branch>` moves that branch first.
+                let named = operands(args, &["--onto", "-x", "--exec", "-s", "--strategy", "-X", "--strategy-option", "--empty"]);
                 let moved = named.get(1).filter(|_| !has(&["--continue", "--abort", "--skip", "--quit", "--edit-todo"]));
                 moved.filter(|name| !own(name)).map(|name| format!("It rebases the branch {name}, which is not its own."))
             }
+            // One name alone is read: `git symbolic-ref refs/remotes/origin/HEAD` is the default branch.
+            "symbolic-ref" if named.len() < 2 && !has(&["-d", "--delete"]) => None,
             "update-ref" | "symbolic-ref" => {
                 let reference = named.first().copied().unwrap_or_default();
                 let own_ref = reference == "HEAD" || own(reference) || !reference.starts_with("refs/heads/") && !reference.starts_with("refs/tags/") && !reference.starts_with("refs/remotes/");
@@ -1276,7 +1330,13 @@ impl<'a> Judge<'a> {
                 let verb = named.first().copied().unwrap_or("list");
                 match verb {
                     "list" => None,
-                    "add" => named.get(1).and_then(|place| self.write(&format!("{}/x", place.trim_end_matches('/')), sandboxed)),
+                    "add" => {
+                        let reset = args.iter().position(|arg| *arg == "-B").and_then(|at| args.get(at + 1)).filter(|name| !own(name));
+                        if let Some(name) = reset {
+                            return Some(format!("It resets the branch {name}, which is not its own."));
+                        }
+                        operands(args, &["-b", "-B", "--reason"]).get(1).and_then(|place| self.write(&format!("{}/x", place.trim_end_matches('/')), sandboxed))
+                    }
                     _ => Some(format!("It changes another checkout (git worktree {verb}).")),
                 }
             }
@@ -1286,7 +1346,13 @@ impl<'a> Judge<'a> {
             "reflog" => (matches!(named.first().copied(), Some("expire" | "delete"))).then(|| "It drops git's record of where branches were, which other checkouts share.".into()),
             "clean" => None,
             "clone" | "init" => {
-                let place = if sub == "clone" { named.get(1).copied() } else { named.first().copied() };
+                let values = ["-b", "--branch", "--depth", "-o", "--origin", "-c", "--config", "-j", "--jobs", "--reference", "--reference-if-able", "--separate-git-dir", "--template",
+                    "--shallow-since", "--shallow-exclude", "--filter", "--server-option", "--bundle-uri", "--initial-branch", "--object-format"];
+                let apart = args.iter().position(|arg| *arg == "--separate-git-dir").and_then(|at| args.get(at + 1).copied()).or_else(|| args.iter().find_map(|arg| arg.strip_prefix("--separate-git-dir=")));
+                if let Some(why) = apart.and_then(|place| self.write(place, sandboxed)) {
+                    return Some(why);
+                }
+                let place = operands(args, &values).get(usize::from(sub == "clone")).copied();
                 place.and_then(|place| self.write(&format!("{}/x", place.trim_end_matches('/')), sandboxed))
             }
             "submodule" => None,
@@ -1637,6 +1703,9 @@ mod tests {
             "rm -rf *",
             "cd src && cd .. && rm -rf build",
             "cd build && git status",
+            "git fetch --depth 1 git@github.com:x/y.git main", "git fetch origin main:refs/remotes/origin/main", "git pull --rebase origin main",
+            "git diff --output=build/x.patch HEAD~1", "git diff --output-indicator-new=+ HEAD~1", "git format-patch -o build HEAD~1", "git rebase -x 'cargo test' origin/main", "git rebase --onto origin/main relay/other", "git rebase --onto origin/main HEAD~2 relay/calm-otter",
+            "git clone --depth 1 https://example.com/x.git build/x", "git worktree add -b relay/calm-otter-3 build/wt", "git grep -On x", "git symbolic-ref --short refs/remotes/origin/HEAD", "git bisect run cargo test",
         ];
         let asked: Vec<String> = lines.iter().flat_map(|line| [true, false].map(|sandboxed| (line, sandboxed)))
             .filter_map(|(line, sandboxed)| place.asks(line, sandboxed).map(|why| format!("{line} (sandboxed: {sandboxed}): {why}"))).collect();
@@ -1683,6 +1752,10 @@ mod tests {
             "git tag -d v1", "git stash drop", "git stash clear", "git config --global user.name x", "git config core.hooksPath x",
             "git remote set-url origin x", "git worktree remove ../other", "git gc --prune=now", "git filter-branch -f",
             "git reflog expire --all", "git -c core.hooksPath=/tmp/h commit -m x",
+            // What leaves the sandbox runs no program of its choosing and moves no other branch.
+            "git fetch --upload-pack=./x origin", "git fetch --upload-pack ./x origin", "git pull --upl=./x origin", "git push --receive-pack=./x origin HEAD", "git push --exec=./x origin HEAD",
+            "git fetch origin +dev:main", "git fetch origin dev:relay/other", "git fetch . HEAD:refs/heads/main", "git worktree add -B main build/wt", "git symbolic-ref refs/heads/main refs/heads/x", "git symbolic-ref -d refs/remotes/origin/HEAD",
+            "git rebase -x 'rm -rf ~/Videos' origin/main", "git rebase --onto main HEAD~1 relay/other", "git submodule foreach 'rm -rf ~/Videos'", "git bisect run sudo ls",
             // gh that changes what GitHub holds.
             "gh repo delete x/y --yes", "gh pr merge 3", "gh release delete v1", "gh api -X DELETE repos/x/y",
             // Processes it may not have started, outside the sandbox below.
@@ -1719,6 +1792,10 @@ mod tests {
             "find /home -type f -print0 | xargs -0 rm -f", "for f in ~/Videos/*; do rm \"$f\"; done", "for f in a $(ls ~); do rm -rf $f; done",
             "x=build; x=~; rm -rf $x", "rm -rf \"$(dirname $PWD)\"",
             "echo x > videos/a.txt", "cp clips/a.mp4 videos/", "CDPATH=/; cd home && rm -rf x",
+            // git writes where its options say, and makes checkouts where it is told.
+            "git diff --output=../other/x.patch", "git log --output ~/.bashrc", "git archive -o ~/x.tar HEAD", "git bundle create ~/x.bundle HEAD", "git format-patch -o ~/patches HEAD~1",
+            "git clone --depth 1 https://example.com/x.git ~/x", "git clone -b main https://example.com/x.git ../x", "git worktree add -b relay/calm-otter-3 ~/wt",
+            "git grep -O'tee ~/x' foo", "git rebase --exec='echo x > ~/notes.txt' origin/main",
         ];
         let ran: Vec<&str> = lines.into_iter().filter(|line| place.asks(line, false).is_none()).collect();
         assert!(ran.is_empty(), "ran outside the sandbox without asking:\n{}", ran.join("\n"));

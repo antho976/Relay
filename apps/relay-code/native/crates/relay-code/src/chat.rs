@@ -112,8 +112,9 @@ impl State {
 
 /// The models the sheet offers, as `/model` takes them.
 pub const MODELS: &[(&str, &str, &str)] = &[
-    ("opus", "Opus", "The most capable, and the slowest"),
-    ("sonnet", "Sonnet", "Fast and strong, for most coding"),
+    ("fable", "Fable", "The most capable, for the hardest work"),
+    ("opus", "Opus", "For complex work and everyday coding"),
+    ("sonnet", "Sonnet", "Fast, for simpler coding"),
     ("haiku", "Haiku", "The quickest, for small edits"),
 ];
 

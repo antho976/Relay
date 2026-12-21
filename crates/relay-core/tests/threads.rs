@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 /// A Claude that logs its arguments and each line it is given (`lines.log`), then answers each
 /// line on stdin the way the real one does: its id, a piece of text, a tool call and its answer,
-/// the reply, the result. A message saying `slow` waits a second first; one saying `die` exits
+/// the reply, the result. With a file `forgot` beside it, it has no conversation to resume. A message saying `slow` waits a second first; one saying `die` exits
 /// mid-turn; one saying `propose` runs `client.py` beside it first, from inside its own tree, as
 /// Relay's MCP server would; one saying `silent` calls its tool and ends with only a thought.
 fn fake_claude(dir: &Path) -> (PathBuf, PathBuf) {
@@ -18,6 +18,7 @@ fn fake_claude(dir: &Path) -> (PathBuf, PathBuf) {
     let script = dir.join("claude");
     let body = r#"#!/bin/sh
 printf 'OPS=%s STYLE=%s %s\n' "$RELAY_MCP_OPS" "$RELAY_MCP_STYLE" "$*" | tr '\n' ' ' >> "LOG"; echo >> "LOG"
+case "$*" in *--resume*) if [ -e "DIR/forgot" ]; then echo 'No conversation found with session ID: fake-session-1' >&2; exit 1; fi;; esac
 while IFS= read -r line; do
   printf '%s\n' "$line" >> "DIR/lines.log"
   case "$line" in *die*) exit 3;; esac
@@ -88,6 +89,30 @@ fn threads_are_created_named_and_deleted_by_the_person_alone() {
     ok(&engine, "thread.delete", json!({"id": blank["id"]}));
     assert_eq!(code(call(&engine, "thread.get", json!({"id": blank["id"]}))), "thread.not_found");
     assert!(ok(&engine, "thread.list", json!({}))["threads"].as_array().unwrap().is_empty());
+}
+
+/// Claude deletes its logs after a while, and a start that resumes one of them leaves at once: the
+/// thread goes on with an agent that starts anew, told how it ended, not fails for good.
+#[test]
+fn a_thread_whose_conversation_claude_forgot_goes_on() {
+    let engine = engine();
+    let dir = tempfile::tempdir().unwrap();
+    let log = with_fake(&engine, dir.path());
+    let created = ok(&engine, "thread.create", json!({"text": "How did groceries go in September?"}));
+    settled(&engine, &created["id"], 4);
+    ok(&engine, "thread.stop", json!({"id": created["id"]}));
+
+    std::fs::write(dir.path().join("forgot"), "").unwrap();
+    ok(&engine, "thread.send", json!({"id": created["id"], "text": "And in October?"}));
+    let read = settled(&engine, &created["id"], 8);
+    let roles: Vec<&str> = read["messages"].as_array().unwrap().iter().map(|m| m["role"].as_str().unwrap()).collect();
+    assert_eq!(roles, ["user", "assistant", "tool", "assistant", "user", "assistant", "tool", "assistant"], "{read}");
+    let runs = std::fs::read_to_string(&log).unwrap();
+    assert!(!runs.lines().last().unwrap().contains("--resume"), "{runs}");
+    let lines = std::fs::read_to_string(dir.path().join("lines.log")).unwrap();
+    let told: Value = serde_json::from_str(lines.lines().last().unwrap()).unwrap();
+    let told = told["message"]["content"].as_str().unwrap();
+    assert!(told.contains("They: How did groceries go in September?") && told.contains("You: Hi from the fake") && told.ends_with("And in October?"), "{told}");
 }
 
 #[test]

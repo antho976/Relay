@@ -27,6 +27,7 @@ pub mod thread;
 pub mod notes;
 pub mod notify;
 pub mod overlap;
+pub mod undo;
 pub mod phone;
 pub mod picture;
 pub mod provider;
@@ -57,6 +58,7 @@ pub fn register_all(e: &mut Engine) {
     picture::register(e);
     video::register(e);
     overlap::register(e);
+    undo::register(e);
     provider::register(e);
     session::register(e);
     file::register(e);
