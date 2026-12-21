@@ -1264,3 +1264,10 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   rare words: 15 of 16 in the test set, one wrong in 26 messages, nothing sent otherwise. A list read into
   every chat would cost every request of every chat. What agents learn stays in Claude Code's own memory: a second place to
   write it would be two truths.
+- **D192 A big job is split by its own chat, and run by the engine.** An agent that has read the code
+  names the parts and their files; the engine refuses parts that share one, asks the person once,
+  starts a chat a part, joins their branches and tells the asking chat once (`docs/engine/SPLIT.md`). No agent
+  waits on, watches or merges another: that is where a job over several chats spent its turns. It is the
+  `plan` tool and not a ninth, and how to split is told when asked, since every chat pays for a tool's
+  words on every request. What changed together in the past is not consulted: on this repository it was
+  wrong more often than right.

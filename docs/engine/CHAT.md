@@ -322,6 +322,10 @@ own agent; `chat.plan.get {session}` reads it. It is what the board was for agen
 At most 60 steps of 300 characters, 40 files a step. `chat.plan.changed` `{session, project_id}`
 says one was written. Kept in the main store (`chat_plans`), since claims are.
 
+A job too big for one chat is split (`chat.split`, the `plan` tool's `split`): a chat a part, started
+by the engine on the person's yes and joined when they are done. Its parts are steps of the plan that name
+their chat (`chat`) and are Relay's to mark. `docs/engine/SPLIT.md`.
+
 A note's list can be the plan a chat starts with: `notes.hand {note_id, session}` writes one
 step per item and answers the message to send the chat (the items in order, each with the paths
 of its pictures), and `notes.hands {project_id}` says which of them the plan has done since.

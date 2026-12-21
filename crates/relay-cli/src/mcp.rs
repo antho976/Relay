@@ -603,6 +603,9 @@ async fn handle(instance: Instance, actor: &Actor, token: Option<&str>, message:
                         let menu = crate::chat_tools::menu_of(|op| callable.as_ref().is_none_or(|ops| ops.contains(op)));
                         return Some(json!({"jsonrpc":"2.0","id":id,"result":reading_success(menu, None)}));
                     }
+                    Some(Ok(crate::chat_tools::Call::Told(words))) => {
+                        return Some(json!({"jsonrpc":"2.0","id":id,"result":reading_success(words.into(), None)}));
+                    }
                     Some(Ok(call @ (crate::chat_tools::Call::Op(..) | crate::chat_tools::Call::Read(..)))) => {
                         // The person's data is answered in words where Relay has them.
                         let (op, payload, worded) = match call {
