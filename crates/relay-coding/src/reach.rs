@@ -19,6 +19,9 @@ const MOST: f64 = 0.6;
 /// How far names are followed through code that no test program holds.
 const FAR: usize = 4;
 
+/// Lines a function can have and leave no trace in a program that runs it.
+const SMALL: usize = 6;
+
 /// A piece of code that is reached, or changed, as one.
 struct Piece {
     file: usize,
@@ -102,6 +105,12 @@ impl Was {
             Some((part, _)) => part.start + 1..=part.end - 1,
             None => self.source.items[item].from..=self.source.items[item].to,
         }
+    }
+
+    /// Whether a function has more to it than a compiler can fold away without a trace: a program
+    /// with no line of it does not have it at all, and none of its tests runs it.
+    fn long(&self, function: &Item) -> bool {
+        (function.head..=function.to).filter(|line| !self.source.silent(*line)).count() > SMALL
     }
 
     /// The function `line` stands in, the outer one of two.
@@ -320,6 +329,8 @@ impl Workspace {
     fn pieces(&mut self) {
         for (at, file) in self.files.iter().enumerate() {
             let source = &file.source;
+            // A crate's examples, benches and build script are in none of its test programs.
+            let tested = file.target != Target::Unit || source.path[self.packages[file.package].folder.len()..].starts_with("/src/");
             let mut taken = vec![false; source.lines.len()];
             for (n, item) in source.items.iter().enumerate() {
                 *self.called.entry(item.name.clone()).or_default() += 1;
@@ -327,7 +338,7 @@ impl Workspace {
                 let holds = source.items.get(n + 1).is_some_and(|next| next.inside == Some(n)) && item.kind != "fn";
                 let outer = item.inside.map(|outer| &source.items[outer]);
                 if outer.is_some_and(|outer| outer.kind == "fn") { continue; }
-                let test = item.kind == "fn" && (item.from..item.head).any(|line| { let text = source.line(line).trim(); text == "#[test]" || text.starts_with("#[tokio::test") || text.starts_with("#[test_case") });
+                let test = tested && item.kind == "fn" && (item.from..item.head).any(|line| { let text = source.line(line).trim(); text == "#[test]" || text.starts_with("#[tokio::test") || text.starts_with("#[test_case") });
                 let mut names = vec![item.name.clone()];
                 // `fmt` in `impl Display for Exit` is never called by that name: whoever uses the type may.
                 if let Some(outer) = outer.filter(|outer| outer.kind == "impl") {
@@ -505,7 +516,7 @@ impl Workspace {
                     let function = was.function(line).map(|item| &was.source.items[item]);
                     let ran = learned.runs(&change.path, line, was.around(line), true);
                     // Of a function folded into its callers, some of them may hold no line.
-                    let whole = ran.is_some() && function.is_none_or(|item| learned.has(&change.path, item.head));
+                    let whole = if ran.is_none() { function.is_some_and(|item| was.long(item)) } else { function.is_none_or(|item| learned.has(&change.path, item.head)) };
                     tests.extend(ran.into_iter().flatten().map(str::to_owned));
                     if let Some(item) = function.or_else(|| was.source.at(line).map(|item| &was.source.items[item])) { self.by_name((at, owner(&was.source, item)), &item.name, How::of(&was.source, item), 0, whole, &mut next); }
                 }
@@ -525,10 +536,11 @@ impl Workspace {
             if let (Some(was), Some(item)) = (&was, piece.item.map(|item| &source.items[item]).filter(|item| item.kind == "fn")) {
                 for line in says {
                     let line = was.near(line);
-                    let Some(_) = was.function(line).filter(|function| was.source.items[*function].name == item.name) else { whole = false; break };
-                    let Some(ran) = learned.runs(&source.path, line, was.around(line), false) else { whole = false; break };
-                    whole = true;
-                    tests.extend(ran.into_iter().map(str::to_owned));
+                    let Some(function) = was.function(line).map(|item| &was.source.items[item]).filter(|function| function.name == item.name) else { whole = false; break };
+                    let ran = learned.runs(&source.path, line, was.around(line), false);
+                    whole = ran.is_some() || was.long(function);
+                    if !whole { break; }
+                    tests.extend(ran.into_iter().flatten().map(str::to_owned));
                 }
             }
             if far < FAR { for name in &piece.names { self.by_name((piece.file, piece.item.and_then(|item| owner(source, &source.items[item]))), name, piece.how(source, name), far + 1, whole, &mut next); } }

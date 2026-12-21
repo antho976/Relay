@@ -309,7 +309,9 @@ pub fn program(args: &[String]) -> Result<u8> {
     // All of them run, so this is when to learn which runs what.
     let root = PathBuf::from(all["root"].as_str().unwrap_or_default());
     let built = if wanted.is_none() && !names.is_empty() { Built::read(Path::new(path), &root) } else { None };
-    let held = built.as_ref().map(|built| change::keep(&root, &built.files));
+    // A file saved after the program was built is not what the program was built from.
+    let written = |path: &Path| std::fs::metadata(path).and_then(|file| file.modified()).ok();
+    let held = built.as_ref().filter(|built| { let ours = written(Path::new(path)); built.files.iter().all(|file| written(&root.join(file)) <= ours) }).map(|built| change::keep(&root, &built.files));
     let one = |name: &str| -> Result<(bool, String, Option<trace::Ran>)> {
         let mut run = run();
         run.args(["--exact", name, "--test-threads=1"]);

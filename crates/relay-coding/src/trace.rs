@@ -15,7 +15,7 @@ pub struct Ran {
     pub out: Vec<u8>,
     /// Which lines ran, by their place in [`Program::lines`].
     pub lines: Vec<u32>,
-    /// It started a program built beside it, or itself again: what that ran is not known.
+    /// It started another program built beside it: what that ran is not known.
     pub started: bool,
 }
 
@@ -94,14 +94,10 @@ mod imp {
         ask(libc::PTRACE_SETOPTIONS, main, follow as usize)?;
         // `target/debug` for `target/debug/deps/all-054bfff806ed2bb1`.
         let exe = |pid: i32| std::fs::read_link(format!("/proc/{pid}/exe")).ok();
-        let built = exe(main).and_then(|own| own.ancestors().nth(if own.parent().is_some_and(|folder| folder.ends_with("deps")) { 2 } else { 1 }).map(std::path::Path::to_owned));
-        let mut started = false;
-        let base = moved(main, program)?;
-        let memory = |pid: i32| File::options().read(true).write(true).open(format!("/proc/{pid}/mem"));
-        let own = memory(main)?;
-        for (at, page) in program.pages() { own.write_all_at(page, base + at)?; }
-        let mut memories: HashMap<i32, File> = HashMap::from([(main, own)]);
-        let mut ran = Vec::new();
+        let own = exe(main);
+        let built = own.as_ref().and_then(|own| own.ancestors().nth(if own.parent().is_some_and(|folder| folder.ends_with("deps")) { 2 } else { 1 }));
+        let mut memories: HashMap<i32, Memory> = HashMap::from([(main, Memory::stopped(main, program)?)]);
+        let (mut ran, mut started) = (Vec::new(), false);
         ask(libc::PTRACE_CONT, main, 0)?;
         loop {
             let (pid, status) = wait(-1)?;
@@ -112,19 +108,24 @@ mod imp {
             }
             let (signal, event) = (libc::WSTOPSIG(status), status >> 16);
             let mut pass = 0;
-            if event == libc::PTRACE_EVENT_EXEC && pid != main {
-                // Another program now (git, a shell): none of ours, and it runs on its own.
+            if event == libc::PTRACE_EVENT_EXEC {
                 memories.remove(&pid);
-                started |= built.as_ref().is_some_and(|built| exe(pid).is_some_and(|exe| exe.starts_with(built)));
-                let _ = ask(libc::PTRACE_DETACH, pid, 0);
-                continue;
+                let new = exe(pid);
+                if new.is_some() && new == own {
+                    // Itself again, from its start.
+                    if let Ok(memory) = Memory::stopped(pid, program) { memories.insert(pid, memory); }
+                } else {
+                    started |= new.is_some_and(|new| built.is_some_and(|built| new.starts_with(built)));
+                    // Another program now (git, a shell): none of ours, and it runs on its own.
+                    if pid != main { let _ = ask(libc::PTRACE_DETACH, pid, 0); continue; }
+                }
             } else if event != 0 {
                 // A thread or a process began.
             } else if signal == libc::SIGTRAP {
-                match met(pid, base, program, &mut memories, &memory) { Some(lines) => ran.extend(lines), None => pass = signal }
+                match met(pid, program, &mut memories) { Some(lines) => ran.extend(lines), None => pass = signal }
             } else if signal == libc::SIGSTOP && !memories.contains_key(&pid) {
                 // How a new thread or process starts under a follower.
-                if let Ok(memory) = memory(pid) { memories.insert(pid, memory); }
+                if let Ok(memory) = Memory::of(pid, program) { memories.insert(pid, memory); }
             } else {
                 pass = signal;
             }
@@ -133,18 +134,37 @@ mod imp {
         }
     }
 
+    /// A process's memory, and where the program was put in it.
+    struct Memory {
+        file: File,
+        base: u64,
+    }
+
+    impl Memory {
+        fn of(pid: i32, program: &Program) -> io::Result<Self> {
+            Ok(Self { file: File::options().read(true).write(true).open(format!("/proc/{pid}/mem"))?, base: moved(pid, program)? })
+        }
+
+        /// With every stop put in: for a process that just began.
+        fn stopped(pid: i32, program: &Program) -> io::Result<Self> {
+            let memory = Self::of(pid, program)?;
+            for (at, page) in program.pages() { memory.file.write_all_at(page, memory.base + at)?; }
+            Ok(memory)
+        }
+    }
+
     /// The lines whose stop `pid` met: taken out, and the thread put back before it.
-    fn met<'a>(pid: i32, base: u64, program: &'a Program, memories: &mut HashMap<i32, File>, memory: &impl Fn(i32) -> io::Result<File>) -> Option<&'a [u32]> {
+    fn met<'a>(pid: i32, program: &'a Program, memories: &mut HashMap<i32, Memory>) -> Option<&'a [u32]> {
         // SAFETY: plain numbers, all of them valid as zero; the kernel fills them for the call.
         let mut registers: libc::user_regs_struct = unsafe { std::mem::zeroed() };
         // SAFETY: as above; `registers` is ours for the call.
         if unsafe { libc::ptrace(libc::PTRACE_GETREGS, pid, 0usize, &mut registers) } == -1 { return None; }
         let at = registers.rip.wrapping_sub(1);
-        let number = program.stop(at.wrapping_sub(base))?;
+        if let std::collections::hash_map::Entry::Vacant(entry) = memories.entry(pid) { entry.insert(Memory::of(pid, program).ok()?); }
+        let Memory { file: memory, base } = &memories[&pid];
+        let number = program.stop(at.wrapping_sub(*base))?;
         let stop = program.told(number);
-        if let std::collections::hash_map::Entry::Vacant(entry) = memories.entry(pid) { entry.insert(memory(pid).ok()?); }
         // Two threads can meet one stop: each puts the same byte back.
-        let memory = &memories[&pid];
         memory.write_all_at(&[stop.byte], at).ok()?;
         // The same line elsewhere in the function has nothing more to tell.
         let mut other = stop.next;
