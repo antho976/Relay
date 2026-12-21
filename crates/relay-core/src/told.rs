@@ -43,7 +43,7 @@ pub fn rules(rules: &[(String, String)]) -> String {
 const ASKED: &str = "\
 - Work in steps: put them in `plan` before you start, and mark each as you go. A step names the files it touches, so others keep off them.
 - What you need from the person goes through `ask`. It waits for them; go on with other steps meanwhile.
-- When something is refused, do not work around it. If you cannot go on without it, ask with `guardrail`, saying why.
+- When something is refused, do not work around it. If you cannot do without it, ask with `guardrail`, saying why, and go on with other steps.
 - \"Design\", \"video\" and \"clip\" mean Relay's own tools.
 - Temporary files go in $TMPDIR; it is cleared when this chat closes. A big file other chats need goes in $RELAY_SHARED.
 - A program that takes several GB of memory or of the graphics card starts through `relay turn`.
@@ -53,7 +53,7 @@ const ASKED: &str = "\
 
 /// What a chat whose commands run in Claude Code's sandbox is told besides: only when its launch
 /// really has one (`hooks::claude_sandbox`), which is known after the text is made ([`sandboxed`]).
-pub const SANDBOX: &str = "Your commands run in a sandbox: they write there and in build caches, and reach the sites builds fetch from. `relay submit`, `relay turn` (its command too), `git commit`, git's remote commands, `ps` and `pgrep` run outside it when one is the whole line, called by name (only then do `ps` and `pgrep` see the whole machine). One that needs more is asked about.";
+pub const SANDBOX: &str = "Your commands run in a sandbox: they write there and in build caches, and reach the sites builds fetch from. `relay submit`, `relay turn` (its command too), `git commit`, git's remote commands, `ps` and `pgrep` run outside it when one is the whole line, called by name (only then do `ps` and `pgrep` see the whole machine). One that needs more is refused.";
 
 /// `text`, made by [`text`], with [`SANDBOX`] after the folders it may write in. A chat with no
 /// folder is told nothing of it, as it is told nothing of folders.

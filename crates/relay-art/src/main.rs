@@ -2,8 +2,12 @@
 //!
 //!   relay-art build <recipe> [asset ...]        relay-art check <recipe|file.glb>
 //!   relay-art query <recipe> '<q as JSON>'      relay-art where <recipe> <x> <y> <z>
-//!   relay-art view <recipe> <asset> [--overlay materials|wear|dirt|parts] [--views sheet|front|side|top|solid] [--size N]
-//!   relay-art diff <a> <b> [--picture]          relay-art export <recipe> <dir> [asset ...] [--force]
+//!   relay-art view <recipe> <asset> [--overlay materials|wear|dirt|parts|textured|uv|maps|...] [--views sheet|front|side|top|solid] [--size N]
+//!                  [--turn DEG --tilt DEG] [--zoom N] [--at X,Y,Z]
+//!   relay-art diff <a> <b> [--picture]          relay-art export <recipe> <dir> [asset ...] [--force] [--godot]
+//!   relay-art rig <file|recipe> ['<more as JSON>']   relay-art film <file|recipe> ['<more as JSON>']
+//!   relay-art convert <file|recipe> <out.glb> ['<more as JSON>']
+//!   relay-art render <recipe|file> ['<more as JSON>']   finished pictures (relay-art spec render)
 //!   relay-art spec [topic]                      relay-art stats | stop
 //!   relay-art serve [--idle-secs N]             relay-art mcp
 //!
@@ -18,7 +22,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 fn usage() -> ExitCode {
-    eprintln!("{}", include_str!("main.rs").lines().skip(2).take(9).map(|l| l.trim_start_matches("//!").trim_start_matches(' ')).collect::<Vec<_>>().join("\n"));
+    eprintln!("{}", include_str!("main.rs").lines().skip(2).take(12).map(|l| l.trim_start_matches("//!").trim_start_matches(' ')).collect::<Vec<_>>().join("\n"));
     ExitCode::from(2)
 }
 
@@ -34,6 +38,7 @@ fn main() -> ExitCode {
         }
     };
     let (local, pretty, picture, force) = (flag("--local"), flag("--pretty"), flag("--picture"), flag("--force"));
+    let engine = if flag("--godot") { "godot" } else { "unreal" };
     let mut opt = |name: &str| -> Option<String> {
         let i = args.iter().position(|a| a == name)?;
         args.remove(i);
@@ -41,6 +46,7 @@ fn main() -> ExitCode {
     };
     let root = opt("--root").map(PathBuf::from).unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
     let (overlay, views, size, idle) = (opt("--overlay"), opt("--views"), opt("--size"), opt("--idle-secs"));
+    let eye = ["turn", "tilt", "zoom", "at"].map(|n| (n, opt(&format!("--{n}"))));
     let Some(cmd) = args.first().cloned() else { return usage() };
     let rest: Vec<String> = args[1..].to_vec();
     let root_s = match root.canonicalize() {
@@ -92,10 +98,36 @@ fn main() -> ExitCode {
             if let Some(s) = size.and_then(|s| s.parse::<u64>().ok()) {
                 r["size"] = json!(s);
             }
+            for (n, v) in eye {
+                let v: Vec<f64> = v.iter().flat_map(|v| v.split(',')).filter_map(|x| x.trim().parse().ok()).collect();
+                match v[..] {
+                    [] => {}
+                    [x] => r[n] = json!(x),
+                    _ => r[n] = json!(v),
+                }
+            }
+            r
+        }
+        "rig" | "film" | "convert" | "render" if !rest.is_empty() => {
+            // What more a call takes is the tool's own arguments, as one object.
+            let at = if cmd == "convert" { 2 } else { 1 };
+            let mut r = match rest.get(at).map(|t| serde_json::from_str::<Value>(t)) {
+                None => json!({}),
+                Some(Ok(v)) if v.is_object() => v,
+                _ => {
+                    eprintln!("what follows is one JSON object, such as '{{\"clip\": \"Walk\"}}'");
+                    return ExitCode::from(2);
+                }
+            };
+            r["op"] = json!(cmd);
+            r["path"] = json!(rest[0]);
+            if let Some(o) = rest.get(1).filter(|_| cmd == "convert") {
+                r["out"] = json!(o);
+            }
             r
         }
         "diff" if rest.len() == 2 => json!({"op": "diff", "a": rest[0], "b": rest[1], "picture": picture}),
-        "export" if rest.len() >= 2 => json!({"op": "export", "recipe": rest[0], "dir": rest[1], "assets": rest[2..], "force": force}),
+        "export" if rest.len() >= 2 => json!({"op": "export", "recipe": rest[0], "dir": rest[1], "assets": rest[2..], "force": force, "engine": engine}),
         _ => return usage(),
     };
     let mut req = req;
@@ -104,6 +136,8 @@ fn main() -> ExitCode {
         if req["op"] == "shutdown" {
             json!({"ok": true})
         } else {
+            // What fell once need not fall again for a call that has no daemon.
+            relay_art::cache::Cache::default_disk().into_iter().for_each(relay_art::cloth::keep_in);
             Service::new(Default::default()).handle(&req)
         }
     } else {

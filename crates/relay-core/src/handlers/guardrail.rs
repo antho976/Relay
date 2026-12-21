@@ -684,6 +684,20 @@ fn gate(ctx: &mut Ctx, payload: GateIn, skip_policy: Option<&str>, probes: &Prob
             return out;
         }
     }
+    // What Relay's hook judges risky is refused unless the person granted that very line: said
+    // here, where grants are, so an answer never keeps an agent waiting.
+    let (mut used, mut granted, mut decision) = (used, false, decision);
+    if let (Decision::Allow, GateKind::Exec, relay_bus::types::Asks::Risky, true, Some(why), Some(command)) =
+        (&decision, payload.kind, asks, ctx.actor.is_agent(), payload.risky.as_deref(), payload.command.as_deref())
+    {
+        let grants = guardrail::Grants::load(ctx.tx(), session.session.id)?;
+        granted = grants.covers_line(&guardrail::shell_commands(command));
+        if granted {
+            used.extend(grants.used().into_iter().filter(|id| !used.contains(id)).collect::<Vec<_>>());
+        } else {
+            decision = Decision::Refuse(guardrail::risky_refusal(command, why));
+        }
+    }
     match decision {
         Decision::Allow => {
             // A command that writes to an Android device takes this session's device lease, or
@@ -692,7 +706,7 @@ fn gate(ctx: &mut Ctx, payload: GateIn, skip_policy: Option<&str>, probes: &Prob
                 super::device_lease::gate_command(ctx, session.session.id, &session.session.name, command)?;
             }
             use_grants(ctx, &used, Some(&payload.session))?;
-            Ok(GateOut { verdict: Verdict::Allow, error: None, hold_id: None, asks: Some(asks) })
+            Ok(GateOut { verdict: Verdict::Allow, error: None, hold_id: None, asks: Some(asks), granted })
         }
         Decision::Refuse(error) => {
             guardrail::insert_refusal_notification(ctx.tx(), project_id, &ctx.actor, &error, &ctx.now)?;
@@ -792,7 +806,7 @@ fn confirm(
     let outcome = match decision {
         Decision::Allow => Response::ok(
             ctx.req_id,
-            serde_json::to_value(GateOut { verdict: Verdict::Allow, error: None, hold_id: None, asks: None })
+            serde_json::to_value(GateOut { verdict: Verdict::Allow, error: None, hold_id: None, asks: None, granted: false })
                 .map_err(crate::engine::internal)?,
         ),
         Decision::Refuse(error) => Response::err(ctx.req_id, error),

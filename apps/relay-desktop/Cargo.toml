@@ -44,6 +44,11 @@ libc = "0.2"
 # A design's pictures, decoded for the canvas: the version GPUI already brings.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 base64 = "0.23"
+# The Phone tab's H.264 decoder: libavcodec's types and version, the library opened at run time
+# (src/mirror/avcodec.rs). The headers are the build's only need of FFmpeg.
+ffmpeg-sys-next = { version = "=9.1.1", default-features = false, features = ["avcodec"] }
+# Its pictures turned into the window's BGRA with the processor's vector instructions.
+yuvutils-rs = "0.8"
 # A note copied with its pictures: GPUI offers the Wayland clipboard words alone.
 wl-clipboard-rs = "0.9"
 # The text a hunk is taken back from, named to `file.write` so a file changed since is kept.
@@ -66,6 +71,8 @@ opt-level = "s"
 [profile.release.package.gpui]
 opt-level = 3
 [profile.release.package.taffy]
+opt-level = 3
+[profile.release.package.yuvutils-rs]
 opt-level = 3
 [profile.release.package.slotmap]
 opt-level = 3

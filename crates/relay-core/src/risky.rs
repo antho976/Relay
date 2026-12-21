@@ -1,6 +1,9 @@
 //! Which of an agent's commands could harm the PC or files the agent did not make: what is still
-//! put to the person when a project asks only before risky changes (`Asks::Risky`). Everything
-//! else runs at once, in Claude Code's sandbox or out of it: Relay's hook tells Claude Code so
+//! stopped when a project asks only before risky changes (`Asks::Risky`). Nearly all of it is
+//! refused at once, with its reason, so the agent goes on another way instead of waiting for
+//! someone who may be asleep; it can still ask for that one command (`guardrail.request`, kind
+//! `command`), and works meanwhile. Only what is the person's to decide and often wanted is put
+//! to them ([`persons`]). Everything else runs at once, in Claude Code's sandbox or out of it: Relay's hook tells Claude Code so
 //! once the guardrail has passed the call (`relay hook claude-pre-tool`).
 //!
 //! The agent's own work never asks: whatever stays in its own checkout (creating, editing,
@@ -8,7 +11,7 @@
 //! program or script there, the agent's own included, inline code), its temporary folders, the
 //! caches and per-user folders build tools and engines write (`hooks::agent_writes`), git on its
 //! own checkout and branch, reading anywhere but secrets, downloads, Relay's own CLI and looking
-//! at processes. What asks ([`risk`] says why):
+//! at processes. What is stopped ([`risk`] says why):
 //!
 //! - root and the system: `sudo` and the like, disk and partition tools, `dd` to a device,
 //!   `systemctl` that changes a unit, `crontab`, shutting down, kernel modules, the firewall,
@@ -28,8 +31,9 @@
 //!   own).
 //!
 //! In the sandbox a write the line does not name plainly (a variable, a command's output, a
-//! program's own) needs no asking: the sandbox keeps it where it may write. Out of the sandbox
-//! (the project switched it off, a call that asks to leave it, `relay turn`), it asks when a
+//! program's own) is let through: the sandbox keeps it where it may write. So is a line too long
+//! or of too many commands to read whole, past what was read of it. Out of the sandbox
+//! (the project switched it off, a call that asks to leave it, `relay turn`), it is stopped when a
 //! command that writes or deletes is given a path that cannot be known, a program is named by a
 //! variable, a program or script outside the checkout is run, a path of the person's is handed
 //! to a program whose effect is unknown, or inline code names one.
@@ -58,10 +62,13 @@ pub struct Reach<'a> {
     pub vars: &'a [(&'a str, String)],
 }
 
-/// The longest line judged: a longer one asks.
+/// The longest line judged: a longer one is left to the sandbox, or refused out of it.
 const LONGEST: usize = 64 << 10;
 /// The most commands, paths and folder entries one line may cost.
 const BUDGET: usize = 20_000;
+/// The most commands of one line judged. The strings of a script fed to an interpreter count as
+/// commands, so a script that writes a few files has hundreds.
+const COMMANDS: usize = 400;
 
 /// Files in a checkout that set up the agent's own tools: written, they change what runs outside
 /// the sandbox or how the agent is checked.
@@ -133,7 +140,7 @@ const GH_OK: &[(&str, &[&str])] = &[
 /// few words for the person, or `None` when it can run without asking.
 pub fn risk(line: &str, cwd: &Path, reach: &Reach<'_>) -> Option<String> {
     if line.len() > LONGEST {
-        return Some("The command is too long to check.".into());
+        return (!reach.sandboxed).then(|| "The command is too long to check outside the sandbox.".into());
     }
     let mut judge = Judge::new(cwd, reach, line);
     // zsh's glob qualifiers and functions (`*(e:…:)`, `f() {…}`) run code the reader does not
@@ -141,9 +148,13 @@ pub fn risk(line: &str, cwd: &Path, reach: &Reach<'_>) -> Option<String> {
     if !reach.sandboxed && glued_paren(line) {
         return Some("It holds shell Relay cannot read (a function or a glob qualifier).".into());
     }
-    let commands = crate::guardrail::shell_commands(line);
-    if commands.len() > 400 {
-        return Some("The command runs too many commands to check.".into());
+    let mut commands = crate::guardrail::shell_commands(line);
+    if commands.len() > COMMANDS {
+        if !reach.sandboxed {
+            return Some("The command runs too many commands to check outside the sandbox.".into());
+        }
+        // The first are judged; the sandbox holds the rest.
+        commands.truncate(COMMANDS);
     }
     // A plain chain (`a && b; c`) runs in order: each command where the `cd`s before it took the
     // line. Anything else (a loop, a branch, a subshell, a pipe) may take them in any order, so
@@ -176,6 +187,14 @@ pub fn risk(line: &str, cwd: &Path, reach: &Reach<'_>) -> Option<String> {
     }
     None
 }
+
+/// Whether what [`risk`] says of a line is the person's to decide rather than refused: what `gh`
+/// changes on GitHub (merging a pull request, a release), which they often want done.
+pub fn persons(why: &str) -> bool {
+    why.starts_with(ON_GITHUB)
+}
+
+const ON_GITHUB: &str = "It changes what GitHub holds with your login";
 
 /// Whether every command of `line` may be one Claude Code's sandbox lets out (`hooks`'
 /// excluded commands: git, `gh`, Relay's CLI, `ps`, `pgrep`): then the line may run outside the
@@ -691,7 +710,7 @@ impl<'a> Judge<'a> {
     /// Whether `command` could harm the PC or the person's files: why, if it could.
     fn command(&mut self, command: &[Word], sandboxed: bool) -> Option<String> {
         if !self.spend(1) {
-            return Some("The command is too long to check.".into());
+            return (!sandboxed).then(|| "The command is too long to check outside the sandbox.".into());
         }
         let texts: Vec<&str> = command.iter().map(|word| word.text.as_str()).collect();
         let words = &command[texts.len() - strip_keywords(&texts).len()..];
@@ -928,7 +947,7 @@ impl<'a> Judge<'a> {
                     }),
                     Some(group) => GH_OK.iter().any(|(known, verbs)| *known == group && (verbs.is_empty() || verb.is_none_or(|verb| verbs.contains(&verb)))),
                 };
-                (!ok).then(|| format!("It changes what GitHub holds with your login (gh {}).", [group, verb].into_iter().flatten().collect::<Vec<_>>().join(" ")))
+                (!ok).then(|| format!("{ON_GITHUB} (gh {}).", [group, verb].into_iter().flatten().collect::<Vec<_>>().join(" ")))
             }
             "relay" | "relay-dev" => {
                 // `relay turn -- <command>` runs the command outside the sandbox.
@@ -1706,6 +1725,34 @@ mod tests {
         // In the sandbox, which refuses the write or sees only its own processes, they run.
         for line in ["cp clips/a.mp4 ~/Videos/", "echo x > ~/notes.txt", "pkill ffmpeg", "rm -rf $(cat list.txt)", "xargs rm < list.txt"] {
             assert_eq!(place.asks(line, true), None, "{line}");
+        }
+    }
+
+    /// A script that writes a few files reads as hundreds of commands (each string of the code it
+    /// feeds an interpreter). The sandbox holds what is past those judged; out of it, it is stopped.
+    #[test]
+    fn a_long_script_runs_in_the_sandbox() {
+        let place = Place::new();
+        let edits: String = (0..900).map(|n| format!("s = s.replace('let a{n} = 1;', 'let b{n} = 2;')\n")).collect();
+        let script = format!("python3 - <<'E'\ns = open('src/a.rs').read()\n{edits}open('src/a.rs', 'w').write(s)\nE\ncargo check");
+        assert_eq!(place.asks(&script, true), None);
+        assert!(place.asks(&script, false).is_some());
+        let long = format!("cat > notes.md <<'E'\n{}\nE", "word ".repeat(20_000));
+        assert_eq!(place.asks(&long, true), None);
+        assert!(place.asks(&long, false).unwrap().contains("too long"));
+        // What comes first is still judged.
+        assert!(place.asks(&format!("rm -rf ~/Videos\n{script}"), true).is_some());
+    }
+
+    /// Only what `gh` changes is the person's to decide; the rest is refused.
+    #[test]
+    fn what_changes_github_is_asked_and_the_rest_refused() {
+        let place = Place::new();
+        for line in ["gh pr merge 3", "gh release delete v1", "gh api -X DELETE repos/x/y"] {
+            assert!(persons(&place.asks(line, true).unwrap()), "{line}");
+        }
+        for line in ["rm -rf ~/Videos", "sudo ls", "cat ~/.ssh/id_ed25519", "git push --force origin main", "echo x > .git/HEAD"] {
+            assert!(!persons(&place.asks(line, true).unwrap()), "{line}");
         }
     }
 

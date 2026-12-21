@@ -764,11 +764,17 @@ async fn run_gates(
     judged: Option<Option<String>>,
 ) -> Result<u8> {
     let mut told = Told::default();
+    // What could harm the PC or the person's files the engine refuses, or lets through where the
+    // person granted that line; what is the person's to decide is asked, below.
+    let mut payloads = payloads;
+    if let Some(Some(why)) = judged.as_ref().filter(|judged| judged.as_ref().is_some_and(|why| !relay_core::risky::persons(why))) {
+        payloads.iter_mut().filter(|gate| gate["kind"] == "exec").for_each(|gate| gate["risky"] = json!(why));
+    }
     match first_refusal(client, actor, token, payloads, deadline, hold_wait, &mut told).await? {
         None => {
             // Judged only where the project asks before risky changes alone.
             let judged = judged.filter(|_| told.asks == Some(Asks::Risky));
-            if let Some(answer) = passed(call, told.said_yes, judged) {
+            if let Some(answer) = passed(call, told.said_yes, told.granted, judged) {
                 println!("{answer}");
             }
             Ok(0)
@@ -787,16 +793,20 @@ struct Told {
     said_yes: bool,
     /// What the project asks before (`guardrails.asks`), as the first gate said.
     asks: Option<Asks>,
+    /// The person granted this very line, which would have been refused as risky.
+    granted: bool,
 }
 
 /// What the hook answers Claude Code for a call the guardrail passed; `None` says nothing.
 /// `judged` is [`judge`]'s word, given only where the project asks before risky changes alone.
-fn passed(call: Passed, said_yes: bool, judged: Option<Option<String>>) -> Option<Value> {
+fn passed(call: Passed, said_yes: bool, granted: bool, judged: Option<Option<String>>) -> Option<Value> {
     let answer = |decision: &str, why: &str| Some(json!({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision, "permissionDecisionReason": why}}));
     match judged {
         // Nothing in it reaches past the agent's own work: Claude Code's own prompt, or its
         // sandbox's, would only ask the person about the agent's own files.
         Some(None) => return answer("allow", "Nothing in it can harm the PC or files the agent did not make."),
+        // The person granted this line as it is written, in the sandbox or out of it.
+        Some(Some(_)) if granted => return answer("allow", "The person allowed this command in Relay."),
         // The person said yes to it in Relay; out of the sandbox is still theirs to allow.
         Some(Some(_)) if said_yes && call != Passed::Outside => return answer("allow", "The person allowed this call in Relay."),
         Some(Some(why)) => return answer("ask", &why),
@@ -854,6 +864,7 @@ async fn first_refusal(
             if told.asks.is_none() {
                 told.asks = response.result.as_ref().and_then(|out| serde_json::from_value(out["asks"].clone()).ok());
             }
+            told.granted |= response.result.as_ref().is_some_and(|out| out["granted"] == true);
             continue;
         }
         let held = response.error.as_ref().and_then(|error| error.confirm.as_ref())
@@ -897,7 +908,9 @@ async fn first_refusal(
                 return Ok(Some(Some(relay_bus::BusError::refused("guardrail.rejected", format!("the person said no to this call{why}"))
                     .with_hint("do not try it another way; go on without it, or say what you could not do"))));
             }
-            None => return Ok(Some(response.error)),
+            None => return Ok(Some(response.error.map(|error| error.with_hint(
+                "Nobody answered yet, so this has not run. The question stays open and the answer comes to you as a message. \
+                 Go on with everything that does not need it, and do not try it another way.")))),
         }
     }
     Ok(None)
@@ -1472,13 +1485,13 @@ mod tests {
         assert!(outside_sandbox(&bash(json!(true))) && outside_sandbox(&bash(json!("true"))) && outside_sandbox(&bash(json!(1))));
         assert!(!outside_sandbox(&bash(json!(false))) && !outside_sandbox(&bash(Value::Null)));
         assert!(!outside_sandbox(&json!({"tool_name": "Write", "tool_input": {"dangerouslyDisableSandbox": true}})));
-        let decision = |call: Passed, said_yes: bool| passed(call, said_yes, None).map(|answer| answer["hookSpecificOutput"]["permissionDecision"].as_str().unwrap().to_string());
+        let decision = |call: Passed, said_yes: bool| passed(call, said_yes, false, None).map(|answer| answer["hookSpecificOutput"]["permissionDecision"].as_str().unwrap().to_string());
         assert_eq!(decision(Passed::Outside, false).as_deref(), Some("ask"));
         assert_eq!(decision(Passed::Outside, true).as_deref(), Some("ask"), "a yes to the guardrail's hold is not a yes to leaving the sandbox");
         assert_eq!(decision(Passed::Plain, false).as_deref(), Some("allow"));
         assert_eq!(decision(Passed::Other, true).as_deref(), Some("allow"));
         assert_eq!(decision(Passed::Other, false), None);
-        assert_eq!(passed(Passed::Outside, false, None).unwrap()["hookSpecificOutput"]["hookEventName"], "PreToolUse");
+        assert_eq!(passed(Passed::Outside, false, false, None).unwrap()["hookSpecificOutput"]["hookEventName"], "PreToolUse");
     }
 
     /// Where the project asks before risky changes alone, the hook says what Relay judged of a call
@@ -1486,7 +1499,7 @@ mod tests {
     /// risky call is asked about with its reason, out of the sandbox even after a yes in Relay.
     #[test]
     fn a_risky_call_is_asked_about_and_the_agents_own_work_runs() {
-        let decision = |call: Passed, said_yes: bool, judged: Option<Option<String>>| passed(call, said_yes, judged)
+        let decision = |call: Passed, said_yes: bool, judged: Option<Option<String>>| passed(call, said_yes, false, judged)
             .map(|answer| (answer["hookSpecificOutput"]["permissionDecision"].as_str().unwrap().to_string(),
                 answer["hookSpecificOutput"]["permissionDecisionReason"].as_str().unwrap().to_string()));
         let risky = || Some(Some("It deletes ~/Videos, outside its checkout.".to_string()));
@@ -1495,6 +1508,28 @@ mod tests {
         assert_eq!(decision(Passed::Plain, false, risky()).unwrap(), ("ask".into(), "It deletes ~/Videos, outside its checkout.".into()));
         assert_eq!(decision(Passed::Other, true, risky()).unwrap().0, "allow", "the person said yes in Relay");
         assert_eq!(decision(Passed::Outside, true, risky()).unwrap().0, "ask");
+        // The person granted that very line: it runs, in the sandbox or out of it.
+        for call in [Passed::Other, Passed::Outside] {
+            assert_eq!(passed(call, false, true, risky()).unwrap()["hookSpecificOutput"]["permissionDecision"], "allow");
+        }
+    }
+
+    /// The engine hears why a line is risky, to refuse it at once; what `gh` changes it does not:
+    /// that is asked.
+    #[tokio::test]
+    async fn a_risky_line_is_told_to_the_engine() {
+        let dir = tempfile::tempdir().unwrap();
+        let gate = |why: &str, name: &str| {
+            let (path, why) = (dir.path().join(name), why.to_string());
+            async move {
+                let engine = scripted(&path, vec![Ok(json!({"verdict": "allow", "asks": "risky"}))]).await;
+                let payloads = vec![json!({"session": "calm-otter", "kind": "exec", "command": "x"})];
+                run_gates(Client::connect(&path), Actor::Agent("calm-otter".into()), None, "Bash", payloads, Duration::from_secs(5), None, Passed::Other, Some(Some(why))).await.unwrap();
+                engine.await.unwrap()[0].1["risky"].clone()
+            }
+        };
+        assert_eq!(gate("It deletes ~/Videos, outside its checkout.", "a.sock").await, "It deletes ~/Videos, outside its checkout.");
+        assert_eq!(gate("It changes what GitHub holds with your login (gh pr merge).", "b.sock").await, Value::Null);
     }
 
     /// A linked checkout of a repository in `dir`, on branch `relay/calm-otter`.

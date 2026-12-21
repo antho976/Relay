@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 /// Bumped whenever a change to the engine would change any output: old cache entries then miss.
-pub const ENGINE_VERSION: &str = "relay-art 1";
+pub const ENGINE_VERSION: &str = "relay-art 3";
 
 pub type Key = [u8; 32];
 
@@ -23,20 +23,36 @@ pub fn hex(k: &Key) -> String {
 }
 
 /// A part's key: everything its mesh depends on, nothing else (not its line in the recipe).
-pub fn part_key(asset: &str, index: u32, slot: u32, part: &Part) -> Key {
+pub fn part_key(asset: &str, index: u32, slot: [u32; 2], part: &Part, files: &crate::solid::Files) -> Key {
     let mut h = blake3::Hasher::new();
     h.update(ENGINE_VERSION.as_bytes());
     h.update(&[0]);
     h.update(asset.as_bytes());
     h.update(&[0]);
     h.update(&index.to_le_bytes());
-    h.update(&slot.to_le_bytes());
+    h.update(&slot[0].to_le_bytes());
+    if slot[1] != slot[0] {
+        h.update(&slot[1].to_le_bytes());
+    }
+    let mut read = Vec::new();
+    crate::solid::files_of(&part.shape, &mut read);
+    for f in read {
+        h.update(&files.get(f).map_or([0; 32], |(k, _)| *k));
+    }
     let mut p = serde_json::to_value(part).expect("part");
     if let Some(o) = p.as_object_mut() {
         o.remove("span");
     }
     h.update(p.to_string().as_bytes());
     *h.finalize().as_bytes()
+}
+
+/// What a texture is made from, as text, without the lines it was written on. What its `high`
+/// parts read from files is hashed by their own keys.
+pub fn texture_text(t: &crate::tex::Texture) -> String {
+    let mut v = serde_json::to_value(t).expect("texture");
+    v["high"].as_array_mut().into_iter().flatten().filter_map(|p| p.as_object_mut()).for_each(|p| { p.remove("span"); });
+    v.to_string()
 }
 
 /// An asset's key from its parts' keys and how it is finished.
@@ -50,6 +66,9 @@ pub fn asset_key(asset: &AssetRecipe, parts: &[Key]) -> Key {
     }
     h.update(serde_json::to_string(&asset.done).expect("done").as_bytes());
     h.update(serde_json::to_string(&asset.hulls).expect("hulls").as_bytes());
+    if let Some(t) = &asset.texture {
+        h.update(b"texture").update(texture_text(t).as_bytes());
+    }
     *h.finalize().as_bytes()
 }
 

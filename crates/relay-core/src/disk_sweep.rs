@@ -306,6 +306,36 @@ pub(crate) fn someone_inside(wt: &Path) -> bool {
     Procs::read().inside(wt)
 }
 
+/// [`someone_inside`], not counting the processes of `tree` and every process they started, nor
+/// those of `alone` themselves (what they started counts): what is left works there of its own.
+pub(crate) fn someone_else_inside(wt: &Path, tree: &[u32], alone: &[u32]) -> bool {
+    let mut parent = HashMap::new();
+    let mut inside = Vec::new();
+    for entry in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
+        let Ok(pid) = entry.file_name().to_string_lossy().parse::<u32>() else { continue };
+        // `pid (comm) state ppid …`, a name that may hold spaces and brackets of its own.
+        let stat = std::fs::read_to_string(entry.path().join("stat")).unwrap_or_default();
+        let ppid = stat.rsplit_once(')').and_then(|(_, rest)| rest.split_whitespace().nth(1)?.parse::<u32>().ok()).unwrap_or(0);
+        parent.insert(pid, ppid);
+        if std::fs::read_link(entry.path().join("cwd")).is_ok_and(|cwd| cwd.starts_with(wt)) {
+            inside.push(pid);
+        }
+    }
+    let ours = |pid: u32| {
+        if alone.contains(&pid) { return true; }
+        let mut at = pid;
+        for _ in 0..64 {
+            if tree.contains(&at) { return true; }
+            match parent.get(&at) {
+                Some(&up) if up > 1 && up != at => at = up,
+                _ => return false,
+            }
+        }
+        false
+    };
+    inside.into_iter().any(|pid| !ours(pid))
+}
+
 /// The processes this user can see: what each runs, and where.
 struct Procs(Vec<(String, Option<PathBuf>, Option<PathBuf>)>);
 
@@ -974,6 +1004,22 @@ mod tests {
         let app = Procs(vec![("relay-native".into(), Some(PathBuf::from("/")), Some(wt.join("target/debug/relay-native")))]);
         assert!(!app.building_in(&wt), "the app run from target/debug does not stop a trim of deps");
         assert!(!app.inside(&wt));
+    }
+
+    #[test]
+    fn a_process_inside_counts_unless_it_is_of_a_tree_left_out_or_itself_left_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let wt = canon(dir.path());
+        let mut child = std::process::Command::new("sleep").arg("30").current_dir(&wt).spawn().unwrap();
+        let pid = child.id();
+        let ok = std::time::Instant::now();
+        while !someone_inside(&wt) && ok.elapsed() < Duration::from_secs(5) { std::thread::sleep(Duration::from_millis(20)); }
+        assert!(someone_else_inside(&wt, &[], &[]));
+        assert!(!someone_else_inside(&wt, &[std::process::id()], &[]), "started by a process of the tree");
+        assert!(!someone_else_inside(&wt, &[], &[pid]));
+        assert!(someone_else_inside(&wt, &[], &[std::process::id()]), "left out alone, what it started still counts");
+        child.kill().unwrap();
+        child.wait().unwrap();
     }
 
     /// A store from before v30 (a backup) has no styles to read; a design purged between the

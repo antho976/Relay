@@ -31,7 +31,7 @@ plan (`chat.plan`, below), and anyone may read one.
 
 | Op | Does |
 |---|---|
-| `chat.list` | Every Claude session not closed, as a chat: `working`, `idle`, `asleep` (no agent runs; a message starts one), `terminal` (it runs in a terminal) or `new`. |
+| `chat.list` | Every Claude session not closed, as a chat: `working`, `idle`, `asleep` (no agent runs; a message starts one), `terminal` (it runs in a terminal) or `new`. With `pr`, what GitHub last said of its branch (below, "Its pull request"). |
 | `chat.get` | A page of events, newest that fit about 1 MiB (or `bytes`, when less); `before` pages back, `after` gives what came since a number. The window asks for 64 KiB first, draws the chat, and reads the rest after. |
 | `chat.tally` | What the chat took, counted from every event Relay holds of it (`relay_chat::Tally`): time in turns split between the model, calls and waiting for the person; tokens; calls, failed and refused; the slowest call; the helpers of the last turn. A turn under way counts up to now. The Monitor and Agents tabs read it. |
 | `chat.write` | Stores the words and hands them to the agent, starting or resuming it first when none runs. This is start, write and carry on. With `about` (`label`, `told`), the words were written about something picked elsewhere, a layer of a design: the chat keeps the words with `label` over them (the `user` event's `about`), and the agent alone reads `told` after them, as Relay's own (`[Relay: …]`), which is where the ids its tools take go. With `pictures` (up to 8 files of this PC: PNG, JPEG, GIF or WebP, 20 MiB each), each is copied into the chat's own folder (`<chat-tmp>/<session>/pictures`, gone when the chat is closed), the `user` event keeps their paths there, and the agent is told, as Relay's own words after the person's, to look at them; `text` may then be empty, and a chat so begun is named "A picture". A model on this PC reads none: `chat.pictures`. |
@@ -112,22 +112,26 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
   sandbox and commands are asked about as before, and one that has it fails a command rather
   than run it unsandboxed (`failIfUnavailable`). A chat is told of its sandbox only when its
   launch has one.
-- **What asks: only what could harm the PC or files the agent did not make.** A project asks
+- **What stops: only what could harm the PC or files the agent did not make.** A project asks
   before agents act in one of two ways (`guardrails.asks`, a setting for all projects and
   `project.update {asks}` for one; the window's Settings, New chats, and the project page; the
   phone may only tighten it): `risky`, the default, "Ask only before risky changes", or `most`,
   "Ask before most commands", which keeps the rules below this one as they were. With `risky`,
   in a checkout of the agent's own (a linked worktree; the project's own folder, where the
-  person works, keeps `most`'s rules), Relay's hook judges each call (`risky::risk`) once the
-  guardrail has passed it and answers Claude Code `allow` or `ask` with the reason, in the
-  sandbox or out of it, so neither Claude Code's prompt nor its sandbox's asks again:
-  - never asked: whatever stays in the checkout (creating, editing, moving, deleting, `find
+  person works, keeps `most`'s rules), Relay's hook judges each call (`risky::risk`), in the
+  sandbox or out of it. What is the agent's own runs, and neither Claude Code's prompt nor its
+  sandbox's asks again. What is risky is refused at once with its reason (`guardrail.risky`; the
+  hook sends its word in `guardrail.gate {risky}`), so the agent goes on another way rather than
+  wait for someone who may be asleep. It can ask for exactly that line (`guardrail.request`, kind
+  `command`) and works meanwhile; granted, the line runs, in the sandbox or out of it. Only what
+  `gh` changes on GitHub is put to the person (`risky::persons`):
+  - never stopped: whatever stays in the checkout (creating, editing, moving, deleting, `find
     -delete`, `rm -rf` of what is in it), running any program or script there, the agent's own
     and inline code included, its temporary folders and the folders above, git on its checkout
     and branch (add, commit, reset, rebase, stash, checkout, fetch, pull, a push of its own
     branch, forced or not), reading anywhere but secrets, downloads, Relay's CLI, `ps` and
     `pgrep`, and Claude Code's own edits of files in the checkout and those folders;
-  - asked, with why: root (`sudo`, `su`, `pkexec`, `doas`), disks, `systemctl` that changes a
+  - stopped, with why: root (`sudo`, `su`, `pkexec`, `doas`), disks, `systemctl` that changes a
     unit, `crontab`, shutting down, kernel modules, the firewall, system packages; writing or
     deleting the person's files (outside the checkout and those folders: other checkouts, the
     project's folder, other repositories, home, installed engines), deleting the checkout or one
@@ -142,21 +146,29 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
   A line is read as the shell reads it: links are followed, `..` and `~` and the variables it
   knows are expanded, a glob stands for what it may match, a `cd` moves the line (in a plain
   chain in order, otherwise everywhere it could), and a call that asks to leave the sandbox
-  (`dangerouslyDisableSandbox`) is judged as running outside it. A risky call that asks to leave
-  the sandbox is asked about even after a yes in Relay. The engine agrees: with `risky`, in the
-  agent's own checkout the guardrail neither holds a large rewrite (`destructive_write`) nor
-  refuses the default denied commands when they only touch the checkout (`risky::own_work`:
+  (`dangerouslyDisableSandbox`) is judged as running outside it. A line too long, or of more
+  commands than are judged (a script that writes files has hundreds: each string of the code an
+  interpreter is fed counts), is left to the sandbox once its first are judged, and refused out of
+  it. The engine agrees: with `risky`, in the
+  agent's own checkout the guardrail neither holds a large rewrite (`destructive_write`), nor
+  counts a commit against the caps, nor refuses the default denied commands when they only touch the checkout (`risky::own_work`:
   `rm -rf` of plain paths in it, `git reset --hard`, `git clean`, a forced push of its own branch
   alone), and the build folders and `sandbox_dirs` are write roots. Its refusals stand
   otherwise: `rm -rf ~`, a forced push to main, protected paths and the person's own rules.
+- **A question never holds an agent for long.** An ask of Claude's or a held call waits two
+  minutes (`hooks::HOLD_WAIT_S`). Unanswered, the call does not run: the agent is told so and goes
+  on with what does not need it. The card stays, past the turn's end too, and its answer reaches
+  the agent as mail; a yes to one of Claude's asks lets that same call through once, unasked
+  (`chat::set_aside`, `chat::answer_aside`). What was allowed is kept in memory: after an engine
+  restart the call is asked about again.
 - **A call a guardrail holds waits for the person.** In a terminal the hook blocks the call
   and the agent is mailed the answer to try again. In a chat the hold is a card (`ask`, source
   `guardrail`, id `hold-<id>`, tied to the call that waits, so the chat reads "Waiting for
-  you"), and the hook keeps the call waiting up to an hour (`RELAY_HOLD_WAIT`, with a hook
+  you"), and the hook keeps the call waiting two minutes (`RELAY_HOLD_WAIT`, with a hook
   timeout to match): on a yes it sends the same gate again, which the yes lets through once,
   and tells Claude Code the person allowed the call, so it does not ask a second time; on a no
   the call is blocked in those words. No mail either way while the call waits
-  (`guardrail.gate {waits_s}`). After the hour it is blocked as in a terminal, and the card
+  (`guardrail.gate {waits_s}`). After that it is blocked as in a terminal, and the card
   stays to be answered.
 - **Its temporary files have a folder**: `TMPDIR` is `/var/tmp/relay-<uid>/<instance>/<session>`,
   on disk, since `/tmp` is memory and agents filled it. Claude Code's own scratch space lands
@@ -371,6 +383,49 @@ from all of them. `relay-chat`'s tests cut the recorded stream at every event to
 Asks nobody answered are answered no at each of these. A killed engine's agent is ended by
 recovery, which already ends every process that carries the instance's session variables.
 
+## Its pull request
+
+A chat's entry carries `pr` once GitHub has said something of its branch (`chat_pr.rs`):
+`{state, number, url, title, draft, left?, commits_left?}`, `state` one of `open`, `conflicts` (open, and GitHub's
+`mergeable` is `CONFLICTING`), `merged`, `closed` (without merging) or `deleted` (the branch is gone
+from GitHub, was pushed or had a pull request, and none of it merged). The newest open pull request
+of the branch from the repository itself stands for it, else the newest; a fork's of the same name
+is left out. A branch pushed with no pull request yet, or never pushed, has none.
+
+It is learned on a thread of its own, never with the store held: one `gh api graphql` a project,
+every open chat's branch named in it as a variable, asking for each its last ten pull requests and
+whether `refs/heads/<branch>` is still on GitHub. A project with chats on branches of their own is
+asked 20 s after the engine starts, then every 3 minutes, and 8 s after a push (`git.push`,
+`git.landed`), `git.pr.open`, `git.pr.merge`, `git.fetch` or a chat's turn ending, never twice in
+20 s. What it learned is kept in memory by session, so `chat.list` and `chat.changed` read it with
+no I/O, and a chat whose state changed is told as `chat.changed`. No `gh`, not signed in, offline
+or a repository GitHub does not know: no state and nothing said; what was known stands, and the
+project rests 15 minutes before the clock asks again (a nudge still asks). A stage stands GitHub in
+(`chat_pr::stand_in`; `chat_stage --prs`).
+
+Once its pull request merged, a chat on a checkout of Relay's own (`.relay/worktrees/`) has that
+folder looked at on the same look: `left` names what removing it would lose (its changes, untracked
+files, ignored keepers such as a key or a local database, a linked repository's unpushed work; the
+first 100), and `commits_left` counts the commits it is on that the pull request's head does not
+hold. What never needs saving is not counted (`leftovers.rs`, one list: an untracked directory git
+folds whole of build output, caches or editor state — `target/`, `node_modules/`, `build/`,
+`dist/`, `.gradle/`, `__pycache__/`, `.venv/`, `.idea/`, `.vscode/`, `logs/` and the like —, and a
+file named as compiled Python, a log, an editor's swap or backup, `.DS_Store`, or a `.env` other
+than its `.example`; whatever git ignores but a keeper). A change to a tracked file counts whatever
+its name.
+
+With nothing left, the chat is closed (`session.close {discard_leftovers: true}`), and the folder
+goes with it, once all of these hold: the chat started before the pull request merged (its work is
+what merged), it reads `idle` or `asleep` with no ask waiting, nothing has happened in it for
+5 minutes, and no process works in the folder but its agent and what the agent started, and its
+terminal's shell at a prompt (`disk_sweep::someone_else_inside`). `session.close` looks at the
+folder again before it stops the agent and after, and refuses for anything left; the branch then
+goes as any closed session's merged branch does. The chat closes rather than stay without its
+folder: an open chat is one whose agent can resume in its checkout, and its Changes, Files and
+Terminal read it. Closing forgets its events, as every close does. With something left, nothing is
+removed; the window shows how much beside the mark, names it under the pointer, and says it once in
+a notification.
+
 ## Asks
 
 Two kinds show as cards, told apart by `source`:
@@ -396,6 +451,11 @@ before they are parsed.
 
 - `crates/relay-chat/tests/stream.rs`: a stream Claude Code 2.1.348 really wrote. When a new Claude
   Code changes its stream, record it again and this says what moved.
+- `crates/relay-core/tests/chat_pr.rs`: what a stand-in GitHub says of a chat's branch reaching
+  `chat.list` and `chat.changed`, and staying through a failed look; a merged chat whose folder
+  holds only build output, logs and a `.env` closed with it once at rest, and one with a new file,
+  a changed tracked file or a commit the pull request lacks kept, saying what, `session.close
+  {discard_leftovers}` refusing it too. `leftovers.rs` tests the list itself.
 - `crates/relay-core/tests/chat.rs`: the engine with a stand-in agent that replays that recording:
   a job with an ask, stop, an agent that ignores stop, a clean engine stop, a guardrail's ask, a
   session in a terminal; and, with a stand-in for llama-server, a chat on a model of this PC:

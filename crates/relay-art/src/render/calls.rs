@@ -1,0 +1,310 @@
+//! The `render` call: a recipe's `render(..)` by its name, or a picture asked for on the spot, of
+//! a recipe's assets and figures or of files. The same picture asked for again is not drawn again.
+
+use super::ask::{Ask, Floor, MatAsk, ThingAsk, WorldAsk};
+use super::draw::{draw, Given};
+use super::light::World;
+use super::material::{of_look, Material, Picture};
+use super::shoot::Print;
+use crate::rig::calls::is_figure_file;
+use crate::finish::Finished;
+use crate::rig::Figure;
+use crate::tex::{Maps, Out};
+use crate::service::{fail, inside, write_atomic, Service};
+use relay_mesh::math::Xf;
+use serde_json::{json, Map, Value};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Arc;
+
+type Answer = Result<Value, Value>;
+
+/// Said to the key of a picture, so one drawn by another version is drawn again.
+const DRAWN_BY: &str = "render 1";
+/// The longer side of what an agent is shown, in pixels: about 800 tokens.
+const SHOWN: usize = 768;
+
+/// What was read for one picture, each once, and what it all was, for its key.
+struct Reader<'a> {
+    service: &'a Service,
+    root: &'a Path,
+    rel: &'a str,
+    seen: RefCell<blake3::Hasher>,
+    pictures: RefCell<HashMap<String, Arc<Picture>>>,
+}
+
+impl Reader<'_> {
+    fn bytes(&self, rel: &str) -> Result<Vec<u8>, String> {
+        let p = inside(self.root, rel).map_err(|e| e["error"]["message"].as_str().unwrap_or("not in the worktree").to_string())?;
+        let b = std::fs::read(&p).map_err(|e| format!("{rel}: {e}"))?;
+        self.seen.borrow_mut().update(blake3::hash(&b).as_bytes());
+        Ok(b)
+    }
+
+    fn picture(&self, rel: &str) -> Result<Arc<Picture>, String> {
+        if let Some(p) = self.pictures.borrow().get(rel) {
+            return Ok(p.clone());
+        }
+        let p = Arc::new(Picture::read(&self.bytes(rel)?).map_err(|e| format!("{rel}: {e}"))?);
+        self.pictures.borrow_mut().insert(rel.into(), p.clone());
+        Ok(p)
+    }
+
+    /// An asset or a figure by its name, or a file.
+    fn figure(&self, t: &ThingAsk) -> Result<Arc<Figure>, Value> {
+        if is_figure_file(&t.of) {
+            self.bytes(&t.of).map_err(fail)?;
+            return self.service.figure(self.root, &t.of, None);
+        }
+        let (rel, name) = if t.of.ends_with(".star") {
+            (t.of.as_str(), t.figure.as_deref().ok_or_else(|| fail(format!("{}: say which asset or figure of it with `figure`", t.of)))?)
+        } else if is_figure_file(self.rel) {
+            return Err(fail(format!("{:?} is not a file; `of` names a .glb, an .fbx, or a .star with `figure`", t.of)));
+        } else {
+            (self.rel, t.of.as_str())
+        };
+        let (recipe, out, _) = self.service.build(self.root, rel, &[name.to_string()])?;
+        if recipe.figures.iter().any(|f| f.name == name) {
+            let m = self.service.bodies(self.root, &recipe, &[name.to_string()])?.remove(0);
+            self.seen.borrow_mut().update(&m.key);
+            return match &m.figure.maps {
+                Some(maps) => Figure::read(&crate::rig::glb::write(&Figure { maps: Some(within(maps)), ..(*m.figure).clone() }), name).map(Arc::new).map_err(fail),
+                None => Ok(m.figure),
+            };
+        }
+        let Some(o) = out.iter().find(|o| o.name == name) else {
+            let all: Vec<&str> = recipe.assets.iter().filter(|a| a.done.is_some()).map(|a| a.name.as_str()).chain(recipe.figures.iter().map(|f| f.name.as_str())).collect();
+            return Err(fail(match crate::starlib::nearest(name, &all) {
+                Some(n) => format!("{rel} makes no {name:?}; did you mean {n:?}?"),
+                None => format!("{rel} makes no {name:?}; it makes {}", all.join(", ")),
+            }));
+        };
+        self.seen.borrow_mut().update(&o.built.key);
+        let beside = o.built.finished.maps.as_ref().filter(|m| m.out == Out::Png);
+        let whole = beside.map(|m| crate::gltf::write_glb(&Finished { maps: Some(within(m)), ..o.built.finished.clone() }));
+        Ok(Arc::new(Figure::read(whole.as_ref().unwrap_or(&o.built.glb), name).map_err(fail)?))
+    }
+}
+
+/// What a model was painted with, in its file whatever the recipe says of the game's.
+fn within(m: &Maps) -> Arc<Maps> {
+    Arc::new(Maps { out: Out::Glb, ..m.clone() })
+}
+
+/// What an ask says of materials, laid over what they are: `"*"` first, then each by its name.
+fn dress(mats: &mut [Material], says: &[(String, MatAsk)], picture: &dyn Fn(&str) -> Result<Arc<Picture>, String>, used: &mut [bool]) -> Result<(), String> {
+    for whole in [true, false] {
+        for (i, (name, ask)) in says.iter().enumerate().filter(|(_, (n, _))| (n == "*") == whole) {
+            for m in mats.iter_mut().filter(|m| whole || m.name == *name) {
+                *m = ask.onto(m, picture)?;
+                used[i] = true;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn plain(s: &str) -> String {
+    s.chars().map(|c| if c.is_alphanumeric() || matches!(c, '_' | '-' | '.') { c } else { '_' }).collect::<String>().trim_matches('.').to_string()
+}
+
+/// `a/b.png` with something before its ending.
+fn beside(out: &str, what: &str) -> String {
+    format!("{}{what}", out.strip_suffix(".png").unwrap_or(out))
+}
+
+/// A picture as an agent is shown it: no larger than needed, over grey where nothing is.
+fn shown(p: &Print) -> (Vec<u8>, [usize; 2]) {
+    let k = (SHOWN as f32 / p.size[0].max(p.size[1]) as f32).min(1.);
+    let mut s = if k < 1. { p.smaller(p.size.map(|x| ((x as f32 * k).round() as usize).max(1))) } else { p.clone() };
+    s.px.iter_mut().for_each(|c| {
+        let left = 1. - c[3].clamp(0., 1.);
+        (0..3).for_each(|k| c[k] += 0.18 * left);
+        c[3] = 1.;
+    });
+    (s.png(false), s.size)
+}
+
+impl Service {
+    pub(crate) fn op_render(&self, root: &Path, req: &Value) -> Answer {
+        let rel = req["path"].as_str().or(req["recipe"].as_str()).ok_or_else(|| fail("render needs path: a recipe, a .glb or an .fbx"))?;
+        let mut own: Map<String, Value> = req.as_object().cloned().unwrap_or_default();
+        let fresh = own.get("fresh") == Some(&json!(true));
+        let named = own.get("name").and_then(Value::as_str).map(str::to_string);
+        for k in ["op", "root", "path", "recipe", "id", "name", "fresh"] {
+            own.remove(k);
+        }
+        let reader = Reader { service: self, root, rel, seen: RefCell::new(blake3::Hasher::new()), pictures: Default::default() };
+        let recipe = if is_figure_file(rel) { None } else {
+            let (_, text) = Self::read_recipe(root, rel)?;
+            Some(self.engine.recipe(rel, &text).map_err(|e| json!({"ok": false, "error": e}))?)
+        };
+
+        // One the recipe describes: what is said here goes over what is said there.
+        let there: Vec<&str> = recipe.iter().flat_map(|r| &r.renders).map(|r| r.name.as_str()).collect();
+        let pick = match &named {
+            Some(n) if there.contains(&n.as_str()) => Some(n.as_str()),
+            Some(n) if !own.contains_key("of") && !there.is_empty() => {
+                return Err(fail(match crate::starlib::nearest(n, &there) {
+                    Some(m) => format!("{rel} has no render {n:?}; did you mean {m:?}?"),
+                    None => format!("{rel} has no render {n:?}; it has {}", there.join(", ")),
+                }));
+            }
+            None if !own.contains_key("of") && there.len() == 1 => Some(there[0]),
+            None if !own.contains_key("of") && there.len() > 1 => return Err(fail(format!("name one with name: {}", there.join(", ")))),
+            _ => None,
+        };
+        let mut said = Map::new();
+        if let Some(r) = recipe.iter().flat_map(|r| &r.renders).find(|r| Some(r.name.as_str()) == pick) {
+            said = r.ask.clone();
+        }
+        said.extend(own);
+        let ask = Ask::read(&Value::Object(said)).map_err(fail)?;
+
+        // What is in it.
+        let mut things: Vec<(ThingAsk, Xf)> = ask.of.iter().map(|t| (t.clone(), Xf::IDENTITY)).collect();
+        if things.is_empty() {
+            let one = |of: &str| ThingAsk::plain(of);
+            match &recipe {
+                None => things.push((one(rel), Xf::IDENTITY)),
+                Some(r) if !r.placed.is_empty() => things.extend(r.placed.iter().map(|p| (one(&p.mesh), Xf::at_rot(p.at, p.rot)))),
+                Some(r) => {
+                    let all: Vec<&str> = r.assets.iter().filter(|a| a.done.is_some()).map(|a| a.name.as_str()).chain(r.figures.iter().map(|f| f.name.as_str())).collect();
+                    let [n] = all[..] else { return Err(fail(format!("say what of with `of`: {}", all.join(", ")))) };
+                    things.push((one(n), Xf::IDENTITY));
+                }
+            }
+        }
+        let first = things[0].0.of.clone();
+        type Dressed = (Arc<Figure>, Vec<Material>);
+        let mut read: HashMap<(String, Option<String>), Dressed> = HashMap::new();
+        let mut notes: Vec<String> = Vec::new();
+        let mut given: Vec<Given> = Vec::new();
+        let picture = |p: &str| reader.picture(p);
+        let mut used = vec![false; ask.mats.len()];
+        for (t, put) in things {
+            let key = (t.of.clone(), t.figure.clone());
+            if !read.contains_key(&key) {
+                let f = reader.figure(&t)?;
+                let m = of_look(&f.look, &f.mats, &mut notes);
+                read.insert(key.clone(), (f, m));
+            }
+            let (figure, mats) = &read[&key];
+            let mut mats = mats.clone();
+            dress(&mut mats, &ask.mats, &picture, &mut used).map_err(fail)?;
+            let mut own = vec![false; t.mats.len()];
+            dress(&mut mats, &t.mats, &picture, &mut own).map_err(fail)?;
+            if let Some(i) = own.iter().position(|u| !u) {
+                return Err(fail(no_mat(&t.mats[i].0, mats.iter().map(|m| m.name.as_str()))));
+            }
+            given.push(Given { figure: figure.clone(), mats: mats.into_iter().map(Material::ready).collect(), ask: t, put });
+        }
+        if let Some(i) = used.iter().position(|u| !u) {
+            return Err(fail(no_mat(&ask.mats[i].0, given.iter().flat_map(|g| &g.mats).map(|m| m.name.as_str()))));
+        }
+        let mut guessed: Vec<&str> = given.iter().flat_map(|g| &g.mats).filter(|m| m.guessed).map(|m| m.name.as_str()).collect();
+        guessed.sort_unstable();
+        guessed.dedup();
+        if !guessed.is_empty() {
+            notes.push(format!("the look of {} was guessed from the name; mats={{\"{}\": {{\"color\": \"#c0c0c0\", \"rough\": 0.3, \"metal\": 1}}}} says it", guessed.join(", "), guessed[0]));
+        }
+        let world = match &ask.env {
+            None => None,
+            Some(WorldAsk::Even(c)) => Some(World::even(*c)),
+            Some(WorldAsk::Sky(s)) => Some(s.world()),
+            Some(WorldAsk::File { path, turn, power }) => Some(World::read_hdr(&reader.bytes(path).map_err(fail)?).map_err(|e| fail(format!("{path}: {e}")))?.turned(*turn, *power)),
+        };
+        let floor = match &ask.floor {
+            Floor::Solid { mat, .. } => Some(mat.onto(&Material { name: "floor".into(), ..Default::default() }, &picture).map_err(fail)?.ready()),
+            _ => None,
+        };
+
+        let name = plain(pick.map(str::to_string).or(named).unwrap_or_else(|| {
+            let stem = Path::new(&first).file_stem().and_then(|s| s.to_str()).unwrap_or("render").to_string();
+            if ask.sheet.is_some() { format!("{stem}.sheet") } else { stem }
+        }).as_str());
+        let out = ask.out.clone().unwrap_or_else(|| format!(".relay-art/renders/{name}.png"));
+        inside(root, &out)?;
+        let kept = format!(".relay-art/renders/{name}.last.json");
+        let key = {
+            let mut h = reader.seen.borrow().clone();
+            h.update(format!("{DRAWN_BY}|{out}|{ask:?}|{:?}", given.iter().map(|g| (&g.ask, g.put.0)).collect::<Vec<_>>()).as_bytes());
+            crate::cache::hex(h.finalize().as_bytes())
+        };
+        if !fresh {
+            if let Some(v) = self.same(root, &kept, &key) {
+                return Ok(v);
+            }
+        }
+
+        let d = draw(&given, &ask, world, floor).map_err(fail)?;
+        let mut files: Vec<(String, Vec<u8>)> = vec![(out.clone(), d.print.png(ask.deep))];
+        let mut v = json!({"name": name, "path": out, "width": d.print.size[0], "height": d.print.size[1]});
+        if let Some(g) = &d.glow {
+            files.push((beside(&out, ".glow.png"), g.png(ask.deep)));
+            v["glow"] = json!(files[files.len() - 1].0);
+        }
+        let mut more = Vec::new();
+        for s in ask.sizes.iter().filter(|s| d.sheet.is_none() && **s < ask.size[0]) {
+            let to = [*s as usize, (*s as f32 * ask.size[1] as f32 / ask.size[0] as f32).round().max(1.) as usize];
+            files.push((beside(&out, &format!("_{s}.png")), d.print.smaller(to).png(ask.deep)));
+            more.push(files[files.len() - 1].0.clone());
+        }
+        if !more.is_empty() {
+            v["sizes"] = json!(more);
+        }
+        if let Some(mut s) = d.sheet {
+            s["image"] = json!(Path::new(&out).file_name().and_then(|n| n.to_str()));
+            files.push((beside(&out, ".json"), serde_json::to_string(&s).unwrap_or_default().into_bytes()));
+            s.as_object_mut().map(|o| o.remove("cells"));
+            v["sheet"] = json!(files[files.len() - 1].0);
+            v["cells"] = s;
+        }
+        let (small, size) = shown(&d.print);
+        let see = format!(".relay-art/views/{name}.render.png");
+        files.push((see.clone(), small));
+        (v["preview"], v["tokens"]) = (json!(see), json!((size[0] * size[1]).div_ceil(750)));
+        for (k, x) in d.report.as_object().into_iter().flatten() {
+            v[k] = x.clone();
+        }
+        if !notes.is_empty() {
+            let mut all = v["notes"].as_array().cloned().unwrap_or_default();
+            all.extend(notes.into_iter().map(Value::from));
+            v["notes"] = json!(all);
+        }
+        for (p, b) in &files {
+            write_atomic(&inside(root, p)?, b).map_err(|e| fail(format!("{p}: {e}")))?;
+        }
+        let made: Vec<Value> = files.iter().map(|(p, b)| json!([p, blake3::hash(b).to_hex().as_str()])).collect();
+        write_atomic(&inside(root, &kept)?, json!({"key": key, "files": made, "answer": v}).to_string().as_bytes()).map_err(|e| fail(format!("{kept}: {e}")))?;
+        Ok(v)
+    }
+
+    /// What was said of the same picture before, when all of its files are as they were written.
+    fn same(&self, root: &Path, kept: &str, key: &str) -> Option<Value> {
+        let k: Value = serde_json::from_slice(&std::fs::read(inside(root, kept).ok()?).ok()?).ok()?;
+        if k["key"] != key {
+            return None;
+        }
+        for f in k["files"].as_array()? {
+            let b = std::fs::read(inside(root, f[0].as_str()?).ok()?).ok()?;
+            if f[1].as_str()? != blake3::hash(&b).to_hex().as_str() {
+                return None;
+            }
+        }
+        let mut v = k["answer"].clone();
+        v["cached"] = json!(true);
+        Some(v)
+    }
+}
+
+fn no_mat<'a>(name: &str, there: impl Iterator<Item = &'a str>) -> String {
+    let mut all: Vec<&str> = there.collect();
+    all.sort_unstable();
+    all.dedup();
+    match crate::starlib::nearest(name, &all) {
+        Some(n) => format!("nothing in the picture is made of {name:?}; did you mean {n:?}?"),
+        None => format!("nothing in the picture is made of {name:?}; there are {}", all.join(", ")),
+    }
+}

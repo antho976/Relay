@@ -55,6 +55,11 @@ const STOP_GRACE: Duration = Duration::from_secs(5);
 /// How long a closed agent has to leave before it is killed.
 const CLOSE_GRACE: Duration = Duration::from_secs(3);
 const UNANSWERED: &str = "The turn ended before it was answered";
+/// What an agent is told of a call the person did not answer in time ([`set_aside`]).
+const AWAY: &str = "Nobody answered yet, so this has not run. The question stays open in the chat and the answer comes to you as a \
+    message. Go on with everything that does not need it, do not try it another way, and say in your report what still waits on it.";
+/// The source of an ask its agent no longer waits on, which the person can still answer.
+const ASIDE: &str = "aside";
 /// Why a chat's agent ended when the engine stopped under it.
 const RESTART: &str = "restart";
 /// Why a chat's agent left for another model or effort (`chat.model`): said nowhere, since the
@@ -114,6 +119,8 @@ pub struct Kept {
     pub last_seq: i64,
     pub preview: Option<String>,
     pub asks: u32,
+    /// The last turn was cut off mid-work (`ChatView::cut`).
+    pub cut: bool,
     /// The provider log read into it, and how far.
     log_ref: Option<String>,
     log_bytes: u64,
@@ -149,13 +156,23 @@ impl Stored<'_> {
     }
 }
 
-const KEPT_COLUMNS: &str = "c.session_id, c.title, c.updated_at, MAX(c.last_seq, COALESCE((SELECT MAX(e.seq) FROM event e WHERE e.session_id = c.session_id), 0)), c.preview, c.log_ref, c.log_bytes,
-    (SELECT COUNT(*) FROM ask a WHERE a.session_id = c.session_id), c.log_exact";
+/// The chat's last turn was cut off mid-work: after its newest message, its agent went (`exited`)
+/// or Relay restarted (`restart`) before the turn was done, and no turn's end came after the
+/// message. Read from the newest event back, so a chat that ran for long costs no more than its
+/// last turn.
+const KEPT_COLUMNS: &str = r#"c.session_id, c.title, c.updated_at, MAX(c.last_seq, COALESCE((SELECT MAX(e.seq) FROM event e WHERE e.session_id = c.session_id), 0)), c.preview, c.log_ref, c.log_bytes,
+    (SELECT COUNT(*) FROM ask a WHERE a.session_id = c.session_id), c.log_exact,
+    ((SELECT COUNT(*) FROM event z WHERE z.session_id = c.session_id AND z.partial = 0 AND z.body LIKE '{"t":"ended"%'
+        AND (z.body LIKE '%"why":"restart"%' OR z.body LIKE '%"why":"exited"%')
+        AND z.seq > (SELECT u.seq FROM event u WHERE u.session_id = c.session_id AND u.partial = 0 AND u.body LIKE '{"t":"user"%' ORDER BY u.seq DESC LIMIT 1)) > 0
+     AND NOT EXISTS (SELECT 1 FROM event d WHERE d.session_id = c.session_id AND d.partial = 0 AND d.body LIKE '{"t":"done"%'
+        AND d.seq > (SELECT u.seq FROM event u WHERE u.session_id = c.session_id AND u.partial = 0 AND u.body LIKE '{"t":"user"%' ORDER BY u.seq DESC LIMIT 1)))"#;
 
 fn kept(row: &rusqlite::Row) -> rusqlite::Result<(Id, Kept)> {
     Ok((row.get(0)?, Kept {
         title: row.get(1)?, updated_at: row.get(2)?, last_seq: row.get(3)?, preview: row.get(4)?,
         log_ref: row.get(5)?, log_bytes: row.get::<_, i64>(6)?.max(0) as u64, asks: row.get(7)?, log_exact: row.get(8)?,
+        cut: row.get::<_, i64>(9)? != 0,
     }))
 }
 
@@ -409,6 +426,11 @@ impl Store {
         self.conn.prepare_cached("SELECT id FROM ask WHERE session_id = ?1 AND source = ?2")?.query_map(params![id, source], |r| r.get(0))?.collect()
     }
 
+    /// An ask its agent no longer waits on, still the person's to answer: whether it waited.
+    fn set_aside(&self, id: Id, ask: &str) -> rusqlite::Result<bool> {
+        Ok(self.conn.prepare_cached("UPDATE ask SET source = ?3 WHERE session_id = ?1 AND id = ?2")?.execute(params![id, ask, ASIDE])? > 0)
+    }
+
     /// The chat an ask waits in.
     pub fn asked_in(&self, ask: &str) -> rusqlite::Result<Option<Id>> {
         self.conn.prepare_cached("SELECT session_id FROM ask WHERE id = ?1")?.query_row([ask], |r| r.get(0)).optional()
@@ -567,6 +589,25 @@ enum Phase {
     Stopping,
 }
 
+/// A call Claude asked about: its tool and its input.
+#[derive(Debug, Clone)]
+struct Asked {
+    tool: String,
+    input: Value,
+}
+
+impl Asked {
+    /// Whether `other` is the same call: for a command what it runs and where, not how the agent
+    /// describes it this time.
+    fn same(&self, other: &Asked) -> bool {
+        self.tool == other.tool && if self.tool == "Bash" {
+            ["command", "dangerouslyDisableSandbox"].iter().all(|key| self.input[*key] == other.input[*key])
+        } else {
+            self.input == other.input
+        }
+    }
+}
+
 /// An agent's turn, and what it keeps while its turns go. Each turn it begins takes the next
 /// number, and whatever is set going for a turn (the stop's watchdog, a change of model) names
 /// the number it was for: it finds another one, or the same one in another phase, and does
@@ -588,7 +629,7 @@ struct Turn {
     /// block has taken the place of.
     partial_from: HashMap<Parent, i64>,
     /// What Claude asked and waits on: its request's id and the input it asked about.
-    asks: HashMap<String, Value>,
+    asks: HashMap<String, Asked>,
     /// The person's rules changed since this agent was last told them: what they are now, to
     /// hand over with the person's next message. Empty text is "none is on".
     rules: Option<String>,
@@ -727,6 +768,13 @@ pub struct Hub {
     /// The chats of sessions closed while the engine runs ([`forget`]): nothing more is stored
     /// for them, whatever their agent's last words.
     forgotten: Mutex<HashSet<Id>>,
+    /// The asks set aside while their agents went on ([`set_aside`]), by chat and ask.
+    aside: Mutex<HashMap<(Id, String), Asked>>,
+    /// What the person allowed after its ask was set aside: that call, once, is not asked again.
+    passes: Mutex<HashMap<Id, Vec<Asked>>>,
+    /// How long an ask holds its agent, in milliseconds, where a test says so; 0 is
+    /// [`crate::hooks::HOLD_WAIT_S`].
+    pub(crate) ask_wait_ms: AtomicU64,
     serial: AtomicU64,
     watching: OnceLock<()>,
 }
@@ -791,6 +839,8 @@ pub fn with_db<T>(engine: &Engine, f: impl FnOnce(&Store) -> rusqlite::Result<T>
 /// long: never with the store held.
 pub(crate) fn forget(engine: &Engine, id: Id) {
     lock(&engine.chats.forgotten).insert(id);
+    lock(&engine.chats.aside).retain(|(chat, _), _| *chat != id);
+    lock(&engine.chats.passes).remove(&id);
     lock(&engine.chats.tallies).remove(&id);
     loop {
         match with_db(engine, |db| db.forget(id, SLICE)) {
@@ -900,10 +950,17 @@ pub(crate) fn rename(engine: &Engine, session: &Session, title: &str) -> Result<
 }
 
 pub(crate) fn emit_changed(engine: &Engine, session_id: Id) {
-    if let Some(session) = session_of(engine, session_id) {
-        let kept = with_db(engine, |db| db.kept(session_id)).ok().flatten();
-        engine.emit_system("chat.changed", json!({"chat": view(engine, &session, kept.as_ref())}));
+    if let Some(chat) = as_now(engine, session_id) {
+        engine.emit_system("chat.changed", json!({"chat": chat}));
     }
+}
+
+/// How the chat of `session_id` reads now; none for a session closed or gone: told of one, a
+/// window would list it again.
+pub(crate) fn as_now(engine: &Engine, session_id: Id) -> Option<ChatView> {
+    let session = session_of(engine, session_id).filter(|session| session.state != SessionState::Closed)?;
+    let kept = with_db(engine, |db| db.kept(session_id)).ok().flatten();
+    Some(view(engine, &session, kept.as_ref()))
 }
 
 /// A session as a chat: what `chats.db` holds of it, and whether an agent runs.
@@ -929,8 +986,10 @@ pub fn view(engine: &Engine, session: &Session, kept: Option<&Kept>) -> ChatView
         session: session.name.clone(), session_id: session.id, project_id: session.project_id, title, state: state.into(),
         model: session.model.clone(), effort: session.effort.clone(), branch: session.branch.clone(), worktree: session.worktree.clone(),
         last_seq: kept.map_or(0, |k| k.last_seq), preview: kept.and_then(|k| k.preview.clone()), asks: kept.map_or(0, |k| k.asks),
+        cut: state == "asleep" && kept.is_some_and(|k| k.cut),
         updated_at: kept.map(|k| k.updated_at.clone()).filter(|_| kept.is_some_and(|k| k.last_seq > 0)).unwrap_or_else(|| session.updated_at.clone()),
         started_at: session.created_at.clone(),
+        pr: crate::chat_pr::of(engine, session.id),
     }
 }
 
@@ -1485,7 +1544,14 @@ fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, pieces: 
     if line["type"] == "control_request" {
         let Some(id) = line["request_id"].as_str() else { return };
         if line["request"]["subtype"] == "can_use_tool" {
-            turn_of(agent).asks.insert(id.to_string(), line["request"]["input"].clone());
+            let asked = Asked { tool: line["request"]["tool_name"].as_str().unwrap_or_default().to_string(), input: line["request"]["input"].clone() };
+            if passes(engine, agent.session_id, &asked) {
+                let allow = json!({"type": "control_response", "response": {"subtype": "success", "request_id": id, "response": {"behavior": "allow", "updatedInput": asked.input}}});
+                let _ = send(agent, format!("{allow}\n"), None, None);
+                return;
+            }
+            turn_of(agent).asks.insert(id.to_string(), asked);
+            wait_on(engine, agent, id);
         } else {
             // Something only a program built on Claude's own kit answers: said so, so it does
             // not wait for an answer that will never come.
@@ -1493,6 +1559,9 @@ fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, pieces: 
             let _ = send(agent, format!("{refusal}\n"), None, None);
             return;
         }
+    }
+    if line["type"] == "rate_limit_event" {
+        crate::usage::heard_claude(&line["rate_limit_info"]);
     }
     if let Some(local) = &agent.local {
         local.observe(line);
@@ -1531,6 +1600,8 @@ fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, pieces: 
             Event::Done { .. } => {
                 unanswered(engine, agent, current(engine, agent));
                 crate::chat_tmp::after_turn(engine, agent.session_id, &agent.name);
+                // A turn pushes, opens and merges pull requests: GitHub is asked again soon.
+                crate::chat_pr::nudge(engine, agent.project_id);
             }
             _ => {}
         }
@@ -1641,6 +1712,78 @@ fn remember(engine: &Engine, agent: &Agent, agent_ref: &str) {
     if let Err(e) = written {
         tracing::warn!(session = %agent.name, "keeping a chat's conversation id failed: {}", e.message);
     }
+}
+
+/// Whether the person already allowed this very call, after its ask was set aside: spent by it.
+fn passes(engine: &Engine, session_id: Id, asked: &Asked) -> bool {
+    let mut passes = lock(&engine.chats.passes);
+    let Some(given) = passes.get_mut(&session_id) else { return false };
+    let Some(at) = given.iter().position(|one| one.same(asked)) else { return false };
+    given.remove(at);
+    true
+}
+
+/// Give the person [`crate::hooks::HOLD_WAIT_S`] to answer an ask, then set it aside.
+fn wait_on(engine: &Arc<Engine>, agent: &Arc<Agent>, ask: &str) {
+    let wait = match engine.chats.ask_wait_ms.load(Ordering::Relaxed) {
+        0 => Duration::from_secs(crate::hooks::HOLD_WAIT_S.into()),
+        ms => Duration::from_millis(ms),
+    };
+    let (engine, agent, ask) = (Arc::downgrade(engine), Arc::downgrade(agent), ask.to_string());
+    let started = std::thread::Builder::new().name("chat-ask-wait".into()).spawn(move || {
+        std::thread::sleep(wait);
+        if let (Some(engine), Some(agent)) = (engine.upgrade(), agent.upgrade()) {
+            set_aside(&engine, &agent, &ask);
+        }
+    });
+    if let Err(error) = started {
+        tracing::warn!(%error, "an ask waits for its answer without a limit");
+    }
+}
+
+/// An ask nobody answered in time no longer holds its agent: it is told the call has not run and
+/// goes on. The card stays, and its answer reaches the agent as mail ([`answer_aside`]).
+fn set_aside(engine: &Engine, agent: &Agent, ask: &str) {
+    let key = (agent.session_id, ask.to_string());
+    let Some(asked) = turn_of(agent).asks.get(ask).cloned() else { return };
+    // There before it leaves the turn's asks: an answer given now finds it in one or the other.
+    lock(&engine.chats.aside).insert(key.clone(), asked);
+    let kept = with_db(engine, |db| db.set_aside(agent.session_id, ask)).unwrap_or(false);
+    if !kept || turn_of(agent).asks.remove(ask).is_none() {
+        lock(&engine.chats.aside).remove(&key);
+        return;
+    }
+    let line = json!({"type": "control_response", "response": {"subtype": "success", "request_id": ask, "response": {"behavior": "deny", "message": AWAY}}});
+    let _ = send(agent, format!("{line}\n"), None, None);
+    emit_changed(engine, agent.session_id);
+}
+
+/// The person's answer to an ask that was set aside: closed in the chat, and what to mail its
+/// agent. `None` when no such ask waits. A yes lets that same call through once, unasked.
+pub(crate) fn answer_aside(engine: &Engine, session_id: Id, name: &str, ask: &str, allow: bool, reason: Option<&str>) -> Option<String> {
+    let waits = with_db(engine, |db| db.asks(session_id, ASIDE)).unwrap_or_default();
+    if !waits.iter().any(|one| one == ask) {
+        return None;
+    }
+    let asked = lock(&engine.chats.aside).remove(&(session_id, ask.to_string()));
+    let reason = reason.map(str::trim).filter(|r| !r.is_empty());
+    if !answered(engine, session_id, name, ask, allow, reason) {
+        return None;
+    }
+    let what = asked.as_ref().map_or_else(|| "what you asked about earlier".to_string(), |asked| {
+        let said = asked.input["command"].as_str().map_or_else(|| relay_chat::summary(&asked.tool, &asked.input), str::to_string);
+        format!("the {} call you asked about earlier: {}", asked.tool, relay_chat::cut(&said, 600).0)
+    });
+    Some(match (allow, reason) {
+        (true, _) => {
+            if let Some(asked) = asked {
+                lock(&engine.chats.passes).entry(session_id).or_default().push(asked);
+            }
+            format!("The person allowed {what}\nIf it is still needed, make that same call again: it goes through once.")
+        }
+        (false, Some(reason)) => format!("The person said no to {what}\nThey said: {reason}"),
+        (false, None) => format!("The person said no to {what}\nGo on without it."),
+    })
 }
 
 /// What Claude asked and nobody answered is answered no: its turn is over, or it is gone. `all`:
@@ -1844,7 +1987,7 @@ pub(crate) fn answer(engine: &Engine, session_id: Id, ask: &str, allow: bool, re
     let waiting = || BusError::not_found("chat.ask_unknown", format!("No ask {ask} waits in this chat"))
         .with_hint("it was answered, or its turn ended; an ask whose source is guardrail is answered with guardrail.confirm or guardrail.reject");
     let agent = agent(engine, session_id).ok_or_else(waiting)?;
-    let input = turn_of(&agent).asks.remove(ask).ok_or_else(waiting)?;
+    let input = turn_of(&agent).asks.remove(ask).ok_or_else(waiting)?.input;
     let reason = reason.map(str::trim).filter(|r| !r.is_empty());
     let verdict = if allow {
         json!({"behavior": "allow", "updatedInput": input})
@@ -2272,6 +2415,42 @@ mod tests {
         // A piece's number follows on though the chat's own row is not written for it.
         assert_eq!(db.append(7, &Event::Delta { parent: None, index: 0, piece: relay_chat::Piece::Text, text: "a".into() }, at).unwrap(), 6);
         assert_eq!((db.kept(7).unwrap().unwrap().last_seq, db.append(7, &text("b"), at).unwrap(), db.kept(7).unwrap().unwrap().last_seq), (6, 7, 7));
+    }
+
+    /// A chat asleep and whether its last turn was cut off: the list's mark (`ChatView::cut`) is
+    /// read from the events the same way the window reads a turn's end.
+    #[test]
+    fn a_turn_cut_off_mid_work_is_said_of_a_chat_asleep() {
+        let db = Store::open_in_memory().unwrap();
+        let at = "2026-12-15T10:00:00.000000000Z";
+        let user = || Event::User { text: "go".into(), from: Who::Person, about: None, pictures: Vec::new() };
+        let text = || Event::Text { parent: None, text: "Half".into() };
+        let done = || Event::Done { ok: true, stop: "success".into(), error: None, ms: 1, turns: 1, cost: None, tokens_in: 0, tokens_out: 0, context: 0, window: 0 };
+        let ended = |why: &str| Event::Ended { why: why.into(), detail: None };
+        // Went on its own in the middle of its work: cut.
+        db.append(1, &user(), at).unwrap();
+        db.append(1, &text(), at).unwrap();
+        db.append(1, &Event::Ended { why: "exited".into(), detail: Some("exit code 1".into()) }, at).unwrap();
+        // Relay restarted under it mid-work: cut.
+        db.append(2, &user(), at).unwrap();
+        db.append(2, &ended("restart"), at).unwrap();
+        // Finished, then its agent parked or Relay restarted with nothing running: not cut.
+        db.append(3, &user(), at).unwrap();
+        db.append(3, &done(), at).unwrap();
+        db.append(3, &ended("closed"), at).unwrap();
+        db.append(4, &user(), at).unwrap();
+        db.append(4, &done(), at).unwrap();
+        db.append(4, &ended("restart"), at).unwrap();
+        // Finished, then a new message whose turn was cut off: cut, for the new turn alone.
+        db.append(5, &user(), at).unwrap();
+        db.append(5, &done(), at).unwrap();
+        db.append(5, &user(), at).unwrap();
+        db.append(5, &ended("exited"), at).unwrap();
+        // The person closed it mid-work: not the agent's doing, so not cut.
+        db.append(6, &user(), at).unwrap();
+        db.append(6, &ended("closed"), at).unwrap();
+        let cut = |id| db.kept(id).unwrap().unwrap().cut;
+        assert_eq!([cut(1), cut(2), cut(3), cut(4), cut(5), cut(6)], [true, true, false, false, true, false]);
     }
 
     #[test]

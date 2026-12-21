@@ -26,7 +26,7 @@ pub const SIZES: [&str; 3] = ["small", "normal", "large"];
 const PLACES: [(&str, &str); 2] = [("New worktree", "new"), ("The project's folder", "primary")];
 /// What agents ask the person before, as `guardrails.asks` stores it, and a line about each.
 pub const ASKS: [(&str, &str, &str); 2] = [
-    ("Ask only before risky changes", "risky", "Agents' own work in their worktree runs at once. Anything that could harm this PC or files they did not make is asked about."),
+    ("Ask only before risky changes", "risky", "Agents' own work in their worktree runs at once. Anything that could harm this PC or files they did not make is refused; an agent that needs it asks you and works on meanwhile."),
     ("Ask before most commands", "most", "Most commands and large rewrites wait for your yes."),
 ];
 

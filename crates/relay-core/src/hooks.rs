@@ -574,9 +574,11 @@ pub fn sweep_hook_dirs(repo: &Path, live: &[String], instance: Instance) -> usiz
     removed
 }
 
-/// How long a chat's hook keeps a held call waiting for the person's answer, in seconds. Past
-/// it the call is blocked as it always was, and the answer reaches the agent by mail.
-pub const HOLD_WAIT_S: u32 = 3600;
+/// How long a call waits for the person's answer in a chat, in seconds: long enough for someone
+/// who is there, short enough that an agent alone at night goes on. Past it the call does not run
+/// and the agent works on; the question stays open and its answer reaches the agent by mail
+/// (a held call here, Claude's own asks in `chat`).
+pub const HOLD_WAIT_S: u32 = 120;
 
 /// Merge Relay's enforcement and lifecycle adapters into Claude's local, untracked settings.
 pub fn install_claude(worktree: &Path, instance: Instance, relay: &Path) -> Result<()> {

@@ -5,6 +5,7 @@
 pub mod build;
 pub mod cache;
 pub mod check;
+pub mod cloth;
 pub mod daemon;
 pub mod engine;
 pub mod finish;
@@ -13,15 +14,23 @@ pub mod hull;
 pub mod mcp;
 pub mod query;
 pub mod recipe;
+pub mod render;
+pub mod rig;
 pub mod service;
 pub mod shapes;
+pub mod solid;
 pub mod spec;
+pub mod tex;
+mod star_cloth;
+mod star_solid;
+mod star_figure;
+mod star_tex;
 mod starlib;
 pub mod threads;
 pub mod view;
 
 pub use recipe::{Recipe, RecipeError, Span};
-pub use starlib::{bend_path, rr_points, seed_of};
+pub use starlib::{bend_path, nearest, rr_points, seed_of};
 
 use starlark::environment::{GlobalsBuilder, LibraryExtension, Module};
 use starlark::eval::Evaluator;
@@ -30,8 +39,8 @@ use starlark::syntax::{AstModule, Dialect};
 /// Builds and finishes one asset of a recipe: parts, join, `done()`. An asset with no `done()`
 /// is finished with kit.py's defaults.
 pub fn build_asset(asset: &recipe::AssetRecipe) -> finish::Finished {
-    let done = asset.done.clone().unwrap_or(recipe::Done { collide: recipe::Collide::Hull, ao: 0.10, sharp: 50. });
-    finish::finish(&asset.name, build::assemble(asset), &done, &asset.hulls)
+    let done = asset.done.clone().unwrap_or(recipe::Done { collide: recipe::Collide::Hull, ao: 0.10, sharp: 50., lods: Vec::new(), shatter: None });
+    finish::finish(&asset.name, build::assemble(asset).expect("a recipe that builds"), &done, &asset.hulls)
 }
 
 /// The recipe dialect: Python syntax with `def`, lambdas, comprehensions and top-level loops;
@@ -43,8 +52,12 @@ fn dialect() -> Dialect {
 fn globals() -> starlark::environment::Globals {
     GlobalsBuilder::extended_by(&[LibraryExtension::StructType, LibraryExtension::Json, LibraryExtension::Map, LibraryExtension::Filter, LibraryExtension::Partial])
         .with(starlib::globals)
+        .with(star_figure::figures)
         .with_namespace("math", starlib::math)
         .with_namespace("vec", starlib::vec)
+        .with_namespace("solid", star_solid::solid)
+        .with_namespace("tex", star_tex::tex)
+        .with_namespace("cloth", star_cloth::cloth_calls)
         .build()
 }
 
@@ -66,6 +79,11 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
         if a.done.is_none() {
             recipe.warnings.push(recipe::Warning { at: a.span.clone(), message: format!("{} was started but never done(), so it is not built", a.name), fix: "end it with .done()".to_string() });
         }
+        if let Some(t) = &a.texture {
+            let mut mats = build::slots(a);
+            mats.extend(t.high.iter().map(|p| p.mat.clone()));
+            recipe.warnings.extend(star_tex::unknown(t, &mats, &a.name));
+        }
     }
     Ok(recipe)
 }
@@ -78,5 +96,7 @@ fn error(file: &str, e: starlark::Error) -> RecipeError {
     let message = e.without_diagnostic().to_string();
     let message = message.lines().next().unwrap_or("").trim().to_string();
     let fix = message.split("did you mean ").nth(1).map(|s| format!("use {}", s.trim_end_matches('?')));
+    // A number cannot be taught to give up a field; the other way round is the same.
+    let fix = fix.or_else(|| (message.contains("`-`") && message.ends_with("and `field`")).then(|| "write -field + number (or field.invert() for 1 - field)".to_string()));
     RecipeError { at: at.unwrap_or(Span { file: file.to_string(), line: 0, col: 0 }), message, fix }
 }

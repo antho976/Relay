@@ -30,6 +30,8 @@ mod board;
 mod chat;
 #[path = "chat_turns.rs"]
 mod chat_turns;
+#[path = "chat_pr.rs"]
+mod chat_pr;
 #[path = "clips.rs"]
 mod clips;
 #[path = "bounded_payloads.rs"]

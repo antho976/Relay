@@ -33,6 +33,11 @@ pub struct Rules {
     pub collision: String,
     /// UV metres per metre of surface; textures are laid at 1.
     pub texel: f32,
+    /// Pixels a metre a painted asset's pictures should have, from and to; their largest side;
+    /// and the most they may take on the graphics card, in megabytes.
+    pub texels: [f32; 2],
+    pub texture_max: u32,
+    pub texture_mb: f32,
 }
 
 impl Default for Rules {
@@ -50,6 +55,9 @@ impl Default for Rules {
             name_prefix: "SM_".into(),
             collision: "optional".into(),
             texel: 1.,
+            texels: [150., 40_000.],
+            texture_max: 4096,
+            texture_mb: 90.,
         }
     }
 }
@@ -212,8 +220,10 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
                 e.1 += m.face_area(t) as f64;
             }
         }
+        // What is painted has its own picture, and is measured in pixels.
+        let painted = |s: usize| f.maps.as_ref().is_some_and(|x| f.mats.get(s) == Some(&x.material));
         for (s, (ua, wa)) in per.iter().enumerate() {
-            if *wa > 1e-6 {
+            if *wa > 1e-6 && !painted(s) {
                 let density = (ua / wa).sqrt() as f32;
                 if density > rules.texel * 2. || density < rules.texel / 2. {
                     push("texel", Severity::Warning, format!("{} has {:.2} UV metres per metre, the class wants about {}", f.mats.get(s).map_or("?", |s| s.as_str()), density, rules.texel), "set uvscale on its parts".into(), None);
@@ -279,8 +289,16 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
             push("hull", Severity::Error, format!("UCX_{}_{i:02} is not closed", f.name), "give the hull box a size above zero on every axis".into(), None);
         }
     }
+    for (part, said) in &built.cloth {
+        for f in &said.findings {
+            push("cloth", if f.bad { Severity::Error } else { Severity::Warning }, f.message.clone(), f.fix.clone(), recipe.and_then(|r| r.parts.get(*part)).map(|p| p.span.clone()));
+        }
+    }
     for note in &f.notes {
         push("collision", Severity::Warning, note.clone(), "use collide=\"boxes\" or \"mesh\"".into(), None);
+    }
+    if let Some(maps) = &f.maps {
+        out.extend(crate::tex::check::check(maps, rules, false));
     }
     let ok = !out.iter().any(|f| f.severity == Severity::Error);
     AssetCheck { asset: f.name.clone(), class: rules.name.clone(), ok, triangles: r.triangles, findings: out }

@@ -17,7 +17,7 @@
 //!
 //! Events on the bus: `chat.event` `{session, session_id, seq, at, event}` for every event as it
 //! is stored, and `chat.changed` `{chat}` when a chat starts or stops working, gains or loses its
-//! agent, or is named.
+//! agent, is named, or what GitHub says of its branch changes (`pr`).
 //!
 //! A chat's agent keeps a plan (`chat.plan`): the steps of its work, each naming the files it
 //! touches. It is what the board was for agents: the files of the steps not done are the chat's
@@ -52,11 +52,44 @@ result!(#[schemars(rename = "ChatView")] ChatView {
     pub preview: Option<String>,
     /// Asks waiting for the person.
     pub asks: u32,
+    /// No agent runs, and the last turn was cut off mid-work: its agent went, or Relay restarted
+    /// under it, after the person's last message and before the turn said it was done. Only ever
+    /// true for `asleep`.
+    #[serde(default)]
+    pub cut: bool,
     pub updated_at: String,
     /// When its session was made: `git.work` takes it as `since` for a chat that shares its
     /// checkout.
     pub started_at: String,
+    /// What GitHub last said of its branch; none for a branch with no pull request, or before
+    /// GitHub could be asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr: Option<ChatPr>,
 });
+
+result!(#[schemars(rename = "ChatPr")] ChatPr {
+    /// `open`, `conflicts` (open, and GitHub cannot merge it as it stands), `merged`, `closed`
+    /// (closed without merging) or `deleted` (its branch is gone from GitHub, and no pull request
+    /// of it merged).
+    pub state: String,
+    /// The pull request; none for a branch deleted that never had one.
+    pub number: Option<u64>,
+    pub url: Option<String>,
+    pub title: Option<String>,
+    #[serde(default)]
+    pub draft: bool,
+    /// Merged, and its folder still holds work the pull request does not: what removing it would
+    /// lose, by path (the first 20). Build output, caches, logs and a local `.env` are not counted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left: Vec<String>,
+    /// Merged, and its folder is on commits the pull request does not hold.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub commits_left: u32,
+});
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
 
 payload!(#[schemars(rename = "ChatListIn")] ListIn {
     /// Only this project's.

@@ -1,0 +1,168 @@
+//! Cloth: it comes to rest, on things and not in them, is held where it is pinned, is worn by
+//! what it is hung on, and is not worked out twice. Coarse, so it is quick.
+
+use relay_art::engine::{Built, Engine};
+use relay_art::rig::globals;
+use std::sync::Arc;
+
+fn built(src: &str) -> Vec<Arc<Built>> {
+    let (_, out, _) = Engine::default().build("t.star", src, &[]).unwrap_or_else(|e| panic!("{src}: {e}"));
+    out.into_iter().map(|o| o.built).collect()
+}
+
+/// One cloth in an asset of its own.
+fn alone(expr: &str) -> Arc<Built> {
+    built(&format!("a = Asset('SM_X')\na.add({expr}, 'Wool')\na.done('mesh', ao = 0)\n")).remove(0)
+}
+
+fn fault(expr: &str) -> String {
+    let src = format!("f = Figure('SK_X')\nf.skeleton('biped', height = 1.8)\na = Asset('SM_X')\na.add({expr}, 'Wool')\na.done('mesh')\n");
+    Engine::default().build("t.star", &src, &[]).err().unwrap_or_else(|| panic!("{expr} should fail")).to_string()
+}
+
+#[test]
+fn a_blanket_comes_to_rest_on_a_box() {
+    let b = alone("cloth.rect(1.2, 1.2, fabric = 'wool', step = .03, on = [solid.box((.6, .6, .4), at = (0, 0, .2), bev = .03, seg = 3)], floor = 0)");
+    let s = &b.cloth[0].1;
+    assert!(s.settled && s.stretch < 4. && s.inside_mm < 1. && s.crossings == 0 && s.findings.is_empty(), "{s:?}");
+    // On the box, over its sides, and no lower than the floor.
+    let at = &b.finished.mesh.positions;
+    let (lo, hi) = at.iter().fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p[2]), h.max(p[2])));
+    assert!((0.4..0.43).contains(&hi) && (-0.001..0.15).contains(&lo), "from {lo} to {hi}");
+    let inside = at.iter().filter(|p| p[0].abs() < 0.285 && p[1].abs() < 0.285 && p[2] < 0.385).count();
+    assert_eq!(inside, 0, "points inside the box");
+    // A sheet with a thickness is closed, and its UVs are the flat cloth in metres.
+    assert!(b.report.closed, "{:?}", b.report);
+    let uv = b.finished.mesh.v2s("uv").unwrap();
+    let wide = uv.iter().fold((f32::MAX, f32::MIN), |(l, h), u| (l.min(u[0]), h.max(u[0])));
+    assert!((wide.1 - wide.0 - 1.2).abs() < 0.05, "{wide:?}");
+}
+
+#[test]
+fn pins_hold_and_slack_sags() {
+    let low = |slack: f64| {
+        let b = alone(&format!("cloth.rect(1, 1, fabric = 'canvas', pin = 'corners', slack = {slack}, step = .05)"));
+        let at = &b.finished.mesh.positions;
+        let k = 0.5 / (1. + slack as f32);
+        for c in [[-k, -k], [k, -k], [-k, k], [k, k]] {
+            let d = at.iter().map(|p| ((p[0] - c[0]).powi(2) + (p[1] - c[1]).powi(2) + p[2].powi(2)).sqrt()).fold(f32::MAX, f32::min);
+            assert!(d < 0.004, "a corner is {d} from where it is pinned");
+        }
+        at.iter().map(|p| p[2]).fold(f32::MAX, f32::min)
+    };
+    let (tight, loose) = (low(0.), low(0.1));
+    assert!(loose < tight - 0.05 && loose > -0.4, "{tight} and {loose}");
+}
+
+#[test]
+fn a_curtain_hangs_in_folds_and_a_pillow_is_full() {
+    let b = alone("cloth.curtain(1.2, 1, span = .6, step = .03)");
+    let at = &b.finished.mesh.positions;
+    let of = |k: usize| at.iter().fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p[k]), h.max(p[k])));
+    let (x, y, z) = (of(0), of(1), of(2));
+    assert!((x.1 - x.0) < 0.85 && (y.1 - y.0) > 0.05 && z.1 < 0.03 && z.0 > -1.05, "{x:?} {y:?} {z:?}");
+    // The piping waits for the same cloth as the pillow does; in twelve at once, on few threads,
+    // a thread once came to wait for itself.
+    let src: String = (0..12).map(|i| format!("p{i} = cloth.pillow(.4, .4, step = .035, seed = {i})\na{i} = Asset('SM_P{i}')\na{i}.add(p{i}, 'Linen')\na{i}.add(p{i}.cord('seam', .004), 'Piping')\na{i}.done(ao = 0)\n")).collect();
+    let (send, got) = std::sync::mpsc::channel();
+    std::thread::spawn(move || send.send(rayon::ThreadPoolBuilder::new().num_threads(3).build().unwrap().install(|| built(&src))));
+    let all = got.recv_timeout(std::time::Duration::from_secs(120)).expect("pillows with piping are made, not waited for");
+    assert_eq!(all.len(), 12);
+    let r = &all[0];
+    assert!(r.report.volume > 0.004 && r.cloth[0].1.settled, "{:?}", r.report);
+    assert!(r.finished.collision.iter().all(|c| c.vertices() <= 255), "a hull an engine takes");
+}
+
+#[test]
+fn it_is_not_worked_out_again() {
+    let src = |mat: &str, r: f64| format!("a = Asset('SM_X')\na.add(cloth.rect(.7, .7, step = .03, seed = 77, on = [solid.ball({r}, at = (0, 0, .2))], floor = 0), '{mat}')\na.done('mesh', ao = 0)\n");
+    let of = |b: Vec<Arc<Built>>| b[0].cloth[0].1.clone();
+    let (a, b, c) = (of(built(&src("Wool", 0.2))), of(built(&src("Linen", 0.2))), of(built(&src("Wool", 0.18))));
+    // The time it took is what was measured the one time it fell.
+    assert_eq!((a.ms, a.speed_mm), (b.ms, b.speed_mm), "another material is the same cloth");
+    assert_ne!((a.ms, a.speed_mm), (c.ms, c.speed_mm), "another ball is not");
+}
+
+/// A trunk, a neck, arms and legs.
+const MAN: &str = "
+f = Figure('SK_Man')
+f.skeleton('biped', height = 1.8)
+f.egg('pelvis+0,0.01,-0.02', (.165, .115, .12), melt = .05)
+f.cap('spine_01', 'spine_03', .115, .125, melt = .05)
+f.egg('spine_04+0.055,-0.01,0', (.12, .115, .16), both = True, melt = .06, bone = 'spine_04')
+f.cap('neck_01', 'head', .058, .055, melt = .03)
+f.egg('head+0,-0.03,0.09', (.075, .095, .12), melt = .02)
+f.cap('clavicle_l+0.03,0.01,0', 'upperarm_l', .05, .062, both = True, melt = .05)
+f.cap('upperarm_l', 'lowerarm_l', .054, .043, both = True, melt = .03)
+f.cap('lowerarm_l', 'hand_l', .044, .028, both = True, melt = .02)
+f.cap('thigh_l', 'calf_l', .088, .056, both = True, melt = .04)
+f.cap('calf_l', 'foot_l', .056, .036, both = True, melt = .03)
+";
+
+#[test]
+fn a_shirt_is_worn() {
+    let e = Engine::default();
+    let make = |more: &str| {
+        let r = e.recipe("t.star", &format!("{MAN}{more}f.done()\n")).unwrap_or_else(|e| panic!("{e}"));
+        e.figures(None, &r, &[]).unwrap_or_else(|e| panic!("{e}"))[0].figure.clone()
+    };
+    let bare = make("");
+    let f = make("f.add(cloth.wear('tshirt', on = f, step = .014), 'Cotton')\n");
+    let s = &f.cloth[0];
+    assert!(s.settled && s.inside_mm < 2. && s.stretch < 6., "{s:?}");
+    let cotton = f.mats.iter().position(|m| m == "Cotton").unwrap() as u32;
+    let mats = f.mesh.u32s("mat").unwrap();
+    let of = |on: bool| (0..f.mesh.faces()).filter(|t| (mats[*t] == cotton) == on).count();
+    assert!(of(true) > 1000 && of(false) < bare.mesh.faces(), "the skin under it is gone: {} of {}", of(false), bare.mesh.faces());
+    // It covers the chest, and its sleeves and trunk go with the bones they are on.
+    let at = globals(&f.joints, &f.rest());
+    let bone = |n: &str| f.joints.iter().position(|j| j.name == n).unwrap();
+    let (arm, hand) = (bone("upperarm_l"), bone("hand_l"));
+    let mut on_arm = 0;
+    for t in (0..f.mesh.faces()).filter(|t| mats[*t] == cotton) {
+        for v in f.mesh.face_verts(t) {
+            let (p, h) = (f.mesh.positions[*v as usize], &f.skin[*v as usize]);
+            let sum: f32 = h.iter().map(|w| w.1).sum();
+            assert!((sum - 1.).abs() < 1e-3, "weights add up to {sum}");
+            assert!(h.iter().all(|w| w.0 as usize != hand || w.1 < 0.05), "a short sleeve hangs on no hand");
+            if p[0].abs() > at[arm].t[0].abs() + 0.12 {
+                on_arm += 1;
+                let limb: f32 = h.iter().filter(|w| f.joints[w.0 as usize].name.contains("arm")).map(|w| w.1).sum();
+                assert!(limb > 0.8, "a sleeve's point at {p:?} hangs on its arm by {limb}");
+            }
+        }
+    }
+    assert!(on_arm > 50, "it has sleeves");
+}
+
+#[test]
+fn faces_left_out_take_their_weights_along() {
+    // Each point left keeps the bones it had, whatever went before it.
+    let e = Engine::default();
+    let r = e.recipe("t.star", &format!("{MAN}f.done()\n")).unwrap();
+    let f = e.figures(None, &r, &[]).unwrap()[0].figure.clone();
+    let half = f.with_faces(|t| f.mesh.positions[f.mesh.face_verts(t)[0] as usize][2] > 0.9);
+    assert!(half.skin.len() == half.mesh.vertices() && half.mesh.faces() < f.mesh.faces());
+    let was: std::collections::HashMap<[u32; 3], usize> = f.mesh.positions.iter().enumerate().map(|(i, p)| (p.map(f32::to_bits), i)).collect();
+    for (p, s) in half.mesh.positions.iter().zip(&half.skin) {
+        assert_eq!(*s, f.skin[was[&p.map(f32::to_bits)]]);
+    }
+}
+
+#[test]
+fn faults_say_what_to_write() {
+    for (expr, says) in [
+        ("cloth.rect(1, 1, fabric = 'woll', floor = 0)", "wool"),
+        ("cloth.rect(1, 1)", "nothing holds this cloth"),
+        ("cloth.rect(1, 1, pin = 'topp', step = .05)", "bottom, right, top, left"),
+        ("cloth.curtain(1, 1, span = 1)", "folds"),
+        ("cloth.wear('jaket', on = f)", "jacket"),
+        ("cloth.wear('shirt')", "on=f"),
+        ("cloth.rect(1, 1, on = [solid.box((2, 2, 2))], at = (0, 0, 0), step = .05)", "inside"),
+        ("cloth.rect(4, 4, floor = 0, step = .004)", "larger step"),
+        ("cloth.pillow(.4, .4, step = .04).cord('hem', .004)", "seam"),
+    ] {
+        let e = fault(expr);
+        assert!(e.contains(says), "{expr}: {e}");
+    }
+}

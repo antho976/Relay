@@ -678,6 +678,9 @@ pub struct Engine {
     /// Chats (`chats.db` beside the store, opened on first use) and the agents that run as
     /// streams (`chat`). Its own locks; never the store's.
     pub(crate) chats: crate::chat::Hub,
+    /// What GitHub says of each open chat's branch, and when each project is next asked
+    /// (`chat_pr`). Its own lock; never the store's.
+    pub(crate) prs: crate::chat_pr::Prs,
     /// What chats keep in their temporary folders, as last measured, and their limits.
     pub chat_tmp_held: crate::chat_tmp::Held,
     /// The local model server Threads may run on (`local_models`), when one runs.
@@ -749,6 +752,7 @@ impl Engine {
                 banks: Default::default(),
                 threads: Default::default(),
                 chats: Default::default(),
+                prs: Default::default(),
                 chat_tmp_held: Default::default(),
                 local: Default::default(),
                 arbiter: Default::default(),
@@ -970,6 +974,11 @@ impl Engine {
 
     // ------------------------------------------------------------------ PTY registry
 
+    /// How long an agent's question holds it before it goes on: shorter for a test.
+    #[doc(hidden)]
+    pub fn set_ask_wait(&self, wait: std::time::Duration) {
+        self.chats.ask_wait_ms.store(wait.as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
+    }
     pub fn pty(&self, session_id: Id) -> Option<Arc<Pty>> {
         self.ptys.lock().unwrap_or_else(PoisonError::into_inner).get(&session_id).cloned()
     }

@@ -158,6 +158,9 @@ fn deleting_the_current_task_does_not_break_done_or_hook_reports() {
 fn done_applies_the_per_task_caps_to_work_committed_past_the_gate() {
     let f = fixture();
     ok(&f.engine, "settings.set", json!({"path": "guardrails.caps", "value": {"files": 2, "lines": 100}}));
+    // The caps are for a project that asks before most commands: elsewhere how much an agent commits
+    // in its own checkout is its own.
+    ok(&f.engine, "settings.set", json!({"path": "guardrails.asks", "value": "most"}));
     let a = task(&f, "large");
     let (name, _) = session_with(&f, a, &[]);
     let worktree = PathBuf::from(ok(&f.engine, "session.get", json!({"session": name}))["worktree"].as_str().unwrap());

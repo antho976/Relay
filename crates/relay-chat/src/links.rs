@@ -4,6 +4,7 @@
 //! opens in the chat's Files, and a picture (`![The page](shots/page.png)`) is shown. Nothing here
 //! draws: the window does.
 
+use std::ops::Range;
 use std::path::{Component, Path};
 
 /// Something a link opens.
@@ -137,6 +138,91 @@ pub(crate) fn unfinished(line: &str) -> bool {
     (start.starts_with('[') && start.contains("](relay:") || start.starts_with("![")) && !start.contains(')')
 }
 
+/// A web address in words a person or an agent wrote. `at` is the stretch of the text it takes,
+/// `shown` the words a link draws (the address itself, or the words of `[words](address)`), and
+/// `to` where it opens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Web {
+    pub at: Range<usize>,
+    pub shown: Range<usize>,
+    pub to: String,
+}
+
+/// The web addresses in `text`, in order: `http://` or `https://` on a word's start, bare or as
+/// `[words](address)`. Punctuation that ends a sentence, and a closing bracket the address does
+/// not open, is not part of it.
+pub fn web(text: &str) -> Vec<Web> {
+    let mut found = Vec::new();
+    let mut from = 0;
+    while let Some(start) = scheme_at(text, from) {
+        let end = start + address_len(&text[start..]);
+        from = end.max(start + 1);
+        // The scheme alone is no address.
+        if text[start..end].find("://").is_none_or(|at| at + 3 >= end - start) {
+            continue;
+        }
+        // Inside `[words](address)`: the link is the words, and the brackets and address go with it.
+        let markdown = text[..start].strip_suffix("](").and_then(|before| {
+            let open = before.rfind('[')?;
+            let words = &before[open + 1..];
+            (!words.contains(']') && text[end..].starts_with(')')).then_some((open, start - 2))
+        });
+        found.push(match markdown {
+            Some((open, close)) => {
+                from = end + 1;
+                Web { at: open..end + 1, shown: open + 1..close, to: text[start..end].to_string() }
+            }
+            None => Web { at: start..end, shown: start..end, to: text[start..end].to_string() },
+        });
+    }
+    found
+}
+
+/// The first `http://` or `https://` at or after `from` that starts a word.
+fn scheme_at(text: &str, from: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    (from..bytes.len()).find(|&at| {
+        text.is_char_boundary(at)
+            && [&b"http://"[..], &b"https://"[..]].iter().any(|scheme| bytes[at..].get(..scheme.len()).is_some_and(|head| head.eq_ignore_ascii_case(scheme)))
+            && !text[..at].chars().next_back().is_some_and(|c| c.is_alphanumeric() || matches!(c, '/' | '@' | '.'))
+    })
+}
+
+/// The length of the address that starts `text`: up to a space or a character no address holds,
+/// without the punctuation that ends a sentence and a closing bracket it does not open.
+fn address_len(text: &str) -> usize {
+    let end = text.find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '`' | '[' | ']' | '{' | '}')).unwrap_or(text.len());
+    let mut kept = &text[..end];
+    loop {
+        match kept.chars().last() {
+            Some(c) if ".,:;!?'*_~".contains(c) => kept = &kept[..kept.len() - c.len_utf8()],
+            Some(')') if kept.matches('(').count() < kept.matches(')').count() => kept = &kept[..kept.len() - 1],
+            _ => break,
+        }
+    }
+    kept.len()
+}
+
+/// What `text` says as HTML for a window to draw as text: its characters escaped, its lines
+/// broken, and each web address a link (`<a href>`). `None` when it holds no address, so a window
+/// keeps drawing it as the plain words it is.
+pub fn said_html(text: &str) -> Option<String> {
+    let links = web(text);
+    if links.is_empty() {
+        return None;
+    }
+    let escape = |words: &str| words.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+    let mut html = String::new();
+    let mut last = 0;
+    for link in &links {
+        html.push_str(&escape(&text[last..link.at.start]));
+        html.push_str(&format!("<a href=\"{}\">{}</a>", escape(&link.to), escape(&text[link.shown.clone()])));
+        last = link.at.end;
+    }
+    html.push_str(&escape(&text[last..]));
+    Some(html.replace("\r\n", "\n").replace('\n', "<br>"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -144,6 +230,54 @@ mod tests {
 
     fn read(to: &str) -> Option<Place> {
         Place::read(to, "/home/a/relay")
+    }
+
+    /// The addresses of `text` and what each draws, as the window's reader finds them.
+    fn found(text: &str) -> Vec<(String, String)> {
+        web(text).into_iter().map(|link| (text[link.shown].to_string(), link.to)).collect()
+    }
+
+    #[test]
+    fn a_web_address_in_words_is_found_without_the_punctuation_after_it() {
+        assert_eq!(found("see https://docs.rs/gpui."), [("https://docs.rs/gpui".into(), "https://docs.rs/gpui".into())]);
+        assert_eq!(found("(https://a.b/c) and more"), [("https://a.b/c".into(), "https://a.b/c".into())], "a closing bracket it does not open is left out");
+        assert_eq!(found("https://en.wikipedia.org/wiki/Foo_(bar)!"), [("https://en.wikipedia.org/wiki/Foo_(bar)".into(), "https://en.wikipedia.org/wiki/Foo_(bar)".into())]);
+        assert_eq!(found("go to https://a.b?x=1&y=2, then"), [("https://a.b?x=1&y=2".into(), "https://a.b?x=1&y=2".into())]);
+        assert_eq!(found("<https://a.b/c>"), [("https://a.b/c".into(), "https://a.b/c".into())]);
+        assert_eq!(found("**HTTPS://A.B**"), [("HTTPS://A.B".into(), "HTTPS://A.B".into())], "its case is kept, and emphasis is not part of it");
+    }
+
+    #[test]
+    fn a_markdown_link_is_its_words_and_opens_its_address() {
+        let text = "read [the docs](https://docs.rs/gpui) now";
+        let links = web(text);
+        assert_eq!(links.len(), 1);
+        assert_eq!(&text[links[0].at.clone()], "[the docs](https://docs.rs/gpui)");
+        assert_eq!(&text[links[0].shown.clone()], "the docs");
+        assert_eq!(links[0].to, "https://docs.rs/gpui");
+        assert_eq!(found("[a](https://x.y) [b](http://z.w)"), [("a".into(), "https://x.y".into()), ("b".into(), "http://z.w".into())]);
+    }
+
+    #[test]
+    fn a_word_that_only_ends_in_the_scheme_is_no_address() {
+        assert!(web("xhttps://nope").is_empty());
+        assert!(web("http://").is_empty(), "an address needs something after the scheme");
+        assert!(web("no address here: https").is_empty());
+    }
+
+    #[test]
+    fn text_with_an_address_is_said_as_html_with_its_links_and_its_lines_broken() {
+        assert_eq!(said_html("no link here"), None);
+        assert_eq!(
+            said_html("a <b> & https://x.y/?a=1&b=2\nnext \"q\""),
+            Some("a &lt;b&gt; &amp; <a href=\"https://x.y/?a=1&amp;b=2\">https://x.y/?a=1&amp;b=2</a><br>next &quot;q&quot;".to_string())
+        );
+        assert_eq!(said_html("[docs](https://d.rs)."), Some("<a href=\"https://d.rs\">docs</a>.".to_string()));
+    }
+
+    #[test]
+    fn an_address_named_in_a_chat_opens_on_the_web() {
+        assert_eq!(read("https://docs.rs/gpui"), Some(Place::Web("https://docs.rs/gpui".into())));
     }
 
     #[test]

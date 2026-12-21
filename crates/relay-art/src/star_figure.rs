@@ -1,0 +1,643 @@
+//! `Figure(name)` in a recipe: something with bones. Bones from a template, a file or by hand;
+//! skin grown from muscles or brought in; clips from keys, plans and other bodies' clips. Calls
+//! are only noted here, as [`crate::starlib`]'s are; [`crate::rig::make`] and
+//! [`crate::rig::act`] do them.
+
+use crate::recipe::*;
+use crate::rig::check::twin;
+use crate::rig::skeleton::{tall, template, Build};
+use crate::star_solid::{reads, shape_of};
+use crate::starlib::*;
+use allocative::Allocative;
+use relay_mesh::math::Xf;
+use starlark::any::ProvidesStaticType;
+use starlark::environment::{GlobalsBuilder, Methods, MethodsBuilder, MethodsStatic};
+use starlark::eval::Evaluator;
+use starlark::starlark_module;
+use starlark::starlark_simple_value;
+use starlark::values::dict::DictRef;
+use starlark::values::none::NoneType;
+use starlark::values::tuple::UnpackTuple;
+use starlark::values::{Heap, NoSerialize, StarlarkPagablePanic, StarlarkValue, Value, ValueLike};
+use starlark_derive::starlark_value;
+use starlark_map::small_map::SmallMap;
+
+type Args<'v> = UnpackTuple<Value<'v>>;
+type Named<'v> = SmallMap<String, Value<'v>>;
+
+#[derive(Debug, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
+pub struct FigureHandle {
+    index: usize,
+    name: String,
+}
+starlark_simple_value!(FigureHandle);
+
+impl std::fmt::Display for FigureHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Figure({:?})", self.name)
+    }
+}
+
+#[starlark_value(type = "Figure")]
+impl<'v> StarlarkValue<'v> for FigureHandle {
+    fn get_methods() -> Option<&'static Methods> {
+        static RES: MethodsStatic = MethodsStatic::new("figure_methods", figure_methods);
+        Some(RES.methods())
+    }
+
+    fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
+        (attribute == "name").then(|| heap.alloc(self.name.as_str()))
+    }
+}
+
+/// What `f.clip(name)` gives.
+#[derive(Debug, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
+pub struct ClipHandle {
+    figure: usize,
+    index: usize,
+    name: String,
+}
+starlark_simple_value!(ClipHandle);
+
+impl std::fmt::Display for ClipHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "clip({:?})", self.name)
+    }
+}
+
+#[starlark_value(type = "clip")]
+impl<'v> StarlarkValue<'v> for ClipHandle {
+    fn get_methods() -> Option<&'static Methods> {
+        static RES: MethodsStatic = MethodsStatic::new("clip_methods", clip_methods);
+        Some(RES.methods())
+    }
+
+    fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
+        (attribute == "name").then(|| heap.alloc(self.name.as_str()))
+    }
+}
+
+/// Changes the figure a call is made on.
+fn on<R>(this: Value, eval: &Evaluator, f: impl FnOnce(&mut FigureRecipe, Span) -> anyhow::Result<R>) -> anyhow::Result<R> {
+    let h = this.downcast_ref::<FigureHandle>().ok_or_else(|| anyhow::anyhow!("not a Figure"))?;
+    let s = store(eval)?;
+    let at = here(eval, &s.file);
+    f(&mut s.recipe.borrow_mut().figures[h.index], at)
+}
+
+/// Keys of a bone, and when `both` the same mirrored on its other side.
+fn key(this: Value, eval: &Evaluator, bone: String, keys: Vec<KeyAt>, add: bool, both: bool) -> anyhow::Result<()> {
+    if both {
+        let Some(bone) = twin(&bone) else { anyhow::bail!("both=True needs a bone that says its side, such as upperarm_l, not {bone}") };
+        let keys = keys.iter().map(|k| KeyAt { rot: k.rot.map(|[x, y, z]| [x, -y, -z]), at: k.at.map(|[x, y, z]| [-x, y, z]), ..k.clone() }).collect();
+        act(this, eval, Act::Key { bone, keys, add })?;
+    }
+    act(this, eval, Act::Key { bone, keys, add })
+}
+
+/// Notes one more thing done to a clip.
+fn act(this: Value, eval: &Evaluator, a: Act) -> anyhow::Result<()> {
+    let h = this.downcast_ref::<ClipHandle>().ok_or_else(|| anyhow::anyhow!("not a clip"))?;
+    let s = store(eval)?;
+    let at = here(eval, &s.file);
+    let mut r = s.recipe.borrow_mut();
+    let acts = &mut r.figures[h.figure].clips[h.index].acts;
+    if let Act::Key { bone, keys, add } = &a {
+        // Keys of one bone given one by one are one curve, until something else is done.
+        let same = acts.iter_mut().rev().take_while(|(a, _)| matches!(a, Act::Key { .. })).find_map(|(x, _)| match x {
+            Act::Key { bone: b, keys, add: d } if b == bone && d == add => Some(keys),
+            _ => None,
+        });
+        if let Some(old) = same {
+            old.extend(keys.iter().cloned());
+            return Ok(());
+        }
+    }
+    acts.push((a, NoSpan(at)));
+    Ok(())
+}
+
+/// A point, or a bone's name with how far from it.
+pub fn spot<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Spot> {
+    match v.unpack_str() {
+        Some(s) => {
+            if let Some((_, off)) = s.split_once('+') {
+                if off.split(',').filter(|x| x.trim().parse::<f64>().is_ok()).count() != 3 {
+                    anyhow::bail!("{what}: a place from a bone is \"hand_r+0,-0.1,0\", not {s:?}");
+                }
+            }
+            Ok(Spot::On(s.to_string()))
+        }
+        None => Ok(Spot::At(vecn::<3>(v, heap, what)?)),
+    }
+}
+
+/// A figure as far as it is made, as something its clothes can lie on; none when `v` is no figure.
+pub fn body_of(v: Value, eval: &Evaluator) -> anyhow::Result<Option<Shape>> {
+    if v.downcast_ref::<FigureHandle>().is_none() {
+        return Ok(None);
+    }
+    let mut r = on(v, eval, |f, _| Ok(f.clone()))?;
+    if r.base.is_none() && r.lumps.is_empty() && r.parts.is_empty() {
+        anyhow::bail!("{} has no body yet for cloth to lie on: make it first", r.name);
+    }
+    // Nothing that does not change its shape: the cloth would fall again for a clip or a moved line.
+    r.parts.iter_mut().for_each(|p| (p.part.span, p.hide) = (Span::default(), false));
+    (r.name, r.faces, r.done, r.texture) = (String::new(), Vec::new(), None, None);
+    r.clothes.iter_mut().for_each(|c| c.span = Span::default());
+    r.bones.retain(|b| !b.socket || r.parts.iter().any(|p| matches!(&p.on, Some(Spot::On(s)) if s.split('+').next() == Some(b.name.as_str()))));
+    Ok(Some(Shape::Solid(Box::new(Solid::Body(Box::new(r))))))
+}
+
+fn other(name: &str) -> String {
+    twin(name).unwrap_or_else(|| name.to_string())
+}
+
+/// The same place on the other side.
+fn across(s: &Spot) -> Spot {
+    match s {
+        Spot::At([x, y, z]) => Spot::At([-x, *y, *z]),
+        Spot::On(s) => Spot::On(match s.split_once('+') {
+            Some((b, off)) => {
+                let v: Vec<f64> = off.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                format!("{}+{},{},{}", other(b), -v[0], v[1], v[2])
+            }
+            None => other(s),
+        }),
+    }
+}
+
+/// A place that may move: one spot, or `[(time, spot), ..]`.
+fn way<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Vec<(f64, Spot)>> {
+    if v.unpack_str().is_some() {
+        return Ok(vec![(0., spot(v, heap, what)?)]);
+    }
+    let items = list(v, heap, what)?;
+    if items.len() == 3 && items.iter().all(|i| num(*i, "").is_ok()) {
+        return Ok(vec![(0., spot(v, heap, what)?)]);
+    }
+    let keys = items.into_iter().map(|k| {
+        let p = list(k, heap, what)?;
+        if p.len() != 2 {
+            anyhow::bail!("{what} is a place, or a list of (seconds, place)");
+        }
+        Ok((num(p[0], what)?, spot(p[1], heap, what)?))
+    }).collect::<anyhow::Result<Vec<_>>>()?;
+    if keys.is_empty() { anyhow::bail!("{what} is empty") } else { Ok(keys) }
+}
+
+fn ease_of(s: &str) -> anyhow::Result<Ease> {
+    Ok(match s {
+        "smooth" => Ease::Smooth,
+        "stop" => Ease::Stop,
+        "linear" => Ease::Linear,
+        "hold" => Ease::Hold,
+        "in" => Ease::In,
+        "out" => Ease::Out,
+        _ => anyhow::bail!("ease is \"smooth\", \"stop\", \"linear\", \"hold\", \"in\" or \"out\", not {s:?}"),
+    })
+}
+
+fn texts<'v>(b: &Bound<'v>, name: &str, heap: Heap<'v>) -> anyhow::Result<Vec<String>> {
+    match b.get(name) {
+        None => Ok(Vec::new()),
+        Some(v) if v.unpack_str().is_some() => Ok(vec![b.string(name, "")?]),
+        Some(v) => list(v, heap, &b.what(name))?.into_iter().map(|x| x.unpack_str().map(str::to_string).ok_or_else(|| anyhow::anyhow!("{} should be names", b.what(name)))).collect(),
+    }
+}
+
+fn pairs<'v, T>(b: &Bound<'v>, name: &str, read: impl Fn(Value<'v>) -> anyhow::Result<T>) -> anyhow::Result<Vec<(String, T)>> {
+    let Some(v) = b.get(name) else { return Ok(Vec::new()) };
+    let d = DictRef::from_value(v).ok_or_else(|| anyhow::anyhow!("{} should be a dict", b.what(name)))?;
+    d.iter().map(|(k, v)| Ok((k.unpack_str().ok_or_else(|| anyhow::anyhow!("{} has names for keys", b.what(name)))?.to_string(), read(v)?))).collect()
+}
+
+fn above(v: f64, what: &str) -> anyhow::Result<f64> {
+    if v > 0. { Ok(v) } else { anyhow::bail!("{what} should be above zero, is {v}") }
+}
+
+/// Where a bone of the recipe's own is.
+fn stands(r: &FigureRecipe, name: &str, deep: u32) -> anyhow::Result<[f64; 3]> {
+    let (bone, off) = name.split_once('+').unwrap_or((name, "0,0,0"));
+    let Some(b) = r.bones.iter().find(|b| b.name == bone) else {
+        let names: Vec<&str> = r.bones.iter().map(|b| b.name.as_str()).collect();
+        match nearest(bone, &names) {
+            Some(n) => anyhow::bail!("no bone named {bone}; did you mean {n}?"),
+            None => anyhow::bail!("at() knows only bones this recipe made, not {bone}; a place on a file's bone can be given by name"),
+        }
+    };
+    let p = match &b.at {
+        Spot::At(p) => *p,
+        Spot::On(s) if deep < 20 => stands(r, s, deep + 1)?,
+        Spot::On(s) => anyhow::bail!("{name} and {s} stand on each other"),
+    };
+    let off: Vec<f64> = off.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+    Ok(std::array::from_fn(|k| p[k] + off.get(k).copied().unwrap_or(0.)))
+}
+
+/// A muscle's options that bars and eggs share, and the muscle again on the other side.
+fn lump<'v>(this: Value<'v>, b: &Bound<'v>, a: Spot, end: Option<Spot>, r: [f64; 3], eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<()> {
+    let heap = eval.heap();
+    let text = |n: &str| b.get(n).map(|_| b.string(n, "")).transpose();
+    let one = LumpRecipe { bone: text("bone")?, a, b: end, r, rot: b.v3("rot", [0.; 3], heap)?, melt: b.f64("melt", 0.02)?.max(0.), mat: text("mat")?, hollow: b.bool("hollow", false)?, span: Span::default() };
+    let both = b.bool("both", false)?;
+    on(this, eval, |f, span| {
+        let one = LumpRecipe { span, ..one };
+        if both {
+            f.lumps.push(LumpRecipe { bone: one.bone.as_deref().map(other), a: across(&one.a), b: one.b.as_ref().map(across), rot: [one.rot[0], -one.rot[1], -one.rot[2]], ..one.clone() });
+        }
+        f.lumps.push(one);
+        Ok(())
+    })
+}
+
+#[starlark_module]
+fn figure_methods(builder: &mut MethodsBuilder) {
+    /// A ready skeleton: "biped" (Unreal's mannequin names), "giant" (the same bones, built broader) or "quadruped", `height` tall; the rest are shares of the usual.
+    fn skeleton<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        const N: &[&str] = &["kind", "height", "legs", "arms", "width", "head", "neck", "length", "fingers", "tail"];
+        let b = bind("skeleton", N, 1, &args.items, &kwargs)?;
+        let kind = b.string("kind", "")?;
+        let one = |n: &str| above(b.f64(n, 1.)?, &b.what(n));
+        let build = Build { height: above(b.f64("height", tall(&kind))?, "skeleton() `height`")?, legs: one("legs")?, arms: one("arms")?, width: one("width")?, head: one("head")?, neck: one("neck")?, length: one("length")?, fingers: b.bool("fingers", true)?, tail: b.uint("tail", if kind == "quadruped" { 5 } else { 0 }, 0)?.min(40) };
+        let bones = template(&kind, &build).map_err(|e| anyhow::anyhow!(e))?;
+        on(this, eval, |f, span| {
+            if f.base.is_some() || !f.bones.is_empty() {
+                anyhow::bail!("{} already has bones", f.name);
+            }
+            f.bones = bones.into_iter().map(|(name, parent, at)| BoneRecipe { name, parent, at: Spot::At(at.map(|x| x as f64)), rot: [0.; 3], socket: false, span: span.clone() }).collect();
+            Ok(())
+        })?;
+        Ok(this)
+    }
+
+    /// One more bone, at a point of the model or from a bone ("spine_03+0,0.1,0").
+    fn bone<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("bone", &["name", "parent", "at", "rot"], 1, &args.items, &kwargs)?;
+        let heap = eval.heap();
+        let bone = BoneRecipe { name: b.string("name", "")?, parent: b.get("parent").map(|_| b.string("parent", "")).transpose()?, at: b.get("at").map_or(Ok(Spot::At([0.; 3])), |v| spot(v, heap, "bone() `at`"))?, rot: b.v3("rot", [0.; 3], heap)?, socket: false, span: Span::default() };
+        on(this, eval, |f, span| { f.bones.push(BoneRecipe { span, ..bone }); Ok(()) })?;
+        Ok(this)
+    }
+
+    /// A place on a bone to hold or fix things; no skin hangs on it.
+    fn socket<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("socket", &["name", "bone", "at", "rot"], 2, &args.items, &kwargs)?;
+        let heap = eval.heap();
+        let parent = b.string("bone", "")?;
+        // `at` is from the bone.
+        let [x, y, z] = b.v3("at", [0.; 3], heap)?;
+        let bone = BoneRecipe { name: b.string("name", "")?, at: Spot::On(format!("{parent}+{x},{y},{z}")), parent: Some(parent), rot: b.v3("rot", [0.; 3], heap)?, socket: true, span: Span::default() };
+        on(this, eval, |f, span| { f.bones.push(BoneRecipe { span, ..bone }); Ok(()) })?;
+        Ok(this)
+    }
+
+    /// A body from a file, to add to. `drop`: materials whose faces are left out.
+    fn base<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("base", &["path", "drop", "clips", "turn", "scale"], 1, &args.items, &kwargs)?;
+        let path = b.string("path", "")?;
+        reads(eval, &path)?;
+        let base = Base { path, drop: texts(&b, "drop", eval.heap())?, clips: b.bool("clips", true)?, turn: b.f64("turn", 0.)?, scale: above(b.f64("scale", 1.)?, "base() `scale`")?, span: Span::default() };
+        on(this, eval, |f, span| {
+            if f.base.is_some() || !f.bones.is_empty() {
+                anyhow::bail!("base() comes first, once: {} already has bones", f.name);
+            }
+            f.base = Some(Base { span, ..base });
+            Ok(())
+        })?;
+        Ok(this)
+    }
+
+    /// Where a bone the recipe made is, or a place from it.
+    fn at<'v>(#[starlark(this)] this: Value<'v>, place: &str, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<(f64, f64, f64)> {
+        on(this, eval, |f, _| stands(f, place, 0)).map(|p| (p[0], p[1], p[2]))
+    }
+
+    /// A muscle from one place to another, `r` thick at the first and `r2` at the second. It moves with `bone`, or the bone it starts from.
+    fn cap<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        const N: &[&str] = &["a", "b", "r", "r2", "bone", "melt", "mat", "hollow", "both", "rot"];
+        let b = bind("cap", N, 3, &args.items, &kwargs)?;
+        let heap = eval.heap();
+        let r = above(b.f64("r", 0.)?, "cap() `r`")?;
+        let r2 = above(b.f64("r2", r)?, "cap() `r2`")?;
+        let none = Value::new_none();
+        let (a, e) = (spot(b.get("a").unwrap_or(none), heap, "cap() `a`")?, spot(b.get("b").unwrap_or(none), heap, "cap() `b`")?);
+        lump(this, &b, a, Some(e), [r, r2, 0.], eval)?;
+        Ok(this)
+    }
+
+    /// A muscle like an egg, `r` one half size or three.
+    fn egg<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        const N: &[&str] = &["at", "r", "rot", "bone", "melt", "mat", "hollow", "both"];
+        let b = bind("egg", N, 2, &args.items, &kwargs)?;
+        let heap = eval.heap();
+        let none = Value::new_none();
+        let v = b.get("r").unwrap_or(none);
+        let r = match num(v, "") { Ok(n) => [n; 3], Err(_) => vecn::<3>(v, heap, "egg() `r`")? };
+        if r.iter().any(|x| *x <= 0.) {
+            anyhow::bail!("egg() `r` should be above zero");
+        }
+        let a = spot(b.get("at").unwrap_or(none), heap, "egg() `at`")?;
+        lump(this, &b, a, None, r, eval)?;
+        Ok(this)
+    }
+
+    /// How the muscles' skin is made: points `cell` apart, `soft` smoothing steps, at most about `tris` triangles.
+    fn grow<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("grow", &["cell", "soft", "tris"], 0, &args.items, &kwargs)?;
+        let g = GrowRecipe { cell: b.f64("cell", 0.)?.max(0.), soft: b.uint("soft", 1, 0)?.min(20), tris: b.f64("tris", 0.)?.max(0.) as u32, span: Span::default() };
+        on(this, eval, |f, span| { f.grow = Some(GrowRecipe { span, ..g }); Ok(()) })?;
+        Ok(this)
+    }
+
+    /// A solid worn or held. At a bone it is held by that bone (at a socket, in the socket's axes); at a point as the body's skin under it is; `bone` says which (a name, "body", or "auto": the bones nearest each part). `hide`: skin a garment covers is left out, as it is unless you say not.
+    fn add<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        const N: &[&str] = &["shape", "mat", "at", "rot", "bone", "inside", "uv", "uvscale", "wear_all", "both", "hide"];
+        let b = bind("add", N, 2, &args.items, &kwargs)?;
+        let heap = eval.heap();
+        let shape = shape_of(b.get("shape").unwrap_or(Value::new_none()), "add() `shape`")?;
+        let at = b.get("at").map(|v| spot(v, heap, "add() `at`")).transpose()?;
+        let bone = match b.get("bone").map(|_| b.string("bone", "")).transpose()? {
+            Some(b) => Some(b),
+            None => match &at { Some(Spot::On(s)) => Some(s.split('+').next().unwrap_or(s).to_string()), _ => None },
+        };
+        let uv = match b.string("uv", if crate::cloth::uv_of(&shape) == Uv::Kept { "wrap" } else { "box" })?.as_str() { "box" => Uv::Box, "wrap" | "kept" => Uv::Kept, o => anyhow::bail!("uv should be \"box\" or \"wrap\", not {o:?}") };
+        let part = Part { shape, mat: b.string("mat", "")?, inside: b.get("inside").map(|_| b.string("inside", "")).transpose()?, xf: Xf::at_rot([0.; 3], b.v3("rot", [0.; 3], heap)?), grain: 0, uv, uvscale: b.f64("uvscale", 1.)?, wear_all: b.f64("wear_all", 0.)?, offset: false, span: Span::default() };
+        let both = b.bool("both", false)?;
+        let hide = b.bool("hide", crate::cloth::worn(&part.shape) && !crate::cloth::is_cord(&part.shape))?;
+        if hide && !crate::cloth::worn(&part.shape) {
+            anyhow::bail!("hide= leaves out the skin under a garment: cloth.wear(..)");
+        }
+        on(this, eval, |f, span| {
+            let one = Worn { part: Part { span, ..part }, on: at, bone, hide };
+            if both {
+                let flip = Xf::scale([-1., 1., 1.]);
+                let shape = Shape::Solid(Box::new(Solid::Moved { of: one.part.shape.clone(), xf: flip }));
+                f.parts.push(Worn { part: Part { shape, xf: flip.then_after(&one.part.xf).then_after(&flip), ..one.part.clone() }, on: one.on.as_ref().map(across), bone: one.bone.as_deref().map(other), hide: one.hide });
+            }
+            f.parts.push(one);
+            Ok(())
+        })?;
+        Ok(this)
+    }
+
+    /// Clothes cut from the body's own skin over `bones` ("upperarm" is both, "spine" the whole back, "thigh:0.4" the first 0.4 of it), `out` metres off it. The skin under them is left out unless `hide` is False.
+    fn wear<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("wear", &["mat", "bones", "out", "soft", "hide"], 2, &args.items, &kwargs)?;
+        let g = Garment { mat: b.string("mat", "")?, bones: texts(&b, "bones", eval.heap())?, out: above(b.f64("out", 0.008)?, "wear() `out`")?, soft: b.uint("soft", 2, 0)?.min(30), hide: b.bool("hide", true)?, span: Span::default() };
+        on(this, eval, |f, span| { f.clothes.push(Garment { span, ..g }); Ok(()) })?;
+        Ok(this)
+    }
+
+    /// Weights read off another body's skin, for what is added with no bone of its own.
+    fn weights<'v>(#[starlark(this)] this: Value<'v>, path: &str, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        reads(eval, path)?;
+        on(this, eval, |f, _| { f.weights = Some(path.to_string()); Ok(()) })?;
+        Ok(this)
+    }
+
+    /// A face shape: skin near each centre pulled along, `[(centre, reach, (x, y, z)), ..]`.
+    fn face<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("face", &["name", "pulls", "both"], 2, &args.items, &kwargs)?;
+        let heap = eval.heap();
+        let mut pulls = Vec::new();
+        let both = b.bool("both", false)?;
+        for p in list(b.get("pulls").unwrap_or(Value::new_none()), heap, "face() `pulls`")? {
+            let p = list(p, heap, "face() pull")?;
+            if p.len() != 3 {
+                anyhow::bail!("face() pulls are (centre, reach, (x, y, z))");
+            }
+            let one = (spot(p[0], heap, "face() centre")?, above(num(p[1], "face() reach")?, "face() reach")?, vecn::<3>(p[2], heap, "face() pull")?);
+            if both {
+                pulls.push((across(&one.0), one.1, [-one.2[0], one.2[1], one.2[2]]));
+            }
+            pulls.push(one);
+        }
+        let name = b.string("name", "")?;
+        on(this, eval, |f, span| { f.faces.push(FaceShape { name, pulls, span }); Ok(()) })?;
+        Ok(this)
+    }
+
+    /// Paints it: what each material looks like, by code (docs/ART.md, "Textures").
+    fn texture<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let t = crate::star_tex::texture_of(&args.items, &kwargs, eval)?;
+        on(this, eval, |f, _| { f.texture = Some(t); Ok(()) })?;
+        Ok(this)
+    }
+
+    /// The body so far as a solid, standing at rest: for an asset, to cut, or for cloth to fall on.
+    fn body<'v>(#[starlark(this)] this: Value<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<crate::star_solid::SolidValue> {
+        body_of(this, eval)?.map(|shape| crate::star_solid::SolidValue { shape }).ok_or_else(|| anyhow::anyhow!("not a Figure"))
+    }
+
+    /// How it is finished: as an asset is, `lods` shares of the triangles.
+    fn done<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("done", &["ao", "sharp", "lods"], 0, &args.items, &kwargs)?;
+        let lods = b.get("lods").map_or(Ok(Vec::new()), |v| list(v, eval.heap(), "done() `lods`"))?.into_iter().map(|v| num(v, "done() `lods`")).collect::<anyhow::Result<Vec<_>>>()?;
+        if lods.iter().any(|l| *l <= 0. || *l >= 1.) {
+            anyhow::bail!("done() `lods` are shares of the triangles, such as [.5, .2]");
+        }
+        let d = Finish { ao: b.f64("ao", 0.1)?.max(0.), sharp: b.f64("sharp", 60.)?, lods };
+        on(this, eval, |f, _| { f.done = Some(d); Ok(()) })?;
+        Ok(this)
+    }
+
+    /// A clip. With no `seconds` it is as long as the walk or the clip it starts with.
+    fn clip<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<ClipHandle> {
+        let b = bind("clip", &["name", "seconds", "fps", "loop"], 1, &args.items, &kwargs)?;
+        let name = b.string("name", "")?;
+        let seconds = b.get("seconds").map(|_| above(b.f64("seconds", 1.)?, "clip() `seconds`")).transpose()?;
+        let fps = b.f64("fps", 30.)?;
+        if !(1. ..=240.).contains(&fps) || seconds.is_some_and(|s| s > 600.) {
+            anyhow::bail!("clip() is 1 to 240 frames a second and up to 600 seconds");
+        }
+        let looped = b.bool("loop", false)?;
+        let figure = this.downcast_ref::<FigureHandle>().ok_or_else(|| anyhow::anyhow!("not a Figure"))?.index;
+        let index = on(this, eval, |f, span| {
+            if f.clips.iter().any(|c| c.name == name) {
+                anyhow::bail!("{} already has a clip named {name}", f.name);
+            }
+            f.clips.push(ClipRecipe { name: name.clone(), seconds, fps, looped, acts: Vec::new(), span });
+            Ok(f.clips.len() - 1)
+        })?;
+        Ok(ClipHandle { figure, index, name })
+    }
+}
+
+#[starlark_module]
+fn clip_methods(builder: &mut MethodsBuilder) {
+    /// A bone at a time: turned `rot` degrees about the model's axes from rest, moved `at`. `add`: on what the clip does so far. `both`: mirrored on the other side too.
+    fn key<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("key", &["t", "bone", "rot", "at", "ease", "add", "both"], 2, &args.items, &kwargs)?;
+        let heap = eval.heap();
+        let k = KeyAt { t: b.f64("t", 0.)?, rot: b.get("rot").map(|_| b.v3("rot", [0.; 3], heap)).transpose()?, at: b.get("at").map(|_| b.v3("at", [0.; 3], heap)).transpose()?, ease: ease_of(&b.string("ease", "smooth")?)? };
+        if k.rot.is_none() && k.at.is_none() {
+            anyhow::bail!("key() needs `rot` or `at`");
+        }
+        key(this, eval, b.string("bone", "")?, vec![k], b.bool("add", false)?, b.bool("both", false)?)?;
+        Ok(this)
+    }
+
+    /// One bone's turns: `[(seconds, rot), (seconds, rot, "hold"), ..]`.
+    fn keys<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("keys", &["bone", "keys", "add", "both"], 2, &args.items, &kwargs)?;
+        let heap = eval.heap();
+        let keys = list(b.get("keys").unwrap_or(Value::new_none()), heap, "keys() `keys`")?.into_iter().map(|k| {
+            let k = list(k, heap, "keys() key")?;
+            if k.len() != 2 && k.len() != 3 {
+                anyhow::bail!("keys() has (seconds, (x, y, z)) and may end with an ease");
+            }
+            Ok(KeyAt { t: num(k[0], "keys() seconds")?, rot: Some(vecn::<3>(k[1], heap, "keys() rot")?), at: None, ease: k.get(2).map_or(Ok(Ease::Smooth), |e| ease_of(e.unpack_str().unwrap_or("?")))? })
+        }).collect::<anyhow::Result<Vec<_>>>()?;
+        key(this, eval, b.string("bone", "")?, keys, b.bool("add", false)?, b.bool("both", false)?)?;
+        Ok(this)
+    }
+
+    /// Many bones at a time: `{"spine_01": (10, 0, 0), ..}`.
+    fn pose<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("pose", &["t", "bones", "ease", "add", "both"], 2, &args.items, &kwargs)?;
+        let heap = eval.heap();
+        let (t, ease, add, both) = (b.f64("t", 0.)?, ease_of(&b.string("ease", "smooth")?)?, b.bool("add", false)?, b.bool("both", false)?);
+        for (bone, rot) in pairs(&b, "bones", |v| vecn::<3>(v, heap, "pose() rot"))? {
+            key(this, eval, bone, vec![KeyAt { t, rot: Some(rot), at: None, ease }], add, both)?;
+        }
+        Ok(this)
+    }
+
+    /// A face shape's amount: a number, or `[(seconds, amount), ..]`.
+    fn face<'v>(#[starlark(this)] this: Value<'v>, name: &str, amount: Value<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let keys = match num(amount, "") {
+            Ok(n) => vec![(0., n)],
+            Err(_) => points2(amount, eval.heap(), "face() `amount`")?.into_iter().map(|[t, a]| (t, a)).collect(),
+        };
+        act(this, eval, Act::Face { name: name.to_string(), keys })?;
+        Ok(this)
+    }
+
+    /// A hand or foot put at a place (or along `[(seconds, place), ..]`), its limb bent to suit, toward `pole`. `chain`: bones above it that bend.
+    fn reach<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("reach", &["bone", "to", "pole", "start", "end", "fade", "rot", "chain"], 2, &args.items, &kwargs)?;
+        let heap = eval.heap();
+        let a = Act::Reach { bone: b.string("bone", "")?, to: way(b.get("to").unwrap_or(Value::new_none()), heap, "reach() `to`")?, pole: b.get("pole").map(|v| spot(v, heap, "reach() `pole`")).transpose()?, start: b.f64("start", 0.)?, end: b.get("end").map(|_| b.f64("end", 0.)).transpose()?, fade: b.f64("fade", 0.15)?, rot: b.get("rot").map(|_| b.v3("rot", [0.; 3], heap)).transpose()?, chain: b.uint("chain", 2, 1)?.min(30) };
+        act(this, eval, a)?;
+        Ok(this)
+    }
+
+    /// A bone's front (-Y at rest) turned at a place, by at most `most` degrees: a head that looks.
+    fn aim<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("aim", &["bone", "to", "start", "end", "fade", "most"], 2, &args.items, &kwargs)?;
+        let a = Act::Aim { bone: b.string("bone", "")?, to: way(b.get("to").unwrap_or(Value::new_none()), eval.heap(), "aim() `to`")?, start: b.f64("start", 0.)?, end: b.get("end").map(|_| b.f64("end", 0.)).transpose()?, fade: b.f64("fade", 0.25)?, most: b.f64("most", 70.)? };
+        act(this, eval, a)?;
+        Ok(this)
+    }
+
+    /// Feet or hands held where they are at `start`; with no bones, every foot wherever it stands.
+    fn plant<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("plant", &["bones", "start", "end", "fade"], 0, &args.items, &kwargs)?;
+        let a = Act::Plant { bones: texts(&b, "bones", eval.heap())?, start: b.f64("start", 0.)?, end: b.get("end").map(|_| b.f64("end", 0.)).transpose()?, fade: b.f64("fade", 0.1)? };
+        act(this, eval, a)?;
+        Ok(this)
+    }
+
+    /// A walk or a run at `speed`, on two legs, four, or those in `legs` ({foot: when in the cycle it lands}). On the spot unless `travel`. What is left out suits the body and the speed.
+    fn walk<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        const N: &[&str] = &["speed", "cycles", "legs", "stand", "lift", "bob", "sway", "twist", "swing", "lean", "narrow", "crouch", "travel"];
+        let b = bind("walk", N, 1, &args.items, &kwargs)?;
+        let auto = |n: &str| b.get(n).map(|_| b.f64(n, 0.)).transpose();
+        let w = Walk { speed: above(b.f64("speed", 1.)?, "walk() `speed`")?, cycles: b.uint("cycles", 1, 1)?, legs: pairs(&b, "legs", |v| num(v, "walk() `legs`"))?, stand: auto("stand")?, lift: auto("lift")?, bob: auto("bob")?, sway: auto("sway")?, twist: auto("twist")?, swing: auto("swing")?, lean: auto("lean")?, narrow: b.f64("narrow", 0.75)?, crouch: b.f64("crouch", 0.)?, travel: b.bool("travel", false)? };
+        if w.stand.is_some_and(|s| !(0.1..=0.95).contains(&s)) {
+            anyhow::bail!("walk() `stand` is the share of the cycle a foot is down, 0.1 to 0.95");
+        }
+        act(this, eval, Act::Walk(w))?;
+        Ok(this)
+    }
+
+    /// Another body's clip (`path`, `clip`) or an earlier one of this figure, moved onto these bones. `feet`: keep its feet where they stood. `map`: {theirs: ours} for names it cannot tell.
+    fn r#use<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("use", &["path", "clip", "feet", "map"], 0, &args.items, &kwargs)?;
+        let path = b.get("path").map(|_| b.string("path", "")).transpose()?;
+        if let Some(p) = &path {
+            reads(eval, p)?;
+        }
+        let map = pairs(&b, "map", |v| v.unpack_str().map(str::to_string).ok_or_else(|| anyhow::anyhow!("use() `map` is names to names")))?;
+        act(this, eval, Act::Use { path, clip: b.get("clip").map(|_| b.string("clip", "")).transpose()?, feet: b.bool("feet", true)?, map })?;
+        Ok(this)
+    }
+
+    /// An earlier clip over this one, on `bones` and what hangs on them. `add`: only what it changes, on top.
+    fn layer<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("layer", &["clip", "bones", "weight", "start", "fade", "add"], 1, &args.items, &kwargs)?;
+        let a = Act::Layer { clip: b.string("clip", "")?, bones: texts(&b, "bones", eval.heap())?, weight: b.f64("weight", 1.)?.clamp(0., 1.), start: b.f64("start", 0.)?, fade: b.f64("fade", 0.2)?, add: b.bool("add", false)? };
+        act(this, eval, a)?;
+        Ok(this)
+    }
+
+    /// `bone` and what hangs on it follow late and swing: a tail, ears, a strap.
+    fn spring<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("spring", &["bone", "stiff", "damp", "heavy"], 1, &args.items, &kwargs)?;
+        let a = Act::Spring { bone: b.string("bone", "")?, stiff: b.f64("stiff", 150.)?.clamp(1., 5000.), damp: b.f64("damp", 8.)?.clamp(0., 200.), heavy: b.f64("heavy", 0.)? };
+        act(this, eval, a)?;
+        Ok(this)
+    }
+
+    /// Its end led into its start over the last `blend` seconds.
+    fn r#loop<'v>(#[starlark(this)] this: Value<'v>, #[starlark(default = NoneType)] blend: Value<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let blend = if blend.is_none() { 0.25 } else { above(num(blend, "loop() `blend`")?, "loop() `blend`")? };
+        act(this, eval, Act::Loop { blend })?;
+        Ok(this)
+    }
+
+    /// `by` times as fast.
+    fn speed<'v>(#[starlark(this)] this: Value<'v>, by: Value<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        act(this, eval, Act::Speed { by: above(num(by, "speed()")?, "speed()")?.clamp(0.02, 50.) })?;
+        Ok(this)
+    }
+
+    /// Only from `start` to `end` seconds.
+    fn trim<'v>(#[starlark(this)] this: Value<'v>, start: Value<'v>, end: Value<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        act(this, eval, Act::Trim { start: num(start, "trim() start")?, end: num(end, "trim() end")? })?;
+        Ok(this)
+    }
+
+    fn reverse<'v>(#[starlark(this)] this: Value<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        act(this, eval, Act::Reverse)?;
+        Ok(this)
+    }
+
+    /// Left and right swapped.
+    fn mirror<'v>(#[starlark(this)] this: Value<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        act(this, eval, Act::Mirror)?;
+        Ok(this)
+    }
+
+    /// The pelvis's way over the ground given to the root.
+    fn root_motion<'v>(#[starlark(this)] this: Value<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        act(this, eval, Act::RootMotion)?;
+        Ok(this)
+    }
+
+    /// The body kept over one spot: what way it goes is taken out.
+    fn in_place<'v>(#[starlark(this)] this: Value<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        act(this, eval, Act::InPlace)?;
+        Ok(this)
+    }
+}
+
+#[starlark_module]
+pub fn figures(builder: &mut GlobalsBuilder) {
+    /// Starts something with bones; its name is the mesh's in the game (SK_...).
+    #[starlark(as_type = FigureHandle)]
+    fn Figure<'v>(name: &str, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<FigureHandle> {
+        let s = store(eval)?;
+        let span = here(eval, &s.file);
+        let mut r = s.recipe.borrow_mut();
+        if r.figures.iter().any(|f| f.name == name) || r.assets.iter().any(|a| a.name == name) {
+            anyhow::bail!("{name:?} was already started");
+        }
+        if name.is_empty() || name.contains(['/', '\\', '.']) {
+            anyhow::bail!("a figure's name is a file name: letters, digits and _ ({name:?})");
+        }
+        r.figures.push(FigureRecipe { name: name.to_string(), span, ..Default::default() });
+        Ok(FigureHandle { index: r.figures.len() - 1, name: name.to_string() })
+    }
+}

@@ -23,6 +23,8 @@ static TEXT: AtomicUsize = AtomicUsize::new(1);
 pub const LIVE: u32 = 0x3FCF8E;
 pub const HELD: u32 = 0xF0666A;
 pub const WAIT: u32 = 0xE5B454;
+/// A pull request merged, in the purple GitHub marks one with.
+pub const MERGED: u32 = 0xB392F0;
 /// Hairlines: 7% and 14% of white.
 pub const EDGE: u32 = 0xFFFFFF12;
 pub const EDGE2: u32 = 0xFFFFFF24;
@@ -33,7 +35,7 @@ pub const PICKED: u32 = 0x3A3A3A;
 /// The sixteen colours a program in a terminal names by number: black, red, green, yellow, blue,
 /// magenta, cyan, white, then the bright ones. The states' own colours where they mean the same.
 pub const ANSI: [u32; 16] = [
-    0x1C1C1C, HELD, LIVE, WAIT, 0x6CB6FF, 0xB392F0, 0x5CCFE6, INK2,
+    0x1C1C1C, HELD, LIVE, WAIT, 0x6CB6FF, MERGED, 0x5CCFE6, INK2,
     0x7C7C7C, 0xFF8A8D, 0x6FE3AC, 0xF2CC7E, 0x9CCEFF, 0xCDB6FA, 0x8FE3F2, INK,
 ];
 
@@ -108,6 +110,9 @@ pub fn apply(cx: &mut App) {
         theme.colors.border = rgba(EDGE).into();
         theme.colors.input = rgba(EDGE).into();
         theme.colors.accent = c(HOVER);
+        // A web address in words is a link of the accent: a reply's and the person's alike.
+        theme.colors.link = c(accent());
+        theme.colors.link_hover = c(accent());
         theme.colors.accent_foreground = c(INK);
         // A menu the kit draws (a field's, a selection's) is a card, as the window's lists are.
         theme.colors.popover = c(CARD);

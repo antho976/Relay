@@ -33,6 +33,15 @@ pub struct Hit {
     pub tri: u32,
 }
 
+/// Where a ray met a triangle, and where on it: `u` towards its second corner, `v` its third.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Met {
+    pub t: f32,
+    pub u: f32,
+    pub v: f32,
+    pub tri: u32,
+}
+
 const LEAF: usize = 4;
 const BINS: usize = 12;
 /// Below this many triangles a subtree is built on one thread.
@@ -526,6 +535,118 @@ impl Wide {
         best
     }
 
+    /// The nearest triangle a ray meets before `tmax` that `sees` says yes to, with where on it:
+    /// for a picture's rays, which pass what is cut out of a surface.
+    #[inline]
+    pub fn first(&self, o: V3, d: V3, tmax: f32, mut sees: impl FnMut(&Met) -> bool) -> Option<Met> {
+        let mut best = None;
+        self.walk(o, d, tmax, |m| {
+            if sees(&m) {
+                best = Some(m);
+                m.t
+            } else {
+                f32::MAX
+            }
+        });
+        best
+    }
+
+    /// Whether a ray gets from `o` to `tmax`: `lets` is asked about each triangle on the way, in no
+    /// order, until it says no.
+    #[inline]
+    pub fn passes(&self, o: V3, d: V3, tmax: f32, mut lets: impl FnMut(&Met) -> bool) -> bool {
+        let mut free = true;
+        self.walk(o, d, tmax, |m| {
+            free &= lets(&m);
+            if free { f32::MAX } else { -1. }
+        });
+        free
+    }
+
+    /// Gives `met` each triangle a ray meets before its limit; what it answers lowers the limit,
+    /// and one below 0 ends the walk.
+    #[inline]
+    fn walk(&self, o: V3, d: V3, tmax: f32, mut met: impl FnMut(Met) -> f32) {
+        if self.tris.is_empty() {
+            return;
+        }
+        let inv = d.map(|x| if x.abs() > 1e-20 { 1. / x } else { 1e20_f32.copysign(x) });
+        let mut limit = tmax;
+        let mut stack = [(0u32, 0f32); 192];
+        let mut sp = 1;
+        while sp > 0 {
+            sp -= 1;
+            let (i, near) = stack[sp];
+            if near > limit {
+                continue;
+            }
+            let node = &self.nodes[i as usize];
+            let mut t0 = [0f32; 4];
+            let mut t1 = [limit; 4];
+            for k in 0..3 {
+                // Which side of the box comes first is the same for all four.
+                let (a, b) = if inv[k] >= 0. { (&node.lo[k], &node.hi[k]) } else { (&node.hi[k], &node.lo[k]) };
+                for l in 0..4 {
+                    let (n, f) = ((a[l] - o[k]) * inv[k], (b[l] - o[k]) * inv[k]);
+                    t0[l] = if n > t0[l] { n } else { t0[l] };
+                    t1[l] = if f < t1[l] { f } else { t1[l] };
+                }
+            }
+            let mut hits = [(0u32, 0f32); 4];
+            let mut n = 0;
+            for l in 0..4 {
+                // A hair wide, so a ray along an edge two boxes share misses neither.
+                if t0[l] <= t1[l] * 1.000_000_5 && node.child[l] != EMPTY {
+                    let mut j = n;
+                    while j > 0 && hits[j - 1].1 < t0[l] {
+                        hits[j] = hits[j - 1];
+                        j -= 1;
+                    }
+                    hits[j] = (node.child[l], t0[l]);
+                    n += 1;
+                }
+            }
+            // Farthest first in `hits`: leaves are tried nearest first, the rest pushed as they lie.
+            let mut leaves = false;
+            for &(c, near) in hits[..n].iter().rev() {
+                if c & LEAF_BIT == 0 || near > limit {
+                    continue;
+                }
+                leaves = true;
+                let first = (c & 0x0fff_ffff) as usize;
+                let count = ((c >> 28) & 7) as usize;
+                for (i, tri) in self.tris[first..first + count].iter().enumerate() {
+                    if let Some([t, u, v]) = tri_ray_uv(tri, o, d) {
+                        if t < limit {
+                            limit = limit.min(met(Met { t, u, v, tri: self.ids[first + i] }));
+                            if limit < 0. {
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+            for &(c, near) in &hits[..n] {
+                if c & LEAF_BIT == 0 && !(leaves && near > limit) {
+                    stack[sp] = (c, near);
+                    sp += 1;
+                }
+            }
+        }
+    }
+
+    pub fn bounds(&self) -> Option<(V3, V3)> {
+        let n = self.nodes.first()?;
+        let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+        for l in (0..4).filter(|l| n.child[*l] != EMPTY) {
+            for k in 0..3 {
+                lo[k] = lo[k].min(n.lo[k][l]);
+                hi[k] = hi[k].max(n.hi[k][l]);
+            }
+        }
+        Some((lo, hi))
+    }
+
     /// The nearest hit along each of up to [`FAN`] rays that leave `o` into the half-space above
     /// `up` (every `dirs[i]` has `dirs[i] . up > 0`), before `reach`; `f32::MAX` where none.
     ///
@@ -627,6 +748,26 @@ fn tri_ray_edges(t: &[V3; 3], o: V3, d: V3) -> Option<f32> {
     (h > 0.).then_some(h)
 }
 
+/// The same, with where on the triangle; a hair wide, so a ray at an edge two triangles share is
+/// not let through between them.
+#[inline]
+fn tri_ray_uv(t: &[V3; 3], o: V3, d: V3) -> Option<V3> {
+    const WIDE: f32 = 1e-6;
+    let [a, e1, e2] = *t;
+    let p = cross(d, e2);
+    let det = dot(e1, p);
+    if det == 0. {
+        return None;
+    }
+    let inv = 1. / det;
+    let s = sub(o, a);
+    let u = dot(s, p) * inv;
+    let q = cross(s, e1);
+    let v = dot(d, q) * inv;
+    let h = dot(e2, q) * inv;
+    (u >= -WIDE && v >= -WIDE && u + v <= 1. + WIDE && h > 0.).then_some([h, u, v])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -677,6 +818,24 @@ mod tests {
             }
         }
         assert!(hits > 500, "{hits}");
+        // What a picture's rays ask: the same nearest one, where on it, and what lies behind it.
+        for _ in 0..4000 {
+            let o = [r() * 1.5, r() * 1.5, r() * 0.5];
+            let d = crate::math::unit([r(), r(), r()]);
+            let (x, y) = (w.ray(o, d, 9.), w.first(o, d, 9., |_| true));
+            assert_eq!(x.is_some(), y.is_some(), "{o:?} {d:?}");
+            assert_eq!(w.passes(o, d, 9., |_| false), x.is_none());
+            let Some(m) = y else { continue };
+            assert!((x.unwrap().t - m.t).abs() < 1e-4);
+            let [a, p, q] = b.triangles()[m.tri as usize];
+            for k in 0..3 {
+                assert!((a[k] + (p[k] - a[k]) * m.u + (q[k] - a[k]) * m.v - o[k] - d[k] * m.t).abs() < 1e-4);
+            }
+            let mut all = 0;
+            assert!(w.passes(o, d, 9., |_| { all += 1; true }) && all >= 1);
+            let next = w.first(o, d, 9., |n| n.tri != m.tri);
+            assert!(next.is_none_or(|n| n.t >= m.t));
+        }
         let one = Bvh::new(vec![[[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]]]).wide();
         assert!(one.ray([0.2, 0.2, 1.], [0., 0., -1.], 2.).is_some());
         assert!(Bvh::new(vec![]).wide().ray([0.; 3], [0., 0., 1.], 1.).is_none());

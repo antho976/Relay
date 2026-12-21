@@ -43,6 +43,42 @@ fn read_claude_file(path: &Path) -> Option<Usage> {
     Some(Usage { provider: Provider::Claude, windows: Value::Object(windows), taken_at })
 }
 
+/// What a chat's Claude Code said of the plan's limits (its stream's `rate_limit_event`), kept
+/// where the status line keeps its own (`providers::claude_usage_file`). Chats run headless and
+/// a headless Claude Code runs no status line, so without this the reading was the last one a
+/// terminal Claude left, days old. The event gives each window's use as a share (0.8 is 80 %);
+/// `unifiedWindows` holds every window, and an older Claude names only the one it is nearest.
+pub fn heard_claude(info: &Value) {
+    let Some(path) = crate::providers::claude_usage_file() else { return };
+    let _ = keep_claude(&path, info);
+}
+
+fn keep_claude(path: &Path, info: &Value) -> Option<()> {
+    let window = |value: &Value| {
+        let share = value.get("utilization").and_then(Value::as_f64)?;
+        Some(json!({"used_percentage": (share * 100.0).clamp(0.0, 100.0), "resets_at": value.get("resetsAt").cloned().unwrap_or(Value::Null)}))
+    };
+    let mut heard = Map::new();
+    if let Some(windows) = info.get("unifiedWindows").and_then(Value::as_object) {
+        for (name, value) in windows {
+            if let Some(value) = window(value) { heard.insert(name.clone(), value); }
+        }
+    } else if let (Some(name), Some(value)) = (info.get("rateLimitType").and_then(Value::as_str), window(info)) {
+        heard.insert(name.to_string(), value);
+    }
+    if heard.is_empty() { return None; }
+    // A window this report does not name keeps what was last said of it.
+    let mut limits = fs::read_to_string(path).ok().and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+        .and_then(|value| value.get("rate_limits").and_then(Value::as_object).cloned()).unwrap_or_default();
+    limits.extend(heard);
+    let text = json!({"timestamp": crate::time::now(), "rate_limits": limits}).to_string();
+    // Written beside and moved over, so a read never meets half a file.
+    let beside = path.with_extension(format!("json.{}", std::process::id()));
+    fs::create_dir_all(path.parent()?).ok()?;
+    fs::write(&beside, text).ok()?;
+    fs::rename(&beside, path).inspect_err(|_| { let _ = fs::remove_file(&beside); }).ok()
+}
+
 fn read_codex() -> Option<Usage> {
     let root = crate::providers::config_dir(Provider::Codex)?.join("sessions");
     let mut files = Vec::new();
@@ -222,6 +258,32 @@ mod tests {
         assert!((595..=605).contains(&age), "taken_at follows the file's mtime, got {age}s old");
         fs::write(&path, r#"{"timestamp":"2026-01-02T03:04:05Z","rate_limits":{"seven_day":{"utilization":9}}}"#).unwrap();
         assert_eq!(read_claude_file(&path).unwrap().taken_at, "2026-01-02T03:04:05Z");
+    }
+
+    #[test]
+    fn a_chats_report_of_the_plans_limits_is_what_usage_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("relay-usage.json");
+        // The day-old reading a terminal's status line left.
+        fs::write(&path, r#"{"rate_limits":{"seven_day":{"used_percentage":20,"resets_at":4102444800}}}"#).unwrap();
+        keep_claude(&path, &json!({"status":"allowed_warning","resetsAt":4102444900_u64,"rateLimitType":"seven_day","utilization":0.81,
+            "unifiedWindows":{"five_hour":{"utilization":0.05,"resetsAt":4102444700_u64,"status":"allowed"},
+                "seven_day":{"utilization":0.81,"resetsAt":4102444900_u64,"status":"allowed_warning"}}})).unwrap();
+        let usage = read_claude_file(&path).unwrap();
+        assert_eq!(usage.windows["seven_day"]["used_pct"], 81.0, "a share, said as what is used");
+        assert_eq!(usage.windows["seven_day"]["resets_at"], 4102444900_u64);
+        assert_eq!(usage.windows["five_hour"]["used_pct"], 5.0);
+        assert_eq!(usage.windows["five_hour"]["resets_at"], 4102444700_u64);
+        let taken: jiff::Timestamp = usage.taken_at.parse().unwrap();
+        assert!(jiff::Timestamp::now().as_second() - taken.as_second() < 60);
+        // An older Claude names one window: the other keeps what was last said of it.
+        keep_claude(&path, &json!({"rateLimitType":"five_hour","utilization":0.4,"resetsAt":4102444800_u64})).unwrap();
+        let usage = read_claude_file(&path).unwrap();
+        assert_eq!(usage.windows["five_hour"]["used_pct"], 40.0);
+        assert_eq!(usage.windows["seven_day"]["used_pct"], 81.0);
+        // A report with no figure changes nothing.
+        assert!(keep_claude(&path, &json!({"status":"allowed"})).is_none());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1, "nothing left beside it");
     }
 
     /// RA-016: the walk used to stop after ~256 files in `read_dir` order, which on btrfs is

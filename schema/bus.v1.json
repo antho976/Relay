@@ -14820,6 +14820,13 @@
             "null"
           ],
           "description": "Delete the worktree even with uncommitted changes (tracked edits or untracked files).\nWithout it, removing a dirty Relay-pool worktree is refused `worktree.dirty` (RA-405)."
+        },
+        "discard_leftovers": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Delete with it only what never needs saving (`relay_core::leftovers`: build output,\ncaches, editor and system litter, logs, a local `.env`); anything else still refuses\n`worktree.dirty`. What Relay closes a chat whose pull request merged with."
         }
       },
       "required": [
@@ -16412,6 +16419,13 @@
           "format": "uint32",
           "minimum": 0,
           "description": "The caller keeps the call waiting this many seconds for the person's answer to a hold\nand sends the same gate again itself (a chat's hook does). An answer given in that time\nis not also sent to the session as mail, which would have it run the call twice."
+        },
+        "risky": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "With `command`: why Relay's hook judges it could harm the PC or files the agent did not make.\nRefused where the project asks only before risky changes, unless the person granted that\ncommand; not read elsewhere."
         }
       },
       "required": [
@@ -16463,6 +16477,10 @@
             }
           ],
           "description": "When the session's project puts its agents' work to the person (`GuardrailConfig::asks`):\nwith `risky`, Relay's hook lets what cannot harm the PC or the person's files run unasked."
+        },
+        "granted": {
+          "type": "boolean",
+          "description": "The person granted this command, which `risky` would have refused."
         }
       },
       "required": [
@@ -27297,12 +27315,28 @@
           "minimum": 0,
           "description": "Asks waiting for the person."
         },
+        "cut": {
+          "type": "boolean",
+          "description": "No agent runs, and the last turn was cut off mid-work: its agent went, or Relay restarted\nunder it, after the person's last message and before the turn said it was done. Only ever\ntrue for `asleep`.",
+          "default": false
+        },
         "updated_at": {
           "type": "string"
         },
         "started_at": {
           "type": "string",
           "description": "When its session was made: `git.work` takes it as `since` for a chat that shares its\ncheckout."
+        },
+        "pr": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChatPr"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What GitHub last said of its branch; none for a branch with no pull request, or before\nGitHub could be asked."
         }
       },
       "required": [
@@ -27317,6 +27351,56 @@
         "asks",
         "updated_at",
         "started_at"
+      ]
+    },
+    "ChatPr": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "description": "`open`, `conflicts` (open, and GitHub cannot merge it as it stands), `merged`, `closed`\n(closed without merging) or `deleted` (its branch is gone from GitHub, and no pull request\nof it merged)."
+        },
+        "number": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "The pull request; none for a branch deleted that never had one."
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "draft": {
+          "type": "boolean",
+          "default": false
+        },
+        "left": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Merged, and its folder still holds work the pull request does not: what removing it would\nlose, by path (the first 20). Build output, caches, logs and a local `.env` are not counted."
+        },
+        "commits_left": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Merged, and its folder is on commits the pull request does not hold."
+        }
+      },
+      "required": [
+        "state"
       ]
     },
     "ChatGetIn": {

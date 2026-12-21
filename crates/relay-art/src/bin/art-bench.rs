@@ -22,7 +22,7 @@ fn main() {
     let src = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
     let (ms, recipe) = best(runs, || relay_art::eval(&path, &src).expect("recipe"));
     println!("{{\"step\":\"eval\",\"recipe\":{path:?},\"assets\":{},\"ms\":{ms:.3}}}", recipe.assets.len());
-    let (ms, _) = best(runs, || recipe.assets.iter().map(|a| relay_art::build::assemble(a).mesh.triangles()).sum::<usize>());
+    let (ms, _) = best(runs, || recipe.assets.iter().map(|a| relay_art::build::assemble(a).expect("builds").mesh.triangles()).sum::<usize>());
     println!("{{\"step\":\"assemble_all\",\"ms\":{ms:.3}}}");
     let (ms, _) = best(runs, || {
         use rayon::prelude::*;
@@ -48,7 +48,7 @@ fn main() {
         println!("{{\"step\":\"engine_one_edit\",\"ms\":{edit:.3},\"rebuilt\":{rebuilt:?}}}");
     }
     for a in &recipe.assets {
-        let (ms, m) = best(runs, || relay_art::build::assemble(a));
+        let (ms, m) = best(runs, || relay_art::build::assemble(a).expect("builds"));
         let (fin_ms, f) = best(runs, || relay_art::build_asset(a));
         let (glb_ms, glb) = best(runs, || relay_art::gltf::write_glb(&f));
         let t = &f.timings;

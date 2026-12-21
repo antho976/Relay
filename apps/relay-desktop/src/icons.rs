@@ -7,6 +7,7 @@ fn outline(name: &str) -> Option<&'static str> {
     Some(match name {
         "panel-left" => "M5 3 h14 a2 2 0 0 1 2 2 v14 a2 2 0 0 1 -2 2 H5 a2 2 0 0 1 -2 -2 V5 a2 2 0 0 1 2 -2 z M9 3 v18",
         "columns-2" => "M5 3 h14 a2 2 0 0 1 2 2 v14 a2 2 0 0 1 -2 2 H5 a2 2 0 0 1 -2 -2 V5 a2 2 0 0 1 2 -2 z M12 3 v18",
+        "rows-2" => "M5 3 h14 a2 2 0 0 1 2 2 v14 a2 2 0 0 1 -2 2 H5 a2 2 0 0 1 -2 -2 V5 a2 2 0 0 1 2 -2 z M3 12 h18",
         // A notebook with a pen across it (Notes), and three sparks (skills).
         "note" => "M13.4 2 H6 a2 2 0 0 0 -2 2 v16 a2 2 0 0 0 2 2 h12 a2 2 0 0 0 2 -2 v-7.4 M2 6 h4 M2 10 h4 M2 14 h4 M2 18 h4 M21.378 5.626 a1 1 0 1 0 -3.004 -3.004 l-5.01 5.012 a2 2 0 0 0 -0.506 0.854 l-0.837 2.87 a0.5 0.5 0 0 0 0.62 0.62 l2.87 -0.837 a2 2 0 0 0 0.854 -0.506 z",
         "sparkles" => "M9.937 15.5 A2 2 0 0 0 8.5 14.063 l-6.135 -1.582 a0.5 0.5 0 0 1 0 -0.962 L8.5 9.936 A2 2 0 0 0 9.937 8.5 l1.582 -6.135 a0.5 0.5 0 0 1 0.963 0 L14.063 8.5 A2 2 0 0 0 15.5 9.937 l6.135 1.581 a0.5 0.5 0 0 1 0 0.964 L15.5 14.063 a2 2 0 0 0 -1.437 1.437 l-1.582 6.135 a0.5 0.5 0 0 1 -0.963 0 z M20 3 v4 M22 5 h-4",
@@ -36,6 +37,11 @@ fn outline(name: &str) -> Option<&'static str> {
         "file-web" => "M9 6 l-6 6 l6 6 M15 6 l6 6 l-6 6",
         // Sound off: the speaker of `volume` with a cross where its waves were.
         "volume-x" => "M11 5 6 9H2v6h4l5 4z M16 9 l6 6 M22 9 l-6 6",
+        // A chat's pull request (the side list): open, merged, closed, and its branch deleted.
+        "git-pull-request" => "M15 18 a3 3 0 1 0 6 0 a3 3 0 1 0 -6 0 M3 6 a3 3 0 1 0 6 0 a3 3 0 1 0 -6 0 M13 6 h3 a2 2 0 0 1 2 2 v7 M6 9 v12",
+        "git-merge" => "M15 18 a3 3 0 1 0 6 0 a3 3 0 1 0 -6 0 M3 6 a3 3 0 1 0 6 0 a3 3 0 1 0 -6 0 M6 21 V9 a9 9 0 0 0 9 9",
+        "git-pull-request-closed" => "M3 6 a3 3 0 1 0 6 0 a3 3 0 1 0 -6 0 M6 9 v12 M21 3 l-6 6 M21 9 l-6 -6 M18 11.5 V15 M15 18 a3 3 0 1 0 6 0 a3 3 0 1 0 -6 0",
+        "git-branch-minus" => "M15 6 a9 9 0 0 0 -9 9 V3 M21 18 h-6 M15 6 a3 3 0 1 0 6 0 a3 3 0 1 0 -6 0 M3 18 a3 3 0 1 0 6 0 a3 3 0 1 0 -6 0",
         "folder-open" => "M3 18 V5.5 h6 l2 2.5 h8 v3 M3 18 l2.8 -7 H22 l-2.8 7 z",
         _ => return relay_client::design::icons::path(name),
     })

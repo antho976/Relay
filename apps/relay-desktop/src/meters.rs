@@ -238,7 +238,7 @@ impl Meters {
                 .child(div().w_full().flex().items_center().gap(px(8.)).text_size(px(13.))
                     .child(div().flex_1().min_w_0().truncate().child(label))
                     .children(when.map(|when| div().text_size(px(12.)).text_color(rgb(INK3)).child(SharedString::from(when))))
-                    .child(div().w(px(36.)).text_right().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK2)).child(SharedString::from(format!("{used:.0}%")))))
+                    .child(div().w(px(64.)).flex_none().text_right().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK2)).child(SharedString::from(format!("{used:.0}% used")))))
                 .child(meter(used / 100., share_color(used / 100.))));
         }
         card

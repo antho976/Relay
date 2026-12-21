@@ -136,33 +136,71 @@ pub fn convex_hull(points: &[V3]) -> Option<(Vec<V3>, Vec<[u32; 3]>)> {
     Some((corners, alive.iter().map(|f| f.map(|v| used[v as usize])).collect()))
 }
 
-/// kit.py's collision hull: the hull of every point, its corners thinned so that none is within
-/// 4.5% of the largest extent of another, then hulled again. A thin asset whose thinned corners
-/// lie flat keeps the full hull (Blender would make a flat one, which the engine cannot use).
-pub fn game_hull(points: &[V3]) -> Option<(Vec<V3>, Vec<[u32; 3]>)> {
-    let full = convex_hull(points)?;
-    let corners = full.0.clone();
-    let (lo, hi) = corners.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(l, h), p| (std::array::from_fn(|k| l[k].min(p[k])), std::array::from_fn(|k| h[k].max(p[k]))));
-    let d = (0..3).map(|k| hi[k] - lo[k]).fold(0., f32::max) * 0.045;
-    let mut keep: Vec<V3> = Vec::new();
-    for c in corners {
-        if keep.iter().all(|k| (0..3).map(|i| (c[i] - k[i]).powi(2)).sum::<f32>().sqrt() > d) {
-            keep.push(c);
+/// Past this many points the hull above, which looks at every face for every point, takes seconds.
+const MANY: usize = 4000;
+
+/// The hull of any points: quickhull's for a crowd, and where points in one plane but for their
+/// last digit leave the simple one torn.
+fn sound_hull(points: &[V3]) -> Option<(Vec<V3>, Vec<[u32; 3]>)> {
+    let closed = |(c, t): &(Vec<V3>, Vec<[u32; 3]>)| {
+        let edges: HashSet<(u32, u32)> = t.iter().flat_map(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]).collect();
+        edges.len() == t.len() * 3 && edges.iter().all(|(a, b)| edges.contains(&(*b, *a))) && c.len() + t.len() == t.len() * 3 / 2 + 2
+    };
+    if points.len() <= MANY {
+        let h = convex_hull(points)?;
+        if closed(&h) {
+            return Some(h);
         }
     }
-    if let Some(h) = convex_hull(&keep) {
-        return Some(h);
+    use manifold_rust::{linalg::Vec3, manifold::Manifold};
+    let h = Manifold::hull(&points.iter().map(|p| Vec3::new(p[0] as f64, p[1] as f64, p[2] as f64)).collect::<Vec<_>>());
+    let gl = h.get_mesh_gl64(-1);
+    let out = (gl.vert_properties.as_chunks::<3>().0.iter().map(|p| p.map(|x| x as f32)).collect(), gl.tri_verts.as_chunks::<3>().0.iter().map(|t| t.map(|v| v as u32)).collect());
+    (!h.is_empty() && h.volume() > 0.).then_some(out)
+}
+
+/// Most corners PhysX takes in one hull.
+const MOST: usize = 255;
+
+/// kit.py's collision hull: the hull of every point, its corners thinned so that none is within
+/// 4.5% of the largest extent of another, then hulled again; thinned further, past what kit.py
+/// does, only when something round and dense (a pillow) still has more corners than an engine takes.
+/// A thin asset whose thinned corners lie flat keeps the full hull (Blender would make a flat one,
+/// which the engine cannot use).
+pub fn game_hull(points: &[V3]) -> Option<(Vec<V3>, Vec<[u32; 3]>)> {
+    let full = sound_hull(points)?;
+    let mut share = 0.045;
+    loop {
+        let h = thinned(&full, share);
+        if h.0.len() <= MOST || share > 0.3 {
+            return Some(h);
+        }
+        share *= 1.25;
+    }
+}
+
+fn thinned(full: &(Vec<V3>, Vec<[u32; 3]>), share: f32) -> (Vec<V3>, Vec<[u32; 3]>) {
+    let (lo, hi) = full.0.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(l, h), p| (std::array::from_fn(|k| l[k].min(p[k])), std::array::from_fn(|k| h[k].max(p[k]))));
+    let d = (0..3).map(|k| hi[k] - lo[k]).fold(0., f32::max) * share;
+    let mut keep: Vec<V3> = Vec::new();
+    for c in &full.0 {
+        if keep.iter().all(|k| (0..3).map(|i| (c[i] - k[i]).powi(2)).sum::<f32>().sqrt() > d) {
+            keep.push(*c);
+        }
+    }
+    if let Some(h) = sound_hull(&keep) {
+        return h;
     }
     // Flat once thinned: thin again measuring each axis against its own extent, so the thin
     // axis keeps both faces.
     let ext: [f32; 3] = std::array::from_fn(|k| (hi[k] - lo[k]).max(1e-9));
     let mut keep: Vec<V3> = Vec::new();
     for c in &full.0 {
-        if keep.iter().all(|k| (0..3).map(|i| ((c[i] - k[i]) / ext[i]).powi(2)).sum::<f32>().sqrt() > 0.045) {
+        if keep.iter().all(|k| (0..3).map(|i| ((c[i] - k[i]) / ext[i]).powi(2)).sum::<f32>().sqrt() > share) {
             keep.push(*c);
         }
     }
-    convex_hull(&keep).or(Some(full))
+    sound_hull(&keep).unwrap_or_else(|| full.clone())
 }
 
 #[cfg(test)]

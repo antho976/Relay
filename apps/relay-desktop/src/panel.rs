@@ -1,30 +1,27 @@
-//! The panel beside a chat: what the chat's work looks like from outside it. A tab is made the
-//! first time it is shown and the panel is dropped when it is closed, so a closed panel holds
-//! nothing and asks the engine nothing.
+//! The panel beside a chat: what the chat's work looks like from outside it. Its strip offers
+//! the tabs the person keeps there and the pages they made of several tabs shown together
+//! (`pages`). A tab is made the first time it is shown and the panel is dropped when it is
+//! closed, so a closed panel holds nothing and asks the engine nothing.
 use crate::agents::Agents;
 use crate::changes::Changes;
 use crate::design::Design;
 use crate::files::Files;
 use crate::icons::icon;
 use crate::link::Link;
+use crate::pages::{Key, LEAST, Layout, TABS, Tab};
+use crate::mirror::Phone;
 use crate::terminal::{Apart, Own, Terminal, corner};
 use crate::theme::*;
-use gpui::{Context, Div, Entity, FontWeight, SharedString, Stateful, Window, div, prelude::*, px, rgb};
+use gpui::{
+    AnyElement, AnyView, AnyWindowHandle, App, Context, Div, DragMoveEvent, Entity, FontWeight, MouseButton, SharedString, Stateful, StyleRefinement, Subscription,
+    TextRun, Window, canvas, div, prelude::*, px, rgb,
+};
+use gpui_component::input::{Input, InputEvent, InputState};
 use relay_bus::ops::chat::ChatView;
 use serde_json::{Value, json};
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
-
-#[derive(Clone, Copy, PartialEq)]
-pub enum Tab {
-    Design,
-    Changes,
-    Agents,
-    Files,
-    Terminal,
-}
-
-const TABS: &[(Tab, &str, &str)] =
-    &[(Tab::Design, "Design", "pen-tool"), (Tab::Changes, "Changes", "git-branch"), (Tab::Agents, "Agents", "users"), (Tab::Files, "Files", "folder"), (Tab::Terminal, "Terminal", "terminal")];
 
 /// A section's name, with what it comes to at the right.
 pub fn heading(label: &'static str, right: impl Into<SharedString>) -> Div {
@@ -49,6 +46,70 @@ pub fn quiet(text: impl Into<SharedString>) -> Div {
     div().w_full().py(px(3.)).text_size(px(12.5)).text_color(rgb(INK3)).child(text.into())
 }
 
+/// The person's layout of the panel (`pages::Layout`), as last read from `v5.panel` or changed
+/// by a panel: one for the window, which the panel draws from and hears change.
+#[derive(Default)]
+pub struct Laid(pub Layout);
+
+impl gpui::Global for Laid {}
+
+fn layout(cx: &App) -> &Layout {
+    static NONE: Layout = Layout { hidden: Vec::new(), pages: Vec::new() };
+    cx.try_global::<Laid>().map_or(&NONE, |laid| &laid.0)
+}
+
+/// Where `tab` is shown when the panel opens for it, from `shown`: `Layout::place`.
+pub fn placed(shown: Key, tab: Tab, cx: &App) -> Key {
+    layout(cx).place(shown, tab)
+}
+
+/// The layout read from the engine's settings: the panel hears it when it differs.
+pub fn read(v5: &Value, cx: &mut App) {
+    let read = crate::pages::read(v5);
+    if cx.try_global::<Laid>().is_none_or(|laid| laid.0 != read) {
+        cx.set_global(Laid(read));
+    }
+}
+
+/// The room between two of a page's tabs, which a drag moves.
+const LINE: f32 = 9.;
+
+/// The list open over the strip: from its `+`, for what is in view; or from a key's right press,
+/// for that key.
+#[derive(Clone, Copy, PartialEq)]
+enum Menu {
+    Here,
+    On(Key),
+}
+
+/// A tab's key dragged onto another's, to put the two on a page, or onto a page's, to add it there.
+#[derive(Clone)]
+struct Moved(Tab);
+
+impl Render for Moved {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().h(px(28.)).px(px(9.)).flex().items_center().gap(px(7.)).rounded(px(8.)).bg(rgb(SELECTED)).border_1().border_color(edge2())
+            .text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(rgb(INK)).child(icon(self.0.glyph(), 16, INK3)).child(self.0.name())
+    }
+}
+
+/// The line between two of a page's tabs, held: the page, the line's place among the tabs drawn
+/// (`present`), and whether they are one over the other. The line itself shows where it is, so
+/// what is dragged draws nothing.
+#[derive(Clone)]
+struct Split {
+    page: u64,
+    at: usize,
+    present: Vec<Tab>,
+    stacked: bool,
+}
+
+impl Render for Split {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
 pub struct Panel {
     link: Arc<Link>,
     chat: ChatView,
@@ -57,12 +118,13 @@ pub struct Panel {
     /// The chat works in a folder of the person's: one with no folder has no changes, files or
     /// terminal to show.
     folder: bool,
-    tab: Tab,
-    /// The tab the person chose, or the chat's agent asked for: what the next chat's panel opens
-    /// on. A tab this chat has nothing for is passed over for this chat alone.
-    chosen: Tab,
-    /// Whether `tab` is final for this chat. Changes and Design can have nothing for a chat, so
-    /// they are checked first, and until then nothing of the tab is drawn.
+    /// What is in view: a tab alone, or one of the person's pages.
+    shown: Key,
+    /// What the person chose, or the chat's agent asked for: what the next chat's panel opens
+    /// on. One this chat has nothing on is passed over for this chat alone.
+    chosen: Key,
+    /// Whether `shown` is final for this chat. Changes and Design can have nothing for a chat, so
+    /// what holds them is checked first, and until then nothing of it is drawn.
     settled: bool,
     /// The Design plugin is on for the chat's project: `None` until the engine has said.
     draws: Option<bool>,
@@ -76,19 +138,40 @@ pub struct Panel {
     agents: Option<Entity<Agents>>,
     files: Option<Entity<Files>>,
     terminal: Option<Entity<Terminal>>,
-    /// Hears a terminal or the design leave for a window of its own, and come back.
-    _apart: [gpui::Subscription; 2],
+    /// Only while a page that holds it is shown: left, it is dropped, and its mirror stops with it.
+    phone: Option<Entity<Phone>>,
+    menu: Option<Menu>,
+    /// A page being named: its key in the strip is this field until Enter, Esc or a press elsewhere.
+    naming: Option<(u64, Entity<InputState>, Subscription)>,
+    /// A line of the page in view was dragged: the layout is stored when it is let go.
+    resized: bool,
+    /// The strip's width as last drawn: when its keys do not all fit, those not in view are
+    /// their icons alone.
+    width: Rc<Cell<f32>>,
+    /// Hears a terminal or the design leave for a window of its own and come back, and the
+    /// person's layout change.
+    _heard: [Subscription; 3],
 }
 
 impl Panel {
-    pub fn new(link: Arc<Link>, chat: ChatView, project: String, folder: bool, tab: Tab, cx: &mut Context<Self>) -> Self {
-        let apart = [cx.observe_global::<Apart>(|panel, cx| if panel.settled { panel.reveal(panel.tab, cx) }), cx.observe_global::<crate::design::Apart>(|_, cx| cx.notify())];
-        let chosen = tab;
-        let tab = if folder || matches!(tab, Tab::Design | Tab::Agents) { tab } else { Tab::Agents };
-        let settled = !matches!(tab, Tab::Changes | Tab::Design);
-        let mut panel = Panel { link, chat, project, folder, tab, chosen, settled, draws: None, work: None, moved: false, design: None, changes: None, agents: None, files: None, terminal: None, _apart: apart };
-        if settled {
-            panel.reveal(tab, cx);
+    pub fn new(link: Arc<Link>, chat: ChatView, project: String, folder: bool, key: Key, cx: &mut Context<Self>) -> Self {
+        let heard = [
+            cx.observe_global::<Apart>(|panel, cx| if panel.settled { panel.reveal(panel.shown, cx) }),
+            cx.observe_global::<crate::design::Apart>(|_, cx| cx.notify()),
+            cx.observe_global::<Laid>(|panel, cx| panel.laid(cx)),
+        ];
+        let mut panel = Panel {
+            link, chat, project, folder, shown: key, chosen: key, settled: false, draws: None, work: None, moved: false,
+            design: None, changes: None, agents: None, files: None, terminal: None, phone: None, menu: None, naming: None, resized: false, width: Rc::default(), _heard: heard,
+        };
+        // A key this chat can have none of (a page gone, Files in a chat with no folder) is Agents here.
+        let tabs = layout(cx).tabs(key);
+        if !tabs.iter().any(|tab| panel.could(*tab)) {
+            panel.shown = Key::Tab(Tab::Agents);
+        }
+        panel.settled = !layout(cx).tabs(panel.shown).iter().any(|tab| matches!(tab, Tab::Changes | Tab::Design));
+        if panel.settled {
+            panel.reveal(panel.shown, cx);
         }
         panel.plugins(cx);
         panel
@@ -96,7 +179,7 @@ impl Panel {
 
     /// Asks whether the Design plugin is on for the chat's project: its tab is there when it is.
     /// A panel whose tab is not settled yet also asks what the chat changed and drew, and settles
-    /// on the tab it opens on.
+    /// on what it opens on.
     fn plugins(&mut self, cx: &mut Context<Self>) {
         let (link, chat, folder, settle) = (self.link.clone(), self.chat.clone(), self.folder, !self.settled);
         cx.spawn(async move |this, cx| {
@@ -117,40 +200,58 @@ impl Panel {
                 }
                 if !panel.settled {
                     panel.settled = true;
-                    let tab = panel.pick(work.as_ref().is_some_and(changed), drew);
+                    let key = panel.pick(work.as_ref().is_some_and(changed), drew, cx);
                     panel.work = work.filter(|_| !panel.moved);
-                    panel.reveal(tab, cx);
+                    panel.reveal(key, cx);
                     panel.work = None;
-                } else if panel.draws == Some(false) && panel.tab == Tab::Design {
-                    panel.reveal(Tab::Agents, cx);
+                } else if panel.draws == Some(false) && panel.shown == Key::Tab(Tab::Design) {
+                    let key = panel.fallback(cx);
+                    panel.reveal(key, cx);
                 }
                 cx.notify();
             }).ok();
         }).detach();
     }
 
-    /// The tab a chat's panel opens on: the one chosen when this chat has something for it, else
-    /// Changes or Design when it does, else Agents, which always has the chat's own agent to show.
-    fn pick(&self, changed: bool, drew: bool) -> Tab {
+    /// What a chat's panel opens on (`Layout::pick`): what was chosen when this chat has
+    /// something on it, else Changes or Design when it does, else Agents, which always has the
+    /// chat's own agent to show.
+    fn pick(&self, changed: bool, drew: bool, cx: &App) -> Key {
         let holds = |tab: Tab| match tab {
             Tab::Changes => self.folder && changed,
             Tab::Design => self.draws == Some(true) && drew,
             other => self.has(other),
         };
-        [self.chosen, Tab::Changes, Tab::Design].into_iter().find(|tab| holds(*tab)).unwrap_or(Tab::Agents)
+        layout(cx).pick(self.chosen, holds)
     }
 
-    /// Whether `tab` is one this chat has.
+    /// Whether `tab` is one this chat has. Another kind of tab says here which chats have it.
     fn has(&self, tab: Tab) -> bool {
         match tab {
             Tab::Design => self.draws == Some(true),
-            Tab::Agents => true,
-            _ => self.folder,
+            Tab::Agents | Tab::Phone => true,
+            Tab::Changes | Tab::Files | Tab::Terminal => self.folder,
         }
     }
 
-    /// The tab the person chose: what the next chat's panel opens on.
-    pub fn chosen(&self) -> Tab {
+    /// Whether `tab` may be one this chat has: Design, until the engine said.
+    fn could(&self, tab: Tab) -> bool {
+        (tab == Tab::Design && self.draws.is_none()) || self.has(tab)
+    }
+
+    /// What shows when what was in view can no longer be: Agents, unless the person hid it, else
+    /// the strip's first.
+    fn fallback(&self, cx: &App) -> Key {
+        let layout = layout(cx);
+        let agents = Key::Tab(Tab::Agents);
+        if !layout.hidden(Tab::Agents) {
+            return agents;
+        }
+        layout.strip(|tab| self.has(tab), agents).into_iter().find(|key| *key != agents).unwrap_or(agents)
+    }
+
+    /// What the person chose: what the next chat's panel opens on.
+    pub fn chosen(&self) -> Key {
         self.chosen
     }
 
@@ -170,7 +271,7 @@ impl Panel {
                 }
             },
         }
-        self.show(Tab::Design, cx);
+        self.bring(Tab::Design, cx);
     }
 
     /// Opens what the chat's agent pointed at (`chat.show`): a file in Files, or a file's
@@ -179,7 +280,7 @@ impl Panel {
         if !self.folder {
             return;
         }
-        self.show(if change { Tab::Changes } else { Tab::Files }, cx);
+        self.bring(if change { Tab::Changes } else { Tab::Files }, cx);
         if change {
             // No file named: all of them.
             if let Some(changes) = self.changes.as_ref().filter(|_| !path.is_empty()) {
@@ -190,58 +291,235 @@ impl Panel {
         }
     }
 
-    /// Shows `tab` as the person or the chat's agent asked for it: the next chat's panel opens on it.
-    fn show(&mut self, tab: Tab, cx: &mut Context<Self>) {
-        self.chosen = tab;
-        self.settled = true;
-        self.reveal(tab, cx);
+    /// Shows `tab` where it is (`Layout::place`): on the page in view when it is there.
+    fn bring(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        let key = layout(cx).place(self.shown, tab);
+        self.show(key, cx);
     }
 
-    /// Makes `tab` the one shown, its body made when first shown.
-    fn reveal(&mut self, tab: Tab, cx: &mut Context<Self>) {
-        self.tab = tab;
-        match tab {
-            Tab::Design => {
-                // One in a window of its own is the chat's design still.
-                if self.design.is_none() {
-                    let (link, chat) = (self.link.clone(), self.chat.clone());
-                    self.design = Some(crate::design::Apart::design(&chat.session, cx).unwrap_or_else(|| cx.new(|cx| Design::new(link, &chat, None, cx))));
-                }
-            }
-            Tab::Changes => {
-                if self.changes.is_none() {
-                    let (link, chat, work) = (self.link.clone(), self.chat.clone(), self.work.take());
-                    self.changes = Some(cx.new(|cx| Changes::new(link, &chat, work, cx)));
-                }
-            }
-            Tab::Agents => {
-                if self.agents.is_none() {
-                    let (link, chat, project) = (self.link.clone(), self.chat.clone(), self.folder.then(|| self.project.clone()));
-                    self.agents = Some(cx.new(|cx| Agents::new(link, &chat, project.as_deref(), cx)));
-                }
-            }
-            Tab::Files => {
-                if self.files.is_none() {
-                    let (link, chat, project) = (self.link.clone(), self.chat.clone(), self.project.clone());
-                    self.files = Some(cx.new(|cx| Files::new(link, &chat, &project, cx)));
-                }
-            }
-            Tab::Terminal => {
-                if self.terminal.is_none() && Apart::window(&self.chat.session, cx).is_none() {
-                    let (link, chat) = (self.link.clone(), self.chat.clone());
-                    self.terminal = Some(cx.new(|cx| Terminal::new(link, &chat, cx)));
-                }
+    /// Shows `key` as the person or the chat's agent asked for it: the next chat's panel opens
+    /// on it, unless it is a tab the person hid.
+    fn show(&mut self, key: Key, cx: &mut Context<Self>) {
+        if !matches!(key, Key::Tab(tab) if layout(cx).hidden(tab)) {
+            self.chosen = key;
+        }
+        self.settled = true;
+        self.reveal(key, cx);
+    }
+
+    /// Makes `key` the one shown, the bodies of its tabs made when first shown.
+    fn reveal(&mut self, key: Key, cx: &mut Context<Self>) {
+        self.shown = key;
+        // The phone is mirrored only while it is in view: the other tabs keep what they hold.
+        if !layout(cx).tabs(key).contains(&Tab::Phone) {
+            self.phone = None;
+        }
+        for tab in layout(cx).tabs(key) {
+            if self.could(tab) {
+                self.make(tab, cx);
             }
         }
         cx.notify();
     }
 
+    /// Makes `tab`'s body, unless it is made. Another kind of tab makes its own here.
+    fn make(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        let (link, chat) = (self.link.clone(), self.chat.clone());
+        match tab {
+            Tab::Design => {
+                // One in a window of its own is the chat's design still.
+                if self.design.is_none() {
+                    self.design = Some(crate::design::Apart::design(&chat.session, cx).unwrap_or_else(|| cx.new(|cx| Design::new(link, &chat, None, cx))));
+                }
+            }
+            Tab::Changes => {
+                if self.changes.is_none() {
+                    let work = self.work.take();
+                    self.changes = Some(cx.new(|cx| Changes::new(link, &chat, work, cx)));
+                }
+            }
+            Tab::Agents => {
+                if self.agents.is_none() {
+                    let project = self.folder.then(|| self.project.clone());
+                    self.agents = Some(cx.new(|cx| Agents::new(link, &chat, project.as_deref(), cx)));
+                }
+            }
+            Tab::Files => {
+                if self.files.is_none() {
+                    let project = self.project.clone();
+                    self.files = Some(cx.new(|cx| Files::new(link, &chat, &project, cx)));
+                }
+            }
+            Tab::Terminal => {
+                if self.terminal.is_none() && Apart::window(&chat.session, cx).is_none() {
+                    self.terminal = Some(cx.new(|cx| Terminal::new(link, &chat, cx)));
+                }
+            }
+            Tab::Phone => {
+                if self.phone.is_none() {
+                    self.phone = Some(cx.new(|cx| Phone::new(link, cx)));
+                }
+            }
+        }
+    }
+
+    /// `tab`'s body, once made. Another kind of tab gives its own here.
+    fn view(&self, tab: Tab) -> Option<AnyView> {
+        match tab {
+            Tab::Design => self.design.clone().map(AnyView::from),
+            Tab::Changes => self.changes.clone().map(AnyView::from),
+            Tab::Agents => self.agents.clone().map(AnyView::from),
+            Tab::Files => self.files.clone().map(AnyView::from),
+            Tab::Terminal => self.terminal.clone().map(AnyView::from),
+            Tab::Phone => self.phone.clone().map(AnyView::from),
+        }
+    }
+
+    /// The window of its own `tab` is in, when it is in one, and what the panel says of it there.
+    fn apart(&self, tab: Tab, cx: &App) -> Option<(AnyWindowHandle, &'static str)> {
+        match tab {
+            Tab::Design => crate::design::Apart::window(&self.chat.session, cx).map(|window| (window, "The design is in a window of its own. Closing that window, or Esc there, brings it back here.")),
+            Tab::Terminal => Apart::window(&self.chat.session, cx).map(|window| (window, "This chat's terminal is in a window of its own. Closing that window brings it back here.")),
+            _ => None,
+        }
+    }
+
+    /// The person's layout changed, here or as read back: a page that went leaves its place to
+    /// what falls back, and a list about it closes.
+    fn laid(&mut self, cx: &mut Context<Self>) {
+        let layout = layout(cx);
+        if layout.tabs(self.chosen).is_empty() {
+            self.chosen = Key::Tab(Tab::Agents);
+        }
+        if matches!(self.menu, Some(Menu::On(key)) if layout.tabs(key).is_empty()) {
+            self.menu = None;
+        }
+        if layout.tabs(self.shown).is_empty() {
+            let key = self.fallback(cx);
+            self.reveal(key, cx);
+        }
+        cx.notify();
+    }
+
+    /// Changes the person's layout, here at once, and stores it (`v5.panel`). A refusal reads
+    /// back what is stored.
+    fn change<R>(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Layout) -> R) -> R {
+        if !cx.has_global::<Laid>() {
+            cx.set_global(Laid::default());
+        }
+        let done = cx.update_global::<Laid, _>(|laid, _| change(&mut laid.0));
+        self.store(cx);
+        done
+    }
+
+    fn store(&self, cx: &mut Context<Self>) {
+        let (link, value) = (self.link.clone(), layout(cx).stored());
+        cx.spawn(async move |_, cx| {
+            let answer = cx.background_executor().spawn(async move {
+                link.call("settings.set", json!({"path": "v5.panel", "value": value})).err().map(|_| link.call("settings.get", json!({"path": "v5"})))
+            }).await;
+            if let Some(Ok(stored)) = answer {
+                cx.update(|cx| read(&stored["value"], cx));
+            }
+        }).detach();
+    }
+
+    /// Puts `tab` with what `onto` is: on a page with the tab alone, or on the page. The page is shown.
+    fn put(&mut self, tab: Tab, onto: Key, cx: &mut Context<Self>) {
+        let page = match onto {
+            Key::Tab(alone) => self.change(cx, |layout| layout.make(&[alone, tab], new_id())),
+            Key::Page(id) => {
+                self.change(cx, |layout| layout.add(id, tab));
+                Some(id)
+            }
+        };
+        if let Some(id) = page {
+            self.show(Key::Page(id), cx);
+        }
+    }
+
+    /// Takes `tab` off a page or puts it there. A page left with one tab goes, and that tab shows
+    /// in its place when it was in view.
+    fn toggle(&mut self, id: u64, tab: Tab, cx: &mut Context<Self>) {
+        if !layout(cx).tabs(Key::Page(id)).contains(&tab) {
+            return self.put(tab, Key::Page(id), cx);
+        }
+        if let Some(left) = self.change(cx, |layout| layout.take(id, tab)) && self.shown == Key::Page(id) {
+            self.menu = self.menu.filter(|menu| *menu == Menu::Here);
+            self.show(Key::Tab(left), cx);
+        }
+    }
+
+    /// Hides `tab` from the strip, or keeps it there again. Hidden while in view, the key beside
+    /// it is shown in its place.
+    fn hide(&mut self, tab: Tab, hidden: bool, cx: &mut Context<Self>) {
+        self.menu = None;
+        let before = layout(cx).strip(|tab| self.has(tab), self.shown);
+        self.change(cx, |layout| layout.hide(tab, hidden));
+        if hidden && self.shown == Key::Tab(tab) {
+            let at = before.iter().position(|key| *key == self.shown).unwrap_or_default();
+            let others: Vec<Key> = before.into_iter().filter(|key| *key != Key::Tab(tab)).collect();
+            if let Some(key) = others.get(at).or(others.last()) {
+                self.show(*key, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Takes a page away. In view, its first tab shows in its place, when it is kept in the strip.
+    fn remove(&mut self, id: u64, cx: &mut Context<Self>) {
+        self.menu = None;
+        let first = layout(cx).tabs(Key::Page(id)).into_iter().find(|tab| self.has(*tab) && !layout(cx).hidden(*tab));
+        self.change(cx, |layout| layout.remove(id));
+        if self.shown == Key::Page(id) {
+            let key = first.map_or_else(|| self.fallback(cx), Key::Tab);
+            self.show(key, cx);
+        }
+    }
+
+    /// Makes the page's key in the strip a field that names it.
+    fn name(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu = None;
+        let name = layout(cx).page(id).and_then(|page| page.name.clone()).unwrap_or_default();
+        let field = cx.new(|cx| InputState::new(window, cx).placeholder(SharedString::from(layout(cx).label(Key::Page(id)))));
+        field.update(cx, |field, cx| {
+            field.set_value(name, window, cx);
+            field.focus(window, cx);
+            field.select_all(window, cx);
+        });
+        let heard = cx.subscribe_in(&field, window, |panel: &mut Panel, field, event: &InputEvent, _, cx| match event {
+            InputEvent::PressEnter { .. } => {
+                let typed = field.read(cx).value().to_string();
+                if let Some((id, ..)) = panel.naming.take() {
+                    panel.change(cx, |layout| layout.rename(id, &typed));
+                }
+                cx.notify();
+            }
+            InputEvent::Blur => {
+                panel.naming = None;
+                cx.notify();
+            }
+            _ => {}
+        });
+        self.naming = Some((id, field, heard));
+        cx.notify();
+    }
+
+    /// Closes the list open over the strip (Escape): whether one was.
+    pub fn close(&mut self, cx: &mut Context<Self>) -> bool {
+        let open = self.menu.take().is_some();
+        if open {
+            cx.notify();
+        }
+        open
+    }
+
     /// The chat's agent is writing a drawing, or stopped: the Design tab draws what is written.
     pub fn drawing(&mut self, drawing: Option<crate::chat::Draw>, cx: &mut Context<Self>) {
         // A drawing under way is what the Design tab has to show: the panel opens on it.
-        if drawing.is_some() && !self.settled && self.tab == Tab::Design {
+        if drawing.is_some() && !self.settled && layout(cx).tabs(self.shown).contains(&Tab::Design) {
             self.settled = true;
-            self.reveal(Tab::Design, cx);
+            self.reveal(self.shown, cx);
         }
         if let Some(design) = &self.design {
             design.update(cx, |design, cx| design.drafting(drawing, cx));
@@ -270,7 +548,7 @@ impl Panel {
         }
     }
 
-    /// The engine said something changed: the tabs it concerns read again, the one in view
+    /// The engine said something changed: the tabs it concerns read again, those in view
     /// now and the others when they are next shown.
     pub fn told(&mut self, event: &str, payload: &Value, cx: &mut Context<Self>) {
         if event == "plugin.changed" {
@@ -313,10 +591,302 @@ impl Panel {
             files.update(cx, |files, cx| files.changed(cx));
         }
     }
+
+    /// A line of the page in view follows the pointer while it is held: its two tabs share the
+    /// room anew, each keeping the least.
+    fn drag(&mut self, event: &DragMoveEvent<Split>, cx: &mut Context<Self>) {
+        let split = event.drag(cx).clone();
+        let (bounds, at) = (event.bounds, event.event.position);
+        let (along, room) = if split.stacked { (at.y - bounds.origin.y, bounds.size.height) } else { (at.x - bounds.origin.x, bounds.size.width) };
+        let (along, room) = (f32::from(along), f32::from(room));
+        let to = crate::pages::dragged_to(along, room, LINE, split.at, split.present.len());
+        let least = LEAST / (room - LINE * (split.present.len() - 1) as f32).max(1.);
+        if cx.update_global::<Laid, _>(|laid, _| laid.0.resize(split.page, &split.present, split.at, to, least)) {
+            self.resized = true;
+        }
+    }
+
+    /// The pointer was let go: a line that was dragged is stored where it is.
+    fn let_go(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.resized) {
+            self.store(cx);
+        }
+    }
+
+    /// The tabs of what is in view that this chat has, and the page they are on.
+    fn present(&self, cx: &App) -> (Vec<Tab>, Option<crate::pages::Page>) {
+        let layout = layout(cx);
+        let tabs = layout.tabs(self.shown).into_iter().filter(|tab| self.has(*tab)).collect();
+        let page = match self.shown {
+            Key::Page(id) => layout.page(id).cloned(),
+            Key::Tab(_) => None,
+        };
+        (tabs, page)
+    }
+
+    /// What is in view: the tab's body, or the page's tabs side by side (or one over the other)
+    /// with a line between each two that moves. A tab in a window of its own gives its room to
+    /// the others; when all are, the panel says where the first is and shows the way to it.
+    fn body(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.settled {
+            return None;
+        }
+        let (tabs, page) = self.present(cx);
+        let (present, away): (Vec<Tab>, Vec<Tab>) = tabs.iter().partition(|tab| self.apart(**tab, cx).is_none());
+        // A tab not made yet (a terminal back from its window, made again when that is heard) is not drawn.
+        let (present, views): (Vec<Tab>, Vec<AnyView>) = present.into_iter().filter_map(|tab| Some((tab, self.view(tab)?))).unzip();
+        let page = match page {
+            Some(page) if views.len() > 1 => page,
+            _ => {
+                return match views.into_iter().next() {
+                    Some(view) => Some(view.cached(whole()).into_any_element()),
+                    None => away.first().and_then(|tab| self.apart(*tab, cx)).map(|(window, says)| apart(says, window)),
+                };
+            }
+        };
+        let (id, stacked, shares) = (page.id, page.stacked, page.shares(&present));
+        let mut room = div().id("page").size_full().flex().when(stacked, |room| room.flex_col())
+            .on_drag_move::<Split>(cx.listener(|panel, event: &DragMoveEvent<Split>, _, cx| panel.drag(event, cx)));
+        for (at, (view, share)) in views.into_iter().zip(shares).enumerate() {
+            if at > 0 {
+                let split = Split { page: id, at: at - 1, present: present.clone(), stacked };
+                room = room.child(line(at - 1, stacked).on_drag(split, |split, _, _, cx| cx.new(|_| split.clone())));
+            }
+            room = room.child(div().flex_basis(px(0.)).flex_grow(share).min_w_0().min_h_0().overflow_hidden()
+                .when(stacked, |slot| slot.w_full()).when(!stacked, |slot| slot.h_full()).child(view.cached(whole())));
+        }
+        Some(room.into_any_element())
+    }
+
+    /// The strip: the keys the person keeps (`Layout::strip`), then the terminal's key to a window
+    /// of its own when it is in view, and `+`, which puts tabs together, hides them and shows
+    /// them again. The `+` stands only under the pointer, so a strip of tabs alone is just that.
+    fn strip(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let kept = layout(cx).clone();
+        let keys = kept.strip(|tab| self.has(tab), self.shown);
+        let terminal = kept.tabs(self.shown).contains(&Tab::Terminal) && self.terminal.is_some();
+        // Keys not in view are their icons alone when the room for the keys does not take them
+        // all; when even those do not fit, the keys scroll.
+        let wanted: f32 = keys.iter().map(|key| key_width(&kept, *key, window)).sum::<f32>() + 2. * keys.len().saturating_sub(1) as f32;
+        let small = self.width.get() > 0. && wanted > self.width.get();
+        let (measured, me) = (self.width.clone(), cx.entity().downgrade());
+        let mut row = div().id("keys").relative().flex_1().min_w_0().h_full().flex().items_center().gap(px(2.)).overflow_x_scroll()
+            .child(canvas(move |bounds, _, cx| {
+                let width = f32::from(bounds.size.width);
+                if (measured.get() - width).abs() > 0.5 {
+                    measured.set(width);
+                    me.update(cx, |_, cx| cx.notify()).ok();
+                }
+            }, |_, _, _, _| {}).absolute().size_full());
+        for key in keys {
+            let on = self.settled && self.shown == key;
+            let open = self.menu == Some(Menu::On(key));
+            if let (Key::Page(id), Some((_, field, _))) = (key, self.naming.as_ref().filter(|naming| Key::Page(naming.0) == key)) {
+                row = row.child(div().id(("naming", id)).w(px(180.)).h(px(28.)).px(px(4.)).flex().flex_none().items_center().rounded(px(8.)).bg(rgb(SELECTED)).text_size(px(13.))
+                    .capture_key_down(cx.listener(|panel, event: &gpui::KeyDownEvent, _, cx| {
+                        if event.keystroke.key == "escape" {
+                            panel.naming = None;
+                            cx.notify();
+                            cx.stop_propagation();
+                        }
+                    }))
+                    .child(Input::new(field).appearance(false).context_menu(crate::fields::menu(field))));
+                continue;
+            }
+            let mut pressed = key_of(&kept, key, on, small && !on, open)
+                .on_click(cx.listener(move |panel, _, window, cx| {
+                    panel.menu = None;
+                    panel.show(key, cx);
+                    // Asked for by hand, a terminal takes the keyboard.
+                    if let (true, Some(terminal)) = (layout(cx).tabs(key).contains(&Tab::Terminal), &panel.terminal) {
+                        terminal.read(cx).handle().focus(window, cx);
+                    }
+                }))
+                .on_mouse_down(MouseButton::Right, cx.listener(move |panel, _, _, cx| {
+                    panel.menu = (panel.menu != Some(Menu::On(key))).then_some(Menu::On(key));
+                    cx.notify();
+                }))
+                // A tab dropped on another makes a page of the two; on a page, it joins it.
+                .drag_over::<Moved>(|style, _, _, _| style.bg(rgb(PICKED)))
+                .on_drop(cx.listener(move |panel, moved: &Moved, _, cx| panel.put(moved.0, key, cx)));
+            if let Key::Tab(tab) = key {
+                pressed = pressed.on_drag(Moved(tab), |moved, _, _, cx| cx.new(|_| moved.clone()));
+            }
+            row = row.child(div().relative().flex_none().child(pressed)
+                .children(open.then(|| div().absolute().top_full().left_0().child(dropped(("on-key", key_id(key)), self.card(key, false, cx))))));
+        }
+        let mut strip = div().id("strip").w_full().h(px(44.)).flex_none().flex().items_center().gap(px(2.)).px(px(8.)).group("strip").child(row);
+        // A terminal can have a window of its own: the key for it ends the strip.
+        if terminal {
+            strip = strip.child(corner("apart", "external-link", "Open the terminal in its own window").on_click(cx.listener(|panel, _, _, cx| {
+                if let Some(terminal) = panel.terminal.take() {
+                    Own::open(terminal, &panel.chat, cx);
+                    cx.notify();
+                }
+            })));
+        }
+        let open = self.menu == Some(Menu::Here);
+        let alone = matches!(self.shown, Key::Tab(_));
+        let more = drops(div().id("together").size(px(28.)).flex().flex_none().items_center().justify_center().rounded(px(7.)).cursor_pointer()
+            .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in).hover(|key| key.bg(rgb(HOVER))).when(open, |key| key.bg(rgb(SELECTED)))
+            .child(icon("plus", 16, INK3))
+            .when(!open, |key| key.tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(if alone { "Put a tab beside this one" } else { "This page" }).build(window, cx))),
+            open, cx.listener(|panel, open: &bool, _, cx| {
+                panel.menu = (!*open).then_some(Menu::Here);
+                cx.notify();
+            }));
+        let more = if open || self.menu.is_some() { more } else { more.invisible().group_hover("strip", |key| key.visible()) };
+        strip.child(div().relative().flex_none().child(more)
+            .children(open.then(|| div().absolute().top_full().right_0().child(dropped("together", self.card(self.shown, true, cx))))))
+    }
+
+    /// The list about `about`. A tab alone: the tabs to put beside it, and hiding it. A page: its
+    /// tabs, each on or off it, its name, its way of laying them out, and taking it away. Then the
+    /// tabs hidden, to keep in the strip again. Opened from `+` (`here`), it stays open as what is
+    /// in view changes, so a third tab is one more press.
+    fn card(&self, about: Key, here: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let layout = layout(cx).clone();
+        let offered: Vec<Tab> = TABS.iter().map(|row| row.0).filter(|tab| self.has(*tab)).collect();
+        let mut card = div().occlude().mt(px(4.)).min_w(px(210.)).p(px(4.)).rounded(px(12.)).bg(rgb(CARD)).border_1().border_color(edge2()).flex().flex_col()
+            // A press on a row leaves the keyboard where it was: the row is often gone once it
+            // acts, and the keyboard with it, so Escape would reach nothing.
+            .capture_any_mouse_down(|_, window, _| window.prevent_default())
+            .on_mouse_down_out(cx.listener(|panel, _, _, cx| {
+                panel.menu = None;
+                cx.notify();
+            }));
+        let after = move |panel: &mut Panel| if !here {
+            panel.menu = None;
+        };
+        match about {
+            Key::Tab(of) => {
+                card = card.child(head(&format!("Beside {}", of.name())));
+                for tab in offered.iter().copied().filter(|tab| *tab != of) {
+                    card = card.child(item(("beside", tab.nth()), Some(tab.glyph()), tab.name()).on_click(cx.listener(move |panel, _, _, cx| {
+                        after(panel);
+                        panel.put(tab, Key::Tab(of), cx);
+                    })));
+                }
+                let keys = layout.strip(|tab| self.has(tab), self.shown).len();
+                if layout.hidden(of) {
+                    card = card.child(divider()).child(item("keep", Some("eye"), &format!("Keep {} in the strip", of.name())).on_click(cx.listener(move |panel, _, _, cx| panel.hide(of, false, cx))));
+                } else if keys > 1 {
+                    card = card.child(divider()).child(item("hide", Some("eye-off"), &format!("Hide {}", of.name())).on_click(cx.listener(move |panel, _, _, cx| panel.hide(of, true, cx))));
+                }
+            }
+            Key::Page(id) => {
+                let Some(page) = layout.page(id) else { return card };
+                card = card.child(head("On this page"));
+                for tab in offered.iter().copied() {
+                    let on = page.tabs.contains(&tab);
+                    card = card.child(item(("on-page", tab.nth()), Some(tab.glyph()), tab.name())
+                        .child(div().flex_1()).children(on.then(|| icon("check", 14, INK2)))
+                        .on_click(cx.listener(move |panel, _, _, cx| {
+                            after(panel);
+                            panel.toggle(id, tab, cx);
+                        })));
+                }
+                let stacked = page.stacked;
+                card = card.child(divider())
+                    .child(item("rename", Some("edit"), if page.name.is_some() { "Rename" } else { "Name it" }).on_click(cx.listener(move |panel, _, window, cx| panel.name(id, window, cx))))
+                    .child(item("stack", Some(if stacked { "columns-2" } else { "rows-2" }), if stacked { "Side by side" } else { "One over the other" }).on_click(cx.listener(move |panel, _, _, cx| {
+                        after(panel);
+                        panel.change(cx, |layout| layout.stack(id, !stacked));
+                        cx.notify();
+                    })))
+                    .child(item("remove", Some("trash"), "Remove the page").on_click(cx.listener(move |panel, _, _, cx| panel.remove(id, cx))));
+            }
+        }
+        let hidden: Vec<Tab> = layout.hidden.iter().copied().filter(|tab| about != Key::Tab(*tab)).collect();
+        if !hidden.is_empty() {
+            card = card.child(divider()).child(head("Hidden"));
+            for tab in hidden {
+                card = card.child(item(("unhide", tab.nth()), Some(tab.glyph()), tab.name()).child(div().flex_1()).child(icon("eye", 14, INK3))
+                    .on_click(cx.listener(move |panel, _, _, cx| panel.hide(tab, false, cx))));
+            }
+        }
+        card
+    }
+}
+
+/// A tab's body fills the room it is given, and is drawn again only when it changed: a page's
+/// tabs are each a view of its own, so the terminal printing does not draw the design beside it
+/// again. The panel around them is not cached, for a cached view drawn again draws all it holds.
+fn whole() -> StyleRefinement {
+    StyleRefinement::default().size_full()
+}
+
+/// A new page's id: the time it was made, in milliseconds.
+fn new_id() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |since| since.as_millis() as u64)
+}
+
+/// An id for what concerns a key: a tab by its place, a page by its id past them.
+fn key_id(key: Key) -> u64 {
+    match key {
+        Key::Tab(tab) => tab.nth() as u64,
+        Key::Page(id) => id.wrapping_add(TABS.len() as u64),
+    }
+}
+
+/// The line between two of a page's tabs: thin, brighter under the pointer, with room to take it.
+fn line(at: usize, stacked: bool) -> Stateful<Div> {
+    div().id(("line", at)).flex_none().flex().items_center().justify_center().group("line")
+        .when(stacked, |line| line.w_full().h(px(LINE)).cursor_row_resize()).when(!stacked, |line| line.h_full().w(px(LINE)).cursor_col_resize())
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(div().bg(edge()).group_hover("line", |seen| seen.bg(edge2())).when(stacked, |seen| seen.w_full().h(px(1.))).when(!stacked, |seen| seen.h_full().w(px(1.))))
+}
+
+/// How wide a key is drawn with its name (`key_of`), measured in the window's font: to know
+/// whether the strip takes them all.
+fn key_width(layout: &Layout, key: Key, window: &Window) -> f32 {
+    let icons = layout.tabs(key).len().clamp(1, 3) as f32;
+    let glyphs = 16. * icons + 2. * (icons - 1.);
+    let mut font = gpui::font(SANS);
+    font.weight = FontWeight::MEDIUM;
+    let label = layout.label(key);
+    let run = TextRun { len: label.len(), font, color: rgb(INK).into(), background_color: None, underline: None, strikethrough: None };
+    22. + glyphs + 7. + f32::from(window.text_system().shape_line(SharedString::from(label), px(13.), &[run], None).width).min(220.)
+}
+
+/// A key of the strip: a tab's icon and name, or a page's tabs' icons and its name, on a ground
+/// when it is in view. Small, a key is its icons alone, named under the pointer unless its list
+/// is open (`open`), which would hide the list's head.
+fn key_of(layout: &Layout, key: Key, on: bool, small: bool, open: bool) -> Stateful<Div> {
+    let label = layout.label(key);
+    let ink = if on { INK } else { INK3 };
+    let glyphs = div().flex().flex_none().items_center().gap(px(2.)).children(layout.tabs(key).into_iter().take(3).map(|tab| icon(tab.glyph(), 16, ink)));
+    let id: gpui::ElementId = match key {
+        Key::Tab(tab) => ("tab", tab.nth()).into(),
+        Key::Page(id) => ("page", id).into(),
+    };
+    div().id(id).h(px(28.)).px(px(9.)).flex().flex_none().items_center().gap(px(7.)).rounded(px(8.)).cursor_pointer()
+        .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in)
+        .text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(rgb(if on { INK } else { INK2 }))
+        .when(on, |key| key.bg(rgb(SELECTED)))
+        .when(!on, |key| key.hover(|s| s.bg(rgb(HOVER)).text_color(rgb(INK))))
+        .child(glyphs)
+        .when(!small, |key| key.child(div().max_w(px(220.)).truncate().child(SharedString::from(label.clone()))))
+        .when(small && !open, |key| key.tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(label.clone()).build(window, cx)))
+}
+
+/// A line of a list over the strip: an icon when it has one, and what it does.
+fn item(id: impl Into<gpui::ElementId>, glyph: Option<&'static str>, label: &str) -> Stateful<Div> {
+    crate::shell::row(id, false).children(glyph.map(|glyph| icon(glyph, 14, INK3))).child(SharedString::from(label.to_string()))
+}
+
+/// A part of such a list named, small and muted.
+fn head(label: &str) -> Div {
+    div().px(px(10.)).child(caps(label, ""))
+}
+
+/// The rule between two parts of such a list.
+fn divider() -> Div {
+    div().h(px(1.)).mx(px(6.)).my(px(4.)).bg(edge())
 }
 
 /// What a tab in a window of its own shows in the panel: where it is, and the way to it.
-fn apart(says: &'static str, window: gpui::AnyWindowHandle) -> gpui::AnyElement {
+fn apart(says: &'static str, window: AnyWindowHandle) -> AnyElement {
     div().size_full().p(px(14.)).flex().flex_col().items_start().gap(px(10.))
         .child(quiet(says))
         .child(div().id("to-window").h(px(28.)).px(px(10.)).flex().items_center().rounded(px(8.)).cursor_pointer()
@@ -324,17 +894,6 @@ fn apart(says: &'static str, window: gpui::AnyWindowHandle) -> gpui::AnyElement 
             .child("Show the window")
             .on_click(move |_, _, cx| drop(window.update(cx, |_, window, _| window.activate_window()))))
         .into_any_element()
-}
-
-/// A tab's key: its icon and name, on a ground when it is the one shown.
-fn tab_key(id: usize, label: &'static str, glyph: &'static str, on: bool) -> Stateful<Div> {
-    div().id(("tab", id)).h(px(28.)).px(px(9.)).flex().flex_none().items_center().gap(px(7.)).rounded(px(8.)).cursor_pointer()
-        .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in)
-        .text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(rgb(if on { INK } else { INK2 }))
-        .when(on, |key| key.bg(rgb(SELECTED)))
-        .when(!on, |key| key.hover(|s| s.bg(rgb(HOVER)).text_color(rgb(INK))))
-        .child(icon(glyph, 16, if on { INK } else { INK3 }))
-        .child(SharedString::from(label))
 }
 
 /// What the chat changed in its folder, asked as Changes asks (`git.work`, from the chat's start).
@@ -359,43 +918,14 @@ fn chat_drew(link: &Link, chat: &ChatView) -> bool {
 }
 
 impl Render for Panel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut strip = div().w_full().h(px(44.)).flex_none().flex().items_center().gap(px(2.)).px(px(8.));
-        for (nth, (tab, label, glyph)) in TABS.iter().enumerate().filter(|(_, (tab, ..))| self.has(*tab)) {
-            let tab = *tab;
-            strip = strip.child(tab_key(nth, label, glyph, self.settled && self.tab == tab).on_click(cx.listener(move |panel, _, window, cx| {
-                panel.show(tab, cx);
-                // Asked for by hand, a terminal takes the keyboard.
-                if let (Tab::Terminal, Some(terminal)) = (tab, &panel.terminal) {
-                    terminal.read(cx).handle().focus(window, cx);
-                }
-            })));
-        }
-        // A terminal can have a window of its own: the key for it ends the strip.
-        if self.tab == Tab::Terminal && self.terminal.is_some() {
-            strip = strip.child(div().flex_1()).child(corner("apart", "external-link", "Open in its own window").on_click(cx.listener(|panel, _, _, cx| {
-                if let Some(terminal) = panel.terminal.take() {
-                    Own::open(terminal, &panel.chat, cx);
-                    cx.notify();
-                }
-            })));
-        }
-        let body = match self.tab {
-            _ if !self.settled => None,
-            Tab::Design => match crate::design::Apart::window(&self.chat.session, cx) {
-                Some(window) => Some(apart("The design is in a window of its own. Closing that window, or Esc there, brings it back here.", window)),
-                None => self.design.clone().map(|design| design.into_any_element()),
-            },
-            Tab::Changes => self.changes.clone().map(|changes| changes.into_any_element()),
-            Tab::Agents => self.agents.clone().map(|agents| agents.into_any_element()),
-            Tab::Files => self.files.clone().map(|files| files.into_any_element()),
-            Tab::Terminal => Some(match (&self.terminal, Apart::window(&self.chat.session, cx)) {
-                // In a window of its own, the panel says so and shows the way to it.
-                (_, Some(window)) => apart("This chat's terminal is in a window of its own. Closing that window brings it back here.", window),
-                (Some(terminal), None) => terminal.clone().into_any_element(),
-                (None, None) => div().into_any_element(),
-            }),
-        };
-        div().size_full().flex().flex_col().child(strip).child(div().flex_1().min_h_0().w_full().children(body.map(|body| crate::theme::shows(("tab-body", self.tab as usize), body))))
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let strip = self.strip(window, cx);
+        let body = self.body(cx);
+        let arrives = named("tab-body", &format!("{:?}", self.shown));
+        // A line let go anywhere, over the panel or not, is stored where it is.
+        div().size_full().flex().flex_col()
+            .on_mouse_up(MouseButton::Left, cx.listener(|panel, _, _, cx| panel.let_go(cx)))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|panel, _, _, cx| panel.let_go(cx)))
+            .child(strip).child(div().flex_1().min_h_0().w_full().children(body.map(|body| shows(arrives, body))))
     }
 }

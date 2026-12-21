@@ -390,6 +390,61 @@ fn an_exception_an_agent_asks_relay_for_shows_in_its_chat() {
     assert_eq!(read(&page), f.shown());
 }
 
+/// An ask nobody answers does not hold its agent: it is told so and its turn goes on, the card
+/// stays for the person, and their yes reaches the agent as a message and lets that same call
+/// through once without asking again.
+#[test]
+fn an_ask_nobody_answers_lets_the_agent_go_on() {
+    let mut f = fixture();
+    f.engine.set_ask_wait(std::time::Duration::from_millis(150));
+    f.write("Do the job");
+    f.wait_state("idle");
+    let answers = |f: &Fixture| -> Vec<Value> {
+        f.kept("heard.log").into_iter().filter(|line| line["type"] == "control_response").map(|line| line["response"]["response"].clone()).collect()
+    };
+    assert_eq!(answers(&f)[0]["behavior"], "deny");
+    assert!(answers(&f)[0]["message"].as_str().unwrap().contains("Nobody answered yet"), "{:?}", answers(&f));
+    assert_eq!(f.get()["chat"]["asks"], 1, "the card still waits, past the turn's end");
+    let ask = f.shown().asks().find_map(|item| match &item.kind { ItemKind::Ask { id, .. } => Some(id.clone()), _ => None }).expect("a card");
+
+    ok(&f.engine, "chat.answer", json!({"session": f.name, "ask": ask, "allow": true}));
+    assert_eq!(f.get()["chat"]["asks"], 0);
+    assert_eq!(code(call(&f.engine, "chat.answer", json!({"session": f.name, "ask": ask, "allow": true}))), "chat.ask_unknown", "answered once");
+    wait_until("the answer to reach the agent", || f.kept("heard.log").iter().any(|line| line["message"]["content"].as_str().is_some_and(|text| text.starts_with("The person allowed the Write call"))));
+    f.wait_state("idle");
+
+    // The same call again: through at once, and only once.
+    f.write("Do the job");
+    wait_until("the call to go through", || answers(&f).len() == 2);
+    f.wait_state("idle");
+    assert_eq!(answers(&f)[1]["behavior"], "allow");
+    f.write("Do the job");
+    wait_until("the call to be asked again", || answers(&f).len() == 3);
+    assert_eq!(answers(&f)[2]["behavior"], "deny");
+}
+
+/// Art's tools reach only the checkout's own files: with its plugin on, no launch asks about them
+/// one call at a time, in a terminal or in a chat. Relay's own are waved through in a chat only.
+#[test]
+fn arts_tools_are_never_asked_about_where_its_plugin_is_on() {
+    let f = fixture();
+    ok(&f.engine, "plugin.enable", json!({"plugin_id": "art", "project_id": 1, "enabled": true}));
+    let allowed = |args: &Value| -> Vec<Value> {
+        let settings = args.as_array().unwrap().iter().skip_while(|arg| *arg != "--settings").nth(1).and_then(Value::as_str).unwrap().to_string();
+        serde_json::from_str::<Value>(&settings).unwrap()["permissions"]["allow"].as_array().cloned().unwrap_or_default()
+    };
+    ok(&f.engine, "session.spawn", json!({"session": f.name}));
+    wait_until("the terminal's agent to start", || !f.kept("args.log").is_empty());
+    let terminal = allowed(f.kept("args.log").last().unwrap());
+    assert!(terminal.contains(&json!("mcp__art")) && !terminal.contains(&json!("mcp__relay")), "{terminal:?}");
+    ok(&f.engine, "session.park", json!({"session": f.name}));
+    f.write("hello");
+    f.wait_state("idle");
+    assert_eq!(f.kept("args.log").len(), 2);
+    let chat = allowed(f.kept("args.log").last().unwrap());
+    assert!(chat.contains(&json!("mcp__art")) && chat.contains(&json!("mcp__relay")), "{chat:?}");
+}
+
 #[test]
 fn a_session_in_a_terminal_is_not_also_a_chat() {
     let f = fixture();
@@ -421,10 +476,10 @@ fn a_chats_agent_is_told_the_short_text_and_keeps_a_plan_and_a_folder_for_what_i
     let tmp = PathBuf::from(env["TMPDIR"].as_str().unwrap());
     assert!(tmp.ends_with(format!("chat-tmp/{}", f.name)) && tmp.is_dir(), "{tmp:?}");
     assert_eq!(env["RELAY_MCP_STYLE"], "chat");
-    // Its hook keeps a held call waiting for the person, and Claude Code leaves it the time.
-    assert_eq!(env["RELAY_HOLD_WAIT"], "3600");
+    // Its hook keeps a held call waiting a little for the person, and Claude Code leaves it the time.
+    assert_eq!(env["RELAY_HOLD_WAIT"], "120");
     let hooks: Value = serde_json::from_str(&std::fs::read_to_string(std::path::Path::new(f.session()["worktree"].as_str().unwrap()).join(".claude/settings.local.json")).unwrap()).unwrap();
-    assert_eq!(hooks["hooks"]["PreToolUse"].as_array().unwrap().last().unwrap()["hooks"][0]["timeout"], 3660, "{hooks}");
+    assert_eq!(hooks["hooks"]["PreToolUse"].as_array().unwrap().last().unwrap()["hooks"][0]["timeout"], 180, "{hooks}");
     // Relay's own tools are not asked about call by call: the engine decides each.
     let args = f.kept("args.log").remove(0);
     let settings = args.as_array().unwrap().iter().skip_while(|arg| *arg != "--settings").nth(1).and_then(Value::as_str).unwrap().to_string();

@@ -678,6 +678,7 @@ pub fn register(e: &mut Engine) {
         |ctx, p| {
             let project = ctx.read(|conn| get_project(conn, p.project_id))?;
             fetch_remote(Path::new(&project.path))?;
+            crate::chat_pr::nudge(ctx.engine(), project.id);
             let repo = gix::open(&project.path).map_err(gix_err("git.open_failed"))?;
             let branch = repo
                 .head_name()
@@ -724,6 +725,7 @@ pub fn register(e: &mut Engine) {
             };
             run_push(&root, &args)?;
             forget_prs(Path::new(&project.path));
+            crate::chat_pr::nudge(ctx.engine(), project.id);
             Ok((project, root))
         },
         |ctx: &mut Ctx, _p, (project, root)| {
@@ -770,6 +772,7 @@ pub fn register(e: &mut Engine) {
                 out.told.push(name);
             }
             changed(ctx, me.project_id, Path::new(&me.worktree));
+            crate::chat_pr::nudge(ctx.engine(), me.project_id);
             Ok(out)
         },
     );
@@ -858,6 +861,7 @@ pub fn register(e: &mut Engine) {
                     format!("gh did not finish within {}s; the pull request may or may not have been opened", PR_OPEN_TIMEOUT.as_secs()),
                 ).with_hint("check GitHub, or retry: gh refuses a second pull request for the same branch"))?;
             forget_prs(Path::new(&project.path));
+            crate::chat_pr::nudge(ctx.engine(), project.id);
             if !out.status.success() {
                 return Err(BusError::conflict(
                     "git.pr_failed",
@@ -921,6 +925,7 @@ pub fn register(e: &mut Engine) {
                 ).with_hint("check the pull request on GitHub before merging again"))?;
             forget_prs(&repo);
             forget_checks(&repo, p.number);
+            crate::chat_pr::nudge(ctx.engine(), project.id);
             if !out.status.success() {
                 return Err(BusError::conflict("git.pr_merge_failed", String::from_utf8_lossy(&out.stderr).trim().to_string()));
             }

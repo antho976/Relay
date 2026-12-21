@@ -33,6 +33,18 @@ relay-solid = { path = "../relay-solid" }
 png = "0.18"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+# Characters in: FBX is what Unreal, Mixamo and the shops hand out, and it has no text to parse.
+ufbx = "0.11"
+# Holes and joins between closed meshes that hold on any input (docs/ART.md, "Solids").
+manifold-rust = "0.19"
+# Pictures in: the JPEG textures files come with (docs/ART.md, "Renders").
+zune-jpeg = "0.5"
+# Fewer triangles that keep the points they keep whole: weights, UVs and face shapes stay true.
+meshopt = "0.7"
+# Tangents to the byte as Unreal, Godot and glTF expect them: a normal map is read in the space it was baked in.
+bevy_mikktspace = "1"
+# A flat cloth outline cut into even triangles.
+delaunator = "1"
 
 [dev-dependencies]
 rayon = "1"

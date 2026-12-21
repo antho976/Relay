@@ -27,12 +27,12 @@ pub struct Store {
     pub recipe: RefCell<Recipe>,
 }
 
-fn store<'a>(eval: &'a Evaluator) -> anyhow::Result<&'a Store> {
+pub(crate) fn store<'a>(eval: &'a Evaluator) -> anyhow::Result<&'a Store> {
     eval.extra.and_then(|e| e.downcast_ref::<Store>()).ok_or_else(|| anyhow::anyhow!("no recipe store"))
 }
 
 /// The line and column of the recipe call being made.
-fn here(eval: &Evaluator, file: &str) -> Span {
+pub(crate) fn here(eval: &Evaluator, file: &str) -> Span {
     match eval.call_stack_top_location() {
         Some(loc) => {
             let r = loc.resolve_span();
@@ -131,7 +131,7 @@ pub fn seed_of(text: &str) -> u64 {
 
 // ------------------------------------------------------------------ argument matching
 
-struct Bound<'v> {
+pub(crate) struct Bound<'v> {
     fname: &'static str,
     names: &'static [&'static str],
     vals: Vec<Option<Value<'v>>>,
@@ -159,7 +159,7 @@ pub fn nearest<'a>(name: &str, names: &[&'a str]) -> Option<&'a str> {
 
 /// Matches positional arguments to `names` in order and keywords by name; `required` first
 /// names must be given.
-fn bind<'v>(fname: &'static str, names: &'static [&'static str], required: usize, args: &[Value<'v>], kwargs: &SmallMap<String, Value<'v>>) -> anyhow::Result<Bound<'v>> {
+pub(crate) fn bind<'v>(fname: &'static str, names: &'static [&'static str], required: usize, args: &[Value<'v>], kwargs: &SmallMap<String, Value<'v>>) -> anyhow::Result<Bound<'v>> {
     let mut vals: Vec<Option<Value<'v>>> = vec![None; names.len()];
     if args.len() > names.len() {
         anyhow::bail!("{fname}() takes at most {} arguments, got {}", names.len(), args.len());
@@ -198,12 +198,12 @@ pub fn num(v: Value, what: &str) -> anyhow::Result<f64> {
     anyhow::bail!("{what} should be a number, not {} `{}`", v.get_type(), v)
 }
 
-fn list<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Vec<Value<'v>>> {
+pub(crate) fn list<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Vec<Value<'v>>> {
     let it = v.iterate(heap).map_err(|_| anyhow::anyhow!("{what} should be a list or tuple, not {} `{}`", v.get_type(), v))?;
     Ok(it.collect())
 }
 
-fn vecn<'v, const N: usize>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<[f64; N]> {
+pub(crate) fn vecn<'v, const N: usize>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<[f64; N]> {
     let items = list(v, heap, what)?;
     if items.len() != N {
         anyhow::bail!("{what} should have {N} numbers, has {}: `{}`", items.len(), v);
@@ -215,47 +215,47 @@ fn vecn<'v, const N: usize>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow:
     Ok(out)
 }
 
-fn points2<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Vec<[f64; 2]>> {
+pub(crate) fn points2<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Vec<[f64; 2]>> {
     list(v, heap, what)?.into_iter().map(|p| vecn::<2>(p, heap, what)).collect()
 }
 
-fn points3<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Vec<[f64; 3]>> {
+pub(crate) fn points3<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Vec<[f64; 3]>> {
     list(v, heap, what)?.into_iter().map(|p| vecn::<3>(p, heap, what)).collect()
 }
 
 impl<'v> Bound<'v> {
-    fn get(&self, name: &str) -> Option<Value<'v>> {
+    pub(crate) fn get(&self, name: &str) -> Option<Value<'v>> {
         let i = self.names.iter().position(|n| *n == name).expect("known option");
         self.vals[i].filter(|v| !v.is_none())
     }
 
-    fn what(&self, name: &str) -> String {
+    pub(crate) fn what(&self, name: &str) -> String {
         format!("{}() `{}`", self.fname, name)
     }
 
-    fn f64(&self, name: &str, default: f64) -> anyhow::Result<f64> {
+    pub(crate) fn f64(&self, name: &str, default: f64) -> anyhow::Result<f64> {
         self.get(name).map_or(Ok(default), |v| num(v, &self.what(name)))
     }
 
-    fn v3(&self, name: &str, default: [f64; 3], heap: Heap<'v>) -> anyhow::Result<[f64; 3]> {
+    pub(crate) fn v3(&self, name: &str, default: [f64; 3], heap: Heap<'v>) -> anyhow::Result<[f64; 3]> {
         self.get(name).map_or(Ok(default), |v| vecn::<3>(v, heap, &self.what(name)))
     }
 
-    fn string(&self, name: &str, default: &str) -> anyhow::Result<String> {
+    pub(crate) fn string(&self, name: &str, default: &str) -> anyhow::Result<String> {
         match self.get(name) {
             None => Ok(default.to_string()),
             Some(v) => v.unpack_str().map(str::to_string).ok_or_else(|| anyhow::anyhow!("{} should be text, not `{}`", self.what(name), v)),
         }
     }
 
-    fn bool(&self, name: &str, default: bool) -> anyhow::Result<bool> {
+    pub(crate) fn bool(&self, name: &str, default: bool) -> anyhow::Result<bool> {
         match self.get(name) {
             None => Ok(default),
             Some(v) => v.unpack_bool().ok_or_else(|| anyhow::anyhow!("{} should be True or False, not `{}`", self.what(name), v)),
         }
     }
 
-    fn uint(&self, name: &str, default: u32, min: u32) -> anyhow::Result<u32> {
+    pub(crate) fn uint(&self, name: &str, default: u32, min: u32) -> anyhow::Result<u32> {
         let n = self.f64(name, default as f64)?;
         if n.fract() != 0. || n < min as f64 || n > 4096. {
             anyhow::bail!("{} should be a whole number from {min} to 4096, not {n}", self.what(name));
@@ -263,7 +263,7 @@ impl<'v> Bound<'v> {
         Ok(n as u32)
     }
 
-    fn ints(&self, name: &str, heap: Heap<'v>) -> anyhow::Result<Vec<u32>> {
+    pub(crate) fn ints(&self, name: &str, heap: Heap<'v>) -> anyhow::Result<Vec<u32>> {
         match self.get(name) {
             None => Ok(Vec::new()),
             Some(v) => list(v, heap, &self.what(name))?.into_iter().map(|i| num(i, &self.what(name)).map(|n| n.max(0.) as u32)).collect(),
@@ -271,7 +271,7 @@ impl<'v> Bound<'v> {
     }
 
     /// `at` and `rot` (or a given `m`) as one transform.
-    fn place(&self, heap: Heap<'v>) -> anyhow::Result<Xf> {
+    pub(crate) fn place(&self, heap: Heap<'v>) -> anyhow::Result<Xf> {
         if self.names.contains(&"m") {
             if let Some(m) = self.get("m") {
                 return m.downcast_ref::<XfValue>().map(|x| x.xf).ok_or_else(|| anyhow::anyhow!("{} should be made by xf(at, rot)", self.what("m")));
@@ -291,7 +291,7 @@ fn grain_axis(g: &str) -> anyhow::Result<u8> {
 }
 
 /// Records a part, with kit.py's `add()` options read from `b`.
-fn add_part(this: Value, b: &Bound, shape: Shape, mat: String, xf: Xf, uv_default: Uv, eval: &mut Evaluator) -> anyhow::Result<()> {
+pub(crate) fn add_part(this: Value, b: &Bound, shape: Shape, mat: String, xf: Xf, uv_default: Uv, eval: &mut Evaluator) -> anyhow::Result<()> {
     let grain = if b.names.contains(&"grain") { b.string("grain", "x")? } else { "x".to_string() };
     let s = store(eval)?;
     let handle = this.downcast_ref::<AssetHandle>().ok_or_else(|| anyhow::anyhow!("not an Asset"))?;
@@ -304,9 +304,11 @@ fn add_part(this: Value, b: &Bound, shape: Shape, mat: String, xf: Xf, uv_defaul
     } else {
         uv_default
     };
+    let inside = if b.fname == "add" { b.get("inside").map(|_| b.string("inside", "")).transpose()? } else { None };
     let part = Part {
         shape,
         mat,
+        inside,
         xf,
         grain: grain_axis(&grain)?,
         uv,
@@ -347,6 +349,78 @@ pub fn bend_path(pts: &[[f64; 3]], bend: f64) -> Vec<[f64; 3]> {
     }
     q.push(pts[pts.len() - 1]);
     q
+}
+
+/// The outline and holes a sheet call names.
+pub(crate) fn sheet_shape<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<Shape> {
+    let outer = points2(b.get("outer").unwrap_or(Value::new_none()), heap, "sheet() `outer`")?;
+    if outer.len() < 3 {
+        anyhow::bail!("sheet() `outer` needs three points or more, has {}", outer.len());
+    }
+    let holes = match b.get("holes") {
+        None => Vec::new(),
+        Some(h) => list(h, heap, "sheet() `holes`")?.into_iter().map(|l| points2(l, heap, "sheet() hole")).collect::<anyhow::Result<_>>()?,
+    };
+    let t = b.f64("t", 0.)?;
+    if t <= 0. {
+        anyhow::bail!("sheet() `t` should be above zero, is {t}");
+    }
+    Ok(Shape::Sheet { outer, holes, t, bev: b.f64("bev", 0.0015)?.max(0.), seg: b.uint("seg", 2, 1)? })
+}
+
+/// The outline a lathe call turns.
+pub(crate) fn lathe_shape<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<Shape> {
+    let prof = points2(b.get("prof").unwrap_or(Value::new_none()), heap, "lathe() `prof`")?;
+    if prof.len() < 2 {
+        anyhow::bail!("lathe() `prof` needs two points or more");
+    }
+    Ok(Shape::Lathe { prof, seg: b.uint("seg", 40, 3)?, rim: b.ints("rim", heap)?, inside: b.bool("inside", false)? })
+}
+
+/// The bar a tube call runs, its corners turned and its radii read.
+pub(crate) fn tube_shape<'v>(b: &Bound<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Shape> {
+    let heap = eval.heap();
+    let raw = points3(b.get("pts").unwrap_or(Value::new_none()), heap, "tube() `pts`")?;
+    if raw.len() < 2 {
+        anyhow::bail!("tube() `pts` needs two points or more");
+    }
+    let pts = bend_path(&raw, b.f64("bend", 0.)?);
+    let rv = b.get("r").unwrap_or(Value::new_none());
+    let radii = if num(rv, "r").is_ok() {
+        vec![num(rv, "tube() `r`")?; pts.len()]
+    } else {
+        let n = pts.len();
+        let mut out = Vec::with_capacity(n);
+        for i in 0..n {
+            let t = heap.alloc(i as f64 / (n.max(2) - 1) as f64);
+            let r = eval.eval_function(rv, &[t], &[]).map_err(|e| anyhow::anyhow!("tube() `r`: {}", e.without_diagnostic()))?;
+            out.push(num(r, "tube() `r(t)`")?);
+        }
+        out
+    };
+    Ok(Shape::Tube { pts, radii, seg: b.uint("seg", 12, 3)?, cap: b.bool("cap", true)?, closed: b.bool("closed", false)? })
+}
+
+/// The loops a loft call skins.
+pub(crate) fn loft_shape<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<Shape> {
+    let loops: Vec<Vec<[f64; 3]>> = list(b.get("loops").unwrap_or(Value::new_none()), heap, "loft() `loops`")?.into_iter().map(|l| points3(l, heap, "loft() loop")).collect::<anyhow::Result<_>>()?;
+    if loops.len() < 2 {
+        anyhow::bail!("loft() needs two loops or more");
+    }
+    if let Some(bad) = loops.iter().position(|l| l.len() != loops[0].len() || l.len() < 3) {
+        anyhow::bail!("loft() loops should all have the same number of points, three or more: loop {bad} has {}, loop 0 has {}", loops[bad].len(), loops[0].len());
+    }
+    let cap = match b.get("cap") {
+        None => [true, true],
+        Some(c) => {
+            let v = list(c, heap, "loft() `cap`")?;
+            if v.len() != 2 {
+                anyhow::bail!("loft() `cap` should be two booleans");
+            }
+            [v[0].to_bool(), v[1].to_bool()]
+        }
+    };
+    Ok(Shape::Loft { loops, cap, wear: b.ints("wear", heap)? })
 }
 
 #[starlark_module]
@@ -405,19 +479,7 @@ fn asset_methods(builder: &mut MethodsBuilder) {
         const N: &[&str] = &["outer", "holes", "t", "mat", "at", "rot", "bev", "seg", "back", "grain", "uv", "wear_all", "offset", "uvscale"];
         let b = bind("sheet", N, 4, &args.items, &kwargs)?;
         let heap = eval.heap();
-        let outer = points2(b.get("outer").unwrap_or(Value::new_none()), heap, "sheet() `outer`")?;
-        if outer.len() < 3 {
-            anyhow::bail!("sheet() `outer` needs three points or more, has {}", outer.len());
-        }
-        let holes = match b.get("holes") {
-            None => Vec::new(),
-            Some(h) => list(h, heap, "sheet() `holes`")?.into_iter().map(|l| points2(l, heap, "sheet() hole")).collect::<anyhow::Result<_>>()?,
-        };
-        let t = b.f64("t", 0.)?;
-        if t <= 0. {
-            anyhow::bail!("sheet() `t` should be above zero, is {t}");
-        }
-        let shape = Shape::Sheet { outer, holes, t, bev: b.f64("bev", 0.0015)?.max(0.), seg: b.uint("seg", 2, 1)? };
+        let shape = sheet_shape(&b, heap)?;
         let xf = b.place(heap)?;
         add_part(this, &b, shape, b.string("mat", "")?, xf, Uv::Box, eval)?;
         Ok(this)
@@ -433,11 +495,7 @@ fn asset_methods(builder: &mut MethodsBuilder) {
         const N: &[&str] = &["prof", "mat", "at", "rot", "seg", "rim", "uv", "inside", "grain", "wear_all", "offset", "uvscale"];
         let b = bind("lathe", N, 2, &args.items, &kwargs)?;
         let heap = eval.heap();
-        let prof = points2(b.get("prof").unwrap_or(Value::new_none()), heap, "lathe() `prof`")?;
-        if prof.len() < 2 {
-            anyhow::bail!("lathe() `prof` needs two points or more");
-        }
-        let shape = Shape::Lathe { prof, seg: b.uint("seg", 40, 3)?, rim: b.ints("rim", heap)?, inside: b.bool("inside", false)? };
+        let shape = lathe_shape(&b, heap)?;
         let xf = b.place(heap)?;
         add_part(this, &b, shape, b.string("mat", "")?, xf, Uv::Box, eval)?;
         Ok(this)
@@ -453,25 +511,7 @@ fn asset_methods(builder: &mut MethodsBuilder) {
         const N: &[&str] = &["pts", "r", "mat", "seg", "bend", "at", "rot", "cap", "closed", "grain", "wear_all", "offset", "uvscale"];
         let b = bind("tube", N, 3, &args.items, &kwargs)?;
         let heap = eval.heap();
-        let raw = points3(b.get("pts").unwrap_or(Value::new_none()), heap, "tube() `pts`")?;
-        if raw.len() < 2 {
-            anyhow::bail!("tube() `pts` needs two points or more");
-        }
-        let pts = bend_path(&raw, b.f64("bend", 0.)?);
-        let rv = b.get("r").unwrap_or(Value::new_none());
-        let radii = if num(rv, "r").is_ok() {
-            vec![num(rv, "tube() `r`")?; pts.len()]
-        } else {
-            let n = pts.len();
-            let mut out = Vec::with_capacity(n);
-            for i in 0..n {
-                let t = heap.alloc(i as f64 / (n.max(2) - 1) as f64);
-                let r = eval.eval_function(rv, &[t], &[]).map_err(|e| anyhow::anyhow!("tube() `r`: {}", e.without_diagnostic()))?;
-                out.push(num(r, "tube() `r(t)`")?);
-            }
-            out
-        };
-        let shape = Shape::Tube { pts, radii, seg: b.uint("seg", 12, 3)?, cap: b.bool("cap", true)?, closed: b.bool("closed", false)? };
+        let shape = tube_shape(&b, eval)?;
         let xf = b.place(heap)?;
         add_part(this, &b, shape, b.string("mat", "")?, xf, Uv::Kept, eval)?;
         Ok(this)
@@ -487,24 +527,7 @@ fn asset_methods(builder: &mut MethodsBuilder) {
         const N: &[&str] = &["loops", "mat", "cap", "wear", "at", "rot", "m", "grain", "uv", "wear_all", "offset", "uvscale"];
         let b = bind("loft", N, 2, &args.items, &kwargs)?;
         let heap = eval.heap();
-        let loops: Vec<Vec<[f64; 3]>> = list(b.get("loops").unwrap_or(Value::new_none()), heap, "loft() `loops`")?.into_iter().map(|l| points3(l, heap, "loft() loop")).collect::<anyhow::Result<_>>()?;
-        if loops.len() < 2 {
-            anyhow::bail!("loft() needs two loops or more");
-        }
-        if let Some(bad) = loops.iter().position(|l| l.len() != loops[0].len() || l.len() < 3) {
-            anyhow::bail!("loft() loops should all have the same number of points, three or more: loop {bad} has {}, loop 0 has {}", loops[bad].len(), loops[0].len());
-        }
-        let cap = match b.get("cap") {
-            None => [true, true],
-            Some(c) => {
-                let v = list(c, heap, "loft() `cap`")?;
-                if v.len() != 2 {
-                    anyhow::bail!("loft() `cap` should be two booleans");
-                }
-                [v[0].to_bool(), v[1].to_bool()]
-            }
-        };
-        let shape = Shape::Loft { loops, cap, wear: b.ints("wear", heap)? };
+        let shape = loft_shape(&b, heap)?;
         let xf = b.place(heap)?;
         add_part(this, &b, shape, b.string("mat", "")?, xf, Uv::Box, eval)?;
         Ok(this)
@@ -525,6 +548,65 @@ fn asset_methods(builder: &mut MethodsBuilder) {
         let shape = Shape::Lathe { prof, seg: 14, rim: Vec::new(), inside: false };
         let xf = b.place(heap)?;
         add_part(this, &b, shape, b.string("mat", "Steel")?, xf, Uv::Box, eval)?;
+        Ok(this)
+    }
+
+    /// A solid worked on (`solid.box(..).cut(..)`), in its place. `inside`: what the faces a cut made are of.
+    fn add<'v>(
+        #[starlark(this)] this: Value<'v>,
+        #[starlark(args)] args: UnpackTuple<Value<'v>>,
+        #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<Value<'v>> {
+        const N: &[&str] = &["shape", "mat", "at", "rot", "m", "inside", "grain", "uv", "wear_all", "offset", "uvscale"];
+        let b = bind("add", N, 2, &args.items, &kwargs)?;
+        let shape = crate::star_solid::shape_of(b.get("shape").unwrap_or(Value::new_none()), "add() `shape`")?;
+        let xf = b.place(eval.heap())?;
+        let uv = crate::cloth::uv_of(&shape);
+        add_part(this, &b, shape, b.string("mat", "")?, xf, uv, eval)?;
+        Ok(this)
+    }
+
+    /// kit.py's pressed plywood: a rounded square `t` thick bent by bend(x, y) -> z, its plies showing at the edge.
+    fn ply<'v>(
+        #[starlark(this)] this: Value<'v>,
+        #[starlark(args)] args: UnpackTuple<Value<'v>>,
+        #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<Value<'v>> {
+        const N: &[&str] = &["w", "d", "t", "mat", "bend", "k", "n", "at", "rot", "edge", "grain", "uv", "wear_all", "offset", "uvscale"];
+        let b = bind("ply", N, 5, &args.items, &kwargs)?;
+        let (w, d, t, k, n) = (b.f64("w", 1.)?, b.f64("d", 1.)?, b.f64("t", 0.01)?, b.f64("k", 0.3)?.clamp(0., 0.95), b.uint("n", 18, 2)? as usize);
+        let bend = b.get("bend").unwrap_or(Value::new_none());
+        let heap = eval.heap();
+        let slip = 0.0012f64.min(t * 0.25);
+        let mut top = Vec::with_capacity((n + 1) * (n + 1));
+        for j in 0..=n {
+            for i in 0..=n {
+                let (u, v) = (2. * i as f64 / n as f64 - 1., 2. * j as f64 / n as f64 - 1.);
+                let (x, y) = (u * (1. - k * v * v).sqrt() * w / 2., v * (1. - k * u * u).sqrt() * d / 2.);
+                let z = eval.eval_function(bend, &[heap.alloc(x), heap.alloc(y)], &[]).map_err(|e| anyhow::anyhow!("ply() `bend`: {}", e.without_diagnostic()))?;
+                top.push(([x, y, num(z, "ply() `bend(x, y)`")?], u.abs().max(v.abs()) > 0.999));
+            }
+        }
+        let count = top.len() as u32;
+        let side = |s: f64| top.iter().map(move |([x, y, z], rim)| [*x as f32, *y as f32, (z + s * (t / 2. - if *rim { slip } else { 0. })) as f32]);
+        let at = |i: usize, j: usize| (j * (n + 1) + i) as u32;
+        let mut tris = Vec::new();
+        for j in 0..n {
+            for i in 0..n {
+                let q = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
+                tris.extend([[q[0], q[1], q[2]], [q[0], q[2], q[3]], [q[2] + count, q[1] + count, q[0] + count], [q[3] + count, q[2] + count, q[0] + count]]);
+            }
+        }
+        let faces = Shape::Mesh { positions: side(1.).chain(side(-1.)).collect(), tris, uvs: None };
+        let rim: Vec<u32> = (0..n).map(|i| at(i, 0)).chain((0..n).map(|j| at(n, j))).chain((1..=n).rev().map(|i| at(i, n))).chain((1..=n).rev().map(|j| at(0, j))).collect();
+        let m = rim.len() as u32;
+        let ring = |s: f64| { let all: Vec<[f32; 3]> = side(s).collect(); rim.iter().map(move |i| all[*i as usize]).collect::<Vec<_>>() };
+        let edge = Shape::Mesh { positions: [ring(-1.), ring(1.)].concat(), tris: (0..m).flat_map(|i| { let j = (i + 1) % m; [[i, j, m + j], [i, m + j, m + i]] }).collect(), uvs: None };
+        let xf = b.place(heap)?;
+        add_part(this, &b, faces, b.string("mat", "")?, xf, Uv::Box, eval)?;
+        add_part(this, &b, edge, b.string("edge", "PlyEdge")?, xf, Uv::Box, eval)?;
         Ok(this)
     }
 
@@ -553,6 +635,19 @@ fn asset_methods(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
+    /// Paints it: what each material looks like, by code (docs/ART.md, "Textures").
+    fn texture<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let t = crate::star_tex::texture_of(&args.items, &kwargs, eval)?;
+        let h = this.downcast_ref::<AssetHandle>().ok_or_else(|| anyhow::anyhow!("not an Asset"))?;
+        let mut r = store(eval)?.recipe.borrow_mut();
+        let asset = &mut r.assets[h.index];
+        if asset.done.is_some() || asset.texture.is_some() {
+            anyhow::bail!("{} is already {}", asset.name, if asset.done.is_some() { "done(): call texture() before it" } else { "textured: one call names all its materials" });
+        }
+        asset.texture = Some(t);
+        Ok(this)
+    }
+
     /// Finishes the asset: weld, normals, AO, wear and dirt colours, collision. collide: hull, boxes or mesh.
     fn done<'v>(
         #[starlark(this)] this: Value<'v>,
@@ -560,7 +655,7 @@ fn asset_methods(builder: &mut MethodsBuilder) {
         #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
-        const N: &[&str] = &["collide", "ao", "sharp"];
+        const N: &[&str] = &["collide", "ao", "sharp", "lods", "shatter"];
         let b = bind("done", N, 0, &args.items, &kwargs)?;
         let collide = match b.string("collide", "hull")?.as_str() {
             "hull" => Collide::Hull,
@@ -568,7 +663,16 @@ fn asset_methods(builder: &mut MethodsBuilder) {
             "mesh" => Collide::Mesh,
             other => anyhow::bail!("done() `collide` should be \"hull\", \"boxes\" or \"mesh\", not {other:?}"),
         };
-        let d = Done { collide, ao: b.f64("ao", 0.10)?.max(0.), sharp: b.f64("sharp", 50.)? };
+        let heap = eval.heap();
+        let lods = b.get("lods").map_or(Ok(Vec::new()), |v| list(v, heap, "done() `lods`"))?;
+        let shatter = match b.get("shatter") {
+            None => None,
+            Some(v) => Some(v.downcast_ref::<crate::star_solid::ShatterValue>().ok_or_else(|| anyhow::anyhow!("done() `shatter` should be made by shatter(n, ...)"))?.0.clone()),
+        };
+        let d = Done { collide, ao: b.f64("ao", 0.10)?.max(0.), sharp: b.f64("sharp", 50.)?, lods: lods.into_iter().map(|v| num(v, "done() `lods`")).collect::<anyhow::Result<_>>()?, shatter };
+        if d.lods.iter().any(|l| *l <= 0. || *l >= 1.) {
+            anyhow::bail!("done() `lods` are shares of the triangles, such as [.5, .2]");
+        }
         let s = store(eval)?;
         let h = this.downcast_ref::<AssetHandle>().ok_or_else(|| anyhow::anyhow!("not an Asset"))?;
         let span = here(eval, &s.file);
@@ -660,7 +764,7 @@ pub fn globals(builder: &mut GlobalsBuilder) {
         if name.is_empty() || name.contains(['/', '\\', '.']) {
             anyhow::bail!("an asset name is a file name: letters, digits and _ ({name:?})");
         }
-        r.assets.push(AssetRecipe { name: name.to_string(), parts: Vec::new(), hulls: Vec::new(), done: None, span });
+        r.assets.push(AssetRecipe { name: name.to_string(), parts: Vec::new(), hulls: Vec::new(), done: None, texture: None, span });
         Ok(AssetHandle { index: r.assets.len() - 1, name: name.to_string() })
     }
 
@@ -712,6 +816,22 @@ pub fn globals(builder: &mut GlobalsBuilder) {
         Ok(RngValue { state: AtomicU64::new(seed_of(seed)) })
     }
 
+    /// Says how an asset breaks: done(shatter = shatter(12)). `along`: how much longer pieces are on each axis.
+    #[starlark(as_type = crate::star_solid::ShatterValue)]
+    fn shatter<'v>(
+        n: i32,
+        #[starlark(default = 1)] seed: i32,
+        #[starlark(default = NoneType)] along: Value<'v>,
+        #[starlark(default = "Fracture")] mat: &str,
+        heap: Heap<'v>,
+    ) -> anyhow::Result<crate::star_solid::ShatterValue> {
+        if !(2..=100).contains(&n) {
+            anyhow::bail!("shatter() makes 2 to 100 pieces, not {n}");
+        }
+        let along = if along.is_none() { [1.; 3] } else { vecn::<3>(along, heap, "shatter() along")? };
+        Ok(crate::star_solid::ShatterValue(Shatter { n: n as u32, seed: seed as u64, along, mat: mat.to_string() }))
+    }
+
     /// Says where a mesh goes in the level and what it does there.
     fn put<'v>(
         mesh: &str,
@@ -734,6 +854,27 @@ pub fn globals(builder: &mut GlobalsBuilder) {
         let span = here(eval, &s.file);
         let round4 = |x: f64| (x * 1e4).round() / 1e4;
         s.recipe.borrow_mut().placed.push(Placed { mesh: mesh.to_string(), at: at.map(round4), rot, kind: kind.to_string(), props: map, span });
+        Ok(NoneType)
+    }
+
+    /// Describes a finished picture (docs/ART.md, "Renders"): `art_render` draws it by its name.
+    fn render<'v>(name: &str, #[starlark(kwargs)] ask: SmallMap<String, Value<'v>>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<NoneType> {
+        let mut map = serde_json::Map::new();
+        for (k, v) in ask.iter() {
+            let json = match AssetHandle::from_value(*v) {
+                Some(a) => a.name.as_str().into(),
+                None => v.to_json_value().map_err(|e| anyhow::anyhow!("render() `{k}` cannot be written out: {e} (assets and figures go in by their names)"))?,
+            };
+            map.insert(k.clone(), json);
+        }
+        crate::render::ask::Ask::read(&serde_json::Value::Object(map.clone())).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let s = store(eval)?;
+        let span = here(eval, &s.file);
+        let mut r = s.recipe.borrow_mut();
+        if r.renders.iter().any(|x| x.name == name) {
+            anyhow::bail!("two renders are named {name:?}: each needs its own name");
+        }
+        r.renders.push(crate::recipe::RenderRecipe { name: name.to_string(), ask: map, span });
         Ok(NoneType)
     }
 

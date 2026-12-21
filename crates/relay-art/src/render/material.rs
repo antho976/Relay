@@ -1,0 +1,415 @@
+//! What things are made of: a glTF material with its pictures, what an ask says of it, or, for a
+//! material that is only a name, a good guess from that name.
+
+use super::surface::{GlassTable, Surface};
+use crate::rig::Look;
+use relay_mesh::math::V3;
+use serde_json::Value;
+use std::sync::Arc;
+
+/// A picture on a surface, eight bits a channel.
+#[derive(Debug)]
+pub struct Picture {
+    wide: usize,
+    high: usize,
+    rgba: Vec<u8>,
+}
+
+fn linear() -> &'static [f32; 256] {
+    static T: std::sync::OnceLock<[f32; 256]> = std::sync::OnceLock::new();
+    T.get_or_init(|| std::array::from_fn(|i| to_linear(i as f32 / 255.)))
+}
+
+pub fn to_linear(c: f32) -> f32 {
+    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+}
+
+pub fn to_srgb(c: f32) -> f32 {
+    if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1. / 2.4) - 0.055 }
+}
+
+impl Picture {
+    pub fn read(bytes: &[u8]) -> Result<Picture, String> {
+        if bytes.starts_with(&[0xff, 0xd8]) {
+            use zune_jpeg::zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
+            let mut d = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(bytes), DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGBA));
+            let rgba = d.decode().map_err(|e| format!("a broken JPEG: {e:?}"))?;
+            let (wide, high) = d.dimensions().ok_or("a JPEG of no size")?;
+            return Ok(Picture { wide, high, rgba });
+        }
+        if !bytes.starts_with(b"\x89PNG") {
+            return Err("a picture that is no PNG or JPEG".into());
+        }
+        let mut d = png::Decoder::new(std::io::Cursor::new(bytes));
+        d.set_transformations(png::Transformations::normalize_to_color8());
+        let mut r = d.read_info().map_err(|e| format!("a broken PNG: {e}"))?;
+        let mut buf = vec![0; r.output_buffer_size().ok_or("a PNG too large")?];
+        let info = r.next_frame(&mut buf).map_err(|e| format!("a broken PNG: {e}"))?;
+        let buf = &buf[..info.buffer_size()];
+        let rgba = match info.color_type {
+            png::ColorType::Rgba => buf.to_vec(),
+            png::ColorType::Rgb => buf.as_chunks::<3>().0.iter().flat_map(|c| [c[0], c[1], c[2], 255]).collect(),
+            png::ColorType::GrayscaleAlpha => buf.as_chunks::<2>().0.iter().flat_map(|c| [c[0], c[0], c[0], c[1]]).collect(),
+            _ => buf.iter().flat_map(|g| [*g, *g, *g, 255]).collect(),
+        };
+        Ok(Picture { wide: info.width as usize, high: info.height as usize, rgba })
+    }
+
+    /// Between the four nearest points, repeated past the edges. `v` counts up, as in recipes.
+    fn at(&self, [u, v]: [f32; 2], srgb: bool) -> [f32; 4] {
+        let axis = |x: f32, n: usize| {
+            let x = (x - x.floor()) * n as f32 - 0.5;
+            let i = x.floor();
+            ((i as i64).rem_euclid(n as i64) as usize, (i as i64 + 1).rem_euclid(n as i64) as usize, x - i)
+        };
+        let ((x0, x1, fx), (y0, y1, fy)) = (axis(u, self.wide), axis(1. - v, self.high));
+        let px = |x: usize, y: usize| -> [f32; 4] {
+            let i = (y * self.wide + x) * 4;
+            let p = &self.rgba[i..i + 4];
+            let c = |k: usize| if srgb { linear()[p[k] as usize] } else { p[k] as f32 / 255. };
+            [c(0), c(1), c(2), p[3] as f32 / 255.]
+        };
+        let (a, b, c, d) = (px(x0, y0), px(x1, y0), px(x0, y1), px(x1, y1));
+        std::array::from_fn(|k| (a[k] * (1. - fx) + b[k] * fx) * (1. - fy) + (c[k] * (1. - fx) + d[k] * fx) * fy)
+    }
+
+    fn mean(&self) -> V3 {
+        let n = (self.wide * self.high).max(1);
+        let step = (n / 4096).max(1);
+        let mut s = [0f64; 3];
+        let mut count = 0.;
+        for i in (0..n).step_by(step) {
+            (0..3).for_each(|k| s[k] += linear()[self.rgba[i * 4 + k] as usize] as f64);
+            count += 1.;
+        }
+        s.map(|x| (x / count) as f32)
+    }
+}
+
+/// A picture as a material lays it: moved, turned and made larger (KHR_texture_transform).
+#[derive(Debug, Clone)]
+pub struct Laid {
+    of: Arc<Picture>,
+    /// Two rows of a transform on the file's UVs, v down.
+    by: [[f32; 3]; 2],
+}
+
+impl Laid {
+    pub fn plain(of: Arc<Picture>, scale: f32) -> Laid {
+        Laid { of, by: [[scale, 0., 0.], [0., scale, 0.]] }
+    }
+
+    fn at(&self, uv: [f32; 2], srgb: bool) -> [f32; 4] {
+        let (u, v) = (uv[0], 1. - uv[1]);
+        let m = &self.by;
+        self.of.at([m[0][0] * u + m[0][1] * v + m[0][2], 1. - (m[1][0] * u + m[1][1] * v + m[1][2])], srgb)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Holes {
+    None,
+    /// Gone where the picture's alpha is under this.
+    Cut(f32),
+    /// There as much as alpha says.
+    Blend,
+}
+
+#[derive(Clone)]
+pub struct Material {
+    pub name: String,
+    pub color: V3,
+    pub color_map: Option<Laid>,
+    pub alpha: f32,
+    pub holes: Holes,
+    pub metal: f32,
+    pub rough: f32,
+    /// Roughness in green, metal in blue.
+    pub orm_map: Option<Laid>,
+    pub normal_map: Option<(Laid, f32)>,
+    /// Light it gives, as bright as white paper in full light at 1.
+    pub emit: V3,
+    pub emit_map: Option<Laid>,
+    pub coat: f32,
+    pub coat_rough: f32,
+    pub glass: f32,
+    pub ior: f32,
+    /// How much of its shine it has, 1 being what its `ior` gives.
+    pub shine: f32,
+    /// A pane or a film: light goes straight through, and nothing is inside.
+    pub thin: bool,
+    /// What a metre inside takes of the light.
+    pub absorb: V3,
+    /// How far light wanders under the surface, in metres: skin, wax, milk.
+    pub soft: f32,
+    /// What worn edges and dirt show, painted by relay-art in the vertex colour.
+    pub wear: Option<V3>,
+    pub dirt: Option<V3>,
+    /// The vertex colour stains the surface, as glTF has it; relay-art's own holds wear and dirt.
+    pub tint: bool,
+    /// Its look came from its name alone.
+    pub guessed: bool,
+    pub table: Option<Arc<GlassTable>>,
+}
+
+impl Default for Material {
+    fn default() -> Material {
+        Material {
+            name: String::new(), color: [0.6; 3], color_map: None, alpha: 1., holes: Holes::None, metal: 0., rough: 0.5, orm_map: None, normal_map: None,
+            emit: [0.; 3], emit_map: None, coat: 0., coat_rough: 0.04, glass: 0., ior: 1.5, shine: 1., thin: false, absorb: [0.; 3], soft: 0.,
+            wear: None, dirt: None, tint: false, guessed: false, table: None,
+        }
+    }
+}
+
+/// A point of a surface with everything read there.
+pub struct Read {
+    pub surface: Surface,
+    pub emit: V3,
+    /// The normal map's way, in the surface's own space.
+    pub bump: Option<V3>,
+}
+
+impl Material {
+    /// How much of the surface is there.
+    #[inline]
+    pub fn there(&self, uv: [f32; 2]) -> f32 {
+        let a = self.alpha * self.color_map.as_ref().map_or(1., |m| m.at(uv, true)[3]);
+        match self.holes {
+            Holes::None => 1.,
+            Holes::Cut(at) => if a < at { 0. } else { 1. },
+            Holes::Blend => a,
+        }
+    }
+
+    /// `ior` is ahead over behind, for glass; `least` the roughness (squared) it is taken to have at least.
+    pub fn read(&self, uv: [f32; 2], vertex: [f32; 3], ior: f32, least: f32) -> Read {
+        let mut color = self.color;
+        if let Some(m) = &self.color_map {
+            let c = m.at(uv, true);
+            (0..3).for_each(|k| color[k] *= c[k]);
+        }
+        let (mut rough, mut metal) = (self.rough, self.metal);
+        if let Some(m) = &self.orm_map {
+            let c = m.at(uv, false);
+            rough *= c[1];
+            metal *= c[2];
+        }
+        if self.tint {
+            (0..3).for_each(|k| color[k] *= vertex[k]);
+        } else {
+            if let Some(w) = self.wear {
+                (0..3).for_each(|k| color[k] += (w[k] - color[k]) * vertex[0]);
+            }
+            if let Some(d) = self.dirt {
+                let a = vertex[1];
+                (0..3).for_each(|k| color[k] += (d[k] - color[k]) * a);
+                rough += (0.9 - rough).max(0.) * a;
+                metal *= 1. - a;
+            }
+        }
+        let mut emit = self.emit;
+        if let Some(m) = &self.emit_map {
+            let c = m.at(uv, true);
+            (0..3).for_each(|k| emit[k] *= c[k]);
+        }
+        let bump = self.normal_map.as_ref().map(|(m, s)| {
+            let c = m.at(uv, false);
+            relay_mesh::math::unit([(c[0] * 2. - 1.) * s, (c[1] * 2. - 1.) * s, (c[2] * 2. - 1.).max(0.05)])
+        });
+        let f0 = ((self.ior - 1.) / (self.ior + 1.)).powi(2);
+        let glass = self.glass;
+        // Clear glass stays clear however the light got there: what is behind it is not guessed.
+        let least = if glass > 0. { 0. } else { least };
+        Read {
+            surface: Surface {
+                color: color.map(|c| c.clamp(0., 1.)),
+                metal: metal.clamp(0., 1.),
+                alpha: (rough * rough).clamp(0., 1.).max(least),
+                shine: (f0 * self.shine).min(1.),
+                coat: self.coat,
+                coat_alpha: (self.coat_rough * self.coat_rough).max(least),
+                glass,
+                ior,
+                thin: self.thin,
+            },
+            emit,
+            bump,
+        }
+    }
+
+    /// Its light on average, for how often it is aimed for.
+    pub fn mean_emit(&self) -> V3 {
+        let m = self.emit_map.as_ref().map_or([1.; 3], |m| m.of.mean());
+        std::array::from_fn(|k| self.emit[k] * m[k])
+    }
+
+    pub fn needs_uv(&self) -> bool {
+        self.color_map.is_some() || self.orm_map.is_some() || self.normal_map.is_some() || self.emit_map.is_some()
+    }
+
+    /// Light coloured `c` after `depth` metres inside.
+    pub fn tint_over(&mut self, c: V3, depth: f32) {
+        self.absorb = c.map(|c| -c.clamp(0.001, 1.).ln() / depth.max(1e-6));
+    }
+
+    pub fn ready(mut self) -> Material {
+        if self.glass > 0. && self.rough > 0.03 && !self.thin {
+            self.table = Some(Arc::new(GlassTable::new(self.ior.max(1.001))));
+        }
+        self
+    }
+}
+
+fn three(v: &Value, or: V3) -> V3 {
+    v.as_array().filter(|a| a.len() >= 3).map_or(or, |a| std::array::from_fn(|k| a[k].as_f64().unwrap_or(0.) as f32))
+}
+
+fn n(v: &Value, or: f32) -> f32 {
+    v.as_f64().map_or(or, |x| x as f32)
+}
+
+/// A file's materials as it has them; those that are a name and nothing more, by that name.
+pub fn of_look(look: &Look, names: &[String], notes: &mut Vec<String>) -> Vec<Material> {
+    let mut read: Vec<Option<Arc<Picture>>> = vec![None; look.images.len()];
+    let mut out = Vec::new();
+    for (i, name) in names.iter().enumerate() {
+        let m = look.materials.get(i).unwrap_or(&Value::Null);
+        if m.as_object().is_none_or(|o| o.keys().all(|k| matches!(k.as_str(), "name" | "extras" | "doubleSided"))) {
+            out.push(by_name(name));
+            continue;
+        }
+        let mut pic = |t: &Value| -> Option<Laid> {
+            let tex = look.textures.get(t["index"].as_u64()? as usize)?;
+            let at = tex["source"].as_u64().or(tex["extensions"]["EXT_texture_webp"]["source"].as_u64())? as usize;
+            if read.get(at)?.is_none() {
+                match Picture::read(&look.images[at].2) {
+                    Ok(p) => read[at] = Some(Arc::new(p)),
+                    Err(e) => {
+                        notes.push(format!("{name}: {e}; drawn without it"));
+                        return None;
+                    }
+                }
+            }
+            let x = &t["extensions"]["KHR_texture_transform"];
+            let two = |v: &Value, or: f32| [n(&v[0], or), n(&v[1], or)];
+            let (off, scale, (s, c)) = (two(&x["offset"], 0.), two(&x["scale"], 1.), n(&x["rotation"], 0.).sin_cos());
+            Some(Laid { of: read[at].clone()?, by: [[c * scale[0], s * scale[1], off[0]], [-s * scale[0], c * scale[1], off[1]]] })
+        };
+        let (p, x) = (&m["pbrMetallicRoughness"], &m["extensions"]);
+        let mut o = Material { name: name.clone(), tint: true, ..Default::default() };
+        o.color = three(&p["baseColorFactor"], [1.; 3]);
+        o.alpha = n(&p["baseColorFactor"][3], 1.);
+        o.color_map = pic(&p["baseColorTexture"]);
+        o.metal = n(&p["metallicFactor"], 1.);
+        o.rough = n(&p["roughnessFactor"], 1.);
+        o.orm_map = pic(&p["metallicRoughnessTexture"]);
+        o.normal_map = pic(&m["normalTexture"]).map(|l| (l, n(&m["normalTexture"]["scale"], 1.)));
+        o.emit = three(&m["emissiveFactor"], [0.; 3]).map(|e| e * n(&x["KHR_materials_emissive_strength"]["emissiveStrength"], 1.));
+        o.emit_map = pic(&m["emissiveTexture"]);
+        o.holes = match m["alphaMode"].as_str() {
+            Some("MASK") => Holes::Cut(n(&m["alphaCutoff"], 0.5)),
+            Some("BLEND") => Holes::Blend,
+            _ => Holes::None,
+        };
+        o.coat = n(&x["KHR_materials_clearcoat"]["clearcoatFactor"], 0.);
+        o.coat_rough = n(&x["KHR_materials_clearcoat"]["clearcoatRoughnessFactor"], 0.);
+        o.glass = n(&x["KHR_materials_transmission"]["transmissionFactor"], 0.);
+        o.ior = n(&x["KHR_materials_ior"]["ior"], 1.5).max(1.);
+        o.shine = n(&x["KHR_materials_specular"]["specularFactor"], 1.);
+        let v = &x["KHR_materials_volume"];
+        o.thin = n(&v["thicknessFactor"], 0.) <= 0.;
+        if let Some(d) = v["attenuationDistance"].as_f64() {
+            o.tint_over(three(&v["attenuationColor"], [1.; 3]), d as f32);
+        }
+        out.push(o);
+    }
+    out
+}
+
+/// Words a material's name may hold, the first that fits deciding: colour, metal, roughness.
+const WORDS: &[(&str, &str, f32, f32)] = &[
+    ("rosegold", "#e8b09a", 1., 0.22), ("gold", "#ffc65a", 1., 0.22), ("brass", "#e6c26e", 1., 0.28), ("copper", "#f2a582", 1., 0.28), ("bronze", "#b98a5a", 1., 0.35),
+    ("chrome", "#e2e4e6", 1., 0.05), ("mirror", "#f4f4f4", 1., 0.02), ("silver", "#f7f4ec", 1., 0.2), ("titan", "#a8a29a", 1., 0.35), ("alumin", "#e6e8e9", 1., 0.3),
+    ("blacksteel", "#2a2c30", 1., 0.38), ("gunmetal", "#3a3d42", 1., 0.35), ("darksteel", "#3a3d42", 1., 0.38), ("steel", "#c4c6c8", 1., 0.3), ("iron", "#8f8e8c", 1., 0.45), ("metal", "#b4b6b8", 1., 0.35), ("rust", "#7a4026", 0.2, 0.85),
+    ("rubber", "#1b1b1d", 0., 0.75), ("tire", "#1b1b1d", 0., 0.8), ("leather", "#5b3a26", 0., 0.5), ("fabric", "#8a8478", 0., 0.9), ("cloth", "#8a8478", 0., 0.9),
+    ("walnut", "#5a3b24", 0., 0.45), ("oak", "#a87c4e", 0., 0.5), ("wood", "#8d6238", 0., 0.5), ("bark", "#5a4632", 0., 0.9), ("leaf", "#4f7a35", 0., 0.55), ("grass", "#5a8a3a", 0., 0.8),
+    ("marble", "#eae6e0", 0., 0.15), ("concrete", "#9a978f", 0., 0.85), ("brick", "#9a4f38", 0., 0.85), ("stone", "#8c877e", 0., 0.8), ("rock", "#77736c", 0., 0.85), ("sand", "#d6c08e", 0., 0.95), ("dirt", "#6b4f36", 0., 0.95), ("snow", "#f2f5fa", 0., 0.8),
+    ("ceramic", "#f0ede6", 0., 0.12), ("porcelain", "#f4f2ee", 0., 0.1), ("tile", "#e6e4de", 0., 0.2), ("plaster", "#e8e4dc", 0., 0.9), ("paper", "#efebe2", 0., 0.9), ("skin", "#d9a184", 0., 0.45), ("bone", "#e6dcc4", 0., 0.5),
+    ("plastic", "#d8d8d8", 0., 0.35), ("paint", "#dcdcda", 0., 0.35), ("lacquer", "#1a1a1e", 0., 0.12),
+];
+const COLORS: &[(&str, &str)] = &[
+    ("white", "#f0f0ee"), ("black", "#141416"), ("grey", "#808284"), ("gray", "#808284"), ("red", "#c8242c"), ("orange", "#f07a1e"), ("yellow", "#f5c518"), ("green", "#3f9a4a"), ("teal", "#1f9a94"),
+    ("cyan", "#28c4dc"), ("blue", "#2a5fd0"), ("purple", "#7a45c8"), ("violet", "#7a45c8"), ("pink", "#f26aa8"), ("brown", "#6e4a2e"), ("cream", "#f1e6cc"), ("beige", "#d8c8a8"),
+];
+
+/// `#rgb` or `#rrggbb`, as linear light.
+pub fn hex(s: &str) -> Option<V3> {
+    let h = s.strip_prefix('#')?;
+    let h: String = if h.len() == 3 { h.chars().flat_map(|c| [c, c]).collect() } else { h.to_string() };
+    if h.len() != 6 {
+        return None;
+    }
+    let v = u32::from_str_radix(&h, 16).ok()?;
+    Some([16, 8, 0].map(|s| linear()[(v >> s & 255) as usize]))
+}
+
+pub fn by_name(name: &str) -> Material {
+    let low = name.to_lowercase().replace(['_', '-', ' '], "");
+    let mut m = Material { name: name.into(), guessed: true, ..Default::default() };
+    let shade = COLORS.iter().find(|c| low.contains(c.0)).and_then(|c| hex(c.1));
+    if ["glass", "crystal", "water", "lens"].iter().any(|w| low.contains(w)) {
+        m.glass = 1.;
+        m.rough = if low.contains("frost") { 0.3 } else { 0. };
+        m.color = shade.unwrap_or([1.; 3]);
+        m.ior = if low.contains("water") { 1.33 } else { 1.5 };
+        return m;
+    }
+    if let Some(w) = WORDS.iter().find(|w| low.contains(w.0)) {
+        (m.color, m.metal, m.rough) = (hex(w.1).unwrap_or(m.color), w.2, w.3);
+        // Painted, cast, dyed: the colour in the name over the stuff's own.
+        if let Some(c) = shade.filter(|_| !matches!(w.0, "blacksteel" | "rosegold")) {
+            m.color = c;
+        }
+        m.soft = if w.0 == "skin" { 0.004 } else { 0. };
+        return m;
+    }
+    if let Some(c) = shade {
+        m.color = c;
+    }
+    m
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_is_read_for_what_it_says() {
+        assert_eq!(by_name("M_Gold_Trim").metal, 1.);
+        let steel = by_name("BlackSteel");
+        assert!(steel.metal == 1. && steel.color[0] < 0.05);
+        assert!(by_name("GlassFrosted").rough > 0.1 && by_name("Window_Glass").glass == 1.);
+        let red = by_name("RedPlastic");
+        assert!(red.color[0] > red.color[1] * 5. && red.metal == 0.);
+    }
+
+    #[test]
+    fn a_files_picture_is_read_where_its_uvs_say() {
+        // Two by two: red, green over blue, white. UVs count up, a picture's rows down.
+        let mut png = Vec::new();
+        {
+            let mut e = png::Encoder::new(&mut png, 2, 2);
+            e.set_color(png::ColorType::Rgb);
+            e.write_header().unwrap().write_image_data(&[255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255]).unwrap();
+        }
+        let p = Laid::plain(Arc::new(Picture::read(&png).unwrap()), 1.);
+        let near = |uv, want: V3| (0..3).for_each(|k| assert!((p.at(uv, true)[k] - want[k]).abs() < 1e-3, "{uv:?} {:?}", p.at(uv, true)));
+        near([0.25, 0.75], [1., 0., 0.]);
+        near([0.75, 0.75], [0., 1., 0.]);
+        near([0.25, 0.25], [0., 0., 1.]);
+        near([1.25, -0.75], [0., 0., 1.]);
+        near([0.5, 0.75], [0.5, 0.5, 0.]);
+        assert!(Picture::read(b"GIF89a").is_err() && Picture::read(&png[..40]).is_err());
+    }
+}

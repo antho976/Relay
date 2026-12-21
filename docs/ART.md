@@ -1,6 +1,6 @@
 # relay-art: game art as code, without starting Blender
 
-relay-art builds a game's 3D props and rooms from Starlark recipes that read like game-test's
+relay-art builds a game's 3D props, rooms, characters and their animation from Starlark recipes that read like game-test's
 `Art/Home/kit.py`, natively and through a content cache. It is the build of the report "A fast,
 agent-first 3D tool for game dev" (briefs R to Y and AA), without its viewport: pictures come from
 relay-solid, the drawing the v5 window already uses.
@@ -10,14 +10,19 @@ relay-solid, the drawing the v5 window already uses.
 | Mesh kernel | `crates/relay-mesh` (root workspace) | Flat arrays (positions, face offsets, corner vertices), typed layers by domain behind `Arc`, edges from sorted `u64` keys, the report (open, flipped, non-manifold edges, shells, genus, volume, first leak), weld, triangulation with holes, a BVH for rays and nearest points |
 | Recipes | `crates/relay-art/src/starlib.rs`, `recipe.rs` | Starlark: `Asset` with box, span, sheet, lathe, tube, loft, bolt, hull, done; rr, rect, arc, flat, put, xf, Rng, `math`, `vec`. Calls record parts with their line and column; nothing is built during evaluation |
 | Shapes | `shapes.rs` | Each call as kit.py builds it: rounded boxes with Blender's bevel triangle count, sheets with holes and rounded rims, lathe, tube (parallel transport, turned corners), loft; kit.py's UVs and wear |
+| Solids | `solid.rs`, `star_solid.rs` | Shapes worked on before they join an asset: cut, join, keep, bevel, thicken, smooth, fewer, dense, bend, twist, taper, rough; models read from `.glb`/`.fbx`; `done(lods=, shatter=)` |
+| Figures | `star_figure.rs`, `rig/` | Bodies on bones: `skeleton.rs` (templates), `grow.rs` (one skin over muscles), `wear.rs` (clothes cut from the skin), `make.rs` (weights, things held, face shapes), `act.rs` and `feet.rs` (clips), `moved.rs` (a clip on another body), `check.rs` and `motion.rs` (what is wrong), `film.rs` (strips), `glb.rs`, `fbx.rs` |
+| Cloth | `star_cloth.rs`, `cloth/` | `pattern.rs` (cloth cut and laid), `wear.rs` (garments round a body), `solve.rs` (the solver), `hit.rs` (what it lies on), `mod.rs` (one fall and its report, kept by content; thickness, hems, UVs, piping) |
 | Finishing | `finish.rs`, `hull.rs` | `done()`: weld 1e-6, sharp edges, weighted normals (weight 60, keep sharp), AO from kit.py's 14 rays on all cores with no vertex cap, one linear colour (R wear, G dirt, B part), UCX_ hulls thinned at 4.5% or hull() boxes |
 | Cache | `cache.rs`, `engine.rs` | BLAKE3 keys per part and per asset from what they are made of (not their line); memory LRU under a byte cap; finished `.glb` on disk in `~/.cache/relay-art` |
 | glTF | `gltf.rs` | `.glb` for UE5: a primitive per material slot, COLOR_0 linear, UCX_ siblings, Y up; same recipe, same bytes. `import` reads any `.glb` for the checks |
 | Checks | `check.rs` | Rules per asset class from the worktree's `art.toml` |
 | Queries | `query.rs` | bbox, clearance and contact, section, ray, at (with the recipe line), layout faults |
+| Textures | `tex/`, `star_tex.rs` | `texture()` and `tex.*`: UVs, baking, painting by code, repeating tiles, their checks and pictures (see Textures) |
 | Pictures | `view.rs` | A 2x2 sheet (front, side, top, three-quarter) coloured by material, wear, dirt or part; before/after compare |
+| Renders | `render/` | Finished pictures: a CPU path tracer over relay-mesh's BVH, its cleaning filter, tone curves, sprite sheets (see Renders) |
 | Daemon | `daemon.rs`, `service.rs` | One per user at `$XDG_RUNTIME_DIR/relay-art.sock`, JSON lines; started by the first call, gone after 10 idle minutes; every path confined to the request's worktree |
-| Faces | `main.rs`, `mcp.rs`, `plugins/art` | `relay-art <call>` and `relay art <call>`; `relay art-mcp` (the Art plugin's MCP server) with art_spec, art_build, art_check, art_query, art_where, art_view, art_diff, art_export |
+| Faces | `main.rs`, `mcp.rs`, `plugins/art` | `relay-art <call>` and `relay art <call>`; `relay art-mcp` (the Art plugin's MCP server) with art_spec, art_build, art_check, art_query, art_where, art_view, art_diff, art_export, art_rig, art_film, art_convert, art_render |
 
 relay-art is its own Cargo workspace: Starlark turns on serde_json's `arbitrary_precision`, which
 changed how relay-bus, relay-chat and relay-arbiter read numbers when it was unified with them (it
@@ -34,8 +39,15 @@ relay-art query art/home.star '{"clearance": ["SM_Tap", "SM_Kitchen"]}'
 relay-art where art/home.star 2.02 0.3 0.95        # which recipe line made the nearest surface
 relay-art view art/home.star SM_Tap --overlay parts  # writes .relay-art/views/SM_Tap.parts.png
 relay-art export art/home.star Content/Art/Home     # .glb files + manifest.json, all or nothing
+relay-art rig art/guard.star '{"clip": "Walk"}'     # a clip measured: feet, joints, loop, ground speed
+relay-art film art/guard.star '{"clip": "Walk", "views": ["front", "side"]}'   # a strip of its frames
+relay-art convert art/in/run.fbx art/in/run.glb     # any figure as a .glb
+relay-art render art/home.star '{"of": "SM_Tap", "light": "studio", "floor": "shadow"}'  # a finished picture
 relay-art stop
 ```
+
+`relay-art spec solids`, `spec figures` and `spec clips` are the whole recipe API of each, with an
+example a test builds. What follows is how they work and what to expect of them.
 
 `--local` runs a call in the CLI's own process instead of the daemon; `--pretty` spreads the JSON
 out. Recipes go in git; `.relay-art/` (pictures) and exported files do not.
@@ -45,6 +57,204 @@ Threads: a request uses every thread the machine has, unless `RELAY_ART_THREADS`
 an agent, so it sits in that agent's scope under `relay-agents.slice`, which gaming mode caps:
 while a game runs, a build uses the cap's threads (2 by default) instead of all of them taking
 turns (`threads.rs`). `relay-art stats` shows the width a request would get now.
+
+## Solids
+
+A solid is a shape that is still being worked on: `solid.box(..).cut(..).bevel(..)`. The whole chain
+is one cached part, built again when any step of it changes. Cuts are made on closed bodies (an open surface is told to `thicken()` first)
+and faces a cut made can have their own material (`inside=`). `bevel` works after any cut, on the
+edges that point outward. `done(shatter=shatter(8))` gives the whole asset and its pieces, which
+fit together, as `SM_X_S00` and on; `done(lods=[.5])` gives `SM_X_LOD1.glb`.
+
+## Characters
+
+Everything is in metres, +Z up, facing -Y, with the feet on z = 0; exported files are Y up as glTF
+asks. The two-legged templates carry the names of Unreal's mannequin.
+
+- **Skin.** Muscles (`cap`, `egg`) hang on bones and melt into one closed skin. Each remembers its
+  bone, so weights come from the muscles and are smoothed over the joints: at most four bones a
+  point, summing to one. Thin gaps between two parts melt shut: keep fingers and thighs apart.
+- **What is worn or held.** `add()` at a bone or a socket rides that bone, and stands in a socket's own
+  axes just as a game would hang it there. `add()` at a point moves as the skin under it does.
+  `wear()` cuts clothes out of the body's own skin, so they bend exactly as it does, and leaves out
+  the skin they hide. It suits a body of one skin; on an imported body that is already dressed in
+  many shells it picks up all of them. `weights(path)` copies weights from another body.
+- **Checks.** One root at the origin, bones of both sides, sides that are named for the side they
+  are on, points held by nothing or by a bone far away, more than four bones a point, size, feet on
+  the floor, and which way it faces.
+
+## Animation
+
+A clip is a list of things done in order, each on what is there so far. Turns are degrees from rest
+about the *model's* axes, never the bone's own, so the same numbers mean the same on any rig.
+
+- **Walks and runs** (`walk(speed)`) plan the feet on the ground first and carry the body over them.
+  The sole's own skin rolls over the floor from heel to toe, so nothing slides or sinks. Two legs,
+  four, or any set with its own beats.
+- **Reaching** (`reach`, `aim`) solves two bones exactly and longer chains by turns. Near full stretch it
+  slows down instead of snapping straight; what it cannot reach is a finding with the distance.
+- **Another body's clip** (`use`) pairs bones by plain name (Unreal, Mixamo, Blender and plain ones;
+  `map=` for the rest), tells left from right by where they are when a file names them the wrong way
+  round, turns each bone as the other's turned, scales its way over the ground by leg length, and
+  puts the feet down where they stood. Hands may miss what they touched on a body of other
+  proportions: add a `reach()` after it.
+- **Checks** (`art_build`, `art_rig`): feet that slide while they stand, sink or never stand; joints that
+  jump a frame, stretch, or bend backwards; hands inside the body; a loop that does not meet; a
+  reach that fell short. They measure the skin, and allow for a body's size. They do not see a
+  stiff or lifeless pose: look at one `art_film`.
+- **In the game.** A walk made without `travel` stays on the spot: move the body at the `ground_speed`
+  that `art_rig` gives. With `travel=True` and `root_motion()` the root bone goes over the ground.
+
+Not built: cloth that swings as the body moves, twist bones and corrective shapes, IK that turns the
+whole body to reach, and a clip's direction of travel changing the root's heading.
+
+## Textures
+
+A recipe says what each material is; the build lays the model out flat, bakes what it needs, paints
+the pictures and puts them in the `.glb`. `relay-art spec textures` is the whole API; the worked
+examples are in `crates/relay-art/recipes/textures.star` (an axe, a crate, a leather vest, four tiles).
+
+```python
+a.texture({"Blade": tex.like("steel", wear=.6), "Grip": tex.like("leather", color="#40251a")}, size=1024).done()
+tex.tile("T_Brick", tex.like("stone"), size=1024, metres=1.0)
+```
+
+What happens, in order (`tex/mod.rs`, `apply`):
+
+1. **UVs** (`uv.rs`, `pack.rs`). Faces are joined into pieces as long as their directions stay near
+   one plane (a flat side, a pipe, a gentle dome), each piece is opened to one rim and unrolled as
+   rigidly as it can be. One that folds, laps itself or stretches by more than 9% is cut, a box at its
+   edges and a bent bar across, and neighbours that still unroll together are joined again. Shading breaks,
+   materials and parts are always cut. The packer tries a scale on a grid of bits, so pieces go into
+   each other's hollows, with `margin` pixels between them. Same mesh, same UVs.
+2. **Baking** (`bake.rs`). Tangents are MikkTSpace's (`bevy_mikktspace`), as Unreal and Godot make them,
+   and written to the file. With `light=True`, `high=` or a thinned figure, a ray a pixel (and four
+   for the direction) reads the detailed model from a cage, part by part, so neighbours are never hit; `missed` is
+   the share that found nothing. Shade, worn edges, corners and thickness are rays too, at half size.
+3. **Painting** (`paint.rs`, `field.rs`, `noise.rs`, `mats.rs`). Heights first, then colour,
+   roughness and metal, each a sum of coats with masks. Patterns live in space, so they cross seams
+   unbroken; woven ones and scratches lie on the unrolled piece in metres. A pattern finer than two
+   pixels fades to its mean and is named in the build's `notes`.
+4. **Files**. Base colour (sRGB), normal, ORM (occlusion R, roughness G, metal B), glow when used; 8-bit PNG.
+   The pictures in the `.glb` have green up, as glTF says and both engines expect of it. The PNGs beside it have green
+   down for Unreal unless `green="godot"`. In Unreal: BC sRGB on, N as normal map, ORM sRGB off.
+
+The layout and the baked data are kept in memory by content (300 MB at most), so a new colour only paints
+(the 2K chest: 0.55 to 0.68 s in place of 1.2 to 1.5 s).
+
+Checks (limits in `art.toml`: `texels`, `texture_max`, `texture_mb`): `uv_overlap`, `uv_outside`,
+`uv_stretch`, `unpainted`, `texels`, `texture_size`, `texture_memory`, `black`, `white`, `bake_miss`. A `.glb`
+from elsewhere gets the ones on size and memory. Godot 4.7 (headless import) and Blender 5.2 (a render of the
+light crate) read the files as meant; Unreal has not been tried.
+
+Measured on a Ryzen 7 9800X3D (16 threads) with other builds taking most of it (load 15; 2026-12-21,
+release without LTO, the best of three runs, one process each):
+
+| What | Triangles | Maps | UVs | Bake | Paint | Whole run | Peak memory |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Chest of bevelled planks | 11,544 | 1K | 0.14 s | 0.14 s | 0.14 s | 0.43 s | 103 MB |
+| The same | 11,544 | 2K | 0.14 s | 0.46 s | 0.57 s | 1.2 s | 314 MB |
+| The same | 11,544 | 4K | 0.12 s | 0.88 s | 1.9 s | 2.9 s | 1,042 MB |
+| Axe | 1,100 | 2K | 0.04 s | 0.36 s | 0.50 s | 0.93 s | 331 MB |
+| Game outfit (jacket, jeans, boots) | 137,939 | 4K | 3.5 s | 3.3 s | 2.0 s | 8.8 s | 1,212 MB |
+
+Sparser versions and broken pieces wear the same pictures as the whole: their files name its material
+(`M_Crate`) and hold no copy, so the game gives them the one material. What a break opens is
+`shatter(mat=)`, which is not painted.
+
+What it does not do: one set of pictures an asset (no UDIMs), no 16-bit normals, no compressed
+(BC7) pictures, no separate position or id maps, no text on decals.
+
+## Renders
+
+`art_render` draws finished pictures (icons, sprites, menu and promo art) by following paths of light
+on the CPU, where the games' scripts used Blender's Cycles. `relay-art spec render` lists every
+option; a recipe names a picture with `render(..)`, or a call asks for one of a recipe or a file:
+
+```python
+render("Trophy", of="SM_Trophy", light="studio", floor="shadow", size=1024, sizes=[256, 64])
+render("Drill", of="SM_Drill", camera={"tilt": 90, "flat": True, "across": 2.4}, size=320, sheet={"turns": 4})
+render("Case", of=["SM_Glass", {"of": "SM_Hollow", "mats": {"*": {"glass": 1, "ior": 1}}}, "SM_Cup"],
+       mats={"Glass": {"glass": 1, "color": "#dff5ee", "depth": .6}}, light="product", floor="#e8ecf4", size=[1920, 1080])
+```
+
+Pictures land in `.relay-art/renders/` (or `out`), a copy of at most 768 px over grey in
+`.relay-art/views/`. The answer has the noise left, how much of the picture the subject covers, how
+much of it is burnt out or black, and `findings` that say what to change, so an agent can tell from
+numbers whether to look again. A picture whose ask, models and textures have not changed is not drawn again.
+
+- **Light:** every surface aims for a lamp and follows a bounce, weighed against each other; lamps
+  are areas, balls, spots, suns, glowing surfaces and the world (a sky, soft windows in it, or a
+  `.hdr`). Watts are Blender's. The sets (`studio`, `product`, `icon`, `day`, `sunset`, `night`,
+  `soft`) stand round the camera and grow with the subject.
+- **Surfaces:** glTF's metal and roughness with its textures, a clear coat, glass that is rough or
+  coloured by depth, thin panes, light under skin and wax, vertex wear and dirt. No light is made or
+  lost: a white thing in white light cannot be seen (a test, within 2.5%, for eight materials).
+- **Glass lets shadow rays straight through, tinted,** so what stands in a glass case is lit
+  cleanly. Bright patterns gathered by a lens need `caustics=True`, which is slow and grainy.
+- **Cleaning:** colour is divided out, five passes blend what is alike in colour, slant and clearness
+  and no brighter than noise explains, and colour goes back in, so textures stay sharp. `denoise=False`
+  turns it off.
+- **Clear backgrounds** have real alpha, through glass too. A PNG has one alpha for all three
+  colours, so coloured glass keeps its tint as a thin layer of colour. `floor="shadow"` keeps only
+  the shadow, faded out before the edge of the picture.
+- **Same ask, same bytes,** on any number of threads, unless the clock stopped it (`stopped_by: time`).
+
+Time and memory (release build, 16 threads, other work running) are in `docs/perf/ART-RENDERS-2026-12-21.md`:
+a 512 px icon in 1.4 to 2.1 s, a 1080p studio picture in 8 to 12 s, glass in a white room at 1080p in 35 s.
+
+Not done: `.exr` skies (`.hdr` is read), procedural bumps and noise (use `normal_map`), hair, fog,
+motion blur, displacement, lamps seen through `caustics=False` glass as bright patterns, and an
+alpha of its own for each colour.
+
+## Cloth
+
+`cloth.*` makes a solid by letting cloth fall: it goes in an asset or on a figure with `add`, and can
+be cut, moved and thinned like any other. `relay-art spec cloth` lists every option.
+
+```python
+bed = solid.box((1.2, 2, .42), at=(0, 0, .25), bev=.05, seg=4)
+a.add(cloth.rect(1.7, 1.5, fabric="wool", rumple=1.2, at=(.05, -.25, .47), on=[bed], floor=0), "Wool")   # a blanket
+p = cloth.pillow(.46, .46)
+a.add(p, "Linen"); a.add(p.cord("seam", .0035), "Piping")
+a.add(cloth.curtain(1.55, 2.44, span=.7), "Curtain")            # hangs from the origin
+f.add(cloth.wear("trousers", on=f), "Denim")                    # on a Figure, with weights
+f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")  # over them
+```
+
+- **How it falls.** Points joined by threads (stretch, shear, bending in real units), 1,000 to 4,500
+  small steps a second, one pass each (XPBD, "small steps"). It lies on any solid, figure or read
+  model, on a floor, and on itself. It slows down in the second half of its `time`, for what is
+  wanted is how it lies. The same recipe gives the same bytes on any number of threads.
+- **Garments** need no pattern. A shell is laid round the body, cut at the neck, waist, cuffs and
+  hem, parted at the shoulders and sides into pieces, each piece flattened, and then falls with those
+  lengths times `wide` and `long`: that slack is where its folds come from. Its body is one outer
+  skin made for it, so a figure of overlapping parts, or a read model, can be dressed.
+  Garments go on in order: each lies on those added before it.
+- **On a figure** a garment takes the weights of the skin under it, sleeves from the arm only, and the
+  skin it hides is left out (`f.add(..., hide=False)` keeps it). It moves with the body as skin
+  does; it does not swing.
+- **What comes out.** A closed sheet of the fabric's thickness with a turned hem, smooth, its UVs the
+  flat cloth in metres, thinned to `tris`. Garments are thinned to 14,000 triangles unless told.
+- **Numbers.** Each build line has `cloth`: points, seconds until still, stretch %, how far inside
+  something (mm), places where it passes through itself. More than 2 mm inside fails the check;
+  still moving, stretched over 6% and crossing itself often are warnings that say what to change. Cloth
+  that comes apart is an error that says when and where.
+- **Kept.** By the cloth's own options, what it lies on and the files those are read from, in memory and in
+  `~/.cache/relay-art/cloth`. Another material, place in the asset, thickness or triangle count does
+  not let it fall again.
+
+Not built: garments from hand-drawn pattern pieces, collars that fold over, hoods and pockets, and
+cloth that moves by itself in a clip (baked to bones or morph targets).
+
+## Godot
+
+`art_export(..., engine="godot")` (`--godot` on the command line) writes the same models under the names
+Godot's importer acts on: hulls end in `-convcolonly`, so they become collision shapes instead of a
+second visible mesh, and looping clips end in `-loop`, so they loop. Read back from
+Godot 4.7 to be sure of both. Wear and dirt stay in the vertex colours for a shader. Godot makes its own LODs.
+A `_LOD1` or broken piece of a painted model still names the whole's material and holds no pictures:
+give it that material in the scene. PNGs beside a model want `green="godot"` in `texture()`.
 
 ## Differences from Blender's builds
 
@@ -56,9 +266,7 @@ turns (`threads.rs`). `relay-art stats` shows the width a request would get now.
   index, not from Python's random sequence, so a part keeps them when others change. Means match
   in distribution, not value by value.
 - A thin asset whose thinned hull would be flat keeps a usable hull (Blender makes a flat one).
-- Not built yet: `mesh()` of a Blender object, cloth (`simulate`), `shatter`, `ply`, `thicken`,
-  `smooth`, 3D booleans. The report's foreign-op plan (brief AB: Blender as a cached step) covers
-  cloth; the rest are small ports.
+- A Blender object comes in as a file: export it once and use `solid.file()`.
 - Parity against Blender (triangles within 2%, bbox within 0.5 mm, colour means within 0.02) is
   brief AA and needs Blender: run it on a machine that has it.
 

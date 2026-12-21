@@ -96,6 +96,16 @@ impl Texture {
     }
 }
 
+impl File {
+    /// Triangles given as they are, one part: where each corner is, the way it faces and its
+    /// colour. For a caller that already holds a mesh (relay-art), with no file between.
+    pub fn plain(at: Vec<V3>, facing: &[V3], color: Vec<[u8; 4]>, corners: Vec<[u32; 3]>) -> File {
+        assert!(at.len() == facing.len() && at.len() == color.len() && corners.iter().flatten().all(|i| (*i as usize) < at.len()));
+        let until = corners.len();
+        File { at, facing: facing.iter().map(|n| pack(*n)).collect(), color, corners, pieces: vec![FilePiece { name: "mesh".into(), open: true, texture: None, until }], ..File::default() }
+    }
+}
+
 /// Reads a stored file by what it starts with.
 pub fn read(bytes: &[u8], decode: Decode) -> Result<File, String> {
     let file = if bytes.starts_with(b"glTF") { glb(bytes, decode)? } else { stl(bytes)? };
