@@ -10,7 +10,6 @@ use crate::finish::Finished;
 use relay_mesh::math::V3;
 use relay_mesh::Mesh;
 use serde_json::{json, Value};
-use std::collections::HashMap;
 
 /// What the vertex colour shows in a picture of the asset.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
@@ -129,8 +128,11 @@ fn write(f: &Finished, preview: Option<Overlay>) -> Vec<u8> {
     let second = m.v2s("uv2").filter(|_| preview.is_none());
     let (mut tan, mut tex2) = (Vec::new(), Vec::new());
     let mut buf = Buf { bin: Vec::new(), views: Vec::new(), accessors: Vec::new() };
-    // One vertex a distinct (position, normal, uv, colour) corner.
-    let mut key_of: HashMap<Corner, u32> = HashMap::with_capacity(m.corners());
+    // One vertex a distinct (position, normal, uv, colour) corner. The corners of one position are
+    // few, so each position keeps a chain of the vertices made from it, and a corner is compared
+    // with those alone: no hashing, and the same vertices in the same order as a map gave.
+    let mut head = vec![u32::MAX; m.positions.len()];
+    let (mut chain, mut made): (Vec<u32>, Vec<Corner>) = (Vec::with_capacity(m.corners()), Vec::with_capacity(m.corners()));
     let (mut pos, mut nrm, mut tex, mut col) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut corner_vertex = Vec::with_capacity(m.corners());
     for c in 0..m.corners() {
@@ -156,16 +158,22 @@ fn write(f: &Finished, preview: Option<Overlay>) -> Vec<u8> {
         };
         let (t, u2) = (tangents.map_or([0.; 4], |(t, w)| { let t = y_up(t[c]); [t[0], t[1], t[2], w[c]] }), second.map_or([0.; 2], |u| u[c]));
         let key = (v, n.map(f32::to_bits), uv.map(f32::to_bits), color, [t[0], t[1], t[2], t[3], u2[0], u2[1]].map(f32::to_bits));
-        let next = pos.len() as u32 / 3;
-        let id = *key_of.entry(key).or_insert_with(|| {
+        let mut id = head[v as usize];
+        while id != u32::MAX && made[id as usize] != key {
+            id = chain[id as usize];
+        }
+        if id == u32::MAX {
+            id = made.len() as u32;
+            chain.push(head[v as usize]);
+            head[v as usize] = id;
+            made.push(key);
             pos.extend(y_up(m.positions[v as usize]));
             nrm.extend(y_up(n));
             tex.extend([uv[0], 1. - uv[1]]);
             col.push(color);
             if tangents.is_some() { tan.extend(t); }
             if second.is_some() { tex2.extend([u2[0], 1. - u2[1]]); }
-            next
-        });
+        }
         corner_vertex.push(id);
     }
     let count = pos.len() / 3;

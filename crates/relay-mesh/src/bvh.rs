@@ -5,6 +5,7 @@
 //! nodes in one flat array. Rays use the slab test against each node's box.
 
 use crate::math::{cross, dot, sub, V3};
+use rayon::prelude::*;
 
 #[derive(Debug, Clone, Copy)]
 struct Node {
@@ -46,6 +47,8 @@ const LEAF: usize = 4;
 const BINS: usize = 12;
 /// Below this many triangles a subtree is built on one thread.
 const ALONE: usize = 4_096;
+/// Above this many, a split's passes over its triangles are shared out between threads.
+const WIDE_PASS: usize = 65_536;
 
 fn grow(lo: &mut V3, hi: &mut V3, p: V3) {
     for k in 0..3 {
@@ -66,15 +69,20 @@ impl Bvh {
         let nodes = if n == 0 {
             vec![Node { lo: [0.; 3], hi: [0.; 3], first: 0, count: 0, right: 0 }]
         } else {
-            let mut prims = Prims { lo: Vec::with_capacity(n), hi: Vec::with_capacity(n), centre: Vec::with_capacity(n) };
-            for t in &tris {
+            let boxed = |t: &[V3; 3]| {
                 let (mut lo, mut hi) = (t[0], t[0]);
                 grow(&mut lo, &mut hi, t[1]);
                 grow(&mut lo, &mut hi, t[2]);
-                prims.lo.push(lo);
-                prims.hi.push(hi);
-                prims.centre.push(std::array::from_fn(|k| (t[0][k] + t[1][k] + t[2][k]) / 3.));
-            }
+                (lo, hi)
+            };
+            let centre = |t: &[V3; 3]| -> V3 { std::array::from_fn(|k| (t[0][k] + t[1][k] + t[2][k]) / 3.) };
+            let prims = if n > WIDE_PASS {
+                let (lo, hi) = tris.par_iter().map(boxed).unzip();
+                Prims { lo, hi, centre: tris.par_iter().map(centre).collect() }
+            } else {
+                let (lo, hi) = tris.iter().map(boxed).unzip();
+                Prims { lo, hi, centre: tris.iter().map(centre).collect() }
+            };
             build(&prims, &mut order, 0, 0)
         };
         Bvh { nodes, order, tris }
@@ -83,7 +91,9 @@ impl Bvh {
     /// A tree over a triangulated mesh.
     pub fn of(mesh: &crate::Mesh) -> Bvh {
         let p = &mesh.positions;
-        let tris = mesh.corner_verts.as_chunks::<3>().0.iter().map(|t| t.map(|v| p[v as usize])).collect();
+        let corners = mesh.corner_verts.as_chunks::<3>().0;
+        let tri = |t: &[u32; 3]| t.map(|v| p[v as usize]);
+        let tris = if corners.len() > WIDE_PASS { corners.par_iter().map(tri).collect() } else { corners.iter().map(tri).collect() };
         Bvh::new(tris)
     }
 
@@ -146,31 +156,53 @@ impl Bvh {
 
     /// The nearest point of any triangle to `p`, if one is within `max`: (distance, point, triangle).
     pub fn nearest(&self, p: V3, max: f32) -> Option<(f32, V3, u32)> {
-        let mut best: Option<(f32, V3, u32)> = None;
+        if self.tris.is_empty() {
+            return None;
+        }
+        let gap2 = |n: &Node| -> f32 { (0..3).map(|k| (n.lo[k] - p[k]).max(0.).max(p[k] - n.hi[k]).powi(2)).sum() };
+        // Of triangles exactly as near, the one a walk of right halves first would have met last:
+        // the leftmost leaf, and in it the last. The nearer half is walked first here, so ties are
+        // settled by place instead of by the order they are met in; the answers stay the same.
+        let mut best: Option<(f32, V3, u32, u32, u32)> = None;
         let mut limit2 = max * max;
-        let mut stack = vec![0u32];
-        while let Some(i) = stack.pop() {
-            let node = self.nodes[i as usize];
-            let d2: f32 = (0..3).map(|k| (node.lo[k] - p[k]).max(0.).max(p[k] - node.hi[k]).powi(2)).sum();
-            if d2 > limit2 || self.tris.is_empty() {
+        // Each level pushes two and pops one; there are at most 61.
+        let mut stack = [(0u32, 0f32); 128];
+        stack[0] = (0, gap2(&self.nodes[0]));
+        let mut sp = 1;
+        while sp > 0 {
+            sp -= 1;
+            let (i, d2) = stack[sp];
+            if d2 > limit2 {
                 continue;
             }
+            let node = self.nodes[i as usize];
             if node.count > 0 {
-                for &t in &self.order[node.first as usize..(node.first + node.count) as usize] {
+                for at in node.first..node.first + node.count {
+                    let t = self.order[at as usize];
                     let q = closest_on_tri(p, &self.tris[t as usize]);
                     let d = sub(q, p);
                     let d2 = dot(d, d);
-                    if d2 <= limit2 {
+                    let wins = d2 < limit2
+                        || d2 == limit2 && best.is_none_or(|(_, _, _, leaf, at_was)| node.first < leaf || node.first == leaf && at > at_was);
+                    if wins {
                         limit2 = d2;
-                        best = Some((d2.sqrt(), q, t));
+                        best = Some((d2.sqrt(), q, t, node.first, at));
                     }
                 }
             } else {
-                stack.push(node.first);
-                stack.push(node.right);
+                let (a, b) = (node.first, node.right);
+                let (da, db) = (gap2(&self.nodes[a as usize]), gap2(&self.nodes[b as usize]));
+                // Farther pushed first, so the nearer is walked first.
+                let (far, near) = if da <= db { ((b, db), (a, da)) } else { ((a, da), (b, db)) };
+                for e in [far, near] {
+                    if e.1 <= limit2 {
+                        stack[sp] = e;
+                        sp += 1;
+                    }
+                }
             }
         }
-        best
+        best.map(|(d, q, t, _, _)| (d, q, t))
     }
 
     /// Bytes held.
@@ -225,14 +257,33 @@ fn build_into(prims: &Prims, order: &mut [u32], base: usize, depth: usize, out: 
 
 /// The box over `order`, and where to split it (with `order` partitioned), or a leaf.
 fn split(prims: &Prims, order: &mut [u32], base: usize, depth: usize) -> (Node, Option<usize>) {
-    let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
-    let (mut clo, mut chi) = ([f32::MAX; 3], [f32::MIN; 3]);
-    for &t in order.iter() {
-        let t = t as usize;
-        grow(&mut lo, &mut hi, prims.lo[t]);
-        grow(&mut lo, &mut hi, prims.hi[t]);
-        grow(&mut clo, &mut chi, prims.centre[t]);
-    }
+    let boxes = |part: &[u32]| {
+        let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+        let (mut clo, mut chi) = ([f32::MAX; 3], [f32::MIN; 3]);
+        for &t in part {
+            let t = t as usize;
+            grow(&mut lo, &mut hi, prims.lo[t]);
+            grow(&mut lo, &mut hi, prims.hi[t]);
+            grow(&mut clo, &mut chi, prims.centre[t]);
+        }
+        (lo, hi, clo, chi)
+    };
+    // The top splits see every triangle: those passes go on all threads, in chunks whose boxes
+    // are joined after (a min and a max, so the same box in any order).
+    let (lo, hi, clo, chi) = if order.len() > WIDE_PASS {
+        order.par_chunks(WIDE_PASS / 4).map(boxes).reduce(
+            || ([f32::MAX; 3], [f32::MIN; 3], [f32::MAX; 3], [f32::MIN; 3]),
+            |mut a, b| {
+                grow(&mut a.0, &mut a.1, b.0);
+                grow(&mut a.0, &mut a.1, b.1);
+                grow(&mut a.2, &mut a.3, b.2);
+                grow(&mut a.2, &mut a.3, b.3);
+                a
+            },
+        )
+    } else {
+        boxes(order)
+    };
     let count = order.len();
     let leaf = Node { lo, hi, first: base as u32, count: count as u32, right: 0 };
     // Past depth 60 a node stays a leaf, so a ray's stack of 64 never runs out.
@@ -246,14 +297,32 @@ fn split(prims: &Prims, order: &mut [u32], base: usize, depth: usize) -> (Node, 
     if ext[axis] > 1e-12 {
         let scale = BINS as f32 / ext[axis];
         let bin_of = |c: V3| (((c[axis] - clo[axis]) * scale) as usize).min(BINS - 1);
-        let mut bins = [([f32::MAX; 3], [f32::MIN; 3], 0usize); BINS];
-        for &t in order.iter() {
-            let t = t as usize;
-            let b = &mut bins[bin_of(prims.centre[t])];
-            grow(&mut b.0, &mut b.1, prims.lo[t]);
-            grow(&mut b.0, &mut b.1, prims.hi[t]);
-            b.2 += 1;
-        }
+        let fill = |part: &[u32]| {
+            let mut bins = [([f32::MAX; 3], [f32::MIN; 3], 0usize); BINS];
+            for &t in part {
+                let t = t as usize;
+                let b = &mut bins[bin_of(prims.centre[t])];
+                grow(&mut b.0, &mut b.1, prims.lo[t]);
+                grow(&mut b.0, &mut b.1, prims.hi[t]);
+                b.2 += 1;
+            }
+            bins
+        };
+        let bins = if order.len() > WIDE_PASS {
+            order.par_chunks(WIDE_PASS / 4).map(fill).reduce(
+                || [([f32::MAX; 3], [f32::MIN; 3], 0usize); BINS],
+                |mut a, b| {
+                    for (a, b) in a.iter_mut().zip(b) {
+                        grow(&mut a.0, &mut a.1, b.0);
+                        grow(&mut a.0, &mut a.1, b.1);
+                        a.2 += b.2;
+                    }
+                    a
+                },
+            )
+        } else {
+            fill(order)
+        };
         let mut best = (f32::MAX, BINS / 2);
         let mut left = [(0f32, 0usize); BINS];
         let (mut l, mut h, mut c) = ([f32::MAX; 3], [f32::MIN; 3], 0);
@@ -969,6 +1038,64 @@ mod tests {
         assert!(deep.passes([0.2, 0.2, -1.], [0., 0., 1.], 99., |m| { met.push(m.tri); true }));
         met.sort();
         assert_eq!(met, (0..23).collect::<Vec<_>>());
+    }
+
+    /// The walk `nearest` had before it went nearer half first: right halves first, the last met wins.
+    fn nearest_before(b: &Bvh, p: V3, max: f32) -> Option<(f32, V3, u32)> {
+        let mut best: Option<(f32, V3, u32)> = None;
+        let mut limit2 = max * max;
+        let mut stack = vec![0u32];
+        while let Some(i) = stack.pop() {
+            let node = b.nodes[i as usize];
+            let d2: f32 = (0..3).map(|k| (node.lo[k] - p[k]).max(0.).max(p[k] - node.hi[k]).powi(2)).sum();
+            if d2 > limit2 {
+                continue;
+            }
+            if node.count > 0 {
+                for &t in &b.order[node.first as usize..(node.first + node.count) as usize] {
+                    let q = closest_on_tri(p, &b.tris[t as usize]);
+                    let d = sub(q, p);
+                    if dot(d, d) <= limit2 {
+                        limit2 = dot(d, d);
+                        best = Some((limit2.sqrt(), q, t));
+                    }
+                }
+            } else {
+                stack.push(node.first);
+                stack.push(node.right);
+            }
+        }
+        best
+    }
+
+    #[test]
+    fn the_nearest_is_what_it_was() {
+        // A torus, and a grid whose shared edges and corners make many exact ties.
+        let m = crate::report::tests::torus(1., 0.3, 64, 32).triangulate();
+        let mut tris: Vec<[V3; 3]> = m.corner_verts.as_chunks::<3>().0.iter().map(|t| t.map(|v| m.positions[v as usize])).collect();
+        for i in 0..19u32 {
+            for j in 0..19u32 {
+                let at = |a: u32, b: u32| [a as f32 * 0.1 - 1., b as f32 * 0.1 - 1., -0.5];
+                tris.push([at(i, j), at(i + 1, j), at(i + 1, j + 1)]);
+                tris.push([at(i, j), at(i + 1, j + 1), at(i, j + 1)]);
+            }
+        }
+        let b = Bvh::new(tris);
+        let mut k = 0u32;
+        for x in -12..=12 {
+            for y in -12..=12 {
+                for z in [-0.7f32, -0.5, -0.2, 0., 0.25] {
+                    k += 1;
+                    let p = [x as f32 * 0.1, y as f32 * 0.1, z];
+                    for max in [0.05f32, 0.3, 5.] {
+                        let (a, w) = (b.nearest(p, max), nearest_before(&b, p, max));
+                        assert_eq!(a.map(|h| (h.0.to_bits(), h.1.map(f32::to_bits), h.2)), w.map(|h| (h.0.to_bits(), h.1.map(f32::to_bits), h.2)), "{p:?} {max}");
+                    }
+                }
+            }
+        }
+        assert!(k > 3000);
+        assert!(Bvh::new(vec![]).nearest([0.; 3], 1.).is_none());
     }
 
     #[test]

@@ -5,6 +5,7 @@
 
 use crate::finish::Finished;
 use crate::gltf::{write_preview, Overlay};
+use rayon::prelude::*;
 use relay_solid::{draw, panes, Camera, Shot, Sight};
 use serde::Serialize;
 
@@ -90,8 +91,9 @@ pub fn picture(f: &Finished, overlay: Overlay, views: Views, size: u32, camera: 
     let (width, height) = (cell * cells, cell * cells);
     let mut rgba: Vec<u8> = GROUND.iter().copied().cycle().take((width * height * 4) as usize).collect();
     let mut info = Vec::new();
-    for (sight, cx, cy) in layout {
-        let (pic, pane) = one(sight, cell, cell);
+    // The views drawn side by side, one a thread, then laid out in order.
+    let drawn: Vec<_> = layout.par_iter().map(|&(sight, _, _)| one(sight, cell, cell)).collect();
+    for ((sight, cx, cy), (pic, pane)) in layout.into_iter().zip(drawn) {
         blit(&mut rgba, width, &pic.pixels, pic.width, pic.height, cx * cell, cy * cell);
         let p = pane.first();
         let flat = !matches!(sight, Sight::Solid(_));

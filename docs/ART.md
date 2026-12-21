@@ -360,16 +360,16 @@ give it that material in the scene. Pictures beside a model want `green="godot"`
 `scripts/perf/art-bench.fish` builds in release and writes one JSON line per step to
 `docs/perf/art-runs/<date>-<host>.jsonl`: the kernel at 1M triangles, every Home asset step by
 step (assemble, weld, normals, AO, collision, glTF), the cache (cold, warm, one edit), and warm
-calls through the daemon's socket (median and p95 of 50). First readings: `docs/perf/ART-2026-12-20.md`.
+calls through the daemon's socket (median and p95 of 50). First readings: `docs/perf/ART-2026-12-20.md`; the dev upgrade and the new parts (`art-features`): `docs/perf/ART-2026-12-21.md`.
 
-Leads for tuning, largest first (after the second round, `docs/perf/ART-2026-12-20.md`):
+Leads for tuning, largest first (after the third round, `docs/perf/ART-2026-12-21.md`):
 
-1. **AO in dense assets.** The Radiator's AO is 48 of its 52 ms: its vertices have more than 128
-   triangles within reach, so they still fire one ray at a time down the 4-wide tree. Splitting
-   long thin triangles in the tree (spatial splits), or fewer rays where the reach is crowded.
-2. **The BVH build** bins the top levels on one thread (173 ms for 1M triangles here); parallel
-   binning of the first splits. Matters for big imports, not the Home assets.
-3. **Starlark evaluation** is now paid only when a recipe's text changes (2.3 ms for Home): an edit
+1. **A colour change on a painted model** works every noise field out again (1.9 s for
+   `textures.star`, against 1.9 ms warm): keep the fields a layout's paint used, by field and layout.
+2. **Cloth cold** (2.7 to 4 s): the solver's fall and keeping apart are half of it.
+3. **Texture bakes cold** (13.5 s for `textures.star`): rays are a quarter to a third, noise a fifth.
+4. **AO in dense assets.** The Radiator's AO is 65 of its 73 ms here: its vertices have more than
+   128 triangles within reach, so they fire one ray at a time. One walk shared by all 14 rays and a
+   tighter gather were tried and gave nothing; spatial splits are what is left.
+5. **Starlark evaluation** is paid only when a recipe's text changes (3 ms for Home): an edit
    could evaluate only the assets it touches.
-4. **Picture sheets** write a preview .glb and read it back, then draw their four views one after
-   another (17 ms for 768 px): draw from the mesh, and the views in parallel.
