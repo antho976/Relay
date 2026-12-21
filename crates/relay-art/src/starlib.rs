@@ -634,6 +634,19 @@ fn asset_methods(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
+    /// Paints it: what each material looks like, by code (docs/ART.md, "Textures").
+    fn texture<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let t = crate::star_tex::texture_of(&args.items, &kwargs, eval)?;
+        let h = this.downcast_ref::<AssetHandle>().ok_or_else(|| anyhow::anyhow!("not an Asset"))?;
+        let mut r = store(eval)?.recipe.borrow_mut();
+        let asset = &mut r.assets[h.index];
+        if asset.done.is_some() || asset.texture.is_some() {
+            anyhow::bail!("{} is already {}", asset.name, if asset.done.is_some() { "done(): call texture() before it" } else { "textured: one call names all its materials" });
+        }
+        asset.texture = Some(t);
+        Ok(this)
+    }
+
     /// Finishes the asset: weld, normals, AO, wear and dirt colours, collision. collide: hull, boxes or mesh.
     fn done<'v>(
         #[starlark(this)] this: Value<'v>,
@@ -750,7 +763,7 @@ pub fn globals(builder: &mut GlobalsBuilder) {
         if name.is_empty() || name.contains(['/', '\\', '.']) {
             anyhow::bail!("an asset name is a file name: letters, digits and _ ({name:?})");
         }
-        r.assets.push(AssetRecipe { name: name.to_string(), parts: Vec::new(), hulls: Vec::new(), done: None, span });
+        r.assets.push(AssetRecipe { name: name.to_string(), parts: Vec::new(), hulls: Vec::new(), done: None, texture: None, span });
         Ok(AssetHandle { index: r.assets.len() - 1, name: name.to_string() })
     }
 

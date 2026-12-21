@@ -24,6 +24,8 @@ pub struct Finished {
     pub timings: Timings,
     /// Said when something could not be made, such as a hull of a flat asset.
     pub notes: Vec<String>,
+    /// Its pictures, when the recipe paints it.
+    pub maps: Option<Arc<crate::tex::Maps>>,
 }
 
 #[derive(Debug, Clone, Default, serde::Serialize)]
@@ -166,7 +168,7 @@ pub fn finish(name: &str, asm: Assembled, done: &Done, boxes: &[HullBox]) -> Fin
         },
     };
     let collision_ms = ms(t);
-    Finished { name: name.to_string(), mesh: tri, mats: asm.mats, collision, timings: Timings { weld_ms, normals_ms, ao_ms, collision_ms, total_ms: ms(t0) }, notes }
+    Finished { name: name.to_string(), mesh: tri, mats: asm.mats, collision, timings: Timings { weld_ms, normals_ms, ao_ms, collision_ms, total_ms: ms(t0) }, notes, maps: None }
 }
 
 fn ms(t: Instant) -> f64 {

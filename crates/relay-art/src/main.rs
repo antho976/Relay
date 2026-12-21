@@ -2,7 +2,8 @@
 //!
 //!   relay-art build <recipe> [asset ...]        relay-art check <recipe|file.glb>
 //!   relay-art query <recipe> '<q as JSON>'      relay-art where <recipe> <x> <y> <z>
-//!   relay-art view <recipe> <asset> [--overlay materials|wear|dirt|parts] [--views sheet|front|side|top|solid] [--size N]
+//!   relay-art view <recipe> <asset> [--overlay materials|wear|dirt|parts|textured|uv|maps|...] [--views sheet|front|side|top|solid] [--size N]
+//!                  [--turn DEG --tilt DEG] [--zoom N] [--at X,Y,Z]
 //!   relay-art diff <a> <b> [--picture]          relay-art export <recipe> <dir> [asset ...] [--force]
 //!   relay-art rig <file|recipe> ['<more as JSON>']   relay-art film <file|recipe> ['<more as JSON>']
 //!   relay-art convert <file|recipe> <out.glb> ['<more as JSON>']
@@ -20,7 +21,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 fn usage() -> ExitCode {
-    eprintln!("{}", include_str!("main.rs").lines().skip(2).take(11).map(|l| l.trim_start_matches("//!").trim_start_matches(' ')).collect::<Vec<_>>().join("\n"));
+    eprintln!("{}", include_str!("main.rs").lines().skip(2).take(12).map(|l| l.trim_start_matches("//!").trim_start_matches(' ')).collect::<Vec<_>>().join("\n"));
     ExitCode::from(2)
 }
 
@@ -43,6 +44,7 @@ fn main() -> ExitCode {
     };
     let root = opt("--root").map(PathBuf::from).unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
     let (overlay, views, size, idle) = (opt("--overlay"), opt("--views"), opt("--size"), opt("--idle-secs"));
+    let eye = ["turn", "tilt", "zoom", "at"].map(|n| (n, opt(&format!("--{n}"))));
     let Some(cmd) = args.first().cloned() else { return usage() };
     let rest: Vec<String> = args[1..].to_vec();
     let root_s = match root.canonicalize() {
@@ -93,6 +95,14 @@ fn main() -> ExitCode {
             }
             if let Some(s) = size.and_then(|s| s.parse::<u64>().ok()) {
                 r["size"] = json!(s);
+            }
+            for (n, v) in eye {
+                let v: Vec<f64> = v.iter().flat_map(|v| v.split(',')).filter_map(|x| x.trim().parse().ok()).collect();
+                match v[..] {
+                    [] => {}
+                    [x] => r[n] = json!(x),
+                    _ => r[n] = json!(v),
+                }
             }
             r
         }

@@ -313,7 +313,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             }
         }
         let mut m = m;
-        m.layers.retain(|l| matches!(l.name.as_str(), "normal" | "uv" | "color" | "mat"));
+        m.layers.retain(|l| matches!(l.name.as_str(), "normal" | "uv" | "color" | "mat" | "part"));
         // ---- onto what was there
         if f.mesh.faces() == 0 {
             (f.mesh, f.skin, f.mats) = (m, skin, mats);

@@ -1,6 +1,6 @@
 ---
 name: art-recipes
-description: Writing and fixing relay-art Starlark recipes for game props, rooms, characters and animation - the kit API (Asset, box, span, sheet, lathe, tube, loft, bolt, hull, done, put), solids (cut, bevel, bend, models from files), figures (skeletons, grown bodies, clothes, sockets) and clips (walks, keys, reaching, clips moved from another body), the build-query-view-export loop, reading check failures, and keeping picture tokens low. Use for any .star art recipe, and before reporting an asset as done.
+description: Writing and fixing relay-art Starlark recipes for game props, rooms, characters and animation - the kit API (Asset, box, span, sheet, lathe, tube, loft, bolt, hull, done, put), solids (cut, bevel, bend, models from files), figures (skeletons, grown bodies, clothes, sockets) and clips (walks, keys, reaching, clips moved from another body), texturing by code (texture, tex.like, tex.layer, tex.tile), the build-query-view-export loop, reading check failures, and keeping picture tokens low. Use for any .star art recipe, and before reporting an asset as done.
 ---
 
 # Art recipes
@@ -51,3 +51,15 @@ from files, LODs, broken pieces), `figures` (anything with bones) and `clips` (m
 - A thing that rests on another should be "touching", not "near": check with clearance.
 - A figure's findings are real until you know why not: a jump clip never stands, a carried prop may touch.
 - Never report an asset done until `art_build` passes it and its layout has no floating findings.
+
+## Textures
+
+Read `art_spec("textures")` before the first `texture()`. Then:
+
+1. Name materials by what they are (`mat="Blade"`), and end with `.texture({"Blade": tex.like("steel"), ...}, size=2048).done()`.
+   Start from `tex.like(...)` with a colour; add coats with `.add(tex.layer(...))` only for what makes this thing its own.
+2. Read the build line: `coverage` over .5, `worst_stretch` under 1.35, `px_per_m` 500 to 1000 for what is held or worn, and `notes`.
+3. Look at the lit picture once whole and once close (`zoom=4, at=[x, y, z]`); wear or dirt that reads as noise from afar is too strong.
+   `overlay="uv"` or `"checker"` only when a check complains.
+4. Low-poly for the game: `light=True` bakes the bevels instead of modelling them. Walls, floors and cloth by the metre: `tex.tile`.
+5. Colours are what the surface is, not what the light does: nothing near black or white, metals bright, dirt low.

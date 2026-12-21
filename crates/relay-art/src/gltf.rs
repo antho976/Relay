@@ -27,8 +27,8 @@ pub enum Overlay {
     Parts,
 }
 
-/// What makes a written vertex: position, normal and UV bits, colour.
-type Corner = (u32, [u32; 3], [u32; 2], [u8; 4]);
+/// What makes a written vertex: position, normal and UV bits, colour; tangent and second UV of a painted one.
+type Corner = (u32, [u32; 3], [u32; 2], [u8; 4], [u32; 6]);
 
 pub(crate) fn y_up(p: V3) -> V3 {
     [p[0], p[2], -p[1]]
@@ -123,6 +123,11 @@ fn write(f: &Finished, preview: Option<Overlay>) -> Vec<u8> {
     let colors = m.rgba8s("color");
     let mats = m.u32s("mat");
     let parts = m.u32s("part");
+    // A painted model's own: a picture for looking at does without.
+    let maps = f.maps.as_ref().filter(|_| preview.is_none());
+    let tangents = m.v3s("tangent").zip(m.f32s("tangent_w")).filter(|_| preview.is_none());
+    let second = m.v2s("uv2").filter(|_| preview.is_none());
+    let (mut tan, mut tex2) = (Vec::new(), Vec::new());
     let mut buf = Buf { bin: Vec::new(), views: Vec::new(), accessors: Vec::new() };
     // One vertex a distinct (position, normal, uv, colour) corner.
     let mut key_of: HashMap<Corner, u32> = HashMap::with_capacity(m.corners());
@@ -149,13 +154,16 @@ fn write(f: &Finished, preview: Option<Overlay>) -> Vec<u8> {
                 [(p[0] * 255.) as u8, (p[1] * 255.) as u8, (p[2] * 255.) as u8, 255]
             }
         };
-        let key = (v, n.map(f32::to_bits), uv.map(f32::to_bits), color);
+        let (t, u2) = (tangents.map_or([0.; 4], |(t, w)| { let t = y_up(t[c]); [t[0], t[1], t[2], w[c]] }), second.map_or([0.; 2], |u| u[c]));
+        let key = (v, n.map(f32::to_bits), uv.map(f32::to_bits), color, [t[0], t[1], t[2], t[3], u2[0], u2[1]].map(f32::to_bits));
         let next = pos.len() as u32 / 3;
         let id = *key_of.entry(key).or_insert_with(|| {
             pos.extend(y_up(m.positions[v as usize]));
             nrm.extend(y_up(n));
             tex.extend([uv[0], 1. - uv[1]]);
             col.push(color);
+            if tangents.is_some() { tan.extend(t); }
+            if second.is_some() { tex2.extend([u2[0], 1. - u2[1]]); }
             next
         });
         corner_vertex.push(id);
@@ -165,6 +173,9 @@ fn write(f: &Finished, preview: Option<Overlay>) -> Vec<u8> {
     let na = buf.floats(&nrm, "VEC3", false);
     let ta = buf.floats(&tex, "VEC2", false);
     let ca = buf.colors(&col);
+    let extra = [("TANGENT", tangents.map(|_| buf.floats(&tan, "VEC4", false))), ("TEXCOORD_1", second.map(|_| buf.floats(&tex2, "VEC2", false)))];
+    // glTF multiplies a picture by the vertex colour, and ours holds wear and dirt: not on what is painted.
+    let bare = |s: u32| maps.is_some_and(|x| x.out != crate::tex::Out::Png && f.mats.get(s as usize) == Some(&x.material));
     let slots = f.mats.len().max(1);
     let mut primitives = Vec::new();
     for s in 0..slots as u32 {
@@ -174,15 +185,22 @@ fn write(f: &Finished, preview: Option<Overlay>) -> Vec<u8> {
         }
         let ia = buf.indices(&idx, count);
         let mut attrs = json!({"POSITION": pa, "NORMAL": na, "TEXCOORD_0": ta});
-        if preview != Some(Overlay::Materials) {
+        if preview != Some(Overlay::Materials) && !bare(s) {
             attrs["COLOR_0"] = json!(ca);
+        }
+        for (name, a) in &extra {
+            if let Some(a) = a { attrs[*name] = json!(a); }
         }
         primitives.push(json!({"attributes": attrs, "indices": ia, "material": s}));
     }
+    let mut images = Vec::new();
     let materials: Vec<Value> = (0..slots)
         .map(|s| {
             let name = f.mats.get(s).cloned().unwrap_or_else(|| "Default".into());
             let mut mat = plain_material(&name);
+            if let Some(x) = maps.filter(|x| x.material == name) {
+                (mat, images) = x.put(&mut buf, 0);
+            }
             if let Some(o) = preview {
                 let base = if o == Overlay::Materials { palette(crate::seed_of(&name)) } else { [1.; 3] };
                 mat["pbrMetallicRoughness"] = json!({"baseColorFactor": [base[0], base[1], base[2], 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.8});
@@ -203,7 +221,7 @@ fn write(f: &Finished, preview: Option<Overlay>) -> Vec<u8> {
             nodes.push(json!({"name": name, "mesh": meshes.len() - 1}));
         }
     }
-    let doc = json!({
+    let mut doc = json!({
         "asset": {"version": "2.0", "generator": "relay-art"},
         "scene": 0,
         "scenes": [{"nodes": (0..nodes.len()).collect::<Vec<_>>()}],
@@ -211,6 +229,10 @@ fn write(f: &Finished, preview: Option<Overlay>) -> Vec<u8> {
         "meshes": meshes,
         "materials": materials,
     });
+    if !images.is_empty() {
+        doc["textures"] = json!((0..images.len()).map(|i| json!({"source": i})).collect::<Vec<_>>());
+        doc["images"] = json!(images);
+    }
     pack(doc, buf)
 }
 
@@ -333,7 +355,7 @@ pub fn import(bytes: &[u8], name: &str) -> Result<Finished, String> {
     }
     let mesh = main.ok_or("no mesh")?;
     let name = meshes.iter().map(mesh_name).find(|n| !n.starts_with("UCX_") && !n.is_empty()).unwrap_or_else(|| name.to_string());
-    Ok(Finished { name, mesh, mats: slots, collision, timings: Default::default(), notes: Vec::new() })
+    Ok(Finished { name, mesh, mats: slots, collision, timings: Default::default(), notes: Vec::new(), maps: None })
 }
 
 /// A material by its name alone; the game gives it its look.

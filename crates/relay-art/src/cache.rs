@@ -47,6 +47,14 @@ pub fn part_key(asset: &str, index: u32, slot: [u32; 2], part: &Part, files: &cr
     *h.finalize().as_bytes()
 }
 
+/// What a texture is made from, as text, without the lines it was written on. What its `high`
+/// parts read from files is hashed by their own keys.
+pub fn texture_text(t: &crate::tex::Texture) -> String {
+    let mut v = serde_json::to_value(t).expect("texture");
+    v["high"].as_array_mut().into_iter().flatten().filter_map(|p| p.as_object_mut()).for_each(|p| { p.remove("span"); });
+    v.to_string()
+}
+
 /// An asset's key from its parts' keys and how it is finished.
 pub fn asset_key(asset: &AssetRecipe, parts: &[Key]) -> Key {
     let mut h = blake3::Hasher::new();
@@ -58,6 +66,9 @@ pub fn asset_key(asset: &AssetRecipe, parts: &[Key]) -> Key {
     }
     h.update(serde_json::to_string(&asset.done).expect("done").as_bytes());
     h.update(serde_json::to_string(&asset.hulls).expect("hulls").as_bytes());
+    if let Some(t) = &asset.texture {
+        h.update(b"texture").update(texture_text(t).as_bytes());
+    }
     *h.finalize().as_bytes()
 }
 

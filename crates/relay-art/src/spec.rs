@@ -28,19 +28,19 @@ art_query(recipe, q)         numbers instead of pictures, q one of:
   {"bbox": "SM_X"} {"clearance": ["SM_A", "SM_B"]} {"section": ["SM_X", z]}
   {"ray": {"from": [x,y,z], "dir": [x,y,z]}} {"at": [x,y,z]} {"layout": true}
 art_where(recipe, point)     which recipe line made the surface nearest a point
-art_view(recipe, asset, overlay="materials"|"wear"|"dirt"|"parts", views="sheet"|"front"|"side"|"top"|"solid", size=768)
+art_view(recipe, asset, overlay="materials"|"wear"|"dirt"|"parts"|"textured", views="sheet"|"front"|"side"|"top"|"solid", size=768)
 art_diff(a, b)               two recipe files: what changed per asset, numbers first; picture=true adds a compare sheet
 art_export(recipe, dir, assets?)  writes .glb for UE5 (UCX_ included) + manifest.json, all or nothing
 
 Loop: write recipe -> art_build -> fix failures by their recipe line -> art_query for fit and contact ->
 one art_view to look -> art_export. Errors give file:line:col and the fix; unknown options are errors.
-Topics, each read before that kind of work: art_spec("solids") cuts, bevels, bends, models from files, fewer
-triangles, broken pieces; art_spec("figures") characters and anything with bones; art_spec("clips") animation, and
+Topics, each read before that kind of work: art_spec("textures") painted maps
+in the .glb with a.texture(...); art_spec("solids") cuts, bevels, bends, models from files, fewer triangles, broken pieces; art_spec("figures") characters and anything with bones; art_spec("clips") animation, and
 looking at it; art_spec("checks"), art_spec("layout"), art_spec("perf").
 "#;
 
 /// Every topic, for the tools' own texts.
-pub const TOPICS: &str = "core, solids, figures, clips, checks, layout or perf";
+pub const TOPICS: &str = "core, solids, figures, clips, textures, checks, layout or perf";
 
 /// Shapes worked on after they are made.
 const SOLIDS: &str = r#"A solid is a shape to work on before it joins an asset with a.add(solid, mat). Every call gives a new solid.
@@ -186,6 +186,47 @@ views=["front", "side"], trails=["hand_r"], follow for clips that travel, paint=
 art_rig(path, figure, clip, bones, times) says where bones are; contacts=[{"a": "hand_r", "b": "handle", "within": .02,
 "from": .4, "to": 1}] whether a hand stays on something. ground_speed is the speed to move the body at in the game."#;
 
+/// Pictures on a model, by code.
+const TEXTURES: &str = r##"Textures by code. No UVs to lay, no picture to draw: say what each material is.
+
+a.texture(mats, size=2048, light=False, over=[], high=[], ...)   # before .done(); f.texture(...) on a Figure
+  mats: {"Name used in mat=": material}. A material is a ready one, a tex.layer, or a list of them.
+  Every painted material becomes one, M_<Asset>, with one set of pictures. Those not named stay as they were.
+  size 256 to 4096. light=True: leaves the bevels off the mesh and bakes them (a figure: bakes the skin before
+  it was thinned). high=[solid | (solid, "Mat")]: detail baked on and not kept. cage: metres rays start out.
+  over: layers over all of it. dense={"Mat": 2}: more pixels there. uv="keep": the file's own UVs.
+  out="glb" (inside) | "png" (T_<Asset>_BC/_N/_ORM.png beside it) | "both"; green="unreal" (down) | "godot" (up)
+  for the PNGs (a .glb is always up, engines know). lightmap=True: a second UV set. margin: pixels between pieces.
+  lods= and shatter= wear the same pictures: their files name M_<Asset> and hold no copy.
+
+Ready: tex.like(name, color="#8a6b4f", wear=.4, dirt=.4, rough=None, scale=1, seed=1, rust=0, weave="plain")
+  steel iron brass gold copper paint(under="steel") wood leather cloth skin stone clay plastic rubber bone hair
+  weave plain|twill|denim|knit. Wear finds edges, dirt finds corners by itself. .add(layer, ...) puts coats over it.
+Coats: tex.layer(color, rough, metal, height, mask, fill=0, glow, multiply=False)
+  color "#hex" or tex.ramp(field, [colours]); the rest numbers or fields; height is metres (grain .00003, plank gap -.002);
+  mask 0 to 1; fill=1 buries the height under it. What is not named stays as it was.
+Fields (numbers over the surface; + - * and tex.min/tex.max join them, field.invert() is 1 - field):
+  tex.noise(kind, size, stretch=1, octaves=5, seed=1, share=.5)  0 to 1, size in metres of its largest feature
+    smooth fbm ridge cells cracks spots | fibres wood (run along each part's grain) | scratches weave warp knit |
+    bricks (metres in from the joint; stretch = length, shift = row offset, -1 random) brick (a number for each)
+  tex.edge(w) worn edges  tex.cavity(w) corners  tex.ao(reach)  tex.thin(reach)
+  tex.raised(wide, by) tex.sunk(wide, by): by the height painted so far
+  tex.axis("x"|"y"|"z"|"u"|"v") metres  tex.facing((0,0,1))  tex.toward(a, b) 0 to 1  tex.ball(at, r)  tex.room(a, b)
+  tex.line(points, "off"|"side"|"along") metres from a line laid on the surface  tex.stitch(points)  tex.part()
+  tex.stamp(at, size, shape, up, ring=0): 1 inside a disc square diamond triangle hexagon star gear cross shield
+    heart arrow chevron bolt, or your own outline
+  .step(a, b) 0 at a, 1 at b (a may be larger)  .curve([(x, y), ...])  .wave(period)  .pow(n)  .invert()  .clamp(a, b)
+tex.seam(points, thread="#b39a6b", rows=[-.006, .006]): layers for a sewn seam. Points near the surface, 2 to 5 cm apart.
+tex.tile("T_Brick", material, size=1024, metres=1.0): a picture that repeats; every pattern is fitted to meet itself.
+
+a.texture({"Blade": tex.like("steel", wear=.6), "Grip": tex.like("leather", color="#40251a").add(
+    tex.layer(color="#c8a040", metal=1, rough=.3, mask=tex.stamp((0, -.02, .1), .02, "star")))}, size=1024).done()
+
+See it: art_view(recipe, "SM_X") lit; overlay= uv (red: overlaps) checker clay maps color normal orm ao rough metal height
+edge glow. zoom=4, at=[x,y,z] to look close; a tile by its name. The build line has coverage, stretch, px_per_m, notes.
+Size: 500 to 1000 px_per_m for what is held or worn, 250 for furniture; walls and floors want a tile. Changing only
+colours repaints and bakes nothing. A pattern under two pixels cannot show: notes say which."##;
+
 pub fn topic(name: &str) -> Option<&'static str> {
     Some(match name {
         "" | "core" => CORE,
@@ -211,7 +252,12 @@ closed = true
 [room]                # for layout checks
 min = [0, 0, 0]
 max = [7, 5.3, 2.7]
-Failures: budget, materials, name, uv, texel, color, degenerate, flipped, inside_out, non_manifold, open, size, pivot, collision, hull."#,
+Failures: budget, materials, name, uv, texel, color, degenerate, flipped, inside_out, non_manifold, open, size, pivot, collision, hull.
+[defaults] for texture(): texels = [150, 40000]  # pixels a metre
+texture_max = 4096    # pixels a side
+texture_mb = 90       # on the graphics card, one asset
+Texture findings: uv_overlap, uv_outside, uv_stretch, unpainted, texels, texture_size, texture_memory, black, white, bake_miss."#,
+        "textures" => TEXTURES,
         "layout" => r#"put(mesh, at, yaw) lines are the level. art_query(recipe, {"layout": true}) reports things that float
 (more than 2 mm from anything and above the floor), pass through each other, or leave [room]. clearance gives
 "intersecting", "touching" (<= 0.5 mm), "near" (<= 1 cm) or "apart" with the gap in metres and the recipe lines.

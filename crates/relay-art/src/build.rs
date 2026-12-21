@@ -32,13 +32,13 @@ pub fn slot_of(mats: &[String], p: &crate::recipe::Part) -> [u32; 2] {
 }
 
 /// Each part's mesh, in order. A slot is looked up by the part's material.
-pub fn part_meshes(asset: &AssetRecipe) -> Result<Vec<Mesh>, String> {
+pub fn part_meshes(asset: &AssetRecipe, files: &crate::solid::Files) -> Result<Vec<Mesh>, String> {
     let mats = slots(asset);
     asset
         .parts
         .par_iter()
         .enumerate()
-        .map(|(i, p)| { let [s, n] = slot_of(&mats, p); part_mesh(p, &asset.name, i as u32, s, n, &Default::default()) })
+        .map(|(i, p)| { let [s, n] = slot_of(&mats, p); part_mesh(p, &asset.name, i as u32, s, n, files) })
         .collect()
 }
 
@@ -56,6 +56,6 @@ pub fn join<M: std::ops::Deref<Target = Mesh>>(parts: &[M]) -> Mesh {
 }
 
 pub fn assemble(asset: &AssetRecipe) -> Result<Assembled, String> {
-    let parts: Vec<std::sync::Arc<Mesh>> = part_meshes(asset)?.into_iter().map(std::sync::Arc::new).collect();
+    let parts: Vec<std::sync::Arc<Mesh>> = part_meshes(asset, &Default::default())?.into_iter().map(std::sync::Arc::new).collect();
     Ok(Assembled { mesh: join(&parts), mats: slots(asset) })
 }

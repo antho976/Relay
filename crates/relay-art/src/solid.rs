@@ -672,10 +672,15 @@ pub fn shatter(parts: &[Arc<Mesh>], n: usize, seed: u64, along: [f64; 3], slot: 
     let stretch = along.map(|x| 1. / x.max(1e-3) as f32);
     let tilt: Vec<V3> = (0..seeds.len() * seeds.len()).map(|_| std::array::from_fn(|_| (next() + next() + next() - 1.5) as f32 * 0.2)).collect();
     let mut shop = Shop::default();
-    let bodies = parts.iter().map(|p| Ok((shop.body(p, false, "a part")?, p.u32s("mat").and_then(|m| m.first()).copied().unwrap_or(0), p.u32s("part").and_then(|m| m.first()).copied().unwrap_or(0), p.f32s("rand").and_then(|m| m.first()).copied().unwrap_or(0.)))).collect::<Result<Vec<_>, String>>()?;
+    let bodies = parts.iter().map(|p| {
+        // Each face takes its own material through the breaks as `inner`, at or under 0; a break's is 1.
+        let mut own = Mesh::clone(p);
+        own.set_layer("inner", Domain::Face, Data::F32(Arc::new(p.u32s("mat").map_or_else(|| vec![0.; p.faces()], |m| m.iter().map(|s| -(*s as f32)).collect()))));
+        Ok((shop.body(&own, false, "a part")?, p.u32s("part").and_then(|m| m.first()).copied().unwrap_or(0), p.f32s("rand").and_then(|m| m.first()).copied().unwrap_or(0.)))
+    }).collect::<Result<Vec<_>, String>>()?;
     let pieces: Vec<Option<(Mesh, V3)>> = (0..seeds.len()).into_par_iter().map(|i| {
         let mut out = Mesh::new();
-        for (body, mat, part, rand) in &bodies {
+        for (body, part, rand) in &bodies {
             let mut b = body.clone();
             for j in 0..seeds.len() {
                 if i == j || b.is_empty() {
@@ -696,7 +701,7 @@ pub fn shatter(parts: &[Arc<Mesh>], n: usize, seed: u64, along: [f64; 3], slot: 
             }
             let Ok(mut m) = shop.mesh(&b) else { continue };
             let n = m.faces();
-            let broken: Vec<u32> = m.f32s("inner").expect("made").iter().map(|x| if *x > 0.5 { slot } else { *mat }).collect();
+            let broken: Vec<u32> = m.f32s("inner").expect("made").iter().map(|x| if *x > 0.5 { slot } else { -*x as u32 }).collect();
             box_uv(&mut m, &broken, slot);
             m.set_layer("mat", Domain::Face, Data::U32(Arc::new(broken)));
             m.set_layer("part", Domain::Face, Data::U32(Arc::new(vec![*part; n])));

@@ -380,10 +380,17 @@ pub fn write_with(f: &Figure, skinned: bool) -> Vec<u8> {
     if has_mesh {
         let (normals, uvs, colors, mats) = (m.v3s("normal"), m.v2s("uv"), m.rgba8s("color"), m.u32s("mat"));
         let mut key_of = HashMap::with_capacity(m.corners());
-        let mut verts: Vec<(u32, V3, [f32; 2], [u8; 4])> = Vec::new();
+        // Tangents and a second UV of one that is painted.
+        let (tangents, second) = (m.v3s("tangent").zip(m.f32s("tangent_w")), m.v2s("uv2"));
+        let more = |c: usize| -> [f32; 6] {
+            let (t, u) = (tangents.map_or([0.; 4], |(t, w)| { let t = y_up(t[c]); [t[0], t[1], t[2], w[c]] }), second.map_or([0.; 2], |u| u[c]));
+            [t[0], t[1], t[2], t[3], u[0], u[1]]
+        };
+        type Vert = (u32, V3, [f32; 2], [u8; 4], [f32; 6]);
+        let mut verts: Vec<Vert> = Vec::new();
         let corner: Vec<u32> = (0..m.corners()).map(|c| {
-            let v = (m.corner_verts[c], normals.map_or([0., 0., 1.], |n| n[c]), uvs.map_or([0.; 2], |u| u[c]), colors.map_or([255; 4], |k| k[c]));
-            *key_of.entry((v.0, v.1.map(f32::to_bits), v.2.map(f32::to_bits), v.3)).or_insert_with(|| {
+            let v = (m.corner_verts[c], normals.map_or([0., 0., 1.], |n| n[c]), uvs.map_or([0.; 2], |u| u[c]), colors.map_or([255; 4], |k| k[c]), more(c));
+            *key_of.entry((v.0, v.1.map(f32::to_bits), v.2.map(f32::to_bits), v.3, v.4.map(f32::to_bits))).or_insert_with(|| {
                 verts.push(v);
                 verts.len() as u32 - 1
             })
@@ -394,6 +401,12 @@ pub fn write_with(f: &Figure, skinned: bool) -> Vec<u8> {
         let mut attrs = json!({"POSITION": buf.floats(&pos, "VEC3", true), "NORMAL": buf.floats(&nrm, "VEC3", false), "TEXCOORD_0": buf.floats(&tex, "VEC2", false)});
         if colors.is_some() {
             attrs["COLOR_0"] = json!(buf.colors(&verts.iter().map(|v| v.3).collect::<Vec<_>>()));
+        }
+        if tangents.is_some() {
+            attrs["TANGENT"] = json!(buf.floats(&verts.iter().flat_map(|v| v.4[..4].to_vec()).collect::<Vec<_>>(), "VEC4", false));
+        }
+        if second.is_some() {
+            attrs["TEXCOORD_1"] = json!(buf.floats(&verts.iter().flat_map(|v| [v.4[4], 1. - v.4[5]]).collect::<Vec<_>>(), "VEC2", false));
         }
         let most = f.skin.iter().map(|h| h.iter().filter(|(_, w)| *w > 0.).count()).max().unwrap_or(1);
         for set in 0..most.div_ceil(4) {
@@ -414,6 +427,11 @@ pub fn write_with(f: &Figure, skinned: bool) -> Vec<u8> {
             let idx: Vec<u32> = (0..m.faces()).filter(|&t| mats.map_or(0, |x| x[t]) == s).flat_map(|t| corner[t * 3..t * 3 + 3].iter().copied()).collect();
             if idx.is_empty() {
                 continue;
+            }
+            let mut attrs = attrs.clone();
+            // As in an asset: the vertex colour would be multiplied into the picture.
+            if f.maps.as_ref().is_some_and(|x| x.out != crate::tex::Out::Png && f.mats.get(s as usize) == Some(&x.material)) {
+                attrs.as_object_mut().map(|a| a.remove("COLOR_0"));
             }
             let mut p = json!({"attributes": attrs, "indices": buf.indices(&idx, verts.len()), "material": s});
             if !targets.is_empty() {
@@ -452,9 +470,17 @@ pub fn write_with(f: &Figure, skinned: bool) -> Vec<u8> {
         let root = f.joints.iter().position(|j| j.parent.is_none()).unwrap_or(0) + first;
         doc["skins"] = json!([{"joints": (first..first + f.joints.len()).collect::<Vec<_>>(), "inverseBindMatrices": buf.accessors.len() - 1, "skeleton": root}]);
         doc["materials"] = json!(if f.look.materials.len() == f.mats.len() { f.look.materials.clone() } else { f.mats.iter().map(|m| json!({"name": m})).collect() });
-        if !f.look.images.is_empty() {
-            doc["images"] = json!(f.look.images.iter().map(|(kind, name, bytes)| json!({"mimeType": kind, "name": name, "bufferView": buf.push(bytes, None)})).collect::<Vec<_>>());
-            doc["textures"] = json!(f.look.textures);
+        let mut images: Vec<Value> = f.look.images.iter().map(|(kind, name, bytes)| json!({"mimeType": kind, "name": name, "bufferView": buf.push(bytes, None)})).collect();
+        let mut textures = f.look.textures.clone();
+        if let Some((x, s)) = f.maps.as_ref().and_then(|x| Some((x, f.mats.iter().position(|m| *m == x.material)?))) {
+            let (mat, own) = x.put(&mut buf, textures.len());
+            doc["materials"][s] = mat;
+            textures.extend((0..own.len()).map(|i| json!({"source": images.len() + i})));
+            images.extend(own);
+        }
+        if !images.is_empty() {
+            doc["images"] = json!(images);
+            doc["textures"] = json!(textures);
             if !f.look.samplers.is_empty() {
                 doc["samplers"] = json!(f.look.samplers);
             }

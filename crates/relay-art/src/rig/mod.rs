@@ -99,6 +99,8 @@ pub struct Figure {
     pub loose: usize,
     /// Said when the file held something that was left out or put right.
     pub notes: Vec<String>,
+    /// Its pictures, when the recipe paints it.
+    pub maps: Option<std::sync::Arc<crate::tex::Maps>>,
 }
 
 /// Every joint in the figure's own space.

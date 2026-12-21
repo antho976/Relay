@@ -28,7 +28,7 @@ pub struct Built {
 
 impl Built {
     pub fn bytes(&self) -> usize {
-        self.finished.mesh.bytes() + self.glb.len() + self.finished.collision.iter().map(Mesh::bytes).sum::<usize>() + self.lods.iter().map(|l| l.1.len()).sum::<usize>() + self.pieces.iter().map(|p| p.0.bytes()).sum::<usize>()
+        self.finished.mesh.bytes() + self.finished.maps.as_ref().map_or(0, |m| m.bytes()) + self.glb.len() + self.finished.collision.iter().map(Mesh::bytes).sum::<usize>() + self.lods.iter().map(|l| l.1.len()).sum::<usize>() + self.pieces.iter().map(|p| p.0.bytes()).sum::<usize>()
     }
 }
 
@@ -52,6 +52,7 @@ const RECIPES_KEPT: usize = 8;
 const FILES_KEPT: usize = 16;
 const BODIES_KEPT: usize = 12;
 const CLIPS_KEPT: usize = 256;
+const TILES_KEPT: usize = 12;
 
 pub struct Engine {
     pub cache: Cache,
@@ -63,6 +64,9 @@ pub struct Engine {
     /// Figures' bodies and clips, newest first. A clip changed leaves its body and the other clips.
     bodies: Mutex<Vec<(Key, Arc<Body>)>>,
     clips: Mutex<Vec<(Key, Arc<Clip>)>>,
+    /// Layouts and bakes, so a change of colour alone paints again and does nothing else.
+    baked: crate::tex::Kept,
+    tiles: Mutex<Vec<(Key, Arc<crate::tex::Maps>)>>,
 }
 
 /// A figure with no clips of the recipe's, and its sparser versions.
@@ -96,7 +100,7 @@ impl Default for Engine {
 
 impl Engine {
     pub fn new(cache: Cache) -> Engine {
-        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()) }
+        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), baked: Default::default(), tiles: Mutex::new(Vec::new()) }
     }
 
     /// A recipe's text evaluated, or the recipe kept from the last time the same text was asked.
@@ -132,7 +136,14 @@ impl Engine {
         let eval_ms = t.elapsed().as_secs_f64() * 1e3;
         let wanted: Vec<&AssetRecipe> = recipe.assets.iter().filter(|a| a.done.is_some() && (only.is_empty() || only.iter().any(|o| *o == a.name || is_piece(o, &a.name)))).collect();
         let files = self.files(root, &recipe)?;
-        let made: Vec<Outcome> = wanted.par_iter().map(|a| self.asset(a, &files)).collect::<Result<_, _>>()?;
+        // A painted one takes every core and a lot of memory by itself: those go one by one.
+        let (painted, plain): (Vec<_>, Vec<_>) = wanted.iter().enumerate().partition(|(_, a)| a.texture.is_some());
+        let mut made: Vec<(usize, Outcome)> = plain.into_par_iter().map(|(i, a)| self.asset(a, &files).map(|o| (i, o))).collect::<Result<_, _>>()?;
+        for (i, a) in painted {
+            made.push((i, self.asset(a, &files)?));
+        }
+        made.sort_by_key(|m| m.0);
+        let made: Vec<Outcome> = made.into_iter().map(|m| m.1).collect();
         let mut out = Vec::with_capacity(made.len());
         for o in made {
             let pieces: Vec<Outcome> = o.built.pieces.iter().map(|(b, at)| Outcome { name: b.finished.name.clone(), built: b.clone(), cached: o.cached, parts_built: 0, parts_cached: 0, ms: 0., at: Some(*at) }).collect();
@@ -197,6 +208,8 @@ impl Engine {
         said["parts"].as_array_mut().into_iter().flatten().filter_map(|p| p["part"].as_object_mut()).for_each(|p| { p.remove("span"); });
         let mut reads: Vec<&str> = r.base.iter().map(|b| b.path.as_str()).chain(r.weights.as_deref()).collect();
         r.parts.iter().for_each(|p| crate::solid::files_of(&p.part.shape, &mut reads));
+        // A body is made once however it is painted.
+        let texture = said.as_object_mut().and_then(|o| o.remove("texture"));
         let body_key = hash(&said, &reads, &[]);
         let kept = self.bodies.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == body_key).map(|(_, b)| b.clone());
         let mut cached = kept.is_some();
@@ -211,6 +224,26 @@ impl Engine {
                 keep(&self.bodies, body_key, b.clone(), BODIES_KEPT);
                 b
             }
+        };
+        let mut painted_key = Vec::new();
+        let body = match (&r.texture, texture) {
+            (Some(t), Some(_)) => {
+                let mut reads = Vec::new();
+                t.high.iter().for_each(|p| crate::solid::files_of(&p.shape, &mut reads));
+                let key = hash(&serde_json::json!(crate::cache::texture_text(t)), &reads, &[body_key]);
+                painted_key.push(key);
+                let kept = self.bodies.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, b)| b.clone());
+                cached &= kept.is_some();
+                match kept {
+                    Some(b) => b,
+                    None => {
+                        let b = Arc::new(self.painted(r, t, &body, files)?);
+                        keep(&self.bodies, key, b.clone(), BODIES_KEPT);
+                        b
+                    }
+                }
+            }
+            _ => body,
         };
         // Clips that need no other of the recipe's at once, then the rest in the order written.
         let mut keys: Vec<Key> = Vec::with_capacity(r.clips.len());
@@ -247,7 +280,60 @@ impl Engine {
             figure.clips.retain(|o| o.name != c.name);
             figure.clips.push(c);
         }
-        Ok(Made { key: hash(&serde_json::Value::Null, &[], &[&[body_key], &keys[..]].concat()), figure: Arc::new(figure), lods: body.lods.iter().cloned().map(Arc::new).collect(), cached, ms: ms(t) })
+        Ok(Made { key: hash(&serde_json::Value::Null, &[], &[&[body_key], &painted_key[..], &keys[..]].concat()), figure: Arc::new(figure), lods: body.lods.iter().cloned().map(Arc::new).collect(), cached, ms: ms(t) })
+    }
+
+    /// A figure's body with its pictures. `light`: the skin as it was grown is baked onto the one
+    /// `grow(tris=...)` left, and what is worn onto itself without its bevels.
+    fn painted(&self, r: &FigureRecipe, t: &crate::tex::Texture, body: &Body, files: &Files) -> Result<Body, RecipeError> {
+        let wrong = |message: String| RecipeError { at: t.span.clone(), message, fix: None };
+        let of = |f: &Figure| Finished { name: f.name.clone(), mesh: f.mesh.clone(), mats: f.mats.clone(), collision: Vec::new(), timings: Default::default(), notes: Vec::new(), maps: None };
+        let own = body.figure.mesh.u32s("part").and_then(|p| p.iter().max()).map_or(1, |x| x + 1);
+        let sharp = r.done.as_ref().map_or(60., |d| d.sharp);
+        let mut figure = body.figure.clone();
+        let mut high = None;
+        if t.light {
+            let mut whole = r.clone();
+            whole.texture = None;
+            if let Some(g) = &mut whole.grow { g.tris = 0; }
+            let mut less = r.clone();
+            less.parts.iter_mut().for_each(|w| w.part.shape = crate::tex::plainer(&w.part.shape));
+            figure = crate::rig::make::body(&less, files)?;
+            let f = crate::rig::make::body(&whole, files)?;
+            high = Some((f.mesh, f.mats));
+        }
+        if !t.high.is_empty() {
+            let (mesh, mats) = high.unwrap_or_else(|| (figure.mesh.clone(), figure.mats.clone()));
+            let (mut more, all) = detailed(&figure.name, &[], &mats, t, sharp, files)?;
+            let part = more.u32s("part").map(|p| p.iter().map(|x| x + own).collect::<Vec<_>>()).unwrap_or_default();
+            more.set_layer("part", relay_mesh::Domain::Face, relay_mesh::Data::U32(Arc::new(part)));
+            let mut mesh = mesh;
+            mesh.append(&more);
+            high = Some((mesh, all));
+        }
+        let mut f = of(&figure);
+        crate::tex::apply(&mut f, high, own, t, r.done.as_ref().map_or(0.1, |d| if d.ao > 0. { d.ao } else { 0.1 }), &self.baked).map_err(wrong)?;
+        let was = std::mem::take(&mut figure.look.materials);
+        let plain = |m: &String| figure.mats.iter().position(|x| x == m).and_then(|i| was.get(i).cloned()).unwrap_or_else(|| crate::gltf::plain_material(m));
+        let materials: Vec<serde_json::Value> = f.mats.iter().map(plain).collect();
+        (figure.mesh, figure.mats, figure.maps) = (f.mesh, f.mats, f.maps);
+        figure.look.materials = materials;
+        // Sparser versions are made again from the laid out mesh, so that their UVs fit the pictures.
+        let lods = r.done.iter().flat_map(|d| &d.lods).map(|s| figure.fewer(((figure.mesh.faces() as f64 * s) as usize).max(4)).map(|f| Figure { maps: None, clips: Vec::new(), mesh: untinted(f.mesh), ..f }).map_err(wrong)).collect::<Result<_, _>>()?;
+        Ok(Body { figure, lods })
+    }
+
+    /// The pictures that repeat, by name.
+    pub fn tile(&self, t: &crate::tex::Tile) -> (Arc<crate::tex::Maps>, bool) {
+        let mut h = blake3::Hasher::new();
+        h.update(crate::cache::ENGINE_VERSION.as_bytes()).update(serde_json::to_string(t).expect("tile").as_bytes());
+        let key = *h.finalize().as_bytes();
+        if let Some((_, m)) = self.tiles.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key) {
+            return (m.clone(), true);
+        }
+        let m = Arc::new(crate::tex::tile(t));
+        keep(&self.tiles, key, m.clone(), TILES_KEPT);
+        (m, false)
     }
 
     /// One asset, through the cache.
@@ -255,7 +341,13 @@ impl Engine {
         let t = Instant::now();
         let mut mats = slots(asset);
         let keys: Vec<Key> = asset.parts.iter().enumerate().map(|(i, p)| part_key(&asset.name, i as u32, slot_of(&mats, p), p, files)).collect();
-        let key = asset_key(asset, &keys);
+        let mut key = asset_key(asset, &keys);
+        if let Some(t) = asset.texture.as_ref().filter(|t| !t.high.is_empty()) {
+            let mut h = blake3::Hasher::new();
+            h.update(&key);
+            t.high.iter().enumerate().for_each(|(i, p)| { h.update(&part_key(&asset.name, i as u32, [0; 2], p, files)); });
+            key = *h.finalize().as_bytes();
+        }
         if let Some(b) = self.cache.assets.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
             return Ok(Outcome { name: asset.name.clone(), built: b, cached: true, parts_built: 0, parts_cached: asset.parts.len(), ms: ms(t), at: None });
         }
@@ -281,16 +373,40 @@ impl Engine {
         }
         let parts: Vec<Arc<Mesh>> = parts.into_iter().map(|p| p.expect("built")).collect();
         let done = asset.done.clone().unwrap_or(Done { collide: Collide::Hull, ao: 0.10, sharp: 50., lods: Vec::new(), shatter: None });
-        let finished = finish(&asset.name, Assembled { mesh: join(&parts), mats: mats.clone() }, &done, &asset.hulls);
         let wrong = |message: String| RecipeError { at: asset.span.clone(), message, fix: None };
+        let finished = match &asset.texture {
+            None => finish(&asset.name, Assembled { mesh: join(&parts), mats: mats.clone() }, &done, &asset.hulls),
+            Some(t) => {
+                // What the game gets, and what its pictures are baked from when that is more.
+                let mut f = if t.light {
+                    let light = crate::tex::lighter(asset);
+                    let low = crate::build::part_meshes(&light, files).map_err(wrong)?;
+                    finish(&asset.name, Assembled { mesh: join(&low.iter().collect::<Vec<_>>()), mats: mats.clone() }, &done, &asset.hulls)
+                } else {
+                    finish(&asset.name, Assembled { mesh: join(&parts), mats: mats.clone() }, &done, &asset.hulls)
+                };
+                let high = if t.light || !t.high.is_empty() { Some(detailed(&asset.name, &parts, &mats, t, done.sharp, files)?) } else { None };
+                crate::tex::apply(&mut f, high, parts.len() as u32, t, if done.ao > 0. { done.ao } else { 0.1 }, &self.baked).map_err(|message| RecipeError { at: t.span.clone(), message, fix: None })?;
+                f
+            }
+        };
         let mut lods = Vec::new();
         for share in &done.lods {
             let mesh = crate::solid::fewer(&finished.mesh, ((finished.mesh.faces() as f64 * share) as usize).max(4), 0.).map_err(wrong)?;
-            let far = Finished { mesh, collision: Vec::new(), ..finished.clone() };
+            let mesh = if finished.maps.is_some() { untinted(mesh) } else { mesh };
+            // The nearest one's pictures serve them all: only their material's name is here.
+            let far = Finished { mesh, collision: Vec::new(), maps: None, ..finished.clone() };
             lods.push((far.mesh.faces(), crate::gltf::write_glb(&far)));
         }
         let mut pieces = Vec::new();
         if let Some(s) = &done.shatter {
+            // A painted asset is broken as it was laid out, so its pieces wear the same pictures.
+            let mut parts = parts;
+            if finished.maps.is_some() {
+                let of = finished.mesh.u32s("part").map(<[u32]>::to_vec).unwrap_or_else(|| vec![0; finished.mesh.faces()]);
+                parts = (0..=of.iter().copied().max().unwrap_or(0)).map(|p| Arc::new(finished.mesh.select_faces(|f| of[f] == p))).filter(|m| m.faces() > 0).collect();
+                mats = finished.mats.clone();
+            }
             if !mats.contains(&s.mat) {
                 mats.push(s.mat.clone());
             }
@@ -301,7 +417,10 @@ impl Engine {
                 let name = format!("{}_S{i:02}", asset.name);
                 let mut h = blake3::Hasher::new();
                 h.update(&key).update(name.as_bytes());
-                let f = finish(&name, Assembled { mesh, mats: mats.clone() }, &plain, &[]);
+                let mut f = finish(&name, Assembled { mesh, mats: mats.clone() }, &plain, &[]);
+                if finished.maps.is_some() {
+                    f.mesh = untinted(f.mesh);
+                }
                 (Arc::new(whole(*h.finalize().as_bytes(), f)), at)
             }).collect();
         }
@@ -315,6 +434,22 @@ impl Engine {
     pub fn key_text(o: &Outcome) -> String {
         hex(&o.built.key)[..16].to_string()
     }
+}
+
+/// The mesh a texture is baked from: the parts as they are written, then what `high` lays on them;
+/// and its materials.
+fn detailed(name: &str, parts: &[Arc<Mesh>], mats: &[String], t: &crate::tex::Texture, sharp: f64, files: &Files) -> Result<(Mesh, Vec<String>), RecipeError> {
+    let mut mats = mats.to_vec();
+    let mut all = parts.to_vec();
+    for p in &t.high {
+        if !mats.contains(&p.mat) {
+            mats.push(p.mat.clone());
+        }
+        let s = slot_of(&mats, p)[0];
+        all.push(Arc::new(part_mesh(p, name, all.len() as u32, s, s, files).map_err(|message| RecipeError { at: p.span.clone(), message, fix: None })?));
+    }
+    let done = Done { collide: Collide::Mesh, ao: 0., sharp, lods: Vec::new(), shatter: None };
+    Ok((finish(name, Assembled { mesh: join(&all), mats: mats.clone() }, &done, &[]).mesh, mats))
 }
 
 /// The clip of the same figure that an act takes from.
@@ -356,4 +491,11 @@ fn recipe_key(file: &str, source: &str) -> Key {
 
 fn ms(t: Instant) -> f64 {
     t.elapsed().as_secs_f64() * 1e3
+}
+
+/// What wears the pictures of another file: its corners white, or its shade would be on it twice.
+fn untinted(mut m: Mesh) -> Mesh {
+    let n = m.corners();
+    m.set_layer("color", relay_mesh::Domain::Corner, relay_mesh::Data::Rgba8(Arc::new(vec![[255; 4]; n])));
+    m
 }

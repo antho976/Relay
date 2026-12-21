@@ -1,0 +1,626 @@
+//! `tex.*` in a recipe: fields (a number at every place of a surface), layers of paint, ready
+//! materials, and `a.texture(...)`, which puts them on an asset. Nothing is painted here: each
+//! call writes down what [`crate::tex`] works out.
+
+use crate::recipe::{Part, Shape, Uv, Warning};
+use crate::star_solid::SolidValue;
+use crate::starlib::*;
+use crate::tex::field::{Field, How, Kind, LineIs, Pattern};
+use crate::tex::{mats, paint::light, Green, Layer, Mat, Out, Paint, Rgb, Texture, Tile};
+use allocative::Allocative;
+use relay_mesh::math::Xf;
+use starlark::any::ProvidesStaticType;
+use starlark::environment::{GlobalsBuilder, Methods, MethodsBuilder, MethodsStatic};
+use starlark::eval::Evaluator;
+use starlark::starlark_module;
+use starlark::starlark_simple_value;
+use starlark::values::dict::DictRef;
+use starlark::values::none::NoneType;
+use starlark::values::tuple::UnpackTuple;
+use starlark::values::{Heap, NoSerialize, StarlarkPagablePanic, StarlarkValue, Value, ValueLike};
+use starlark_derive::starlark_value;
+use starlark_map::small_map::SmallMap;
+
+type Args<'v> = UnpackTuple<Value<'v>>;
+type Named<'v> = SmallMap<String, Value<'v>>;
+
+#[derive(Debug, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
+pub struct FieldValue(#[allocative(skip)] pub Field);
+starlark_simple_value!(FieldValue);
+
+#[derive(Debug, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
+pub struct RampValue(#[allocative(skip)] Paint);
+starlark_simple_value!(RampValue);
+
+#[derive(Debug, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
+pub struct LayerValue(#[allocative(skip)] Vec<Layer>);
+starlark_simple_value!(LayerValue);
+
+#[derive(Debug, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
+pub struct MatValue(#[allocative(skip)] Mat);
+starlark_simple_value!(MatValue);
+
+macro_rules! shown {
+    ($t:ty, $s:expr) => {
+        impl std::fmt::Display for $t {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str($s)
+            }
+        }
+    };
+}
+shown!(FieldValue, "tex field");
+shown!(RampValue, "tex.ramp");
+shown!(LayerValue, "tex.layer");
+shown!(MatValue, "tex material");
+
+/// A number stands for itself everywhere.
+fn field(v: Value, what: &str) -> anyhow::Result<Field> {
+    if let Some(f) = v.downcast_ref::<FieldValue>() {
+        return Ok(f.0.clone());
+    }
+    num(v, what).map(Field::Num).map_err(|_| anyhow::anyhow!("{what} should be a number or a field such as tex.edge(.004), not {} `{}`", v.get_type(), v))
+}
+
+fn alloc<'v>(heap: Heap<'v>, f: Field) -> starlark::Result<Value<'v>> {
+    Ok(heap.alloc(FieldValue(f)))
+}
+
+fn op<'v>(how: How, a: Field, b: Value<'v>, heap: Heap<'v>) -> starlark::Result<Value<'v>> {
+    let b = field(b, "what is added to or multiplied with a field").map_err(starlark::Error::new_other)?;
+    alloc(heap, Field::Op { how, of: vec![a, b] })
+}
+
+#[starlark_value(type = "field")]
+impl<'v> StarlarkValue<'v> for FieldValue {
+    fn get_methods() -> Option<&'static Methods> {
+        static RES: MethodsStatic = MethodsStatic::new("field_methods", field_methods);
+        Some(RES.methods())
+    }
+
+    fn add(&self, rhs: Value<'v>, heap: Heap<'v>) -> Option<starlark::Result<Value<'v>>> {
+        Some(op(How::Add, self.0.clone(), rhs, heap))
+    }
+
+    fn radd(&self, lhs: Value<'v>, heap: Heap<'v>) -> Option<starlark::Result<Value<'v>>> {
+        Some(op(How::Add, self.0.clone(), lhs, heap))
+    }
+
+    fn sub(&self, other: Value<'v>, heap: Heap<'v>) -> starlark::Result<Value<'v>> {
+        op(How::Sub, self.0.clone(), other, heap)
+    }
+
+    fn mul(&self, rhs: Value<'v>, heap: Heap<'v>) -> Option<starlark::Result<Value<'v>>> {
+        Some(op(How::Mul, self.0.clone(), rhs, heap))
+    }
+
+    fn rmul(&self, lhs: Value<'v>, heap: Heap<'v>) -> Option<starlark::Result<Value<'v>>> {
+        Some(op(How::Mul, self.0.clone(), lhs, heap))
+    }
+
+    fn div(&self, other: Value<'v>, heap: Heap<'v>) -> starlark::Result<Value<'v>> {
+        let n = num(other, "what a field is divided by").map_err(starlark::Error::new_other)?;
+        if n == 0. {
+            return Err(starlark::Error::new_other(anyhow::anyhow!("a field divided by zero")));
+        }
+        alloc(heap, self.0.clone() * (1. / n))
+    }
+
+    fn minus(&self, heap: Heap<'v>) -> starlark::Result<Value<'v>> {
+        alloc(heap, self.0.clone() * -1.)
+    }
+}
+
+#[starlark_value(type = "ramp")]
+impl<'v> StarlarkValue<'v> for RampValue {}
+
+#[starlark_value(type = "layer")]
+impl<'v> StarlarkValue<'v> for LayerValue {}
+
+#[starlark_value(type = "material")]
+impl<'v> StarlarkValue<'v> for MatValue {
+    fn get_methods() -> Option<&'static Methods> {
+        static RES: MethodsStatic = MethodsStatic::new("mat_methods", mat_methods);
+        Some(RES.methods())
+    }
+}
+
+fn this_field(v: Value) -> anyhow::Result<Field> {
+    v.downcast_ref::<FieldValue>().map(|f| f.0.clone()).ok_or_else(|| anyhow::anyhow!("not a field"))
+}
+
+#[starlark_module]
+fn field_methods(builder: &mut MethodsBuilder) {
+    /// 0 at `a`, 1 at `b`, smoothly between; `a` may be the larger.
+    fn step<'v>(#[starlark(this)] this: Value<'v>, a: Value<'v>, b: Value<'v>) -> anyhow::Result<FieldValue> {
+        let (a, b) = (num(a, "step() `a`")?, num(b, "step() `b`")?);
+        if a == b {
+            anyhow::bail!("step() goes from one number to another; both are {a}");
+        }
+        Ok(FieldValue(this_field(this)?.step(a, b)))
+    }
+
+    /// Straight between points (x, y).
+    fn curve<'v>(#[starlark(this)] this: Value<'v>, points: Value<'v>, heap: Heap<'v>) -> anyhow::Result<FieldValue> {
+        let points = points2(points, heap, "curve()")?;
+        if points.len() < 2 || points.windows(2).any(|w| w[1][0] < w[0][0]) {
+            anyhow::bail!("curve() takes two points or more, (x, y) with x rising");
+        }
+        Ok(FieldValue(Field::Curve { of: Box::new(this_field(this)?), points }))
+    }
+
+    /// Up and down between 0 and 1, once every `period`.
+    fn wave<'v>(#[starlark(this)] this: Value<'v>, period: Value<'v>) -> anyhow::Result<FieldValue> {
+        Ok(FieldValue(Field::Wave { of: Box::new(this_field(this)?), period: num(period, "wave()")?.abs().max(1e-6) }))
+    }
+
+    fn pow<'v>(#[starlark(this)] this: Value<'v>, by: Value<'v>) -> anyhow::Result<FieldValue> {
+        Ok(FieldValue(this_field(this)?.pow(num(by, "pow()")?)))
+    }
+
+    /// 1 less it.
+    fn invert<'v>(#[starlark(this)] this: Value<'v>) -> anyhow::Result<FieldValue> {
+        Ok(FieldValue(this_field(this)?.turned()))
+    }
+
+    /// Kept from 0 to 1, or between two numbers.
+    fn clamp<'v>(#[starlark(this)] this: Value<'v>, #[starlark(default = 0)] lo: Value<'v>, #[starlark(default = 1)] hi: Value<'v>) -> anyhow::Result<FieldValue> {
+        let low = Field::Op { how: How::Max, of: vec![this_field(this)?, Field::Num(num(lo, "clamp()")?)] };
+        Ok(FieldValue(Field::Op { how: How::Min, of: vec![low, Field::Num(num(hi, "clamp()")?)] }))
+    }
+}
+
+fn layers<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Vec<Layer>> {
+    if let Some(l) = v.downcast_ref::<LayerValue>() {
+        return Ok(l.0.clone());
+    }
+    if let Some(m) = v.downcast_ref::<MatValue>() {
+        return Ok(m.0.layers.clone());
+    }
+    if let Some(n) = v.unpack_str() {
+        return ready(n, &mats::Look::default());
+    }
+    if v.get_type() != "list" && v.get_type() != "tuple" {
+        anyhow::bail!("{what} should be a layer, a material or a list of them, not {} `{}`", v.get_type(), v);
+    }
+    Ok(list(v, heap, what)?.into_iter().map(|l| layers(l, heap, what)).collect::<anyhow::Result<Vec<_>>>()?.concat())
+}
+
+#[starlark_module]
+fn mat_methods(builder: &mut MethodsBuilder) {
+    /// The same with more coats on top.
+    fn add<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] more: Args<'v>, heap: Heap<'v>) -> anyhow::Result<MatValue> {
+        let mut m = this.downcast_ref::<MatValue>().ok_or_else(|| anyhow::anyhow!("not a material"))?.0.clone();
+        for l in more.items {
+            m.layers.extend(layers(l, heap, "add()")?);
+        }
+        Ok(MatValue(m))
+    }
+}
+
+fn ready(name: &str, l: &mats::Look) -> anyhow::Result<Vec<Layer>> {
+    mats::made(name, l).map(|m| m.layers).ok_or_else(|| match nearest(name, &mats::NAMES) {
+        Some(n) => anyhow::anyhow!("no ready material {name:?}; did you mean {n:?}?"),
+        None => anyhow::anyhow!("no ready material {name:?}; there are {}", mats::NAMES.join(", ")),
+    })
+}
+
+fn color<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Rgb> {
+    if let Some(s) = v.unpack_str() {
+        return mats::hex(s).ok_or_else(|| anyhow::anyhow!("{what} should be a colour such as \"#8a6b4f\", not {s:?}"));
+    }
+    let c = vecn::<3>(v, heap, what)?;
+    if c.iter().any(|x| !(0. ..=1.).contains(x)) {
+        anyhow::bail!("{what} should be \"#8a6b4f\" or three numbers from 0 to 1, not `{v}`");
+    }
+    Ok(c.map(light))
+}
+
+fn colors<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Paint> {
+    match v.downcast_ref::<RampValue>() {
+        Some(r) => Ok(r.0.clone()),
+        None => color(v, heap, what).map(Paint::One),
+    }
+}
+
+fn above(v: f64, what: &str) -> anyhow::Result<f64> {
+    if v > 0. { Ok(v) } else { anyhow::bail!("{what} should be above zero, is {v}") }
+}
+
+const KINDS: [(&str, Kind); 15] = [
+    ("smooth", Kind::Smooth), ("fbm", Kind::Fbm), ("ridge", Kind::Ridge), ("cells", Kind::Cells), ("cracks", Kind::Cracks), ("spots", Kind::Spots), ("fibres", Kind::Fibres), ("wood", Kind::Wood),
+    ("scratches", Kind::Scratches), ("weave", Kind::Weave), ("warp", Kind::Warp), ("knit", Kind::Knit), ("bricks", Kind::Bricks), ("brick", Kind::Brick), ("grain", Kind::Fibres),
+];
+
+/// Flat shapes to stamp, in a square from -1 to 1.
+fn shape(name: &str) -> anyhow::Result<Vec<Vec<[f64; 2]>>> {
+    let round = |n: usize, r: &dyn Fn(usize) -> f64, from: f64| -> Vec<[f64; 2]> { (0..n).map(|i| { let a = (from + i as f64 / n as f64 * 360.).to_radians(); [a.cos() * r(i), a.sin() * r(i)] }).collect() };
+    let mirrored = |half: &[[f64; 2]]| -> Vec<[f64; 2]> { half.iter().copied().chain(half.iter().rev().filter(|p| p[0] != 0.).map(|p| [-p[0], p[1]])).collect() };
+    Ok(match name {
+        "disc" => Vec::new(),
+        "square" => vec![vec![[-1., -1.], [1., -1.], [1., 1.], [-1., 1.]]],
+        "diamond" => vec![round(4, &|_| 1., 0.)],
+        "triangle" => vec![round(3, &|_| 1., 90.)],
+        "hexagon" => vec![round(6, &|_| 1., 0.)],
+        "star" => vec![round(10, &|i| if i % 2 == 0 { 1. } else { 0.42 }, 90.)],
+        "gear" => vec![round(48, &|i| if i % 6 < 3 { 1. } else { 0.78 }, 0.), round(20, &|_| 0.35, 0.)],
+        "cross" => vec![vec![[-0.3, -1.], [0.3, -1.], [0.3, -0.3], [1., -0.3], [1., 0.3], [0.3, 0.3], [0.3, 1.], [-0.3, 1.], [-0.3, 0.3], [-1., 0.3], [-1., -0.3], [-0.3, -0.3]]],
+        "shield" => vec![mirrored(&[[0., -1.], [0.35, -0.72], [0.66, -0.35], [0.8, 0.1], [0.82, 0.85], [0.4, 0.88], [0., 1.]])],
+        "heart" => vec![mirrored(&[[0., -0.95], [0.5, -0.4], [0.92, 0.1], [0.98, 0.5], [0.78, 0.82], [0.45, 0.88], [0.15, 0.72], [0., 0.45]])],
+        "arrow" => vec![vec![[0., 1.], [0.7, 0.2], [0.26, 0.2], [0.26, -1.], [-0.26, -1.], [-0.26, 0.2], [-0.7, 0.2]]],
+        "chevron" => vec![vec![[-1., -0.6], [0., 0.2], [1., -0.6], [1., 0.], [0., 0.8], [-1., 0.]]],
+        "bolt" => vec![vec![[0.15, 1.], [-0.6, -0.1], [-0.05, -0.1], [-0.25, -1.], [0.6, 0.2], [0.05, 0.2], [0.45, 1.]]],
+        n => {
+            const ALL: [&str; 13] = ["disc", "square", "diamond", "triangle", "hexagon", "star", "gear", "cross", "shield", "heart", "arrow", "chevron", "bolt"];
+            match nearest(n, &ALL) {
+                Some(m) => anyhow::bail!("stamp() has no shape {n:?}; did you mean {m:?}?"),
+                None => anyhow::bail!("stamp() has no shape {n:?}; there are {}, or give loops of points from -1 to 1", ALL.join(", ")),
+            }
+        }
+    })
+}
+
+fn green(b: &Bound) -> anyhow::Result<Green> {
+    match b.string("green", "unreal")?.as_str() {
+        "unreal" | "directx" | "down" => Ok(Green::Unreal),
+        "godot" | "opengl" | "up" => Ok(Green::Godot),
+        o => anyhow::bail!("{} should be \"unreal\" (green down) or \"godot\" (green up), not {o:?}", b.what("green")),
+    }
+}
+
+fn size(b: &Bound, default: u32) -> anyhow::Result<u32> {
+    let n = b.uint("size", default, 64)?;
+    if !n.is_power_of_two() {
+        let (lo, hi) = (n.next_power_of_two() / 2, n.next_power_of_two().min(4096));
+        anyhow::bail!("{} should be a power of two, as engines want it: {lo} or {hi}, not {n}", b.what("size"));
+    }
+    Ok(n)
+}
+
+fn many(name: &'static str, how: How, args: Args) -> anyhow::Result<FieldValue> {
+    if args.items.len() < 2 {
+        anyhow::bail!("tex.{name}() takes two fields or more");
+    }
+    Ok(FieldValue(Field::Op { how, of: args.items.iter().map(|v| field(*v, name)).collect::<anyhow::Result<_>>()? }))
+}
+
+fn path<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<Vec<[f64; 3]>> {
+    let p = points3(b.get("points").expect("required"), heap, &b.what("points"))?;
+    if p.len() < 2 {
+        anyhow::bail!("{} should be two points or more", b.what("points"));
+    }
+    Ok(p)
+}
+
+#[starlark_module]
+pub fn tex(builder: &mut GlobalsBuilder) {
+    /// A pattern, 0 to 1: `size` is its largest feature's, in metres.
+    fn noise<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, heap: Heap<'v>) -> anyhow::Result<FieldValue> {
+        let b = bind("noise", &["kind", "size", "stretch", "octaves", "seed", "share", "wide", "shift"], 2, &args.items, &kwargs)?;
+        let name = b.string("kind", "")?;
+        let kind = KINDS.iter().find(|k| k.0 == name).map(|k| k.1).ok_or_else(|| {
+            let all = KINDS.map(|k| k.0);
+            match nearest(&name, &all) { Some(n) => anyhow::anyhow!("no noise {name:?}; did you mean {n:?}?"), None => anyhow::anyhow!("no noise {name:?}; there are {}", all.join(", ")) }
+        })?;
+        let size = above(b.f64("size", 1.)?, "noise() `size`")?;
+        let long = match kind { Kind::Fibres => 20., Kind::Bricks | Kind::Brick => 3., _ => 1. };
+        let stretch = match b.get("stretch") {
+            None => [long, 1., 1.],
+            Some(v) => match num(v, "stretch") { Ok(n) => [n, 1., 1.], Err(_) => vecn::<3>(v, heap, "noise() `stretch`")? },
+        };
+        if stretch.iter().any(|s| *s <= 0.) {
+            anyhow::bail!("noise() `stretch` should be above zero");
+        }
+        let over = matches!(kind, Kind::Weave | Kind::Warp);
+        Ok(FieldValue(Field::Noise(Pattern {
+            kind, size, stretch,
+            octaves: b.uint("octaves", if over { 1 } else { 5 }, 1)?.min(10),
+            seed: b.uint("seed", 1, 0)?,
+            share: b.f64("share", 0.5)?.clamp(0., 1.),
+            wide: b.f64("wide", size * 0.02)?.max(1e-6),
+            shift: b.f64("shift", 0.5)?,
+        })))
+    }
+
+    /// How open to the sky, by things up to `reach` away: 1 in the open, 0 closed in.
+    fn ao(#[starlark(default = 0.1)] reach: Value) -> anyhow::Result<FieldValue> {
+        Ok(FieldValue(Field::Ao(above(num(reach, "ao()")?, "ao() `reach`")?)))
+    }
+
+    /// 1 on an edge that stands out, 0 from `w` metres off it.
+    fn edge(#[starlark(default = 0.004)] w: Value) -> anyhow::Result<FieldValue> {
+        Ok(FieldValue(Field::Edge(above(num(w, "edge()")?, "edge() `w`")?)))
+    }
+
+    /// 1 in a corner between things, 0 from `w` metres off.
+    fn cavity(#[starlark(default = 0.01)] w: Value) -> anyhow::Result<FieldValue> {
+        Ok(FieldValue(Field::Cavity(above(num(w, "cavity()")?, "cavity() `w`")?)))
+    }
+
+    /// 1 where it is thin, 0 where it is `reach` through.
+    fn thin(#[starlark(default = 0.02)] reach: Value) -> anyhow::Result<FieldValue> {
+        Ok(FieldValue(Field::Thin(above(num(reach, "thin()")?, "thin() `reach`")?)))
+    }
+
+    /// How far the painted height stands over what is `wide` round it: 1 at `by`.
+    fn raised(wide: Value, by: Value) -> anyhow::Result<FieldValue> {
+        Ok(FieldValue(Field::Raised { wide: above(num(wide, "raised()")?, "raised() `wide`")?, by: above(num(by, "raised()")?, "raised() `by`")? }))
+    }
+
+    /// How far it lies under.
+    fn sunk(wide: Value, by: Value) -> anyhow::Result<FieldValue> {
+        Ok(FieldValue(Field::Sunk { wide: above(num(wide, "sunk()")?, "sunk() `wide`")?, by: above(num(by, "sunk()")?, "sunk() `by`")? }))
+    }
+
+    /// Metres along x, y or z; or u and v, across and up the flat piece (or the tile).
+    fn axis(name: &str) -> anyhow::Result<FieldValue> {
+        Ok(FieldValue(match name {
+            "x" => Field::Axis(0),
+            "y" => Field::Axis(1),
+            "z" => Field::Axis(2),
+            "u" => Field::Flat(0),
+            "v" => Field::Flat(1),
+            o => anyhow::bail!("axis() is \"x\", \"y\", \"z\", \"u\" or \"v\", not {o:?}"),
+        }))
+    }
+
+    /// 1 where the surface faces that way, 0 across, -1 away.
+    fn facing<'v>(way: Value<'v>, heap: Heap<'v>) -> anyhow::Result<FieldValue> {
+        Ok(FieldValue(Field::Facing(vecn::<3>(way, heap, "facing()")?)))
+    }
+
+    /// 0 at `a`, 1 at `b`.
+    fn toward<'v>(a: Value<'v>, b: Value<'v>, heap: Heap<'v>) -> anyhow::Result<FieldValue> {
+        Ok(FieldValue(Field::Toward(vecn::<3>(a, heap, "toward() `a`")?, vecn::<3>(b, heap, "toward() `b`")?)))
+    }
+
+    /// How many radii from a point: `r` is one number or three.
+    fn ball<'v>(at: Value<'v>, r: Value<'v>, heap: Heap<'v>) -> anyhow::Result<FieldValue> {
+        let r = match num(r, "r") { Ok(n) => [n; 3], Err(_) => vecn::<3>(r, heap, "ball() `r`")? };
+        if r.iter().any(|x| *x <= 0.) {
+            anyhow::bail!("ball() `r` should be above zero");
+        }
+        Ok(FieldValue(Field::Ball { at: vecn::<3>(at, heap, "ball() `at`")?, r }))
+    }
+
+    /// Metres outside a box between two corners; less than 0 inside.
+    fn room<'v>(a: Value<'v>, b: Value<'v>, heap: Heap<'v>) -> anyhow::Result<FieldValue> {
+        Ok(FieldValue(Field::Room(vecn::<3>(a, heap, "room() `a`")?, vecn::<3>(b, heap, "room() `b`")?)))
+    }
+
+    /// Metres off a line laid on the surface ("off"), the same with a sign ("side"), or along it ("along").
+    fn line<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, heap: Heap<'v>) -> anyhow::Result<FieldValue> {
+        let b = bind("line", &["points", "what"], 1, &args.items, &kwargs)?;
+        let is = match b.string("what", "off")?.as_str() {
+            "off" => LineIs::Off,
+            "side" => LineIs::Side,
+            "along" => LineIs::Along,
+            o => anyhow::bail!("line() `what` is \"off\", \"side\" or \"along\", not {o:?}"),
+        };
+        Ok(FieldValue(Field::Line { points: path(&b, heap)?, is }))
+    }
+
+    /// Thread sewn along a line, `off` metres beside it: how high it stands, 0 to 1.
+    fn stitch<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, heap: Heap<'v>) -> anyhow::Result<FieldValue> {
+        let b = bind("stitch", &["points", "off", "long", "gap", "wide"], 1, &args.items, &kwargs)?;
+        Ok(FieldValue(Field::Stitch { points: path(&b, heap)?, off: b.f64("off", 0.)?, long: above(b.f64("long", 0.0045)?, "stitch() `long`")?, gap: b.f64("gap", 0.0016)?.max(0.), wide: above(b.f64("wide", 0.0011)?, "stitch() `wide`")? }))
+    }
+
+    /// Two panels sewn together along a line: the groove, the cloth pulled in, and rows of thread. Layers.
+    fn seam<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, heap: Heap<'v>) -> anyhow::Result<LayerValue> {
+        let b = bind("seam", &["points", "thread", "rows", "deep", "wide", "long", "gap", "thick", "pucker"], 1, &args.items, &kwargs)?;
+        let points = path(&b, heap)?;
+        let thread = b.get("thread").map_or(Ok([0.35, 0.3, 0.22]), |v| color(v, heap, "seam() `thread`"))?;
+        let rows = match b.get("rows") { None => vec![0.0045], Some(v) => list(v, heap, "seam() `rows`")?.into_iter().map(|v| num(v, "seam() `rows`")).collect::<anyhow::Result<_>>()? };
+        let (deep, wide) = (b.f64("deep", 0.0009)?, above(b.f64("wide", 0.0016)?, "seam() `wide`")?);
+        let (long, gap, thick) = (above(b.f64("long", 0.0045)?, "seam() `long`")?, b.f64("gap", 0.0016)?.max(0.), above(b.f64("thick", 0.0011)?, "seam() `thick`")?);
+        let pucker = b.f64("pucker", 0.5)?.max(0.);
+        let off = Field::Line { points: points.clone(), is: LineIs::Off };
+        let along = Field::Line { points: points.clone(), is: LineIs::Along };
+        let far = rows.iter().fold(wide * 2., |m, r| r.abs().max(m));
+        let groove = off.clone().step(wide, wide * 0.15);
+        // Swollen beside the seam, and drawn in between the stitches.
+        let swell = off.clone().step(far * 3.2, far * 0.9);
+        let mut out = vec![
+            Layer { height: Some(swell.clone() * (deep * 0.55) + (Field::Wave { of: Box::new(along + Field::noise(Kind::Smooth, 0.03, 9) * 0.02), period: (long + gap) * 3.1 } * swell.clone()) * (deep * 0.5 * pucker)), ..Default::default() },
+            Layer { color: Some(Paint::One([0.25, 0.23, 0.22])), height: Some(Field::Num(-deep)), mask: Some(groove), multiply: true, ..Default::default() },
+            Layer { color: Some(Paint::One([0.72, 0.7, 0.68])), mask: Some(off.step(far * 2.4, wide) * (Field::noise(Kind::Fbm, 0.012, 8) * 0.8)), multiply: true, ..Default::default() },
+        ];
+        for r in rows {
+            let s = Field::Stitch { points: points.clone(), long, gap, wide: thick, off: r };
+            // The dent a stitch pulls, then the thread in it.
+            let dent = Field::Stitch { points: points.clone(), long: long + gap * 0.5, gap: gap * 0.5, wide: thick * 2.6, off: r };
+            out.push(Layer { height: Some(dent * (-thick * 0.35)), ..Default::default() });
+            out.push(Layer { color: Some(Paint::One(thread)), rough: Some(Field::Num(0.72)), metal: Some(Field::Num(0.)), height: Some(s.clone() * (thick * 0.6)), mask: Some(s.step(0.02, 0.35)), ..Default::default() });
+        }
+        Ok(LayerValue(out))
+    }
+
+    /// A flat shape laid on the surface at the point nearest `at`: 1 inside it.
+    fn stamp<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, heap: Heap<'v>) -> anyhow::Result<FieldValue> {
+        let b = bind("stamp", &["at", "size", "shape", "up", "dir", "ring", "soft", "deep"], 2, &args.items, &kwargs)?;
+        let v = b.get("size").expect("required");
+        let size = match num(v, "size") { Ok(n) => [n; 2], Err(_) => vecn::<2>(v, heap, "stamp() `size`")? };
+        if size.iter().any(|s| *s <= 0.) {
+            anyhow::bail!("stamp() `size` should be above zero");
+        }
+        let loops = match b.get("shape") {
+            None => Vec::new(),
+            Some(v) => match v.unpack_str() {
+                Some(n) => shape(n)?,
+                None => match points2(v, heap, "stamp() `shape`") {
+                    Ok(one) => vec![one],
+                    Err(_) => list(v, heap, "stamp() `shape`")?.into_iter().map(|l| points2(l, heap, "stamp() `shape`")).collect::<anyhow::Result<_>>()?,
+                },
+            },
+        };
+        let dir = b.get("dir").map(|v| vecn::<3>(v, heap, "stamp() `dir`")).transpose()?;
+        Ok(FieldValue(Field::Stamp { at: b.v3("at", [0.; 3], heap)?, up: b.v3("up", [0., 0., 1.], heap)?, dir, size, loops, ring: b.f64("ring", 0.)?.max(0.), soft: b.f64("soft", 0.)?.max(0.), deep: b.f64("deep", size[0].max(size[1]))?.abs() }))
+    }
+
+    /// A number for each part of the asset, 0 to 1.
+    fn part() -> anyhow::Result<FieldValue> {
+        Ok(FieldValue(Field::Part))
+    }
+
+    fn min<'v>(#[starlark(args)] args: Args<'v>) -> anyhow::Result<FieldValue> {
+        many("min", How::Min, args)
+    }
+
+    fn max<'v>(#[starlark(args)] args: Args<'v>) -> anyhow::Result<FieldValue> {
+        many("max", How::Max, args)
+    }
+
+    /// Along `colors`, evenly spread, as the field goes from 0 to 1.
+    fn ramp<'v>(by: Value<'v>, colors: Value<'v>, heap: Heap<'v>) -> anyhow::Result<RampValue> {
+        let c = list(colors, heap, "ramp() `colors`")?.into_iter().map(|c| color(c, heap, "ramp() `colors`")).collect::<anyhow::Result<Vec<_>>>()?;
+        if c.len() < 2 {
+            anyhow::bail!("ramp() takes two colours or more");
+        }
+        Ok(RampValue(Paint::Ramp(field(by, "ramp() `by`")?, c)))
+    }
+
+    /// One coat. What it does not name stays as it was under it.
+    fn layer<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, heap: Heap<'v>) -> anyhow::Result<LayerValue> {
+        let b = bind("layer", &["color", "rough", "metal", "height", "mask", "fill", "glow", "multiply"], 0, &args.items, &kwargs)?;
+        let f = |n: &str| b.get(n).map(|v| field(v, &b.what(n))).transpose();
+        let paint = |n: &str| b.get(n).map(|v| colors(v, heap, &b.what(n))).transpose();
+        let l = Layer { color: paint("color")?, rough: f("rough")?, metal: f("metal")?, height: f("height")?, mask: f("mask")?, fill: b.f64("fill", 0.)?.clamp(0., 1.), glow: paint("glow")?, multiply: b.bool("multiply", false)? };
+        if l.color.is_none() && l.rough.is_none() && l.metal.is_none() && l.height.is_none() && l.glow.is_none() && l.fill == 0. {
+            anyhow::bail!("layer() says nothing: give it color, rough, metal, height or glow");
+        }
+        if let Some(Field::Num(h)) = &l.height {
+            if h.abs() > 0.05 {
+                anyhow::bail!("layer() `height` is in metres: {h} is {} cm. A scratch is about .00003, a seam .001", h * 100.);
+            }
+        }
+        Ok(LayerValue(vec![l]))
+    }
+
+    /// A material: coats from the bottom up.
+    fn mat<'v>(#[starlark(args)] args: Args<'v>, heap: Heap<'v>) -> anyhow::Result<MatValue> {
+        let layers = args.items.iter().map(|l| layers(*l, heap, "mat()")).collect::<anyhow::Result<Vec<_>>>()?.concat();
+        Ok(MatValue(Mat { layers }))
+    }
+
+    /// A ready material by name: steel, iron, brass, gold, copper, paint, wood, leather, cloth, skin, stone, clay, plastic, rubber, bone, hair.
+    fn like<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, heap: Heap<'v>) -> anyhow::Result<MatValue> {
+        let b = bind("like", &["name", "color", "wear", "dirt", "rough", "scale", "seed", "rust", "weave", "under"], 1, &args.items, &kwargs)?;
+        let share = |n: &str, d: f64| b.f64(n, d).and_then(|v| if (0. ..=1.).contains(&v) { Ok(v) } else { anyhow::bail!("{} is from 0 to 1, not {v}", b.what(n)) });
+        let weave = b.string("weave", "plain")?;
+        if !["plain", "twill", "denim", "knit"].contains(&weave.as_str()) {
+            anyhow::bail!("like() `weave` is \"plain\", \"twill\", \"denim\" or \"knit\", not {weave:?}");
+        }
+        let l = mats::Look {
+            color: b.get("color").map(|v| color(v, heap, "like() `color`")).transpose()?,
+            wear: share("wear", 0.4)?,
+            dirt: share("dirt", 0.4)?,
+            rough: b.get("rough").map(|_| share("rough", 0.5)).transpose()?,
+            scale: above(b.f64("scale", 1.)?, "like() `scale`")?,
+            seed: b.uint("seed", 1, 0)?,
+            rust: share("rust", 0.)?,
+            weave,
+            under: b.string("under", "steel")?,
+        };
+        ready(&l.under, &mats::Look::default())?;
+        Ok(MatValue(Mat { layers: ready(&b.string("name", "")?, &l)? }))
+    }
+
+    /// A picture that repeats, `metres` a side, written as `<name>_BC.png`, `_N.png` and `_ORM.png`.
+    fn tile<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<NoneType> {
+        let b = bind("tile", &["name", "mat", "size", "metres", "green"], 2, &args.items, &kwargs)?;
+        let heap = eval.heap();
+        let s = store(eval)?;
+        let t = Tile { name: b.string("name", "")?, size: size(&b, 1024)?, metres: above(b.f64("metres", 1.)?, "tile() `metres`")?, layers: layers(b.get("mat").expect("required"), heap, "tile() `mat`")?, green: green(&b)?, span: here(eval, &s.file) };
+        let mut r = s.recipe.borrow_mut();
+        if t.name.is_empty() || !t.name.chars().all(|c| c.is_alphanumeric() || "_-".contains(c)) {
+            anyhow::bail!("tile() `name` becomes file names: letters, digits, _ and -, not {:?}", t.name);
+        }
+        if r.tiles.iter().any(|o| o.name == t.name) {
+            anyhow::bail!("there is already a tile named {}", t.name);
+        }
+        r.tiles.push(t);
+        Ok(NoneType)
+    }
+}
+
+/// `texture(...)` of an asset or a figure, read; its material names are looked at later.
+pub(crate) fn texture_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Texture> {
+    let b = bind("texture", &["mats", "size", "margin", "light", "high", "cage", "over", "dense", "uv", "green", "out", "lightmap"], 1, args, kwargs)?;
+    let heap = eval.heap();
+    let s = store(eval)?;
+    let span = here(eval, &s.file);
+    let v = b.get("mats").expect("required");
+    let d = DictRef::from_value(v).ok_or_else(|| anyhow::anyhow!("texture() `mats` is what each material looks like: {{\"Steel\": tex.like(\"steel\")}}, not {}", v.get_type()))?;
+    let mut mats = Vec::new();
+    for (k, v) in d.iter() {
+        let k = k.unpack_str().ok_or_else(|| anyhow::anyhow!("texture() `mats` names materials by text"))?;
+        mats.push((k.to_string(), Mat { layers: layers(v, heap, &format!("texture() `mats` {k:?}"))? }));
+    }
+    let size = size(&b, 2048)?;
+    let mut dense = Vec::new();
+    if let Some(v) = b.get("dense") {
+        let d = DictRef::from_value(v).ok_or_else(|| anyhow::anyhow!("texture() `dense` is {{\"Material\": 1.5}}: times the usual pixels"))?;
+        for (k, v) in d.iter() {
+            let k = k.unpack_str().unwrap_or_default();
+            if !mats.iter().any(|m| m.0 == k) {
+                anyhow::bail!("texture() `dense` names {k:?}, which `mats` does not");
+            }
+            let n = num(v, "texture() `dense`")?;
+            if !(0.05..=8.).contains(&n) {
+                anyhow::bail!("texture() `dense` is from .05 to 8, not {n}");
+            }
+            dense.push((k.to_string(), n));
+        }
+    }
+    let part = |v: Value<'v>| -> anyhow::Result<Part> {
+        let (v, mat) = match v.downcast_ref::<SolidValue>() {
+            Some(_) => (v, None),
+            None => {
+                let p = list(v, heap, "texture() `high`")?;
+                (*p.first().ok_or_else(|| anyhow::anyhow!("texture() `high` is solids, or (solid, \"Material\")"))?, p.get(1).and_then(|m| m.unpack_str()).map(str::to_string))
+            }
+        };
+        let shape: Shape = crate::star_solid::shape_of(v, "what texture() `high` holds")?;
+        Ok(Part { shape, mat: mat.or_else(|| mats.first().map(|m| m.0.clone())).unwrap_or_default(), inside: None, xf: Xf::IDENTITY, grain: 0, uv: Uv::Kept, uvscale: 1., wear_all: 0., offset: false, span: span.clone() })
+    };
+    let high = match b.get("high") {
+        None => Vec::new(),
+        Some(v) if v.downcast_ref::<SolidValue>().is_some() => vec![part(v)?],
+        Some(v) => list(v, heap, "texture() `high`")?.into_iter().map(part).collect::<anyhow::Result<_>>()?,
+    };
+    Ok(Texture {
+        size,
+        margin: b.uint("margin", (size / 256).max(2), 1)?.min(64),
+        light: b.bool("light", false)?,
+        high,
+        cage: b.get("cage").map(|_| above(b.f64("cage", 0.)?, "texture() `cage`")).transpose()?,
+        over: b.get("over").map_or(Ok(Vec::new()), |v| layers(v, heap, "texture() `over`"))?,
+        dense,
+        keep: match b.string("uv", "auto")?.as_str() {
+            "auto" => false,
+            "keep" => true,
+            o => anyhow::bail!("texture() `uv` is \"auto\" or \"keep\", not {o:?}"),
+        },
+        green: green(&b)?,
+        out: match b.string("out", "glb")?.as_str() {
+            "glb" => Out::Glb,
+            "png" => Out::Png,
+            "both" => Out::Both,
+            o => anyhow::bail!("texture() `out` is \"glb\" (in the file), \"png\" (beside it) or \"both\", not {o:?}"),
+        },
+        lightmap: b.bool("lightmap", false)?,
+        mats,
+        span,
+    })
+}
+
+/// Said when a name in `mats` is none of the model's.
+pub(crate) fn unknown(t: &Texture, have: &[String], of: &str) -> Vec<Warning> {
+    let names: Vec<&str> = have.iter().map(String::as_str).collect();
+    t.mats.iter().filter(|m| !have.contains(&m.0)).map(|m| Warning {
+        at: t.span.clone(),
+        message: format!("texture() paints {:?}, but {of} has no such material", m.0),
+        fix: match nearest(&m.0, &names) { Some(n) => format!("use {n:?}"), None => format!("its materials are {}", names.join(", ")) },
+    }).collect()
+}

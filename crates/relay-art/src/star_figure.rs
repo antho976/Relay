@@ -397,6 +397,13 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
+    /// Paints it: what each material looks like, by code (docs/ART.md, "Textures").
+    fn texture<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let t = crate::star_tex::texture_of(&args.items, &kwargs, eval)?;
+        on(this, eval, |f, _| { f.texture = Some(t); Ok(()) })?;
+        Ok(this)
+    }
+
     /// How it is finished: as an asset is, `lods` shares of the triangles.
     fn done<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         let b = bind("done", &["ao", "sharp", "lods"], 0, &args.items, &kwargs)?;

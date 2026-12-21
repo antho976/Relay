@@ -17,6 +17,7 @@ relay-solid, the drawing the v5 window already uses.
 | glTF | `gltf.rs` | `.glb` for UE5: a primitive per material slot, COLOR_0 linear, UCX_ siblings, Y up; same recipe, same bytes. `import` reads any `.glb` for the checks |
 | Checks | `check.rs` | Rules per asset class from the worktree's `art.toml` |
 | Queries | `query.rs` | bbox, clearance and contact, section, ray, at (with the recipe line), layout faults |
+| Textures | `tex/`, `star_tex.rs` | `texture()` and `tex.*`: UVs, baking, painting by code, repeating tiles, their checks and pictures (see Textures) |
 | Pictures | `view.rs` | A 2x2 sheet (front, side, top, three-quarter) coloured by material, wear, dirt or part; before/after compare |
 | Daemon | `daemon.rs`, `service.rs` | One per user at `$XDG_RUNTIME_DIR/relay-art.sock`, JSON lines; started by the first call, gone after 10 idle minutes; every path confined to the request's worktree |
 | Faces | `main.rs`, `mcp.rs`, `plugins/art` | `relay-art <call>` and `relay art <call>`; `relay art-mcp` (the Art plugin's MCP server) with art_spec, art_build, art_check, art_query, art_where, art_view, art_diff, art_export, art_rig, art_film, art_convert |
@@ -103,6 +104,63 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
 
 Not built: loose cloth and skirts that swing, twist bones and corrective shapes, IK that turns the
 whole body to reach, and a clip's direction of travel changing the root's heading.
+
+## Textures
+
+A recipe says what each material is; the build lays the model out flat, bakes what it needs, paints
+the pictures and puts them in the `.glb`. `relay-art spec textures` is the whole API; the worked
+examples are in `crates/relay-art/recipes/textures.star` (an axe, a crate, a leather vest, four tiles).
+
+```python
+a.texture({"Blade": tex.like("steel", wear=.6), "Grip": tex.like("leather", color="#40251a")}, size=1024).done()
+tex.tile("T_Brick", tex.like("stone"), size=1024, metres=1.0)
+```
+
+What happens, in order (`tex/mod.rs`, `apply`):
+
+1. **UVs** (`uv.rs`, `pack.rs`). Faces are joined into pieces as long as their directions stay near
+   one plane (a flat side, a pipe, a gentle dome), each piece is opened to one rim and unrolled as
+   rigidly as it can be. One that folds, laps itself or stretches by more than 9% is cut, a box at its
+   edges and a bent bar across, and neighbours that still unroll together are joined again. Shading breaks,
+   materials and parts are always cut. The packer tries a scale on a grid of bits, so pieces go into
+   each other's hollows, with `margin` pixels between them. Same mesh, same UVs.
+2. **Baking** (`bake.rs`). Tangents are MikkTSpace's (`bevy_mikktspace`), as Unreal and Godot make them,
+   and written to the file. With `light=True`, `high=` or a thinned figure, a ray a pixel (and four
+   for the direction) reads the detailed model from a cage, part by part, so neighbours are never hit; `missed` is
+   the share that found nothing. Shade, worn edges, corners and thickness are rays too, at half size.
+3. **Painting** (`paint.rs`, `field.rs`, `noise.rs`, `mats.rs`). Heights first, then colour,
+   roughness and metal, each a sum of coats with masks. Patterns live in space, so they cross seams
+   unbroken; woven ones and scratches lie on the unrolled piece in metres. A pattern finer than two
+   pixels fades to its mean and is named in the build's `notes`.
+4. **Files**. Base colour (sRGB), normal, ORM (occlusion R, roughness G, metal B), glow when used; 8-bit PNG.
+   The pictures in the `.glb` have green up, as glTF says and both engines expect of it. The PNGs beside it have green
+   down for Unreal unless `green="godot"`. In Unreal: BC sRGB on, N as normal map, ORM sRGB off.
+
+The layout and the baked data are kept in memory by content (300 MB at most), so a new colour only paints
+(the 2K chest: 0.55 to 0.68 s in place of 1.2 to 1.5 s).
+
+Checks (limits in `art.toml`: `texels`, `texture_max`, `texture_mb`): `uv_overlap`, `uv_outside`,
+`uv_stretch`, `unpainted`, `texels`, `texture_size`, `texture_memory`, `black`, `white`, `bake_miss`. A `.glb`
+from elsewhere gets the ones on size and memory. Godot 4.7 (headless import) and Blender 5.2 (a render of the
+light crate) read the files as meant; Unreal has not been tried.
+
+Measured on a Ryzen 7 9800X3D (16 threads) with other builds taking most of it (load 15; 2026-12-21,
+release without LTO, the best of three runs, one process each):
+
+| What | Triangles | Maps | UVs | Bake | Paint | Whole run | Peak memory |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Chest of bevelled planks | 11,544 | 1K | 0.14 s | 0.14 s | 0.14 s | 0.43 s | 103 MB |
+| The same | 11,544 | 2K | 0.14 s | 0.46 s | 0.57 s | 1.2 s | 314 MB |
+| The same | 11,544 | 4K | 0.12 s | 0.88 s | 1.9 s | 2.9 s | 1,042 MB |
+| Axe | 1,100 | 2K | 0.04 s | 0.36 s | 0.50 s | 0.93 s | 331 MB |
+| Game outfit (jacket, jeans, boots) | 137,939 | 4K | 3.5 s | 3.3 s | 2.0 s | 8.8 s | 1,212 MB |
+
+Sparser versions and broken pieces wear the same pictures as the whole: their files name its material
+(`M_Crate`) and hold no copy, so the game gives them the one material. What a break opens is
+`shatter(mat=)`, which is not painted.
+
+What it does not do: one set of pictures an asset (no UDIMs), no 16-bit normals, no compressed
+(BC7) pictures, no separate position or id maps, no text on decals.
 
 ## Differences from Blender's builds
 

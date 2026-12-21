@@ -164,6 +164,9 @@ pub struct AssetRecipe {
     pub parts: Vec<Part>,
     pub hulls: Vec<HullBox>,
     pub done: Option<Done>,
+    /// How it is painted, when `texture()` says so.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub texture: Option<crate::tex::Texture>,
     pub span: Span,
 }
 
@@ -189,6 +192,8 @@ pub struct FigureRecipe {
     /// A body whose weights the skin takes; its own bones' nearness when left out.
     pub weights: Option<String>,
     pub done: Option<Finish>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub texture: Option<crate::tex::Texture>,
     #[serde(skip)]
     pub clips: Vec<ClipRecipe>,
     #[serde(skip)]
@@ -385,6 +390,9 @@ pub struct Recipe {
     pub assets: Vec<AssetRecipe>,
     pub figures: Vec<FigureRecipe>,
     pub placed: Vec<Placed>,
+    /// Pictures that repeat (`tex.tile`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tiles: Vec<crate::tex::Tile>,
     /// Files the recipe reads (`solid.file`), with where it first says so.
     pub files: Vec<(String, Span)>,
     /// What `print()` wrote.

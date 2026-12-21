@@ -18,8 +18,10 @@ pub mod service;
 pub mod shapes;
 pub mod solid;
 pub mod spec;
+pub mod tex;
 mod star_solid;
 mod star_figure;
+mod star_tex;
 mod starlib;
 pub mod threads;
 pub mod view;
@@ -51,6 +53,7 @@ fn globals() -> starlark::environment::Globals {
         .with_namespace("math", starlib::math)
         .with_namespace("vec", starlib::vec)
         .with_namespace("solid", star_solid::solid)
+        .with_namespace("tex", star_tex::tex)
         .build()
 }
 
@@ -72,6 +75,11 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
         if a.done.is_none() {
             recipe.warnings.push(recipe::Warning { at: a.span.clone(), message: format!("{} was started but never done(), so it is not built", a.name), fix: "end it with .done()".to_string() });
         }
+        if let Some(t) = &a.texture {
+            let mut mats = build::slots(a);
+            mats.extend(t.high.iter().map(|p| p.mat.clone()));
+            recipe.warnings.extend(star_tex::unknown(t, &mats, &a.name));
+        }
     }
     Ok(recipe)
 }
@@ -84,5 +92,7 @@ fn error(file: &str, e: starlark::Error) -> RecipeError {
     let message = e.without_diagnostic().to_string();
     let message = message.lines().next().unwrap_or("").trim().to_string();
     let fix = message.split("did you mean ").nth(1).map(|s| format!("use {}", s.trim_end_matches('?')));
+    // A number cannot be taught to give up a field; the other way round is the same.
+    let fix = fix.or_else(|| (message.contains("`-`") && message.ends_with("and `field`")).then(|| "write -field + number (or field.invert() for 1 - field)".to_string()));
     RecipeError { at: at.unwrap_or(Span { file: file.to_string(), line: 0, col: 0 }), message, fix }
 }

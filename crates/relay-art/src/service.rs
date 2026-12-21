@@ -7,6 +7,7 @@ use crate::engine::{Built, Engine, Made, Outcome};
 use crate::gltf::Overlay;
 use crate::query::{self, Item};
 use crate::recipe::Recipe;
+use crate::tex::shot::{Eye, Show};
 use crate::view::{self, Views};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -98,10 +99,29 @@ fn line(o: &Outcome, c: &AssetCheck) -> Value {
     if !o.built.lods.is_empty() {
         v["lods"] = json!(o.built.lods.iter().map(|l| l.0).collect::<Vec<_>>());
     }
+    if let Some(m) = &o.built.finished.maps {
+        v["texture"] = serde_json::to_value(&m.said).unwrap_or_default();
+    }
     if !c.ok || c.findings.iter().any(|f| f.severity == Severity::Error) || !c.findings.is_empty() {
         v["findings"] = serde_json::to_value(&c.findings).unwrap_or_default();
     }
     v
+}
+
+/// What is said of a painted figure's pictures, beside what is said of the figure.
+fn painted(v: &mut Value, m: &Made, rules: &crate::check::Rules) {
+    if let Some(x) = &m.figure.maps {
+        v["texture"] = serde_json::to_value(&x.said).unwrap_or_default();
+        let found = crate::tex::check::check(x, rules, false);
+        if !found.is_empty() {
+            v["texture_findings"] = json!(found);
+        }
+    }
+}
+
+/// A figure as it stands, to be looked at as an asset is.
+fn standing(f: &crate::rig::Figure) -> crate::finish::Finished {
+    crate::finish::Finished { name: f.name.clone(), mesh: f.mesh.clone(), mats: f.mats.clone(), collision: Vec::new(), timings: Default::default(), notes: Vec::new(), maps: f.maps.clone() }
 }
 
 impl Service {
@@ -204,12 +224,25 @@ impl Service {
             // The tree is for `rig`: here it would be said again at each build.
             v.as_object_mut().map(|o| o.remove("tree"));
             (v["cached"], v["ms"]) = (json!(m.cached), json!(round2(m.ms)));
+            painted(&mut v, m, cfg.rules_for(&m.figure.name));
             v
         }).collect();
         let failed = lines.iter().filter(|l| l["ok"] == false).count() + bodies.iter().filter(|b| !sound(b)).count();
         let mut v = json!({"recipe": rel, "eval_ms": round2(eval_ms), "assets": lines, "failed": failed});
         if !bodies.is_empty() {
             v["figures"] = json!(bodies);
+        }
+        let only = names(req, "assets");
+        let tiles: Vec<Value> = recipe.tiles.iter().filter(|t| only.is_empty() || only.contains(&t.name)).map(|t| {
+            let (m, cached) = self.engine.tile(t);
+            let mut v = json!({"tile": t.name, "metres": t.metres, "cached": cached, "size": m.size, "px_per_m": m.said.px_per_m, "mean": m.said.mean, "memory_mb": m.said.memory_mb, "paint_ms": m.said.paint_ms});
+            let found = crate::tex::check::check(&m, cfg.rules_for(&t.name), true);
+            if !found.is_empty() { v["findings"] = json!(found); }
+            if !m.said.notes.is_empty() { v["notes"] = json!(m.said.notes); }
+            v
+        }).collect();
+        if !tiles.is_empty() {
+            v["tiles"] = json!(tiles);
         }
         if !recipe.warnings.is_empty() {
             v["warnings"] = serde_json::to_value(&recipe.warnings).unwrap_or_default();
@@ -257,7 +290,10 @@ impl Service {
             let report = f.mesh.weld(1e-6).report();
             let built = Arc::new(Built { key: [0; 32], glb: Vec::new(), report, finished: f, lods: Vec::new(), pieces: Vec::new() });
             let cfg = Self::config(root)?;
-            let c = check(&built, None, cfg.rules_for(&built.finished.name));
+            let rules = cfg.rules_for(&built.finished.name);
+            let mut c = check(&built, None, rules);
+            c.findings.extend(crate::tex::check::check_file(&bytes, rules));
+            c.ok = !c.findings.iter().any(|f| f.severity == Severity::Error);
             return Ok(json!({"path": rel, "assets": [c]}));
         }
         let mut r = req.clone();
@@ -364,15 +400,36 @@ impl Service {
     fn op_view(&self, root: &Path, req: &Value) -> Answer {
         let rel = s(req, "recipe").ok_or_else(|| fail("view needs recipe"))?;
         let name = s(req, "asset").ok_or_else(|| fail("view needs asset"))?;
-        let overlay: Overlay = serde_json::from_value(req.get("overlay").cloned().unwrap_or(json!("materials"))).map_err(|_| fail("overlay is materials, wear, dirt or parts"))?;
+        let said = req.get("overlay").cloned().unwrap_or(Value::Null);
+        let show: Option<Show> = serde_json::from_value(said.clone()).ok();
+        let overlay: Overlay = if show.is_some() || said.is_null() { Overlay::Materials } else { serde_json::from_value(said.clone()).map_err(|_| fail(format!("overlay is materials, wear, dirt or parts; of what texture() paints also {}", crate::tex::shot::SHOWS)))? };
         let views: Views = serde_json::from_value(req.get("views").cloned().unwrap_or(json!("sheet"))).map_err(|_| fail("views is sheet, front, side, top or solid"))?;
         let size = req.get("size").and_then(Value::as_u64).unwrap_or(768).clamp(64, 2048) as u32;
         let cam = req.get("turn").and_then(Value::as_f64).map(|t| (t as f32, req.get("tilt").and_then(Value::as_f64).unwrap_or(25.) as f32));
         let (recipe, out, _) = self.build(root, rel, &[name.to_string()])?;
+        let mut eye = Eye { zoom: req.get("zoom").and_then(Value::as_f64).unwrap_or(1.).clamp(0.1, 200.) as f32, at: req.get("at").and_then(v3), ..Eye::default() };
+        if let Some((turn, tilt)) = cam {
+            (eye.turn, eye.tilt) = (turn, tilt);
+        }
+        if let Some(t) = recipe.tiles.iter().find(|t| t.name == name) {
+            let (m, _) = self.engine.tile(t);
+            let slab = crate::tex::shot::slab(&m, t.metres as f32);
+            return self.textured(root, req, &slab, show.unwrap_or(Show::Textured), if req.get("views").is_some() { views } else if cam.is_some() { Views::Solid } else { Views::Top }, size, eye);
+        }
         if recipe.figures.iter().any(|f| f.name == name) {
-            return Err(fail(format!("{name} has bones: film shows it (path={rel:?}, figure={name:?})")));
+            let f = self.bodies(root, &recipe, &[name.to_string()])?.remove(0).figure;
+            if f.maps.is_none() || !(said.is_null() || show.is_some()) {
+                return Err(fail(format!("{name} has bones: film shows it (path={rel:?}, figure={name:?})")));
+            }
+            return self.textured(root, req, &standing(&f), show.unwrap_or(Show::Textured), views, size, eye);
         }
         let o = out.first().ok_or_else(|| fail(format!("{name} is not an asset of {rel}")))?;
+        if let Some(show) = show.or((said.is_null() && o.built.finished.maps.is_some()).then_some(Show::Textured)) {
+            if o.built.finished.maps.is_none() {
+                return Err(fail(format!("{name} has no pictures: a.texture(mats={{...}}) before done() makes them")));
+            }
+            return self.textured(root, req, &o.built.finished, show, views, size, eye);
+        }
         let t = Instant::now();
         let sheet = view::picture(&o.built.finished, overlay, views, size, cam);
         let draw_ms = t.elapsed().as_secs_f64() * 1e3;
@@ -386,6 +443,29 @@ impl Service {
         if req.get("inline") == Some(&json!(true)) {
             use base64_lite::encode;
             v["png_base64"] = json!(encode(&png));
+        }
+        Ok(v)
+    }
+
+    /// A picture of a painted model, or of its pictures.
+    #[allow(clippy::too_many_arguments)]
+    fn textured(&self, root: &Path, req: &Value, f: &crate::finish::Finished, show: Show, views: Views, size: u32, eye: Eye) -> Answer {
+        use crate::tex::shot;
+        let t = Instant::now();
+        let maps = f.maps.as_ref().ok_or_else(|| fail("it has no pictures"))?;
+        let sheet = match show {
+            Show::Textured | Show::Clay | Show::Checker => shot::lit(f, show, if eye.at.is_some() && req.get("views").is_none() { Views::Solid } else { views }, size, eye),
+            Show::Uv => shot::layout(f, size),
+            _ => shot::maps(maps, show, size).map_err(fail)?,
+        };
+        let draw_ms = t.elapsed().as_secs_f64() * 1e3;
+        let png = view::png(&sheet);
+        let kind = serde_json::to_value(show).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
+        let rel_out = format!(".relay-art/views/{}.{kind}.png", f.name);
+        write_atomic(&inside(root, &rel_out)?, &png).map_err(|e| fail(format!("{rel_out}: {e}")))?;
+        let mut v = json!({"asset": f.name, "path": rel_out, "width": sheet.width, "height": sheet.height, "tokens": view::tokens(&sheet), "panes": sheet.panes, "draw_ms": round2(draw_ms)});
+        if req.get("inline") == Some(&json!(true)) {
+            v["png_base64"] = json!(base64_lite::encode(&png));
         }
         Ok(v)
     }
@@ -429,6 +509,25 @@ impl Service {
                 staged.push((tmp, target.join(name)));
             }
         }
+        // Pictures that go beside their models, and those that repeat.
+        let only = names(req, "assets");
+        let tiles: Vec<(&crate::tex::Tile, Arc<crate::tex::Maps>)> = recipe.tiles.iter().filter(|t| only.is_empty() || only.contains(&t.name)).map(|t| (t, self.engine.tile(t).0)).collect();
+        let mut pictures: Vec<(String, &Arc<crate::tex::Maps>)> = Vec::new();
+        let painted = out.iter().map(|o| (&o.name, &o.built.finished.maps)).chain(bodies.iter().map(|m| (&m.figure.name, &m.figure.maps)));
+        pictures.extend(painted.filter_map(|(n, m)| m.as_ref().filter(|m| m.out != crate::tex::Out::Glb).map(|m| (format!("T_{}", crate::tex::bare(n)), m))));
+        pictures.extend(tiles.iter().map(|(t, m)| (t.name.clone(), m)));
+        let mut pictured = serde_json::Map::new();
+        for (stem, m) in &pictures {
+            let mut all = Vec::new();
+            for (end, bytes) in m.beside() {
+                let name = format!("{stem}_{end}.png");
+                let tmp = target.join(format!(".{name}.tmp"));
+                std::fs::write(&tmp, &*bytes).map_err(|e| fail(format!("{}: {e}", tmp.display())))?;
+                staged.push((tmp, target.join(&name)));
+                all.push(name);
+            }
+            pictured.insert(stem.clone(), json!({"files": all, "size": m.size, "material": m.material, "green": m.green}));
+        }
         let source_hash = blake3::hash(Self::read_recipe(root, rel)?.1.as_bytes()).to_hex().to_string();
         let mut manifest = json!({
             "recipe": rel,
@@ -460,11 +559,15 @@ impl Service {
                 v
             }).collect::<Vec<_>>());
         }
+        if !pictured.is_empty() {
+            manifest["textures"] = json!(pictured);
+        }
         for (tmp, fin) in &staged {
             std::fs::rename(tmp, fin).map_err(|e| fail(format!("{}: {e}", fin.display())))?;
         }
         write_atomic(&target.join("manifest.json"), serde_json::to_string_pretty(&manifest).unwrap_or_default().as_bytes()).map_err(|e| fail(e.to_string()))?;
-        Ok(json!({"dir": dir, "written": out.len() + bodies.len(), "assets": out.iter().map(|o| &o.name).chain(bodies.iter().map(|m| &m.figure.name)).collect::<Vec<_>>()}))
+        let pictures = (!pictured.is_empty()).then(|| pictured.values().flat_map(|p| p["files"].as_array().cloned().unwrap_or_default()).collect::<Vec<_>>());
+        Ok(json!({"dir": dir, "written": out.len() + bodies.len(), "pictures": pictures, "assets": out.iter().map(|o| &o.name).chain(bodies.iter().map(|m| &m.figure.name)).collect::<Vec<_>>()}))
     }
 
     /// A recipe's figure, by name or the only one.
