@@ -14,6 +14,7 @@ pub mod chat;
 pub mod chat_pr;
 pub mod chat_tmp;
 pub mod check;
+mod checkout_share;
 pub mod told;
 pub mod device;
 pub mod device_lease;

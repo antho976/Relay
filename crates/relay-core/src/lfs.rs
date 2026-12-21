@@ -182,7 +182,7 @@ pub fn fill(repo: &Path, checkout: &Path, store: &Path) -> Result<Filled> {
     Ok(filled)
 }
 
-fn on_disk(root: &Path, path: &gix::bstr::BStr) -> PathBuf {
+pub(crate) fn on_disk(root: &Path, path: &gix::bstr::BStr) -> PathBuf {
     root.join(std::ffi::OsStr::from_bytes(path))
 }
 
@@ -269,13 +269,13 @@ fn place(checkout: &Path, store: &Path, pointer: &Pointer, time: Option<SystemTi
 
 /// Have `to` share all of `from`'s extents.
 #[cfg(target_os = "linux")]
-fn share(from: &std::fs::File, to: &std::fs::File) -> bool {
+pub(crate) fn share(from: &std::fs::File, to: &std::fs::File) -> bool {
     use std::os::fd::AsRawFd;
     // SAFETY: both descriptors are open for the length of the call.
     unsafe { libc::ioctl(to.as_raw_fd(), libc::FICLONE as _, from.as_raw_fd()) == 0 }
 }
 
 #[cfg(not(target_os = "linux"))]
-fn share(_: &std::fs::File, _: &std::fs::File) -> bool {
+pub(crate) fn share(_: &std::fs::File, _: &std::fs::File) -> bool {
     false
 }
