@@ -3204,7 +3204,7 @@
       }
     },
     "git.landed": {
-      "summary": "Tell the project's other sessions what you pushed to a shared branch (relay submit does it)",
+      "summary": "Tell the sessions whose files you changed what you pushed to a shared branch (relay submit does it)",
       "kind": "mutation",
       "audit": "always",
       "undo": "none",
@@ -9641,6 +9641,13 @@
             }
           ],
           "description": "Live, unaudited sideband. Present only when an authenticated agent has priority mail."
+        },
+        "told": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "On a lifecycle hook's report: what its agent should know now, for the hook to put before it."
         }
       },
       "required": [
@@ -18798,14 +18805,14 @@
           "items": {
             "type": "string"
           },
-          "description": "Every session told."
+          "description": "Every session told: with its next tool call when it works from this branch, else by priority mail."
         },
         "touching": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "Those of them holding a file this changed, told with priority."
+          "description": "Those holding a file this changed: the same ones, since nobody else is told."
         }
       },
       "required": [

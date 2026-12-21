@@ -176,12 +176,12 @@ payload!(#[schemars(rename = "GitLandedIn")] LandedIn {
     pub to: String,
 });
 result!(#[schemars(rename = "GitLandedOut")] LandedOut {
-    /// Every session told.
+    /// Every session told: with its next tool call when it works from this branch, else by priority mail.
     pub told: Vec<String>,
-    /// Those of them holding a file this changed, told with priority.
+    /// Those holding a file this changed: the same ones, since nobody else is told.
     pub touching: Vec<String>,
 });
-op!(Landed, "git.landed", LandedIn => LandedOut, OpMeta::mutation(Scope::Session, 8, "Tell the project's other sessions what you pushed to a shared branch (relay submit does it)")
+op!(Landed, "git.landed", LandedIn => LandedOut, OpMeta::mutation(Scope::Session, 8, "Tell the sessions whose files you changed what you pushed to a shared branch (relay submit does it)")
     .actors(Actors::AgentOnly).emits(&["git.changed", "mailbox.new"]));
 result!(#[schemars(rename = "GitPullOut")] PullOut {
     /// Already level with its upstream: nothing moved.
