@@ -441,10 +441,10 @@ impl Pattern {
             }
             Kind::Weave | Kind::Warp => {
                 let (k, over) = (shown(size), self.octaves.max(1) as i32);
-                for i in 0..n {
-                    let (h, up) = noise::weave([b.flat[i][0] * by[0], b.flat[i][1] * by[1]], over);
+                for (o, flat) in out.iter_mut().zip(&b.flat).take(n) {
+                    let (h, up) = noise::weave([flat[0] * by[0], flat[1] * by[1]], over);
                     let (v, mean) = if self.kind == Kind::Weave { (h, 0.6) } else { (f32::from(up), over as f32 / (over + 1) as f32) };
-                    out[i] = mean + (v - mean) * k;
+                    *o = mean + (v - mean) * k;
                 }
             }
             Kind::Knit => { let k = shown(size); (0..n).for_each(|i| out[i] = 0.55 + (noise::knit([b.flat[i][0] * by[0], b.flat[i][1] * by[1]]) - 0.55) * k) }
@@ -452,9 +452,9 @@ impl Pattern {
                 // `size` is a row's height; `stretch` x how many of those a brick is long.
                 let ((down, rows), (along, _)) = (fit(size, 1.), fit(size, st[0]));
                 let cols = if tile.is_some() { fit(size, st[0]).1 } else { 0 };
-                for i in 0..n {
-                    let (d, id) = noise::bricks([b.flat[i][0] * down, b.flat[i][1] * down], down / along, self.shift as f32, seed, [cols, rows, 0]);
-                    out[i] = if self.kind == Kind::Bricks { d / down } else { noise::unit(id) };
+                for (o, flat) in out.iter_mut().zip(&b.flat).take(n) {
+                    let (d, id) = noise::bricks([flat[0] * down, flat[1] * down], down / along, self.shift as f32, seed, [cols, rows, 0]);
+                    *o = if self.kind == Kind::Bricks { d / down } else { noise::unit(id) };
                 }
             }
         }
@@ -534,10 +534,10 @@ impl Field {
                 Some((_, at, [x, y, z])) => {
                     let (w, h) = (size[0] as f32 / 2., size[1] as f32 / 2.);
                     let soft = (*soft as f32).max(b.px);
-                    for i in 0..n {
+                    for (i, o) in out.iter_mut().enumerate().take(n) {
                         let d = sub(b.p[i], *at);
                         let q = [dot(d, *x) / w, dot(d, *y) / h];
-                        out[i] = if dot(d, *z).abs() > *deep as f32 || dot(b.n[i], *z) < 0.1 || q[0].abs() > 1.3 || q[1].abs() > 1.3 {
+                        *o = if dot(d, *z).abs() > *deep as f32 || dot(b.n[i], *z) < 0.1 || q[0].abs() > 1.3 || q[1].abs() > 1.3 {
                             0.
                         } else {
                             let out_by = if loops.is_empty() { (q[0].hypot(q[1]) - 1.) * w.min(h) } else { outside([q[0] * w, q[1] * h], loops, [w, h]) };

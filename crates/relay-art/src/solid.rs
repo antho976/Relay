@@ -434,8 +434,7 @@ fn round_off(m: &Mesh, sharp: f64) -> Mesh {
         }
     }
     let (mut ends, mut spokes) = (vec![([0f32; 3], 0u32); n], vec![([0f32; 3], 0f32); n]);
-    for i in 0..e.len() {
-        let [a, b] = e.verts[i];
+    for (i, &[a, b]) in e.verts.iter().enumerate() {
         for (v, w) in [(a, b), (b, a)] {
             let l = lerp(p[a as usize], p[b as usize], 0.5);
             spokes[v as usize] = (add(spokes[v as usize].0, l), spokes[v as usize].1 + 1.);

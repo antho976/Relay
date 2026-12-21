@@ -513,11 +513,11 @@ fn spring(f: &Figure, c: &mut Clip, top: usize, stiff: f32, damp: f32, heavy: f3
     let given = c.frames.clone();
     // A loop runs twice: the second time it has settled into itself.
     for turn_of in 0..if c.looped { 3 } else { 1 } {
-        for i in 0..n {
+        for (i, was) in given.iter().enumerate().take(n) {
             if turn_of > 0 && i == 0 {
                 continue;
             }
-            let mut pose = given[i].clone();
+            let mut pose = was.clone();
             for (k, &j) in line.iter().enumerate() {
                 let g = globals(&f.joints, &pose);
                 let want = g[j].point(tips[k]);

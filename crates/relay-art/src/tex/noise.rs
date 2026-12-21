@@ -105,10 +105,10 @@ fn smooth_all(p: &[Lanes; 3], seed: u32, wrap: Wrap) -> Lanes {
 pub fn fbm(place: impl Fn(usize) -> V3, octaves: u32, seed: u32, wrap: Wrap, out: &mut [f32]) {
     for (c, out) in out.chunks_mut(LANES).enumerate() {
         let mut p = [[0f32; LANES]; 3];
-        for l in 0..out.len() {
+        (0..out.len()).for_each(|l| {
             let q = place(c * LANES + l);
             (p[0][l], p[1][l], p[2][l]) = (q[0], q[1], q[2]);
-        }
+        });
         let (mut sum, mut all, mut by, mut size, mut wrap) = ([0f32; LANES], 0f32, 1f32, 1f32, wrap);
         for i in 0..octaves.max(1) {
             let n = smooth_all(&p.map(|p| p.map(|x| x * size)), seed.wrapping_add(i * 131), wrap);

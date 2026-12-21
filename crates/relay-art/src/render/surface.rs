@@ -281,9 +281,7 @@ impl Surface {
         }
         if s.pick[4] > 0. && self.alpha >= MIRROR {
             let (f, p) = self.through(v, l, glass);
-            for i in 0..3 {
-                out.0[i] += f[i] * s.glass;
-            }
+            out.0.iter_mut().zip(f).for_each(|(o, f)| *o += f * s.glass);
             out.1 += p * s.pick[4];
         }
         out
