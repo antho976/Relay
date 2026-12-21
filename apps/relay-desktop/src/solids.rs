@@ -324,6 +324,20 @@ impl Solids {
         self.gone.extend(held.drawn.replace((job.shot, job.pose, made.image)).map(|(.., old)| old));
     }
 
+    /// Gives a model the mesh its caller read itself (`model`): what was drawn of the one before
+    /// stands until this is drawn, and it is seen from where it was.
+    pub fn hold(&mut self, id: &str, model: &Model, mesh: Arc<Mesh>) {
+        let held = self.held.entry(id.to_string()).or_default();
+        (held.of, held.mesh, held.posed, held.missing, held.wants) = (stuff(model), Some(mesh), None, false, None);
+        // A picture under way is of the mesh before: it is not taken for this one's.
+        self.page += 1;
+        held.busy = false;
+        // As no pose of its is: it is drawn again.
+        if let Some((_, pose, _)) = &mut held.drawn {
+            *pose = Some((String::new(), u32::MAX));
+        }
+    }
+
     /// Another page is shown: what was held of this one is let go.
     pub fn clear(&mut self) {
         self.page += 1;

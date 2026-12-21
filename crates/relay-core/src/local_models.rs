@@ -211,9 +211,11 @@ pub fn server_bin(engine: &Engine, runtime: Runtime) -> Result<PathBuf, String> 
         .ok_or_else(|| format!("{name} is not installed: {how}"))
 }
 
-/// Minutes a server may sit unused before it stops; 0 never.
+/// Minutes a server may sit unused before it stops; 0 never. One while the person plays, whose
+/// game wants the graphics memory it holds: the next message loads it again.
 pub fn idle_minutes(engine: &Engine) -> u64 {
-    setting(engine, "threads.local.idle_minutes").and_then(|v| v.as_u64()).unwrap_or(IDLE_MINUTES)
+    let minutes = setting(engine, "threads.local.idle_minutes").and_then(|v| v.as_u64()).unwrap_or(IDLE_MINUTES);
+    if engine.turns.is_playing() { minutes.min(1) } else { minutes }
 }
 
 /// The model the server runs, and whether it has loaded.
