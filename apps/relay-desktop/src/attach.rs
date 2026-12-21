@@ -63,7 +63,8 @@ pub fn strip(path: &Path, tall: u32) -> Option<Arc<RenderImage>> {
     let picture = decoded(&read(path)?)?;
     let (w, h) = (picture.width().max(1), picture.height().max(1));
     let scale = (tall as f32 / h as f32).max(tall as f32 * 0.4 / w as f32).min(1.);
-    let side = |length: u32| ((length as f32 * scale).ceil() as u32).max(1);
+    // A hair under, so a length that comes out whole does not round up to one more.
+    let side = |length: u32| ((length as f32 * scale - 0.01).ceil() as u32).max(1);
     Some(painted(if scale < 1. { picture.thumbnail_exact(side(w), side(h)) } else { picture }))
 }
 
