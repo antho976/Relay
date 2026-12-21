@@ -12,8 +12,8 @@ fn main() {
         let Some(name) = names.get(n) else { return };
         let mut c = std::process::Command::new(&a[1]); c.args(["--exact", name]).current_dir(root.join(&a[2])).env("CARGO_MANIFEST_DIR", root.join(&a[2]));
         for (k, _) in std::env::vars() { if k.starts_with("CLAUDE") || k.starts_with("GIT_") { c.env_remove(k); } }
-        let (_, _, ran) = trace::run(&mut c, &program).unwrap();
-        done.lock().unwrap().push((name.clone(), ran));
+        let ran = trace::run(&mut c, &program).unwrap();
+        done.lock().unwrap().push((name.clone(), ran, true));
     }); });
     let done = done.into_inner().unwrap();
     let held = change::keep(&root, &program.files);

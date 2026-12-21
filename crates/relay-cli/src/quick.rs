@@ -76,7 +76,7 @@ pub fn test(args: &TestArgs) -> Result<u8> {
     let mut failed = Vec::new();
     let mut code = 0;
     for (folder, paths) in &cargo {
-        let (ended, broke) = rust(root, folder, &project.files, &base, paths, &kept, args)?;
+        let (ended, broke) = rust(root, folder, &project.files, &base, (paths, &holds), &kept, args)?;
         code = code.max(ended);
         failed.extend(broke);
     }
@@ -158,7 +158,7 @@ fn target_name(target: &Target) -> &str {
     match target { Target::Unit => "", Target::Test(name) => name }
 }
 
-fn rust(root: &Path, folder: &Path, files: &[String], base: &str, changed: &[String], kept: &Kept, args: &TestArgs) -> Result<(i32, Failed)> {
+fn rust(root: &Path, folder: &Path, files: &[String], base: &str, (changed, holds): (&[String], &BTreeMap<String, String>), kept: &Kept, args: &TestArgs) -> Result<(i32, Failed)> {
     let cargo = metadata(folder, root)?;
     let workspace = Workspace::read(cargo.packages.clone(), files, |path| std::fs::read(root.join(path)).ok().map(|bytes| String::from_utf8_lossy(&bytes).into_owned()));
     let changes = change::lines(root, base, changed);
@@ -172,7 +172,7 @@ fn rust(root: &Path, folder: &Path, files: &[String], base: &str, changed: &[Str
         }
     }
     let was = |sha: &str| Run::new("git").args(["cat-file", "blob", sha]).current_dir(root).stderr(Stdio::null()).output().ok().filter(|out| out.status.success()).map(|out| String::from_utf8_lossy(&out.stdout).into_owned());
-    let (mut picks, nothing) = workspace.choose(&learned, &changes, was);
+    let (mut picks, nothing) = workspace.choose(&learned, &changes, &change::now(root, holds), was);
     // What failed last time runs again, whatever changed since.
     for (package, target, name) in &kept.failed {
         if !cargo.packages.iter().any(|one| one.name == *package) { continue; }
@@ -298,13 +298,13 @@ pub fn program(args: &[String]) -> Result<u8> {
     let root = PathBuf::from(all["root"].as_str().unwrap_or_default());
     let built = if wanted.is_none() && !names.is_empty() { Built::read(Path::new(path), &root) } else { None };
     let held = built.as_ref().map(|built| change::keep(&root, &built.files));
-    let one = |name: &str| -> Result<(bool, String, Option<Vec<u32>>)> {
+    let one = |name: &str| -> Result<(bool, String, Option<trace::Ran>)> {
         let mut run = run();
         run.args(["--exact", name, "--test-threads=1"]);
         let (text, status, ran) = match &built {
             Some(built) => {
-                let (status, out, ran) = trace::run(&mut run, built).with_context(|| format!("following {name}"))?;
-                (String::from_utf8_lossy(&out).into_owned(), code_of(status), Some(ran))
+                let ran = trace::run(&mut run, built).with_context(|| format!("following {name}"))?;
+                (String::from_utf8_lossy(&ran.out).into_owned(), code_of(ran.status), Some(ran))
             }
             None => { let (text, code) = capture(&mut run)?; (text, code, None) }
         };
@@ -312,7 +312,7 @@ pub fn program(args: &[String]) -> Result<u8> {
         Ok((status == 0, text, ran))
     };
     let next = AtomicUsize::new(0);
-    let done: Mutex<Vec<(usize, bool, String, Option<Vec<u32>>)>> = Mutex::new(Vec::new());
+    let done: Mutex<Vec<(usize, bool, String, Option<trace::Ran>)>> = Mutex::new(Vec::new());
     let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
     let broke: Mutex<Option<anyhow::Error>> = Mutex::new(None);
     std::thread::scope(|scope| {
@@ -348,7 +348,7 @@ pub fn program(args: &[String]) -> Result<u8> {
     println!("\ntest result: {}. {ran} passed; 0 failed; {} ignored; finished", if failed.is_empty() { "ok" } else { "FAILED" }, if wanted.is_none() { ignored.len() } else { 0 });
     if !alone.is_empty() { println!("warning: passed only when run again alone: {}\n  --> {package}\n", alone.join(", ")); }
     if let (Some(built), Some(held)) = (&built, held) {
-        let ran: Vec<(String, Vec<u32>)> = done.iter().map(|(at, _, _, ran)| (names[*at].clone(), ran.clone().unwrap_or_default())).collect();
+        let ran: Vec<(String, trace::Ran, bool)> = done.into_iter().filter_map(|(at, passed, _, ran)| Some((names[at].clone(), ran?, passed))).collect();
         let place = Learned::place(Path::new(all["store"].as_str().unwrap_or_default()), &package, pick["target"].as_str().unwrap_or_default());
         if let Err(error) = Learned::of(built, &ran, held).save(&place) { eprintln!("relay test: what the tests ran was not kept: {error}"); }
     }

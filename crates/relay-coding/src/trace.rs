@@ -8,10 +8,20 @@ use crate::program::Program;
 use std::io;
 use std::process::{Child, Command, ExitStatus};
 
-/// Runs `command`, which must start `program`, and answers how it ended, what it printed on both
-/// streams, and which functions ran, by their place in [`Program::functions`].
+/// How a followed program went.
+pub struct Ran {
+    pub status: ExitStatus,
+    /// What it printed, on both streams.
+    pub out: Vec<u8>,
+    /// Which functions ran, by their place in [`Program::functions`].
+    pub functions: Vec<u32>,
+    /// It started a program built beside it, or itself again: what that ran is not known.
+    pub started: bool,
+}
+
+/// Runs `command`, which must start `program`.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub fn run(command: &mut Command, program: &Program) -> io::Result<(ExitStatus, Vec<u8>, Vec<u32>)> {
+pub fn run(command: &mut Command, program: &Program) -> io::Result<Ran> {
     use std::io::Read;
     use std::os::unix::process::CommandExt;
     let (mut read, write) = io::pipe()?;
@@ -26,15 +36,15 @@ pub fn run(command: &mut Command, program: &Program) -> io::Result<(ExitStatus, 
     let reads = std::thread::spawn(move || { let mut out = Vec::new(); let _ = read.read_to_end(&mut out); out });
     // The process that started it is the only thread that may ask about it: this one.
     let followed = imp::follow(&child, program);
-    let (status, mut ran) = match followed { Ok(done) => done, Err(error) => { imp::end(child); return Err(error); } };
+    let (status, mut functions, started) = match followed { Ok(done) => done, Err(error) => { imp::end(child); return Err(error); } };
     let out = reads.join().unwrap_or_default();
-    ran.sort_unstable();
-    ran.dedup();
-    Ok((status, out, ran))
+    functions.sort_unstable();
+    functions.dedup();
+    Ok(Ran { status, out, functions, started })
 }
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
-pub fn run(_: &mut Command, _: &Program) -> io::Result<(ExitStatus, Vec<u8>, Vec<u32>)> {
+pub fn run(_: &mut Command, _: &Program) -> io::Result<Ran> {
     Err(io::Error::new(io::ErrorKind::Unsupported, "only Linux on x86-64 can be asked which functions ran"))
 }
 
@@ -75,13 +85,17 @@ mod imp {
         }
     }
 
-    pub fn follow(child: &Child, program: &Program) -> io::Result<(ExitStatus, Vec<u32>)> {
+    pub fn follow(child: &Child, program: &Program) -> io::Result<(ExitStatus, Vec<u32>, bool)> {
         let main = child.id() as i32;
         let (_, status) = wait(main)?;
-        if !libc::WIFSTOPPED(status) { return Ok((ExitStatus::from_raw(status), Vec::new())); }
+        if !libc::WIFSTOPPED(status) { return Ok((ExitStatus::from_raw(status), Vec::new(), false)); }
         // Its threads and what it forks are followed too, and nothing outlives this thread.
         let follow = libc::PTRACE_O_TRACECLONE | libc::PTRACE_O_TRACEFORK | libc::PTRACE_O_TRACEVFORK | libc::PTRACE_O_TRACEEXEC | libc::PTRACE_O_EXITKILL;
         ask(libc::PTRACE_SETOPTIONS, main, follow as usize)?;
+        // `target/debug` for `target/debug/deps/all-054bfff806ed2bb1`.
+        let exe = |pid: i32| std::fs::read_link(format!("/proc/{pid}/exe")).ok();
+        let built = exe(main).and_then(|own| own.ancestors().nth(if own.parent().is_some_and(|folder| folder.ends_with("deps")) { 2 } else { 1 }).map(std::path::Path::to_owned));
+        let mut started = false;
         let base = moved(main, program)?;
         let memory = |pid: i32| File::options().read(true).write(true).open(format!("/proc/{pid}/mem"));
         let own = memory(main)?;
@@ -93,7 +107,7 @@ mod imp {
             let (pid, status) = wait(-1)?;
             if libc::WIFEXITED(status) || libc::WIFSIGNALED(status) {
                 memories.remove(&pid);
-                if pid == main { return Ok((ExitStatus::from_raw(status), ran)); }
+                if pid == main { return Ok((ExitStatus::from_raw(status), ran, started)); }
                 continue;
             }
             let (signal, event) = (libc::WSTOPSIG(status), status >> 16);
@@ -101,6 +115,7 @@ mod imp {
             if event == libc::PTRACE_EVENT_EXEC && pid != main {
                 // Another program now (git, a shell): none of ours, and it runs on its own.
                 memories.remove(&pid);
+                started |= built.as_ref().is_some_and(|built| exe(pid).is_some_and(|exe| exe.starts_with(built)));
                 let _ = ask(libc::PTRACE_DETACH, pid, 0);
                 continue;
             } else if event != 0 {

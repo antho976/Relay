@@ -116,6 +116,18 @@ pub fn keep(root: &Path, files: &[String]) -> BTreeMap<String, String> {
     named(root, files, &["hash-object", "-w", "--stdin-paths"])
 }
 
+/// What every file git knows holds now, by the name git gives that; `changed` are known already.
+pub fn now(root: &Path, changed: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for line in git(root, &["ls-files", "-sz"]).unwrap_or_default().split('\0') {
+        // `100644 <name> 0<tab>path`
+        if let Some((sha, path)) = line.split_once('\t').and_then(|(told, path)| Some((told.split(' ').nth(1)?, path))) { out.insert(path.to_owned(), sha.to_owned()); }
+    }
+    for path in git(root, &["diff-files", "--name-only", "-z"]).unwrap_or_default().split('\0') { out.remove(path); }
+    out.extend(changed.iter().map(|(path, sha)| (path.clone(), sha.clone())));
+    out
+}
+
 fn named(root: &Path, files: &[String], ask: &[&str]) -> BTreeMap<String, String> {
     use std::io::Write;
     let here: Vec<&String> = files.iter().filter(|path| root.join(path).is_file()).collect();

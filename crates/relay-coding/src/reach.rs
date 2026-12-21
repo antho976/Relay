@@ -8,7 +8,7 @@
 //! manifest or a build script answers every test. The whole suite still runs at the push.
 
 use crate::learned::Learned;
-use crate::source::{lang, wordy, Lang, Source};
+use crate::source::{lang, wordy, Item, Lang, Source};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
@@ -30,8 +30,15 @@ struct Piece {
     test: bool,
 }
 
+impl Piece {
+    /// How `name`, one of its own, is said by what uses it.
+    fn how(&self, source: &Source, name: &str) -> How {
+        self.item.map(|item| &source.items[item]).filter(|item| item.name == name).map_or(How::Word, |item| How::of(source, item))
+    }
+}
+
 struct File {
-    source: Source,
+    source: Rc<Source>,
     package: usize,
     /// The target it is compiled into: `lib`, a binary's or a test's name.
     target: Target,
@@ -59,7 +66,7 @@ pub struct Package {
 
 /// A file as it was when a program learned what runs it, against the file as it is.
 struct Was {
-    source: Source,
+    source: Rc<Source>,
     /// Lines that are gone or changed, and those in their place.
     hunks: Vec<(Range<usize>, Range<usize>)>,
 }
@@ -68,7 +75,7 @@ impl Was {
     fn new(now: &Source, was: String) -> Self {
         let diff = similar::TextDiff::from_lines(&was, &now.text);
         let hunks = diff.ops().iter().filter(|op| op.tag() != similar::DiffTag::Equal).map(|op| (op.old_range(), op.new_range())).collect();
-        Self { hunks, source: Source::new(now.path.clone(), now.lang, was) }
+        Self { hunks, source: Rc::new(Source::new(now.path.clone(), now.lang, was)) }
     }
 
     /// Where a line that did not change stood.
@@ -82,6 +89,11 @@ impl Was {
         now.checked_add_signed(moved)
     }
 
+    /// Where a line stood, or for one that is new, the last one above it that did not change.
+    fn near(&self, now: usize) -> usize {
+        self.line(now).unwrap_or_else(|| self.hunks.iter().find(|(_, new)| new.contains(&now)).map_or(0, |(old, _)| old.start.saturating_sub(1)))
+    }
+
     /// The function `line` stands in, the outer one of two.
     fn function(&self, line: usize) -> Option<usize> {
         let items = &self.source.items;
@@ -92,6 +104,97 @@ impl Was {
             match items[at].inside { Some(outer) => at = outer, None => return found }
         }
     }
+}
+
+/// What files held when a program learned, read once each.
+struct Held<'a> {
+    now: &'a BTreeMap<String, String>,
+    was: &'a dyn Fn(&str) -> Option<String>,
+    kept: HashMap<(String, String), Option<Rc<Was>>>,
+}
+
+impl Held<'_> {
+    /// Nothing for a file the program held no code of; an error where git has it no more.
+    fn of(&mut self, learned: &Learned, now: &Rc<Source>) -> Result<Option<Rc<Was>>, ()> {
+        let Some(sha) = learned.files.get(&now.path) else { return Ok(None) };
+        self.kept.entry((now.path.clone(), sha.clone())).or_insert_with(|| {
+            if self.now.get(&now.path) == Some(sha) { return Some(Rc::new(Was { source: now.clone(), hunks: Vec::new() })); }
+            Some(Rc::new(Was::new(now, (self.was)(sha)?)))
+        }).clone().map(Some).ok_or(())
+    }
+}
+
+/// A piece that says a name which leads to a change, and how far from it that was; `new` where
+/// only a line that did not say so yet counts.
+struct Step {
+    piece: usize,
+    name: String,
+    how: How,
+    far: usize,
+    new: bool,
+}
+
+/// How a name is said where it means what is followed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum How {
+    /// In any way: a type, a constant, an op.
+    Word,
+    /// `name(`, `path::name`, or handed on as `name`.
+    Function,
+    /// `.name(`, `Type::name`.
+    Method,
+}
+
+impl How {
+    fn of(source: &Source, item: &Item) -> Self {
+        if item.kind != "fn" { return Self::Word; }
+        let inside = item.inside.map(|outer| source.items[outer].kind);
+        if !matches!(inside, Some("impl" | "trait")) { return Self::Function; }
+        // A method is never called bare, but a function a test declares inside itself is.
+        Self::Method
+    }
+
+    /// Whether `line` of a file, among a piece's `around`, says `name` so.
+    fn said(self, source: &Source, line: usize, name: &str, around: &Range<usize>) -> bool {
+        if self == Self::Word { return source.line(line).contains(name); }
+        let code = source.code_line(line);
+        // `#[serde(default = "name")]`.
+        if self == Self::Function && code.trim_start().starts_with("#[") && source.line(line).contains(&format!("\"{name}\"")) { return true; }
+        let mut from = 0;
+        while let Some(at) = code[from..].find(name).map(|at| at + from) {
+            let (before, after) = (&code[..at], &code[at + name.len()..]);
+            from = at + name.len();
+            if before.bytes().next_back().is_some_and(wordy) || after.bytes().next().is_some_and(wordy) { continue; }
+            if before.ends_with("::") { return true; }
+            // `..name()` spreads what it answers.
+            let dot = before.trim_end().ends_with('.') && !before.ends_with("..") || before.trim().is_empty() && line > around.start && source.code_line(line - 1).trim_end().ends_with('.');
+            let called = after.starts_with('(') || after.starts_with("::<");
+            match self {
+                Self::Method => if dot && called { return true; },
+                _ if dot => {}
+                _ if called => if !before.trim_end().ends_with("fn") { return true; },
+                // `.map(name)`: unless something here is bound to that name.
+                _ => if before.trim_end().ends_with(['(', ',', '=', '{', ':', '[']) && after.trim_start().starts_with([')', ',', ';', '}', ']']) && !around.clone().any(|line| bound(source.code_line(line), name)) || before.trim_start().starts_with("use ") { return true; },
+            }
+        }
+        false
+    }
+}
+
+/// `let name`, `name: T`, `|name|`, `Some(name)`, `for name in`.
+fn bound(code: &str, name: &str) -> bool {
+    code.match_indices(name).any(|(at, _)| {
+        let (before, after) = (code[..at].trim_end(), code[at + name.len()..].trim_start());
+        if code[..at].bytes().next_back().is_some_and(wordy) || code[at + name.len()..].bytes().next().is_some_and(wordy) { return false; }
+        after.starts_with(':') && !after.starts_with("::") || after.starts_with("= ") || after.starts_with("in ") || ["let", "mut", "ref", "for", "|"].iter().any(|word| before.ends_with(word))
+            || code.trim_start().starts_with("if let") && before.ends_with('(') || after.starts_with(") =>") || after.starts_with(") = ")
+    })
+}
+
+#[derive(Default)]
+struct Next {
+    todo: Vec<Step>,
+    seen: HashSet<(usize, String, How, bool)>,
 }
 
 pub struct Workspace {
@@ -189,16 +292,13 @@ impl Workspace {
         }).collect();
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
         let read = &read;
-        let mut files: Vec<File> = std::thread::scope(|scope| {
+        let read: Vec<(usize, Source)> = std::thread::scope(|scope| {
             let workers: Vec<_> = owned.chunks(owned.len().div_ceil(threads).max(1)).map(|part| {
-                let packages = &packages;
-                scope.spawn(move || part.iter().filter_map(|(package, path)| {
-                    let source = Source::new((*path).clone(), Lang::Rust, read(path)?);
-                    Some(File { target: Target::Unit, package: *package, source }).map(|file| (file, packages))
-                }).map(|(file, _)| file).collect::<Vec<_>>())
+                scope.spawn(move || part.iter().filter_map(|(package, path)| Some((*package, Source::new((*path).clone(), Lang::Rust, read(path)?)))).collect::<Vec<_>>())
             }).collect();
             workers.into_iter().flat_map(|worker| worker.join().unwrap_or_default()).collect()
         });
+        let mut files: Vec<File> = read.into_iter().map(|(package, source)| File { target: Target::Unit, package, source: Rc::new(source) }).collect();
         // A test target is its first file and every file that one names with `mod`.
         let targets = targets(&packages, &files);
         for (file, target) in files.iter_mut().zip(targets) { file.target = target; }
@@ -296,8 +396,8 @@ impl Workspace {
     }
 
     /// The tests to run for `changes`, by program, and the changed files that nothing reads.
-    /// `was` answers what a file held, by the name git gives that.
-    pub fn choose(&self, learned: &BTreeMap<(String, Target), Learned>, changes: &[Change], was: impl Fn(&str) -> Option<String>) -> (Picks, Vec<String>) {
+    /// `now` is what each file holds, by the name git gives that; `was` answers such a name.
+    pub fn choose(&self, learned: &BTreeMap<(String, Target), Learned>, changes: &[Change], now: &BTreeMap<String, String>, was: impl Fn(&str) -> Option<String>) -> (Picks, Vec<String>) {
         let mut picks = Picks::new();
         let mut nothing = Vec::new();
         // The packages everything of is run, and why.
@@ -327,7 +427,7 @@ impl Workspace {
             }
             for piece in named { touched.extend(self.dependents(self.files[self.pieces[piece].file].package)); readers.push((piece, file.to_owned())); }
         }
-        let mut cache: HashMap<(String, String), Option<Rc<Was>>> = HashMap::new();
+        let mut held = Held { now, was: &was, kept: HashMap::new() };
         for (n, package) in self.packages.iter().enumerate() {
             let programs = std::iter::once(Target::Unit).chain(package.tests.iter().map(|(name, _)| Target::Test(name.clone())));
             for target in programs {
@@ -338,7 +438,7 @@ impl Workspace {
                     else {
                         match learned.get(&key) {
                             None => Pick::All("what each of its tests runs is not known yet".into()),
-                            Some(learned) => self.walk(n, &key.1, learned, changes, &readers, &mut cache, &was),
+                            Some(learned) => self.walk((n, &key.1), learned, changes, &readers, &mut held),
                         }
                     };
                 if pick != Pick::Some(BTreeSet::new()) { picks.insert(key, pick); }
@@ -352,104 +452,123 @@ impl Workspace {
     }
 
     /// The tests of one program, by what it learned.
-    #[allow(clippy::too_many_arguments)] // one call, and what it shares between programs
-    fn walk(&self, package: usize, target: &Target, learned: &Learned, changes: &[Change], readers: &[(usize, String)], cache: &mut HashMap<(String, String), Option<Rc<Was>>>, was: &impl Fn(&str) -> Option<String>) -> Pick {
-        let mut tests: BTreeSet<String> = BTreeSet::new();
-        // Pieces still to follow, with the name that led there and how far that was.
-        let mut next: Vec<(usize, String, usize)> = readers.iter().map(|(piece, name)| (*piece, name.clone(), 0)).collect();
-        let mut seen: HashSet<(usize, String)> = HashSet::new();
+    fn walk(&self, (package, target): (usize, &Target), learned: &Learned, changes: &[Change], readers: &[(usize, String)], held: &mut Held) -> Pick {
+        let forgotten = |path: &str| Pick::All(format!("what {path} held when its tests were learned is gone"));
         let ours = |file: &File| file.package == package && (file.target == *target || file.target == Target::Unit && *target != Target::Unit) || self.builds_on[package][file.package] && file.target == Target::Unit;
-        // What a file held when this program learned; what it holds now, where that is the same.
-        let mut held = |at: usize| -> Result<Option<Rc<Was>>, ()> {
-            let source = &self.files[at].source;
-            let Some(sha) = learned.files.get(&source.path) else { return Ok(None) };
-            cache.entry((source.path.clone(), sha.clone())).or_insert_with(|| Some(Rc::new(Was::new(source, was(sha)?)))).clone().map(Some).ok_or(())
-        };
+        let its = |file: &File| file.package == package && file.target == *target;
+        let mut next = Next::default();
+        for (piece, name) in readers { next.todo.push(Step { piece: *piece, name: name.clone(), how: How::Word, far: 0, new: false }); }
+
+        // A test that is newer than what was learned, whatever changed.
+        let known: HashSet<&str> = learned.tests.iter().map(String::as_str).collect();
+        let mut tests: BTreeSet<String> = self.pieces.iter().filter(|piece| piece.test && its(&self.files[piece.file])).filter(|piece| {
+            let path = &self.files[piece.file].source.path;
+            learned.files.get(path).is_none_or(|sha| held.now.get(path) != Some(sha))
+        }).map(|piece| self.test_name(piece)).filter(|name| !known.contains(name.as_str())).collect();
+
         for change in changes {
             if lang(&change.path) != Some(Lang::Rust) { continue; }
-            let Some(at) = self.files.iter().position(|file| file.source.path == change.path).filter(|at| ours(&self.files[*at])) else {
-                // Gone: whoever used it had to change as well.
-                continue;
-            };
-            let file = &self.files[at];
-            let was = match held(at) { Ok(was) => was, Err(()) => return Pick::All(format!("what {} held when its tests were learned is gone", change.path)) };
-            // Pieces that are new, or hold no code of their own: followed by their names.
-            let follow = |lines: &Range<usize>, old: Option<&Was>, tests: &mut BTreeSet<String>, seen: &mut HashSet<(usize, String)>, next: &mut Vec<(usize, String, usize)>| {
-                for (n, piece) in self.pieces.iter().enumerate().filter(|(_, piece)| piece.file == at && piece.lines.start < lines.end && lines.start < piece.lines.end) {
-                    if !(piece.lines.start.max(lines.start)..piece.lines.end.min(lines.end)).any(|line| !file.source.silent(line)) { continue; }
-                    let item = piece.item.map(|item| &file.source.items[item]);
-                    if piece.test { if file.target == *target && file.package == package { tests.insert(self.test_name(piece)); } continue; }
-                    let code = item.is_some_and(|item| item.kind == "fn");
-                    // `impl Drop for A { fn drop… }`: nobody calls it by name, whoever has an `A` may run it.
-                    let implied = item.is_some_and(|item| !piece.names.contains(&item.name));
-                    let new = old.is_none_or(|old| item.is_some_and(|item| !old.source.items.iter().any(|other| other.name == item.name && other.kind == item.kind)));
-                    if !code || implied && new { for name in &piece.names { self.follow(n, name, 0, seen, next); } }
-                }
-            };
+            // One that is gone: whoever used it had to change as well.
+            let Some(at) = self.files.iter().position(|file| file.source.path == change.path).filter(|at| ours(&self.files[*at])) else { continue };
+            let source = &self.files[at].source;
+            let changed: Vec<Range<usize>> = change.lines.clone().unwrap_or_else(|| std::iter::once(0..source.lines.len()).collect());
+            let Ok(was) = held.of(learned, source) else { return forgotten(&change.path) };
             let Some(was) = was else {
-                // A file this program held no code of: new, or types and constants alone.
-                match &change.lines { Some(lines) => lines.iter().for_each(|lines| follow(&(lines.start..lines.end.max(lines.start + 1)), None, &mut tests, &mut seen, &mut next)), None => follow(&(0..file.source.lines.len()), None, &mut tests, &mut seen, &mut next) }
+                // It held no code of this program: new, or types and constants alone.
+                for lines in &changed { self.enter(at, lines, None, its(&self.files[at]), &mut tests, &mut next); }
                 continue;
             };
+            // Lines that are as they were when it learned: only what failed then is still to pass.
+            if !learned.failed.is_empty() {
+                for line in changed.iter().flat_map(Clone::clone) {
+                    let Some(line) = was.line(line) else { continue };
+                    tests.extend(learned.runs(&change.path, line, line..=line).into_iter().flatten().filter(|test| learned.failed.contains(*test)).map(str::to_owned));
+                }
+            }
             for (old, new) in &was.hunks {
                 let loud = |source: &Source, lines: &Range<usize>| lines.clone().any(|line| !source.silent(line));
-                if !loud(&was.source, old) && !loud(&file.source, new) { continue; }
-                follow(new, Some(&was), &mut tests, &mut seen, &mut next);
+                if !loud(&was.source, old) && !loud(source, new) { continue; }
+                // Changed on another branch, and brought in with it.
+                if !changed.iter().any(|lines| lines.start <= new.end && new.start <= lines.end) { continue; }
+                self.enter(at, new, Some(&was), its(&self.files[at]), &mut tests, &mut next);
                 // What was put between two lines of a function changes that function.
                 let lines: Vec<usize> = if old.is_empty() { old.start.checked_sub(1).filter(|above| was.function(*above).is_some_and(|item| was.function(old.start) == Some(item))).into_iter().collect() } else { old.clone().filter(|line| !was.source.silent(*line)).collect() };
                 for line in lines {
-                    let item = was.function(line);
-                    let within = item.map_or(line..=line, |item| was.source.items[item].from..=was.source.items[item].to);
-                    if let Some(found) = learned.runs(&change.path, line, within) { tests.extend(found.into_iter().map(str::to_owned)); continue; }
-                    // Code no test program holds as such: whoever calls it, by its name as it is now.
-                    if let Some(item) = item.or_else(|| was.source.at(line)) {
-                        let item = &was.source.items[item];
-                        for (n, _) in self.pieces.iter().enumerate().filter(|(_, piece)| piece.file == at && piece.names.contains(&item.name)) { self.follow(n, &item.name, 0, &mut seen, &mut next); }
-                    }
+                    let function = was.function(line).map(|item| &was.source.items[item]);
+                    let ran = learned.runs(&change.path, line, function.map_or(line..=line, |item| item.from..=item.to));
+                    // One that starts nowhere in the program was folded into its callers, and its
+                    // lines are known in some of them alone.
+                    let whole = ran.is_some() && function.is_none_or(|item| learned.starts(&change.path, item.head..=(item.head + 3).min(item.to)));
+                    tests.extend(ran.into_iter().flatten().map(str::to_owned));
+                    if let Some(item) = function.or_else(|| was.source.at(line).map(|item| &was.source.items[item])) { self.by_name((at, owner(&was.source, item)), &item.name, How::of(&was.source, item), 0, whole, &mut next); }
                 }
             }
         }
-        while let Some((at, name, far)) = next.pop() {
+        while let Some(Step { piece: at, name, how, far, new }) = next.todo.pop() {
             let piece = &self.pieces[at];
             let file = &self.files[piece.file];
+            let source = &file.source;
             if !ours(file) { continue; }
-            if piece.test { if file.target == *target && file.package == package { tests.insert(self.test_name(piece)); } continue; }
-            let was = match held(piece.file) { Ok(was) => was, Err(()) => return Pick::All(format!("what {} held when its tests were learned is gone", file.source.path)) };
-            let mut known = false;
-            if piece.item.is_some_and(|item| file.source.items[item].kind == "fn") {
-                if let Some(was) = was {
-                    for line in piece.lines.clone().filter(|line| file.source.line(*line).contains(name.as_str())) {
-                        let Some(line) = was.line(line) else { known = true; continue }; // it changed itself, and answered above
-                        let within = was.function(line).map_or(line..=line, |item| was.source.items[item].from..=was.source.items[item].to);
-                        if let Some(found) = learned.runs(&file.source.path, line, within) { known = true; tests.extend(found.into_iter().map(str::to_owned)); }
-                    }
+            let Ok(was) = held.of(learned, source) else { return forgotten(&source.path) };
+            let says: Vec<usize> = piece.lines.clone().filter(|line| how.said(source, *line, &name, &piece.lines)).filter(|line| !new || was.as_ref().is_none_or(|was| was.line(*line).is_none())).collect();
+            // Nothing says so that did not when it was learned, and what did is known.
+            if says.is_empty() { continue; }
+            if piece.test { if its(file) { tests.insert(self.test_name(piece)); } continue; }
+            let mut whole = false;
+            if let (Some(was), Some(item)) = (&was, piece.item.map(|item| &source.items[item]).filter(|item| item.kind == "fn")) {
+                for line in says {
+                    let line = was.near(line);
+                    let Some(function) = was.function(line).map(|item| &was.source.items[item]).filter(|function| function.name == item.name) else { whole = false; break };
+                    let Some(ran) = learned.runs(&source.path, line, function.from..=function.to) else { whole = false; break };
+                    whole = learned.starts(&source.path, function.head..=(function.head + 3).min(function.to));
+                    tests.extend(ran.into_iter().map(str::to_owned));
                 }
             }
-            if !known && far < FAR { for name in &piece.names { self.follow(at, name, far + 1, &mut seen, &mut next); } }
+            if far < FAR { for name in &piece.names { self.by_name((piece.file, piece.item.and_then(|item| owner(source, &source.items[item]))), name, piece.how(source, name), far + 1, whole, &mut next); } }
         }
+        // One that starts a program of the project may run anything of what that is built from.
+        if !tests.is_empty() || changes.iter().any(|change| self.package_of(&change.path) == Some(package)) { tests.extend(learned.started.iter().cloned()); }
         let all = learned.tests.len();
         if all > 20 && tests.len() as f64 > all as f64 * MOST { return Pick::All(format!("the change reaches {} of its {all} tests", tests.len())); }
         Pick::Some(tests)
     }
 
-    /// Everything that says `name` and can mean what `from` is.
-    fn follow(&self, from: usize, name: &str, far: usize, seen: &mut HashSet<(usize, String)>, next: &mut Vec<(usize, String, usize)>) {
+    /// The tests among some changed lines, and the names that lead on from those that are new or
+    /// hold no code of their own.
+    fn enter(&self, file: usize, lines: &Range<usize>, was: Option<&Was>, its: bool, tests: &mut BTreeSet<String>, next: &mut Next) {
+        let source = &self.files[file].source;
+        for piece in self.pieces.iter().filter(|piece| piece.file == file && piece.lines.start < lines.end && lines.start < piece.lines.end) {
+            if (piece.lines.start.max(lines.start)..piece.lines.end.min(lines.end)).all(|line| source.silent(line)) { continue; }
+            if piece.test { if its { tests.insert(self.test_name(piece)); } continue; }
+            let item = piece.item.map(|item| &source.items[item]);
+            let code = item.is_some_and(|item| item.kind == "fn");
+            // `impl Drop for A { fn drop… }`: nobody calls it by name, whoever has an `A` may run it.
+            let implied = item.is_some_and(|item| !piece.names.contains(&item.name));
+            let fresh = was.is_none_or(|was| item.is_some_and(|item| !was.source.items.iter().any(|other| other.name == item.name && other.kind == item.kind)));
+            for name in &piece.names { self.by_name((file, item.and_then(|item| owner(source, item))), name, piece.how(source, name), 0, code && !(implied && fresh), next); }
+        }
+    }
+
+    /// Follows a name that stands in a file, and in a type there, to all that says it; or, where
+    /// what ran it is known (`whole`), to what says it only since then.
+    fn by_name(&self, (at, owner): (usize, Option<&str>), name: &str, how: How, far: usize, whole: bool, next: &mut Next) {
         let Some(says) = self.says.get(name) else { return };
-        let piece = &self.pieces[from];
-        let source = &self.files[piece.file].source;
+        let path = self.files[at].source.path.as_str();
         // One of many by its name (`get`, `new`): only where its type or its module is named too.
         let shared = !name.contains('.') && self.called.get(name).copied().unwrap_or(0) > 1;
-        if !seen.insert((if shared { piece.file } else { usize::MAX }, name.to_owned())) { return; }
-        let owner = piece.item.and_then(|item| source.items[item].inside).map(|outer| source.items[outer].name.as_str());
-        let package = self.files[piece.file].package;
-        let told: HashSet<usize> = if shared { std::iter::once(module(&source.path)).chain(owner).filter_map(|word| self.says.get(word)).flatten().map(|at| self.pieces[*at as usize].file).collect() } else { HashSet::new() };
-        for at in says {
-            let at = *at as usize;
-            let file = self.pieces[at].file;
+        let key = |new| (if shared { at } else { usize::MAX }, name.to_owned(), how, new);
+        if next.seen.contains(&key(false)) || !next.seen.insert(key(whole)) { return; }
+        let package = self.files[at].package;
+        // `pictures/mod.rs` and what lies in `pictures/`, which says `super`.
+        let folder = path.strip_suffix("/mod.rs").filter(|folder| !folder.ends_with("/src"));
+        let told: HashSet<usize> = if shared { std::iter::once(module(path)).chain(owner).filter_map(|word| self.says.get(word)).flatten().map(|at| self.pieces[*at as usize].file).collect() } else { HashSet::new() };
+        for from in says {
+            let from = *from as usize;
+            let file = self.pieces[from].file;
             let other = self.files[file].package;
-            if at == from || other != package && !self.builds_on[other][package] { continue; }
-            if shared && file != piece.file && !told.contains(&file) { continue; }
-            next.push((at, name.to_owned(), far));
+            if other != package && !self.builds_on[other][package] { continue; }
+            if shared && file != at && !told.contains(&file) && !folder.is_some_and(|folder| self.files[file].source.path.strip_prefix(folder).is_some_and(|rest| rest.starts_with('/'))) { continue; }
+            next.todo.push(Step { piece: from, name: name.to_owned(), how, far, new: whole });
         }
     }
 
@@ -494,6 +613,11 @@ fn builds_on(packages: &[Package], package: usize, on: usize) -> bool {
         }
     }
     false
+}
+
+/// The type or trait an item is part of.
+fn owner<'a>(source: &'a Source, item: &Item) -> Option<&'a str> {
+    item.inside.map(|outer| source.items[outer].name.as_str())
 }
 
 /// What other files call this one: `git` for `handlers/git.rs`, `design` for `design/mod.rs`.
