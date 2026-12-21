@@ -539,16 +539,39 @@ fn clip_methods(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
-    /// A walk or a run at `speed`, on two legs, four, or those in `legs` ({foot: when in the cycle it lands}). On the spot unless `travel`. What is left out suits the body and the speed.
+    /// A walk or a run at `speed`, on two legs, four, or those in `legs` ({foot: when in the cycle it lands}). On the spot unless `travel`. `turn`: round a curve, degrees to its left in the whole clip. `path`: over the ground through these points. `start`, `stop`: from and to standing (True, or the clip it stands as). What is left out suits the body and the speed.
     fn walk<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        const N: &[&str] = &["speed", "cycles", "legs", "stand", "lift", "bob", "sway", "twist", "swing", "lean", "narrow", "crouch", "travel"];
+        const N: &[&str] = &["speed", "cycles", "legs", "stand", "lift", "bob", "sway", "twist", "swing", "lean", "narrow", "crouch", "travel", "turn", "path", "start", "stop"];
         let b = bind("walk", N, 1, &args.items, &kwargs)?;
         let auto = |n: &str| b.get(n).map(|_| b.f64(n, 0.)).transpose();
-        let w = Walk { speed: above(b.f64("speed", 1.)?, "walk() `speed`")?, cycles: b.uint("cycles", 1, 1)?, legs: pairs(&b, "legs", |v| num(v, "walk() `legs`"))?, stand: auto("stand")?, lift: auto("lift")?, bob: auto("bob")?, sway: auto("sway")?, twist: auto("twist")?, swing: auto("swing")?, lean: auto("lean")?, narrow: b.f64("narrow", 0.75)?, crouch: b.f64("crouch", 0.)?, travel: b.bool("travel", false)? };
+        let heap = eval.heap();
+        // True, or the clip it stands as.
+        let stands = |n: &str| -> anyhow::Result<Option<String>> { Ok(match b.get(n) { Some(v) if v.unpack_str().is_some() => Some(b.string(n, "")?), Some(_) => b.bool(n, false)?.then(String::new), None => None }) };
+        let path: Vec<[f64; 2]> = b.get("path").map_or(Ok(Vec::new()), |v| points2(v, heap, "walk() `path`"))?;
+        if b.get("path").is_some() && path.is_empty() {
+            anyhow::bail!("walk() `path` needs a point to go to, such as [(0, -2), (2, -4)]");
+        }
+        let (start, stop) = (stands("start")?, stands("stop")?);
+        let least = 1 + u32::from(start.is_some() && stop.is_some());
+        if b.get("path").is_some() && (b.get("cycles").is_some() || b.get("turn").is_some()) {
+            anyhow::bail!("walk() along a `path` takes the cycles and turns it needs: leave out `cycles` and `turn`");
+        }
+        let w = Walk { turn: b.f64("turn", 0.)?, path, start, stop, speed: above(b.f64("speed", 1.)?, "walk() `speed`")?, cycles: b.uint("cycles", least, least)?, legs: pairs(&b, "legs", |v| num(v, "walk() `legs`"))?, stand: auto("stand")?, lift: auto("lift")?, bob: auto("bob")?, sway: auto("sway")?, twist: auto("twist")?, swing: auto("swing")?, lean: auto("lean")?, narrow: b.f64("narrow", 0.75)?, crouch: b.f64("crouch", 0.)?, travel: b.bool("travel", false)? };
         if w.stand.is_some_and(|s| !(0.1..=0.95).contains(&s)) {
             anyhow::bail!("walk() `stand` is the share of the cycle a foot is down, 0.1 to 0.95");
         }
         act(this, eval, Act::Walk(w))?;
+        Ok(this)
+    }
+
+    /// Turned on the spot, `by` degrees to its left, in steps; it begins and ends as the clip `stand` begins.
+    fn turn<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("turn", &["by", "stand"], 1, &args.items, &kwargs)?;
+        let by = b.f64("by", 0.)?;
+        if !(1. ..=720.).contains(&by.abs()) {
+            anyhow::bail!("turn() is by 1 to 720 degrees, below zero to its right");
+        }
+        act(this, eval, Act::Turn { by, stand: b.string("stand", "")? })?;
         Ok(this)
     }
 
@@ -610,15 +633,15 @@ fn clip_methods(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
-    /// The pelvis's way over the ground given to the root.
-    fn root_motion<'v>(#[starlark(this)] this: Value<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        act(this, eval, Act::RootMotion)?;
+    /// The pelvis's way over the ground given to the root, and with `turn` the way it faces.
+    fn root_motion<'v>(#[starlark(this)] this: Value<'v>, #[starlark(default = false)] turn: bool, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        act(this, eval, Act::RootMotion { turn })?;
         Ok(this)
     }
 
-    /// The body kept over one spot: what way it goes is taken out.
-    fn in_place<'v>(#[starlark(this)] this: Value<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        act(this, eval, Act::InPlace)?;
+    /// The body kept over one spot: what way it goes is taken out, and with `turn` how it turns.
+    fn in_place<'v>(#[starlark(this)] this: Value<'v>, #[starlark(default = false)] turn: bool, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        act(this, eval, Act::InPlace { turn })?;
         Ok(this)
     }
 }

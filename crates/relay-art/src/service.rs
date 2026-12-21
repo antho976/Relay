@@ -565,7 +565,9 @@ impl Service {
                 let f = &m.figure;
                 let mut v = json!({"figure": f.name, "file": format!("{}.glb", f.name), "key": crate::cache::hex(&m.key), "bones": f.joints.len(), "tris": f.mesh.faces(), "clips": f.clips.iter().map(|c| {
                     let mut v = json!({"name": c.name, "seconds": c.length(), "loop": c.looped});
-                    if let Some(g) = crate::rig::motion::measure(f, c).ground_speed { v["ground_speed"] = json!(g); }
+                    let m = crate::rig::motion::measure(f, c);
+                    if let Some(g) = m.ground_speed { v["ground_speed"] = json!(g); }
+                    if let Some(g) = m.turn_rate { v["turn_rate"] = json!(g); }
                     v
                 }).collect::<Vec<_>>()});
                 if !m.lods.is_empty() {

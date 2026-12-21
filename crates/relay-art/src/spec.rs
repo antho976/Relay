@@ -139,8 +139,12 @@ c.face("blink", [(0, 0), (.1, 1), (.2, 0)])
 c.walk(speed, cycles=1, stand, lift, bob, sway, twist, swing, lean, narrow, crouch=0, legs={foot: when}, travel=False)
   walk or run on two or four legs at metres a second: the rest suits the body. Feet are planned first and never slide.
   On the spot for a game that moves the body at that speed; travel=True goes over the ground.
+  turn=60: round a curve, degrees to its left in the whole clip, leaning into it; the game turns it by turn_rate too.
+  path=[(0, -2), (2, -4)]: over the ground through these points. start="Idle", stop="Idle": from and to how that clip begins (True: just standing); a start ends where the plain walk begins.
+c.turn(90, stand="Idle")   turned on the spot in steps, degrees to its left; the root turns with it
 c.reach(bone, to, pole, start, end, fade=.15, rot, chain)   a hand or foot at a place, or along [(t, place), ...]; the elbow
   or knee points at pole. A place may be a bone, so a hand can hold a prop. Out of reach is a finding, not a stretch.
+  body=True: where the arm is too short the rest helps (leans, crouches, turns, goes on its toes), feet held, weight over them
 c.aim("head", place, start, end, most=70)     its front turned at a place
 c.plant(["foot_l"], start, end)     held where they are; c.plant() with no bones puts every standing foot down for good
 c.use("art/in/run.fbx", clip="Run", map={theirs: ours}, feet=True)     another body's clip moved onto this one: turns by
@@ -148,7 +152,8 @@ c.use("art/in/run.fbx", clip="Run", map={theirs: ours}, feet=True)     another b
 c.layer("Wave", ["clavicle_r"], weight=1, start=0, fade=.2, add=False)     an earlier clip on those bones and below
 c.spring("tail_01", stiff=150, damp=8, heavy=0)     it and what hangs on it follow late: tails, ears, straps
 c.loop(blend=.25)  c.speed(1.5)  c.trim(a, b)  c.reverse()  c.mirror()
-c.root_motion()   the way the pelvis goes is given to the root, for a game that moves by it.  c.in_place() takes it out
+c.root_motion()   the way the pelvis goes is given to the root, for a game that moves by it.  c.in_place() takes it out.
+  turn=True on either: the way the body faces too
 ```
 d = Figure("SK_Door")
 d.bone("root")

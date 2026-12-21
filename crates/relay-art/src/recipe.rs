@@ -473,8 +473,11 @@ pub enum Act {
     Trim { start: f64, end: f64 },
     Reverse,
     Mirror,
-    RootMotion,
-    InPlace,
+    /// `turn`: the way it faces too.
+    RootMotion { turn: bool },
+    InPlace { turn: bool },
+    /// Turned on the spot by so many degrees to its left, in steps, from and to how that clip begins.
+    Turn { by: f64, stand: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -494,6 +497,13 @@ pub struct Walk {
     pub narrow: f64,
     pub crouch: f64,
     pub travel: bool,
+    /// Degrees to its left through the whole clip.
+    pub turn: f64,
+    /// Where it goes, from the origin and ahead; its own `cycles` follow from that.
+    pub path: Vec<[f64; 2]>,
+    /// The clip it starts from standing as, and the one it stops as: empty for just standing.
+    pub start: Option<String>,
+    pub stop: Option<String>,
 }
 
 /// Where a mesh goes in a level (kit.py's `put`).

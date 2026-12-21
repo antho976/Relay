@@ -135,3 +135,123 @@ for i, d in enumerate([.46, .48, .49, .50]):
         assert!(off < 1e-3, "{off} m short at {d} m");
     }
 }
+
+/// The most what stands of any foot goes over the ground in a frame, in metres, and the lowest any is:
+/// the lowest of its skin, taken where the game would have it that moves the body on by `speed` ahead
+/// and turns it by `rate` degrees to its left, a second.
+fn slip(f: &Figure, c: &Clip, speed: f32, rate: f32) -> (f32, f32) {
+    let (at, w) = (skin(f, c), rate.to_radians());
+    let (mut worst, mut low) = (0f32, 0f32);
+    for side in ["l", "r"] {
+        let foot = on(f, &[&format!("foot_{side}"), &format!("ball_{side}")]);
+        let down: Vec<Option<f32>> = at.windows(2).map(|p| {
+            let v = foot.iter().copied().min_by(|a, b| (p[0][*a][2] + p[1][*a][2]).total_cmp(&(p[0][*b][2] + p[1][*b][2]))).unwrap();
+            let (a, b) = (p[0][v], p[1][v]);
+            low = low.min(a[2]);
+            let mid = mul(add(a, b), 0.5);
+            // A place on the ground goes back past a body that goes ahead (-Y), and round it the other way.
+            let ground = [w * mid[1] / c.fps, (speed - w * mid[0]) / c.fps];
+            (a[2].max(b[2]) < 0.004).then(|| (b[0] - a[0] - ground[0]).hypot(b[1] - a[1] - ground[1]))
+        }).collect();
+        // The frame a foot comes down or leaves in is a step.
+        for i in 1..down.len().saturating_sub(1) {
+            if let [Some(_), Some(d), Some(_)] = down[i - 1..=i + 1] {
+                worst = worst.max(d);
+            }
+        }
+        assert!(down.iter().flatten().count() * 4 > down.len(), "{} hardly stands", c.name);
+    }
+    (worst, low)
+}
+
+const ROUND: &str = r#"
+i = f.clip("Idle", 1, loop = True)
+i.pose(0, {"upperarm_l": (0, 38, 0)}, both = True)
+f.clip("Walk", loop = True).walk(1.3)
+f.clip("Curve", loop = True).walk(1.3, turn = 60)
+f.clip("Run", loop = True).walk(4, turn = -35)
+f.clip("Path").walk(1.3, path = [(0, -2), (1.5, -4)], start = "Idle", stop = "Idle")
+f.clip("Round").walk(1.3, cycles = 3, turn = 90, travel = True)
+f.clip("Start").walk(1.3, start = "Idle")
+f.clip("Turn").turn(-90, stand = "Idle")
+"#;
+
+#[test]
+fn steps_round_a_curve_hold_the_ground() {
+    let f = made(None, ROUND);
+    let get = |n: &str| f.clip(n).unwrap();
+    // On the spot: what the tool says to move and turn the body by is what its feet hold still at.
+    for (name, speed, side) in [("Curve", 1.3, 1f32), ("Run", 4., -1.)] {
+        let m = measure(&f, get(name));
+        let rate = m.turn_rate.expect(name);
+        assert!((m.ground_speed.unwrap() - speed).abs() < 0.02 * speed && rate * side > 30., "{name}: {:?} {rate}", m.ground_speed);
+        let turns = rate * get(name).length();
+        assert!((turns - if side > 0. { 60. } else { -35. }).abs() < 1., "{name} turns {turns}");
+        let (worst, low) = slip(&f, get(name), m.ground_speed.unwrap(), rate);
+        assert!(worst < 2e-3 && low > -3e-3, "{name}: slips {worst}, {low}");
+        // It leans into the curve, about as far as its speed asks.
+        let (top, foot) = (place(&f, name, "spine_05", 0), place(&f, name, "root", 0));
+        let lean = (top[0] - foot[0]).atan2(top[2]).to_degrees();
+        let asked = (speed * rate.to_radians() / 9.81).atan().to_degrees();
+        assert!((lean - asked).abs() < asked.abs() * 0.35 + 1.5, "{name} leans {lean}, not {asked}");
+    }
+    // Over the ground: the feet stay where they are, and the root goes where it is led.
+    for (name, to, turned) in [("Path", Some([1.5, -4.]), None), ("Round", None, Some(90.)), ("Start", None, None), ("Turn", Some([0., 0.]), Some(-90.))] {
+        let c = get(name);
+        let (worst, low) = slip(&f, c, 0., 0.);
+        assert!(worst < 2e-3 && low > -4e-3, "{name}: slips {worst}, {low}");
+        let m = measure(&f, c);
+        assert!(m.findings.is_empty(), "{name}: {:?}", m.findings);
+        if let Some(to) = to {
+            assert!((m.travel[0] - to[0]).hypot(m.travel[1] - to[1]) < 0.03, "{name} ends at {:?}", m.travel);
+        }
+        if let Some(d) = turned {
+            assert!((m.root_turns.unwrap() - d).abs() < 0.5, "{name} turns {:?}", m.root_turns);
+        }
+    }
+    // One clip leads to the next: standing, starting, walking on.
+    let off = |a: &str, b: &str| {
+        let (a, b) = (get(a).frames.last().unwrap(), &get(b).frames[0]);
+        (1..a.len()).map(|j| { let d: f32 = (0..4).map(|k| a[j].r[k] * b[j].r[k]).sum(); 2. * d.abs().min(1.).acos().to_degrees() }).fold(0., f32::max)
+    };
+    assert!(off("Idle", "Start") < 1. && off("Start", "Walk") < 3. && off("Path", "Idle") < 1. && off("Turn", "Idle") < 1., "{} {} {} {}", off("Idle", "Start"), off("Start", "Walk"), off("Path", "Idle"), off("Turn", "Idle"));
+}
+
+#[test]
+fn a_heading_is_given_to_the_root() {
+    let f = made(None, r#"
+f.clip("Turn").turn(120)
+a = f.clip("Body", 1)
+a.keys("pelvis", [(0, (0, 0, 0)), (1, (0, 0, 90))])
+b = f.clip("Root", 1)
+b.use(clip = "Body")
+b.root_motion(turn = True)
+c = f.clip("Still", 1)
+c.use(clip = "Body")
+c.in_place(turn = True)
+"#);
+    let turn = |n: &str| measure(&f, f.clip(n).unwrap()).root_turns.unwrap_or(0.);
+    assert!((turn("Root") - 90.).abs() < 4. && turn("Still") == 0. && turn("Body") == 0., "{} {}", turn("Root"), turn("Still"));
+    // The body is where it was: only what carries it is not. Taken out, it faces ahead throughout.
+    for i in [0, 10, 20, 30] {
+        let [a, b, c] = ["Body", "Root", "Still"].map(|n| place(&f, n, "hand_l", i));
+        assert!(len(sub(a, b)) < 1e-4, "{a:?} {b:?}");
+        assert!(c[1].abs() < 0.12 && c[0] > 0.2, "{c:?}");
+    }
+}
+
+#[test]
+fn steps_that_cannot_be_are_said_to() {
+    let e = Engine::default();
+    let say = |t: &str| e.recipe("t.star", &format!("{BODY}{t}")).map_err(|e| e.to_string()).and_then(|r| e.figures(None, &r, &[]).map_err(|e| e.to_string())).err().unwrap_or_default();
+    for (t, says) in [
+        (r#"f.clip("A").walk(1.3, turn = 200)"#, "degrees while a foot stands"),
+        (r#"f.clip("A").walk(1.3, path = [(0, -1)], cycles = 2)"#, "leave out `cycles`"),
+        (r#"f.clip("A").walk(1.3, path = [])"#, "path"),
+        (r#"f.clip("A").walk(1.3, start = "Idl")"#, "Idl"),
+        (r#"f.clip("A").turn(0)"#, "1 to 720"),
+    ] {
+        let s = say(t);
+        assert!(s.contains(says), "{t}: {s}");
+    }
+}

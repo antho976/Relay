@@ -256,7 +256,7 @@ impl Engine {
                 if let Act::Use { path: Some(p), .. } = a {
                     reads.push(p.as_str());
                 }
-                more.extend(needs(a).and_then(|n| r.clips[..i].iter().position(|c| c.name == n)).map(|k| keys[k]));
+                more.extend(needs(a).into_iter().filter_map(|n| r.clips[..i].iter().position(|c| c.name == n)).map(|k| keys[k]));
             }
             keys.push(hash(&serde_json::to_value(c).expect("clip"), &reads, &more));
         }
@@ -268,7 +268,7 @@ impl Engine {
             keep(&self.clips, keys[i], c.clone(), CLIPS_KEPT);
             Ok((c, false))
         };
-        let alone = |c: &ClipRecipe| !c.acts.iter().any(|(a, _)| needs(a).is_some());
+        let alone = |c: &ClipRecipe| !c.acts.iter().any(|(a, _)| !needs(a).is_empty());
         let first: Vec<Option<(Arc<Clip>, bool)>> = (0..r.clips.len()).into_par_iter().map(|i| if alone(&r.clips[i]) { make(i, &[]).map(Some) } else { Ok(None) }).collect::<Result<_, _>>()?;
         let mut done: Vec<Clip> = Vec::with_capacity(r.clips.len());
         for (i, c) in first.into_iter().enumerate() {
@@ -460,12 +460,14 @@ fn detailed(name: &str, parts: &[Arc<Mesh>], mats: &[String], t: &crate::tex::Te
     Ok((finish(name, Assembled { mesh: join(&all), mats: mats.clone() }, &done, &[]).mesh, mats))
 }
 
-/// The clip of the same figure that an act takes from.
-fn needs(a: &Act) -> Option<&str> {
+/// The clips of the same figure that an act takes from.
+fn needs(a: &Act) -> Vec<&str> {
     match a {
-        Act::Use { path: None, clip, .. } => clip.as_deref(),
-        Act::Layer { clip, .. } => Some(clip),
-        _ => None,
+        Act::Use { path: None, clip, .. } => clip.iter().map(String::as_str).collect(),
+        Act::Layer { clip, .. } => vec![clip],
+        Act::Walk(w) => w.start.iter().chain(&w.stop).map(String::as_str).filter(|n| !n.is_empty()).collect(),
+        Act::Turn { stand, .. } if !stand.is_empty() => vec![stand],
+        _ => Vec::new(),
     }
 }
 

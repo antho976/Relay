@@ -91,8 +91,16 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
 - **Walks and runs** (`walk(speed)`) plan the feet on the ground first and carry the body over them.
   The sole's own skin rolls over the floor from heel to toe, so nothing slides or sinks. Two legs,
   four, or any set with its own beats.
+- **Turning** (`rig/turning.rs`): `walk(turn=60)` goes round a curve, `walk(path=[...])` along a line,
+  `start=` and `stop=` lead from and to a standing pose, `turn(90)` steps round on the spot. The way
+  is planned first, each foot is put down on it as it goes at the middle of its stand, and the root's
+  heading follows it. The body leans by as much as its speed on that curve asks (the turn's pull against
+  gravity), the head looks ahead round it, and a body that starts or turns shifts over the foot that stays.
 - **Reaching** (`reach`, `aim`) solves two bones exactly and longer chains by turns. Near full stretch it
   slows down instead of snapping straight; what it cannot reach is a finding with the distance.
+  With `body=True` (`rig/whole.rs`) hips, back, heels and shoulders help where the limb alone is too
+  short: the least they must, feet held, the middle of the body's weight kept over the feet (`art_rig`
+  says by how much in `did`).
 - **Another body's clip** (`use`) pairs bones by plain name (Unreal, Mixamo, Blender and plain ones;
   `map=` for the rest), tells left from right by where they are when a file names them the wrong way
   round, turns each bone as the other's turned, scales its way over the ground by leg length, and
@@ -103,10 +111,11 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   reach that fell short. They measure the skin, and allow for a body's size. They do not see a
   stiff or lifeless pose: look at one `art_film`.
 - **In the game.** A walk made without `travel` stays on the spot: move the body at the `ground_speed`
-  that `art_rig` gives. With `travel=True` and `root_motion()` the root bone goes over the ground.
+  that `art_rig` gives, and turn it by the `turn_rate` (degrees a second to its left) of one that goes
+  round a curve. With `travel=True` and `root_motion()` the root bone goes over the ground, and with
+  `path=`, `turn=` or `root_motion(turn=True)` it turns with the body.
 
-Not built: cloth that swings as the body moves, twist bones and corrective shapes, IK that turns the
-whole body to reach, and a clip's direction of travel changing the root's heading.
+Not built: cloth that swings as the body moves, twist bones and corrective shapes.
 
 ## Textures
 

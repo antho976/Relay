@@ -355,8 +355,10 @@ pub fn measure(f: &Figure, c: &Clip) -> Motion {
             let mut slid = [0f32; 2];
             while let Some(Some(s)) = step.get(i) {
                 // The frame in which it comes down or goes up is a step, not a slide.
-                let edge = i == from && i > 0 || i + 1 < step.len() && step[i + 1].is_none();
-                let s = if edge && high[i] > 0.004 * scale { &by } else { s };
+                // A slow one is as low for three.
+                let up = |r: std::ops::RangeInclusive<usize>| high[r].iter().all(|h| *h > 0.004 * scale);
+                let edge = from > 0 && i < from + 3 && up(from..=i) || (i + 1..step.len().min(i + 4)).any(|k| step[k].is_none() && up(i..=k - 1));
+                let s = if edge { &by } else { s };
                 slid = [slid[0] + (s[0] - base[0]) / c.fps, slid[1] + (s[1] - base[1]) / c.fps];
                 any_down[i] = true;
                 any_down[i + 1] = true;
@@ -435,7 +437,7 @@ pub fn measure(f: &Figure, c: &Clip) -> Motion {
         let d = (0..f.joints.len()).map(|j| (degrees(qmul(inv(c.frames[0][j].r), c.frames[n - 1][j].r)), j)).max_by(|a, b| a.0.total_cmp(&b.0));
         d.unwrap_or((0., 0))
     } else { (0., 0) };
-    let named = ["walk", "run", "idle", "loop", "cycle"].iter().any(|k| c.name.to_lowercase().contains(k));
+    let named = ["walk", "run", "idle", "loop", "cycle"].iter().any(|k| c.name.to_lowercase().contains(k)) && !["start", "stop", "turn"].iter().any(|k| c.name.to_lowercase().contains(k));
     if (c.looped || named) && seam.0 > 6. {
         say("loop", if c.looped { Error } else { Warning }, format!("its end does not meet its start: {} is {:.0} degrees off", f.joints[seam.1].name, seam.0), "end it with loop()");
     }
@@ -468,7 +470,7 @@ pub fn measure(f: &Figure, c: &Clip) -> Motion {
         feet: feet_out,
         travel: travel.map(|x| round(x, 100.)),
         ground_speed: walks.then(|| round(base[0].hypot(base[1]), 100.)),
-        turn_rate: (base[2] != 0.).then(|| round(base[2].to_degrees(), 10.)),
+        turn_rate: (base[2] != 0.).then(|| round(-base[2].to_degrees(), 10.)),
         root_turns: Some(turned(c)).filter(|t| t.abs() > 1.).map(|t| round(t, 10.)),
         root_goes: (turned(c).abs() > 1. && len(travel) > 0.01).then(|| round(frames.windows(2).map(|w| { let d = sub(w[1][0].t, w[0][0].t); d[0].hypot(d[1]) }).sum(), 100.)),
         did: c.did.clone(),
