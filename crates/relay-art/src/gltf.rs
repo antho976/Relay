@@ -30,18 +30,18 @@ pub enum Overlay {
 /// What makes a written vertex: position, normal and UV bits, colour.
 type Corner = (u32, [u32; 3], [u32; 2], [u8; 4]);
 
-fn y_up(p: V3) -> V3 {
+pub(crate) fn y_up(p: V3) -> V3 {
     [p[0], p[2], -p[1]]
 }
 
-struct Buf {
-    bin: Vec<u8>,
-    views: Vec<Value>,
-    accessors: Vec<Value>,
+pub(crate) struct Buf {
+    pub bin: Vec<u8>,
+    pub views: Vec<Value>,
+    pub accessors: Vec<Value>,
 }
 
 impl Buf {
-    fn push(&mut self, bytes: &[u8], target: Option<u32>) -> usize {
+    pub fn push(&mut self, bytes: &[u8], target: Option<u32>) -> usize {
         while !self.bin.len().is_multiple_of(4) {
             self.bin.push(0);
         }
@@ -54,7 +54,7 @@ impl Buf {
         self.views.len() - 1
     }
 
-    fn floats(&mut self, data: &[f32], kind: &str, minmax: bool) -> usize {
+    pub fn floats(&mut self, data: &[f32], kind: &str, minmax: bool) -> usize {
         let n = match kind { "VEC2" => 2, "VEC3" => 3, _ => 4 };
         let bytes: Vec<u8> = data.iter().flat_map(|f| f.to_le_bytes()).collect();
         let view = self.push(&bytes, Some(34962));
@@ -69,14 +69,14 @@ impl Buf {
         self.accessors.len() - 1
     }
 
-    fn colors(&mut self, data: &[[u8; 4]]) -> usize {
+    pub fn colors(&mut self, data: &[[u8; 4]]) -> usize {
         let bytes: Vec<u8> = data.iter().flatten().copied().collect();
         let view = self.push(&bytes, Some(34962));
         self.accessors.push(json!({"bufferView": view, "componentType": 5121, "normalized": true, "count": data.len(), "type": "VEC4"}));
         self.accessors.len() - 1
     }
 
-    fn indices(&mut self, idx: &[u32], vertices: usize) -> usize {
+    pub fn indices(&mut self, idx: &[u32], vertices: usize) -> usize {
         let (bytes, kind): (Vec<u8>, u32) = if vertices <= u16::MAX as usize {
             (idx.iter().flat_map(|&i| (i as u16).to_le_bytes()).collect(), 5123)
         } else {
@@ -203,9 +203,6 @@ fn write(f: &Finished, preview: Option<Overlay>) -> Vec<u8> {
             nodes.push(json!({"name": name, "mesh": meshes.len() - 1}));
         }
     }
-    while !buf.bin.len().is_multiple_of(4) {
-        buf.bin.push(0);
-    }
     let doc = json!({
         "asset": {"version": "2.0", "generator": "relay-art"},
         "scene": 0,
@@ -213,10 +210,18 @@ fn write(f: &Finished, preview: Option<Overlay>) -> Vec<u8> {
         "nodes": nodes,
         "meshes": meshes,
         "materials": materials,
-        "accessors": buf.accessors,
-        "bufferViews": buf.views,
-        "buffers": [{"byteLength": buf.bin.len()}],
     });
+    pack(doc, buf)
+}
+
+/// A document and its numbers as the bytes of a .glb.
+pub(crate) fn pack(mut doc: Value, mut buf: Buf) -> Vec<u8> {
+    while !buf.bin.len().is_multiple_of(4) {
+        buf.bin.push(0);
+    }
+    doc["accessors"] = json!(buf.accessors);
+    doc["bufferViews"] = json!(buf.views);
+    doc["buffers"] = json!([{"byteLength": buf.bin.len()}]);
     let mut text = serde_json::to_vec(&doc).expect("json");
     while !text.len().is_multiple_of(4) {
         text.push(b' ');

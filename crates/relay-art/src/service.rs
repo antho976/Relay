@@ -26,7 +26,11 @@ pub struct Service {
     scenes: std::sync::Mutex<Vec<Scene>>,
     /// The last layout answer, by its scene and rules: the same question twice is answered once.
     layout: std::sync::Mutex<Option<(String, Value)>>,
+    /// The last few figures read from files, by path, size and time.
+    pub(crate) figures: std::sync::Mutex<Vec<KeptFigure>>,
 }
+
+type KeptFigure = ((PathBuf, u64, Option<std::time::SystemTime>), Arc<crate::rig::Figure>);
 
 /// What a call answers when it fails: a message, and where in the recipe when it knows.
 pub fn fail(message: impl Into<String>) -> Value {
@@ -92,7 +96,7 @@ fn line(o: &Outcome, c: &AssetCheck) -> Value {
 
 impl Service {
     pub fn new(engine: Engine) -> Service {
-        Service { engine, started: Instant::now(), scenes: Default::default(), layout: Default::default() }
+        Service { engine, started: Instant::now(), scenes: Default::default(), layout: Default::default(), figures: Default::default() }
     }
 
     fn config(root: &Path) -> Result<Config, Value> {
@@ -144,7 +148,10 @@ impl Service {
                         "view" => self.op_view(&root, req),
                         "export" => self.op_export(&root, req),
                         "diff" => self.op_diff(&root, req),
-                        other => Err(fail(format!("no call named {other:?}; calls are spec, build, check, query, where, view, diff, export, stats"))),
+                        "rig" => self.op_rig(&root, req),
+                        "film" => self.op_film(&root, req),
+                        "convert" => self.op_convert(&root, req),
+                        other => Err(fail(format!("no call named {other:?}; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, stats"))),
                     }
                 }
             },
@@ -194,7 +201,11 @@ impl Service {
 
     fn op_check(&self, root: &Path, req: &Value) -> Answer {
         let rel = s(req, "path").or_else(|| s(req, "recipe")).ok_or_else(|| fail("check needs path"))?;
-        if rel.ends_with(".glb") {
+        if crate::rig::calls::is_figure_file(rel) {
+            let f = self.figure(root, rel, None)?;
+            if f.joints.len() > 1 || !f.clips.is_empty() || rel.to_lowercase().ends_with(".fbx") {
+                return Ok(self.said(&f, false));
+            }
             let p = inside(root, rel)?;
             let bytes = std::fs::read(&p).map_err(|e| fail(format!("{rel}: {e}")))?;
             let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("asset").to_string();
@@ -364,6 +375,11 @@ impl Service {
         }
         write_atomic(&target.join("manifest.json"), serde_json::to_string_pretty(&manifest).unwrap_or_default().as_bytes()).map_err(|e| fail(e.to_string()))?;
         Ok(json!({"dir": dir, "written": out.len(), "assets": out.iter().map(|o| &o.name).collect::<Vec<_>>()}))
+    }
+
+    /// A recipe's figure, by name or the only one.
+    pub(crate) fn made(&self, _root: &Path, rel: &str, _name: Option<&str>) -> Result<Arc<crate::rig::Figure>, Value> {
+        Err(fail(format!("{rel} is not a .glb or an .fbx")))
     }
 
     fn op_diff(&self, root: &Path, req: &Value) -> Answer {

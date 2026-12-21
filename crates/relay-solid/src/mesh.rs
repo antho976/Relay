@@ -289,6 +289,17 @@ impl Mesh {
         self.round = most(&round).max(self.reach * 1e-3);
     }
 
+    /// It pictured as if it filled the room from `low` to `high`: many pictures of one thing that
+    /// moves are then at one scale and in one place.
+    pub fn framed(mut self, low: V3, high: V3) -> Mesh {
+        let size = sub(high, low);
+        (self.low, self.high, self.room) = (low, high, (low, high));
+        self.middle = mul(add(low, high), 0.5);
+        self.reach = (dot(size, size).sqrt() / 2.).max(1e-6);
+        self.round = (size[0].hypot(size[2]) / 2.).max(self.reach * 1e-3);
+        self
+    }
+
     /// The movements its file has.
     pub fn clips(&self) -> &[Clip] {
         self.made.rig.as_ref().map_or(&[], |rig| &rig.clips)

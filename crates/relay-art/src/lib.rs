@@ -13,6 +13,7 @@ pub mod hull;
 pub mod mcp;
 pub mod query;
 pub mod recipe;
+pub mod rig;
 pub mod service;
 pub mod shapes;
 pub mod spec;
@@ -21,7 +22,7 @@ pub mod threads;
 pub mod view;
 
 pub use recipe::{Recipe, RecipeError, Span};
-pub use starlib::{bend_path, rr_points, seed_of};
+pub use starlib::{bend_path, nearest, rr_points, seed_of};
 
 use starlark::environment::{GlobalsBuilder, LibraryExtension, Module};
 use starlark::eval::Evaluator;

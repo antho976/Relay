@@ -41,7 +41,7 @@ pub struct Sheet {
 }
 
 /// The grey a picture is drawn on, and the lines between its views.
-const GROUND: [u8; 4] = [46, 48, 52, 255];
+pub(crate) const GROUND: [u8; 4] = [46, 48, 52, 255];
 const RULE: [u8; 4] = [90, 94, 100, 255];
 
 fn solid_mesh(f: &Finished, overlay: Overlay) -> relay_solid::Mesh {
@@ -50,7 +50,7 @@ fn solid_mesh(f: &Finished, overlay: Overlay) -> relay_solid::Mesh {
     relay_solid::Mesh::new(&Default::default(), Some(file))
 }
 
-fn blit(dst: &mut [u8], dw: u32, src: &[u8], sw: u32, sh: u32, x: u32, y: u32) {
+pub(crate) fn blit(dst: &mut [u8], dw: u32, src: &[u8], sw: u32, sh: u32, x: u32, y: u32) {
     for row in 0..sh {
         for col in 0..sw {
             let s = ((row * sw + col) * 4) as usize;

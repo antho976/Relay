@@ -4,6 +4,8 @@
 //!   relay-art query <recipe> '<q as JSON>'      relay-art where <recipe> <x> <y> <z>
 //!   relay-art view <recipe> <asset> [--overlay materials|wear|dirt|parts] [--views sheet|front|side|top|solid] [--size N]
 //!   relay-art diff <a> <b> [--picture]          relay-art export <recipe> <dir> [asset ...] [--force]
+//!   relay-art rig <file|recipe> ['<more as JSON>']   relay-art film <file|recipe> ['<more as JSON>']
+//!   relay-art convert <file|recipe> <out.glb> ['<more as JSON>']
 //!   relay-art spec [topic]                      relay-art stats | stop
 //!   relay-art serve [--idle-secs N]             relay-art mcp
 //!
@@ -18,7 +20,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 fn usage() -> ExitCode {
-    eprintln!("{}", include_str!("main.rs").lines().skip(2).take(9).map(|l| l.trim_start_matches("//!").trim_start_matches(' ')).collect::<Vec<_>>().join("\n"));
+    eprintln!("{}", include_str!("main.rs").lines().skip(2).take(11).map(|l| l.trim_start_matches("//!").trim_start_matches(' ')).collect::<Vec<_>>().join("\n"));
     ExitCode::from(2)
 }
 
@@ -91,6 +93,24 @@ fn main() -> ExitCode {
             }
             if let Some(s) = size.and_then(|s| s.parse::<u64>().ok()) {
                 r["size"] = json!(s);
+            }
+            r
+        }
+        "rig" | "film" | "convert" if !rest.is_empty() => {
+            // What more a call takes is the tool's own arguments, as one object.
+            let at = if cmd == "convert" { 2 } else { 1 };
+            let mut r = match rest.get(at).map(|t| serde_json::from_str::<Value>(t)) {
+                None => json!({}),
+                Some(Ok(v)) if v.is_object() => v,
+                _ => {
+                    eprintln!("what follows is one JSON object, such as '{{\"clip\": \"Walk\"}}'");
+                    return ExitCode::from(2);
+                }
+            };
+            r["op"] = json!(cmd);
+            r["path"] = json!(rest[0]);
+            if let Some(o) = rest.get(1).filter(|_| cmd == "convert") {
+                r["out"] = json!(o);
             }
             r
         }

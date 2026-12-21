@@ -1,5 +1,5 @@
-//! `relay-art mcp`: the eight art_* tools over MCP's stdio JSON-RPC, each one call to the daemon
-//! with the server's worktree as root. art_view returns the picture itself as an image.
+//! `relay-art mcp`: the art_* tools over MCP's stdio JSON-RPC, each one call to the daemon
+//! with the server's worktree as root. art_view and art_film return the picture itself as an image.
 
 use crate::daemon::Client;
 use serde_json::{json, Value};
@@ -15,6 +15,9 @@ fn tool(name: &str, description: &str, props: Value, required: &[&str]) -> Value
 pub fn tools() -> Vec<Value> {
     let recipe = json!({"type": "string", "description": "Recipe file (.star), relative to the worktree"});
     let assets = json!({"type": "array", "items": {"type": "string"}, "description": "Asset names; all when left out"});
+    let path = json!({"type": "string", "description": "A .glb, an .fbx or a recipe, relative to the worktree"});
+    let figure = json!({"type": "string", "description": "Which figure of a recipe; not needed when there is one"});
+    let numbers = json!({"type": "array", "items": {"type": "number"}});
     vec![
         tool("art_spec", "The recipe API and these tools, under 1,500 tokens. Read once before writing a recipe. topic: core, checks, layout or perf.", json!({"topic": {"type": "string"}}), &[]),
         tool("art_build", "Builds a recipe's assets through the cache and checks them: one line per asset (ok, tris, cached, ms), failures with the recipe line and the fix.", json!({"recipe": recipe, "assets": assets}), &["recipe"]),
@@ -24,6 +27,9 @@ pub fn tools() -> Vec<Value> {
         tool("art_view", "A picture of one asset: a 2x2 sheet (front, side, top, three-quarter) by default. overlay: materials, wear, dirt or parts. About 790 tokens at 768 px; use art_query first.", json!({"recipe": recipe, "asset": {"type": "string"}, "overlay": {"type": "string"}, "views": {"type": "string"}, "size": {"type": "integer"}, "turn": {"type": "number"}, "tilt": {"type": "number"}}), &["recipe", "asset"]),
         tool("art_diff", "What changed between two recipe files, per asset; picture=true adds a before/after sheet with changed pixels marked.", json!({"a": {"type": "string"}, "b": {"type": "string"}, "picture": {"type": "boolean"}}), &["a", "b"]),
         tool("art_export", "Writes .glb files for UE5 (UCX_ collision included) and manifest.json into dir, all or nothing; refuses when a check fails unless force.", json!({"recipe": recipe, "dir": {"type": "string"}, "assets": assets, "force": {"type": "boolean"}}), &["recipe", "dir"]),
+        tool("art_rig", "What a character or anything with bones is, and what is wrong with it: a .glb, an .fbx or a recipe's figure. Bones, weights, size, sides, and a line a clip. With clip: that clip measured (feet that slide or sink, joints that jump or bend the wrong way, hands inside the body, a loop that does not meet, the ground speed). bones + times: where those bones are. contacts: [{\"a\": \"hand_r\", \"b\": \"grip+0,0.02,0\", \"from\": s, \"to\": s, \"within\": m}].", json!({"path": path, "figure": figure, "clip": {"type": "string"}, "bones": {"type": "array", "items": {"type": "string"}}, "times": numbers, "contacts": {"type": "array", "items": {"type": "object"}}, "tree": {"type": "boolean", "description": "Every bone, when there are more than 90"}}), &["path"]),
+        tool("art_film", "A strip of a clip's frames at one scale with the floor drawn, a row a view, so a move can be judged. paint: materials, weights or bones. trails: bones whose path is drawn. follow keeps a travelling body in the middle. rest=true or no clip: the figure standing.", json!({"path": path, "figure": figure, "clip": {"type": "string"}, "frames": {"type": "integer"}, "times": numbers, "between": numbers, "views": {"type": "array", "items": {"type": "string"}, "description": "front, side, top, back, solid, or degrees"}, "paint": {"type": "string"}, "trails": {"type": "array", "items": {"type": "string"}}, "follow": {"type": "boolean"}, "rest": {"type": "boolean"}, "size": {"type": "integer", "description": "Pixels of one picture, 260"}}), &["path"]),
+        tool("art_convert", "Writes a .glb, an .fbx or a recipe's figure as a .glb with its bones, weights, clips and face shapes. turn: degrees round Z; scale; clips: only these.", json!({"path": path, "out": {"type": "string"}, "figure": figure, "turn": {"type": "number"}, "scale": {"type": "number"}, "clips": {"type": "array", "items": {"type": "string"}}}), &["path", "out"]),
     ]
 }
 
@@ -78,7 +84,7 @@ pub fn serve(root: PathBuf) -> std::io::Result<()> {
                             }
                         };
                         let mut content = vec![json!({"type": "text", "text": answer.to_string()})];
-                        if name == "art_view" && answer["ok"] == true {
+                        if matches!(name, "art_view" | "art_film") && answer["ok"] == true {
                             if let Some(p) = answer["path"].as_str() {
                                 if let Ok(bytes) = std::fs::read(PathBuf::from(&root).join(p)) {
                                     content.push(json!({"type": "image", "mimeType": "image/png", "data": crate::service::base64_lite::encode(&bytes)}));
