@@ -51,6 +51,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time", "process", "signal", "fs"] }
 rusqlite = { version = "0.40", features = ["bundled", "backup"] }
 sha2 = "0.11"
+# Only to compare with the MD5 an Unreal asset keeps of its source file.
+md-5 = "0.11"
 jiff = { version = "0.2", features = ["serde"] }
 directories = "6"
 clap = { version = "4", features = ["derive", "env"] }

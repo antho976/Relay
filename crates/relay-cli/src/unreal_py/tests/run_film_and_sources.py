@@ -92,8 +92,9 @@ with tempfile.TemporaryDirectory() as root:
     with contextlib.redirect_stdout(out):
         exec(compile(code, "asset_audit.py", "exec"), {})
     said = json.loads([l for l in out.getvalue().splitlines() if l.startswith("RELAY_JSON:")][-1][len("RELAY_JSON:"):])
-    check(sorted(f["asset"].rsplit("/", 1)[1] for f in said["findings"]) == ["edited", "newer_no_digest"], "the changed sources: %s" % said["findings"])
-    check(said["counts"] == {"sources_compared": 5, "sources_not_here": 1, "sources_changed": 2}, "the counts: %s" % said["counts"])
+    check(sorted(f["asset"].rsplit("/", 1)[1] for f in said["findings"]) == ["edited", "newer_no_digest", "older_no_digest"], "the changed sources: %s" % said["findings"])
+    check([f["asset"] for f in said["findings"] if "old version" in f["problem"]] == ["/Game/Art/older_no_digest"], "an older source is not to be imported: %s" % said["findings"])
+    check(said["counts"] == {"sources_compared": 5, "sources_not_here": 1, "sources_changed": 2, "sources_older": 1}, "the counts: %s" % said["counts"])
 
 # ---- the plugin's dodge calculator
 sys.path.insert(0, os.path.join(SRC, "../../../../plugins/unreal-engine/skills/unreal-gameplay/scripts"))

@@ -25,6 +25,8 @@ Each tool's own description says what it takes. This page is what they don't say
 | The editor has not answered within N s | It is still at it. Don't send it again: `ue_editor status` until it answers, then look at what was done |
 | The run was cut short in a test | That test crashed. Those before it count, those after it never ran |
 | `pawn`: none | The game runs with no body for the player: no PlayerStart, or something in its place. Nothing you press will do anything |
+| `assets_old` | The game shows these as they were before their source changed. Import them again, unless somebody else is at them |
+| `sources_old`, or `import_problems` with an old version | The source here is older than what the asset was made from. Don't import it: get the newer file from the checkout that made it |
 | Quit refused, a package can't be saved | Save it by name, or ask. `force: true` loses the work |
 
 ## Which tool

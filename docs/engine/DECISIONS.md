@@ -1273,3 +1273,10 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   reflected types, a file never compiled alone, the precompiled header) goes to the build tool. The six tools an Unreal chat starts
   with come whole with it, in place of a look-up first. Measured with stand-ins in
   `docs/perf/UNREAL-2026-12-21.md`; not yet with the real engine.
+- **D185 An asset's own record of its source decides whether it is current, and which way it is not.** Sources of an
+  Unreal game are too big for git and stay in the checkout that made them, so the game showed old assets, and an import from
+  an old folder put old versions back, both without a word. Every imported asset keeps its source's name, time and
+  MD5 in its header, so files alone answer it in 15 ms: a source that is newer is named with every film, playtest and
+  launch, one that is older with `ue_project_info`, as something not to import. A script that imports is not
+  refused: it waits for files still being written, and its answer says what went back or was read half. Scripts that go
+  around Relay can ask `relay unreal-sources <folder>` first.
