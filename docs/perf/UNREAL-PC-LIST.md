@@ -9,7 +9,7 @@ set W $G/.relay/worktrees/ue-try
 set R ~/path/to/relay            # until the five pull requests are merged, their last branch holds them all:
 git -C $R fetch origin; git -C $R worktree add $R/../relay-unreal origin/claude/unreal-design-ui
 cd $R/../relay-unreal; cargo build --release -p relay-cli
-fish_add_path --path --move $PWD/target/release; relay unreal-view --help
+fish_add_path --path --move $PWD/target/release; relay unreal-sources --help
 ```
 
 Sections 1 to 4 need no window of Relay's: a Claude Code session on the PC can run them, with the tools as an MCP
@@ -50,6 +50,7 @@ In a chat of the game's project (main checkout), or in Claude Code there. One sm
 7. **A mistake costs nothing:** take a `;` out, both ways. Each names the line, and the editor is still there.
 8. **UnrealBuildTool's own start,** to see what is left to save: `cd $G; time bash ~/Applications/UE_5.9.0/Engine/Build/BatchFiles/Linux/Build.sh GameTestEditor Linux Development -Project=$G/GameTest.uproject`
    with nothing to do, and once more with `-NoUBA`.
+9. Take your own lines out of `GTEnemy.cpp` again and look at `git -C $G diff`: it is as it was before.
 
 ## 3. Assets and their sources (D185)
 
