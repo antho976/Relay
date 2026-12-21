@@ -33,6 +33,27 @@ pub(crate) fn y_up(p: V3) -> V3 {
     [p[0], p[2], -p[1]]
 }
 
+/// A tangent as glTF wants it: of unit length. Where a triangle's UVs have
+/// no area there is no tangent to find; any direction across the normal is then as good, and the
+/// file stays valid (a validator refuses a tangent of length 0).
+pub(crate) fn tangent(t: V3, n: V3) -> V3 {
+    let len = |v: V3| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    // One that was found is kept to the bit: the normal map was baked against it.
+    let l = len(t);
+    if (l - 1.).abs() < 1e-3 {
+        return t;
+    }
+    if l > 1e-6 && l.is_finite() {
+        return t.map(|x| x / l);
+    }
+    // The axis least like the normal, made square to it.
+    let a = if n[0].abs() < 0.9 { [1., 0., 0.] } else { [0., 1., 0.] };
+    let d = a[0] * n[0] + a[1] * n[1] + a[2] * n[2];
+    let v = [a[0] - n[0] * d, a[1] - n[1] * d, a[2] - n[2] * d];
+    let l = len(v).max(1e-12);
+    v.map(|x| x / l)
+}
+
 pub(crate) struct Buf {
     pub bin: Vec<u8>,
     pub views: Vec<Value>,
@@ -156,7 +177,7 @@ fn write(f: &Finished, preview: Option<Overlay>) -> Vec<u8> {
                 [(p[0] * 255.) as u8, (p[1] * 255.) as u8, (p[2] * 255.) as u8, 255]
             }
         };
-        let (t, u2) = (tangents.map_or([0.; 4], |(t, w)| { let t = y_up(t[c]); [t[0], t[1], t[2], w[c]] }), second.map_or([0.; 2], |u| u[c]));
+        let (t, u2) = (tangents.map_or([0.; 4], |(t, w)| { let t = y_up(tangent(t[c], n)); [t[0], t[1], t[2], if w[c] < 0. { -1. } else { 1. }] }), second.map_or([0.; 2], |u| u[c]));
         let key = (v, n.map(f32::to_bits), uv.map(f32::to_bits), color, [t[0], t[1], t[2], t[3], u2[0], u2[1]].map(f32::to_bits));
         let mut id = head[v as usize];
         while id != u32::MAX && made[id as usize] != key {
@@ -282,14 +303,15 @@ pub fn read_glb(bytes: &[u8]) -> Result<Mesh, String> {
 pub fn for_godot(glb: &[u8], loops: &[&str]) -> Vec<u8> {
     let word = |at: usize| glb.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
     let Some((n, mut doc)) = word(12).and_then(|n| Some((n, serde_json::from_slice::<Value>(glb.get(20..20 + n)?).ok()?))) else { return glb.to_vec() };
+    // `get_mut`, not indexing: indexing a missing key writes `null` there, which glTF refuses.
     for kind in ["nodes", "meshes"] {
-        for x in doc[kind].as_array_mut().into_iter().flatten() {
+        for x in doc.get_mut(kind).and_then(Value::as_array_mut).into_iter().flatten() {
             if let Some(hull) = x["name"].as_str().and_then(|n| n.strip_prefix("UCX_")).map(|n| format!("{n}-convcolonly")) {
                 x["name"] = json!(hull);
             }
         }
     }
-    for a in doc["animations"].as_array_mut().into_iter().flatten() {
+    for a in doc.get_mut("animations").and_then(Value::as_array_mut).into_iter().flatten() {
         if let Some(name) = a["name"].as_str().filter(|n| loops.contains(n)).map(|n| format!("{n}-loop")) {
             a["name"] = json!(name);
         }

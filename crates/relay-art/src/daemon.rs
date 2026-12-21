@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -21,6 +21,22 @@ pub fn socket_path() -> PathBuf {
         Some(d) => PathBuf::from(d).join("relay-art.sock"),
         None => std::env::temp_dir().join(format!("relay-art-{}.sock", std::env::var("USER").unwrap_or_else(|_| "user".into()))),
     }
+}
+
+/// Set once the program file this daemon was started from has been replaced (a new build was
+/// installed over it): the daemon then stops as soon as no call is running, and the next call
+/// starts the new program. Without it, agents would keep the old engine for as long as they work.
+static STALE: AtomicBool = AtomicBool::new(false);
+
+pub fn stale() -> bool {
+    STALE.load(Ordering::Relaxed)
+}
+
+/// What identifies the program file on disk: its inode, size and time written.
+fn program_stamp(path: &std::path::Path) -> Option<(u64, u64, Option<std::time::SystemTime>)> {
+    use std::os::unix::fs::MetadataExt;
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.ino(), m.len(), m.modified().ok()))
 }
 
 pub struct Options {
@@ -54,16 +70,29 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
     }
     let disk = if opts.disk_cache { crate::cache::Cache::default_disk() } else { None };
     disk.iter().for_each(|d| crate::cloth::keep_in(d.clone()));
+    // The disk folder kept under its cap: now, and every ten minutes while serving.
+    if let Some(d) = disk.clone() {
+        std::thread::spawn(move || loop {
+            crate::cache::trim_disk(&d, crate::cache::disk_cap());
+            std::thread::sleep(Duration::from_secs(600));
+        });
+    }
     let service = Arc::new(Service::new(crate::engine::Engine::new(crate::cache::Cache::new(opts.cache_bytes, disk))));
     let started = Instant::now();
     let last = Arc::new(AtomicU64::new(0));
     let busy = Arc::new(AtomicUsize::new(0));
     {
         let (last, busy, socket, idle) = (last.clone(), busy.clone(), opts.socket.clone(), opts.idle);
+        // The program as it was when this daemon started, to see it replaced.
+        let program = std::env::current_exe().ok().map(|p| p.to_string_lossy().trim_end_matches(" (deleted)").to_string()).map(PathBuf::from);
+        let stamp = program.as_deref().and_then(program_stamp);
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_secs(2).min(idle));
+            if stamp.is_some() && program.as_deref().and_then(program_stamp) != stamp {
+                STALE.store(true, Ordering::Relaxed);
+            }
             let quiet = started.elapsed().as_secs().saturating_sub(last.load(Ordering::Relaxed));
-            if busy.load(Ordering::Relaxed) == 0 && quiet >= idle.as_secs() {
+            if busy.load(Ordering::Relaxed) == 0 && (quiet >= idle.as_secs() || stale()) {
                 let _ = std::fs::remove_file(&socket);
                 std::process::exit(0);
             }

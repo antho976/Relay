@@ -14,14 +14,14 @@ relay-solid, the drawing the v5 window already uses.
 | Figures | `star_figure.rs`, `rig/` | Bodies on bones: `skeleton.rs` (templates), `grow.rs` (one skin over muscles), `wear.rs` (clothes cut from the skin), `human/` (people ready made: `body.rs`, `head.rs`, `hair.rs`, `field.rs` and `skin.rs` for the mesh, `hang.rs` for the weights), `helpers.rs` (twist and half bones), `make.rs` (weights, things held, face shapes), `act.rs` and `feet.rs` (clips), `moved.rs` (a clip on another body), `check.rs` and `motion.rs` (what is wrong), `film.rs` (strips), `glb.rs`, `fbx.rs` |
 | Cloth | `star_cloth.rs`, `cloth/` | `pattern.rs` (cloth cut and laid), `wear.rs` (garments round a body), `solve.rs` (the solver), `hit.rs` (what it lies on), `mod.rs` (one fall and its report, kept by content; thickness, hems, UVs, piping) |
 | Finishing | `finish.rs`, `hull.rs` | `done()`: weld 1e-6, sharp edges, weighted normals (weight 60, keep sharp), AO from kit.py's 14 rays on all cores with no vertex cap, one linear colour (R wear, G dirt, B part), UCX_ hulls thinned at 4.5% or hull() boxes |
-| Cache | `cache.rs`, `engine.rs` | BLAKE3 keys per part and per asset from what they are made of (not their line); memory LRU under a byte cap; finished `.glb` on disk in `~/.cache/relay-art` |
+| Cache | `cache.rs`, `engine.rs` | BLAKE3 keys per part and per asset from what they are made of (not their line); memory LRU under a byte cap; on disk in `~/.cache/relay-art` only what is read back (cloth), within `RELAY_ART_DISK_MB` (2 GB) |
 | glTF | `gltf.rs` | `.glb` for UE5: a primitive per material slot, COLOR_0 linear, UCX_ siblings, Y up; same recipe, same bytes. `import` reads any `.glb` for the checks |
 | Checks | `check.rs` | Rules per asset class from the worktree's `art.toml` |
 | Queries | `query.rs` | bbox, clearance and contact, section, ray, at (with the recipe line), layout faults |
 | Textures | `tex/`, `star_tex.rs` | `texture()` and `tex.*`: UVs, baking, painting by code, repeating tiles, their checks and pictures (see Textures) |
 | Pictures | `view.rs` | A 2x2 sheet (front, side, top, three-quarter) coloured by material, wear, dirt or part; before/after compare |
 | Renders | `render/` | Finished pictures: a CPU path tracer over relay-mesh's BVH, its cleaning filter, tone curves, sprite sheets (see Renders) |
-| Daemon | `daemon.rs`, `service.rs` | One per user at `$XDG_RUNTIME_DIR/relay-art.sock`, JSON lines; started by the first call, gone after 10 idle minutes; every path confined to the request's worktree |
+| Daemon | `daemon.rs`, `service.rs` | One per user at `$XDG_RUNTIME_DIR/relay-art.sock`, JSON lines; started by the first call, gone after 10 idle minutes or once a new build is installed over it; every path confined to the request's worktree, and in a Relay session to its write roots |
 | Faces | `main.rs`, `mcp.rs`, `plugins/art` | `relay-art <call>` and `relay art <call>`; `relay art-mcp` (the Art plugin's MCP server) with art_spec, art_build, art_check, art_query, art_where, art_view, art_diff, art_export, art_rig, art_film, art_convert, art_render |
 
 relay-art is its own Cargo workspace: Starlark turns on serde_json's `arbitrary_precision`, which
@@ -51,6 +51,23 @@ example a test builds. What follows is how they work and what to expect of them.
 
 `--local` runs a call in the CLI's own process instead of the daemon; `--pretty` spreads the JSON
 out. Recipes go in git; `.relay-art/` (pictures) and exported files do not.
+
+What keeps a call safe to make:
+
+- **Names.** An asset, figure or tile the recipe does not have is an error that lists those it has;
+  it never answers ok with nothing built.
+- **Exports.** `manifest.json` lists everything the folder holds from that recipe: exporting some
+  assets updates their entries and keeps the rest, and a whole export removes the files of assets
+  the recipe no longer makes (named in `removed`).
+- **Limits.** A recipe stops after 50 million statements or 60 s (`RELAY_ART_EVAL_STEPS`,
+  `RELAY_ART_EVAL_SECS`), with the line it was on. A fault inside a call is answered as an error
+  that says so, and the daemon goes on. A picture over 2,048 px a side goes to the agent as a smaller
+  copy; `art_film` draws its frames smaller rather than make a strip over 8 million pixels.
+- **Versions.** `ping` answers the build's `version` and `engine`. A daemon whose program file is
+  replaced (a new `cargo install`) stops once no call is running, and the next call starts the new one.
+- **Write roots.** `relay art` and `relay art-mcp` pass a Relay session's write roots
+  (`RELAY_ART_WRITE_ROOTS`); a call on a worktree outside them is refused, as the Blender plugin's
+  sandbox refuses writes there.
 
 Threads: a request uses every thread the machine has, unless `RELAY_ART_THREADS` asks for fewer
 (`set -x RELAY_ART_THREADS 4`), or the process's cgroup has a CPU quota. The daemon is started by

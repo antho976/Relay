@@ -90,3 +90,82 @@ fn mcp_lists_its_tools_and_maps_calls() {
     assert_eq!((r["op"].as_str(), r["root"].as_str()), (Some("query"), Some("/w")));
     assert!(relay_art::mcp::request("blender_render", &json!({}), "/w").is_none());
 }
+
+#[test]
+fn a_name_the_recipe_does_not_have_is_an_error() {
+    let root = worktree("names");
+    let s = Service::new(Default::default());
+    let a = call(&s, &root, json!({"op": "build", "recipe": "art/home.star", "assets": ["SM_Tapp"]}));
+    assert_eq!(a["ok"], false, "{a}");
+    let message = a["error"]["message"].as_str().unwrap();
+    assert!(message.contains("SM_Tapp") && message.contains("SM_Tap,"), "{message}");
+    let a = call(&s, &root, json!({"op": "export", "recipe": "art/home.star", "dir": "out", "assets": ["SM_Tapp"]}));
+    assert_eq!(a["ok"], false, "{a}");
+    assert!(!root.join("out/manifest.json").exists());
+}
+
+#[test]
+fn a_partial_export_keeps_the_manifest_whole_and_a_full_one_removes_what_it_no_longer_makes() {
+    let root = worktree("manifest");
+    let s = Service::new(Default::default());
+    let count = |root: &std::path::Path| serde_json::from_slice::<Value>(&std::fs::read(root.join("out/manifest.json")).unwrap()).unwrap()["assets"].as_array().unwrap().len();
+    assert_eq!(call(&s, &root, json!({"op": "export", "recipe": "art/home.star", "dir": "out"}))["ok"], true);
+    assert_eq!(count(&root), 22);
+    let a = call(&s, &root, json!({"op": "export", "recipe": "art/home.star", "dir": "out", "assets": ["SM_Tap"]}));
+    assert_eq!(a["ok"], true, "{a}");
+    assert_eq!(count(&root), 22, "the other 21 are still there and still listed");
+    // An asset renamed: its old file goes with the next whole export, and nothing else does.
+    let src = std::fs::read_to_string(root.join("art/home.star")).unwrap();
+    std::fs::write(root.join("art/home.star"), src.replace("\"SM_KShelf\"", "\"SM_KShelfWide\"")).unwrap();
+    let a = call(&s, &root, json!({"op": "export", "recipe": "art/home.star", "dir": "out"}));
+    assert_eq!(a["removed"], json!(["SM_KShelf.glb"]), "{a}");
+    assert!(!root.join("out/SM_KShelf.glb").exists() && root.join("out/SM_KShelfWide.glb").exists());
+    assert_eq!(count(&root), 22);
+    let left: Vec<_> = std::fs::read_dir(root.join("out")).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".tmp")).collect();
+    assert!(left.is_empty());
+}
+
+#[test]
+fn a_recipe_that_never_ends_is_stopped() {
+    let root = worktree("loop");
+    std::fs::write(root.join("art/loop.star"), "x = 0\nfor i in range(1000000000):\n    x = i\n").unwrap();
+    let s = Service::new(Default::default());
+    let a = call(&s, &root, json!({"op": "build", "recipe": "art/loop.star"}));
+    assert_eq!(a["ok"], false, "{a}");
+    assert_eq!(a["error"]["at"]["line"], 3, "{a}");
+    assert!(a["error"]["message"].as_str().unwrap().contains("never ends"), "{a}");
+}
+
+#[test]
+fn ping_says_which_build_answers() {
+    let a = Service::new(Default::default()).handle(&json!({"op": "ping"}));
+    assert_eq!(a["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(a["engine"], relay_art::cache::ENGINE_VERSION);
+    assert_eq!(a["stale"], false);
+}
+
+#[test]
+fn a_long_strip_is_drawn_smaller_rather_than_too_large() {
+    let root = worktree("film");
+    std::fs::write(root.join("art/guy.star"), "f = Figure('SK_A')\nf.human(tris=6000)\nf.clip('Walk', loop=True).walk(1.3)\n").unwrap();
+    let s = Service::new(Default::default());
+    let a = call(&s, &root, json!({"op": "film", "path": "art/guy.star", "clip": "Walk", "frames": 32, "size": 1024, "views": ["front", "side", "top", "back"]}));
+    assert_eq!(a["ok"], true, "{a}");
+    let (w, h) = (a["width"].as_u64().unwrap(), a["height"].as_u64().unwrap());
+    assert!(w * h <= 8_500_000 && w.max(h) <= 8000, "{w} x {h}");
+    assert!(a["size"].as_u64().unwrap() < 1024 && a["note"].is_string(), "{a}");
+    let a = call(&s, &root, json!({"op": "film", "path": "art/guy.star", "clip": "Walk", "views": ["front", "side", "top", "back", "solid", "90", "45"]}));
+    assert_eq!(a["ok"], false, "{a}");
+}
+
+#[test]
+fn a_worktree_outside_the_sessions_write_roots_is_refused() {
+    let root = worktree("roots");
+    let other = worktree("roots-other");
+    let s = Service::new(Default::default());
+    let a = call(&s, &root, json!({"op": "export", "recipe": "art/home.star", "dir": "out", "write_roots": [other.to_string_lossy()]}));
+    assert_eq!(a["ok"], false, "{a}");
+    assert!(!root.join("out").exists());
+    let a = call(&s, &root, json!({"op": "build", "recipe": "art/home.star", "assets": ["SM_Tap"], "write_roots": [root.parent().unwrap().to_string_lossy()]}));
+    assert_eq!(a["ok"], true, "{a}");
+}

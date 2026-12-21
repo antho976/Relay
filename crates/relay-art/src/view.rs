@@ -159,7 +159,71 @@ pub fn png(s: &Sheet) -> Vec<u8> {
     out
 }
 
+/// The longest side of a picture an MCP answer carries: a model refuses images much larger, and one
+/// of this size already costs about 5,600 tokens.
+pub const MCP_SIDE: u32 = 2048;
+
+/// A PNG scaled down by averaging until neither side is over `side`, with its new size; None when
+/// it already fits or is not a PNG this can read.
+pub fn fit(bytes: &[u8], side: u32) -> Option<(Vec<u8>, u32, u32)> {
+    let mut d = png::Decoder::new(std::io::Cursor::new(bytes));
+    d.set_transformations(png::Transformations::normalize_to_color8());
+    let mut r = d.read_info().ok()?;
+    let (w, h) = (r.info().width, r.info().height);
+    if w <= side && h <= side {
+        return None;
+    }
+    let mut buf = vec![0; r.output_buffer_size()?];
+    let info = r.next_frame(&mut buf).ok()?;
+    let buf = &buf[..info.buffer_size()];
+    let rgba: Vec<u8> = match info.color_type {
+        png::ColorType::Rgba => buf.to_vec(),
+        png::ColorType::Rgb => buf.as_chunks::<3>().0.iter().flat_map(|c| [c[0], c[1], c[2], 255]).collect(),
+        png::ColorType::GrayscaleAlpha => buf.as_chunks::<2>().0.iter().flat_map(|c| [c[0], c[0], c[0], c[1]]).collect(),
+        _ => buf.iter().flat_map(|g| [*g, *g, *g, 255]).collect(),
+    };
+    let k = (w.max(h) as f64 / side as f64).max(1.);
+    let (nw, nh) = (((w as f64 / k).round() as u32).max(1), ((h as f64 / k).round() as u32).max(1));
+    let mut out = vec![0u8; (nw * nh * 4) as usize];
+    for y in 0..nh {
+        let (y0, y1) = ((y as u64 * h as u64 / nh as u64) as u32, (((y + 1) as u64 * h as u64).div_ceil(nh as u64) as u32).min(h));
+        for x in 0..nw {
+            let (x0, x1) = ((x as u64 * w as u64 / nw as u64) as u32, (((x + 1) as u64 * w as u64).div_ceil(nw as u64) as u32).min(w));
+            let mut sum = [0u64; 4];
+            for yy in y0..y1 {
+                for xx in x0..x1 {
+                    let i = ((yy * w + xx) * 4) as usize;
+                    (0..4).for_each(|c| sum[c] += rgba[i + c] as u64);
+                }
+            }
+            let n = ((y1 - y0) * (x1 - x0)).max(1) as u64;
+            let o = ((y * nw + x) * 4) as usize;
+            (0..4).for_each(|c| out[o + c] = (sum[c] / n) as u8);
+        }
+    }
+    Some((png(&Sheet { width: nw, height: nh, rgba: out, panes: Vec::new() }), nw, nh))
+}
+
 /// Claude's price of a picture, in tokens: about one per 750 pixels.
 pub fn tokens(s: &Sheet) -> u32 {
     (s.width * s.height).div_ceil(750)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_too_large_for_a_model_is_scaled_to_fit() {
+        let (w, h) = (300u32, 5000u32);
+        let rgba: Vec<u8> = (0..w * h).flat_map(|i| [(i % 256) as u8, 128, 255, 255]).collect();
+        let big = png(&Sheet { width: w, height: h, rgba, panes: Vec::new() });
+        let (small, sw, sh) = fit(&big, 2048).expect("scaled");
+        assert_eq!((sw, sh), (123, 2048));
+        let d = png::Decoder::new(std::io::Cursor::new(&small));
+        let r = d.read_info().unwrap();
+        assert_eq!((r.info().width, r.info().height), (123, 2048));
+        let fine = png(&Sheet { width: 64, height: 64, rgba: vec![9; 64 * 64 * 4], panes: Vec::new() });
+        assert!(fit(&fine, 2048).is_none(), "one that fits is sent as it is");
+    }
 }

@@ -43,6 +43,10 @@ pub fn request(name: &str, args: &Value, root: &str) -> Option<Value> {
     }
     req["op"] = json!(op);
     req["root"] = json!(root);
+    let roots = crate::service::write_roots_from_env();
+    if !roots.is_empty() {
+        req["write_roots"] = json!(roots);
+    }
     Some(req)
 }
 
@@ -88,6 +92,14 @@ pub fn serve(root: PathBuf) -> std::io::Result<()> {
                         if matches!(name, "art_view" | "art_film" | "art_render") && answer["ok"] == true {
                             if let Some(p) = answer["preview"].as_str().or(answer["path"].as_str()) {
                                 if let Ok(bytes) = std::fs::read(PathBuf::from(&root).join(p)) {
+                                    // A picture larger than a model takes goes as a smaller copy; the file keeps every pixel.
+                                    let bytes = match crate::view::fit(&bytes, crate::view::MCP_SIDE) {
+                                        Some((small, w, h)) => {
+                                            content.push(json!({"type": "text", "text": format!("The picture is shown here at {w} x {h}; {p} has it at full size.")}));
+                                            small
+                                        }
+                                        None => bytes,
+                                    };
                                     content.push(json!({"type": "image", "mimeType": "image/png", "data": crate::service::base64_lite::encode(&bytes)}));
                                 }
                             }
