@@ -7,7 +7,7 @@ see; anything else is a finding for the thread that made it.
 set G ~/path/to/game-test        # the main checkout
 set W $G/.relay/worktrees/ue-try
 set R ~/path/to/relay            # until the pull requests are merged, their last branch holds them all:
-git -C $R fetch origin; git -C $R worktree add $R/../relay-unreal origin/claude/unreal-motion-compare
+git -C $R fetch origin; git -C $R worktree add $R/../relay-unreal origin/claude/unreal-animation-story-nbwa0b
 cd $R/../relay-unreal; cargo build --release -p relay-cli
 fish_add_path --path --move $PWD/target/release; relay unreal-sources --help
 ```
@@ -89,24 +89,61 @@ In a chat of the game's project with Relay's Design tab.
 
 ## 6. What a film says is wrong (D187)
 
-In a chat of the game's project, or Claude Code there. Film the dinner, as the project's film script starts it, with `ue_film`, about 20 s of it.
+Sections 6 and 7 need no window, no person playing, and none of the game's own checkouts: they run in a throwaway clone with the
+game's `dev` branch. Use the one of sections 1 to 3 if it is still there, with their changes taken out (`git -C $G status` is clean).
 
-1. **It films as before:** `film.mp4` plays with sound, and `notes` holds nothing about hands, things or a failed look.
-2. **The findings are true:** take the first five lines. Open the film at each one's second: the thing is there, on the part it names, and the way out is
-   right. A false one is worth more than a true one: send its line and the frame.
-3. **Nothing big is missed:** watch the film once. What you see and it does not say is a finding for this list.
-4. **Resting hands:** the project's own `seen.py` over the same seconds (`gt.PoseLog=1`) gives nearly the same height of the wrist over the table.
-5. **What the look costs:** `python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(d['looked_s'], len(d['camera']))" <folder>/joints.json`:
-   seconds spent looking and frames. Over 10 ms a frame is too much.
-6. **Faces:** `people` says `face curves` for the three. None means that `get_all_curve_names` is another name in 5.9.
-7. **A hand that nothing is near** is skipped: film once with `NEAR = 60.0` in `film_record.py`. The same `clip` lines come.
+```fish
+set G ~/relay-pctest/game-test
+git clone --branch dev (git -C ~/dev3/game-test remote get-url origin) $G      # 3 GB of assets with it
+cd $G; bash Tools/build.sh          # Result: Succeeded, about 30 s
+python3 -c "import numpy"           # step 4 needs it; without it, leave step 4 out
+```
+
+Every call below is a call of the `relay unreal-mcp` tools from `$G`. The dinner starts by itself about a second into the game:
+
+`ue_film {"name": "dinner", "from_s": 3, "to_s": 23, "extra_args": ["-dpcvars=gt.Scene=3,gt.Film=1,gt.PoseLog=1"]}`
+
+The first film may take minutes while Unreal prepares its shaders. It writes `$G/Saved/Relay/Film/dinner/`.
+
+1. **It films:** `film.mp4` is 20 s long with sound (`ffprobe -v error -show_entries stream=codec_type,duration $G/Saved/Relay/Film/dinner/film.mp4`),
+   `notes` holds nothing about hands, things or a failed look, and `people` names `Mara` and `Lily`, not `GTPerson_…`.
+2. **The findings are true:** take the first five lines. Each gives a second of the game; the film begins at 3, so for one at 7.4 s
+   `ffmpeg -v error -ss 4.4 -i $G/Saved/Relay/Film/dinner/film.mp4 -frames:v 1 /tmp/f.png`, and look: the thing is there, on the part it names, and the way
+   out is right. A false one is worth more than a true one: send its line and the frame.
+3. **Nothing big is missed:** a picture every half second, in one:
+   `ffmpeg -v error -i $G/Saved/Relay/Film/dinner/film.mp4 -vf "fps=2,scale=480:-1,tile=5x8" -frames:v 1 /tmp/sheet.png`. What you see there and it does not say is a
+   finding for this list. How it moves is for antho's eye: keep `film.mp4`.
+4. **Resting hands:** the same run wrote `$G/Saved/poses.csv`, and `python3 $G/Art/Animation/seen.py $G/Saved/poses.csv --from 3 --to 23` says how high each waiting
+   wrist lies over the table. The film's own heights: `python3 -c "import json,sys,statistics as t; [print(n,b,round(t.median(x[0] for x in g if x),1)) for n,p in json.load(open(sys.argv[1]))['people'].items() for b,g in p['gap'].items() if b.startswith('hand') and any(g)]" $G/Saved/Relay/Film/dinner/joints.json`.
+   The two are within about 1 cm for a hand that waits most of the time.
+5. **What the look costs:** `python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(1000*d['looked_s']/len(d['camera']), 'ms a frame')" $G/Saved/Relay/Film/dinner/joints.json`.
+   Over 10 is too much.
+6. **Faces:** `people` says `face curves` for all three. None means that `get_all_curve_names` is another name in 5.9.
+7. **A hand that nothing is near** is skipped, and skipping loses nothing: the same film with a wider look, no rebuild. The server reads
+   `RELAY_FILM_NEAR` when it starts, so start it anew with `env RELAY_FILM_NEAR=60 relay unreal-mcp` and film as `"name": "dinner-near"`. The same `clip` lines come.
 
 ## 7. Two versions, faces, and every clip (D188)
 
-1. **The same film twice:** film the same 10 s two times with no change, then `ue_anim {"films": ["a", "b"]}`. It should say `nothing by more than 0.5 cm`. If it lists people,
-   the game is not the same twice: send the lines, they say how much noise a comparison must allow.
-2. **A change is found:** lower one hand by 3 cm in the game, film again, compare. That hand is the first line, with about 3 cm.
-3. **The picture is right:** add `"person": "Mara", "part": "face"`: both faces whole, in the middle, at the same second.
-4. **Faces:** `ue_anim {"films": ["a"], "faces": true}` has a line for each spoken line, at the seconds it is heard. The `face` findings of the film are true to your eye.
-5. **Every clip:** `time` a first `ue_anim {"clips": "/Game/Characters"}`: note clips and seconds. A second call says `posed_now: 0`. Import one clip again with a
-   small change: only that one is listed.
+In the clone of section 6, with its game built. Films `a`, `b` and `c` are this call with another `name`:
+
+`ue_film {"name": "a", "from_s": 3, "to_s": 13, "extra_args": ["-dpcvars=gt.Scene=3,gt.Film=1"]}`
+
+1. **The same film twice:** `a`, then `b`, nothing changed between. `ue_anim {"films": ["a", "b"]}` says `nothing by more than 0.5 cm`. If it lists people, the
+   game is not the same twice: send the lines, they say how much noise a comparison must allow.
+2. **A change of known size is found:** lift Mara by 3 cm, build, film `c`, compare.
+
+   ```fish
+   sed -i 's/{ Person(EGTWho::Mara), 0.0 }/{ Person(EGTWho::Mara), 3.0 }/' $G/Source/GameTest/GTScene.cpp; git -C $G diff --stat      # 1 file, 1 line
+   ```
+   `ue_build` with nothing else says `compiled` is not 0 (if it is 0, the file was saved within a second of the last build: `touch` it and build again). Then
+   `ue_anim {"films": ["a", "c"]}`: the first line is `Mara, the whole person: 3.0 cm`, nobody else is listed beyond step 1's noise, and her hands that lay on the table are among the new findings.
+3. **The picture is right:** the same with `"person": "Mara", "part": "face"`. It names a picture: `a` left, `c` right, both faces whole, in the middle, at the same second.
+4. **Faces:** `ue_anim {"films": ["a"], "faces": true}` has a line for each spoken line, at the seconds it is heard. For two of the `face` findings look at the frame, as in section 6, step 2.
+5. **Every clip:** `git -C $G checkout -- Source`, `ue_editor launch`, then `ue_anim {"clips": "/Game/Characters"}`: note `clips` and the seconds it took. A second call says `posed_now: 0`.
+   Then one clip as it was some commits ago, and a fresh editor, since the open one keeps the clip it has read:
+
+   ```fish
+   git -C $G checkout b8e571c -- Content/Characters/Mara/Anims/Acts/DinnerTalk.uasset; ls -l $G/Content/Characters/Mara/Anims/Acts/DinnerTalk.uasset    # about 620 kB, not 130 bytes
+   ```
+   `ue_editor quit`, `ue_editor launch` and the same `ue_anim` call: `posed_now: 1`, and `moved` names `DinnerTalk` and nothing else.
+6. **Clean up:** `ue_editor quit`; `git -C $G checkout HEAD -- .`. Keep `$G/Saved/Relay/Film` until antho has seen `dinner/film.mp4`; then the whole of `~/relay-pctest` can go.

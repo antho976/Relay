@@ -108,6 +108,9 @@ class Person(Named):
         s.name, s.x, s.dy, s.good, s.way = name, x, dy, good, 1.0 if x < 0 else -1.0
         s.comp = Body(s); s.items = []
         if name == "Mara": s.items = [StaticMeshComponent("SM_Cup", (4, 4, 5), at=lambda: tuple(a + b for a, b in zip(s.place("hand_l"), (8 * s.way, 0, 3 if good or not 5 <= now() < 5.5 else -6))), socket="cup", parent=s.comp)]
+    # As in a real level: the object is a number, and the name is only its label.
+    def get_name(s): return "BP_Person_C_%d" % ("Elias", "Mara", "Lily").index(s.name)
+    def get_actor_label(s): return s.name
     def get_class(s): return Named("BP_Person_C")
     def get_components_by_class(s, cls): return [s.comp] if cls is SkeletalMeshComponent else s.items if cls is StaticMeshComponent else []
     def get_attached_actors(s, *_): return []
