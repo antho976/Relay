@@ -566,6 +566,11 @@ pub(crate) struct Agent {
     local: Option<local::Local>,
     /// Its temporary folder is over its limit and it was told so (`chat_tmp`).
     tmp_over: AtomicBool,
+    /// What it was handed before it said anything: words it never read, should it leave first.
+    /// Gone with its first line.
+    unheard: Mutex<Option<Vec<String>>>,
+    /// Claude has no conversation of the id it was to resume ([`conversation_gone`]).
+    lost: AtomicBool,
 }
 
 impl Agent {
@@ -763,6 +768,9 @@ pub struct Hub {
     loading: Mutex<HashMap<Id, local::Loading>>,
     /// The chats whose checkout is being made, and what waits for it.
     making: Mutex<HashMap<Id, checkout::Making>>,
+    /// What the person wrote that no agent read, by chat: its checkout could not be made, or its
+    /// agent left as it started. Handed with their next words ([`with_unread`]).
+    unread: Mutex<HashMap<Id, Vec<String>>>,
     /// What each chat took, as far as it was last counted: the number of the last event in it.
     tallies: Mutex<HashMap<Id, (i64, relay_chat::Tally)>>,
     /// The chats of sessions closed while the engine runs ([`forget`]): nothing more is stored
@@ -842,6 +850,7 @@ pub(crate) fn forget(engine: &Engine, id: Id) {
     lock(&engine.chats.aside).retain(|(chat, _), _| *chat != id);
     lock(&engine.chats.passes).remove(&id);
     lock(&engine.chats.tallies).remove(&id);
+    lock(&engine.chats.unread).remove(&id);
     loop {
         match with_db(engine, |db| db.forget(id, SLICE)) {
             Ok(true) => std::thread::sleep(BETWEEN_SLICES),
@@ -852,6 +861,89 @@ pub(crate) fn forget(engine: &Engine, id: Id) {
             }
         }
     }
+}
+
+/// `words` of the person's went to no agent: kept for the next one that starts.
+fn left_unread(engine: &Engine, session_id: Id, words: Vec<String>) {
+    if !words.is_empty() {
+        lock(&engine.chats.unread).entry(session_id).or_default().extend(words);
+    }
+}
+
+/// The person's words with what they wrote before that no agent read, which the chat shows as
+/// said: an agent told only "try again" would not know what.
+fn with_unread(engine: &Engine, session_id: Id, text: &str) -> String {
+    match lock(&engine.chats.unread).remove(&session_id) {
+        Some(words) => format!("[Relay: no agent has read what the person wrote before this:]\n\n{}\n\n[Relay: now they write:]\n\n{text}", words.join("\n\n")),
+        None => text.to_string(),
+    }
+}
+
+/// Whether `said` is Claude's answer to a conversation it no longer has: it deletes its logs after
+/// a while (30 days unless told otherwise), and a start that resumes one of them leaves at once,
+/// every time.
+pub(crate) fn conversation_gone(said: &str) -> bool {
+    said.contains("No conversation found")
+}
+
+/// The most of an old conversation handed to an agent that starts it anew, in characters.
+const RECAP: usize = 12_000;
+
+/// How a conversation Claude no longer has went, for the agent that carries it on: `said` is who
+/// spoke and what, newest first. `None` when nothing was said.
+pub(crate) fn recap(said: impl Iterator<Item = (bool, String)>) -> Option<String> {
+    let (mut turns, mut left) = (Vec::new(), RECAP);
+    for (person, text) in said {
+        let (text, _) = relay_chat::cut(text.trim(), left.min(3000));
+        if text.is_empty() {
+            continue;
+        }
+        left = left.saturating_sub(text.chars().count());
+        turns.push(format!("{}: {text}", if person { "They" } else { "You" }));
+        if left < 200 {
+            break;
+        }
+    }
+    turns.reverse();
+    (!turns.is_empty()).then(|| format!("[Relay: Claude no longer keeps the log of this conversation, so you start it anew. It ended so:]\n\n{}", turns.join("\n\n")))
+}
+
+/// The chat's conversation is gone from Claude's side: the next start is a new one. The words the
+/// agent was handed go to the agent that starts now, after how the chat ended.
+fn start_anew(engine: &Arc<Engine>, agent: &Agent, words: Vec<String>) {
+    let sid = agent.session_id;
+    let forgotten = engine.system_write("chat.lost", Some(agent.req_id), Some(agent.project_id), Some(sid), json!({}), |tx, now| {
+        tx.execute("UPDATE sessions SET provider_ref=NULL,updated_at=?1 WHERE id=?2", params![now, sid]).map_err(crate::engine::internal)?;
+        Ok(((), Vec::new()))
+    });
+    if let Err(e) = forgotten {
+        left_unread(engine, sid, words);
+        tracing::warn!(session = %agent.name, "a conversation Claude no longer has could not be let go: {}", e.message);
+        return;
+    }
+    record(engine, sid, &agent.name, &Event::Note { kind: "anew".into(), text: "Claude no longer has this conversation, so its agent starts anew with how it ended.".into() });
+    let page = with_db(engine, |db| db.page(sid, None, None, GET_BUDGET)).ok();
+    let events: Vec<Event> = page.iter().flat_map(Page::events).filter_map(|kept| serde_json::from_str(kept.body).ok()).collect();
+    let said = events.into_iter().rev()
+        // What waits to be read is handed on in full.
+        .skip_while(|event| !matches!(event, Event::Text { .. } | Event::Done { .. }))
+        .filter_map(|event| match event {
+            Event::User { text, from: Who::Person, .. } => Some((true, text)),
+            Event::Text { parent: None, text } => Some((false, text)),
+            _ => None,
+        });
+    let mut told: Vec<String> = recap(said).into_iter().collect();
+    if !told.is_empty() && !words.is_empty() {
+        told.push("[Relay: now they write:]".into());
+    }
+    if words.is_empty() || agent.local.is_some() {
+        // The person's next words start it.
+        told.extend(words);
+        left_unread(engine, sid, told);
+        return;
+    }
+    told.extend(words);
+    checkout::again(engine, sid, told);
 }
 
 fn agent(engine: &Engine, session_id: Id) -> Option<Arc<Agent>> {
@@ -1183,7 +1275,10 @@ fn copy_new(from: &Path, folder: &std::os::fd::OwnedFd, name: &str) -> std::io::
 /// it ([`keep_pictures`]); the agent reads all of it.
 pub(crate) fn say_with(engine: &Engine, session_id: Id, text: &str, from: Who, also: Option<String>, about: Option<&About>, pictures: Vec<String>) -> Option<(i64, impl FnOnce(Arc<Engine>) + Send + 'static)> {
     let agent = agent(engine, session_id)?;
-    let told = as_told(text, about, &pictures);
+    let mut told = as_told(text, about, &pictures);
+    if from == Who::Person {
+        told = with_unread(engine, session_id, &told);
+    }
     let seq = record(engine, session_id, &agent.name, &Event::User { text: text.to_string(), from, about: about.map(|about| about.label.trim().to_string()), pictures })?;
     let text = told.as_str();
     let (started, rules) = {
@@ -1208,6 +1303,9 @@ pub(crate) fn say_with(engine: &Engine, session_id: Id, text: &str, from: Who, a
     if let Some(also) = also {
         whole.push_str(&format!("\n\n[Relay: {}]", also.trim_end()));
     }
+    if from == Who::Person {
+        hand(&agent, &whole);
+    }
     let line = user_line(&whole);
     Some((seq, move |engine: Arc<Engine>| {
         if started {
@@ -1223,6 +1321,19 @@ pub(crate) fn say_with(engine: &Engine, session_id: Id, text: &str, from: Who, a
             record(&engine, session_id, &agent.name, &Event::Note { kind: "error".into(), text: format!("The agent did not take the message: {e}") });
         }
     }))
+}
+
+/// `words` are on their way to an agent that has said nothing yet: kept until it does.
+fn hand(agent: &Agent, words: &str) {
+    if let Some(unheard) = lock(&agent.unheard).as_mut() {
+        unheard.push(words.to_string());
+    }
+}
+
+/// Hand an agent that has just started what waited for it.
+fn give(agent: &Agent, words: &str) -> std::io::Result<()> {
+    hand(agent, words);
+    write_line(agent, &user_line(words))
 }
 
 /// The projects that have a chat's agent running now.
@@ -1474,6 +1585,7 @@ pub(crate) fn spawn(engine: &Arc<Engine>, session: &Session, spec: crate::pty::S
         serial: engine.chats.serial.fetch_add(1, Ordering::Relaxed) + 1, epoch: spec.epoch, req_id,
         stdin: Mutex::new(Some(lines)), turn: Mutex::default(), closing: Mutex::new(None), gone: AtomicBool::new(false),
         local: local::starting(engine, session.id), tmp_over: AtomicBool::new(false),
+        unheard: Mutex::new(Some(Vec::new())), lost: AtomicBool::new(false),
     });
     // Known to the socket door before it can ask for anything: its MCP server connects at once.
     // The one it takes the place of is shut with the agents let go: its reader holds its own
@@ -1525,6 +1637,10 @@ pub(crate) fn spawn(engine: &Arc<Engine>, session: &Session, spec: crate::pty::S
             }
             let code = child.wait().ok().and_then(|status| status.code());
             agent.gone.store(true, Ordering::SeqCst);
+            // Why it left may still be on its way to be read.
+            if code != Some(0) && lock(&tail).is_empty() {
+                std::thread::sleep(Duration::from_millis(50));
+            }
             if let Some(engine) = weak.upgrade() {
                 ended(&engine, &agent, code, &lock(&tail));
             }
@@ -1636,6 +1752,12 @@ fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, pieces: 
             return;
         }
     }
+    // Its start failed on a conversation that is gone: not a turn's end, and nothing was read.
+    if line["type"] == "result" && line["is_error"] == true && lock(&agent.unheard).is_some() && conversation_gone(&line.to_string()) {
+        agent.lost.store(true, Ordering::SeqCst);
+        return;
+    }
+    lock(&agent.unheard).take();
     if line["type"] == "rate_limit_event" {
         crate::usage::heard_claude(&line["rate_limit_info"]);
     }
@@ -1909,6 +2031,8 @@ fn ended(engine: &Arc<Engine>, agent: &Arc<Agent>, code: Option<i32>, stderr: &s
         (ours, !ours && live.contains_key(&agent.session_id))
     };
     let closing = *lock(&agent.closing);
+    let unheard = lock(&agent.unheard).take();
+    let lost = ours && closing.is_none() && (agent.lost.load(Ordering::SeqCst) || (unheard.is_some() && conversation_gone(stderr)));
     // Another agent took its place (the person wrote again just after a park): the chat, its
     // asks, its log and its session's row are that one's now. Its own asks alone are answered;
     // an end said now would read as the new agent's, and its asks would be answered no.
@@ -1920,7 +2044,7 @@ fn ended(engine: &Arc<Engine>, agent: &Arc<Agent>, code: Option<i32>, stderr: &s
     }
     // An engine that is stopping said so for every chat at once ([`shutdown`]); one that left
     // for another model, or whose start failed, says nothing.
-    if !matches!(closing, Some(RESTART | SWITCH | ABANDONED)) {
+    if !lost && !matches!(closing, Some(RESTART | SWITCH | ABANDONED)) {
         // No agent runs for the chat now: whatever of Claude's it holds waits on nobody.
         unanswered(engine, agent, true);
         let detail = if closing.is_some() { None } else {
@@ -1946,6 +2070,12 @@ fn ended(engine: &Arc<Engine>, agent: &Arc<Agent>, code: Option<i32>, stderr: &s
     // a shutdown wrote the row already. One whose model was unloaded is as one that left.
     if ours && (closing.is_none() || closing == Some(local::UNLOADED)) {
         crate::handlers::session::child_exited(engine, agent.req_id, agent.project_id, agent.session_id, agent.epoch, code);
+    }
+    if lost {
+        start_anew(engine, agent, unheard.unwrap_or_default());
+    } else if ours && closing.is_none() {
+        // It left without a word: what it was handed goes with what the person writes next.
+        left_unread(engine, agent.session_id, unheard.unwrap_or_default());
     }
     if ours {
         emit_changed(engine, agent.session_id);

@@ -77,7 +77,9 @@ claude -p --input-format stream-json --output-format stream-json --verbose
   and tool answer is stored and announced with `thread.message`. Claude's `result` ends the turn.
 - Spawning and writing to the agent happen after the handler returns, never under the store lock.
 - One turn at a time: a message sent while the agent is answering is refused with `thread.busy`.
-  `thread.stop` kills the agent's process group; the next message resumes it.
+  `thread.stop` kills the agent's process group; the next message resumes it. When
+  Claude no longer has the conversation (it deletes its logs after 30 days), the message goes to a new
+  one with how the old one ended (`start_anew`).
 - An agent idle for 15 minutes is closed; at most four run at once, the one used longest ago closing
   first. An agent that exits mid-turn leaves an `error` message saying so, with its last stderr line.
 
