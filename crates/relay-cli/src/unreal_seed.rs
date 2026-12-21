@@ -26,6 +26,9 @@
 //! - No user namespaces (a hardened kernel, not Linux): the build runs at its own path, as before.
 //! - Git in there: this worktree's `.git` names a folder the view hides, so the repository's own is
 //!   mounted beside the build and the view's `.git` names that.
+//! - Two builds at once: the build tool moves its last log aside in the person's own folder before it
+//!   waits for its turn, and the second of two finds it gone and dies. In the view that folder is
+//!   the worktree's own; the wait is still the build tool's, one build at a time for each engine.
 //! - The names in the binary: the library's search paths are relative to where it was linked, so
 //!   Unreal is started with them made absolute ([`library_path`]), and source paths in what the
 //!   tools answer are turned back into this checkout's ([`Place::own_paths`]).
@@ -42,6 +45,8 @@ const BUILD: &str = "Intermediate/Build";
 /// Where the repository's git folder stands in the view, and the `.git` file that says so.
 const GIT: &str = ".relay/unreal-git";
 const GIT_FILE: &str = ".relay/unreal-git-file";
+/// The build tool's folder for its logs, in the view.
+const TOOL: &str = ".relay/unreal-tool";
 /// On every process of a build in a [`View`]: the folder that really is at the path it names.
 const VIEWED: &str = "RELAY_UNREAL_VIEW";
 
@@ -126,11 +131,35 @@ impl Place {
         std::fs::create_dir_all(self.checkout.join(GIT)).ok()?;
         let slot = self.viewed(&self.checkout.join(GIT)).join(self.slot.strip_prefix(&self.common).ok()?);
         std::fs::write(self.checkout.join(GIT_FILE), format!("gitdir: {}\n", slot.display())).ok()?;
-        let view = View::new(self)?;
+        let view = View::new(self, self.tool_folder())?;
         let mut probe = Command::new("true");
         view.enter(&mut probe, None);
         probe.status().is_ok_and(|status| status.success()).then_some(view)
     }
+}
+
+impl Place {
+    /// The folder UnrealBuildTool keeps its logs in, and this worktree's own to stand in its place,
+    /// with what the person set in it.
+    fn tool_folder(&self) -> Option<(PathBuf, PathBuf)> {
+        let theirs = config_folder(&self.primary)?.join("Epic/UnrealBuildTool");
+        let own = self.checkout.join(TOOL);
+        std::fs::create_dir_all(&theirs).ok()?;
+        std::fs::create_dir_all(&own).ok()?;
+        for entry in std::fs::read_dir(&theirs).ok()?.flatten().filter(|entry| entry.path().extension().is_some_and(|ext| ext == "xml")) {
+            let _ = std::fs::copy(entry.path(), own.join(entry.file_name()));
+        }
+        Some((own, theirs))
+    }
+}
+
+/// Where programs keep a person's settings. A test has its own.
+fn config_folder(_primary: &Path) -> Option<PathBuf> {
+    #[cfg(test)]
+    return Some(_primary.parent()?.join("config"));
+    #[cfg(not(test))]
+    std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|dir| dir.is_absolute())
+        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME").filter(|home| !home.is_empty())?).join(".config")))
 }
 
 /// Joined without a trailing slash when there is nothing to add.
@@ -180,8 +209,10 @@ fn c(path: &Path) -> Option<std::ffi::CString> {
 }
 
 impl View {
-    fn new(place: &Place) -> Option<View> {
-        let mut mounts = vec![(c(&place.common)?, c(&place.checkout.join(GIT))?), (c(&place.checkout)?, c(&place.primary)?)];
+    fn new(place: &Place, tool: Option<(PathBuf, PathBuf)>) -> Option<View> {
+        let mut mounts = vec![(c(&place.common)?, c(&place.checkout.join(GIT))?)];
+        if let Some((own, theirs)) = tool { mounts.push((c(&own)?, c(&theirs)?)); }
+        mounts.push((c(&place.checkout)?, c(&place.primary)?));
         // From here on the checkout stands at the main one's path, its `.relay` with it.
         mounts.push((c(&place.viewed(&place.checkout.join(GIT_FILE)))?, c(&place.primary.join(".git"))?));
         for of in build_dirs(&place.root) {
@@ -428,6 +459,43 @@ pub fn code_files(root: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// The build tool takes a file for unchanged that was saved within a second of the object made from it: an
+/// edit right after a build was left out, and the build said it had succeeded. Such a file is given
+/// a time it does see, and the build waits for that time where it has not come yet: an edit is rarely
+/// that quick. Before every build; `build` is where the objects are.
+pub fn notice_quick_edits(root: &Path, build: &Path) {
+    // Measured on Unreal 5.9: 0.61 s after the object was not seen, 1.67 s was.
+    const BLIND: std::time::Duration = std::time::Duration::from_millis(1700);
+    let mut until = SystemTime::UNIX_EPOCH;
+    let mut made: Vec<(std::ffi::OsString, SystemTime)> = Vec::new();
+    for of in build_dirs(root) { objects(&build.join(of), &mut made); }
+    for file in code_files(root) {
+        let Some(name) = file.file_name() else { continue };
+        let ext = file.extension().and_then(|ext| ext.to_str()).unwrap_or_default();
+        let (path, source) = (root.join(&file), matches!(ext, "cpp" | "c" | "cc"));
+        if !source && !matches!(ext, "h" | "hpp" | "inl") { continue; }
+        let Ok(saved) = std::fs::metadata(&path).and_then(|meta| meta.modified()) else { continue };
+        // A source's own object, or those of several sources in one (`Module.Game.cpp.o`), which may
+        // hold it. A header is in any of them.
+        let own = |object: &std::ffi::OsStr| { let object = object.to_string_lossy(); object.starts_with("Module.") || object.strip_suffix(".o") == name.to_str() };
+        let before = made.iter().filter(|(object, _)| !source || own(object)).map(|(_, time)| *time).filter(|time| *time < saved).max();
+        if let Some(before) = before.filter(|before| *before + BLIND > saved) {
+            if std::fs::File::options().write(true).open(&path).and_then(|file| file.set_modified(before + BLIND)).is_ok() { until = until.max(before + BLIND); }
+        }
+    }
+    if let Ok(left) = until.duration_since(SystemTime::now()) { std::thread::sleep(left.min(BLIND)); }
+}
+
+fn objects(dir: &Path, out: &mut Vec<(std::ffi::OsString, SystemTime)>) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        match entry.file_type() {
+            Ok(kind) if kind.is_dir() => objects(&entry.path(), out),
+            Ok(_) if entry.path().extension().is_some_and(|ext| ext == "o") => out.extend(entry.metadata().and_then(|meta| meta.modified()).ok().map(|time| (entry.file_name(), time))),
+            _ => {}
+        }
+    }
+}
+
 fn same(a: &Path, b: &Path) -> bool {
     let size = |path: &Path| std::fs::metadata(path).map(|meta| meta.len()).ok();
     size(a).is_some() && size(a) == size(b) && matches!((std::fs::read(a), std::fs::read(b)), (Ok(a), Ok(b)) if a == b)
@@ -446,7 +514,8 @@ pub fn library_path(root: &Path, platform: &str) -> Option<std::ffi::OsString> {
     for entry in std::fs::read_dir(root.join(&bin)).ok()?.flatten().filter(|entry| entry.path().extension().is_some_and(|ext| ext == "so")) {
         for dir in run_path(&std::fs::read(entry.path()).ok()?) {
             let Some(inside) = dir.strip_prefix("${ORIGIN}").or(dir.strip_prefix("$ORIGIN")) else { continue };
-            let Ok(dir) = linked.join(inside.trim_start_matches('/')).canonicalize() else { continue };
+            // The main checkout may have no such folder itself, as one with no commit yet.
+            let Ok(dir) = without_dots(&linked.join(inside.trim_start_matches('/'))).canonicalize() else { continue };
             // Never the other checkout's own libraries.
             if dir.is_dir() && !dir.starts_with(&place.primary) && !dirs.contains(&dir) { dirs.push(dir); }
         }
@@ -454,6 +523,14 @@ pub fn library_path(root: &Path, platform: &str) -> Option<std::ffi::OsString> {
     if dirs.is_empty() { return None; }
     if let Some(had) = std::env::var_os("LD_LIBRARY_PATH") { dirs.extend(std::env::split_paths(&had)); }
     std::env::join_paths(dirs).ok()
+}
+
+/// A path without its `..`, whether or not its folders exist.
+fn without_dots(path: &Path) -> PathBuf {
+    path.components().fold(PathBuf::new(), |mut out, part| {
+        if part == std::path::Component::ParentDir { out.pop(); } else { out.push(part); }
+        out
+    })
 }
 
 /// The `DT_RPATH` and `DT_RUNPATH` folders of a 64-bit little-endian ELF library.
@@ -489,6 +566,7 @@ pub fn prepare(checkout: &Path, at: &Path, command: &mut Command) -> Option<Prep
     let lock = BuildLock::take(&place.root).ok()?;
     let seeded = seed(&place, crate::unreal::host_platform(), None).unwrap_or(None);
     let view = place.view(None)?;
+    notice_quick_edits(&place.root, &place.kept());
     view.enter(command, Some(&place.viewed(&at.canonicalize().ok()?)));
     Some(Prepared { _lock: lock, seeded })
 }
@@ -564,7 +642,9 @@ mod tests {
             let seeded = place.as_ref().and_then(|place| seed(place, "Linux", Some("e1")).unwrap());
             let view = place.as_ref().and_then(|place| place.view(Some(&self.engine)));
             let project = root.join("Game.uproject");
+            notice_quick_edits(root, &match (&place, &view) { (Some(place), Some(_)) => place.kept(), _ => root.to_path_buf() });
             let mut command = Command::new(self.engine.join("Engine/Build/BatchFiles/Linux/Build.sh"));
+            command.env("XDG_CONFIG_HOME", self.config());
             command.args(["GameEditor", "Linux", "Development"])
                 .arg(format!("-Project={}", if view.is_some() { place.as_ref().unwrap().viewed(&project) } else { project }.display()));
             if let Some(view) = &view { view.enter(&mut command, None); }
@@ -575,9 +655,13 @@ mod tests {
             Ok((text.lines().filter_map(|line| Some(line.split_once("Compile ")?.1.to_string())).collect(), seeded))
         }
 
+        fn config(&self) -> PathBuf {
+            config_folder(&self.game).unwrap()
+        }
+
         /// A build by a script of the project's own, which knows nothing of Relay.
         fn script(&self, root: &Path) -> Vec<String> {
-            let out = Command::new(self.engine.join("Engine/Build/BatchFiles/Linux/Build.sh")).args(["GameEditor", "Linux", "Development"])
+            let out = Command::new(self.engine.join("Engine/Build/BatchFiles/Linux/Build.sh")).env("XDG_CONFIG_HOME", self.config()).args(["GameEditor", "Linux", "Development"])
                 .arg(format!("-Project={}", root.join("Game.uproject").display())).output().unwrap();
             let text = String::from_utf8_lossy(&out.stdout);
             assert!(out.status.success(), "{text}{}", String::from_utf8_lossy(&out.stderr));
@@ -646,6 +730,64 @@ mod tests {
         assert!(bench.build(&c).unwrap().0.is_empty());
     }
 
+    /// Two agents build in the same moment: neither takes the build tool's log from under the other,
+    /// and an edit saved right after a build is in the next one.
+    #[test]
+    fn builds_at_once_and_quick_edits_are_all_built() {
+        let bench = bench();
+        if !bench.can().0 { return eprintln!("skipped: no user namespaces"); }
+        let (a, b) = (bench.worktree("a"), bench.worktree("b"));
+        std::fs::create_dir_all(bench.config().join("Epic/UnrealBuildTool")).unwrap();
+        std::fs::write(bench.config().join("Epic/UnrealBuildTool/BuildConfiguration.xml"), "<mine/>").unwrap();
+        bench.build(&a).unwrap();
+        bench.build(&b).unwrap();
+        std::fs::write(bench.engine.join("Engine/Build/BatchFiles/Linux/slow-start"), "").unwrap();
+        for round in 0..3 {
+            for root in [&a, &b] { std::fs::write(root.join("Source/Game/Gun.cpp"), format!("// gun {round}\n")).unwrap(); }
+            let said: Vec<_> = std::thread::scope(|scope| [&a, &b].map(|root| scope.spawn(|| bench.build(root))).into_iter().map(|build| build.join().unwrap()).collect());
+            for said in said { assert_eq!(said.unwrap().0, ["Gun.cpp"], "round {round}"); }
+        }
+        // A header saved a moment after a build, and nothing twice.
+        std::fs::write(a.join("Source/Game/Door.h"), "// door again\n").unwrap();
+        assert_eq!(bench.build(&a).unwrap().0, ["Door.cpp"]);
+        assert_eq!(std::fs::read_to_string(a.join(TOOL).join("BuildConfiguration.xml")).unwrap(), "<mine/>");
+        assert!(!bench.config().join("Epic/UnrealBuildTool/Trace.uba").exists(), "the person's own is not written");
+    }
+
+    /// The main checkout of a repository may hold nothing: no commit on its branch, and the game only in
+    /// worktrees. The first of them builds from nothing, the next starts from that build.
+    #[test]
+    fn worktrees_of_an_empty_main_checkout_share_a_build() {
+        let bench = bench();
+        let (view, share) = bench.can();
+        if !(view && share) { return eprintln!("skipped: user namespaces {view}, shared extents {share}"); }
+        std::fs::create_dir_all(bench.engine.join("lib")).unwrap();
+        let main = bench._dir.path().canonicalize().unwrap().join("empty");
+        std::fs::create_dir_all(&main).unwrap();
+        git(&main, &["init", "-q", "-b", "main"]);
+        git(&main, &["fetch", "-q", bench.game.to_str().unwrap(), "main:dev"]);
+        let of = |name: &str| {
+            let at = main.join(".relay/worktrees").join(name);
+            git(&main, &["worktree", "add", "-q", "-b", name, at.to_str().unwrap(), "dev"]);
+            at
+        };
+        let (a, b, old) = (of("a"), of("b"), of("old"));
+        // One that a script built before there was a view: it goes on as it was, and is nobody's donor.
+        assert_eq!(bench.script(&old), ALL);
+        let (compiled, seeded) = bench.build(&a).unwrap();
+        assert!(compiled == ALL && seeded.is_none(), "{compiled:?} {seeded:?}");
+        assert_eq!(bench.build(&a).unwrap().0, [""; 0]);
+        std::fs::write(b.join("Source/Game/Gun.cpp"), "// another gun\n").unwrap();
+        let (compiled, seeded) = bench.build(&b).unwrap();
+        assert_eq!((compiled, seeded.unwrap().from), (vec!["Gun.cpp".to_string()], a.clone()));
+        assert!(bench.build(&old).unwrap().0.is_empty());
+        assert_eq!(std::fs::read_dir(&main).unwrap().flatten().map(|entry| entry.file_name()).filter(|name| name != ".git" && name != ".relay").count(), 0, "nothing is made in the empty checkout");
+        // Its library finds the engine's, counted from a folder that is not there.
+        let made = Command::new("cc").args(["-shared", "-Wl,-rpath,${ORIGIN}/../../../engine/lib", "-o"]).arg(a.join("Binaries/Linux/libUnrealEditor-Game.so")).args(["-x", "c", "/dev/null"]).status();
+        if !made.is_ok_and(|made| made.success()) { return eprintln!("skipped: no C compiler"); }
+        assert_eq!(std::env::split_paths(&library_path(&a, "Linux").unwrap()).next().unwrap(), bench.engine.join("lib"));
+    }
+
     #[test]
     fn a_checkout_being_built_is_not_copied() {
         let bench = bench();
@@ -682,6 +824,7 @@ mod tests {
         std::fs::write(a.join("Source/Game/Gun.cpp"), "// another gun\n").unwrap();
         let mut command = Command::new("sh");
         command.arg("-c").arg(format!("{}/Engine/Build/BatchFiles/Linux/Build.sh GameEditor Linux Development -Project=$(pwd -P)/Game.uproject && git status --porcelain && git rev-parse --abbrev-ref HEAD", bench.engine.display()));
+        command.env("XDG_CONFIG_HOME", bench.config());
         let prepared = prepare(&a, &a, &mut command).unwrap();
         let out = command.output().unwrap();
         let text = String::from_utf8_lossy(&out.stdout);
