@@ -2,7 +2,7 @@
 //! bending, then put in an asset with `a.add(shape, mat)`. Nothing is made here either: each call
 //! wraps the expression in one more step.
 
-use crate::recipe::{Shape, Shatter, Solid};
+use crate::recipe::{Extra, Shape, Shatter, Solid};
 use crate::starlib::*;
 use allocative::Allocative;
 use relay_mesh::math::Xf;
@@ -57,6 +57,16 @@ pub fn shape_of(v: Value, what: &str) -> anyhow::Result<Shape> {
 
 fn step(s: Solid) -> SolidValue {
     SolidValue { shape: Shape::Solid(Box::new(s)) }
+}
+
+/// What goes on a garment of another material than it: worked out on it, and worn as it is.
+fn beside(this: Value, what: &str, extra: Extra) -> anyhow::Result<SolidValue> {
+    let only = || anyhow::anyhow!("{what}() is for a garment, cloth.wear(..), before anything else is done to it");
+    let Shape::Solid(s) = shape_of(this, what)? else { return Err(only()) };
+    let Solid::Cloth(mut c) = *s else { return Err(only()) };
+    if !matches!(c.fall.cut, crate::recipe::Cut::Wear(_)) { return Err(only()) }
+    c.extra = Some(extra);
+    Ok(step(Solid::Cloth(c)))
 }
 
 /// A shape where `at` and `rot` put it.
@@ -125,6 +135,24 @@ fn solid_methods(builder: &mut MethodsBuilder) {
             anyhow::bail!("move() `scale` should not be zero");
         }
         Ok(step(Solid::Moved { of: shape_of(this, "move")?, xf: b.place(heap)?.then_after(&Xf::scale(scale)) }))
+    }
+
+    /// Not a garment but the buttons down its front, `n` of them of radius `r`, to add beside it.
+    fn buttons<'v>(#[starlark(this)] this: Value<'v>, #[starlark(default = 6)] n: i32, r: Option<Value<'v>>) -> anyhow::Result<SolidValue> {
+        if !(1..=40).contains(&n) { anyhow::bail!("buttons() `n` is from 1 to 40, not {n}") }
+        let r = r.map_or(Ok(0.0075), |r| more(num(r, "buttons() `r`")?, "buttons() `r`"))?;
+        beside(this, "buttons", Extra::Buttons { n: n as u32, r })
+    }
+
+    /// Not a garment but a belt `w` wide and `t` thick round its waist, to add beside it.
+    fn belt<'v>(#[starlark(this)] this: Value<'v>, w: Option<Value<'v>>, t: Option<Value<'v>>) -> anyhow::Result<SolidValue> {
+        let of = |v: Option<Value<'v>>, usual: f64, what: &str| v.map_or(Ok(usual), |v| more(num(v, what)?, what));
+        beside(this, "belt", Extra::Belt { w: of(w, 0.036, "belt() `w`")?, t: of(t, 0.0035, "belt() `t`")? })
+    }
+
+    /// The buckle of a belt `w` wide.
+    fn buckle<'v>(#[starlark(this)] this: Value<'v>, w: Option<Value<'v>>) -> anyhow::Result<SolidValue> {
+        beside(this, "buckle", Extra::Buckle { w: w.map_or(Ok(0.036), |w| more(num(w, "buckle() `w`")?, "buckle() `w`"))? })
     }
 
     /// Not a cloth but a round cord `r` thick along one of its lines: "seam" of a pillow or a cushion, "hem", "top".

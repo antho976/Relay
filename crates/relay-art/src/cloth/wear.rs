@@ -70,6 +70,8 @@ struct Plan {
     legs: bool,
     /// Where a skirt starts, and the points it hangs round.
     skirt: Option<(f64, Vec<V>)>,
+    /// Where a hood is sewn on, and how much more room there is in it.
+    hood: Option<(Ring, f64)>,
 }
 
 fn along(line: &[V], t: f64) -> (V, V) {
@@ -87,7 +89,7 @@ fn along(line: &[V], t: f64) -> (V, V) {
 }
 
 fn plan(w: &Wear, body: Option<&Figure>) -> Result<Plan, String> {
-    let mut p = Plan { cuts: Vec::new(), shoulders: Vec::new(), arms: Vec::new(), legs: false, skirt: None };
+    let mut p = Plan { cuts: Vec::new(), shoulders: Vec::new(), arms: Vec::new(), legs: false, skirt: None, hood: None };
     let g = body.map(|f| globals(&f.joints, &f.rest()));
     if let Some(k) = KINDS.iter().find(|k| k.name == w.kind) {
         let (Some(f), Some(g)) = (body, &g) else {
@@ -107,7 +109,24 @@ fn plan(w: &Wear, body: Option<&Figure>) -> Result<Plan, String> {
             p.cuts.push(Ring { name: "waist", at: [waist[0], waist[1], waist[2]], way: [0., -0.06, 1.], past: [0.; 3] });
         } else {
             let neck = bone("neck_01")?;
-            p.cuts.push(Ring { name: NECK, at: neck, way: sub(bone("head")?, neck), past: [0.; 3] });
+            let head = bone("head")?;
+            if w.hood {
+                // Open at the face: round where a plane goes down through the head's front, its top further forward.
+                let j = names.iter().position(|n| n == "head").unwrap_or(0) as u16;
+                let of = |p: &(&[f32; 3], &crate::rig::Hang)| p.1.iter().filter(|b| b.0 == j).map(|b| b.1).sum::<f32>() > 0.6;
+                let (lo, hi) = f.mesh.positions.iter().zip(&f.skin).filter(of).fold(([f64::MAX; 3], [f64::MIN; 3]), |(l, h), (p, _)| (std::array::from_fn(|k| l[k].min(p[k] as f64)), std::array::from_fn(|k| h[k].max(p[k] as f64))));
+                if lo[0] > hi[0] {
+                    return Err("a hood goes over the head, and none of this body hangs on the bone head".into());
+                }
+                let (at, more) = ([head[0], lo[1] + (hi[1] - lo[1]) * 0.22, (lo[2] + hi[2]) / 2.], (hi[2] - lo[2]) * 0.11);
+                // Of one whose chest is as far forward as the face it leans back, to come out over the chest.
+                let lean = f.mesh.positions.iter().zip(&f.skin).filter(|p| !of(p)).map(|(p, _)| wide(*p)).filter(|p| p[2] < at[2] - 0.05 && p[2] > neck[2] - 0.35 && (p[0] - at[0]).abs() < 0.2)
+                    .map(|p| (at[1] - p[1] + w.ease + more + 0.015) / (at[2] - p[2])).fold(-0.1, f64::max);
+                p.cuts.push(Ring { name: "neck", at, way: unit([0., -1., lean.min(1.)]), past: [0.; 3] });
+                p.hood = Some((Ring { name: NECK, at: neck, way: unit([0., -0.35, 1.]), past: [0.; 3] }, more));
+            } else {
+                p.cuts.push(Ring { name: NECK, at: neck, way: sub(head, neck), past: [0.; 3] });
+            }
             for s in ["l", "r"] {
                 let arm = [bone(&format!("upperarm_{s}"))?, bone(&format!("lowerarm_{s}"))?, bone(&format!("hand_{s}"))?];
                 let out = [(arm[0][0] - neck[0]).signum(), 0., 0.];
@@ -168,7 +187,7 @@ pub fn arm_bones(f: &Figure, names: &[String]) -> Vec<bool> {
 }
 
 /// The body as it is before this garment, when it is a figure.
-fn figure(s: &Shape, files: &Files) -> Result<Option<Figure>, String> {
+pub fn figure(s: &Shape, files: &Files) -> Result<Option<Figure>, String> {
     match s {
         Shape::Solid(s) => match s.as_ref() {
             Solid::Body(r) => crate::rig::make::body(r, files).map(Some).map_err(|e| e.message),
@@ -261,6 +280,14 @@ pub fn shell(w: &Wear, files: &Files, wall: &Wall, step: f64, gap: f64) -> Resul
         s.split(of, &mut piece, None);
         piece.iter_mut().enumerate().for_each(|(t, p)| *p = if s.centre(t)[0] > middle[0] { 1 } else { 2 });
     }
+    // A hood of two halves, sewn over the top of the head and down its back.
+    let hood = piece.iter().copied().max().unwrap_or(0) + 1;
+    if let Some((c, _)) = &plan.hood {
+        let (past, _) = s.past(c, &mut piece)?;
+        past.iter().zip(piece.iter_mut()).filter(|(o, p)| **o && **p == 0).for_each(|(_, p)| *p = hood);
+        s.split(s.at.iter().map(|p| p[0] - middle[0]).collect(), &mut piece, Some(hood));
+        piece.iter_mut().enumerate().filter(|(t, p)| **p == hood && s.centre(*t)[0] > middle[0]).for_each(|(_, p)| *p = hood + 1);
+    }
     // Side seams, halfway between front and back at the body's widest.
     let bodies: Vec<u8> = if plan.legs { vec![1, 2] } else { vec![0] };
     let from = piece.iter().copied().max().unwrap_or(0) + 1;
@@ -300,7 +327,8 @@ pub fn shell(w: &Wear, files: &Files, wall: &Wall, step: f64, gap: f64) -> Resul
         }
         let roll = (sleeves > 0 && (1..=sleeves).contains(&k)).then(|| plan.arms[k as usize - 1]);
         let back = bodies.iter().enumerate().any(|(i, _)| from + i as u8 == k);
-        let laid = lay(&s, &of, roll, back);
+        let view = if plan.hood.is_some() && (hood..hood + 2).contains(&k) { [0., 1.] } else { [if back { -1. } else { 1. }, 0.] };
+        let laid = lay(&s, &of, roll, view);
         let (lo, hi) = laid.iter().flatten().fold(([f64::MAX; 2], [f64::MIN; 2]), |(l, h), p| ([l[0].min(p[0]), l[1].min(p[1])], [h[0].max(p[0]), h[1].max(p[1])]));
         for (t, q) in of.iter().zip(laid) {
             flat[*t] = q.map(|q| [q[0] - lo[0] + x, q[1] - lo[1]]);
@@ -345,7 +373,7 @@ fn from_loop(p: [f64; 2], l: &[[f64; 2]]) -> f64 {
 }
 
 /// The hull of points on a plane, turning left.
-fn hull(mut p: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
+pub fn hull(mut p: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
     p.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
     p.dedup();
     if p.len() < 3 {
@@ -434,7 +462,13 @@ fn round(wall: &Wall, plan: &Plan, w: &Wear, ease: f64, step: f64) -> Result<She
     }
     let flare = w.skirt.unwrap_or(0.);
     let wider = plan.skirt.as_ref().map_or(0., |(z, _)| (z - lo[2]).max(0.) * flare);
-    let reach = ease + 2.5 * step;
+    let more = plan.hood.as_ref().map_or(0., |h| h.1);
+    let reach = ease + more + 2.5 * step;
+    // A hood stands off the head and the neck.
+    let room = |p: V| plan.hood.as_ref().map_or(ease, |(c, more)| {
+        let x = ((p[2] - c.at[2]) / (more * 2.5)).clamp(0., 1.);
+        if (p[0] - c.at[0]).abs() > more * 7. { ease } else { ease + more * x * x * (3. - 2. * x) }
+    });
     for k in 0..2 {
         lo[k] -= reach + step + wider;
         hi[k] += reach + step + wider;
@@ -455,7 +489,7 @@ fn round(wall: &Wall, plan: &Plan, w: &Wear, ease: f64, step: f64) -> Result<She
         }
     }
     let (at, quads) = outer(lo, hi, step, &|z, p| {
-        let d = wall.look(p, reach as f32).map_or(reach, |l| l.0.abs()) - ease;
+        let d = wall.look(p, reach as f32).map_or(reach, |l| l.0.abs()) - room(p);
         if rounds[z].len() < 3 { return d }
         let top = plan.skirt.as_ref().map_or(0., |s| s.0);
         d.min(from_loop([p[0], p[1]], &rounds[z]) - ease - (top - p[2]).max(0.) * flare)
@@ -867,6 +901,8 @@ impl Shell {
                 }
             }
         }
+        // A hood sewn on over it holds the two together there.
+        self.tris.iter().zip(piece).filter(|(_, p)| !of.contains(p)).for_each(|(t, _)| t.iter().for_each(|v| on[*v as usize] = false));
         let count = self.at.len();
         let mut twin = vec![u32::MAX; count];
         for v in (0..count).filter(|v| on[*v]) {
@@ -938,14 +974,14 @@ impl Shell {
 // ------------------------------------------------------------------ laid flat
 
 /// Triangles of the shell laid flat, each turned but hardly stretched (as rigid as possible,
-/// Liu 2008): seen from the front, from the back, or unrolled round an arm.
-fn lay(s: &Shell, of: &[usize], roll: Option<[V; 3]>, back: bool) -> Vec<[[f64; 2]; 3]> {
+/// Liu 2008): seen from the front, from the back or the side (`from`: which way is to the right), or unrolled round an arm.
+fn lay(s: &Shell, of: &[usize], roll: Option<[V; 3]>, from: [f64; 2]) -> Vec<[[f64; 2]; 3]> {
     // Points of this piece; one on the line a sleeve is unrolled from is there twice.
     let mut index: HashMap<(u32, bool), usize> = HashMap::new();
     let mut x: Vec<[f64; 2]> = Vec::new();
     let place = |v: u32| -> [f64; 2] {
         let p = s.at[v as usize];
-        let Some(arm) = roll else { return [if back { -p[0] } else { p[0] }, p[2]] };
+        let Some(arm) = roll else { return [p[0] * from[0] + p[1] * from[1], p[2]] };
         // Round the arm from its top, and down along it.
         let mut best = (f64::MAX, [0.; 2]);
         let mut run = 0.;

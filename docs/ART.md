@@ -321,6 +321,15 @@ f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")  # over them
   does, unless it swings (below). Where a pose would bring what is under it through, its weights are
   put right over a range of poses, and the check `poke` says what still comes through, by how much,
   when and near which bone.
+- **Details** are sewn on what has fallen, so to change them lets nothing fall again (`hood="up"` does: it is
+  cut and falls with the rest). Buttons, a belt and its buckle are solids of their own, for a material of
+  their own, and go where their garment goes, swinging too:
+
+  ```python
+  c = cloth.wear("coat", on=f, collar=True, cuffs=True, placket=True, pockets=["chest", "hip"], flaps=True)
+  f.add(c, "Wool", swing=True); f.add(c.buttons(5), "Brass"); f.add(c.belt(), "Leather"); f.add(c.buckle(), "Brass")
+  f.add(cloth.wear("jacket", on=f, hood="down"), "Fleece")      # or "up"
+  ```
 - **What comes out.** A closed sheet of the fabric's thickness with a turned hem, smooth, its UVs the
   flat cloth in metres, thinned to `tris`. Garments are thinned to 14,000 triangles unless told.
 - **Numbers.** Each build line has `cloth`: points, seconds until still, stretch %, how far inside
@@ -344,15 +353,16 @@ f.add(solid.tube(ponytail, .03), "Hair", at="head+0,.08,.12", swing=True)      #
   anything else from its bone out. Air goes by at the clip's own speed. A loop is run round until its end is
   where it began, and what is left over is spread along it.
 - **Played by bones.** Bones in chains (`skirt_01_01`, `skirt_01_02`, ..) are put in, placed and weighted so
-  that skin on them goes where the cloth went: more of them until it is within 4 mm on average, or there are 32. They
+  that skin on them goes where the cloth went: more of them until it is within 3 mm on average, or there are 32. They
   are keyed in each clip as any bone is, so an engine needs nothing else.
 - **Numbers.** `swing` in the build line: `bones`, `off_mm` (mean and worst), `swings_mm`, `loop_mm`, `ms`.
 - **For a game that would rather move it itself** the manifest lists `swing` for each figure: the chains, the bone each hangs
   from and its `radius`, and `body`: capsules for the trunk and legs, in metres at rest. Any
   spring-bone or cloth-bone solver takes these; the clips' own keys on those bones are then not played.
-- Clips added in the engine do not have it. Two layers that both swing do not touch each other.
+- Clips added in the engine do not have it. Two layers that both swing do not touch each other. A clip that
+  puts a leg out at the side of a tight skirt can still bring it through: `poke` says so.
 
-Not built: garments from hand-drawn pattern pieces, collars that fold over, hoods and pockets.
+Not built: garments from hand-drawn pattern pieces, lapels, zips.
 
 ## Godot
 

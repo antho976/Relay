@@ -114,7 +114,12 @@ fn through(o: &Outer, rest: &[V3], at: &[V3]) -> Vec<f32> {
         // Out from under the edge is not through it.
         if d < THIN || o.rim[t] { return 0. }
         let [a, b, e] = o.tris[t].map(|v| at[v as usize]);
-        if dot(sub(p, q), cross(sub(b, a), sub(e, a))) > 0. { shown(d) } else { 0. }
+        if dot(sub(p, q), cross(sub(b, a), sub(e, a))) <= 0. { return 0. }
+        // Past the nearest of it, as a chin is past the edge of a hood, and yet with cloth over it.
+        let [a, b, e] = c.v.map(|v| at[v as usize]);
+        let n = unit(cross(sub(b, a), sub(e, a)));
+        let over = tree.ray(add(p, mul(n, 1e-4)), n, DEEP).is_some_and(|h| { let [a, b, e] = o.tris[h.tri as usize].map(|v| at[v as usize]); dot(n, unit(cross(sub(b, a), sub(e, a)))) > 0.3 });
+        if over { 0. } else { shown(d) }
     }).collect()
 }
 

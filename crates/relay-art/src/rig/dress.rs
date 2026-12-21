@@ -52,16 +52,39 @@ pub(super) fn sewn_on(m: &Mesh, sheet: &Figure, t: f32) -> Vec<Weights> {
     };
     let own = |h: &super::Hang| -> Weights { h.iter().filter(|x| x.1 > 0.).copied().collect() };
     let mut of: Vec<Option<u32>> = m.positions.par_iter().with_min_len(256).map(|p| find(*p)).collect();
-    let mut out: Vec<Option<Weights>> = of.iter().map(|i| i.map(|i| own(&sheet.skin[i as usize]))).collect();
     let near = round(&m.tris().collect::<Vec<_>>(), m.vertices());
+    // A pocket, a placket or a button is no part of the sheet: a point of it known by a point of the
+    // sheet is so by chance. The one furthest from the sheet's edges is put by what is nearest, and
+    // the rest are found from it, so that a strip along one edge of an open front stays on that one
+    // where the other edge lies over it.
     let tris: Vec<[u32; 3]> = sheet.mesh.tris().collect();
+    let mut trim = vec![false; of.len()];
+    let mut seen = vec![false; of.len()];
+    let mut edges: Option<Vec<V3>> = None;
+    let whole = relay_mesh::bvh::Bvh::of(&sheet.mesh);
+    for v in 0..of.len() {
+        if std::mem::replace(&mut seen[v], true) { continue }
+        let (mut piece, mut i) = (vec![v as u32], 0);
+        while i < piece.len() {
+            for n in &near[piece[i] as usize] { if !std::mem::replace(&mut seen[*n as usize], true) { piece.push(*n) } }
+            i += 1;
+        }
+        if piece.len() < 3 || piece.iter().filter(|v| of[**v as usize].is_some()).count() * 3 >= piece.len() { continue }
+        piece.iter().for_each(|v| (of[*v as usize], trim[*v as usize]) = (None, true));
+        let edges = edges.get_or_insert_with(|| rim(&tris).into_iter().step_by(3).map(|v| from[v as usize]).collect());
+        let deep = |v: u32| edges.iter().map(|e| { let d = sub(m.positions[v as usize], *e); d[0] * d[0] + d[1] * d[1] + d[2] * d[2] }).fold(f32::MAX, f32::min);
+        let Some(first) = piece.iter().step_by(piece.len().div_ceil(200)).map(|v| (deep(*v), *v)).max_by(|a, b| a.0.total_cmp(&b.0)) else { continue };
+        let p = m.positions[first.1 as usize];
+        of[first.1 as usize] = whole.nearest(p, f32::MAX).and_then(|(_, q, t)| tris[t as usize].into_iter().min_by(|a, b| len(sub(q, from[*a as usize])).total_cmp(&len(sub(q, from[*b as usize])))));
+    }
+    let mut out: Vec<Option<Weights>> = of.iter().map(|i| i.map(|i| own(&sheet.skin[i as usize]))).collect();
     let along = round(&tris, from.len());
     let mut on: Vec<Vec<u32>> = vec![Vec::new(); from.len()];
     tris.iter().enumerate().for_each(|(t, v)| v.iter().for_each(|v| on[*v as usize].push(t as u32)));
-    for _ in 0..8 {
+    for k in 0..400 {
         // From a neighbour's place along the sheet to where it is nearest to this point.
         let next: Vec<Option<(u32, Weights)>> = (0..out.len()).into_par_iter().map(|v| {
-            if of[v].is_some() { return None }
+            if of[v].is_some() || k > 7 && !trim[v] { return None }
             let p = m.positions[v];
             let far = |i: u32| len(sub(p, from[i as usize]));
             let mut at = near[v].iter().filter_map(|n| of[*n as usize]).min_by(|a, b| far(*a).total_cmp(&far(*b)))?;
@@ -88,6 +111,16 @@ pub(super) fn sewn_on(m: &Mesh, sheet: &Figure, t: f32) -> Vec<Weights> {
     let got = super::grow::copied(&left.iter().map(|v| m.positions[*v]).collect::<Vec<_>>(), sheet, &(0..=most).map(Some).collect::<Vec<_>>());
     left.into_iter().zip(got).for_each(|(v, w)| out[v] = Some(w));
     out.into_iter().map(Option::unwrap_or_default).collect()
+}
+
+/// The points on a sheet's edges.
+fn rim(tris: &[[u32; 3]]) -> Vec<u32> {
+    let mut sides: std::collections::HashMap<[u32; 2], u32> = std::collections::HashMap::new();
+    tris.iter().for_each(|t| [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]].iter().for_each(|e| *sides.entry([e[0].min(e[1]), e[0].max(e[1])]).or_default() += 1));
+    let mut out: Vec<u32> = sides.into_iter().filter(|e| e.1 == 1).flat_map(|e| e.0).collect();
+    out.sort_unstable();
+    out.dedup();
+    out
 }
 
 /// The weights of the sheet's own points.
@@ -241,6 +274,21 @@ pub(super) fn most(mut w: Weights, n: usize) -> Weights {
     let s: f32 = w.iter().map(|x| x.1).sum::<f32>().max(1e-9);
     w.iter_mut().for_each(|x| x.1 /= s);
     w
+}
+
+/// The four shares that weigh most, each less the fifth: then one that comes in as another goes out
+/// does so from nothing, and the cloth has no step there. The bigger shares are made a little bigger
+/// first: where five weigh nearly alike, what is left of them after that is all noise, and points
+/// stand out of the cloth.
+pub(super) fn four(mut w: Weights) -> Weights {
+    w.iter_mut().for_each(|x| x.1 = x.1.powf(1.2));
+    w.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    if let Some(next) = w.get(4).map(|x| x.1) {
+        // Five alike would leave nothing.
+        let less = next.min(w[0].1 * 0.98);
+        w.iter_mut().for_each(|x| x.1 = (x.1 - less).max(0.));
+    }
+    most(w, 4)
 }
 
 /// The points round each point of a sheet.

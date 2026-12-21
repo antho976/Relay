@@ -161,6 +161,10 @@ fn faults_say_what_to_write() {
         ("cloth.rect(1, 1, on = [solid.box((2, 2, 2))], at = (0, 0, 0), step = .05)", "inside"),
         ("cloth.rect(4, 4, floor = 0, step = .004)", "larger step"),
         ("cloth.pillow(.4, .4, step = .04).cord('hem', .004)", "seam"),
+        ("cloth.wear('shirt', on = f, pockets = 'chets')", "did you mean chest"),
+        ("cloth.wear('shirt', on = f, hood = True)", "hood"),
+        ("cloth.wear('trousers', on = f, collar = True)", "no neck"),
+        ("cloth.pillow(.4, .4, step = .04).buttons()", "is for a garment"),
     ] {
         let e = fault(expr);
         assert!(e.contains(says), "{expr}: {e}");
@@ -228,4 +232,90 @@ fn what_swings_goes_on_bones_of_its_own_and_its_loop_meets() {
     assert!(still.figure.joints.len() == own_bones(&f.figure) && still.figure.swung.is_empty() && still.figure.mesh.u32s("swing").is_none());
     let short = made("f.add(cloth.wear('shorts', on = f, step = .014), 'Cotton', swing = True)\nf.done()\n").err().unwrap().to_string();
     assert!(short.contains("go with the legs"), "{short}");
+}
+
+#[test]
+fn details_are_sewn_on_without_falling_again() {
+    let e = Engine::default();
+    let made = |src: &str| {
+        let r = e.recipe("t.star", &format!("{MAN}{src}f.done()\nw = f.clip('Walk', loop = True)\nw.walk(1.4)\n")).unwrap_or_else(|e| panic!("{src}: {e}"));
+        e.figures(None, &r, &[]).unwrap_or_else(|e| panic!("{src}: {e}"))[0].figure.clone()
+    };
+    // The triangles of the wool alone.
+    let wool = |f: &relay_art::rig::Figure| {
+        let (k, mats) = (f.mats.iter().position(|m| m == "Wool").unwrap() as u32, f.mesh.u32s("mat").unwrap());
+        f.with_faces(|t| mats[t] == k).mesh
+    };
+    let wear = |more: &str| format!("c = cloth.wear('jacket', on = f, step = .016{more})\nf.add(c, 'Wool', bone = 'body')\n");
+    let plain = made(&wear(""));
+    let was = wool(&plain);
+    let tree = relay_mesh::bvh::Bvh::of(&was);
+    for more in ["collar = True", "cuffs = True", "placket = True", "pockets = 'chest', flaps = True", "pockets = ['hip', 'back']", "band = True", "hood = 'down'"] {
+        let f = made(&wear(&format!(", {more}")));
+        let now = wool(&f);
+        // How much of it stands out from the plain one, on its outer side.
+        let out = now.positions.iter().filter(|p| tree.nearest(**p, 0.3).is_some_and(|(d, q, t)| {
+            let [a, b, c] = tree.triangles()[t as usize];
+            let (u, v) = (relay_mesh::math::sub(b, a), relay_mesh::math::sub(c, a));
+            d > 0.0012 && relay_mesh::math::dot(relay_mesh::math::cross(u, v), relay_mesh::math::sub(**p, q)) > 0.
+        })).count();
+        assert!(out > 60, "{more}: {out} points stand out of the garment");
+        assert!(f.skin.iter().all(|h| (h.iter().map(|w| w.1).sum::<f32>() - 1.).abs() < 1e-3), "{more}: weights that are not one in all");
+        // The same fall as before.
+        assert_eq!((f.cloth[0].points, f.cloth[0].ms), (plain.cloth[0].points, plain.cloth[0].ms));
+    }
+    // A hood up goes over the head, and leaves the face.
+    let up = made(&wear(", hood = 'up'"));
+    let head = globals(&up.joints, &up.rest())[up.joint("head").unwrap()].t;
+    let high = |m: &relay_mesh::Mesh| m.positions.iter().map(|p| p[2]).fold(f32::MIN, f32::max);
+    assert!(high(&wool(&up)) > head[2] + 0.2 && high(&was) < head[2], "a hood goes over the head");
+    let face = up.mesh.positions.iter().zip(&up.skin).filter(|(p, _)| p[1] < -0.09 && (p[2] - head[2] - 0.09).abs() < 0.03 && p[0].abs() < 0.03).count();
+    assert!(face > 0, "the face shows");
+}
+
+#[test]
+fn buttons_and_a_belt_go_where_their_garment_swings() {
+    let e = Engine::default();
+    let r = e.recipe("t.star", &format!("{MAN}c = cloth.wear('coat', on = f, step = .018, placket = True)\nf.add(c, 'Wool', swing = True)\nf.add(c.buttons(5), 'Brass')\nf.add(c.belt(), 'Leather')\nf.done()\nw = f.clip('Walk', loop = True)\nw.walk(1.6)\n")).unwrap();
+    let f = e.figures(None, &r, &[]).unwrap()[0].figure.clone();
+    assert_eq!(f.swung.len(), 1, "one garment swings");
+    let mats = f.mesh.u32s("mat").unwrap();
+    let points = |mat: &str| -> Vec<usize> {
+        let k = f.mats.iter().position(|m| m == mat).unwrap() as u32;
+        let mut v: Vec<usize> = (0..f.mesh.faces()).filter(|t| mats[*t] == k).flat_map(|t| f.mesh.face_verts(t)).map(|v| *v as usize).collect();
+        v.sort_unstable();
+        v.dedup();
+        v
+    };
+    let (wool, brass, belt) = (points("Wool"), points("Brass"), points("Leather"));
+    let near = |at: &[[f32; 3]], v: usize| wool.iter().map(|w| (0..3).map(|k| (at[v][k] - at[*w][k]).powi(2)).sum::<f32>()).fold(f32::MAX, f32::min).sqrt();
+    for p in f.clips[0].frames.iter().step_by(7) {
+        let at = f.posed(p, &[]);
+        for v in brass.iter().chain(&belt).step_by(5) {
+            // The belt goes over the gap of an open front too.
+            assert!(near(&at, *v) < 0.05, "a button or the belt is {} from the coat", near(&at, *v));
+        }
+        // A strip down one edge of an open coat does not reach over to the other.
+        for t in f.mesh.tris().zip(mats).filter(|t| f.mats[*t.1 as usize] == "Wool").map(|t| t.0) {
+            let long = |at: &[[f32; 3]]| (0..3).map(|k| relay_mesh::math::len(relay_mesh::math::sub(at[t[k] as usize], at[t[(k + 1) % 3] as usize]))).fold(0., f32::max);
+            let (was, now) = (long(&f.mesh.positions), long(&at));
+            assert!(now < was + 0.06, "a triangle of the coat goes from {was} to {now} long");
+        }
+    }
+}
+
+#[test]
+fn a_cape_over_a_shirt_stays_on_the_shoulders() {
+    let e = Engine::default();
+    let r = e.recipe("t.star", &format!("{MAN}f.add(cloth.wear('tshirt', on = f, step = .014), 'Cotton')\nf.add(cloth.rect(.4, .7, pin = 'top', step = .03, at = (0, .2, 1.1), rot = (90, 0, 0)), 'Red', bone = 'body', swing = True)\nf.done()\nw = f.clip('Bend', .5)\nw.pose(0, {{}})\nw.pose(.4, {{'spine_01': (45, 0, 0)}})\n")).unwrap();
+    let f = e.figures(None, &r, &[]).unwrap()[0].figure.clone();
+    let red = f.mats.iter().position(|m| m == "Red").unwrap() as u32;
+    let mats = f.mesh.u32s("mat").unwrap();
+    let mut top: Vec<usize> = (0..f.mesh.faces()).filter(|t| mats[*t] == red).flat_map(|t| f.mesh.face_verts(t)).map(|v| *v as usize).collect();
+    let high = top.iter().map(|v| f.mesh.positions[*v][2]).fold(f32::MIN, f32::max);
+    top.retain(|v| f.mesh.positions[*v][2] > high - 0.004);
+    let c = &f.clips[0];
+    let at = f.posed(c.frames.last().unwrap(), &[]);
+    let moved = top.iter().map(|v| (0..3).map(|k| (at[*v][k] - f.mesh.positions[*v][k]).powi(2)).sum::<f32>().sqrt()).fold(f32::MAX, f32::min);
+    assert!(moved > 0.1, "the cape's top stayed {moved} from where it was as the back bent");
 }

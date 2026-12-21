@@ -25,6 +25,17 @@ impl Wish {
         }
     }
 
+    /// The same wish with only some of the bones.
+    pub fn of(&self, some: &[usize]) -> Wish {
+        let mut out = Wish::new(some.len());
+        for (row, i) in out.m.iter_mut().zip(some) {
+            for (x, j) in row.iter_mut().zip(some) {
+                *x = self.m[*i.max(j)][*i.min(j)];
+            }
+        }
+        out
+    }
+
     /// The best shares, from `own`, held to it by `hold` (square metres).
     pub fn best(&self, own: &[f64; MOST], hold: f64) -> [f64; MOST] {
         let n = self.n;

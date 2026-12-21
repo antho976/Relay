@@ -7,6 +7,7 @@ pub mod hit;
 pub mod pattern;
 pub mod solve;
 pub mod sway;
+pub mod trim;
 pub mod wear;
 
 use crate::cache::Key;
@@ -416,6 +417,36 @@ pub fn make(c: &Cloth, files: &Files) -> Result<Mesh, String> {
     if let Some((line, r)) = &c.cord {
         return cord(p, line, *r);
     }
+    let (m, border) = sheet(c, p)?;
+    if let Some(e) = &c.extra {
+        return trim::extra(e, c.trim.as_deref(), &laid(c, p, &m, &|v| half(c.t as f32, &border, v))?, files);
+    }
+    if c.t > 0. && p.air.is_none() {
+        let mut o = thick(&m, c.t as f32, &border);
+        if matches!(c.fall.cut, Cut::Wear(_)) {
+            // Which side of it a face is on, for what is worn over and under it.
+            let (n, front) = (o.faces(), m.faces());
+            o.set_layer("worn", Domain::Face, Data::U32(Arc::new((0..n).map(|f| u32::from(f >= front)).collect())));
+            if let Some(t) = &c.trim {
+                if let Some(more) = trim::add_all(t, &laid(c, p, &m, &|v| half(c.t as f32, &border, v))?, files)? { o.append(&more) }
+            }
+        }
+        Ok(o)
+    } else { let mut m = m; let n = m.faces(); m.set_layer("wear", Domain::Face, Data::F32(Arc::new(vec![0.; n]))); Ok(m) }
+}
+
+/// How far each side is from the sheet at a point: more where it is folded over.
+fn half(t: f32, border: &[f32], v: usize) -> f32 {
+    t * 0.5 * (1. + 0.8 * border.get(v).copied().unwrap_or(0.))
+}
+
+fn laid<'a>(c: &'a Cloth, p: &'a Pattern, m: &'a Mesh, half: &'a dyn Fn(usize) -> f32) -> Result<trim::Laid<'a>, String> {
+    let Cut::Wear(wear) = &c.fall.cut else { return Err("only a garment, cloth.wear(..), takes this".into()) };
+    Ok(trim::Laid { wear, pattern: p, sheet: m, half, t: c.t as f32 })
+}
+
+/// The one sheet a cloth is made from, thinned, and which of its points are where it is folded over.
+fn sheet(c: &Cloth, p: &Pattern) -> Result<(Mesh, Vec<f32>), String> {
     let x: Vec<[f32; 3]> = p.at.iter().map(|q| narrow(*q)).collect();
     let mut m = Mesh::from_triangles(x, &p.tris);
     m.set_layer("uv", Domain::Corner, Data::V2(Arc::new(p.flat.iter().flatten().map(|q| q.map(|x| x as f32)).collect())));
@@ -444,15 +475,7 @@ pub fn make(c: &Cloth, files: &Files) -> Result<Mesh, String> {
         border = m.f32s("border").map(<[f32]>::to_vec).unwrap_or_default();
         m.layers.retain(|l| l.name == "uv");
     }
-    if sides == 2 {
-        let mut o = thick(&m, c.t as f32, &border);
-        if matches!(c.fall.cut, Cut::Wear(_)) {
-            // Which side of it a face is on, for what is worn over and under it.
-            let (n, front) = (o.faces(), m.faces());
-            o.set_layer("worn", Domain::Face, Data::U32(Arc::new((0..n).map(|f| u32::from(f >= front)).collect())));
-        }
-        Ok(o)
-    } else { let n = m.faces(); m.set_layer("wear", Domain::Face, Data::F32(Arc::new(vec![0.; n]))); Ok(m) }
+    Ok((m, border))
 }
 
 /// How far in from the border each point is, along the cloth, up to a little past `hem`; 1 at
@@ -476,7 +499,7 @@ fn from_border(m: &Mesh, hem: f32) -> Vec<f32> {
 fn thick(m: &Mesh, t: f32, border: &[f32]) -> Mesh {
     use relay_mesh::math::{add, mul};
     let n = crate::rig::smooth_normals(m);
-    let half = |v: usize| t * 0.5 * (1. + 0.8 * border.get(v).copied().unwrap_or(0.));
+    let half = |v: usize| half(t, border, v);
     let count = m.vertices() as u32;
     let mut at: Vec<[f32; 3]> = (0..m.vertices()).map(|v| add(m.positions[v], mul(n[v], half(v)))).collect();
     at.extend((0..m.vertices()).map(|v| add(m.positions[v], mul(n[v], -half(v)))));
@@ -544,7 +567,7 @@ fn cord(p: &Pattern, line: &str, r: f64) -> Result<Mesh, String> {
 pub fn said(s: &Shape, files: &Files, out: &mut Vec<Said>) {
     if let Shape::Solid(s) = s {
         match s.as_ref() {
-            crate::recipe::Solid::Cloth(c) if c.cord.is_none() => out.extend(fallen(&c.fall, files).ok().map(|f| f.said.clone())),
+            crate::recipe::Solid::Cloth(c) if c.cord.is_none() && c.extra.is_none() => out.extend(fallen(&c.fall, files).ok().map(|f| f.said.clone())),
             crate::recipe::Solid::Moved { of, .. } | crate::recipe::Solid::Smooth { of, .. } | crate::recipe::Solid::Fewer { of, .. } => said(of, files, out),
             _ => {}
         }
@@ -595,9 +618,35 @@ pub fn uv_of(s: &Shape) -> crate::recipe::Uv {
     crate::recipe::Uv::Box
 }
 
-/// Whether it is only a cord along a cloth's edge.
+/// Makes a shape something other cloth is to lie on; whether that has any use for it.
+pub fn lain_on(s: &mut Shape) -> bool {
+    use crate::recipe::{Extra, Solid};
+    if let Shape::Solid(b) = s {
+        match b.as_mut() {
+            Solid::Cloth(c) => {
+                if let Some(t) = &mut c.trim { t.under = true }
+                return !matches!(c.extra, Some(Extra::Buttons { .. }));
+            }
+            Solid::Moved { of, .. } | Solid::Smooth { of, .. } | Solid::Fewer { of, .. } => return lain_on(of),
+            _ => {}
+        }
+    }
+    true
+}
+
+/// What fell for it, when it is cloth or goes with some.
+pub fn fall_of(s: &Shape) -> Option<&Fall> {
+    let Shape::Solid(b) = s else { return None };
+    match b.as_ref() {
+        crate::recipe::Solid::Cloth(c) => Some(&c.fall),
+        crate::recipe::Solid::Moved { of, .. } | crate::recipe::Solid::Smooth { of, .. } | crate::recipe::Solid::Fewer { of, .. } => fall_of(of),
+        _ => None,
+    }
+}
+
+/// Whether it is only a cord along a cloth's edge, or its buttons or belt.
 pub fn is_cord(s: &Shape) -> bool {
-    matches!(s, Shape::Solid(s) if matches!(s.as_ref(), crate::recipe::Solid::Cloth(c) if c.cord.is_some()))
+    matches!(s, Shape::Solid(s) if matches!(s.as_ref(), crate::recipe::Solid::Cloth(c) if c.cord.is_some() || c.extra.is_some()))
 }
 
 /// The same shape with the triangles of its cloth below `under` no longer than `edge`.

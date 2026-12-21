@@ -151,6 +151,8 @@ pub fn body_of(v: Value, eval: &Evaluator) -> anyhow::Result<Option<Shape>> {
         anyhow::bail!("{} has no body yet for cloth to lie on: make it first", r.name);
     }
     // Nothing that does not change its shape: the cloth would fall again for a clip or a moved line.
+    // Nor buttons: what lies on them does not show them.
+    r.parts.retain_mut(|p| crate::cloth::lain_on(&mut p.part.shape));
     r.parts.iter_mut().for_each(|p| (p.part.span, p.hide, p.swing) = (Span::default(), false, None));
     (r.name, r.faces, r.done, r.texture) = (String::new(), Vec::new(), None, None);
     r.clothes.iter_mut().for_each(|c| c.span = Span::default());
