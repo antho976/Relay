@@ -8,7 +8,7 @@ use crate::kinds;
 use crate::link::{Link, Refused};
 use crate::player::Player;
 use crate::theme::*;
-use gpui::{AnyElement, Context, Div, Entity, FontWeight, SharedString, Task, UniformListScrollHandle, Window, div, prelude::*, px, relative, rgb, uniform_list};
+use gpui::{AnyElement, Context, Div, Entity, FontWeight, ScrollHandle, SharedString, Task, UniformListScrollHandle, Window, div, prelude::*, px, relative, rgb, uniform_list};
 use gpui_component::input::{Editor, EditorState};
 use relay_bus::ops::chat::ChatView;
 use relay_bus::types::{Entry, EntryKind};
@@ -23,6 +23,9 @@ const OPEN: usize = 8;
 /// The most of a file that is read.
 const MOST: u64 = 2 * 1024 * 1024;
 
+/// A file as it was when read: how long it was, and when it was last written.
+type Stamp = (u64, Option<std::time::SystemTime>);
+
 struct Row {
     depth: usize,
     path: String,
@@ -34,10 +37,11 @@ struct Row {
 struct Opened {
     path: String,
     text: Option<Entity<EditorState>>,
-    /// A video, played in place of its text; made again when the file's size changed.
-    player: Option<(u64, Entity<Player>)>,
-    /// A 3D model, drawn and turned in place of its text; made again when its size changed.
-    model: Option<(u64, Entity<crate::model::ModelView>)>,
+    /// A video, played in place of its text; made again when the file was written again.
+    player: Option<(Stamp, Entity<Player>)>,
+    /// A 3D model, drawn and turned in place of its text; read again when the file was written
+    /// again: a model exported twice is often as long as before.
+    model: Option<(Stamp, Entity<crate::model::ModelView>)>,
     /// Why there is no text to show, or that only its start is shown.
     note: Option<SharedString>,
     /// The folder changed while another file was in view: read again when shown.
@@ -56,6 +60,8 @@ pub struct Files {
     rows: Vec<Row>,
     scroll: UniformListScrollHandle,
     files: Vec<Opened>,
+    /// The keys of the files open, over the one in view.
+    strip: ScrollHandle,
     at: usize,
     error: Option<String>,
     stale: bool,
@@ -104,7 +110,7 @@ impl Files {
         let mut files = Files {
             link, project: chat.project_id, worktree: Some(chat.worktree.clone()).filter(|root| !root.is_empty()),
             title: project.to_string().into(), branch: chat.branch.clone().into(),
-            listed: HashMap::new(), open: HashSet::new(), rows: Vec::new(), scroll: UniformListScrollHandle::new(), files: Vec::new(), at: 0,
+            listed: HashMap::new(), open: HashSet::new(), rows: Vec::new(), scroll: UniformListScrollHandle::new(), files: Vec::new(), strip: ScrollHandle::new(), at: 0,
             error: None, stale: false, soon: None,
         };
         files.list(vec![String::new()], cx);
@@ -233,6 +239,8 @@ impl Files {
             self.at = self.files.len() - 1;
             self.read(path, window, cx);
         }
+        // Its key is in view, however many are open.
+        self.strip.scroll_to_item(self.at);
         cx.notify();
     }
 
@@ -241,7 +249,11 @@ impl Files {
         ask["path"] = json!(path);
         ask["max_bytes"] = json!(MOST);
         cx.spawn_in(window, async move |this, cx| {
-            let got = cx.background_executor().spawn(async move { link.call("file.read", ask) }).await;
+            let (got, at) = cx.background_executor().spawn(async move {
+                let got = link.call("file.read", ask);
+                let at = got.as_ref().ok().and_then(|out| std::fs::metadata(out["path"].as_str()?).ok()?.modified().ok());
+                (got, at)
+            }).await;
             this.update_in(cx, |files, window, cx| {
                 let Some(file) = files.files.iter_mut().find(|file| file.path == path) else { return };
                 match got {
@@ -250,9 +262,16 @@ impl Files {
                         let video = out["path"].as_str().filter(|_| out["mime"].as_str().is_some_and(|mime| mime.starts_with("video/")));
                         let model = out["path"].as_str().filter(|_| out["mime"].as_str().is_some_and(|mime| mime.starts_with("model/")) && crate::model::is_model(&path));
                         if out["text"].is_null() && let Some(on_disk) = model {
-                            if file.model.as_ref().is_none_or(|(size, _)| *size != bytes) {
-                                let on_disk = std::path::PathBuf::from(on_disk);
-                                file.model = Some((bytes, cx.new(|cx| crate::model::ModelView::new(on_disk, cx))));
+                            match &mut file.model {
+                                Some((stamp, model)) if *stamp != (bytes, at) => {
+                                    *stamp = (bytes, at);
+                                    model.update(cx, |model, cx| model.again(cx));
+                                }
+                                Some(_) => {}
+                                None => {
+                                    let on_disk = std::path::PathBuf::from(on_disk);
+                                    file.model = Some(((bytes, at), cx.new(|cx| crate::model::ModelView::new(on_disk, cx))));
+                                }
                             }
                             (file.text, file.note, file.player) = (None, None, None);
                             cx.notify();
@@ -261,10 +280,10 @@ impl Files {
                         file.model = None;
                         if out["text"].is_null() && let Some(on_disk) = video {
                             // Read again after a change in the folder: the same video plays on;
-                            // one of another size is another video, and the old one stops.
-                            if file.player.as_ref().is_none_or(|(size, _)| *size != bytes) {
+                            // one written again is another video, and the old one stops.
+                            if file.player.as_ref().is_none_or(|(stamp, _)| *stamp != (bytes, at)) {
                                 let on_disk = std::path::PathBuf::from(on_disk);
-                                file.player = Some((bytes, cx.new(|_| Player::new(on_disk, false, None))));
+                                file.player = Some(((bytes, at), cx.new(|_| Player::new(on_disk, false, None))));
                             }
                             (file.text, file.note) = (None, None);
                             cx.notify();
@@ -349,7 +368,7 @@ impl Files {
 
     /// The files open, as keys to switch between and close.
     fn opened(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut strip = div().id("opened").w_full().h(px(36.)).flex_none().flex().items_center().gap(px(2.)).px(px(6.)).border_b_1().border_color(edge()).overflow_x_hidden();
+        let mut strip = div().id("opened").w_full().h(px(36.)).flex_none().flex().items_center().gap(px(2.)).px(px(6.)).border_b_1().border_color(edge()).overflow_x_scroll().track_scroll(&self.strip);
         for (at, file) in self.files.iter().enumerate() {
             let on = at == self.at;
             let (glyph, color) = kinds::of(&file.path);
