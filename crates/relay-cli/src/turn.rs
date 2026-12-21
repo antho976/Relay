@@ -59,7 +59,18 @@ pub async fn run(instance: Instance, actor_override: Option<&str>, args: TurnArg
     if let Some(run) = args.run {
         asked["run_id"] = json!(run);
     }
-    let turn = wait(instance, actor_override, &asked, "relay turn").await?;
+    let turn = match (wait(instance, actor_override, &asked, "relay turn").await, args.run) {
+        (Ok(turn), _) => turn,
+        // A background run whose turn is refused or given back never starts, and only this process
+        // knows: unsaid, its record would wait for ever.
+        (Err(error), Some(run)) => {
+            let code = error.downcast_ref::<Exit>().map_or(1, |exit| exit.0);
+            eprintln!("relay turn: {error:#}");
+            run_ended(instance, actor_override, json!(0), run, Some(i32::from(code)), None).await;
+            return Ok(code);
+        }
+        (Err(error), None) => return Err(error),
+    };
     eprintln!("relay turn: go");
     let (program, rest) = args.command.split_first().expect("clap requires a command");
     let spawned = tokio::process::Command::new(program).args(rest).spawn();

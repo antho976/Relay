@@ -246,3 +246,82 @@ fn a_background_run_is_stopped_and_survives_a_restart() {
     processes[1].kill().unwrap();
     processes[1].wait().unwrap();
 }
+
+/// A run on hold whose process goes without a word (stopped, or ended by something else) ends as
+/// one that had started does: its record does not read `waiting` for ever, and its session is told.
+#[test]
+fn a_run_that_goes_while_it_waits_for_its_turn_ends() {
+    let (_root, e, a, _) = fixture();
+    let mut holder = carrier();
+    let kind = |more: Value| {
+        let mut ask = json!({"what": "x", "memory_gb": 0.01, "kind": "unreal", "at_once": 1});
+        ask.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        ask
+    };
+    ok(&e, Actor::User, "machine.claim", kind(json!({"pid": holder.id()})));
+    relay_core::turns::look(&e);
+    let run = |what: &str| {
+        let id = ok(&e, Actor::agent(&a), "machine.run.open", json!({"what": what, "command": "x"}))["run_id"].clone();
+        let process = carrier();
+        ok(&e, Actor::agent(&a), "machine.claim", kind(json!({"run_id": id, "pid": process.id()})));
+        relay_core::turns::look(&e);
+        assert_eq!(ok(&e, Actor::User, "machine.run.get", json!({"run_id": id}))["state"], "waiting");
+        (id, process)
+    };
+    let (stopped, mut process) = run("stopped");
+    ok(&e, Actor::agent(&a), "machine.run.stop", json!({"run_id": stopped}));
+    process.wait().unwrap();
+    relay_core::turns::look(&e);
+    let got = ok(&e, Actor::User, "machine.run.get", json!({"run_id": stopped}));
+    assert_eq!((&got["state"], &got["outcome"]), (&json!("ended"), &json!("was stopped by its session")), "{got}");
+    told(&e, &a, "(stopped) was stopped by its session");
+
+    let (lost, mut process) = run("lost");
+    process.kill().unwrap();
+    process.wait().unwrap();
+    relay_core::turns::look(&e);
+    let got = ok(&e, Actor::User, "machine.run.get", json!({"run_id": lost}));
+    assert_eq!((&got["state"], &got["started_at"]), (&json!("ended"), &Value::Null), "{got}");
+    told(&e, &a, "(lost) never started: the process that waited for its turn is gone");
+    holder.kill().unwrap();
+    holder.wait().unwrap();
+}
+
+/// A background run was started by an agent, so its process and its command carry the session's
+/// environment. Recovery, which ends what a crashed engine's agents left, spares them: a run goes
+/// on while Relay restarts.
+#[test]
+fn a_restart_does_not_end_a_background_run() {
+    use std::os::unix::process::CommandExt;
+    let (root, e, a, _) = fixture();
+    let store = std::fs::canonicalize(root.path()).unwrap().join("store/store.db");
+    let agents = |script: &str| {
+        let mut command = std::process::Command::new("sh");
+        command.args(["-c", script]).env("RELAY_SESSION", &a).env("RELAY_INSTANCE", "test").env("RELAY_STORE", &store).process_group(0);
+        command.spawn().unwrap()
+    };
+    let id = ok(&e, Actor::agent(&a), "machine.run.open", json!({"what": "the film", "command": "sleep 60"}))["run_id"].clone();
+    // Its command in a session of its own, as an editor's launcher puts it.
+    let mut run = agents("setsid sleep 61 & wait");
+    ok(&e, Actor::agent(&a), "machine.claim", json!({"what": "the film", "memory_gb": 0.0, "run_id": id, "pid": run.id()}));
+    relay_core::turns::look(&e);
+    let mut left = agents("exec sleep 62");
+    let ends = Instant::now() + Duration::from_secs(5);
+    while relay_core::pty::relay_children("test", store.to_str().unwrap()).len() < 3 && Instant::now() < ends {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    let again = Engine::new(relay_core::Instance::Test, relay_core::store::Store::open(&store, false).unwrap());
+    let report = relay_core::recovery::run(&again).unwrap();
+    relay_core::runs::restore(&again);
+    assert!(run.try_wait().unwrap().is_none(), "the run was ended: {report:?}");
+    assert_eq!(report.reaped_pids, [i64::from(left.id())], "only what the agent left goes");
+    assert_eq!(ok(&again, Actor::User, "machine.run.get", json!({"run_id": id}))["state"], "running");
+    left.wait().unwrap();
+    // SAFETY: a signal to a group this test made.
+    unsafe { libc::killpg(run.id() as i32, libc::SIGKILL) };
+    run.wait().unwrap();
+    for (pid, _) in relay_core::pty::relay_children("test", store.to_str().unwrap()) {
+        unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+    }
+}

@@ -496,7 +496,7 @@ impl Turns {
     fn take_gone(&self, session: Id) -> Vec<Turn> {
         let mut state = self.lock();
         let (gone, kept): (Vec<Turn>, Vec<Turn>) = std::mem::take(&mut state.turns).into_iter()
-            .partition(|turn| turn.session.as_ref().is_some_and(|(id, _)| *id == session) && turn.granted.is_some() && !turn.alive());
+            .partition(|turn| turn.session.as_ref().is_some_and(|(id, _)| *id == session) && (turn.granted.is_some() || turn.ask.run.is_some()) && !turn.alive());
         state.turns = kept;
         gone
     }
@@ -533,7 +533,8 @@ impl Turns {
         let mut gone = Vec::new();
         state.turns.retain(|turn| {
             let keep = turn.alive() && turn.expires().is_none_or(|at| at > now) && (turn.granted.is_some() || now.saturating_duration_since(turn.asked) < WAITS_AT_MOST);
-            if !turn.alive() && turn.granted.is_some() {
+            // A background run's record waits on its process, started or not: it is told either way.
+            if !turn.alive() && (turn.granted.is_some() || turn.ask.run.is_some()) {
                 gone.push(turn.clone());
             }
             keep
@@ -630,13 +631,7 @@ pub fn look(engine: &Arc<Engine>) {
     let others = if waits { others(engine, gpu.as_deref()) } else { Vec::new() };
     let (started, gone, held, changed) = turns.look(room.as_ref(), &others, &|ask, session| uses_now(engine, gpu.as_deref(), ask, session));
     for turn in gone {
-        // A run's process went without saying how its command ended.
-        if let Some(run) = turn.ask.run {
-            let why = turn.why_ended(None, false);
-            crate::runs::ended(engine, run, crate::runs::End::Said { code: None, signal: None, why });
-            continue;
-        }
-        ended(engine, turn, None, false);
+        went(engine, turn);
     }
     for held in held {
         hold(engine, &held);
@@ -745,8 +740,19 @@ pub fn report_run(engine: &Engine, run: Id, signal: Option<i32>) -> Option<Strin
 /// A session's agent ended: its jobs whose process went with it were ended too.
 pub fn session_gone(engine: &Engine, session: Id) {
     for turn in engine.turns.take_gone(session) {
-        ended(engine, turn, None, false);
+        went(engine, turn);
     }
+}
+
+/// The process of `turn` went without saying how its command ended: a background run's record
+/// ends with it, any other turn is told by itself.
+fn went(engine: &Engine, turn: Turn) {
+    let Some(run) = turn.ask.run else { return ended(engine, turn, None, false) };
+    let end = match turn.granted {
+        Some(_) => crate::runs::End::Said { code: None, signal: None, why: turn.why_ended(None, false) },
+        None => crate::runs::End::Gone("never started: the process that waited for its turn is gone".into()),
+    };
+    crate::runs::ended(engine, run, end);
 }
 
 /// Tell the session and the person that `turn` was ended and why, with how to start it again.

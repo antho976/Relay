@@ -34,6 +34,10 @@ def say(line):
 def done(ok):
     say(json.dumps({"type": "result", "subtype": "success" if ok else "error_during_execution", "is_error": not ok, "duration_ms": 5, "num_turns": 1}))
 keep("args.log", sys.argv[1:])
+# Its log was deleted, as Claude does after a while.
+if "--resume" in sys.argv and os.path.exists(os.path.join(here, "forgot")):
+    sys.stderr.write("No conversation found with session ID: " + sys.argv[sys.argv.index("--resume") + 1] + "\n")
+    sys.exit(1)
 # What a model's tool call would do: asked of Relay's socket as its MCP server asks, from this process.
 if os.path.exists(os.path.join(here, "calls.json")):
     import socket, uuid
@@ -1187,6 +1191,59 @@ fn a_chat_takes_its_first_words_before_its_checkout_is_made() {
     ok(&f.engine, "chat.write", json!({"session": name, "text": "third"}));
     wait_until_within("the answer", Duration::from_secs(20), || state_of(&f.engine, &name) == "idle");
     assert!(Path::new(&worktree).join("README.md").is_file());
+}
+
+/// The checkout could not be made: what the person wrote meanwhile stands in the chat as said, so
+/// the agent that starts on their next message reads it too.
+#[test]
+fn words_that_reached_no_agent_go_with_the_next_ones() {
+    let f = fixture();
+    let hooks = f.root.join("ws/app/.relay/hooks");
+    let held = relay_core::hooks::writes();
+    let name = ok(&f.engine, "session.create", json!({"project_id": 1, "provider": "claude", "worktree": "new", "later": true}))["name"].as_str().unwrap().to_string();
+    ok(&f.engine, "chat.write", json!({"session": name, "text": "Fix the login page"}));
+    // Its hooks cannot be written there: the checkout fails.
+    let aside = f.root.join("hooks-aside");
+    std::fs::rename(&hooks, &aside).unwrap();
+    std::fs::write(&hooks, "").unwrap();
+    drop(held);
+    wait_until_within("the failure", Duration::from_secs(20), || kinds(&ok(&f.engine, "chat.get", json!({"session": name}))).contains(&"done"));
+    std::fs::remove_file(&hooks).unwrap();
+    std::fs::rename(&aside, &hooks).unwrap();
+
+    ok(&f.engine, "chat.write", json!({"session": name, "text": "try again"}));
+    let told = || f.kept("heard.log").iter().filter(|line| line["type"] == "user").map(|line| line["message"]["content"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    wait_until_within("the words", Duration::from_secs(20), || !told().is_empty());
+    let first = told().remove(0);
+    assert!(first.contains("Fix the login page") && first.ends_with("try again"), "{first}");
+    wait_until_within("the answer", Duration::from_secs(20), || state_of(&f.engine, &name) == "idle");
+    ok(&f.engine, "chat.write", json!({"session": name, "text": "thanks"}));
+    wait_until("the thanks", || told().len() == 2);
+    assert_eq!(told()[1], "thanks", "once");
+}
+
+/// Claude deletes its logs after a while, and a start that resumes one of them leaves at once: the
+/// chat goes on with an agent that starts anew, told how the chat ended, not one that dies on
+/// every message.
+#[test]
+fn a_chat_whose_conversation_claude_forgot_goes_on() {
+    let mut f = fixture();
+    let told = |f: &Fixture| f.kept("heard.log").iter().filter(|line| line["type"] == "user").map(|line| line["message"]["content"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    f.write("Fix the login page");
+    f.wait_state("idle");
+    assert_eq!(f.session()["provider_ref"], Value::Null, "the stand-in names none for these words");
+    f.engine.store.lock().execute("UPDATE sessions SET provider_ref='00000000-0000-4000-8000-000000000001' WHERE name=?1", [&f.name]).unwrap();
+    ok(&f.engine, "session.park", json!({"session": f.name}));
+    f.wait_for("the close said", |event| matches!(event, Event::Ended { .. }));
+
+    std::fs::write(f.root.join("agent/forgot"), "").unwrap();
+    ok(&f.engine, "chat.write", json!({"session": f.name, "text": "go on"}));
+    wait_until("the new agent's answer", || told(&f).len() == 2 && f.state() == "idle");
+    let last = told(&f).pop().unwrap();
+    assert!(last.contains("They: Fix the login page") && last.contains("You: Two words.") && last.ends_with("go on"), "{last}");
+    assert_eq!(f.kept("args.log").iter().map(|args| args.as_array().unwrap().iter().any(|arg| arg == "--resume")).collect::<Vec<_>>(), [false, true, false]);
+    let page = ok(&f.engine, "chat.get", json!({"session": f.name}));
+    assert!(kinds(&page).ends_with(&["user", "note", "text", "done"]), "{:?}", kinds(&page));
 }
 
 fn state_of(engine: &Engine, name: &str) -> String {

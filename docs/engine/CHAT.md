@@ -11,7 +11,9 @@ tools. What differs is how its agent runs. In a terminal Claude Code draws a scr
 chat it is started with `-p` and JSON lines both ways, and the engine holds its pipes. So everything
 that is true of a session stays true of a chat (`session.park`, `session.close`, peers, mail, device
 and machine turns), and a session moves between the two: one never runs in both at once, and each
-start resumes Claude's own conversation whichever ran last.
+start resumes Claude's own conversation whichever ran last. Claude deletes its own logs after 30 days:
+a chat whose conversation is gone starts a new one with how the old one ended (`chat::start_anew`), and
+a note in the chat says so.
 
 The stream's extra arguments, before the session's usual ones:
 
