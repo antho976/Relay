@@ -1,6 +1,6 @@
 //! What running every test of a program once taught: which of them run each line of the source.
-//! Kept beside the repository's objects, for every checkout of it, and as good as the files it was
-//! learned from: each is remembered by what it held, so lines are found again after it changed.
+//! Kept for every checkout of a repository, and as good as the files it was learned from: each is
+//! remembered by what it held, so lines are found again after it changed.
 
 use crate::program::Program;
 use crate::trace::Ran;
@@ -76,7 +76,7 @@ impl Learned {
         self.lines.get(file).is_some_and(|runs| runs.get(runs.partition_point(|(_, end, _)| (*end as usize) < line)).is_some_and(|(begin, ..)| *begin as usize <= line))
     }
 
-    /// The file it is kept in, under the repository's own git folder.
+    /// The file it is kept in.
     pub fn place(kept: &Path, package: &str, target: &str) -> PathBuf {
         kept.join(format!("{package}~{}.json", if target.is_empty() { "unit" } else { target }))
     }

@@ -185,6 +185,8 @@ impl Source {
             match own {
                 Some(text) if !text.trim().is_empty() => { words.push_str(text.trim()); words.push(' '); }
                 _ if !words.is_empty() => break,
+                // What stands under the first code is about that code.
+                _ if !matches!(self.lang, Lang::Rust | Lang::Markdown) && !text.is_empty() && !["#", "import", "from", "package", "using", "use ", "\"use", "'use", "<script", "@file"].iter().any(|start| text.starts_with(start)) => break,
                 _ => {}
             }
         }

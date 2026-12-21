@@ -21,6 +21,8 @@ use std::sync::Mutex;
 
 /// Where a run's plan is, for the programs cargo starts ([`program`]).
 const PLAN: &str = "RELAY_TEST_PLAN";
+/// How long what was learned of a repository is kept untouched.
+const KEEP: Duration = Duration::from_secs(90 * 24 * 3600);
 
 #[derive(clap::Args)]
 pub struct TestArgs {
@@ -153,11 +155,21 @@ fn metadata(folder: &Path, root: &Path) -> Result<Cargo> {
 /// What failed: package, target, name. Nothing where some of it did not run.
 type Failed = Option<Vec<(String, Option<String>, String)>>;
 
-/// Where what the tests ran is kept: beside the repository's objects, for every checkout of it.
+/// Where what the tests ran is kept, for every checkout of a repository: under the person's cache,
+/// which an agent's sandboxed commands write too (`hooks::BUILD_DIRS`), as they do not `.git`.
 fn learned_at(root: &Path, folder: &Path) -> Result<PathBuf> {
     let out = Run::new("git").args(["rev-parse", "--path-format=absolute", "--git-common-dir"]).current_dir(root).output().context("asking git for the repository")?;
-    let name = folder.strip_prefix(root).map(|name| name.display().to_string().replace('/', "+")).unwrap_or_default();
-    Ok(PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()).join("relay-tests").join(name))
+    let common = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    let cache = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cache"))).context("no HOME to keep anything in")?;
+    let all = cache.join("relay/tests");
+    let inside = folder.strip_prefix(root).map(|name| name.display().to_string()).unwrap_or_default();
+    // `home-antho-relay`, by the path of the repository every checkout shares.
+    let named: String = format!("{}/{inside}", common.trim_end_matches("/.git")).chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    let own = all.join(named[named.len().saturating_sub(120)..].trim_matches('-'));
+    // What no run touched for a season is of a repository that is gone.
+    let old = |folder: &Path| std::fs::read_dir(folder).is_ok_and(|mut files| files.all(|file| file.and_then(|file| file.metadata()).and_then(|file| file.modified()).is_ok_and(|at| at.elapsed().is_ok_and(|age| age > KEEP))));
+    for other in std::fs::read_dir(&all).into_iter().flatten().flatten().map(|other| other.path()).filter(|other| *other != own) { if old(&other) { let _ = std::fs::remove_dir_all(other); } }
+    Ok(own)
 }
 
 fn target_name(target: &Target) -> &str {
@@ -390,9 +402,6 @@ fn capture(command: &mut Run) -> Result<(String, i32)> {
 
 /// What it came to; the whole of a failure's output goes to a file.
 fn tell(text: &str, code: i32) -> Result<String> {
-    if code == 0 { return Ok(Digest::of(text).told(Some(0), None).trim_end().lines().filter(|line| !line.starts_with("The whole log")).collect::<Vec<_>>().join("\n").trim_end().to_owned()); }
-    let (path, mut file) = coding::place()?;
-    use std::io::Write;
-    file.write_all(text.as_bytes())?;
-    Ok(Digest::of(text).told(Some(code), Some(&path.display().to_string())).trim_end().to_owned())
+    if code != 0 { return coding::failed(text, code); }
+    Ok(Digest::of(text).told(Some(0), None).trim_end().lines().filter(|line| !line.starts_with("The whole log")).collect::<Vec<_>>().join("\n").trim_end().to_owned())
 }

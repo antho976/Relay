@@ -370,6 +370,9 @@ impl Tally {
 }
 
 /// Words that say nothing of what is looked for.
+/// How much more a thing counts whose name is all words that were asked.
+const FIT: f64 = 0.6;
+
 const EMPTY: &[&str] = &[
     "the", "and", "are", "for", "from", "with", "that", "this", "what", "where", "when", "which", "who", "how", "why", "does", "did", "was", "were", "has", "have", "had", "its", "it", "is", "in",
     "of", "to", "on", "at", "by", "an", "as", "be", "or", "if", "so", "do", "my", "me", "you", "your", "can", "not", "no", "code", "file", "find", "function", "defined", "written", "called", "name",
@@ -421,6 +424,7 @@ struct Read {
 }
 
 fn words(project: &Project, asked: &str, ask: &Ask, one: bool) -> String {
+    let terms_of = terms;
     let terms = terms(asked);
     if terms.is_empty() { return format!("Nothing to look for in \"{asked}\": name a function, a type or a file, or say what it does.\n"); }
     let finders: Vec<memmem::Finder> = terms.iter().map(|term| memmem::Finder::new(term.as_str())).collect();
@@ -479,8 +483,11 @@ fn words(project: &Project, asked: &str, ask: &Ask, one: bool) -> String {
                 score_of += rare[n] * (count * 2.2 / (count + 1.2 * (0.4 + 0.6 * long)) + if file { 1.0 } else { 0.0 });
             }
             if held == 0.0 { continue; }
+            // `CONTEXT` for "the context": called by the words asked and by nothing else.
+            let parts = terms_of(&item.name).len().max(1);
+            let named = called.iter().filter(|count| **count > 0).count().min(parts) as f64 / parts as f64;
             // Half the words in one place beat all of them spread over a file.
-            let told = score_of * held / whole * kind(&source.path, source.lang) * (0.5 + 0.5 * score / best);
+            let told = score_of * (1.0 + FIT * named) * held / whole * kind(&source.path, source.lang) * (0.5 + 0.5 * score / best);
             hits.push(Hit { file: n, item: at, score: told });
         }
         sources.push(source);

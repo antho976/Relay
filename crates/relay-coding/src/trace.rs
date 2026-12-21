@@ -179,3 +179,40 @@ mod imp {
         Some(program.lines_of(stop))
     }
 }
+
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+mod tests {
+    use super::*;
+
+    /// Followed by the test under it: one side of it runs, on a thread of its own.
+    #[test]
+    fn followed() {
+        let side = std::env::var_os("RELAY_NO_SUCH_NAME").is_some();
+        std::thread::spawn(move || {
+            if side {
+                eprintln!("the side that does not run");
+            } else {
+                eprintln!("the side that runs");
+            }
+        }).join().unwrap();
+    }
+
+    #[test]
+    fn the_lines_a_test_ran_are_told() {
+        // `relay test` follows this very program while it learns, and one follower is all there is.
+        if std::fs::read_to_string("/proc/self/status").unwrap().lines().any(|line| line.strip_prefix("TracerPid:").is_some_and(|pid| pid.trim() != "0")) { return; }
+        let own = std::env::current_exe().unwrap();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).unwrap();
+        let program = Program::read(&own, root).unwrap();
+        let ran = run(Command::new(&own).args(["--exact", "trace::tests::followed", "--nocapture"]), &program).unwrap();
+        let out = String::from_utf8_lossy(&ran.out).into_owned();
+        assert!(ran.status.success() && out.contains("the side that runs"), "{out}");
+        assert!(!ran.started);
+        let text = include_str!("trace.rs");
+        let line = |of: &str| text.lines().position(|line| line.contains(&format!("eprintln!(\"{of}"))).unwrap() as u32 + 1;
+        let lines: Vec<u32> = ran.lines.iter().map(|line| program.lines[*line as usize]).filter(|(file, _)| program.files[*file as usize] == "crates/relay-coding/src/trace.rs").map(|(_, line)| line).collect();
+        assert!(lines.contains(&line("the side that runs")) && !lines.contains(&line("the side that does not run")), "{lines:?}");
+        let error = run(&mut Command::new("/no/such/program"), &program).err().unwrap();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+    }
+}

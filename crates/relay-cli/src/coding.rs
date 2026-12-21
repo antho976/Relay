@@ -1,5 +1,6 @@
-//! `relay where` and `relay log` (and `relay test`, in quick.rs): what makes coding cheaper for an agent (docs/CODING.md). Both
-//! answer from the files alone, so they work with no engine running and inside a chat's sandbox.
+//! `relay where` and `relay log` (and `relay test`, in quick.rs): what makes coding cheaper for an
+//! agent (docs/CODING.md). They answer from the files alone, so they work with no engine running
+//! and inside a chat's sandbox.
 
 use super::*;
 use relay_coding::{builds, find, log};
@@ -78,6 +79,15 @@ pub fn log(args: &LogArgs) -> Result<u8> {
 /// What a command's output comes to, its log named already.
 fn ended(text: &str, code: i32) -> String {
     if text.len() <= log::SHORT { text.to_owned() } else { log::Digest::of(text).told(Some(code), None) }
+}
+
+/// A failed command's output: whole when it is short, else its errors and where the rest is.
+pub fn failed(text: &str, code: i32) -> Result<String> {
+    if text.len() <= log::SHORT { return Ok(text.trim_end().to_owned()); }
+    let (path, mut file) = place()?;
+    use std::io::Write;
+    file.write_all(text.as_bytes()).with_context(|| format!("writing {}", path.display()))?;
+    Ok(log::Digest::of(text).told(Some(code), Some(&path.display().to_string())).trim_end().to_owned())
 }
 
 /// A new file for a log, in the chat's own temporary folder.

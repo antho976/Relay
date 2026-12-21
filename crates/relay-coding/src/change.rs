@@ -21,11 +21,17 @@ fn git(root: &Path, args: &[&str]) -> Option<String> {
 pub fn base(root: &Path, since: Option<&str>) -> Option<String> {
     let commit = |name: &str| git(root, &["merge-base", "HEAD", name]).map(|sha| sha.trim().to_owned());
     if let Some(since) = since { return commit(since); }
-    let own = git(root, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap_or_default();
-    let main = git(root, &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).unwrap_or_default();
-    let names = ["origin/dev", "origin/main", "origin/master", main.trim(), "dev", "main", "master"];
-    let count = |sha: &str| git(root, &["rev-list", "--count", &format!("{sha}..HEAD")]).and_then(|count| count.trim().parse::<u64>().ok()).unwrap_or(u64::MAX);
-    names.iter().filter(|name| !name.is_empty() && **name != own.trim()).filter_map(|name| commit(name)).min_by_key(|sha| count(sha)).or_else(|| git(root, &["rev-parse", "HEAD"]).map(|sha| sha.trim().to_owned()))
+    // Those there are, by one question: the one checked out has a `*`, `origin/HEAD` says what it stands for.
+    let told = git(root, &["for-each-ref", "--format=%(HEAD)|%(refname)|%(symref)", "refs/heads/dev", "refs/heads/main", "refs/heads/master", "refs/remotes/origin/dev", "refs/remotes/origin/main", "refs/remotes/origin/master", "refs/remotes/origin/HEAD"]).unwrap_or_default();
+    let names = told.lines().filter(|line| !line.starts_with('*')).filter_map(|line| line.rsplit('|').find(|name| !name.is_empty()));
+    let mut commits: Vec<String> = names.collect::<std::collections::BTreeSet<_>>().into_iter().filter_map(commit).collect();
+    commits.sort_unstable();
+    commits.dedup();
+    if commits.len() > 1 {
+        let count = |sha: &str| git(root, &["rev-list", "--count", &format!("{sha}..HEAD")]).and_then(|count| count.trim().parse::<u64>().ok()).unwrap_or(u64::MAX);
+        commits.sort_by_cached_key(|sha| count(sha));
+    }
+    commits.into_iter().next().or_else(|| git(root, &["rev-parse", "HEAD"]).map(|sha| sha.trim().to_owned()))
 }
 
 /// Every file that differs from `base`, committed or not, and new ones git does not ignore.
@@ -60,7 +66,7 @@ pub fn lines(root: &Path, base: &str, files: &[String], kept: &Kept) -> Vec<Chan
     files.iter().map(|path| Change { path: path.clone(), lines: found.remove(path).filter(|_| root.join(path).exists()) }).collect()
 }
 
-fn since(was: &str, now: &str) -> Vec<Range<usize>> {
+pub(crate) fn since(was: &str, now: &str) -> Vec<Range<usize>> {
     similar::TextDiff::from_lines(was, now).ops().iter().filter(|op| op.tag() != similar::DiffTag::Equal).map(|op| op.new_range()).collect()
 }
 

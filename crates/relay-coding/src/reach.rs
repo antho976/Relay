@@ -107,12 +107,6 @@ impl Was {
         }
     }
 
-    /// Whether a function has more to it than a compiler can fold away without a trace: a program
-    /// with no line of it does not have it at all, and none of its tests runs it.
-    fn long(&self, function: &Item) -> bool {
-        (function.head..=function.to).filter(|line| !self.source.silent(*line)).count() > SMALL
-    }
-
     /// The function `line` stands in, the outer one of two.
     fn function(&self, line: usize) -> Option<usize> {
         let items = &self.source.items;
@@ -304,7 +298,7 @@ impl Workspace {
     pub fn read(packages: Vec<Package>, files: &[String], read: impl Fn(&str) -> Option<String> + Sync) -> Self {
         let owned: Vec<(usize, &String)> = files.iter().filter(|path| lang(path) == Some(Lang::Rust)).filter_map(|path| {
             // The innermost package whose folder holds it.
-            let package = (0..packages.len()).filter(|n| path.strip_prefix(packages[*n].folder.as_str()).is_some_and(|rest| rest.starts_with('/'))).max_by_key(|n| packages[*n].folder.len())?;
+            let package = (0..packages.len()).filter(|n| rest(path, &packages[*n].folder).is_some()).max_by_key(|n| packages[*n].folder.len())?;
             Some((package, path))
         }).collect();
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
@@ -330,7 +324,7 @@ impl Workspace {
         for (at, file) in self.files.iter().enumerate() {
             let source = &file.source;
             // A crate's examples, benches and build script are in none of its test programs.
-            let tested = file.target != Target::Unit || source.path[self.packages[file.package].folder.len()..].starts_with("/src/");
+            let tested = file.target != Target::Unit || rest(&source.path, &self.packages[file.package].folder).is_some_and(|path| path.starts_with("src/"));
             let mut taken = vec![false; source.lines.len()];
             for (n, item) in source.items.iter().enumerate() {
                 *self.called.entry(item.name.clone()).or_default() += 1;
@@ -467,7 +461,7 @@ impl Workspace {
     }
 
     fn package_of(&self, path: &str) -> Option<usize> {
-        (0..self.packages.len()).filter(|n| path.strip_prefix(self.packages[*n].folder.as_str()).is_some_and(|rest| rest.starts_with('/'))).max_by_key(|n| self.packages[*n].folder.len())
+        (0..self.packages.len()).filter(|n| rest(path, &self.packages[*n].folder).is_some()).max_by_key(|n| self.packages[*n].folder.len())
     }
 
     /// The tests of one program, by what it learned.
@@ -516,7 +510,7 @@ impl Workspace {
                     let function = was.function(line).map(|item| &was.source.items[item]);
                     let ran = learned.runs(&change.path, line, was.around(line), true);
                     // Of a function folded into its callers, some of them may hold no line.
-                    let whole = if ran.is_none() { function.is_some_and(|item| was.long(item)) } else { function.is_none_or(|item| learned.has(&change.path, item.head)) };
+                    let whole = if ran.is_none() { function.is_some_and(|item| long(&was.source, item)) } else { function.is_none_or(|item| learned.has(&change.path, item.head)) };
                     tests.extend(ran.into_iter().flatten().map(str::to_owned));
                     if let Some(item) = function.or_else(|| was.source.at(line).map(|item| &was.source.items[item])) { self.by_name((at, owner(&was.source, item)), &item.name, How::of(&was.source, item), 0, whole, &mut next); }
                 }
@@ -538,7 +532,7 @@ impl Workspace {
                     let line = was.near(line);
                     let Some(function) = was.function(line).map(|item| &was.source.items[item]).filter(|function| function.name == item.name) else { whole = false; break };
                     let ran = learned.runs(&source.path, line, was.around(line), false);
-                    whole = ran.is_some() || was.long(function);
+                    whole = ran.is_some() || long(&was.source, function);
                     if !whole { break; }
                     tests.extend(ran.into_iter().flatten().map(str::to_owned));
                 }
@@ -564,7 +558,9 @@ impl Workspace {
             // `impl Drop for A { fn drop… }`: nobody calls it by name, whoever has an `A` may run it.
             let implied = item.is_some_and(|item| !piece.names.contains(&item.name));
             let fresh = was.is_none_or(|was| item.is_some_and(|item| !was.source.items.iter().any(|other| other.name == item.name && other.kind == item.kind)));
-            for name in &piece.names { self.by_name((file, item.and_then(|item| owner(source, item))), name, piece.how(source, name), 0, code && !(implied && fresh), next); }
+            // In a file it knew, what the function's lines ran is told by those lines.
+            let known = item.is_some_and(|item| code && (was.is_some() || long(source, item)));
+            for name in &piece.names { self.by_name((file, item.and_then(|item| owner(source, item))), name, piece.how(source, name), 0, known && !(implied && fresh), next); }
         }
     }
 
@@ -605,13 +601,8 @@ impl Workspace {
         let mut parts = Vec::new();
         let mut item = piece.item;
         while let Some(at) = item { parts.push(source.items[at].name.clone()); item = source.items[at].inside; }
-        let folder = self.packages[file.package].folder.as_str();
-        let path = source.path[folder.len() + 1..].trim_end_matches(".rs");
-        let (root, inside) = match &file.target {
-            Target::Unit => ("src/", path.strip_prefix("src/").unwrap_or(path)),
-            Target::Test(_) => ("tests/", path.strip_prefix("tests/").unwrap_or(path)),
-        };
-        let _ = root;
+        let path = rest(&source.path, &self.packages[file.package].folder).unwrap_or(&source.path).trim_end_matches(".rs");
+        let inside = path.strip_prefix(match &file.target { Target::Unit => "src/", Target::Test(_) => "tests/" }).unwrap_or(path);
         let first = match &file.target { Target::Test(name) => self.packages[file.package].tests.iter().any(|(test, start)| test == name && *start == source.path), Target::Unit => matches!(inside, "lib" | "main") };
         if !first { parts.extend(inside.trim_end_matches("/mod").rsplit('/').map(str::to_owned)); }
         parts.reverse();
@@ -620,6 +611,11 @@ impl Workspace {
 
     /// How many tests the packages hold, for what is left out.
     pub fn tests(&self) -> usize { self.pieces.iter().filter(|piece| piece.test).count() }
+}
+
+/// `path` from `folder`, which is empty for the root.
+fn rest<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
+    if folder.is_empty() { Some(path) } else { path.strip_prefix(folder)?.strip_prefix('/') }
 }
 
 fn builds_on(packages: &[Package], package: usize, on: usize) -> bool {
@@ -632,6 +628,12 @@ fn builds_on(packages: &[Package], package: usize, on: usize) -> bool {
         }
     }
     false
+}
+
+/// Whether a function has more to it than a compiler can fold away without a trace: a program with no
+/// line of it does not have it at all, and none of its tests runs it.
+fn long(source: &Source, function: &Item) -> bool {
+    (function.head..=function.to).filter(|line| !source.silent(*line)).count() > SMALL
 }
 
 /// The type or trait an item is part of.
@@ -668,4 +670,107 @@ fn targets(packages: &[Package], files: &[File]) -> Vec<Target> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const POOL: &str = "//! The pool.\npub const IDLE: u64 = 900;\n\npub fn sweep(age: u64) -> bool {\n    let old = age > IDLE;\n    old\n}\n\npub fn tiny(age: u64) -> u64 { age + 1 }\n\npub fn apart() -> u64 {\n    7\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn it_sweeps() { assert!(super::sweep(1000)); }\n    #[test]\n    fn it_is_apart() { assert_eq!(super::apart(), 7); }\n}\n";
+    const LIB: &str = "pub mod pool;\n\npub fn close(age: u64) -> u64 {\n    pool::tiny(age)\n}\n";
+    const ALL: &str = "#[test]\nfn it_closes() {\n    assert_eq!(a::close(1), 2);\n}\n\n#[test]\nfn it_reads() {\n    assert!(include_str!(\"said.txt\").len() > 1);\n}\n";
+
+    fn packages() -> Vec<Package> {
+        let package = |name: &str, uses: &[&str], tests: &[&str]| Package { name: name.into(), folder: name.into(), uses: uses.iter().map(|name| (*name).to_owned()).collect(), tests: tests.iter().map(|test| ((*test).to_owned(), format!("{name}/tests/{test}.rs"))).collect() };
+        vec![package("a", &[], &["all"]), package("b", &["a"], &[]), package("c", &[], &[])]
+    }
+
+    fn files() -> BTreeMap<String, String> {
+        [("a/src/pool.rs", POOL), ("a/src/lib.rs", LIB), ("a/tests/all.rs", ALL), ("a/tests/said.txt", "said\n"), ("b/src/lib.rs", "pub fn b() -> u64 {\n    a::pool::apart()\n}\n#[test]\nfn it_is_b() { assert_eq!(b(), 7); }\n"), ("c/src/lib.rs", "#[test]\nfn it_is_c() {}\n")]
+            .iter().map(|(path, text)| ((*path).to_owned(), (*text).to_owned())).collect()
+    }
+
+    /// What a program learned, from its lines (from 0) and the tests that run them.
+    fn learned(tests: &[&str], lines: &[(&str, &[(u32, u32)])]) -> Learned {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.json");
+        let sets: Vec<Vec<usize>> = (0..tests.len()).map(|n| vec![n]).collect();
+        let files: BTreeMap<&str, String> = lines.iter().map(|(path, _)| (*path, format!("first {path}"))).collect();
+        let lines: BTreeMap<&str, Vec<u32>> = lines.iter().map(|(path, lines)| (*path, lines.iter().flat_map(|(line, test)| [*line, 0, *test]).collect())).collect();
+        std::fs::write(&path, json!({"v": 4, "tests": tests, "failed": [], "started": [], "files": files, "sets": sets, "lines": lines}).to_string()).unwrap();
+        Learned::read(&path).unwrap()
+    }
+
+    fn known() -> BTreeMap<(String, Target), Learned> {
+        BTreeMap::from([
+            // The compiler left nothing of `tiny`.
+            (("a".to_owned(), Target::Unit), learned(&["pool::tests::it_sweeps", "pool::tests::it_is_apart"], &[("a/src/pool.rs", &[(3, 0), (4, 0), (6, 0), (10, 1), (11, 1), (17, 0), (19, 1)])])),
+            (("a".to_owned(), Target::Test("all".to_owned())), learned(&["it_closes", "it_reads"], &[("a/src/lib.rs", &[(2, 0), (3, 0)]), ("a/tests/all.rs", &[(1, 0), (2, 0), (6, 1), (7, 1)])])),
+            (("b".to_owned(), Target::Unit), learned(&["it_is_b"], &[("a/src/pool.rs", &[(10, 0), (11, 0)]), ("b/src/lib.rs", &[(0, 0), (1, 0), (4, 0)])])),
+            (("c".to_owned(), Target::Unit), learned(&["it_is_c"], &[("c/src/lib.rs", &[(1, 0)])])),
+        ])
+    }
+
+    /// What runs after `edit` changed `path`, as `package target test`.
+    fn after(path: &str, edit: impl Fn(&str) -> String) -> Vec<String> {
+        let mut files = files();
+        let was = files.clone();
+        files.insert(path.to_owned(), edit(files.get(path).map_or("", String::as_str)));
+        let names: Vec<String> = files.keys().cloned().collect();
+        let workspace = Workspace::read(packages(), &names, |path| files.get(path).cloned());
+        let now: BTreeMap<String, String> = files.iter().map(|(path, text)| (path.clone(), if was.get(path) == Some(text) { format!("first {path}") } else { "other".into() })).collect();
+        let lines = was.get(path).map(|was| crate::change::since(was, &files[path]));
+        let (picks, nothing) = workspace.choose(&known(), &[Change { path: path.to_owned(), lines }], &now, |sha| was.get(sha.strip_prefix("first ")?).cloned());
+        let mut out: Vec<String> = nothing.iter().map(|path| format!("nothing reads {path}")).collect();
+        for ((package, target), pick) in picks {
+            let target = match target { Target::Unit => "unit".to_owned(), Target::Test(name) => name };
+            match pick { Pick::All(why) => out.push(format!("{package} {target}: {why}")), Pick::Some(tests) => out.extend(tests.iter().map(|test| format!("{package} {target} {test}"))) }
+        }
+        out
+    }
+
+    #[test]
+    fn a_changed_line_is_tested_by_what_ran_it() {
+        assert_eq!(after("a/src/pool.rs", |text| text.replace("    7\n", "    3 + 4\n")), ["a unit pool::tests::it_is_apart", "b unit it_is_b"]);
+        assert_eq!(after("a/src/pool.rs", |text| text.replace("//! The pool.", "//! A pool.")), Vec::<String>::new(), "a comment runs nothing");
+        assert_eq!(after("c/src/lib.rs", |text| text.replace("{}", "{ assert!(true); }")), ["c unit it_is_c"]);
+    }
+
+    #[test]
+    fn what_has_no_code_of_its_own_is_followed_to_who_uses_it() {
+        assert_eq!(after("a/src/pool.rs", |text| text.replace("900", "901")), ["a unit pool::tests::it_sweeps"], "a constant");
+        assert_eq!(after("a/src/pool.rs", |text| text.replace("age + 1", "1 + age")), ["a all it_closes"], "a function folded into its caller");
+        assert_eq!(after("a/tests/said.txt", |_| "other\n".into()), ["a all it_reads"], "a file a test takes in");
+    }
+
+    #[test]
+    fn what_is_newer_than_what_was_learned_is_run() {
+        let test = |text: &str| text.replace("7); }\n", "7); }\n    #[test]\n    fn it_is_new() { super::tiny(3); }\n");
+        assert_eq!(after("a/src/pool.rs", test), ["a unit pool::tests::it_is_new"]);
+        // A function made since, called by one that is known.
+        assert_eq!(after("a/src/pool.rs", |text| text.replace("    7\n", "    seven()\n").replace("pub fn apart", "fn seven() -> u64 { 7 }\n\npub fn apart")), ["a unit pool::tests::it_is_apart", "b unit it_is_b"]);
+    }
+
+    #[test]
+    fn what_cannot_be_told_runs_everything_it_may_touch() {
+        assert_eq!(after("a/Cargo.toml", |_| "[package]\n".into()), ["a unit: a/Cargo.toml changed", "a all: a/Cargo.toml changed", "b unit: a/Cargo.toml changed"]);
+        assert_eq!(after("c/data.bin", |_| "x".into()), ["c unit: c/data.bin changed, and what reads it is not known"]);
+        assert_eq!(after("README.md", |_| "x".into()), ["nothing reads README.md"]);
+        let mut known = known();
+        known.remove(&("c".to_owned(), Target::Unit));
+        let files = files();
+        let workspace = Workspace::read(packages(), &files.keys().cloned().collect::<Vec<_>>(), |path| files.get(path).cloned());
+        let (picks, _) = workspace.choose(&known, &[Change { path: "c/src/lib.rs".into(), lines: None }], &BTreeMap::new(), |_| None);
+        assert_eq!(picks, Picks::from([(("c".to_owned(), Target::Unit), Pick::All("what each of its tests runs is not known yet".into()))]));
+    }
+
+    #[test]
+    fn a_name_is_a_call_only_where_it_is_said_as_one() {
+        let said = |how: How, line: &str| { let source = Source::new("a.rs".into(), Lang::Rust, format!("fn x() {{\n{line}\n}}\n")); how.said(&source, 1, "lock", &(0..3)) };
+        for line in ["lock(&a);", "let a = b.map(lock);", "crate::a::lock(b)", "x(..lock(b))"] { assert!(said(How::Function, line), "{line}"); }
+        for line in ["a.lock()", "let lock = 1; f(lock)", "a.lock", "block(a)", "// lock(a)", "\"lock(a)\""] { assert!(!said(How::Function, line), "{line}"); }
+        for line in ["a.lock()", "Mutex::lock(&a)"] { assert!(said(How::Method, line), "{line}"); }
+        assert!(!said(How::Method, "lock(&a)"));
+    }
 }

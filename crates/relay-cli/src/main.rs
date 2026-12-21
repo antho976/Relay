@@ -1182,9 +1182,6 @@ fn resolve_existing(path: &Path) -> PathBuf {
     }
 }
 
-/// How much of a failed check's output the refusal shows: the end, where the failure is.
-const CHECK_TAIL_LINES: usize = 80;
-
 /// `guardrails.check_on_push` (check.rs): run the project's check in the pushing worktree and
 /// refuse the push when it fails. Its output is shown only on failure, so a passing push costs
 /// the agent one line. A push that changes nothing the check reads, or whose files already
@@ -1235,7 +1232,7 @@ async fn pre_push(instance: Instance, actor_override: Option<&str>) -> Result<u8
         eprintln!("relay: `{command}` passed in {seconds}s; pushing.");
         return Ok(0);
     }
-    print_tail(&ran.stdout);
+    print_failure(&ran);
     let status = ran.status.code().map_or_else(|| "killed by a signal".to_string(), |code| format!("exit {code}"));
     eprintln!(
         "relay: push refused: `{command}` failed ({status}, {seconds}s). Fix what it reports and push again; \
@@ -1245,16 +1242,13 @@ async fn pre_push(instance: Instance, actor_override: Option<&str>) -> Result<u8
     Ok(1)
 }
 
-/// The last [`CHECK_TAIL_LINES`] of a check's output, on stderr.
-fn print_tail(output: &[u8]) {
-    let output = String::from_utf8_lossy(output);
-    let lines: Vec<&str> = output.lines().collect();
-    let tail = &lines[lines.len().saturating_sub(CHECK_TAIL_LINES)..];
-    if tail.len() < lines.len() {
-        eprintln!("[… {} earlier lines]", lines.len() - tail.len());
-    }
-    for line in tail {
-        eprintln!("{line}");
+/// What a failed check said, on stderr: its errors, and where the whole of it is.
+fn print_failure(ran: &std::process::Output) {
+    let output = String::from_utf8_lossy(&ran.stdout);
+    match coding::failed(&output, ran.status.code().unwrap_or(-1)) {
+        Ok(told) => eprintln!("{told}"),
+        // Nowhere to keep it: all of it, here.
+        Err(error) => eprintln!("{output}\nrelay: {error:#}"),
     }
 }
 
