@@ -279,12 +279,16 @@ impl Baked {
     }
 }
 
-/// The last few bakes, by the shapes they were made from.
-pub struct Kept(Mutex<crate::cache::Lru<Baked>>);
+/// The last few bakes, by the shapes they were made from; and the noise their last paintings
+/// worked out (`field::Worked`), by bake and pattern, in a budget of its own: losing some costs
+/// only the time to work it out again, never a bake.
+pub struct Kept(Mutex<crate::cache::Lru<Baked>>, Mutex<crate::cache::Lru<field::Worked>>);
 
 impl Default for Kept {
     fn default() -> Kept {
-        Kept(Mutex::new(crate::cache::Lru::new(300 << 20)))
+        // 384 MB holds every pattern of three 2048 px models (textures.star); RELAY_ART_NOISE_MB sets it.
+        let noise = std::env::var("RELAY_ART_NOISE_MB").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(384);
+        Kept(Mutex::new(crate::cache::Lru::new(300 << 20)), Mutex::new(crate::cache::Lru::new(noise << 20)))
     }
 }
 
@@ -492,6 +496,24 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
     probes.extend(bake::probes(&model, baked.high.as_deref(), &missing, match t.size { 4096 => 1536, n => (n as usize / 2).max(256) }));
     probes.retain(|(f, _)| wanted.contains(f));
     bake_ms += ms(at);
+    // The patterns this painting runs, with what an earlier one worked out of them on this bake.
+    let noise_key = |p: &field::Pattern| *blake3::Hasher::new().update(&key).update(serde_json::to_string(p).unwrap_or_default().as_bytes()).finalize().as_bytes();
+    let mut worked: Vec<(field::Pattern, Arc<field::Worked>)> = Vec::new();
+    {
+        let mut noise = kept.1.lock().unwrap_or_else(|e| e.into_inner());
+        for l in t.mats.iter().filter(|(n, _)| names.contains(n)).flat_map(|m| &m.1.layers).chain(&t.over) {
+            for x in l.fields() {
+                x.each(&mut |x| {
+                    if let Field::Noise(p) = x {
+                        if !worked.iter().any(|(q, _)| q == p) {
+                            let w = noise.get(&noise_key(p)).unwrap_or_else(|| Arc::new(field::Worked::new(t.size as usize)));
+                            worked.push((p.clone(), w));
+                        }
+                    }
+                });
+            }
+        }
+    }
     let at = Instant::now();
     let ask = paint::Ask {
         model: &model,
@@ -505,9 +527,17 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
         shade: Some(shade),
         tile: None,
         deep: t.out.deep(),
+        worked,
     };
     let done = paint::paint(&ask, probes);
     *baked.probes.lock().unwrap_or_else(|e| e.into_inner()) = done.probes;
+    {
+        let mut noise = kept.1.lock().unwrap_or_else(|e| e.into_inner());
+        for (p, w) in ask.worked {
+            let bytes = w.bytes();
+            noise.put(noise_key(&p), w, bytes);
+        }
+    }
     let s = &baked.layout.said;
     let said = Said {
         size: t.size,
@@ -554,7 +584,7 @@ pub fn tile(t: &Tile) -> Maps {
     let (faces, _) = bake::raster(&layout, t.size as usize, 0);
     let model = bake::Model::new(&mesh, &layout, &tangent);
     let layers: Vec<Layer> = t.layers.iter().map(paint::flat_layer).collect();
-    let ask = paint::Ask { model: &model, high: None, faces: &faces, hits: &[], side: t.size as usize, margin: 0, layers: vec![Some(layers.iter().collect())], over: Vec::new(), shade: None, tile: Some(m), deep: t.out.deep() };
+    let ask = paint::Ask { model: &model, high: None, faces: &faces, hits: &[], side: t.size as usize, margin: 0, layers: vec![Some(layers.iter().collect())], over: Vec::new(), shade: None, tile: Some(m), deep: t.out.deep(), worked: Vec::new() };
     let done = paint::paint(&ask, Vec::new());
     let maps = done.files.iter().filter(|f| matches!(f.0, Kind::Color | Kind::Normal | Kind::Orm | Kind::Glow)).count();
     let said = Said { size: t.size, pieces: 1, coverage: 1., stretch: 1., worst_stretch: 1., px_per_m: (t.size as f32 / m).round(), mean: round(done.mean, 1e3), dark: round(done.dark, 1e3), light: round(done.light, 1e3), memory_mb: memory(t.size, maps), paint_ms: ms(at), notes: done.notes, ..Default::default() };

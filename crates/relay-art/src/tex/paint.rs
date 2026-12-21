@@ -3,7 +3,7 @@
 //! for (dirt in a groove, wear on a crest), and the heights' slopes become the normal map.
 
 use super::bake::{High, Model, Under, NONE};
-use super::field::{Batch, Field, Frame, How, Laid, Probes, Scene, Small};
+use super::field::{Batch, Field, Frame, How, Laid, Pattern, Probes, Scene, Small, Worked};
 use super::{Kind, Layer, Paint, Rgb};
 use rayon::prelude::*;
 use relay_mesh::bvh::Bvh;
@@ -27,6 +27,8 @@ pub struct Ask<'a> {
     pub shade: Option<Field>,
     /// The side in metres of a picture that repeats.
     pub tile: Option<f32>,
+    /// Patterns kept from an earlier painting of this layout (`Baked`); empty for none.
+    pub worked: Vec<(Pattern, Arc<Worked>)>,
     /// The normal map in 16 bits a channel.
     pub deep: bool,
 }
@@ -280,7 +282,7 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
     let px = sorted.get(sorted.len() / 2).copied().unwrap_or(0.001);
 
     // Everything the coats name that has to be found on the model once.
-    let mut scene = Scene { probes, tile: ask.tile, frames: frames(body), ..Default::default() };
+    let mut scene = Scene { probes, tile: ask.tile, frames: frames(body), worked: ask.worked.clone(), ..Default::default() };
     let coats: Vec<&Layer> = ask.layers.iter().flatten().flatten().chain(&ask.over).copied().collect();
     let mut named: Vec<&Field> = Vec::new();
     for l in &coats {

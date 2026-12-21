@@ -452,7 +452,7 @@ pub struct Wide {
 
 /// The triangles of one leaf, lane by lane: a corner, two edges and the index each had in the mesh.
 /// A lane with none is all 0, which no ray meets.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 #[repr(C, align(16))]
 struct Tri4 {
     corner: [[f32; 4]; 3],
@@ -500,7 +500,7 @@ impl Tri4 {
 }
 
 /// Four child boxes, lane by lane, so the slab test of all four runs as one vector loop.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 #[repr(C, align(16))]
 struct Node4 {
     lo: [[f32; 4]; 3],
@@ -611,10 +611,10 @@ const FAR: f32 = 1e30;
 impl Bvh {
     /// This tree with every node's grandchildren folded in, up to four children a node.
     pub fn wide(&self) -> Wide {
-        let mut w = Wide { nodes: Vec::new(), leaves: Vec::new() };
+        let mut w = Wide { nodes: Vec::with_capacity(self.nodes.len() / 2 + 1), leaves: Vec::with_capacity(self.tris.len() / 2 + 1) };
         if !self.tris.is_empty() {
-            let kids = if self.nodes[0].count > 0 { vec![0] } else { self.kids(0) };
-            w.node(self, &kids);
+            let kids = if self.nodes[0].count > 0 { Kids { at: [0; 4], n: 1 } } else { self.kids(0) };
+            w.node(self, kids.list(), 0);
             w.nodes.shrink_to_fit();
             w.leaves.shrink_to_fit();
         }
@@ -623,36 +623,76 @@ impl Bvh {
 
     /// Up to four descendants of inner node `i` that cover it, opening the largest inner one
     /// until there are four or only leaves are left.
-    fn kids(&self, i: usize) -> Vec<usize> {
+    fn kids(&self, i: usize) -> Kids {
         let n = &self.nodes[i];
-        let mut kids = vec![n.first as usize, n.right as usize];
-        while kids.len() < 4 {
+        let mut kids = Kids { at: [n.first as usize, n.right as usize, 0, 0], n: 2 };
+        while kids.n < 4 {
             let open = kids
+                .list()
                 .iter()
                 .enumerate()
                 .filter(|(_, &k)| self.nodes[k].count == 0)
                 .max_by(|a, b| area(self.nodes[*a.1].lo, self.nodes[*a.1].hi).total_cmp(&area(self.nodes[*b.1].lo, self.nodes[*b.1].hi)));
             let Some((at, &k)) = open else { break };
-            kids.swap_remove(at);
-            kids.push(self.nodes[k].first as usize);
-            kids.push(self.nodes[k].right as usize);
+            // As `Vec::swap_remove` and two pushes.
+            kids.at[at] = kids.at[kids.n - 1];
+            kids.at[kids.n - 1] = self.nodes[k].first as usize;
+            kids.at[kids.n] = self.nodes[k].right as usize;
+            kids.n += 1;
         }
         kids
     }
 }
 
+/// Up to four binary nodes under one wide node, in lane order.
+#[derive(Clone, Copy)]
+struct Kids {
+    at: [usize; 4],
+    n: usize,
+}
+
+impl Kids {
+    fn list(&self) -> &[usize] {
+        &self.at[..self.n]
+    }
+}
+
+/// Wide nodes this shallow have their subtrees laid out on threads of their own, then joined in
+/// lane order: the same arrays as one thread makes, since a subtree's nodes and leaves follow
+/// each other without a gap.
+const WIDE_SPLIT_DEPTH: usize = 2;
+
 impl Wide {
     /// Adds a node over binary nodes `kids`, and everything under them; returns its index.
-    fn node(&mut self, b: &Bvh, kids: &[usize]) -> u32 {
+    fn node(&mut self, b: &Bvh, kids: &[usize], depth: usize) -> u32 {
         let at = self.nodes.len();
         self.nodes.push(Node4 { lo: [[FAR; 4]; 3], hi: [[FAR; 4]; 3], child: [EMPTY; 4] });
+        // Near the top, the inner children's subtrees are built side by side, each on its own.
+        let mut apart: [Option<Wide>; 4] = [None, None, None, None];
+        if depth < WIDE_SPLIT_DEPTH && b.tris.len() > WIDE_PASS {
+            let made: Vec<(usize, Wide)> = kids
+                .par_iter()
+                .enumerate()
+                .filter(|(_, &k)| b.nodes[k].count == 0)
+                .map(|(lane, &k)| {
+                    let mut w = Wide { nodes: Vec::new(), leaves: Vec::new() };
+                    w.node(b, b.kids(k).list(), depth + 1);
+                    (lane, w)
+                })
+                .collect();
+            for (lane, w) in made {
+                apart[lane] = Some(w);
+            }
+        }
         for (lane, &k) in kids.iter().enumerate() {
             let n = b.nodes[k];
             let code = if n.count > 0 {
                 self.leaf(b, &b.order[n.first as usize..(n.first + n.count) as usize], &n)
+            } else if let Some(w) = apart[lane].take() {
+                self.join(w)
             } else {
                 let grand = b.kids(k);
-                self.node(b, &grand)
+                self.node(b, grand.list(), depth + 1)
             };
             let node = &mut self.nodes[at];
             for d in 0..3 {
@@ -662,6 +702,24 @@ impl Wide {
             node.child[lane] = code;
         }
         at as u32
+    }
+
+    /// Appends a subtree built on its own (its root first), its indices moved past what is here;
+    /// returns its root's index.
+    fn join(&mut self, w: Wide) -> u32 {
+        let (nodes, leaves) = (self.nodes.len() as u32, self.leaves.len() as u32);
+        self.nodes.extend(w.nodes.into_iter().map(|mut n| {
+            for c in &mut n.child {
+                *c = match *c {
+                    EMPTY => EMPTY,
+                    c if c & LEAF_BIT != 0 => (c & !0x0fff_ffff) | ((c & 0x0fff_ffff) + leaves),
+                    c => c + nodes,
+                };
+            }
+            n
+        }));
+        self.leaves.extend(w.leaves);
+        nodes
     }
 
     /// Adds a leaf of these triangles; more than four (a tree as deep as it may go) are a node of
@@ -1096,6 +1154,18 @@ mod tests {
         }
         assert!(k > 3000);
         assert!(Bvh::new(vec![]).nearest([0.; 3], 1.).is_none());
+    }
+
+    #[test]
+    fn the_wide_tree_is_the_same_on_threads() {
+        // Over the size that builds its top on threads.
+        let m = crate::report::tests::torus(1., 0.3, 400, 200).triangulate();
+        assert!(m.faces() > WIDE_PASS);
+        let b = Bvh::of(&m);
+        let mut one = Wide { nodes: Vec::new(), leaves: Vec::new() };
+        one.node(&b, b.kids(0).list(), WIDE_SPLIT_DEPTH);
+        let many = b.wide();
+        assert!(one.nodes == many.nodes && one.leaves == many.leaves, "{} and {} nodes", one.nodes.len(), many.nodes.len());
     }
 
     #[test]
