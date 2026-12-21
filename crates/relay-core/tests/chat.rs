@@ -275,13 +275,11 @@ fn a_turn_is_stopped_and_an_agent_that_will_not_stop_is_ended() {
     assert_eq!(ok(&f.engine, "chat.stop", json!({"session": f.name}))["stopped"], true);
     f.wait_state("idle");
     assert_eq!(f.kept("heard.log")[1]["request"]["subtype"], "interrupt");
-    // The chat reads idle a moment before the last of the turn's events reach a listener.
-    let mut stopped = f.shown();
-    wait_until("what was listened to and what is read to agree", || {
-        stopped = f.shown();
-        read(&f.get()) == stopped
+    // The chat reads idle a moment before the last of the turn's events is read or reaches a listener.
+    wait_until("the turn ended, cut, both as listened to and as read", || {
+        let stopped = f.shown();
+        read(&f.get()) == stopped && stopped.items.iter().any(|item| matches!(item.kind, ItemKind::Done { ok: false, .. }))
     });
-    assert!(stopped.items.iter().any(|item| matches!(item.kind, ItemKind::Done { ok: false, .. })), "the turn ended, cut");
     assert_eq!(ok(&f.engine, "chat.stop", json!({"session": f.name}))["stopped"], false, "nothing left to stop");
 
     // One that never answers the stop is killed, and its session reads exited, to be resumed.
