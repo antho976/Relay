@@ -105,6 +105,10 @@ pub async fn start(instance: Instance, store_path: Option<PathBuf>) -> Result<Se
     crate::runs::restore(&engine);
     // Jobs split over chats go on from where the last engine left them (split).
     crate::split::spawn(&engine);
+    {
+        let engine = engine.clone();
+        let _ = std::thread::Builder::new().name("undo-sweep".into()).spawn(move || crate::undo::sweep(&engine));
+    }
     // Arbiter's strategies wake on their bars (arbiter::spawn_runner).
     crate::arbiter::spawn_runner(&engine);
     // Aide's jobs wake on their schedules and on the person's data (aide::spawn).

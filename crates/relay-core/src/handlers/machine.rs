@@ -157,8 +157,9 @@ fn ask(p: ClaimIn) -> Result<Ask, BusError> {
     if what.is_empty() || what.chars().count() > 120 {
         return invalid("say what you will run, in up to 120 characters");
     }
-    // A background run may need no more than any command: it still has a turn, to be shown.
-    if !p.memory_gb.is_finite() || !gpu.is_finite() || p.memory_gb < 0.0 || gpu < 0.0 || p.memory_gb + gpu <= 0.0 && p.run_id.is_none() {
+    // A background run may need no more than any command: it still has a turn, to be shown, and
+    // to hand to what it leaves running.
+    if !p.memory_gb.is_finite() || !gpu.is_finite() || p.memory_gb < 0.0 || gpu < 0.0 || p.memory_gb + gpu <= 0.0 && p.run_id.is_none() && p.turn_id.is_none() {
         return invalid("say how many GB of memory, or of graphics memory, it will take at its largest");
     }
     if p.at_once == Some(0) || p.at_once.is_some() && p.kind.is_none() {
