@@ -67,8 +67,9 @@ pub fn defaults() -> &'static Value {
             "undo": { "grace_days": 7 },
             // Gaming mode (gaming.rs): `on` caps every agent to `threads` CPU threads at the
             // lowest CPU and disk priority; `auto` also does while a game runs. `until` (RFC 3339)
-            // is when `on` turns itself off.
-            "performance": { "gaming": { "on": false, "auto": false, "threads": 2, "until": null } },
+            // is when `on` turns itself off. `memory_gb`: what the agents may hold meanwhile; null
+            // is a quarter of the machine's memory, 0 no limit.
+            "performance": { "gaming": { "on": false, "auto": false, "threads": 2, "until": null, "memory_gb": null } },
             // `hook_retention_days`: allowed hook calls (purge.rs), a row per agent tool call.
             "audit": { "retention_days": 180, "hook_retention_days": 30 },
             // `layout.current.<project>` is the shell's last arrangement (ui.rs).

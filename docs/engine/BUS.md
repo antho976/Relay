@@ -559,7 +559,8 @@ relay schema [<op>]                          print bus.v1.json, or one op's payl
 relay ops [--mine]                           list ops (with --mine: only those my actor may call)
 relay turn [--memory GB] [--gpu GB] [--kind NAME [--at-once N]] [--alone] [--for TEXT] -- <command…>
                                              wait for a turn on the machine (§10.22), run the command, give the
-                                             turn back when it ends; exits with the command's code
+                                             turn back when it ends; exits with the command's code. A program the
+                                             command leaves running (an editor) keeps the turn until it exits
 relay turn --background [--expect TIME] [the same options] -- <command…>
                                              a long command run outside the caller's shell (§10.22): prints the
                                              run's id, its output file and how to look at it, and returns at once;
@@ -847,7 +848,7 @@ All `app.*` mutations except `app.resources.watch` are `user_only` (§9.1 layer 
 | op | attrs | payload → result |
 |---|---|---|
 | `app.version` | query | `{}` → `{ version, instance, build: {profile, git_sha, built_at} }` |
-| `app.status` | query | `{}` → `{ pid, uptime_s, store_path, socket_path, sessions_live: number, providers: ProviderInfo[], gaming: GamingStatus }` — `GamingStatus = { supported, on, auto, threads, active, game?, until? }`: gaming mode (`settings: performance.gaming.{on, auto, threads, until}`, default off, off, 2, null; `until` is when it turns itself off, and setting `on` clears it, so set it after). While it is active no new turn on the machine starts (§10.22). While `active` (`on`, or `auto` with a game running: Steam's launch reaper, gamescope or Lutris's wrapper), every agent and what it runs share `threads` CPU threads at the lowest CPU and disk priority — each agent is moved into a scope under the user manager's `relay-agents.slice`, and the cap is that slice's `CPUQuota`/`CPUWeight`/`IOWeight`, so the engine and the window stay uncapped. `supported` is false without a systemd user manager. The engine emits `gaming.changed` (the same object) when it changes |
+| `app.status` | query | `{}` → `{ pid, uptime_s, store_path, socket_path, sessions_live: number, providers: ProviderInfo[], gaming: GamingStatus }` — `GamingStatus = { supported, on, auto, threads, active, game?, until? }`: gaming mode (`settings: performance.gaming.{on, auto, threads, until, memory_gb}`, default off, off, 2, null, null; `until` is when it turns itself off, and setting `on` clears it, so set it after). While it is active no new turn on the machine starts (§10.22). While `active` (`on`, or `auto` with a game running: Steam's launch reaper, gamescope or Lutris's wrapper), every agent and what it runs share `threads` CPU threads at the lowest CPU and disk priority — each agent is moved into a scope under the user manager's `relay-agents.slice`, and the cap is that slice's `CPUQuota`/`CPUWeight`/`IOWeight`, so the engine and the window stay uncapped. They hold at most `memory_gb` meanwhile (null: a quarter of the machine's memory, 4 at least; 0: no limit): what they hold over it is pushed out first (`memory.reclaim`), then `MemoryHigh` keeps it there, which slows a program and never ends it; without swap only file cache goes and no limit is set. `supported` is false without a systemd user manager. The engine emits `gaming.changed` (the same object) when it changes |
 | `app.quit` | mutation · always · global | `{ force?: bool }` → `{}` — refuses (`conflict`/`app.sessions_live`) unless `force` or no live sessions |
 | `app.resources.get` | query · unlocked | `{ disk?: bool }` (`false`: the worktrees' disk is not walked again after the answer) → `{ relay: {pid, rss_mb, cpu_pct}, panes: {session, pid, rss_mb, cpu_pct, memory_mb, swap_mb, files_mb, gpu_mb?, killed}[], worktrees: {path, disk_mb, build_mb?}[], store_mb, total_rss_mb, machine?: {total_mb, available_mb, swap_total_mb, swap_used_mb, tmp_total_mb?, tmp_used_mb?, left_behind_mb, short, gpu?: {name, total_mb, used_mb, free_mb}} }` — `rss_mb` is the agent's own process; `memory_mb`, `cpu_pct` and the rest count everything the session runs, from its systemd scope (D169): programs and files in `/tmp` (`files_mb`), swapped out (`swap_mb`) or not. `left_behind_mb`: files in memory whose session has ended. `gpu` is the last `nvidia-smi` reading under 30 s old. The engine warns the person and the biggest user once when `short` |
 | `app.resources.watch` | mutation · never · global | `{ on: bool }` → `{}` — while any client watches, `resource.sample` events flow (§1.3); otherwise none |
@@ -1656,7 +1657,20 @@ beside the store, a running one takes its turn again, and one whose process is g
 with where its output is. Records are kept a week after the run ends.
 
 While the person plays (gaming mode) nothing new starts. Each session with a turn running gets one
-priority mail asking it to finish; nothing is stopped for them, and the line goes on when they are done.
+priority mail asking it to finish and to close an editor it left open; nothing is stopped for them, and
+the line goes on when they are done. A model of this PC is unloaded after one unused minute meanwhile.
+
+A command that starts an editor and ends (`Tools/restart.sh`) leaves its turn to the editor (D190):
+`relay turn` is the reaper of what its command detaches, and hands the turn (`machine.claim` with
+`turn_id` and `pid`) to the largest program left running, whatever its session or group. Build daemons
+that wait for the next build (Gradle, sccache, zenserver and their like) do not count, and one that
+takes next to nothing of what was asked for five minutes after gives the turn back.
+
+A command that runs far past its usual time is said once (`pace.rs`): a `late` note in its chat, which
+the status line reads, and a notification. Usual is the median of the last 20 runs of that name in that
+project (`chats.db`, `pace`), known from the third; late is three times that and five minutes at least,
+counted without the time it was on hold or waited for a yes. A background run is held to twice its
+`expect_minutes`, else to the same history, and its session is mailed too.
 
 ### 10.23 ask
 

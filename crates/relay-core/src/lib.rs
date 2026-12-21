@@ -35,6 +35,7 @@ pub mod machine;
 pub mod runs;
 pub mod turns;
 pub mod mirror;
+pub(crate) mod pace;
 pub mod paths;
 pub mod peer;
 pub mod picture;
