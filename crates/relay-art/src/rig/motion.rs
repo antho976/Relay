@@ -329,7 +329,8 @@ pub fn measure(f: &Figure, c: &Clip) -> Motion {
     }
 
     for m in &c.notes {
-        say("reach", Warning, m.clone(), "lean or move the body toward it, or bring the place nearer");
+        let (check, fix) = if m.starts_with(super::clean::POOR_LOOP) { ("loop", "look at its end in art_film") } else { ("reach", "lean or move the body toward it, or bring the place nearer") };
+        say(check, Warning, m.clone(), fix);
     }
 
     // ---- the feet

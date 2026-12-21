@@ -156,14 +156,20 @@ fn hold_once(f: &Figure, c: &mut Clip, stands: &[Stand], way: [f32; 3]) {
                     // The stands before and after, round the loop: how far off, and how much moved.
                     let turns = n - 1;
                     let gap = |from: usize, to: usize| if to >= from { Some(to - from) } else { round.then(|| to + turns - from) };
-                    let before = ends.iter().filter_map(|e| Some((gap(i_of(e.1), i)?, e.3))).min_by_key(|e| e.0);
-                    let after = ends.iter().filter_map(|e| Some((gap(i, i_of(e.0))?, e.2))).min_by_key(|e| e.0);
+                    let before = ends.iter().filter_map(|e| Some((gap(i_of(e.1), i)?, e.3, i_of(e.1)))).min_by_key(|e| e.0);
+                    let after = ends.iter().filter_map(|e| Some((gap(i, i_of(e.0))?, e.2, i_of(e.0)))).min_by_key(|e| e.0);
                     let ease = |x: f32| x * x * (3. - 2. * x);
                     let d = match (before, after) {
                         (Some(p), Some(q)) => { let x = ease(p.0 as f32 / (p.0 + q.0).max(1) as f32); std::array::from_fn(|k| p.1[k] + (q.1[k] - p.1[k]) * x) }
                         (Some(p), None) | (None, Some(p)) => p.1,
                         (None, None) => [0.; 2],
                     };
+                    if high.is_empty() {
+                        // As the clip has it, but for what its stands were put up or down by, let go within a tenth of a second.
+                        let part = |e: &(usize, [f32; 2], usize)| -low[e.2] * (1. - ease((e.0 as f32 / (c.fps * 0.1)).min(1.)));
+                        let z = before.iter().chain(&after).map(part).sum::<f32>().max(-low[i]);
+                        return add(globe[i][*foot].t, [d[0], d[1], z]);
+                    }
                     // As high over the floor as it should be, from the floor and back to it within a tenth of a second.
                     let near = before.iter().chain(&after).map(|e| e.0).min().unwrap_or(n) as f32;
                     (d, tall(i).max(0.) * ease((near / (c.fps * 0.1)).min(1.)) - low[i])
@@ -182,7 +188,9 @@ fn settle(f: &Figure, c: &mut Clip, feet: &[([usize; 3], Vec<V3>)]) {
     let short: Vec<f32> = c.frames.iter().enumerate().map(|(i, p)| {
         let g = globals(&f.joints, p);
         feet.iter().map(|([up, mid, end], to)| {
-            let far = (len(sub(g[*mid].t, g[*up].t)) + len(sub(g[*end].t, g[*mid].t))) * 0.995;
+            // A little bent, or about as straight as the clip has it: a knee shows a millimetre there.
+            let long = len(sub(g[*mid].t, g[*up].t)) + len(sub(g[*end].t, g[*mid].t));
+            let far = (len(sub(g[*end].t, g[*up].t)) + long * 0.003).clamp(long * 0.995, long * 0.9995);
             let d = sub(g[*up].t, to[i]);
             // A foot further off than the leg is long is not reached by going down.
             d[2] - (far * far - (d[0] * d[0] + d[1] * d[1]).min(far * far * 0.75)).sqrt()

@@ -3,7 +3,7 @@
 //! on whole poses, one a frame, so any may follow any.
 
 use super::math::{axis, between, degrees, euler, inv, norm, qmul, slerp, turn, Trs, Q, STILL};
-use super::{feet, globals, locals, moved, motion, turning, whole, Clip, Figure};
+use super::{clean, feet, globals, locals, moved, motion, turning, whole, Clip, Figure};
 use crate::recipe::*;
 use crate::solid::Files;
 use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
@@ -504,26 +504,9 @@ fn work(f: &Figure, c: &mut Clip, nth: usize, acts: &[(Act, NoSpan)], done: &[Cl
                 }
             }
         }
+        Act::Clean(how) => clean::clean(f, c, how)?,
         Act::Spring { bone: b, stiff, damp, heavy } => spring(f, c, bone(f, b)?, *stiff as f32, *damp as f32, *heavy as f32),
-        Act::Loop { blend } => {
-            c.looped = true;
-            let n = c.frames.len();
-            let k = ((blend * fps).round() as usize).clamp(1, n - 1);
-            let (first, last) = (c.frames[0].clone(), c.frames[n - 1].clone());
-            for i in n - k..n {
-                let x = (i + k + 1 - n) as f32 / k as f32;
-                let x = x * x * (3. - 2. * x);
-                for ((p, a), z) in c.frames[i].iter_mut().zip(&first).zip(&last) {
-                    p.r = norm(qmul(slerp(STILL, qmul(a.r, inv(z.r)), x), p.r));
-                    p.t = add(p.t, mul(sub(a.t, z.t), x));
-                }
-                if let Some(m) = c.morphs.first().cloned() {
-                    let z = c.morphs[n - 1].clone();
-                    c.morphs[i].iter_mut().zip(m.iter().zip(&z)).for_each(|(v, (a, z))| *v += (a - z) * x);
-                }
-            }
-            c.frames[n - 1] = first;
-        }
+        Act::Loop { blend } => meet(c, *blend),
         Act::Speed { by } => again(c, whole / by, |t| t * by),
         Act::Trim { start, end } => {
             if *end <= *start || *end > whole + 1e-3 {
@@ -552,12 +535,43 @@ fn work(f: &Figure, c: &mut Clip, nth: usize, acts: &[(Act, NoSpan)], done: &[Cl
             if *turn { turning::heading_to_root(f, c, false)? }
         }
         Act::InPlace { turn } => {
-            way_to_root(f, c)?;
-            if *turn { turning::heading_to_root(f, c, true)? }
-            for p in &mut c.frames {
-                p[0].t = [f.joints[0].rest.t[0], f.joints[0].rest.t[1], p[0].t[2]];
+            if *turn {
+                way_to_root(f, c)?;
+                turning::heading_to_root(f, c, true)?;
             }
+            in_place(f, c)?;
         }
+    }
+    Ok(())
+}
+
+/// The end of a clip led into its start over its last `blend` seconds, and played round from then on.
+pub(crate) fn meet(c: &mut Clip, blend: f64) {
+    let fps = c.fps as f64;
+    c.looped = true;
+    let n = c.frames.len();
+    let k = ((blend * fps).round() as usize).clamp(1, n - 1);
+    let (first, last) = (c.frames[0].clone(), c.frames[n - 1].clone());
+    for i in n - k..n {
+        let x = (i + k + 1 - n) as f32 / k as f32;
+        let x = x * x * (3. - 2. * x);
+        for ((p, a), z) in c.frames[i].iter_mut().zip(&first).zip(&last) {
+            p.r = norm(qmul(slerp(STILL, qmul(a.r, inv(z.r)), x), p.r));
+            p.t = add(p.t, mul(sub(a.t, z.t), x));
+        }
+        if let Some(m) = c.morphs.first().cloned() {
+            let z = c.morphs[n - 1].clone();
+            c.morphs[i].iter_mut().zip(m.iter().zip(&z)).for_each(|(v, (a, z))| *v += (a - z) * x);
+        }
+    }
+    c.frames[n - 1] = first;
+}
+
+/// The body kept over one spot.
+pub(crate) fn in_place(f: &Figure, c: &mut Clip) -> Result<(), String> {
+    way_to_root(f, c)?;
+    for p in &mut c.frames {
+        p[0].t = [f.joints[0].rest.t[0], f.joints[0].rest.t[1], p[0].t[2]];
     }
     Ok(())
 }

@@ -149,6 +149,10 @@ c.aim("head", place, start, end, most=70)     its front turned at a place
 c.plant(["foot_l"], start, end)     held where they are; c.plant() with no bones puts every standing foot down for good
 c.use("art/in/run.fbx", clip="Run", map={theirs: ours}, feet=True)     another body's clip moved onto this one: turns by
   bone, its way over the ground by leg length, feet put down where they stood. c.use(clip="Open"): one of its own
+c.clean(jitter=1, pops=True, feet=True, loop, drift=False, thin)   motion capture put right: leaps of a frame or two mended,
+  shaking smoothed but blows kept, the floor found, feet that stand held on it. Clean the take on its own body, or right after
+  c.use(..., feet=False). loop=(.8, 1.4): the best loop so many seconds long cut out, on the spot; drift=True: a wander taken
+  out of a clip that means to stay; thin=.001: keys left out where nothing moves by more than that. art_rig says what it did
 c.layer("Wave", ["clavicle_r"], weight=1, start=0, fade=.2, add=False)     an earlier clip on those bones and below
 c.spring("tail_01", stiff=150, damp=8, heavy=0)     it and what hangs on it follow late: tails, ears, straps
 c.loop(blend=.25)  c.speed(1.5)  c.trim(a, b)  c.reverse()  c.mirror()
@@ -192,7 +196,7 @@ hands in the body, a loop that does not meet, a reach that fell short. Fix those
 art_film(path, figure, clip) and look: numbers do not see a stiff or odd pose. It takes frames or times, between=[a, b],
 views=["front", "side"], trails=["hand_r"], follow for clips that travel, paint="weights".
 art_rig(path, figure, clip, bones, times) says where bones are; contacts=[{"a": "hand_r", "b": "handle", "within": .02,
-"from": .4, "to": 1}] whether a hand stays on something. ground_speed is the speed to move the body at in the game."#;
+"from": .4, "to": 1}] whether a hand stays on something, `did` what reaching, steps and cleaning did, in numbers. ground_speed is the speed to move the body at in the game."#;
 
 /// Pictures on a model, by code.
 const TEXTURES: &str = r##"Textures by code. No UVs to lay, no picture to draw: say what each material is.

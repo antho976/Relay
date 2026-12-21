@@ -468,6 +468,7 @@ pub enum Act {
     Use { path: Option<String>, clip: Option<String>, feet: bool, map: Vec<(String, String)> },
     Layer { clip: String, bones: Vec<String>, weight: f64, start: f64, fade: f64, add: bool },
     Spring { bone: String, stiff: f64, damp: f64, heavy: f64 },
+    Clean(crate::rig::clean::Clean),
     Loop { blend: f64 },
     Speed { by: f64 },
     Trim { start: f64, end: f64 },

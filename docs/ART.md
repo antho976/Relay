@@ -106,6 +106,14 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   round, turns each bone as the other's turned, scales its way over the ground by leg length, and
   puts the feet down where they stood. Hands may miss what they touched on a body of other
   proportions: add a `reach()` after it.
+- **Motion capture put right** (`rig/clean.rs`, `clean()`): poses that leap away and back within a
+  tenth of a second and bones that flip over and back are mended; each bone is smoothed over as many
+  frames as its own noise allows, so a still arm is smoothed wide and a blow not at all, and a clip
+  that does not shake is left as it is; the floor is put where the feet stand and each stand held to one
+  place. On asking, a loop is cut out of a long take, a steady wander taken out, and keys left out to a
+  stated error (linear keys, written to the `.glb` only where they say something). `art_rig` gives the
+  numbers before and after in `did`. What it cannot know it leaves: a body that sways slowly over its feet
+  may have meant to, and a foot that goes more than 15 cm while low is taken for a slide that is meant.
 - **Checks** (`art_build`, `art_rig`): feet that slide while they stand, sink or never stand; joints that
   jump a frame, stretch, or bend backwards; hands inside the body; a loop that does not meet; a
   reach that fell short. They measure the skin, and allow for a body's size. They do not see a

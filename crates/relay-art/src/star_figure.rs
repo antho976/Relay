@@ -5,6 +5,7 @@
 
 use crate::recipe::*;
 use crate::rig::check::twin;
+use crate::rig::clean::Clean;
 use crate::rig::skeleton::{tall, template, Build};
 use crate::star_solid::{reads, shape_of};
 use crate::starlib::*;
@@ -600,6 +601,34 @@ fn clip_methods(builder: &mut MethodsBuilder) {
         let b = bind("spring", &["bone", "stiff", "damp", "heavy"], 1, &args.items, &kwargs)?;
         let a = Act::Spring { bone: b.string("bone", "")?, stiff: b.f64("stiff", 150.)?.clamp(1., 5000.), damp: b.f64("damp", 8.)?.clamp(0., 200.), heavy: b.f64("heavy", 0.)? };
         act(this, eval, a)?;
+        Ok(this)
+    }
+
+    /// Motion capture put right: leaps mended, shaking smoothed but blows kept, feet that stand held on
+    /// the floor. `loop`: a stretch that repeats cut out, (at least, at most) seconds long or True.
+    /// `drift`: a steady wander taken out of a clip that means to stay. `thin`: keys left out where
+    /// nothing moves by more than so many metres.
+    fn clean<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let heap = eval.heap();
+        let b = bind("clean", &["jitter", "pops", "feet", "loop", "drift", "thin"], 0, &args.items, &kwargs)?;
+        let cycle = match b.get("loop") {
+            None => None,
+            Some(v) if v.unpack_bool() == Some(false) => None,
+            Some(v) if v.unpack_bool() == Some(true) => Some([0.5, f64::MAX]),
+            Some(v) => {
+                let [least, most] = vecn::<2>(v, heap, "clean() `loop`, True or (least, most) seconds,")?;
+                if !(least > 0. && most >= least) {
+                    anyhow::bail!("clean() `loop` is (least, most) seconds, such as (.8, 1.4)");
+                }
+                Some([least, most])
+            }
+        };
+        let thin = b.get("thin").map(|v| num(v, "clean() `thin`")).transpose()?;
+        if thin.is_some_and(|t| !(1e-5..=0.1).contains(&t)) {
+            anyhow::bail!("clean() `thin` is how far anything may move, in metres: .001 is a millimetre");
+        }
+        let how = Clean { pops: b.bool("pops", true)?, jitter: b.f64("jitter", 1.)?.clamp(0., 10.), feet: b.bool("feet", true)?, drift: b.bool("drift", false)?, cycle, thin };
+        act(this, eval, Act::Clean(how))?;
         Ok(this)
     }
 

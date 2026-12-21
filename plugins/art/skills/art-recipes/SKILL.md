@@ -34,7 +34,8 @@ from files, LODs, broken pieces), `figures` (anything with bones) and `clips` (m
 ## Animation
 
 1. Take a clip that exists before keying one: `c.use("art/in/run.fbx")` moves it onto this body; then
-   `c.reach()` for hands that must touch something, `c.layer()` for an arm over a walk.
+   `c.clean()` if it is raw motion capture (`loop=(.8, 1.4)` cuts a cycle out of a take),
+   `c.reach()` for hands that must touch something (`body=True` when the arm is too short), `c.layer()` for an arm over a walk.
 2. A walk or run is `c.walk(speed)`, not keys. Give the game its `ground_speed`
    (and `turn_rate` for `turn=`). Starts, stops, paths and turns on the spot are its options too: `art_spec("clips")`.
 3. Keyed clips: a bone holds its last key to the end. Arms rest at 45 degrees, so
