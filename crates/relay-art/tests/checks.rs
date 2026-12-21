@@ -123,7 +123,17 @@ fn a_glb_from_elsewhere_is_checked_too() {
     assert_eq!(f.collision.len(), 1);
     assert!(f.mesh.v2s("uv").is_some() && f.mesh.rgba8s("color").is_some());
     let report = f.mesh.weld(1e-6).report();
-    let built = std::sync::Arc::new(relay_art::engine::Built { key: [0; 32], glb: Vec::new(), report, finished: f, lods: Vec::new(), pieces: Vec::new(), cloth: Vec::new() });
+    let built = std::sync::Arc::new(relay_art::engine::Built { key: [0; 32], glb: Vec::new(), report, finished: f, lods: Vec::new(), pieces: Vec::new(), cloth: Vec::new(), looks: Vec::new() });
     let c = check(&built, None, Config::default().rules_for("SM_Knob"));
     assert!(c.ok, "{}", serde_json::to_string(&c).unwrap());
+}
+
+#[test]
+fn a_part_that_floats_is_said() {
+    let e = relay_art::engine::Engine::default();
+    let build = |src: &str| e.build("t.star", src, &[]).unwrap_or_else(|e| panic!("{e}")).1.remove(0).built;
+    let on = build("a = Asset('SM_Shelf')\na.box((.6, .3, .02), mat = 'Oak')\na.box((.1, .1, .1), mat = 'Oak', at = (0, 0, .06))\na.done()");
+    assert!(on.looks.is_empty(), "{:?}", on.looks);
+    let off = build("a = Asset('SM_Shelf')\na.box((.6, .3, .02), mat = 'Oak')\na.box((.1, .1, .1), mat = 'Oak', at = (0, 0, .2))\na.done()");
+    assert!(off.looks.iter().any(|l| l.check == "floats" && l.message.contains("14 cm")), "{:?}", off.looks);
 }

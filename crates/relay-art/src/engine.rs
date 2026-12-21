@@ -26,6 +26,8 @@ pub struct Built {
     pub pieces: Vec<(Arc<Built>, [f32; 3])>,
     /// How each cloth in it fell, with the part it is.
     pub cloth: Vec<(usize, crate::cloth::Said)>,
+    /// What its shape says that a picture would show (`check::looks`).
+    pub looks: Vec<crate::check::Look>,
 }
 
 impl Built {
@@ -507,7 +509,8 @@ fn keep<T>(in_: &Mutex<Vec<(Key, Arc<T>)>>, key: Key, v: Arc<T>, most: usize) {
 fn whole(key: Key, finished: Finished) -> Built {
     let glb = crate::gltf::write_glb(&finished);
     let report = finished.mesh.weld(1e-6).report();
-    Built { key, finished, glb, report, lods: Vec::new(), pieces: Vec::new(), cloth: Vec::new() }
+    let looks = crate::check::looks(&finished.mesh);
+    Built { key, finished, glb, report, lods: Vec::new(), pieces: Vec::new(), cloth: Vec::new(), looks }
 }
 
 /// Whether `name` is a piece of `of`: `SM_Jug_S03` of `SM_Jug`.

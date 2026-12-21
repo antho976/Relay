@@ -172,6 +172,8 @@ c.reach(bone, to, pole, start, end, fade=.15, rot, chain)   a hand or foot at a 
   body=True: where the arm is too short the rest helps (leans, crouches, turns, goes on its toes), feet held, weight over them
 c.aim("head", place, start, end, most=70)     its front turned at a place
 c.plant(["foot_l"], start, end)     held where they are; c.plant() with no bones puts every standing foot down for good
+c.expect("hand_r", near="grip_r", within=.03, start, end)   what the finished clip must keep, checked with its findings;
+  or still=True, above=z, below=z. Moves nothing: a miss is an `expect` finding with how far and when
 c.use("art/in/run.fbx", clip="Run", map={theirs: ours}, feet=True)     another body's clip moved onto this one: turns by
   bone, its way over the ground by leg length, feet put down where they stood. c.use(clip="Open"): one of its own
 c.clean(jitter=1, pops=True, feet=True, loop, drift=False, thin)   motion capture put right: leaps of a frame or two mended,

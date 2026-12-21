@@ -1,0 +1,352 @@
+//! What an agent would see if it watched a clip, said in numbers so it need not: weight that is
+//! off the feet, a blow with no weight behind it, a spine that never moves, a body that never
+//! moves at all, something held that goes into the body, and what the
+//! recipe said must be true (`expect()`). Each is one finding at most, with its time and how far.
+
+use super::act::target;
+use super::math::{degrees, inv, invert, qmul, Trs};
+use super::motion::{feet, scale_of, soles};
+use super::{Clip, Figure};
+use crate::check::Severity::{self, Error, Warning};
+use relay_mesh::bvh::Bvh;
+use relay_mesh::math::{cross, dot, len, sub, unit, V3};
+
+pub type Say<'a> = dyn FnMut(&'static str, Severity, String, &str) + 'a;
+
+/// What the checks share: the clip's poses, each joint in the figure's space.
+pub struct Seen<'a> {
+    pub f: &'a Figure,
+    pub c: &'a Clip,
+    pub rest: &'a [Trs],
+    pub frames: &'a [Vec<Trs>],
+    /// It walks or runs: its weight is meant to fall from foot to foot.
+    pub walks: bool,
+}
+
+impl Seen<'_> {
+    fn time(&self, i: usize) -> f32 {
+        (i as f32 / self.c.fps * 100.).round() / 100.
+    }
+    fn scale(&self) -> f32 {
+        scale_of(self.rest)
+    }
+    fn name(&self, j: usize) -> &str {
+        &self.f.joints[j].name
+    }
+}
+
+pub fn all(s: &Seen, say: &mut Say) {
+    if s.frames.len() < 2 {
+        return;
+    }
+    let mass = masses(s.f, s.rest);
+    let middle: Vec<V3> = s.frames.iter().map(|g| centre(&mass, g)).collect();
+    balance(s, &middle, say);
+    blow(s, &middle, say);
+    lifeless(s, say);
+    held(s, say);
+    expected(s, say);
+}
+
+// ------------------------------------------------------------------ weight
+
+/// Each joint's share of the body's weight, by the area of skin on it, and where its middle is in
+/// the joint's own space. A figure with no skin weighs the same at every joint.
+fn masses(f: &Figure, rest: &[Trs]) -> Vec<(f32, V3)> {
+    let mut sum = vec![(0f32, [0f32; 3]); f.joints.len()];
+    if f.mesh.faces() == 0 || f.skin.len() != f.mesh.vertices() {
+        return rest.iter().map(|_| (1., [0.; 3])).collect();
+    }
+    for t in 0..f.mesh.faces() {
+        let v = f.mesh.face_verts(t);
+        let a = f.mesh.face_area(t) / 3.;
+        for &k in v {
+            let (j, p) = (f.skin[k as usize][0].0 as usize, f.mesh.positions[k as usize]);
+            sum[j].0 += a;
+            (0..3).for_each(|i| sum[j].1[i] += a * p[i]);
+        }
+    }
+    sum.iter().enumerate().map(|(j, (m, p))| {
+        let at = if *m > 0. { p.map(|x| x / m) } else { rest[j].t };
+        (*m, invert(&rest[j].xf()).point(at))
+    }).collect()
+}
+
+fn centre(mass: &[(f32, V3)], g: &[Trs]) -> V3 {
+    let (mut all, mut p) = (0f32, [0f32; 3]);
+    for ((m, at), g) in mass.iter().zip(g) {
+        let q = g.point(*at);
+        all += m;
+        (0..3).for_each(|i| p[i] += m * q[i]);
+    }
+    p.map(|x| x / all.max(1e-12))
+}
+
+/// How far a point lies outside the smallest shape round `pts` on the floor, and which way; 0 inside.
+fn outside(pts: &[[f32; 2]], p: [f32; 2]) -> (f32, [f32; 2]) {
+    // The hull, by Andrew's monotone chain.
+    let mut s: Vec<[f32; 2]> = pts.to_vec();
+    s.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    s.dedup_by(|a, b| (a[0] - b[0]).abs() < 1e-5 && (a[1] - b[1]).abs() < 1e-5);
+    let turn = |o: [f32; 2], a: [f32; 2], b: [f32; 2]| (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    let mut hull: Vec<[f32; 2]> = Vec::new();
+    for pass in 0..2 {
+        let start = hull.len();
+        let it: Box<dyn Iterator<Item = &[f32; 2]>> = if pass == 0 { Box::new(s.iter()) } else { Box::new(s.iter().rev()) };
+        for q in it {
+            while hull.len() >= start + 2 && turn(hull[hull.len() - 2], hull[hull.len() - 1], *q) <= 0. {
+                hull.pop();
+            }
+            hull.push(*q);
+        }
+        hull.pop();
+    }
+    if hull.is_empty() {
+        hull = s;
+    }
+    let inside = hull.len() >= 3 && (0..hull.len()).all(|i| turn(hull[i], hull[(i + 1) % hull.len()], p) >= 0.);
+    if inside {
+        return (0., [0.; 2]);
+    }
+    // The nearest point of its edges (or of the one point or line it is).
+    let mut best = (f32::MAX, [0f32; 2]);
+    for i in 0..hull.len() {
+        let (a, b) = (hull[i], hull[(i + 1) % hull.len()]);
+        let ab = [b[0] - a[0], b[1] - a[1]];
+        let l = ab[0] * ab[0] + ab[1] * ab[1];
+        let t = if l > 0. { (((p[0] - a[0]) * ab[0] + (p[1] - a[1]) * ab[1]) / l).clamp(0., 1.) } else { 0. };
+        let q = [a[0] + ab[0] * t, a[1] + ab[1] * t];
+        let d = [p[0] - q[0], p[1] - q[1]];
+        let dl = d[0].hypot(d[1]);
+        if dl < best.0 {
+            best = (dl, if dl > 0. { [d[0] / dl, d[1] / dl] } else { [0.; 2] });
+        }
+    }
+    best
+}
+
+/// Its weight over what holds it up: where the body's middle falls on the floor against the soles
+/// on it, held for a while. A walk or a run is left out: its weight is meant to fall.
+fn balance(s: &Seen, middle: &[V3], say: &mut Say) {
+    let legs = feet(s.f);
+    if s.walks || legs.is_empty() {
+        return;
+    }
+    let scale = s.scale();
+    let near = 0.02 * scale.max(0.5);
+    let sole: Vec<Vec<(usize, V3)>> = legs.iter().map(|&k| soles(s.f, k, s.rest, 0.012, 40)).collect();
+    let floor = sole.iter().flatten().map(|(j, p)| s.rest[*j].point(*p)[2]).fold(f32::MAX, f32::min).min(0.);
+    let off: Vec<Option<(f32, [f32; 2])>> = s.frames.iter().zip(middle).map(|(g, m)| {
+        let down: Vec<Vec<[f32; 2]>> = sole.iter().map(|one| one.iter().map(|(j, p)| g[*j].point(*p)).filter(|p| p[2] < floor + near).map(|p| [p[0], p[1]]).collect()).collect();
+        // Only with every foot down: on one, a body that steps is meant to be falling to the next.
+        down.iter().all(|d| !d.is_empty()).then(|| outside(&down.concat(), [m[0], m[1]]))
+    }).collect();
+    // The longest run of frames past the line, and the worst in it.
+    let (line, hold) = (0.06 * scale, (0.3 * s.c.fps).ceil() as usize);
+    // A run past the line: its first and last frame, how far at worst, which way, and when.
+    type Run = (usize, usize, f32, [f32; 2], usize);
+    let (mut run, mut best): (usize, Option<Run>) = (0, None);
+    for (i, o) in off.iter().enumerate() {
+        match o.filter(|o| o.0 > line) {
+            Some(_) => run += 1,
+            None => run = 0,
+        }
+        if run >= hold.max(1) || run > 0 && s.frames.len() <= hold {
+            let from = i + 1 - run;
+            let (w, at) = (from..=i).map(|k| (off[k].map_or(0., |o| o.0), k)).fold((0f32, from), |a, b| if b.0 > a.0 { b } else { a });
+            // The same run goes on, or a worse one is found.
+            if best.is_none_or(|b| b.0 == from || w > b.2) {
+                let w = best.filter(|b| b.0 == from).map_or(w, |b| w.max(b.2));
+                best = Some((from, i, w, off[at].map_or([0.; 2], |o| o.1), at));
+            }
+        }
+    }
+    if let Some((from, to, w, way, _)) = best {
+        let bad = if w > 0.15 * scale { Error } else { Warning };
+        // A figure faces -Y.
+        let side = if way[1].abs() >= way[0].abs() { if way[1] < 0. { "in front of" } else { "behind" } } else if way[0] > 0. { "to the +x side of" } else { "to the -x side of" };
+        say("balance", bad, format!("its weight is {:.0} cm {side} its feet from {} to {} s: it would fall", w * 100., s.time(from), s.time(to)), "move the hips over the feet, or put a foot out under the weight");
+    }
+}
+
+/// The fastest a hand or a foot goes, and whether the body's middle went its way just before: a
+/// blow with the weight still behind it reads as weak.
+fn blow(s: &Seen, middle: &[V3], say: &mut Say) {
+    if s.walks || s.frames.len() < 4 {
+        return;
+    }
+    let scale = s.scale();
+    let ends: Vec<usize> = (0..s.f.joints.len()).filter(|&j| {
+        let n = s.name(j).to_lowercase();
+        ["hand", "foot", "fist"].iter().any(|k| n.contains(k)) && !["ik", "twist", "socket", "attach", "finger", "toe"].iter().any(|k| n.contains(k)) && s.f.joints[j].parent.is_some_and(|p| { let n = s.name(p).to_lowercase(); !n.contains("hand") && !n.contains("foot") })
+    }).collect();
+    let hips = (0..s.f.joints.len()).find(|&k| { let n = s.name(k).to_lowercase(); n.contains("pelvis") || n.contains("hips") });
+    let mut top: Option<(f32, usize, usize, V3)> = None;
+    for &j in &ends {
+        for i in 1..s.frames.len() {
+            let d = sub(s.frames[i][j].t, s.frames[i - 1][j].t);
+            let v = len(d) * s.c.fps;
+            // A blow goes out from the body; a wave goes across it.
+            let out = hips.is_none_or(|h| dot(d, unit(sub(s.frames[i][j].t, s.frames[i][h].t))) > 0.7 * len(d));
+            if out && top.is_none_or(|t| v > t.0) {
+                top = Some((v, j, i, d));
+            }
+        }
+    }
+    let Some((v, j, i, d)) = top.filter(|t| t.0 > 6. * scale) else { return };
+    let back = ((0.25 * s.c.fps).round() as usize).max(1);
+    let from = i.saturating_sub(back);
+    let way = unit([d[0], d[1], 0.]);
+    if len(way) < 0.5 {
+        return;
+    }
+    // The hips carry the weight: the arm that strikes moves the body's middle with it, so that says little.
+    let at = |k: usize| hips.map_or(middle[k], |h| s.frames[k][h].t);
+    let moved = dot(sub(at(i), at(from)), way);
+    if moved < 0.02 * scale {
+        say("weight", Warning, format!("{} strikes at {:.1} m/s at {} s with the weight still: the hips move {:.1} cm its way in the {:.2} s before", s.name(j), v, s.time(i), moved * 100., back as f32 / s.c.fps), "shift the hips, or step, toward the blow just before it lands");
+    }
+}
+
+// ------------------------------------------------------------------ life
+
+/// How far each joint turns from one frame to the next, in degrees.
+fn turns(s: &Seen, j: usize) -> Vec<f32> {
+    (1..s.c.frames.len()).map(|i| degrees(qmul(inv(s.c.frames[i - 1][j].r), s.c.frames[i][j].r))).collect()
+}
+
+/// A body that never moves, and a spine that holds still while the rest goes: what makes a clip
+/// look stiff when every number else is fine.
+fn lifeless(s: &Seen, say: &mut Say) {
+    let n = s.c.frames.len();
+    if (n as f32) < 0.5 * s.c.fps {
+        return;
+    }
+    let secs = s.c.length().max(1e-3);
+    let rate: Vec<f32> = (0..s.f.joints.len()).map(|j| turns(s, j).iter().sum::<f32>() / secs).collect();
+    let moved = len(sub(s.frames[n - 1][0].t, s.frames[0][0].t));
+    let most = rate.iter().copied().fold(0f32, f32::max);
+    let posed = ["still", "pose", "rest"].iter().any(|k| s.c.name.to_lowercase().contains(k));
+    if most < 3. && moved < 0.02 * s.scale() && secs >= 1.5 && !posed {
+        say("lifeless", Warning, format!("nothing turns more than {most:.1} degrees a second in {secs:.1} s"), "even standing, a body breathes and shifts its weight: key the chest and hips a little");
+        return;
+    }
+    let is = |j: usize, k: &[&str]| { let n = s.name(j).to_lowercase(); k.iter().any(|k| n.contains(k)) && !n.contains("twist") && !n.contains("ik") };
+    let spine: Vec<usize> = (0..s.f.joints.len()).filter(|&j| is(j, &["spine", "chest", "neck", "head"])).collect();
+    if s.walks && !spine.is_empty() && spine.iter().all(|&j| rate[j] < 4.) {
+        let still = spine.iter().map(|&j| rate[j]).fold(0f32, f32::max);
+        say("lifeless", Warning, format!("the spine, neck and head turn at most {still:.1} degrees a second while it walks"), "give walk() twist= and sway=, or key the chest against the hips");
+    }
+}
+
+// ------------------------------------------------------------------ what is held
+
+/// Something worn that moves with one bone (a sword, a cup): how far it goes into the body, at up
+/// to sixteen times. The hand that holds it, and the bones beside, do not count.
+fn held(s: &Seen, say: &mut Say) {
+    let (f, n) = (s.f, s.c.frames.len());
+    let Some(part) = f.mesh.u32s("part") else { return };
+    if f.skin.len() != f.mesh.vertices() {
+        return;
+    }
+    let parts = part.iter().copied().max().map_or(0, |m| m as usize + 1);
+    // Each part's one bone, if every point of it hangs on that bone alone.
+    let mut one: Vec<Option<Option<u16>>> = vec![None; parts];
+    for t in 0..f.mesh.faces() {
+        for &v in f.mesh.face_verts(t) {
+            let h = &f.skin[v as usize];
+            let b = (h[0].1 > 0.999).then_some(h[0].0);
+            let e = &mut one[part[t] as usize];
+            *e = Some(match *e { None => b, Some(x) if x == b => x, _ => None });
+        }
+    }
+    let all: Vec<(usize, usize)> = one.iter().enumerate().filter_map(|(p, b)| b.flatten().map(|b| (p, b as usize))).collect();
+    if all.len() == parts {
+        return;
+    }
+    // Only what a hand holds: an eye or a hat moves with the head and is no prop.
+    let in_hand = |mut j: usize| loop {
+        if s.name(j).to_lowercase().contains("hand") { break true }
+        match f.joints[j].parent { Some(p) => j = p, None => break false }
+    };
+    let rigid: Vec<(usize, usize)> = all.iter().copied().filter(|(_, b)| in_hand(*b)).collect();
+    if rigid.is_empty() {
+        return;
+    }
+    // The body: faces of parts that bend.
+    let body: Vec<usize> = (0..f.mesh.faces()).filter(|t| !all.iter().any(|(p, _)| *p == part[*t] as usize)).collect();
+    if body.len() < 50 {
+        return;
+    }
+    let near = |a: usize, b: usize| a == b || f.joints[a].parent == Some(b) || f.joints[b].parent == Some(a) || f.joints[a].parent.is_some() && f.joints[a].parent == f.joints[b].parent;
+    let step = n.div_ceil(16).max(1);
+    let scale = s.scale();
+    // Each held thing: the body's faces it may meet, and up to 64 of its points.
+    let what: Vec<(usize, Vec<usize>, Vec<u32>)> = rigid.iter().map(|&(p, b)| {
+        let own: Vec<usize> = body.iter().copied().filter(|&t| !f.mesh.face_verts(t).iter().any(|v| near(f.skin[*v as usize][0].0 as usize, b))).collect();
+        let mut pts: Vec<u32> = (0..f.mesh.faces()).filter(|t| part[*t] as usize == p).flat_map(|t| f.mesh.face_verts(t).iter().copied()).collect();
+        pts.sort_unstable();
+        pts.dedup();
+        let every = pts.len().div_ceil(64).max(1);
+        (p, own, pts.into_iter().step_by(every).collect())
+    }).filter(|w| !w.1.is_empty()).collect();
+    let mut worst: Option<(f32, usize, usize, usize)> = None;
+    for i in (0..n).step_by(step) {
+        let at = f.posed(&s.c.frames[i], s.c.morphs.get(i).map_or(&[][..], |m| &m[..]));
+        for (p, own, pts) in &what {
+            let p = *p;
+            let tree = Bvh::new(own.iter().map(|&t| { let v = f.mesh.face_verts(t); [v[0], v[1], v[2]].map(|v| at[v as usize]) }).collect());
+            for &v in pts {
+                let q = at[v as usize];
+                let Some((d, on, tri)) = tree.nearest(q, 0.15 * scale) else { continue };
+                let [a, b2, c] = tree.triangles()[tri as usize];
+                if dot(sub(q, on), cross(sub(b2, a), sub(c, a))) < 0. && worst.is_none_or(|w| d > w.0) {
+                    worst = Some((d, p, i, own[tri as usize]));
+                }
+            }
+        }
+    }
+    if let Some((d, p, i, t)) = worst.filter(|w| w.0 > 0.01 * scale) {
+        let what = f.parts.get(p).cloned().unwrap_or_else(|| format!("part {p}"));
+        let into = s.name(f.skin[f.mesh.face_verts(t)[0] as usize][0].0 as usize).to_string();
+        let bad = if d > 0.03 * scale { Error } else { Warning };
+        say("held", bad, format!("{what} goes {:.1} cm into the body near {into} at {} s", d * 100., s.time(i)), "move the hand that holds it, or turn it away from the body at that time");
+    }
+}
+
+// ------------------------------------------------------------------ what was asked
+
+fn expected(s: &Seen, say: &mut Say) {
+    for e in &s.c.expects {
+        let Some(j) = s.f.joint(&e.bone) else {
+            say("expect", Error, format!("expect() names no bone {}", e.bone), "name a bone of the figure");
+            continue;
+        };
+        let last = s.frames.len() - 1;
+        let from = ((e.start * s.c.fps as f64).round() as usize).min(last);
+        let to = e.end.map_or(last, |t| ((t * s.c.fps as f64).round() as usize).min(last));
+        let w = e.within as f32;
+        // The worst miss: how far, when, and what was asked.
+        let mut worst: Option<(f32, usize, String)> = None;
+        let mut miss = |d: f32, i: usize, what: String| if d > 0. && worst.as_ref().is_none_or(|w| d > w.0) { worst = Some((d, i, what)) };
+        let first = s.frames[from][j].t;
+        for i in from..=to.max(from) {
+            let p = s.frames[i][j].t;
+            if !e.near.is_empty() {
+                let to = match target(s.f, s.rest, &s.c.frames[i], &e.near, i as f64 / s.c.fps as f64) {
+                    Ok(q) => q,
+                    Err(m) => { say("expect", Error, format!("expect() {}: {m}", e.bone), "name a place on the figure"); return }
+                };
+                miss(len(sub(p, to)) - w, i, "from where it should be".into());
+            }
+            if e.still {
+                miss(len(sub(p, first)) - w, i, format!("from where it was at {} s", s.time(from)));
+            }
+            if let Some(a) = e.above { miss(a as f32 - w - p[2], i, format!("under {a} m")) }
+            if let Some(b) = e.below { miss(p[2] - b as f32 - w, i, format!("over {b} m")) }
+        }
+        if let Some((d, i, what)) = worst {
+            say("expect", Error, format!("{} is {:.1} cm {what} at {} s, past the {:.1} cm asked", e.bone, d * 100. + w * 100., s.time(i), w * 100.), "move the bone there over that time (reach(), plant()), or ask for what is meant");
+        }
+    }
+}

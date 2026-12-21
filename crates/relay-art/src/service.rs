@@ -390,7 +390,7 @@ impl Service {
             let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("asset").to_string();
             let f = crate::gltf::import(&bytes, &stem).map_err(fail)?;
             let report = f.mesh.weld(1e-6).report();
-            let built = Arc::new(Built { key: [0; 32], glb: Vec::new(), report, finished: f, lods: Vec::new(), pieces: Vec::new(), cloth: Vec::new() });
+            let built = Arc::new(Built { key: [0; 32], glb: Vec::new(), report, finished: f, lods: Vec::new(), pieces: Vec::new(), cloth: Vec::new(), looks: Vec::new() });
             let cfg = Self::config(root)?;
             let rules = cfg.rules_for(&built.finished.name);
             let mut c = check(&built, None, rules);

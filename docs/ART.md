@@ -158,8 +158,14 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   may have meant to, and a foot that goes more than 15 cm while low is taken for a slide that is meant.
 - **Checks** (`art_build`, `art_rig`): feet that slide while they stand, sink or never stand; joints that
   jump a frame, stretch, or bend backwards; hands inside the body; a loop that does not meet; a
-  reach that fell short. They measure the skin, and allow for a body's size. They do not see a
-  stiff or lifeless pose: look at one `art_film`.
+  reach that fell short. They measure the skin, and allow for a body's size. And what one would see
+  watching (`rig/sense.rs`): weight held 6 cm or more outside the feet with both down (`balance`),
+  a blow from the arms or legs over 6 m/s with the hips still (`weight`), a clip of 1.5 s or more
+  that never moves or a walk whose spine holds still (`lifeless`), something held in a hand going
+  into the body (`held`, at 16 times), and what the recipe asked with `c.expect()` (`expect`). Each
+  is one finding at most, with its time and how far. Arms that move as one piece are not said:
+  `reach()` and `walk()` make them so. Models are told of a part that floats clear of the rest
+  (`floats`) and of sides that mirror but for one place (`mirror`, 97% or more).
 - **In the game.** A walk made without `travel` stays on the spot: move the body at the `ground_speed`
   that `art_rig` gives, and turn it by the `turn_rate` (degrees a second to its left) of one that goes
   round a curve. With `travel=True` and `root_motion()` the root bone goes over the ground, and with

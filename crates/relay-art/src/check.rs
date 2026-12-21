@@ -182,6 +182,112 @@ fn round(x: f32) -> f32 {
 }
 
 /// The checks on one built asset. `recipe` lets a finding name the line of the part to blame.
+/// What a model's shape says of it that a picture would show: a part that floats, or two sides
+/// that nearly mirror each other but for one place. Worked out once a build, and kept with it.
+#[derive(Debug, Clone)]
+pub struct Look {
+    pub check: &'static str,
+    pub message: String,
+    pub fix: &'static str,
+    /// A face of it, for the part of the recipe it is.
+    pub face: Option<usize>,
+}
+
+pub fn looks(m: &relay_mesh::Mesh) -> Vec<Look> {
+    let mut out = Vec::new();
+    let Some((lo, hi)) = m.bounds() else { return out };
+    let size = (0..3).map(|k| hi[k] - lo[k]).fold(0f32, f32::max);
+    if size <= 0. {
+        return out;
+    }
+    let cm = |x: f32| (x * 1000.).round() / 10.;
+    // ---- parts that touch nothing: each part's box, grown a little, against the others and the floor.
+    if let Some(part) = m.u32s("part") {
+        let n = part.iter().copied().max().map_or(0, |x| x as usize + 1);
+        let mut boxes = vec![([f32::MAX; 3], [f32::MIN; 3], usize::MAX); n];
+        for t in 0..m.faces() {
+            let b = &mut boxes[part[t] as usize];
+            b.2 = b.2.min(t);
+            for &v in m.face_verts(t) {
+                let p = m.positions[v as usize];
+                (0..3).for_each(|k| { b.0[k] = b.0[k].min(p[k]); b.1[k] = b.1[k].max(p[k]) });
+            }
+        }
+        let used: Vec<usize> = (0..n).filter(|&p| boxes[p].2 != usize::MAX).collect();
+        if used.len() >= 2 {
+            let tol = (size * 0.002).max(0.001);
+            let gap = |a: usize, b: usize| (0..3).map(|k| (boxes[b].0[k] - boxes[a].1[k]).max(boxes[a].0[k] - boxes[b].1[k]).max(0.)).fold(0f32, f32::max);
+            // Parts that touch, gathered: a group that neither stands on the floor nor holds the largest part floats.
+            let mut group: Vec<usize> = (0..n).collect();
+            let root = |g: &mut Vec<usize>, mut x: usize| { while g[x] != x { g[x] = g[g[x]]; x = g[x] } x };
+            for (i, &a) in used.iter().enumerate() {
+                for &b in &used[i + 1..] {
+                    if gap(a, b) <= tol {
+                        let (ra, rb) = (root(&mut group, a), root(&mut group, b));
+                        group[ra] = rb;
+                    }
+                }
+            }
+            let vol = |p: usize| (0..3).map(|k| (boxes[p].1[k] - boxes[p].0[k]).max(1e-4)).product::<f32>();
+            let big = used.iter().copied().max_by(|a, b| vol(*a).total_cmp(&vol(*b))).unwrap_or(0);
+            let big = root(&mut group, big);
+            let mut held = vec![false; n];
+            for &p in &used {
+                let r = root(&mut group, p);
+                if r == big || boxes[p].0[2] <= lo[2] + tol {
+                    held[r] = true;
+                }
+            }
+            let (mut said, mut first) = (vec![false; n], None);
+            for &p in &used {
+                let r = root(&mut group, p);
+                if held[r] || said[r] {
+                    continue;
+                }
+                said[r] = true;
+                let d = used.iter().filter(|&&q| root(&mut group, q) != r).map(|&q| gap(p, q)).fold(boxes[p].0[2] - lo[2], f32::min);
+                // A hair's gap is a seam, not a float: only what stands clear of the rest.
+                if d > (size * 0.004).max(0.003) {
+                    first = first.or(Some((p, d)));
+                } else {
+                    said[r] = false;
+                }
+            }
+            let count = said.iter().filter(|s| **s).count();
+            if let Some((p, d)) = first {
+                let more = if count > 1 { format!(" ({count} such)") } else { String::new() };
+                out.push(Look { check: "floats", message: format!("a part floats {} cm from everything else{more}", cm(d)), fix: "move it onto what holds it, or join it to it", face: Some(boxes[p].2) });
+            }
+        }
+    }
+    // ---- two sides that nearly mirror: what keeps them from it is likely a slip.
+    if m.faces() >= 8 {
+        let tree = relay_mesh::bvh::Bvh::of(m);
+        let tol = (size * 0.003).max(0.001);
+        let every = m.vertices().div_ceil(1500).max(1);
+        for k in 0..2 {
+            let mid = (lo[k] + hi[k]) / 2.;
+            let mut far: Vec<(f32, usize)> = (0..m.vertices()).step_by(every).map(|v| {
+                let mut p = m.positions[v];
+                p[k] = 2. * mid - p[k];
+                (tree.nearest(p, size * 0.1).map_or(size * 0.1, |h| h.0), v)
+            }).collect();
+            let off = far.iter().filter(|d| d.0 > tol).count();
+            let share = 1. - off as f32 / far.len().max(1) as f32;
+            if (0.97..0.995).contains(&share) {
+                far.sort_by(|a, b| b.0.total_cmp(&a.0));
+                let (d, v) = far[0];
+                if d > (size * 0.01).max(0.005) {
+                    let face = m.corner_verts.iter().position(|c| *c as usize == v).map(|c| c / 3);
+                    let at = m.positions[v].map(|x| (x * 100.).round() / 100.);
+                    out.push(Look { check: "mirror", message: format!("{:.0}% of it mirrors across {} but one place is {} cm off it, at {at:?}", share * 100., ["x", "y"][k], cm(d)), fix: "fine if meant; else match the two sides there", face });
+                }
+            }
+        }
+    }
+    out
+}
+
 pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> AssetCheck {
     let f = &built.finished;
     let m = &f.mesh;
@@ -293,6 +399,9 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
         for f in &said.findings {
             push("cloth", if f.bad { Severity::Error } else { Severity::Warning }, f.message.clone(), f.fix.clone(), recipe.and_then(|r| r.parts.get(*part)).map(|p| p.span.clone()));
         }
+    }
+    for l in &built.looks {
+        push(l.check, Severity::Warning, l.message.clone(), l.fix.into(), l.face.and_then(part_span));
     }
     for note in &f.notes {
         push("collision", Severity::Warning, note.clone(), "use collide=\"boxes\" or \"mesh\"".into(), None);

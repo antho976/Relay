@@ -556,6 +556,22 @@ pub enum Act {
     InPlace { turn: bool },
     /// Turned on the spot by so many degrees to its left, in steps, from and to how that clip begins.
     Turn { by: f64, stand: String },
+    /// What must be true of the finished clip: it moves nothing, and is checked with the rest.
+    Expect(Expect),
+}
+
+/// A bone's place over a time that the finished clip must keep: near a place (which may move),
+/// still, or above or below a height; within `within` metres.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Expect {
+    pub bone: String,
+    pub near: Vec<(f64, Spot)>,
+    pub still: bool,
+    pub above: Option<f64>,
+    pub below: Option<f64>,
+    pub within: f64,
+    pub start: f64,
+    pub end: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
