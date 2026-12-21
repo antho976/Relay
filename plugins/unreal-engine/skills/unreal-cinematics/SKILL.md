@@ -21,7 +21,7 @@ Tags: [tested] measured or seen in our test project (a horror-action opening of 
 | `film_look.py` | after `ue_film`: `at` which joint of whom is at this spot in this second (a mark from `ask.review`), `trail` the path of hands and head, `clip` the movement for `motion_check.py`, `face` the face curves |
 | `face_check.py` | the same as `ue_film`'s `face` findings, for a line that is not in the game yet: what a face holds through it, whether a smile reaches the eyes |
 
-Load with ToolSearch: `select:mcp__unreal__ue_film,mcp__unreal__ue_screenshot,mcp__unreal__ue_anim,mcp__unreal__ue_play`.
+Load with ToolSearch: `select:mcp__unreal__ue_film,mcp__unreal__ue_screenshot,mcp__unreal__ue_anim,mcp__unreal__ue_play`. `ue_screenshot`: a picture from any place; `ue_anim`: measure and compare movement; `ue_play`: play with keys, clicks and checks.
 
 ## What good looks like
 

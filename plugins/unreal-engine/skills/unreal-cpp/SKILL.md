@@ -10,7 +10,7 @@ Checked against the 5.9 source.
 - `reference/specifiers.md`: every valid specifier, the useful meta keys. Read it before you write a specifier you aren't sure of.
 - `reference/delegates-and-timers.md`: events, callbacks, timers, signatures of the engine's own delegates.
 
-Load with ToolSearch: `select:mcp__unreal__ue_run_tests`.
+Load with ToolSearch: `select:mcp__unreal__ue_run_tests`. `ue_run_tests`: automation tests.
 
 ## Classes
 - `MYGAME_API` on every class another module uses, `bCanEverTick = false` unless it ticks. Component pointers are `VisibleAnywhere`, never `EditAnywhere`.

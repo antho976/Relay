@@ -7,7 +7,7 @@ description: Game UI in Unreal 5.9 - UMG, CommonUI, Slate, MVVM. Load for any HU
 
 Tags: [tested] measured in a run (none here), [source] read in the 5.9 source, not run, [docs] Epic's documentation or a standard, [practice] a studio, talk or guide, not verified here, [judgement] reasoning, to check before you rely on it.
 
-Load with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_toolset,mcp__unreal__ue_screenshot`.
+Load with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_toolset,mcp__unreal__ue_screenshot`. `ue_play`: play with keys, clicks and checks; `ue_toolset`: Epic's own editor tools; `ue_screenshot`: a picture from any place.
 Building and clicking a screen, as calls to copy: `reference/toolsets.md`.
 
 ## Which page to read when

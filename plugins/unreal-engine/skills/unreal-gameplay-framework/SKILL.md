@@ -10,7 +10,7 @@ Checked against the 5.9 source.
 - `reference/actor-lifecycle.md`: what runs when, for spawned, placed and streamed actors, ticking, deferred spawning. Read it before you write setup or teardown code.
 - `reference/enhanced-input.md`: actions, contexts, triggers, C++, making the assets with Python, testing with key presses. Read it before you touch controls.
 
-Load with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_run_tests`.
+Load with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_run_tests`. `ue_run_tests`: automation tests.
 
 ## Who owns what
 

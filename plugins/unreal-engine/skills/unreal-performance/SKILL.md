@@ -9,7 +9,7 @@ Tags: [tested] measured in our test project, [source] read in the 5.9 engine sou
 [practice] studios and practitioners, [judgement] our opinion.
 Our example is a realistic third-person game: 1440p at 30 fps on a 12 GB RTX 4070, Linux, Vulkan. Other targets need other numbers, not another method.
 
-Load with ToolSearch: `select:mcp__unreal__ue_profile,mcp__unreal__ue_assets,mcp__unreal__ue_play`.
+Load with ToolSearch: `select:mcp__unreal__ue_profile,mcp__unreal__ue_assets,mcp__unreal__ue_play`. `ue_profile`: frame, game, draw and GPU times; `ue_assets`: find, who uses it, audit, tables to CSV and back; `ue_play`: play with keys, clicks and checks.
 
 ## Which page to read
 

@@ -11,7 +11,7 @@ Since 5.9 an agent can read and write Blueprint graphs as text, in the editor, w
 
 - `reference/editing-blueprints.md`: a whole door as one call, the graph language in a table, Python for Blueprints, data assets and tables. Read it before you touch a `.uasset`.
 
-Load with ToolSearch: `select:mcp__unreal__ue_toolset,mcp__unreal__ue_play,mcp__unreal__ue_assets`.
+Load with ToolSearch: `select:mcp__unreal__ue_toolset,mcp__unreal__ue_play,mcp__unreal__ue_assets`. `ue_play`: play with keys, clicks and checks.
 `ue_toolset` writes graphs as text: `reference/editing-blueprints.md` first.
 
 ## C++ or Blueprint

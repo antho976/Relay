@@ -13,7 +13,7 @@ The C++ here and in the references compiles in 5.9. [source] = read in the engin
 - `reference/gas-abilities-effects-cpp.md`: an ability with a montage, effects in C++, a damage calculation, a cost. Read it
   before you write any of those.
 
-Load with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_run_tests,mcp__unreal__ue_assets`.
+Load with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_run_tests,mcp__unreal__ue_assets`. `ue_play`: play with keys, clicks and checks; `ue_run_tests`: automation tests; `ue_assets`: find, who uses it, audit, tables to CSV and back.
 
 ## Use it or not
 

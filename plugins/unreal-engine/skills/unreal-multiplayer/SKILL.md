@@ -14,7 +14,7 @@ component. Read it before you write replicated code.
 Decide before the first class whether the game will
 ever be online: adding it later means rewriting nearly all gameplay. [judgement]
 
-Load with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_run_tests`.
+Load with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_run_tests`. `ue_play`: play with keys, clicks and checks; `ue_run_tests`: automation tests.
 
 `HasAuthority()` is also true on a client for actors it spawned alone. "Is this my player?" is `IsLocallyControlled()`.
 

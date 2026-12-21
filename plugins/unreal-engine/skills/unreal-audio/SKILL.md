@@ -13,7 +13,7 @@ the loudness and where it plays. Then let a person judge by ear. Never replace a
 
 Code, footsteps, sliders and the recording recipe are in `reference/audio-cookbook.md`: read it before you write code.
 
-Load with ToolSearch: `select:mcp__unreal__ue_film,mcp__unreal__ue_toolset,mcp__unreal__ue_play`.
+Load with ToolSearch: `select:mcp__unreal__ue_film,mcp__unreal__ue_toolset,mcp__unreal__ue_play`. `ue_film`: a film with sound, and what is wrong in it; `ue_play`: play with keys, clicks and checks.
 
 ## Crash: sounds loaded by name
 

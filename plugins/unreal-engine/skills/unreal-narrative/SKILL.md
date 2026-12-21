@@ -18,7 +18,7 @@ Read before you start:
 
 Cutscenes, cameras, skipping: `unreal-cinematics`, its `reference/level-sequences.md`.
 
-Load with ToolSearch: `select:mcp__unreal__ue_assets,mcp__unreal__ue_film,mcp__unreal__ue_play`.
+Load with ToolSearch: `select:mcp__unreal__ue_assets,mcp__unreal__ue_film,mcp__unreal__ue_play`. `ue_assets`: find, who uses it, audit, tables to CSV and back; `ue_film`: a film with sound, and what is wrong in it; `ue_play`: play with keys, clicks and checks.
 
 ## What to expect
 

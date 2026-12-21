@@ -7,7 +7,7 @@ description: Places in Unreal 5.9, built by agents and scripts. Load before plan
 
 Tags: [tested] measured or seen in our test project, [source] read in the 5.9 engine source, [docs] Epic's documentation, [practice] studios and practitioners, [judgement] our opinion, [calculated] arithmetic from tagged numbers.
 
-Load with ToolSearch: `select:mcp__unreal__ue_level_actors,mcp__unreal__ue_screenshot,mcp__unreal__ue_toolset,mcp__unreal__ue_assets,mcp__unreal__ue_profile`.
+Load with ToolSearch: `select:mcp__unreal__ue_level_actors,mcp__unreal__ue_screenshot,mcp__unreal__ue_toolset,mcp__unreal__ue_assets,mcp__unreal__ue_profile`. `ue_level_actors`: what stands where, and faults; `ue_screenshot`: a picture from any place; `ue_toolset`: Epic's own editor tools; `ue_assets`: find, who uses it, audit, tables to CSV and back; `ue_profile`: frame, game, draw and GPU times.
 
 ## Which page to read
 

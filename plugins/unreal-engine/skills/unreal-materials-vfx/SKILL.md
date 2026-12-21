@@ -26,7 +26,7 @@ References:
 - `reference/material-python.md` before any scripted material work.
 - `reference/niagara-cookbook.md` before any VFX work.
 
-Load with ToolSearch: `select:mcp__unreal__ue_toolset,mcp__unreal__ue_screenshot,mcp__unreal__ue_play,mcp__unreal__ue_profile,mcp__unreal__ue_assets`.
+Load with ToolSearch: `select:mcp__unreal__ue_toolset,mcp__unreal__ue_screenshot,mcp__unreal__ue_play,mcp__unreal__ue_profile,mcp__unreal__ue_assets`. `ue_profile`: frame, game, draw and GPU times.
 
 ## Usage flags: the grey checkerboard
 

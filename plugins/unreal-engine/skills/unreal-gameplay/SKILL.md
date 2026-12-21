@@ -7,7 +7,7 @@ description: Gameplay and design in Unreal 5.9 - controls and feel, shooting, me
 
 Tags: [tested] measured in our test project, [source] read in the 5.9 source, [docs] Epic's documentation, [practice] studios, [judgement] our opinion.
 
-Load with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_film,mcp__unreal__ue_toolset,mcp__unreal__ue_assets,mcp__unreal__ue_run_tests,mcp__unreal__ue_profile`.
+Load with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_film,mcp__unreal__ue_toolset,mcp__unreal__ue_assets,mcp__unreal__ue_run_tests,mcp__unreal__ue_profile`. `ue_play`: play with keys, clicks and checks; `ue_film`: a film with sound, and what is wrong in it; `ue_toolset`: Epic's own editor tools; `ue_assets`: find, who uses it, audit, tables to CSV and back; `ue_run_tests`: automation tests; `ue_profile`: frame, game, draw and GPU times.
 
 ## Which page to read when
 | You are asked to | Read |
