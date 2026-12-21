@@ -5,6 +5,10 @@
 //! Says why it waits on stderr, once per reason, so an agent that started it in the background
 //! reads what it is waiting for and not a line every few seconds.
 //!
+//! A command that starts an editor and ends (`Tools/restart.sh`) leaves it running: this process is
+//! made the parent of whatever its command leaves behind, and hands the turn to it, so the turn
+//! lasts as long as the editor and the next one waits ([`left_running`]).
+//!
 //! `--background` answers at once and leaves the command to a process of its own
 //! (`relay turn --run <id>`, in a session of its own), which Claude Code's limit on a background
 //! command does not reach: Relay keeps the run's record (`relay_core::runs`), its output goes to
@@ -59,8 +63,22 @@ pub async fn run(instance: Instance, actor_override: Option<&str>, args: TurnArg
     if let Some(run) = args.run {
         asked["run_id"] = json!(run);
     }
-    let turn = wait(instance, actor_override, &asked, "relay turn").await?;
+    let turn = match (wait(instance, actor_override, &asked, "relay turn").await, args.run) {
+        (Ok(turn), _) => turn,
+        // A background run whose turn is refused or given back never starts, and only this process
+        // knows: unsaid, its record would wait for ever.
+        (Err(error), Some(run)) => {
+            let code = error.downcast_ref::<Exit>().map_or(1, |exit| exit.0);
+            eprintln!("relay turn: {error:#}");
+            run_ended(instance, actor_override, json!(0), run, Some(i32::from(code)), None).await;
+            return Ok(code);
+        }
+        (Err(error), None) => return Err(error),
+    };
     eprintln!("relay turn: go");
+    // What the command leaves running when it ends is this process's child from here, however far
+    // it detached itself: it can be found, and counts as the turn's memory while the turn lasts.
+    relay_core::peer::become_subreaper();
     let (program, rest) = args.command.split_first().expect("clap requires a command");
     let spawned = tokio::process::Command::new(program).args(rest).spawn();
     use std::os::unix::process::ExitStatusExt;
@@ -75,11 +93,88 @@ pub async fn run(instance: Instance, actor_override: Option<&str>, args: TurnArg
             (None, Some(127), None)
         }
     };
+    if let Some((pid, name)) = left_running().await {
+        // The turn is the program's now. Handed over, it is no longer the run's either, whose own
+        // command has ended.
+        asked["turn_id"] = turn.clone();
+        asked["pid"] = json!(pid);
+        asked.as_object_mut().expect("payload makes an object").remove("run_id");
+        match hand_over(instance, actor_override, &asked).await {
+            Ok(()) => {
+                eprintln!("relay turn: the command ended and left {name} (pid {pid}) running: the turn is its until it exits");
+                if args.run.is_none() {
+                    return Ok(status.map_or(127, exit_code));
+                }
+            }
+            Err(error) => eprintln!("relay turn: {name} (pid {pid}) is still running, and could not be given the turn: {error:#}"),
+        }
+    }
     match args.run {
         Some(run) => run_ended(instance, actor_override, turn, run, code, signal).await,
         None => ended(instance, actor_override, turn, code, signal).await,
     }
     Ok(status.map_or(127, exit_code))
+}
+
+/// What a command starts and means to leave: servers and build daemons that wait for the next
+/// build. They are not what the turn was asked for, so they never keep it. By a word of the
+/// command line.
+const STAYS: &[&str] = &[
+    "GradleDaemon", "KotlinCompileDaemon", "kotlin-daemon", "gradle-launcher", "MSBuild.dll", "VBCSCompiler", "sccache", "ccache", "zenserver",
+    "UnrealTraceServer", "adb", "watchman", "fsmonitor--daemon", "git maintenance", "git gc", "gpg-agent", "ssh-agent", "dirmngr", "dbus-daemon",
+    "dbus-launch", "buildkitd", "relay-art",
+];
+
+/// Whether the program of command line `line` is one of [`STAYS`], as a word of its own: an editor
+/// given an id with `adb` among its letters is not Android's server.
+fn stays(line: &str) -> bool {
+    let apart = |c: Option<char>| !c.is_some_and(char::is_alphanumeric);
+    STAYS.iter().any(|name| line.match_indices(name).any(|(at, _)| apart(line[..at].chars().next_back()) && apart(line[at + name.len()..].chars().next())))
+}
+
+/// The program this process's command left running, the largest if there are several, with its
+/// name; `None` when nothing is left but what [`STAYS`]. What is only on its way out has a moment
+/// to go.
+async fn left_running() -> Option<(u32, String)> {
+    children()?;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    children()
+}
+
+fn children() -> Option<(u32, String)> {
+    let own = std::process::id();
+    let mut left: Vec<(f64, u32, String)> = Vec::new();
+    for entry in std::fs::read_dir("/proc").ok()?.flatten() {
+        let Some(pid) = entry.file_name().to_str().and_then(|name| name.parse::<u32>().ok()) else { continue };
+        let Ok(stat) = std::fs::read_to_string(entry.path().join("stat")) else { continue };
+        let Some((head, rest)) = stat.rsplit_once(") ") else { continue };
+        let mut fields = rest.split_whitespace();
+        let (state, parent) = (fields.next(), fields.next().and_then(|parent| parent.parse::<u32>().ok()));
+        if parent != Some(own) || matches!(state, Some("Z" | "X")) {
+            continue;
+        }
+        let line = std::fs::read(entry.path().join("cmdline")).map(|line| String::from_utf8_lossy(&line).replace('\0', " ")).unwrap_or_default();
+        if stays(&line) {
+            continue;
+        }
+        let name = head.split_once(" (").map_or("a program", |(_, name)| name).to_string();
+        let (memory, _) = relay_core::machine::tree_usage(i64::from(pid), None);
+        left.push((memory, pid, name));
+    }
+    left.into_iter().max_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, pid, name)| (pid, name))
+}
+
+/// The turn `asked` names belongs to the process it names from here.
+async fn hand_over(instance: Instance, actor_override: Option<&str>, asked: &Value) -> Result<()> {
+    let (actor, token) = actor_from_env(actor_override)?;
+    let mut request = Request::new(actor, "machine.claim", asked.clone());
+    if let Some(token) = token {
+        request = request.with_token(token);
+    }
+    let told = async { connect(instance).await?.call(&request, |_| {}).await };
+    tokio::time::timeout(Duration::from_secs(10), told).await.context("Relay did not answer")??.into_result()
+        .map_err(|error| anyhow!("{}: {}", error.code, error.message))?;
+    Ok(())
 }
 
 /// How long `--expect` says, in whole minutes: `30m`, `2h`, `1h30m`, `90s`, or a bare number of
@@ -334,6 +429,7 @@ fn given_back(id: &Value) -> anyhow::Error {
 async fn forward_signals(child: &mut tokio::process::Child) -> Result<std::process::ExitStatus> {
     use tokio::signal::unix::{signal, SignalKind};
     let (mut term, mut int, mut hup) = (signal(SignalKind::terminate())?, signal(SignalKind::interrupt())?, signal(SignalKind::hangup())?);
+    let mut ended = signal(SignalKind::child())?;
     loop {
         // Which of these arrived, as the number to pass on.
         let number = tokio::select! {
@@ -341,6 +437,10 @@ async fn forward_signals(child: &mut tokio::process::Child) -> Result<std::proce
             _ = term.recv() => "TERM",
             _ = int.recv() => "INT",
             _ = hup.recv() => "HUP",
+            _ = ended.recv() => {
+                relay_core::proc::bury(child.id());
+                continue;
+            }
         };
         if let Some(pid) = child.id() {
             let _ = tokio::process::Command::new("kill").args([&format!("-{number}"), &pid.to_string()]).status().await;
@@ -357,6 +457,17 @@ fn exit_code(status: std::process::ExitStatus) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_build_daemon_is_known_by_a_word_of_its_command_line() {
+        for daemon in ["/usr/bin/sccache", "adb -L tcp:5037 fork-server server", "/usr/bin/java -cp x org.gradle.launcher.daemon.bootstrap.GradleDaemon 9.1",
+            "dotnet /usr/lib/dotnet/sdk/VBCSCompiler.dll -pipename:x", "git gc --auto"] {
+            assert!(stays(daemon), "{daemon}");
+        }
+        for work in ["/opt/UE/UnrealEditor a.uproject -SessionId=4f1adb7c", "/opt/UE/UnrealEditor /home/x/loadbearing/a.uproject", "sleep 5"] {
+            assert!(!stays(work), "{work}");
+        }
+    }
 
     #[test]
     fn the_command_line_reads_as_the_request_it_makes() {
@@ -389,11 +500,11 @@ mod tests {
 
     #[test]
     fn priority_mail_reaches_a_working_claude_through_its_hooks() {
-        let told = mail_context(Some("PostToolUse"), 2).unwrap();
+        let told = added_context(Some("PostToolUse"), Some(2), None).unwrap();
         assert_eq!(told["hookSpecificOutput"]["hookEventName"], "PostToolUse");
         assert!(told["hookSpecificOutput"]["additionalContext"].as_str().unwrap().contains("2 unread"));
         // Claude Code refuses added context from the others.
-        assert!(mail_context(Some("Stop"), 2).is_none() && mail_context(None, 2).is_none());
+        assert!(added_context(Some("Stop"), Some(2), Some("x")).is_none() && added_context(None, Some(2), None).is_none() && added_context(Some("PostToolUse"), None, None).is_none());
     }
 
     #[test]

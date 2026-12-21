@@ -339,6 +339,19 @@ fn overlap_scan_detects_shared_file_and_rust_symbol_then_acknowledges() {
         .iter()
         .any(|claim| claim == "src/lib.rs#shared"));
 
+    // Asleep, what it claimed is what it left: not a conflict for the session still working there.
+    // Its edits on disk still are.
+    let kinds = |out: &Value| out["overlaps"].as_array().unwrap().iter()
+        .filter(|overlap| overlap["sessions"].as_array().unwrap().iter().any(|name| name == f.a_name()))
+        .map(|overlap| overlap["kind"].as_str().unwrap().to_string()).collect::<std::collections::BTreeSet<_>>();
+    assert!(kinds(&ok(&f.engine, Actor::User, "overlap.scan", json!({"project_id":1}))).contains("claim"));
+    f.engine.store.with_tx(|tx| {
+        tx.execute("UPDATE sessions SET state='parked' WHERE name=?1", [f.a_name()])?;
+        Ok(())
+    }).unwrap();
+    let asleep = kinds(&ok(&f.engine, Actor::User, "overlap.scan", json!({"project_id":1})));
+    assert_eq!(asleep.iter().map(String::as_str).collect::<Vec<_>>(), ["file", "symbol"]);
+
     // Durable rows from a closed session must not keep every future scan in conflict. Older
     // stores may contain these even though current session.close deletes claims eagerly.
     f.engine.store.with_tx(|tx| {

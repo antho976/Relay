@@ -5,6 +5,7 @@
 //! window that showed them; a window reads them through [`of`] and answers through [`Choice`].
 
 use serde_json::{json, Value};
+use std::collections::HashMap;
 
 /// One question of the agent's, still open.
 #[derive(Debug, Clone, PartialEq)]
@@ -49,6 +50,36 @@ impl Choice {
             payload["note"] = json!(note.trim());
         }
         payload
+    }
+}
+
+/// Which chats an agent's open questions wait in, whatever chat is in view: the engine counts a
+/// chat's asks for a yes (`ChatView::asks`) and not these, so a list of chats adds [`Waiting::of`].
+#[derive(Debug, Default, PartialEq)]
+pub struct Waiting {
+    /// Each open question's chat, by its session's name.
+    open: HashMap<i64, String>,
+}
+
+impl Waiting {
+    /// Every open question of `ask.list {open_only}`'s answer, in place of what was known.
+    pub fn read(list: &Value) -> Waiting {
+        let open = list["asks"].as_array().into_iter().flatten().filter(|ask| ask["state"] == "open");
+        Waiting { open: open.filter_map(|ask| Some((ask["id"].as_i64()?, ask["session"].as_str()?.to_string()))).collect() }
+    }
+
+    /// What `ask.changed` says of one question: asked, answered or taken back.
+    pub fn told(&mut self, changed: &Value) {
+        let Some(id) = changed["ask_id"].as_i64() else { return };
+        match changed["session"].as_str().filter(|_| changed["state"] == "open") {
+            Some(session) => self.open.insert(id, session.to_string()),
+            None => self.open.remove(&id),
+        };
+    }
+
+    /// How many questions wait in a chat.
+    pub fn of(&self, session: &str) -> u32 {
+        self.open.values().filter(|asked| *asked == session).count() as u32
     }
 }
 
@@ -100,6 +131,19 @@ mod tests {
 
     fn list(asks: Value) -> Vec<Asked> {
         of(&json!({"asks": asks}))
+    }
+
+    #[test]
+    fn open_questions_are_counted_by_chat_as_they_come_and_go() {
+        let mut waiting = Waiting::read(&json!({"asks": [
+            {"id": 1, "session": "oak", "state": "open"}, {"id": 2, "session": "oak", "state": "open"}, {"id": 3, "session": "fir", "state": "answered"}]}));
+        assert_eq!((waiting.of("oak"), waiting.of("fir")), (2, 0));
+        waiting.told(&json!({"ask_id": 4, "session": "fir", "state": "open"}));
+        waiting.told(&json!({"ask_id": 4, "session": "fir", "state": "open"}));
+        waiting.told(&json!({"ask_id": 1, "session": "oak", "state": "withdrawn"}));
+        // One never heard of.
+        waiting.told(&json!({"ask_id": 9, "session": "oak", "state": "answered"}));
+        assert_eq!((waiting.of("oak"), waiting.of("fir"), waiting.of("elm")), (1, 1, 0));
     }
 
     #[test]
