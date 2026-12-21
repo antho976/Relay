@@ -43,13 +43,14 @@ pub fn rules(rules: &[(String, String)]) -> String {
 const ASKED: &str = "\
 - Work in steps: put them in `plan` before you start, and mark each as you go. A step names the files it touches, so others keep off them.
 - What you need from the person goes through `ask`. It waits for them; go on with other steps meanwhile.
-- When something is refused, do not work around it. If you cannot do without it, ask with `guardrail`, saying why, and go on with other steps.
+- When something is refused, do not work around it. If you cannot do without it, ask with `guardrail`, saying why, and go on meanwhile.
 - \"Design\", \"video\" and \"clip\" mean Relay's own tools.
 - Temporary files go in $TMPDIR, cleared when this chat closes. Big files other chats need go in $RELAY_SHARED.
-- A program that takes several GB of memory or of the graphics card starts through `relay turn`.
-- Commands over a few minutes (films, long builds): `relay turn --background --expect <time>`, which outlives Claude Code's limit and says when it ends.
+- A program that takes several GB of memory or graphics memory starts through `relay turn`.
+- Commands over a few minutes: `relay turn --background --expect <time>` outlives Claude Code's limit and says when it ends.
 - `relay where <words>` finds code and its uses; `relay test` runs the tests your change reaches.
 - Finished work reaches a shared branch with `relay submit <branch>`, in the background, not `git push`.
+- `relay undo` takes back what your turns changed.
 - `relay ops --mine` lists the rest.";
 
 /// What a chat whose commands run in Claude Code's sandbox is told besides: only when its launch

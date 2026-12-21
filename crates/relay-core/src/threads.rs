@@ -1010,6 +1010,8 @@ struct Agent {
     aide: bool,
     /// What it read and wrote, for checking its figures ([`LocalStyle::check`]).
     watch: Option<Watch>,
+    /// Claude has no conversation of the id it was to resume (`chat::conversation_gone`).
+    lost: bool,
 }
 
 /// A local agent's conversation as the figure check reads it (`figures.rs`).
@@ -1899,7 +1901,7 @@ fn spawn(engine: &Arc<Engine>, id: Id, token: u64, first_line: &str, local: Opti
         let watch = (local.is_some() && style.check && !aide && !assistant).then(|| {
             Watch::of(serde_json::from_str::<Value>(first_line).ok().as_ref().and_then(|l| l["message"]["content"].as_str()).unwrap_or(""))
         });
-        let agent = Agent { stdin: stdin.clone(), pid, serial, turn: token, last_used: Instant::now(), local: local.is_some(), assistant, aide, watch };
+        let agent = Agent { stdin: stdin.clone(), pid, serial, turn: token, last_used: Instant::now(), local: local.is_some(), assistant, aide, watch, lost: false };
         // One agent per thread: one it replaces is closed, not left answering beside it.
         if let Some(replaced) = live.agents.insert(id, agent) {
             kill(replaced.pid);
@@ -1963,14 +1965,16 @@ fn spawn(engine: &Arc<Engine>, id: Id, token: u64, first_line: &str, local: Opti
 
 /// The agent's output ended: it was stopped, closed for idling, or it died.
 fn ended(engine: &Engine, id: Id, serial: u64, stderr: &str) {
-    let (ours, turn) = {
+    let (ours, turn, gone) = {
         let mut live = lock(&engine.threads.live);
-        let ours = live.agents.get(&id).is_some_and(|a| a.serial == serial);
+        let agent = if live.agents.get(&id).is_some_and(|a| a.serial == serial) { live.agents.remove(&id) } else { None };
         // Only a turn this agent was still on is lost with it.
-        let turn = if ours { live.agents.remove(&id).map(|a| a.turn).filter(|t| live.current(id, *t)) } else { None };
-        (ours, turn)
+        let turn = agent.as_ref().map(|a| a.turn).filter(|t| live.current(id, *t));
+        (agent.is_some(), turn, agent.is_some_and(|a| a.lost) || crate::chat::conversation_gone(stderr))
     };
-    if let Some(turn) = turn {
+    if let Some(turn) = turn.filter(|_| gone) {
+        start_anew(engine, id, turn);
+    } else if let Some(turn) = turn {
         let detail = stderr.lines().rev().find(|l| !l.trim().is_empty()).map(|l| format!(": {}", cut(l.trim(), 300))).unwrap_or_default();
         fail(engine, id, turn, &format!("The agent stopped before it finished{detail}"));
     } else if ours {
@@ -1978,6 +1982,39 @@ fn ended(engine: &Engine, id: Id, serial: u64, stderr: &str) {
     }
     // A model of this PC nothing uses any more is stopped.
     crate::local_models::released(engine);
+}
+
+/// Claude no longer has the thread's conversation (it deletes its logs after a while): the turn
+/// goes to an agent that starts anew, told how the thread ended.
+fn start_anew(engine: &Engine, id: Id, token: u64) {
+    let page = with_db(engine, |db| db.set_agent_ref(id, "").and_then(|()| db.page(id, None, None, GET_BUDGET)));
+    let (Ok(mut page), Some(engine)) = (page, engine.arc()) else {
+        return fail(engine, id, token, "Claude no longer has this conversation. Send it again to start it anew.");
+    };
+    // The message the turn is for goes on whole; what came before it, as far as it helps.
+    let Some(at) = page.messages.iter().rposition(|m| m.role == "user" || m.role == "wake") else {
+        return fail(&engine, id, token, "Claude no longer has this conversation. Send it again to start it anew.");
+    };
+    let asked = page.messages.split_off(at).swap_remove(0);
+    let text = asked.body["text"].as_str().unwrap_or_default();
+    let ids: Vec<String> = asked.body["images"].as_array().into_iter().flatten().filter_map(|image| image["id"].as_str().map(str::to_string)).collect();
+    let pictures = match images::find(&engine, &ids) {
+        Ok(pictures) => pictures,
+        Err(e) => return fail(&engine, id, token, &e.message),
+    };
+    let said = page.messages.iter().rev().filter_map(|m| match m.role.as_str() {
+        "user" => Some((true, m.body["text"].as_str()?.to_string())),
+        "assistant" => Some((false, m.body["blocks"].as_array()?.iter().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n\n"))),
+        _ => None,
+    });
+    let told = match crate::chat::recap(said) {
+        Some(recap) => format!("{recap}\n\n[Relay: now they write:]\n\n{text}"),
+        None => text.to_string(),
+    };
+    if let Some(turn) = lock(&engine.threads.live).working.get_mut(&id).filter(|t| t.token == token) {
+        turn.delivered = false;
+    }
+    deliver(&engine, id, token, &told, &pictures, None);
 }
 
 /// One line of Claude's stream-json output, from the agent `serial`.
@@ -2050,6 +2087,13 @@ fn handle(engine: &Engine, id: Id, serial: u64, event: &Value) {
                 record(engine, id, "tool", json!({
                     "tool_use_id": b["tool_use_id"], "is_error": b["is_error"].as_bool().unwrap_or(false), "text": cut(&crate::redact::text(&text), MAX_TOOL_TEXT),
                 }));
+            }
+        }
+        // The conversation it was to resume is gone: it leaves now, and the turn goes on without
+        // it ([`start_anew`]).
+        Some("result") if event["is_error"] == true && crate::chat::conversation_gone(&event.to_string()) => {
+            if let Some(agent) = lock(&engine.threads.live).agents.get_mut(&id).filter(|a| a.serial == serial) {
+                agent.lost = true;
             }
         }
         Some("result") => {
@@ -2208,7 +2252,7 @@ mod tests {
             let serial = live.mint();
             let watch = Watch::of(&format!("[Relay attached my data]\n\n{read}\n\n[End of the data. My message:]\nhow much did I spend last week?"));
             let stdin = Arc::new(Mutex::new(cat.stdin.take().unwrap()));
-            live.agents.insert(id, Agent { stdin, pid: cat.id(), serial, turn: token, last_used: Instant::now(), local: true, assistant: false, aide: false, watch: Some(watch) });
+            live.agents.insert(id, Agent { stdin, pid: cat.id(), serial, turn: token, last_used: Instant::now(), local: true, assistant: false, aide: false, watch: Some(watch), lost: false });
             serial
         };
         let say = |words: &str| json!({"type": "assistant", "message": {"content": [{"type": "text", "text": words}]}});

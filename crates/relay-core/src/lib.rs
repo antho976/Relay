@@ -8,6 +8,7 @@
 
 pub mod audit;
 pub mod awareness;
+pub mod behind;
 pub mod branch_cleanup;
 pub mod build_seed;
 pub mod chat;
@@ -34,7 +35,9 @@ pub mod asks;
 pub mod machine;
 pub mod runs;
 pub mod turns;
+pub mod undo;
 pub mod mirror;
+pub(crate) mod pace;
 pub mod paths;
 pub mod peer;
 pub mod picture;

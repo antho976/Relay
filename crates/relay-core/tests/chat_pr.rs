@@ -68,7 +68,7 @@ fn pr(number: u64, state: &str, head: &str) -> Pr {
 
 /// GitHub answering that the branch's pull request merged at `head`, and the branch went with it.
 fn merged(branch: &str, head: &str) -> impl Fn(&Path, &[String]) -> Result<HashMap<String, Found>, String> {
-    let found = HashMap::from([(branch.to_string(), Found { prs: vec![pr(7, "MERGED", head)], on_github: false })]);
+    let found = HashMap::from([(branch.to_string(), Found { prs: vec![pr(7, "MERGED", head)], on_github: false, tip: None })]);
     move |_: &Path, _: &[String]| Ok(found.clone())
 }
 
@@ -99,8 +99,8 @@ fn what_github_says_of_a_chats_branch_is_in_its_list_entry_and_told_when_it_chan
     let answer = |prs: Vec<Pr>, on_github: bool| {
         let branch = branch.clone();
         move |_: &Path, asked: &[String]| -> Result<HashMap<String, Found>, String> {
-            assert_eq!(asked, std::slice::from_ref(&branch), "only the chat's branch is asked about");
-            Ok(HashMap::from([(branch.clone(), Found { prs: prs.clone(), on_github })]))
+            assert_eq!(asked, [branch.clone(), "main".into()], "the chat's branch is asked about, and the shared one");
+            Ok(HashMap::from([(branch.clone(), Found { prs: prs.clone(), on_github, tip: None })]))
         }
     };
     look(&f.engine, 1, &answer(vec![pr(3, "OPEN", &head)], true));
@@ -229,7 +229,7 @@ fn a_chat_started_after_its_branch_merged_is_not_closed_for_it() {
     settle_after(&f.engine, Duration::ZERO);
     let mut early = pr(7, "MERGED", &head);
     early.merged_at = "2026-01-01T00:00:00Z".into();
-    let found = HashMap::from([(branch.clone(), Found { prs: vec![early], on_github: false })]);
+    let found = HashMap::from([(branch.clone(), Found { prs: vec![early], on_github: false, tip: None })]);
     look(&f.engine, 1, &|_: &Path, _: &[String]| Ok(found.clone()));
     assert_eq!(listed(&f, &name)["state"], "merged");
     assert_ne!(state(&f, &name), "closed");
