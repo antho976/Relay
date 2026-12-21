@@ -112,22 +112,26 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
   sandbox and commands are asked about as before, and one that has it fails a command rather
   than run it unsandboxed (`failIfUnavailable`). A chat is told of its sandbox only when its
   launch has one.
-- **What asks: only what could harm the PC or files the agent did not make.** A project asks
+- **What stops: only what could harm the PC or files the agent did not make.** A project asks
   before agents act in one of two ways (`guardrails.asks`, a setting for all projects and
   `project.update {asks}` for one; the window's Settings, New chats, and the project page; the
   phone may only tighten it): `risky`, the default, "Ask only before risky changes", or `most`,
   "Ask before most commands", which keeps the rules below this one as they were. With `risky`,
   in a checkout of the agent's own (a linked worktree; the project's own folder, where the
-  person works, keeps `most`'s rules), Relay's hook judges each call (`risky::risk`) once the
-  guardrail has passed it and answers Claude Code `allow` or `ask` with the reason, in the
-  sandbox or out of it, so neither Claude Code's prompt nor its sandbox's asks again:
-  - never asked: whatever stays in the checkout (creating, editing, moving, deleting, `find
+  person works, keeps `most`'s rules), Relay's hook judges each call (`risky::risk`), in the
+  sandbox or out of it. What is the agent's own runs, and neither Claude Code's prompt nor its
+  sandbox's asks again. What is risky is refused at once with its reason (`guardrail.risky`; the
+  hook sends its word in `guardrail.gate {risky}`), so the agent goes on another way rather than
+  wait for someone who may be asleep. It can ask for exactly that line (`guardrail.request`, kind
+  `command`) and works meanwhile; granted, the line runs, in the sandbox or out of it. Only what
+  `gh` changes on GitHub is put to the person (`risky::persons`):
+  - never stopped: whatever stays in the checkout (creating, editing, moving, deleting, `find
     -delete`, `rm -rf` of what is in it), running any program or script there, the agent's own
     and inline code included, its temporary folders and the folders above, git on its checkout
     and branch (add, commit, reset, rebase, stash, checkout, fetch, pull, a push of its own
     branch, forced or not), reading anywhere but secrets, downloads, Relay's CLI, `ps` and
     `pgrep`, and Claude Code's own edits of files in the checkout and those folders;
-  - asked, with why: root (`sudo`, `su`, `pkexec`, `doas`), disks, `systemctl` that changes a
+  - stopped, with why: root (`sudo`, `su`, `pkexec`, `doas`), disks, `systemctl` that changes a
     unit, `crontab`, shutting down, kernel modules, the firewall, system packages; writing or
     deleting the person's files (outside the checkout and those folders: other checkouts, the
     project's folder, other repositories, home, installed engines), deleting the checkout or one
@@ -142,21 +146,29 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
   A line is read as the shell reads it: links are followed, `..` and `~` and the variables it
   knows are expanded, a glob stands for what it may match, a `cd` moves the line (in a plain
   chain in order, otherwise everywhere it could), and a call that asks to leave the sandbox
-  (`dangerouslyDisableSandbox`) is judged as running outside it. A risky call that asks to leave
-  the sandbox is asked about even after a yes in Relay. The engine agrees: with `risky`, in the
-  agent's own checkout the guardrail neither holds a large rewrite (`destructive_write`) nor
-  refuses the default denied commands when they only touch the checkout (`risky::own_work`:
+  (`dangerouslyDisableSandbox`) is judged as running outside it. A line too long, or of more
+  commands than are judged (a script that writes files has hundreds: each string of the code an
+  interpreter is fed counts), is left to the sandbox once its first are judged, and refused out of
+  it. The engine agrees: with `risky`, in the
+  agent's own checkout the guardrail neither holds a large rewrite (`destructive_write`), nor
+  counts a commit against the caps, nor refuses the default denied commands when they only touch the checkout (`risky::own_work`:
   `rm -rf` of plain paths in it, `git reset --hard`, `git clean`, a forced push of its own branch
   alone), and the build folders and `sandbox_dirs` are write roots. Its refusals stand
   otherwise: `rm -rf ~`, a forced push to main, protected paths and the person's own rules.
+- **A question never holds an agent for long.** An ask of Claude's or a held call waits two
+  minutes (`hooks::HOLD_WAIT_S`). Unanswered, the call does not run: the agent is told so and goes
+  on with what does not need it. The card stays, past the turn's end too, and its answer reaches
+  the agent as mail; a yes to one of Claude's asks lets that same call through once, unasked
+  (`chat::set_aside`, `chat::answer_aside`). What was allowed is kept in memory: after an engine
+  restart the call is asked about again.
 - **A call a guardrail holds waits for the person.** In a terminal the hook blocks the call
   and the agent is mailed the answer to try again. In a chat the hold is a card (`ask`, source
   `guardrail`, id `hold-<id>`, tied to the call that waits, so the chat reads "Waiting for
-  you"), and the hook keeps the call waiting up to an hour (`RELAY_HOLD_WAIT`, with a hook
+  you"), and the hook keeps the call waiting two minutes (`RELAY_HOLD_WAIT`, with a hook
   timeout to match): on a yes it sends the same gate again, which the yes lets through once,
   and tells Claude Code the person allowed the call, so it does not ask a second time; on a no
   the call is blocked in those words. No mail either way while the call waits
-  (`guardrail.gate {waits_s}`). After the hour it is blocked as in a terminal, and the card
+  (`guardrail.gate {waits_s}`). After that it is blocked as in a terminal, and the card
   stays to be answered.
 - **Its temporary files have a folder**: `TMPDIR` is `/var/tmp/relay-<uid>/<instance>/<session>`,
   on disk, since `/tmp` is memory and agents filled it. Claude Code's own scratch space lands

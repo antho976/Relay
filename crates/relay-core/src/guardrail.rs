@@ -1439,6 +1439,9 @@ fn evaluate_commit(cfg: &GuardrailConfig, request: &GateRequest<'_>) -> Result<D
     if (files > cfg.caps.files || lines > cfg.caps.lines)
         && request.skip_policy != Some("cap")
         && !request.grants.is_some_and(|grants| grants.covers_caps(files, lines, &cfg.caps))
+        // In its own checkout, with a project that asks only before risky changes, how much it
+        // commits at once is the agent's own.
+        && !loose(cfg, request)
     {
         return Ok(refuse_or_user_hold(
             request.actor,
@@ -1981,7 +1984,10 @@ fn names_protected<'c>(cfg: &GuardrailConfig, request: &GateRequest<'_>, command
                 let globbed = !word.quoted && piece.contains(['*', '?']);
                 let named = std::iter::once(PathBuf::from(piece)).chain(globbed.then(|| expanded(&base, piece, &mut listed)).into_iter().flatten());
                 for path in named.flat_map(|named| inside(&base, &named)) {
-                    if let Some(pattern) = cfg.protected_paths.iter().find(|pattern| path_matches(pattern, &path)) {
+                    // Only what is there can be shown: `o.built.key` in a script is code, not a key
+                    // file. A write that makes one meets the write rules.
+                    let there = || std::fs::symlink_metadata(request.worktree.join(&path)).is_ok();
+                    if let Some(pattern) = cfg.protected_paths.iter().find(|pattern| path_matches(pattern, &path)).filter(|_| there()) {
                         return Some(NamedProtected { words: command, path, pattern: pattern.clone() });
                     }
                 }
@@ -3333,6 +3339,16 @@ fn is_guardrail_dry_run(command: &[Word]) -> bool {
     let words: Vec<&str> = command.iter().map(|word| word.text.as_str()).collect();
     words.first().is_some_and(|first| is_relay(first))
         && matches!(relay_call(&words, 0), Some(Some("guardrail.check" | "guardrail.explain")))
+}
+
+/// The refusal of a command Relay's hook judges risky (`GateIn::risky`): why, and how to go on.
+pub fn risky_refusal(command: &str, why: &str) -> BusError {
+    BusError::refused("guardrail.risky", why.to_string())
+        .with_details(json!({"command": command, "exception": {"kind": "command", "value": command}}))
+        .with_hint("Do what you need inside your own checkout or $TMPDIR, or go on without it and say so in your report. \
+            Do not try it another way. If the task cannot be done without it, ask for exactly this line with \
+            guardrail.request {\"kind\":\"command\",\"value\":\"<the whole line>\",\"reason\":\"<why>\"} and go on with \
+            other steps: the answer comes to you as a message.")
 }
 
 fn refuse_or_user_hold(

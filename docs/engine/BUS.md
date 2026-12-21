@@ -717,8 +717,8 @@ callers of it wherever the provider lets us:
   `guardrail.gate` and exits 2 on hold/refusal or infrastructure failure, including a gate that
   has not answered within 20 s: the provider kills a hook at 30 s and then runs the tool
   unchecked (D163). In a chat (`RELAY_HOLD_WAIT`, docs/engine/CHAT.md) a hold is not an exit
-  yet: the hook waits up to an hour for `guardrail.resolved`, sends the gate again on a yes
-  and tells Claude Code the call is allowed, and the hook's timeout is an hour and a minute. A `Bash` call meets the `exec` gate and then one `write` gate per file the
+  yet: the hook waits two minutes for `guardrail.resolved`, sends the gate again on a yes
+  and tells Claude Code the call is allowed, and the hook's timeout is a minute more. A `Bash` call meets the `exec` gate and then one `write` gate per file the
   command visibly writes — redirections, `tee`, `sed -i`, `truncate`, `rm`, `cp`/`mv` and the
   like, inside `sh -c` too — with an overwrite or delete carrying the line count it removes.
   Targets built from variables or globs, and files a program opens by itself, are not seen

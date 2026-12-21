@@ -17,6 +17,11 @@ payload!(#[schemars(rename = "GuardrailGateIn")] GateIn {
     /// and sends the same gate again itself (a chat's hook does). An answer given in that time
     /// is not also sent to the session as mail, which would have it run the call twice.
     pub waits_s: Option<u32>,
+    /// With `command`: why Relay's hook judges it could harm the PC or files the agent did not make.
+    /// Refused where the project asks only before risky changes, unless the person granted that
+    /// command; not read elsewhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub risky: Option<String>,
 });
 result!(#[schemars(rename = "GuardrailGateOut")] GateOut {
     /// Always `allow`. A refusal arrives as a typed `refused` error and a hold as a typed `held`
@@ -30,6 +35,9 @@ result!(#[schemars(rename = "GuardrailGateOut")] GateOut {
     /// with `risky`, Relay's hook lets what cannot harm the PC or the person's files run unasked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asks: Option<crate::types::Asks>,
+    /// The person granted this command, which `risky` would have refused.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub granted: bool,
 });
 op!(Gate, "guardrail.gate", GateIn => GateOut,
     OpMeta::mutation(Scope::Session, 4, "The enforcement door: hooks call it before a write/commit/exec; may create a hold").actors(Actors::AgentOnly).emits(&["guardrail.held", "guardrail.refused", "guardrail.grant_used", "guardrail.resolved", "notify.new", "device.lease.acquired", "device.lease.released"]));

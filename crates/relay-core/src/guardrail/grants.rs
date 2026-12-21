@@ -23,10 +23,10 @@ pub const RESOLVED_EVENT: &str = "guardrail.request_resolved";
 
 /// `session.bootstrap`'s answer to "a guardrail refused me and I cannot go on".
 pub const BOOTSTRAP_HINT: &str = "A refusal you cannot progress without is not the end: call guardrail.request \
-{kind, value, reason} with the kind and value the refusal's hint names (command, path or cap), then bus.wait \
-{events:[\"guardrail.request_resolved\"], matching:{request_id}} and retry once it is approved. The user may \
-approve it once or for this session, or deny it with a reason. After a timeout, re-check with \
-guardrail.request.get. Shape gates are not grantable, and only the user can approve.";
+{kind, value, reason} with the kind and value the refusal's hint names (command, path or cap), then go on with \
+whatever does not need it: the answer comes to you as a message, and you retry once it is approved. The user may \
+approve it once or for this session, or deny it with a reason. With nothing else left to do, bus.wait \
+{events:[\"guardrail.request_resolved\"], matching:{request_id}}, or read it with guardrail.request.get. Shape gates are not grantable, and only the user can approve.";
 
 #[derive(Debug, Clone)]
 pub struct Grant {
@@ -165,6 +165,15 @@ impl Grants {
                 _ => granted.as_slice() == commands,
             }
         });
+        hit.map(|grant| self.mark(grant.id)).is_some()
+    }
+}
+
+impl Grants {
+    /// A whole line, every command of it as written: what lifts a risky line's refusal. A grant of
+    /// one of its commands is not one of what runs beside it.
+    pub(crate) fn covers_line(&self, commands: &[Vec<Word>]) -> bool {
+        let hit = self.of(ExceptionKind::Command).find(|grant| !commands.is_empty() && super::shell_commands(&grant.value) == commands);
         hit.map(|grant| self.mark(grant.id)).is_some()
     }
 }
@@ -436,9 +445,9 @@ pub fn hint(kind: ExceptionKind, value: &str) -> String {
     let kind = serde_json::to_value(kind).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
     format!(
         "If you cannot progress without this, ask the user for an exception: call guardrail.request \
-         {{\"kind\":\"{kind}\",\"value\":{},\"reason\":\"<why you need it>\"}}, then bus.wait \
-         {{\"events\":[\"{RESOLVED_EVENT}\"],\"matching\":{{\"request_id\":<request.id>}}}} and retry once it is approved. \
-         Do not try to approve it yourself.",
+         {{\"kind\":\"{kind}\",\"value\":{},\"reason\":\"<why you need it>\"}}, then go on with whatever does not need it: the answer comes \
+         to you as a message, and you retry once it is approved. With nothing else left to do, bus.wait \
+         {{\"events\":[\"{RESOLVED_EVENT}\"],\"matching\":{{\"request_id\":<request.id>}}}}. Do not try to approve it yourself.",
         Value::String(value.to_string())
     )
 }

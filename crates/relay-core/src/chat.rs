@@ -55,6 +55,11 @@ const STOP_GRACE: Duration = Duration::from_secs(5);
 /// How long a closed agent has to leave before it is killed.
 const CLOSE_GRACE: Duration = Duration::from_secs(3);
 const UNANSWERED: &str = "The turn ended before it was answered";
+/// What an agent is told of a call the person did not answer in time ([`set_aside`]).
+const AWAY: &str = "Nobody answered yet, so this has not run. The question stays open in the chat and the answer comes to you as a \
+    message. Go on with everything that does not need it, do not try it another way, and say in your report what still waits on it.";
+/// The source of an ask its agent no longer waits on, which the person can still answer.
+const ASIDE: &str = "aside";
 /// Why a chat's agent ended when the engine stopped under it.
 const RESTART: &str = "restart";
 /// Why a chat's agent left for another model or effort (`chat.model`): said nowhere, since the
@@ -421,6 +426,11 @@ impl Store {
         self.conn.prepare_cached("SELECT id FROM ask WHERE session_id = ?1 AND source = ?2")?.query_map(params![id, source], |r| r.get(0))?.collect()
     }
 
+    /// An ask its agent no longer waits on, still the person's to answer: whether it waited.
+    fn set_aside(&self, id: Id, ask: &str) -> rusqlite::Result<bool> {
+        Ok(self.conn.prepare_cached("UPDATE ask SET source = ?3 WHERE session_id = ?1 AND id = ?2")?.execute(params![id, ask, ASIDE])? > 0)
+    }
+
     /// The chat an ask waits in.
     pub fn asked_in(&self, ask: &str) -> rusqlite::Result<Option<Id>> {
         self.conn.prepare_cached("SELECT session_id FROM ask WHERE id = ?1")?.query_row([ask], |r| r.get(0)).optional()
@@ -579,6 +589,25 @@ enum Phase {
     Stopping,
 }
 
+/// A call Claude asked about: its tool and its input.
+#[derive(Debug, Clone)]
+struct Asked {
+    tool: String,
+    input: Value,
+}
+
+impl Asked {
+    /// Whether `other` is the same call: for a command what it runs and where, not how the agent
+    /// describes it this time.
+    fn same(&self, other: &Asked) -> bool {
+        self.tool == other.tool && if self.tool == "Bash" {
+            ["command", "dangerouslyDisableSandbox"].iter().all(|key| self.input[*key] == other.input[*key])
+        } else {
+            self.input == other.input
+        }
+    }
+}
+
 /// An agent's turn, and what it keeps while its turns go. Each turn it begins takes the next
 /// number, and whatever is set going for a turn (the stop's watchdog, a change of model) names
 /// the number it was for: it finds another one, or the same one in another phase, and does
@@ -600,7 +629,7 @@ struct Turn {
     /// block has taken the place of.
     partial_from: HashMap<Parent, i64>,
     /// What Claude asked and waits on: its request's id and the input it asked about.
-    asks: HashMap<String, Value>,
+    asks: HashMap<String, Asked>,
     /// The person's rules changed since this agent was last told them: what they are now, to
     /// hand over with the person's next message. Empty text is "none is on".
     rules: Option<String>,
@@ -739,6 +768,13 @@ pub struct Hub {
     /// The chats of sessions closed while the engine runs ([`forget`]): nothing more is stored
     /// for them, whatever their agent's last words.
     forgotten: Mutex<HashSet<Id>>,
+    /// The asks set aside while their agents went on ([`set_aside`]), by chat and ask.
+    aside: Mutex<HashMap<(Id, String), Asked>>,
+    /// What the person allowed after its ask was set aside: that call, once, is not asked again.
+    passes: Mutex<HashMap<Id, Vec<Asked>>>,
+    /// How long an ask holds its agent, in milliseconds, where a test says so; 0 is
+    /// [`crate::hooks::HOLD_WAIT_S`].
+    pub(crate) ask_wait_ms: AtomicU64,
     serial: AtomicU64,
     watching: OnceLock<()>,
 }
@@ -803,6 +839,8 @@ pub fn with_db<T>(engine: &Engine, f: impl FnOnce(&Store) -> rusqlite::Result<T>
 /// long: never with the store held.
 pub(crate) fn forget(engine: &Engine, id: Id) {
     lock(&engine.chats.forgotten).insert(id);
+    lock(&engine.chats.aside).retain(|(chat, _), _| *chat != id);
+    lock(&engine.chats.passes).remove(&id);
     lock(&engine.chats.tallies).remove(&id);
     loop {
         match with_db(engine, |db| db.forget(id, SLICE)) {
@@ -1506,7 +1544,14 @@ fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, pieces: 
     if line["type"] == "control_request" {
         let Some(id) = line["request_id"].as_str() else { return };
         if line["request"]["subtype"] == "can_use_tool" {
-            turn_of(agent).asks.insert(id.to_string(), line["request"]["input"].clone());
+            let asked = Asked { tool: line["request"]["tool_name"].as_str().unwrap_or_default().to_string(), input: line["request"]["input"].clone() };
+            if passes(engine, agent.session_id, &asked) {
+                let allow = json!({"type": "control_response", "response": {"subtype": "success", "request_id": id, "response": {"behavior": "allow", "updatedInput": asked.input}}});
+                let _ = send(agent, format!("{allow}\n"), None, None);
+                return;
+            }
+            turn_of(agent).asks.insert(id.to_string(), asked);
+            wait_on(engine, agent, id);
         } else {
             // Something only a program built on Claude's own kit answers: said so, so it does
             // not wait for an answer that will never come.
@@ -1667,6 +1712,78 @@ fn remember(engine: &Engine, agent: &Agent, agent_ref: &str) {
     if let Err(e) = written {
         tracing::warn!(session = %agent.name, "keeping a chat's conversation id failed: {}", e.message);
     }
+}
+
+/// Whether the person already allowed this very call, after its ask was set aside: spent by it.
+fn passes(engine: &Engine, session_id: Id, asked: &Asked) -> bool {
+    let mut passes = lock(&engine.chats.passes);
+    let Some(given) = passes.get_mut(&session_id) else { return false };
+    let Some(at) = given.iter().position(|one| one.same(asked)) else { return false };
+    given.remove(at);
+    true
+}
+
+/// Give the person [`crate::hooks::HOLD_WAIT_S`] to answer an ask, then set it aside.
+fn wait_on(engine: &Arc<Engine>, agent: &Arc<Agent>, ask: &str) {
+    let wait = match engine.chats.ask_wait_ms.load(Ordering::Relaxed) {
+        0 => Duration::from_secs(crate::hooks::HOLD_WAIT_S.into()),
+        ms => Duration::from_millis(ms),
+    };
+    let (engine, agent, ask) = (Arc::downgrade(engine), Arc::downgrade(agent), ask.to_string());
+    let started = std::thread::Builder::new().name("chat-ask-wait".into()).spawn(move || {
+        std::thread::sleep(wait);
+        if let (Some(engine), Some(agent)) = (engine.upgrade(), agent.upgrade()) {
+            set_aside(&engine, &agent, &ask);
+        }
+    });
+    if let Err(error) = started {
+        tracing::warn!(%error, "an ask waits for its answer without a limit");
+    }
+}
+
+/// An ask nobody answered in time no longer holds its agent: it is told the call has not run and
+/// goes on. The card stays, and its answer reaches the agent as mail ([`answer_aside`]).
+fn set_aside(engine: &Engine, agent: &Agent, ask: &str) {
+    let key = (agent.session_id, ask.to_string());
+    let Some(asked) = turn_of(agent).asks.get(ask).cloned() else { return };
+    // There before it leaves the turn's asks: an answer given now finds it in one or the other.
+    lock(&engine.chats.aside).insert(key.clone(), asked);
+    let kept = with_db(engine, |db| db.set_aside(agent.session_id, ask)).unwrap_or(false);
+    if !kept || turn_of(agent).asks.remove(ask).is_none() {
+        lock(&engine.chats.aside).remove(&key);
+        return;
+    }
+    let line = json!({"type": "control_response", "response": {"subtype": "success", "request_id": ask, "response": {"behavior": "deny", "message": AWAY}}});
+    let _ = send(agent, format!("{line}\n"), None, None);
+    emit_changed(engine, agent.session_id);
+}
+
+/// The person's answer to an ask that was set aside: closed in the chat, and what to mail its
+/// agent. `None` when no such ask waits. A yes lets that same call through once, unasked.
+pub(crate) fn answer_aside(engine: &Engine, session_id: Id, name: &str, ask: &str, allow: bool, reason: Option<&str>) -> Option<String> {
+    let waits = with_db(engine, |db| db.asks(session_id, ASIDE)).unwrap_or_default();
+    if !waits.iter().any(|one| one == ask) {
+        return None;
+    }
+    let asked = lock(&engine.chats.aside).remove(&(session_id, ask.to_string()));
+    let reason = reason.map(str::trim).filter(|r| !r.is_empty());
+    if !answered(engine, session_id, name, ask, allow, reason) {
+        return None;
+    }
+    let what = asked.as_ref().map_or_else(|| "what you asked about earlier".to_string(), |asked| {
+        let said = asked.input["command"].as_str().map_or_else(|| relay_chat::summary(&asked.tool, &asked.input), str::to_string);
+        format!("the {} call you asked about earlier: {}", asked.tool, relay_chat::cut(&said, 600).0)
+    });
+    Some(match (allow, reason) {
+        (true, _) => {
+            if let Some(asked) = asked {
+                lock(&engine.chats.passes).entry(session_id).or_default().push(asked);
+            }
+            format!("The person allowed {what}\nIf it is still needed, make that same call again: it goes through once.")
+        }
+        (false, Some(reason)) => format!("The person said no to {what}\nThey said: {reason}"),
+        (false, None) => format!("The person said no to {what}\nGo on without it."),
+    })
 }
 
 /// What Claude asked and nobody answered is answered no: its turn is over, or it is gone. `all`:
@@ -1870,7 +1987,7 @@ pub(crate) fn answer(engine: &Engine, session_id: Id, ask: &str, allow: bool, re
     let waiting = || BusError::not_found("chat.ask_unknown", format!("No ask {ask} waits in this chat"))
         .with_hint("it was answered, or its turn ended; an ask whose source is guardrail is answered with guardrail.confirm or guardrail.reject");
     let agent = agent(engine, session_id).ok_or_else(waiting)?;
-    let input = turn_of(&agent).asks.remove(ask).ok_or_else(waiting)?;
+    let input = turn_of(&agent).asks.remove(ask).ok_or_else(waiting)?.input;
     let reason = reason.map(str::trim).filter(|r| !r.is_empty());
     let verdict = if allow {
         json!({"behavior": "allow", "updatedInput": input})

@@ -974,6 +974,11 @@ impl Engine {
 
     // ------------------------------------------------------------------ PTY registry
 
+    /// How long an agent's question holds it before it goes on: shorter for a test.
+    #[doc(hidden)]
+    pub fn set_ask_wait(&self, wait: std::time::Duration) {
+        self.chats.ask_wait_ms.store(wait.as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
+    }
     pub fn pty(&self, session_id: Id) -> Option<Arc<Pty>> {
         self.ptys.lock().unwrap_or_else(PoisonError::into_inner).get(&session_id).cloned()
     }

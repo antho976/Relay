@@ -290,7 +290,7 @@ fn roles_scope_shape_exec_and_commit_caps_resist_bypass() {
         Actor::User,
         "guardrail.config.set",
         json!({"project_id": 1, "patch": {
-            "caps": {"files": 1, "lines": 2},
+            "caps": {"files": 1, "lines": 2}, "asks": "most",
             "shape_gates": [{"path": "manifest.json", "validator": "json_non_empty_object"}]
         }}),
     );
@@ -816,12 +816,40 @@ fn an_agent_can_ask_but_only_the_user_answers_and_once_means_once() {
     assert_eq!(active["requests"], json!([]));
 }
 
+/// What Relay's hook judges risky is refused at once with a way on, and runs once the person
+/// granted that very line; a project that asks before most commands does not refuse it.
+#[test]
+fn a_risky_line_is_refused_until_the_person_grants_it() {
+    let fixture = Fixture::new();
+    let engine = &fixture.engine;
+    let session = fixture.session("builder", "claude");
+    let name = session["name"].as_str().unwrap();
+    let agent = Actor::agent(name);
+    let line = "cp out.mp4 ~/Videos/ && ls ~/Videos";
+    let gate = |command: &str| call(engine, agent.clone(), "guardrail.gate", json!({"session": name, "kind": "exec", "command": command, "risky": "It writes ~/Videos, outside its checkout."}));
+    let refused = gate(line);
+    assert_eq!((error(&refused).code.as_str(), error(&refused).kind), ("guardrail.risky", ErrorKind::Refused));
+    assert!(error(&refused).message.contains("outside its checkout") && error(&refused).hint.as_deref().unwrap().contains("go on with"), "{refused:?}");
+
+    let id = ok(engine, agent.clone(), "guardrail.request", json!({"kind": "command", "value": line, "reason": "the clip goes there"}))["request"]["id"].as_i64().unwrap();
+    assert_eq!(error(&gate(line)).code, "guardrail.risky", "asking is not a yes");
+    ok(engine, Actor::User, "guardrail.confirm", json!({"hold_id": id, "scope": "once"}));
+    assert_eq!(error(&gate("cp out.mp4 ~/Videos/ && rm -r ~/Videos")).code, "guardrail.risky", "only that line");
+    assert_eq!(error(&gate("cp out.mp4 ~/Videos/")).code, "guardrail.risky", "nor a part of it");
+    let allowed = gate(line);
+    assert_eq!(allowed.result.as_ref().unwrap()["granted"], true, "{allowed:?}");
+    assert_eq!(error(&gate(line)).code, "guardrail.risky", "once means once");
+
+    ok(engine, Actor::User, "guardrail.config.set", json!({"project_id": 1, "patch": {"asks": "most"}}));
+    assert!(gate(line).ok, "there Claude Code asks the person about it");
+}
+
 #[test]
 fn session_grants_cover_paths_roots_and_caps_until_revoked_and_denials_say_why() {
     let fixture = Fixture::new();
     let engine = &fixture.engine;
     ok(engine, Actor::User, "guardrail.config.set", json!({"project_id": 1, "patch": {
-        "protected_paths": ["secret/**"], "caps": {"files": 1, "lines": 2},
+        "protected_paths": ["secret/**"], "caps": {"files": 1, "lines": 2}, "asks": "most",
     }}));
     let session = fixture.session("builder", "codex");
     let name = session["name"].as_str().unwrap();
@@ -1075,7 +1103,7 @@ fn an_agents_command_meets_protected_paths_the_shared_stash_and_others_processes
     let agent = Actor::agent(session["name"].as_str().unwrap());
     // What a wildcard reaches is what is there, as the shell finds it.
     let worktree = PathBuf::from(session["worktree"].as_str().unwrap());
-    for (file, text) in [(".env", "KEY=1\n"), (".github/workflows/ci.yml", "on: push\n"), ("src/key.pem", "key\n"), ("src/main.rs", "fn main() {}\n")] {
+    for (file, text) in [(".env", "KEY=1\n"), (".github/workflows/ci.yml", "on: push\n"), ("src/key.pem", "key\n"), ("secret/keys.txt", "k\n"), ("src/main.rs", "fn main() {}\n")] {
         std::fs::create_dir_all(worktree.join(file).parent().unwrap()).unwrap();
         std::fs::write(worktree.join(file), text).unwrap();
     }
@@ -1095,6 +1123,8 @@ fn an_agents_command_meets_protected_paths_the_shared_stash_and_others_processes
         // pattern, names nothing protected.
         "wc -l *", "grep -rn RangeMode src --include='*'", "grep -aE \"BOSS .*(hit|missed)\" run.log", "grep -n 'a.*b' README.md",
         "for r in 2:5 1:3; do wc -c ${r%%:*}; done", "python3 -c \"s = 'Ahead * Move.X + Right * Move.Y'\"", "cat src/*.rs",
+        // Code that reads like a protected name, with no such file there.
+        "python3 - <<'E'\ns = s.replace('o.built.pem', 'o.key')\nE",
     ] {
         assert_eq!(check(&agent, command)["verdict"], "allow", "{command}");
     }

@@ -348,6 +348,15 @@ pub fn register(e: &mut Engine) {
             super::thread::answer_for_chat(ctx, session.id, proposal, p.allow)?;
             return Ok(Empty {});
         }
+        // Its agent went on without an answer: it hears it as mail, now or with its next words.
+        if let Some(text) = chat::answer_aside(ctx.engine(), session.id, &session.name, &p.ask, p.allow, p.reason.as_deref()) {
+            if let Some(message) = super::notes::send_system_priority(ctx.tx(), session.project_id, &session.name, &text, None, &ctx.now)? {
+                ctx.emit("mailbox.new", serde_json::to_value(message).map_err(crate::engine::internal)?);
+            }
+            let id = session.id;
+            ctx.after_commit(move |engine| chat::emit_changed(&engine, id));
+            return Ok(Empty {});
+        }
         let deliver = chat::answer(ctx.engine(), session.id, &p.ask, p.allow, p.reason.as_deref())?;
         ctx.after_commit(deliver);
         Ok(Empty {})
