@@ -38,10 +38,10 @@ import kotlinx.serialization.json.put
 /** The models a thread may run on (threads_view.rs `MODELS`): an empty id is Claude's own default. */
 internal val MODELS = listOf(
     "" to "Default model",
-    "claude-opus-5-5" to "Opus 5.5",
-    "claude-sonnet-5-5" to "Sonnet 5.5",
+    "claude-opus-5-6" to "Opus 5.6",
+    "claude-sonnet-5-6" to "Sonnet 5.6",
     "claude-haiku-5-5" to "Haiku 5.5",
-    "claude-fable-5-1" to "Fable 5.1",
+    "claude-fable-5-2" to "Fable 5.2",
 )
 
 /** How hard the agent thinks, as `claude --effort` takes it (threads_view.rs `EFFORTS`). */

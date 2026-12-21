@@ -172,8 +172,8 @@ pub fn checked(mut s: Settings) -> Result<Settings, BusError> {
     if !(1..=MAX_FIND).contains(&s.max_clips) {
         return Err(invalid(format!("1 to {MAX_FIND} clips a find")));
     }
-    if !["opus", "sonnet", "haiku"].contains(&s.model.as_str()) && !s.model.starts_with("claude-") {
-        return Err(invalid("the finder's model is opus, sonnet or haiku"));
+    if !["fable", "opus", "sonnet", "haiku"].contains(&s.model.as_str()) && !s.model.starts_with("claude-") {
+        return Err(invalid("the finder's model is fable, opus, sonnet or haiku"));
     }
     if s.fps != 30 && s.fps != 60 {
         return Err(invalid("clips are drawn at 30 or 60 frames a second"));
