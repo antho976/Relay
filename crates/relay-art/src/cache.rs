@@ -4,9 +4,9 @@
 //! trips exactly); an asset's key hashes its parts' keys with its `done()` and collision boxes.
 //! An edit to one number changes one part's key and one asset's key; everything else is a hit.
 //!
-//! Results live in memory under a byte cap, oldest use dropped first. Finished .glb files can
-//! also go to a disk folder (`~/.cache/relay-art`), so a restarted daemon answers an export
-//! without building.
+//! Results live in memory under a byte cap, oldest use dropped first. The disk folder
+//! (`~/.cache/relay-art`) keeps only what is slow to make again and is read back: cloth that fell
+//! (`cloth/`). It is held under a byte cap of its own ([`trim_disk`]).
 
 use crate::recipe::{AssetRecipe, Part};
 use std::collections::HashMap;
@@ -156,27 +156,65 @@ impl Cache {
         Cache { parts: Mutex::new(Lru::new(cap / 2)), assets: Mutex::new(Lru::new(cap / 2)), disk }
     }
 
-    /// The folder relay-art keeps finished files in: `$XDG_CACHE_HOME/relay-art`, or `~/.cache/relay-art`.
+    /// The folder relay-art keeps what it reads back in: `$XDG_CACHE_HOME/relay-art`, or `~/.cache/relay-art`.
     pub fn default_disk() -> Option<PathBuf> {
         std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache"))).map(|d| d.join("relay-art"))
     }
+}
 
-    pub fn disk_get(&self, k: &Key) -> Option<Vec<u8>> {
-        std::fs::read(self.disk.as_ref()?.join(format!("{}.glb", hex(k)))).ok()
-    }
+/// The disk folder's default cap: `RELAY_ART_DISK_MB` changes it.
+pub const DISK_MB: u64 = 2048;
 
-    pub fn disk_put(&self, k: &Key, bytes: &[u8]) {
-        if let Some(d) = &self.disk {
-            let path = d.join(format!("{}.glb", hex(k)));
-            if !path.exists() {
-                // Written whole under another name, then moved: a reader never sees half a file.
-                let tmp = d.join(format!(".{}.{}.tmp", hex(k), std::process::id()));
-                if std::fs::write(&tmp, bytes).is_ok() {
-                    let _ = std::fs::rename(&tmp, &path);
+/// Keeps the disk folder within `cap` bytes, the files written longest ago removed first, and
+/// removes the finished `.glb` files earlier versions left at its top (they were never read
+/// back). Answers how many files went and how many bytes they held.
+pub fn trim_disk(dir: &std::path::Path, cap: u64) -> (usize, u64) {
+    fn walk(d: &std::path::Path, out: &mut Vec<(std::time::SystemTime, u64, PathBuf)>) {
+        for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+            let Ok(t) = e.file_type() else { continue };
+            // A file being written goes in under a name with a dot first: left alone.
+            if e.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            if t.is_dir() {
+                walk(&e.path(), out);
+            } else if t.is_file() {
+                if let Ok(m) = e.metadata() {
+                    out.push((m.modified().unwrap_or(std::time::UNIX_EPOCH), m.len(), e.path()));
                 }
             }
         }
     }
+    let mut files = Vec::new();
+    walk(dir, &mut files);
+    let (mut gone, mut freed) = (0, 0);
+    let old_glb = |p: &std::path::Path| p.parent() == Some(dir) && p.extension().is_some_and(|x| x == "glb") && p.file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()));
+    files.retain(|(_, n, p)| {
+        if old_glb(p) && std::fs::remove_file(p).is_ok() {
+            gone += 1;
+            freed += n;
+            return false;
+        }
+        true
+    });
+    let mut held: u64 = files.iter().map(|f| f.1).sum();
+    files.sort();
+    for (_, n, p) in files {
+        if held <= cap {
+            break;
+        }
+        if std::fs::remove_file(&p).is_ok() {
+            held -= n;
+            gone += 1;
+            freed += n;
+        }
+    }
+    (gone, freed)
+}
+
+/// The cap from `RELAY_ART_DISK_MB`, in bytes.
+pub fn disk_cap() -> u64 {
+    std::env::var("RELAY_ART_DISK_MB").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(DISK_MB) << 20
 }
 
 #[cfg(test)]

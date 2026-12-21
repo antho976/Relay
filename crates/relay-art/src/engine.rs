@@ -459,7 +459,6 @@ impl Engine {
             cloth.extend(said.into_iter().map(|s| (i, s)));
         }
         let built = Arc::new(Built { lods, pieces, cloth, ..whole(key, finished) });
-        self.cache.disk_put(&key, &built.glb);
         self.cache.assets.lock().unwrap_or_else(|e| e.into_inner()).put(key, built.clone(), built.bytes());
         Ok(Outcome { name: asset.name.clone(), built, cached: false, parts_built: missing.len(), parts_cached: asset.parts.len() - missing.len(), ms: ms(t), at: None })
     }

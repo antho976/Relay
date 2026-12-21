@@ -384,7 +384,8 @@ pub fn write_with(f: &Figure, skinned: bool) -> Vec<u8> {
         // Tangents and a second UV of one that is painted.
         let (tangents, second) = (m.v3s("tangent").zip(m.f32s("tangent_w")), m.v2s("uv2"));
         let more = |c: usize| -> [f32; 6] {
-            let (t, u) = (tangents.map_or([0.; 4], |(t, w)| { let t = y_up(t[c]); [t[0], t[1], t[2], w[c]] }), second.map_or([0.; 2], |u| u[c]));
+            let n = normals.map_or([0., 0., 1.], |n| n[c]);
+            let (t, u) = (tangents.map_or([0.; 4], |(t, w)| { let t = y_up(crate::gltf::tangent(t[c], n)); [t[0], t[1], t[2], if w[c] < 0. { -1. } else { 1. }] }), second.map_or([0.; 2], |u| u[c]));
             [t[0], t[1], t[2], t[3], u[0], u[1]]
         };
         type Vert = (u32, V3, [f32; 2], [u8; 4], [f32; 6]);

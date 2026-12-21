@@ -12,12 +12,14 @@ on:
       - "crates/relay-art/**"
       - "crates/relay-mesh/**"
       - "crates/relay-solid/**"
+      - "scripts/art/**"
       - ".github/workflows/relay-art.yml"
   pull_request:
     paths:
       - "crates/relay-art/**"
       - "crates/relay-mesh/**"
       - "crates/relay-solid/**"
+      - "scripts/art/**"
       - ".github/workflows/relay-art.yml"
   workflow_dispatch:
 
@@ -50,3 +52,14 @@ jobs:
         run: cargo test --locked
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
+      # Every kind of file it writes (props, LODs, broken pieces, painted models, a figure with
+      # bones and a clip, Godot's names), read by the Khronos validator, as an engine will read them.
+      - name: Files as glTF says
+        run: |
+          cargo build --locked --bin relay-art
+          for r in home textures validate; do
+            ./target/debug/relay-art --local --root . export recipes/$r.star target/glb/unreal
+            ./target/debug/relay-art --local --root . export recipes/$r.star target/glb/godot --godot
+          done
+          mkdir -p target/validator && cd target/validator && npm init -y > /dev/null && npm install --no-audit --no-fund gltf-validator@2.0.0-dev.3.10
+          node ../../../../scripts/art/validate-glb.mjs ../glb/unreal ../glb/godot
