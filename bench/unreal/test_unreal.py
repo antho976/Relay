@@ -22,13 +22,22 @@ if "AAIController" in text and "AIController.h" not in text:
     sys.exit(print(f"{guard}:5:2: error: unknown type name 'AAIController'") or 6)
 if "AIController.h" in text and "AIModule" not in (source / "Bench.Build.cs").read_text():
     sys.exit(print(f"{guard}:3:10: fatal error: 'AIController.h' file not found") or 6)
-(root / "Binaries").mkdir(exist_ok=True)
-(root / "Binaries/built").write_text("".join(p.read_text() for p in sorted(source.glob("*"))))
+if "EPathFollowingRequestResult" in text and "PathFollowingComponent.h" not in text:
+    sys.exit(print(f"{guard}:12:85: error: no member named 'Failed' in namespace 'EPathFollowingRequestResult'") or 6)
+# As the real one: only a file newer than what was made of it is taken in again.
+made = root / "Binaries/made"
+made.mkdir(parents=True, exist_ok=True)
+for p in source.glob("*"):
+    if not (made / p.name).exists() or p.stat().st_mtime > (made / p.name).stat().st_mtime:
+        (made / p.name).write_text(p.read_text())
+(root / "Binaries/built").write_text("".join((made / p.name).read_text() for p in sorted(source.glob("*"))))
 print("Result: Succeeded")
 '''
 EDITOR = '''#!/usr/bin/env python3
-import json, os, re, sys
+import json, os, re, subprocess, sys
 from pathlib import Path
+# The trace server it leaves behind, with its output still open.
+subprocess.Popen(["sleep", "20"], start_new_session=True)
 root = Path(sys.argv[1]).parent
 code, assets = (root / "Binaries/built").read_text(), root / "Content/Bench"
 arg = lambda name: next((a.split("=", 1)[1] for a in sys.argv if a.startswith(name + "=")), "")
@@ -51,7 +60,7 @@ said = {
 }
 if own.exists():
     words = {"half": "takes half", "least": "at least 1", "negative": "less than no armor"}
-    said["Bench.Damage.Armor"] = not broken or words[broken] not in own.read_text()
+    said["Bench.Damage.Armor"] = not broken or "BENCH_BROKEN" not in code or words[broken] not in own.read_text()
 wanted = re.search(r"RunTests ([^;]+);", arg("-ExecCmds"))[1]
 tests = [{"fullTestPath": k, "state": "Success" if v else "Fail", "entries": [] if v else [{"event": {"type": "Error", "message": k + " does not hold"}}]} for k, v in said.items()
          if k.startswith(wanted) and (k + '"') in code]

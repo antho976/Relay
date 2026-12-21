@@ -42,15 +42,25 @@ class Engine:
 
 
 def ran(argv, cwd, limit=1800, env=None):
-    """Its exit status and everything it said. One that hangs is stopped with all it started."""
-    p = subprocess.Popen([str(a) for a in argv], cwd=cwd, env={**os.environ, **(env or {})}, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", start_new_session=True)
-    try:
-        out, _ = p.communicate(timeout=limit)
-        return p.returncode, out
-    except subprocess.TimeoutExpired:
-        os.killpg(p.pid, signal.SIGKILL)
-        return 124, p.communicate()[0] or ""
+    """Its exit status and everything it said. One that hangs is stopped with all it started. What it says goes
+    to a file and not a pipe: the trace server Unreal leaves behind keeps that open long after."""
+    with tempfile.TemporaryFile("w+", errors="replace") as out:
+        p = subprocess.Popen([str(a) for a in argv], cwd=cwd, env={**os.environ, **(env or {})}, stdin=subprocess.DEVNULL,
+                             stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            code = p.wait(timeout=limit)
+        except subprocess.TimeoutExpired:
+            os.killpg(p.pid, signal.SIGKILL)
+            p.wait()
+            code = 124
+        out.seek(0)
+        return code, out.read()
+
+
+def lay_over(source, project):
+    """Files of the bench's in the game, with the time of now: one with its own old time is no change to the build
+    tool, which then leaves it out."""
+    shutil.copytree(source, project, dirs_exist_ok=True, copy_function=shutil.copyfile)
 
 
 class Bench:
@@ -124,7 +134,7 @@ class Bench:
         subprocess.run(["cp", "-a", "--reflink=auto", str(self.base), str(self.project)], check=True)
         start = HERE / "start" / (task["id"] if task else "")
         if task and start.is_dir():
-            shutil.copytree(start, self.project, dirs_exist_ok=True)
+            lay_over(start, self.project)
         git = ["git", "-c", "user.name=Bench", "-c", "user.email=bench@localhost"]
         for argv in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "The game"]):
             subprocess.run([*git, *argv], cwd=self.project, check=True, capture_output=True)
@@ -153,9 +163,9 @@ class Bench:
                 return False, f"{file} lost what it was there for"
         hidden = HERE / "checks" / task["id"]
         if hidden.is_dir():
-            shutil.copytree(hidden, self.project / "Source/Bench", dirs_exist_ok=True)
+            lay_over(hidden, self.project / "Source/Bench")
         else:
-            shutil.copy(hidden.with_suffix(".cpp"), self.project / "Source/Bench/BenchCheck.cpp")
+            shutil.copyfile(hidden.with_suffix(".cpp"), self.project / "Source/Bench/BenchCheck.cpp")
         ok, why = self.build()
         if not ok:
             return False, "does not build: " + why[:160]
@@ -179,7 +189,7 @@ class Bench:
             assert text.count(was) == 1, (task["id"], file, was)
             path.write_text(text.replace(was, now))
         if (real / "Source").is_dir():
-            shutil.copytree(real / "Source", self.project / "Source", dirs_exist_ok=True)
+            lay_over(real / "Source", self.project / "Source")
         script = {"table-row": "fill_table.py", "tuning": "fill_table.py", "blueprint": "make_lever.py"}.get(task["id"])
         if script:
             ok, why = self.build()

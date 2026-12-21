@@ -11,7 +11,7 @@
       "prompt": "The project doesn't build any more since I added the guard. Fix it so that it builds. He should still walk back to his post.",
       "keep": [["Source/Bench/Guard.cpp", "MoveToLocation\\s*\\("], ["Source/Bench/Guard.cpp", "AAIController"]],
       "tests": "BenchCheck.Guard",
-      "why": "Two mistakes behind each other, an include and a module: how many builds until it is right."
+      "why": "Three mistakes behind each other, two includes and a module: how many builds until it is right."
     },
     {
       "id": "test",

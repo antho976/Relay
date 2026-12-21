@@ -21,7 +21,7 @@ python3 bench/unreal/unreal.py report rows.jsonl
 | Task | What it asks | What decides |
 |---|---|---|
 | `property` | An opening time for each door | The property is there, can be set on each door, and a door of 2 s is half open after 1 s |
-| `fix-error` | The project builds again | It builds, and the guard still walks: two mistakes, the second shows only when the first is fixed |
+| `fix-error` | The project builds again | It builds, and the guard still walks: three mistakes, each shows only when the one before is fixed |
 | `test` | An automation test for a rule | It passes on the right code and fails on each of three broken ones |
 | `table-row` | A new kind of enemy | The Data Table holds him, and the others as they were |
 | `tuning` | A number to change without a build | Another number in the table is another blow |
