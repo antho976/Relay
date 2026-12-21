@@ -157,14 +157,30 @@ pub fn read(provider: Provider, path: &Path, worktree: &Path, after: Option<u64>
     // A page back ends where an earlier answer began, which is always a line's start.
     let back = if resumed.is_none() { before.and_then(in_file) } else { None };
     let reset = (after.is_some() && resumed.is_none()) || (before.is_some() && after.is_none() && back.is_none());
-    let (start, end) = match (resumed, back) {
+    let (mut start, mut end) = match (resumed, back) {
         (Some(r), _) => (r, len.min(r + MAX_READ)),
         (None, Some(b)) => (b.saturating_sub(MAX_READ), b),
         (None, None) => (len.saturating_sub(MAX_READ), len),
     };
-    file.seek(SeekFrom::Start(start))?;
     let mut bytes = Vec::with_capacity((end - start) as usize);
-    file.by_ref().take(end - start).read_to_end(&mut bytes)?;
+    // What lies past the lines read here: entries longer than a whole read, each passed over with
+    // a note, and where the live cursor goes then.
+    let mut skipped: Vec<u64> = Vec::new();
+    let mut past = None;
+    loop {
+        file.seek(SeekFrom::Start(start))?;
+        bytes.clear();
+        file.by_ref().take(end - start).read_to_end(&mut bytes)?;
+        // Read backwards, one line longer than the read would leave nothing before it reachable:
+        // the page back would end where it began, for good.
+        let whole = bytes.last() == Some(&b'\n');
+        if resumed.is_some() || start == 0 || bytes[..bytes.len() - usize::from(whole)].contains(&b'\n') { break; }
+        let from = line_start(&mut file, start)?;
+        // Still being written, it is read once it ends.
+        past.get_or_insert(if whole { end } else { from });
+        if whole { skipped.insert(0, from); }
+        (start, end) = (from.saturating_sub(MAX_READ), from);
+    }
     // The reply goes to whoever asked, a phone included.
     crate::redact::Redactor::default().redact(&mut bytes);
     // A tail read begins mid-line; a read of any kind may end mid-line while the agent writes.
@@ -175,12 +191,12 @@ pub fn read(provider: Provider, path: &Path, worktree: &Path, after: Option<u64>
         // One line longer than a whole read (a tool result of many images, logged as base64
         // twice): passed over once it ends, or every later read would read it again for nothing.
         if let Some(past) = line_end(&mut file, end)? {
-            messages.push(TranscriptMessage { id: format!("o{start}"), role: "note".into(), body: json!({"text": "A long entry was skipped", "kind": "skipped"}), created_at: String::new(), client_id: None });
+            messages.push(skipped_note(start));
             return Ok(TranscriptOut { messages, cursor: (tag << OFFSET_BITS) | past, before: (tag << OFFSET_BITS) | start, older: start > 0, reset, found: true, pending: Vec::new() });
         }
     }
     let mut offset = start + first as u64;
-    let mut cursor = start + last as u64;
+    let mut cursor = past.unwrap_or(start + last as u64);
     // Where each line's messages begin, and the line's offset: a page back starts at a line.
     let mut lines: Vec<(usize, u64)> = Vec::new();
     for line in bytes[first..last].split(|b| *b == b'\n') {
@@ -200,6 +216,10 @@ pub fn read(provider: Provider, path: &Path, worktree: &Path, after: Option<u64>
             Provider::Shell => {}
         }
         if messages.len() > had { lines.push((had, at)); }
+    }
+    for at in skipped {
+        lines.push((messages.len(), at));
+        messages.push(skipped_note(at));
     }
     let pending = sent_messages(provider, &mut file, worktree, tag, start + first as u64, &mut messages, &lines, sends)?;
     let pending = if back.is_some() { Vec::new() } else { pending };
@@ -342,6 +362,27 @@ fn line_end(file: &mut File, from: u64) -> std::io::Result<Option<u64>> {
         }
         at += n as u64;
     }
+}
+
+/// The start of the line that holds the byte at `at`.
+fn line_start(file: &mut File, at: u64) -> std::io::Result<u64> {
+    let mut chunk = vec![0u8; 64 * 1024];
+    let mut at = at;
+    while at > 0 {
+        let n = at.min(chunk.len() as u64) as usize;
+        at -= n as u64;
+        file.seek(SeekFrom::Start(at))?;
+        file.read_exact(&mut chunk[..n])?;
+        if let Some(i) = chunk[..n].iter().rposition(|b| *b == b'\n') {
+            return Ok(at + i as u64 + 1);
+        }
+    }
+    Ok(0)
+}
+
+/// Stands for the entry at `at`, one line longer than a whole read ([`MAX_READ`]).
+fn skipped_note(at: u64) -> TranscriptMessage {
+    TranscriptMessage { id: format!("o{at}"), role: "note".into(), body: note("A long entry was skipped", "skipped"), created_at: String::new(), client_id: None }
 }
 
 fn message(id: String, role: &str, body: Value, record: &Value) -> TranscriptMessage {
@@ -1099,6 +1140,39 @@ mod tests {
 
     /// One line longer than a whole read is passed over with a note, once it has ended; before
     /// that, the cursor waits for it.
+    /// Read from the end, or a page back, a line longer than a whole read left nothing before it
+    /// reachable: the chat opened empty, or its page back ended where it began.
+    #[test]
+    fn a_line_longer_than_a_read_hides_nothing_before_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("log.jsonl");
+        let wt = Path::new("/w");
+        let said = |id: &str| format!("{}\n", json!({"type": "user", "uuid": id, "message": {"content": id}}));
+        let huge = format!("{{\"type\":\"user\",\"uuid\":\"big\",\"message\":{{\"content\":\"{}\"}}}}", "x".repeat(MAX_READ as usize + 10));
+        let texts = |out: &TranscriptOut| out.messages.iter().map(|m| m.body["text"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        // Still being written: what is before it shows, and the cursor waits at its start.
+        fs::write(&path, format!("{}{}{huge}", said("one"), said("two"))).unwrap();
+        let open = read(Provider::Claude, &path, wt, None, None, 50, &[]).unwrap();
+        assert_eq!((texts(&open), open.older), (vec!["one".into(), "two".into()], false));
+        // Ended, twice over.
+        fs::write(&path, format!("{}{}{huge}\n{huge}\n", said("one"), said("two"))).unwrap();
+        let after = read(Provider::Claude, &path, wt, Some(open.cursor), None, 50, &[]).unwrap();
+        assert_eq!(texts(&after), ["A long entry was skipped"]);
+        let end = read(Provider::Claude, &path, wt, None, None, 50, &[]).unwrap();
+        assert_eq!(texts(&end), ["one", "two", "A long entry was skipped", "A long entry was skipped"]);
+        assert_eq!(end.cursor & ((1 << OFFSET_BITS) - 1), fs::metadata(&path).unwrap().len());
+        // And a page back passes over it, however short the page.
+        let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
+        file.write_all(said("three").as_bytes()).unwrap();
+        let mut page = read(Provider::Claude, &path, wt, None, None, 1, &[]).unwrap();
+        let mut back = texts(&page);
+        while page.older && back.len() < 10 {
+            page = read(Provider::Claude, &path, wt, None, Some(page.before), 1, &[]).unwrap();
+            back.extend(texts(&page));
+        }
+        assert_eq!(back, ["three", "A long entry was skipped", "A long entry was skipped", "two", "one"]);
+    }
+
     #[test]
     fn a_line_longer_than_a_read_is_skipped_once_it_ends() {
         let dir = tempfile::tempdir().unwrap();

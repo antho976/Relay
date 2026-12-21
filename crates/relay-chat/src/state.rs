@@ -105,12 +105,14 @@ impl Rest {
     pub fn words(&self, asleep: bool, when: &str) -> String {
         let next = if asleep { "it carries on when you write" } else { "its agent waits for the next message" };
         let cut = format!("Cut off mid-turn (last activity {when})");
+        // A time of day, or an earlier day: "at 14:32", "on Mon 14:32", "on Dec 14".
+        let at = format!("{} {when}", if when.starts_with(char::is_uppercase) { "on" } else { "at" });
         match (self.how, &self.detail) {
-            (How::Finished, _) => format!("Finished at {when}; {next}."),
-            (How::Stopped, _) => format!("Stopped at {when} before it finished; {next}."),
-            (How::Failed, Some(error)) => format!("Failed at {when}: {error}; {next}."),
-            (How::Failed, None) => format!("Failed at {when}; {next}."),
-            (How::Limit, _) => format!("Stopped at {when}: Claude's usage limit; {next}."),
+            (How::Finished, _) => format!("Finished {at}; {next}."),
+            (How::Stopped, _) => format!("Stopped {at} before it finished; {next}."),
+            (How::Failed, Some(error)) => format!("Failed {at}: {error}; {next}."),
+            (How::Failed, None) => format!("Failed {at}; {next}."),
+            (How::Limit, _) => format!("Stopped {at}: Claude's usage limit; {next}."),
             (How::Restart, _) => format!("{cut}: Relay restarted under it; {next}."),
             (How::Exited, Some(last)) => format!("{cut}: the agent stopped by itself: {last}; {next}."),
             (How::Exited, None) => format!("{cut}: the agent stopped by itself; {next}."),
@@ -334,6 +336,7 @@ mod tests {
         assert_eq!(words(&[user(), call("a"), Event::Ended { why: "restart".into(), detail: None }], true), "Cut off mid-turn (last activity 14:32): Relay restarted under it; it carries on when you write.");
         assert_eq!(words(&[user(), done(true, "success", 1, 0)], false), "Finished at 14:32; its agent waits for the next message.");
         assert_eq!(words(&[user(), done(true, "success", 1, 0)], true), "Finished at 14:32; it carries on when you write.");
+        assert_eq!(rest(&screen(&[user(), done(true, "success", 1, 0)])).unwrap().words(true, "Dec 14"), "Finished on Dec 14; it carries on when you write.");
     }
 
     #[test]

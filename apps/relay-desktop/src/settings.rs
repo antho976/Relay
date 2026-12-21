@@ -289,14 +289,26 @@ impl Settings {
         }).detach();
     }
 
+    /// Escape: closes the list open, if one is.
+    pub fn close(&mut self, cx: &mut Context<Self>) -> bool {
+        let open = self.menu.take().is_some();
+        if open {
+            cx.notify();
+        }
+        open
+    }
+
     /// Asks what removing a project takes with it, then waits for the second press.
     fn ask_remove(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
         let link = self.link.clone();
         cx.spawn_in(window, async move |this, cx| {
             let preview = cx.background_executor().spawn(async move { link.call("project.remove.preview", json!({"project_id": id})) }).await;
             this.update(cx, |settings, cx| {
-                let says = preview.map(|p| crate::kept::removing(&p)).unwrap_or_else(|refused| refused.words());
-                settings.sure = Some((format!("remove:{id}"), says));
+                // Refused, there is nothing to say yes to: a second press would remove it unseen.
+                match preview {
+                    Ok(preview) => settings.sure = Some((format!("remove:{id}"), crate::kept::removing(&preview))),
+                    Err(refused) => settings.error = Some(refused.words()),
+                }
                 cx.notify();
             }).ok();
         }).detach();
