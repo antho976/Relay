@@ -35,13 +35,16 @@ enum Moved {
     Whole,
 }
 
+/// Files from a checkout's root, shared by the sessions that left the base at the same place.
+type Paths = Arc<BTreeSet<String>>;
+
 /// One file to tell of: where, the base's version of it (empty when gone), and how it stands.
 type News = (String, String, Moved);
 
 #[derive(Default)]
 struct State {
     /// What changed on the base since the checkout left it.
-    changed: Arc<BTreeSet<String>>,
+    changed: Paths,
     /// What the session works on, as far as it was seen.
     own: BTreeSet<String>,
     told: HashMap<String, (String, Moved)>,
@@ -52,7 +55,7 @@ struct State {
 pub struct Behind {
     sessions: Mutex<HashMap<Id, State>>,
     /// The files between two commits, for the sessions that left the base at the same place.
-    between: Mutex<HashMap<(gix::ObjectId, gix::ObjectId), Arc<BTreeSet<String>>>>,
+    between: Mutex<HashMap<(gix::ObjectId, gix::ObjectId), Paths>>,
     /// Each project's base as last seen by [`base_moved`].
     tips: Mutex<HashMap<Id, gix::ObjectId>>,
 }
@@ -137,11 +140,11 @@ fn stands(reader: &Reader, common: &str, theirs: &Was, path: &str) -> Option<Mov
     })
 }
 
-fn between(engine: &Engine, worktree: &Path, from: gix::ObjectId, to: gix::ObjectId) -> Arc<BTreeSet<String>> {
+fn between(engine: &Engine, worktree: &Path, from: gix::ObjectId, to: gix::ObjectId) -> Paths {
     if let Some(known) = lock(&engine.behind.between).get(&(from, to)) {
         return known.clone();
     }
-    let changed: Arc<BTreeSet<String>> = Arc::new(names(worktree, &from.to_string(), &to.to_string()).into_iter().collect());
+    let changed: Paths = Arc::new(names(worktree, &from.to_string(), &to.to_string()).into_iter().collect());
     let mut kept = lock(&engine.behind.between);
     // As many as there are places sessions left the base at; past that they are old ones.
     if kept.len() >= 32 {
