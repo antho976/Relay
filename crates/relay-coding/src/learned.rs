@@ -66,6 +66,10 @@ impl Learned {
             sets = above.into_iter().chain(runs.get(start).filter(|(begin, ..)| *begin <= last)).map(|(_, _, set)| *set).collect();
         }
         if sets.is_empty() { return None; }
+        // A branch no test takes, or a line that only names a parameter: whatever runs the rest of it.
+        if close && sets.iter().all(|set| self.sets[*set as usize].is_empty()) {
+            sets = runs[runs.partition_point(|(_, end, _)| *end < first)..].iter().take_while(|(begin, ..)| *begin <= last).map(|(_, _, set)| *set).collect();
+        }
         let tests: BTreeSet<u32> = sets.iter().flat_map(|set| &self.sets[*set as usize]).copied().collect();
         Some(tests.into_iter().map(|test| self.tests[test as usize].as_str()).collect())
     }
@@ -118,8 +122,8 @@ mod tests {
 
     #[test]
     fn a_line_answers_the_tests_that_run_it() {
-        let lines = BTreeMap::from([("a.rs".to_owned(), vec![(3, 5, 0), (9, 9, 1), (12, 14, 0)])]);
-        let learned = Learned { tests: vec!["x".into(), "y".into()], failed: BTreeSet::from(["y".into()]), started: BTreeSet::new(), files: BTreeMap::from([("a.rs".into(), "abc".into())]), sets: vec![vec![0], vec![1]], lines };
+        let lines = BTreeMap::from([("a.rs".to_owned(), vec![(3, 5, 0), (9, 9, 1), (12, 14, 0), (30, 30, 2)])]);
+        let learned = Learned { tests: vec!["x".into(), "y".into()], failed: BTreeSet::from(["y".into()]), started: BTreeSet::new(), files: BTreeMap::from([("a.rs".into(), "abc".into())]), sets: vec![vec![0], vec![1], Vec::new()], lines };
         assert_eq!(learned.runs("a.rs", 4, 0..=20, true), Some(vec!["x"]));
         assert_eq!(learned.runs("a.rs", 7, 0..=20, true), Some(vec!["x", "y"]), "between two, either may be the one");
         assert_eq!(learned.runs("a.rs", 11, 0..=20, true), Some(vec!["x", "y"]));
@@ -127,6 +131,8 @@ mod tests {
         assert_eq!(learned.runs("a.rs", 7, 7..=20, true), Some(vec!["y"]), "what stands outside the function is not asked");
         assert_eq!(learned.runs("a.rs", 19, 6..=20, true), Some(vec!["x"]), "none close: the nearest");
         assert_eq!(learned.runs("a.rs", 7, 6..=8, true), None);
+        assert_eq!(learned.runs("a.rs", 30, 9..=31, true), Some(vec!["x", "y"]), "no test takes it: those of the rest of it");
+        assert_eq!(learned.runs("a.rs", 30, 9..=31, false), Some(Vec::new()));
         assert!(learned.has("a.rs", 5) && learned.has("a.rs", 9) && !learned.has("a.rs", 6) && !learned.has("b.rs", 5));
         assert_eq!(learned.runs("b.rs", 4, 0..=20, true), None);
         let dir = tempfile::tempdir().unwrap();
