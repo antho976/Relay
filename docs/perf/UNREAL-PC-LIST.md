@@ -7,7 +7,7 @@ see; anything else is a finding for the thread that made it.
 set G ~/path/to/game-test        # the main checkout
 set W $G/.relay/worktrees/ue-try
 set R ~/path/to/relay            # until the pull requests are merged, their last branch holds them all:
-git -C $R fetch origin; git -C $R worktree add $R/../relay-unreal origin/claude/unreal-animation-story-nbwa0b
+git -C $R fetch origin; git -C $R worktree add $R/../relay-unreal origin/claude/unreal-motion-compare
 cd $R/../relay-unreal; cargo build --release -p relay-cli
 fish_add_path --path --move $PWD/target/release; relay unreal-sources --help
 ```
@@ -100,3 +100,13 @@ In a chat of the game's project, or Claude Code there. Film the dinner, as the p
    seconds spent looking and frames. Over 10 ms a frame is too much.
 6. **Faces:** `people` says `face curves` for the three. None means that `get_all_curve_names` is another name in 5.9.
 7. **A hand that nothing is near** is skipped: film once with `NEAR = 60.0` in `film_record.py`. The same `clip` lines come.
+
+## 7. Two versions, faces, and every clip (D188)
+
+1. **The same film twice:** film the same 10 s two times with no change, then `ue_anim {"films": ["a", "b"]}`. It should say `nothing by more than 0.5 cm`. If it lists people,
+   the game is not the same twice: send the lines, they say how much noise a comparison must allow.
+2. **A change is found:** lower one hand by 3 cm in the game, film again, compare. That hand is the first line, with about 3 cm.
+3. **The picture is right:** add `"person": "Mara", "part": "face"`: both faces whole, in the middle, at the same second.
+4. **Faces:** `ue_anim {"films": ["a"], "faces": true}` has a line for each spoken line, at the seconds it is heard. The `face` findings of the film are true to your eye.
+5. **Every clip:** `time` a first `ue_anim {"clips": "/Game/Characters"}`: note clips and seconds. A second call says `posed_now: 0`. Import one clip again with a
+   small change: only that one is listed.

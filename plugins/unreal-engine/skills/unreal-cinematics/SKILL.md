@@ -20,12 +20,12 @@ Story, dialogue data and subtitle wording are in `unreal-narrative`. Body moveme
 |---|---|
 | `cutcheck.py` | which cuts begin or end on a wrong frame |
 | `film_look.py` | after `ue_film`: `at` which joint of whom is at this spot in this second (a mark from `ask.review`), `trail` the path of hands and head, `clip` the movement for `motion_check.py`, `face` the face curves |
-| `face_check.py` | what a face holds through a whole line, and whether a smile reaches the eyes |
+| `face_check.py` | the same as `ue_film`'s `face` findings, for a line that is not in the game yet: what a face holds through it, whether a smile reaches the eyes |
 
 ## The tools for this
 
 Load with ToolSearch: `select:mcp__unreal__ue_film,mcp__unreal__ue_screenshot,mcp__unreal__ue_anim,mcp__unreal__ue_play`.
-`ue_film`: a film with sound, and what is wrong in it: hands in things, sliding feet, freezes, jumps; `ue_screenshot`: a picture from any place; `ue_anim`: measure a pose or clip; `ue_anim images`: pictures of a clip; `ue_play`: play with keys, clicks and checks; `ue_python`: Python in the editor.
+`ue_film`: a film with sound, and what is wrong in it: hands in things, sliding feet, freezes, jumps; `ue_screenshot`: a picture from any place; `ue_anim`: compare two films, list the clips that changed, measure a pose or clip; `ue_anim images`: pictures of a clip; `ue_play`: play with keys, clicks and checks; `ue_python`: Python in the editor.
 
 ## What good looks like
 

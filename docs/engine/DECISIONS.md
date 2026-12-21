@@ -1296,3 +1296,9 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   (`fingertips`, `locked`). The level's triangles are real; the body is its joints with a grown person's thickness, since the
   running game gives Python no skin. A hand with nothing within 11 cm is one look and not thirty, and a hand that rests is
   looked at again only when it moves. relay-art's `balance` and `weight` stay out: people in a scene lean on things.
+- **D188 Two versions of a movement are compared in numbers first, and by picture only where they differ.** An agent compared by two full pictures of a
+  second it guessed. `ue_anim` with two `films` holds every joint against its twin, shot by shot, says which faults went and came, and cuts
+  one face or hand out of both films at the seconds they differ most. The face rules of `face_check.py` run over every film, for the spoken lines
+  found by the mouth. `clips` is the same for all animations of the game at once: their poses are kept as numbers in `Saved/Relay/Clips`, keyed by
+  the files they are made from, so a second look poses nothing. No picture test: a change in light is not a change in movement. All three are
+  arguments of `ue_anim`, not tools (D180).

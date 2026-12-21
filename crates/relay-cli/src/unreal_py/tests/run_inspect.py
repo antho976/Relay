@@ -201,4 +201,49 @@ sc = grip.p["relative_scale"]
 check(change and (sc.x, sc.y, sc.z) == (1, 1, 1), "scale back to 1: %s" % change)
 check(helpers["undo_blender_socket_scale"](grip) is None, "a second pass changes nothing")
 check(helpers["undo_blender_socket_scale"](Socket((2, 2, 2))) is None, "a socket scaled 2x in Blender is left alone")
+
+# ---- the state of every clip (anim_state.py), with an engine that poses many times at once and with one that does not
+class Entry(object):
+    def __init__(s, name, cls): s.package_name, s.asset_class = "/Game/" + name, cls
+    def get_tag_value(s, _): return "/Script/Engine.Skeleton'/Game/SK_Manny.SK_Manny'"
+
+
+class Registry(object):
+    def is_loading_assets(s): return False
+    def get_assets_by_path(s, _p, recursive=True): return [Entry("Swing", "AnimSequence"), Entry("Lost", "AnimSequence"), Entry("M_Skin", "Material")]
+
+
+def state(args):
+    code = "ARGS_JSON = %r\n%s\n%s" % (json.dumps(args), open(os.path.join(SRC, "common.py")).read(), open(os.path.join(SRC, "anim_state.py")).read())
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        exec(compile(code, "anim_state.py", "exec"), {})
+    return json.loads(out.getvalue().split("RELAY_JSON:")[-1])
+
+
+import tempfile
+with tempfile.TemporaryDirectory() as root:
+    unreal.AssetRegistryHelpers = type("H", (), {"get_asset_registry": staticmethod(Registry)})
+    unreal.Paths = type("P", (), {"convert_relative_path_to_full": staticmethod(lambda p: p), "project_content_dir": staticmethod(lambda: root)})
+    ask = lambda: state({"action": "list", "path": "/Game"})["clips"]
+    for name in ("Swing", "SK_Manny"):
+        open(os.path.join(root, name + ".uasset"), "w").write("x")
+    before = ask()
+    check(sorted(before) == ["/Game/Lost", "/Game/Swing"] and before == ask(), "the animations and nothing else, and the same twice: %s" % before)
+    open(os.path.join(root, "SK_Manny.uasset"), "w").write("another")
+    check(ask()["/Game/Swing"] != before["/Game/Swing"], "another skeleton is another pose")
+    real, seen = unreal.AnimPoseExtensions.get_bone_pose, unreal.AnimPoseExtensions.get_anim_pose_at_time
+    unreal.AnimPoseExtensions.get_bone_pose = staticmethod(lambda pose, bone, space: (check(space == unreal.AnimPoseSpaces.WORLD, "asked in the body's space"), unreal.AnimationLibrary.get_bone_pose_for_time(pose.anim, bone, pose.t, False))[1])
+    unreal.AnimPoseExtensions.get_anim_pose_at_time = staticmethod(lambda anim, t, _options: unreal._Pose(anim, t))
+    out = os.path.join(root, "part.json")
+    sample = lambda **more: (state(dict({"action": "sample", "clips": ["/Game/Swing", "/Game/Lost"], "out": out, "within_s": 60}, **more)), json.load(open(out)))
+    single = sample()
+    check(single[0]["done"] == 2 and "cannot load" in single[1]["/Game/Lost"]["error"], "one that is not there says so: %s" % single[1]["/Game/Lost"])
+    swing = single[1]["/Game/Swing"]
+    check(len(swing["at"]) == 7 * 3 * len(swing["bones"]) and "hand_r" in swing["bones"], "seven times in a second, each bone: %s" % swing["bones"])
+    unreal.AnimPoseExtensions.get_anim_pose_at_time_intervals = staticmethod(lambda anim, times, _options: [unreal._Pose(anim, t) for t in times])
+    check(sample() == single, "all times at once give the same")
+    check(sample(within_s=0)[0]["done"] == 1, "out of seconds, it stops after one")
+    del unreal.AnimPoseExtensions.get_anim_pose_at_time_intervals
+    unreal.AnimPoseExtensions.get_bone_pose, unreal.AnimPoseExtensions.get_anim_pose_at_time = staticmethod(real), staticmethod(seen)
 print("ok")

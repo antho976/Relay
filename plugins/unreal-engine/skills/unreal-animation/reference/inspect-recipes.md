@@ -1,6 +1,20 @@
 # ue_anim and ue_anim images
 
-Both are tools of Relay's `unreal` server (set-up: `unreal-pipeline`). They take the same `mesh`, `animation`, `attachments` and `partner`: first numbers, then pictures. Find paths with `ue_assets find`. Names below are examples.
+**Before and after a change: `films`.** Film the same seconds twice with `ue_film`, then:
+```json
+{"films": ["dinner", "dinner-2"]}
+{"films": ["dinner", "dinner-2"], "person": "Mara", "part": "face"}
+{"films": ["dinner"], "faces": true, "person": "Mara"}
+```
+The first says who moved, by how many cm and when, and which faults went and which came, with no picture. The second adds both faces side by side where they
+differ most, or at `times`. The third gives every spoken line's curves; what a face holds through a line is among the film's findings already.
+Shots are compared from their own beginning, so a line that got longer doesn't make everything after it look moved.
+
+**After a change to a skeleton, a retarget or an importer: `clips`.** `{"clips": "/Game/Characters"}` poses every animation there and lists those that moved
+since the last good state. The first call makes that state, `keep: true` renews it once the person is content. Only clips whose files changed are
+posed again. A change in blending or in the Anim Blueprint isn't in the clips: compare films.
+
+The rest of this page is for one clip. Both are tools of Relay's `unreal` server (set-up: `unreal-pipeline`). They take the same `mesh`, `animation`, `attachments` and `partner`: first numbers, then pictures. Find paths with `ue_assets find`. Names below are examples.
 
 ## Pointing at a place
 

@@ -20,6 +20,7 @@ mod units;
 mod unreal;
 mod unreal_api;
 mod unreal_build;
+mod unreal_compare;
 mod unreal_compile;
 mod unreal_process;
 mod unreal_seed;
