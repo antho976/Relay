@@ -22,7 +22,8 @@ const TAG: &[u8] = b"\x10\0\0\0AssetImportData\0";
 /// The most of a header read when its length cannot be told.
 const HEADER: usize = 2 << 20;
 
-/// One file an asset was made from, as the asset says it.
+/// One file an asset was made from, as the asset says it. `at` is 0 where it says no time: a font face is
+/// imported with the engine's earliest one, and no MD5.
 #[derive(Clone, Debug, PartialEq)]
 struct Source { file: String, at: u64, md5: Option<String> }
 
@@ -39,6 +40,8 @@ pub struct Found {
     pub compared: usize,
     /// Recorded sources that are not on this machine.
     pub absent: usize,
+    /// Assets that keep neither their source's time nor its MD5: nothing tells whether they are current.
+    pub untold: usize,
 }
 
 type Records = HashMap<String, Vec<Source>>;
@@ -244,6 +247,7 @@ fn compare(root: &Path, engine: Option<&Path>, records: &Records, known: &mut Kn
     for (asset, sources) in records {
         for source in sources {
             let Some(file) = place(root, engine, asset, &source.file) else { found.absent += 1; continue };
+            if source.at == 0 && source.md5.is_none() { found.untold += 1; continue; }
             found.compared += 1;
             let Ok(at) = std::fs::metadata(&file).map(|meta| seconds(&meta)) else { continue };
             // A checkout gives every file a new time, so the content decides where it is known.
@@ -388,7 +392,8 @@ pub fn run(files: &[PathBuf]) -> Result<u8> {
     let (root, engine) = super::unreal::project_and_engine()?;
     let found = check(&root, engine.as_deref());
     if files.is_empty() {
-        println!("{} sources compared, {} not on this machine", found.compared, found.absent);
+        let untold = if found.untold > 0 { format!(", {} whose asset recorded neither time nor content", found.untold) } else { String::new() };
+        println!("{} sources compared, {} not on this machine{untold}", found.compared, found.absent);
         for (what, list) in [("the game has the old one", &found.newer), ("the source here is older", &found.older)] {
             for one in list { println!("{what}: {} from {}", one.asset, one.file.display()); }
         }
@@ -415,7 +420,7 @@ mod tests {
 
     /// A package as UE 5.9 writes the start of one: the summary, a list of names with the tag's in it, a
     /// picture, and the registry's data, with what the asset holds after it.
-    pub fn asset(sources: &[(&str, u64, &str)], name_wide: bool) -> Vec<u8> {
+    pub fn asset(sources: &[(&str, i64, &str)], name_wide: bool) -> Vec<u8> {
         let said = Value::Array(sources.iter().map(|(file, at, md5)| json!({"RelativeFilename": file, "Timestamp": at.to_string(), "FileMD5": md5, "DisplayLabelName": ""})).collect()).to_string();
         let mut body = b"\x10\0\0\0AssetImportData\0\x12\x34\x56\x78".to_vec();
         body.extend(vec![7; 100_000]);
@@ -468,11 +473,14 @@ mod tests {
         game.put("Content/Art/SM_Door.uasset", &asset(&[("../../../../../Games/other/Saved/HomeFbx/SM_Door.fbx", 100, &was)], false), 1);
         game.put("Content/Art/gone.uasset", &asset(&[("../../../../../x/nowhere.png", 100, &was)], false), 1);
         game.put("Content/Art/made_here.uasset", &asset(&[], false), 1);
+        // A font face, as Unreal 5.9 imports one: the year 1 and no MD5.
+        game.put("Content/Art/Font.ttf", b"font", 900);
+        game.put("Content/Art/Font.uasset", &asset(&[("Font.ttf", -62_135_596_800, "")], false), 1);
         game.put("Content/Art/pointer.uasset", b"version https://git-lfs.github.com/spec/v1\noid sha256:0\nsize 1\n", 1);
         for _ in 0..2 {
             let found = check(game.root(), None);
             assert_eq!((names(&found.newer), names(&found.older)), (vec!["/Game/Art/edited"], vec!["/Game/Art/SM_Door", "/Game/Art/behind"]));
-            assert_eq!((found.compared, found.absent), (5, 1));
+            assert_eq!((found.compared, found.absent, found.untold), (5, 1, 1));
             assert!(found.note(game.root()).unwrap().ends_with("/Game/Art/edited (Content/Art/edited.png)"));
             assert!(known_at(game.root()).is_file());
         }
