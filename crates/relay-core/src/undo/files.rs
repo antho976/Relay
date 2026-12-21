@@ -5,6 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -259,11 +260,13 @@ pub struct Reader<'a> {
     worktree: &'a Path,
     kept: &'a Path,
     repo: gix::Repository,
+    /// What makes a committed file as a checkout writes it, from the first one asked for on.
+    filters: RefCell<Option<(gix::filter::plumbing::Pipeline, gix::worktree::Stack)>>,
 }
 
 impl<'a> Reader<'a> {
     pub fn new(worktree: &'a Path, kept: &'a Path) -> Option<Reader<'a>> {
-        Some(Reader { worktree, kept, repo: gix::open(worktree).ok()? })
+        Some(Reader { worktree, kept, repo: gix::open(worktree).ok()?, filters: RefCell::default() })
     }
 
     /// `path` as commit `rev` has it.
@@ -296,12 +299,31 @@ impl<'a> Reader<'a> {
 
     fn bytes<'b>(&self, was: &'b Was, path: &str) -> Option<Cow<'b, [u8]>> {
         match was {
-            // As a checkout writes it: line endings, and a Git LFS file and not its pointer.
-            Was::Committed { rev, .. } => git(self.worktree, &["cat-file", "--filters", &format!("{rev}:{path}")], None).map(Cow::Owned),
+            Was::Committed { rev, oid, .. } => self.written(oid, path)
+                .or_else(|| git(self.worktree, &["cat-file", "--filters", &format!("{rev}:{path}")], None)).map(Cow::Owned),
             Was::Copy { from, .. } => std::fs::read(from).ok().map(Cow::Owned),
             Was::Text { bytes, .. } => Some(Cow::Borrowed(bytes)),
             _ => None,
         }
+    }
+
+    /// Blob `oid` as a checkout writes it at `path`: its line endings, and a Git LFS file and not
+    /// its pointer. Without a git process for each, which is most of what comparing costs.
+    fn written(&self, oid: &str, path: &str) -> Option<Vec<u8>> {
+        let blob = self.repo.find_object(gix::ObjectId::from_hex(oid.as_bytes()).ok()?).ok()?;
+        let mut filters = self.filters.borrow_mut();
+        if filters.is_none() {
+            *filters = Some(self.repo.filter_pipeline(None).ok()?.0.into_parts());
+        }
+        let (pipeline, attributes) = filters.as_mut()?;
+        let entry = attributes.at_entry(path, None, &self.repo.objects).ok()?;
+        let mut out = pipeline.convert_to_worktree(&blob.data, path.into(), &mut |_, found| { entry.matching_attributes(found); }, Default::default()).ok()?;
+        let mut bytes = Vec::new();
+        match out.as_bytes() {
+            Some(whole) => bytes.extend_from_slice(whole),
+            None => { std::io::Read::read_to_end(out.as_read()?, &mut bytes).ok()?; }
+        }
+        Some(bytes)
     }
 
     /// Whether two versions of `path` hold the same.
@@ -423,6 +445,8 @@ mod tests {
         let at = root.path();
         let run = |args: &[&str]| assert!(git(at, args, None).is_some(), "git {args:?}");
         run(&["init", "-q", "-b", "main"]);
+        std::fs::write(at.join(".gitattributes"), "*.txt eol=crlf\n").unwrap();
+        std::fs::write(at.join("lines.txt"), "one\ntwo\n").unwrap();
         std::fs::write(at.join("asset"), "the asset's own bytes").unwrap();
         let sha = hash(&at.join("asset")).unwrap();
         std::fs::write(at.join("Rock.uasset"), format!("version https://git-lfs.github.com/spec/v1\noid sha256:{sha}\nsize 21\n")).unwrap();
@@ -436,6 +460,8 @@ mod tests {
         let committed = reader.committed(head.trim(), "Rock.uasset");
         let copy = |name: &str| Was::Copy { from: at.join(name), mode: 0o644 };
         assert!(reader.same(&committed, &copy("asset"), "Rock.uasset"));
+        std::fs::write(at.join("lines.txt"), "one\r\ntwo\r\n").unwrap();
+        assert!(reader.same(&reader.committed(head.trim(), "lines.txt"), &copy("lines.txt"), "lines.txt"), "a checkout's line endings are no change");
         std::fs::write(at.join("asset"), "the asset's 0wn bytes").unwrap();
         assert!(!reader.same(&committed, &copy("asset"), "Rock.uasset"));
     }
