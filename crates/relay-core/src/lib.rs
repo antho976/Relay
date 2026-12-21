@@ -35,6 +35,7 @@ pub mod machine;
 pub mod runs;
 pub mod turns;
 pub mod mirror;
+pub mod past;
 pub mod paths;
 pub mod peer;
 pub mod picture;

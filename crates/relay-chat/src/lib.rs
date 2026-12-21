@@ -15,6 +15,7 @@ pub mod asked;
 pub mod chart;
 pub mod links;
 pub mod note;
+pub mod past;
 mod read;
 mod rows;
 mod screen;

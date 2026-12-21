@@ -494,9 +494,12 @@ it is told at a chat's start. The person's own data (the `money.*`, `gym.*` and 
 comes with the Your data plugin (`plugins/your-data`): an agent reads it only in a project the
 person switched it on for, which the chats with no folder have from the start; elsewhere `data`'s
 list leaves it out and says why, and a read of it is `plugin.off`. The person, threads and the
-phone are not gated. Called with nothing it lists what there is, nineteen names with a
+phone are not gated. Called with nothing it lists what there is, twenty names with a
 line each (about 300 words); called with `of` it runs that read with `with` as the op's own
 arguments, a project's own things (notes, videos) for the chat's project.
+
+`past` among its names is this project's earlier chats, closed ones too: how something was solved or
+built before (`past.search`, `past.get`; `docs/engine/PAST.md`).
 
 A read Relay has words for (`relay_core::readings::OPS`, money and gym) is answered as the short
 reading a model on this PC is given, worked out and in plain text, whatever style the server was

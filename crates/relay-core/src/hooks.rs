@@ -969,7 +969,7 @@ fn prepare_shared(dirs: &[&str]) {
 
 /// Relay's CLI commands that run outside the sandbox, each by name and at its path: they speak to
 /// the engine's socket, which the sandbox closes. The bus authorizes each call.
-const RELAY_OUTSIDE: &[&str] = &["q", "cmd", "ops", "schema", "ping", "events", "submit", "turn"];
+const RELAY_OUTSIDE: &[&str] = &["q", "cmd", "ops", "schema", "ping", "events", "past", "submit", "turn"];
 
 /// What else runs outside the sandbox, through the guardrail and Relay's hook as every command
 /// did before it (Claude Code takes a line out only when these cover every command in it): git

@@ -1491,7 +1491,7 @@ fn go(args: &[&str], place: &Place<'_>, heres: &[PathBuf]) -> bool {
 /// must be plain itself and no other turn. `submit` pushes, and asks as a push does.
 fn relay(given: &[&Word], place: &Place<'_>, heres: &mut Vec<PathBuf>) -> bool {
     match given.first().map(|word| word.text.as_str()) {
-        Some("q" | "cmd" | "ops" | "schema" | "ping") => true,
+        Some("q" | "cmd" | "ops" | "schema" | "ping" | "past") => true,
         Some("turn") if !place.turn.get() && !place.sandboxed => match given.iter().position(|word| word.text == "--") {
             Some(at) if at + 1 < given.len() => {
                 place.turn.set(true);

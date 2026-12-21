@@ -3289,7 +3289,7 @@ fn read_only_exec_at(line: &str, depth: u8) -> bool {
     }
     if relay {
         // The session's own identity, never an override: `--actor user` is the user.
-        return matches!(words.first(), Some(&("q" | "cmd" | "ops" | "schema" | "ping")))
+        return matches!(words.first(), Some(&("q" | "cmd" | "ops" | "schema" | "ping" | "past")))
             && !words.iter().any(|word| word.starts_with("--actor") || word.starts_with("--instance"));
     }
     let Some((&program, args)) = words.split_first() else { return false };

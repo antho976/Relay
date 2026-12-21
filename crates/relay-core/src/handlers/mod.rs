@@ -27,6 +27,7 @@ pub mod thread;
 pub mod notes;
 pub mod notify;
 pub mod overlap;
+mod past;
 pub mod phone;
 pub mod picture;
 pub mod provider;
@@ -45,6 +46,7 @@ pub fn register_all(e: &mut Engine) {
     device_lease::register(e);
     ask::register(e);
     shared::register(e);
+    past::register(e);
     machine::register(e);
     app::register(e);
     audit::register(e);

@@ -1146,6 +1146,36 @@ fn a_chat_is_named_by_the_person_and_closed_with_its_session() {
     assert_eq!(title_of(&fresh), None);
 }
 
+/// What a chat came to is found by the next one, once it is closed and forgotten: by its project's
+/// agents and the person, and by nobody else.
+#[test]
+fn what_a_closed_chat_did_is_found_by_the_next_one() {
+    let f = fixture();
+    f.write("Say hello to the minimap and tell me in a line how the compass came out");
+    f.wait_state("idle");
+    ok(&f.engine, "chat.rename", json!({"session": f.name, "title": "The minimap"}));
+    let past = |actor: Actor, query: &str| call_as(&f.engine, actor, "past.search", json!({"query": query}));
+    wait_until("the turn to be kept", || past(Actor::User, "minimap").result.is_some_and(|found| found["kept"] == 1));
+    let next = ok(&f.engine, "session.create", json!({"project_id": 1, "provider": "claude"}))["name"].as_str().unwrap().to_string();
+    ok(&f.engine, "session.close", json!({"session": f.name, "discard_changes": true}));
+    wait_until("the chat to be forgotten", || relay_core::chat::with_db(&f.engine, |db| db.kept(f.id)).unwrap().is_none());
+
+    let found = past(Actor::agent(&next), "how did the compasses come out?").into_result().unwrap();
+    assert_eq!((found["hits"][0]["said"].as_str(), found["hits"][0]["session"].as_str()), (Some("Two words."), Some(f.name.as_str())), "{found}");
+    let id = &found["hits"][0]["id"];
+    let whole = call_as(&f.engine, Actor::agent(&next), "past.get", json!({"id": id})).into_result().unwrap();
+    assert!(whole["asked"].as_str().unwrap().starts_with("Say hello to the minimap"), "{whole}");
+    assert!(relay_core::past::words("past.get", &whole).unwrap().contains("\n\nCame to: Two words."));
+    // Another project's agent is told of none of it, and names no project but its own.
+    let elsewhere = f.root.join("ws/other");
+    committed_repo(&elsewhere, &[("README.md", "hi\n")]);
+    let other = ok(&f.engine, "project.add", json!({"workspace_id": 1, "path": elsewhere}))["id"].as_i64().unwrap();
+    let stranger = ok(&f.engine, "session.create", json!({"project_id": other, "provider": "claude"}))["name"].as_str().unwrap().to_string();
+    assert_eq!(past(Actor::agent(&stranger), "compass").into_result().unwrap(), json!({"hits": [], "kept": 0}));
+    assert_eq!(code(call_as(&f.engine, Actor::agent(&stranger), "past.get", json!({"id": id}))), "past.not_found");
+    assert_eq!(code(call_as(&f.engine, Actor::agent(&stranger), "past.search", json!({"query": "compass", "project_id": 1}))), "actor.scope");
+}
+
 /// A chat whose checkout is made after its `session.create` answers: what is written meanwhile is
 /// shown at once and handed to the one agent that starts once the checkout is there.
 #[test]

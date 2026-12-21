@@ -877,6 +877,10 @@ async fn call_tool_as(instance: Instance, actor: &Actor, token: Option<&str>, na
             return Ok(reading_success(text, mail.as_ref()));
         }
     }
+    // What past chats came to is read, not parsed: in words whoever asks.
+    if let Some(text) = response.result.as_ref().filter(|_| response.ok).and_then(|result| relay_core::past::words(name, result)) {
+        return Ok(reading_success(text, mail.as_ref()));
+    }
     if response.ok && style.readings && name == "thread.propose" {
         // Read as JSON, a pending proposal came back as "I've added a new account proposal":
         // the person heard it was done (bench, 2026-10-30).

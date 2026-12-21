@@ -140,6 +140,10 @@ fn data(tool: &str, input: &Value) -> Option<String> {
                     "money" => "money_summary", "money.entries" => "money_tx_list", "money.investments" => "money_invest_summary",
                     "money.investments.activity" => "money_invest_list", "gym" => "gym_summary", "gym.workouts" => "gym_sessions",
                     "gym.workout" => "gym_session_get", "gym.lift" => "gym_lift_get",
+                    "past" => return Some(match input["with"]["query"].as_str().map(str::trim).filter(|query| !query.is_empty()) {
+                        Some(query) => format!("past chats for {}", crate::cut(query, 80).0),
+                        None => "a past chat".to_string(),
+                    }),
                     "clips" | "clips.list" => return Some("your clips".to_string()),
                     "clips.vods" => return Some("your VODs".to_string()),
                     "notes" => return Some("this project's notes".to_string()),
@@ -240,5 +244,7 @@ mod tests {
         assert_eq!(tool("data", json!({"of": "gym.lift", "with": {"name": "Bench Press"}})), "Bench Press");
         assert_eq!(tool("data", json!({"of": "money.lists"})), "your accounts and categories");
         assert_eq!(tool("data", json!({"of": "clips"})), "your clips");
+        assert_eq!(tool("data", json!({"of": "past", "with": {"query": "rows jump"}})), "past chats for rows jump");
+        assert_eq!(tool("data", json!({"of": "past", "with": {"id": 812}})), "a past chat");
     }
 }

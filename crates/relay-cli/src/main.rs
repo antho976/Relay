@@ -71,6 +71,17 @@ enum Command {
     },
     /// Liveness check
     Ping,
+    /// Find how something was done in this project's past chats: `relay past "rows jump when a chat ends"`, then `relay past --id 812` for one whole
+    Past {
+        /// What to find, in words: the fault, the feature, a file, an error's text
+        words: Vec<String>,
+        /// Read this one whole, as a search numbered it
+        #[arg(long, conflicts_with = "words")]
+        id: Option<i64>,
+        /// At most this many (5)
+        #[arg(long)]
+        limit: Option<u32>,
+    },
     /// Attach to a session's PTY and print its output (decoded) until killed
     Attach { session: String },
     /// Run a headless engine (owns the socket for the instance)
@@ -537,6 +548,14 @@ async fn run(cli: Cli) -> Result<u8> {
         Command::Submit(args) => submit::run(instance, cli.actor.as_deref(), args).await,
         Command::Hook { hook: HookCommand::PrePush } => pre_push(instance, cli.actor.as_deref()).await,
         Command::Cmd { op, payload } => do_cmd(instance, cli.actor.as_deref(), op, payload, false).await,
+        Command::Past { words, id, limit } => {
+            let (op, payload) = match id {
+                Some(id) => ("past.get", json!({"id": id})),
+                None if words.is_empty() => return Err(invalid("say what to find: relay past \"rows jump when a chat ends\"")),
+                None => ("past.search", json!({"query": words.join(" "), "limit": limit})),
+            };
+            in_words(instance, cli.actor.as_deref(), op, payload).await
+        }
         Command::Q { op, payload } => do_cmd(instance, cli.actor.as_deref(), op, payload, true).await,
     }
 }
@@ -1370,6 +1389,19 @@ async fn do_cmd(instance: Instance, actor_override: Option<&str>, op: String, pa
     let indent = std::io::IsTerminal::is_terminal(&std::io::stdout());
     print_response(&resp, pretty, indent, &mut std::io::stdout().lock(), &mut std::io::stderr().lock())?;
     Ok(exit_for(&resp))
+}
+
+/// Ask `op` and print its answer in the words an agent is given (`relay_core::past::words`).
+async fn in_words(instance: Instance, actor_override: Option<&str>, op: &str, payload: Value) -> Result<u8> {
+    let (actor, token) = actor_from_env(actor_override)?;
+    let mut request = Request::new(actor, op, payload);
+    if let Some(token) = token { request = request.with_token(token); }
+    let response = connect(instance).await?.call(&request, |_| {}).await?;
+    match response.result.as_ref().filter(|_| response.ok).and_then(|result| relay_core::past::words(op, result)) {
+        Some(text) => println!("{text}"),
+        None => print_response(&response, true, false, &mut std::io::stdout().lock(), &mut std::io::stderr().lock())?,
+    }
+    Ok(exit_for(&response))
 }
 
 /// What `q` and `cmd` print: stdout carries the JSON alone, so it pipes into a parser; a refusal
