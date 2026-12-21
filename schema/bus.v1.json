@@ -4,7 +4,7 @@
   "title": "RELAY v4 command bus",
   "description": "Generated from crates/relay-bus by `relay schema`. Do not edit; see docs/engine/BUS.md.",
   "version": 1,
-  "op_count": 492,
+  "op_count": 494,
   "envelope": {
     "request": {
       "$ref": "#/$defs/Request"
@@ -2493,6 +2493,62 @@
         "$ref": "#/$defs/OverlapListOut"
       }
     },
+    "undo.points": {
+      "summary": "The turns that changed files, newest first: each can be gone back to before",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "session",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/UndoPointsIn"
+      },
+      "result": {
+        "$ref": "#/$defs/UndoPointsOut"
+      }
+    },
+    "undo.look": {
+      "summary": "What undo.back would do, without doing it",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "session",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/UndoBackIn"
+      },
+      "result": {
+        "$ref": "#/$defs/UndoOut"
+      }
+    },
+    "undo.back": {
+      "summary": "Files as they were before a turn; what changed since by others stays, commits stay",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "session",
+      "actors": "all",
+      "doors": "all",
+      "emits": [
+        "undo.done"
+      ],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/UndoBackIn"
+      },
+      "result": {
+        "$ref": "#/$defs/UndoOut"
+      }
+    },
     "guardrail.gate": {
       "summary": "The enforcement door: hooks call it before a write/commit/exec; may create a hold",
       "kind": "mutation",
@@ -3148,7 +3204,7 @@
       }
     },
     "git.landed": {
-      "summary": "Tell the project's other sessions what you pushed to a shared branch (relay submit does it)",
+      "summary": "Tell the sessions whose files you changed what you pushed to a shared branch (relay submit does it)",
       "kind": "mutation",
       "audit": "always",
       "undo": "none",
@@ -7491,24 +7547,6 @@
         "$ref": "#/$defs/DesignReadOut"
       }
     },
-    "design.thumb": {
-      "summary": "A design's small picture for a tile or a card, kept until the design changes",
-      "kind": "query",
-      "audit": "never",
-      "undo": "none",
-      "scope": "project",
-      "actors": "user_only",
-      "doors": "all",
-      "emits": [],
-      "since": "1.0",
-      "phase": 12,
-      "payload": {
-        "$ref": "#/$defs/DesignThumbIn"
-      },
-      "result": {
-        "$ref": "#/$defs/DesignThumbOut"
-      }
-    },
     "design.find": {
       "summary": "Find a design's nodes by kind, name, words, colour or font; returns their ids in paint order",
       "kind": "query",
@@ -9603,6 +9641,13 @@
             }
           ],
           "description": "Live, unaudited sideband. Present only when an authenticated agent has priority mail."
+        },
+        "told": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "On a lifecycle hook's report: what its agent should know now, for the hook to put before it."
         }
       },
       "required": [
@@ -16395,6 +16440,188 @@
         "overlap_id"
       ]
     },
+    "UndoPointsIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Default 20, at most 100."
+        }
+      },
+      "required": [
+        "session"
+      ]
+    },
+    "UndoPointsOut": {
+      "type": "object",
+      "properties": {
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UndoPoint"
+          }
+        }
+      },
+      "required": [
+        "points"
+      ]
+    },
+    "UndoPoint": {
+      "type": "object",
+      "properties": {
+        "point": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "kind": {
+          "type": "string",
+          "description": "`turn`, or `undo`: a going back, which can be undone as a turn can."
+        },
+        "at": {
+          "type": "string"
+        },
+        "until": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "said": {
+          "type": "string",
+          "description": "The first words of what started the turn."
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many files it changed, and the first of them."
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "shared": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many more changed while another session worked in the same folder: never undone.",
+          "default": 0
+        }
+      },
+      "required": [
+        "point",
+        "kind",
+        "at",
+        "said",
+        "files",
+        "paths"
+      ]
+    },
+    "UndoBackIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "point": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "The turn to go back to before."
+        },
+        "paths": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Only these files, or folders; everything the turns since changed otherwise."
+        }
+      },
+      "required": [
+        "session",
+        "point"
+      ]
+    },
+    "UndoOut": {
+      "type": "object",
+      "properties": {
+        "point": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "said": {
+          "type": "string"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The files put back as they were, and which of them also changed since and kept that."
+        },
+        "merged": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "left": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UndoLeftOut"
+          },
+          "description": "The files left as they are, and why."
+        },
+        "undo": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "The point that takes this back."
+        }
+      },
+      "required": [
+        "point",
+        "said",
+        "files",
+        "merged",
+        "left"
+      ]
+    },
+    "UndoLeftOut": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "why": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "why"
+      ]
+    },
     "GuardrailGateIn": {
       "type": "object",
       "additionalProperties": false,
@@ -18578,14 +18805,14 @@
           "items": {
             "type": "string"
           },
-          "description": "Every session told."
+          "description": "Every session told: with its next tool call when it works from this branch, else by priority mail."
         },
         "touching": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "Those of them holding a file this changed, told with priority."
+          "description": "Those holding a file this changed: the same ones, since nobody else is told."
         }
       },
       "required": [
@@ -19197,13 +19424,6 @@
           "format": "uint32",
           "minimum": 0,
           "description": "Most entries listed per directory, default 2000, at most 5000."
-        },
-        "all_badges": {
-          "type": [
-            "boolean",
-            "null"
-          ],
-          "description": "Also answer `badges`: every file git counts as changed in the worktree, wherever it is.\nOne status then does for every folder a person has open, each listed with `git_badges`\noff."
         }
       },
       "required": [
@@ -19227,16 +19447,6 @@
             "minimum": 0
           },
           "description": "Directories cut short at `limit`, by worktree-relative path, with how many entries each\nreally holds. Ask for one again with its `path` and a larger `limit` to see more."
-        },
-        "badges": {
-          "type": [
-            "object",
-            "null"
-          ],
-          "additionalProperties": {
-            "type": "string"
-          },
-          "description": "With `all_badges`: each changed file's badge, by its path."
         }
       },
       "required": [
@@ -36441,89 +36651,6 @@
         "markup"
       ]
     },
-    "DesignThumbIn": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "design_id": {
-          "type": "integer",
-          "format": "int64"
-        },
-        "node": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "The layer to picture. Default: the design's first artboard, or its first page when it has\nnone."
-        },
-        "w": {
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 16,
-          "description": "The box it is shown in, in px of the screen, 16 to 2048 each way.",
-          "maximum": 2048
-        },
-        "h": {
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 16,
-          "maximum": 2048
-        }
-      },
-      "required": [
-        "design_id",
-        "w",
-        "h"
-      ]
-    },
-    "DesignThumbOut": {
-      "type": "object",
-      "properties": {
-        "rev": {
-          "type": "integer",
-          "format": "int64",
-          "description": "The rev it shows."
-        },
-        "png": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/DesignRenderPng"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The PNG on this machine; none when nothing in it is visible."
-        }
-      },
-      "required": [
-        "rev"
-      ]
-    },
-    "DesignRenderPng": {
-      "type": "object",
-      "properties": {
-        "path": {
-          "type": "string",
-          "description": "The PNG on this machine. The newest 32 renders are kept, none older than an hour once a\nnewer one is written."
-        },
-        "w": {
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
-        },
-        "h": {
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
-        }
-      },
-      "required": [
-        "path",
-        "w",
-        "h"
-      ]
-    },
     "DesignFindIn": {
       "type": "object",
       "additionalProperties": false,
@@ -37296,6 +37423,30 @@
       "required": [
         "x",
         "y",
+        "w",
+        "h"
+      ]
+    },
+    "DesignRenderPng": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "The PNG on this machine. The newest 32 renders are kept, none older than an hour once a\nnewer one is written."
+        },
+        "w": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "h": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "path",
         "w",
         "h"
       ]

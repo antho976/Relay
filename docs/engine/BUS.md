@@ -59,7 +59,7 @@ fills it in from `RELAY_PROJECT` or the cwd's repo root (§8.2).
 
 ```ts
 type Response =
-  | { v: 1; id: string;        ok: true;  result: object; replayed?: true; mail?: MailHint }
+  | { v: 1; id: string;        ok: true;  result: object; replayed?: true; mail?: MailHint; told?: string }
   | { v: 1; id: string | null; ok: false; error: BusError; replayed?: true; mail?: MailHint };
 interface MailHint { priority: number }
 // id is null only when the request could not be parsed far enough to read one
@@ -97,7 +97,8 @@ returned without re-executing (§5.3).
 when there is no unread priority mail and is recomputed after every op, including errors,
 acknowledgements, and idempotent replays. It does not change an op's typed `result`. On
 `session.report` it comes once per message: Claude's tool hooks put it before the agent, and every
-tool call reports.
+tool call reports. `told` is the same for what the agent should know without asking (D198): words, on
+`session.report` only, once.
 
 ### 1.3 Events
 
@@ -559,7 +560,8 @@ relay schema [<op>]                          print bus.v1.json, or one op's payl
 relay ops [--mine]                           list ops (with --mine: only those my actor may call)
 relay turn [--memory GB] [--gpu GB] [--kind NAME [--at-once N]] [--alone] [--for TEXT] -- <command…>
                                              wait for a turn on the machine (§10.22), run the command, give the
-                                             turn back when it ends; exits with the command's code
+                                             turn back when it ends; exits with the command's code. A program the
+                                             command leaves running (an editor) keeps the turn until it exits
 relay turn --background [--expect TIME] [the same options] -- <command…>
                                              a long command run outside the caller's shell (§10.22): prints the
                                              run's id, its output file and how to look at it, and returns at once;
@@ -569,6 +571,9 @@ relay submit <branch> [--memory GB] [--untracked]
                                              time (D172): turn, fetch, rebase, check, upload of Git LFS files,
                                              push, a look that origin's branch holds it, `git.landed`; what the
                                              network stopped is tried again (1, 2, 4, 8 s)
+relay undo [<n> [<path>…]] [--look] [--session NAME]
+                                             this session's turns that changed files; with n, the files as they
+                                             were before turn n (§10.25). --look only says what it would do
 relay ping                                   liveness; exit 0 if the engine answers
 relay mcp                                    stdio MCP server; actor bound from this environment
 relay serve [--instance dev|test] [--store <path>]   run a headless engine (owns the socket)
@@ -847,7 +852,7 @@ All `app.*` mutations except `app.resources.watch` are `user_only` (§9.1 layer 
 | op | attrs | payload → result |
 |---|---|---|
 | `app.version` | query | `{}` → `{ version, instance, build: {profile, git_sha, built_at} }` |
-| `app.status` | query | `{}` → `{ pid, uptime_s, store_path, socket_path, sessions_live: number, providers: ProviderInfo[], gaming: GamingStatus }` — `GamingStatus = { supported, on, auto, threads, active, game?, until? }`: gaming mode (`settings: performance.gaming.{on, auto, threads, until}`, default off, off, 2, null; `until` is when it turns itself off, and setting `on` clears it, so set it after). While it is active no new turn on the machine starts (§10.22). While `active` (`on`, or `auto` with a game running: Steam's launch reaper, gamescope or Lutris's wrapper), every agent and what it runs share `threads` CPU threads at the lowest CPU and disk priority — each agent is moved into a scope under the user manager's `relay-agents.slice`, and the cap is that slice's `CPUQuota`/`CPUWeight`/`IOWeight`, so the engine and the window stay uncapped. `supported` is false without a systemd user manager. The engine emits `gaming.changed` (the same object) when it changes |
+| `app.status` | query | `{}` → `{ pid, uptime_s, store_path, socket_path, sessions_live: number, providers: ProviderInfo[], gaming: GamingStatus }` — `GamingStatus = { supported, on, auto, threads, active, game?, until? }`: gaming mode (`settings: performance.gaming.{on, auto, threads, until, memory_gb}`, default off, off, 2, null, null; `until` is when it turns itself off, and setting `on` clears it, so set it after). While it is active no new turn on the machine starts (§10.22). While `active` (`on`, or `auto` with a game running: Steam's launch reaper, gamescope or Lutris's wrapper), every agent and what it runs share `threads` CPU threads at the lowest CPU and disk priority — each agent is moved into a scope under the user manager's `relay-agents.slice`, and the cap is that slice's `CPUQuota`/`CPUWeight`/`IOWeight`, so the engine and the window stay uncapped. They hold at most `memory_gb` meanwhile (null: a quarter of the machine's memory, 4 at least; 0: no limit): what they hold over it is pushed out first (`memory.reclaim`), then `MemoryHigh` keeps it there, which slows a program and never ends it; without swap only file cache goes and no limit is set. `supported` is false without a systemd user manager. The engine emits `gaming.changed` (the same object) when it changes |
 | `app.quit` | mutation · always · global | `{ force?: bool }` → `{}` — refuses (`conflict`/`app.sessions_live`) unless `force` or no live sessions |
 | `app.resources.get` | query · unlocked | `{ disk?: bool }` (`false`: the worktrees' disk is not walked again after the answer) → `{ relay: {pid, rss_mb, cpu_pct}, panes: {session, pid, rss_mb, cpu_pct, memory_mb, swap_mb, files_mb, gpu_mb?, killed}[], worktrees: {path, disk_mb, build_mb?}[], store_mb, total_rss_mb, machine?: {total_mb, available_mb, swap_total_mb, swap_used_mb, tmp_total_mb?, tmp_used_mb?, left_behind_mb, short, gpu?: {name, total_mb, used_mb, free_mb}} }` — `rss_mb` is the agent's own process; `memory_mb`, `cpu_pct` and the rest count everything the session runs, from its systemd scope (D169): programs and files in `/tmp` (`files_mb`), swapped out (`swap_mb`) or not. `left_behind_mb`: files in memory whose session has ended. `gpu` is the last `nvidia-smi` reading under 30 s old. The engine warns the person and the biggest user once when `short` |
 | `app.resources.watch` | mutation · never · global | `{ on: bool }` → `{}` — while any client watches, `resource.sample` events flow (§1.3); otherwise none |
@@ -1088,7 +1093,7 @@ Provider-neutral Markdown; the same for both providers.
 | `git.commit` | mutation · always | `{ project_id, worktree?, message, all?: bool }` → `{ sha }` — caps and protected paths apply |
 | `git.fetch` | mutation · agent_only | `{ project_id }` → `{ ahead, behind }` |
 | `git.push` | mutation · always | `{ project_id, worktree?, set_upstream? = auto }` → `{}` — a branch without an upstream is first-pushed as `git push -u origin <branch>`; explicit `false` keeps plain-push behavior |
-| `git.landed` | mutation · agent | `{ worktree, branch, from, to }` → `{ told, touching }` — what `relay submit` says after its push: every other open session of the project gets one mail with the commits' titles, and one that claimed a changed file gets it as priority mail naming the files. `worktree` must be the caller's own, `from` and `to` full commit ids |
+| `git.landed` | mutation · agent | `{ worktree, branch, from, to }` → `{ told, touching }` — what `relay submit` says after its push: a session that claimed a changed file gets it as priority mail with the commits' titles and its files, or with its next tool call when `branch` is the project's base (D198); nobody else is told. `worktree` must be the caller's own, `from` and `to` full commit ids |
 | `git.pr.list` | query | `{ project_id, refresh? }` → `{ pull_requests: { number, branch, draft, url, title }[] }` — GitHub PRs reported by the authenticated `gh` CLI: every open one, and the 100 most recently updated closed or merged ones (`complete: false` when that page failed). One listing, or one failure, answers for a minute per repository (D130: redraws must not repeat the network request); `refresh` asks GitHub now, and `git.push` / `git.pr.open` drop the cached one |
 | `git.pr.open` | mutation · always | `{ project_id, worktree?, title?, body? }` → `{ url }` — `gh pr create` runs before the store lock, with a 25 s deadline; `git.pr_timeout` means the outcome is unknown |
 | `git.pr.checks` | query | `{ project_id, number, refresh? }` → `{ checks: { name, state, link?, required }[] }` — `gh pr checks` twice at once (all, and `--required`), off the store lock, 10 s each; `state` is gh's bucket (`pass`, `fail`, `pending`, `skipping`, `cancel`). One reading answers for 20 s per pull request; `refresh` asks again. A failed `--required` reading leaves every check unrequired rather than failing the call |
@@ -1657,7 +1662,20 @@ beside the store, a running one takes its turn again, and one whose process is g
 with where its output is. Records are kept a week after the run ends.
 
 While the person plays (gaming mode) nothing new starts. Each session with a turn running gets one
-priority mail asking it to finish; nothing is stopped for them, and the line goes on when they are done.
+priority mail asking it to finish and to close an editor it left open; nothing is stopped for them, and
+the line goes on when they are done. A model of this PC is unloaded after one unused minute meanwhile.
+
+A command that starts an editor and ends (`Tools/restart.sh`) leaves its turn to the editor (D196):
+`relay turn` is the reaper of what its command detaches, and hands the turn (`machine.claim` with
+`turn_id` and `pid`) to the largest program left running, whatever its session or group. Build daemons
+that wait for the next build (Gradle, sccache, zenserver and their like) do not count, and one that
+takes next to nothing of what was asked for five minutes after gives the turn back.
+
+A command that runs far past its usual time is said once (`pace.rs`): a `late` note in its chat, which
+the status line reads, and a notification. Usual is the median of the last 20 runs of that name in that
+project (`chats.db`, `pace`), known from the third; late is three times that and five minutes at least,
+counted without the time it was on hold or waited for a yes. A background run is held to twice its
+`expect_minutes`, else to the same history, and its session is mailed too.
 
 ### 10.23 ask
 
@@ -1699,6 +1717,36 @@ it, and every session has it as `$RELAY_SHARED`. Sessions read there directly an
 `SharedFile = { name, size, made_by?, made_at?, commit?, branch?, note?, recorded }`: `made_by` is the session,
 absent for the person; `commit` and `branch` are where its checkout was when it was shared. `recorded: false` is a file put
 in the folder by hand. Event: `shared.changed` (`{ project_id, name }`).
+
+### 10.25 undo
+
+Going back to a checkout's files as they were before a turn (D197). A point is kept of every turn that
+changed files, with nobody asking: what differed from the commit is looked at beside the turn when its
+prompt arrives and again when it ends, and the first tool of a turn waits for the first look (3 s at most).
+
+| op | attrs | payload → result |
+|---|---|---|
+| `undo.points` | query | `{ session, limit? = 20 }` → `{ points: { point, kind: "turn"\|"undo", at, until?, said, files, paths, shared }[] }` — newest first; `paths` names 20 of `files` |
+| `undo.look` | query | `{ session, point, paths? }` → what `undo.back` would answer, doing nothing |
+| `undo.back` | mutation · staged | `{ session, point, paths? }` → `{ point, said, files, merged, left: { path, why }[], undo? }` — the files as they were before turn `point`; only `paths` (files or folders) when given |
+
+- **Only the turns' own part goes.** The turns from `point` on are taken out newest first. A file that is as
+  its turn left it goes back whole. One that changed since, by the person, another session or a commit taken
+  in from the shared branch, keeps that (`merged`); where the two meet it stays as it is and is in `left`,
+  as is a file being written at that moment.
+- **Another session in the same checkout is never undone.** What a turn changed while another worked there
+  counts as its own only where its own Edit or Write named the file; the rest is `shared` and stays.
+- **Commits, the branch and the index's other files stay.** A turn that committed is taken back in the files,
+  as changes on top of its commit.
+- **It can be taken back**: the files as they were just before are a point too (`undo`).
+- An agent takes back its own turns, the one under way included; the person, any session's, but not while
+  its turn runs (`undo.running`). A chat's agent hears what the person took back with their next words, one
+  in a terminal by mail.
+- Not seen: files git ignores, a repository inside the checkout, and a file over 64 MB on a filesystem that
+  cannot share blocks (it is in `left`). An edit the person makes in an agent's checkout during its turn, by
+  hand, reads as the turn's.
+- Kept in `undo/<session id>/` beside the store: 100 points, 7 days, until the session closes. The copies
+  share their blocks with the files on Btrfs and XFS. Event: `undo.done` (`{ session, session_id, point, files }`).
 
 ## 11. Entity shapes (results)
 

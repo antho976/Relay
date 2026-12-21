@@ -11,7 +11,9 @@ tools. What differs is how its agent runs. In a terminal Claude Code draws a scr
 chat it is started with `-p` and JSON lines both ways, and the engine holds its pipes. So everything
 that is true of a session stays true of a chat (`session.park`, `session.close`, peers, mail, device
 and machine turns), and a session moves between the two: one never runs in both at once, and each
-start resumes Claude's own conversation whichever ran last.
+start resumes Claude's own conversation whichever ran last. Claude deletes its own logs after 30 days:
+a chat whose conversation is gone starts a new one with how the old one ended (`chat::start_anew`), and
+a note in the chat says so.
 
 The stream's extra arguments, before the session's usual ones:
 
@@ -270,6 +272,22 @@ A notice Relay both mails and types at a prompt (a machine turn that ended, a gu
 answer) reaches a chat once: two of Relay's lines that start alike within ten seconds are one.
 `relay mcp` and the hook leave out "priority mail: call mailbox.list" in a chat.
 
+### When the shared branch moves
+
+A session whose files changed on the project's base branch since its own left it hears so while it works
+(`behind.rs`, D198), once for each version of a file, with the answer to its next hook: which files, the
+commits' titles, and which of them changed in the same places as its own. It is looked at beside each turn
+as it begins, when the base moves in the middle of one, and when it first writes a file that moved. The base
+is read from the refs on disk; one that moved only on GitHub is fetched when the query for the chats' pull
+requests shows it.
+
+### Going back to before a turn
+
+`undo.points` lists a chat's turns that changed files and `undo.back` puts the files as they were before
+one ([BUS.md §10.25](BUS.md)). When the person does it, the chat shows an `undone` note and the agent hears
+which files changed with their next words, once: the conversation itself is not rewound, so it still knows
+what it had written and must read those files again.
+
 ### Showing the person something
 
 `chat.show {file}`, `{change}` or `{design_id, layer?}`, by the chat's own agent: a path of
@@ -399,8 +417,8 @@ of the branch from the repository itself stands for it, else the newest; a fork'
 is left out. A branch pushed with no pull request yet, or never pushed, has none.
 
 It is learned on a thread of its own, never with the store held: one `gh api graphql` a project,
-every open chat's branch named in it as a variable, asking for each its last ten pull requests and
-whether `refs/heads/<branch>` is still on GitHub. A project with chats on branches of their own is
+every open chat's branch and the shared one named in it as variables, asking for each its last ten
+pull requests and the commit `refs/heads/<branch>` is at on GitHub. A project with chats on branches of their own is
 asked 20 s after the engine starts, then every 3 minutes, and 8 s after a push (`git.push`,
 `git.landed`), `git.pr.open`, `git.pr.merge`, `git.fetch` or a chat's turn ending, never twice in
 20 s. What it learned is kept in memory by session, so `chat.list` and `chat.changed` read it with
