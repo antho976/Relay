@@ -34,6 +34,9 @@ gpui-component = { version = "1.0.0", features = [
 # gpui-component brings.
 gpui-base = "=1.0.0"
 async-channel = "2"
+# Not used here: held for the libraries that are (zbus, smol). In 1.7.0 a thread of its pool never
+# ends and wakes twice a second for as long as the window is open; until a later one lets it.
+blocking = "=1.6.2"
 # Being told: a notification through the desktop's own service, on the bus library GPUI brings.
 notify-rust = "4"
 # The chat's terminal: the parser the engine reads a terminal's screen with, and its frames'

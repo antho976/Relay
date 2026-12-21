@@ -103,7 +103,7 @@ fn relative_path(raw: &str) -> Result<String, BusError> {
     ))
 }
 
-fn changed_files(worktree: &Path) -> Result<BTreeSet<String>, BusError> {
+pub(crate) fn changed_files(worktree: &Path) -> Result<BTreeSet<String>, BusError> {
     let mut repo = gix::open(worktree).map_err(crate::engine::internal)?;
     // A file as young as the index is read and hashed at every scan, in case it changed after the
     // index noted it. By whole seconds, which is how gix compares unless told, that is every file
@@ -440,15 +440,18 @@ fn apply_scan(tx: &Transaction, project_id: Id, now: &str, mut changes: Changes)
         }
     }
 
-    let mut claim_stmt = tx.prepare_cached(
+    // What a parked session, or one idle overnight, claimed is what it left, here as in the peer
+    // table and `session.claim`: it used to stand in conflict with whoever took the work up.
+    let mut claim_stmt = tx.prepare_cached(&format!(
         "SELECT c.session, c.path, c.symbol
          FROM claims c
          JOIN sessions s ON s.id=c.session_id
-         WHERE c.project_id=?1 AND s.state!='closed'
+         WHERE c.project_id=?1 AND NOT {}
          ORDER BY c.path, c.symbol, c.session",
-    ).bus()?;
+        crate::awareness::claims_stale_sql(2),
+    )).bus()?;
     let claims = claim_stmt
-        .query_map([project_id], |r| {
+        .query_map(params![project_id, now], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,

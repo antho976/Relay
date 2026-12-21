@@ -106,5 +106,14 @@ async fn two_sessions_submit_at_once_and_both_land_checked() {
         let turns = ask(&e, Actor::User, "machine.turns", json!({}));
         assert_eq!((&turns["turns"], &turns["ended"]), (&json!([]), &json!([])), "a turn ends with its process, and none was lost");
         assert_eq!(git(&b.at, &["status", "--porcelain"]), "");
+
+        // A background run whose turn Relay refuses never starts: it ends, and is not left waiting.
+        let mut asked = Command::new(RELAY);
+        asked.args(["--instance", "test", "turn", "--background", "--memory", "1000000", "--for", "too much", "--", "true"]).current_dir(&a.at)
+            .env("XDG_RUNTIME_DIR", &a.run).env("RELAY_SESSION", &a.name).env("RELAY_TOKEN", &a.token).stdin(Stdio::null());
+        let out = asked.output().unwrap();
+        assert!(out.status.success(), "{}", said(&out));
+        let run = ask(&e, Actor::agent(&a.name), "machine.run.get", json!({"run_id": 1, "wait_s": 10}));
+        assert_eq!((run["state"].as_str(), run["what"].as_str()), (Some("ended"), Some("too much")), "{run}");
     }).await.unwrap();
 }

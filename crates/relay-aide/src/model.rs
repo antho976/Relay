@@ -599,7 +599,7 @@ impl Settings {
             if e.id.is_empty() || e.id.len() > 60 || !e.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
                 return Err(format!("An endpoint's id is letters, digits, - and _: {:?}", e.id));
             }
-            if e.id.starts_with("claude") || ["opus", "sonnet", "haiku"].contains(&e.id.as_str()) {
+            if e.id.starts_with("claude") || ["fable", "opus", "sonnet", "haiku"].contains(&e.id.as_str()) {
                 return Err(format!("{} is Claude's name; give the endpoint another", e.id));
             }
             if !seen.insert(e.id.clone()) {
