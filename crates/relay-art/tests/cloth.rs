@@ -166,3 +166,24 @@ fn faults_say_what_to_write() {
         assert!(e.contains(says), "{expr}: {e}");
     }
 }
+
+#[test]
+fn skin_stays_under_a_shirt_that_walks_and_is_found_when_it_does_not() {
+    use relay_art::rig::poke::pokes;
+    let e = Engine::default();
+    let r = e.recipe("t.star", &format!("{MAN}f.add(cloth.wear('tshirt', on = f, step = .014), 'Cotton')\nf.done()\nw = f.clip('Walk', loop = True)\nw.walk(1.4)\n")).unwrap();
+    let mut f = (*e.figures(None, &r, &[]).unwrap()[0].figure).clone();
+    let all = pokes(&f, &f.clips[0]);
+    assert!(all.iter().all(|p| p.cm2 < 25.), "{all:?}");
+    // Hung on the hips alone, the shirt stays where it is as the shoulders turn and the arms swing.
+    let hips = f.joint("pelvis").unwrap() as u16;
+    let worn = f.mesh.u32s("worn").unwrap().to_vec();
+    for (t, _) in worn.iter().enumerate().filter(|w| *w.1 > 0) {
+        for v in f.mesh.face_verts(t) {
+            f.skin[*v as usize] = relay_art::rig::hang(vec![(hips, 1.)]);
+        }
+    }
+    let all = pokes(&f, &f.clips[0]);
+    assert!(all[0].garment == "Cotton" && all[0].cm2 > 40. && all[0].mm > 10., "{all:?}");
+    assert!(relay_art::rig::motion::measure(&f, &f.clips[0]).findings.iter().any(|x| x.check == "poke"));
+}

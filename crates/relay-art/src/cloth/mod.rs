@@ -436,7 +436,15 @@ pub fn make(c: &Cloth, files: &Files) -> Result<Mesh, String> {
         }
         m.layers.retain(|l| l.name == "uv");
     }
-    if sides == 2 { Ok(thick(&m, c.t as f32, &border)) } else { let n = m.faces(); m.set_layer("wear", Domain::Face, Data::F32(Arc::new(vec![0.; n]))); Ok(m) }
+    if sides == 2 {
+        let mut o = thick(&m, c.t as f32, &border);
+        if matches!(c.fall.cut, Cut::Wear(_)) {
+            // Which side of it a face is on, for what is worn over and under it.
+            let (n, front) = (o.faces(), m.faces());
+            o.set_layer("worn", Domain::Face, Data::U32(Arc::new((0..n).map(|f| u32::from(f >= front)).collect())));
+        }
+        Ok(o)
+    } else { let n = m.faces(); m.set_layer("wear", Domain::Face, Data::F32(Arc::new(vec![0.; n]))); Ok(m) }
 }
 
 /// How far in from the border each point is, along the cloth, up to a little past `hem`; 1 at
@@ -540,6 +548,7 @@ pub fn said(s: &Shape, files: &Files, out: &mut Vec<Said>) {
 pub struct Sewn {
     pub edges: Vec<[f32; 3]>,
     pub points: Vec<([f32; 3], bool)>,
+    pub tris: Vec<[u32; 3]>,
 }
 
 pub fn sewn(s: &Shape, files: &Files) -> Sewn {
@@ -549,7 +558,7 @@ pub fn sewn(s: &Shape, files: &Files) -> Sewn {
             let p = &f.pattern;
             let mut points: Vec<_> = p.at.iter().map(|q| (narrow(*q), false)).collect();
             p.arms.iter().for_each(|v| points[*v as usize].1 = true);
-            Sewn { edges: p.lines.iter().flat_map(|l| &l.1).map(|v| narrow(p.at[*v as usize])).collect(), points }
+            Sewn { edges: p.lines.iter().flat_map(|l| &l.1).map(|v| narrow(p.at[*v as usize])).collect(), points, tris: p.tris.clone() }
         }),
         crate::recipe::Solid::Moved { of, xf } => {
             let mut s = sewn(of, files);
