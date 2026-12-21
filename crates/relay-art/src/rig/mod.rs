@@ -26,6 +26,7 @@ pub mod poke;
 pub mod range;
 pub mod skeleton;
 pub mod turning;
+pub mod swing;
 pub mod wear;
 pub mod whole;
 
@@ -118,6 +119,12 @@ pub struct Figure {
     pub cloth: Vec<crate::cloth::Said>,
     /// Bones other bones move (`twist()`).
     pub driven: Vec<helpers::Driven>,
+    /// What was put on it, by its `part` layer: the material the recipe named, which a painted one no longer has.
+    pub parts: Vec<String>,
+    /// What is worn that swings, before a clip moves it; then the bones put in for it.
+    pub sways: Vec<swing::Sway>,
+    pub chains: Vec<swing::Chain>,
+    pub swung: Vec<swing::Said>,
 }
 
 /// Every joint in the figure's own space.

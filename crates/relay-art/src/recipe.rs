@@ -92,6 +92,9 @@ pub struct Cloth {
     pub tris: u32,
     /// Not the cloth but a round cord along one of its lines (`seam`, `hem`, `top`), this thick.
     pub cord: Option<(String, f64)>,
+    /// Its triangles below a height are no longer than so much, for what folds as it swings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fine: Option<[f64; 2]>,
 }
 
 /// Everything the simulation depends on, and so its key.
@@ -183,7 +186,7 @@ pub enum Pin {
 
 /// What a fabric weighs (kg a square metre), and how it takes stretching, slanting (N a metre)
 /// and bending (N m).
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Fabric {
     pub weight: f64,
     pub stretch: f64,
@@ -409,6 +412,17 @@ pub struct Worn {
     pub bone: Option<String>,
     /// What it covers is left out, so it does not come through when the body moves.
     pub hide: bool,
+    /// It swings as the body moves, on bones put in for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub swing: Option<Swing>,
+}
+
+/// How far something worn swings: 1 as its cloth does, less as if it were stiffer; and the most
+/// bones it may take, 0 for as many as it needs.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Swing {
+    pub amount: f64,
+    pub bones: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

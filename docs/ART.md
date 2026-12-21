@@ -143,7 +143,7 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   round a curve. With `travel=True` and `root_motion()` the root bone goes over the ground, and with
   `path=`, `turn=` or `root_motion(turn=True)` it turns with the body.
 
-Not built: cloth that swings as the body moves, and corrective shapes (a muscle that bulges).
+Not built: corrective shapes (a muscle that bulges).
 
 ## Textures
 
@@ -318,7 +318,9 @@ f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")  # over them
   Garments go on in order: each lies on those added before it.
 - **On a figure** a garment takes the weights of the skin under it, sleeves from the arm only, and the
   skin it hides is left out (`f.add(..., hide=False)` keeps it). It moves with the body as skin
-  does; it does not swing.
+  does, unless it swings (below). Where a pose would bring what is under it through, its weights are
+  put right over a range of poses, and the check `poke` says what still comes through, by how much,
+  when and near which bone.
 - **What comes out.** A closed sheet of the fabric's thickness with a turned hem, smooth, its UVs the
   flat cloth in metres, thinned to `tris`. Garments are thinned to 14,000 triangles unless told.
 - **Numbers.** Each build line has `cloth`: points, seconds until still, stretch %, how far inside
@@ -329,8 +331,28 @@ f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")  # over them
   `~/.cache/relay-art/cloth`. Another material, place in the asset, thickness or triangle count does
   not let it fall again.
 
-Not built: garments from hand-drawn pattern pieces, collars that fold over, hoods and pockets, and
-cloth that moves by itself in a clip (baked to bones or morph targets).
+### Cloth that swings
+
+```python
+f.add(cloth.wear("skirt", on=f), "Wool", swing=True)          # or how freely, 0 to 2; bones=N: at most
+f.add(cloth.rect(.8, 1, lay=round_the_shoulders, pin="top", on=[f]), "Cape", bone="body", swing=True)
+f.add(solid.tube(ponytail, .03), "Hair", at="head+0,.08,.12", swing=True)      # hair, straps, tails
+```
+
+- **Worked out** for every clip of the figure with the cloth solver, on points 3 cm apart, against the
+  body as it moves (without its arms). A garment swings from the hips down, a cape from its pins,
+  anything else from its bone out. Air goes by at the clip's own speed. A loop is run round until its end is
+  where it began, and what is left over is spread along it.
+- **Played by bones.** Bones in chains (`skirt_01_01`, `skirt_01_02`, ..) are put in, placed and weighted so
+  that skin on them goes where the cloth went: more of them until it is within 4 mm on average, or there are 32. They
+  are keyed in each clip as any bone is, so an engine needs nothing else.
+- **Numbers.** `swing` in the build line: `bones`, `off_mm` (mean and worst), `swings_mm`, `loop_mm`, `ms`.
+- **For a game that would rather move it itself** the manifest lists `swing` for each figure: the chains, the bone each hangs
+  from and its `radius`, and `body`: capsules for the trunk and legs, in metres at rest. Any
+  spring-bone or cloth-bone solver takes these; the clips' own keys on those bones are then not played.
+- Clips added in the engine do not have it. Two layers that both swing do not touch each other.
+
+Not built: garments from hand-drawn pattern pieces, collars that fold over, hoods and pockets.
 
 ## Godot
 

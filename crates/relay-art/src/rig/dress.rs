@@ -17,13 +17,77 @@ type Weights = Vec<(u16, f32)>;
 const NEAR: f32 = 0.012;
 const FAR: f32 = 0.09;
 
-/// The weights of the points `at` of a garment, by the sheet it fell as: both of its sides get
-/// the same.
-pub fn weights(at: &[V3], sewn: &Sewn, under: &Figure, f: &Figure) -> Vec<Weights> {
+/// The weights of the points of a garment `m`, by the sheet it fell as: both of its sides get
+/// the same. Then those of the sheet's own points.
+pub fn weights(m: &Mesh, sewn: &Sewn, under: &Figure, f: &Figure) -> (Vec<Weights>, Vec<Weights>) {
     let sheet = tried(sewn, sheet(sewn, under, f), under, f);
     let pts: Vec<V3> = sewn.points.iter().map(|p| p.0).collect();
-    let whole = Figure { mesh: Mesh::from_triangles(pts, &sewn.tris), skin: sheet.into_iter().map(hang).collect(), ..Default::default() };
-    super::grow::copied(at, &whole, &(0..f.joints.len()).map(|j| Some(j as u16)).collect::<Vec<_>>())
+    let whole = Figure { mesh: Mesh::from_triangles(pts, &sewn.tris), skin: sheet.iter().cloned().map(hang).collect(), ..Default::default() };
+    (sewn_on(m, &whole, sewn.t), sheet)
+}
+
+/// The weights of a garment's points `m` by those of the sheet it was made from, `t` thick. Each point
+/// stands half of that off the one it came from, or a hem's more, and is known by it: where two
+/// layers lie on each other the nearest would often be the other one's. What was put in between is
+/// found along the sheet from a neighbour's, and only what has none goes by what is nearest.
+pub(super) fn sewn_on(m: &Mesh, sheet: &Figure, t: f32) -> Vec<Weights> {
+    const CELL: f32 = 0.004;
+    let from = &sheet.mesh.positions;
+    let cell = |p: V3| p.map(|x| (x / CELL).floor() as i32);
+    let mut held: std::collections::HashMap<[i32; 3], Vec<u32>> = std::collections::HashMap::with_capacity(from.len());
+    from.iter().enumerate().for_each(|(i, p)| held.entry(cell(*p)).or_default().push(i as u32));
+    let most = t * 0.9 + 1e-4;
+    let r = (most / CELL).ceil() as i32;
+    let find = |p: V3| -> Option<u32> {
+        let c = cell(p);
+        let mut best = (3e-5, None);
+        for x in -r..=r { for y in -r..=r { for z in -r..=r {
+            for i in held.get(&[c[0] + x, c[1] + y, c[2] + z]).into_iter().flatten() {
+                let d = len(sub(p, from[*i as usize]));
+                let off = [0., 0.5, 0.9].iter().map(|k| (d - t * k).abs()).fold(f32::MAX, f32::min);
+                if off < best.0 { best = (off, Some(*i)) }
+            }
+        } } }
+        best.1
+    };
+    let own = |h: &super::Hang| -> Weights { h.iter().filter(|x| x.1 > 0.).copied().collect() };
+    let mut of: Vec<Option<u32>> = m.positions.par_iter().with_min_len(256).map(|p| find(*p)).collect();
+    let mut out: Vec<Option<Weights>> = of.iter().map(|i| i.map(|i| own(&sheet.skin[i as usize]))).collect();
+    let near = round(&m.tris().collect::<Vec<_>>(), m.vertices());
+    let tris: Vec<[u32; 3]> = sheet.mesh.tris().collect();
+    let along = round(&tris, from.len());
+    let mut on: Vec<Vec<u32>> = vec![Vec::new(); from.len()];
+    tris.iter().enumerate().for_each(|(t, v)| v.iter().for_each(|v| on[*v as usize].push(t as u32)));
+    for _ in 0..8 {
+        // From a neighbour's place along the sheet to where it is nearest to this point.
+        let next: Vec<Option<(u32, Weights)>> = (0..out.len()).into_par_iter().map(|v| {
+            if of[v].is_some() { return None }
+            let p = m.positions[v];
+            let far = |i: u32| len(sub(p, from[i as usize]));
+            let mut at = near[v].iter().filter_map(|n| of[*n as usize]).min_by(|a, b| far(*a).total_cmp(&far(*b)))?;
+            while let Some(n) = along[at as usize].iter().copied().min_by(|a, b| far(*a).total_cmp(&far(*b))).filter(|n| far(*n) < far(at)) { at = n }
+            let (t, q) = on[at as usize].iter().map(|t| (*t, relay_mesh::bvh::closest_on_tri(p, &tris[*t as usize].map(|v| from[v as usize])))).min_by(|a, b| len(sub(p, a.1)).total_cmp(&len(sub(p, b.1))))?;
+            let [a, b, c] = tris[t as usize].map(|v| from[v as usize]);
+            let part = [len(cross(sub(b, q), sub(c, q))), len(cross(sub(c, q), sub(a, q))), len(cross(sub(a, q), sub(b, q)))];
+            let whole = part.iter().sum::<f32>().max(1e-12);
+            let mut w: Weights = Vec::new();
+            for (v, k) in tris[t as usize].iter().zip(part) {
+                for (b, x) in own(&sheet.skin[*v as usize]) {
+                    match w.iter_mut().find(|y| y.0 == b) { Some(y) => y.1 += x * k / whole, None => w.push((b, x * k / whole)) }
+                }
+            }
+            Some((at, w))
+        }).collect();
+        if next.iter().all(Option::is_none) { break }
+        for (v, n) in next.into_iter().enumerate() {
+            if let Some((at, w)) = n { (of[v], out[v]) = (Some(at), Some(w)) }
+        }
+    }
+    let left: Vec<usize> = (0..out.len()).filter(|v| out[*v].is_none()).collect();
+    let most = sheet.skin.iter().flatten().map(|x| x.0).max().unwrap_or(0);
+    let got = super::grow::copied(&left.iter().map(|v| m.positions[*v]).collect::<Vec<_>>(), sheet, &(0..=most).map(Some).collect::<Vec<_>>());
+    left.into_iter().zip(got).for_each(|(v, w)| out[v] = Some(w));
+    out.into_iter().map(Option::unwrap_or_default).collect()
 }
 
 /// The weights of the sheet's own points.
@@ -152,7 +216,7 @@ impl Skin {
 
 /// The faces of what is under a garment that lie on the outside: not a shirt's tail in the trousers
 /// over it, which may go where it likes.
-fn seen(f: &Figure) -> Vec<[u32; 3]> {
+pub(super) fn seen(f: &Figure) -> Vec<[u32; 3]> {
     let tris: Vec<[u32; 3]> = f.mesh.tris().collect();
     let layer = f.mesh.u32s("worn").map_or_else(|| vec![0; tris.len()], <[u32]>::to_vec);
     let tree = Bvh::of(&f.mesh);
@@ -171,7 +235,7 @@ fn placed(by: &[relay_mesh::math::Xf], w: &Weights, p: V3) -> V3 {
 }
 
 /// Only the shares that weigh most, one in all.
-fn most(mut w: Weights, n: usize) -> Weights {
+pub(super) fn most(mut w: Weights, n: usize) -> Weights {
     w.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
     w.truncate(n);
     let s: f32 = w.iter().map(|x| x.1).sum::<f32>().max(1e-9);
@@ -180,7 +244,7 @@ fn most(mut w: Weights, n: usize) -> Weights {
 }
 
 /// The points round each point of a sheet.
-fn round(tris: &[[u32; 3]], n: usize) -> Vec<Vec<u32>> {
+pub(super) fn round(tris: &[[u32; 3]], n: usize) -> Vec<Vec<u32>> {
     let mut near: Vec<Vec<u32>> = vec![Vec::new(); n];
     for t in tris {
         for k in 0..3 {
@@ -193,7 +257,7 @@ fn round(tris: &[[u32; 3]], n: usize) -> Vec<Vec<u32>> {
 
 /// Weights evened out along a sheet, each point holding on to its own by `keep`: 0 not at all, 1 as
 /// much as to all round it together.
-fn held(near: &[Vec<u32>], own: Vec<Weights>, keep: &[f32], times: usize) -> Vec<Weights> {
+pub(super) fn held(near: &[Vec<u32>], own: Vec<Weights>, keep: &[f32], times: usize) -> Vec<Weights> {
     let own: Vec<Weights> = own.into_iter().map(|mut w| { let s = w.iter().map(|x| x.1).sum::<f32>().max(1e-9); w.iter_mut().for_each(|x| x.1 /= s); w }).collect();
     let mut w = own.clone();
     for _ in 0..times {

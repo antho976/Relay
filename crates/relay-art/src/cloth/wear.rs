@@ -178,6 +178,58 @@ fn figure(s: &Shape, files: &Files) -> Result<Option<Figure>, String> {
     }
 }
 
+/// What a garment lies on. A skirt has nothing of the arms past its sleeves: hands that hang beside
+/// the hips would be in the way of it, and it would be drawn tight between them and the legs.
+pub fn on(w: &Wear, files: &Files) -> Result<Mesh, String> {
+    let known = KINDS.iter().find(|k| k.name == w.kind).filter(|_| w.skirt.is_some());
+    let Some((k, f)) = known.zip(figure(&w.on, files)?) else { return crate::shapes::shape_mesh(&w.on, files) };
+    let names: Vec<String> = f.joints.iter().map(|j| plain(&j.name)).collect();
+    let (arm, g) = (arm_bones(&f, &names), globals(&f.joints, &f.rest()));
+    let bone = |n: String| names.iter().position(|x| *x == n).map(|i| wide(g[i].t));
+    let ends: Vec<(V, V)> = ["l", "r"].iter().filter_map(|s| {
+        let l = [bone(format!("upperarm_{s}"))?, bone(format!("lowerarm_{s}"))?, bone(format!("hand_{s}"))?];
+        let (at, way) = along(&l, if k.low { 0.1 } else { w.sleeve });
+        Some((add(at, mul(way, 0.02)), way))
+    }).collect();
+    let past: Vec<bool> = f.mesh.positions.iter().zip(&f.skin).map(|(p, h)| {
+        let p = wide(*p);
+        h.iter().filter(|(b, _)| arm[*b as usize]).map(|x| x.1).sum::<f32>() > 0.5
+            && ends.iter().min_by(|a, b| len(sub(p, a.0)).total_cmp(&len(sub(p, b.0)))).is_some_and(|(at, way)| dot(sub(p, *at), *way) > 0.)
+    }).collect();
+    // Welded first: only where it is cut is it closed again, not along every seam of its pictures.
+    let mut m = f.mesh.clone();
+    m.set_layer("past", relay_mesh::Domain::Corner, relay_mesh::Data::U32(std::sync::Arc::new(m.corner_verts.iter().map(|v| past[*v as usize] as u32).collect())));
+    let m = m.weld(1e-6).triangulate();
+    let past = m.u32s("past").map(<[u32]>::to_vec).unwrap_or_default();
+    let (mut tris, mut cut): (Vec<[u32; 3]>, Vec<[u32; 3]>) = (Vec::new(), Vec::new());
+    m.tris().enumerate().for_each(|(t, v)| if past[t * 3..t * 3 + 3].contains(&1) { cut.push(v) } else { tris.push(v) });
+    let mut at = m.positions.to_vec();
+    let sides = |of: &[[u32; 3]]| -> std::collections::HashSet<[u32; 2]> { of.iter().flat_map(|t| [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]]).collect() };
+    let gone = sides(&cut);
+    let mut open: Vec<[u32; 2]> = sides(&tris).into_iter().filter(|e| gone.contains(&[e[1], e[0]])).collect();
+    open.sort_unstable();
+    // Each arm closed by a fan to the middle of its edge.
+    let mut to: HashMap<u32, u32> = HashMap::new();
+    fn top(to: &HashMap<u32, u32>, mut v: u32) -> u32 { while let Some(n) = to.get(&v).filter(|n| **n != v) { v = *n } v }
+    for [a, b] in &open {
+        let (a, b) = (top(&to, *a), top(&to, *b));
+        if a != b { to.insert(a.max(b), a.min(b)); }
+    }
+    let mut middle: Vec<(u32, u32, V)> = Vec::new();
+    for [a, _] in &open {
+        let (k, p) = (top(&to, *a), wide(at[*a as usize]));
+        match middle.iter_mut().find(|m| m.0 == k) { Some(m) => (m.1, m.2) = (m.1 + 1, add(m.2, p)), None => middle.push((k, 1, p)) }
+    }
+    let from = at.len() as u32;
+    at.extend(middle.iter().map(|m| narrow(mul(m.2, 1. / m.1 as f64))));
+    for [a, b] in open {
+        let k = top(&to, a);
+        let c = middle.iter().position(|m| m.0 == k).unwrap_or(0) as u32 + from;
+        tris.push([b, a, c]);
+    }
+    Ok(Mesh::from_triangles(at, &tris))
+}
+
 pub fn shell(w: &Wear, files: &Files, wall: &Wall, step: f64, gap: f64) -> Result<Pattern, String> {
     let body = figure(&w.on, files)?;
     let plan = plan(w, body.as_ref())?;

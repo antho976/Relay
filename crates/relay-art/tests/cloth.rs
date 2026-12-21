@@ -187,3 +187,45 @@ fn skin_stays_under_a_shirt_that_walks_and_is_found_when_it_does_not() {
     assert!(all[0].garment == "Cotton" && all[0].cm2 > 40. && all[0].mm > 10., "{all:?}");
     assert!(relay_art::rig::motion::measure(&f, &f.clips[0]).findings.iter().any(|x| x.check == "poke"));
 }
+
+/// How many of a figure's bones are the body's.
+fn own_bones(f: &relay_art::rig::Figure) -> usize {
+    f.joints.iter().filter(|j| !f.chains.iter().any(|c| c.bones.contains(&j.name))).count()
+}
+
+#[test]
+fn what_swings_goes_on_bones_of_its_own_and_its_loop_meets() {
+    let e = Engine::default();
+    let made = |src: &str| e.recipe("t.star", &format!("{MAN}{src}w = f.clip('Walk', loop = True)\nw.walk(1.4)\n")).and_then(|r| e.figures(None, &r, &[]).map(|mut f| f.remove(0)));
+    let tail = "f.add(solid.tube([(0, 0, 0), (0, .06, -.1), (0, .07, -.25)], .025), 'Hair', at = 'head+0,.09,.12', swing = True)\n";
+    let f = made(&format!("f.add(cloth.wear('skirt', on = f, step = .016), 'Cotton', swing = True)\n{tail}f.done(lods = [.5])\n")).unwrap();
+    let said = |n: &str| f.figure.swung.iter().position(|s| s.of == n).unwrap();
+    let (skirt, hair) = (&f.figure.swung[said("skirt")], &f.figure.swung[said("hair")]);
+    assert!(skirt.off_mm[0] < 7. && skirt.swings_mm > 60. && skirt.loop_mm < 6. && hair.swings_mm > 15., "{:?}", f.figure.swung);
+    for f in [&f.figure, &f.lods[0]] {
+        assert_eq!(f.joints.len(), own_bones(f) + skirt.bones + hair.bones);
+        assert!(f.skin.iter().all(|h| (h.iter().map(|w| w.1).sum::<f32>() - 1.).abs() < 1e-3 && h.iter().all(|w| (w.0 as usize) < f.joints.len())));
+        let of = f.mesh.u32s("swing").unwrap();
+        let own = |k: u32, name: &str| (0..f.mesh.faces()).filter(|t| of[*t] == k).flat_map(|t| f.mesh.face_verts(t).to_vec()).filter(|v| f.joints[f.skin[*v as usize][0].0 as usize].name.starts_with(name)).count();
+        assert!(own(said("skirt") as u32 + 1, "skirt_") > 100 && own(said("hair") as u32 + 1, "hair_") > 20, "nothing hangs on the new bones");
+    }
+    let c = &f.figure.clips[0];
+    assert!(c.frames.iter().all(|p| p.len() == f.figure.joints.len()));
+    let (a, b) = (f.figure.posed(&c.frames[0], &[]), f.figure.posed(c.frames.last().unwrap(), &[]));
+    let of = f.figure.mesh.u32s("swing").unwrap();
+    let apart = (0..f.figure.mesh.faces()).filter(|t| of[*t] > 0).flat_map(|t| f.figure.mesh.face_verts(t).to_vec()).map(|v| (0..3).filter(|k| *k != 1).map(|k| (a[v as usize][k] - b[v as usize][k]).abs()).fold(0., f32::max)).fold(0., f32::max);
+    assert!(apart < 0.002, "a loop's end is {apart} from its start");
+    // Each chain hangs from the body and goes on from bone to bone.
+    for c in &f.figure.chains {
+        let j: Vec<_> = c.bones.iter().map(|b| f.figure.joint(b).unwrap()).collect();
+        assert_eq!(f.figure.joints[f.figure.joints[j[0]].parent.unwrap()].name, c.parent);
+        assert!(j.windows(2).all(|w| f.figure.joints[w[1]].parent == Some(w[0])));
+    }
+    let limbs = relay_art::rig::swing::limbs(&f.figure);
+    assert!(limbs.iter().any(|l| l.bone == "thigh_l" && (0.04..0.12).contains(&l.radius)), "{limbs:?}");
+    // One that does not swing has none of it.
+    let still = made("f.add(cloth.wear('skirt', on = f, step = .016), 'Cotton')\nf.done()\n").unwrap();
+    assert!(still.figure.joints.len() == own_bones(&f.figure) && still.figure.swung.is_empty() && still.figure.mesh.u32s("swing").is_none());
+    let short = made("f.add(cloth.wear('shorts', on = f, step = .014), 'Cotton', swing = True)\nf.done()\n").err().unwrap().to_string();
+    assert!(short.contains("go with the legs"), "{short}");
+}

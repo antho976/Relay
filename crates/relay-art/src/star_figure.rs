@@ -151,7 +151,7 @@ pub fn body_of(v: Value, eval: &Evaluator) -> anyhow::Result<Option<Shape>> {
         anyhow::bail!("{} has no body yet for cloth to lie on: make it first", r.name);
     }
     // Nothing that does not change its shape: the cloth would fall again for a clip or a moved line.
-    r.parts.iter_mut().for_each(|p| (p.part.span, p.hide) = (Span::default(), false));
+    r.parts.iter_mut().for_each(|p| (p.part.span, p.hide, p.swing) = (Span::default(), false, None));
     (r.name, r.faces, r.done, r.texture) = (String::new(), Vec::new(), None, None);
     r.clothes.iter_mut().for_each(|c| c.span = Span::default());
     // Cloth lies on the body, not on its hair.
@@ -398,9 +398,9 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
-    /// A solid worn or held. At a bone it is held by that bone (at a socket, in the socket's axes); at a point as the body's skin under it is; `bone` says which (a name, "body", or "auto": the bones nearest each part). `hide`: skin a garment covers is left out, as it is unless you say not.
+    /// A solid worn or held. At a bone it is held by that bone (at a socket, in the socket's axes); at a point as the body's skin under it is; `bone` says which (a name, "body", or "auto": the bones nearest each part). `hide`: skin a garment covers is left out, as it is unless you say not. `swing`: True, or how much (0 to 2): it hangs free and swings in every clip, on at most `bones` bones put in for it.
     fn add<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        const N: &[&str] = &["shape", "mat", "at", "rot", "bone", "inside", "uv", "uvscale", "wear_all", "both", "hide"];
+        const N: &[&str] = &["shape", "mat", "at", "rot", "bone", "inside", "uv", "uvscale", "wear_all", "both", "hide", "swing", "bones"];
         let b = bind("add", N, 2, &args.items, &kwargs)?;
         let heap = eval.heap();
         let shape = shape_of(b.get("shape").unwrap_or(Value::new_none()), "add() `shape`")?;
@@ -416,12 +416,24 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         if hide && !crate::cloth::worn(&part.shape) {
             anyhow::bail!("hide= leaves out the skin under a garment: cloth.wear(..)");
         }
+        let swing = match b.get("swing").map(|v| v.unpack_bool()) {
+            None | Some(Some(false)) => 0.,
+            Some(Some(true)) => 1.,
+            Some(None) => b.f64("swing", 1.)?,
+        };
+        if !(0. ..=2.).contains(&swing) {
+            anyhow::bail!("add() `swing` is True or how much it swings, from 0 to 2, not {swing}");
+        }
+        let swing = (swing > 0.).then_some(Swing { amount: swing, bones: b.uint("bones", 0, 0)?.min(64) });
+        if swing.is_none() && b.get("bones").is_some() {
+            anyhow::bail!("bones= is how many swing=True may put in");
+        }
         on(this, eval, |f, span| {
-            let one = Worn { part: Part { span, ..part }, on: at, bone, hide };
+            let one = Worn { part: Part { span, ..part }, on: at, bone, hide, swing };
             if both {
                 let flip = Xf::scale([-1., 1., 1.]);
                 let shape = Shape::Solid(Box::new(Solid::Moved { of: one.part.shape.clone(), xf: flip }));
-                f.parts.push(Worn { part: Part { shape, xf: flip.then_after(&one.part.xf).then_after(&flip), ..one.part.clone() }, on: one.on.as_ref().map(across), bone: one.bone.as_deref().map(other), hide: one.hide });
+                f.parts.push(Worn { part: Part { shape, xf: flip.then_after(&one.part.xf).then_after(&flip), ..one.part.clone() }, on: one.on.as_ref().map(across), bone: one.bone.as_deref().map(other), hide: one.hide, swing });
             }
             f.parts.push(one);
             Ok(())

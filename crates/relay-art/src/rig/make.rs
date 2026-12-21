@@ -267,6 +267,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
     // Garments that fell, each with where its edges are: they move as the skin under them does.
     let first = meshes.len();
     let mut worn: Vec<Option<crate::cloth::Sewn>> = meshes.iter().map(|_| None).collect();
+    let mut p_xf: Vec<Xf> = Vec::new();
     for w in &r.parts {
         let p = &w.part;
         let say = |e: String| fault(&p.span, e);
@@ -279,7 +280,12 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             let turned = r.bones.iter().find(|b| b.socket && matches!(s, Spot::On(s) if s.split('+').next() == Some(b.name.as_str()))).map_or([0.; 3], |b| b.rot);
             p.xf = Xf::at_rot(at.map(|x| x as f64), turned).then_after(&p.xf);
         }
+        p_xf.push(p.xf);
         let k = meshes.len() as u32;
+        if w.swing.is_some() && crate::cloth::is_sheet(&p.shape) {
+            let low = if crate::cloth::worn(&p.shape) { super::swing::hips(&crate::cloth::sewn(&p.shape, files), &f).0 } else { 1e6 };
+            p.shape = crate::cloth::finer(&p.shape, 0.055, low as f64);
+        }
         meshes.push(crate::shapes::part_mesh(&p, &r.name, k, own, inner, files).map_err(say)?);
         if crate::cloth::worn(&p.shape) {
             crate::cloth::said(&p.shape, files, &mut f.cloth);
@@ -326,14 +332,34 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         };
         // Garments last, inner ones first: each takes the weights of what is under it.
         let mut order: Vec<usize> = (0..holders.len()).collect();
-        order.sort_by_key(|k| worn[*k].is_some());
+        let swings = |k: usize| k.checked_sub(first).and_then(|i| r.parts[i].swing);
+        order.sort_by_key(|k| (worn[*k].is_some(), swings(*k).is_some()));
+        // What swings, and which of it each part is or goes along with, from 1.
+        let mut sways: Vec<super::swing::Sway> = Vec::new();
+        let mut sway_of = vec![0u32; holders.len()];
+        let mut sheets: Vec<(u32, Vec<_>)> = Vec::new();
         for k in order {
             let holder = &holders[k];
             let own: Vec<usize> = (0..m.vertices()).filter(|v| of[*v] == k as u32).collect();
             let at: Vec<V3> = own.iter().map(|v| m.positions[*v]).collect();
             let below = worn[k].as_ref().filter(|_| !matches!(holder, Holder::Bone(_))).map(|s| (s, bare_skin(&f, &m, &skin, &|t| side[t] == 0 && (worn[part[t] as usize].is_none() || part[t] < k as u32)))).filter(|u| u.1.mesh.faces() > 0);
             let weights = match (holder, &from, &under) {
-                _ if below.is_some() => below.map(|(sewn, skin)| super::dress::weights(&at, sewn, &skin, &f)).unwrap_or_default(),
+                _ if below.is_some() => below.map_or(Ok(Vec::new()), |(sewn, skin)| {
+                    let (w, sheet) = super::dress::weights(&one(&own, &at), sewn, &skin, &f);
+                    if let (Some(s), Some(fabric)) = (swings(k), sewn.fabric) {
+                        let p = &r.parts[k - first].part;
+                        if let Some(o) = sheets.iter().find(|o| o.1 == sewn.points) {
+                            // A cord along what swings.
+                            sway_of[k] = o.0;
+                        } else {
+                            let name = crate::cloth::kind(&p.shape).unwrap_or_else(|| p.mat.to_lowercase());
+                            sways.push(super::swing::garment(&name, s, fabric, sewn, &sheet, &skin, &f).map_err(|e| fault(&p.span, e))?);
+                            sway_of[k] = sways.len() as u32;
+                            sheets.push((sway_of[k], sewn.points.clone()));
+                        }
+                    }
+                    Ok(w)
+                })?,
                 (Holder::Bone(j), ..) => vec![vec![(*j, 1.)]; own.len()],
                 (Holder::Whole, ..) => at.iter().map(|p| person.as_ref().map(|w| w.held(*p).into_iter().filter(|x| x.1 > 0.).collect()).unwrap_or_default()).collect(),
                 (Holder::Body | Holder::Nearest, Some((from, to)), _) => grow::copied(&at, from, to),
@@ -343,20 +369,49 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                     if matches!(holder, Holder::Grown) { grow::soften(&one, grow::held(&lumps, &at), 3) } else { grow::auto(&one, &lines) }
                 }
             };
+            if let Some(s) = swings(k).filter(|_| worn[k].is_none()) {
+                let p = &r.parts[k - first].part;
+                let under = bare_skin(&f, &m, &skin, &|t| side[t] == 0 && part[t] != k as u32 && of[m.face_verts(t)[0] as usize] != k as u32 && !skin[m.face_verts(t)[0] as usize].iter().all(|w| w.1 == 0.));
+                let name = p.mat.to_lowercase();
+                let made = if crate::cloth::is_sheet(&p.shape) {
+                    let mut sewn = crate::cloth::sewn(&p.shape, files);
+                    sewn.points.iter_mut().for_each(|q| q.0 = p_xf[k - first].point(q.0));
+                    let all: Vec<Option<u16>> = (0..f.joints.len() as u16).map(Some).collect();
+                    let at: Vec<V3> = sewn.points.iter().map(|q| q.0).collect();
+                    let own = match holder { Holder::Bone(j) => vec![vec![(*j, 1.)]; at.len()], _ => grow::copied(&at, &under, &all) };
+                    super::swing::hung(&name, s, sewn.fabric.unwrap_or(crate::cloth::FABRICS[0].1), &sewn, &own, &under, &f)
+                } else {
+                    let (j, from) = match holder {
+                        Holder::Bone(j) => (*j, g[*j as usize].t),
+                        // The bone that holds most of the skin it is nearest to.
+                        _ => {
+                            let tree = relay_mesh::bvh::Bvh::of(&under.mesh);
+                            let near = at.iter().filter_map(|p| tree.nearest(*p, 1.)).min_by(|a, b| a.0.total_cmp(&b.0));
+                            near.map_or((0, g[0].t), |(_, q, t)| (under.skin[under.mesh.face_verts(t as usize)[0] as usize][0].0, q))
+                        }
+                    };
+                    super::swing::rope(&name, s, &one(&own, &at), j, from, &under, &f)
+                };
+                sways.push(made.map_err(|e| fault(&p.span, e))?);
+                sway_of[k] = sways.len() as u32;
+            }
             for (v, w) in own.into_iter().zip(weights) {
                 skin[v] = hang_on(w.into_iter().filter(|(_, x)| *x > 0.004).collect(), 4);
             }
         }
         // ---- what garments cover
         let mut covered = vec![false; f.mesh.faces() + m.faces()];
-        for (i, _) in r.parts.iter().enumerate().filter(|(_, w)| w.hide) {
+        for (i, w) in r.parts.iter().enumerate().filter(|(_, w)| w.hide) {
             let k = (first + i) as u32;
             if let Some(sewn) = &worn[k as usize] {
+                // What swings shows what is under it now and then.
+                let low = w.swing.map_or(f32::MIN, |_| super::swing::hips(sewn, &f).0 - 0.05);
+                let kept = |m: &Mesh, t: usize| m.face_verts(t).iter().any(|v| m.positions[*v as usize][2] < low);
                 let of: Vec<[u32; 3]> = m.tris().enumerate().filter(|(t, _)| part[*t] == k).map(|(_, v)| v).collect();
                 let tree = relay_mesh::bvh::Bvh::new(of.iter().map(|t| t.map(|v| m.positions[v as usize])).collect());
                 let at = f.mesh.faces();
-                self::under(&f.mesh, &tree, &sewn.edges, &|_| Some(false)).into_iter().enumerate().filter(|(_, c)| *c).for_each(|(t, _)| covered[t] = true);
-                self::under(&m, &tree, &sewn.edges, &|t| (part[t] < k).then(|| worn[part[t] as usize].is_some())).into_iter().enumerate().filter(|(_, c)| *c).for_each(|(t, _)| covered[at + t] = true);
+                self::under(&f.mesh, &tree, &sewn.edges, &|_| Some(false)).into_iter().enumerate().filter(|(_, c)| *c).for_each(|(t, _)| covered[t] = !kept(&f.mesh, t));
+                self::under(&m, &tree, &sewn.edges, &|t| (part[t] < k).then(|| worn[part[t] as usize].is_some())).into_iter().enumerate().filter(|(_, c)| *c).for_each(|(t, _)| covered[at + t] = !kept(&m, t));
             }
         }
         let mut m = m;
@@ -371,14 +426,21 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             let of: Vec<u32> = worn.iter().enumerate().map(|(k, w)| if w.is_some() && !crate::cloth::is_cord(&r.parts[k - first].part.shape) { n += 1; n * 2 } else { 0 }).collect();
             m.set_layer("worn", Domain::Face, Data::U32(Arc::new(part.iter().zip(side).map(|(p, s)| if of[*p as usize] > 0 { of[*p as usize] + s } else { 0 }).collect())));
         }
+        if !sways.is_empty() {
+            m.set_layer("swing", Domain::Face, Data::U32(Arc::new(part.iter().map(|p| sway_of[*p as usize]).collect())));
+            f.sways = sways;
+        }
         // ---- onto what was there
         if f.mesh.faces() == 0 {
+            // The body itself is of its own materials, unless it has one.
+            f.parts = (0..holders.len()).map(|k| if k >= first { r.parts[k - first].part.mat.clone() } else if matches!(holders[k], Holder::Grown) { mats.first().filter(|_| lumps.iter().all(|l| l.mat == u32::MAX)).cloned().unwrap_or_default() } else { String::new() }).collect();
             (f.mesh, f.skin, f.mats) = (m, skin, mats);
             f.look = super::Look { materials: f.mats.iter().map(|m| crate::gltf::plain_material(m)).collect(), ..Default::default() };
         } else {
             if f.mesh.rgba8s("color").is_none() {
+                // A viewer multiplies a file's own materials by this: white leaves them as they were.
                 let n = f.mesh.corners();
-                f.mesh.set_layer("color", Domain::Corner, Data::Rgba8(Arc::new(vec![[0, 0, 0, 255]; n])));
+                f.mesh.set_layer("color", Domain::Corner, Data::Rgba8(Arc::new(vec![[255; 4]; n])));
             }
             let to: Vec<u32> = mats.iter().map(|n| f.mats.iter().position(|x| x == n).unwrap_or_else(|| {
                 f.mats.push(n.clone());
@@ -441,7 +503,7 @@ fn bare_skin(f: &Figure, m: &Mesh, skin: &[super::Hang], keep: &dyn Fn(usize) ->
 
 /// Whether nothing is seen of a point from any way it looks: cloth all round it, however far, as in
 /// an armpit, where it is not straight over it.
-fn closed(cloth: &relay_mesh::bvh::Bvh, p: V3, out: V3) -> bool {
+pub(super) fn closed(cloth: &relay_mesh::bvh::Bvh, p: V3, out: V3) -> bool {
     const WAYS: usize = 26;
     let side = relay_mesh::math::unit(relay_mesh::math::cross(out, if out[0].abs() < 0.7 { [1., 0., 0.] } else { [0., 1., 0.] }));
     let up = relay_mesh::math::cross(out, side);

@@ -1,0 +1,206 @@
+//! Cloth on something that moves: the same lengths and bends as [`super::solve`], in the same small
+//! steps, but what holds it and what it lies on is in another place at each. Each point has a place
+//! it would be if it hung on the body stiffly and how far it may go from there, so a garment is
+//! held where it is held and free further down, and never leaves the body whatever a clip does.
+
+use super::solve::*;
+use rayon::prelude::*;
+use relay_mesh::bvh::Bvh;
+
+/// Where everything but the cloth is at one moment: the cloth's points if they were stiff, and
+/// the points of what it lies on.
+pub struct Moment {
+    pub stiff: Vec<[f32; 3]>,
+    pub wall: Vec<[f32; 3]>,
+    /// What it weighs, and which way.
+    pub down: V,
+}
+
+pub struct Loose<'a> {
+    /// Its lengths are as it lies in `at`, and so are its folds: they are what it goes back to.
+    pub body: &'a Body,
+    /// How far each point may go from where it would be if it were stiff; 0 for what is held.
+    pub free: &'a [f64],
+    /// How fast it is drawn back there, a second; 0 for what hangs by itself.
+    pub back: f64,
+    /// How it springs back there, a second squared; for hair, which was made as it hangs and has no other weight.
+    pub spring: f64,
+    /// How near each point's middle comes to what it lies on.
+    pub gap: &'a [f64],
+    pub wall: &'a [[u32; 3]],
+    /// How the air goes by, metres a second.
+    pub wind: V,
+    pub air: f64,
+    /// Moments a second, and steps between two of them.
+    pub rate: f64,
+    pub steps: usize,
+}
+
+/// A point against a triangle of the wall, by its corners' shares, for as long as one moment.
+#[derive(Clone, Copy)]
+struct Touch {
+    v: u32,
+    t: u32,
+    by: [f64; 3],
+}
+
+const REACH: f32 = 0.14;
+/// How much more easily a length is pushed together than pulled: cloth folds finer than its points show.
+const SOFT: f64 = 300.;
+
+/// Lets the cloth `x` go through the moments, and gives where it is at each. Faster than this it
+/// does not go: 15 metres a second.
+pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec<V>> {
+    let b = l.body;
+    let n = x.len();
+    let dt = 1. / (l.rate * l.steps as f64);
+    let w: Vec<f64> = (0..n).map(|i| if l.free[i] <= 0. { 0. } else { 1. / b.mass[i] }).collect();
+    let tie_a: Vec<f64> = b.ties.iter().map(|t| 1. / (t.k * dt * dt)).collect();
+    let bend_a: Vec<f64> = b.bends.iter().map(|t| 1. / (t.k * dt * dt)).collect();
+    let bend_w: Vec<f64> = b.bends.iter().map(|t| (0..4).map(|k| t.w[k] * t.w[k] * w[t.v[k] as usize]).sum()).collect();
+    // How much each edge is folded as it lies, the way its two triangles face.
+    let up = |x: &[V], v: &[u32; 4]| { let p = v.map(|v| x[v as usize]); unit(add(cross(sub(p[1], p[0]), sub(p[2], p[0])), cross(sub(p[0], p[1]), sub(p[3], p[1])))) };
+    let bent = |x: &[V], e: &Bend| (0..4).fold([0.; 3], |c, k| add(c, mul(x[e.v[k] as usize], e.w[k])));
+    let folds: Vec<f64> = b.bends.iter().map(|e| dot(bent(&b.at, e), up(&b.at, &e.v))).collect();
+    let held: Vec<usize> = (0..n).filter(|i| w[*i] == 0.).collect();
+    let mut out = Vec::with_capacity(moments.len());
+    let mut was = x.to_vec();
+    if let Some(m) = moments.first() {
+        out.push(settled(l, x, m));
+    }
+    for pair in moments.windows(2) {
+        let (from, to) = (pair[0], pair[1]);
+        let normals = [normals(&from.wall, l.wall), normals(&to.wall, l.wall)];
+        let tree = Bvh::new(l.wall.iter().map(|t| t.map(|v| from.wall[v as usize])).collect());
+        // What each point is near, for the whole of this moment: it then goes along with that.
+        let touches: Vec<Touch> = x.par_iter().enumerate().with_min_len(128).filter(|(i, _)| w[*i] > 0.).filter_map(|(i, p)| {
+            let (_, q, t) = tree.nearest(narrow(*p), REACH)?;
+            let [a, b, c] = tree.triangles()[t as usize].map(wide);
+            let q = wide(q);
+            let whole = len(cross(sub(b, a), sub(c, a))).max(1e-14);
+            Some(Touch { v: i as u32, t, by: [len(cross(sub(b, q), sub(c, q))) / whole, len(cross(sub(c, q), sub(a, q))) / whole, len(cross(sub(a, q), sub(b, q))) / whole] })
+        }).collect();
+        // How the body as a whole goes: air drags on what goes otherwise.
+        let along = if held.is_empty() { [0.; 3] } else { mul(held.iter().fold([0.; 3], |s, i| add(s, sub(wide(to.stiff[*i]), wide(from.stiff[*i])))), l.rate / held.len() as f64) };
+        // With no sides to blow on, it is carried along by the air itself.
+        let along = if b.tris.is_empty() { l.wind } else { along };
+        let slow = (-l.air * dt).exp();
+        let back = 1. - (-l.back * dt).exp();
+        for s in 0..l.steps {
+            let at = (s + 1) as f64 / l.steps as f64;
+            let mix = |a: [f32; 3], b: [f32; 3]| -> V { std::array::from_fn(|k| a[k] as f64 + (b[k] as f64 - a[k] as f64) * at) };
+            if s % 2 == 0 {
+                for f in &b.tris {
+                    let [i, j, k] = f.map(|v| v as usize);
+                    let area2 = cross(sub(x[j], x[i]), sub(x[k], x[i]));
+                    let a = len(area2);
+                    if a < 1e-14 { continue }
+                    let n = mul(area2, 1. / a);
+                    let blow = dot(sub(l.wind, mul(add(add(v[i], v[j]), v[k]), 1. / 3.)), n);
+                    let push = mul(n, 0.6 * 1.2 * blow * blow.abs() * a * 0.5 / 3. * dt * 2.);
+                    for i in [i, j, k] {
+                        v[i] = add(v[i], mul(push, w[i]));
+                    }
+                }
+            }
+            was.copy_from_slice(x);
+            for (i, w) in w.iter().enumerate() {
+                if *w == 0. {
+                    x[i] = mix(from.stiff[i], to.stiff[i]);
+                    continue;
+                }
+                v[i] = add(v[i], mul(to.down, dt));
+                if l.spring > 0. { v[i] = add(v[i], mul(sub(mix(from.stiff[i], to.stiff[i]), x[i]), l.spring * dt)) }
+                let mut m = add(along, mul(sub(v[i], along), slow));
+                let fast = len(m);
+                if fast > 15. { m = mul(m, 15. / fast) }
+                x[i] = add(x[i], mul(m, dt));
+            }
+            for (t, a) in b.ties.iter().zip(&tie_a) {
+                let [p, q] = t.v.map(|v| v as usize);
+                let (s, d) = (w[p] + w[q], sub(x[p], x[q]));
+                let l = len(d);
+                if s == 0. || l < 1e-12 { continue }
+                let a = if l < t.rest { a * SOFT } else { *a };
+                let by = mul(d, (t.rest - l) / ((s + a) * l));
+                x[p] = add(x[p], mul(by, w[p]));
+                x[q] = sub(x[q], mul(by, w[q]));
+            }
+            for ((e, a), (s, fold)) in b.bends.iter().zip(&bend_a).zip(bend_w.iter().zip(&folds)) {
+                if *s == 0. { continue }
+                let c = sub(bent(x, e), mul(up(x, &e.v), *fold));
+                let by = mul(c, -1. / (s + a));
+                for (v, k) in e.v.iter().zip(e.w) {
+                    let v = *v as usize;
+                    x[v] = add(x[v], mul(by, k * w[v]));
+                }
+            }
+            for i in (0..n).filter(|i| w[*i] > 0.) {
+                let stiff = mix(from.stiff[i], to.stiff[i]);
+                let d = mul(sub(x[i], stiff), 1. - back);
+                let far = len(d);
+                x[i] = add(stiff, if far > l.free[i] { mul(d, l.free[i] / far) } else { d });
+            }
+            for h in &touches {
+                let (i, t) = (h.v as usize, l.wall[h.t as usize]);
+                let part = |of: &dyn Fn(usize) -> V| (0..3).fold([0.; 3], |s, k| add(s, mul(of(t[k] as usize), h.by[k])));
+                let q = part(&|v| mix(from.wall[v], to.wall[v]));
+                let n = unit(part(&|v| mix(normals[0][v], normals[1][v])));
+                let deep = l.gap[i] - dot(sub(x[i], q), n);
+                if deep > 0. {
+                    x[i] = add(x[i], mul(n, deep));
+                    // What rubs goes along with what it rubs on, as much as the push is hard.
+                    let went = mul(part(&|v| sub(wide(to.wall[v]), wide(from.wall[v]))), 1. / l.steps as f64);
+                    let d = sub(sub(x[i], was[i]), went);
+                    let slide = sub(d, mul(n, dot(d, n)));
+                    let far = len(slide);
+                    if far > 1e-12 {
+                        x[i] = sub(x[i], mul(slide, (0.35 * deep / far).min(1.)));
+                    }
+                }
+            }
+            v.iter_mut().zip(x.iter().zip(&was)).for_each(|(v, (x, was))| *v = mul(sub(*x, *was), 1. / dt));
+            // Shivers between two points die out.
+            for t in &b.ties {
+                let [p, q] = t.v.map(|v| v as usize);
+                let s = w[p] + w[q];
+                if s > 0. {
+                    let d = mul(sub(v[p], v[q]), 0.03 / s);
+                    v[p] = sub(v[p], mul(d, w[p]));
+                    v[q] = add(v[q], mul(d, w[q]));
+                }
+            }
+        }
+        out.push(settled(l, x, to));
+    }
+    out
+}
+
+/// The cloth as it is shown: clear of what it lies on at that moment.
+fn settled(l: &Loose, x: &[V], m: &Moment) -> Vec<V> {
+    clear(x, &|i| if l.free[i] > 0. { l.gap[i] } else { -1. }, &m.wall, l.wall)
+}
+
+/// Points moved out of a wall, `gap` clear of it; one with a gap below zero stays.
+pub fn clear(x: &[V], gap: &(dyn Fn(usize) -> f64 + Sync), wall: &[[f32; 3]], tris: &[[u32; 3]]) -> Vec<V> {
+    let tree = Bvh::new(tris.iter().map(|t| t.map(|v| wall[v as usize])).collect());
+    let up = normals(wall, tris);
+    x.par_iter().enumerate().with_min_len(128).map(|(i, p)| {
+        let gap = gap(i);
+        if gap < 0. { return *p }
+        let Some((_, q, t)) = tree.nearest(narrow(*p), 0.05) else { return *p };
+        let n = unit(tris[t as usize].iter().fold([0.; 3], |s, v| add(s, wide(up[*v as usize]))));
+        let deep = gap - dot(sub(*p, wide(q)), n);
+        if deep > 0. { add(*p, mul(n, deep.min(0.04))) } else { *p }
+    }).collect()
+}
+
+fn normals(at: &[[f32; 3]], tris: &[[u32; 3]]) -> Vec<[f32; 3]> {
+    let mut n = vec![[0f64; 3]; at.len()];
+    for t in tris {
+        let [a, b, c] = t.map(|v| wide(at[v as usize]));
+        let d = cross(sub(b, a), sub(c, a));
+        t.iter().for_each(|v| n[*v as usize] = add(n[*v as usize], d));
+    }
+    n.into_iter().map(|n| narrow(unit(n))).collect()
+}

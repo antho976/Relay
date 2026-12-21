@@ -76,7 +76,7 @@ fn cloth<'v>(b: &Bound<'v>, cut: Cut, step: f64, usual: &str, time: f64, eval: &
             None => anyhow::bail!("no fabric named {name:?}; there is {}, each made stiffer or heavier with stiff= and heavy=", names.join(", ")),
         }
     };
-    let mut fabric = fabric.clone();
+    let mut fabric = *fabric;
     let stiff = above(b.f64("stiff", 1.)?, &b.what("stiff"))?;
     // Wrinkles at the seams make a pillow, and those at the elbows a sleeve: what is blown up or worn is of the softer kinds.
     fabric.bend *= stiff * match cut { Cut::Pillow { .. } => 0.1, Cut::Cushion { .. } => 0.25, Cut::Wear(_) => 0.4, _ => 1. };
@@ -132,7 +132,7 @@ fn cloth<'v>(b: &Bound<'v>, cut: Cut, step: f64, usual: &str, time: f64, eval: &
         layers: b.bool("layers", true)?,
     };
     let most = if matches!(fall.cut, Cut::Wear(_)) { 14000. } else { 0. };
-    let c = Cloth { fall, t: if closed { 0. } else { t }, hem: b.f64("hem", 0.008)?.max(0.), tris: b.f64("tris", most)?.max(0.) as u32, cord: None };
+    let c = Cloth { fall, t: if closed { 0. } else { t }, hem: b.f64("hem", 0.008)?.max(0.), tris: b.f64("tris", most)?.max(0.) as u32, cord: None, fine: None };
     Ok(SolidValue { shape: Shape::Solid(Box::new(Solid::Cloth(Box::new(c)))) })
 }
 

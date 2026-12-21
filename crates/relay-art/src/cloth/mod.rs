@@ -6,6 +6,7 @@
 pub mod hit;
 pub mod pattern;
 pub mod solve;
+pub mod sway;
 pub mod wear;
 
 use crate::cache::Key;
@@ -23,7 +24,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 /// Bumped when the simulation would come out another way: what is on disk is then not used. Assets
 /// made with it are kept by `cache::ENGINE_VERSION`, which goes up with it.
-const VERSION: &str = "cloth 1";
+const VERSION: &str = "cloth 2";
 /// How many fallen cloths stay in memory.
 const KEPT: usize = 48;
 
@@ -241,7 +242,7 @@ fn drop(f: &Fall, files: &Files) -> Result<Fallen, String> {
     let t = std::time::Instant::now();
     let mut on: Vec<Mesh> = f.on.iter().map(|s| shape_mesh(s, files)).collect::<Result<_, _>>()?;
     if let Cut::Wear(w) = &f.cut {
-        let body = shape_mesh(&w.on, files)?;
+        let body = wear::on(w, files)?;
         if body.faces() == 0 {
             return Err("what it is worn on has no skin".into());
         }
@@ -436,6 +437,13 @@ pub fn make(c: &Cloth, files: &Files) -> Result<Mesh, String> {
         }
         m.layers.retain(|l| l.name == "uv");
     }
+    if let Some([edge, under]) = c.fine {
+        // On the sheet, so that both of its sides are cut alike.
+        if !border.is_empty() { m.set_layer("border", Domain::Point, Data::F32(Arc::new(border))); }
+        m = crate::rig::swing::finer(m, edge as f32, under as f32);
+        border = m.f32s("border").map(<[f32]>::to_vec).unwrap_or_default();
+        m.layers.retain(|l| l.name == "uv");
+    }
     if sides == 2 {
         let mut o = thick(&m, c.t as f32, &border);
         if matches!(c.fall.cut, Cut::Wear(_)) {
@@ -549,6 +557,10 @@ pub struct Sewn {
     pub edges: Vec<[f32; 3]>,
     pub points: Vec<([f32; 3], bool)>,
     pub tris: Vec<[u32; 3]>,
+    pub held: Vec<u32>,
+    pub fabric: Option<Fabric>,
+    /// How thick it is made.
+    pub t: f32,
 }
 
 pub fn sewn(s: &Shape, files: &Files) -> Sewn {
@@ -558,7 +570,7 @@ pub fn sewn(s: &Shape, files: &Files) -> Sewn {
             let p = &f.pattern;
             let mut points: Vec<_> = p.at.iter().map(|q| (narrow(*q), false)).collect();
             p.arms.iter().for_each(|v| points[*v as usize].1 = true);
-            Sewn { edges: p.lines.iter().flat_map(|l| &l.1).map(|v| narrow(p.at[*v as usize])).collect(), points, tris: p.tris.clone() }
+            Sewn { edges: p.lines.iter().flat_map(|l| &l.1).map(|v| narrow(p.at[*v as usize])).collect(), points, tris: p.tris.clone(), held: p.held.clone(), fabric: Some(c.fall.fabric), t: c.t as f32 }
         }),
         crate::recipe::Solid::Moved { of, xf } => {
             let mut s = sewn(of, files);
@@ -588,6 +600,35 @@ pub fn is_cord(s: &Shape) -> bool {
     matches!(s, Shape::Solid(s) if matches!(s.as_ref(), crate::recipe::Solid::Cloth(c) if c.cord.is_some()))
 }
 
+/// The same shape with the triangles of its cloth below `under` no longer than `edge`.
+pub fn finer(s: &Shape, edge: f64, under: f64) -> Shape {
+    use crate::recipe::Solid;
+    let Shape::Solid(b) = s else { return s.clone() };
+    Shape::Solid(Box::new(match b.as_ref() {
+        Solid::Cloth(c) => Solid::Cloth(Box::new(Cloth { fine: Some([edge, under]), ..(**c).clone() })),
+        Solid::Moved { of, xf } => Solid::Moved { of: finer(of, edge, under), xf: *xf },
+        _ => return s.clone(),
+    }))
+}
+
+/// What kind of garment it is, when it is one.
+pub fn kind(s: &Shape) -> Option<String> {
+    let mut s = s;
+    while let Shape::Solid(b) = s {
+        match b.as_ref() {
+            crate::recipe::Solid::Cloth(c) => return match &c.fall.cut { Cut::Wear(w) if !w.kind.is_empty() => Some(w.kind.clone()), _ => None },
+            crate::recipe::Solid::Moved { of, .. } | crate::recipe::Solid::Smooth { of, .. } | crate::recipe::Solid::Fewer { of, .. } => s = of,
+            _ => break,
+        }
+    }
+    None
+}
+
+/// Whether it is a sheet of cloth, worn or hung, not a cord along one.
+pub fn is_sheet(s: &Shape) -> bool {
+    matches!(uv_of(s), crate::recipe::Uv::Kept) && !is_cord(s)
+}
+
 /// Whether a shape is cloth that is worn: it moves as the skin under it does.
 pub fn worn(s: &Shape) -> bool {
     match s {
@@ -604,7 +645,7 @@ pub fn worn(s: &Shape) -> bool {
 
 fn write(f: &Fallen) -> Vec<u8> {
     let p = &f.pattern;
-    let head = serde_json::json!({"said": f.said, "points": p.at.len(), "tris": p.tris.len(), "closed": p.air.is_some(), "lines": p.lines, "arms": p.arms});
+    let head = serde_json::json!({"said": f.said, "points": p.at.len(), "tris": p.tris.len(), "closed": p.air.is_some(), "lines": p.lines, "arms": p.arms, "held": p.held});
     let head = head.to_string();
     let mut o = Vec::with_capacity(head.len() + p.at.len() * 24 + p.tris.len() * 36 + 16);
     o.extend((head.len() as u32).to_le_bytes());
@@ -635,9 +676,10 @@ fn read(b: &[u8]) -> Option<Fallen> {
         air: head["closed"].as_bool()?.then_some(0.),
         lines,
         arms: head["arms"].as_array()?.iter().filter_map(|x| x.as_u64().map(|x| x as u32)).collect(),
+        held: head["held"].as_array()?.iter().filter_map(|x| x.as_u64().map(|x| x as u32)).collect(),
         ..Default::default()
     };
-    if pattern.tris.iter().flatten().chain(&pattern.arms).any(|v| *v as usize >= points) {
+    if pattern.tris.iter().flatten().chain(&pattern.arms).chain(&pattern.held).any(|v| *v as usize >= points) {
         return None;
     }
     Some(Fallen { pattern, said: serde_json::from_value(head["said"].clone()).ok()? })
@@ -657,14 +699,14 @@ mod tests {
 
     #[test]
     fn it_falls_the_same_on_any_number_of_threads_and_from_disk() {
-        for expr in ["cloth.rect(.8, .8, fabric = 'wool', rumple = 1, step = .025, on = [solid.ball(.25, at = (0, 0, .25))], floor = 0)", "cloth.pillow(.4, .4, step = .03)"] {
+        for expr in ["cloth.rect(.8, .8, fabric = 'wool', rumple = 1, step = .025, pin = [(0, .4)], on = [solid.ball(.25, at = (0, 0, .25))], floor = 0)", "cloth.pillow(.4, .4, step = .03)"] {
             let c = asked(expr);
             let on = |n: usize| rayon::ThreadPoolBuilder::new().num_threads(n).build().unwrap().install(|| drop(&c.fall, &Files::new())).unwrap();
             let (one, four) = (on(1), on(4));
             assert!(one.pattern.at == four.pattern.at, "{expr}: threads change nothing");
             let kept = write(&one);
             let again = read(&kept).unwrap();
-            assert!(again.pattern.at == one.pattern.at && again.pattern.flat == one.pattern.flat && again.pattern.lines == one.pattern.lines && again.pattern.air.is_some() == one.pattern.air.is_some());
+            assert!(again.pattern.at == one.pattern.at && again.pattern.flat == one.pattern.flat && again.pattern.lines == one.pattern.lines && again.pattern.held == one.pattern.held && again.pattern.air.is_some() == one.pattern.air.is_some());
             assert!(read(&kept[..kept.len() - 1]).is_none(), "half a file is none");
         }
     }

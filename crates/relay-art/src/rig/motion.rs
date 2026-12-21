@@ -384,6 +384,7 @@ pub fn measure(f: &Figure, c: &Clip) -> Motion {
     }
 
     // ---- joints that jump, bend the wrong way, or stretch
+    let swings = super::swing::added(f);
     let mut move_of = vec![0f32; f.joints.len()];
     let mut jumps: Vec<(f32, String, usize)> = Vec::new();
     for (j, joint) in f.joints.iter().enumerate() {
@@ -393,11 +394,11 @@ pub fn measure(f: &Figure, c: &Clip) -> Motion {
             // A loop's last frame leads to its first: what moves fast through the seam does not jump there.
             let m = steps.len() as i64;
             let round = [-2, -1, 1, 2].iter().map(|k| i as i64 + k).filter_map(|k| if c.looped { steps.get(k.rem_euclid(m) as usize) } else { usize::try_from(k).ok().and_then(|k| steps.get(k)) }).copied().fold(0f32, f32::max);
-            if steps[i] * c.fps / 30. > 12. && steps[i] > round * 3.5 + 2. {
+            if !swings[j] && steps[i] * c.fps / 30. > 12. && steps[i] > round * 3.5 + 2. {
                 jumps.push((steps[i], joint.name.clone(), i + 1));
             }
         }
-        if joint.parent.is_some_and(|p| f.joints[p].parent.is_some()) {
+        if !swings[j] && joint.parent.is_some_and(|p| f.joints[p].parent.is_some()) {
             let long = len(joint.rest.t).max(0.02);
             let off = c.frames.iter().map(|p| (len(p[j].t) - len(joint.rest.t)).abs()).fold(0f32, f32::max);
             if off > long * 0.12 && off > 0.015 * scale {

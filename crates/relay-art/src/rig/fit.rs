@@ -18,9 +18,9 @@ impl Wish {
 
     /// One place: how far each bone alone would leave the point from it, and how much it counts.
     pub fn place(&mut self, off: &[[f32; 3]], counts: f64) {
-        for i in 0..self.n {
-            for j in 0..=i {
-                self.m[i][j] += (0..3).map(|k| off[i][k] as f64 * off[j][k] as f64).sum::<f64>() * counts;
+        for ((i, row), a) in self.m.iter_mut().enumerate().take(self.n).zip(off) {
+            for (x, b) in row.iter_mut().zip(off).take(i + 1) {
+                *x += a.iter().zip(b).map(|(a, b)| *a as f64 * *b as f64).sum::<f64>() * counts;
             }
         }
     }
@@ -44,8 +44,8 @@ impl Wish {
             shares(&mut next[..n]);
             let u = (1. + (1. + 4. * t * t).sqrt()) / 2.;
             let most = (0..n).map(|i| (next[i] - w[i]).abs()).fold(0., f64::max);
-            for i in 0..n {
-                y[i] = next[i] + (t - 1.) / u * (next[i] - w[i]);
+            for ((y, next), w) in y.iter_mut().zip(next).zip(w).take(n) {
+                *y = next + (t - 1.) / u * (next - w);
             }
             (w, t) = (next, u);
             if most < 1e-5 {
