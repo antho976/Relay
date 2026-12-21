@@ -165,7 +165,8 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   into the body (`held`, at 16 times), and what the recipe asked with `c.expect()` (`expect`). Each
   is one finding at most, with its time and how far. Arms that move as one piece are not said:
   `reach()` and `walk()` make them so. Models are told of a part that floats clear of the rest
-  (`floats`) and of sides that mirror but for one place (`mirror`, 97% or more).
+  (`floats`). Sides that mirror but for one place are not: the Home kit's own were all meant, and
+  the look cost a tree a model.
 - **In the game.** A walk made without `travel` stays on the spot: move the body at the `ground_speed`
   that `art_rig` gives, and turn it by the `turn_rate` (degrees a second to its left) of one that goes
   round a curve. With `travel=True` and `root_motion()` the root bone goes over the ground, and with

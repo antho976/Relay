@@ -182,8 +182,8 @@ fn round(x: f32) -> f32 {
 }
 
 /// The checks on one built asset. `recipe` lets a finding name the line of the part to blame.
-/// What a model's shape says of it that a picture would show: a part that floats, or two sides
-/// that nearly mirror each other but for one place. Worked out once a build, and kept with it.
+/// What a model's shape says of it that a picture would show: a part that floats clear of the
+/// rest. Worked out once a build, and kept with it.
 #[derive(Debug, Clone)]
 pub struct Look {
     pub check: &'static str,
@@ -257,31 +257,6 @@ pub fn looks(m: &relay_mesh::Mesh) -> Vec<Look> {
             if let Some((p, d)) = first {
                 let more = if count > 1 { format!(" ({count} such)") } else { String::new() };
                 out.push(Look { check: "floats", message: format!("a part floats {} cm from everything else{more}", cm(d)), fix: "move it onto what holds it, or join it to it", face: Some(boxes[p].2) });
-            }
-        }
-    }
-    // ---- two sides that nearly mirror: what keeps them from it is likely a slip.
-    if m.faces() >= 8 {
-        let tree = relay_mesh::bvh::Bvh::of(m);
-        let tol = (size * 0.003).max(0.001);
-        let every = m.vertices().div_ceil(512).max(1);
-        for k in 0..2 {
-            let mid = (lo[k] + hi[k]) / 2.;
-            let mut far: Vec<(f32, usize)> = (0..m.vertices()).step_by(every).map(|v| {
-                let mut p = m.positions[v];
-                p[k] = 2. * mid - p[k];
-                (tree.nearest(p, size * 0.1).map_or(size * 0.1, |h| h.0), v)
-            }).collect();
-            let off = far.iter().filter(|d| d.0 > tol).count();
-            let share = 1. - off as f32 / far.len().max(1) as f32;
-            if (0.97..0.995).contains(&share) {
-                far.sort_by(|a, b| b.0.total_cmp(&a.0));
-                let (d, v) = far[0];
-                if d > (size * 0.01).max(0.005) {
-                    let face = m.corner_verts.iter().position(|c| *c as usize == v).map(|c| c / 3);
-                    let at = m.positions[v].map(|x| (x * 100.).round() / 100.);
-                    out.push(Look { check: "mirror", message: format!("{:.0}% of it mirrors across {} but one place is {} cm off it, at {at:?}", share * 100., ["x", "y"][k], cm(d)), fix: "fine if meant; else match the two sides there", face });
-                }
             }
         }
     }
