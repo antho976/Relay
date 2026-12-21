@@ -19,6 +19,8 @@ pub struct Learned {
     sets: Vec<Vec<u32>>,
     /// By file: runs of lines, from 0, and the group that runs them.
     lines: BTreeMap<String, Vec<(u32, u32, u32)>>,
+    /// By file: the lines, from 0, where a function of the program starts.
+    starts: BTreeMap<String, Vec<u32>>,
 }
 
 impl Learned {
@@ -30,6 +32,8 @@ impl Learned {
         let mut holders: BTreeMap<(u32, u32), Vec<u32>> = BTreeMap::new();
         for (n, function) in program.functions.iter().enumerate() { for place in &function.lines { holders.entry(*place).or_default().push(n as u32); } }
         let mut out = Self { tests: ran.iter().map(|(name, _)| name.clone()).collect(), files, ..Self::default() };
+        for (file, line) in program.functions.iter().filter_map(|function| function.from) { out.starts.entry(program.files[file as usize].clone()).or_default().push(line - 1); }
+        for lines in out.starts.values_mut() { lines.sort_unstable(); lines.dedup(); }
         let mut known: HashMap<Vec<u32>, u32> = HashMap::new();
         for ((file, line), functions) in holders {
             let mut set: Vec<u32> = functions.iter().flat_map(|function| &by_function[*function as usize]).copied().collect();
@@ -68,7 +72,11 @@ impl Learned {
         Some(tests.into_iter().map(|test| self.tests[test as usize].as_str()).collect())
     }
 
-    pub fn holds(&self, file: &str) -> bool { self.lines.contains_key(file) }
+    /// Whether a function of the program starts at one of these lines. One that does not was
+    /// folded into its callers, and only some of what runs it may be known by its lines.
+    pub fn starts(&self, file: &str, lines: std::ops::RangeInclusive<usize>) -> bool {
+        self.starts.get(file).is_some_and(|starts| { let n = starts.partition_point(|line| (*line as usize) < *lines.start()); starts.get(n).is_some_and(|line| *line as usize <= *lines.end()) })
+    }
 
     /// The file it is kept in, under the repository's own git folder.
     pub fn place(kept: &Path, package: &str, target: &str) -> PathBuf {
@@ -77,7 +85,7 @@ impl Learned {
 
     pub fn read(path: &Path) -> Option<Self> {
         let all: Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
-        if all["v"] != 1 { return None; }
+        if all["v"] != 2 { return None; }
         let numbers = |value: &Value| -> Option<Vec<u32>> { value.as_array()?.iter().map(|n| n.as_u64().map(|n| n as u32)).collect() };
         let words = |value: &Value| -> Option<Vec<String>> { value.as_array()?.iter().map(|word| word.as_str().map(str::to_owned)).collect() };
         let out = Self {
@@ -85,6 +93,7 @@ impl Learned {
             files: all["files"].as_object()?.iter().filter_map(|(path, sha)| Some((path.clone(), sha.as_str()?.to_owned()))).collect(),
             sets: all["sets"].as_array()?.iter().map(numbers).collect::<Option<_>>()?,
             lines: all["lines"].as_object()?.iter().map(|(path, runs)| Some((path.clone(), numbers(runs)?.chunks_exact(3).map(|run| (run[0], run[0] + run[1], run[2])).collect()))).collect::<Option<_>>()?,
+            starts: all["starts"].as_object()?.iter().map(|(path, lines)| Some((path.clone(), numbers(lines)?))).collect::<Option<_>>()?,
         };
         // A file cut short, or another's: nothing in it may point past its end.
         let fits = out.sets.iter().flatten().all(|test| (*test as usize) < out.tests.len()) && out.lines.values().flatten().all(|(_, _, set)| (*set as usize) < out.sets.len());
@@ -93,7 +102,7 @@ impl Learned {
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         let all = json!({
-            "v": 1, "tests": self.tests, "files": self.files, "sets": self.sets,
+            "v": 2, "tests": self.tests, "files": self.files, "sets": self.sets, "starts": self.starts,
             "lines": self.lines.iter().map(|(path, runs)| (path.clone(), runs.iter().flat_map(|(from, to, set)| [*from, to - from, *set]).collect::<Vec<_>>().into())).collect::<serde_json::Map<String, Value>>(),
         });
         if let Some(folder) = path.parent() { std::fs::create_dir_all(folder)?; }
@@ -111,17 +120,18 @@ mod tests {
     #[test]
     fn a_line_answers_the_tests_that_run_it() {
         let lines = BTreeMap::from([("a.rs".to_owned(), vec![(3, 5, 0), (9, 9, 1), (12, 14, 0)])]);
-        let learned = Learned { tests: vec!["x".into(), "y".into()], files: BTreeMap::from([("a.rs".into(), "abc".into())]), sets: vec![vec![0], vec![1]], lines };
+        let learned = Learned { tests: vec!["x".into(), "y".into()], files: BTreeMap::from([("a.rs".into(), "abc".into())]), sets: vec![vec![0], vec![1]], lines, starts: BTreeMap::from([("a.rs".into(), vec![3])]) };
         assert_eq!(learned.runs("a.rs", 4, 0..=20), Some(vec!["x"]));
         assert_eq!(learned.runs("a.rs", 7, 0..=20), Some(vec!["x", "y"]), "between two, either may be the one");
         assert_eq!(learned.runs("a.rs", 7, 7..=20), Some(vec!["y"]), "what stands outside the function is not asked");
         assert_eq!(learned.runs("a.rs", 7, 6..=8), None);
         assert_eq!(learned.runs("b.rs", 4, 0..=20), None);
+        assert!(learned.starts("a.rs", 2..=3) && !learned.starts("a.rs", 4..=20) && !learned.starts("b.rs", 0..=9));
         let dir = tempfile::tempdir().unwrap();
         let path = Learned::place(&dir.path().join("kept"), "a", "");
         learned.save(&path).unwrap();
         assert_eq!(Learned::read(&path), Some(learned));
-        std::fs::write(&path, "{\"v\":1,\"tests\":[],\"files\":{},\"sets\":[[4]],\"lines\":{}}").unwrap();
+        std::fs::write(&path, "{\"v\":2,\"tests\":[],\"files\":{},\"sets\":[[4]],\"lines\":{},\"starts\":{}}").unwrap();
         assert_eq!(Learned::read(&path), None);
     }
 }

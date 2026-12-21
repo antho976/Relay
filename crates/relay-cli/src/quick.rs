@@ -202,23 +202,22 @@ fn rust(root: &Path, folder: &Path, files: &[String], base: &str, changed: &[Str
     }
     if picks.is_empty() { return Ok((0, Vec::new())); }
 
-    // Built first, a package at a time: cargo's words for which programs hold for every package it is given.
-    let mut by_package: BTreeMap<&str, Vec<String>> = BTreeMap::new();
-    for (package, target) in picks.keys() { by_package.entry(package).or_default().extend(which(&cargo, package, target)); }
-    for (package, which) in &by_package {
-        let (text, code) = capture(Run::new("cargo").args(["test", "--no-run", "-p", package]).args(which).current_dir(&cargo.root))?;
-        if code != 0 { println!("{}", tell(&text, code)?); return Ok((code, Vec::new())); }
+    // One cargo for all of them, and no `-p`: with it cargo works out the features of what the
+    // project builds on for those packages alone, and compiles much of it a second time. So a
+    // program of the same kind in another package may be built too; its tests do not run.
+    let mut which: BTreeSet<Vec<String>> = BTreeSet::new();
+    for (package, target) in picks.keys() {
+        which.insert(match target {
+            Target::Unit if cargo.bins.contains(package) => vec!["--bins".into()],
+            Target::Unit => vec!["--lib".into()],
+            Target::Test(name) => vec!["--test".into(), name.clone()],
+        });
     }
-    let plan = Plan::write(root, &store, &picks)?;
-    let mut text = String::new();
-    let mut code = 0;
-    for (package, which) in &by_package {
-        let mut run = Run::new("cargo");
-        run.args(["test", "--no-fail-fast", "-p", package]).args(which).arg("--config").arg(runner(&cargo.root)?).env(PLAN, plan.folder.join("plan.json")).current_dir(&cargo.root);
-        let (said, ended) = capture(&mut run)?;
-        text.push_str(&said);
-        code = code.max(ended);
-    }
+    let others: Vec<String> = cargo.packages.iter().flat_map(|package| package.tests.iter().map(|(test, _)| format!("{}~{}", package.name, test.replace('-', "_")))).collect();
+    let plan = Plan::write(root, &store, &picks, &others)?;
+    let mut run = Run::new("cargo");
+    run.args(["test", "--no-fail-fast"]).args(which.iter().flatten()).arg("--config").arg(runner(&cargo.root)?).env(PLAN, plan.folder.join("plan.json")).current_dir(&cargo.root);
+    let (text, code) = capture(&mut run)?;
     println!("{}", tell(&text, code)?);
     Ok((code, plan.failed()))
 }
@@ -236,27 +235,19 @@ fn label((package, target): &(String, Target)) -> String {
     match target { Target::Unit => package.clone(), Target::Test(name) => format!("{package} --test {name}") }
 }
 
-fn which(cargo: &Cargo, package: &str, target: &Target) -> Vec<String> {
-    match target {
-        Target::Unit if cargo.bins.contains(package) => vec!["--bins".into()],
-        Target::Unit => vec!["--lib".into()],
-        Target::Test(name) => vec!["--test".into(), name.clone()],
-    }
-}
-
 /// What each test program cargo starts is to do, and what each answered.
 struct Plan {
     folder: PathBuf,
 }
 
 impl Plan {
-    fn write(root: &Path, store: &Path, picks: &Picks) -> Result<Self> {
+    fn write(root: &Path, store: &Path, picks: &Picks, others: &[String]) -> Result<Self> {
         let folder = std::env::temp_dir().join(format!("relay-test-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&folder).with_context(|| format!("making {}", folder.display()))?;
         let picks: serde_json::Map<String, Value> = picks.iter().map(|((package, target), pick)| (format!("{package}~{}", target_name(target).replace('-', "_")), json!({
             "package": package, "target": target_name(target), "tests": match pick { Pick::All(_) => Value::Null, Pick::Some(names) => json!(names) },
         }))).collect();
-        std::fs::write(folder.join("plan.json"), json!({"root": root, "store": store, "picks": picks}).to_string())?;
+        std::fs::write(folder.join("plan.json"), json!({"root": root, "store": store, "picks": picks, "others": others}).to_string())?;
         Ok(Self { folder })
     }
 
@@ -289,8 +280,9 @@ pub fn program(args: &[String]) -> Result<u8> {
     let package = std::env::var("CARGO_PKG_NAME").unwrap_or_default();
     let (key, pick) = match (&all["picks"][format!("{package}~{name}")], &all["picks"][format!("{package}~")]) {
         (pick, _) if pick.is_object() => (format!("{package}~{name}"), pick),
-        (_, pick) if pick.is_object() => (format!("{package}~"), pick),
-        _ => return as_it_is(),
+        (_, pick) if pick.is_object() && !all["others"].as_array().is_some_and(|others| others.contains(&json!(format!("{package}~{name}")))) => (format!("{package}~"), pick),
+        // Built beside a program that was asked for, and not asked for itself.
+        _ => return Ok(0),
     };
     let run = || { let mut run = Run::new(path); for name in relay_core::check::GIT_LOCAL_ENV { run.env_remove(name); } run.env_remove(PLAN); run };
     let list = |more: &[&str]| -> Option<BTreeSet<String>> {

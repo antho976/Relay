@@ -15,6 +15,9 @@ pub struct Function {
     pub at: u64,
     /// `(file, line)`, from 1 as a compiler counts; the file by its place in [`Program::files`].
     pub lines: Vec<(u32, u32)>,
+    /// The place it starts at in the source, where that is the project's own: a function folded
+    /// into every caller starts nowhere.
+    pub from: Option<(u32, u32)>,
 }
 
 pub struct Program {
@@ -90,15 +93,17 @@ impl Program {
         let mut files: Vec<String> = Vec::new();
         // By function: its lines.
         let mut lines: BTreeMap<usize, Vec<(u32, u32)>> = BTreeMap::new();
+        let mut from: BTreeMap<usize, (u32, u32)> = BTreeMap::new();
         project_lines(&elf, root, &mut files, |at, file, line| {
             let n = starts.partition_point(|(start, _)| *start <= at);
             if n == 0 || at >= starts[n - 1].0 + starts[n - 1].1 { return; }
             lines.entry(n - 1).or_default().push((file, line));
+            if at == starts[n - 1].0 { from.entry(n - 1).or_insert((file, line)); }
         })?;
         let functions: Vec<Function> = lines.into_iter().map(|(n, mut lines)| {
             lines.sort_unstable();
             lines.dedup();
-            Function { at: starts[n].0, lines }
+            Function { at: starts[n].0, lines, from: from.get(&n).copied() }
         }).collect();
         if functions.is_empty() { return None; }
 
