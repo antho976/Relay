@@ -1,6 +1,6 @@
 # Fixes 2026-12-21: undo points
 
-`undo.*` (D191), new. Cloud machine: 4 cores of an Intel Xeon at 2.30 GHz, 16 GB, Ubuntu 24.04, ext4
+`undo.*` (D197), new. Cloud machine: 4 cores of an Intel Xeon at 2.30 GHz, 16 GB, Ubuntu 24.04, ext4
 (no shared blocks, so every kept file is a whole copy: the worst case), rustc 1.99.0, dev profile,
 `main` at e8b2bbbe against this branch, two runs each, taken in turn.
 

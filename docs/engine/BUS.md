@@ -1718,7 +1718,7 @@ in the folder by hand. Event: `shared.changed` (`{ project_id, name }`).
 
 ### 10.25 undo
 
-Going back to a checkout's files as they were before a turn (D191). A point is kept of every turn that
+Going back to a checkout's files as they were before a turn (D197). A point is kept of every turn that
 changed files, with nobody asking: what differed from the commit is looked at beside the turn when its
 prompt arrives and again when it ends, and the first tool of a turn waits for the first look (3 s at most).
 

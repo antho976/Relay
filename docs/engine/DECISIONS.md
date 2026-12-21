@@ -1262,7 +1262,7 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   editor an agent opened can lose unsaved work, so that stays the person's choice: the agent is asked to save
   and close it. The ceiling is set only once the memory is out: setting it first would have the person's own
   service manager do the pushing, as their game starts.
-- **D191 Undo points are what the files were, and going back takes out one session's part.** A snapshot put
+- **D197 Undo points are what the files were, and going back takes out one session's part.** A snapshot put
   back whole is what loses work: the person's edit since, another session's, a commit taken in from the
   shared branch. So a point holds both ends of a turn, and going back is a merge of its reverse, which stops
   at a file where the two meet. Not git stashes or hidden commits: they write into the repository's objects,
