@@ -1,6 +1,6 @@
 # Fixes 2026-12-21: turns that follow the editor, late builds, memory for the game
 
-Findings 6 to 8 of the v5 engine report (D190). Cloud machine: 4 cores of an Intel Xeon at 2.30 GHz,
+Findings 6 to 8 of the v5 engine report (D196). Cloud machine: 4 cores of an Intel Xeon at 2.30 GHz,
 16 GB, Ubuntu 24.04, rustc 1.99.0, dev profile, `main` at e8b2bbbe against this branch, runs taken
 in turn.
 
