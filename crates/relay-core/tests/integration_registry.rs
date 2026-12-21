@@ -329,3 +329,20 @@ fn a_taken_integration_branch_is_neither_reused_nor_removed() {
     let kept = Command::new("git").arg("-C").arg(&f.repo).args(["rev-parse", "--verify", "--quiet", "refs/heads/relay/integration-1"]).status().unwrap();
     assert!(kept.success(), "the other instance's branch was deleted");
 }
+
+#[test]
+fn branches_are_tried_together_on_the_base_as_last_fetched() {
+    let f = fixture();
+    let e = &f.engine;
+    branch(&f.repo, "a", "a.txt", "a\n");
+    branch(&f.repo, "b", "b.txt", "b\n");
+    // Someone's work landed and was fetched; the local `main` stays where it was, as Relay leaves it.
+    branch(&f.repo, "landed", "landed.txt", "landed\n");
+    git(&f.repo, &["update-ref", "refs/remotes/origin/main", "landed"]);
+    git(&f.repo, &["branch", "-q", "-D", "landed"]);
+    let queued = ok(e, "integration.request", json!({"project_id": 1, "branches": ["a", "b"], "build": false}));
+    let done = settle(e, queued["id"].as_i64().unwrap());
+    assert_eq!(done["state"], "passed", "{done}");
+    let tried = PathBuf::from(done["worktree"].as_str().unwrap());
+    assert!(tried.join("landed.txt").is_file(), "tried on an old base: {done}");
+}
