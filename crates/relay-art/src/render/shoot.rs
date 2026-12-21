@@ -96,7 +96,7 @@ fn seen_as(l: f32) -> f32 {
 }
 
 /// A place in a pixel and a little over its edge, most often near its middle.
-fn tent(u: f32) -> f32 {
+pub fn tent(u: f32) -> f32 {
     if u < 0.5 { (2. * u).sqrt() - 1. } else { 1. - (2. - 2. * u).sqrt() }
 }
 

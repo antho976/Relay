@@ -313,6 +313,72 @@ fn a_sheet_says_where_each_picture_is() {
     assert!(g(20, 20) > 200 && g(20 + 9, 20) < 5);
 }
 
+/// A picture's channels and bytes.
+fn open(b: &[u8]) -> (usize, usize, Vec<u8>) {
+    let mut r = png::Decoder::new(std::io::Cursor::new(b)).read_info().unwrap();
+    let mut b = vec![0; r.output_buffer_size().unwrap()];
+    let i = r.next_frame(&mut b).unwrap();
+    (i.width as usize, i.color_type.samples(), b)
+}
+
+#[test]
+fn a_sprite_brings_the_way_it_faces_and_how_near_it_is() {
+    let t = Tree::new("relief", RECIPE);
+    let s = Service::new(Default::default());
+    let v = t.call(&s, json!({"name": "Round", "relief": true, "out": "art/r.png", "mats": {}}));
+    assert_eq!(v["ok"], true, "{v}");
+    let (w, _, light) = open(&t.read(&v["path"]));
+    let (wn, n, normal) = open(&t.read(&v["normal"]));
+    let (wd, m, depth) = open(&t.read(&v["depth"]));
+    assert_eq!((w, wn, wd, n, m), (82, 82, 82, 4, 2));
+    // From above, both tops face the camera, and the red one is the nearer.
+    let at = |x: usize, y: usize| y * 82 + x;
+    let top = &normal[at(18, 20) * 4..][..4];
+    assert!(top[0].abs_diff(128) < 3 && top[1].abs_diff(128) < 3 && top[2] > 252 && top[3] == 255, "{top:?}");
+    let (gold, red) = (depth[at(18, 20) * 2], depth[at(20 + 8, 20) * 2]);
+    assert!(red > 250 && gold.abs_diff((0.1 / 0.12 * 255.) as u8) < 4, "{gold} {red}");
+    assert_eq!((normal[at(2, 2) * 4 + 3], depth[at(2, 2) * 2 + 1]), (0, 0), "nothing there");
+    // As much of it is there as of the picture (whose light has edges of its own luck).
+    assert!((0..82 * 82).all(|i| light[i * 4 + 3].abs_diff(normal[i * 4 + 3]) < 90));
+
+    // From the front and a little to a side: what faces right is red, what faces up is green, or down for Unreal.
+    let ask = |green: Value| t.call(&s, json!({"of": "SM_Cup", "camera": {"turn": 0, "tilt": 45, "flat": true}, "size": 64, "sizes": [32], "samples": 4, "light": "soft", "relief": green, "bits": 16}));
+    let v = ask(json!(true));
+    assert_eq!(v["sizes"].as_array().unwrap().len(), 3, "{v}");
+    let up = open(&t.read(&v["normal"])).2;
+    let v = ask(json!("unreal"));
+    let down = open(&t.read(&v["normal"])).2;
+    let px = |b: &[u8], k: usize| -> Vec<f32> { b.chunks(8).filter(|p| p[6] == 255).map(|p| u16::from_be_bytes([p[k * 2], p[k * 2 + 1]]) as f32 / 65535. * 2. - 1.).collect() };
+    let (g, z) = (px(&up, 1), px(&up, 2));
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    let share = |f: &dyn Fn(f32) -> bool| g.iter().zip(&z).filter(|(g, z)| f(**g) && (**z - half).abs() < 0.03).count() as f32 / g.len() as f32;
+    assert!(share(&|g| (g - half).abs() < 0.03) > 0.2 && share(&|g| (g + half).abs() < 0.03) > 0.2, "its top and its front");
+    assert!(g.iter().zip(px(&down, 1)).all(|(a, b)| (a + b).abs() < 1e-3));
+    assert!(t.call(&s, json!({"of": "SM_Cup", "relief": "up"}))["error"]["message"].as_str().unwrap().contains("green"));
+}
+
+#[test]
+fn a_tile_of_the_recipe_is_what_a_thing_is_made_of() {
+    let t = Tree::new("tile", &format!("{RECIPE}\ntex.tile('T_Bumps', [tex.layer(color='#2040c0', rough=.4, height=tex.noise('cells', .02) * .006)], size=128, metres=.1)"));
+    let s = Service::new(Default::default());
+    let ask = |mat: Value| {
+        let v = t.call(&s, json!({"of": "SM_Cup", "camera": {"tilt": 90, "flat": true}, "size": 48, "samples": 8, "light": "soft", "relief": true, "mats": {"Gold": mat}}));
+        assert_eq!(v["ok"], true, "{v}");
+        let (_, _, c) = open(&t.read(&v["path"]));
+        let (_, _, n) = open(&t.read(&v["normal"]));
+        let i = (0..48 * 48).filter(|i| c[i * 4 + 3] == 255 && i % 48 < 24).collect::<Vec<_>>();
+        let mean = |k: usize| i.iter().map(|i| c[i * 4 + k] as f32).sum::<f32>() / i.len() as f32;
+        ([mean(0), mean(2)], i.iter().filter(|i| n[**i * 4 + 2] < 250).count() as f32 / i.len() as f32)
+    };
+    let (_, flat) = ask(json!({"color": "#808080"}));
+    let ([r, b], rough) = ask(json!({"tile": "T_Bumps"}));
+    assert!(b > r * 1.5 && rough > flat * 2., "blue and bumpy: {r} {b}, {rough} against {flat}");
+    let ([r, b], rough) = ask(json!({"tile": "T_Bumps", "color": "#c02020"}));
+    assert!(r > b * 1.5 && rough > flat * 2., "a colour of its own on the same bumps: {r} {b}, {rough}");
+    let v = t.call(&s, json!({"of": "SM_Cup", "mats": {"Gold": {"tile": "T_Bump"}}}));
+    assert!(v["error"]["message"].as_str().unwrap().contains("did you mean \"T_Bumps\""), "{v}");
+}
+
 #[test]
 fn what_cannot_be_drawn_says_what_can() {
     let t = Tree::new("wrong", RECIPE);

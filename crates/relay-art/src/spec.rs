@@ -253,9 +253,10 @@ of        "SM_X", a figure, a file, or a list of them or of {"of","at","rot","sc
           Left out: all that put(..) placed, or the only asset. seen=False: lights and shadows but no picture of it.
 mats      {"MatName" | "*": what}. what: "#hex", a stuff by name ("Gold", "FrostedGlass", "RedPlastic", "Walnut"), or
           {like, color, rough, metal, coat, coat_rough, glass, ior, depth, thin, emit, power, soft, shine, alpha, wear, dirt,
-          color_map, normal_map, orm_map, emit_map, uvscale}. Not said: read from the file, or guessed from the name (notes say so).
+          color_map, normal_map, orm_map, emit_map, tile, uvscale}. Not said: read from the file, or guessed from the name (notes say so).
           Glass: {"glass":1,"color":"#dff5ee","depth":.6} has that colour through .6 m of it; "thin":True is a pane with no
-          thickness. A hollow in glass is a body inside with {"glass":1,"ior":1}. soft: metres light goes under skin, wax, jade.
+          thickness. tile="T_Stone": a tex.tile of this recipe, colour, bumps and roughness, at its own size; a color, like or
+          rough said beside it keeps only the bumps under those. Floors take it too. A hollow in glass is a body inside with {"glass":1,"ior":1}. soft: metres light goes under skin, wax, jade.
 light     studio (default: dark round it, clean shines) product (white, soft) icon day sunset night soft none,
           or {preset, power, turn}. A set stands round the camera and grows with the subject.
 lights    up to 16, watts as in Blender: {"area":at,"to":at,"size":m|[w,h],"round":False,"power":W,"color":c}
@@ -271,6 +272,8 @@ tone      neutral (colours as given) | agx (film) | aces | plain (Blender's Stan
 sheet     {"turns": 8 | [degrees], "frames": 8, "clip": "Walk", "cols", "gap"}: a grid, a row a turn, all at one scale, with a
           .json of each frame's x, y, turn, time and the pivot. size is one cell's. Turntable: {"turns": 24}, one row with "cols": 24.
 glow      True: what gives light also alone, beside the picture, to add on top in the game.
+relief    True (green up: Godot, Unity) | "unreal": <name>.normal.png and .depth.png (white near) too, the subject's, for a 2D game's
+          lights. With sheet and sizes as well. depth_span in the answer: metres from the camera to its nearest and farthest.
 Slower and cleaner: noise=.02 (default .04), samples=1024 (256), seconds=60 (120 at most unless said). denoise=False leaves grain.
 caustics=True: light gathered by glass, slow. depth=32: surfaces a path meets. exact=True: no light shared between pixels, 1 to 3 times slower, to check against.
 

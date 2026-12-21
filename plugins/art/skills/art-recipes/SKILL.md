@@ -59,6 +59,7 @@ a model. Read `art_spec("render")` once for the options.
 - Sprites: `sheet={"turns": 8, "frames": 8, "clip": "Walk"}` gives one PNG and a JSON of every frame.
   `camera={"tilt": 90, "flat": True, "across": 2}` for top-down games; `glow=True` for a layer to add on top.
 - Keep the `render(..)` in the recipe, so the picture can be made again when the model changes.
+- A sprite that 2D lights fall on: `relief=True` (its normal and depth sheets) with `light="soft"`.
 
 ## Cloth
 

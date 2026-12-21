@@ -204,6 +204,12 @@ impl Scene {
         })
     }
 
+    /// The first of the subject's surfaces a camera's ray meets, clear or not: the way it faces, and how far off.
+    pub fn front(&self, o: V3, d: V3, r: &mut Sampler) -> Option<(V3, f32)> {
+        let m = self.hit(o, d, true, r).filter(|m| self.faces[m.tri as usize].subject)?;
+        Some((self.point(d, &m, &Inside::default(), 0.).ns, m.t))
+    }
+
     /// What of a light gets from `o` along `d`, and whether glass was on the way.
     fn open(&self, o: V3, d: V3, far: f32, caustics: bool) -> (V3, bool) {
         if let Some(c) = self.catch {

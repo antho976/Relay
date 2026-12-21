@@ -9,6 +9,7 @@ pub mod eye;
 pub mod light;
 pub mod material;
 pub mod pool;
+pub mod relief;
 pub mod sample;
 pub mod scene;
 pub mod shoot;

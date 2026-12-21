@@ -250,13 +250,19 @@ numbers whether to look again. A picture whose ask, models and textures have not
 - **Clear backgrounds** have real alpha, through glass too. A PNG has one alpha for all three
   colours, so coloured glass keeps its tint as a thin layer of colour. `floor="shadow"` keeps only
   the shadow, faded out before the edge of the picture.
+- **Sprites a game can light** (`relief=True`): `<name>.normal.png` holds the way each pixel faces the camera and
+  `<name>.depth.png` how near it is, in the same cells and with the same edges as the picture. Both are looked up at the first
+  surface, bumps included, so they have no noise; they cost half a second at 1024 px, mostly for writing the files.
+  Draw such a sprite with `light="soft"`, or the light in it and the game's will not agree. Glass counts as a surface.
+- **Bumps by code:** a material, or the floor, may be a `tex.tile` of the recipe (`{"tile": "T_Hammered", "like": "Gold"}`),
+  laid by the model's UVs (metres on all shapes but `uv="wrap"` ones).
 - **Same ask, same bytes,** on any number of threads, unless the clock stopped it (`stopped_by: time`).
 
 Time and memory (release build, 16 threads, other work running) are in `docs/perf/ART-RENDERS-2026-12-21.md`:
 a 512 px icon in a second or two, a 1080p studio picture in 5 to 7 s, glass in a white room at 1080p in 13 to 15 s,
 all under 270 MB. A large picture is drawn and cleaned in bands, so its size costs little memory.
 
-Not done: `.exr` skies (`.hdr` is read), procedural bumps and noise (use `normal_map`), hair, fog,
+Not done: `.exr` skies (`.hdr` is read), hair, fog,
 motion blur, displacement, lamps seen through `caustics=False` glass as bright patterns, and an
 alpha of its own for each colour.
 
