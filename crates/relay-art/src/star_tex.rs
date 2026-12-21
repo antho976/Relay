@@ -268,6 +268,15 @@ fn green(b: &Bound) -> anyhow::Result<Green> {
     }
 }
 
+/// Where the pictures go, of the ways a call has.
+fn out(b: &Bound, usual: &str, ways: &[(&str, Out, &str)]) -> anyhow::Result<Out> {
+    let o = b.string("out", usual)?;
+    match ways.iter().find(|w| w.0 == o) {
+        Some(w) => Ok(w.1),
+        None => anyhow::bail!("{} is {}, not {o:?}", b.what("out"), ways.iter().map(|w| format!("{:?} ({})", w.0, w.2)).collect::<Vec<_>>().join(", ")),
+    }
+}
+
 fn size(b: &Bound, default: u32) -> anyhow::Result<u32> {
     let n = b.uint("size", default, 64)?;
     if !n.is_power_of_two() {
@@ -537,10 +546,10 @@ pub fn tex(builder: &mut GlobalsBuilder) {
 
     /// A picture that repeats, `metres` a side, written as `<name>_BC.png`, `_N.png` and `_ORM.png`.
     fn tile<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<NoneType> {
-        let b = bind("tile", &["name", "mat", "size", "metres", "green"], 2, &args.items, &kwargs)?;
+        let b = bind("tile", &["name", "mat", "size", "metres", "green", "out"], 2, &args.items, &kwargs)?;
         let heap = eval.heap();
         let s = store(eval)?;
-        let t = Tile { name: b.string("name", "")?, size: size(&b, 1024)?, metres: above(b.f64("metres", 1.)?, "tile() `metres`")?, layers: layers(b.get("mat").expect("required"), heap, "tile() `mat`")?, green: green(&b)?, span: here(eval, &s.file) };
+        let t = Tile { name: b.string("name", "")?, size: size(&b, 1024)?, metres: above(b.f64("metres", 1.)?, "tile() `metres`")?, layers: layers(b.get("mat").expect("required"), heap, "tile() `mat`")?, green: green(&b)?, out: out(&b, "png", &[("png", Out::Png, "pictures"), ("png16", Out::Png16, "with normals in 16 bits"), ("dds", Out::Dds, "packed for the graphics card")])?, span: here(eval, &s.file) };
         let mut r = s.recipe.borrow_mut();
         if t.name.is_empty() || !t.name.chars().all(|c| c.is_alphanumeric() || "_-".contains(c)) {
             anyhow::bail!("tile() `name` becomes file names: letters, digits, _ and -, not {:?}", t.name);
@@ -615,12 +624,7 @@ pub(crate) fn texture_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut 
             o => anyhow::bail!("texture() `uv` is \"auto\" or \"keep\", not {o:?}"),
         },
         green: green(&b)?,
-        out: match b.string("out", "glb")?.as_str() {
-            "glb" => Out::Glb,
-            "png" => Out::Png,
-            "both" => Out::Both,
-            o => anyhow::bail!("texture() `out` is \"glb\" (in the file), \"png\" (beside it) or \"both\", not {o:?}"),
-        },
+        out: out(&b, "glb", &[("glb", Out::Glb, "in the file"), ("png", Out::Png, "beside it"), ("both", Out::Both, "in it and beside it"), ("png16", Out::Png16, "beside it, normals in 16 bits"), ("dds", Out::Dds, "beside it, packed for the graphics card")])?,
         lightmap: b.bool("lightmap", false)?,
         mats,
         span,

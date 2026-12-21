@@ -81,7 +81,7 @@ impl Reader<'_> {
             }));
         };
         self.seen.borrow_mut().update(&o.built.key);
-        let beside = o.built.finished.maps.as_ref().filter(|m| m.out == Out::Png);
+        let beside = o.built.finished.maps.as_ref().filter(|m| !m.out.within());
         let whole = beside.map(|m| crate::gltf::write_glb(&Finished { maps: Some(within(m)), ..o.built.finished.clone() }));
         Ok(Arc::new(Figure::read(whole.as_ref().unwrap_or(&o.built.glb), name).map_err(fail)?))
     }

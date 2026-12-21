@@ -4,6 +4,7 @@
 //! and metal. No Blender and no painting program.
 
 pub mod bake;
+pub mod bc;
 pub mod check;
 pub mod field;
 pub mod mats;
@@ -78,7 +79,27 @@ pub enum Green {
 pub enum Out {
     Glb,
     Png,
+    /// Beside it, the normal map in 16 bits a channel.
+    Png16,
     Both,
+    /// Beside it, packed as a graphics card holds them, with their smaller copies ([`bc`]).
+    Dds,
+}
+
+impl Out {
+    /// In the model's own file.
+    pub fn within(self) -> bool {
+        matches!(self, Out::Glb | Out::Both)
+    }
+
+    /// Whether the normal map is made in 16 bits: packed, it holds more than eight.
+    fn deep(self) -> bool {
+        matches!(self, Out::Png16 | Out::Dds)
+    }
+
+    fn png(&self) -> bool {
+        *self == Out::Png
+    }
 }
 
 /// `a.texture(...)`.
@@ -125,6 +146,8 @@ pub struct Tile {
     pub metres: f64,
     pub layers: Vec<Layer>,
     pub green: Green,
+    #[serde(skip_serializing_if = "Out::png")]
+    pub out: Out,
     #[serde(skip)]
     pub span: Span,
 }
@@ -176,15 +199,25 @@ impl Maps {
     }
 
     /// The files to write beside a model: their names' ends and bytes, green turned as asked.
-    pub fn beside(&self) -> Vec<(&'static str, Arc<Vec<u8>>)> {
-        self.files.iter().filter_map(|(k, b)| Some(match k {
-            Kind::Color => ("BC", b.clone()),
-            Kind::Normal if self.green == Green::Unreal => ("N", Arc::new(paint::green_down(b))),
-            Kind::Normal => ("N", b.clone()),
-            Kind::Orm => ("ORM", b.clone()),
-            Kind::Glow => ("E", b.clone()),
-            Kind::Height | Kind::Edge => return None,
-        })).collect()
+    pub fn beside(&self) -> Vec<(String, Arc<Vec<u8>>)> {
+        let down = self.green == Green::Unreal;
+        self.files.iter().filter_map(|(k, b)| {
+            let (end, of) = match k {
+                Kind::Color => ("BC", bc::Of::Color),
+                Kind::Normal => ("N", bc::Of::Normal),
+                Kind::Orm => ("ORM", bc::Of::Data),
+                Kind::Glow => ("E", bc::Of::Color),
+                Kind::Height | Kind::Edge => return None,
+            };
+            if self.out == Out::Dds {
+                let mut px = paint::fine_pixels(b);
+                if *k == Kind::Normal && down {
+                    px.iter_mut().for_each(|p| p[1] = 255. - p[1]);
+                }
+                return Some((format!("{end}.dds"), Arc::new(bc::dds(px, self.size as usize, of))));
+            }
+            Some((format!("{end}.png"), if *k == Kind::Normal && down { Arc::new(paint::green_down(b)) } else { b.clone() }))
+        }).collect()
     }
 }
 
@@ -308,7 +341,7 @@ impl Maps {
     pub(crate) fn put(&self, buf: &mut crate::gltf::Buf, at: usize) -> (Value, Vec<Value>) {
         let mut mat = crate::gltf::plain_material(&self.material);
         let mut images = Vec::new();
-        if self.out == Out::Png {
+        if !self.out.within() {
             return (mat, images);
         }
         let mut image = |k: Kind, end: &str| -> Option<Value> {
@@ -470,6 +503,7 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
         over: t.over.iter().collect(),
         shade: Some(shade),
         tile: None,
+        deep: t.out.deep(),
     };
     let done = paint::paint(&ask, probes);
     *baked.probes.lock().unwrap_or_else(|e| e.into_inner()) = done.probes;
@@ -519,9 +553,9 @@ pub fn tile(t: &Tile) -> Maps {
     let (faces, _) = bake::raster(&layout, t.size as usize, 0);
     let model = bake::Model::new(&mesh, &layout, &tangent);
     let layers: Vec<Layer> = t.layers.iter().map(paint::flat_layer).collect();
-    let ask = paint::Ask { model: &model, high: None, faces: &faces, hits: &[], side: t.size as usize, margin: 0, layers: vec![Some(layers.iter().collect())], over: Vec::new(), shade: None, tile: Some(m) };
+    let ask = paint::Ask { model: &model, high: None, faces: &faces, hits: &[], side: t.size as usize, margin: 0, layers: vec![Some(layers.iter().collect())], over: Vec::new(), shade: None, tile: Some(m), deep: t.out.deep() };
     let done = paint::paint(&ask, Vec::new());
     let maps = done.files.iter().filter(|f| matches!(f.0, Kind::Color | Kind::Normal | Kind::Orm | Kind::Glow)).count();
     let said = Said { size: t.size, pieces: 1, coverage: 1., stretch: 1., worst_stretch: 1., px_per_m: (t.size as f32 / m).round(), mean: round(done.mean, 1e3), dark: round(done.dark, 1e3), light: round(done.light, 1e3), memory_mb: memory(t.size, maps), paint_ms: ms(at), notes: done.notes, ..Default::default() };
-    Maps { size: t.size, material: t.name.clone(), green: t.green, out: Out::Png, files: done.files, said, others: Vec::new() }
+    Maps { size: t.size, material: t.name.clone(), green: t.green, out: t.out, files: done.files, said, others: Vec::new() }
 }

@@ -545,7 +545,7 @@ impl Service {
         for (stem, m) in &pictures {
             let mut all = Vec::new();
             for (end, bytes) in m.beside() {
-                let name = format!("{stem}_{end}.png");
+                let name = format!("{stem}_{end}");
                 let tmp = target.join(format!(".{name}.tmp"));
                 std::fs::write(&tmp, &*bytes).map_err(|e| fail(format!("{}: {e}", tmp.display())))?;
                 staged.push((tmp, target.join(&name)));

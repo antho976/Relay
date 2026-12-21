@@ -249,6 +249,40 @@ fn the_calls_show_and_write_pictures() {
 }
 
 #[test]
+fn pictures_are_packed_for_the_card_when_asked() {
+    let with = |out: &str| format!("{}\ntex.tile('T_Rock', 'stone', size=64, out='{out}')", PAINTED.replace("COLOR", "#8a6040").replace("'both'", &format!("'{out}'")));
+    let mut normals = Vec::new();
+    for (out, end) in [("dds", "dds"), ("png16", "png")] {
+        let d = root(out, &with(out));
+        let s = Service::new(Engine::default());
+        let v = ask(&s, &d, json!({"op": "export", "dir": "out"}));
+        assert_eq!(v["ok"], true, "{v}");
+        let read = |f: &str| std::fs::read(d.join(format!("out/{f}.{end}"))).unwrap_or_else(|_| panic!("{f}.{end}: {v}"));
+        for (f, side, format) in [("T_T_BC", 128u32, 99u32), ("T_T_N", 128, 83), ("T_T_ORM", 128, 98), ("T_Rock_BC", 64, 99), ("T_Rock_N", 64, 83)] {
+            let b = read(f);
+            if out == "dds" {
+                let word = |i: usize| u32::from_le_bytes(b[i * 4..][..4].try_into().unwrap());
+                assert_eq!((&b[..4], word(3), word(7), word(32)), (&b"DDS "[..], side, side.ilog2() + 1, format), "{f}");
+            } else {
+                assert_eq!(b[24], if f.ends_with("_N") { 16 } else { 8 }, "{f}: bits a channel");
+            }
+        }
+        // None of them in the model's own file.
+        assert!(std::fs::metadata(d.join("out/SM_T.glb")).unwrap().len() < 100_000);
+        if out == "png16" {
+            normals = pixels(&read("T_T_N")).unwrap().1;
+        }
+        // To look at, they are there all the same.
+        let v = ask(&s, &d, json!({"op": "view", "asset": "SM_T", "overlay": "maps", "size": 128}));
+        assert_eq!(v["ok"], true, "{v}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+    // In 16 bits it is the same normal map as in 8, green down too.
+    let eight = built(&PAINTED.replace("COLOR", "#8a6040")).finished.maps.as_ref().unwrap().get(Kind::Normal).map(|b| pixels(b).unwrap().1).unwrap();
+    assert!(normals.iter().zip(&eight).all(|(a, b)| a[0].abs_diff(b[0]) < 2 && a[1].abs_diff(255 - b[1]) < 2 && a[2].abs_diff(b[2]) < 2));
+}
+
+#[test]
 fn a_figure_is_painted_and_keeps_its_bones() {
     let d = root("figure", "f = Figure('SK_T')\nf.skeleton('biped')\nf.cap('pelvis', 'spine_03', .12, mat='Shirt')\nf.cap('neck_01', 'head', .07, mat='Skin')\nf.grow(tris=600)\nf.texture(mats={'Shirt': 'cloth', 'Skin': 'skin'}, size=128, light=True)\nf.done(lods=[.5])");
     let s = Service::new(Engine::default());

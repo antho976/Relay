@@ -431,7 +431,7 @@ pub fn write_with(f: &Figure, skinned: bool) -> Vec<u8> {
             }
             let mut attrs = attrs.clone();
             // As in an asset: the vertex colour would be multiplied into the picture.
-            if f.maps.as_ref().zip(f.mats.get(s as usize)).and_then(|(x, m)| x.of(m)).is_some_and(|x| x.out != crate::tex::Out::Png) {
+            if f.maps.as_ref().zip(f.mats.get(s as usize)).and_then(|(x, m)| x.of(m)).is_some_and(|x| x.out.within()) {
                 attrs.as_object_mut().map(|a| a.remove("COLOR_0"));
             }
             let mut p = json!({"attributes": attrs, "indices": buf.indices(&idx, verts.len()), "material": s});

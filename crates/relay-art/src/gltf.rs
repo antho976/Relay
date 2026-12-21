@@ -175,7 +175,7 @@ fn write(f: &Finished, preview: Option<Overlay>) -> Vec<u8> {
     let ca = buf.colors(&col);
     let extra = [("TANGENT", tangents.map(|_| buf.floats(&tan, "VEC4", false))), ("TEXCOORD_1", second.map(|_| buf.floats(&tex2, "VEC2", false)))];
     // glTF multiplies a picture by the vertex colour, and ours holds wear and dirt: not on what is painted.
-    let bare = |s: u32| maps.zip(f.mats.get(s as usize)).and_then(|(x, m)| x.of(m)).is_some_and(|x| x.out != crate::tex::Out::Png);
+    let bare = |s: u32| maps.zip(f.mats.get(s as usize)).and_then(|(x, m)| x.of(m)).is_some_and(|x| x.out.within());
     let slots = f.mats.len().max(1);
     let mut primitives = Vec::new();
     for s in 0..slots as u32 {

@@ -156,6 +156,27 @@ What happens, in order (`tex/mod.rs`, `apply`):
    The pictures in the `.glb` have green up, as glTF says and both engines expect of it. The PNGs beside it have green
    down for Unreal unless `green="godot"`. In Unreal: BC sRGB on, N as normal map, ORM sRGB off.
 
+**Pictures packed for the card.** `out="dds"` (also in `tex.tile`) writes `T_<Asset>_BC.dds`, `_N.dds`, `_ORM.dds` beside
+the model and none in it, when `art_export` runs: colour, ORM and glow in BC7, normals in BC5 (red and green; the shader finds blue,
+as Godot's and Unreal's normal maps do), with every smaller copy down to one pixel, colour averaged as light and normals made whole again.
+The packer is our own (`bc.rs`, no other crate; ways 1, 3, 5 and 6 of BC7). Godot 4.7 loads the files directly, with no import step, and
+shows them as they are (BPTC and RGTC, 11 levels at 2K; checked headless). Against the PNGs, measured by Godot itself:
+
+| 2K set of a crate (wood, rusty iron, gold) | Colour | ORM | Normal (red, green) |
+| --- | --- | --- | --- |
+| Our `.dds` | 52.7 dB | 52.6 dB | 54.7 dB |
+| Godot's import, "high quality" (BC7) | 49.8 dB | 47.9 dB | 53.6 dB (BC7) |
+| Godot's import, as it comes (BC1, half the size; BC5) | 34.8 dB | 32.1 dB | 47.4 dB |
+
+Packing takes 0.2 s a 2K picture (16 threads, load 10; nine pictures of 29 million pixels: 1.7 s and 25 s of processor time). Use it for Godot
+on a desktop or an engine of your own. Phones do not read these formats, and Godot does not convert a `.dds` for them: ship PNGs there. **For Unreal
+keep PNGs:** its texture asset is packed again for each platform from what it was given, so a packed source only loses twice; this was not tried,
+as there is no Unreal here. There is no KTX2, as a second file of the same blocks would add nothing that Godot does not take from the `.dds`.
+
+`out="png16"` writes the normal map with 16 bits a channel. Eight bits turn a normal by 0.2 degrees on average (0.3 for the worst twentieth), which only shows
+as steps on large, smooth, shiny shapes; the file is four to six times larger (10 MB for 1.6 at 2K). A packed one is off by 0.3 degrees on average.
+The `.dds` normals are made from 16 bits without asking.
+
 **Several sets on one model.** `sets={"Head": ["Skin", "Eyes"]}` takes materials out of the rest: they are
 laid out, baked and painted on pictures of their own (`T_<Asset>_Head_BC` and so on) with a material of their own,
 `M_<Asset>_Head`; `{"mats": [...], "size": 1024, "margin": 4}` gives a set its own size. Every material left
@@ -187,8 +208,8 @@ Sparser versions and broken pieces wear the same pictures as the whole: their fi
 (`M_Crate`) and hold no copy, so the game gives them the one material. What a break opens is
 `shatter(mat=)`, which is not painted.
 
-What it does not do: one set of pictures an asset (no UDIMs), no 16-bit normals, no compressed
-(BC7) pictures, no separate position or id maps, no text on decals.
+What it does not do: (no UDIMs), no compressed pictures for phones
+(ASTC), no separate position or id maps, no text on decals.
 
 ## Renders
 
@@ -286,7 +307,7 @@ Godot's importer acts on: hulls end in `-convcolonly`, so they become collision 
 second visible mesh, and looping clips end in `-loop`, so they loop. Read back from
 Godot 4.7 to be sure of both. Wear and dirt stay in the vertex colours for a shader. Godot makes its own LODs.
 A `_LOD1` or broken piece of a painted model still names the whole's material and holds no pictures:
-give it that material in the scene. PNGs beside a model want `green="godot"` in `texture()`.
+give it that material in the scene. Pictures beside a model want `green="godot"` in `texture()`; `out="dds"` gives ones it loads as they are.
 
 ## Differences from Blender's builds
 

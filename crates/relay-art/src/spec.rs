@@ -207,8 +207,9 @@ a.texture(mats, size=2048, light=False, over=[], high=[], ...)   # before .done(
   size 256 to 4096. light=True: leaves the bevels off the mesh and bakes them (a figure: bakes the skin before
   it was thinned). high=[solid | (solid, "Mat")]: detail baked on and not kept. cage: metres rays start out.
   over: layers over all of it. dense={"Mat": 2}: more pixels there. uv="keep": the file's own UVs.
-  out="glb" (inside) | "png" (T_<Asset>_BC/_N/_ORM.png beside it) | "both"; green="unreal" (down) | "godot" (up)
-  for the PNGs (a .glb is always up, engines know). lightmap=True: a second UV set. margin: pixels between pieces.
+  out="glb" (inside) | "png" (T_<Asset>_BC/_N/_ORM.png beside it) | "both" | "png16" (beside, normals in 16 bits)
+  | "dds" (T_<Asset>_BC.dds ... beside: BC7 and BC5 with smaller copies, which Godot loads as they are); green="unreal" (down) | "godot" (up)
+  for those beside it (a .glb is always up, engines know). lightmap=True: a second UV set. margin: pixels between pieces.
   lods= and shatter= wear the same pictures: their files name M_<Asset> and hold no copy.
   sets={"Head": ["Skin", "Eyes"], "Trim": {"mats": ["Trim"], "size": 512}}: those materials get pictures and a material
   of their own, M_<Asset>_Head: a face sharper than the body, trim shared by a whole street. One more draw each.
@@ -232,6 +233,7 @@ Fields (numbers over the surface; + - * and tex.min/tex.max join them, field.inv
   .step(a, b) 0 at a, 1 at b (a may be larger)  .curve([(x, y), ...])  .wave(period)  .pow(n)  .invert()  .clamp(a, b)
 tex.seam(points, thread="#b39a6b", rows=[-.006, .006]): layers for a sewn seam. Points near the surface, 2 to 5 cm apart.
 tex.tile("T_Brick", material, size=1024, metres=1.0): a picture that repeats; every pattern is fitted to meet itself.
+  out="png" | "png16" | "dds".
 
 a.texture({"Blade": tex.like("steel", wear=.6), "Grip": tex.like("leather", color="#40251a").add(
     tex.layer(color="#c8a040", metal=1, rough=.3, mask=tex.stamp((0, -.02, .1), .02, "star")))}, size=1024).done()
