@@ -1660,7 +1660,7 @@ While the person plays (gaming mode) nothing new starts. Each session with a tur
 priority mail asking it to finish and to close an editor it left open; nothing is stopped for them, and
 the line goes on when they are done. A model of this PC is unloaded after one unused minute meanwhile.
 
-A command that starts an editor and ends (`Tools/restart.sh`) leaves its turn to the editor (D190):
+A command that starts an editor and ends (`Tools/restart.sh`) leaves its turn to the editor (D196):
 `relay turn` is the reaper of what its command detaches, and hands the turn (`machine.claim` with
 `turn_id` and `pid`) to the largest program left running, whatever its session or group. Build daemons
 that wait for the next build (Gradle, sccache, zenserver and their like) do not count, and one that
