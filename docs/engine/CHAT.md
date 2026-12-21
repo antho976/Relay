@@ -197,7 +197,9 @@ message at once.
 A `chat.write` while the checkout is made stores the words and shows them as any message; the
 chat reads `working`, with a call `relay.checkout` ("Making its checkout") in its turn. Once the
 checkout is there the thread starts the agent (`chat.start`) and hands it every message that
-waited, as one, in order. Nothing written: the chat stays `new` and its first message starts the
+waited, as one, in order. The window asks for the fetch (`git.fetch`) as the chat's first words are
+typed, and one that ended in the last 30 seconds serves the checkout, so what is left when they
+are sent is the `git worktree add`; a merge made through Relay (`git.pr.merge`) is fetched anew. Nothing written: the chat stays `new` and its first message starts the
 agent as usual. `chat.stop` ends the turn that waited; the checkout is still made. The checkout
 not made (the fetch failed, say), the turn ends with why; a checkout that is not there when a
 message starts the agent (that, or the engine stopped first) is made then, before it starts.

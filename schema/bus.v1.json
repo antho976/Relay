@@ -4,7 +4,7 @@
   "title": "RELAY v4 command bus",
   "description": "Generated from crates/relay-bus by `relay schema`. Do not edit; see docs/engine/BUS.md.",
   "version": 1,
-  "op_count": 491,
+  "op_count": 492,
   "envelope": {
     "request": {
       "$ref": "#/$defs/Request"
@@ -7489,6 +7489,24 @@
       },
       "result": {
         "$ref": "#/$defs/DesignReadOut"
+      }
+    },
+    "design.thumb": {
+      "summary": "A design's small picture for a tile or a card, kept until the design changes",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "project",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/DesignThumbIn"
+      },
+      "result": {
+        "$ref": "#/$defs/DesignThumbOut"
       }
     },
     "design.find": {
@@ -19179,6 +19197,13 @@
           "format": "uint32",
           "minimum": 0,
           "description": "Most entries listed per directory, default 2000, at most 5000."
+        },
+        "all_badges": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Also answer `badges`: every file git counts as changed in the worktree, wherever it is.\nOne status then does for every folder a person has open, each listed with `git_badges`\noff."
         }
       },
       "required": [
@@ -19202,6 +19227,16 @@
             "minimum": 0
           },
           "description": "Directories cut short at `limit`, by worktree-relative path, with how many entries each\nreally holds. Ask for one again with its `path` and a larger `limit` to see more."
+        },
+        "badges": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "With `all_badges`: each changed file's badge, by its path."
         }
       },
       "required": [
@@ -36406,6 +36441,89 @@
         "markup"
       ]
     },
+    "DesignThumbIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "design_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "node": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The layer to picture. Default: the design's first artboard, or its first page when it has\nnone."
+        },
+        "w": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 16,
+          "description": "The box it is shown in, in px of the screen, 16 to 2048 each way.",
+          "maximum": 2048
+        },
+        "h": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 16,
+          "maximum": 2048
+        }
+      },
+      "required": [
+        "design_id",
+        "w",
+        "h"
+      ]
+    },
+    "DesignThumbOut": {
+      "type": "object",
+      "properties": {
+        "rev": {
+          "type": "integer",
+          "format": "int64",
+          "description": "The rev it shows."
+        },
+        "png": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DesignRenderPng"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The PNG on this machine; none when nothing in it is visible."
+        }
+      },
+      "required": [
+        "rev"
+      ]
+    },
+    "DesignRenderPng": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "The PNG on this machine. The newest 32 renders are kept, none older than an hour once a\nnewer one is written."
+        },
+        "w": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "h": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "path",
+        "w",
+        "h"
+      ]
+    },
     "DesignFindIn": {
       "type": "object",
       "additionalProperties": false,
@@ -37178,30 +37296,6 @@
       "required": [
         "x",
         "y",
-        "w",
-        "h"
-      ]
-    },
-    "DesignRenderPng": {
-      "type": "object",
-      "properties": {
-        "path": {
-          "type": "string",
-          "description": "The PNG on this machine. The newest 32 renders are kept, none older than an hour once a\nnewer one is written."
-        },
-        "w": {
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
-        },
-        "h": {
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
-        }
-      },
-      "required": [
-        "path",
         "w",
         "h"
       ]

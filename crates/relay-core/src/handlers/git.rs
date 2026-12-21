@@ -182,7 +182,7 @@ pub fn register(e: &mut Engine) {
                     format!("{} already exists", path.display()),
                 ));
             }
-            let start = new_worktree_start(repo, &p.branch, &project.base_branch, p.from.as_deref())?;
+            let start = new_worktree_start(repo, &p.branch, &project.base_branch, p.from.as_deref(), false)?;
             let wt = worktree::create_at(repo, &path, &p.branch, &start)
                 .map_err(|e| BusError::conflict("worktree.create_failed", e.to_string()))?;
             Ok((project, wt))
@@ -319,7 +319,7 @@ pub fn register(e: &mut Engine) {
                 old_lines: old.lines().count() as i64,
                 new_start: 1,
                 new_lines: new.lines().count() as i64,
-                text: crate::lines::unified(&old, &new, DIFF_DEADLINE),
+                text: crate::lines::unified(&old, &new),
             }]
         };
         Ok(DiffFileOut { old, new, hunks })
@@ -329,22 +329,37 @@ pub fn register(e: &mut Engine) {
         let mut repo = gix::open(&root).map_err(gix_err("git.open_failed"))?;
         repo.object_cache_size_if_unset(16 * 1024 * 1024);
         let revision = p.branch.as_deref().unwrap_or("HEAD");
-        let tip = repo.rev_parse_single(revision).map_err(revision_err(revision))?;
+        let tip = repo.rev_parse_single(revision).map_err(revision_err(revision))?.detach();
+        let limit = p.limit.unwrap_or(50).min(500) as usize;
+        // What a commit's history says never changes, and to put it in order all of it is read. A
+        // shallow clone's grows when more is fetched.
+        let known = (!repo.is_shallow()).then(|| (repo.common_dir().to_path_buf(), tip, limit));
+        let kept = || LOGS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(commits) = known.as_ref().and_then(|known| kept().iter().find(|kept| kept.0 == *known).map(|kept| kept.1.clone())) {
+            return Ok(LogOut { commits });
+        }
         // `git log --topo-order`, as `--graph` uses: no parent before all of its children. The
         // default breadth-first walk put a parent above a child on another line of history,
         // and the graph drew a lane for each such inversion (RA-150). The commit-graph file,
         // when there is one, keeps the walk from reading all of history first.
-        let walk = gix::traverse::commit::topo::Builder::from_iters(&repo.objects, [tip.detach()], None::<Vec<gix::ObjectId>>)
+        let walk = gix::traverse::commit::topo::Builder::from_iters(&repo.objects, [tip], None::<Vec<gix::ObjectId>>)
             .sorting(gix::traverse::commit::topo::Sorting::TopoOrder)
             .with_commit_graph(repo.commit_graph_if_enabled().ok().flatten())
             .build()
             .map_err(gix_err("git.log_failed"))?;
         let mut commits = Vec::new();
-        for info in walk.take(p.limit.unwrap_or(50).min(500) as usize) {
+        for info in walk.take(limit) {
             let info = info.map_err(gix_err("git.log_failed"))?;
             commits.push(commit_from_gix(
                 repo.find_commit(info.id).map_err(gix_err("git.log_failed"))?,
             )?);
+        }
+        if let Some(known) = known {
+            let mut kept = kept();
+            if kept.len() >= LOGS_MOST {
+                kept.remove(0);
+            }
+            kept.push((known, commits.clone()));
         }
         Ok(LogOut { commits })
     });
@@ -929,6 +944,7 @@ pub fn register(e: &mut Engine) {
             if !out.status.success() {
                 return Err(BusError::conflict("git.pr_merge_failed", String::from_utf8_lossy(&out.stderr).trim().to_string()));
             }
+            fetch_is_old(&repo);
             Ok((project.id, repo, method))
         },
         |ctx: &mut Ctx, p, (project_id, repo, method)| {
@@ -1448,11 +1464,10 @@ fn diff_files_of(root: &Path, base: Option<&str>, staged: bool, statuses: Vec<Fi
         rows.push((status, old, new));
     }
     let counted = share(&repo, &rows, |repo, (status, old, new)| -> Result<_, BusError> {
-        let new = match new {
-            Some(found) => found_side(repo, *found, DIFF_COUNT_MAX)?,
-            None => work_side(root, &status.path, DIFF_COUNT_MAX)?,
-        };
-        Ok(counts(&found_side(repo, *old, DIFF_COUNT_MAX)?, &new))
+        match new {
+            Some(found) => Ok(counts(&found_side(repo, *old, DIFF_COUNT_MAX)?, &found_side(repo, *found, DIFF_COUNT_MAX)?)),
+            None => work_counts(repo, root, &status.path, *old),
+        }
     });
     for ((status, _, _), counted) in rows.into_iter().zip(counted) {
         let letter = if !status.index.is_empty() { status.index } else { status.worktree };
@@ -1553,9 +1568,6 @@ fn diff_too_large() -> BusError {
 /// a file over `core.bigFileThreshold` binary; past this a whole-file line diff is not worth
 /// its memory or its time (RA-157).
 const DIFF_COUNT_MAX: u64 = 8 * 1024 * 1024;
-/// How long one file's line diff may run before it settles for a coarser, still valid edit
-/// script instead of the minimal one (RA-157).
-const DIFF_DEADLINE: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// One side of a file's diff.
 enum Side {
@@ -1723,7 +1735,7 @@ fn counts(old: &Side, new: &Side) -> Option<(i64, i64)> {
     let (Side::Text(old), Side::Text(new)) = (old, new) else {
         return None;
     };
-    let (removed, added) = crate::lines::counts(old, new, DIFF_DEADLINE);
+    let (removed, added) = crate::lines::counts(old, new);
     Some((added, removed))
 }
 
@@ -1818,15 +1830,30 @@ fn fetch_lock(root: &Path) -> FetchLock {
 /// run one at a time, and a caller that waited on another's fetch reuses it when it succeeded:
 /// it finished after this caller asked, so it is at most one fetch's duration staler than its own.
 pub fn fetch_remote(root: &Path) -> Result<(), BusError> {
-    let asked = std::time::Instant::now();
+    fetch_remote_since(root, std::time::Instant::now())
+}
+
+/// How old a fetch a chat's checkout made after it (`session.create` with `later`) may start from.
+/// The window asks for one as the first words of a new chat are typed, so its agent does not wait
+/// for the network once they are sent.
+const HEAD_START: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// [`fetch_remote`], where one that ended after `since` will do.
+fn fetch_remote_since(root: &Path, since: std::time::Instant) -> Result<(), BusError> {
     let lock = fetch_lock(root);
     let mut last = lock.lock().unwrap_or_else(|p| p.into_inner());
-    if last.is_some_and(|done| done >= asked) {
+    if last.is_some_and(|done| done >= since) {
         return Ok(());
     }
     fetch_remote_now(root)?;
     *last = Some(std::time::Instant::now());
     Ok(())
+}
+
+/// What the remote holds was just changed from here without this repository hearing of it (a pull
+/// request merged): no fetch made before now will do for a new worktree.
+fn fetch_is_old(root: &Path) {
+    *fetch_lock(root).lock().unwrap_or_else(|p| p.into_inner()) = None;
 }
 
 /// `git fetch --all --prune` in `root`, as [`crate::proc::quiet_network_git`] runs a network git: no
@@ -1866,15 +1893,17 @@ pub(super) fn existing_worktree_branch(root: &Path, branch: Option<&str>) -> Res
 /// Where a new worktree on `branch` starts, for worktree.create and session.create alike
 /// (RA-640). An existing branch is reattached as it is, preserving its work, offline sessions
 /// included. A new one starts at `from` when the caller names it, and otherwise at the freshest
-/// `base` after a fetch: a failed fetch must never silently launch from stale refs.
-pub(super) fn new_worktree_start(root: &Path, branch: &str, base: &str, from: Option<&str>) -> Result<worktree::Start, BusError> {
+/// `base` after a fetch: a failed fetch must never silently launch from stale refs. With `ahead`,
+/// one of the last moments ([`HEAD_START`]) will do.
+pub(super) fn new_worktree_start(root: &Path, branch: &str, base: &str, from: Option<&str>, ahead: bool) -> Result<worktree::Start, BusError> {
     if existing_worktree_branch(root, Some(branch))? {
         return Ok(worktree::Start::Existing);
     }
     if let Some(from) = from {
         return Ok(worktree::Start::New(Some(from.to_string())));
     }
-    fetch_remote(root)?;
+    let now = std::time::Instant::now();
+    fetch_remote_since(root, if ahead { now.checked_sub(HEAD_START).unwrap_or(now) } else { now })?;
     Ok(worktree::Start::New(new_worktree_base(root, base)?))
 }
 
@@ -2285,6 +2314,14 @@ fn tree_diff_files(
     new_tree: &gix::Tree<'_>,
     code: &'static str,
 ) -> Result<Vec<DiffFile>, BusError> {
+    let key = (repo.common_dir().to_path_buf(), old_tree.id, new_tree.id);
+    let kept = || TREE_DIFFS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if old_tree.id == new_tree.id {
+        return Ok(Vec::new());
+    }
+    if let Some((_, files)) = kept().iter().find(|(of, _)| *of == key) {
+        return Ok(files.clone());
+    }
     // What changed is read first, and only then each side's lines counted: the counting reads
     // every object whole, so it is the work, and it is shared out (`counted`).
     let mut found: Vec<(String, Option<String>, &'static str, Found, Found)> = Vec::new();
@@ -2325,8 +2362,25 @@ fn tree_diff_files(
         })
         .map_err(gix_err(code))?;
     let counts = counted(repo, found.iter().map(|row| (row.3, row.4)).collect());
-    Ok(found.into_iter().zip(counts).map(|((path, old_path, status, _, _), counted)| diff_file(path, old_path, status.into(), counted)).collect())
+    let files: Vec<DiffFile> = found.into_iter().zip(counts).map(|((path, old_path, status, _, _), counted)| diff_file(path, old_path, status.into(), counted)).collect();
+    let mut kept = kept();
+    if kept.len() >= TREE_DIFFS_MOST {
+        kept.remove(0);
+    }
+    kept.push((key, files.clone()));
+    Ok(files)
 }
+
+/// A branch's last commits as read (`git.log`): the repository, the commit they are of, and how many.
+type Logged = ((PathBuf, gix::ObjectId, usize), Vec<Commit>);
+static LOGS: std::sync::Mutex<Vec<Logged>> = std::sync::Mutex::new(Vec::new());
+const LOGS_MOST: usize = 8;
+
+/// The files two trees differ in, by the trees: they are what they are for good. What a chat
+/// committed is the same two until it commits again, and its changes are read after each save.
+type TreeDiff = ((PathBuf, gix::ObjectId, gix::ObjectId), Vec<DiffFile>);
+static TREE_DIFFS: std::sync::LazyLock<std::sync::Mutex<Vec<TreeDiff>>> = std::sync::LazyLock::new(Default::default);
+const TREE_DIFFS_MOST: usize = 8;
 
 /// One side of a change in a tree: the object and its mode, none where the file is not.
 type Found = Option<(gix::ObjectId, gix::object::tree::EntryMode)>;
@@ -2367,6 +2421,44 @@ fn counted(repo: &gix::Repository, pairs: Vec<(Found, Found)>) -> Vec<Counted> {
         *slot = Some(counted);
     }
     out.into_iter().map(Option::flatten).collect()
+}
+
+/// What a file on disk was when it was last counted: written again, one of these is another.
+type Written = (u64, u64, u64, i64, i64, i64, i64);
+
+type WorkCounts = HashMap<(Found, PathBuf), (Written, Counted)>;
+
+/// Lines of a file on disk against the object it was, by what the file was then ([`Written`]): a
+/// chat's uncommitted files were each read and compared again after every save of one of them.
+static WORK_COUNTED: std::sync::LazyLock<std::sync::Mutex<WorkCounts>> = std::sync::LazyLock::new(Default::default);
+const WORK_COUNTED_MOST: usize = 20_000;
+/// A file's times come from a clock of some milliseconds: one written this recently could be
+/// written again within the same one, and is not kept.
+const SETTLED: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// Lines added to and removed from `old` by the file at `path` of the checkout.
+fn work_counts(repo: &gix::Repository, root: &Path, path: &str, old: Found) -> Result<Counted, BusError> {
+    use std::os::unix::fs::MetadataExt;
+    let at = root.join(path);
+    let written = || std::fs::symlink_metadata(&at).ok().map(|meta| (meta.dev(), meta.ino(), meta.size(), meta.mtime(), meta.mtime_nsec(), meta.ctime(), meta.ctime_nsec()));
+    let kept = || WORK_COUNTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let before = written();
+    let key = (old, at.clone());
+    if let Some((_, counted)) = kept().get(&key).filter(|(then, _)| Some(*then) == before) {
+        return Ok(*counted);
+    }
+    let counted = counts(&found_side(repo, old, DIFF_COUNT_MAX)?, &work_side(root, path, DIFF_COUNT_MAX)?);
+    if let Some(then) = before.filter(|_| before == written()) {
+        let changed = std::time::UNIX_EPOCH + std::time::Duration::new(then.5.max(0) as u64, then.6 as u32);
+        if changed.elapsed().is_ok_and(|age| age > SETTLED) {
+            let mut kept = kept();
+            if kept.len() >= WORK_COUNTED_MOST {
+                kept.clear();
+            }
+            kept.insert(key, (then, counted));
+        }
+    }
+    Ok(counted)
 }
 
 /// `work` done on each of `items`, in their order, shared among up to [`COUNTERS`] threads when
@@ -3233,6 +3325,39 @@ mod tests {
             }
             assert_eq!(git(&checkout, &["rev-parse", "origin/main"]), git(&origin, &["rev-parse", "HEAD"]));
         }
+    }
+
+    /// A chat's checkout starts from what was fetched moments ago, but not across a merge made from
+    /// here; any other worktree, and a fetch asked for by itself, fetch each time.
+    #[test]
+    fn a_new_worktree_starts_from_a_fetch_of_the_last_moments() {
+        let dir = tempfile::tempdir().unwrap();
+        let (origin, checkout) = (dir.path().join("origin"), dir.path().join("checkout"));
+        std::fs::create_dir(&origin).unwrap();
+        git(&origin, &["init", "-b", "main"]);
+        git(&origin, &["config", "user.name", "Fixture"]);
+        git(&origin, &["config", "user.email", "fixture@example.test"]);
+        git(&origin, &["commit", "--allow-empty", "-m", "initial"]);
+        git(dir.path(), &["clone", origin.to_str().unwrap(), checkout.to_str().unwrap()]);
+        let start = |ahead| match new_worktree_start(&checkout, "relay/new", "main", None, ahead).unwrap() {
+            worktree::Start::New(Some(from)) => from,
+            _ => panic!("no commit to start from"),
+        };
+        let advance = || {
+            git(&origin, &["commit", "--allow-empty", "-m", "advance"]);
+            git(&origin, &["rev-parse", "HEAD"])
+        };
+        let first = advance();
+        assert_eq!(start(true), first, "nothing fetched yet: it fetches");
+        let second = advance();
+        assert_eq!(start(true), first, "the fetch a moment ago will do");
+        fetch_is_old(&checkout);
+        assert_eq!(start(true), second);
+        let third = advance();
+        assert_eq!(start(false), third);
+        let fourth = advance();
+        fetch_remote(&checkout).unwrap();
+        assert_eq!(start(true), fourth);
     }
 
     /// RA-369: a revision that names nothing is not_found, one git cannot parse is invalid.

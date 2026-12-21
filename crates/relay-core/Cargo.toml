@@ -49,7 +49,6 @@ notify.workspace = true
 regex.workspace = true
 # The PTY reader's key scan (redact.rs): a SIMD search for `sk-ant-` instead of a byte-at-a-time walk.
 memchr = "2"
-similar.workspace = true
 vt100.workspace = true
 tempfile = "3"
 # The Pictures plugin's client for its fixed hosts (pictures-core), as relay-remote's.
@@ -62,6 +61,8 @@ png = "0.18"
 # The native client's headless half: tests/native_input.rs sends its mirror payload builders.
 [dev-dependencies]
 ctor = "1"
+# What the line diffs (lines.rs) are held against.
+similar.workspace = true
 
 # Most of tests/ links as one executable (tests/all.rs). These files change process-wide state
 # (`set_var`, `set_current_dir`), so each keeps an executable of its own.
