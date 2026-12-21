@@ -77,7 +77,9 @@ claude -p --input-format stream-json --output-format stream-json --verbose
   and tool answer is stored and announced with `thread.message`. Claude's `result` ends the turn.
 - Spawning and writing to the agent happen after the handler returns, never under the store lock.
 - One turn at a time: a message sent while the agent is answering is refused with `thread.busy`.
-  `thread.stop` kills the agent's process group; the next message resumes it.
+  `thread.stop` kills the agent's process group; the next message resumes it. When
+  Claude no longer has the conversation (it deletes its logs after 30 days), the message goes to a new
+  one with how the old one ended (`start_anew`).
 - An agent idle for 15 minutes is closed; at most four run at once, the one used longest ago closing
   first. An agent that exits mid-turn leaves an `error` message saying so, with its last stderr line.
 
@@ -295,8 +297,8 @@ Not yet: ticking rows to approve part of a batch, an amber dot on the thread's s
 
 ## Model and effort, and the Tally pages (2026-10-08)
 
-- **Each thread picks its model and effort** in the message box (Default, Opus 5.5, Sonnet 5.5,
-  Haiku 5.5, Fable 5.1; effort Default, Low to Max). `thread.set` stores them (`threads.db`
+- **Each thread picks its model and effort** in the message box (Default, Opus 5.6, Sonnet 5.6,
+  Haiku 5.5, Fable 5.2; effort Default, Low to Max). `thread.set` stores them (`threads.db`
   version 2 adds `effort`) and closes a running agent, so the next message resumes the same
   conversation with `--model` and `--effort`. A new thread starts with the last choice, kept
   across restarts (`native.threads.model`, `.effort`).
