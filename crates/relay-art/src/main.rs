@@ -4,7 +4,7 @@
 //!   relay-art query <recipe> '<q as JSON>'      relay-art where <recipe> <x> <y> <z>
 //!   relay-art view <recipe> <asset> [--overlay materials|wear|dirt|parts|textured|uv|maps|...] [--views sheet|front|side|top|solid] [--size N]
 //!                  [--turn DEG --tilt DEG] [--zoom N] [--at X,Y,Z]
-//!   relay-art diff <a> <b> [--picture]          relay-art export <recipe> <dir> [asset ...] [--force]
+//!   relay-art diff <a> <b> [--picture]          relay-art export <recipe> <dir> [asset ...] [--force] [--godot]
 //!   relay-art rig <file|recipe> ['<more as JSON>']   relay-art film <file|recipe> ['<more as JSON>']
 //!   relay-art convert <file|recipe> <out.glb> ['<more as JSON>']
 //!   relay-art render <recipe|file> ['<more as JSON>']   finished pictures (relay-art spec render)
@@ -38,6 +38,7 @@ fn main() -> ExitCode {
         }
     };
     let (local, pretty, picture, force) = (flag("--local"), flag("--pretty"), flag("--picture"), flag("--force"));
+    let engine = if flag("--godot") { "godot" } else { "unreal" };
     let mut opt = |name: &str| -> Option<String> {
         let i = args.iter().position(|a| a == name)?;
         args.remove(i);
@@ -126,7 +127,7 @@ fn main() -> ExitCode {
             r
         }
         "diff" if rest.len() == 2 => json!({"op": "diff", "a": rest[0], "b": rest[1], "picture": picture}),
-        "export" if rest.len() >= 2 => json!({"op": "export", "recipe": rest[0], "dir": rest[1], "assets": rest[2..], "force": force}),
+        "export" if rest.len() >= 2 => json!({"op": "export", "recipe": rest[0], "dir": rest[1], "assets": rest[2..], "force": force, "engine": engine}),
         _ => return usage(),
     };
     let mut req = req;

@@ -103,3 +103,30 @@ fn files_pieces_and_lods() {
     let a = call(json!({"op": "build", "recipe": "c.star"}));
     assert!(a["ok"] == false && a["error"]["at"]["line"] == 2, "{a}");
 }
+
+#[test]
+fn godot_gets_the_names_it_acts_on() {
+    let root = std::env::temp_dir().join(format!("relay-art-godot-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let root = root.canonicalize().unwrap();
+    std::fs::write(root.join("g.star"), "a = Asset('SM_B')\na.add(solid.box((1, 1, 1)), 'Clay')\na.done()\nd = Figure('SK_D')\nd.bone('root')\nd.bone('lid', 'root', at = (0, 0, .5))\nd.add(solid.box((1, 1, .1)), 'Oak', at = 'lid')\nd.done()\nfor n, l in [('Spin', True), ('Open', False)]:\n    d.clip(n, 1, loop = l).keys('lid', [(0, (0, 0, 0)), (.5, (0, 0, 20)), (1, (0, 0, 0))])\n").unwrap();
+    let s = Service::new(Default::default());
+    let write = |engine: &str| s.handle(&json!({"op": "export", "root": root.to_string_lossy(), "recipe": "g.star", "dir": engine, "engine": engine, "force": true}));
+    let read = |file: &str| -> (Value, relay_art::rig::Figure) {
+        let b = std::fs::read(root.join(file)).unwrap();
+        assert_eq!(u32::from_le_bytes(b[8..12].try_into().unwrap()) as usize, b.len());
+        let n = u32::from_le_bytes(b[12..16].try_into().unwrap()) as usize;
+        (serde_json::from_slice(&b[20..20 + n]).unwrap(), relay_art::rig::Figure::read(&b, "x").unwrap())
+    };
+    for engine in ["unreal", "godot"] {
+        let a = write(engine);
+        assert_eq!(a["ok"], true, "{a}");
+    }
+    let named = |v: &Value, kind: &str| v[kind].as_array().unwrap().iter().filter_map(|x| x["name"].as_str().map(str::to_string)).collect::<Vec<_>>();
+    let ((u, um), (g, gm)) = (read("unreal/SM_B.glb"), read("godot/SM_B.glb"));
+    assert!(named(&u, "nodes").contains(&"UCX_SM_B_00".into()) && named(&g, "nodes").contains(&"SM_B_00-convcolonly".into()), "{g}");
+    assert_eq!(um.mesh.positions[..], gm.mesh.positions[..um.mesh.vertices()], "only names changed");
+    assert_eq!(named(&read("godot/SK_D.glb").0, "animations"), ["Spin-loop", "Open"]);
+    assert_eq!(write("unity")["ok"], false);
+    let _ = std::fs::remove_dir_all(&root);
+}

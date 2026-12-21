@@ -30,7 +30,7 @@ art_query(recipe, q)         numbers instead of pictures, q one of:
 art_where(recipe, point)     which recipe line made the surface nearest a point
 art_view(recipe, asset, overlay="materials"|"wear"|"dirt"|"parts"|"textured", views="sheet"|"front"|"side"|"top"|"solid", size=768)
 art_diff(a, b)               two recipe files: what changed per asset, numbers first; picture=true adds a compare sheet
-art_export(recipe, dir, assets?)  writes .glb for UE5 (UCX_ included) + manifest.json, all or nothing
+art_export(recipe, dir, assets?, engine="unreal"|"godot")  writes .glb with collision + manifest.json, all or nothing
 art_render(path, ...)        a finished picture (icon, sprite sheet, promo) with real light and glass: art_spec("render")
 
 Loop: write recipe -> art_build -> fix failures by their recipe line -> art_query for fit and contact ->

@@ -267,6 +267,36 @@ pub fn read_glb(bytes: &[u8]) -> Result<Mesh, String> {
     import(bytes, "file").map(|f| f.mesh)
 }
 
+/// The same file as Godot's importer wants it, which reads names: a hull is a convex collision
+/// shape and not a thing to see, and the clips in `loops` go round.
+pub fn for_godot(glb: &[u8], loops: &[&str]) -> Vec<u8> {
+    let word = |at: usize| glb.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
+    let Some((n, mut doc)) = word(12).and_then(|n| Some((n, serde_json::from_slice::<Value>(glb.get(20..20 + n)?).ok()?))) else { return glb.to_vec() };
+    for kind in ["nodes", "meshes"] {
+        for x in doc[kind].as_array_mut().into_iter().flatten() {
+            if let Some(hull) = x["name"].as_str().and_then(|n| n.strip_prefix("UCX_")).map(|n| format!("{n}-convcolonly")) {
+                x["name"] = json!(hull);
+            }
+        }
+    }
+    for a in doc["animations"].as_array_mut().into_iter().flatten() {
+        if let Some(name) = a["name"].as_str().filter(|n| loops.contains(n)).map(|n| format!("{n}-loop")) {
+            a["name"] = json!(name);
+        }
+    }
+    let mut text = doc.to_string().into_bytes();
+    text.resize(text.len().next_multiple_of(4), b' ');
+    let rest = &glb[20 + n..];
+    let mut out = Vec::with_capacity(20 + text.len() + rest.len());
+    out.extend_from_slice(&glb[..8]);
+    out.extend_from_slice(&((20 + text.len() + rest.len()) as u32).to_le_bytes());
+    out.extend_from_slice(&(text.len() as u32).to_le_bytes());
+    out.extend_from_slice(&glb[16..20]);
+    out.extend_from_slice(&text);
+    out.extend_from_slice(rest);
+    out
+}
+
 /// A .glb this tool did not make, as a finished asset: the first mesh not named UCX_ with its
 /// normals, UVs, colours and material slots where the file has them, and the UCX_ meshes as its
 /// collision. For checking files made elsewhere.

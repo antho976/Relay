@@ -247,6 +247,15 @@ f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")  # over them
 Not built: garments from hand-drawn pattern pieces, collars that fold over, hoods and pockets, and
 cloth that moves by itself in a clip (baked to bones or morph targets).
 
+## Godot
+
+`art_export(..., engine="godot")` (`--godot` on the command line) writes the same models under the names
+Godot's importer acts on: hulls end in `-convcolonly`, so they become collision shapes instead of a
+second visible mesh, and looping clips end in `-loop`, so they loop. Read back from
+Godot 4.7 to be sure of both. Wear and dirt stay in the vertex colours for a shader. Godot makes its own LODs.
+A `_LOD1` or broken piece of a painted model still names the whole's material and holds no pictures:
+give it that material in the scene. PNGs beside a model want `green="godot"` in `texture()`.
+
 ## Differences from Blender's builds
 
 - A sheet's rims (top and bottom) are rounded; the corners of its outline stay sharp. Blender's

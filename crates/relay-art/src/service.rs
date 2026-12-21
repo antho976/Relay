@@ -481,6 +481,12 @@ impl Service {
         let rel = s(req, "recipe").ok_or_else(|| fail("export needs recipe"))?;
         let dir = s(req, "dir").ok_or_else(|| fail("export needs dir, inside the worktree"))?;
         let force = req.get("force") == Some(&json!(true));
+        let godot = match s(req, "engine").unwrap_or("unreal") {
+            "unreal" => false,
+            "godot" => true,
+            o => return Err(fail(format!("engine is \"unreal\" or \"godot\", not {o:?}"))),
+        };
+        let as_wanted = |glb: &[u8], loops: &[&str]| if godot { crate::gltf::for_godot(glb, loops) } else { glb.to_vec() };
         let cfg = Self::config(root)?;
         let (recipe, out, _) = self.build(root, rel, &names(req, "assets"))?;
         let checks: Vec<AssetCheck> = out.iter().map(|o| check(&o.built, recipe.assets.iter().find(|a| a.name == o.name), cfg.rules_for(&o.name))).collect();
@@ -499,20 +505,21 @@ impl Service {
         let mut staged = Vec::new();
         for o in &out {
             let tmp = target.join(format!(".{}.glb.tmp", o.name));
-            std::fs::write(&tmp, &o.built.glb).map_err(|e| fail(format!("{}: {e}", tmp.display())))?;
+            std::fs::write(&tmp, as_wanted(&o.built.glb, &[])).map_err(|e| fail(format!("{}: {e}", tmp.display())))?;
             staged.push((tmp, target.join(format!("{}.glb", o.name))));
             for (i, (_, bytes)) in o.built.lods.iter().enumerate() {
                 let name = format!("{}_LOD{}.glb", o.name, i + 1);
                 let tmp = target.join(format!(".{name}.tmp"));
-                std::fs::write(&tmp, bytes).map_err(|e| fail(format!("{}: {e}", tmp.display())))?;
+                std::fs::write(&tmp, as_wanted(bytes, &[])).map_err(|e| fail(format!("{}: {e}", tmp.display())))?;
                 staged.push((tmp, target.join(name)));
             }
         }
         for m in &bodies {
             let n = &m.figure.name;
+            let loops: Vec<&str> = m.figure.clips.iter().filter(|c| c.looped).map(|c| c.name.as_str()).collect();
             for (name, f) in std::iter::once((format!("{n}.glb"), &m.figure)).chain(m.lods.iter().enumerate().map(|(i, l)| (format!("{n}_LOD{}.glb", i + 1), l))) {
                 let tmp = target.join(format!(".{name}.tmp"));
-                std::fs::write(&tmp, crate::rig::glb::write(f)).map_err(|e| fail(format!("{}: {e}", tmp.display())))?;
+                std::fs::write(&tmp, as_wanted(&crate::rig::glb::write(f), &loops)).map_err(|e| fail(format!("{}: {e}", tmp.display())))?;
                 staged.push((tmp, target.join(name)));
             }
         }
@@ -540,6 +547,7 @@ impl Service {
             "recipe": rel,
             "recipe_hash": source_hash,
             "engine": crate::cache::ENGINE_VERSION,
+            "for": if godot { "godot" } else { "unreal" },
             "assets": out.iter().map(|o| {
                 let mut v = json!({"asset": o.name, "file": format!("{}.glb", o.name), "key": crate::cache::hex(&o.built.key), "tris": o.built.report.triangles, "ucx": o.built.finished.collision.len()});
                 if !o.built.lods.is_empty() {
