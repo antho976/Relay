@@ -225,8 +225,6 @@ pub struct Change {
     pub path: String,
     /// `None` when all of it did, or it is gone.
     pub lines: Option<Vec<Range<usize>>>,
-    /// Names of what was taken out or renamed, which nothing in the file says any more.
-    pub gone: Vec<String>,
 }
 
 fn dotted(text: &str) -> bool {

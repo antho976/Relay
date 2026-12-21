@@ -51,11 +51,11 @@ pub fn test(args: &TestArgs) -> Result<u8> {
     let root = &project.root;
     let base = change::base(root, args.since.as_deref()).ok_or_else(|| invalid("not a git checkout with a commit to measure from; name one with --since"))?;
     let files = change::files(root, &base).context("asking git what changed")?;
-    let holds = change::hold(root, &files);
+    let holds = change::keep(root, &files);
     let kept = Kept::read(root);
     let left = if args.all { files.clone() } else { kept.left(&holds) };
     if left.is_empty() && kept.failed.is_empty() {
-        println!("{}", if files.is_empty() { "Nothing changed here, so there is nothing to test." } else { "Nothing changed since its tests passed." });
+        println!("{}", if files.is_empty() { "Nothing changed here, so there is nothing to test." } else { "Nothing changed since its tests last ran, and they passed." });
         return Ok(0);
     }
 
@@ -75,10 +75,12 @@ pub fn test(args: &TestArgs) -> Result<u8> {
 
     let mut failed = Vec::new();
     let mut code = 0;
+    // Files whose tests did not all run (it does not build, say): they are as changed as before.
+    let mut unsure: BTreeSet<String> = BTreeSet::new();
     for (folder, paths) in &cargo {
         let (ended, broke) = rust(root, folder, &project.files, &base, (paths, &holds), &kept, args)?;
         code = code.max(ended);
-        failed.extend(broke);
+        match broke { Some(broke) => failed.extend(broke), None => unsure.extend(paths.iter().cloned()) }
     }
     for (folder, command) in &others {
         let name = folder.strip_prefix(root).ok().filter(|name| !name.as_os_str().is_empty()).map_or(".".into(), |name| name.display().to_string());
@@ -87,13 +89,16 @@ pub fn test(args: &TestArgs) -> Result<u8> {
         let (text, ended) = capture(Run::new("sh").arg("-c").arg(command).current_dir(folder))?;
         println!("{}", tell(&text, ended)?);
         code = code.max(ended);
-        if ended != 0 { failed.push((name, None, command.clone())); }
+        if ended != 0 { unsure.extend(left.iter().filter(|path| root.join(path).starts_with(folder)).cloned()); }
     }
     if !loose.is_empty() {
         println!("Nothing builds or tests {}.", some(&loose));
     }
     if !args.dry && (!cargo.is_empty() || !others.is_empty()) {
-        if code == 0 && failed.is_empty() { kept.save(root, holds, Vec::new()); } else { kept.save(root, BTreeMap::new(), failed.into_iter().filter(|(_, target, _)| target.is_some()).collect()); }
+        // Failures of a run that did not finish add to those known before it.
+        if !unsure.is_empty() { failed.extend(kept.failed.iter().filter(|one| !failed.contains(one)).cloned().collect::<Vec<_>>()); }
+        let ran = holds.iter().filter_map(|(path, sha)| if unsure.contains(path) { kept.ran(path).map(|sha| (path.clone(), sha.to_owned())) } else { Some((path.clone(), sha.clone())) }).collect();
+        Kept::save(root, &ran, &failed);
         println!("{:.0} s. The whole check still runs at the push.", started.elapsed().as_secs_f64());
     }
     Ok(code.clamp(0, 255) as u8)
@@ -145,7 +150,8 @@ fn metadata(folder: &Path, root: &Path) -> Result<Cargo> {
     Ok(cargo)
 }
 
-type Failed = Vec<(String, Option<String>, String)>;
+/// What failed: package, target, name. Nothing where some of it did not run.
+type Failed = Option<Vec<(String, Option<String>, String)>>;
 
 /// Where what the tests ran is kept: beside the repository's objects, for every checkout of it.
 fn learned_at(root: &Path, folder: &Path) -> Result<PathBuf> {
@@ -161,7 +167,7 @@ fn target_name(target: &Target) -> &str {
 fn rust(root: &Path, folder: &Path, files: &[String], base: &str, (changed, holds): (&[String], &BTreeMap<String, String>), kept: &Kept, args: &TestArgs) -> Result<(i32, Failed)> {
     let cargo = metadata(folder, root)?;
     let workspace = Workspace::read(cargo.packages.clone(), files, |path| std::fs::read(root.join(path)).ok().map(|bytes| String::from_utf8_lossy(&bytes).into_owned()));
-    let changes = change::lines(root, base, changed);
+    let changes = change::lines(root, base, changed, kept);
     let store = learned_at(root, folder)?;
     let mut learned: BTreeMap<(String, Target), Learned> = BTreeMap::new();
     if !args.all {
@@ -171,8 +177,7 @@ fn rust(root: &Path, folder: &Path, files: &[String], base: &str, (changed, hold
             }
         }
     }
-    let was = |sha: &str| Run::new("git").args(["cat-file", "blob", sha]).current_dir(root).stderr(Stdio::null()).output().ok().filter(|out| out.status.success()).map(|out| String::from_utf8_lossy(&out.stdout).into_owned());
-    let (mut picks, nothing) = workspace.choose(&learned, &changes, &change::now(root, holds), was);
+    let (mut picks, nothing) = workspace.choose(&learned, &changes, &change::now(root, holds), |sha| change::held(root, sha));
     // What failed last time runs again, whatever changed since.
     for (package, target, name) in &kept.failed {
         if !cargo.packages.iter().any(|one| one.name == *package) { continue; }
@@ -198,9 +203,9 @@ fn rust(root: &Path, folder: &Path, files: &[String], base: &str, (changed, hold
     println!("{said}");
     if args.dry {
         for (key, pick) in &picks { if let Pick::Some(names) = pick { println!("{}: {}", label(key), some(&names.iter().cloned().collect::<Vec<_>>())); } }
-        return Ok((0, Vec::new()));
+        return Ok((0, Some(Vec::new())));
     }
-    if picks.is_empty() { return Ok((0, Vec::new())); }
+    if picks.is_empty() { return Ok((0, Some(Vec::new()))); }
 
     // One cargo for all of them, and no `-p`: with it cargo works out the features of what the
     // project builds on for those packages alone, and compiles much of it a second time. So a
@@ -219,7 +224,7 @@ fn rust(root: &Path, folder: &Path, files: &[String], base: &str, (changed, hold
     run.args(["test", "--no-fail-fast"]).args(which.iter().flatten()).arg("--config").arg(runner(&cargo.root)?).env(PLAN, plan.folder.join("plan.json")).current_dir(&cargo.root);
     let (text, code) = capture(&mut run)?;
     println!("{}", tell(&text, code)?);
-    Ok((code, plan.failed()))
+    Ok((code, plan.failed(&picks)))
 }
 
 /// Cargo's setting that has `relay` start each test program: it gives it the folder and the
@@ -251,12 +256,14 @@ impl Plan {
         Ok(Self { folder })
     }
 
-    fn failed(&self) -> Failed {
-        let read = |path: PathBuf| -> Option<Value> { serde_json::from_slice(&std::fs::read(path).ok()?).ok() };
-        std::fs::read_dir(&self.folder).into_iter().flatten().flatten().filter(|file| file.file_name() != "plan.json").filter_map(|file| read(file.path())).flat_map(|one| {
-            let (package, target) = (one["package"].as_str().unwrap_or_default().to_owned(), one["target"].as_str().map(str::to_owned));
-            one["failed"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|name| (package.clone(), target.clone(), name.to_owned())).collect::<Vec<_>>()
-        }).collect()
+    fn failed(&self, picks: &Picks) -> Failed {
+        let mut out = Vec::new();
+        for (package, target) in picks.keys() {
+            let target = target_name(target);
+            let told: Value = serde_json::from_slice(&std::fs::read(self.folder.join(format!("{package}~{}.json", target.replace('-', "_")))).ok()?).ok()?;
+            out.extend(told.as_array()?.iter().filter_map(Value::as_str).map(|name| (package.clone(), Some(target.to_owned()), name.to_owned())));
+        }
+        Some(out)
     }
 }
 
@@ -290,7 +297,12 @@ pub fn program(args: &[String]) -> Result<u8> {
         Some(String::from_utf8_lossy(&out.stdout).lines().filter_map(|line| line.strip_suffix(": test")).map(str::to_owned).collect())
     };
     // A program with a harness of its own lists nothing in cargo's words.
-    let (Some(has), Some(ignored)) = (list(&[]), list(&["--ignored"])) else { return as_it_is() };
+    let answer = |failed: &[&str]| std::fs::write(plan.with_file_name(format!("{key}.json")), json!(failed).to_string());
+    let (Some(has), Some(ignored)) = (list(&[]), list(&["--ignored"])) else {
+        let code = code_of(run().args(rest).status().with_context(|| format!("running {path}"))?);
+        if code == 0 { answer(&[])?; }
+        return Ok(code.clamp(0, 255) as u8);
+    };
     let wanted: Option<BTreeSet<String>> = pick["tests"].as_array().map(|names| names.iter().filter_map(Value::as_str).map(str::to_owned).collect());
     let names: Vec<&String> = has.iter().filter(|name| !ignored.contains(*name) && wanted.as_ref().is_none_or(|wanted| wanted.contains(*name))).collect();
 
@@ -352,7 +364,7 @@ pub fn program(args: &[String]) -> Result<u8> {
         let place = Learned::place(Path::new(all["store"].as_str().unwrap_or_default()), &package, pick["target"].as_str().unwrap_or_default());
         if let Err(error) = Learned::of(built, &ran, held).save(&place) { eprintln!("relay test: what the tests ran was not kept: {error}"); }
     }
-    std::fs::write(plan.with_file_name(format!("{key}.json")), json!({"package": package, "target": pick["target"], "failed": failed}).to_string())?;
+    answer(&failed)?;
     Ok(if failed.is_empty() { 0 } else { 101 })
 }
 

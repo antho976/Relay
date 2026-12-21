@@ -39,81 +39,64 @@ pub fn files(root: &Path, base: &str) -> Option<Vec<String>> {
     Some(out)
 }
 
-/// The lines of each of `files` that changed since `base`.
-pub fn lines(root: &Path, base: &str, files: &[String]) -> Vec<Change> {
-    let mut args = vec!["diff", "-U0", "--no-renames", "--no-color", "--no-ext-diff", base, "--"];
-    args.extend(files.iter().map(String::as_str));
-    let diff = git(root, &args).unwrap_or_default();
-    let mut found = hunks(&diff);
+/// What a file held, by the name git gives that.
+pub fn held(root: &Path, sha: &str) -> Option<String> { git(root, &["cat-file", "blob", sha]) }
+
+/// The lines of each of `files` that changed since its tests ran here, or since `base`.
+pub fn lines(root: &Path, base: &str, files: &[String], kept: &Kept) -> Vec<Change> {
+    let (again, first): (Vec<&String>, Vec<&String>) = files.iter().partition(|path| kept.ran.contains_key(*path));
+    let mut found = BTreeMap::new();
+    if !first.is_empty() {
+        let mut args = vec!["diff", "-U0", "--no-renames", "--no-color", "--no-ext-diff", base, "--"];
+        args.extend(first.iter().map(|path| path.as_str()));
+        found = hunks(&git(root, &args).unwrap_or_default());
+    }
+    for path in again {
+        // An agent goes over one file many times: only what is new in it since is run again.
+        let (Some(was), Ok(now)) = (held(root, &kept.ran[path]), std::fs::read(root.join(path))) else { continue };
+        found.insert(path.clone(), since(&was, &String::from_utf8_lossy(&now)));
+    }
     // A new file git was not told of is in no diff, and one that is gone has no lines.
-    files.iter().map(|path| match found.remove(path) {
-        Some((lines, gone)) if root.join(path).exists() => Change { path: path.clone(), lines: Some(lines), gone },
-        Some((_, gone)) => Change { path: path.clone(), lines: None, gone },
-        None => Change { path: path.clone(), lines: None, gone: Vec::new() },
-    }).collect()
+    files.iter().map(|path| Change { path: path.clone(), lines: found.remove(path).filter(|_| root.join(path).exists()) }).collect()
 }
 
-type Hunks = BTreeMap<String, (Vec<Range<usize>>, Vec<String>)>;
+fn since(was: &str, now: &str) -> Vec<Range<usize>> {
+    similar::TextDiff::from_lines(was, now).ops().iter().filter(|op| op.tag() != similar::DiffTag::Equal).map(|op| op.new_range()).collect()
+}
 
-fn hunks(diff: &str) -> Hunks {
-    let mut out = Hunks::new();
+/// By file, its changed lines from 0; an empty range where lines were cut.
+fn hunks(diff: &str) -> BTreeMap<String, Vec<Range<usize>>> {
+    let mut out: BTreeMap<String, Vec<Range<usize>>> = BTreeMap::new();
     let mut path = String::new();
     let mut header = false;
     for line in diff.lines() {
         if line.starts_with("diff --git ") { header = true; continue; }
         if header {
-            // `+++ /dev/null` for a file that is gone: its old name stays.
-            for start in ["--- a/", "+++ b/"] { if let Some(name) = line.strip_prefix(start) { path = name.trim_end_matches('\t').to_owned(); out.entry(path.clone()).or_default(); } }
+            if let Some(name) = line.strip_prefix("+++ b/") { path = name.trim_end_matches('\t').to_owned(); }
         }
-        if let Some(rest) = line.strip_prefix("@@ ") {
-            header = false;
-            // `@@ -12,3 +14,2 @@`: the lines after `+`, from 1; none for a cut, which touches where it was.
-            let Some(new) = rest.split(' ').find_map(|part| part.strip_prefix('+')) else { continue };
-            let (from, count) = new.split_once(',').map_or((new, 1), |(from, count)| (from, count.parse().unwrap_or(1)));
-            let from: usize = from.parse().unwrap_or(1);
-            let from = if count == 0 { from } else { from.saturating_sub(1) };
-            out.entry(path.clone()).or_default().0.push(from..from + count);
-        } else if let Some(text) = line.strip_prefix('-').filter(|_| !header) {
-            if let Some(name) = declared(text) { out.entry(path.clone()).or_default().1.push(name); }
-        }
+        let Some(rest) = line.strip_prefix("@@ ") else { continue };
+        header = false;
+        // `@@ -12,3 +14,2 @@`: the lines after `+`, from 1; none for a cut, which touches where it was.
+        let Some(new) = rest.split(' ').find_map(|part| part.strip_prefix('+')) else { continue };
+        let (from, count) = new.split_once(',').map_or((new, 1), |(from, count)| (from, count.parse().unwrap_or(1)));
+        let from: usize = from.parse().unwrap_or(1);
+        let from = if count == 0 { from } else { from.saturating_sub(1) };
+        out.entry(path.clone()).or_default().push(from..from + count);
     }
     out
-}
-
-/// What a line that is gone declared.
-fn declared(line: &str) -> Option<String> {
-    let mut words = line.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|word| !word.is_empty());
-    while let Some(word) = words.next() {
-        match word {
-            "pub" | "crate" | "super" | "async" | "unsafe" => {}
-            "fn" | "struct" | "enum" | "trait" | "type" | "const" | "static" => return words.next().filter(|name| *name != "fn").map(str::to_owned),
-            _ => return None,
-        }
-    }
-    None
 }
 
 /// What passed and what failed the last time tests ran here.
 #[derive(Debug, Default, Clone)]
 pub struct Kept {
-    /// Files whose tests passed, each with what it held.
-    passed: BTreeMap<String, String>,
-    /// Tests that failed: package, target, name.
+    /// Changed files when their tests last ran, each with what it held.
+    ran: BTreeMap<String, String>,
+    /// Those that failed then: package, target, name.
     pub failed: Vec<(String, Option<String>, String)>,
 }
 
 fn kept_at(root: &Path) -> Option<PathBuf> {
     Some(PathBuf::from(git(root, &["rev-parse", "--path-format=absolute", "--git-dir"])?.trim()).join(KEPT))
-}
-
-/// What each file holds, as git names it; a file that is gone has none.
-pub fn hold(root: &Path, files: &[String]) -> BTreeMap<String, String> {
-    named(root, files, &["hash-object", "--stdin-paths"])
-}
-
-/// [`hold`], with git keeping each file as it is now, so it can be read again by that name.
-pub fn keep(root: &Path, files: &[String]) -> BTreeMap<String, String> {
-    named(root, files, &["hash-object", "-w", "--stdin-paths"])
 }
 
 /// What every file git knows holds now, by the name git gives that; `changed` are known already.
@@ -128,11 +111,13 @@ pub fn now(root: &Path, changed: &BTreeMap<String, String>) -> BTreeMap<String, 
     out
 }
 
-fn named(root: &Path, files: &[String], ask: &[&str]) -> BTreeMap<String, String> {
+/// What each file holds, as git names it, and `gone` for one that is not there. Git keeps each as it
+/// is now, so it can be read again by that name.
+pub fn keep(root: &Path, files: &[String]) -> BTreeMap<String, String> {
     use std::io::Write;
     let here: Vec<&String> = files.iter().filter(|path| root.join(path).is_file()).collect();
     let mut out: BTreeMap<String, String> = files.iter().map(|path| (path.clone(), "gone".to_owned())).collect();
-    let Ok(mut child) = Command::new("git").args(ask).current_dir(root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() else { return BTreeMap::new() };
+    let Ok(mut child) = Command::new("git").args(["hash-object", "-w", "--stdin-paths"]).current_dir(root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() else { return BTreeMap::new() };
     let names: String = here.iter().map(|path| format!("{path}\n")).collect();
     let mut stdin = child.stdin.take();
     // Written beside the read: git answers as it goes, and a full pipe each way would stop both.
@@ -150,22 +135,23 @@ impl Kept {
             let kept: Value = serde_json::from_str(&std::fs::read_to_string(kept_at(root)?).ok()?).ok()?;
             let text = |value: &Value| value.as_str().map(str::to_owned);
             Some(Self {
-                passed: kept["passed"].as_object()?.iter().filter_map(|(path, sha)| Some((path.clone(), text(sha)?))).collect(),
+                ran: kept["ran"].as_object()?.iter().filter_map(|(path, sha)| Some((path.clone(), text(sha)?))).collect(),
                 failed: kept["failed"].as_array()?.iter().filter_map(|one| Some((text(&one[0])?, text(&one[1]), text(&one[2])?))).collect(),
             })
         };
         read().unwrap_or_default()
     }
 
-    /// Those of `files` that do not hold what they held when their tests passed.
+    pub fn ran(&self, path: &str) -> Option<&str> { self.ran.get(path).map(String::as_str) }
+
+    /// Those of `files` that do not hold what they held when their tests ran.
     pub fn left(&self, holds: &BTreeMap<String, String>) -> Vec<String> {
-        holds.iter().filter(|(path, sha)| self.passed.get(*path) != Some(sha)).map(|(path, _)| path.clone()).collect()
+        holds.iter().filter(|(path, sha)| self.ran.get(*path) != Some(sha)).map(|(path, _)| path.clone()).collect()
     }
 
-    /// Tests of what `holds` says ran: remembered as passed unless something `failed`.
-    pub fn save(mut self, root: &Path, holds: BTreeMap<String, String>, failed: Vec<(String, Option<String>, String)>) {
-        if failed.is_empty() { self.passed = holds; }
-        let kept = json!({"passed": self.passed, "failed": failed.iter().map(|(package, target, name)| json!([package, target, name])).collect::<Vec<_>>()});
+    /// Every test of what `holds` says ran, and these `failed`: they run again until they pass.
+    pub fn save(root: &Path, holds: &BTreeMap<String, String>, failed: &[(String, Option<String>, String)]) {
+        let kept = json!({"ran": holds, "failed": failed.iter().map(|(package, target, name)| json!([package, target, name])).collect::<Vec<_>>()});
         if let Some(path) = kept_at(root) { let _ = std::fs::write(path, kept.to_string()); }
     }
 }
@@ -198,25 +184,23 @@ mod tests {
         let base = base(root, None).unwrap();
         let files = files(root, &base).unwrap();
         assert_eq!(files, ["a.rs", "né w.rs", "old.rs"]);
-        let lines = lines(root, &base, &files);
-        assert_eq!(lines[0].lines, Some(vec![1..3]), "{lines:?}");
-        assert_eq!(lines[0].gone, ["b", "c"]);
-        assert_eq!((&lines[1].lines, lines[2].lines.is_none(), &lines[2].gone[..]), (&None, true, &["old".to_owned()][..]));
+        let found = lines(root, &base, &files, &Kept::default());
+        assert_eq!(found.iter().map(|change| change.lines.clone()).collect::<Vec<_>>(), [Some(vec![1..3]), None, None], "{found:?}");
 
-        let holds = hold(root, &files);
-        Kept::default().save(root, holds, Vec::new());
-        assert!(Kept::read(root).left(&hold(root, &files)).is_empty());
-        write("a.rs", "fn a() {}\n");
-        assert_eq!(Kept::read(root).left(&hold(root, &files)), ["a.rs"]);
         let failed = vec![("a".to_owned(), None, "tests::x".to_owned())];
-        Kept::read(root).save(root, hold(root, &files), failed.clone());
+        Kept::save(root, &keep(root, &files), &failed);
         let kept = Kept::read(root);
-        assert_eq!((kept.left(&hold(root, &files)), kept.failed), (vec!["a.rs".to_owned()], failed), "a failure is no pass");
+        assert!(kept.left(&keep(root, &files)).is_empty());
+        assert_eq!(kept.failed, failed);
+        write("a.rs", "fn a() {}\nfn c() { 1; }\nfn d() { 2; }\n");
+        let left = kept.left(&keep(root, &files));
+        assert_eq!(left, ["a.rs"]);
+        assert_eq!(lines(root, &base, &left, &kept)[0].lines, Some(vec![2..3]), "what ran already is not what changed");
     }
 
     #[test]
     fn a_cut_touches_the_line_it_was_at() {
         let found = hunks("diff --git a/x.rs b/x.rs\n--- a/x.rs\n+++ b/x.rs\n@@ -4,2 +3,0 @@ fn a\n-    let x = 1;\n--- no header\n@@ -9 +7 @@\n-a\n+b\n");
-        assert_eq!(found["x.rs"].0, [3..3, 6..7]);
+        assert_eq!(found["x.rs"], [3..3, 6..7]);
     }
 }

@@ -39,7 +39,7 @@ fn main() {
         let text: String = was.lines().enumerate().map(|(n, l)| if n == at { format!("{l} ;\n") } else { format!("{l}\n") }).collect();
         let workspace = Workspace::read(packages.clone(), &files, |path| if path == f[1] { Some(text.clone()) } else { std::fs::read_to_string(path).ok() });
         let mut now = now.clone(); now.insert(f[1].into(), "changed".into());
-        let (picks, _) = workspace.choose(&maps, &[Change { path: f[1].into(), lines: Some(vec![at..at + 1]), gone: Vec::new() }], &now, |_| Some(was.clone()));
+        let (picks, _) = workspace.choose(&maps, &[Change { path: f[1].into(), lines: Some(vec![at..at + 1]) }], &now, |_| Some(was.clone()));
         let mut picked = BTreeSet::new(); let mut whole = 0;
         for ((package, target), pick) in &picks {
             let name = match target { Target::Unit => "unit", Target::Test(n) => n };
