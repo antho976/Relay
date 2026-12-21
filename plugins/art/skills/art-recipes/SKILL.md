@@ -73,7 +73,7 @@ Read `art_spec("cloth")` first. Blankets, tablecloths, curtains, pillows and clo
    tight: `wide=1.15`; no folds in the sleeves: `long=1.1`.
 4. Clothes on a figure: inner ones first, then a clip that lifts the arms and bends the knees, and look for skin coming through (the check `poke` says where and when).
 5. Skirts, dresses, coats, capes and long hair: `f.add(..., swing=True)`, then a film of a walk and a run. It adds bones and a few seconds.
-6. A plain garment reads as a tube: give it `collar=`, `cuffs=`, `placket=`, `pockets=`, `band=` or `hood=`, and `c.buttons()` and `c.belt()` beside it. They cost no new fall, so add them last.
+6. A plain garment reads as a tube: give it `collar=`, `cuffs=`, `placket=`, `pockets=`, `band=`, `lapels=` or `hood=`, and `c.buttons()`, `c.zip()` and `c.belt()` beside it. `pieces={"front": outline, ..}` gives pieces a shape of your own. They cost no new fall, so add them last.
 
 ## Rules of thumb
 

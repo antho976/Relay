@@ -306,7 +306,7 @@ fn opened(mut place: Vec<[f32; 2]>, tris: &[[u32; 3]], free: &[f32]) -> (Vec<[f3
 }
 
 /// A garment, by the sheet it fell as and its points' weights. What is under the hips swings.
-pub fn garment(name: &str, swing: Swing, fabric: Fabric, sewn: &crate::cloth::Sewn, w: &[Vec<(u16, f32)>], under: &Figure, still: &Figure, f: &Figure) -> Result<Sway, String> {
+pub fn garment(name: &str, swing: Swing, fabric: Fabric, sewn: &crate::cloth::Sewn, w: &[Vec<(u16, f32)>], (under, still): (&Figure, &Figure), f: &Figure) -> Result<Sway, String> {
     let at: Vec<V3> = sewn.points.iter().map(|p| p.0).collect();
     let (from, middle) = hips(sewn, f);
     if ["trousers", "shorts"].contains(&name) {
@@ -482,7 +482,7 @@ pub fn swung(f: &Figure, sways: &[Sway], clips: &[Clip]) -> Swung {
     let mut out = Swung { clips: clips.iter().map(|c| vec![Vec::new(); c.frames.len()]).collect(), ..Default::default() };
     // Sheets that swung, for those put on over them: where they were made, their triangles facing
     // out, and where they went.
-    let mut done: Vec<(Vec<V3>, Vec<[u32; 3]>, Vec<Run>, f32)> = Vec::new();
+    let mut done: Vec<Done> = Vec::new();
     for s in sways {
         let t = std::time::Instant::now();
         // What swung before it and is under it, as it went in each clip: it lies on that as on the body.
@@ -537,6 +537,9 @@ fn outward(sheet: &Mesh, on: &Mesh) -> Vec<[u32; 3]> {
     }).sum();
     if out < 0. { tris.into_iter().map(|t| [t[0], t[2], t[1]]).collect() } else { tris }
 }
+
+/// A sheet that swung: as it was made, its triangles facing out, where it went in each clip, and how far out it is met.
+type Done = (Vec<V3>, Vec<[u32; 3]>, Vec<Run>, f32);
 
 /// A sheet that swung under another: as it was made, and where it was at each frame of a clip.
 struct Over<'a> {

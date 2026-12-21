@@ -165,6 +165,9 @@ fn faults_say_what_to_write() {
         ("cloth.wear('shirt', on = f, hood = True)", "hood"),
         ("cloth.wear('trousers', on = f, collar = True)", "no neck"),
         ("cloth.pillow(.4, .4, step = .04).buttons()", "is for a garment"),
+        ("cloth.wear('shirt', on = f, lapels = True)", "open front"),
+        ("cloth.wear('shirt', on = f, pieces = {'frnt': [(0, 0), (1, 0), (1, 1)]})", "front, back, sleeve, hood"),
+        ("cloth.wear('shirt', on = f, pieces = {'front': [(0, 0), (1, 0)]})", "three points"),
     ] {
         let e = fault(expr);
         assert!(e.contains(says), "{expr}: {e}");
@@ -250,7 +253,7 @@ fn details_are_sewn_on_without_falling_again() {
     let plain = made(&wear(""));
     let was = wool(&plain);
     let tree = relay_mesh::bvh::Bvh::of(&was);
-    for more in ["collar = True", "cuffs = True", "placket = True", "pockets = 'chest', flaps = True", "pockets = ['hip', 'back']", "band = True", "hood = 'down'"] {
+    for more in ["collar = True", "cuffs = True", "placket = True", "pockets = 'chest', flaps = True", "pockets = ['hip', 'back']", "band = True", "hood = 'down'", "collar = True, lapels = True"] {
         let f = made(&wear(&format!(", {more}")));
         let now = wool(&f);
         // How much of it stands out from the plain one, on its outer side.
@@ -302,6 +305,32 @@ fn buttons_and_a_belt_go_where_their_garment_swings() {
             assert!(now < was + 0.06, "a triangle of the coat goes from {was} to {now} long");
         }
     }
+}
+
+#[test]
+fn a_zip_goes_down_the_front_and_pieces_take_the_shape_drawn() {
+    let e = Engine::default();
+    let made = |src: &str| {
+        let r = e.recipe("t.star", &format!("{MAN}{src}f.done()\n")).unwrap_or_else(|e| panic!("{src}: {e}"));
+        e.figures(None, &r, &[]).unwrap_or_else(|e| panic!("{src}: {e}"))[0].figure.clone()
+    };
+    let of = |f: &relay_art::rig::Figure, mat: &str| {
+        let (k, mats) = (f.mats.iter().position(|m| m == mat).unwrap() as u32, f.mesh.u32s("mat").unwrap());
+        f.with_faces(|t| mats[t] == k).mesh
+    };
+    // Down the middle of a closed shirt, on it, from near the neck most of the way down.
+    let f = made("s = cloth.wear('tshirt', on = f, step = .016)\nf.add(s, 'Cotton', bone = 'body')\nf.add(s.zip(), 'Brass')\n");
+    let (shirt, zip) = (of(&f, "Cotton"), of(&f, "Brass"));
+    let tree = relay_mesh::bvh::Bvh::of(&shirt);
+    assert!(zip.positions.iter().all(|p| tree.nearest(*p, 0.05).is_some_and(|n| n.0 < 0.012)), "the zip lies on the shirt");
+    assert!(zip.positions.iter().all(|p| p[0].abs() < 0.05 && p[1] < 0.), "down the middle of its front");
+    let (lo, hi) = zip.positions.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p[2]), b.max(p[2])));
+    assert!(hi - lo > 0.3, "from top to bottom: {lo} to {hi}");
+    // A shirt drawn short ends higher, one drawn wide at the hem is wider there.
+    let low = |m: &relay_mesh::Mesh| m.positions.iter().map(|p| p[2]).fold(f32::MAX, f32::min);
+    let plain = of(&made("f.add(cloth.wear('tshirt', on = f, step = .016), 'Cotton', bone = 'body')\n"), "Cotton");
+    let short = of(&made("p = [(0, 0), (.5, 0), (.5, .42), (0, .42)]\nf.add(cloth.wear('tshirt', on = f, step = .016, pieces = {'front': p, 'back': p}), 'Cotton', bone = 'body')\n"), "Cotton");
+    assert!(low(&short) > low(&plain) + 0.04, "drawn short: hem at {} and not {}", low(&short), low(&plain));
 }
 
 #[test]

@@ -329,7 +329,16 @@ f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")  # over them
   c = cloth.wear("coat", on=f, collar=True, cuffs=True, placket=True, pockets=["chest", "hip"], flaps=True)
   f.add(c, "Wool", swing=True); f.add(c.buttons(5), "Brass"); f.add(c.belt(), "Leather"); f.add(c.buckle(), "Brass")
   f.add(cloth.wear("jacket", on=f, hood="down"), "Fleece")      # or "up"
+  j = cloth.wear("jacket", on=f, collar=True, lapels=True)       # lapels fold back from an open front
+  f.add(j, "Wool"); f.add(j.zip(), "Brass")                      # a zip: open down an open front, done up on a closed one
   ```
+- **Pieces drawn by hand.** `pieces={"front": outline, "back": outline, "sleeve": .., "hood": ..}` gives
+  pieces their shape: outlines in metres as each lies flat, up the body or down the arm. Each piece the
+  garment is cut into takes the shape of its drawing, row by row up it: its width there and its whole
+  height, so a hem drawn wider flares and one drawn shorter rides up. What it is sewn to stays sewn to
+  its sides. Both of a pair (sleeves, a back of two halves) take the one drawing. Lengths stay within
+  three quarters and one and a half times the body's, so a drawing far off the body still makes a
+  garment, if not that one.
 - **What comes out.** A closed sheet of the fabric's thickness with a turned hem, smooth, its UVs the
   flat cloth in metres, thinned to `tris`. Garments are thinned to 14,000 triangles unless told.
 - **Numbers.** Each build line has `cloth`: points, seconds until still, stretch %, how far inside
@@ -359,10 +368,10 @@ f.add(solid.tube(ponytail, .03), "Hair", at="head+0,.08,.12", swing=True)      #
 - **For a game that would rather move it itself** the manifest lists `swing` for each figure: the chains, the bone each hangs
   from and its `radius`, and `body`: capsules for the trunk and legs, in metres at rest. Any
   spring-bone or cloth-bone solver takes these; the clips' own keys on those bones are then not played.
-- Clips added in the engine do not have it. Two layers that both swing do not touch each other. A clip that
-  puts a leg out at the side of a tight skirt can still bring it through: `poke` says so.
-
-Not built: garments from hand-drawn pattern pieces, lapels, zips.
+- **Layers.** What swings lies on what swung before it as that swung, its outer side 1 cm out past
+  its thickness: a coat over a skirt that both swing. Put the inner one on first.
+- Clips added in the engine do not have it. A clip that puts a leg out at the side of a tight skirt
+  can still bring it through: `poke` says so.
 
 ## Godot
 

@@ -328,7 +328,12 @@ pub fn shell(w: &Wear, files: &Files, wall: &Wall, step: f64, gap: f64) -> Resul
         let roll = (sleeves > 0 && (1..=sleeves).contains(&k)).then(|| plan.arms[k as usize - 1]);
         let back = bodies.iter().enumerate().any(|(i, _)| from + i as u8 == k);
         let view = if plan.hood.is_some() && (hood..hood + 2).contains(&k) { [0., 1.] } else { [if back { -1. } else { 1. }, 0.] };
-        let laid = lay(&s, &of, roll, view);
+        let mut laid = lay(&s, &of, roll, view);
+        let name = if (1..=sleeves).contains(&k) { "sleeve" } else if plan.legs && (k == 1 || k == 2) || k == 0 || k == right && w.open.is_some() { "front" } else if (from..from + bodies.len() as u8).contains(&k) { "back" } else if plan.hood.is_some() && (hood..hood + 2).contains(&k) { "hood" } else { "" };
+        // Each is laid as seen from outside it; both of a pair take the one drawing.
+        if let Some((_, drawn)) = w.pieces.iter().find(|p| p.0 == name) {
+            drawn_onto(&mut laid, drawn);
+        }
         let (lo, hi) = laid.iter().flatten().fold(([f64::MAX; 2], [f64::MIN; 2]), |(l, h), p| ([l[0].min(p[0]), l[1].min(p[1])], [h[0].max(p[0]), h[1].max(p[1])]));
         for (t, q) in of.iter().zip(laid) {
             flat[*t] = q.map(|q| [q[0] - lo[0] + x, q[1] - lo[1]]);
@@ -347,6 +352,52 @@ pub fn shell(w: &Wear, files: &Files, wall: &Wall, step: f64, gap: f64) -> Resul
         p.held.extend(l);
     }
     Ok(p)
+}
+
+/// The pieces a garment may be drawn as.
+pub const PIECES: &[&str] = &["front", "back", "sleeve", "hood"];
+
+/// A piece as laid flat made the shape of one drawn: row by row up it, its width where it is
+/// across the drawn one's there, and its height that of the drawn one. What it was sewn to is
+/// sewn to the drawn piece's sides as they come.
+fn drawn_onto(laid: &mut [[[f64; 2]; 3]], drawn: &[[f64; 2]]) {
+    let all = || laid.iter().flatten();
+    let (lo, hi) = all().fold(([f64::MAX; 2], [f64::MIN; 2]), |(l, h), p| ([l[0].min(p[0]), l[1].min(p[1])], [h[0].max(p[0]), h[1].max(p[1])]));
+    let (dlo, dhi) = drawn.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(l, h), p| ([l[0].min(p[0]), l[1].min(p[1])], [h[0].max(p[0]), h[1].max(p[1])]));
+    if hi[1] - lo[1] < 1e-6 || dhi[1] - dlo[1] < 1e-6 {
+        return;
+    }
+    // Across the laid piece at each of a few heights, evened out.
+    const ROWS: usize = 24;
+    let row = |y: f64| (((y - lo[1]) / (hi[1] - lo[1])) * ROWS as f64).clamp(0., ROWS as f64 - 1e-9) as usize;
+    let mut across = vec![(f64::MAX, f64::MIN); ROWS];
+    all().for_each(|p| { let r = &mut across[row(p[1])]; *r = (r.0.min(p[0]), r.1.max(p[0])) });
+    for i in 0..ROWS {
+        if across[i].0 > across[i].1 {
+            across[i] = (0..ROWS).map(|j| (j.abs_diff(i), across[j])).filter(|x| x.1.0 <= x.1.1).min_by_key(|x| x.0).map_or((lo[0], hi[0]), |x| x.1);
+        }
+    }
+    let at = |y: f64| { let f = ((y - lo[1]) / (hi[1] - lo[1]) * ROWS as f64 - 0.5).clamp(0., ROWS as f64 - 1.); let (i, x) = (f.floor() as usize, f.fract()); let j = (i + 1).min(ROWS - 1); (across[i].0 + (across[j].0 - across[i].0) * x, across[i].1 + (across[j].1 - across[i].1) * x) };
+    // Across the drawn one at a height: its leftmost and rightmost there.
+    let cross = |y: f64| {
+        let mut ends = (f64::MAX, f64::MIN);
+        for i in 0..drawn.len() {
+            let (a, b) = (drawn[i], drawn[(i + 1) % drawn.len()]);
+            if (a[1] - y) * (b[1] - y) <= 0. && a[1] != b[1] {
+                let x = a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]);
+                ends = (ends.0.min(x), ends.1.max(x));
+            }
+        }
+        if ends.0 > ends.1 { (dlo[0], dhi[0]) } else { ends }
+    };
+    for p in laid.iter_mut().flatten() {
+        let t = (p[1] - lo[1]) / (hi[1] - lo[1]);
+        let y = dlo[1] + t * (dhi[1] - dlo[1]);
+        let (a, b) = at(p[1]);
+        let s = if b - a > 1e-9 { (p[0] - a) / (b - a) } else { 0.5 };
+        let (c, d) = cross(y.clamp(dlo[1] + 1e-9, dhi[1] - 1e-9));
+        *p = [c + (d - c) * s, y];
+    }
 }
 
 // ------------------------------------------------------------------ the shell

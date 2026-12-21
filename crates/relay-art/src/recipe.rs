@@ -175,7 +175,7 @@ pub enum Cut {
     Pillow { w: f64, h: f64, fill: f64, pucker: f64 },
     Cushion { w: f64, d: f64, h: f64, r: f64, fill: f64, pucker: f64 },
     Curtain { w: f64, h: f64, span: f64, folds: u32 },
-    Wear(Wear),
+    Wear(Box<Wear>),
 }
 
 /// A garment made from the body it is worn on: a shell round it, cut off where it ends, taken
@@ -204,6 +204,10 @@ pub struct Wear {
     /// It goes on over the head, open at the face.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hood: bool,
+    /// Pieces drawn by hand, by name ("front", "back", "sleeve", "hood"): outlines in metres as
+    /// each lies flat, up the body or down the arm. The cloth of that piece takes the drawn shape.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pieces: Vec<(String, Vec<[f64; 2]>)>,
 }
 
 /// Where a garment ends: cut round where a plane meets it nearest `at`, all past it left out.
