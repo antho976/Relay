@@ -1269,3 +1269,33 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   unchanged, while the build says it succeeded: such a file is given a time the build tool sees. A main
   checkout that holds nothing (no commit on its branch) is no donor, and its worktrees share a build all the
   same, from the second one on; one a script has built already goes on at its own path.
+- **D196 A turn lasts as long as the editor, and a stuck build says so.** A script that starts an editor in the
+  background and ends gave its turn back at once, and a second editor started beside the first. A flag for it
+  would be one more thing agents forget and one more line every chat reads, so `relay turn` does it unasked: it
+  makes itself the parent of whatever its command detaches, and hands the turn to what is left. Which daemons
+  are meant to stay is a list, and a wrong guess costs five minutes, not a turn held for ever.
+  Lateness is measured against the same command in the same project, not a limit someone sets: a cold Unreal
+  build and a unit test have no time in common. It needs three runs to know, and until then says nothing.
+  Gaming mode gives memory back by pushing out what nobody has touched, not by ending programs. Closing an
+  editor an agent opened can lose unsaved work, so that stays the person's choice: the agent is asked to save
+  and close it. The ceiling is set only once the memory is out: setting it first would have the person's own
+  service manager do the pushing, as their game starts.
+- **D197 Undo points are what the files were, and going back takes out one session's part.** A snapshot put
+  back whole is what loses work: the person's edit since, another session's, a commit taken in from the
+  shared branch. So a point holds both ends of a turn, and going back is a merge of its reverse, which stops
+  at a file where the two meet. Not git stashes or hidden commits: they write into the repository's objects,
+  run its filters over every large asset, and an agent's `git gc` or `reset` can reach them. A copy that
+  shares its blocks costs no time and no room, and git is asked only what differs. The looking happens beside
+  the turn, while the model reads; the first tool waits for it, since a point taken after the first write is
+  wrong. Commits stay: an agent that committed and was undone has the undoing as a change to commit, never a
+  branch that moved under a pull request. It costs an agent one line in what it is told of Relay.
+- **D198 An agent hears that its files moved on the shared branch while it works, and only then.** It used to
+  find out at the rebase, after building on the old version. `relay submit` mailed every open session about
+  every push, and most of those mails said that none of their files had changed: each was read, acknowledged
+  and of no use. Now the engine compares: what the base changed since the checkout left it, against what the
+  session changed, committed, claimed or is about to write. Only a file in both is said, once a version, in
+  one line with the answer to a hook, which costs no call to read and no mail to acknowledge. Where the two
+  changed the same places it says so, and for a file that is not text that one version must go, since that is
+  what decides whether to stop now or rebase later. Sessions that no hook answers (Codex, a push to another
+  branch than the base) still get the mail. Nothing asks GitHub more often for it: the shared branch is one
+  more name in the query the pull requests already make every three minutes.

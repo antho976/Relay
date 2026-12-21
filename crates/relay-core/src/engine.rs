@@ -656,6 +656,10 @@ pub struct Engine {
     pub(crate) turns: crate::turns::Turns,
     /// Background runs (`runs`): commands that outlive the shell that started them. Its own lock.
     pub(crate) runs: crate::runs::Runs,
+    /// The files of each checkout before its turns (`undo`). Its own locks; never the store's.
+    pub(crate) undo: crate::undo::Undo,
+    /// What moved on the shared branch under each session (`behind`). Its own locks too.
+    pub(crate) behind: crate::behind::Behind,
     /// The newest priority message each session's hooks have been told of ([`Engine::mail_hint`]).
     mail_hinted: std::sync::Mutex<HashMap<Id, Id>>,
     /// The desktop apps that offered to draw designs for `design.render`, and the renders
@@ -743,6 +747,8 @@ impl Engine {
                 device_leases: Default::default(),
                 turns: crate::turns::Turns::default(),
                 runs: crate::runs::Runs::default(),
+                undo: crate::undo::Undo::default(),
+                behind: crate::behind::Behind::default(),
                 mail_hinted: std::sync::Mutex::new(HashMap::new()),
                 renders: Default::default(),
                 pictures: Default::default(),
@@ -1289,33 +1295,45 @@ impl Engine {
         // audit record. Resolve the actor again after the transaction so acknowledgements and
         // idempotent replays always carry the live count. Authentication failures get no hint.
         response.mail = self.mail_hint(&req, door);
+        response.told = self.told(&req, door);
         response
+    }
+
+    /// What a hook puts before its agent besides mail (`behind`). Only the hooks whose answer
+    /// Claude Code reads take it, so it is not spent on one that does not.
+    fn told(&self, req: &Request, door: Door) -> Option<String> {
+        if req.op != "session.report" || !crate::behind::any(self) || !matches!(req.payload["data"]["hook_event_name"].as_str(), Some("PostToolUse" | "PostToolUseFailure" | "UserPromptSubmit")) {
+            return None;
+        }
+        let caller = self.caller(&self.store.lock(), req, door)?;
+        crate::behind::news(self, caller)
+    }
+
+    /// The live session a request is from, authenticated as [`Engine::resolve_actor`] does it.
+    fn caller(&self, conn: &rusqlite::Connection, req: &Request, door: Door) -> Option<Id> {
+        let row = crate::sessions::by_name(conn, req.actor.session_name()?).ok()?;
+        let known = !matches!(door, Door::Socket) || !row.token.is_empty() && req.token.as_deref() == Some(row.token.as_str());
+        known.then_some(row.session.id)
     }
 
     /// The post-commit `mail` sideband: the same authentication [`Engine::resolve_actor`] does,
     /// and the count, under one acquisition of the store lock rather than two. A request that
     /// cannot be attributed to a live, authenticated session gets no hint, exactly as before.
     fn mail_hint(&self, req: &Request, door: Door) -> Option<MailHint> {
-        let name = req.actor.session_name()?;
+        req.actor.session_name()?;
         let conn = self.store.lock();
-        let row = crate::sessions::by_name(&conn, name).ok()?;
-        if matches!(door, Door::Socket) {
-            let token = req.token.as_deref()?;
-            if row.token.is_empty() || row.token != token {
-                return None;
-            }
-        }
+        let caller = self.caller(&conn, req, door)?;
         let (count, newest): (i64, Option<Id>) = conn
             .prepare_cached(UNREAD_PRIORITY_SQL)
             .ok()?
-            .query_row([row.session.id], |row| Ok((row.get(0)?, row.get(1)?)))
+            .query_row([caller], |row| Ok((row.get(0)?, row.get(1)?)))
             .ok()?;
         // The lifecycle hooks report every tool call, and what they are told is put before the
         // agent: there a message is mentioned once. The agent's own calls are told every time.
         if req.op == "session.report" {
             let newest = newest?;
             let mut hinted = self.mail_hinted.lock().unwrap_or_else(PoisonError::into_inner);
-            if hinted.insert(row.session.id, newest).is_some_and(|before| before >= newest) {
+            if hinted.insert(caller, newest).is_some_and(|before| before >= newest) {
                 return None;
             }
         }

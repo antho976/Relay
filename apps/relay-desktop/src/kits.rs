@@ -72,6 +72,15 @@ impl Kits {
         }
     }
 
+    /// Closes the list; whether it was open.
+    pub fn close(&mut self, cx: &mut Context<Self>) -> bool {
+        let open = std::mem::take(&mut self.open);
+        if open {
+            cx.notify();
+        }
+        open
+    }
+
     fn read(&mut self, cx: &mut Context<Self>) {
         let link = self.link.clone();
         cx.spawn(async move |this, cx| {

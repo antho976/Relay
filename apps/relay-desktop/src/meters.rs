@@ -116,6 +116,26 @@ fn own() -> Option<(f64, u64)> {
     Some((pages * 4096. / (1 << 20) as f64, ticks))
 }
 
+const HOURS: &str = "5-hour limit";
+const WEEK: &str = "Weekly \u{b7} all models";
+
+/// The plan's limits in `usage.get`'s windows for Claude, at `now`: the two every plan has, then
+/// those of one model (Fable's week), which run out by themselves while the others have room.
+fn windows(usage: &Value, now: i64) -> Vec<(&'static str, f64, Option<i64>, bool)> {
+    let of = |family: &str| usage.as_object().into_iter().flatten().map(|(key, _)| key.as_str()).find(|key| key.to_ascii_lowercase().contains(family));
+    let models = [("Weekly \u{b7} Fable", "fable"), ("Weekly \u{b7} Opus", "opus"), ("Weekly \u{b7} Sonnet", "sonnet")].map(|(label, family)| (label, of(family)));
+    [(HOURS, Some("five_hour")), (WEEK, Some("seven_day"))].into_iter().chain(models)
+        .filter_map(|(label, key)| {
+            let window = &usage[key?];
+            let used = window["used_pct"].as_f64()?;
+            let resets = window["resets_at"].as_i64();
+            Some(match resets {
+                Some(at) if at <= now => (label, 0., None, true),
+                _ => (label, used, resets, false),
+            })
+        }).collect()
+}
+
 impl Meters {
     pub fn new(link: Arc<Link>, cx: &mut Context<Self>) -> Self {
         let mut meters = Meters { link, usage: Value::Null, resources: Value::Null, own: (0., 0.), ticks: None, open: None, front: true, reading: false, read_at: None, soon: None };
@@ -183,20 +203,11 @@ impl Meters {
         parts
     }
 
-    /// The plan's two windows: what is used of each, and when it resets. Claude reports only after
+    /// The plan's windows: what is used of each, and when it resets. Claude reports only after
     /// a turn, so a window whose reset has passed since has rolled over: nothing of it is used, and
     /// its time is `None` with `true` (v4's `Window::stale`).
     fn windows(&self) -> Vec<(&'static str, f64, Option<i64>, bool)> {
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |now| now.as_secs() as i64);
-        [("5-hour limit", "five_hour"), ("Weekly · all models", "seven_day")].into_iter()
-            .filter_map(|(label, key)| {
-                let used = self.usage[key]["used_pct"].as_f64()?;
-                let resets = self.usage[key]["resets_at"].as_i64();
-                Some(match resets {
-                    Some(at) if at <= now => (label, 0., None, true),
-                    _ => (label, used, resets, false),
-                })
-            }).collect()
+        windows(&self.usage, std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |now| now.as_secs() as i64))
     }
 
     fn holds_card(&self) -> Div {
@@ -274,8 +285,9 @@ impl Render for Meters {
         let parts = self.parts();
         let (mb, cpu) = parts.iter().fold((0., 0.), |(mb, cpu), part| (mb + part.1, cpu + part.2));
         let said = format!("Relay {} \u{b7} {cpu:.0}% CPU", memory(mb));
-        // The tightest of the plan's windows is the ring's.
-        let tightest = self.windows().into_iter().map(|(_, used, _, _)| used).fold(None, |most: Option<f64>, used| Some(most.map_or(used, |most| most.max(used))));
+        // The tightest of the plan's windows is the ring's: of those that stop every model, as one
+        // model's own full is no reason to wait.
+        let tightest = self.windows().into_iter().filter(|(label, ..)| [HOURS, WEEK].contains(label)).map(|(_, used, _, _)| used).fold(None, |most: Option<f64>, used| Some(most.map_or(used, |most| most.max(used))));
         let open = self.open;
         let close = cx.listener(|meters: &mut Meters, _: &gpui::MouseDownEvent, _, cx| {
             meters.open = None;
@@ -301,5 +313,17 @@ impl Render for Meters {
                 Some(Card::Usage) => Some(card(self.usage_card(), "usage-card")),
                 None => None,
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_models_own_week_is_shown_after_the_plans_limits() {
+        let usage = json!({"seven_day": {"used_pct": 40.0, "resets_at": 900}, "five_hour": {"used_pct": 12.0, "resets_at": 100}, "seven_day_fable": {"used_pct": 88.0, "resets_at": 900}, "overage": {"used_pct": 1.0}});
+        assert_eq!(windows(&usage, 500), [(HOURS, 0., None, true), (WEEK, 40., Some(900), false), ("Weekly \u{b7} Fable", 88., Some(900), false)]);
+        assert!(windows(&Value::Null, 500).is_empty());
     }
 }
