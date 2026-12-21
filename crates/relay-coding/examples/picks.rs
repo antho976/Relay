@@ -1,5 +1,7 @@
 //! What `relay test` would run for a change to each function, against which tests really run it,
 //! as told by marks put in the source (probe.rs): `picks <maps> <probe.tsv> <truth folder> <every nth>`.
+//! `<maps>` holds what `relay test --all` learned here (`~/.cache/relay/tests/…/relay-core~*.json`
+//! and `relay-cli~*.json`), of the same commit the marks were put in. How it is run: docs/CODING.md.
 use relay_coding::{learned::Learned, reach::{Change, Package, Pick, Target, Workspace}};
 use std::collections::{BTreeMap, BTreeSet};
 fn main() {
@@ -39,7 +41,7 @@ fn main() {
         let text: String = was.lines().enumerate().map(|(n, l)| if n == at { format!("{l} ;\n") } else { format!("{l}\n") }).collect();
         let workspace = Workspace::read(packages.clone(), &files, |path| if path == f[1] { Some(text.clone()) } else { std::fs::read_to_string(path).ok() });
         let mut now = now.clone(); now.insert(f[1].into(), "changed".into());
-        let (picks, _) = workspace.choose(&maps, &[Change { path: f[1].into(), lines: Some(vec![at..at + 1]) }], &now, |_| Some(was.clone()));
+        let (picks, _) = workspace.choose(&maps, &[Change { path: f[1].into(), lines: Some(std::iter::once(at..at + 1).collect()) }], &now, |_| Some(was.clone()));
         let mut picked = BTreeSet::new(); let mut whole = 0;
         for ((package, target), pick) in &picks {
             let name = match target { Target::Unit => "unit", Target::Test(n) => n };
@@ -50,7 +52,7 @@ fn main() {
         told.lock().unwrap().push((missed.len(), real.len(), picked.len(), whole, format!("{}:{} {}: {} of {} missed, {} picked: {}", f[1], head + 1, f[2], missed.len(), real.len(), picked.len(), missed.first().cloned().unwrap_or_default())));
     }); });
     let mut told = told.into_inner().unwrap();
-    told.sort_by(|a, b| b.0.cmp(&a.0));
+    told.sort_by_key(|t| std::cmp::Reverse(t.0));
     for t in told.iter().take(15).filter(|t| t.0 > 0) { println!("{}", t.4); }
     told.sort_by_key(|t| std::cmp::Reverse(t.2 as i64 - t.1 as i64));
     println!("-- most picked for nothing");

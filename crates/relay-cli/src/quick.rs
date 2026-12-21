@@ -283,6 +283,14 @@ impl Drop for Plan {
     fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.folder); }
 }
 
+/// How one test went.
+struct Went {
+    passed: bool,
+    /// What it printed, when it failed.
+    text: String,
+    ran: Option<trace::Ran>,
+}
+
 /// `relay hook test-program <program> [args…]`, in place of a test program cargo built: its
 /// planned tests, each in a process of its own, and which lines each ran where that is not known yet.
 pub fn program(args: &[String]) -> Result<u8> {
@@ -324,7 +332,7 @@ pub fn program(args: &[String]) -> Result<u8> {
     // A file saved after the program was built is not what the program was built from.
     let written = |path: &Path| std::fs::metadata(path).and_then(|file| file.modified()).ok();
     let held = built.as_ref().filter(|built| { let ours = written(Path::new(path)); built.files.iter().all(|file| written(&root.join(file)) <= ours) }).map(|built| change::keep(&root, &built.files));
-    let one = |name: &str| -> Result<(bool, String, Option<trace::Ran>)> {
+    let one = |name: &str| -> Result<Went> {
         let mut run = run();
         run.args(["--exact", name, "--test-threads=1"]);
         let (text, status, ran) = match &built {
@@ -334,11 +342,11 @@ pub fn program(args: &[String]) -> Result<u8> {
             }
             None => { let (text, code) = capture(&mut run)?; (text, code, None) }
         };
-        let text = if status == 0 || text.contains("\ntest result: ") { text } else { format!("test {name} ... FAILED\n{text}\nit ended with {}\n", if status > 128 { format!("signal {}", status - 128) } else { format!("exit {status}") }) };
-        Ok((status == 0, text, ran))
+        let text = if status == 0 { String::new() } else if text.contains("\ntest result: ") { text } else { format!("test {name} ... FAILED\n{text}\nit ended with {}\n", if status > 128 { format!("signal {}", status - 128) } else { format!("exit {status}") }) };
+        Ok(Went { passed: status == 0, text, ran })
     };
     let next = AtomicUsize::new(0);
-    let done: Mutex<Vec<(usize, bool, String, Option<trace::Ran>)>> = Mutex::new(Vec::new());
+    let done: Mutex<Vec<(usize, Went)>> = Mutex::new(Vec::new());
     let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
     let broke: Mutex<Option<anyhow::Error>> = Mutex::new(None);
     std::thread::scope(|scope| {
@@ -347,7 +355,7 @@ pub fn program(args: &[String]) -> Result<u8> {
                 let at = next.fetch_add(1, Ordering::Relaxed);
                 let Some(name) = names.get(at) else { return };
                 match one(name) {
-                    Ok((passed, text, ran)) => done.lock().unwrap().push((at, passed, if passed { String::new() } else { text }, ran)),
+                    Ok(went) => done.lock().unwrap().push((at, went)),
                     Err(error) => { broke.lock().unwrap().get_or_insert(error); return; }
                 }
             });
@@ -359,22 +367,22 @@ pub fn program(args: &[String]) -> Result<u8> {
         return as_it_is();
     }
     let mut done = done.into_inner().unwrap();
-    done.sort_unstable_by_key(|(at, ..)| *at);
+    done.sort_unstable_by_key(|(at, _)| *at);
     // A test that only fails in company is told as that, not as what the change broke.
     let mut alone = Vec::new();
-    if (1..=5).contains(&done.iter().filter(|(_, passed, ..)| !passed).count()) && names.len() > 1 {
-        for (at, passed, text, _) in done.iter_mut().filter(|(_, passed, ..)| !passed) {
-            if one(names[*at])?.0 { *passed = true; text.clear(); alone.push(names[*at].as_str()); }
+    if (1..=5).contains(&done.iter().filter(|(_, went)| !went.passed).count()) && names.len() > 1 {
+        for (at, went) in done.iter_mut().filter(|(_, went)| !went.passed) {
+            if one(names[*at])?.passed { went.passed = true; alone.push(names[*at].as_str()); }
         }
     }
-    let failed: Vec<&str> = done.iter().filter(|(_, passed, ..)| !passed).map(|(at, ..)| names[*at].as_str()).collect();
-    for (_, _, text, _) in done.iter().filter(|(_, passed, ..)| !passed) { println!("{}", text.trim()); println!(); }
+    let failed: Vec<&str> = done.iter().filter(|(_, went)| !went.passed).map(|(at, _)| names[*at].as_str()).collect();
+    for (_, went) in done.iter().filter(|(_, went)| !went.passed) { println!("{}\n", went.text.trim()); }
     let ran = done.len() - failed.len();
     // Each failure said its own `1 failed` above.
     println!("\ntest result: {}. {ran} passed; 0 failed; {} ignored; finished", if failed.is_empty() { "ok" } else { "FAILED" }, if wanted.is_none() { ignored.len() } else { 0 });
     if !alone.is_empty() { println!("warning: passed only when run again alone: {}\n  --> {package}\n", alone.join(", ")); }
     if let (Some(built), Some(held)) = (&built, held) {
-        let ran: Vec<(String, trace::Ran, bool)> = done.into_iter().filter_map(|(at, passed, _, ran)| Some((names[at].clone(), ran?, passed))).collect();
+        let ran: Vec<(String, trace::Ran, bool)> = done.into_iter().filter_map(|(at, went)| Some((names[at].clone(), went.ran?, went.passed))).collect();
         let place = Learned::place(Path::new(all["store"].as_str().unwrap_or_default()), &package, pick["target"].as_str().unwrap_or_default());
         if let Err(error) = Learned::of(built, &ran, held).save(&place) { eprintln!("relay test: what the tests ran was not kept: {error}"); }
     }

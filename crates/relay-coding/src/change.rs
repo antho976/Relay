@@ -201,7 +201,8 @@ mod tests {
         write("a.rs", "fn a() {}\nfn c() { 1; }\nfn d() { 2; }\n");
         let left = kept.left(&keep(root, &files));
         assert_eq!(left, ["a.rs"]);
-        assert_eq!(lines(root, &base, &left, &kept)[0].lines, Some(vec![2..3]), "what ran already is not what changed");
+        let again = lines(root, &base, &left, &kept)[0].lines.clone().unwrap();
+        assert_eq!((again.len(), &again[0]), (1, &(2..3)), "what ran already is not what changed");
     }
 
     #[test]

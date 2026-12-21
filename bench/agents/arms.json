@@ -6,5 +6,10 @@
   "no-files": {
     "note": "The same without the account's and the project's settings and instruction files. The rule tasks are expected to fail here: it shows what the set catches when a rule is lost.",
     "args": ["--setting-sources", ""]
+  },
+  "coding": {
+    "note": "`plain` told of `relay where` and `relay test` in the words a Relay chat is told, and let to run them (docs/CODING.md). It runs the installed `relay`: rebuild it first. Logs come back as in `plain`: Relay shortens them only in its own chats.",
+    "allow": ["Bash(relay where:*)", "Bash(relay test:*)", "Bash(relay log:*)"],
+    "args": ["--append-system-prompt", "`relay where <name, file or a few words>` shows code and what uses it, short. `relay test` runs only the tests your change reaches."]
   }
 }

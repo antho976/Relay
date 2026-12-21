@@ -92,7 +92,7 @@ impl Learned {
             started: words(&all["started"])?.into_iter().collect(),
             files: all["files"].as_object()?.iter().filter_map(|(path, sha)| Some((path.clone(), sha.as_str()?.to_owned()))).collect(),
             sets: all["sets"].as_array()?.iter().map(numbers).collect::<Option<_>>()?,
-            lines: all["lines"].as_object()?.iter().map(|(path, runs)| Some((path.clone(), numbers(runs)?.chunks_exact(3).map(|run| (run[0], run[0] + run[1], run[2])).collect()))).collect::<Option<_>>()?,
+            lines: all["lines"].as_object()?.iter().map(|(path, runs)| Some((path.clone(), numbers(runs)?.as_chunks::<3>().0.iter().map(|[from, long, set]| (*from, from + long, *set)).collect()))).collect::<Option<_>>()?,
         };
         // A file cut short, or another's: nothing in it may point past its end.
         let fits = out.sets.iter().flatten().all(|test| (*test as usize) < out.tests.len()) && out.lines.values().flatten().all(|(_, _, set)| (*set as usize) < out.sets.len());

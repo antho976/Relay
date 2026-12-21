@@ -179,7 +179,7 @@ impl Source {
             let own = match self.lang {
                 Lang::Rust => text.strip_prefix("//!"),
                 Lang::Markdown => (!text.starts_with('#')).then_some(text),
-                Lang::Python => Some(text.trim_matches('"')).filter(|_| self.parts.get(self.lines[line]).is_some_and(|part| *part != 0)),
+                Lang::Python => self.parts.get(self.lines[line]).is_some_and(|part| *part != 0).then(|| text.trim_matches('"')),
                 _ => text.strip_prefix("//").or_else(|| text.strip_prefix('*')).or_else(|| text.strip_prefix("/*")).or_else(|| text.strip_prefix('#').filter(|_| self.lang != Lang::Cpp)).map(|text| text.trim_start_matches(['*', '!', '/'])),
             };
             match own {
@@ -342,7 +342,7 @@ fn declares(lang: Lang, line: &str, body: bool, typed: bool) -> Option<(String, 
                 "public" | "private" | "internal" | "protected" | "override" | "open" | "abstract" | "final" | "suspend" | "inline" | "operator" | "infix" | "data" | "sealed" | "enum" | "value" | "inner" | "const" | "lateinit" | "tailrec" | "external" | "actual" | "expect" | "annotation" | "companion" if rest.starts_with(' ') => line = rest.trim_start(),
                 "fun" => {
                     let mut rest = rest.trim_start();
-                    if rest.starts_with("interface ") { return some(word(&rest[10..]).0, "interface"); }
+                    if let Some(rest) = rest.strip_prefix("interface ") { return some(word(rest).0, "interface"); }
                     if rest.starts_with('<') { rest = rest[angle(rest)..].trim_start(); }
                     let head = rest.split('(').next().unwrap_or(rest);
                     return some(head.rsplit('.').next().unwrap_or(head).trim().trim_matches('`'), "fun").filter(|(name, _)| !name.contains(' '));
@@ -398,7 +398,7 @@ fn declares(lang: Lang, line: &str, body: bool, typed: bool) -> Option<(String, 
                 // `enum class EFoo : uint8`, `class GAME_API AFoo : public AActor`.
                 if kind == "enum" { rest = rest.strip_prefix("class ").or(rest.strip_prefix("struct ")).unwrap_or(rest).trim_start(); }
                 let head = rest.split([':', '{', ';', '<', '(']).next().unwrap_or(rest);
-                let name = head.split_whitespace().filter(|word| *word != "final").next_back().unwrap_or("");
+                let name = head.split_whitespace().rfind(|word| *word != "final").unwrap_or("");
                 // `class AFoo;` only says there is one.
                 if rest.trim_end().ends_with(';') && !rest.contains('{') { return None; }
                 return some(word(name).0, match kind { "class" => "class", "struct" => "struct", "enum" => "enum", "namespace" => "namespace", "interface" => "interface", "record" => "record", _ => "union" });

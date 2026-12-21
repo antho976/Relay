@@ -70,7 +70,7 @@ mod imp {
     fn moved(pid: i32, program: &Program) -> io::Result<u64> {
         let told = std::fs::read(format!("/proc/{pid}/auxv"))?;
         let word = |bytes: &[u8]| u64::from_ne_bytes(bytes.try_into().unwrap_or_default());
-        told.chunks_exact(16).find(|pair| word(&pair[..8]) == libc::AT_ENTRY).map(|pair| word(&pair[8..]) - program.entry)
+        told.as_chunks::<16>().0.iter().find(|pair| word(&pair[..8]) == libc::AT_ENTRY).map(|pair| word(&pair[8..]) - program.entry)
             .ok_or_else(|| io::Error::other("the program's place in memory is not told"))
     }
 

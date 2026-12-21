@@ -75,7 +75,7 @@ impl<'a> Elf<'a> {
 
     /// Every function: where it starts and how long it is, in that order.
     fn functions(&self) -> Vec<(u64, u64)> {
-        let mut out: Vec<(u64, u64)> = self.section(".symtab").chunks_exact(24).filter_map(|symbol| {
+        let mut out: Vec<(u64, u64)> = self.section(".symtab").as_chunks::<24>().0.iter().filter_map(|symbol| {
             let (kind, place, at, size) = (symbol[4] & 15, number(symbol, 6, 2)?, number(symbol, 8, 8)?, number(symbol, 16, 8)?);
             (kind == 2 && place != 0 && size > 0).then_some((at, size))
         }).collect();

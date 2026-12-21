@@ -419,7 +419,7 @@ enum Kind {
 
 /// A line that only says something went as it should: nothing to show for the end of a failure.
 fn well(line: &str) -> bool {
-    line.starts_with("test ") && (line.ends_with("... ok") || line.contains("... ignored")) || starts_any(line, &["test result: ok.", "running "]) && line.ends_with(|c: char| c == 's')
+    line.starts_with("test ") && (line.ends_with("... ok") || line.contains("... ignored")) || starts_any(line, &["test result: ok.", "running "]) && line.ends_with('s')
         || starts_any(line.trim_start(), &["Compiling ", "Checking ", "Doc-tests ", "Running ", "Downloaded ", "Fresh "]) || line == "running 1 test"
 }
 
