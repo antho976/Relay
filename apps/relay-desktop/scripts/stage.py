@@ -29,7 +29,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 OUT = ROOT / "target" / "desktop-stage"
 STATE = OUT / "state.json"
-WINDOW = ROOT / "target" / "relay-desktop" / "release" / "relay-desktop"
+# V5_WINDOW names another build of the window, to compare two on one machine.
+WINDOW = Path(os.environ.get("V5_WINDOW") or ROOT / "target" / "relay-desktop" / "release" / "relay-desktop")
 STAGE = ROOT / "target" / "debug" / "examples" / "chat_stage"
 FAKE = ROOT / "scripts" / "wayland-fake-input.py"
 TCK = os.sysconf("SC_CLK_TCK")
