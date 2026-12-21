@@ -63,7 +63,7 @@ async fn a_turn_lasts_as_long_as_the_editor_its_command_left_running() {
         assert!(waits.join().unwrap().status.success());
         until("both gave their turns back", || turns(&e).is_empty());
         // A build daemon that stays for the next build is not what the turn was for.
-        let out = turn(&["--", "bash", "-c", "(exec -a sccache setsid sleep 5) >/dev/null 2>&1 </dev/null & exit 0"]);
+        let out = turn(&["--", "bash", "-c", "setsid bash -c 'exec -a sccache sleep 5' >/dev/null 2>&1 </dev/null & exit 0"]);
         assert!(out.status.success() && !String::from_utf8_lossy(&out.stderr).contains("left"), "{}", String::from_utf8_lossy(&out.stderr));
         until("its turn went back", || turns(&e).is_empty());
     }).await.unwrap();
