@@ -213,12 +213,13 @@ fn steps(log: &[u8]) -> Vec<(String, String, bool)> {
     }).collect()
 }
 
-fn names(worktree: &Path, from: &str, to: &str) -> Vec<String> {
+/// The files commit `to` has differently from `from`.
+pub(crate) fn names(worktree: &Path, from: &str, to: &str) -> Vec<String> {
     git(worktree, &["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", from, to, "--"], None)
         .map(|out| out.split(|byte| *byte == 0).filter(|name| !name.is_empty()).map(|name| String::from_utf8_lossy(name).into_owned()).collect()).unwrap_or_default()
 }
 
-fn git(worktree: &Path, args: &[&str], input: Option<&[u8]>) -> Option<Vec<u8>> {
+pub(crate) fn git(worktree: &Path, args: &[&str], input: Option<&[u8]>) -> Option<Vec<u8>> {
     let mut command = Command::new("git");
     command.arg("-C").arg(worktree).args(["-c", "core.quotePath=false", "-c", "color.ui=never"]).args(args).env("GIT_OPTIONAL_LOCKS", "0").env("GIT_LITERAL_PATHSPECS", "1");
     let out = match input {
@@ -297,6 +298,25 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// `path` as it is on disk now.
+    pub fn now(&self, path: &str) -> Was {
+        let at = self.worktree.join(path);
+        match std::fs::symlink_metadata(&at) {
+            Ok(meta) if meta.is_symlink() => std::fs::read_link(&at).map_or(Was::Lost, |to| Was::Link(to.to_string_lossy().into_owned())),
+            Ok(meta) if meta.is_file() => Was::Copy { from: at, mode: meta.permissions().mode() },
+            Ok(_) => Was::Lost,
+            Err(_) => Was::Absent,
+        }
+    }
+
+    /// Whether a version of `path` is text, which two versions can be brought together of.
+    pub fn is_text(&self, was: &Was, path: &str) -> bool {
+        match was {
+            Was::Committed { oid, .. } if self.large(oid).is_some() => false,
+            _ => self.bytes(was, path).is_some_and(|bytes| !bytes[..bytes.len().min(8000)].contains(&0)),
+        }
+    }
+
     fn bytes<'b>(&self, was: &'b Was, path: &str) -> Option<Cow<'b, [u8]>> {
         match was {
             Was::Committed { rev, oid, .. } => self.written(oid, path)
@@ -362,7 +382,7 @@ impl<'a> Reader<'a> {
     pub fn with(&self, now: &Was, from: &Was, to: &Was, path: &str) -> Option<Was> {
         let text = |was: &Was| self.bytes(was, path).filter(|bytes| !bytes[..bytes.len().min(8000)].contains(&0)).map(Cow::into_owned);
         let (now_text, from, to) = (text(now)?, text(from)?, text(to)?);
-        let dir = tempfile::tempdir_in(self.kept).ok()?;
+        let dir = tempfile::tempdir_in(self.kept).or_else(|_| tempfile::tempdir()).ok()?;
         for (name, bytes) in [("now", &now_text), ("from", &from), ("to", &to)] {
             std::fs::write(dir.path().join(name), bytes).ok()?;
         }

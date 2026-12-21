@@ -1097,19 +1097,23 @@ async fn lifecycle_report(instance: Instance, actor_override: Option<&str>, kind
     let response = client.call(&request, |_| {}).await?;
     // Not in a chat: the engine hands a chat its mail, and it has no mailbox to list.
     let chat = std::env::var("RELAY_MCP_STYLE").is_ok_and(|style| style.split(',').any(|part| part.trim() == "chat"));
-    if let Some(told) = response.mail.as_ref().filter(|_| !chat).and_then(|mail| mail_context(event.as_deref(), mail.priority)) {
+    let mail = response.mail.as_ref().filter(|_| !chat).map(|mail| mail.priority);
+    if let Some(told) = added_context(event.as_deref(), mail, response.told.as_deref()) {
         println!("{told}");
     }
     response.into_result().map(|_| ()).map_err(|error| anyhow!("{}: {}", error.code, error.message))
 }
 
-/// What Claude Code is given with a tool's result when priority mail has arrived: without it a
-/// session hears of its mail only when it next calls Relay, which can be an hour into a build.
-/// The engine hints here once per message. Only these events take added context.
-fn mail_context(event: Option<&str>, unread: u32) -> Option<Value> {
+/// What Claude Code is given with a tool's result: that priority mail has arrived, without which a
+/// session hears of its mail only when it next calls Relay, which can be an hour into a build, and
+/// what the engine says it should know (`told`). The engine says each once. Only these events take
+/// added context.
+fn added_context(event: Option<&str>, unread: Option<u32>, told: Option<&str>) -> Option<Value> {
     let event = event.filter(|event| matches!(*event, "PostToolUse" | "PostToolUseFailure" | "UserPromptSubmit"))?;
-    Some(json!({"hookSpecificOutput": {"hookEventName": event, "additionalContext": format!(
-        "RELAY priority mail: {unread} unread. Finish the current atomic action, then call mailbox.list with unread_only true and acknowledge each message.")}}))
+    let mail = unread.map(|unread| format!(
+        "RELAY priority mail: {unread} unread. Finish the current atomic action, then call mailbox.list with unread_only true and acknowledge each message."));
+    let words: Vec<&str> = told.into_iter().chain(mail.as_deref()).collect();
+    (!words.is_empty()).then(|| json!({"hookSpecificOutput": {"hookEventName": event, "additionalContext": words.join("\n")}}))
 }
 
 /// The hook payload as `session.report` gets it. A PostToolUse payload carries the tool's whole

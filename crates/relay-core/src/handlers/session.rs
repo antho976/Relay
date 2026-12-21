@@ -793,6 +793,7 @@ fn retire_session(ctx: &mut Ctx, s: &Session) -> Result<(), BusError> {
         let _ = std::thread::Builder::new().name("chat-forget".into()).spawn(move || {
             crate::chat::forget(&engine, id);
             crate::undo::forget(&engine, id);
+            crate::behind::forget(&engine, id);
         });
     });
     // A partner left pointing at the closed session takes the next member still linked to it:

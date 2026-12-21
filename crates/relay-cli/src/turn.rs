@@ -500,11 +500,11 @@ mod tests {
 
     #[test]
     fn priority_mail_reaches_a_working_claude_through_its_hooks() {
-        let told = mail_context(Some("PostToolUse"), 2).unwrap();
+        let told = added_context(Some("PostToolUse"), Some(2), None).unwrap();
         assert_eq!(told["hookSpecificOutput"]["hookEventName"], "PostToolUse");
         assert!(told["hookSpecificOutput"]["additionalContext"].as_str().unwrap().contains("2 unread"));
         // Claude Code refuses added context from the others.
-        assert!(mail_context(Some("Stop"), 2).is_none() && mail_context(None, 2).is_none());
+        assert!(added_context(Some("Stop"), Some(2), Some("x")).is_none() && added_context(None, Some(2), None).is_none() && added_context(Some("PostToolUse"), None, None).is_none());
     }
 
     #[test]

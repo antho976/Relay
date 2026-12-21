@@ -234,6 +234,7 @@ fn schedule(engine: &Arc<Engine>, track: &Arc<Track>, job: Job) {
     }
     let (weak, at) = (Arc::downgrade(engine), track.clone());
     let spawned = std::thread::Builder::new().name("undo".into()).spawn(move || {
+        let mut began = None;
         while let Some(job) = {
             let mut jobs = lock(&at.jobs);
             let next = jobs.0.pop_front();
@@ -249,10 +250,15 @@ fn schedule(engine: &Arc<Engine>, track: &Arc<Track>, job: Job) {
                     // The turn before it ended without a word: what is there now is how it ended.
                     end(&engine, &at, &when);
                     let begin = at.shoot();
+                    began = Some(begin.iter().flat_map(|shot| shot.files.keys().cloned()).collect());
                     begin_at(&engine, &at, Open { at: when, said, begin, touched: false, wrote: BTreeSet::new() });
                 }
                 Job::End { at: when } => end(&engine, &at, &when),
             }
+        }
+        // With nobody waiting any more: which of those files moved on the shared branch.
+        if let (Some(files), Some(engine)) = (began, weak.upgrade()) {
+            crate::behind::look(&engine, at.session, files);
         }
     });
     if spawned.is_err() {
@@ -278,34 +284,47 @@ fn begin_at(engine: &Engine, track: &Track, open: Open) {
 
 /// A tool of `session` is about to run, writing `path` when it says one: its turn's files must have
 /// been seen first. A turn nobody announced (a background task that finished) begins here.
-pub(crate) fn before_tool(engine: &Arc<Engine>, session: Id, worktree: &Path, path: Option<&str>) {
-    let Some(track) = track(engine, session, worktree) else { return };
-    if !track.settled(WAITS) {
-        return;
-    }
-    if lock(&track.data).open.is_none() {
-        turn_begins(engine, session, worktree, "");
-        if !track.settled(WAITS) {
-            return;
-        }
-    }
+/// Answers that path from the checkout's root, when it is in it.
+pub(crate) fn before_tool(engine: &Arc<Engine>, session: Id, worktree: &Path, path: Option<&str>) -> Option<String> {
+    let track = track(engine, session, worktree)?;
     let path = path.and_then(|path| {
         let path = Path::new(path);
         let whole = if path.is_absolute() { path.to_path_buf() } else { track.worktree.join(path) };
         let relative = crate::guardrail::resolve(&whole).strip_prefix(&track.worktree).ok()?.to_str()?.to_string();
         Some(relative).filter(|path| !path.is_empty())
     });
+    if !track.settled(WAITS) {
+        return path;
+    }
+    if lock(&track.data).open.is_none() {
+        turn_begins(engine, session, worktree, "");
+        if !track.settled(WAITS) {
+            return path;
+        }
+    }
     if let Some(open) = lock(&track.data).open.as_mut() {
         open.touched = true;
         if let Some(path) = &path {
             open.wrote.insert(path.clone());
         }
     }
-    if let Some(path) = path {
+    if let Some(path) = &path {
         if let Some(span) = lock(&engine.undo.spans).iter_mut().rev().find(|span| span.session == session && span.until.is_none()) {
-            span.wrote.insert(path);
+            span.wrote.insert(path.clone());
         }
     }
+    path
+}
+
+/// The sessions of an engine whose turn runs now, each with what differed as it began and what it
+/// wrote since with its own tools.
+pub(crate) fn under_way(engine: &Engine) -> Vec<(Id, BTreeSet<String>)> {
+    let tracks: Vec<Arc<Track>> = lock(&engine.undo.tracks).values().cloned().collect();
+    tracks.iter().filter_map(|track| {
+        let data = lock(&track.data);
+        let open = data.open.as_ref()?;
+        Some((track.session, open.begin.iter().flat_map(|shot| shot.files.keys()).chain(&open.wrote).cloned().collect()))
+    }).collect()
 }
 
 /// The open turn is over at `when`: keep it when it changed something.

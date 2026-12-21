@@ -8,6 +8,7 @@
 
 pub mod audit;
 pub mod awareness;
+pub mod behind;
 pub mod branch_cleanup;
 pub mod build_seed;
 pub mod chat;
