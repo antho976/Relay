@@ -1276,6 +1276,9 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   If a numbered hot-reload module appears all the same, the build is made again without the editor, as before.
   `files` runs the engine's compiler with the response file the build tool left beside the object, and writes
   that same object, so the next build finds it done; whatever that could get wrong (a build rule, a header with
-  reflected types, a file never compiled alone, the precompiled header) goes to the build tool. The six tools an Unreal chat starts
-  with come whole with it, in place of a look-up first. Measured with stand-ins in
-  `docs/perf/UNREAL-2026-12-21.md`; not yet with the real engine.
+  reflected types, a file never compiled alone, the precompiled header) goes to the build tool, as a whole
+  build beside the editor. It was asked for the one file at first (`-SingleFile`), which leaves the precompiled
+  header out: on Unreal 5.9 a file of the game that builds failed there, and from then on every time, since that
+  run left newer arguments behind. A mistake led there too, because the compiler colors its errors and Relay
+  did not read them as such. The six tools an Unreal chat starts with come whole with it, in place of a
+  look-up first. Measured in `docs/perf/UNREAL-2026-12-21.md`.

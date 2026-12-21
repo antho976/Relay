@@ -1698,43 +1698,78 @@ fn test_lines(lines: &[String]) -> Value {
         "errors": lines.iter().filter(|l| l.contains("Error")).take(50).collect::<Vec<_>>()})
 }
 
-/// The project's crash reports, newest first.
-fn crash_folders(project: &Project) -> Vec<(std::time::SystemTime, PathBuf)> {
-    let mut crashes: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(project.root.join("Saved/Crashes")).into_iter().flatten().flatten()
-        .filter(|e| e.path().is_dir())
+/// The project's crashes, newest first: the reports, and the logs of sessions that ended in one. An editor
+/// without a window writes no report, so its log is all there is of it. `since`: only those after it.
+fn crashes(project: &Project, since: Option<std::time::SystemTime>) -> Vec<(std::time::SystemTime, PathBuf, Option<Value>)> {
+    let entries = |dir: &str| std::fs::read_dir(project.root.join("Saved").join(dir)).into_iter().flatten().flatten()
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
-        .collect();
-    crashes.sort_by_key(|c| std::cmp::Reverse(c.0));
-    crashes
+        .filter(|(at, _)| since.is_none_or(|since| *at >= since)).collect::<Vec<_>>();
+    let mut found: Vec<(std::time::SystemTime, PathBuf, Option<Value>)> = entries("Crashes").into_iter().filter(|(_, path)| path.is_dir()).map(|(at, path)| (at, path, None)).collect();
+    let mut logs: Vec<_> = entries("Logs").into_iter().filter(|(_, path)| path.extension().is_some_and(|x| x == "log") && path.file_name().is_some_and(|name| name.to_string_lossy().starts_with(&project.name))).collect();
+    logs.sort_by_key(|log| std::cmp::Reverse(log.0));
+    for (at, path) in logs.into_iter().take(12) {
+        // The report of the same crash says more.
+        if found.iter().any(|(other, _, log)| log.is_none() && at.duration_since(*other).or_else(|_| other.duration_since(at)).is_ok_and(|apart| apart < Duration::from_secs(90))) { continue; }
+        if let Some(crash) = std::fs::read(&path).ok().and_then(|bytes| logged_crash(project, &String::from_utf8_lossy(&bytes))) { found.push((at, path, Some(crash))); }
+    }
+    found.sort_by_key(|c| std::cmp::Reverse(c.0));
+    found
 }
 
 fn crash(project: &Project, index: usize) -> Result<Value> {
-    let crashes = crash_folders(project);
-    anyhow::ensure!(!crashes.is_empty(), "there are no crash reports in {}: the editor and the game have not crashed here", project.root.join("Saved/Crashes").display());
-    let (_, folder) = crashes.get(index).ok_or_else(|| anyhow!("there are {} crash reports; the newest is 0", crashes.len()))?;
-    let mut crash = read_crash(project, folder);
-    crash["of"] = json!(crashes.len());
+    let mut crashes = crashes(project, None);
+    let of = crashes.len();
+    anyhow::ensure!(of > 0, "there are no crash reports in {}, and none of the last logs ends in a crash: the editor and the game have not crashed here", project.root.join("Saved/Crashes").display());
+    anyhow::ensure!(index < of, "there are {of} crashes; the newest is 0");
+    let mut crash = read_crash(project, crashes.swap_remove(index));
+    crash["of"] = json!(of);
     Ok(told(crash))
 }
 
-/// One crash report without its repeats: the same stack stands in it three times, with the paths of
+/// Stack lines without the addresses and the paths of the machine the engine was built on, and those of
+/// them in the project's own modules.
+fn frames<'a>(project: &Project, lines: impl Iterator<Item = &'a str>) -> (Vec<String>, Option<Vec<String>>) {
+    let address = regex::Regex::new(r"^0x[0-9a-fA-F]+\s+").unwrap();
+    let built_at = regex::Regex::new(r"\[[^\]]*?/(Engine/[^\]]*)\]").unwrap();
+    let stack: Vec<String> = lines.map(str::trim).filter(|l| !l.is_empty())
+        .map(|line| built_at.replace(&address.replace(line, ""), "[$1]").replace("/./", "/").replace("libUnrealEditor-", "").replace("UnrealEditor-", "").replace(".so!", "!").replace(".dll!", "!")).collect();
+    let modules = names_with_suffix(&project.root.join("Source"), ".Build.cs", 2).into_iter().chain(names_with_suffix(&project.root.join("Plugins"), ".Build.cs", 5)).collect::<Vec<_>>();
+    let yours: Vec<String> = stack.iter().filter(|line| modules.iter().any(|m| line.starts_with(&format!("{m}!")) || line.starts_with(&format!("{m} ")))).cloned().collect();
+    (stack.into_iter().take(25).collect(), Some(yours).filter(|yours| !yours.is_empty()))
+}
+
+/// The crash a log ends in: its reason, said last just above the stack, and the stack.
+fn logged_crash(project: &Project, text: &str) -> Option<Value> {
+    let stamp = regex::Regex::new(r"^(?:\[[\d.:-]+\]\[\s*\d+\])?(?:Log\w+: )?(?:Error: |Fatal: )?(?:appError called: )?").unwrap();
+    let frame = regex::Regex::new(r"^0x[0-9a-fA-F]{8,16}\s+\S+!").unwrap();
+    let lines: Vec<&str> = text.lines().map(|line| &line[stamp.find(line).map_or(0, |m| m.end())..]).collect();
+    let reason = |line: &str| ["Assertion failed: ", "Unhandled Exception: ", "Fatal error", "Critical error"].iter().any(|word| line.trim_start_matches(['=', ' ']).starts_with(word));
+    // An `ensure` has a stack too, marked, and the session goes on.
+    let at = (0..lines.len()).rev().find(|n| reason(lines[*n]) && lines[*n + 1..].iter().take(8).any(|line| frame.is_match(line)))?;
+    let stack_at = at + 1 + lines[at + 1..].iter().position(|line| frame.is_match(line))?;
+    let error = lines[at..stack_at].iter().map(|line| line.trim()).filter(|line| !line.is_empty()).collect::<Vec<_>>().join(" ");
+    let first = lines.iter().position(|line| reason(line)).unwrap_or(at);
+    let (stack, yours) = frames(project, lines[stack_at..].iter().copied().take_while(|line| frame.is_match(line)));
+    Some(json!({"error": error, "in_your_code": yours, "callstack": stack, "log_before": tail(&text.lines().take(first).collect::<Vec<_>>().join("\n"), 12)}))
+}
+
+/// One crash without its repeats: the same stack stands in a report three times, with the paths of
 /// the machine the engine was built on.
-fn read_crash(project: &Project, folder: &Path) -> Value {
+fn read_crash(project: &Project, (_, folder, log): (std::time::SystemTime, PathBuf, Option<Value>)) -> Value {
+    if let Some(mut crash) = log {
+        crash["log"] = json!(folder);
+        return crash;
+    }
     let context = std::fs::read_to_string(folder.join("CrashContext.runtime-xml")).unwrap_or_default();
     let field = |name: &str| -> Option<String> {
         let re = regex::Regex::new(&format!(r"(?s)<{name}>(.*?)</{name}>")).ok()?;
         re.captures(&context).map(|c| c[1].trim().replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")).filter(|v| !v.is_empty())
     };
     let address = regex::Regex::new(r"^0x[0-9a-fA-F]+\s+").unwrap();
-    let built_at = regex::Regex::new(r"\[[^\]]*?/(Engine/[^\]]*)\]").unwrap();
-    let frame = |line: &str| built_at.replace(&address.replace(line.trim(), ""), "[$1]").replace("/./", "/").replace("libUnrealEditor-", "").replace("UnrealEditor-", "").replace(".so!", "!").replace(".dll!", "!");
     let said = field("ErrorMessage").unwrap_or_default();
     let error = said.lines().take_while(|l| !address.is_match(l)).map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
-    let stack: Vec<String> = field("CallStack").unwrap_or_default().lines().filter(|l| !l.trim().is_empty()).map(frame).collect();
-    let modules = names_with_suffix(&project.root.join("Source"), ".Build.cs", 2).into_iter().chain(names_with_suffix(&project.root.join("Plugins"), ".Build.cs", 5)).collect::<Vec<_>>();
-    let own = |line: &&String| modules.iter().any(|m| line.starts_with(&format!("{m}!")) || line.starts_with(&format!("{m} ")));
-    let yours: Vec<&String> = stack.iter().filter(own).collect();
-    let log = std::fs::read_dir(folder).ok().and_then(|e| e.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "log")));
+    let (stack, yours) = frames(project, field("CallStack").unwrap_or_default().lines());
+    let log = std::fs::read_dir(&folder).ok().and_then(|e| e.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "log")));
     // The last lines before the crash writes its own stack into the log.
     let before = log.and_then(|p| std::fs::read(p).ok()).map(|bytes| {
         let text = String::from_utf8_lossy(&bytes).into_owned();
@@ -1746,8 +1781,8 @@ fn read_crash(project: &Project, folder: &Path) -> Value {
         "folder": folder,
         "error": if error.is_empty() { None } else { Some(error) },
         "crash_type": field("CrashType"),
-        "in_your_code": if yours.is_empty() { None } else { Some(yours) },
-        "callstack": stack.iter().take(25).collect::<Vec<_>>(),
+        "in_your_code": yours,
+        "callstack": stack,
         "log_before": before,
     })
 }
@@ -2315,6 +2350,7 @@ fn build(project: &Project, args: &Value) -> Result<Value> {
         );
     }
     let mark = std::time::Instant::now();
+    let mut whole = files.is_empty();
     let (worked, text) = match done {
         Some((_, text)) => (true, text),
         None => {
@@ -2326,8 +2362,14 @@ fn build(project: &Project, args: &Value) -> Result<Value> {
             }));
             match direct {
                 Some((worked, text)) => (worked, match (&place, &view) { (Some(place), Some(_)) => place.own_text(&text), _ => text }),
+                // A whole build beside the editor: see `unreal_compile`. Elsewhere an open editor stops one.
                 None => {
-                    let (status, text) = compile(&asked.iter().map(|(_, seen)| format!("-SingleFile={}", seen.display())).collect::<Vec<_>>())?;
+                    whole = files.is_empty() || cfg!(target_os = "linux");
+                    let how = if files.is_empty() { Vec::new() } else if whole {
+                        crate::unreal_compile::set_apart(&project.root, &platform);
+                        vec!["-NoHotReloadFromIDE".to_string()]
+                    } else { asked.iter().map(|(_, seen)| format!("-SingleFile={}", seen.display())).collect() };
+                    let (status, text) = compile(&how)?;
                     (status.success(), text)
                 }
             }
@@ -2335,6 +2377,9 @@ fn build(project: &Project, args: &Value) -> Result<Value> {
     };
     if restart && !timing.contains_key("build") { timing.insert("build".into(), json!(since(mark))); }
     let mut told = if worked { Map::new() } else { failed(&text)? };
+    if !worked && whole && !files.is_empty() && !files.iter().filter_map(|f| f.file_name()).any(|name| told["errors"].to_string().contains(&*name.to_string_lossy())) {
+        told.insert("note".into(), json!("the whole project was built for this, and none of these errors is in the files you named"));
+    }
     let manifest = crate::unreal_process::module_manifest(&project.root, &platform);
     let mut warnings: Vec<String> = Vec::new();
     if let Some(killed) = pre["killed_crash_reporters"].as_array().filter(|a| !a.is_empty()) {
@@ -2358,14 +2403,14 @@ fn build(project: &Project, args: &Value) -> Result<Value> {
     } else {
         (None, None)
     };
-    if worked && files.is_empty() {
+    if worked && whole {
         std::fs::create_dir_all(project.root.join("Saved/Relay")).and_then(|_| std::fs::write(build_stamp(project), "")).ok();
     }
     told.insert("success".into(), json!(worked));
     told.insert("seconds".into(), json!(since(started)));
     // What a build that worked did, in a word: "[n/of] Compile …" lines.
     let compiled = text.lines().filter(|line| line.starts_with('[') && line.contains("] Compile ")).count();
-    if worked && files.is_empty() { told.insert("compiled".into(), json!(compiled)); }
+    if worked && whole { told.insert("compiled".into(), json!(compiled)); }
     if restart && worked {
         timing.insert("start".into(), json!(since(mark)));
         // Kept, so that a slower loop is seen: one line a turn.
@@ -2381,7 +2426,7 @@ fn build(project: &Project, args: &Value) -> Result<Value> {
     for (key, value) in [("seeded", json!(seeded.map(|seeded| seeded.to_string()))), ("warnings", json!(warnings)), ("quit_notes", quit_notes), ("editor", json!(editor)), ("editor_error", json!(relaunch_error))] {
         if !value.is_null() && value != json!([]) { told.insert(key.into(), value); }
     }
-    if !files.is_empty() && worked { told.insert("note".into(), json!("compiled, not linked: the editor runs the old code until restart_editor")); }
+    if !files.is_empty() && worked { told.insert("note".into(), json!(if whole { "built: the editor runs the old code until restart_editor" } else { "compiled, not linked: the editor runs the old code until restart_editor" })); }
     Ok(Value::Object(told))
 }
 
@@ -2665,8 +2710,7 @@ fn editor_lost(project: &Project) -> Option<String> {
 
 /// What the newest crash report since then says, and where it is in the project's own code.
 fn crash_since(project: &Project, started: std::time::SystemTime) -> Option<String> {
-    let (_, folder) = crash_folders(project).into_iter().next().filter(|(at, _)| *at >= started)?;
-    let crash = read_crash(project, &folder);
+    let crash = read_crash(project, crashes(project, Some(started)).into_iter().next()?);
     let yours = crash["in_your_code"].as_array().map(|f| format!("\nin your code: {}", f.iter().take(4).filter_map(Value::as_str).collect::<Vec<_>>().join("\n  "))).unwrap_or_default();
     let error = crash["error"].as_str().unwrap_or("no reason in its report");
     // Both of the engine's ways to say it, for the card and for the machine.
@@ -3448,6 +3492,36 @@ mod tests {
         assert_eq!(c["error"], "Assertion failed: Health > 0");
         assert_eq!(c["callstack"], json!(["MyGame!AHero::Tick()", "Engine!AActor::Tick()"]));
         assert_eq!(c["of"], 2);
+    }
+
+    /// As Unreal 5.9 writes it without a window, where it makes no report.
+    #[test]
+    fn a_crash_that_only_the_log_has_is_read_there() {
+        let root = tempfile::tempdir().unwrap();
+        let project = bare_project(root.path());
+        std::fs::create_dir_all(root.path().join("Source/GameTest")).unwrap();
+        std::fs::write(root.path().join("Source/GameTest/GameTest.Build.cs"), "").unwrap();
+        let ensure = "[2026.12.21-21.45.07:836][  0]LogOutputDevice: Error: Ensure condition failed: false  [File:/g/Source/GameTest/GTEnemy.cpp] [Line: 49] \n[2026.12.21-21.45.07:836][  0]LogOutputDevice: Error: [Callstack] 0x00007f52b7c4fa98 libUnrealEditor-GameTest.so!AGTEnemy::AGTEnemy() [/g/Source/GameTest/GTEnemy.cpp:49]\n";
+        write_log(&project, ensure);
+        assert!(crash(&project, 0).is_err(), "an ensure is no crash");
+        let before = std::time::SystemTime::now() - Duration::from_secs(5);
+        write_log(&project, &format!("{ensure}[2026.12.21-21.45.43:100][  0]LogLoad: the last thing it did\n\
+            [2026.12.21-21.45.44:535][  0]LogCore: Error: appError called: Assertion failed: false [File:/g/Source/GameTest/GTEnemy.cpp] [Line: 49] \nout of doors\n\n\n\
+            [2026.12.21-21.45.45:562][  0]LogCore: Assertion failed: false [File:/g/Source/GameTest/GTEnemy.cpp] [Line: 49] \nout of doors\n\n\n\
+            0x00007efc57a982d7 libUnrealEditor-GameTest.so!AGTEnemy::AGTEnemy() [/g/Source/GameTest/GTEnemy.cpp:49]\n\
+            0x00007efc56b17e6a libUnrealEditor-Core.so!FModuleManager::Load(FName) [/mnt/horde/++UE5/Sync/Engine/Source/Runtime/Core/Private/M.cpp:7]\n0x0000000000242bca UnrealEditor!_start(+0x29)\n\n"));
+        let c = crash(&project, 0).unwrap();
+        assert_eq!(c["error"], "Assertion failed: false [File:/g/Source/GameTest/GTEnemy.cpp] [Line: 49] out of doors");
+        assert_eq!(c["in_your_code"], json!(["GameTest!AGTEnemy::AGTEnemy() [/g/Source/GameTest/GTEnemy.cpp:49]"]));
+        assert_eq!(c["callstack"], json!(["GameTest!AGTEnemy::AGTEnemy() [/g/Source/GameTest/GTEnemy.cpp:49]", "Core!FModuleManager::Load(FName) [Engine/Source/Runtime/Core/Private/M.cpp:7]", "UnrealEditor!_start(+0x29)"]));
+        assert!(c["log_before"].as_str().unwrap().ends_with("the last thing it did"), "{c}");
+        assert!(crash_since(&project, before).unwrap().contains("in your code: GameTest!AGTEnemy"));
+        // A report of the same crash says more, and is the one told.
+        let report = root.path().join("Saved/Crashes/UECC-1");
+        std::fs::create_dir_all(&report).unwrap();
+        std::fs::write(report.join("CrashContext.runtime-xml"), "<Root><ErrorMessage>signal 11</ErrorMessage></Root>").unwrap();
+        let c = crash(&project, 0).unwrap();
+        assert_eq!((&c["error"], &c["of"]), (&json!("signal 11"), &json!(1)));
     }
 
     #[test]

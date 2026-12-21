@@ -44,13 +44,15 @@ own = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.c
 os.makedirs(own, exist_ok=True)
 trace = os.path.join(own, "Trace.uba")
 if os.path.exists(trace):
-    # A file beside this one makes the moment between looking and moving long enough to meet in.
-    clock.sleep(0.5 if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "slow-start")) else 0)
+    # A file beside this one makes these moments long enough for two to meet in.
+    slow = 0.4 if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "slow-start")) else 0
+    clock.sleep(slow)
     try:
         os.replace(trace, os.path.join(own, "Trace-backup.uba"))
     except FileNotFoundError:
         print("Unhandled exception. System.IO.FileNotFoundException: Could not find file '%s'.\n   at EpicGames.Core.Log.BackupLogFile(FileReference outputFile)" % trace)
         sys.exit(134)
+    clock.sleep(slow)
 turn = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "turn"), "w")
 fcntl.flock(turn, fcntl.LOCK_EX)
 open(trace, "w").close()
@@ -75,7 +77,8 @@ for source in sorted(glob.glob(root + "/Source/**/*.cpp", recursive=True)):
     if only and source not in only:
         continue
     obj = os.path.join(build, os.path.basename(source) + ".o")
-    arguments = '-c\n-I"%s/Source"\n"%s"\n-o "%s"\n' % (root, source, obj)
+    # The word a real one says a precompiled header with, where no compiler minds it.
+    arguments = '-c\n-DPCH="-include-pch"\n-I"%s/Source"\n"%s"\n-o "%s"\n' % (root, source, obj)
     command = "%s %s" % (os.environ.get("FAKE_CXX", "cc"), arguments)
     reads = [source] + [os.path.join(root, "Source", h) for h in re.findall(r'#include "([^"]+)"', open(source).read())]
     if time(obj) is None or history.get(obj) != hashlib.sha256(command.encode()).hexdigest() or any((time(r) or 0) > time(obj) + BLIND for r in reads):
