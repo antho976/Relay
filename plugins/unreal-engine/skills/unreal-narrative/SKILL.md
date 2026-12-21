@@ -23,7 +23,7 @@ Related: `unreal-audio`, `unreal-ui` (dialogue and subtitle widgets), `unreal-wo
 ## The tools for this
 
 Load with ToolSearch: `select:mcp__unreal__ue_assets,mcp__unreal__ue_film,mcp__unreal__ue_play`.
-`ue_assets export/import`: tables to CSV and back; `ue_film`: a film with sound, every joint, freezes and jumps; `ue_play`: play with keys, clicks and checks; `ue_python`: Python in the editor.
+`ue_assets export/import`: tables to CSV and back; `ue_film`: a film with sound, and what is wrong in it: hands in things, sliding feet, freezes, jumps; `ue_play`: play with keys, clicks and checks; `ue_python`: Python in the editor.
 
 ## What to expect
 

@@ -6,8 +6,8 @@ see; anything else is a finding for the thread that made it.
 ```fish
 set G ~/path/to/game-test        # the main checkout
 set W $G/.relay/worktrees/ue-try
-set R ~/path/to/relay            # until the five pull requests are merged, their last branch holds them all:
-git -C $R fetch origin; git -C $R worktree add $R/../relay-unreal origin/claude/unreal-design-ui
+set R ~/path/to/relay            # until the pull requests are merged, their last branch holds them all:
+git -C $R fetch origin; git -C $R worktree add $R/../relay-unreal origin/claude/unreal-animation-story-nbwa0b
 cd $R/../relay-unreal; cargo build --release -p relay-cli
 fish_add_path --path --move $PWD/target/release; relay unreal-sources --help
 ```
@@ -86,3 +86,17 @@ In a chat of the game's project with Relay's Design tab.
 3. **It is a real widget:** `ue_play` with `"input": [{"at": 1, "click": "Play"}]`, once it is on screen (`toolsets.md` has the four lines), and a wider window: the gear stays in its corner.
 4. **A second time:** add a text in the widget by hand, change a colour and one word in the design, call `ue_model` with only `design`. The change is there and your text too.
 5. Delete `/Game/RelayTry`.
+
+## 6. What a film says is wrong (D187)
+
+In a chat of the game's project, or Claude Code there. Film the dinner, as the project's film script starts it, with `ue_film`, about 20 s of it.
+
+1. **It films as before:** `film.mp4` plays with sound, and `notes` holds nothing about hands, things or a failed look.
+2. **The findings are true:** take the first five lines. Open the film at each one's second: the thing is there, on the part it names, and the way out is
+   right. A false one is worth more than a true one: send its line and the frame.
+3. **Nothing big is missed:** watch the film once. What you see and it does not say is a finding for this list.
+4. **Resting hands:** the project's own `seen.py` over the same seconds (`gt.PoseLog=1`) gives nearly the same height of the wrist over the table.
+5. **What the look costs:** `python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(d['looked_s'], len(d['camera']))" <folder>/joints.json`:
+   seconds spent looking and frames. Over 10 ms a frame is too much.
+6. **Faces:** `people` says `face curves` for the three. None means that `get_all_curve_names` is another name in 5.9.
+7. **A hand that nothing is near** is skipped: film once with `NEAR = 60.0` in `film_record.py`. The same `clip` lines come.

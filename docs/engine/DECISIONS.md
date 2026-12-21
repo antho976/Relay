@@ -1287,3 +1287,12 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   the next version finds it: what the design says is set again, and whatever else is in the Blueprint stays. `ue_model` compares
   Unreal's picture with the drawing itself and shows it only when they are apart. A screen is no tool of its own: a list of sixteen is long
   enough (D180).
+- **D187 A film of the game says itself what is wrong in it, in the order of what a viewer sees.** An agent cannot watch a
+  film, and `ue_film` gave it tables to read: every person in every shot, every joint in a glass by itself. The recorder in the game now only
+  writes facts (joints, what a line through each finger meets, what lies under hands and feet, what a hand holds), and
+  `unreal_motion.rs` judges them once the game is gone, so the machine's turn ends sooner and a film can be judged again
+  without filming. Each fault is one line: second, frame, body part, cm, the way out; its size in pixels orders them, and what the camera never
+  shows is only counted. The words are relay-art's (`held`, `floats`, `ground`, `slide`, `jump`, `clip`, `lifeless`) with two of its own
+  (`fingertips`, `locked`). The level's triangles are real; the body is its joints with a grown person's thickness, since the
+  running game gives Python no skin. A hand with nothing within 11 cm is one look and not thirty, and a hand that rests is
+  looked at again only when it moves. relay-art's `balance` and `weight` stay out: people in a scene lean on things.
