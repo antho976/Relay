@@ -13,13 +13,7 @@ The C++ here and in the references compiles in 5.9. [source] = read in the engin
 - `reference/gas-abilities-effects-cpp.md`: an ability with a montage, effects in C++, a damage calculation, a cost. Read it
   before you write any of those.
 
-Related: `unreal-multiplayer`, `unreal-gameplay-framework`, `unreal-animation` (montages, notifies), `unreal-gameplay` (what the
-numbers should be).
-
-## The tools for this
-
 Load with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_run_tests,mcp__unreal__ue_assets`.
-`ue_api`: what a C++ type or function takes, its include and module; `ue_build`: build; `files` compiles single files beside the editor; `ue_play`: play with keys, clicks and checks; `ue_run_tests`: automation tests; `ue_assets export/import`: tables to CSV and back; `ue_python console`: one command.
 
 ## Use it or not
 
@@ -75,7 +69,6 @@ Only the server grants abilities and applies the starting effects. The PlayerSta
 
 ## Attributes
 
-- `BaseValue` is changed for good by instant and periodic effects. `CurrentValue` is base plus running modifiers.
 - Damage goes into a **meta attribute** (`IncomingDamage`, not replicated). `PostGameplayEffectExecute` takes it off Health, clamps and
   notices death. That runs only on the server and only for instant and periodic effects.
 - `PreAttributeChange` clamps the current value only. Clamp in `PostGameplayEffectExecute` too, or the base goes below zero.
@@ -85,8 +78,7 @@ Only the server grants abilities and applies the starting effects. The PlayerSta
 
 ## Effects
 
-Data only. `Instant` (damage, cost), `HasDuration` (cooldown, buff), `Infinite` (aura, equipment). A period makes instant hits out of the
-last two. An instant effect can't grant tags.
+An instant effect can't grant tags.
 
 Components, with the names the editor shows: Grant Tags to Target Actor, Tags This Effect Has, Grant Gameplay Abilities, Require Tags to
 Apply/Continue This Effect, Block Abilities with Tags, Cancel Abilities with Tags, Remove Other Effects, Immunity to Other Effects,
@@ -99,8 +91,7 @@ Make them without the human:
    JSON; ask `GetPropertySchema` first. Not tried by us. [source]
 3. By hand: Duration Policy, Magnitude, Components > +.
 
-Magnitudes: Scalable Float, Attribute Based, Custom Calculation (can be predicted), Set By Caller (`SetSetByCallerMagnitude(Tag, Value)`).
-An **execution** reads and writes many attributes, runs only on the server and only for instant or periodic effects. Use it for damage.
+A custom calculation can be predicted. An **execution** reads and writes many attributes, runs only on the server and only for instant or periodic effects. Use it for damage.
 
 ## Abilities
 
@@ -113,7 +104,6 @@ NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalPredicted;       /
   interrupted, cancelled.
 - The cooldown effect must grant a `Cooldown.*` tag, or there is no cooldown.
 - Play montages with `UAbilityTask_PlayMontageAndWait`, or the others don't see them. Every task needs `ReadyForActivation()`.
-- Gates: `ActivationBlockedTags` (`State.Dead`), `ActivationOwnedTags`, `CancelAbilitiesWithTag`, `BlockAbilitiesWithTag`.
 
 Input: bind `ETriggerEvent::Started` and `Completed` to `AbilityLocalInputPressed(ID)` and `...Released(ID)`. `Triggered` fires each frame.
 Full code in the setup reference.
@@ -159,21 +149,14 @@ play. That answers as data, without a picture. Log: `log LogAbilitySystem VeryVe
 3. Blocked or required tags? `AbilitySystem.DebugBlockedAbilityTags`
 4. Cost or cooldown? Switch both off with the commands above.
 5. Still running from last time, never ended?
-6. Input ID the same in the grant and in the binding?
 
 | You see | Cause |
 |---|---|
-| Works on the host, not on the client | Actor info only on the server |
 | Attributes always 0 or at their start | Set on the pawn, component on the PlayerState |
-| Client bars a second late | PlayerState still at 1 update a second |
-| Cooldown does nothing | No tag on the cooldown effect |
-| Works once | `EndAbility` missing on one path |
-| Other players don't see the montage | `Montage_Play` and not the task |
 | A loose tag is missing on clients | Not replicated by default |
 
 ## Check before you finish
 
-- [ ] `ue_build` passes, no `LogAbilitySystem` errors at start.
 - [ ] Two players, `PIE_Client`: attributes, granted abilities and effects are right on the client (see `unreal-multiplayer`).
 - [ ] The ability ends after completing, after an interrupt and after death, and works again.
 - [ ] Killed and respawned once: each ability is granted once.

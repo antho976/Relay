@@ -26,13 +26,7 @@ References:
 - `reference/material-python.md` before any scripted material work.
 - `reference/niagara-cookbook.md` before any VFX work.
 
-Related: `unreal-audio` (impacts need sound), `unreal-gas` (Gameplay Cues), `unreal-multiplayer`,
-`unreal-performance`, `unreal-world` (light and what looks real).
-
-## The tools for this
-
 Load with ToolSearch: `select:mcp__unreal__ue_toolset,mcp__unreal__ue_screenshot,mcp__unreal__ue_play,mcp__unreal__ue_profile,mcp__unreal__ue_assets`.
-`ue_toolset`: Epic's 2,348 editor tools; `ue_python`: Python in the editor; `ue_screenshot`: a picture from any place; `ue_play`: play with keys, clicks and checks; `ue_profile`: frame, game, draw and GPU times; `ue_assets audit`: bad textures, meshes and references.
 
 ## Usage flags: the grey checkerboard
 
@@ -73,9 +67,7 @@ Substrate replaces the fixed shading models with slabs that can be layered. Look
 
 ## Surface inputs: what is easy to get wrong
 
-- Dielectric base colour stays roughly within 50 to 240 sRGB. Nothing real is pure black or white.
-- Metallic is 0 or 1, in between only at edges. Specular stays 0.5.
-- Roughness decides whether a surface looks real. Drive it with a texture.
+- Dielectric base colour stays roughly within 50 to 240 sRGB. Specular stays 0.5. Roughness decides whether a surface looks real: drive it with a texture.
 - Pack AO, roughness and metallic into R, G and B: compression `Masks`, **sRGB off**.
 
 Blend modes: `Opaque` is cheapest. `Masked` costs early depth rejection but works with Nanite.
@@ -123,7 +115,7 @@ A change to a material function recompiles every material that uses it.
 | UI | `TC_BC7`, or `TC_EDITOR_ICON` where every pixel counts | on |
 
 - `TC_EDITOR_ICON` is called "Uncompressed (RGBA8)" in the editor now and costs a lot of memory.
-- Powers of two, or there are no mips and no streaming. Shrink with Maximum Texture Size, not by importing again.
+- Shrink with Maximum Texture Size, not by importing again.
 - "Texture streaming pool over budget": make textures smaller first, then look at `r.Streaming.PoolSize`.
 - Virtual textures need the project setting, the flag on the texture **and** a virtual sampler type in
   the material.
@@ -147,15 +139,13 @@ Cap their number: big overlapping decals are dear.
   `BL_BeforeTonemapping` and `BL_AfterTonemapping` were renamed in 5.4. [source: BlendableInterface.h]
 - Outline on an object: Custom Depth-Stencil Pass = "Enabled with Stencil", then
   `SetRenderCustomDepth(true)` and `SetCustomDepthStencilValue(1)` on the mesh.
-- Each one is a full-screen pass.
 
 ## Cost
 
-- View modes: `viewmode shadercomplexity`, `viewmode quadoverdraw`. Numbers: `stat gpu`, `profilegpu`,
+- Overdraw is most of what effects cost. View modes: `viewmode shadercomplexity`, `viewmode quadoverdraw`. Numbers: `stat gpu`, `profilegpu`,
   `stat Niagara`.
 - `MaterialEditingLibrary.get_statistics(material)` gives instruction and sampler counts of the last compile.
 - 16 samplers per material: set the sampler source to "Shared: Wrap" and pack channels.
-- Translucency and overdraw are most of what effects cost. Fewer, better-filled sprites. Debris is an
   opaque mesh. Particle lights and particle collision get a hard cap.
 - World Position Offset on Nanite is not free: set "World Position Offset Disable Distance".
 
@@ -176,21 +166,14 @@ crashed our editor: open an empty map first. [tested]
 
 | You see | Cause |
 |---|---|
-| Grey checkerboard in the package, fine in the editor | Usage flag not saved |
-| Light on a surface looks inverted or flat | Normal map with sRGB on or default compression |
-| Roughness looks washed out | Packed mask with sRGB on |
 | `Sampler type is X, should be Y` | Compression was changed after the texture was put into the node |
-| A parameter does nothing | Misspelled, or set on the parent and not on the dynamic instance |
-| A switch has no effect at runtime | It is a static switch |
 | Particles vanish at the edge of the screen | GPU emitter with bounds that are too small |
-| Memory climbs, hitches | A dynamic instance per hit or per frame |
 | Every shader compiles again | Substrate, virtual textures or a shared function was changed |
 
 ## Check before you finish
 
 - [ ] `recompile_material` returned an empty list. Usage flags are set and saved.
 - [ ] sRGB and compression match the table.
-- [ ] Dynamic instances are kept in a `UPROPERTY` and made once.
 - [ ] Each Niagara system has an Effect Type, fixed bounds on GPU emitters, and one-shots that end.
-- [ ] You looked at a picture in the real light at full size, and at Shader Complexity for anything translucent.
+- [ ] You looked at a picture in the real light at full size.
 - [ ] For a package: no `Default Material will be used` in its log.

@@ -5,18 +5,13 @@ description: Unreal Blueprints - what goes in C++ and what in Blueprint, Data As
 
 # Blueprints
 
-Checked against the 5.9 source. Tags: [source] read in the engine source, [tested] seen in our test project, [practice] common practice, [judgement] our opinion. The graph tools are marked experimental; the recipe in the reference was built and played here.
+Checked against the 5.9 source. The graph tools are marked experimental; the recipe in the reference was built and played here.
 
 Since 5.9 an agent can read and write Blueprint graphs as text, in the editor, with the engine's own toolsets. Nobody has to wire nodes by hand. Still put the logic into C++: you can diff it, test it and search it.
 
 - `reference/editing-blueprints.md`: a whole door as one call, the graph language in a table, Python for Blueprints, data assets and tables. Read it before you touch a `.uasset`.
 
-First: `unreal-fundamentals` (paths, CDO), `unreal-cpp` (specifiers). Widgets: `unreal-ui`. Animation Blueprints: `unreal-animation`. Materials: `unreal-materials-vfx`. How to call toolsets: `unreal-pipeline` `reference/engine-tools.md`.
-
-## The tools for this
-
 Load with ToolSearch: `select:mcp__unreal__ue_toolset,mcp__unreal__ue_play,mcp__unreal__ue_assets`.
-`ue_toolset`: Epic's 2,348 editor tools; `ue_play`: play with keys, clicks and checks; `ue_assets blueprint`: read many Blueprints; `ue_assets refs`: who uses it; `ue_assets export/import`: tables to CSV and back; `ue_python`: Python in the editor.
 `ue_toolset` writes graphs as text: `reference/editing-blueprints.md` first.
 
 ## C++ or Blueprint
@@ -25,41 +20,11 @@ Load with ToolSearch: `select:mcp__unreal__ue_toolset,mcp__unreal__ue_play,mcp__
 2. A **Blueprint subclass** (`BP_...`) holds meshes, sounds, effects and tuned numbers. Best is a *data-only* Blueprint: defaults, no graph.
 3. C++ refers to the C++ class and spawns through a `TSubclassOf<>` property that points at the Blueprint.
 
-| Goes into C++ | Goes into Blueprint |
-|---|---|
-| Rules, math, loops, everything per frame, networking, saving, what many assets share | Which assets, tuning per asset, one-off level scripting, widget layout and animation |
-
 ## Exposing C++
 
-```cpp
-UCLASS(Blueprintable, Abstract)
-class MYGAME_API AInteractableBase : public AActor
-{
-    GENERATED_BODY()
-public:
-    UFUNCTION(BlueprintCallable, Category = "Interaction")
-    void SetInteractionEnabled(bool bNewEnabled);
-
-protected:
-    // no C++ body, Blueprint implements it
-    UFUNCTION(BlueprintImplementableEvent, Category = "Interaction")
-    void OnInteracted(AActor* InteractingActor);
-
-    // C++ default, Blueprint may replace it and call the parent
-    UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Interaction")
-    bool CanInteract(AActor* InteractingActor) const;
-    virtual bool CanInteract_Implementation(AActor* InteractingActor) const;
-
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction")
-    bool bInteractionEnabled = true;
-
-    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Interaction")
-    TObjectPtr<USoundBase> InteractSound;
-};
-```
-- Call `CanInteract(Actor)`, never `CanInteract_Implementation`, or the Blueprint's version is skipped.
+`BlueprintImplementableEvent` for what only Blueprint does, `BlueprintNativeEvent` (body in `X_Implementation`) for a C++ default it may replace, `BlueprintCallable` functions, `EditDefaultsOnly, BlueprintReadOnly` for assets.
+- Call `X()`, never `X_Implementation()`, or the Blueprint's version is skipped.
 - An event without outputs is an event node in Blueprint, one with outputs is a function.
-- Static helpers: a `UBlueprintFunctionLibrary` with `meta = (WorldContext = "WorldContextObject")`.
 - C++ tells Blueprint something happened: a dynamic multicast delegate with `BlueprintAssignable`, see `unreal-cpp` `reference/delegates-and-timers.md`.
 
 Renamed or removed members break the graphs that use them, and nobody notices until the Blueprint compiles. Add a redirect in `DefaultEngine.ini`:
@@ -99,32 +64,8 @@ A click list for a person names the asset, the graph, the search text in the pal
 
 ## Data
 
-| Use | For |
-|---|---|
-| `UDataAsset` (`DA_`) | One thing with structure: a weapon, a level's settings |
-| `UPrimaryDataAsset` | The same, found and loaded by the Asset Manager through its `FPrimaryAssetId` |
-| `UDataTable` (`DT_`) | Many rows of the same kind. CSV or JSON next to it in the repo makes changes readable |
-| `UCurveTable` (`CT_`), `UCurveFloat` | Values over a level or a distance |
+One thing with structure is a `UDataAsset` (`DA_`), many rows of a kind a `UDataTable` (`DT_`) with its CSV or JSON next to it in the repo, values over a level or distance a curve. What the Asset Manager has to find is a `UPrimaryDataAsset` that overrides `GetPrimaryAssetId`.
 
-```cpp
-USTRUCT(BlueprintType)
-struct FWeaponRow : public FTableRowBase                       // "Engine/DataTable.h"
-{
-    GENERATED_BODY()
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon") float Damage = 10.f;
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon") TSoftObjectPtr<USkeletalMesh> Mesh;
-};
-const FWeaponRow* WeaponRow = WeaponTable->FindRow<FWeaponRow>(RowName, TEXT("WeaponLookup"));   // null when absent
-
-UCLASS(BlueprintType)
-class MYGAME_API UWeaponData : public UPrimaryDataAsset
-{
-    GENERATED_BODY()
-public:
-    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon") float Damage = 10.f;
-    virtual FPrimaryAssetId GetPrimaryAssetId() const override { return FPrimaryAssetId(TEXT("Weapon"), GetFName()); }
-};
-```
 Tell the Asset Manager where they are, or they can't be found and aren't packaged:
 ```ini
 ; DefaultGame.ini
@@ -137,7 +78,6 @@ Tell the Asset Manager where they are, or they can't be found and aren't package
 - Event Tick on many actors is the usual problem. Use timers and events, or a tick interval.
 - Casting to a Blueprint class loads it and everything behind it. Cast to the C++ class or use an interface. The same goes for variables typed as a Blueprint class.
 - Pure nodes run once per pin that reads them. Keep an expensive result in a variable.
-- Loops over hundreds of things, `Get All Actors Of Class` per frame, building text per frame: C++.
 - The Construction Script runs on every move and every edit in the editor.
 
 ## What goes wrong in practice
@@ -148,13 +88,6 @@ Tell the Asset Manager where they are, or they can't be found and aren't package
 | `set_editor_property` can't find `b_enabled` | Python drops the `b`: `bInteractionEnabled` is `interaction_enabled` [source] |
 | `set_editor_property` refuses | The property has no `Edit...` specifier. Add `EditDefaultsOnly` in C++ |
 | A Blueprint is broken but was saved | Saving doesn't compile. Compile first, read the messages |
-| Variables or components gone after a new parent class | The new parent doesn't have them. List them before you reparent |
 | A script calls an event on a Blueprint in a streamed level and nothing happens | The actor hadn't had its `BeginPlay` yet. Remember the call and run it in `BeginPlay` [tested] |
-| Two Blueprints that cast to each other load slowly or fail to compile | Break the circle with a C++ base or an interface |
 
-## Check before you report
-
-- [ ] Every changed Blueprint compiled without errors and was saved. Paths are in the report.
-- [ ] You read the graph and the CDO values back after writing them.
-- [ ] It ran in play (`ue_play`), and `ue_log` shows no `Accessed None`.
-- [ ] No new cast to a Blueprint class.
+Before you report: every changed Blueprint compiled and was saved, you read its graph and default values back, and `ue_log` after a run shows no `Accessed None`.

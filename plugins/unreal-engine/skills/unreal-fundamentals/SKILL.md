@@ -5,17 +5,12 @@ description: Load first in any Unreal project - layout, modules and targets, UOb
 
 # Unreal Engine fundamentals
 
-Checked against the 5.9 source. Tags: [source] read in the engine source, [tested] seen in our test project, [practice] common practice, [judgement] our opinion.
+Checked against the 5.9 source.
 
 - `reference/project-layout.md`: folders, `.uproject`, `.uplugin`, `.Target.cs`, `.Build.cs`, module types, loading phases. Read it before you add a module, plugin or target.
 - `reference/naming-conventions.md`: C++ and asset prefixes. Read it before you create a class or an asset.
 
-Where to go next: `unreal-cpp` (C++), `unreal-blueprints` (Blueprint and data assets), `unreal-gameplay-framework` (GameMode, pawn, input, saving, travel), `unreal-pipeline` (editor tools for agents, Python, builds, tests, git), `unreal-animation`, `unreal-cinematics`, `unreal-gameplay` (AI, design), `unreal-gas`, `unreal-multiplayer`, `unreal-ui`, `unreal-audio`, `unreal-narrative`, `unreal-world`, `unreal-materials-vfx`, `unreal-performance`.
-
-## The tools for this
-
 Load with ToolSearch: `select:mcp__unreal__ue_toolset`.
-`ue_project_info`: engine, modules, maps; `ue_editor launch`: an editor without a window; `ue_build`: build; `files` compiles single files beside the editor; `ue_api`: what a C++ type or function takes, its include and module; `ue_log`: each error once; `ue_python`: Python in the editor; `ue_toolset`: Epic's 2,348 editor tools.
 
 ## First moves in an unfamiliar project
 
@@ -38,46 +33,18 @@ Ways to change binary assets, best first:
 
 Save what you changed: `unreal.EditorAssetLibrary.save_asset(path)` or `unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)`. Then list the changed assets in your report.
 
-## Modules and targets
+## Modules, targets and UObjects
 
-- A **module** is a folder with `<Name>.Build.cs`. A **target** (`<Name>.Target.cs`) is a build output: `Game`, `Editor`, `Client`, `Server`, `Program`. `ue_build` builds `<Project>Editor` unless told otherwise.
-- A module has to be in the `.uproject` (`Modules`) and in a target's `ExtraModuleNames`, or be a dependency of one that is.
-- "Undefined symbol" (Linux, Mac) or `LNK2019` (Windows) on an engine class means a missing module in `.Build.cs`. The module is the folder that holds the header: `Engine/Source/Runtime/<Module>/...`.
-- Code that needs `UnrealEd` goes into its own module of `Type: "Editor"`. A runtime module that depends on it breaks packaging. Inside runtime modules guard with `#if WITH_EDITOR`.
-
-## The UObject system
-
-The Unreal Header Tool (UHT) reads the macros and writes `<File>.generated.h`, which has to be the last include.
-- `MYGAME_API` is the module name in capitals plus `_API`. Without it other modules can't link to the class.
+- `ue_build` builds `<Project>Editor` unless told otherwise. A new module has to be in the `.uproject` (`Modules`) and in a target's `ExtraModuleNames`, or be a dependency of one that is.
+- "Undefined symbol" (Linux, Mac) or `LNK2019` (Windows) on an engine class means a missing module in `.Build.cs`: `ue_api` names it.
+- Code that needs `UnrealEd` goes into a module of its own of `Type: "Editor"`. A runtime module that depends on it builds here and breaks packaging. Inside runtime modules guard with `#if WITH_EDITOR`.
 - Only `UPROPERTY` and `UFUNCTION` members are seen by Blueprint, saving, replication, the Details panel, Python and the toolsets.
-- Never `new` a UObject. Use `NewObject<T>(Outer)`, `CreateDefaultSubobject<T>(Name)` (constructor only) or `World->SpawnActor<T>()`.
 - A changed reflected header needs a full build with the editor closed. Live Coding can't do it, and doesn't exist on Linux and Mac at all. See `unreal-cpp`.
-
-### Class Default Object (CDO)
-
-Every class has one default instance, made by running the constructor at startup. New instances copy from it. Blueprint subclasses keep their changed defaults on their own CDO.
-- Constructors run in the editor without a world. Set defaults and create subobjects there, nothing else.
-- Read it with `GetDefault<UMyClass>()`, in Python with `unreal.get_default_object(cls)`. Changing a Blueprint's defaults from a script means changing the CDO of its generated class: `unreal-blueprints`.
-
-### Garbage collection
-
-The collector sees `UPROPERTY` members (also in `TArray`, `TMap`, `TSet` and in structs held by a `UPROPERTY`), the root set, `AddReferencedObjects`, `FGCObject` and `TStrongObjectPtr`. A raw `UObject*` member is invisible to it: the object gets collected and the pointer dangles.
-
-| Pointer | Use for | Keeps alive? |
-|---|---|---|
-| `TObjectPtr<T>` in a `UPROPERTY` | Members in headers | Yes |
-| raw `T*` | Parameters and locals. `UFUNCTION`s can't take or return `TObjectPtr` (UHT error) [source] | No |
-| `TWeakObjectPtr<T>` | Objects you don't own, captures in lambdas | No, test it |
-| `TSoftObjectPtr<T>`, `TSoftClassPtr<T>` | Assets that may not be loaded | No |
-| `TSubclassOf<T>` | A class, loaded with its owner | Yes in a `UPROPERTY` |
-| `TStrongObjectPtr<T>` | Holding a UObject from plain C++ | Yes |
-
-Test with `IsValid(Ptr)`, not with `!= nullptr`: a destroyed actor is not null yet. `MarkPendingKill` is gone, the function is `MarkAsGarbage` [source].
+- The constructor runs for the class default object, in the editor, without a world. Changing a Blueprint's defaults from a script means changing the default object of its generated class (`unreal.get_default_object(cls)`): `unreal-blueprints`.
+- Members in headers are `TObjectPtr<T>` in a `UPROPERTY`; `UFUNCTION`s can't take or return `TObjectPtr` (UHT error) [source]. `MarkPendingKill` is gone, the function is `MarkAsGarbage` [source].
 
 ## Actors, worlds, paths
 
-- `UWorld` holds levels, actors, timers and subsystems. The editor world and the world in play are different objects.
-- `AActor` has a place only through its `RootComponent`. `UActorComponent` has no transform, `USceneComponent` has one, `UPrimitiveComponent` renders or collides. Prefer a component over a deeper class tree.
 - World Partition maps save one file per actor in `Content/__ExternalActors__/` and load them in cells. An actor far away may not be in memory.
 
 | Path | Example |
@@ -92,7 +59,7 @@ Move and rename assets only through the editor: `AssetToolset.Move`, or `unreal.
 
 ### Hard and soft references
 
-A hard reference (`TObjectPtr`, `TSubclassOf`, a cast node to a Blueprint class) loads its target with the owner, and everything behind it. Use it for things that are always needed together. A soft reference stores a path and you load it yourself. Use it for large or optional things.
+A hard reference loads its target with the owner, and everything behind it: a cast node to a Blueprint class counts. Large or optional things are soft.
 
 `LoadSynchronous()` blocks and can hitch. In the background: `UAssetManager::GetStreamableManager().RequestAsyncLoad(Path, Delegate)`. Keep its handle in a member, or put the result into a `UPROPERTY`: with neither, the asset can be collected right after it was loaded. `AssetToolset.GetReferencers` and `GetDependencies`, or `ue_assets refs`, show who holds what.
 
@@ -125,11 +92,9 @@ Project plugins live in `<Project>/Plugins/`, engine plugins in `Engine/Plugins/
 
 ## When unsure
 
-1. The project's own code and config.
-2. `ue_api` with the names. It reads the installed headers, which are the truth: signature, include, module, and what is deprecated and by what.
-3. `help(unreal.ClassName)` in the running editor. Python names are snake_case without the type prefix, and bools lose their `b`: `bIsEnabled` is `is_enabled` [source: PyGenUtil.cpp].
-4. `ue_toolset` with `query` or `names` for what Epic's tools take.
-5. `ue_log` with `filter: "Error|Warning"`.
+1. `ue_api` with the names. It reads the installed headers, which are the truth: signature, include, module, and what is deprecated and by what.
+2. `help(unreal.ClassName)` in the running editor. Python names are snake_case without the type prefix, and bools lose their `b`: `bIsEnabled` is `is_enabled` [source: PyGenUtil.cpp].
+3. `ue_toolset` with `query` or `names` for what Epic's tools take.
 
 Never invent a class, specifier or console variable. If you can't find it in the source, say so.
 
@@ -141,12 +106,6 @@ Never invent a class, specifier or console variable. If you can't find it in the
 | Grey checkerboard in the packaged game, fine in the editor | The material lacks its usage flag (skeletal mesh, Niagara, instanced meshes...). The editor sets flags on the fly, the cooked game can't. Set the flag and save the material [tested] |
 | An asset loaded by name works in the editor and is missing in the package | The cooker only follows references. Add the folder in `DefaultGame.ini`: `+DirectoriesToAlwaysCook=(Path="/Game/Folder")`, maps with `+MapsToCook=(FilePath="/Game/Maps/L_X")` under `[/Script/UnrealEd.ProjectPackagingSettings]` [tested] |
 | A build that failed, and then the old program was tested | Only `Result: Succeeded` counts. Join build and test with `&&`, not `;` [tested] |
-| Null world in a constructor | It runs for the CDO. Move the code to `BeginPlay` |
 | A setting has no effect | You edited `Saved/Config`, or the engine's platform file overrides it (layer 4) |
 
-## Check before you report
-
-- [ ] `.uproject` is valid JSON, and `ue_project_info` shows the new modules and plugins.
-- [ ] `ue_build` ends with `Result: Succeeded`. If it matters for the package, the Game target was built too.
-- [ ] `ue_log` after the start shows no new `Error`.
-- [ ] Every changed asset was saved and is listed in the report.
+Before you report: `ue_project_info` shows the new modules and plugins, `ue_log` after the start shows no new `Error`, and every changed asset was saved and is listed.

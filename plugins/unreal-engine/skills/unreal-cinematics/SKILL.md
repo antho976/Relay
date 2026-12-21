@@ -6,7 +6,6 @@ description: Cutscenes and acted scenes in Unreal 5.9 - Sequencer, directed came
 # Scenes, cameras and faces
 
 Tags: [tested] measured or seen in our test project (a horror-action opening of 4.5 minutes, 1440p at 30 fps on a 12 GB card, Linux). [source] read in the 5.9 engine source. [docs] Epic. [practice] studios, editors, studies. [judgement] our opinion, not proved.
-Story, dialogue data and subtitle wording are in `unreal-narrative`. Body movement is in `unreal-animation`, rooms and general light in `unreal-world`, hair and light budgets in `unreal-performance`, starting the engine off-screen in `unreal-pipeline`.
 
 | Read | Before |
 |---|---|
@@ -22,10 +21,7 @@ Story, dialogue data and subtitle wording are in `unreal-narrative`. Body moveme
 | `film_look.py` | after `ue_film`: `at` which joint of whom is at this spot in this second (a mark from `ask.review`), `trail` the path of hands and head, `clip` the movement for `motion_check.py`, `face` the face curves |
 | `face_check.py` | what a face holds through a whole line, and whether a smile reaches the eyes |
 
-## The tools for this
-
 Load with ToolSearch: `select:mcp__unreal__ue_film,mcp__unreal__ue_screenshot,mcp__unreal__ue_anim,mcp__unreal__ue_play`.
-`ue_film`: a film with sound, every joint, freezes and jumps; `ue_screenshot`: a picture from any place; `ue_anim`: measure a pose or clip; `ue_anim images`: pictures of a clip; `ue_play`: play with keys, clicks and checks; `ue_python`: Python in the editor.
 
 ## What good looks like
 

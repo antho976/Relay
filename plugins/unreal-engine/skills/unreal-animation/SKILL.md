@@ -7,12 +7,8 @@ description: Character animation in Unreal 5.9 without motion capture - locomoti
 
 Tags: [tested] measured in our test project (a third-person horror game, UE 5.9, Linux, 1440p at 30 fps on a 12 GB card), [source] read in the 5.9 source,
 [docs] the maker's documentation or licence, [practice] published studies and practitioners, [judgement] our opinion.
-Cutscenes, Sequencer and faces are in `unreal-cinematics`, engine runs and editor tools in `unreal-pipeline`, ability montages in `unreal-gas`.
-
-## The tools for this
 
 Load with ToolSearch: `select:mcp__unreal__ue_anim,mcp__unreal__ue_film,mcp__unreal__ue_play,mcp__unreal__ue_toolset`.
-`ue_anim`: measure a pose or clip; `ue_anim images`: pictures of a clip; `ue_film`: a film with sound, every joint, freezes and jumps; `ue_play`: play with keys, clicks and checks; `ue_python`: Python in the editor; `ue_toolset`: Epic's 2,348 editor tools.
 For Anim Blueprint graphs, Control Rig and cloth: `reference/engine-5.9.md`.
 
 ## Read the page you need
