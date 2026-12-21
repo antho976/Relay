@@ -856,6 +856,27 @@ pub fn globals(builder: &mut GlobalsBuilder) {
         Ok(NoneType)
     }
 
+    /// Describes a finished picture (docs/ART.md, "Renders"): `art_render` draws it by its name.
+    fn render<'v>(name: &str, #[starlark(kwargs)] ask: SmallMap<String, Value<'v>>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<NoneType> {
+        let mut map = serde_json::Map::new();
+        for (k, v) in ask.iter() {
+            let json = match AssetHandle::from_value(*v) {
+                Some(a) => a.name.as_str().into(),
+                None => v.to_json_value().map_err(|e| anyhow::anyhow!("render() `{k}` cannot be written out: {e} (assets and figures go in by their names)"))?,
+            };
+            map.insert(k.clone(), json);
+        }
+        crate::render::ask::Ask::read(&serde_json::Value::Object(map.clone())).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let s = store(eval)?;
+        let span = here(eval, &s.file);
+        let mut r = s.recipe.borrow_mut();
+        if r.renders.iter().any(|x| x.name == name) {
+            anyhow::bail!("two renders are named {name:?}: each needs its own name");
+        }
+        r.renders.push(crate::recipe::RenderRecipe { name: name.to_string(), ask: map, span });
+        Ok(NoneType)
+    }
+
     fn print<'v>(#[starlark(args)] args: UnpackTuple<Value<'v>>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<NoneType> {
         let line = args.items.iter().map(|v| v.unpack_str().map(str::to_string).unwrap_or_else(|| v.to_str())).collect::<Vec<_>>().join(" ");
         store(eval)?.recipe.borrow_mut().printed.push(line);

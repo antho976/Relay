@@ -31,16 +31,18 @@ art_where(recipe, point)     which recipe line made the surface nearest a point
 art_view(recipe, asset, overlay="materials"|"wear"|"dirt"|"parts"|"textured", views="sheet"|"front"|"side"|"top"|"solid", size=768)
 art_diff(a, b)               two recipe files: what changed per asset, numbers first; picture=true adds a compare sheet
 art_export(recipe, dir, assets?)  writes .glb for UE5 (UCX_ included) + manifest.json, all or nothing
+art_render(path, ...)        a finished picture (icon, sprite sheet, promo) with real light and glass: art_spec("render")
 
 Loop: write recipe -> art_build -> fix failures by their recipe line -> art_query for fit and contact ->
 one art_view to look -> art_export. Errors give file:line:col and the fix; unknown options are errors.
-Topics, each read before that kind of work: art_spec("textures") painted maps
-in the .glb with a.texture(...); art_spec("solids") cuts, bevels, bends, models from files, fewer triangles, broken pieces; art_spec("figures") characters and anything with bones; art_spec("clips") animation, and
-looking at it; art_spec("checks"), art_spec("layout"), art_spec("perf").
+Topics, each read before that kind of work: art_spec("textures") painted maps in the .glb with a.texture(...);
+art_spec("solids") cuts, bevels, bends, models from files, fewer triangles, broken pieces; art_spec("figures")
+characters and anything with bones; art_spec("clips") animation, and looking at it; art_spec("render") finished
+pictures; art_spec("checks"), art_spec("layout"), art_spec("perf").
 "#;
 
 /// Every topic, for the tools' own texts.
-pub const TOPICS: &str = "core, solids, figures, clips, textures, checks, layout or perf";
+pub const TOPICS: &str = "core, solids, figures, clips, textures, render, checks, layout or perf";
 
 /// Shapes worked on after they are made.
 const SOLIDS: &str = r#"A solid is a shape to work on before it joins an asset with a.add(solid, mat). Every call gives a new solid.
@@ -227,6 +229,41 @@ edge glow. zoom=4, at=[x,y,z] to look close; a tile by its name. The build line 
 Size: 500 to 1000 px_per_m for what is held or worn, 250 for furniture; walls and floors want a tile. Changing only
 colours repaints and bakes nothing. A pattern under two pixels cannot show: notes say which."##;
 
+/// Finished pictures: every option `render(..)` has.
+const RENDER: &str = r##"Finished pictures, path traced: icons, sprites, menu and promo art. In a recipe:
+render("Hero", of="SM_Trophy", light="studio", size=1024, floor="shadow")   # then art_render(path, name="Hero")
+or on the spot: art_render(path="art/home.star" | "x.glb" | "x.fbx", of=..., any option below).
+What a call says goes over what the recipe's render says. Same ask, same bytes; unchanged ones are not drawn again.
+
+of        "SM_X", a figure, a file, or a list of them or of {"of","at","rot","scale","clip","time","mats","seen","figure"}.
+          Left out: all that put(..) placed, or the only asset. seen=False: lights and shadows but no picture of it.
+mats      {"MatName" | "*": what}. what: "#hex", a stuff by name ("Gold", "FrostedGlass", "RedPlastic", "Walnut"), or
+          {like, color, rough, metal, coat, coat_rough, glass, ior, depth, thin, emit, power, soft, shine, alpha, wear, dirt,
+          color_map, normal_map, orm_map, emit_map, uvscale}. Not said: read from the file, or guessed from the name (notes say so).
+          Glass: {"glass":1,"color":"#dff5ee","depth":.6} has that colour through .6 m of it; "thin":True is a pane with no
+          thickness. A hollow in glass is a body inside with {"glass":1,"ior":1}. soft: metres light goes under skin, wax, jade.
+light     studio (default: dark round it, clean shines) product (white, soft) icon day sunset night soft none,
+          or {preset, power, turn}. A set stands round the camera and grows with the subject.
+lights    up to 16, watts as in Blender: {"area":at,"to":at,"size":m|[w,h],"round":False,"power":W,"color":c}
+          {"ball":at,"r":m} {"spot":at,"to":at,"angle":deg,"soft":0..1} {"sun":way to it,"angle":deg,"power":W/m2}. seen: in the picture too.
+env       a colour, "sky.hdr", {"file","turn","power"}, or {"top","horizon","ground","fall","windows":[{"way","full","end","color","power"}]}.
+          With lights or env there is no set, unless light is said too.
+camera    fitted to the subject. {turn=30, tilt=15, lens=85 mm, fill=.86, roll, fstop, focus:at} or {from:at, to:at}, or
+          {flat:True, across: metres} with no perspective. "front" "side" "back" "top" are flat. turn 0 is the front (-Y).
+size      1024 | [w, h].   sizes=[256,64]: smaller copies of the same picture.   bits=16.   out="a/b.png"
+floor     "shadow" (only what falls on it) | colour or mat (paper curving up behind) | {shadow:0..1, mat, curve, z}
+background "clear" (default, real alpha, glass too) | colour | "env"
+tone      neutral (colours as given) | agx (film) | aces | plain (Blender's Standard: strong gold and pink). exposure=stops, bloom=.3
+sheet     {"turns": 8 | [degrees], "frames": 8, "clip": "Walk", "cols", "gap"}: a grid, a row a turn, all at one scale, with a
+          .json of each frame's x, y, turn, time and the pivot. size is one cell's. Turntable: {"turns": 24}, one row with "cols": 24.
+glow      True: what gives light also alone, beside the picture, to add on top in the game.
+Slower and cleaner: noise=.02 (default .04), samples=1024 (256), seconds=60 (120 at most unless said). denoise=False leaves grain.
+caustics=True: light gathered by glass, slow. depth=16: surfaces a path meets.
+
+The answer, read before looking: findings (what to change; none is good), noise, stopped_by (clean | samples | time),
+subject {covers %, box, brightness, white % burnt out, black %}. A picture that stopped by time is not the same twice.
+"##;
+
 pub fn topic(name: &str) -> Option<&'static str> {
     Some(match name {
         "" | "core" => CORE,
@@ -262,6 +299,7 @@ Texture findings: uv_overlap, uv_outside, uv_stretch, unpainted, texels, texture
 (more than 2 mm from anything and above the floor), pass through each other, or leave [room]. clearance gives
 "intersecting", "touching" (<= 0.5 mm), "near" (<= 1 cm) or "apart" with the gap in metres and the recipe lines.
 Measure before you look: a bottle on a table is touching; 2 cm above it is near and floating."#,
+        "render" => RENDER,
         "perf" => r#"Everything is cached by content: a changed number rebuilds one part of one asset. Moving lines or adding
 comments rebuilds nothing. Big costs: AO (ao=0 to skip, or smaller ao reach), many lathe/tube segments, and
 pictures (each 768x768 sheet is about 790 tokens). Prefer art_query and the build's numbers to pictures."#,

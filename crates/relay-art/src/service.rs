@@ -137,14 +137,14 @@ impl Service {
         }
     }
 
-    fn read_recipe(root: &Path, rel: &str) -> Result<(PathBuf, String), Value> {
+    pub(crate) fn read_recipe(root: &Path, rel: &str) -> Result<(PathBuf, String), Value> {
         let p = inside(root, rel)?;
         let text = std::fs::read_to_string(&p).map_err(|e| fail(format!("{rel}: {e}")))?;
         Ok((p, text))
     }
 
     /// Runs and builds a recipe, answering a recipe error with its place and fix.
-    fn build(&self, root: &Path, rel: &str, only: &[String]) -> Result<(Arc<Recipe>, Vec<Outcome>, f64), Value> {
+    pub(crate) fn build(&self, root: &Path, rel: &str, only: &[String]) -> Result<(Arc<Recipe>, Vec<Outcome>, f64), Value> {
         let (_, text) = Self::read_recipe(root, rel)?;
         self.engine.build_in(Some(root), rel, &text, only).map_err(|e| json!({"ok": false, "error": e}))
     }
@@ -181,7 +181,8 @@ impl Service {
                         "rig" => self.op_rig(&root, req),
                         "film" => self.op_film(&root, req),
                         "convert" => self.op_convert(&root, req),
-                        other => Err(fail(format!("no call named {other:?}; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, stats"))),
+                        "render" => self.op_render(&root, req),
+                        other => Err(fail(format!("no call named {other:?}; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, stats"))),
                     }
                 }
             },
@@ -254,7 +255,7 @@ impl Service {
     }
 
     /// A recipe's figures, an error answered as a build's is.
-    fn bodies(&self, root: &Path, recipe: &Recipe, only: &[String]) -> Result<Vec<Made>, Value> {
+    pub(crate) fn bodies(&self, root: &Path, recipe: &Recipe, only: &[String]) -> Result<Vec<Made>, Value> {
         self.engine.figures(Some(root), recipe, only).map_err(|e| json!({"ok": false, "error": e}))
     }
 

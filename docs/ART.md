@@ -19,8 +19,9 @@ relay-solid, the drawing the v5 window already uses.
 | Queries | `query.rs` | bbox, clearance and contact, section, ray, at (with the recipe line), layout faults |
 | Textures | `tex/`, `star_tex.rs` | `texture()` and `tex.*`: UVs, baking, painting by code, repeating tiles, their checks and pictures (see Textures) |
 | Pictures | `view.rs` | A 2x2 sheet (front, side, top, three-quarter) coloured by material, wear, dirt or part; before/after compare |
+| Renders | `render/` | Finished pictures: a CPU path tracer over relay-mesh's BVH, its cleaning filter, tone curves, sprite sheets (see Renders) |
 | Daemon | `daemon.rs`, `service.rs` | One per user at `$XDG_RUNTIME_DIR/relay-art.sock`, JSON lines; started by the first call, gone after 10 idle minutes; every path confined to the request's worktree |
-| Faces | `main.rs`, `mcp.rs`, `plugins/art` | `relay-art <call>` and `relay art <call>`; `relay art-mcp` (the Art plugin's MCP server) with art_spec, art_build, art_check, art_query, art_where, art_view, art_diff, art_export, art_rig, art_film, art_convert |
+| Faces | `main.rs`, `mcp.rs`, `plugins/art` | `relay-art <call>` and `relay art <call>`; `relay art-mcp` (the Art plugin's MCP server) with art_spec, art_build, art_check, art_query, art_where, art_view, art_diff, art_export, art_rig, art_film, art_convert, art_render |
 
 relay-art is its own Cargo workspace: Starlark turns on serde_json's `arbitrary_precision`, which
 changed how relay-bus, relay-chat and relay-arbiter read numbers when it was unified with them (it
@@ -40,6 +41,7 @@ relay-art export art/home.star Content/Art/Home     # .glb files + manifest.json
 relay-art rig art/guard.star '{"clip": "Walk"}'     # a clip measured: feet, joints, loop, ground speed
 relay-art film art/guard.star '{"clip": "Walk", "views": ["front", "side"]}'   # a strip of its frames
 relay-art convert art/in/run.fbx art/in/run.glb     # any figure as a .glb
+relay-art render art/home.star '{"of": "SM_Tap", "light": "studio", "floor": "shadow"}'  # a finished picture
 relay-art stop
 ```
 
@@ -161,6 +163,48 @@ Sparser versions and broken pieces wear the same pictures as the whole: their fi
 
 What it does not do: one set of pictures an asset (no UDIMs), no 16-bit normals, no compressed
 (BC7) pictures, no separate position or id maps, no text on decals.
+
+## Renders
+
+`art_render` draws finished pictures (icons, sprites, menu and promo art) by following paths of light
+on the CPU, where the games' scripts used Blender's Cycles. `relay-art spec render` lists every
+option; a recipe names a picture with `render(..)`, or a call asks for one of a recipe or a file:
+
+```python
+render("Trophy", of="SM_Trophy", light="studio", floor="shadow", size=1024, sizes=[256, 64])
+render("Drill", of="SM_Drill", camera={"tilt": 90, "flat": True, "across": 2.4}, size=320, sheet={"turns": 4})
+render("Case", of=["SM_Glass", {"of": "SM_Hollow", "mats": {"*": {"glass": 1, "ior": 1}}}, "SM_Cup"],
+       mats={"Glass": {"glass": 1, "color": "#dff5ee", "depth": .6}}, light="product", floor="#e8ecf4", size=[1920, 1080])
+```
+
+Pictures land in `.relay-art/renders/` (or `out`), a copy of at most 768 px over grey in
+`.relay-art/views/`. The answer has the noise left, how much of the picture the subject covers, how
+much of it is burnt out or black, and `findings` that say what to change, so an agent can tell from
+numbers whether to look again. A picture whose ask, models and textures have not changed is not drawn again.
+
+- **Light:** every surface aims for a lamp and follows a bounce, weighed against each other; lamps
+  are areas, balls, spots, suns, glowing surfaces and the world (a sky, soft windows in it, or a
+  `.hdr`). Watts are Blender's. The sets (`studio`, `product`, `icon`, `day`, `sunset`, `night`,
+  `soft`) stand round the camera and grow with the subject.
+- **Surfaces:** glTF's metal and roughness with its textures, a clear coat, glass that is rough or
+  coloured by depth, thin panes, light under skin and wax, vertex wear and dirt. No light is made or
+  lost: a white thing in white light cannot be seen (a test, within 2.5%, for eight materials).
+- **Glass lets shadow rays straight through, tinted,** so what stands in a glass case is lit
+  cleanly. Bright patterns gathered by a lens need `caustics=True`, which is slow and grainy.
+- **Cleaning:** colour is divided out, five passes blend what is alike in colour, slant and clearness
+  and no brighter than noise explains, and colour goes back in, so textures stay sharp. `denoise=False`
+  turns it off.
+- **Clear backgrounds** have real alpha, through glass too. A PNG has one alpha for all three
+  colours, so coloured glass keeps its tint as a thin layer of colour. `floor="shadow"` keeps only
+  the shadow, faded out before the edge of the picture.
+- **Same ask, same bytes,** on any number of threads, unless the clock stopped it (`stopped_by: time`).
+
+Time and memory (release build, 16 threads, other work running) are in `docs/perf/ART-RENDERS-2026-12-21.md`:
+a 512 px icon in 1.4 to 2.1 s, a 1080p studio picture in 8 to 12 s, glass in a white room at 1080p in 35 s.
+
+Not done: `.exr` skies (`.hdr` is read), procedural bumps and noise (use `normal_map`), hair, fog,
+motion blur, displacement, lamps seen through `caustics=False` glass as bright patterns, and an
+alpha of its own for each colour.
 
 ## Differences from Blender's builds
 

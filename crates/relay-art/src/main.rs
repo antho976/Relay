@@ -7,6 +7,7 @@
 //!   relay-art diff <a> <b> [--picture]          relay-art export <recipe> <dir> [asset ...] [--force]
 //!   relay-art rig <file|recipe> ['<more as JSON>']   relay-art film <file|recipe> ['<more as JSON>']
 //!   relay-art convert <file|recipe> <out.glb> ['<more as JSON>']
+//!   relay-art render <recipe|file> ['<more as JSON>']   finished pictures (relay-art spec render)
 //!   relay-art spec [topic]                      relay-art stats | stop
 //!   relay-art serve [--idle-secs N]             relay-art mcp
 //!
@@ -106,7 +107,7 @@ fn main() -> ExitCode {
             }
             r
         }
-        "rig" | "film" | "convert" if !rest.is_empty() => {
+        "rig" | "film" | "convert" | "render" if !rest.is_empty() => {
             // What more a call takes is the tool's own arguments, as one object.
             let at = if cmd == "convert" { 2 } else { 1 };
             let mut r = match rest.get(at).map(|t| serde_json::from_str::<Value>(t)) {

@@ -384,6 +384,14 @@ pub struct Placed {
     pub span: Span,
 }
 
+/// A finished picture a recipe describes: what `render/ask.rs` reads.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RenderRecipe {
+    pub name: String,
+    pub ask: serde_json::Map<String, serde_json::Value>,
+    pub span: Span,
+}
+
 /// Everything a recipe file said.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Recipe {
@@ -393,6 +401,8 @@ pub struct Recipe {
     /// Pictures that repeat (`tex.tile`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tiles: Vec<crate::tex::Tile>,
+    /// Pictures it asks for (`render`), drawn only when asked for by name.
+    pub renders: Vec<RenderRecipe>,
     /// Files the recipe reads (`solid.file`), with where it first says so.
     pub files: Vec<(String, Span)>,
     /// What `print()` wrote.

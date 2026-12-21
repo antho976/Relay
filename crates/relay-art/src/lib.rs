@@ -13,6 +13,7 @@ pub mod hull;
 pub mod mcp;
 pub mod query;
 pub mod recipe;
+pub mod render;
 pub mod rig;
 pub mod service;
 pub mod shapes;

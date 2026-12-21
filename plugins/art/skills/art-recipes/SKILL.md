@@ -1,6 +1,6 @@
 ---
 name: art-recipes
-description: Writing and fixing relay-art Starlark recipes for game props, rooms, characters and animation - the kit API (Asset, box, span, sheet, lathe, tube, loft, bolt, hull, done, put), solids (cut, bevel, bend, models from files), figures (skeletons, grown bodies, clothes, sockets) and clips (walks, keys, reaching, clips moved from another body), texturing by code (texture, tex.like, tex.layer, tex.tile), the build-query-view-export loop, reading check failures, and keeping picture tokens low. Use for any .star art recipe, and before reporting an asset as done.
+description: Writing and fixing relay-art Starlark recipes for game props, rooms, characters and animation - the kit API (Asset, box, span, sheet, lathe, tube, loft, bolt, hull, done, put), solids (cut, bevel, bend, models from files), figures (skeletons, grown bodies, clothes, sockets) and clips (walks, keys, reaching, clips moved from another body), texturing by code (texture, tex.like, tex.layer, tex.tile), finished renders (icons, sprite sheets, promo pictures) with art_render, the build-query-view-export loop, reading check failures, and keeping picture tokens low. Use for any .star art recipe, and before reporting an asset as done.
 ---
 
 # Art recipes
@@ -43,6 +43,20 @@ from files, LODs, broken pieces), `figures` (anything with bones) and `clips` (m
    other by 2 to 4 frames, go a little past the pose and settle ("stop" on the last key).
 5. `art_build`, fix each finding at its time and bone, then one `art_film` from two sides. Check a hand
    on a handle with `art_rig` `contacts`, not by eye.
+
+## Finished pictures
+
+For icons, sprites, menu and promo art use `art_render`, not Blender; `art_view` stays the way to check
+a model. Read `art_spec("render")` once for the options.
+
+- Start with only `of`, `light` and `size`: the camera fits itself. `floor="shadow"` grounds a thing.
+- Read `findings` and `subject` before the picture: too small, burnt out, dark and noisy are said there
+  with the option to change. Try things out at `size=384`, then draw the real size once.
+- Chrome, lacquer and glass want `light="studio"`; goods on white want `"product"` with a light floor.
+  For gold and pinks as strong as the games' Blender pictures, `tone="plain"` with `bloom=.3`.
+- Sprites: `sheet={"turns": 8, "frames": 8, "clip": "Walk"}` gives one PNG and a JSON of every frame.
+  `camera={"tilt": 90, "flat": True, "across": 2}` for top-down games; `glow=True` for a layer to add on top.
+- Keep the `render(..)` in the recipe, so the picture can be made again when the model changes.
 
 ## Rules of thumb
 

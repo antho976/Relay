@@ -1,5 +1,5 @@
 //! `relay-art mcp`: the art_* tools over MCP's stdio JSON-RPC, each one call to the daemon
-//! with the server's worktree as root. art_view and art_film return the picture itself as an image.
+//! with the server's worktree as root. art_view, art_film and art_render return the picture itself as an image.
 
 use crate::daemon::Client;
 use serde_json::{json, Value};
@@ -29,6 +29,7 @@ pub fn tools() -> Vec<Value> {
         tool("art_export", "Writes .glb files for UE5 (UCX_ collision included) and manifest.json into dir, all or nothing; refuses when a check fails unless force.", json!({"recipe": recipe, "dir": {"type": "string"}, "assets": assets, "force": {"type": "boolean"}}), &["recipe", "dir"]),
         tool("art_rig", "What a character or anything with bones is, and what is wrong with it: a .glb, an .fbx or a recipe's figure. Bones, weights, size, sides, and a line a clip. With clip: that clip measured (feet that slide or sink, joints that jump or bend the wrong way, hands inside the body, a loop that does not meet, the ground speed). bones + times: where those bones are. contacts: [{\"a\": \"hand_r\", \"b\": \"grip+0,0.02,0\", \"from\": s, \"to\": s, \"within\": m}].", json!({"path": path, "figure": figure, "clip": {"type": "string"}, "bones": {"type": "array", "items": {"type": "string"}}, "times": numbers, "contacts": {"type": "array", "items": {"type": "object"}}, "tree": {"type": "boolean", "description": "Every bone, when there are more than 90"}}), &["path"]),
         tool("art_film", "A strip of a clip's frames at one scale with the floor drawn, a row a view, so a move can be judged. paint: materials, weights or bones. trails: bones whose path is drawn. follow keeps a travelling body in the middle. rest=true or no clip: the figure standing.", json!({"path": path, "figure": figure, "clip": {"type": "string"}, "frames": {"type": "integer"}, "times": numbers, "between": numbers, "views": {"type": "array", "items": {"type": "string"}, "description": "front, side, top, back, solid, or degrees"}, "paint": {"type": "string"}, "trails": {"type": "array", "items": {"type": "string"}}, "follow": {"type": "boolean"}, "rest": {"type": "boolean"}, "size": {"type": "integer", "description": "Pixels of one picture, 260"}}), &["path"]),
+        tool("art_render", "A finished picture, path traced: real light, glass, soft shadows, a clear background. For menu art, icons, sprites and promo pictures. path: a recipe (its render(..) by name, or `of` an asset) or a .glb/.fbx. Everything else is render()'s options (art_spec topic render): of, light, lights, env, camera, size, sizes, mats, floor, background, tone, exposure, bloom, sheet, out. Answers with noise, how much the subject covers, what is burnt out, and findings to act on.", json!({"path": path, "name": {"type": "string"}, "of": {}, "light": {}, "lights": {"type": "array", "items": {"type": "object"}}, "env": {}, "camera": {}, "size": {}, "sizes": {"type": "array", "items": {"type": "integer"}}, "mats": {"type": "object"}, "floor": {}, "background": {}, "tone": {"type": "string"}, "exposure": {"type": "number"}, "bloom": {"type": "number"}, "sheet": {"type": "object"}, "samples": {"type": "integer"}, "noise": {"type": "number"}, "seconds": {"type": "number"}, "seed": {"type": "integer"}, "denoise": {"type": "boolean"}, "caustics": {"type": "boolean"}, "depth": {"type": "integer"}, "glow": {"type": "boolean"}, "bits": {"type": "integer"}, "out": {"type": "string"}, "fresh": {"type": "boolean", "description": "Draw it again though nothing changed"}}), &["path"]),
         tool("art_convert", "Writes a .glb, an .fbx or a recipe's figure as a .glb with its bones, weights, clips and face shapes. turn: degrees round Z; scale; clips: only these.", json!({"path": path, "out": {"type": "string"}, "figure": figure, "turn": {"type": "number"}, "scale": {"type": "number"}, "clips": {"type": "array", "items": {"type": "string"}}}), &["path", "out"]),
     ]
 }
@@ -84,8 +85,8 @@ pub fn serve(root: PathBuf) -> std::io::Result<()> {
                             }
                         };
                         let mut content = vec![json!({"type": "text", "text": answer.to_string()})];
-                        if matches!(name, "art_view" | "art_film") && answer["ok"] == true {
-                            if let Some(p) = answer["path"].as_str() {
+                        if matches!(name, "art_view" | "art_film" | "art_render") && answer["ok"] == true {
+                            if let Some(p) = answer["preview"].as_str().or(answer["path"].as_str()) {
                                 if let Ok(bytes) = std::fs::read(PathBuf::from(&root).join(p)) {
                                     content.push(json!({"type": "image", "mimeType": "image/png", "data": crate::service::base64_lite::encode(&bytes)}));
                                 }
