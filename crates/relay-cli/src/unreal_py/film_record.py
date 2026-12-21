@@ -32,7 +32,7 @@ LIMB_END = re.compile(r"hand|thumb|index|middle|ring|pinky|foot|ball", re.I)
 FOOT_END = re.compile(r"ball|toe", re.I)
 THIN = 0.3  # cm: a line inside the finger, so that a finger resting on a thing touches nothing
 TIP = 0.85  # the last joint of a finger is not its end: that is so much of its bone before it further on
-NEAR = 11.0  # cm round a hand: with nothing there, its fingers are not looked at one by one
+NEAR = float(os.environ.get("RELAY_FILM_NEAR") or 11.0)  # cm round a hand: with nothing there, its fingers are not looked at one by one
 SAME = 0.15  # cm: a hand that has moved less since it was looked at touches what it touched
 UNDER = 15.0  # cm looked down from a hand or a foot
 SLOW = 10.0  # cm a second: a hand slower than this may be resting on something
@@ -90,7 +90,7 @@ class Film(object):
         self.tick_no = -1  # frames since the game had a player
         self.world = None
         self.player = None
-        self.people = {}
+        self.people, self.called = {}, {}
         self.camera = []
         self.touches = []
         self.things, self.thing_no, self.loose, self.looked = [], {}, [], 0.0
@@ -119,8 +119,8 @@ class Film(object):
         """One mesh for each actor: the one with the most joints (clothes, hair and the face follow
         it). Asked again every second, since people arrive."""
         for actor in unreal.GameplayStatics.get_all_actors_of_class(self.world, unreal.Actor):
-            name = actor.get_name()
-            if name in self.people:
+            own = actor.get_name()
+            if own in self.called:
                 continue
             best, faces = None, []
             for comp in actor.get_components_by_class(unreal.SkeletalMeshComponent):
@@ -142,7 +142,13 @@ class Film(object):
             if best is None:
                 continue
             comp, bones = best
-            label = "%s %s" % (name, actor.get_class().get_name())
+            # What the level calls it, `Mara` and not `Person_2`; its own name where two share one.
+            try:
+                name = str(actor.get_actor_label() or own)
+            except Exception:
+                name = own
+            name = own if name in self.people else name
+            label = "%s %s %s" % (name, own, actor.get_class().get_name())
             if PEOPLE and not any(p in label.lower() for p in PEOPLE):
                 continue
             # A face that joints drive, as a MetaHuman's, has its curves in the animation of one of its meshes.
@@ -158,7 +164,7 @@ class Film(object):
                       "from": len(self.camera), "at": [], "turn": [], "screen": [], "face": {}, "gap": {}, "items": {}}
             person["chains"] = self.chains(person)
             person["sole"] = self.soles(comp, bones)
-            self.people[name] = person
+            self.people[name], self.called[own] = person, name
         for person in self.people.values():
             if not person.get("gone"):
                 self.look_at_belongings(person)
@@ -266,6 +272,7 @@ class Film(object):
     def thing(self, fact):
         other, part = fact.get("hit_actor"), fact.get("hit_component")
         name = other.get_name() if other else "?"
+        name = self.called.get(name, name)
         try:
             name = part.get_editor_property("static_mesh").get_name()
         except Exception:

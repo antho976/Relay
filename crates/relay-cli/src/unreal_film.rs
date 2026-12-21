@@ -41,6 +41,8 @@ impl Ask {
 
 pub fn film(game: &Game, args: &Value) -> Result<Value> {
     let ask = Ask::read(args)?;
+    let own_commands = args["extra_args"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|a| a.to_ascii_lowercase().contains("execcmds="));
+    ensure!(!own_commands, "the game reads one -ExecCmds, and the recorder starts by it: use console, or -dpcvars=my.Scene=3 for what a scene reads when it begins");
     let binary = crate::unreal_process::editor_binary(game.engine);
     ensure!(binary.is_file(), "{} does not exist (build the editor first)", binary.display());
     if let Some(map) = args["map"].as_str().and_then(|m| m.split(['?', '.']).next()).and_then(|m| m.strip_prefix("/Game/")) {
@@ -107,6 +109,8 @@ fn command(binary: &Path, uproject: &Path, ask: &Ask, args: &Value, out: &Path) 
         .args([format!("-ResX={}", ask.size[0]), format!("-ResY={}", ask.size[1]), "-ForceRes".into()])
         // Every frame is one step of the game, however long it takes to draw, and the sound keeps to it.
         .args(["-UseFixedTimeStep".to_string(), format!("-FPS={}", ask.fps), "-DeterministicAudio".into()])
+        // Blinks and glances fall the same way every time, so that two films differ by what was changed.
+        .arg("-FIXEDSEED")
         // Beside the film, not among the project's own screenshots.
         .arg(format!("-ini:Engine:[/Script/Engine.Engine]:GameScreenshotSaveDirectory=(Path=\"{}\")", out.join("frames").display()))
         .arg("-EnablePython")
@@ -228,6 +232,7 @@ mod tests {
         let words: Vec<String> = command.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         assert_eq!(words[..3], ["/g/A B.uproject", "/Game/M", "-game"]);
         assert!(words.contains(&"-RenderOffscreen".to_string()) && words.contains(&"-scene=2".to_string()));
+        assert!(words.contains(&"-FIXEDSEED".to_string()), "two films of one scene must be the same");
         for screen in ["DISPLAY", "WAYLAND_DISPLAY"] {
             assert!(command.get_envs().any(|(k, v)| k == screen && v.is_none()), "{screen} reaches the game");
         }

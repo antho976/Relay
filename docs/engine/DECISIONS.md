@@ -1295,4 +1295,5 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   shows is only counted. The words are relay-art's (`held`, `floats`, `ground`, `slide`, `jump`, `clip`, `lifeless`) with two of its own
   (`fingertips`, `locked`). The level's triangles are real; the body is its joints with a grown person's thickness, since the
   running game gives Python no skin. A hand with nothing within 11 cm is one look and not thirty, and a hand that rests is
-  looked at again only when it moves. relay-art's `balance` and `weight` stay out: people in a scene lean on things.
+  looked at again only when it moves. People go by what the level calls them (`Mara`, not `Person_2`), and the game's
+  random numbers start from the same seed in every film, so that two of them can be compared. relay-art's `balance` and `weight` stay out: people in a scene lean on things.

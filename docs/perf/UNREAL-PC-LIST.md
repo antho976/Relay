@@ -89,14 +89,35 @@ In a chat of the game's project with Relay's Design tab.
 
 ## 6. What a film says is wrong (D187)
 
-In a chat of the game's project, or Claude Code there. Film the dinner, as the project's film script starts it, with `ue_film`, about 20 s of it.
+Sections 6 and 7 need no window, no person playing, and none of the game's own checkouts: they run in a throwaway clone with the
+game's `dev` branch. Use the one of sections 1 to 3 if it is still there, with their changes taken out (`git -C $G status` is clean).
 
-1. **It films as before:** `film.mp4` plays with sound, and `notes` holds nothing about hands, things or a failed look.
-2. **The findings are true:** take the first five lines. Open the film at each one's second: the thing is there, on the part it names, and the way out is
-   right. A false one is worth more than a true one: send its line and the frame.
-3. **Nothing big is missed:** watch the film once. What you see and it does not say is a finding for this list.
-4. **Resting hands:** the project's own `seen.py` over the same seconds (`gt.PoseLog=1`) gives nearly the same height of the wrist over the table.
-5. **What the look costs:** `python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(d['looked_s'], len(d['camera']))" <folder>/joints.json`:
-   seconds spent looking and frames. Over 10 ms a frame is too much.
-6. **Faces:** `people` says `face curves` for the three. None means that `get_all_curve_names` is another name in 5.9.
-7. **A hand that nothing is near** is skipped: film once with `NEAR = 60.0` in `film_record.py`. The same `clip` lines come.
+```fish
+set G ~/relay-pctest/game-test
+git clone --branch dev (git -C ~/dev3/game-test remote get-url origin) $G      # 3 GB of assets with it
+cd $G; bash Tools/build.sh          # Result: Succeeded, about 30 s
+python3 -c "import numpy"           # step 4 needs it; without it, leave step 4 out
+```
+
+Every call below is a call of the `relay unreal-mcp` tools from `$G`. The dinner starts by itself about a second into the game:
+
+`ue_film {"name": "dinner", "from_s": 3, "to_s": 23, "extra_args": ["-dpcvars=gt.Scene=3,gt.Film=1,gt.PoseLog=1"]}`
+
+The first film may take minutes while Unreal prepares its shaders. It writes `$G/Saved/Relay/Film/dinner/`.
+
+1. **It films:** `film.mp4` is 20 s long with sound (`ffprobe -v error -show_entries stream=codec_type,duration $G/Saved/Relay/Film/dinner/film.mp4`),
+   `notes` holds nothing about hands, things or a failed look, and `people` names `Mara` and `Lily`, not `GTPerson_…`.
+2. **The findings are true:** take the first five lines. Each gives a second of the game; the film begins at 3, so for one at 7.4 s
+   `ffmpeg -v error -ss 4.4 -i $G/Saved/Relay/Film/dinner/film.mp4 -frames:v 1 /tmp/f.png`, and look: the thing is there, on the part it names, and the way
+   out is right. A false one is worth more than a true one: send its line and the frame.
+3. **Nothing big is missed:** a picture every half second, in one:
+   `ffmpeg -v error -i $G/Saved/Relay/Film/dinner/film.mp4 -vf "fps=2,scale=480:-1,tile=5x8" -frames:v 1 /tmp/sheet.png`. What you see there and it does not say is a
+   finding for this list. How it moves is for antho's eye: keep `film.mp4`.
+4. **Resting hands:** the same run wrote `$G/Saved/poses.csv`, and `python3 $G/Art/Animation/seen.py $G/Saved/poses.csv --from 3 --to 23` says how high each waiting
+   wrist lies over the table. The film's own heights: `python3 -c "import json,sys,statistics as t; [print(n,b,round(t.median(x[0] for x in g if x),1)) for n,p in json.load(open(sys.argv[1]))['people'].items() for b,g in p['gap'].items() if b.startswith('hand') and any(g)]" $G/Saved/Relay/Film/dinner/joints.json`.
+   The two are within about 1 cm for a hand that waits most of the time.
+5. **What the look costs:** `python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(1000*d['looked_s']/len(d['camera']), 'ms a frame')" $G/Saved/Relay/Film/dinner/joints.json`.
+   Over 10 is too much.
+6. **Faces:** `people` says `face curves` for all three. None means that `get_all_curve_names` is another name in 5.9.
+7. **A hand that nothing is near** is skipped, and skipping loses nothing: the same film with a wider look, no rebuild. The server reads
+   `RELAY_FILM_NEAR` when it starts, so start it anew with `env RELAY_FILM_NEAR=60 relay unreal-mcp` and film as `"name": "dinner-near"`. The same `clip` lines come.
