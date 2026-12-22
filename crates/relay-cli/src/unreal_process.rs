@@ -405,6 +405,12 @@ fn launch_command(binary: &Path, uproject: &Path, extra: &[String]) -> std::proc
     // RELAY_SESSION/INSTANCE/STORE would make Relay's crash recovery reap it as that agent's
     // orphan on the next engine start, and its git commits would run as the agent.
     strip_relay_identity(&mut command, std::env::vars_os().map(|(key, _)| key));
+    // Opened as a game, it is still the agent's playtest, never the person's game (gaming.rs):
+    // marked, and so is everything it starts. The editor alone is left unmarked, so a game the
+    // person plays from it counts.
+    if extra.iter().any(|arg| arg.eq_ignore_ascii_case("-game")) {
+        started_by_agent(&mut command);
+    }
     #[cfg(unix)]
     {
         // Its own process group: the editor outlives this MCP server and the agent.
@@ -412,6 +418,13 @@ fn launch_command(binary: &Path, uproject: &Path, extra: &[String]) -> std::proc
         command.process_group(0);
     }
     command
+}
+
+/// Marks a process this server starts as an agent's, for gaming mode, which counts only the
+/// person's own play: `RELAY_STARTED_BY`, which crash recovery and git do not read.
+pub fn started_by_agent(command: &mut std::process::Command) {
+    let session = std::env::var("RELAY_SESSION").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "agent".into());
+    command.env(relay_core::gaming::STARTED_BY, session);
 }
 
 fn strip_relay_identity(command: &mut std::process::Command, keys: impl IntoIterator<Item = std::ffi::OsString>) {
@@ -458,6 +471,15 @@ mod tests {
         let launch = launch_command(Path::new("/opt/UE/UnrealEditor"), Path::new("/no/such/Game.uproject"), &[]);
         let inherited = std::env::vars_os().filter(|(k, _)| k.to_string_lossy().starts_with("RELAY_")).count();
         assert_eq!(launch.get_envs().filter(|(_, v)| v.is_none()).count(), inherited);
+    }
+
+    #[test]
+    fn a_game_the_agent_opens_is_marked_as_its_own_and_the_editor_is_not() {
+        let marked = |command: &std::process::Command| command.get_envs().any(|(k, v)| k == relay_core::gaming::STARTED_BY && v.is_some());
+        let (binary, uproject) = (Path::new("/opt/UE/UnrealEditor"), Path::new("/no/such/Game.uproject"));
+        assert!(!marked(&launch_command(binary, uproject, &[])), "the editor is the person's");
+        assert!(marked(&launch_command(binary, uproject, &["/Game/Maps/Home".into(), "-game".into(), "-windowed".into()])));
+        assert!(marked(&launch_command(binary, uproject, &["-Game".into()])));
     }
 
     #[test]

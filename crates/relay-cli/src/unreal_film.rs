@@ -120,6 +120,7 @@ fn command(binary: &Path, uproject: &Path, ask: &Ask, args: &Value, out: &Path) 
         .arg(format!("-abslog={}", log.display()))
         .env("UE_FILM_SCRIPT", script);
     crate::unreal_process::no_window(&mut command);
+    crate::unreal_process::started_by_agent(&mut command);
     command
 }
 
@@ -236,6 +237,7 @@ mod tests {
         for screen in ["DISPLAY", "WAYLAND_DISPLAY"] {
             assert!(command.get_envs().any(|(k, v)| k == screen && v.is_none()), "{screen} reaches the game");
         }
+        assert!(command.get_envs().any(|(k, v)| k == relay_core::gaming::STARTED_BY && v.is_some()), "a film is the agent's, not the person's game");
     }
 
     #[test]
