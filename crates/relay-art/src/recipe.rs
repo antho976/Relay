@@ -583,6 +583,8 @@ pub enum Act {
     Aim { bone: String, to: Vec<(f64, Spot)>, start: f64, end: Option<f64>, fade: f64, most: f64 },
     /// No bones: every stand found.
     Plant { bones: Vec<String>, start: f64, end: Option<f64>, fade: f64 },
+    /// Down on a knee, a seat, the floor, and up again.
+    Go(crate::rig::go::Go),
     /// Hands, knees, elbows, seat and feet put on what they rest on, and kept there. No parts: every rest found.
     Touch { parts: Vec<String>, start: f64, end: Option<f64>, fade: Option<f64> },
     /// What stands round the body through the whole clip, by name, and how high the floor is.

@@ -205,7 +205,11 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   about their hinges, none past its end, no bone longer; then every frame is held to those round it. A hand that would lie in a
   knee lies beside it. `did` has each stay's sinking, floating and sliding before and after, in millimetres. A 41 s take of
   342 bones takes 3 s, a 13 s one of 100 bones 1 s (16 threads, load 9).
-- **What stands round it** (`rig/stage.rs`, `scene()`): solids or files in the figure's space, for `touch()`, `reach()`
+- **Down and up** (`rig/go.rs`, `go()`): a move is where hips, back, feet and hands go and when, sized by the body's own bones and
+  skin, and what rests from when until when; `touch()`'s search then puts the skin there. The way from one pose to another is
+  the shortest through those a body passes: to its back by way of a seat on the floor, to its front by knees and hands. Time goes
+  with the root of size: a 5.2 m giant takes 1.8 times as long as a person.
+- **What stands round it** (`rig/stage.rs`, `scene()`): solids or files in the figure's space, for `touch()`, `go("sit")`, `reach()`
   (a hand goes over an edge, not through it), the checks and `art_film`. No file has them.
 - **Another body's clip** (`use`) pairs bones by plain name (Unreal, Mixamo, Blender and plain ones;
   `map=` for the rest), tells left from right by where they are when a file names them the wrong way

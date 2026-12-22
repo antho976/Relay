@@ -16,7 +16,7 @@ pub fn clip(f: &Figure, r: &ClipRecipe, done: &[Clip], files: &Files) -> Result<
     // As long as it says, or as what it is made from.
     let mut c: Option<Clip> = r.seconds.map(|s| still(f, r, s));
     // What stands round it is there from the start, wherever the recipe says so.
-    let stage = stage(r, files)?;
+    let mut stage = stage(r, files)?;
     for (nth, (act, at)) in r.acts.iter().enumerate() {
         let say = |m: String| fault(&at.0, m);
         if let Act::Use { path, clip, feet, map } = act {
@@ -34,6 +34,23 @@ pub fn clip(f: &Figure, r: &ClipRecipe, done: &[Clip], files: &Files) -> Result<
             continue;
         }
         if let Act::Scene { .. } = act { continue }
+        if let Act::Go(_) = act {
+            // One go() after another is one performance.
+            if nth > 0 && matches!(r.acts[nth - 1].0, Act::Go(_)) { continue }
+            let moves: Vec<_> = r.acts[nth..].iter().map_while(|a| match &a.0 { Act::Go(g) => Some(g.clone()), _ => None }).collect();
+            let fresh = !r.acts[..nth].iter().any(|a| !matches!(a.0, Act::Scene { .. } | Act::Expect(_)));
+            let long = c.is_none() || !fresh;
+            let first = match &c {
+                Some(c) if !fresh => c.frames[c.frames.len() - 1].clone(),
+                _ => stood(f, &on_the_spot(90.), &moves[0].start, done).map_err(say)?,
+            };
+            let mut own = c.take().unwrap_or_else(|| Clip { frames: vec![f.rest()], ..still(f, r, 1. / r.fps) });
+            own.stage = stage.clone();
+            super::go::go(f, &mut own, &moves, fresh && !long, first).map_err(say)?;
+            stage = own.stage.clone();
+            c = Some(own);
+            continue;
+        }
         if let (None, Act::Walk(w)) = (&c, act) {
             c = Some(still(f, r, if w.path.is_empty() { stride(f, w).map_err(say)? / w.speed * turning::beats(w) } else { along_path(f, w).map_err(say)?.1 }));
         }
@@ -131,7 +148,7 @@ fn bone(f: &Figure, name: &str) -> Result<usize, String> {
 
 /// A value along its keys at `t`: a smooth curve that stops at each turn back, or as a key says.
 /// `round`: the length of a loop, whose last key leads to its first.
-fn along<const N: usize>(keys: &[(f64, [f32; N], Ease)], t: f64, round: Option<f64>) -> [f32; N] {
+pub(crate) fn along<const N: usize>(keys: &[(f64, [f32; N], Ease)], t: f64, round: Option<f64>) -> [f32; N] {
     let n = keys.len() as i64;
     let get = |i: i64| -> (f64, [f32; N], Ease) {
         match round {
@@ -575,8 +592,8 @@ fn work(f: &Figure, c: &mut Clip, nth: usize, acts: &[(Act, NoSpan)], done: &[Cl
             again(c, end - start, |t| t + start);
         }
         Act::Expect(e) => c.expects.push(e.clone()),
-        // Done before any step is.
-        Act::Scene { .. } => {}
+        // Both done before any step is.
+        Act::Scene { .. } | Act::Go(_) => {}
         Act::Reverse => {
             c.frames.reverse();
             c.morphs.reverse();

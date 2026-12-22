@@ -15,6 +15,7 @@ pub mod feet;
 pub mod film;
 pub mod fit;
 pub mod glb;
+pub mod go;
 pub mod grow;
 pub mod helpers;
 pub mod human;

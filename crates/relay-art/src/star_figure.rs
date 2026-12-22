@@ -623,6 +623,29 @@ fn clip_methods(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
+    /// Down and up again: "kneel" (`knees=1`: on one), "heels" (back on them), "sit" (on what scene() has behind it, or `on` metres high; the floor), "fours", "crawl" (`speed`, `cycles`), "lie" (`back=True`: on its back), "stand". One after another they are one performance, each `hold` seconds long at its end. `knee`: the one that goes down first and comes up last. `hands`: they help. It begins standing, as the clip `start` begins.
+    fn go<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        use crate::rig::go::{Go, To};
+        let b = bind("go", &["to", "seconds", "hold", "knee", "knees", "hands", "on", "back", "speed", "cycles", "start"], 1, &args.items, &kwargs)?;
+        const ALL: &[&str] = &["stand", "kneel", "heels", "sit", "fours", "crawl", "lie"];
+        let word = b.string("to", "")?;
+        let knees = b.uint("knees", 2, 1)?;
+        let to = match word.as_str() {
+            "stand" => To::Stand,
+            "kneel" => if knees == 1 { To::Knee } else { To::Kneel },
+            "heels" => To::Heels,
+            "sit" => To::Sit,
+            "fours" => To::Fours,
+            "crawl" => To::Crawl,
+            "lie" => if b.bool("back", false)? { To::Back } else { To::Lie },
+            w => anyhow::bail!("go() is to {}, not {w:?}{}", ALL.join(", "), crate::nearest(w, ALL).map(|n| format!("; did you mean {n}?")).unwrap_or_default()),
+        };
+        let knee = match b.string("knee", "r")?.as_str() { "l" | "left" => 0, "r" | "right" => 1, k => anyhow::bail!("go() `knee` is \"l\" or \"r\", not {k:?}") };
+        let g = Go { to, seconds: b.get("seconds").map(|_| above(b.f64("seconds", 1.)?, "go() `seconds`")).transpose()?, hold: b.f64("hold", 0.)?.clamp(0., 600.), knee, hands: b.bool("hands", true)?, on: b.get("on").map(|_| b.f64("on", 0.)).transpose()?, speed: above(b.f64("speed", 0.5)?, "go() `speed`")?, cycles: b.uint("cycles", 2, 1)?.min(200), start: b.string("start", "")? };
+        act(this, eval, Act::Go(g))?;
+        Ok(this)
+    }
+
     /// What stands round the body in this clip, touched and never passed through: solids, or files. `floor`: how high the floor is, None for none. Pictures show it, files leave it out.
     fn scene<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         let b = bind("scene", &["things", "floor"], 0, &args.items, &kwargs)?;

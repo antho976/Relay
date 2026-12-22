@@ -572,6 +572,7 @@ fn needs(a: &Act) -> Vec<&str> {
         Act::Layer { clip, .. } => vec![clip],
         Act::Walk(w) => w.start.iter().chain(&w.stop).map(String::as_str).filter(|n| !n.is_empty()).collect(),
         Act::Turn { stand, .. } if !stand.is_empty() => vec![stand],
+        Act::Go(g) if !g.start.is_empty() => vec![&g.start],
         _ => Vec::new(),
     }
 }

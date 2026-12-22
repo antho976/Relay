@@ -209,6 +209,11 @@ c.reach(bone, to, pole, start, end, fade=.15, rot, chain)   a hand or foot at a 
   body=True: where the arm is too short the rest helps (leans, crouches, turns, goes on its toes), feet held, weight over them
 c.aim("head", place, start, end, most=70)     its front turned at a place
 c.plant(["foot_l"], start, end)     held where they are; c.plant() with no bones puts every standing foot down for good
+c.go("kneel")  c.go("stand")     down and up again, one call after another one performance: "kneel" (knees=1: on one), "heels"
+  (back on them), "sit" (on what scene() has behind it, or on=.45 high; else the floor), "fours", "crawl" (speed=.5, cycles=2),
+  "lie" (back=True: on its back), "stand". The weight goes over what carries it first, hands help (hands=False: they hang), a giant
+  takes its time. seconds=, hold= (how long it then stays, breathing), knee="r" (down first, up last), start="Idle". After a walk
+  that stops it goes on from there: w.walk(1.2, path=[(0, -2)], start=True, stop=True); w.go("kneel")
 c.scene({"altar": solid.box(...), "bench": "art/bench.glb"}, floor=0)     what stands round it in this clip, where it stands in the
   figure's space: reached over, touched, never passed through, seen in art_film, left out of files. Say it first
 c.touch()     every hand, knee, elbow, seat, back and foot that rests on the floor or the scene put ON it: its skin on the surface,
@@ -260,6 +265,10 @@ l.pose(0, {"upperarm_l": (0, 38, 0)}, both=True)
 l.reach("hand_r", (-.15, -.4, 1.15), pole=(-.6, .3, .9), start=.2, end=1, fade=.3)
 l.aim("head", (-.15, -.4, 1.15), start=.2, end=1)
 l.plant(["foot_l", "foot_r"])
+s = p.clip("Rest")
+s.scene({"bench": solid.box((1, .4, .45), at=(0, .45, .225))})
+s.go("sit", hold=.5)
+s.go("stand")
 ```
 Loop: art_build measures every clip: feet that slide, sink or never stand, joints that jump, stretch or bend backwards,
 hands in the body, hands, knees or a seat in, over or sliding on what they rest on (touch), a loop that does not meet, a reach that fell short. Fix those by their time and bone. Then one
