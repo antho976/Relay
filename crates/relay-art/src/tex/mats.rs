@@ -484,10 +484,12 @@ fn wood(o: &Of) -> Vec<Layer> {
         Layer { color: one([0.50, 0.43, 0.37]), rough: Some(Field::Num(0.88)), height: Some(o.cloud(0.0016, 0.7, 0., 60) * 2.6e-4), mask: Some(end * 0.75), multiply: true, ..Default::default() },
     ];
     if grey > 0. {
-        let where_ = (o.cloud(0.22, 0.62, 0.4, 66) + (fibre.clone() + Field::Num(-0.5)) * 0.5 + (rings + Field::Num(-0.3)) * -0.25).step(0.72 - 0.75 * grey, 0.98 - 0.75 * grey);
-        v.push(Layer { color: Some(Paint::Ramp(sum(vec![(fibre, 1.05), (broad, 0.35), (log(Kind::Rings), -0.35), (o.cloud(0.09, 0.70, 0.1, 58), 0.45)]), vec![h("#2e2a26"), h("#5b564e"), h("#857e73"), h("#a59d90"), h("#c2bbae")])), rough: Some(Field::Num(0.9)), mask: Some(where_ * (0.5 + 0.4 * grey).min(0.88)), ..Default::default() });
+        let where_ = (o.cloud(0.22, 0.62, 0.4, 66) + (fibre.clone() + Field::Num(-0.5)) * 0.5 + (rings + Field::Num(-0.3)) * -0.25).step(0.62 - 0.75 * grey, 1.12 - 0.75 * grey) * Field::mark("broken").turned();
+        v.push(Layer { color: Some(Paint::Ramp(sum(vec![(fibre, 1.05), (broad, 0.35), (log(Kind::Rings), -0.35), (o.cloud(0.09, 0.70, 0.1, 58), 0.45)]), vec![h("#2b2723"), h("#524d45"), h("#766f65"), h("#938b7f"), h("#aea698")])), rough: Some(Field::Num(0.9)), mask: Some(where_ * (0.5 + 0.4 * grey).min(0.88)), ..Default::default() });
     }
     v.push(Layer { color: one(shade(c, 0.12, 0.2)), height: Some(Field::Num(-5e-4)), mask: Some(checks * (0.25 + 0.7 * l.age.max(grey)).min(1.)), ..Default::default() });
+    // Where it broke it is as it was inside: pale, dry and all fibres.
+    v.push(Layer { color: Some(Paint::Ramp(o.hair(0.0024, 30., 0.7, 0.05, 71), vec![shade(c, 0.7, 0.), shade(c, 1.35, 0.05), shade(c, 1.7, 0.1)])), rough: Some(Field::Num(0.88)), mask: Some(Field::mark("broken") * 0.9), ..Default::default() });
     // Rubbed pale and round at the edges, polished by hands on the flats.
     v.push(Layer { color: one(to(shade(c, 1.6, 0.12), h("#c9b28c"), 0.25)), rough: Some(Field::Num(r - 0.06)), mask: Some(o.worn(0.006, 0.018) * 0.68), ..Default::default() });
     v.push(dull_in((r - 0.2).max(0.25), o.patches(0.12, 0.28 * wear, 59) * 0.6));
