@@ -67,7 +67,7 @@ pub fn films(root: &Path, args: &Value) -> Result<Value> {
 // ------------------------------------------------------------------ two films
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Part { Face, Hands, Left, Right, Feet, Body }
+pub enum Part { Face, Hands, Left, Right, Feet, Body }
 
 impl Part {
     fn name(self) -> &'static str {
@@ -212,7 +212,7 @@ fn person(film: &Film, p: &Person, q: &Person, pairs: &[Option<usize>], name: &s
 // ------------------------------------------------------------------ the pictures
 
 /// Where a part is in the picture of a frame: its middle and half its side, in pixels.
-fn place(film: &Film, p: &Person, k: usize, part: Part) -> Option<([f32; 2], f32)> {
+pub fn place(film: &Film, p: &Person, k: usize, part: Part) -> Option<([f32; 2], f32)> {
     let here: Vec<(usize, [f32; 2])> = (0..p.bones.len()).filter(|&i| part.holds(&p.bones[i])).filter_map(|i| p.screen.get(k)?[i].map(|s| (i, [s[0] * film.size[0], s[1] * film.size[1]]))).collect();
     let inside = |s: &[f32; 2]| s[0] >= 0.0 && s[1] >= 0.0 && s[0] <= film.size[0] && s[1] <= film.size[1];
     if !here.iter().any(|h| inside(&h.1)) { return None }
@@ -455,7 +455,7 @@ mod tests {
 
     #[test]
     fn a_shot_that_got_longer_does_not_move_the_next() {
-        let film = |shots: Vec<[usize; 2]>| Film { fps: 30.0, from: 0.0, size: [1280.0, 720.0], camera: vec![[0.0; 7]; shots.last().unwrap()[1] + 1], shots, people: BTreeMap::new(), through: Vec::new(), things: Vec::new(), loose: Vec::new() };
+        let film = |shots: Vec<[usize; 2]>| Film { fps: 30.0, from: 0.0, size: [1280.0, 720.0], camera: vec![[0.0; 7]; shots.last().unwrap()[1] + 1], shots, people: BTreeMap::new(), through: Vec::new(), things: Vec::new(), loose: Vec::new(), unchecked: vec![] };
         let (pairs, by_shot) = moments(&film(vec![[0, 9], [10, 19]]), &film(vec![[0, 14], [15, 20]]));
         assert!(by_shot);
         assert_eq!((pairs[9], pairs[10], pairs[15], pairs[16]), (Some(9), Some(15), Some(20), None));

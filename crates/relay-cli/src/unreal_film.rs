@@ -70,13 +70,18 @@ pub fn film(game: &Game, args: &Value) -> Result<Value> {
     drop(turn);
     let _ = std::fs::remove_file(&script);
     let wav = game.root.join("Saved/BouncedWavFiles").join(format!("{sound_name}.wav"));
-    let result = finish(&out, &wav, &ask, ended.is_none());
+    let result = finish(game.root, &out, &wav, &ask, ended.is_none());
     let _ = std::fs::remove_file(&wav);
     let mut result = result?;
     if let Some(gb) = result.as_object_mut().and_then(|answer| answer.remove("peak_gb")).and_then(|gb| gb.as_f64()) {
         crate::engine_turn::remember(game.root, "film", gb);
     }
     result["seconds"] = json!(started.elapsed().as_secs());
+    // Once a chat, which has one of these servers.
+    static TOLD: std::sync::Once = std::sync::Once::new();
+    if result["people"].as_object().is_some_and(|p| p.values().any(|p| p.as_str().is_some_and(|p| p.contains(" in its ")))) {
+        TOLD.call_once(|| result["skill"] = json!("Hands hold things here: the unreal-animation skill says how, and its scripts/grasp.py closes the fingers on the real mesh."));
+    }
     if let Some(note) = note {
         result["notes"].as_array_mut().expect("a list").push(json!(note));
     }
@@ -127,7 +132,7 @@ fn command(binary: &Path, uproject: &Path, ask: &Ask, args: &Value, out: &Path) 
     command
 }
 
-fn finish(out: &Path, wav: &Path, ask: &Ask, timed_out: bool) -> Result<Value> {
+fn finish(root: &Path, out: &Path, wav: &Path, ask: &Ask, timed_out: bool) -> Result<Value> {
     let log = out.join("film.log");
     let done: Option<Value> = std::fs::read_to_string(out.join("done.json")).ok().and_then(|raw| serde_json::from_str(&raw).ok());
     let Some(mut done) = done else {
@@ -150,6 +155,13 @@ fn finish(out: &Path, wav: &Path, ask: &Ask, timed_out: bool) -> Result<Value> {
     for (n, [a, b]) in joints.shots.iter().enumerate() {
         if let Some(frame) = frames.get((a + b) / 2) { std::fs::copy(frame, out.join(format!("shot-{:02}.png", n + 1)))?; }
     }
+    let judged = crate::unreal_motion::judge(&joints);
+    let accepted = crate::unreal_accepted::read(root, &joints);
+    // From the frames themselves, while they are there: no second run of the game.
+    let closeups = match crate::unreal_closeups::make(&joints, &judged, &accepted, &frames, out) {
+        Ok(made) => { notes.extend(made.notes.iter().map(|n| json!(n))); made.said(out) }
+        Err(error) => { notes.push(json!(format!("no close-ups were cut: {error:#}"))); None }
+    };
     let film = out.join("film.mp4");
     let sound = wav.is_file();
     match encode(&frames, sound.then_some(wav), ask.fps, &film) {
@@ -166,7 +178,9 @@ fn finish(out: &Path, wav: &Path, ask: &Ask, timed_out: bool) -> Result<Value> {
     done["notes"] = json!(notes);
     let answer = done.as_object_mut().expect("an object");
     answer.remove("error");
-    answer.append(&mut crate::unreal_motion::report(&joints, out)?);
+    answer.append(&mut crate::unreal_accepted::said(&accepted, &joints));
+    answer.append(&mut crate::unreal_motion::report(&joints, &judged, out)?);
+    if let Some(closeups) = closeups { answer.insert("closeups".into(), closeups); }
     Ok(done)
 }
 
@@ -250,21 +264,58 @@ mod tests {
         assert_eq!([name("the fall"), name("the fall"), name("../../x"), name("")], ["the-fall", "the-fall-2", "x", "film"]);
     }
 
+    /// Frames as the game would leave them: grey, with a white dot on every joint of every body.
+    fn draw(dir: &Path, frames: usize, size: [u32; 2]) {
+        let film = crate::unreal_motion::Film::read(dir).unwrap();
+        std::fs::create_dir(dir.join("frames")).unwrap();
+        for k in 0..frames {
+            let mut picture = image::RgbImage::from_pixel(size[0], size[1], image::Rgb([90, 90, 96]));
+            for p in film.people.values().filter(|p| k >= p.from) {
+                for at in p.screen[k - p.from].iter().flatten().filter(|s| s.iter().all(|x| (0.0..0.99).contains(x))) {
+                    let (x, y) = ((at[0] * size[0] as f32) as u32, (at[1] * size[1] as f32) as u32);
+                    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] { picture.put_pixel((x + dx).min(size[0] - 1), (y + dy).min(size[1] - 1), image::Rgb([255; 3])); }
+                }
+            }
+            picture.save(dir.join(format!("frames/MovieFrame{k:05}.png"))).unwrap();
+        }
+    }
+
     /// What the recorder leaves becomes the film, its pictures, its findings and a short answer.
     #[test]
     fn what_the_game_left_becomes_a_film_with_its_findings() {
         let dir = tempfile::tempdir().unwrap();
         if crate::unreal_motion::tests::filmed(dir.path(), &["--seconds", "4"]).is_none() { return }
-        std::fs::create_dir(dir.path().join("frames")).unwrap();
-        for k in 0..119 {
-            image::RgbImage::from_pixel(64, 36, image::Rgb([k as u8, 40, 90])).save(dir.path().join(format!("frames/MovieFrame{k:05}.png"))).unwrap();
-        }
-        let ask = Ask::read(&json!({"to_s": 4, "width": 64, "height": 64})).unwrap();
-        let answer = finish(dir.path(), &dir.path().join("none.wav"), &ask, false).unwrap();
+        draw(dir.path(), 119, [640, 360]);
+        let ask = Ask::read(&json!({"to_s": 4, "width": 640, "height": 360})).unwrap();
+        let answer = finish(dir.path(), dir.path(), &dir.path().join("none.wav"), &ask, false).unwrap();
         assert_eq!(answer["shots_from_s"], json!([0.0, 2.6]), "{answer}");
         assert!(dir.path().join("shot-02.png").is_file() && dir.path().join("findings.json").is_file());
         assert!(answer["findings"].as_array().unwrap().iter().any(|l| l.as_str().unwrap().contains("into SM_Glass")), "{answer}");
         assert!(answer.to_string().len() < 2_800, "{} bytes: every film's answer is read whole", answer.to_string().len());
+    }
+
+    /// Two bodies of one actor, a sword its code carries, and a robe an export let through.
+    #[test]
+    fn hands_and_what_was_let_through_are_cut_from_the_films_own_frames() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("Saved/Relay/Film/duel");
+        std::fs::create_dir_all(&out).unwrap();
+        if crate::unreal_motion::tests::filmed(&out, &["--pair", "--seconds", "4"]).is_none() { return }
+        draw(&out, 119, [1280, 720]);
+        crate::unreal_accepted::tests::record(dir.path());
+        let ask = Ask::read(&json!({"to_s": 4})).unwrap();
+        let answer = finish(dir.path(), &out, &dir.path().join("none.wav"), &ask, false).unwrap();
+        assert!(!out.join("frames").exists(), "cut before the frames went");
+        let lines: Vec<&str> = answer["closeups"]["open_each"].as_array().unwrap().iter().map(|l| l.as_str().unwrap()).collect();
+        for line in &lines {
+            let picture = image::open(out.join("closeups").join(line.split(": ").next().unwrap())).unwrap().into_rgb8();
+            assert!(picture.width().max(picture.height()) >= 280, "{line}: {}", picture.width());
+            // The marks are on it, and so is the body.
+            assert!(picture.pixels().any(|p| p.0 == [255, 40, 160]) && (line.contains("Bottle") || picture.pixels().any(|p| p.0[1] > 200)), "{line}");
+        }
+        assert!(lines.iter().any(|l| l.contains("Scene-Body-right-hand") && l.contains("SM_Sword")), "the hand with the sword: {lines:?}");
+        assert!(lines.iter().any(|l| l.contains("Scene-Giant") && l.contains("Robe at calf_l, let through at export")), "{lines:?}");
+        assert!(answer["accepted_problems"][0].as_str().unwrap().contains("because: his legs stand in the dark"), "{answer}");
     }
 
     #[test]
@@ -272,9 +323,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("film.log"), "[2026.12.17-13.07.02:358][  0]LogInit: ok\n[2026.12.17-13.07.02:358][  0]LogHttpListener: Error: HttpListener unable to bind to 127.0.0.1:8000\n[2026.12.17-13.07.02:358][  0]LogLoad: Error: no such map\nLogExit: Exiting.\n").unwrap();
         let ask = Ask::read(&json!({"to_s": 1})).unwrap();
-        let error = finish(dir.path(), &dir.path().join("none.wav"), &ask, false).unwrap_err().to_string();
+        let error = finish(dir.path(), dir.path(), &dir.path().join("none.wav"), &ask, false).unwrap_err().to_string();
         assert!(error.contains("ended without filming") && error.ends_with(":\nLogLoad: Error: no such map"), "{error}");
         std::fs::write(dir.path().join("done.json"), r#"{"error":"Traceback: x","frames":0}"#).unwrap();
-        assert!(finish(dir.path(), &dir.path().join("none.wav"), &ask, false).unwrap_err().to_string().contains("Traceback: x"));
+        assert!(finish(dir.path(), dir.path(), &dir.path().join("none.wav"), &ask, false).unwrap_err().to_string().contains("Traceback: x"));
     }
 }

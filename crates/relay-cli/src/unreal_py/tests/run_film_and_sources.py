@@ -31,6 +31,28 @@ kept = [b for b in ("hand_l", "head", "FACIAL_C_NeckBackB", "FACIAL_L_ForeheadIn
 check(kept == ["hand_l", "head"], "the joints that count: %s" % kept)
 
 
+# ---- a thing that moves with a hand
+def held(thing, hand, lag=0, near=lambda k: True, frames=40):
+    """In which frames a thing is held: `hand` and `thing` give a place and a turn round Z for a frame."""
+    spot = lambda v, deg: (tuple(v), (0.0, 0.0, math.sin(math.radians(deg) / 2), math.cos(math.radians(deg) / 2)))
+    grip, out = film["Grip"](), []
+    box = [(x, y, z) for x in (-2, 2) for y in (-30, 30) for z in (-1, 1)]
+    for k in range(1, frames):
+        if grip.look(k, [spot(*hand(k)), spot(*hand(k - 1))], spot(*thing(k)) + ((1.0, 1.0, 1.0),), [(0, -30, 0), (0, 30, 0)], box, near(k)):
+            out.append(k)
+    return (out[0], out[-1], grip.first[0]) if out else None
+
+
+swing = lambda k: ((3.0 * k, 0, 100 + k), 2.0 * k)
+with_hand = lambda k: (film["placed"](((swing(k)[0]), (0.0, 0.0, math.sin(math.radians(k)), math.cos(math.radians(k))), (1, 1, 1)), (8, 5, 0)), 2.0 * k)
+check(held(with_hand, swing) == (13, 39, 1), "it goes and turns with the hand: %s" % (held(with_hand, swing),))
+check(held(lambda k: with_hand(k - 1), swing) == (14, 39, 2) or held(lambda k: with_hand(k - 1), swing) == (13, 39, 1), "put there a frame late: %s" % (held(lambda k: with_hand(k - 1), swing),))
+check(held(lambda k: ((40, 0, 100), 0), swing) is None, "a cup the hand goes past")
+check(held(lambda k: ((8, 5, 100), 0), lambda k: ((0, 0, 100), 0)) is None, "a hand that rests on a thing holds nothing yet")
+check(held(lambda k: with_hand(min(k, 25)), swing)[1] <= 26, "let go of, it stays behind: %s" % (held(lambda k: with_hand(min(k, 25)), swing),))
+check(held(with_hand, swing, near=lambda k: k < 20)[1] == 19, "out of reach it is not held")
+
+
 # ---- the sources
 class Asset:
     asset_class = "Texture2D"

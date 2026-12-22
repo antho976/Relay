@@ -326,7 +326,7 @@ fn tools() -> Vec<Value> {
                 "timeout_s":{"type":"integer","minimum":30,"maximum":7200}
             }), &["filter"], false),
         tool("ue_film",
-            "Film the game itself, without a window or the editor, from from_s to to_s at a fixed step: film.mp4 with sound, a picture per shot, joints.json. Names what is wrong in it, the most visible first, with second, frame, body part, cm and fix: hands, feet and held things that go through others or hang over them, hands on their fingertips, sliding feet, straight arms, jumps, bodies that stand still. Choose the scene with map, extra_args or console. Build first.",
+            "Film the game itself, without a window or the editor, from from_s to to_s at a fixed step: film.mp4 with sound, a picture per shot, joints.json. Names what is wrong in it, the most visible first, with second, frame, body part, cm and fix: hands, feet and held things that go through others or hang over them, hands on their fingertips, sliding feet, straight arms, jumps, bodies that stand still. Every body of an actor is followed, and what moves with a hand counts as held; unchecked says what was not looked at. closeups are full-size cuts of the worst places and of each hand that holds something: open them. Film rough first (fps 10), full quality once at the end. Choose the scene with map, extra_args or console. Build first.",
             json!({
                 "from_s":{"type":"number","minimum":0,"description":"Second of the game at which the film starts, default 0"},
                 "to_s":{"type":"number","description":"Second at which it ends; at most 180 s of film"},
@@ -334,7 +334,7 @@ fn tools() -> Vec<Value> {
                 "map":{"type":"string","description":"/Game/Maps/Intro; default: the project's"},
                 "extra_args":{"type":"array","items":{"type":"string"},"description":"Command line of the game, e.g. -dpcvars=my.Scene=3, which a scene can read when it begins"},
                 "console":{"type":"array","items":{"type":"string"},"description":"Console commands once the scene runs"},
-                "people":{"type":"array","items":{"type":"string"},"description":"Only actors whose name or class contains one of these; default: everyone with a body"},
+                "people":{"type":"array","items":{"type":"string"},"description":"Only bodies whose actor, class, component or mesh name contains one of these; default: everyone with a body"},
                 "fps":{"type":"number","minimum":1,"maximum":120,"description":"Default 30"},
                 "width":{"type":"integer"},"height":{"type":"integer","description":"Default 1280 x 720"},
                 "sound":{"type":"boolean","description":"Default true"},

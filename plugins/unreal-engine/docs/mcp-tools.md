@@ -45,7 +45,10 @@ to do. Arguments are checked before anything runs: an unknown name or a wrong va
   with a `width` and `height`. `outside` places a capture in the level before play and removes it afterwards, and Unreal
   leaves the level marked as changed.
 - **`ue_film`** runs the game itself with a recorder in Python, needs no code in it, and writes `film.mp4`, one picture a shot,
-  `joints.json`, `findings.json` and `film.log` to `Saved/Relay/Film/<name>/`.
+  `joints.json`, `findings.json`, `closeups/` and `film.log` to `Saved/Relay/Film/<name>/`. Every body of an actor is followed,
+  its clothes and face with it (`Scene Giant` where an actor has several). Held is what hangs on a hand and what keeps its place in a
+  hand that moves, whoever moves it. `unchecked` lists what nobody looked at. `accepted_problems` repeats what `art_export` let through
+  with a reason for the meshes in the film (`.relay-art/accepted.json`, matched by asset name).
 - **`ue_model`** with `asset` exports the mesh with the engine's own glTF exporter (materials baked to 1024 px, up to 12
   clips of its skeleton), and keeps it as one card on the project's design "Game models": the next version takes the card's
   place. Faces that move by morph targets stand still there. With `design` it makes a model drawn in Design into a static

@@ -1307,6 +1307,13 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   running game gives Python no skin. A hand with nothing within 11 cm is one look and not thirty, and a hand that rests is
   looked at again only when it moves. People go by what the level calls them (`Mara`, not `Person_2`), and the game's
   random numbers start from the same seed in every film, so that two of them can be compared. relay-art's `balance` and `weight` stay out: people in a scene lean on things.
+- **D199 A failed check of a model is let through by name and with a reason, and the film says it again.** All six exports of one
+  cutscene passed `force`, which waived every check at once: a boss's legs came through his robe over 1,050 cm², the tool had said so among
+  nine lesser things, and nobody read it again. `accept` names one problem and why it may stay; the record lies in the worktree, and `ue_film`
+  repeats it of the bodies it filmed, which is when the agent writes its report. The same film followed one body an actor and called held
+  only what is attached, so neither the boss nor the sword was looked at: now every body is followed, a thing is held when it
+  keeps its place in a moving hand, and what was not looked at is listed, since silence reads as approval. Fingers on a
+  grip no number can judge from joints: the frames are cut to the hand at full size, while they are still on the disk.
 - **D188 Two versions of a movement are compared in numbers first, and by picture only where they differ.** An agent compared by two full pictures of a
   second it guessed. `ue_anim` with two `films` holds every joint against its twin, shot by shot, says which faults went and came, and cuts
   one face or hand out of both films at the seconds they differ most. The face rules of `face_check.py` run over every film, for the spoken lines

@@ -7,6 +7,7 @@
 # here, so picture, sound and joints are of the same frames of the same run.
 #
 # ARGS (a dict) comes before this file. Writes <out>/joints.json, then <out>/done.json last of all.
+import collections
 import json
 import math
 import os
@@ -27,8 +28,8 @@ SOUND = ARGS.get("sound", True)
 # The joints a viewer reads; helper bones are left out.
 KEEP = re.compile(r"pelvis|hips|spine|neck|head|clavicle|shoulder|arm|hand|thumb|index|middle|ring|pinky|thigh|calf|leg|foot|ball", re.I)
 SKIP = re.compile(r"^facial_|twist|correct|^ik_|_ik\b|bicep|tricep|metacarpal|_(in|out|fwd|bck|lat|pec|scap)_|string|spring", re.I)
-FINGER = re.compile(r"thumb|index|middle|ring|pinky", re.I)
-LIMB_END = re.compile(r"hand|thumb|index|middle|ring|pinky|foot|ball", re.I)
+FINGER = re.compile(r"(thumb|index|middle|ring|pinky)(?!toe)", re.I)  # a MetaHuman has an indextoe
+LIMB_END = re.compile(r"hand|(thumb|index|middle|ring|pinky)(?!toe)|foot|ball", re.I)
 FOOT_END = re.compile(r"ball|toe", re.I)
 THIN = 0.3  # cm: a line inside the finger, so that a finger resting on a thing touches nothing
 TIP = 0.85  # the last joint of a finger is not its end: that is so much of its bone before it further on
@@ -36,6 +37,14 @@ NEAR = float(os.environ.get("RELAY_FILM_NEAR") or 11.0)  # cm round a hand: with
 SAME = 0.15  # cm: a hand that has moved less since it was looked at touches what it touched
 UNDER = 15.0  # cm looked down from a hand or a foot
 SLOW = 10.0  # cm a second: a hand slower than this may be resting on something
+JOINTS = 12  # fewer known joints than this are no body
+PLACE = 6.0  # cm: two meshes whose joints of one name are this near are one body, the clothes on it or its face
+REACH = 200.0  # cm round a hand: what can move in there is watched, since it may be taken up
+WATCHED = 24  # things watched for one person, the nearest
+HOLD_S = 0.4  # so long a thing keeps its place in a hand that moves before it is held
+HOLD_MOVED = 5.0  # cm the hand goes meanwhile
+HOLD_NEAR = 20.0  # cm from the fingers, past its own thickness: a sword that hangs that far off is still meant to be held
+HOLD_SIZE = 45.0  # cm, half the middle side: a door or a table is not held
 FACE = re.compile(r"^CTRL_expressions_|^(brow|eye|cheek|jaw|mouth|nose|tongue)[A-Z]")
 
 
@@ -78,6 +87,62 @@ def down(v, cm):
     return (v[0], v[1], v[2] - cm)
 
 
+def middle(values):
+    return sorted(values)[len(values) // 2]
+
+
+def placed(where, p):
+    """A point of a thing in the world, by its (place, turn, size)."""
+    v, q, k = where
+    return tuple(a + b for a, b in zip(v, turned(q, [x * y for x, y in zip(p, k)])))
+
+
+def in_hand(hand, p):
+    """A point of the world as a hand sees it, by the hand's (place, turn)."""
+    v, q = hand
+    return turned((-q[0], -q[1], -q[2], q[3]), [a - b for a, b in zip(p, v)])
+
+
+def from_line(p, a, b):
+    """How far a point is from the line between two."""
+    d = [y - x for x, y in zip(a, b)]
+    long = sum(x * x for x in d)
+    t = max(0.0, min(1.0, sum((x - y) * z for x, y, z in zip(p, a, d)) / long)) if long > 1e-9 else 0.0
+    return math.dist(p, [x + t * y for x, y in zip(a, d)])
+
+
+class Grip(object):
+    """Whether one thing moves with one hand: its place as the hand sees it stays while the hand
+    moves. A thing that code puts there may be a frame late, so it is held against the hand of the
+    frame before too. A door follows a hand as well, but its hinge stays where it is."""
+
+    def __init__(self):
+        self.ref, self.first, self.held = None, None, False
+
+    def let_go(self):
+        self.ref, self.held = None, False
+
+    def look(self, frame, hands, thing, ends, corners, near):
+        """`hands`: the hand's (place, turn) now and a frame ago; `thing`: the thing's (place, turn,
+        size); `ends` and `corners` in its own space. True while it is held; `first` says since when."""
+        if not near:
+            self.let_go()
+            return False
+        at = [placed(thing, e) for e in ends]
+        seen = [[in_hand(h, p) for p in at] for h in hands]
+        for n, now in enumerate(seen):
+            # Turned a little in the hand, the far end of a long thing goes further.
+            if self.ref and self.ref[n] and any(math.dist(p, r) > 2.5 + 0.06 * math.dist(r, (0, 0, 0)) for p, r in zip(now, self.ref[n])):
+                self.ref[n] = None
+        if not self.ref or not any(self.ref):
+            self.ref, self.first, self.held = seen, (frame, hands[0][0], [placed(thing, c) for c in corners]), False
+            return False
+        if not self.held and (frame - self.first[0]) >= max(3, HOLD_S * FPS) and math.dist(self.first[1], hands[0][0]) >= HOLD_MOVED:
+            moved = [math.dist(placed(thing, c), was) for c, was in zip(corners, self.first[2])]
+            self.held = min(moved) > 0.15 * max(moved)
+        return self.held
+
+
 # ---- in the game
 
 if not ARGS.get("test"):
@@ -90,7 +155,10 @@ class Film(object):
         self.tick_no = -1  # frames since the game had a player
         self.world = None
         self.player = None
-        self.people, self.called = {}, {}
+        self.people = {}  # by actor and mesh, "PenitentScene_0.Body"; `called` gives the names
+        self.actors, self.meshes, self.groups, self.leads = {}, {}, {}, set()
+        self.scanned, self.props = set(), {}
+        self.passed_over, self.boundless, self.hollow, self.crowded, self.too_many = [], set(), set(), {}, False
         self.camera = []
         self.touches = []
         self.things, self.thing_no, self.loose, self.looked = [], {}, [], 0.0
@@ -115,59 +183,284 @@ class Film(object):
                 return world, player
         return None, None
 
+    # -- who is there
+
     def look_for_people(self):
-        """One mesh for each actor: the one with the most joints (clothes, hair and the face follow
-        it). Asked again every second, since people arrive."""
+        """Every body of every actor. What follows a body (clothes, hair, a face: by leader pose, or
+        with its joints in the same places) is part of it. Asked again every second, since people
+        arrive, show themselves and part."""
         for actor in unreal.GameplayStatics.get_all_actors_of_class(self.world, unreal.Actor):
             own = actor.get_name()
-            if own in self.called:
-                continue
-            best, faces = None, []
-            for comp in actor.get_components_by_class(unreal.SkeletalMeshComponent):
-                try:
-                    if not comp.is_visible():
-                        continue
-                    bones = [str(comp.get_bone_name(i)) for i in range(comp.get_num_bones())]
-                except Exception:
-                    continue
-                try:
-                    shapes = [str(n) for n in comp.get_skeletal_mesh_asset().get_all_morph_target_names()]
-                except Exception:
-                    shapes = []
-                if shapes:
-                    faces.append((comp, shapes))
-                bones = [b for b in bones if KEEP.search(b) and not SKIP.search(b)]
-                if len(bones) >= 12 and (best is None or len(bones) > len(best[1])):
-                    best = (comp, bones)
-            if best is None:
-                continue
-            comp, bones = best
-            # What the level calls it, `Mara` and not `Person_2`; its own name where two share one.
-            try:
-                name = str(actor.get_actor_label() or own)
-            except Exception:
-                name = own
-            name = own if name in self.people else name
-            label = "%s %s %s" % (name, own, actor.get_class().get_name())
-            if PEOPLE and not any(p in label.lower() for p in PEOPLE):
-                continue
-            # A face that joints drive, as a MetaHuman's, has its curves in the animation of one of its meshes.
-            for c in actor.get_components_by_class(unreal.SkeletalMeshComponent):
-                try:
-                    curves = [str(n) for n in c.get_anim_instance().get_all_curve_names() if FACE.search(str(n))]
-                    if curves and not any(set(curves) <= set(shapes) for _, shapes in faces):
-                        faces.append((c, curves))
-                except Exception:
-                    pass
-            person = {"actor": actor, "comp": comp, "faces": faces, "class": actor.get_class().get_name(), "bones": bones,
-                      "parent": dict((b, self.kept_parent(comp, b, set(bones))) for b in bones),
-                      "from": len(self.camera), "at": [], "turn": [], "screen": [], "face": {}, "gap": {}, "items": {}}
-            person["chains"] = self.chains(person)
-            person["sole"] = self.soles(comp, bones)
-            self.people[name], self.called[own] = person, name
+            comps = actor.get_components_by_class(unreal.SkeletalMeshComponent)
+            if comps:
+                self.look_at_actor(own, actor, comps)
+            if own not in self.scanned and ARGS.get("contacts", True):
+                self.scanned.add(own)
+                self.look_at_props(actor)
+        self.part_ways()
         for person in self.people.values():
             if not person.get("gone"):
                 self.look_at_belongings(person)
+        if ARGS.get("contacts", True):
+            self.watch()
+
+    def look_at_actor(self, own, actor, comps):
+        there = self.actors.get(own)
+        if there is None:
+            # What the level calls it, `Mara` and not `Person_2`; its own name where two share one.
+            try:
+                label = str(actor.get_actor_label() or own)
+            except Exception:
+                label = own
+            label = own if any(a["label"] == label for a in self.actors.values()) else label
+            there = self.actors[own] = {"actor": actor, "label": label, "meshes": {}}
+        try:
+            hidden = bool(actor.get_editor_property("hidden"))
+        except Exception:
+            hidden = False
+        fresh = []
+        for comp in comps:
+            key = "%s.%s" % (own, comp.get_name())
+            mesh = there["meshes"].get(key)
+            if mesh is None:
+                mesh = self.read_mesh(key, comp)
+                if mesh is None:
+                    continue  # nothing in it yet
+                there["meshes"][key] = self.meshes[key] = mesh
+                fresh.append(mesh)
+            try:
+                mesh["shown"] = bool(comp.is_visible()) and not hidden
+            except Exception:
+                mesh["shown"] = False
+        for mesh in fresh:
+            self.join(there, mesh)
+            if len(mesh["bones"]) < JOINTS and ARGS.get("contacts", True):
+                self.look_at_prop(mesh["comp"])
+        for group in dict((id(m["group"]), m["group"]) for m in there["meshes"].values()).values():
+            if group["person"] is None:
+                self.add_person(own, there, group)
+
+    @staticmethod
+    def read_mesh(key, comp):
+        try:
+            names = [str(comp.get_bone_name(i)) for i in range(comp.get_num_bones())]
+            asset = comp.get_skeletal_mesh_asset()
+        except Exception:
+            return None
+        if not names or not asset:
+            return None
+        try:
+            shapes = [str(n) for n in asset.get_all_morph_target_names()]
+        except Exception:
+            shapes = []
+        try:
+            called = str(asset.get_name())
+        except Exception:
+            called = "?"
+        return {"key": key, "comp": comp, "name": key.split(".", 1)[1], "mesh": called, "all": len(names), "shapes": shapes, "shown": False,
+                "bones": [b for b in names if KEEP.search(b) and not SKIP.search(b)], "group": None}
+
+    def join(self, there, mesh):
+        """The group of meshes that are one body: with its leader's, else with one in the same place."""
+        lead, seen = mesh["comp"], []
+        for _ in range(8):
+            try:
+                up = lead.get_editor_property("leader_pose_component")
+            except Exception:
+                up = None
+            if not up or up in seen:
+                break
+            lead = up
+            seen.append(up)
+        if seen:
+            try:
+                key = "%s.%s" % (lead.get_owner().get_name(), lead.get_name())
+            except Exception:
+                key = "%s.%s" % (mesh["key"].split(".", 1)[0], lead.get_name())
+            self.leads.add(key)
+            group = self.meshes[key]["group"] if key in self.meshes else None
+            group = group or self.groups.setdefault(key, {"root": key, "meshes": [], "person": None})
+        else:
+            group = self.groups.setdefault(mesh["key"], {"root": mesh["key"], "meshes": [], "person": None})
+            if not group["meshes"]:  # nobody follows it so far
+                near = [m for a in self.with_parents(there) for m in a["meshes"].values() if m is not mesh and m["group"]]
+                same = next((m for m in near if self.together(mesh, m, PLACE)), None)
+                if same:
+                    del self.groups[mesh["key"]]
+                    group = same["group"]
+        mesh["group"] = group
+        group["meshes"].append(mesh)
+
+    def with_parents(self, there):
+        """An actor and those it is attached to: clothes can be an actor of their own."""
+        out, actor = [there], there["actor"]
+        for _ in range(4):
+            try:
+                actor = actor.get_attach_parent_actor()
+            except Exception:
+                actor = None
+            if not actor:
+                break
+            out += [a for k, a in self.actors.items() if k == actor.get_name()]
+        return out
+
+    @staticmethod
+    def together(a, b, cm):
+        """Whether two meshes have one skeleton in one place."""
+        other = dict((n.lower(), n) for n in b["bones"])
+        both = [(n, other[n.lower()]) for n in a["bones"] if n.lower() in other]
+        if len(both) < 3 or 2 * len(both) < min(len(a["bones"]), len(b["bones"])):
+            return False
+        far = []
+        for m, n in both[::max(1, len(both) // 9)]:
+            p, q = [c["comp"].get_socket_transform(x, unreal.RelativeTransformSpace.RTS_WORLD).translation for c, x in ((a, m), (b, n))]
+            far.append(math.dist((p.x, p.y, p.z), (q.x, q.y, q.z)))
+        return middle(far) <= cm
+
+    def part_ways(self):
+        """Bodies that only stood in one place, as they do where they are made, are several."""
+        for group in dict((id(m["group"]), m["group"]) for m in self.meshes.values()).values():
+            first = self.meshes[group["person"]] if group["person"] else group["meshes"][0]
+            apart = []
+            for mesh in group["meshes"] if len(group["meshes"]) > 1 else []:
+                try:
+                    if mesh is not first and not self.together(mesh, first, 5 * PLACE):
+                        apart.append(mesh)
+                except Exception:
+                    pass
+            if not apart:
+                continue
+            group["meshes"] = [m for m in group["meshes"] if m not in apart]
+            gone = [m["comp"] for m in apart]
+            person = self.people.get(group["person"])
+            if person:
+                person["parts"] = [c for c in person["parts"] if c not in gone]
+                person["faces"] = [f for f in person["faces"] if f[0] not in gone]
+            if group["root"] != first["key"]:
+                self.groups.pop(group["root"], None)
+                group["root"] = first["key"]
+            self.groups[first["key"]] = group
+            for mesh in apart:
+                mesh["group"] = None
+            for mesh in apart:
+                self.join(self.actors[mesh["key"].split(".", 1)[0]], mesh)
+            if person and not self.wanted(group):
+                del self.people[group["person"]]
+                self.passed_over.append(group["person"])
+            for mesh in apart:
+                if mesh["group"]["person"] is None:
+                    self.add_person(mesh["key"].split(".", 1)[0], self.actors[mesh["key"].split(".", 1)[0]], mesh["group"])
+
+    def wanted(self, group):
+        """Whether `people` asks for this body: by its actor, or by its own meshes."""
+        own = group["person"].split(".", 1)[0]
+        there = self.actors[own]
+        said = [there["label"], own, there["actor"].get_class().get_name()] + [n for m in group["meshes"] for n in (m["name"], m["mesh"])]
+        return not PEOPLE or any(p in " ".join(said).lower() for p in PEOPLE)
+
+    def add_person(self, own, there, group):
+        """The mesh of a body with the most joints, the one the others follow before another of as many."""
+        shown = any(m["shown"] for m in group["meshes"])
+        # An unseen mesh that leads the seen ones, as under a MetaHuman, has the joints of them all.
+        can = [m for m in group["meshes"] if len(m["bones"]) >= JOINTS and (m["shown"] or shown and m["key"] in self.leads)]
+        if not can:
+            return
+        best = max(can, key=lambda m: (len(m["bones"]), m["key"] == group["root"]))
+        actor, comp, bones = there["actor"], best["comp"], best["bones"]
+        kind = actor.get_class().get_name()
+        group["person"] = best["key"]
+        if not self.wanted(group):
+            self.passed_over.append(best["key"])
+            return
+        faces = [(m["comp"], m["shapes"]) for m in group["meshes"] if m["shapes"] and m["shown"]]
+        parts = [m["comp"] for m in group["meshes"]]
+        # Small things on it, a head or hair with no skeleton in common, hang on it; with one body in an actor all do.
+        alone = sum(len(m["bones"]) >= JOINTS and m["group"] is not group for m in there["meshes"].values()) == 0
+        for m in there["meshes"].values():
+            if m["group"] is not group and len(m["bones"]) < JOINTS and (alone or self.hangs_on(m["comp"], parts)):
+                parts.append(m["comp"])
+                m["of"] = best["key"]
+                if m["shapes"] and m["shown"]:
+                    faces.append((m["comp"], m["shapes"]))
+        # A face that joints drive, as a MetaHuman's, has its curves in the animation of one of its meshes.
+        for c in parts:
+            try:
+                curves = [str(n) for n in c.get_anim_instance().get_all_curve_names() if FACE.search(str(n))]
+                if curves and not any(set(curves) <= set(shapes) for _, shapes in faces):
+                    faces.append((c, curves))
+            except Exception:
+                pass
+        person = {"actor": actor, "own": own, "comp": comp, "group": group, "parts": parts, "faces": faces, "class": kind, "bones": bones,
+                  "parent": dict((b, self.kept_parent(comp, b, set(bones))) for b in bones),
+                  "from": len(self.camera), "at": [], "turn": [], "screen": [], "face": {}, "gap": {}, "items": {}, "named": {}, "watch": {}, "own_near": set()}
+        person["chains"] = self.chains(person)
+        person["sole"] = self.soles(comp, bones)
+        self.people[best["key"]] = person
+        self.look_at_belongings(person)
+
+    @staticmethod
+    def hangs_on(part, bodies):
+        for _ in range(8):
+            part = part.get_attach_parent()
+            if not part:
+                return False
+            if part in bodies:
+                return True
+        return False
+
+    def called(self, key):
+        """A body's name: its actor's, and which of them it is where the actor has several."""
+        own = key.split(".", 1)[0]
+        there = self.actors.get(own)
+        if not there:
+            return key
+        bodies = set(m["group"]["person"] or m["key"] for m in there["meshes"].values() if len(m["bones"]) >= JOINTS and m is self.head(m["group"]))
+        return "%s %s" % (there["label"], self.meshes[key]["name"]) if len(bodies) > 1 and key in self.meshes else there["label"]
+
+    @staticmethod
+    def head(group):
+        """The mesh a group is counted by, whether it is seen or not."""
+        return max(group["meshes"], key=lambda m: (len(m["bones"]), m["key"] == group["root"]))
+
+    def settle(self):
+        """Two bodies of one actor whose joints were in the same places all along were one: a copied
+        pose comes a frame late, or began after the film did."""
+        for key in sorted(self.people, key=lambda k: len(self.people[k]["bones"])):
+            p = self.people[key]
+            for other in list(self.people):
+                q = self.people[other]
+                if other == key or not p["at"] or not q["at"] or p["own"] != q["own"] and q["actor"] not in self.up_from(p["actor"]) and p["actor"] not in self.up_from(q["actor"]):
+                    continue
+                index = dict((b.lower(), i) for i, b in enumerate(q["bones"]))
+                both = [(i, index[b.lower()]) for i, b in enumerate(p["bones"]) if b.lower() in index]
+                first, last = max(p["from"], q["from"]), min(p["from"] + len(p["at"]), q["from"] + len(q["at"]))
+                if len(both) < 3 or 2 * len(both) < len(p["bones"]) or last <= first:
+                    continue
+                far = [middle([math.dist(p["at"][k - p["from"]][i], q["at"][k - q["from"]][j]) for i, j in both]) for k in range(first, last, max(1, (last - first) // 60))]
+                if middle(far) > PLACE:
+                    continue
+                for shape, line in p["face"].items():
+                    q["face"].setdefault(shape, ([0.0] * (p["from"] - q["from"]) + line)[max(0, q["from"] - p["from"]):])
+                q["parts"] += p["parts"]
+                q["group"]["meshes"] += [m for m in p["group"]["meshes"] if m not in q["group"]["meshes"]]
+                for m in p["group"]["meshes"]:
+                    m["group"] = q["group"]
+                del self.people[key]
+                self.touches = [t for t in self.touches if t[1] != key]
+                break
+
+    @staticmethod
+    def up_from(actor):
+        out = []
+        for _ in range(4):
+            try:
+                actor = actor.get_attach_parent_actor()
+            except Exception:
+                actor = None
+            if not actor:
+                break
+            out.append(actor)
+        return out
 
     @staticmethod
     def kept_parent(comp, bone, kept):
@@ -233,6 +526,33 @@ class Film(object):
             pass
         return out
 
+    # -- what they hold
+
+    @staticmethod
+    def sizes(part):
+        """`[name, ends of its long side, half its middle side, its corners]` in its own space."""
+        mesh = part.get_skeletal_mesh_asset() if isinstance(part, unreal.SkeletalMeshComponent) else part.get_editor_property("static_mesh")
+        box = mesh.get_bounds()
+        mid, half = (box.origin.x, box.origin.y, box.origin.z), (box.box_extent.x, box.box_extent.y, box.box_extent.z)
+        long = max(range(3), key=lambda i: half[i])
+        end = [half[i] if i == long else 0.0 for i in range(3)]
+        corners = [tuple(m + k * h for m, h, k in zip(mid, half, (x, y, z))) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]
+        return mesh.get_name(), [tuple(m + k * e for m, e in zip(mid, end)) for k in (-1, 1)], sorted(half)[1], corners
+
+    @staticmethod
+    def spot(part):
+        m = part.get_world_transform()
+        q, v, k = m.rotation, m.translation, m.scale3d
+        return (v.x, v.y, v.z), (q.x, q.y, q.z, q.w), (k.x, k.y, k.z)
+
+    @staticmethod
+    def item_name(person, key, name):
+        """Two cups of one mesh are two things."""
+        if key not in person["named"]:
+            many = sum(n == name or n.startswith(name + " ") for n in person["named"].values())
+            person["named"][key] = "%s %d" % (name, many + 1) if many else name
+        return person["named"][key]
+
     def look_at_belongings(self, person):
         """What hangs on a person is no obstacle to it; what hangs on a hand is held."""
         person["ignore"], hung = [person["actor"]], []
@@ -243,55 +563,194 @@ class Film(object):
         for actor in person["ignore"]:
             for cls in (unreal.StaticMeshComponent, unreal.SkeletalMeshComponent):
                 try:
-                    hung += [c for c in actor.get_components_by_class(cls) if c != person["comp"]]
+                    hung += [c for c in actor.get_components_by_class(cls) if c not in person["parts"]]
                 except Exception:
                     pass
-        person["held"] = []
+        person["held"], person["worn"] = [], set()
         for part in hung:
             try:
-                if not part.is_visible():
-                    continue
                 link, socket = part, str(part.get_attach_socket_name())
                 for _ in range(8):  # up to the body: a scope on a gun in a hand
                     up = link.get_attach_parent()
-                    if up is None or up == person["comp"]:
+                    if up is None or up in person["parts"]:
                         break
                     link, socket = up, str(up.get_attach_socket_name())
-                bone = str(person["comp"].get_socket_bone_name(socket)) if socket not in ("", "None") else ""
-                if not re.search("hand|thumb|index|middle|ring|pinky", bone, re.I):
+                if up is None:
+                    # Only in the same actor: whoever wrote the scene may move it with a hand.
+                    self.look_at_prop(part)
                     continue
-                mesh = part.get_skeletal_mesh_asset() if isinstance(part, unreal.SkeletalMeshComponent) else part.get_editor_property("static_mesh")
-                box = mesh.get_bounds()
-                mid, half = (box.origin.x, box.origin.y, box.origin.z), (box.box_extent.x, box.box_extent.y, box.box_extent.z)
-                long = max(range(3), key=lambda i: half[i])
-                end = [half[i] if i == long else 0.0 for i in range(3)]
-                person["held"].append((mesh.get_name(), part, bone, [tuple(m + k * e for m, e in zip(mid, end)) for k in (-1, 1)], sorted(half)[1]))
+                person["worn"].add(part.get_path_name())
+                bone = str(up.get_socket_bone_name(socket)) if socket not in ("", "None") else ""
+                if not re.search("hand|thumb|index|middle|ring|pinky", bone, re.I) or not part.is_visible():
+                    continue
+                name, ends, thick, _ = self.sizes(part)
+                if thick <= 0:
+                    self.boundless.add(name)
+                person["held"].append((self.item_name(person, part.get_path_name(), name), part, bone, ends, thick))
             except Exception:
                 continue
+
+    def look_at_props(self, actor):
+        for part in actor.get_components_by_class(unreal.StaticMeshComponent) or []:
+            self.look_at_prop(part)
+
+    def look_at_prop(self, part):
+        """Keeps what can move, since a hand may take it up, and what has no collision, since nothing meets it."""
+        key = None
+        try:
+            key = part.get_path_name()
+            if key in self.props or isinstance(part, unreal.SkeletalMeshComponent) and self.a_body(part):
+                return
+            if len(self.props) >= 20000:
+                self.too_many = True
+                return
+            self.props[key] = prop = {"key": key, "part": part, "moves": False, "solid": True}
+            many = getattr(unreal, "InstancedStaticMeshComponent", None)
+            if many and isinstance(part, many):
+                return
+            prop["solid"] = "NO_COLLISION" not in str(part.get_collision_enabled())
+            prop["moves"] = "MOVABLE" in str(part.get_editor_property("mobility"))
+            if not (prop["moves"] or not prop["solid"]):
+                return
+            prop["name"], prop["ends"], prop["thick"], prop["corners"] = self.sizes(part)
+            if prop["thick"] <= 0:
+                self.boundless.add(prop["name"])
+                prop["moves"] = False
+            # A part of a larger thing, a handle on its door, goes where that goes.
+            up = part.get_attach_parent()
+            while up and prop["moves"]:
+                prop["moves"] = not isinstance(up, unreal.MeshComponent)
+                up = up.get_attach_parent()
+            prop["owner"] = part.get_owner()
+        except Exception:
+            self.props.get(key, {}).update(moves=False, solid=True)
+
+    def a_body(self, part):
+        return any(m["comp"] == part and len(m["bones"]) >= JOINTS for m in self.meshes.values())
+
+    def watch(self):
+        """Which things near each hand may be taken up in the next second."""
+        near = []
+        for prop in self.props.values():
+            if not prop["moves"] and prop["solid"]:
+                continue
+            try:
+                if not prop["part"].is_visible():
+                    continue
+                mid, half, _ = unreal.SystemLibrary.get_component_bounds(prop["part"])
+                near.append((prop, (mid.x, mid.y, mid.z), (half.x, half.y, half.z)))
+            except Exception:
+                prop["moves"], prop["solid"] = False, True  # it is gone
+        for key, person in self.people.items():
+            if person.get("gone") or not person["at"]:
+                continue
+            spots = dict(zip(person["bones"], person["at"][-1]))
+            ends = [(c["foot"], spots[c["bone"]]) for c in person["chains"]]
+            found = []
+            for prop, mid, half in near:
+                if prop["key"] in person["worn"]:
+                    continue
+                away = [(foot, math.sqrt(sum(max(0.0, abs(p - m) - h) ** 2 for p, m, h in zip(at, mid, half)))) for foot, at in ends]
+                if not prop["solid"] and min([d for _, d in away] or [999]) < 15.0:
+                    self.hollow.add(prop["name"])
+                hands = [d for foot, d in away if not foot]
+                if prop["moves"] and hands and min(hands) < REACH and prop["thick"] < HOLD_SIZE:
+                    found.append((min(hands), prop["key"], prop))
+                    if min(hands) < 15.0 and prop["owner"] == person["actor"]:
+                        person["own_near"].add(prop["name"])
+            found.sort(key=lambda f: f[:2])
+            if len(found) > WATCHED:
+                self.crowded[key] = max(self.crowded.get(key, 0), len(found) - WATCHED)
+            old = person["watch"]
+            person["watch"] = dict((k, old.get(k) or {"prop": prop, "seen": collections.deque(maxlen=int(2 * FPS) + 1), "grips": {}}) for _, k, prop in found[:WATCHED])
+            person["watch"].update((k, w) for k, w in old.items() if any(g.held for g in w["grips"].values()))
+
+    def carried(self, key, person, where):
+        """What moves with a hand is held, attached to it or not: by the scene's own code, or by physics."""
+        frame, k = len(self.camera) - 1, len(person["at"]) - 1
+        if k < 1:
+            return
+        hands = []
+        for limb in person["chains"]:
+            if not limb["foot"]:
+                i = person["bones"].index(limb["bone"])
+                fingers = [where[b] for line in limb["fingers"] for b in line]
+                wrist, elbow = where[limb["bone"]], where[person["parent"][limb["bone"]]]
+                long = math.dist(wrist, elbow) or 1.0
+                # Without fingers, where they would be.
+                fingers = fingers or [tuple(w + 9.0 * (w - e) / long for w, e in zip(wrist, elbow))]
+                hands.append((limb["bone"], elbow, [(tuple(person["at"][n][i]), tuple(person["turn"][n][i])) for n in (k, k - 1)], wrist, fingers))
+        for name, watched in list(person["watch"].items()):
+            prop = watched["prop"]
+            try:
+                thing = self.spot(prop["part"])
+            except Exception:
+                del person["watch"][name]
+                continue
+            watched["seen"].append((k, thing))
+            a, b = [placed(thing, e) for e in prop["ends"]]
+            thick = prop["thick"] * abs(thing[2][0])
+            by = []
+            for bone, elbow, both, wrist, fingers in hands:
+                grip = watched["grips"].setdefault(bone, Grip())
+                nearest = min(from_line(f, a, b) for f in fingers)
+                # Nearer the forearm than any finger it is a cuff or a watch; a long thing is asked of its nearest place.
+                mid = [(x + y) / 2 for x, y in zip(a, b)]
+                worn = min(math.dist(f, mid) for f in fingers) > from_line(mid, elbow, wrist) if math.dist(a, b) < 30 else nearest > from_line(wrist, a, b)
+                near = nearest - thick < HOLD_NEAR and not worn
+                if grip.look(k, both, thing, prop["ends"], prop["corners"], near):
+                    by.append((bone, grip))
+            if not by:
+                continue
+            item = self.item_name(person, name, prop["name"])
+            line = person["items"].get(item)
+            since = min(g.first[0] for _, g in by)
+            # From where it began to move with the hand, not from where that was sure.
+            missing = [s for s in watched["seen"] if s[0] >= max(since, len(line["ends"]) if line else 0)]
+            for n, then in missing:
+                self.hold(key, person, item, [h for h, _ in by], prop["ends"], prop["thick"], then, n, [prop["owner"]] if prop["owner"] else [])
+
+    def hold(self, key, person, thing, hands, ends, thick, at, k, ignore=()):
+        """One frame of a held thing: where its long side is, and what that goes through."""
+        a, b = [placed(at, e) for e in ends]
+        line = person["items"].setdefault(thing, {"bone": hands[0], "hands": [], "thick": round(thick * abs(at[2][0]), 2), "ends": []})
+        line["hands"] += [h for h in hands if h not in line["hands"]]
+        line["ends"].extend([None] * (k - len(line["ends"])))
+        line["ends"].append(rnd(a + b))
+        # A little short of its ends, or a cup that stands on a table is in it.
+        wrist = dict(zip(person["bones"], person["at"][k])).get(hands[0], a)
+        a, b = sorted([tuple(0.95 * p + 0.05 * r for p, r in pair) for pair in (zip(a, b), zip(b, a))], key=lambda e: math.dist(e, wrist))
+        got = self.crosses(person, a, b, ignore)
+        if got:
+            self.touches.append([person["from"] + k, key, "item:" + thing] + got)
 
     def thing(self, fact):
         other, part = fact.get("hit_actor"), fact.get("hit_component")
         name = other.get_name() if other else "?"
-        name = self.called.get(name, name)
+        there = self.actors.get(name)
+        if there:
+            # A body, by the mesh that was met or the only one there; its name is given when the film is over.
+            bodies = [k for k, p in self.people.items() if p["own"] == name]
+            name = next((k for k in bodies if part in self.people[k]["parts"]), bodies[0] if bodies else there["label"])
         try:
             name = part.get_editor_property("static_mesh").get_name()
         except Exception:
             pass
         return name
 
-    def trace(self, a, b, radius, person):
+    def trace(self, a, b, radius, person, ignore=()):
         """What a ball of this radius meets first from one place to another, on the real triangles.
         The person and what they hold are left out; a thing without collision is not seen."""
         hit = unreal.SystemLibrary.sphere_trace_single(self.world, unreal.Vector(*a), unreal.Vector(*b), radius, VISIBLE, True,
-                                                       person["ignore"], unreal.DrawDebugTrace.NONE, True)
+                                                       person["ignore"] + list(ignore), unreal.DrawDebugTrace.NONE, True)
         return hit.to_dict() if hit is not None else None  # blocking, inside from the start, …, impact point, impact normal, …, actor, component
 
-    def crosses(self, person, a, b):
+    def crosses(self, person, a, b, ignore=()):
         """`[thing, how far the end inside it lies under its surface, the way out]` where a line
         crosses a surface; both ways, since a surface is only met from its front. Through a
         whole thing, the way out is the way it came in: at the side of `a`."""
         for start, end in ((a, b), (b, a)):
-            fact = self.trace(start, end, THIN, person)
+            fact = self.trace(start, end, THIN, person, ignore)
             point = fact and fact.get("impact_point")
             if point:
                 n = fact.get("impact_normal") or fact.get("normal")
@@ -326,19 +785,11 @@ class Film(object):
             self.touches += [[frame, name] + c for c in found]
         for thing, part, bone, ends, thick in person.get("held") or []:
             try:
-                m = part.get_world_transform()
+                at = self.spot(part)
             except Exception:
                 continue
-            q, v, k = m.rotation, m.translation, m.scale3d
-            a, b = [tuple(p + r for p, r in zip((v.x, v.y, v.z), turned((q.x, q.y, q.z, q.w), (e[0] * k.x, e[1] * k.y, e[2] * k.z)))) for e in ends]
-            line = person["items"].setdefault(thing, {"bone": bone, "thick": round(thick * abs(k.x), 2), "ends": []})
-            line["ends"].extend([None] * (len(person["at"]) - 1 - len(line["ends"])))
-            line["ends"].append(rnd(a + b))
-            # A little short of its ends, or a cup that stands on a table is in it.
-            a, b = sorted([tuple(0.95 * p + 0.05 * r for p, r in pair) for pair in (zip(a, b), zip(b, a))], key=lambda e: math.dist(e, where.get(bone, e)))
-            got = self.crosses(person, a, b)
-            if got:
-                self.touches.append([frame, name, "item:" + thing] + got)
+            self.hold(name, person, thing, [bone], ends, thick, at, len(person["at"]) - 1)
+        self.carried(name, person, where)
 
     def hand(self, person, limb, where):
         lines = []
@@ -380,7 +831,10 @@ class Film(object):
             spots = dict(zip(person["bones"], person["at"][-1]))
             for hand in [c["bone"] for c in person["chains"] if not c["foot"]]:
                 for part in unreal.SystemLibrary.sphere_overlap_components(self.world, unreal.Vector(*spots[hand]), 60.0, kinds, unreal.StaticMeshComponent, person["ignore"]) or []:
-                    if part.get_path_name() in seen or len(seen) > 60:
+                    if part.get_path_name() in seen:
+                        continue
+                    if len(seen) > 60:
+                        self.crowded["loose"] = max(self.crowded.get("loose", 0), 1)
                         continue
                     seen.add(part.get_path_name())
                     mid, half, _ = unreal.SystemLibrary.get_component_bounds(part)
@@ -415,7 +869,7 @@ class Film(object):
                     screen.append(self.on_screen(v))
             except Exception:
                 person["gone"] = True
-                self.notes.append("%s left after %.2f s" % (name, float(ARGS["from"]) + len(self.camera) / FPS))
+                self.notes.append("%s left after %.2f s" % (self.called(name), float(ARGS["from"]) + len(self.camera) / FPS))
                 continue
             n = len(person["at"])
             person["at"].append(at)
@@ -478,6 +932,11 @@ class Film(object):
         elif self.state == "filming":
             if len(self.camera) % int(round(FPS)) == 0:
                 self.look_for_people()
+            elif len(self.camera) in (2, 5, 10):
+                self.part_ways()
+                # Nobody had been anywhere at the first look.
+                if len(self.camera) == 2 and ARGS.get("contacts", True):
+                    self.watch()
             self.record()
             if n >= LAST - 1:
                 self.cut()
@@ -490,13 +949,62 @@ class Film(object):
         self.write()
 
     def write(self):
+        self.settle()
+        names = dict((k, self.called(k)) for k in self.people)
         people = {}
-        for name, p in self.people.items():
+        for key, p in self.people.items():
             if p["at"]:
-                people[name] = dict((k, p[k]) for k in ("class", "bones", "parent", "from", "at", "turn", "screen", "face", "gap", "sole", "items"))
+                people[names[key]] = dict((k, p[k]) for k in ("class", "bones", "parent", "from", "at", "turn", "screen", "face", "gap", "sole", "items"))
+                people[names[key]]["meshes"] = sorted(set(m["mesh"] for m in self.meshes.values() if m["group"] is p["group"] or m.get("of") == key))
+        self.touches = [t for t in self.touches if t[1] in names]
+        for touch in self.touches:
+            touch[1], touch[3] = names.get(touch[1], touch[1]), names.get(touch[3], touch[3])
+        self.things = [names.get(t, t) for t in self.things]
+        for loose in self.loose or []:
+            loose[3] = names.get(loose[3], loose[3])
         with open(os.path.join(OUT, "joints.json"), "w", encoding="utf-8") as f:
             json.dump({"fps": FPS, "from": float(ARGS["from"]), "size": SIZE, "shots": shots(self.camera), "camera": self.camera, "people": people,
-                       "through": self.touches, "things": self.things, "loose": self.loose or [], "looked_s": round(self.looked, 2)}, f, separators=(",", ":"))
+                       "through": self.touches, "things": self.things, "loose": self.loose or [], "unchecked": self.unchecked(), "looked_s": round(self.looked, 2)}, f, separators=(",", ":"))
+
+    def unchecked(self):
+        """What nobody looked at, and why: silence about it is not approval."""
+        some = lambda names: ", ".join(sorted(names)[:6]) + (" and %d more" % (len(names) - 6) if len(names) > 6 else "")
+        out = []
+        heads = [(m, self.head(m["group"])) for m in self.meshes.values()]
+        bodies = [m for m, head in heads if m is head and not m.get("of")]
+        left = lambda want: set(self.called(m["key"]) for m in bodies if m["group"]["person"] is None and want(m))
+        for names, why in [
+            (set(self.called(k) for k in self.passed_over), "left out by `people`"),
+            (left(lambda m: len(m["bones"]) >= JOINTS), "bodies that were never visible"),
+            (set("%s (%d of %d)" % (m["mesh"], len(m["bones"]), m["all"]) for m in bodies if m["group"]["person"] is None and len(m["bones"]) < JOINTS and m["shown"] and not self.held_mesh(m)), "bodies with fewer than %d joints of a known name" % JOINTS),
+        ]:
+            if names:
+                out.append("%s: %s" % (why, some(names)))
+        if self.people:
+            out.append("skin through clothes: art_build's poke and the pictures show it")
+        if not ARGS.get("contacts", True):
+            return out + ["what hands, feet and held things touch or hold: contacts was false"]
+        holds = set(i for p in self.people.values() for i in p["items"])
+        if holds:
+            out.append("fingers on what they hold (%s): see the close-ups" % some(holds))
+        for own, there in self.actors.items():
+            mine = [p for p in self.people.values() if p["own"] == own]
+            inside = set(self.called(k) for k, p in self.people.items() if p["own"] == own) if len(mine) > 1 else set()
+            inside |= set(n for p in mine for n in p["own_near"]) - holds
+            if inside:
+                out.append("touches between parts of the one actor %s: %s" % (there["label"], some(inside)))
+        if self.hollow - holds:
+            out.append("what goes into things without collision: %s" % some(self.hollow - holds))
+        if self.boundless:
+            out.append("held things without a size: %s" % some(self.boundless))
+        for key, more in self.crowded.items():
+            out.append("small things near hands past the first 60" if key == "loose" else "%d things near %s's hands past the nearest %d" % (more, self.called(key), WATCHED))
+        if self.too_many:
+            out.append("props past the first 20000 of the level")
+        return out
+
+    def held_mesh(self, mesh):
+        return any(part == mesh["comp"] for p in self.people.values() for _, part, _, _, _ in p.get("held") or [])
 
     def closing(self):
         """The game quit before the film was over."""

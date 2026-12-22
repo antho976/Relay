@@ -66,7 +66,7 @@ Faces from sound: the engine's speech-to-face model, offline, in the off-screen 
 
 **7. Give the eyes and the head something to do.** Where each person looks is a track of its own, as important as the lines. Turn eyes, then head, then shoulders.
 
-**8. Film off-screen with sound, at fixed time step: `ue_film`.** Never judge from a capture of one viewport.
+**8. Film off-screen with sound, at fixed time step: `ue_film`.** Rough first: `fps=10`, 1280x720, only the seconds that changed. Full quality once, at the end: four full takes of one scene cost us 28 minutes. [tested] Open every picture in `closeups`, read `unchecked`, and name `accepted_problems` in your report. Hands that hold something: load `unreal-animation` first.
 
 **9. Review in this order:** `python3 scripts/cutcheck.py film.mp4 strips/` (needs ffmpeg and numpy, lists cuts whose first or last frame looks wrong and writes a strip of each), one full-size frame per shot, full-size crops of faces, hands, necks and cuffs, then subtitles against voice. Then ask the person one question about feel: `ask.review` shows them the film, and they can mark a spot. `film_look.py at` turns that mark into "right hand, 4 cm from the glass".
 

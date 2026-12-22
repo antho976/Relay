@@ -1,10 +1,11 @@
 """A stand-in for the running game, for film_record.py: three people at a table, real enough to be traced against, with one
 fault of each kind put in at a known second. Boxes stand for meshes, and a line meets a box only from outside, as in Unreal.
 
-    python3 film_world.py OUT [--seconds 8] [--good] [--recorder other_film_record.py] [--shift 0.0]
+    python3 film_world.py OUT [--seconds 8] [--good] [--pair] [--recorder other_film_record.py] [--shift 0.0]
 
 Writes OUT/joints.json and OUT/done.json as the recorder does, and prints how often the engine was asked. --good leaves the faults out,
---shift lifts Mara's right hand by so many cm in the middle second."""
+--shift lifts Mara's right hand by so many cm in the middle second. --pair films another scene: one actor that holds a man in three
+meshes, a giant, a crab and a sword its own code moves with the man's hand, beside a door he opens and a cup he only touches."""
 import collections, json, math, os, sys, types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -77,16 +78,23 @@ class Mesh(Named):
     def get_all_morph_target_names(s): return []
 
 
-class StaticMeshComponent(Named):
+class MeshComponent(Named): pass
+
+
+class StaticMeshComponent(MeshComponent):
+    turn, solid, moves, owner, corner, lit = None, True, True, None, None, True
     def __init__(s, name, extent=(4, 4, 5), at=None, socket=None, parent=None): s.name, s.mesh, s.at, s.sock, s.up = name, Mesh(name, extent), at, socket, parent
-    def get_editor_property(s, what): return {"static_mesh": s.mesh, "relative_scale3d": V(1, 1, 1)}[what]
+    def get_editor_property(s, what): return {"static_mesh": s.mesh, "relative_scale3d": V(1, 1, 1), "mobility": "ComponentMobility.MOVABLE" if s.moves else "ComponentMobility.STATIC"}[what]
+    def get_collision_enabled(s): return "CollisionEnabled.QUERY_AND_PHYSICS" if s.solid else "CollisionEnabled.NO_COLLISION"
+    def get_owner(s): return s.owner
     def get_attach_socket_name(s): return s.sock or "None"
     def get_attach_parent(s): return s.up
-    def get_world_transform(s): return Transform(s.at())
-    def is_visible(s): return True
+    def get_world_transform(s): return Transform(s.at(), s.turn() if s.turn else Quat())
+    def is_visible(s): return s.lit
 
 
 THINGS = dict((n, StaticMeshComponent(n, tuple((h - l) / 2 for l, h in zip(lo, hi)), at=lambda c=tuple((h + l) / 2 for l, h in zip(lo, hi)): c)) for n, (lo, hi) in BOXES.items())
+for thing in THINGS.values(): thing.moves = False
 
 
 class Scene(Named):
@@ -154,18 +162,29 @@ class Person(Named):
         return Quat(wobble)
 
 
-class SkeletalMeshComponent(object): pass
+class SkeletalMeshComponent(MeshComponent): pass
 
 
 class Body(SkeletalMeshComponent):
-    def __init__(s, who): s.who = who
-    def is_visible(s): return True
-    def get_num_bones(s): return len(BONES)
-    def get_bone_name(s, i): return BONES[i][0]
+    """One mesh of a person: `leader` is the mesh whose pose it takes, `bones` how many of the joints it has, `late` frames it lags."""
+    def __init__(s, who, name="Mesh", mesh="SKM", leader=None, up=None, bones=None, late=0, lit=lambda: True):
+        s.who, s.name, s.mesh, s.leader, s.up, s.names, s.late, s.lit = who, name, Mesh(mesh), leader, up, bones or [b for b, _ in BONES], late, lit
+    def get_path_name(s): return "/Game/Map.%s.%s" % (s.who.get_name(), s.name)
+    def get_owner(s): return s.who
+    def get_editor_property(s, what): return {"leader_pose_component": s.leader}[what]
+    def get_attach_parent(s): return s.up
+    def get_attach_socket_name(s): return "None"
+    def is_visible(s): return s.lit()
+    def get_num_bones(s): return len(s.names)
+    def get_bone_name(s, i): return s.names[i]
     def get_parent_bone(s, bone): return dict(BONES).get(bone) or "None"
-    def get_skeletal_mesh_asset(s): return Mesh("SKM")
+    def get_skeletal_mesh_asset(s): return s.mesh
     def get_socket_bone_name(s, name): return "hand_l" if name == "cup" else name
-    def get_socket_transform(s, bone, _space): COUNT["joints"] += 1; return Transform(s.who.place(bone), s.who.turn(bone))
+    def get_socket_transform(s, bone, _space): COUNT["joints"] += 1; return s.lag(lambda: Transform(s.who.place(bone), s.who.turn(bone)))
+    def lag(s, ask):
+        STATE.frame -= s.late
+        try: return ask()
+        finally: STATE.frame += s.late
     def get_world_transform(s): return Transform((s.who.x, s.who.dy, 0))
     def get_ref_pose_transform(s, i):
         bone, up = BONES[i]; a, b = s.who.rest(bone), s.who.rest(up) if up else (0, 0, 0)
@@ -182,6 +201,85 @@ class Body(SkeletalMeshComponent):
         return 0.0
 
 
+class Man(Person):
+    """Stands still but for his hands: the right one takes the sword at 2 s and swings it until 5 s, a frame ahead of what moves it, then
+    leaves it in the air; the left one touches a cup at 1 s, and at 3 s opens a door. The giant is he again, 4 m behind."""
+    def __init__(s, x=-62):
+        Person.__init__(s, "Elias", x, 0, True); s.dy = 0.0
+    def get_name(s): return "PenitentScene_0"
+    def get_actor_label(s): return "Scene"
+    def get_class(s): return Named("PenitentScene")
+    def place(s, bone):
+        t = now(); at = Person.place(s, bone); hand = bone[:4] == "hand" or bone.split("_")[0] in FINGERS
+        if hand and bone.endswith("_r") and 2 <= t < 5: k = math.sin(1.5 * (t - 2)); return (at[0] - 12 * k, at[1] + 25 * k, at[2] + 30 * abs(k))
+        if hand and bone.endswith("_r") and t >= 5: return (at[0] - 40 * min(1, 2 * (t - 5)), at[1], at[2] + 20)
+        if hand and bone.endswith("_l"):
+            if t < 2: return (at[0], at[1] - 20 * abs(math.sin(math.pi * t / 2)) + 20, at[2] + 12)
+            if t >= 3: return tuple(a + b - c for a, b, c in zip(at, door_at(DOOR_GRIP), door_at(DOOR_GRIP, 0.0)))
+        return at
+    def turn(s, bone):
+        hand = bone[:4] == "hand" or bone.split("_")[0] in FINGERS
+        return Quat(20 * math.sin(1.5 * (now() - 2))) if hand and bone.endswith("_r") and 2 <= now() < 5 else Quat(open_by()) if hand and bone.endswith("_l") else Person.turn(s, bone)
+
+
+class Giant(Man):
+    # Made where the man is, as the bodies of one actor are, and in its own place from the fourth frame.
+    def place(s, bone): return Person.place(s, bone) if STATE.frame < 4 else tuple(2.8 * a + b for a, b in zip(Person.place(s, bone), (-400, 200, 0)))
+    def turn(s, bone): return Person.turn(s, bone)
+
+
+# A door by his left hand: its hinge stands, its edge goes round.
+DOOR, DOOR_GRIP = (-30, -100, 90), (0, 66, 0)
+def open_by(): return 40 * max(0.0, min(1.0, (now() - 3) / 2))
+def door_at(p, turn=None):
+    a = math.radians(open_by() if turn is None else turn); return (DOOR[0] + p[0] * math.cos(a) - p[1] * math.sin(a), DOOR[1] + p[0] * math.sin(a) + p[1] * math.cos(a), DOOR[2] + p[2])
+
+
+class Prop(Named):
+    def __init__(s, name, *parts):
+        s.name, s.parts = name + "_0", list(parts)
+        for part in parts: part.owner = s
+    def get_components_by_class(s, cls): return s.parts if cls is StaticMeshComponent else []
+    def get_actor_label(s): return s.name
+    def get_attached_actors(s, *_): return []
+
+
+def pair():
+    """The scene's actor and the others. The sword hangs on nothing: the scene's own code puts it where the hand was a frame ago."""
+    man, giant = Man(), Giant(); giant.x = man.x
+    body = Body(man, "Body", "MHC_Man_Body"); upper = [b for b, _ in BONES if b.startswith(("spine", "neck", "head", "clavicle", "upperarm", "lowerarm", "hand"))]
+    man.meshes = [body, Body(man, "Clothes", "SK_Man", leader=body, up=body), Body(man, "Face", "SKM_Face", up=body, bones=upper, late=1), Body(giant, "Giant", "SK_Giant"),
+                  Body(giant, "Ghost", "SK_Ghost", lit=lambda: False), Body(giant, "Crab", "SKM_Crab", bones=["leg_%d" % k for k in range(8)] + ["Bone%d" % k for k in range(9)])]
+    giant.get_name = man.get_name; giant.get_attached_actors = man.get_attached_actors
+    man.meshes[4].who = types.SimpleNamespace(place=lambda b: (0, 900, 0), turn=lambda b: Quat(), get_name=man.get_name)
+
+    def taken():
+        STATE.frame -= 1
+        try:
+            t = now(); hold = STATE.frame; STATE.frame = min(STATE.frame, 5 * FPS - 2) if t >= 2 else 2 * FPS
+            try: v, q = man.place("hand_r"), man.turn("hand_r")
+            finally: STATE.frame = hold
+            return v, q
+        finally: STATE.frame += 1
+    rot = lambda q, p: (p[0] * (1 - 2 * q.z ** 2) - p[1] * 2 * q.z * q.w, p[0] * 2 * q.z * q.w + p[1] * (1 - 2 * q.z ** 2), p[2])
+    sword = StaticMeshComponent("SM_Sword", (3, 50, 2), at=lambda: tuple(a + b for a, b in zip(taken()[0], rot(taken()[1], (9, 38, -2)))))
+    sword.turn = lambda: taken()[1]; sword.solid = False; sword.owner = man; man.items = [sword]
+    man.get_components_by_class = lambda cls: man.meshes if cls is SkeletalMeshComponent else man.items if cls is StaticMeshComponent else []
+    # Round his wrist and turned with his arm: worn, not held.
+    cuff = StaticMeshComponent("SM_Cuff", (4, 4, 1.5), at=lambda: tuple(w - 0.15 * (w - e) for w, e in zip(man.place("hand_r"), man.place("lowerarm_r")))); cuff.owner = man; man.items.append(cuff)
+    # A guard as a MetaHuman is made: what is seen follows a mesh that is not, and the coat is an actor of its own.
+    guard = Man(); guard.dy = 300.0; guard.get_name, guard.get_actor_label, guard.get_class = (lambda: "BP_Guard_C_0"), (lambda: "Guard"), (lambda: Named("BP_Guard_C"))
+    driver = Body(guard, "CharacterMesh0", "SKM_Driver", lit=lambda: False)
+    guard.meshes = [driver, Body(guard, "Torso", "SKM_Torso", leader=driver, up=driver, bones=upper), Body(guard, "Legs", "SKM_Legs", leader=driver, up=driver, bones=[b for b, _ in BONES if b.startswith(("pelvis", "thigh", "calf", "foot", "ball"))])]
+    coat = Prop("Coat"); coat.meshes = [Body(guard, "Mesh", "SK_Coat", bones=upper)]; coat.get_attach_parent_actor = lambda: guard
+    coat.get_components_by_class = lambda cls: coat.meshes if cls is SkeletalMeshComponent else []
+    guard.get_components_by_class = lambda cls: guard.meshes if cls is SkeletalMeshComponent else []
+    door = StaticMeshComponent("SM_Door", (3, 35, 90), at=lambda: door_at((0, 35, 0))); door.turn = lambda: Quat(open_by())
+    handle = StaticMeshComponent("SM_Handle", (3, 6, 2), at=lambda: door_at(DOOR_GRIP), parent=door); handle.turn = door.turn
+    cup = StaticMeshComponent("SM_Mug", (4, 4, 5), at=lambda: (-14, -20, 80)); altar = StaticMeshComponent("SM_Altar", (20, 20, 40), at=lambda: (-20, 18, 38)); altar.solid = altar.moves = False
+    return [man, guard, coat, Prop("Door", door, handle), Prop("Mug", cup), Prop("Altar", altar)]
+
+
 STATE = types.SimpleNamespace(frame=0, seconds=8)
 SHIFT = 0.0
 def now(): return STATE.frame / FPS
@@ -196,7 +294,7 @@ def shot(t):
 def world_module(people):
     u = types.ModuleType("unreal")
     u.Vector, u.Rotator = V, None
-    u.World, u.Actor, u.SkeletalMeshComponent, u.StaticMeshComponent, u.MeshComponent = type("World", (), {}), Named, SkeletalMeshComponent, StaticMeshComponent, StaticMeshComponent
+    u.World, u.Actor, u.SkeletalMeshComponent, u.StaticMeshComponent, u.MeshComponent = type("World", (), {}), Named, SkeletalMeshComponent, StaticMeshComponent, MeshComponent
     u.RelativeTransformSpace = types.SimpleNamespace(RTS_WORLD=0)
     u.TraceTypeQuery = types.SimpleNamespace(ECC_VISIBILITY=0)
     u.DrawDebugTrace = types.SimpleNamespace(NONE=0)
@@ -218,12 +316,16 @@ def world_module(people):
         COUNT["traces"] += 1
         got = meet(a.t(), b.t(), radius); return Hit(got) if got else None
 
+    def bounds(c):
+        lo, hi = BOXES.get(c.name) or tuple(tuple(p + k * h for p, h in zip(c.at(), c.mesh.extent)) for k in (-1, 1))
+        return V(*[(h + l) / 2 for l, h in zip(lo, hi)]), V(*[(h - l) / 2 for l, h in zip(lo, hi)]), 10.0
+
     def near(_world, at, radius, _types, cls, _ignore):
         COUNT["overlaps"] += 1
         return [THINGS[n] for n, (lo, hi) in BOXES.items() if math.dist(at.t(), [min(max(p, l), h) for p, l, h in zip(at.t(), lo, hi)]) < radius]
     u.ObjectTypeQuery = types.SimpleNamespace(OBJECT_TYPE_QUERY1=1, OBJECT_TYPE_QUERY2=2)
     u.SystemLibrary = types.SimpleNamespace(sphere_trace_single=trace, sphere_overlap_components=near, execute_console_command=lambda *_: None,
-                                            get_component_bounds=lambda c: (V(*[(h + l) / 2 for l, h in zip(*BOXES[c.name])]), V(*[(h - l) / 2 for l, h in zip(*BOXES[c.name])]), 10.0))
+                                            get_component_bounds=bounds)
     u.AudioMixerLibrary = types.SimpleNamespace(start_recording_output=lambda *_: None, stop_recording_output=lambda *_: None)
     u.AudioRecordingExportType = types.SimpleNamespace(WAV_FILE=0)
     u.Paths = types.SimpleNamespace(screen_shot_dir=lambda: "/nowhere", convert_relative_path_to_full=lambda p: p)
@@ -233,11 +335,11 @@ def world_module(people):
     return u, ticks
 
 
-def run(out, seconds, good, recorder):
+def run(out, seconds, good, recorder, two=False, people=None):
     if good: BOXES["SM_Bottle"] = ((-4, 60, 75), (4, 68, 102))
-    people = [Person("Elias", -62, -20, good), Person("Mara", 62, 30, good), Person("Lily", -62, 40, good)]
+    only, people = people, pair() if two else [Person("Elias", -62, -20, good), Person("Mara", 62, 30, good), Person("Lily", -62, 40, good)]
     unreal, ticks = world_module(people); sys.modules["unreal"] = unreal
-    args = {"out": out, "fps": FPS, "from": 0, "to": seconds, "width": 1280, "height": 720, "sound": False}
+    args = {"out": out, "fps": FPS, "from": 0, "to": seconds, "width": 1280, "height": 720, "sound": False, "people": only}
     code = "ARGS = %r\n%s" % (args, open(recorder).read()); scope = {"__name__": "film"}
     exec(compile(code, recorder, "exec"), scope)
     for STATE.frame in range(-1, int(seconds * FPS) + 3 * FPS):
@@ -247,9 +349,9 @@ def run(out, seconds, good, recorder):
 
 if __name__ == "__main__":
     import argparse, time
-    a = argparse.ArgumentParser(); a.add_argument("out"); a.add_argument("--seconds", type=float, default=8); a.add_argument("--good", action="store_true")
+    a = argparse.ArgumentParser(); a.add_argument("out"); a.add_argument("--seconds", type=float, default=8); a.add_argument("--good", action="store_true"); a.add_argument("--pair", action="store_true"); a.add_argument("--people", nargs="*")
     a.add_argument("--recorder", default=os.path.join(os.path.dirname(HERE), "film_record.py")); a.add_argument("--shift", type=float, default=0.0); a = a.parse_args()
-    SHIFT = a.shift; os.makedirs(a.out, exist_ok=True); began = time.time(); run(a.out, a.seconds, a.good, a.recorder)
+    SHIFT = a.shift; os.makedirs(a.out, exist_ok=True); began = time.time(); run(a.out, a.seconds, a.good, a.recorder, a.pair, a.people)
     done = json.load(open(os.path.join(a.out, "done.json")))
     if done.get("error"): sys.exit(done["error"])
     print(json.dumps({"seconds": round(time.time() - began, 2), "frames": done["frames"], "asked": dict(COUNT), "notes": done["notes"]}))
