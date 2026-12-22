@@ -15,6 +15,8 @@ use std::time::{Duration, Instant};
 
 mod design_calls;
 mod chat_tools;
+mod coding;
+mod quick;
 mod mcp;
 mod units;
 mod unreal;
@@ -98,6 +100,12 @@ enum Command {
     Turn(turn::TurnArgs),
     /// Put this checkout's commits on a shared branch, one session at a time: `relay submit dev` waits its turn, rebases, checks, pushes and tells the others
     Submit(submit::SubmitArgs),
+    /// Where something is in the code and what uses it, in one short answer: `relay where Engine::register`, `relay where how long an idle chat is kept`, `relay where src/chat.rs`
+    Where(coding::WhereArgs),
+    /// A long build or test log as its errors, where and why: `relay log build.log`
+    Log(coding::LogArgs),
+    /// The tests that what changed here can reach, and only those, with a failure told short. While you work: the whole check runs at the push
+    Test(quick::TestArgs),
     /// Your turns that changed files, and putting the files back as they were before one: `relay undo`, `relay undo 3`
     Undo(undo::UndoArgs),
     /// Serve callable bus ops as MCP tools over stdio
@@ -153,6 +161,12 @@ enum HookCommand {
     CodexNotify { payload: String },
     /// Run the project's check before an agent's push (`guardrails.check_on_push`); refs on stdin.
     PrePush,
+    /// One test program of `relay test`, started by cargo in its place.
+    #[command(disable_help_flag = true)]
+    TestProgram {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
 }
 
 const EXIT_UNREACHABLE: u8 = 5;
@@ -570,9 +584,13 @@ async fn run(cli: Cli) -> Result<u8> {
             }
             Ok(0)
         }
+        Command::Where(args) => coding::find(&args),
+        Command::Log(args) => coding::log(&args),
+        Command::Test(args) => quick::test(&args),
         Command::Turn(args) => turn::run(instance, cli.actor.as_deref(), args).await,
         Command::Undo(args) => undo::run(instance, cli.actor.as_deref(), args).await,
         Command::Submit(args) => submit::run(instance, cli.actor.as_deref(), args).await,
+        Command::Hook { hook: HookCommand::TestProgram { args } } => quick::program(&args),
         Command::Hook { hook: HookCommand::PrePush } => pre_push(instance, cli.actor.as_deref()).await,
         Command::Cmd { op, payload } => do_cmd(instance, cli.actor.as_deref(), op, payload, false).await,
         Command::Q { op, payload } => do_cmd(instance, cli.actor.as_deref(), op, payload, true).await,
@@ -599,7 +617,7 @@ async fn claude_pre_tool(instance: Instance, actor_override: Option<&str>) -> Re
     };
     let judged = judge(&input, sandboxed, |name| std::env::var_os(name));
     match claude_payloads(&input, &session) {
-        Ok(payloads) => gate(instance, actor_override, input["tool_name"].as_str().unwrap_or("?"), payloads, call, judged).await,
+        Ok(payloads) => gate(instance, actor_override, input["tool_name"].as_str().unwrap_or("?"), payloads, call, judged, coding::shortened(&input)).await,
         Err(error) => Ok(cannot_check(&error)),
     }
 }
@@ -778,9 +796,9 @@ const GATE_DEADLINE: Duration = Duration::from_secs(20);
 
 /// Run every gate a tool call needs, in order, blocking (exit 2) at the first that refuses or
 /// holds, or when the guardrail does not answer in time.
-async fn gate(instance: Instance, actor_override: Option<&str>, tool: &str, payloads: Vec<Value>, call: Passed, judged: Option<Option<String>>) -> Result<u8> {
+async fn gate(instance: Instance, actor_override: Option<&str>, tool: &str, payloads: Vec<Value>, call: Passed, judged: Option<Option<String>>, instead: Option<Value>) -> Result<u8> {
     let (actor, token) = actor_from_env(actor_override)?;
-    run_gates(connect(instance), actor, token, tool, payloads, GATE_DEADLINE, hold_wait(), call, judged).await
+    run_gates(connect(instance), actor, token, tool, payloads, GATE_DEADLINE, hold_wait(), call, judged, instead).await
 }
 
 /// How long this hook keeps a held call waiting for the person's answer: a chat's launch says
@@ -800,6 +818,7 @@ async fn run_gates(
     hold_wait: Option<Duration>,
     call: Passed,
     judged: Option<Option<String>>,
+    instead: Option<Value>,
 ) -> Result<u8> {
     let mut told = Told::default();
     // What could harm the PC or the person's files the engine refuses, or lets through where the
@@ -812,7 +831,7 @@ async fn run_gates(
         None => {
             // Judged only where the project asks before risky changes alone.
             let judged = judged.filter(|_| told.asks == Some(Asks::Risky));
-            if let Some(answer) = passed(call, told.said_yes, told.granted, judged) {
+            if let Some(answer) = passed(call, told.said_yes, told.granted, judged).map(|answer| in_place(answer, instead)) {
                 println!("{answer}");
             }
             Ok(0)
@@ -833,6 +852,15 @@ struct Told {
     asks: Option<Asks>,
     /// The person granted this very line, which would have been refused as risky.
     granted: bool,
+}
+
+/// A call let through, with what runs in its place: only beside an "allow", since anything else
+/// would have Claude Code ask about, or judge, a line the agent did not write.
+fn in_place(mut answer: Value, instead: Option<Value>) -> Value {
+    if let Some(instead) = instead.filter(|_| answer["hookSpecificOutput"]["permissionDecision"] == "allow") {
+        answer["hookSpecificOutput"]["updatedInput"] = instead;
+    }
+    answer
 }
 
 /// What the hook answers Claude Code for a call the guardrail passed; `None` says nothing.
@@ -1039,7 +1067,7 @@ async fn codex_pre_tool(instance: Instance, actor_override: Option<&str>) -> Res
         Err(error) => return Ok(cannot_check(&anyhow!(error).context("Codex hook input is not JSON"))),
     };
     match codex_payloads(&input, &session) {
-        Ok(payloads) => gate(instance, actor_override, input["tool_name"].as_str().unwrap_or("?"), payloads, Passed::Other, None).await,
+        Ok(payloads) => gate(instance, actor_override, input["tool_name"].as_str().unwrap_or("?"), payloads, Passed::Other, None, None).await,
         Err(error) => Ok(cannot_check(&error)),
     }
 }
@@ -1196,9 +1224,6 @@ fn resolve_existing(path: &Path) -> PathBuf {
     }
 }
 
-/// How much of a failed check's output the refusal shows: the end, where the failure is.
-const CHECK_TAIL_LINES: usize = 80;
-
 /// `guardrails.check_on_push` (check.rs): run the project's check in the pushing worktree and
 /// refuse the push when it fails. Its output is shown only on failure, so a passing push costs
 /// the agent one line. A push that changes nothing the check reads, or whose files already
@@ -1249,7 +1274,7 @@ async fn pre_push(instance: Instance, actor_override: Option<&str>) -> Result<u8
         eprintln!("relay: `{command}` passed in {seconds}s; pushing.");
         return Ok(0);
     }
-    print_tail(&ran.stdout);
+    print_failure(&ran);
     let status = ran.status.code().map_or_else(|| "killed by a signal".to_string(), |code| format!("exit {code}"));
     eprintln!(
         "relay: push refused: `{command}` failed ({status}, {seconds}s). Fix what it reports and push again; \
@@ -1259,16 +1284,13 @@ async fn pre_push(instance: Instance, actor_override: Option<&str>) -> Result<u8
     Ok(1)
 }
 
-/// The last [`CHECK_TAIL_LINES`] of a check's output, on stderr.
-fn print_tail(output: &[u8]) {
-    let output = String::from_utf8_lossy(output);
-    let lines: Vec<&str> = output.lines().collect();
-    let tail = &lines[lines.len().saturating_sub(CHECK_TAIL_LINES)..];
-    if tail.len() < lines.len() {
-        eprintln!("[… {} earlier lines]", lines.len() - tail.len());
-    }
-    for line in tail {
-        eprintln!("{line}");
+/// What a failed check said, on stderr: its errors, and where the whole of it is.
+fn print_failure(ran: &std::process::Output) {
+    let output = String::from_utf8_lossy(&ran.stdout);
+    match coding::failed(&output, ran.status.code().unwrap_or(-1)) {
+        Ok(told) => eprintln!("{told}"),
+        // Nowhere to keep it: all of it, here.
+        Err(error) => eprintln!("{output}\nrelay: {error:#}"),
     }
 }
 
@@ -1666,7 +1688,7 @@ mod tests {
             async move {
                 let engine = scripted(&path, vec![Ok(json!({"verdict": "allow", "asks": "risky"}))]).await;
                 let payloads = vec![json!({"session": "calm-otter", "kind": "exec", "command": "x"})];
-                run_gates(Client::connect(&path), Actor::Agent("calm-otter".into()), None, "Bash", payloads, Duration::from_secs(5), None, Passed::Other, Some(Some(why))).await.unwrap();
+                run_gates(Client::connect(&path), Actor::Agent("calm-otter".into()), None, "Bash", payloads, Duration::from_secs(5), None, Passed::Other, Some(Some(why)), None).await.unwrap();
                 engine.await.unwrap()[0].1["risky"].clone()
             }
         };
@@ -1740,7 +1762,7 @@ mod tests {
         });
         let started = std::time::Instant::now();
         let payloads = vec![json!({"session": "calm-otter", "kind": "exec", "command": "true"})];
-        let error = run_gates(Client::connect(&path), Actor::Agent("calm-otter".into()), None, "Bash", payloads, Duration::from_millis(300), None, Passed::Other, None)
+        let error = run_gates(Client::connect(&path), Actor::Agent("calm-otter".into()), None, "Bash", payloads, Duration::from_millis(300), None, Passed::Other, None, None)
             .await
             .unwrap_err();
         assert!(error.to_string().contains("did not answer"), "{error:#}");

@@ -1492,6 +1492,12 @@ fn go(args: &[&str], place: &Place<'_>, heres: &[PathBuf]) -> bool {
 fn relay(given: &[&Word], place: &Place<'_>, heres: &mut Vec<PathBuf>) -> bool {
     match given.first().map(|word| word.text.as_str()) {
         Some("q" | "cmd" | "ops" | "schema" | "ping") => true,
+        // Reads the project's own files, whatever it is asked, and follows no link out of them.
+        Some("where") => true,
+        // Only reads: `--ended`, which clears up after itself, is Relay's own to give.
+        Some("log") => given.len() == 2 && !given[1].text.starts_with('-') && place.within(heres, &given[1].text, given[1].quoted, false),
+        // Runs what `cargo test` would, or the check a push runs.
+        Some("test") => cargo(&["test"], place, heres),
         Some("turn") if !place.turn.get() && !place.sandboxed => match given.iter().position(|word| word.text == "--") {
             Some(at) if at + 1 < given.len() => {
                 place.turn.set(true);
@@ -1984,6 +1990,8 @@ mod tests {
         assert!(!is_plain(&root, &format!("echo {}", "x".repeat(9000))));
         assert!(!is_plain(&root, "$RELAY_BIN turn -- $RELAY_BIN turn -- cargo test"));
         assert!(is_plain(&root, "$RELAY_BIN turn -- cargo test"));
+        for line in ["relay where how long a chat is kept", "relay where --in src Engine::register", "relay test", "relay test --all", "relay log data/a.log"] { assert!(is_plain(&root, line), "{line}"); }
+        for line in ["relay log /etc/passwd", "relay log data/link/secret", "relay log --ended 0 data/a.log", "relay where x > /etc/hosts"] { assert!(!is_plain(&root, line), "{line}"); }
         // Judged in time linear in the word, whatever the answer.
         is_plain(&root, &format!("echo {}", "{".repeat(8000)));
         is_plain(&root, &format!("echo \"{}\"", "${".repeat(4000)));

@@ -19,7 +19,7 @@ use relay_chat::wire::Heard;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const SIDEBAR: f32 = 264.;
 const BAR: f32 = 40.;
@@ -30,6 +30,10 @@ const EVENTS: &[&str] = &["chat.*", "session.changed", "session.deleted", "proje
     "video.changed", "video.render.changed", "clips.changed", "thread.local", "money.changed", "gym.changed", "design.changed", "design.deleted", "provider.changed",
     // An agent's own questions to the person (`ask.question`, `ask.pick`, `ask.review`).
     "ask.changed"];
+/// Those of them the window itself shows nothing of: the panel, the chat, the Library, Notes and
+/// Settings hear them, and draw what they change.
+const OTHERS: &[&str] = &["file.changed", "git.changed", "worktree.changed", "notes.changed", "notes.deleted", "chat.plan.changed", "video.changed", "video.render.changed", "clips.changed",
+    "design.changed", "design.deleted", "money.changed", "gym.changed", "thread.local"];
 /// The least a chat and the panel beside it are each drawn in.
 const NARROWEST: f32 = 380.;
 
@@ -208,6 +212,8 @@ pub struct Shell {
     project_page: Option<Entity<crate::project::ProjectPage>>,
     /// Where a new chat works, as Settings has it: `new` (a worktree of its own) or `primary`.
     place: &'static str,
+    /// The folder whose remote was last asked for ahead of a new chat, and when.
+    fetched: Option<(i64, Instant)>,
     field: Entity<TextareaState>,
     /// Repositories in the person's workspaces that are no project yet, read when the folder
     /// list opens: the workspace's id, the path, the name.
@@ -263,6 +269,8 @@ pub struct Shell {
     error: Option<String>,
     /// One read of the lists is on its way.
     refreshing: Option<Task<()>>,
+    /// When the lists were last asked for.
+    refreshed: Option<std::time::Instant>,
     /// Something changed after that read began: the lists are read again when it is done.
     again: bool,
     /// A measuring run's frame times (`RELAY_DESKTOP_FRAMES`).
@@ -274,8 +282,10 @@ impl Shell {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let field = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 12).submit_on_enter(true).placeholder("Describe a task or ask a question"));
         let mut subs = vec![cx.subscribe_in(&field, window, |shell: &mut Shell, _, event: &InputEvent, window, cx| {
-            if let InputEvent::PressEnter { shift: false, .. } = event {
-                shell.start(window, cx);
+            match event {
+                InputEvent::PressEnter { shift: false, .. } => shell.start(window, cx),
+                InputEvent::Change => shell.head_start(cx),
+                _ => {}
             }
         }), cx.observe_window_activation(window, |shell, window, cx| {
             let front = window.is_window_active();
@@ -341,7 +351,7 @@ impl Shell {
         let mut shell = Shell {
             top: Part::of(cx, Shell::bar), left: Part::of(cx, |shell, _, cx| shell.side(cx)),
             link: None, down: None, old: false, projects: Vec::new(), nowhere: None, chats: Vec::new(), questions: Default::default(), page: Page::Home, pane: None, drafts: HashMap::new(), back: Vec::new(), forward: Vec::new(),
-            done: HashSet::new(), arrived: HashMap::new(), listed: false, meters: None, sidebar: true, panel: None, beside: None, drawing: false, tab: Key::Tab(Tab::Changes), showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), library: None, settings: None, project_page: None, place: "new", field, unlisted: Vec::new(), query, folder_query, me: (String::new(), None), held, waiting: false, project: None, model: None, locals: Vec::new(), local: None, effort: 0, new_settings: None, made: None, menu: None, selection_menu: None, closing: false, naming: None, groups: Vec::new(), folded_groups: HashSet::new(), naming_group: None, grouping: false, joining: None, said: None, starting: false, error: None, refreshing: None, again: false, meter: Meter::asked(), _subs: subs,
+            done: HashSet::new(), arrived: HashMap::new(), listed: false, meters: None, sidebar: true, panel: None, beside: None, drawing: false, tab: Key::Tab(Tab::Changes), showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), library: None, settings: None, project_page: None, place: "new", fetched: None, field, unlisted: Vec::new(), query, folder_query, me: (String::new(), None), held, waiting: false, project: None, model: None, locals: Vec::new(), local: None, effort: 0, new_settings: None, made: None, menu: None, selection_menu: None, closing: false, naming: None, groups: Vec::new(), folded_groups: HashSet::new(), naming_group: None, grouping: false, joining: None, said: None, starting: false, error: None, refreshing: None, refreshed: None, again: false, meter: Meter::asked(), _subs: subs,
         };
         // Activation is told only when it changes: a window that opens behind another (another
         // workspace, focus kept by what was in front) starts as it is.
@@ -437,7 +447,10 @@ impl Shell {
                     continue;
                 }
             };
-            mine = true;
+            // What only a part of the window shows is that part's to draw: an agent saving files or
+            // drawing told of a hundred changes a minute, and each drew the whole window again.
+            mine |= !OTHERS.contains(&ev.as_str());
+            crate::times::say(|| format!("told {ev}"));
             if matches!(ev.as_str(), "chat.changed" | "session.changed" | "file.changed" | "git.changed" | "worktree.changed" | "design.changed" | "design.deleted" | "plugin.changed")
                 && let Some(panel) = &self.panel
             {
@@ -521,7 +534,7 @@ impl Shell {
                     }
                 }
                 "file.changed" | "git.changed" | "worktree.changed" => {}
-                "video.changed" | "video.render.changed" | "clips.changed" => {}
+                "video.changed" | "video.render.changed" | "clips.changed" | "design.changed" | "design.deleted" => {}
                 // Notes hears these itself (`notes::Apart::heard`, above).
                 "notes.changed" | "notes.deleted" | "chat.plan.changed" => {}
                 "gaming.changed" => {
@@ -697,9 +710,13 @@ impl Shell {
             self.again = true;
             return;
         }
+        // The first change is read at once; what comes on its heels waits a moment, so that a
+        // run of them is read once more.
+        let soon = self.refreshed.replace(std::time::Instant::now()).is_some_and(|last| last.elapsed() < Duration::from_millis(500));
         self.refreshing = Some(cx.spawn(async move |this, cx| {
-            // A moment, so a run of changes is read once.
-            cx.background_executor().timer(Duration::from_millis(150)).await;
+            if soon {
+                cx.background_executor().timer(Duration::from_millis(150)).await;
+            }
             // What asked until now is in what is read now.
             if this.update(cx, |shell, _| shell.again = false).is_err() {
                 return;
@@ -1063,6 +1080,22 @@ impl Shell {
                 cx.notify();
             }).ok();
         }).detach();
+    }
+
+    /// Has the picked folder's remote read as a new chat's first words are typed: its checkout
+    /// starts from the newest commits there, and the network is most of what it would wait for.
+    fn head_start(&mut self, cx: &mut Context<Self>) {
+        const AGAIN: Duration = Duration::from_secs(25);
+        let (Some(link), project) = (self.link.clone(), self.picked()) else { return };
+        if self.place != "new" || project == NOWHERE || self.field.read(cx).value().trim().is_empty() {
+            return;
+        }
+        if self.fetched.is_some_and(|(of, at)| of == project && at.elapsed() < AGAIN) {
+            return;
+        }
+        self.fetched = Some((project, Instant::now()));
+        // Refused (no remote, no network), the chat says so when it is started, as it would have.
+        cx.background_executor().spawn(async move { link.call("git.fetch", json!({"project_id": project})).ok() }).detach();
     }
 
     /// Starts a chat with the field's words: a session in the folder picked, then its first message.
@@ -2224,6 +2257,7 @@ impl Meter {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::times::frame("main", cx);
         // The chat in view was closed (`refresh`): it is left here, where the window is.
         if self.pane.is_some() && !matches!(self.page, Page::Chat(_)) {
             self.leave(window, cx);
@@ -2313,7 +2347,7 @@ impl Render for Shell {
         // frame; the frame keeps every pointer move to itself, so a drag over text selected nothing.
         // A second layer inside it is the same selection, and it hears the moves.
         frame().child(gpui_base::TextSelectionLayer).child(
-            div().size_full().flex().flex_col().bg(rgb(GROUND)).text_color(rgb(INK)).font_family(SANS).text_size(px(13.))
+            crate::times::presses(div()).size_full().flex().flex_col().bg(rgb(GROUND)).text_color(rgb(INK)).font_family(SANS).text_size(px(13.))
                 // Ctrl K finds a chat, wherever the keyboard is but the terminal, which keeps it
                 // (readline cuts to the line's end with it) and stops it on its way here.
                 .on_key_down(cx.listener(|shell, event: &gpui::KeyDownEvent, window, cx| {

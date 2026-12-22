@@ -204,7 +204,7 @@ async fn checked(instance: Instance, actor_override: Option<&str>, here: &Path, 
         relay_core::check::remember_pass(here, refs, &command, changed);
         return Ok(None);
     }
-    print_tail(&ran.stdout);
+    print_failure(&ran);
     eprintln!("relay submit: `{command}` failed; nothing was pushed.");
     Ok(Some(1))
 }

@@ -15,7 +15,8 @@
 //! changed in N places and 300 small ones, to time the Changes tab; `--files M` adds a commit made in the chat with
 //! more, M in all, as a game's branch: one in five a texture or a font. `--prs` adds a chat and gives each a pull request in
 //! another state (open, conflicts, merged, closed, its branch deleted), GitHub stood in for; the merged one's folder keeps two files
-//! of its own and a `.env`, so its mark says what is left. `--phone` mirrors the phones adb lists, for the
+//! of its own and a `.env`, so its mark says what is left. `--repo PATH` makes the first project a copy of that repository, with no remote, to
+//! time what grows with a folder's size (Files, Changes, a new chat's checkout). `--phone` mirrors the phones adb lists, for the
 //! window's Phone tab (a test engine otherwise starts no mirror). It serves until it is ended; its folders go when it starts next.
 use relay_bus::envelope::Request;
 use relay_bus::Actor;
@@ -70,8 +71,17 @@ fn drive(args: &[String]) {
     let root = std::fs::canonicalize(root).unwrap();
     for name in ["relay", "avex"] {
         let repo = root.join("ws").join(name);
-        std::fs::create_dir_all(&repo).unwrap();
-        git(&repo, &["init", "-q", "-b", "main"]);
+        // `--repo`: the first project is a copy of a real repository, with the seed's files over its own.
+        let real = args.iter().position(|a| a == "--repo").and_then(|at| args.get(at + 1)).filter(|_| name == "relay");
+        if let Some(real) = real {
+            std::fs::create_dir_all(root.join("ws")).unwrap();
+            git(&root, &["clone", "-q", real, "ws/relay"]);
+            git(&repo, &["checkout", "-q", "-B", "main"]);
+            git(&repo, &["remote", "remove", "origin"]);
+        } else {
+            std::fs::create_dir_all(&repo).unwrap();
+            git(&repo, &["init", "-q", "-b", "main"]);
+        }
         for (path, text) in SEED {
             write(&repo, path, text);
         }

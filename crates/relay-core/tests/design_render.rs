@@ -402,6 +402,40 @@ async fn the_engine_draws_when_no_app_offers() {
     assert!(own(json!({})).await["png"]["path"].is_string());
 }
 
+/// A design's small picture is its first artboard, drawn once and kept: the same file until the
+/// design changes, and another after. The person's window alone asks for it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_thumb_is_drawn_once_for_each_rev() {
+    let fx = fixture().await;
+    let thumb = |payload: Value| {
+        let mut ask = json!({"design_id": fx.design, "w": 160, "h": 100});
+        ask.as_object_mut().unwrap().extend(payload.as_object().unwrap().clone());
+        ok(&fx.engine, "design.thumb", ask)
+    };
+    let first = thumb(json!({}));
+    // The card, 320 by 200, fitted into what was asked for.
+    assert_eq!((first["png"]["w"].as_u64(), first["png"]["h"].as_u64()), (Some(160), Some(100)), "{first}");
+    let path = PathBuf::from(first["png"]["path"].as_str().unwrap());
+    let written = std::fs::metadata(&path).unwrap().modified().unwrap();
+    assert_eq!(thumb(json!({})), first);
+    assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), written, "it was drawn again");
+    // A layer of another page is its own picture, beside it.
+    let pay = thumb(json!({"node": "pay"}));
+    assert_ne!(pay["png"]["path"], first["png"]["path"]);
+    assert!(path.exists());
+
+    ok(&fx.engine, "design.apply", json!({"design_id": fx.design, "ops": [{"op": "update", "id": "card", "set": {"fill": "#ff0000"}}]}));
+    let changed = thumb(json!({}));
+    assert!(changed["rev"].as_i64() > first["rev"].as_i64() && changed["png"]["path"] != first["png"]["path"], "{changed}");
+    assert!(!path.exists(), "the picture of the rev before went");
+
+    let asked = |payload| fx.engine.dispatch(Request::new(Actor::User, "design.thumb", payload), relay_core::engine::Door::InProcess);
+    assert_eq!(code_of(&asked(json!({"design_id": fx.design, "w": 4, "h": 100}))), "design.render.args");
+    assert_eq!(code_of(&asked(json!({"design_id": 999, "w": 160, "h": 100}))), "design.not_found");
+    let agent = fx.engine.dispatch(fx.agent.request("design.thumb", json!({"design_id": fx.design, "w": 160, "h": 100})), relay_core::engine::Door::InProcess);
+    assert!(agent.error.is_some(), "an agent has design.render");
+}
+
 /// 5. A renderer that closes cleanly takes its lease with it at once: the next render is
 /// `no_renderer`, not sent to it. One that closes mid-render ends that render.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
