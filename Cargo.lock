@@ -1173,6 +1173,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gimli"
+version = "0.33.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0bf7f043f89559805f8c7cacc432749b2fa0d0a0a9ee46ce47164ed5ba7f126c"
+dependencies = [
+ "stable_deref_trait",
+]
+
+[[package]]
 name = "gio"
 version = "0.22.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3522,6 +3531,7 @@ dependencies = [
  "jiff",
  "regex",
  "relay-bus",
+ "relay-coding",
  "relay-core",
  "relay-money",
  "relay-remote",
@@ -3545,6 +3555,18 @@ dependencies = [
  "serde_json",
  "similar",
  "unicode-normalization",
+]
+
+[[package]]
+name = "relay-coding"
+version = "4.0.0-dev"
+dependencies = [
+ "gimli",
+ "libc",
+ "memchr",
+ "serde_json",
+ "similar",
+ "tempfile",
 ]
 
 [[package]]
