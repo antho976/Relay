@@ -4,6 +4,8 @@
 //! shown as it is, and what was drawn is made again, never over an edit somebody made in Unreal.
 
 use super::*;
+#[path = "unreal_ui.rs"]
+mod ui;
 use relay_bus::design::{model::Model, Styles};
 use relay_bus::ops::design::GetOut;
 
@@ -142,13 +144,20 @@ fn make(project: &Project, link: &str, args: &Value) -> Result<Value> {
     let got: GetOut = serde_json::from_value(got).context("reading the design")?;
     let found = got.nodes.iter().find(|found| found.id == node).ok_or_else(|| anyhow!("design {design} has no layer {node:?}"))?;
     let said = found.name.clone().unwrap_or_else(|| node.to_string());
+    let key = format!("{design}/{node}");
+    let mut known: Value = std::fs::read(places(project)).ok().and_then(|text| serde_json::from_slice(&text).ok()).filter(Value::is_object).unwrap_or_else(|| json!({}));
+    if found.kind == relay_bus::design::NodeKind::Frame && found.model.is_none() {
+        let mut place = known[&key].take();
+        let told = ui::make(project, &format!("relay:design/{design}/{node}"), design, node, args, &mut place)?;
+        known[&key] = place;
+        std::fs::write(places(project), serde_json::to_vec_pretty(&known)?)?;
+        return Ok(told);
+    }
     // The colours it names are the design's.
-    let drawn = Styles { colors: got.colors, styles: got.styles }.resolve(found).model.ok_or_else(|| anyhow!("{said:?} is not a 3D model; a <model> is"))?;
+    let drawn = Styles { colors: got.colors, styles: got.styles }.resolve(found).model.ok_or_else(|| anyhow!("{said:?} is neither a 3D model nor a frame: a <model> becomes a mesh, a <frame> a widget"))?;
     let drawn: &Model = &drawn;
     anyhow::ensure!(drawn.src.is_none(), "{said:?} shows a file, which was made elsewhere: put it in the game from there (blender_to_unreal, or it is the game's own)");
 
-    let key = format!("{design}/{node}");
-    let mut known: Value = std::fs::read(places(project)).ok().and_then(|text| serde_json::from_slice(&text).ok()).filter(Value::is_object).unwrap_or_else(|| json!({}));
     let last = |field: &str| args[field].as_str().map(String::from).or_else(|| known[&key][field].as_str().map(String::from));
     let into = last("into").ok_or_else(|| anyhow!("into is needed the first time: the folder in the game, such as /Game/Props"))?;
     let name = last("name").unwrap_or_else(|| asset_name(&said));

@@ -297,16 +297,17 @@ fn tools() -> Vec<Value> {
                 "console":{"type":"array","items":{"type":"string"}}
             }), &[], false),
         tool("ue_model",
-            "One model in both places, the game and Relay's Design tab, where the person turns it and plays its clips. asset shows a mesh of the game there, with its materials and clips; design makes one drawn there (<model>, design.draw) as a static mesh of the game. Again after a change: the same card and the same asset get it. Answers the link for your reply.",
+            "One model in both places, the game and Relay's Design tab, where the person turns it and plays its clips. asset shows a mesh of the game there, with its materials and clips; design makes one drawn there a static mesh of the game, or a screen drawn there (a frame) a Widget Blueprint with its layout, buttons and fonts. Again after a change: the same card and the same asset get it. Answers the link for your reply.",
             json!({
                 "asset":{"type":"string","description":"Static mesh, skeletal mesh or animation, /Game/Enemies/SKM_Crab"},
                 "clips":{"type":"array","items":{"type":"string"},"description":"Animations to take along; default its skeleton's, the 12 nearest. [] for none"},
                 "clip":{"type":"string","description":"The one it is first seen in; default its idle"},
-                "design":{"type":"string","description":"Instead of asset: the model's link, relay:design/12/stool"},
-                "into":{"type":"string","description":"design: the folder, /Game/Props. Needed the first time"},
-                "name":{"type":"string","description":"design: the asset's name, default SM_ and the model's"},
+                "design":{"type":"string","description":"Instead of asset: the link of a <model> or a <frame>, relay:design/12/stool"},
+                "into":{"type":"string","description":"design: the folder, /Game/Props or /Game/UI. Needed the first time"},
+                "name":{"type":"string","description":"design: the asset's name, default SM_ or WBP_ and its own"},
+                "parent":{"type":"string","description":"design of a screen: its C++ class, /Script/MyGame.MenuWidget"},
                 "unit":{"type":"string","enum":["cm","m"],"description":"design: what one unit of the drawing is, default cm"},
-                "replace":{"type":"boolean","description":"design: take the place of a mesh that was edited in Unreal or is not from here. Only when the person said so"}
+                "replace":{"type":"boolean","description":"design: take the place of an asset that was edited in Unreal or is not from here. Only when the person said so"}
             }), &[], false),
         tool("ue_run_tests",
             "Run automation tests: pass or fail of each, with its messages. In a second engine without a window, or in_editor in the open one.",
@@ -3299,6 +3300,12 @@ mod tests {
     #[test]
     fn a_drawn_models_next_version_keeps_what_was_changed_in_unreal() {
         python_holds("run_model.py");
+    }
+
+    /// The same for a screen's widget, and the game's fonts and pictures for it.
+    #[test]
+    fn a_drawn_screen_takes_no_widget_of_somebodys_own() {
+        python_holds("run_ui.py");
     }
 
     /// Calling the engine's toolsets, and the playtest that presses keys and judges the game.

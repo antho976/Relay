@@ -104,10 +104,19 @@ pub fn picture(shot: &Shot, (w, h): (u32, u32)) -> Result<Drawn, String> {
     if !base.is_finite() {
         return Err("the area to draw is not a number".into());
     }
-    let mut painter = Painter { shot, pix: pixmap, placeholders: 0 };
+    let mut painter = Painter { shot, pix: pixmap, placeholders: 0, alone: false };
     for child in shot.scene.children(shot.page) {
         painter.node(child, 1., base, None);
     }
+    Ok(Drawn { pixmap: painter.pix, placeholders: painter.placeholders })
+}
+
+/// One layer of `shot`'s page on nothing, `alone` without what is inside it.
+pub fn layer(shot: &Shot, id: &str, alone: bool, (w, h): (u32, u32)) -> Result<Drawn, String> {
+    let pixmap = Pixmap::new(w.max(1), h.max(1)).ok_or("the picture has no size")?;
+    let s = shot.scale as f32;
+    let mut painter = Painter { shot, pix: pixmap, placeholders: 0, alone };
+    painter.node(id, 1., Transform::from_row(s, 0., 0., s, -shot.area.x as f32 * s, -shot.area.y as f32 * s), None);
     Ok(Drawn { pixmap: painter.pix, placeholders: painter.placeholders })
 }
 
@@ -254,6 +263,8 @@ struct Painter<'a> {
     shot: &'a Shot<'a>,
     pix: Pixmap,
     placeholders: usize,
+    /// Only the first layer's own paint.
+    alone: bool,
 }
 
 impl Painter<'_> {
@@ -375,6 +386,7 @@ impl Painter<'_> {
     }
 
     fn children(&mut self, id: &str, alpha: f32, t: Transform, clip: Option<&Mask>) {
+        if self.alone { return; }
         for child in self.shot.scene.children(id) {
             self.node(child, alpha, t, clip);
         }
