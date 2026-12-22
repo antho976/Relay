@@ -69,6 +69,7 @@ debug = "line-tables-only"
 | A v5 chat opened | click → its last rows (`chat.get` with `bytes`, read into rows) | ≤ 1 frame | 0.34 ms for a chat of 1,000 turns (was 29.6; `V5-SPEED-2026-12-17.md`) |
 | A piece of an answer in a v5 chat | `chat.event` → rows | does not grow with the chat | 1.3 µs at 40 turns, 1.2 µs at 1,000 (was 129 and 2,992) |
 | A v5 chat's Changes tab opened | click → its list drawn | ≤ 100 ms | 20 ms for a branch of 2,004 files, textures among them; the first in the engine's life 165 ms (was 400; `V5-CHANGES-2026-12-17.md`) |
+| An everyday action in v5 (a chat, its panel, a file, a folder, the Library, a note, Settings) | press → the picture that answers it | ≤ 100 ms, and what was seen before at once | 10 to 90 ms on a machine with no graphics card, a new Notes window 259; the slowest was the Library, 767 (`V5-ACTIONS-2026-12-21.md`) |
 | Any page open (Board, Code, Notes, Money, Threads, Devices) | click → content painted | ≤ 100 ms | not measured end to end yet |
 | Session list refresh after `session.changed` | event → sidebar repainted | ≤ 1 frame | `session.list` 13.7 µs; the GTK rebuild is unmeasured |
 | Board load | open board → cards painted | ≤ 100 ms at 400 tasks | cold 101 ms at 400 tasks, 83 ms at 2 000 (was 190 and 423; `V5-SPEED-2026-12-17.md`); reopen 2–6 ms |
@@ -132,7 +133,8 @@ pays for; without it they stop at a tree of values. Say which a number is.
 **The v5 window** — `apps/relay-desktop/scripts/bars.py` for its bars. For the cost of one thing the
 window does, count its instructions (`perf stat -e instructions:u -p <pid>`) over the same scripted
 scenario on two builds in the hidden stage, and ask who wants each frame before making a frame cheaper:
-most of what was won there was frames nobody needed (`V5-SPEED-2026-12-17.md`).
+most of what was won there was frames nobody needed (`V5-SPEED-2026-12-17.md`). What each everyday action
+takes: `scripts/actions.py` on the stage (`V5-ACTIONS-2026-12-21.md`).
 
 **Native client** — builds on a developer machine with GTK 4.22 (not on CI or the usual agent
 image; say so when you could not build). **Open windows only inside a private virtual compositor,

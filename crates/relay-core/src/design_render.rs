@@ -81,6 +81,9 @@ pub(crate) type Reply = Result<RenderOut, BusError>;
 #[derive(Default)]
 pub(crate) struct Renders {
     inner: Mutex<Inner>,
+    /// Told when a design was drawn outside the queue (`design.thumb`): what the renderer keeps
+    /// then is let go in time, as after a render ([`draw_here`]).
+    pub(crate) drew: Arc<tokio::sync::Notify>,
 }
 
 #[derive(Default)]
@@ -303,20 +306,20 @@ const OWN_KEEP: Duration = Duration::from_secs(30);
 pub fn draw_here(engine: &Arc<Engine>) {
     let (tx, mut rx) = mpsc::channel::<String>(MAX_WAITS);
     engine.renders.serve_own(tx.downgrade(), relay_draw::fonts::FAMILIES.iter().map(|family| family.to_string()).collect());
+    let drew = engine.renders.drew.clone();
     let engine = Arc::downgrade(engine);
     tokio::spawn(async move {
         // The offer lives as long as this sender does.
         let _offer = tx;
         loop {
-            let line = match relay_draw::holds() {
-                true => match tokio::time::timeout(OWN_KEEP, rx.recv()).await {
-                    Ok(line) => line,
-                    Err(_) => {
-                        let _ = tokio::task::spawn_blocking(let_go).await;
-                        continue;
-                    }
-                },
-                false => rx.recv().await,
+            let line = tokio::select! {
+                line = rx.recv() => line,
+                // A thumb was drawn: what it kept is waited for from now.
+                () = drew.notified() => continue,
+                () = tokio::time::sleep(OWN_KEEP), if relay_draw::holds() => {
+                    let _ = tokio::task::spawn_blocking(let_go).await;
+                    continue;
+                }
             };
             let Some(line) = line else { break };
             let Some(engine) = engine.upgrade() else { break };
@@ -649,7 +652,7 @@ fn write_png(dir: &Path, id: Uuid, bytes: &[u8]) -> Result<PathBuf, BusError> {
 
 /// The render folder, made 0700 when missing, and refused unless it is a directory only this
 /// user can reach: its pictures show the person's designs.
-fn private_dir(dir: &Path) -> Result<(), BusError> {
+pub(crate) fn private_dir(dir: &Path) -> Result<(), BusError> {
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)

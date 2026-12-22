@@ -7,7 +7,7 @@ use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// How long the watcher waits after the first event of a burst before it emits one
 /// `file.changed`. Tests derive their "nothing arrived" windows from it.
@@ -53,6 +53,8 @@ pub(crate) fn ensure_after_commit(
     project_id: relay_bus::types::Id,
 ) {
     let root = std::fs::canonicalize(&root).unwrap_or(root);
+    // Before the handler reads anything: what changes from here on, it may have missed.
+    let asked = SystemTime::now();
     ctx.after_commit(move |engine| {
         let key = root.display().to_string();
         if let Some(known) = engine.watchers.lock().unwrap().get_mut(&key) {
@@ -75,7 +77,7 @@ pub(crate) fn ensure_after_commit(
         let thread_engine = engine.clone();
         if std::thread::Builder::new()
             .name("watch-register".into())
-            .spawn(move || ensure(&thread_engine, &root, project_id))
+            .spawn(move || ensure_since(&thread_engine, &root, project_id, Some(asked)))
             .is_err()
         {
             engine.watcher_registrations.lock().unwrap().remove(&key);
@@ -84,6 +86,13 @@ pub(crate) fn ensure_after_commit(
 }
 
 pub fn ensure(engine: &Engine, root: &Path, project_id: relay_bus::types::Id) {
+    ensure_since(engine, root, project_id, None);
+}
+
+/// [`ensure`] for a worktree a handler began to read at `asked`: once it is watched, one
+/// `file.changed` says so only when something in it changed since then, which nobody heard.
+/// Said each time, it made every panel opened on a worktree read its changes twice.
+fn ensure_since(engine: &Engine, root: &Path, project_id: relay_bus::types::Id, asked: Option<SystemTime>) {
     let key = std::fs::canonicalize(root)
         .unwrap_or_else(|_| root.to_path_buf())
         .display()
@@ -113,6 +122,7 @@ pub fn ensure(engine: &Engine, root: &Path, project_id: relay_bus::types::Id) {
     let logs_path = git_dir.join("logs");
     let logs_head = logs_path.join("HEAD");
     let callback_logs = logs_path.clone();
+    let git_files = [index_path.clone(), head_path.clone(), logs_head.clone()];
     let watcher: notify::Result<RecommendedWatcher> =
         notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
             let Ok(event) = event else { return };
@@ -202,6 +212,7 @@ pub fn ensure(engine: &Engine, root: &Path, project_id: relay_bus::types::Id) {
     // Not `RecursiveMode::Recursive`: that walks every build tree and every session checkout
     // under `.relay/`, follows symlinks out of the worktree, and gives up — dropping what it
     // had registered — at the first directory the watch limit refuses (RA-129).
+    let mut missed = asked.is_none();
     let watcher = match watcher {
         Ok(mut watcher) => {
             let dirs = watch_dirs(&root, &root);
@@ -224,6 +235,7 @@ pub fn ensure(engine: &Engine, root: &Path, project_id: relay_bus::types::Id) {
             if dirs.len() >= MAX_DIRS {
                 tracing::warn!(root = %key, limit = MAX_DIRS, "worktree has more directories than are watched");
             }
+            missed = missed || dirs.len() >= MAX_DIRS || asked.is_some_and(|asked| touched_since(&root, &dirs, &git_files, asked));
             (added > 0).then_some(watcher)
         }
         Err(error) => {
@@ -248,12 +260,36 @@ pub fn ensure(engine: &Engine, root: &Path, project_id: relay_bus::types::Id) {
         }
     }
     engine.watcher_registrations.lock().unwrap().remove(&key);
-    if registered {
+    if registered && missed {
         engine.emit_system(
             "file.changed",
             json!({"project_id": project_id, "worktree": root.display().to_string()}),
         );
     }
+}
+
+/// Whether anything a watcher of `dirs` would have told of changed at `asked` or after: a file
+/// written, made or renamed there has a newer change time, and so has a folder one left. `git`:
+/// the files of the checkout's git dir that count.
+fn touched_since(root: &Path, dirs: &[PathBuf], git: &[PathBuf], asked: SystemTime) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    // The kernel stamps files with a clock some milliseconds behind.
+    let Some(from) = asked.checked_sub(Duration::from_millis(50)).and_then(|at| at.duration_since(SystemTime::UNIX_EPOCH).ok()) else { return true };
+    let from = (from.as_secs() as i64, i64::from(from.subsec_nanos()));
+    let fresh = |meta: &std::fs::Metadata| (meta.ctime(), meta.ctime_nsec()) >= from;
+    if git.iter().any(|path| std::fs::metadata(path).is_ok_and(|meta| fresh(&meta))) {
+        return true;
+    }
+    let dot_git = root.join(".git");
+    dirs.iter().any(|dir| {
+        // Git makes and removes its locks in its own folder, a status included.
+        let own = *dir != dot_git && std::fs::metadata(dir).map_or(true, |meta| fresh(&meta));
+        own || std::fs::read_dir(dir).map_or(true, |entries| {
+            entries.flatten().any(|entry| {
+                !entry.file_type().is_ok_and(|kind| kind.is_dir()) && !is_generated_path(root, &entry.path()) && entry.metadata().is_ok_and(|meta| fresh(&meta))
+            })
+        })
+    })
 }
 
 /// The directories under `from` that `root`'s watcher covers: no build output, none of Relay's
@@ -417,6 +453,32 @@ mod tests {
             assert!(dirs.contains(&root.join(wanted)), "{wanted} is not watched: {dirs:?}");
         }
         assert_eq!(dirs.len(), 7, "{dirs:?}");
+    }
+
+    /// A worktree a handler just read is watched without a word, unless it changed meanwhile.
+    #[tokio::test]
+    async fn a_worktree_read_a_moment_ago_is_told_of_only_when_it_changed_since() {
+        use std::time::{Duration, SystemTime};
+        let fixture = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(fixture.path()).unwrap().join("wt");
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("src/a.txt"), "a").unwrap();
+        let heard = |change: bool| {
+            let (root, engine) = (root.clone(), crate::Engine::new(crate::Instance::Test, crate::Store::open_memory().unwrap()));
+            async move {
+                tokio::time::sleep(Duration::from_millis(120)).await;
+                let (asked, mut events) = (SystemTime::now(), engine.subscribe());
+                if change {
+                    std::fs::write(root.join("src/a.txt"), "b").unwrap();
+                }
+                super::ensure_since(&engine, &root, 1, Some(asked));
+                let told = tokio::time::timeout(Duration::from_millis(400), events.recv()).await.is_ok();
+                assert!(engine.watchers.lock().unwrap().values().all(|known| known.watcher.is_some()), "it is watched either way");
+                told
+            }
+        };
+        assert!(!heard(false).await, "nothing changed since it was read");
+        assert!(heard(true).await, "a write before the watch began went unsaid");
     }
 
     /// A new directory is watched as it appears, and a deleted worktree lets its watcher go.
