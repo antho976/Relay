@@ -61,6 +61,7 @@ pub fn film(game: &Game, args: &Value) -> Result<Value> {
     let turn = crate::engine_turn::take("filming the game (no window)", size, wait)?;
     let started = std::time::Instant::now();
     let mut command = command(&binary, game.uproject, &ask, args, &out);
+    crate::unreal_process::find_libraries(&mut command, game.root);
     let limit = Duration::from_secs(args["timeout_s"].as_u64().unwrap_or(1800).clamp(30, 7200));
     let ended = relay_core::proc::output_of_tree(&mut command, limit).with_context(|| format!("starting {}", binary.display()))?;
     let note = turn.note.clone();

@@ -15,7 +15,7 @@ Elsewhere: GameMode, pawn, input, spawning in `unreal-gameplay-framework`. Expos
 
 ## The tools for this
 
-Load them with ToolSearch: `select:mcp__unreal__ue_api,mcp__unreal__ue_build,mcp__unreal__ue_log,mcp__unreal__ue_run_tests`.
+Load with ToolSearch: `select:mcp__unreal__ue_run_tests`.
 `ue_api`: what a C++ type or function takes, its include and module; `ue_build`: build; `files` compiles single files beside the editor; `ue_log`: each error once; `ue_run_tests`: automation tests; `ue_log crash`: the last crash.
 
 ## A change, step by step

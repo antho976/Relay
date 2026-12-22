@@ -725,7 +725,7 @@ fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 /// `cp -a --reflink=always`: shares every extent, or fails. Never a byte-for-byte copy.
-fn reflink_copy(from: &Path, to: &Path) -> Result<()> {
+pub fn reflink_copy(from: &Path, to: &Path) -> Result<()> {
     let mut command = Command::new("cp");
     command.args(["-a", "--reflink=always", "--no-target-directory"]).arg(from).arg(to);
     let out = crate::proc::output_with_timeout(&mut command, COPY_TIMEOUT)?

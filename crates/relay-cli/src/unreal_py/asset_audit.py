@@ -155,7 +155,7 @@ def source_file(package, relative):
 
 if "sources" in checks and not cancelled:
     # What the asset recorded of its source when it was imported is in the registry: nothing loads.
-    known = gone = stale = 0
+    known = gone = stale = older = untold = 0
     for d in assets:
         text = d.get_tag_value("AssetImportData")
         try:
@@ -167,21 +167,30 @@ if "sources" in checks and not cancelled:
             if path is None:
                 gone += 1
                 continue
+            # The same rules as unreal_sources.rs, which reads the files with no editor.
+            at, then = int(os.path.getmtime(path)), max(0, int(source.get("Timestamp") or 0))
+            digest = (source.get("FileMD5") or "").lower()
+            told = len(digest) == 32 and bool(digest.strip("0"))
+            if not then and not told:
+                untold += 1  # a font face keeps neither
+                continue
             known += 1
-            at, then = int(os.path.getmtime(path)), int(source.get("Timestamp") or 0)
             if at == then:
                 continue
-            digest = (source.get("FileMD5") or "").lower()
             # A checkout gives every file a new time, so the content decides where it is known.
-            if len(digest) == 32 and digest.strip("0"):
+            if told:
                 with open(path, "rb") as f:
                     changed = hashlib.md5(f.read()).hexdigest() != digest
             else:
-                changed = at > then
-            if changed:
+                changed = True
+            if changed and at > then:
                 stale += 1
                 finding("source", str(d.package_name), "%s changed after it was imported: the game still has the old one" % path, "import it again")
-    counts.update({"sources_compared": known, "sources_not_here": gone, "sources_changed": stale})
+            elif changed:
+                older += 1
+                finding("source", str(d.package_name), "%s is older than the file it was made from: importing it would put an old version back" % path,
+                        "leave the asset; get the newer source from the checkout that made it")
+    counts.update({"sources_compared": known, "sources_not_here": gone, "sources_changed": stale, "sources_older": older, "sources_untold": untold})
 
 emit({"path": root, "assets_by_class": summary, "counts": counts, "findings": findings,
       "passed": not findings and not cancelled, "cancelled": cancelled, "limit": limit})

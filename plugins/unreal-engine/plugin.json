@@ -20,7 +20,7 @@
   "mcp_servers": [
     {
       "name": "unreal",
-      "description": "Unreal Engine bridge. Offline: project facts, builds, the editor log, headless automation tests, crash reports. Live (an editor it starts itself, off-screen, one per checkout): Python editor scripting, Epic's 118 editor toolsets in one tool, asset search, level actors, console commands, screenshots, animation measurement and preview, playtests that press keys and check what happened, Blueprint reading, asset audits and references, Data Tables as CSV/JSON, CSV profiling, and models shown on (and taken from) the Design tab. Live tools refuse to act on an editor that has a different copy of the project open, and one agent drives the editor at a time.",
+      "description": "Project facts, builds, C++ lookup, the log and tests with no editor; the rest in this checkout's own off-screen editor, which one agent drives at a time.",
       "command": "relay",
       "args": [
         "unreal-mcp"

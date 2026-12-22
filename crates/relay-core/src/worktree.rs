@@ -12,7 +12,7 @@ use std::process::Command;
 /// (SPEC §8: "gradlew clean / target purge — the 73GB problem, closed").
 pub const BUILD_DIRS: &[&str] = &["target", "build", ".gradle", "app/build", "node_modules/.cache", "dist"];
 /// More [`BUILD_DIRS`] for a checkout with a `.uproject` at its root.
-pub const UNREAL_BUILD_DIRS: &[&str] = &["Binaries", "Intermediate", "DerivedDataCache"];
+pub const UNREAL_BUILD_DIRS: &[&str] = &["Binaries", "Intermediate", "DerivedDataCache", ".relay/unreal-build"];
 
 pub fn pool_dir(repo: &Path) -> PathBuf {
     repo.join(".relay").join("worktrees")
@@ -373,7 +373,17 @@ pub fn create_at(repo: &Path, path: &Path, branch: &str, start: &Start) -> Resul
         std::fs::create_dir_all(parent)?;
     }
     let path_s = path.display().to_string();
-    let args = match start {
+    let store = crate::lfs::store(repo);
+    // The files that stand unchanged in the project's folder are shared with it, not written again.
+    let shared = match path.parent().filter(|_| store.is_none()).map(|beside| crate::checkout_share::primary(repo, beside)) {
+        Some(Ok(primary)) => Some(primary),
+        Some(Err(error)) => {
+            tracing::debug!(checkout = %path.display(), %error, "git makes the checkout");
+            None
+        }
+        None => None,
+    };
+    let mut args = match start {
         Start::Existing => vec!["worktree", "add", &path_s, branch],
         Start::New(from) => {
             let mut args = vec!["worktree", "add", "-b", branch, &path_s];
@@ -384,11 +394,23 @@ pub fn create_at(repo: &Path, path: &Path, branch: &str, start: &Start) -> Resul
     let mut command = Command::new("git");
     // The files are written by several of git's processes, not one after another: 107 ms in place
     // of 315 for this repository's 4,400. A checkout of under a hundred files is made as before.
-    command.arg("-C").arg(repo).args(["-c", "checkout.workers=8"]).args(args).env("GIT_TERMINAL_PROMPT", "0");
+    // Its LFS files as pointers, which become the objects in the repository's store below.
+    let pointers = if store.is_some() { crate::lfs::POINTERS } else { &[] };
+    if shared.is_some() { args.insert(2, "--no-checkout"); }
+    command.arg("-C").arg(repo).args(["-c", "checkout.workers=8"]).args(pointers).args(args).env("GIT_TERMINAL_PROMPT", "0");
     let output = crate::proc::output_with_timeout(&mut command, std::time::Duration::from_secs(120))?
         .ok_or_else(|| anyhow!("Worktree creation timed out after 120 seconds; partial files are preserved at {}", path.display()))?;
     if !output.status.success() {
         return Err(anyhow!("Worktree creation failed at {}: {}", path.display(), String::from_utf8_lossy(&output.stderr).trim()));
+    }
+    match (&shared, store) {
+        (Some(primary), _) => {
+            let started = std::time::Instant::now();
+            let files = crate::checkout_share::fill(primary, path).map_err(|error| anyhow!("Worktree creation failed at {}: {error}", path.display()))?;
+            tracing::info!(checkout = %path.display(), files, ms = started.elapsed().as_millis() as u64, "shared with the project's folder");
+        }
+        (None, Some(store)) => crate::lfs::finish(repo, path, &store),
+        (None, None) => {}
     }
     settle_index(path);
     let all = list_with_dirty(repo, false)?;

@@ -106,6 +106,10 @@ pub fn clone(worktree: &Path, url: &str, name: &str, branch: Option<&str>) -> Re
         Ok(Some(output)) if !output.status.success() => return failed(String::from_utf8_lossy(&output.stderr).trim().to_string()),
         Ok(Some(_)) => {}
     }
+    // Its big files too; without git-lfs or its server the clone is still worth having.
+    if let Err(error) = crate::lfs::finish_clone(&scratch, CLONE_TIMEOUT) {
+        tracing::warn!(url, %error, "the linked repository's LFS files are placeholders");
+    }
     if destination.exists() {
         return failed(format!("{} already exists", destination.display()));
     }

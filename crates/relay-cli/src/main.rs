@@ -22,7 +22,10 @@ mod units;
 mod unreal;
 mod unreal_api;
 mod unreal_build;
+mod unreal_compile;
 mod unreal_process;
+mod unreal_seed;
+mod unreal_sources;
 mod unreal_film;
 mod engine_turn;
 mod blender;
@@ -118,6 +121,13 @@ enum Command {
     Mcp,
     /// The Unreal Engine plugin's MCP server (stdio): project, build, log and live-editor tools
     UnrealMcp,
+    /// Run an Unreal project's own build script in this worktree on what is compiled already: `relay unreal-view -- bash Tools/build.sh`
+    UnrealView {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
+        command: Vec<std::ffi::OsString>,
+    },
+    /// Which assets of the Unreal project are not what their source files make now. With files or folders: exit status 1 when importing them would read half a file or put an old version back
+    UnrealSources { files: Vec<std::path::PathBuf> },
     /// The Blender plugin's MCP server (stdio): background Blender on the checkout's .blend files
     BlenderMcp,
     /// The Art plugin's MCP server (stdio): relay-art's recipe build, check, query and export tools
@@ -407,6 +417,8 @@ async fn run(cli: Cli) -> Result<u8> {
             mcp::use_instance(instance);
             unreal::serve()
         }
+        Command::UnrealView { command } => unreal_seed::run(&command),
+        Command::UnrealSources { files } => unreal_sources::run(&files),
         Command::BlenderMcp => {
             mcp::use_instance(instance);
             blender::serve()
@@ -1347,6 +1359,8 @@ async fn run_check(instance: Instance, actor_override: Option<&str>, command: &s
     };
     let started = std::time::Instant::now();
     let mut check = relay_core::check::check_command_for(command, worktree, changed);
+    // An Unreal worktree's check builds where `ue_build` does, on what that compiled.
+    let _built = if unreal { unreal_seed::prepare(worktree, worktree, &mut check) } else { None };
     let ran = tokio::task::spawn_blocking(move || relay_core::proc::output_of_tree(&mut check, limit))
         .await
         .context("the check's thread")?

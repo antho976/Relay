@@ -51,6 +51,7 @@ const SERVER: crate::mcp::PluginServer = crate::mcp::PluginServer {
     name: "blender",
     title: "Blender (Relay plugin)",
     instructions: "Blender in background mode on .blend files in this checkout; no Blender window is needed. Start with blender_info (no file lists the art files). Look with blender_render, check rigs with blender_rig_check, measure animations with blender_anim_inspect, export with blender_export, and send to a running Unreal editor with blender_to_unreal. Load the blender-fundamentals skill first.",
+    at_hand: &[],
     tools,
     call,
 };

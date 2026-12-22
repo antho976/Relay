@@ -4,6 +4,8 @@ Each tool's own description says what it takes. This page is what they don't say
 
 **No setup.** `ue_editor launch` starts an editor without a window, on a port of this checkout's own, and switches on what the tools need for that run only; nothing in the project changes. 13 to 19 s for a small project [tested]. Two checkouts can each have an editor, if the memory allows it [tested].
 
+**A worktree starts built.** The first `ue_build`, `ue_film` or editor start there takes over the compiled code of the checkout most like it, so only the files that differ are compiled [judgement: not yet timed with the engine]. The project's own build script compiles everything again unless it runs as `relay unreal-view -- bash Tools/build.sh`.
+
 `offscreen: false` opens a window on the person's desktop. Only when they ask for it.
 
 **An editor the person opened by hand** needs Remote Control: `ue_editor check` says what is missing, and with `fix: true` writes it into the project (shared config: ask before you commit that). It listens on port 30010; `UE_REMOTE_CONTROL_URL` names another address.
@@ -16,18 +18,21 @@ Each tool's own description says what it takes. This page is what they don't say
 | Waiting for a turn on the machine | Another engine is running and both don't fit. It starts by itself |
 | Remote Python is disabled | Only in an editor opened by hand: `ue_editor check` |
 | No project here | `project-from-nothing.md` |
+| `assets_missing`: only Git LFS placeholders | The files never came: `git lfs install --local; git lfs pull` |
 | The C++ is not built in this checkout | `ue_build` once. Unreal doesn't start on modules it has no file for |
 | `code`: it ran without the newest C++ | What you just saw or tested was the old code. `ue_build`, then again |
 | The editor crashed, with `in your code` | That line is yours: fix it before you start again, or the same call crashes the next one. `ue_log` with `crash: 0` has the stack |
 | The editor has not answered within N s | It is still at it. Don't send it again: `ue_editor status` until it answers, then look at what was done |
 | The run was cut short in a test | That test crashed. Those before it count, those after it never ran |
 | `pawn`: none | The game runs with no body for the player: no PlayerStart, or something in its place. Nothing you press will do anything |
+| `assets_old` | The game shows these as they were before their source changed. Import them again, unless somebody else is at them |
+| `sources_old`, or `import_problems` with an old version | The source here is older than what the asset was made from. Don't import it: get the newer file from the checkout that made it |
 | Quit refused, a package can't be saved | Save it by name, or ask. `force: true` loses the work |
 
 ## Which tool
 - Several steps on assets that Epic has tools for: one `ue_toolset` list. Loops, conditions, anything odd: one `ue_python` script that prints a summary.
 - Before you write C++ against the engine: `ue_api` with the names. It reads the headers on disk and gives signature, include and module, with no editor. Faster and shorter than grep [tested].
-- While you write C++: `ue_build` with `files: ["Source/.../Door.cpp"]` compiles only those beside the open editor, in 7 to 8 s here. It doesn't link, so it proves nothing about the running game. Then `restart_editor: true` once [tested].
+- While you write C++: `ue_build` with `files: ["Source/.../Door.cpp"]` compiles only those beside the open editor. It doesn't link, so it proves nothing about the running game. Then `restart_editor: true` once [tested].
 - A failed build keeps the old editor and the old game running. Don't film or test it.
 - Does the level make sense: `ue_level_actors` with `check: true` finds floating, buried, doubled and empty actors, missing collision and a blocked PlayerStart [tested].
 - Does the game work: `ue_play` with `expect`. One call that presses, clicks, measures and judges, without pictures. Ask for a picture only where the look is the question.

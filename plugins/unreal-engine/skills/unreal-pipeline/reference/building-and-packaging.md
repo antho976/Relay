@@ -286,9 +286,10 @@ Plugins/MyTools/
 
 ## The C++ loop on Linux
 
-There is no Live Coding on Linux. `ue_build {"files": ["Source/MyGame/Door.cpp"]}` while you write (7 to
-8 s here), then `ue_build {"restart_editor": true}` once: it compiles with the editor still open, then
-saves, quits, links and relaunches. 28 s in all for a small project [tested].
+There is no Live Coding on Linux. `ue_build {"files": ["Source/MyGame/Door.cpp"]}` while you write: the
+compiler alone, with the arguments of the last build. Then `ue_build {"restart_editor": true}` once: it builds
+with the editor still open, then saves, quits and relaunches, and `timing` says what each took. Before it built
+in one go, that was 28 s in all for a small project [tested]; `Saved/Relay/loop.jsonl` keeps every turn.
 
 Two traps `ue_build` now guards against:
 - A leftover **CrashReportClient** makes UnrealBuildTool think an editor is running, so it builds
@@ -297,7 +298,8 @@ Two traps `ue_build` now guards against:
   code. `ue_build` stops this project's leftover crash reporters first (another project's may
   be a dialog still open, so those are listed in a warning and left running) and warns when
   the manifest names a numbered module. If it does: quit the editor, delete the numbered files, build again.
-- Building while the editor is open is refused unless `allow_editor_open` is set.
+- Building the editor's target while the editor is open is refused without `restart_editor`. A game or server
+  target builds beside it.
 
 `ue_build` finds the engine without `UE_ROOT`: from a running editor, the project's last log
 ("Base Directory"), a source tree around the project, `Install.ini` (by GUID or by version), and
