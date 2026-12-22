@@ -14,7 +14,7 @@ Where to go next: `unreal-cpp` (C++), `unreal-blueprints` (Blueprint and data as
 
 ## The tools for this
 
-Load them with ToolSearch: `select:mcp__unreal__ue_project_info,mcp__unreal__ue_editor,mcp__unreal__ue_build,mcp__unreal__ue_api,mcp__unreal__ue_log,mcp__unreal__ue_python,mcp__unreal__ue_toolset`.
+Load with ToolSearch: `select:mcp__unreal__ue_toolset`.
 `ue_project_info`: engine, modules, maps; `ue_editor launch`: an editor without a window; `ue_build`: build; `files` compiles single files beside the editor; `ue_api`: what a C++ type or function takes, its include and module; `ue_log`: each error once; `ue_python`: Python in the editor; `ue_toolset`: Epic's 2,348 editor tools.
 
 ## First moves in an unfamiliar project

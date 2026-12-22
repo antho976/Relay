@@ -198,6 +198,8 @@ pub(crate) struct PluginServer {
     pub name: &'static str,
     pub title: &'static str,
     pub instructions: &'static str,
+    /// Loaded with a chat, as [`at_hand`] says of Relay's own.
+    pub at_hand: &'static [&'static str],
     pub tools: fn() -> Vec<Value>,
     pub call: fn(&str, &Value) -> Result<Value>,
 }
@@ -213,7 +215,11 @@ pub(crate) fn plugin_reply(server: &PluginServer, message: &Value) -> Option<Val
             "instructions": server.instructions
         }),
         Some("ping") => json!({}),
-        Some("tools/list") => json!({"tools": (server.tools)()}),
+        Some("tools/list") => {
+            let mut tools = (server.tools)();
+            for tool in tools.iter_mut().filter(|tool| tool["name"].as_str().is_some_and(|name| server.at_hand.contains(&name))) { load_with_chat(tool); }
+            json!({"tools": tools})
+        }
         Some("tools/call") => {
             let Some(name) = message.pointer("/params/name").and_then(Value::as_str) else {
                 return Some(rpc_error(id, -32602, "Invalid params", Some(json!({"message":"tools/call requires params.name"}))));
@@ -740,10 +746,13 @@ fn at_hand(tools: &mut [Value]) {
     let own: Vec<Value> = crate::chat_tools::tools().iter().map(|tool| tool["name"].clone()).collect();
     for tool in tools {
         if own.contains(&tool["name"]) || tool["name"].as_str().is_some_and(|name| crate::chat_tools::AT_HAND.contains(&name)) {
-            tool["_meta"] = json!({"anthropic/alwaysLoad": true});
+            load_with_chat(tool);
         }
     }
 }
+
+/// Has the client give `tool` whole at the chat's start, where the rest are names to look up.
+fn load_with_chat(tool: &mut Value) { tool["_meta"] = json!({"anthropic/alwaysLoad": true}); }
 
 /// A session that receives zero tools currently fails in silence — the integration looks
 /// configured and simply is not there. Say so once, on the record.
@@ -1766,14 +1775,16 @@ mod tests {
                 None => anyhow::bail!("x is required"),
             }
         }
-        let server = PluginServer { name: "test", title: "Test", instructions: "Test.", tools, call };
+        let server = PluginServer { name: "test", title: "Test", instructions: "Test.", at_hand: &["echo"], tools, call };
         let reply = |message: Value| plugin_reply(&server, &message).unwrap();
         let init = reply(json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}));
         assert_eq!(init["result"]["protocolVersion"], "2025-11-25");
         assert_eq!(init["result"]["serverInfo"]["name"], "test");
         let old = reply(json!({"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2020-01-01"}}));
         assert_eq!(old["result"]["protocolVersion"], FALLBACK_PROTOCOL);
-        assert_eq!(reply(json!({"jsonrpc":"2.0","id":3,"method":"tools/list"}))["result"]["tools"][0]["name"], "echo");
+        let listed = reply(json!({"jsonrpc":"2.0","id":3,"method":"tools/list"}));
+        assert_eq!(listed["result"]["tools"][0]["name"], "echo");
+        assert_eq!(listed["result"]["tools"][0]["_meta"]["anthropic/alwaysLoad"], true);
         let ok = reply(json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"echo","arguments":{"x":"hi"}}}));
         assert_eq!(ok["result"]["structuredContent"], json!({"x":"hi"}));
         let failed = reply(json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"echo","arguments":{}}}));

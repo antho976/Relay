@@ -11,6 +11,7 @@ name = "relay"
 path = "src/main.rs"
 
 [dependencies]
+libc.workspace = true
 relay-bus.workspace = true
 relay-core.workspace = true
 relay-remote.workspace = true
@@ -29,6 +30,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 base64.workspace = true
 regex.workspace = true
+md-5.workspace = true
 serde.workspace = true
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 

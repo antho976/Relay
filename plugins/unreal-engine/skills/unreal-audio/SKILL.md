@@ -18,7 +18,7 @@ Related: `unreal-animation` (notifies), `unreal-gas` (Gameplay Cues), `unreal-mu
 
 ## The tools for this
 
-Load them with ToolSearch: `select:mcp__unreal__ue_film,mcp__unreal__ue_python,mcp__unreal__ue_toolset,mcp__unreal__ue_play`.
+Load with ToolSearch: `select:mcp__unreal__ue_film,mcp__unreal__ue_toolset,mcp__unreal__ue_play`.
 `ue_film`: a film with sound, every joint, freezes and jumps; `ue_python`: Python in the editor; `ue_toolset`: Epic's 2,348 editor tools; `ue_play`: play with keys, clicks and checks.
 
 ## Crash: sounds loaded by name

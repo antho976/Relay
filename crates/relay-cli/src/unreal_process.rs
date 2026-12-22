@@ -363,6 +363,7 @@ pub fn launch(engine: &Path, uproject: &Path, port: u16, extra: &[String], offsc
         bail!("port {port} is still held (a previous editor, or another program). Wait, or free it, before launching: the new editor could not start its Remote Control server");
     }
     let mut command = launch_command(&binary, uproject, extra);
+    if let Some(root) = uproject.parent() { find_libraries(&mut command, root); }
     if offscreen {
         no_window(&mut command);
         command.args(["-Unattended", "-NoSplash", "-NoSound"]);
@@ -375,6 +376,13 @@ pub fn launch(engine: &Path, uproject: &Path, port: u16, extra: &[String], offsc
         let _ = child.wait();
     });
     Ok(pid)
+}
+
+/// Unreal finds the engine's libraries that a worktree's own ones ask for (`unreal_seed.rs`).
+pub fn find_libraries(command: &mut std::process::Command, root: &Path) {
+    if let Some(path) = crate::unreal_seed::library_path(root, "Linux").filter(|_| cfg!(target_os = "linux")) {
+        command.env("LD_LIBRARY_PATH", path);
+    }
 }
 
 /// Draws everything and shows nothing: no window can open on the person's screen.

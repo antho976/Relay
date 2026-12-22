@@ -26,6 +26,8 @@ pub struct Built {
     pub pieces: Vec<(Arc<Built>, [f32; 3])>,
     /// How each cloth in it fell, with the part it is.
     pub cloth: Vec<(usize, crate::cloth::Said)>,
+    /// What its shape says that a picture would show (`check::looks`).
+    pub looks: Vec<crate::check::Look>,
 }
 
 impl Built {
@@ -55,6 +57,9 @@ const FILES_KEPT: usize = 16;
 const BODIES_KEPT: usize = 12;
 const CLIPS_KEPT: usize = 256;
 const TILES_KEPT: usize = 12;
+/// Pixels of painted assets built at once: three 2048 px pictures (textures.star: 0.9 GB one by
+/// one, 1.15 GB together).
+const PAINTED_AT_ONCE: u64 = 3 * 2048 * 2048;
 
 pub struct Engine {
     pub cache: Cache,
@@ -139,11 +144,22 @@ impl Engine {
         let eval_ms = t.elapsed().as_secs_f64() * 1e3;
         let wanted: Vec<&AssetRecipe> = recipe.assets.iter().filter(|a| a.done.is_some() && (only.is_empty() || only.iter().any(|o| *o == a.name || is_piece(o, &a.name)))).collect();
         let files = self.files(root, &recipe)?;
-        // A painted one takes every core and a lot of memory by itself: those go one by one.
+        // A painted one takes a lot of memory: as many go at once as fit in about three 2048 px
+        // pictures, so the cores one leaves idle (its layout, its writing) are some other's.
         let (painted, plain): (Vec<_>, Vec<_>) = wanted.iter().enumerate().partition(|(_, a)| a.texture.is_some());
         let mut made: Vec<(usize, Outcome)> = plain.into_par_iter().map(|(i, a)| self.asset(a, &files).map(|o| (i, o))).collect::<Result<_, _>>()?;
-        for (i, a) in painted {
-            made.push((i, self.asset(a, &files)?));
+        let px = |a: &AssetRecipe| a.texture.as_ref().map_or(0, |t| (t.size as u64).pow(2));
+        let mut left = &painted[..];
+        while !left.is_empty() {
+            let mut n = 1;
+            let mut sum = px(left[0].1);
+            while n < left.len() && sum + px(left[n].1) <= PAINTED_AT_ONCE {
+                sum += px(left[n].1);
+                n += 1;
+            }
+            let some: Vec<(usize, Outcome)> = left[..n].par_iter().map(|(i, a)| self.asset(a, &files).map(|o| (*i, o))).collect::<Result<_, _>>()?;
+            made.extend(some);
+            left = &left[n..];
         }
         made.sort_by_key(|m| m.0);
         let made: Vec<Outcome> = made.into_iter().map(|m| m.1).collect();
@@ -481,7 +497,7 @@ fn detailed(name: &str, parts: &[Arc<Mesh>], mats: &[String], t: &crate::tex::Te
         let s = slot_of(&mats, p)[0];
         all.push(Arc::new(part_mesh(p, name, all.len() as u32, s, s, files).map_err(|message| RecipeError { at: p.span.clone(), message, fix: None })?));
     }
-    let done = Done { collide: Collide::Mesh, ao: 0., sharp, lods: Vec::new(), shatter: None };
+    let done = Done { collide: Collide::No, ao: 0., sharp, lods: Vec::new(), shatter: None };
     Ok((finish(name, Assembled { mesh: join(&all), mats: mats.clone() }, &done, &[]).mesh, mats))
 }
 
@@ -507,7 +523,8 @@ fn keep<T>(in_: &Mutex<Vec<(Key, Arc<T>)>>, key: Key, v: Arc<T>, most: usize) {
 fn whole(key: Key, finished: Finished) -> Built {
     let glb = crate::gltf::write_glb(&finished);
     let report = finished.mesh.weld(1e-6).report();
-    Built { key, finished, glb, report, lods: Vec::new(), pieces: Vec::new(), cloth: Vec::new() }
+    let looks = crate::check::looks(&finished.mesh);
+    Built { key, finished, glb, report, lods: Vec::new(), pieces: Vec::new(), cloth: Vec::new(), looks }
 }
 
 /// Whether `name` is a piece of `of`: `SM_Jug_S03` of `SM_Jug`.

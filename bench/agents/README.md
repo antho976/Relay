@@ -34,7 +34,7 @@ module (or test file) in place of the agent's and runs it, so the prompt names t
 test calls. `fix-big-blob` builds the engine and is marked `slow`.
 
 Not in it yet, with why, under `not_yet` in `tasks.json`: design jobs, money and training
-questions, Unreal.
+questions. Unreal has a set of its own, `bench/unreal`.
 
 ## A check is proven before it is used
 
