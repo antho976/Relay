@@ -423,6 +423,9 @@ f.add(garment or hair or strap, mat, at, bone, swing=True)   swings in every cli
   skirt dress coat and long hems from the hips down; cloth.rect(..., pin="top") as a cape; a solid from its bone out.
   swing=0..2: how freely   bones=N: at most (usual 32)   Build line `swing`: bones, off_mm (skin from cloth: mean, worst), loop_mm.
   What swings lies on what swung before it: add the inner one first (a skirt, then the coat over it).
+  A clip that kneels, sits or stands among scene() things lays it over the knees and on the floor (up to 60 bones, on_limbs_mm:
+  how near where a limb would show), and clothes that a deep pose still comes through get shapes of their own, fold_01 ..,
+  morph targets that the clip plays by itself: leave them to it.
 The build line's `cloth` says stretch %, inside_mm, crossings and settled. It falls once; other changes reuse it."#;
 
 pub fn topic(name: &str) -> Option<&'static str> {

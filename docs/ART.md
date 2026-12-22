@@ -210,7 +210,7 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   the shortest through those a body passes: to its back by way of a seat on the floor, to its front by knees and hands. Time goes
   with the root of size: a 5.2 m giant takes 1.8 times as long as a person.
 - **What stands round it** (`rig/stage.rs`, `scene()`): solids or files in the figure's space, for `touch()`, `go("sit")`, `reach()`
-  (a hand goes over an edge, not through it), the checks and `art_film`. No file has them.
+  (a hand goes over an edge, not through it), cloth that swings, the checks and `art_film`. No file has them.
 - **Another body's clip** (`use`) pairs bones by plain name (Unreal, Mixamo, Blender and plain ones;
   `map=` for the rest), tells left from right by where they are when a file names them the wrong way
   round, turns each bone as the other's turned, scales its way over the ground by leg length, and
@@ -240,7 +240,7 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   round a curve. With `travel=True` and `root_motion()` the root bone goes over the ground, and with
   `path=`, `turn=` or `root_motion(turn=True)` it turns with the body.
 
-Not built: corrective shapes (a muscle that bulges).
+Not built: a muscle that bulges as it bends.
 
 ## Textures
 
@@ -479,9 +479,18 @@ f.add(solid.tube(ponytail, .03), "Hair", at="head+0,.08,.12", swing=True)      #
   anything else from its bone out. Air goes by at the clip's own speed. A loop is run round until its end is
   where it began, and what is left over is spread along it.
 - **Played by bones.** Bones in chains (`skirt_01_01`, `skirt_01_02`, ..) are put in, placed and weighted so
-  that skin on them goes where the cloth went: more of them until it is within 3 mm on average, or there are 32. They
+  that skin on them goes where the cloth went: more of them until it is within 3 mm on average, or there are 32 (60 below). They
   are keyed in each clip as any bone is, so an engine needs nothing else.
-- **Numbers.** `swing` in the build line: `bones`, `off_mm` (mean and worst), `swings_mm`, `loop_mm`, `ms`.
+- **Down on its knees.** A clip whose hips go down by a quarter of its legs, that sits, or that has a `scene()`, is worked out with
+  more care: the cloth lies on the floor and on what stands there, is met between its points too, keeps to the side of a limb it was on, is
+  held fast where a knee has it against the floor, and what is brought out of a limb is put there, not thrown. The fit counts
+  a point on a limb eight times one in the air, on up to 60 bones. A body more than a third larger than a person is made and moved at
+  a person's size with its own gravity, or points 3 cm apart and limits in millimetres would be a doll's for it. Other clips
+  keep the bytes they had.
+- **What still comes through** in such a clip, of any garment, is pushed out by shapes (`rig/mend.rs`): morph targets `fold_01` ..,
+  12 at most, each some hundred points, with an amount a frame in the clip. An engine that leaves morph targets out shows what the
+  bones alone do. A clip added in the engine has none of them.
+- **Numbers.** `swing` in the build line: `bones`, `off_mm` (mean and worst), `on_limbs_mm` (the same where it lies on a limb), `swings_mm`, `loop_mm`, `ms`.
 - **For a game that would rather move it itself** the manifest lists `swing` for each figure: the chains, the bone each hangs
   from and its `radius`, and `body`: capsules for the trunk and legs, in metres at rest. Any
   spring-bone or cloth-bone solver takes these; the clips' own keys on those bones are then not played.

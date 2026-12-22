@@ -20,6 +20,7 @@ pub mod grow;
 pub mod helpers;
 pub mod human;
 pub mod make;
+pub mod mend;
 pub mod math;
 pub mod moved;
 pub mod parts;

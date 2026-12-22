@@ -32,6 +32,8 @@ const HOLD: f64 = 3e-3;
 const PUSHES: usize = 4;
 /// Most bones for one garment unless the recipe says.
 const BONES: usize = 32;
+/// The same for one that folds over knees and lies on the floor.
+const DEEP_BONES: usize = 60;
 /// How far under the hips a garment that swings hangs by the waist as much as it ever does, and how
 /// much that is: the rest by its own weights, so a coat's front still goes some way with the thigh.
 const WAIST: f32 = 0.15;
@@ -39,6 +41,13 @@ const BY_WAIST: f32 = 0.6;
 /// How far out from a sheet that swings what swings over it is kept, past its thickness: the folds
 /// finer than the sheet's points stand off it by about this.
 const LIFT: f32 = 0.01;
+
+/// How many times larger than a person a body is that is so by much: its cloth is then made and moved
+/// as a person's is, at that share of the size. 1 for all others.
+pub(super) fn big(f: &Figure) -> f32 {
+    let k = super::motion::scale_of(&globals(&f.joints, &f.rest()));
+    if k > 1.35 { k } else { 1. }
+}
 
 /// Something on a body that swings, before it does: kept with the body, for each clip to move.
 #[derive(Debug, Clone)]
@@ -91,6 +100,9 @@ pub struct Said {
     pub bones: usize,
     /// How far the skin on the bones is from where the cloth went, in millimetres: on average, and at most.
     pub off_mm: [f32; 2],
+    /// The same where it lies on a limb, in clips that take the body down: there it would show.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub on_limbs_mm: Option<[f32; 2]>,
     /// How far the cloth goes from where it would be if it were stiff, at most.
     pub swings_mm: f32,
     /// How far a loop's end was from its start before the two were brought together.
@@ -280,7 +292,7 @@ pub fn hips(sewn: &crate::cloth::Sewn, f: &Figure) -> (f32, V3) {
     let body: Vec<V3> = sewn.points.iter().filter(|p| !p.1).map(|p| p.0).collect();
     let (low, high) = body.iter().fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p[2]), h.max(p[2])));
     match hips.len() {
-        2 => ((hips[0][2] + hips[1][2]) / 2. + ABOVE, mul(add(hips[0], hips[1]), 0.5)),
+        2 => ((hips[0][2] + hips[1][2]) / 2. + ABOVE * big(f), mul(add(hips[0], hips[1]), 0.5)),
         _ => (high - (high - low) * 0.3, mul(body.iter().fold([0.; 3], |s, p| add(s, *p)), 1. / body.len().max(1) as f32)),
     }
 }
@@ -312,14 +324,15 @@ pub fn garment(name: &str, swing: Swing, fabric: Fabric, sewn: &crate::cloth::Se
     if ["trousers", "shorts"].contains(&name) {
         return Err(format!("{name} go with the legs in them: nothing of them hangs free to swing"));
     }
+    let k = big(f);
     let deep = from - sewn.points.iter().filter(|p| !p.1).map(|p| p.0[2]).fold(f32::MAX, f32::min);
-    if deep < ABOVE + 0.08 {
+    if deep < (ABOVE + 0.08) * k {
         return Err(format!("the {name} ends at the hips: nothing of it hangs free to swing"));
     }
-    let Even { kept, tris, with } = even(&at, &sewn.tris, STEP);
+    let Even { kept, tris, with } = even(&at, &sewn.tris, STEP * k);
     let whole = Mesh::from_triangles(at.clone(), &sewn.tris);
     let pts: Vec<V3> = kept.iter().map(|v| at[*v as usize]).collect();
-    let free: Vec<f32> = kept.iter().map(|v| if sewn.points[*v as usize].1 { 0. } else { { let d = (from - at[*v as usize][2]).max(0.); if d <= 0. { 0. } else { 1e-4 + (d - ABOVE + 0.02).max(0.) * 0.8 * swing.amount as f32 } } }).collect();
+    let free: Vec<f32> = kept.iter().map(|v| if sewn.points[*v as usize].1 { 0. } else { { let d = (from - at[*v as usize][2]).max(0.); if d <= 0. { 0. } else { 1e-4 + (d - ABOVE * k + 0.02 * k).max(0.) * 0.8 * swing.amount as f32 } } }).collect();
     let place: Vec<[f32; 2]> = pts.iter().map(|p| [((p[0] - middle[0]).atan2(middle[1] - p[1]) / std::f32::consts::TAU).rem_euclid(1.), ((from - p[2]) / deep).clamp(0., 1.)]).collect();
     let (place, open) = opened(place, &tris, &free);
     let wide = pts.iter().zip(&free).filter(|(_, f)| **f > 0.).map(|(p, _)| (p[0] - middle[0]).hypot(p[1] - middle[1])).fold((0f32, 0f32), |s, x| (s.0 + x, s.1 + 1.));
@@ -334,7 +347,7 @@ pub fn garment(name: &str, swing: Swing, fabric: Fabric, sewn: &crate::cloth::Se
     }
     let skin: Vec<Hang> = kept.iter().map(|v| {
         let own = &w[*v as usize];
-        let s = ((from - at[*v as usize][2]) / WAIST).clamp(0., 1.) * BY_WAIST;
+        let s = ((from - at[*v as usize][2]) / (WAIST * k)).clamp(0., 1.) * BY_WAIST;
         if s <= 0. || waist.is_empty() || sewn.points[*v as usize].1 { return hang(own.clone()) }
         let sum = waist.iter().map(|x| x.1).sum::<f32>().max(1e-9);
         let mut all: Vec<(u16, f32)> = own.iter().map(|x| (x.0, x.1 * (1. - s))).collect();
@@ -352,7 +365,7 @@ pub fn hung(name: &str, swing: Swing, fabric: Fabric, p: &crate::cloth::Sewn, w:
     if p.held.is_empty() {
         return Err("cloth swings from where it is pinned: give it pin=\"top\"".into());
     }
-    let Even { mut kept, tris, with } = even(&at, &p.tris, STEP);
+    let Even { mut kept, tris, with } = even(&at, &p.tris, STEP * big(f));
     let whole = Mesh::from_triangles(at.clone(), &p.tris);
     // Where it is held stays held: the nearest that were kept.
     let mut held: Vec<usize> = p.held.iter().filter_map(|h| (0..kept.len()).min_by(|a, b| len(sub(at[kept[*a] as usize], at[*h as usize])).total_cmp(&len(sub(at[kept[*b] as usize], at[*h as usize]))))).collect();
@@ -479,6 +492,66 @@ pub fn limbs(f: &Figure) -> Vec<Limb> {
 
 /// Every clip's poses of what swings, and the bones that carry them.
 pub fn swung(f: &Figure, sways: &[Sway], clips: &[Clip]) -> Swung {
+    let k = big(f);
+    if k == 1. { return swung_at(f, sways, clips, 1.) }
+    // One much larger than a person is made and moved at a person's size, and brought back.
+    let small = |f: &Figure| f.turned(0., 1. / k);
+    let of: Vec<Sway> = sways.iter().map(|s| smaller(s, 1. / k)).collect();
+    let mut own = small(&Figure { clips: clips.to_vec(), ..f.clone() });
+    let clips = std::mem::take(&mut own.clips);
+    let mut out = swung_at(&own, &of, &clips, k);
+    let grow = |t: &mut Trs| t.t = mul(t.t, k);
+    out.joints.iter_mut().for_each(|j| grow(&mut j.rest));
+    out.clips.iter_mut().flatten().flatten().for_each(grow);
+    for (skin, _, thick) in &mut out.skins {
+        skin.mesh.positions = std::sync::Arc::new(skin.mesh.positions.iter().map(|p| mul(*p, k)).collect());
+        *thick *= k;
+    }
+    out.chains.iter_mut().for_each(|c| c.radius *= k);
+    let mm = |x: f32| (x * k * 10.).round() / 10.;
+    out.said.iter_mut().for_each(|s| { s.off_mm = s.off_mm.map(mm); s.on_limbs_mm = s.on_limbs_mm.map(|o| o.map(mm)); (s.swings_mm, s.loop_mm) = (mm(s.swings_mm), mm(s.loop_mm)) });
+    out
+}
+
+/// What swings, at another size.
+fn smaller(s: &Sway, k: f32) -> Sway {
+    let mut s = s.clone();
+    let mesh = |m: &mut Mesh| m.positions = std::sync::Arc::new(m.positions.iter().map(|p| mul(*p, k)).collect());
+    mesh(&mut s.wall.mesh);
+    match &mut s.kind {
+        Kind::Sheet { sheet, whole, thick, free, size, .. } => {
+            mesh(&mut sheet.mesh);
+            mesh(whole);
+            *thick *= k;
+            free.iter_mut().for_each(|f| *f *= k);
+            size.iter_mut().for_each(|f| *f *= k);
+        }
+        Kind::Rope { nodes, thick, .. } => {
+            nodes.iter_mut().for_each(|p| *p = mul(*p, k));
+            thick.iter_mut().for_each(|t| *t *= k);
+        }
+    }
+    s
+}
+
+/// Whether a clip takes a body down: its hips by more than a quarter of its legs, or a thigh to where a
+/// seat has it; or it stands among things. Its cloth then meets the floor and is folded over knees, and
+/// is worked out with more care.
+pub(super) fn deep(f: &Figure, c: &Clip) -> bool {
+    let rest = globals(&f.joints, &f.rest());
+    let find = |n: String| f.joints.iter().position(|j| super::moved::plain(&j.name) == n);
+    let legs: Vec<[usize; 3]> = ["_l", "_r"].iter().filter_map(|s| Some([find(format!("thigh{s}"))?, find(format!("calf{s}"))?, find(format!("foot{s}"))?])).collect();
+    if !c.stage.things.is_empty() { return true }
+    let long = legs.first().map_or(1., |[a, b, z]| len(sub(rest[*a].t, rest[*b].t)) + len(sub(rest[*b].t, rest[*z].t)));
+    c.frames.iter().step_by(3).any(|p| {
+        let g = globals(&f.joints, p);
+        legs.iter().any(|[a, b, _]| rest[*a].t[2] - g[*a].t[2] > long * 0.25 || super::math::degrees(between(sub(rest[*b].t, rest[*a].t), sub(g[*b].t, g[*a].t))) > 82.)
+    })
+}
+
+/// The same for a body `k` times smaller than it is.
+fn swung_at(f: &Figure, sways: &[Sway], clips: &[Clip], k: f32) -> Swung {
+    let care = clips.iter().any(|c| deep(f, c));
     let mut out = Swung { clips: clips.iter().map(|c| vec![Vec::new(); c.frames.len()]).collect(), ..Default::default() };
     // Sheets that swung, for those put on over them: where they were made, their triangles facing
     // out, and where they went.
@@ -487,7 +560,7 @@ pub fn swung(f: &Figure, sways: &[Sway], clips: &[Clip]) -> Swung {
         let t = std::time::Instant::now();
         // What swung before it and is under it, as it went in each clip: it lies on that as on the body.
         let over: Vec<Vec<Over>> = (0..clips.len()).map(|c| done.iter().map(|(sheet, tris, runs, lift)| Over { rest: sheet, tris, at: &runs[c].at, lift: *lift }).collect()).collect();
-        let runs: Vec<Run> = clips.par_iter().zip(&over).map(|(c, o)| run(f, s, c, o)).collect();
+        let runs: Vec<Run> = clips.par_iter().zip(&over).map(|(c, o)| run(f, s, c, o, k, care)).collect();
         let mut made = match &s.kind {
             Kind::Sheet { .. } => sheet(f, s, &runs),
             Kind::Rope { .. } => line(f, s, &runs),
@@ -514,7 +587,7 @@ pub fn swung(f: &Figure, sways: &[Sway], clips: &[Clip]) -> Swung {
             o.iter_mut().zip(m).for_each(|(o, m)| o.extend(m));
         }
         out.joints.extend(made.joints);
-        out.said.push(Said { of: s.name.clone(), bones: made.names.len(), off_mm: made.off.map(|x| (x * 1e4).round() / 10.), swings_mm: (runs.iter().map(|r| r.swings).fold(0., f32::max) * 1e3).round(), loop_mm: (runs.iter().map(|r| r.gap).fold(0., f32::max) * 1e4).round() / 10., ms: t.elapsed().as_secs_f32() * 1e3 });
+        out.said.push(Said { of: s.name.clone(), bones: made.names.len(), off_mm: made.off.map(|x| (x * 1e4).round() / 10.), on_limbs_mm: made.on.map(|on| on.map(|x| (x * 1e4).round() / 10.)), swings_mm: (runs.iter().map(|r| r.swings).fold(0., f32::max) * 1e3).round(), loop_mm: (runs.iter().map(|r| r.gap).fold(0., f32::max) * 1e4).round() / 10., ms: t.elapsed().as_secs_f32() * 1e3 });
         out.skins.push((made.skin, made.new, match &s.kind { Kind::Sheet { thick, .. } => *thick, Kind::Rope { .. } => 0. }));
         if let Kind::Sheet { sheet, thick, .. } = &s.kind {
             // Out by its thickness and by how far its finer folds stand off the sheet it swung as.
@@ -608,13 +681,22 @@ struct Run {
     /// What it lay on at each, and how near.
     wall: Vec<Vec<V3>>,
     near: Vec<f64>,
+    /// How much each point's place counts at each frame: more where it lies on a limb, which would show through it. None where all count alike.
+    counts: Vec<Vec<f32>>,
+    /// How high the floor is, for clips that go down to it.
+    floor: Option<f64>,
     looped: bool,
     /// How far a loop's end was from its start, and how far it swung.
     gap: f32,
     swings: f32,
 }
 
-fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over]) -> Run {
+impl Run {
+    fn counts(&self, i: usize) -> &[f32] { self.counts.get(i).map_or(&[], |c| c) }
+}
+
+/// `k`: how many times larger than this the body is; `care`: it goes down in some clip.
+fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over], k: f32, care: bool) -> Run {
     let per = (RATE / c.fps).round().max(1.) as usize;
     let rate = c.fps * per as f32;
     let n = c.frames.len();
@@ -632,7 +714,7 @@ fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over]) -> Run {
         let by = f.moves(pose);
         let to = |at: &[V3], skin: &[Hang]| at.iter().zip(skin).map(|(p, h)| blend(&by, h).point(*p)).collect();
         // A rope lies at rest as it was made; its weight is felt as its holder leans.
-        let down = [0., 0., -9.81];
+        let down = [0., 0., -9.81 / k];
         let lean = |v: V3| { let m = by[holder]; sub(m.point(v), m.point([0.; 3])) };
         sway::Moment { stiff: to(&rest, &holds), wall: to(&s.wall.mesh.positions, &s.wall.skin), down: wide(if rope { sub(down, lean(down)) } else { down }) }
     };
@@ -645,10 +727,13 @@ fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over]) -> Run {
         };
         m.wall.extend(o.outside(at));
     };
+    // What stands round it in the clip, which does not move.
+    let round: Vec<V3> = if care { c.stage.things.iter().flat_map(|t| t.mesh.positions.iter().map(|p| mul(*p, 1. / k)).collect::<Vec<_>>()).collect() } else { Vec::new() };
+    let under = |m: &mut sway::Moment, frame: f32, from_rest: Option<f32>| { under(m, frame, from_rest); m.wall.extend(&round) };
     let own: Vec<sway::Moment> = (0..=last).into_par_iter().map(|i| { let mut m = moment(&c.at(i as f32 / rate)); under(&mut m, i as f32 / per as f32, None); m }).collect();
     let still = f.rest();
     // From how it hangs at rest into the first pose, and a while there.
-    let (into, wait) = ((rate * 0.5) as usize, (rate * if looped { 0.1 } else { 0.8 }) as usize);
+    let (into, wait) = ((rate * if care { 1.2 } else { 0.5 }) as usize, (rate * if looped { 0.1 } else if care { 1.4 } else { 0.8 }) as usize);
     let first: Vec<sway::Moment> = (0..=into).into_par_iter().map(|i| { let x = i as f32 / into as f32; let x = x * x * (3. - 2. * x); let mut m = moment(&still.iter().zip(&c.frames[0]).map(|(a, b)| a.mix(b, x)).collect::<Vec<_>>()); under(&mut m, 0., Some(x)); m }).collect();
     let body = match &s.kind {
         Kind::Sheet { fabric, sheet, .. } => {
@@ -661,7 +746,9 @@ fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over]) -> Run {
     let amount = s.swing.amount;
     let along: Vec<f32> = rest.windows(2).scan(0., |s, w| { *s += len(sub(w[1], w[0])); Some(*s) }).collect();
     let free: Vec<f64> = match &s.kind {
-        Kind::Sheet { free, .. } => free.iter().map(|x| *x as f64).collect(),
+        // A knee that comes up goes further from where the cloth would hang than the cloth is let go for a
+        // walk: held to that it would be drawn into the knee.
+        Kind::Sheet { free, .. } => free.iter().map(|x| *x as f64 * if care { 2. } else { 1. }).collect(),
         Kind::Rope { .. } => std::iter::once(0.).chain(along.iter().map(|d| *d as f64 * 1.5)).collect(),
     };
     // As near to what it lies on as it was at rest.
@@ -673,17 +760,27 @@ fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over]) -> Run {
         tris.extend(o.tris.iter().map(|t| t.map(|v| v + base)));
         made.extend(o.outside(o.rest.to_vec()));
     }
+    if care {
+        let mut base = made.len() as u32;
+        for t in &c.stage.things {
+            tris.extend(t.mesh.tris().map(|t| t.map(|v| v + base)));
+            base += t.mesh.vertices() as u32;
+        }
+        made.extend(&round);
+    }
     let tree = relay_mesh::bvh::Bvh::new(tris.iter().map(|t| t.map(|v| made[v as usize])).collect());
     let gap: Vec<f64> = rest.iter().enumerate().map(|(i, p)| {
         let own = match &s.kind { Kind::Sheet { .. } => 0.009, Kind::Rope { thick, .. } => thick[i] };
         let Some((d, q, t)) = tree.nearest(*p, own) else { return own as f64 };
         let [a, b, c] = tree.triangles()[t as usize];
-        if dot(sub(*p, q), cross(sub(b, a), sub(c, a))) > 0. { d.max(0.002) as f64 } else if rope { -d as f64 } else { 0.002 }
+        // Folded over a knee, cloth as near the skin as it may be at rest would show it between its points.
+        let least = if care && !rope { 0.007 } else { 0.002 };
+        if dot(sub(*p, q), cross(sub(b, a), sub(c, a))) > 0. { d.max(least) as f64 } else if rope { -d as f64 } else if care { least as f64 } else { 0.002 }
     }).collect();
     let air = super::motion::stands(f, c, false).1;
     // What is stiffer than its cloth is drawn back to how it was made.
     let (back, spring) = if rope { (0., 40. / amount) } else if amount < 1. { ((1. / amount - 1.) * 10., 0.) } else { (0., 0.) };
-    let loose = sway::Loose { body: &body, free: &free, back, spring, gap: &gap, wall: &tris, wind: [air[0] as f64, air[1] as f64, 0.], air: if rope { 1.5 } else { 4. }, rate: rate as f64, steps: 5 };
+    let loose = sway::Loose { body: &body, free: &free, back, spring, gap: &gap, wall: &tris, wind: [(air[0] / k) as f64, (air[1] / k) as f64, 0.], floor: c.stage.floor.filter(|_| care).map(|z| (z / k) as f64), care, blow: k as f64, air: if rope { 1.5 } else { 4. }, rate: rate as f64, steps: 5 };
     let mut x: Vec<V> = first[0].stiff.iter().map(|p| wide(*p)).collect();
     let mut v: Vec<V> = vec![[0.; 3]; x.len()];
     let mut before: Vec<&sway::Moment> = first.iter().collect();
@@ -725,8 +822,15 @@ fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over]) -> Run {
     }
     let at: Vec<Vec<V3>> = at.into_iter().step_by(per).map(|x| x.into_iter().map(narrow).collect()).collect();
     let swings = at.iter().zip(own.iter().step_by(per)).flat_map(|(a, o)| a.iter().zip(&o.stiff).map(|(a, b)| len(sub(*a, *b)))).fold(0., f32::max);
-    let wall = own.into_iter().step_by(per).map(|o| o.wall).collect();
-    Run { at, by, wall, near: loose.gap.to_vec(), looped, gap, swings }
+    let (near, floor) = (loose.gap.to_vec(), loose.floor);
+    let wall: Vec<Vec<V3>> = own.into_iter().step_by(per).map(|o| o.wall).collect();
+    let counts = if !care || rope { Vec::new() } else {
+        at.par_iter().zip(&wall).map(|(x, wall)| {
+            let tree = relay_mesh::bvh::Bvh::new(tris.iter().map(|t| t.map(|v| wall[v as usize])).collect());
+            x.iter().map(|p| tree.nearest(*p, 0.06).map_or(1., |(d, _, _)| 1. + 7. * (-(d / 0.02).powi(2)).exp())).collect()
+        }).collect()
+    };
+    Run { at, by, wall, near, counts, floor, looped, gap, swings }
 }
 
 /// The bones of one thing that swings, their parents counted from the figure's own on.
@@ -737,6 +841,8 @@ struct Boned {
     skin: Figure,
     new: Vec<f32>,
     off: [f32; 2],
+    /// The same where it lies on limbs.
+    on: Option<[f32; 2]>,
     radius: f32,
 }
 
@@ -784,7 +890,7 @@ fn line(f: &Figure, s: &Sway, runs: &[Run]) -> Boned {
     }
     // Its very end stays where it is fixed.
     let new = (0..at.len()).map(|i| if i < 2 { 0. } else { 1. }).collect();
-    Boned { joints, names: (0..n).map(|k| (0, k)).collect(), clips, skin: Figure { mesh: Mesh::from_triangles(at, &tris), skin, ..Default::default() }, new, off: [0.; 2], radius: thick.iter().sum::<f32>() / thick.len() as f32 }
+    Boned { joints, names: (0..n).map(|k| (0, k)).collect(), clips, skin: Figure { mesh: Mesh::from_triangles(at, &tris), skin, ..Default::default() }, new, off: [0.; 2], on: None, radius: thick.iter().sum::<f32>() / thick.len() as f32 }
 }
 
 /// The turn that takes `a`, a sum of outer products, nearest to one (Mueller 2016), from a guess.
@@ -828,7 +934,10 @@ struct Fitted {
 
 impl Fitted {
     /// The bones' moves that bring the points nearest to `x`, a few times over from `own`.
-    fn solve(&self, rest: &[V3], x: &[V3], by: &[Xf], holder: usize, own: &mut [Trs], times: usize) {
+    /// `counts`: how much each point does, all alike when empty.
+    #[allow(clippy::too_many_arguments)]
+    fn solve(&self, rest: &[V3], x: &[V3], by: &[Xf], holder: usize, own: &mut [Trs], times: usize, counts: &[f32]) {
+        let much = |i: usize| counts.get(i).copied().unwrap_or(1.);
         let mut on: Vec<Vec<(usize, f32)>> = vec![Vec::new(); own.len()];
         for (i, w) in self.w.iter().enumerate() {
             w.iter().filter(|(b, _)| *b as usize >= self.body).for_each(|(b, k)| on[*b as usize - self.body].push((i, *k)));
@@ -840,19 +949,19 @@ impl Fitted {
                 let above = self.above[b].map_or_else(|| Trs::of(&by[holder]), |a| own[a]);
                 // Held a little to what it hangs from, for one with hardly any points on it.
                 let c = self.middle[b];
-                let sum: f32 = on[b].iter().map(|(_, k)| k * k).sum();
+                let sum: f32 = on[b].iter().map(|(i, k)| k * k * much(*i)).sum();
                 let hold = sum * 0.01 + 1e-3;
                 let (mut p0, mut q0) = (mul(c, hold), mul(above.point(c), hold));
                 let goal: Vec<V3> = on[b].iter().map(|(i, k)| add(sub(x[*i], now[*i]), mul(was.point(rest[*i]), *k))).collect();
                 for ((i, k), g) in on[b].iter().zip(&goal) {
-                    p0 = add(p0, mul(rest[*i], k * k));
-                    q0 = add(q0, mul(*g, *k));
+                    p0 = add(p0, mul(rest[*i], k * k * much(*i)));
+                    q0 = add(q0, mul(*g, *k * much(*i)));
                 }
                 (p0, q0) = (mul(p0, 1. / (sum + hold)), mul(q0, 1. / (sum + hold)));
                 let mut a = [[0f64; 3]; 3];
                 let mut put = |p: V3, q: V3| (0..3).for_each(|r| (0..3).for_each(|c| a[r][c] += q[r] as f64 * p[c] as f64));
                 for ((i, k), g) in on[b].iter().zip(&goal) {
-                    put(mul(sub(rest[*i], p0), *k), sub(*g, mul(q0, *k)));
+                    put(mul(sub(rest[*i], p0), *k * much(*i)), sub(*g, mul(q0, *k)));
                 }
                 for e in [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]] {
                     let e = mul(e, 0.06 * hold.sqrt());
@@ -875,11 +984,14 @@ impl Fitted {
 
 fn sheet(f: &Figure, s: &Sway, runs: &[Run]) -> Boned {
     let Kind::Sheet { sheet, place, free, round, open, size, .. } = &s.kind else { unreachable!("only a sheet") };
-    let most = if s.swing.bones > 0 { s.swing.bones as usize } else { BONES };
+    // Folded over knees and lying on a floor it takes more of them.
+    let care = runs.iter().any(|r| !r.counts.is_empty());
+    let most = if s.swing.bones > 0 { s.swing.bones as usize } else if care { DEEP_BONES } else { BONES };
     // Few bones first, then more until it is near enough.
     let rows = |step: f32| ((size[0] / step).round() as usize).clamp(1, 5);
     let cols = |step: f32| if *round { ((size[1] / step).round() as usize).clamp(4, 24) } else { ((size[1] / step).round() as usize).clamp(1, 12) };
-    let mut tries: Vec<(usize, usize)> = [(0.22, 0.24), (0.14, 0.24), (0.1, 0.24), (0.1, 0.16)].iter().map(|(c, r)| (cols(*c), rows(*r))).filter(|(c, r)| c * r <= most).collect();
+    let steps: &[(f32, f32)] = if care { &[(0.14, 0.24), (0.1, 0.24), (0.1, 0.16), (0.1, 0.12), (0.075, 0.2), (0.075, 0.14)] } else { &[(0.22, 0.24), (0.14, 0.24), (0.1, 0.24), (0.1, 0.16)] };
+    let mut tries: Vec<(usize, usize)> = steps.iter().map(|(c, r)| (cols(*c), rows(*r))).filter(|(c, r)| c * r <= most).collect();
     tries.dedup();
     if tries.is_empty() {
         let r = rows(0.3).min(most);
@@ -969,7 +1081,7 @@ fn weighed(f: &Figure, sheet: &Figure, free: &[f32], place: &[[f32; 2]], [round,
     let near = super::dress::round(&sheet.mesh.tris().collect::<Vec<_>>(), rest.len());
     let loose: Vec<usize> = (0..rest.len()).filter(|i| free[*i] > 0.).collect();
     for pass in 0..16 {
-        moved.par_iter_mut().zip(&some).for_each(|(own, (c, i))| fit.solve(rest, &runs[*c].at[*i], &runs[*c].by[*i], holder, own, if pass == 0 { 12 } else { 4 }));
+        moved.par_iter_mut().zip(&some).for_each(|(own, (c, i))| fit.solve(rest, &runs[*c].at[*i], &runs[*c].by[*i], holder, own, if pass == 0 { 12 } else { 4 }, runs[*c].counts(*i)));
         let w: Vec<Vec<(u16, f32)>> = loose.par_iter().map(|&i| {
             let mut from: Vec<(u16, f32)> = own[i].iter().map(|x| (x.0, 0.)).collect();
             let mut on: Vec<usize> = (0..bones).collect();
@@ -983,7 +1095,7 @@ fn weighed(f: &Figure, sheet: &Figure, free: &[f32], place: &[[f32; 2]], [round,
             for (m, (c, p)) in moved.iter().zip(&some) {
                 let r = &runs[*c];
                 let off: Vec<V3> = from.iter().map(|(b, _)| sub(if (*b as usize) < body { r.by[*p][*b as usize].point(rest[i]) } else { m[*b as usize - body].point(rest[i]) }, r.at[*p][i])).collect();
-                wish.place(&off, 1.);
+                wish.place(&off, r.counts(*p).get(i).map_or(1., |x| *x as f64));
             }
             let all = from.clone();
             settle(&mut from, &wish, some.len() as f64 * HOLD);
@@ -1064,23 +1176,25 @@ fn boned(f: &Figure, s: &Sway, w: Weighed, runs: &[Run]) -> Boned {
     // How near the body each of its points may come: as it lay, less a little.
     let gap: Vec<f64> = with.iter().map(|w| { let x = |f: &dyn Fn(usize) -> f64| w.iter().map(|(k, x)| f(*k as usize) * *x as f64).sum::<f64>(); if x(&|k| free[k] as f64) > 0.01 { x(&|k| runs.first().map_or(0.003, |r| r.near[k])).min(0.008) } else { -1. } }).collect();
     let walls: Vec<[u32; 3]> = wall.mesh.tris().collect();
-    let made: Vec<(Vec<Vec<Trs>>, f64, f32)> = runs.par_iter().map(|r| {
+    type Fit = (Vec<Vec<Trs>>, f64, f32, [f64; 3]);
+    let made: Vec<Fit> = runs.par_iter().map(|r| {
         let mut own = start(&r.by[0]);
-        fit.solve(rest, &r.at[0], &r.by[0], holder, &mut own, 20);
-        let (mut all, mut sum, mut worst) = (Vec::new(), 0f64, 0f32);
+        fit.solve(rest, &r.at[0], &r.by[0], holder, &mut own, 20, r.counts(0));
+        let (mut all, mut sum, mut worst, mut on) = (Vec::new(), 0f64, 0f32, [0f64; 3]);
         // Each frame from the one before, so a bone with little to go by does not jump. A loop goes
         // round twice: its first frame then comes from its last.
         for round in 0..if r.looped { 2 } else { 1 } {
-            (all, sum, worst) = (Vec::with_capacity(r.at.len()), 0., 0.);
-            for ((x, by), wall) in r.at.iter().zip(&r.by).zip(&r.wall) {
-                fit.solve(rest, x, by, holder, &mut own, 6);
+            (all, sum, worst, on) = (Vec::with_capacity(r.at.len()), 0., 0., [0.; 3]);
+            for (n_of, ((x, by), wall)) in r.at.iter().zip(&r.by).zip(&r.wall).enumerate() {
+                fit.solve(rest, x, by, holder, &mut own, 6, r.counts(n_of));
                 let mut got = fit.at(rest, by, &own);
                 // Where the few bones have it in the body the cloth is asked to be further out.
                 if round > 0 || !r.looped {
                     let mut goal = x.clone();
                     for _ in 0..PUSHES {
                         let at: Vec<V> = full.at(every, by, &own).into_iter().map(wide).collect();
-                        let out = sway::clear(&at, &|i| gap[i], wall, &walls);
+                        let mut out = sway::clear(&at, &|i| gap[i], wall, &walls);
+                        if let Some(z) = r.floor { out.iter_mut().zip(&gap).filter(|(_, g)| **g >= 0.).for_each(|(p, _)| p[2] = p[2].max(z + 0.002)) }
                         let mut push = vec![[0f32; 3]; goal.len()];
                         for ((a, b), w) in at.iter().zip(&out).zip(with) {
                             let d = sub(narrow(*b), narrow(*a));
@@ -1090,13 +1204,14 @@ fn boned(f: &Figure, s: &Sway, w: Weighed, runs: &[Run]) -> Boned {
                         }
                         if push.iter().all(|d| *d == [0.; 3]) { break }
                         goal.iter_mut().zip(push).for_each(|(g, d)| *g = add(*g, mul(d, 1.2)));
-                        fit.solve(rest, &goal, by, holder, &mut own, 4);
+                        fit.solve(rest, &goal, by, holder, &mut own, 4, r.counts(n_of));
                         got = fit.at(rest, by, &own);
                     }
                 }
                 for i in &loose {
                     let d = len(sub(got[*i], x[*i]));
                     (sum, worst) = (sum + (d * d) as f64, worst.max(d));
+                    if r.counts(n_of).get(*i).is_some_and(|c| *c > 4.) { on = [on[0] + (d * d) as f64, on[1].max(d as f64), on[2] + 1.] }
                 }
                 all.push(local(f, &g, &joints, &spots, by, &own));
             }
@@ -1105,14 +1220,16 @@ fn boned(f: &Figure, s: &Sway, w: Weighed, runs: &[Run]) -> Boned {
             let last = all.len() - 1;
             all[last] = all[0].clone();
         }
-        (all, sum, worst)
+        (all, sum, worst, on)
     }).collect();
     let count = loose.len() * runs.iter().map(|r| r.at.len()).sum::<usize>();
     let (sum, worst) = made.iter().fold((0f64, 0f32), |s, m| (s.0 + m.1, s.1.max(m.2)));
+    let on = made.iter().fold([0f64; 3], |s, m| [s[0] + m.3[0], s[1].max(m.3[1]), s[2] + m.3[2]]);
+    let on = (on[2] > 0.).then(|| [(on[0] / on[2]).sqrt() as f32, on[1] as f32]);
     let clips = made.into_iter().map(|m| m.0).collect();
     let skin: Vec<Hang> = full.w.iter().map(|w| hang(w.clone())).collect();
     let skin = Figure { mesh: whole.clone(), skin, ..Default::default() };
-    Boned { joints, names: (0..bones).map(|b| (b / n[1], b % n[1])).collect(), clips, skin, new, off: [(sum / count.max(1) as f64).sqrt() as f32, worst], radius: 0.02 }
+    Boned { joints, names: (0..bones).map(|b| (b / n[1], b % n[1])).collect(), clips, skin, new, off: [(sum / count.max(1) as f64).sqrt() as f32, worst], on, radius: 0.02 }
 }
 
 /// The bones put in for what swings.

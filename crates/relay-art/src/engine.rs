@@ -72,6 +72,8 @@ pub struct Engine {
     bodies: Mutex<Vec<(Key, Arc<Body>)>>,
     clips: Mutex<Vec<(Key, Arc<Clip>)>>,
     swung: Mutex<Vec<(Key, Arc<crate::rig::swing::Swung>)>>,
+    /// The shapes clothes need in deep poses.
+    mended: Mutex<Vec<(Key, Arc<crate::rig::mend::Mended>)>>,
     /// Layouts and bakes, so a change of colour alone paints again and does nothing else.
     baked: crate::tex::Kept,
     tiles: Mutex<Vec<(Key, Arc<crate::tex::Maps>)>>,
@@ -108,7 +110,7 @@ impl Default for Engine {
 
 impl Engine {
     pub fn new(cache: Cache) -> Engine {
-        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), baked: Default::default(), tiles: Mutex::new(Vec::new()) }
+        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), mended: Mutex::new(Vec::new()), baked: Default::default(), tiles: Mutex::new(Vec::new()) }
     }
 
     /// A recipe's text evaluated, or the recipe kept from the last time the same text was asked.
@@ -320,6 +322,15 @@ impl Engine {
                 if !gone.is_empty() { *f = f.with_faces(|t| gone.binary_search(&t).is_err()); }
             }
         }
+        // Clothes in deep poses, by all that the clips and what swings made of them.
+        let key = hash(&serde_json::json!("mend"), &[], &[&[body_key], &painted_key[..], &keys[..]].concat());
+        let kept = self.mended.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, m)| m.clone());
+        let mended = kept.unwrap_or_else(|| {
+            let m = Arc::new(crate::rig::mend::mend(&figure, &lods));
+            keep(&self.mended, key, m.clone(), BODIES_KEPT);
+            m
+        });
+        mended.onto(&mut figure, &mut lods);
         Ok(Made { key: hash(&serde_json::Value::Null, &[], &[&[body_key], &painted_key[..], &keys[..]].concat()), figure: Arc::new(figure), lods: lods.into_iter().map(Arc::new).collect(), cached, ms: ms(t) })
     }
 

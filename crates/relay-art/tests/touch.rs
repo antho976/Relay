@@ -1,5 +1,5 @@
 //! Bodies that go down on something and get up again: knees, hands and seats on the surface, by the
-//! skin, not by the tool's own checks; things that stand in a clip.
+//! skin, not by the tool's own checks; things that stand in a clip; cloth that lies over a knee.
 
 use relay_art::engine::Engine;
 use relay_art::rig::math::{euler, norm, qmul};
@@ -196,6 +196,33 @@ r.touch(['hand_l'], start=1)
     let at = f.posed(&c.frames[c.frames.len() - 1], &[]);
     let least = hand.iter().map(|v| at[*v][2]).fold(f32::MAX, f32::min);
     assert!((least - 0.95).abs() < 0.004, "{least}");
+}
+
+#[test]
+fn a_skirt_lies_over_the_knee_that_comes_up() {
+    let e = Engine::default();
+    let r = e.recipe("t.star", "
+f = Figure('SK_D')
+f.human(kind='human', height=1.7, masc=0, tris=7000)
+f.add(cloth.wear('dress', on=f, fabric='wool', wide=1.25, leg=.75, sleeve=.5, tris=6000), 'Dress', swing=True)
+c = f.clip('Kneel')
+c.go('kneel', knees=1, hold=.4)
+").unwrap();
+    let f = e.figures(None, &r, &[]).unwrap().remove(0).figure;
+    assert!(!measure(&f, f.clip("Kneel").unwrap()).findings.iter().any(|x| x.check == "poke" && x.severity == relay_art::check::Severity::Error), "{:?}", measure(&f, f.clip("Kneel").unwrap()).findings);
+    let c = f.clip("Kneel").unwrap();
+    let swing = f.mesh.u32s("swing").unwrap();
+    let cloth: Vec<usize> = { let mut v: Vec<usize> = (0..f.mesh.faces()).filter(|t| swing[*t] > 0).flat_map(|t| f.mesh.face_verts(t).iter().map(|v| *v as usize).collect::<Vec<_>>()).collect(); v.sort_unstable(); v.dedup(); v };
+    let i = c.frames.len() - 1;
+    let at = f.posed(&c.frames[i], &c.morphs.get(i).cloned().unwrap_or_default());
+    // It lies on the floor and not under it, and there is cloth above the thigh that is up.
+    let under = cloth.iter().map(|v| at[*v][2]).fold(f32::MAX, f32::min);
+    assert!(under > -0.05, "{under}");
+    let g = globals(&f.joints, &c.frames[i]);
+    let (a, b) = (g[f.joint("thigh_l").unwrap()].t, g[f.joint("calf_l").unwrap()].t);
+    let mid: V3 = std::array::from_fn(|k| (a[k] + b[k]) / 2.);
+    assert!(cloth.iter().any(|v| { let d = sub(at[*v], mid); d[2] > 0.05 && d[0].abs() < 0.05 && d[1].abs() < 0.05 }), "nothing over the thigh at {mid:?}");
+    assert!(f.swung[0].on_limbs_mm.is_some() && f.swung[0].bones <= 60);
 }
 
 #[test]

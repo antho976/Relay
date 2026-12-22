@@ -31,6 +31,12 @@ pub struct Loose<'a> {
     /// How the air goes by, metres a second.
     pub wind: V,
     pub air: f64,
+    /// How hard air pushes against what it would on cloth as heavy as it is: more on a small one that stands for a large one.
+    pub blow: f64,
+    /// A floor it lies on, in clips that go down to it.
+    pub floor: Option<f64>,
+    /// Folded over knees, met by the floor: looked at between its points too, and what a limb has gone past is brought back the way it came.
+    pub care: bool,
     /// Moments a second, and steps between two of them.
     pub rate: f64,
     pub steps: usize,
@@ -45,8 +51,11 @@ struct Touch {
 }
 
 const REACH: f32 = 0.14;
+const LAST: f64 = 0.05;
 /// How far past its own gap a point may be from the face it is near and still be pushed by it.
 const NEAR: f64 = 0.03;
+/// The furthest a push out of a limb may send cloth on its way, a step: no faster than limbs themselves go.
+const KICK: f64 = 0.002;
 /// How much more easily a length is pushed together than pulled: cloth folds finer than its points show.
 const SOFT: f64 = 300.;
 
@@ -69,6 +78,7 @@ pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec
     let mut was = x.to_vec();
     // Each moment's wall, its tree and its normals, made once: a moment's end is the next one's start.
     let made = |m: &Moment| (Bvh::new(l.wall.iter().map(|t| t.map(|v| m.wall[v as usize])).collect()), normals(&m.wall, l.wall));
+    let mut last: Vec<Option<u32>> = vec![None; n];
     let mut now = moments.first().map(|m| made(m));
     if let Some((tree, up)) = &now {
         out.push(settled(l, x, tree, up));
@@ -79,13 +89,29 @@ pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec
         let next = made(to);
         let normals = [&from_up, &next.1];
         // What each point is near, for the whole of this moment: it then goes along with that.
-        let touches: Vec<Touch> = x.par_iter().enumerate().with_min_len(128).filter(|(i, _)| w[*i] > 0.).filter_map(|(i, p)| {
-            let (_, q, t) = tree.nearest(narrow(*p), REACH)?;
-            let [a, b, c] = tree.triangles()[t as usize].map(wide);
-            let q = wide(q);
-            let whole = len(cross(sub(b, a), sub(c, a))).max(1e-14);
-            Some(Touch { v: i as u32, t, by: [len(cross(sub(b, q), sub(c, q))) / whole, len(cross(sub(c, q), sub(a, q))) / whole, len(cross(sub(a, q), sub(b, q))) / whole] })
-        }).collect();
+        let tree = &tree;
+        let touch = |v: u32, p: V, reach: f32| { let (_, q, t) = tree.nearest(narrow(p), reach)?; share(tree, v, t, wide(q)) };
+        let mut touches: Vec<Touch> = x.par_iter().enumerate().with_min_len(128).filter(|(i, _)| w[*i] > 0.).filter_map(|(i, p)| touch(i as u32, *p, REACH)).collect();
+        // Half way along each thread the same.
+        let mids: Vec<Touch> = if !l.care { Vec::new() } else { b.ties.par_iter().enumerate().with_min_len(128).filter(|(_, t)| w[t.v[0] as usize] + w[t.v[1] as usize] > 0.).filter_map(|(i, t)| touch(i as u32, mul(add(x[t.v[0] as usize], x[t.v[1] as usize]), 0.5), REACH / 2.)).collect() };
+        if l.care {
+            // The side each point was last on: a limb that went past it is behind it, not in front.
+            touches.iter_mut().for_each(|h| {
+                let i = h.v as usize;
+                let p = x[i];
+                let side = |t: u32| { let [a, b, c] = tree.triangles()[t as usize].map(wide); let q = wide(relay_mesh::bvh::closest_on_tri(narrow(p), &tree.triangles()[t as usize])); (q, dot(sub(p, q), unit(cross(sub(b, a), sub(c, a)))), len(sub(p, q))) };
+                let now = side(h.t);
+                match last[i] {
+                    Some(t) if now.1 < -0.006 => {
+                        let was = side(t);
+                        if was.2 < LAST {
+                            if let Some(again) = share(tree, i as u32, t, was.0) { *h = again }
+                        }
+                    }
+                    _ => last[i] = Some(h.t),
+                }
+            });
+        }
         // How the body as a whole goes: air drags on what goes otherwise.
         let along = if held.is_empty() { [0.; 3] } else { mul(held.iter().fold([0.; 3], |s, i| add(s, sub(wide(to.stiff[*i]), wide(from.stiff[*i])))), l.rate / held.len() as f64) };
         // With no sides to blow on, it is carried along by the air itself.
@@ -103,7 +129,7 @@ pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec
                     if a < 1e-14 { continue }
                     let n = mul(area2, 1. / a);
                     let blow = dot(sub(l.wind, mul(add(add(v[i], v[j]), v[k]), 1. / 3.)), n);
-                    let push = mul(n, 0.6 * 1.2 * blow * blow.abs() * a * 0.5 / 3. * dt * 2.);
+                    let push = mul(n, 0.6 * 1.2 * l.blow * blow * blow.abs() * a * 0.5 / 3. * dt * 2.);
                     for i in [i, j, k] {
                         v[i] = add(v[i], mul(push, w[i]));
                     }
@@ -147,16 +173,36 @@ pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec
                 let far = len(d);
                 x[i] = add(stiff, if far > l.free[i] { mul(d, l.free[i] / far) } else { d });
             }
+            for h in &mids {
+                let ([p, q], t) = (b.ties[h.v as usize].v.map(|v| v as usize), l.wall[h.t as usize]);
+                let part = |of: &dyn Fn(usize) -> V| (0..3).fold([0.; 3], |s, k| add(s, mul(of(t[k] as usize), h.by[k])));
+                let n = unit(part(&|v| mix(normals[0][v], normals[1][v])));
+                let d = sub(mul(add(x[p], x[q]), 0.5), part(&|v| mix(from.wall[v], to.wall[v])));
+                let deep = l.gap[p].min(l.gap[q]) - dot(d, n);
+                if deep > 0. && len(d) <= NEAR {
+                    let by = mul(n, deep * 0.8);
+                    let still = mul(n, (deep * 0.8 - KICK).max(0.));
+                    for i in [p, q] { if w[i] > 0. { (x[i], was[i]) = (add(x[i], by), add(was[i], still)) } }
+                }
+            }
             for h in &touches {
                 let (i, t) = (h.v as usize, l.wall[h.t as usize]);
                 let part = |of: &dyn Fn(usize) -> V| (0..3).fold([0.; 3], |s, k| add(s, mul(of(t[k] as usize), h.by[k])));
                 let q = part(&|v| mix(from.wall[v], to.wall[v]));
                 let n = unit(part(&|v| mix(normals[0][v], normals[1][v])));
                 let deep = l.gap[i] - dot(sub(x[i], q), n);
+                // Between a knee and the floor it is held fast: pushed out by both it would creep up the leg.
+                if let Some(z) = l.floor.filter(|z| deep > 0. && n[2] < -0.3 && q[2] < z + l.gap[i] + 0.012 && len(sub(x[i], q)) < 0.05) {
+                    let went = mul(part(&|v| sub(wide(to.wall[v]), wide(from.wall[v]))), 1. / l.steps as f64);
+                    x[i] = [was[i][0] + went[0], was[i][1] + went[1], z + 0.004];
+                    continue;
+                }
                 // A face is a wall only near it: a hem 14 cm under a hip is under the plane of a face
                 // there that looks up and back, and would be thrown up through the air by it.
-                if deep > 0. && len(sub(x[i], q)) <= l.gap[i] + NEAR {
+                if deep > 0. && len(sub(x[i], q)) <= l.gap[i] + if l.care { 0.12 } else { NEAR } {
                     x[i] = add(x[i], mul(n, deep));
+                    // Brought out from deep in a limb it is put there, not thrown there.
+                    if l.care && deep > KICK { was[i] = add(was[i], mul(n, deep - KICK)) }
                     // What rubs goes along with what it rubs on, as much as the push is hard.
                     let went = mul(part(&|v| sub(wide(to.wall[v]), wide(from.wall[v]))), 1. / l.steps as f64);
                     let d = sub(sub(x[i], was[i]), went);
@@ -164,6 +210,18 @@ pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec
                     let far = len(slide);
                     if far > 1e-12 {
                         x[i] = sub(x[i], mul(slide, (0.35 * deep / far).min(1.)));
+                    }
+                }
+            }
+            if let Some(z) = l.floor {
+                for i in (0..n).filter(|i| w[*i] > 0.) {
+                    let deep = z + 0.004 - x[i][2];
+                    if deep > 0. {
+                        // It lies there: it hardly slides unless it is pulled.
+                        let slide = [x[i][0] - was[i][0], x[i][1] - was[i][1], 0.];
+                        let far = len(slide);
+                        x[i][2] += deep;
+                        if far > 1e-12 { x[i] = sub(x[i], mul(slide, (0.6 * deep / far).min(1.))) }
                     }
                 }
             }
@@ -183,6 +241,13 @@ pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec
         now = Some(next);
     }
     out
+}
+
+/// A place on a wall's triangle by its corners' shares.
+fn share(tree: &Bvh, v: u32, t: u32, q: V) -> Option<Touch> {
+    let [a, b, c] = tree.triangles()[t as usize].map(wide);
+    let whole = len(cross(sub(b, a), sub(c, a))).max(1e-14);
+    Some(Touch { v, t, by: [len(cross(sub(b, q), sub(c, q))) / whole, len(cross(sub(c, q), sub(a, q))) / whole, len(cross(sub(a, q), sub(b, q))) / whole] })
 }
 
 /// The cloth as it is shown: clear of what it lies on at that moment.
