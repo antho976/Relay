@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/relay-bus", "crates/relay-core", "crates/relay-cli", "crates/relay-remote", "crates/relay-board", "crates/relay-client", "crates/relay-money", "crates/relay-arbiter", "crates/relay-gym", "crates/relay-aide", "crates/relay-chat", "apps/relay-native", "crates/relay-draw", "crates/relay-solid", "crates/relay-mesh"]
+members = ["crates/relay-bus", "crates/relay-core", "crates/relay-cli", "crates/relay-remote", "crates/relay-board", "crates/relay-client", "crates/relay-money", "crates/relay-arbiter", "crates/relay-gym", "crates/relay-aide", "crates/relay-chat", "apps/relay-native", "crates/relay-draw", "crates/relay-solid", "crates/relay-mesh", "crates/relay-coding"]
 # Its own workspace, with its own Cargo.lock, so root builds it from that folder alone
 # (scripts/key-proxy/install.sh). Check it with `--manifest-path crates/relay-key-proxy/Cargo.toml`.
 # relay-art is its own workspace too: Starlark turns on serde_json's arbitrary_precision, which
@@ -14,7 +14,7 @@ exclude = ["crates/relay-key-proxy", "crates/relay-art"]
 # is Aide's jobs, schedules and privacy rules; relay-chat is a v5 chat's events and what a screen
 # shows of them (docs/V5.md); relay-draw and relay-solid draw a design and its 3D models with no
 # window.
-default-members = ["crates/relay-bus", "crates/relay-core", "crates/relay-cli", "crates/relay-remote", "crates/relay-board", "crates/relay-client", "crates/relay-money", "crates/relay-arbiter", "crates/relay-gym", "crates/relay-aide", "crates/relay-chat", "crates/relay-draw", "crates/relay-solid", "crates/relay-mesh"]
+default-members = ["crates/relay-bus", "crates/relay-core", "crates/relay-cli", "crates/relay-remote", "crates/relay-board", "crates/relay-client", "crates/relay-money", "crates/relay-arbiter", "crates/relay-gym", "crates/relay-aide", "crates/relay-chat", "crates/relay-draw", "crates/relay-solid", "crates/relay-mesh", "crates/relay-coding"]
 
 [workspace.package]
 version = "4.0.0-dev"
@@ -40,6 +40,7 @@ relay-chat = { path = "crates/relay-chat" }
 relay-draw = { path = "crates/relay-draw" }
 relay-solid = { path = "crates/relay-solid" }
 relay-mesh = { path = "crates/relay-mesh" }
+relay-coding = { path = "crates/relay-coding" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 schemars = { version = "1", features = ["uuid1", "preserve_order"] }
@@ -98,6 +99,10 @@ debug = false
 
 # A rasterizer, all loops over pixels: at level 1 a 3D model takes several times as long to draw.
 [profile.dev.package.relay-solid]
+opt-level = 3
+
+# Reads every source file of a project for one answer (`relay where`), and whole build logs.
+[profile.dev.package.relay-coding]
 opt-level = 3
 
 # Cross-crate inlining matters here: the bus, the engine and the client are separate crates on

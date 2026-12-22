@@ -238,7 +238,7 @@ def playing():
 def run_one(task, arm, model, runs_dir, limit, keep=False, effort=None):
     dest = Path(runs_dir) / f"{task['id']}.{arm}"
     prepare(task, dest, small=True)
-    allowed = READ + (WRITE if task["kind"] != "find" else []) + (PUSH if task.get("setup") == "pending_change" else [])
+    allowed = READ + (WRITE if task["kind"] != "find" else []) + (PUSH if task.get("setup") == "pending_change" else []) + ARMS[arm].get("allow", [])
     argv = ["claude", "-p", task["prompt"], "--model", model, "--output-format", "stream-json", "--verbose", "--no-session-persistence",
             "--max-turns", "60", "--strict-mcp-config", "--permission-mode", "acceptEdits" if task["kind"] != "find" else "default",
             "--allowedTools", *allowed, *(["--effort", effort] if effort else []), *ARMS[arm].get("args", [])]
