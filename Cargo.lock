@@ -3603,6 +3603,7 @@ dependencies = [
  "cosmic-text",
  "image",
  "kurbo",
+ "png",
  "relay-bus",
  "relay-client",
  "relay-solid",

@@ -7,6 +7,11 @@ payload!(#[schemars(rename = "FileTreeIn")] TreeIn {
     pub project_id: Id, pub worktree: Option<String>, pub path: Option<String>, pub depth: Option<u32>, pub git_badges: Option<bool>,
     /// Most entries listed per directory, default 2000, at most 5000.
     pub limit: Option<u32>,
+    /// Also answer `badges`: every file git counts as changed in the worktree, wherever it is.
+    /// One status then does for every folder a person has open, each listed with `git_badges`
+    /// off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub all_badges: Option<bool>,
 });
 result!(#[schemars(rename = "FileTreeOut")] TreeOut {
     pub entries: Vec<Entry>,
@@ -14,6 +19,9 @@ result!(#[schemars(rename = "FileTreeOut")] TreeOut {
     /// really holds. Ask for one again with its `path` and a larger `limit` to see more.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub truncated: std::collections::BTreeMap<String, u32>,
+    /// With `all_badges`: each changed file's badge, by its path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub badges: Option<std::collections::BTreeMap<String, String>>,
 });
 op!(Tree, "file.tree", TreeIn => TreeOut, OpMeta::query(Scope::Project, 8, "Directory listing with git badges"));
 payload!(#[schemars(rename = "FileReadIn")] ReadIn {

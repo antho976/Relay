@@ -342,9 +342,6 @@ fn through_link(dir: &Path, rel: &str) -> bool {
 
 /// Most lines of diff one answer holds: the files past them are listed without theirs.
 const MOST_DIFF_LINES: usize = 3000;
-/// How long one file's diff may take before `similar` settles for a coarser one (a generated
-/// file of thousands of lines).
-const DIFF_WITHIN: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// What differs from manifest `before` to `after`, in path order, each text file as a unified diff
 /// of its kept contents; with `only`, those files and folders alone.
@@ -374,7 +371,7 @@ pub fn diff(blobs: &Path, before: &[Entry], after: &[Entry], only: Option<&[Stri
         let (diff, note) = match (text(a), text(b)) {
             (Err(why), _) | (_, Err(why)) => (None, Some(why)),
             (Ok(a), Ok(b)) => {
-                let mut unified = crate::lines::unified(&a, &b, DIFF_WITHIN);
+                let mut unified = crate::lines::unified(&a, &b);
                 if !unified.is_empty() {
                     unified.insert_str(0, &format!("--- a/{path}\n+++ b/{path}\n"));
                 }
