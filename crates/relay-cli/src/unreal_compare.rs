@@ -407,9 +407,9 @@ mod tests {
         let mara = &film.people["Mara"];
         let hand = mara.index("hand_r").unwrap();
         let mut pipe = ffmpeg.stdin.take().unwrap();
-        for k in 0..mara.frames() {
+        for joints in mara.screen.iter().take(mara.frames()) {
             let mut gray = vec![60u8; w * h];
-            if let Some(s) = mara.screen[k][hand] {
+            if let Some(s) = joints[hand] {
                 let (x, y) = ((s[0] * w as f32) as i64, (s[1] * h as f32) as i64);
                 for (dx, dy) in (-6..=6).flat_map(|dx| (-6..=6).map(move |dy| (dx, dy))) {
                     if (0..w as i64).contains(&(x + dx)) && (0..h as i64).contains(&(y + dy)) { gray[(y + dy) as usize * w + (x + dx) as usize] = 255; }
