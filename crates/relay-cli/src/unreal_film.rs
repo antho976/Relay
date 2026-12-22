@@ -396,7 +396,8 @@ mod tests {
         crate::unreal_accepted::tests::record(dir.path());
         let ask = Ask::read(&json!({"to_s": 4})).unwrap();
         let answer = finish(dir.path(), &out, &dir.path().join("none.wav"), &ask, false).unwrap();
-        assert!(!out.join("frames").exists(), "cut before the frames went");
+        // They go once the film is made of them, which takes ffmpeg.
+        if Command::new("ffmpeg").arg("-version").output().is_ok() { assert!(!out.join("frames").exists(), "cut before the frames went"); }
         let lines: Vec<&str> = answer["closeups"]["open_each"].as_array().unwrap().iter().map(|l| l.as_str().unwrap()).collect();
         for line in &lines {
             let picture = image::open(out.join("closeups").join(line.split(": ").next().unwrap())).unwrap().into_rgb8();
