@@ -6,7 +6,10 @@
 #   the uid of a clip, a texture   InterchangeGltfAnimation.cpp:742, GLTFAsset.cpp:224    has its place in the file's list
 #   an asset that is there         InterchangeTaskImportObject.cpp:488  skipped; 5.8.2 opens a window first
 #   what a reimport switches off   InterchangeGenericMeshPipeline.cpp:209, AnimationPipeline.cpp:243, TexturePipeline.cpp:385
-#   what the asset keeps           InterchangeImportCommon.cpp:71   its node, and every pipeline, a Python one too
+#   what the asset keeps           InterchangeManager.cpp:2306      its node, and every pipeline; a Python one inside an asset of its own
+#   what refers to an asset        read from the disk between two frames: not what was saved in this one
+# Seen in both real editors by real_import.py, and so put here (2026-12-22): the last two, folders by kind where
+# the project's own settings say so, and the slot "-1" of a sparser version with collision in it.
 # A property or function that is not listed here does not exist: a wrong name fails as it would there.
 import contextlib, hashlib, io, json, math, os, shutil, struct, sys, types
 
@@ -71,18 +74,19 @@ class StaticMesh(Asset):
         self.static_materials[at].material_interface = m
 
     def find_socket(self, name):
-        return None
+        return name if name in self.sockets else None
 
 
 class SkeletalMesh(Asset):
     def __init__(self):
         Asset.__init__(self, materials=[], skeleton=None, physics_asset=None)
+        self.lods = 1
 
     get_bounds = StaticMesh.get_bounds
     find_socket = StaticMesh.find_socket
 
     def get_all_morph_target_names(self):
-        return []
+        return self.faces
 
 
 class AnimSequenceBase(Asset):
@@ -175,7 +179,7 @@ class File(object):
     def clip(self, at):
         """{bone: [(second, place)]} of the clip at that place in the list."""
         said = self.doc["animations"][at]
-        return dict((self.doc["nodes"][c["target"]["node"]]["name"], list(zip([k[0] for k in self.rows(said["samplers"][c["sampler"]]["input"])], self.rows(said["samplers"][c["sampler"]]["output"])))) for c in said["channels"])
+        return dict((self.doc["nodes"][c["target"]["node"]]["name"], list(zip([k[0] for k in self.rows(said["samplers"][c["sampler"]]["input"])], self.rows(said["samplers"][c["sampler"]]["output"])))) for c in said["channels"] if c["target"]["path"] == "translation")
 
 
 class Node(object):
@@ -244,6 +248,15 @@ class InterchangePythonPipelineBase(Obj):
     pass
 
 
+class InterchangePythonPipelineAsset(Obj):
+    """What the engine puts a Python pipeline in when it keeps one."""
+    def __init__(self, held):
+        Obj.__init__(self, python_class=type(held))
+
+    def get_path_name(self):
+        return "/Game/Pipelines/%s" % self.python_class.__name__
+
+
 class InterchangeGenericAssetsPipeline(Obj):
     def __init__(self):
         Obj.__init__(self, asset_type_sub_folders=False, scene_name_sub_folder=False, use_source_name_for_asset=True,
@@ -295,7 +308,8 @@ class InterchangeGenericAssetsPipeline(Obj):
 
 class ImportData(object):
     def __init__(self, file, uid, node, pipelines):
-        self.file, self.md5, self.node_unique_id, self.node, self.pipelines = file.path, file.md5, uid, node, list(pipelines)
+        self.file, self.md5, self.node_unique_id, self.node = file.path, file.md5, uid, node
+        self.pipelines = [InterchangePythonPipelineAsset(p) if isinstance(p, InterchangePythonPipelineBase) else p for p in pipelines]
 
     def get_editor_property(self, key):
         assert key == "node_unique_id", key
@@ -329,6 +343,8 @@ def made_of(asset, file, node):
         had = dict((s.material_slot_name, s.material_interface) for s in asset.__dict__[key])
         asset.__dict__[key] = [Obj(material_slot_name=m["name"], material_interface=had.get(m["name"])) for m in doc["materials"]]
         asset.hulls = len(doc["meshes"]) - 1
+        asset.sockets = [node["name"][7:] for node in doc["nodes"] if node["name"].startswith("SOCKET_")]
+        asset.faces = doc["meshes"][0].get("extras", {}).get("targetNames", [])
     if isinstance(asset, SkeletalMesh):
         skeleton = node.skeleton or world.get(next(n.ref for n in node.box.factory.values() if n.kind == "Skeleton").split(".")[0])
         asset.joints, asset.skeleton = file.joints(), skeleton
@@ -338,6 +354,7 @@ def made_of(asset, file, node):
     if isinstance(asset, AnimSequence):
         asset.skeleton = node.skeleton or world[next(n.ref for n in node.box.factory.values() if n.kind == "Skeleton").split(".")[0]]
         asset.keys, asset.rest = file.clip(node.at), file.joints()
+        asset.curves = dict.fromkeys(doc["meshes"][0].get("extras", {}).get("targetNames", []), 1.0)
         asset.long = max(k[-1][0] for k in asset.keys.values())
     if isinstance(asset, Texture2D):
         image = doc["images"][node.at]
@@ -409,9 +426,14 @@ class InterchangePipelineStackOverride(Obj):
         Obj.__init__(self, override_pipelines=[])
 
     def add_pipeline(self, p):
+        if not isinstance(p, (InterchangeGenericAssetsPipeline, InterchangePythonPipelineBase)):
+            raise TypeError("Cannot nativize '%s' as 'PipelineBase' (ObjectProperty)" % type(p).__name__)
         self.override_pipelines.append(p)
 
-    add_python_pipeline = add_pipeline
+    def add_python_pipeline(self, p):
+        if not isinstance(p, InterchangePythonPipelineBase):
+            raise TypeError("Cannot nativize '%s' as 'PipelineBase' (ObjectProperty)" % type(p).__name__)
+        self.override_pipelines.append(p)
 
 
 def import_tasks(tasks):
@@ -476,6 +498,22 @@ class SkeletalMeshActor(Actor):
 
 
 actors, links = [], {}
+unread = {}  # file of the project -> what it refers to, saved in this frame: the registry has not read it
+
+
+def saves(path, *refers):
+    """A map or a sequence saved a moment ago."""
+    file = os.path.join(STEPS, "Content", path[len("/Game/"):] + ".umap")
+    os.makedirs(os.path.dirname(file), exist_ok=True)
+    open(file, "w").close()
+    unread[file] = (path, refers)
+
+
+def scan(files):
+    for file in files:
+        path, refers = unread.pop(file, (None, ()))
+        for one in refers:
+            links.setdefault(one, []).append(path)
 
 
 def place(label, asset, clip=None):
@@ -500,7 +538,7 @@ def record(asset):
 REGISTRY = Obj(is_loading_assets=lambda: False, wait_for_completion=None,
                get_assets_by_package_name=lambda path: [record(world[str(path)])] if str(path) in world else [],
                get_assets_by_path=lambda path, recursive: [record(a) for p, a in list(world.items()) if p.startswith(path + "/") and not p.startswith("/Engine/")],
-               get_referencers=lambda path, options: links.get(path, []))
+               scan_modified_asset_files=scan, get_referencers=lambda path, options: links.get(path, []))
 
 
 def set_value(mi, name, value):
@@ -509,7 +547,7 @@ def set_value(mi, name, value):
 
 
 def save(asset, only_dirty):
-    assert not asset.data or not any(isinstance(p, InterchangePythonPipelineBase) for p in asset.data.pipelines), "%s would be saved with a pipeline no other session knows" % asset.path
+    assert not asset.data or all(isinstance(p, InterchangeGenericAssetsPipeline) for p in asset.data.pipelines), "%s would be saved with a pipeline no other session knows" % asset.path
     assert not isinstance(asset, World)
     saved.append(asset.path)
     state["unsaved"].discard(asset.path)
@@ -526,7 +564,15 @@ class Pose(object):
             self.local[bone] = [a + (b - a) * part for a, b in zip(before[1], after[1])]
 
 
-meshes = Obj(get_simple_collision_count=lambda m: 0, get_convex_collision_count=lambda m: m.hulls, set_nanite_settings=lambda m, n, now: setattr(m, "nanite_settings", n), import_lod=None)
+def import_lod(mesh, at, path):
+    file = File(path)
+    mesh.lods = max(mesh.lods, at + 1)
+    if any(node["name"].startswith("UCX_") for node in file.doc["nodes"]):  # it is drawn, with a slot of its own
+        mesh.static_materials.append(Obj(material_slot_name="-1", material_interface=None))
+    return at
+
+
+meshes = Obj(get_simple_collision_count=lambda m: 0, get_convex_collision_count=lambda m: m.hulls, set_nanite_settings=lambda m, n, now: setattr(m, "nanite_settings", n), import_lod=lambda mesh, at, file: import_lod(mesh, at, file))
 SUBSYSTEMS = {"level": Obj(is_in_play_in_editor=lambda: False), "meshes": meshes, "actors": Obj(get_all_level_actors=lambda: list(actors)),
               "editor": Obj(get_editor_world=lambda: Obj(get_outermost=lambda: Obj(get_name=lambda: "/Game/Maps/Town")))}
 names = lambda *all_: Obj(**dict((n, n) for n in all_))
@@ -538,7 +584,9 @@ fake.__dict__.update(
     MovieSceneSequenceExtensions=Obj(get_bindings=lambda sequence: [sequence]), MovieSceneBindingExtensions=Obj(get_tracks=lambda binding: binding.tracks), MovieSceneTrackExtensions=Obj(get_sections=lambda track: track.sections),
     MeshComponent=MeshComponent, StaticMeshComponent=StaticMeshComponent, SkeletalMeshComponent=SkeletalMeshComponent, StaticMeshActor=StaticMeshActor, SkeletalMeshActor=SkeletalMeshActor,
     new_object=lambda cls: cls(), load_asset=lambda path: world.get(str(path).split(".")[0]), SoftObjectPath=lambda path: Obj(path=path),
-    Paths=Obj(convert_relative_path_to_full=os.path.abspath), uclass=lambda: passes, ufunction=lambda override: passes,
+    Paths=Obj(convert_relative_path_to_full=os.path.abspath, project_content_dir=lambda: os.path.join(STEPS, "Content")), InterchangePythonPipelineAsset=InterchangePythonPipelineAsset,
+    AnimationLibrary=Obj(get_animation_curve_names=lambda clip, sort: list(clip.curves), get_float_value_at_time=lambda clip, face, t: clip.curves[face] * t / clip.long), RawCurveTrackTypes=names("RCT_FLOAT"),
+    SkeletalMeshEditorSubsystem=Obj(import_lod=lambda mesh, at, file: import_lod(mesh, at, file)), uclass=lambda: passes, ufunction=lambda override: passes,
     InterchangePythonPipelineBase=InterchangePythonPipelineBase, InterchangeGenericAssetsPipeline=InterchangeGenericAssetsPipeline, InterchangeFactoryBaseNode="factory nodes",
     InterchangePipelineStackOverride=InterchangePipelineStackOverride, InterchangeManager=Obj(get_interchange_manager_scripted=lambda: MANAGER), InterchangeVertexColorImportOption=names("IVCIO_REPLACE"),
     ImportAssetParameters=lambda: Obj(is_automated=False, replace_existing=True, override_pipelines=[], reimport_asset=None),
@@ -571,7 +619,8 @@ for path in ("/Engine/EngineResources/WhiteSquareTexture", "/Engine/EngineMateri
 
 def run(step, **more):
     plan = json.load(open(os.path.join(STEPS, step, "plan.json")))
-    shutil.copyfile(plan["step"]["from"], plan["step"]["to"])
+    for own, source in plan["step"]:
+        shutil.copyfile(own, source)
     plan.update(more)
     del saved[:]
     code = "ARGS_JSON = %r\n%s\n%s\n%s" % (json.dumps(plan), open(os.path.join(SRC, "common.py")).read(), open(os.path.join(SRC, "..", "rig_frame.py")).read(), open(os.path.join(SRC, "import_art.py")).read())
@@ -598,6 +647,7 @@ def begin(version):
         del world[path]
     del actors[:]
     links.clear()
+    unread.clear()
     state.update(windows=0, after=None, unsaved=set())
     sys.modules.pop("_relay_state", None)
 
@@ -615,7 +665,9 @@ for version in (8, 9):
     # Placed in the open level, played by a sequence, used in another map: all of it is still there after each of these.
     place("Penitent", body, take)
     scene, elsewhere = keep("/Game/Scenes/LS_Rise", LevelSequence(take)), keep("/Game/Maps/Hall", World())
-    links.update({man + "SK_Man": ["/Game/Maps/Town", "/Game/Maps/Hall"], man + "A_Man_Take": ["/Game/Scenes/LS_Rise", "/Game/__ExternalActors__/Maps/Hall/A/BC/123"]})
+    saves("/Game/Maps/Town", man + "SK_Man")
+    saves("/Game/Scenes/LS_Rise", man + "A_Man_Take")
+    links.update({man + "SK_Man": ["/Game/Maps/Hall"], man + "A_Man_Take": ["/Game/__ExternalActors__/Maps/Hall/A/BC/123"], man + "T_Man_BC": [man + "MI_Man"]})
     same = run("same")
     check(same["ok"] and "renewed" not in same and "new" not in same and same["saved"] == 0 and same["holds"] == {"in the open level": 1, "maps": ["/Game/Maps/Hall"], "sequences": ["/Game/Scenes/LS_Rise"], "others": 0}, same)
 
@@ -679,12 +731,20 @@ for version in (8, 9):
 
     # A character brought by the engine's own way: its names stay, and the one clip keeps its asset when there are two.
     plan = json.load(open(os.path.join(STEPS, "alone", "plan.json")))
-    shutil.copyfile(plan["step"]["from"], plan["step"]["to"])
-    interchange("/Game/Alone", plan["step"]["to"], True, True, [InterchangeGenericAssetsPipeline()])
-    alone, painted = world["/Game/Alone/SK_Man_Anim"], world["/Game/Alone/M_Man"]
-    world["/Game/Alone/SK_Man"].materials[0].material_interface = painted
+    for own, source in plan["step"]:
+        shutil.copyfile(own, source)
+    interchange("/Game/Alone", plan["step"][0][1], True, True, [InterchangeGenericAssetsPipeline()])
+    # Into folders by kind, as the settings of a new project have it.
+    for path in [p for p in world if p.startswith("/Game/Alone/")]:
+        asset = world.pop(path)
+        folder = {"Material": "Materials", "Texture2D": "Textures"}.get(type(asset).__name__, "SkeletalMeshes")
+        keep("/Game/Alone/SK_Man/%s/%s" % (folder, asset.get_name()), asset)
+        asset.data.node.sub = "SK_Man/" + folder
+    apart = "/Game/Alone/SK_Man/SkeletalMeshes/"
+    alone, painted = world[apart + "SK_Man_Anim"], world["/Game/Alone/SK_Man/Materials/M_Man"]
+    world[apart + "SK_Man"].materials[0].material_interface = painted
     two = run("no_more_alone")
-    check(two["ok"] and top(alone) == 0.4 and top(world["/Game/Alone/A_Man_About"]) == 0.2 and "/Game/Alone/SK_ManTake" not in world and world["/Game/Alone/SK_Man"].materials[0].material_interface is painted, two)
+    check(two["ok"] and top(alone) == 0.4 and top(world[apart + "A_Man_About"]) == 0.2 and apart + "SK_ManTake" not in world and "/Game/Alone/T_Man_BC" not in world and world[apart + "SK_Man"].materials[0].material_interface is painted, two)
 
     # A prop whose material the file only names gets the project's, and its collision.
     oak = keep("/Game/Wood/M_Oak", Material())
@@ -692,6 +752,18 @@ for version in (8, 9):
     check(door["ok"] and world["/Game/Props/SM_Door"].static_materials[0].material_interface is oak and door["checked"]["SM_Door"]["collision"] == 1 and "gets /Game/Wood/M_Oak" in door["notes"][0], door)
     wider = run("wider_door")
     check(wider["ok"] and wider["renewed"] == ["SM_Door"] and wider["checked"]["SM_Door"]["size_cm"] == [120., 60., 240.], wider)
+    gate = run("gate")
+    check(gate["ok"] and world["/Game/Props/SM_Gate"].lods == 3 and run("wider_gate")["ok"], gate)
+    robe = run("robe")
+    check(robe["ok"] and robe["checked"]["SK_Robe"]["faces"] == robe["checked"]["A_Robe_Take"]["faces"] == 2 and robe["checked"]["SK_Robe"]["bones"] == 64 and run("other_robe")["ok"], robe)
+
+    def still(came):
+        for a in came:
+            if isinstance(a, AnimSequence):
+                a.curves = {"blink": 1.0}
+    state["after"] = still
+    check("the face shape fold_01 is not moved at 2.00 s and 1.00 in the file" in " ".join(run("robe", all=True)["wrong"]), "a clip that moves no cloth")
+    state["after"] = None
     world["/Game/Props/SM_Door"].data = None
     taken = run("door")
     check("is there already and was not made from SM_Door.glb" in taken["failed"][0] and saved == [], taken)
@@ -708,7 +780,8 @@ for version in (8, 9):
 begin(9)
 run("first")
 plan = json.load(open(os.path.join(STEPS, "second", "plan.json")))
-shutil.copyfile(plan["step"]["from"], plan["step"]["to"])
+for own, source in plan["step"]:
+    shutil.copyfile(own, source)
 take = world["/Game/Man/A_Man_Take"]
 MANAGER.reimport_asset(take, Obj(is_automated=True, replace_existing=True, override_pipelines=take.data.get_pipelines()))
 check(top(take) == 0.1, "reimport_asset alone puts Hold, the second clip now, into Take, the second then")

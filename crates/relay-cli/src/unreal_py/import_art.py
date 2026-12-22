@@ -20,6 +20,23 @@ registry = unreal.AssetRegistryHelpers.get_asset_registry()
 if registry.is_loading_assets():
     registry.wait_for_completion()
 manager = unreal.InterchangeManager.get_interchange_manager_scripted()
+
+
+def just_saved(minutes=15):
+    """The registry reads what was saved between two frames of the editor, so of a map saved a moment ago
+    it does not know yet what stands in it."""
+    out, content = [], unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir())
+    for folder, _, names in os.walk(content):
+        for name in names:
+            if name.endswith((".uasset", ".umap")):
+                path = os.path.join(folder, name)
+                if os.stat(path).st_mtime > started - minutes * 60:
+                    out.append(path)
+    if out:
+        registry.scan_modified_asset_files(out)
+
+
+just_saved()
 into = ARGS["into"].rstrip("/")
 PARENT = "/Game/Relay/M_Art"
 KINDS = ("StaticMesh", "SkeletalMesh", "Skeleton", "AnimSequence", "PhysicsAsset", "Texture2D", "TextureCube", "Material", "MaterialInstanceConstant")
@@ -208,7 +225,10 @@ def plain_pipeline(skeleton=None, nanite=True):
 def stack(pipelines):
     over, ours = unreal.InterchangePipelineStackOverride(), state.ArtSieve()
     for one in pipelines:
-        over.add_pipeline(one)
+        if isinstance(one, unreal.InterchangePythonPipelineAsset):  # the project's own
+            over.set_editor_property("override_pipelines", list(over.get_editor_property("override_pipelines")) + [unreal.SoftObjectPath(one.get_path_name())])
+        else:
+            over.add_pipeline(one)
     over.add_python_pipeline(ours)
     # It keeps their paths alone: held here, none of them is collected before the import reads them.
     state.held = list(pipelines) + [ours]
@@ -216,10 +236,17 @@ def stack(pipelines):
 
 
 def without_ours(asset):
-    """Our pipeline out of what the asset keeps for its next reimport, which would miss it in another session."""
+    """Our pipeline out of what the asset keeps for its next reimport, which would miss it in another session.
+    The engine keeps a Python one inside an asset of its own (`InterchangeManager.cpp`, OriginalPipelines)."""
+    def ours(one):
+        if isinstance(one, unreal.InterchangePythonPipelineAsset):
+            of = one.get_editor_property("python_class")
+            return of is None or "RelayArtSieve" in str(of)
+        return isinstance(one, unreal.InterchangePythonPipelineBase)
+
     data = manager.get_asset_import_data(asset)
     had = list(data.get_pipelines()) if data else []
-    stay = [one for one in had if not isinstance(one, unreal.InterchangePythonPipelineBase)]
+    stay = [one for one in had if not ours(one)]
     if len(stay) != len(had):
         data.set_pipelines(stay)
     return stay
@@ -387,7 +414,8 @@ class Hold(object):
         elsewhere = set()
         for path, by in self.by.items():
             data = entry(path)
-            others = by - set(self.by) - {self.map}
+            # What the file itself made, its materials with it, is no one else's.
+            others = set(one for one in by - set(self.by) - {self.map} if one.rsplit("/", 1)[0] != into)
             if self.kinds[path] and (data is None or class_name(data) != self.kinds[path] or unreal.load_asset(path) is None):
                 say("lost", "%s is not there any more, and %s refer to it" % (path, ", ".join(sorted(by)) or "nothing known"))
             elif not self.kinds[path] and by and data is not None:
@@ -439,6 +467,7 @@ def texture_as(asset, role, new):
             say("notes", "%s: %s set for %s" % (short(package(asset)), " and ".join(changed), {"color": "a colour", "glow": "a colour", "normal": "a normal map"}.get(role, "numbers, not a colour")))
 
 
+lies = {}  # picture -> where it is, when that is another folder: the engine's own importer sorts by kind
 SLOTS = {"color": "BaseColorMap", "normal": "NormalMap", "orm": "ORMMap", "glow": "EmissiveMap"}
 
 
@@ -521,11 +550,12 @@ def fitting(parent):
 def looks(material, folder):
     """What the file says of a material, as values for the parent's parameters."""
     pictures = dict((as_what, name) for as_what, name in material["pictures"].items() if name)
+    at = lambda name: lies.get(name) or "%s/%s" % (folder, name)
     beside = "T_" + material["name"][2:] if material["name"].startswith("M_") else "T_" + material["name"]
     if not pictures:
         # Pictures that lie beside the model instead of in it.
         for as_what, end in (("color", "BC"), ("normal", "N"), ("orm", "ORM"), ("glow", "E")):
-            if asset_exists("%s/%s_%s" % (folder, beside, end)):
+            if asset_exists(at("%s_%s" % (beside, end))):
                 pictures[as_what] = "%s_%s" % (beside, end)
     painted = "orm" in pictures
     bare = material["bare"]
@@ -534,7 +564,7 @@ def looks(material, folder):
               "UseRoughnessMap": float(painted), "UseMetallicMap": float(painted), "UseOcclusionMap": float(painted and (material["dark"] or bare))}
     if bare and "glow" in pictures:
         values["Emissive"] = [1.0, 1.0, 1.0, 1.0]
-    maps = dict((SLOTS[as_what], "%s/%s" % (folder, name)) for as_what, name in pictures.items())
+    maps = dict((SLOTS[as_what], at(name)) for as_what, name in pictures.items())
     return values, maps
 
 
@@ -671,6 +701,8 @@ def dress(mesh, facts, folder, had):
                 made = instance(said[slot], folder, facts["name"])
                 if made is not None:
                     wanted[slot] = made
+                    if said[slot]["bare"] and looks(said[slot], folder)[1]:
+                        say("notes", "%s is painted with the pictures beside the model, once a metre; a tile of another size wants that in its Tiling" % made.get_name())
                     if said[slot]["bare"] and not looks(said[slot], folder)[1]:
                         say("notes", "%s has only a name in the file, no picture and no colour: it is plain white. Name the project's own in materials" % slot)
     if any(dict(slots(mesh)).get(slot) != package(m) for slot, m in wanted.items()):
@@ -794,6 +826,7 @@ def model(facts, had):
         at = next((p for p, d in had.items() if short(p) == picture["name"] and class_name(d).startswith("Texture")), None)
         if at:
             todo.append((at, picture["name"], picture["part"], None))
+            lies[picture["name"]] = at
         elif asset_exists("%s/%s" % (folder, picture["name"])):
             say("notes", "%s/%s is there and was not made from %s: it is used as it is" % (folder, picture["name"], os.path.basename(file)))
         else:
@@ -947,6 +980,13 @@ def check_clip(clip, said, facts, mesh):
                 if d > far[0]:
                     far = (d, bone, pose["t"])
     checked[name] = {"seconds": round(length_, 2), "farthest_cm": round(far[0], 2)}
+    curves = set(str(c) for c in unreal.AnimationLibrary.get_animation_curve_names(clip, unreal.RawCurveTrackTypes.RCT_FLOAT)) if said["faces"] else set()
+    for face, at, much in said["faces"]:
+        has = unreal.AnimationLibrary.get_float_value_at_time(clip, face, at) if face in curves else None
+        if has is None or abs(has - much) > 0.05:
+            wrong(clip, "the face shape %s is %s at %.2f s and %.2f in the file" % (face, "not moved" if has is None else "%.2f" % has, at, much))
+    if said["faces"]:
+        checked[name]["faces"] = len(said["faces"])
     if far[0] > max(1.0, 0.01 * max(facts["size_cm"] or [0])):
         wrong(clip, "at %.2f s %s is %.1f cm from where the file has it" % (far[2], far[1], far[0]))
 

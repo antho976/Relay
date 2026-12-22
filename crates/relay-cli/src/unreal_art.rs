@@ -153,6 +153,27 @@ impl Glb {
         Some(self.stand(&local))
     }
 
+    /// Whether a node is collision and not seen, by the names the engine goes by.
+    fn hull(&self, node: &Value) -> bool {
+        ["UCX_", "UBX_", "USP_", "UCP_"].iter().any(|kind| [&node["name"], &self.at("meshes", &node["mesh"])["name"]].into_iter().any(|name| name.as_str().is_some_and(|name| name.starts_with(kind))))
+    }
+
+    /// The shapes of the face a clip moves: each with the second it is most in, and how much.
+    fn faces(&self, clip: &Value, named: &[String]) -> Vec<Value> {
+        let mut out = Vec::new();
+        for channel in clip["channels"].as_array().into_iter().flatten().filter(|channel| channel["target"]["path"] == "weights") {
+            let sampler = &clip["samplers"][channel["sampler"].as_u64().unwrap_or(u64::MAX) as usize];
+            let (Some(keys), Some(values)) = (self.rows(&sampler["input"]), self.rows(&sampler["output"])) else { continue };
+            let spline = sampler["interpolation"] == "CUBICSPLINE";
+            for (n, name) in named.iter().enumerate() {
+                let at = |key: usize| values.get(if spline { (key * 3 + 1) * named.len() + n } else { key * named.len() + n }).map_or(0., |value| value[0]);
+                let Some(most) = (0..keys.len()).max_by(|a, b| at(*a).total_cmp(&at(*b))).filter(|key| at(*key) > 0.05) else { continue };
+                out.push(json!([name, keys[most][0], round(at(most))]));
+            }
+        }
+        out
+    }
+
     /// The name the engine gives the picture a material uses.
     fn picture(&self, used: &Value) -> Option<String> {
         let texture = self.at("textures", &used["index"]);
@@ -212,13 +233,12 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
     let hex = |hash: md5::Md5| hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
     let parts = crate::unreal_sources::parts(&bytes, &stem).unwrap_or_default();
 
-    let hull = |node: &Value| ["UCX_", "UBX_", "USP_", "UCP_"].iter().any(|kind| [&node["name"], &glb.at("meshes", &node["mesh"])["name"]].into_iter().any(|name| name.as_str().is_some_and(|name| name.starts_with(kind))));
     let nodes = glb.list("nodes");
     let stand = glb.stand(&glb.rest());
     let skinned = nodes.iter().any(|node| !node["skin"].is_null() && !node["mesh"].is_null());
     let (mut low, mut high, mut triangles, mut slots, mut meshes, mut hulls, mut morphs) = ([f64::MAX; 3], [f64::MIN; 3], 0, Vec::<String>::new(), Vec::new(), 0, Vec::<String>::new());
     for (at, node) in nodes.iter().enumerate().filter(|(_, node)| !node["mesh"].is_null()) {
-        if hull(node) { hulls += 1; continue; }
+        if glb.hull(node) { hulls += 1; continue; }
         let mesh = glb.at("meshes", &node["mesh"]);
         meshes.push(sane(mesh["name"].as_str().unwrap_or_default()));
         for part in mesh["primitives"].as_array().into_iter().flatten() {
@@ -260,7 +280,7 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
             Some(json!({"t": at, "at": looked.iter().map(|joint| cm([posed[*joint][0][3], posed[*joint][1][3], posed[*joint][2][3]]).map(round)).collect::<Vec<_>>()}))
         }).collect();
         let part = parts.get(&sane(&if all.len() == 1 { format!("{stem}_Anim") } else { format!("{stem}{said}") }));
-        clips.push(json!({"name": sane(said), "asset": clip_asset(&name, said), "engine": sane(&format!("{stem}{said}")), "seconds": end, "poses": poses, "part": part}));
+        clips.push(json!({"name": sane(said), "asset": clip_asset(&name, said), "engine": sane(&format!("{stem}{said}")), "seconds": end, "poses": poses, "faces": glb.faces(clip, &morphs), "part": part}));
     }
 
     let mut used: BTreeMap<String, &str> = BTreeMap::new();
@@ -288,7 +308,11 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
     let mut shape = md5::Md5::new_with_prefix(glb.shape());
     for lod in lods {
         if let Some(why) = crate::unreal_sources::half(lod) { bail!("{why}. Nothing was imported"); }
-        shape.update(std::fs::read(lod)?);
+        let bytes = std::fs::read(lod)?;
+        // The engine takes collision out of the first version alone, and draws it in the others.
+        let sparser = Glb::read(&bytes).ok_or_else(|| anyhow!("{} is no .glb that can be read", lod.display()))?;
+        anyhow::ensure!(!sparser.list("nodes").iter().any(|node| sparser.hull(node)), "{} holds collision pieces (UCX_), and a sparser version may not: they would be drawn. Write it without them; {stem}.glb has them", lod.display());
+        shape.update(bytes);
     }
     let sockets: Vec<String> = nodes.iter().filter_map(|node| node["name"].as_str()?.strip_prefix("SOCKET_").map(sane)).collect();
     Ok(json!({

@@ -1,6 +1,5 @@
 # import_art.py in a real editor: a character in, placed in a level and played by a sequence, then in again
 # with one clip and one picture changed and a clip more, and all the rest run_art.py does with a stand-in.
-# NOT RUN YET when it was written (2026-12-22): what it proves is only proven once it has.
 #
 # The test `what_a_real_editor_makes_of_it` of unreal_art_tests.rs makes a scratch project and starts an editor
 # without a window on it:
@@ -29,7 +28,8 @@ def check(cond, what):
 def run(step, **more):
     with open(os.path.join(STEPS, step, "plan.json")) as plan:
         plan = json.load(plan)
-    shutil.copyfile(plan["step"]["from"], plan["step"]["to"])
+    for own, source in plan["step"]:
+        shutil.copyfile(own, source)
     plan.update(more)
     read = lambda *at: open(os.path.join(SRC, *at)).read()
     code = "ARGS_JSON = %r\n%s\n%s\n%s" % (json.dumps(plan), read("common.py"), read("..", "rig_frame.py"), read("import_art.py"))
@@ -59,11 +59,17 @@ def tests():
     check(sorted(first.get("new", [])) == ["A_Man_About", "A_Man_Take", "MI_Man", "M_Art", "SK_Man", "SK_Man_PhysicsAsset", "SK_Man_Skeleton", "T_Man_BC", "T_Man_N", "T_Man_ORM"], "it makes these and no more: %s" % first.get("new"))
     check((top(man + "A_Man_Take"), top(man + "A_Man_About")) == (0.4, 0.2), "each movement is in its own clip")
     kept = unreal.InterchangeManager.get_interchange_manager_scripted().get_asset_import_data(unreal.load_asset(man + "SK_Man")).get_pipelines()
-    check(len(kept) == 1 and isinstance(kept[0], unreal.InterchangeGenericAssetsPipeline), "no pipeline of Relay's stays in the asset")
+    check(len(kept) == 1 and isinstance(kept[0], unreal.InterchangeGenericAssetsPipeline), "no pipeline of Relay's stays in the asset: %s" % kept)
     t = unreal.load_asset(man + "T_Man_N")
     check(t.get_editor_property("compression_settings") == unreal.TextureCompressionSettings.TC_NORMALMAP and not t.get_editor_property("srgb"), "a normal map is one")
 
-    actor = unreal.get_editor_subsystem(unreal.EditorActorSubsystem).spawn_actor_from_object(unreal.load_asset(man + "SK_Man"), unreal.Vector(0, 0, 0))
+    # Another map that has him, and then the one that stays open.
+    place = lambda: unreal.get_editor_subsystem(unreal.EditorActorSubsystem).spawn_actor_from_object(unreal.load_asset(man + "SK_Man"), unreal.Vector(0, 0, 0))
+    levels.new_level("/Game/Maps/Hall")
+    place()
+    levels.save_current_level()
+    levels.load_level("/Game/Maps/Town")
+    actor = place()
     actor.set_actor_label("Penitent")
     scene = unreal.AssetToolsHelpers.get_asset_tools().create_asset("LS_Rise", "/Game/Scenes", unreal.LevelSequence, unreal.LevelSequenceFactoryNew())
     binding = unreal.MovieSceneSequenceExtensions.add_possessable(scene, actor)
@@ -77,7 +83,7 @@ def tests():
 
     same = run("same")
     check(same["ok"] and "renewed" not in same and "new" not in same and same.get("saved") == 0, "the same file changes nothing")
-    check(same["holds"]["in the open level"] == 1 and same["holds"]["sequences"] == ["/Game/Scenes/LS_Rise"], "what holds on to it is seen: %s" % same["holds"])
+    check(same["holds"]["in the open level"] == 1 and same["holds"]["sequences"] == ["/Game/Scenes/LS_Rise"] and same["holds"]["maps"] == ["/Game/Maps/Hall"] and same["holds"]["others"] == 0, "what holds on to it is seen: %s" % same["holds"])
     second = run("second")
     check(second["ok"] and sorted(second.get("renewed", [])) == ["A_Man_About", "T_Man_BC"] and second.get("new") == ["A_Man_Hold"], "one clip and one picture are renewed, and the new clip comes")
     check((top(man + "A_Man_Take"), top(man + "A_Man_About"), top(man + "A_Man_Hold")) == (0.4, 0.35, 0.1), "no clip is in another's place")
@@ -99,25 +105,41 @@ def tests():
     # As the engine brings it, with no tool: what the renaming and the materials have to live with.
     with open(os.path.join(STEPS, "alone", "plan.json")) as plan:
         plan = json.load(plan)
-    shutil.copyfile(plan["step"]["from"], plan["step"]["to"])
+    for own, source in plan["step"]:
+        shutil.copyfile(own, source)
     task = unreal.AssetImportTask()
-    for key, value in dict(filename=plan["step"]["to"], destination_path="/Game/Alone", automated=True, replace_existing=True, save=True).items():
+    for key, value in dict(filename=plan["step"][0][1], destination_path="/Game/Alone", automated=True, replace_existing=True, save=True).items():
         task.set_editor_property(key, value)
     unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
     told["engine_names"] = sorted(str(p) for p in task.get_editor_property("imported_object_paths"))
+    # Where the engine puts them: a project's own settings may sort them into folders.
+    clip = next(p for p in told["engine_names"] if "SK_Man_Anim" in p).split(".")[0]
     two = run("no_more_alone")
-    check(two["ok"] and top("/Game/Alone/SK_Man_Anim") == 0.4, "a clip that was alone keeps its asset when there are two")
+    check(two["ok"] and top(clip) == 0.4 and "A_Man_About" in two["new"], "a clip that was alone keeps its asset when there are two: %s" % clip)
 
     door = run("door")
     check(door["ok"] and door["checked"]["SM_Door"]["collision"] == 1, "a prop comes with its collision")
     wider = run("wider_door")
     check(wider["ok"] and wider.get("renewed", [])[:1] == ["SM_Door"] and wider["checked"]["SM_Door"]["collision"] == 1, "and again, in its new size")
 
+    # Sparser versions, a socket, the shapes of a face and sixty bones of cloth: in, and again in another size.
+    gate = run("gate")
+    check(gate["ok"] and unreal.load_asset("/Game/Props/SM_Gate").get_num_lods() == 3, "sparser versions come with their model: %s" % gate.get("wrong"))
+    wider = run("wider_gate")
+    check(wider["ok"] and "SM_Gate" in wider.get("renewed", []) and unreal.load_asset("/Game/Props/SM_Gate").get_num_lods() == 3 and unreal.load_asset("/Game/Props/SM_Gate").find_socket("Grip") is not None, "and again: %s" % wider.get("wrong"))
+    robe = run("robe")
+    check(robe["ok"] and robe["checked"]["SK_Robe"]["bones"] == 64 and robe["checked"]["SK_Robe"]["faces"] == 2 and robe["checked"]["A_Robe_Take"]["faces"] == 2, "shapes, a socket and the bones of cloth come, and the clips move the shapes: %s" % robe.get("wrong"))
+    other = run("other_robe")
+    check(other["ok"] and other["checked"]["SK_Robe"]["faces"] == 3 and other["checked"]["A_Robe_Take"]["faces"] == 3, "and one more shape the second time: %s" % other.get("wrong"))
+    told["robe_lods"] = unreal.get_editor_subsystem(unreal.SkeletalMeshEditorSubsystem).get_lod_count(unreal.load_asset("/Game/Robe/SK_Robe"))
+    check(told["robe_lods"] == 2, "a body has its sparser version")
+
     # What the engine does without the tool. If this fails, the reason for the pipeline is gone.
     run("first", all=True)
     with open(os.path.join(STEPS, "second", "plan.json")) as plan:
         plan = json.load(plan)
-    shutil.copyfile(plan["step"]["from"], plan["step"]["to"])
+    for own, source in plan["step"]:
+        shutil.copyfile(own, source)
     asked = unreal.ImportAssetParameters()
     asked.set_editor_property("is_automated", True)
     unreal.InterchangeManager.get_interchange_manager_scripted().reimport_asset(unreal.load_asset(man + "A_Man_Take"), asked)
