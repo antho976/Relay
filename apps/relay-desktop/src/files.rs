@@ -3,6 +3,7 @@
 //! and a file is read when it is first shown; closing a file drops its text. A video is played
 //! (`player`): the engine sends where it is, not its bytes.
 use crate::changes::file_row;
+use crate::colours::{Colours, coloured, expect};
 use crate::icons::icon;
 use crate::kinds;
 use crate::link::{Link, Refused};
@@ -16,12 +17,19 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
+use std::pin::Pin;
+use std::task::Poll;
 use std::time::Duration;
 
 /// Files kept open at once; the one opened longest ago makes room.
 const OPEN: usize = 8;
 /// The most of a file that is read.
 const MOST: u64 = 2 * 1024 * 1024;
+
+/// How long a file waits for its colours before it is shown without them, and how long a file, in
+/// bytes, is not worth the wait: its colours take longer.
+const SOON: Duration = Duration::from_millis(30);
+const LONG: usize = 128 * 1024;
 
 /// A file as it was when read: how long it was, and when it was last written.
 type Stamp = (u64, Option<std::time::SystemTime>);
@@ -37,6 +45,8 @@ struct Row {
 struct Opened {
     path: String,
     text: Option<Entity<EditorState>>,
+    /// Where the editor finds its colours, made where the file was read.
+    colours: Colours,
     /// A video, played in place of its text; made again when the file was written again.
     player: Option<(Stamp, Entity<Player>)>,
     /// A 3D model, drawn and turned in place of its text; read again when the file was written
@@ -56,6 +66,12 @@ pub struct Files {
     branch: SharedString,
     /// Each folder listed so far, by its path; the root is "".
     listed: HashMap<String, Vec<Entry>>,
+    /// Each changed file's badge, of the whole folder: read once for every folder listed, not
+    /// with each of them, since git looks at every file to answer. `plain`: the engine is one
+    /// from before it said them so, and each folder is listed with its own.
+    badges: HashMap<String, String>,
+    marks: u64,
+    plain: bool,
     open: HashSet<String>,
     rows: Vec<Row>,
     scroll: UniformListScrollHandle,
@@ -110,10 +126,11 @@ impl Files {
         let mut files = Files {
             link, project: chat.project_id, worktree: Some(chat.worktree.clone()).filter(|root| !root.is_empty()),
             title: project.to_string().into(), branch: chat.branch.clone().into(),
-            listed: HashMap::new(), open: HashSet::new(), rows: Vec::new(), scroll: UniformListScrollHandle::new(), files: Vec::new(), strip: ScrollHandle::new(), at: 0,
+            listed: HashMap::new(), badges: HashMap::new(), marks: 0, plain: false, open: HashSet::new(), rows: Vec::new(), scroll: UniformListScrollHandle::new(), files: Vec::new(), strip: ScrollHandle::new(), at: 0,
             error: None, stale: false, soon: None,
         };
         files.list(vec![String::new()], cx);
+        files.mark(cx);
         files
     }
 
@@ -126,12 +143,13 @@ impl Files {
 
     /// Lists folders, each one level deep.
     fn list(&mut self, folders: Vec<String>, cx: &mut Context<Self>) {
-        let (link, place) = (self.link.clone(), self.place());
+        let (link, place, plain) = (self.link.clone(), self.place(), self.plain);
         cx.spawn(async move |this, cx| {
             let got: Vec<(String, Result<Value, Refused>)> = cx.background_executor().spawn(async move {
                 folders.into_iter().map(|folder| {
                     let mut ask = place.clone();
                     ask["depth"] = json!(1);
+                    ask["git_badges"] = json!(plain);
                     if !folder.is_empty() {
                         ask["path"] = json!(folder);
                     }
@@ -164,12 +182,47 @@ impl Files {
         }).detach();
     }
 
+    /// Reads which files git counts as changed, for every folder listed or opened after.
+    fn mark(&mut self, cx: &mut Context<Self>) {
+        if self.plain {
+            return;
+        }
+        self.marks += 1;
+        let (link, mut ask, nth) = (self.link.clone(), self.place(), self.marks);
+        (ask["depth"], ask["all_badges"]) = (json!(1), json!(true));
+        cx.spawn(async move |this, cx| {
+            let got = cx.background_executor().spawn(async move { link.call("file.tree", ask) }).await;
+            this.update(cx, |files, cx| {
+                // One asked since has the last word.
+                if files.marks != nth {
+                    return;
+                }
+                match got {
+                    Ok(mut out) => files.badges = serde_json::from_value(out["badges"].take()).unwrap_or_default(),
+                    Err(refused) if refused.code == "bus.schema" => {
+                        files.plain = true;
+                        files.list(files.folders(), cx);
+                    }
+                    // Not read this time: they stay as they were.
+                    Err(_) => return,
+                }
+                files.lay();
+                cx.notify();
+            }).ok();
+        }).detach();
+    }
+
+    /// The folders listed and open, and the root.
+    fn folders(&self) -> Vec<String> {
+        self.open.iter().filter(|folder| self.listed.contains_key(*folder)).cloned().chain([String::new()]).collect()
+    }
+
     /// The tree as the rows in view: every listed folder that is open, in order.
     fn lay(&mut self) {
         fn walk(files: &Files, folder: &str, depth: usize, rows: &mut Vec<Row>) {
             for entry in files.listed.get(folder).into_iter().flatten() {
                 let is_folder = entry.kind == EntryKind::Dir;
-                rows.push(Row { depth, path: entry.path.clone(), name: entry.name.clone().into(), folder: is_folder, badge: entry.badge.clone() });
+                rows.push(Row { depth, path: entry.path.clone(), name: entry.name.clone().into(), folder: is_folder, badge: files.badges.get(&entry.path).or(entry.badge.as_ref()).cloned() });
                 if is_folder && files.open.contains(&entry.path) {
                     walk(files, &entry.path, depth + 1, rows);
                 }
@@ -194,9 +247,8 @@ impl Files {
                 this.update_in(cx, |files, window, cx| {
                     files.soon = None;
                     files.stale = false;
-                    let mut folders: Vec<String> = files.open.iter().filter(|folder| files.listed.contains_key(*folder)).cloned().collect();
-                    folders.push(String::new());
-                    files.list(folders, cx);
+                    files.list(files.folders(), cx);
+                    files.mark(cx);
                     // Any open file may be what changed: the one in view is read now, the others
                     // when they are shown.
                     files.files.iter_mut().for_each(|file| file.stale = true);
@@ -235,7 +287,7 @@ impl Files {
             if self.files.len() >= OPEN {
                 self.files.remove(0);
             }
-            self.files.push(Opened { path: path.clone(), text: None, player: None, model: None, note: None, stale: false });
+            self.files.push(Opened { path: path.clone(), text: None, colours: Colours::default(), player: None, model: None, note: None, stale: false });
             self.at = self.files.len() - 1;
             self.read(path, window, cx);
         }
@@ -249,11 +301,39 @@ impl Files {
         ask["path"] = json!(path);
         ask["max_bytes"] = json!(MOST);
         cx.spawn_in(window, async move |this, cx| {
-            let (got, at) = cx.background_executor().spawn(async move {
+            let named = language(&path);
+            let run = cx.background_executor().clone();
+            let (got, at, words) = run.spawn(async move {
                 let got = link.call("file.read", ask);
                 let at = got.as_ref().ok().and_then(|out| std::fs::metadata(out["path"].as_str()?).ok()?.modified().ok());
-                (got, at)
+                let words = got.as_ref().ok().and_then(|out| out["text"].as_str().map(str::to_string));
+                (got, at, words)
             }).await;
+            // The words in view already, or none in view yet.
+            let (same, first) = this.read_with(cx, |files, cx| {
+                let shown = files.files.iter().find(|file| file.path == path).and_then(|file| file.text.as_ref());
+                (shown.zip(words.as_ref()).is_some_and(|(shown, words)| shown.read(cx).text() == words.as_str()), shown.is_none())
+            }).unwrap_or((true, false));
+            // A file is shown with its colours. One long enough that they take a moment is shown
+            // without them until they come; read again, it stands as it was until then.
+            let soon = if words.as_ref().is_some_and(|words| words.len() > LONG) { Duration::ZERO } else { SOON };
+            let mut colouring = words.filter(|_| !same).map(|words| run.spawn(async move { coloured(named, &words) }));
+            let mut coloured = None;
+            if let Some(task) = &mut colouring {
+                let made = if first {
+                    let mut late = run.timer(soon);
+                    std::future::poll_fn(|cx| match Pin::new(&mut *task).poll(cx) {
+                        Poll::Ready(made) => Poll::Ready(Some(made)),
+                        Poll::Pending => Pin::new(&mut late).poll(cx).map(|_| None),
+                    }).await
+                } else {
+                    Some(task.await)
+                };
+                if let Some(made) = made {
+                    (coloured, colouring) = (made, None);
+                }
+            }
+            let named = path.clone();
             this.update_in(cx, |files, window, cx| {
                 let Some(file) = files.files.iter_mut().find(|file| file.path == path) else { return };
                 match got {
@@ -293,6 +373,7 @@ impl Files {
                         match out["text"].as_str() {
                             Some(text) => {
                                 file.note = cut.then(|| format!("Its first {} of {}.", size(MOST), size(bytes)).into());
+                                file.colours.bring(coloured);
                                 match &file.text {
                                     // Read again after a change: the same view, new words, at the
                                     // place it was read to and with what was selected in it.
@@ -308,8 +389,12 @@ impl Files {
                                     }),
                                     Some(_) => {}
                                     None => {
-                                        let text = text.to_string();
-                                        file.text = Some(cx.new(|cx| EditorState::new(window, cx).language(language(&path)).line_number(true).soft_wrap(false).default_value(text)));
+                                        let (text, colours) = (text.to_string(), file.colours.factory());
+                                        file.text = Some(cx.new(|cx| {
+                                            let mut shown = EditorState::new(window, cx).language(language(&path)).line_number(true).soft_wrap(false).default_value(text);
+                                            shown.ensure_highlighter_factory(colours);
+                                            shown
+                                        }));
                                     }
                                 }
                             }
@@ -323,6 +408,17 @@ impl Files {
                 }
                 cx.notify();
             }).ok();
+            if let Some(coloured) = match colouring {
+                Some(colouring) => colouring.await,
+                None => None,
+            } {
+                this.update(cx, |files, cx| {
+                    if let Some(file) = files.files.iter().find(|file| file.path == named) && let Some(shown) = &file.text {
+                        let colours = file.colours.clone();
+                        shown.update(cx, |shown, cx| colours.late(coloured, shown, cx));
+                    }
+                }).ok();
+            }
         }).detach();
     }
 
@@ -358,7 +454,9 @@ impl Files {
                     "D" => ("D", HELD),
                     other => (if other == "M" { "M" } else { "R" }, WAIT),
                 });
+                let named = language(&row.path);
                 file_row(("file", at), &row.path, shown.as_ref() == Some(&row.path), indent + 18.)
+                    .on_hover(move |over, _, cx| if *over { expect(named, cx) })
                     .children(badge.map(|(letter, color)| div().w(px(10.)).flex_none().font_family(MONO).text_size(px(11.)).text_color(rgb(color)).child(letter)))
                     .on_click(cx.listener(move |files, _, window, cx| files.show(path.clone(), window, cx)))
                     .into_any_element()
@@ -419,6 +517,12 @@ impl Files {
 impl Render for Files {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.refresh(window, cx);
+        if !self.rows.is_empty() {
+            crate::times::shown("files", "");
+        }
+        if let Some(file) = self.files.get(self.at).filter(|file| file.text.is_some()) {
+            crate::times::shown("file", &file.path);
+        }
         let tree = uniform_list("tree", self.rows.len(), cx.processor(|files: &mut Files, range: Range<usize>, _, cx| files.rows(range, cx)))
             .track_scroll(&self.scroll).flex_1().min_h_0().w_full().px(px(8.));
         div().size_full().flex().border_t_1().border_color(edge())
