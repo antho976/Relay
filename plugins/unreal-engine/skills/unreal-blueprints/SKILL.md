@@ -15,7 +15,7 @@ First: `unreal-fundamentals` (paths, CDO), `unreal-cpp` (specifiers). Widgets: `
 
 ## The tools for this
 
-Load them with ToolSearch: `select:mcp__unreal__ue_toolset,mcp__unreal__ue_play,mcp__unreal__ue_assets,mcp__unreal__ue_python`.
+Load with ToolSearch: `select:mcp__unreal__ue_toolset,mcp__unreal__ue_play,mcp__unreal__ue_assets`.
 `ue_toolset`: Epic's 2,348 editor tools; `ue_play`: play with keys, clicks and checks; `ue_assets blueprint`: read many Blueprints; `ue_assets refs`: who uses it; `ue_assets export/import`: tables to CSV and back; `ue_python`: Python in the editor.
 `ue_toolset` writes graphs as text: `reference/editing-blueprints.md` first.
 

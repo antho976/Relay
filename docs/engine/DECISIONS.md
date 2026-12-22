@@ -1269,6 +1269,19 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   unchanged, while the build says it succeeded: such a file is given a time the build tool sees. A main
   checkout that holds nothing (no commit on its branch) is no donor, and its worktrees share a build all the
   same, from the second one on; one a script has built already goes on at its own path.
+- **D184 An Unreal change is built once, beside the editor that runs it.** Linux has no Live Coding, so new C++
+  means a new editor, and the loop ran the build tool twice: to compile while the editor was open, then to link
+  when it was gone. It now links too while the editor runs (`-NoHotReloadFromIDE`, and every library made a file
+  of its own first, so nothing writes into code that is mapped), and the editor is away only for its own restart.
+  If a numbered hot-reload module appears all the same, the build is made again without the editor, as before.
+  `files` runs the engine's compiler with the response file the build tool left beside the object, and writes
+  that same object, so the next build finds it done; whatever that could get wrong (a build rule, a header with
+  reflected types, a file never compiled alone, the precompiled header) goes to the build tool, as a whole
+  build beside the editor. It was asked for the one file at first (`-SingleFile`), which leaves the precompiled
+  header out: on Unreal 5.9 a file of the game that builds failed there, and from then on every time, since that
+  run left newer arguments behind. A mistake led there too, because the compiler colors its errors and Relay
+  did not read them as such. The six tools an Unreal chat starts with come whole with it, in place of a
+  look-up first. Measured in `docs/perf/UNREAL-2026-12-21.md`.
 - **D196 A turn lasts as long as the editor, and a stuck build says so.** A script that starts an editor in the
   background and ends gave its turn back at once, and a second editor started beside the first. A flag for it
   would be one more thing agents forget and one more line every chat reads, so `relay turn` does it unasked: it

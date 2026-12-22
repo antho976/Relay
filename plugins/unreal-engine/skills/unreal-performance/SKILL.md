@@ -11,7 +11,7 @@ Our example is a realistic third-person game: 1440p at 30 fps on a 12 GB RTX 407
 
 ## The tools for this
 
-Load them with ToolSearch: `select:mcp__unreal__ue_profile,mcp__unreal__ue_python,mcp__unreal__ue_assets,mcp__unreal__ue_play,mcp__unreal__ue_log`.
+Load with ToolSearch: `select:mcp__unreal__ue_profile,mcp__unreal__ue_assets,mcp__unreal__ue_play`.
 `ue_profile`: frame, game, draw and GPU times; `ue_python console`: one command; `ue_assets audit`: bad textures, meshes and references; `ue_play`: play with keys, clicks and checks; `ue_log`: each error once.
 
 ## Which page to read

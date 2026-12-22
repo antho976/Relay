@@ -35,8 +35,10 @@ to do. Arguments are checked before anything runs: an unknown name or a wrong va
 - **`ue_editor launch`** opens no window unless `offscreen: false`, uses a port of this checkout's own and turns the
   background throttle off.
 - **`ue_editor quit`** saves first, and refuses when a package can't be saved or the editor doesn't answer. `force: true` loses the work.
-- **`ue_build`** with `files` only compiles those, beside the open editor. With `restart_editor` it compiles first, and quits
-  the editor only when that worked. It stops this project's leftover crash reporters, never another project's, and uses
+- **`ue_build`** with `files` only compiles those, beside the open editor: the engine's compiler with the arguments
+  UnrealBuildTool left at the last build. UnrealBuildTool itself is asked for a file it has not compiled alone, and after a change to a
+  build rule or to a header with reflected types. With `restart_editor` it builds first, and quits the editor only
+  when that worked. It stops this project's leftover crash reporters, never another project's, and uses
   `-NoUBA` where an agent shell's `rm` would hang Unreal's build sandbox. A failed build answers with each mistake once;
   `log` names the full text.
 - **`ue_play`** presses keys through the engine's input system and clicks widgets. Its pictures show the UI, except those
