@@ -182,6 +182,30 @@ fn a_mark_on_the_shape_is_read_where_it_is() {
     assert!(e.contains("broken"), "{e}");
 }
 
+#[test]
+fn ready_materials_use_the_marks_of_the_shape() {
+    use relay_mesh::{Data, Domain};
+    let paint = |stuff: &str, mark: Option<&str>| -> (f64, f64) {
+        let r = relay_art::eval("t.star", &format!("a = Asset('SM_T')\na.box((.4, .4, .4), mat='A', bev=0)\na.texture(mats={{'A': '{stuff}'}}, size=256).done()")).unwrap();
+        let mut f = relay_art::build_asset(&relay_art::recipe::AssetRecipe { texture: None, ..r.assets[0].clone() });
+        if let Some(m) = mark {
+            let n = f.mesh.vertices();
+            f.mesh.set_layer(&format!("mark:{m}"), Domain::Point, Data::F32(Arc::new(vec![1.; n])));
+        }
+        relay_art::tex::apply(&mut f, None, 1, r.assets[0].texture.as_ref().unwrap(), 0.1, &Default::default()).unwrap();
+        let mean = |k: Kind, c: usize| { let p = pixels(f.maps.as_ref().unwrap().get(k).unwrap()).unwrap().1; p.iter().map(|p| p[c] as f64).sum::<f64>() / p.len() as f64 };
+        (mean(Kind::Color, 1), mean(Kind::Orm, 1))
+    };
+    for stuff in ["stone", "granite", "clay"] {
+        let (plain, broken, edge, low) = (paint(stuff, None), paint(stuff, Some("broken")), paint(stuff, Some("edge")), paint(stuff, Some("low")));
+        assert!(broken.0 > plain.0 + 1. && broken.1 > plain.1, "{stuff}: a fresh break is paler and rougher: {plain:?} {broken:?}");
+        assert!(edge.0 > plain.0 + 2., "{stuff}: a rubbed edge is pale: {plain:?} {edge:?}");
+        assert!(low.0 < plain.0 - 8. && low.1 > plain.1, "{stuff}: dirt lies in what is low: {plain:?} {low:?}");
+    }
+    let (plain, run) = (paint("wax", None), paint("wax", Some("run")));
+    assert!(run.1 < plain.1 - 3., "wax that ran is smooth: {plain:?} {run:?}");
+}
+
 const PAINTED: &str = "a = Asset('SM_T')\na.box((.4, .3, .2), mat='Wood', bev=.01)\na.lathe([(.05, 0), (.05, .3), (0, .3)], 'Steel', at=(0, 0, .1))\na.texture(mats={'Wood': tex.like('wood', color='COLOR'), 'Steel': 'steel'}, size=128, out='both', lightmap=True).done()";
 
 #[test]
@@ -230,7 +254,7 @@ fn a_painting_from_kept_noise_is_the_painting_from_nothing() {
 
 #[test]
 fn a_tile_meets_itself() {
-    let (r, ..) = Engine::default().build("t.star", "brick = tex.noise('bricks', .1)\ntex.tile('T_Wall', [tex.like('stone'), tex.layer(color='#803020', height=brick.step(.004, .012) * .004)], size=256, metres=.6)\ntex.tile('T_Cloth', tex.like('cloth', weave='twill'), size=256, metres=.05)", &[]).unwrap();
+    let (r, ..) = Engine::default().build("t.star", "brick = tex.noise('bricks', .1)\ntex.tile('T_Wall', [tex.like('stone'), tex.layer(color='#803020', height=brick.step(.004, .012) * .004)], size=256, metres=.6)\ntex.tile('T_Cloth', tex.like('cloth', weave='twill'), size=256, metres=.05)\nfor n in ['marble', 'wood', 'granite', 'steel', 'plaster', 'brick']:\n    tex.tile('T_' + n, n, size=256, metres=.6)\ntex.tile('T_Own', tex.layer(color=tex.ramp(tex.noise('fbm', .2, rough=.7, warp=.5), ['#202020', '#d0c0a0']), height=tex.noise('grit', .02) * .001), size=256, metres=.3)", &[]).unwrap();
     for t in &r.tiles {
         let maps = relay_art::tex::tile(t);
         for k in [Kind::Color, Kind::Normal, Kind::Orm] {
@@ -263,6 +287,9 @@ fn what_is_wrong_is_said() {
         ("tex.noise('fbn', .1)", "did you mean \"fbm\""),
         ("tex.stamp((0, 0, 0), .1, 'sheild')", "did you mean \"shield\""),
         ("1 - tex.edge()", "field"),
+        ("tex.like('stone', kind='granit')", "granite"),
+        ("tex.like('steel', kind='oak')", "stone and wood"),
+        ("tex.noise('fbm', .1, rough=2)", ".75 stone"),
         ("Asset('SM_A').texture(mats={'A': 'steel'}, size=1000)", "512 or 1024"),
     ] {
         let e = relay_art::eval("t.star", s).unwrap_err().to_string();
@@ -355,8 +382,11 @@ fn what_the_spec_shows_works() {
     let from = text.find("a.texture({\"Blade\"").unwrap();
     let example = &text[from..from + text[from..].find(".done()").unwrap() + 7];
     built(&format!("a = Asset('SM_X')\na.box((.01, .04, .8), at=(0, 0, .5), mat='Blade')\na.box((.03, .04, .2), at=(0, 0, .05), mat='Grip')\n{}", example.replace("1024", "128")));
+    let from = text.find("n = tex.noise\n").unwrap();
+    let bell = &text[from..from + text[from..].find("\n]\n").unwrap() + 3];
+    built(&format!("{bell}\na = Asset('SM_Y')\na.lathe([(0, 0), (.1, 0), (.06, .12), (0, .14)], 'Bell')\na.texture({{'Bell': old_bell}}, size=128).done()"));
     // Every ready material and pattern it names is there.
-    for (from, to, make) in [("  steel iron", "\n", "tex.like('NAME')"), ("    smooth fbm", "bricks (", "tex.noise('NAME', .01)")] {
+    for (from, to, make) in [("  steel iron", "(stone", "tex.like('NAME')"), ("    smooth fbm", " (run", "tex.noise('NAME', .01)")] {
         let list = &text[text.find(from).unwrap()..];
         for name in list[..list.find(to).unwrap()].split(|c: char| !c.is_alphabetic()).filter(|w| w.len() > 3 && !["under", "steel\"", "along", "each", "part", "grain"].contains(w)) {
             relay_art::eval("t.star", &make.replace("NAME", name)).unwrap_or_else(|e| panic!("{name}: {e}"));

@@ -190,6 +190,14 @@ a.texture({"Blade": tex.like("steel", wear=.6), "Grip": tex.like("leather", colo
 tex.tile("T_Brick", tex.like("stone"), size=1024, metres=1.0)
 ```
 
+**Ready materials** (`mats.rs`) are what an agent should use first, untouched: six stones, plaster, brick, earth, six woods,
+seven metals and rust, paint, leather, cloth, clay, glazed ceramic, wax, bone, plastic, rubber. Each has tone, shine and height at three
+scales or more, and the years laid over it by its shape: `wear` on edges, `dirt` where nothing rubs, `age` in stains, streaks and patina,
+`moss` in some of the damp places. `tex.age(...)` is those years alone, for a material of the recipe's own.
+A tool that works a shape marks its points (mesh layers `mark:broken`, `mark:edge`, `mark:low`, `mark:run`, 0 to 1); `tex.mark(name)` reads them, 0
+on a shape with none, and the ready materials use them: a fresh break is paler, rougher and has a grain of its own. A 2K tile of
+limestone takes 1.6 s on 8 threads, a 1 m block's 2K set 0.8 s to paint; `skin` and `tex.body` are as they were.
+
 A body from `human()` is painted by `tex.body(f, skin=..., eyes=...)` (`tex/skin.rs`): one material each for
 body, head, eyes, teeth, mouth and hair, whose lips, cheeks, brows, stubble, knuckles and nails are laid by the
 measures the body was made from, so they stay in place whatever its sliders say.
@@ -211,7 +219,11 @@ What happens, in order (`tex/mod.rs`, `apply`):
 3. **Painting** (`paint.rs`, `field.rs`, `noise.rs`, `mats.rs`). Heights first, then colour,
    roughness and metal, each a sum of coats with masks. Patterns live in space, so they cross seams
    unbroken; woven ones and scratches lie on the unrolled piece in metres. A pattern finer than two
-   pixels fades to its mean and is named in the build's `notes`.
+   pixels fades to its mean and is named in the build's `notes`. Noise told `rough=` or `warp=` (`noise::rich`)
+   is laid layer over layer down to the pixels, each turned another way (on a tile by whole numbers, so that it
+   still meets itself), which leaves no grid to see; its spread is the same whatever it is told, so a mask's
+   limits mean the same share of a surface. Where the processor has AVX2 it is worked out eight places at a time,
+   to the same bytes.
 4. **Files**. Base colour (sRGB), normal, ORM (occlusion R, roughness G, metal B), glow when used; 8-bit PNG.
    The pictures in the `.glb` have green up, as glTF says and both engines expect of it. The PNGs beside it have green
    down for Unreal unless `green="godot"`. In Unreal: BC sRGB on, N as normal map, ORM sRGB off.

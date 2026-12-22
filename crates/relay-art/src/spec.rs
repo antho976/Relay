@@ -242,9 +242,16 @@ a.texture(mats, size=2048, light=False, over=[], high=[], ...)   # before .done(
   sets={"Head": ["Skin", "Eyes"], "Trim": {"mats": ["Trim"], "size": 512}}: those materials get pictures and a material
   of their own, M_<Asset>_Head: a face sharper than the body, trim shared by a whole street. One more draw each.
 
-Ready: tex.like(name, color="#8a6b4f", wear=.4, dirt=.4, rough=None, scale=1, seed=1, rust=0, weave="plain")
-  steel iron brass gold copper paint(under="steel") wood leather cloth skin stone clay plastic rubber bone hair
-  weave plain|twill|denim|knit. Wear finds edges, dirt finds corners by itself. .add(layer, ...) puts coats over it.
+Ready, and good as they are: start here, no scan and no Blender needed.
+tex.like(name, color="#8a6b4f", kind, wear=.4, dirt=.4, age=.4, moss, damp=0, rough, scale=1, seed=1, rust, heat=0, weave)
+  steel iron brass bronze copper gold rust paint(under="steel") wood leather cloth clay ceramic wax bone plastic rubber
+  limestone sandstone granite marble slate concrete plaster brick earth skin hair   (stone is limestone)
+  Kinds: wood oak|pine|walnut|ash|mahogany|weathered; weave plain|twill|denim|knit. brick is a wall's: use it in a tex.tile.
+  Each has tone, shine and height from the block down to the grain, and finds by itself what is rubbed (wear), hidden (dirt),
+  old (age: stains, streaks, patina, cracks) and what the shape was marked with (tex.mark). moss 0 to 1 on stone, rust on
+  iron and as patina on copper, heat colours steel. .add(layer, ...) puts coats over it: keep their masks small and broken
+  up, a wide soft one buries the grain. seed= for each of several alike.
+tex.age(age=.5, wear=.4, dirt=.5, moss=0, damp=0, color): those years alone, as layers over a material of your own.
 A human() body: f.texture(tex.body(f, skin="#c68a6b", eyes="#5d6b3f", hair="#3a2618", lips, brows, blush=.5, stubble=0,
   freckles=0, scalp, rough=.5, seed=1, under="#6b7078", top=True) | {"Boot": tex.like("leather")}): pores, lips, cheeks, brows, knuckles, nails, eyes and
   teeth where that body has them, more pixels on the head and eyes. It wears plain shorts and a top of colour `under`; top=False:
@@ -253,9 +260,13 @@ Coats: tex.layer(color, rough, metal, height, mask, fill=0, glow, multiply=False
   color "#hex" or tex.ramp(field, [colours]); the rest numbers or fields; height is metres (grain .00003, plank gap -.002);
   mask 0 to 1; fill=1 buries the height under it. What is not named stays as it was.
 Fields (numbers over the surface; + - * and tex.min/tex.max join them, field.invert() is 1 - field):
-  tex.noise(kind, size, stretch=1, octaves=5, seed=1, share=.5)  0 to 1, size in metres of its largest feature
-    smooth fbm ridge cells cracks spots | fibres wood (run along each part's grain) | scratches weave warp knit |
+  tex.noise(kind, size, rough, warp=0, stretch=1, octaves, seed=1, share=.5)  0 to 1, size in metres of its largest feature
+    smooth fbm ridge cells cracks spots grit crystals | fibres wood rings knots (run along each part's grain) end (its sawn
+    ends) | scratches weave warp knit |
     bricks (metres in from the joint; stretch = length, shift = row offset, -1 random) brick (a number for each)
+    rough=.5 cloud, .65 to .8 stone, rust, dirt: with it (or warp= .2 to .8, bent and folded) fbm and ridge go down to the
+    pixels, half of it over .5, a sixth over .66, one in forty over .82. ridge.step(.97, 1) is thin cracks, a wide step veins.
+    grit: .5 with grains strewn in it, .step(.58, .85) the light ones, .step(.42, .18) the dark.
   tex.edge(w) worn edges  tex.cavity(w) corners  tex.ao(reach)  tex.thin(reach)
   tex.raised(wide, by) tex.sunk(wide, by): by the height painted so far
   tex.axis("x"|"y"|"z"|"u"|"v") metres  tex.facing((0,0,1))  tex.toward(a, b) 0 to 1  tex.ball(at, r)  tex.room(a, b)
@@ -267,11 +278,25 @@ tex.seam(points, thread="#b39a6b", rows=[-.006, .006]): layers for a sewn seam. 
 tex.tile("T_Brick", material, size=1024, metres=1.0): a picture that repeats; every pattern is fitted to meet itself.
   out="png" | "png16" | "dds".
 
+A hero prop of a stuff that is not in the list: three scales, then the shape's own story.
+n = tex.noise
+old_bell = [
+    tex.layer(color=tex.ramp(n("fbm", .30, rough=.62, warp=.3) * .6 + n("fbm", .03, rough=.75, seed=2) * .6 - .1, ["#4a3a28", "#7d6242", "#a88a5c"]),
+              rough=.45 + n("fbm", .06, rough=.65, seed=3) * .35, metal=1, height=n("fbm", .008, rough=.7, seed=4) * .0003),
+    tex.layer(color="#2a251d", rough=.9, metal=0, mask=(tex.cavity(.02) + tex.mark("low") + n("fbm", .02, rough=.7, seed=5) - .5).step(.1, .8)),
+    tex.layer(color="#cfae78", rough=.3, mask=tex.max(tex.edge(.006), tex.mark("edge")) * n("fbm", .02, rough=.7, seed=6).step(.35, .6)),
+]
+Poor: one octave-5 fbm in soft wide patches (camouflage), two flat colours, one number for rough, dirt that ignores the
+shape. If it reads as blobs from across the room or as smooth paint at zoom=8, a scale is missing. Dirt is dark brown, never
+black; the brightest stone is about #c8c0b0; metal is 0 or 1, and rust, dirt and paint on it are 0.
+
 a.texture({"Blade": tex.like("steel", wear=.6), "Grip": tex.like("leather", color="#40251a").add(
     tex.layer(color="#c8a040", metal=1, rough=.3, mask=tex.stamp((0, -.02, .1), .02, "star")))}, size=1024).done()
 
 See it: art_view(recipe, "SM_X") lit; overlay= uv (red: overlaps) checker clay maps color normal orm ao rough metal height
 edge glow. zoom=4, at=[x,y,z] to look close; a tile by its name. The build line has coverage, stretch, px_per_m, notes.
+Wax, skin and marble let light in, which a colour can only hint at: their shade is warm, not grey. In a game give their
+material subsurface; in art_render soft=.
 Size: 500 to 1000 px_per_m for what is held or worn, 250 for furniture; walls and floors want a tile. Changing only
 colours repaints and bakes nothing. A pattern under two pixels cannot show: notes say which."##;
 

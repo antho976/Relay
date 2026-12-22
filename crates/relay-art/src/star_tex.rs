@@ -541,27 +541,52 @@ pub fn tex(builder: &mut GlobalsBuilder) {
         Ok(MatValue(Mat { layers }))
     }
 
-    /// A ready material by name: steel, iron, brass, gold, copper, paint, wood, leather, cloth, skin, stone, clay, plastic, rubber, bone, hair.
+    /// A ready material by name, one of `mats::NAMES`.
     fn like<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, heap: Heap<'v>) -> anyhow::Result<MatValue> {
-        let b = bind("like", &["name", "color", "wear", "dirt", "rough", "scale", "seed", "rust", "weave", "under"], 1, &args.items, &kwargs)?;
+        let b = bind("like", &["name", "kind", "color", "wear", "dirt", "age", "moss", "damp", "rough", "scale", "seed", "rust", "heat", "weave", "under"], 1, &args.items, &kwargs)?;
         let share = |n: &str, d: f64| b.f64(n, d).and_then(|v| if (0. ..=1.).contains(&v) { Ok(v) } else { anyhow::bail!("{} is from 0 to 1, not {v}", b.what(n)) });
         let weave = b.string("weave", "plain")?;
         if !["plain", "twill", "denim", "knit"].contains(&weave.as_str()) {
             anyhow::bail!("like() `weave` is \"plain\", \"twill\", \"denim\" or \"knit\", not {weave:?}");
         }
+        let name = b.string("name", "")?;
+        let kind = b.get("kind").map(|_| b.string("kind", "")).transpose()?;
+        if let Some(k) = &kind {
+            let all = mats::KINDS.iter().find(|m| m.0 == name).map(|m| m.1).ok_or_else(|| anyhow::anyhow!("like({name:?}) has no kinds; {} have", mats::KINDS.map(|m| m.0).join(" and ")))?;
+            if !all.contains(&k.as_str()) {
+                anyhow::bail!("like({name:?}) `kind` is {}, not {k:?}", all.join(", "));
+            }
+        }
+        let maybe = |n: &str| b.get(n).map(|_| share(n, 0.)).transpose();
         let l = mats::Look {
+            kind,
             color: b.get("color").map(|v| color(v, heap, "like() `color`")).transpose()?,
             wear: share("wear", 0.4)?,
             dirt: share("dirt", 0.4)?,
+            age: share("age", 0.4)?,
+            moss: maybe("moss")?,
+            damp: share("damp", 0.)?,
+            heat: share("heat", 0.)?,
             rough: b.get("rough").map(|_| share("rough", 0.5)).transpose()?,
             scale: above(b.f64("scale", 1.)?, "like() `scale`")?,
             seed: b.uint("seed", 1, 0)?,
-            rust: share("rust", 0.)?,
+            rust: maybe("rust")?,
             weave,
             under: b.string("under", "steel")?,
         };
         ready(&l.under, &mats::Look::default())?;
-        Ok(MatValue(Mat { layers: ready(&b.string("name", "")?, &l)? }))
+        Ok(MatValue(Mat { layers: ready(&name, &l)? }))
+    }
+
+    /// What years do to any stone, brick, plaster or clay, by its shape: fresh breaks, stains, streaks, pale edges, dirt where nothing rubs, moss, damp. Layers, to go over your own.
+    fn age<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, heap: Heap<'v>) -> anyhow::Result<LayerValue> {
+        let b = bind("age", &["age", "wear", "dirt", "moss", "damp", "color", "scale", "seed"], 0, &args.items, &kwargs)?;
+        let share = |n: &str, d: f64| b.f64(n, d).and_then(|v| if (0. ..=1.).contains(&v) { Ok(v) } else { anyhow::bail!("{} is from 0 to 1, not {v}", b.what(n)) });
+        Ok(LayerValue(mats::years(&mats::Look {
+            color: b.get("color").map(|v| color(v, heap, "age() `color`")).transpose()?,
+            age: share("age", 0.5)?, wear: share("wear", 0.4)?, dirt: share("dirt", 0.5)?, moss: Some(share("moss", 0.)?), damp: share("damp", 0.)?,
+            scale: above(b.f64("scale", 1.)?, "age() `scale`")?, seed: b.uint("seed", 1, 0)?, ..Default::default()
+        })))
     }
 
     /// All that a human() body is painted with, by material: `f.texture(tex.body(f, skin="#c68a6b") | {"Shirt": ...})`. Lips, cheeks, brows, lids and nails lie where the body has them.
