@@ -172,7 +172,7 @@ fn tools() -> Vec<Value> {
                 "timeout_s":{"type":"integer","minimum":30,"maximum":3600,"description":"launch: default 900"},
                 "offscreen":{"type":"boolean","description":"launch: false opens a window on the person's screen, only when they ask"},
                 "extra_args":{"type":"array","items":{"type":"string"},"description":"launch"},
-                "memory_gb":{"type":"number","minimum":0.5,"maximum":512,"description":"launch: the most it takes, default 10"},
+                "memory_gb":{"type":"number","minimum":0.5,"maximum":512,"description":"launch: the most it takes; default what it took here before, else 6"},
                 "gpu_gb":{"type":"number","minimum":0,"maximum":512,"description":"Likewise, default 5.5"},
                 "save":{"type":"boolean","description":"quit: default true"},
                 "force":{"type":"boolean","description":"quit: end one that does not answer, losing unsaved work. Only when the human says so"},
@@ -341,7 +341,7 @@ fn tools() -> Vec<Value> {
                 "contacts":{"type":"boolean","description":"Look at what hands, feet and held things touch, default true"},
                 "timeout_s":{"type":"integer","minimum":30,"maximum":7200,"description":"For the game, default 1800"},
                 "wait_s":{"type":"integer","minimum":0,"maximum":7200,"description":"How long to wait for a turn on the machine, default 900"},
-                "memory_gb":{"type":"number","minimum":0.5,"maximum":512,"description":"Memory it takes at its largest, for its turn on the machine (default 10)"},"gpu_gb":{"type":"number","minimum":0,"maximum":512,"description":"Graphics memory, likewise (default 5.5)"}
+                "memory_gb":{"type":"number","minimum":0.5,"maximum":512,"description":"Memory it takes at its largest, for its turn on the machine (default what films took here before, else 6)"},"gpu_gb":{"type":"number","minimum":0,"maximum":512,"description":"Graphics memory, likewise (default 5.5)"}
             }), &["to_s"], false),
     ]
 }
@@ -850,6 +850,9 @@ fn quit_editor_locked(project: &Project, save: bool, force: bool) -> Result<Valu
         return Ok(json!({"stopped": [], "saved": false, "port_free": crate::unreal_process::port_free(port),
             "notes": ["no editor is running this project"], "seconds": round(started.elapsed())}));
     }
+    if let Some(gb) = before.iter().filter_map(|pid| crate::engine_turn::peak_gb(*pid)).max_by(f64::total_cmp) {
+        crate::engine_turn::remember(&project.root, "editor", gb);
+    }
     // A game thread busy loading a map or compiling misses a single short probe.
     let reachable = (0..3).any(|attempt| {
         if attempt > 0 {
@@ -995,7 +998,7 @@ fn launch_editor(project: &Project, args: &Value) -> Result<Value> {
     // on disk is the previous session's, and its bind failures are not this one's.
     let mark = log_mark(project);
     let timeout = Duration::from_secs(args["timeout_s"].as_u64().unwrap_or(900).clamp(30, 3600));
-    let turn = crate::engine_turn::take("the Unreal editor", crate::engine_turn::Size::from(args, 10.0, 5.5), timeout)?;
+    let turn = crate::engine_turn::take("the Unreal editor", crate::engine_turn::Size::unreal(args, &project.root, "editor"), timeout)?;
     let started = std::time::Instant::now();
     let pid = crate::unreal_process::launch(&engine, &project.uproject, port, &extra, args["offscreen"] != false)?;
     if let Some(dir) = editor_record(project).parent() { std::fs::create_dir_all(dir)?; }

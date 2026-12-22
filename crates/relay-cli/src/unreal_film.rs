@@ -58,7 +58,7 @@ pub fn film(game: &Game, args: &Value) -> Result<Value> {
     let script = out.join("record.py");
     std::fs::write(&script, format!("import json\nARGS = json.loads({})\n{RECORDER}", serde_json::to_string(&given.to_string())?))?;
 
-    let size = crate::engine_turn::Size::from(args, 10.0, 5.5);
+    let size = crate::engine_turn::Size::unreal(args, game.root, "film");
     let wait = Duration::from_secs(args["wait_s"].as_u64().unwrap_or(900).min(7200));
     let turn = crate::engine_turn::take("filming the game (no window)", size, wait)?;
     let started = std::time::Instant::now();
@@ -73,6 +73,9 @@ pub fn film(game: &Game, args: &Value) -> Result<Value> {
     let result = finish(&out, &wav, &ask, ended.is_none());
     let _ = std::fs::remove_file(&wav);
     let mut result = result?;
+    if let Some(gb) = result.as_object_mut().and_then(|answer| answer.remove("peak_gb")).and_then(|gb| gb.as_f64()) {
+        crate::engine_turn::remember(game.root, "film", gb);
+    }
     result["seconds"] = json!(started.elapsed().as_secs());
     if let Some(note) = note {
         result["notes"].as_array_mut().expect("a list").push(json!(note));

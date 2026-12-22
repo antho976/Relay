@@ -532,9 +532,18 @@ class Film(object):
             self.gather()
         except Exception:
             error = error or traceback.format_exc()
-        leave({"error": error, "frames": len(self.camera), "notes": self.notes})
+        leave({"error": error, "frames": len(self.camera), "notes": self.notes, "peak_gb": peak_gb()})
         if not closing:
             unreal.SystemLibrary.execute_console_command(self.world, "quit")
+
+
+def peak_gb():
+    """The most memory this game has held, what was swapped out included; None where it is not told."""
+    try:
+        kb = dict((k, float(v.split()[0])) for k, _, v in (line.partition(":") for line in open("/proc/self/status")) if k in ("VmHWM", "VmRSS", "VmSwap"))
+        return round(max(kb["VmHWM"], kb.get("VmRSS", 0) + kb.get("VmSwap", 0)) / 1048576, 2)
+    except Exception:
+        return None
 
 
 def leave(done):

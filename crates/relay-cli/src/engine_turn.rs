@@ -6,6 +6,7 @@ use anyhow::{bail, Result};
 use relay_bus::{Actor, Request};
 use relay_core::socket::Client;
 use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 /// What a program takes at its largest, in GB.
@@ -16,10 +17,56 @@ pub struct Size {
 }
 
 impl Size {
-    /// `memory_gb` and `gpu_gb` of a call, or what such a program takes as a rule.
-    pub fn from(args: &Value, memory: f64, gpu: f64) -> Size {
-        Size { memory: args["memory_gb"].as_f64().unwrap_or(memory), gpu: args["gpu_gb"].as_f64().unwrap_or(gpu) }
+    /// `memory_gb` and `gpu_gb` of a call to start Unreal on the project in `root`, or what
+    /// `which` of its programs ("editor", "film") took there before ([`remember`]).
+    pub fn unreal(args: &Value, root: &Path, which: &str) -> Size {
+        let memory = args["memory_gb"].as_f64().or_else(|| took(&record(root), which)).unwrap_or(UNREAL_GB);
+        Size { memory, gpu: args["gpu_gb"].as_f64().unwrap_or(5.5) }
     }
+}
+
+/// Memory Unreal is given room for in a project it was not measured in yet: a small one's editor
+/// peaks at about 5 GB, a large one's at 8 to 10, which the next start then asks for.
+const UNREAL_GB: f64 = 6.0;
+/// How many of the last runs are remembered: the largest of them is what the next is taken to need.
+const RUNS: usize = 5;
+
+/// Where a project's peaks are kept: `{"editor": [5.2], "film": [6.1, 6.4]}`, in GB, newest last.
+fn record(root: &Path) -> PathBuf {
+    root.join("Saved/Relay/memory.json")
+}
+
+fn peaks(record: &Path) -> Value {
+    std::fs::read(record).ok().and_then(|raw| serde_json::from_slice(&raw).ok()).filter(Value::is_object).unwrap_or_else(|| json!({}))
+}
+
+/// What `which` took at its largest of late, and a fifth more, 1.5 GB at most, for what it did not do then.
+fn took(record: &Path, which: &str) -> Option<f64> {
+    let most = peaks(record)[which].as_array()?.iter().filter_map(Value::as_f64).filter(|gb| gb.is_finite()).fold(0.0, f64::max);
+    (most > 0.5).then(|| ((most + (most * 0.2).min(1.5)) * 10.0).ceil() / 10.0)
+}
+
+/// Notes that `which` took `gb` at its largest in the project in `root`.
+pub fn remember(root: &Path, which: &str, gb: f64) {
+    if !(gb.is_finite() && gb > 0.5) {
+        return;
+    }
+    let (record, mut all) = (record(root), peaks(&record(root)));
+    let mut runs: Vec<f64> = all[which].as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
+    runs.push((gb * 10.0).round() / 10.0);
+    all[which] = json!(runs[runs.len().saturating_sub(RUNS)..]);
+    let _ = record.parent().map(std::fs::create_dir_all);
+    let _ = std::fs::write(record, all.to_string());
+}
+
+/// The most memory process `pid` has held, in GB, what was swapped out included.
+pub fn peak_gb(pid: u32) -> Option<f64> {
+    peak_of(&std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?)
+}
+
+fn peak_of(status: &str) -> Option<f64> {
+    let kb = |key: &str| status.lines().find_map(|line| line.strip_prefix(key)?.split_whitespace().next()?.parse::<f64>().ok());
+    Some(kb("VmHWM:")?.max(kb("VmRSS:").unwrap_or(0.0) + kb("VmSwap:").unwrap_or(0.0)) / 1024.0 / 1024.0)
 }
 
 /// A turn, or why there is none. Given back when dropped, unless it was handed over.
@@ -67,12 +114,12 @@ pub fn take(what: &str, size: Size, wait: Duration) -> Result<Held> {
                 return Ok(Err(format!("not started: there was no room for {what} in {} s ({why}). machine.turns shows who runs and who waits; try again later, or wait with bus.wait on machine.turns.changed.", wait.as_secs())));
             }
             bus.ask("bus.wait", json!({"events": ["machine.turns.changed", "machine.turn.granted"], "timeout_ms": 1000})).await?;
-            // Asking again is the same turn while it waits; one given back (`machine.release`)
+            // Only looked at, which wakes nobody else who waits. One given back (`machine.release`)
             // is not asked for again, which would only stand in line anew.
-            if !still_held(&bus.ask("machine.turns", json!({})).await?, &id) {
-                return Ok(Err(format!("not started: turn {id} was given back while {what} waited for it (machine.release); ask again when it should run")));
+            match crate::turn::in_line(&bus.ask("machine.turns", json!({})).await?, &id) {
+                Some(now) => turn = now,
+                None => return Ok(Err(format!("not started: turn {id} was given back while {what} waited for it (machine.release); ask again when it should run"))),
             }
-            turn = bus.ask("machine.claim", ask.clone()).await?;
         }
     });
     match answer {
@@ -80,11 +127,6 @@ pub fn take(what: &str, size: Size, wait: Duration) -> Result<Held> {
         Ok(Err(why)) => bail!("{why}"),
         Err(error) => Ok(none(Some(format!("started without a turn on the machine, so other sessions do not know of it: {error:#}")))),
     }
-}
-
-/// Whether `machine.turns` still holds turn `id`.
-fn still_held(turns: &Value, id: &Value) -> bool {
-    turns["turns"].as_array().is_some_and(|turns| turns.iter().any(|turn| turn["turn_id"] == *id))
 }
 
 impl Held {
@@ -147,11 +189,31 @@ fn on_bus<T: Send>(work: impl AsyncFnOnce(&mut Bus) -> Result<T> + Send) -> Resu
 mod tests {
     use super::*;
 
-    /// A turn given back while it waited is no longer in `machine.turns`: the wait ends there.
     #[test]
-    fn a_turn_given_back_is_not_held() {
-        let turns = json!({"turns": [{"turn_id": 3, "state": "waiting"}, {"turn_id": 4, "state": "running"}]});
-        assert!(still_held(&turns, &json!(3)) && still_held(&turns, &json!(4)));
-        assert!(!still_held(&turns, &json!(5)) && !still_held(&json!({}), &json!(3)));
+    fn unreal_asks_for_what_it_took_in_this_project_before() {
+        let dir = tempfile::tempdir().unwrap();
+        let asks = |which: &str| Size::unreal(&json!({}), dir.path(), which).memory;
+        assert_eq!(asks("editor"), UNREAL_GB, "nothing known yet");
+        remember(dir.path(), "editor", 5.0);
+        assert_eq!((asks("editor"), asks("film")), (6.0, UNREAL_GB));
+        // A large project's asks for as much as it needs, and what the call says stands.
+        remember(dir.path(), "editor", 9.5);
+        assert_eq!(asks("editor"), 11.0);
+        assert_eq!(Size::unreal(&json!({"memory_gb": 4, "gpu_gb": 3}), dir.path(), "editor").memory, 4.0);
+        // Only the last few runs count, and nonsense never does.
+        remember(dir.path(), "editor", 0.0);
+        remember(dir.path(), "editor", f64::NAN);
+        for _ in 0..RUNS { remember(dir.path(), "editor", 3.0); }
+        assert_eq!(asks("editor"), 3.6);
+        std::fs::write(record(dir.path()), "not json").unwrap();
+        assert_eq!(asks("editor"), UNREAL_GB);
+    }
+
+    #[test]
+    fn a_programs_peak_counts_what_was_swapped_out() {
+        assert_eq!(peak_of("VmHWM:\t 5242880 kB\nVmRSS:\t 2097152 kB\nVmSwap:\t 2097152 kB\n"), Some(5.0));
+        assert_eq!(peak_of("VmHWM:\t 3145728 kB\nVmRSS:\t 3145728 kB\nVmSwap:\t 3145728 kB\n"), Some(6.0));
+        assert_eq!(peak_of("Name:\tzombie\n"), None);
+        assert!(peak_gb(std::process::id()).is_some_and(|gb| gb > 0.0));
     }
 }
