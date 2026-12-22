@@ -8,7 +8,7 @@ description: Working on an Unreal project as an agent - the editor off-screen, s
 Tags: [tested] seen in our project, [source] read in the 5.9 source, [judgement] our opinion.
 
 Load with ToolSearch: `select:mcp__unreal__ue_toolset,mcp__unreal__ue_play`.
-The others, loaded the same way when you need them: `ue_level_actors` (what stands where; `check: true` finds faults); `ue_assets` (`find`, `refs`, `blueprint`, `export` and `import` of tables, `audit`); `ue_screenshot`; `ue_film` (a film with sound, and what is wrong in it: hands in things, sliding feet, freezes, jumps); `ue_anim` (compare two films, list the clips that changed, measure a pose or clip; `images`); `ue_model` (a model in the game and on Relay's Design tab, both ways); `ue_profile`; `ue_run_tests`. Of those at hand: `ue_project_info` (engine, modules, maps), `ue_api` (what a C++ type or function takes), `ue_log crash`, `ue_python console`, `ue_editor` `check`, `status`, `quit`, `release`.
+The others, loaded the same way when you need them: `ue_level_actors` (what stands where; `check: true` finds faults); `ue_assets` (`find`, `refs`, `blueprint`, `export` and `import` of tables, `audit`); `ue_screenshot`; `ue_film` (a film with sound, and what is wrong in it: hands in things, sliding feet, freezes, jumps); `ue_anim` (compare two films, list the clips that changed, measure a pose or clip; `images`); `ue_model` (a model in the game and on Relay's Design tab, both ways; with `art` the import of recipes and .glb files); `ue_profile`; `ue_run_tests`. Of those at hand: `ue_project_info` (engine, modules, maps), `ue_api` (what a C++ type or function takes), `ue_log crash`, `ue_python console`, `ue_editor` `check`, `status`, `quit`, `release`.
 
 ## Which page to read
 

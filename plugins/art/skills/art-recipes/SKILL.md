@@ -21,7 +21,8 @@ from files, LODs, broken pieces), `figures` (anything with bones) and `clips` (m
    what, `"wear"` and `"dirt"` show the vertex colour channels the materials use.
 5. `art_export(recipe, dir)` when the build has no failures. Mend what `fails` says: skin through a robe is what a
    player sees. One that may stay is named: `accept=[{"check": "poke", "of": "Robe", "why": "only his back is seen"}]`.
-   The film's answer repeats it, and so does your report.
+   The film's answer repeats it, and so does your report. In an Unreal project `ue_model {art: recipe, into: "/Game/..."}` exports
+   and brings all of it into the game, the first time and after every change; an import script of your own loses clips and placed actors.
 
 ## Characters
 

@@ -35,7 +35,7 @@ Read it back: `unreal.AnimPoseExtensions.get_anim_pose_at_frame(seq, i, options)
 
 FBX goes through Interchange by default (`Interchange.FeatureFlags.Import.FBX`), which may ignore options set on `FbxImportUI`. Import one file, measure, then the rest. `SkeletalMeshToolset.ImportFile` brings in meshes.
 
-A glb imported again over its mesh leaves the old clips: reimport each clip itself (`unreal-pipeline`, `reference/editor-python.md`).
+A glb comes in with `ue_model {art, into}`, the second time too: any other way leaves the old clips, or puts one clip's movement into another (`unreal-pipeline`, `reference/editor-python.md`).
 
 ## Blend spaces
 

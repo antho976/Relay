@@ -26,7 +26,7 @@ Each tool's own description says what it takes. This page is what they don't say
 | The run was cut short in a test | That test crashed. Those before it count, those after it never ran |
 | `pawn`: none | The game runs with no body for the player: no PlayerStart, or something in its place. Nothing you press will do anything |
 | `assets_old` | The game shows these as they were before their source changed. Import them again, unless somebody else is at them. Listed after an import: it left them out, and each has to be reimported itself (next row) |
-| `import_problems`: NOT renewed | The import renewed the mesh and left its old clips, textures or materials. Reimport each by name, as `editor-python.md` shows |
+| `import_problems`: NOT renewed | The import renewed the mesh and left its old clips, textures or materials. `ue_model {art: <the file>, into: <its folder>}` brings all of it |
 | `sources_old`, or `import_problems` with an old version | The source here is older than what the asset was made from. Don't import it: get the newer file from the checkout that made it |
 | Quit refused, a package can't be saved | Save it by name, or ask. `force: true` loses the work |
 
@@ -37,6 +37,7 @@ Each tool's own description says what it takes. This page is what they don't say
 - A failed build keeps the old editor and the old game running. Don't film or test it.
 - Does the level make sense: `ue_level_actors` with `check: true` finds floating, buried, doubled and empty actors, missing collision and a blocked PlayerStart [tested].
 - Does the game work: `ue_play` with `expect`. One call that presses, clicks, measures and judges, without pictures. Ask for a picture only where the look is the question.
+- An Art recipe or a `.glb` into the game, again after each change: `ue_model {art, into}`. Read `lost`, `wrong` and `failed` first; what is `lost` goes in your report. Materials are instances of `/Game/Relay/M_Art`, or of the parent in `material`; a slot the file only names gets the project's own of that name (`materials: {"Oak": "/Game/..."}` when there are several). `skeleton` puts a body on one the project has.
 - A mesh or clip is done: `ue_model {asset}` shows it on Relay's Design tab with its materials and clips, 1 s for a crab of 56,134 triangles and six clips, and up to 13 s the first time many materials are baked [tested]. Do it after the materials and the clips are right: it shows the asset as it is now. `blender_to_unreal` does it by itself.
 - A simple prop (furniture, crates, signs): draw it as a `<model>` in Design, where the person can turn it and change it, then `ue_model {design: "relay:design/12/stool", into: "/Game/Props"}`. Later only `{design}`. It says under `kept` what it left as somebody changed it. When it refuses because the mesh was edited, ask the person first; don't pass `replace` on your own [tested].
 - `ue_log` without arguments gives each error and warning once, with its count.

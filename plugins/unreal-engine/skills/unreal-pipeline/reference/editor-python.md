@@ -202,18 +202,16 @@ These cost hours once. Check here before debugging them again.
   restart, while `save_packages` and the Asset Registry kept working. The tools now ask the
   registry. If you see it in your own scripts, use the registry, and restart the editor when
   convenient.
-- *Importing a glb over a character that is there renews the mesh alone*, with no error: an import whose
-  name is an existing asset becomes a reimport of that asset, and the file's clips, textures and
-  materials stay old (UE 5.8 and 5.9, `UInterchangeManager::ImportInternal`). New clips in it do not
-  come either. `ue_python` names what was left in `import_problems`. Reimport each, which keeps what
-  points at it [read in the engine's source, not run]:
-  ```python
-  p = unreal.ImportAssetParameters(); p.is_automated = True
-  m = unreal.InterchangeManager.get_interchange_manager_scripted()
-  for path in ("/Game/Man/SK_ManTake", "/Game/Man/SK_ManOut"):
-      a = unreal.load_asset(path); m.reimport_asset(a, p); unreal.EditorAssetLibrary.save_loaded_asset(a)
-  ```
-  For a clip that is new in the file: delete the mesh and its clips, then import (their references break).
+- *Bringing a glb in, the first time and every time after, is one call*: `ue_model {art: "Art/man.star", into: "/Game/Characters/Man"}`
+  (a recipe, a `.glb`, a folder or a list). It renews mesh, clips, textures and materials in place, brings new clips, names those
+  gone from the file, compares sizes, bones and poses with it, and says in `lost` what in the level let go. Don't write an import
+  script for it, and never delete an asset to import it again: every actor, sequence and Blueprint that shows it goes empty without
+  a word. It happened. [the tool is proven with a stand-in for the editor, not yet in a real one]
+  Why a script goes wrong [source, UE 5.8 and 5.9]: an import whose name is an existing asset becomes a reimport of that asset alone
+  (`UInterchangeManager::ImportInternal`), so clips and textures stay old and new clips do not come; and
+  `InterchangeManager.reimport_asset` knows a clip by its place in the file, so after a clip was put before it, another's movement
+  lands in it (`ShouldReimportFactoryNode`, the uid in `InterchangeGltfAnimation.cpp`). `ue_python` still names in `import_problems`
+  what an import of your own left old.
 - *Re-importing over an existing mesh* kept the old import settings and data; consolidating
   half-worked, and a deleted file stayed on disk until a restart. `blender_to_unreal` imports with
   `replace_existing_settings`. When a re-import still looks stale, import under a new name and
