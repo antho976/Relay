@@ -11,6 +11,11 @@ Checked against the 5.9 source. [source] = read in the engine, [tested] = happen
 **You can't hear.** So never report "it sounds good". For every sound write down what is said or what it is, the length,
 the loudness and where it plays. Then let a person judge by ear. Never replace a sound a person has picked. [tested]
 
+**Making and checking sounds.** Relay's `sound.make` makes effects, voice and music with the person's ElevenLabs key; you never see
+or ask for the key. Give `expect` (breath, hit, voice, ...), a few `takes` and `to`: the takes are checked and the best is put in
+your checkout. `sound.check` hears any file for you (a moan where a breath was asked for, two hits, clipping, a loop that does not
+meet) and draws it: open the picture. `sound.plan` says the credits first. Don't make the person choose; they say later what to swap.
+
 Code, footsteps, sliders and the recording recipe are in `reference/audio-cookbook.md`: read it before you write code.
 
 Load with ToolSearch: `select:mcp__unreal__ue_film,mcp__unreal__ue_toolset,mcp__unreal__ue_play`. `ue_film`: a film with sound, and what is wrong in it; `ue_play`: play with keys, clicks and checks.
@@ -30,6 +35,8 @@ removes the hitch at the first play. [tested]
 | Make Attenuation, Concurrency, Class, Submix assets | Python with the asset's factory | Content Browser > Add > Audio |
 | MetaSound graph | `MetaSoundToolset` (`MetaSoundAuthoringToolset`, `...DiscoveryToolset`, `...InspectionToolset`) | Python with `unreal.MetaSoundBuilderSubsystem` and `MetaSoundEditorSubsystem` |
 | Sound Cue graph | Don't. Use a MetaSound or pick the wave in code | Sound Cue editor |
+| Making a sound, a voice line, music | `sound.make` | |
+| Hearing a file | `sound.check` | |
 | Cutting, joining, loudness of files | ffmpeg before the import | |
 
 They run through `ue_toolset`. We have not tried the MetaSound one [source]: read Epic's `MetaSoundFundamentalsSkill` first (`AgentSkillToolset.GetSkills`, see `unreal-pipeline` `reference/engine-tools.md`).
