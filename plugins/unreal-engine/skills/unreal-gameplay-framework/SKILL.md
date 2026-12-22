@@ -14,7 +14,7 @@ First: `unreal-fundamentals`, `unreal-cpp`. Near: `unreal-blueprints`, `unreal-a
 
 ## The tools for this
 
-Load them with ToolSearch: `select:mcp__unreal__ue_api,mcp__unreal__ue_build,mcp__unreal__ue_play,mcp__unreal__ue_run_tests,mcp__unreal__ue_log`.
+Load with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_run_tests`.
 `ue_api`: what a C++ type or function takes, its include and module; `ue_build`: build; `files` compiles single files beside the editor; `ue_play`: play with keys, clicks and checks; `ue_run_tests`: automation tests; `ue_log`: each error once.
 
 ## Who owns what

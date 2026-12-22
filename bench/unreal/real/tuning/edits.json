@@ -1,0 +1,3 @@
+[["Data/Enemies.csv", "Name,Health,Speed\nGrunt,80,320\nArcher,55,280\n", "Name,Health,Speed,BlowDamage\nGrunt,80,320,14\nArcher,55,280,18\n"],
+ ["Source/Bench/EnemyRow.h", "\tfloat Speed = 300.f;\n", "\tfloat Speed = 300.f;\n\n\t/** What one blow takes from the player. */\n\tUPROPERTY(EditAnywhere, BlueprintReadOnly, Category = \"Enemy\")\n\tfloat BlowDamage = 18.f;\n"],
+ ["Source/Bench/Enemy.cpp", "\treturn 18.f;\n", "\tconst FEnemyRow* Mine = Row();\n\treturn Mine ? Mine->BlowDamage : 0.f;\n"]]

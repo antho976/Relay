@@ -169,6 +169,11 @@ impl Fixture {
     fn wait_state(&self, state: &str) {
         wait_until(&format!("the chat to be {state}"), || self.state() == state);
     }
+    /// A window that opens now shows what one that listened from the start does. The chat reads idle a
+    /// moment before the last of a turn's events is stored and reaches a listener.
+    fn agrees(&mut self) {
+        wait_until("what was listened to and what is read to agree", || read(&self.get()) == self.shown());
+    }
     /// The chat as a window that listened from the start shows it.
     fn shown(&mut self) -> Screen {
         self.listen();
@@ -215,6 +220,7 @@ fn a_job_runs_as_a_chat_and_reads_back_as_it_was_shown() {
     assert_eq!(code(call(&f.engine, "chat.answer", json!({"session": f.name, "ask": ask, "allow": true}))), "chat.ask_unknown", "answered once");
 
     f.wait_state("idle");
+    f.agrees();
     let shown = f.shown();
     let page = f.get();
     assert_eq!(read(&page), shown, "a window that opens now shows what one that listened did");
@@ -265,7 +271,7 @@ fn a_job_runs_as_a_chat_and_reads_back_as_it_was_shown() {
     assert_eq!(args.len(), 2);
     assert!(args[1].as_array().unwrap().windows(2).any(|pair| pair[0] == "--resume" && pair[1] == "00000000-0000-4000-8000-000000000001"), "{}", args[1]);
     assert_ne!(f.session()["pid"], pid);
-    assert_eq!(read(&f.get()), f.shown());
+    f.agrees();
     // Closed, the agent is gone before its checkout is.
     let (pid, worktree) = (f.session()["pid"].as_i64().unwrap(), f.session()["worktree"].as_str().unwrap().to_string());
     ok(&f.engine, "session.close", json!({"session": f.name, "discard_changes": true}));
@@ -335,7 +341,7 @@ fn a_turn_is_stopped_and_an_agent_that_will_not_stop_is_ended() {
     wait_until_within("the agent ended", Duration::from_secs(20), || f.session()["state"] == "exited");
     f.wait_for("the end said", |event| matches!(event, Event::Ended { why, .. } if why == "exited"));
     assert_eq!(f.state(), "asleep");
-    assert_eq!(read(&f.get()), f.shown());
+    f.agrees();
     f.write("still there?");
     f.wait_for("an answer from a new agent", |event| matches!(event, Event::Text { text, .. } if text == "Two words."));
 }
@@ -431,7 +437,7 @@ fn an_exception_an_agent_asks_relay_for_shows_in_its_chat() {
     f.wait_for("the answer", |event| matches!(event, Event::Answered { id, allow: false, reason } if *id == ask && reason.as_deref() == Some("not on main")));
     let page = f.get();
     assert_eq!(page["chat"]["asks"], 0);
-    assert_eq!(read(&page), f.shown());
+    f.agrees();
 }
 
 /// An ask nobody answers does not hold its agent: it is told so and its turn goes on, the card

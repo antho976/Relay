@@ -9,7 +9,7 @@ Tags: [tested] seen in our project, [source] read in the 5.9 source, [judgement]
 
 ## The tools for this
 
-Load them with ToolSearch: `select:mcp__unreal__ue_project_info,mcp__unreal__ue_editor,mcp__unreal__ue_build,mcp__unreal__ue_api,mcp__unreal__ue_log,mcp__unreal__ue_python,mcp__unreal__ue_toolset,mcp__unreal__ue_play`.
+Load with ToolSearch: `select:mcp__unreal__ue_toolset,mcp__unreal__ue_play`.
 `ue_project_info`: engine, modules, maps; `ue_editor launch`: an editor without a window; `ue_build`: build; `files` compiles single files beside the editor; `ue_api`: what a C++ type or function takes, its include and module; `ue_log`: each error once; `ue_python`: Python in the editor; `ue_toolset`: Epic's 2,348 editor tools; `ue_play`: play with keys, clicks and checks.
 
 The others, loaded the same way when you need them: `ue_level_actors` (what stands where; `check: true` finds faults); `ue_assets find` (find assets); `ue_assets refs` (who uses it); `ue_screenshot` (a picture from any place); `ue_film` (a film with sound, every joint, freezes and jumps); `ue_anim` (measure a pose or clip); `ue_anim images` (pictures of a clip); `ue_python console` (one command); `ue_model` (a model in the game and on Relay's Design tab, both ways); `ue_profile` (frame, game, draw and GPU times); `ue_run_tests` (automation tests); `ue_log crash` (the last crash); `ue_assets export/import` (tables to CSV and back); `ue_assets blueprint` (read many Blueprints); `ue_assets audit` (bad textures, meshes and references); `ue_editor check` (repair an editor opened by hand); `ue_editor status` (who has the editor); `ue_editor quit` (save and close it); `ue_editor release` (give it up).

@@ -1251,26 +1251,45 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   starting looks at the same `stat`. Nothing reads on a clock. A new list is said with `provider.changed`;
   a read that fails keeps the last list and is tried again no sooner than ten minutes later. Kept in
   memory only: the first ask after a start reads it again in about a second.
-- **D190 What a chat came to outlives the chat.** Closing a chat deletes its events and Claude deletes
-  its logs, so the next agent solved the same thing again. Each turn's question, report, files, commits and
-  failures are kept in `past.db`, worked out from the chat's own events so that no model is paid for it, and
-  searched by their words (`docs/engine/PAST.md`). An agent finds its own project's only: chats stay closed
-  to other agents (`chat.get` is the person's alone), and what is opened is what a turn came to, not what was
-  said in it line by line. It is a reading of `data` and not a ninth tool, since every chat pays for a tool's
-  description on every request.
-- **D191 A chat is handed the person's earlier answers when they fit, not a list of them.** What they
-  chose or turned down reached the one agent that asked and was deleted after 30 days, so the next asked again
-  or got it wrong. The answers are kept, and one goes with the person's message when the two share near two
-  rare words: 15 of 16 in the test set, one wrong in 26 messages, nothing sent otherwise. A list read into
-  every chat would cost every request of every chat. What agents learn stays in Claude Code's own memory: a second place to
-  write it would be two truths.
-- **D192 A big job is split by its own chat, and run by the engine.** An agent that has read the code
-  names the parts and their files; the engine refuses parts that share one, asks the person once,
-  starts a chat a part, joins their branches and tells the asking chat once (`docs/engine/SPLIT.md`). No agent
-  waits on, watches or merges another: that is where a job over several chats spent its turns. It is the
-  `plan` tool and not a ninth, and how to split is told when asked, since every chat pays for a tool's
-  words on every request. What changed together in the past is not consulted: on this repository it was
-  wrong more often than right.
+- **D183 An Unreal worktree shares the assets and the build of the others.** Chats were sent to the main
+  checkout because a worktree cost a copy of every LFS file and a build from nothing. Git now checks out LFS
+  pointers and each becomes its object from the repository's store by sharing extents, with the index given
+  the finished file's size and times, so no status reads an asset again. The build cannot simply be copied:
+  UnrealBuildTool compares command lines, which hold the project's path, and a copied makefile would make it
+  build the other checkout. So `ue_build` runs it in a mount namespace where the worktree stands at the main
+  checkout's path; what is built there is kept in `.relay/unreal-build/`, apart from `Intermediate/Build`, so a
+  script that knows nothing of this builds as it always did. The first `ue_build`, or start of the editor,
+  copies the build of the checkout with the most source files in common. The check before a push runs in the
+  same place, and `relay unreal-view -- <command>` puts a project's own script there. Without shared extents or
+  user namespaces everything works as before, only slower. Measured in `docs/perf/UNREAL-2026-12-21.md` with a
+  stand-in for the build tool. A first run on Unreal 5.9 found two habits of the real one. It moves its last
+  log aside in `~/.config/Epic/UnrealBuildTool` before it waits for its turn, and the second of two builds
+  started together died there: in the view that folder is the worktree's own (`.relay/unreal-tool/`), and
+  `ue_build` at a checkout's own path starts again. And a file saved within a second of its object counts as
+  unchanged, while the build says it succeeded: such a file is given a time the build tool sees. A main
+  checkout that holds nothing (no commit on its branch) is no donor, and its worktrees share a build all the
+  same, from the second one on; one a script has built already goes on at its own path.
+- **D184 An Unreal change is built once, beside the editor that runs it.** Linux has no Live Coding, so new C++
+  means a new editor, and the loop ran the build tool twice: to compile while the editor was open, then to link
+  when it was gone. It now links too while the editor runs (`-NoHotReloadFromIDE`, and every library made a file
+  of its own first, so nothing writes into code that is mapped), and the editor is away only for its own restart.
+  If a numbered hot-reload module appears all the same, the build is made again without the editor, as before.
+  `files` runs the engine's compiler with the response file the build tool left beside the object, and writes
+  that same object, so the next build finds it done; whatever that could get wrong (a build rule, a header with
+  reflected types, a file never compiled alone, the precompiled header) goes to the build tool, as a whole
+  build beside the editor. It was asked for the one file at first (`-SingleFile`), which leaves the precompiled
+  header out: on Unreal 5.9 a file of the game that builds failed there, and from then on every time, since that
+  run left newer arguments behind. A mistake led there too, because the compiler colors its errors and Relay
+  did not read them as such. The six tools an Unreal chat starts with come whole with it, in place of a
+  look-up first. Measured in `docs/perf/UNREAL-2026-12-21.md`.
+- **D185 An asset's own record of its source decides whether it is current, and which way it is not.** Sources of an
+  Unreal game are too big for git and stay in the checkout that made them, so the game showed old assets, and an import from
+  an old folder put old versions back, both without a word. Every imported asset keeps its source's name, time and
+  MD5 in its header, so files alone answer it in 15 ms: a source that is newer is named with every film, playtest and
+  launch, one that is older with `ue_project_info`, as something not to import. A script that imports is not
+  refused: it waits for files still being written, and its answer says what went back or was read half. Scripts that go
+  around Relay can ask `relay unreal-sources <folder>` first. An asset that records neither time nor MD5, as a font face
+  does, is counted and never called old.
 - **D196 A turn lasts as long as the editor, and a stuck build says so.** A script that starts an editor in the
   background and ends gave its turn back at once, and a second editor started beside the first. A flag for it
   would be one more thing agents forget and one more line every chat reads, so `relay turn` does it unasked: it
@@ -1301,3 +1320,23 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   what decides whether to stop now or rebase later. Sessions that no hook answers (Codex, a push to another
   branch than the base) still get the mail. Nothing asks GitHub more often for it: the shared branch is one
   more name in the query the pull requests already make every three minutes.
+- **D190 What a chat came to outlives the chat.** Closing a chat deletes its events and Claude deletes
+  its logs, so the next agent solved the same thing again. Each turn's question, report, files, commits and
+  failures are kept in `past.db`, worked out from the chat's own events so that no model is paid for it, and
+  searched by their words (`docs/engine/PAST.md`). An agent finds its own project's only: chats stay closed
+  to other agents (`chat.get` is the person's alone), and what is opened is what a turn came to, not what was
+  said in it line by line. It is a reading of `data` and not a ninth tool, since every chat pays for a tool's
+  description on every request.
+- **D191 A chat is handed the person's earlier answers when they fit, not a list of them.** What they
+  chose or turned down reached the one agent that asked and was deleted after 30 days, so the next asked again
+  or got it wrong. The answers are kept, and one goes with the person's message when the two share near two
+  rare words: 15 of 16 in the test set, one wrong in 26 messages, nothing sent otherwise. A list read into
+  every chat would cost every request of every chat. What agents learn stays in Claude Code's own memory: a second place to
+  write it would be two truths.
+- **D192 A big job is split by its own chat, and run by the engine.** An agent that has read the code
+  names the parts and their files; the engine refuses parts that share one, asks the person once,
+  starts a chat a part, joins their branches and tells the asking chat once (`docs/engine/SPLIT.md`). No agent
+  waits on, watches or merges another: that is where a job over several chats spent its turns. It is the
+  `plan` tool and not a ninth, and how to split is told when asked, since every chat pays for a tool's
+  words on every request. What changed together in the past is not consulted: on this repository it was
+  wrong more often than right.

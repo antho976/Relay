@@ -452,6 +452,9 @@ pub fn measure(f: &Figure, c: &Clip) -> Motion {
         }
     }
 
+    // ---- what one would see watching it: weight, life, what is held, what was asked
+    super::sense::all(&super::sense::Seen { f, c, rest: &rest, frames: &frames, walks }, &mut say);
+
     let mut busy: Vec<(String, f32)> = f.joints.iter().zip(&move_of).map(|(j, d)| (j.name.clone(), round(*d, 1.))).collect();
     busy.sort_by(|a, b| b.1.total_cmp(&a.1));
     busy.truncate(6);
@@ -510,26 +513,35 @@ fn inside(f: &Figure, c: &Clip, scale: f32, say: &mut dyn FnMut(&'static str, Se
     if faces.len() < 50 {
         return;
     }
-    let depth = |at: &[V3], hand: usize| -> f32 {
-        let tris: Vec<[V3; 3]> = faces.iter().map(|t| t.map(|v| at[v as usize])).collect();
-        let tree = Bvh::new(tris.clone());
-        let pts: Vec<usize> = (0..at.len()).filter(|&v| owner[v] == hand).collect();
-        let step = pts.len().div_ceil(60).max(1);
-        pts.iter().step_by(step).fold(0f32, |most, &v| match tree.nearest(at[v], 0.25 * scale) {
+    // Each hand's points looked at, the same at every time.
+    let pts: Vec<Vec<usize>> = hands.iter().map(|&h| {
+        let all: Vec<usize> = (0..f.mesh.positions.len()).filter(|&v| owner[v] == h).collect();
+        let step = all.len().div_ceil(60).max(1);
+        all.into_iter().step_by(step).collect()
+    }).collect();
+    // How deep inside the trunk each hand goes, at one pose: the farthest of its points from the
+    // trunk's skin that the trunk is all round, of those `counts` lets count. The trunk is made
+    // into a tree once for both hands, and the costly all-round test is asked of the farthest first.
+    let depth = |at: &[V3], counts: &dyn Fn(usize, f32) -> bool| -> Vec<f32> {
+        let tree = Bvh::new(faces.iter().map(|t| t.map(|v| at[v as usize])).collect());
+        pts.iter().enumerate().map(|(k, pts)| {
+            let mut near: Vec<(f32, usize)> = pts.iter().filter_map(|&v| tree.nearest(at[v], 0.25 * scale).map(|(d, ..)| (d, v))).filter(|&(d, _)| d > 0. && counts(k, d)).collect();
+            near.sort_by(|a, b| b.0.total_cmp(&a.0));
             // The trunk is open where arms and shins leave it, so the way its nearest face looks
             // says nothing there: a point is inside when the trunk is all round it.
-            Some((d, ..)) if d > most && around(&tris, at[v]) > 0.5 => d,
-            _ => most,
-        })
+            near.into_iter().find(|&(_, v)| around(tree.triangles(), at[v]) > 0.5).map_or(0., |(d, _)| d)
+        }).collect()
     };
     let still = f.mesh.positions.to_vec();
-    let base: Vec<f32> = hands.iter().map(|h| depth(&still, *h)).collect();
+    let base: Vec<f32> = depth(&still, &|_, _| true);
     let step = c.frames.len().div_ceil(16).max(1);
     let mut worst = vec![(0f32, 0usize); hands.len()];
     for i in (0..c.frames.len()).step_by(step) {
         let at = f.posed(&c.frames[i], &[]);
-        for (k, h) in hands.iter().enumerate() {
-            let d = depth(&at, *h) - base[k];
+        // Only what is past both the deepest yet and what is said counts: below that it changes nothing.
+        let past: Vec<f32> = worst.iter().map(|w| w.0.max(0.02 * scale)).collect();
+        for (k, d) in depth(&at, &|k, d| d - base[k] > past[k]).into_iter().enumerate() {
+            let d = d - base[k];
             if d > worst[k].0 {
                 worst[k] = (d, i);
             }

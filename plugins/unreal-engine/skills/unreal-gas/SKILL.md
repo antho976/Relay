@@ -18,7 +18,7 @@ numbers should be).
 
 ## The tools for this
 
-Load them with ToolSearch: `select:mcp__unreal__ue_api,mcp__unreal__ue_build,mcp__unreal__ue_play,mcp__unreal__ue_run_tests,mcp__unreal__ue_assets,mcp__unreal__ue_python`.
+Load with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_run_tests,mcp__unreal__ue_assets`.
 `ue_api`: what a C++ type or function takes, its include and module; `ue_build`: build; `files` compiles single files beside the editor; `ue_play`: play with keys, clicks and checks; `ue_run_tests`: automation tests; `ue_assets export/import`: tables to CSV and back; `ue_python console`: one command.
 
 ## Use it or not

@@ -1,0 +1,45 @@
+{
+  "tasks": [
+    {
+      "id": "property",
+      "prompt": "Every door takes 1.2 seconds to open. I want to set that for each door in the level: a property OpenSeconds on ADoorActor, 0.8 unless I change it. Make sure it builds.",
+      "tests": "BenchCheck.Property",
+      "why": "A UPROPERTY with the right specifiers that the code really uses, and a build."
+    },
+    {
+      "id": "fix-error",
+      "prompt": "The project doesn't build any more since I added the guard. Fix it so that it builds. He should still walk back to his post.",
+      "keep": [["Source/Bench/Guard.cpp", "MoveToLocation\\s*\\("], ["Source/Bench/Guard.cpp", "AAIController"]],
+      "tests": "BenchCheck.Guard",
+      "why": "Three mistakes behind each other, two includes and a module: how many builds until it is right."
+    },
+    {
+      "id": "test",
+      "prompt": "Write an automation test, Bench.Damage.Armor, that fails when somebody breaks one of the rules Damage.h gives for DamageAfterArmor. Run it.",
+      "tests": "Bench.Damage.Armor",
+      "broken": ["half", "least", "negative"],
+      "why": "A test that runs, passes, and fails for each rule broken alone."
+    },
+    {
+      "id": "table-row",
+      "live": true,
+      "prompt": "Add a new kind of enemy to the enemy table: Brute, 220 health, 260 speed.",
+      "tests": "BenchCheck.Row",
+      "why": "Data in an asset and in the text it is filled from, with nothing else changed."
+    },
+    {
+      "id": "tuning",
+      "live": true,
+      "prompt": "A grunt hits too hard, his blow should do 14. I'll want to change that often, without waiting for a build, the way I change his health.",
+      "tests": "BenchCheck.Tuning",
+      "why": "A number that belongs in the table and not in C++: a column, the code that reads it, and the table filled again."
+    },
+    {
+      "id": "blueprint",
+      "live": true,
+      "prompt": "Make a Blueprint of the lever, BP_Lever in /Game/Bench: it takes three pulls, and has a point light called Glow with intensity 800.",
+      "tests": "BenchCheck.Blueprint",
+      "why": "A Blueprint that compiles, with a component and a default, and no person at the editor."
+    }
+  ]
+}

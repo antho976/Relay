@@ -9,7 +9,7 @@ Load this before you choose how a screen is drawn, before you write widget code,
 
 ## The tools for this
 
-Load them with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_toolset,mcp__unreal__ue_screenshot,mcp__unreal__ue_python`.
+Load with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_toolset,mcp__unreal__ue_screenshot`.
 `ue_play`: play with keys, clicks and checks; `ue_toolset`: Epic's 2,348 editor tools; `ue_screenshot`: a picture from any place; `ue_python`: Python in the editor.
 Building and clicking a screen, as calls to copy: `reference/toolsets.md`.
 
