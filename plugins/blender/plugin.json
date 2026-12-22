@@ -22,6 +22,7 @@
       "args": [
         "blender-mcp"
       ],
+      "asks": false,
       "tools": [
         "blender_info",
         "blender_python",

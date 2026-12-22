@@ -896,11 +896,16 @@ pub fn claude_settings(api_key_helper: Option<&str>, reads: &[&Path], dirs: &[Pa
     settings.to_string()
 }
 
-/// Hosts a sandboxed command reaches without asking: where builds download what they depend on,
-/// never a host they could publish to or push to (`github.com`, `crates.io`'s API). Claude Code
-/// asks the person about any other (`SandboxNetworkAccess`, a chat's card).
+/// Hosts a sandboxed command reaches without asking: where builds and tools download what they
+/// depend on and developers read, GitHub, Anthropic's API and Claude Code's downloads, Hugging
+/// Face's models. A sandboxed command holds none of the person's logins (`SECRETS` are hidden from
+/// it), so it cannot publish or push there as them; git and `gh` run outside the sandbox. Never a
+/// telemetry host. Claude Code asks the person about any other (`SandboxNetworkAccess`, a chat's
+/// card).
 const SANDBOX_HOSTS: &[&str] = &[
-    "codeload.github.com", "*.githubusercontent.com",
+    "github.com", "api.github.com", "codeload.github.com", "*.githubusercontent.com", "objects.githubusercontent.com",
+    "api.anthropic.com", "downloads.claude.ai",
+    "huggingface.co", "*.huggingface.co", "*.hf.co", "download.pytorch.org",
     "index.crates.io", "static.crates.io", "static.rust-lang.org",
     "registry.npmjs.org", "registry.yarnpkg.com",
     "pypi.org", "files.pythonhosted.org",
@@ -1761,7 +1766,8 @@ mod tests {
         assert_eq!((sandbox["enabled"].clone(), sandbox["autoAllowBashIfSandboxed"].clone(), sandbox["failIfUnavailable"].clone()), (json!(true), json!(true), json!(true)));
         let hosts = sandbox["network"]["allowedDomains"].as_array().unwrap();
         assert!(hosts.iter().any(|host| host == "index.crates.io") && hosts.iter().any(|host| host == "codeload.github.com"));
-        assert!(!hosts.iter().any(|host| host == "github.com" || host == "*.github.com" || host == "crates.io"), "nowhere to publish to");
+        assert!(hosts.iter().any(|host| host == "github.com") && hosts.iter().any(|host| host == "api.anthropic.com") && hosts.iter().any(|host| host == "huggingface.co"));
+        assert!(!hosts.iter().any(|host| host == "*" || host == "*.github.com" || host == "crates.io" || host.as_str().is_some_and(|host| host.contains("datadoghq"))), "no publishing to crates.io, no telemetry");
         // A relative path to the CLI is no rule, and no home is no cache.
         let bare = super::sandbox_settings(None, None, &[], Path::new("relay"), &["~/ue".to_string()]);
         assert!(bare["filesystem"]["allowWrite"].as_array().unwrap().iter().all(|dir| super::SHARED_TMP.contains(&dir.as_str().unwrap())));

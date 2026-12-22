@@ -1088,7 +1088,7 @@ fn a_plugin_server_that_asks_nothing_is_allowed_where_its_plugin_is_on() {
     for plugin in ["art", "blender"] {
         ok(engine, Actor::User, "plugin.enable", json!({"plugin_id": plugin, "project_id": 1, "enabled": true}));
     }
-    assert_eq!(relay_core::plugins::unasked_servers(&engine.store.lock(), 1).unwrap(), ["art"]);
+    assert_eq!(relay_core::plugins::unasked_servers(&engine.store.lock(), 1).unwrap(), ["art", "blender"]);
 }
 
 /// A protected path is the person's to show as much as to change: a command that reads it out is
