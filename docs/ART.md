@@ -197,6 +197,16 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   With `body=True` (`rig/whole.rs`) hips, back, heels and shoulders help where the limb alone is too
   short: the least they must, feet held, the middle of the body's weight kept over the feet (`art_rig`
   says by how much in `did`).
+- **Resting on something** (`rig/touch.rs`, `touch()`): feet, knees and shins, hands, elbows, seat, back and head are parts of
+  the skin (`rig/parts.rs`). When one is near a surface and hardly moves it rests there; while it does its lowest skin is on the
+  surface, nothing of it is in it, and what touches does not slide. Between two stays it goes as the clip has it, moved over by
+  as much as the one it leaves and then the one it comes to, and clear of the floor. The pose for that is found by least squares
+  (`rig/settle.rs`), all joints at once, each giving as readily as a body's does: hips and back first, elbows and knees
+  about their hinges, none past its end, no bone longer; then every frame is held to those round it. A hand that would lie in a
+  knee lies beside it. `did` has each stay's sinking, floating and sliding before and after, in millimetres. A 41 s take of
+  342 bones takes 3 s, a 13 s one of 100 bones 1 s (16 threads, load 9).
+- **What stands round it** (`rig/stage.rs`, `scene()`): solids or files in the figure's space, for `touch()`, `reach()`
+  (a hand goes over an edge, not through it), the checks and `art_film`. No file has them.
 - **Another body's clip** (`use`) pairs bones by plain name (Unreal, Mixamo, Blender and plain ones;
   `map=` for the rest), tells left from right by where they are when a file names them the wrong way
   round, turns each bone as the other's turned, scales its way over the ground by leg length, and
@@ -212,8 +222,8 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   may have meant to, and a foot that goes more than 15 cm while low is taken for a slide that is meant.
 - **Checks** (`art_build`, `art_rig`): feet that slide while they stand, sink or never stand; joints that
   jump a frame, stretch, or bend backwards; hands inside the body; a loop that does not meet; a
-  reach that fell short. They measure the skin, and allow for a body's size. And what one would see
-  watching (`rig/sense.rs`): weight held 6 cm or more outside the feet with both down (`balance`),
+  reach that fell short; hands, knees and the rest in a surface, over it or sliding on it while they rest (`touch`). They measure the skin, and allow for a body's size. And what one would see
+  watching (`rig/sense.rs`): weight held 6 cm or more outside the feet, knees and hands that bear it (`balance`),
   a blow from the arms or legs over 6 m/s with the hips still (`weight`), a clip of 1.5 s or more
   that never moves or a walk whose spine holds still (`lifeless`), something held in a hand going
   into the body (`held`, at 16 times), and what the recipe asked with `c.expect()` (`expect`). Each

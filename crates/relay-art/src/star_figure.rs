@@ -615,6 +615,38 @@ fn clip_methods(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
+    /// Hands, knees, elbows, seat, back and feet that rest on the floor or on what `scene()` has, put on it: their skin on the surface, nothing under it, nothing sliding, the whole body making up the difference. With no `parts` every rest is found; named, those rest from `start` to `end`.
+    fn touch<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("touch", &["parts", "start", "end", "fade"], 0, &args.items, &kwargs)?;
+        let a = Act::Touch { parts: texts(&b, "parts", eval.heap())?, start: b.f64("start", 0.)?, end: b.get("end").map(|_| b.f64("end", 0.)).transpose()?, fade: b.get("fade").map(|_| b.f64("fade", 0.)).transpose()? };
+        act(this, eval, a)?;
+        Ok(this)
+    }
+
+    /// What stands round the body in this clip, touched and never passed through: solids, or files. `floor`: how high the floor is, None for none. Pictures show it, files leave it out.
+    fn scene<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("scene", &["things", "floor"], 0, &args.items, &kwargs)?;
+        let heap = eval.heap();
+        let one = |v: Value<'v>, n: usize| -> anyhow::Result<(String, Shape)> {
+            if let Some(p) = v.unpack_str() {
+                reads(eval, p)?;
+                let name = p.rsplit('/').next().unwrap_or(p).split('.').next().unwrap_or(p).to_string();
+                return Ok((name, Shape::Solid(Box::new(Solid::File { path: p.to_string(), only: None }))));
+            }
+            Ok((format!("thing {}", n + 1), match body_of(v, eval)? { Some(s) => s, None => shape_of(v, "scene() `things`")? }))
+        };
+        let things = match b.get("things") {
+            None => Vec::new(),
+            Some(v) if v.unpack_str().is_some() || v.downcast_ref::<crate::star_solid::SolidValue>().is_some() => vec![one(v, 0)?],
+            // {"altar": solid, ..}: named for the findings.
+            Some(v) if DictRef::from_value(v).is_some() => pairs(&b, "things", |v| one(v, 0))?.into_iter().map(|(n, (_, s))| (n, s)).collect(),
+            Some(v) => list(v, heap, "scene() `things`")?.into_iter().enumerate().map(|(i, v)| one(v, i)).collect::<anyhow::Result<_>>()?,
+        };
+        let floor = match kwargs.iter().find(|k| k.0.as_str() == "floor") { Some((_, v)) if v.is_none() => None, _ => Some(b.f64("floor", 0.)?) };
+        act(this, eval, Act::Scene { things, floor })?;
+        Ok(this)
+    }
+
     /// A walk or a run at `speed`, on two legs, four, or those in `legs` ({foot: when in the cycle it lands}). On the spot unless `travel`. `turn`: round a curve, degrees to its left in the whole clip. `path`: over the ground through these points. `start`, `stop`: from and to standing (True, or the clip it stands as). What is left out suits the body and the speed.
     fn walk<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         const N: &[&str] = &["speed", "cycles", "legs", "stand", "lift", "bob", "sway", "twist", "swing", "lean", "narrow", "crouch", "travel", "turn", "path", "start", "stop"];

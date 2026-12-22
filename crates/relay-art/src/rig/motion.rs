@@ -455,6 +455,9 @@ pub fn measure(f: &Figure, c: &Clip) -> Motion {
         }
     }
 
+    // ---- hands, knees and the rest against the floor and what is in the clip
+    super::touch::wrong(f, c, &mut say);
+
     // ---- what one would see watching it: weight, life, what is held, what was asked
     super::sense::all(&super::sense::Seen { f, c, rest: &rest, frames: &frames, walks }, &mut say);
 

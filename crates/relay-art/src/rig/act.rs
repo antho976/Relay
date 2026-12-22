@@ -3,7 +3,8 @@
 //! on whole poses, one a frame, so any may follow any.
 
 use super::math::{axis, between, degrees, euler, inv, norm, qmul, slerp, turn, Trs, Q, STILL};
-use super::{clean, feet, globals, locals, moved, motion, turning, whole, Clip, Figure};
+use super::stage::Stage;
+use super::{clean, feet, globals, locals, moved, motion, touch, turning, whole, Clip, Figure};
 use crate::recipe::*;
 use crate::solid::Files;
 use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
@@ -14,6 +15,8 @@ pub fn clip(f: &Figure, r: &ClipRecipe, done: &[Clip], files: &Files) -> Result<
     let fault = |at: &Span, message: String| RecipeError { at: at.clone(), message, fix: None };
     // As long as it says, or as what it is made from.
     let mut c: Option<Clip> = r.seconds.map(|s| still(f, r, s));
+    // What stands round it is there from the start, wherever the recipe says so.
+    let stage = stage(r, files)?;
     for (nth, (act, at)) in r.acts.iter().enumerate() {
         let say = |m: String| fault(&at.0, m);
         if let Act::Use { path, clip, feet, map } = act {
@@ -30,6 +33,7 @@ pub fn clip(f: &Figure, r: &ClipRecipe, done: &[Clip], files: &Files) -> Result<
             });
             continue;
         }
+        if let Act::Scene { .. } = act { continue }
         if let (None, Act::Walk(w)) = (&c, act) {
             c = Some(still(f, r, if w.path.is_empty() { stride(f, w).map_err(say)? / w.speed * turning::beats(w) } else { along_path(f, w).map_err(say)?.1 }));
         }
@@ -37,9 +41,11 @@ pub fn clip(f: &Figure, r: &ClipRecipe, done: &[Clip], files: &Files) -> Result<
             c = Some(still(f, r, turning::beats(&on_the_spot(*by)) * 0.95 * (gait(f, &on_the_spot(*by)).map_err(say)?.2 / 0.86).sqrt()));
         }
         let c = c.as_mut().ok_or_else(|| say("say how long the clip is, clip(name, seconds), or start it with use()".into()))?;
+        c.stage = stage.clone();
         work(f, c, nth, &r.acts, done).map_err(say)?;
     }
     let mut c = c.unwrap_or_else(|| still(f, r, 1.));
+    c.stage = stage;
     super::helpers::drive(f, &mut c);
     for p in c.frames.iter_mut().flatten() {
         p.r = norm(p.r);
@@ -54,6 +60,20 @@ pub fn clip(f: &Figure, r: &ClipRecipe, done: &[Clip], files: &Files) -> Result<
         }
     }
     Ok(c)
+}
+
+/// What a clip's recipe puts round the body.
+fn stage(r: &ClipRecipe, files: &Files) -> Result<Stage, RecipeError> {
+    let mut out = Stage::default();
+    for (a, at) in &r.acts {
+        let Act::Scene { things, floor } = a else { continue };
+        out.floor = floor.map(|z| z as f32);
+        for (name, shape) in things {
+            let m = crate::shapes::shape_mesh(shape, files).map_err(|m| RecipeError { at: at.0.clone(), message: format!("scene(): {name}: {m}"), fix: None })?;
+            out.put(name.clone(), m);
+        }
+    }
+    Ok(out)
 }
 
 fn still(f: &Figure, r: &ClipRecipe, seconds: f64) -> Clip {
@@ -270,6 +290,37 @@ pub(crate) fn bend(f: &Figure, pose: &mut [Trs], [up, mid, end]: [usize; 3], to:
     pose[end].r = norm(qmul(inv(f.joints[end].parent.map_or(STILL, |p| g3[p].r)), g[end].r));
 }
 
+/// A limb that reaches goes over what stands in the clip and not through it: raised by as much as
+/// its hand must be, early enough and for long enough that it does not leap.
+fn over(f: &Figure, c: &mut Clip, limb: [usize; 3], when: impl Fn(usize) -> f32) {
+    let Some(skin) = super::parts::of(f).into_iter().find(|p| p.bone == limb[2]).map(|p| p.skin) else { return };
+    let size = motion::scale_of(&globals(&f.joints, &f.rest()));
+    let n = c.frames.len();
+    let stage = c.stage.clone();
+    let need: Vec<f32> = c.frames.iter().enumerate().map(|(i, p)| {
+        if when(i) <= 0. { return 0. }
+        let at = super::parts::Part::at(&skin, &f.moves(p));
+        let into = |z: f32| at.iter().any(|p| (1..=stage.things.len()).any(|k| stage.from(k, add(*p, [0., 0., z]), 0.).is_some_and(|o| o.far < -5e-4)));
+        if !into(0.) { return 0. }
+        let step = 0.02 * size;
+        let Some(k) = (1..60).find(|k| !into(*k as f32 * step)) else { return 0. };
+        let (mut lo, mut hi) = ((k - 1) as f32 * step, k as f32 * step);
+        for _ in 0..6 { let m = (lo + hi) / 2.; if into(m) { lo = m } else { hi = m } }
+        hi
+    }).collect();
+    if need.iter().all(|x| *x <= 0.) { return }
+    let w = ((c.fps * 0.13 * size.sqrt()).round() as usize).max(1);
+    let most: Vec<f32> = (0..n).map(|i| need[i.saturating_sub(w)..(i + w + 1).min(n)].iter().copied().fold(0., f32::max)).collect();
+    for (i, p) in c.frames.iter_mut().enumerate() {
+        let r = i.saturating_sub(w)..(i + w + 1).min(n);
+        let up = most[r.clone()].iter().sum::<f32>() / r.len() as f32;
+        if up <= 0. { continue }
+        let g = globals(&f.joints, p);
+        bend(f, p, limb, add(g[limb[2]].t, [0., 0., up]), None, 1., 0.);
+        turned_to(f, p, limb[2], g[limb[2]].r, 1.);
+    }
+}
+
 /// A longer chain curled until its end is at `to`, the bones by the end turning first.
 pub(crate) fn curl(f: &Figure, pose: &mut [Trs], chain: &[usize], to: V3, by: f32) {
     let end = chain[0];
@@ -426,6 +477,9 @@ fn work(f: &Figure, c: &mut Clip, nth: usize, acts: &[(Act, NoSpan)], done: &[Cl
                     short = (off, t);
                 }
             }
+            if *chain == 2 && !c.stage.things.is_empty() {
+                over(f, c, [line[2], line[1], j], |i| hold(i as f64 / fps, *start, end, *fade, whole));
+            }
             let small = 0.015 * (len(rest[j].t) as f64).max(0.3) as f32;
             if short.0 > small.max(0.01) {
                 c.notes.push(format!("{b} stops {:.1} cm short of its place at {:.2} s", short.0 * 100., short.1));
@@ -470,6 +524,11 @@ fn work(f: &Figure, c: &mut Clip, nth: usize, acts: &[(Act, NoSpan)], done: &[Cl
                     }
                 }
             }
+        }
+        Act::Touch { parts, start, end, fade } => {
+            let size = motion::scale_of(&rest);
+            let held = held(f, c, &acts[..nth], &[]).into_iter().map(|h| (h.line[0], h.by)).filter(|h| !parts.iter().any(|p| f.joints[h.0].name == *p || p == "hands" && moved::plain(&f.joints[h.0].name).starts_with("hand_"))).collect();
+            touch::touch(f, c, &touch::Touch { parts, start: *start as f32, end: end.unwrap_or(whole) as f32, fade: fade.map_or(0.25 * size.sqrt(), |x| x as f32), held })?;
         }
         Act::Walk(w) if turning::Plan::needed(w) => {
             let w = &if w.path.is_empty() { w.clone() } else { along_path(f, w)?.0 };
@@ -516,6 +575,8 @@ fn work(f: &Figure, c: &mut Clip, nth: usize, acts: &[(Act, NoSpan)], done: &[Cl
             again(c, end - start, |t| t + start);
         }
         Act::Expect(e) => c.expects.push(e.clone()),
+        // Done before any step is.
+        Act::Scene { .. } => {}
         Act::Reverse => {
             c.frames.reverse();
             c.morphs.reverse();

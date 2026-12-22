@@ -273,6 +273,7 @@ impl Engine {
                 if let Act::Use { path: Some(p), .. } = a {
                     reads.push(p.as_str());
                 }
+                if let Act::Scene { things, .. } = a { things.iter().for_each(|t| crate::solid::files_of(&t.1, &mut reads)) }
                 more.extend(needs(a).into_iter().filter_map(|n| r.clips[..i].iter().position(|c| c.name == n)).map(|k| keys[k]));
             }
             keys.push(hash(&serde_json::to_value(c).expect("clip"), &reads, &more));

@@ -136,13 +136,19 @@ fn balance(s: &Seen, middle: &[V3], say: &mut Say) {
     let near = 0.02 * scale.max(0.5);
     let sole: Vec<Vec<(usize, V3)>> = legs.iter().map(|&k| soles(s.f, k, s.rest, 0.012, 40)).collect();
     let floor = sole.iter().flatten().map(|(j, p)| s.rest[*j].point(*p)[2]).fold(f32::MAX, f32::min).min(0.);
-    let off: Vec<Option<(f32, [f32; 2])>> = s.frames.iter().zip(middle).map(|(g, m)| {
+    // Knees, hands or a seat that carry it do so as feet do.
+    let more = super::touch::carriers(s.f, s.c, near);
+    let off: Vec<Option<(f32, [f32; 2])>> = s.frames.iter().zip(middle).enumerate().map(|(i, (g, m))| {
         let down: Vec<Vec<[f32; 2]>> = sole.iter().map(|one| one.iter().map(|(j, p)| g[*j].point(*p)).filter(|p| p[2] < floor + near).map(|p| [p[0], p[1]]).collect()).collect();
+        if let Some(more) = more.get(i).filter(|m| !m.is_empty()) {
+            return Some(outside(&[down.concat(), more.clone()].concat(), [m[0], m[1]]));
+        }
         // Only with every foot down: on one, a body that steps is meant to be falling to the next.
         down.iter().all(|d| !d.is_empty()).then(|| outside(&down.concat(), [m[0], m[1]]))
     }).collect();
     // The longest run of frames past the line, and the worst in it.
-    let (line, hold) = (0.06 * scale, (0.3 * s.c.fps).ceil() as usize);
+    // What is large falls as slowly as it moves.
+    let (line, hold) = (0.06 * scale, (0.3 * scale.max(1.).sqrt() * s.c.fps).ceil() as usize);
     // A run past the line: its first and last frame, how far at worst, which way, and when.
     type Run = (usize, usize, f32, [f32; 2], usize);
     let (mut run, mut best): (usize, Option<Run>) = (0, None);

@@ -56,6 +56,8 @@ real mesh. Finger angles typed without the thing there are wrong.
    `c.reach()` for hands that must touch something (`body=True` when the arm is too short), `c.layer()` for an arm over a walk.
 2. A walk or run is `c.walk(speed)`, not keys. Give the game its `ground_speed`
    (and `turn_rate` for `turn=`). Starts, stops, paths and turns on the spot are its options too: `art_spec("clips")`.
+   Motion brought in that kneels or leans on its hands: `c.use(..., feet=False)`, `c.clean()`, then `c.touch()`. What it leans on
+   or sits on goes in `c.scene({"altar": ...})` first.
 3. Keyed clips: a bone holds its last key to the end. Arms rest at 45 degrees, so
    hang them first (`{"upperarm_l": (0, 38, 0)}`, `both=True`). End with `c.plant()` or
    `c.plant(["foot_l", "foot_r"])` so that leaning does not move the feet.

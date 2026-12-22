@@ -583,6 +583,10 @@ pub enum Act {
     Aim { bone: String, to: Vec<(f64, Spot)>, start: f64, end: Option<f64>, fade: f64, most: f64 },
     /// No bones: every stand found.
     Plant { bones: Vec<String>, start: f64, end: Option<f64>, fade: f64 },
+    /// Hands, knees, elbows, seat and feet put on what they rest on, and kept there. No parts: every rest found.
+    Touch { parts: Vec<String>, start: f64, end: Option<f64>, fade: Option<f64> },
+    /// What stands round the body through the whole clip, by name, and how high the floor is.
+    Scene { things: Vec<(String, Shape)>, floor: Option<f64> },
     Walk(Walk),
     /// A clip of a file, or of this figure when there is no path.
     Use { path: Option<String>, clip: Option<String>, feet: bool, map: Vec<(String, String)> },

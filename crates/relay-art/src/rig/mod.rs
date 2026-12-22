@@ -21,6 +21,10 @@ pub mod human;
 pub mod make;
 pub mod math;
 pub mod moved;
+pub mod parts;
+pub mod settle;
+pub mod stage;
+pub mod touch;
 pub mod motion;
 pub mod sense;
 pub mod poke;
@@ -74,6 +78,8 @@ pub struct Clip {
     pub thin: bool,
     /// What the recipe said must be true of it (`expect()`), checked when it is measured.
     pub expects: Vec<crate::recipe::Expect>,
+    /// What stands round the body in it (`scene()`); no file has it.
+    pub stage: stage::Stage,
 }
 
 impl Clip {

@@ -209,6 +209,12 @@ c.reach(bone, to, pole, start, end, fade=.15, rot, chain)   a hand or foot at a 
   body=True: where the arm is too short the rest helps (leans, crouches, turns, goes on its toes), feet held, weight over them
 c.aim("head", place, start, end, most=70)     its front turned at a place
 c.plant(["foot_l"], start, end)     held where they are; c.plant() with no bones puts every standing foot down for good
+c.scene({"altar": solid.box(...), "bench": "art/bench.glb"}, floor=0)     what stands round it in this clip, where it stands in the
+  figure's space: reached over, touched, never passed through, seen in art_film, left out of files. Say it first
+c.touch()     every hand, knee, elbow, seat, back and foot that rests on the floor or the scene put ON it: its skin on the surface,
+  nothing in it, nothing sliding, fingers flat, the whole body making up the difference. For motion brought in, right after
+  c.use(..., feet=False) and c.clean(). c.touch(["hands"], start=1, end=3) names what rests when (hands laid flat): feet knees hands
+  elbows seat back head, or hand_l. After a reach() to a table it lays the palm down. art_rig says in `did`, before and after, in mm
 c.expect("hand_r", near="grip_r", within=.03, start, end)   what the finished clip must keep, checked with its findings;
   or still=True, above=z, below=z. Moves nothing: a miss is an `expect` finding with how far and when
 c.use("art/in/run.fbx", clip="Run", map={theirs: ours}, feet=True)     another body's clip moved onto this one: turns by
@@ -256,7 +262,7 @@ l.aim("head", (-.15, -.4, 1.15), start=.2, end=1)
 l.plant(["foot_l", "foot_r"])
 ```
 Loop: art_build measures every clip: feet that slide, sink or never stand, joints that jump, stretch or bend backwards,
-hands in the body, a loop that does not meet, a reach that fell short. Fix those by their time and bone. Then one
+hands in the body, hands, knees or a seat in, over or sliding on what they rest on (touch), a loop that does not meet, a reach that fell short. Fix those by their time and bone. Then one
 art_film(path, figure, clip) and look: numbers do not see a stiff or odd pose. It takes frames or times, between=[a, b],
 views=["front", "side"], trails=["hand_r"], follow for clips that travel, paint="weights".
 art_rig(path, figure, clip, bones, times) says where bones are; contacts=[{"a": "hand_r", "b": "handle", "within": .02,
