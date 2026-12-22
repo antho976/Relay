@@ -44,4 +44,41 @@ op!(Look, "undo.look", BackIn => UndoOut, OpMeta::query(Scope::Session, 5, "What
 op!(Back, "undo.back", BackIn => UndoOut,
     OpMeta::mutation(Scope::Session, 5, "Files as they were before a turn; what changed since by others stays, commits stay").emits(&["undo.done"]));
 
-entries!(Points, Look, Back);
+payload!(#[schemars(rename = "UndoCopiesIn")] CopiesIn {
+    pub session: String,
+    /// Only copies of this file, or of files in this folder, from the project's root.
+    pub path: Option<String>,
+    /** Default 20 calls, at most 200. */ pub limit: Option<u32>,
+});
+result!(#[schemars(rename = "UndoCopy")] Copy {
+    /// The number `undo.restore` takes.
+    pub copy: u32,
+    pub at: String,
+    /// Whose call took the files away.
+    pub by: String,
+    /// How many files it holds, and the first of them.
+    pub files: u32,
+    pub paths: Vec<String>,
+    pub bytes: u64,
+});
+result!(#[schemars(rename = "UndoCopiesOut")] CopiesOut { pub copies: Vec<Copy> });
+op!(Copies, "undo.copies", CopiesIn => CopiesOut, OpMeta::query(Scope::Session, 5, "Copies of files git did not have, kept before a call in the project's own folder took them away; newest first"));
+
+payload!(#[schemars(rename = "UndoRestoreIn")] RestoreIn {
+    pub session: String,
+    /// Which copies, as `undo.copies` numbers them.
+    pub copy: u32,
+    /// Only these files, or folders; all of them otherwise.
+    pub paths: Option<Vec<String>>,
+});
+result!(#[schemars(rename = "UndoRestoreOut")] RestoreOut {
+    pub files: Vec<String>,
+    /// The files left as they are, and why.
+    pub left: Vec<LeftOut>,
+    /// The copies of what was there before, which take this back.
+    pub undo: Option<u32>,
+});
+op!(Restore, "undo.restore", RestoreIn => RestoreOut,
+    OpMeta::mutation(Scope::Session, 5, "Put kept copies back in their places; what is there is kept first").emits(&["undo.done"]));
+
+entries!(Points, Look, Back, Copies, Restore);

@@ -96,7 +96,7 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
   attachments, videos, `bin/`), nor the person's logins, keys and browser profiles
   (`hooks::SECRETS`: `~/.ssh`, `~/.gnupg`, keyrings, `~/.config/gh`, Claude's credentials…). It reaches the hosts builds download from
   and developers read (`SANDBOX_HOSTS`: the package registries, GitHub and its downloads,
-  Anthropic's API and Claude Code's downloads, Hugging Face), never a telemetry host; a sandboxed
+  Anthropic's API and Claude Code's downloads, Hugging Face, ElevenLabs' API), never a telemetry host; a sandboxed
   command holds none of the person's logins, so it cannot publish there as them. Any other host is
   a card ("Allow network connection to …?", tool `SandboxNetworkAccess`). Once the guardrail has passed it, it
   runs without asking. Relay's CLI talks to the engine's socket, which the sandbox closes (its
@@ -159,26 +159,38 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
     path of theirs handed to a program whose effect is unknown, inline code naming home).
   - in the project's own folder (a chat with no checkout of its own: `RELAY_WORKTREE` is a
     repository's own folder, never home), the folder is judged as the checkout, but the person
-    works there too, so what is in it is the agent's to write over or delete only where nothing
-    of theirs is lost (`risky::unsaved`): a file that is not there yet, one git tracks and that
-    is as its commit has it (git brings it back), or one the agent wrote there itself in this
-    chat and nobody has written since. Relay's hook notes those: before a call it judged
-    harmless, the files it writes over by name (a Write or an Edit, `>`, `cp`, `sed -i`, an
-    output named to `ffmpeg`…; not what it appends to or only touches), and after the call how
-    each was left (inode, size and time, `risky::stamp`), in `made/<session>` beside the store,
-    which the sandbox neither reads nor writes. A file the person changes in their editor
-    afterwards is theirs again, and one the agent changed only after the person said yes is
-    never noted, so each change to it asks. Stopped besides, with why: writing over or deleting
-    a file git calls untracked, changed or ignored that is not the agent's (`Saved/`, a `.env`,
-    notes), unpacking an archive or copying a folder's contents over such files, a write or
-    delete whose path cannot be told (in the sandbox too, which lets it write the whole folder),
-    `git reset` that moves the branch or `--hard`, `git clean`, `git checkout`/`git restore` of
-    files, a forced `git switch` or `--orphan`, `git rm -f`, `git merge --abort`, and what rewrites the
-    person's branch (`git rebase`, `git commit --amend`, `git pull --rebase`, any forced push:
-    no branch there is the agent's). Claude Code's own edit of a file of the person's is put to
-    them by its prompt. The engine keeps its rules there (`risky::own_work` and the loosened
-    destructive-write and cap rules are for a checkout of the agent's own only), and the line
-    alone is judged: a script the agent runs writes what it writes, as anywhere.
+    works there too. Writing over, editing or deleting a file there does not ask either: what git
+    has as committed git brings back, and **of what git has no copy of (untracked, changed, ignored)
+    Relay's hook puts a copy aside before it lets the call run** (`undo::aside`). `relay undo
+    --copies` lists the copies and `relay undo --restore <n> [files]` puts them back, for the person
+    and the agent ([BUS.md §10.25](BUS.md)); undo points do not cover this, since they are taken once a
+    turn and see no ignored file.
+    - The hook reads from the line what goes (`risky::Judged::losses`: a name, a glob, a folder,
+      `find -name … -delete`, `git reset --hard`, `git checkout`/`git restore` of files, `git
+      clean`), asks git what of it is not committed, and copies that, sharing blocks where the
+      filesystem can. Not copied: what its last copy still holds, and what the agent wrote itself in
+      this chat and nobody has written since (`made/<session>` beside the store: inode, size and time,
+      `risky::stamp`). Just before the answer it looks again, and copies again what changed while the
+      gates or the person took their time.
+    - It asks when no copy can be made whole: more than 2,000 files, 4 GB (128 MB where the disk
+      cannot share blocks), or 4 seconds; under 1 GB free; a file it cannot read or whose name is no
+      text; a `.env`; a target that cannot be known (`Saved/$name`, `$(cat list)`; under `$TMPDIR` or
+      another folder of the agent's own such a name is fine in the sandbox); the whole project, or
+      what sets up git and the agent's tools (`find . -name …` that would reach into `.git` or
+      `.relay`); a line too long to read whole.
+    - Still asked about, since a copy of files does not bring them back: `git reset` to another
+      commit, `git rebase`, `git commit --amend`, `git pull --rebase`, a forced `git switch` or
+      `--orphan`, `git checkout <commit> -- <files>`, `git rm -f`, `git merge --abort`, a file staged
+      and then changed again under `git reset --hard`, and any forced push.
+    - Only the line is judged: **what a script or a program does inside is not, and has no copy**
+      (`python3 tidy.py`, a heredoc fed to Python, a build), as anywhere. A copy is of the moment
+      the call was let through: a line that waits first (`sleep 600; rm x`, `relay turn` in a queue)
+      takes away what is there when it gets to it.
+    - What asks there is **one card** for the person (`guardrail.risky`, held and not refused), saying
+      why; their yes runs that line once, with no second prompt. An edit of Claude Code's that could
+      have no copy is put to them by its own prompt. The engine lets what has its copies through
+      (`guardrail.gate {kept}`): neither a large rewrite nor the default denied `rm -rf`, `git
+      reset --hard` and `git clean -fd` stop it.
   A line is read as the shell reads it: links are followed, `..` and `~` and the variables it
   knows are expanded, a glob stands for what it may match, a `cd` moves the line (in a plain
   chain in order, otherwise everywhere it could), and a call that asks to leave the sandbox

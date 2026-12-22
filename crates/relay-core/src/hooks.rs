@@ -904,7 +904,7 @@ pub fn claude_settings(api_key_helper: Option<&str>, reads: &[&Path], dirs: &[Pa
 /// card).
 const SANDBOX_HOSTS: &[&str] = &[
     "github.com", "api.github.com", "codeload.github.com", "*.githubusercontent.com", "objects.githubusercontent.com",
-    "api.anthropic.com", "downloads.claude.ai",
+    "api.anthropic.com", "downloads.claude.ai", "api.elevenlabs.io",
     "huggingface.co", "*.huggingface.co", "*.hf.co", "download.pytorch.org",
     "index.crates.io", "static.crates.io", "static.rust-lang.org",
     "registry.npmjs.org", "registry.yarnpkg.com",

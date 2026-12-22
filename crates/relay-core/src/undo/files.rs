@@ -29,7 +29,10 @@ pub struct Version {
 }
 
 impl Version {
-    fn of(meta: &std::fs::Metadata) -> Version {
+    pub(super) fn size(&self) -> u64 {
+        self.size
+    }
+    pub(super) fn of(meta: &std::fs::Metadata) -> Version {
         Version { ino: meta.ino(), size: meta.len(), modified: (meta.mtime(), meta.mtime_nsec()), changed: (meta.ctime(), meta.ctime_nsec()) }
     }
     /// The name its copy is kept under.
@@ -122,15 +125,20 @@ fn keep(path: &Path, kept: &Path) -> std::io::Result<Option<Kept>> {
     Ok(None)
 }
 
+/// Have the empty file `target` hold what `source` does by sharing its blocks; false, and still
+/// empty, where the filesystem cannot.
+pub(super) fn shares(source: &std::fs::File, target: &std::fs::File) -> bool {
+    use std::os::fd::AsRawFd;
+    // SAFETY: both files are open; the call takes their numbers and nothing else.
+    unsafe { libc::ioctl(target.as_raw_fd(), libc::FICLONE as _, source.as_raw_fd()) == 0 }
+}
+
 /// Copy `from` to `to`, sharing its blocks where the filesystem can; false when it cannot and the
 /// file is too large to copy whole.
 fn copied(from: &Path, to: &Path, size: u64) -> std::io::Result<bool> {
-    use std::os::fd::AsRawFd;
     let source = std::fs::File::open(from)?;
     let target = std::fs::File::create(to)?;
-    // SAFETY: both files are open; the call takes their numbers and nothing else.
-    let shared = unsafe { libc::ioctl(target.as_raw_fd(), libc::FICLONE as _, source.as_raw_fd()) } == 0;
-    if shared {
+    if shares(&source, &target) {
         return Ok(true);
     }
     if size > COPY_MAX {

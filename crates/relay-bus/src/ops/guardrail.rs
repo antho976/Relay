@@ -17,11 +17,17 @@ payload!(#[schemars(rename = "GuardrailGateIn")] GateIn {
     /// and sends the same gate again itself (a chat's hook does). An answer given in that time
     /// is not also sent to the session as mail, which would have it run the call twice.
     pub waits_s: Option<u32>,
-    /// With `command`: why Relay's hook judges it could harm the PC or files the agent did not make.
+    /// Why Relay's hook judges the command, or the one that makes this write, could harm the PC or
+    /// files the agent did not make.
     /// Refused where the project asks only before risky changes, unless the person granted that
-    /// command; not read elsewhere.
+    /// command, and held for them in the project's own folder; not read elsewhere.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub risky: Option<String>,
+    /// Relay's hook judged the call harmless in the project's own folder, and has a copy of all it
+    /// takes away there that git does not have (`undo.copies`): how much it rewrites or deletes
+    /// is no reason to stop it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub kept: bool,
 });
 result!(#[schemars(rename = "GuardrailGateOut")] GateOut {
     /// Always `allow`. A refusal arrives as a typed `refused` error and a hold as a typed `held`

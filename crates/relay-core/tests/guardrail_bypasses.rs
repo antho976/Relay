@@ -294,3 +294,55 @@ fn an_agents_own_work_in_its_checkout_goes_unasked_by_default() {
     }
     assert_eq!(code(&write("model.bin")), "guardrail.destructive_write");
 }
+
+/// In the project's own folder what Relay's hook judges risky is one card for the person, whose yes
+/// runs that very line once; what it judged harmless, with copies kept, nothing else stops.
+#[test]
+fn in_the_projects_own_folder_a_risky_line_is_one_card() {
+    let f = Fixture::new();
+    let session = ok(&f.engine, Actor::User, "session.create", json!({"project_id": 1, "provider": "codex", "role": "builder", "worktree": "primary"}));
+    let (name, folder) = (session["name"].as_str().unwrap().to_string(), PathBuf::from(session["worktree"].as_str().unwrap()));
+    let agent = Actor::agent(&name);
+    let exec = |command: &str, more: serde_json::Value| {
+        let mut gate = json!({"session": name, "kind": "exec", "command": command, "cwd": folder});
+        gate.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        call(&f.engine, agent.clone(), "guardrail.gate", gate)
+    };
+    let risky = || json!({"risky": "It deletes your whole project."});
+    // One the default denied commands name, too: the same card, not a refusal.
+    for line in ["rm -rf .", "git reset --hard HEAD~1", "sudo ls"] {
+        let held = exec(line, risky());
+        let error = held.error.as_ref().unwrap();
+        assert_eq!((error.code.as_str(), error.kind), ("guardrail.risky", relay_bus::error::ErrorKind::Held), "{line}");
+        assert!(error.message.contains("whole project"));
+        let hold = error.confirm.as_ref().unwrap().payload["hold_id"].clone();
+        ok(&f.engine, Actor::User, "guardrail.confirm", json!({"hold_id": hold}));
+        assert_eq!(code(&exec("rm -rf ..", risky())), "guardrail.risky", "only that line");
+        let passed = exec(line, risky());
+        assert_eq!(passed.result.unwrap()["granted"], true, "{line}");
+        assert_eq!(code(&exec(line, risky())), "guardrail.risky", "once");
+    }
+    // Said harmless by nobody, the denied commands stand; with copies kept, they run.
+    std::fs::write(folder.join("large.txt"), long_text()).unwrap();
+    let write = |more: serde_json::Value| {
+        let mut gate = json!({"session": name, "kind": "write", "path": "large.txt", "new_text": "x\n"});
+        gate.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        call(&f.engine, agent.clone(), "guardrail.gate", gate)
+    };
+    assert_eq!(code(&exec("rm -rf Saved", json!({}))), "guardrail.command");
+    assert_eq!(code(&write(json!({}))), "guardrail.destructive_write");
+    assert!(exec("cd Saved && rm -rf Old", json!({"kept": true})).ok && exec("git reset --hard", json!({"kept": true})).ok && write(json!({"kept": true})).ok);
+    // Never what is not the agent's own work anywhere, nor a protected path.
+    assert_eq!(code(&exec("pkill -f Unreal", json!({"kept": true}))), "guardrail.command");
+    f.protect(&["large.txt"]);
+    assert_eq!(code(&write(json!({"kept": true}))), "guardrail.protected_path");
+    f.protect(&[]);
+    f.asks_most();
+    assert_eq!(code(&exec("rm -rf Saved", json!({"kept": true}))), "guardrail.command");
+    assert_eq!(code(&write(json!({"kept": true}))), "guardrail.destructive_write");
+    // In a checkout of its own it is refused at once, as before.
+    ok(&f.engine, Actor::User, "guardrail.config.set", json!({"project_id": 1, "patch": {"asks": "risky"}}));
+    let (name, agent, _) = f.agent();
+    let refused = call(&f.engine, agent, "guardrail.gate", json!({"session": name, "kind": "exec", "command": "sudo ls", "risky": "It runs sudo."}));
+    assert_eq!(refused.error.unwrap().kind, relay_bus::error::ErrorKind::Refused);
+}

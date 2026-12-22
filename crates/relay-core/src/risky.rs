@@ -39,16 +39,15 @@
 //! to a program whose effect is unknown, or inline code names one.
 //!
 //! A chat that works in the project's own folder, with no checkout of its own, is judged the same
-//! way, with that folder as its checkout ([`Reach::made`]), save that the person works there too:
-//! what is in it is the agent's to overwrite or delete only where git has it as committed (a file
-//! git tracks and that is as its commit has it, which `git checkout` brings back) or where the
-//! agent wrote it itself in this chat, as it left it ([`unsaved`]). A new file is the agent's. What
-//! else asks: overwriting or deleting a file of the person's that is untracked, changed and not
-//! committed, or ignored by git (`Saved/`, a `.env`), a write or delete whose path cannot be known,
-//! in the sandbox too, and git that throws away work or rewrites history there: `git reset` that
-//! moves the branch or touches the files, `git clean`, `git checkout`/`git restore` of files,
-//! a forced `git switch`, `git rebase`, `git commit --amend`, `git pull --rebase`,
-//! `git merge --abort`, `git switch --orphan`, and any forced push.
+//! way, with that folder as its checkout ([`Reach::made`]), save that the person works there too.
+//! What git has as committed is the agent's to overwrite or delete, and so is what the agent wrote
+//! there itself in this chat, as it left it. Of anything else (untracked, changed, ignored by git)
+//! the line's reader says what goes ([`Judged::losses`]), and the call runs once Relay's hook has a
+//! copy of it that can be put back ([`crate::undo::aside`]); it asks when no copy can be made, when
+//! the path cannot be known (in the sandbox too, which lets it write the whole folder), when it is
+//! the whole project, and for git that moves or rewrites the person's branch: `git reset` to another
+//! commit, `git rebase`, `git commit --amend`, `git pull --rebase`, `git merge --abort`, a forced
+//! `git switch` or `--orphan`, and any forced push.
 //!
 //! This judges the line, not what a program does with it: a script or a build the agent runs
 //! does what it does, which in the sandbox is all it can reach. The guardrail's refusals stand
@@ -56,6 +55,7 @@
 
 use crate::guardrail::resolve;
 use crate::shell::{self, Word};
+pub use crate::undo::aside::{Loss, Of};
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
@@ -74,7 +74,7 @@ pub struct Reach<'a> {
     pub vars: &'a [(&'a str, String)],
     /// `Some` when the checkout is the project's own folder, where the person works too
     /// ([`project_folder`]): the files the agent wrote there in this chat, each as it left it
-    /// ([`stamp`], [`unsaved`]). `None` for a checkout of the agent's own.
+    /// ([`stamp`]). `None` for a checkout of the agent's own.
     pub made: Option<&'a [(PathBuf, u64)]>,
 }
 
@@ -94,49 +94,6 @@ pub fn stamp(meta: &std::fs::Metadata) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     (meta.ino(), meta.size(), meta.mtime(), meta.mtime_nsec()).hash(&mut hasher);
     hasher.finish().max(1)
-}
-
-/// How long git may take to say what a path holds: past it, the path is the person's.
-const STATUS_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
-
-/// What under `path`, in the project's own folder `root`, holds work of the person's that neither
-/// git nor the agent has: the first file git calls untracked, changed or ignored that is not one
-/// of `made` as the agent left it ([`stamp`]). `None` when everything there is committed as
-/// it is, is the agent's, or nothing is there; `path` itself when git cannot tell. A glob in the
-/// last part stands for all of the folder above.
-pub fn unsaved(root: &Path, path: &Path, made: &[(PathBuf, u64)]) -> Option<PathBuf> {
-    let root = resolve(root);
-    let globbed = path.file_name().is_some_and(|name| name.to_string_lossy().contains(['*', '?', '[']));
-    let path = if globbed { path.parent().unwrap_or(path) } else { path };
-    if std::fs::symlink_metadata(path).is_err() {
-        return None;
-    }
-    let Ok(relative) = path.strip_prefix(&root) else { return Some(path.to_path_buf()) };
-    let relative = if relative.as_os_str().is_empty() { Path::new(".") } else { relative };
-    // Every file, in ignored folders too, so the agent's own there are told from the person's.
-    let mut git = std::process::Command::new("git");
-    git.args(["--no-optional-locks", "--literal-pathspecs", "-C"]).arg(&root)
-        .args(["status", "--porcelain=v1", "-z", "--ignored=traditional", "--untracked-files=all", "--"]).arg(relative);
-    let out = match crate::proc::output_with_timeout(&mut git, STATUS_WAIT) {
-        Ok(Some(out)) if out.status.success() => out.stdout,
-        _ => return Some(path.to_path_buf()),
-    };
-    let text = String::from_utf8_lossy(&out);
-    let mut entries = text.split('\0');
-    while let Some(entry) = entries.next() {
-        let (Some(status), Some(name)) = (entry.get(..2), entry.get(3..)) else { continue };
-        // A rename or a copy names where it came from next.
-        if status.contains(['R', 'C']) {
-            entries.next();
-        }
-        let file = root.join(name);
-        // Gone already: nothing there to lose.
-        let Ok(meta) = std::fs::symlink_metadata(&file) else { continue };
-        if !made.iter().any(|(made, stamp)| *made == file && *stamp == self::stamp(&meta)) {
-            return Some(file);
-        }
-    }
-    None
 }
 
 /// The longest line judged: a longer one is left to the sandbox, or refused out of it.
@@ -213,67 +170,103 @@ const GH_OK: &[(&str, &[&str])] = &[
     ("workflow", &["view", "list"]), ("search", &[]), ("auth", &["status"]), ("browse", &[]), ("status", &[]), ("cache", &["list"]),
 ];
 
-/// Whether `line`, run from `cwd`, could harm the PC or files the agent did not make: why, in a
-/// few words for the person, or `None` when it can run without asking.
-pub fn risk(line: &str, cwd: &Path, reach: &Reach<'_>) -> Option<String> {
-    risk_writing(line, cwd, reach).0
+/// What was read of a line.
+#[derive(Debug, Default)]
+pub struct Judged {
+    /// Why it could harm the PC or files the agent did not make, in a few words for the person;
+    /// `None` when it can run without asking, in the project's own folder once `losses` are kept.
+    pub why: Option<String>,
+    /// The files in the checkout it writes over by name (`>`, `cp`, `sed -i`, an output named to a
+    /// program; never what it appends to or only touches), as they lead: all of them when it can run.
+    pub written: Vec<PathBuf>,
+    /// In the project's own folder, what it writes over or deletes there: whatever of it is
+    /// neither git's nor the agent's must have a copy before the line runs
+    /// ([`crate::undo::aside::keep`]).
+    pub losses: Vec<Loss>,
 }
 
-/// [`risk`], and the files in the checkout the line writes over by name (`>`, `cp`, `sed -i`,
-/// an output named to a program; never what it appends to or only touches), as they lead: all of
-/// them when it can run without asking.
-pub fn risk_writing(line: &str, cwd: &Path, reach: &Reach<'_>) -> (Option<String>, Vec<PathBuf>) {
+/// Whether `line`, run from `cwd`, could harm the PC or files the agent did not make.
+pub fn risk(line: &str, cwd: &Path, reach: &Reach<'_>) -> Judged {
     let mut judge = Judge::new(cwd, reach, line);
-    let why = judged(&mut judge, line, reach);
-    (why, judge.written)
+    let why = judged(&mut judge, line, reach).map(|why| why.replace(shell::OUTPUT, "$(…)").replace(shell::NUMBER, "$((…))"));
+    Judged { why, written: judge.written, losses: judge.losses }
+}
+
+/// Why a call that would have to be copied first asks: `losses` could not be kept, for `failed`.
+pub fn unkept(losses: &[Loss], failed: &str, home: Option<&Path>) -> String {
+    let what = losses.first().map(|loss| {
+        let does = match loss.of { Of::Changed | Of::Untracked { .. } => "throws away work in", _ if loss.over => "writes over", _ => "deletes" };
+        format!("{does} {}", shown(&loss.path, home))
+    }).unwrap_or_default();
+    format!("It {what}, which may hold work of yours git does not have, and Relay could not keep a copy first: {failed}.")
 }
 
 /// [`risk`], with `judge`.
 fn judged(judge: &mut Judge<'_>, line: &str, reach: &Reach<'_>) -> Option<String> {
-    if line.len() > LONGEST {
-        return (!reach.sandboxed).then(|| "The command is too long to check outside the sandbox.".into());
+    // The sandbox lets a line write the project's own folder: there it holds nothing back, and a
+    // line that cannot be read whole asks.
+    let held = reach.sandboxed && reach.made.is_none();
+    let code = crate::guardrail::strip_data(line).0;
+    if if held { line.len() } else { code.len() } > LONGEST || !reach.sandboxed && line.len() > LONGEST {
+        return (!held).then(|| "The command is too long to check.".into());
     }
     // zsh's glob qualifiers and functions (`*(e:…:)`, `f() {…}`) run code the reader does not
     // see as a command of its own; the sandbox still holds them.
     // What is only data (a here-document's body, `def f(x):` fed to python) is not shell; zsh
     // fed a script on standard input reads its body as shell all the same.
-    if !reach.sandboxed && (glued_paren(&crate::guardrail::strip_data(line).0) || line.contains("zsh") && glued_paren(line)) {
+    if !reach.sandboxed && (glued_paren(&code) || line.contains("zsh") && glued_paren(line)) {
         return Some("It holds shell Relay cannot read (a function or a glob qualifier).".into());
     }
-    let mut commands = crate::guardrail::shell_commands(line);
-    if commands.len() > COMMANDS {
-        if !reach.sandboxed {
-            return Some("The command runs too many commands to check outside the sandbox.".into());
+    let mut commands = crate::guardrail::read_commands(line);
+    // The strings of a script fed to an interpreter count as commands, but in the project's folder
+    // what a script does is not judged there either.
+    let count = if held || !reach.sandboxed { commands.len() } else { commands.iter().filter(|(_, literal)| !literal).count() };
+    if count > COMMANDS {
+        if !held {
+            return Some("The command runs too many commands to check.".into());
         }
         // The first are judged; the sandbox holds the rest.
         commands.truncate(COMMANDS);
     }
+    let mut strings = 0;
+    commands.retain(|(_, literal)| { strings += usize::from(*literal); !literal || strings <= COMMANDS });
     // A plain chain (`a && b; c`) runs in order: each command where the `cd`s before it took the
     // line. Anything else (a loop, a branch, a subshell, a pipe) may take them in any order, so
     // every `cd` and assignment is learnt first and each command judged in every folder.
-    judge.in_order = simple_chain(line, &commands);
+    let (plain, inner) = shell::lifted(&code);
+    let own: Vec<Vec<Word>> = commands.iter().filter(|(_, literal)| !literal).map(|(command, _)| command.clone()).collect();
+    judge.in_order = inner.is_empty() && simple_chain(&plain, &own);
     if !judge.in_order {
-        for command in &commands {
-            judge.learn(command);
+        for (command, literal) in &commands {
+            if !literal || reach.made.is_none() {
+                judge.learn(command);
+            }
         }
     }
-    // Out of the sandbox, or in the project's own folder, which the sandbox lets it write, what a
-    // command's output names cannot be told: the reader drops it from the command, so each
-    // command is judged as if handed it.
-    let substituted = (!reach.sandboxed || reach.made.is_some()) && substitutes(line);
-    for command in &commands {
-        let mut command = command.clone();
-        // Never as the program of what has none (`x=$(date)`, `done`).
-        let texts: Vec<&str> = command.iter().map(|word| word.text.as_str()).collect();
-        let runs = strip_keywords(&texts).iter().any(|word| !is_assignment(word));
-        if substituted && runs {
-            command.push(Word { text: "$(output)".into(), quoted: false });
+    let mut depth = 0usize;
+    for (command, literal) in &commands {
+        judge.literal = *literal;
+        let first = command.first().map(|word| word.text.as_str()).unwrap_or_default();
+        if !literal {
+            match first {
+                "if" | "for" | "while" | "until" | "case" | "select" | "foreach" | "function" | "{" => depth += 1,
+                "fi" | "done" | "esac" | "}" => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            if let ("for" | "select" | "foreach", Some(name)) = (first, command.get(1)) {
+                judge.sure.insert(name.text.clone());
+            }
         }
-        if let Some(why) = judge.command(&command, reach.sandboxed) {
+        if let Some(why) = judge.command(command, reach.sandboxed) {
             return Some(why);
         }
-        if judge.in_order {
-            judge.learn(&command);
+        if judge.in_order && !literal {
+            judge.learn(command);
+        }
+        if !literal && depth == 0 {
+            let names = command.iter().filter_map(|word| word.text.split_once('=').filter(|_| is_assignment(&word.text)));
+            judge.sure.extend(names.filter(|(name, _)| !["&&", "||"].iter().any(|and| plain.split(and).skip(1).any(|rest| rest.trim_start().strip_prefix(name).is_some_and(|rest| rest.starts_with('=')))))
+                .map(|(name, _)| name.to_string()));
         }
     }
     if !reach.sandboxed && judge.inline {
@@ -345,22 +338,27 @@ pub fn own_branch(checkout: &Path) -> Option<String> {
 
 /// Whether Claude Code's own edit of `file` (Edit, Write, NotebookEdit) is the agent's to make:
 /// it lands in its checkout, past any link, outside what sets up its tools, or in one of the
-/// folders it may write. In the project's own folder (`made`, [`Reach::made`]), only a file that
-/// holds no work of the person's ([`unsaved`]).
-pub fn edit_is_own(file: &Path, checkout: &Path, writable: &[PathBuf], made: Option<&[(PathBuf, u64)]>) -> bool {
+/// folders it may write. In the project's own folder what it writes over must be kept first
+/// ([`edit_loses`]).
+pub fn edit_is_own(file: &Path, checkout: &Path, writable: &[PathBuf]) -> bool {
     if !file.is_absolute() {
         return false;
     }
     let real = resolve(file);
     let common = common_dir(checkout);
-    let root = checkout;
     let checkout = resolve(checkout);
     match real.strip_prefix(&checkout) {
-        Ok(rest) => !rest.as_os_str().is_empty() && !guarded(rest) && made.is_none_or(|made| unsaved(root, &real, made).is_none()),
+        Ok(rest) => !rest.as_os_str().is_empty() && !guarded(rest),
         // What git keeps of the repository is git's to write.
         Err(_) => writable.iter().any(|dir| real.starts_with(resolve(dir))) && !secret(&real, None, &checkout)
             && !common.is_some_and(|common| real.starts_with(common)) && !runs_later(&real),
     }
+}
+
+/// What Claude Code's own edit of `file` writes over in the project's own folder `checkout`.
+pub fn edit_loses(file: &Path, checkout: &Path) -> Vec<Loss> {
+    let real = resolve(file);
+    if real.starts_with(resolve(checkout)) { vec![Loss { path: real, over: true, of: Of::All }] } else { Vec::new() }
 }
 
 /// Whether `command`, which runs one of the guardrail's default denied patterns, does so only in
@@ -433,8 +431,13 @@ fn is_assignment(word: &str) -> bool {
 }
 
 /// Whether a path in a checkout (relative to it) sets up the agent's own tools.
-fn guarded(rest: &Path) -> bool {
-    GUARDED.iter().any(|guarded| rest.starts_with(guarded))
+pub(crate) fn guarded(rest: &Path) -> bool {
+    GUARDED.iter().any(|guarded| rest.starts_with(guarded) || {
+        // A glob in the last part that matches one, a name's first dot written out as shells want.
+        let (guarded, name) = (Path::new(guarded), rest.file_name().unwrap_or_default().to_string_lossy());
+        name.contains(['*', '?', '[']) && guarded.parent() == rest.parent()
+            && guarded.file_name().is_some_and(|known| (!known.to_string_lossy().starts_with('.') || name.starts_with('.')) && crate::plain_work::fits(&name, &known.to_string_lossy()))
+    })
 }
 
 /// Whether `path` holds a login, a key or a browser profile: under home's [`crate::hooks::SECRETS`],
@@ -486,23 +489,23 @@ struct Judge<'a> {
     in_order: bool,
     budget: usize,
     line: &'a str,
-    /// What [`unsaved`] said of each path, in the project's own folder.
-    kept: HashMap<PathBuf, Option<PathBuf>>,
-    /// What it writes over in the checkout ([`risk_writing`]).
+    /// What it writes over in the checkout ([`Judged::written`]), and what goes in the project's own
+    /// folder ([`Judged::losses`]).
     written: Vec<PathBuf>,
-    /// How many times, and for how long, git was asked what a path holds ([`Judge::kept`]).
-    looks: (usize, std::time::Duration),
+    losses: Vec<Loss>,
+    /// The command judged now is only a string in code an interpreter is fed.
+    literal: bool,
+    /// The names given a value whatever happened before, by the command judged now ([`Self::unset`]).
+    sure: std::collections::HashSet<String>,
+    /// What `find` deletes or hands on is only files of this name, or in a folder of it.
+    named: Option<String>,
 }
-
-/// The most looks of [`Judge::kept`] one line may cost, and the time they may take together.
-const LOOKS: usize = 8;
-const LOOKING: std::time::Duration = std::time::Duration::from_secs(4);
 
 impl<'a> Judge<'a> {
     fn new(cwd: &Path, reach: &'a Reach<'a>, line: &'a str) -> Self {
         let checkout = resolve(reach.checkout);
         let writable = reach.writable.iter().filter(|dir| dir.is_absolute()).map(|dir| resolve(dir)).collect();
-        Judge { reach, checkout, git: common_dir(reach.checkout), writable, cwds: vec![Some(lexical(cwd))], vars: HashMap::new(), inline: false, in_order: false, budget: BUDGET, line, kept: HashMap::new(), written: Vec::new(), looks: Default::default() }
+        Judge { reach, checkout, git: common_dir(reach.checkout), writable, cwds: vec![Some(lexical(cwd))], vars: HashMap::new(), inline: false, in_order: false, budget: BUDGET, line, written: Vec::new(), losses: Vec::new(), literal: false, sure: Default::default(), named: None }
     }
 
     fn spend(&mut self, cost: usize) -> bool {
@@ -525,8 +528,8 @@ impl<'a> Judge<'a> {
                     _ => format!("{{{}}}", texts.join(",")),
                 });
                 let value = match self.vars.get(*name) {
-                    Some(before) if *before != value => None,
-                    _ => value,
+                    Some(before) => either(before, value),
+                    None => value,
                 };
                 self.vars.insert(name.to_string(), value);
             }
@@ -570,7 +573,7 @@ impl<'a> Judge<'a> {
                     let value = self.expand(value).filter(|texts| texts.len() == 1).map(|mut texts| texts.remove(0));
                     // Out of order, a name given two values may hold either.
                     let value = match self.vars.get(name) {
-                        Some(before) if !self.in_order && *before != value => None,
+                        Some(before) if !self.in_order => either(before, value),
                         _ => value,
                     };
                     self.vars.insert(name.to_string(), value);
@@ -582,8 +585,9 @@ impl<'a> Judge<'a> {
 
     /// The texts a word stands for once the shell has expanded `~`, the variables it knows and
     /// `{a,b}`; `None` when that cannot be known (a command's output, a variable it does not know).
+    /// A number the shell works out stands as `*`.
     fn expand(&self, word: &str) -> Option<Vec<String>> {
-        if word.contains("$(") || word.contains('`') || word.starts_with('=') || word.starts_with("<(") || word.starts_with(">(") {
+        if word.contains(shell::OUTPUT) || word.contains("$(") || word.contains('`') || word.starts_with('=') || word.starts_with("<(") || word.starts_with(">(") {
             return None;
         }
         let mut text = String::new();
@@ -601,7 +605,7 @@ impl<'a> Judge<'a> {
             let c = chars[i];
             i += 1;
             if c != '$' {
-                text.push(c);
+                text.push(if c == shell::NUMBER { '*' } else { c });
                 continue;
             }
             let braced = chars.get(i) == Some(&'{');
@@ -616,6 +620,7 @@ impl<'a> Judge<'a> {
             let name: String = chars[start..end].iter().collect();
             let value = match self.vars.get(&name) {
                 Some(value) => value.clone(),
+                None if name == "PWD" => match &self.cwds[..] { [Some(cwd)] => Some(cwd.display().to_string()), _ => None },
                 None => self.reach.vars.iter().find(|(known, _)| *known == name).map(|(_, value)| value.clone()),
             };
             let value = value?;
@@ -657,8 +662,8 @@ impl<'a> Judge<'a> {
     }
 
     /// What a glob may match, each where it leads: a glob in a folder's name is matched against
-    /// what is there (a link it matches is followed); one in the last part stands for an entry of
-    /// the folder above (`<folder>/*`); `**` for anything under the folder before it, past no link.
+    /// what is there (a link it matches is followed); one in the last part stays, for an entry of
+    /// the folder above; `**` for anything under the folder before it, past no link.
     fn globbed(&mut self, path: &Path) -> Vec<Option<PathBuf>> {
         let parts: Vec<String> = path.components().map(|part| part.as_os_str().to_string_lossy().into_owned()).collect();
         let mut found = vec![PathBuf::new()];
@@ -674,7 +679,7 @@ impl<'a> Judge<'a> {
                     return vec![None];
                 }
                 return found.into_iter().map(|dir| {
-                    let any = resolve(&dir).join("*");
+                    let any = resolve(&dir).join(part);
                     Some(if rest.as_os_str().is_empty() { any } else { any.join(&rest) })
                 }).collect();
             }
@@ -734,28 +739,60 @@ impl<'a> Judge<'a> {
         Spot::Persons
     }
 
-    /// In the project's own folder, what under `path` holds work of the person's ([`unsaved`]),
-    /// shown; `None` in a checkout of the agent's own.
-    fn kept(&mut self, path: &Path, follow: bool) -> Option<String> {
-        let made = self.reach.made?;
-        let real = match (follow, path.parent(), path.file_name()) {
-            (false, Some(parent), Some(name)) => resolve(parent).join(name),
-            _ => resolve(path),
-        };
-        if !self.kept.contains_key(&real) {
-            // Each look is a git process, and the hook must answer long before Claude Code gives up
-            // on it: past a few, what is not looked at is the person's.
-            let found = if self.looks.0 < LOOKS && self.looks.1 < LOOKING {
-                let start = std::time::Instant::now();
-                let found = unsaved(self.reach.checkout, &real, made);
-                self.looks = (self.looks.0 + 1, self.looks.1 + start.elapsed());
-                found
-            } else {
-                Some(real.clone())
-            };
-            self.kept.insert(real.clone(), found);
+    /// Notes that `path` is written over (`over`) or deleted, in the project's own folder.
+    fn loses(&mut self, path: &Path, follow: bool, over: bool) {
+        if self.reach.made.is_none() {
+            return;
         }
-        self.kept[&real].as_ref().map(|found| shown(found, self.reach.home))
+        let itself = path.parent().zip(path.file_name()).map(|(parent, name)| resolve(parent).join(name));
+        let of = self.named.clone().map_or(Of::All, Of::Named);
+        let mut note = |path: PathBuf, over: bool| {
+            let loss = Loss { path, over, of: of.clone() };
+            if !self.losses.contains(&loss) {
+                self.losses.push(loss);
+            }
+        };
+        match itself {
+            Some(itself) if !follow => note(itself, over),
+            itself => {
+                note(resolve(path), over);
+                // `mv x link` takes the link's place; `cp x link` writes where it leads.
+                if let Some(link) = itself.filter(|itself| over && std::fs::symlink_metadata(itself).is_ok_and(|meta| meta.is_symlink())) {
+                    note(link, false);
+                }
+            }
+        }
+    }
+
+    /// Where `word` leads in the project's own folder when a name of the line's own in it was not
+    /// given its value yet, or never (`test -f x && D=old; rm -rf Saved/$D`): nothing stands there.
+    fn unset(&mut self, word: &str) -> Vec<PathBuf> {
+        if self.reach.made.is_none() || self.literal {
+            return Vec::new();
+        }
+        let names: Vec<String> = self.vars.keys().filter(|name| !self.sure.contains(*name) && (word.contains(&format!("${name}")) || word.contains(&format!("${{{name}")))).cloned().collect();
+        let mut out = Vec::new();
+        for empty in names.chunks(1).chain((names.len() > 1).then_some(&names[..])) {
+            let before = self.vars.clone();
+            empty.iter().for_each(|name| { self.vars.insert(name.clone(), Some(String::new())); });
+            if self.expand(word).is_some_and(|texts| texts.iter().any(|text| !text.is_empty())) {
+                out.extend(self.paths(word).into_iter().flatten());
+            }
+            self.vars = before;
+        }
+        out
+    }
+
+    /// Whether a path that cannot be known, `word`, may be let through: the sandbox keeps it where
+    /// the agent may write, and in the project's own folder it is known to be under one of the
+    /// folders that are its own (`$TMPDIR/$name.png`).
+    fn harmless(&self, word: &str, sandboxed: bool) -> bool {
+        if self.reach.made.is_none() || self.literal {
+            return sandboxed;
+        }
+        let Some((at, texts)) = word.rmatch_indices('/').find_map(|(at, _)| Some((at, self.expand(&word[..=at])?))) else { return false };
+        sandboxed && !word[at..].split('/').any(|part| part == "..") && texts.iter().all(|text| self.cwds.iter()
+            .all(|cwd| self::at(cwd.as_deref(), text).is_some_and(|dir| matches!(self.spot(&dir, true), Spot::Writable | Spot::WritableRoot))))
     }
 
     /// Whether `word`, which a command writes, may be written: why not, if not.
@@ -766,17 +803,19 @@ impl<'a> Judge<'a> {
     /// [`Self::write`]; `replaces` when what was there goes (`>`, `cp`, `sed -i`), not when only
     /// its times or mode change (`touch`, `chmod`, `mkdir`).
     fn put(&mut self, word: &str, sandboxed: bool, replaces: bool) -> Option<String> {
+        for path in self.unset(word) {
+            if replaces && self.spot(&path, true) == Spot::Own {
+                self.loses(&path, true, true);
+            }
+        }
         for path in self.paths(word) {
             let Some(path) = path else {
-                // In the project's own folder the sandbox lets it write over the person's files.
-                if sandboxed && self.reach.made.is_none() { continue }
+                if self.harmless(word, sandboxed) { continue }
                 return Some(format!("It writes to {word}, which Relay cannot tell where it is{}.", if sandboxed { "" } else { ", outside the sandbox" }));
             };
             match self.spot(&path, true) {
                 Spot::Own if replaces => {
-                    if let Some(kept) = self.kept(&path, true) {
-                        return Some(format!("It writes over {kept}, which holds work of yours git does not have."));
-                    }
+                    self.loses(&path, true, true);
                     self.written.push(resolve(&path));
                 }
                 Spot::Own | Spot::Root | Spot::Writable | Spot::WritableRoot | Spot::Nowhere => {}
@@ -791,17 +830,20 @@ impl<'a> Judge<'a> {
         None
     }
 
+    /// [`Self::write`] of each of `words`.
+    fn writes(&mut self, words: &[&str], sandboxed: bool) -> Option<String> {
+        words.iter().find_map(|word| self.write(word, sandboxed))
+    }
+
     /// Whether an archive may be unpacked into the folder `dir`: what it holds may land over any
-    /// file there, so in the project's own folder one that holds work of the person's asks.
+    /// file there, so in the project's own folder all of it counts as written over.
     fn unpacks(&mut self, dir: &str, sandboxed: bool) -> Option<String> {
         if let Some(why) = self.write(&format!("{}/x", dir.trim_end_matches('/')), sandboxed) {
             return Some(why);
         }
         for path in self.paths(dir).into_iter().flatten() {
             if matches!(self.spot(&path, true), Spot::Own | Spot::Root) {
-                if let Some(kept) = self.kept(&path, true) {
-                    return Some(format!("It unpacks an archive over {kept}, which holds work of yours git does not have."));
-                }
+                self.loses(&path, true, true);
             }
         }
         None
@@ -813,17 +855,23 @@ impl<'a> Judge<'a> {
     fn delete(&mut self, word: &str, sandboxed: bool, contents: bool) -> Option<String> {
         // `link/` and `link/.` are what the link leads to.
         let follow = word.ends_with('/') || word.ends_with("/.");
+        for path in self.unset(word) {
+            match self.spot(&path, true) {
+                Spot::Own => self.loses(&path, true, false),
+                Spot::Writable | Spot::WritableRoot | Spot::Nowhere => {}
+                Spot::Persons | Spot::Secret | Spot::Device if sandboxed => {}
+                _ => return Some(format!("It deletes or moves {word}, which leads to {} when a name in it has no value.", shown(&path, self.reach.home))),
+            }
+        }
         for path in self.paths(word) {
             let Some(path) = path else {
-                if sandboxed && self.reach.made.is_none() { continue }
+                if self.harmless(word, sandboxed) { continue }
                 return Some(format!("It deletes or moves {word}, which Relay cannot tell where it is{}.", if sandboxed { "" } else { ", outside the sandbox" }));
             };
             let shown = shown(&path, self.reach.home);
             let spot = self.spot(&path, follow);
             if matches!(spot, Spot::Own) || spot == Spot::Root && contents {
-                if let Some(kept) = self.kept(&path, follow) {
-                    return Some(format!("It deletes {kept}, which holds work of yours git does not have."));
-                }
+                self.loses(&path, follow, false);
             }
             match spot {
                 Spot::Own | Spot::Writable | Spot::Nowhere => {}
@@ -898,6 +946,8 @@ impl<'a> Judge<'a> {
                 Some(kind) => {
                     let target = if stuck.is_empty() { at += 1; words.get(at - 1).map(|word| word.text.as_str()) } else { Some(stuck) };
                     let Some(target) = target else { continue };
+                    // `x >= 0` in code is no redirection.
+                    if self.literal && target.starts_with('=') { continue }
                     // `>>` keeps what was there.
                     let appends = word.text.trim_start_matches(|c: char| c.is_ascii_digit()).starts_with(">>");
                     let why = if kind == Redirect::Write { self.put(target, sandboxed, !appends) } else { self.reads_secret(target) };
@@ -968,7 +1018,7 @@ impl<'a> Judge<'a> {
         let relay_bin = (first == "$RELAY_BIN" || first == "${RELAY_BIN}") && !self.vars.contains_key("RELAY_BIN");
         let expanded = if relay_bin {
             "relay".to_string()
-        } else if first.contains('$') || first.contains('`') || first.starts_with('=') {
+        } else if first.contains(['$', '`', shell::OUTPUT, shell::NUMBER]) || first.starts_with('=') {
             match self.expand(first).filter(|texts| texts.len() == 1) {
                 Some(mut texts) => texts.remove(0),
                 None if sandboxed => return None,
@@ -1058,7 +1108,7 @@ impl<'a> Judge<'a> {
                 }
                 None
             }
-            "sed" | "perl" if rest.iter().any(|arg| arg.starts_with("-i") || *arg == "--in-place" || arg.starts_with("--in-place=") || (name == "perl" && arg.starts_with("-p") && arg.contains('i'))) => {
+            "sed" | "perl" if rest.iter().any(|arg| arg.starts_with("-i") || *arg == "--in-place" || arg.starts_with("--in-place=") || (name == "sed" && clusters(arg, "nErsuz", 'i')) || (name == "perl" && arg.starts_with("-p") && arg.contains('i'))) => {
                 let scripted = rest.iter().any(|arg| matches!(*arg, "-e" | "-f" | "--expression" | "--file") || arg.starts_with("--expression="));
                 let operands = operands(rest, &["-e", "-f", "--expression", "--file", "-l"]);
                 for operand in operands.iter().skip(usize::from(!scripted)) {
@@ -1068,6 +1118,12 @@ impl<'a> Judge<'a> {
                 }
                 None
             }
+            "awk" | "gawk" if rest.windows(2).any(|pair| pair[0] == "-i" && pair[1] == "inplace") || rest.contains(&"-iinplace") => {
+                self.writes(&operands(rest, &["-i", "-v", "-F", "-f"]), sandboxed)
+            }
+            "sponge" | "dos2unix" | "unix2dos" | "ed" | "ex" | "mogrify" => self.writes(&operands(rest, &["-c", "-resize", "-crop", "-quality", "-format"]), sandboxed),
+            "patch" => operands(rest, &["-i", "-d", "-o", "-p", "-r", "-F"]).first().and_then(|file| self.write(file, sandboxed)),
+            "busybox" | "toybox" if !rest.is_empty() => self.program(rest, sandboxed),
             "find" => self.find(rest, sandboxed),
             "xargs" => {
                 let values = ["-I", "-i", "-n", "-P", "-d", "-L", "-l", "-a", "-E", "-e", "-s", "--max-args", "--max-procs", "--delimiter", "--arg-file", "--replace", "--max-lines"];
@@ -1155,13 +1211,28 @@ impl<'a> Judge<'a> {
             "curl" | "wget" => {
                 let outputs = ["-o", "--output", "-O", "--output-document", "-P", "--directory-prefix", "--output-dir", "-a", "-c", "--cookie-jar", "-D", "--dump-header"];
                 for (index, arg) in rest.iter().enumerate() {
+                    // `-so x`, `-ox`; wget's is `-qO x`, `-Ox`.
+                    let (letter, alone) = if name == "curl" { ('o', "fsSLkgvi#4600") } else { ('O', "qcvN46") };
+                    let stuck = arg.strip_prefix('-').filter(|arg| !arg.starts_with('-')).and_then(|arg| arg.split_once(letter)).filter(|(before, _)| before.chars().all(|c| alone.contains(c)));
                     let target = if outputs.contains(arg) && !(name == "curl" && *arg == "-O") {
                         rest.get(index + 1).copied()
+                    } else if let Some((_, target)) = stuck {
+                        if target.is_empty() { rest.get(index + 1).copied() } else { Some(target) }
                     } else {
                         outputs.iter().filter(|option| option.starts_with("--")).find_map(|option| arg.strip_prefix(&format!("{option}=")))
                     };
                     if let Some(target) = target {
                         if let Some(why) = self.write(target, sandboxed) {
+                            return Some(why);
+                        }
+                    }
+                }
+                // Under the name the address ends in, in the folder it runs in.
+                let named = rest.iter().any(|arg| if name == "curl" { matches!(*arg, "--remote-name" | "--remote-name-all") || clusters(arg, "fsSLkgviJ#46", 'O') } else { matches!(*arg, "--timestamping" | "--mirror" | "-r" | "-m") || clusters(arg, "qcv46", 'N') });
+                if named {
+                    let urls = rest.iter().filter(|arg| !arg.starts_with('-')).filter_map(|url| url.split(['?', '#']).next()?.rsplit('/').next()).filter(|name| !name.is_empty());
+                    for file in urls.collect::<Vec<_>>() {
+                        if let Some(why) = self.write(file, sandboxed) {
                             return Some(why);
                         }
                     }
@@ -1181,6 +1252,11 @@ impl<'a> Judge<'a> {
                 }
                 let create = rest.iter().any(|arg| *arg == "--create" || *arg == "-c") || (cluster && first.trim_start_matches('-').contains('c'));
                 if create {
+                    if rest.contains(&"--remove-files") {
+                        if let Some(why) = operands(rest, &["-f", "--file", "-C", "--directory"]).iter().find_map(|word| self.delete(word, sandboxed, false)) {
+                            return Some(why);
+                        }
+                    }
                     let file = rest.iter().position(|arg| *arg == "-f" || *arg == "--file").and_then(|at| rest.get(at + 1).copied())
                         .or_else(|| (cluster && first.trim_start_matches('-').ends_with('f')).then(|| rest.get(1).copied()).flatten());
                     if let Some(file) = file {
@@ -1207,7 +1283,7 @@ impl<'a> Judge<'a> {
                         }
                         continue;
                     }
-                    if let Some(why) = self.write(arg, sandboxed) {
+                    if let Some(why) = self.write(&numbered(arg), sandboxed) {
                         return Some(why);
                     }
                 }
@@ -1229,10 +1305,22 @@ impl<'a> Judge<'a> {
                         }
                     }
                 }
-                let last = operands(rest, &["-o", "--output", "-k", "-t", "-S", "-f", "-s", "-w", "-b", "-l", "-n", "-a"]);
+                let presses = matches!(name, "gzip" | "gunzip" | "xz" | "zstd" | "bzip2");
+                let last = operands(rest, if presses { &["-S", "-o"] } else { &["-o", "--output", "-k", "-t", "-S", "-f", "-s", "-w", "-b", "-l", "-n", "-a"] });
+                // `split big out_` writes `out_aa`, `out_ab`…
+                if matches!(name, "split" | "csplit") {
+                    return self.write(&format!("{}*", if name == "split" { last.get(1).copied().unwrap_or("x") } else { "xx" }), sandboxed);
+                }
+                // `zip -m` takes what it packed away.
+                if name == "zip" && rest.iter().any(|arg| *arg == "--move" || clusters(arg, "rqj9y", 'm')) {
+                    if let Some(why) = last.iter().skip(1).find_map(|word| self.delete(word, sandboxed, false)) {
+                        return Some(why);
+                    }
+                }
                 let written: Vec<&str> = match name {
                     "uniq" => last.get(1).copied().into_iter().collect(),
-                    "convert" | "magick" | "zip" | "split" => last.last().copied().into_iter().collect(),
+                    "convert" | "magick" => last.last().copied().into_iter().collect(),
+                    "zip" => last.first().copied().into_iter().collect(),
                     // Each in place: the old file goes.
                     "gzip" | "gunzip" | "xz" | "zstd" | "bzip2" if !rest.iter().any(|arg| matches!(*arg, "-c" | "--stdout" | "-l" | "-t" | "--list" | "--test")) => last.clone(),
                     _ => Vec::new(),
@@ -1312,9 +1400,7 @@ impl<'a> Judge<'a> {
                 if self.reach.made.is_some() {
                     for path in self.paths(dest).into_iter().flatten() {
                         if matches!(self.spot(&path, true), Spot::Own | Spot::Root) {
-                            if let Some(kept) = self.kept(&path, true) {
-                                return Some(format!("It deletes what is in {kept}, which holds work of yours git does not have."));
-                            }
+                            self.loses(&path, true, false);
                         }
                     }
                 }
@@ -1337,10 +1423,23 @@ impl<'a> Judge<'a> {
             .filter(|arg| !matches!(*arg, "-H" | "-L" | "-P")).collect();
         let starts = if starts.is_empty() { vec!["."] } else { starts };
         let expression = &rest[rest.iter().position(|arg| arg.starts_with('-') || matches!(*arg, "(" | "!")).unwrap_or(rest.len())..];
+        // `-name x` narrows all of it only when nothing in it is an alternative or turned around.
+        let plain = !expression.iter().any(|arg| matches!(*arg, "(" | ")" | "!" | "," | "-o" | "-or" | "-not"));
+        let named = expression.iter().position(|arg| *arg == "-name").filter(|_| plain).and_then(|at| Some((at, *expression.get(at + 1)?)));
+        let acts = expression.iter().position(|arg| matches!(*arg, "-delete" | "-exec" | "-execdir" | "-ok" | "-okdir"));
+        // After an action it no longer narrows that one.
+        self.named = named.filter(|(at, name)| acts.is_some_and(|acts| *at < acts) && !name.contains(['$', '`', '\\', shell::OUTPUT, shell::NUMBER])).map(|(_, name)| name.to_string());
+        let why = self.finds(&starts, expression, sandboxed);
+        self.named = None;
+        why
+    }
+
+    /// What `find`'s `expression` does under `starts`.
+    fn finds(&mut self, starts: &[&str], expression: &[&str], sandboxed: bool) -> Option<String> {
         for (index, arg) in expression.iter().enumerate() {
             match *arg {
                 "-delete" => {
-                    for start in &starts {
+                    for start in starts {
                         // `find . -delete` takes the folder's contents, never the folder.
                         let contents = matches!(*start, "." | "./");
                         let target = if contents { ".".to_string() } else { start.to_string() };
@@ -1359,7 +1458,7 @@ impl<'a> Judge<'a> {
                 "-exec" | "-execdir" | "-ok" | "-okdir" => {
                     let end = expression[index + 1..].iter().position(|word| matches!(*word, ";" | "+" | "\\;")).map_or(expression.len(), |at| index + 1 + at);
                     let command: Vec<&str> = expression[index + 1..end].to_vec();
-                    for start in &starts {
+                    for start in starts {
                         // `{}` is what it found: in the start folder, or the folder itself.
                         let found = format!("{}/*", start.trim_end_matches('/'));
                         let command: Vec<&str> = command.iter().map(|word| if word.contains("{}") { found.as_str() } else { word }).collect();
@@ -1471,7 +1570,7 @@ impl<'a> Judge<'a> {
             }
         }
         if self.reach.made.is_some() {
-            if let Some(why) = self.git_in_folder(sub, args) {
+            if let Some(why) = self.git_in_folder(sub, args, placed) {
                 return Some(why);
             }
         }
@@ -1584,8 +1683,13 @@ impl<'a> Judge<'a> {
     }
 
     /// git `sub` in the project's own folder, which is the person's checkout: what throws away
-    /// work git does not have, or rewrites the history of their branch.
-    fn git_in_folder(&mut self, sub: &str, args: &[&str]) -> Option<String> {
+    /// work git does not have in a way that cannot be copied first, or rewrites the history of
+    /// their branch. `placed`: `-C` and the like say where it runs.
+    fn git_in_folder(&mut self, sub: &str, args: &[&str], placed: bool) -> Option<String> {
+        if let Some(losses) = self.git_loses(sub, args).filter(|_| !placed && self.in_repository()) {
+            self.losses.extend(losses);
+            return None;
+        }
         let has = |flags: &[&str]| args.iter().any(|arg| flags.iter().any(|flag| arg == flag || (flag.starts_with("--") && arg.starts_with(&format!("{flag}=")))));
         // A short option in a cluster (`-fd`, `-nx`).
         let short = |letter: char| args.iter().any(|arg| arg.starts_with('-') && !arg.starts_with("--") && arg.contains(letter));
@@ -1617,6 +1721,61 @@ impl<'a> Judge<'a> {
             }
             "pull" if has(&["--rebase", "-r"]) => Some("It rewrites the history of your branch (git pull --rebase), in your project folder.".into()),
             "commit" if has(&["--amend"]) => Some("It rewrites your last commit (git commit --amend), in your project folder.".into()),
+            _ => None,
+        }
+    }
+
+    /// Whether git, wherever the line may be, works on the project's own repository, and no
+    /// repository inside it.
+    fn in_repository(&self) -> bool {
+        !self.line.contains("GIT_") && self.cwds.iter().all(|cwd| cwd.as_deref().map(resolve).is_some_and(|cwd| {
+            cwd.starts_with(&self.checkout) && cwd.ancestors().take_while(|dir| *dir != self.checkout).all(|dir| std::fs::symlink_metadata(dir.join(".git")).is_err())
+        }))
+    }
+
+    /// What git `sub` throws away in the project's folder, in the plain forms whose loss is known
+    /// whole: `git reset --hard`, `git checkout`/`git restore` of files named here, `git clean`.
+    fn git_loses(&mut self, sub: &str, args: &[&str]) -> Option<Vec<Loss>> {
+        let split = args.iter().position(|arg| *arg == "--");
+        let (before, after) = split.map_or((args, None), |at| (&args[..at], Some(&args[at + 1..])));
+        let flags = |known: &[&str]| before.iter().filter(|arg| arg.starts_with('-')).all(|arg| known.contains(arg));
+        let words: Vec<&str> = before.iter().copied().filter(|arg| !arg.starts_with('-')).collect();
+        // git reads a glob, and `:(…)`, its own way.
+        let files = |judge: &mut Self, words: &[&str], of: Of| -> Option<Vec<Loss>> {
+            let mut out = Vec::new();
+            for word in words {
+                if word.contains(['*', '?', '[', ':', '{', '\\']) {
+                    return None;
+                }
+                for path in judge.paths(word) {
+                    let path = path.map(|path| resolve(&path)).filter(|path| path.starts_with(&judge.checkout))?;
+                    out.push(Loss { path, over: false, of: of.clone() });
+                }
+            }
+            (!out.is_empty()).then_some(out)
+        };
+        match sub {
+            "reset" if before.contains(&"--hard") && after.is_none() && flags(&["--hard", "-q", "--quiet"]) && (words.is_empty() || words == ["HEAD"]) => {
+                Some(vec![Loss { path: self.checkout.clone(), over: false, of: Of::Changed }])
+            }
+            "checkout" if flags(&["-q", "--quiet"]) => match after {
+                Some(after) if words.is_empty() || words == ["HEAD"] => files(self, after, Of::Changed),
+                None if words.iter().all(|word| self.names_files(word)) => files(self, &words, Of::Changed),
+                _ => None,
+            },
+            "restore" if flags(&["-q", "--quiet", "-W", "--worktree", "-S", "--staged"]) => files(self, &[&words, after.unwrap_or_default()].concat(), Of::Changed),
+            "clean" => {
+                let letters: String = before.iter().filter(|arg| arg.starts_with('-')).map(|arg| match *arg { "--force" => "f", "--quiet" => "q", _ => arg.trim_start_matches('-') }).collect();
+                // `-ff` takes repositories inside it too.
+                if !letters.chars().all(|letter| "fdxXq".contains(letter)) || letters.matches('f').count() != 1 {
+                    return None;
+                }
+                let of = Of::Untracked { ignored: letters.contains(['x', 'X']), plain: !letters.contains('X') };
+                let words = [&words, after.unwrap_or_default()].concat();
+                let losses = files(self, if words.is_empty() { &["."] } else { &words }, of)?;
+                // What git ignores of the whole project holds Relay's own folder.
+                (!letters.contains(['x', 'X']) || losses.iter().all(|loss| loss.path != self.checkout)).then_some(losses)
+            }
             _ => None,
         }
     }
@@ -1691,8 +1850,9 @@ fn redirection(word: &str) -> (Option<Redirect>, &str) {
     let digits = digits.strip_prefix('&').filter(|rest| rest.starts_with('>')).unwrap_or(digits);
     for (op, kind) in [("<<<", Redirect::Here), ("<<-", Redirect::Here), ("<<", Redirect::Here), (">>", Redirect::Write), (">|", Redirect::Write), ("<>", Redirect::Write), (">", Redirect::Write), ("<", Redirect::Read)] {
         if let Some(rest) = digits.strip_prefix(op) {
-            if rest.starts_with('&') {
-                return (Some(Redirect::Skip), "");
+            if let Some(to) = rest.strip_prefix('&') {
+                // `>&file` is `&>file`; `>&2`, `>&-` and `>&$fd` are streams.
+                return if kind == Redirect::Write && op == ">" && !to.starts_with(|c: char| c.is_ascii_digit() || c == '-' || c == '$') { (Some(Redirect::Write), to) } else { (Some(Redirect::Skip), "") };
             }
             // `<(…)` and `>(…)` are a command's streams, read as commands of their own.
             if rest.starts_with('(') {
@@ -1709,6 +1869,11 @@ fn strip_keywords<'w>(words: &'w [&'w str]) -> &'w [&'w str] {
     let keywords = ["if", "then", "else", "elif", "fi", "while", "until", "do", "done", "{", "}", "!", "time", "coproc", "[[", "]]"];
     let skip = words.iter().take_while(|word| keywords.contains(word)).count();
     &words[skip..]
+}
+
+/// Whether `arg` is a cluster of short options with `letter` in it, after only those of `before`.
+fn clusters(arg: &str, before: &str, letter: char) -> bool {
+    arg.strip_prefix('-').and_then(|arg| arg.split_once(letter)).is_some_and(|(start, _)| start.chars().all(|c| before.contains(c)))
 }
 
 /// The operands of a command: what is not an option, nor the value of one of `values`.
@@ -1822,23 +1987,29 @@ fn simple_chain(line: &str, commands: &[Vec<Word>]) -> bool {
         | "function" | "{" | "}" | "!" | "coproc" | "popd" | "pushd" | "source" | "." | "exec" | "eval" | "trap")))
 }
 
-/// Whether `line` uses a command's output (`$(…)`, backticks) outside single quotes.
-fn substitutes(line: &str) -> bool {
-    let chars: Vec<char> = line.chars().collect();
-    let (mut single, mut double) = (false, false);
-    let mut i = 0;
-    while i < chars.len() {
-        match chars[i] {
-            '\\' if !single => i += 1,
-            '\'' if !double => single = !single,
-            '"' if !single => double = !double,
-            '`' if !single => return true,
-            '$' if !single && chars.get(i + 1) == Some(&'(') => return true,
-            _ => {}
-        }
-        i += 1;
+/// What a name may hold when the line gives it one value and then another, in an order nobody
+/// knows: any name, when both are plain ones (`j`, `3`, a number), so it still leads nowhere else.
+fn either(before: &Option<String>, value: Option<String>) -> Option<String> {
+    if *before == value {
+        return value;
     }
-    false
+    let plain = |text: &str| text.chars().all(|c| c.is_ascii_alphanumeric() || "_-.+*{},".contains(c))
+        && text.split(['{', '}', ',']).filter(|part| !part.is_empty()).all(|part| part == "*" || part.contains(|c: char| c.is_ascii_alphanumeric()))
+        && !text.is_empty();
+    (before.as_deref().is_some_and(plain) && value.as_deref().is_some_and(plain)).then(|| "*".to_string())
+}
+
+/// `out_%03d.png` as the files it may be, `out_*.png`.
+fn numbered(name: &str) -> String {
+    let mut parts = name.split('%');
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        match part.trim_start_matches(|c: char| c.is_ascii_digit()).strip_prefix('d') {
+            Some(rest) => { out.push('*'); out.push_str(rest) }
+            None => { out.push('%'); out.push_str(part) }
+        }
+    }
+    out
 }
 
 /// Whether a `(` is glued to a word outside quotes (`*(e:…:)`, `f()`): zsh's glob qualifiers and
@@ -1919,7 +2090,7 @@ mod tests {
         fn asks_in(&self, line: &str, cwd: &Path, sandboxed: bool) -> Option<String> {
             let vars = [("HOME", self.home.display().to_string()), ("TMPDIR", self.writable[0].display().to_string()), ("RELAY_BIN", "/opt/relay/bin/relay".to_string())];
             let reach = Reach { checkout: &self.checkout, writable: &self.writable, home: Some(&self.home), branch: Some("relay/calm-otter"), sandboxed, vars: &vars, made: None };
-            risk(line, cwd, &reach)
+            risk(line, cwd, &reach).why
         }
 
         /// Asks with `line`'s `~` as this home.
@@ -2133,7 +2304,7 @@ mod tests {
     #[test]
     fn an_edit_is_the_agents_in_its_checkout() {
         let place = Place::new();
-        let own = |file: PathBuf| edit_is_own(&file, &place.checkout, &place.writable, None);
+        let own = |file: PathBuf| edit_is_own(&file, &place.checkout, &place.writable);
         assert!(own(place.checkout.join("src/main.rs")) && own(place.checkout.join("new/dir/file.txt")));
         assert!(own(place.writable[0].join("notes.md")) && own(place.home.join(".config/Epic/x.ini")));
         assert!(!own(place.checkout.join("videos/a.txt")), "through a link out of the checkout");

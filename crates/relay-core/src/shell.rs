@@ -30,6 +30,76 @@ pub(crate) fn commands(line: &str) -> Vec<Vec<Word>> {
     read(line, 0)
 }
 
+/// The commands of `line` itself, without those a `sh -c` or an `eval` in it runs, each with that
+/// script when it does ([`script_of`]).
+pub(crate) fn commands_and_scripts(line: &str) -> Vec<(Vec<Word>, Option<String>)> {
+    read(line, MAX_DEPTH).into_iter().map(|command| { let script = script_of(&command); (command, script) }).collect()
+}
+
+/// A command's output in a word, as [`lifted`] leaves it: text nobody can know.
+pub(crate) const OUTPUT: char = '\u{E000}';
+/// An arithmetic expansion in a word, as [`lifted`] leaves it: a number.
+pub(crate) const NUMBER: char = '\u{E001}';
+
+/// `line` with each `$(…)` and backtick outside single quotes as [`OUTPUT`], each `$((…))` as
+/// [`NUMBER`] and each `<(…)` as a stream, so a word that holds one stays one word; and the lines
+/// that run in them. A `$` before a stray mark of these keeps nothing: both are private letters.
+pub(crate) fn lifted(line: &str) -> (String, Vec<String>) {
+    let chars: Vec<char> = line.chars().collect();
+    let (mut out, mut inner) = (String::with_capacity(line.len()), Vec::new());
+    let (mut double, mut i) = (false, 0);
+    while i < chars.len() {
+        let c = chars[i];
+        let next = chars.get(i + 1).copied();
+        match c {
+            '\\' => {
+                out.push(c);
+                out.extend(next);
+                i += 2;
+                continue;
+            }
+            '\'' if !double => {
+                let end = chars[i + 1..].iter().position(|c| *c == '\'').map_or(chars.len(), |at| i + at + 2);
+                out.extend(&chars[i..end]);
+                i = end;
+                continue;
+            }
+            '"' => double = !double,
+            '`' => {
+                let mut end = i + 1;
+                while end < chars.len() && chars[end] != '`' {
+                    end += if chars[end] == '\\' { 2 } else { 1 };
+                }
+                let end = end.min(chars.len());
+                // Backslashes before what they escape in it go, as the shell takes them.
+                inner.push(chars[i + 1..end].iter().collect::<String>().replace("\\`", "`"));
+                out.push(OUTPUT);
+                i = end + 1;
+                continue;
+            }
+            '$' | '<' | '>' if next == Some('(') && (c == '$' || !double) => {
+                let end = closing_paren(&chars, i + 2);
+                let body = &chars[(i + 2).min(end)..end];
+                // `((…))` whose first `(` closes last is arithmetic, which may run commands too.
+                let number = c == '$' && body.first() == Some(&'(') && closing_paren(body, 1) + 1 == body.len();
+                if number {
+                    inner.extend(lifted(&body[1..body.len() - 1].iter().collect::<String>()).1);
+                    out.push(NUMBER);
+                } else {
+                    inner.push(body.iter().collect());
+                    if c == '$' { out.push(OUTPUT) } else { out.push_str("/dev/fd/63") }
+                }
+                i = end + 1;
+                continue;
+            }
+            _ => {}
+        }
+        out.push(c);
+        i += 1;
+    }
+    (out, inner)
+}
+
 /// The basename of a program word: `/usr/bin/rm` and `rm` are the same program.
 pub(crate) fn program(word: &str) -> &str {
     Path::new(word).file_name().and_then(|name| name.to_str()).unwrap_or(word)
@@ -132,6 +202,8 @@ impl Reader {
                 },
                 // `&>file` and `2>&1` are redirections, not a background `&`.
                 '&' if chars.get(i) == Some(&'>') || self.text.ends_with('>') => self.bare(c),
+                // `>|file` writes over it whatever `noclobber` says.
+                '|' if self.any_bare && self.text.ends_with('>') => self.bare(c),
                 ';' | '\n' | '|' | '&' => {
                     // `&&` / `||` are two characters for one separator; a single one separates too.
                     if chars.get(i) == Some(&c) {
@@ -263,6 +335,18 @@ mod tests {
     }
 
     #[test]
+    fn a_word_keeps_what_a_command_puts_in_it() {
+        use super::{lifted, NUMBER as N, OUTPUT as O};
+        assert_eq!(lifted("rm -f $T/k$(printf %02d $i).png x"), (format!("rm -f $T/k{O}.png x"), vec!["printf %02d $i".to_string()]));
+        assert_eq!(lifted("i=$((i+1)); echo \"$(( $(date +%s) - s )) s\""), (format!("i={N}; echo \"{N} s\""), vec!["date +%s".to_string()]));
+        assert_eq!(lifted("echo '$(rm x)' \\$(a) `rm y`"), (format!("echo '$(rm x)' \\$(a) {O}"), vec!["rm y".to_string()]));
+        assert_eq!(lifted("a $((b) | (c)) d"), (format!("a {O} d"), vec!["(b) | (c)".to_string()]));
+        assert_eq!(lifted("diff <(sort a) x"), ("diff /dev/fd/63 x".to_string(), vec!["sort a".to_string()]));
+        assert_eq!(lifted("rm \"$(cat 'a b)' \")\")\" y").0, format!("rm \"{O}\" y"));
+        assert_eq!(lifted("rm $(cat"), (format!("rm {O}"), vec!["cat".to_string()]));
+    }
+
+    #[test]
     fn quoting_follows_posix() {
         // An escaped quote inside double quotes does not close them, so what follows is
         // still read as commands rather than swallowed into a string.
@@ -279,6 +363,7 @@ mod tests {
     fn redirections_are_not_separators() {
         assert_eq!(texts("make &> log"), vec![vec!["make", "&>", "log"]]);
         assert_eq!(texts("make 2>&1"), vec![vec!["make", "2>&1"]]);
+        assert_eq!(texts("make >| log | cat"), vec![vec!["make", ">|", "log"], vec!["cat"]]);
         assert_eq!(texts("a && b || c; d | e & f").len(), 6);
     }
 }

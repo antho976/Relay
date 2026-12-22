@@ -574,6 +574,9 @@ relay submit <branch> [--memory GB] [--untracked]
 relay undo [<n> [<path>…]] [--look] [--session NAME]
                                              this session's turns that changed files; with n, the files as they
                                              were before turn n (§10.25). --look only says what it would do
+relay undo --copies [PATH] | --restore <n> [<path>…]
+                                             the copies kept of files git did not have, before a call in the
+                                             project's own folder took them away; and putting them back
 relay ping                                   liveness; exit 0 if the engine answers
 relay mcp                                    stdio MCP server; actor bound from this environment
 relay serve [--instance dev|test] [--store <path>]   run a headless engine (owns the socket)
@@ -1054,7 +1057,7 @@ Provider-neutral Markdown; the same for both providers.
 
 | op | attrs | payload → result |
 |---|---|---|
-| `guardrail.gate` | mutation · always · session · agent | `{ session, kind: "write"\|"commit"\|"exec", path?, new_text?, diff?, command?, cwd?, waits_s? }` → `{ verdict: "allow" }` — the enforcement door (§9.3); may create a hold, announced as `guardrail.held {hold_id, session, policy, message}`. `waits_s`: the caller keeps the call waiting that long for the person's answer and sends the same gate again itself (a chat's hook), so an answer given in that time is not also mailed to the session. Refuse and hold arrive as typed `refused` / `held` errors, never as a verdict |
+| `guardrail.gate` | mutation · always · session · agent | `{ session, kind: "write"\|"commit"\|"exec", path?, new_text?, diff?, command?, cwd?, waits_s?, risky?, kept? }` → `{ verdict: "allow", asks?, granted? }` — the enforcement door (§9.3); may create a hold, announced as `guardrail.held {hold_id, session, policy, message}`. `risky`: why Relay's hook judges the command risky (refused; held in the project's own folder); `kept`: it judged the call harmless there and has a copy of what it takes away. `waits_s`: the caller keeps the call waiting that long for the person's answer and sends the same gate again itself (a chat's hook), so an answer given in that time is not also mailed to the session. Refuse and hold arrive as typed `refused` / `held` errors, never as a verdict |
 | `guardrail.holds.list` | query | `{ project_id?, session?, open_only? = true, limit? (200, ≤1000) }` → `{ holds: Hold[] }` — newest first; a string over 64 KiB in `details` is cut to its first 4 KiB. An agent sees its own project's only (another `project_id` is `actor.scope`) |
 | `guardrail.hold.get` | query · user | `{ hold_id, full? }` → `{ hold, request, elided? }` — the frozen action without its auth; unless `full`, each string over 64 KiB in `request.payload` or `hold.details` is cut to its first 4 KiB and its JSON pointer listed in `elided`. `guardrail.confirm` replays the stored action whole |
 | `guardrail.confirm` | mutation · always · user | `{ hold_id, scope? }` → `{ hold: Hold, outcome: Response }` (§9.4); for an exception request `scope` is `once`\|`session` and nothing is replayed (§9.5) |
@@ -1747,6 +1750,19 @@ prompt arrives and again when it ends, and the first tool of a turn waits for th
   hand, reads as the turn's.
 - Kept in `undo/<session id>/` beside the store: 100 points, 7 days, until the session closes. The copies
   share their blocks with the files on Btrfs and XFS. Event: `undo.done` (`{ session, session_id, point, files }`).
+
+**Kept copies.** In the project's own folder, where the person works too, a call that writes over or
+deletes files git has no copy of runs only once Relay's hook has copied them
+([CHAT.md](CHAT.md), "What stops").
+
+| op | attrs | payload → result |
+|---|---|---|
+| `undo.copies` | query | `{ session, path?, limit? = 20 }` → `{ copies: { copy, at, by, files, paths, bytes }[] }` — of the session's folder, any chat's, newest first; `paths` names 20 of `files`; only those with a file at or under `path` when given |
+| `undo.restore` | mutation · staged | `{ session, copy, paths? }` → `{ files, left: { path, why }[], undo? }` — puts them back; what is there now and git does not have is copied first (`undo` takes this back), and nothing is written when it cannot be (`undo.restore`). `undo.copy_unknown` for copies of another folder |
+
+They are in `undo/aside/<n>/` beside the store, one folder a call, and outlive the session: 14 days since they
+were last needed, 20 GB and 5,000 calls in all, the oldest first and never one of the last hour. The retention
+pass removes them (`purge`), not the hook.
 
 ## 11. Entity shapes (results)
 

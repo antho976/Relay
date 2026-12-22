@@ -14,9 +14,13 @@
 //! touched. Commits and the branch stay where they are, and the files as they were just before going
 //! back are kept as a point of their own, so that can be undone too.
 //!
+//! What a call takes away of the person's in the project's own folder is copied before it runs, files
+//! git ignores too ([`aside`]).
+//!
 //! Files git ignores are not seen, nor those of a repository inside this one. The points are beside
 //! the store, `undo/<session id>/`: [`POINTS`] of them, for [`DAYS`], until the session closes.
 
+pub mod aside;
 pub mod files;
 
 use crate::engine::Engine;
@@ -115,6 +119,21 @@ pub struct Undo {
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|poison| poison.into_inner())
+}
+
+/// `undo/aside/` beside the store ([`aside`]).
+pub(crate) fn aside_dir(engine: &Engine) -> Option<PathBuf> {
+    root(engine).map(|root| root.join("aside"))
+}
+
+/// The retention pass's part: old copies go ([`aside::sweep`]).
+pub(crate) fn sweep_aside(engine: &Engine) {
+    if let Some(dir) = aside_dir(engine) {
+        let gone = aside::sweep(&dir, std::time::SystemTime::now());
+        if gone > 0 {
+            tracing::info!(gone, "old copies of files taken away went");
+        }
+    }
 }
 
 /// `undo/` beside the store; none for an engine whose store is in memory.

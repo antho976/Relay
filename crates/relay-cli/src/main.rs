@@ -644,30 +644,77 @@ async fn claude_pre_tool(instance: Instance, actor_override: Option<&str>) -> Re
     } else {
         Passed::Other
     };
-    let (judged, writes) = judge_writing(&input, sandboxed, |name| std::env::var_os(name)).unzip();
-    if judged == Some(None) {
-        note_writing(writes.as_deref().unwrap_or_default(), |name| std::env::var_os(name));
-    }
+    let env = |name: &str| std::env::var_os(name);
+    let looked = std::time::Instant::now();
+    let read = judge_keeping(&input, sandboxed, env);
+    // Said again as the call is let through: a file changed since its copy was made, while the
+    // gates or the person took their time, is copied again, or the call asks.
+    let ready = || {
+        let Some((read, kept)) = read.as_ref().filter(|(read, _)| read.why.is_none()) else { return Ok(()) };
+        if !read.losses.is_empty() && (!kept.stands() || looked.elapsed() > Duration::from_millis(500)) {
+            keep(&read.losses, &env).map_err(|failed| relay_core::risky::unkept(&read.losses, &failed, home_of(&env).as_deref()))?;
+        }
+        note_writing(&read.written, env);
+        Ok(())
+    };
+    let judged = read.as_ref().map(|(read, _)| read.why.clone());
     match claude_payloads(&input, &session) {
-        Ok(payloads) => gate(instance, actor_override, input["tool_name"].as_str().unwrap_or("?"), payloads, call, judged, coding::shortened(&input)).await,
+        Ok(mut payloads) => {
+            // What the call takes away in the project's own folder has its copy.
+            if judged == Some(None) && in_project_folder(&env).is_some() {
+                payloads.iter_mut().for_each(|gate| gate["kept"] = json!(true));
+            }
+            gate(instance, actor_override, input["tool_name"].as_str().unwrap_or("?"), payloads, call, judged, coding::shortened(&input), &ready).await
+        }
         Err(error) => Ok(cannot_check(&error)),
     }
 }
 
 #[cfg(test)]
 fn judge(input: &Value, sandboxed: bool, env: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<Option<String>> {
-    judge_writing(input, sandboxed, env).map(|(why, _)| why)
+    judge_keeping(input, sandboxed, env).map(|(read, _)| read.why)
+}
+
+fn home_of(env: &impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
+    env("HOME").map(PathBuf::from).filter(|dir| dir.is_absolute())
+}
+
+/// [`judge_writing`], with copies made of what the call takes away in the project's own folder that
+/// neither git nor the agent has (`relay_core::undo::aside`). A command that could not have them
+/// asks, with why; an edit is left to Claude Code's own prompt.
+fn judge_keeping(input: &Value, sandboxed: bool, env: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<(relay_core::risky::Judged, relay_core::undo::aside::Kept)> {
+    let mut read = judge_writing(input, sandboxed, &env)?;
+    if read.why.is_some() || read.losses.is_empty() {
+        return Some((read, Default::default()));
+    }
+    match keep(&read.losses, &env) {
+        Ok(kept) => Some((read, kept)),
+        Err(_) if input["tool_name"] != "Bash" => None,
+        Err(failed) => {
+            read.why = Some(relay_core::risky::unkept(&read.losses, &failed, home_of(&env).as_deref()));
+            Some((read, Default::default()))
+        }
+    }
+}
+
+/// Copy what `losses` take away beside the store, which the agent's sandboxed commands do not write.
+fn keep(losses: &[relay_core::risky::Loss], env: &impl Fn(&str) -> Option<std::ffi::OsString>) -> Result<relay_core::undo::aside::Kept, String> {
+    let root = env("RELAY_WORKTREE").map(PathBuf::from).ok_or("Relay does not know the project's folder")?;
+    // With no store known there is no place for a copy, which matters only once one is needed.
+    let store = env("RELAY_STORE").map(PathBuf::from).filter(|store| store.is_absolute()).unwrap_or_else(|| "/dev/null/none".into());
+    let session = env("RELAY_SESSION").and_then(|name| name.into_string().ok()).unwrap_or_default();
+    relay_core::undo::aside::keep(&root, &relay_core::undo::aside::dir(&store), &session, losses, &made_files(env))
 }
 
 /// Whether a call in the agent's own checkout, or in the project's own folder, could harm the PC
 /// or files the agent did not make (`relay_core::risky`): `Some(None)` when it could not,
 /// `Some(Some(why))` when it could, and `None` for a call Relay does not judge (a folder that is
-/// neither, an edit outside it or of the person's work). What the project asks before
+/// neither, an edit outside it). What the project asks before
 /// (`guardrails.asks`) decides, later, whether this is used.
 ///
-/// With the verdict come the files in its checkout the call writes over
-/// (`risky::risk_writing`; the file of an edit).
-fn judge_writing(input: &Value, sandboxed: bool, env: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<(Option<String>, Vec<PathBuf>)> {
+/// With the verdict come the files in its checkout the call writes over, and what it takes away in
+/// the project's own folder, which must have copies first ([`judge_keeping`]).
+fn judge_writing(input: &Value, sandboxed: bool, env: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<relay_core::risky::Judged> {
     let checkout = env("RELAY_WORKTREE").map(PathBuf::from).filter(|dir| dir.is_absolute())?;
     let home = env("HOME").map(PathBuf::from).filter(|dir| dir.is_absolute());
     // In the project's own folder, where the person works too, what the agent wrote there.
@@ -697,12 +744,14 @@ fn judge_writing(input: &Value, sandboxed: bool, env: impl Fn(&str) -> Option<st
                 // as what it is: free to write anywhere.
                 sandboxed: sandboxed && !outside_sandbox(input) && !relay_core::risky::runs_outside(line), vars: &vars, made,
             };
-            return Some(relay_core::risky::risk_writing(line, &cwd, &reach));
+            return Some(relay_core::risky::risk(line, &cwd, &reach));
         }
         "Write" | "Edit" | "MultiEdit" => file("file_path"),
         "NotebookEdit" => file("notebook_path"),
         _ => None,
-    }.filter(|file| relay_core::risky::edit_is_own(file, &checkout, &writable, made)).map(|file| (None, vec![file]))
+    }.filter(|file| relay_core::risky::edit_is_own(file, &checkout, &writable)).map(|file| relay_core::risky::Judged {
+        why: None, losses: if made.is_some() { relay_core::risky::edit_loses(&file, &checkout) } else { Vec::new() }, written: vec![file],
+    })
 }
 
 /// Where the files a chat wrote in the project's own folder are noted ([`note_writing`]): beside the
@@ -776,8 +825,8 @@ fn in_project_folder(env: &impl Fn(&str) -> Option<std::ffi::OsString>) -> Optio
 /// writes over with its own tools (`files`, [`judge_writing`]: a Write or an Edit, what a command
 /// writes over by name; never what it appends to or only touches), each as about to be written.
 /// Once the call is done ([`note_written`]) each is noted as it was left, and is the agent's own
-/// to write over and delete until anyone else writes it (`risky::unsaved`). A file of the person's
-/// the agent changes only once they said yes is never noted, so each change to it is asked about.
+/// to write over and delete, with no copy made first, until anyone else writes it. A file of the
+/// person's the agent changes only once they said yes is never noted.
 fn note_writing(files: &[PathBuf], env: impl Fn(&str) -> Option<std::ffi::OsString>) {
     let Some(root) = in_project_folder(&env) else { return };
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |at| at.as_nanos());
@@ -949,9 +998,10 @@ const GATE_DEADLINE: Duration = Duration::from_secs(20);
 
 /// Run every gate a tool call needs, in order, blocking (exit 2) at the first that refuses or
 /// holds, or when the guardrail does not answer in time.
-async fn gate(instance: Instance, actor_override: Option<&str>, tool: &str, payloads: Vec<Value>, call: Passed, judged: Option<Option<String>>, instead: Option<Value>) -> Result<u8> {
+#[allow(clippy::too_many_arguments)] // the hook's one call; each is a separate knob
+async fn gate(instance: Instance, actor_override: Option<&str>, tool: &str, payloads: Vec<Value>, call: Passed, judged: Option<Option<String>>, instead: Option<Value>, ready: &dyn Fn() -> Result<(), String>) -> Result<u8> {
     let (actor, token) = actor_from_env(actor_override)?;
-    run_gates(connect(instance), actor, token, tool, payloads, GATE_DEADLINE, hold_wait(), call, judged, instead).await
+    run_gates(connect(instance), actor, token, tool, payloads, GATE_DEADLINE, hold_wait(), call, judged, instead, ready).await
 }
 
 /// How long this hook keeps a held call waiting for the person's answer: a chat's launch says
@@ -972,16 +1022,25 @@ async fn run_gates(
     call: Passed,
     judged: Option<Option<String>>,
     instead: Option<Value>,
+    ready: &dyn Fn() -> Result<(), String>,
 ) -> Result<u8> {
     let mut told = Told::default();
     // What could harm the PC or the person's files the engine refuses, or lets through where the
     // person granted that line; what is the person's to decide is asked, below.
     let mut payloads = payloads;
     if let Some(Some(why)) = judged.as_ref().filter(|judged| judged.as_ref().is_some_and(|why| !relay_core::risky::persons(why))) {
-        payloads.iter_mut().filter(|gate| gate["kind"] == "exec").for_each(|gate| gate["risky"] = json!(why));
+        payloads.iter_mut().for_each(|gate| gate["risky"] = json!(why));
+        // The line itself last: what refuses a write of it whoever says yes does so before the
+        // person is asked.
+        payloads.sort_by_key(|gate| gate["kind"] == "exec");
     }
     match first_refusal(client, actor, token, payloads, deadline, hold_wait, &mut told).await? {
         None => {
+            // The last thing before the call runs: what it takes away has its copy, as it is now.
+            let (judged, told) = match ready() {
+                Ok(()) => (judged, told),
+                Err(why) => (Some(Some(why)), Told { asks: told.asks, ..Told::default() }),
+            };
             // Judged only where the project asks before risky changes alone.
             let judged = judged.filter(|_| told.asks == Some(Asks::Risky));
             if let Some(answer) = passed(call, told.said_yes, told.granted, judged).map(|answer| in_place(answer, instead)) {
@@ -1073,6 +1132,10 @@ async fn first_refusal(
     };
     let mut client = tokio::time::timeout(deadline, client).await.map_err(|_| silent())??;
     for mut payload in payloads {
+        // The person allowed the line whole: what it writes by name is not asked about again.
+        if told.granted {
+            payload["kept"] = json!(true);
+        }
         if let Some(wait) = hold_wait {
             payload["waits_s"] = json!(wait.as_secs());
         }
@@ -1121,6 +1184,7 @@ async fn first_refusal(
                     told.asks = response.result.as_ref().and_then(|out| serde_json::from_value(out["asks"].clone()).ok());
                 }
                 told.said_yes = true;
+                told.granted |= response.result.as_ref().is_some_and(|out| out["granted"] == true);
             }
             Some((false, why)) => {
                 let why = why.filter(|why| !why.trim().is_empty()).map_or(String::new(), |why| format!(": {why}"));
@@ -1223,7 +1287,7 @@ async fn codex_pre_tool(instance: Instance, actor_override: Option<&str>) -> Res
         Err(error) => return Ok(cannot_check(&anyhow!(error).context("Codex hook input is not JSON"))),
     };
     match codex_payloads(&input, &session) {
-        Ok(payloads) => gate(instance, actor_override, input["tool_name"].as_str().unwrap_or("?"), payloads, Passed::Other, None, None).await,
+        Ok(payloads) => gate(instance, actor_override, input["tool_name"].as_str().unwrap_or("?"), payloads, Passed::Other, None, None, &|| Ok(())).await,
         Err(error) => Ok(cannot_check(&error)),
     }
 }
@@ -1857,7 +1921,7 @@ mod tests {
             async move {
                 let engine = scripted(&path, vec![Ok(json!({"verdict": "allow", "asks": "risky"}))]).await;
                 let payloads = vec![json!({"session": "calm-otter", "kind": "exec", "command": "x"})];
-                run_gates(Client::connect(&path), Actor::Agent("calm-otter".into()), None, "Bash", payloads, Duration::from_secs(5), None, Passed::Other, Some(Some(why)), None).await.unwrap();
+                run_gates(Client::connect(&path), Actor::Agent("calm-otter".into()), None, "Bash", payloads, Duration::from_secs(5), None, Passed::Other, Some(Some(why)), None, &|| Ok(())).await.unwrap();
                 engine.await.unwrap()[0].1["risky"].clone()
             }
         };
@@ -2014,6 +2078,39 @@ mod tests {
             }
         }
 
+        /// Every file copied before it went, the newest first, and what the copy holds.
+        fn copies(&self) -> Vec<(String, String)> {
+            let aside = relay_core::undo::aside::dir(&self.store.join("relay.db"));
+            relay_core::undo::aside::list(&aside, &self.project).into_iter().flat_map(|copies| {
+                let dir = aside.join(copies.n.to_string());
+                copies.files.into_iter().map(move |file| (file.path.display().to_string(), match file.kept {
+                    relay_core::undo::aside::Is::File { name, .. } => String::from_utf8_lossy(&std::fs::read(dir.join(name)).unwrap()).into_owned(),
+                    relay_core::undo::aside::Is::Link(to) => to.display().to_string(),
+                }))
+            }).collect()
+        }
+
+        /// Every file of the project and its text, git's own and the worktree's left out.
+        fn files(&self) -> std::collections::BTreeMap<String, String> {
+            fn walk(dir: &Path, root: &Path, out: &mut std::collections::BTreeMap<String, String>) {
+                for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                    let (path, kind) = (entry.path(), entry.file_type().unwrap());
+                    if path == root.join(".git") || path == root.join(".relay") {
+                        continue;
+                    }
+                    if kind.is_dir() {
+                        walk(&path, root, out);
+                    } else {
+                        let text = if kind.is_symlink() { std::fs::read_link(&path).unwrap().display().to_string() } else { String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned() };
+                        out.insert(path.strip_prefix(root).unwrap().display().to_string(), text);
+                    }
+                }
+            }
+            let mut out = Default::default();
+            walk(&self.project, &self.project, &mut out);
+            out
+        }
+
         /// What Relay says of `call` in `folder`, in a sandboxed session.
         fn judge(&self, folder: &Path, call: &str) -> Option<Option<String>> {
             judge(&self.call(folder, call), true, self.env(folder))
@@ -2079,7 +2176,25 @@ mod tests {
             "Bash relay story check Story/Penitent.story && relay story cut Story/Penitent.story; git status --short",
             "Bash OUT git add Art Story && git commit -q -m 'Penitent: the scene' && relay submit dev",
             "Bash git stash push -m wip && git stash list | head -3",
+            // A night's work on a new game, where git had nothing yet: its own files written again by a
+            // script, appended to, made by a tool or in an earlier chat, and names a loop counts.
+            "Bash cat > Art/man.star <<'E'\n# The man: his clothes.\nE",
+            "Bash cd {project}; sed -i 's/map=MAP)$/map=MAP, feet=False)/' Art/man.star; echo 'c.plant(start=15.9)' >> Art/man.star",
+            "Bash sed -i 's/At.Yaw = TurnWay \\* Curve/At.Yaw = -Curve/' Source/GameTest/New.cpp && grep -n \"TurnWay\\|BodyYaw\" Source/GameTest/New.cpp; cat > Tools/build_map.py <<'E'\n\"\"\"Builds the chapel from nothing.\"\"\"\nE",
+            "Bash D=$(ls -td Saved/Relay/Film/rough2* | head -1) && ffmpeg -v error -y -i $D/film.mp4 -vf \"fps=1/1.6,scale=480:-1,tile=5x5\" -frames:v 1 $TMPDIR/sheet.png; for t in 3 9 17; do ffmpeg -v error -y -ss $t -i $D/film.mp4 -frames:v 1 $TMPDIR/h$t.png; done; ffmpeg -v error -y -i $TMPDIR/h3.png $TMPDIR/one.png",
+            "Bash F=Saved/Relay/Film/take3/film.mp4; i=0; for t in 3.5 6 9.5; do i=$((i+1)); ffmpeg -v error -y -ss $t -i $F -frames:v 1 $TMPDIR/k$(printf %02d $i).png; done; ffmpeg -v error -y -i $TMPDIR/k%02d.png -vf tile=4x3 -frames:v 1 $TMPDIR/all.png",
+            "Bash F=Saved/Relay/Film/take4/film.mp4; rm -f $TMPDIR/k*.png; i=0; for t in 4 9.5; do i=$((i+1)); ffmpeg -v error -y -ss $t -i $F -frames:v 1 $TMPDIR/j$i.png; done; python3 -c \"import json\nprint(1)\"",
+            "Bash cd {project}/Saved/Relay/Film/fear1; for t in 3.0 17.0; do ffmpeg -v error -y -ss $t -i film.mp4 -frames:v 1 f_$t.png; done; ffmpeg -v error -y -i f_3.0.png -i f_17.0.png -filter_complex \"[0][1]hstack[a]\" -map \"[a]\" sheet.png",
+            "Bash cd {project}/Saved/Relay/Film/fear1 && ffmpeg -v error -y -i film.mp4 -vf \"select='gte(n,16)*not(mod(n,10))',tile=3x4\" -frames:v 1 sheet.png && ls -la sheet.png",
+            "Bash cd {project}; mkdir -p Tools Saved/SoundTakes\ncat > Tools/fetch_sounds.py <<'E'\n\"\"\"Asks ElevenLabs for the raw takes.\"\"\"\nE",
+            "Bash python3 - <<'E'\np=\"Art/man.star\"; s=open(p).read()\ns=s.replace('''def blend(a, b):''','''def fk(q):\n    return 1 if q >= 0 else None > 3''')\npar = {b[\"name\"]: b[\"parent\"] if b[\"parent\"] >= 0 else None for b in []}\nopen(p,'w').write(s)\nE\nsed -i s/a/b/ Art/man.star",
+            "Edit {project}/Art/man.star",
+            "Write {project}/notes.md",
         ];
+        for made in ["Art/man.star", "Source/GameTest/New.cpp", "Tools/build_map.py", "Tools/fetch_sounds.py", "Saved/Relay/Film/fear1/film.mp4", "Saved/Relay/Film/fear1/sheet.png", "Saved/Relay/Film/fear1/f_3.0.png", "Saved/Relay/Film/rough21/film.mp4"] {
+            std::fs::create_dir_all(game.project.join(made).parent().unwrap()).unwrap();
+            std::fs::write(game.project.join(made), "made before\n").unwrap();
+        }
         let asked: Vec<String> = checkout.iter().map(|call| (&game.checkout, call)).chain(project.iter().map(|call| (&game.project, call)))
             .filter_map(|(folder, call)| match game.judge(folder, call) {
                 Some(None) => None,
@@ -2089,22 +2204,28 @@ mod tests {
     }
 
     /// What could harm the PC or what the agent did not make still asks: in the project's own
-    /// folder, the person's untracked, changed and ignored files and git that throws away work or
-    /// rewrites their branch; anywhere, root, others' files, secrets, others' processes, forced pushes.
+    /// folder, all of it at once, what cannot be known, secrets and git that rewrites their branch
+    /// or throws away what no copy holds; anywhere, root, others' files, secrets, others' processes, forced pushes.
     #[test]
     fn what_could_harm_the_pc_or_the_persons_work_still_asks() {
         let game = Game::new();
         std::fs::write(game.project.join("Source/GameTest/GTScene.cpp"), "changed by the person\n").unwrap();
+        for secret in [".env", "Config/.env"] {
+            std::fs::create_dir_all(game.project.join("Config")).unwrap();
+            std::fs::write(game.project.join(secret), "KEY=1\n").unwrap();
+        }
         let project = [
-            "Bash rm -rf Saved", "Bash rm Saved/poses.csv", "Bash echo x > notes.md", "Bash rm notes.md", "Bash mv notes.md old.md",
-            "Bash cat > Saved/poses.csv <<'E'\nx\nE", "Bash sed -i s/a/b/ notes.md", "Bash cp Tools/build.sh notes.md", "Bash cp {tmp}/poses.csv Saved/",
-            "Bash cp -a {tmp}/. .", "Bash tar xzf {tmp}/x.tgz", "Bash find . -name '*.csv' -delete", "Bash rm -rf .", "Bash rm -rf *",
-            "Bash echo x > Source/GameTest/GTScene.cpp", "Bash rm -rf $(cat list.txt)", "Bash ffmpeg -y -i a.mp4 Saved/poses.csv",
-            "Bash git reset --hard", "Bash git reset -q --soft origin/main", "Bash git clean -fdx", "Bash git checkout -- Source/GameTest/GTScene.cpp",
-            "Bash git checkout .", "Bash git restore Source", "Bash git switch -f main", "Bash git rebase origin/main", "Bash git commit --amend -m x",
+            "Bash cp -a {tmp}/. .", "Bash tar xzf {tmp}/x.tgz", "Bash rm -rf .", "Bash rm -rf *", "Bash rm -rf ./*", "Bash find . -delete", "Bash rm -rf .git", "Bash rm -rf .g*",
+            "Bash find . -name '*.sample' -delete", "Bash find . -name '*.csv' -delete", "Bash find . -name HEAD -delete", "Bash rsync -a --delete {tmp}/ .",
+            "Bash rm -rf $(cat list.txt)", "Bash rm -rf Saved/$(cat list.txt)", "Bash echo x > Saved/$NAME.csv", "Bash D=$(ls -t Saved | head -1); rm -rf Saved/$D", "Bash D=$(ls -d Saved/*); rm -rf $D",
+            "Bash rm $(cat list.txt) notes.md", "Bash if true; then x=..; else x=a; fi; rm -rf Saved/$x", "Bash test -f x && D=old; rm -rf ./$D", "Bash false || D=Saved; rm -rf $D/", "Bash echo x > $TMPDIR/$x/../../y", "Bash OUT echo x > $TMPDIR/$x.png", "Bash cp notes.md $(cat dest.txt)",
+            "Bash rm .env", "Bash echo x > .env", "Bash rm -rf Config", "Bash cat Saved/list | xargs rm",
+            "Bash git reset -q --soft origin/main", "Bash git reset --hard HEAD~1", "Bash git reset --hard origin/main", "Bash git clean -fdx", "Bash git clean -ffd",
+            "Bash git checkout HEAD~1 -- Source/GameTest/GTScene.cpp", "Bash git checkout -- 'Source/*'", "Bash git checkout -f main", "Bash git restore --source HEAD~1 Source", "Bash git -C . reset --hard",
+            "Bash git switch -f main", "Bash git rebase origin/main", "Bash git commit --amend -m x",
             "Bash git pull --rebase", "Bash git push --force origin main", "Bash git stash drop", "Bash git branch -D main", "Bash git merge --abort",
-            "Bash git switch --orphan cinematic-test", "Bash rsync -a --delete {tmp}/ Saved/",
-            "Write {project}/notes.md", "Edit {project}/Saved/poses.csv", "Write {project}/Source/GameTest/GTScene.cpp", "Write {project}/.git/config",
+            "Bash git switch --orphan cinematic-test",
+            "Write {project}/.git/config", "Write {project}/.env",
             "Bash OUT relay turn -- rm -rf {home}/Videos", "Bash relay turn -- {home}/bin/tool", "Bash OUT {relay} turn -- sudo ls",
         ];
         let checkout = [
@@ -2119,6 +2240,73 @@ mod tests {
         assert!(ran.is_empty(), "ran without asking:\n{}", ran.join("\n"));
     }
 
+    /// What takes away the person's files in the project's own folder runs unasked once each has a
+    /// copy with what it held, and putting the copies back brings every one of them back: checked by
+    /// really running each command.
+    #[test]
+    fn what_goes_in_the_project_folder_is_copied_before_and_can_be_put_back() {
+        let calls = [
+            "rm -rf Saved", "rm Saved/poses.csv", "echo x > notes.md", "rm notes.md", "mv notes.md old.md", "rm -f *.md", "rm -rf Saved/Scr*",
+            "cat > Saved/poses.csv <<'E'\nx\nE", "sed -i s/mine/b/ notes.md", "cp Tools/build.sh notes.md", "cp {tmp}/poses.csv Saved/", "cp -r {tmp}/. Saved/",
+            "find Saved -name '*.csv' -delete", "find Saved -name '*.py' -type f -exec rm {} +", "find Saved -name Scratch -exec rm -rf {} +", "cd Saved && rm -rf Scratch",
+            "echo x > Source/GameTest/GTScene.cpp", "rm -rf Source Saved notes.md", "rsync -a --delete {tmp}/ Saved/", "tar xf {tmp}/x.tar -C Saved",
+            "i=0; for t in 1 2; do i=$((i+1)); echo $t > Saved/f$i.png; done", "rm -f Saved/f[0-9].png", "cp Tools/build.sh link.md", "mv Tools/build.sh link.md", "rm link.md",
+            "git reset --hard", "git reset --hard HEAD", "git checkout -- Source/GameTest/GTScene.cpp", "git checkout .", "git restore Source", "git clean -fd", "git clean -fdx Saved",
+            "rm -rf Plugins", "echo x > Plugins/Own/a.txt", "rm hidden.txt", "echo $(wc -l < notes.md) > notes.md", "echo `date` >| \"Saved/f1.png\"", "cp <(echo x) Saved/poses.csv", "bash -c 'rm -rf Saved'",
+            "x=$(rm -rf Saved)", "test -f nothing && D=old; rm -rf Saved/$D", "for i in 1 2; do rm -rf Saved/$x; x=a; done", "echo \"$(rm -rf Saved)\"", "eval 'rm notes.md'", "tee notes.md Saved/poses.csv < Tools/build.sh", "gzip -f notes.md", "echo x >& notes.md", "sed -ni '/nothing/p' notes.md", "curl -so notes.md file://{project}/Tools/build.sh",
+            "curl -s file://{project}/Tools/build.sh -onotes.md", "cd Saved && curl -sO file://{tmp}/poses.csv", "rm -rf $PWD/Saved", "sort -o notes.md Tools/build.sh Tools/play.sh", "if true; then rm notes.md; fi", "sh <<'E'\nrm notes.md\nE", "truncate -s 0 notes.md", "ln -sf Tools/build.sh notes.md",
+            "Write", "Edit",
+        ];
+        for call in calls {
+            let game = Game::new();
+            let write = |path: &str, text: &str| {
+                std::fs::create_dir_all(game.project.join(path).parent().unwrap()).unwrap();
+                std::fs::write(game.project.join(path), text).unwrap();
+            };
+            write("Source/GameTest/GTScene.cpp", "changed by the person\n");
+            write("Saved/f1.png", "one\n");
+            write("Saved/f2.png", "two\n");
+            write("hidden.txt", "hidden\n");
+            write("Plugins/Own/a.txt", "own\n");
+            std::os::unix::fs::symlink("notes.md", game.project.join("link.md")).unwrap();
+            let sh = |line: &str, at: &Path| std::process::Command::new("bash").args(["-c", line]).current_dir(at).env("TMPDIR", &game.tmp).output().unwrap();
+            // A repository of its own inside it, and a change git was told not to look at.
+            assert!(sh("cd Plugins/Own && git init -q && git add . && git -c user.name=t -c user.email=t@t commit -qm x && cd ../.. && git add -f hidden.txt && git -c user.name=t -c user.email=t@t commit -qm y && git update-index --skip-worktree hidden.txt && echo changed > hidden.txt", &game.project).status.success());
+            std::fs::write(game.tmp.join("poses.csv"), "new\n").unwrap();
+            assert!(sh("tar cf x.tar poses.csv", &game.tmp).status.success());
+            let before = game.files();
+            let line = game.fill(call);
+            match call {
+                "Write" | "Edit" => {
+                    assert_eq!(game.judge(&game.project, &format!("{call} {{project}}/notes.md")), Some(None), "{call}");
+                    write("notes.md", "gone\n");
+                }
+                _ => {
+                    assert_eq!(game.judge(&game.project, &format!("Bash {call}")), Some(None), "{call}");
+                    // A machine without the program says nothing.
+                    if sh(&line, &game.project).status.code() == Some(127) {
+                        continue;
+                    }
+                }
+            }
+            let after = game.files();
+            let committed = |path: &str| matches!(path, "Tools/build.sh" | "Tools/play.sh" | "Tools/boss-test.sh" | ".gitignore") || path.starts_with("Art/") || path.starts_with("planning/") || path.starts_with("Story/") || path == "Penitent.uproject";
+            let copies = game.copies();
+            let gone: Vec<&String> = before.iter().filter(|(path, text)| after.get(*path) != Some(text) && !committed(path)).map(|(path, _)| path).collect();
+            assert!(!gone.is_empty(), "{call} took nothing away: the test says nothing");
+            for path in &gone {
+                assert!(copies.iter().any(|(copied, text)| copied == *path && *text == before[*path]), "{call}: {path} went with no copy: {copies:?}");
+            }
+            let aside = relay_core::undo::aside::dir(&game.store.join("relay.db"));
+            let back = relay_core::undo::aside::restore(&aside, &game.project, "user", 1, &[]).unwrap_or_else(|why| panic!("{call}: {why}"));
+            assert!(back.left.is_empty(), "{call}: {:?}", back.left);
+            let again = game.files();
+            for path in gone {
+                assert_eq!(again.get(path), before.get(path), "{call}: {path} did not come back");
+            }
+        }
+    }
+
     /// In the project's own folder, a file the agent made with its own tools stays its own as it
     /// left it: written again unasked; once the person writes it, theirs. One it changed only
     /// once the person said yes never becomes its own.
@@ -2128,9 +2316,9 @@ mod tests {
         let folder = &game.project;
         // As the hook does: judged, noted as about to be written, run, noted as left.
         let made = |call: &str, write: &dyn Fn()| {
-            let (why, writes) = judge_writing(&game.call(folder, call), true, game.env(folder)).unwrap();
-            assert_eq!(why, None, "{call}");
-            note_writing(&writes, game.env(folder));
+            let read = judge_writing(&game.call(folder, call), true, game.env(folder)).unwrap();
+            assert_eq!(read.why, None, "{call}");
+            note_writing(&read.written, game.env(folder));
             write();
             note_written(game.env(folder));
         };
@@ -2146,25 +2334,23 @@ mod tests {
             "Bash rm Saved/Film/cut.mp4", "Bash ffmpeg -y -i a.mp4 Saved/Film/cut.mp4", "Bash rm -rf Saved/Film"] {
             assert_eq!(game.judge(folder, call), Some(None), "{call}");
         }
-        // The person writes it in their editor: theirs again.
+        assert!(game.copies().is_empty(), "its own needs no copy");
+        // The person writes it in their editor: theirs again, and copied before it goes.
         std::fs::write(&giant, "TALL = 6.0 # the person's\n").unwrap();
-        assert!(game.judge(folder, "Bash sed -i 's/6.0/5.4/' Art/giant.star").unwrap().is_some());
-        assert!(game.judge(folder, "Bash rm -rf Saved").unwrap().is_some(), "the person's poses.csv is there too");
-        assert_eq!(game.judge(folder, "Edit {project}/Art/giant.star"), None);
-        // An edit of the person's file asked about (judged `None`) is not noted, before or after.
-        assert_eq!(game.judge(folder, "Edit {project}/notes.md"), None);
-        std::fs::write(folder.join("notes.md"), "mine, changed by the agent once the person said yes\n").unwrap();
-        note_written(game.env(folder));
-        assert_eq!(game.judge(folder, "Edit {project}/notes.md"), None);
+        assert_eq!(game.judge(folder, "Bash sed -i 's/6.0/5.4/' Art/giant.star"), Some(None));
+        assert_eq!(game.copies(), [("Art/giant.star".to_string(), "TALL = 6.0 # the person's\n".to_string())]);
+        assert_eq!(game.judge(folder, "Edit {project}/Art/giant.star"), Some(None));
+        assert_eq!(game.copies().len(), 1, "the same file is copied once");
         // A call that wrote nothing it was to write leaves nothing of the agent's there.
         made("Bash cat > Art/never.star <<'E'\nx\nE", &|| ());
         std::fs::write(folder.join("Art/never.star"), "the person's, made later\n").unwrap();
         note_written(game.env(folder));
-        assert!(game.judge(folder, "Bash rm Art/never.star").unwrap().is_some());
+        assert_eq!(game.judge(folder, "Bash rm Art/never.star"), Some(None));
+        assert_eq!(game.copies()[0].0, "Art/never.star");
         // In a checkout of its own nothing is noted: all of it is the agent's.
         note_writing(&[game.checkout.join("x.txt")], game.env(&game.checkout));
         let record = std::fs::read_to_string(game.store.join("made/quiet-marten")).unwrap();
-        assert!(!record.contains("x.txt") && !record.contains("notes.md") && record.contains("giant.star"), "{record}");
+        assert!(!record.contains("x.txt") && record.contains("giant.star"), "{record}");
     }
 
 
@@ -2181,7 +2367,7 @@ mod tests {
         });
         let started = std::time::Instant::now();
         let payloads = vec![json!({"session": "calm-otter", "kind": "exec", "command": "true"})];
-        let error = run_gates(Client::connect(&path), Actor::Agent("calm-otter".into()), None, "Bash", payloads, Duration::from_millis(300), None, Passed::Other, None, None)
+        let error = run_gates(Client::connect(&path), Actor::Agent("calm-otter".into()), None, "Bash", payloads, Duration::from_millis(300), None, Passed::Other, None, None, &|| Ok(()))
             .await
             .unwrap_err();
         assert!(error.to_string().contains("did not answer"), "{error:#}");

@@ -4,7 +4,7 @@
   "title": "RELAY v4 command bus",
   "description": "Generated from crates/relay-bus by `relay schema`. Do not edit; see docs/engine/BUS.md.",
   "version": 1,
-  "op_count": 500,
+  "op_count": 502,
   "envelope": {
     "request": {
       "$ref": "#/$defs/Request"
@@ -2547,6 +2547,44 @@
       },
       "result": {
         "$ref": "#/$defs/UndoOut"
+      }
+    },
+    "undo.copies": {
+      "summary": "Copies of files git did not have, kept before a call in the project's own folder took them away; newest first",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "session",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/UndoCopiesIn"
+      },
+      "result": {
+        "$ref": "#/$defs/UndoCopiesOut"
+      }
+    },
+    "undo.restore": {
+      "summary": "Put kept copies back in their places; what is there is kept first",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "session",
+      "actors": "all",
+      "doors": "all",
+      "emits": [
+        "undo.done"
+      ],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/UndoRestoreIn"
+      },
+      "result": {
+        "$ref": "#/$defs/UndoRestoreOut"
       }
     },
     "guardrail.gate": {
@@ -16736,6 +16774,151 @@
         "why"
       ]
     },
+    "UndoCopiesIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Only copies of this file, or of files in this folder, from the project's root."
+        },
+        "limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Default 20 calls, at most 200."
+        }
+      },
+      "required": [
+        "session"
+      ]
+    },
+    "UndoCopiesOut": {
+      "type": "object",
+      "properties": {
+        "copies": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UndoCopy"
+          }
+        }
+      },
+      "required": [
+        "copies"
+      ]
+    },
+    "UndoCopy": {
+      "type": "object",
+      "properties": {
+        "copy": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "The number `undo.restore` takes."
+        },
+        "at": {
+          "type": "string"
+        },
+        "by": {
+          "type": "string",
+          "description": "Whose call took the files away."
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many files it holds, and the first of them."
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "copy",
+        "at",
+        "by",
+        "files",
+        "paths",
+        "bytes"
+      ]
+    },
+    "UndoRestoreIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "copy": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Which copies, as `undo.copies` numbers them."
+        },
+        "paths": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Only these files, or folders; all of them otherwise."
+        }
+      },
+      "required": [
+        "session",
+        "copy"
+      ]
+    },
+    "UndoRestoreOut": {
+      "type": "object",
+      "properties": {
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "left": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UndoLeftOut"
+          },
+          "description": "The files left as they are, and why."
+        },
+        "undo": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "The copies of what was there before, which take this back."
+        }
+      },
+      "required": [
+        "files",
+        "left"
+      ]
+    },
     "GuardrailGateIn": {
       "type": "object",
       "additionalProperties": false,
@@ -16791,7 +16974,11 @@
             "string",
             "null"
           ],
-          "description": "With `command`: why Relay's hook judges it could harm the PC or files the agent did not make.\nRefused where the project asks only before risky changes, unless the person granted that\ncommand; not read elsewhere."
+          "description": "Why Relay's hook judges the command, or the one that makes this write, could harm the PC or\nfiles the agent did not make.\nRefused where the project asks only before risky changes, unless the person granted that\ncommand, and held for them in the project's own folder; not read elsewhere."
+        },
+        "kept": {
+          "type": "boolean",
+          "description": "Relay's hook judged the call harmless in the project's own folder, and has a copy of all it\ntakes away there that git does not have (`undo.copies`): how much it rewrites or deletes\nis no reason to stop it."
         }
       },
       "required": [
