@@ -1807,8 +1807,8 @@ fn evaluate_exec(cfg: &GuardrailConfig, request: &GateRequest<'_>) -> Result<Dec
     }
     // A protected path is the person's to show as much as to change: a command that reads it out
     // (`cat .env`, `grep KEY .env`, `python3 -c "print(open('.env').read())"`) is judged as a
-    // write to it is.
-    if request.actor.is_agent() && request.skip_policy != Some("protected_path") {
+    // write to it is. A yes to this very line, or to the path, is a yes to that too.
+    if request.actor.is_agent() && request.skip_policy != Some("protected_path") && !request.grants.is_some_and(|grants| grants.covers_line(&commands)) {
         if let Some(named) = names_protected(cfg, request, &commands) {
             let argv: Vec<&str> = named.words.iter().map(|word| word.text.as_str()).collect();
             return Ok(refuse_or_user_hold(
@@ -1987,7 +1987,7 @@ fn names_protected<'c>(cfg: &GuardrailConfig, request: &GateRequest<'_>, command
                     // Only what is there can be shown: `o.built.key` in a script is code, not a key
                     // file. A write that makes one meets the write rules.
                     let there = || std::fs::symlink_metadata(request.worktree.join(&path)).is_ok();
-                    if let Some(pattern) = cfg.protected_paths.iter().find(|pattern| path_matches(pattern, &path)).filter(|_| there()) {
+                    if let Some(pattern) = cfg.protected_paths.iter().find(|pattern| path_matches(pattern, &path)).filter(|_| there() && !granted_path(request, &path)) {
                         return Some(NamedProtected { words: command, path, pattern: pattern.clone() });
                     }
                 }
