@@ -67,13 +67,17 @@ pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec
     let held: Vec<usize> = (0..n).filter(|i| w[*i] == 0.).collect();
     let mut out = Vec::with_capacity(moments.len());
     let mut was = x.to_vec();
-    if let Some(m) = moments.first() {
-        out.push(settled(l, x, m));
+    // Each moment's wall, its tree and its normals, made once: a moment's end is the next one's start.
+    let made = |m: &Moment| (Bvh::new(l.wall.iter().map(|t| t.map(|v| m.wall[v as usize])).collect()), normals(&m.wall, l.wall));
+    let mut now = moments.first().map(|m| made(m));
+    if let Some((tree, up)) = &now {
+        out.push(settled(l, x, tree, up));
     }
     for pair in moments.windows(2) {
         let (from, to) = (pair[0], pair[1]);
-        let normals = [normals(&from.wall, l.wall), normals(&to.wall, l.wall)];
-        let tree = Bvh::new(l.wall.iter().map(|t| t.map(|v| from.wall[v as usize])).collect());
+        let (tree, from_up) = now.take().expect("made for the first moment and each after");
+        let next = made(to);
+        let normals = [&from_up, &next.1];
         // What each point is near, for the whole of this moment: it then goes along with that.
         let touches: Vec<Touch> = x.par_iter().enumerate().with_min_len(128).filter(|(i, _)| w[*i] > 0.).filter_map(|(i, p)| {
             let (_, q, t) = tree.nearest(narrow(*p), REACH)?;
@@ -175,20 +179,25 @@ pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec
                 }
             }
         }
-        out.push(settled(l, x, to));
+        out.push(settled(l, x, &next.0, &next.1));
+        now = Some(next);
     }
     out
 }
 
 /// The cloth as it is shown: clear of what it lies on at that moment.
-fn settled(l: &Loose, x: &[V], m: &Moment) -> Vec<V> {
-    clear(x, &|i| if l.free[i] > 0. { l.gap[i] } else { -1. }, &m.wall, l.wall)
+fn settled(l: &Loose, x: &[V], tree: &Bvh, up: &[[f32; 3]]) -> Vec<V> {
+    clear_in(x, &|i| if l.free[i] > 0. { l.gap[i] } else { -1. }, tree, up, l.wall)
 }
 
 /// Points moved out of a wall, `gap` clear of it; one with a gap below zero stays.
 pub fn clear(x: &[V], gap: &(dyn Fn(usize) -> f64 + Sync), wall: &[[f32; 3]], tris: &[[u32; 3]]) -> Vec<V> {
     let tree = Bvh::new(tris.iter().map(|t| t.map(|v| wall[v as usize])).collect());
-    let up = normals(wall, tris);
+    clear_in(x, gap, &tree, &normals(wall, tris), tris)
+}
+
+/// The same with the wall's tree and normals already made.
+fn clear_in(x: &[V], gap: &(dyn Fn(usize) -> f64 + Sync), tree: &Bvh, up: &[[f32; 3]], tris: &[[u32; 3]]) -> Vec<V> {
     x.par_iter().enumerate().with_min_len(128).map(|(i, p)| {
         let gap = gap(i);
         if gap < 0. { return *p }

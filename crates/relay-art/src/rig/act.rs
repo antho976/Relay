@@ -288,7 +288,7 @@ pub(crate) fn curl(f: &Figure, pose: &mut [Trs], chain: &[usize], to: V3, by: f3
 }
 
 /// Where a moving target is at `t`: its keys may stand on other bones.
-fn target(f: &Figure, rest: &[Trs], pose: &[Trs], keys: &[(f64, Spot)], t: f64) -> Result<V3, String> {
+pub(crate) fn target(f: &Figure, rest: &[Trs], pose: &[Trs], keys: &[(f64, Spot)], t: f64) -> Result<V3, String> {
     let g = globals(&f.joints, pose);
     let at = keys.iter().map(|(k, s)| Ok((*k, match s { Spot::At(p) => p.map(|x| x as f32), Spot::On(b) => motion::place(f, &g, rest, b)? }, Ease::Smooth))).collect::<Result<Vec<_>, String>>()?;
     Ok(along(&at, t, None))
@@ -515,6 +515,7 @@ fn work(f: &Figure, c: &mut Clip, nth: usize, acts: &[(Act, NoSpan)], done: &[Cl
             }
             again(c, end - start, |t| t + start);
         }
+        Act::Expect(e) => c.expects.push(e.clone()),
         Act::Reverse => {
             c.frames.reverse();
             c.morphs.reverse();

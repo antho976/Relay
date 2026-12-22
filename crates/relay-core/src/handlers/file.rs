@@ -27,7 +27,8 @@ pub fn register(e: &mut Engine) {
                 format!("{} is not a directory", rel.display()),
             ));
         }
-        let badges = if p.git_badges.unwrap_or(true) {
+        let all = p.all_badges == Some(true);
+        let badges = if all || p.git_badges.unwrap_or(true) {
             super::git::status_badges(&root).unwrap_or_default()
         } else {
             HashMap::new()
@@ -36,7 +37,7 @@ pub fn register(e: &mut Engine) {
         let mut truncated = BTreeMap::new();
         let shown = Shown::new(&root);
         let entries = list_dir(&root, &dir, p.depth.unwrap_or(1).min(20), &badges, &shown, limit, &mut truncated)?;
-        Ok(TreeOut { entries, truncated })
+        Ok(TreeOut { entries, truncated, badges: all.then(|| badges.into_iter().collect()) })
     });
     e.register_unlocked::<Read>(|ctx, p| {
         let (project, root) = root_unlocked(ctx, p.project_id, p.worktree.as_deref())?;
@@ -101,7 +102,7 @@ pub fn register(e: &mut Engine) {
         let old = read_current(&path).ok();
         let old_sha = p.expected_sha256.as_ref().and(old.as_deref()).map(sha256_hex);
         expect_sha(p.expected_sha256.as_deref(), old_sha.as_deref())?;
-        let counts = crate::lines::counts(old.as_deref().unwrap_or(""), &p.text, LINE_COUNT_DEADLINE);
+        let counts = crate::lines::counts(old.as_deref().unwrap_or(""), &p.text);
         drop(old);
         let gated = target_rel.as_ref().map(|t| t.to_string_lossy().to_string());
         let probes = guardrail::warm_enforce(
@@ -146,7 +147,7 @@ pub fn register(e: &mut Engine) {
             None,
             &probes,
         )?;
-        let (removed, added) = if fresh { counts } else { crate::lines::counts(old.as_deref().unwrap_or(""), &p.text, LINE_COUNT_DEADLINE) };
+        let (removed, added) = if fresh { counts } else { crate::lines::counts(old.as_deref().unwrap_or(""), &p.text) };
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(|e| io_err("file.write_failed", &rel, e))?;
         }
@@ -1358,13 +1359,6 @@ fn exchange(_: &Path, _: &Path) -> std::io::Result<()> {
 /// either. `file.read` returns at most half of this, so no draft is of a file this big.
 const OLD_TEXT_MAX: u64 = 64 * 1024 * 1024;
 
-/// How long `file.write` may spend diffing for its line counts. It runs before the transaction,
-/// and under the store lock when the file changed since, and Myers is quadratic in the worst
-/// case: a rewrite of a large generated file took seconds with every other request queued
-/// behind it (RA-145). Past the deadline `similar` finishes with a coarser diff, so the counts
-/// stay a true (if not minimal) account of the change.
-const LINE_COUNT_DEADLINE: std::time::Duration = std::time::Duration::from_millis(50);
-
 fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
     let md = fs::symlink_metadata(from)?;
     if md.file_type().is_symlink() {
@@ -1642,9 +1636,9 @@ mod tests {
         let old: String = (0..20_000).map(|i| format!("old {i}\n")).collect();
         let new: String = (0..20_000).map(|i| format!("new {i}\n")).collect();
         let started = std::time::Instant::now();
-        assert_eq!(crate::lines::counts(&old, &new, LINE_COUNT_DEADLINE), (20_000, 20_000));
+        assert_eq!(crate::lines::counts(&old, &new), (20_000, 20_000));
         assert!(started.elapsed() < std::time::Duration::from_secs(5), "took {:?}", started.elapsed());
-        assert_eq!(crate::lines::counts("a\nb\nc\n", "a\nc\nd\n", LINE_COUNT_DEADLINE), (1, 1));
+        assert_eq!(crate::lines::counts("a\nb\nc\n", "a\nc\nd\n"), (1, 1));
     }
 
     /// RA-212: a long line is cut to a window that starts before the match and still holds it,

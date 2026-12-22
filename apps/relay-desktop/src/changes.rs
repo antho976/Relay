@@ -34,7 +34,8 @@ pub struct Changes {
     project: i64,
     worktree: Option<String>,
     since: String,
-    work: Option<WorkOut>,
+    session: String,
+    work: Option<Arc<WorkOut>>,
     error: Option<String>,
     which: Which,
     folded: HashSet<String>,
@@ -263,20 +264,36 @@ fn counts(added: i64, removed: i64) -> Div {
 
 impl Changes {
     /// The tab, from what the chat changed (`git.work`) when the panel read it a moment ago to
-    /// choose its tab, else read now.
-    pub fn new(link: Arc<Link>, chat: &ChatView, work: Option<Value>, cx: &mut Context<Self>) -> Self {
+    /// choose its tab, else read now. `more`: that is what it had when it was last looked at, and
+    /// the panel brings what it has now (`brought`).
+    pub fn new(link: Arc<Link>, chat: &ChatView, work: Option<Arc<WorkOut>>, more: bool, cx: &mut Context<Self>) -> Self {
         let diff = cx.new(|cx| DiffState::new(Vec::new(), cx));
         let mut changes = Changes {
-            link, project: chat.project_id, worktree: Some(chat.worktree.clone()).filter(|root| !root.is_empty()), since: chat.started_at.clone(),
+            link, project: chat.project_id, worktree: Some(chat.worktree.clone()).filter(|root| !root.is_empty()), since: chat.started_at.clone(), session: chat.session.clone(),
             work: None, error: None, which: Which::Chat, folded: HashSet::new(), rows: Vec::new(), scroll: UniformListScrollHandle::new(), picked: None, diff, note: None, asked: 0, history: None,
             reading: false, stale: false, soon: None, wanted: None, shown: None, sides: None, bare: None, taken: None, said: None, writing: false, held: false,
             made: std::env::var_os("V5_TIMES").map(|_| std::time::Instant::now()),
         };
         match work {
-            Some(work) => changes.got(Ok(work), None, cx),
+            Some(work) => {
+                changes.got(Ok(work), cx);
+                changes.reading = more;
+            }
             None => changes.read(cx),
         }
         changes
+    }
+
+    /// What the chat changed, as the panel read it while this showed what it had before; none
+    /// when it could not, and it is read here.
+    pub fn brought(&mut self, work: Option<Arc<WorkOut>>, cx: &mut Context<Self>) {
+        self.reading = false;
+        match work {
+            // As it was: the diff in view was read when this was made, so it stands too.
+            Some(work) if self.work.as_ref() == Some(&work) && !self.stale && self.wanted.is_none() => {}
+            Some(work) => self.got(Ok(work), cx),
+            None => self.read(cx),
+        }
     }
 
     fn place(&self) -> Value {
@@ -300,25 +317,42 @@ impl Changes {
         (self.reading, self.stale) = (true, false);
         let (link, mut ask) = (self.link.clone(), self.place());
         ask["since"] = json!(self.since);
-        let log = (self.which == Which::History).then(|| {
-            let mut ask = self.place();
-            ask["limit"] = json!(100);
-            ask
-        });
+        if self.which == Which::History {
+            self.read_history(cx);
+        }
         cx.spawn(async move |this, cx| {
-            let got = cx.background_executor().spawn(async move { (link.call("git.work", ask), log.map(|ask| link.call("git.log", ask))) }).await;
-            this.update(cx, |changes, cx| changes.got(got.0, got.1, cx)).ok();
+            let got = cx.background_executor().spawn(async move {
+                link.call("git.work", ask).and_then(|value| {
+                    serde_json::from_value(value).map(Arc::new).map_err(|error| Refused { code: String::new(), message: error.to_string(), hint: None })
+                })
+            }).await;
+            this.update(cx, |changes, cx| changes.got(got, cx)).ok();
         }).detach();
     }
 
-    fn got(&mut self, work: Result<Value, Refused>, log: Option<Result<Value, Refused>>, cx: &mut Context<Self>) {
+    /// The project's last commits, for History, beside what the chat changed.
+    fn read_history(&mut self, cx: &mut Context<Self>) {
+        let (link, mut ask) = (self.link.clone(), self.place());
+        ask["limit"] = json!(100);
+        cx.spawn(async move |this, cx| {
+            let got = cx.background_executor().spawn(async move { link.call("git.log", ask).ok().and_then(|mut log| serde_json::from_value(log["commits"].take()).ok()) }).await;
+            this.update(cx, |changes, cx| {
+                if got.is_some() {
+                    changes.history = got;
+                    cx.notify();
+                }
+            }).ok();
+        }).detach();
+    }
+
+    fn got(&mut self, work: Result<Arc<WorkOut>, Refused>, cx: &mut Context<Self>) {
         self.reading = false;
-        match work.and_then(|value| serde_json::from_value::<WorkOut>(value).map_err(|error| Refused { code: String::new(), message: error.to_string(), hint: None })) {
-            Ok(work) => (self.work, self.error) = (Some(work), None),
+        match work {
+            Ok(work) => {
+                crate::panel::learn(&self.session, &work, cx);
+                (self.work, self.error) = (Some(work), None);
+            }
             Err(refused) => self.error = Some(refused.words()),
-        }
-        if let Some(Ok(mut log)) = log {
-            self.history = serde_json::from_value(log["commits"].take()).ok();
         }
         self.lay();
         // The file in view stays in view while it is still listed; otherwise the first is.
@@ -326,7 +360,10 @@ impl Changes {
         if !self.picked.as_ref().is_some_and(|path| listed.contains(path)) {
             self.picked = listed.first().cloned();
         }
-        self.load(cx);
+        // History shows none: the diff is read when a list of files is in view again.
+        if self.which != Which::History {
+            self.load(cx);
+        }
         if self.stale {
             self.read(cx);
         }
@@ -400,16 +437,18 @@ impl Changes {
     /// The files of the list in view.
     fn listed(&self) -> Vec<&Changed> {
         let Some(work) = &self.work else { return Vec::new() };
-        work.files.iter().filter(|file| self.which != Which::Dirty || work.dirty.contains(&file.path)).collect()
+        if self.which != Which::Dirty {
+            return work.files.iter().collect();
+        }
+        let dirty: HashSet<&String> = work.dirty.iter().collect();
+        work.files.iter().filter(|file| dirty.contains(&file.path)).collect()
     }
 
     fn pick(&mut self, which: Which, cx: &mut Context<Self>) {
         self.which = which;
         self.lay();
         if which == Which::History {
-            // A read under way asks no history: the one after it does.
-            self.stale = true;
-            self.read(cx);
+            self.read_history(cx);
         } else {
             let listed: Vec<String> = self.listed().iter().map(|file| file.path.clone()).collect();
             if !self.picked.as_ref().is_some_and(|path| listed.contains(path)) {
@@ -822,9 +861,17 @@ impl Render for Changes {
         if let Some(made) = self.made.take() {
             eprintln!("changes: {} files drawn {:.1} ms after the tab was made", work.files.len(), made.elapsed().as_secs_f64() * 1000.);
         }
+        crate::times::shown(match self.which {
+            Which::History if self.history.is_some() => "history",
+            Which::History => "no history",
+            _ => "changes",
+        }, "");
+        if let Some(shown) = self.shown.as_ref().filter(|shown| Some(&shown.path) == self.picked.as_ref()) {
+            crate::times::shown("diff", &shown.path);
+        }
         let body = if self.which == Which::History {
             self.history().into_any_element()
-        } else if self.listed().is_empty() {
+        } else if !self.rows.iter().any(|row| matches!(row, Row::File(..) | Row::Folder(_))) {
             // Nothing to pick: the list has the panel to itself.
             div().flex_1().min_h_0().w_full().flex().flex_col().pt(px(6.)).child(self.tree(cx)).into_any_element()
         } else {

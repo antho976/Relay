@@ -22,6 +22,7 @@ pub mod make;
 pub mod math;
 pub mod moved;
 pub mod motion;
+pub mod sense;
 pub mod poke;
 pub mod range;
 pub mod skeleton;
@@ -71,6 +72,8 @@ pub struct Clip {
     pub did: Vec<Value>,
     /// Its keys were thinned: a file leaves out those that lie on the line between their neighbours.
     pub thin: bool,
+    /// What the recipe said must be true of it (`expect()`), checked when it is measured.
+    pub expects: Vec<crate::recipe::Expect>,
 }
 
 impl Clip {

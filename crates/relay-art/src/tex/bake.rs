@@ -6,7 +6,8 @@ use super::uv::Layout;
 use rayon::prelude::*;
 use relay_mesh::bvh::{Bvh, Wide};
 use relay_mesh::math::{add, cross, dot, len, mul, sub, unit, V3};
-use relay_mesh::Mesh;
+use relay_mesh::{Data, Mesh};
+use std::sync::Arc;
 
 pub const NONE: u32 = u32::MAX;
 type V2 = [f32; 2];
@@ -18,6 +19,10 @@ pub struct Model<'a> {
     pub tangent: &'a [[f32; 4]],
     /// Each point's direction with all its faces in it: rays sent along these leave no gap at an edge.
     out: Vec<V3>,
+    /// The mesh's layers a pixel reads, found once: looked up by name, they cost a search a ray.
+    normal: Option<&'a [V3]>,
+    part: Option<&'a [u32]>,
+    mat: Option<&'a [u32]>,
 }
 
 /// Tangents to the byte as every engine makes them (MikkTSpace), for UVs with v up.
@@ -158,7 +163,7 @@ impl<'a> Model<'a> {
             }
         }
         out.iter_mut().for_each(|n| *n = unit(*n));
-        Model { mesh, layout, tangent, out }
+        Model { mesh, layout, tangent, out, normal: mesh.v3s("normal"), part: mesh.u32s("part"), mat: mesh.u32s("mat") }
     }
 
     /// The surface under the pixel at `x`, `y` of a square `side` wide. `on`: never past its face's edge.
@@ -170,19 +175,19 @@ impl<'a> Model<'a> {
         let v = m.face_verts(f);
         let blend = |a: V3, b: V3, c: V3| -> V3 { std::array::from_fn(|k| a[k] * s[0] + b[k] * s[1] + c[k] * s[2]) };
         let p = blend(m.positions[v[0] as usize], m.positions[v[1] as usize], m.positions[v[2] as usize]);
-        let n = m.v3s("normal").map_or_else(|| m.face_normal(f), |n| { let h = held(s); std::array::from_fn(|k| n[f * 3][k] * h[0] + n[f * 3 + 1][k] * h[1] + n[f * 3 + 2][k] * h[2]) });
+        let n = self.normal.map_or_else(|| m.face_normal(f), |n| { let h = held(s); std::array::from_fn(|k| n[f * 3][k] * h[0] + n[f * 3 + 1][k] * h[1] + n[f * 3 + 2][k] * h[2]) });
         let fl = &self.layout.flat;
         let flat = std::array::from_fn(|k| fl[f * 3][k] * s[0] + fl[f * 3 + 1][k] * s[1] + fl[f * 3 + 2][k] * s[2]);
         let h = held(s);
         let out = std::array::from_fn(|k| self.out[v[0] as usize][k] * h[0] + self.out[v[1] as usize][k] * h[1] + self.out[v[2] as usize][k] * h[2]);
-        (Spot { p, n: unit(n), flat, part: m.u32s("part").map_or(0, |p| p[f]), mat: m.u32s("mat").map_or(0, |p| p[f]) }, unit(out))
+        (Spot { p, n: unit(n), flat, part: self.part.map_or(0, |p| p[f]), mat: self.mat.map_or(0, |p| p[f]) }, unit(out))
     }
 
     /// The three ways a normal map is read by at a pixel, as an engine has them: none made one long.
     pub fn frame(&self, face: u32, side: usize, x: f32, y: f32) -> [V3; 3] {
         let s = held(shares(&self.layout.uv, face, side as f32, x, y));
         let f = face as usize * 3;
-        let normal = self.mesh.v3s("normal");
+        let normal = self.normal;
         let own = |c: usize| normal.map_or_else(|| self.mesh.face_normal(face as usize), |n| n[c]);
         let (a, b, c) = (own(f), own(f + 1), own(f + 2));
         let n: V3 = std::array::from_fn(|k| a[k] * s[0] + b[k] * s[1] + c[k] * s[2]);
@@ -230,6 +235,10 @@ pub struct High {
     more: Option<Tree>,
     /// How far out of the light surface rays start, and how far in they go.
     pub cage: f32,
+    /// Its layers a hit reads, found once.
+    normal: Option<Arc<Vec<V3>>>,
+    part: Option<Arc<Vec<u32>>>,
+    mat: Option<Arc<Vec<u32>>>,
 }
 
 impl High {
@@ -246,7 +255,10 @@ impl High {
             far * 1.25 + most * 0.005
         });
         let more = part.iter().any(|p| *p >= own).then(|| Tree::of(&mesh, |f| part[f] >= own));
-        High { parts: by_part(&mesh, own), more, mesh, cage }
+        let v3 = |n: &str| match mesh.layer(n).map(|l| &l.data) { Some(Data::V3(v)) => Some(v.clone()), _ => None };
+        let u32s = |n: &str| match mesh.layer(n).map(|l| &l.data) { Some(Data::U32(v)) => Some(v.clone()), _ => None };
+        let (normal, part, mat) = (v3("normal"), u32s("part"), u32s("mat"));
+        High { parts: by_part(&mesh, own), more, mesh, cage, normal, part, mat }
     }
 
     /// What of it is over or under a place of the light surface, and how far down from the cage.
@@ -265,7 +277,7 @@ impl High {
         let l = dot(n, n).max(1e-30);
         let (v1, w1) = (dot(cross(sub(p, a), sub(c, a)), n) / l, dot(cross(sub(b, a), sub(p, a)), n) / l);
         let k = held([1. - v1 - w1, v1, w1]);
-        let n = self.mesh.v3s("normal").map_or(unit(n), |x| unit(std::array::from_fn(|i| x[f * 3][i] * k[0] + x[f * 3 + 1][i] * k[1] + x[f * 3 + 2][i] * k[2])));
+        let n = self.normal.as_deref().map_or(unit(n), |x| unit(std::array::from_fn(|i| x[f * 3][i] * k[0] + x[f * 3 + 1][i] * k[1] + x[f * 3 + 2][i] * k[2])));
         Hit { face, n }
     }
 
@@ -276,7 +288,7 @@ impl High {
         }
         let p = add(s.p, mul(out, self.cage - u.t));
         let f = u.face as usize;
-        Spot { p, n: self.on(u.face, p).n, flat: s.flat, part: self.mesh.u32s("part").map_or(0, |p| p[f]), mat: self.mesh.u32s("mat").map_or(0, |p| p[f]) }
+        Spot { p, n: self.on(u.face, p).n, flat: s.flat, part: self.part.as_deref().map_or(0, |p| p[f]), mat: self.mat.as_deref().map_or(0, |p| p[f]) }
     }
 }
 

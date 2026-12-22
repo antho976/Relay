@@ -1736,10 +1736,11 @@ fn own_branch(repo: &Path, name: &str) -> Result<String, BusError> {
 
 /// Makes a session's own checkout at `path`, on `branch` from the project's base, and wires its
 /// hooks: what `session.create` does before it answers, and after with `later`
-/// (`crate::chat::checkout`). Fetches and checks out: never with the store held.
-pub(crate) fn make_checkout(engine: &Engine, project: &relay_bus::types::Project, name: &str, branch: &str, path: &Path) -> Result<(String, String), BusError> {
+/// (`crate::chat::checkout`), where a fetch the window asked for ahead of it will do (`ahead`).
+/// Fetches and checks out: never with the store held.
+pub(crate) fn make_checkout(engine: &Engine, project: &relay_bus::types::Project, name: &str, branch: &str, path: &Path, ahead: bool) -> Result<(String, String), BusError> {
     let repo = Path::new(&project.path);
-    let start = super::git::new_worktree_start(repo, branch, &project.base_branch, None)?;
+    let start = super::git::new_worktree_start(repo, branch, &project.base_branch, None, ahead)?;
     let wt = worktree::create_at(repo, path, branch, &start)
         .map_err(|e| BusError::conflict("worktree.create_failed", e.to_string()))?;
     // Its `target/` arrives on a thread of its own: a copy of the project's prebuilt
@@ -1764,7 +1765,7 @@ pub(crate) fn checkout_missing(ctx: &crate::engine::Unlocked, session: &str) -> 
     if s.spawned_at.is_some() || s.worktree.is_empty() || path.exists() || !path.starts_with(worktree::pool_dir(Path::new(&project.path))) {
         return Ok(());
     }
-    let (made, _) = make_checkout(ctx.engine(), &project, &s.name, &s.branch, path)?;
+    let (made, _) = make_checkout(ctx.engine(), &project, &s.name, &s.branch, path, false)?;
     if made != s.worktree {
         return Err(BusError::conflict("session.worktree", format!("the checkout of {} was made at {made}, not where its session says", s.name)));
     }
@@ -1844,7 +1845,7 @@ pub fn register(e: &mut Engine) {
                     None => own_branch(&repo, &prepared.name)?,
                 };
                 let path = worktree::pooled_path(&repo, &prepared.name);
-                let made = make_checkout(ctx.engine(), &prepared.project, &prepared.name, &branch, &path)?;
+                let made = make_checkout(ctx.engine(), &prepared.project, &prepared.name, &branch, &path, false)?;
                 prepared.checkout = Some(made);
                 prepared.hooked = true;
                 return Ok(prepared);
@@ -1878,7 +1879,7 @@ pub fn register(e: &mut Engine) {
                 crate::chat::checkout::begin(&engine, id, &branch);
                 let maker = engine.clone();
                 let made = std::thread::Builder::new().name(format!("chat-{id}-checkout")).spawn(move || {
-                    let made = make_checkout(&maker, &project, &name, &branch, Path::new(&path)).and_then(|(made, _)| if made == path { Ok(()) } else {
+                    let made = make_checkout(&maker, &project, &name, &branch, Path::new(&path), true).and_then(|(made, _)| if made == path { Ok(()) } else {
                         Err(BusError::conflict("session.worktree", format!("the checkout was made at {made}, not where its session says")))
                     });
                     maker.emit_system("worktree.changed", json!({"project_id": project.id}));
