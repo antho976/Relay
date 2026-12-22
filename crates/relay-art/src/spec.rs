@@ -13,6 +13,7 @@ a.loft(loops, mat, cap=(True, True), wear=(), at, rot, m=xf(...))     # skin bet
 a.bolt(at, rot=(0,0,0), r=.004, mat="Steel")
 a.hull(size, at, rot)                     # a collision box, for done("boxes")
 a.done(collide="hull"|"boxes"|"mesh", ao=.10, sharp=50)   # finish: normals, AO, wear/dirt/part colour, UCX_
+  # "mesh": its own shape in convex pieces, doorways open; one "hull" round a room seals it (a check says so)
 Every shape also takes uv="box", uvscale=1.0, wear_all=0.0, offset=True; rot is degrees X then Y then Z.
 Bevelled faces are painted worn (R). Dirt (G) is AO. B is a per-part random value.
 
@@ -172,6 +173,8 @@ c.reach(bone, to, pole, start, end, fade=.15, rot, chain)   a hand or foot at a 
   body=True: where the arm is too short the rest helps (leans, crouches, turns, goes on its toes), feet held, weight over them
 c.aim("head", place, start, end, most=70)     its front turned at a place
 c.plant(["foot_l"], start, end)     held where they are; c.plant() with no bones puts every standing foot down for good
+c.expect("hand_r", near="grip_r", within=.03, start, end)   what the finished clip must keep, checked with its findings;
+  or still=True, above=z, below=z. Moves nothing: a miss is an `expect` finding with how far and when
 c.use("art/in/run.fbx", clip="Run", map={theirs: ours}, feet=True)     another body's clip moved onto this one: turns by
   bone, its way over the ground by leg length, feet put down where they stood. c.use(clip="Open"): one of its own
 c.clean(jitter=1, pops=True, feet=True, loop, drift=False, thin)   motion capture put right: leaps of a frame or two mended,

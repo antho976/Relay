@@ -47,13 +47,102 @@ pub(super) fn work(root: &Path, since: Option<&str>) -> Result<WorkOut, BusError
     let mut repo = gix::open(root).map_err(gix_err("git.open_failed"))?;
     repo.object_cache_size_if_unset(16 * 1024 * 1024);
     let branch = repo.head_name().ok().flatten().map(|name| name.shorten().to_string()).unwrap_or_else(|| "HEAD".into());
-    let statuses = status_files(root)?;
-    let dirty: Vec<String> = statuses.iter().map(|file| file.path.clone()).collect();
+    // Git looks at every file of the checkout for this: the history is read meanwhile.
+    std::thread::scope(|scope| {
+        let statuses = scope.spawn(|| status_files(root));
+        read(root, repo, branch, since, || statuses.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+    })
+}
+
+/// The commits made here, by their place in HEAD's history, and the remote branch holding the most
+/// of it: the same until HEAD, its log or a remote branch moves.
+#[derive(Clone)]
+struct History {
+    own: Vec<(usize, gix::ObjectId)>,
+    nearest: Option<(usize, bool, String)>,
+}
+
+/// What [`History`] is read from.
+#[derive(PartialEq)]
+struct Moved {
+    git_dir: PathBuf,
+    head: gix::ObjectId,
+    since: Option<i64>,
+    /// HEAD's log: how long, and when last written.
+    log: Option<(u64, std::time::SystemTime)>,
+    remotes: Vec<(gix::ObjectId, String)>,
+}
+
+/// The histories read last. A chat's changes are read after each save of its agent's, and between
+/// two commits its history is the same: hundreds of commits to walk where its own were amended or
+/// replayed, and a merge base for each remote branch ahead.
+static HISTORIES: std::sync::Mutex<Vec<(Moved, History)>> = std::sync::Mutex::new(Vec::new());
+const HISTORIES_MOST: usize = 8;
+
+fn read(root: &Path, repo: gix::Repository, branch: String, since: Option<i64>, statuses: impl FnOnce() -> Result<Vec<FileStatus>, BusError>) -> Result<WorkOut, BusError> {
+    let paths = |statuses: &[FileStatus]| statuses.iter().map(|file| file.path.clone()).collect::<Vec<String>>();
     let Ok(head) = repo.head_id().map(|id| id.detach()) else {
+        let statuses = statuses()?;
+        let dirty = paths(&statuses);
         // Before the first commit: everything is an uncommitted edit.
         return Ok(WorkOut { branch, base: None, commits: Vec::new(), files: diff_files_of(root, None, false, statuses)?, dirty, remote: None, unpushed: 0 });
     };
 
+    let mut remotes = Vec::new();
+    let platform = repo.references().map_err(gix_err("git.branches_failed"))?;
+    for reference in platform.remote_branches().map_err(gix_err("git.branches_failed"))?.flatten() {
+        let Some(tip) = reference.try_id().map(|id| id.detach()) else { continue };
+        let Some(name) = reference.name().as_bstr().to_string().strip_prefix("refs/remotes/").map(str::to_owned) else { continue };
+        remotes.push((tip, name));
+    }
+    let log = std::fs::metadata(repo.git_dir().join("logs").join("HEAD")).ok().and_then(|meta| Some((meta.len(), meta.modified().ok()?)));
+    let moved = Moved { git_dir: repo.git_dir().to_path_buf(), head, since, log, remotes };
+    let kept = || HISTORIES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let known = kept().iter().find(|(of, _)| *of == moved).map(|(_, history)| history.clone());
+    let History { own, nearest } = match known {
+        Some(history) => history,
+        None => {
+            let history = history(&repo, &branch, &moved)?;
+            let mut kept = kept();
+            kept.retain(|(of, _)| of.git_dir != moved.git_dir);
+            if kept.len() >= HISTORIES_MOST {
+                kept.remove(0);
+            }
+            kept.push((moved, history.clone()));
+            history
+        }
+    };
+    let unpushed = own.iter().filter(|(at, _)| nearest.as_ref().is_none_or(|best| *at < best.0)).count() as u64;
+
+    // Compared with the commit before the oldest one made here. When commits made elsewhere
+    // sit between this checkout's own (a rebase after a first push), only the paths its own
+    // commits and its edits touch are listed.
+    let base = match own.last() {
+        Some((_, oldest)) => repo.find_commit(*oldest).map_err(gix_err("git.object"))?.parent_ids().next().map_or(*oldest, |parent| parent.detach()),
+        None => head,
+    };
+    let statuses = statuses()?;
+    let dirty = paths(&statuses);
+    let mut files = diff_files_of(root, Some(&base.to_string()), false, statuses)?;
+    if own.iter().enumerate().any(|(nth, (at, _))| nth != *at) {
+        let mut touched: HashSet<String> = dirty.iter().cloned().collect();
+        for (_, id) in &own {
+            let commit = repo.find_commit(*id).map_err(gix_err("git.object"))?;
+            touched.extend(commit_diff_files(&repo, &commit)?.into_iter().flat_map(|file| [Some(file.path), file.old_path]).flatten());
+        }
+        files.retain(|file| touched.contains(&file.path));
+    }
+    // An edit that puts a file back as it was at the base is no change.
+    files.retain(|file| file.binary || file.added + file.removed > 0 || file.status != "M");
+    let commits = own.iter().map(|(_, id)| commit_from_gix(repo.find_commit(*id).map_err(gix_err("git.object"))?)).collect::<Result<Vec<_>, _>>()?;
+    let listed: HashSet<&String> = files.iter().map(|file| &file.path).collect();
+    let dirty = dirty.into_iter().filter(|path| listed.contains(path)).collect();
+    Ok(WorkOut { branch, base: Some(base.to_string()), commits, files, dirty, remote: nearest.map(|best| best.2), unpushed })
+}
+
+/// Walks HEAD's history for the commits made here, and finds where the most of it was pushed.
+fn history(repo: &gix::Repository, branch: &str, moved: &Moved) -> Result<History, BusError> {
+    let (head, since) = (moved.head, moved.since);
     // History from HEAD, children before parents, with each commit's place in it.
     let made = logged(repo.git_dir(), since);
     let walk = gix::traverse::commit::topo::Builder::from_iters(&repo.objects, [head], None::<Vec<gix::ObjectId>>)
@@ -64,7 +153,12 @@ pub(super) fn work(root: &Path, since: Option<&str>) -> Result<WorkOut, BusError
     let mut place: HashMap<gix::ObjectId, usize> = HashMap::new();
     let (mut own, mut misses) = (Vec::new(), 0);
     for (at, info) in walk.take(WALK).enumerate() {
-        let id = info.map_err(gix_err("git.log_failed"))?.id;
+        let id = match info {
+            Ok(info) => info.id,
+            // A shallow clone's history ends here.
+            Err(_) if repo.is_shallow() => break,
+            Err(error) => return Err(gix_err("git.log_failed")(error)),
+        };
         place.insert(id, at);
         if made.contains(&id) {
             own.push((at, id));
@@ -83,24 +177,19 @@ pub(super) fn work(root: &Path, since: Option<&str>) -> Result<WorkOut, BusError
     let mut nearest: Option<(usize, bool, String)> = None;
     let mut ahead: Vec<(i64, gix::ObjectId, String)> = Vec::new();
     let head_time = repo.find_commit(head).ok().and_then(|commit| commit.time().ok()).map_or(0, |time| time.seconds);
-    let platform = repo.references().map_err(gix_err("git.branches_failed"))?;
-    {
-        for reference in platform.remote_branches().map_err(gix_err("git.branches_failed"))?.flatten() {
-            let Some(tip) = reference.try_id().map(|id| id.detach()) else { continue };
-            let Some(name) = reference.name().as_bstr().to_string().strip_prefix("refs/remotes/").map(str::to_owned) else { continue };
-            match place.get(&tip) {
-                // A branch others share is named before this branch's own copy on the remote.
-                Some(&at) => {
-                    let found = (at, name.ends_with(&ours), name);
-                    if nearest.as_ref().is_none_or(|best| (found.0, found.1) < (best.0, best.1)) {
-                        nearest = Some(found);
-                    }
+    for (tip, name) in &moved.remotes {
+        match place.get(tip) {
+            // A branch others share is named before this branch's own copy on the remote.
+            Some(&at) => {
+                let found = (at, name.ends_with(&ours), name.clone());
+                if nearest.as_ref().is_none_or(|best| (found.0, found.1) < (best.0, best.1)) {
+                    nearest = Some(found);
                 }
-                None => {
-                    let time = repo.find_commit(tip).ok().and_then(|commit| commit.time().ok()).map_or(0, |time| time.seconds);
-                    if time >= head_time {
-                        ahead.push((time, tip, name));
-                    }
+            }
+            None => {
+                let time = repo.find_commit(*tip).ok().and_then(|commit| commit.time().ok()).map_or(0, |time| time.seconds);
+                if time >= head_time {
+                    ahead.push((time, *tip, name.clone()));
                 }
             }
         }
@@ -114,30 +203,7 @@ pub(super) fn work(root: &Path, since: Option<&str>) -> Result<WorkOut, BusError
             }
         }
     }
-    let unpushed = own.iter().filter(|(at, _)| nearest.as_ref().is_none_or(|best| *at < best.0)).count() as u64;
-
-    // Compared with the commit before the oldest one made here. When commits made elsewhere
-    // sit between this checkout's own (a rebase after a first push), only the paths its own
-    // commits and its edits touch are listed.
-    let base = match own.last() {
-        Some((_, oldest)) => repo.find_commit(*oldest).map_err(gix_err("git.object"))?.parent_ids().next().map_or(*oldest, |parent| parent.detach()),
-        None => head,
-    };
-    let mut files = diff_files_of(root, Some(&base.to_string()), false, statuses)?;
-    if own.iter().enumerate().any(|(nth, (at, _))| nth != *at) {
-        let mut touched: HashSet<String> = dirty.iter().cloned().collect();
-        for (_, id) in &own {
-            let commit = repo.find_commit(*id).map_err(gix_err("git.object"))?;
-            touched.extend(commit_diff_files(&repo, &commit)?.into_iter().flat_map(|file| [Some(file.path), file.old_path]).flatten());
-        }
-        files.retain(|file| touched.contains(&file.path));
-    }
-    // An edit that puts a file back as it was at the base is no change.
-    files.retain(|file| file.binary || file.added + file.removed > 0 || file.status != "M");
-    let commits = own.iter().map(|(_, id)| commit_from_gix(repo.find_commit(*id).map_err(gix_err("git.object"))?)).collect::<Result<Vec<_>, _>>()?;
-    let listed: HashSet<&String> = files.iter().map(|file| &file.path).collect();
-    let dirty = dirty.into_iter().filter(|path| listed.contains(path)).collect();
-    Ok(WorkOut { branch, base: Some(base.to_string()), commits, files, dirty, remote: nearest.map(|best| best.2), unpushed })
+    Ok(History { own, nearest })
 }
 
 #[cfg(test)]

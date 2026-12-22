@@ -10,6 +10,7 @@
 //! the clipboard as its words and its pictures (`clip`).
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -17,7 +18,7 @@ use std::time::Duration;
 
 use gpui::{
     AnyElement, AnyWindowHandle, App, Bounds, ClipboardEntry, Context, Div, Entity, EventEmitter, ExternalPaths, Focusable, FontWeight, ImageFormat, MouseButton, ObjectFit,
-    RenderImage, SharedString, Subscription, Task, WeakEntity, Window, div, img, prelude::*, px, rgb, size,
+    RenderImage, SharedString, Subscription, Task, UniformListScrollHandle, WeakEntity, Window, div, img, prelude::*, px, rgb, size, uniform_list,
 };
 use gpui_component::input::{Backspace, InputEvent, MoveDown, MoveUp, Paste, Position, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement as _;
@@ -28,6 +29,7 @@ use crate::chat::{key, primary};
 use crate::icons::icon;
 use crate::link::{Link, Refused};
 use crate::kits::edged;
+use crate::lazy::{Heights, Stands, lazy};
 use crate::terminal::corner;
 use crate::theme::*;
 
@@ -60,6 +62,9 @@ enum Menu {
     Move,
     Hand,
 }
+
+/// Lines of a note just opened that are drawn at once: a screen of them.
+const FIRST: usize = 40;
 
 /// A line picked up by its number, to be put down in another's place.
 struct Carried(usize);
@@ -199,6 +204,9 @@ pub struct Notes {
     wanted: Option<i64>,
     /// The note just copied, said on its key for a moment.
     copied: Option<(i64, Task<()>)>,
+    /// How high each line of the note in view is.
+    heights: Heights,
+    scroll: UniformListScrollHandle,
 }
 
 impl EventEmitter<Opened> for Notes {}
@@ -435,7 +443,8 @@ impl Own {
 }
 
 impl Render for Own {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::times::frame("notes", cx);
         // A bar across the top moves the window (twice, fills the screen); its keys at the right
         // end make it small, large and close it, as the main window's do.
         let maximized = window.is_maximized();
@@ -448,7 +457,7 @@ impl Render for Own {
             .child(corner("min", "minus", "Minimize").on_click(|_, window, _| window.minimize_window()))
             .child(corner("max", if maximized { "minimize" } else { "maximize" }, if maximized { "Restore" } else { "Maximize" }).on_click(|_, window, _| window.zoom_window()))
             .child(corner("close", "x", "Close Notes").on_click(|_, window, _| window.remove_window()));
-        frame().child(div().size_full().flex().flex_col().bg(rgb(PAGE)).text_color(rgb(INK)).font_family(SANS).text_size(px(13.))
+        frame().child(crate::times::presses(div()).size_full().flex().flex_col().bg(rgb(PAGE)).text_color(rgb(INK)).font_family(SANS).text_size(px(13.))
             .child(bar)
             .child(div().flex_1().min_h_0().w_full().child(self.notes.clone())))
     }
@@ -630,7 +639,7 @@ impl Notes {
         }).detach();
         Notes {
             link, projects, list: Vec::new(), hands: HashMap::new(), ticked: HashMap::new(), chats: Vec::new(), open: None, saving: None, landing: Vec::new(), plans: Vec::new(), fetching: false, moving: None,
-            small: HashMap::new(), whole: HashMap::new(), menu: None, deleted: None, handing: None, error: None, reading: false, stale: false, wanted: None, copied: None,
+            small: HashMap::new(), whole: HashMap::new(), menu: None, deleted: None, handing: None, error: None, reading: false, stale: false, wanted: None, copied: None, heights: Heights::default(), scroll: UniformListScrollHandle::new(),
         }
     }
 
@@ -942,6 +951,7 @@ impl Notes {
                         if fresh {
                             title.update(cx, |field, cx| field.focus(window, cx));
                         }
+                        notes.heights.clear();
                         notes.open = Some(Open {
                             id, project: stored["project_id"].as_i64().unwrap_or_default(), title, lines, at: stored["updated_at"].as_str().unwrap_or_default().to_string(),
                             base: now, dirty: unsaved.is_some(), out: 0, again: false, listed: false, stuck: false, _sub,
@@ -1462,6 +1472,30 @@ impl Notes {
         self.projects.iter().find(|project| project.0 == id).map(|project| project.1.clone()).unwrap_or_default()
     }
 
+    /// One note's row in the list: its title, when it was last changed, and where its chat is.
+    fn listed(&self, nth: usize, cx: &mut Context<Self>) -> Option<Div> {
+        let listed = self.list.get(nth)?;
+        let (id, on) = (listed.id, self.open.as_ref().is_some_and(|open| open.id == listed.id));
+        let state = match self.hands.get(&id) {
+            None => "Not handed over".to_string(),
+            Some(hand) if hand.done.len() == hand.items.len() => format!("Done, {0} of {0}", hand.items.len()),
+            Some(hand) => format!("{} of {} done", hand.done.len(), hand.items.len()),
+        };
+        let title = if listed.title.is_empty() { "Untitled".to_string() } else { listed.title.clone() };
+        Some(div().w_full().pb(px(2.)).child(div().id(("note", id as u64)).w_full().px(px(12.)).py(px(9.)).flex().flex_col().gap(px(3.)).rounded(px(8.)).cursor_pointer()
+            .when(on, |row| row.bg(rgb(SELECTED))).when(!on, |row| row.hover(|s| s.bg(rgb(HOVER))))
+            .child(div().w_full().flex().items_center().gap(px(8.))
+                .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(rgb(if on { INK } else { INK2 })).child(SharedString::from(title)))
+                .children(listed.pinned.then(|| icon("pin", 12, INK3)))
+                .child(div().flex_none().text_size(px(12.)).text_color(rgb(INK3)).child(SharedString::from(day(&listed.updated)))))
+            .child(div().text_size(px(12.)).text_color(rgb(INK3)).child(SharedString::from(state)))
+            .on_click(cx.listener(move |notes, _, window, cx| {
+                if notes.open.as_ref().is_none_or(|open| open.id != id) {
+                    notes.pick(id, window, cx);
+                }
+            }))))
+    }
+
     /// The list of notes, newest first, and the key that starts one.
     fn side(&self, cx: &mut Context<Self>) -> Div {
         let first = self.projects.first().map(|project| project.0);
@@ -1480,28 +1514,10 @@ impl Notes {
             }
             crate::theme::dropped("new-in", card)
         });
-        let mut list = div().id("notes-list").flex_1().min_h_0().overflow_y_scrollbar().flex().flex_col().gap(px(2.));
-        for listed in &self.list {
-            let (id, on) = (listed.id, self.open.as_ref().is_some_and(|open| open.id == listed.id));
-            let state = match self.hands.get(&id) {
-                None => "Not handed over".to_string(),
-                Some(hand) if hand.done.len() == hand.items.len() => format!("Done, {0} of {0}", hand.items.len()),
-                Some(hand) => format!("{} of {} done", hand.done.len(), hand.items.len()),
-            };
-            let title = if listed.title.is_empty() { "Untitled".to_string() } else { listed.title.clone() };
-            list = list.child(div().id(("note", id as u64)).w_full().px(px(12.)).py(px(9.)).flex().flex_col().gap(px(3.)).rounded(px(8.)).cursor_pointer()
-                .when(on, |row| row.bg(rgb(SELECTED))).when(!on, |row| row.hover(|s| s.bg(rgb(HOVER))))
-                .child(div().w_full().flex().items_center().gap(px(8.))
-                    .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(rgb(if on { INK } else { INK2 })).child(SharedString::from(title)))
-                    .children(listed.pinned.then(|| icon("pin", 12, INK3)))
-                    .child(div().flex_none().text_size(px(12.)).text_color(rgb(INK3)).child(SharedString::from(day(&listed.updated)))))
-                .child(div().text_size(px(12.)).text_color(rgb(INK3)).child(SharedString::from(state)))
-                .on_click(cx.listener(move |notes, _, window, cx| {
-                    if notes.open.as_ref().is_none_or(|open| open.id != id) {
-                        notes.pick(id, window, cx);
-                    }
-                })));
-        }
+        // Its rows are all of a height: those in view are the ones built.
+        let list = div().flex_1().min_h_0().w_full().relative()
+            .child(uniform_list("notes-list", self.list.len(), cx.processor(|notes: &mut Notes, range: Range<usize>, _, cx| range.filter_map(|nth| notes.listed(nth, cx)).collect::<Vec<_>>())).track_scroll(&self.scroll).size_full())
+            .vertical_scrollbar(&self.scroll);
         let undo = self.deleted.clone().map(|(id, title)| {
             div().w_full().px(px(12.)).py(px(4.)).flex().items_center().gap(px(8.)).text_size(px(12.)).text_color(rgb(INK3))
                 .child(div().flex_1().min_w_0().truncate().child(SharedString::from(format!("Deleted {}", if title.is_empty() { "a note".to_string() } else { title }))))
@@ -1543,8 +1559,66 @@ impl Notes {
             .child(div().min_w_0().truncate().child(SharedString::from(label.to_string())))
     }
 
+    /// Line `at` of the note in view: its number, or its check once its chat did it (`done`, the
+    /// step as the chat's plan says it), its words and its pictures.
+    fn row(&self, at: usize, number: usize, done: Option<String>, cx: &mut Context<Self>) -> AnyElement {
+        let Some((open, line)) = self.open.as_ref().and_then(|open| Some((open, open.lines.get(at)?))) else { return div().into_any_element() };
+        let item = Item { text: line.field.read(cx).value().to_string(), pictures: line.pictures.clone() };
+        let blank = item.text.trim().is_empty() && item.pictures.is_empty();
+        let ticked = done.is_some();
+        let badge = div().size(px(22.)).mt(px(3.)).flex().flex_none().items_center().justify_center().rounded_full().font_family(MONO).text_size(px(11.)).text_color(rgb(INK2));
+        let badge = match (blank, ticked) {
+            (true, _) => badge.into_any_element(),
+            // Ticked by the chat just now: its check appears.
+            (_, true) => badge.bg(rgb(CONTROL)).child(match done.and_then(|done| self.ticked.get_key_value(&(open.id, done))).filter(|(_, at)| crate::theme::fresh(Some(at))) {
+                Some(((_, done), at)) => crate::theme::appears(crate::theme::named("tick", &format!("{done} {at:?}")), icon("check", 12, LIVE)).into_any_element(),
+                None => icon("check", 12, LIVE).into_any_element(),
+            }).into_any_element(),
+            _ => badge.border_1().border_color(edge2()).child(SharedString::from(number.to_string())).into_any_element(),
+        };
+        // Its number is what a line is carried by.
+        let words = SharedString::from(item.text.lines().next().unwrap_or_default().to_string());
+        let badge = if blank {
+            badge
+        } else {
+            div().id(("carry", at)).flex_none().cursor_grab().child(badge)
+                .on_drag(Carried(at), move |_, _, _, cx| cx.new(|_| Ghost(words.clone()))).into_any_element()
+        };
+        // Under the words, which the field sets in by this much.
+        let mut pictures = div().pl(px(10.)).pb(px(6.)).flex().flex_wrap().gap(px(8.));
+        for (n, path) in item.pictures.iter().enumerate() {
+            // At its own shape, 150 high; a plate of that height while it is made small.
+            let small = self.small.get(path).cloned().flatten();
+            let wide = small.as_ref().map_or(150., |small| (150. * small.size(0).width.0 as f32 / (small.size(0).height.0 as f32).max(1.)).min(520.));
+            let plate = div().w(px(wide)).h(px(150.)).rounded(px(8.)).border_1().border_color(edge());
+            let shown = match small {
+                _ if drawn_whole(path) && self.whole.get(path) == Some(&true) => img(PathBuf::from(path)).h(px(150.)).max_w(px(520.)).rounded(px(8.)).border_1().border_color(edge()).into_any_element(),
+                Some(small) => plate.overflow_hidden().child(img(small).size_full().object_fit(ObjectFit::Contain)).into_any_element(),
+                None => plate.bg(rgb(CONTROL)).into_any_element(),
+            };
+            pictures = pictures.child(div().relative().flex_none()
+                .child(shown)
+                .child(div().id(("drop", at * 100 + n)).absolute().top(px(4.)).right(px(4.)).size(px(22.)).flex().items_center().justify_center().rounded(px(6.)).bg(rgb(CARD)).cursor_pointer()
+                    .hover(|s| s.bg(rgb(HOVER))).child(icon("x", 12, INK2))
+                    .on_click(cx.listener(move |notes, _, _, cx| {
+                        if let Some(line) = notes.open.as_mut().and_then(|open| open.lines.get_mut(at)).filter(|line| n < line.pictures.len()) {
+                            line.pictures.remove(n);
+                            notes.edited(cx);
+                        }
+                    }))));
+        }
+        div().w_full().flex().items_start().gap(px(12.)).px(px(6.)).py(px(4.)).rounded(px(8.)).hover(|row| row.bg(rgb(HOVER)))
+            .drag_over::<Carried>(move |row, carried, _, _| if carried.0 == at { row } else { row.bg(rgb(HOVER)) })
+            .on_drop(cx.listener(move |notes, carried: &Carried, _, cx| notes.carry(carried.0, at, cx)))
+            .child(badge)
+            .child(div().flex_1().min_w_0().flex().flex_col().gap(px(8.))
+                .child(div().w_full().when(ticked, |words| words.text_color(rgb(INK3))).child(Textarea::new(&line.field).appearance(false).text_size(px(14.)).context_menu(crate::fields::menu(&line.field))))
+                .children((!item.pictures.is_empty()).then_some(pictures)))
+            .into_any_element()
+    }
+
     /// The note in view: its title, where it stands with its chat, and its items.
-    fn sheet(&self, open: &Open, cx: &mut Context<Self>) -> AnyElement {
+    fn sheet(&self, open: &Open, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let hand = self.hands.get(&open.id);
         let items: Vec<Item> = open.lines.iter().map(|line| Item { text: line.field.read(cx).value().to_string(), pictures: line.pictures.clone() }).collect();
         let filled = items.iter().any(|item| !item.text.trim().is_empty() || !item.pictures.is_empty());
@@ -1628,6 +1702,9 @@ impl Notes {
                 .child(key("open", "Open").on_click(cx.listener(move |_, _, _, cx| cx.emit(Opened { session: session.clone(), chat: None }))))
         });
 
+        // Built only where they show (`lazy`): the line typed in, and the first ones of a note just
+        // opened, are always.
+        self.heights.frame();
         let mut list = div().w_full().flex().flex_col().gap(px(4.));
         let mut number = 0;
         for (at, (line, item)) in open.lines.iter().zip(&items).enumerate() {
@@ -1635,56 +1712,15 @@ impl Notes {
             if !blank {
                 number += 1;
             }
-            let done_as = hand.and_then(|hand| hand.done.iter().find(|done| note::same(&note::step(item), done))).filter(|_| !blank);
-            let done = done_as.is_some();
-            let badge = div().size(px(22.)).mt(px(3.)).flex().flex_none().items_center().justify_center().rounded_full().font_family(MONO).text_size(px(11.)).text_color(rgb(INK2));
-            let badge = match (blank, done) {
-                (true, _) => badge.into_any_element(),
-                // Ticked by the chat just now: its check appears.
-                (_, true) => badge.bg(rgb(CONTROL)).child(match done_as.and_then(|done| self.ticked.get_key_value(&(open.id, done.clone()))).filter(|(_, at)| crate::theme::fresh(Some(at))) {
-                    Some(((_, done), at)) => crate::theme::appears(crate::theme::named("tick", &format!("{done} {at:?}")), icon("check", 12, LIVE)).into_any_element(),
-                    None => icon("check", 12, LIVE).into_any_element(),
-                }).into_any_element(),
-                _ => badge.border_1().border_color(edge2()).child(SharedString::from(number.to_string())).into_any_element(),
-            };
-            // Its number is what a line is carried by.
-            let words = SharedString::from(item.text.lines().next().unwrap_or_default().to_string());
-            let badge = if blank {
-                badge
-            } else {
-                div().id(("carry", at)).flex_none().cursor_grab().child(badge)
-                    .on_drag(Carried(at), move |_, _, _, cx| cx.new(|_| Ghost(words.clone()))).into_any_element()
-            };
-            // Under the words, which the field sets in by this much.
-            let mut pictures = div().pl(px(10.)).pb(px(6.)).flex().flex_wrap().gap(px(8.));
-            for (n, path) in item.pictures.iter().enumerate() {
-                // At its own shape, 150 high; a plate of that height while it is made small.
-                let small = self.small.get(path).cloned().flatten();
-                let wide = small.as_ref().map_or(150., |small| (150. * small.size(0).width.0 as f32 / (small.size(0).height.0 as f32).max(1.)).min(520.));
-                let plate = div().w(px(wide)).h(px(150.)).rounded(px(8.)).border_1().border_color(edge());
-                let shown = match small {
-                    _ if drawn_whole(path) && self.whole.get(path) == Some(&true) => img(PathBuf::from(path)).h(px(150.)).max_w(px(520.)).rounded(px(8.)).border_1().border_color(edge()).into_any_element(),
-                    Some(small) => plate.overflow_hidden().child(img(small).size_full().object_fit(ObjectFit::Contain)).into_any_element(),
-                    None => plate.bg(rgb(CONTROL)).into_any_element(),
-                };
-                pictures = pictures.child(div().relative().flex_none()
-                    .child(shown)
-                    .child(div().id(("drop", at * 100 + n)).absolute().top(px(4.)).right(px(4.)).size(px(22.)).flex().items_center().justify_center().rounded(px(6.)).bg(rgb(CARD)).cursor_pointer()
-                        .hover(|s| s.bg(rgb(HOVER))).child(icon("x", 12, INK2))
-                        .on_click(cx.listener(move |notes, _, _, cx| {
-                            if let Some(line) = notes.open.as_mut().and_then(|open| open.lines.get_mut(at)).filter(|line| n < line.pictures.len()) {
-                                line.pictures.remove(n);
-                                notes.edited(cx);
-                            }
-                        }))));
-            }
-            list = list.child(div().w_full().flex().items_start().gap(px(12.)).px(px(6.)).py(px(4.)).rounded(px(8.)).hover(|row| row.bg(rgb(HOVER)))
-                .drag_over::<Carried>(move |row, carried, _, _| if carried.0 == at { row } else { row.bg(rgb(HOVER)) })
-                .on_drop(cx.listener(move |notes, carried: &Carried, _, cx| notes.carry(carried.0, at, cx)))
-                .child(badge)
-                .child(div().flex_1().min_w_0().flex().flex_col().gap(px(8.))
-                    .child(div().w_full().when(done, |words| words.text_color(rgb(INK3))).child(Textarea::new(&line.field).appearance(false).text_size(px(14.)).context_menu(crate::fields::menu(&line.field))))
-                    .children((!item.pictures.is_empty()).then_some(pictures))));
+            let done = hand.and_then(|hand| hand.done.iter().find(|done| note::same(&note::step(item), done))).filter(|_| !blank).cloned();
+            // Some 90 letters to a row of 20; pictures in rows of 150.
+            let rows: usize = item.text.split('\n').map(|text| text.len() / 90 + 1).sum();
+            let guess = px(10. + 20. * rows as f32 + if item.pictures.is_empty() { 0. } else { 164. });
+            // Those made small since stand as wide as they are, so on other rows.
+            let made = item.pictures.iter().filter(|path| self.small.get(*path).is_some_and(Option::is_some) || self.whole.get(*path) == Some(&true)).count();
+            let stands = Stands { guess, held: (item.pictures.len() * 1000 + made) as u64, always: (at < FIRST && self.heights.fresh()) || line.field.focus_handle(cx).is_focused(window) };
+            let notes = cx.entity();
+            list = list.child(lazy(line.field.entity_id(), &self.heights, stands, move |_, cx| notes.update(cx, |notes, cx| notes.row(at, number, done, cx))));
         }
         let lines = div().w_full()
             // Backspace on a line with nothing on it takes the line away.
@@ -1778,7 +1814,7 @@ impl Render for Notes {
         self.recheck(window, cx);
         self.shrink(window, cx);
         let sheet: AnyElement = match &self.open {
-            Some(open) => self.sheet(open, cx),
+            Some(open) => self.sheet(open, window, cx),
             None => div().flex_1().p(px(40.)).text_size(px(13.)).text_color(rgb(INK3))
                 .child(if self.reading { "" } else { "No notes yet." }).into_any_element(),
         };

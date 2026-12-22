@@ -6,6 +6,7 @@ mod canvas;
 mod cards;
 mod changes;
 mod chart;
+mod colours;
 mod agents;
 mod attach;
 mod chat;
@@ -16,6 +17,7 @@ mod files;
 mod icons;
 mod kept;
 mod kinds;
+mod lazy;
 mod library;
 mod link;
 mod meters;
@@ -33,6 +35,7 @@ mod tell;
 mod mirror;
 mod terminal;
 mod theme;
+mod times;
 
 use gpui::{App, Bounds, WindowBounds, WindowDecorations, WindowOptions, prelude::*, px, size};
 use std::borrow::Cow;
@@ -47,6 +50,7 @@ fn main() {
     unsafe {
         libc::mallopt(libc::M_ARENA_MAX, 1);
     }
+    times::say(|| "start".into());
     gpui_platform::application().with_assets(icons::Assets).run(|cx: &mut App| {
         // The faces the design is drawn in, carried so the window reads the same on any machine.
         let _ = cx.text_system().add_fonts(vec![

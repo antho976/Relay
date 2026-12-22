@@ -150,6 +150,7 @@ pub fn render(got: GetOut, req: &RenderRequest, read_ms: f64) -> Result<RenderDr
                 at(times.first().copied())?
             };
             timings.paint += ms(t);
+            let placeholders = drawn.placeholders;
             let t = Instant::now();
             let png = drawn.png().map_err(failed)?;
             timings.encode += ms(t);
@@ -161,9 +162,9 @@ pub fn render(got: GetOut, req: &RenderRequest, read_ms: f64) -> Result<RenderDr
             if png.len() > PNG_MAX {
                 return Err(failed(format!("the picture is {} bytes as a PNG, over the {PNG_MAX} the engine takes: ask for a smaller scale or fewer nodes", png.len())));
             }
-            if drawn.placeholders > 0 {
-                let (what, are) = if drawn.placeholders == 1 { ("picture", "is") } else { ("pictures", "are") };
-                warnings.push(format!("{} {what} {are} drawn as a grey placeholder: not on this machine, or of a kind this renderer does not read (SVG)", drawn.placeholders));
+            if placeholders > 0 {
+                let (what, are) = if placeholders == 1 { ("picture", "is") } else { ("pictures", "are") };
+                warnings.push(format!("{} {what} {are} drawn as a grey placeholder: not on this machine, or of a kind this renderer does not read (SVG)", placeholders));
             }
             png_b64 = Some(base64::engine::general_purpose::STANDARD.encode(png));
             break;
@@ -171,6 +172,48 @@ pub fn render(got: GetOut, req: &RenderRequest, read_ms: f64) -> Result<RenderDr
     }
     Ok(shaped(boxes::render_rect(&area), scale, png_b64, warnings, timings))
 }
+
+/// A small picture of a design, for a tile or a card of `fit` px: `node` of `page` (the whole page
+/// without one) at the scale that fills the box, at most twice its own size. One taller than it is wide is cut
+/// to its top at the box's shape, where it can be read, and only that is painted; a wider one is
+/// whole, and so is a 3D model, which half shown is no picture of it. `None`: nothing in it is
+/// visible.
+pub fn thumb(got: GetOut, page: &str, node: Option<&str>, fit: (u32, u32)) -> Result<Option<Thumb>, String> {
+    let assets = got.assets_dir;
+    let scene = Scene::new(got.nodes).with_styles(Styles { colors: got.colors, styles: got.styles });
+    let fonts = fonts::Fonts::new(&scene);
+    let placed = layout::place(&scene, page, &fonts);
+    let ids: Vec<String> = node.map(str::to_string).into_iter().collect();
+    let Some(mut area) = boxes::area(&scene, &placed, &fonts, page, &ids) else { return Ok(None) };
+    let (across, down) = (f64::from(fit.0.max(1)), f64::from(fit.1.max(1)));
+    let whole = area.h <= area.w || node.and_then(|id| scene.node(id)).is_some_and(|node| node.model.is_some());
+    let want = if whole { (across / area.w).min(down / area.h) } else { across / area.w }.clamp(THUMB_SCALE.0, THUMB_SCALE.1);
+    if !whole {
+        area.h = area.h.min((area.w * down / across).ceil());
+    }
+    let scale = boxes::fit_scale(&area, want, THUMB_SIDE, boxes::MAX_AREA_PX);
+    let shot = paint::Shot { scene: &scene, placed: &placed, fonts: &fonts, page, area, scale, assets: Path::new(&assets), poses: None, at_ms: None };
+    let drawn = paint::picture(&shot, boxes::picture_size(&area, scale))?;
+    let (w, h) = (drawn.pixmap.width(), drawn.pixmap.height());
+    let mut pixels = image::RgbaImage::from_raw(w, h, drawn.pixmap.take_demultiplied()).ok_or("the picture has no size")?;
+    // One drawn at the smallest scale words still hold at is made smaller to fit.
+    if w > fit.0 || h > fit.1 {
+        pixels = image::DynamicImage::ImageRgba8(pixels).thumbnail(fit.0, fit.1).into_rgba8();
+    }
+    let (w, h) = pixels.dimensions();
+    Ok(Some(Thumb { png: paint::quick_png(w, h, pixels.into_raw())?, w, h }))
+}
+
+/// A small picture made: its PNG and its size.
+pub struct Thumb {
+    pub png: Vec<u8>,
+    pub w: u32,
+    pub h: u32,
+}
+
+/// The least and the most a thumb is scaled when it is painted, and its longest side then.
+const THUMB_SCALE: (f64, f64) = (0.25, 2.);
+const THUMB_SIDE: u32 = 2560;
 
 /// How long, ms, the longest clip is that a model in `roots` is seen in; 0 when none is. As
 /// deep as layout places (`depth` levels in already), and each model read as painting reads it.

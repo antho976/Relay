@@ -3,7 +3,7 @@
 a private virtual compositor, and the window filling it. Nothing opens on a desktop, nothing of
 the person's own Relay is touched, and no Claude usage is spent.
 
-    stage.py up [--turns N] [--live] [--claude [--model M] [--effort E]] [--rows FILE.sql] [--changes N [--files M]] [--size 1600x1000] [--frames] [--session-bus]
+    stage.py up [--turns N] [--live] [--claude [--model M] [--effort E]] [--rows FILE.sql] [--changes N [--files M]] [--repo PATH] [--size 1600x1000] [--frames] [--session-bus]
                                                           start it all; runs until `down`. --frames: the
                                                           window draws every frame and writes its frame
                                                           times to target/desktop-stage/frames.jsonl.
@@ -27,11 +27,12 @@ import json, os, signal, subprocess, sys, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-OUT = ROOT / "target" / "desktop-stage"
+# Two builds compared are two stages: each names its own folder, window and engine.
+OUT = Path(os.environ.get("STAGE_OUT") or ROOT / "target" / "desktop-stage")
 STATE = OUT / "state.json"
 # V5_WINDOW names another build of the window, to compare two on one machine.
 WINDOW = Path(os.environ.get("V5_WINDOW") or ROOT / "target" / "relay-desktop" / "release" / "relay-desktop")
-STAGE = ROOT / "target" / "debug" / "examples" / "chat_stage"
+STAGE = Path(os.environ.get("V5_ENGINE") or ROOT / "target" / "debug" / "examples" / "chat_stage")
 FAKE = ROOT / "scripts" / "wayland-fake-input.py"
 TCK = os.sysconf("SC_CLK_TCK")
 

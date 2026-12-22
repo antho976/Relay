@@ -16,6 +16,8 @@ relay-bus.workspace = true
 relay-core.workspace = true
 relay-remote.workspace = true
 relay-money.workspace = true
+# `relay where` and `relay log`: the code map and a log's errors.
+relay-coding.workspace = true
 # A model of the game put on the design canvas, and one drawn there put in the game (`ue_model`).
 relay-solid.workspace = true
 # A screen drawn there, laid out and its icons cut out, for a widget of the game.

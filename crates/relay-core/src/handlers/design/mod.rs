@@ -25,6 +25,7 @@ mod pins;
 pub(crate) mod render;
 mod revs;
 mod styles;
+mod thumb;
 
 pub(crate) use assets::store_asset;
 pub(crate) use expect::undo_conflicts;
@@ -371,6 +372,7 @@ pub fn register(e: &mut Engine) {
     find::register(e);
     icons::register(e);
     render::register(e);
+    thumb::register(e);
 }
 
 #[cfg(test)]
