@@ -20,7 +20,7 @@ type Loose = (usize, String, f32, String, f32, f32, f32);
 /// Lines an answer holds; the rest are in `findings.json` beside the film.
 const SHOWN: usize = 24;
 /// An error smaller than this in the picture is nobody's to see.
-const SEEN_PX: f32 = 1.5;
+pub const SEEN_PX: f32 = 1.5;
 
 #[derive(Deserialize)]
 pub struct Film {
@@ -113,7 +113,7 @@ fn unit(a: V3) -> V3 { let l = len(a); if l < 1e-6 { [0.0; 3] } else { mul(a, 1.
 
 /// Degrees between two turns. By the distance of the two and not by their product: written with five
 /// digits, equal turns had a product that read as half a degree, and nobody ever stood still.
-fn angle(a: Quat, b: Quat) -> f32 {
+pub fn angle(a: Quat, b: Quat) -> f32 {
     let norm = |q: Quat| { let l = q.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-9); q.map(|x| x / l) };
     let (a, b) = (norm(a), norm(b));
     let far = |s: f32| a.iter().zip(b).map(|(x, y)| (x - s * y).powi(2)).sum::<f32>().sqrt();
@@ -195,7 +195,7 @@ impl Person {
     fn up(&self, bone: &str) -> Option<usize> { self.index(self.parent.get(bone)?.as_deref()?) }
 
     /// The joint a limb ends on, by side: the hand itself and not a finger.
-    fn joint(&self, limb_: Limb, side_: char) -> Option<usize> {
+    pub fn joint(&self, limb_: Limb, side_: char) -> Option<usize> {
         self.bones.iter().position(|b| limb(b) == limb_ && side(b) == side_ && !finger(b) && !b.to_ascii_lowercase().contains("ball") && !b.to_ascii_lowercase().contains("toe"))
     }
 
@@ -209,7 +209,7 @@ impl Person {
         (len(right) > 0.5).then(|| (cross(right, [0.0, 0.0, 1.0]), right))
     }
 
-    fn on_screen(&self, k: usize, i: usize) -> bool {
+    pub fn on_screen(&self, k: usize, i: usize) -> bool {
         self.screen.get(k).and_then(|s| s[i]).is_some_and(|p| p.iter().all(|x| (0.0..=1.0).contains(x)))
     }
 
@@ -220,12 +220,12 @@ impl Person {
     }
 }
 
-fn smooth(v: &[f32]) -> Vec<f32> {
+pub fn smooth(v: &[f32]) -> Vec<f32> {
     (0..v.len()).map(|i| { let w = &v[i.saturating_sub(2)..(i + 3).min(v.len())]; w.iter().sum::<f32>() / w.len() as f32 }).collect()
 }
 
 /// Frames in a row for which something holds, with gaps of up to `gap` frames, at least `least` long.
-fn runs(on: impl Iterator<Item = bool>, gap: usize, least: usize) -> Vec<(usize, usize)> {
+pub fn runs(on: impl Iterator<Item = bool>, gap: usize, least: usize) -> Vec<(usize, usize)> {
     let mut out: Vec<(usize, usize)> = Vec::new();
     for (k, on) in on.enumerate() {
         if on {
@@ -265,6 +265,7 @@ fn fix(kind: &str) -> &'static str {
         "slide" => "hold the foot at one place while it is down (foot IK or the clip), or match the body's speed to the step",
         "jump" => "a cut or blend inside a shot: blend longer, or start the clip on the cut",
         "lifeless" => "add breath and a shift of weight, or take a livelier take",
+        "face" => "held: new = value - 0.8 * its average over the line; a smile: let cheeks and lower lids follow at half its height; eyes: 17 blinks a minute, 26 while talking",
         "locked" => "bend the elbow 10 degrees or more: move the hand nearer or the shoulder forward",
         _ => "",
     }
@@ -477,6 +478,30 @@ impl Judge<'_> {
         100.0 * still.0 as f32 / still.1.max(1) as f32
     }
 
+    /// The face over each spoken line: what it wears like a mask, a smile the eyes don't know of, a stare.
+    fn face(&mut self, who: &str, p: &Person) {
+        let Some(head) = p.joint(Limb::Head, ' ').and_then(|_| p.bones.iter().position(|b| b.to_ascii_lowercase().contains("head"))) else { return };
+        let said = lines_said(p, self.film.fps).into_iter().map(|(a, b)| (a, b, held_or_wide(p, a, b)));
+        let smiled = runs((0..p.frames()).map(|k| p.face.iter().any(|(n, v)| has(&plain(n), &SMILE) && v.get(k).is_some_and(|x| *x > 0.3))), 3, self.frames(0.3)).into_iter().map(|(a, b)| (a, b, smile(p, a, b)));
+        for (a, b, faults) in said.chain(smiled).collect::<Vec<_>>() {
+            for (words, off) in faults {
+                let at = (a..=b).find(|&k| p.on_screen(k, head)).unwrap_or(a);
+                let px = self.px(p, at, head, 3.0 * off);
+                self.say("face", who, p, "face".into(), "", (a, b), at, off, words, px);
+            }
+        }
+        // A shut eye is found on its own curve.
+        let blink: Vec<&Vec<f32>> = p.face.iter().filter(|(n, _)| plain(n).contains("eyeblink")).map(|(_, v)| v).collect();
+        if blink.is_empty() { return }
+        let open = |k: usize| blink.iter().all(|v| v.get(k).is_none_or(|x| *x < 0.5)) && p.on_screen(k, head);
+        let long = runs((0..p.frames()).map(open), 0, self.frames(9.0));
+        for (a, b) in long {
+            let s = (b - a + 1) as f32 / self.film.fps;
+            let px = self.px(p, a, head, 1.0);
+            self.say("face", who, p, "eyes".into(), "", (a, b), a, s, format!("do not blink for {s:.0} s"), px);
+        }
+    }
+
     /// Small things near people that hang over what they should stand on.
     fn loose(&mut self) {
         let mut by: BTreeMap<&str, Vec<&Loose>> = BTreeMap::new();
@@ -490,6 +515,84 @@ impl Judge<'_> {
             self.all.push(Finding { kind: "floats", who: name.into(), part: String::new(), thing: worst.3.clone(), from: hangs[0].0, to: hangs[hangs.len() - 1].0, at, off: worst.2, words: format!("hangs {:.1} cm over {}", worst.2, worst.3), px });
         }
     }
+}
+
+// ------------------------------------------------------------------ faces
+// The limits are those of `face_check.py`, which looks at a line before it is in the game.
+
+/// A curve's name without its rig's and its side: CTRL_expressions_browRaiseInL is browraisein.
+fn plain(name: &str) -> String {
+    let name = name.strip_prefix("CTRL_expressions_").unwrap_or(name);
+    name.strip_suffix(['L', 'R']).unwrap_or(name).to_ascii_lowercase().replace('_', "")
+}
+
+fn has(name: &str, any: &[&str]) -> bool { any.iter().any(|w| name.contains(w)) }
+
+const MOUTH: [&str; 2] = ["jawopen", "mouthopen"];
+const SMILE: [&str; 3] = ["smile", "cornerpull", "dimple"];
+const LIDS: [&str; 5] = ["squint", "eyewide", "lid", "eyeupper", "eyelower"];
+
+/// Average, lowest, highest, and how much it moves in the middle 80 % of the time.
+pub fn curve(v: &[f32]) -> [f32; 4] {
+    let mut s = v.to_vec();
+    s.sort_by(f32::total_cmp);
+    let at = |share: f32| s.get(((share * s.len() as f32) as usize).min(s.len().saturating_sub(1))).copied().unwrap_or(0.0);
+    [v.iter().sum::<f32>() / v.len().max(1) as f32, at(0.0), at(1.0), at(0.9) - at(0.1)]
+}
+
+/// When a person speaks: the mouth opens and shuts, with no rest of over 0.6 s.
+pub fn lines_said(p: &Person, fps: f32) -> Vec<(usize, usize)> {
+    let mouth: Vec<&Vec<f32>> = p.face.iter().filter(|(n, _)| has(&plain(n), &MOUTH)).map(|(_, v)| v).collect();
+    runs((0..p.frames()).map(|k| mouth.iter().any(|v| v.get(k).is_some_and(|x| *x > 0.06))), (0.6 * fps) as usize, (0.5 * fps) as usize)
+}
+
+/// The curves in these frames, both sides of a face as one.
+fn curves(p: &Person, a: usize, b: usize) -> BTreeMap<String, Vec<f32>> {
+    let mut by: BTreeMap<String, Vec<f32>> = BTreeMap::new();
+    for (name, v) in &p.face {
+        let cut: Vec<f32> = (a..=b).map(|k| v.get(k).copied().unwrap_or(0.0)).collect();
+        let one = by.entry(plain(name)).or_insert_with(|| vec![0.0; cut.len()]);
+        one.iter_mut().zip(cut).for_each(|(x, y)| *x = x.max(y));
+    }
+    by
+}
+
+fn held_or_wide(p: &Person, a: usize, b: usize) -> Vec<(String, f32)> {
+    let mut out = Vec::new();
+    for (name, v) in &curves(p, a, b) {
+        let [average, _, high, moves] = curve(v);
+        let mask = average > 0.35 && moves < 0.25;
+        if mask && (has(name, &["brow"]) || has(name, &LIDS)) { out.push((format!("{name} is held at {average:.2} through the whole line and moves by {moves:.2}"), average)); }
+        if has(name, &MOUTH) && high > 0.75 { out.push((format!("{name} opens to {high:.2}, as if shouting: lower the widest by up to 30%"), high - 0.5)); }
+    }
+    out
+}
+
+/// Whether the eyes know of a smile, and what the brows say meanwhile.
+fn smile(p: &Person, a: usize, b: usize) -> Vec<(String, f32)> {
+    let (by, mut out) = (curves(p, a, b), Vec::new());
+    let during = |any: &[&str]| by.iter().filter(|(n, _)| has(n, any)).map(|(_, v)| curve(v)[0]).fold(0.0, f32::max);
+    let eyes = during(&["cheek"]).max(during(&["squint", "lidlower", "eyelower"]));
+    if eyes < 0.15 { out.push((format!("the smile is only in the mouth: cheeks and lower lids at {eyes:.2} while it lasts"), 1.0)); }
+    let brow = during(&["browinner", "browraisein"]);
+    if brow > 0.3 { out.push((format!("the inner brows stay up ({brow:.2}) in the smile, which reads as worry"), 0.9)); }
+    out
+}
+
+/// Every curve that moves over every spoken line of a person: average, lowest, highest.
+pub fn faces(film: &Film, who: &[String]) -> Value {
+    let mut out = Map::new();
+    for name in who {
+        let p = &film.people[name];
+        let lines: Vec<Value> = lines_said(p, film.fps).into_iter().map(|(a, b)| {
+            let mut rows: Vec<(String, [f32; 4])> = p.face.iter().map(|(n, v)| (n.strip_prefix("CTRL_expressions_").unwrap_or(n).to_string(), curve(&v[a.min(v.len())..(b + 1).min(v.len())]))).filter(|(_, c)| c[2] - c[1] > 0.05 || c[0] > 0.05).collect();
+            rows.sort_by(|x, y| y.1[0].total_cmp(&x.1[0]));
+            let said: Vec<String> = rows.iter().take(16).map(|(n, c)| format!("{n} {:.2} ({:.2} to {:.2})", c[0], c[1], c[2])).collect();
+            json!(format!("{:.2} to {:.2} s: {}", film.second(a + p.from), film.second(b + p.from), said.join(", ")))
+        }).collect();
+        out.insert(name.clone(), if p.face.is_empty() { json!("no face curves: a face that only joints move, or none") } else { json!(lines) });
+    }
+    Value::Object(out)
 }
 
 fn knuckle(p: &Person, which: &str, s: char) -> Option<usize> {
@@ -520,6 +623,7 @@ pub fn judge(film: &Film) -> Judged {
         j.held(who, p);
         j.resting(who, p);
         j.feet(who, p);
+        j.face(who, p);
         still.insert(who.clone(), j.motion(who, p));
     }
     let mut findings = j.all;
@@ -528,7 +632,7 @@ pub fn judge(film: &Film) -> Judged {
 }
 
 /// The findings of one kind about the same thing as one: the worst, and when the others are.
-fn groups(findings: &[Finding]) -> Vec<(&Finding, Vec<&Finding>)> {
+pub fn groups(findings: &[Finding]) -> Vec<(&Finding, Vec<&Finding>)> {
     let mut out: Vec<(&Finding, Vec<&Finding>)> = Vec::new();
     for f in findings {
         match out.iter_mut().find(|(g, _)| g.kind == f.kind && g.who == f.who && g.part == f.part && g.thing == f.thing) {
@@ -568,7 +672,7 @@ pub fn report(film: &Film, folder: &Path) -> Result<Map<String, Value>> {
 
 fn round(v: f32) -> f64 { (v as f64 * 100.0).round() / 100.0 }
 
-fn answer(film: &Film, judged: &Judged) -> Map<String, Value> {
+pub fn answer(film: &Film, judged: &Judged) -> Map<String, Value> {
     let (seen, rest): (Vec<_>, Vec<_>) = groups(&judged.findings).into_iter().partition(|(f, _)| f.px >= SEEN_PX);
     let mut fixes = Map::new();
     let lines: Vec<String> = seen.iter().take(SHOWN).map(|(f, more)| {
@@ -622,10 +726,12 @@ pub mod tests {
             ("a straight arm", ["locked", "Mara left arm", "6.00 to 7.17 s"]), ("a body that stands still", ["lifeless 5.20 s", "Lily", "2.2 s"]),
             ("a hand over the table", ["floats", "Elias left hand", "rests 2.6 cm over SM_Table"]), ("the bottle", ["floats", "SM_Bottle", "1.8 cm over SM_Table"]),
             ("feet over the floor", ["floats", "Mara left foot", "2.4 cm over SM_Floor"]), ("a slide", ["slide 4.00 s", "Lily left foot", "slides 9.0 cm"]),
+            ("brows that are held", ["face 1.", "Elias face", "browraisein is held at 0.9"]),
+            ("a smile without eyes", ["face 4.", "Elias face", "only in the mouth"]),
         ] {
             assert!(lines.iter().any(|l| all.iter().all(|w| l.contains(w))), "{what}: {lines:#?}");
         }
-        assert!(lines.len() <= 13, "each once: {lines:#?}");
+        assert!(lines.len() <= 16, "each once: {lines:#?}");
         assert!(judged.findings.windows(2).all(|w| w[0].px >= w[1].px), "the most visible first");
         let said = Value::Object(answer(&film, &judged));
         assert!(said["more"].as_str().unwrap().contains("the camera does not show"), "{said}");

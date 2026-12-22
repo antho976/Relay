@@ -123,6 +123,32 @@ The first film may take minutes while Unreal prepares its shaders. It writes `$D
 7. **A hand that nothing is near** is skipped, and skipping loses nothing: the same film with a wider look, no rebuild. The server reads
    `RELAY_FILM_NEAR` when it starts, so start it anew with `env RELAY_FILM_NEAR=60 relay unreal-mcp` and film as `"name": "dinner-near"`. The same `clip` lines come.
 
+## 7. Two versions, faces, and every clip (D188)
+
+In `$B`, as in section 6. Films `a`, `b` and `c` are this call with another `name`:
+
+`ue_film {"name": "a", "from_s": 3, "to_s": 13, "extra_args": ["-dpcvars=gt.Scene=3,gt.Film=1"]}`
+
+1. **The same film twice:** `a`, then `b`, nothing changed between. `ue_anim {"films": ["a", "b"]}` says `nothing by more than 0.5 cm`. If it lists people, the
+   game is not the same twice: send the lines, they say how much noise a comparison must allow.
+2. **A change of known size is found:** lift Mara by 3 cm, build, film `c`, compare.
+
+   ```fish
+   sed -i 's/{ Person(EGTWho::Mara), 0.0 }/{ Person(EGTWho::Mara), 3.0 }/' $B/Source/GameTest/GTScene.cpp; git -C $B diff --stat      # 1 file, 1 line
+   ```
+   `ue_build` with nothing else says `compiled` is not 0. Then
+   `ue_anim {"films": ["a", "c"]}`: the first line is `Mara, the whole person: 3.0 cm`, nobody else is listed beyond step 1's noise, and her hands that lay on the table are among the new findings.
+3. **The picture is right:** the same with `"person": "Mara", "part": "face"`. It names a picture: `a` left, `c` right, both faces whole, in the middle, at the same second.
+4. **Faces:** `ue_anim {"films": ["a"], "faces": true}` has a line for each spoken line, at the seconds it is heard. For two of the `face` findings look at the frame, as in section 6, step 2.
+5. **Every clip:** `git -C $B checkout -- Source`, `ue_editor launch`, then `ue_anim {"clips": "/Game/Characters"}`: note `clips` and the seconds it took. A second call says `posed_now: 0`.
+   Then one clip as it was some commits ago, and a fresh editor, since the open one keeps the clip it has read:
+
+   ```fish
+   git -C $B checkout b8e571c -- Content/Characters/Mara/Anims/Acts/DinnerTalk.uasset; ls -l $B/Content/Characters/Mara/Anims/Acts/DinnerTalk.uasset    # about 620 kB, not 130 bytes
+   ```
+   `ue_editor quit`, `ue_editor launch` and the same `ue_anim` call: `posed_now: 1`, and `moved` names `DinnerTalk` and nothing else.
+6. **Clean up:** `ue_editor quit`; `git -C $B checkout HEAD -- .`. Then the last step of the second run.
+
 ## The second run
 
 The first run (21 December 2026, Unreal 5.9.0) found seven faults. This tries what was changed for them, and what those changes could have

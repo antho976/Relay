@@ -66,6 +66,8 @@ to do. Arguments are checked before anything runs: an unknown name or a wrong va
   A script of the project's own can ask first: `relay unreal-sources Saved/HomeFbx || exit 1`.
 - **`ue_assets import`** refuses a file with a column the table doesn't have: the engine would drop it and empty the column.
 - **`ue_profile`** measures play in the editor, which is slower than the packaged game.
-- **`ue_anim`** reads the clip, not the Animation Blueprint, so IK at run time is not in it. **`ue_anim images`**
+- **`ue_anim`** with `films` only reads what `ue_film` left, with no editor. Pictures it cuts lie in the second film's folder. With `clips` it keeps the
+  good state in `Saved/Relay/Clips/good.json`; a worktree without one uses the main checkout's.
+- **`ue_anim`** with a `mesh` reads the clip, not the Animation Blueprint, so IK at run time is not in it. **`ue_anim images`**
   puts temporary actors 500 m above the camera and removes them.
 - **`ue_assets audit`** loads assets, up to `limit` a class; `sources` and the references only read the registry.
