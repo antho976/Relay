@@ -176,7 +176,8 @@ fn a_discarded_build_hears_sigterm_before_it_is_killed() {
     branch(&f.repo, "a", "a.txt", "a\n");
     branch(&f.repo, "b", "b.txt", "b\n");
     let termed = f.root.join("build-termed");
-    let build = format!("function stop --on-signal TERM; touch '{}'; exit 0; end; sleep 30", termed.display());
+    let ready = f.root.join("build-ready");
+    let build = format!("function stop --on-signal TERM; touch '{}'; exit 0; end; touch '{}'; sleep 30", termed.display(), ready.display());
     ok(e, "project.update", json!({"project_id": 1, "build_cmd": build}));
     let id = ok(e, "integration.request", json!({"project_id": 1, "branches": ["a", "b"]}))["id"].as_i64().unwrap();
     let deadline = Instant::now() + Duration::from_secs(20);
@@ -184,8 +185,11 @@ fn a_discarded_build_hears_sigterm_before_it_is_killed() {
         assert!(Instant::now() < deadline, "the build never started");
         std::thread::sleep(Duration::from_millis(25));
     }
-    // Long enough for fish to have read the script and set its handler.
-    std::thread::sleep(Duration::from_millis(500));
+    // Once fish has read the script and set its handler: half a second was not enough on a busy machine.
+    while !ready.exists() {
+        assert!(Instant::now() < deadline, "fish never read the build");
+        std::thread::sleep(Duration::from_millis(25));
+    }
     ok(e, "integration.discard", json!({"integration_id": id}));
     let deadline = Instant::now() + Duration::from_secs(5);
     while !termed.exists() {
