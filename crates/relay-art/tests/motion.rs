@@ -382,3 +382,37 @@ t.clean(jitter = 0, pops = False, feet = False, thin = .002)
         }
     }
 }
+
+fn said(f: &Figure, clip: &str) -> Vec<(&'static str, String)> {
+    measure(f, f.clip(clip).unwrap()).findings.into_iter().map(|x| (x.check, x.message)).collect()
+}
+
+#[test]
+fn what_one_would_see_watching_is_said() {
+    let f = made(None, r#"
+f.add(solid.box((.03, .03, .9), at = (0, 0, -.45)), "Steel", at = "hand_r")
+i = f.clip("Idle", 2)
+i.pose(0, {"upperarm_l": (0, 38, 0)}, both = True)
+i.keys("spine_03", [(0, (0, 0, 0)), (1, (3, 0, 2)), (2, (0, 0, 0))])
+f.clip("Statue", 2)
+l = f.clip("Lean", 1.5)
+l.pose(.5, {"spine_01": (-60, 0, 0), "spine_03": (-30, 0, 0), "upperarm_l": (-90, 0, 0), "upperarm_r": (-90, 0, 0)})
+g = f.clip("Grab", 1.4)
+g.use(clip = "Idle")
+g.reach("hand_r", (-.2, -.35, 1.2), start = .2, end = 1.2, fade = .2)
+g.expect("hand_r", near = (-.2, -.35, 1.2), start = .45, end = 1.0, within = .01)
+g.expect("foot_l", still = True)
+g.expect("hand_l", near = (.5, -.5, 1.5), start = .5)
+g.expect("head", above = 2)
+f.clip("Walk", loop = True).walk(1.2)
+"#);
+    assert_eq!(said(&f, "Idle"), vec![]);
+    assert!(matches!(&said(&f, "Statue")[..], [("lifeless", _)]), "{:?}", said(&f, "Statue"));
+    assert!(said(&f, "Lean").iter().any(|(c, m)| *c == "balance" && m.contains("behind")), "{:?}", said(&f, "Lean"));
+    // Two of four held: the hand reaches its place and the foot stays; the other two are said.
+    let g = said(&f, "Grab");
+    assert_eq!(g.iter().filter(|x| x.0 == "expect").count(), 2, "{g:?}");
+    assert!(g.iter().any(|(_, m)| m.starts_with("hand_l")) && g.iter().any(|(_, m)| m.starts_with("head")), "{g:?}");
+    // The bar in the right hand swings through the thigh as the arms swing.
+    assert!(said(&f, "Walk").iter().any(|(c, m)| *c == "held" && m.contains("thigh")), "{:?}", said(&f, "Walk"));
+}

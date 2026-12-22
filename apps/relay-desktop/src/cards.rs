@@ -107,13 +107,28 @@ pub fn painted(path: &Path, cut: bool, fit: (u32, u32)) -> Option<Arc<RenderImag
 }
 
 /// A design as the engine draws it for a box of `fit` pixels (across, down), at the size it is
-/// shown: one layer of it, or its first artboard. Measured first, then drawn at the scale that
-/// fills the box, as the engine allows (twice its own size at most), so a picture is never made
-/// larger after. Read at once: the engine keeps a picture's file for a while only. A screen taller
-/// than it is wide (a phone's) is cut to its top at the box's shape, where it can be read; a wider
-/// one is whole, and so is a 3D model, which half shown is no picture of it. `Err` says why there
-/// is none.
+/// shown: one layer of it, or its first artboard. The engine keeps the picture until the design
+/// changes (`design.thumb`), so one seen before is a file read. A screen taller than it is wide
+/// (a phone's) is cut to its top at the box's shape, where it can be read. `Err` says why there is
+/// none.
 pub fn still(link: &Link, design: i64, layer: Option<&str>, fit: (u32, u32)) -> Result<Arc<RenderImage>, Refused> {
+    let mut ask = json!({"design_id": design, "w": fit.0, "h": fit.1});
+    if let Some(layer) = layer {
+        ask["node"] = json!(layer);
+    }
+    match link.call("design.thumb", ask) {
+        Ok(drawn) => drawn["png"]["path"].as_str().and_then(|path| painted(Path::new(path), false, fit)).ok_or_else(|| Refused::local("Nothing is drawn in it yet.")),
+        Err(refused) if refused.code == "bus.unknown_op" => rendered(link, design, layer, fit),
+        Err(refused) => Err(refused),
+    }
+}
+
+/// [`still`] on an engine from before `design.thumb` (run.sh leaves one that holds live sessions
+/// running). Measured first, then drawn at the scale that
+/// fills the box, as the engine allows (twice its own size at most), so a picture is never made
+/// larger after. Read at once: the engine keeps a picture's file for a while only. A wider one
+/// is whole, and so is a 3D model, which half shown is no picture of it.
+fn rendered(link: &Link, design: i64, layer: Option<&str>, fit: (u32, u32)) -> Result<Arc<RenderImage>, Refused> {
     let first = match layer {
         Some(layer) => Some(layer.to_string()),
         None => link.call("design.find", json!({"design_id": design, "kind": ["frame"]}))?["ids"][0].as_str().map(str::to_string),

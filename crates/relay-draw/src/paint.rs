@@ -51,9 +51,43 @@ pub struct Drawn {
 }
 
 impl Drawn {
-    pub fn png(&self) -> Result<Vec<u8>, String> {
-        self.pixmap.encode_png().map_err(|e| e.to_string())
+    /// As an agent is sent it: small, since it goes up a wire with every turn after.
+    pub fn png(self) -> Result<Vec<u8>, String> {
+        let (w, h) = (self.pixmap.width(), self.pixmap.height());
+        let rgba = self.pixmap.take_demultiplied();
+        // Flat colours and words, most of what a design is, pack smaller unfiltered and in two
+        // thirds of the time; a photo, a gradient or a soft shadow packs smaller filtered.
+        let pixels = rgba.as_chunks::<4>().0;
+        let runs = pixels.windows(2).filter(|pair| pair[0] == pair[1]).count();
+        let filter = if runs * 10 >= pixels.len() * 9 { png::Filter::NoFilter } else { png::Filter::Adaptive };
+        write(w, h, rgba, png::Compression::Balanced, filter)
     }
+}
+
+/// `rgba` as a PNG made in the least time: for a tile on this machine, read once or twice.
+pub(crate) fn quick_png(w: u32, h: u32, rgba: Vec<u8>) -> Result<Vec<u8>, String> {
+    write(w, h, rgba, png::Compression::Fastest, png::Filter::Up)
+}
+
+fn write(w: u32, h: u32, rgba: Vec<u8>, pack: png::Compression, filter: png::Filter) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, w, h);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_compression(pack);
+    encoder.set_filter(filter);
+    // A page is painted on a ground: its picture is opaque, and three channels are written.
+    let pixels = rgba.as_chunks::<4>().0;
+    let rgba = if pixels.iter().all(|pixel| pixel[3] == 255) {
+        encoder.set_color(png::ColorType::Rgb);
+        let mut rgb = Vec::with_capacity(pixels.len() * 3);
+        pixels.iter().for_each(|pixel| rgb.extend_from_slice(&pixel[..3]));
+        rgb
+    } else {
+        encoder.set_color(png::ColorType::Rgba);
+        rgba
+    };
+    encoder.write_header().and_then(|mut writer| writer.write_image_data(&rgba)).map_err(|e| e.to_string())?;
+    Ok(out)
 }
 
 /// `shot`'s area as a picture `w` by `h` px. One past four times the most the engine draws is a

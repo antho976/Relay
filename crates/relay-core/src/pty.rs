@@ -901,7 +901,8 @@ fn group_alive(pgid: u32) -> bool {
         // A zombie leader whose other threads run (it called pthread_exit) is no zombie.
         if state != 'Z' || threads > 1 { return true; }
     }
-    !found
+    // None of it found: hidden from the scan, or reaped since the first signal, so asked again.
+    !found && unsafe { libc::kill(-(pgid as i32), 0) } == 0
 }
 
 /// State, process group and thread count from `/proc/<pid>/stat`:

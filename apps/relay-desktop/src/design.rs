@@ -991,6 +991,7 @@ impl Render for Design {
         if self.shown.is_none() && self.list.is_empty() && self.reading {
             return div().into_any_element();
         }
+        crate::times::shown(if self.picking || self.shown.is_none() { "designs" } else { "design" }, "");
         if self.picking || self.shown.is_none() {
             return self.listed(cx).into_any_element();
         }
