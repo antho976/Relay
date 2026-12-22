@@ -477,7 +477,9 @@ Apart from those, the agent's own `ask` tool asks the person something and goes 
 the chat. The v5 window reads a chat's open ones with `ask.list {session}` and again on
 `ask.changed`, and shows each over the field as a card (`relay_chat::asked`): the question, the
 pictures of a pick's versions or of the file under review, a key for each answer and Close
-(`ask.withdraw`). What is written in the field goes with the answer as its note. A new one is
+(`ask.withdraw`). What is written in the field is a message, the question still open, until the
+card's "Write an answer" is pressed: then a line over the field names the question, and Enter
+answers it with the words alone (a pick's go with the version pressed). A new one is
 said as a chat that needs the person is. The phone may answer them too (`PHONE_OPS`).
 
 A call answered with pictures (a design's render, a picture sheet, a picture file the agent

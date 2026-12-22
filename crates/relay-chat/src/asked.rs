@@ -91,6 +91,19 @@ pub fn of(list: &Value) -> Vec<Asked> {
     asked
 }
 
+/// What `ask.answer` is sent for the words alone, with no choice and no yes or no: a question or
+/// a review takes that ("neither, do this").
+pub fn words(ask: i64, note: &str) -> Value {
+    json!({"ask_id": ask, "note": note.trim()})
+}
+
+impl Asked {
+    /// Whether words with no choice answer it. A pick takes one of its versions, or none of them.
+    pub fn words_alone(&self) -> bool {
+        self.kind != "pick"
+    }
+}
+
 fn one(ask: &Value) -> Option<Asked> {
     let id = ask["id"].as_i64()?;
     let kind = ask["kind"].as_str()?.to_string();
@@ -173,6 +186,18 @@ mod tests {
         assert_eq!(pick.choices.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), ["Pick Tall back", "Pick b.mp4", "Pick c.wav", "None of these"]);
         assert_eq!(pick.choices[1].payload(9, ""), json!({"ask_id": 9, "choice": 2}));
         assert_eq!(pick.choices[3].payload(9, ""), json!({"ask_id": 9, "yes": false}));
+    }
+
+    #[test]
+    fn words_alone_answer_a_question_and_a_review_and_not_a_pick() {
+        let asked = list(json!([
+            {"id": 2, "kind": "pick", "title": "Which chair?", "state": "open", "clips": [
+                {"path": "/r/a.png", "media": "picture"}, {"path": "/r/b.png", "media": "picture"}]},
+            {"id": 5, "kind": "question", "title": "Ship it?", "state": "open"},
+            {"id": 7, "kind": "review", "title": "Pace?", "state": "open", "clips": [{"path": "/r/c.mp4", "media": "video"}]},
+        ]));
+        assert_eq!(asked.iter().map(|ask| (ask.id, ask.words_alone())).collect::<Vec<_>>(), [(2, false), (5, true), (7, true)]);
+        assert_eq!(words(5, "  neither, do this "), json!({"ask_id": 5, "note": "neither, do this"}));
     }
 
     #[test]
