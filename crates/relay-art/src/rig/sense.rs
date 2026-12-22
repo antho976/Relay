@@ -241,14 +241,9 @@ fn lifeless(s: &Seen, say: &mut Say) {
 
 // ------------------------------------------------------------------ what is held
 
-/// Something worn that moves with one bone (a sword, a cup): how far it goes into the body, at up
-/// to sixteen times. The hand that holds it, and the bones beside, do not count.
-fn held(s: &Seen, say: &mut Say) {
-    let (f, n) = (s.f, s.c.frames.len());
-    let Some(part) = f.mesh.u32s("part") else { return };
-    if f.skin.len() != f.mesh.vertices() {
-        return;
-    }
+/// Each part that hangs on one bone alone, with that bone; none when every part does.
+fn rigid_parts(f: &Figure) -> Vec<(usize, usize)> {
+    let Some(part) = f.mesh.u32s("part").filter(|_| f.skin.len() == f.mesh.vertices()) else { return Vec::new() };
     let parts = part.iter().copied().max().map_or(0, |m| m as usize + 1);
     // Each part's one bone, if every point of it hangs on that bone alone.
     let mut one: Vec<Option<Option<u16>>> = vec![None; parts];
@@ -261,15 +256,29 @@ fn held(s: &Seen, say: &mut Say) {
         }
     }
     let all: Vec<(usize, usize)> = one.iter().enumerate().filter_map(|(p, b)| b.flatten().map(|b| (p, b as usize))).collect();
-    if all.len() == parts {
-        return;
-    }
-    // Only what a hand holds: an eye or a hat moves with the head and is no prop.
-    let in_hand = |mut j: usize| loop {
-        if s.name(j).to_lowercase().contains("hand") { break true }
+    if all.len() == parts { Vec::new() } else { all }
+}
+
+/// The parts a hand holds, with their bones: an eye or a hat moves with the head and is no prop.
+pub fn in_hand(f: &Figure) -> Vec<(usize, usize)> {
+    of_hands(f, &rigid_parts(f))
+}
+
+fn of_hands(f: &Figure, rigid: &[(usize, usize)]) -> Vec<(usize, usize)> {
+    let hand = |mut j: usize| loop {
+        if f.joints[j].name.to_lowercase().contains("hand") { break true }
         match f.joints[j].parent { Some(p) => j = p, None => break false }
     };
-    let rigid: Vec<(usize, usize)> = all.iter().copied().filter(|(_, b)| in_hand(*b)).collect();
+    rigid.iter().copied().filter(|(_, b)| hand(*b)).collect()
+}
+
+/// Something worn that moves with one bone (a sword, a cup): how far it goes into the body, at up
+/// to sixteen times. The hand that holds it, and the bones beside, do not count.
+fn held(s: &Seen, say: &mut Say) {
+    let (f, n) = (s.f, s.c.frames.len());
+    let Some(part) = f.mesh.u32s("part") else { return };
+    let all = rigid_parts(f);
+    let rigid = of_hands(f, &all);
     if rigid.is_empty() {
         return;
     }

@@ -111,7 +111,7 @@ fn godot_gets_the_names_it_acts_on() {
     let root = root.canonicalize().unwrap();
     std::fs::write(root.join("g.star"), "a = Asset('SM_B')\na.add(solid.box((1, 1, 1)), 'Clay')\na.done()\nd = Figure('SK_D')\nd.bone('root')\nd.bone('lid', 'root', at = (0, 0, .5))\nd.add(solid.box((1, 1, .1)), 'Oak', at = 'lid')\nd.done()\nfor n, l in [('Spin', True), ('Open', False)]:\n    d.clip(n, 1, loop = l).keys('lid', [(0, (0, 0, 0)), (.5, (0, 0, 20)), (1, (0, 0, 0))])\n").unwrap();
     let s = Service::new(Default::default());
-    let write = |engine: &str| s.handle(&json!({"op": "export", "root": root.to_string_lossy(), "recipe": "g.star", "dir": engine, "engine": engine, "force": true}));
+    let write = |engine: &str| s.handle(&json!({"op": "export", "root": root.to_string_lossy(), "recipe": "g.star", "dir": engine, "engine": engine}));
     let read = |file: &str| -> (Value, relay_art::rig::Figure) {
         let b = std::fs::read(root.join(file)).unwrap();
         assert_eq!(u32::from_le_bytes(b[8..12].try_into().unwrap()) as usize, b.len());

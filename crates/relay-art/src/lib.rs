@@ -2,6 +2,7 @@
 //! game-test's `Art/Home/kit.py`; [`eval`] runs it into a [`recipe::Recipe`] (parts, not yet
 //! geometry), and [`build`] makes each asset's mesh natively on `relay-mesh`.
 
+pub mod accept;
 pub mod build;
 pub mod cache;
 pub mod check;

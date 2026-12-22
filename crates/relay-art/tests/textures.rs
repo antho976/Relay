@@ -308,7 +308,7 @@ fn a_figure_is_painted_and_keeps_its_bones() {
     assert!(f["materials"] == json!(["M_T"]) && f["texture"]["missed"].as_f64().is_some_and(|m| m < 0.05), "{v}");
     let v = ask(&s, &d, json!({"op": "view", "asset": "SK_T", "size": 128}));
     assert_eq!(v["ok"], true, "{v}");
-    let v = ask(&s, &d, json!({"op": "export", "dir": "out", "force": true}));
+    let v = ask(&s, &d, json!({"op": "export", "dir": "out"}));
     let glb = std::fs::read(d.join("out/SK_T.glb")).unwrap_or_else(|e| panic!("{e}: {v}"));
     assert_eq!(relay_art::tex::check::sizes(&glb).len(), 3);
     let back = relay_art::rig::Figure::read(&glb, "SK_T").unwrap();
@@ -387,7 +387,7 @@ fn a_painted_piece_is_not_measured_in_metres() {
     let found = texels(&v);
     assert!(found.len() >= 2 && found.iter().all(|m| m.starts_with("Glass")), "{found:?}");
     // The same of the file it is written to, which holds its pictures.
-    ask(&s, &d, json!({"op": "export", "dir": "out", "force": true}));
+    ask(&s, &d, json!({"op": "export", "dir": "out"}));
     let v = ask(&s, &d, json!({"op": "check", "path": "out/SM_P.glb"}));
     let found = texels(&v);
     assert!(found.len() == 1 && found[0].starts_with("Glass"), "{v}");
@@ -429,7 +429,7 @@ fn a_model_wears_several_sets() {
     // Beside the model, in views and in a render.
     let d = root("sets", SETS);
     let s = Service::new(Engine::default());
-    let v = ask(&s, &d, json!({"op": "export", "dir": "out", "force": true}));
+    let v = ask(&s, &d, json!({"op": "export", "dir": "out"}));
     for n in ["T_T_BC.png", "T_T_Trim_ORM.png", "T_T_Trim_N.png"] {
         assert!(d.join("out").join(n).exists(), "{n}: {v}");
     }

@@ -2,6 +2,7 @@
 //! in, one out. Every request names a worktree `root`; every path in it is resolved inside that
 //! root, and one that leads out is refused. Nothing is written outside the root and the cache.
 
+use crate::accept;
 use crate::check::{check, AssetCheck, Config, Severity};
 use crate::engine::{Built, Engine, Made, Outcome};
 use crate::gltf::Overlay;
@@ -32,6 +33,8 @@ pub struct Service {
     pub(crate) figures: std::sync::Mutex<Vec<KeptFigure>>,
     /// What was measured of a recipe's figures, by their keys.
     measured: std::sync::Mutex<Vec<([u8; 32], Value)>>,
+    /// The recipes whose agent was told of the skill for bodies: once each.
+    told: std::sync::Mutex<std::collections::HashSet<PathBuf>>,
 }
 
 type KeptFigure = ((PathBuf, u64, Option<std::time::SystemTime>), Arc<crate::rig::Figure>);
@@ -199,6 +202,12 @@ fn unknown(recipe: &Recipe, only: &[String]) -> Result<(), Value> {
     Err(fail(format!("the recipe has nothing named {}{}; it has {}", missing.iter().map(|n| format!("{n:?}")).collect::<Vec<_>>().join(", "), near.unwrap_or_default(), if have.is_empty() { "nothing".to_string() } else { have.join(", ") })))
 }
 
+/// Whether an Unreal project lies in the worktree, at its root or one folder down.
+fn unreal_project(root: &Path) -> bool {
+    let has = |d: &Path| std::fs::read_dir(d).into_iter().flatten().flatten().any(|e| e.path().extension().is_some_and(|x| x == "uproject"));
+    has(root) || std::fs::read_dir(root).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir()) && !e.file_name().to_string_lossy().starts_with('.')).any(|e| has(&e.path()))
+}
+
 /// A figure as it stands, to be looked at as an asset is.
 fn standing(f: &crate::rig::Figure) -> crate::finish::Finished {
     crate::finish::Finished { name: f.name.clone(), mesh: f.mesh.clone(), mats: f.mats.clone(), collision: Vec::new(), timings: Default::default(), notes: Vec::new(), maps: f.maps.clone(), worn: Vec::new() }
@@ -206,7 +215,7 @@ fn standing(f: &crate::rig::Figure) -> crate::finish::Finished {
 
 impl Service {
     pub fn new(engine: Engine) -> Service {
-        Service { engine, started: Instant::now(), scenes: Default::default(), layout: Default::default(), figures: Default::default(), measured: Default::default() }
+        Service { engine, started: Instant::now(), scenes: Default::default(), layout: Default::default(), figures: Default::default(), measured: Default::default(), told: Default::default() }
     }
 
     fn config(root: &Path) -> Result<Config, Value> {
@@ -315,8 +324,8 @@ impl Service {
         let cfg = Self::config(root)?;
         let (recipe, out, eval_ms) = self.build(root, rel, &names(req, "assets"))?;
         let lines: Vec<Value> = out.iter().map(|o| line(o, &check(&o.built, recipe.assets.iter().find(|a| a.name == o.name), cfg.rules_for(&o.name)))).collect();
-        let bodies = self.bodies(root, &recipe, &names(req, "assets"))?;
-        let bodies: Vec<Value> = bodies.iter().map(|m| {
+        let made = self.bodies(root, &recipe, &names(req, "assets"))?;
+        let bodies: Vec<Value> = made.iter().map(|m| {
             let mut v = self.measured(m);
             // The tree is for `rig`: here it would be said again at each build.
             v.as_object_mut().map(|o| o.remove("tree"));
@@ -325,7 +334,17 @@ impl Service {
             v
         }).collect();
         let failed = lines.iter().filter(|l| l["ok"] == false).count() + bodies.iter().filter(|b| !sound(b)).count();
-        let mut v = json!({"recipe": rel, "eval_ms": round2(eval_ms), "assets": lines, "failed": failed});
+        let mut faults: Vec<accept::Fault> = lines.iter().flat_map(|l| accept::faults(l["asset"].as_str().unwrap_or(""), None, &l["findings"])).chain(bodies.iter().flat_map(accept::figure_faults)).collect();
+        accept::worst_first(&mut faults);
+        let mut v = json!({"recipe": rel, "eval_ms": round2(eval_ms), "failed": failed});
+        if !faults.is_empty() {
+            // Before the lesser findings of each model, among which one that ruins the scene was once overlooked.
+            v["fails"] = json!(faults.iter().map(|f| f.line()).collect::<Vec<_>>());
+        }
+        if let Some(hint) = self.body_hint(root, rel, &made) {
+            v["skill"] = json!(hint);
+        }
+        v["assets"] = json!(lines);
         if !bodies.is_empty() {
             v["figures"] = json!(bodies);
         }
@@ -353,6 +372,22 @@ impl Service {
     /// A recipe's figures, an error answered as a build's is.
     pub(crate) fn bodies(&self, root: &Path, recipe: &Recipe, only: &[String]) -> Result<Vec<Made>, Value> {
         self.engine.figures(Some(root), recipe, only).map_err(|e| json!({"ok": false, "error": e}))
+    }
+
+    /// Once a recipe: where an Unreal project's agent reads how a body moves and a hand holds,
+    /// when the recipe has a clip or something in a hand.
+    fn body_hint(&self, root: &Path, rel: &str, made: &[Made]) -> Option<String> {
+        let key = root.join(rel);
+        let mut told = self.told.lock().unwrap_or_else(|e| e.into_inner());
+        if made.is_empty() || told.contains(&key) || !unreal_project(root) {
+            return None;
+        }
+        let held = made.iter().any(|m| !crate::rig::sense::in_hand(&m.figure).is_empty());
+        if !held && made.iter().all(|m| m.figure.clips.is_empty()) {
+            return None;
+        }
+        told.insert(key);
+        Some(format!("{}: load the unreal-animation skill first, if this project has it. Its scripts/grasp.py closes a hand on the real mesh; finger angles typed by hand miss it.", if held { "Something is in a hand here" } else { "This moves a body" }))
     }
 
     /// What is said of a figure, measured once.
@@ -576,7 +611,9 @@ impl Service {
     fn op_export(&self, root: &Path, req: &Value) -> Answer {
         let rel = s(req, "recipe").ok_or_else(|| fail("export needs recipe"))?;
         let dir = s(req, "dir").ok_or_else(|| fail("export needs dir, inside the worktree"))?;
+        // What it was: every failing check waived at once, in silence.
         let force = req.get("force") == Some(&json!(true));
+        let accepted = accept::read(req)?;
         let godot = match s(req, "engine").unwrap_or("unreal") {
             "unreal" => false,
             "godot" => true,
@@ -587,15 +624,15 @@ impl Service {
         // Where it goes is known before anything is built: a wrong folder costs no build.
         inside(root, dir)?;
         let (recipe, out, _) = self.build(root, rel, &names(req, "assets"))?;
-        let checks: Vec<AssetCheck> = out.iter().map(|o| check(&o.built, recipe.assets.iter().find(|a| a.name == o.name), cfg.rules_for(&o.name))).collect();
-        let failing: Vec<&AssetCheck> = checks.iter().filter(|c| !c.ok).collect();
-        if !failing.is_empty() && !force {
-            return Err(json!({"ok": false, "error": {"message": format!("{} assets fail their checks, so nothing was written (force=true writes anyway)", failing.len())}, "failed": failing}));
-        }
+        let mut faults: Vec<accept::Fault> = out.iter().flat_map(|o| {
+            let c = check(&o.built, recipe.assets.iter().find(|a| a.name == o.name), cfg.rules_for(&o.name));
+            accept::faults(&o.name, None, &serde_json::to_value(&c.findings).unwrap_or_default())
+        }).collect();
         let bodies = self.bodies(root, &recipe, &names(req, "assets"))?;
-        let failing: Vec<Value> = bodies.iter().map(|m| self.measured(m)).filter(|v| !sound(v)).map(|v| json!({"figure": v["figure"], "findings": v["findings"], "clips": v["clips"].as_array().into_iter().flatten().filter(|c| c["ok"] == false).collect::<Vec<_>>()})).collect();
-        if !failing.is_empty() && !force {
-            return Err(json!({"ok": false, "error": {"message": format!("{} figures fail their checks, so nothing was written (force=true writes anyway)", failing.len())}, "failed": failing}));
+        faults.extend(bodies.iter().flat_map(|m| accept::figure_faults(&self.measured(m))));
+        let sifted = accept::sift(faults, &accepted);
+        if !sifted.left.is_empty() {
+            return Err(sifted.refusal(force));
         }
         let target = inside(root, dir)?;
         std::fs::create_dir_all(&target).map_err(|e| fail(format!("{dir}: {e}")))?;
@@ -656,6 +693,9 @@ impl Service {
                 if let Some(at) = o.at {
                     v["at"] = json!(at.map(|x| (x * 1e5).round() / 1e5));
                 }
+                if let Some(a) = sifted.of(&o.name) {
+                    v["accepted"] = a;
+                }
                 v
             }).collect::<Vec<_>>(),
         });
@@ -675,6 +715,9 @@ impl Service {
                 // The clips move them already; this is for a game that would rather move them itself.
                 if !f.chains.is_empty() {
                     v["swing"] = json!({"chains": f.chains, "body": crate::rig::swing::limbs(f)});
+                }
+                if let Some(a) = sifted.of(&f.name) {
+                    v["accepted"] = a;
                 }
                 v
             }).collect::<Vec<_>>());
@@ -718,6 +761,24 @@ impl Service {
         let mut v = json!({"dir": dir, "written": out.len() + bodies.len(), "pictures": pictures, "assets": out.iter().map(|o| &o.name).chain(bodies.iter().map(|m| &m.figure.name)).collect::<Vec<_>>()});
         if !removed.is_empty() {
             v["removed"] = json!(removed);
+        }
+        if !sifted.taken.is_empty() {
+            v["accepted"] = json!(sifted.lines());
+        }
+        let made: Vec<&str> = out.iter().map(|o| o.name.as_str()).chain(bodies.iter().map(|m| m.figure.name.as_str())).collect();
+        match accept::record(root, rel, &made, only.is_empty(), &sifted) {
+            Ok(passes) if passes.is_empty() => {}
+            Ok(passes) => v["accepted_before_passes_now"] = json!(passes),
+            Err(e) => v["note"] = json!(format!("the files are written, but what was accepted is not recorded for ue_film: {}", e["error"]["message"].as_str().unwrap_or(""))),
+        }
+        if !sifted.unused.is_empty() {
+            v["accept_met_nothing"] = json!(sifted.unused);
+        }
+        if force {
+            v["force"] = json!("does nothing any more: no check failed that accept did not name");
+        }
+        if let Some(hint) = (!godot).then(|| self.body_hint(root, rel, &bodies)).flatten() {
+            v["skill"] = json!(hint);
         }
         Ok(v)
     }

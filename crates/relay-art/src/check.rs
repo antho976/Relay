@@ -163,6 +163,9 @@ pub struct Finding {
     pub severity: Severity,
     pub message: String,
     pub fix: String,
+    /// What it is about, for `accept` and the film: the garment, what came through it, the bone.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub of: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub at: Option<Span>,
 }
@@ -268,7 +271,7 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
     let m = &f.mesh;
     let r = &built.report;
     let mut out: Vec<Finding> = Vec::new();
-    let mut push = |check: &'static str, severity: Severity, message: String, fix: String, at: Option<Span>| out.push(Finding { check, severity, message, fix, at });
+    let mut push = |check: &'static str, severity: Severity, message: String, fix: String, at: Option<Span>| out.push(Finding { check, severity, message, fix, of: Vec::new(), at });
     let part_span = |face: usize| -> Option<Span> {
         let p = m.u32s("part")?[face] as usize;
         recipe?.parts.get(p).map(|p| p.span.clone())
@@ -393,6 +396,7 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
         out.extend(crate::tex::check::check(maps, rules, false));
     }
     let ok = !out.iter().any(|f| f.severity == Severity::Error);
+    crate::accept::sort(&mut out);
     AssetCheck { asset: f.name.clone(), class: rules.name.clone(), ok, triangles: r.triangles, findings: out }
 }
 

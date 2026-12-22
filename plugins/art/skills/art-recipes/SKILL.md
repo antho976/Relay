@@ -19,7 +19,9 @@ from files, LODs, broken pieces), `figures` (anything with bones) and `clips` (m
    that float, cross or leave the room. `art_where(point)` says which line made a surface.
 4. Look once with `art_view` (about 790 tokens at 768 px): `overlay="parts"` shows which call made
    what, `"wear"` and `"dirt"` show the vertex colour channels the materials use.
-5. `art_export(recipe, dir)` when the build has no failures.
+5. `art_export(recipe, dir)` when the build has no failures. Mend what `fails` says: skin through a robe is what a
+   player sees. One that may stay is named: `accept=[{"check": "poke", "of": "Robe", "why": "only his back is seen"}]`.
+   The film's answer repeats it, and so does your report.
 
 ## Characters
 
@@ -33,6 +35,9 @@ from files, LODs, broken pieces), `figures` (anything with bones) and `clips` (m
 4. `paint="weights"` on a bent pose shows a wrong weight sooner than reading numbers.
 
 ## Animation
+
+In an Unreal project load `unreal-animation` before the first clip or grip: `scripts/grasp.py` there closes a hand on the
+real mesh. Finger angles typed without the thing there are wrong.
 
 1. Take a clip that exists before keying one: `c.use("art/in/run.fbx")` moves it onto this body; then
    `c.clean()` if it is raw motion capture (`loop=(.8, 1.4)` cuts a cycle out of a take),

@@ -59,6 +59,11 @@ What keeps a call safe to make:
 - **Exports.** `manifest.json` lists everything the folder holds from that recipe: exporting some
   assets updates their entries and keeps the rest, and a whole export removes the files of assets
   the recipe no longer makes (named in `removed`).
+- **Checks that fail.** An export is refused while a failing check is not accepted, and lists only those, what a viewer sees first.
+  `accept` (`--accept '[{"check": "poke", "of": "Robe", "why": "..."}]'`) names one with its reason: `of` is the model, the clip or a
+  word of the message (a garment, a bone), and is needed when that check fails in several places. A reason that says nothing is
+  refused. What was accepted stands in `manifest.json` and in `.relay-art/accepted.json`, where `ue_film` finds it, until an export of
+  that model passes. `force` waives nothing any more: it answers what to send instead.
 - **Limits.** A recipe stops after 50 million statements or 60 s (`RELAY_ART_EVAL_STEPS`,
   `RELAY_ART_EVAL_SECS`), with the line it was on. A fault inside a call is answered as an error
   that says so, and the daemon goes on. A picture over 2,048 px a side goes to the agent as a smaller
