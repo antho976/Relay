@@ -249,10 +249,13 @@ fn write(f: &Finished, preview: Option<Overlay>) -> Vec<u8> {
             let ia = buf.indices(&idx, c.vertices());
             let name = format!("UCX_{}_{i:02}", f.name);
             // The model's first material, which it already has: an importer warns of a primitive with
-            // none, and a collision mesh makes no section of its own.
+            // none, and a collision mesh makes no section of its own. Its textures want UVs, all zero.
             let mut prim = json!({"attributes": {"POSITION": a}, "indices": ia});
-            if !materials.is_empty() {
+            if let Some(first) = materials.first() {
                 prim["material"] = json!(0);
+                if first.to_string().contains("Texture\"") {
+                    prim["attributes"]["TEXCOORD_0"] = json!(buf.floats(&vec![0.; 2 * c.vertices()], "VEC2", false));
+                }
             }
             meshes.push(json!({"name": name, "primitives": [prim]}));
             nodes.push(json!({"name": name, "mesh": meshes.len() - 1}));
