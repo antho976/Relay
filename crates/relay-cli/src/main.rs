@@ -1701,6 +1701,18 @@ fn print_response(resp: &relay_bus::Response, pretty: bool, indent: bool, out: &
 /// relay-art is its own program (its daemon holds the art cache); `relay art …` and
 /// `relay art-mcp` run it from beside this binary, or from PATH.
 fn art(args: &[String]) -> Result<u8> {
+    let mut command = art_command(args);
+    match command.status() {
+        Ok(status) => Ok(status.code().unwrap_or(1).clamp(0, 255) as u8),
+        Err(e) => {
+            eprintln!("relay: cannot run {} ({e}); install it from the Relay repository with `cargo install --locked --path crates/relay-art` (it is a workspace of its own)", command.get_program().display());
+            Ok(1)
+        }
+    }
+}
+
+/// relay-art with these words, told what this session may write.
+pub(crate) fn art_command(args: &[String]) -> std::process::Command {
     let beside = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("relay-art"))).filter(|p| p.is_file());
     let program = beside.unwrap_or_else(|| std::path::PathBuf::from("relay-art"));
     let mut command = std::process::Command::new(&program);
@@ -1716,13 +1728,7 @@ fn art(args: &[String]) -> Result<u8> {
             Err(e) => eprintln!("relay: the session's write roots are unknown ({e:#}); relay-art keeps writes inside the worktree only"),
         }
     }
-    match command.status() {
-        Ok(status) => Ok(status.code().unwrap_or(1).clamp(0, 255) as u8),
-        Err(e) => {
-            eprintln!("relay: cannot run {} ({e}); install it from the Relay repository with `cargo install --locked --path crates/relay-art` (it is a workspace of its own)", program.display());
-            Ok(1)
-        }
-    }
+    command
 }
 
 #[cfg(test)]

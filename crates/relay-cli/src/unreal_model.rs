@@ -1,11 +1,14 @@
 //! `ue_model`: one model in both places. A mesh of the game, with its materials as they look and
 //! its clips, is put on Relay's design canvas, where the person turns it and plays it; a model
-//! drawn there is made a static mesh of the game. Each goes one way: what was made in Unreal is
+//! drawn there is made a static mesh of the game; what an Art recipe makes is brought in whole
+//! (`unreal_art.rs`). Each goes one way: what was made in Unreal is
 //! shown as it is, and what was drawn is made again, never over an edit somebody made in Unreal.
 
 use super::*;
 #[path = "unreal_ui.rs"]
 mod ui;
+#[path = "unreal_art.rs"]
+mod art;
 use relay_bus::design::{model::Model, Styles};
 use relay_bus::ops::design::GetOut;
 
@@ -16,10 +19,11 @@ const SHOWN_ON: &str = "Game models";
 const MAX_FILE: usize = relay_bus::design::MAX_ASSET_FILE as usize;
 
 pub(super) fn model(project: &Project, args: &Value) -> Result<Value> {
-    match (args["asset"].as_str(), args["design"].as_str()) {
-        (Some(_), None) => show(project, args),
-        (None, Some(design)) => make(project, design, args),
-        _ => bail!("give asset (a mesh or animation of the game, to show in Relay) or design (the link of a model drawn in Relay, to make in the game)"),
+    match (args["asset"].as_str(), args["design"].as_str(), !args["art"].is_null()) {
+        (Some(_), None, false) => show(project, args),
+        (None, Some(design), false) => make(project, design, args),
+        (None, None, true) => art::bring(project, args),
+        _ => bail!("give asset (a mesh or animation of the game, to show in Relay), design (the link of a model drawn in Relay, to make in the game) or art (a recipe or .glb files, to bring into the game)"),
     }
 }
 
@@ -217,6 +221,12 @@ mod tests {
         let project = Project { uproject: "Game.uproject".into(), root: std::env::temp_dir(), name: "Game".into(), descriptor: json!({}) };
         for args in [json!({}), json!({"asset": "/Game/A", "design": "1/a"})] {
             assert!(model(&project, &args).unwrap_err().to_string().starts_with("give asset"));
+        }
+        assert!(model(&project, &json!({"asset": "/Game/A", "art": "a.glb"})).unwrap_err().to_string().starts_with("give asset"));
+        assert!(model(&project, &json!({"art": "nowhere/SK_Man.glb"})).unwrap_err().to_string().contains("is not there"));
+        let file = tempfile::Builder::new().suffix(".glb").tempfile().unwrap();
+        for (args, why) in [(json!({"art": file.path()}), "into is needed the first time"), (json!({"art": [file.path()], "into": "Game/Man"}), "is no content folder"), (json!({"art": []}), "art is an Art recipe")] {
+            assert!(model(&project, &args).unwrap_err().to_string().contains(why), "{args}");
         }
         assert!(model(&project, &json!({"asset": "/Game/A"})).unwrap_err().to_string().contains("outside a Relay session"));
         assert!(show_imported(&json!([{"class": "StaticMesh", "path": "/Game/A"}])).is_none());

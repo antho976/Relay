@@ -306,13 +306,22 @@ fn tools() -> Vec<Value> {
                 "console":{"type":"array","items":{"type":"string"}}
             }), &[], false),
         tool("ue_model",
-            "One model in both places, the game and Relay's Design tab, where the person turns it and plays its clips. asset shows a mesh of the game there, with its materials and clips; design makes one drawn there a static mesh of the game, or a screen drawn there (a frame) a Widget Blueprint with its layout, buttons and fonts. Again after a change: the same card and the same asset get it. Answers the link for your reply.",
+            "One model in both places, the game and Relay's Design tab, where the person turns it and plays its clips. asset shows a mesh of the game there, with its materials and clips; design makes one drawn there a static mesh of the game, or a screen drawn there (a frame) a Widget Blueprint with its layout, buttons and fonts. art brings an Art recipe or .glb files into the game whole: meshes, skeletons, every clip, textures, materials, LODs, collision, faces; the call for every import of them, the second too. Again after a change: the same card and the same asset get it. Answers the link for your reply.",
             json!({
                 "asset":{"type":"string","description":"Static mesh, skeletal mesh or animation, /Game/Enemies/SKM_Crab"},
                 "clips":{"type":"array","items":{"type":"string"},"description":"Animations to take along; default its skeleton's, the 12 nearest. [] for none"},
                 "clip":{"type":"string","description":"The one it is first seen in; default its idle"},
                 "design":{"type":"string","description":"Instead of asset: the link of a <model> or a <frame>, relay:design/12/stool"},
-                "into":{"type":"string","description":"design: the folder, /Game/Props or /Game/UI. Needed the first time"},
+                "art":{"type":["string","array"],"items":{"type":"string"},"description":"Instead of asset: an Art recipe (exported first, with its checks), a .glb, a folder, or a list of .glb files and pictures. What is there is renewed in place, so actors, sequences and Blueprints keep it; what did not change is left alone; then size, bones, every clip's length and poses, textures and the open level are checked against the files. lost comes first in the answer: tell the person"},
+                "accept":{"type":"array","items":{"type":"object"},"description":"art, a recipe: checks that may fail, as art_export takes them, [{check, of, why}]"},
+                "assets":{"type":"array","items":{"type":"string"},"description":"art, a recipe: only these of it"},
+                "skeleton":{"type":"string","description":"art: the skeleton its bones are of, when not its own"},
+                "material":{"type":"string","description":"art: the project's parent for new material instances; default /Game/Relay/M_Art"},
+                "materials":{"type":"object","additionalProperties":{"type":"string"},"description":"art: a slot of the file -> the project's material for it"},
+                "nanite":{"type":"boolean","description":"art: for new static meshes; default from 10,000 triangles"},
+                "all":{"type":"boolean","description":"art: renew what did not change too"},
+                "save_anyway":{"type":"boolean","description":"art: save although a check found something wrong. Only after you looked"},
+                "into":{"type":"string","description":"design, art: the folder, /Game/Props or /Game/UI. Needed the first time"},
                 "name":{"type":"string","description":"design: the asset's name, default SM_ or WBP_ and its own"},
                 "parent":{"type":"string","description":"design of a screen: its C++ class, /Script/MyGame.MenuWidget"},
                 "unit":{"type":"string","enum":["cm","m"],"description":"design: what one unit of the drawing is, default cm"},
@@ -375,7 +384,7 @@ fn answer(name: &str, args: &Value) -> Result<Value> {
             && (does != "ue_toolset" || args["calls"].is_array())
             && (does != "assets.table" || args["action"] == "import")
             && (does != "assets.blueprint" || args["compile"] == true)
-            && (does != "ue_model" || args["design"].is_string());
+            && (does != "ue_model" || args["design"].is_string() || !args["art"].is_null());
         if writes {
             _hold = Some(LockHold::take(&project, &holder_id())?);
         }

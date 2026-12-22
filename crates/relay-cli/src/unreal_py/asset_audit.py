@@ -189,7 +189,7 @@ if "sources" in checks and not cancelled:
             if changed and at > then:
                 stale += 1
                 finding("source", str(d.package_name), "%s changed after it was imported: the game still has the old one" % path,
-                        "reimport this asset itself: an import of the file over an asset of its name renews only that one, and no clip, texture or material beside it")
+                        "ue_model {art: the file, into: its folder} for a .glb, which renews all of it in place; an import of the file over an asset of its name renews only that one, and no clip, texture or material beside it")
             elif changed:
                 older += 1
                 finding("source", str(d.package_name), "%s is older than the file it was made from: importing it would put an old version back" % path,

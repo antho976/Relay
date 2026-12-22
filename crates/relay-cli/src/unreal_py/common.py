@@ -255,11 +255,12 @@ class Skeleton(object):
             else:
                 self.ref_local[n] = (vec(comp.get_ref_pose_position(i)), (0.0, 0.0, 0.0, 1.0), (1.0, 1.0, 1.0))
 
-    def local_pose(self, anim, time):
+    def local_pose(self, anim, time, raw=False):
         """Every bone's local transform at `time`. The animation is evaluated once per call:
         AnimationLibrary.get_bone_pose_for_time evaluates the whole pose for each bone it is asked
         about, which on a large skeleton holds the editor for minutes. A bone the animation
-        cannot pose keeps its reference transform and is counted in `fallbacks`."""
+        cannot pose keeps its reference transform and is counted in `fallbacks`. `raw`: as the clip
+        itself has it, and not on this body's bone lengths."""
         if anim is None:
             return dict(self.ref_local)
         # A hair past the clip's end (a length rounded up), the engine gives a pose with every bone
@@ -270,7 +271,7 @@ class Skeleton(object):
             ext = unreal.AnimPoseExtensions
             options = unreal.AnimPoseEvaluationOptions()
             # On this body, as the game plays it: a clip made on another one has that one's bone lengths.
-            options.set_editor_property("should_retarget", True)
+            options.set_editor_property("should_retarget", not raw)
             options.set_editor_property("optional_skeletal_mesh", self.mesh)
             evaluated = ext.get_anim_pose_at_time(anim, time, options)
             posed = set(str(n) for n in ext.get_bone_names(evaluated))

@@ -1366,6 +1366,13 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   agent asked to keep to a number cannot see the other chats. The check judges a sound as what it was meant to be,
   because wind hums as a moan does. The person is not asked to choose a take: all are kept, and one is swapped
   when they say so (docs/SOUND.md).
+- **D201 A model comes into Unreal by one call that says itself which part of the file goes where.** Agents wrote an
+  import script each time, and the second import either left a character's clips old or, after they deleted the
+  assets first, emptied the actors of the level without a word. Unreal's own reimport finds a clip by its place in
+  the file's list, and relay-art writes clips in the order of the alphabet, so one more clip puts another's
+  movement in. `ue_model {art}` gives Interchange a pipeline of its own that leaves one part switched on, renews
+  each asset where it is, and holds the poses and every actor, sequence and map against what they were. It never
+  deletes: what is gone from the file is named (`unreal_art.rs`, `unreal_py/import_art.py`).
 - **D190 What a chat came to outlives the chat.** Closing a chat deletes its events and Claude deletes
   its logs, so the next agent solved the same thing again. Each turn's question, report, files, commits and
   failures are kept in `past.db`, worked out from the chat's own events so that no model is paid for it, and

@@ -32,8 +32,9 @@ const HEADER: usize = 2 << 20;
 /// turns one whose name is an asset already there into a reimport of it, and `ShouldReimportFactoryNode`
 /// passes over everything else; and without that, the texture and material factories keep what is there).
 const NAMED_AFTER: &str = "Unreal turns an import over an asset of the file's name into a reimport of that asset alone: the file's other clips, textures and materials stay as they were, and new ones in it do not come";
-/// How to bring one, for the editor's Python: the same as Reimport in its menu.
-const REIMPORT: &str = "p = unreal.ImportAssetParameters(); p.is_automated = True; m = unreal.InterchangeManager.get_interchange_manager_scripted(); then for each path m.reimport_asset(unreal.load_asset(path), p) and save it";
+/// How to bring all of it. Not `reimport_asset` by hand: it finds a clip by its place in the file's list, so
+/// one more clip in front of it puts another's movement in.
+const REIMPORT: &str = "Bring the whole file with ue_model {art: its path, into: its folder}: every part in place, new clips too, and it checks them";
 /// The longest one look reads files for their parts; the next one goes on.
 const LEARN: Duration = Duration::from_secs(2);
 
@@ -124,11 +125,15 @@ impl Known {
 
     /// Whether the part of `file` that makes `asset` is what it was in the version `md5`.
     fn same_part(&mut self, file: &Path, md5: &str, asset: &str) -> bool {
-        let name = asset.rsplit('/').next().unwrap_or_default();
-        if self.parts.get(md5).is_none_or(|had| had[name].is_null()) { return false; }
+        let called = asset.rsplit('/').next().unwrap_or_default();
+        // A clip `ue_model` brought is `A_Man_Take`, where the engine would say `SK_ManTake`.
+        let stem = file.file_stem().unwrap_or_default().to_string_lossy();
+        let clip = called.strip_prefix("A_").and_then(|rest| rest.strip_prefix(["SKM_", "SK_", "SM_"].iter().find_map(|kind| stem.strip_prefix(kind)).unwrap_or(&stem))?.strip_prefix('_'));
+        let names = std::iter::once(called.to_string()).chain(clip.into_iter().flat_map(|clip| [format!("{stem}{clip}"), format!("{stem}_Anim")]));
+        let Some(name) = self.parts.get(md5).and_then(|had| names.into_iter().find(|name| !had[name].is_null())) else { return false };
         let Some(now) = self.digest(file) else { return false };
         self.learn(file, &now);
-        self.parts.get(&now).is_some_and(|parts| parts[name] == self.parts[md5][name])
+        self.parts.get(&now).is_some_and(|parts| parts[&name] == self.parts[md5][&name])
     }
 
     /// Forgets the versions that no asset was made from and no file has any more.
@@ -142,10 +147,13 @@ impl Known {
 
 fn hex(hash: md5::Md5) -> String { hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect() }
 
+/// A name as the engine makes an asset's of it.
+pub(crate) fn asset_name(name: &str) -> String { name.chars().map(|c| if c.is_whitespace() || "\"',/.:|&!~@#(){}[]=;^%$`\\*?<>+".contains(c) { '_' } else { c }).collect() }
+
 /// What a glb holds that Unreal makes an asset of its own from, each by the name that asset gets and with a
 /// digest of all it is made from: a picture with what it is used as, a material, a clip with the bones it
 /// moves. A mesh is not among them: it is what the import is named after.
-fn parts(glb: &[u8], stem: &str) -> Option<HashMap<String, String>> {
+pub(crate) fn parts(glb: &[u8], stem: &str) -> Option<HashMap<String, String>> {
     let four = |at: usize| glb.get(at..at + 4).map(|four| u32::from_le_bytes(four.try_into().unwrap_or_default()) as usize);
     if !glb.starts_with(b"glTF") { return None; }
     let end = 20 + four(12)?;
@@ -162,8 +170,7 @@ fn parts(glb: &[u8], stem: &str) -> Option<HashMap<String, String>> {
     };
     let mut out: HashMap<String, String> = HashMap::new();
     let mut keep = |name: &str, digest: String| {
-        // As the engine names an asset.
-        let name: String = name.chars().map(|c| if c.is_whitespace() || "\"',/.:|&!~@#(){}[]=;^%$`\\*?<>+".contains(c) { '_' } else { c }).collect();
+        let name = asset_name(name);
         // Two of one name: which of them the asset is cannot be told, so it takes both.
         out.entry(name).and_modify(|had| had.push_str(&digest)).or_insert(digest);
     };
@@ -427,7 +434,7 @@ impl Found {
         let (left, waiting): (Vec<_>, Vec<_>) = self.newer.iter().partition(|one| self.brought.contains(&one.file));
         let mut said = Vec::new();
         if !waiting.is_empty() { said.push(format!("changed after they were imported, so the game shows the old ones: {}", list(root, waiting))); }
-        if !left.is_empty() { said.push(format!("their file was imported again without them, so the game shows the old ones: {}. {NAMED_AFTER}. Reimport each: {REIMPORT}", list(root, left))); }
+        if !left.is_empty() { said.push(format!("their file was imported again without them, so the game shows the old ones: {}. {NAMED_AFTER}. {REIMPORT}", list(root, left))); }
         (!said.is_empty()).then(|| said.join("; "))
     }
 
@@ -576,7 +583,7 @@ impl Before {
         if !left.is_empty() {
             // Every one by name, as each is reimported by it.
             let more = if left.len() > 40 { format!(" and {} more", left.len() - 40) } else { String::new() };
-            said.insert(0, format!("NOT renewed, though the file they come from was imported and has changed: {}{more}. {NAMED_AFTER}. Reimport each: {REIMPORT}", left[..left.len().min(40)].join(", ")));
+            said.insert(0, format!("NOT renewed, though the file they come from was imported and has changed: {}{more}. {NAMED_AFTER}. {REIMPORT}", left[..left.len().min(40)].join(", ")));
         }
         said
     }
@@ -727,7 +734,8 @@ mod tests {
     #[test]
     fn a_character_imported_again_without_its_clips_is_told_and_what_did_not_change_is_not() {
         let game = Game::new();
-        const ALL: [&str; 5] = ["SK_Man", "SK_ManTake", "SK_ManOut", "T_Man_BC", "M_Man"];
+        // The clip Out twice: as the engine names it, and as `ue_model` does.
+        const ALL: [&str; 6] = ["SK_Man", "SK_ManTake", "SK_ManOut", "A_Man_Out", "T_Man_BC", "M_Man"];
         let import = |file: &[u8], at: u64, names: &[&str]| for name in names { game.put(&format!("Content/Man/{name}.uasset"), &asset(&[("../../Saved/Art/SK_Man.glb", at as i64, &digest(file))], false), at); };
         let draw = |file: &[u8], at: u64| game.put("Saved/Art/SK_Man.glb", file, at);
         let old = |found: &Found| names(&found.newer).iter().map(|name| name.rsplit('/').next().unwrap().to_string()).collect::<Vec<_>>();
@@ -744,14 +752,14 @@ mod tests {
         let again = before(game.root()).unwrap();
         import(&second, 200, &["SK_Man"]);
         let said = again.after(game.root(), None);
-        assert!(said.len() == 1 && said[0].starts_with("NOT renewed") && said[0].contains(": /Game/Man/SK_ManTake. Unreal") && said[0].contains("reimport_asset("), "{said:?}");
+        assert!(said.len() == 1 && said[0].starts_with("NOT renewed") && said[0].contains(": /Game/Man/SK_ManTake. Unreal") && said[0].contains("ue_model {art"), "{said:?}");
         let found = check(game.root(), None);
         assert_eq!(old(&found), ["SK_ManTake"]);
         assert!(found.note(game.root()).unwrap().starts_with("their file was imported again without them"), "{:?}", found.note(game.root()));
         // Reimported by itself, it is listed no more; nor is anything else.
         import(&second, 200, &["SK_ManTake"]);
         let found = check(game.root(), None);
-        assert_eq!((found.note(game.root()), found.same.len()), (None, 3));
+        assert_eq!((found.note(game.root()), found.same.len()), (None, 4));
 
         // The picture and the material change: they are old, by the version they were made from long ago.
         let third = body(1.5, 2.0, b"another picture", 0.9);
