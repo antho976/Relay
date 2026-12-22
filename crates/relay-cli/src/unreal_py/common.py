@@ -1,11 +1,13 @@
 # Shared helpers for Relay's `unreal` MCP tools. The Rust side prepends `ARGS_JSON = "..."`.
-import json, math
+import json, math, sys
 import unreal
 
 ARGS = json.loads(ARGS_JSON)
 
 
 def emit(value):
+    # What was printed without a line break would stand before it, on its line.
+    sys.stdout.flush()
     print("RELAY_JSON:" + json.dumps(value))
 
 
