@@ -76,7 +76,10 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
   is `relay` in a shell.
 - **Relay's tools are not asked about.** A chat asks the person before a call its settings do
   not allow; `mcp__relay` is allowed in the launch's settings, since the engine decides each of
-  those calls as it always did.
+  those calls as it always did, and so is each server of an enabled plugin that says
+  `"asks": false` (`plugins::unasked_servers`): Relay's own Art, Blender and Unreal servers, whose
+  tools (building a recipe, launching and quitting the editor, `ue_python`, `ue_api`, a build, a
+  film) are the work the person turned the plugin on for.
 - **Its commands run in Claude Code's sandbox** unless the project switches it off
   (`project.update {sandbox}`, the window's project page, never the phone; from an agent's next
   start, for any Claude agent of the project, chat or terminal). There a command writes only in
@@ -92,8 +95,10 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
   engine's store folder but what agents are handed there (asks, design assets and renders,
   attachments, videos, `bin/`), nor the person's logins, keys and browser profiles
   (`hooks::SECRETS`: `~/.ssh`, `~/.gnupg`, keyrings, `~/.config/gh`, Claude's credentials…). It reaches the hosts builds download from
-  (`SANDBOX_HOSTS`), none a build could publish or push to, and any other host is a card ("Allow
-  network connection to …?", tool `SandboxNetworkAccess`). Once the guardrail has passed it, it
+  and developers read (`SANDBOX_HOSTS`: the package registries, GitHub and its downloads,
+  Anthropic's API and Claude Code's downloads, Hugging Face), never a telemetry host; a sandboxed
+  command holds none of the person's logins, so it cannot publish there as them. Any other host is
+  a card ("Allow network connection to …?", tool `SandboxNetworkAccess`). Once the guardrail has passed it, it
   runs without asking. Relay's CLI talks to the engine's socket, which the sandbox closes (its
   seccomp filter refuses every Unix socket), so `relay`'s commands (`q`, `cmd`, `ops`, `turn`,
   `submit`…), `git commit` (Relay's pre-commit hook asks the engine), and git and `gh` reaching a
@@ -123,9 +128,8 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
   `project.update {asks}` for one; the window's Settings, New chats, and the project page; the
   phone may only tighten it): `risky`, the default, "Ask only before risky changes", or `most`,
   "Ask before most commands", which keeps the rules below this one as they were. With `risky`,
-  in a checkout of the agent's own (a linked worktree; the project's own folder, where the
-  person works, keeps `most`'s rules), Relay's hook judges each call (`risky::risk`), in the
-  sandbox or out of it. What is the agent's own runs, and neither Claude Code's prompt nor its
+  in a checkout of the agent's own (a linked worktree) and in the project's own folder (below),
+  Relay's hook judges each call (`risky::risk`), in the sandbox or out of it. What is the agent's own runs, and neither Claude Code's prompt nor its
   sandbox's asks again. What is risky is refused at once with its reason (`guardrail.risky`; the
   hook sends its word in `guardrail.gate {risky}`), so the agent goes on another way rather than
   wait for someone who may be asleep. It can ask for exactly that line (`guardrail.request`, kind
@@ -135,8 +139,12 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
     -delete`, `rm -rf` of what is in it), running any program or script there, the agent's own
     and inline code included, its temporary folders and the folders above, git on its checkout
     and branch (add, commit, reset, rebase, stash, checkout, fetch, pull, a push of its own
-    branch, forced or not), reading anywhere but secrets, downloads, Relay's CLI, `ps` and
-    `pgrep`, and Claude Code's own edits of files in the checkout and those folders;
+    branch, forced or not), reading anywhere but secrets (git reading another checkout or
+    repository too: `git -C ../main log`), downloads, Relay's CLI however it is named (`relay`,
+    `$RELAY_BIN`, the launch's CLI by its path, a build of it at `target/debug/relay`), the
+    command a `relay turn` runs judged as any command run outside the sandbox (a virtual
+    environment's Python, `~/tools/kimodo/venv/bin/python`, is Python), `ps` and `pgrep`, and
+    Claude Code's own edits of files in the checkout and those folders;
   - stopped, with why: root (`sudo`, `su`, `pkexec`, `doas`), disks, `systemctl` that changes a
     unit, `crontab`, shutting down, kernel modules, the firewall, system packages; writing or
     deleting the person's files (outside the checkout and those folders: other checkouts, the
@@ -149,6 +157,28 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
     stopping processes it may not have started; and out of the sandbox, what cannot be told (a
     path from a command's output or a variable it does not know, a program of the person's, a
     path of theirs handed to a program whose effect is unknown, inline code naming home).
+  - in the project's own folder (a chat with no checkout of its own: `RELAY_WORKTREE` is a
+    repository's own folder, never home), the folder is judged as the checkout, but the person
+    works there too, so what is in it is the agent's to write over or delete only where nothing
+    of theirs is lost (`risky::unsaved`): a file that is not there yet, one git tracks and that
+    is as its commit has it (git brings it back), or one the agent wrote there itself in this
+    chat and nobody has written since. Relay's hook notes those: before a call it judged
+    harmless, the files it writes over by name (a Write or an Edit, `>`, `cp`, `sed -i`, an
+    output named to `ffmpeg`…; not what it appends to or only touches), and after the call how
+    each was left (inode, size and time, `risky::stamp`), in `made/<session>` beside the store,
+    which the sandbox neither reads nor writes. A file the person changes in their editor
+    afterwards is theirs again, and one the agent changed only after the person said yes is
+    never noted, so each change to it asks. Stopped besides, with why: writing over or deleting
+    a file git calls untracked, changed or ignored that is not the agent's (`Saved/`, a `.env`,
+    notes), unpacking an archive or copying a folder's contents over such files, a write or
+    delete whose path cannot be told (in the sandbox too, which lets it write the whole folder),
+    `git reset` that moves the branch or `--hard`, `git clean`, `git checkout`/`git restore` of
+    files, a forced `git switch` or `--orphan`, `git rm -f`, `git merge --abort`, and what rewrites the
+    person's branch (`git rebase`, `git commit --amend`, `git pull --rebase`, any forced push:
+    no branch there is the agent's). Claude Code's own edit of a file of the person's is put to
+    them by its prompt. The engine keeps its rules there (`risky::own_work` and the loosened
+    destructive-write and cap rules are for a checkout of the agent's own only), and the line
+    alone is judged: a script the agent runs writes what it writes, as anywhere.
   A line is read as the shell reads it: links are followed, `..` and `~` and the variables it
   knows are expanded, a glob stands for what it may match, a `cd` moves the line (in a plain
   chain in order, otherwise everywhere it could), and a call that asks to leave the sandbox

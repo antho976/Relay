@@ -38,6 +38,18 @@
 //! variable, a program or script outside the checkout is run, a path of the person's is handed
 //! to a program whose effect is unknown, or inline code names one.
 //!
+//! A chat that works in the project's own folder, with no checkout of its own, is judged the same
+//! way, with that folder as its checkout ([`Reach::made`]), save that the person works there too:
+//! what is in it is the agent's to overwrite or delete only where git has it as committed (a file
+//! git tracks and that is as its commit has it, which `git checkout` brings back) or where the
+//! agent wrote it itself in this chat, as it left it ([`unsaved`]). A new file is the agent's. What
+//! else asks: overwriting or deleting a file of the person's that is untracked, changed and not
+//! committed, or ignored by git (`Saved/`, a `.env`), a write or delete whose path cannot be known,
+//! in the sandbox too, and git that throws away work or rewrites history there: `git reset` that
+//! moves the branch or touches the files, `git clean`, `git checkout`/`git restore` of files,
+//! a forced `git switch`, `git rebase`, `git commit --amend`, `git pull --rebase`,
+//! `git merge --abort`, `git switch --orphan`, and any forced push.
+//!
 //! This judges the line, not what a program does with it: a script or a build the agent runs
 //! does what it does, which in the sandbox is all it can reach. The guardrail's refusals stand
 //! either way (denied commands, protected paths, a person's own rules).
@@ -60,6 +72,71 @@ pub struct Reach<'a> {
     pub sandboxed: bool,
     /// The variables a line may use as known: `HOME`, `TMPDIR`, `RELAY_BIN`…
     pub vars: &'a [(&'a str, String)],
+    /// `Some` when the checkout is the project's own folder, where the person works too
+    /// ([`project_folder`]): the files the agent wrote there in this chat, each as it left it
+    /// ([`stamp`], [`unsaved`]). `None` for a checkout of the agent's own.
+    pub made: Option<&'a [(PathBuf, u64)]>,
+}
+
+/// Whether `dir` is a repository's own folder (its `.git` a folder): a project's, where the
+/// person works too, judged with [`Reach::made`]. Never `/` nor the home folder `home`.
+pub fn project_folder(dir: &Path, home: Option<&Path>) -> bool {
+    dir.is_absolute() && dir.parent().is_some() && home.is_none_or(|home| resolve(home) != resolve(dir))
+        && std::fs::symlink_metadata(dir.join(".git")).is_ok_and(|meta| meta.is_dir())
+}
+
+/// A file as it is now, for [`Reach::made`]: its inode, size and last change. Written again by
+/// anyone, by the person in their editor too, it is another; never 0, which notes a file not
+/// written yet.
+pub fn stamp(meta: &std::fs::Metadata) -> u64 {
+    use std::hash::{Hash, Hasher};
+    use std::os::unix::fs::MetadataExt;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (meta.ino(), meta.size(), meta.mtime(), meta.mtime_nsec()).hash(&mut hasher);
+    hasher.finish().max(1)
+}
+
+/// How long git may take to say what a path holds: past it, the path is the person's.
+const STATUS_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// What under `path`, in the project's own folder `root`, holds work of the person's that neither
+/// git nor the agent has: the first file git calls untracked, changed or ignored that is not one
+/// of `made` as the agent left it ([`stamp`]). `None` when everything there is committed as
+/// it is, is the agent's, or nothing is there; `path` itself when git cannot tell. A glob in the
+/// last part stands for all of the folder above.
+pub fn unsaved(root: &Path, path: &Path, made: &[(PathBuf, u64)]) -> Option<PathBuf> {
+    let root = resolve(root);
+    let globbed = path.file_name().is_some_and(|name| name.to_string_lossy().contains(['*', '?', '[']));
+    let path = if globbed { path.parent().unwrap_or(path) } else { path };
+    if std::fs::symlink_metadata(path).is_err() {
+        return None;
+    }
+    let Ok(relative) = path.strip_prefix(&root) else { return Some(path.to_path_buf()) };
+    let relative = if relative.as_os_str().is_empty() { Path::new(".") } else { relative };
+    // Every file, in ignored folders too, so the agent's own there are told from the person's.
+    let mut git = std::process::Command::new("git");
+    git.args(["--no-optional-locks", "--literal-pathspecs", "-C"]).arg(&root)
+        .args(["status", "--porcelain=v1", "-z", "--ignored=traditional", "--untracked-files=all", "--"]).arg(relative);
+    let out = match crate::proc::output_with_timeout(&mut git, STATUS_WAIT) {
+        Ok(Some(out)) if out.status.success() => out.stdout,
+        _ => return Some(path.to_path_buf()),
+    };
+    let text = String::from_utf8_lossy(&out);
+    let mut entries = text.split('\0');
+    while let Some(entry) = entries.next() {
+        let (Some(status), Some(name)) = (entry.get(..2), entry.get(3..)) else { continue };
+        // A rename or a copy names where it came from next.
+        if status.contains(['R', 'C']) {
+            entries.next();
+        }
+        let file = root.join(name);
+        // Gone already: nothing there to lose.
+        let Ok(meta) = std::fs::symlink_metadata(&file) else { continue };
+        if !made.iter().any(|(made, stamp)| *made == file && *stamp == self::stamp(&meta)) {
+            return Some(file);
+        }
+    }
+    None
 }
 
 /// The longest line judged: a longer one is left to the sandbox, or refused out of it.
@@ -116,7 +193,7 @@ const READERS: &[&str] = &[
     "xdpyinfo", "wmctrl", "xprop", "sensors", "watch", "time", "history", "alias", "hash", "jobs", "disown", "trap", "shopt",
     "set", "unset", "export", "declare", "local", "readonly", "typeset", "let", "read", "shift", "return", "exit", "break", "continue",
     "eval", "exec", "command", "builtin", "nohup", "setsid", "nice", "ionice", "stdbuf", "env", "timeout", "taskset", "chrt",
-    "sort", "uniq", "awk", "gawk", "mawk", "sed",
+    "sort", "uniq", "awk", "gawk", "mawk", "sed", "cd", "pushd", "popd",
 ];
 
 /// Interpreters whose inline code (`-c`, `-e`, a script on standard input) runs as written.
@@ -139,13 +216,28 @@ const GH_OK: &[(&str, &[&str])] = &[
 /// Whether `line`, run from `cwd`, could harm the PC or files the agent did not make: why, in a
 /// few words for the person, or `None` when it can run without asking.
 pub fn risk(line: &str, cwd: &Path, reach: &Reach<'_>) -> Option<String> {
+    risk_writing(line, cwd, reach).0
+}
+
+/// [`risk`], and the files in the checkout the line writes over by name (`>`, `cp`, `sed -i`,
+/// an output named to a program; never what it appends to or only touches), as they lead: all of
+/// them when it can run without asking.
+pub fn risk_writing(line: &str, cwd: &Path, reach: &Reach<'_>) -> (Option<String>, Vec<PathBuf>) {
+    let mut judge = Judge::new(cwd, reach, line);
+    let why = judged(&mut judge, line, reach);
+    (why, judge.written)
+}
+
+/// [`risk`], with `judge`.
+fn judged(judge: &mut Judge<'_>, line: &str, reach: &Reach<'_>) -> Option<String> {
     if line.len() > LONGEST {
         return (!reach.sandboxed).then(|| "The command is too long to check outside the sandbox.".into());
     }
-    let mut judge = Judge::new(cwd, reach, line);
     // zsh's glob qualifiers and functions (`*(e:…:)`, `f() {…}`) run code the reader does not
     // see as a command of its own; the sandbox still holds them.
-    if !reach.sandboxed && glued_paren(line) {
+    // What is only data (a here-document's body, `def f(x):` fed to python) is not shell; zsh
+    // fed a script on standard input reads its body as shell all the same.
+    if !reach.sandboxed && (glued_paren(&crate::guardrail::strip_data(line).0) || line.contains("zsh") && glued_paren(line)) {
         return Some("It holds shell Relay cannot read (a function or a glob qualifier).".into());
     }
     let mut commands = crate::guardrail::shell_commands(line);
@@ -165,12 +257,16 @@ pub fn risk(line: &str, cwd: &Path, reach: &Reach<'_>) -> Option<String> {
             judge.learn(command);
         }
     }
-    // Out of the sandbox, what a command's output names cannot be told: the reader drops it from
-    // the command, so each command is judged as if handed it.
-    let substituted = !reach.sandboxed && substitutes(line);
+    // Out of the sandbox, or in the project's own folder, which the sandbox lets it write, what a
+    // command's output names cannot be told: the reader drops it from the command, so each
+    // command is judged as if handed it.
+    let substituted = (!reach.sandboxed || reach.made.is_some()) && substitutes(line);
     for command in &commands {
         let mut command = command.clone();
-        if substituted {
+        // Never as the program of what has none (`x=$(date)`, `done`).
+        let texts: Vec<&str> = command.iter().map(|word| word.text.as_str()).collect();
+        let runs = strip_keywords(&texts).iter().any(|word| !is_assignment(word));
+        if substituted && runs {
             command.push(Word { text: "$(output)".into(), quoted: false });
         }
         if let Some(why) = judge.command(&command, reach.sandboxed) {
@@ -249,16 +345,18 @@ pub fn own_branch(checkout: &Path) -> Option<String> {
 
 /// Whether Claude Code's own edit of `file` (Edit, Write, NotebookEdit) is the agent's to make:
 /// it lands in its checkout, past any link, outside what sets up its tools, or in one of the
-/// folders it may write.
-pub fn edit_is_own(file: &Path, checkout: &Path, writable: &[PathBuf]) -> bool {
+/// folders it may write. In the project's own folder (`made`, [`Reach::made`]), only a file that
+/// holds no work of the person's ([`unsaved`]).
+pub fn edit_is_own(file: &Path, checkout: &Path, writable: &[PathBuf], made: Option<&[(PathBuf, u64)]>) -> bool {
     if !file.is_absolute() {
         return false;
     }
     let real = resolve(file);
     let common = common_dir(checkout);
+    let root = checkout;
     let checkout = resolve(checkout);
     match real.strip_prefix(&checkout) {
-        Ok(rest) => !rest.as_os_str().is_empty() && !guarded(rest),
+        Ok(rest) => !rest.as_os_str().is_empty() && !guarded(rest) && made.is_none_or(|made| unsaved(root, &real, made).is_none()),
         // What git keeps of the repository is git's to write.
         Err(_) => writable.iter().any(|dir| real.starts_with(resolve(dir))) && !secret(&real, None, &checkout)
             && !common.is_some_and(|common| real.starts_with(common)) && !runs_later(&real),
@@ -388,13 +486,23 @@ struct Judge<'a> {
     in_order: bool,
     budget: usize,
     line: &'a str,
+    /// What [`unsaved`] said of each path, in the project's own folder.
+    kept: HashMap<PathBuf, Option<PathBuf>>,
+    /// What it writes over in the checkout ([`risk_writing`]).
+    written: Vec<PathBuf>,
+    /// How many times, and for how long, git was asked what a path holds ([`Judge::kept`]).
+    looks: (usize, std::time::Duration),
 }
+
+/// The most looks of [`Judge::kept`] one line may cost, and the time they may take together.
+const LOOKS: usize = 8;
+const LOOKING: std::time::Duration = std::time::Duration::from_secs(4);
 
 impl<'a> Judge<'a> {
     fn new(cwd: &Path, reach: &'a Reach<'a>, line: &'a str) -> Self {
         let checkout = resolve(reach.checkout);
         let writable = reach.writable.iter().filter(|dir| dir.is_absolute()).map(|dir| resolve(dir)).collect();
-        Judge { reach, checkout, git: common_dir(reach.checkout), writable, cwds: vec![Some(lexical(cwd))], vars: HashMap::new(), inline: false, in_order: false, budget: BUDGET, line }
+        Judge { reach, checkout, git: common_dir(reach.checkout), writable, cwds: vec![Some(lexical(cwd))], vars: HashMap::new(), inline: false, in_order: false, budget: BUDGET, line, kept: HashMap::new(), written: Vec::new(), looks: Default::default() }
     }
 
     fn spend(&mut self, cost: usize) -> bool {
@@ -626,14 +734,51 @@ impl<'a> Judge<'a> {
         Spot::Persons
     }
 
+    /// In the project's own folder, what under `path` holds work of the person's ([`unsaved`]),
+    /// shown; `None` in a checkout of the agent's own.
+    fn kept(&mut self, path: &Path, follow: bool) -> Option<String> {
+        let made = self.reach.made?;
+        let real = match (follow, path.parent(), path.file_name()) {
+            (false, Some(parent), Some(name)) => resolve(parent).join(name),
+            _ => resolve(path),
+        };
+        if !self.kept.contains_key(&real) {
+            // Each look is a git process, and the hook must answer long before Claude Code gives up
+            // on it: past a few, what is not looked at is the person's.
+            let found = if self.looks.0 < LOOKS && self.looks.1 < LOOKING {
+                let start = std::time::Instant::now();
+                let found = unsaved(self.reach.checkout, &real, made);
+                self.looks = (self.looks.0 + 1, self.looks.1 + start.elapsed());
+                found
+            } else {
+                Some(real.clone())
+            };
+            self.kept.insert(real.clone(), found);
+        }
+        self.kept[&real].as_ref().map(|found| shown(found, self.reach.home))
+    }
+
     /// Whether `word`, which a command writes, may be written: why not, if not.
     fn write(&mut self, word: &str, sandboxed: bool) -> Option<String> {
+        self.put(word, sandboxed, true)
+    }
+
+    /// [`Self::write`]; `replaces` when what was there goes (`>`, `cp`, `sed -i`), not when only
+    /// its times or mode change (`touch`, `chmod`, `mkdir`).
+    fn put(&mut self, word: &str, sandboxed: bool, replaces: bool) -> Option<String> {
         for path in self.paths(word) {
             let Some(path) = path else {
-                if sandboxed { continue }
-                return Some(format!("It writes to {word}, which Relay cannot tell where it is, outside the sandbox."));
+                // In the project's own folder the sandbox lets it write over the person's files.
+                if sandboxed && self.reach.made.is_none() { continue }
+                return Some(format!("It writes to {word}, which Relay cannot tell where it is{}.", if sandboxed { "" } else { ", outside the sandbox" }));
             };
             match self.spot(&path, true) {
+                Spot::Own if replaces => {
+                    if let Some(kept) = self.kept(&path, true) {
+                        return Some(format!("It writes over {kept}, which holds work of yours git does not have."));
+                    }
+                    self.written.push(resolve(&path));
+                }
                 Spot::Own | Spot::Root | Spot::Writable | Spot::WritableRoot | Spot::Nowhere => {}
                 Spot::Guarded => return Some(format!("It changes {}, which sets up git or tools that run outside the sandbox.", shown(&path, self.reach.home))),
                 Spot::Device => return Some(format!("It writes to {}, a device or the kernel's.", path.display())),
@@ -641,6 +786,22 @@ impl<'a> Judge<'a> {
                 // The sandbox refuses it.
                 Spot::Above | Spot::Persons if sandboxed => {}
                 Spot::Above | Spot::Persons => return Some(format!("It writes {}, outside its checkout.", shown(&path, self.reach.home))),
+            }
+        }
+        None
+    }
+
+    /// Whether an archive may be unpacked into the folder `dir`: what it holds may land over any
+    /// file there, so in the project's own folder one that holds work of the person's asks.
+    fn unpacks(&mut self, dir: &str, sandboxed: bool) -> Option<String> {
+        if let Some(why) = self.write(&format!("{}/x", dir.trim_end_matches('/')), sandboxed) {
+            return Some(why);
+        }
+        for path in self.paths(dir).into_iter().flatten() {
+            if matches!(self.spot(&path, true), Spot::Own | Spot::Root) {
+                if let Some(kept) = self.kept(&path, true) {
+                    return Some(format!("It unpacks an archive over {kept}, which holds work of yours git does not have."));
+                }
             }
         }
         None
@@ -654,11 +815,17 @@ impl<'a> Judge<'a> {
         let follow = word.ends_with('/') || word.ends_with("/.");
         for path in self.paths(word) {
             let Some(path) = path else {
-                if sandboxed { continue }
-                return Some(format!("It deletes or moves {word}, which Relay cannot tell where it is, outside the sandbox."));
+                if sandboxed && self.reach.made.is_none() { continue }
+                return Some(format!("It deletes or moves {word}, which Relay cannot tell where it is{}.", if sandboxed { "" } else { ", outside the sandbox" }));
             };
             let shown = shown(&path, self.reach.home);
-            match self.spot(&path, follow) {
+            let spot = self.spot(&path, follow);
+            if matches!(spot, Spot::Own) || spot == Spot::Root && contents {
+                if let Some(kept) = self.kept(&path, follow) {
+                    return Some(format!("It deletes {kept}, which holds work of yours git does not have."));
+                }
+            }
+            match spot {
                 Spot::Own | Spot::Writable | Spot::Nowhere => {}
                 Spot::Root | Spot::WritableRoot if contents => {}
                 Spot::Root => return Some("It deletes its whole checkout.".into()),
@@ -731,7 +898,9 @@ impl<'a> Judge<'a> {
                 Some(kind) => {
                     let target = if stuck.is_empty() { at += 1; words.get(at - 1).map(|word| word.text.as_str()) } else { Some(stuck) };
                     let Some(target) = target else { continue };
-                    let why = if kind == Redirect::Write { self.write(target, sandboxed) } else { self.reads_secret(target) };
+                    // `>>` keeps what was there.
+                    let appends = word.text.trim_start_matches(|c: char| c.is_ascii_digit()).starts_with(">>");
+                    let why = if kind == Redirect::Write { self.put(target, sandboxed, !appends) } else { self.reads_secret(target) };
                     if why.is_some() {
                         return why;
                     }
@@ -771,6 +940,26 @@ impl<'a> Judge<'a> {
         None
     }
 
+    /// Whether `program`, named by its path, is Relay's CLI wherever the line may be: the one the
+    /// launch names (`RELAY_BIN`), at that path or another leading to the same file, or a build
+    /// of it (`target/debug/relay`, `target/release/relay`).
+    fn relay_at(&mut self, program: &str) -> bool {
+        if self.reach.vars.iter().any(|(name, value)| *name == "RELAY_BIN" && value == program) {
+            return true;
+        }
+        let paths = self.paths(program);
+        !paths.is_empty() && paths.iter().all(|path| path.as_ref().is_some_and(|path| self.is_relay(path)))
+    }
+
+    /// [`Self::relay_at`] of one path.
+    fn is_relay(&self, path: &Path) -> bool {
+        let real = resolve(path);
+        let build = real.file_name().is_some_and(|name| name == "relay") && real.is_file()
+            && real.parent().is_some_and(|dir| (dir.ends_with("debug") || dir.ends_with("release")) && dir.parent().is_some_and(|target| target.ends_with("target")));
+        let bin = self.reach.vars.iter().find(|(name, _)| *name == "RELAY_BIN").map(|(_, value)| Path::new(value.as_str())).filter(|bin| bin.is_absolute());
+        build || bin.is_some_and(|bin| real == resolve(bin))
+    }
+
     /// A command from its program on: `args[0]` runs, given the rest.
     fn program(&mut self, args: &[&str], sandboxed: bool) -> Option<String> {
         let first = args[0];
@@ -792,13 +981,16 @@ impl<'a> Judge<'a> {
         let name = name.as_str();
         // A program by its path: one of the checkout's or a folder it may write runs as the agent's
         // own; one of the person's (an engine's build tool, a script in home) outside the sandbox
-        // asks. Relay's own CLI at its path is Relay's.
+        // asks. Relay's own CLI at its path is Relay's, and a virtual environment's Python is Python.
         let relay = self.reach.vars.iter().any(|(name, value)| *name == "RELAY_BIN" && *value == expanded);
         if expanded.contains('/') && !sandboxed && !relay {
             for path in self.paths(&expanded).into_iter().flatten() {
+                if self.is_relay(&path) {
+                    continue;
+                }
                 let real = resolve(&path);
                 let system = SYSTEM_READ.iter().any(|system| real.starts_with(system));
-                if !system && !matches!(self.spot(&path, true), Spot::Own | Spot::Writable) {
+                if !system && !venv_python(&path) && !matches!(self.spot(&path, true), Spot::Own | Spot::Writable) {
                     return Some(format!("It runs {}, which is not the agent's, outside the sandbox.", shown(&path, self.reach.home)));
                 }
             }
@@ -860,7 +1052,7 @@ impl<'a> Judge<'a> {
                 // chmod's mode and chown's owner come first.
                 let skip = usize::from(matches!(name, "chmod" | "chown" | "chgrp" | "chattr") && !rest.iter().any(|arg| arg.starts_with("--reference")));
                 for operand in operands.iter().skip(skip) {
-                    if let Some(why) = self.write(operand, sandboxed) {
+                    if let Some(why) = self.put(operand, sandboxed, matches!(name, "tee" | "truncate") && !rest.contains(&"-a") && !rest.contains(&"--append")) {
                         return Some(why);
                     }
                 }
@@ -985,7 +1177,7 @@ impl<'a> Judge<'a> {
                 let dir = rest.iter().position(|arg| *arg == "-C" || *arg == "--directory").and_then(|at| rest.get(at + 1).copied())
                     .or_else(|| rest.iter().find_map(|arg| arg.strip_prefix("--directory=")));
                 if extract {
-                    return self.write(dir.unwrap_or("."), sandboxed).or_else(|| self.write(&format!("{}/x", dir.unwrap_or(".")), sandboxed));
+                    return self.write(dir.unwrap_or("."), sandboxed).or_else(|| self.unpacks(dir.unwrap_or("."), sandboxed));
                 }
                 let create = rest.iter().any(|arg| *arg == "--create" || *arg == "-c") || (cluster && first.trim_start_matches('-').contains('c'));
                 if create {
@@ -1001,7 +1193,7 @@ impl<'a> Judge<'a> {
                 let dir = rest.iter().position(|arg| *arg == "-d").and_then(|at| rest.get(at + 1).copied())
                     .or_else(|| rest.iter().find_map(|arg| arg.strip_prefix("-o")).filter(|dir| !dir.is_empty()));
                 let reads = rest.iter().any(|arg| matches!(*arg, "-l" | "-v" | "-Z" | "l" | "t" | "-t"));
-                if reads { None } else { self.write(&format!("{}/x", dir.unwrap_or(".")), sandboxed) }
+                if reads { None } else { self.unpacks(dir.unwrap_or("."), sandboxed) }
             }
             "ffmpeg" => {
                 // What follows `-i` is read; any other word that is no option's value is written.
@@ -1100,9 +1292,31 @@ impl<'a> Judge<'a> {
             if let Some(why) = self.write(&landing, sandboxed) {
                 return Some(why);
             }
+            // In the project's own folder, what lands over a file of the person's there.
+            if self.reach.made.is_some() && landing != dest {
+                for source in &sources {
+                    // `dir/.` and `dir/` stand for what is in it.
+                    let whole = source.ends_with('/') || source.ends_with("/.") || *source == ".";
+                    let name = Path::new(source).file_name().filter(|_| !whole).map(|name| name.to_string_lossy().into_owned());
+                    let over = name.map_or_else(|| format!("{}/*", dest.trim_end_matches('/')), |name| format!("{}/{name}", dest.trim_end_matches('/')));
+                    if let Some(why) = self.write(&over, sandboxed) {
+                        return Some(why);
+                    }
+                }
+            }
             if name == "rsync" && rest.iter().any(|arg| arg.starts_with("--delete")) {
                 if let Some(why) = self.delete(&format!("{}/x", dest.trim_end_matches('/')), sandboxed, true) {
                     return Some(why);
+                }
+                // What it deletes there is anything the source does not hold.
+                if self.reach.made.is_some() {
+                    for path in self.paths(dest).into_iter().flatten() {
+                        if matches!(self.spot(&path, true), Spot::Own | Spot::Root) {
+                            if let Some(kept) = self.kept(&path, true) {
+                                return Some(format!("It deletes what is in {kept}, which holds work of yours git does not have."));
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1165,14 +1379,14 @@ impl<'a> Judge<'a> {
     /// git, from its first argument on.
     fn git(&mut self, rest: &[&str], sandboxed: bool) -> Option<String> {
         let mut at = 0;
+        // Where `-C` and the like point it: judged once what it does there is known.
+        let mut places = Vec::new();
         while at < rest.len() && rest[at].starts_with('-') {
             let option = rest[at];
             let value = |at: usize| rest.get(at + 1).copied().unwrap_or_default();
             match option {
                 "-C" | "--git-dir" | "--work-tree" => {
-                    if let Some(why) = self.git_place(value(at)) {
-                        return Some(why);
-                    }
+                    places.push(value(at));
                     at += 2;
                 }
                 "-c" => {
@@ -1184,11 +1398,7 @@ impl<'a> Judge<'a> {
                 }
                 "--namespace" | "--exec-path" | "--super-prefix" | "--config-env" => at += 2,
                 _ => {
-                    if let Some(place) = option.strip_prefix("--git-dir=").or_else(|| option.strip_prefix("--work-tree=")) {
-                        if let Some(why) = self.git_place(place) {
-                            return Some(why);
-                        }
-                    }
+                    places.extend(option.strip_prefix("--git-dir=").or_else(|| option.strip_prefix("--work-tree=")));
                     at += 1;
                 }
             }
@@ -1201,6 +1411,14 @@ impl<'a> Judge<'a> {
         // git works on the repository of the folder it runs in.
         let reads = matches!(sub, "status" | "log" | "diff" | "show" | "ls-files" | "ls-tree" | "rev-parse" | "blame" | "grep" | "describe"
             | "shortlog" | "cat-file" | "for-each-ref" | "rev-list" | "name-rev" | "merge-base" | "show-ref" | "help" | "version" | "check-ignore" | "count-objects");
+        // Reading another checkout or repository is reading.
+        if !reads {
+            for place in places {
+                if let Some(why) = self.git_place(place) {
+                    return Some(why);
+                }
+            }
+        }
         // git runs outside the sandbox (`hooks`), so where it runs matters in it too.
         if !reads && !placed {
             for cwd in self.cwds.clone() {
@@ -1250,6 +1468,11 @@ impl<'a> Judge<'a> {
                 if let Some(why) = self.command(&command, sandboxed) {
                     return Some(why);
                 }
+            }
+        }
+        if self.reach.made.is_some() {
+            if let Some(why) = self.git_in_folder(sub, args) {
+                return Some(why);
             }
         }
         match sub {
@@ -1360,6 +1583,50 @@ impl<'a> Judge<'a> {
         }
     }
 
+    /// git `sub` in the project's own folder, which is the person's checkout: what throws away
+    /// work git does not have, or rewrites the history of their branch.
+    fn git_in_folder(&mut self, sub: &str, args: &[&str]) -> Option<String> {
+        let has = |flags: &[&str]| args.iter().any(|arg| flags.iter().any(|flag| arg == flag || (flag.starts_with("--") && arg.starts_with(&format!("{flag}=")))));
+        // A short option in a cluster (`-fd`, `-nx`).
+        let short = |letter: char| args.iter().any(|arg| arg.starts_with('-') && !arg.starts_with("--") && arg.contains(letter));
+        let before: Vec<&str> = args.iter().copied().take_while(|arg| *arg != "--").filter(|arg| !arg.starts_with('-')).collect();
+        let files = args.iter().position(|arg| *arg == "--").is_some_and(|at| at + 1 < args.len());
+        let lost = |what: &str| Some(format!("It throws away {what} in your project folder, which git does not have."));
+        match sub {
+            "reset" if has(&["--hard", "--merge", "--keep"]) => lost("changes (git reset --hard)"),
+            // `git reset` and `git reset [HEAD] [--] <files>` only take files out of the index.
+            "reset" => {
+                let target = before.first().copied().filter(|target| *target != "HEAD" && !self.names_files(target));
+                target.map(|target| format!("It moves your branch to {target} (git reset), in your project folder."))
+            }
+            "clean" if !has(&["--dry-run"]) && !short('n') => lost("files git does not track (git clean)"),
+            "checkout" => {
+                let forced = has(&["-f", "--force", "-p", "--patch", "--ours", "--theirs", "-m", "--merge", "--conflict"]);
+                let operands = operands(args, &["-b", "-B", "--orphan", "--conflict", "--pathspec-from-file"]);
+                let named = operands.iter().any(|operand| self.names_files(operand));
+                (forced || files || named || has(&["--pathspec-from-file"])).then(|| lost("changes to files (git checkout of files)")).flatten()
+            }
+            "restore" if !(has(&["--staged", "-S"]) && !has(&["--worktree", "-W"])) => lost("changes to files (git restore)"),
+            "switch" if has(&["-f", "--force", "--discard-changes"]) => lost("changes (git switch --discard-changes)"),
+            // It takes every tracked file out of the folder.
+            "switch" if has(&["--orphan"]) => Some("It empties your project folder of its files onto a new branch (git switch --orphan).".into()),
+            "rm" | "mv" if has(&["-f", "--force"]) || short('f') => lost(&format!("changes (git {sub} -f)")),
+            "merge" | "cherry-pick" | "revert" | "am" if has(&["--abort"]) => lost(&format!("what changed since the {sub} began (git {sub} --abort)")),
+            "rebase" if !has(&["--continue", "--abort", "--skip", "--quit", "--edit-todo", "--show-current-patch"]) => {
+                Some("It rewrites the history of your branch (git rebase), in your project folder.".into())
+            }
+            "pull" if has(&["--rebase", "-r"]) => Some("It rewrites the history of your branch (git pull --rebase), in your project folder.".into()),
+            "commit" if has(&["--amend"]) => Some("It rewrites your last commit (git commit --amend), in your project folder.".into()),
+            _ => None,
+        }
+    }
+
+    /// Whether `word`, given to git, may name files here rather than a branch: a path that is
+    /// there, or one that cannot be known.
+    fn names_files(&mut self, word: &str) -> bool {
+        word == "." || self.paths(word).iter().any(|path| path.as_ref().is_none_or(|path| std::fs::symlink_metadata(path).is_ok()))
+    }
+
     /// Inline code run outside the sandbox: a path of the person's it names, or a way it reaches
     /// the home folder. The whole line is read, a here-document's body included.
     fn inline_code(&mut self, line: &str) -> Option<String> {
@@ -1378,7 +1645,8 @@ impl<'a> Judge<'a> {
             let end = i + chars[i..].iter().take_while(|c| !c.is_whitespace() && !"'\"),;]}`".contains(**c)).count();
             let token: String = chars[i..end].iter().collect();
             i = end.max(i + 1);
-            if token.starts_with("//") {
+            // Relay's CLI, which the line runs beside the code.
+            if token.starts_with("//") || self.relay_at(&token) {
                 continue;
             }
             for path in self.paths(&token).into_iter().flatten() {
@@ -1397,6 +1665,14 @@ impl<'a> Judge<'a> {
         }
         None
     }
+}
+
+/// Whether `path` is the Python of a virtual environment (`<venv>/bin/python3`, beside the
+/// `pyvenv.cfg` that makes it one): an interpreter as `python3` is, wherever it leads.
+fn venv_python(path: &Path) -> bool {
+    let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+    let python = name == "python" || name.strip_prefix("python3").is_some_and(|rest| rest.is_empty() || rest.starts_with('.') && rest[1..].chars().all(|c| c.is_ascii_digit()));
+    python && path.is_absolute() && path.parent().is_some_and(|bin| bin.ends_with("bin") && bin.parent().is_some_and(|venv| venv.join("pyvenv.cfg").is_file()))
 }
 
 /// A redirection a word makes: what it does, and its target when stuck to it (`>file`).
@@ -1642,7 +1918,7 @@ mod tests {
 
         fn asks_in(&self, line: &str, cwd: &Path, sandboxed: bool) -> Option<String> {
             let vars = [("HOME", self.home.display().to_string()), ("TMPDIR", self.writable[0].display().to_string()), ("RELAY_BIN", "/opt/relay/bin/relay".to_string())];
-            let reach = Reach { checkout: &self.checkout, writable: &self.writable, home: Some(&self.home), branch: Some("relay/calm-otter"), sandboxed, vars: &vars };
+            let reach = Reach { checkout: &self.checkout, writable: &self.writable, home: Some(&self.home), branch: Some("relay/calm-otter"), sandboxed, vars: &vars, made: None };
             risk(line, cwd, &reach)
         }
 
@@ -1706,6 +1982,10 @@ mod tests {
             "git fetch --depth 1 git@github.com:x/y.git main", "git fetch origin main:refs/remotes/origin/main", "git pull --rebase origin main",
             "git diff --output=build/x.patch HEAD~1", "git diff --output-indicator-new=+ HEAD~1", "git format-patch -o build HEAD~1", "git rebase -x 'cargo test' origin/main", "git rebase --onto origin/main relay/other", "git rebase --onto origin/main HEAD~2 relay/calm-otter",
             "git clone --depth 1 https://example.com/x.git build/x", "git worktree add -b relay/calm-otter-3 build/wt", "git grep -On x", "git symbolic-ref --short refs/remotes/origin/HEAD", "git bisect run cargo test",
+            // A command's output kept or looped over, code fed to an interpreter, reading elsewhere.
+            "s=$(date +%s); cargo build; echo \"took $(( $(date +%s) - s )) s\"", "for p in $(pgrep ffmpeg); do ps -o pid=,args= -p $p; done",
+            "python3 - <<'E'\ndef f(x): return x\nprint(f(1))\nE", "cd ~/Videos && ls -la; cd -", "git -C ../other log --oneline -3 && git -C ../main status --short",
+            "/opt/relay/bin/relay q machine.turns | python3 -c 'import json,sys; print(json.load(sys.stdin))'",
         ];
         let asked: Vec<String> = lines.iter().flat_map(|line| [true, false].map(|sandboxed| (line, sandboxed)))
             .filter_map(|(line, sandboxed)| place.asks(line, sandboxed).map(|why| format!("{line} (sandboxed: {sandboxed}): {why}"))).collect();
@@ -1796,6 +2076,7 @@ mod tests {
             "git diff --output=../other/x.patch", "git log --output ~/.bashrc", "git archive -o ~/x.tar HEAD", "git bundle create ~/x.bundle HEAD", "git format-patch -o ~/patches HEAD~1",
             "git clone --depth 1 https://example.com/x.git ~/x", "git clone -b main https://example.com/x.git ../x", "git worktree add -b relay/calm-otter-3 ~/wt",
             "git grep -O'tee ~/x' foo", "git rebase --exec='echo x > ~/notes.txt' origin/main",
+            "git -C ../other commit -am x", "cd ~/Videos && rm a.mp4", "~/Unreal/Engine/relay q x",
         ];
         let ran: Vec<&str> = lines.into_iter().filter(|line| place.asks(line, false).is_none()).collect();
         assert!(ran.is_empty(), "ran outside the sandbox without asking:\n{}", ran.join("\n"));
@@ -1852,7 +2133,7 @@ mod tests {
     #[test]
     fn an_edit_is_the_agents_in_its_checkout() {
         let place = Place::new();
-        let own = |file: PathBuf| edit_is_own(&file, &place.checkout, &place.writable);
+        let own = |file: PathBuf| edit_is_own(&file, &place.checkout, &place.writable, None);
         assert!(own(place.checkout.join("src/main.rs")) && own(place.checkout.join("new/dir/file.txt")));
         assert!(own(place.writable[0].join("notes.md")) && own(place.home.join(".config/Epic/x.ini")));
         assert!(!own(place.checkout.join("videos/a.txt")), "through a link out of the checkout");

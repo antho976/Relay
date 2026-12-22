@@ -1043,7 +1043,7 @@ pub fn write_roots(cfg: &GuardrailConfig, worktree: &Path) -> Vec<PathBuf> {
 /// which is where a write through one would create the file), `.` and `..` applied, and the
 /// parts that do not exist yet kept as written — `realpath -m`. A path whose links loop is
 /// returned as far as it got.
-pub(crate) fn resolve(path: &Path) -> PathBuf {
+pub fn resolve(path: &Path) -> PathBuf {
     let mut todo: Vec<OsString> = Vec::new();
     push_parts(&mut todo, path);
     let mut out = PathBuf::from("/");
@@ -2793,7 +2793,7 @@ enum Frame {
 /// but a shell or an interpreter — and the scripts it feeds elsewhere: a heredoc body fed to a
 /// shell, the strings of one fed to an interpreter, and the substitutions an unquoted heredoc
 /// still expands. A heredoc whose terminator never comes is left in place, read as commands.
-fn strip_data(line: &str) -> (String, Vec<String>) {
+pub(crate) fn strip_data(line: &str) -> (String, Vec<String>) {
     let chars: Vec<char> = line.chars().collect();
     let mut out = String::with_capacity(line.len());
     let mut scripts = Vec::new();
