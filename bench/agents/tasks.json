@@ -82,7 +82,6 @@
   ],
   "not_yet": [
     {"id": "design-*", "why": "A design job needs Relay's design tools and a renderer: a throwaway Relay (bench/threads/relaybench/engine.py) with a session of its own. Score: design.render's issue count, and the named artboards and words present."},
-    {"id": "ask-*", "why": "Questions about money and training are bench/threads' 111 scored tasks; they run on that bench, for Claude as for a local model."},
-    {"id": "unreal-*", "why": "Needs the editor and the card: after the Unreal tools round."}
+    {"id": "ask-*", "why": "Questions about money and training are bench/threads' 111 scored tasks; they run on that bench, for Claude as for a local model."}
   ]
 }
