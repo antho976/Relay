@@ -577,6 +577,15 @@ fn round(x: f32, by: f32) -> f32 {
     (x * by).round() / by
 }
 
+/// The patterns both the heights and the colours of some coats ask for: worth keeping from the one to the other.
+fn twice(layers: &[Layer]) -> Vec<field::Pattern> {
+    let of = |fields: Vec<&Field>| { let mut out: Vec<field::Pattern> = Vec::new(); fields.iter().for_each(|f| f.each(&mut |x| if let Field::Noise(p) = x { if !out.contains(p) { out.push(p.clone()) } })); out };
+    let tall = of(layers.iter().filter(|l| l.height.is_some()).flat_map(|l| l.height.iter().chain(&l.mask)).collect());
+    let mut rest = of(layers.iter().flat_map(|l| { let own = Layer { height: None, ..l.clone() }; own.fields().cloned().collect::<Vec<_>>() }).collect::<Vec<_>>().iter().collect());
+    rest.retain(|p| tall.contains(p));
+    rest
+}
+
 /// A repeating picture made.
 pub fn tile(t: &Tile) -> Maps {
     let at = Instant::now();
@@ -589,7 +598,8 @@ pub fn tile(t: &Tile) -> Maps {
     let (faces, _) = bake::raster(&layout, t.size as usize, 0);
     let model = bake::Model::new(&mesh, &layout, &tangent);
     let layers: Vec<Layer> = t.layers.iter().map(paint::flat_layer).collect();
-    let ask = paint::Ask { model: &model, high: None, faces: &faces, hits: &[], side: t.size as usize, margin: 0, layers: vec![Some(layers.iter().collect())], over: Vec::new(), shade: None, tile: Some(m), deep: t.out.deep(), worked: Vec::new() };
+    let worked = twice(&layers).into_iter().map(|p| (p, Arc::new(field::Worked::new(t.size as usize)))).collect();
+    let ask = paint::Ask { model: &model, high: None, faces: &faces, hits: &[], side: t.size as usize, margin: 0, layers: vec![Some(layers.iter().collect())], over: Vec::new(), shade: None, tile: Some(m), deep: t.out.deep(), worked };
     let done = paint::paint(&ask, Vec::new());
     let maps = done.files.iter().filter(|f| matches!(f.0, Kind::Color | Kind::Normal | Kind::Orm | Kind::Glow)).count();
     let said = Said { size: t.size, pieces: 1, coverage: 1., stretch: 1., worst_stretch: 1., px_per_m: (t.size as f32 / m).round(), mean: round(done.mean, 1e3), dark: round(done.dark, 1e3), light: round(done.light, 1e3), memory_mb: memory(t.size, maps), paint_ms: ms(at), notes: done.notes, ..Default::default() };

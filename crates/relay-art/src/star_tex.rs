@@ -227,9 +227,10 @@ fn above(v: f64, what: &str) -> anyhow::Result<f64> {
     if v > 0. { Ok(v) } else { anyhow::bail!("{what} should be above zero, is {v}") }
 }
 
-const KINDS: [(&str, Kind); 15] = [
+const KINDS: [(&str, Kind); 20] = [
     ("smooth", Kind::Smooth), ("fbm", Kind::Fbm), ("ridge", Kind::Ridge), ("cells", Kind::Cells), ("cracks", Kind::Cracks), ("spots", Kind::Spots), ("fibres", Kind::Fibres), ("wood", Kind::Wood),
     ("scratches", Kind::Scratches), ("weave", Kind::Weave), ("warp", Kind::Warp), ("knit", Kind::Knit), ("bricks", Kind::Bricks), ("brick", Kind::Brick), ("grain", Kind::Fibres),
+    ("grit", Kind::Grit), ("crystals", Kind::Crystals), ("rings", Kind::Rings), ("knots", Kind::Knots), ("end", Kind::End),
 ];
 
 /// Flat shapes to stamp, in a square from -1 to 1.
@@ -314,7 +315,7 @@ fn path<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<Vec<[f64; 3]>> {
 pub fn tex(builder: &mut GlobalsBuilder) {
     /// A pattern, 0 to 1: `size` is its largest feature's, in metres.
     fn noise<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, heap: Heap<'v>) -> anyhow::Result<FieldValue> {
-        let b = bind("noise", &["kind", "size", "stretch", "octaves", "seed", "share", "wide", "shift"], 2, &args.items, &kwargs)?;
+        let b = bind("noise", &["kind", "size", "stretch", "octaves", "seed", "share", "wide", "shift", "rough", "warp"], 2, &args.items, &kwargs)?;
         let name = b.string("kind", "")?;
         let kind = KINDS.iter().find(|k| k.0 == name).map(|k| k.1).ok_or_else(|| {
             let all = KINDS.map(|k| k.0);
@@ -330,12 +331,22 @@ pub fn tex(builder: &mut GlobalsBuilder) {
             anyhow::bail!("noise() `stretch` should be above zero");
         }
         let over = matches!(kind, Kind::Weave | Kind::Warp);
+        let (rough, warp) = (b.f64("rough", 0.5)?, b.f64("warp", 0.)?);
+        if !(0.1..=0.95).contains(&rough) {
+            anyhow::bail!("noise() `rough` is how strong each finer layer is beside the one before: .5 cloud, .75 stone; not {rough}");
+        }
+        if !(0. ..=4.).contains(&warp) {
+            anyhow::bail!("noise() `warp` is from 0 to 4 sizes, .3 to .8 for most stuffs, not {warp}");
+        }
+        let fine = b.get("rough").is_some() || warp > 0.;
         Ok(FieldValue(Field::Noise(Pattern {
             kind, size, stretch,
-            octaves: b.uint("octaves", if over { 1 } else { 5 }, 1)?.min(10),
+            // Rougher or warped, it goes down to what a pixel can show.
+            octaves: b.uint("octaves", if over { 1 } else if fine { 0 } else { 5 }, u32::from(!fine))?.min(if fine { 12 } else { 10 }),
+            rough, warp,
             seed: b.uint("seed", 1, 0)?,
             share: b.f64("share", 0.5)?.clamp(0., 1.),
-            wide: b.f64("wide", size * 0.02)?.max(1e-6),
+            wide: b.f64("wide", if matches!(kind, Kind::Rings | Kind::Knots) { 0.4 } else { size * 0.02 })?.max(1e-6),
             shift: b.f64("shift", 0.5)?,
         })))
     }
