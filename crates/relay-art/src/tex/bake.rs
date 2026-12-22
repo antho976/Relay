@@ -183,6 +183,12 @@ impl<'a> Model<'a> {
         (Spot { p, n: unit(n), flat, part: self.part.map_or(0, |p| p[f]), mat: self.mat.map_or(0, |p| p[f]) }, unit(out))
     }
 
+    /// The points of the face under a pixel, and its share of each.
+    pub fn points(&self, face: u32, side: usize, x: f32, y: f32) -> ([u32; 3], V3) {
+        let v = self.mesh.face_verts(face as usize);
+        ([v[0], v[1], v[2]], held(shares(&self.layout.uv, face, side as f32, x, y)))
+    }
+
     /// The three ways a normal map is read by at a pixel, as an engine has them: none made one long.
     pub fn frame(&self, face: u32, side: usize, x: f32, y: f32) -> [V3; 3] {
         let s = held(shares(&self.layout.uv, face, side as f32, x, y));
@@ -269,14 +275,21 @@ impl High {
         Some((t, self.on(face, add(from, mul(way, t)))))
     }
 
-    fn on(&self, face: u32, p: V3) -> Hit {
-        let f = face as usize;
-        let v = self.mesh.face_verts(f);
+    /// The points of one of its faces, and the share of each at a place on it.
+    pub fn points(&self, face: u32, p: V3) -> ([u32; 3], V3) {
+        let v = self.mesh.face_verts(face as usize);
         let [a, b, c] = [0, 1, 2].map(|k| self.mesh.positions[v[k] as usize]);
         let n = cross(sub(b, a), sub(c, a));
         let l = dot(n, n).max(1e-30);
         let (v1, w1) = (dot(cross(sub(p, a), sub(c, a)), n) / l, dot(cross(sub(b, a), sub(p, a)), n) / l);
-        let k = held([1. - v1 - w1, v1, w1]);
+        ([v[0], v[1], v[2]], held([1. - v1 - w1, v1, w1]))
+    }
+
+    fn on(&self, face: u32, p: V3) -> Hit {
+        let f = face as usize;
+        let ([a, b, c], k) = self.points(face, p);
+        let [a, b, c] = [a, b, c].map(|v| self.mesh.positions[v as usize]);
+        let n = cross(sub(b, a), sub(c, a));
         let n = self.normal.as_deref().map_or(unit(n), |x| unit(std::array::from_fn(|i| x[f * 3][i] * k[0] + x[f * 3 + 1][i] * k[1] + x[f * 3 + 2][i] * k[2])));
         Hit { face, n }
     }

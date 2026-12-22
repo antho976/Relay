@@ -109,6 +109,9 @@ pub enum Field {
     Stamp { at: P3, up: P3, dir: Option<P3>, size: [f64; 2], loops: Vec<Vec<[f64; 2]>>, ring: f64, soft: f64, deep: f64 },
     /// A number for each part, 0 to 1.
     Part,
+    /// What the shape was marked with where it was worked (`broken`, `edge`, `low`, `run`): the
+    /// mesh's own number at each point, layer `mark:<name>`, 0 to 1; 0 on a shape with no such mark.
+    Mark(String),
     Op { how: How, of: Vec<Field> },
     /// 0 at a, 1 at b, smoothly; a may be the larger.
     Step { of: Box<Field>, a: f64, b: f64 },
@@ -155,6 +158,10 @@ impl Pattern {
 impl Field {
     pub fn noise(kind: Kind, size: f64, seed: u32) -> Field {
         Field::Noise(Pattern { seed, ..Pattern::new(kind, size) })
+    }
+
+    pub fn mark(name: &str) -> Field {
+        Field::Mark(name.into())
     }
 
     pub fn step(self, a: f64, b: f64) -> Field {
@@ -364,6 +371,8 @@ pub struct Scene {
     pub frames: Vec<Frame>,
     /// Stamps put on the surface: the field, its middle, and its ways across, up and out.
     pub stamps: Vec<(Field, V3, [V3; 3])>,
+    /// The shape's marks: each point's number, by name.
+    pub marks: Vec<(String, Vec<f32>)>,
     /// Painted height over what is round it, by how wide that is.
     pub relief: Vec<(f64, Vec<f32>)>,
     /// A tile's side in metres, when the picture is to repeat.
@@ -381,6 +390,8 @@ pub struct Batch {
     /// In the picture, 0 to 1, down.
     pub uv: Vec<[f32; 2]>,
     pub part: Vec<u32>,
+    /// The three points round each place and its share of each; only filled when a mark is asked for.
+    pub of: Vec<([u32; 3], V3)>,
     /// Which pixel.
     pub at: Vec<u32>,
     /// Patterns already worked out here.
@@ -396,6 +407,7 @@ impl Batch {
         self.flat.clear();
         self.uv.clear();
         self.part.clear();
+        self.of.clear();
         self.at.clear();
         self.had.get_mut().clear();
         self.lines.get_mut().clear();
@@ -616,6 +628,12 @@ impl Field {
                 }
             },
             Field::Part => (0..n).for_each(|i| out[i] = noise::unit(noise::hash(b.part[i] as i32, 3, 7, s.frames.get(b.part[i] as usize).map_or(0, |f| f.seed)))),
+            Field::Mark(name) => {
+                out.fill(0.);
+                if let Some((_, v)) = s.marks.iter().find(|(n, _)| n == name) {
+                    out.iter_mut().zip(&b.of).for_each(|(o, (c, k))| *o = (0..3).map(|i| v[c[i] as usize] * k[i]).sum::<f32>().clamp(0., 1.));
+                }
+            }
             Field::Op { how, of } => {
                 let Some((first, rest)) = of.split_first() else { return out.fill(0.) };
                 first.run(b, s, out);

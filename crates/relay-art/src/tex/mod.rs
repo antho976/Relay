@@ -334,6 +334,11 @@ fn hash_mesh(h: &mut blake3::Hasher, m: &Mesh) {
         bytes(h, m.u32s(l).into_iter().flatten().map(|x| x.to_le_bytes()));
         h.update(&[7]);
     }
+    // The detailed mesh is kept with its marks on it.
+    for l in m.layers.iter().filter(|l| l.name.starts_with("mark:")) {
+        h.update(l.name.as_bytes());
+        bytes(h, m.f32s(&l.name).into_iter().flatten().map(|x| x.to_le_bytes()));
+    }
 }
 
 fn ms(t: Instant) -> f32 {

@@ -149,6 +149,39 @@ fn rays_that_find_nothing_are_told_of() {
     assert!(c.findings.iter().any(|f| f.check == "bake_miss"), "{:?}", c.findings);
 }
 
+#[test]
+fn a_mark_on_the_shape_is_read_where_it_is() {
+    use relay_mesh::{Data, Domain};
+    let src = "a = Asset('SM_T')\na.box((.4, .4, .4), mat='A', bev=0)\na.texture(mats={'A': [tex.layer(color='#000000'), tex.layer(color='#ff0000', mask=tex.mark('broken'))]}, size=128).done()";
+    let recipe = relay_art::eval("t.star", src).unwrap();
+    let t = recipe.assets[0].texture.clone().unwrap();
+    // Marked on the detailed mesh, on the light one, and nowhere; `shift`: how the mark falls from 1 to 0.
+    let reds = |on_high: bool, on_low: bool| -> Vec<(f32, u8)> {
+        let mut f = relay_art::build_asset(&relay_art::recipe::AssetRecipe { texture: None, ..recipe.assets[0].clone() });
+        let mark = |m: &mut Mesh| { let v: Vec<f32> = m.positions.iter().map(|p| p[2] / 0.4 + 0.5).collect(); m.set_layer("mark:broken", Domain::Point, Data::F32(Arc::new(v))) };
+        let mut high = f.mesh.clone();
+        if on_high { mark(&mut high) }
+        if on_low { mark(&mut f.mesh) }
+        let high = on_high.then(|| (high, f.mats.clone()));
+        relay_art::tex::apply(&mut f, high, 1, &t, 0.1, &Default::default()).unwrap();
+        let (n, px) = pixels(f.maps.as_ref().unwrap().get(Kind::Color).unwrap()).unwrap();
+        let uv = f.mesh.v2s("uv").unwrap();
+        (0..f.mesh.faces()).map(|t| {
+            let mid = |k: usize| (0..3).map(|c| uv[t * 3 + c][k]).sum::<f32>() / 3.;
+            let z = (0..3).map(|c| f.mesh.positions[f.mesh.face_verts(t)[c] as usize][2]).sum::<f32>() / 3.;
+            (z / 0.4 + 0.5, px[((1. - mid(1)) * n as f32) as usize * n + (mid(0) * n as f32) as usize][0])
+        }).collect()
+    };
+    for (high, low) in [(true, false), (false, true)] {
+        for (z, red) in reds(high, low) {
+            assert!((relay_art::tex::paint::seen(z) * 255. - red as f32).abs() < 6., "{high} {low}: {red} at {z}");
+        }
+    }
+    assert!(reds(false, false).iter().all(|r| r.1 == 0));
+    let e = relay_art::eval("t.star", "tex.mark('broke')").unwrap_err().to_string();
+    assert!(e.contains("broken"), "{e}");
+}
+
 const PAINTED: &str = "a = Asset('SM_T')\na.box((.4, .3, .2), mat='Wood', bev=.01)\na.lathe([(.05, 0), (.05, .3), (0, .3)], 'Steel', at=(0, 0, .1))\na.texture(mats={'Wood': tex.like('wood', color='COLOR'), 'Steel': 'steel'}, size=128, out='both', lightmap=True).done()";
 
 #[test]
