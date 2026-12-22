@@ -8,6 +8,7 @@
 use crate::cache::Key;
 use crate::recipe::{Shape, Solid};
 use crate::rig::Figure;
+use crate::sculpt::net::{carry, marked, MARK};
 use crate::shapes::shape_mesh;
 use manifold_rust::manifold::Manifold;
 use manifold_rust::types::{MeshGL64, OpType};
@@ -33,7 +34,7 @@ fn plain(m: &Mesh) -> Mesh {
             t.set_layer(l, Domain::Face, Data::F32(Arc::new(vec![0.; n])));
         }
     }
-    t.layers.retain(|l| matches!(l.name.as_str(), "uv" | "wear" | "inner"));
+    t.layers.retain(|l| matches!(l.name.as_str(), "uv" | "wear" | "inner") || l.name.starts_with(MARK));
     t
 }
 
@@ -118,7 +119,7 @@ impl Shop {
 }
 
 /// A corner's UV at `p` on a triangle, going on past its edges as it goes in it.
-fn mix(p: V3, [a, b, c]: [V3; 3], u: [[f32; 2]; 3]) -> [f32; 2] {
+pub(crate) fn mix(p: V3, [a, b, c]: [V3; 3], u: [[f32; 2]; 3]) -> [f32; 2] {
     let (e, f, g) = (sub(b, a), sub(c, a), sub(p, a));
     let (ee, ef, ff, eg, fg) = (dot(e, e) as f64, dot(e, f) as f64, dot(f, f) as f64, dot(e, g) as f64, dot(f, g) as f64);
     let d = ee * ff - ef * ef;
@@ -134,9 +135,11 @@ pub fn work(s: &Solid, files: &Files) -> Made {
     match s {
         Solid::Mix { of, how, with } => {
             let mut shop = Shop::default();
-            let first = shop.body(&shape_mesh(of, files)?, false, "the solid")?;
+            let own = shape_mesh(of, files)?;
+            let tools = with.iter().map(|w| shape_mesh(w, files)).collect::<Result<Vec<_>, _>>()?;
+            let first = shop.body(&own, false, "the solid")?;
             let op = match how.as_str() { "cut" => OpType::Subtract, "keep" => OpType::Intersect, _ => OpType::Add };
-            let others = with.iter().map(|w| shop.body(&shape_mesh(w, files)?, how != "join", "what it is worked with")).collect::<Result<Vec<_>, _>>()?;
+            let others = tools.iter().map(|w| shop.body(w, how != "join", "what it is worked with")).collect::<Result<Vec<_>, _>>()?;
             let out = if how == "keep" {
                 others.iter().fold(first, |a, b| a.boolean(b, op))
             } else {
@@ -146,24 +149,31 @@ pub fn work(s: &Solid, files: &Files) -> Made {
             if out.is_empty() {
                 return Err(format!("{how}() leaves nothing"));
             }
-            shop.mesh(&out)
+            let mut m = shop.mesh(&out)?;
+            carry(&std::iter::once(&own).chain(&tools).filter(|m| marked(m)).collect::<Vec<_>>(), &mut m, 2e-3);
+            Ok(m)
         }
         Solid::Moved { of, xf } => {
             let mut m = shape_mesh(of, files)?;
             m.transform(xf);
             Ok(m)
         }
-        Solid::Bevel { of, r, seg, sharp, within } => bevel(&shape_mesh(of, files)?, *r, *seg, *sharp, within.as_ref()),
-        Solid::Thicken { of, t } => thicken(&shape_mesh(of, files)?, *t as f32),
+        Solid::Bevel { of, r, seg, sharp, within } => { let m = shape_mesh(of, files)?; kept(&m, bevel(&m, *r, *seg, *sharp, within.as_ref()), *r) }
+        Solid::Thicken { of, t } => { let m = shape_mesh(of, files)?; kept(&m, thicken(&m, *t as f32), *t) }
         Solid::Smooth { of, steps, sharp } => {
-            let mut m = shape_mesh(of, files)?.weld(1e-6);
-            for _ in 0..*steps {
+            let own = shape_mesh(of, files)?.weld(1e-6);
+            let mut m = round_off(&own, *sharp);
+            for _ in 1..*steps {
                 m = round_off(&m, *sharp);
             }
-            Ok(m)
+            kept(&own, Ok(m), 0.)
         }
-        Solid::Fewer { of, tris, error } => fewer(&plain(&shape_mesh(of, files)?), *tris as usize, *error as f32),
-        Solid::Dense { of, edge } => dense(shape_mesh(of, files)?, *edge as f32),
+        Solid::Fewer { of, tris, error } => match shape_mesh(of, files)? {
+            m if *tris > 0 && *error == 0. && crate::sculpt::is_fine(of) => Ok(crate::sculpt::net::thin(&m, *tris as usize, true)),
+            m => fewer(&plain(&m), *tris as usize, *error as f32),
+        },
+        Solid::Dense { of, edge } => { let m = shape_mesh(of, files)?; kept(&m, dense(m.clone(), *edge as f32), 0.) }
+        Solid::Sculpt(s) => crate::sculpt::run(s, &shape_mesh(&s.of, files)?),
         Solid::Warp { of, how, amount, axis, from, to } => warp(shape_mesh(of, files)?, how, *amount, *axis as usize, *from, *to),
         Solid::Rough { of, amount, size, seed } => {
             let mut m = shape_mesh(of, files)?.weld(1e-6);
@@ -179,6 +189,16 @@ pub fn work(s: &Solid, files: &Files) -> Made {
         Solid::Cloth(c) => crate::cloth::make(c, files),
         Solid::Body(f) => Ok(plain(&crate::rig::make::body(f, files).map_err(|e| e.message)?.mesh)),
     }
+}
+
+/// What was made of a mesh, no point of it farther from it than `by` or so, with the marks that were on it.
+fn kept(from: &Mesh, made: Made, by: f64) -> Made {
+    let mut m = made?;
+    if marked(from) {
+        let (lo, hi) = from.bounds().unwrap_or_default();
+        carry(&[from], &mut m, (by.abs() as f32 * 1.5 / len(sub(hi, lo)).max(1e-6)).max(0.02));
+    }
+    Ok(m)
 }
 
 fn from_file(f: &Figure, path: &str, only: Option<&str>) -> Made {
@@ -747,6 +767,7 @@ pub fn files_of<'a>(s: &'a Shape, out: &mut Vec<&'a str>) {
             with.iter().for_each(|w| files_of(w, out));
         }
         Solid::Moved { of, .. } | Solid::Bevel { of, .. } | Solid::Thicken { of, .. } | Solid::Smooth { of, .. } | Solid::Fewer { of, .. } | Solid::Dense { of, .. } | Solid::Warp { of, .. } | Solid::Rough { of, .. } => files_of(of, out),
+        Solid::Sculpt(s) => files_of(&s.of, out),
         Solid::Cloth(c) => crate::cloth::files_of_fall(&c.fall, out),
         Solid::Body(f) => {
             f.base.iter().map(|b| b.path.as_str()).chain(f.weights.as_deref()).for_each(|p| if !out.contains(&p) { out.push(p) });

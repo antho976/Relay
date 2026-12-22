@@ -178,3 +178,24 @@ fn a_room_collides_in_pieces_with_its_doorway_open() {
     let sealed = relay_art::check::check(&built(&room("collide = \"hull\"")), None, &rules);
     assert!(sealed.findings.iter().any(|x| x.check == "collision" && x.message.contains("can't go into it")), "{:?}", sealed.findings);
 }
+
+#[test]
+fn what_looks_unfinished_is_said() {
+    let e = relay_art::engine::Engine::default();
+    let said = |body: &str, rules: &str| -> Vec<&'static str> {
+        let (r, out, _) = e.build("t.star", &format!("a = Asset('SM_X')\n{body}\n"), &[]).unwrap_or_else(|e| panic!("{e}"));
+        let cfg = relay_art::check::Config::parse(rules).unwrap();
+        relay_art::check::check(&out[0].built, r.assets.first(), cfg.rules_for("SM_X")).findings.iter().map(|f| f.check).filter(|c| ["coarse", "untouched", "unbaked"].contains(c)).collect()
+    };
+    let candle = |seg: u32, then: &str| format!("a.lathe([(0, 0), (.031, 0), (.031, .2), (0, .2)], 'Wax', seg={seg})\n{then}a.done()");
+    assert_eq!(said(&candle(14, ""), ""), ["coarse"]);
+    assert!(said(&candle(72, ""), "").is_empty());
+    assert!(said(&candle(14, ""), "[defaults]\nclose = false\n").is_empty());
+    let block = |more: &str, paint: &str| format!("a.add(solid.box((1, .5, .5)){more}, 'Stone')\n{paint}a.done()");
+    let paint = "a.texture({'Stone': tex.like('limestone')}, size=256)\n";
+    assert!(said(&block("", ""), "").is_empty());
+    assert_eq!(said(&block("", ""), "[defaults]\nclose = true\n"), ["untouched", "unbaked"]);
+    assert_eq!(said(&block("", paint), ""), ["untouched"]);
+    assert_eq!(said(&block(".weather('stone', fine=.02)", ""), ""), ["unbaked"]);
+    assert!(said(&block(".weather('stone', fine=.02)", paint), "").is_empty());
+}

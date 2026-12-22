@@ -6,7 +6,7 @@ use super::{Maps, Said};
 use crate::check::{Finding, Rules, Severity};
 
 fn say(check: &'static str, severity: Severity, message: String, fix: &str) -> Finding {
-    Finding { check, severity, message, fix: fix.into(), at: None }
+    Finding { check, severity, message, fix: fix.into(), of: Vec::new(), at: None }
 }
 
 /// The checks of a painted model's or a tile's pictures. `tile`: it is meant to be laid many times.

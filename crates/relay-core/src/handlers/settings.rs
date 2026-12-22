@@ -51,9 +51,9 @@ pub fn defaults() -> &'static Value {
                 // When agents' work is put to the person (`Asks`): only what is risky, or most of it.
                 "asks": "risky",
                 "roles": {
-                    "builder": ["task.link_commit", "task.changelog.write", "task.comment", "task.update", "mailbox.*", "notes.append", "overlap.flag", "overlap.ack", "integration.request", "git.landed", "session.done", "session.report", "session.intent", "session.claim", "session.release", "session.repo.add", "device.claim", "device.release", "machine.claim", "machine.release", "machine.ended", "machine.run.open", "machine.run.stop", "shared.put", "shared.remove", "usage.report", "guardrail.gate"],
+                    "builder": ["task.link_commit", "task.changelog.write", "task.comment", "task.update", "mailbox.*", "notes.append", "overlap.flag", "overlap.ack", "sound.*", "integration.request", "git.landed", "session.done", "session.report", "session.intent", "session.claim", "session.release", "session.repo.add", "device.claim", "device.release", "machine.claim", "machine.release", "machine.ended", "machine.run.open", "machine.run.stop", "shared.put", "shared.remove", "usage.report", "guardrail.gate"],
                     "reviewer": ["mailbox.*", "notes.append", "overlap.flag", "task.changelog.write", "task.comment", "session.done", "session.report", "session.intent", "session.claim", "session.release", "session.repo.add", "device.claim", "device.release", "machine.claim", "machine.release", "machine.ended", "machine.run.open", "machine.run.stop", "shared.put", "shared.remove", "usage.report"],
-                    "docs": ["task.changelog.write", "task.comment", "task.update", "mailbox.*", "notes.append", "notes.create", "notes.update", "overlap.flag", "overlap.ack", "git.landed", "session.done", "session.report", "session.intent", "session.claim", "session.release", "session.repo.add", "device.claim", "device.release", "machine.claim", "machine.release", "machine.ended", "machine.run.open", "machine.run.stop", "shared.put", "shared.remove", "usage.report", "guardrail.gate"]
+                    "docs": ["sound.*", "task.changelog.write", "task.comment", "task.update", "mailbox.*", "notes.append", "notes.create", "notes.update", "overlap.flag", "overlap.ack", "git.landed", "session.done", "session.report", "session.intent", "session.claim", "session.release", "session.repo.add", "device.claim", "device.release", "machine.claim", "machine.release", "machine.ended", "machine.run.open", "machine.run.stop", "shared.put", "shared.remove", "usage.report", "guardrail.gate"]
                 },
                 "projects": {},
             },
@@ -64,6 +64,9 @@ pub fn defaults() -> &'static Value {
                 "local": { "dir": null, "server": null, "idle_minutes": 15 },
                 "assistant": { "without_asking": { "launch": true, "type": false, "stop": false } }
             },
+            // What agents may spend a day of the ElevenLabs plan (sound/spend.rs), in credits; null is a
+            // tenth of its month.
+            "sound": { "credits_a_day": null },
             "undo": { "grace_days": 7 },
             // Gaming mode (gaming.rs): `on` caps every agent to `threads` CPU threads at the
             // lowest CPU and disk priority; `auto` also does while a game runs. `until` (RFC 3339)

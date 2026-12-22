@@ -422,7 +422,7 @@ impl Driver for Shell {
 /// The login shell in the person's passwd entry, else `$SHELL`, else `/bin/sh`. The passwd entry
 /// comes first: `$SHELL` is whatever the process that started the engine had, which need not be
 /// the shell the person logs in with.
-fn login_shell() -> PathBuf {
+pub(crate) fn login_shell() -> PathBuf {
     let usable = |path: &PathBuf| path.is_absolute() && path.is_file();
     let uid = unsafe { libc::getuid() }.to_string();
     let passwd = std::fs::read_to_string("/etc/passwd").ok().and_then(|passwd| {

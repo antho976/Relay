@@ -278,3 +278,34 @@ fn a_turn_cut_off_by_a_restart_has_a_point_too() {
     ok(&again, Actor::User, "undo.back", json!({"session": s.name, "point": 1}));
     assert_eq!(s.read("ten.txt"), TEN);
 }
+
+/// Copies made before a call in the project's own folder took files away: listed, put back by the
+/// person or the agent, and not of another checkout.
+#[test]
+fn kept_copies_are_listed_and_put_back() {
+    use relay_core::undo::aside;
+    let f = fixture();
+    let s = f.session(json!({"worktree": "primary"}));
+    assert_eq!(std::fs::canonicalize(&s.at).unwrap(), std::fs::canonicalize(&f.repo).unwrap());
+    std::fs::create_dir_all(f.repo.join("Saved")).unwrap();
+    std::fs::write(f.repo.join("Saved/a.txt"), "mine\n").unwrap();
+    std::fs::write(f.repo.join("notes.md"), "notes\n").unwrap();
+    let dir = aside::dir(f.engine.store.path());
+    let losses = ["Saved", "notes.md"].map(|path| aside::Loss { path: f.repo.join(path), over: false, of: aside::Of::All });
+    aside::keep(&f.repo, &dir, &s.name, &losses, &[]).unwrap();
+    std::fs::remove_dir_all(f.repo.join("Saved")).unwrap();
+    std::fs::write(f.repo.join("notes.md"), "gone\n").unwrap();
+    let listed = ok(&f.engine, s.agent(), "undo.copies", json!({"session": s.name}));
+    assert_eq!(listed["copies"][0]["paths"], json!(["Saved/a.txt", "notes.md"]));
+    assert_eq!((&listed["copies"][0]["by"], &listed["copies"][0]["bytes"]), (&json!(s.name), &json!(11)));
+    assert_eq!(ok(&f.engine, Actor::User, "undo.copies", json!({"session": s.name, "path": "src"}))["copies"], json!([]));
+    let back = ok(&f.engine, s.agent(), "undo.restore", json!({"session": s.name, "copy": 1, "paths": ["Saved"]}));
+    assert_eq!(back["files"], json!(["Saved/a.txt"]));
+    let back = ok(&f.engine, Actor::User, "undo.restore", json!({"session": s.name, "copy": 1}));
+    assert_eq!((std::fs::read_to_string(f.repo.join("Saved/a.txt")).unwrap(), std::fs::read_to_string(f.repo.join("notes.md")).unwrap()), ("mine\n".into(), "notes\n".into()));
+    ok(&f.engine, Actor::User, "undo.restore", json!({"session": s.name, "copy": back["undo"], "paths": ["notes.md"]}));
+    assert_eq!(std::fs::read_to_string(f.repo.join("notes.md")).unwrap(), "gone\n");
+    let other = f.session(json!({}));
+    assert_eq!(ok(&f.engine, Actor::User, "undo.copies", json!({"session": other.name}))["copies"], json!([]));
+    assert_eq!(refused(call(&f.engine, Actor::User, "undo.restore", json!({"session": other.name, "copy": 1}))).code, "undo.copy_unknown");
+}

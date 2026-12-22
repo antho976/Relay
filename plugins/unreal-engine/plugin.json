@@ -25,6 +25,7 @@
       "args": [
         "unreal-mcp"
       ],
+      "asks": false,
       "tools": [
         "ue_project_info",
         "ue_build",

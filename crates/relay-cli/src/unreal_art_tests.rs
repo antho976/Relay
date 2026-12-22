@@ -1,0 +1,283 @@
+use super::*;
+
+/// One clip: its name, how long it lasts, and how far the hand goes up in it, in metres.
+type Move = (&'static str, f32, f32);
+
+/// A .glb as relay-art writes one, small enough to read: a box of `half` metres on four bones, with clips
+/// (in the order of the alphabet, as it exports them), a painted material and three pictures.
+struct Draw { half: f32, clips: Vec<Move>, picture: u8, bones: Vec<(&'static str, Option<usize>, [f32; 3])>, hulls: usize, slots: Vec<&'static str>, rough: f32, skinned: bool,
+    /// Shapes of the face, all moved from nothing to whole in every clip; bones more, one below the other; and a socket.
+    faces: Vec<&'static str>, tail: usize, socket: bool }
+
+impl Draw {
+    fn man(clips: &[Move]) -> Draw {
+        let bones = vec![("root", None, [0., 0., 0.]), ("pelvis", Some(0), [0., 0.9, 0.]), ("spine_01", Some(1), [0., 0.3, 0.02]), ("hand_r", Some(2), [-0.5, 0.2, 0.1])];
+        Draw { half: 0.3, clips: clips.to_vec(), picture: 90, bones, hulls: 0, slots: vec!["M_Man"], rough: 1., skinned: true, faces: vec![], tail: 0, socket: false }
+    }
+
+    fn door() -> Draw { Draw { half: 0.5, clips: vec![], picture: 0, bones: vec![], hulls: 1, slots: vec!["Oak"], rough: 1., skinned: false, faces: vec![], tail: 0, socket: false } }
+
+    fn png(&self, role: u8) -> Vec<u8> {
+        let picture = image::RgbImage::from_fn(16, 16, |x, y| match role { 0 => image::Rgb([self.picture, (x * 15) as u8, 60]), 1 => image::Rgb([128, 128, 255]), _ => image::Rgb([255, 120 + y as u8, 0]) });
+        let mut out = std::io::Cursor::new(Vec::new());
+        picture.write_to(&mut out, image::ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
+    fn glb(&self) -> Vec<u8> {
+        let (mut bytes, mut views, mut accessors) = (Vec::<u8>::new(), Vec::new(), Vec::new());
+        let mut put = |bytes_: &[u8], views: &mut Vec<Value>| { while !bytes.len().is_multiple_of(4) { bytes.push(0); } views.push(json!({"buffer": 0, "byteOffset": bytes.len(), "byteLength": bytes_.len()})); bytes.extend(bytes_); views.len() - 1 };
+        let floats = |rows: &[f32]| rows.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
+        let mut row = |data: &[u8], count: usize, kind: u32, shape: &str, views: &mut Vec<Value>, more: Value| {
+            let view = put(data, views);
+            let mut of = json!({"bufferView": view, "componentType": kind, "count": count, "type": shape});
+            for (key, value) in more.as_object().into_iter().flatten() { of[key] = value.clone(); }
+            accessors.push(of);
+            accessors.len() - 1
+        };
+        // A box of six faces, each with corners of its own.
+        let faces: [([f32; 3], [f32; 3], [f32; 3]); 6] = [([1., 0., 0.], [0., 1., 0.], [0., 0., 1.]), ([-1., 0., 0.], [0., 0., 1.], [0., 1., 0.]), ([0., 1., 0.], [0., 0., 1.], [1., 0., 0.]), ([0., -1., 0.], [1., 0., 0.], [0., 0., 1.]), ([0., 0., 1.], [1., 0., 0.], [0., 1., 0.]), ([0., 0., -1.], [0., 1., 0.], [1., 0., 0.])];
+        let (mut at, mut normal, mut uv, mut corners) = (Vec::new(), Vec::new(), Vec::new(), Vec::<u16>::new());
+        for (n, (out, u, v)) in faces.iter().enumerate() {
+            for (a, b) in [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)] {
+                // It stands on the floor and is twice as high as it is deep.
+                let p: Vec<f32> = (0..3).map(|k| (out[k] + a * u[k] + b * v[k]) * self.half * [1., 2., 0.5][k] + [0., 2. * self.half, 0.][k]).collect();
+                at.extend(p); normal.extend(out); uv.extend([(a + 1.) / 2., (b + 1.) / 2.]);
+            }
+            corners.extend([0, 1, 2, 0, 2, 3].map(|c| c + n as u16 * 4));
+        }
+        let (low, high) = ([-self.half, 0., -self.half / 2.], [self.half, 4. * self.half, self.half / 2.]);
+        let shorts: Vec<u8> = corners.iter().flat_map(|c| c.to_le_bytes()).collect();
+        let position = row(&floats(&at), 24, 5126, "VEC3", &mut views, json!({"min": low, "max": high}));
+        let mut attributes = json!({"POSITION": position, "NORMAL": row(&floats(&normal), 24, 5126, "VEC3", &mut views, json!({})), "TEXCOORD_0": row(&floats(&uv), 24, 5126, "VEC2", &mut views, json!({}))});
+        let index = row(&shorts, 36, 5123, "SCALAR", &mut views, json!({}));
+        let name = if self.skinned { "SK_Man" } else { "SM_Door" };
+        let (mut nodes, mut skins, mut animations) = (vec![json!({"name": name, "mesh": 0})], json!([]), Vec::new());
+        let mut roots = vec![0];
+        let mut bones: Vec<(String, Option<usize>, [f32; 3])> = self.bones.iter().map(|(name, up, at)| (name.to_string(), *up, *at)).collect();
+        for n in 0..self.tail { bones.push((format!("swing_{n:02}"), Some(if n == 0 { 1 } else { bones.len() - 1 }), [0.02, -0.01, 0.])); }
+        if self.skinned {
+            nodes[0]["skin"] = json!(0);
+            roots.push(1);
+            let mut stands: Vec<[f32; 3]> = Vec::new();
+            for (n, (bone, up, place)) in bones.iter().enumerate() {
+                let parent = up.map_or([0.; 3], |up| stands[up]);
+                stands.push(std::array::from_fn(|k| parent[k] + place[k]));
+                let children: Vec<usize> = bones.iter().enumerate().filter(|(_, of)| of.1 == Some(n)).map(|(child, _)| child + 1).collect();
+                nodes.push(json!({"name": bone, "translation": place, "children": children}));
+                if children.is_empty() { nodes[n + 1].as_object_mut().unwrap().remove("children"); }
+            }
+            let binds: Vec<f32> = stands.iter().flat_map(|p| [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., -p[0], -p[1], -p[2], 1.]).collect();
+            skins = json!([{"joints": (1..=bones.len()).collect::<Vec<_>>(), "skeleton": 1, "inverseBindMatrices": row(&floats(&binds), bones.len(), 5126, "MAT4", &mut views, json!({}))}]);
+            attributes["JOINTS_0"] = json!(row(&[1_u8, 2, 0, 0].repeat(24), 24, 5121, "VEC4", &mut views, json!({})));
+            attributes["WEIGHTS_0"] = json!(row(&floats(&[0.5, 0.5, 0., 0.].repeat(24)), 24, 5126, "VEC4", &mut views, json!({})));
+            let hand = bones.iter().position(|bone| bone.0 == "hand_r").unwrap();
+            for (clip, long, up) in &self.clips {
+                let frames = (long * 30.).round() as usize;
+                let times: Vec<f32> = (0..=frames).map(|f| f as f32 / 30.).collect();
+                let places: Vec<f32> = times.iter().flat_map(|t| { let p = bones[hand].2; [p[0], p[1] + up * t / long, p[2]] }).collect();
+                let input = row(&floats(&times), times.len(), 5126, "SCALAR", &mut views, json!({"min": [0.], "max": [frames as f32 / 30.]}));
+                let output = row(&floats(&places), times.len(), 5126, "VEC3", &mut views, json!({}));
+                let mut moves = json!({"name": clip, "channels": [{"sampler": 0, "target": {"node": hand + 1, "path": "translation"}}], "samplers": [{"input": input, "output": output, "interpolation": "LINEAR"}]});
+                if !self.faces.is_empty() {
+                    let much: Vec<f32> = times.iter().flat_map(|t| vec![t / long; self.faces.len()]).collect();
+                    let much = row(&floats(&much), much.len(), 5126, "SCALAR", &mut views, json!({}));
+                    moves["samplers"].as_array_mut().unwrap().push(json!({"input": input, "output": much, "interpolation": "LINEAR"}));
+                    moves["channels"].as_array_mut().unwrap().push(json!({"sampler": 1, "target": {"node": 0, "path": "weights"}}));
+                }
+                animations.push(moves);
+            }
+        }
+        // Every shape draws the top half up and out, by half a metre: it is seen in a picture.
+        let far: Vec<f32> = at.chunks(3).flat_map(|p| if p[1] > 2. * self.half { [p[0], 0.5, 0.] } else { [0.; 3] }).collect();
+        let shapes: Vec<Value> = self.faces.iter().map(|_| json!({"POSITION": row(&floats(&far), 24, 5126, "VEC3", &mut views, json!({"min": [-self.half, 0., 0.], "max": [self.half, 0.5, 0.]}))})).collect();
+        let mut meshes = vec![json!({"name": name, "primitives": [{"attributes": attributes, "indices": index, "material": 0}]})];
+        if !shapes.is_empty() {
+            meshes[0]["primitives"][0]["targets"] = json!(shapes);
+            meshes[0]["weights"] = json!(vec![0.; shapes.len()]);
+            meshes[0]["extras"] = json!({"targetNames": self.faces});
+        }
+        if self.socket {
+            nodes.push(json!({"name": "SOCKET_Grip", "translation": [0.1, 0.2, 0.3]}));
+            let at = nodes.len() - 1;
+            if self.skinned {
+                let hand = nodes.iter().position(|node| node["name"] == "hand_r").unwrap();
+                nodes[hand]["children"] = json!([at]);
+            } else { nodes[0]["children"] = json!([at]); }
+        }
+        for hull in 0..self.hulls {
+            meshes.push(json!({"name": format!("UCX_{name}_{hull:02}"), "primitives": [{"attributes": {"POSITION": position}, "indices": index}]}));
+            nodes.push(json!({"name": format!("UCX_{name}_{hull:02}"), "mesh": hull + 1}));
+            roots.push(nodes.len() - 1);
+        }
+        let mut doc = json!({"asset": {"version": "2.0", "generator": "relay-art"}, "scene": 0, "scenes": [{"nodes": roots}], "nodes": nodes, "meshes": meshes, "materials": self.slots.iter().map(|slot| json!({"name": slot})).collect::<Vec<_>>()});
+        if self.skinned {
+            doc["skins"] = skins;
+            if !animations.is_empty() { doc["animations"] = json!(animations); }
+            let pictures: Vec<usize> = (0..3).map(|n| put(&self.png(n), &mut views)).collect();
+            doc["images"] = json!(["T_Man_BC", "T_Man_N", "T_Man_ORM"].iter().zip(&pictures).map(|(name, view)| json!({"name": name, "mimeType": "image/png", "bufferView": view})).collect::<Vec<_>>());
+            doc["textures"] = json!([{"source": 0}, {"source": 1}, {"source": 2}]);
+            doc["materials"][0] = json!({"name": self.slots[0], "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicRoughnessTexture": {"index": 2}, "roughnessFactor": self.rough}, "normalTexture": {"index": 1}, "occlusionTexture": {"index": 2}});
+        }
+        doc["bufferViews"] = json!(views);
+        doc["accessors"] = json!(accessors);
+        while !bytes.len().is_multiple_of(4) { bytes.push(0); }
+        doc["buffers"] = json!([{"byteLength": bytes.len()}]);
+        let mut text = doc.to_string().into_bytes();
+        while !text.len().is_multiple_of(4) { text.push(b' '); }
+        let mut out = b"glTF\x02\0\0\0".to_vec();
+        out.extend((28 + text.len() as u32 + bytes.len() as u32).to_le_bytes());
+        for (kind, chunk) in [(b"JSON", &text), (b"BIN\0", &bytes)] { out.extend((chunk.len() as u32).to_le_bytes()); out.extend(kind); out.extend(chunk); }
+        out
+    }
+}
+
+/// The steps the stand-in and the real editor are both put through: a file, and what `import_art.py` gets for it.
+fn steps(dir: &Path) {
+    let steps = |name: &str, folder: &str, files: &[(&str, &Draw)], args: Value| {
+        let at = dir.join(name);
+        std::fs::create_dir_all(&at).unwrap();
+        std::fs::create_dir_all(dir.join(folder)).unwrap();
+        // Every step finds its own version of the files here, and puts them where the game's sources lie.
+        let put: Vec<(PathBuf, PathBuf)> = files.iter().map(|(file, draw)| {
+            let (own, glb) = (at.join(file), dir.join(folder).join(file));
+            for path in [&own, &glb] { std::fs::write(path, draw.glb()).unwrap(); }
+            (own, glb)
+        }).collect();
+        let sources: Vec<PathBuf> = put.iter().map(|(_, glb)| glb.clone()).collect();
+        let mut plan = plan(&sources, args["into"].as_str().unwrap_or("/Game/Man"), &args).unwrap();
+        plan["step"] = json!(put);
+        std::fs::write(at.join("plan.json"), plan.to_string()).unwrap();
+    };
+    let step = |name: &str, folder: &str, file: &str, draw: &Draw, args: Value| steps(name, folder, &[(file, draw)], args);
+    let (take, about, hold): (Move, Move, Move) = (("Take", 2., 0.4), ("About", 1., 0.2), ("Hold", 1.5, 0.1));
+    step("first", "art", "SK_Man.glb", &Draw::man(&[about, take]), json!({}));
+    step("same", "art", "SK_Man.glb", &Draw::man(&[about, take]), json!({}));
+    // One clip and one picture are others, and a clip came before the last: each is now at another place in the list.
+    let second = Draw { picture: 200, ..Draw::man(&[("About", 1., 0.35), hold, take]) };
+    step("second", "art", "SK_Man.glb", &second, json!({}));
+    step("without", "art", "SK_Man.glb", &Draw { picture: 200, ..Draw::man(&[hold, take]) }, json!({}));
+    step("smoother", "art", "SK_Man.glb", &Draw { rough: 0.5, ..Draw::man(&[about, take]) }, json!({}));
+    // Another body whose material is called the same and looks otherwise.
+    step("twin", "art", "SK_Twin.glb", &Draw { rough: 0.3, ..Draw::man(&[take]) }, json!({}));
+    let mut wrist = Draw::man(&[about, take]);
+    wrist.bones.insert(3, ("lowerarm_r", Some(2), [-0.3, 0.1, 0.]));
+    wrist.bones[4] = ("hand_r", Some(3), [-0.2, 0.1, 0.1]);
+    step("another_skeleton", "art", "SK_Man.glb", &wrist, json!({}));
+    let mut finger = Draw::man(&[about, take]);
+    finger.bones.push(("finger_r", Some(3), [-0.1, 0., 0.]));
+    step("one_more_bone", "art", "SK_Man.glb", &finger, json!({}));
+    step("alone", "other", "SK_Man.glb", &Draw::man(&[take]), json!({"into": "/Game/Alone"}));
+    step("no_more_alone", "other", "SK_Man.glb", &Draw::man(&[about, take]), json!({"into": "/Game/Alone"}));
+    step("door", "art", "SM_Door.glb", &Draw::door(), json!({"into": "/Game/Props"}));
+    let gate = Draw { socket: true, ..Draw::door() };
+    let far = Draw { hulls: 0, ..Draw::door() };
+    steps("gate", "art", &[("SM_Gate.glb", &gate), ("SM_Gate_LOD1.glb", &far), ("SM_Gate_LOD2.glb", &far)], json!({"into": "/Game/Props"}));
+    let (gate, far) = (Draw { half: 0.7, socket: true, ..Draw::door() }, Draw { half: 0.7, hulls: 0, ..Draw::door() });
+    steps("wider_gate", "art", &[("SM_Gate.glb", &gate), ("SM_Gate_LOD1.glb", &far), ("SM_Gate_LOD2.glb", &far)], json!({"into": "/Game/Props"}));
+    // A body in a robe: shapes its clips move, and the bones of cloth that swings.
+    let robe = Draw { faces: vec!["blink", "fold_01"], tail: 60, socket: true, ..Draw::man(&[about, take]) };
+    steps("robe", "art", &[("SK_Robe.glb", &robe), ("SK_Robe_LOD1.glb", &Draw { clips: vec![], ..Draw { faces: vec!["blink", "fold_01"], tail: 60, socket: true, ..Draw::man(&[]) } })], json!({"into": "/Game/Robe"}));
+    let robe = Draw { faces: vec!["blink", "fold_01", "fold_02"], tail: 60, socket: true, half: 0.32, ..Draw::man(&[about, take]) };
+    steps("other_robe", "art", &[("SK_Robe.glb", &robe), ("SK_Robe_LOD1.glb", &robe)], json!({"into": "/Game/Robe"}));
+    step("wider_door", "art", "SM_Door.glb", &Draw { half: 0.6, ..Draw::door() }, json!({"into": "/Game/Props"}));
+}
+
+#[test]
+fn a_file_says_what_the_game_has_to_have_of_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("SK_Man.glb");
+    std::fs::write(&file, Draw::man(&[("Take", 2., 0.4), ("Out", 1., 0.2)]).glb()).unwrap();
+    let said = facts(&file, &[]).unwrap();
+    // Metres with Y up become centimetres with Z up; the box is 0.6 wide, 1.2 high and 0.3 deep.
+    assert_eq!((&said["size_cm"], &said["low_cm"]), (&json!([60., 30., 120.]), &json!([-30., -15., 0.])));
+    assert_eq!((&said["kind"], &said["triangles"], &said["slots"]), (&json!("skeletal"), &json!(12), &json!(["M_Man"])));
+    assert_eq!(said["bones"], json!([["root", null], ["pelvis", "root"], ["spine_01", "pelvis"], ["hand_r", "spine_01"]]));
+    let clip = &said["clips"][0];
+    assert_eq!((&clip["asset"], &clip["engine"], &clip["seconds"]), (&json!("A_Man_Take"), &json!("SK_ManTake"), &json!(2.)));
+    let hand: Vec<&Value> = clip["poses"].as_array().unwrap().iter().map(|pose| &pose["at"][3]).collect();
+    assert_eq!(hand, [&json!([-50., 12., 140.]), &json!([-50., 12., 160.]), &json!([-50., 12., 180.])]);
+    let roles: Vec<_> = said["pictures"].as_array().unwrap().iter().map(|one| (one["name"].as_str().unwrap(), one["role"].as_str().unwrap(), one["part"].is_string())).collect();
+    assert_eq!(roles, [("T_Man_BC", "color", true), ("T_Man_N", "normal", true), ("T_Man_ORM", "orm", true)]);
+    assert_eq!((&said["materials"][0]["bare"], &said["materials"][0]["dark"]), (&json!(false), &json!(true)));
+
+    std::fs::write(&file, Draw { faces: vec!["blink", "fold_01"], tail: 60, socket: true, ..Draw::man(&[("Take", 2., 0.4)]) }.glb()).unwrap();
+    let robe = facts(&file, &[]).unwrap();
+    assert_eq!((&robe["morphs"], &robe["sockets"], robe["bones"].as_array().unwrap().len()), (&json!(["blink", "fold_01"]), &json!(["Grip"]), 64));
+    assert_eq!(robe["clips"][0]["faces"], json!([["blink", 2., 1.], ["fold_01", 2., 1.]]));
+
+    // A clip and a picture that change leave every other part what it was; so does their place in the file.
+    std::fs::write(&file, Draw { picture: 7, ..Draw::man(&[("Hold", 1., 0.), ("Out", 1., 0.2), ("Take", 2., 0.5)]) }.glb()).unwrap();
+    let again = facts(&file, &[]).unwrap();
+    let part = |said: &Value, list: &str, name: &str| said[list].as_array().unwrap().iter().find(|one| one["name"] == name).unwrap()["part"].clone();
+    assert_eq!((&said["part"], part(&said, "clips", "Out"), part(&said, "pictures", "T_Man_N")), (&again["part"], part(&again, "clips", "Out"), part(&again, "pictures", "T_Man_N")));
+    assert!(part(&said, "clips", "Take") != part(&again, "clips", "Take") && part(&said, "pictures", "T_Man_BC") != part(&again, "pictures", "T_Man_BC"));
+    std::fs::write(&file, Draw { half: 0.31, ..Draw::man(&[]) }.glb()).unwrap();
+    assert_ne!(facts(&file, &[]).unwrap()["part"], said["part"]);
+
+    std::fs::write(dir.path().join("SM_Door.glb"), Draw::door().glb()).unwrap();
+    let door = facts(&dir.path().join("SM_Door.glb"), &[]).unwrap();
+    assert_eq!((&door["kind"], &door["hulls"], &door["size_cm"], &door["materials"][0]["bare"]), (&json!("static"), &json!(1), &json!([100., 50., 200.]), &json!(true)));
+}
+
+#[test]
+fn files_are_sorted_and_what_cannot_come_is_said() {
+    let dir = tempfile::tempdir().unwrap();
+    let put = |name: &str, bytes: &[u8]| { let path = dir.path().join(name); std::fs::write(&path, bytes).unwrap(); path };
+    let door = Draw::door().glb();
+    let files = [put("SM_Door.glb", &door), put("SM_Door_LOD1.glb", &door), put("SM_Alone_LOD1.glb", &door), put("T_Oak_N.png", &Draw::man(&[]).png(1))];
+    let (models, pictures) = sort(&files).unwrap();
+    assert_eq!(models.iter().map(|(file, lods)| (file.file_name().unwrap().to_str().unwrap(), lods.len())).collect::<Vec<_>>(), [("SM_Alone_LOD1.glb", 0), ("SM_Door.glb", 1)]);
+    assert_eq!(pictures.len(), 1);
+    let why = |files: &[PathBuf]| plan(files, "/Game/A", &json!({})).unwrap_err().to_string();
+    assert!(why(&[put("a.fbx", b"")]).contains("art_convert"));
+    assert!(why(&[put("SM_Half.glb", &door[..door.len() / 2])]).contains("not all there"));
+    assert!(why(&[]).contains("nothing to bring"));
+    assert!(why(&files[..2]).contains("SM_Door_LOD1.glb holds collision pieces"));
+    assert_eq!(["T_A_BC", "T_A_N", "T_A_ORM", "T_A_Rough", "T_Moss", "Moss"].map(role), [Some("color"), Some("normal"), Some("orm"), Some("linear"), None, None]);
+
+    // A folder of a recipe's is read by its manifest, not by what lies in it.
+    put("manifest.json", json!({"recipe": "a.star", "assets": [{"asset": "SM_Door", "file": "SM_Door.glb", "lods": [{"file": "SM_Door_LOD1.glb"}]}, {"asset": "SM_B", "file": "SM_B.glb"}], "textures": {"T_Oak": {"files": ["T_Oak_N.png"], "material": "T_Oak"}}}).to_string().as_bytes());
+    assert_eq!(written(dir.path(), &[]).unwrap().len(), 4);
+    assert_eq!(written(dir.path(), &["SM_Door".into()]).unwrap().len(), 2);
+}
+
+/// Clips, pictures and the rest, imported again into a stand-in for the editor that finds the parts of a
+/// file as Interchange does: by place or by name.
+#[test]
+fn a_file_comes_in_whole_and_again_without_losing_what_holds_it() {
+    let dir = tempfile::tempdir().unwrap();
+    steps(dir.path());
+    let runner = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/unreal_py/tests/run_art.py");
+    let Ok(output) = Command::new("python3").arg("-B").arg(&runner).arg(dir.path()).output() else { eprintln!("python3 not found; skipping"); return };
+    assert!(output.status.success(), "{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+}
+
+/// The same in a real editor, in a project of its own (`unreal_py/tests/real_import.py`):
+/// `RELAY_UE_ENGINE=/path/to/UE_5.9.0 cargo test -p relay-cli --bin relay what_a_real_editor -- --ignored --nocapture`
+/// It draws without a window and takes a turn on the machine like any editor: start it with
+/// `relay turn --memory 6 --gpu 3 --expect 15m -- …`. `RELAY_UE_SCRATCH` keeps the project.
+#[test]
+#[ignore]
+fn what_a_real_editor_makes_of_it() {
+    let engine = PathBuf::from(std::env::var("RELAY_UE_ENGINE").expect("RELAY_UE_ENGINE names the engine's folder"));
+    let own = tempfile::Builder::new().prefix("art-import").tempdir_in(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target")).unwrap();
+    let root = std::env::var_os("RELAY_UE_SCRATCH").map_or_else(|| own.path().to_path_buf(), PathBuf::from).canonicalize().unwrap();
+    assert!(!root.join("Content").exists(), "{} holds a project already; this writes over what it finds", root.display());
+    let uproject = root.join("ArtImport.uproject");
+    let plugins = ["PythonScriptPlugin", "EditorScriptingUtilities", "SequencerScripting", "Interchange", "InterchangeEditor"].map(|name| json!({"Name": name, "Enabled": true}));
+    std::fs::write(&uproject, json!({"FileVersion": 3, "Plugins": plugins}).to_string()).unwrap();
+    std::fs::create_dir_all(root.join("Content")).unwrap();
+    let steps_at = root.join("Steps");
+    steps(&steps_at);
+    let python = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/unreal_py");
+    let mut command = Command::new(crate::unreal_process::editor_binary(&engine));
+    command.arg(&uproject).arg(format!("-ExecutePythonScript={}", python.join("tests/real_import.py").display())).args(["-Unattended", "-NoSplash", "-NoSound", "-stdout"]);
+    crate::unreal_process::no_window(&mut command);
+    command.env("RELAY_ART_STEPS", &steps_at).env("RELAY_ART_PY", &python);
+    let ended = relay_core::proc::output_of_tree(&mut command, Duration::from_secs(3600)).unwrap();
+    let said = std::fs::read_to_string(steps_at.join("result.json")).unwrap_or_else(|_| panic!("the editor wrote nothing (ended: {}); see {}/Saved/Logs", ended.is_some(), root.display()));
+    println!("{said}");
+    let said: Value = serde_json::from_str(&said).unwrap();
+    assert!(said["done"] == true && said["failed"].as_array().is_some_and(Vec::is_empty), "{:#}", said["failed"]);
+}

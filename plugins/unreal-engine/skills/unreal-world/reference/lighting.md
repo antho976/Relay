@@ -100,6 +100,8 @@ Virtual shadow maps cost per lamp and per pixel the lamp covers. Keep `Attenuati
 
 **MegaLights.** Sources disagree on how finished it is. Epic's 5.8 notes call it ready for production. The 5.9 documentation page still has the label "experimental", and so does the setting's own tooltip. [docs] [source] 5.9 removed its software path: it needs hardware ray tracing. [docs] Lamps that overlap share a fixed number of samples, so it shows noise and smears where many meet. [docs] In our test area the lamps lost part of their light. [tested] Try it when you have dozens of shadowed lamps, and compare still pictures.
 
+**Dark drops or blotches on a floor under a detailed model.** [tested] In our test project they came from the ray tracing copy of the mesh, its Nanite fallback, which was far rougher than the model. Lower that mesh's fallback relative error and look again. The setting is in `unreal-performance`'s `gpu-budget-and-settings.md`, under MegaLights.
+
 ## Fog
 
 - Height fog defaults: density 0.02, falloff 0.2, volumetric distance 60 m. [source] Inside a building that is already visible haze.

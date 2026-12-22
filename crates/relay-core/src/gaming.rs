@@ -318,7 +318,7 @@ pub fn detect() -> Option<String> {
                 }
                 let Ok(cmdline) = std::fs::read(format!("/proc/{pid}/cmdline")) else { continue };
                 let cmdline = String::from_utf8_lossy(&cmdline).replace('\0', " ");
-                let agents = std::fs::read(format!("/proc/{pid}/environ")).is_ok_and(|env| env.split(|b| *b == 0).any(|var| var.starts_with(b"RELAY_SESSION=")));
+                let agents = std::fs::read(format!("/proc/{pid}/environ")).is_ok_and(|env| agents_started(&env));
                 if let Some(game) = unreal_game(comm.trim(), &cmdline, &exe, agents) {
                     return Some(game);
                 }
@@ -328,10 +328,32 @@ pub fn detect() -> Option<String> {
     None
 }
 
+/// Marks a process Relay starts for an agent with its identity taken off (an Unreal editor or game
+/// the Unreal tools open, which must outlive the agent and not be reaped as its orphan): it was
+/// still the agent's doing, so it is never the person's game. Its value is the session's name.
+pub const STARTED_BY: &str = "RELAY_STARTED_BY";
+
+/// Whether an `/proc/<pid>/environ` is an agent's: it names a Relay session, or carries
+/// [`STARTED_BY`]. What the process starts, and what it leaves running after it is gone, carries
+/// the same, however it was reparented.
+fn agents_started(environ: &[u8]) -> bool {
+    environ.split(|b| *b == 0).any(|var| var.starts_with(b"RELAY_SESSION=") || var.strip_prefix(STARTED_BY.as_bytes()).is_some_and(|rest| rest.starts_with(b"=")))
+}
+
+/// Unreal's own programs, which run beside the editor or a game and are never one: in an engine
+/// install they live in `Engine/Binaries`, and a packaged build may carry some in its own folder.
+const UNREAL_HELPERS: &[&str] = &[
+    "UnrealEditor", "UnrealTraceServer", "UnrealInsights", "UnrealPak", "UnrealLightmass", "UnrealMultiUserServer",
+    "UnrealFrontend", "UnrealBuildTool", "CrashReport", "ShaderCompileWorker", "zenserver", "EpicWebHelper",
+    "LiveCodingConsole", "SwitchboardListener", "InterchangeWorker", "DatasmithCADWorker", "BootstrapPackagedGame",
+];
+
 /// Whether a process is the person playing their own Unreal game: the editor started with
-/// `-game` on screen, or a packaged build (a program under `Binaries/Linux` that is not the
-/// editor). Not one an agent started (its environment names a Relay session), and not one drawn
-/// off screen or with no renderer, which is a test, not play.
+/// `-game` on screen, or a packaged build (a program under a project's `Binaries/Linux`). Not one
+/// an agent started (its environment says so, [`agents_started`]), not one drawn off screen or
+/// with no renderer, which is a test, not play, and not the editor's command-line twin or one of
+/// Unreal's helper programs (a trace or cache server, a shader compiler), which outlive the editor
+/// that started them: anything under an engine install's `Engine/Binaries` is the engine's.
 fn unreal_game(comm: &str, cmdline: &str, exe: &str, agents: bool) -> Option<String> {
     if agents {
         return None;
@@ -340,12 +362,14 @@ fn unreal_game(comm: &str, cmdline: &str, exe: &str, agents: bool) -> Option<Str
     if has("-RenderOffscreen") || has("-nullrhi") || has("-unattended") {
         return None;
     }
-    if comm.starts_with("UnrealEditor") {
-        return has("-game").then(|| "your game in the Unreal editor".into());
-    }
     let name = exe.rsplit('/').next().unwrap_or_default();
-    (exe.contains("/Binaries/Linux/") && !name.starts_with("UnrealEditor") && !name.starts_with("CrashReport") && !name.contains("ShaderCompile"))
-        .then(|| format!("your game ({name})"))
+    if comm.starts_with("UnrealEditor") {
+        // `UnrealEditor-Cmd`, whose name the kernel cuts to `UnrealEditor-Cm`, runs commandlets.
+        let command_line = comm.starts_with("UnrealEditor-Cm") || name.starts_with("UnrealEditor-Cmd");
+        return (has("-game") && !command_line).then(|| "your game in the Unreal editor".into());
+    }
+    let helper = UNREAL_HELPERS.iter().any(|helper| name.starts_with(helper)) || name.contains("ShaderCompile");
+    (exe.contains("/Binaries/Linux/") && !exe.contains("/Engine/Binaries/") && !helper).then(|| format!("your game ({name})"))
 }
 
 /// Start the worker. It applies the saved setting at once — clearing a cap a previous engine
@@ -434,6 +458,45 @@ mod tests {
         let packaged = "/g/Packaged/Linux/Game/Binaries/Linux/Game-Linux-Shipping";
         assert_eq!(unreal_game("Game-Linux-Shi", packaged, packaged, false).as_deref(), Some("your game (Game-Linux-Shipping)"));
         assert_eq!(unreal_game("ShaderCompileW", "x", "/opt/UE/Engine/Binaries/Linux/ShaderCompileWorker", false), None);
+    }
+
+    #[test]
+    fn unreals_own_helper_programs_are_never_a_game() {
+        // What an editor leaves running, seen on the owner's machine: the trace server outlives
+        // the editor, reparented, with no Relay identity, and read as "your game".
+        let trace = "/home/a/Applications/UE_5.9.0/Engine/Binaries/Linux/UnrealTraceServer";
+        assert_eq!(unreal_game("UnrealTraceServ", "../../../Engine/Binaries/Linux/UnrealTraceServer fork --sponsor=2754139", trace, false), None);
+        for helper in ["zenserver", "CrashReportClient", "EpicWebHelper", "UnrealInsights", "ShaderCompileWorker", "SomeToolNobodyListed"] {
+            let exe = format!("/opt/UE/Engine/Binaries/Linux/{helper}");
+            assert_eq!(unreal_game(&helper[..helper.len().min(15)], &exe, &exe, false), None, "{helper}");
+        }
+        // A packaged build carries a few of the engine's programs in its own folder too.
+        for helper in ["CrashReportClient", "zenserver", "UnrealTraceServer", "EpicWebHelper"] {
+            let exe = format!("/g/Packaged/Linux/Game/Binaries/Linux/{helper}");
+            assert_eq!(unreal_game(&helper[..helper.len().min(15)], &exe, &exe, false), None, "{helper}");
+        }
+        // The editor's command-line twin runs commandlets, whatever its switches say.
+        let cmd = "/opt/UE/Engine/Binaries/Linux/UnrealEditor-Cmd";
+        assert_eq!(unreal_game("UnrealEditor-Cm", "UnrealEditor-Cmd /g/Game.uproject -game", cmd, false), None);
+        // The person's own play still counts: the editor with -game, and a packaged build.
+        assert_eq!(unreal_game("UnrealEditor", "UnrealEditor /g/GameTest.uproject /Game/Maps/Lvl_Home -game -windowed", "/opt/UE/Engine/Binaries/Linux/UnrealEditor", false).as_deref(), Some("your game in the Unreal editor"));
+        let packaged = "/home/a/Games/Penitent/Penitent/Binaries/Linux/Penitent";
+        assert_eq!(unreal_game("Penitent", packaged, packaged, false).as_deref(), Some("your game (Penitent)"));
+    }
+
+    #[test]
+    fn what_an_agent_started_is_its_own_however_it_was_started() {
+        let env = |vars: &[&str]| vars.iter().flat_map(|v| v.bytes().chain([0])).collect::<Vec<u8>>();
+        // In its own shell, through `relay turn` (whose run inherits the shell), or left running.
+        assert!(agents_started(&env(&["HOME=/h", "RELAY_SESSION=spry-kestrel", "PATH=/bin"])));
+        // Opened by the Unreal tools, which take the agent's identity off and mark it instead.
+        assert!(agents_started(&env(&["HOME=/h", "RELAY_STARTED_BY=spry-kestrel"])));
+        assert!(agents_started(b"HOME=/h\0RELAY_STARTED_BY=x"), "no NUL after the last");
+        assert!(!agents_started(&env(&["HOME=/h", "PATH=/bin"])), "the person's own");
+        assert!(!agents_started(&env(&["XRELAY_SESSION=a", "RELAY_STARTED_BYX=a", "MY_RELAY_STARTED_BY=a"])));
+        let editor = "/opt/UE/Engine/Binaries/Linux/UnrealEditor";
+        let agents = agents_started(&env(&["RELAY_STARTED_BY=spry-kestrel"]));
+        assert_eq!(unreal_game("UnrealEditor", "UnrealEditor /g/GameTest.uproject /Engine/Maps/Entry?game=/Script/GameTest.GTBossMode -game -windowed", editor, agents), None, "an agent's boss test on screen");
     }
 
     #[test]

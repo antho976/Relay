@@ -3,7 +3,9 @@
 //! settings (`settings.set`), which the window reads back when the engine says they changed; how
 //! many threads agents get during a game is the engine's own `performance.gaming.threads`, and
 //! how long an unused model keeps the graphics card its `threads.local.idle_minutes`, and what
-//! agents ask before (`guardrails.asks`) the guardrail's own.
+//! agents ask before (`guardrails.asks`) the guardrail's own. The ElevenLabs key goes to the engine's
+//! keyring (`video.elevenlabs.key_set`) and what agents may spend with it a day is
+//! `sound.credits_a_day`.
 use std::sync::Arc;
 
 use gpui::{AnyElement, Context, Div, FontWeight, SharedString, Window, div, prelude::*, px, rgb};
@@ -51,6 +53,7 @@ enum Section {
     Told,
     New,
     Answers,
+    Sound,
     Projects,
 }
 
@@ -97,6 +100,17 @@ pub struct Settings {
     /// The address of a repository to clone, as typed; a clone under way says so.
     address: gpui::Entity<InputState>,
     cloning: bool,
+    /// The Sound section, asked for when it is shown (ElevenLabs answers it): whether a key is
+    /// saved, the plan's credits, and what agents may spend and spent today.
+    eleven: Value,
+    sound_stale: bool,
+    /// A key as it is typed, in dots. It goes to the engine and is emptied; nothing gives it back.
+    secret: gpui::Entity<InputState>,
+    replacing: bool,
+    saving: bool,
+    /// Credits a day as typed: stored on Enter and when the field is left; empty is a tenth.
+    credits: gpui::Entity<InputState>,
+    _credited: gpui::Subscription,
 }
 
 /// The person's name and the file of their picture, as stored under `v5.me`.
@@ -190,9 +204,17 @@ impl Settings {
             }
         });
         let address = cx.new(|cx| InputState::new(window, cx).placeholder("https://github.com/you/game.git"));
+        let secret = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("Paste the key"));
+        let credits = cx.new(|cx| InputState::new(window, cx).placeholder("A tenth"));
+        let credited = cx.subscribe_in(&credits, window, |settings: &mut Settings, _, event: &InputEvent, window, cx| {
+            if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                settings.store_credits(window, cx);
+            }
+        });
         let mut settings = Settings { link, v5: Value::Null, threads: 2, asks: Value::Null, models: Value::Null, claude: Value::Null, menu: None, section: Section::Look, error: None, read_failed: false, reading: false, stale: false, name, _named: named, read_once: false,
             projects: Vec::new(), kept: Vec::new(), removed: Vec::new(), projects_stale: true, sure: None,
-            workspaces: Vec::new(), workspace: None, address, cloning: false };
+            workspaces: Vec::new(), workspace: None, address, cloning: false,
+            eleven: Value::Null, sound_stale: true, secret, replacing: false, saving: false, credits, _credited: credited };
         settings.read(window, cx);
         settings
     }
@@ -202,6 +224,78 @@ impl Settings {
         let typed = self.name.read(cx).value().trim().to_string();
         if self.read_once && self.v5["me"]["name"].as_str().unwrap_or_default() != typed {
             self.set("v5.me.name", json!(typed), window, cx);
+        }
+        self.store_credits(window, cx);
+        self.drop_secret(window, cx);
+    }
+
+    /// A key typed and not saved is not kept in the window.
+    fn drop_secret(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.replacing = false;
+        self.secret.update(cx, |secret, cx| secret.set_value("", window, cx));
+    }
+
+    /// Reads what the Sound section shows. A number being typed stays as typed.
+    fn read_sound(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sound_stale = false;
+        self.sound_op("video.elevenlabs.status", json!({}), window, cx);
+    }
+
+    /// Runs `op`, one of the three that answer how the ElevenLabs key stands, and shows its answer.
+    fn sound_op(&mut self, op: &'static str, payload: Value, window: &mut Window, cx: &mut Context<Self>) {
+        (self.sure, self.saving) = (None, true);
+        let link = self.link.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let got = cx.background_executor().spawn(async move { link.call(op, payload) }).await;
+            this.update_in(cx, |settings, window, cx| {
+                settings.saving = false;
+                match got {
+                    Ok(status) => {
+                        let stored = if status["a_day_set"] == true { status["a_day"].as_i64().map(|n| n.to_string()).unwrap_or_default() } else { String::new() };
+                        settings.eleven = status;
+                        if !gpui::Focusable::focus_handle(settings.credits.read(cx), cx).is_focused(window) {
+                            settings.credits.update(cx, |credits, cx| credits.set_value(stored, window, cx));
+                        }
+                        settings.error = None;
+                        if op != "video.elevenlabs.status" {
+                            settings.drop_secret(window, cx);
+                        }
+                    }
+                    Err(refused) => (settings.error, settings.read_failed) = (Some(refused.words()), false),
+                }
+                cx.notify();
+            }).ok();
+        }).detach();
+        cx.notify();
+    }
+
+    fn save_secret(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let key = self.secret.read(cx).value().trim().to_string();
+        if !key.is_empty() && !self.saving {
+            self.sound_op("video.elevenlabs.key_set", json!({"key": key}), window, cx);
+        }
+    }
+
+    /// The credits a day as typed, stored when they are a number and not the one stored.
+    fn store_credits(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.eleven["saved"] != true {
+            return;
+        }
+        let stored = (self.eleven["a_day_set"] == true).then(|| self.eleven["a_day"].as_i64()).flatten();
+        match credits_of(&self.credits.read(cx).value()) {
+            Err(why) => {
+                (self.error, self.read_failed) = (Some(why), false);
+                cx.notify();
+            }
+            Ok(typed) if typed != stored => {
+                (self.eleven["a_day"], self.eleven["a_day_set"]) = (json!(typed), json!(typed.is_some()));
+                self.set("sound.credits_a_day", json!(typed), window, cx);
+            }
+            Ok(_) if self.error.as_deref() == Some(NO_NUMBER) => {
+                self.error = None;
+                cx.notify();
+            }
+            Ok(_) => {}
         }
     }
 
@@ -442,19 +536,24 @@ impl Settings {
             if self.models.is_object() {
                 self.models["idle_minutes"] = value.clone();
             }
-        } else if let Some(threads) = value.as_u64() {
-            self.threads = threads;
+        } else if path == "performance.gaming.threads" {
+            self.threads = value.as_u64().unwrap_or(self.threads);
         }
         (self.menu, self.error) = (None, None);
         let link = self.link.clone();
         cx.spawn_in(window, async move |this, cx| {
             let answer = cx.background_executor().spawn(async move { link.call("settings.set", json!({"path": path, "value": value})) }).await;
-            if let Err(refused) = answer {
-                this.update(cx, |settings, cx| {
+            this.update(cx, |settings, cx| {
+                if let Err(refused) = answer {
                     (settings.error, settings.read_failed) = (Some(Refused::words(&refused)), false);
                     settings.told(cx);
-                }).ok();
-            }
+                }
+                // What a day comes to is the engine's to say, once it has the new number.
+                if path == "sound.credits_a_day" {
+                    settings.sound_stale = true;
+                    cx.notify();
+                }
+            }).ok();
         }).detach();
         cx.notify();
     }
@@ -681,7 +780,90 @@ impl Settings {
     }
 }
 
+/// 1234567 as 1,234,567.
+fn grouped(n: i64) -> String {
+    let digits = n.unsigned_abs().to_string();
+    let parts: Vec<&str> = (0..digits.len()).rev().step_by(3).map(|end| &digits[(end + 1).saturating_sub(3)..=end]).collect();
+    format!("{}{}", if n < 0 { "-" } else { "" }, parts.into_iter().rev().collect::<Vec<_>>().join(","))
+}
+
+const NO_NUMBER: &str = "Credits a day is a whole number, or empty for a tenth of the plan's month.";
+
+/// What is typed for credits a day: none when empty, else a whole number, its commas and spaces
+/// aside.
+pub fn credits_of(typed: &str) -> Result<Option<i64>, String> {
+    let digits: String = typed.chars().filter(|c| !matches!(c, ',' | ' ' | '\u{a0}' | '\'')).collect();
+    if digits.is_empty() {
+        return Ok(None);
+    }
+    digits.parse::<i64>().ok().filter(|n| (0..=1_000_000_000).contains(n)).map(Some).ok_or_else(|| NO_NUMBER.to_string())
+}
+
+/// The line under the ElevenLabs key: whether it is saved and what its plan has left.
+pub fn eleven_note(status: &Value) -> String {
+    if status["saved"] != true {
+        return "Agents make sounds, voices and music with it. It is kept in this PC's keyring; no agent sees it, and it is not shown again.".to_string();
+    }
+    let left = status["characters_left"].as_i64().map(|left| match status["a_month"].as_i64() {
+        Some(month) => format!("{} credits left, of {} a month", grouped(left.max(0)), grouped(month)),
+        None => format!("{} credits left", grouped(left.max(0))),
+    });
+    let tier = status["tier"].as_str().filter(|tier| !tier.is_empty()).map(|tier| format!("{} plan", tier.replace('_', " ")));
+    let said = [tier, left].into_iter().flatten().collect::<Vec<_>>().join(", ");
+    if said.is_empty() { "Saved. ElevenLabs does not say what the plan has left.".to_string() } else { format!("Saved. {}{}.", said[..1].to_uppercase(), &said[1..]) }
+}
+
+/// The line under Credits a day: what it comes to and what is spent.
+pub fn day_note(status: &Value) -> String {
+    let spent = grouped(status["spent_today"].as_i64().unwrap_or(0));
+    match (status["a_day"].as_i64(), status["a_day_set"] == true) {
+        (Some(day), false) => format!("What all agents may spend together. Empty is a tenth of the plan's month: {}. Spent today: {spent}.", grouped(day)),
+        (Some(_), true) => format!("What all agents may spend together, until midnight. Empty is a tenth of the plan's month. Spent today: {spent}."),
+        (None, _) => format!("Agents wait for a number here: ElevenLabs does not say what the plan has. Spent today: {spent}."),
+    }
+}
+
 impl Settings {
+    /// Sound: the ElevenLabs key, saved, replaced and removed but never shown, and what agents may
+    /// spend with it a day.
+    fn sound(&self, cx: &mut Context<Self>) -> Div {
+        let boxed = |state: &gpui::Entity<InputState>, wide: f32| div().w(px(wide)).h(px(32.)).px(px(4.)).flex().items_center().rounded(px(8.)).bg(rgb(CARD)).text_size(px(13.))
+            .child(Input::new(state).appearance(false).context_menu(crate::fields::menu(state)));
+        let section = div().w_full().flex().flex_col();
+        // Asked, and not answered yet: what is saved is not known.
+        if !self.eleven.is_object() {
+            return section.child(row("ElevenLabs key", Some(if self.saving { "Asking ElevenLabs." } else { "Not known." }.to_string()), div()));
+        }
+        let saved = self.eleven["saved"] == true;
+        let sure = self.sure.as_ref().filter(|(at, _)| at == "eleven").map(|(_, says)| says.clone());
+        let mut keys = div().flex().items_center().gap(px(8.));
+        if !saved || self.replacing {
+            let word = if self.saving { "Checking" } else { "Save" };
+            keys = keys.child(boxed(&self.secret, 220.)).child(key("eleven-save", word).on_click(cx.listener(|settings, _, window, cx| settings.save_secret(window, cx))));
+            if saved {
+                keys = keys.child(key("eleven-keep", "Cancel").on_click(cx.listener(|settings, _, window, cx| {
+                    settings.drop_secret(window, cx);
+                    cx.notify();
+                })));
+            }
+        } else {
+            keys = keys.child(key("eleven-replace", "Replace").on_click(cx.listener(|settings, _, _, cx| {
+                (settings.replacing, settings.sure) = (true, None);
+                cx.notify();
+            })));
+            keys = keys.child(match sure {
+                None => key("eleven-remove", "Remove").on_click(cx.listener(|settings, _, _, cx| {
+                    settings.sure = Some(("eleven".to_string(), "Agents make no more sounds until a key is saved again. Press again to remove it.".to_string()));
+                    cx.notify();
+                })),
+                Some(_) => key("eleven-remove", "Remove it").on_click(cx.listener(|settings, _, window, cx| settings.sound_op("video.elevenlabs.key_remove", json!({}), window, cx))),
+            });
+        }
+        let note = sure.unwrap_or_else(|| eleven_note(&self.eleven));
+        section.child(row("ElevenLabs key", Some(note), keys))
+            .children(saved.then(|| row("Credits a day", Some(day_note(&self.eleven)), boxed(&self.credits, 120.))))
+    }
+
     /// Claude Code and the models of this PC are there to set only when the engine says so.
     fn has_answers(&self) -> bool {
         self.claude.is_object() || self.models["models"].is_array()
@@ -696,15 +878,23 @@ impl Render for Settings {
         if self.section == Section::Projects && self.projects_stale {
             self.read_projects(window, cx);
         }
+        if self.section == Section::Sound && self.sound_stale {
+            self.read_sound(window, cx);
+        }
         let answers = self.has_answers();
         let section = if self.section == Section::Answers && !answers { Section::Look } else { self.section };
         let mut bar = switch_bar();
-        for (at, (which, name)) in [(Section::Look, "Look"), (Section::Told, "Being told"), (Section::New, "New chats"), (Section::Answers, "Models"), (Section::Projects, "Projects")].into_iter().enumerate() {
+        for (at, (which, name)) in [(Section::Look, "Look"), (Section::Told, "Being told"), (Section::New, "New chats"), (Section::Answers, "Models"), (Section::Sound, "Sound"), (Section::Projects, "Projects")].into_iter().enumerate() {
             if which == Section::Answers && !answers {
                 continue;
             }
-            bar = bar.child(switch_tab(("section", at), name, which == section).on_click(cx.listener(move |settings, _, _, cx| {
+            bar = bar.child(switch_tab(("section", at), name, which == section).on_click(cx.listener(move |settings, _, window, cx| {
+                if settings.section == Section::Sound {
+                    settings.drop_secret(window, cx);
+                }
                 (settings.section, settings.menu) = (which, None);
+                // What the plan has left is asked for each time it is looked at.
+                settings.sound_stale = which == Section::Sound;
                 cx.notify();
             })));
         }
@@ -716,6 +906,7 @@ impl Render for Settings {
             Section::Told => self.tell(cx),
             Section::New => self.new_chats(cx),
             Section::Answers => self.answers(cx),
+            Section::Sound => self.sound(cx),
             Section::Projects => self.projects_section(cx),
         };
         div().id("settings").size_full().overflow_y_scrollbar().p(px(36.)).flex().flex_col().gap(px(24.))
@@ -746,6 +937,19 @@ mod tests {
         assert_eq!(EFFORTS[picked(EFFORTS, &set["new"]["effort"])].0, "High");
         // A colour that is not one of the six, typed into the store by hand, is not drawn.
         assert_eq!(accent_of(&json!({"look": {"accent": "#FF00FF"}})), ACCENTS[0]);
+    }
+
+    #[test]
+    fn the_elevenlabs_key_says_what_its_plan_has_and_never_itself() {
+        assert!(eleven_note(&json!({"saved": false})).starts_with("Agents make sounds"));
+        let saved = json!({"saved": true, "tier": "creator", "characters_left": 99_000, "a_month": 100_000, "a_day": 10_000, "a_day_set": false, "spent_today": 1_240});
+        assert_eq!(eleven_note(&saved), "Saved. Creator plan, 99,000 credits left, of 100,000 a month.");
+        assert_eq!(day_note(&saved), "What all agents may spend together. Empty is a tenth of the plan's month: 10,000. Spent today: 1,240.");
+        assert_eq!(eleven_note(&json!({"saved": true})), "Saved. ElevenLabs does not say what the plan has left.");
+        assert!(day_note(&json!({"saved": true})).starts_with("Agents wait for a number here"));
+        assert_eq!((credits_of(" 12,500 "), credits_of("")), (Ok(Some(12_500)), Ok(None)));
+        assert!(credits_of("lots").is_err() && credits_of("-5").is_err() && credits_of("1.5").is_err());
+        assert_eq!([grouped(0), grouped(999), grouped(1_000), grouped(1_234_567)], ["0", "999", "1,000", "1,234,567"]);
     }
 
     #[test]

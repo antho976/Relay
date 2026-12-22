@@ -34,17 +34,21 @@ pub fn register(e: &mut Engine) {
                 asked.expect = crate::runs::get(ctx.engine(), run, 0)?.expect_minutes;
             }
             let run = asked.run;
-            let id = match p.turn_id {
-                Some(id) => ctx.engine().turns.hand_over(id, session.map(|(id, _)| id), asked)?,
+            let (id, new) = match p.turn_id {
+                Some(id) => (ctx.engine().turns.hand_over(id, session.map(|(id, _)| id), asked)?, true),
                 None => ctx.engine().turns.ask(session, asked, &room)?,
             };
             // The grant itself is the worker's, a few milliseconds later and off this request.
+            // Asked for again, a turn is as it was: said to have changed, it woke whoever waits
+            // for a change to ask again, for as long as they waited.
             ctx.after_commit(move |engine| {
                 if let Some(run) = run {
                     crate::runs::saved(&engine, run);
                 }
-                turns::announce(&engine);
-                turns::nudge();
+                if new {
+                    turns::announce(&engine);
+                    turns::nudge();
+                }
             });
             ctx.engine().turns.get(id).ok_or_else(|| BusError::internal("the turn vanished"))
         },

@@ -202,6 +202,16 @@ These cost hours once. Check here before debugging them again.
   restart, while `save_packages` and the Asset Registry kept working. The tools now ask the
   registry. If you see it in your own scripts, use the registry, and restart the editor when
   convenient.
+- *Bringing a glb in, the first time and every time after, is one call*: `ue_model {art: "Art/man.star", into: "/Game/Characters/Man"}`
+  (a recipe, a `.glb`, a folder or a list). It renews mesh, clips, textures and materials in place, brings new clips, names those
+  gone from the file, compares sizes, bones and poses with it, and says in `lost` what in the level let go. Don't write an import
+  script for it, and never delete an asset to import it again: every actor, sequence and Blueprint that shows it goes empty without
+  a word. It happened. [tested, UE 5.8.2 and 5.9.0]
+  Why a script goes wrong [tested]: an import whose name is an existing asset becomes a reimport of that asset alone
+  (`UInterchangeManager::ImportInternal`), so clips and textures stay old and new clips do not come; and
+  `InterchangeManager.reimport_asset` knows a clip by its place in the file, so after a clip was put before it, another's movement
+  lands in it (`ShouldReimportFactoryNode`, the uid in `InterchangeGltfAnimation.cpp`). `ue_python` still names in `import_problems`
+  what an import of your own left old.
 - *Re-importing over an existing mesh* kept the old import settings and data; consolidating
   half-worked, and a deleted file stayed on disk until a restart. `blender_to_unreal` imports with
   `replace_existing_settings`. When a re-import still looks stale, import under a new name and

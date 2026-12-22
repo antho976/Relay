@@ -70,7 +70,7 @@ pub struct Grid {
 }
 
 /// In-place radix-2 FFT of `re` + i`im`, `N` long.
-fn fft(re: &mut [f64], im: &mut [f64], cos: &[f64], sin: &[f64]) {
+pub(crate) fn fft(re: &mut [f64], im: &mut [f64], cos: &[f64], sin: &[f64]) {
     let n = re.len();
     let mut j = 0;
     for i in 1..n {

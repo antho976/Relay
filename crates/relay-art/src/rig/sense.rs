@@ -136,13 +136,19 @@ fn balance(s: &Seen, middle: &[V3], say: &mut Say) {
     let near = 0.02 * scale.max(0.5);
     let sole: Vec<Vec<(usize, V3)>> = legs.iter().map(|&k| soles(s.f, k, s.rest, 0.012, 40)).collect();
     let floor = sole.iter().flatten().map(|(j, p)| s.rest[*j].point(*p)[2]).fold(f32::MAX, f32::min).min(0.);
-    let off: Vec<Option<(f32, [f32; 2])>> = s.frames.iter().zip(middle).map(|(g, m)| {
+    // Knees, hands or a seat that carry it do so as feet do.
+    let more = super::touch::carriers(s.f, s.c, near);
+    let off: Vec<Option<(f32, [f32; 2])>> = s.frames.iter().zip(middle).enumerate().map(|(i, (g, m))| {
         let down: Vec<Vec<[f32; 2]>> = sole.iter().map(|one| one.iter().map(|(j, p)| g[*j].point(*p)).filter(|p| p[2] < floor + near).map(|p| [p[0], p[1]]).collect()).collect();
+        if let Some(more) = more.get(i).filter(|m| !m.is_empty()) {
+            return Some(outside(&[down.concat(), more.clone()].concat(), [m[0], m[1]]));
+        }
         // Only with every foot down: on one, a body that steps is meant to be falling to the next.
         down.iter().all(|d| !d.is_empty()).then(|| outside(&down.concat(), [m[0], m[1]]))
     }).collect();
     // The longest run of frames past the line, and the worst in it.
-    let (line, hold) = (0.06 * scale, (0.3 * s.c.fps).ceil() as usize);
+    // What is large falls as slowly as it moves.
+    let (line, hold) = (0.06 * scale, (0.3 * scale.max(1.).sqrt() * s.c.fps).ceil() as usize);
     // A run past the line: its first and last frame, how far at worst, which way, and when.
     type Run = (usize, usize, f32, [f32; 2], usize);
     let (mut run, mut best): (usize, Option<Run>) = (0, None);
@@ -241,14 +247,9 @@ fn lifeless(s: &Seen, say: &mut Say) {
 
 // ------------------------------------------------------------------ what is held
 
-/// Something worn that moves with one bone (a sword, a cup): how far it goes into the body, at up
-/// to sixteen times. The hand that holds it, and the bones beside, do not count.
-fn held(s: &Seen, say: &mut Say) {
-    let (f, n) = (s.f, s.c.frames.len());
-    let Some(part) = f.mesh.u32s("part") else { return };
-    if f.skin.len() != f.mesh.vertices() {
-        return;
-    }
+/// Each part that hangs on one bone alone, with that bone; none when every part does.
+fn rigid_parts(f: &Figure) -> Vec<(usize, usize)> {
+    let Some(part) = f.mesh.u32s("part").filter(|_| f.skin.len() == f.mesh.vertices()) else { return Vec::new() };
     let parts = part.iter().copied().max().map_or(0, |m| m as usize + 1);
     // Each part's one bone, if every point of it hangs on that bone alone.
     let mut one: Vec<Option<Option<u16>>> = vec![None; parts];
@@ -261,15 +262,29 @@ fn held(s: &Seen, say: &mut Say) {
         }
     }
     let all: Vec<(usize, usize)> = one.iter().enumerate().filter_map(|(p, b)| b.flatten().map(|b| (p, b as usize))).collect();
-    if all.len() == parts {
-        return;
-    }
-    // Only what a hand holds: an eye or a hat moves with the head and is no prop.
-    let in_hand = |mut j: usize| loop {
-        if s.name(j).to_lowercase().contains("hand") { break true }
+    if all.len() == parts { Vec::new() } else { all }
+}
+
+/// The parts a hand holds, with their bones: an eye or a hat moves with the head and is no prop.
+pub fn in_hand(f: &Figure) -> Vec<(usize, usize)> {
+    of_hands(f, &rigid_parts(f))
+}
+
+fn of_hands(f: &Figure, rigid: &[(usize, usize)]) -> Vec<(usize, usize)> {
+    let hand = |mut j: usize| loop {
+        if f.joints[j].name.to_lowercase().contains("hand") { break true }
         match f.joints[j].parent { Some(p) => j = p, None => break false }
     };
-    let rigid: Vec<(usize, usize)> = all.iter().copied().filter(|(_, b)| in_hand(*b)).collect();
+    rigid.iter().copied().filter(|(_, b)| hand(*b)).collect()
+}
+
+/// Something worn that moves with one bone (a sword, a cup): how far it goes into the body, at up
+/// to sixteen times. The hand that holds it, and the bones beside, do not count.
+fn held(s: &Seen, say: &mut Say) {
+    let (f, n) = (s.f, s.c.frames.len());
+    let Some(part) = f.mesh.u32s("part") else { return };
+    let all = rigid_parts(f);
+    let rigid = of_hands(f, &all);
     if rigid.is_empty() {
         return;
     }

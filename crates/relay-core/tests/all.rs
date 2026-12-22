@@ -160,6 +160,8 @@ mod session_lows;
 mod sessions;
 #[path = "shell_session.rs"]
 mod shell_session;
+#[path = "sound.rs"]
+mod sound;
 #[path = "task_comments.rs"]
 mod task_comments;
 #[path = "task_edges.rs"]

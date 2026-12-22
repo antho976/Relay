@@ -169,3 +169,75 @@ fn a_worktree_outside_the_sessions_write_roots_is_refused() {
     let a = call(&s, &root, json!({"op": "build", "recipe": "art/home.star", "assets": ["SM_Tap"], "write_roots": [root.parent().unwrap().to_string_lossy()]}));
     assert_eq!(a["ok"], true, "{a}");
 }
+
+/// A box with a name the checks refuse, one that is right, and a figure whose clip jumps.
+const BAD: &str = "a = Asset('Crate')\na.box((.1, .1, .1))\na.done()\nb = Asset('SM_Fine')\nb.box((.1, .1, .1))\nb.done()\n\
+    d = Figure('SK_D')\nd.bone('root')\nd.bone('lid', 'root', at=(0, 0, .5))\nd.add(solid.box((1, 1, .1)), 'Oak', at='lid')\nd.done()\n\
+    d.clip('Open', 1).keys('lid', [(0, (0, 0, 0)), (.5, (0, 0, 0)), (.53, (0, 0, 80)), (1, (0, 0, 80))])\n";
+
+#[test]
+fn a_failing_check_is_exported_only_by_name_and_with_a_reason() {
+    let root = worktree("accept");
+    std::fs::write(root.join("art/bad.star"), BAD).unwrap();
+    let s = Service::new(Default::default());
+    let export = |more: Value| {
+        let mut r = json!({"op": "export", "recipe": "art/bad.star", "dir": "out"});
+        more.as_object().unwrap().iter().for_each(|(k, v)| r[k] = v.clone());
+        call(&s, &root, r)
+    };
+    let checks = |a: &Value| a["failed"].as_array().unwrap().iter().map(|f| f["check"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let a = export(json!({}));
+    assert_eq!((a["ok"].as_bool(), checks(&a)), (Some(false), vec!["jump".to_string(), "name".into()]), "{a}");
+    assert!(a["failed"][0]["name"] == "SK_D" && a["failed"][0]["clip"] == "Open" && a["failed"][0]["fix"].is_string(), "{a}");
+    // What waived everything says what to send instead.
+    let a = export(json!({"force": true}));
+    let message = a["error"]["message"].as_str().unwrap();
+    assert!(a["ok"] == false && message.starts_with("force no longer") && message.contains(r#"accept=[{"check":"jump","of":"Open","why""#), "{a}");
+    let jump = json!({"check": "jump", "why": "the lid is thrown open by the blast, in one frame"});
+    let a = export(json!({"accept": [jump], "force": true}));
+    assert_eq!(checks(&a), ["name"], "only what is left: {a}");
+    assert!(!root.join("out").exists(), "all or nothing");
+    let a = export(json!({"accept": [jump, {"check": "name", "why": "ok"}]}));
+    assert!(a["error"]["message"].as_str().unwrap().contains("is no reason"), "{a}");
+    for engine in ["godot", "unreal"] {
+        let a = export(json!({"engine": engine, "accept": [jump, {"check": "name", "of": "Crate", "why": "the level's own script looks for this name"}, {"check": "poke", "why": "the lid hides what is under it"}]}));
+        assert_eq!(a["ok"], true, "{a}");
+        assert!(a["accepted"][0].as_str().unwrap().starts_with("SK_D Open: jump: lid jumps") && a["accept_met_nothing"].as_array().unwrap().len() == 1, "{a}");
+    }
+    let read = |p: &str| serde_json::from_slice::<Value>(&std::fs::read(root.join(p)).unwrap()).unwrap();
+    let m = read("out/manifest.json");
+    assert_eq!(m["assets"][0]["accepted"][0]["why"], "the level's own script looks for this name", "{m}");
+    assert!(m["assets"][1]["accepted"].is_null() && m["figures"][0]["accepted"][0]["check"] == "jump", "{m}");
+    let kept = read(relay_art::accept::RECORD);
+    assert_eq!(kept["accepted"].as_array().unwrap().len(), 2, "{kept}");
+    // It passes now: a later export of that model takes it off the record, and leaves the other's.
+    std::fs::write(root.join("art/bad.star"), BAD.replace("(.53,", "(.9,")).unwrap();
+    let a = export(json!({"assets": ["SK_D"]}));
+    assert_eq!(a["accepted_before_passes_now"], json!(["SK_D Open: jump"]), "{a}");
+    assert_eq!(read(relay_art::accept::RECORD)["accepted"].as_array().unwrap().len(), 1);
+    std::fs::write(root.join("art/bad.star"), BAD.replace("(.53,", "(.9,").replace("'Crate'", "'SM_Crate'")).unwrap();
+    let a = export(json!({"force": true}));
+    assert!(a["ok"] == true && a["force"].is_string(), "nothing left to waive: {a}");
+    assert!(!root.join(relay_art::accept::RECORD).exists(), "a whole export drops what the recipe no longer makes");
+}
+
+#[test]
+fn a_build_says_first_what_fails_and_once_where_bodies_are_explained() {
+    let root = worktree("first");
+    std::fs::write(root.join("art/bad.star"), BAD).unwrap();
+    let s = Service::new(Default::default());
+    let build = |s: &Service| call(s, &root, json!({"op": "build", "recipe": "art/bad.star"}));
+    let a = build(&s);
+    let fails = a["fails"].as_array().unwrap();
+    assert!(fails.len() == 2 && fails[0].as_str().unwrap().starts_with("SK_D Open: jump: "), "{a}");
+    let keys: Vec<&String> = a.as_object().unwrap().keys().collect();
+    assert!(keys.iter().position(|k| *k == "fails") < keys.iter().position(|k| *k == "assets"), "{keys:?}");
+    assert!(a["skill"].is_null(), "no Unreal here: {a}");
+    std::fs::create_dir(root.join("Game")).unwrap();
+    std::fs::write(root.join("Game/G.uproject"), "{}").unwrap();
+    assert!(build(&s)["skill"].as_str().unwrap().contains("unreal-animation"));
+    assert!(build(&s)["skill"].is_null(), "said once");
+    let s = Service::new(Default::default());
+    let a = call(&s, &root, json!({"op": "build", "recipe": "art/home.star", "assets": ["SM_Tap"]}));
+    assert!(a["ok"] == true && a["skill"].is_null(), "nothing moves there: {a}");
+}

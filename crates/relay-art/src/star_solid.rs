@@ -2,8 +2,9 @@
 //! bending, then put in an asset with `a.add(shape, mat)`. Nothing is made here either: each call
 //! wraps the expression in one more step.
 
-use crate::recipe::{Extra, Shape, Shatter, Solid};
+use crate::recipe::{Extra, Sculpt, Shape, Shatter, Solid, Step};
 use crate::starlib::*;
+use crate::tex::field::Field;
 use allocative::Allocative;
 use relay_mesh::math::Xf;
 use starlark::any::ProvidesStaticType;
@@ -58,6 +59,52 @@ pub fn shape_of(v: Value, what: &str) -> anyhow::Result<Shape> {
 fn step(s: Solid) -> SolidValue {
     SolidValue { shape: Shape::Solid(Box::new(s)) }
 }
+
+/// One more thing sculpted: straight after another, both are done in one go.
+fn sculpted<'v>(this: Value<'v>, b: &Bound<'v>, one: Step) -> anyhow::Result<SolidValue> {
+    let of = shape_of(this, b.fname)?;
+    let fine = b.get("fine").map(|v| num(v, &b.what("fine")).and_then(|x| more(x, &b.what("fine")))).transpose()?;
+    if let Shape::Solid(s) = &of {
+        if let Solid::Sculpt(s) = &**s {
+            let mut s = s.clone();
+            s.steps.push(one);
+            s.fine = match (s.fine, fine) { (Some(a), Some(b)) => Some(a.min(b)), (a, b) => a.or(b) };
+            return Ok(step(Solid::Sculpt(s)));
+        }
+    }
+    Ok(step(Solid::Sculpt(Box::new(Sculpt { of, fine, share: 1, steps: vec![one] }))))
+}
+
+/// A size in metres, or none for one that suits the body.
+fn size(b: &Bound, name: &str) -> anyhow::Result<Option<f64>> {
+    b.get(name).map(|v| num(v, &b.what(name)).and_then(|x| more(x, &b.what(name)))).transpose()
+}
+
+fn grain(b: &Bound) -> anyhow::Result<Option<u8>> {
+    b.get("grain").map(|_| axis(b, "grain", "x")).transpose()
+}
+
+fn seed(b: &Bound) -> anyhow::Result<u32> {
+    Ok(b.uint("seed", 1, 0)? % 1_000_000)
+}
+
+fn share(b: &Bound, name: &str, usual: f64) -> anyhow::Result<f64> {
+    let v = b.f64(name, usual)?;
+    if (0. ..=1.).contains(&v) { Ok(v) } else { anyhow::bail!("{} is from 0 to 1, not {v}", b.what(name)) }
+}
+
+/// A field for a solid's skin, which has no picture yet and so no painted height.
+fn on_skin(v: Value, what: &str) -> anyhow::Result<Field> {
+    let f = crate::star_tex::field(v, what)?;
+    let mut no = false;
+    f.each(&mut |x| no |= matches!(x, Field::Raised { .. } | Field::Sunk { .. }));
+    if no {
+        anyhow::bail!("{what} asks for tex.raised or tex.sunk, which are of painted height; on a solid use tex.edge(w) or tex.cavity(w)");
+    }
+    Ok(f)
+}
+
+const MARKS: [&str; 4] = ["broken", "edge", "low", "run"];
 
 /// What goes on a garment of another material than it: worked out on it, and worn as it is.
 fn beside(this: Value, what: &str, extra: Extra) -> anyhow::Result<SolidValue> {
@@ -242,6 +289,94 @@ fn solid_methods(builder: &mut MethodsBuilder) {
     fn rough<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>) -> anyhow::Result<SolidValue> {
         let b = bind("rough", &["amount", "size", "seed"], 2, &args.items, &kwargs)?;
         Ok(step(Solid::Rough { of: shape_of(this, "rough")?, amount: b.f64("amount", 0.)?, size: more(b.f64("size", 1.)?, "rough() `size`")?, seed: b.f64("seed", 1.)?.abs() as u64 }))
+    }
+
+    /// All that years do to "stone", "wood", "metal" or "clay": worn edges, breaks, marks of tools, pits, cracks, grain. `age` 0 to 1.
+    fn weather<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>) -> anyhow::Result<SolidValue> {
+        const ALL: [&str; 4] = ["stone", "wood", "metal", "clay"];
+        let b = bind("weather", &["what", "age", "seed", "scale", "grain", "fine"], 1, &args.items, &kwargs)?;
+        let what = b.string("what", "stone")?;
+        if !ALL.contains(&what.as_str()) {
+            anyhow::bail!("weather() is for {}, not {what:?}{}", ALL.join(", "), nearest(&what, &ALL).map(|n| format!("; did you mean {n:?}?")).unwrap_or_default());
+        }
+        sculpted(this, &b, Step::Weather { what, age: share(&b, "age", 0.6)?, scale: more(b.f64("scale", 1.)?, "weather() `scale`")?, grain: grain(&b)?, seed: seed(&b)? })
+    }
+
+    /// Outward edges worn round by about `r`, `uneven` 0 to 1.
+    fn worn<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>) -> anyhow::Result<SolidValue> {
+        let b = bind("worn", &["r", "uneven", "seed", "fine"], 0, &args.items, &kwargs)?;
+        sculpted(this, &b, Step::Worn { r: size(&b, "r")?, uneven: share(&b, "uneven", 0.7)?, seed: seed(&b)? })
+    }
+
+    /// `n` pieces broken off edges and corners, the deepest `size` deep.
+    fn chips<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>) -> anyhow::Result<SolidValue> {
+        let b = bind("chips", &["n", "size", "seed", "fine"], 0, &args.items, &kwargs)?;
+        let n = b.get("n").map(|_| b.uint("n", 1, 1).map(|n| n.min(400))).transpose()?;
+        sculpted(this, &b, Step::Chips { n, size: size(&b, "size")?, seed: seed(&b)? })
+    }
+
+    /// Broken off past a rough plane at `at` that faces `way`; `grain`: in splinters along that axis.
+    fn snap<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, heap: Heap<'v>) -> anyhow::Result<SolidValue> {
+        let b = bind("snap", &["at", "way", "rough", "grain", "seed", "fine"], 2, &args.items, &kwargs)?;
+        let way = b.v3("way", [1., 0., 0.], heap)?;
+        if way == [0.; 3] {
+            anyhow::bail!("snap() `way` is the way to what breaks off, such as (1, 0, 0)");
+        }
+        sculpted(this, &b, Step::Snap { at: b.v3("at", [0.; 3], heap)?, way, rough: size(&b, "rough")?, grain: grain(&b)?, seed: seed(&b)? })
+    }
+
+    /// `n` runs `r` thick down from the top edges, `long` a share of the way; `pool`: the puddle round its foot, this wide.
+    fn drips<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>) -> anyhow::Result<SolidValue> {
+        let b = bind("drips", &["n", "r", "long", "pool", "seed", "fine"], 0, &args.items, &kwargs)?;
+        let n = b.get("n").map(|_| b.uint("n", 1, 1).map(|n| n.min(200))).transpose()?;
+        sculpted(this, &b, Step::Drips { n, r: size(&b, "r")?, long: share(&b, "long", 0.7)?, pool: b.f64("pool", 0.)?.max(0.), seed: seed(&b)? })
+    }
+
+    /// A chisel's strokes over flat sides.
+    fn tooled<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>) -> anyhow::Result<SolidValue> {
+        let b = bind("tooled", &["deep", "wide", "seed", "fine"], 0, &args.items, &kwargs)?;
+        sculpted(this, &b, Step::Tooled { deep: size(&b, "deep")?, wide: size(&b, "wide")?, seed: seed(&b)? })
+    }
+
+    /// Small holes, some up to `size` across, a `share` of the places.
+    fn pits<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>) -> anyhow::Result<SolidValue> {
+        let b = bind("pits", &["size", "deep", "share", "seed", "fine"], 0, &args.items, &kwargs)?;
+        sculpted(this, &b, Step::Pits { size: size(&b, "size")?, deep: size(&b, "deep")?, share: share(&b, "share", 0.4)?, seed: seed(&b)? })
+    }
+
+    /// Lines it has parted along, pieces of about `size` between them; `grain`: splits along that axis.
+    fn cracks<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>) -> anyhow::Result<SolidValue> {
+        let b = bind("cracks", &["size", "deep", "share", "grain", "seed", "fine"], 0, &args.items, &kwargs)?;
+        sculpted(this, &b, Step::Cracks { size: size(&b, "size")?, deep: size(&b, "deep")?, share: share(&b, "share", 0.4)?, grain: grain(&b)?, seed: seed(&b)? })
+    }
+
+    /// Shallow hollows where it was struck.
+    fn dents<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>) -> anyhow::Result<SolidValue> {
+        let b = bind("dents", &["size", "deep", "share", "seed", "fine"], 0, &args.items, &kwargs)?;
+        sculpted(this, &b, Step::Dents { size: size(&b, "size")?, deep: size(&b, "deep")?, share: share(&b, "share", 0.35)?, seed: seed(&b)? })
+    }
+
+    /// Its surface moved out by a tex field, in metres; `low`, `edge`, `broken`, `run`: fields for what the paint is to know.
+    fn push<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>) -> anyhow::Result<SolidValue> {
+        let b = bind("push", &["by", "low", "edge", "broken", "run", "fine"], 1, &args.items, &kwargs)?;
+        let by = on_skin(b.get("by").expect("required"), "push() `by`")?;
+        if let Field::Num(h) = by {
+            if h.abs() > 0.2 {
+                anyhow::bail!("push() `by` is in metres: {h} is {} cm", h * 100.);
+            }
+        }
+        let marks = MARKS.iter().filter_map(|m| b.get(m).map(|v| Ok((m.to_string(), on_skin(v, &b.what(m))?)))).collect::<anyhow::Result<_>>()?;
+        sculpted(this, &b, Step::Push { by, marks })
+    }
+
+    /// Writes a mark the paint reads with tex.mark(name): "broken", "edge", "low" or "run", 0 to 1.
+    fn mark<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>) -> anyhow::Result<SolidValue> {
+        let b = bind("mark", &["name", "by", "fine"], 2, &args.items, &kwargs)?;
+        let name = b.string("name", "")?;
+        if !MARKS.contains(&name.as_str()) {
+            anyhow::bail!("mark() is one of {}, not {name:?}", MARKS.join(", "));
+        }
+        sculpted(this, &b, Step::Mark { name, by: on_skin(b.get("by").expect("required"), "mark() `by`")? })
     }
 }
 

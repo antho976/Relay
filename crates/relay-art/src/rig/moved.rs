@@ -92,6 +92,30 @@ fn reach(f: &Figure, g: &[Trs]) -> f32 {
     (z.clone().fold(f32::MIN, f32::max) - z.fold(f32::MAX, f32::min)).max(0.01)
 }
 
+/// How much larger `to` is for the way it goes: its legs against theirs. Theirs are the bones that
+/// move ours, whatever a file calls them: `LeftLeg` is a shin in one and a thigh in the next. Told
+/// wrong, a body that kneels floats or sinks by what its hips come down too little or too much.
+fn size(from: &Figure, clip: &Clip, to: &Figure, rs: &[Trs], rt: &[Trs], pairs: &[Option<usize>]) -> f32 {
+    let named = reach(to, rt) / reach(from, rs);
+    let find = |n: &str| to.joints.iter().position(|j| plain(&j.name) == n);
+    let ours = [find("thigh_l"), find("calf_l"), find("foot_l")];
+    let theirs = ours.map(|j| j.and_then(|j| pairs.iter().position(|p| *p == Some(j))));
+    let long = |g: &[Trs], b: [Option<usize>; 3]| Some(len(sub(g[b[0]?].t, g[b[1]?].t)) + len(sub(g[b[1]?].t, g[b[2]?].t)));
+    let (Some(a), Some(b)) = (long(rt, ours), long(rs, theirs).filter(|l| *l > 1e-4)) else { return named };
+    let legs = a / b;
+    let Some(hips) = find("pelvis").and_then(|j| pairs.iter().position(|p| *p == Some(j))).filter(|_| (legs / named - 1.).abs() > 0.03) else { return named };
+    // A file may be made to come out right with the other: then its own body leaves the floor as it
+    // kneels, and does not once its way is taken as much less as the two differ.
+    let low = |g: &[Trs], more: f32| g.iter().map(|b| b.t[2]).fold(f32::MAX, f32::min) + (more - 1.) * (g[hips].t[2] - rs[hips].t[2]);
+    let floor = low(rs, 1.);
+    let off = |more: f32| {
+        let mut d: Vec<f32> = clip.frames.iter().step_by(clip.frames.len().div_ceil(200)).map(|p| (low(&globals(&from.joints, p), more) - floor).abs()).collect();
+        d.sort_unstable_by(f32::total_cmp);
+        d[d.len() * 4 / 5]
+    };
+    if off(named / legs) < off(1.) * 0.7 { named } else { legs }
+}
+
 /// Which way a body faces at rest, on the ground: where its toes, or the skin of its feet, go from
 /// its ankles; none when it has neither.
 pub fn ahead(f: &Figure) -> Option<[f32; 2]> {
@@ -204,7 +228,7 @@ pub fn onto(from: &Figure, clip: &Clip, to: &Figure, fps: f32, map: &[(String, S
         return Ok(Clip { name: clip.name.clone(), fps, looped: clip.looped, frames: (0..n).map(|i| clip.at(i as f32 * step)).collect(), morphs, ..Clip::default() });
     }
     let (rs, rt) = (globals(&from.joints, &from.rest()), globals(&to.joints, &to.rest()));
-    let size = reach(to, &rt) / reach(from, &rs);
+    let size = size(from, clip, to, &rs, &rt, &pairs);
     let stand = stood(from, to, &rs, &rt, &by);
     let carrier = |j: usize| to.joints[j].parent.is_none() || plain(&to.joints[j].name) == "pelvis";
     let frames = (0..n).map(|i| {
@@ -230,7 +254,7 @@ pub fn onto(from: &Figure, clip: &Clip, to: &Figure, fps: f32, map: &[(String, S
 pub fn footing(from: &Figure, clip: &Clip, to: &Figure, map: &[(String, String)]) -> Vec<(usize, Vec<V3>)> {
     let pairs = matched(from, to, map);
     let (rs, rt) = (globals(&from.joints, &from.rest()), globals(&to.joints, &to.rest()));
-    let size = reach(to, &rt) / reach(from, &rs);
+    let size = size(from, clip, to, &rs, &rt, &pairs);
     let feet: Vec<(usize, usize)> = super::motion::feet(from).into_iter().filter_map(|i| Some((i, pairs[i]?))).collect();
     let g: Vec<Vec<Trs>> = clip.frames.iter().map(|p| globals(&from.joints, p)).collect();
     feet.into_iter().map(|(i, j)| (j, g.iter().map(|g| add(rt[j].t, mul(sub(g[i].t, rs[i].t), size))).collect())).collect()
@@ -241,7 +265,7 @@ pub fn footing(from: &Figure, clip: &Clip, to: &Figure, map: &[(String, String)]
 pub fn standing(from: &Figure, clip: &Clip, to: &Figure, fps: f32, n: usize, map: &[(String, String)]) -> (Vec<super::feet::Stand>, [f32; 3]) {
     let pairs = matched(from, to, map);
     let rest = globals(&from.joints, &from.rest());
-    let size = reach(to, &globals(&to.joints, &to.rest())) / reach(from, &rest);
+    let size = size(from, clip, to, &rest, &globals(&to.joints, &to.rest()), &pairs);
     let (stands, way) = super::motion::stands(from, clip, true);
     let last = clip.frames.len() - 1;
     let of = |i: usize| if i == last { n - 1 } else { ((i as f32 / clip.fps * fps).round() as usize).min(n - 1) };

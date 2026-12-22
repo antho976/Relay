@@ -518,7 +518,7 @@ fn a_chats_agent_is_told_the_short_text_and_keeps_a_plan_and_a_folder_for_what_i
     let session = ok(&f.engine, "session.get", json!({"session": f.name}));
     let worktree = PathBuf::from(session["session"]["worktree"].as_str().or(session["worktree"].as_str()).unwrap());
     let told = std::fs::read_to_string(worktree.join(format!(".relay/sessions/{}/role-instructions.md", f.name))).unwrap();
-    assert!(told.starts_with(&format!("You work in Relay, in the chat \"{}\".", f.name)), "{told}");
+    assert!(told.starts_with(&format!("You work in Relay, in the chat \"{}\"; the person reads it, not a terminal.", f.name)), "{told}");
     assert!(told.contains(&format!("Here: {}, on ", worktree.display())) && told.contains("Nobody else works here now."), "{told}");
     assert!(!told.contains("session.bootstrap") && told.split_whitespace().count() < 320, "{told}");
     // Its temporary files have a folder of its own, and its Relay tools are a chat's.

@@ -8,7 +8,7 @@ description: Working on an Unreal project as an agent - the editor off-screen, s
 Tags: [tested] seen in our project, [source] read in the 5.9 source, [judgement] our opinion.
 
 Load with ToolSearch: `select:mcp__unreal__ue_toolset,mcp__unreal__ue_play`.
-The others, loaded the same way when you need them: `ue_level_actors` (what stands where; `check: true` finds faults); `ue_assets` (`find`, `refs`, `blueprint`, `export` and `import` of tables, `audit`); `ue_screenshot`; `ue_film` (a film with sound, and what is wrong in it: hands in things, sliding feet, freezes, jumps); `ue_anim` (compare two films, list the clips that changed, measure a pose or clip; `images`); `ue_model` (a model in the game and on Relay's Design tab, both ways); `ue_profile`; `ue_run_tests`. Of those at hand: `ue_project_info` (engine, modules, maps), `ue_api` (what a C++ type or function takes), `ue_log crash`, `ue_python console`, `ue_editor` `check`, `status`, `quit`, `release`.
+The others, loaded the same way when you need them: `ue_level_actors` (what stands where; `check: true` finds faults); `ue_assets` (`find`, `refs`, `blueprint`, `export` and `import` of tables, `audit`); `ue_screenshot`; `ue_film` (a film with sound, and what is wrong in it: hands in things, sliding feet, freezes, jumps); `ue_anim` (compare two films, list the clips that changed, measure a pose or clip; `images`); `ue_model` (a model in the game and on Relay's Design tab, both ways; with `art` the import of recipes and .glb files); `ue_profile`; `ue_run_tests`. Of those at hand: `ue_project_info` (engine, modules, maps), `ue_api` (what a C++ type or function takes), `ue_log crash`, `ue_python console`, `ue_editor` `check`, `status`, `quit`, `release`.
 
 ## Which page to read
 
@@ -52,11 +52,11 @@ and every question about feel, movement, voices and fear goes to the person, wit
 Join steps with `&&`. With `;` a failed build gets filmed or pushed. Both happened. [tested]
 
 ## One machine, several sessions
-- An engine takes 8 to 10 GB of memory and about 5.2 GB on the card, a close-up of people up to 6.7 GB. [tested]
+- An engine takes 5 GB of memory in a small project and 8 to 10 in a large one, and about 5.2 GB on the card, a close-up of people up to 6.7 GB. [tested] `ue_editor` and `ue_film` ask for what they took here before: leave `memory_gb` out.
 - Use a queue that lets two run only when both fit. Count what the running one **will** take, not what it takes now: an idle editor grows when it loads a level.
 - First come, first served, but someone who waits for more than there is must not block the line. Ours stood still for two hours.
 - The tools use one port per checkout and refuse an editor with another copy of the project. A script of your own has to check the same: a session once could have saved into another one's files.
-- A film asks for about `relay turn --background --expect 40m --memory 10 --gpu 6 --for "the film" -- <command>`: a 30-minute one started without it was killed halfway.
+- A film asks for about `relay turn --background --expect 40m --memory 8 --gpu 6 --for "the film" -- <command>`: a 30-minute one started without it was killed halfway.
 - `/tmp` is memory on many Linux systems. Frames and logs belong on the disk. 10 GB of film frames got sessions killed. [tested]
 - Stop what you started by its process id. `pgrep -f` in a waiting loop finds itself and waits forever.
 - Binary assets can't be merged. Claim them, and after an import put back what you did not mean to change (`git checkout -- <file>`).

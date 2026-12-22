@@ -280,6 +280,7 @@ pub fn spawn_timer(engine: &std::sync::Arc<crate::engine::Engine>) {
             crate::disk_sweep::sweep_design_assets(&engine);
             crate::disk_sweep::run(&engine);
             crate::asks::sweep(&engine);
+            crate::undo::sweep_aside(&engine);
             drop(engine);
             wait = EVERY;
         }

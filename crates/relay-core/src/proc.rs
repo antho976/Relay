@@ -70,7 +70,7 @@ pub fn own_session(cmd: &mut Command) {
 /// Take in the ended processes left to this one as their reaper (`peer::become_subreaper`), or each
 /// stays a dead entry for as long as this process runs. `own` is the one child something here
 /// waits for, which is its waiter's to take. For a process with that one child, `relay turn`; the
-/// engine, which has many, has a reaper of its own (`peer::spawn_orphan_reaper`).
+/// engine, which has many, has a reaper of its own (`orphans::spawn_reaper`).
 pub fn bury(own: Option<u32>) {
     loop {
         // SAFETY: `info` is plain data the call fills in; WNOWAIT leaves the child to be taken.

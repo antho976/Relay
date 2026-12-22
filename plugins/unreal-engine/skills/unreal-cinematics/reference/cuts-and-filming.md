@@ -107,7 +107,7 @@ The plugin runs on Linux and is not beta, but it is off until you enable it. **T
 2. **What passes between camera and face.** In a shot over the shoulder the listener's own gesture can cover the lens. Look at every shot of that kind at its loudest word and where a hand is highest. [tested]
 3. **Strips.** Eight frames from two before the cut. Is the first new frame the same picture as the third? Then read the last old one.
 4. **One full-size frame per shot**, at 40% of its length, plus the loudest word of each line.
-5. **Crops at full size:** `ffmpeg -ss 41.2 -i film.mp4 -frames:v 1 -vf "crop=900:700:600:120" face.png`. Faces, then hands, then neck and cuffs.
+5. **Crops at full size:** `ue_film` cuts the worst places and every hand that holds something (`closeups`). Others: `ffmpeg -ss 41.2 -i film.mp4 -frames:v 1 -vf "crop=900:700:600:120" face.png`. Faces, then hands, then neck and cuffs.
 6. **Movement.** Six frames 0.1 s apart show whether an arm moves in one block. They can't show weight or rhythm. `ue_film` lists freezes and jumps for every person, and `scripts/film_look.py` draws the path of hands and head. Judge the body with the method in `unreal-animation`.
 7. **Subtitles against voice.** Compare the time each line starts in the log, in the loudness of the wav, and in the picture. Start on the first sound, or within 1 to 2 frames. If speech starts within half a second after a cut, start the subtitle on the cut. End 2 frames before a cut or at least half a second after it. [practice: Netflix timing guide, half a second is 15 frames at 30 fps]
 8. **Sound.** Loudness over time, silence where there should be none, peaks. Then write down for the person which words to listen for.

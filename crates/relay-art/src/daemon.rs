@@ -167,7 +167,12 @@ impl Client {
         let me = std::env::current_exe()?;
         let beside = me.parent().map(|d| d.join("relay-art")).filter(|p| p.is_file());
         let exe = beside.unwrap_or_else(|| std::path::PathBuf::from("relay-art"));
-        daemon_command(&exe).spawn()?;
+        let mut daemon = daemon_command(&exe).spawn()?;
+        // Taken in when it ends, idle or replaced by a new build: this program may be an agent's MCP
+        // server, which runs for days and would keep every daemon it started as a dead entry.
+        std::thread::spawn(move || {
+            let _ = daemon.wait();
+        });
         let start = Instant::now();
         loop {
             if let Ok(s) = UnixStream::connect(&path) {

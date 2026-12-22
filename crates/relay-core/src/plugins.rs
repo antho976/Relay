@@ -71,9 +71,10 @@ pub struct McpServer {
     pub tools: Vec<String>,
     /// Whether the person is asked before each of its tools runs, as for any tool a chat's
     /// settings do not allow (the default). `"asks": false` in `plugin.json` is for a server whose
-    /// tools reach nothing but the checkout's own files and run nothing they are given (Art's
-    /// recipes are Starlark, which opens no file, process or network): a yes to every call of it
-    /// only stands between the person and the work. A chat's launch allows such a server whole.
+    /// tools are the work itself, where a yes to every call only stands between the person and it:
+    /// Relay's own servers (Art's recipes, which open no file, process or network; Unreal's and
+    /// Blender's, which start the editor, build and run Python there on the checkout's project,
+    /// asked for by the person who turned the plugin on). A chat's launch allows such a server whole.
     #[serde(default = "asked")]
     pub asks: bool,
 }
@@ -423,13 +424,14 @@ pub fn brief_section(conn: &Connection, project_id: Id) -> Result<String> {
 mod tests {
     use super::*;
 
-    /// Art's tools reach only the checkout and run nothing they are given, so a chat runs them
-    /// unasked; every other bundled server (Blender's runs any Python) is still asked about.
+    /// Relay's own servers (Art, Blender, Unreal: each Relay's CLI) are the work the person turned
+    /// the plugin on for, so a chat runs their tools unasked.
     #[test]
-    fn only_arts_server_runs_unasked() {
-        let unasked: Vec<&str> = all().iter().flat_map(|plugin| &plugin.manifest.mcp_servers).filter(|server| !server.asks).map(|server| server.name.as_str()).collect();
-        assert_eq!(unasked, ["art"]);
-        assert!(get("blender").unwrap().manifest.mcp_servers.iter().all(|server| server.asks));
+    fn relays_own_servers_run_unasked() {
+        let servers: Vec<&McpServer> = all().iter().flat_map(|plugin| &plugin.manifest.mcp_servers).collect();
+        let unasked: Vec<&str> = servers.iter().filter(|server| !server.asks).map(|server| server.name.as_str()).collect();
+        assert_eq!(unasked, ["art", "blender", "unreal"]);
+        assert!(servers.iter().all(|server| server.command == "relay"), "a server of another program asks");
     }
 
     #[test]

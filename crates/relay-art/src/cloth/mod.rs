@@ -25,7 +25,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 /// Bumped when the simulation would come out another way: what is on disk is then not used. Assets
 /// made with it are kept by `cache::ENGINE_VERSION`, which goes up with it.
-const VERSION: &str = "cloth 2";
+const VERSION: &str = "cloth 3";
 /// How many fallen cloths stay in memory.
 const KEPT: usize = 48;
 
@@ -242,14 +242,17 @@ fn names(p: &Pattern) -> String {
 fn drop(f: &Fall, files: &Files) -> Result<Fallen, String> {
     let t = std::time::Instant::now();
     let mut on: Vec<Mesh> = f.on.iter().map(|s| shape_mesh(s, files)).collect::<Result<_, _>>()?;
+    let mut ends = Vec::new();
     if let Cut::Wear(w) = &f.cut {
-        let body = wear::on(w, files)?;
+        let (body, open) = wear::ended(wear::on(w, files)?);
         if body.faces() == 0 {
             return Err("what it is worn on has no skin".into());
         }
         on.push(wear::wrapped(&body)?);
+        ends = open;
     }
-    let walls: Vec<Wall> = on.iter().map(Wall::new).collect();
+    let mut walls: Vec<Wall> = on.iter().map(Wall::new).collect();
+    if let Some(w) = walls.last_mut() { w.ends = ends }
     let mut p = cut(f, files, &walls)?;
     if p.at.len() > 60_000 {
         return Err(format!("{} points is more than cloth is worked with (60,000): use a larger step than {} m", p.at.len(), f.step));

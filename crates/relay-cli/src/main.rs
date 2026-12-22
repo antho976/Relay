@@ -22,8 +22,10 @@ mod units;
 mod story;
 mod story_cut;
 mod unreal;
+mod unreal_accepted;
 mod unreal_api;
 mod unreal_build;
+mod unreal_closeups;
 mod unreal_compare;
 mod unreal_compile;
 mod unreal_process;
@@ -642,23 +644,88 @@ async fn claude_pre_tool(instance: Instance, actor_override: Option<&str>) -> Re
     } else {
         Passed::Other
     };
-    let judged = judge(&input, sandboxed, |name| std::env::var_os(name));
+    let env = |name: &str| std::env::var_os(name);
+    let looked = std::time::Instant::now();
+    let read = judge_keeping(&input, sandboxed, env);
+    // Said again as the call is let through: a file changed since its copy was made, while the
+    // gates or the person took their time, is copied again, or the call asks.
+    let ready = || {
+        let Some((read, kept)) = read.as_ref().filter(|(read, _)| read.why.is_none()) else { return Ok(()) };
+        if !read.losses.is_empty() && (!kept.stands() || looked.elapsed() > Duration::from_millis(500)) {
+            keep(&read.losses, &env).map_err(|failed| relay_core::risky::unkept(&read.losses, &failed, home_of(&env).as_deref()))?;
+        }
+        note_writing(&read.written, env);
+        Ok(())
+    };
+    let judged = read.as_ref().map(|(read, _)| read.why.clone());
     match claude_payloads(&input, &session) {
-        Ok(payloads) => gate(instance, actor_override, input["tool_name"].as_str().unwrap_or("?"), payloads, call, judged, coding::shortened(&input)).await,
+        Ok(mut payloads) => {
+            // What the call takes away in the project's own folder has its copy.
+            if judged == Some(None) && in_project_folder(&env).is_some() {
+                payloads.iter_mut().for_each(|gate| gate["kept"] = json!(true));
+            }
+            gate(instance, actor_override, input["tool_name"].as_str().unwrap_or("?"), payloads, call, judged, coding::shortened(&input), &ready).await
+        }
         Err(error) => Ok(cannot_check(&error)),
     }
 }
 
-/// Whether a call in the agent's own checkout could harm the PC or files the agent did not make
-/// (`relay_core::risky`): `Some(None)` when it could not, `Some(Some(why))` when it could, and
-/// `None` for a call Relay does not judge (no checkout of the agent's own, an edit outside it).
-/// What the project asks before (`guardrails.asks`) decides, later, whether this is used.
+#[cfg(test)]
 fn judge(input: &Value, sandboxed: bool, env: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<Option<String>> {
-    let checkout = env("RELAY_WORKTREE").map(PathBuf::from).filter(|dir| dir.is_absolute())?;
-    if !relay_core::risky::own_checkout(&checkout) {
-        return None;
+    judge_keeping(input, sandboxed, env).map(|(read, _)| read.why)
+}
+
+fn home_of(env: &impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
+    env("HOME").map(PathBuf::from).filter(|dir| dir.is_absolute())
+}
+
+/// [`judge_writing`], with copies made of what the call takes away in the project's own folder that
+/// neither git nor the agent has (`relay_core::undo::aside`). A command that could not have them
+/// asks, with why; an edit is left to Claude Code's own prompt.
+fn judge_keeping(input: &Value, sandboxed: bool, env: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<(relay_core::risky::Judged, relay_core::undo::aside::Kept)> {
+    let mut read = judge_writing(input, sandboxed, &env)?;
+    if read.why.is_some() || read.losses.is_empty() {
+        return Some((read, Default::default()));
     }
+    match keep(&read.losses, &env) {
+        Ok(kept) => Some((read, kept)),
+        Err(_) if input["tool_name"] != "Bash" => None,
+        Err(failed) => {
+            read.why = Some(relay_core::risky::unkept(&read.losses, &failed, home_of(&env).as_deref()));
+            Some((read, Default::default()))
+        }
+    }
+}
+
+/// Copy what `losses` take away beside the store, which the agent's sandboxed commands do not write.
+fn keep(losses: &[relay_core::risky::Loss], env: &impl Fn(&str) -> Option<std::ffi::OsString>) -> Result<relay_core::undo::aside::Kept, String> {
+    let root = env("RELAY_WORKTREE").map(PathBuf::from).ok_or("Relay does not know the project's folder")?;
+    // With no store known there is no place for a copy, which matters only once one is needed.
+    let store = env("RELAY_STORE").map(PathBuf::from).filter(|store| store.is_absolute()).unwrap_or_else(|| "/dev/null/none".into());
+    let session = env("RELAY_SESSION").and_then(|name| name.into_string().ok()).unwrap_or_default();
+    relay_core::undo::aside::keep(&root, &relay_core::undo::aside::dir(&store), &session, losses, &made_files(env))
+}
+
+/// Whether a call in the agent's own checkout, or in the project's own folder, could harm the PC
+/// or files the agent did not make (`relay_core::risky`): `Some(None)` when it could not,
+/// `Some(Some(why))` when it could, and `None` for a call Relay does not judge (a folder that is
+/// neither, an edit outside it). What the project asks before
+/// (`guardrails.asks`) decides, later, whether this is used.
+///
+/// With the verdict come the files in its checkout the call writes over, and what it takes away in
+/// the project's own folder, which must have copies first ([`judge_keeping`]).
+fn judge_writing(input: &Value, sandboxed: bool, env: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<relay_core::risky::Judged> {
+    let checkout = env("RELAY_WORKTREE").map(PathBuf::from).filter(|dir| dir.is_absolute())?;
     let home = env("HOME").map(PathBuf::from).filter(|dir| dir.is_absolute());
+    // In the project's own folder, where the person works too, what the agent wrote there.
+    let made = if relay_core::risky::own_checkout(&checkout) {
+        None
+    } else if relay_core::risky::project_folder(&checkout, home.as_deref()) {
+        Some(made_files(&env))
+    } else {
+        return None;
+    };
+    let made = made.as_deref();
     let mut writable: Vec<PathBuf> = env("RELAY_WRITABLE").map(|paths| std::env::split_paths(&paths).collect()).unwrap_or_default();
     writable.extend(env("TMPDIR").map(PathBuf::from));
     writable.retain(|dir| dir.is_absolute() && Some(dir) != home.as_ref() && dir.parent().is_some());
@@ -667,21 +734,129 @@ fn judge(input: &Value, sandboxed: bool, env: impl Fn(&str) -> Option<std::ffi::
         "Bash" => {
             let line = input["tool_input"]["command"].as_str()?;
             let cwd = command_dir(input)?;
-            let branch = relay_core::risky::own_branch(&checkout);
+            // The person's branch in their own folder is never the agent's.
+            let branch = made.is_none().then(|| relay_core::risky::own_branch(&checkout)).flatten();
             let vars: Vec<(&str, String)> = ["HOME", "TMPDIR", "PWD", "RELAY_BIN", "RELAY_WORKTREE"].into_iter()
                 .filter_map(|name| Some((name, env(name)?.into_string().ok()?))).collect();
             let reach = relay_core::risky::Reach {
                 checkout: &checkout, writable: &writable, home: home.as_deref(), branch: branch.as_deref(),
                 // Out of the sandbox, asked for or as a command Claude Code lets out, it is judged
                 // as what it is: free to write anywhere.
-                sandboxed: sandboxed && !outside_sandbox(input) && !relay_core::risky::runs_outside(line), vars: &vars,
+                sandboxed: sandboxed && !outside_sandbox(input) && !relay_core::risky::runs_outside(line), vars: &vars, made,
             };
             return Some(relay_core::risky::risk(line, &cwd, &reach));
         }
         "Write" | "Edit" | "MultiEdit" => file("file_path"),
         "NotebookEdit" => file("notebook_path"),
         _ => None,
-    }.filter(|file| relay_core::risky::edit_is_own(file, &checkout, &writable)).map(|_| None)
+    }.filter(|file| relay_core::risky::edit_is_own(file, &checkout, &writable)).map(|file| relay_core::risky::Judged {
+        why: None, losses: if made.is_some() { relay_core::risky::edit_loses(&file, &checkout) } else { Vec::new() }, written: vec![file],
+    })
+}
+
+/// Where the files a chat wrote in the project's own folder are noted ([`note_writing`]): beside the
+/// store, which the agent's sandboxed commands neither read nor write, one file a session.
+fn made_record(env: &impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
+    let store = env("RELAY_STORE").map(PathBuf::from).filter(|store| store.is_absolute())?;
+    let session = env("RELAY_SESSION")?.into_string().ok()?;
+    let plain = !session.is_empty() && session.len() <= 64 && session.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    plain.then(|| store.parent().map(|dir| dir.join("made").join(session))).flatten()
+}
+
+/// The files the chat wrote in the project's own folder, each as it left it (`risky::stamp`):
+/// of each file noted, what was noted last, when that is how it was left.
+fn made_files(env: &impl Fn(&str) -> Option<std::ffi::OsString>) -> Vec<(PathBuf, u64)> {
+    noted(env).into_iter().filter_map(|(path, note)| match note { Note::Left(stamp) => Some((path, stamp)), _ => None }).collect()
+}
+
+/// What the record of [`made_record`] says of a file.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Note {
+    /// A call Relay judged harmless is about to write it, since this many nanoseconds after 1970.
+    Writing(u128),
+    /// That call left it so (`risky::stamp`).
+    Left(u64),
+    /// That call left nothing new there.
+    Not,
+}
+
+/// Each file of the record, with what was noted of it last. One line a note: `w`, `l` or `n`, a
+/// tab, the time or the stamp, a tab, the path.
+fn noted(env: &impl Fn(&str) -> Option<std::ffi::OsString>) -> Vec<(PathBuf, Note)> {
+    let Some(text) = made_record(env).and_then(|record| std::fs::read(record).ok()) else { return Vec::new() };
+    let mut last: Vec<(PathBuf, Note)> = Vec::new();
+    for line in String::from_utf8_lossy(&text).lines() {
+        let mut parts = line.splitn(3, '\t');
+        let (Some(kind), Some(value), Some(path)) = (parts.next(), parts.next(), parts.next()) else { continue };
+        let note = match kind {
+            "w" => value.parse().ok().map(Note::Writing),
+            "l" => value.parse().ok().map(Note::Left),
+            _ => Some(Note::Not),
+        };
+        let Some(note) = note else { continue };
+        let path = PathBuf::from(path);
+        match last.iter_mut().find(|(known, _)| *known == path) {
+            Some(entry) => entry.1 = note,
+            None => last.push((path, note)),
+        }
+    }
+    last
+}
+
+fn note(env: &impl Fn(&str) -> Option<std::ffi::OsString>, lines: &str) {
+    use std::io::Write as _;
+    let Some(record) = made_record(env).filter(|_| !lines.is_empty()) else { return };
+    let _ = record.parent().map(std::fs::create_dir_all);
+    if let Ok(mut out) = std::fs::OpenOptions::new().create(true).append(true).open(&record) {
+        let _ = out.write_all(lines.as_bytes());
+    }
+}
+
+/// Whether the session works in the project's own folder ([`made_record`] is kept for it), which
+/// is `root` past its links.
+fn in_project_folder(env: &impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
+    let checkout = env("RELAY_WORKTREE").map(PathBuf::from).filter(|dir| dir.is_absolute())?;
+    let home = env("HOME").map(PathBuf::from);
+    let shared = !relay_core::risky::own_checkout(&checkout) && relay_core::risky::project_folder(&checkout, home.as_deref());
+    shared.then(|| relay_core::guardrail::resolve(&checkout))
+}
+
+/// Before a call Relay judged harmless in the project's own folder runs, notes the files there it
+/// writes over with its own tools (`files`, [`judge_writing`]: a Write or an Edit, what a command
+/// writes over by name; never what it appends to or only touches), each as about to be written.
+/// Once the call is done ([`note_written`]) each is noted as it was left, and is the agent's own
+/// to write over and delete, with no copy made first, until anyone else writes it. A file of the
+/// person's the agent changes only once they said yes is never noted.
+fn note_writing(files: &[PathBuf], env: impl Fn(&str) -> Option<std::ffi::OsString>) {
+    let Some(root) = in_project_folder(&env) else { return };
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |at| at.as_nanos());
+    // Where each leads, its last part not followed, as `risky` reads it.
+    let real = |path: &Path| Some(relay_core::guardrail::resolve(path.parent()?).join(path.file_name()?));
+    let lines: String = files.iter().filter(|path| path.is_absolute()).filter_map(|path| real(path))
+        .filter(|real| real.starts_with(&root) && *real != root && !real.to_string_lossy().contains('\n'))
+        .map(|real| format!("w\t{now}\t{}\n", real.display())).collect();
+    note(&env, &lines);
+}
+
+/// After a call of the agent's (PostToolUse, PostToolUseFailure), notes how the files noted as
+/// about to be written ([`note_writing`]) were left: each file changed since that note is the
+/// agent's as it is now; one that is not there, or was not changed since, is not.
+fn note_written(env: impl Fn(&str) -> Option<std::ffi::OsString>) {
+    use std::os::unix::fs::MetadataExt;
+    if in_project_folder(&env).is_none() {
+        return;
+    }
+    let lines: String = noted(&env).into_iter().filter_map(|(path, note)| {
+        let Note::Writing(at) = note else { return None };
+        let meta = std::fs::symlink_metadata(&path).ok().filter(|meta| meta.is_file());
+        // A second of leeway: a file's times come from a coarser clock than this one.
+        let changed = meta.as_ref().is_some_and(|meta| (meta.ctime() as i128 * 1_000_000_000 + meta.ctime_nsec() as i128) + 1_000_000_000 >= at as i128);
+        Some(match meta.filter(|_| changed) {
+            Some(meta) => format!("l\t{}\t{}\n", relay_core::risky::stamp(&meta), path.display()),
+            None => format!("n\t-\t{}\n", path.display()),
+        })
+    }).collect();
+    note(&env, &lines);
 }
 
 /// What Claude Code is told of a call Relay's guardrail has passed.
@@ -823,9 +998,10 @@ const GATE_DEADLINE: Duration = Duration::from_secs(20);
 
 /// Run every gate a tool call needs, in order, blocking (exit 2) at the first that refuses or
 /// holds, or when the guardrail does not answer in time.
-async fn gate(instance: Instance, actor_override: Option<&str>, tool: &str, payloads: Vec<Value>, call: Passed, judged: Option<Option<String>>, instead: Option<Value>) -> Result<u8> {
+#[allow(clippy::too_many_arguments)] // the hook's one call; each is a separate knob
+async fn gate(instance: Instance, actor_override: Option<&str>, tool: &str, payloads: Vec<Value>, call: Passed, judged: Option<Option<String>>, instead: Option<Value>, ready: &dyn Fn() -> Result<(), String>) -> Result<u8> {
     let (actor, token) = actor_from_env(actor_override)?;
-    run_gates(connect(instance), actor, token, tool, payloads, GATE_DEADLINE, hold_wait(), call, judged, instead).await
+    run_gates(connect(instance), actor, token, tool, payloads, GATE_DEADLINE, hold_wait(), call, judged, instead, ready).await
 }
 
 /// How long this hook keeps a held call waiting for the person's answer: a chat's launch says
@@ -846,16 +1022,25 @@ async fn run_gates(
     call: Passed,
     judged: Option<Option<String>>,
     instead: Option<Value>,
+    ready: &dyn Fn() -> Result<(), String>,
 ) -> Result<u8> {
     let mut told = Told::default();
     // What could harm the PC or the person's files the engine refuses, or lets through where the
     // person granted that line; what is the person's to decide is asked, below.
     let mut payloads = payloads;
     if let Some(Some(why)) = judged.as_ref().filter(|judged| judged.as_ref().is_some_and(|why| !relay_core::risky::persons(why))) {
-        payloads.iter_mut().filter(|gate| gate["kind"] == "exec").for_each(|gate| gate["risky"] = json!(why));
+        payloads.iter_mut().for_each(|gate| gate["risky"] = json!(why));
+        // The line itself last: what refuses a write of it whoever says yes does so before the
+        // person is asked.
+        payloads.sort_by_key(|gate| gate["kind"] == "exec");
     }
     match first_refusal(client, actor, token, payloads, deadline, hold_wait, &mut told).await? {
         None => {
+            // The last thing before the call runs: what it takes away has its copy, as it is now.
+            let (judged, told) = match ready() {
+                Ok(()) => (judged, told),
+                Err(why) => (Some(Some(why)), Told { asks: told.asks, ..Told::default() }),
+            };
             // Judged only where the project asks before risky changes alone.
             let judged = judged.filter(|_| told.asks == Some(Asks::Risky));
             if let Some(answer) = passed(call, told.said_yes, told.granted, judged).map(|answer| in_place(answer, instead)) {
@@ -947,6 +1132,10 @@ async fn first_refusal(
     };
     let mut client = tokio::time::timeout(deadline, client).await.map_err(|_| silent())??;
     for mut payload in payloads {
+        // The person allowed the line whole: what it writes by name is not asked about again.
+        if told.granted {
+            payload["kept"] = json!(true);
+        }
         if let Some(wait) = hold_wait {
             payload["waits_s"] = json!(wait.as_secs());
         }
@@ -995,6 +1184,7 @@ async fn first_refusal(
                     told.asks = response.result.as_ref().and_then(|out| serde_json::from_value(out["asks"].clone()).ok());
                 }
                 told.said_yes = true;
+                told.granted |= response.result.as_ref().is_some_and(|out| out["granted"] == true);
             }
             Some((false, why)) => {
                 let why = why.filter(|why| !why.trim().is_empty()).map_or(String::new(), |why| format!(": {why}"));
@@ -1082,6 +1272,9 @@ async fn lifecycle_hook_report(instance: Instance, actor_override: Option<&str>,
     let data: Value = if raw.trim().is_empty() { json!({}) } else {
         serde_json::from_str(&raw).with_context(|| format!("{provider} lifecycle hook input is not JSON"))?
     };
+    if provider == "Claude" && kind == "tool_use" {
+        note_written(|name| std::env::var_os(name));
+    }
     lifecycle_report(instance, actor_override, kind, data).await
 }
 
@@ -1094,7 +1287,7 @@ async fn codex_pre_tool(instance: Instance, actor_override: Option<&str>) -> Res
         Err(error) => return Ok(cannot_check(&anyhow!(error).context("Codex hook input is not JSON"))),
     };
     match codex_payloads(&input, &session) {
-        Ok(payloads) => gate(instance, actor_override, input["tool_name"].as_str().unwrap_or("?"), payloads, Passed::Other, None, None).await,
+        Ok(payloads) => gate(instance, actor_override, input["tool_name"].as_str().unwrap_or("?"), payloads, Passed::Other, None, None, &|| Ok(())).await,
         Err(error) => Ok(cannot_check(&error)),
     }
 }
@@ -1508,6 +1701,18 @@ fn print_response(resp: &relay_bus::Response, pretty: bool, indent: bool, out: &
 /// relay-art is its own program (its daemon holds the art cache); `relay art …` and
 /// `relay art-mcp` run it from beside this binary, or from PATH.
 fn art(args: &[String]) -> Result<u8> {
+    let mut command = art_command(args);
+    match command.status() {
+        Ok(status) => Ok(status.code().unwrap_or(1).clamp(0, 255) as u8),
+        Err(e) => {
+            eprintln!("relay: cannot run {} ({e}); install it from the Relay repository with `cargo install --locked --path crates/relay-art` (it is a workspace of its own)", command.get_program().display());
+            Ok(1)
+        }
+    }
+}
+
+/// relay-art with these words, told what this session may write.
+pub(crate) fn art_command(args: &[String]) -> std::process::Command {
     let beside = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("relay-art"))).filter(|p| p.is_file());
     let program = beside.unwrap_or_else(|| std::path::PathBuf::from("relay-art"));
     let mut command = std::process::Command::new(&program);
@@ -1523,13 +1728,7 @@ fn art(args: &[String]) -> Result<u8> {
             Err(e) => eprintln!("relay: the session's write roots are unknown ({e:#}); relay-art keeps writes inside the worktree only"),
         }
     }
-    match command.status() {
-        Ok(status) => Ok(status.code().unwrap_or(1).clamp(0, 255) as u8),
-        Err(e) => {
-            eprintln!("relay: cannot run {} ({e}); install it from the Relay repository with `cargo install --locked --path crates/relay-art` (it is a workspace of its own)", program.display());
-            Ok(1)
-        }
-    }
+    command
 }
 
 #[cfg(test)]
@@ -1728,7 +1927,7 @@ mod tests {
             async move {
                 let engine = scripted(&path, vec![Ok(json!({"verdict": "allow", "asks": "risky"}))]).await;
                 let payloads = vec![json!({"session": "calm-otter", "kind": "exec", "command": "x"})];
-                run_gates(Client::connect(&path), Actor::Agent("calm-otter".into()), None, "Bash", payloads, Duration::from_secs(5), None, Passed::Other, Some(Some(why)), None).await.unwrap();
+                run_gates(Client::connect(&path), Actor::Agent("calm-otter".into()), None, "Bash", payloads, Duration::from_secs(5), None, Passed::Other, Some(Some(why)), None, &|| Ok(())).await.unwrap();
                 engine.await.unwrap()[0].1["risky"].clone()
             }
         };
@@ -1782,10 +1981,382 @@ mod tests {
         assert_eq!(judge(&edit(&home.join("Videos/list.txt")), true, &own), None, "an edit of the person's is Claude Code's to ask");
         assert_eq!(judge(&edit(&checkout.join(".claude/settings.json")), true, &own), None);
         assert_eq!(judge(&edit(&checkout.join(".git/config")), true, &own), None);
-        // The project's own folder is the person's checkout too: not judged.
+        // The project's own folder is judged as the person's checkout (`project_folder_is_judged_as_the_persons`);
+        // a folder that is neither, or none, is not.
         let main = std::fs::canonicalize(dir.path().join("main")).unwrap();
-        assert_eq!(judge(&bash("rm -rf build", false), true, env(main)), None);
+        let in_main = json!({"tool_name": "Bash", "cwd": main, "tool_input": {"command": "rm -rf build"}});
+        assert_eq!(judge(&in_main, true, env(main)), Some(None));
+        assert_eq!(judge(&bash("rm -rf build", false), true, env(home.clone())), None);
         assert_eq!(judge(&bash("rm -rf build", false), true, |_: &str| None), None);
+    }
+
+    /// A game project as the person keeps it, with a chat's checkout of its own in it, a home with
+    /// their files, tools and a build of Relay, and Relay's store: what the asked-about calls of a
+    /// week of chats ran in (`calls_people_were_asked_about_run_unasked`).
+    struct Game {
+        _dir: tempfile::TempDir,
+        home: PathBuf,
+        project: PathBuf,
+        checkout: PathBuf,
+        tmp: PathBuf,
+        store: PathBuf,
+        /// Relay's CLI by another path than the launch's (`RELAY_BIN`): a build of it.
+        build: PathBuf,
+    }
+
+    impl Game {
+        fn new() -> Game {
+            let dir = tempfile::tempdir().unwrap();
+            let root = std::fs::canonicalize(dir.path()).unwrap();
+            let home = root.join("home");
+            let project = home.join("dev3/game-test");
+            let write = |path: &Path, text: &str| {
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, text).unwrap();
+            };
+            for file in ["Source/GameTest/GTScene.cpp", "Tools/build.sh", "Tools/play.sh", "Tools/boss-test.sh", "Art/Animation/seen.py", "Art/a.star",
+                "planning/relay-ideas.md", "planning/boss-lamplighter.md", "Penitent.uproject", "Story/Penitent.story"] {
+                write(&project.join(file), "committed\n");
+            }
+            write(&project.join(".gitignore"), "Saved/\nBinaries/\n.relay/\n");
+            let git = |args: &[&str], at: &Path| assert!(std::process::Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args).current_dir(at).output().unwrap().status.success(), "git {args:?}");
+            git(&["init", "-q", "-b", "main"], &project);
+            git(&["add", "-A"], &project);
+            git(&["commit", "-q", "-m", "first"], &project);
+            let checkout = project.join(".relay/worktrees/tidy-llama");
+            git(&["worktree", "add", "-q", "-b", "relay/tidy-llama", checkout.to_str().unwrap()], &project);
+            // The person's: ignored, and untracked.
+            for at in [&project, &checkout] {
+                write(&at.join("Saved/poses.csv"), "t,who\n");
+                write(&at.join("Saved/Scratch/op/import_four.py"), "ONLY = []\n");
+                write(&at.join("Binaries/Linux/libUnrealEditor-GameTest.so"), "");
+            }
+            write(&project.join("notes.md"), "mine\n");
+            write(&home.join(".ssh/id_ed25519"), "");
+            write(&home.join("Videos/a.mp4"), "");
+            write(&home.join("tools/kimodo/venv-gpu/pyvenv.cfg"), "home = /usr/bin\n");
+            write(&home.join("tools/kimodo/venv-gpu/bin/python"), "");
+            write(&home.join("tools/kimodo/cpp/build/cpu/kmd-encode"), "");
+            write(&home.join("bin/tool"), "");
+            write(&home.join("bin/relay"), "");
+            write(&home.join("Applications/UE_5.9.0/Engine/Build/BatchFiles/Linux/Build.sh"), "");
+            let build = home.join("dev3/RelayV4/target/debug/relay");
+            write(&build, "");
+            let tmp = root.join("tmp/tidy-llama");
+            let store = root.join("store");
+            for dir in [&tmp, &store] {
+                std::fs::create_dir_all(dir).unwrap();
+            }
+            Game { _dir: dir, home, project, checkout, tmp, store, build }
+        }
+
+        /// The launch's environment of a chat working in `folder`.
+        fn env(&self, folder: &Path) -> impl Fn(&str) -> Option<std::ffi::OsString> + '_ {
+            let folder = folder.to_path_buf();
+            move |name: &str| match name {
+                "RELAY_WORKTREE" => Some(folder.clone().into_os_string()),
+                "HOME" => Some(self.home.clone().into_os_string()),
+                "TMPDIR" => Some(self.tmp.clone().into_os_string()),
+                "RELAY_BIN" => Some(self.store.join("bin/relay").into_os_string()),
+                "RELAY_STORE" => Some(self.store.join("relay.db").into_os_string()),
+                "RELAY_SESSION" => Some("quiet-marten".into()),
+                _ => None,
+            }
+        }
+
+        /// `text` with `{home}`, `{project}`, `{checkout}`, `{tmp}` and `{relay}` (the build) filled in.
+        fn fill(&self, text: &str) -> String {
+            text.replace("{home}", &self.home.display().to_string()).replace("{project}", &self.project.display().to_string())
+                .replace("{checkout}", &self.checkout.display().to_string()).replace("{tmp}", &self.tmp.display().to_string())
+                .replace("{relay}", &self.build.display().to_string())
+        }
+
+        /// A call as Claude Code hands it to the hook: `Bash` (outside the sandbox when it starts
+        /// with `OUT `), or `Write`/`Edit` of a path, in `folder`.
+        fn call(&self, folder: &Path, call: &str) -> Value {
+            let call = self.fill(call);
+            let (tool, rest) = call.split_once(' ').unwrap();
+            let (outside, command) = match rest.strip_prefix("OUT ") { Some(command) => (true, command), None => (false, rest) };
+            match tool {
+                "Bash" => json!({"tool_name": "Bash", "cwd": folder, "tool_input": {"command": command, "dangerouslyDisableSandbox": outside}}),
+                "Write" => json!({"tool_name": "Write", "cwd": folder, "tool_input": {"file_path": command, "content": "x\n"}}),
+                _ => json!({"tool_name": tool, "cwd": folder, "tool_input": {"file_path": command, "old_string": "committed", "new_string": "changed"}}),
+            }
+        }
+
+        /// Every file copied before it went, the newest first, and what the copy holds.
+        fn copies(&self) -> Vec<(String, String)> {
+            let aside = relay_core::undo::aside::dir(&self.store.join("relay.db"));
+            relay_core::undo::aside::list(&aside, &self.project).into_iter().flat_map(|copies| {
+                let dir = aside.join(copies.n.to_string());
+                copies.files.into_iter().map(move |file| (file.path.display().to_string(), match file.kept {
+                    relay_core::undo::aside::Is::File { name, .. } => String::from_utf8_lossy(&std::fs::read(dir.join(name)).unwrap()).into_owned(),
+                    relay_core::undo::aside::Is::Link(to) => to.display().to_string(),
+                }))
+            }).collect()
+        }
+
+        /// Every file of the project and its text, git's own and the worktree's left out.
+        fn files(&self) -> std::collections::BTreeMap<String, String> {
+            fn walk(dir: &Path, root: &Path, out: &mut std::collections::BTreeMap<String, String>) {
+                for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                    let (path, kind) = (entry.path(), entry.file_type().unwrap());
+                    if path == root.join(".git") || path == root.join(".relay") {
+                        continue;
+                    }
+                    if kind.is_dir() {
+                        walk(&path, root, out);
+                    } else {
+                        let text = if kind.is_symlink() { std::fs::read_link(&path).unwrap().display().to_string() } else { String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned() };
+                        out.insert(path.strip_prefix(root).unwrap().display().to_string(), text);
+                    }
+                }
+            }
+            let mut out = Default::default();
+            walk(&self.project, &self.project, &mut out);
+            out
+        }
+
+        /// What Relay says of `call` in `folder`, in a sandboxed session.
+        fn judge(&self, folder: &Path, call: &str) -> Option<Option<String>> {
+            judge(&self.call(folder, call), true, self.env(folder))
+        }
+    }
+
+    /// The calls people were asked about in a week of chats on a game (Unreal builds and films,
+    /// Kimodo, art recipes, git, Relay's CLI), in the chat's own checkout and in the project's own
+    /// folder: none could harm the PC or files the agent did not make, and none asks now.
+    #[test]
+    fn calls_people_were_asked_about_run_unasked() {
+        let game = Game::new();
+        let checkout = [
+            "Bash git status --short && git log --oneline -3 && git fetch -q origin && git log --oneline HEAD..origin/dev | head",
+            "Bash git log --format='%h %ae' HEAD..origin/dev | awk '{print $2}' | sort | uniq -c; for c in 5e714d7 67c439b; do echo \"== $c\"; git show --stat --format='%B' $c | head -40; done",
+            "Bash git add Source/GameTest/GTScene.cpp Tools/build.sh && git commit -q -m \"WIP dinner\" && git log --oneline -1",
+            "Bash git checkout --ours Tools/build.sh && python3 - <<'EOF'\np='Source/GameTest/GTScene.cpp'\ns=open(p).read()\nopen(p,'w').write(s.replace('a','b'))\nEOF",
+            "Bash git add Tools/build.sh && GIT_EDITOR=true git rebase --continue 2>&1 | tail -3 && git status --short | head",
+            "Bash echo \"RELAY_BIN=$RELAY_BIN\"; pgrep -a UnrealEditor | grep -c tidy-llama; time Tools/build.sh 2>&1 | tail -30",
+            "Bash sed 's/^ONLY = .*/ONLY = [\"Elias\\/DinnerAsk\"]/' Saved/Scratch/op/import_four.py > Saved/Scratch/op/import_ask.py && grep -n '^ONLY' Saved/Scratch/op/import_ask.py; ls Saved/Film | head -30; df -h . | tail -1",
+            "Bash OUT X=gt.PoseLog=1 \"$RELAY_BIN\" turn --memory 10 --gpu 5 --kind unreal --at-once 1 --for \"tidy-llama: film the dinner\" -- bash Saved/Scratch/op/film.sh dinnerD 3 2160 30 2>&1 | tail -5",
+            "Bash cat >> planning/relay-ideas.md <<'EOF'\n- **`ask` with `look_at` drops the detail.**\nEOF",
+            "Bash pgrep -af \"import_film|UnrealEditor\" | cut -c1-200; \"$RELAY_BIN\" q machine.turns 2>&1 | head -20",
+            "Bash O=Saved/Film/dinnerC; mkdir -p $O; find $O -name \"*.png\" -delete; for i in $(seq 0 2159); do printf \"Saved/Screenshots/LinuxEditor/MovieFrame%05d.png\\n\" $i; done | xargs -r mv -t $O/ 2>/dev/null; ls $O | wc -l",
+            "Bash awk -F, 'NR==1 || $1==9' Saved/poses.csv > Saved/Scratch/op/posesC.csv; python3 Art/Animation/seen.py Saved/Scratch/op/posesC.csv 2>&1 | head -60",
+            "Bash ls -la Saved/Film/dinnerC.mp4; ffprobe -v error -show_entries format=duration:stream=codec_type -of csv=p=0 Saved/Film/dinnerC.mp4",
+            "Bash engine=$HOME/Applications/UE_5.9.0; \"$engine/Engine/Build/BatchFiles/Linux/Build.sh\" GameTestEditor Linux Development -Project=\"$PWD/GameTest.uproject\" -WaitMutex -NoUBA > Saved/Scratch/op/build.log 2>&1; echo \"exit $?\"",
+            "Bash OUT Tools/build.sh; echo \"exit $?\"",
+            "Bash OUT nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader; for p in $(nvidia-smi --query-compute-apps=pid --format=csv,noheader); do ps -o pid=,args= -p $p | cut -c1-150; done",
+            "Bash OUT cat {tmp}/claude-1000/tasks/bmyqk2fav.output; cd Saved/Film && python3 - <<'EOF'\nfrom PIL import Image\ndef L(d,i): return Image.open(f\"{d}/MovieFrame{i:05d}.png\")\nprint(L('dinnerD', 884).size)\nEOF",
+            "Bash OUT git status --short && git reset -q --soft origin/dev && git reset -q && git status --short",
+            "Bash OUT M=$TMPDIR/msg && mkdir -p $M && cat > $M/1 <<'EOF'\nHeads ease into a turn\nEOF\ngit commit -q -F $M/1",
+            "Bash OUT cat >> planning/relay-ideas.md <<'EOF'\n- note\nEOF\ngit add planning/relay-ideas.md && git commit -q --amend --no-edit",
+            "Bash OUT env | grep -i -E '^(https?|all|no)_proxy=' | sed 's/=.*@/=***@/'; curl -sS -o /dev/null -w '%{http_code}\\n' --max-time 10 https://github.com 2>&1 | tail -1",
+            "Bash OUT head=$(git log -1 --format=%s); for i in 1 2 3; do \"$RELAY_BIN\" submit dev > $TMPDIR/submit.log 2>&1; rc=$?; git fetch -q origin 2>/dev/null; if git log --format=%s origin/dev -8 | grep -qF \"$head\"; then echo \"ON DEV after try $i\"; break; fi; sleep 20; done",
+            "Bash OUT s=$(date +%s); Tools/build.sh; echo \"exit $? in $(( $(date +%s) - s )) s\"",
+            "Bash OUT ls -la --time-style=+%H:%M:%S Binaries/Linux/*.so | head -3; strings Binaries/Linux/libUnrealEditor-GameTest.so | grep -c \"BOSS SUMMARY\"; {relay} q machine.turns 2>&1 | head -c 1500",
+            "Bash OUT chmod +x Tools/boss-test.sh && {relay} turn --help 2>&1 | head -30",
+            "Bash OUT R={relay}; $R turn --background --expect 25m --memory 4 --gpu 2 --kind unreal --at-once 3 --for \"boss robot 2 plays the grey fight\" -- Tools/boss-test.sh 2 5 2>&1 | tail -3",
+            "Bash OUT {relay} q machine.run.get '{\"run_id\":1,\"wait_s\":540,\"lines\":20}' 2>&1 | python3 -c \"import json,sys; d=json.load(sys.stdin); print(d['state'], d.get('ran_s')); print('\\n'.join(d['tail']))\"",
+            "Bash OUT sleep 45; cd {checkout} && for r in 1 2 3; do echo \"== $r\"; grep -aE \"BOSS|Error|error:\" Saved/boss-test-$r.log | tail -6; done; ps -eo rss,args | grep \"[U]nrealEditor.*GTBossMode\" | awk '{print $1/1048576 \" GB\"}'",
+            "Bash OUT Tools/play.sh boss > Saved/play-boss.log 2>&1",
+            "Bash OUT cd {checkout} && git add Tools/play.sh && git commit -q -m \"Tools/play.sh boss opens the grey boss fight\" && {relay} submit dev 2>&1 | tail -2",
+            "Bash OUT which blender; blender --version 2>/dev/null | head -2; ls ~/Applications 2>/dev/null; ps -eo pid,etime,args | grep -iE \"[b]lender|[s]culpt\" | cut -c1-150 | head",
+            "Bash OUT cd {home}/dev3/RelayV4 && git log -3 --format='%h %ad %s' -- crates/relay-solid; git status --short | head -5; ./target/debug/relay --help 2>&1 | grep -iE \"solid|blender\" | head",
+            "Bash A=~/dev3/game-test/.relay/worktrees/tidy-llama/Art; ls -la $A/Animation; git -C $A log --format='%h %ad %s' --date=short -8; git -C {home}/dev3/RelayV4 log --oneline -3",
+            "Edit {checkout}/Source/GameTest/GTScene.cpp",
+        ];
+        let project = [
+            "Bash (setopt no_nomatch 2>/dev/null; grep -ril -e \"real game\" -e envoy planning Source Tools Art); cat planning/boss-lamplighter.md | head -120",
+            "Bash git diff --quiet HEAD && git diff --cached --quiet && git switch -c cinematic-test 2>&1 | tail -3; git symbolic-ref HEAD; ls -A",
+            "Write {project}/Art/chapel.star",
+            "Edit {project}/Source/GameTest/GTScene.cpp",
+            "Write {project}/Story/Penitent.story",
+            "Bash python3 - <<'E'\nimport json\np='Penitent.uproject'; d=json.load(open(p))\njson.dump(d, open(p, 'w'), indent=1)\nE",
+            "Bash F={home}/.claude/projects/-home-dev3-game-test/6839fa05/tool-results/by15hcumq.txt; grep -i -E \"steam|wine|proton|UnrealEditor|epic\" $F | cut -c1-260 | head -40",
+            "Bash cd ~/tools/kimodo && ./cpp/build/cpu/kmd-encode --help 2>&1 | head -20",
+            "Bash mkdir -p Art/Motion && cat > Art/Motion/act.py <<'E'\n\"\"\"Kimodo acts the sentences below.\"\"\"\nprint('act')\nE",
+            "Bash relay turn --memory 10 --for \"Kimodo reads the sentences\" -- {home}/tools/kimodo/venv-gpu/bin/python {project}/Art/Motion/act.py --words",
+            "Bash relay turn --memory 6 --gpu 4 --for \"Kimodo acts the scene\" -- ~/tools/kimodo/venv-gpu/bin/python Art/Motion/act.py",
+            "Bash cat > Art/giant.star <<'E'\n# What waits outside: a fallen saint, 5.2 m tall.\nTALL = 5.2\nE",
+            "Bash sed -i 's/tris=16000)/tris=16000, time=5)/' Art/a.star; tail -3 {tmp}/b15uojwa6.output; ls Saved/Motion/text 2>/dev/null | grep -c f32",
+            "Bash relay story check Story/Penitent.story && relay story cut Story/Penitent.story; git status --short",
+            "Bash OUT git add Art Story && git commit -q -m 'Penitent: the scene' && relay submit dev",
+            "Bash git stash push -m wip && git stash list | head -3",
+            // A night's work on a new game, where git had nothing yet: its own files written again by a
+            // script, appended to, made by a tool or in an earlier chat, and names a loop counts.
+            "Bash cat > Art/man.star <<'E'\n# The man: his clothes.\nE",
+            "Bash cd {project}; sed -i 's/map=MAP)$/map=MAP, feet=False)/' Art/man.star; echo 'c.plant(start=15.9)' >> Art/man.star",
+            "Bash sed -i 's/At.Yaw = TurnWay \\* Curve/At.Yaw = -Curve/' Source/GameTest/New.cpp && grep -n \"TurnWay\\|BodyYaw\" Source/GameTest/New.cpp; cat > Tools/build_map.py <<'E'\n\"\"\"Builds the chapel from nothing.\"\"\"\nE",
+            "Bash D=$(ls -td Saved/Relay/Film/rough2* | head -1) && ffmpeg -v error -y -i $D/film.mp4 -vf \"fps=1/1.6,scale=480:-1,tile=5x5\" -frames:v 1 $TMPDIR/sheet.png; for t in 3 9 17; do ffmpeg -v error -y -ss $t -i $D/film.mp4 -frames:v 1 $TMPDIR/h$t.png; done; ffmpeg -v error -y -i $TMPDIR/h3.png $TMPDIR/one.png",
+            "Bash F=Saved/Relay/Film/take3/film.mp4; i=0; for t in 3.5 6 9.5; do i=$((i+1)); ffmpeg -v error -y -ss $t -i $F -frames:v 1 $TMPDIR/k$(printf %02d $i).png; done; ffmpeg -v error -y -i $TMPDIR/k%02d.png -vf tile=4x3 -frames:v 1 $TMPDIR/all.png",
+            "Bash F=Saved/Relay/Film/take4/film.mp4; rm -f $TMPDIR/k*.png; i=0; for t in 4 9.5; do i=$((i+1)); ffmpeg -v error -y -ss $t -i $F -frames:v 1 $TMPDIR/j$i.png; done; python3 -c \"import json\nprint(1)\"",
+            "Bash cd {project}/Saved/Relay/Film/fear1; for t in 3.0 17.0; do ffmpeg -v error -y -ss $t -i film.mp4 -frames:v 1 f_$t.png; done; ffmpeg -v error -y -i f_3.0.png -i f_17.0.png -filter_complex \"[0][1]hstack[a]\" -map \"[a]\" sheet.png",
+            "Bash cd {project}/Saved/Relay/Film/fear1 && ffmpeg -v error -y -i film.mp4 -vf \"select='gte(n,16)*not(mod(n,10))',tile=3x4\" -frames:v 1 sheet.png && ls -la sheet.png",
+            "Bash cd {project}; mkdir -p Tools Saved/SoundTakes\ncat > Tools/fetch_sounds.py <<'E'\n\"\"\"Asks ElevenLabs for the raw takes.\"\"\"\nE",
+            "Bash python3 - <<'E'\np=\"Art/man.star\"; s=open(p).read()\ns=s.replace('''def blend(a, b):''','''def fk(q):\n    return 1 if q >= 0 else None > 3''')\npar = {b[\"name\"]: b[\"parent\"] if b[\"parent\"] >= 0 else None for b in []}\nopen(p,'w').write(s)\nE\nsed -i s/a/b/ Art/man.star",
+            "Edit {project}/Art/man.star",
+            "Write {project}/notes.md",
+        ];
+        for made in ["Art/man.star", "Source/GameTest/New.cpp", "Tools/build_map.py", "Tools/fetch_sounds.py", "Saved/Relay/Film/fear1/film.mp4", "Saved/Relay/Film/fear1/sheet.png", "Saved/Relay/Film/fear1/f_3.0.png", "Saved/Relay/Film/rough21/film.mp4"] {
+            std::fs::create_dir_all(game.project.join(made).parent().unwrap()).unwrap();
+            std::fs::write(game.project.join(made), "made before\n").unwrap();
+        }
+        let asked: Vec<String> = checkout.iter().map(|call| (&game.checkout, call)).chain(project.iter().map(|call| (&game.project, call)))
+            .filter_map(|(folder, call)| match game.judge(folder, call) {
+                Some(None) => None,
+                other => Some(format!("{call}\n  in {}: {other:?}", folder.display())),
+            }).collect();
+        assert!(asked.is_empty(), "asked:\n{}", asked.join("\n"));
+    }
+
+    /// What could harm the PC or what the agent did not make still asks: in the project's own
+    /// folder, all of it at once, what cannot be known, secrets and git that rewrites their branch
+    /// or throws away what no copy holds; anywhere, root, others' files, secrets, others' processes, forced pushes.
+    #[test]
+    fn what_could_harm_the_pc_or_the_persons_work_still_asks() {
+        let game = Game::new();
+        std::fs::write(game.project.join("Source/GameTest/GTScene.cpp"), "changed by the person\n").unwrap();
+        for secret in [".env", "Config/.env"] {
+            std::fs::create_dir_all(game.project.join("Config")).unwrap();
+            std::fs::write(game.project.join(secret), "KEY=1\n").unwrap();
+        }
+        let project = [
+            "Bash cp -a {tmp}/. .", "Bash tar xzf {tmp}/x.tgz", "Bash rm -rf .", "Bash rm -rf *", "Bash rm -rf ./*", "Bash find . -delete", "Bash rm -rf .git", "Bash rm -rf .g*",
+            "Bash find . -name '*.sample' -delete", "Bash find . -name '*.csv' -delete", "Bash find . -name HEAD -delete", "Bash rsync -a --delete {tmp}/ .",
+            "Bash rm -rf $(cat list.txt)", "Bash rm -rf Saved/$(cat list.txt)", "Bash echo x > Saved/$NAME.csv", "Bash D=$(ls -t Saved | head -1); rm -rf Saved/$D", "Bash D=$(ls -d Saved/*); rm -rf $D",
+            "Bash rm $(cat list.txt) notes.md", "Bash if true; then x=..; else x=a; fi; rm -rf Saved/$x", "Bash test -f x && D=old; rm -rf ./$D", "Bash false || D=Saved; rm -rf $D/", "Bash echo x > $TMPDIR/$x/../../y", "Bash OUT echo x > $TMPDIR/$x.png", "Bash cp notes.md $(cat dest.txt)",
+            "Bash rm .env", "Bash echo x > .env", "Bash rm -rf Config", "Bash cat Saved/list | xargs rm",
+            "Bash git reset -q --soft origin/main", "Bash git reset --hard HEAD~1", "Bash git reset --hard origin/main", "Bash git clean -fdx", "Bash git clean -ffd",
+            "Bash git checkout HEAD~1 -- Source/GameTest/GTScene.cpp", "Bash git checkout -- 'Source/*'", "Bash git checkout -f main", "Bash git restore --source HEAD~1 Source", "Bash git -C . reset --hard",
+            "Bash git switch -f main", "Bash git rebase origin/main", "Bash git commit --amend -m x",
+            "Bash git pull --rebase", "Bash git push --force origin main", "Bash git stash drop", "Bash git branch -D main", "Bash git merge --abort",
+            "Bash git switch --orphan cinematic-test",
+            "Write {project}/.git/config", "Write {project}/.env",
+            "Bash OUT relay turn -- rm -rf {home}/Videos", "Bash relay turn -- {home}/bin/tool", "Bash OUT {relay} turn -- sudo ls",
+        ];
+        let checkout = [
+            "Bash sudo pacman -S ffmpeg", "Bash rm -rf ~/Videos", "Bash rm -rf {project}/Saved", "Bash cat ~/.ssh/id_ed25519",
+            "Bash git push --force origin main", "Bash OUT kill 1234", "Bash dd if=/dev/zero of=/dev/sda", "Bash OUT chmod -R 777 ~",
+            "Bash OUT echo x > {project}/notes.md", "Bash OUT {home}/bin/tool --all", "Bash OUT ~/tools/kimodo/cpp/build/cpu/kmd-encode x",
+            "Bash OUT R={home}/bin/relay; $R q x", "Bash OUT python3 -c 'import shutil; shutil.rmtree(\"{home}/Videos\")'",
+            "Write {project}/notes.md",
+        ];
+        let ran: Vec<String> = project.iter().map(|call| (&game.project, call)).chain(checkout.iter().map(|call| (&game.checkout, call)))
+            .filter(|(folder, call)| game.judge(folder, call) == Some(None)).map(|(folder, call)| format!("{call} (in {})", folder.display())).collect();
+        assert!(ran.is_empty(), "ran without asking:\n{}", ran.join("\n"));
+    }
+
+    /// What takes away the person's files in the project's own folder runs unasked once each has a
+    /// copy with what it held, and putting the copies back brings every one of them back: checked by
+    /// really running each command.
+    #[test]
+    fn what_goes_in_the_project_folder_is_copied_before_and_can_be_put_back() {
+        let calls = [
+            "rm -rf Saved", "rm Saved/poses.csv", "echo x > notes.md", "rm notes.md", "mv notes.md old.md", "rm -f *.md", "rm -rf Saved/Scr*",
+            "cat > Saved/poses.csv <<'E'\nx\nE", "sed -i s/mine/b/ notes.md", "cp Tools/build.sh notes.md", "cp {tmp}/poses.csv Saved/", "cp -r {tmp}/. Saved/",
+            "find Saved -name '*.csv' -delete", "find Saved -name '*.py' -type f -exec rm {} +", "find Saved -name Scratch -exec rm -rf {} +", "cd Saved && rm -rf Scratch",
+            "echo x > Source/GameTest/GTScene.cpp", "rm -rf Source Saved notes.md", "rsync -a --delete {tmp}/ Saved/", "tar xf {tmp}/x.tar -C Saved",
+            "i=0; for t in 1 2; do i=$((i+1)); echo $t > Saved/f$i.png; done", "rm -f Saved/f[0-9].png", "cp Tools/build.sh link.md", "mv Tools/build.sh link.md", "rm link.md",
+            "git reset --hard", "git reset --hard HEAD", "git checkout -- Source/GameTest/GTScene.cpp", "git checkout .", "git restore Source", "git clean -fd", "git clean -fdx Saved",
+            "rm -rf Plugins", "echo x > Plugins/Own/a.txt", "rm hidden.txt", "echo $(wc -l < notes.md) > notes.md", "echo `date` >| \"Saved/f1.png\"", "cp <(echo x) Saved/poses.csv", "bash -c 'rm -rf Saved'",
+            "x=$(rm -rf Saved)", "test -f nothing && D=old; rm -rf Saved/$D", "for i in 1 2; do rm -rf Saved/$x; x=a; done", "echo \"$(rm -rf Saved)\"", "eval 'rm notes.md'", "tee notes.md Saved/poses.csv < Tools/build.sh", "gzip -f notes.md", "echo x >& notes.md", "sed -ni '/nothing/p' notes.md", "curl -so notes.md file://{project}/Tools/build.sh",
+            "curl -s file://{project}/Tools/build.sh -onotes.md", "cd Saved && curl -sO file://{tmp}/poses.csv", "rm -rf $PWD/Saved", "sort -o notes.md Tools/build.sh Tools/play.sh", "if true; then rm notes.md; fi", "sh <<'E'\nrm notes.md\nE", "truncate -s 0 notes.md", "ln -sf Tools/build.sh notes.md",
+            "Write", "Edit",
+        ];
+        for call in calls {
+            let game = Game::new();
+            let write = |path: &str, text: &str| {
+                std::fs::create_dir_all(game.project.join(path).parent().unwrap()).unwrap();
+                std::fs::write(game.project.join(path), text).unwrap();
+            };
+            write("Source/GameTest/GTScene.cpp", "changed by the person\n");
+            write("Saved/f1.png", "one\n");
+            write("Saved/f2.png", "two\n");
+            write("hidden.txt", "hidden\n");
+            write("Plugins/Own/a.txt", "own\n");
+            std::os::unix::fs::symlink("notes.md", game.project.join("link.md")).unwrap();
+            let sh = |line: &str, at: &Path| std::process::Command::new("bash").args(["-c", line]).current_dir(at).env("TMPDIR", &game.tmp).output().unwrap();
+            // A repository of its own inside it, and a change git was told not to look at.
+            assert!(sh("cd Plugins/Own && git init -q && git add . && git -c user.name=t -c user.email=t@t commit -qm x && cd ../.. && git add -f hidden.txt && git -c user.name=t -c user.email=t@t commit -qm y && git update-index --skip-worktree hidden.txt && echo changed > hidden.txt", &game.project).status.success());
+            std::fs::write(game.tmp.join("poses.csv"), "new\n").unwrap();
+            assert!(sh("tar cf x.tar poses.csv", &game.tmp).status.success());
+            let before = game.files();
+            let line = game.fill(call);
+            match call {
+                "Write" | "Edit" => {
+                    assert_eq!(game.judge(&game.project, &format!("{call} {{project}}/notes.md")), Some(None), "{call}");
+                    write("notes.md", "gone\n");
+                }
+                _ => {
+                    assert_eq!(game.judge(&game.project, &format!("Bash {call}")), Some(None), "{call}");
+                    // A machine without the program says nothing.
+                    if sh(&line, &game.project).status.code() == Some(127) {
+                        continue;
+                    }
+                }
+            }
+            let after = game.files();
+            let committed = |path: &str| matches!(path, "Tools/build.sh" | "Tools/play.sh" | "Tools/boss-test.sh" | ".gitignore") || path.starts_with("Art/") || path.starts_with("planning/") || path.starts_with("Story/") || path == "Penitent.uproject";
+            let copies = game.copies();
+            let gone: Vec<&String> = before.iter().filter(|(path, text)| after.get(*path) != Some(text) && !committed(path)).map(|(path, _)| path).collect();
+            assert!(!gone.is_empty(), "{call} took nothing away: the test says nothing");
+            for path in &gone {
+                assert!(copies.iter().any(|(copied, text)| copied == *path && *text == before[*path]), "{call}: {path} went with no copy: {copies:?}");
+            }
+            let aside = relay_core::undo::aside::dir(&game.store.join("relay.db"));
+            let back = relay_core::undo::aside::restore(&aside, &game.project, "user", 1, &[]).unwrap_or_else(|why| panic!("{call}: {why}"));
+            assert!(back.left.is_empty(), "{call}: {:?}", back.left);
+            let again = game.files();
+            for path in gone {
+                assert_eq!(again.get(path), before.get(path), "{call}: {path} did not come back");
+            }
+        }
+    }
+
+    /// In the project's own folder, a file the agent made with its own tools stays its own as it
+    /// left it: written again unasked; once the person writes it, theirs. One it changed only
+    /// once the person said yes never becomes its own.
+    #[test]
+    fn a_file_the_agent_made_in_the_project_folder_is_its_own_until_someone_else_writes_it() {
+        let game = Game::new();
+        let folder = &game.project;
+        // As the hook does: judged, noted as about to be written, run, noted as left.
+        let made = |call: &str, write: &dyn Fn()| {
+            let read = judge_writing(&game.call(folder, call), true, game.env(folder)).unwrap();
+            assert_eq!(read.why, None, "{call}");
+            note_writing(&read.written, game.env(folder));
+            write();
+            note_written(game.env(folder));
+        };
+        let giant = folder.join("Art/giant.star");
+        made("Bash cat > Art/giant.star <<'E'\nTALL = 5.2\nE", &|| std::fs::write(&giant, "TALL = 5.2\n").unwrap());
+        made("Write {project}/Art/chapel.star", &|| std::fs::write(folder.join("Art/chapel.star"), "x\n").unwrap());
+        // In a folder git ignores, beside the person's own files there.
+        made("Bash mkdir -p Saved/Film && ffmpeg -y -i a.mp4 Saved/Film/cut.mp4", &|| {
+            std::fs::create_dir_all(folder.join("Saved/Film")).unwrap();
+            std::fs::write(folder.join("Saved/Film/cut.mp4"), "mp4").unwrap();
+        });
+        for call in ["Bash sed -i 's/5.2/5.4/' Art/giant.star", "Bash rm Art/chapel.star", "Write {project}/Art/chapel.star", "Bash rm -rf Art/giant.star Art/chapel.star",
+            "Bash rm Saved/Film/cut.mp4", "Bash ffmpeg -y -i a.mp4 Saved/Film/cut.mp4", "Bash rm -rf Saved/Film"] {
+            assert_eq!(game.judge(folder, call), Some(None), "{call}");
+        }
+        assert!(game.copies().is_empty(), "its own needs no copy");
+        // The person writes it in their editor: theirs again, and copied before it goes.
+        std::fs::write(&giant, "TALL = 6.0 # the person's\n").unwrap();
+        assert_eq!(game.judge(folder, "Bash sed -i 's/6.0/5.4/' Art/giant.star"), Some(None));
+        assert_eq!(game.copies(), [("Art/giant.star".to_string(), "TALL = 6.0 # the person's\n".to_string())]);
+        assert_eq!(game.judge(folder, "Edit {project}/Art/giant.star"), Some(None));
+        assert_eq!(game.copies().len(), 1, "the same file is copied once");
+        // A call that wrote nothing it was to write leaves nothing of the agent's there.
+        made("Bash cat > Art/never.star <<'E'\nx\nE", &|| ());
+        std::fs::write(folder.join("Art/never.star"), "the person's, made later\n").unwrap();
+        note_written(game.env(folder));
+        assert_eq!(game.judge(folder, "Bash rm Art/never.star"), Some(None));
+        assert_eq!(game.copies()[0].0, "Art/never.star");
+        // In a checkout of its own nothing is noted: all of it is the agent's.
+        note_writing(&[game.checkout.join("x.txt")], game.env(&game.checkout));
+        let record = std::fs::read_to_string(game.store.join("made/quiet-marten")).unwrap();
+        assert!(!record.contains("x.txt") && record.contains("giant.star"), "{record}");
     }
 
 
@@ -1802,7 +2373,7 @@ mod tests {
         });
         let started = std::time::Instant::now();
         let payloads = vec![json!({"session": "calm-otter", "kind": "exec", "command": "true"})];
-        let error = run_gates(Client::connect(&path), Actor::Agent("calm-otter".into()), None, "Bash", payloads, Duration::from_millis(300), None, Passed::Other, None, None)
+        let error = run_gates(Client::connect(&path), Actor::Agent("calm-otter".into()), None, "Bash", payloads, Duration::from_millis(300), None, Passed::Other, None, None, &|| Ok(()))
             .await
             .unwrap_err();
         assert!(error.to_string().contains("did not answer"), "{error:#}");
@@ -2054,4 +2625,5 @@ mod tests {
         assert_eq!(path(&root.join("missing/../x.rs")), root.join("missing/../x.rs").display().to_string());
     }
 }
+
 

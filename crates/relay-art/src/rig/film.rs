@@ -107,6 +107,28 @@ impl Drawn {
     }
 }
 
+/// A corner's place, its way out and its colour.
+type Corner = (V3, V3, [u8; 4]);
+
+/// What stands round the body in a clip, flat and grey: its corners, one for all that look one way there, and its triangles.
+fn around(stage: &super::stage::Stage) -> (Vec<Corner>, Vec<[u32; 3]>) {
+    use relay_mesh::math::{cross, sub, unit};
+    let (mut corners, mut tris): (Vec<Corner>, Vec<[u32; 3]>) = Default::default();
+    for (k, t) in stage.things.iter().enumerate() {
+        let c = 118 + (k as u8 % 4) * 16;
+        let mut seen: HashMap<([u32; 3], [i32; 3]), u32> = HashMap::new();
+        for v in t.mesh.tris() {
+            let p = v.map(|v| t.mesh.positions[v as usize]);
+            let n = unit(cross(sub(p[1], p[0]), sub(p[2], p[0])));
+            tris.push(p.map(|p| *seen.entry((p.map(f32::to_bits), n.map(|x| (x * 50.).round() as i32))).or_insert_with(|| {
+                corners.push((p, n, [c, c + 4, c + 10, 255]));
+                corners.len() as u32 - 1
+            })));
+        }
+    }
+    (corners, tris)
+}
+
 fn line(s: &mut Sheet, clip: [u32; 4], a: [f32; 2], b: [f32; 2], c: [u8; 3], wide: f32) {
     let n = ((b[0] - a[0]).abs().max((b[1] - a[1]).abs()) * 2.).ceil().clamp(1., 8000.);
     let r = (wide / 2.).max(0.5);
@@ -153,7 +175,11 @@ type Moment = (Vec<V3>, Vec<V3>, Vec<super::math::Trs>, V3);
 
 /// The strip: a column a time, a row a view.
 pub fn strip(f: &Figure, clip: Option<&Clip>, ask: &Ask) -> Sheet {
-    let drawn = Drawn::new(f, ask.paint);
+    let mut drawn = Drawn::new(f, ask.paint);
+    let round = clip.map(|c| around(&c.stage)).unwrap_or_default();
+    let own = drawn.of.len() as u32;
+    drawn.color.extend(round.0.iter().map(|r| r.2));
+    drawn.tris.extend(round.1.iter().map(|t| t.map(|v| v + own)));
     let rest = f.rest();
     let pose = |t: f32| clip.map_or_else(|| rest.clone(), |c| c.at(t));
     let amounts = |t: f32| clip.filter(|c| !c.morphs.is_empty()).map(|c| c.morphs[((t * c.fps).round() as usize).min(c.morphs.len() - 1)].clone()).unwrap_or_default();
@@ -167,8 +193,8 @@ pub fn strip(f: &Figure, clip: Option<&Clip>, ask: &Ask) -> Sheet {
         let g = globals(&f.joints, &p);
         let off = away(&g);
         let n = m.v3s("normal");
-        let at = drawn.of.iter().map(|(v, _)| up(relay_mesh::math::sub(m.positions[*v as usize], off))).collect();
-        let faces = drawn.of.iter().map(|(_, c)| up(n.map_or([0., 0., 1.], |n| n[*c as usize]))).collect();
+        let at = drawn.of.iter().map(|(v, _)| m.positions[*v as usize]).chain(round.0.iter().map(|r| r.0)).map(|p| up(relay_mesh::math::sub(p, off))).collect();
+        let faces = drawn.of.iter().map(|(_, c)| n.map_or([0., 0., 1.], |n| n[*c as usize])).chain(round.0.iter().map(|r| r.1)).map(up).collect();
         (at, faces, g, off)
     }).collect();
     let trails: Vec<Vec<V3>> = ask.trails.iter().map(|&j| clip.map_or(Vec::new(), |c| c.frames.iter().map(|p| { let g = globals(&f.joints, p); up(relay_mesh::math::sub(g[j].t, away(&g))) }).collect())).collect();

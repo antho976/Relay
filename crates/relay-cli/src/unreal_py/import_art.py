@@ -1,0 +1,1047 @@
+# ue_model with `art`: the files of an Art recipe in the game, whole, and again after each change with
+# nothing in a level, a sequence or a Blueprint losing hold of them. unreal_art.rs says what the files hold.
+#
+# Three things of Interchange (the same in UE 5.8.2 and 5.9.0) shape this:
+# - an import over an asset of the file's name becomes a reimport of that asset alone. With
+#   replace_existing off it does not, and brings what is not there yet;
+# - a reimport finds its part of the file by its place in a list, or by its name. Clips move up when one
+#   is put before them, and then two parts fit;
+# - so a pipeline of ours runs last and leaves only the wanted part switched on. It is a Python class,
+#   which no asset can hold, so it is taken out of the import data afterwards.
+import hashlib, os, time
+
+started = time.time()
+if unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).is_in_play_in_editor():
+    raise RuntimeError("the game is being played in the editor, and nothing can be imported then. Stop it first")
+lib = unreal.EditorAssetLibrary
+tools = unreal.AssetToolsHelpers.get_asset_tools()
+edit = unreal.MaterialEditingLibrary
+registry = unreal.AssetRegistryHelpers.get_asset_registry()
+if registry.is_loading_assets():
+    registry.wait_for_completion()
+manager = unreal.InterchangeManager.get_interchange_manager_scripted()
+
+
+def just_saved(minutes=15):
+    """The registry reads what was saved between two frames of the editor, so of a map saved a moment ago
+    it does not know yet what stands in it."""
+    out, content = [], unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir())
+    for folder, _, names in os.walk(content):
+        for name in names:
+            if name.endswith((".uasset", ".umap")):
+                path = os.path.join(folder, name)
+                if os.stat(path).st_mtime > started - minutes * 60:
+                    out.append(path)
+    if out:
+        registry.scan_modified_asset_files(out)
+
+
+just_saved()
+into = ARGS["into"].rstrip("/")
+PARENT = "/Game/Relay/M_Art"
+KINDS = ("StaticMesh", "SkeletalMesh", "Skeleton", "AnimSequence", "PhysicsAsset", "Texture2D", "TextureCube", "Material", "MaterialInstanceConstant")
+answer = dict((name, []) for name in ("lost", "empty_before", "wrong", "failed", "new", "renewed", "unchanged", "gone_from_file", "kept", "notes"))
+touched = {}   # package -> asset: what this call changed, and nothing else is saved
+unsure = set()  # packages a check found something wrong with
+
+
+def package(asset):
+    return asset.get_path_name().split(".")[0]
+
+
+def short(path):
+    return str(path).split(".")[0].rsplit("/", 1)[-1]
+
+
+def kind(asset):
+    return asset.get_class().get_name() if asset else None
+
+
+def tag(asset, key, value=None):
+    if value is None:
+        return str(lib.get_metadata_tag(asset, key) or "")
+    lib.set_metadata_tag(asset, key, value)
+
+
+def touch(asset):
+    touched[package(asset)] = asset
+
+
+def say(where, text):
+    if text not in answer[where]:
+        answer[where].append(text)
+
+
+def wrong(asset, text):
+    unsure.add(package(asset))
+    say("wrong", "%s: %s" % (short(package(asset)), text))
+
+
+def sources(data):
+    """The files an asset says it was made from: [(name of the file, MD5)]."""
+    try:
+        return [(str(one.get("RelativeFilename", "")).replace("\\", "/"), str(one.get("FileMD5", "")).lower()) for one in json.loads(data.get_tag_value("AssetImportData") or "[]")]
+    except Exception:
+        return []
+
+
+def first_file(asset):
+    data = manager.get_asset_import_data(asset)
+    return os.path.normpath(unreal.Paths.convert_relative_path_to_full(str(data.script_get_first_filename()))) if data else None
+
+
+def entry(path):
+    found = registry.get_assets_by_package_name(str(path).split(".")[0])
+    return found[0] if found else None
+
+
+def everything():
+    """Every asset of the game as it was when this began. Asked once: a recipe may be fifty files."""
+    if not hasattr(everything, "all"):
+        roots = set(["/Game", "/" + into.split("/")[1]])
+        everything.all = [data for root in sorted(roots) for data in registry.get_assets_by_path(root, recursive=True) or [] if class_name(data) in KINDS]
+        everything.of = {}
+        for data in everything.all:
+            for name, _ in sources(data):
+                everything.of.setdefault(os.path.basename(name).lower(), []).append(data)
+    return everything
+
+
+def made_from(file, names):
+    """What of the game was made from this file: in the folder asked for, or wherever it was moved to."""
+    out = {}
+    for data in everything().of.get(os.path.basename(file).lower(), []):
+        path = str(data.package_name)
+        # Elsewhere there may be another character's, from another file that is called the same.
+        if path.rsplit("/", 1)[0] == into or short(path) in names and first_file(load(path)) == os.path.normpath(file):
+            out[path] = data
+    # Two copies in two folders: the one asked for.
+    here = set(short(path) for path in out if path.rsplit("/", 1)[0] == into)
+    return dict((path, data) for path, data in out.items() if path.rsplit("/", 1)[0] == into or short(path) not in here)
+
+
+# ---- which part of a file goes where
+
+class Want(object):
+    """What the pipeline below leaves switched on. `one`: the part `label` of class `kind`, into the asset
+    `name`. Otherwise everything that is not in the game yet, clips under the names of `names`; what is there
+    already under another name or in another folder is in `there`."""
+    def __init__(self, folder, one=None, names=None, there=None):
+        self.folder, self.one, self.names, self.there = folder, one, names or {}, there or {}
+        self.ran, self.took, self.error = False, [], None
+
+
+def sieve(container, want):
+    nodes = [container.get_factory_node(uid) for uid in container.get_nodes(unreal.InterchangeFactoryBaseNode)]
+    parts = []
+    for node in nodes:
+        made = node.get_object_class() if node else None
+        if made is not None and made.get_name() in KINDS:
+            parts.append((node, made.get_name()))
+
+    def labels(node):
+        """How the file calls it. The engine puts the file's name before a clip's."""
+        out = []
+        for uid in node.get_target_node_uids():
+            source = container.get_node(uid)
+            if source is not None:
+                out.append(str(source.get_display_label()))
+        return out
+
+    def call(node, name):
+        node.set_display_label(name)
+        if str(node.get_asset_name()) != name:
+            node.set_asset_name(name)
+
+    def hold(node, path):
+        """Off, and what needs it finds the asset that is there."""
+        node.set_enabled(False)
+        # The engine points the skeleton at the one asked for already.
+        if node.get_custom_reference_object() is None and asset_exists(path):
+            node.set_custom_reference_object(unreal.SoftObjectPath("%s.%s" % (path, short(path))))
+
+    if want.one:
+        same = [node for node, made in parts if made == want.one["kind"]]
+        fits = [node for node in same if want.one["label"] in labels(node) or str(node.get_asset_name()) == want.one["label"]]
+        # A mesh may be called otherwise in the file than its asset; another clip is another movement.
+        fits = fits or (same if len(same) == 1 and want.one["kind"] != "AnimSequence" else [])
+        for node, made in parts:
+            if fits and node == fits[0]:
+                call(node, want.one["name"])
+                want.took.append(want.one["name"])
+            else:
+                hold(node, "%s/%s" % (want.folder, node.get_asset_name()))
+        return
+    for node, made in parts:
+        if made == "AnimSequence":
+            name = next((want.names[label] for label in labels(node) if label in want.names), None)
+            if name:
+                call(node, name)
+        name = str(node.get_asset_name())
+        path = want.there.get(name) or "%s/%s" % (want.folder, name)
+        if name in want.there or asset_exists(path):
+            hold(node, path)
+        elif node.is_enabled():
+            want.took.append(name)
+
+
+state = relay_state()
+if not hasattr(state, "ArtSieve"):
+    # Once in the life of an editor: a class made again takes the place of the one before it.
+    @unreal.uclass()
+    class RelayArtSieve(unreal.InterchangePythonPipelineBase):
+        @unreal.ufunction(override=True)
+        def scripted_execute_pipeline(self, base_node_container, source_datas, content_base_path):
+            want = state.want
+            want.ran = True
+            try:
+                state.sieve(base_node_container, want)
+            except Exception as error:
+                # An import with nothing taken out would put parts into the wrong assets.
+                want.error = "%s: %s" % (type(error).__name__, error)
+                for uid in base_node_container.get_nodes(unreal.InterchangeFactoryBaseNode):
+                    base_node_container.get_factory_node(uid).set_enabled(False)
+    state.ArtSieve = RelayArtSieve
+state.sieve = sieve
+
+
+def plain_pipeline(skeleton=None, nanite=True):
+    """How a file comes in the first time. The normals are the file's: made anew, as this class does unless
+    told, they lose the weighting a recipe gives them. Materials are ours, one parent for all."""
+    p = unreal.InterchangeGenericAssetsPipeline()
+    for key in ("asset_type_sub_folders", "scene_name_sub_folder"):
+        p.set_editor_property(key, False)
+    p.set_editor_property("use_source_name_for_asset", True)
+    common = p.get_editor_property("common_meshes_properties")
+    common.set_editor_property("recompute_normals", False)
+    common.set_editor_property("vertex_color_import_option", unreal.InterchangeVertexColorImportOption.IVCIO_REPLACE)
+    p.get_editor_property("material_pipeline").set_editor_property("import_materials", False)
+    p.get_editor_property("mesh_pipeline").set_editor_property("build_nanite", bool(nanite))
+    if skeleton is not None:
+        p.get_editor_property("common_skeletal_meshes_and_animations_properties").set_editor_property("skeleton", skeleton)
+    return p
+
+
+def stack(pipelines):
+    over, ours = unreal.InterchangePipelineStackOverride(), state.ArtSieve()
+    for one in pipelines:
+        if isinstance(one, unreal.InterchangePythonPipelineAsset):  # the project's own
+            over.set_editor_property("override_pipelines", list(over.get_editor_property("override_pipelines")) + [unreal.SoftObjectPath(one.get_path_name())])
+        else:
+            over.add_pipeline(one)
+    over.add_python_pipeline(ours)
+    # It keeps their paths alone: held here, none of them is collected before the import reads them.
+    state.held = list(pipelines) + [ours]
+    return over
+
+
+def without_ours(asset):
+    """Our pipeline out of what the asset keeps for its next reimport, which would miss it in another session.
+    The engine keeps a Python one inside an asset of its own (`InterchangeManager.cpp`, OriginalPipelines)."""
+    def ours(one):
+        if isinstance(one, unreal.InterchangePythonPipelineAsset):
+            of = one.get_editor_property("python_class")
+            return of is None or "RelayArtSieve" in str(of)
+        return isinstance(one, unreal.InterchangePythonPipelineBase)
+
+    data = manager.get_asset_import_data(asset)
+    had = list(data.get_pipelines()) if data else []
+    stay = [one for one in had if not ours(one)]
+    if len(stay) != len(had):
+        data.set_pipelines(stay)
+    return stay
+
+
+def renew(path, label, file):
+    """One asset from its part of the file, in place. None, or why it did not work."""
+    asset = load(path)
+    data = manager.get_asset_import_data(asset)
+    if data is None:
+        return "it was brought by another importer, which this cannot follow"
+    pipelines = without_ours(asset) or [plain_pipeline()]
+    name = short(path)
+    stored = data.get_stored_factory_node(data.get_editor_property("node_unique_id"))
+    if stored is not None:
+        # The engine takes the part whose label is the one it kept, and compares folders wrongly when there are any.
+        if str(stored.get_display_label()) != name:
+            stored.set_display_label(name)
+        if stored.get_custom_sub_path():
+            stored.set_custom_sub_path("")
+    was, moved = str(data.script_get_first_filename()), first_file(asset) != os.path.normpath(file)
+    if moved:
+        data.scripted_add_filename(file, 0, "")
+    state.want = want = Want(path.rsplit("/", 1)[0], one={"kind": kind(asset), "label": label, "name": name})
+    asked = unreal.ImportAssetParameters()
+    asked.set_editor_property("is_automated", True)
+    asked.set_editor_property("replace_existing", True)
+    asked.set_editor_property("override_pipelines", stack(pipelines).get_editor_property("override_pipelines"))
+    came = manager.reimport_asset(asset, asked)
+    why = None
+    if not want.ran:
+        why = "the import never started; ue_log filter Interchange says why"
+    elif want.error:
+        why = want.error
+    elif not want.took:
+        why = "the file holds nothing of that name (%s)" % label
+    elif not came or not any(one is not None and package(one) == path for one in came):
+        why = "the engine did not renew it; ue_log filter Interchange says why"
+    if why and moved:
+        data.scripted_add_filename(was, 0, "")
+    without_ours(asset)
+    if why is None:
+        touch(asset)
+    return why
+
+
+def bring_new(file, folder, pipeline, names=None, there=None):
+    """What the file has and the game has not. Returns the assets made."""
+    state.want = want = Want(folder, names=names, there=there)
+    task = unreal.AssetImportTask()
+    for key, value in dict(filename=file, destination_path=folder, automated=True, replace_existing=False, save=False, options=stack([pipeline])).items():
+        task.set_editor_property(key, value)
+    tools.import_asset_tasks([task])
+    if not want.ran or want.error:
+        raise RuntimeError("%s was not imported: %s" % (os.path.basename(file), want.error or "the import never started; ue_log filter Interchange says why"))
+    made = []
+    for name in want.took:
+        asset = unreal.load_asset("%s/%s" % (folder, name)) if asset_exists("%s/%s" % (folder, name)) else None
+        if asset is None:
+            say("failed", "%s: the engine did not make it; ue_log filter Interchange says why" % name)
+            continue
+        without_ours(asset)
+        touch(asset)
+        made.append(asset)
+        say("new", name)
+    return made
+
+
+# ---- what holds on to the assets, before and after
+
+def components():
+    """Every mesh shown in the open level: what shows it, and which."""
+    out = {}
+    for actor in actor_subsystem().get_all_level_actors():
+        for c in actor.get_components_by_class(unreal.MeshComponent):
+            shown, plays = None, None
+            if isinstance(c, unreal.StaticMeshComponent):
+                shown = c.get_editor_property("static_mesh")
+            elif isinstance(c, unreal.SkeletalMeshComponent):
+                shown = c.get_skeletal_mesh_asset()
+                plays = c.get_editor_property("animation_data").get_editor_property("anim_to_play")
+            else:
+                continue
+            out[c.get_path_name()] = (actor, package(shown) if shown else None, package(plays) if plays else None)
+    return out
+
+
+def sequence_clips(path):
+    """The clips a level sequence plays, in order; None where one is missing."""
+    out = []
+    for binding in unreal.MovieSceneSequenceExtensions.get_bindings(unreal.load_asset(path)):
+        for track in unreal.MovieSceneBindingExtensions.get_tracks(binding):
+            if isinstance(track, unreal.MovieSceneSkeletalAnimationTrack):
+                for section in unreal.MovieSceneTrackExtensions.get_sections(track):
+                    clip = section.get_editor_property("params").get_editor_property("animation")
+                    out.append(package(clip) if clip else None)
+    return out
+
+
+LINKS = unreal.AssetRegistryDependencyOptions(include_soft_package_references=True, include_hard_package_references=True,
+                                              include_searchable_names=False, include_soft_management_references=False, include_hard_management_references=False)
+
+
+def referrers(path):
+    out = set()
+    for one in registry.get_referencers(path, LINKS) or []:
+        one = str(one)
+        if "/__ExternalActors__/" in one:
+            # One file for each actor of a map: /Game/__ExternalActors__/Maps/Town/A/BC/...
+            root, rest = one.split("/__ExternalActors__/", 1)
+            one = root + "/" + "/".join(rest.split("/")[:-3])
+        if not one.startswith("/Script/"):
+            out.add(one)
+    return out
+
+
+def dirty_assets():
+    return set(p.get_name() for p in unreal.EditorLoadingAndSavingUtils.get_dirty_content_packages())
+
+
+def beside(hold):
+    """The skeletons that got the new bones, and the bodies' physics: changed by the import, and saved with it."""
+    now = dirty_assets()
+    for asset in list(touched.values()):
+        for key in {"SkeletalMesh": ("skeleton", "physics_asset"), "AnimSequence": ("skeleton",)}.get(kind(asset), ()):
+            other = asset.get_editor_property(key)
+            if other is None or package(other) in touched or package(other) not in now:
+                continue
+            if package(other) in hold.unsaved:
+                say("notes", "%s had changes nobody had saved before this import, so it was not saved either: save it yourself" % package(other))
+            else:
+                touch(other)
+
+
+class Hold(object):
+    """What refers to these assets, asked before anything is touched."""
+    def __init__(self, paths):
+        self.level, self.map = components(), editor_map_package()
+        self.dirty, self.unsaved = dirty_map_packages(), dirty_assets()
+        self.by = dict((path, referrers(path)) for path in paths)
+        self.kinds = dict((path, class_name(entry(path)) if entry(path) else None) for path in paths)
+        self.sequences = {}
+        for path in sorted(set(one for by in self.by.values() for one in by)):
+            data = entry(path)
+            if data is not None and class_name(data) == "LevelSequence" and len(self.sequences) < 40:
+                if hasattr(unreal, "MovieSceneSequenceExtensions"):
+                    self.sequences[path] = sequence_clips(path)
+                else:
+                    say("notes", "the plugin SequencerScripting is off, so what %s plays was not read" % path)
+
+    def look(self):
+        """What lost its hold, and a line about the rest."""
+        ours = set(self.by) | set(touched)
+        now, held, empty = components(), 0, []
+        for path, (actor, mesh, clip) in self.level.items():
+            name = actor.get_actor_label()
+            have = now.get(path, (None, None, None))
+            for had, has, what in ((mesh, have[1], "shows"), (clip, have[2], "plays")):
+                if had in ours and has != had:
+                    say("lost", "%s in the open level no longer %s %s%s" % (name, what, had, ": it stands empty" if has is None else ", but %s" % has))
+                    unsure.add(had)
+            held += mesh in ours or clip in ours
+            if mesh is None and isinstance(actor, (unreal.StaticMeshActor, unreal.SkeletalMeshActor)):
+                empty.append(name)
+        elsewhere = set()
+        for path, by in self.by.items():
+            data = entry(path)
+            # What the file itself made, its materials with it, is no one else's.
+            others = set(one for one in by - set(self.by) - {self.map} if one.rsplit("/", 1)[0] != into)
+            if self.kinds[path] and (data is None or class_name(data) != self.kinds[path] or unreal.load_asset(path) is None):
+                say("lost", "%s is not there any more, and %s refer to it" % (path, ", ".join(sorted(by)) or "nothing known"))
+            elif not self.kinds[path] and by and data is not None:
+                say("notes", "%s was missing and %s still referred to it: it is back" % (path, ", ".join(sorted(by))))
+            elif self.kinds[path]:
+                if by - referrers(path):
+                    say("lost", "%s no longer refer to %s" % (", ".join(sorted(by - referrers(path))), path))
+                elsewhere |= others
+        for path, clips in self.sequences.items():
+            for at, (had, has) in enumerate(zip(clips, sequence_clips(path))):
+                if had is not None and has != had:
+                    say("lost", "%s no longer plays %s (its section %d)" % (path, had, at + 1))
+                    unsure.add(had)
+        if empty:
+            say("empty_before", "in the open level these showed no mesh before this import either: %s. If one of them was made of these files, set its mesh again" % ", ".join(sorted(empty)[:20]))
+        maps = sorted(one for one in elsewhere if entry(one) is not None and class_name(entry(one)) == "World")
+        answer["holds"] = {"in the open level": held, "maps": maps, "sequences": sorted(self.sequences), "others": len(elsewhere) - len(maps) - len(set(self.sequences) & elsewhere)}
+        turned = dirty_map_packages() - self.dirty
+        if turned:
+            say("notes", "%s counts as changed since the import; it was not saved" % ", ".join(sorted(turned)))
+
+
+# ---- materials and textures
+
+def texture_as(asset, role, new):
+    """The compression and colour space a picture's use asks for; what already fits stays."""
+    if role is None:
+        return
+    C = unreal.TextureCompressionSettings
+    srgb, now = role in ("color", "glow"), asset.get_editor_property("compression_settings")
+    want = {"normal": C.TC_NORMALMAP, "orm": C.TC_MASKS, "linear": C.TC_MASKS}.get(role)
+    changed = []
+    if role == "normal" and now != want or role in ("orm", "linear") and now in (C.TC_DEFAULT, C.TC_NORMALMAP):
+        asset.set_editor_property("compression_settings", want)
+        changed.append("compression")
+    elif srgb and now in (C.TC_NORMALMAP, C.TC_MASKS):
+        asset.set_editor_property("compression_settings", C.TC_DEFAULT)
+        changed.append("compression")
+    if bool(asset.get_editor_property("srgb")) != srgb:
+        asset.set_editor_property("srgb", srgb)
+        changed.append("colour space")
+    # A project that makes big pictures virtual gives a sampler of our parent one it cannot read.
+    if new and asset.get_editor_property("virtual_texture_streaming"):
+        asset.set_editor_property("virtual_texture_streaming", False)
+        changed.append("streaming")
+    if changed:
+        touch(asset)
+        if not new:
+            say("notes", "%s: %s set for %s" % (short(package(asset)), " and ".join(changed), {"color": "a colour", "glow": "a colour", "normal": "a normal map"}.get(role, "numbers, not a colour")))
+
+
+lies = {}  # picture -> where it is, when that is another folder: the engine's own importer sorts by kind
+SLOTS = {"color": "BaseColorMap", "normal": "NormalMap", "orm": "ORMMap", "glow": "EmissiveMap"}
+
+
+def our_parent():
+    if asset_exists(PARENT):
+        return load(PARENT, "material")
+    folder, name = PARENT.rsplit("/", 1)
+    m = tools.create_asset(name, folder, unreal.Material, unreal.MaterialFactoryNew())
+    P, S = unreal.MaterialProperty, unreal.MaterialSamplerType
+    link = edit.connect_material_expressions
+
+    def new(cls, x, y, **have):
+        e = edit.create_material_expression(m, cls, x, y)
+        for key, value in have.items():
+            e.set_editor_property(key, value)
+        return e
+
+    def number(name, value, y):
+        return new(unreal.MaterialExpressionScalarParameter, -900, y, parameter_name=name, default_value=value)
+
+    uv = new(unreal.MaterialExpressionTextureCoordinate, -1500, 0)
+    tiled = new(unreal.MaterialExpressionMultiply, -1300, 0)
+    link(uv, "", tiled, "A")
+    link(new(unreal.MaterialExpressionScalarParameter, -1500, 120, parameter_name="Tiling", default_value=1.0), "", tiled, "B")
+
+    def picture(name, path, sampler, y):
+        e = new(unreal.MaterialExpressionTextureSampleParameter2D, -900, y, parameter_name=name, texture=load(path, "engine texture"), sampler_type=sampler)
+        link(tiled, "", e, "UVs")
+        return e
+
+    def product(a, pin, b, other, y):
+        e = new(unreal.MaterialExpressionMultiply, -500, y)
+        link(a, pin, e, "A")
+        link(b, other, e, "B")
+        return e
+
+    white = "/Engine/EngineResources/WhiteSquareTexture"
+    color = picture("BaseColorMap", white, S.SAMPLERTYPE_COLOR, -700)
+    tint = new(unreal.MaterialExpressionVectorParameter, -900, -450, parameter_name="Color", default_value=unreal.LinearColor(1, 1, 1, 1))
+    edit.connect_material_property(product(color, "RGB", tint, "", -650), "", P.MP_BASE_COLOR)
+    seen = product(color, "A", tint, "A", -450)
+    edit.connect_material_property(seen, "", P.MP_OPACITY)
+    edit.connect_material_property(seen, "", P.MP_OPACITY_MASK)
+    edit.connect_material_property(picture("NormalMap", "/Engine/EngineMaterials/FlatNormal", S.SAMPLERTYPE_NORMAL, -200), "RGB", P.MP_NORMAL)
+    orm = picture("ORMMap", "/Engine/EngineMaterials/DefaultDiffuse_TC_Masks", S.SAMPLERTYPE_MASKS, 100)
+    # Without a picture of them the numbers stand alone: the engine has no white one of this kind.
+    for pin, called, value, onto, y in (("G", "Roughness", 0.7, P.MP_ROUGHNESS, 350), ("B", "Metallic", 0.0, P.MP_METALLIC, 650), ("R", "Occlusion", 1.0, P.MP_AMBIENT_OCCLUSION, 950)):
+        used = new(unreal.MaterialExpressionLinearInterpolate, -650, y, const_a=1.0)
+        link(orm, pin, used, "B")
+        link(number("Use%sMap" % called, 0.0, y + 150), "", used, "Alpha")
+        edit.connect_material_property(product(used, "", number(called, value, y), "", y), "", onto)
+    glow = new(unreal.MaterialExpressionVectorParameter, -900, 1500, parameter_name="Emissive", default_value=unreal.LinearColor(0, 0, 0, 1))
+    edit.connect_material_property(product(picture("EmissiveMap", white, S.SAMPLERTYPE_COLOR, 1250), "RGB", glow, "", 1350), "", P.MP_EMISSIVE_COLOR)
+    # Else a body, a mesh drawn many times over or a Nanite one shows the engine's checker.
+    for use in ("used_with_skeletal_mesh", "used_with_morph_targets", "used_with_instanced_static_meshes", "used_with_nanite"):
+        m.set_editor_property(use, True)
+    edit.recompile_material(m)
+    touch(m)
+    say("new", name)
+    return m
+
+
+def fitting(parent):
+    """The names a parent of the project's has for what ours calls BaseColorMap, Color and so on."""
+    if package(parent) == PARENT:
+        return None
+    out = {}
+    for getter, wanted in ((edit.get_texture_parameter_names, (("BaseColorMap", ("basecolor", "albedo", "diffuse", "color", "colour", "_bc")), ("NormalMap", ("normal",)), ("ORMMap", ("orm", "occlusionroughness", "packed", "rma", "mask")), ("EmissiveMap", ("emissive", "glow")))),
+                           (edit.get_vector_parameter_names, (("Color", ("tint", "color", "colour")), ("Emissive", ("emissive", "glow")))),
+                           (edit.get_scalar_parameter_names, (("Roughness", ("rough",)), ("Metallic", ("metal",))))):
+        names = [str(name) for name in getter(parent)]
+        for ours, words in wanted:
+            fits = [name for word in words for name in names if word in name.lower().replace(" ", "").replace("_", "") or word in name.lower()]
+            free = [name for name in fits if name not in out.values()]
+            if free:
+                out[ours] = free[0]
+    return out
+
+
+def looks(material, folder):
+    """What the file says of a material, as values for the parent's parameters."""
+    pictures = dict((as_what, name) for as_what, name in material["pictures"].items() if name)
+    at = lambda name: lies.get(name) or "%s/%s" % (folder, name)
+    beside = "T_" + material["name"][2:] if material["name"].startswith("M_") else "T_" + material["name"]
+    if not pictures:
+        # Pictures that lie beside the model instead of in it.
+        for as_what, end in (("color", "BC"), ("normal", "N"), ("orm", "ORM"), ("glow", "E")):
+            if asset_exists(at("%s_%s" % (beside, end))):
+                pictures[as_what] = "%s_%s" % (beside, end)
+    painted = "orm" in pictures
+    bare = material["bare"]
+    # The file's words for "not said" are white, wholly rough and wholly metal.
+    values = {"Color": material["color"], "Roughness": 0.7 if bare and not painted else material["rough"], "Metallic": 0.0 if bare and not painted else material["metal"], "Emissive": material["glows"] + [1.0],
+              "UseRoughnessMap": float(painted), "UseMetallicMap": float(painted), "UseOcclusionMap": float(painted and (material["dark"] or bare))}
+    if bare and "glow" in pictures:
+        values["Emissive"] = [1.0, 1.0, 1.0, 1.0]
+    maps = dict((SLOTS[as_what], at(name)) for as_what, name in pictures.items())
+    return values, maps
+
+
+def instance(material, folder, body, path=None):
+    """The instance for one material of the file: made, renewed, or left as somebody changed it."""
+    plain = material["name"][2:] if material["name"].startswith("M_") else material["name"]
+    path = path or "%s/MI_%s" % (folder, plain)
+    values, maps = looks(material, folder)
+    had = load(path) if asset_exists(path) else None
+    if ARGS.get("material"):
+        parent = load(ARGS["material"], "material")
+    else:
+        parent = had.get_editor_property("parent") if kind(had) == "MaterialInstanceConstant" else None
+        parent = parent or our_parent()
+    named = fitting(parent)
+    if named is not None:
+        for name in sorted(set(maps) - set(named)):
+            say("notes", "%s has no parameter for %s; name it in the graph, or leave material out" % (short(package(parent)), name))
+        values, maps = [dict((named[k], v) for k, v in of.items() if k in named) for of in (values, maps)]
+    said = json.dumps([package(parent), values, maps, material["alpha"], material["cutoff"], material["two_sided"]], sort_keys=True)
+
+    if had is not None and tag(had, "RelaySays") not in ("", said) and tag(had, "RelayOf") != body:
+        # Another model's material of the same name looks otherwise: each has its own.
+        return instance(material, folder, body, "%s/MI_%s_%s" % (folder, plain, body.split("_", 1)[-1]))
+    if had is not None:
+        mi = had
+        if kind(mi) != "MaterialInstanceConstant":
+            say("notes", "%s is there and is a %s, so %s got no material of its own" % (path, kind(mi), material["name"]))
+            return None
+        if tag(mi, "RelaySays") == said:
+            if short(path) not in answer["unchanged"]:
+                answer["unchanged"].append(short(path))
+            return mi
+        if not tag(mi, "RelaySays") or json.loads(tag(mi, "RelayLooks")) != shown_by(mi, json.loads(tag(mi, "RelayLooks"))):
+            say("kept", "%s, which was changed in Unreal" % short(path))
+            return mi
+        answer["renewed"].append(short(path))
+    else:
+        mi = tools.create_asset(short(path), folder, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+        say("new", short(path))
+    edit.set_material_instance_parent(mi, parent)
+    for name, value in values.items():
+        if isinstance(value, list):
+            edit.set_material_instance_vector_parameter_value(mi, name, unreal.LinearColor(*value))
+        else:
+            edit.set_material_instance_scalar_parameter_value(mi, name, value)
+    for name, texture in maps.items():
+        if asset_exists(texture):
+            edit.set_material_instance_texture_parameter_value(mi, name, load(texture, "texture"))
+        else:
+            say("wrong", "%s names the picture %s, which is not in the game" % (short(path), texture))
+            unsure.add(path)
+    over = mi.get_editor_property("base_property_overrides")
+    blend = {"MASK": unreal.BlendMode.BLEND_MASKED, "BLEND": unreal.BlendMode.BLEND_TRANSLUCENT}.get(material["alpha"])
+    for key, value in (("override_blend_mode", blend is not None), ("blend_mode", blend or unreal.BlendMode.BLEND_OPAQUE), ("override_two_sided", material["two_sided"]), ("two_sided", material["two_sided"]),
+                       ("override_opacity_mask_clip_value", material["alpha"] == "MASK"), ("opacity_mask_clip_value", material["cutoff"])):
+        over.set_editor_property(key, value)
+    mi.set_editor_property("base_property_overrides", over)
+    edit.update_material_instance(mi)
+    tag(mi, "RelaySays", said)
+    tag(mi, "RelayOf", body)
+    tag(mi, "RelayLooks", json.dumps(shown_by(mi, {"numbers": values, "maps": maps})))
+    touch(mi)
+    return mi
+
+
+def shown_by(mi, looks):
+    """What an instance has now for the parameters of `looks`: whether somebody changed it since."""
+    out = {"numbers": {}, "maps": {}}
+    for name, value in looks["numbers"].items():
+        if isinstance(value, list):
+            c = edit.get_material_instance_vector_parameter_value(mi, name)
+            out["numbers"][name] = [round(x, 3) for x in (c.r, c.g, c.b, c.a)]
+        else:
+            out["numbers"][name] = round(edit.get_material_instance_scalar_parameter_value(mi, name), 3)
+    for name in looks["maps"]:
+        t = edit.get_material_instance_texture_parameter_value(mi, name)
+        out["maps"][name] = package(t) if t else None
+    return out
+
+
+def the_projects(name):
+    """The project's own material for a slot the file only names: one, and no other of that name."""
+    plain = name[2:] if name.startswith("M_") else name
+    found = [str(d.package_name) for d in everything().all if class_name(d) in ("Material", "MaterialInstanceConstant") and str(d.asset_name) in (name, "M_" + plain, "MI_" + plain)]
+    return found[0] if len(found) == 1 else None
+
+
+def slots(mesh):
+    """[(slot, its material's package)] in the mesh's own order."""
+    out = []
+    for slot in mesh.get_editor_property("static_materials" if isinstance(mesh, unreal.StaticMesh) else "materials"):
+        m = slot.get_editor_property("material_interface")
+        out.append((str(slot.get_editor_property("material_slot_name")), package(m) if m else None))
+    return out
+
+
+def put_on(mesh, wanted):
+    """{slot: material}, on the mesh itself."""
+    if isinstance(mesh, unreal.StaticMesh):
+        for at, (slot, now) in enumerate(slots(mesh)):
+            if slot in wanted and now != package(wanted[slot]):
+                mesh.set_material(at, wanted[slot])
+        return
+    out = []
+    for slot in mesh.get_editor_property("materials"):
+        name = str(slot.get_editor_property("material_slot_name"))
+        if name in wanted:
+            slot.set_editor_property("material_interface", wanted[name])
+        out.append(slot)
+    mesh.set_editor_property("materials", out)
+
+
+def dress(mesh, facts, folder, had):
+    """Each slot its material: what stood on it stays; a new one gets the project's or an instance of ours."""
+    given = ARGS.get("materials") or {}
+    said = dict((m["name"], m) for m in facts["materials"])
+    wanted = {}
+    for slot, now in slots(mesh):
+        nothing = now is None or now.startswith("/Engine/EngineMaterials/")
+        if slot in given:
+            wanted[slot] = load(given[slot], "material")
+        elif had.get(slot) and asset_exists(had[slot]) and not had[slot].startswith("/Engine/EngineMaterials/"):
+            if now != had[slot]:
+                wanted[slot] = load(had[slot], "material")
+            if short(had[slot]).startswith("MI_") and slot in said and tag(load(had[slot]), "RelaySays"):
+                instance(said[slot], had[slot].rsplit("/", 1)[0], facts["name"], had[slot])  # ours: the file's new colours and pictures
+        elif nothing and slot in said:
+            own = the_projects(slot) if said[slot]["bare"] and not looks(said[slot], folder)[1] else None
+            if own:
+                say("notes", "%s has only a name in the file: %s gets %s of the project" % (slot, short(package(mesh)), own))
+                wanted[slot] = load(own, "material")
+            else:
+                made = instance(said[slot], folder, facts["name"])
+                if made is not None:
+                    wanted[slot] = made
+                    if said[slot]["bare"] and looks(said[slot], folder)[1]:
+                        say("notes", "%s is painted with the pictures beside the model, once a metre; a tile of another size wants that in its Tiling" % made.get_name())
+                    if said[slot]["bare"] and not looks(said[slot], folder)[1]:
+                        say("notes", "%s has only a name in the file, no picture and no colour: it is plain white. Name the project's own in materials" % slot)
+    if any(dict(slots(mesh)).get(slot) != package(m) for slot, m in wanted.items()):
+        put_on(mesh, wanted)
+        touch(mesh)
+
+
+# ---- skeletons
+
+def tree_of(skeleton):
+    """Every bone of a skeleton with its parent, from the meshes made for it."""
+    out = {}
+    path = skeleton.get_path_name()
+    for data in everything().all:
+        if class_name(data) == "SkeletalMesh" and path in str(data.get_tag_value("Skeleton") or ""):
+            mesh = data.get_asset()
+            if mesh is not None:
+                for bone, up in Skeleton(mesh).parent.items():
+                    out.setdefault(bone, up)
+    return out
+
+
+def fits(facts, skeleton):
+    """Why the file's bones do not go on this skeleton, in words; None when they do. The rule is the engine's
+    (USkeleton::IsCompatibleMesh), which would ask in a window whether to throw the skeleton away."""
+    tree = tree_of(skeleton)
+    if not tree:
+        say("notes", "no mesh uses %s, so its bones could not be compared before the import" % short(package(skeleton)))
+        return None
+    bones = dict((bone, up) for bone, up in facts["bones"])
+    other = ["%s hangs from %s there and from %s in the file" % (bone, tree[bone] or "nothing", up or "nothing") for bone, up in bones.items() if bone in tree and tree[bone] != up]
+    root = next((bone for bone, up in bones.items() if up is None), None)
+    if root is not None and root not in tree:
+        other.insert(0, "the file's first bone is %s, which it does not have" % root)
+    if other:
+        return "its bones do not go on %s: %s%s" % (short(package(skeleton)), "; ".join(other[:3]), " (and %d more)" % (len(other) - 3) if len(other) > 3 else "")
+    added, gone = [b for b in bones if b not in tree], [b for b in tree if b not in bones]
+    if added:
+        say("notes", "%s gets new bones: %s" % (short(package(skeleton)), ", ".join(added[:8]) + (" ..." if len(added) > 8 else "")))
+    if gone:
+        say("notes", "%s keeps bones that are not in the file: %s" % (short(package(skeleton)), ", ".join(gone[:8]) + (" ..." if len(gone) > 8 else "")))
+    return None
+
+
+# ---- one model, from what is there to what the file says
+
+def current(path, part, file_md5):
+    """Whether an asset is what this part of the file makes: we said so when we brought it, and nobody has
+    imported it from something else since."""
+    said = tag(load(path), "RelayPart").split(" ")
+    data = entry(path)
+    return part is not None and said[0] == part and len(said) == 2 and any(md5 == said[1] for _, md5 in sources(data)) and not ARGS.get("all")
+
+
+def mark(asset, part, file_md5):
+    tag(asset, "RelayPart", "%s %s" % (part or "?", file_md5))
+
+
+def match_clips(facts, had):
+    """{clip of the file: the asset that is it}, and the clips of the game the file has no more."""
+    assets = dict((path, data) for path, data in had.items() if class_name(data) == "AnimSequence")
+    out, free = {}, dict(assets)
+    for clip in facts["clips"]:
+        for path in assets:
+            if path in free and (tag(load(path), "RelayClip") == clip["name"] or not tag(load(path), "RelayClip") and short(path) in (clip["asset"], clip["engine"], "AS_" + clip["asset"][2:])):
+                out[clip["name"]] = path
+                del free[path]
+                break
+    # One the engine named SK_Man_Anim, because it was alone then.
+    for path in [p for p in free if short(p) in (facts["name"] + "_Anim", facts["name"]) and not tag(load(p), "RelayClip")]:
+        left = [clip for clip in facts["clips"] if clip["name"] not in out]
+        near = left if len(left) == 1 and len(facts["clips"]) == 1 else [clip for clip in left if abs(clip["seconds"] - anim_length(load(path))) < 0.05]
+        if len(near) == 1:
+            out[near[0]["name"]] = path
+            del free[path]
+        elif left:
+            say("notes", "%s was the file's only clip, and which of %s it is cannot be told: it stays as it is" % (short(path), ", ".join(clip["name"] for clip in left)))
+    return out, sorted(free)
+
+
+def model(facts, had):
+    file, md5, name = facts["file"], facts["md5"], facts["name"]
+    meshes = [p for p, d in had.items() if class_name(d) in ("StaticMesh", "SkeletalMesh")]
+    main = next((p for p in meshes if short(p) == name), meshes[0] if len(meshes) == 1 else None)
+    folder = main.rsplit("/", 1)[0] if main else into
+    if main and folder != into:
+        say("notes", "%s lies in %s and is renewed there" % (name, folder))
+    want_kind = {"static": "StaticMesh", "skeletal": "SkeletalMesh"}[facts["kind"]]
+    path = main or "%s/%s" % (folder, name)
+    if asset_exists(path):
+        if not main:
+            return "%s is there already and was not made from %s. Nothing of the file was imported: give another folder, or move that one away in the editor" % (path, os.path.basename(file))
+        if class_name(entry(path)) != want_kind:
+            return "%s is a %s and the file now holds a %s. Nothing of the file was imported: what refers to the old one cannot take the new one. Give it another name" % (path, class_name(entry(path)), want_kind)
+    skeleton = load(ARGS["skeleton"], "skeleton") if ARGS.get("skeleton") else None
+    if skeleton is not None and kind(skeleton) == "SkeletalMesh":
+        skeleton = skeleton.get_editor_property("skeleton")
+    clips, gone = match_clips(facts, had)
+    if facts["bones"]:
+        own = load(main).get_editor_property("skeleton") if main else next((load(p).get_editor_property("skeleton") for p in clips.values()), None)
+        if own is not None and skeleton is not None and own != skeleton:
+            return "%s is on %s, and this call names %s. Nothing of the file was imported: its clips are of the first one. Leave skeleton out, or bring it under another name" % (name, package(own), package(skeleton))
+        if own is None and skeleton is None and asset_exists(path + "_Skeleton"):
+            own = load(path + "_Skeleton")
+        skeleton = skeleton or own
+        why = fits(facts, skeleton) if skeleton is not None else None
+        if why:
+            return "%s. Nothing of the file was imported. Give the bones back the parents they had and hang new ones below them; or bring it under another name, which makes a skeleton and clips of its own" % why
+
+    todo, fresh = [], main is None
+    mesh_had = {}
+    if main:
+        mesh_had = dict(slots(load(main)))
+        todo.append((main, name, facts["part"], None))
+    for clip in facts["clips"]:
+        if clip["name"] in clips:
+            todo.append((clips[clip["name"]], clip["name"], clip["part"], clip["name"]))
+        else:
+            fresh = True
+    for picture in facts["pictures"]:
+        at = next((p for p, d in had.items() if short(p) == picture["name"] and class_name(d).startswith("Texture")), None)
+        if at:
+            todo.append((at, picture["name"], picture["part"], None))
+            lies[picture["name"]] = at
+        elif asset_exists("%s/%s" % (folder, picture["name"])):
+            say("notes", "%s/%s is there and was not made from %s: it is used as it is" % (folder, picture["name"], os.path.basename(file)))
+        else:
+            fresh = True
+    for p, d in had.items():
+        # Materials the engine made of the file, before this tool did it.
+        if class_name(d) in ("Material", "MaterialInstanceConstant") and short(p) in [m["name"] for m in facts["materials"]]:
+            todo.append((p, short(p), hashlib.md5(json.dumps(next(m for m in facts["materials"] if m["name"] == short(p)), sort_keys=True).encode()).hexdigest(), None))
+    changed = False
+    for at, label, part, clip in todo:
+        if current(at, part, md5):
+            answer["unchanged"].append(short(at))
+            continue
+        why = renew(at, label, file)
+        if why:
+            say("failed", "%s: %s" % (short(at), why))
+            if at == main:
+                return None  # clips of bones that did not come would be wrong
+            continue
+        mark(load(at), part, md5)
+        if clip:
+            tag(load(at), "RelayClip", clip)
+        changed = changed or at == main
+        answer["renewed"].append(short(at))
+    made = []
+    if fresh:
+        engine_named = any(short(p) == clip["engine"] for clip in facts["clips"] for p in [clips.get(clip["name"], "")])
+        names = dict((clip["name"], clip["engine"] if engine_named else clip["asset"]) for clip in facts["clips"])
+        there = dict((short(p), p) for p in list(had) + [t[0] for t in todo])
+        for clip, p in clips.items():
+            names[clip] = short(p)
+        if main and want_kind == "SkeletalMesh" and load(main).get_editor_property("physics_asset"):
+            there[name + "_PhysicsAsset"] = package(load(main).get_editor_property("physics_asset"))
+        if skeleton is not None:
+            there[name + "_Skeleton"] = package(skeleton)
+        nanite = ARGS["nanite"] if ARGS.get("nanite") is not None else facts["triangles"] >= 10000
+        made = bring_new(file, folder, plain_pipeline(skeleton, nanite), names, there)
+        parts = dict((names[clip["name"]], (clip["part"], clip["name"])) for clip in facts["clips"])
+        parts.update((picture["name"], (picture["part"], None)) for picture in facts["pictures"])
+        parts[name] = (facts["part"], None)
+        for asset in made:
+            part, clip = parts.get(asset.get_name(), (None, None))
+            mark(asset, part, md5)
+            if clip:
+                tag(asset, "RelayClip", clip)
+                clips[clip] = package(asset)
+    for p in gone:
+        say("gone_from_file", "%s is not in %s any more. It stays: ue_assets refs says who uses it" % (short(p), os.path.basename(file)))
+
+    fresh_names = set(asset.get_name() for asset in made)
+    for picture in facts["pictures"]:
+        at = next((p for p in list(had) + ["%s/%s" % (folder, picture["name"])] if short(p) == picture["name"] and asset_exists(p)), None)
+        if at:
+            texture_as(load(at), picture["role"], picture["name"] in fresh_names)
+    mesh = unreal.load_asset(path) if asset_exists(path) else None
+    if mesh is None:
+        say("failed", "%s: the import made no mesh of that name" % name)
+        return None
+    if name in fresh_names and want_kind == "StaticMesh":
+        whole_shadow(mesh, facts)
+    if facts["lods"] and (name in fresh_names or changed):
+        sparser(mesh, facts["lods"])
+    dress(mesh, facts, folder, mesh_had)
+    check_mesh(mesh, facts)
+    for clip in facts["clips"]:
+        at = clips.get(clip["name"])
+        if at and asset_exists(at) and short(at) not in [f.split(":")[0] for f in answer["failed"]]:
+            check_clip(load(at), clip, facts, mesh)
+    return None
+
+
+def whole_shadow(mesh, facts):
+    """Light and ray tracing see the plain copy of a Nanite mesh; thinned out, it stands proud of the surface
+    and throws dark drops on it."""
+    n = mesh.get_editor_property("nanite_settings")
+    if n.get_editor_property("enabled") and facts["triangles"] <= 200000:
+        n.set_editor_property("fallback_target", unreal.NaniteFallbackTarget.PERCENT_TRIANGLES)
+        n.set_editor_property("fallback_percent_triangles", 1.0)
+        unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem).set_nanite_settings(mesh, n, True)
+
+
+def sparser(mesh, files):
+    subsystem = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem) if isinstance(mesh, unreal.StaticMesh) else unreal.SkeletalMeshEditorSubsystem
+    for at, file in enumerate(files):
+        if subsystem.import_lod(mesh, at + 1, file) != at + 1:
+            wrong(mesh, "its LOD %d did not come from %s" % (at + 1, os.path.basename(file)))
+
+
+# ---- held against the file
+
+def check_mesh(mesh, facts):
+    bounds = mesh.get_bounds()
+    size, low = mul(vec(bounds.box_extent), 2.0), sub(vec(bounds.origin), vec(bounds.box_extent))
+    slack = max(1.0, 0.02 * max(facts["size_cm"]))
+    if max(abs(a - b) for a, b in zip(size, facts["size_cm"])) > slack:
+        times = max(size) / max(max(facts["size_cm"]), 1e-6)
+        wrong(mesh, "it is %s cm in the game and %s cm in the file%s" % (rnd(size), rnd(facts["size_cm"]), ", %.4g times as large" % times if times > 1.5 or times < 0.67 else ""))
+    elif max(abs(a - b) for a, b in zip(low, facts["low_cm"])) > slack:
+        wrong(mesh, "it lies %s cm from where the file has it" % rnd(sub(low, facts["low_cm"])))
+    found = {"size_cm": rnd(size)}
+    if isinstance(mesh, unreal.StaticMesh):
+        sub_ = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+        hulls = sub_.get_convex_collision_count(mesh) + sub_.get_simple_collision_count(mesh)
+        found["collision"] = hulls
+        if facts["hulls"] and hulls < facts["hulls"]:
+            wrong(mesh, "%d of the file's %d collision pieces came" % (hulls, facts["hulls"]))
+        if mesh.get_num_lods() < 1 + len(facts["lods"]):
+            wrong(mesh, "it has %d LODs and the files %d" % (mesh.get_num_lods(), 1 + len(facts["lods"])))
+    else:
+        bones = Skeleton(mesh)
+        found["bones"] = len(bones.names)
+        missing = [bone for bone, _ in facts["bones"] if bone not in bones.index]
+        if missing:
+            wrong(mesh, "%d bones of the file are missing: %s" % (len(missing), ", ".join(missing[:6])))
+        if mesh.get_editor_property("skeleton") is None:
+            wrong(mesh, "it has no skeleton")
+        if facts["morphs"]:
+            faces = set(str(n) for n in mesh.get_all_morph_target_names())
+            left = [face for face in facts["morphs"] if face not in faces]
+            found["faces"] = len(faces)
+            if left:
+                wrong(mesh, "%d face shapes of the file are missing: %s" % (len(left), ", ".join(left[:6])))
+    left = [name for name in facts["sockets"] if mesh.find_socket(name) is None]
+    if left:
+        wrong(mesh, "sockets of the file are missing: %s" % ", ".join(left[:6]))
+    bare = [slot for slot, m in slots(mesh) if m is None or m.startswith("/Engine/EngineMaterials/")]
+    if bare:
+        wrong(mesh, "no material on %s" % ", ".join(bare))
+    unknown = [slot for slot in facts["slots"] if slot not in dict(slots(mesh))]
+    if unknown:
+        wrong(mesh, "the file's slots %s are not on it" % ", ".join(unknown))
+    found["materials"] = dict((slot, short(m) if m else None) for slot, m in slots(mesh))
+    checked[mesh.get_name()] = found
+
+
+def check_clip(clip, said, facts, mesh):
+    """Its length, and where the bones are at the first moment, the middle and the last."""
+    name, length_ = clip.get_name(), anim_length(clip)
+    if abs(length_ - said["seconds"]) > 0.05:
+        wrong(clip, "it lasts %.2f s in the game and %.2f s in the file" % (length_, said["seconds"]))
+        return
+    if mesh.get_editor_property("skeleton") != clip.get_editor_property("skeleton"):
+        wrong(clip, "it is of another skeleton than %s" % mesh.get_name())
+        return
+    skel, far = Skeleton(mesh), (0.0, None, 0.0)
+    for pose in said["poses"]:
+        stands = skel.component_pose(skel.local_pose(clip, pose["t"], raw=True))
+        for bone, at in zip(facts["looked"], pose["at"]):
+            if bone in stands:
+                d = length(sub(stands[bone][0], at))
+                if d > far[0]:
+                    far = (d, bone, pose["t"])
+    checked[name] = {"seconds": round(length_, 2), "farthest_cm": round(far[0], 2)}
+    curves = set(str(c) for c in unreal.AnimationLibrary.get_animation_curve_names(clip, unreal.RawCurveTrackTypes.RCT_FLOAT)) if said["faces"] else set()
+    for face, at, much in said["faces"]:
+        has = unreal.AnimationLibrary.get_float_value_at_time(clip, face, at) if face in curves else None
+        if has is None or abs(has - much) > 0.05:
+            wrong(clip, "the face shape %s is %s at %.2f s and %.2f in the file" % (face, "not moved" if has is None else "%.2f" % has, at, much))
+    if said["faces"]:
+        checked[name]["faces"] = len(said["faces"])
+    if far[0] > max(1.0, 0.01 * max(facts["size_cm"] or [0])):
+        wrong(clip, "at %.2f s %s is %.1f cm from where the file has it" % (far[2], far[1], far[0]))
+
+
+# ---- all of it
+
+checked = {}
+models, pictures = ARGS["models"], ARGS["pictures"]
+founds = {}
+for facts in models:
+    names = set([facts["name"], facts["name"] + "_Anim"] + [p["name"] for p in facts["pictures"]] + [m["name"] for m in facts["materials"]] + [n for c in facts["clips"] for n in (c["asset"], c["engine"])])
+    founds[facts["name"]] = made_from(facts["file"], names)
+ahead = set("%s/%s" % (into, n) for facts in models for n in [facts["name"], facts["name"] + "_Skeleton", facts["name"] + "_PhysicsAsset"] + [p["name"] for p in facts["pictures"]] + [c["asset"] for c in facts["clips"]])
+ahead |= set("%s/%s" % (into, p["name"]) for p in pictures) | set(p for found in founds.values() for p in found)
+hold = Hold(ahead)
+
+for picture in pictures:
+    had = made_from(picture["file"], {picture["name"]})
+    at = next(iter(had), "%s/%s" % (into, picture["name"]))
+    if asset_exists(at):
+        if not had:
+            say("failed", "%s is there already and was not made from %s; it was left as it is" % (at, os.path.basename(picture["file"])))
+            continue
+        if current(at, picture["part"], picture["part"]):
+            answer["unchanged"].append(picture["name"])
+        else:
+            why = renew(at, picture["name"], picture["file"])
+            if why:
+                say("failed", "%s: %s" % (picture["name"], why))
+                continue
+            answer["renewed"].append(picture["name"])
+            mark(load(at), picture["part"], picture["part"])
+        texture_as(load(at), picture["role"], False)
+        continue
+    for asset in bring_new(picture["file"], into, plain_pipeline()):
+        mark(asset, picture["part"], picture["part"])
+        texture_as(asset, picture["role"], True)
+for facts in models:
+    why = model(facts, founds[facts["name"]])
+    if why:
+        say("failed", "%s: %s" % (facts["name"], why))
+finish_compiling()
+hold.look()
+beside(hold)
+
+fine = not unsure and not answer["lost"] or ARGS.get("save_anyway")
+saved, unsaved = [], []
+for path, asset in sorted(touched.items()):
+    (saved if fine and save_asset(asset) else unsaved).append(path)
+if unsaved:
+    answer["not_saved"] = unsaved
+    say("notes", "Not saved, because of what is wrong or lost: on the disk they are as they were before. Look; then save_anyway: true, or quit the editor without saving (ue_editor quit, save: false) to have the old ones back" if not fine
+        else "The engine could not save these: they are changed in the open editor alone")
+answer["ok"] = not (answer["lost"] or answer["wrong"] or answer["failed"] or unsaved)
+answer.update(into=into, checked=checked, saved=len(saved), editor_s=round(time.time() - started, 1),
+              show=[{"class": kind(a), "path": p} for p, a in sorted(touched.items()) if kind(a) in ("StaticMesh", "SkeletalMesh")])
+order = ["lost", "empty_before", "wrong", "failed", "not_saved", "ok", "into", "new", "renewed", "unchanged", "gone_from_file", "holds", "checked", "kept", "notes", "saved", "editor_s", "show"]
+emit(dict((key, answer[key]) for key in order if key in answer and answer[key] not in ([], {})))

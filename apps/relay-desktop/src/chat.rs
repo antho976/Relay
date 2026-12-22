@@ -214,6 +214,9 @@ pub struct Pane {
     /// The agent's own questions to the person (`ask.question`, `ask.pick`, `ask.review`), still
     /// open: cards over the field, read on opening and on `ask.changed` for this chat.
     questions: Vec<relay_chat::asked::Asked>,
+    /// The question the field's words answer, chosen with its card's "Write an answer". With none,
+    /// what is written is a message, whatever is asked and whichever of a card's keys is pressed.
+    writing_to: Option<i64>,
     /// Asks for a yes answered from here: each waits for the engine to say so in the chat.
     answering: HashSet<String>,
     /// Reads of the questions asked for: only the answer to the last is shown.
@@ -473,7 +476,7 @@ impl Pane {
         let said = cx.new(|cx| Said { pane: this.downgrade(), _heard: cx.observe(&this, |_, _, cx| cx.notify()) });
         let edge = cx.new(|_| Edge { list: list.clone(), said: said.clone(), over: false });
         let mut pane = Pane {
-            said, edge, writing: None, told: None, line: None, link, view, screen: Screen::lean(), rows: Rows::default(), list, opened: HashMap::new(), charts: HashMap::new(), cards: HashMap::new(), drawn: 0, input, held, small: HashMap::new(), scale: window.scale_factor(), turn: 0, questions: Vec::new(), asking: 0, answering: HashSet::new(), hint: "", local, loading: true, earlier: false, before: false, unread: false,
+            said, edge, writing: None, told: None, line: None, link, view, screen: Screen::lean(), rows: Rows::default(), list, opened: HashMap::new(), charts: HashMap::new(), cards: HashMap::new(), drawn: 0, input, held, small: HashMap::new(), scale: window.scale_factor(), turn: 0, questions: Vec::new(), writing_to: None, asking: 0, answering: HashSet::new(), hint: "", local, loading: true, earlier: false, before: false, unread: false,
             early: Vec::new(), loads: 0, told_view: false, error: None, ticker: None, picking: false, measuring: false, kits: None, switched_from: None, read: HashSet::new(), unfolded: HashSet::new(), sending: false, _subs: subs,
         };
         if pane.local.is_none() {
@@ -498,29 +501,38 @@ impl Pane {
                 // another was asked for may hold a card answered since.
                 if let Ok(list) = got && nth == pane.asking {
                     pane.questions = relay_chat::asked::of(&list);
+                    // Answered elsewhere or taken back: what is being written is a message again.
+                    pane.writing_to = pane.writing_to.filter(|id| pane.questions.iter().any(|asked| asked.id == *id));
                     cx.notify();
                 }
             }).ok();
         }).detach();
     }
 
-    /// Answers one of the agent's questions with `choice`, and with what is written in the field,
-    /// which goes as the answer's words and leaves the field.
-    fn answer_asked(&mut self, ask: i64, choice: relay_chat::asked::Choice, window: &mut Window, cx: &mut Context<Self>) {
-        let note = self.input.read(cx).value().to_string();
+    /// Answers one of the agent's questions with `choice`, or with none by the field's words alone.
+    /// The words go as its note only when they were written to it (`writing_to`): a message being
+    /// written stays in the field.
+    fn answer_asked(&mut self, ask: i64, choice: Option<relay_chat::asked::Choice>, window: &mut Window, cx: &mut Context<Self>) {
+        let written = self.answer_target(cx) == Some(ask);
+        let note = if written { self.input.read(cx).value().to_string() } else { String::new() };
         if !note.trim().is_empty() {
             self.input.update(cx, |input, cx| input.set_value("", window, cx));
         }
+        self.writing_to = self.writing_to.filter(|id| *id != ask);
         // Gone at once: the agent has it; a refusal brings it back with the reason.
         self.questions.retain(|asked| asked.id != ask);
         let link = self.link.clone();
-        let payload = choice.payload(ask, &note);
+        let payload = match &choice {
+            Some(choice) => choice.payload(ask, &note),
+            None => relay_chat::asked::words(ask, &note),
+        };
         cx.spawn_in(window, async move |this, cx| {
             let got = cx.background_executor().spawn(async move { link.call("ask.answer", payload) }).await;
             this.update_in(cx, |pane, window, cx| {
                 // Refused, the words are back in the field, unless others were started there since.
                 if got.is_err() && !note.trim().is_empty() && pane.input.read(cx).value().trim().is_empty() {
                     pane.input.update(cx, |input, cx| input.set_value(note, window, cx));
+                    pane.writing_to = Some(ask);
                 }
                 pane.error = got.err().map(|refused| refused.words());
                 pane.asked(cx);
@@ -529,11 +541,39 @@ impl Pane {
         }).detach();
     }
 
+    /// The question the field's words go to: the one chosen, unless pictures are held, which an
+    /// answer does not take.
+    fn answer_target(&self, cx: &Context<Self>) -> Option<i64> {
+        self.writing_to.filter(|_| self.held.read(cx).is_empty())
+    }
+
+    /// The line over the field while its words are for a question, and the key that makes them a
+    /// message again.
+    fn answer_line(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let asked = self.questions.iter().find(|asked| Some(asked.id) == self.writing_to)?;
+        let answers = self.answer_target(cx).is_some();
+        let words = match (answers, asked.words_alone()) {
+            (true, true) => format!("Answering: {}", asked.title),
+            (true, false) => format!("Answering, sent with the version you press: {}", asked.title),
+            (false, _) => "Sends as a message: an answer takes no pictures".to_string(),
+        };
+        let (dot, ink) = if answers { (accent(), accent()) } else { (INK3, INK2) };
+        Some(div().w_full().px(px(8.)).flex().items_center().gap(px(8.)).min_w_0().text_size(px(13.))
+            .child(div().size(px(7.)).flex_none().rounded_full().bg(rgb(dot)))
+            .child(div().flex_1().min_w_0().truncate().text_color(rgb(ink)).child(SharedString::from(words)))
+            .child(key("answer-as", "Write a message instead").on_click(cx.listener(|pane, _, window, cx| {
+                pane.writing_to = None;
+                pane.focus(window, cx);
+                cx.notify();
+            }))))
+    }
+
     /// The card of one of the agent's questions: what it asks, what it is about, what to look
-    /// at, a key for each answer, and Close, which takes it back unanswered.
-    fn question(&mut self, asked: &relay_chat::asked::Asked, cx: &mut Context<Self>) -> Div {
+    /// at, a key for each answer, and Close, which takes it back unanswered. `target` gives it an
+    /// accent edge: the question the field's words answer.
+    fn question(&mut self, asked: &relay_chat::asked::Asked, target: bool, cx: &mut Context<Self>) -> Div {
         let id = asked.id;
-        let mut card = div().w_full().flex_none().p(px(14.)).rounded(px(14.)).bg(rgb(CARD)).border_1().border_color(edge()).flex().flex_col().gap(px(8.))
+        let mut card = div().w_full().flex_none().p(px(14.)).rounded(px(14.)).bg(rgb(CARD)).border_1().border_color(if target { rgb(accent()) } else { edge() }).flex().flex_col().gap(px(8.))
             .child(div().flex().items_center().gap(px(8.)).child(icon(if asked.kind == "question" { "info" } else { "file-image" }, 16, accent()))
                 .child(div().flex_1().min_w_0().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(INK)).child(SharedString::from(asked.title.clone()))));
         if let Some(detail) = &asked.detail {
@@ -569,13 +609,21 @@ impl Pane {
             let chosen = choice.clone();
             let label = choice.label.clone();
             let button = if n == 0 { primary(("answer", (id as u64) << 4 | n as u64), label) } else { key(("answer", (id as u64) << 4 | n as u64), label) };
-            keys = keys.child(button.on_click(cx.listener(move |pane, _, window, cx| pane.answer_asked(id, chosen.clone(), window, cx))));
+            keys = keys.child(button.on_click(cx.listener(move |pane, _, window, cx| pane.answer_asked(id, Some(chosen.clone()), window, cx))));
         }
         keys = keys.child(key(("withdraw", id as u64), "Close").on_click(cx.listener(move |pane, _, _, cx| {
             pane.questions.retain(|asked| asked.id != id);
+            pane.writing_to = pane.writing_to.filter(|to| *to != id);
             pane.call("ask.withdraw", json!({"ask_id": id}), cx);
         })));
-        card.child(keys).child(div().text_size(px(12.)).text_color(rgb(INK3)).child("What you write in the field below goes with your answer."))
+        if self.writing_to != Some(id) {
+            keys = keys.child(key(("write-answer", id as u64), "Write an answer").on_click(cx.listener(move |pane, _, window, cx| {
+                pane.writing_to = Some(id);
+                pane.focus(window, cx);
+                cx.notify();
+            })));
+        }
+        card.child(keys)
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -785,6 +833,13 @@ impl Pane {
         }
         let text = self.input.read(cx).value().trim().to_string();
         if text.is_empty() && self.held.read(cx).is_empty() {
+            return;
+        }
+        // Written to a question, they answer it. A pick waits for one of its versions to be pressed.
+        if let Some(ask) = self.answer_target(cx) {
+            if self.questions.iter().any(|asked| asked.id == ask && asked.words_alone()) {
+                self.answer_asked(ask, None, window, cx);
+            }
             return;
         }
         self.input.update(cx, |input, cx| input.set_value("", window, cx));
@@ -1401,6 +1456,7 @@ impl Pane {
                     }
                 })))
             .child(self.held.clone())
+            .children(self.answer_line(cx))
             .child(div().w_full().text_size(px(15.)).child(Textarea::new(&self.input).appearance(false).context_menu(crate::fields::menu(&self.input))))
             .child(div().w_full().px(px(8.)).flex().items_center().gap(px(10.))
                 .child(div().flex_1())
@@ -1622,7 +1678,8 @@ impl Render for Pane {
         let questions = self.questions.clone();
         if !questions.is_empty() {
             // Half the window at most, whatever they hold: past that they scroll, and the field stays.
-            let cards: Vec<Div> = questions.iter().map(|asked| self.question(asked, cx)).collect();
+            let target = self.answer_target(cx);
+            let cards: Vec<Div> = questions.iter().map(|asked| self.question(asked, target == Some(asked.id), cx)).collect();
             foot = foot.child(div().id("questions").w_full().max_h(window.viewport_size().height * 0.5).overflow_y_scroll().flex().flex_col().gap(px(6.)).children(cards));
         }
         if let Some((says, status)) = self.status(cx) {

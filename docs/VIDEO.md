@@ -187,14 +187,15 @@ dozens). `whisper_words` also drops a line repeated among the last four, as a ne
 ## ElevenLabs
 
 `video.voice`, `video.sfx`, `video.music` and `video.transcribe` (`video/eleven.rs`) use the key the
-person saved (`video.elevenlabs.key_set`, from a video's board: checked with ElevenLabs, kept in
+person saved (`video.elevenlabs.key_set`, from v5's Settings or a video's board: checked with ElevenLabs, kept in
 the desktop keyring through the keyring tool's stdin, or a 0600 file beside the test store; never
 audited, answered or logged). Requests go to api.elevenlabs.io alone, over https, never following a
 redirect, each with a deadline and a cap. A voice line comes with each character's timing, made
 into words (and Remotion captions); `say` sends other words for some (`{"Avex": "Ay-vex"}`) and
 maps the timings back to the words as written. `video.transcribe {expect}` aligns what it heard
 with what was meant (an edit distance over words) and lists the differences. What Relay makes keeps
-how it was made beside it (`<file>.json`), which `video.asset.list` answers as `made`.
+how it was made beside it (`<file>.json`), which `video.asset.list` answers as `made`. What an agent spends here counts against the day's credits,
+with every other sound's (docs/SOUND.md, "Money").
 
 ## The live preview
 

@@ -31,19 +31,20 @@ art_query(recipe, q)         numbers instead of pictures, q one of:
 art_where(recipe, point)     which recipe line made the surface nearest a point
 art_view(recipe, asset, overlay="materials"|"wear"|"dirt"|"parts"|"textured", views="sheet"|"front"|"side"|"top"|"solid", size=768)
 art_diff(a, b)               two recipe files: what changed per asset, numbers first; picture=true adds a compare sheet
-art_export(recipe, dir, assets?, engine="unreal"|"godot")  writes .glb with collision + manifest.json, all or nothing
+art_export(recipe, dir, assets?, engine="unreal"|"godot", accept?)  writes .glb + manifest.json, all or nothing
 art_render(path, ...)        a finished picture (icon, sprite sheet, promo) with real light and glass: art_spec("render")
 
 Loop: write recipe -> art_build -> fix failures by their recipe line -> art_query for fit and contact ->
 one art_view to look -> art_export. Errors give file:line:col and the fix; unknown options are errors.
 Topics, each read before that kind of work: art_spec("textures") painted maps in the .glb with a.texture(...);
-art_spec("solids") cuts, bevels, bends, models from files, fewer triangles, broken pieces; art_spec("figures")
+art_spec("solids") cuts, bevels, bends, models from files, fewer triangles, broken pieces; art_spec("sculpt") any prop seen
+close: worn, chipped, cracked, dripping, baked down to a light mesh; art_spec("figures")
 characters and anything with bones; art_spec("cloth") blankets, curtains, pillows, clothes that fall into folds;
 art_spec("clips") animation, and looking at it; art_spec("render") finished pictures; art_spec("checks"), art_spec("layout"), art_spec("perf").
 "#;
 
 /// Every topic, for the tools' own texts.
-pub const TOPICS: &str = "core, solids, figures, cloth, clips, textures, render, checks, layout or perf";
+pub const TOPICS: &str = "core, solids, sculpt, figures, cloth, clips, textures, render, checks, layout or perf";
 
 /// Shapes worked on after they are made.
 const SOLIDS: &str = r#"A solid is a shape to work on before it joins an asset with a.add(solid, mat). Every call gives a new solid.
@@ -57,7 +58,8 @@ Work: .cut(b, ...) .join(b, ...) .keep(b, ...)   out of it, one body with it, on
   .thicken(t)   a sheet gets thickness; a closed body gets walls t thick     .smooth(steps=1, sharp=180)
   .fewer(tris=N) or .fewer(error=metres)     .dense(edge)   split, so that a bend or rough has points to move
   .bend(90, axis="x", start, end)   along x, up in z     .twist(deg, axis="z")   .taper(k, axis="z")
-  .rough(amount, size, seed=1)   stone, bark, worn edges     .move(at, rot, scale)   .mirror("x")
+  .rough(amount, size, seed=1)   lumps, for what is seen from afar     .move(at, rot, scale)   .mirror("x")
+  .weather("stone") .worn() .chips() .snap() .drips() .push(field) ...   sculpting: art_spec("sculpt")
 a.add(solid, mat, at, rot, inside="Pine")   inside: the material of the faces a cut made.
 a.ply(w, d, t, mat, bend=lambda x, y: z, k=.3)   pressed plywood with its plies at the edge.
 a.done(lods=[.5, .2])   sparser versions, written as SM_X_LOD1.glb ...
@@ -69,6 +71,40 @@ body = body.cut(solid.cyl(.05, 1, at=(0, 0, .2), rot=(0, 90, 0))).bevel(.004)
 a.add(body, "Pine", inside="PineCut")
 a.done(lods=[.5], shatter=shatter(6))
 ```"#;
+
+/// What a prop seen close is made with.
+const SCULPT: &str = r#"A prop a player walks up to is a shape, sculpted, then painted. Three lines do it, and no Blender:
+```
+a = Asset("SM_Block")
+a.add(solid.box((1, .5, .5)).weather("stone", age=.6, seed=5), "Stone")
+a.texture({"Stone": tex.like("limestone")}).done()
+```
+The sculpted body has a million triangles. done() keeps it, thins a copy for the game and bakes all of it, colour, normals, shade
+and marks, into that copy's pictures (their size too is chosen: a block of 1 m gets 2048). A few seconds a prop; colours after that are quick.
+
+solid.weather("stone" | "wood" | "metal" | "clay", age=.6, seed=1, scale=1, grain=None)   all that years do, in the right order
+Or piece by piece; every size is metres and suits the body when left out:
+  .worn(r, uneven=.7)          outward edges worn round, here more and there less
+  .chips(n, size)              pieces broken off edges and corners; size: how deep the deepest is
+  .snap(at, way, rough, grain) all past a rough plane at `at` broken off; grain="x": in splinters along x (a plank, a beam)
+  .drips(n=14, r, long=.7, pool=0)   runs down from its top edges, and the puddle it stands in, `pool` wide: wax, slime, tar
+  .tooled(deep, wide)  .pits(size, deep, share=.4)  .cracks(size, deep, share=.4, grain)  .dents(size, deep, share=.35)
+  .push(field, low=, edge=, broken=, run=)   the surface moved out by any tex field, metres; a second field marks where
+  .mark("low", field)          a mark alone. seed= and fine= (metres between points) go with all of them
+Order: cut and join first, worn, chips, snap, drips, then push and pits. A cut after sculpting leaves a sharp new edge.
+Marks: broken (fresh break) edge (rubbed) low (pit, crack, tool mark) run (melted), 0 to 1. Every ready material reads them;
+your own coats do with tex.mark("low").
+
+  cross = tex.stamp((0, 0, .5), .09, "cross", soft=.004)
+  slab.push(-.0045 * cross, low=cross)                                    # carved in, dirt lies in it
+  solid.box((1.7, .17, .045)).weather("wood", grain="x").snap((.6, 0, 0), (1, .2, 0), grain="x")
+  solid.lathe(candle, seg=96).worn(.0015).drips(n=16, r=.004, pool=.02)
+
+Triangles: done(tris=N) for all that is sculpted, .fewer(tris=N) on one solid. Left out: about 40,000, more for what is larger
+than a man, fewer when its shape needs no more. In the hand or in a close shot 40,000 to 60,000; in a room 10,000 to 20,000;
+from afar 2,000, or lods=[.4, .1]. With Unreal's Nanite do not save: tris=200000, no lods.
+Round things that are not sculpted: seg=48 to 96 in close view, 24 in a room. The build says `coarse`, `untouched` and `unbaked`.
+Worked examples (block, altar, candles, sword, bench, iron door, pot): crates/relay-art/recipes/sculpt.star."#;
 
 /// Bodies on bones.
 const FIGURES: &str = r#"A Figure is a mesh on bones with its clips. It faces -Y, +Z up, its left is +X, feet on z = 0.
@@ -173,6 +209,17 @@ c.reach(bone, to, pole, start, end, fade=.15, rot, chain)   a hand or foot at a 
   body=True: where the arm is too short the rest helps (leans, crouches, turns, goes on its toes), feet held, weight over them
 c.aim("head", place, start, end, most=70)     its front turned at a place
 c.plant(["foot_l"], start, end)     held where they are; c.plant() with no bones puts every standing foot down for good
+c.go("kneel")  c.go("stand")     down and up again, one call after another one performance: "kneel" (knees=1: on one), "heels"
+  (back on them), "sit" (on what scene() has behind it, or on=.45 high; else the floor), "fours", "crawl" (speed=.5, cycles=2),
+  "lie" (back=True: on its back), "stand". The weight goes over what carries it first, hands help (hands=False: they hang), a giant
+  takes its time. seconds=, hold= (how long it then stays, breathing), knee="r" (down first, up last), start="Idle". After a walk
+  that stops it goes on from there: w.walk(1.2, path=[(0, -2)], start=True, stop=True); w.go("kneel")
+c.scene({"altar": solid.box(...), "bench": "art/bench.glb"}, floor=0)     what stands round it in this clip, where it stands in the
+  figure's space: reached over, touched, never passed through, seen in art_film, left out of files. Say it first
+c.touch()     every hand, knee, elbow, seat, back and foot that rests on the floor or the scene put ON it: its skin on the surface,
+  nothing in it, nothing sliding, fingers flat, the whole body making up the difference. For motion brought in, right after
+  c.use(..., feet=False) and c.clean(). c.touch(["hands"], start=1, end=3) names what rests when (hands laid flat): feet knees hands
+  elbows seat back head, or hand_l. After a reach() to a table it lays the palm down. art_rig says in `did`, before and after, in mm
 c.expect("hand_r", near="grip_r", within=.03, start, end)   what the finished clip must keep, checked with its findings;
   or still=True, above=z, below=z. Moves nothing: a miss is an `expect` finding with how far and when
 c.use("art/in/run.fbx", clip="Run", map={theirs: ours}, feet=True)     another body's clip moved onto this one: turns by
@@ -218,9 +265,13 @@ l.pose(0, {"upperarm_l": (0, 38, 0)}, both=True)
 l.reach("hand_r", (-.15, -.4, 1.15), pole=(-.6, .3, .9), start=.2, end=1, fade=.3)
 l.aim("head", (-.15, -.4, 1.15), start=.2, end=1)
 l.plant(["foot_l", "foot_r"])
+s = p.clip("Rest")
+s.scene({"bench": solid.box((1, .4, .45), at=(0, .45, .225))})
+s.go("sit", hold=.5)
+s.go("stand")
 ```
 Loop: art_build measures every clip: feet that slide, sink or never stand, joints that jump, stretch or bend backwards,
-hands in the body, a loop that does not meet, a reach that fell short. Fix those by their time and bone. Then one
+hands in the body, hands, knees or a seat in, over or sliding on what they rest on (touch), a loop that does not meet, a reach that fell short. Fix those by their time and bone. Then one
 art_film(path, figure, clip) and look: numbers do not see a stiff or odd pose. It takes frames or times, between=[a, b],
 views=["front", "side"], trails=["hand_r"], follow for clips that travel, paint="weights".
 art_rig(path, figure, clip, bones, times) says where bones are; contacts=[{"a": "hand_r", "b": "handle", "within": .02,
@@ -232,7 +283,7 @@ const TEXTURES: &str = r##"Textures by code. No UVs to lay, no picture to draw: 
 a.texture(mats, size=2048, light=False, over=[], high=[], ...)   # before .done(); f.texture(...) on a Figure
   mats: {"Name used in mat=": material}. A material is a ready one, a tex.layer, or a list of them.
   Every painted material becomes one, M_<Asset>, with one set of pictures. Those not named stay as they were.
-  size 256 to 4096. light=True: leaves the bevels off the mesh and bakes them (a figure: bakes the skin before
+  size 256 to 4096; left out, a sculpted prop's is chosen by how much of it there is. What is sculpted is baked by itself. light=True: leaves the bevels off the mesh and bakes them (a figure: bakes the skin before
   it was thinned). high=[solid | (solid, "Mat")]: detail baked on and not kept. cage: metres rays start out.
   over: layers over all of it. dense={"Mat": 2}: more pixels there. uv="keep": the file's own UVs.
   out="glb" (inside) | "png" (T_<Asset>_BC/_N/_ORM.png beside it) | "both" | "png16" (beside, normals in 16 bits)
@@ -242,9 +293,16 @@ a.texture(mats, size=2048, light=False, over=[], high=[], ...)   # before .done(
   sets={"Head": ["Skin", "Eyes"], "Trim": {"mats": ["Trim"], "size": 512}}: those materials get pictures and a material
   of their own, M_<Asset>_Head: a face sharper than the body, trim shared by a whole street. One more draw each.
 
-Ready: tex.like(name, color="#8a6b4f", wear=.4, dirt=.4, rough=None, scale=1, seed=1, rust=0, weave="plain")
-  steel iron brass gold copper paint(under="steel") wood leather cloth skin stone clay plastic rubber bone hair
-  weave plain|twill|denim|knit. Wear finds edges, dirt finds corners by itself. .add(layer, ...) puts coats over it.
+Ready, and good as they are: start here, no scan and no Blender needed.
+tex.like(name, color="#8a6b4f", kind, wear=.4, dirt=.4, age=.4, moss, damp=0, rough, scale=1, seed=1, rust, heat=0, weave)
+  steel iron brass bronze copper gold rust paint(under="steel") wood leather cloth clay ceramic wax bone plastic rubber
+  limestone sandstone granite marble slate concrete plaster brick earth skin hair   (stone is limestone)
+  Kinds: wood oak|pine|walnut|ash|mahogany|weathered; weave plain|twill|denim|knit. brick is a wall's: use it in a tex.tile.
+  Each has tone, shine and height from the block down to the grain, and finds by itself what is rubbed (wear), hidden (dirt),
+  old (age: stains, streaks, patina, cracks) and what the shape was marked with (tex.mark). moss 0 to 1 on stone, rust on
+  iron and as patina on copper, heat colours steel. .add(layer, ...) puts coats over it: keep their masks small and broken
+  up, a wide soft one buries the grain. seed= for each of several alike.
+tex.age(age=.5, wear=.4, dirt=.5, moss=0, damp=0, color): those years alone, as layers over a material of your own.
 A human() body: f.texture(tex.body(f, skin="#c68a6b", eyes="#5d6b3f", hair="#3a2618", lips, brows, blush=.5, stubble=0,
   freckles=0, scalp, rough=.5, seed=1, under="#6b7078", top=True) | {"Boot": tex.like("leather")}): pores, lips, cheeks, brows, knuckles, nails, eyes and
   teeth where that body has them, more pixels on the head and eyes. It wears plain shorts and a top of colour `under`; top=False:
@@ -253,13 +311,17 @@ Coats: tex.layer(color, rough, metal, height, mask, fill=0, glow, multiply=False
   color "#hex" or tex.ramp(field, [colours]); the rest numbers or fields; height is metres (grain .00003, plank gap -.002);
   mask 0 to 1; fill=1 buries the height under it. What is not named stays as it was.
 Fields (numbers over the surface; + - * and tex.min/tex.max join them, field.invert() is 1 - field):
-  tex.noise(kind, size, stretch=1, octaves=5, seed=1, share=.5)  0 to 1, size in metres of its largest feature
-    smooth fbm ridge cells cracks spots | fibres wood (run along each part's grain) | scratches weave warp knit |
+  tex.noise(kind, size, rough, warp=0, stretch=1, octaves, seed=1, share=.5)  0 to 1, size in metres of its largest feature
+    smooth fbm ridge cells cracks spots grit crystals | fibres wood rings knots (run along each part's grain) end (its sawn
+    ends) | scratches weave warp knit |
     bricks (metres in from the joint; stretch = length, shift = row offset, -1 random) brick (a number for each)
+    rough=.5 cloud, .65 to .8 stone, rust, dirt: with it (or warp= .2 to .8, bent and folded) fbm and ridge go down to the
+    pixels, half of it over .5, a sixth over .66, one in forty over .82. ridge.step(.97, 1) is thin cracks, a wide step veins.
+    grit: .5 with grains strewn in it, .step(.58, .85) the light ones, .step(.42, .18) the dark.
   tex.edge(w) worn edges  tex.cavity(w) corners  tex.ao(reach)  tex.thin(reach)
   tex.raised(wide, by) tex.sunk(wide, by): by the height painted so far
   tex.axis("x"|"y"|"z"|"u"|"v") metres  tex.facing((0,0,1))  tex.toward(a, b) 0 to 1  tex.ball(at, r)  tex.room(a, b)
-  tex.line(points, "off"|"side"|"along") metres from a line laid on the surface  tex.stitch(points)  tex.part()
+  tex.line(points, "off"|"side"|"along") metres from a line laid on the surface  tex.stitch(points)  tex.part()  tex.mark("broken"|"edge"|"low"|"run")
   tex.stamp(at, size, shape, up, ring=0): 1 inside a disc square diamond triangle hexagon star gear cross shield
     heart arrow chevron bolt, or your own outline
   .step(a, b) 0 at a, 1 at b (a may be larger)  .curve([(x, y), ...])  .wave(period)  .pow(n)  .invert()  .clamp(a, b)
@@ -267,11 +329,25 @@ tex.seam(points, thread="#b39a6b", rows=[-.006, .006]): layers for a sewn seam. 
 tex.tile("T_Brick", material, size=1024, metres=1.0): a picture that repeats; every pattern is fitted to meet itself.
   out="png" | "png16" | "dds".
 
+A hero prop of a stuff that is not in the list: three scales, then the shape's own story.
+n = tex.noise
+old_bell = [
+    tex.layer(color=tex.ramp(n("fbm", .30, rough=.62, warp=.3) * .6 + n("fbm", .03, rough=.75, seed=2) * .6 - .1, ["#4a3a28", "#7d6242", "#a88a5c"]),
+              rough=.45 + n("fbm", .06, rough=.65, seed=3) * .35, metal=1, height=n("fbm", .008, rough=.7, seed=4) * .0003),
+    tex.layer(color="#2a251d", rough=.9, metal=0, mask=(tex.cavity(.02) + tex.mark("low") + n("fbm", .02, rough=.7, seed=5) - .5).step(.1, .8)),
+    tex.layer(color="#cfae78", rough=.3, mask=tex.max(tex.edge(.006), tex.mark("edge")) * n("fbm", .02, rough=.7, seed=6).step(.35, .6)),
+]
+Poor: one octave-5 fbm in soft wide patches (camouflage), two flat colours, one number for rough, dirt that ignores the
+shape. If it reads as blobs from across the room or as smooth paint at zoom=8, a scale is missing. Dirt is dark brown, never
+black; the brightest stone is about #c8c0b0; metal is 0 or 1, and rust, dirt and paint on it are 0.
+
 a.texture({"Blade": tex.like("steel", wear=.6), "Grip": tex.like("leather", color="#40251a").add(
     tex.layer(color="#c8a040", metal=1, rough=.3, mask=tex.stamp((0, -.02, .1), .02, "star")))}, size=1024).done()
 
 See it: art_view(recipe, "SM_X") lit; overlay= uv (red: overlaps) checker clay maps color normal orm ao rough metal height
 edge glow. zoom=4, at=[x,y,z] to look close; a tile by its name. The build line has coverage, stretch, px_per_m, notes.
+Wax, skin and marble let light in, which a colour can only hint at: their shade is warm, not grey. In a game give their
+material subsurface; in art_render soft=.
 Size: 500 to 1000 px_per_m for what is held or worn, 250 for furniture; walls and floors want a tile. Changing only
 colours repaints and bakes nothing. A pattern under two pixels cannot show: notes say which."##;
 
@@ -323,6 +399,8 @@ cloth.wear(kind, on=f)         shirt tshirt jacket coat vest dress trousers shor
   sleeve leg neck: how far along each it goes, 0 to 1   skirt: one tube round both legs, wider by this a metre down   open: gap of an open front, m
   ease: room round the body, m   wide long: slack round and along (1.1 = 10%)   hold: edges that stay ("neck", "waist")
   cuts=[("hem", (0, 0, .15), (0, 0, -1)), ("neck", at, way)]   where it ends, instead of a kind; at: a point or "bone+x,y,z"
+    with a kind, each is instead of the kind's own there (a cuff: that of the arm it is on); the others stay
+  a body with no head has its neckline at the foot of the neck, or where it ends: open, capped, or with no neck bone
   collar cuffs band placket=True, or how wide, m: folded over, turned back, round the waist, down the front
   hood="up"|"down"   pockets="chest" or [chest hip back cargo]   flaps=True on them   lapels=True on an open front
   pieces={"front": [(x, y), ..], "back", "sleeve", "hood"}   a piece's shape drawn, m, as it lies flat: up the body, down the arm
@@ -345,17 +423,21 @@ f.add(garment or hair or strap, mat, at, bone, swing=True)   swings in every cli
   skirt dress coat and long hems from the hips down; cloth.rect(..., pin="top") as a cape; a solid from its bone out.
   swing=0..2: how freely   bones=N: at most (usual 32)   Build line `swing`: bones, off_mm (skin from cloth: mean, worst), loop_mm.
   What swings lies on what swung before it: add the inner one first (a skirt, then the coat over it).
+  A clip that kneels, sits or stands among scene() things lays it over the knees and on the floor (up to 60 bones, on_limbs_mm:
+  how near where a limb would show), and clothes that a deep pose still comes through get shapes of their own, fold_01 ..,
+  morph targets that the clip plays by itself: leave them to it.
 The build line's `cloth` says stretch %, inside_mm, crossings and settled. It falls once; other changes reuse it."#;
 
 pub fn topic(name: &str) -> Option<&'static str> {
     Some(match name {
         "" | "core" => CORE,
         "solids" | "solid" => SOLIDS,
+        "sculpt" | "sculpting" => SCULPT,
         "figures" | "figure" => FIGURES,
         "clips" | "clip" => CLIPS,
         "checks" => r#"Checks come from art.toml at the worktree root (all optional):
 [defaults]
-budget = 60000        # triangles
+budget = 120000       # triangles; 300000 is fine with Nanite
 max_materials = 12
 max_hull_verts = 255
 closed = false        # every edge two faces
@@ -376,6 +458,9 @@ Failures: budget, materials, name, uv, texel, color, degenerate, flipped, inside
 [defaults] for texture(): texels = [150, 40000]  # pixels a metre
 texture_max = 4096    # pixels a side
 texture_mb = 90       # on the graphics card, one asset
+close = true          # seen from arm's length (what is painted or sculpted is, unless false): coarse, untouched, unbaked
+A failing check stops art_export. One that must stay so: accept=[{"check": "poke", "of": "Robe", "why": "only his back is seen, in the dark"}].
+of: the model, clip, garment or bone, when that check fails in several places. ue_film repeats what was accepted of the bodies it films.
 Texture findings: uv_overlap, uv_outside, uv_stretch, unpainted, texels, texture_size, texture_memory, black, white, bake_miss."#,
         "textures" => TEXTURES,
         "cloth" => CLOTH,

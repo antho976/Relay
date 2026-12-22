@@ -708,6 +708,8 @@ pub struct Engine {
     /// Videos written as code: the Node worker, the kit's setup and the render queue (`video`).
     /// Its own locks; never the store's.
     pub video: crate::video::Hub,
+    /// Sounds being made for projects (`sound`). Its own locks; never the store's.
+    pub(crate) sound: crate::sound::Desk,
 }
 
 impl Engine {
@@ -773,6 +775,7 @@ impl Engine {
                 aide: Default::default(),
                 clips: Default::default(),
                 video: Default::default(),
+                sound: Default::default(),
             };
             crate::handlers::register_all(&mut engine);
             engine

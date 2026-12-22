@@ -382,25 +382,12 @@ async fn wait_for_turn(socket: &Path, door: &Path, actor: &Actor, token: &Option
         })
     };
     let asked = Instant::now();
-    // The turn this process waits in, once asked for.
-    let mut waiting: Option<Value> = None;
+    // Asked for once: from then on the line is only looked at, which writes nothing and wakes nobody.
+    // Noted before each look: a change after it is news, one before it is in what was read.
+    let mut looked = relay_core::time::now();
+    let mut turn = ask("machine.claim", payload.clone()).await?;
+    let id = turn["turn_id"].clone();
     loop {
-        // Asking again is the same turn while it waits: its answer says whether it runs now. One
-        // given back meanwhile (`machine.release`, by the person or the session) is not asked for
-        // again: that would only stand in line anew.
-        if let Some(id) = &waiting {
-            let turns = ask("machine.turns", json!({})).await?;
-            if !turns["turns"].as_array().is_some_and(|turns| turns.iter().any(|turn| turn["turn_id"] == *id)) {
-                return Err(given_back(id));
-            }
-        }
-        let turn = ask("machine.claim", payload.clone()).await?;
-        if let Some(id) = waiting.as_ref().filter(|id| **id != turn["turn_id"]) {
-            // Given back between the look and the claim: this one is not wanted either.
-            let _ = ask("machine.release", json!({"turn_id": turn["turn_id"]})).await;
-            return Err(given_back(id));
-        }
-        waiting = Some(turn["turn_id"].clone());
         if turn["state"] == "running" {
             return Ok(turn["turn_id"].clone());
         }
@@ -413,9 +400,18 @@ async fn wait_for_turn(socket: &Path, door: &Path, actor: &Actor, token: &Option
         } else if asked.elapsed() > Duration::from_secs(2) {
             say(name, said, &format!("waiting, number {} in line", turn["position"]));
         }
-        let wait = json!({"events": ["machine.turns.changed", "machine.turn.granted"], "timeout_ms": if held || asked.elapsed() > Duration::from_secs(2) { 30_000 } else { 1_000 }, "since": turn["asked_at"]});
+        let wait = json!({"events": ["machine.turns.changed", "machine.turn.granted"], "timeout_ms": if held || asked.elapsed() > Duration::from_secs(2) { 30_000 } else { 1_000 }, "since": looked});
         ask("bus.wait", wait).await?;
+        looked = relay_core::time::now();
+        // One given back meanwhile (`machine.release`, by the person or the session) is not asked
+        // for again: that would only stand in line anew.
+        turn = in_line(&ask("machine.turns", json!({})).await?, &id).ok_or_else(|| given_back(&id))?;
     }
+}
+
+/// Turn `id` as `machine.turns` has it.
+pub fn in_line(turns: &Value, id: &Value) -> Option<Value> {
+    turns["turns"].as_array()?.iter().find(|turn| turn["turn_id"] == *id).cloned()
 }
 
 /// The end of a wait whose turn was given back: refused, so `relay turn` neither runs its command
@@ -507,6 +503,14 @@ mod tests {
         assert!(added_context(Some("Stop"), Some(2), Some("x")).is_none() && added_context(None, Some(2), None).is_none() && added_context(Some("PostToolUse"), None, None).is_none());
     }
 
+    /// A turn given back while it waited is no longer in `machine.turns`: the wait ends there.
+    #[test]
+    fn a_turn_given_back_is_not_in_line() {
+        let turns = json!({"turns": [{"turn_id": 3, "state": "waiting"}, {"turn_id": 4, "state": "running"}]});
+        assert_eq!(in_line(&turns, &json!(4)).unwrap()["state"], "running");
+        assert!(in_line(&turns, &json!(3)).is_some() && in_line(&turns, &json!(5)).is_none() && in_line(&json!({}), &json!(3)).is_none());
+    }
+
     #[test]
     fn the_same_reason_is_said_once() {
         let mut said = String::new();
@@ -548,6 +552,10 @@ mod tests {
         let second = tokio::spawn(async move { wait_for_turn(&socket, Path::new("/no/door"), &Actor::User, &None, &payload, "t", &mut String::new()).await });
         tokio::time::sleep(Duration::from_millis(1500)).await;
         assert!(!second.is_finished(), "it went while the first still ran");
+        // It stands in line without asking again and again, which wrote a row each time and woke
+        // everyone else who waits: thousands an hour, on the engine's one store.
+        let claims = engine.dispatch(Request::new(Actor::User, "audit.list", json!({"op_prefix": "machine.claim"})), relay_core::engine::Door::InProcess).into_result().unwrap();
+        assert_eq!(claims["rows"].as_array().unwrap().len(), 2, "one each");
         let release = Request::new(Actor::User, "machine.release", json!({"turn_id": first["turn_id"]}));
         engine.dispatch(release, relay_core::engine::Door::InProcess).into_result().unwrap();
         tokio::time::timeout(Duration::from_secs(3), second).await.expect("woken when the first ended").unwrap().unwrap();

@@ -7,7 +7,7 @@ description: Writing and fixing relay-art Starlark recipes (.star) for game art 
 
 You write art as a recipe and the tool builds it; you never see a viewport. Read `art_spec` once
 (under 1,500 tokens) for props and rooms, and the topic for more: `solids` (cuts, bevels, bends, models
-from files, LODs, broken pieces), `figures` (anything with bones) and `clips` (moving it).
+from files, LODs, broken pieces), `sculpt` (any prop seen close), `figures` (anything with bones) and `clips` (moving it).
 
 ## The loop
 
@@ -19,7 +19,21 @@ from files, LODs, broken pieces), `figures` (anything with bones) and `clips` (m
    that float, cross or leave the room. `art_where(point)` says which line made a surface.
 4. Look once with `art_view` (about 790 tokens at 768 px): `overlay="parts"` shows which call made
    what, `"wear"` and `"dirt"` show the vertex colour channels the materials use.
-5. `art_export(recipe, dir)` when the build has no failures.
+5. `art_export(recipe, dir)` when the build has no failures. Mend what `fails` says: skin through a robe is what a
+   player sees. One that may stay is named: `accept=[{"check": "poke", "of": "Robe", "why": "only his back is seen"}]`.
+   The film's answer repeats it, and so does your report. In an Unreal project `ue_model {art: recipe, into: "/Game/..."}` exports
+   and brings all of it into the game, the first time and after every change; an import script of your own loses clips and placed actors.
+
+## A prop seen close
+
+What a player walks up to is never a cut shape with a tile on it. `art_spec("sculpt")` first; there is nothing here that needs Blender.
+
+1. Block it out with solids, true in size: round things with `seg=48` to `96`, no `.rough()`, no broken bits cut out with boxes.
+2. `.weather("stone" | "wood" | "metal" | "clay", age=, seed=)` on each solid, or `.worn`, `.chips`, `.snap`, `.drips`, `.cracks`,
+   `.push(field)` where this one thing was hurt. Another `seed=` for each of several alike.
+3. `.texture({"Stone": tex.like("limestone"), ...})` with no size, then `.done()`: the detail is baked for you, on about 40,000 triangles.
+   `done(tris=)` by how near it is seen (12,000 in a room, 60,000 in a close shot, 200,000 for Nanite).
+4. Look at it lit, whole and at `zoom=4`. Fix what the build calls `coarse`, `untouched` or `unbaked`. `age=.3` for what is kept, `.8` for a ruin.
 
 ## Characters
 
@@ -34,11 +48,17 @@ from files, LODs, broken pieces), `figures` (anything with bones) and `clips` (m
 
 ## Animation
 
+In an Unreal project load `unreal-animation` before the first clip or grip: `scripts/grasp.py` there closes a hand on the
+real mesh. Finger angles typed without the thing there are wrong.
+
 1. Take a clip that exists before keying one: `c.use("art/in/run.fbx")` moves it onto this body; then
    `c.clean()` if it is raw motion capture (`loop=(.8, 1.4)` cuts a cycle out of a take),
    `c.reach()` for hands that must touch something (`body=True` when the arm is too short), `c.layer()` for an arm over a walk.
 2. A walk or run is `c.walk(speed)`, not keys. Give the game its `ground_speed`
    (and `turn_rate` for `turn=`). Starts, stops, paths and turns on the spot are its options too: `art_spec("clips")`.
+   Kneeling, sitting, lying down, crawling and getting up are `c.go("kneel")`, `c.go("stand")`, one after another, not keys.
+   Motion brought in that kneels or leans on its hands: `c.use(..., feet=False)`, `c.clean()`, then `c.touch()`. What it leans on
+   or sits on goes in `c.scene({"altar": ...})` first.
 3. Keyed clips: a bone holds its last key to the end. Arms rest at 45 degrees, so
    hang them first (`{"upperarm_l": (0, 38, 0)}`, `both=True`). End with `c.plant()` or
    `c.plant(["foot_l", "foot_r"])` so that leaning does not move the feet.
@@ -72,13 +92,13 @@ Read `art_spec("cloth")` first. Blankets, tablecloths, curtains, pillows and clo
 3. Look at it from two sides. Too stiff: a softer fabric or `stiff=.3`. Too neat: `rumple=1`. Clothes too
    tight: `wide=1.15`; no folds in the sleeves: `long=1.1`.
 4. Clothes on a figure: inner ones first, then a clip that lifts the arms and bends the knees, and look for skin coming through (the check `poke` says where and when).
-5. Skirts, dresses, coats, capes and long hair: `f.add(..., swing=True)`, then a film of a walk and a run. It adds bones and a few seconds.
+5. Skirts, dresses, coats, capes and long hair: `f.add(..., swing=True)`, then a film of a walk and a run, and of the deepest pose it has to take. It adds bones and a few seconds.
 6. A plain garment reads as a tube: give it `collar=`, `cuffs=`, `placket=`, `pockets=`, `band=`, `lapels=` or `hood=`, and `c.buttons()`, `c.zip()` and `c.belt()` beside it. `pieces={"front": outline, ..}` gives pieces a shape of your own. They cost no new fall, so add them last.
 
 ## Rules of thumb
 
 - Bevel what a hand touches (`bev=` 1 to 4 mm); `bev=0` on what is never seen close.
-- Keep `seg` low on small lathes and tubes: triangles cost; the budget is in `art.toml`.
+- `seg` 12 to 16 on what is thinner than a finger, 24 to 32 in a room, 48 and more on what is round and seen close.
 - A thing that rests on another should be "touching", not "near": check with clearance.
 - A figure's findings are real until you know why not: a jump clip never stands, a carried prop may touch.
 - Never report an asset done until `art_build` passes it and its layout has no floating findings.

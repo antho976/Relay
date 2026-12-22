@@ -4,7 +4,8 @@
 //!   relay-art query <recipe> '<q as JSON>'      relay-art where <recipe> <x> <y> <z>
 //!   relay-art view <recipe> <asset> [--overlay materials|wear|dirt|parts|textured|uv|maps|...] [--views sheet|front|side|top|solid] [--size N]
 //!                  [--turn DEG --tilt DEG] [--zoom N] [--at X,Y,Z]
-//!   relay-art diff <a> <b> [--picture]          relay-art export <recipe> <dir> [asset ...] [--force] [--godot]
+//!   relay-art diff <a> <b> [--picture]          relay-art export <recipe> <dir> [asset ...] [--godot]
+//!                  [--accept '[{"check", "of", "why"}]']
 //!   relay-art rig <file|recipe> ['<more as JSON>']   relay-art film <file|recipe> ['<more as JSON>']
 //!   relay-art convert <file|recipe> <out.glb> ['<more as JSON>']
 //!   relay-art render <recipe|file> ['<more as JSON>']   finished pictures (relay-art spec render)
@@ -22,7 +23,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 fn usage() -> ExitCode {
-    eprintln!("{}", include_str!("main.rs").lines().skip(2).take(12).map(|l| l.trim_start_matches("//!").trim_start_matches(' ')).collect::<Vec<_>>().join("\n"));
+    eprintln!("{}", include_str!("main.rs").lines().skip(2).take(13).map(|l| l.trim_start_matches("//!").trim_start_matches(' ')).collect::<Vec<_>>().join("\n"));
     ExitCode::from(2)
 }
 
@@ -46,6 +47,13 @@ fn main() -> ExitCode {
     };
     let root = opt("--root").map(PathBuf::from).unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
     let (overlay, views, size, idle) = (opt("--overlay"), opt("--views"), opt("--size"), opt("--idle-secs"));
+    let accept = match opt("--accept").map(|t| serde_json::from_str::<Value>(&t)).transpose() {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("--accept is JSON, such as '[{{\"check\": \"poke\", \"of\": \"Robe\", \"why\": \"...\"}}]': {e}");
+            return ExitCode::from(2);
+        }
+    };
     let eye = ["turn", "tilt", "zoom", "at"].map(|n| (n, opt(&format!("--{n}"))));
     let Some(cmd) = args.first().cloned() else { return usage() };
     let rest: Vec<String> = args[1..].to_vec();
@@ -127,7 +135,7 @@ fn main() -> ExitCode {
             r
         }
         "diff" if rest.len() == 2 => json!({"op": "diff", "a": rest[0], "b": rest[1], "picture": picture}),
-        "export" if rest.len() >= 2 => json!({"op": "export", "recipe": rest[0], "dir": rest[1], "assets": rest[2..], "force": force, "engine": engine}),
+        "export" if rest.len() >= 2 => json!({"op": "export", "recipe": rest[0], "dir": rest[1], "assets": rest[2..], "accept": accept, "force": force, "engine": engine}),
         _ => return usage(),
     };
     let mut req = req;

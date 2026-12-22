@@ -1088,7 +1088,7 @@ fn a_plugin_server_that_asks_nothing_is_allowed_where_its_plugin_is_on() {
     for plugin in ["art", "blender"] {
         ok(engine, Actor::User, "plugin.enable", json!({"plugin_id": plugin, "project_id": 1, "enabled": true}));
     }
-    assert_eq!(relay_core::plugins::unasked_servers(&engine.store.lock(), 1).unwrap(), ["art"]);
+    assert_eq!(relay_core::plugins::unasked_servers(&engine.store.lock(), 1).unwrap(), ["art", "blender"]);
 }
 
 /// A protected path is the person's to show as much as to change: a command that reads it out is
@@ -1151,6 +1151,50 @@ fn an_agents_command_meets_protected_paths_the_shared_stash_and_others_processes
     let denied = check(&agent, "rm -rf build");
     let message = denied["error"]["message"].as_str().unwrap();
     assert!(!message.contains("guardrail.check") && message.contains("guardrail.explain"), "{message}");
+}
+
+/// What the person says yes to runs: a key file loaded by the very line they were shown, and by any
+/// line once the path is granted. It was refused after both, which left them nothing to say yes to.
+#[test]
+fn a_command_the_person_allowed_reads_the_protected_file_it_names() {
+    let fixture = Fixture::new();
+    let engine = &fixture.engine;
+    ok(engine, Actor::User, "guardrail.config.set", json!({"project_id": 1, "patch": {"protected_paths": ["**/.env*"]}}));
+    let session = fixture.session("builder", "claude");
+    let name = session["name"].as_str().unwrap();
+    let agent = Actor::agent(name);
+    let worktree = PathBuf::from(session["worktree"].as_str().unwrap());
+    std::fs::create_dir_all(worktree.join("keys")).unwrap();
+    std::fs::write(worktree.join("keys/.env"), "KEY=1\n").unwrap();
+    std::fs::write(worktree.join(".env"), "KEY=2\n").unwrap();
+    // As the hook sends it: judged risky too, since it reads a file of secrets.
+    let gate = |command: &str, risky: bool| {
+        let mut payload = json!({"session": name, "kind": "exec", "command": command});
+        if risky { payload["risky"] = json!("It reads keys/.env, which may hold secrets."); }
+        call(engine, agent.clone(), "guardrail.gate", payload)
+    };
+    let grant = |kind: &str, value: &str| {
+        let asked = ok(engine, agent.clone(), "guardrail.request", json!({"kind": kind, "value": value, "reason": "the sounds"}));
+        ok(engine, Actor::User, "guardrail.confirm", json!({"hold_id": asked["request"]["id"], "scope": "once"}));
+    };
+
+    let line = "( set -a; . keys/.env; set +a; python3 Tools/fetch_sounds.py )";
+    let refused = gate(line, true);
+    let refused = error(&refused);
+    assert_eq!(refused.code, "guardrail.protected_path");
+    // What it is told to ask for is what then lets it through, both rules at once, and one time.
+    let ask = refused.details.as_ref().unwrap()["exception"].clone();
+    assert_eq!(ask, json!({"kind": "command", "value": line}));
+    grant("command", line);
+    assert_eq!(error(&gate(&format!("{line} && cat .env"), true)).code, "guardrail.protected_path", "that line and no other");
+    assert!(gate(line, true).ok, "the person said yes to it");
+    assert_eq!(error(&gate(line, true)).code, "guardrail.protected_path", "once is once");
+
+    // A yes to the path is a yes to reading it, and to no other.
+    grant("path", "keys/.env");
+    assert_eq!(error(&gate("cat keys/.env .env", false)).code, "guardrail.protected_path");
+    assert!(gate("cat keys/.env", false).ok);
+    assert_eq!(error(&gate("cat keys/.env", false)).code, "guardrail.protected_path");
 }
 
 /// The person's own data (budget, investments, trading, training) is read by an agent only where

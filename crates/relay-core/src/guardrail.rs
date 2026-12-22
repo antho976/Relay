@@ -62,6 +62,10 @@ pub struct GateRequest<'a> {
     /// The shell's working directory, for a command: where its relative paths lead. Only an
     /// agent's own removal of what it made reads it ([`GateRequest::removes_own`]).
     pub cwd: Option<&'a Path>,
+    /// Relay's hook judged the call in the project's own folder: harmless, with what it takes away
+    /// there copied first (`GateIn::kept`), or not (`GateIn::risky`), which is then held.
+    pub kept: bool,
+    pub risky: bool,
 }
 
 /// The file a write would replace, as the destructive-write rule can measure it.
@@ -746,7 +750,7 @@ pub fn role_allowlist(cfg: &GuardrailConfig, role: Role) -> &Vec<String> {
 /// inverse or a version, and the Video plugin decides where they exist at all. Asking the person
 /// something (`ask.*`, D171) is the way out for a role that may do little else. A chat's plan
 /// (`chat.plan`) is its own to write, and what tells the others which files it works on.
-pub const OPEN_TO_EVERY_ROLE: &[&str] = &["ask.*", "design.*", "video.*", "chat.plan", "chat.split", "chat.show", "rule.list", "undo.*"];
+pub const OPEN_TO_EVERY_ROLE: &[&str] = &["ask.*", "design.*", "video.*", "sound.*", "chat.plan", "chat.split", "chat.show", "rule.list", "undo.*"];
 
 /// Would layer 3 admit `op` for `role`? The escape hatches (`bus_writes`, `allow_ui`) are a
 /// property of the session, not the role, so callers apply those separately.
@@ -803,9 +807,16 @@ pub fn evaluate_granted(
 
 /// Whether the project lets its agents change what is in their own checkout without asking
 /// (`Asks::Risky`), and `request` works in a checkout of the agent's own: a linked worktree, not
-/// the project's own folder, where the person works too.
+/// the project's own folder, where the person works too: there, only once Relay's hook has a copy
+/// of what goes ([`GateRequest::kept`]), or puts the whole line to the person ([`GateRequest::risky`]).
 fn loose(cfg: &GuardrailConfig, request: &GateRequest<'_>) -> bool {
-    cfg.asks == Asks::Risky && request.actor.is_agent() && crate::risky::own_checkout(request.worktree)
+    cfg.asks == Asks::Risky && request.actor.is_agent()
+        && (crate::risky::own_checkout(request.worktree) || (request.kept || request.risky) && in_project_folder(request.worktree))
+}
+
+/// Whether a session of `worktree` works in the project's own folder (`risky::project_folder`).
+pub(crate) fn in_project_folder(worktree: &Path) -> bool {
+    !crate::risky::own_checkout(worktree) && crate::risky::project_folder(worktree, std::env::var_os("HOME").map(PathBuf::from).as_deref())
 }
 
 /// The patterns of the guardrail's defaults that an agent's own work in its checkout may run
@@ -1043,7 +1054,7 @@ pub fn write_roots(cfg: &GuardrailConfig, worktree: &Path) -> Vec<PathBuf> {
 /// which is where a write through one would create the file), `.` and `..` applied, and the
 /// parts that do not exist yet kept as written — `realpath -m`. A path whose links loop is
 /// returned as far as it got.
-pub(crate) fn resolve(path: &Path) -> PathBuf {
+pub fn resolve(path: &Path) -> PathBuf {
     let mut todo: Vec<OsString> = Vec::new();
     push_parts(&mut todo, path);
     let mut out = PathBuf::from("/");
@@ -1644,7 +1655,7 @@ pub fn recheck_branch(
     let judge = |diff: &str, skip_policy: Option<&str>| -> Result<Option<BusError>, BusError> {
         let request = GateRequest {
             actor, project_id, worktree, kind: GateKind::Commit, path: None, new_text: None, diff: Some(diff),
-            command: None, skip_policy, grants: None, path_only: false, probes: None, cwd: None,
+            command: None, skip_policy, grants: None, path_only: false, probes: None, cwd: None, kept: false, risky: false,
         };
         let first = evaluate_with(&cfg, &request)?;
         Ok(match granted_retry(&cfg, &request, first, &grants)?.0 {
@@ -1807,8 +1818,8 @@ fn evaluate_exec(cfg: &GuardrailConfig, request: &GateRequest<'_>) -> Result<Dec
     }
     // A protected path is the person's to show as much as to change: a command that reads it out
     // (`cat .env`, `grep KEY .env`, `python3 -c "print(open('.env').read())"`) is judged as a
-    // write to it is.
-    if request.actor.is_agent() && request.skip_policy != Some("protected_path") {
+    // write to it is. A yes to this very line, or to the path, is a yes to that too.
+    if request.actor.is_agent() && request.skip_policy != Some("protected_path") && !request.grants.is_some_and(|grants| grants.covers_line(&commands)) {
         if let Some(named) = names_protected(cfg, request, &commands) {
             let argv: Vec<&str> = named.words.iter().map(|word| word.text.as_str()).collect();
             return Ok(refuse_or_user_hold(
@@ -1836,12 +1847,15 @@ fn evaluate_exec(cfg: &GuardrailConfig, request: &GateRequest<'_>) -> Result<Dec
             ));
         }
     }
-    let own = loose(cfg, request);
+    // What Relay's hook judged in the project's own folder is its to say: run with copies, or held.
+    let read = cfg.asks == Asks::Risky && request.actor.is_agent() && (request.kept || request.risky) && in_project_folder(request.worktree);
+    let own = !read && loose(cfg, request);
     let branch = own.then(|| crate::risky::own_branch(request.worktree)).flatten();
     let uncovered = denied_matches_in(&cfg.denied_commands, &commands).into_iter().find(|hit| {
         !request.grants.is_some_and(|grants| grants.covers_command(&hit.words, &commands))
             // A command before it could move the shell, or the file, first.
             && !(commands.len() == 1 && request.removes_own(&hit.words))
+            && !(read && OWN_WORK.contains(&hit.pattern.as_str()))
             // The agent's own work in its own checkout, with a project that asks only before
             // risky changes.
             && !(own && OWN_WORK.contains(&hit.pattern.as_str())
@@ -1987,7 +2001,7 @@ fn names_protected<'c>(cfg: &GuardrailConfig, request: &GateRequest<'_>, command
                     // Only what is there can be shown: `o.built.key` in a script is code, not a key
                     // file. A write that makes one meets the write rules.
                     let there = || std::fs::symlink_metadata(request.worktree.join(&path)).is_ok();
-                    if let Some(pattern) = cfg.protected_paths.iter().find(|pattern| path_matches(pattern, &path)).filter(|_| there()) {
+                    if let Some(pattern) = cfg.protected_paths.iter().find(|pattern| path_matches(pattern, &path)).filter(|_| there() && !granted_path(request, &path)) {
                         return Some(NamedProtected { words: command, path, pattern: pattern.clone() });
                     }
                 }
@@ -2468,7 +2482,8 @@ pub(crate) fn shell_commands(line: &str) -> Vec<Vec<Word>> {
 }
 
 fn expand(line: &str, depth: usize, out: &mut Vec<Vec<Word>>) {
-    let (code, mut scripts) = strip_data(line);
+    let (code, mut scripts, literals) = strip_data(line);
+    scripts.extend(literals);
     let commands: Vec<Vec<Word>> = shell::commands(&code)
         .into_iter()
         .filter(|command| !command.is_empty())
@@ -2495,6 +2510,54 @@ fn expand(line: &str, depth: usize, out: &mut Vec<Vec<Word>>) {
         }
     }
 }
+
+/// [`shell_commands`] for a reader that must know what each word stands for: a word that holds a
+/// command's output or a number keeps it ([`shell::lifted`]) instead of ending there, and each
+/// command says whether it is only a string in code an interpreter is fed, which may be no command.
+pub(crate) fn read_commands(line: &str) -> Vec<(Vec<Word>, bool)> {
+    let mut out = Vec::new();
+    read_into(line, 0, false, &mut out);
+    out
+}
+
+fn read_into(line: &str, depth: usize, literal: bool, out: &mut Vec<(Vec<Word>, bool)>) {
+    let (code, scripts, literals) = strip_data(line);
+    let (code, inner) = shell::lifted(&code);
+    let mut next: Vec<(String, bool)> = inner.into_iter().chain(scripts).map(|script| (script, literal)).collect();
+    next.extend(literals.into_iter().map(|script| (script, true)));
+    let (mut commands, mut after) = (Vec::new(), Vec::new());
+    for (command, script) in shell::commands_and_scripts(&code) {
+        commands.push(command);
+        after.push(script);
+    }
+    let stdin_script = commands.iter().any(|command| reads_stdin_script(command));
+    next.extend(git_alias_scripts(&commands).into_iter().map(|script| (script, literal)));
+    for (command, script) in commands.into_iter().zip(after) {
+        next.extend(env_split_string(&command).into_iter().chain(submitted_push(&command)).map(|script| (script, literal)));
+        if let Some(code) = inline_code(&command) {
+            next.extend(literal_lines(code).into_iter().map(|script| (script, true)));
+        }
+        if stdin_script {
+            next.extend(command.iter().filter(|word| word.quoted).map(|word| (word.text.clone(), literal)));
+            if data_only(&command) && command.len() > 1 {
+                next.push((command[1..].iter().map(|word| word.text.as_str()).collect::<Vec<_>>().join(" "), literal));
+            }
+        }
+        out.push((command, literal));
+        // Right after what runs it: a plain chain is read in order.
+        if let Some(script) = script.filter(|_| depth < MAX_READ_DEPTH) {
+            read_into(&script, depth + 1, literal, out);
+        }
+    }
+    if depth < MAX_READ_DEPTH {
+        for (script, literal) in next {
+            read_into(&script, depth + 1, literal, out);
+        }
+    }
+}
+
+/// How deep [`read_commands`] follows scripts in scripts.
+const MAX_READ_DEPTH: usize = 8;
 
 /// The push `relay submit <branch>` makes, so a rule about pushing there holds for it too.
 fn submitted_push(command: &[Word]) -> Option<String> {
@@ -2791,12 +2854,13 @@ enum Frame {
 
 /// `line` with what is only data taken out — `#` comments, and heredoc bodies fed to anything
 /// but a shell or an interpreter — and the scripts it feeds elsewhere: a heredoc body fed to a
-/// shell, the strings of one fed to an interpreter, and the substitutions an unquoted heredoc
-/// still expands. A heredoc whose terminator never comes is left in place, read as commands.
-fn strip_data(line: &str) -> (String, Vec<String>) {
+/// shell, and the substitutions an unquoted heredoc
+/// still expands; apart, the strings of one fed to an interpreter. A heredoc whose terminator never
+/// comes is left in place, read as commands.
+pub(crate) fn strip_data(line: &str) -> (String, Vec<String>, Vec<String>) {
     let chars: Vec<char> = line.chars().collect();
     let mut out = String::with_capacity(line.len());
-    let mut scripts = Vec::new();
+    let (mut scripts, mut literals) = (Vec::new(), Vec::new());
     let mut stack = vec![Frame::Code { subst: false, parens: 0 }];
     // (delimiter, `<<-`, expands, who reads it)
     let mut pending: Vec<(String, bool, bool, Feed)> = Vec::new();
@@ -2948,7 +3012,7 @@ fn strip_data(line: &str) -> (String, Vec<String>) {
                     }
                     match feed {
                         Feed::Shell => scripts.push(body),
-                        Feed::Interpreter => scripts.extend(literal_lines(&body)),
+                        Feed::Interpreter => literals.extend(literal_lines(&body)),
                         // Data, but an unquoted delimiter still runs `$( )` and backticks in it.
                         Feed::Data if expands && body.contains(['$', '`']) => {
                             scripts.push(format!("echo \"{}\"", body.replace('"', "\\\"")));
@@ -2965,7 +3029,7 @@ fn strip_data(line: &str) -> (String, Vec<String>) {
         out.push(c);
         i += 1;
     }
-    (out, scripts)
+    (out, scripts, literals)
 }
 
 /// Who reads a heredoc started on this physical line: a shell or an interpreter anywhere on
@@ -3339,6 +3403,13 @@ fn is_guardrail_dry_run(command: &[Word]) -> bool {
     let words: Vec<&str> = command.iter().map(|word| word.text.as_str()).collect();
     words.first().is_some_and(|first| is_relay(first))
         && matches!(relay_call(&words, 0), Some(Some("guardrail.check" | "guardrail.explain")))
+}
+
+/// The hold of a command Relay's hook judges risky in the project's own folder, where the person is
+/// there to say: one card, and their yes runs it.
+pub fn risky_hold(command: &str, cwd: Option<&str>, why: &str) -> Decision {
+    let details = json!({"command": command, "cwd": cwd, "reason": why});
+    Decision::Hold { policy: "risky".into(), error: BusError::held("guardrail.risky", why.to_string()).with_details(details.clone()), details }
 }
 
 /// The refusal of a command Relay's hook judges risky (`GateIn::risky`): why, and how to go on.
@@ -4285,7 +4356,7 @@ mod probe_tests {
             let request = GateRequest {
                 actor: &Actor::User, project_id: 1, worktree: dir.path(), kind: GateKind::Write, path: Some("a.txt"),
                 new_text: None, diff: Some(diff), command: None, skip_policy: None, grants: None, path_only: false,
-                probes: Some(&probes), cwd: None,
+                probes: Some(&probes), cwd: None, kept: false, risky: false,
             };
             assert!(matches!(evaluate_with(&cfg, &request).unwrap(), Decision::Allow));
             let read = probes.old.borrow().len();

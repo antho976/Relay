@@ -64,7 +64,7 @@ pub async fn start(instance: Instance, store_path: Option<PathBuf>) -> Result<Se
         }
     }
     if subreaper {
-        crate::peer::spawn_orphan_reaper(&engine);
+        crate::orphans::spawn_reaper(&engine);
     }
     if let Err(e) = crate::recovery::run_with(&engine, crate::recovery::DirtyScan::Deferred) {
         tracing::warn!(error = %e, "crash recovery failed; continuing");

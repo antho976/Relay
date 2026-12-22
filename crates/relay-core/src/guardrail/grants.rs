@@ -276,7 +276,7 @@ pub fn validate(kind: ExceptionKind, value: &str, reason: &str) -> Result<(), Bu
             Err(BusError::invalid("guardrail.request", "value must be the exact command you need to run"))
         }
         ExceptionKind::Path if value.is_empty() => {
-            Err(BusError::invalid("guardrail.request", "value must be the path you need to write"))
+            Err(BusError::invalid("guardrail.request", "value must be the path you need to read or write"))
         }
         ExceptionKind::Path if Path::new(value).components().any(|c| matches!(c, Component::ParentDir)) => {
             Err(BusError::invalid("guardrail.request", format!("{value:?} must contain no ..")))
@@ -301,7 +301,7 @@ pub fn details(kind: ExceptionKind, value: &str, reason: &str, scope: GrantScope
 pub fn describe(kind: ExceptionKind, value: &str) -> String {
     match kind {
         ExceptionKind::Command => format!("run `{value}`"),
-        ExceptionKind::Path => format!("write `{value}`"),
+        ExceptionKind::Path => format!("read and write `{value}`"),
         ExceptionKind::Cap if value.trim().is_empty() => "commit past the change caps".to_string(),
         ExceptionKind::Cap => format!("commit past the change caps ({value})"),
     }
@@ -429,6 +429,9 @@ pub fn resolved_event(conn: &Connection, id: Id) -> Option<relay_bus::envelope::
 pub fn suggestion(policy: &str, details: &Value) -> Option<(ExceptionKind, String)> {
     match policy {
         "denied_command" => Some((ExceptionKind::Command, details["command"].as_str()?.to_string())),
+        // A command that names a protected path: the line itself, which every check of a command
+        // takes as an answer. A yes to the path alone left it refused as risky.
+        "protected_path" if details["command"].is_string() => Some((ExceptionKind::Command, details["command"].as_str()?.to_string())),
         "protected_path" | "write_root" | "destructive_write" => {
             Some((ExceptionKind::Path, details["path"].as_str()?.to_string()))
         }

@@ -1051,10 +1051,12 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   Relay spawns is an agent session, so a `!relay …` typed into an agent's pane is refused too.
   The engine calls `prctl(PR_SET_CHILD_SUBREAPER)` before anything else in `serve::start`, so a
   descendant that double-forks or calls `setsid` lands under the engine instead of init. A
-  subreaper inherits zombies nobody waits for, so a worker reaps them every 30 s — only those
-  in a different session than the engine's (session trees and `setsid` daemons) and only on a
-  second look, because the engine's own children share its session and have owners that wait
-  for them. Checked flows that act as the user from below the engine and would break: none. The
+  subreaper inherits zombies nobody waits for, so a worker looks at the engine's children every
+  second and reaps those proven adopted (`orphans.rs`): in a session or a group that a child of the
+  engine cannot be in, carrying the mark an agent is started with, or a fork that never ran a
+  program. The engine's own children have owners that wait for them, so one without a proof stays
+  a zombie: a lost exit code is worse. Every agent is started in a session of its own for this, a
+  chat's as a terminal's. Checked flows that act as the user from below the engine and would break: none. The
   app's `git.commit` commits with `--no-verify` and runs the user's own hooks itself, so the
   installed pre-commit hook's `--actor user` branch runs only for a commit from a terminal
   outside Relay (allowed) or one that shed `RELAY_SESSION` inside a session (refused, as
@@ -1307,6 +1309,13 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   running game gives Python no skin. A hand with nothing within 11 cm is one look and not thirty, and a hand that rests is
   looked at again only when it moves. People go by what the level calls them (`Mara`, not `Person_2`), and the game's
   random numbers start from the same seed in every film, so that two of them can be compared. relay-art's `balance` and `weight` stay out: people in a scene lean on things.
+- **D199 A failed check of a model is let through by name and with a reason, and the film says it again.** All six exports of one
+  cutscene passed `force`, which waived every check at once: a boss's legs came through his robe over 1,050 cm², the tool had said so among
+  nine lesser things, and nobody read it again. `accept` names one problem and why it may stay; the record lies in the worktree, and `ue_film`
+  repeats it of the bodies it filmed, which is when the agent writes its report. The same film followed one body an actor and called held
+  only what is attached, so neither the boss nor the sword was looked at: now every body is followed, a thing is held when it
+  keeps its place in a moving hand, and what was not looked at is listed, since silence reads as approval. Fingers on a
+  grip no number can judge from joints: the frames are cut to the hand at full size, while they are still on the disk.
 - **D188 Two versions of a movement are compared in numbers first, and by picture only where they differ.** An agent compared by two full pictures of a
   second it guessed. `ue_anim` with two `films` holds every joint against its twin, shot by shot, says which faults went and came, and cuts
   one face or hand out of both films at the seconds they differ most. The face rules of `face_check.py` run over every film, for the spoken lines
@@ -1350,6 +1359,20 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   what decides whether to stop now or rebase later. Sessions that no hook answers (Codex, a push to another
   branch than the base) still get the mail. Nothing asks GitHub more often for it: the shared branch is one
   more name in the query the pull requests already make every three minutes.
+- **D200 What agents spend on sounds is counted by the engine, and what they made is checked and not asked
+  about.** Agents wrote their own scripts with the ElevenLabs key read from a `.env`, 142 takes in a night, and
+  every "inhale" in a film was a moan that loudness figures passed. The key stays in the keyring and the engine
+  makes the request; a day's credits are held in the transaction that adds them up, before each request, since an
+  agent asked to keep to a number cannot see the other chats. The check judges a sound as what it was meant to be,
+  because wind hums as a moan does. The person is not asked to choose a take: all are kept, and one is swapped
+  when they say so (docs/SOUND.md).
+- **D201 A model comes into Unreal by one call that says itself which part of the file goes where.** Agents wrote an
+  import script each time, and the second import either left a character's clips old or, after they deleted the
+  assets first, emptied the actors of the level without a word. Unreal's own reimport finds a clip by its place in
+  the file's list, and relay-art writes clips in the order of the alphabet, so one more clip puts another's
+  movement in. `ue_model {art}` gives Interchange a pipeline of its own that leaves one part switched on, renews
+  each asset where it is, and holds the poses and every actor, sequence and map against what they were. It never
+  deletes: what is gone from the file is named (`unreal_art.rs`, `unreal_py/import_art.py`).
 - **D190 What a chat came to outlives the chat.** Closing a chat deletes its events and Claude deletes
   its logs, so the next agent solved the same thing again. Each turn's question, report, files, commits and
   failures are kept in `past.db`, worked out from the chat's own events so that no model is paid for it, and

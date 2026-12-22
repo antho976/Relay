@@ -172,7 +172,7 @@ fn tools() -> Vec<Value> {
                 "timeout_s":{"type":"integer","minimum":30,"maximum":3600,"description":"launch: default 900"},
                 "offscreen":{"type":"boolean","description":"launch: false opens a window on the person's screen, only when they ask"},
                 "extra_args":{"type":"array","items":{"type":"string"},"description":"launch"},
-                "memory_gb":{"type":"number","minimum":0.5,"maximum":512,"description":"launch: the most it takes, default 10"},
+                "memory_gb":{"type":"number","minimum":0.5,"maximum":512,"description":"launch: the most it takes; default what it took here before, else 6"},
                 "gpu_gb":{"type":"number","minimum":0,"maximum":512,"description":"Likewise, default 5.5"},
                 "save":{"type":"boolean","description":"quit: default true"},
                 "force":{"type":"boolean","description":"quit: end one that does not answer, losing unsaved work. Only when the human says so"},
@@ -306,13 +306,22 @@ fn tools() -> Vec<Value> {
                 "console":{"type":"array","items":{"type":"string"}}
             }), &[], false),
         tool("ue_model",
-            "One model in both places, the game and Relay's Design tab, where the person turns it and plays its clips. asset shows a mesh of the game there, with its materials and clips; design makes one drawn there a static mesh of the game, or a screen drawn there (a frame) a Widget Blueprint with its layout, buttons and fonts. Again after a change: the same card and the same asset get it. Answers the link for your reply.",
+            "One model in both places, the game and Relay's Design tab, where the person turns it and plays its clips. asset shows a mesh of the game there, with its materials and clips; design makes one drawn there a static mesh of the game, or a screen drawn there (a frame) a Widget Blueprint with its layout, buttons and fonts. art brings an Art recipe or .glb files into the game whole: meshes, skeletons, every clip, textures, materials, LODs, collision, faces; the call for every import of them, the second too. Again after a change: the same card and the same asset get it. Answers the link for your reply.",
             json!({
                 "asset":{"type":"string","description":"Static mesh, skeletal mesh or animation, /Game/Enemies/SKM_Crab"},
                 "clips":{"type":"array","items":{"type":"string"},"description":"Animations to take along; default its skeleton's, the 12 nearest. [] for none"},
                 "clip":{"type":"string","description":"The one it is first seen in; default its idle"},
                 "design":{"type":"string","description":"Instead of asset: the link of a <model> or a <frame>, relay:design/12/stool"},
-                "into":{"type":"string","description":"design: the folder, /Game/Props or /Game/UI. Needed the first time"},
+                "art":{"type":["string","array"],"items":{"type":"string"},"description":"Instead of asset: an Art recipe (exported first, with its checks), a .glb, a folder, or a list of .glb files and pictures. What is there is renewed in place, so actors, sequences and Blueprints keep it; what did not change is left alone; then size, bones, every clip's length and poses, textures and the open level are checked against the files. lost comes first in the answer: tell the person"},
+                "accept":{"type":"array","items":{"type":"object"},"description":"art, a recipe: checks that may fail, as art_export takes them, [{check, of, why}]"},
+                "assets":{"type":"array","items":{"type":"string"},"description":"art, a recipe: only these of it"},
+                "skeleton":{"type":"string","description":"art: the skeleton its bones are of, when not its own"},
+                "material":{"type":"string","description":"art: the project's parent for new material instances; default /Game/Relay/M_Art"},
+                "materials":{"type":"object","additionalProperties":{"type":"string"},"description":"art: a slot of the file -> the project's material for it"},
+                "nanite":{"type":"boolean","description":"art: for new static meshes; default from 10,000 triangles"},
+                "all":{"type":"boolean","description":"art: renew what did not change too"},
+                "save_anyway":{"type":"boolean","description":"art: save although a check found something wrong. Only after you looked"},
+                "into":{"type":"string","description":"design, art: the folder, /Game/Props or /Game/UI. Needed the first time"},
                 "name":{"type":"string","description":"design: the asset's name, default SM_ or WBP_ and its own"},
                 "parent":{"type":"string","description":"design of a screen: its C++ class, /Script/MyGame.MenuWidget"},
                 "unit":{"type":"string","enum":["cm","m"],"description":"design: what one unit of the drawing is, default cm"},
@@ -326,7 +335,7 @@ fn tools() -> Vec<Value> {
                 "timeout_s":{"type":"integer","minimum":30,"maximum":7200}
             }), &["filter"], false),
         tool("ue_film",
-            "Film the game itself, without a window or the editor, from from_s to to_s at a fixed step: film.mp4 with sound, a picture per shot, joints.json. Names what is wrong in it, the most visible first, with second, frame, body part, cm and fix: hands, feet and held things that go through others or hang over them, hands on their fingertips, sliding feet, straight arms, jumps, bodies that stand still. Choose the scene with map, extra_args or console. Build first.",
+            "Film the game itself, without a window or the editor, from from_s to to_s at a fixed step: film.mp4 with sound, a picture per shot, joints.json. Names what is wrong in it, the most visible first, with second, frame, body part, cm and fix: hands, feet and held things that go through others or hang over them, hands on their fingertips, sliding feet, straight arms, jumps, bodies that stand still. Every body of an actor is followed, and what moves with a hand counts as held; unchecked says what was not looked at. closeups are full-size cuts of the worst places and of each hand that holds something: open them. since_last holds it against the film before of the same map and arguments: bodies missing or new, faults new, the biggest moves. Film rough first (fps 10), full quality once at the end. Choose the scene with map, extra_args or console. Build first.",
             json!({
                 "from_s":{"type":"number","minimum":0,"description":"Second of the game at which the film starts, default 0"},
                 "to_s":{"type":"number","description":"Second at which it ends; at most 180 s of film"},
@@ -334,14 +343,14 @@ fn tools() -> Vec<Value> {
                 "map":{"type":"string","description":"/Game/Maps/Intro; default: the project's"},
                 "extra_args":{"type":"array","items":{"type":"string"},"description":"Command line of the game, e.g. -dpcvars=my.Scene=3, which a scene can read when it begins"},
                 "console":{"type":"array","items":{"type":"string"},"description":"Console commands once the scene runs"},
-                "people":{"type":"array","items":{"type":"string"},"description":"Only actors whose name or class contains one of these; default: everyone with a body"},
+                "people":{"type":"array","items":{"type":"string"},"description":"Only bodies whose actor, class, component or mesh name contains one of these; default: everyone with a body"},
                 "fps":{"type":"number","minimum":1,"maximum":120,"description":"Default 30"},
                 "width":{"type":"integer"},"height":{"type":"integer","description":"Default 1280 x 720"},
                 "sound":{"type":"boolean","description":"Default true"},
                 "contacts":{"type":"boolean","description":"Look at what hands, feet and held things touch, default true"},
                 "timeout_s":{"type":"integer","minimum":30,"maximum":7200,"description":"For the game, default 1800"},
                 "wait_s":{"type":"integer","minimum":0,"maximum":7200,"description":"How long to wait for a turn on the machine, default 900"},
-                "memory_gb":{"type":"number","minimum":0.5,"maximum":512,"description":"Memory it takes at its largest, for its turn on the machine (default 10)"},"gpu_gb":{"type":"number","minimum":0,"maximum":512,"description":"Graphics memory, likewise (default 5.5)"}
+                "memory_gb":{"type":"number","minimum":0.5,"maximum":512,"description":"Memory it takes at its largest, for its turn on the machine (default what films took here before, else 6)"},"gpu_gb":{"type":"number","minimum":0,"maximum":512,"description":"Graphics memory, likewise (default 5.5)"}
             }), &["to_s"], false),
     ]
 }
@@ -375,7 +384,7 @@ fn answer(name: &str, args: &Value) -> Result<Value> {
             && (does != "ue_toolset" || args["calls"].is_array())
             && (does != "assets.table" || args["action"] == "import")
             && (does != "assets.blueprint" || args["compile"] == true)
-            && (does != "ue_model" || args["design"].is_string());
+            && (does != "ue_model" || args["design"].is_string() || !args["art"].is_null());
         if writes {
             _hold = Some(LockHold::take(&project, &holder_id())?);
         }
@@ -390,7 +399,7 @@ fn answer(name: &str, args: &Value) -> Result<Value> {
         "ue_python" => {
             let code = args["code"].as_str().ok_or_else(|| anyhow!("code is required"))?;
             // An import is held to its files: read whole, and not an older one over a newer.
-            let project = if crate::unreal_sources::imports(code) { Some(Project::find()?) } else { None };
+            let project = Project::find().ok().filter(|project| crate::unreal_sources::imports(code, &project.root));
             let before = project.as_ref().map(|project| crate::unreal_sources::before(&project.root)).transpose()?;
             let mut answer = python_answer(code, secs(args, "timeout_s", 120)).map_err(|error| {
                 let said = format!("{error:#}");
@@ -445,7 +454,12 @@ fn answer(name: &str, args: &Value) -> Result<Value> {
             }
             Ok(value)
         }
-        "assets.audit" => python_json(&script(PY_ASSET_AUDIT, args), Duration::from_secs(1800)),
+        "assets.audit" => {
+            let mut asked = args.clone();
+            // A changed file whose part for the asset is the same: only the files tell, not the registry.
+            asked["same_part"] = json!(Project::find().map(|project| crate::unreal_sources::check(&project.root, engine_root(&project).ok().as_deref()).same).unwrap_or_default());
+            python_json(&script(PY_ASSET_AUDIT, &asked), Duration::from_secs(1800))
+        }
         "assets.refs" => {
             required(args, "path")?;
             python_json(&script(PY_ASSET_REFS, args), Duration::from_secs(120))
@@ -580,6 +594,7 @@ pub(crate) fn import_fbx(fbx: &Path, mut args: Value) -> Result<Value> {
     guard_project(&project)?;
     let _hold = LockHold::take(&project, &holder_id())?;
     if let Some(why) = crate::unreal_sources::half(fbx) { bail!("{why}. Nothing was imported"); }
+    let before = crate::unreal_sources::before(&project.root)?;
     args["fbx"] = json!(fbx);
     let start = log_len(&project);
     let import_log = |project: &Project| cap_lines(log_since(project, start, Some(r"LogFbx|Interchange|Error|Warning")), MAX_LOG_LINES);
@@ -587,6 +602,8 @@ pub(crate) fn import_fbx(fbx: &Path, mut args: Value) -> Result<Value> {
         Ok(value) => value,
         Err(error) => bail!("{error:#}\n{}", import_log(&project).join("\n")),
     };
+    let wrong = before.after(&project.root, engine_root(&project).ok().as_deref());
+    if !wrong.is_empty() { value["import_problems"] = json!(wrong); }
     // Does it draw? An invisible mesh (it happened: only its shadow rendered) passes every
     // size and axis check.
     let mut renders = Vec::new();
@@ -850,6 +867,9 @@ fn quit_editor_locked(project: &Project, save: bool, force: bool) -> Result<Valu
         return Ok(json!({"stopped": [], "saved": false, "port_free": crate::unreal_process::port_free(port),
             "notes": ["no editor is running this project"], "seconds": round(started.elapsed())}));
     }
+    if let Some(gb) = before.iter().filter_map(|pid| crate::engine_turn::peak_gb(*pid)).max_by(f64::total_cmp) {
+        crate::engine_turn::remember(&project.root, "editor", gb);
+    }
     // A game thread busy loading a map or compiling misses a single short probe.
     let reachable = (0..3).any(|attempt| {
         if attempt > 0 {
@@ -995,7 +1015,7 @@ fn launch_editor(project: &Project, args: &Value) -> Result<Value> {
     // on disk is the previous session's, and its bind failures are not this one's.
     let mark = log_mark(project);
     let timeout = Duration::from_secs(args["timeout_s"].as_u64().unwrap_or(900).clamp(30, 3600));
-    let turn = crate::engine_turn::take("the Unreal editor", crate::engine_turn::Size::from(args, 10.0, 5.5), timeout)?;
+    let turn = crate::engine_turn::take("the Unreal editor", crate::engine_turn::Size::unreal(args, &project.root, "editor"), timeout)?;
     let started = std::time::Instant::now();
     let pid = crate::unreal_process::launch(&engine, &project.uproject, port, &extra, args["offscreen"] != false)?;
     if let Some(dir) = editor_record(project).parent() { std::fs::create_dir_all(dir)?; }
@@ -2249,7 +2269,7 @@ fn setup_check(project: &Project, fix: bool) -> Result<Value> {
     // same value back when it quits.
     let throttled = match &python_ok {
         Ok(true) => python_json(&format!(
-            "import json, unreal\ns = unreal.get_default_object(unreal.EditorPerformanceSettings)\nwas = bool(s.get_editor_property('throttle_cpu_when_not_foreground'))\n{}print('RELAY_JSON:' + json.dumps(was))\n",
+            "{PY_SEND}\nimport json, unreal\ns = unreal.get_default_object(unreal.EditorPerformanceSettings)\nwas = bool(s.get_editor_property('throttle_cpu_when_not_foreground'))\n{}print('RELAY_JSON:' + json.dumps(was))\n",
             if fix { "s.set_editor_property('throttle_cpu_when_not_foreground', False)\n" } else { "" }
         ), Duration::from_secs(20)).ok().and_then(|v| v.as_bool()),
         _ => None,
@@ -2630,46 +2650,48 @@ fn python_tx(code: &str, timeout: Duration, transaction: bool) -> Result<Value> 
     python_run(code, timeout, transaction).map(|(result, _)| result)
 }
 
-/// Marks the value of a script's last expression in what it printed.
-const PY_ANSWER: &str = "RELAY_ANSWER:";
+/// Sends on what was printed and has no line break yet. The editor's `sys.stdout` keeps the start of a
+/// line until its end comes (unreal_core.py), past the call that printed it: that call's answer lacked
+/// it, and it stood before the first line of the next one, whose `RELAY_JSON:` was then not found.
+/// `pass` first, so that no unfinished line of a script goes on into it.
+const PY_SEND: &str = "pass; [stream.flush() for stream in (__import__('sys').stdout, __import__('sys').stderr) if not getattr(stream, 'closed', True)]";
 
 /// Runs an agent's code and returns the value of its last line too, when that is an expression:
 /// run as a file, as code of several lines has to be, the engine answers "None" whatever it is.
 fn python_answer(code: &str, timeout: Duration) -> Result<Value> {
-    let asked = last_expression(code).and_then(|(from, to)| with_answer(code, from, to));
+    // Of this call alone: what a script prints, or its value holds, may name any other mark.
+    let mark = format!("RELAY_ANSWER_{}:", &uuid::Uuid::new_v4().simple().to_string()[..12]);
+    let asked = last_expression(code).and_then(|(from, to)| with_answer(code, from, to, &mark));
     let Some(asked) = asked else {
         let mut result = python(code, timeout)?;
         result.as_object_mut().map(|o| o.remove("result"));
         return Ok(result);
     };
     let (mut result, output) = python_run(&asked, timeout, true).map_err(|error| {
-        let said = format!("{error:#}").replace(&format!("print({PY_ANSWER:?} + repr(("), "").replace(")))", "");
+        let said = format!("{error:#}").replace(&format!("print({mark:?} + repr(("), "").replace(")))", "");
         anyhow!(said)
     })?;
-    if let Some(at) = output.rfind(PY_ANSWER) {
+    if let Some(at) = output.find(&mark) {
         result["output"] = json!(tail(output[..at].trim_end(), 2000));
-        result["result"] = capped(json!(output[at + PY_ANSWER.len()..].trim_end()));
+        result["result"] = capped(json!(output[at + mark.len()..].trim_end()));
     }
     Ok(result)
 }
 
-/// `code` with its last expression, at these bytes, printed after [`PY_ANSWER`]. No line moves.
-fn with_answer(code: &str, from: usize, to: usize) -> Option<String> {
-    Some(format!("{}print({PY_ANSWER:?} + repr(({}))){}", code.get(..from)?, code.get(from..to)?, code.get(to..)?))
+/// `code` with its last expression, at these bytes, printed after `mark`. No line moves.
+fn with_answer(code: &str, from: usize, to: usize, mark: &str) -> Option<String> {
+    Some(format!("{}print({mark:?} + repr(({}))){}", code.get(..from)?, code.get(from..to)?, code.get(to..)?))
 }
 
 /// Where the last statement of `code` stands, in bytes, when it is an expression worth telling:
 /// not a `print`, which tells itself. Asked of the editor's Python, the one that will run it.
 fn last_expression(code: &str) -> Option<(usize, usize)> {
-    let ask = ask_last_expression(code);
-    let body = json!({"objectPath": PYTHON_LIBRARY, "functionName": "ExecutePythonCommandEx",
-        "parameters": {"PythonCommand": as_code(&ask), "ExecutionMode": "ExecuteFile", "FileExecutionScope": "Private"}, "generateTransaction": false});
-    let response = remote("PUT", "/remote/object/call", Some(&body), Duration::from_secs(10)).ok()?;
+    let response = python_call(&as_code(&ask_last_expression(code)), Duration::from_secs(10), false).ok()?;
     expression_bytes(code, &python_output(&response))
 }
 
 fn ask_last_expression(code: &str) -> String {
-    format!("import ast, json\ns = json.loads({})\nb = ast.parse(s).body\nv = b[-1].value if b and isinstance(b[-1], ast.Expr) else None\n\
+    format!("{PY_SEND}\nimport ast, json\ns = json.loads({})\nb = ast.parse(s).body\nv = b[-1].value if b and isinstance(b[-1], ast.Expr) else None\n\
         if v is not None and not (isinstance(v, ast.Call) and getattr(v.func, 'id', '') == 'print'):\n    \
         print('RELAY_JSON:' + json.dumps([v.lineno, v.col_offset, v.end_lineno, v.end_col_offset]))\n", json!(json!(code).to_string()))
 }
@@ -2690,20 +2712,30 @@ fn as_code(code: &str) -> std::borrow::Cow<'_, str> {
     if file { format!("'.py_'\n{code}").into() } else { code.into() }
 }
 
-/// The result `python_tx` returns, with its output cut to a readable tail, and the whole output
-/// beside it: a tool's `RELAY_JSON:` line is often longer than that tail.
-fn python_run(code: &str, timeout: Duration, transaction: bool) -> Result<(Value, String)> {
-    let code = as_code(code);
+/// The engine's own reply to `code`.
+fn python_call(code: &str, timeout: Duration, transaction: bool) -> Result<Value> {
     let body = json!({
         "objectPath": PYTHON_LIBRARY,
         "functionName": "ExecutePythonCommandEx",
         "parameters": {"PythonCommand": code, "ExecutionMode": "ExecuteFile", "FileExecutionScope": "Private"},
         "generateTransaction": transaction,
     });
+    remote("PUT", "/remote/object/call", Some(&body), timeout)
+}
+
+/// The result `python_tx` returns, with its output cut to a readable tail, and the whole output
+/// beside it: a tool's `RELAY_JSON:` line is often longer than that tail.
+fn python_run(code: &str, timeout: Duration, transaction: bool) -> Result<(Value, String)> {
+    let code = as_code(code);
     let sent = std::time::Instant::now();
-    let response = remote("PUT", "/remote/object/call", Some(&body), timeout).map_err(|error| why_silent(error, sent.elapsed(), timeout))?;
-    let output = python_output(&response);
+    let response = python_call(&format!("{code}\n{PY_SEND}"), timeout, transaction).map_err(|error| why_silent(error, sent.elapsed(), timeout))?;
+    let mut output = python_output(&response);
     let ok = response["ReturnValue"].as_bool().unwrap_or(false);
+    if !ok {
+        // It ended before its last line: the start of a line it had printed is still kept.
+        let rest = python_call(PY_SEND, Duration::from_secs(10), false).map(|response| python_output(&response)).unwrap_or_default();
+        if !rest.is_empty() { output = if output.is_empty() { rest } else { format!("{output}\n{rest}") }; }
+    }
     let result = json!({
         "ok": ok,
         "output": tail(&output, 2000),
@@ -2794,10 +2826,8 @@ fn near_names(traceback: &str) -> Option<String> {
     let owner = c.get(1).or(c.get(2)).or(c.get(3)).or(c.name("o"))?.as_str();
     let name = c.get(4).or(c.name("p"))?.as_str();
     let ask = format!(
-        "import unreal, difflib, json\no = unreal if {owner:?} == 'unreal' else getattr(unreal, {owner:?}, None)\nnames = [n for n in dir(o) if not n.startswith('_')] if o else []\nlow = {name:?}.lower()\nnear = difflib.get_close_matches({name:?}, names, 6, 0.6) + [n for n in names if low in n.lower() or (len(n) > 5 and n.lower() in low)][:6]\nprint('RELAY_JSON:' + json.dumps(list(dict.fromkeys(near))[:8]))\n");
-    let body = json!({"objectPath": PYTHON_LIBRARY, "functionName": "ExecutePythonCommandEx",
-        "parameters": {"PythonCommand": ask, "ExecutionMode": "ExecuteFile", "FileExecutionScope": "Private"}, "generateTransaction": false});
-    let response = remote("PUT", "/remote/object/call", Some(&body), Duration::from_secs(10)).ok()?;
+        "{PY_SEND}\nimport unreal, difflib, json\no = unreal if {owner:?} == 'unreal' else getattr(unreal, {owner:?}, None)\nnames = [n for n in dir(o) if not n.startswith('_')] if o else []\nlow = {name:?}.lower()\nnear = difflib.get_close_matches({name:?}, names, 6, 0.6) + [n for n in names if low in n.lower() or (len(n) > 5 and n.lower() in low)][:6]\nprint('RELAY_JSON:' + json.dumps(list(dict.fromkeys(near))[:8]))\n");
+    let response = python_call(&ask, Duration::from_secs(10), false).ok()?;
     let near: Vec<String> = serde_json::from_str(relay_json(&python_output(&response))?).ok()?;
     Some(if near.is_empty() { format!("\n{owner} has nothing of a similar name") } else { format!("\nnear names on {owner}: {}", near.join(", ")) })
 }
@@ -2856,6 +2886,8 @@ fn python_json_tx(code: &str, timeout: Duration, transaction: bool) -> Result<Va
 /// One HTTP/1.1 request to the Remote Control server. It is plain HTTP on localhost, so a
 /// small client is all this needs; the reply is JSON.
 fn remote(method: &str, path: &str, body: Option<&Value>, timeout: Duration) -> Result<Value> {
+    #[cfg(test)]
+    if let Some(url) = tests::STAND_IN.with_borrow(Clone::clone) { return remote_at(&url, method, path, body, timeout); }
     remote_at(&remote_base(), method, path, body, timeout)
 }
 
@@ -3331,9 +3363,9 @@ mod tests {
         if run("").is_none() { return eprintln!("python3 not found; skipping"); }
         let answer = |code: &str| {
             let (from, to) = expression_bytes(code, &run(&ask_last_expression(code)).unwrap())?;
-            let asked = with_answer(code, from, to).unwrap();
+            let asked = with_answer(code, from, to, "ANSWER:").unwrap();
             assert_eq!(asked.lines().count(), code.lines().count());
-            run(&asked).unwrap().split_once(PY_ANSWER).map(|(_, value)| value.trim_end().to_string())
+            run(&asked).unwrap().split_once("ANSWER:").map(|(_, value)| value.trim_end().to_string())
         };
         assert_eq!(answer("1 + 1").as_deref(), Some("2"));
         assert_eq!(answer("x = ['é', '☃ \\n']  # é\nprint(x); x        # the answer").as_deref(), Some("['é', '☃ \\n']"));
@@ -3342,6 +3374,68 @@ mod tests {
         for tells_nothing in ["x = 1", "print(1)", "", "for i in range(2):\n    i", "x ="] {
             assert_eq!(answer(tells_nothing), None, "{tells_nothing}");
         }
+    }
+
+    thread_local! {
+        /// Where this test's stand-in editor answers.
+        pub static STAND_IN: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    }
+
+    /// `tests/fake_remote.py`, whose output goes the way of the engine's; ended with the test.
+    struct Editor(std::process::Child);
+
+    impl Editor {
+        fn open() -> Option<Editor> {
+            let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/unreal_py/tests/fake_remote.py");
+            let mut child = Command::new("python3").arg("-B").arg(script).stdout(std::process::Stdio::piped()).spawn().ok()?;
+            let mut port = String::new();
+            std::io::BufRead::read_line(&mut std::io::BufReader::new(child.stdout.take()?), &mut port).ok()?;
+            STAND_IN.set(Some(format!("http://127.0.0.1:{}", port.trim())));
+            Some(Editor(child))
+        }
+    }
+
+    impl Drop for Editor {
+        fn drop(&mut self) { STAND_IN.set(None); let _ = self.0.kill(); let _ = self.0.wait(); }
+    }
+
+    #[test]
+    fn what_a_script_printed_is_its_own_with_or_without_a_line_break() {
+        let Some(_editor) = Editor::open() else { return eprintln!("python3 not found; skipping") };
+        let limit = Duration::from_secs(20);
+        let run = |code: &str| python_answer(code, limit).map(|v| (v["output"].as_str().unwrap().to_string(), v["result"].as_str().map(str::to_string))).map_err(|e| format!("{e:#}"));
+        let told = |output: &str, result: Option<&str>| Ok((output.to_string(), result.map(str::to_string)));
+        // After each, a script of Relay's own and a value still come back, and nothing of the last one with them.
+        let after = || {
+            assert_eq!(python_json(&script("emit({'n': 1})", &json!({})), limit).unwrap(), json!({"n": 1}));
+            assert_eq!(run("print('next')\n2 + 2"), told("next", Some("4")));
+        };
+        for (code, output, result) in [
+            ("print('names', end='  ')", "names", None),
+            ("import sys\nsys.stdout.write('a')\nx = sys.stdout.write('b')", "ab", None),
+            ("import sys\nx = sys.stderr.write('odd')", "[Error] odd", None),
+            ("x = 1", "", None),
+            ("print('')", "", None),
+            ("print('one')\nprint('two', end='')  # no break", "one\ntwo", None),
+            ("print('part', end=' ')\n7", "part", Some("7")),
+            ("print('RELAY_JSON:[9]', end='')", "RELAY_JSON:[9]", None),
+            ("print('RELAY_ANSWER:1', end='')\n'RELAY_ANSWER:2'", "RELAY_ANSWER:1", Some("'RELAY_ANSWER:2'")),
+            ("import io, contextlib\nwith contextlib.redirect_stdout(io.StringIO()) as kept: print('in', end='')\nkept.getvalue()", "", Some("'in'")),
+        ] {
+            assert_eq!(run(code), told(output, result), "{code}");
+            after();
+        }
+        let failed = run("print('half', end=' ')\nraise ValueError('no')").unwrap_err();
+        assert!(failed.contains("ValueError: no") && failed.contains("line 2: raise ValueError('no')") && failed.ends_with("printed before that:\nhalf"), "{failed}");
+        after();
+        // What an unfinished script is told stays about its own lines.
+        let unfinished = run("x = 1 + \\").unwrap_err();
+        assert!(unfinished.contains("nothing of it ran") && !unfinished.contains("flush"), "{unfinished}");
+        // Left by something that ran between two calls, as a tick of the agent's own does.
+        python_call("print('tick', end='')", limit, false).unwrap();
+        after();
+        python_call("print('tick', end='')", limit, false).unwrap();
+        assert_eq!(near_names("AttributeError: module 'unreal' has no attribute 'Vectr'").unwrap(), "\nnear names on unreal: Vector");
     }
 
     #[test]

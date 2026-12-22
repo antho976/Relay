@@ -2,6 +2,7 @@
 //! game-test's `Art/Home/kit.py`; [`eval`] runs it into a [`recipe::Recipe`] (parts, not yet
 //! geometry), and [`build`] makes each asset's mesh natively on `relay-mesh`.
 
+pub mod accept;
 pub mod build;
 pub mod cache;
 pub mod check;
@@ -16,6 +17,7 @@ pub mod query;
 pub mod recipe;
 pub mod render;
 pub mod rig;
+pub mod sculpt;
 pub mod service;
 pub mod shapes;
 pub mod solid;
@@ -40,7 +42,7 @@ use starlark::syntax::{AstModule, Dialect};
 /// Builds and finishes one asset of a recipe: parts, join, `done()`. An asset with no `done()`
 /// is finished with kit.py's defaults.
 pub fn build_asset(asset: &recipe::AssetRecipe) -> finish::Finished {
-    let done = asset.done.clone().unwrap_or(recipe::Done { collide: recipe::Collide::Hull, ao: 0.10, sharp: 50., lods: Vec::new(), shatter: None });
+    let done = asset.done.clone().unwrap_or(recipe::Done { collide: recipe::Collide::Hull, ao: 0.10, sharp: 50., lods: Vec::new(), shatter: None, tris: None });
     finish::finish(&asset.name, build::assemble(asset).expect("a recipe that builds"), &done, &asset.hulls)
 }
 

@@ -469,7 +469,11 @@ pub fn lay_box_uv(m: &mut Mesh, grain: usize, uvscale: f64, (ou, ov): (f64, f64)
 /// it is moved (so grain stays with the part), then moved into the asset.
 /// `inner`: the slot of the faces a cut made.
 pub fn part_mesh(part: &Part, asset: &str, index: u32, slot: u32, inner: u32, files: &crate::solid::Files) -> Result<Mesh, String> {
-    let mut m = shape_mesh(&part.shape, files)?;
+    Ok(placed(shape_mesh(&part.shape, files)?, part, asset, index, slot, inner))
+}
+
+/// A part's shape, made, with what a part has and where it goes.
+pub fn placed(mut m: Mesh, part: &Part, asset: &str, index: u32, slot: u32, inner: u32) -> Mesh {
     let faces = m.faces();
     let rand = part_random(asset, index, 0) as f32;
     let (ou, ov) = if part.offset { (part_random(asset, index, 1) * 3., part_random(asset, index, 2) * 3.) } else { (0., 0.) };
@@ -488,7 +492,7 @@ pub fn part_mesh(part: &Part, asset: &str, index: u32, slot: u32, inner: u32, fi
     m.set_layer("mat", Domain::Face, Data::U32(Arc::new(m.f32s("inner").map_or_else(|| vec![slot; faces], |i| i.iter().map(|x| if *x > 0.5 { inner } else { slot }).collect()))));
     m.layers.retain(|l| l.name != "inner");
     m.transform(&part.xf);
-    Ok(m)
+    m
 }
 
 #[cfg(test)]

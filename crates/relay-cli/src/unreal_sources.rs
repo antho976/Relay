@@ -6,12 +6,18 @@
 //! git and stay in the checkout that made them, and importing the old ones of another checkout puts
 //! an old version back without a word. The time tells the two apart.
 //!
+//! One file makes many assets: a glb a mesh, its clips, textures and materials. Unreal reimports only the
+//! one the import is named after and leaves the rest, without a word: [`NAMED_AFTER`]. So each is asked for
+//! itself, and one whose own part of the file is the same in both versions ([`parts`]) is current.
+//!
 //! [`before`] and [`Before::after`] hold a script that imports to it: nothing is read that somebody still
-//! writes, and an import that went back, or read half a file, is said in its answer.
+//! writes, and an import that went back, read half a file, or left assets of the file as they were, is
+//! said in its answer.
 
 use anyhow::{bail, Result};
+use md5::Digest;
 use serde_json::{json, Map, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant, UNIX_EPOCH};
@@ -22,13 +28,23 @@ const TAG: &[u8] = b"\x10\0\0\0AssetImportData\0";
 /// The most of a header read when its length cannot be told.
 const HEADER: usize = 2 << 20;
 
+/// Why an import leaves assets of its file as they were (UE 5.8 and 5.9: `UInterchangeManager::ImportInternal`
+/// turns one whose name is an asset already there into a reimport of it, and `ShouldReimportFactoryNode`
+/// passes over everything else; and without that, the texture and material factories keep what is there).
+const NAMED_AFTER: &str = "Unreal turns an import over an asset of the file's name into a reimport of that asset alone: the file's other clips, textures and materials stay as they were, and new ones in it do not come";
+/// How to bring all of it. Not `reimport_asset` by hand: it finds a clip by its place in the file's list, so
+/// one more clip in front of it puts another's movement in.
+const REIMPORT: &str = "Bring the whole file with ue_model {art: its path, into: its folder}: every part in place, new clips too, and it checks them";
+/// The longest one look reads files for their parts; the next one goes on.
+const LEARN: Duration = Duration::from_secs(2);
+
 /// One file an asset was made from, as the asset says it. `at` is 0 where it says no time: a font face is
 /// imported with the engine's earliest one, and no MD5.
 #[derive(Clone, Debug, PartialEq)]
 struct Source { file: String, at: u64, md5: Option<String> }
 
 /// An asset whose source here is another than the one it was made from.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Differs { pub asset: String, pub file: PathBuf }
 
 #[derive(Default, Debug)]
@@ -37,6 +53,10 @@ pub struct Found {
     pub newer: Vec<Differs>,
     /// The source here is an older one: importing it would put it back.
     pub older: Vec<Differs>,
+    /// Files that some asset has the present version of: they were imported since.
+    brought: HashSet<PathBuf>,
+    /// Assets whose file changed and whose own part of it did not.
+    pub same: Vec<String>,
     pub compared: usize,
     /// Recorded sources that are not on this machine.
     pub absent: usize,
@@ -48,7 +68,15 @@ type Records = HashMap<String, Vec<Source>>;
 
 /// What is known of files that have not changed since the last look.
 #[derive(Default)]
-struct Known { assets: Map<String, Value>, digests: Map<String, Value>, changed: bool }
+struct Known {
+    assets: Map<String, Value>,
+    digests: Map<String, Value>,
+    /// What each version of a file held ([`parts`]), by its MD5: the older one is gone when it is asked for.
+    parts: Map<String, Value>,
+    changed: bool,
+    /// How long this look has read files for their parts.
+    learnt: Duration,
+}
 
 fn known_at(root: &Path) -> PathBuf { root.join("Saved/Relay/sources.json") }
 
@@ -56,31 +84,160 @@ impl Known {
     fn read(root: &Path) -> Known {
         let mut kept: Value = std::fs::read(known_at(root)).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or(Value::Null);
         let mut part = |name: &str| match kept[name].take() { Value::Object(part) => part, _ => Map::new() };
-        Known { assets: part("assets"), digests: part("digests"), changed: false }
+        Known { assets: part("assets"), digests: part("digests"), parts: part("parts"), changed: false, learnt: Duration::ZERO }
     }
 
     fn write(&self, root: &Path) {
         if !self.changed { return; }
         let (path, part) = (known_at(root), known_at(root).with_extension(format!("{}.part", std::process::id())));
         let _ = path.parent().map(std::fs::create_dir_all);
-        if std::fs::write(&part, json!({"assets": self.assets, "digests": self.digests}).to_string()).is_ok() { let _ = std::fs::rename(part, path); }
+        if std::fs::write(&part, json!({"assets": self.assets, "digests": self.digests, "parts": self.parts}).to_string()).is_ok() { let _ = std::fs::rename(part, path); }
     }
 
     fn digest(&mut self, file: &Path) -> Option<String> {
         let (key, stamp) = (file.to_string_lossy().into_owned(), stamp(&std::fs::metadata(file).ok()?));
         if let Some(had) = self.digests.get(&key).filter(|had| had["is"] == stamp).and_then(|had| had["md5"].as_str()) { return Some(had.to_string()); }
-        use md5::Digest;
         let (mut hash, mut from, mut part) = (md5::Md5::new(), std::fs::File::open(file).ok()?, vec![0; 1 << 20]);
         loop {
             let read = from.read(&mut part).ok()?;
             if read == 0 { break; }
             hash.update(&part[..read]);
         }
-        let md5: String = hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
+        let md5 = hex(hash);
         self.digests.insert(key, json!({"is": stamp, "md5": md5}));
         self.changed = true;
         Some(md5)
     }
+
+    /// Keeps what the version `md5` of `file` holds, which is the one there now.
+    fn learn(&mut self, file: &Path, md5: &str) {
+        if self.parts.contains_key(md5) || self.learnt >= LEARN || !file.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("glb")) { return; }
+        let started = Instant::now();
+        if let Ok(bytes) = std::fs::read(file) {
+            // Written over while it was looked at: it is another version than the one asked for.
+            if hex(md5::Md5::new_with_prefix(&bytes)) == md5 {
+                self.parts.insert(md5.into(), json!(parts(&bytes, &file.file_stem().unwrap_or_default().to_string_lossy()).unwrap_or_default()));
+                self.changed = true;
+            }
+        }
+        self.learnt += started.elapsed();
+    }
+
+    /// Whether the part of `file` that makes `asset` is what it was in the version `md5`.
+    fn same_part(&mut self, file: &Path, md5: &str, asset: &str) -> bool {
+        let called = asset.rsplit('/').next().unwrap_or_default();
+        // A clip `ue_model` brought is `A_Man_Take`, where the engine would say `SK_ManTake`.
+        let stem = file.file_stem().unwrap_or_default().to_string_lossy();
+        let clip = called.strip_prefix("A_").and_then(|rest| rest.strip_prefix(["SKM_", "SK_", "SM_"].iter().find_map(|kind| stem.strip_prefix(kind)).unwrap_or(&stem))?.strip_prefix('_'));
+        let names = std::iter::once(called.to_string()).chain(clip.into_iter().flat_map(|clip| [format!("{stem}{clip}"), format!("{stem}_Anim")]));
+        let Some(name) = self.parts.get(md5).and_then(|had| names.into_iter().find(|name| !had[name].is_null())) else { return false };
+        let Some(now) = self.digest(file) else { return false };
+        self.learn(file, &now);
+        self.parts.get(&now).is_some_and(|parts| parts[&name] == self.parts[md5][&name])
+    }
+
+    /// Forgets the versions that no asset was made from and no file has any more.
+    fn forget(&mut self, records: &Records) {
+        let used: HashSet<&str> = records.values().flatten().filter_map(|source| source.md5.as_deref()).chain(self.digests.values().filter_map(|kept| kept["md5"].as_str())).collect();
+        let had = self.parts.len();
+        self.parts.retain(|md5, _| used.contains(md5.as_str()));
+        self.changed |= self.parts.len() != had;
+    }
+}
+
+fn hex(hash: md5::Md5) -> String { hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect() }
+
+/// A name as the engine makes an asset's of it.
+pub(crate) fn asset_name(name: &str) -> String { name.chars().map(|c| if c.is_whitespace() || "\"',/.:|&!~@#(){}[]=;^%$`\\*?<>+".contains(c) { '_' } else { c }).collect() }
+
+/// What a glb holds that Unreal makes an asset of its own from, each by the name that asset gets and with a
+/// digest of all it is made from: a picture with what it is used as, a material, a clip with the bones it
+/// moves. A mesh is not among them: it is what the import is named after.
+pub(crate) fn parts(glb: &[u8], stem: &str) -> Option<HashMap<String, String>> {
+    let four = |at: usize| glb.get(at..at + 4).map(|four| u32::from_le_bytes(four.try_into().unwrap_or_default()) as usize);
+    if !glb.starts_with(b"glTF") { return None; }
+    let end = 20 + four(12)?;
+    let doc: Value = serde_json::from_slice(glb.get(20..end)?).ok()?;
+    let binary = glb.get(end + 8..).unwrap_or_default();
+    let at = |list: &str, index: &Value| &doc[list][index.as_u64().map_or(usize::MAX, |index| index as usize)];
+    let number = |of: &Value, key: &str| of[key].as_u64().unwrap_or(0) as usize;
+    // Only what lies in the file itself, in its one buffer.
+    let view = |index: &Value| {
+        let view = at("bufferViews", index);
+        if view.is_null() || number(view, "buffer") != 0 { return None; }
+        let from = number(view, "byteOffset");
+        binary.get(from..from.checked_add(number(view, "byteLength"))?)
+    };
+    let mut out: HashMap<String, String> = HashMap::new();
+    let mut keep = |name: &str, digest: String| {
+        let name = asset_name(name);
+        // Two of one name: which of them the asset is cannot be told, so it takes both.
+        out.entry(name).and_modify(|had| had.push_str(&digest)).or_insert(digest);
+    };
+    // A material names its pictures by their place in a list, which says nothing of another version.
+    let mut used: HashMap<String, Vec<String>> = HashMap::new();
+    fn plainly(value: &Value, key: &str, picture: &impl Fn(&Value) -> (String, Value), used: &mut HashMap<String, Vec<String>>) -> Value {
+        match value {
+            Value::Object(fields) => {
+                let mut out: Map<String, Value> = fields.iter().map(|(name, value)| (name.clone(), plainly(value, name, picture, used))).collect();
+                if let Some(index) = fields.get("index") {
+                    let (name, how) = picture(index);
+                    used.entry(name.clone()).or_default().push(key.to_string());
+                    out.insert("index".into(), json!([name, how]));
+                }
+                Value::Object(out)
+            }
+            Value::Array(list) => list.iter().map(|value| plainly(value, key, picture, used)).collect(),
+            other => other.clone(),
+        }
+    }
+    let picture = |index: &Value| {
+        let texture = at("textures", index);
+        let source = std::iter::once(&texture["source"]).chain(texture["extensions"].as_object().into_iter().flat_map(|all| all.values().map(|one| &one["source"]))).find(|source| !source.is_null()).unwrap_or(&Value::Null);
+        (at("images", source)["name"].as_str().unwrap_or_default().to_string(), at("samplers", &texture["sampler"]).clone())
+    };
+    for material in doc["materials"].as_array().into_iter().flatten() {
+        let said = plainly(material, "", &picture, &mut used).to_string();
+        if let Some(name) = material["name"].as_str() { keep(name, hex(md5::Md5::new_with_prefix(said))); }
+    }
+    for image in doc["images"].as_array().into_iter().flatten() {
+        let (Some(name), Some(bytes)) = (image["name"].as_str(), view(&image["bufferView"])) else { continue };
+        let mut uses = used.remove(name).unwrap_or_default();
+        uses.sort();
+        uses.dedup();
+        keep(name, hex(md5::Md5::new_with_prefix(bytes).chain_update(uses.join(" "))));
+    }
+    // The bones as they stand, by name: a clip is told against them.
+    let nodes: Vec<Value> = doc["nodes"].as_array().into_iter().flatten().map(|node| {
+        let children: Vec<&Value> = node["children"].as_array().into_iter().flatten().map(|child| &at("nodes", child)["name"]).collect();
+        json!([node["name"], children, node["translation"], node["rotation"], node["scale"], node["matrix"]])
+    }).collect();
+    let bones = json!(nodes).to_string();
+    let values = |hash: &mut md5::Md5, index: &Value| {
+        let of = at("accessors", index);
+        let size = match of["componentType"].as_u64()? { 5120 | 5121 => 1, 5122 | 5123 => 2, 5125 | 5126 => 4, _ => return None }
+            * match of["type"].as_str()? { "SCALAR" => 1, "VEC2" => 2, "VEC3" => 3, "VEC4" => 4, _ => return None };
+        if !of["sparse"].is_null() || !at("bufferViews", &of["bufferView"])["byteStride"].is_null() { return None; }
+        let from = number(of, "byteOffset");
+        hash.update(json!([of["componentType"], of["type"], of["normalized"], of["count"]]).to_string());
+        hash.update(view(&of["bufferView"])?.get(from..from.checked_add(number(of, "count").checked_mul(size)?)?)?);
+        Some(())
+    };
+    let clips: Vec<&Value> = doc["animations"].as_array().into_iter().flatten().collect();
+    for clip in &clips {
+        let mut hash = md5::Md5::new_with_prefix(&bones);
+        let whole = clip["channels"].as_array().into_iter().flatten().try_for_each(|channel| {
+            let (target, sampler) = (&channel["target"], &clip["samplers"][channel["sampler"].as_u64()? as usize]);
+            hash.update(json!([at("nodes", &target["node"])["name"], target["path"], sampler["interpolation"]]).to_string());
+            values(&mut hash, &sampler["input"])?;
+            values(&mut hash, &sampler["output"])
+        });
+        if whole.is_none() { continue; }
+        let (name, digest) = (clip["name"].as_str().unwrap_or_default(), hex(hash));
+        // The file's name and the clip's; one alone has no name of its own.
+        keep(&if clips.len() == 1 { format!("{stem}_Anim") } else { format!("{stem}{name}") }, digest);
+    }
+    Some(out)
 }
 
 fn seconds(meta: &std::fs::Metadata) -> u64 { meta.modified().ok().and_then(|at| at.duration_since(UNIX_EPOCH).ok()).map_or(0, |at| at.as_secs()) }
@@ -251,15 +408,22 @@ fn compare(root: &Path, engine: Option<&Path>, records: &Records, known: &mut Kn
             found.compared += 1;
             let Ok(at) = std::fs::metadata(&file).map(|meta| seconds(&meta)) else { continue };
             // A checkout gives every file a new time, so the content decides where it is known.
-            if at == source.at || source.md5.is_some() && known.digest(&file) == source.md5 { continue; }
+            if at == source.at || source.md5.is_some() && known.digest(&file) == source.md5 {
+                if let Some(md5) = &source.md5 { known.learn(&file, md5); }
+                found.brought.insert(file);
+                continue;
+            }
+            if source.md5.as_ref().is_some_and(|md5| known.same_part(&file, md5, asset)) { found.same.push(asset.clone()); continue; }
             if at > source.at { found.newer.push(Differs { asset: asset.clone(), file }) } else { found.older.push(Differs { asset: asset.clone(), file }) }
         }
     }
     for list in [&mut found.newer, &mut found.older] { list.sort_by(|a, b| a.asset.cmp(&b.asset)); }
+    known.forget(records);
     found
 }
 
-fn list(root: &Path, all: &[Differs]) -> String {
+fn list<'a>(root: &Path, all: impl IntoIterator<Item = &'a Differs>) -> String {
+    let all: Vec<&Differs> = all.into_iter().collect();
     let said: Vec<String> = all.iter().take(5).map(|one| format!("{} ({})", one.asset, one.file.strip_prefix(root).unwrap_or(&one.file).display())).collect();
     format!("{}{}", said.join(", "), if all.len() > 5 { format!(" and {} more", all.len() - 5) } else { String::new() })
 }
@@ -267,7 +431,11 @@ fn list(root: &Path, all: &[Differs]) -> String {
 impl Found {
     /// What a run of the game has to be told; nothing when every asset is current.
     pub fn note(&self, root: &Path) -> Option<String> {
-        (!self.newer.is_empty()).then(|| format!("changed after they were imported, so the game shows the old ones: {}", list(root, &self.newer)))
+        let (left, waiting): (Vec<_>, Vec<_>) = self.newer.iter().partition(|one| self.brought.contains(&one.file));
+        let mut said = Vec::new();
+        if !waiting.is_empty() { said.push(format!("changed after they were imported, so the game shows the old ones: {}", list(root, waiting))); }
+        if !left.is_empty() { said.push(format!("their file was imported again without them, so the game shows the old ones: {}. {NAMED_AFTER}. {REIMPORT}", list(root, left))); }
+        (!said.is_empty()).then(|| said.join("; "))
     }
 
     /// What somebody about to import has to be told.
@@ -344,9 +512,34 @@ fn settled(root: &Path, wait: Duration) -> Result<()> {
     }
 }
 
-/// Whether a script in the editor imports files.
-pub fn imports(code: &str) -> bool {
-    ["AssetImportTask", "import_asset", "reimport", "InterchangeManager"].iter().any(|word| code.contains(word))
+/// Whether a script in the editor imports files, itself or by a script of the project's it runs.
+pub fn imports(code: &str, root: &Path) -> bool {
+    let says = |code: &str| ["AssetImportTask", "import_asset", "reimport", "InterchangeManager"].iter().any(|word| code.contains(word));
+    says(code) || scripts(code, root).iter().any(|script| std::fs::read_to_string(script).is_ok_and(|code| says(&code)))
+}
+
+/// The scripts a script names: by a path, one with a `{name}` in it standing for every file it fits, or as
+/// a module of `Content/Python`.
+fn scripts(code: &str, root: &Path) -> Vec<PathBuf> {
+    static NAMED: std::sync::LazyLock<[regex::Regex; 2]> = std::sync::LazyLock::new(|| {
+        [r#"["']([^"'\n]*\.py)["']"#, r#"(?m)(?:^|;)\s*(?:import|from)\s+(\w+)|import_module\(["'](\w+)["']"#].map(|named| regex::Regex::new(named).unwrap())
+    });
+    let modules = root.join("Content/Python");
+    let mut out = Vec::new();
+    for named in NAMED[0].captures_iter(code) {
+        let named = Path::new(named.get(1).map_or("", |m| m.as_str()));
+        // `ROOT + "/Tools/x.py"` begins with a slash and is the project's all the same.
+        for path in [root.join(named), root.join(named.strip_prefix("/").unwrap_or(named)), modules.join(named)] {
+            let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            match (name.split_once('{'), name.rsplit_once('}'), path.parent()) {
+                (Some((start, _)), Some((_, end)), Some(folder)) => out.extend(std::fs::read_dir(folder).into_iter().flatten().flatten()
+                    .filter(|entry| { let name = entry.file_name().to_string_lossy().into_owned(); name.starts_with(start) && name.ends_with(end) }).map(|entry| entry.path())),
+                _ => out.push(path),
+            }
+        }
+    }
+    out.extend(NAMED[1].captures_iter(code).filter_map(|named| named.get(1).or(named.get(2))).map(|named| modules.join(format!("{}.py", named.as_str()))));
+    out
 }
 
 /// The assets as they were before a script that imports.
@@ -365,14 +558,18 @@ impl Before {
     pub fn after(&self, root: &Path, engine: Option<&Path>) -> Vec<String> {
         let mut known = Known::read(root);
         let now = records(root, &mut known);
+        let found = compare(root, engine, &now, &mut known);
         known.write(root);
         let mut said = Vec::new();
         let mut back = Vec::new();
+        // The files this import read whole, by the assets it made or renewed.
+        let mut read = HashSet::new();
         for (asset, sources) in &now {
             let had = self.records.get(asset);
             if had == Some(sources) { continue; }
             for (n, source) in sources.iter().enumerate() {
                 let file = place(root, engine, asset, &source.file);
+                read.extend(file.clone().filter(|file| found.brought.contains(file)));
                 if let Some(why) = file.as_deref().and_then(half) { said.push(format!("{asset} was imported from half a file: {why}")); }
                 if had.and_then(|had| had.get(n)).is_some_and(|had| had.at > source.at && had.md5 != source.md5) {
                     back.push(Differs { asset: asset.clone(), file: file.unwrap_or_else(|| source.file.clone().into()) });
@@ -381,7 +578,13 @@ impl Before {
         }
         back.sort_by(|a, b| a.asset.cmp(&b.asset));
         if !back.is_empty() { said.push(format!("made from an older file than before, so an old version is back: {}. git restores the asset; the newer source is in the checkout that made it", list(root, &back))); }
+        let left: Vec<&str> = found.newer.iter().filter(|one| read.contains(&one.file)).map(|one| one.asset.as_str()).collect();
         said.truncate(10);
+        if !left.is_empty() {
+            // Every one by name, as each is reimported by it.
+            let more = if left.len() > 40 { format!(" and {} more", left.len() - 40) } else { String::new() };
+            said.insert(0, format!("NOT renewed, though the file they come from was imported and has changed: {}{more}. {NAMED_AFTER}. {REIMPORT}", left[..left.len().min(40)].join(", ")));
+        }
         said
     }
 }
@@ -443,7 +646,7 @@ mod tests {
         out
     }
 
-    fn digest(text: &[u8]) -> String { use md5::Digest; md5::Md5::digest(text).iter().map(|byte| format!("{byte:02x}")).collect() }
+    fn digest(text: &[u8]) -> String { hex(md5::Md5::new_with_prefix(text)) }
 
     struct Game(tempfile::TempDir);
 
@@ -504,6 +707,107 @@ mod tests {
         assert!(said.contains("/Game/Art/a (Content/Art/a.png)") && said.contains("/Game/Art/b was imported from half a file"), "{said}");
     }
 
+    /// A glb of a body with two clips, a material and its picture, as relay-art writes one.
+    fn body(take: f32, out: f32, picture: &[u8], rough: f32) -> Vec<u8> {
+        let mut binary: Vec<u8> = [0.0_f32, 1.0, take, 0.0, 0.0, out, 0.0, 0.0].iter().flat_map(|value| value.to_le_bytes()).collect();
+        let picture_at = binary.len();
+        binary.extend(picture);
+        let clip = |name: &str, keys: usize| json!({"name": name, "channels": [{"sampler": 0, "target": {"node": 1, "path": "translation"}}], "samplers": [{"input": 0, "output": keys, "interpolation": "LINEAR"}]});
+        let doc = json!({
+            "nodes": [{"name": "root", "children": [1]}, {"name": "hand_r", "translation": [0, 0, 1]}],
+            "images": [{"name": "T_Man_BC", "mimeType": "image/png", "bufferView": 1}], "textures": [{"source": 0}],
+            "materials": [{"name": "M_Man", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "roughnessFactor": rough}}],
+            "animations": [clip("Take", 1), clip("Out", 2)],
+            "accessors": [
+                {"bufferView": 0, "componentType": 5126, "count": 2, "type": "SCALAR"},
+                {"bufferView": 0, "byteOffset": 8, "componentType": 5126, "count": 1, "type": "VEC3"},
+                {"bufferView": 0, "byteOffset": 20, "componentType": 5126, "count": 1, "type": "VEC3"}],
+            "bufferViews": [{"buffer": 0, "byteLength": picture_at}, {"buffer": 0, "byteOffset": picture_at, "byteLength": picture.len()}],
+        }).to_string();
+        let mut out = b"glTF\x02\0\0\0".to_vec();
+        out.extend((28 + doc.len() as u32 + binary.len() as u32).to_le_bytes());
+        for (kind, chunk) in [(b"JSON", doc.as_bytes()), (b"BIN\0", &binary)] { out.extend((chunk.len() as u32).to_le_bytes()); out.extend(kind); out.extend(chunk); }
+        out
+    }
+
+    /// What an import over an old `SK_Man` left in the owner's project: the mesh was new and the rest was not.
+    #[test]
+    fn a_character_imported_again_without_its_clips_is_told_and_what_did_not_change_is_not() {
+        let game = Game::new();
+        // The clip Out twice: as the engine names it, and as `ue_model` does.
+        const ALL: [&str; 6] = ["SK_Man", "SK_ManTake", "SK_ManOut", "A_Man_Out", "T_Man_BC", "M_Man"];
+        let import = |file: &[u8], at: u64, names: &[&str]| for name in names { game.put(&format!("Content/Man/{name}.uasset"), &asset(&[("../../Saved/Art/SK_Man.glb", at as i64, &digest(file))], false), at); };
+        let draw = |file: &[u8], at: u64| game.put("Saved/Art/SK_Man.glb", file, at);
+        let old = |found: &Found| names(&found.newer).iter().map(|name| name.rsplit('/').next().unwrap().to_string()).collect::<Vec<_>>();
+        let first = body(1.0, 2.0, b"picture", 0.5);
+        draw(&first, 100);
+        let before_any = before(game.root()).unwrap();
+        import(&first, 100, &ALL);
+        assert!(before_any.after(game.root(), None).is_empty(), "all of it came");
+
+        // One clip was drawn anew; the import brings the mesh alone.
+        let second = body(1.5, 2.0, b"picture", 0.5);
+        draw(&second, 200);
+        assert_eq!(old(&check(game.root(), None)), ["SK_Man", "SK_ManTake"], "the picture, the material and the other clip are as they were");
+        let again = before(game.root()).unwrap();
+        import(&second, 200, &["SK_Man"]);
+        let said = again.after(game.root(), None);
+        assert!(said.len() == 1 && said[0].starts_with("NOT renewed") && said[0].contains(": /Game/Man/SK_ManTake. Unreal") && said[0].contains("ue_model {art"), "{said:?}");
+        let found = check(game.root(), None);
+        assert_eq!(old(&found), ["SK_ManTake"]);
+        assert!(found.note(game.root()).unwrap().starts_with("their file was imported again without them"), "{:?}", found.note(game.root()));
+        // Reimported by itself, it is listed no more; nor is anything else.
+        import(&second, 200, &["SK_ManTake"]);
+        let found = check(game.root(), None);
+        assert_eq!((found.note(game.root()), found.same.len()), (None, 4));
+
+        // The picture and the material change: they are old, by the version they were made from long ago.
+        let third = body(1.5, 2.0, b"another picture", 0.9);
+        draw(&third, 300);
+        assert_eq!(old(&check(game.root(), None)), ["M_Man", "SK_Man", "T_Man_BC"]);
+        // Nothing is kept of a version no asset was made from.
+        let kept: Value = serde_json::from_slice(&std::fs::read(known_at(game.root())).unwrap()).unwrap();
+        assert_eq!(kept["parts"].as_object().unwrap().len(), 3);
+        import(&third, 300, &ALL);
+        assert!(check(game.root(), None).note(game.root()).is_none());
+        let kept: Value = serde_json::from_slice(&std::fs::read(known_at(game.root())).unwrap()).unwrap();
+        assert_eq!(kept["parts"].as_object().unwrap().len(), 1);
+    }
+
+    /// A version Relay never saw is not guessed about, and a file that is no whole glb holds no parts.
+    #[test]
+    fn a_part_nobody_can_compare_counts_as_changed() {
+        let game = Game::new();
+        game.put("Saved/Art/SK_Man.glb", &body(1.0, 2.0, b"picture", 0.5), 200);
+        game.put("Content/Man/T_Man_BC.uasset", &asset(&[("../../Saved/Art/SK_Man.glb", 100, &digest(b"unseen"))], false), 1);
+        assert_eq!(names(&check(game.root(), None).newer), ["/Game/Man/T_Man_BC"]);
+        let whole = body(1.0, 2.0, b"picture", 0.5);
+        let held = parts(&whole, "SK_Man").unwrap();
+        let mut found: Vec<&str> = held.keys().map(String::as_str).collect();
+        found.sort();
+        assert_eq!(found, ["M_Man", "SK_ManOut", "SK_ManTake", "T_Man_BC"]);
+        for end in 0..whole.len() { let _ = parts(&whole[..end], "SK_Man"); }
+        assert!(parts(b"glTF", "x").is_none() && parts(b"", "x").is_none());
+    }
+
+    #[test]
+    fn a_script_that_imports_by_another_of_the_projects_is_one_that_imports() {
+        let game = Game::new();
+        let does = |code: &str| imports(code, game.root());
+        assert!(does("t = unreal.AssetImportTask()") && !does("print(1)"));
+        game.put("Tools/import_man.py", b"t = unreal.AssetImportTask()", 1);
+        game.put("Tools/build_map.py", b"print('map')", 1);
+        game.put("Content/Python/bring.py", b"tools.import_asset_tasks([t])", 1);
+        let root = game.root().display().to_string();
+        for code in [
+            format!("exec(compile(open(\"{root}/Tools/import_man.py\").read(), \"import_man.py\", \"exec\"))"),
+            format!("for f in (\"import_man\", \"build_map\"):\n    exec(open(f\"{root}/Tools/{{f}}.py\").read())"),
+            "exec(open(unreal.Paths.project_dir() + '/Tools/import_man.py').read())".into(), "exec(open('Tools/import_man.py').read())".into(),
+            "import bring\nbring.all()".into(), "x = 1; from bring import all".into(), "importlib.import_module('bring')".into(),
+        ] { assert!(does(&code), "{code}"); }
+        for code in [format!("exec(open('{root}/Tools/build_map.py').read())"), "import unreal, sys\nprint('gone.py')".into(), "open('Tools/none_{x}.py')".into()] { assert!(!does(&code), "{code}"); }
+    }
+
     #[test]
     fn a_file_that_ends_too_soon_is_known() {
         let dir = tempfile::tempdir().unwrap();
@@ -528,7 +832,6 @@ mod tests {
         drop(open);
         let _reader = std::fs::File::open(&path).unwrap();
         settled(game.root(), Duration::ZERO).unwrap();
-        assert!(imports("t = unreal.AssetImportTask()") && !imports("print(1)"));
     }
 
     /// `RELAY_UE_ASSETS=2828 cargo test -p relay-cli --release unreal_sources -- --ignored --nocapture`

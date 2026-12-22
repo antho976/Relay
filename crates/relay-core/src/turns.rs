@@ -395,8 +395,8 @@ impl Turns {
 
     /// Ask for a turn. Refused when it could never fit; otherwise it waits until [`Turns::look`]
     /// grants it, which the caller does at once. Asking again from the same process is the same
-    /// turn, so a caller that lost its connection may ask again.
-    pub fn ask(&self, session: Option<(Id, String)>, ask: Ask, room: &Room) -> Result<Id, BusError> {
+    /// turn, so a caller that lost its connection may ask again; `true` says it is a new one.
+    pub fn ask(&self, session: Option<(Id, String)>, ask: Ask, room: &Room) -> Result<(Id, bool), BusError> {
         let most = room.memory_total * (1.0 - KEEP);
         if ask.memory > most {
             return Err(BusError::invalid("machine.too_big", format!("{} of memory can never be free here: the machine has {}", gb(ask.memory), gb(room.memory_total)))
@@ -408,7 +408,7 @@ impl Turns {
         let mut state = self.lock();
         let started = ask.pid.and_then(started);
         if let Some(turn) = state.turns.iter().find(|turn| ask.pid.is_some() && turn.ask.pid == ask.pid && turn.pid_started == started) {
-            return Ok(turn.id);
+            return Ok((turn.id, false));
         }
         state.last += 1;
         let id = state.last;
@@ -416,7 +416,7 @@ impl Turns {
             id, session, ask, pid_started: started, asked: Instant::now(), asked_at: crate::time::now(),
             granted: None, baseline: (0.0, 0.0), uses: (0.0, 0.0), why: STARTING.into(), marks: None, card_full: false, handed: None, told: None,
         });
-        Ok(id)
+        Ok((id, true))
     }
 
     /// Let a turn that runs belong to the process it was asked for, started since.
@@ -1039,9 +1039,10 @@ mod tests {
         assert_eq!(turns.ask(None, ask(1.0, 13.0), &ROOM).unwrap_err().code, "machine.too_big");
         let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
         let first = Ask { pid: Some(child.id()), ..ask(10.0, 4.0) };
-        let a = turns.ask(Some((1, "a".into())), first.clone(), &ROOM).unwrap();
-        assert_eq!(turns.ask(Some((1, "a".into())), first, &ROOM).unwrap(), a, "asking again is the same turn");
-        let b = turns.ask(Some((2, "b".into())), ask(10.0, 4.0), &ROOM).unwrap();
+        let (a, new) = turns.ask(Some((1, "a".into())), first.clone(), &ROOM).unwrap();
+        assert!(new);
+        assert_eq!(turns.ask(Some((1, "a".into())), first, &ROOM).unwrap(), (a, false), "asking again is the same turn");
+        let (b, _) = turns.ask(Some((2, "b".into())), ask(10.0, 4.0), &ROOM).unwrap();
 
         turns.play(true);
         let (started, _, held, _) = turns.look(Some(&ROOM), &[], &nothing);

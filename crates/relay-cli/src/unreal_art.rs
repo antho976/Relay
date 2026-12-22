@@ -1,0 +1,461 @@
+//! `ue_model` with `art`: an Art recipe, or .glb files and pictures already written, brought into the
+//! game in one call, and again after each change without anything in a level losing hold of them.
+//!
+//! Unreal's own way back in is not safe for a file that holds more than a mesh ([`crate::unreal_sources`]
+//! tells of the clips it leaves behind), and it knows a clip by its place in the file's list: with one
+//! more clip before it, `reimport_asset` puts the wrong one in (`InterchangeGltfAnimation.cpp`, the uid of
+//! a track; `ShouldReimportFactoryNode`). So `unreal_py/import_art.py` says itself which part of the file
+//! goes into which asset, and this file says what is in it: names, bones, where they are at three moments
+//! of each clip, what each picture is used as, and a digest of each part, so that what did not change is
+//! left alone.
+
+use super::*;
+use md5::Digest;
+use std::collections::{BTreeMap, HashSet};
+
+const PY_IMPORT_ART: &str = include_str!("unreal_py/import_art.py");
+/// The most bones of a clip whose place is held against the file, spread over the skeleton.
+const LOOKED_AT: usize = 64;
+/// Bringing a big character compiles its mesh, its clips and its textures.
+const LONGEST: Duration = Duration::from_secs(3600);
+
+type M4 = [[f64; 4]; 4];
+/// A node's own place: moved, turned, sized, or all of it as one matrix.
+type Own = ([f64; 3], [f64; 4], [f64; 3], Option<M4>);
+const ONE: M4 = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]];
+
+/// `a` after `b`, as columns stand in a glTF matrix turned to rows.
+fn times(a: &M4, b: &M4) -> M4 {
+    std::array::from_fn(|r| std::array::from_fn(|c| (0..4).map(|k| a[r][k] * b[k][c]).sum()))
+}
+
+fn placed(t: [f64; 3], q: [f64; 4], s: [f64; 3]) -> M4 {
+    let [x, y, z, w] = q;
+    let turn = [
+        [1. - 2. * (y * y + z * z), 2. * (x * y - z * w), 2. * (x * z + y * w)],
+        [2. * (x * y + z * w), 1. - 2. * (x * x + z * z), 2. * (y * z - x * w)],
+        [2. * (x * z - y * w), 2. * (y * z + x * w), 1. - 2. * (x * x + y * y)],
+    ];
+    std::array::from_fn(|r| if r == 3 { ONE[3] } else { std::array::from_fn(|c| if c == 3 { t[r] } else { turn[r][c] * s[c] }) })
+}
+
+/// A place in the file, in Unreal's centimetres: metres with Y up and right-handed there, Z up and
+/// left-handed here (`InterchangeGltfTranslator.cpp`, `glTFToUE5Matrix`).
+fn cm(p: [f64; 3]) -> [f64; 3] { [p[0] * 100., p[2] * 100., p[1] * 100.] }
+
+fn round(value: f64) -> f64 { (value * 100.).round() / 100. }
+
+/// A name as the engine makes an asset's of it.
+fn sane(name: &str) -> String { crate::unreal_sources::asset_name(name) }
+
+/// `SK_Man` without what stands for its kind.
+fn plain(name: &str) -> &str { ["SKM_", "SK_", "SM_", "M_", "T_"].iter().find_map(|kind| name.strip_prefix(kind)).unwrap_or(name) }
+
+/// A .glb: what it says and the bytes it says it of.
+struct Glb { doc: Value, bytes: Vec<u8> }
+
+impl Glb {
+    fn read(bytes: &[u8]) -> Option<Glb> {
+        if !bytes.starts_with(b"glTF") { return None; }
+        let end = 20 + u32::from_le_bytes(bytes.get(12..16)?.try_into().ok()?) as usize;
+        Some(Glb { doc: serde_json::from_slice(bytes.get(20..end)?).ok()?, bytes: bytes.get(end + 8..).unwrap_or_default().to_vec() })
+    }
+
+    fn list(&self, name: &str) -> &[Value] { self.doc[name].as_array().map_or(&[], Vec::as_slice) }
+
+    fn at<'a>(&'a self, list: &str, index: &Value) -> &'a Value { index.as_u64().and_then(|at| self.list(list).get(at as usize)).unwrap_or(&Value::Null) }
+
+    /// An accessor's rows, whole numbers as the parts of one they stand for.
+    fn rows(&self, index: &Value) -> Option<Vec<Vec<f64>>> {
+        let of = self.at("accessors", index);
+        let view = self.at("bufferViews", &of["bufferView"]);
+        let number = |value: &Value| value.as_u64().unwrap_or(0) as usize;
+        let kind = of["componentType"].as_u64()?;
+        let size = match kind { 5120 | 5121 => 1, 5122 | 5123 => 2, 5125 | 5126 => 4, _ => return None };
+        let wide = match of["type"].as_str()? { "SCALAR" => 1, "VEC2" => 2, "VEC3" => 3, "VEC4" => 4, "MAT4" => 16, _ => return None };
+        if view.is_null() || number(&view["buffer"]) != 0 || !of["sparse"].is_null() { return None; }
+        let step = view["byteStride"].as_u64().map_or(size * wide, |step| step as usize);
+        let from = number(&view["byteOffset"]) + number(&of["byteOffset"]);
+        (0..number(&of["count"])).map(|row| (0..wide).map(|column| {
+            let at = from + row * step + column * size;
+            let four = self.bytes.get(at..at + size)?;
+            Some(match kind {
+                5120 => (four[0] as i8 as f64 / 127.).max(-1.),
+                5121 => four[0] as f64 / 255.,
+                5122 => (i16::from_le_bytes(four.try_into().ok()?) as f64 / 32767.).max(-1.),
+                5123 => u16::from_le_bytes(four.try_into().ok()?) as f64 / 65535.,
+                5125 => u32::from_le_bytes(four.try_into().ok()?) as f64,
+                _ => f32::from_le_bytes(four.try_into().ok()?) as f64,
+            })
+        }).collect()).collect()
+    }
+
+    /// Every node's own place, as the file has it at rest.
+    fn rest(&self) -> Vec<Own> {
+        fn read<const N: usize>(value: &Value, or: [f64; N]) -> [f64; N] { std::array::from_fn(|n| value[n].as_f64().unwrap_or(or[n])) }
+        self.list("nodes").iter().map(|node| {
+            let whole = node["matrix"].as_array().map(|m| std::array::from_fn(|r| std::array::from_fn(|c| m.get(c * 4 + r).and_then(Value::as_f64).unwrap_or(0.))));
+            (read(&node["translation"], [0.; 3]), read(&node["rotation"], [0., 0., 0., 1.]), read(&node["scale"], [1.; 3]), whole)
+        }).collect()
+    }
+
+    fn parents(&self) -> Vec<Option<usize>> {
+        let mut out = vec![None; self.list("nodes").len()];
+        for (at, node) in self.list("nodes").iter().enumerate() {
+            for child in node["children"].as_array().into_iter().flatten().filter_map(Value::as_u64) { if let Some(of) = out.get_mut(child as usize) { *of = Some(at); } }
+        }
+        out
+    }
+
+    /// Where every node stands in the scene.
+    fn stand(&self, local: &[Own]) -> Vec<M4> {
+        let parents = self.parents();
+        let own: Vec<M4> = local.iter().map(|(t, q, s, whole)| whole.unwrap_or_else(|| placed(*t, *q, *s))).collect();
+        (0..own.len()).map(|at| {
+            let (mut out, mut up, mut deep) = (own[at], parents[at], 0);
+            while let Some(parent) = up.filter(|_| deep < own.len()) { out = times(&own[parent], &out); up = parents[parent]; deep += 1; }
+            out
+        }).collect()
+    }
+
+    /// Where every node stands `at` seconds into a clip.
+    fn posed(&self, clip: &Value, at: f64) -> Option<Vec<M4>> {
+        let mut local = self.rest();
+        for channel in clip["channels"].as_array()? {
+            let sampler = &clip["samplers"][channel["sampler"].as_u64()? as usize];
+            let Some(node) = channel["target"]["node"].as_u64().and_then(|node| local.get_mut(node as usize)) else { continue };
+            let path = channel["target"]["path"].as_str()?;
+            if path == "weights" { continue; }
+            let (keys, values) = (self.rows(&sampler["input"])?, self.rows(&sampler["output"])?);
+            let how = sampler["interpolation"].as_str().unwrap_or("LINEAR");
+            // A spline keeps three values a key: the slope into it, itself, and the slope out.
+            let value = |key: usize| if how == "CUBICSPLINE" { values.get(key * 3 + 1) } else { values.get(key) };
+            let next = keys.iter().position(|key| key[0] >= at).unwrap_or(keys.len().checked_sub(1)?);
+            let (before, after) = (value(next.saturating_sub(1))?, value(next)?);
+            let (from, to) = (keys[next.saturating_sub(1)][0], keys[next][0]);
+            let part = if to > from { ((at - from) / (to - from)).clamp(0., 1.) } else { 1. };
+            let part = if how == "STEP" && part < 1. { 0. } else { part };
+            let mut now: Vec<f64> = before.iter().zip(after).map(|(a, b)| a + (b - a) * part).collect();
+            if path == "rotation" {
+                // The short way round; between keys this close, straight and along the arc are the same to a tenth of a degree.
+                let turned = before.iter().zip(after).map(|(a, b)| a * b).sum::<f64>() < 0.;
+                now = before.iter().zip(after).map(|(a, b)| a * (1. - part) + if turned { -b } else { *b } * part).collect();
+                let long = now.iter().map(|x| x * x).sum::<f64>().sqrt().max(1e-12);
+                now.iter_mut().for_each(|x| *x /= long);
+            }
+            match path {
+                "translation" => node.0 = now.try_into().ok()?,
+                "rotation" => node.1 = now.try_into().ok()?,
+                "scale" => node.2 = now.try_into().ok()?,
+                _ => {}
+            }
+        }
+        Some(self.stand(&local))
+    }
+
+    /// Whether a node is collision and not seen, by the names the engine goes by.
+    fn hull(&self, node: &Value) -> bool {
+        ["UCX_", "UBX_", "USP_", "UCP_"].iter().any(|kind| [&node["name"], &self.at("meshes", &node["mesh"])["name"]].into_iter().any(|name| name.as_str().is_some_and(|name| name.starts_with(kind))))
+    }
+
+    /// The shapes of the face a clip moves: each with the second it is most in, and how much.
+    fn faces(&self, clip: &Value, named: &[String]) -> Vec<Value> {
+        let mut out = Vec::new();
+        for channel in clip["channels"].as_array().into_iter().flatten().filter(|channel| channel["target"]["path"] == "weights") {
+            let sampler = &clip["samplers"][channel["sampler"].as_u64().unwrap_or(u64::MAX) as usize];
+            let (Some(keys), Some(values)) = (self.rows(&sampler["input"]), self.rows(&sampler["output"])) else { continue };
+            let spline = sampler["interpolation"] == "CUBICSPLINE";
+            for (n, name) in named.iter().enumerate() {
+                let at = |key: usize| values.get(if spline { (key * 3 + 1) * named.len() + n } else { key * named.len() + n }).map_or(0., |value| value[0]);
+                let Some(most) = (0..keys.len()).max_by(|a, b| at(*a).total_cmp(&at(*b))).filter(|key| at(*key) > 0.05) else { continue };
+                out.push(json!([name, keys[most][0], round(at(most))]));
+            }
+        }
+        out
+    }
+
+    /// The name the engine gives the picture a material uses.
+    fn picture(&self, used: &Value) -> Option<String> {
+        let texture = self.at("textures", &used["index"]);
+        let source = std::iter::once(&texture["source"]).chain(texture["extensions"].as_object().into_iter().flat_map(|all| all.values().map(|one| &one["source"]))).find(|source| !source.is_null())?;
+        let image = self.at("images", source);
+        [&texture["name"], &image["name"]].into_iter().find_map(|name| name.as_str().filter(|name| !name.is_empty())).map(sane)
+    }
+
+    /// Everything the shape of the mesh is made of, wherever it lies in the file.
+    fn shape(&self) -> String {
+        let mut hash = md5::Md5::default();
+        let mut said = Vec::new();
+        for mesh in self.list("meshes") {
+            for part in mesh["primitives"].as_array().into_iter().flatten() {
+                let mut fields: Vec<(String, &Value)> = part["attributes"].as_object().into_iter().flatten().map(|(name, at)| (name.clone(), at)).collect();
+                for (n, target) in part["targets"].as_array().into_iter().flatten().enumerate() { fields.extend(target.as_object().into_iter().flatten().map(|(name, at)| (format!("{n} {name}"), at))); }
+                fields.push(("corners".into(), &part["indices"]));
+                fields.sort_by(|a, b| a.0.cmp(&b.0));
+                for (name, at) in fields {
+                    said.push(json!([mesh["name"], name, self.at("materials", &part["material"])["name"]]));
+                    for row in self.rows(at).unwrap_or_default() { for value in row { hash.update((value as f32).to_le_bytes()); } }
+                }
+            }
+            said.push(mesh["extras"].clone());
+        }
+        for skin in self.list("skins") {
+            said.push(skin["joints"].as_array().into_iter().flatten().map(|joint| self.at("nodes", joint)["name"].clone()).collect());
+            for row in self.rows(&skin["inverseBindMatrices"]).unwrap_or_default() { for value in row { hash.update((value as f32).to_le_bytes()); } }
+        }
+        let nodes = self.list("nodes");
+        said.extend(nodes.iter().map(|node| json!([node["name"], node["translation"], node["rotation"], node["scale"], node["matrix"]])));
+        hash.update(Value::Array(said).to_string());
+        hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
+    }
+}
+
+/// What a picture is, by how its name ends: `T_Oak_N.png`.
+fn role(name: &str) -> Option<&'static str> {
+    let end = name.rsplit('_').next().filter(|end| end.len() < name.len())?.to_ascii_lowercase();
+    Some(match end.as_str() {
+        "bc" | "d" | "c" | "basecolor" | "albedo" | "diffuse" | "color" | "colour" => "color",
+        "e" | "emissive" => "glow",
+        "n" | "normal" | "nrm" | "nor" => "normal",
+        "orm" | "arm" => "orm",
+        "r" | "m" | "ao" | "h" | "rough" | "roughness" | "metal" | "metallic" | "height" | "mask" | "masks" | "rma" | "mra" => "linear",
+        _ => return None,
+    })
+}
+
+/// What a .glb holds, as `import_art.py` has to find it in the game afterwards.
+fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
+    if let Some(why) = crate::unreal_sources::half(file) { bail!("{why}. Nothing was imported"); }
+    let bytes = std::fs::read(file).with_context(|| format!("reading {}", file.display()))?;
+    let glb = Glb::read(&bytes).ok_or_else(|| anyhow!("{} is no .glb that can be read", file.display()))?;
+    let stem = file.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let name = sane(&stem);
+    let hex = |hash: md5::Md5| hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+    let parts = crate::unreal_sources::parts(&bytes, &stem).unwrap_or_default();
+
+    let nodes = glb.list("nodes");
+    let stand = glb.stand(&glb.rest());
+    let skinned = nodes.iter().any(|node| !node["skin"].is_null() && !node["mesh"].is_null());
+    let (mut low, mut high, mut triangles, mut slots, mut meshes, mut hulls, mut morphs) = ([f64::MAX; 3], [f64::MIN; 3], 0, Vec::<String>::new(), Vec::new(), 0, Vec::<String>::new());
+    for (at, node) in nodes.iter().enumerate().filter(|(_, node)| !node["mesh"].is_null()) {
+        if glb.hull(node) { hulls += 1; continue; }
+        let mesh = glb.at("meshes", &node["mesh"]);
+        meshes.push(sane(mesh["name"].as_str().unwrap_or_default()));
+        for part in mesh["primitives"].as_array().into_iter().flatten() {
+            let corners = glb.rows(&part["attributes"]["POSITION"]).ok_or_else(|| anyhow!("{}: its corners cannot be read (compressed, or in a file beside it); write it as a plain .glb", file.display()))?;
+            for p in &corners {
+                let p: [f64; 3] = std::array::from_fn(|n| if node["skin"].is_null() { (0..3).map(|k| stand[at][n][k] * p[k]).sum::<f64>() + stand[at][n][3] } else { p[n] });
+                let p = cm(p);
+                for n in 0..3 { low[n] = low[n].min(p[n]); high[n] = high[n].max(p[n]); }
+            }
+            triangles += glb.at("accessors", &part["indices"])["count"].as_u64().unwrap_or(corners.len() as u64) / 3;
+            if let Some(slot) = glb.at("materials", &part["material"])["name"].as_str().map(sane).filter(|slot| !slots.contains(slot)) { slots.push(slot); }
+        }
+        for face in mesh["extras"]["targetNames"].as_array().into_iter().flatten().filter_map(Value::as_str) { if !morphs.iter().any(|had| had == face) { morphs.push(face.into()); } }
+    }
+
+    anyhow::ensure!(!meshes.is_empty(), "{} holds no mesh; clips come with the body they are of", file.display());
+    // What hangs on one skeleton the engine makes one body of.
+    anyhow::ensure!(meshes.len() == 1 || skinned, "{} holds {} meshes ({}): give each a file of its own", file.display(), meshes.len(), meshes.join(", "));
+
+    let parents = glb.parents();
+    let mut joints: Vec<usize> = glb.list("skins").iter().flat_map(|skin| skin["joints"].as_array().into_iter().flatten().filter_map(Value::as_u64)).map(|joint| joint as usize).filter(|joint| *joint < nodes.len()).collect();
+    let mut seen = HashSet::new();
+    joints.retain(|joint| seen.insert(*joint));
+    // The engine writes a bone's spaces its own way (`InterchangeHelper.cpp`, SanitizeName).
+    let called = |at: usize| sane(&nodes[at]["name"].as_str().unwrap_or_default().replace(' ', "-"));
+    let bones: Vec<Value> = joints.iter().map(|joint| json!([called(*joint), parents[*joint].filter(|up| seen.contains(up)).map(called)])).collect();
+    let every = joints.len().div_ceil(LOOKED_AT).max(1);
+    let looked: Vec<usize> = joints.iter().copied().step_by(every).collect();
+    let all = glb.list("animations");
+    let mut clips = Vec::new();
+    for clip in all.iter().filter(|_| !joints.is_empty()) {
+        let said = clip["name"].as_str().unwrap_or_default();
+        let times: Vec<Vec<f64>> = clip["samplers"].as_array().into_iter().flatten().filter_map(|sampler| glb.rows(&sampler["input"])).map(|keys| keys.into_iter().map(|key| key[0]).collect()).collect();
+        let end = times.iter().flatten().copied().fold(0., f64::max);
+        // On a key: between two the engine and the file may round another way.
+        let middle = times.iter().max_by_key(|keys| keys.len()).into_iter().flatten().copied().min_by(|a, b| (a - end / 2.).abs().total_cmp(&(b - end / 2.).abs())).unwrap_or(0.);
+        let poses: Vec<Value> = [0., middle, end].iter().filter_map(|at| {
+            let posed = glb.posed(clip, *at)?;
+            Some(json!({"t": at, "at": looked.iter().map(|joint| cm([posed[*joint][0][3], posed[*joint][1][3], posed[*joint][2][3]]).map(round)).collect::<Vec<_>>()}))
+        }).collect();
+        let part = parts.get(&sane(&if all.len() == 1 { format!("{stem}_Anim") } else { format!("{stem}{said}") }));
+        clips.push(json!({"name": sane(said), "asset": clip_asset(&name, said), "engine": sane(&format!("{stem}{said}")), "seconds": end, "poses": poses, "faces": glb.faces(clip, &morphs), "part": part}));
+    }
+
+    let mut used: BTreeMap<String, &str> = BTreeMap::new();
+    let mut materials = Vec::new();
+    for material in glb.list("materials") {
+        let (surface, more) = (&material["pbrMetallicRoughness"], &material["extensions"]);
+        let color = glb.picture(&surface["baseColorTexture"]);
+        let (normal, orm, ao, glow) = (glb.picture(&material["normalTexture"]), glb.picture(&surface["metallicRoughnessTexture"]), glb.picture(&material["occlusionTexture"]), glb.picture(&material["emissiveTexture"]));
+        for (picture, as_what) in [(&normal, "normal"), (&orm, "orm"), (&ao, "linear"), (&color, "color"), (&glow, "glow")] { if let Some(picture) = picture { used.entry(picture.clone()).or_insert(as_what); } }
+        let number = |value: &Value, or: f64| (value.as_f64().unwrap_or(or) * 1e4).round() / 1e4;
+        let glows: Vec<f64> = (0..3).map(|n| number(&material["emissiveFactor"][n], 0.) * number(&more["KHR_materials_emissive_strength"]["emissiveStrength"], 1.)).collect();
+        materials.push(json!({
+            "name": sane(material["name"].as_str().unwrap_or_default()),
+            // One with a name alone says nothing of how it looks: the project's own is meant.
+            "bare": !(surface.is_object() && surface.as_object().is_some_and(|has| !has.is_empty()) || normal.is_some() || glow.is_some() || glows.iter().any(|g| *g > 0.)),
+            "color": (0..4).map(|n| number(&surface["baseColorFactor"][n], 1.)).collect::<Vec<_>>(),
+            "rough": number(&surface["roughnessFactor"], 1.), "metal": number(&surface["metallicFactor"], 1.), "glows": glows,
+            // The dark of the corners counts only where it is in the same picture.
+            "pictures": {"color": color, "normal": normal, "orm": orm, "glow": glow}, "dark": ao.is_some() && ao == orm,
+            "two_sided": material["doubleSided"] == true, "alpha": material["alphaMode"].as_str().unwrap_or("OPAQUE"), "cutoff": number(&material["alphaCutoff"], 0.5),
+        }));
+    }
+    let pictures: Vec<Value> = used.iter().map(|(picture, as_what)| json!({"name": picture, "role": as_what, "part": parts.get(picture)})).collect();
+
+    let mut shape = md5::Md5::new_with_prefix(glb.shape());
+    for lod in lods {
+        if let Some(why) = crate::unreal_sources::half(lod) { bail!("{why}. Nothing was imported"); }
+        let bytes = std::fs::read(lod)?;
+        // The engine takes collision out of the first version alone, and draws it in the others.
+        let sparser = Glb::read(&bytes).ok_or_else(|| anyhow!("{} is no .glb that can be read", lod.display()))?;
+        anyhow::ensure!(!sparser.list("nodes").iter().any(|node| sparser.hull(node)), "{} holds collision pieces (UCX_), and a sparser version may not: they would be drawn. Write it without them; {stem}.glb has them", lod.display());
+        shape.update(bytes);
+    }
+    let sockets: Vec<String> = nodes.iter().filter_map(|node| node["name"].as_str()?.strip_prefix("SOCKET_").map(sane)).collect();
+    Ok(json!({
+        "file": file, "name": name, "stem": stem, "md5": hex(md5::Md5::new_with_prefix(&bytes)), "kind": if skinned { "skeletal" } else { "static" },
+        "size_cm": (0..3).map(|n| round(high[n] - low[n])).collect::<Vec<_>>(), "low_cm": low.map(round),
+        "triangles": triangles, "slots": slots, "hulls": hulls, "morphs": morphs, "sockets": sockets, "part": hex(shape),
+        "bones": bones, "looked": looked.iter().map(|joint| called(*joint)).collect::<Vec<_>>(), "clips": clips,
+        "pictures": pictures, "materials": materials, "lods": lods,
+    }))
+}
+
+/// What a clip is called in the game: `A_Man_Take`. The engine's `SK_ManTake` says neither where the
+/// body's name ends nor that it is a clip, and one that is alone becomes `SK_Man_Anim`, another asset
+/// than it is once the file has two.
+fn clip_asset(body: &str, clip: &str) -> String { sane(&format!("A_{}_{clip}", plain(body))) }
+
+/// Files and folders as models with their sparser versions, and pictures.
+type Sorted = (Vec<(PathBuf, Vec<PathBuf>)>, Vec<PathBuf>);
+
+fn sort(files: &[PathBuf]) -> Result<Sorted> {
+    static SPARSER: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^(.+)_LOD([1-7])$").unwrap());
+    let (mut models, mut pictures) = (BTreeMap::<PathBuf, Vec<PathBuf>>::new(), Vec::new());
+    let mut sparser = BTreeMap::new();
+    for file in files {
+        let kind = file.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+        let stem = file.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        match kind.as_str() {
+            "glb" => match SPARSER.captures(&stem) {
+                Some(of) if files.contains(&file.with_file_name(format!("{}.glb", &of[1]))) => { sparser.insert(file.clone(), file.with_file_name(format!("{}.glb", &of[1]))); }
+                _ => { models.insert(file.clone(), Vec::new()); }
+            },
+            "png" | "jpg" | "jpeg" | "tga" | "exr" => pictures.push(file.clone()),
+            _ => bail!("{} is neither a .glb nor a picture. An .fbx: art_convert makes a .glb of it, or blender_to_unreal brings it", file.display()),
+        }
+    }
+    for (file, of) in sparser { if let Some(of) = models.get_mut(&of) { of.push(file); } }
+    Ok((models.into_iter().collect(), pictures))
+}
+
+/// What a recipe's export wrote, by its manifest: the folder may hold what others put there.
+fn written(folder: &Path, only: &[String]) -> Result<Vec<PathBuf>> {
+    let manifest: Value = serde_json::from_slice(&std::fs::read(folder.join("manifest.json")).with_context(|| format!("reading {}/manifest.json", folder.display()))?)?;
+    let mut out = Vec::new();
+    for (list, name) in [("assets", "asset"), ("figures", "figure")] {
+        for made in manifest[list].as_array().into_iter().flatten().filter(|made| only.is_empty() || only.iter().any(|one| made[name] == **one)) {
+            out.extend(std::iter::once(made).chain(made["lods"].as_array().into_iter().flatten()).filter_map(|one| one["file"].as_str()).map(|file| folder.join(file)));
+        }
+    }
+    for (name, made) in manifest["textures"].as_object().into_iter().flatten() {
+        if only.is_empty() || only.contains(name) || only.iter().any(|one| made["material"].as_str().is_some_and(|of| plain(of) == plain(one))) {
+            out.extend(made["files"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|file| folder.join(file)));
+        }
+    }
+    Ok(out)
+}
+
+fn texts(value: &Value) -> Vec<String> { value.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect() }
+
+/// Exports a recipe, with its checks: what fails and is not named in `accept` leaves nothing written.
+fn export(project: &Project, recipe: &Path, args: &Value) -> Result<(PathBuf, Value)> {
+    // relay-art writes inside one worktree: the one that holds both the recipe and the project.
+    let root = recipe.ancestors().skip(1).find(|dir| project.root.starts_with(dir) && (dir.join(".git").exists() || *dir == project.root))
+        .ok_or_else(|| anyhow!("{} lies outside this project's worktree; export it there with art_export and give the .glb files", recipe.display()))?;
+    let folder = project.root.join("Saved/Art").join(recipe.file_stem().unwrap_or_default());
+    let mut words = vec!["--root".to_string(), root.display().to_string(), "export".into(), recipe.strip_prefix(root)?.display().to_string(), folder.strip_prefix(root)?.display().to_string()];
+    words.extend(texts(&args["assets"]));
+    if args["accept"].is_array() { words.extend(["--accept".into(), args["accept"].to_string()]); }
+    let output = relay_core::proc::output_with_timeout(&mut crate::art_command(&words), LONGEST).context("running relay-art; install it from the Relay repository with cargo install --locked --path crates/relay-art")?
+        .ok_or_else(|| anyhow!("relay-art was still exporting {} after an hour", recipe.display()))?;
+    let said = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if !output.status.success() { bail!("the export stopped, so nothing was imported: {said}{}", String::from_utf8_lossy(&output.stderr).trim()); }
+    Ok((folder, serde_json::from_str(&said).unwrap_or(Value::Null)))
+}
+
+/// The whole of what `import_art.py` is given.
+fn plan(files: &[PathBuf], into: &str, args: &Value) -> Result<Value> {
+    let (models, pictures) = sort(files)?;
+    anyhow::ensure!(!models.is_empty() || !pictures.is_empty(), "there is nothing to bring: no .glb and no picture");
+    let models = models.iter().map(|(file, lods)| facts(file, lods)).collect::<Result<Vec<_>>>()?;
+    let pictures = pictures.iter().map(|file| {
+        if let Some(why) = crate::unreal_sources::half(file) { bail!("{why}. Nothing was imported"); }
+        let name = sane(&file.file_stem().unwrap_or_default().to_string_lossy());
+        let part: String = md5::Md5::new_with_prefix(std::fs::read(file)?).finalize().iter().map(|byte| format!("{byte:02x}")).collect();
+        Ok(json!({"file": file, "role": role(&name), "name": name, "part": part}))
+    }).collect::<Result<Vec<_>>>()?;
+    let mut names = HashSet::new();
+    for one in models.iter().chain(&pictures) { if !names.insert(one["name"].as_str().unwrap_or_default().to_string()) { bail!("two files are called {}: both would become one asset", one["name"]); } }
+    Ok(json!({"into": into, "models": models, "pictures": pictures, "skeleton": args["skeleton"], "material": args["material"], "materials": args["materials"], "nanite": args["nanite"], "all": args["all"] == true, "save_anyway": args["save_anyway"] == true}))
+}
+
+pub(super) fn bring(project: &Project, args: &Value) -> Result<Value> {
+    let asked: Vec<String> = args["art"].as_str().map(|one| vec![one.to_string()]).unwrap_or_else(|| texts(&args["art"]));
+    let here = |said: &str| {
+        let path = Path::new(said);
+        let tried = [path.to_path_buf(), project.root.join(path)];
+        tried.iter().find(|path| path.exists()).and_then(|path| path.canonicalize().ok()).ok_or_else(|| anyhow!("{said} is not there; give an Art recipe (.star), .glb files and pictures, or their folder"))
+    };
+    let paths = asked.iter().map(|said| here(said)).collect::<Result<Vec<_>>>()?;
+    let first = paths.first().ok_or_else(|| anyhow!("art is an Art recipe (.star), a .glb, or a list of files"))?;
+    let recipe = first.extension().is_some_and(|kind| kind == "star");
+    anyhow::ensure!(!recipe || paths.len() == 1, "one recipe a call");
+
+    let key = first.strip_prefix(project.root.canonicalize().unwrap_or_else(|_| project.root.clone())).unwrap_or(first).display().to_string();
+    let mut known: Value = std::fs::read(places(project)).ok().and_then(|text| serde_json::from_slice(&text).ok()).filter(Value::is_object).unwrap_or_else(|| json!({}));
+    let into = args["into"].as_str().or(known[&key]["into"].as_str()).ok_or_else(|| anyhow!("into is needed the first time: the folder in the game, such as /Game/Characters/Man"))?.trim_end_matches('/').to_string();
+    let fine = |text: &str| !text.is_empty() && text.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'));
+    anyhow::ensure!(into.strip_prefix('/').is_some_and(|rest| rest.split('/').all(fine)), "{into:?} is no content folder; they are written /Game/Characters/Man");
+    let started = std::time::Instant::now();
+
+    let (files, exported) = if recipe {
+        let (folder, said) = export(project, first, args)?;
+        (written(&folder, &texts(&args["assets"]))?, said)
+    } else {
+        let mut files = Vec::new();
+        for path in &paths {
+            if !path.is_dir() { files.push(path.clone()); continue; }
+            files.extend(std::fs::read_dir(path)?.flatten().map(|entry| entry.path()).filter(|path| path.extension().is_some_and(|kind| ["glb", "png", "jpg", "tga", "exr"].iter().any(|one| kind.eq_ignore_ascii_case(one)))));
+        }
+        files.sort();
+        (files, Value::Null)
+    };
+    let plan = plan(&files, &into, args)?;
+    let kept: Vec<PathBuf> = into.strip_prefix("/Game").into_iter().flat_map(|under| plan["models"].as_array().into_iter().chain(plan["pictures"].as_array()).flatten().map(move |one| project.root.join(format!("Content{under}/{}.uasset", one["name"].as_str().unwrap_or_default())))).collect();
+    crate::mcp::plugin_gate("ue_model", None, &kept.iter().map(PathBuf::as_path).collect::<Vec<_>>())?;
+
+    let before = crate::unreal_sources::before(&project.root)?;
+    let start = log_len(project);
+    let log = || cap_lines(log_since(project, start, Some("LogInterchange.*(Error|Warning)|LogPython.*Error|Error:")), 40);
+    let mut told = python_json_tx(&script(PY_IMPORT_ART, &plan), LONGEST, false)
+        .map_err(|error| if error.is::<Refused>() { error } else { anyhow!("{error:#}\n{}", log().join("\n")) })?;
+    let wrong = before.after(&project.root, engine_root(project).ok().as_deref());
+    if told["not_saved"].is_null() && !wrong.is_empty() { told["import_problems"] = json!(wrong); }
+    if told["ok"] != true { told["import_log"] = json!(log()); }
+    if !exported["accepted"].is_null() { told["accepted_problems"] = exported["accepted"].clone(); }
+    known[&key] = json!({"into": into});
+    std::fs::create_dir_all(project.root.join("Saved/Relay"))?;
+    std::fs::write(places(project), serde_json::to_vec_pretty(&known)?)?;
+    let shown = told.as_object_mut().and_then(|told| told.remove("show")).unwrap_or_default();
+    if told["ok"] == true { if let Some(shown) = show_imported(&shown) { told["on_design"] = shown; } }
+    told["seconds"] = json!(started.elapsed().as_secs());
+    Ok(told)
+}
+
+#[cfg(test)]
+#[path = "unreal_art_tests.rs"]
+mod tests;

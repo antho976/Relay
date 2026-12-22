@@ -33,6 +33,15 @@ pub enum Kind {
     /// Bricks, planks, tiles: how far in from the joint in metres, and a number for each.
     Bricks,
     Brick,
+    /// Grains of many sizes and tones: 0.5 where there is none, less in a dark one, more in a light.
+    Grit,
+    /// Crystals grown together: a tone for each.
+    Crystals,
+    /// A log cut lengthways, along each part: its rings, 0 pale to 1 dark; and its knots.
+    Rings,
+    Knots,
+    /// 1 where a part is cut across its longest way.
+    End,
 }
 
 /// A pattern. What each number does is the kind's own; `size` is always its largest feature's.
@@ -42,7 +51,12 @@ pub struct Pattern {
     pub size: f64,
     /// Longer along x, y and z by so much.
     pub stretch: P3,
+    /// Layers of noise; 0 for as many as the pixels can show.
     pub octaves: u32,
+    /// Each layer's strength, times the one before.
+    pub rough: f64,
+    /// How far the place itself is moved about first, in sizes.
+    pub warp: f64,
     pub seed: u32,
     /// The share of places that have one; how wide it is; how wild.
     pub share: f64,
@@ -109,6 +123,9 @@ pub enum Field {
     Stamp { at: P3, up: P3, dir: Option<P3>, size: [f64; 2], loops: Vec<Vec<[f64; 2]>>, ring: f64, soft: f64, deep: f64 },
     /// A number for each part, 0 to 1.
     Part,
+    /// What the shape was marked with where it was worked (`broken`, `edge`, `low`, `run`): the
+    /// mesh's own number at each point, layer `mark:<name>`, 0 to 1; 0 on a shape with no such mark.
+    Mark(String),
     Op { how: How, of: Vec<Field> },
     /// 0 at a, 1 at b, smoothly; a may be the larger.
     Step { of: Box<Field>, a: f64, b: f64 },
@@ -148,7 +165,7 @@ impl std::ops::Mul<f64> for Field {
 
 impl Pattern {
     pub fn new(kind: Kind, size: f64) -> Pattern {
-        Pattern { kind, size, stretch: [1.; 3], octaves: 5, seed: 1, share: 0.5, wide: 0., shift: 0. }
+        Pattern { kind, size, stretch: [1.; 3], octaves: 5, rough: 0.5, warp: 0., seed: 1, share: 0.5, wide: 0., shift: 0. }
     }
 }
 
@@ -157,8 +174,17 @@ impl Field {
         Field::Noise(Pattern { seed, ..Pattern::new(kind, size) })
     }
 
+    pub fn mark(name: &str) -> Field {
+        Field::Mark(name.into())
+    }
+
     pub fn step(self, a: f64, b: f64) -> Field {
         Field::Step { of: Box::new(self), a, b }
+    }
+
+    /// Straight between points (x, y).
+    pub fn curve(self, points: &[[f64; 2]]) -> Field {
+        Field::Curve { of: Box::new(self), points: points.to_vec() }
     }
 
     pub fn pow(self, by: f64) -> Field {
@@ -364,6 +390,8 @@ pub struct Scene {
     pub frames: Vec<Frame>,
     /// Stamps put on the surface: the field, its middle, and its ways across, up and out.
     pub stamps: Vec<(Field, V3, [V3; 3])>,
+    /// The shape's marks: each point's number, by name.
+    pub marks: Vec<(String, Vec<f32>)>,
     /// Painted height over what is round it, by how wide that is.
     pub relief: Vec<(f64, Vec<f32>)>,
     /// A tile's side in metres, when the picture is to repeat.
@@ -381,6 +409,8 @@ pub struct Batch {
     /// In the picture, 0 to 1, down.
     pub uv: Vec<[f32; 2]>,
     pub part: Vec<u32>,
+    /// The three points round each place and its share of each; only filled when a mark is asked for.
+    pub of: Vec<([u32; 3], V3)>,
     /// Which pixel.
     pub at: Vec<u32>,
     /// Patterns already worked out here.
@@ -396,6 +426,7 @@ impl Batch {
         self.flat.clear();
         self.uv.clear();
         self.part.clear();
+        self.of.clear();
         self.at.clear();
         self.had.get_mut().clear();
         self.lines.get_mut().clear();
@@ -424,11 +455,32 @@ impl Pattern {
         match self.kind {
             Kind::Bricks | Kind::Brick => self.size,
             Kind::Scratches => self.wide,
+            Kind::End => f64::MAX,
             _ => self.size,
         }
     }
 
+    /// Whether it is [`noise::rich`]: every layer the pixels can show, rougher, or warped.
+    fn rich(&self) -> bool {
+        self.octaves == 0 || self.rough != 0.5 || self.warp > 0.
+    }
+
+    /// The same numbers on every processor; sooner on one that works eight at a time.
     fn run(&self, b: &Batch, s: &Scene, out: &mut [f32]) {
+        #[cfg(target_arch = "x86_64")]
+        if std::arch::is_x86_feature_detected!("avx2") {
+            #[target_feature(enable = "avx2")]
+            fn wide(p: &Pattern, b: &Batch, s: &Scene, out: &mut [f32]) {
+                p.work(b, s, out)
+            }
+            // SAFETY: the processor was just asked whether it has it.
+            return unsafe { wide(self, b, s, out) };
+        }
+        self.work(b, s, out)
+    }
+
+    #[inline(always)]
+    fn work(&self, b: &Batch, s: &Scene, out: &mut [f32]) {
         let size = self.size as f32;
         let seed = self.seed;
         // A pattern finer than the picture can show is its own middle: anything else would shimmer.
@@ -450,8 +502,24 @@ impl Pattern {
             (f.axes.map(|a| dot(d, a)), f.seed)
         };
         let n = b.p.len();
+        let rich = noise::Rich { octaves: if self.octaves == 0 { noise::MOST } else { self.octaves }, gain: self.rough as f32, warp: self.warp as f32, seed, px: b.px / size };
+        // Half lies over .5, a sixth over .66, one in forty over .82.
+        let even = |x: f32| (0.5 + 0.16 * x).clamp(0., 1.);
+        // Any other pattern is warped by where it is looked up.
+        let bent: Option<Vec<V3>> = (self.warp > 0. && matches!(self.kind, Kind::Cells | Kind::Cracks | Kind::Spots | Kind::Grit | Kind::Crystals)).then(|| rich.places(place, n, wrap));
+        let at = |i: usize| bent.as_ref().map_or_else(|| place(i), |b| b[i]);
         match self.kind {
-            Kind::Smooth | Kind::Fbm | Kind::Ridge | Kind::Fibres if octaves == 0 => out.fill(0.5),
+            Kind::Smooth | Kind::Fbm if self.rich() => {
+                noise::rich(place, if self.kind == Kind::Smooth { noise::Rich { octaves: 1, ..rich } } else { rich }, wrap, out);
+                out.iter_mut().for_each(|x| *x = even(*x));
+            }
+            Kind::Ridge if self.rich() => {
+                noise::rich(place, rich, wrap, out);
+                out.iter_mut().for_each(|x| *x = (1. - 0.5 * x.abs()).max(0.));
+            }
+            Kind::Grit => { let (share, px) = (self.share as f32, b.px / size); (0..n).for_each(|i| out[i] = noise::grit(at(i), share, px, seed, wrap)) }
+            Kind::Crystals => { let (k, px) = (shown(size), b.px / size); (0..n).for_each(|i| out[i] = 0.5 + (noise::crystals(at(i), px, seed, wrap) - 0.5) * k) }
+            Kind::Smooth | Kind::Fbm | Kind::Ridge | Kind::Fibres if octaves == 0 && !self.rich() => out.fill(0.5),
             Kind::Smooth => (0..n).for_each(|i| out[i] = 0.5 + 0.62 * noise::smooth(place(i), seed, wrap)),
             Kind::Fbm | Kind::Ridge => {
                 noise::fbm(place, octaves, seed, wrap, out);
@@ -462,9 +530,9 @@ impl Pattern {
                 let k = shown(size);
                 for (i, out) in out.iter_mut().enumerate() {
                     let v = match self.kind {
-                        Kind::Spots => noise::spots(place(i), self.share as f32, seed, wrap),
-                        Kind::Cells => noise::cells(place(i), seed, wrap).0,
-                        _ => { let (a, b, _) = noise::cells(place(i), seed, wrap); (b - a).min(1.) }
+                        Kind::Spots => noise::spots(at(i), self.share as f32, seed, wrap),
+                        Kind::Cells => noise::cells(at(i), seed, wrap).0,
+                        _ => { let (a, b, _) = noise::cells(at(i), seed, wrap); (b - a).min(1.) }
                     };
                     let mean = match self.kind { Kind::Spots => 0.12 * self.share as f32, Kind::Cells => 0.55, _ => 0.25 };
                     *out = mean + (v - mean) * k;
@@ -479,12 +547,22 @@ impl Pattern {
                     let to = (from..n).find(|i| b.part[*i] != b.part[from]).unwrap_or(n);
                     let seed = seed ^ own(from).1;
                     let at = |i: usize| if tile.is_some() { [b.p[from + i][0] * along, b.p[from + i][1] * across, 0.] } else { let p = own(from + i).0; [p[0] / (size * long), p[1] / size, p[2] / size] };
-                    noise::fbm(at, octaves, seed, if tile.is_some() { [turns, rows, 0] } else { [0; 3] }, &mut out[from..to]);
+                    let wrap = if tile.is_some() { [turns, rows, 0] } else { [0; 3] };
+                    if self.rich() { noise::rich(at, noise::Rich { seed, ..rich }, wrap, &mut out[from..to]) } else { noise::fbm(at, octaves, seed, wrap, &mut out[from..to]) }
                     from = to;
                 }
-                out.iter_mut().for_each(|x| *x = (0.5 + 0.5 * *x).clamp(0., 1.));
+                out.iter_mut().for_each(|x| *x = if self.rich() { even(*x) } else { (0.5 + 0.5 * *x).clamp(0., 1.) });
             }
             Kind::Wood => (0..n).for_each(|i| { let (p, own) = own(i); let k = shown(size); out[i] = 0.2 + (noise::wood(p, size, self.share as f32 * 2., seed ^ own) - 0.2) * k }),
+            Kind::Rings | Kind::Knots => {
+                let (k, wild, knots) = (shown(size), self.share as f32 * 2., self.wide as f32);
+                for (i, out) in out.iter_mut().enumerate() {
+                    let (p, own) = if tile.is_some() { (b.p[i], 0) } else { own(i) };
+                    let (dark, knot) = noise::log(p, size, wild, knots, seed ^ own, tile.unwrap_or(0.));
+                    *out = if self.kind == Kind::Knots { knot } else { 0.22 + (dark - 0.22) * k };
+                }
+            }
+            Kind::End => (0..n).for_each(|i| out[i] = if tile.is_some() { 0. } else { s.frames.get(b.part[i] as usize).map_or(0., |f| smoothstep((dot(b.n[i], f.axes[0]).abs() - 0.6) / 0.25)) }),
             Kind::Scratches => {
                 let wide = (self.wide as f32).max(b.px * 1.2);
                 let dim = (self.wide as f32 / wide).sqrt();
@@ -616,11 +694,21 @@ impl Field {
                 }
             },
             Field::Part => (0..n).for_each(|i| out[i] = noise::unit(noise::hash(b.part[i] as i32, 3, 7, s.frames.get(b.part[i] as usize).map_or(0, |f| f.seed)))),
+            Field::Mark(name) => {
+                out.fill(0.);
+                if let Some((_, v)) = s.marks.iter().find(|(n, _)| n == name) {
+                    out.iter_mut().zip(&b.of).for_each(|(o, (c, k))| *o = (0..3).map(|i| v[c[i] as usize] * k[i]).sum::<f32>().clamp(0., 1.));
+                }
+            }
             Field::Op { how, of } => {
                 let Some((first, rest)) = of.split_first() else { return out.fill(0.) };
                 first.run(b, s, out);
                 let mut two = vec![0.; n];
                 for f in rest {
+                    // Nothing times anything is nothing: a mark the shape does not have costs no noise.
+                    if *how == How::Mul && out.iter().all(|x| *x == 0.) {
+                        break;
+                    }
                     // A number needs no row of its own.
                     if let Field::Num(x) = f {
                         two.fill(*x as f32);
@@ -684,4 +772,29 @@ fn outside(p: [f32; 2], loops: &[Vec<[f64; 2]>], by: [f32; 2]) -> f32 {
         }
     }
     if within { -d } else { d }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_processor_gets_the_same_bytes() {
+        let place = |i: usize| [i as f32 * 0.0137, (i * i % 97) as f32 * 0.011, i as f32 * -0.003];
+        let n = 61;
+        let b = Batch { px: 0.001, p: (0..n).map(place).collect(), n: vec![[0., 0., 1.]; n], flat: (0..n).map(|i| [place(i)[0], place(i)[1]]).collect(), part: vec![0; n], at: (0..n as u32).collect(), ..Default::default() };
+        for tile in [None, Some(1.)] {
+            let s = Scene { tile, frames: vec![Frame { at: [0.; 3], axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], seed: 5 }], ..Default::default() };
+            for kind in [Kind::Smooth, Kind::Fbm, Kind::Ridge, Kind::Cells, Kind::Cracks, Kind::Spots, Kind::Grit, Kind::Crystals, Kind::Fibres, Kind::Wood, Kind::Rings, Kind::Knots, Kind::Scratches] {
+                for (octaves, rough, warp) in [(5, 0.5, 0.), (0, 0.7, 0.5)] {
+                    let p = Pattern { octaves, rough, warp, wide: 0.4, ..Pattern::new(kind, 0.05) };
+                    let (mut plain, mut wide) = (vec![0.; n], vec![0.; n]);
+                    p.work(&b, &s, &mut plain);
+                    p.run(&b, &s, &mut wide);
+                    assert!(plain.iter().zip(&wide).all(|(a, b)| a.to_bits() == b.to_bits()), "{kind:?} {tile:?}");
+                    assert!(plain.iter().all(|x| (-0.01..=1.01).contains(x)), "{kind:?}: {plain:?}");
+                }
+            }
+        }
+    }
 }

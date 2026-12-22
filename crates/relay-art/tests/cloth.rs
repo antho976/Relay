@@ -348,3 +348,114 @@ fn a_cape_over_a_shirt_stays_on_the_shoulders() {
     let moved = top.iter().map(|v| (0..3).map(|k| (at[*v][k] - f.mesh.positions[*v][k]).powi(2)).sum::<f32>().sqrt()).fold(f32::MAX, f32::min);
     assert!(moved > 0.1, "the cape's top stayed {moved} from where it was as the back bent");
 }
+
+/// [`MAN`] as another program would leave it, to go under a head of its own: nothing of him past
+/// `ends`, open there, and with no bone called one of `gone`. Garments put on it, each on its own.
+fn ending(ends: &[[[f32; 3]; 2]], gone: &[&str], garments: &[&str]) -> Vec<Result<Arc<relay_art::rig::Figure>, String>> {
+    let e = Engine::default();
+    let r = e.recipe("t.star", &format!("{MAN}f.done()\n")).unwrap();
+    let whole = e.figures(None, &r, &[]).unwrap()[0].figure.clone();
+    let mut f = (*whole).clone();
+    let past = |p: [f32; 3]| ends.iter().any(|[at, way]| (0..3).map(|k| (p[k] - at[k]) * way[k]).sum::<f32>() > 0. && (0..3).all(|k| (p[k] - at[k]).abs() < 0.3));
+    let m = whole.mesh.select_faces(|t| whole.mesh.face_verts(t).iter().all(|v| !past(whole.mesh.positions[*v as usize])));
+    f.skin = m.positions.iter().map(|p| whole.skin[whole.mesh.positions.iter().position(|q| q == p).unwrap()]).collect();
+    f.mesh = m;
+    f.joints.iter_mut().filter(|j| gone.contains(&j.name.as_str())).for_each(|j| j.name = format!("extra_{}", j.name.len()));
+    let root = std::env::temp_dir().join(format!("relay-art-ends-{}-{:?}", std::process::id(), std::thread::current().id()));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("body.glb"), relay_art::rig::glb::write(&f)).unwrap();
+    let out = garments.iter().map(|g| {
+        let e = Engine::default();
+        let r = e.recipe("t.star", &format!("f = Figure('SK_Man')\nf.base('body.glb')\nf.add({g}, 'Cotton')\nf.done()\n")).map_err(|e| e.to_string())?;
+        Ok(e.figures(Some(&root), &r, &[]).map_err(|e| e.to_string())?[0].figure.clone())
+    }).collect();
+    std::fs::remove_dir_all(&root).unwrap();
+    out
+}
+
+/// How far out a garment's left and right sleeves go, and from where to where it goes up.
+/// The cloth is whole, and as good on one side as on the other.
+fn reach(f: &relay_art::rig::Figure, what: &str) -> ([f32; 2], [f32; 2]) {
+    let s = &f.cloth[0];
+    assert!(s.settled && s.inside_mm < 2. && s.stretch < 6., "{what}: {s:?}");
+    let cotton = f.mats.iter().position(|m| m == "Cotton").unwrap() as u32;
+    let mats = f.mesh.u32s("mat").unwrap();
+    let at = (0..f.mesh.faces()).filter(|t| mats[*t] == cotton).flat_map(|t| f.mesh.face_verts(t)).map(|v| f.mesh.positions[*v as usize]);
+    at.fold(([0.; 2], [f32::MAX, f32::MIN]), |(o, z), p| ([o[0].max(p[0]), o[1].max(-p[0])], [z[0].min(p[2]), z[1].max(p[2])]))
+}
+
+/// His neck cut off halfway up, and everything over his shoulders.
+const NECK: [[f32; 3]; 2] = [[0., 0., 1.53], [0., 0., 1.]];
+const OPEN: [[f32; 3]; 2] = [[0., 0., 1.46], [0., -0.3, 1.]];
+
+#[test]
+fn a_garment_ends_where_a_body_with_no_head_does() {
+    let shirt = "cloth.wear('shirt', on = f, step = .016, sleeve = .52)";
+    let high = "cloth.wear('shirt', on = f, step = .016, sleeve = .52, neck = .75, ease = .016)";
+    let jacket = "cloth.wear('jacket', on = f, step = .016, collar = True)";
+    let wrist = |s: f32| [[s * 0.51, 0., 1.09], [s * 0.7, 0., -0.7]];
+    let bones = ["head", "neck_01", "neck_02"];
+    let all = [(vec![NECK], &[][..], vec![shirt, high]), (vec![OPEN], &[], vec![shirt, high, jacket]), (vec![OPEN], &bones, vec![shirt]), (vec![OPEN, wrist(1.), wrist(-1.)], &[], vec![jacket])];
+    for (ends, gone, garments) in all {
+        let top = if ends[0] == NECK { 1.53 } else { 1.5 };
+        for (g, f) in garments.iter().zip(ending(&ends, gone, &garments)) {
+            let what = format!("{g} on what ends at {ends:?}, without {gone:?}");
+            let f = f.unwrap_or_else(|e| panic!("{what}: {e}"));
+            let (out, z) = reach(&f, &what);
+            // A sleeve to the elbow, or to where the arm ends.
+            let far = if g.contains(".52") { 0.38..0.45 } else { 0.5..0.6 };
+            assert!(out.iter().all(|o| far.contains(o)) && (out[0] - out[1]).abs() < 0.02, "{what}: its sleeves go {out:?} out");
+            let collar = if g.contains("collar") { 0.05 } else { 0. };
+            assert!((1.4..top + collar).contains(&z[1]) && (0.8..0.92).contains(&z[0]), "{what}: from {z:?}");
+        }
+    }
+}
+
+/// A garment on a figure drawn here.
+fn drawn(man: &str, wear: &str) -> Result<Arc<relay_art::rig::Figure>, String> {
+    let e = Engine::default();
+    let r = e.recipe("t.star", &format!("{man}f.add({wear}, 'Cotton')\nf.done()\n")).map_err(|e| e.to_string())?;
+    Ok(e.figures(None, &r, &[]).map_err(|e| e.to_string())?[0].figure.clone())
+}
+
+#[test]
+fn a_neck_may_end_closed_or_not_be_there() {
+    let head = "f.egg('head+0,-0.03,0.09', (.075, .095, .12), melt = .02)\n";
+    let neck = "f.cap('neck_01', 'head', .058, .055, melt = .03)\n";
+    assert!(MAN.contains(head) && MAN.contains(neck));
+    let stump = MAN.replace(head, "").replace(neck, "f.cap('neck_01', 'neck_02', .058, .055, melt = .03)\n");
+    let none = MAN.replace(head, "").replace(neck, "");
+    for (man, more) in [(&stump, "neck = .75"), (&none, "neck = .1"), (&none, "open = .03, collar = True")] {
+        let what = format!("{more}, on {man}");
+        let f = drawn(man, &format!("cloth.wear('shirt', on = f, step = .016, sleeve = .52, {more})")).unwrap_or_else(|e| panic!("{what}: {e}"));
+        let (out, z) = reach(&f, &what);
+        assert!((out[0] - out[1]).abs() < 0.02 && z[1] > 1.4, "{what}: {out:?} {z:?}");
+        if more.contains("collar") {
+            // All the way round, not on the longer half of a neckline with a notch in its back.
+            let cotton = f.mats.iter().position(|m| m == "Cotton").unwrap() as u32;
+            let mats = f.mesh.u32s("mat").unwrap();
+            let high = |s: f32| (0..f.mesh.faces()).filter(|t| mats[*t] == cotton).flat_map(|t| f.mesh.face_verts(t)).map(|v| f.mesh.positions[*v as usize]).filter(|p| p[0] * s > 0.02 && p[1] > 0.).map(|p| p[2]).fold(f32::MIN, f32::max);
+            assert!((high(1.) - high(-1.)).abs() < 0.015, "a collar on one side: {} and {}", high(1.), high(-1.));
+        }
+    }
+    // Where there is nothing to cut at, it says what to give.
+    let sticks = none.replace("(.12, .115, .16)", "(.01, .01, .01)").replace(".115, .125, melt", ".012, .012, melt").replace("(.165, .115, .12)", "(.02, .02, .02)").replace("'upperarm_l', .05, .062", "'upperarm_l', .012, .012");
+    let e = drawn(&sticks, "cloth.wear('shirt', on = f, step = .016)").expect_err("sticks have no neck");
+    assert!(e.contains("no neck") && e.contains("cuts=[(\"neck\", (x, y, z)"), "{e}");
+}
+
+#[test]
+fn a_cut_said_is_instead_of_that_one_only() {
+    let wear = |man: &str, more: &str| { let f = drawn(man, &format!("cloth.wear('shirt', on = f, {more})")).unwrap_or_else(|e| panic!("{more}: {e}")); reach(&f, more) };
+    let (out, z) = wear(MAN, "step = .016, sleeve = .52");
+    // The neck: both sleeves and the hem stay.
+    let (o, y) = wear(MAN, "step = .016, sleeve = .52, cuts = [('neck', (0, 0, 1.42), (0, -.3, 1))]");
+    assert!(o.iter().zip(out).all(|(a, b)| (a - b).abs() < 0.02) && (y[0] - z[0]).abs() < 0.02 && y[1] < z[1] - 0.03, "{o:?} {y:?} and {out:?} {z:?}");
+    // One cuff, longer than the kind's: the other, the neck and the hem stay.
+    let (o, y) = wear(MAN, "step = .016, sleeve = .33, cuts = [('cuff', 'hand_r', (-.7, 0, -.7))]");
+    assert!(o[0] < 0.37 && o[1] > 0.5 && (y[1] - z[1]).abs() < 0.02, "{o:?} {y:?}");
+    // On one so small that both cuffs are near each other, each is instead of its own.
+    let doll = "f = Figure('SK_Doll')\nf.skeleton('biped', height = .45)\nf.cap('pelvis', 'spine_04', .035, .035, melt = .01)\nf.cap('neck_01', 'head', .016, .015, melt = .01)\nf.egg('head+0,0,.025', (.02, .025, .03), melt = .01)\nf.cap('spine_04+.02,0,.01', 'upperarm_l', .018, .018, both = True, melt = .01)\nf.cap('upperarm_l', 'lowerarm_l', .016, .013, both = True, melt = .01)\nf.cap('lowerarm_l', 'hand_l', .013, .01, both = True, melt = .005)\nf.cap('thigh_l', 'calf_l', .022, .016, both = True, melt = .01)\nf.cap('calf_l', 'foot_l', .016, .011, both = True, melt = .01)\n";
+    let (o, _) = wear(doll, "step = .006, ease = .004, cuts = [('cuff', 'lowerarm_l', (.7, 0, -.7)), ('cuff', 'lowerarm_r', (-.7, 0, -.7))]");
+    assert!(o.iter().all(|o| (0.08..0.125).contains(o)) && (o[0] - o[1]).abs() < 0.01, "a doll's sleeves go {o:?} out");
+}

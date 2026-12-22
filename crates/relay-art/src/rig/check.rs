@@ -36,7 +36,7 @@ fn some(names: &[String]) -> String {
 
 pub fn check(f: &Figure) -> Vec<Finding> {
     let mut out = Vec::new();
-    let mut say = |check: &'static str, severity: Severity, message: String, fix: &str| out.push(Finding { check, severity, message, fix: fix.into(), at: None });
+    let mut say = |check: &'static str, severity: Severity, message: String, fix: &str| out.push(Finding { check, severity, message, fix: fix.into(), of: Vec::new(), at: None });
     use Severity::{Error, Warning};
     let g = globals(&f.joints, &f.rest());
     let roots: Vec<String> = f.joints.iter().filter(|j| j.parent.is_none()).map(|j| j.name.clone()).collect();
@@ -126,6 +126,7 @@ pub fn check(f: &Figure) -> Vec<Finding> {
     for m in &f.notes {
         say("file", Warning, m.clone(), "see to it where the file was made, if it matters");
     }
+    crate::accept::sort(&mut out);
     out
 }
 

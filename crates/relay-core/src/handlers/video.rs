@@ -7,12 +7,13 @@
 
 use crate::engine::{Ctx, Engine, IntoBus, Unlocked};
 use crate::handlers::notes::{actor_name, assert_actor_project, check_project};
+use crate::sound::spend;
 use crate::video::stills::{self, Caller};
 use crate::video::{self, assets, get_render, get_video, jobs, kit, live_video, quality_name, render_row, select_videos, versions, video_row, RENDER_COLUMNS};
 use relay_bus::design::{plain_label, MAX_NAME};
 use relay_bus::error::BusError;
 use relay_bus::ops::video::{
-    AssetAdd, AssetAddOut, AssetInspect, Preview, PreviewOut, CaptureAndroid, CaptureOut, ElevenKeyRemove, ElevenKeySet, ElevenStatusOp, MadeOut, Music, Sfx, Transcribe, TranscribeOut, VoiceInfo, Voices,
+    AssetAdd, AssetAddOut, AssetInspect, Preview, PreviewOut, CaptureAndroid, CaptureOut, ElevenKeyRemove, ElevenKeySet, ElevenStatusOp, MadeOut, Music, Sfx, Transcribe, TranscribeOut, Voices,
     VoicesOut, VoiceOut, AssetList, AssetListOut, AudioBeats, BeatBar, BeatGrid, BeatSection, Check, Composition, Create, CreateOut, Delete, Format, Get, GetOut, KitInstall,
     KitState, KitStatusOp, List, ListOut, Quality, Render, RenderBatch, RenderCancel, RenderGet, RenderJob, RenderState, RenderWait,
     RendersOut, Restore, Scan, Still, Timeline, Update, Version, VersionDiff, VersionDiffOut, VersionLabel, VersionRestore, VersionRestoreOut, VideoRender,
@@ -272,6 +273,11 @@ fn queue(ctx: &mut Ctx, video_id: Id, scan: &versions::Scan, jobs: &[Job]) -> Re
     }
     ctx.after_commit(|engine| jobs::enqueue(&engine));
     Ok(renders)
+}
+
+/// Credits held back for one ElevenLabs call of `op`: an agent's are counted against its day.
+fn reserve(ctx: &Unlocked, project_id: Id, op: &str, credits: i64) -> Result<spend::Hold, BusError> {
+    spend::reserve(ctx.engine(), &spend::By::of(ctx, project_id)?, op, credits)
 }
 
 /// A file an agent names: an absolute path as it is, a relative one in its own checkout.
@@ -809,14 +815,15 @@ pub fn register(e: &mut Engine) {
         let say = p.say.clone().unwrap_or_default();
         let (said, counts) = video::eleven::spoken(text, &say);
         let model = p.model.clone().unwrap_or_else(|| video::eleven::TTS_MODEL.into());
-        let (audio, alignment) = video::eleven::speak(engine, &voice_id, &said, &model, settings.clone())?;
+        let hold = reserve(ctx, video.project_id, "video.voice", spend::voice(&said, &model))?;
+        let (audio, alignment) = hold.after(engine, video::eleven::speak(engine, &voice_id, &said, &model, settings.clone(), video::eleven::MP3), |(made, _)| made.credits)?;
         let words = video::eleven::written(text, &counts, video::eleven::words_of(&alignment));
         let seconds = words.last().map_or(0.0, |w| w.end);
         let captions = video::eleven::captions(&words);
         let name = p.name.clone().unwrap_or_else(|| video::eleven::name_from("vo", text));
         let made = json!({"made_by": "video.voice", "provider": "elevenlabs", "text": text, "said": said, "voice": voice, "voice_id": voice_id,
             "model": model, "settings": settings, "words": words, "captions": captions, "seconds": seconds, "made_at": crate::time::now()});
-        let asset = video::eleven::keep(Path::new(&video.dir), &audio, &name, "mp3", p.overwrite.unwrap_or(false), made)?;
+        let asset = video::eleven::keep(Path::new(&video.dir), &audio.bytes, &name, audio.ext, p.overwrite.unwrap_or(false), made)?;
         Ok(Staged(VoiceOut { asset, seconds, words, captions, voice_id, voice, model }))
     }, |ctx: &mut Ctx, p, staged| {
         commit_to(ctx, p.video_id)?;
@@ -861,24 +868,20 @@ pub fn register(e: &mut Engine) {
         Ok(staged.0)
     });
 
-    e.register_unlocked::<Voices>(|ctx, p| {
-        let mut voices: Vec<VoiceInfo> = video::eleven::voices(ctx.engine())?;
-        if let Some(search) = p.search.as_deref().map(str::to_lowercase).filter(|s| !s.is_empty()) {
-            voices.retain(|v| v.name.to_lowercase().contains(&search) || v.description.as_deref().is_some_and(|d| d.to_lowercase().contains(&search)));
-        }
-        Ok(VoicesOut { voices })
-    });
+    e.register_unlocked::<Voices>(|ctx, p| Ok(VoicesOut { voices: video::eleven::voices_like(ctx.engine(), p.search.as_deref())? }));
 
     e.register_staged::<Sfx, Staged<MadeOut>>(|ctx, p| {
         let video = read_video(ctx, p.video_id, true)?;
         if p.seconds.is_some_and(|s| !(0.5..=30.0).contains(&s)) || p.influence.is_some_and(|i| !(0.0..=1.0).contains(&i)) {
             return Err(BusError::invalid("video.sfx", "seconds is 0.5 to 30, influence 0 to 1"));
         }
-        let audio = video::eleven::sound_effect(ctx.engine(), p.prompt.trim(), p.seconds, p.influence, p.looped.unwrap_or(false))?;
+        let hold = reserve(ctx, video.project_id, "video.sfx", spend::effect(p.seconds))?;
+        let effect = video::eleven::Effect { prompt: p.prompt.trim(), seconds: p.seconds, influence: p.influence, looped: p.looped.unwrap_or(false), model: None };
+        let audio = hold.after(ctx.engine(), video::eleven::sound_effect(ctx.engine(), &effect, video::eleven::MP3), |made| made.credits)?;
         let name = p.name.clone().unwrap_or_else(|| video::eleven::name_from("sfx", &p.prompt));
         let made = json!({"made_by": "video.sfx", "provider": "elevenlabs", "prompt": p.prompt.trim(), "seconds": p.seconds,
             "influence": p.influence, "loop": p.looped.unwrap_or(false), "made_at": crate::time::now()});
-        let asset = video::eleven::keep(Path::new(&video.dir), &audio, &name, "mp3", p.overwrite.unwrap_or(false), made)?;
+        let asset = video::eleven::keep(Path::new(&video.dir), &audio.bytes, &name, audio.ext, p.overwrite.unwrap_or(false), made)?;
         let seconds = length_of(ctx.engine(), Path::new(&asset.path));
         Ok(Staged(MadeOut { asset, seconds }))
     }, |ctx: &mut Ctx, p, staged| {
@@ -893,11 +896,12 @@ pub fn register(e: &mut Engine) {
         }
         let model = p.model.clone().unwrap_or_else(|| video::eleven::MUSIC_MODEL.into());
         let instrumental = p.instrumental.unwrap_or(true);
-        let audio = video::eleven::compose(ctx.engine(), p.prompt.trim(), p.seconds, instrumental, &model)?;
+        let hold = reserve(ctx, video.project_id, "video.music", spend::music(p.seconds))?;
+        let audio = hold.after(ctx.engine(), video::eleven::compose(ctx.engine(), p.prompt.trim(), p.seconds, instrumental, &model, video::eleven::MP3), |made| made.credits)?;
         let name = p.name.clone().unwrap_or_else(|| video::eleven::name_from("music", &p.prompt));
         let made = json!({"made_by": "video.music", "provider": "elevenlabs", "prompt": p.prompt.trim(), "seconds": p.seconds,
             "instrumental": instrumental, "model": model, "made_at": crate::time::now()});
-        let asset = video::eleven::keep(Path::new(&video.dir), &audio, &name, "mp3", p.overwrite.unwrap_or(false), made)?;
+        let asset = video::eleven::keep(Path::new(&video.dir), &audio.bytes, &name, audio.ext, p.overwrite.unwrap_or(false), made)?;
         let seconds = length_of(ctx.engine(), Path::new(&asset.path));
         Ok(Staged(MadeOut { asset, seconds }))
     }, |ctx: &mut Ctx, p, staged| {
@@ -915,7 +919,8 @@ pub fn register(e: &mut Engine) {
             let out = dir.join("out").join(name);
             if plain && out.is_file() { Ok(out) } else { Err(e) }
         })?;
-        let (text, language, words) = video::eleven::hear(ctx.engine(), &path, p.language.as_deref())?;
+        let hold = reserve(ctx, video.project_id, "video.transcribe", spend::hearing(length_of(ctx.engine(), &path)))?;
+        let ((text, language, words), _) = hold.after(ctx.engine(), video::eleven::hear(ctx.engine(), &path, p.language.as_deref()), |(_, credits)| *credits)?;
         let misheard = p.expect.as_deref().map(|e| video::eleven::misheard(e, &words)).unwrap_or_default();
         Ok(TranscribeOut { text, language, words, misheard })
     });

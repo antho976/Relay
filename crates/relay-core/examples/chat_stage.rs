@@ -304,6 +304,15 @@ fn host(root: &Path, args: &[String]) {
             }
         });
     }
+    // Nothing here reaches ElevenLabs: any key is one of a plan of 100,000 credits, for Settings'
+    // Sound. No sound is made.
+    engine.video.use_elevenlabs(Arc::new(|call| {
+        use relay_core::video::eleven::Answer;
+        match call.path.as_str() {
+            "/v1/user/subscription" => Answer { status: 200, body: json!({"tier": "creator", "character_count": 1_000, "character_limit": 100_000}).to_string().into_bytes(), credits: None },
+            _ => Answer { status: 422, body: json!({"detail": "the stage makes no sounds"}).to_string().into_bytes(), credits: None },
+        }
+    }));
     // Its stand-in answers `initialize` with Claude Code's models, as the real one does.
     engine.provider_models.turn_on();
     let script = root.join("claude");

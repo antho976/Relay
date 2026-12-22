@@ -10,6 +10,7 @@ relay-solid, the drawing the v5 window already uses.
 | Mesh kernel | `crates/relay-mesh` (root workspace) | Flat arrays (positions, face offsets, corner vertices), typed layers by domain behind `Arc`, edges from sorted `u64` keys, the report (open, flipped, non-manifold edges, shells, genus, volume, first leak), weld, triangulation with holes, a BVH for rays and nearest points |
 | Recipes | `crates/relay-art/src/starlib.rs`, `recipe.rs` | Starlark: `Asset` with box, span, sheet, lathe, tube, loft, bolt, hull, done; rr, rect, arc, flat, put, xf, Rng, `math`, `vec`. Calls record parts with their line and column; nothing is built during evaluation |
 | Shapes | `shapes.rs` | Each call as kit.py builds it: rounded boxes with Blender's bevel triangle count, sheets with holes and rounded rims, lathe, tube (parallel transport, turned corners), loft; kit.py's UVs and wear |
+| Sculpting | `sculpt/` | Props seen close: worn, chipped, snapped, dripping, pitted, cracked, any field pushed, at a million triangles; marks; thinned and baked by `done()` |
 | Solids | `solid.rs`, `star_solid.rs` | Shapes worked on before they join an asset: cut, join, keep, bevel, thicken, smooth, fewer, dense, bend, twist, taper, rough; models read from `.glb`/`.fbx`; `done(lods=, shatter=)` |
 | Figures | `star_figure.rs`, `rig/` | Bodies on bones: `skeleton.rs` (templates), `grow.rs` (one skin over muscles), `wear.rs` (clothes cut from the skin), `human/` (people ready made: `body.rs`, `head.rs`, `hair.rs`, `field.rs` and `skin.rs` for the mesh, `hang.rs` for the weights), `helpers.rs` (twist and half bones), `make.rs` (weights, things held, face shapes), `act.rs` and `feet.rs` (clips), `moved.rs` (a clip on another body), `check.rs` and `motion.rs` (what is wrong), `film.rs` (strips), `glb.rs`, `fbx.rs` |
 | Cloth | `star_cloth.rs`, `cloth/` | `pattern.rs` (cloth cut and laid), `wear.rs` (garments round a body), `solve.rs` (the solver), `hit.rs` (what it lies on), `mod.rs` (one fall and its report, kept by content; thickness, hems, UVs, piping) |
@@ -46,7 +47,7 @@ relay-art render art/home.star '{"of": "SM_Tap", "light": "studio", "floor": "sh
 relay-art stop
 ```
 
-`relay-art spec solids`, `spec figures` and `spec clips` are the whole recipe API of each, with an
+`relay-art spec solids`, `spec sculpt`, `spec figures` and `spec clips` are the whole recipe API of each, with an
 example a test builds. What follows is how they work and what to expect of them.
 
 `--local` runs a call in the CLI's own process instead of the daemon; `--pretty` spreads the JSON
@@ -59,6 +60,11 @@ What keeps a call safe to make:
 - **Exports.** `manifest.json` lists everything the folder holds from that recipe: exporting some
   assets updates their entries and keeps the rest, and a whole export removes the files of assets
   the recipe no longer makes (named in `removed`).
+- **Checks that fail.** An export is refused while a failing check is not accepted, and lists only those, what a viewer sees first.
+  `accept` (`--accept '[{"check": "poke", "of": "Robe", "why": "..."}]'`) names one with its reason: `of` is the model, the clip or a
+  word of the message (a garment, a bone), and is needed when that check fails in several places. A reason that says nothing is
+  refused. What was accepted stands in `manifest.json` and in `.relay-art/accepted.json`, where `ue_film` finds it, until an export of
+  that model passes. `force` waives nothing any more: it answers what to send instead.
 - **Limits.** A recipe stops after 50 million statements or 60 s (`RELAY_ART_EVAL_STEPS`,
   `RELAY_ART_EVAL_SECS`), with the line it was on. A fault inside a call is answered as an error
   that says so, and the daemon goes on. A picture over 2,048 px a side goes to the agent as a smaller
@@ -87,6 +93,54 @@ is one cached part, built again when any step of it changes. Cuts are made on cl
 and faces a cut made can have their own material (`inside=`). `bevel` works after any cut, on the
 edges that point outward. `done(shatter=shatter(8))` gives the whole asset and its pieces, which
 fit together, as `SM_X_S00` and on; `done(lods=[.5])` gives `SM_X_LOD1.glb`.
+
+## Sculpting
+
+What made Blender's props look better than Art's was not Blender: its scripts moved a million points by functions, noted where
+they had, and baked all of it onto a light mesh, where Art cut 14,000 triangles with rough boxes and repeated a tile over them.
+`sculpt/` does that natively. `relay-art spec sculpt` is its whole API; `recipes/sculpt.star` holds five props made against their Blender
+twins (a block, a slab, an altar's top, candles, a sword) and three that never had one (a broken bench, an iron door, a clay pot).
+
+```python
+a.add(solid.box((1, .5, .5)).weather("stone", age=.6, seed=5), "Stone")
+a.texture({"Stone": tex.like("limestone")}).done()
+```
+
+- **Two ways to hold a body.** What takes away or puts on (`worn`, `chips`, `snap`, `drips`) is done on a grid of distances to the skin
+  (`grid.rs`): wearing round is the distance blurred and only ever added, a break is the larger of two numbers, a run the smaller. The skin is
+  then drawn anew, one point a cell where the planes about it meet, so it comes back closed, one sheet, and never through itself. What only
+  moves the skin (`push`, `pits`, `cracks`, `tooled`, `dents`, and all of metal) is done on its points (`net.rs`, `skin.rs`), split until they are
+  fine enough; faces a move would turn over are eased. Steps that follow each other share one grid. Sharp thin things (a blade) never go on the
+  grid, which would blunt them.
+- **How fine.** 620,000 squares over the skin (1.2 million triangles; a block of 1 m: 2 mm), shared out between an asset's sculpted parts; `fine=`
+  says otherwise. A grid holds 110 million places at most, then it gets coarser.
+- **Sizes** left out follow the body: a cube root of its box, and how thick its walls are (twice its volume over its skin).
+- **Marks** are point layers (`mark:broken`, `edge`, `low`, `run`), carried through cut, join, move, bend, dense, smooth and fewer.
+- **Baked without asking** (`engine.rs`). `done()` keeps the fine body, thins a copy whose small lumps were eased away first (or its few faces would
+  fold over every pit), all smooth, and hands the fine one to `tex::apply` as the detailed model: `.fewer()` on the solid or `done(tris=)` say how
+  many. Fields of the paint (cavity, edge, marks) are worked out on the fine body. With no `texture()` the build says `unbaked`.
+- **Said when it looks unfinished** (`check.rs`): `coarse` (corners on what should be round stand out by half a millimetre and more), and of what is painted,
+  sculpted or `close = true` in `art.toml`: `untouched` (a large side dead flat, as it was cut) and `unbaked` (only tiles on it). The build adds one line,
+  `unfinished`, naming props with nothing but tiles.
+- **Same recipe, same bytes,** on any number of threads.
+
+Against Blender's scripts, on a Ryzen 7 9800X3D with other work running (2026-12-22, release without LTO, one process each, nothing cached):
+
+| Prop | Art: triangles, picture | whole run | peak memory | Blender: triangles, picture |
+| --- | --- | --- | --- | --- |
+| Block 1 x .5 x .5 m | 41,780, 2048 | 4.0 s | 1.0 GB | 40,000, 2048; 92 s on 6 threads |
+| Slab .8 x .8 x .2 m | 40,000, 2048 | 3.6 s | 1.0 GB | 40,000, 2048 |
+| Altar's top 1 x 2.44 m | 58,670, 4096 | 7.5 s | 1.9 GB | 60,000, 4096 |
+| Three candles | 39,994, 2048 | 4.1 s | 1.2 GB | 45,000, 2048; 93 s on 6 threads |
+| Sword | 27,952, 4096 | 7.2 s | 2.3 GB | 60,000, 4096 |
+| Bench, five planks | 34,916, 2048 | 2.9 s | 1.0 GB | |
+| Iron door, seven parts | 58,366, 4096 | 9 to 11 s | 2.7 GB | |
+| Clay pot | 40,000, 2048 | 6.3 s | 1.4 GB | |
+
+All eight in one run: 45 to 55 s, 3.9 GB. Not as good yet: splinters are coarse close to, and a thinned mesh shows small steps at a break's sharp rim under a
+light that grazes it; wax, skin and marble let no light in, which is the game material's to do.
+
+Once built, a changed colour paints again in under a second at 2048; the sculpted body stays in the memory cache.
 
 ## Characters
 
@@ -143,6 +197,20 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   With `body=True` (`rig/whole.rs`) hips, back, heels and shoulders help where the limb alone is too
   short: the least they must, feet held, the middle of the body's weight kept over the feet (`art_rig`
   says by how much in `did`).
+- **Resting on something** (`rig/touch.rs`, `touch()`): feet, knees and shins, hands, elbows, seat, back and head are parts of
+  the skin (`rig/parts.rs`). When one is near a surface and hardly moves it rests there; while it does its lowest skin is on the
+  surface, nothing of it is in it, and what touches does not slide. Between two stays it goes as the clip has it, moved over by
+  as much as the one it leaves and then the one it comes to, and clear of the floor. The pose for that is found by least squares
+  (`rig/settle.rs`), all joints at once, each giving as readily as a body's does: hips and back first, elbows and knees
+  about their hinges, none past its end, no bone longer; then every frame is held to those round it. A hand that would lie in a
+  knee lies beside it. `did` has each stay's sinking, floating and sliding before and after, in millimetres. A 41 s take of
+  342 bones takes 3 s, a 13 s one of 100 bones 1 s (16 threads, load 9).
+- **Down and up** (`rig/go.rs`, `go()`): a move is where hips, back, feet and hands go and when, sized by the body's own bones and
+  skin, and what rests from when until when; `touch()`'s search then puts the skin there. The way from one pose to another is
+  the shortest through those a body passes: to its back by way of a seat on the floor, to its front by knees and hands. Time goes
+  with the root of size: a 5.2 m giant takes 1.8 times as long as a person.
+- **What stands round it** (`rig/stage.rs`, `scene()`): solids or files in the figure's space, for `touch()`, `go("sit")`, `reach()`
+  (a hand goes over an edge, not through it), cloth that swings, the checks and `art_film`. No file has them.
 - **Another body's clip** (`use`) pairs bones by plain name (Unreal, Mixamo, Blender and plain ones;
   `map=` for the rest), tells left from right by where they are when a file names them the wrong way
   round, turns each bone as the other's turned, scales its way over the ground by leg length, and
@@ -158,8 +226,8 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   may have meant to, and a foot that goes more than 15 cm while low is taken for a slide that is meant.
 - **Checks** (`art_build`, `art_rig`): feet that slide while they stand, sink or never stand; joints that
   jump a frame, stretch, or bend backwards; hands inside the body; a loop that does not meet; a
-  reach that fell short. They measure the skin, and allow for a body's size. And what one would see
-  watching (`rig/sense.rs`): weight held 6 cm or more outside the feet with both down (`balance`),
+  reach that fell short; hands, knees and the rest in a surface, over it or sliding on it while they rest (`touch`). They measure the skin, and allow for a body's size. And what one would see
+  watching (`rig/sense.rs`): weight held 6 cm or more outside the feet, knees and hands that bear it (`balance`),
   a blow from the arms or legs over 6 m/s with the hips still (`weight`), a clip of 1.5 s or more
   that never moves or a walk whose spine holds still (`lifeless`), something held in a hand going
   into the body (`held`, at 16 times), and what the recipe asked with `c.expect()` (`expect`). Each
@@ -172,7 +240,7 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   round a curve. With `travel=True` and `root_motion()` the root bone goes over the ground, and with
   `path=`, `turn=` or `root_motion(turn=True)` it turns with the body.
 
-Not built: corrective shapes (a muscle that bulges).
+Not built: a muscle that bulges as it bends.
 
 ## Textures
 
@@ -184,6 +252,14 @@ examples are in `crates/relay-art/recipes/textures.star` (an axe, a crate, a lea
 a.texture({"Blade": tex.like("steel", wear=.6), "Grip": tex.like("leather", color="#40251a")}, size=1024).done()
 tex.tile("T_Brick", tex.like("stone"), size=1024, metres=1.0)
 ```
+
+**Ready materials** (`mats.rs`) are what an agent should use first, untouched: six stones, plaster, brick, earth, six woods,
+seven metals and rust, paint, leather, cloth, clay, glazed ceramic, wax, bone, plastic, rubber. Each has tone, shine and height at three
+scales or more, and the years laid over it by its shape: `wear` on edges, `dirt` where nothing rubs, `age` in stains, streaks and patina,
+`moss` in some of the damp places. `tex.age(...)` is those years alone, for a material of the recipe's own.
+A tool that works a shape marks its points (mesh layers `mark:broken`, `mark:edge`, `mark:low`, `mark:run`, 0 to 1); `tex.mark(name)` reads them, 0
+on a shape with none, and the ready materials use them: a fresh break is paler, rougher and has a grain of its own. A 2K tile of
+limestone takes 1.6 s on 8 threads, a 1 m block's 2K set 0.8 s to paint; `skin` and `tex.body` are as they were.
 
 A body from `human()` is painted by `tex.body(f, skin=..., eyes=...)` (`tex/skin.rs`): one material each for
 body, head, eyes, teeth, mouth and hair, whose lips, cheeks, brows, stubble, knuckles and nails are laid by the
@@ -206,7 +282,11 @@ What happens, in order (`tex/mod.rs`, `apply`):
 3. **Painting** (`paint.rs`, `field.rs`, `noise.rs`, `mats.rs`). Heights first, then colour,
    roughness and metal, each a sum of coats with masks. Patterns live in space, so they cross seams
    unbroken; woven ones and scratches lie on the unrolled piece in metres. A pattern finer than two
-   pixels fades to its mean and is named in the build's `notes`.
+   pixels fades to its mean and is named in the build's `notes`. Noise told `rough=` or `warp=` (`noise::rich`)
+   is laid layer over layer down to the pixels, each turned another way (on a tile by whole numbers, so that it
+   still meets itself), which leaves no grid to see; its spread is the same whatever it is told, so a mask's
+   limits mean the same share of a surface. Where the processor has AVX2 it is worked out eight places at a time,
+   to the same bytes.
 4. **Files**. Base colour (sRGB), normal, ORM (occlusion R, roughness G, metal B), glow when used; 8-bit PNG.
    The pictures in the `.glb` have green up, as glTF says and both engines expect of it. The PNGs beside it have green
    down for Unreal unless `green="godot"`. In Unreal: BC sRGB on, N as normal map, ORM sRGB off.
@@ -399,9 +479,18 @@ f.add(solid.tube(ponytail, .03), "Hair", at="head+0,.08,.12", swing=True)      #
   anything else from its bone out. Air goes by at the clip's own speed. A loop is run round until its end is
   where it began, and what is left over is spread along it.
 - **Played by bones.** Bones in chains (`skirt_01_01`, `skirt_01_02`, ..) are put in, placed and weighted so
-  that skin on them goes where the cloth went: more of them until it is within 3 mm on average, or there are 32. They
+  that skin on them goes where the cloth went: more of them until it is within 3 mm on average, or there are 32 (60 below). They
   are keyed in each clip as any bone is, so an engine needs nothing else.
-- **Numbers.** `swing` in the build line: `bones`, `off_mm` (mean and worst), `swings_mm`, `loop_mm`, `ms`.
+- **Down on its knees.** A clip whose hips go down by a quarter of its legs, that sits, or that has a `scene()`, is worked out with
+  more care: the cloth lies on the floor and on what stands there, is met between its points too, keeps to the side of a limb it was on, is
+  held fast where a knee has it against the floor, and what is brought out of a limb is put there, not thrown. The fit counts
+  a point on a limb eight times one in the air, on up to 60 bones. A body more than a third larger than a person is made and moved at
+  a person's size with its own gravity, or points 3 cm apart and limits in millimetres would be a doll's for it. Other clips
+  keep the bytes they had.
+- **What still comes through** in such a clip, of any garment, is pushed out by shapes (`rig/mend.rs`): morph targets `fold_01` ..,
+  12 at most, each some hundred points, with an amount a frame in the clip. An engine that leaves morph targets out shows what the
+  bones alone do. A clip added in the engine has none of them.
+- **Numbers.** `swing` in the build line: `bones`, `off_mm` (mean and worst), `on_limbs_mm` (the same where it lies on a limb), `swings_mm`, `loop_mm`, `ms`.
 - **For a game that would rather move it itself** the manifest lists `swing` for each figure: the chains, the bone each hangs
   from and its `radius`, and `body`: capsules for the trunk and legs, in metres at rest. Any
   spring-bone or cloth-bone solver takes these; the clips' own keys on those bones are then not played.

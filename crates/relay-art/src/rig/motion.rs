@@ -317,7 +317,7 @@ pub fn stands(f: &Figure, c: &Clip, own: bool) -> (Vec<super::feet::Stand>, [f32
 /// Everything measured of one clip.
 pub fn measure(f: &Figure, c: &Clip) -> Motion {
     let mut out = Vec::new();
-    let mut say = |check: &'static str, severity: Severity, message: String, fix: &str| out.push(Finding { check, severity, message, fix: fix.into(), at: None });
+    let mut say = |check: &'static str, severity: Severity, message: String, fix: &str| out.push(Finding { check, severity, message, fix: fix.into(), of: Vec::new(), at: None });
     use Severity::{Error, Warning};
     let rest = globals(&f.joints, &f.rest());
     let frames: Vec<Vec<Trs>> = c.frames.iter().map(|p| globals(&f.joints, p)).collect();
@@ -445,12 +445,18 @@ pub fn measure(f: &Figure, c: &Clip) -> Motion {
     }
 
     // ---- hands and feet inside the body
+    let mut pokes = Vec::new();
     if f.mesh.faces() > 0 && n > 0 {
         inside(f, c, scale, &mut say, &time);
-        for p in super::poke::pokes(f, c).iter().filter(|p| p.cm2 >= 1.5 * scale * scale && p.mm >= 2.5) {
+        pokes = super::poke::pokes(f, c);
+        pokes.retain(|p| p.cm2 >= 1.5 * scale * scale && p.mm >= 2.5);
+        for p in &pokes {
             say("poke", if p.cm2 > 25. * scale * scale { Error } else { Warning }, format!("{} comes through {} by {} mm at {} s, {} cm2 of it, near {} at ({}, {}, {})", p.through, p.garment, p.mm, p.time, p.cm2, p.bone, p.at[0], p.at[1], p.at[2]), "give the outer one more room (ease=), or a clip that bends the body less there");
         }
     }
+
+    // ---- hands, knees and the rest against the floor and what is in the clip
+    super::touch::wrong(f, c, &mut say);
 
     // ---- what one would see watching it: weight, life, what is held, what was asked
     super::sense::all(&super::sense::Seen { f, c, rest: &rest, frames: &frames, walks }, &mut say);
@@ -469,6 +475,8 @@ pub fn measure(f: &Figure, c: &Clip) -> Motion {
         kids
     };
     let still: Vec<String> = (1..f.joints.len()).filter(|&j| move_of[j] < 1.5 && carries[j] >= 2 && !f.joints[j].name.contains("ik")).map(|j| f.joints[j].name.clone()).take(12).collect();
+    out.iter_mut().filter(|f| f.check == "poke").zip(pokes).for_each(|(f, p)| f.of = vec![p.garment, p.through, p.bone]);
+    crate::accept::sort(&mut out);
     let ok = !out.iter().any(|f| f.severity == Error);
     Motion {
         clip: c.name.clone(),

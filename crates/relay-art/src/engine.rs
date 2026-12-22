@@ -72,6 +72,8 @@ pub struct Engine {
     bodies: Mutex<Vec<(Key, Arc<Body>)>>,
     clips: Mutex<Vec<(Key, Arc<Clip>)>>,
     swung: Mutex<Vec<(Key, Arc<crate::rig::swing::Swung>)>>,
+    /// The shapes clothes need in deep poses.
+    mended: Mutex<Vec<(Key, Arc<crate::rig::mend::Mended>)>>,
     /// Layouts and bakes, so a change of colour alone paints again and does nothing else.
     baked: crate::tex::Kept,
     tiles: Mutex<Vec<(Key, Arc<crate::tex::Maps>)>>,
@@ -108,7 +110,7 @@ impl Default for Engine {
 
 impl Engine {
     pub fn new(cache: Cache) -> Engine {
-        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), baked: Default::default(), tiles: Mutex::new(Vec::new()) }
+        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), mended: Mutex::new(Vec::new()), baked: Default::default(), tiles: Mutex::new(Vec::new()) }
     }
 
     /// A recipe's text evaluated, or the recipe kept from the last time the same text was asked.
@@ -148,7 +150,7 @@ impl Engine {
         // pictures, so the cores one leaves idle (its layout, its writing) are some other's.
         let (painted, plain): (Vec<_>, Vec<_>) = wanted.iter().enumerate().partition(|(_, a)| a.texture.is_some());
         let mut made: Vec<(usize, Outcome)> = plain.into_par_iter().map(|(i, a)| self.asset(a, &files).map(|o| (i, o))).collect::<Result<_, _>>()?;
-        let px = |a: &AssetRecipe| a.texture.as_ref().map_or(0, |t| (t.size as u64).pow(2));
+        let px = |a: &AssetRecipe| a.texture.as_ref().map_or(0, |t| if t.auto && a.parts.iter().any(|p| crate::sculpt::fine(&p.shape).is_some()) { 4096 * 4096 } else { (t.size as u64).pow(2) });
         let mut left = &painted[..];
         while !left.is_empty() {
             let mut n = 1;
@@ -273,6 +275,7 @@ impl Engine {
                 if let Act::Use { path: Some(p), .. } = a {
                     reads.push(p.as_str());
                 }
+                if let Act::Scene { things, .. } = a { things.iter().for_each(|t| crate::solid::files_of(&t.1, &mut reads)) }
                 more.extend(needs(a).into_iter().filter_map(|n| r.clips[..i].iter().position(|c| c.name == n)).map(|k| keys[k]));
             }
             keys.push(hash(&serde_json::to_value(c).expect("clip"), &reads, &more));
@@ -319,11 +322,21 @@ impl Engine {
                 if !gone.is_empty() { *f = f.with_faces(|t| gone.binary_search(&t).is_err()); }
             }
         }
+        // Clothes in deep poses, by all that the clips and what swings made of them.
+        let key = hash(&serde_json::json!("mend"), &[], &[&[body_key], &painted_key[..], &keys[..]].concat());
+        let kept = self.mended.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, m)| m.clone());
+        let mended = kept.unwrap_or_else(|| {
+            let m = Arc::new(crate::rig::mend::mend(&figure, &lods));
+            keep(&self.mended, key, m.clone(), BODIES_KEPT);
+            m
+        });
+        mended.onto(&mut figure, &mut lods);
         Ok(Made { key: hash(&serde_json::Value::Null, &[], &[&[body_key], &painted_key[..], &keys[..]].concat()), figure: Arc::new(figure), lods: lods.into_iter().map(Arc::new).collect(), cached, ms: ms(t) })
     }
 
     /// A figure's body with its pictures. `light`: the skin as it was grown is baked onto the one
-    /// `grow(tris=...)` left, and what is worn onto itself without its bevels.
+    /// `grow(tris=...)` left, and what is worn onto itself without its bevels. What is sculpted is
+    /// baked onto its light copy without asking.
     fn painted(&self, r: &FigureRecipe, t: &crate::tex::Texture, body: &Body, files: &Files) -> Result<Body, RecipeError> {
         let wrong = |message: String| RecipeError { at: t.span.clone(), message, fix: None };
         let of = |f: &Figure| Finished { name: f.name.clone(), mesh: f.mesh.clone(), mats: f.mats.clone(), collision: Vec::new(), timings: Default::default(), notes: Vec::new(), maps: None, worn: Vec::new() };
@@ -331,13 +344,16 @@ impl Engine {
         let sharp = r.done.as_ref().map_or(60., |d| d.sharp);
         let mut figure = body.figure.clone();
         let mut high = None;
-        if t.light {
+        if t.light || r.parts.iter().any(|w| crate::sculpt::fine(&w.part.shape).is_some()) {
             let mut whole = r.clone();
             whole.texture = None;
-            if let Some(g) = &mut whole.grow { g.tris = 0; }
-            let mut less = r.clone();
-            less.parts.iter_mut().for_each(|w| w.part.shape = crate::tex::plainer(&w.part.shape));
-            figure = crate::rig::make::body(&less, files)?;
+            whole.parts.iter_mut().for_each(|w| if let Some((s, _)) = crate::sculpt::fine(&w.part.shape) { w.part.shape = s });
+            if t.light {
+                if let Some(g) = &mut whole.grow { g.tris = 0; }
+                let mut less = r.clone();
+                less.parts.iter_mut().for_each(|w| w.part.shape = crate::tex::plainer(&w.part.shape));
+                figure = crate::rig::make::body(&less, files)?;
+            }
             let f = crate::rig::make::body(&whole, files)?;
             high = Some((f.mesh, f.mats));
         }
@@ -394,6 +410,7 @@ impl Engine {
         if let Some(b) = self.cache.assets.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
             return Ok(Outcome { name: asset.name.clone(), built: b, cached: true, parts_built: 0, parts_cached: asset.parts.len(), ms: ms(t), at: None });
         }
+        let fine: Vec<Option<(crate::recipe::Shape, Option<u32>)>> = asset.parts.iter().map(|p| crate::sculpt::fine(&p.shape)).collect();
         let mut parts: Vec<Option<Arc<Mesh>>> = {
             let mut lru = self.cache.parts.lock().unwrap_or_else(|e| e.into_inner());
             keys.iter().map(|k| lru.get(k)).collect()
@@ -402,33 +419,71 @@ impl Engine {
         let made: Vec<(usize, Arc<Mesh>)> = missing.par_iter().map(|&i| {
             let p = &asset.parts[i];
             let [s, n] = slot_of(&mats, p);
+            if let Some((shape, _)) = &fine[i] {
+                // A sculpted one is made whole here; what the game gets of it is thinned below.
+                let own = crate::shapes::shape_mesh(shape, files).map_err(|message| RecipeError { at: p.span.clone(), message, fix: None })?;
+                return Ok((i, Arc::new(own)));
+            }
             // A solid that cannot be made is the recipe line's fault, said there.
             part_mesh(p, &asset.name, i as u32, s, n, files).map(|m| (i, Arc::new(m))).map_err(|message| RecipeError { at: p.span.clone(), message, fix: None })
         }).collect::<Result<_, _>>()?;
         {
             let mut lru = self.cache.parts.lock().unwrap_or_else(|e| e.into_inner());
             for (i, m) in &made {
-                lru.put(keys[*i], m.clone(), m.bytes());
+                // A sculpted one is soon made again beside what is baked of it: it goes sooner.
+                lru.put(keys[*i], m.clone(), m.bytes() * if fine[*i].is_some() { 3 } else { 1 });
             }
         }
         for (i, m) in made {
             parts[i] = Some(m);
         }
-        let parts: Vec<Arc<Mesh>> = parts.into_iter().map(|p| p.expect("built")).collect();
-        let done = asset.done.clone().unwrap_or(Done { collide: Collide::Hull, ao: 0.10, sharp: 50., lods: Vec::new(), shatter: None });
+        let mut parts: Vec<Arc<Mesh>> = parts.into_iter().map(|p| p.expect("built")).collect();
+        // Sculpted parts as they were made, and thinned: the one is painted from, the other the game gets.
+        let mut whole_parts: Vec<Option<Arc<Mesh>>> = vec![None; parts.len()];
+        if fine.iter().any(Option::is_some) {
+            let most = asset.done.as_ref().and_then(|d| d.tris);
+            let counts = shares(&parts, &fine, most);
+            let made: Vec<Option<(Mesh, Mesh)>> = parts.par_iter().enumerate().map(|(i, own)| {
+                let (_, asked) = fine[i].as_ref()?;
+                let p = &asset.parts[i];
+                let [s, n] = slot_of(&mats, p);
+                // Which faces a cut made matters only where they are of another stuff.
+                let mut own = Mesh::clone(own);
+                if p.inside.is_none() {
+                    own.layers.retain(|l| l.name != "inner");
+                }
+                let low = crate::sculpt::net::thin(&own, counts[i] as usize, asked.is_some() || most.is_some());
+                let place = |m: Mesh| crate::shapes::placed(m, p, &asset.name, i as u32, s, n);
+                let mut own = place(own);
+                own.layers.retain(|l| !matches!(l.name.as_str(), "uv" | "wear" | "rand"));
+                Some((place(low), own))
+            }).collect();
+            for (i, m) in made.into_iter().enumerate() {
+                if let Some((low, own)) = m {
+                    parts[i] = Arc::new(low);
+                    whole_parts[i] = Some(Arc::new(own));
+                }
+            }
+        }
+        let sculpted = whole_parts.iter().any(Option::is_some);
+        let done = asset.done.clone().unwrap_or(Done { collide: Collide::Hull, ao: 0.10, sharp: 50., lods: Vec::new(), shatter: None, tris: None });
         let wrong = |message: String| RecipeError { at: asset.span.clone(), message, fix: None };
         let finished = match &asset.texture {
             None => finish(&asset.name, Assembled { mesh: join(&parts), mats: mats.clone() }, &done, &asset.hulls),
             Some(t) => {
                 // What the game gets, and what its pictures are baked from when that is more.
                 let mut f = if t.light {
-                    let light = crate::tex::lighter(asset);
-                    let low = crate::build::part_meshes(&light, files).map_err(wrong)?;
+                    let mut light = crate::tex::lighter(asset);
+                    light.parts.iter_mut().zip(&fine).filter(|(_, f)| f.is_some()).for_each(|(p, _)| p.shape = crate::recipe::Shape::Box { size: [1.; 3], bev: 0., seg: 1 });
+                    let mut low = crate::build::part_meshes(&light, files).map_err(wrong)?;
+                    low.iter_mut().zip(&parts).zip(&fine).filter(|(_, f)| f.is_some()).for_each(|((l, p), _)| *l = Mesh::clone(p));
                     finish(&asset.name, Assembled { mesh: join(&low.iter().collect::<Vec<_>>()), mats: mats.clone() }, &done, &asset.hulls)
                 } else {
                     finish(&asset.name, Assembled { mesh: join(&parts), mats: mats.clone() }, &done, &asset.hulls)
                 };
-                let high = if t.light || !t.high.is_empty() { Some(detailed(&asset.name, &parts, &mats, t, done.sharp, files)?) } else { None };
+                let whole: Vec<Arc<Mesh>> = whole_parts.iter().zip(&parts).map(|(w, p)| w.as_ref().unwrap_or(p).clone()).collect();
+                let high = if t.light || !t.high.is_empty() || sculpted { Some(detailed(&asset.name, &whole, &mats, t, done.sharp, files)?) } else { None };
+                let t = &match t.auto && sculpted { true => crate::tex::sized(t, &f.mesh), false => t.clone() };
                 crate::tex::apply(&mut f, high, parts.len() as u32, t, if done.ao > 0. { done.ao } else { 0.1 }, &self.baked).map_err(|message| RecipeError { at: t.span.clone(), message, fix: None })?;
                 f
             }
@@ -497,8 +552,28 @@ fn detailed(name: &str, parts: &[Arc<Mesh>], mats: &[String], t: &crate::tex::Te
         let s = slot_of(&mats, p)[0];
         all.push(Arc::new(part_mesh(p, name, all.len() as u32, s, s, files).map_err(|message| RecipeError { at: p.span.clone(), message, fix: None })?));
     }
-    let done = Done { collide: Collide::No, ao: 0., sharp, lods: Vec::new(), shatter: None };
-    Ok((finish(name, Assembled { mesh: join(&all), mats: mats.clone() }, &done, &[]).mesh, mats))
+    let done = Done { collide: Collide::No, ao: 0., sharp, lods: Vec::new(), shatter: None, tris: None };
+    // What is sculpted is one smooth skin, and too many points to look for anything else on.
+    let (smooth, rest): (Vec<_>, Vec<_>) = all.iter().partition(|m| crate::sculpt::net::marked(m) && m.faces() > 60_000);
+    let mut out = if rest.is_empty() { Mesh::new() } else { finish(name, Assembled { mesh: join(&rest.into_iter().cloned().collect::<Vec<_>>()), mats: mats.clone() }, &done, &[]).mesh };
+    for m in smooth {
+        let net = crate::sculpt::net::Net::bare(m);
+        let ways = net.normals(&net.round());
+        let mut m = Mesh::clone(m);
+        m.set_layer("normal", relay_mesh::Domain::Corner, relay_mesh::Data::V3(Arc::new(m.corner_verts.par_iter().map(|v| ways[*v as usize]).collect())));
+        out.append(&m);
+    }
+    Ok((out, mats))
+}
+
+/// How many triangles each sculpted part is thinned to: more for a larger skin, and never all for one.
+fn shares(parts: &[Arc<Mesh>], fine: &[Option<(crate::recipe::Shape, Option<u32>)>], most: Option<u32>) -> Vec<u32> {
+    let areas: Vec<f64> = parts.par_iter().zip(fine).map(|(p, f)| if f.is_some() { crate::sculpt::net::Net::bare(p).area() as f64 } else { 0. }).collect();
+    let all: f64 = areas.iter().sum();
+    let sum: f64 = areas.iter().map(|a| a.powf(0.6)).sum();
+    // Forty thousand hold a prop's outline close up; what is larger than a man gets more.
+    let most = most.map_or(40_000. * (all / 2.2).powf(0.4).clamp(1., 3.), f64::from);
+    areas.iter().zip(fine).map(|(a, f)| f.as_ref().and_then(|f| f.1).unwrap_or(((most * a.powf(0.6) / sum.max(1e-12)) as u32).max((most / 200.).clamp(60., 400.) as u32))).collect()
 }
 
 /// The clips of the same figure that an act takes from.
@@ -508,6 +583,7 @@ fn needs(a: &Act) -> Vec<&str> {
         Act::Layer { clip, .. } => vec![clip],
         Act::Walk(w) => w.start.iter().chain(&w.stop).map(String::as_str).filter(|n| !n.is_empty()).collect(),
         Act::Turn { stand, .. } if !stand.is_empty() => vec![stand],
+        Act::Go(g) if !g.start.is_empty() => vec![&g.start],
         _ => Vec::new(),
     }
 }

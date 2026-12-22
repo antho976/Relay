@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 /// The schema version this build knows. Bump when appending to [`MIGRATIONS`].
-pub const SCHEMA_VERSION: i64 = 47;
+pub const SCHEMA_VERSION: i64 = 48;
 
 /// Numbered migrations; index 0 brings a fresh DB to `user_version = 1`.
 pub const MIGRATIONS: &[&str] = &[
@@ -699,6 +699,23 @@ pub const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE projects ADD COLUMN asks TEXT;
     "#,
+    // v48 — what was spent at ElevenLabs (`sound::spend`), a row a request, so that agents keep to
+    // the day's credits across chats and restarts. `day` is the machine's own date; `credits` is the
+    // estimate until the answer says what it took. The project's id alone: what was paid outlives it.
+    r#"
+    CREATE TABLE sound_spend (
+      id INTEGER PRIMARY KEY,
+      day TEXT NOT NULL,
+      agent INTEGER NOT NULL,
+      credits INTEGER NOT NULL,
+      estimated INTEGER NOT NULL DEFAULT 1,
+      what TEXT NOT NULL,
+      actor TEXT NOT NULL,
+      project_id INTEGER,
+      at TEXT NOT NULL
+    );
+    CREATE INDEX sound_spend_day ON sound_spend(day, agent);
+    "#,
 ];
 
 pub struct Store {
@@ -894,6 +911,15 @@ impl Store {
         match self.path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
             Some(dir) => dir.join("videos"),
             None => std::env::temp_dir().join(format!("relay-videos-{}", std::process::id())),
+        }
+    }
+
+    /// Where the takes of `sound.make` are kept, beside the store, a folder a project (`p<id>/`):
+    /// they were paid for, so nothing of Relay's clears them away.
+    pub fn sounds_dir(&self) -> PathBuf {
+        match self.path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+            Some(dir) => dir.join("sounds"),
+            None => std::env::temp_dir().join(format!("relay-sounds-{}", std::process::id())),
         }
     }
 

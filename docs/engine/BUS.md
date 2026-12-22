@@ -574,6 +574,9 @@ relay submit <branch> [--memory GB] [--untracked]
 relay undo [<n> [<path>…]] [--look] [--session NAME]
                                              this session's turns that changed files; with n, the files as they
                                              were before turn n (§10.25). --look only says what it would do
+relay undo --copies [PATH] | --restore <n> [<path>…]
+                                             the copies kept of files git did not have, before a call in the
+                                             project's own folder took them away; and putting them back
 relay ping                                   liveness; exit 0 if the engine answers
 relay mcp                                    stdio MCP server; actor bound from this environment
 relay serve [--instance dev|test] [--store <path>]   run a headless engine (owns the socket)
@@ -645,7 +648,7 @@ allow-sets, straight from SPEC §3's agent action list plus reads:
 
 | role | may call |
 |---|---|
-| `builder` | all queries · `task.link_commit` · `task.changelog.write` (own) · `task.comment` (own) · `task.update` (own; body/changelog only) · `mailbox.*` · `notes.append` · `overlap.flag/ack` · `integration.request` · `session.done/report/intent/claim/release` (self) · `device.claim/release` · `machine.claim/release` · `machine.run.open/stop` · `usage.report` · `guardrail.gate/check` |
+| `builder` | all queries · `sound.*` · `task.link_commit` · `task.changelog.write` (own) · `task.comment` (own) · `task.update` (own; body/changelog only) · `mailbox.*` · `notes.append` · `overlap.flag/ack` · `integration.request` · `session.done/report/intent/claim/release` (self) · `device.claim/release` · `machine.claim/release` · `machine.run.open/stop` · `usage.report` · `guardrail.gate/check` |
 | `reviewer` | all queries · `mailbox.*` · `notes.append` · `overlap.flag` · `task.changelog.write` / `task.comment` on the reviewed task · `session.done/report/intent/claim/release` (self) · `device.claim/release` · `machine.claim/release` · `machine.run.open/stop` · `usage.report` · `guardrail.check` — **nothing** that writes files, commits, or moves the task |
 | `docs` | builder's set minus `task.link_commit`/`integration.request`, plus `notes.create/update` |
 
@@ -1054,7 +1057,7 @@ Provider-neutral Markdown; the same for both providers.
 
 | op | attrs | payload → result |
 |---|---|---|
-| `guardrail.gate` | mutation · always · session · agent | `{ session, kind: "write"\|"commit"\|"exec", path?, new_text?, diff?, command?, cwd?, waits_s? }` → `{ verdict: "allow" }` — the enforcement door (§9.3); may create a hold, announced as `guardrail.held {hold_id, session, policy, message}`. `waits_s`: the caller keeps the call waiting that long for the person's answer and sends the same gate again itself (a chat's hook), so an answer given in that time is not also mailed to the session. Refuse and hold arrive as typed `refused` / `held` errors, never as a verdict |
+| `guardrail.gate` | mutation · always · session · agent | `{ session, kind: "write"\|"commit"\|"exec", path?, new_text?, diff?, command?, cwd?, waits_s?, risky?, kept? }` → `{ verdict: "allow", asks?, granted? }` — the enforcement door (§9.3); may create a hold, announced as `guardrail.held {hold_id, session, policy, message}`. `risky`: why Relay's hook judges the command risky (refused; held in the project's own folder); `kept`: it judged the call harmless there and has a copy of what it takes away. `waits_s`: the caller keeps the call waiting that long for the person's answer and sends the same gate again itself (a chat's hook), so an answer given in that time is not also mailed to the session. Refuse and hold arrive as typed `refused` / `held` errors, never as a verdict |
 | `guardrail.holds.list` | query | `{ project_id?, session?, open_only? = true, limit? (200, ≤1000) }` → `{ holds: Hold[] }` — newest first; a string over 64 KiB in `details` is cut to its first 4 KiB. An agent sees its own project's only (another `project_id` is `actor.scope`) |
 | `guardrail.hold.get` | query · user | `{ hold_id, full? }` → `{ hold, request, elided? }` — the frozen action without its auth; unless `full`, each string over 64 KiB in `request.payload` or `hold.details` is cut to its first 4 KiB and its JSON pointer listed in `elided`. `guardrail.confirm` replays the stored action whole |
 | `guardrail.confirm` | mutation · always · user | `{ hold_id, scope? }` → `{ hold: Hold, outcome: Response }` (§9.4); for an exception request `scope` is `once`\|`session` and nothing is replayed (§9.5) |
@@ -1209,7 +1212,7 @@ write holding it returned; `batch_bytes`).
 
 Settings tree top-level keys (each documented where its feature lands): `appearance`,
 `notifications`, `providers`, `guardrails` (its `roles` are the §9.1 allow-sets), `undo`,
-`audit`, `usage`, `device`, `layout` (`layout.current.<project>`), `keybindings` (shortcut → op
+`audit`, `usage`, `device`, `sound` (`sound.credits_a_day`, §10.26), `layout` (`layout.current.<project>`), `keybindings` (shortcut → op
 envelope, SPEC §2). Unread defaults were dropped (RA-253): `parking`, `theme` and a top-level
 `roles` are no longer part of the tree, though an arbitrary path can still be written.
 `guardrails` is the one subtree with a fixed shape: `settings.set` under it refuses a key the
@@ -1531,8 +1534,8 @@ Remotion's types: `hooks::claude_settings`). What reads the folder through the N
 | `video.voices` | query · unlocked · plugin `video` | `{ search? }` → `{ voices: VoiceInfo[] }` |
 | `video.sfx` / `video.music` | mutation · always · staged · plugin `video` | `{ video_id, prompt, seconds?, influence?, loop?, name?, overwrite? }` / `{ video_id, prompt, seconds (3–600), instrumental? = true, model?, name?, overwrite? }` → `{ asset, seconds }` |
 | `video.transcribe` | query · unlocked · plugin `video` | `{ video_id, asset, language?, expect? }` → `{ text, language, words, misheard? }` — ElevenLabs speech to text; `misheard` aligns the words heard with `expect` |
-| `video.elevenlabs.status` | query · unlocked · plugin `video` | `{}` → `{ saved, tier?, characters_left? }` |
-| `video.elevenlabs.key_set` / `key_remove` | mutation · global · user only (`key_set` never audited) | `{ key }` / `{}` → the status — the key checked with ElevenLabs (`video.elevenlabs.key`), kept in the desktop keyring, or a 0600 file beside the test store. ElevenLabs refusals: `video.elevenlabs.no_key`, `.key`, `.quota`, `.busy`, `.invalid`, `.voice`, `.timeout`, `.offline` |
+| `video.elevenlabs.status` | query · unlocked · plugin `video` | `{}` → `{ saved, tier?, characters_left?, a_month?, a_day?, a_day_set, spent_today }` — `a_day` is what agents may spend a day (§10.26) |
+| `video.elevenlabs.key_set` / `key_remove` | mutation · global · user only (`key_set` never audited) | `{ key }` / `{}` → the status — the key checked with ElevenLabs (`video.elevenlabs.key`), kept in the desktop keyring, or a 0600 file beside the test store. ElevenLabs refusals: `video.elevenlabs.no_key`, `.key`, `.quota`, `.busy`, `.invalid`, `.voice`, `.format`, `.server`, `.timeout`, `.lost`, `.offline`; an agent past its day is `sound.cap` (§10.26) |
 | `video.version.restore` | mutation · always · inverse · staged · plugin `video` | `{ video_id, version }` → `{ video, previous }` — records the code as it is, then puts the folder back as `version` had it (files written from their kept contents, files it did not hold removed; `out/`, `public/assets/`, dot-files and files over 2 MiB untouched) and records that; `previous` is the version a restore of which undoes it. An unknown version is `not_found` / `video.version`. `paths` (≤100, relative: files, or folders whose files) restores only those, each written back or removed as the version has it, the rest left; a path in neither the version nor the folder, or out of it, is `invalid` / `video.version`. Answers `changed` (as a version's), `missing` (named with no copy kept) and `left` (links and files over 2 MiB not removed) |
 | `video.version.label` | mutation · always · inverse · plugin `video` | `{ video_id, version, label? }` → `Version` — names a version (1–80 characters, trimmed; none or `null` takes the name off; migration v36's `video_versions.label`); `video.get` lists named versions however old. The undo puts the name before back |
 | `video.version.diff` | query · unlocked · plugin `video` | `{ video_id, from, to?, paths? }` → `{ from, to, files: [{ path, change, diff?, note? }] }` — every kept file that differs between two versions (`to` absent: the folder now, recorded as a version first), `changed`, `added` or `removed`, each text file as a unified diff (3 lines of context, `similar` with a 200 ms deadline), at most 3,000 lines in all; `note` says why there is none: `binary`, `not_kept` (over 2 MiB) or `cut` |
@@ -1747,6 +1750,44 @@ prompt arrives and again when it ends, and the first tool of a turn waits for th
   hand, reads as the turn's.
 - Kept in `undo/<session id>/` beside the store: 100 points, 7 days, until the session closes. The copies
   share their blocks with the files on Btrfs and XFS. Event: `undo.done` (`{ session, session_id, point, files }`).
+
+**Kept copies.** In the project's own folder, where the person works too, a call that writes over or
+deletes files git has no copy of runs only once Relay's hook has copied them
+([CHAT.md](CHAT.md), "What stops").
+
+| op | attrs | payload → result |
+|---|---|---|
+| `undo.copies` | query | `{ session, path?, limit? = 20 }` → `{ copies: { copy, at, by, files, paths, bytes }[] }` — of the session's folder, any chat's, newest first; `paths` names 20 of `files`; only those with a file at or under `path` when given |
+| `undo.restore` | mutation · staged | `{ session, copy, paths? }` → `{ files, left: { path, why }[], undo? }` — puts them back; what is there now and git does not have is copied first (`undo` takes this back), and nothing is written when it cannot be (`undo.restore`). `undo.copy_unknown` for copies of another folder |
+
+They are in `undo/aside/<n>/` beside the store, one folder a call, and outlive the session: 14 days since they
+were last needed, 20 GB and 5,000 calls in all, the oldest first and never one of the last hour. The retention
+pass removes them (`purge`), not the hook.
+
+### 10.26 sound
+
+Sound effects, voice and music for any project, made with the ElevenLabs key the person saved, and a
+check of any sound (docs/SOUND.md). No plugin. Requests, decoding and files run with nothing locked; a
+batch is a job of its own thread.
+
+| op | attrs | payload → result |
+|---|---|---|
+| `sound.plan` | query · unlocked | `{ project_id, sounds: SoundSpec[] (1–60) }` → `{ said, fits, estimate, budget, sounds: { name, kept, to_make, credits }[] }` — nothing is made or paid |
+| `sound.make` | mutation · always · staged | `{ project_id, sounds, again?, timeout_ms? = 10 min (≤ 1 h) }` → `{ job, done, said, spent, spent_estimated, left_before?, budget, sounds: { name, takes, picked?, why, placed?, failed }[] }` — takes that are there already with the same words are not paid for again, unless `again`. Event: `sound.made` (`{ project_id, job, session }`) |
+| `sound.wait` | query · unlocked | `{ project_id, job, timeout_ms? }` → as `sound.make` |
+| `sound.check` | query · unlocked | `{ project_id, path, expect?, count?, loop?, mono? }` → `{ verdict: good\|doubtful\|bad, wrong, notes, picture?, seconds, channels, hums, hums_at_hz?, hits, lufs?, peak_db, floor_db, lead_s, tail_s }` — a file of the agent's checkout or a take of its project |
+| `sound.list` | query · unlocked | `{ project_id, name? }` → `{ folder, sounds: { name, takes, placed }[], budget }` |
+| `sound.place` | mutation · always · staged | `{ project_id, take, to, mono? }` → `{ path, replaced }` — a file, no row, so no event (§3.3) |
+| `sound.voices` | query · unlocked | `{ search? }` → `{ voices }` |
+
+- `SoundSpec`: `{ name, what? = effect\|voice\|music, prompt, seconds?, loop?, takes? = 1 (≤ 10), expect? = breath\|hit\|voice\|tone\|music\|ambience, count?, mono?, to?, voice?, influence?, model? }`.
+- `budget`: `{ left?, a_day?, set_by_person, spent_today }`, in credits. Before each paid request of an agent
+  (`video.voice`, `.sfx`, `.music` and `.transcribe` too) its estimate is held against the day in one
+  transaction; past it `refused`/`sound.cap`, past the plan `sound.credits`, with a plan that cannot be read
+  and no setting `sound.no_cap`. The day's most is `settings: sound.credits_a_day`, else a tenth of the plan's
+  month; the person's own requests are written down and not held to it.
+- `to` is a path inside the caller's own checkout ending in wav, mp3, ogg or flac: `sound.to` when it is
+  outside, protected, or over a file that git does not hold as it is and Relay did not put there.
 
 ## 11. Entity shapes (results)
 

@@ -156,6 +156,7 @@ def source_file(package, relative):
 if "sources" in checks and not cancelled:
     # What the asset recorded of its source when it was imported is in the registry: nothing loads.
     known = gone = stale = older = untold = 0
+    same_part = set(ARGS.get("same_part") or [])
     for d in assets:
         text = d.get_tag_value("AssetImportData")
         try:
@@ -183,9 +184,12 @@ if "sources" in checks and not cancelled:
                     changed = hashlib.md5(f.read()).hexdigest() != digest
             else:
                 changed = True
+            if changed and str(d.package_name) in same_part:
+                continue  # another part of the file changed, and not what this asset is made from
             if changed and at > then:
                 stale += 1
-                finding("source", str(d.package_name), "%s changed after it was imported: the game still has the old one" % path, "import it again")
+                finding("source", str(d.package_name), "%s changed after it was imported: the game still has the old one" % path,
+                        "ue_model {art: the file, into: its folder} for a .glb, which renews all of it in place; an import of the file over an asset of its name renews only that one, and no clip, texture or material beside it")
             elif changed:
                 older += 1
                 finding("source", str(d.package_name), "%s is older than the file it was made from: importing it would put an old version back" % path,

@@ -44,7 +44,12 @@ fn roll(d: Q, line: V3) -> Q {
 }
 
 impl Driven {
-    fn local(&self, f: &Figure, p: &[Trs]) -> Trs {
+    /// The bone it is, the one it follows, and how much of that one's turn moves the skin on it.
+    pub fn follows(&self) -> (usize, usize, f32) {
+        (self.joint, self.of, if matches!(self.how, How::Hold(_) | How::Carry(_)) { 0. } else { 0.5 })
+    }
+
+    pub(super) fn local(&self, f: &Figure, p: &[Trs]) -> Trs {
         let (own, of) = (f.joints[self.joint].rest, f.joints[self.of].rest);
         let d = norm(qmul(p[self.of].r, inv(of.r)));
         let half = |q: Q| slerp(STILL, q, 0.5);

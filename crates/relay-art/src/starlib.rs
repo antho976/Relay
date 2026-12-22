@@ -132,7 +132,7 @@ pub fn seed_of(text: &str) -> u64 {
 // ------------------------------------------------------------------ argument matching
 
 pub(crate) struct Bound<'v> {
-    fname: &'static str,
+    pub fname: &'static str,
     names: &'static [&'static str],
     vals: Vec<Option<Value<'v>>>,
 }
@@ -655,7 +655,7 @@ fn asset_methods(builder: &mut MethodsBuilder) {
         #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
-        const N: &[&str] = &["collide", "ao", "sharp", "lods", "shatter"];
+        const N: &[&str] = &["collide", "ao", "sharp", "lods", "shatter", "tris"];
         let b = bind("done", N, 0, &args.items, &kwargs)?;
         let collide = match b.string("collide", "hull")?.as_str() {
             "hull" => Collide::Hull,
@@ -669,7 +669,7 @@ fn asset_methods(builder: &mut MethodsBuilder) {
             None => None,
             Some(v) => Some(v.downcast_ref::<crate::star_solid::ShatterValue>().ok_or_else(|| anyhow::anyhow!("done() `shatter` should be made by shatter(n, ...)"))?.0.clone()),
         };
-        let d = Done { collide, ao: b.f64("ao", 0.10)?.max(0.), sharp: b.f64("sharp", 50.)?, lods: lods.into_iter().map(|v| num(v, "done() `lods`")).collect::<anyhow::Result<_>>()?, shatter };
+        let d = Done { collide, ao: b.f64("ao", 0.10)?.max(0.), sharp: b.f64("sharp", 50.)?, lods: lods.into_iter().map(|v| num(v, "done() `lods`")).collect::<anyhow::Result<_>>()?, shatter, tris: b.get("tris").map(|v| num(v, "done() `tris`").and_then(|n| if (100. ..=2e6).contains(&n) { Ok(n as u32) } else { anyhow::bail!("done() `tris` is from 100 to 2,000,000, not {n}") })).transpose()? };
         if d.lods.iter().any(|l| *l <= 0. || *l >= 1.) {
             anyhow::bail!("done() `lods` are shares of the triangles, such as [.5, .2]");
         }
@@ -682,11 +682,20 @@ fn asset_methods(builder: &mut MethodsBuilder) {
             anyhow::bail!("{} is already done()", asset.name);
         }
         if collide == Collide::Boxes && asset.hulls.is_empty() {
-            r.warnings.push(Warning { at: span, message: format!("{} has collide=\"boxes\" but no hull() boxes, so it gets no collision", h.name), fix: "add a.hull(size, at) before done(), or use collide=\"hull\"".into() });
+            r.warnings.push(Warning { at: span.clone(), message: format!("{} has collide=\"boxes\" but no hull() boxes, so it gets no collision", h.name), fix: "add a.hull(size, at) before done(), or use collide=\"hull\"".into() });
         }
         let asset = &mut r.assets[h.index];
         if asset.parts.is_empty() {
             r.warnings.push(Warning { at: here(eval, &s.file), message: format!("{} has no parts", h.name), fix: "add shapes before done()".into() });
+        }
+        // What is sculpted shares out how fine it is.
+        let parts = &mut r.assets[h.index].parts;
+        let fine = parts.iter().filter(|p| crate::sculpt::fine(&p.shape).is_some()).count() as u32;
+        if fine > 1 {
+            parts.iter_mut().for_each(|p| crate::sculpt::shared(&mut p.shape, fine));
+        }
+        if d.tris.is_some() && fine == 0 {
+            r.warnings.push(Warning { at: span, message: format!("{} has nothing sculpted for done(tris=) to thin", h.name), fix: "use .fewer(tris=) on a solid, or sculpt one (art_spec(\"solids\"))".into() });
         }
         r.assets[h.index].done = Some(d);
         Ok(this)

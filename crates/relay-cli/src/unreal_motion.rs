@@ -39,6 +39,12 @@ pub struct Film {
     pub things: Vec<String>,
     #[serde(default)]
     pub loose: Vec<Loose>,
+    /// What the recorder did not look at, and why.
+    #[serde(default)]
+    pub unchecked: Vec<String>,
+    /// The bodies that `people` left out: not missing from the film, not filmed.
+    #[serde(default)]
+    pub passed_over: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -59,14 +65,37 @@ pub struct Person {
     #[serde(default)]
     sole: BTreeMap<String, f32>,
     #[serde(default)]
-    items: BTreeMap<String, Item>,
+    pub items: BTreeMap<String, Item>,
+    /// The skeletal mesh assets it is made of: the body, its clothes, its face.
+    #[serde(default)]
+    pub meshes: Vec<String>,
 }
 
+/// What a hand holds: attached to it, or moving with it whoever moves it.
 #[derive(Deserialize)]
-struct Item {
+pub struct Item {
     bone: String,
+    /// Every hand on it; films before 2026-12-22 name one.
+    #[serde(default)]
+    hands: Vec<String>,
     thick: f32,
     ends: Vec<Option<[f32; 6]>>,
+}
+
+impl Item {
+    pub fn hands(&self) -> Vec<&str> {
+        if self.hands.is_empty() { vec![&self.bone] } else { self.hands.iter().map(String::as_str).collect() }
+    }
+
+    /// The two ends of its long side in a frame of the person, while it is held.
+    pub fn line(&self, k: usize) -> Option<(V3, V3)> {
+        self.ends.get(k).copied().flatten().map(|e| ([e[0], e[1], e[2]], [e[3], e[4], e[5]]))
+    }
+
+    /// The frames of the person in which it is held, in runs.
+    pub fn held(&self) -> Vec<(usize, usize)> {
+        runs(self.ends.iter().map(Option::is_some), 1, 1)
+    }
 }
 
 /// frame, person, bone, thing, cm under its surface, and the way out (films before 2026-12-21 have none).
@@ -100,6 +129,18 @@ impl Film {
         let Some(c) = self.camera.get(frame) else { return 0.0 };
         let away = len(sub(at, [c[0], c[1], c[2]])).max(10.0);
         self.size[0] / (2.0 * away * (c[6].to_radians() / 2.0).tan().max(0.01))
+    }
+
+    /// Where a place is in the picture of a frame, in pixels; none behind the camera. A joint has
+    /// what the engine itself said (`screen`).
+    pub fn project(&self, frame: usize, at: V3) -> Option<[f32; 2]> {
+        let c = self.camera.get(frame)?;
+        let ((sp, cp), (sy, cy), (sr, cr)) = (c[3].to_radians().sin_cos(), c[4].to_radians().sin_cos(), c[5].to_radians().sin_cos());
+        let d = sub(at, [c[0], c[1], c[2]]);
+        let away = dot(d, [cp * cy, cp * sy, sp]);
+        let (x, y) = (dot(d, [sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, -sr * cp]), dot(d, [-(cr * sp * cy + sr * sy), cy * sr - cr * sp * sy, cr * cp]));
+        let k = self.size[0] / (2.0 * (c[6].to_radians() / 2.0).tan().max(0.01));
+        (away > 1.0).then(|| [self.size[0] / 2.0 + k * x / away, self.size[1] / 2.0 - k * y / away])
     }
 }
 
@@ -150,9 +191,10 @@ pub enum Limb { Hand, Foot, Arm, Leg, Head, Trunk }
 
 const FINGERS: [&str; 5] = ["thumb", "index", "middle", "ring", "pinky"];
 
-fn finger(bone: &str) -> bool {
+pub fn finger(bone: &str) -> bool {
     let b = bone.to_ascii_lowercase();
-    FINGERS.iter().any(|f| b.contains(f))
+    // A MetaHuman's toes are called `indextoe_01_l`.
+    !b.contains("toe") && FINGERS.iter().any(|f| b.contains(f))
 }
 
 pub fn limb(bone: &str) -> Limb {
@@ -334,7 +376,7 @@ impl Judge<'_> {
         for (name, item) in &p.items {
             let Some(hand) = p.index(&item.bone) else { continue };
             let near: Vec<usize> = (0..p.bones.len()).filter(|&i| limb(&p.bones[i]) == Limb::Hand && side(&p.bones[i]) == side(&item.bone)).collect();
-            let line = |k: usize| item.ends.get(k).copied().flatten().map(|e| ([e[0], e[1], e[2]], [e[3], e[4], e[5]]));
+            let line = |k: usize| item.line(k);
             let into: Vec<(f32, usize)> = (0..p.frames()).map(|k| line(k).map_or((0.0, 0), |l| {
                 body.iter().map(|&(u, i)| (thick(&p.bones[i]).min(thick(&p.bones[u])) + item.thick.min(3.0) - between(l, (p.at[k][u], p.at[k][i])), i)).fold((0.0, 0), |a, b| if b.0 > a.0 { b } else { a })
             })).collect();
@@ -358,13 +400,14 @@ impl Judge<'_> {
         for s in ['l', 'r'] {
             let Some(hand) = p.joint(Limb::Hand, s) else { continue };
             // A hand that holds something rests as that thing does.
-            if p.items.values().any(|i| side(&i.bone) == s) { continue }
+            let holds = |k: usize| p.items.values().any(|i| i.line(k).is_some() && i.hands().iter().any(|h| side(h) == s));
             let (Some(first), Some(last)) = (knuckle(p, "index", s), knuckle(p, "pinky", s).or(knuckle(p, "middle", s))) else { continue };
             let gaps: Vec<&Vec<Option<(f32, usize)>>> = p.gap.iter().filter(|(b, _)| finger(b) && side(b) == s && !b.to_ascii_lowercase().contains("thumb")).map(|(_, g)| g).collect();
             let Some(wrist) = p.gap.get(&p.bones[hand]) else { continue };
             let speed = p.speed(hand, self.film.fps);
             // cm: the wrist over what is under it, the lowest fingertip over the same, and what it is.
             let rest: Vec<Option<(f32, f32, usize)>> = (0..p.frames()).map(|k| {
+                if holds(k) { return None }
                 let (w, on) = wrist.get(k).copied().flatten()?;
                 let tip = gaps.iter().filter_map(|g| g.get(k).copied().flatten()).filter(|g| g.1 == on).map(|g| g.0).fold(f32::MAX, f32::min);
                 let palm = unit(cross(sub(p.at[k][first], p.at[k][hand]), sub(p.at[k][last], p.at[k][hand])));
@@ -662,12 +705,11 @@ pub fn line(film: &Film, f: &Finding, more: &[&Finding]) -> String {
 }
 
 /// What `ue_film` answers, and everything in `findings.json`.
-pub fn report(film: &Film, folder: &Path) -> Result<Map<String, Value>> {
-    let judged = judge(film);
+pub fn report(film: &Film, judged: &Judged, folder: &Path) -> Result<Map<String, Value>> {
     let every: Vec<Value> = judged.findings.iter().map(|f| json!({"kind": f.kind, "person": f.who, "part": f.part, "thing": f.thing, "shot": film.shot(f.at), "from_s": round(film.second(f.from)), "to_s": round(film.second(f.to)),
         "at_s": round(film.second(f.at)), "frame": f.at, "off": round(f.off), "px": round(f.px), "says": f.words})).collect();
     std::fs::write(folder.join("findings.json"), serde_json::to_vec(&every)?)?;
-    Ok(answer(film, &judged))
+    Ok(answer(film, judged))
 }
 
 fn round(v: f32) -> f64 { (v as f64 * 100.0).round() / 100.0 }
@@ -689,7 +731,31 @@ pub fn answer(film: &Film, judged: &Judged) -> Map<String, Value> {
         let unseen = (!rest.is_empty()).then(|| format!("{} that the camera does not show ({})", rest.len(), kinds.into_iter().collect::<Vec<_>>().join(", ")));
         out.insert("more".into(), json!(format!("in findings.json: {}", smaller.into_iter().chain(unseen).collect::<Vec<_>>().join(" and "))));
     }
-    out.insert("people".into(), json!(film.people.iter().map(|(n, p)| (n.clone(), json!(format!("{}, {} joints{}, {:.0}% still", p.class, p.bones.len(), if p.face.is_empty() { String::new() } else { format!(", {} face curves", p.face.len()) }, judged.still[n])))).collect::<Map<_, _>>()));
+    out.insert("people".into(), json!(film.people.iter().map(|(n, p)| (n.clone(), json!(format!("{}, {} joints{}, {:.0}% still{}", p.class, p.bones.len(), if p.face.is_empty() { String::new() } else { format!(", {} face curves", p.face.len()) }, judged.still[n], holding(film, p))))).collect::<Map<_, _>>()));
+    let unchecked = unchecked(film);
+    if !unchecked.is_empty() { out.insert("unchecked".into(), json!(unchecked)); }
+    out
+}
+
+/// What each hand holds, and when: what the findings took as held can be read off.
+fn holding(film: &Film, p: &Person) -> String {
+    p.items.iter().map(|(name, item)| {
+        let hands: Vec<String> = item.hands().iter().map(|h| part_name(Limb::Hand, side(h))).collect();
+        let runs = item.held();
+        let when: Vec<String> = runs.iter().take(3).map(|(a, b)| format!("{:.1} to {:.1} s", film.second(a + p.from), film.second(b + p.from))).collect();
+        let always = matches!(runs[..], [(0, b)] if b + 1 >= p.frames());
+        format!("; {} in its {}{}", name, hands.join(" and "), if always { String::new() } else { format!(" {}{}", when.join(", "), if runs.len() > 3 { ", …" } else { "" }) })
+    }).collect()
+}
+
+/// What the recorder did not look at, with what its numbers show was not there to look at.
+fn unchecked(film: &Film) -> Vec<String> {
+    let mut out = film.unchecked.clone();
+    // A film with contacts has looked under every foot that is there.
+    let looked = |p: &Person| p.gap.keys().any(|b| limb(b) == Limb::Foot);
+    let none = |p: &Person| p.gap.iter().filter(|(b, _)| limb(b) == Limb::Foot).all(|(_, g)| g.iter().all(Option::is_none));
+    let bare: Vec<&str> = film.people.iter().filter(|(_, p)| looked(p) && none(p)).map(|(n, _)| n.as_str()).collect();
+    if !bare.is_empty() { out.push(format!("how feet stand, with nothing solid within 15 cm under them: {}", bare.join(", "))); }
     out
 }
 
@@ -741,6 +807,47 @@ pub mod tests {
         assert_eq!(serde_json::from_str::<Film>(old).unwrap().through.len(), 1);
     }
 
+    /// One actor of a scene's own code: a man in three meshes, a giant made where he stands, and a sword
+    /// that the code moves with his hand, beside a door he opens, a cup he touches and a cuff he wears.
+    #[test]
+    fn every_body_of_an_actor_is_followed_and_what_a_hand_carries_is_held() {
+        let dir = tempfile::tempdir().unwrap();
+        let Some(film) = filmed(dir.path(), &["--pair", "--seconds", "7"]) else { return };
+        assert_eq!(film.people.keys().collect::<Vec<_>>(), ["Guard", "Scene Body", "Scene Giant"]);
+        let man = &film.people["Scene Body"];
+        assert_eq!(man.meshes, ["MHC_Man_Body", "SKM_Face", "SK_Man"], "his clothes and his face are he");
+        assert_eq!(film.people["Guard"].bones.len(), 52, "by the mesh that leads what is seen");
+        assert!(film.people["Scene Giant"].from <= 5, "parted as soon as they stand apart");
+        assert_eq!(man.items.keys().collect::<Vec<_>>(), ["SM_Sword"], "no door, handle, cup or cuff");
+        let runs = man.items["SM_Sword"].held();
+        assert!(runs.len() == 1 && (45..=65).contains(&runs[0].0) && (145..=155).contains(&runs[0].1), "from the grip until it is let go: {runs:?}");
+        let judged = judge(&film);
+        assert!(judged.findings.iter().any(|f| f.kind == "held" && f.words.starts_with("SM_Sword goes") && f.thing == "SM_Glass"), "what it goes through is said");
+        let said = Value::Object(answer(&film, &judged));
+        assert!(said["people"]["Scene Body"].as_str().unwrap().contains("; SM_Sword in its right hand 1.") , "{said}");
+        let unchecked = said["unchecked"].to_string();
+        for what in ["never visible: Scene Ghost", "SKM_Crab (8 of 17)", "skin through clothes", "fingers on what they hold (SM_Sword)", "the one actor Scene: ", "without collision: SM_Altar"] {
+            assert!(unchecked.contains(what), "{what}: {unchecked}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let film = filmed(dir.path(), &["--pair", "--seconds", "1", "--people", "giant"]).unwrap();
+        assert_eq!(film.people.keys().collect::<Vec<_>>(), ["Scene Giant"]);
+        assert!(film.unchecked[0] == "left out by `people`: Guard, Scene Body", "{:?}", film.unchecked);
+    }
+
+    /// The camera's own numbers put a place where the engine says it is.
+    #[test]
+    fn a_place_is_where_the_engine_puts_it_in_the_picture() {
+        let dir = tempfile::tempdir().unwrap();
+        let Some(film) = filmed(dir.path(), &["--seconds", "3"]) else { return };
+        for p in film.people.values() {
+            for (i, seen) in p.screen[80].iter().enumerate() {
+                let (Some(seen), Some(at)) = (seen, film.project(80, p.at[80][i])) else { continue };
+                assert!((seen[0] * film.size[0] - at[0]).abs() < 1.0 && (seen[1] * film.size[1] - at[1]).abs() < 1.0, "{seen:?} {at:?}");
+            }
+        }
+    }
+
     /// What judging a long film costs: `cargo test -p relay-cli --bin relay a_long_film -- --ignored --nocapture`
     #[test]
     #[ignore]
@@ -758,6 +865,11 @@ pub mod tests {
         }
         let answer = Value::Object(answer(&film, &judge(&film))).to_string();
         println!("{} MB read in {:.0} ms, judged in {:.0} ms, answer {} bytes\n{answer}", std::fs::metadata(dir.path().join("joints.json")).unwrap().len() >> 20, median(read) * 1e3, median(judged) * 1e3, answer.len());
+    }
+
+    #[test]
+    fn a_toe_is_no_finger() {
+        assert_eq!([limb("indextoe_01_r"), limb("index_01_r"), limb("bigtoe_02_l"), limb("ball_l")], [Limb::Foot, Limb::Hand, Limb::Foot, Limb::Foot]);
     }
 
     #[test]

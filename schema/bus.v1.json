@@ -4,7 +4,7 @@
   "title": "RELAY v4 command bus",
   "description": "Generated from crates/relay-bus by `relay schema`. Do not edit; see docs/engine/BUS.md.",
   "version": 1,
-  "op_count": 500,
+  "op_count": 509,
   "envelope": {
     "request": {
       "$ref": "#/$defs/Request"
@@ -2547,6 +2547,44 @@
       },
       "result": {
         "$ref": "#/$defs/UndoOut"
+      }
+    },
+    "undo.copies": {
+      "summary": "Copies of files git did not have, kept before a call in the project's own folder took them away; newest first",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "session",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/UndoCopiesIn"
+      },
+      "result": {
+        "$ref": "#/$defs/UndoCopiesOut"
+      }
+    },
+    "undo.restore": {
+      "summary": "Put kept copies back in their places; what is there is kept first",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "session",
+      "actors": "all",
+      "doors": "all",
+      "emits": [
+        "undo.done"
+      ],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/UndoRestoreIn"
+      },
+      "result": {
+        "$ref": "#/$defs/UndoRestoreOut"
       }
     },
     "guardrail.gate": {
@@ -8501,6 +8539,134 @@
       },
       "result": {
         "$ref": "#/$defs/VideoKitStatus"
+      }
+    },
+    "sound.plan": {
+      "summary": "What sounds would cost before they are made (ElevenLabs effects, voice, music): credits, what the plan has left, what agents may still spend today. Takes sound.make's list",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "project",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/SoundPlanIn"
+      },
+      "result": {
+        "$ref": "#/$defs/SoundPlanOut"
+      }
+    },
+    "sound.make": {
+      "summary": "Make sound effects, voice and music with the person's ElevenLabs key (you never see it): a batch, several takes each. Every take is kept and checked; the best goes to `to` in your checkout. Set `expect`, and look at a take's picture: you cannot hear it. Costs credits, never twice for the same words",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "project",
+      "actors": "all",
+      "doors": "all",
+      "emits": [
+        "sound.made"
+      ],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/SoundMakeIn"
+      },
+      "result": {
+        "$ref": "#/$defs/SoundMakeOut"
+      }
+    },
+    "sound.wait": {
+      "summary": "Wait for a sound.make that was still at work; answers as it does",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "project",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/SoundWaitIn"
+      },
+      "result": {
+        "$ref": "#/$defs/SoundMakeOut"
+      }
+    },
+    "sound.check": {
+      "summary": "Hear a sound file for you: what is wrong with it for what it should be (a moan for a breath, two hits for one, clipped, cut off, a loop that does not meet), its loudness, and a picture of it to open. Free",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "project",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/SoundCheckIn"
+      },
+      "result": {
+        "$ref": "#/$defs/SoundCheckOut"
+      }
+    },
+    "sound.list": {
+      "summary": "Every take this project has, paid for and kept: words, credits, check, picture, and where each was put",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "project",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/SoundListIn"
+      },
+      "result": {
+        "$ref": "#/$defs/SoundListOut"
+      }
+    },
+    "sound.place": {
+      "summary": "Put another kept take in your checkout, when the person wants a sound swapped. Free",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "project",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/SoundPlaceIn"
+      },
+      "result": {
+        "$ref": "#/$defs/SoundPlaceOut"
+      }
+    },
+    "sound.voices": {
+      "summary": "The ElevenLabs voices sound.make can speak with, by name",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "project",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/VideoVoicesIn"
+      },
+      "result": {
+        "$ref": "#/$defs/VideoVoicesOut"
       }
     },
     "aide.summary": {
@@ -16736,6 +16902,151 @@
         "why"
       ]
     },
+    "UndoCopiesIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Only copies of this file, or of files in this folder, from the project's root."
+        },
+        "limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Default 20 calls, at most 200."
+        }
+      },
+      "required": [
+        "session"
+      ]
+    },
+    "UndoCopiesOut": {
+      "type": "object",
+      "properties": {
+        "copies": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UndoCopy"
+          }
+        }
+      },
+      "required": [
+        "copies"
+      ]
+    },
+    "UndoCopy": {
+      "type": "object",
+      "properties": {
+        "copy": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "The number `undo.restore` takes."
+        },
+        "at": {
+          "type": "string"
+        },
+        "by": {
+          "type": "string",
+          "description": "Whose call took the files away."
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many files it holds, and the first of them."
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "copy",
+        "at",
+        "by",
+        "files",
+        "paths",
+        "bytes"
+      ]
+    },
+    "UndoRestoreIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "copy": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Which copies, as `undo.copies` numbers them."
+        },
+        "paths": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Only these files, or folders; all of them otherwise."
+        }
+      },
+      "required": [
+        "session",
+        "copy"
+      ]
+    },
+    "UndoRestoreOut": {
+      "type": "object",
+      "properties": {
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "left": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UndoLeftOut"
+          },
+          "description": "The files left as they are, and why."
+        },
+        "undo": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "The copies of what was there before, which take this back."
+        }
+      },
+      "required": [
+        "files",
+        "left"
+      ]
+    },
     "GuardrailGateIn": {
       "type": "object",
       "additionalProperties": false,
@@ -16791,7 +17102,11 @@
             "string",
             "null"
           ],
-          "description": "With `command`: why Relay's hook judges it could harm the PC or files the agent did not make.\nRefused where the project asks only before risky changes, unless the person granted that\ncommand; not read elsewhere."
+          "description": "Why Relay's hook judges the command, or the one that makes this write, could harm the PC or\nfiles the agent did not make.\nRefused where the project asks only before risky changes, unless the person granted that\ncommand, and held for them in the project's own folder; not read elsewhere."
+        },
+        "kept": {
+          "type": "boolean",
+          "description": "Relay's hook judged the call harmless in the project's own folder, and has a copy of all it\ntakes away there that git does not have (`undo.copies`): how much it rewrites or deletes\nis no reason to stop it."
         }
       },
       "required": [
@@ -41596,6 +41911,31 @@
             "null"
           ],
           "format": "int64"
+        },
+        "a_month": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "The plan's credits a month."
+        },
+        "a_day": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "What agents may spend a day (`settings: sound.credits_a_day`, else a tenth of the month),\nwhether the person set it, and what they have spent today."
+        },
+        "a_day_set": {
+          "type": "boolean",
+          "default": false
+        },
+        "spent_today": {
+          "type": "integer",
+          "format": "int64",
+          "default": 0
         }
       },
       "required": [
@@ -41803,6 +42143,813 @@
           "description": "Set it up again even when it is ready (a damaged install)."
         }
       }
+    },
+    "SoundPlanIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "sounds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SoundSpec"
+          },
+          "minItems": 1,
+          "maxItems": 60
+        }
+      },
+      "required": [
+        "project_id",
+        "sounds"
+      ]
+    },
+    "SoundSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "`step-stone`: its takes are kept under this name.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "what": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SoundWhat"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Default effect."
+        },
+        "prompt": {
+          "type": "string",
+          "description": "What it sounds like; for a voice, the words said.",
+          "minLength": 1,
+          "maxLength": 5000
+        },
+        "seconds": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "An effect 0.5 to 30 (left out, ElevenLabs decides), music 3 to 600 (needed), a voice none."
+        },
+        "loop": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "An effect made to go round without a seam."
+        },
+        "takes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many takes it should have, 1 to 10 (default 1). Those there already count."
+        },
+        "expect": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SoundExpect"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What it must be, for the check that picks a take. A voice and music have their own."
+        },
+        "count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "With `expect` hit or breath: how many there should be."
+        },
+        "mono": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "One channel in the project (a sound with a place in the world)."
+        },
+        "to": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where the picked take goes: a path in your checkout, `Content/Audio/Step.wav`.",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "voice": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A voice's name or id (`sound.voices`).",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "influence": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "0 to 1: how closely an effect follows the prompt (default 0.3)."
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ElevenLabs' model, when not Relay's choice.",
+          "minLength": 1,
+          "maxLength": 60
+        }
+      },
+      "required": [
+        "name",
+        "prompt"
+      ]
+    },
+    "SoundWhat": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "effect",
+            "music"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "voice",
+          "description": "`prompt` is what is said."
+        }
+      ]
+    },
+    "SoundExpect": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "breath",
+          "description": "Air alone: a breath, a whoosh, a whisper, cloth. A voice in it is wrong."
+        },
+        {
+          "type": "string",
+          "const": "hit",
+          "description": "One or more hits: a footstep, a clap, a drip. `count` says how many."
+        },
+        {
+          "type": "string",
+          "const": "voice",
+          "description": "Someone speaking, shouting or moaning."
+        },
+        {
+          "type": "string",
+          "const": "tone",
+          "description": "One steady pitch: a beep, a hum."
+        },
+        {
+          "type": "string",
+          "const": "music",
+          "description": "Judged on its loudness, clipping and ends alone."
+        },
+        {
+          "type": "string",
+          "const": "ambience",
+          "description": "A place or a texture (wind, a room, a drone): as music."
+        }
+      ],
+      "description": "What a sound is meant to be: the same measurements are right for one and wrong for another."
+    },
+    "SoundPlanOut": {
+      "type": "object",
+      "properties": {
+        "said": {
+          "type": "string",
+          "description": "In a sentence: what is made, what it costs, whether it fits."
+        },
+        "fits": {
+          "type": "boolean"
+        },
+        "estimate": {
+          "type": "integer",
+          "format": "int64",
+          "description": "From ElevenLabs' documented prices: an estimate, until it says what a take took."
+        },
+        "budget": {
+          "$ref": "#/$defs/SoundBudget"
+        },
+        "sounds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SoundPlanned"
+          }
+        }
+      },
+      "required": [
+        "said",
+        "fits",
+        "estimate",
+        "budget",
+        "sounds"
+      ]
+    },
+    "SoundBudget": {
+      "type": "object",
+      "properties": {
+        "left": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "Credits left in the plan, as ElevenLabs says."
+        },
+        "a_day": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "What agents may spend a day here, whether the person set it, and what they have spent today."
+        },
+        "set_by_person": {
+          "type": "boolean"
+        },
+        "spent_today": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "set_by_person",
+        "spent_today"
+      ]
+    },
+    "SoundPlanned": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "kept": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Takes with these words there already, and those to pay for."
+        },
+        "to_make": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "credits": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Estimated credits for them."
+        }
+      },
+      "required": [
+        "name",
+        "kept",
+        "to_make",
+        "credits"
+      ]
+    },
+    "SoundMakeIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "sounds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SoundSpec"
+          },
+          "minItems": 1,
+          "maxItems": 60
+        },
+        "again": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Pay for `takes` new ones although some with the same words are there."
+        },
+        "timeout_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "How long to wait for them, up to an hour (default 10 minutes); the takes go on after it."
+        }
+      },
+      "required": [
+        "project_id",
+        "sounds"
+      ]
+    },
+    "SoundMakeOut": {
+      "type": "object",
+      "properties": {
+        "job": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "done": {
+          "type": "boolean",
+          "description": "`false`: takes are still being made; sound.wait gives the rest."
+        },
+        "said": {
+          "type": "string"
+        },
+        "spent": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Credits these takes took, and how much of that is Relay's estimate."
+        },
+        "spent_estimated": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "left_before": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "What the plan had left before."
+        },
+        "budget": {
+          "$ref": "#/$defs/SoundBudget",
+          "description": "And now, with the day's."
+        },
+        "sounds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SoundMade"
+          }
+        }
+      },
+      "required": [
+        "job",
+        "done",
+        "said",
+        "spent",
+        "spent_estimated",
+        "budget",
+        "sounds"
+      ]
+    },
+    "SoundMade": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "takes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SoundTake"
+          },
+          "description": "Every take with these words, best first by the check."
+        },
+        "picked": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The take chosen, and why; none when none is what was asked for."
+        },
+        "why": {
+          "type": "string"
+        },
+        "placed": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where the chosen take was put in the project."
+        },
+        "failed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Each take that was not made, or a file that was not written, with the reason."
+        }
+      },
+      "required": [
+        "name",
+        "takes",
+        "why"
+      ]
+    },
+    "SoundTake": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "What sound.place takes: `step-stone/3f9a21bc-2`."
+        },
+        "path": {
+          "type": "string",
+          "description": "The take itself, kept outside the project."
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "credits": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "estimated": {
+          "type": "boolean",
+          "description": "`credits` is Relay's estimate: ElevenLabs did not say."
+        },
+        "made_at": {
+          "type": "string"
+        },
+        "check": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SoundCheckOut"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "path",
+        "prompt",
+        "credits",
+        "estimated",
+        "made_at"
+      ]
+    },
+    "SoundCheckOut": {
+      "type": "object",
+      "properties": {
+        "verdict": {
+          "$ref": "#/$defs/SoundVerdict"
+        },
+        "wrong": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What is wrong, plainly.",
+          "default": []
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What to know that is not wrong.",
+          "default": []
+        },
+        "picture": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The sound drawn: time across, pitch up with Hz marks, level under it. Open it: stripes over\neach other are a voice, an even haze is air, an upright edge is a hit."
+        },
+        "seconds": {
+          "type": "number",
+          "format": "double"
+        },
+        "channels": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "hums": {
+          "type": "number",
+          "format": "double",
+          "description": "Of its loud moments, how many hum as a voice does, 0 to 1, and at what pitch."
+        },
+        "hums_at_hz": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "hits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SoundHit"
+          }
+        },
+        "lufs": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "peak_db": {
+          "type": "number",
+          "format": "double"
+        },
+        "floor_db": {
+          "type": "number",
+          "format": "double",
+          "description": "Its quietest tenth, dBFS."
+        },
+        "lead_s": {
+          "type": "number",
+          "format": "double",
+          "description": "Silence before and after, seconds."
+        },
+        "tail_s": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "verdict",
+        "seconds",
+        "channels",
+        "hums",
+        "hits",
+        "peak_db",
+        "floor_db",
+        "lead_s",
+        "tail_s"
+      ]
+    },
+    "SoundVerdict": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "good",
+          "description": "Nothing wrong was measured."
+        },
+        {
+          "type": "string",
+          "const": "doubtful",
+          "description": "Usable, with something to know."
+        },
+        {
+          "type": "string",
+          "const": "bad",
+          "description": "Not what it was meant to be."
+        }
+      ]
+    },
+    "SoundHit": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "number",
+          "format": "double",
+          "description": "Seconds."
+        },
+        "db": {
+          "type": "number",
+          "format": "double",
+          "description": "Under the loudest moment, dB."
+        }
+      },
+      "required": [
+        "at",
+        "db"
+      ]
+    },
+    "SoundWaitIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "job": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "timeout_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "project_id",
+        "job"
+      ]
+    },
+    "SoundCheckIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "path": {
+          "type": "string",
+          "description": "A sound in your checkout (wav, mp3, ogg, flac), or a take's path.",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "expect": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SoundExpect"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "loop": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "mono": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "project_id",
+        "path"
+      ]
+    },
+    "SoundListIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Only the sounds whose name holds this."
+        }
+      },
+      "required": [
+        "project_id"
+      ]
+    },
+    "SoundListOut": {
+      "type": "object",
+      "properties": {
+        "folder": {
+          "type": "string",
+          "description": "The folder they are kept in, outside the project."
+        },
+        "sounds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SoundKept"
+          }
+        },
+        "budget": {
+          "$ref": "#/$defs/SoundBudget"
+        }
+      },
+      "required": [
+        "folder",
+        "sounds",
+        "budget"
+      ]
+    },
+    "SoundKept": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "takes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SoundTake"
+          }
+        },
+        "placed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SoundPlacedAt"
+          },
+          "description": "Where one of them was put in a checkout: the take's id and the path."
+        }
+      },
+      "required": [
+        "name",
+        "takes"
+      ]
+    },
+    "SoundPlacedAt": {
+      "type": "object",
+      "properties": {
+        "take": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "take",
+        "path"
+      ]
+    },
+    "SoundPlaceIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "take": {
+          "type": "string",
+          "description": "A take's id: `step-stone/3f9a21bc-2`.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "to": {
+          "type": "string",
+          "description": "A path in your checkout; its extension says the format.",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "mono": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "project_id",
+        "take",
+        "to"
+      ]
+    },
+    "SoundPlaceOut": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "replaced": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "replaced"
+      ]
     },
     "AideSummary": {
       "type": "object",

@@ -1,4 +1,5 @@
 //! Puts a mark at the start of every function of a copy of the engine, to learn which tests run it.
+#![allow(clippy::needless_range_loop)]
 use relay_coding::source::{lang, Source};
 fn main() {
     let root = std::env::args().nth(1).unwrap();

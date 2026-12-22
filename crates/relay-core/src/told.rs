@@ -25,6 +25,23 @@ pub struct Told {
     pub plugins: String,
     /// The person's rules that are on: each one's name and text.
     pub rules: Vec<(String, String)>,
+    /// The person's login shell by name (`fish`); empty when it is not known.
+    pub shell: String,
+}
+
+/// The person's login shell by name: their passwd entry's, else `$SHELL`'s (`providers::login_shell`).
+pub fn shell() -> String {
+    crate::providers::login_shell().file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// The shell line of a chat's text, when the person's shell is not bash or zsh, which the commands
+/// Relay tells agents to write are for; empty otherwise.
+fn shell_line(told: &Told) -> String {
+    let shell = told.shell.trim();
+    if shell.is_empty() || shell == "bash" || shell == "zsh" {
+        return String::new();
+    }
+    format!("Commands meant for them to paste must work in their login shell, {shell}.\n")
 }
 
 /// The person's rules as an agent is told them; empty when none is on.
@@ -41,21 +58,21 @@ pub fn rules(rules: &[(String, String)]) -> String {
 
 /// What Relay asks of every chat that works in a folder.
 const ASKED: &str = "\
-- Work in steps: put them in `plan` before you start, and mark each as you go. A step names the files it touches, so others keep off them.
+- Work in steps: put them in `plan` before starting, and mark each as you go. A step names its files, so others keep off them.
 - What you need from the person goes through `ask`. It waits for them; go on with other steps meanwhile.
-- When something is refused, do not work around it. If you cannot do without it, ask with `guardrail`, saying why, and go on meanwhile.
+- When something is refused, do not work around it. If you cannot do without it, ask with `guardrail`, saying why; go on meanwhile.
 - \"Design\", \"video\" and \"clip\" mean Relay's own tools.
 - Temporary files go in $TMPDIR, cleared when this chat closes. Big files other chats need go in $RELAY_SHARED.
-- A program that takes several GB of memory or graphics memory starts through `relay turn`.
-- Commands over a few minutes: `relay turn --background --expect <time>` outlives Claude Code's limit and says when it ends.
+- A program needing several GB of memory or graphics memory starts through `relay turn`.
+- Commands over a few minutes: `relay turn --background --expect <time>` outlives Claude Code's limit, saying when it ends.
 - `relay where <words>` finds code and its uses; `relay test` runs the tests your change reaches.
 - Finished work reaches a shared branch with `relay submit <branch>`, in the background, not `git push`.
-- `relay undo` takes back what your turns changed.
+- `relay undo` takes back your turns' changes.
 - `relay ops --mine` lists the rest.";
 
 /// What a chat whose commands run in Claude Code's sandbox is told besides: only when its launch
 /// really has one (`hooks::claude_sandbox`), which is known after the text is made ([`sandboxed`]).
-pub const SANDBOX: &str = "Your commands run in a sandbox: they write there and in build caches, and reach the sites builds fetch from. `relay submit`, `relay turn` (its command too), `git commit`, git's remote commands, `ps` and `pgrep` run outside it when one is the whole line, called by name (only then do `ps` and `pgrep` see the whole machine). One that needs more is refused.";
+pub const SANDBOX: &str = "Your commands are sandboxed: they write there and in build caches, and reach the sites builds fetch from. `relay submit`, `relay turn` (its command too), `git commit`, git's remote commands, `ps` and `pgrep` run outside it when one is the whole line, called by name (only then do they see the whole machine). Anything needing more is refused.";
 
 /// `text`, made by [`text`], with [`SANDBOX`] after the folders it may write in. A chat with no
 /// folder is told nothing of it, as it is told nothing of folders.
@@ -72,12 +89,13 @@ const PEERS: usize = 8;
 const FILES: usize = 6;
 
 pub fn text(told: &Told) -> String {
-    let mut out = format!("You work in Relay, in the chat \"{}\". The person reads this chat, not a terminal.\n\n", told.title.trim());
+    let mut out = format!("You work in Relay, in the chat \"{}\"; the person reads it, not a terminal.\n\n", told.title.trim());
     if told.none {
         // No folder: nothing of files, branches or who else is here applies.
         let lines: Vec<&str> = ASKED.lines().collect();
         out.push_str(&[lines[0], lines[2], lines[3]].join("\n"));
         out.push_str("\n\nThis chat has no project folder: it is for questions and for work that Relay's own tools do.\n");
+        out.push_str(&shell_line(told));
         if !told.plugins.trim().is_empty() {
             out.push_str(&format!("\n{}\n", told.plugins.trim()));
         }
@@ -88,6 +106,7 @@ pub fn text(told: &Told) -> String {
     }
     out.push_str(&format!("{ASKED}\n\n"));
     out.push_str(&format!("Here: {}, on {}, based on {}.\n", told.folder, told.branch, told.base));
+    out.push_str(&shell_line(told));
     if told.peers.is_empty() {
         out.push_str("Nobody else works here now.\n");
     } else {
@@ -137,13 +156,14 @@ mod tests {
             refused: vec!["rm -rf".into(), "git push --force".into()],
             plugins: String::new(),
             rules: Vec::new(),
+            shell: String::new(),
         }
     }
 
     #[test]
     fn a_chat_is_told_where_it_is_and_who_else_is_there() {
         let text = text(&told());
-        assert!(text.starts_with("You work in Relay, in the chat \"Fix the sidebar\"."));
+        assert!(text.starts_with("You work in Relay, in the chat \"Fix the sidebar\"; the person reads it, not a terminal.\n"));
         assert!(text.contains("Here: /home/a/relay/.relay/worktrees/calm-otter, on relay/calm-otter, based on main.\n"));
         assert!(text.contains("Also working here: jade-urchin (the phone's link) on crates/relay-remote/src/wire.rs; spry-walrus.\n"));
         assert!(text.contains("You may write in: this folder, $TMPDIR, /home/a/.claude/projects/x/memory.\n"));
@@ -174,12 +194,28 @@ mod tests {
         assert!(!text.contains("`ask`") && !text.contains("relay") && !text.contains("$TMPDIR"), "{text}");
     }
 
+    /// Told of the person's shell when it is not bash or zsh, for commands meant to be pasted: fish,
+    /// and a shell this does not know by name, in a chat with a folder and in one with none.
+    #[test]
+    fn a_person_whose_shell_is_not_bash_or_zsh_is_told_it() {
+        for (shell, told_of_it) in [("fish", true), ("nu", true), ("bash", false), ("zsh", false), ("", false)] {
+            let line = format!("Commands meant for them to paste must work in their login shell, {shell}.\n");
+            let text = text(&Told { shell: shell.into(), ..told() });
+            assert_eq!(text.contains(&line), told_of_it, "{shell}: {text}");
+            let none = super::text(&Told { none: true, shell: shell.into(), ..told() });
+            assert_eq!(none.contains(&line), told_of_it, "{shell}, no folder: {none}");
+        }
+        let fish = text(&Told { shell: "fish".into(), ..told() });
+        assert!(fish.contains("based on main.\nCommands meant for them to paste must work in their login shell, fish.\n"), "{fish}");
+        assert!(!shell().contains('/'), "the base name of the login shell: {}", shell());
+    }
+
     /// V5.md's bar for the text: about 480 tokens with a project, two peers, the guardrails and
-    /// the sandbox filled in. Words are what can be counted here; a token is about three quarters
-    /// of one.
+    /// the sandbox filled in, and the person's shell when it is not bash. Words are what can be
+    /// counted here; a token is about three quarters of one.
     #[test]
     fn the_text_stays_short() {
-        let words = sandboxed(&text(&told())).split_whitespace().count();
+        let words = sandboxed(&text(&Told { shell: "fish".into(), ..told() })).split_whitespace().count();
         assert!(words <= 300, "{words} words: every chat reads this on every turn");
     }
 
