@@ -596,6 +596,12 @@ fn unroll(m: &Mesh, piece: Piece) -> Option<Flat> {
         }
     }
     // ---- is it any good
+    // Where it lies is free while it is fitted, and a piece may drift far off: brought back, or its
+    // places would have no digits left for its own shape.
+    if at.iter().flatten().any(|x| x.abs() > side * 64.) {
+        let to = at[0];
+        at.iter_mut().for_each(|p| *p = [p[0] - to[0], p[1] - to[1]]);
+    }
     let (mut sum, mut bad) = (0f64, 0f64);
     for f in 0..faces {
         let u: [[f64; 2]; 3] = std::array::from_fn(|k| at[point[f * 3 + k] as usize]);
