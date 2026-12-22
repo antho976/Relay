@@ -29200,6 +29200,10 @@
         {
           "type": "object",
           "properties": {
+            "kind": {
+              "type": "string",
+              "const": "schedule"
+            },
             "every": {
               "$ref": "#/$defs/ArbiterEvery"
             },
@@ -29226,10 +29230,6 @@
               "format": "uint8",
               "minimum": 0,
               "maximum": 255
-            },
-            "kind": {
-              "type": "string",
-              "const": "schedule"
             }
           },
           "required": [
@@ -29242,12 +29242,12 @@
         {
           "type": "object",
           "properties": {
-            "when": {
-              "$ref": "#/$defs/ArbiterCondition"
-            },
             "kind": {
               "type": "string",
               "const": "signal"
+            },
+            "when": {
+              "$ref": "#/$defs/ArbiterCondition"
             }
           },
           "required": [
@@ -29272,6 +29272,10 @@
         {
           "type": "object",
           "properties": {
+            "kind": {
+              "type": "string",
+              "const": "compare"
+            },
             "left": {
               "$ref": "#/$defs/ArbiterOperand"
             },
@@ -29280,10 +29284,6 @@
             },
             "right": {
               "$ref": "#/$defs/ArbiterOperand"
-            },
-            "kind": {
-              "type": "string",
-              "const": "compare"
             }
           },
           "required": [
@@ -29296,15 +29296,15 @@
         {
           "type": "object",
           "properties": {
+            "kind": {
+              "type": "string",
+              "const": "all"
+            },
             "of": {
               "type": "array",
               "items": {
                 "$ref": "#/$defs/ArbiterCondition"
               }
-            },
-            "kind": {
-              "type": "string",
-              "const": "all"
             }
           },
           "required": [
@@ -29315,15 +29315,15 @@
         {
           "type": "object",
           "properties": {
+            "kind": {
+              "type": "string",
+              "const": "any"
+            },
             "of": {
               "type": "array",
               "items": {
                 "$ref": "#/$defs/ArbiterCondition"
               }
-            },
-            "kind": {
-              "type": "string",
-              "const": "any"
             }
           },
           "required": [
@@ -29352,14 +29352,14 @@
         {
           "type": "object",
           "properties": {
+            "kind": {
+              "type": "string",
+              "const": "sma"
+            },
             "period": {
               "type": "integer",
               "format": "uint32",
               "minimum": 0
-            },
-            "kind": {
-              "type": "string",
-              "const": "sma"
             }
           },
           "required": [
@@ -29371,14 +29371,14 @@
         {
           "type": "object",
           "properties": {
+            "kind": {
+              "type": "string",
+              "const": "ema"
+            },
             "period": {
               "type": "integer",
               "format": "uint32",
               "minimum": 0
-            },
-            "kind": {
-              "type": "string",
-              "const": "ema"
             }
           },
           "required": [
@@ -29390,14 +29390,14 @@
         {
           "type": "object",
           "properties": {
+            "kind": {
+              "type": "string",
+              "const": "rsi"
+            },
             "period": {
               "type": "integer",
               "format": "uint32",
               "minimum": 0
-            },
-            "kind": {
-              "type": "string",
-              "const": "rsi"
             }
           },
           "required": [
@@ -29409,14 +29409,14 @@
         {
           "type": "object",
           "properties": {
+            "kind": {
+              "type": "string",
+              "const": "change"
+            },
             "bars": {
               "type": "integer",
               "format": "uint32",
               "minimum": 0
-            },
-            "kind": {
-              "type": "string",
-              "const": "change"
             }
           },
           "required": [
@@ -29428,14 +29428,14 @@
         {
           "type": "object",
           "properties": {
+            "kind": {
+              "type": "string",
+              "const": "high"
+            },
             "bars": {
               "type": "integer",
               "format": "uint32",
               "minimum": 0
-            },
-            "kind": {
-              "type": "string",
-              "const": "high"
             }
           },
           "required": [
@@ -29447,14 +29447,14 @@
         {
           "type": "object",
           "properties": {
+            "kind": {
+              "type": "string",
+              "const": "low"
+            },
             "bars": {
               "type": "integer",
               "format": "uint32",
               "minimum": 0
-            },
-            "kind": {
-              "type": "string",
-              "const": "low"
             }
           },
           "required": [
@@ -29466,13 +29466,13 @@
         {
           "type": "object",
           "properties": {
-            "value": {
-              "type": "number",
-              "format": "double"
-            },
             "kind": {
               "type": "string",
               "const": "number"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
             }
           },
           "required": [
@@ -35729,6 +35729,10 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "op": {
+              "type": "string",
+              "const": "add"
+            },
             "node": {
               "$ref": "#/$defs/DesignNode"
             },
@@ -35740,10 +35744,6 @@
               "format": "uint32",
               "minimum": 0,
               "description": "Its place among the parent's children, 0 at the bottom; absent puts it on top."
-            },
-            "op": {
-              "type": "string",
-              "const": "add"
             }
           },
           "required": [
@@ -35756,6 +35756,10 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "op": {
+              "type": "string",
+              "const": "update"
+            },
             "id": {
               "type": "string",
               "minLength": 1,
@@ -35854,10 +35858,6 @@
                   "height"
                 ]
               }
-            },
-            "op": {
-              "type": "string",
-              "const": "update"
             }
           },
           "required": [
@@ -35871,6 +35871,10 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "op": {
+              "type": "string",
+              "const": "move"
+            },
             "id": {
               "type": "string",
               "minLength": 1,
@@ -35902,10 +35906,6 @@
                 "null"
               ],
               "description": "Keep it where it is on the page: its `x`/`y` are rewritten for the new parent from the\nstored offsets up both parents' chains. Refused (`design.position`) when it or a parent\non either side is placed by auto layout, since that place is not stored. Default false:\n`x`/`y` stay as they are, relative to the new parent."
-            },
-            "op": {
-              "type": "string",
-              "const": "move"
             }
           },
           "required": [
@@ -35918,15 +35918,15 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "op": {
+              "type": "string",
+              "const": "delete"
+            },
             "id": {
               "type": "string",
               "minLength": 1,
               "maxLength": 64,
               "pattern": "^[A-Za-z0-9_.:-]+$"
-            },
-            "op": {
-              "type": "string",
-              "const": "delete"
             }
           },
           "required": [
@@ -35939,6 +35939,10 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "op": {
+              "type": "string",
+              "const": "copy"
+            },
             "id": {
               "type": "string",
               "minLength": 1,
@@ -36004,10 +36008,6 @@
                 "null"
               ],
               "description": "Make the copy an instance of the node copied, which becomes a main component (its\n`component` set) if it is not one: it then follows every change to the main, but for\nthe fields an edit of the instance sets (`overrides`). Instances inside the main are\ncarried in. Of an instance, the copy is another instance of its main either way."
-            },
-            "op": {
-              "type": "string",
-              "const": "copy"
             }
           },
           "required": [
@@ -36020,6 +36020,10 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "op": {
+              "type": "string",
+              "const": "color"
+            },
             "name": {
               "type": "string",
               "description": "1 to 64 letters, digits, `-`, `_`, `.` or `:`; one namespace with the styles.",
@@ -36030,10 +36034,6 @@
             "value": {
               "type": "string",
               "description": "`#RGB`, `#RRGGBB` or `#RRGGBBAA` (not another `$name`)."
-            },
-            "op": {
-              "type": "string",
-              "const": "color"
             }
           },
           "required": [
@@ -36047,6 +36047,10 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "op": {
+              "type": "string",
+              "const": "style"
+            },
             "name": {
               "type": "string",
               "description": "1 to 64 letters, digits, `-`, `_`, `.` or `:`; one namespace with the colours.",
@@ -36089,10 +36093,6 @@
                   "backdrop_blur"
                 ]
               }
-            },
-            "op": {
-              "type": "string",
-              "const": "style"
             }
           },
           "required": [
@@ -36106,15 +36106,15 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "op": {
+              "type": "string",
+              "const": "delete_style"
+            },
             "name": {
               "type": "string",
               "minLength": 1,
               "maxLength": 64,
               "pattern": "^[A-Za-z0-9_.:-]+$"
-            },
-            "op": {
-              "type": "string",
-              "const": "delete_style"
             }
           },
           "required": [
@@ -36127,6 +36127,10 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "op": {
+              "type": "string",
+              "const": "update_many"
+            },
             "ids": {
               "type": [
                 "array",
@@ -36152,10 +36156,6 @@
               "type": "object",
               "additionalProperties": true,
               "description": "Node fields to change, as `update`'s `set` takes them."
-            },
-            "op": {
-              "type": "string",
-              "const": "update_many"
             }
           },
           "required": [
@@ -36168,6 +36168,10 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "op": {
+              "type": "string",
+              "const": "delete_many"
+            },
             "ids": {
               "type": [
                 "array",
@@ -36188,10 +36192,6 @@
                   "type": "null"
                 }
               ]
-            },
-            "op": {
-              "type": "string",
-              "const": "delete_many"
             }
           },
           "required": [
@@ -42503,13 +42503,13 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "over": {
-              "type": "number",
-              "format": "double"
-            },
             "kind": {
               "type": "string",
               "const": "spend"
+            },
+            "over": {
+              "type": "number",
+              "format": "double"
             }
           },
           "required": [
@@ -42522,14 +42522,14 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "kind": {
+              "type": "string",
+              "const": "budget"
+            },
             "percent": {
               "type": "integer",
               "format": "uint32",
               "minimum": 0
-            },
-            "kind": {
-              "type": "string",
-              "const": "budget"
             }
           },
           "required": [
@@ -42542,14 +42542,14 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "kind": {
+              "type": "string",
+              "const": "stuck"
+            },
             "minutes": {
               "type": "integer",
               "format": "uint32",
               "minimum": 0
-            },
-            "kind": {
-              "type": "string",
-              "const": "stuck"
             }
           },
           "required": [
@@ -42562,12 +42562,12 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "category": {
-              "type": "string"
-            },
             "kind": {
               "type": "string",
               "const": "notice"
+            },
+            "category": {
+              "type": "string"
             }
           },
           "required": [
