@@ -18,8 +18,10 @@ Unreal asset. Deeper material:
 
 Related: `blender-rigging`, `blender-animation`, `blender-materials-baking`, `blender-modeling`
 (the Blender side); `unreal-fundamentals` (asset naming, folders), `unreal-animation`
-(skeletons, retargeting, root motion), `unreal-animation-verification` (sockets, grips,
+(skeletons, retargeting, root motion, sockets, grips,
 attachments, sides), `unreal-materials-vfx` (materials, texture settings).
+
+Claude shows only the names of these tools until they are loaded. Load them in one go with ToolSearch: `select:mcp__blender__blender_info,mcp__blender__blender_python,mcp__blender__blender_render,mcp__blender__blender_rig_check,mcp__blender__blender_mesh_check,mcp__blender__blender_anim_inspect,mcp__blender__blender_export,mcp__blender__blender_to_unreal`.
 
 ## The contract
 
@@ -54,7 +56,7 @@ follow the existing assets when they differ from this table.
 | `animation` | the armature's action only (no mesh) | clips for an existing Skeleton; always pass `skeleton` |
 
 - Props parented to bones are **not** in a skeletal export. They ship as their own `SM_` and
-  attach to a socket in Unreal (`unreal-animation-verification`).
+  attach to a socket in Unreal (`unreal-animation`).
 - `blender_export` without `objects` takes every root mesh and armature that renders (skipping
   `hide_render` on the object or its collections) and is in the view layer. Hidden objects (eye,
   monitor, `hide_select`, on the object or its collection) are exported anyway. Objects in an
@@ -135,7 +137,7 @@ follow the existing assets when they differ from this table.
   placed. Modular pieces: origin on the grid corner the kit snaps by. Held items: origin at the
   grip (where the palm closes), long axis along +X from the grip to the business end, or a
   `SOCKET_Grip` there; a second `SOCKET_OffHand` for two-handed items. This is the convention
-  `unreal-animation-verification` checks grips against.
+  `unreal-animation` checks grips against.
 
 ## Workflow
 
@@ -175,9 +177,11 @@ follow the existing assets when they differ from this table.
   correctly; mirroring shows up in the facing instead, and `problems` reports it by comparing the
   imported facing with the facing recorded at export (`exported.forward_world`).
 - `left_right_pairs`: 0 means Unreal found no pairs, so facing and sides are guesses.
+- `in_relay[].link`: the same asset on Relay's Design tab, where the person turns it and plays its
+  clips. Put it on a line of its own in the reply.
 - `problems` summarise the above; `import_log` holds Unreal's warnings (smoothing groups,
   tangents, bone mismatches). Read both; `passed: true` does not cover materials, collision
-  shape or LODs - look at those in Unreal (`unreal-editor-automation` capture) or ask.
+  shape or LODs - look at those in Unreal (`unreal-pipeline` capture) or ask.
 
 ## Reimporting
 

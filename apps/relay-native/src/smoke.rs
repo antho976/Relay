@@ -918,6 +918,20 @@ pub fn install(ui: &Rc<Ui>) {
         if let Ok(page) = std::env::var("RELAY_NATIVE_PAGE") {
             // RELAY_NATIVE_CLICK=name,name: once the page shows, press those buttons in turn, as
             // a person would (the editor's Git tab, the bell), for captures of what they open.
+            // RELAY_NATIVE_ASK=<id>[,seconds] opens that question's review window and captures it once
+            // it has been up that long, for a driver to press on it.
+            if let Ok(ask) = std::env::var("RELAY_NATIVE_ASK") {
+                let (id, seconds) = ask.split_once(',').unwrap_or((&ask, "1"));
+                let (id, seconds) = (id.parse().expect("an ask id"), seconds.parse().expect("seconds"));
+                let ui = navigate.clone();
+                track("review window", async move {
+                    glib::timeout_future(Duration::from_millis(1200)).await;
+                    crate::review::open(&ui, id);
+                    wait_for(|| crate::review::shown().is_some(), "Review window shown").await?;
+                    glib::timeout_future(Duration::from_secs(seconds)).await;
+                    Ok(())
+                });
+            }
             if let Ok(names) = std::env::var("RELAY_NATIVE_CLICK") {
                 let window = navigate.window.clone();
                 track("clicks", async move {
@@ -1350,13 +1364,13 @@ fn capture(ui: Rc<Ui>, path: String, fixture: bool) {
             .iter()
             .filter(|w| w.is_visible())
             .count(),
-        1 + usize::from(
+        1 + usize::from(crate::review::shown().is_some()) + usize::from(
             ui.notes_window
                 .borrow()
                 .as_ref()
                 .is_some_and(|w| w.window.is_visible())
         ),
-        "Only the main workspace and retained Notes window may be visible"
+        "Only the main workspace, a review window asked for and the retained Notes window may be visible"
     );
     // WidgetPaintable can have no node between invalidation and GTK's next
     // frame (notably after a Code save). Capture a rendered frame, bounded.
@@ -1369,6 +1383,8 @@ fn capture(ui: Rc<Ui>, path: String, fixture: bool) {
             } else if std::env::var("RELAY_NATIVE_CAPTURE_POPOVER").as_deref() == Ok("1") {
                 // The popover a click opened, alone: it is a surface of its own.
                 util::find(&ui.window.clone().upcast(), &|w| w.is::<gtk::Popover>() && w.is_mapped()).expect("An open popover")
+            } else if let Some(review) = crate::review::shown() {
+                review.upcast()
             } else if std::env::var("RELAY_NATIVE_PAGE").as_deref() == Ok("notes") {
                 ui.notes_window
                     .borrow()

@@ -9,7 +9,7 @@ use relay_bus::envelope::{Actor, Request};
 use relay_bus::error::BusError;
 use relay_bus::registry::{Callable, OpEntry, OpKind, Registry};
 use relay_bus::types::{
-    GateKind, GuardrailConfig, GuardrailLayer, Hold, HoldState, Id, Role, Session, ShapeGate,
+    Asks, GateKind, GuardrailConfig, GuardrailLayer, Hold, HoldState, Id, Role, Session, ShapeGate,
 };
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction};
 use serde_json::{json, Value};
@@ -59,6 +59,9 @@ pub struct GateRequest<'a> {
     /// What the disk and git said, read before the store lock was taken (D149). `None` reads
     /// them on the spot, which is what an in-transaction caller (`file.*`) still does.
     pub probes: Option<&'a Probes>,
+    /// The shell's working directory, for a command: where its relative paths lead. Only an
+    /// agent's own removal of what it made reads it ([`GateRequest::removes_own`]).
+    pub cwd: Option<&'a Path>,
 }
 
 /// The file a write would replace, as the destructive-write rule can measure it.
@@ -81,6 +84,7 @@ pub struct Probes {
     old: RefCell<HashMap<PathBuf, Arc<OldFile>>>,
     recoverable: RefCell<HashMap<PathBuf, Option<&'static str>>>,
     numstat: RefCell<HashMap<PathBuf, Result<String, BusError>>>,
+    made: RefCell<HashMap<PathBuf, bool>>,
 }
 
 impl GateRequest<'_> {
@@ -97,6 +101,65 @@ impl GateRequest<'_> {
             Some(probes) => *probes.recoverable.borrow_mut().entry(self.worktree.join(path)).or_insert_with(|| recoverable(self.worktree, path)),
             None => recoverable(self.worktree, path),
         }
+    }
+
+    /// Whether this session made `absolute` (D173): it is in the session's own checkout, git
+    /// ignores everything there is of it and tracks none of it, and it came into being after the
+    /// session began. Asked only on the retry with the session's grants, which carry its start.
+    fn made_here(&self, absolute: &Path) -> bool {
+        let Some(since) = self.grants.and_then(|grants| grants.since) else { return false };
+        let probe = || made_since(self.worktree, absolute, since);
+        let made = match self.probes {
+            Some(probes) => *probes.made.borrow_mut().entry(absolute.to_path_buf()).or_insert_with(probe),
+            None => probe(),
+        };
+        if made {
+            tracing::debug!(path = %absolute.display(), "allowed: the session made it, and git ignores it");
+        }
+        made
+    }
+
+    /// Whether `words`, a lone `rm` that matched a denied pattern, removes only what this session
+    /// made: every operand a plain path (no glob, variable or `~` the shell would change), read
+    /// from the shell's working directory, and [`GateRequest::made_here`].
+    fn removes_own(&self, words: &[Word]) -> bool {
+        let Some((program, args)) = words.split_first() else { return false };
+        if canonical_program(&program.text) != "rm" {
+            return false;
+        }
+        // A short list of characters, not a list of dangerous ones: zsh alone expands `=ls` to a
+        // program's path and `<->` to every numbered file, besides globs, variables and `~`.
+        let plain = |word: &Word| {
+            !word.text.is_empty() && !word.text.starts_with('=')
+                && word.text.chars().all(|c| c.is_ascii_alphanumeric() || "._/+,@%:-".contains(c) || word.quoted && c == ' ')
+        };
+        if !args.iter().all(plain) {
+            return false;
+        }
+        let mut operands = Vec::new();
+        let mut options = true;
+        for word in args {
+            match word.text.as_str() {
+                "--" if options => options = false,
+                flag if options && flag.starts_with('-') && flag.len() > 1 => {}
+                path => operands.push(path),
+            }
+        }
+        !operands.is_empty() && operands.iter().all(|operand| {
+            let path = Path::new(operand);
+            let absolute = match (path.is_absolute(), self.cwd) {
+                (true, _) => path.to_path_buf(),
+                (false, Some(cwd)) if cwd.is_absolute() => cwd.join(path),
+                _ => return false,
+            };
+            // `rm` takes the last part as it is, a link included: only a real file or folder whose
+            // place, found through the folders above it, is in the checkout.
+            let (Some(parent), Some(name)) = (absolute.parent(), absolute.file_name()) else { return false };
+            if operand.ends_with('/') || std::fs::symlink_metadata(&absolute).is_ok_and(|meta| meta.file_type().is_symlink()) {
+                return false;
+            }
+            self.made_here(&resolve(parent).join(name))
+        })
     }
 
     fn staged_numstat(&self) -> Result<String, BusError> {
@@ -143,6 +206,11 @@ pub fn config(conn: &Connection, project_id: Option<Id>) -> Result<GuardrailConf
     // checkout, and its agents get the folder at launch (Claude in its settings, Codex by --add-dir). The person's stored
     // settings (`config_for`) do not show it.
     if let Some(id) = project_id {
+        // The folders the project lets its agents write besides their own (`Project::sandbox_dirs`):
+        // with `Asks::Risky`, a write there is the agent's to make ([`write_target`]).
+        let dirs: Option<String> = conn.prepare_cached("SELECT sandbox_dirs FROM projects WHERE id = ?1").bus()?
+            .query_row([id], |r| r.get(0)).optional().bus()?;
+        cfg.project_dirs = dirs.map(|dirs| crate::handlers::util::json_vec(&dirs)).unwrap_or_default();
         let on = crate::plugins::enabled_ids(conn, id).bus()?.iter().any(|p| p == crate::video::PLUGIN);
         if let Some(db) = conn.path().filter(|path| !path.is_empty() && on) {
             if let Some(dir) = Path::new(db).parent() {
@@ -182,20 +250,20 @@ pub fn layers(conn: &Connection, scope: ConfigScope) -> Result<Layers, BusError>
         ConfigScope::Global => (None, None),
         ConfigScope::Workspace(id) => (Some(id), None),
         ConfigScope::Project(project_id) => {
-            let row: Option<(Id, String, String)> = conn
-                .prepare_cached("SELECT workspace_id, protected_paths, critical_files FROM projects WHERE id = ?1")
+            let row: Option<(Id, String, String, Option<String>)> = conn
+                .prepare_cached("SELECT workspace_id, protected_paths, critical_files, asks FROM projects WHERE id = ?1")
                 .bus()?
-                .query_row([project_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .query_row([project_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
                 .optional()
                 .bus()?;
-            let Some((workspace_id, protected, critical)) = row else {
+            let Some((workspace_id, protected, critical, asks)) = row else {
                 return Err(BusError::not_found("project.not_found", format!("no project {project_id}")));
             };
-            (Some(workspace_id), Some((project_id, protected, critical)))
+            (Some(workspace_id), Some((project_id, protected, critical, asks)))
         }
     };
     let workspace_prefix = workspace_id.map(|id| format!("workspaces.{id}"));
-    let project_prefix = project.as_ref().map(|(id, _, _)| format!("projects.{id}"));
+    let project_prefix = project.as_ref().map(|(id, ..)| format!("projects.{id}"));
     let mut global = json!({});
     let mut workspace = json!({});
     let mut own = json!({});
@@ -253,9 +321,14 @@ pub fn layers(conn: &Connection, scope: ConfigScope) -> Result<Layers, BusError>
         apply(GuardrailLayer::Workspace, workspace, &mut current);
     }
     let mut legacy = false;
-    if let Some((_, protected, critical)) = project {
+    if let Some((_, protected, critical, asks)) = project {
         let mut next = current.clone();
         crate::handlers::settings::merge_value(&mut next, &own);
+        // The project's own choice of when its agents' work is asked about (`Project::asks`).
+        if let (Some(asks), Some(map)) = (asks, next.as_object_mut()) {
+            legacy = true;
+            map.insert("asks".into(), json!(asks));
+        }
         let mut protected_paths: Vec<String> = serde_json::from_str(&protected).unwrap_or_default();
         legacy |= !protected_paths.is_empty();
         protected_paths.extend(
@@ -670,8 +743,10 @@ pub fn role_allowlist(cfg: &GuardrailConfig, role: Role) -> &Vec<String> {
 /// cannot shut them out. Designs are the person's to ask for and to undo (every `design.apply`
 /// carries its inverse, and the board's Undo replays it); `design.purge` stays the person's
 /// alone by its registry actors. Videos likewise (D167): every change to one is undone by its
-/// inverse or a version, and the Video plugin decides where they exist at all.
-pub const OPEN_TO_EVERY_ROLE: &[&str] = &["design.*", "video.*"];
+/// inverse or a version, and the Video plugin decides where they exist at all. Asking the person
+/// something (`ask.*`, D171) is the way out for a role that may do little else. A chat's plan
+/// (`chat.plan`) is its own to write, and what tells the others which files it works on.
+pub const OPEN_TO_EVERY_ROLE: &[&str] = &["ask.*", "design.*", "video.*", "chat.plan", "chat.split", "chat.show", "rule.list", "undo.*"];
 
 /// Would layer 3 admit `op` for `role`? The escape hatches (`bus_writes`, `allow_ui`) are a
 /// property of the session, not the role, so callers apply those separately.
@@ -707,23 +782,35 @@ pub fn evaluate_with(cfg: &GuardrailConfig, request: &GateRequest<'_>) -> Result
 
 /// [`evaluate`], and when that would not allow an agent's action, once more with the grants
 /// its session holds. The common path pays nothing for grants. Returns the decision and the
-/// grants it leaned on — consume those only if the action then really happens.
+/// grants it leaned on — consume those only if the action then really happens — and when the
+/// project asks about its agents' work (`GuardrailConfig::asks`).
 pub fn evaluate_granted(
     conn: &Connection,
     request: &GateRequest<'_>,
     session_id: Option<Id>,
-) -> Result<(Decision, Vec<Id>), BusError> {
+) -> Result<(Decision, Vec<Id>, Asks), BusError> {
     let cfg = config(conn, Some(request.project_id))?;
     let first = evaluate_with(&cfg, request)?;
     let (Some(session_id), true) = (session_id, request.actor.is_agent()) else {
-        return Ok((first, Vec::new()));
+        return Ok((first, Vec::new(), cfg.asks));
     };
     if matches!(first, Decision::Allow) {
-        return Ok((first, Vec::new()));
+        return Ok((first, Vec::new(), cfg.asks));
     }
     let grants = Grants::load(conn, session_id)?;
-    granted_retry(&cfg, request, first, &grants)
+    granted_retry(&cfg, request, first, &grants).map(|(decision, used)| (decision, used, cfg.asks))
 }
+
+/// Whether the project lets its agents change what is in their own checkout without asking
+/// (`Asks::Risky`), and `request` works in a checkout of the agent's own: a linked worktree, not
+/// the project's own folder, where the person works too.
+fn loose(cfg: &GuardrailConfig, request: &GateRequest<'_>) -> bool {
+    cfg.asks == Asks::Risky && request.actor.is_agent() && crate::risky::own_checkout(request.worktree)
+}
+
+/// The patterns of the guardrail's defaults that an agent's own work in its checkout may run
+/// when its project asks only before risky changes ([`crate::risky::own_work`]).
+const OWN_WORK: &[&str] = &["rm -rf", "git reset --hard", "git clean -fd", "git push --force"];
 
 /// The second half of [`evaluate_granted`], for a caller that loaded the grants itself.
 pub fn granted_retry(
@@ -902,10 +989,13 @@ fn evaluate_write(cfg: &GuardrailConfig, request: &GateRequest<'_>) -> Result<De
 /// A rewrite of a file that cannot be measured is judged as a destructive one: a confirmed
 /// hold, a path grant or git being able to restore it lets it through, nothing else.
 fn unmeasured(cfg: &GuardrailConfig, request: &GateRequest<'_>, path: &Path, message: String, details: Value) -> Decision {
-    if request.skip_policy == Some("destructive_write") || granted_path(request, path) {
+    if request.skip_policy == Some("destructive_write") || granted_path(request, path) || loose(cfg, request) {
         return Decision::Allow;
     }
     if cfg.destructive_write.allow_if_recoverable && request.recoverable(path).is_some() {
+        return Decision::Allow;
+    }
+    if request.made_here(&resolve(request.worktree).join(path)) {
         return Decision::Allow;
     }
     refuse_or_user_hold(request.actor, "destructive_write", "guardrail.destructive_write", message, details)
@@ -942,6 +1032,8 @@ pub fn write_roots(cfg: &GuardrailConfig, worktree: &Path) -> Vec<PathBuf> {
     }
     roots.extend(cfg.allowed_write_roots.iter().map(PathBuf::from).filter(|path| path.is_absolute()));
     roots.push(std::env::temp_dir());
+    // A chat's own temporary folder, which is on disk (`paths::chat_tmp_root`).
+    roots.push(crate::paths::chat_tmp_root());
     let mut seen = std::collections::HashSet::new();
     roots.retain(|root| seen.insert(root.clone()));
     roots
@@ -1048,6 +1140,16 @@ fn write_target(
     if request.grants.is_some_and(|grants| grants.covers_root(&landing)) {
         return Ok(WriteTarget::Scratch);
     }
+    // The caches and per-user folders builds write, and the project's own folders, when the
+    // project asks only before risky changes; never what in them runs later as the person
+    // (`hooks::RUNS_LATER`), nor what git keeps of the repository.
+    if cfg.asks == Asks::Risky && request.actor.is_agent() {
+        let home = std::env::var_os("HOME").map(PathBuf::from).filter(|home| home.is_absolute());
+        let runs_later = home.as_ref().is_some_and(|home| crate::hooks::RUNS_LATER.iter().any(|rest| landing.starts_with(resolve(&home.join(rest)))));
+        if !runs_later && crate::hooks::agent_writes(home.as_deref(), None, &cfg.project_dirs).iter().any(|dir| landing.starts_with(resolve(dir))) {
+            return Ok(WriteTarget::Scratch);
+        }
+    }
     let listed: Vec<String> = roots.iter().map(|root| root.display().to_string()).collect();
     let shown = if landing == absolute { raw_path.to_string() } else { format!("{raw_path} (which is {})", landing.display()) };
     Ok(WriteTarget::Outside(Box::new(refuse_or_user_hold(
@@ -1096,6 +1198,59 @@ fn recoverable(worktree: &Path, path: &Path) -> Option<&'static str> {
     }
 }
 
+/// [`GateRequest::made_here`] without the cache: `absolute` is already resolved.
+fn made_since(worktree: &Path, absolute: &Path, since: std::time::SystemTime) -> bool {
+    let Ok(relative) = absolute.strip_prefix(resolve(worktree)) else { return false };
+    if relative.as_os_str().is_empty() || crate::linked::containing(worktree, relative).is_some() {
+        return false;
+    }
+    // Relay's hooks and brief and the providers' settings are written when the session starts,
+    // and git ignores them; `.env`, `.dev/` and their like are the person's. None is the session's.
+    if relative.components().any(|part| part.as_os_str().to_string_lossy().starts_with('.')) {
+        return false;
+    }
+    // Birth, not change: a file the person left in a reused checkout keeps its old birth however
+    // often it is written. A filesystem that does not record it never says yes.
+    let Ok(meta) = std::fs::symlink_metadata(absolute) else { return false };
+    if !meta.created().is_ok_and(|born| born >= since) {
+        return false;
+    }
+    // A folder made today may hold what was moved into it, which keeps its old birth.
+    if meta.is_dir() && !all_born_since(absolute, since, &mut 0) {
+        return false;
+    }
+    let relative = relative.to_string_lossy();
+    if !git_output(worktree, &["ls-files", "-z", "--", &relative]).is_ok_and(|out| out.is_empty()) {
+        return false;
+    }
+    let Ok(status) = git_output(worktree, &["status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=all", "--", &relative]) else {
+        return false;
+    };
+    let entries: Vec<&str> = status.split('\0').filter(|entry| !entry.is_empty()).collect();
+    // Nothing listed is an empty folder, which holds nothing to lose.
+    (!entries.is_empty() || meta.is_dir()) && entries.iter().all(|entry| entry.starts_with("!! "))
+}
+
+/// Whether everything under `dir` was born at or after `since`. Links are not followed, as `rm`
+/// does not; past [`MADE_WALK_MAX`] entries the answer is no.
+fn all_born_since(dir: &Path, since: std::time::SystemTime, seen: &mut usize) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else { return false };
+    for entry in entries {
+        *seen += 1;
+        let Ok(entry) = entry else { return false };
+        let Ok(meta) = std::fs::symlink_metadata(entry.path()) else { return false };
+        if *seen > MADE_WALK_MAX || !meta.created().is_ok_and(|born| born >= since) {
+            return false;
+        }
+        if meta.is_dir() && !all_born_since(&entry.path(), since, seen) {
+            return false;
+        }
+    }
+    true
+}
+
+const MADE_WALK_MAX: usize = 200_000;
+
 fn destructive_decision(
     cfg: &GuardrailConfig,
     request: &GateRequest<'_>,
@@ -1114,7 +1269,9 @@ fn destructive_decision(
         .map(|old| removed as f64 * 100.0 / old as f64);
     let over_lines = removed > limits.min_removed_lines;
     let over_pct = removed_pct.is_some_and(|pct| pct > limits.min_removed_pct);
-    if (over_lines || over_pct) && request.skip_policy != Some("destructive_write") && !granted_path(request, path) {
+    // In its own checkout, with a project that asks only before risky changes, what it rewrites
+    // is the agent's own.
+    if (over_lines || over_pct) && request.skip_policy != Some("destructive_write") && !granted_path(request, path) && !loose(cfg, request) {
         // Volume is a proxy; what actually matters is whether the work can come back. Asked
         // only here, on the path that was about to block, so the common write pays nothing.
         if limits.allow_if_recoverable {
@@ -1122,6 +1279,9 @@ fn destructive_decision(
                 tracing::debug!(path = %path.display(), reason, "large rewrite allowed: git can restore it");
                 return Ok(Decision::Allow);
             }
+        }
+        if request.made_here(&resolve(request.worktree).join(path)) {
+            return Ok(Decision::Allow);
         }
         let share = match removed_pct {
             Some(pct) => format!(" ({pct:.1}% of the file)"),
@@ -1279,6 +1439,9 @@ fn evaluate_commit(cfg: &GuardrailConfig, request: &GateRequest<'_>) -> Result<D
     if (files > cfg.caps.files || lines > cfg.caps.lines)
         && request.skip_policy != Some("cap")
         && !request.grants.is_some_and(|grants| grants.covers_caps(files, lines, &cfg.caps))
+        // In its own checkout, with a project that asks only before risky changes, how much it
+        // commits at once is the agent's own.
+        && !loose(cfg, request)
     {
         return Ok(refuse_or_user_hold(
             request.actor,
@@ -1481,7 +1644,7 @@ pub fn recheck_branch(
     let judge = |diff: &str, skip_policy: Option<&str>| -> Result<Option<BusError>, BusError> {
         let request = GateRequest {
             actor, project_id, worktree, kind: GateKind::Commit, path: None, new_text: None, diff: Some(diff),
-            command: None, skip_policy, grants: None, path_only: false, probes: None,
+            command: None, skip_policy, grants: None, path_only: false, probes: None, cwd: None,
         };
         let first = evaluate_with(&cfg, &request)?;
         Ok(match granted_retry(&cfg, &request, first, &grants)?.0 {
@@ -1642,11 +1805,47 @@ fn evaluate_exec(cfg: &GuardrailConfig, request: &GateRequest<'_>) -> Result<Dec
             ));
         }
     }
+    // A protected path is the person's to show as much as to change: a command that reads it out
+    // (`cat .env`, `grep KEY .env`, `python3 -c "print(open('.env').read())"`) is judged as a
+    // write to it is.
+    if request.actor.is_agent() && request.skip_policy != Some("protected_path") {
+        if let Some(named) = names_protected(cfg, request, &commands) {
+            let argv: Vec<&str> = named.words.iter().map(|word| word.text.as_str()).collect();
+            return Ok(refuse_or_user_hold(
+                request.actor,
+                "protected_path",
+                "guardrail.protected_path",
+                format!("{} names {}, which is protected by {:?}", argv.join(" "), named.path.display(), named.pattern),
+                json!({"command": command, "argv": argv, "path": named.path, "pattern": named.pattern}),
+            ));
+        }
+    }
     if request.skip_policy == Some("denied_command") {
         return Ok(Decision::Allow);
     }
+    // What reaches past the session into what every session shares, whatever the project lists.
+    if request.actor.is_agent() {
+        if let Some((words, why)) = shared_state(&commands).filter(|(words, _)| !request.grants.is_some_and(|grants| grants.covers_command(words, &commands))) {
+            let argv: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();
+            return Ok(refuse_or_user_hold(
+                request.actor,
+                "denied_command",
+                "guardrail.command",
+                format!("{} {why}", argv.join(" ")),
+                json!({"command": command, "argv": argv}),
+            ));
+        }
+    }
+    let own = loose(cfg, request);
+    let branch = own.then(|| crate::risky::own_branch(request.worktree)).flatten();
     let uncovered = denied_matches_in(&cfg.denied_commands, &commands).into_iter().find(|hit| {
         !request.grants.is_some_and(|grants| grants.covers_command(&hit.words, &commands))
+            // A command before it could move the shell, or the file, first.
+            && !(commands.len() == 1 && request.removes_own(&hit.words))
+            // The agent's own work in its own checkout, with a project that asks only before
+            // risky changes.
+            && !(own && OWN_WORK.contains(&hit.pattern.as_str())
+                && crate::risky::own_work(&hit.words, &commands, request.cwd, request.worktree, branch.as_deref()))
     });
     if let Some(DeniedMatch { pattern, words, .. }) = uncovered {
         let argv: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();
@@ -1655,13 +1854,241 @@ fn evaluate_exec(cfg: &GuardrailConfig, request: &GateRequest<'_>) -> Result<Dec
             "denied_command",
             "guardrail.command",
             format!(
-                "{} runs the denied command {pattern:?}; test a command with guardrail.check first",
+                "{} runs the denied command {pattern:?}; see what would be refused before running it with `guardrail` \
+                 (`relay q guardrail.explain`)",
                 argv.join(" ")
             ),
             json!({"command": command, "pattern": pattern, "argv": argv}),
         ));
     }
     Ok(Decision::Allow)
+}
+
+/// Commands no agent runs, in any project, because they act on what every session shares: the
+/// stash of a repository is one for all its checkouts, and `pkill -f` matches any process whose
+/// command line holds the pattern, other sessions' and the person's. Built in, not a default
+/// denied command, because a stored `denied_commands` list replaces the defaults whole.
+const SHARED_KILLS: &[&str] = &["pkill -f", "pkill --full"];
+
+/// The command of `commands` that reaches into what every session shares, and why that is
+/// refused: a bare `git stash` ([`bare_stash`]) or `pkill -f`.
+fn shared_state(commands: &[Vec<Word>]) -> Option<(Vec<Word>, &'static str)> {
+    let kills: Vec<String> = SHARED_KILLS.iter().map(|pattern| pattern.to_string()).collect();
+    if let Some(hit) = denied_matches_in(&kills, commands).into_iter().next() {
+        return Some((hit.words, "matches any process whose command line holds the pattern: other sessions' and the person's \
+            too. Stop what you started by its pid (`kill <pid>`; `pgrep -a` shows them)."));
+    }
+    commands.iter().find(|command| bare_stash(command)).map(|command| (command.clone(), "acts on the stash, which every checkout \
+        of this repository shares, so it can take or drop another session's work. Name yours: `git stash push -m <tag>`, then \
+        `git stash apply <sha>` (`git stash list --format='%H %gs'` shows it) and `git stash drop` of that entry; or commit it."))
+}
+
+/// A `git stash` that takes whatever is on top of the stash every checkout shares: a push or save
+/// with no message of its own to find it by, `pop`, an `apply` or `drop` that names no stash,
+/// and `clear`. `list`, `show`, `push -m`, `apply <sha>` and their like are not.
+fn bare_stash(command: &[Word]) -> bool {
+    (0..command.len()).any(|at| {
+        if !program_at(command, at) || canonical_program(&command[at].text) != "git" {
+            return false;
+        }
+        let rest: Vec<&str> = command[at + 1..].iter().map(|word| word.text.as_str()).collect();
+        let mut next = 0;
+        while let Some(word) = rest.get(next).filter(|word| word.starts_with('-')) {
+            next += if takes_value("git", word) { 2 } else { 1 };
+        }
+        if rest.get(next) != Some(&"stash") {
+            return false;
+        }
+        let args = &rest[next + 1..];
+        let named = |args: &[&str]| args.iter().any(|word| !word.starts_with('-'));
+        let message = |args: &[&str]| args.iter().enumerate().any(|(i, word)| {
+            matches!(*word, "-m" | "--message") && args.get(i + 1).is_some()
+                || word.starts_with("--message=") || word.len() > 2 && word.starts_with("-m") && !word.starts_with("--")
+        });
+        match args.first().copied() {
+            None => true,
+            Some(flag) if flag.starts_with('-') => !message(args),
+            Some("push") => !message(&args[1..]),
+            Some("save") => !named(&args[1..]),
+            Some("pop" | "clear") => true,
+            Some("apply" | "drop") => !named(&args[1..]),
+            Some(_) => false,
+        }
+    })
+}
+
+/// A protected path a command names, and the command.
+struct NamedProtected<'c> {
+    words: &'c [Word],
+    path: PathBuf,
+    pattern: String,
+}
+
+/// The most words of one command line looked at as paths: past it, a line is let through to the
+/// rest of the gate rather than cost the store's lock its time.
+const NAMED_MAX: usize = 512;
+
+/// The first protected path a command of `commands` names: one of its words, or a piece of one
+/// (the code `python3 -c` runs, `--env-file=.env`), read as a path from where the command runs
+/// (`cwd`, else the worktree) and judged where it leads, `./`, `..` and links followed. Not the
+/// words that are only said (`echo`, a commit's message), nor a Relay call, which the bus judges.
+fn names_protected<'c>(cfg: &GuardrailConfig, request: &GateRequest<'_>, commands: &'c [Vec<Word>]) -> Option<NamedProtected<'c>> {
+    if cfg.protected_paths.is_empty() {
+        return None;
+    }
+    let mut base = request.cwd.filter(|cwd| cwd.is_absolute()).unwrap_or(request.worktree).to_path_buf();
+    let real_worktree = std::fs::canonicalize(request.worktree).ok();
+    let inside = |base: &Path, path: &Path| -> Vec<PathBuf> {
+        let lexical = normalize(&base.join(path));
+        let mut found: Vec<PathBuf> = lexical.strip_prefix(request.worktree).ok().map(Path::to_path_buf).into_iter().collect();
+        if let (Ok(real), Some(worktree)) = (std::fs::canonicalize(&lexical), real_worktree.as_ref()) {
+            found.extend(real.strip_prefix(worktree).ok().map(Path::to_path_buf));
+        }
+        found
+    };
+    let (mut looked, mut listed) = (0, 0);
+    for command in commands {
+        if is_guardrail_dry_run(command) || command.iter().enumerate().any(|(at, word)| program_at(command, at) && is_relay(&word.text)) {
+            continue;
+        }
+        let program = command.iter().enumerate().find(|(at, _)| program_at(command, *at)).map(|(_, word)| shell::program(&word.text)).unwrap_or("");
+        if matches!(program, "echo" | "printf" | "true" | ":") {
+            continue;
+        }
+        // Where the commands after it run: `cd secret && cat keys.txt`.
+        if program == "cd" {
+            if let Some(to) = command.iter().skip(1).find(|word| !word.text.starts_with('-')) {
+                base = normalize(&base.join(&to.text));
+            }
+            continue;
+        }
+        let mut said = false;
+        for word in command {
+            // A commit's or a tag's message is said, not read.
+            if std::mem::take(&mut said) {
+                continue;
+            }
+            if program == "git" && matches!(word.text.as_str(), "-m" | "--message") {
+                said = true;
+                continue;
+            }
+            for piece in word.text.split(|c: char| c.is_whitespace() || "'\"`()[]{},;=<>|&$:!".contains(c)).filter(|piece| !piece.is_empty()) {
+                looked += 1;
+                if looked > NAMED_MAX {
+                    return None;
+                }
+                // A wildcard the shell expands names what it matches there (`cat .e*` is `.env`
+                // when there is one); one in quotes is the program's own, a regex or a pattern
+                // (`grep 'a.*b'`, `--include='*'`), and names only itself. Neither is every
+                // path: `*` is no `.github/workflows`, nor `2 * x` in code.
+                let globbed = !word.quoted && piece.contains(['*', '?']);
+                let named = std::iter::once(PathBuf::from(piece)).chain(globbed.then(|| expanded(&base, piece, &mut listed)).into_iter().flatten());
+                for path in named.flat_map(|named| inside(&base, &named)) {
+                    // Only what is there can be shown: `o.built.key` in a script is code, not a key
+                    // file. A write that makes one meets the write rules.
+                    let there = || std::fs::symlink_metadata(request.worktree.join(&path)).is_ok();
+                    if let Some(pattern) = cfg.protected_paths.iter().find(|pattern| path_matches(pattern, &path)).filter(|_| there()) {
+                        return Some(NamedProtected { words: command, path, pattern: pattern.clone() });
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// The most folder entries one line's wildcards are matched against: past it they match nothing
+/// more, and the line is let through as past [`NAMED_MAX`].
+const LISTED_MAX: usize = 4096;
+
+/// What the shell makes of the wildcard `glob` from `base`: the paths there that match it, a `*`
+/// or `?` matching within one name and never a leading `.` (`*` is not `.env`, `.*` is), and `**`
+/// before a `/` any folders below, as zsh reads it. Each folder entry looked at counts in `listed`.
+fn expanded(base: &Path, glob: &str, listed: &mut usize) -> Vec<PathBuf> {
+    let parts: Vec<&str> = glob.split('/').filter(|part| !part.is_empty()).collect();
+    let mut found = vec![if glob.starts_with('/') { PathBuf::from("/") } else { base.to_path_buf() }];
+    for (at, part) in parts.iter().enumerate() {
+        if !part.contains(['*', '?']) {
+            found.iter_mut().for_each(|path| path.push(part));
+            continue;
+        }
+        let mut next = Vec::new();
+        if *part == "**" && at + 1 < parts.len() {
+            // Each folder and every one below it that is not hidden, through no link.
+            let mut todo = std::mem::take(&mut found);
+            while let Some(dir) = todo.pop() {
+                todo.extend(listing(&dir, listed).into_iter().filter(|(name, is_dir)| *is_dir && !name.starts_with('.')).map(|(name, _)| dir.join(name)));
+                next.push(dir);
+            }
+        } else {
+            let pattern: Vec<char> = part.chars().collect();
+            for dir in &found {
+                next.extend(listing(dir, listed).into_iter().filter(|(name, _)| name_matches(&pattern, name)).map(|(name, _)| dir.join(name)));
+            }
+        }
+        found = next;
+    }
+    found.retain(|path| std::fs::symlink_metadata(path).is_ok());
+    found
+}
+
+/// The names in `dir` and whether each is a folder (not through a link), while `listed` is under
+/// [`LISTED_MAX`].
+fn listing(dir: &Path, listed: &mut usize) -> Vec<(String, bool)> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut names = Vec::new();
+    for entry in entries.flatten() {
+        if *listed >= LISTED_MAX {
+            break;
+        }
+        *listed += 1;
+        if let Ok(name) = entry.file_name().into_string() {
+            names.push((name, entry.file_type().is_ok_and(|kind| kind.is_dir())));
+        }
+    }
+    names
+}
+
+/// Whether one name matches one part of a shell wildcard: `*` any run, `?` one character, and a
+/// leading `.` only one the pattern writes.
+fn name_matches(pattern: &[char], name: &str) -> bool {
+    let name: Vec<char> = name.chars().collect();
+    if name.first() == Some(&'.') && pattern.first() != Some(&'.') {
+        return false;
+    }
+    let (mut p, mut n, mut star) = (0, 0, None);
+    while n < name.len() {
+        match pattern.get(p) {
+            Some('*') => {
+                star = Some((p, n));
+                p += 1;
+            }
+            Some(&c) if c == '?' || c == name[n] => (p, n) = (p + 1, n + 1),
+            _ => match star {
+                Some((at, from)) => {
+                    (p, n) = (at + 1, from + 1);
+                    star = Some((at, from + 1));
+                }
+                None => return false,
+            },
+        }
+    }
+    pattern[p..].iter().all(|&c| c == '*')
+}
+
+/// `path` with `.` and `..` taken out as written, links not followed.
+fn normalize(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 /// The user-only answers to a guardrail, reached through the CLI as the user. Best effort: the
@@ -2044,18 +2471,12 @@ fn expand(line: &str, depth: usize, out: &mut Vec<Vec<Word>>) {
     let (code, mut scripts) = strip_data(line);
     let commands: Vec<Vec<Word>> = shell::commands(&code)
         .into_iter()
-        .map(|mut command| {
-            // A comment inside a nested script, which `strip_data` did not see.
-            if let Some(at) = command.iter().position(|word| !word.quoted && word.text.starts_with('#')) {
-                command.truncate(at);
-            }
-            command
-        })
         .filter(|command| !command.is_empty())
         .collect();
     let stdin_script = commands.iter().any(|command| reads_stdin_script(command));
     scripts.extend(git_alias_scripts(&commands));
     scripts.extend(commands.iter().filter_map(|command| env_split_string(command)));
+    scripts.extend(commands.iter().filter_map(|command| submitted_push(command)));
     for command in &commands {
         if let Some(code) = inline_code(command) {
             scripts.extend(literal_lines(code));
@@ -2073,6 +2494,18 @@ fn expand(line: &str, depth: usize, out: &mut Vec<Vec<Word>>) {
             expand(&script, depth + 1, out);
         }
     }
+}
+
+/// The push `relay submit <branch>` makes, so a rule about pushing there holds for it too.
+fn submitted_push(command: &[Word]) -> Option<String> {
+    let words: Vec<&str> = command.iter().map(|word| word.text.as_str()).collect();
+    (0..words.len()).filter(|&at| !data_only(command) && program_at(command, at) && is_relay(words[at])).find_map(|at| {
+        let sub = skip_cli_flags(&words, at + 1);
+        (words.get(sub) == Some(&"submit")).then_some(())?;
+        // The branch, past `--memory 2`.
+        let branch = words[sub + 1..].iter().enumerate().find(|(i, word)| !word.starts_with('-') && (*i == 0 || words[sub + i] != "--memory"))?.1;
+        Some(format!("git push origin {branch}"))
+    })
 }
 
 /// The command line GNU `env -S` / `--split-string` splits and runs (`env -S 'rm -rf build'`,
@@ -2368,6 +2801,8 @@ fn strip_data(line: &str) -> (String, Vec<String>) {
     // (delimiter, `<<-`, expands, who reads it)
     let mut pending: Vec<(String, bool, bool, Feed)> = Vec::new();
     let mut line_start = 0;
+    // Just past the last `\x`: what it escaped (a blank, a line's end) starts no word.
+    let mut escaped = usize::MAX;
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
@@ -2399,7 +2834,7 @@ fn strip_data(line: &str) -> (String, Vec<String>) {
             i += 1;
             continue;
         }
-        let at_word_start = i == 0 || matches!(chars[i - 1], ' ' | '\t' | '\n' | ';' | '&' | '|' | '(' | ')');
+        let at_word_start = i == 0 || i != escaped && matches!(chars[i - 1], ' ' | '\t' | '\n' | ';' | '&' | '|' | '(' | ')');
         match c {
             '\\' => {
                 out.push(c);
@@ -2408,6 +2843,7 @@ fn strip_data(line: &str) -> (String, Vec<String>) {
                     out.push(next);
                     i += 1;
                 }
+                escaped = i;
                 continue;
             }
             '\'' => {
@@ -2853,7 +3289,7 @@ fn read_only_exec_at(line: &str, depth: u8) -> bool {
     }
     if relay {
         // The session's own identity, never an override: `--actor user` is the user.
-        return matches!(words.first(), Some(&("q" | "cmd" | "ops" | "schema" | "ping")))
+        return matches!(words.first(), Some(&("q" | "cmd" | "ops" | "schema" | "ping" | "past")))
             && !words.iter().any(|word| word.starts_with("--actor") || word.starts_with("--instance"));
     }
     let Some((&program, args)) = words.split_first() else { return false };
@@ -2903,6 +3339,16 @@ fn is_guardrail_dry_run(command: &[Word]) -> bool {
     let words: Vec<&str> = command.iter().map(|word| word.text.as_str()).collect();
     words.first().is_some_and(|first| is_relay(first))
         && matches!(relay_call(&words, 0), Some(Some("guardrail.check" | "guardrail.explain")))
+}
+
+/// The refusal of a command Relay's hook judges risky (`GateIn::risky`): why, and how to go on.
+pub fn risky_refusal(command: &str, why: &str) -> BusError {
+    BusError::refused("guardrail.risky", why.to_string())
+        .with_details(json!({"command": command, "exception": {"kind": "command", "value": command}}))
+        .with_hint("Do what you need inside your own checkout or $TMPDIR, or go on without it and say so in your report. \
+            Do not try it another way. If the task cannot be done without it, ask for exactly this line with \
+            guardrail.request {\"kind\":\"command\",\"value\":\"<the whole line>\",\"reason\":\"<why>\"} and go on with \
+            other steps: the answer comes to you as a message.")
 }
 
 fn refuse_or_user_hold(
@@ -3543,6 +3989,7 @@ mod denied_tests {
             "rm -rf build", "rm -fr build", "rm -r -f build", "rm -rfv build", "rm -Rf build",
             "rm --recursive --force build", "/bin/rm -rf build", "\"rm\" -rf build", "rm '-rf' build",
             "\\rm -rf build", "sudo rm -rf build", "find . -name x -exec rm -rf {} ;",
+            "$RELAY_BIN turn --memory 8 -- rm -rf build", "relay turn --gpu 4 --for 'a render' -- sh -c 'rm -rf build'",
             "git reset --hard", "git reset HEAD~1 --hard", "git -C ../app reset --hard",
             "git -c core.x=y reset --hard origin/main",
             "git clean -fd", "git clean -df", "git clean -fdx", "git clean -xfd", "git clean -f -d",
@@ -3559,6 +4006,19 @@ mod denied_tests {
         ] {
             assert!(denied(line), "{line:?} runs a denied command");
         }
+    }
+
+    /// `relay submit` pushes, so a person who denied a push to a branch denied it this way too.
+    #[test]
+    fn a_submit_is_the_push_it_makes() {
+        let rules = ["git push origin main".to_string()];
+        for line in ["relay submit main", "$RELAY_BIN submit --memory 4 main", "cd x && /usr/bin/relay --instance dev submit main --untracked"] {
+            assert!(!denied_matches(&rules, line).is_empty(), "{line:?} pushes to main");
+        }
+        for line in ["relay submit dev", "relay turn --for submit -- make main", "echo relay submit main"] {
+            assert!(denied_matches(&rules, line).is_empty(), "{line:?} does not");
+        }
+        assert!(!denied_matches(&["git push".to_string()], "relay submit dev").is_empty());
     }
 
     /// D103 still holds: naming a command is not running it.
@@ -3641,6 +4101,18 @@ mod denied_tests {
             "echo x; rm -rf build",
         ] {
             assert!(denied(line), "{line:?} runs a denied command");
+        }
+    }
+
+    /// A `#` starts a comment only where a word starts: not after an escaped blank or a line
+    /// continuation. A word that is a literal `#` (`\#`, `'#'x`) ends nothing either.
+    #[test]
+    fn a_hash_inside_a_word_hides_nothing() {
+        for line in ["cat x\\ #;rm -rf build", "cat x\\\n#;rm -rf build"] {
+            assert!(denied(line), "{line:?} runs a denied command");
+        }
+        for (line, last) in [("rm -rf Saved \\# ~", "~"), ("cat src/main.rs '#'x > ~/.bashrc", "~/.bashrc")] {
+            assert_eq!(shell_commands(line)[0].last().map(|word| word.text.as_str()), Some(last), "{line:?}");
         }
     }
 
@@ -3813,7 +4285,7 @@ mod probe_tests {
             let request = GateRequest {
                 actor: &Actor::User, project_id: 1, worktree: dir.path(), kind: GateKind::Write, path: Some("a.txt"),
                 new_text: None, diff: Some(diff), command: None, skip_policy: None, grants: None, path_only: false,
-                probes: Some(&probes),
+                probes: Some(&probes), cwd: None,
             };
             assert!(matches!(evaluate_with(&cfg, &request).unwrap(), Decision::Allow));
             let read = probes.old.borrow().len();
@@ -3821,6 +4293,37 @@ mod probe_tests {
         };
         assert_eq!(judge("--- a/a.txt\n+++ b/a.txt\n@@ -2,0 +3 @@\n+three\n"), 0);
         assert_eq!(judge("--- a/a.txt\n+++ b/a.txt\n@@ -2 +2 @@\n-two\n+2\n"), 1);
+    }
+}
+
+#[cfg(test)]
+mod made_tests {
+    use super::made_since;
+    use std::process::Command;
+    use std::time::{Duration, SystemTime};
+
+    /// A checkout taken over from an earlier session: what was born before this one began
+    /// stays protected, however git sees it.
+    #[test]
+    fn what_was_there_before_the_session_is_not_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        assert!(Command::new("git").args(["init", "-q"]).current_dir(&root).status().unwrap().success());
+        std::fs::write(root.join(".gitignore"), "out/\n").unwrap();
+        std::fs::create_dir(root.join("out")).unwrap();
+        std::fs::write(root.join("out/a.bin"), [1u8, 2]).unwrap();
+        let file = root.join("out/a.bin");
+        if std::fs::metadata(&file).unwrap().created().is_err() {
+            eprintln!("skipped: this filesystem keeps no birth times");
+            return;
+        }
+        let before = SystemTime::now() - Duration::from_secs(60);
+        assert!(made_since(&root, &file, before));
+        assert!(made_since(&root, &root.join("out"), before));
+        assert!(!made_since(&root, &file, SystemTime::now() + Duration::from_secs(60)), "born before the session began");
+        assert!(!made_since(&root, &root.join(".gitignore"), before), "not ignored");
+        assert!(!made_since(&root, &root.join("out/none"), before), "not there");
+        assert!(!made_since(&root, &root, before), "the checkout itself");
     }
 }
 

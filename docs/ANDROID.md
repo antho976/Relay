@@ -2,8 +2,7 @@
 
 `apps/relay-android` is Relay's phone app: native Android (Kotlin, Jetpack Compose, Room on
 SQLite), no web view, no on-device model. It replaced the Expo app that lived in
-`apps/relay-mobile`. Tally is a separate app in its own repository (antho976/Tally) and is not part
-of it.
+`apps/relay-mobile`. Tally is a separate app (`apps/tally`, in Rust) and is not part of it.
 
 It is chat first, as Claude's own app is (design 14, "Phone app · chat-first redesign"), and it
 shows no terminal: everything an agent's terminal asked for is a button. **Home** greets the
@@ -279,6 +278,7 @@ What it leaves out, said in a line under each page ("Not drawn on the phone: …
 - a layer's blur, frosted glass (`backdrop_blur`: what lies under the layer is drawn sharp through its
   fill), and the glow a text, line, path or icon casts as a shadow (other layers' shadows are drawn);
 - SVG pictures (the phone has no SVG decoder and does not read them), shown as a placeholder;
+- a frame's 3D object (`model`): the frame is drawn, the object is the PC's to show;
 - motion: a layer that moves is drawn at rest, and the line says the PC plays it;
 - layers of a kind, and the contents of a frame with an auto layout, from a newer Relay, and layers
   nested more than 64 deep. A node whose fields a newer Relay wrote that this phone cannot read is
@@ -327,7 +327,7 @@ phone with a key in Android's keystore; the pairing and the replica are excluded
 and device transfers. Wake-on-LAN targets, like the PC's name and Relay's version, are sent in the welcome, only to a
 phone the door has admitted; the greeting before it names nothing.
 
-This app adds to `PHONE_OPS`: an agent's conversation (`session.transcript`) and a picture for it (`session.upload`), the Threads space (`thread.*`, with a message's pictures, `thread.upload` and `thread.image`, the PC's own models, `thread.models` and `thread.pick`, and the cards a thread's agent asks on, `thread.proposal.*`), the ledger's reads for the Tally
+This app adds to `PHONE_OPS`: an agent's conversation (`session.transcript`), the bottom of its terminal as drawn (`session.screen`: a status line, a permission question) and a picture for it (`session.upload`), the Threads space (`thread.*`, with a message's pictures, `thread.upload` and `thread.image`, the PC's own models, `thread.models` and `thread.pick`, and the cards a thread's agent asks on, `thread.proposal.*`), the ledger's reads for the Tally
 panel and the Undo of an entry a thread added or changed, and its Redo (`money.summary/lists/series/tx.list/invest.*`,
 `money.tx.delete/restore/update`, `money.invest.delete/restore`, the last also for the Invest page's
 Activity), Arbiter's reads, a proposal's answer and its halt and restart keys, Avex's reads, a

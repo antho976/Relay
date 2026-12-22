@@ -23,10 +23,15 @@ mod expect;
 mod fields;
 mod hints;
 pub mod chart;
+pub mod draft;
+pub mod markup;
+pub mod model;
+pub mod parts;
 pub mod motion;
 pub mod path_data;
 mod pins;
 mod read;
+mod solids;
 mod style;
 
 pub use expect::{Conflict, ConflictReason, Expect};
@@ -193,7 +198,7 @@ pub const ICONS: &[&str] = &[
     "map", "navigation", "compass", "package", "truck", "store", "database", "server", "cpu",
     "rotate-ccw", "repeat", "shuffle", "skip-forward", "skip-back", "volume", "maximize",
     "minimize", "plus-circle", "check-circle", "x-circle", "log-in", "user-plus", "sparkles",
-    "timer", "history",
+    "timer", "history", "panel-left", "columns", "note", "puzzle", "pen-tool",
 ];
 
 /// How a connector runs between its ends.
@@ -1215,6 +1220,9 @@ pub struct Node {
     /// Set on a chart's parts, which are edited through the chart.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub generated: Option<bool>,
+    /// A 3D object this frame shows behind what it holds, turned by the person or seen flat.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "obj_opt")]
+    pub model: Option<Box<model::Model>>,
     /// How it moves when the design plays (any node but a page): 2 to 64 keys in time order on the
     /// clock of the nearest frame or page with a `timeline` (itself included), else its page's. Its own fields are its
     /// look at rest, which whatever does not play shows (the canvas until Play, exports,
@@ -1619,6 +1627,7 @@ impl Node {
             instance_of: None,
             overrides: None,
             chart: None,
+            model: None,
             generated: None,
             style: None,
             motion: None,
@@ -1650,6 +1659,10 @@ impl Node {
                 _ if value.is_null() => {
                     fields.remove(key);
                 }
+                "model" => {
+                    let model = model::changed(fields.get("model"), value)?;
+                    fields.insert("model".into(), model);
+                }
                 _ => {
                     fields.insert(key.to_string(), value.clone());
                 }
@@ -1658,6 +1671,16 @@ impl Node {
         let node = Node::read(Value::Object(fields))?;
         node.validate()?;
         Ok(node)
+    }
+
+    /// `set` with a `model` that only changes parts (`model.change`) as the model whole it makes
+    /// of this node's, so what keeps or passes on the set says it all.
+    pub fn whole_model(&self, set: &mut Map<String, Value>) -> Result<(), String> {
+        if let Some(change) = set.get_mut("model").filter(|model| model.get("change").is_some()) {
+            let had = self.model.as_ref().and_then(|model| serde_json::to_value(model).ok());
+            *change = model::changed(had.as_ref(), change)?;
+        }
+        Ok(())
     }
 
     /// The fields `set` would change, at their current values (`null` where absent), `extra`
@@ -1887,6 +1910,9 @@ impl Node {
         if let Some(name) = self.icon.as_deref().filter(|n| !ICONS.contains(n) && self.icon_path.is_none()) {
             return Err(format!("icon: {name:?} is neither one of Relay's icons ({}) nor one saved to its set (design.icon.list)", ICONS.join(", ")));
         }
+        if let Some(model) = &self.model {
+            model.check()?;
+        }
         if let Some(chart) = &self.chart {
             chart.check()?;
             if self.layout_mode() != Layout::None {
@@ -2007,6 +2033,7 @@ impl Node {
             out.extend(g.iter().flat_map(|g| &g.stops).filter_map(|s| color_ref(&s.color)).map(|name| (field, name)));
         }
         out.extend(self.runs.iter().flatten().filter_map(|r| r.color.as_deref().and_then(color_ref)).map(|name| ("runs", name)));
+        out.extend(self.model.iter().flat_map(|model| model.color_names()).map(|name| ("model", name)));
         out.extend(self.style.as_deref().map(|style| ("style", style)));
         out
     }
@@ -2112,6 +2139,11 @@ pub fn valid_src(src: &str) -> bool {
     (16..=64).contains(&stem.len())
         && stem.bytes().all(|b| b.is_ascii_hexdigit())
         && matches!(ext, "png" | "jpg" | "gif" | "webp" | "svg")
+}
+
+/// The name of any file `design.asset.add` stores: a picture's ([`valid_src`]) or a 3D file's.
+pub fn valid_asset(name: &str) -> bool {
+    valid_src(name) || model::valid_model_src(name)
 }
 
 #[cfg(test)]

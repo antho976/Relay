@@ -1,13 +1,7 @@
 # Minimal GAS setup in C++ (ASC on PlayerState, Enhanced Input)
 
-A complete baseline: native tags, an AttributeSet with replicated Health/Mana/Armor, a
-PlayerState that owns the ASC, and a Character that initializes it and binds Enhanced Input
-to abilities. The ability, damage execution and cost MMC that complete the example are in
-`gas-abilities-effects-cpp.md` (same folder).
-
-Replace `MyGame` / `MYGAME_API` with the project's module name and API macro (check
-`ue_project_info` or an existing header in `Source/<Module>/`). Keep header names equal to
-class names minus the prefix, as UHT expects.
+Native tags, an AttributeSet, a PlayerState that owns the ASC, and a Character that initializes it and binds input.
+The ability, the effects and the calculations are in `gas-abilities-effects-cpp.md`. The C++ compiles in 5.9; it was not run. Replace `MYGAME_API` with the macro of the module (`ue_project_info`).
 
 ## 1. Build.cs and .uproject
 
@@ -19,11 +13,9 @@ PublicDependencyModuleNames.AddRange(new string[] {
 ```
 ```json
 "Plugins": [
-  { "Name": "GameplayAbilities", "Enabled": true },
-  { "Name": "EnhancedInput", "Enabled": true }
+  { "Name": "GameplayAbilities", "Enabled": true }
 ]
 ```
-(EnhancedInput is enabled by default in UE 5.1+; listing it is harmless.)
 
 ## 2. Native tags
 
@@ -59,12 +51,6 @@ UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Data_Damage,       "Data.Damage",        "Set
 #include "AbilitySystemComponent.h"
 #include "MyAttributeSet.generated.h"
 
-#define ATTRIBUTE_ACCESSORS(ClassName, PropertyName) \
-    GAMEPLAYATTRIBUTE_PROPERTY_GETTER(ClassName, PropertyName) \
-    GAMEPLAYATTRIBUTE_VALUE_GETTER(PropertyName) \
-    GAMEPLAYATTRIBUTE_VALUE_SETTER(PropertyName) \
-    GAMEPLAYATTRIBUTE_VALUE_INITTER(PropertyName)
-
 UCLASS()
 class MYGAME_API UMyAttributeSet : public UAttributeSet
 {
@@ -78,28 +64,28 @@ public:
 
     UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Health, Category = "Attributes")
     FGameplayAttributeData Health;
-    ATTRIBUTE_ACCESSORS(UMyAttributeSet, Health)
+    ATTRIBUTE_ACCESSORS_BASIC(UMyAttributeSet, Health)
 
     UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_MaxHealth, Category = "Attributes")
     FGameplayAttributeData MaxHealth;
-    ATTRIBUTE_ACCESSORS(UMyAttributeSet, MaxHealth)
+    ATTRIBUTE_ACCESSORS_BASIC(UMyAttributeSet, MaxHealth)
 
     UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Mana, Category = "Attributes")
     FGameplayAttributeData Mana;
-    ATTRIBUTE_ACCESSORS(UMyAttributeSet, Mana)
+    ATTRIBUTE_ACCESSORS_BASIC(UMyAttributeSet, Mana)
 
     UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_MaxMana, Category = "Attributes")
     FGameplayAttributeData MaxMana;
-    ATTRIBUTE_ACCESSORS(UMyAttributeSet, MaxMana)
+    ATTRIBUTE_ACCESSORS_BASIC(UMyAttributeSet, MaxMana)
 
     UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Armor, Category = "Attributes")
     FGameplayAttributeData Armor;
-    ATTRIBUTE_ACCESSORS(UMyAttributeSet, Armor)
+    ATTRIBUTE_ACCESSORS_BASIC(UMyAttributeSet, Armor)
 
     // Meta attribute: server-only scratch value written by damage GEs. Not replicated.
     UPROPERTY(BlueprintReadOnly, Category = "Attributes|Meta")
     FGameplayAttributeData IncomingDamage;
-    ATTRIBUTE_ACCESSORS(UMyAttributeSet, IncomingDamage)
+    ATTRIBUTE_ACCESSORS_BASIC(UMyAttributeSet, IncomingDamage)
 
 protected:
     UFUNCTION() void OnRep_Health(const FGameplayAttributeData& OldValue);
@@ -213,7 +199,6 @@ protected:
 #include "MyPlayerState.h"
 #include "AbilitySystemComponent.h"
 #include "MyAttributeSet.h"
-#include "Misc/EngineVersionComparison.h"
 
 AMyPlayerState::AMyPlayerState()
 {
@@ -224,11 +209,7 @@ AMyPlayerState::AMyPlayerState()
     // Subobject of the ASC's owner actor, so the ASC registers it automatically.
     AttributeSet = CreateDefaultSubobject<UMyAttributeSet>(TEXT("AttributeSet"));
 
-#if UE_VERSION_OLDER_THAN(5, 5, 0)
-    NetUpdateFrequency = 100.f;
-#else
-    SetNetUpdateFrequency(100.f);
-#endif
+    SetNetUpdateFrequency(100.f);   // the default of a PlayerState is 1 a second
 }
 ```
 Set `PlayerStateClass = AMyPlayerState::StaticClass();` in the GameMode constructor (or in
@@ -397,13 +378,12 @@ void AMyCharacter::AbilityInputReleased(int32 InputID)
 }
 ```
 
-Notes:
-- Movement/look actions bind normally; only ability actions go through the ASC.
-- The `EnhancedInputComponent` must be the project's default input component class
-  (default since 5.1; check `DefaultInput.ini` `DefaultInputComponentClass`).
-- If the character is ever used as an AI pawn, `PossessedBy` still initializes it on the server.
+Movement and look actions bind as usual; only ability actions go through the ASC. Startup effects run again at each
+respawn here. That is right for an instant `GE_DefaultAttributes` (it resets), and wrong for infinite ones: they pile up.
 
-## 6. Editor assets to create (tell the human, or script creation via `ue_python`)
+## 6. What is still needed
+
+Effects in C++ or as Blueprints: the ways are in SKILL.md, the C++ sample in `gas-abilities-effects-cpp.md`, section 4.
 
 | Asset | Settings |
 |---|---|
@@ -414,5 +394,5 @@ Notes:
 | `GA_MeleeAttack` (BP child) | AttackMontage, DamageEffect = GE_Damage, Cost/Cooldown GE classes |
 | `IA_Attack` + mapping context | Bound in the Character Blueprint's StartupAbilities with InputID = Attack |
 
-Then build (`ue_build`), open PIE with Net Mode = Play As Client, 2 players, and run
-`showdebug abilitysystem` to confirm attributes and the granted ability appear on the client.
+Then `ue_build`, play with two players as clients, and run `AbilitySystem.Ability.ListGranted` and
+`AbilitySystem.Effect.ListActive` on a client, once without and once with `-Server`.

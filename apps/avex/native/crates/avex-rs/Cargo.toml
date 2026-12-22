@@ -1,0 +1,65 @@
+[package]
+name = "avex-rs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Avex RS, the gym app: Rust drawn with wgpu (Relay Code's renderer and kit), for the desktop now and Android from stage 0's second half."
+
+[lib]
+name = "avex"
+crate-type = ["lib", "cdylib"]
+
+[[bin]]
+name = "avex-rs"
+path = "src/main.rs"
+
+[dependencies]
+wgpu = "30"
+bytemuck = { version = "1", features = ["derive"] }
+fontdue = "0.9"
+zeno = "0.3"
+# Icon paths go through svgtypes first: zeno's own parser stops early on some compact arcs.
+svgtypes = "0.16"
+pollster = "0.4"
+raw-window-handle = "0.6"
+# The gym rules and the store (`avex.db`), by path as Tally RS takes relay-money: only the `avex`
+# feature, not the PC's `gym.db` copy. SQLite comes bundled through it (rusqlite's `bundled`).
+relay-gym = { path = "../../../../../crates/relay-gym", default-features = false, features = ["avex"] }
+jiff = "0.2"
+# The Kotlin app's backup ZIP, read on the phone and the desktop (`backup.rs`): reading only, and
+# only deflate (what `java.util.zip.ZipOutputStream` writes), so no default features (no AES,
+# bzip2, zstd, lzma, time crates or writing extras). zip leaves flate2's backend to the app:
+# flate2's pure-Rust `rust_backend` (miniz_oxide), already in the lock through png.
+zip = { version = "9.8", default-features = false, features = ["deflate-flate2"] }
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+# Progress photos (stage 7, photos.rs): JPEG as Relay Code decodes it (jpeg-decoder, pure Rust,
+# no default features: no threads), PNG by png, which the desktop shots already used.
+jpeg-decoder = { version = "0.3", default-features = false }
+png = "0.17"
+# The link to the owner's server (sync.rs, sync_net.rs; RS_SYNC.md section 4): exactly the crates
+# and versions Tally RS's sync uses. Relay's door over a WebSocket, the request to connect over
+# HTTPS; pure-Rust TLS with ring and Mozilla's roots, so the Android build needs no cmake or NASM.
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+webpki-roots = "1"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+sha2 = "0.11"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+getrandom = "0.3"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+# The import tests build the Kotlin app's Room v40 backup with relay-gym's own fixture
+# (`crates/relay-gym/tests/support/room_fixture.rs`, included by path): the same rusqlite as
+# relay-gym's (one bundled SQLite), and serde_json for 40.json.
+rusqlite = "0.40"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+winit = "0.30"
+
+[target.'cfg(target_os = "android")'.dependencies]
+# The same crates and versions as Relay Code, Leaf and Tally RS.
+android-activity = { version = "0.6", features = ["game-activity"] }
+jni = "0.21"

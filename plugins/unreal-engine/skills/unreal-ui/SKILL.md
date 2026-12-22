@@ -1,0 +1,106 @@
+---
+name: unreal-ui
+description: Game UI in Unreal 5.9 - UMG, CommonUI, Slate, MVVM. Load for any HUD, menu, settings, inventory, subtitles or button prompts, gamepad focus and text size, or a widget that does not show, update or react.
+---
+
+# Game UI in Unreal Engine 5.9
+
+Tags: [tested] measured in a run (none here), [source] read in the 5.9 source, not run, [docs] Epic's documentation or a standard, [practice] a studio, talk or guide, not verified here, [judgement] reasoning, to check before you rely on it.
+
+Load with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_toolset,mcp__unreal__ue_screenshot`. `ue_play`: play with keys, clicks and checks; `ue_toolset`: Epic's own editor tools; `ue_screenshot`: a picture from any place.
+Building and clicking a screen, as calls to copy: `reference/toolsets.md`.
+
+## Which page to read when
+
+| If you are about to... | Read |
+|---|---|
+| Make a screen that is drawn on Relay's Design tab, or draw one first for the person to see | `reference/from-relay-design.md` |
+| Write a widget class, bind widgets, fill a list, build a HUD or a world-space widget | `reference/cpp-widgets.md` |
+| Create or edit a Widget Blueprint or a widget animation from Python or a toolset | `reference/authoring.md` |
+| Build a menu, pause, settings or any screen a pad must navigate | `reference/commonui.md`, then `reference/input-and-focus.md` |
+| Decide where input goes, set focus, or fix a soft lock | `reference/input-and-focus.md` |
+| Add settings, a menu flow, a resolution option or remapping | `reference/menus-and-settings.md` |
+| Connect a screen to game data with viewmodels | `reference/mvvm.md` |
+| Put text on screen, translate it, or show subtitles | `reference/text-and-localization.md` |
+| Measure or cut UI cost | `reference/performance.md` |
+| Diagnose a UI bug from what the player sees | `reference/symptoms.md` |
+| Look up a size, a contrast figure or a timing limit | `reference/numbers.md` |
+| Build one feature: device prompts, colour vision, safe area, captures, diegetic screens | `reference/recipes.md` |
+| Pick an engine toolset or an MCP tool for a step | `reference/toolsets.md` |
+
+## First checks in a project
+
+1. `ue_project_info`: are `CommonUI` or `ModelViewViewModel` enabled? Is there already a root layout or a HUD class? Match what exists. Do not bring CommonUI into a project that uses plain UMG on purpose without asking.
+2. `ue_assets find` for the class `WidgetBlueprint`, to find the existing widgets and their folder.
+3. Read the module's `.Build.cs` for `UMG`, `Slate`, `SlateCore`, `CommonUI` and `CommonInput`.
+
+## What good looks like
+
+It shows the one number the player needs now, in the same place every time, and hides when nothing needs it. Every press gets an answer in the same frame: hover, press and focus states, and a sound. Confirm and Back are the same button everywhere.
+
+An agent can build and test all of it alone. These parts stay weak, so say so in the report:
+
+- Feel judged from still pictures. A still cannot show a flicker, a slow fade or a shake.
+- The personality of a typeface, and button glyph art.
+- Whether a line can be read in a rush. Rules give limits, not comprehension.
+- Cost in milliseconds. Measure it in the build you ship, not in the editor alone.
+
+## Choose a way
+
+| Need | Pick | Why | Not when |
+|---|---|---|---|
+| Health, ammo, one objective, always on | A UMG HUD. Canvas drawing (`AHUD::DrawHUD`) only for debug or a HUD built in code alone | The inspection tools, styles and animations work on widgets | Canvas: anything the player must focus or click |
+| Pause, settings, inventory, title, every menu | CommonUI activatable screens with C++ bases | Focus, Back, input mode per screen, glyphs per device | A single overlay in a project without CommonUI |
+| Screens that exist in the world (a monitor, a device in the hand) | A widget component in world space, or a render target on a mesh | Keeps the player in the scene. Dead Space put much of its interface in the world [practice] | Information needed in under a second |
+| Name tags, hit direction, world prompts | Screen-space widgets at projected positions | Readable from any angle, cheap | Many marks at once. Cap them |
+| Inventory, stats, data-heavy lists | MVVM (beta in 5.9), or delegates | Declared bindings, no polling | A small HUD or a prototype. Use delegates |
+
+Put a fact in the world when the player already looks at the thing. Put it on the flat layer when a wrong reading costs the player the scene.
+
+## Steps that work
+
+1. Write one page per screen: what the player must know in half a second, what hides, which key and pad button do what, and which text is longest.
+2. Set up CommonUI before the first menu: plugin, viewport client, input data, controller data (`reference/commonui.md`). A missing viewport client fails without a message [source].
+3. Write the C++ base with `BindWidget` fields (`reference/cpp-widgets.md`). Then build the tree, compile and click it: a whole screen as one call in `reference/toolsets.md`, the same from Python in `reference/authoring.md`.
+4. Finish one complete screen first. Pause is a good choice, because it touches focus, Back, input routing and game pausing. Test it with a pad alone before you build the second.
+5. Lay out on a 1920 by 1080 page and let the engine's UI scale do the rest.
+6. Keep fonts, colours and button looks in style assets (`UCommonTextStyle`, `UCommonButtonStyle`, `UCommonBorderStyle`) or one data asset. Never style button by button.
+7. Capture each state at 1280x720, 1920x1080, 2560x1440 and one ultrawide size, and once with the longest language.
+8. List what each screen does with a wrong input: a second press of the close key, a pad button during a dialog, a device change in the middle of a prompt. Test every item.
+
+## The numbers that decide most screens
+
+Sources and the rest are in `reference/numbers.md`.
+
+- A UMG font size is in points. 24 in the designer is 32 pixels at scale 1 [source].
+- Body text at 1080p: 26 px on a console, 18 px on PC, and a setting that scales it up to 200 % [docs].
+- Contrast: 4.5 to 1 for body text, 3 to 1 for large text [docs], measured on the pixels behind the text.
+- Subtitles: two lines at most, 5/6 s to 7 s per event [docs], about 42 characters a line and 20 characters a second [practice].
+- No more than three flashes a second [docs].
+- Leave 30 to 40 % more room than the English text needs [practice].
+
+## Mistakes and how to notice them
+
+- **Points taken for pixels.** The designer shows 24, the screen shows 32. Measure a capture.
+- **Property bindings.** The Bind menu next to a property polls every frame. Push the value from an event instead.
+- **Input bleed on close.** The key that closes a menu also acts in the world. Close the pause screen with its own key and check the world. Fix the routing per screen; a timing guard only hides it.
+- **Two owners of the input mode.** `SetInputMode` calls next to CommonUI screens fight. Pick one.
+- **Closing a CommonUI screen with `RemoveFromParent`.** The router can keep its input mode and the game stays dead. Use `DeactivateWidget` [source, the engine's debugging playbook].
+- **Prompts that ignore the device.** A prompt written as text shows the keyboard key on a pad. Switch the device during a prompt and look.
+- **Focus lost after a dialog.** The pad has nothing to press. Close every dialog with the pad alone.
+- **Canvas text missed by the tools.** The UMG and Slate tools see widgets, not canvas drawing. Test a canvas HUD with pictures and the log.
+- **Global invalidation left on** after a test. It is off by default [source].
+
+## Checklist
+
+- [ ] Every Widget Blueprint compiles, and each `BindWidget` name exists with the right class (machine: `GetBindWidgetRequirements`, `CompileWidgetBlueprint`).
+- [ ] Text sizes meet the floor in pixels at the target resolution (machine: points x 4/3 x UI scale).
+- [ ] Contrast of body text is at least 4.5 to 1 on three scenes (machine: a script over the captures).
+- [ ] The longest string in the longest language is whole at the smallest size (picture).
+- [ ] No state is shown by colour alone (picture).
+- [ ] Every screen works with a pad only and with a mouse only. Focus is always visible. Back works everywhere (walk-through with real presses).
+- [ ] Prompts change when the device changes.
+- [ ] Subtitles keep to the limits (machine: check the table of lines).
+- [ ] No more than three flashes a second (machine: count brightness changes over one second).
+- [ ] Options exist for text and subtitle size, subtitle background, shake and flashes.
+- [ ] In a multiplayer test with two clients, each client sees only its own HUD.

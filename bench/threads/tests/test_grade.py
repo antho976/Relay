@@ -25,6 +25,7 @@ class Numbers(unittest.TestCase):
         self.assertEqual(numbers("**$157.99**"), [157.99])
         self.assertEqual(numbers("CA$99.50"), [99.5])
         self.assertEqual(numbers("$1,234,567.89"), [1234567.89])
+        self.assertEqual(numbers("**$6 246.94** en épicerie, sur 58 dépenses"), [6246.94, 58])
 
     def test_negatives(self):
         self.assertEqual(numbers("-$12.30"), [-12.3])

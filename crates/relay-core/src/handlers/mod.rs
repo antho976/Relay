@@ -7,8 +7,13 @@ pub mod bus;
 pub mod design;
 pub mod device;
 pub mod device_lease;
+pub mod ask;
+pub mod shared;
+pub mod machine;
 pub mod file;
 pub mod git;
+pub mod chat;
+pub mod rule;
 pub mod guardrail;
 pub mod import_v3;
 pub mod integration;
@@ -22,6 +27,9 @@ pub mod thread;
 pub mod notes;
 pub mod notify;
 pub mod overlap;
+mod past;
+pub mod undo;
+pub mod phone;
 pub mod picture;
 pub mod provider;
 pub mod session;
@@ -37,6 +45,10 @@ pub fn register_all(e: &mut Engine) {
     bus::register(e);
     device::register(e);
     device_lease::register(e);
+    ask::register(e);
+    shared::register(e);
+    past::register(e);
+    machine::register(e);
     app::register(e);
     audit::register(e);
     settings::register(e);
@@ -48,6 +60,7 @@ pub fn register_all(e: &mut Engine) {
     picture::register(e);
     video::register(e);
     overlap::register(e);
+    undo::register(e);
     provider::register(e);
     session::register(e);
     file::register(e);
@@ -60,7 +73,10 @@ pub fn register_all(e: &mut Engine) {
     gym::register(e);
     aide::register(e);
     clips::register(e);
+    phone::register(e);
     thread::register(e);
+    chat::register(e);
+    rule::register(e);
     guardrail::register(e);
 }
 

@@ -6,7 +6,7 @@
 //!
 //! A file that changes process-wide state — `std::env::set_var`, `set_current_dir` — would
 //! change it under every other test in this executable, so it stays its own `[[test]]` in
-//! `Cargo.toml` instead. `every_test_file_is_built` fails for a file in `tests/` that is in
+//! `Cargo.toml` instead, or joins `alone.rs`, whose tests take turns. `every_test_file_is_built` fails for a file in `tests/` that is in
 //! neither place, since `autotests = false` would otherwise skip it without a word.
 
 // Each file's `mod common;` is its own copy of `tests/common/`, as when it was a crate of its own.
@@ -26,6 +26,12 @@ mod audit_low_g;
 mod awareness;
 #[path = "board.rs"]
 mod board;
+#[path = "chat.rs"]
+mod chat;
+#[path = "chat_turns.rs"]
+mod chat_turns;
+#[path = "chat_pr.rs"]
+mod chat_pr;
 #[path = "clips.rs"]
 mod clips;
 #[path = "bounded_payloads.rs"]
@@ -52,6 +58,8 @@ mod design_components;
 mod design_contrast;
 #[path = "design_diff.rs"]
 mod design_diff;
+#[path = "design_draw.rs"]
+mod design_draw;
 #[path = "design_errors.rs"]
 mod design_errors;
 #[path = "design_expect.rs"]
@@ -82,6 +90,16 @@ mod design;
 mod design_store;
 #[path = "device_lease.rs"]
 mod device_lease;
+#[path = "asks.rs"]
+mod asks;
+#[path = "jobs_ended.rs"]
+mod jobs_ended;
+#[path = "landed.rs"]
+mod landed;
+#[path = "made_here.rs"]
+mod made_here;
+#[path = "machine_turns.rs"]
+mod machine_turns;
 #[path = "device_run_worker.rs"]
 mod device_run_worker;
 #[path = "device_signing.rs"]
@@ -102,6 +120,10 @@ mod guardrails;
 mod gym;
 #[path = "held_text.rs"]
 mod held_text;
+#[path = "checkout_share.rs"]
+mod checkout_share;
+#[path = "lfs_worktree.rs"]
+mod lfs_worktree;
 #[path = "linked_repos.rs"]
 mod linked_repos;
 #[path = "mirror.rs"]
@@ -116,6 +138,8 @@ mod phase7;
 mod phase8;
 #[path = "phase9.rs"]
 mod phase9;
+#[path = "phone_app.rs"]
+mod phone_app;
 #[path = "pictures.rs"]
 mod pictures;
 #[path = "project_relink_restore.rs"]
@@ -138,12 +162,20 @@ mod sessions;
 mod shell_session;
 #[path = "task_comments.rs"]
 mod task_comments;
+#[path = "task_edges.rs"]
+mod task_edges;
 #[path = "threads.rs"]
 mod threads;
+#[path = "undo.rs"]
+mod undo;
+#[path = "behind.rs"]
+mod behind;
 #[path = "upload.rs"]
 mod upload;
 #[path = "video.rs"]
 mod video;
+#[path = "shared_files.rs"]
+mod shared_files;
 #[path = "video_e2e.rs"]
 mod video_e2e;
 #[path = "worktree_dirty.rs"]
@@ -152,7 +184,7 @@ mod worktree_dirty;
 #[test]
 fn every_test_file_is_built() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let here = include_str!("all.rs");
+    let here = [include_str!("all.rs"), include_str!("alone.rs")].concat();
     let manifest = std::fs::read_to_string(dir.join("Cargo.toml")).unwrap();
     let mut missing = Vec::new();
     for entry in std::fs::read_dir(dir.join("tests")).unwrap() {

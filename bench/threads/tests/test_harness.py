@@ -10,7 +10,7 @@ import time
 import unittest
 from pathlib import Path
 
-from relaybench import fixtures, grade, model, report, runner, truths, truths_v2, truths_v3  # noqa: F401 (registers the v2 and v3 truths)
+from relaybench import fixtures, grade, model, report, runner, truths, truths_v2, truths_v3, truths_v4, truths_v5, truths_v6  # noqa: F401 (registers the v2 to v6 truths)
 from relaybench.engine import clean_env
 
 
@@ -56,6 +56,33 @@ class Turns(unittest.TestCase):
         self.assertEqual(turns[0]["final"], "You spent $10.")
         self.assertEqual(turns[0]["tool_calls"][0]["op"], "money.summary")
         self.assertEqual(turns[0]["tool_calls"][0]["is_error"], False)
+        self.assertEqual(turns[1]["error"], "The agent stopped")
+
+    def test_a_chats_events_become_the_same_turns(self):
+        ev = lambda seq, **event: {"seq": seq, "at": "2026-12-16T10:00:00Z", "event": event}  # noqa: E731
+        events = [
+            ev(1, t="user", text="How much?"),
+            ev(2, t="call", id="l0", name="relay.load", summary="Qwen3.5 4B", input={"model": "qwen35-4b"}),
+            ev(3, t="output", id="l0", error=False, text=""),
+            ev(4, t="text", text="Let me look."),
+            ev(5, t="call", id="t1", name="mcp__relay__money_summary", summary="your budget", input={}),
+            ev(6, t="output", id="t1", error=False, text="Spent 10.00"),
+            ev(7, t="text", text="You spent $12."),
+            ev(8, t="note", kind="check", text="Relay checked the figures against your data: 12 is a total the data does not give. It asked for them to be put right."),
+            ev(9, t="text", text="You spent $10."),
+            ev(10, t="note", kind="local", text="Answered in 6 s"),
+            ev(11, t="done", ok=True, stop="success"),
+            ev(12, t="user", text="X wrote: hello", **{"from": "relay"}),
+            ev(13, t="user", text="And last month?"),
+            ev(14, t="note", kind="error", text="The agent stopped"),
+            ev(15, t="done", ok=True, stop="success"),
+        ]
+        turns = runner.turns_of_chat(events, {"money_summary": "money.summary"})
+        self.assertEqual([t["prompt"] for t in turns], ["How much?", "And last month?"])
+        # The answer handed back for its figures is not the one graded.
+        self.assertEqual((turns[0]["text"], turns[0]["final"]), ("You spent $10.", "You spent $10."))
+        self.assertEqual([(c["op"], c["result"], c["is_error"]) for c in turns[0]["tool_calls"]], [("money.summary", "Spent 10.00", False)])
+        self.assertEqual([c["asked_again"] for c in turns[0]["checks"]], [True])
         self.assertEqual(turns[1]["error"], "The agent stopped")
 
 
@@ -241,6 +268,55 @@ class V2(unittest.TestCase):
         self.assertEqual(runner.world_of(runner.load_tasks("all")), "v1")
         with self.assertRaises(ValueError):
             runner.world_of(runner.load_tasks("smoke") + tasks)
+
+    def test_v4_tasks_are_valid_and_asked_in_the_v2_world(self):
+        tasks = runner.load_tasks("v4")
+        self.assertGreaterEqual(len(tasks), 45)
+        v2 = {t["id"]: t for t in runner.load_tasks("v2")}
+        for t in tasks:
+            self.assertTrue(t["suite"].startswith("v4/"), t["suite"])
+            self.assertEqual(grade.validate_task(t, truths.TRUTHS), [], t["id"])
+            if t["id"].startswith("v2."):
+                # Kept from v2 as it was, so its results compare with v2's.
+                self.assertEqual({k: v for k, v in t.items() if k not in ("suite", "split")},
+                                 {k: v for k, v in v2[t["id"]].items() if k not in ("suite", "split")}, t["id"])
+            else:
+                self.assertTrue(t["id"].startswith("v4."), t["id"])
+                self.assertIn(t["truth"].split("_")[0], ("v4", "nothing"), t["id"])
+        self.assertEqual(runner.world_of(tasks), "v2")
+        self.assertEqual(len({t["id"] for t in tasks}), len(tasks))
+
+    def test_v5_tasks_are_valid_and_asked_in_the_v2_world(self):
+        tasks = runner.load_tasks("v5")
+        self.assertGreaterEqual(len(tasks), 40)
+        v4 = {t["id"]: t for t in runner.load_tasks("v4")}
+        for t in tasks:
+            self.assertTrue(t["suite"].startswith("v5/"), t["suite"])
+            self.assertEqual(grade.validate_task(t, truths.TRUTHS), [], t["id"])
+            if t["id"].startswith("v5."):
+                self.assertTrue(t["truth"].startswith("v5_"), t["id"])
+            else:
+                # Kept from v4 as it was.
+                self.assertEqual({k: v for k, v in t.items() if k not in ("suite", "split")},
+                                 {k: v for k, v in v4[t["id"]].items() if k not in ("suite", "split")}, t["id"])
+        self.assertEqual(runner.world_of(tasks), "v2")
+        self.assertEqual(len({t["id"] for t in tasks}), len(tasks))
+
+    def test_v6_tasks_are_valid_and_asked_in_the_v2_world(self):
+        tasks = runner.load_tasks("v6")
+        self.assertGreaterEqual(len(tasks), 35)
+        v5 = {t["id"]: t for t in runner.load_tasks("v5")}
+        for t in tasks:
+            self.assertTrue(t["suite"].startswith("v6/"), t["suite"])
+            self.assertEqual(grade.validate_task(t, truths.TRUTHS), [], t["id"])
+            if t["id"].startswith("v6."):
+                self.assertTrue(t["truth"].startswith("v6_"), t["id"])
+            else:
+                # Kept from v5 as it was.
+                self.assertEqual({k: v for k, v in t.items() if k not in ("suite", "split")},
+                                 {k: v for k, v in v5[t["id"]].items() if k not in ("suite", "split")}, t["id"])
+        self.assertEqual(runner.world_of(tasks), "v2")
+        self.assertEqual(len({t["id"] for t in tasks}), len(tasks))
 
     def test_the_coverage_suite_is_drawn_the_same_from_a_seed(self):
         from relaybench import coverage, truths_cov  # noqa: F401  (registers the cov_ truths)

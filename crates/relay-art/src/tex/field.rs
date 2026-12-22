@@ -1,0 +1,687 @@
+//! What a recipe says of a surface, as a number at every place of it: noise, how near an edge or
+//! a line is, how much sky it sees, which way it faces, and sums of these. Fields are written
+//! down when a recipe runs and worked out here for a few hundred pixels at a time.
+
+use super::noise;
+use relay_mesh::bvh::Bvh;
+use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
+use serde::Serialize;
+
+type P3 = [f64; 3];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    /// One layer, and layers over it down to grain.
+    Smooth,
+    Fbm,
+    /// Sharp crests: creases and veins.
+    Ridge,
+    /// Round cells: 0 in the middle of one, 1 half way to the next.
+    Cells,
+    /// 0 on the lines between cells, more inside.
+    Cracks,
+    Spots,
+    /// Streaks along each part.
+    Fibres,
+    Wood,
+    Scratches,
+    Weave,
+    /// 1 where the thread that runs up is on top.
+    Warp,
+    Knit,
+    /// Bricks, planks, tiles: how far in from the joint in metres, and a number for each.
+    Bricks,
+    Brick,
+}
+
+/// A pattern. What each number does is the kind's own; `size` is always its largest feature's.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Pattern {
+    pub kind: Kind,
+    pub size: f64,
+    /// Longer along x, y and z by so much.
+    pub stretch: P3,
+    pub octaves: u32,
+    pub seed: u32,
+    /// The share of places that have one; how wide it is; how wild.
+    pub share: f64,
+    pub wide: f64,
+    pub shift: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LineIs {
+    /// Metres from it, either side.
+    Off,
+    /// The same, less than 0 on its left.
+    Side,
+    /// Metres along it.
+    Along,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum How {
+    Add,
+    Sub,
+    Mul,
+    Min,
+    Max,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Field {
+    Num(f64),
+    Noise(Pattern),
+    /// Rays sent out or in, up to so many metres: shade, worn edges, corners that hold dirt, thickness.
+    Ao(f64),
+    Edge(f64),
+    Cavity(f64),
+    Thin(f64),
+    /// How far the height painted so far stands over, or lies under, what is `wide` round it: 1 at `by`.
+    Raised { wide: f64, by: f64 },
+    Sunk { wide: f64, by: f64 },
+    /// Metres along x, y or z.
+    Axis(u8),
+    /// Metres across and up the flat piece.
+    Flat(u8),
+    /// 1 facing that way, -1 away.
+    Facing(P3),
+    /// 0 at a, 1 at b.
+    Toward(P3, P3),
+    /// How many of its radii a place is from a point.
+    Ball { at: P3, r: P3 },
+    /// Metres outside a box; under 0 inside.
+    Room(P3, P3),
+    Line { points: Vec<P3>, is: LineIs },
+    /// Thread sewn beside a line: how high it stands, 0 to 1.
+    Stitch { points: Vec<P3>, long: f64, gap: f64, wide: f64, off: f64 },
+    /// Something of a face that was made by `human()`.
+    Face { of: Box<crate::rig::human::head::Face>, is: super::skin::FaceIs },
+    /// Metres in from the edge of the underwear of a body made by `human()`, less than 0 off it.
+    Under { of: Box<super::skin::Under> },
+    /// 1 at any of these points, falling to 0 at `r` metres.
+    Near { points: Vec<P3>, r: f64 },
+    /// A flat shape laid on the surface at a point: 1 inside. Loops of points, or a disc for none.
+    Stamp { at: P3, up: P3, dir: Option<P3>, size: [f64; 2], loops: Vec<Vec<[f64; 2]>>, ring: f64, soft: f64, deep: f64 },
+    /// A number for each part, 0 to 1.
+    Part,
+    Op { how: How, of: Vec<Field> },
+    /// 0 at a, 1 at b, smoothly; a may be the larger.
+    Step { of: Box<Field>, a: f64, b: f64 },
+    Curve { of: Box<Field>, points: Vec<[f64; 2]> },
+    /// A sine of that many metres, 0 to 1.
+    Wave { of: Box<Field>, period: f64 },
+    Pow { of: Box<Field>, by: f64 },
+}
+
+impl std::ops::Add for Field {
+    type Output = Field;
+    fn add(self, o: Field) -> Field {
+        Field::Op { how: How::Add, of: vec![self, o] }
+    }
+}
+
+impl std::ops::Sub for Field {
+    type Output = Field;
+    fn sub(self, o: Field) -> Field {
+        Field::Op { how: How::Sub, of: vec![self, o] }
+    }
+}
+
+impl std::ops::Mul for Field {
+    type Output = Field;
+    fn mul(self, o: Field) -> Field {
+        Field::Op { how: How::Mul, of: vec![self, o] }
+    }
+}
+
+impl std::ops::Mul<f64> for Field {
+    type Output = Field;
+    fn mul(self, o: f64) -> Field {
+        self * Field::Num(o)
+    }
+}
+
+impl Pattern {
+    pub fn new(kind: Kind, size: f64) -> Pattern {
+        Pattern { kind, size, stretch: [1.; 3], octaves: 5, seed: 1, share: 0.5, wide: 0., shift: 0. }
+    }
+}
+
+impl Field {
+    pub fn noise(kind: Kind, size: f64, seed: u32) -> Field {
+        Field::Noise(Pattern { seed, ..Pattern::new(kind, size) })
+    }
+
+    pub fn step(self, a: f64, b: f64) -> Field {
+        Field::Step { of: Box::new(self), a, b }
+    }
+
+    pub fn pow(self, by: f64) -> Field {
+        Field::Pow { of: Box::new(self), by }
+    }
+
+    pub fn max(self, o: Field) -> Field {
+        Field::Op { how: How::Max, of: vec![self, o] }
+    }
+
+    pub fn turned(self) -> Field {
+        Field::Num(1.) - self
+    }
+
+    /// Every field in it, itself too.
+    pub fn each<'a>(&'a self, f: &mut dyn FnMut(&'a Field)) {
+        f(self);
+        match self {
+            Field::Op { of, .. } => of.iter().for_each(|x| x.each(f)),
+            Field::Step { of, .. } | Field::Curve { of, .. } | Field::Wave { of, .. } | Field::Pow { of, .. } => of.each(f),
+            _ => {}
+        }
+    }
+}
+
+/// How a part lies: where it is, and its longest way first.
+#[derive(Debug, Clone, Copy)]
+pub struct Frame {
+    pub at: V3,
+    pub axes: [V3; 3],
+    pub seed: u32,
+}
+
+/// A line of the recipe laid on the surface.
+pub struct Laid {
+    points: Vec<P3>,
+    segs: Vec<Seg>,
+}
+
+struct Seg {
+    a: V3,
+    b: V3,
+    n: V3,
+    from: f32,
+    long: f32,
+}
+
+impl Laid {
+    /// Walked in small steps, each put on the nearest of the surface; then eased, since from a
+    /// little way off the nearest place jumps from fold to fold.
+    pub fn new(points: &[P3], tree: &Bvh) -> Laid {
+        let (lo, hi) = tree.bounds();
+        let long = len(sub(hi, lo));
+        let on = |p: V3| tree.nearest(p, long * 2. + len(sub(p, lo))).map_or((p, [0.; 3]), |(_, q, t)| {
+            let [a, b, c] = tree.triangles()[t as usize];
+            (q, unit(cross(sub(b, a), sub(c, a))))
+        });
+        let mut at: Vec<(V3, V3)> = Vec::new();
+        for w in points.windows(2) {
+            let (a, b) = (w[0].map(|x| x as f32), w[1].map(|x| x as f32));
+            let n = (len(sub(b, a)) / (long * 0.005).max(0.002)).ceil().clamp(1., 400.) as usize;
+            for i in usize::from(!at.is_empty())..=n {
+                at.push(on(lerp(a, b, i as f32 / n as f32)));
+            }
+        }
+        for _ in 0..3 {
+            for _ in 0..4 {
+                let had = at.clone();
+                for i in 1..at.len().saturating_sub(1) {
+                    at[i].0 = add(mul(had[i].0, 0.5), mul(add(had[i - 1].0, had[i + 1].0), 0.25));
+                }
+            }
+            at.iter_mut().for_each(|p| *p = on(p.0));
+        }
+        let mut from = 0.;
+        let segs = at.windows(2).filter_map(|w| {
+            let long = len(sub(w[1].0, w[0].0));
+            let s = Seg { a: w[0].0, b: w[1].0, n: unit(add(w[0].1, w[1].1)), from, long };
+            from += long;
+            (long > 1e-7).then_some(s)
+        }).collect();
+        Laid { points: points.to_vec(), segs }
+    }
+
+    pub fn is(&self, points: &[P3]) -> bool {
+        self.points == points
+    }
+
+    /// Off it, along it, and its side: for each place, from the segments that can be nearest any of a few beside it.
+    fn at(&self, b: &Batch) -> Vec<[f32; 3]> {
+        const FEW: usize = 16;
+        /// Farther from a line than this is only far.
+        const FAR: f32 = 1.;
+        let off = |s: &Seg, p: V3| {
+            let e = sub(s.b, s.a);
+            let t = (dot(sub(p, s.a), e) / (s.long * s.long)).clamp(0., 1.);
+            let d = sub(p, add(s.a, mul(e, t)));
+            (dot(d, d), t)
+        };
+        let mut some: Vec<&Seg> = Vec::new();
+        let mut out = Vec::with_capacity(b.p.len());
+        for (k, few) in b.p.chunks(FEW).enumerate() {
+            let mid = mul(few.iter().fold([0.; 3], |s, p| add(s, *p)), 1. / few.len() as f32);
+            let round = few.iter().map(|p| len(sub(*p, mid))).fold(0., f32::max);
+            let far: Vec<f32> = self.segs.iter().map(|s| off(s, mid).0).collect();
+            let near = far.iter().copied().fold(f32::MAX, f32::min).sqrt() + 2. * round + 1e-4;
+            some.clear();
+            some.extend(self.segs.iter().zip(&far).filter(|(_, d)| **d <= near * near).map(|x| x.0));
+            for (i, p) in few.iter().enumerate() {
+                let i = k * FEW + i;
+                let mut best = (FAR * FAR, 0f32, None);
+                for s in &some {
+                    // The far side of a thin thing is not beside the line, however near.
+                    if dot(s.n, b.n[i]) < -0.2 {
+                        continue;
+                    }
+                    let (d, t) = off(s, *p);
+                    if d < best.0 {
+                        best = (d, s.from + t * s.long, Some(s));
+                    }
+                }
+                let side = best.2.map_or(1., |s| dot(cross(sub(s.b, s.a), s.n), sub(*p, s.a)));
+                out.push([best.0.sqrt(), best.1, if side < 0. { -1. } else { 1. }]);
+            }
+        }
+        out
+    }
+}
+
+/// A picture smaller than the one painted, for what changes slowly.
+#[derive(Debug, Clone, Default)]
+pub struct Small {
+    pub side: usize,
+    pub v: Vec<f32>,
+}
+
+impl Small {
+    /// Between its four nearest pixels, at a place of the picture (0 to 1, down).
+    pub fn at(&self, u: f32, v: f32) -> f32 {
+        let n = self.side as f32;
+        let (x, y) = ((u * n - 0.5).clamp(0., n - 1.), (v * n - 0.5).clamp(0., n - 1.));
+        let (i, j) = (x as usize, y as usize);
+        let (i1, j1) = ((i + 1).min(self.side - 1), (j + 1).min(self.side - 1));
+        let (fx, fy) = (x - i as f32, y - j as f32);
+        let g = |i: usize, j: usize| self.v[j * self.side + i];
+        (g(i, j) * (1. - fx) + g(i1, j) * fx) * (1. - fy) + (g(i, j1) * (1. - fx) + g(i1, j1) * fx) * fy
+    }
+}
+
+/// What was found out by rays: the field it answers, and its picture.
+pub type Probes = Vec<(Field, Small)>;
+
+/// A pattern's numbers kept from one painting of a layout to the next, batch by batch: a recipe
+/// edit that keeps the layout (a colour, a roughness, a layer's mix) then works no noise out again.
+/// Batches are cut from a row the same way every time, so a batch is known by its first pixel.
+pub struct Worked {
+    side: usize,
+    rows: Vec<std::sync::Mutex<Row>>,
+}
+
+/// One row's batches: each by its first pixel, with its numbers.
+type Row = Vec<(u32, Box<[f32]>)>;
+
+impl Worked {
+    pub fn new(side: usize) -> Worked {
+        Worked { side, rows: (0..side).map(|_| std::sync::Mutex::default()).collect() }
+    }
+
+    fn row(&self, b: &Batch) -> Option<std::sync::MutexGuard<'_, Row>> {
+        let first = *b.at.first()?;
+        self.rows.get(first as usize / self.side.max(1)).map(|r| r.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// These places' numbers, when they were worked out before.
+    fn get(&self, b: &Batch, out: &mut [f32]) -> bool {
+        let Some(row) = self.row(b) else { return false };
+        match row.iter().find(|(at, v)| *at == b.at[0] && v.len() == out.len()) {
+            Some((_, v)) => { out.copy_from_slice(v); true }
+            None => false,
+        }
+    }
+
+    fn put(&self, b: &Batch, v: &[f32]) {
+        if let Some(mut row) = self.row(b) {
+            if !row.iter().any(|(at, w)| *at == b.at[0] && w.len() == v.len()) {
+                row.push((b.at[0], v.into()));
+            }
+        }
+    }
+
+    pub fn bytes(&self) -> usize {
+        self.rows.iter().map(|r| r.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(_, v)| v.len() * 4 + 24).sum::<usize>()).sum::<usize>() + self.rows.len() * 48
+    }
+}
+
+/// What every place painted shares.
+#[derive(Default)]
+pub struct Scene {
+    /// Patterns worked out on this layout before, and kept for the next painting.
+    pub worked: Vec<(Pattern, std::sync::Arc<Worked>)>,
+    pub probes: Probes,
+    pub lines: Vec<Laid>,
+    pub frames: Vec<Frame>,
+    /// Stamps put on the surface: the field, its middle, and its ways across, up and out.
+    pub stamps: Vec<(Field, V3, [V3; 3])>,
+    /// Painted height over what is round it, by how wide that is.
+    pub relief: Vec<(f64, Vec<f32>)>,
+    /// A tile's side in metres, when the picture is to repeat.
+    pub tile: Option<f32>,
+}
+
+/// Some places of the surface next to each other, of one material.
+#[derive(Default)]
+pub struct Batch {
+    /// Metres a pixel here.
+    pub px: f32,
+    pub p: Vec<V3>,
+    pub n: Vec<V3>,
+    pub flat: Vec<[f32; 2]>,
+    /// In the picture, 0 to 1, down.
+    pub uv: Vec<[f32; 2]>,
+    pub part: Vec<u32>,
+    /// Which pixel.
+    pub at: Vec<u32>,
+    /// Patterns already worked out here.
+    had: std::cell::RefCell<Vec<(Pattern, Vec<f32>)>>,
+    /// And how far off each line they are: a seam's puckers, thread and shade all ask.
+    lines: std::cell::RefCell<Vec<Option<Vec<[f32; 3]>>>>,
+}
+
+impl Batch {
+    pub fn clear(&mut self) {
+        self.p.clear();
+        self.n.clear();
+        self.flat.clear();
+        self.uv.clear();
+        self.part.clear();
+        self.at.clear();
+        self.had.get_mut().clear();
+        self.lines.get_mut().clear();
+    }
+}
+
+impl Scene {
+    /// Off a line, along it and its side at each place; false when there is no such line.
+    fn line(&self, points: &[P3], b: &Batch, mut each: impl FnMut(usize, f32, f32, f32)) -> bool {
+        let Some(k) = self.lines.iter().position(|l| l.is(points)) else { return false };
+        let mut had = b.lines.borrow_mut();
+        had.resize_with(self.lines.len(), || None);
+        had[k].get_or_insert_with(|| self.lines[k].at(b)).iter().enumerate().for_each(|(i, [off, along, side])| each(i, *off, *along, *side));
+        true
+    }
+}
+
+fn smoothstep(t: f32) -> f32 {
+    let t = t.clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+
+impl Pattern {
+    /// The finest thing in it, in metres: finer than two pixels and it cannot be painted.
+    pub fn finest(&self) -> f64 {
+        match self.kind {
+            Kind::Bricks | Kind::Brick => self.size,
+            Kind::Scratches => self.wide,
+            _ => self.size,
+        }
+    }
+
+    fn run(&self, b: &Batch, s: &Scene, out: &mut [f32]) {
+        let size = self.size as f32;
+        let seed = self.seed;
+        // A pattern finer than the picture can show is its own middle: anything else would shimmer.
+        let shown = |size: f32| smoothstep((size / b.px.max(1e-9) - 2.) / 2.);
+        let (st, tile) = (self.stretch.map(|x| x as f32), s.tile);
+        // On a tile the size gives way a little, so that a whole number fit.
+        let fit = |size: f32, st: f32| match tile {
+            Some(t) => { let n = (t / (size * st)).round().max(1.); (n / t, n as i32) }
+            None => (1. / (size * st), 0),
+        };
+        let f = [0, 1, 2].map(|k| fit(size, st[k]));
+        let (by, wrap) = (f.map(|f| f.0), [f[0].1, f[1].1, 0]);
+        let octaves = (0..self.octaves.max(1)).take_while(|i| size / (1 << i) as f32 > 2. * b.px).count() as u32;
+        let place = |i: usize| -> V3 { std::array::from_fn(|k| b.p[i][k] * by[k]) };
+        // In the part's own ways, its long one first, and each part from another place of the noise.
+        let own = |i: usize| -> (V3, u32) {
+            let f = s.frames.get(b.part[i] as usize).copied().unwrap_or(Frame { at: [0.; 3], axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], seed: 0 });
+            let d = sub(b.p[i], f.at);
+            (f.axes.map(|a| dot(d, a)), f.seed)
+        };
+        let n = b.p.len();
+        match self.kind {
+            Kind::Smooth | Kind::Fbm | Kind::Ridge | Kind::Fibres if octaves == 0 => out.fill(0.5),
+            Kind::Smooth => (0..n).for_each(|i| out[i] = 0.5 + 0.62 * noise::smooth(place(i), seed, wrap)),
+            Kind::Fbm | Kind::Ridge => {
+                noise::fbm(place, octaves, seed, wrap, out);
+                let ridge = self.kind == Kind::Ridge;
+                out.iter_mut().for_each(|x| *x = if ridge { 1. - 2. * x.abs() } else { 0.5 + 0.5 * *x }.clamp(0., 1.));
+            }
+            Kind::Cells | Kind::Cracks | Kind::Spots => {
+                let k = shown(size);
+                for (i, out) in out.iter_mut().enumerate() {
+                    let v = match self.kind {
+                        Kind::Spots => noise::spots(place(i), self.share as f32, seed, wrap),
+                        Kind::Cells => noise::cells(place(i), seed, wrap).0,
+                        _ => { let (a, b, _) = noise::cells(place(i), seed, wrap); (b - a).min(1.) }
+                    };
+                    let mean = match self.kind { Kind::Spots => 0.12 * self.share as f32, Kind::Cells => 0.55, _ => 0.25 };
+                    *out = mean + (v - mean) * k;
+                }
+            }
+            Kind::Fibres => {
+                let long = self.stretch[0].max(1.) as f32;
+                let ((along, turns), (across, rows)) = (fit(size, long), fit(size, 1.));
+                let mut from = 0;
+                // The parts lie in runs, and each has a noise of its own.
+                while from < n {
+                    let to = (from..n).find(|i| b.part[*i] != b.part[from]).unwrap_or(n);
+                    let seed = seed ^ own(from).1;
+                    let at = |i: usize| if tile.is_some() { [b.p[from + i][0] * along, b.p[from + i][1] * across, 0.] } else { let p = own(from + i).0; [p[0] / (size * long), p[1] / size, p[2] / size] };
+                    noise::fbm(at, octaves, seed, if tile.is_some() { [turns, rows, 0] } else { [0; 3] }, &mut out[from..to]);
+                    from = to;
+                }
+                out.iter_mut().for_each(|x| *x = (0.5 + 0.5 * *x).clamp(0., 1.));
+            }
+            Kind::Wood => (0..n).for_each(|i| { let (p, own) = own(i); let k = shown(size); out[i] = 0.2 + (noise::wood(p, size, self.share as f32 * 2., seed ^ own) - 0.2) * k }),
+            Kind::Scratches => {
+                let wide = (self.wide as f32).max(b.px * 1.2);
+                let dim = (self.wide as f32 / wide).sqrt();
+                (0..n).for_each(|i| out[i] = dim * noise::scratches([b.flat[i][0] * by[0], b.flat[i][1] * by[1]], wide * by[0], self.share as f32, seed, wrap));
+            }
+            Kind::Weave | Kind::Warp => {
+                let (k, over) = (shown(size), self.octaves.max(1) as i32);
+                for (o, flat) in out.iter_mut().zip(&b.flat).take(n) {
+                    let (h, up) = noise::weave([flat[0] * by[0], flat[1] * by[1]], over);
+                    let (v, mean) = if self.kind == Kind::Weave { (h, 0.6) } else { (f32::from(up), over as f32 / (over + 1) as f32) };
+                    *o = mean + (v - mean) * k;
+                }
+            }
+            Kind::Knit => { let k = shown(size); (0..n).for_each(|i| out[i] = 0.55 + (noise::knit([b.flat[i][0] * by[0], b.flat[i][1] * by[1]]) - 0.55) * k) }
+            Kind::Bricks | Kind::Brick => {
+                // `size` is a row's height; `stretch` x how many of those a brick is long.
+                let ((down, rows), (along, _)) = (fit(size, 1.), fit(size, st[0]));
+                let cols = if tile.is_some() { fit(size, st[0]).1 } else { 0 };
+                for (o, flat) in out.iter_mut().zip(&b.flat).take(n) {
+                    let (d, id) = noise::bricks([flat[0] * down, flat[1] * down], down / along, self.shift as f32, seed, [cols, rows, 0]);
+                    *o = if self.kind == Kind::Bricks { d / down } else { noise::unit(id) };
+                }
+            }
+        }
+    }
+}
+
+impl Field {
+    /// Its number at every place of a batch.
+    pub fn run(&self, b: &Batch, s: &Scene, out: &mut [f32]) {
+        let n = b.p.len();
+        let v3 = |p: &P3| p.map(|x| x as f32);
+        match self {
+            Field::Num(x) => out.fill(*x as f32),
+            Field::Noise(p) => {
+                // Coats of one stuff share their patterns: worked out once for these places.
+                let had = b.had.borrow().iter().find(|(q, _)| q == p).map(|(_, v)| out.copy_from_slice(v)).is_some();
+                if !had {
+                    // And kept from the last painting of this layout.
+                    let kept = s.worked.iter().find(|(q, _)| q == p).map(|(_, w)| w);
+                    if !kept.is_some_and(|w| w.get(b, out)) {
+                        p.run(b, s, out);
+                        if let Some(w) = kept {
+                            w.put(b, out);
+                        }
+                    }
+                    b.had.borrow_mut().push((p.clone(), out.to_vec()));
+                }
+            }
+            Field::Ao(_) | Field::Edge(_) | Field::Cavity(_) | Field::Thin(_) => match s.probes.iter().find(|(f, _)| f == self) {
+                Some((_, p)) => (0..n).for_each(|i| out[i] = p.at(b.uv[i][0], b.uv[i][1])),
+                None => out.fill(if matches!(self, Field::Ao(_)) { 1. } else { 0. }),
+            },
+            Field::Raised { wide, by } | Field::Sunk { wide, by } => {
+                let up = if matches!(self, Field::Raised { .. }) { 1. } else { -1. };
+                match s.relief.iter().find(|(w, _)| w == wide) {
+                    Some((_, r)) => (0..n).for_each(|i| out[i] = (up * r[b.at[i] as usize] / *by as f32).clamp(0., 1.)),
+                    None => out.fill(0.),
+                }
+            }
+            Field::Axis(k) => (0..n).for_each(|i| out[i] = b.p[i][*k as usize]),
+            Field::Flat(k) => (0..n).for_each(|i| out[i] = b.flat[i][*k as usize]),
+            Field::Facing(d) => { let d = unit(v3(d)); (0..n).for_each(|i| out[i] = dot(b.n[i], d)) }
+            Field::Toward(p, q) => {
+                let (p, e) = (v3(p), sub(v3(q), v3(p)));
+                let l = dot(e, e).max(1e-12);
+                (0..n).for_each(|i| out[i] = (dot(sub(b.p[i], p), e) / l).clamp(0., 1.));
+            }
+            Field::Ball { at, r } => {
+                let (at, r) = (v3(at), v3(r));
+                (0..n).for_each(|i| out[i] = len(std::array::from_fn(|k| (b.p[i][k] - at[k]) / r[k])));
+            }
+            Field::Face { of, is } => (0..n).for_each(|i| out[i] = is.at(of, b.p[i])),
+            Field::Under { of } => (0..n).for_each(|i| out[i] = of.at(b.p[i])),
+            Field::Near { points, r } => {
+                let by = 1. / (*r * *r) as f32;
+                // Of a batch near no point at all nothing is asked.
+                let mid = mul(b.p.iter().fold([0.; 3], |s, p| add(s, *p)), 1. / n.max(1) as f32);
+                let round = b.p.iter().map(|p| len(sub(*p, mid))).fold(0., f32::max) + *r as f32;
+                let some: Vec<V3> = points.iter().map(v3).filter(|p| len(sub(*p, mid)) < round).collect();
+                (0..n).for_each(|i| out[i] = some.iter().map(|p| { let d = sub(b.p[i], *p); (1. - dot(d, d) * by).max(0.) }).fold(0., f32::max).powi(2));
+            }
+            Field::Room(p, q) => {
+                let (p, q) = (v3(p), v3(q));
+                (0..n).for_each(|i| {
+                    let d: V3 = std::array::from_fn(|k| (b.p[i][k] - (p[k] + q[k]) / 2.).abs() - (q[k] - p[k]).abs() / 2.);
+                    out[i] = len(d.map(|x| x.max(0.))) + d[0].max(d[1]).max(d[2]).min(0.);
+                });
+            }
+            Field::Line { points, is } => {
+                if !s.line(points, b, |i, off, along, side| out[i] = match is { LineIs::Off => off, LineIs::Side => off * side, LineIs::Along => along }) {
+                    out.fill(1.);
+                }
+            }
+            Field::Stitch { points, long, gap, wide, off } => {
+                let (long, gap, off) = (*long as f32, *gap as f32, *off as f32);
+                let thick = (*wide as f32 / 2.).max(b.px * 0.8);
+                let on = s.line(points, b, |i, d, along, side| {
+                    let y = d * side - off;
+                    if y.abs() >= thick {
+                        out[i] = 0.;
+                        return;
+                    }
+                    // A bar with round ends.
+                    let u = along.rem_euclid(long + gap) - long / 2.;
+                    let x = (u.abs() - (long / 2. - thick)).max(0.);
+                    out[i] = (1. - (x * x + y * y) / (thick * thick)).max(0.).sqrt();
+                });
+                if !on {
+                    out.fill(0.);
+                }
+            }
+            Field::Stamp { size, loops, ring, soft, deep, .. } => match s.stamps.iter().find(|(f, ..)| f == self) {
+                None => out.fill(0.),
+                Some((_, at, [x, y, z])) => {
+                    let (w, h) = (size[0] as f32 / 2., size[1] as f32 / 2.);
+                    let soft = (*soft as f32).max(b.px);
+                    for (i, o) in out.iter_mut().enumerate().take(n) {
+                        let d = sub(b.p[i], *at);
+                        let q = [dot(d, *x) / w, dot(d, *y) / h];
+                        *o = if dot(d, *z).abs() > *deep as f32 || dot(b.n[i], *z) < 0.1 || q[0].abs() > 1.3 || q[1].abs() > 1.3 {
+                            0.
+                        } else {
+                            let out_by = if loops.is_empty() { (q[0].hypot(q[1]) - 1.) * w.min(h) } else { outside([q[0] * w, q[1] * h], loops, [w, h]) };
+                            let out_by = if *ring > 0. { (out_by + *ring as f32 / 2.).abs() - *ring as f32 / 2. } else { out_by };
+                            smoothstep(0.5 - out_by / soft)
+                        };
+                    }
+                }
+            },
+            Field::Part => (0..n).for_each(|i| out[i] = noise::unit(noise::hash(b.part[i] as i32, 3, 7, s.frames.get(b.part[i] as usize).map_or(0, |f| f.seed)))),
+            Field::Op { how, of } => {
+                let Some((first, rest)) = of.split_first() else { return out.fill(0.) };
+                first.run(b, s, out);
+                let mut two = vec![0.; n];
+                for f in rest {
+                    // A number needs no row of its own.
+                    if let Field::Num(x) = f {
+                        two.fill(*x as f32);
+                    } else {
+                        f.run(b, s, &mut two);
+                    }
+                    let each = out.iter_mut().zip(&two);
+                    match how {
+                        How::Add => each.for_each(|(a, b)| *a += b),
+                        How::Sub => each.for_each(|(a, b)| *a -= b),
+                        How::Mul => each.for_each(|(a, b)| *a *= b),
+                        How::Min => each.for_each(|(a, b)| *a = a.min(*b)),
+                        How::Max => each.for_each(|(a, b)| *a = a.max(*b)),
+                    }
+                }
+            }
+            Field::Step { of, a, b: to } => {
+                of.run(b, s, out);
+                let (a, by) = (*a as f32, 1. / ((to - a) as f32));
+                out.iter_mut().for_each(|x| *x = smoothstep((*x - a) * by));
+            }
+            Field::Curve { of, points } => {
+                of.run(b, s, out);
+                let p: Vec<[f32; 2]> = points.iter().map(|p| p.map(|x| x as f32)).collect();
+                out.iter_mut().for_each(|x| {
+                    let k = p.iter().position(|q| q[0] >= *x);
+                    *x = match k {
+                        Some(0) => p[0][1],
+                        None => p[p.len() - 1][1],
+                        Some(k) => { let (a, b) = (p[k - 1], p[k]); a[1] + (b[1] - a[1]) * (*x - a[0]) / (b[0] - a[0]).max(1e-9) }
+                    };
+                });
+            }
+            Field::Wave { of, period } => {
+                of.run(b, s, out);
+                let by = std::f32::consts::TAU / *period as f32;
+                out.iter_mut().for_each(|x| *x = 0.5 + 0.5 * (*x * by).sin());
+            }
+            Field::Pow { of, by } => {
+                of.run(b, s, out);
+                let by = *by as f32;
+                out.iter_mut().for_each(|x| *x = x.max(0.).powf(by));
+            }
+        }
+    }
+}
+
+/// How far outside flat loops a place is, under 0 inside; a loop in a loop is a hole.
+fn outside(p: [f32; 2], loops: &[Vec<[f64; 2]>], by: [f32; 2]) -> f32 {
+    let (mut d, mut within) = (f32::MAX, false);
+    for l in loops {
+        for i in 0..l.len() {
+            let (a, b) = (l[i], l[(i + 1) % l.len()]);
+            let (a, b) = ([a[0] as f32 * by[0], a[1] as f32 * by[1]], [b[0] as f32 * by[0], b[1] as f32 * by[1]]);
+            let (e, w) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
+            let t = ((w[0] * e[0] + w[1] * e[1]) / (e[0] * e[0] + e[1] * e[1]).max(1e-12)).clamp(0., 1.);
+            d = d.min((w[0] - e[0] * t).hypot(w[1] - e[1] * t));
+            if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0] {
+                within = !within;
+            }
+        }
+    }
+    if within { -d } else { d }
+}

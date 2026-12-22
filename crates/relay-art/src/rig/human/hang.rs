@@ -1,0 +1,146 @@
+//! Which bones hold each point of a body made here. The body's own shape says it, not nearness:
+//! a point is so far past each joint on the way to it, and each joint lets go over a width that
+//! suits it, so a knee bends over the length of a knee and the seat stays with the hips.
+
+use super::body::{scale, Bones};
+use super::field::{Field, Part};
+use rayon::prelude::*;
+use relay_mesh::math::{add, dot, len, mul, sub, unit, V3};
+
+fn ease(x: f32) -> f32 {
+    let x = (x + 0.5).clamp(0., 1.);
+    x * x * (3. - 2. * x)
+}
+
+/// A joint letting go: how far past the plane at `at` that faces `way`, over `wide` metres.
+struct Gate {
+    at: V3,
+    way: V3,
+    wide: f32,
+}
+
+impl Gate {
+    fn past(&self, p: V3) -> f32 {
+        ease(dot(sub(p, self.at), self.way) / self.wide)
+    }
+}
+
+/// Weights by bone, each a place in `names`.
+pub fn hang(f: &Field, b: &Bones, names: &[String], hands: f32, points: &[V3]) -> Vec<Vec<(u16, f32)>> {
+    let s = scale(b);
+    let id = |n: &str| names.iter().position(|x| x == n).unwrap_or(0) as u16;
+    let j = |n: &str| b.at(n);
+    let gate = |at: V3, way: V3, wide: f32| Gate { at, way: unit(way), wide: wide * s };
+    let up = [0., 0., 1.];
+    // ---- the back, from the seat to the head
+    let spine: Vec<(u16, Gate)> = (1..=5).map(|i| {
+        let (n, before) = (format!("spine_0{i}"), if i == 1 { "pelvis".to_string() } else { format!("spine_0{}", i - 1) });
+        (id(&n), gate(j(&n), up, len(sub(j(&n), j(&before))) / s * 1.15))
+    }).collect();
+    let (neck, neck2, head) = (j("neck_01"), j("neck_02"), j("head"));
+    let nl = len(sub(head, neck));
+    let neck_gate = gate(add(neck, [0., 0., 0.004 * s]), sub(head, neck), 0.055);
+    let neck2_gate = gate(neck2, sub(head, neck), nl / s * 0.75);
+    let head_gate = gate(add(head, [0., 0.004 * s, 0.018 * s]), [0., -0.62, 0.80], 0.055);
+    // ---- one side's limbs, the left's
+    let (arm, elbow, wrist) = (j("upperarm_l"), j("lowerarm_l"), j("hand_l"));
+    let (thigh, knee, ankle, ball) = (j("thigh_l"), j("calf_l"), j("foot_l"), j("ball_l"));
+    let along = |a: V3, b: V3| unit(sub(b, a));
+    let shoulder = gate(add(arm, mul([0.4, 0., 0.25], 0.004 * s)), [0.90, 0., -0.42], 0.095);
+    let bend = gate(elbow, add(along(arm, elbow), along(elbow, wrist)), 0.075);
+    let hand = gate(wrist, add(along(elbow, wrist), along(wrist, j("middle_01_l"))), 0.040 * hands.sqrt());
+    let hip = gate(add(thigh, [0., 0., -0.012 * s]), [0.52, -0.06, -0.85], 0.135);
+    let kneel = gate(knee, add(along(thigh, knee), along(knee, ankle)), 0.100);
+    let step = gate(add(ankle, [0., 0., 0.004 * s]), [0., -0.45, -0.89], 0.060);
+    let toes = gate(add(ball, [0., 0.004 * s, 0.]), [0., -1., -0.1], 0.035);
+    let k = len(sub(j("middle_01_l"), wrist)) / 0.0855;
+    let fingers: Vec<Vec<Gate>> = ["thumb", "index", "middle", "ring", "pinky"].iter().map(|n| {
+        let at: Vec<V3> = (1..=3).map(|i| j(&format!("{n}_0{i}_l"))).collect();
+        let first = if *n == "thumb" { along(at[0], at[1]) } else { add(along(wrist, at[0]), along(at[0], at[1])) };
+        vec![gate(at[0], first, 0.024 * k / s), gate(at[1], add(along(at[0], at[1]), along(at[1], at[2])), 0.015 * k / s), gate(at[2], along(at[1], at[2]), 0.013 * k / s)]
+    }).collect();
+    let own = |n: &str, side: &str| id(&format!("{n}_{side}"));
+    struct Side { clavicle: u16, arm: [u16; 3], leg: [u16; 4], fingers: Vec<[u16; 3]> }
+    let sides = ["l", "r"].map(|d| Side {
+        clavicle: own("clavicle", d),
+        arm: ["upperarm", "lowerarm", "hand"].map(|n| own(n, d)),
+        leg: ["thigh", "calf", "foot", "ball"].map(|n| own(n, d)),
+        fingers: ["thumb", "index", "middle", "ring", "pinky"].iter().map(|n| [1, 2, 3].map(|i| own(&format!("{n}_0{i}"), d))).collect(),
+    });
+    let pelvis = id("pelvis");
+    let trunk_ids: Vec<u16> = std::iter::once(pelvis).chain(spine.iter().map(|x| x.0)).chain([id("neck_01"), id("neck_02"), id("head")]).collect();
+    points.par_iter().map(|p| {
+        let mut out: Vec<(u16, f32)> = Vec::with_capacity(10);
+        let mut give = |b: u16, w: f32| if w > 1e-4 { match out.iter_mut().find(|x| x.0 == b) { Some(x) => x.1 += w, None => out.push((b, w)) } };
+        // What the recipe added goes with its own bone where it is all there is.
+        let rest = f.from_part(*p, |x| !matches!(x, Part::Own(_)));
+        let mut left = 1f32;
+        for q in f.pieces.iter().filter_map(|q| match q.part { Part::Own(b) => Some(b), _ => None }).collect::<std::collections::BTreeSet<_>>() {
+            let d = f.from_part(*p, |x| x == Part::Own(q));
+            let w = ease((rest - d) / (0.02 * s) - 0.3) * left;
+            give(q, w);
+            left -= w;
+        }
+        let side = &sides[usize::from(p[0] < 0.)];
+        // Looked at as if on the left.
+        let q = [p[0].abs(), p[1], p[2]];
+        let limb = f.from_part(q, |x| matches!(x, Part::Arm | Part::Finger(_)));
+        let body = f.from_part(q, |x| matches!(x, Part::Trunk | Part::Leg | Part::Head));
+        let of_arm = shoulder.past(q) * ease((body - limb) / (0.035 * s) + 0.12);
+        if of_arm > 0. {
+            let (e, h) = (bend.past(q), hand.past(q));
+            let a = left * of_arm;
+            give(side.arm[0], a * (1. - e));
+            give(side.arm[1], a * e * (1. - h));
+            let mut palm = a * e * h;
+            if palm > 0. {
+                let near: Vec<f32> = (0..5).map(|i| f.from_part(q, |x| x == Part::Finger(i))).collect();
+                let flat = f.from_part(q, |x| x == Part::Arm);
+                for (i, g) in fingers.iter().enumerate() {
+                    let others = near.iter().enumerate().filter(|(o, _)| *o != i).map(|(_, d)| *d).fold(flat, f32::min);
+                    let w = [g[0].past(q), g[1].past(q), g[2].past(q)];
+                    let is = ease((others - near[i]) / (0.006 * k) + if near[i] <= flat { 0.35 } else { 0. });
+                    let all = (palm * is * w[0]).min(palm);
+                    if all > 0. {
+                        give(side.fingers[i][0], all * (1. - w[1]));
+                        give(side.fingers[i][1], all * w[1] * (1. - w[2]));
+                        give(side.fingers[i][2], all * w[1] * w[2]);
+                        palm -= all;
+                    }
+                }
+                give(side.arm[2], palm);
+            }
+            left *= 1. - of_arm;
+        }
+        let low = hip.past(q);
+        if low > 0. {
+            let (kn, an, to) = (kneel.past(q), step.past(q), toes.past(q));
+            // Between the legs both hold it; over the belly and the seat they share it widely, or
+            // one leg going forward would crease the middle.
+            let mine = ease(q[0] / ((0.05 + (q[2] - thigh[2] + 0.09 * s).max(0.) * 1.6) * s));
+            for (side, share) in [(side, mine), (&sides[usize::from(p[0] >= 0.)], 1. - mine)] {
+                let a = left * low * share;
+                give(side.leg[0], a * (1. - kn));
+                give(side.leg[1], a * kn * (1. - an));
+                give(side.leg[2], a * kn * an * (1. - to));
+                give(side.leg[3], a * kn * an * to);
+            }
+            left *= 1. - low;
+        }
+        // The shoulder's top goes with the collar bone.
+        let nape = neck_gate.past([q[0], q[1], q[2] - (q[0] - 0.045 * s).max(0.) * 0.9]);
+        let cl = 0.8 * ease((q[0] - 0.095 * s) / (0.12 * s)) * ease((q[2] - (arm[2] - 0.075 * s)) / (0.13 * s)) * (1. - nape);
+        give(side.clavicle, left * cl);
+        left *= 1. - cl;
+        // Up the back: what is past each joint, less what is past the next.
+        let mut past: Vec<f32> = std::iter::once(1.).chain(spine.iter().map(|x| x.1.past(q))).collect();
+        past.extend([nape, neck2_gate.past(q) * nape, head_gate.past(q)]);
+        for i in (0..past.len() - 1).rev() {
+            past[i] = past[i].max(past[i + 1]);
+        }
+        for (i, b) in trunk_ids.iter().enumerate() {
+            give(*b, left * (past[i] - past.get(i + 1).copied().unwrap_or(0.)));
+        }
+        out
+    }).collect()
+}

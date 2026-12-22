@@ -1,6 +1,6 @@
 //! `worktree.*` / `git.*` / `integration.*` — BUS.md §10.12.
 use crate::registry::{Actors, Audit, OpMeta, Scope};
-use crate::types::{Branch, Commit, DiffFile, FileStatus, Hunk, Id, Integration, Worktree};
+use crate::types::{Branch, Commit, DiffFile, FileStatus, Hunk, Id, Integration, Ts, Worktree};
 use crate::{Empty, op};
 
 payload!(#[schemars(rename = "GitProjectIn")] ProjectIn { pub project_id: Id });
@@ -55,6 +55,10 @@ result!(#[schemars(rename = "GitStatusOut")] StatusOut {
     /// How many entries git reported, `files` included; more than `files.len()` when truncated.
     #[serde(default)]
     pub total: u64,
+    /// What the checkout is in the middle of, when anything: `merge`, `rebase` (or `git am`),
+    /// `cherry_pick` or `revert`, from the files git keeps in its git dir while it waits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation: Option<String>,
 });
 op!(Status, "git.status", WtIn => StatusOut, OpMeta::query(Scope::Project, 8, "Working tree status (gix)"));
 payload!(#[schemars(rename = "GitDiffIn")] DiffIn { pub project_id: Id, pub worktree: Option<String>, pub base: Option<String>, pub staged: Option<bool> });
@@ -69,6 +73,30 @@ payload!(#[schemars(rename = "GitDiffFileIn")] DiffFileIn {
 });
 result!(#[schemars(rename = "GitDiffFileOut")] DiffFileOut { pub old: String, pub new: String, pub hunks: Vec<Hunk> });
 op!(DiffFileOp, "git.diff.file", DiffFileIn => DiffFileOut, OpMeta::query(Scope::Project, 8, "One file's old/new text and hunks (for @codemirror/merge)"));
+payload!(#[schemars(rename = "GitWorkIn")] WorkIn {
+    pub project_id: Id, pub worktree: Option<String>,
+    /// Only commits made here since this moment (RFC 3339): for a checkout that is older than
+    /// the work asked about, as the project's own checkout is for a session without a worktree.
+    pub since: Option<Ts>,
+});
+result!(#[schemars(rename = "GitWorkOut")] WorkOut {
+    pub branch: String,
+    /// What `files` are compared with: the commit before the oldest of `commits`, HEAD when
+    /// there are none. `git.diff.file` takes it as `base`. None before the first commit.
+    pub base: Option<String>,
+    /// Commits made in this checkout that its history still holds, newest first: its own
+    /// commits, as they are after an amend or a rebase, and none it only fetched.
+    pub commits: Vec<Commit>,
+    /// What those commits and the edits not committed yet change, by path.
+    pub files: Vec<DiffFile>,
+    /// The paths among `files` with edits not committed.
+    pub dirty: Vec<String>,
+    /// The remote branch that holds the most of this history (`origin/dev`), as last fetched.
+    pub remote: Option<String>,
+    /// How many of `commits` that branch does not hold; all of them when there is no `remote`.
+    pub unpushed: u64,
+});
+op!(Work, "git.work", WorkIn => WorkOut, OpMeta::query(Scope::Project, 8, "What was committed in a checkout and is still in its history, with what those commits and the uncommitted edits change, and how much of it a remote branch holds"));
 payload!(#[schemars(rename = "GitLogIn")] LogIn { pub project_id: Id, pub worktree: Option<String>, pub branch: Option<String>, pub limit: Option<u32> });
 result!(#[schemars(rename = "GitLogOut")] LogOut { pub commits: Vec<Commit> });
 op!(Log, "git.log", LogIn => LogOut, OpMeta::query(Scope::Project, 8, "History"));
@@ -138,6 +166,28 @@ result!(#[schemars(rename = "GitFetchOut")] FetchOut { pub ahead: Option<i64>, p
 op!(Fetch, "git.fetch", ProjectIn => FetchOut, OpMeta::mutation(Scope::Project, 8, "Fetch upstream").audit(Audit::AgentOnly).emits(&["git.changed"]));
 payload!(#[schemars(rename = "GitPushIn")] PushIn { pub project_id: Id, pub worktree: Option<String>, pub set_upstream: Option<bool> });
 op!(Push, "git.push", PushIn => Empty, OpMeta::mutation(Scope::Project, 8, "Push (system git)").emits(&["git.changed"]));
+payload!(#[schemars(rename = "GitLandedIn")] LandedIn {
+    /// The checkout the commits came from.
+    pub worktree: String,
+    /// The shared branch they are on now.
+    pub branch: String,
+    /// Where it was, and where it is: full commit ids.
+    pub from: String,
+    pub to: String,
+});
+result!(#[schemars(rename = "GitLandedOut")] LandedOut {
+    /// Every session told: with its next tool call when it works from this branch, else by priority mail.
+    pub told: Vec<String>,
+    /// Those holding a file this changed: the same ones, since nobody else is told.
+    pub touching: Vec<String>,
+});
+op!(Landed, "git.landed", LandedIn => LandedOut, OpMeta::mutation(Scope::Session, 8, "Tell the sessions whose files you changed what you pushed to a shared branch (relay submit does it)")
+    .actors(Actors::AgentOnly).emits(&["git.changed", "mailbox.new"]));
+result!(#[schemars(rename = "GitPullOut")] PullOut {
+    /// Already level with its upstream: nothing moved.
+    pub up_to_date: bool,
+});
+op!(Pull, "git.pull", WtIn => PullOut, OpMeta::mutation(Scope::Project, 8, "Fast-forward the branch to its upstream (git pull --ff-only); refused when it cannot simply move forward").emits(&["git.changed"]));
 result!(#[schemars(rename = "GitPullRequest")] PullRequest {
     pub number: u64,
     pub branch: String,
@@ -158,6 +208,45 @@ op!(PrList, "git.pr.list", PrListIn => PrListOut, OpMeta::query(Scope::Project, 
 payload!(#[schemars(rename = "GitPrOpenIn")] PrOpenIn { pub project_id: Id, pub worktree: Option<String>, pub title: Option<String>, pub body: Option<String> });
 result!(#[schemars(rename = "GitPrOpenOut")] PrOpenOut { pub url: String });
 op!(PrOpen, "git.pr.open", PrOpenIn => PrOpenOut, OpMeta::mutation(Scope::Project, 8, "Open a PR for the branch"));
+result!(#[schemars(rename = "GitPrCheck")] PrCheck {
+    pub name: String,
+    /// As `gh pr checks` buckets it: `pass`, `fail`, `pending`, `skipping` or `cancel`.
+    pub state: String,
+    /// The check's page (its run on GitHub), when it has one.
+    pub link: Option<String>,
+    /// Branch protection requires it to pass before the pull request may merge.
+    pub required: bool,
+});
+payload!(#[schemars(rename = "GitPrChecksIn")] PrChecksIn {
+    pub project_id: Id,
+    pub number: u64,
+    /// Ask GitHub now instead of answering from the last reading (kept 20 s).
+    pub refresh: Option<bool>,
+});
+result!(#[schemars(rename = "GitPrChecksOut")] PrChecksOut { pub checks: Vec<PrCheck> });
+op!(PrChecks, "git.pr.checks", PrChecksIn => PrChecksOut, OpMeta::query(Scope::Project, 8, "A pull request's checks (gh pr checks): each one's state, link and whether it is required; cached 20 s unless refresh"));
+
+/// How a pull request's commits land on its base.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(rename = "GitPrMergeMethod")]
+pub enum PrMergeMethod {
+    /// One commit on the base (the default).
+    Squash,
+    /// A merge commit.
+    Merge,
+    /// Each commit replayed on the base.
+    Rebase,
+}
+payload!(#[schemars(rename = "GitPrMergeIn")] PrMergeIn {
+    pub project_id: Id,
+    pub number: u64,
+    /// Default `squash`.
+    pub method: Option<PrMergeMethod>,
+});
+result!(#[schemars(rename = "GitPrMergeOut")] PrMergeOut { pub number: u64, pub method: PrMergeMethod });
+op!(PrMerge, "git.pr.merge", PrMergeIn => PrMergeOut,
+    OpMeta::mutation(Scope::Project, 8, "Merge a pull request on GitHub (gh pr merge); refused while a required check fails").actors(Actors::UserOnly).emits(&["git.changed"]));
 payload!(#[schemars(rename = "GitCleanMergedIn")] CleanMergedIn { pub project_id: Id, pub dry_run: Option<bool> });
 result!(#[schemars(rename = "GitCleanMergedFailed")] CleanMergedFailed { pub branch: String, pub reason: String });
 result!(#[schemars(rename = "GitCleanMergedOut")] CleanMergedOut {
@@ -214,6 +303,7 @@ entries!(
     Diff,
     DiffFileOp,
     Log,
+    Work,
     Show,
     Branches,
     BranchCreate,
@@ -224,8 +314,12 @@ entries!(
     CommitOp,
     Fetch,
     Push,
+    Landed,
+    Pull,
     PrList,
     PrOpen,
+    PrChecks,
+    PrMerge,
     CleanMerged,
     BranchCleanup,
     SuggestMessage,

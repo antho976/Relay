@@ -139,6 +139,9 @@ fn a_removed_project_comes_back_from_its_backup_with_its_original_ids() {
     ok(e, "notes.create", json!({"project_id": 1, "title": "plan", "body": "precious"}));
     ok(e, "notes.create", json!({"project_id": 1, "title": "more", "body": "also"}));
     ok(e, "settings.set", json!({"path": "guardrails.projects.1.caps", "value": {"files": 3, "lines": 30}}));
+    ok(e, "task.comment", json!({"task_id": parent["id"], "body": "agreed on this"}));
+    ok(e, "settings.set", json!({"path": "native.layout.current.1", "value": {"page": "board"}}));
+    ok(e, "settings.set", json!({"path": "native.layout.current.10", "value": {"page": "agents"}}));
     let preview = ok(e, "project.remove.preview", json!({"project_id": 1}));
     assert_eq!((preview["tasks"].as_i64(), preview["notes"].as_i64(), preview["modules"].as_i64()), (Some(2), Some(2), Some(1)));
 
@@ -168,6 +171,10 @@ fn a_removed_project_comes_back_from_its_backup_with_its_original_ids() {
     assert_eq!(count(e, "SELECT COUNT(*) FROM task_labels"), labels);
     assert_eq!(count(e, "SELECT COUNT(*) FROM task_relations"), 1);
     assert_eq!(count(e, "SELECT COUNT(*) FROM settings WHERE path LIKE 'guardrails.projects.1.%'"), 2);
+    // What was said on a task, and how the project's window was laid out.
+    let said = ok(e, "task.activity", json!({"task_id": parent["id"]}))["comments"].clone();
+    assert_eq!((said.as_array().map(Vec::len), said[0]["body"].as_str()), (Some(1), Some("agreed on this")), "{said}");
+    assert_eq!(ok(e, "settings.get", json!({"path": "native.layout.current.1"}))["value"]["page"], "board");
     let restored_child = ok(e, "task.get", json!({"task_id": child["id"]}));
     assert_eq!(restored_child["parent_id"], parent["id"]);
     assert_eq!(ok(e, "task.get", json!({"task_id": parent["id"]}))["module_id"], module["id"]);
@@ -264,4 +271,51 @@ fn project_update_refuses_a_base_branch_git_would_read_as_an_option() {
     }
     assert_eq!(ok(e, "project.get", json!({"project_id": 1}))["base_branch"], "main");
     assert_eq!(ok(e, "project.update", json!({"project_id": 1, "base_branch": "release/2.0"}))["base_branch"], "release/2.0");
+}
+
+/// A project's agents run in the sandbox until it is switched off; the folders it may write in
+/// are named from / or ~/, never all of either, and an undo puts both back.
+#[test]
+fn project_update_keeps_the_sandbox_and_its_folders() {
+    let f = fixture();
+    let e = &f.engine;
+    let project = ok(e, "project.get", json!({"project_id": 1}));
+    assert_eq!((project["sandbox"].clone(), project["sandbox_dirs"].clone()), (json!(true), json!([])));
+    // Home itself, or a folder it is in, named from /, is all of home as `~` is.
+    let home = std::env::var("HOME").unwrap();
+    let above = std::path::Path::new(&home).parent().unwrap().display().to_string();
+    for bad in [json!(["relative/dir"]), json!(["/"]), json!(["~"]), json!(["~/"]), json!(["/data/../etc"]), json!(["/a\nb"]),
+        json!(["/."]), json!(["~/."]), json!(["/a/./b"]), json!(["//"]), json!(["//./"]), json!([home]), json!([format!("{home}/")]),
+        json!([format!("/{home}")]), json!([above]),
+        json!((0..33).map(|n| format!("/data/{n}")).collect::<Vec<_>>())] {
+        assert_eq!(refused(call(e, "project.update", json!({"project_id": 1, "sandbox_dirs": bad}))).code, "project.sandbox_dirs", "{bad}");
+    }
+    let updated = ok(e, "project.update", json!({"project_id": 1, "sandbox": false, "sandbox_dirs": [" ~/.ue/ ", "/data/ddc", "~/.ue"]}));
+    assert_eq!((updated["sandbox"].clone(), updated["sandbox_dirs"].clone()), (json!(false), json!(["~/.ue", "/data/ddc"])));
+    // A change of name alone leaves both as they are.
+    let renamed = ok(e, "project.update", json!({"project_id": 1, "name": "Game"}));
+    assert_eq!((renamed["sandbox"].clone(), renamed["sandbox_dirs"].clone()), (json!(false), json!(["~/.ue", "/data/ddc"])));
+    let sandboxed = ok(e, "project.update", json!({"project_id": 1, "sandbox": true, "sandbox_dirs": []}));
+    assert_eq!((sandboxed["sandbox"].clone(), sandboxed["sandbox_dirs"].clone()), (json!(true), json!([])));
+    let audit = ok(e, "audit.list", json!({"op_prefix": "project.update"}));
+    ok(e, "audit.undo", json!({"audit_id": audit["rows"][0]["id"]}));
+    let back = ok(e, "project.get", json!({"project_id": 1}));
+    assert_eq!((back["name"].clone(), back["sandbox"].clone(), back["sandbox_dirs"].clone()), (json!("Game"), json!(false), json!(["~/.ue", "/data/ddc"])));
+}
+
+/// What a project asks before: its own choice, or the setting's (none), and an undo puts it back.
+#[test]
+fn project_update_keeps_what_the_project_asks_before() {
+    let f = fixture();
+    let e = &f.engine;
+    assert_eq!(ok(e, "project.get", json!({"project_id": 1}))["asks"], json!(null), "the setting's");
+    assert_eq!(ok(e, "project.update", json!({"project_id": 1, "asks": "most"}))["asks"], "most");
+    assert_eq!(ok(e, "project.update", json!({"project_id": 1, "name": "Game"}))["asks"], "most", "a change of name leaves it");
+    assert_eq!(ok(e, "guardrail.config.get", json!({"project_id": 1}))["asks"], "most");
+    assert_eq!(ok(e, "project.update", json!({"project_id": 1, "asks": null}))["asks"], json!(null));
+    assert_eq!(ok(e, "guardrail.config.get", json!({"project_id": 1}))["asks"], "risky", "the default");
+    assert!(!call(e, "project.update", json!({"project_id": 1, "asks": "never"})).ok);
+    let audit = ok(e, "audit.list", json!({"op_prefix": "project.update"}));
+    ok(e, "audit.undo", json!({"audit_id": audit["rows"][0]["id"]}));
+    assert_eq!(ok(e, "project.get", json!({"project_id": 1}))["asks"], "most");
 }

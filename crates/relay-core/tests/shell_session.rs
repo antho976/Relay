@@ -118,6 +118,82 @@ fn the_person_opens_a_shell_in_the_project_folder_with_no_agent_around_it() {
     assert_eq!(git(&f.app, &["config", "--get", "core.hooksPath"]), hooks_before);
 }
 
+#[test]
+fn a_shell_opened_beside_a_session_starts_in_its_folder_and_is_closed_with_it() {
+    let f = fixture();
+    let e = &f.engine;
+    let agent = user(e, "session.create", json!({"project_id": 1, "provider": "claude"}));
+    let (agent, folder) = (name(&agent), agent["worktree"].as_str().unwrap().to_string());
+    assert_ne!(Path::new(&folder), f.app, "the agent has a checkout of its own");
+
+    // Only a shell is opened beside one, and only beside an agent.
+    assert_eq!(code(call(e, Actor::User, "session.create", json!({"project_id": 1, "provider": "claude", "beside": agent}))), "session.beside");
+    assert_eq!(code(call(e, Actor::User, "session.create", json!({"project_id": 1, "provider": "shell", "beside": "nobody"}))), "session.not_found");
+    let alone = name(&user(e, "session.create", json!({"project_id": 1, "provider": "shell"})));
+    assert_eq!(code(call(e, Actor::User, "session.create", json!({"project_id": 1, "provider": "shell", "beside": alone}))), "session.beside");
+
+    let shell = user(e, "session.create", json!({"project_id": 1, "provider": "shell", "beside": agent}));
+    assert_eq!((shell["beside"].as_str(), shell["worktree"].as_str()), (Some(agent.as_str()), Some("")), "it has no checkout of its own: {shell}");
+    let shell = name(&shell);
+    // Started at the size its window has, so nothing it prints first is laid out for another.
+    user(e, "session.spawn", json!({"session": shell, "cols": 84, "rows": 30}));
+    user(e, "session.input", json!({"session": shell, "data": "echo \"in=[$(pwd)] size=[$(stty size)]\"\r"}));
+    wait_for(e, &shell, &format!("in=[{folder}] size=[30 84]"));
+
+    // The agent's session closed, its checkout goes, and the shell that stood in it with it.
+    user(e, "session.close", json!({"session": agent, "discard_changes": true}));
+    assert_eq!(code(call(e, Actor::User, "session.get", json!({"session": shell}))), "session.not_found");
+    assert_eq!(user(e, "session.get", json!({"session": alone}))["state"], "created", "a shell of its own stays");
+    user(e, "session.close", json!({"session": alone}));
+}
+
+#[test]
+fn a_chat_message_is_typed_once_under_its_id_however_often_it_is_sent() {
+    let f = fixture();
+    let e = &f.engine;
+    let shell = name(&user(e, "session.create", json!({"project_id": 1, "provider": "shell"})));
+    user(e, "session.spawn", json!({"session": shell}));
+    let send = |id: &str, text: &str| call(e, Actor::User, "chat.send", json!({"session": shell, "text": text, "client_id": id}));
+    let first = send("c-1", "echo sent-$((40+2))").into_result().unwrap();
+    assert_eq!((first["client_id"].as_str(), first["typed"].as_bool()), (Some("c-1"), Some(true)));
+    // Its words, then Enter on their own: the shell ran it.
+    wait_for(e, &shell, "sent-42");
+    // The phone sends it again (its answer was lost): nothing is typed twice.
+    assert_eq!(send("c-1", "echo sent-$((40+2))").into_result().unwrap()["typed"], false);
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(scrollback(e, &shell).matches("sent-42").count(), 1);
+    assert_eq!(code(send("no spaces", "x")), "chat.client_id");
+    assert_eq!(code(send("c-2", "  ")), "chat.text");
+    user(e, "session.close", json!({"session": shell}));
+}
+
+#[test]
+fn two_chat_messages_sent_close_together_stay_two_messages() {
+    let f = fixture();
+    let e = &f.engine;
+    let shell = name(&user(e, "session.create", json!({"project_id": 1, "provider": "shell"})));
+    user(e, "session.spawn", json!({"session": shell}));
+    let send = |id: &str, text: &str| user(e, "chat.send", json!({"session": shell, "text": text, "client_id": id}));
+    send("a", "echo one-$((0+1))");
+    std::thread::sleep(Duration::from_millis(10));
+    send("b", "echo two-$((1+1))");
+    // Each its own command: the first's Enter before the second's words.
+    let text = wait_for(e, &shell, "two-2");
+    std::thread::sleep(Duration::from_millis(300));
+    let text = scrollback(e, &shell).max(text);
+    assert!(text.contains("one-1") && !text.contains("one-1echo"), "the two ran as one line:\n{text}");
+    // The same id from two places at once (a resend racing its first answer): typed once.
+    let typed: Vec<bool> = std::thread::scope(|scope| {
+        let both: Vec<_> = (0..2).map(|_| scope.spawn(|| send("c", "echo three-$((1+2))")["typed"].as_bool().unwrap())).collect();
+        both.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    assert_eq!(typed.iter().filter(|t| **t).count(), 1, "{typed:?}");
+    wait_for(e, &shell, "three-3");
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(scrollback(e, &shell).matches("three-3").count(), 1);
+    user(e, "session.close", json!({"session": shell}));
+}
+
 /// The rows the store keeps of `session`'s screen.
 fn saved_screens(e: &Engine, session: &str) -> i64 {
     e.store.lock().query_row(

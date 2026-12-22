@@ -1,0 +1,15 @@
+[package]
+name = "gpui_floor"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Its own workspace: nothing of GPUI enters the root lock file.
+[workspace]
+
+[dependencies]
+gpui = "0.3"
+gpui_platform = { version = "0.3", features = ["font-kit", "wayland", "x11"] }
+
+[profile.release]
+debug = false

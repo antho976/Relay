@@ -15,6 +15,7 @@ mod assets;
 mod charts;
 mod check;
 mod components;
+mod draw;
 mod expect;
 mod find;
 mod get;
@@ -24,6 +25,7 @@ mod pins;
 pub(crate) mod render;
 mod revs;
 mod styles;
+mod thumb;
 
 pub(crate) use assets::store_asset;
 pub(crate) use expect::undo_conflicts;
@@ -76,7 +78,7 @@ fn get_design(conn: &Connection, id: Id) -> Result<Design, BusError> {
 }
 
 /// Design `id` if it is not deleted: what every change to one needs.
-fn live_design(conn: &Connection, id: Id) -> Result<Design, BusError> {
+pub(in crate::handlers) fn live_design(conn: &Connection, id: Id) -> Result<Design, BusError> {
     let design = get_design(conn, id)?;
     if design.deleted_at.is_some() {
         return Err(BusError::conflict("design.deleted", format!("design {id} is deleted"))
@@ -203,6 +205,37 @@ fn node_of(id: String, parent: Option<String>, body: &str) -> Result<Node, BusEr
     Ok(node)
 }
 
+/// A new design with one empty page: `design.create`, and `design.draw` with no design named.
+fn create(ctx: &mut Ctx, project_id: Id, named: Option<&str>, session: Option<String>) -> Result<(Design, Node), BusError> {
+    assert_actor_project(ctx, project_id)?;
+    let by = actor_name(ctx)?;
+    let title = title(named, DEFAULT_TITLE)?;
+    // An agent's design is its own terminal's unless it says otherwise (which layer 2
+    // refuses for any name but its own); the person's belongs to the project alone.
+    let session = session.or_else(|| ctx.actor.session_name().map(str::to_string));
+    if let Some(session) = &session {
+        check_session(ctx, project_id, session)?;
+    }
+    let mut page = Node::new(NodeKind::Page);
+    page.id = "page-1".into();
+    page.name = Some("Page 1".into());
+    let body = body_of(&mut page)?;
+    ctx.tx().execute(
+        "INSERT INTO designs(project_id, session, title, rev, pages, nodes, bytes, next_node, created_by, updated_by, created_at, updated_at)
+         VALUES (?1, ?2, ?3, 1, 1, 1, ?4, 2, ?5, ?5, ?6, ?6)",
+        params![project_id, session, title, row_bytes(&page.id, None, &body), by, ctx.now],
+    ).bus()?;
+    let id = ctx.tx().last_insert_rowid();
+    ctx.tx().execute(
+        "INSERT INTO design_nodes(design_id, node_id, parent_id, kind, ord, body, rev) VALUES (?1, ?2, NULL, 'page', 1.0, ?3, 1)",
+        params![id, page.id, body],
+    ).bus()?;
+    let design = get_design(ctx.tx(), id)?;
+    ctx.set_undo("design.delete", json!({"design_id": id}), None);
+    emit_design(ctx, &design)?;
+    Ok((design, page))
+}
+
 pub fn register(e: &mut Engine) {
     // Unlocked (D149): pure reads the canvas repeats on every `design.changed`.
     e.register_unlocked::<List>(|ctx, p| {
@@ -223,34 +256,9 @@ pub fn register(e: &mut Engine) {
     });
     get::register(e);
     e.register::<Create>(|ctx: &mut Ctx, p| {
-        assert_actor_project(ctx, p.project_id)?;
-        let by = actor_name(ctx)?;
-        let title = title(p.title.as_deref(), DEFAULT_TITLE)?;
-        // An agent's design is its own terminal's unless it says otherwise (which layer 2
-        // refuses for any name but its own); the person's belongs to the project alone.
-        let session = p.session.or_else(|| ctx.actor.session_name().map(str::to_string));
-        if let Some(session) = &session {
-            check_session(ctx, p.project_id, session)?;
-        }
-        let mut page = Node::new(NodeKind::Page);
-        page.id = "page-1".into();
-        page.name = Some("Page 1".into());
-        let body = body_of(&mut page)?;
-        ctx.tx().execute(
-            "INSERT INTO designs(project_id, session, title, rev, pages, nodes, bytes, next_node, created_by, updated_by, created_at, updated_at)
-             VALUES (?1, ?2, ?3, 1, 1, 1, ?4, 2, ?5, ?5, ?6, ?6)",
-            params![p.project_id, session, title, row_bytes(&page.id, None, &body), by, ctx.now],
-        ).bus()?;
-        let id = ctx.tx().last_insert_rowid();
-        ctx.tx().execute(
-            "INSERT INTO design_nodes(design_id, node_id, parent_id, kind, ord, body, rev) VALUES (?1, ?2, NULL, 'page', 1.0, ?3, 1)",
-            params![id, page.id, body],
-        ).bus()?;
-        let design = get_design(ctx.tx(), id)?;
-        ctx.set_undo("design.delete", json!({"design_id": id}), None);
-        emit_design(ctx, &design)?;
+        let (design, page) = create(ctx, p.project_id, p.title.as_deref(), p.session)?;
         let assets_dir = ctx.engine().store.design_assets_dir().display().to_string();
-        Ok(GetOut { design, nodes: vec![page], assets_dir, removed: None, indexes: None, left: Vec::new(), colors: BTreeMap::new(), styles: BTreeMap::new(), credits: BTreeMap::new() })
+        Ok(GetOut { design, nodes: vec![page], assets_dir, removed: None, indexes: None, left: Vec::new(), colors: BTreeMap::new(), styles: BTreeMap::new(), credits: BTreeMap::new(), parts: BTreeMap::new() })
     });
     e.register::<Update>(|ctx: &mut Ctx, p| {
         let before = live_design(ctx.tx(), p.design_id)?;
@@ -299,8 +307,8 @@ pub fn register(e: &mut Engine) {
         };
         // A new design at rev 1, its rows with it; its size and its colours and styles as they are.
         ctx.tx().execute(
-            "INSERT INTO designs(project_id, session, title, rev, pages, nodes, bytes, next_node, styles, components, fill_charts, created_by, updated_by, created_at, updated_at)
-             SELECT project_id, ?2, ?3, 1, pages, nodes, bytes, next_node, styles, components, fill_charts, ?4, ?4, ?5, ?5 FROM designs WHERE id = ?1",
+            "INSERT INTO designs(project_id, session, title, rev, pages, nodes, bytes, next_node, styles, components, fill_charts, parts, created_by, updated_by, created_at, updated_at)
+             SELECT project_id, ?2, ?3, 1, pages, nodes, bytes, next_node, styles, components, fill_charts, parts, ?4, ?4, ?5, ?5 FROM designs WHERE id = ?1",
             params![from.id, session, title, by, ctx.now],
         ).bus()?;
         let id = ctx.tx().last_insert_rowid();
@@ -359,10 +367,12 @@ pub fn register(e: &mut Engine) {
         Ok(Empty {})
     });
     apply::register(e);
+    draw::register(e);
     assets::register(e);
     find::register(e);
     icons::register(e);
     render::register(e);
+    thumb::register(e);
 }
 
 #[cfg(test)]

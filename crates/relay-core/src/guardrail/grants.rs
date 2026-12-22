@@ -23,10 +23,10 @@ pub const RESOLVED_EVENT: &str = "guardrail.request_resolved";
 
 /// `session.bootstrap`'s answer to "a guardrail refused me and I cannot go on".
 pub const BOOTSTRAP_HINT: &str = "A refusal you cannot progress without is not the end: call guardrail.request \
-{kind, value, reason} with the kind and value the refusal's hint names (command, path or cap), then bus.wait \
-{events:[\"guardrail.request_resolved\"], matching:{request_id}} and retry once it is approved. The user may \
-approve it once or for this session, or deny it with a reason. After a timeout, re-check with \
-guardrail.request.get. Shape gates are not grantable, and only the user can approve.";
+{kind, value, reason} with the kind and value the refusal's hint names (command, path or cap), then go on with \
+whatever does not need it: the answer comes to you as a message, and you retry once it is approved. The user may \
+approve it once or for this session, or deny it with a reason. With nothing else left to do, bus.wait \
+{events:[\"guardrail.request_resolved\"], matching:{request_id}}, or read it with guardrail.request.get. Shape gates are not grantable, and only the user can approve.";
 
 #[derive(Debug, Clone)]
 pub struct Grant {
@@ -41,6 +41,9 @@ pub struct Grant {
 #[derive(Debug, Default)]
 pub struct Grants {
     pub list: Vec<Grant>,
+    /// When the session began: what it made since then in its own checkout, and git ignores, is
+    /// its own to replace and remove (D173). Not a grant anyone gave, so never used up.
+    pub since: Option<std::time::SystemTime>,
     used: RefCell<Vec<Id>>,
 }
 
@@ -71,11 +74,21 @@ impl Grants {
                 Some(Grant { id, kind: grant.kind?, value: grant.value, scope: grant.scope? })
             })
             .collect();
-        Ok(Grants { list, used: RefCell::default() })
+        // Only a checkout Relay made for this session alone: not the person's own (a primary
+        // checkout), and not one a partner or anyone else works in.
+        let since = conn.prepare_cached(
+            "SELECT s.created_at FROM sessions s JOIN projects p ON p.id = s.project_id
+             WHERE s.id = ?1 AND s.state != 'closed' AND s.pair_with IS NULL
+               AND substr(s.worktree, 1, length(p.path) + 18) = p.path || '/.relay/worktrees/'
+               AND NOT EXISTS (SELECT 1 FROM sessions o WHERE o.worktree = s.worktree AND o.id != s.id AND o.state != 'closed')",
+        ).bus()?
+            .query_row([session_id], |r| r.get::<_, String>(0)).optional().bus()?
+            .and_then(|at| at.parse::<jiff::Timestamp>().ok()).map(std::time::SystemTime::from);
+        Ok(Grants { list, since, used: RefCell::default() })
     }
 
     pub fn is_empty(&self) -> bool {
-        self.list.is_empty()
+        self.list.is_empty() && self.since.is_none()
     }
 
     /// Grants an evaluation used, in first-use order.
@@ -152,6 +165,15 @@ impl Grants {
                 _ => granted.as_slice() == commands,
             }
         });
+        hit.map(|grant| self.mark(grant.id)).is_some()
+    }
+}
+
+impl Grants {
+    /// A whole line, every command of it as written: what lifts a risky line's refusal. A grant of
+    /// one of its commands is not one of what runs beside it.
+    pub(crate) fn covers_line(&self, commands: &[Vec<Word>]) -> bool {
+        let hit = self.of(ExceptionKind::Command).find(|grant| !commands.is_empty() && super::shell_commands(&grant.value) == commands);
         hit.map(|grant| self.mark(grant.id)).is_some()
     }
 }
@@ -423,9 +445,9 @@ pub fn hint(kind: ExceptionKind, value: &str) -> String {
     let kind = serde_json::to_value(kind).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
     format!(
         "If you cannot progress without this, ask the user for an exception: call guardrail.request \
-         {{\"kind\":\"{kind}\",\"value\":{},\"reason\":\"<why you need it>\"}}, then bus.wait \
-         {{\"events\":[\"{RESOLVED_EVENT}\"],\"matching\":{{\"request_id\":<request.id>}}}} and retry once it is approved. \
-         Do not try to approve it yourself.",
+         {{\"kind\":\"{kind}\",\"value\":{},\"reason\":\"<why you need it>\"}}, then go on with whatever does not need it: the answer comes \
+         to you as a message, and you retry once it is approved. With nothing else left to do, bus.wait \
+         {{\"events\":[\"{RESOLVED_EVENT}\"],\"matching\":{{\"request_id\":<request.id>}}}}. Do not try to approve it yourself.",
         Value::String(value.to_string())
     )
 }
@@ -510,7 +532,7 @@ mod tests {
     fn covered(grant: &str, line: &str) -> bool {
         let grants = Grants {
             list: vec![Grant { id: 1, kind: ExceptionKind::Command, value: grant.into(), scope: GrantScope::Session }],
-            used: Default::default(),
+            since: None, used: Default::default(),
         };
         let patterns = ["rm -rf".to_string(), "git push --force".to_string()];
         let commands = super::super::shell_commands(line);

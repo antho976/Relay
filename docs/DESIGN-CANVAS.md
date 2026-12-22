@@ -235,8 +235,17 @@ MCP tools are generated from the same registry, with each node field documented 
   agent's last change, one more on each press (see Undo above). The agent's edits arrive as
   `design.changed`; an open board reads the design again, glows what changed in the live colour and
   says who changed it.
-- **Render** (`design.render`) is how an agent sees. Relay's desktop app draws, so it must be open
-  (`design.render.no_renderer` otherwise; BUS.md §6.2): the agent gets a PNG of a page, or of some of
+- **3D models** (`<model>`, a frame's `model`): solids with sizes (box, cylinder, cone, sphere, ring,
+  lathe, extrude, pipe, groups, mirrored and repeated), or a stored `.glb` or `.stl`. The data and its
+  rules are `relay_bus::design::model`, the picture `crates/relay-solid`: a rasterizer on the
+  processor with shadows, the same in the v5 window and in `design.render`. The v5 window turns it,
+  flips it to a flat sheet with its sizes, and picks one part to change. A `.glb`'s clips play there
+  (bones and whole parts; blend shapes are not read), `clip` is the one it is first seen in, and
+  `design.render`'s `at_ms` and `frames` picture it as it moves. This window (v4) and the phone show
+  the frame without the object.
+- **Render** (`design.render`) is how an agent sees. Relay's desktop app draws when one is open;
+  when none is, the engine draws itself, short of a blur, a blend and an inset
+  shadow (`crates/relay-draw`; BUS.md §6.2): the agent gets a PNG of a page, or of some of
   its nodes, at rest, at a moment of their motion (`at_ms`) or as a contact sheet of 2 to 24
   labelled frames (`frames`), shown to it as an image where its harness takes MCP images; and, with
   or without the picture, every visible node's laid-out box in page px with hugged text measured in

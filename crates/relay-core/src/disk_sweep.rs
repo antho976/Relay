@@ -122,6 +122,28 @@ fn live_now(conn: &Connection) -> rusqlite::Result<Vec<String>> {
         .collect()
 }
 
+/// The names of the sessions that are not closed, now.
+fn open_now(conn: &Connection) -> rusqlite::Result<HashSet<String>> {
+    conn.prepare_cached("SELECT name FROM sessions WHERE state != 'closed'")?.query_map([], |r| r.get::<_, String>(0))?.collect()
+}
+
+/// Removes the temporary folders of chats that are closed or gone: every folder of `root`
+/// (`Engine::chat_tmp`) that no session in `open` is named like. A session's row exists from
+/// before its folder is made, so `open`, read just before this, names every folder in use.
+pub fn remove_tmp(root: &Path, open: &HashSet<String>, removed: &mut Vec<PathBuf>) -> u64 {
+    let mut freed = 0;
+    for entry in std::fs::read_dir(root).into_iter().flatten().flatten() {
+        let dir = entry.path();
+        if open.contains(entry.file_name().to_string_lossy().as_ref()) || !is_dir(&dir) { continue; }
+        let size = worktree::dir_size(&dir);
+        if remove_tree(&dir).is_ok() {
+            freed += size;
+            removed.push(dir);
+        }
+    }
+    freed
+}
+
 /// Claude Code's scratch space: `<os tmpdir>/claude-<uid>/`.
 pub fn scratch_root() -> PathBuf {
     // SAFETY: getuid has no failure mode and touches no memory.
@@ -284,6 +306,36 @@ pub(crate) fn someone_inside(wt: &Path) -> bool {
     Procs::read().inside(wt)
 }
 
+/// [`someone_inside`], not counting the processes of `tree` and every process they started, nor
+/// those of `alone` themselves (what they started counts): what is left works there of its own.
+pub(crate) fn someone_else_inside(wt: &Path, tree: &[u32], alone: &[u32]) -> bool {
+    let mut parent = HashMap::new();
+    let mut inside = Vec::new();
+    for entry in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
+        let Ok(pid) = entry.file_name().to_string_lossy().parse::<u32>() else { continue };
+        // `pid (comm) state ppid …`, a name that may hold spaces and brackets of its own.
+        let stat = std::fs::read_to_string(entry.path().join("stat")).unwrap_or_default();
+        let ppid = stat.rsplit_once(')').and_then(|(_, rest)| rest.split_whitespace().nth(1)?.parse::<u32>().ok()).unwrap_or(0);
+        parent.insert(pid, ppid);
+        if std::fs::read_link(entry.path().join("cwd")).is_ok_and(|cwd| cwd.starts_with(wt)) {
+            inside.push(pid);
+        }
+    }
+    let ours = |pid: u32| {
+        if alone.contains(&pid) { return true; }
+        let mut at = pid;
+        for _ in 0..64 {
+            if tree.contains(&at) { return true; }
+            match parent.get(&at) {
+                Some(&up) if up > 1 && up != at => at = up,
+                _ => return false,
+            }
+        }
+        false
+    };
+    inside.into_iter().any(|pid| !ours(pid))
+}
+
 /// The processes this user can see: what each runs, and where.
 struct Procs(Vec<(String, Option<PathBuf>, Option<PathBuf>)>);
 
@@ -350,6 +402,13 @@ pub fn run(engine: &Engine) -> Option<Swept> {
                 total.trimmed += swept.trimmed;
                 total.scratch.extend(swept.scratch);
                 total.freed += swept.freed;
+                let open = {
+                    let conn = engine.store.lock();
+                    open_now(&conn)
+                };
+                if let Ok(open) = open {
+                    total.freed += remove_tmp(&engine.chat_tmp(), &open, &mut total.scratch);
+                }
             }
             Err(error) => tracing::warn!(error = %error, "disk sweep could not read the store"),
         }
@@ -450,7 +509,7 @@ fn sweep_assets(engine: &Engine, now: SystemTime) -> AssetsSwept {
         let Ok(meta) = entry.metadata() else { continue };
         if !meta.is_file() { continue; }
         let name = entry.file_name().to_string_lossy().into_owned();
-        if relay_bus::design::valid_src(&name) {
+        if relay_bus::design::valid_asset(&name) {
             if grace > 0 && unseen_since.is_some_and(|since| old(&meta, since)) {
                 candidates.push((name, entry.path()));
             }
@@ -529,7 +588,7 @@ fn named_pictures(engine: &Engine, since: &str) -> Option<HashSet<String>> {
     }
     // The edits an undo of the window would make (the canvas's own and audit.undo's), a batch of
     // rows at a time in the order the (op, ts) index keeps them.
-    for op in ["design.apply", "audit.undo"] {
+    for op in ["design.apply", "design.draw", "audit.undo"] {
         let (mut ts, mut id) = (since.to_string(), 0i64);
         loop {
             let conn = engine.store.lock();
@@ -618,8 +677,8 @@ fn has_styles(conn: &Connection) -> rusqlite::Result<bool> {
     conn.prepare_cached("SELECT 1 FROM pragma_table_info('designs') WHERE name = 'styles'")?.exists([])
 }
 
-/// Each picture name in `text`: a run of hex digits and an extension that `valid_src` reads as
-/// a stored picture's name, wherever it stands (a `src`, a newer build's field, an undo's edit).
+/// Each picture name in `text`: a run of hex digits and an extension that `valid_asset` reads
+/// as a stored file's name, wherever it stands (a `src`, a newer build's field, an undo's edit).
 fn names_in(text: &str, mut each: impl FnMut(&str)) {
     let b = text.as_bytes();
     let mut at = 0;
@@ -634,7 +693,7 @@ fn names_in(text: &str, mut each: impl FnMut(&str)) {
         let mut end = at + 1;
         while end < b.len() && b[end].is_ascii_alphanumeric() { end += 1; }
         let name = &text[start..end];
-        if relay_bus::design::valid_src(name) {
+        if relay_bus::design::valid_asset(name) {
             each(name);
         }
         at = end;
@@ -945,6 +1004,22 @@ mod tests {
         let app = Procs(vec![("relay-native".into(), Some(PathBuf::from("/")), Some(wt.join("target/debug/relay-native")))]);
         assert!(!app.building_in(&wt), "the app run from target/debug does not stop a trim of deps");
         assert!(!app.inside(&wt));
+    }
+
+    #[test]
+    fn a_process_inside_counts_unless_it_is_of_a_tree_left_out_or_itself_left_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let wt = canon(dir.path());
+        let mut child = std::process::Command::new("sleep").arg("30").current_dir(&wt).spawn().unwrap();
+        let pid = child.id();
+        let ok = std::time::Instant::now();
+        while !someone_inside(&wt) && ok.elapsed() < Duration::from_secs(5) { std::thread::sleep(Duration::from_millis(20)); }
+        assert!(someone_else_inside(&wt, &[], &[]));
+        assert!(!someone_else_inside(&wt, &[std::process::id()], &[]), "started by a process of the tree");
+        assert!(!someone_else_inside(&wt, &[], &[pid]));
+        assert!(someone_else_inside(&wt, &[], &[std::process::id()]), "left out alone, what it started still counts");
+        child.kill().unwrap();
+        child.wait().unwrap();
     }
 
     /// A store from before v30 (a backup) has no styles to read; a design purged between the

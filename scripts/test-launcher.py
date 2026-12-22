@@ -42,6 +42,12 @@ case "$3" in
 esac
 ''')
     executable(binaries / "relay-native", '[[ -z "${RELAY_NATIVE_SOCKET+x}" ]]\necho "$RELAY_INSTANCE" >> windows\n')
+    # v5's window, where apps/relay-desktop's own build puts it; its folder is what `--v5`
+    # changes into to build.
+    (root / "apps/relay-desktop").mkdir(parents=True)
+    v5_binaries = root / "target/relay-desktop/release"
+    v5_binaries.mkdir(parents=True)
+    executable(v5_binaries / "relay-desktop", 'echo "v5 $RELAY_INSTANCE" >> windows\n')
     env = dict(os.environ, PATH=f"{fake_bin}:{os.environ['PATH']}",
                RELAY_NATIVE_SOCKET="/tmp/stale-fixture.sock", XDG_DATA_HOME=str(root / "data"))
     env.pop("RELAY_INSTALL_DESKTOP", None)
@@ -67,5 +73,22 @@ esac
     failure = launch(FAIL_START="1")
     assert failure.returncode == 1 and "fixture-start-failure" in failure.stderr
     assert (root / "windows").read_text() == windows, "must not open after failure"
+
+    # `--v5`: the same engine, reused, and v5's window in place of v4's; no desktop entry.
+    (root / "ready").touch()
+    starts = (root / "starts").read_text()
+    installs_before = (root / "desktop-installs").read_text() if (root / "desktop-installs").exists() else ""
+    assert launch("--v5").returncode == 0
+    assert (root / "windows").read_text().endswith("v5 dev\n")
+    assert (root / "starts").read_text() == starts, "--v5 must reuse the running engine"
+    after = (root / "desktop-installs").read_text() if (root / "desktop-installs").exists() else ""
+    assert after == installs_before, "--v5 must not repoint v4's desktop entry"
+    assert launch("--v5", "test").returncode == 0
+    assert (root / "windows").read_text().endswith("v5 test\n")
+    assert launch("--v5", "--v5").returncode == 2
+    assert launch("--v5", RELAY_SESSION="agent").returncode == 2, "an agent may not open a window"
+    windows = (root / "windows").read_text()
+    assert launch("--v5", BUILD_EXIT="7").returncode == 7
+    assert (root / "windows").read_text() == windows, "--v5 must not open after a failed build"
 
 print("Launcher startup, reuse, instance selection and failure checks passed.")

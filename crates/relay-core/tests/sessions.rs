@@ -261,10 +261,14 @@ fn worktree_remove_refuses_anything_that_is_not_a_worktree_of_the_project() {
 
 #[test]
 fn launch_passes_configured_and_memory_write_roots_to_both_providers() {
-    for provider in ["claude", "codex"] {
+    // Claude with the project's sandbox on and off; Codex has none. A test engine's launch is
+    // sandboxed as on a machine that runs the sandbox, wherever the tests run.
+    for (provider, sandbox) in [("claude", true), ("claude", false), ("codex", true)] {
         let f = fixture();
         let binary = fake_discovery_provider(&f.root, provider, "fixture 1.0");
         ok(&f.engine, "settings.set", json!({"path":format!("providers.{provider}.path"),"value":binary}));
+        ok(&f.engine, "project.update", json!({"project_id":1,"sandbox":sandbox}));
+        let sandboxed = provider == "claude" && sandbox;
         // Outside the temp dir, which is always a write root, so only the setting can let a
         // write land here; the sibling is the same kind of directory, not configured (RA-675).
         let outside = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
@@ -282,7 +286,8 @@ fn launch_passes_configured_and_memory_write_roots_to_both_providers() {
         let args = std::fs::read_to_string(captured).unwrap();
         let args: Vec<_> = args.lines().collect();
         // The roots written out from their documented locations, not asked of the code that
-        // builds them: each provider's memory folder, the configured root, and the temp dir.
+        // builds them: each provider's memory folder, the configured root, the temp dir, and
+        // the folder chats' temporary files are under.
         let home = PathBuf::from(std::env::var_os("HOME").unwrap());
         let codex = std::env::var_os("CODEX_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".codex"));
         let claude = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| home.join(".claude"));
@@ -295,6 +300,7 @@ fn launch_passes_configured_and_memory_write_roots_to_both_providers() {
             claude.join("projects").join(project_key(&f.repo)).join("memory"),
             extra.clone(),
             std::env::temp_dir(),
+            relay_core::paths::chat_tmp_root(),
         ];
         let add_dirs: Vec<PathBuf> = args.windows(2).filter(|pair| pair[0] == "--add-dir").map(|pair| PathBuf::from(pair[1])).collect();
         // Claude takes them in its settings: each `--add-dir` folder asks for trust at launch.
@@ -302,11 +308,22 @@ fn launch_passes_configured_and_memory_write_roots_to_both_providers() {
             assert!(add_dirs.is_empty(), "claude: no --add-dir, {add_dirs:?}");
             let settings = args.windows(2).find(|pair| pair[0] == "--settings").map(|pair| pair[1]).unwrap();
             let settings: serde_json::Value = serde_json::from_str(settings).unwrap();
+            assert_eq!(settings.get("sandbox").is_some(), sandboxed, "{settings}");
+            if sandboxed {
+                // Its hook knows it is sandboxed, and its commands do not read the engine's store.
+                assert_eq!(settings["env"]["RELAY_SANDBOXED"], "1");
+                let store = f.engine.store.path().display().to_string();
+                assert!(settings["sandbox"]["filesystem"]["denyRead"].as_array().unwrap().iter().any(|path| *path == store), "{settings}");
+            }
             settings["permissions"]["additionalDirectories"].as_array().unwrap().iter().map(|dir| PathBuf::from(dir.as_str().unwrap())).collect()
         } else {
             add_dirs
         };
-        assert_eq!(granted, expected, "{provider}: directory grants");
+        // Sandboxed, its commands are granted no temporary folder every chat's is under: a
+        // terminal's agent has none of its own. The guardrail lets it write there all the same.
+        let shared_tmp = [std::env::temp_dir(), relay_core::paths::chat_tmp_root()];
+        let expected_grants: Vec<PathBuf> = expected.iter().filter(|root| !sandboxed || !shared_tmp.contains(root)).cloned().collect();
+        assert_eq!(granted, expected_grants, "{provider}, sandbox {sandbox}: directory grants");
         let check = |path: PathBuf| f.engine.dispatch(Request::new(Actor::agent(session["name"].as_str().unwrap()), "guardrail.check", json!({
             "project_id":1,"kind":"write","path":path,"new_text":"note"
         })), Door::InProcess).into_result().unwrap();
@@ -443,6 +460,8 @@ async fn session_lifecycle_over_socket() {
     assert!(r.ok, "{:?}", r.error);
     let r = c.call(&Request::new(Actor::agent(&name), "session.scrollback", json!({"session": other["name"]})).with_token(&token), |_| {}).await.unwrap();
     assert_eq!(code(r), "actor.scope", "a peer's scrollback stays private");
+    let r = c.call(&Request::new(Actor::agent(&name), "session.screen", json!({"session": other["name"]})).with_token(&token), |_| {}).await.unwrap();
+    assert_eq!(code(r), "actor.scope", "a peer's screen stays private");
     let r = c.call(&Request::new(Actor::agent(&name), "session.brief", json!({"session": other["name"]})).with_token(&token), |_| {}).await.unwrap();
     assert_eq!(code(r), "actor.scope", "a peer's brief stays private");
     // ...nor close one (user-only)
@@ -476,6 +495,11 @@ async fn session_lifecycle_over_socket() {
     assert!(sb["text"].as_str().unwrap().contains("echo:ping"));
     assert_eq!(sb["epoch"], 1);
     assert!(sb["seq"].as_u64().unwrap() >= last_seq);
+    // the same output as drawn, at the PTY's size
+    let screen = ok(&e, "session.screen", json!({"session": name, "rows": 50}));
+    assert_eq!((screen["cols"].as_u64(), screen["rows"].as_u64(), screen["alternate"].as_bool()), (Some(200), Some(50), Some(false)));
+    assert!(screen["text"].as_str().unwrap().lines().any(|l| l.contains("echo:ping")), "{screen}");
+    assert_eq!(screen["epoch"], 1);
     // a second attach from (epoch, seq) replays only what came after
     let mut term2 = Client::connect(&server.path).await.unwrap();
     term2.call(&Request::new(Actor::User, "session.attach", json!({"session": name, "epoch": epoch, "from_seq": sb["seq"]})), |_| {}).await.unwrap();
@@ -914,6 +938,63 @@ fn provider_discovery_is_explicit_cached_and_reports_version_changes() {
     assert_eq!(ok(&f.engine, "app.status", json!({}))["providers"][0]["version"], "claude 1.1.0");
 }
 
+/// A stand-in for Claude Code that answers a stream's `initialize` with `models` (JSON) and
+/// counts how often it was asked, in `asked` beside it.
+fn fake_model_lister(dir: &Path, models: &str) -> PathBuf {
+    let path = dir.join("claude");
+    let answer = format!(r#"{{"type":"control_response","response":{{"subtype":"success","request_id":"relay-models","response":{{"models":{models}}}}}}}"#);
+    let body = format!("#!/bin/sh\necho x >> '{}'\nread -r line\ncase \"$line\" in *initialize*) echo '{answer}';; esac\n", dir.join("asked").display());
+    std::fs::write(&path, body).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+#[test]
+fn claude_models_are_read_in_the_background_and_again_when_claude_code_changes() {
+    let f = fixture();
+    let dir = f.root.join("lister");
+    std::fs::create_dir_all(&dir).unwrap();
+    let claude = fake_model_lister(&dir, r#"[{"value":"fable","resolvedModel":"claude-fable-5-2","displayName":"Fable 5.2","supportsEffort":true,"supportedEffortLevels":["low","high"]}]"#);
+    ok(&f.engine, "settings.set", json!({"path": "providers.claude.path", "value": claude}));
+    let models = |engine: &Engine| ok(engine, "provider.list", json!({}))["providers"][0]["models"].clone();
+    let asked = || std::fs::read_to_string(dir.join("asked")).unwrap_or_default().lines().count();
+    // A test engine reads none until it is asked to.
+    assert_eq!(models(&f.engine), json!([]));
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(asked(), 0);
+
+    f.engine.provider_models.turn_on();
+    let mut events = f.engine.subscribe();
+    // Answered at once with what is known: nothing yet.
+    assert_eq!(models(&f.engine), json!([]));
+    wait_until("the models read", || models(&f.engine).as_array().is_some_and(|list| !list.is_empty()));
+    assert_eq!(models(&f.engine), json!([{"value": "fable", "name": "Fable 5.2", "model": "claude-fable-5-2", "efforts": ["low", "high"], "more": false}]));
+    let mut told = 0;
+    while let Ok(event) = events.try_recv() {
+        told += usize::from(event.ev == "provider.changed");
+    }
+    assert_eq!(told, 1);
+    // The same binary is not asked again.
+    for _ in 0..3 {
+        models(&f.engine);
+    }
+    assert_eq!(asked(), 1);
+
+    // Claude Code updated: a model it adds is there without a restart.
+    fake_model_lister(&dir, r#"[{"value":"fable","resolvedModel":"claude-fable-5-2","displayName":"Fable 5.2"},{"value":"opus","resolvedModel":"claude-opus-5-5","displayName":"Opus 5.5","overflow":true}]"#);
+    wait_until("the new model read", || models(&f.engine).as_array().is_some_and(|list| list.len() == 2));
+    assert_eq!(models(&f.engine)[1]["name"], "Opus 5.5");
+    assert_eq!(models(&f.engine)[1]["more"], true);
+    assert_eq!(asked(), 2);
+
+    // One that stops answering keeps the last list.
+    std::fs::write(&claude, "#!/bin/sh\nexit 1\n").unwrap();
+    models(&f.engine);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(models(&f.engine).as_array().map(Vec::len), Some(2));
+}
+
 #[test]
 fn codex_launch_uses_reviewer_instructions_and_types_the_private_start_prompt() {
     let f = fixture();
@@ -936,7 +1017,7 @@ fn codex_launch_uses_reviewer_instructions_and_types_the_private_start_prompt() 
     assert!(args.contains("\",\"hook\",\"codex-notify\"]"));
     // F7: Codex gets no MCP config and files no lifecycle report, so the one channel it does
     // have has to carry the brief and the shell path to the bus…
-    assert!(args.contains("$RELAY_BIN q"), "codex is never told how to reach the bus");
+    assert!(args.contains("relay q"), "codex is never told how to reach the bus");
     assert!(args.contains("Live peers"), "codex never receives the peer table");
     // …and Relay still sees it working, because the PTY is the signal (D108).
     let observed = ok(&f.engine, "session.get", json!({"session": name}));
@@ -1049,7 +1130,7 @@ fn a_plugin_that_is_on_reaches_every_agent_of_its_project() {
     let skill = off_tree.join(".claude/skills/unreal-fundamentals");
     wait_until("plugin skills in a running worktree", || skill.join(marker).is_file());
     assert!(std::fs::read_to_string(skill.join("SKILL.md")).unwrap().starts_with("---\nname: unreal-fundamentals"));
-    wait_until("plugin skills in .agents", || off_tree.join(".agents/skills/unreal-editor-automation").join(marker).is_file());
+    wait_until("plugin skills in .agents", || off_tree.join(".agents/skills/unreal-pipeline").join(marker).is_file());
     wait_until("plugin skills in the project root", || f.repo.join(".claude/skills/unreal-cpp").join(marker).is_file());
     ok(&f.engine, "session.close", json!({"session": off_name}));
 

@@ -955,15 +955,16 @@ impl Ledger {
     fn bills(&self, today: Date, days: i64) -> Result<Vec<BillView>> {
         let horizon = today.checked_add(days.days()).expect("date in range");
         let mut st = self.conn.prepare_cached(
-            "SELECT id, name, amount, type, next_date, auto_post FROM recurring
+            "SELECT id, name, amount, type, next_date, auto_post, frequency, interval FROM recurring
              WHERE deleted = 0 AND active = 1 AND next_date <= ?1 ORDER BY next_date, name",
         )?;
         let rows = st.query_map([horizon.to_string()], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, bool>(5)?))
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, bool>(5)?,
+                r.get::<_, String>(6)?, r.get::<_, i64>(7)?))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (id, name, amount, ty, next, auto_post) = row?;
+            let (id, name, amount, ty, next, auto_post, frequency, interval) = row?;
             let Some(next_date) = parse_date(&next) else { continue };
             let days_until = days_between(today, next_date);
             out.push(BillView {
@@ -975,6 +976,7 @@ impl Ledger {
                 days_until,
                 due_line: copy::due_line(days_until),
                 auto_post,
+                every: copy::every(&frequency, interval),
             });
         }
         Ok(out)
@@ -1031,7 +1033,7 @@ impl Ledger {
                     (saved, target, copy::goal_line(saved, target, None, fmt))
                 }
             };
-            out.push(GoalView { id, name, kind, target, saved, line });
+            out.push(GoalView { id, name, kind, target, saved, line, target_date: target_date.clone() });
         }
         Ok(out)
     }

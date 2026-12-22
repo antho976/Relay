@@ -23,7 +23,7 @@ def walk(start, fn):
 
 
 if not asset_exists(path):
-    raise RuntimeError("no asset %s" % path)
+    raise RuntimeError("no asset is at %r - find it with ue_assets find" % path)
 emit({"path": path, "depends_on": walk(path, registry.get_dependencies),
       "referenced_by": walk(path, registry.get_referencers),
       "note": "Level 1 is direct; later levels are indirect. /Script paths are C++ classes."})

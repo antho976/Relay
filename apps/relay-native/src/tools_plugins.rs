@@ -262,6 +262,7 @@ fn overview(plugin: &Value) -> gtk::Box {
     about.append(&market::facts(&[
         ("Identifier", text(plugin, "id").to_string(), true),
         ("Version", text(plugin, "version").to_string(), true),
+        ("Read from", plugin["from"].as_str().unwrap_or("Built into Relay").to_string(), true),
         ("MCP servers", if servers.is_empty() { "None".into() } else { servers.join(", ") }, true),
         ("Documents", if docs.is_empty() { "None".into() } else { docs.join("\n") }, true),
     ]));

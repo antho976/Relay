@@ -21,7 +21,7 @@ startup; the rest of this skill is how to keep them.
 9. **Show what a person would see.** For any user-perceptible change, attach before-and-after evidence (numbers, a frame log, screenshots or a recording) and leave matters of taste — should a skeleton show at once or after 500 ms? — to the human owner.
 10. **Record readings where the project keeps them.** If the project has a performance folder (for example `docs/perf/` with `BASELINE-<date>.md` and `FIXES-<date>.md`), add to it in the same format; reuse the project's harness before writing a new one. Raw runs go beside the reading so the next one can be compared.
 11. **Be bold once guardrails exist.** Do not stop at the target, pad estimates or ticket a finding you could fix: with tests, flags and ratchets in place, open the change. Stop when the returns diminish, and say so.
-12. **Report your work through Relay.** If `session.bootstrap` gives you a task, link your commits to it (`task.link_commit`) and finish with `session.done`. Otherwise do what you were asked, keep `session.intent` current, and finish with `session.done` and a summary that lists every number you measured and anything you could not verify.
+12. **Report your work through Relay**, the way Relay's own instructions to you ask, and end with a summary that lists every number you measured and anything you could not verify.
 
 ## 1. The loop
 

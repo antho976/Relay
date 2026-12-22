@@ -16,21 +16,26 @@ use relay_arbiter::gate::Refusal;
 use relay_arbiter::model::{Granularity, GlobalLimits, Limits, Mode, Product, Side, Venue};
 use relay_arbiter::views::{Connection, DecisionView, Draft, OrderView, ProposalView, Series, StrategyDetail, Summary};
 
+/// Each op an agent may call comes with the Your data plugin: an agent reads the person's own
+/// data only in a project the person switched it on for (`plugins/your-data`). The person, threads
+/// and the phone are not gated.
+pub const PLUGIN: &str = "your-data";
+
 op!(SummaryOp, "arbiter.summary", Empty => Summary,
-    OpMeta::query(Scope::Global, 12, "The Arbiter overview: the exchange connection, paper and live accounts, every strategy and what it is doing, today's use of the limits, what waits for approval, open orders, recent fills and prices"));
+    OpMeta::query(Scope::Global, 12, "The Arbiter overview: the exchange connection, paper and live accounts, every strategy and what it is doing, today's use of the limits, what waits for approval, open orders, recent fills and prices").plugin(PLUGIN));
 
 payload!(#[schemars(rename = "ArbiterIdIn")] IdIn { pub id: i64 });
 op!(StrategyGet, "arbiter.strategy.get", IdIn => StrategyDetail,
-    OpMeta::query(Scope::Global, 12, "One strategy: its rule in sentences, limits, latest backtest, paper and live records, decision log, orders and fills"));
+    OpMeta::query(Scope::Global, 12, "One strategy: its rule in sentences, limits, latest backtest, paper and live records, decision log, orders and fills").plugin(PLUGIN));
 
 payload!(#[schemars(rename = "ArbiterListIn")] ListIn {
     pub strategy_id: Option<i64>,
     pub limit: Option<u32>,
 });
 result!(#[schemars(rename = "ArbiterOrdersOut")] OrdersOut { pub orders: Vec<OrderView> });
-op!(OrderList, "arbiter.order.list", ListIn => OrdersOut, OpMeta::query(Scope::Global, 12, "Orders, newest first, each with what decided it"));
+op!(OrderList, "arbiter.order.list", ListIn => OrdersOut, OpMeta::query(Scope::Global, 12, "Orders, newest first, each with what decided it").plugin(PLUGIN));
 result!(#[schemars(rename = "ArbiterDecisionsOut")] DecisionsOut { pub decisions: Vec<DecisionView> });
-op!(DecisionList, "arbiter.decision.list", ListIn => DecisionsOut, OpMeta::query(Scope::Global, 12, "The decision log, newest first: every buy, sell, skip, refusal, halt and approval, and why"));
+op!(DecisionList, "arbiter.decision.list", ListIn => DecisionsOut, OpMeta::query(Scope::Global, 12, "The decision log, newest first: every buy, sell, skip, refusal, halt and approval, and why").plugin(PLUGIN));
 
 payload!(#[schemars(rename = "ArbiterProductsIn")] ProductsIn {
     /// Only products quoted in this currency, e.g. CAD.
@@ -40,7 +45,7 @@ payload!(#[schemars(rename = "ArbiterProductsIn")] ProductsIn {
 });
 result!(#[schemars(rename = "ArbiterProductsOut")] ProductsOut { pub products: Vec<Product> });
 op!(Products, "arbiter.products", ProductsIn => ProductsOut,
-    OpMeta::query(Scope::Global, 12, "The exchange's spot products with their sizes, increments, price and 24-hour change. Only these exist: never trade or backtest a product not listed here"));
+    OpMeta::query(Scope::Global, 12, "The exchange's spot products with their sizes, increments, price and 24-hour change. Only these exist: never trade or backtest a product not listed here").plugin(PLUGIN));
 
 payload!(#[schemars(rename = "ArbiterSeriesIn")] SeriesIn {
     /// `ETH-CAD`.
@@ -51,7 +56,7 @@ payload!(#[schemars(rename = "ArbiterSeriesIn")] SeriesIn {
     /// Mark this strategy's paper and live trades.
     pub strategy_id: Option<i64>,
 });
-op!(SeriesOp, "arbiter.series", SeriesIn => Series, OpMeta::query(Scope::Global, 12, "A chart's numbers: candles for a product, with a strategy's trades marked"));
+op!(SeriesOp, "arbiter.series", SeriesIn => Series, OpMeta::query(Scope::Global, 12, "A chart's numbers: candles for a product, with a strategy's trades marked").plugin(PLUGIN));
 
 payload!(#[schemars(rename = "ArbiterBacktestIn")] BacktestIn {
     /// Backtest this strategy's rule; or give `draft` to try a rule that is not saved.
@@ -63,7 +68,7 @@ payload!(#[schemars(rename = "ArbiterBacktestIn")] BacktestIn {
     pub tuned_fraction: Option<f64>,
 });
 op!(Backtest, "arbiter.backtest", BacktestIn => Report,
-    OpMeta::query(Scope::Global, 12, "Backtest a strategy or a draft on the exchange's candles: next-bar fills, the account's fees and slippage, a tuned part and a judged part, beside buying and holding. Counts toward the strategy's versions tried"));
+    OpMeta::query(Scope::Global, 12, "Backtest a strategy or a draft on the exchange's candles: next-bar fills, the account's fees and slippage, a tuned part and a judged part, beside buying and holding. Counts toward the strategy's versions tried").plugin(PLUGIN));
 
 result!(#[schemars(rename = "ArbiterProposalsOut")] ProposalsOut { pub proposals: Vec<ProposalView> });
 payload!(#[schemars(rename = "ArbiterProposalListIn")] ProposalListIn {
@@ -71,7 +76,7 @@ payload!(#[schemars(rename = "ArbiterProposalListIn")] ProposalListIn {
     pub pending: Option<bool>,
     pub limit: Option<u32>,
 });
-op!(ProposalList, "arbiter.proposal.list", ProposalListIn => ProposalsOut, OpMeta::query(Scope::Global, 12, "Proposals, pending first: agents' suggestions and orders waiting for approval"));
+op!(ProposalList, "arbiter.proposal.list", ProposalListIn => ProposalsOut, OpMeta::query(Scope::Global, 12, "Proposals, pending first: agents' suggestions and orders waiting for approval").plugin(PLUGIN));
 
 payload!(#[schemars(rename = "ArbiterKeySetIn")] KeySetIn {
     /// `organizations/{org}/apiKeys/{id}`.
@@ -87,7 +92,7 @@ op!(KeySet, "arbiter.key.set", KeySetIn => Connection,
 op!(KeyRemove, "arbiter.key.remove", Empty => Connection,
     OpMeta::mutation(Scope::Global, 12, "Forget the Coinbase key; live strategies stop").actors(Actors::UserOnly).emits(&["arbiter.changed"]));
 op!(Refresh, "arbiter.refresh", Empty => Connection,
-    OpMeta::mutation(Scope::Global, 12, "Read balances, fees and the key's permissions from the exchange now").emits(&["arbiter.changed"]));
+    OpMeta::mutation(Scope::Global, 12, "Read balances, fees and the key's permissions from the exchange now").emits(&["arbiter.changed"]).plugin(PLUGIN));
 
 payload!(#[schemars(rename = "ArbiterStrategySaveIn")] StrategySaveIn {
     /// Absent creates a strategy (stopped, on paper, rules mode).
@@ -128,7 +133,7 @@ payload!(#[schemars(rename = "ArbiterSettingsIn")] SettingsIn {
 result!(#[schemars(rename = "ArbiterSettingsOut")] SettingsOut { pub home: String, pub paper_cash: String, pub global: GlobalLimits });
 op!(SettingsSet, "arbiter.settings.set", SettingsIn => SettingsOut,
     OpMeta::mutation(Scope::Global, 12, "Arbiter's own settings: the home currency and the paper account").actors(Actors::UserOnly).emits(&["arbiter.changed"]));
-op!(SettingsGet, "arbiter.settings.get", Empty => SettingsOut, OpMeta::query(Scope::Global, 12, "Arbiter's settings and its Arbiter-wide limits"));
+op!(SettingsGet, "arbiter.settings.get", Empty => SettingsOut, OpMeta::query(Scope::Global, 12, "Arbiter's settings and its Arbiter-wide limits").plugin(PLUGIN));
 
 payload!(#[schemars(rename = "ArbiterHaltIn")] HaltIn {
     /// One strategy; absent halts everything (the kill switch).
@@ -142,7 +147,7 @@ result!(#[schemars(rename = "ArbiterHaltOut")] HaltOut {
     pub failed: Vec<String>,
 });
 op!(Halt, "arbiter.halt", HaltIn => HaltOut,
-    OpMeta::mutation(Scope::Global, 12, "Halt a strategy, or everything: cancel open orders and place no new ones until the person restarts. Holdings are kept").emits(&["arbiter.changed"]));
+    OpMeta::mutation(Scope::Global, 12, "Halt a strategy, or everything: cancel open orders and place no new ones until the person restarts. Holdings are kept").emits(&["arbiter.changed"]).plugin(PLUGIN));
 payload!(#[schemars(rename = "ArbiterRestartIn")] RestartIn { pub strategy_id: Option<i64> });
 op!(Restart, "arbiter.restart", RestartIn => Empty,
     OpMeta::mutation(Scope::Global, 12, "Lift a halt: one strategy's, or the kill switch").actors(Actors::UserOnly).emits(&["arbiter.changed"]));
@@ -160,7 +165,7 @@ payload!(#[schemars(rename = "ArbiterProposeIn")] ProposeIn {
     pub thread_id: Option<i64>,
 });
 op!(Propose, "arbiter.propose", ProposeIn => ProposalView,
-    OpMeta::mutation(Scope::Global, 12, "Suggest a new strategy or a change to one. It waits on a card until the person approves it; nothing changes before").emits(&["arbiter.changed"]));
+    OpMeta::mutation(Scope::Global, 12, "Suggest a new strategy or a change to one. It waits on a card until the person approves it; nothing changes before").emits(&["arbiter.changed"]).plugin(PLUGIN));
 
 payload!(#[schemars(rename = "ArbiterOrderPlaceIn")] OrderPlaceIn {
     pub strategy_id: i64,
@@ -183,7 +188,7 @@ result!(#[schemars(rename = "ArbiterOrderPlaceOut")] OrderPlaceOut {
     pub refusal: Option<Refusal>,
 });
 op!(OrderPlace, "arbiter.order.place", OrderPlaceIn => OrderPlaceOut,
-    OpMeta::mutation(Scope::Global, 12, "An agent's order for a strategy. It passes the risk gate like a rule's; it is placed only when the strategy lets the AI trade, and otherwise waits for the person").emits(&["arbiter.changed"]));
+    OpMeta::mutation(Scope::Global, 12, "An agent's order for a strategy. It passes the risk gate like a rule's; it is placed only when the strategy lets the AI trade, and otherwise waits for the person").emits(&["arbiter.changed"]).plugin(PLUGIN));
 
 payload!(#[schemars(rename = "ArbiterProposalResolveIn")] ProposalResolveIn {
     pub id: i64,

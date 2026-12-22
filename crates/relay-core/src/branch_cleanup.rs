@@ -257,11 +257,10 @@ fn is_keeper(name: &str) -> bool {
 }
 
 /// Ignored directories a walk for keepers does not enter: caches and environments a tool
-/// rebuilds wholesale, where a stray `*.pem` or `*.db` is a fixture or an index of its own.
+/// rebuilds wholesale ([`crate::leftovers::made_dir`]), where a stray `*.pem` or `*.db` is a
+/// fixture or an index of its own.
 fn rebuilt_dir(name: &str) -> bool {
-    crate::watch::generated_name(name)
-        || matches!(name, "__pycache__" | ".venv" | "venv" | ".pytest_cache" | ".mypy_cache" | ".ruff_cache" | ".tox" | ".nox"
-            | ".cache" | ".parcel-cache" | ".turbo" | ".dart_tool" | ".kotlin" | ".idea" | ".git")
+    crate::leftovers::made_dir(name) || name == ".git"
 }
 
 /// How far the walk inside an ignored directory goes: an unrecognised cache can be huge, and

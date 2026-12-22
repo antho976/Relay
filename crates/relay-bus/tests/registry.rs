@@ -132,8 +132,9 @@ fn bus_wait_matching_must_be_an_object() {
     assert!(validate(&serde_json::json!({"matching": [{"request_id": 7}]})).is_err());
 }
 
-/// pictures v2 §4.1: only the Pictures plugin's own ops carry it, and the Video plugin's (Clips'
-/// too: a VOD's clips are a video of it, docs/CLIPS.md). The key is machine-wide and the
+/// pictures v2 §4.1: only the Pictures plugin's own ops carry it, the Video plugin's (Clips'
+/// too: a VOD's clips are a video of it, docs/CLIPS.md), and Your data's: every money, gym and
+/// Arbiter op an agent may call. The key is machine-wide and the
 /// person's: its ops carry no plugin, admit no agent, and setting it writes no audit row. The
 /// Video plugin brings every `video.*` op but `video.kit.status`, which says whether the machine
 /// could render at all (D167), and the ElevenLabs key's, which are the person's as Pexels' are.
@@ -145,7 +146,9 @@ fn only_the_picture_and_video_ops_come_with_a_plugin() {
         let picture = ["design.picture.search", "design.picture.thumb", "design.picture.add"].contains(&e.name);
         let video = (e.name.starts_with("video.") || e.name.starts_with("clips."))
             && !["video.kit.status", "video.elevenlabs.key_set", "video.elevenlabs.key_remove"].contains(&e.name);
-        let expected = if picture { Some("pictures") } else if video { Some("video") } else { None };
+        // The person's own data, as far as an agent may reach it at all (Your data).
+        let yours = ["money.", "gym.", "arbiter."].iter().any(|of| e.name.starts_with(of)) && e.meta.actors != Actors::UserOnly;
+        let expected = if picture { Some("pictures") } else if video { Some("video") } else if yours { Some("your-data") } else { None };
         assert_eq!(e.meta.plugin, expected, "{}", e.name);
     }
     for op in ["design.picture.key_set", "design.picture.key_remove", "video.elevenlabs.key_set", "video.elevenlabs.key_remove"] {

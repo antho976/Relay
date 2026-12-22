@@ -28,6 +28,10 @@ impl Instance {
             Instance::Test => "test",
         }
     }
+    /// Where this instance's chats keep their temporary files, a folder each.
+    pub fn chat_tmp(self) -> PathBuf {
+        chat_tmp_root().join(self.as_str())
+    }
     /// `test` actors are only accepted by dev/test engines (BUS.md §4.1).
     pub fn accepts_test_actor(self) -> bool {
         !matches!(self, Instance::Stable)
@@ -114,4 +118,13 @@ impl fmt::Display for Instance {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
     }
+}
+
+/// The folder every instance's chats keep their temporary files under: in `/var/tmp`, which is
+/// on disk, where there is one. `/tmp` is memory on most machines, and agents filled it.
+pub fn chat_tmp_root() -> PathBuf {
+    // SAFETY: getuid has no failure mode and touches no memory.
+    let uid = unsafe { libc::getuid() };
+    let base = Some(PathBuf::from("/var/tmp")).filter(|dir| dir.is_dir()).unwrap_or_else(std::env::temp_dir);
+    base.join(format!("relay-{uid}"))
 }

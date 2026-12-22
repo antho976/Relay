@@ -108,7 +108,7 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   PostToolUse, Stop, and Notification report through `session.report` and may update state or
   create notifications/mail. Reporting failure exits zero because a Stop hook must never trap
   the provider. The PreToolUse adapter remains exit-2 fail-closed under D23.
-- **D30 Provider discovery is explicit and cached.** `provider.list` never spawns a subprocess;
+- **D30 Provider discovery is explicit and cached.** `provider.list` never waits on a subprocess (D182);
   it combines configured/PATH executables with the last `provider.refresh` result. Refresh runs
   bounded `--version` and auth-status commands, records the exact spawn profile, and notifies only
   on a change from a previously observed version. There is no background version watcher because
@@ -975,10 +975,10 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   `unreal-mcp` live tools independently ask the editor for its open `.uproject` and refuse on a
   mismatch, and serialize editor-changing tools through a lease file in the project's `Saved/`
   (session name as holder, 15 idle minutes to expire), since agents sharing one checkout also
-  share one editor. Animation checks are measurement first: `ue_anim_inspect` poses skeletons
+  share one editor. Animation checks are measurement first: `ue_anim` poses skeletons
   from animation data in editor Python and reports sides, grips, clearances and contacts in a
   frame derived from the skeleton's own left/right bone pairs, so it holds for any skeleton,
-  item or mesh orientation; `ue_anim_preview` adds images, confirming each pose was applied
+  item or mesh orientation; its `images` add pictures, confirming each pose was applied
   before capture because the editor applies poses on its tick.
 - **D161 The Blender plugin runs Blender headless, one process per call.** Game art tools usually
   bridge to a running Blender through an add-on and a socket; that needs a window, an installed
@@ -1100,3 +1100,273 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   agents' edits never pass through Relay, each check, still and render records the folder's code
   as a version when it changed (content-addressed blobs), which is what restore and undo work
   from.
+- **D168 Claude sessions talk through Claude; Relay mail is for what that cannot reach.** D101
+  steered every agent to `mailbox.send`, because it reaches every provider. But mail does not wake
+  anyone: a session sleeping at its prompt read it only when a person next typed there, so people
+  told their agents to stop using it, and three days of a several-session project ran on Claude
+  Code's own SendMessage, which starts a turn. Rather than rebuild that in the mailbox, the role
+  instructions and `session.bootstrap.comms` now differ by provider (`providers::comms_hint`): a
+  Claude session messages a live Claude peer with SendMessage, by its Relay name, and mails only a
+  Codex peer, one that is not running, or one SendMessage cannot find. The mailbox stays for those,
+  for Relay's own notices (assignments, guardrail answers) and for the assistant. A turn that
+  merely ended is no longer mailed to every peer, only the person is notified; a `session.done`
+  still is. The cost: what Claude peers say to each other is in their transcripts, not in
+  `mailbox.list`.
+- **D169 A session's memory is its systemd scope's, not its agent process's.** The Resources panel
+  showed the agent CLI's resident memory, some 400 MB, while the engine it had started and 10 GB of
+  frames it had written to a tmpfs `/tmp` took the machine down with nobody warned. Agents already
+  live in scopes of their own (gaming mode), and the kernel keeps each scope's sums, so a reading is
+  `memory.stat`, `memory.swap.current` and `cpu.stat` (`machine.rs`). The disk cache is left out,
+  since it is given back on demand. Files in a tmpfs are charged to the scope that wrote them and
+  outlive the writer; once swapped the kernel no longer says which part they are, so they are taken
+  as what the scope has swapped beyond its processes' `VmSwap`. Graphics memory is `nvidia-smi`,
+  asked off every lock and only while someone looks. While agents run, one read of `/proc/meminfo`
+  every ten seconds decides whether memory is short (under 8%, or under 20% with swap nearly full):
+  then the person is notified and the session using most is mailed, once until there is room again.
+- **D170 Large programs take turns, and the person's game goes first.** Several agents each starting
+  a game engine is what ran the machine out of memory, and they had taken to asking each other by
+  message. `machine.claim` is the device lease's idea for memory and graphics memory (`turns.rs`): say
+  what a program takes at its largest, wait, start. It counts what a running turn will still take
+  (asked less used) and not only what is free now, because an engine needs minutes to reach its size.
+  A large ask does not block smaller ones until it has waited ten minutes, and then only for fifteen, so nothing stops the line. It is cooperative: nothing
+  stops a program that did not ask, since guessing sizes from command lines would refuse ordinary
+  work. `relay turn -- command` is the way agents are told to use it, because a turn tied to a process
+  cannot be forgotten. Gaming mode is the same switch as "I'm playing": it now holds the line, asks
+  running sessions to finish, and can end at a time. Running programs are asked and never killed; that
+  stays the person's choice. Priority mail also reaches a working Claude session now, through what its
+  hooks may add to a tool's result, once per message: before, it was seen only at its next Relay call.
+- **D171 An agent asks in one list, and the answer wakes it.** Two sessions once waited hours for a
+  yes nobody knew about, because a question in a terminal is seen only by whoever looks at that
+  terminal. A yes, a choice and a clip to look at are the same thing (an agent waiting on the person),
+  so they are one domain, `ask.*`, one table and one list in the bell, beside guardrail requests and
+  terminal dialogs. "Yes to all" covers yes-or-no questions and exception requests, asks twice, and
+  leaves out held actions, whose exact payload must be read first. A model reads pictures and not
+  video, so each note carries its frame with the drawing on it and the moments around it; ffmpeg gives
+  the first frame at or after a time, so it is asked a quarter of a frame early and returns the one the
+  person saw. The player is GStreamer directly (`review/player.rs`): GtkMediaStream has no half speed
+  and tells its time to a tenth of a second, three frames off. An idle session is woken by typing at
+  its prompt, pasted with the Enter on its own; that now also carries the answer to a guardrail request.
+- **D172 Shared branches take one session at a time.** Sessions racing to one `dev` each rebased,
+  waited minutes for the check, found the branch moved and began again, or pushed what had been checked
+  against an older one. `relay submit <branch>` is a turn on the machine (D170) with a kind per
+  repository and branch, so the line, its place and its end with the process come free. It runs in the
+  agent's terminal and not in the engine: the check's output belongs to who must fix it, the hooks of its
+  checkout apply, and nothing long holds the bus. The push is checked once, by the pre-push hook where
+  there is one; what is checked is what lands, so uncommitted and untracked files stop it. A conflict
+  undoes the rebase and names the files: solving it is work, not queueing. To the guardrails it is the
+  `git push origin <branch>` it makes. Afterwards every session hears what landed, and those whose files
+  moved hear it with priority. An Unreal project's check is its own `Tools/build.sh` and `Tools/check.sh`.
+  Over a line that drops, what talks to origin (the fetch, the upload of large files, the push, the look
+  afterwards) has a time limit and is tried again after 1, 2, 4 and 8 seconds when git's own words say the
+  network stopped it; a refusal
+  (the branch moved, a hook, a protected branch, who you are) is said once, in words, and a check that
+  failed in the pre-push hook is never run again for it. In a repository with Git LFS the large files go
+  up first (`git lfs push`): Relay's hooks folder replaces Git's, so git-lfs's own pre-push hook may never
+  run, and GitHub refuses commits whose large files it lacks (GH008); without git-lfs it refuses before
+  pushing. It says pushed only once `git ls-remote` shows origin's branch holding the commit.
+- **D173 What a session made is its own to replace and remove.** `destructive_write` stopped an agent
+  replacing a video it had rendered a minute before, and the recursive removal was refused for a folder
+  it had just made, so each asked the person for something nobody needed to judge. A file or folder is
+  the session's own when it is in a checkout Relay made for that session alone (under
+  `.relay/worktrees/`, no partner and nobody else in it: never the person's own checkout), git ignores
+  all of it and tracks none of it, no part of its path starts with a dot (Relay's hooks and brief, the
+  providers' settings, `.env`, `.dev/`), and it and everything in it were born after the session
+  began. Birth time and not change time, so a checkout reused from an earlier session keeps what it
+  held, and a file moved into a new folder keeps its old birth. For `rm` the line must be that one
+  command, every word made of letters, digits and `._/+,@%:-` (zsh expands `=word`, `<->` and more
+  besides globs and variables), no links, and a relative path is read from the shell's directory the
+  hook now sends (Codex's `workdir` when it gives one), or refused without it. It is carried on the session's
+  grants, so it is asked only when a rule would otherwise refuse, and costs the common write nothing.
+  Claude's scratch folder is not included: its name no longer says whose it is, and everything else in
+  `/tmp` belongs to someone.
+- **D174 A job that was ended is told, with how to start it again.** When memory ran out, the system
+  ended sessions and their running jobs, and each had to find out for itself what was lost and why.
+  A turn on the machine (D170) is already a long job tied to its process, so it is the record: `relay
+  turn` now sends its command and directory, and says how the command ended. Relay works out why from
+  what the kernel counts (programs ended for memory in the session's scope and on the machine since the
+  turn began, how long everything stalled for memory) and from the last look at the graphics card,
+  because a signal alone does not say: systemd-oomd ends a scope with the same SIGKILL a person sends.
+  The session hears it with the exact command to run again, which waits for room by itself; restarting
+  it for the session would start an editor nobody watches, on a machine still short of memory. A session
+  whose agent was ended keeps its jobs' turns while their processes live, and those that went with it
+  are told: before, its exit dropped every turn and the very case this is for went unseen.
+- **D175 Big files are shared through one folder that says whose they are.** A built map or a render too
+  large for git was passed between checkouts by path, in a message, and nobody could tell which commit
+  it came from or whether its owner had finished with it. `.relay/shared/` in the main checkout is on disk
+  (not in `/tmp`, which is memory on many machines), is ignored by git already and outlives a session's
+  checkout. It is a copy and not a link, so a file changed later in its own checkout does not change under
+  those reading it. The record is made where the file goes in, so the folder is no write root, and a name
+  stays its maker's: another session shares under another name. The listing reads the folder and not the
+  table, so a file a person dropped in is there too, marked as nobody's.
+- **D176 Plugin texts can be read live from a folder.** A plugin is compiled into the engine (D159), so one
+  changed word in a skill cost a build and a restart of every session, and sessions kept the old text
+  without knowing. `plugins.dir` (the person's setting, empty by default) names a folder such as a
+  checkout's `plugins/`: the engine follows it, and an edit is in every checkout's skill folders within a
+  second. Built in stays the default, so an installed Relay needs nothing beside its binary. Only texts come
+  from the folder: skills with their scripts, docs, the standing rules and the version. What the engine runs
+  or is told by a manifest (MCP servers, where agents work, the video kit's runtime) stays the built-in one,
+  because a folder agents can write to must not name what Relay starts. A plugin there that does not read
+  is the built-in one, with a warning. The brief's heading names the version and the folder, so two sessions
+  can see that they read different texts. Texts in use are never freed: callers hold them for as long as
+  they like, and unchanged files are shared between readings.
+- **D177 An engine started by a tool takes a turn on the machine, and the turn follows the program.** The
+  Unreal tools started editors and games beside the turns (D170), so two of them filled the graphics card
+  while `relay turn` users waited politely. `ue_film`, `ue_editor launch` and headless `ue_run_tests` now
+  ask for one themselves. The turn is taken by the tool's server before anything starts and handed to the
+  program once it runs (`machine.claim` with `turn_id` and `pid`), because an editor outlives the call and
+  even the session. A session that already holds an `unreal` turn uses it. Without an engine that knows
+  the hand-over the tool goes on and says so: a missing queue is no reason not to work. Nobody watches such
+  a program, so its end is told as a lost job (D174) only when memory ran out: people close editors.
+- **D178 A claim of a session that is not running is told and stops nobody.** Sessions that stopped hours ago
+  kept others from their files. `session.claim` now says each holder's state, and only a holder that runs, idles or
+  waits stops an `exclusive` claim. The claim itself stays: the session gets its files back when it resumes.
+- **D179 The film of a game is recorded from inside it, by Python.** `ue_film` needs no code in the project:
+  the recorder is run by the engine's own Python in `-game`, off-screen at a fixed step, so the picture, the
+  sound and every joint are of the same frames of the same run. Epic's `RecordViewport` has no sound and
+  knows no joints; a Sequencer render does not show a scene that lives in code. Judging happens in the same
+  place, because only the running game has the blends, the IK and the things on the table.
+- **D180 The Unreal bridge is fifteen tools, and an old name still answers.** It had grown to 26, and
+  agents in the owner's game had called it 18 times in all (`docs/perf/V5-BASELINE-2026-12-15.md`): a list
+  that long is read by every session and hides the few that matter. Tools that are steps of one job became one
+  tool with an `action` (`ue_editor`, `ue_assets`) or one more argument (`ue_log` `crash`, `ue_python`
+  `console`, `ue_anim` `images`). Inside, each step keeps a name of its own, so the editor's lock, the guardrail
+  and "works without an editor" are decided for a step and not for the whole tool. The old names are not
+  listed and still work, for sessions that run and for notes that name them. What a session pays before it
+  asks anything went from 27,640 to 22,479 bytes of schemas and from 6,523 to 4,317 bytes of skill
+  descriptions; the lists of sources left the skill folders for `docs/sources.md`. Whether agents reach for
+  the tools more often has not been measured.
+- **D181 A removed checkout is moved away, then deleted behind.** Closing a session waited for every file of
+  its checkout to be deleted, and with a build in it there are tens of thousands. A checkout in one of Relay's own
+  areas is now renamed into `<repo>/.relay/trash/` on the same disk, which is one step, its size counted for the
+  reply, and its files deleted on a thread of the lowest priority. The checks before a removal (changes not
+  committed, ignored files worth keeping, a detached HEAD to rescue, a lock) are the same and come first. An
+  engine that ends too soon leaves files there; the next start deletes them. `.relay/trash` that is a link is not
+  followed, and a checkout that cannot be renamed, or is not in Relay's areas, is removed by `git worktree remove` as before.
+- **D182 Claude Code's models are its own list, read once for each binary.** The window named a chat's
+  model "Fable" until its agent started, and a model Claude Code added was nowhere to pick. Claude Code
+  answers a stream's `initialize` with its models (alias, name, full id, efforts) before any conversation,
+  so it spends nothing. `provider.list` still waits on no subprocess (D30): it answers with what is known
+  and, the first time and whenever the binary it names is another file (its path, size or time: an
+  update), starts one bounded read in the background, in an empty folder, with no message sent. A chat
+  starting looks at the same `stat`. Nothing reads on a clock. A new list is said with `provider.changed`;
+  a read that fails keeps the last list and is tried again no sooner than ten minutes later. Kept in
+  memory only: the first ask after a start reads it again in about a second.
+- **D183 An Unreal worktree shares the assets and the build of the others.** Chats were sent to the main
+  checkout because a worktree cost a copy of every LFS file and a build from nothing. Git now checks out LFS
+  pointers and each becomes its object from the repository's store by sharing extents, with the index given
+  the finished file's size and times, so no status reads an asset again. The build cannot simply be copied:
+  UnrealBuildTool compares command lines, which hold the project's path, and a copied makefile would make it
+  build the other checkout. So `ue_build` runs it in a mount namespace where the worktree stands at the main
+  checkout's path; what is built there is kept in `.relay/unreal-build/`, apart from `Intermediate/Build`, so a
+  script that knows nothing of this builds as it always did. The first `ue_build`, or start of the editor,
+  copies the build of the checkout with the most source files in common. The check before a push runs in the
+  same place, and `relay unreal-view -- <command>` puts a project's own script there. Without shared extents or
+  user namespaces everything works as before, only slower. Measured in `docs/perf/UNREAL-2026-12-21.md` with a
+  stand-in for the build tool. A first run on Unreal 5.9 found two habits of the real one. It moves its last
+  log aside in `~/.config/Epic/UnrealBuildTool` before it waits for its turn, and the second of two builds
+  started together died there: in the view that folder is the worktree's own (`.relay/unreal-tool/`), and
+  `ue_build` at a checkout's own path starts again. And a file saved within a second of its object counts as
+  unchanged, while the build says it succeeded: such a file is given a time the build tool sees. A main
+  checkout that holds nothing (no commit on its branch) is no donor, and its worktrees share a build all the
+  same, from the second one on; one a script has built already goes on at its own path.
+- **D184 An Unreal change is built once, beside the editor that runs it.** Linux has no Live Coding, so new C++
+  means a new editor, and the loop ran the build tool twice: to compile while the editor was open, then to link
+  when it was gone. It now links too while the editor runs (`-NoHotReloadFromIDE`, and every library made a file
+  of its own first, so nothing writes into code that is mapped), and the editor is away only for its own restart.
+  If a numbered hot-reload module appears all the same, the build is made again without the editor, as before.
+  `files` runs the engine's compiler with the response file the build tool left beside the object, and writes
+  that same object, so the next build finds it done; whatever that could get wrong (a build rule, a header with
+  reflected types, a file never compiled alone, the precompiled header) goes to the build tool, as a whole
+  build beside the editor. It was asked for the one file at first (`-SingleFile`), which leaves the precompiled
+  header out: on Unreal 5.9 a file of the game that builds failed there, and from then on every time, since that
+  run left newer arguments behind. A mistake led there too, because the compiler colors its errors and Relay
+  did not read them as such. The six tools an Unreal chat starts with come whole with it, in place of a
+  look-up first. Measured in `docs/perf/UNREAL-2026-12-21.md`.
+- **D185 An asset's own record of its source decides whether it is current, and which way it is not.** Sources of an
+  Unreal game are too big for git and stay in the checkout that made them, so the game showed old assets, and an import from
+  an old folder put old versions back, both without a word. Every imported asset keeps its source's name, time and
+  MD5 in its header, so files alone answer it in 15 ms: a source that is newer is named with every film, playtest and
+  launch, one that is older with `ue_project_info`, as something not to import. A script that imports is not
+  refused: it waits for files still being written, and its answer says what went back or was read half. Scripts that go
+  around Relay can ask `relay unreal-sources <folder>` first. An asset that records neither time nor MD5, as a font face
+  does, is counted and never called old.
+- **D186 A drawn screen becomes Unreal's own widgets, by rule and not by an agent.** An agent that rebuilt a drawing in
+  UMG read it, wrote some hundred calls and compared pictures by eye. `ue_model` now translates a frame itself: auto layout to
+  Unreal's boxes, pins to anchors, frames called a button or a bar to a Button and a Progress Bar, and a picture only for what
+  Unreal has no words for. The calls are Epic's own toolset's, those an agent would make. A layer's id is its widget's name, so C++ binds to it and
+  the next version finds it: what the design says is set again, and whatever else is in the Blueprint stays. `ue_model` compares
+  Unreal's picture with the drawing itself and shows it only when they are apart. A screen is no tool of its own: a list of sixteen is long
+  enough (D180).
+- **D187 A film of the game says itself what is wrong in it, in the order of what a viewer sees.** An agent cannot watch a
+  film, and `ue_film` gave it tables to read: every person in every shot, every joint in a glass by itself. The recorder in the game now only
+  writes facts (joints, what a line through each finger meets, what lies under hands and feet, what a hand holds), and
+  `unreal_motion.rs` judges them once the game is gone, so the machine's turn ends sooner and a film can be judged again
+  without filming. Each fault is one line: second, frame, body part, cm, the way out; its size in pixels orders them, and what the camera never
+  shows is only counted. The words are relay-art's (`held`, `floats`, `ground`, `slide`, `jump`, `clip`, `lifeless`) with two of its own
+  (`fingertips`, `locked`). The level's triangles are real; the body is its joints with a grown person's thickness, since the
+  running game gives Python no skin. A hand with nothing within 11 cm is one look and not thirty, and a hand that rests is
+  looked at again only when it moves. People go by what the level calls them (`Mara`, not `Person_2`), and the game's
+  random numbers start from the same seed in every film, so that two of them can be compared. relay-art's `balance` and `weight` stay out: people in a scene lean on things.
+- **D188 Two versions of a movement are compared in numbers first, and by picture only where they differ.** An agent compared by two full pictures of a
+  second it guessed. `ue_anim` with two `films` holds every joint against its twin, shot by shot, says which faults went and came, and cuts
+  one face or hand out of both films at the seconds they differ most. The face rules of `face_check.py` run over every film, for the spoken lines
+  found by the mouth. `clips` is the same for all animations of the game at once: their poses are kept as numbers in `Saved/Relay/Clips`, keyed by
+  the files they are made from, so a second look poses nothing. No picture test: a change in light is not a change in movement. All three are
+  arguments of `ue_anim`, not tools (D180).
+- **D189 A scene is one text file, and it is seen before it is acted.** A changed line had to be changed in four places (voices, moods, the C++ table of
+  order and cuts, the stressed words), and a dinner was acted with spoons for days before the person said that nobody needs to eat. `relay story` reads
+  a `.story` file, which a person can read too, and makes the rest from it: seconds, a JSON with everything, a Data Table. `cut` draws grey
+  figures at the level's own places through cameras that keep to one side of the talk, each stretch once, as shapes in a subtitle file, so it takes ffmpeg and
+  seconds and no engine, graphics card or service. Voices are the takes, else `espeak-ng`, else a murmur with the rhythm of the words; none is
+  bought. Which words a take says is kept beside the script, so a line changed after its recording is told. A command and not a tool: it costs no chat
+  a schema, and a game's own build can run it.
+- **D196 A turn lasts as long as the editor, and a stuck build says so.** A script that starts an editor in the
+  background and ends gave its turn back at once, and a second editor started beside the first. A flag for it
+  would be one more thing agents forget and one more line every chat reads, so `relay turn` does it unasked: it
+  makes itself the parent of whatever its command detaches, and hands the turn to what is left. Which daemons
+  are meant to stay is a list, and a wrong guess costs five minutes, not a turn held for ever.
+  Lateness is measured against the same command in the same project, not a limit someone sets: a cold Unreal
+  build and a unit test have no time in common. It needs three runs to know, and until then says nothing.
+  Gaming mode gives memory back by pushing out what nobody has touched, not by ending programs. Closing an
+  editor an agent opened can lose unsaved work, so that stays the person's choice: the agent is asked to save
+  and close it. The ceiling is set only once the memory is out: setting it first would have the person's own
+  service manager do the pushing, as their game starts.
+- **D197 Undo points are what the files were, and going back takes out one session's part.** A snapshot put
+  back whole is what loses work: the person's edit since, another session's, a commit taken in from the
+  shared branch. So a point holds both ends of a turn, and going back is a merge of its reverse, which stops
+  at a file where the two meet. Not git stashes or hidden commits: they write into the repository's objects,
+  run its filters over every large asset, and an agent's `git gc` or `reset` can reach them. A copy that
+  shares its blocks costs no time and no room, and git is asked only what differs. The looking happens beside
+  the turn, while the model reads; the first tool waits for it, since a point taken after the first write is
+  wrong. Commits stay: an agent that committed and was undone has the undoing as a change to commit, never a
+  branch that moved under a pull request. It costs an agent one line in what it is told of Relay.
+- **D198 An agent hears that its files moved on the shared branch while it works, and only then.** It used to
+  find out at the rebase, after building on the old version. `relay submit` mailed every open session about
+  every push, and most of those mails said that none of their files had changed: each was read, acknowledged
+  and of no use. Now the engine compares: what the base changed since the checkout left it, against what the
+  session changed, committed, claimed or is about to write. Only a file in both is said, once a version, in
+  one line with the answer to a hook, which costs no call to read and no mail to acknowledge. Where the two
+  changed the same places it says so, and for a file that is not text that one version must go, since that is
+  what decides whether to stop now or rebase later. Sessions that no hook answers (Codex, a push to another
+  branch than the base) still get the mail. Nothing asks GitHub more often for it: the shared branch is one
+  more name in the query the pull requests already make every three minutes.
+- **D190 What a chat came to outlives the chat.** Closing a chat deletes its events and Claude deletes
+  its logs, so the next agent solved the same thing again. Each turn's question, report, files, commits and
+  failures are kept in `past.db`, worked out from the chat's own events so that no model is paid for it, and
+  searched by their words (`docs/engine/PAST.md`). An agent finds its own project's only: chats stay closed
+  to other agents (`chat.get` is the person's alone), and what is opened is what a turn came to, not what was
+  said in it line by line. It is a reading of `data` and not a ninth tool, since every chat pays for a tool's
+  description on every request.
+- **D191 A chat is handed the person's earlier answers when they fit, not a list of them.** What they
+  chose or turned down reached the one agent that asked and was deleted after 30 days, so the next asked again
+  or got it wrong. The answers are kept, and one goes with the person's message when the two share near two
+  rare words: 15 of 16 in the test set, one wrong in 26 messages, nothing sent otherwise. A list read into
+  every chat would cost every request of every chat. What agents learn stays in Claude Code's own memory: a second place to
+  write it would be two truths.
+- **D192 A big job is split by its own chat, and run by the engine.** An agent that has read the code
+  names the parts and their files; the engine refuses parts that share one, asks the person once,
+  starts a chat a part, joins their branches and tells the asking chat once (`docs/engine/SPLIT.md`). No agent
+  waits on, watches or merges another: that is where a job over several chats spent its turns. It is the
+  `plan` tool and not a ninth, and how to split is told when asked, since every chat pays for a tool's
+  words on every request. What changed together in the past is not consulted: on this repository it was
+  wrong more often than right.

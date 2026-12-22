@@ -155,6 +155,8 @@ pub fn field(caption: &str, widget: &impl IsA<gtk::Widget>, parent: &gtk::Box) {
     parent.append(widget);
 }
 
+#[path = "waiting.rs"]
+mod waiting;
 #[path = "notification_center.rs"]
 mod notification_center;
 #[path = "session_context.rs"]
@@ -488,6 +490,7 @@ pub fn run(rt: Handle) -> glib::ExitCode {
             include_str!("css/settings.css"),
             include_str!("css/launch.css"),
             include_str!("css/gaming.css"),
+            include_str!("css/review.css"),
             include_str!("css/design.css"),
             include_str!("css/assistant.css"),
         ));
@@ -619,6 +622,7 @@ fn top_bar(window: &gtk::ApplicationWindow) -> TopBar {
     let assistant_key = icon_button("assistant", "Assistant");
     assistant_key.set_widget_name("assistant-key");
     let notifications_key = icon_button("alarm-symbolic", "Notifications");
+    notifications_key.set_widget_name("notifications-key");
     let bell = gtk::Overlay::new();
     bell.set_child(Some(&crate::icons::image("bell", 18)));
     let notification_count = label("", "notification-count");
@@ -1899,6 +1903,7 @@ impl Ui {
         }
         crate::mirror::close_all();
         crate::design::close_windows();
+        crate::review::close_all();
         self.generation.set(self.generation.get() + 1);
         self.set_connected(false);
         self.client.borrow_mut().take();
@@ -2045,7 +2050,7 @@ impl Ui {
                         return;
                     }
                     *ui.client.borrow_mut() = Some(client);
-                    if let Err(e)=ui.call("bus.subscribe",json!({"events":["project.changed","project.deleted","workspace.changed","workspace.deleted","session.changed","task.changed","task.deleted","mailbox.new","mailbox.changed","guardrail.held","guardrail.resolved","guardrail.grant_used","overlap.changed","notes.changed","notes.deleted","file.changed","git.changed","worktree.changed","module.changed","module.deleted","skill.changed","skill.deleted","plugin.changed","settings.changed","provider.update.changed","notify.new","notify.changed","device.changed","device.lease.acquired","device.lease.released","run.changed","run.crash","device.signing.changed","avd.changed","layout.changed","ui.changed","ui.toast","usage.changed","integration.changed","integration.result","money.changed","arbiter.changed","gym.changed","aide.changed","clips.changed","thread.changed","thread.message","thread.delta","thread.local","thread.proposal","thread.ask","gaming.changed","design.changed","design.deleted","video.changed","video.render.changed","video.render.finished","video.kit.changed","video.kit.progress"]})).await {
+                    if let Err(e)=ui.call("bus.subscribe",json!({"events":["project.changed","project.deleted","workspace.changed","workspace.deleted","session.changed","task.changed","task.deleted","mailbox.new","mailbox.changed","guardrail.held","guardrail.resolved","guardrail.grant_used","overlap.changed","notes.changed","notes.deleted","file.changed","git.changed","worktree.changed","module.changed","module.deleted","skill.changed","skill.deleted","plugin.changed","settings.changed","provider.update.changed","notify.new","notify.changed","device.changed","device.lease.acquired","device.lease.released","run.changed","run.crash","device.signing.changed","avd.changed","layout.changed","ui.changed","ui.toast","usage.changed","integration.changed","integration.result","money.changed","arbiter.changed","gym.changed","aide.changed","clips.changed","thread.changed","thread.message","thread.delta","thread.local","thread.proposal","thread.ask","gaming.changed","machine.turns.changed","design.changed","design.deleted","video.changed","video.render.changed","video.render.finished","video.kit.changed","video.kit.progress","ask.changed"]})).await {
                         if generation == ui.generation.get() {
                             ui.show_error(&e.to_string());
                         }
@@ -2122,6 +2127,10 @@ impl Ui {
                                     }
                                     "device.changed" | "run.changed" => ui.refresh_devices(),
                                     // The status bar's key is all that shows it.
+                                    "machine.turns.changed" => {
+                                        gaming_key::render_turns(&e.payload);
+                                        continue;
+                                    }
                                     "gaming.changed" => {
                                         gaming_key::render(&e.payload);
                                         continue;
@@ -2137,6 +2146,13 @@ impl Ui {
                                 }
                                 if e.ev.starts_with("guardrail.") {
                                     crate::pages::guardrail_event(&ui, &e.ev, &e.payload);
+                                }
+                                // Another project's question waits for the person all the same.
+                                if e.ev == "ask.changed" {
+                                    ui.refresh_notification_count();
+                                    notification_center::changed();
+                                    crate::review::changed(&ui, &e.payload);
+                                    continue;
                                 }
                                 if e.ev == "money.changed" {
                                     crate::money::changed(&ui);

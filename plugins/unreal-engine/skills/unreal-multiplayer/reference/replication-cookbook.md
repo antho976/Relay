@@ -1,8 +1,7 @@
 # Replication cookbook
 
-Copy-ready patterns. Replace `MYGAME_API` and class names. Every replicated class needs
-`#include "Net/UnrealNetwork.h"` in its .cpp. After changes: `ue_build`, then PIE with
-Net Mode = Play As Client, 2+ players, network emulation on.
+The C++ compiles in 5.9; it was not run. Each replicated class needs `#include "Net/UnrealNetwork.h"` in its .cpp. Test
+each pattern as in SKILL.md: two clients, bad line.
 
 ## 1. Replicated health with OnRep (and listen-server host reaction)
 
@@ -77,59 +76,23 @@ void AMyCharacter::ServerFire_Implementation(FVector_NetQuantize Origin, FVector
 }
 ```
 
-## 3. Cosmetic event to everyone: Unreliable Multicast
+## 3. Looks for everyone, data for one
 
 ```cpp
-UFUNCTION(NetMulticast, Unreliable)
-void MulticastPlayImpact(FVector_NetQuantize Location, FVector_NetQuantizeNormal Normal);
-```
-```cpp
+UFUNCTION(NetMulticast, Unreliable) void MulticastPlayImpact(FVector_NetQuantize Location, FVector_NetQuantizeNormal Normal);
+UFUNCTION(Client, Reliable)         void ClientNotifyKill(const FString& VictimName);      // call on the killer's controller
+
 void AMyCharacter::MulticastPlayImpact_Implementation(FVector_NetQuantize Location, FVector_NetQuantizeNormal Normal)
 {
-    if (IsNetMode(NM_DedicatedServer)) { return; } // no cosmetics on a dedicated server
-    // Spawn Niagara / play sound (see unreal-materials-vfx, unreal-audio)
+    if (IsNetMode(NM_DedicatedServer)) { return; }
+    // Niagara and sound: unreal-materials-vfx, unreal-audio
 }
-```
-Late joiners never see it - fine for impacts, wrong for "door is open" (use a property).
-
-## 4. Owner-only data and a client-only notification
-
-```cpp
-UPROPERTY(ReplicatedUsing = OnRep_Ammo) int32 Ammo = 30;
-UFUNCTION(Client, Reliable) void ClientNotifyKill(const FString& VictimName);
-```
-```cpp
 DOREPLIFETIME_CONDITION(AMyCharacter, Ammo, COND_OwnerOnly);
 ```
-Call `ClientNotifyKill` on the server on the killer's PlayerController (or pawn); it runs on
-that player's machine only.
+A component replicates with `SetIsReplicatedByDefault(true)` in its constructor, its own `GetLifetimeReplicatedProps`, and an
+owner that replicates. Its Server RPCs work when the client owns the actor.
 
-## 5. Replicated component
-
-```cpp
-UCLASS(ClassGroup=(Custom), meta=(BlueprintSpawnableComponent))
-class MYGAME_API UInventoryComponent : public UActorComponent
-{
-    GENERATED_BODY()
-public:
-    UInventoryComponent() { SetIsReplicatedByDefault(true); }
-    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
-
-    UPROPERTY(Replicated) int32 Gold = 0;
-
-    UFUNCTION(Server, Reliable) void ServerBuy(FName ItemId); // works because the owning actor is owned by the client
-};
-```
-```cpp
-void UInventoryComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
-{
-    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
-    DOREPLIFETIME_CONDITION(UInventoryComponent, Gold, COND_OwnerOnly);
-}
-```
-The owning actor must replicate too.
-
-## 6. Arrays with per-item callbacks: FFastArraySerializer
+## 4. Arrays with per-item callbacks: FFastArraySerializer
 
 Build.cs: add `"NetCore"`. Use for inventories, buff lists, anything where clients need to
 know which element was added/changed/removed.
@@ -179,14 +142,14 @@ Inventory.MarkArrayDirty();          // after remove
 ```
 Register with `DOREPLIFETIME(AMyActor, Inventory);` (`UPROPERTY(Replicated) FInventoryList Inventory;`).
 Callbacks run on clients only. Element order on clients is not guaranteed to match the server.
-Under Iris, fast arrays are supported but custom `NetDeltaSerialize` code beyond this
-standard form may need an Iris serializer.
+With Iris this form works when the module calls `SetupIrisSupport(Target)`; a `NetDeltaSerialize` with more in it needs its own serializer.
 
-## 7. Push Model
+## 5. Push Model
 
 ```cpp
 // Build.cs: PublicDependencyModuleNames.Add("NetCore");
 #include "Net/Core/PushModel/PushModel.h"
+#include "Net/UnrealNetwork.h"
 
 void AMyActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
@@ -209,9 +172,10 @@ void AMyActor::SetScore(int32 NewScore)
 ```
 Make push-based properties `private`/`protected` with setters so no write forgets the dirty
 mark. A missed mark means the change never replicates (when push model is active).
-If push model is disabled in the build, these properties fall back to normal comparison.
+Where it isn't compiled in or is switched off (the default in 5.9), these properties are compared as usual. So a missed mark
+shows up only when somebody turns it on: test with `Net.IsPushModelEnabled 1` in the editor.
 
-## 8. Dormancy for rarely-changing actors (doors, chests)
+## 6. Dormancy for rarely-changing actors (doors, chests)
 
 ```cpp
 AChest::AChest()
@@ -230,7 +194,7 @@ void AChest::Open() // server
 For actors that change in bursts: `SetNetDormancy(DORM_Awake)` while active, then
 `SetNetDormancy(DORM_DormantAll)` when idle.
 
-## 9. Replicated UObject subobjects (5.1+ registered list)
+## 7. Replicated UObjects inside an actor
 
 ```cpp
 UCLASS()
@@ -254,27 +218,7 @@ Items.Add(Item);                       // UPROPERTY(Replicated) TArray<TObjectPt
 For subobjects owned by a component, call `AddReplicatedSubObject` on that component
 (components have the same API).
 
-## 10. Spawning a replicated projectile
-
-```cpp
-void AMyCharacter::ServerSpawnProjectile_Implementation(FVector_NetQuantize Loc, FRotator Rot)
-{
-    FActorSpawnParameters P;
-    P.Owner = this;                 // lets the projectile use owner relevancy / owner-only data
-    P.Instigator = this;
-    P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-    GetWorld()->SpawnActor<AMyProjectile>(ProjectileClass, Loc, Rot, P);
-}
-
-AMyProjectile::AMyProjectile()
-{
-    bReplicates = true;
-    SetReplicateMovement(true);
-    // UProjectileMovementComponent simulates on clients too, giving smooth motion
-}
-```
-
-## 11. Networked sprint in CharacterMovementComponent (custom compressed flag)
+## 8. Networked sprint in CharacterMovementComponent (custom compressed flag)
 
 ```cpp
 // MyCharacterMovementComponent.h
@@ -352,19 +296,4 @@ FNetworkPredictionData_Client* UMyCharacterMovementComponent::GetPredictionData_
 Use it from the character: constructor
 `AMyCharacter(const FObjectInitializer& OI) : Super(OI.SetDefaultSubobjectClass<UMyCharacterMovementComponent>(ACharacter::CharacterMovementComponentName)) {}`;
 input sets `bWantsToSprint` on the **owning client** only - the flag reaches the server inside the move.
-Only 4 custom flags exist; for more state, newer engines support custom move data
-(`FCharacterNetworkMoveData` subclass) - check `CharacterMovementComponent.h` in the project's engine.
-
-## 12. Choosing the right tool
-
-| Need | Use |
-|---|---|
-| Persistent state everyone sees | Replicated property (+ OnRep for reactions) |
-| Persistent state only owner sees | `COND_OwnerOnly` property |
-| Client asks server to do something | Server RPC on an owned actor |
-| One-off cosmetic for everyone nearby | Unreliable NetMulticast |
-| One-off message to one player | Client RPC on their controller/pawn |
-| List with add/remove callbacks | FFastArraySerializer |
-| Many rarely-changing actors | Dormancy + low NetUpdateFrequency |
-| Hot actor, few changes, CPU bound server | Push Model |
-| Player movement variations | CMC saved move flags |
+There are four custom flags. For more, subclass `FCharacterNetworkMoveData` (`CharacterMovementReplication.h`).

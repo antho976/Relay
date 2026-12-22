@@ -66,11 +66,25 @@ debug = "line-tables-only"
 |---|---|---|---|
 | Keystroke in a terminal | key press → glyph on screen (`session.input` → PTY → frame → VTE) | engine side ≪ 1 ms; whole path inside one frame (8–16 ms) with p99.9 near p50 | 1.1 µs in process, 7.1 µs through the socket (2026-10-07) |
 | Terminal output flood | child writes → rendered; Ctrl-C stays responsive | 1 MiB end to end ≪ 100 ms; input never waits behind output | 37.6 ms / MiB |
+| A v5 chat opened | click → its last rows (`chat.get` with `bytes`, read into rows) | ≤ 1 frame | 0.34 ms for a chat of 1,000 turns (was 29.6; `V5-SPEED-2026-12-17.md`) |
+| A piece of an answer in a v5 chat | `chat.event` → rows | does not grow with the chat | 1.3 µs at 40 turns, 1.2 µs at 1,000 (was 129 and 2,992) |
+| A v5 chat's Changes tab opened | click → its list drawn | ≤ 100 ms | 20 ms for a branch of 2,004 files, textures among them; the first in the engine's life 165 ms (was 400; `V5-CHANGES-2026-12-17.md`) |
+| An everyday action in v5 (a chat, its panel, a file, a folder, the Library, a note, Settings) | press → the picture that answers it | ≤ 100 ms, and what was seen before at once | 10 to 90 ms on a machine with no graphics card, a new Notes window 259; the slowest was the Library, 767 (`V5-ACTIONS-2026-12-21.md`) |
 | Any page open (Board, Code, Notes, Money, Threads, Devices) | click → content painted | ≤ 100 ms | not measured end to end yet |
 | Session list refresh after `session.changed` | event → sidebar repainted | ≤ 1 frame | `session.list` 13.7 µs; the GTK rebuild is unmeasured |
-| Board load | open board → cards painted | ≤ 100 ms at 400 tasks | cold 352 ms at 400 tasks, 577 ms at 2 000; reopen 7–12 ms (`FIXES-2026-10-24.md`) |
-| New session | create → first output on screen | ≤ 1 s (the worktree checkout is the work) | create 26 ms, first output 8 ms |
+| Board load | open board → cards painted | ≤ 100 ms at 400 tasks | cold 101 ms at 400 tasks, 83 ms at 2 000 (was 190 and 423; `V5-SPEED-2026-12-17.md`); reopen 2–6 ms |
+| New session | create → first output on screen | ≤ 1 s (the worktree checkout is the work) | create 11 ms, first output 6 ms; a checkout of 4,400 files 107 ms more (2026-12-17); on btrfs its files are shared with the project's folder, 1,178 → 190 ms on a cloud machine (`WORKTREES-2026-12-21.md`) |
 | First build in a new session's worktree | first `cargo test --no-run` → done | dependencies never compiled twice; only the project's own crates | 126.5 s cold → 70.4 s seeded, copy 0.7 s (`FIXES-2026-10-16.md`) |
+| New Unreal worktree | `git worktree add` → every asset in place, `git status` clean | ≤ 1 s and no second copy of an asset | 6.2 s and 3.7 GB → 0.7 s and under 10 MB for 2,828 assets, 3.5 GB (`UNREAL-2026-12-21.md`) |
+| First build in an Unreal worktree | first `ue_build` → done | only the files that differ from the checkout it starts from | 32.3 s for the whole game → 4.7 s, one compile and one link (Unreal 5.9) |
+| C++ change in the running editor | `ue_build restart_editor` → the new editor answers | the build tool once, the editor's own quit and start, and ≤ 0.2 s of Relay's | build tool run 2 times → 1; 19.1 s → 16.1 s with stand-ins that take 16 s themselves; with Unreal 5.9 17.7–20.7 s: build 4, quit 3, start 12 |
+| Does this file compile | `ue_build files` → the compiler's answer | the compiler's own time | 2.1–2.4 s with Unreal 5.9; 12.8 s and a wrong answer after a mistake, fixed since and not yet timed again |
+| Are the assets what their sources make | every asset's record against its source, no editor | ≤ 25 ms once looked at | was only in the editor's audit; 2,828 assets: first look 172 ms, then 15 ms (`UNREAL-2026-12-21.md`) |
+| A drawn screen as a widget | `ue_model {design}` → a compiled Widget Blueprint | one call; ≤ 50 ms of Relay's own for 50 layers | was made by hand, a call list of about 78,000 bytes for 50 layers; now a call of about 70 bytes, 10 ms before the editor (`UNREAL-2026-12-21.md`); not yet run with Unreal |
+| What is wrong in a filmed scene | `ue_film` ends → the agent knows each fault | ≤ 2,800 bytes; ≤ 0.2 s of Relay's for 70 s of three people | ten planted kinds of fault: 2 named → 10 named, 13 KB → 2.7 KB, 453,324 traces → 170,579, by a stand-in for the game (`UNREAL-2026-12-21.md`); not yet timed with Unreal |
+| Two versions of a scene | `ue_anim films` → what moved, which faults came | ≤ 0.3 s for two films of 70 s, ≤ 1,200 bytes for one changed hand | two full pictures of a guessed second, 2,392 tokens and no number → 0.17 s and 210 bytes; the picture of both hands about 250 tokens (`UNREAL-2026-12-21.md`) |
+| A written scene as a film | `relay story cut` → a film the person can judge | ≤ 5 s for a minute of film, no engine | was seen when acted, in the engine; now 63 s of film in 3.3 s (`UNREAL-2026-12-21.md`) |
+| Tools an Unreal chat starts with | schemas given whole at the start | ≤ 5,300 bytes, no look-up before the first build, log or Python | six tools, 5,228 bytes; were looked up, about 7,000 bytes and a round of the model |
 | Edit the engine, rebuild its tests | save in `relay-core` → `cargo test --no-run -p relay-core` done | one link per test executable, and few executables: a new test file goes in `tests/all.rs` | 44.0 s → 13.0 s wall (median of 3, load 14–45), CPU 74.9 s → 18.0 s, 12.5 GB → 1.7 GB written, 67 executables → 8 (`FIXES-2026-10-20.md`) |
 | Native cold start | launch → first frame → connected and interactive | first frame ≤ 500 ms, interactive ≤ 1 s | per-page CPU in `runs/*/native/` |
 | Engine start | `relay serve` → socket answering | ≤ 20 ms on a populated store | 4.6 ms |
@@ -98,13 +112,23 @@ debug = "line-tables-only"
   (`socket.rs`). Everything the GUI sends on its shared control connection that is not unlocked is
   serialized — a slow plain op delays the next page's read.
 - **`session.input` never touches SQLite** (D148). Keystrokes answer from memory.
-- **Every subprocess from a handler goes through `proc::output_with_timeout`.**
+- **Every subprocess from a handler goes through `proc::output_with_timeout`**, which sleeps in `poll` on the
+  child and its pipes. No timed look at whether a child has ended: each costs half its interval.
+- **Files written in the same second as git's index are read whole at every `git status`** until the index is
+  written again later. What makes a checkout quickly must settle it (`worktree::settle_index`).
 - **Prefer `prepare_cached`**; the store's statement cache holds 128 (`store.rs`). Plain
   `query_row`/`execute` with SQL text recompile every call.
 - **Adding a column** = a migration appended to `store::MIGRATIONS` + `SCHEMA_VERSION` bump; time a
   table-rebuild migration on a large store before shipping.
+- **A reply is written once, as text.** On the socket a handler's result goes from its type to the
+  line it is sent as (`Engine::dispatch_line`); a tree of values in between was most of a big
+  query's cost. The same for events: one line is made and every subscriber is sent it.
 - **The GTK main thread does no I/O**: parse and decode on the tokio reader task (the client
   already does), disk reads via `gio::spawn_blocking` or the runtime's blocking pool.
+
+- **What grows with a chat or a design is a cliff.** Rows are kept and spliced (`relay_chat::Rows`),
+  a scene's copy shares its parts (`relay_client::design::shards`), and a change lays out only its own
+  artboards. A loop over all of them per event brings back what these took away.
 
 ## 4. Measuring each half
 
@@ -112,6 +136,15 @@ debug = "line-tables-only"
 add a scenario to `examples/perf.rs` for any new path; add a `path.*.during_*` scenario for any fix
 that takes work out from under the lock (and check the slow op is still in flight when the hot one
 goes out — the harness reports `overlap`).
+
+With `--wire` the person's requests are answered to the line the socket sends, which is what a window
+pays for; without it they stop at a tree of values. Say which a number is.
+
+**The v5 window** — `apps/relay-desktop/scripts/bars.py` for its bars. For the cost of one thing the
+window does, count its instructions (`perf stat -e instructions:u -p <pid>`) over the same scripted
+scenario on two builds in the hidden stage, and ask who wants each frame before making a frame cheaper:
+most of what was won there was frames nobody needed (`V5-SPEED-2026-12-17.md`). What each everyday action
+takes: `scripts/actions.py` on the stage (`V5-ACTIONS-2026-12-21.md`).
 
 **Native client** — builds on a developer machine with GTK 4.22 (not on CI or the usual agent
 image; say so when you could not build). **Open windows only inside a private virtual compositor,
@@ -190,13 +223,15 @@ several may turn out to be cheap enough not to matter. File paths are current as
    and workspaces to JSON to hash them, then `clear()`s and rebuilds the whole box when anything
    changed (`shell/registry.rs`); status counts rebuild on every reconcile (`status.rs`). With many
    sessions emitting state changes, count widgets created per event and frame time during a burst.
-8. **Measured 2026-10-24, open** (`FIXES-2026-10-24.md`): the board's first opening is 352 ms at
+8. **The board fixed 2026-12-17** (a screenful first, the rest between frames: 423 → 83 ms at 2 000 tasks,
+   `V5-SPEED-2026-12-17.md`); the other lists open. Measured 2026-10-24 (`FIXES-2026-10-24.md`): the board's first opening is 352 ms at
    400 tasks and 577 ms at 2 000, all widget construction; `native-baseline.py --board-tasks`
    times it. Original lead: **No `GtkListView` anywhere.** Mailbox (200–1 000 rows) and git files (up to 500 per group)
    `clear()` and rebuild on change; file-tree rows are "a dozen widgets and controllers" each, 500
    per folder; Money reads a whole period's transactions with no limit. Measure page-open time and
    memory at realistic and 10× sizes; recycle rows (ListView + factory) where it is a measurable win.
-9. **Editor invalidation fans out sequentially**: after a 1 s debounce, one `file.tree` for the
+9. **The folders fixed 2026-12-17** (asked at once: 1.2 → 0.3 ms for eleven); the Git panel's five reads not
+   looked at. Original lead: **Editor invalidation fans out sequentially**: after a 1 s debounce, one `file.tree` for the
    root then one per expanded folder, one after another; the git panel then runs five reads
    (`editor.rs`, `code_git.rs`). Measure with ten folders expanded; batch or parallelize (they are
    unlocked queries, up to 8 concurrent per connection).

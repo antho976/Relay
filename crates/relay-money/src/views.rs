@@ -120,6 +120,10 @@ pub struct BillView {
     pub days_until: i64,
     pub due_line: String,
     pub auto_post: bool,
+    /// How often it repeats, in words: "monthly", "every 2 weeks", "yearly". Empty from a ledger
+    /// that did not say.
+    #[serde(default)]
+    pub every: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -133,6 +137,9 @@ pub struct GoalView {
     #[schemars(extend("x-unit" = "minor"))]
     pub saved: i64,
     pub line: String,
+    /// The day it is to be reached by (YYYY-MM-DD), when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_date: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

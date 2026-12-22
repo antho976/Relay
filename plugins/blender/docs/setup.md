@@ -16,5 +16,5 @@ The tools start Blender with factory settings, so your own add-ons and preferenc
 loaded. Bundled add-ons (Rigify, for example) can be enabled per call with `blender_python`'s
 `addons`.
 
-`.blend` files are binary. Keep them in Git LFS (the `unreal-source-control` skill has a
+`.blend` files are binary. Keep them in Git LFS (the `unreal-pipeline` skill has a
 `.gitattributes` template that covers them) and do not let two agents edit the same file.

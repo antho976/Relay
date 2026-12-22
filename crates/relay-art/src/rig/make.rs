@@ -1,0 +1,558 @@
+//! A figure's body made from its recipe: bones, grown skin, things worn, weights and face
+//! shapes, finished as an asset is. Its clips are [`super::act`]'s.
+
+use super::grow::{self, Form, Lump};
+use super::math::{euler, Trs};
+use super::{globals, hang, hang_on, wear, Figure, Joint, Morph};
+use crate::build::Assembled;
+use crate::recipe::*;
+use crate::solid::Files;
+use relay_mesh::math::{add, mul, sub, Xf, V3};
+use relay_mesh::{Data, Domain, Mesh};
+use std::sync::Arc;
+
+fn fault(at: &Span, message: impl Into<String>) -> RecipeError {
+    RecipeError { at: at.clone(), message: message.into(), fix: None }
+}
+
+/// A place at rest.
+fn spot(f: &Figure, g: &[Trs], s: &Spot) -> Result<V3, String> {
+    match s {
+        Spot::At(p) => Ok(p.map(|x| x as f32)),
+        Spot::On(b) => super::motion::place(f, g, g, b),
+    }
+}
+
+fn bone(f: &Figure, name: &str) -> Result<usize, String> {
+    f.joint(name).ok_or_else(|| {
+        let names: Vec<&str> = f.joints.iter().map(|j| j.name.as_str()).collect();
+        format!("no bone named {name}{}", crate::nearest(name, &names).map(|n| format!("; did you mean {n}?")).unwrap_or_default())
+    })
+}
+
+impl Figure {
+    /// Only the faces `keep` says, with the points they use.
+    pub fn with_faces(&self, keep: impl Fn(usize) -> bool) -> Figure {
+        let mut f = self.clone();
+        // Which point each was, carried through as a corner layer.
+        let mut m = self.mesh.clone();
+        m.set_layer("was", Domain::Corner, Data::U32(m.corner_verts.clone()));
+        let mut m = m.select_faces(keep);
+        let was = m.u32s("was").map(<[u32]>::to_vec).unwrap_or_default();
+        let mut to = vec![u32::MAX; self.mesh.vertices()];
+        f.skin = vec![hang(Vec::new()); m.vertices()];
+        for (v, w) in m.corner_verts.iter().zip(&was) {
+            to[*w as usize] = *v;
+            f.skin[*v as usize] = self.skin[*w as usize];
+        }
+        m.layers.retain(|l| l.name != "was");
+        f.mesh = m;
+        f.morphs.iter_mut().for_each(|x| x.moves = x.moves.iter().filter(|(v, _)| to[*v as usize] != u32::MAX).map(|(v, d)| (to[*v as usize], *d)).collect());
+        f.loose = 0;
+        f
+    }
+
+    /// The same with about `tris` triangles. Points kept are points there were, so weights and
+    /// face shapes stay with them.
+    pub fn fewer(&self, tris: usize) -> Result<Figure, String> {
+        let mut m = self.mesh.clone();
+        // Which point each was, carried through as a corner layer.
+        m.set_layer("was", Domain::Corner, Data::U32(m.corner_verts.clone()));
+        let m = crate::solid::fewer(&m, tris, 0.)?;
+        let was = m.u32s("was").ok_or("lost its points")?.to_vec();
+        let mut to = std::collections::HashMap::new();
+        let mut f = self.clone();
+        (f.skin, f.mesh) = (Vec::new(), Mesh::default());
+        let mut at = Vec::new();
+        let corners = was.iter().map(|w| *to.entry(*w).or_insert_with(|| {
+            at.push(self.mesh.positions[*w as usize]);
+            f.skin.push(self.skin[*w as usize]);
+            at.len() as u32 - 1
+        })).collect();
+        f.mesh = Mesh { corner_verts: Arc::new(corners), positions: Arc::new(at), ..m };
+        f.mesh.layers.retain(|l| l.name != "was");
+        f.morphs.iter_mut().for_each(|x| {
+            x.moves = x.moves.iter().filter_map(|(v, d)| Some((*to.get(v)?, *d))).collect();
+            x.moves.sort_by_key(|m| m.0);
+        });
+        Ok(f)
+    }
+
+    /// The lines each bone that skin may hang on runs along: to its children, or a little on for the last.
+    pub fn lines(&self, not: &[bool]) -> Vec<(u16, Vec<[V3; 2]>)> {
+        let g = globals(&self.joints, &self.rest());
+        let feet_up = |j: usize| self.joints[j].parent;
+        (0..self.joints.len()).filter(|&j| !not[j]).map(|j| {
+            let mut l: Vec<[V3; 2]> = (0..self.joints.len()).filter(|&k| self.joints[k].parent == Some(j) && !not[k]).map(|k| [g[j].t, g[k].t]).collect();
+            if l.is_empty() {
+                let d = feet_up(j).map_or([0.; 3], |p| mul(sub(g[j].t, g[p].t), 0.7));
+                l.push([g[j].t, add(g[j].t, d)]);
+            }
+            (j as u16, l)
+        }).collect()
+    }
+}
+
+/// What holds a part.
+enum Holder {
+    /// The shapes its skin grew on.
+    Grown,
+    /// A body made whole: each point's own, found by its place.
+    Whole,
+    Bone(u16),
+    /// What holds the body's skin under it.
+    Body,
+    Nearest,
+}
+
+/// Bones no skin should hang on: sockets, helpers for the game's own IK, and a root with others under it.
+pub fn bare(f: &Figure, sockets: &[String]) -> Vec<bool> {
+    f.joints.iter().map(|j| sockets.contains(&j.name) || j.name.starts_with("ik_") || (j.parent.is_none() && f.joints.len() > 1 && ["root", "armature"].contains(&j.name.to_lowercase().as_str()))).collect()
+}
+
+pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
+    let mut f = match &r.base {
+        Some(b) => {
+            let (_, base) = files.get(&b.path).ok_or_else(|| fault(&b.span, format!("{} was not read", b.path)))?;
+            let mut f = (**base).clone();
+            if b.turn != 0. || b.scale != 1. {
+                f = f.turned(b.turn as f32, b.scale as f32);
+            }
+            if !b.clips {
+                f.clips.clear();
+            }
+            if !b.drop.is_empty() {
+                let mut slots = Vec::new();
+                for d in &b.drop {
+                    slots.push(f.mats.iter().position(|m| m == d).ok_or_else(|| fault(&b.span, format!("{} has no material {d}; it has {}", b.path, f.mats.join(", "))))? as u32);
+                }
+                let mat = f.mesh.u32s("mat").map(<[u32]>::to_vec).unwrap_or_default();
+                f = f.with_faces(|t| !slots.contains(&mat[t]));
+            }
+            f.name = r.name.clone();
+            f
+        }
+        None => Figure { name: r.name.clone(), ..Default::default() },
+    };
+    // ---- bones
+    for b in &r.bones {
+        if f.joint(&b.name).is_some() {
+            return Err(fault(&b.span, format!("there is already a bone named {}", b.name)));
+        }
+        let g = globals(&f.joints, &f.rest());
+        let say = |e: String| fault(&b.span, e);
+        let parent = b.parent.as_deref().map(|p| bone(&f, p)).transpose().map_err(say)?;
+        if parent.is_none() && !f.joints.is_empty() {
+            return Err(fault(&b.span, format!("{} needs a parent: a figure has one root, {}", b.name, f.joints[0].name)));
+        }
+        let here = Trs { t: spot(&f, &g, &b.at).map_err(say)?, r: euler(b.rot), s: [1.; 3] };
+        f.joints.push(Joint { name: b.name.clone(), parent, rest: parent.map_or(here, |p| here.from(&g[p])) });
+    }
+    if f.joints.is_empty() {
+        f.joints.push(Joint { name: "root".into(), parent: None, rest: Trs::HERE });
+    }
+    let g = globals(&f.joints, &f.rest());
+    let sockets: Vec<String> = r.bones.iter().filter(|b| b.socket).map(|b| b.name.clone()).collect();
+    let not = bare(&f, &sockets);
+    // ---- what it is made of
+    let mut mats: Vec<String> = Vec::new();
+    let mut slot = |m: &str| -> u32 {
+        mats.iter().position(|x| x == m).unwrap_or_else(|| { mats.push(m.to_string()); mats.len() - 1 }) as u32
+    };
+    let mut meshes: Vec<Mesh> = Vec::new();
+    let mut holders: Vec<Holder> = Vec::new();
+    let mut lumps: Vec<Lump> = Vec::new();
+    for l in &r.lumps {
+        let say = |e: String| fault(&l.span, e);
+        let a = spot(&f, &g, &l.a).map_err(say)?;
+        let named = |s: &Spot| match s { Spot::On(b) => Some(b.split('+').next().unwrap_or(b).to_string()), Spot::At(_) => None };
+        // The bone it starts from holds it, unless it says another.
+        let held = l.bone.clone().or_else(|| named(&l.a));
+        let j = match held {
+            Some(b) => bone(&f, &b).map_err(say)?,
+            None if l.hollow => 0,
+            None => return Err(fault(&l.span, "say which bone holds it: bone=\"spine_01\", or start it from one")),
+        };
+        let r = l.r.map(|x| x as f32);
+        let form = match &l.b {
+            Some(b) => Form::Bar { a, b: spot(&f, &g, b).map_err(say)?, ra: r[0], rb: r[1] },
+            None => Form::Egg { at: a, r, turn: grow::rows(l.rot) },
+        };
+        let mat = match &l.mat { Some(m) => slot(m), None => u32::MAX };
+        lumps.push(Lump { form, bone: j as u16, mat, melt: l.melt as f32, hollow: l.hollow });
+    }
+    let person = match &r.human {
+        Some(h) => Some(super::human::figure::groups(h, r, &f, &lumps, &mut slot).map_err(|e| fault(&r.span, e))?),
+        None => None,
+    };
+    if let Some(w) = &person {
+        for (k, m) in w.meshes.iter().enumerate() {
+            let mut m = m.clone();
+            m.set_layer("part", Domain::Face, Data::U32(Arc::new(vec![k as u32; m.faces()])));
+            meshes.push(m);
+            holders.push(Holder::Whole);
+        }
+    }
+    let usual = GrowRecipe { cell: 0., soft: 1, tris: 20_000, span: r.span.clone() };
+    if let Some(gr) = r.grow.as_ref().or((!lumps.is_empty()).then_some(&usual)).filter(|_| person.is_none()) {
+        let at = &gr.span;
+        // Fine enough for the thinnest shape, by itself.
+        let thin = lumps.iter().filter(|l| !l.hollow).map(|l| match &l.form { Form::Bar { ra, rb, .. } => ra.max(*rb), Form::Egg { r, .. } => r.iter().copied().fold(f32::MAX, f32::min) }).fold(f32::MAX, f32::min);
+        let cell = if gr.cell > 0. { gr.cell as f32 } else { (thin * 0.6).clamp(0.004, 0.02) };
+        let grown = grow::grow(&lumps, cell, gr.soft).map_err(|e| fault(at, e))?;
+        if grown.dropped > 0 {
+            f.notes.push(format!("{} loose bits of skin were left out; shapes that should touch do not", grown.dropped));
+        }
+        let mut m = grown.mesh;
+        if gr.tris > 0 {
+            m = crate::solid::fewer(&m, gr.tris as usize, 0.).map_err(|e| fault(at, e))?;
+        }
+        let n = m.faces();
+        let own = m.u32s("mat").map(<[u32]>::to_vec).unwrap_or_default();
+        let any = lumps.iter().position(|l| l.mat != u32::MAX);
+        if any.is_none() {
+            slot("Skin");
+        }
+        crate::shapes::lay_box_uv(&mut m, 0, 1., (0., 0.));
+        m.set_layer("mat", Domain::Face, Data::U32(Arc::new(own)));
+        m.set_layer("wear", Domain::Face, Data::F32(Arc::new(vec![0.; n])));
+        m.set_layer("rand", Domain::Face, Data::F32(Arc::new(vec![0.; n])));
+        m.set_layer("part", Domain::Face, Data::U32(Arc::new(vec![0; n])));
+        meshes.push(m);
+        holders.push(Holder::Grown);
+    }
+    let grown = !lumps.is_empty() || person.is_some();
+    // ---- clothes, cut from the skin there is
+    let under: Option<Figure> = if f.mesh.faces() > 0 {
+        Some(Figure { mesh: f.mesh.clone(), skin: f.skin.clone(), ..Default::default() })
+    } else if let (Some(w), Some(m)) = (&person, meshes.first()) {
+        Some(Figure { mesh: m.clone(), skin: m.positions.iter().map(|p| w.held(*p)).collect(), ..Default::default() })
+    } else {
+        meshes.first().filter(|_| grown).map(|m| Figure { skin: grow::soften(m, grow::held(&lumps, &m.positions), 3).into_iter().map(|w| hang_on(w, 4)).collect(), mesh: m.triangulate(), ..Default::default() })
+    };
+    let mut hidden: Vec<f32> = Vec::new();
+    for c in &r.clothes {
+        let say = |e: String| fault(&c.span, e);
+        let Some(u) = &under else { return Err(say("wear() needs a body: grown muscles or a base()".into())) };
+        let u = wear::Under { mesh: &u.mesh, skin: &u.skin };
+        let on = wear::bones(&f, &c.bones).map_err(say)?;
+        let s = wear::inside(&f, &g, &u, &on);
+        let mut m = wear::cut(&u, &s, c.out as f32, c.soft);
+        let n = m.faces();
+        if n == 0 {
+            return Err(say(format!("{} covers no skin: none hangs on {}", c.mat, c.bones.join(", "))));
+        }
+        let k = meshes.len() as u32;
+        crate::shapes::lay_box_uv(&mut m, 0, 1., (0., 0.));
+        for (name, layer) in [("mat", Data::U32(Arc::new(vec![slot(&c.mat); n]))), ("wear", Data::F32(Arc::new(vec![0.; n]))), ("rand", Data::F32(Arc::new(vec![0.; n]))), ("part", Data::U32(Arc::new(vec![k; n])))] {
+            m.set_layer(name, Domain::Face, layer);
+        }
+        meshes.push(m);
+        holders.push(Holder::Body);
+        if c.hide {
+            hidden.resize(s.len(), -0.5);
+            hidden.iter_mut().zip(&s).for_each(|(h, s)| *h = h.max(*s));
+        }
+    }
+    if !hidden.is_empty() {
+        // Well inside a hem, so no gap shows.
+        if f.mesh.faces() > 0 {
+            let m = f.mesh.clone();
+            f = f.with_faces(|t| !m.face_verts(t).iter().all(|v| hidden[*v as usize] > 0.25));
+        } else if let Some(m) = meshes.first_mut() {
+            let was = m.clone();
+            *m = was.select_faces(|t| !was.face_verts(t).iter().all(|v| hidden[*v as usize] > 0.25));
+        }
+    }
+    // Garments that fell, each with where its edges are: they move as the skin under them does.
+    let first = meshes.len();
+    let mut worn: Vec<Option<crate::cloth::Sewn>> = meshes.iter().map(|_| None).collect();
+    let mut p_xf: Vec<Xf> = Vec::new();
+    // Buttons, a belt and a cord go with the garment they are of, and swing if it does.
+    let falls = |k: usize| crate::cloth::fall_of(&r.parts[k].part.shape);
+    let swing_of: Vec<Option<Swing>> = (0..r.parts.len()).map(|k| r.parts[k].swing.or_else(|| {
+        let of = falls(k).filter(|_| crate::cloth::is_cord(&r.parts[k].part.shape))?;
+        r.parts.iter().enumerate().find(|(i, w)| w.swing.is_some() && falls(*i) == Some(of)).and_then(|(_, w)| w.swing)
+    })).collect();
+    for (i, w) in r.parts.iter().enumerate() {
+        let p = &w.part;
+        let say = |e: String| fault(&p.span, e);
+        let own = slot(&p.mat);
+        let inner = p.inside.as_deref().map_or(own, &mut slot);
+        let mut p = p.clone();
+        if let Some(s) = &w.on {
+            let at = spot(&f, &g, s).map_err(say)?;
+            // In a socket's own axes, as the game stands what it hangs there.
+            let turned = r.bones.iter().find(|b| b.socket && matches!(s, Spot::On(s) if s.split('+').next() == Some(b.name.as_str()))).map_or([0.; 3], |b| b.rot);
+            p.xf = Xf::at_rot(at.map(|x| x as f64), turned).then_after(&p.xf);
+        }
+        p_xf.push(p.xf);
+        let k = meshes.len() as u32;
+        if swing_of[i].is_some() && crate::cloth::uv_of(&p.shape) == crate::recipe::Uv::Kept {
+            let low = if crate::cloth::worn(&p.shape) { super::swing::hips(&crate::cloth::sewn(&p.shape, files), &f).0 } else { 1e6 };
+            p.shape = crate::cloth::finer(&p.shape, 0.055, low as f64);
+        }
+        meshes.push(crate::shapes::part_mesh(&p, &r.name, k, own, inner, files).map_err(say)?);
+        if crate::cloth::worn(&p.shape) {
+            crate::cloth::said(&p.shape, files, &mut f.cloth);
+        }
+        worn.push(crate::cloth::worn(&p.shape).then(|| crate::cloth::sewn(&p.shape, files)));
+        holders.push(match w.bone.as_deref() {
+            None | Some("body") if under.is_some() => Holder::Body,
+            None | Some("auto") => Holder::Nearest,
+            Some("body") => return Err(say("bone=\"body\" needs a body: grown muscles or a base()".into())),
+            Some(b) => Holder::Bone(bone(&f, b).map_err(say)? as u16),
+        });
+    }
+    if !meshes.is_empty() {
+        let done = r.done.clone().unwrap_or(Finish { ao: 0.1, sharp: 60., lods: Vec::new() });
+        let plain = Done { collide: Collide::No, ao: done.ao, sharp: done.sharp, lods: Vec::new(), shatter: None };
+        let whole = crate::finish::finish(&r.name, Assembled { mesh: crate::build::join(&meshes.iter().collect::<Vec<_>>()), mats: mats.clone() }, &plain, &[]);
+        let m = whole.mesh;
+        let part = m.u32s("part").map(<[u32]>::to_vec).unwrap_or_default();
+        let side = m.u32s("worn").map_or_else(|| vec![0; m.faces()], <[u32]>::to_vec);
+        let mut of = vec![0u32; m.vertices()];
+        for (t, p) in part.iter().enumerate() {
+            m.face_verts(t).iter().for_each(|v| of[*v as usize] = *p);
+        }
+        // ---- weights
+        let from = match &r.weights {
+            Some(p) => {
+                let (_, from) = files.get(p).ok_or_else(|| fault(&r.span, format!("{p} was not read")))?;
+                let to: Vec<Option<u16>> = super::moved::matched(from, &f, &[]).into_iter().map(|x| x.map(|x| x as u16)).collect();
+                if to.iter().all(Option::is_none) || from.mesh.faces() == 0 {
+                    return Err(fault(&r.span, format!("weights(): {p} has no skin on bones named as these are")));
+                }
+                Some((from, to))
+            }
+            None => None,
+        };
+        let lines = f.lines(&not);
+        let mut skin = vec![hang(Vec::new()); m.vertices()];
+        // One part alone, its points numbered from its first.
+        let one = |own: &[usize], at: &[V3]| -> Mesh {
+            let mut to = vec![u32::MAX; m.vertices()];
+            own.iter().enumerate().for_each(|(i, v)| to[*v] = i as u32);
+            let tris: Vec<[u32; 3]> = m.tris().filter(|t| to[t[0] as usize] != u32::MAX).map(|t| t.map(|v| to[v as usize])).collect();
+            Mesh::from_triangles(at.to_vec(), &tris)
+        };
+        // Garments after the rest, inner ones first: each takes the weights of what is under it. Then
+        // what swings over them, a cape or hair: it is held by them and falls against them.
+        let mut order: Vec<usize> = (0..holders.len()).collect();
+        let swings = |k: usize| k.checked_sub(first).and_then(|i| swing_of[i]);
+        order.sort_by_key(|k| (worn[*k].is_none() && swings(*k).is_some(), worn[*k].is_some(), swings(*k).is_some()));
+        let mut hung = vec![false; holders.len()];
+        // What swings, and which of it each part is or goes along with, from 1.
+        let mut sways: Vec<super::swing::Sway> = Vec::new();
+        let mut sway_of = vec![0u32; holders.len()];
+        let mut sheets: Vec<(u32, Vec<_>)> = Vec::new();
+        for k in order {
+            let holder = &holders[k];
+            let own: Vec<usize> = (0..m.vertices()).filter(|v| of[*v] == k as u32).collect();
+            let at: Vec<V3> = own.iter().map(|v| m.positions[*v]).collect();
+            let below = worn[k].as_ref().filter(|_| !matches!(holder, Holder::Bone(_))).map(|s| (s, bare_skin(&f, &m, &skin, &|t| side[t] == 0 && hung[part[t] as usize] && (worn[part[t] as usize].is_none() || part[t] < k as u32)))).filter(|u| u.1.mesh.faces() > 0);
+            // What a garment that swings lies on as it swings: all that is under it but what swings
+            // itself, which it meets as that swings instead.
+            let still = below.as_ref().filter(|_| swings(k).is_some()).map(|_| bare_skin(&f, &m, &skin, &|t| side[t] == 0 && hung[part[t] as usize] && (worn[part[t] as usize].is_none() || part[t] < k as u32) && !(worn[part[t] as usize].is_some() && swings(part[t] as usize).is_some()))).unwrap_or_default();
+            let weights = match (holder, &from, &under) {
+                _ if below.is_some() => below.map_or(Ok(Vec::new()), |(sewn, skin)| {
+                    let (w, sheet) = super::dress::weights(&one(&own, &at), sewn, &skin, &f);
+                    if let (Some(s), Some(fabric)) = (swings(k), sewn.fabric) {
+                        let p = &r.parts[k - first].part;
+                        if let Some(o) = sheets.iter().find(|o| o.1 == sewn.points) {
+                            // A cord along what swings.
+                            sway_of[k] = o.0;
+                        } else {
+                            let name = crate::cloth::kind(&p.shape).unwrap_or_else(|| p.mat.to_lowercase());
+                            sways.push(super::swing::garment(&name, s, fabric, sewn, &sheet, (&skin, &still), &f).map_err(|e| fault(&p.span, e))?);
+                            sway_of[k] = sways.len() as u32;
+                            sheets.push((sway_of[k], sewn.points.clone()));
+                        }
+                    }
+                    Ok(w)
+                })?,
+                (Holder::Bone(j), ..) => vec![vec![(*j, 1.)]; own.len()],
+                (Holder::Whole, ..) => at.iter().map(|p| person.as_ref().map(|w| w.held(*p).into_iter().filter(|x| x.1 > 0.).collect()).unwrap_or_default()).collect(),
+                (Holder::Body | Holder::Nearest, Some((from, to)), _) => grow::copied(&at, from, to),
+                (Holder::Body, None, Some(u)) => grow::copied(&at, u, &(0..f.joints.len() as u16).map(Some).collect::<Vec<_>>()),
+                _ => {
+                    let one = one(&own, &at);
+                    if matches!(holder, Holder::Grown) { grow::soften(&one, grow::held(&lumps, &at), 3) } else { grow::auto(&one, &lines) }
+                }
+            };
+            if let Some(s) = swings(k).filter(|_| worn[k].is_none()) {
+                let p = &r.parts[k - first].part;
+                let under = bare_skin(&f, &m, &skin, &|t| side[t] == 0 && hung[part[t] as usize]);
+                let name = p.mat.to_lowercase();
+                let made = if crate::cloth::is_sheet(&p.shape) {
+                    let mut sewn = crate::cloth::sewn(&p.shape, files);
+                    sewn.points.iter_mut().for_each(|q| q.0 = p_xf[k - first].point(q.0));
+                    let all: Vec<Option<u16>> = (0..f.joints.len() as u16).map(Some).collect();
+                    let at: Vec<V3> = sewn.points.iter().map(|q| q.0).collect();
+                    let own = match holder { Holder::Bone(j) => vec![vec![(*j, 1.)]; at.len()], _ => grow::copied(&at, &under, &all) };
+                    super::swing::hung(&name, s, sewn.fabric.unwrap_or(crate::cloth::FABRICS[0].1), &sewn, &own, &under, &f)
+                } else {
+                    let (j, from) = match holder {
+                        Holder::Bone(j) => (*j, g[*j as usize].t),
+                        // The bone that holds most of the skin it is nearest to.
+                        _ => {
+                            let tree = relay_mesh::bvh::Bvh::of(&under.mesh);
+                            let near = at.iter().filter_map(|p| tree.nearest(*p, 1.)).min_by(|a, b| a.0.total_cmp(&b.0));
+                            near.map_or((0, g[0].t), |(_, q, t)| (under.skin[under.mesh.face_verts(t as usize)[0] as usize][0].0, q))
+                        }
+                    };
+                    super::swing::rope(&name, s, &one(&own, &at), j, from, &under, &f)
+                };
+                sways.push(made.map_err(|e| fault(&p.span, e))?);
+                sway_of[k] = sways.len() as u32;
+            }
+            for (v, w) in own.into_iter().zip(weights) {
+                skin[v] = hang_on(w.into_iter().filter(|(_, x)| *x > 0.004).collect(), 4);
+            }
+            hung[k] = true;
+        }
+        // ---- what garments cover
+        let mut covered = vec![false; f.mesh.faces() + m.faces()];
+        for (i, _) in r.parts.iter().enumerate().filter(|(_, w)| w.hide) {
+            let k = (first + i) as u32;
+            if let Some(sewn) = &worn[k as usize] {
+                // What swings shows what is under it now and then.
+                let low = swing_of[i].map_or(f32::MIN, |_| super::swing::hips(sewn, &f).0 - 0.05);
+                // And a hood shows the neck, down to where it stands on the shoulders, from below the chin.
+                let high = if falls(i).is_some_and(|f| matches!(&f.cut, Cut::Wear(w) if w.hood)) { bone(&f, "neck_01").map_or(f32::MAX, |j| g[j].t[2] - 0.06) } else { f32::MAX };
+                let kept = |m: &Mesh, t: usize| m.face_verts(t).iter().any(|v| !(low..high).contains(&m.positions[*v as usize][2]));
+                let of: Vec<[u32; 3]> = m.tris().enumerate().filter(|(t, _)| part[*t] == k).map(|(_, v)| v).collect();
+                let tree = relay_mesh::bvh::Bvh::new(of.iter().map(|t| t.map(|v| m.positions[v as usize])).collect());
+                let at = f.mesh.faces();
+                self::under(&f.mesh, &tree, &sewn.edges, &|_| Some(false)).into_iter().enumerate().filter(|(_, c)| *c).for_each(|(t, _)| covered[t] = !kept(&f.mesh, t));
+                self::under(&m, &tree, &sewn.edges, &|t| (part[t] < k).then(|| worn[part[t] as usize].is_some())).into_iter().enumerate().filter(|(_, c)| *c).for_each(|(t, _)| covered[at + t] = !kept(&m, t));
+            }
+        }
+        let mut m = m;
+        if let Some(w) = &person {
+            w.finish(&mut m, &part);
+            f.morphs = w.morphs(&m, &of);
+        }
+        m.layers.retain(|l| matches!(l.name.as_str(), "normal" | "uv" | "color" | "mat" | "part"));
+        if worn.iter().any(Option::is_some) {
+            // Which garment each face is of, from 1, twice, and one more on its inner side: see [`super::poke`].
+            let mut n = 0;
+            let mut of: Vec<u32> = worn.iter().enumerate().map(|(k, w)| if w.is_some() && !crate::cloth::is_cord(&r.parts[k - first].part.shape) { n += 1; n * 2 } else { 0 }).collect();
+            // Buttons and a belt are of their garment, and no part of its outer side.
+            for k in first..of.len() {
+                let own = falls(k - first).filter(|_| of[k] == 0).and_then(|f| (first..of.len()).find(|o| of[*o].is_multiple_of(2) && of[*o] > 0 && falls(*o - first) == Some(f)));
+                if let Some(o) = own { of[k] = of[o] + 1 }
+            }
+            m.set_layer("worn", Domain::Face, Data::U32(Arc::new(part.iter().zip(side).map(|(p, s)| if of[*p as usize] > 0 { of[*p as usize] | s } else { 0 }).collect())));
+        }
+        if !sways.is_empty() {
+            m.set_layer("swing", Domain::Face, Data::U32(Arc::new(part.iter().map(|p| sway_of[*p as usize]).collect())));
+            f.sways = sways;
+        }
+        // ---- onto what was there
+        if f.mesh.faces() == 0 {
+            // The body itself is of its own materials, unless it has one.
+            f.parts = (0..holders.len()).map(|k| if k >= first { r.parts[k - first].part.mat.clone() } else if matches!(holders[k], Holder::Grown) { mats.first().filter(|_| lumps.iter().all(|l| l.mat == u32::MAX)).cloned().unwrap_or_default() } else { String::new() }).collect();
+            (f.mesh, f.skin, f.mats) = (m, skin, mats);
+            f.look = super::Look { materials: f.mats.iter().map(|m| crate::gltf::plain_material(m)).collect(), ..Default::default() };
+        } else {
+            if f.mesh.rgba8s("color").is_none() {
+                // A viewer multiplies a file's own materials by this: white leaves them as they were.
+                let n = f.mesh.corners();
+                f.mesh.set_layer("color", Domain::Corner, Data::Rgba8(Arc::new(vec![[255; 4]; n])));
+            }
+            let to: Vec<u32> = mats.iter().map(|n| f.mats.iter().position(|x| x == n).unwrap_or_else(|| {
+                f.mats.push(n.clone());
+                if f.look.materials.len() + 1 == f.mats.len() {
+                    f.look.materials.push(crate::gltf::plain_material(n));
+                }
+                f.mats.len() - 1
+            }) as u32).collect();
+            let own = m.u32s("mat").map(|x| x.iter().map(|s| to[*s as usize]).collect()).unwrap_or_default();
+            m.set_layer("mat", Domain::Face, Data::U32(Arc::new(own)));
+            f.mesh.append(&m);
+            f.skin.extend(skin);
+        }
+        if covered.contains(&true) {
+            f = f.with_faces(|t| !covered[t]);
+        }
+    }
+    // ---- face shapes
+    for s in &r.faces {
+        let mut moves = Vec::new();
+        let pulls = s.pulls.iter().map(|(c, r, d)| Ok((spot(&f, &g, c)?, *r as f32, d.map(|x| x as f32)))).collect::<Result<Vec<_>, String>>().map_err(|e| fault(&s.span, e))?;
+        for (v, p) in f.mesh.positions.iter().enumerate() {
+            let mut d = [0f32; 3];
+            for (c, r, by) in &pulls {
+                let x = 1. - (relay_mesh::math::len(sub(*p, *c)) / r).min(1.).powi(2);
+                d = add(d, mul(*by, x * x));
+            }
+            if d.iter().any(|x| x.abs() > 1e-6) {
+                moves.push((v as u32, d));
+            }
+        }
+        if moves.is_empty() {
+            return Err(fault(&s.span, format!("{} moves nothing: no skin within its reach", s.name)));
+        }
+        f.morphs.push(Morph { name: s.name.clone(), moves });
+    }
+    // Last, so nothing above need know of them.
+    if let Some(t) = &r.twist {
+        super::helpers::add(&mut f, t).map_err(|e| fault(&t.span, e))?;
+    }
+    Ok(f)
+}
+
+/// The body so far as something to read weights off: what was there, and the faces `keep` says,
+/// each with the part it is of (from 1) as its layer.
+fn bare_skin(f: &Figure, m: &Mesh, skin: &[super::Hang], keep: &dyn Fn(usize) -> bool) -> Figure {
+    let mut tris: Vec<[u32; 3]> = f.mesh.tris().collect();
+    let mut layer = vec![0u32; tris.len()];
+    let n = f.mesh.vertices() as u32;
+    let part = m.u32s("part").unwrap_or_default();
+    for (t, v) in m.tris().enumerate().filter(|(t, _)| keep(*t)) {
+        tris.push(v.map(|v| v + n));
+        layer.push(part[t] + 1);
+    }
+    let at = f.mesh.positions.iter().chain(m.positions.iter()).copied().collect();
+    let mut mesh = Mesh::from_triangles(at, &tris);
+    mesh.set_layer("worn", Domain::Face, Data::U32(Arc::new(layer)));
+    Figure { mesh, skin: f.skin.iter().chain(skin).copied().collect(), ..Default::default() }
+}
+
+/// Whether nothing is seen of a point from any way it looks: cloth all round it, however far, as in
+/// an armpit, where it is not straight over it.
+pub(super) fn closed(cloth: &relay_mesh::bvh::Bvh, p: V3, out: V3) -> bool {
+    const WAYS: usize = 26;
+    let side = relay_mesh::math::unit(relay_mesh::math::cross(out, if out[0].abs() < 0.7 { [1., 0., 0.] } else { [0., 1., 0.] }));
+    let up = relay_mesh::math::cross(out, side);
+    (0..WAYS).filter(|i| {
+        // Evenly over the half it faces, less its lowest sixth: what grazes the skin meets the skin.
+        let z = 1. - (*i as f32 + 0.5) / WAYS as f32 * 0.84;
+        let (a, r) = (*i as f32 * 2.399_963, (1. - z * z).sqrt());
+        let d = add(mul(out, z), add(mul(side, r * a.cos()), mul(up, r * a.sin())));
+        cloth.ray(add(p, mul(out, 0.001)), d, 0.6).is_none()
+    }).nth(1).is_none()
+}
+
+/// Which faces a garment covers for good: straight out from each of their points, and from those
+/// round them, there is cloth near, well in from its edges. `both` gives none for faces that
+/// are not under it, and whether it may be on either side of them, as it is of another garment's.
+fn under(m: &Mesh, cloth: &relay_mesh::bvh::Bvh, edges: &[V3], both: &dyn Fn(usize) -> Option<bool>) -> Vec<bool> {
+    use rayon::prelude::*;
+    const DEEP: f32 = 0.05;
+    const RIM: f32 = 0.03;
+    let mut may = vec![None; m.vertices()];
+    (0..m.faces()).for_each(|t| m.face_verts(t).iter().for_each(|v| may[*v as usize] = both(t)));
+    let normal = super::smooth_normals(m);
+    let rim = relay_mesh::bvh::Bvh::new(edges.iter().map(|p| [*p; 3]).collect());
+    let hit: Vec<bool> = m.positions.par_iter().enumerate().with_min_len(256).map(|(v, p)| {
+        let Some(both) = may[v] else { return false };
+        let straight = |s: f32| cloth.ray(sub(*p, mul(normal[v], s * 0.001)), mul(normal[v], s), DEEP).is_some();
+        rim.nearest(*p, RIM).is_none() && [1f32, -1.].iter().take(1 + usize::from(both)).any(|s| straight(*s) || closed(cloth, *p, mul(normal[v], *s)))
+    }).collect();
+    // One ring of points in from where it ends.
+    let mut well = hit.clone();
+    (0..m.faces()).for_each(|t| if m.face_verts(t).iter().any(|v| !hit[*v as usize]) { m.face_verts(t).iter().for_each(|v| well[*v as usize] = false) });
+    (0..m.faces()).map(|t| m.face_verts(t).iter().all(|v| well[*v as usize])).collect()
+}

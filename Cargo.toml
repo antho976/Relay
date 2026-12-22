@@ -1,15 +1,20 @@
 [workspace]
 resolver = "2"
-members = ["crates/relay-bus", "crates/relay-core", "crates/relay-cli", "crates/relay-remote", "crates/relay-board", "crates/relay-client", "crates/relay-money", "crates/relay-arbiter", "crates/relay-gym", "crates/relay-aide", "apps/relay-native"]
+members = ["crates/relay-bus", "crates/relay-core", "crates/relay-cli", "crates/relay-remote", "crates/relay-board", "crates/relay-client", "crates/relay-money", "crates/relay-arbiter", "crates/relay-gym", "crates/relay-aide", "crates/relay-chat", "apps/relay-native", "crates/relay-draw", "crates/relay-solid", "crates/relay-mesh", "crates/relay-coding"]
 # Its own workspace, with its own Cargo.lock, so root builds it from that folder alone
 # (scripts/key-proxy/install.sh). Check it with `--manifest-path crates/relay-key-proxy/Cargo.toml`.
-exclude = ["crates/relay-key-proxy"]
+# relay-art is its own workspace too: Starlark turns on serde_json's arbitrary_precision, which
+# would change every number the bus reads if it were unified with the engine's crates. Check it
+# with `cargo test --locked --manifest-path crates/relay-art/Cargo.toml`.
+exclude = ["crates/relay-key-proxy", "crates/relay-art"]
 # Engine checks stay headless; build the GTK client with `-p relay-native`. relay-board and
 # relay-client are the client's GTK-free logic (the board; the Git panel and the device mirror),
 # here so plain `cargo test` (and CI) runs their tests. relay-money is Tally's money rules;
 # relay-arbiter is Arbiter's trading rules; relay-gym reads Avex's training history; relay-aide
-# is Aide's jobs, schedules and privacy rules.
-default-members = ["crates/relay-bus", "crates/relay-core", "crates/relay-cli", "crates/relay-remote", "crates/relay-board", "crates/relay-client", "crates/relay-money", "crates/relay-arbiter", "crates/relay-gym", "crates/relay-aide"]
+# is Aide's jobs, schedules and privacy rules; relay-chat is a v5 chat's events and what a screen
+# shows of them (docs/V5.md); relay-draw and relay-solid draw a design and its 3D models with no
+# window.
+default-members = ["crates/relay-bus", "crates/relay-core", "crates/relay-cli", "crates/relay-remote", "crates/relay-board", "crates/relay-client", "crates/relay-money", "crates/relay-arbiter", "crates/relay-gym", "crates/relay-aide", "crates/relay-chat", "crates/relay-draw", "crates/relay-solid", "crates/relay-mesh", "crates/relay-coding"]
 
 [workspace.package]
 version = "4.0.0-dev"
@@ -31,6 +36,11 @@ relay-money = { path = "crates/relay-money", default-features = false }
 relay-arbiter = { path = "crates/relay-arbiter", default-features = false }
 relay-gym = { path = "crates/relay-gym", default-features = false }
 relay-aide = { path = "crates/relay-aide", default-features = false }
+relay-chat = { path = "crates/relay-chat" }
+relay-draw = { path = "crates/relay-draw" }
+relay-solid = { path = "crates/relay-solid" }
+relay-mesh = { path = "crates/relay-mesh" }
+relay-coding = { path = "crates/relay-coding" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 schemars = { version = "1", features = ["uuid1", "preserve_order"] }
@@ -42,6 +52,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time", "process", "signal", "fs"] }
 rusqlite = { version = "0.40", features = ["bundled", "backup"] }
 sha2 = "0.11"
+# Only to compare with the MD5 an Unreal asset keeps of its source file.
+md-5 = "0.11"
 jiff = { version = "0.2", features = ["serde"] }
 directories = "6"
 clap = { version = "4", features = ["derive", "env"] }
@@ -62,6 +74,8 @@ tree-sitter-kotlin = { package = "tree-sitter-kotlin-ng", version = "1.1" }
 notify = "8"
 regex = "1"
 similar = "3"
+# session.screen: the rendered bottom of a terminal, from its raw PTY bytes (screen.rs).
+vt100 = "0.16"
 
 # `run.sh` launches `target/debug`, so the dev profile is the one the application actually runs
 # in. Unoptimized dependencies are what that costs: SQLite, base64, serde, regex, tree-sitter and
@@ -75,12 +89,22 @@ similar = "3"
 # loses variables. Full debug info was 90% of every test executable (383 of 427 MB), and
 # `cargo test` links some sixty of them, sixteen at a time at up to 1.6 GB of RAM each
 # (docs/perf/FIXES-2026-10-18.md). `CARGO_PROFILE_DEV_DEBUG=true` brings it back for a session
-# at the debugger.
+# at the debugger. Dependencies carry none (2026-12-17): a backtrace still names their functions,
+# the test executables went from 5.0 to 3.2 GB and a rebuild of them from 7.3 to 6.4 s.
 [profile.dev]
 opt-level = 1
 debug = "line-tables-only"
 
 [profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+# A rasterizer, all loops over pixels: at level 1 a 3D model takes several times as long to draw.
+[profile.dev.package.relay-solid]
+opt-level = 3
+
+# Reads every source file of a project for one answer (`relay where`), and whole build logs.
+[profile.dev.package.relay-coding]
 opt-level = 3
 
 # Cross-crate inlining matters here: the bus, the engine and the client are separate crates on

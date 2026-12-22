@@ -64,6 +64,7 @@ swing_args = {"mesh": "/Game/Manny", "animation": "/Game/Swing", "samples": 5,
 swing = inspect(swing_args)
 sides = [r["points"]["hand_r"]["side"] for r in swing["samples"]]
 check(sides[0] == "right" and sides[-1] == "left", "the swing crosses the body: %s" % sides)
+check(unreal.AnimPoseExtensions.on == (True, "/Game/Manny"), "the clip is posed on the body that is measured")
 check(swing["passed"], "a fully posed animation has no sampling problem: %s" % swing["problems"])
 
 # The same numbers on an engine without AnimPoseExtensions (one call per bone).
@@ -165,6 +166,14 @@ biped = inspect({"mesh": "/Game/Manny"})
 unreal.BONES[:] = real_bones
 check(biped["frame"]["left_right_pairs_found"] == 6 and biped["frame"]["right_axis_in_mesh_space"] == [-1.0, 0.0, 0.0], "Biped L/R pairs: %s" % biped["frame"])
 
+# A clip whose length rounds up: the last sample stays inside it. Past its end the engine's pose
+# has every bone at the origin.
+unreal.Anim.get_play_length = lambda s: 7.566666603088379
+unreal.AnimPoseExtensions.asked = []
+inspect({"mesh": "/Game/Manny", "animation": "/Game/Swing", "samples": 3})
+check(unreal.AnimPoseExtensions.asked[-1] == 7.566666603088379, "the last sample is the clip's end: %s" % unreal.AnimPoseExtensions.asked)
+unreal.Anim.get_play_length = lambda s: 1.0
+
 # Without any left/right names the mesh is assumed to face +Y, as a Blender export arrives, and
 # the report says the axes are assumed.
 unsided = [(n.replace("_l", "_a").replace("_r", "_b"), p and p.replace("_l", "_a").replace("_r", "_b"), loc) for n, p, loc in real_bones]
@@ -192,4 +201,49 @@ sc = grip.p["relative_scale"]
 check(change and (sc.x, sc.y, sc.z) == (1, 1, 1), "scale back to 1: %s" % change)
 check(helpers["undo_blender_socket_scale"](grip) is None, "a second pass changes nothing")
 check(helpers["undo_blender_socket_scale"](Socket((2, 2, 2))) is None, "a socket scaled 2x in Blender is left alone")
+
+# ---- the state of every clip (anim_state.py), with an engine that poses many times at once and with one that does not
+class Entry(object):
+    def __init__(s, name, cls): s.package_name, s.asset_class = "/Game/" + name, cls
+    def get_tag_value(s, _): return "/Script/Engine.Skeleton'/Game/SK_Manny.SK_Manny'"
+
+
+class Registry(object):
+    def is_loading_assets(s): return False
+    def get_assets_by_path(s, _p, recursive=True): return [Entry("Swing", "AnimSequence"), Entry("Lost", "AnimSequence"), Entry("M_Skin", "Material")]
+
+
+def state(args):
+    code = "ARGS_JSON = %r\n%s\n%s" % (json.dumps(args), open(os.path.join(SRC, "common.py")).read(), open(os.path.join(SRC, "anim_state.py")).read())
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        exec(compile(code, "anim_state.py", "exec"), {})
+    return json.loads(out.getvalue().split("RELAY_JSON:")[-1])
+
+
+import tempfile
+with tempfile.TemporaryDirectory() as root:
+    unreal.AssetRegistryHelpers = type("H", (), {"get_asset_registry": staticmethod(Registry)})
+    unreal.Paths = type("P", (), {"convert_relative_path_to_full": staticmethod(lambda p: p), "project_content_dir": staticmethod(lambda: root)})
+    ask = lambda: state({"action": "list", "path": "/Game"})["clips"]
+    for name in ("Swing", "SK_Manny"):
+        open(os.path.join(root, name + ".uasset"), "w").write("x")
+    before = ask()
+    check(sorted(before) == ["/Game/Lost", "/Game/Swing"] and before == ask(), "the animations and nothing else, and the same twice: %s" % before)
+    open(os.path.join(root, "SK_Manny.uasset"), "w").write("another")
+    check(ask()["/Game/Swing"] != before["/Game/Swing"], "another skeleton is another pose")
+    real, seen = unreal.AnimPoseExtensions.get_bone_pose, unreal.AnimPoseExtensions.get_anim_pose_at_time
+    unreal.AnimPoseExtensions.get_bone_pose = staticmethod(lambda pose, bone, space: (check(space == unreal.AnimPoseSpaces.WORLD, "asked in the body's space"), unreal.AnimationLibrary.get_bone_pose_for_time(pose.anim, bone, pose.t, False))[1])
+    unreal.AnimPoseExtensions.get_anim_pose_at_time = staticmethod(lambda anim, t, _options: unreal._Pose(anim, t))
+    out = os.path.join(root, "part.json")
+    sample = lambda **more: (state(dict({"action": "sample", "clips": ["/Game/Swing", "/Game/Lost"], "out": out, "within_s": 60}, **more)), json.load(open(out)))
+    single = sample()
+    check(single[0]["done"] == 2 and "cannot load" in single[1]["/Game/Lost"]["error"], "one that is not there says so: %s" % single[1]["/Game/Lost"])
+    swing = single[1]["/Game/Swing"]
+    check(len(swing["at"]) == 7 * 3 * len(swing["bones"]) and "hand_r" in swing["bones"], "seven times in a second, each bone: %s" % swing["bones"])
+    unreal.AnimPoseExtensions.get_anim_pose_at_time_intervals = staticmethod(lambda anim, times, _options: [unreal._Pose(anim, t) for t in times])
+    check(sample() == single, "all times at once give the same")
+    check(sample(within_s=0)[0]["done"] == 1, "out of seconds, it stops after one")
+    del unreal.AnimPoseExtensions.get_anim_pose_at_time_intervals
+    unreal.AnimPoseExtensions.get_bone_pose, unreal.AnimPoseExtensions.get_anim_pose_at_time = staticmethod(real), staticmethod(seen)
 print("ok")

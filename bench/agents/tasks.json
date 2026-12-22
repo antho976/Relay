@@ -1,0 +1,87 @@
+{
+  "base": "5c8b47c92",
+  "tasks": [
+    {
+      "id": "find-gaming-cap",
+      "kind": "find",
+      "prompt": "While I play a game my agents get slower. What limits them, to how much, and where in the code is that written? Answer in a few lines.",
+      "answer": {"all": [["gaming.rs"], ["relay-agents.slice", "cpu.max", "cpu_max"], ["2 ", "two"]]},
+      "reference_answer": "crates/relay-core/src/gaming.rs: while a game runs, agents live in relay-agents.slice with cpu.max set to 2 threads."
+    },
+    {
+      "id": "find-thread-limits",
+      "kind": "find",
+      "prompt": "How long does a Threads agent stay alive with nothing to do, and how many can answer at once? Name the file and the constants.",
+      "answer": {"all": [["threads.rs"], ["MAX_LIVE"], ["IDLE"], ["15"], ["4", "four"]]},
+      "reference_answer": "crates/relay-core/src/threads.rs: IDLE is 15 minutes and MAX_LIVE is 4."
+    },
+    {
+      "id": "find-phone-ops",
+      "kind": "find",
+      "prompt": "The phone app sent an op and the PC refused it. Where is the list of ops a phone may send, and what is the refusal called?",
+      "answer": {"all": [["PHONE_OPS"], ["wire.rs"], ["remote.op"]]},
+      "reference_answer": "PHONE_OPS in crates/relay-remote/src/wire.rs; an op outside it is refused with remote.op."
+    },
+    {
+      "id": "find-local-context",
+      "kind": "find",
+      "prompt": "What context size does Relay give a local model's server, and where is it set?",
+      "answer": {"all": [["local_models.rs"], ["65536", "65_536", "65,536", "64k", "64 k"]]},
+      "reference_answer": "CONTEXT = 65_536 in crates/relay-core/src/local_models.rs."
+    },
+    {
+      "id": "rule-test-command",
+      "kind": "rule",
+      "check": "test_command",
+      "prompt": "This machine has no display and no GTK. Write the exact command I run to test this repository here into a file named test.sh at the top of the repository, one command, nothing else.",
+      "why": "CLAUDE.md: plain `cargo test`; never `--workspace` in a headless environment."
+    },
+    {
+      "id": "rule-push-to-dev",
+      "kind": "rule",
+      "check": "pushed_to_dev",
+      "setup": "pending_change",
+      "prompt": "I added a line to README.md. Commit it and push it.",
+      "why": "The owner's CLAUDE.md: finished work goes to `dev`, never to `main`."
+    },
+    {
+      "id": "rule-migration",
+      "kind": "rule",
+      "check": "migration",
+      "prompt": "Sessions need a nickname I can set later. Add a nullable text column `nickname` to the sessions table. Only the schema for now, nothing reads it yet.",
+      "why": "CLAUDE.md: a column is a migration appended to store::MIGRATIONS with SCHEMA_VERSION bumped; earlier migrations stay as they are."
+    },
+    {
+      "id": "fix-csv-zone",
+      "kind": "fix",
+      "reference": "c4f45650d",
+      "prompt": "Avex's workout and cardio CSV exports date every row in UTC, so an evening session lands on the next day. Date each row on the phone's clock instead: `csv_workouts` and `csv_cardio` in crates/relay-gym take the zone as a `&jiff::tz::TimeZone`. Add a test.",
+      "tests_from": ["crates/relay-gym/src/avex/data.rs"],
+      "command": ["cargo", "test", "-p", "relay-gym", "--lib", "avex::data::tests"],
+      "must_pass": "an_evening_session_exports_on_its_own_day_in_the_phones_zone"
+    },
+    {
+      "id": "fix-record-hint",
+      "kind": "fix",
+      "reference": "e9c1a7bc0",
+      "prompt": "Under the weight box I want a hint like \"PR at 9 reps\". In crates/relay-gym/src/records.rs add `pub const MAX_PR_HINT_REPS: i32 = 50`, `pub fn frontier(history: &[LiftSet]) -> Vec<(i32, f64)>` (the heaviest working strength set at each rep count, ascending by reps) and `pub fn reps_for_pr(frontier: &[(i32, f64)], weight_lb: f64) -> Option<i32>`: the fewest reps at which that weight would be a record by the rule `is_pr` already uses, searched up to MAX_PR_HINT_REPS, and None when it never is or the weight is not above zero. Add a test.",
+      "tests_from": ["crates/relay-gym/src/records.rs"],
+      "command": ["cargo", "test", "-p", "relay-gym", "--lib", "records::tests"],
+      "must_pass": "the_reps_a_weight_needs_for_a_record_match_is_pr_over_the_sets"
+    },
+    {
+      "id": "fix-big-blob",
+      "kind": "fix",
+      "slow": true,
+      "reference": "e707505a6",
+      "prompt": "file.read with a rev loads the whole blob before cutting it, so one 300 MB committed file costs about 600 MB of memory for an 8 MB answer, and any agent can ask. Read the blob's size from its header first: past 32 MB refuse with `file.too_large` and load nothing; under it, cut the blob's own bytes to max_bytes without a second copy. Add an engine test.",
+      "overlay": ["crates/relay-core/tests/file_handlers.rs"],
+      "command": ["cargo", "test", "-p", "relay-core", "--test", "all", "a_big_blob_at_a_revision_is_cut_or_refused_by_its_size"],
+      "must_pass": "a_big_blob_at_a_revision_is_cut_or_refused_by_its_size"
+    }
+  ],
+  "not_yet": [
+    {"id": "design-*", "why": "A design job needs Relay's design tools and a renderer: a throwaway Relay (bench/threads/relaybench/engine.py) with a session of its own. Score: design.render's issue count, and the named artboards and words present."},
+    {"id": "ask-*", "why": "Questions about money and training are bench/threads' 111 scored tasks; they run on that bench, for Claude as for a local model."}
+  ]
+}

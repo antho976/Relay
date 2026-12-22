@@ -82,12 +82,14 @@ fn lean_edits(schema: &mut Value) {
     }
 }
 
-/// `schema` without a `description` anywhere in it; a field that is itself named `description`
-/// (a key of `properties`) stays.
+/// `schema` without a `description` anywhere in it, nor a number's `format` (`double`, `uint32`:
+/// its type and limits say all an agent can use); a field that is itself named `description` or
+/// `format` (a key of `properties`) stays.
 fn without_descriptions(schema: &mut Value) {
     match schema {
         Value::Object(map) => {
             map.remove("description");
+            map.remove("format");
             for (key, value) in map.iter_mut() {
                 match (key.as_str(), value) {
                     ("properties" | "patternProperties", Value::Object(fields)) => fields.values_mut().for_each(without_descriptions),
@@ -97,6 +99,38 @@ fn without_descriptions(schema: &mut Value) {
         }
         Value::Array(items) => items.iter_mut().for_each(without_descriptions),
         _ => {}
+    }
+}
+
+/// design.draw's tool: what it drew comes back as a picture unless `look` says not to.
+pub(crate) fn extend_draw(tool: &mut Value) {
+    if let Some(props) = tool.get_mut("inputSchema").and_then(|schema| schema["properties"].as_object_mut()) {
+        props.insert("look".into(), json!({
+            "description": "The picture of what was drawn, and its layout issues, come back with the answer. false for no picture; or design.render's options, such as {\"max_side\": 900}.",
+            "anyOf": [{"type": "boolean"}, {"type": "object"}],
+        }));
+    }
+}
+
+/// design.draw's answer in a chat, with what a link in the reply to what it drew is
+/// (`relay_chat::links`): alone on a line it is a card there, with a picture and the key to the
+/// Design tab.
+pub(crate) fn with_link(mut drawn: Value) -> Value {
+    let layer = drawn["ids"][0].as_str().map(|id| format!("/{id}")).unwrap_or_default();
+    if let Some(design) = drawn["design_id"].as_i64() {
+        drawn["link"] = json!(format!("relay:design/{design}{layer}"));
+    }
+    drawn
+}
+
+/// design.draw's `look` taken out of its arguments: design.render's options for the picture of
+/// what it drew, `None` when the caller wants none.
+pub(crate) fn look(arguments: &mut Value) -> Result<Option<Map<String, Value>>, String> {
+    match arguments.as_object_mut().and_then(|args| args.remove("look")) {
+        None | Some(Value::Null) | Some(Value::Bool(true)) => Ok(Some(Map::new())),
+        Some(Value::Bool(false)) => Ok(None),
+        Some(Value::Object(options)) => Ok(Some(options)),
+        Some(other) => Err(format!("look: give false or design.render's options, not {other}")),
     }
 }
 
@@ -211,6 +245,18 @@ mod tests {
     }
 
     #[test]
+    fn a_draw_is_looked_at_unless_it_says_not_to() {
+        let mut args = json!({"design_id": 3, "markup": "<frame/>"});
+        assert_eq!(look(&mut args), Ok(Some(Map::new())));
+        let mut args = json!({"design_id": 3, "markup": "<frame/>", "look": {"max_side": 900}});
+        assert_eq!(look(&mut args).unwrap().unwrap()["max_side"], 900);
+        assert!(args.get("look").is_none(), "the engine never sees it");
+        let mut args = json!({"design_id": 3, "markup": "<frame/>", "look": false});
+        assert_eq!(look(&mut args), Ok(None));
+        assert!(look(&mut json!({"look": "yes"})).is_err());
+    }
+
+    #[test]
     fn render_comes_out_of_the_ops_arguments() {
         let mut args = json!({"design_id": 3, "ops": edits(1), "render": true});
         assert_eq!(prepare(&mut args), Ok(Some(Map::new())));
@@ -228,6 +274,13 @@ mod tests {
         assert_eq!(render_payload(Map::new(), &applied), json!({"design_id": 3, "since_rev": 8, "boxes_limit": 0}));
         let named = json!({"nodes": ["card"], "boxes_limit": 50}).as_object().unwrap().clone();
         assert_eq!(render_payload(named, &applied), json!({"design_id": 3, "nodes": ["card"], "boxes_limit": 50}));
+    }
+
+    #[test]
+    fn what_was_drawn_comes_with_its_link() {
+        assert_eq!(with_link(json!({"design_id": 3, "ids": ["desk", "lamp"]}))["link"], "relay:design/3/desk");
+        assert_eq!(with_link(json!({"design_id": 3, "ids": []}))["link"], "relay:design/3");
+        assert!(with_link(json!({"dry_run": true})).get("link").is_none());
     }
 
     #[test]

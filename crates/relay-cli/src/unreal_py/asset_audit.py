@@ -1,10 +1,12 @@
 # ue_asset_audit: facts about textures, meshes, references and redirectors, with the problems
 # they show. Loads assets, so it is bounded by `limit` and shows progress in the editor, where
 # Cancel stops it and returns what was found so far.
+import hashlib
+import os
 
 registry = unreal.AssetRegistryHelpers.get_asset_registry()
 root = ARGS.get("path", "/Game")
-checks = set(ARGS.get("checks") or ["textures", "meshes", "references", "redirectors"])
+checks = set(ARGS.get("checks") or ["textures", "meshes", "references", "redirectors", "sources"])
 limit = int(ARGS.get("limit", 400))
 findings = []
 counts = {}
@@ -16,15 +18,10 @@ def finding(kind, asset, problem, fix):
         findings.append({"kind": kind, "asset": asset, "problem": problem, "fix": fix})
 
 
-def class_of(d):
-    cls = getattr(d, "asset_class_path", None)
-    return str(cls.asset_name) if cls is not None else str(d.asset_class)
-
-
-assets = registry.get_assets_by_path(root, recursive=True)
+assets = assets_under(root)
 by_class = {}
 for d in assets:
-    by_class.setdefault(class_of(d), []).append(d)
+    by_class.setdefault(class_name(d), []).append(d)
 summary = dict((k, len(v)) for k, v in sorted(by_class.items()))
 
 
@@ -135,8 +132,65 @@ if "references" in checks and not cancelled:
             if not asset_exists(dep):
                 missing += 1
                 finding("reference", str(package), "references missing asset %s" % dep, "restore the asset, or fix the reference in the editor and resave")
+    for d in by_class.get("Blueprint", []) + by_class.get("WidgetBlueprint", []) + by_class.get("AnimBlueprint", []):
+        lost = lost_parent(d)
+        if lost:
+            old = "/Script/<Module>.<OldClass>" if lost == "?" else lost
+            finding("blueprint", str(d.package_name), "its parent class %s does not exist: nothing of it works" % (lost if lost != "?" else "(ue_log with filter 'as Parent' names it)"), "build the C++ that has it; if the class was renamed, add to [CoreRedirects] in DefaultEngine.ini: +ClassRedirects=(OldName=\"%s\",NewName=\"/Script/<Module>.<Class>\")" % old)
     counts["references_checked"] = checked
     counts["missing_references"] = missing
+
+
+def source_file(package, relative):
+    """Where an import's source is: beside the asset, or beside the engine's program, as the engine
+    looks for it."""
+    if package.startswith("/Game/"):
+        beside = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir()), os.path.dirname(package[len("/Game/"):]))
+        path = os.path.normpath(os.path.join(beside, relative))
+        if os.path.isfile(path):
+            return path
+    path = os.path.normpath(os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.launch_dir()), relative))
+    return path if os.path.isfile(path) else None
+
+
+if "sources" in checks and not cancelled:
+    # What the asset recorded of its source when it was imported is in the registry: nothing loads.
+    known = gone = stale = older = untold = 0
+    for d in assets:
+        text = d.get_tag_value("AssetImportData")
+        try:
+            sources = json.loads(text) if text else []
+        except ValueError:
+            sources = []
+        for source in sources:
+            path = source_file(str(d.package_name), source.get("RelativeFilename", ""))
+            if path is None:
+                gone += 1
+                continue
+            # The same rules as unreal_sources.rs, which reads the files with no editor.
+            at, then = int(os.path.getmtime(path)), max(0, int(source.get("Timestamp") or 0))
+            digest = (source.get("FileMD5") or "").lower()
+            told = len(digest) == 32 and bool(digest.strip("0"))
+            if not then and not told:
+                untold += 1  # a font face keeps neither
+                continue
+            known += 1
+            if at == then:
+                continue
+            # A checkout gives every file a new time, so the content decides where it is known.
+            if told:
+                with open(path, "rb") as f:
+                    changed = hashlib.md5(f.read()).hexdigest() != digest
+            else:
+                changed = True
+            if changed and at > then:
+                stale += 1
+                finding("source", str(d.package_name), "%s changed after it was imported: the game still has the old one" % path, "import it again")
+            elif changed:
+                older += 1
+                finding("source", str(d.package_name), "%s is older than the file it was made from: importing it would put an old version back" % path,
+                        "leave the asset; get the newer source from the checkout that made it")
+    counts.update({"sources_compared": known, "sources_not_here": gone, "sources_changed": stale, "sources_older": older, "sources_untold": untold})
 
 emit({"path": root, "assets_by_class": summary, "counts": counts, "findings": findings,
       "passed": not findings and not cancelled, "cancelled": cancelled, "limit": limit})

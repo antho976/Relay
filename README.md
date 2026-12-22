@@ -47,19 +47,28 @@ through a rendezvous server you host ([docs/MOBILE.md](docs/MOBILE.md)). The pho
 a copy of the PC's data so it works with the PC away, and can start the engine through
 `relay remote serve --start-engine` when the desktop app is closed ([docs/ANDROID.md](docs/ANDROID.md)).
 
-Tally, the budget and spending tracker for Android (Kotlin, Compose, Room), lives in its own
-repository, [antho976/Tally](https://github.com/antho976/Tally), and is not part of this one. Its
-money rules are ported to `crates/relay-money` for the engine, held to the same tests, so the phone
-and the PC can each keep the whole ledger. The plan is [docs/MONEY.md](docs/MONEY.md).
+Relay v5's window is `apps/relay-desktop`: one chat page on GPUI, a second window on the same
+engine until it replaces the GTK client. The plan and its build order are [docs/V5.md](docs/V5.md); the
+window has its own Cargo workspace and its own instructions. `./run.sh --v5` (with an instance
+after it, as above) builds the engine and that window, starts or reuses the engine the same way,
+and opens v5 alone; `apps/relay-desktop/run.sh` opens it beside v4 on an engine already running.
+
+Tally, the budget and spending tracker, lives in `apps/tally`: Tally RS, in Rust and drawn with
+wgpu, for Android and the desktop (its own Cargo workspace and its own **Tally** workflow; it moved
+from antho976/Tally with its history). Its money rules and ledger are `crates/relay-money`, which
+the engine runs too, so the phone and the PC can each keep the whole ledger by the same code. The
+plan is [docs/MONEY.md](docs/MONEY.md).
 
 Arbiter sits beside Tally in the Threads space: rule-based crypto trading and AI trading research
 on your own Coinbase account, on paper or live, every order through one risk gate. Its rules,
 backtester and Coinbase client are `crates/relay-arbiter`; the design is
 [docs/ARBITER.md](docs/ARBITER.md).
 
-Avex, the gym app, is the third source there. It has no internet, so Relay reads the training
-history it exports (Settings, Export, Training history), read only; `crates/relay-gym` reads the file
-and answers the `gym.*` ops. See [docs/GYM.md](docs/GYM.md).
+Avex, the gym app for Android and Wear OS, lives in this repository too, in `apps/avex` (its own
+Gradle build and its own **Avex** workflow; it moved from antho976/Avex with its history). It is
+the third source there. It has no internet, so Relay reads the training history it exports
+(Settings, Export, Training history), read only; `crates/relay-gym` reads the file and answers the
+`gym.*` ops. See [docs/GYM.md](docs/GYM.md).
 
 Open a repository from the sidebar, then add solo agents or a group of
 one or two builders sharing a reviewer. Code can edit the primary checkout or
@@ -77,8 +86,8 @@ end against your own phone.
 
 **Plugins** bundle skills, standing agent rules, documentation and MCP servers, and are switched
 on per project from the Plugins page or the plugin key on a project's sidebar row. The first is
-[Unreal Engine](plugins/unreal-engine/README.md): 20 game-development skills (design, levels,
-narrative, UI, animation, AI, C++, Blueprints, GAS, networking and more) and `relay unreal-mcp`,
+[Unreal Engine](plugins/unreal-engine/README.md): 16 skills checked against 5.9 (animation without motion capture,
+cinematics, worlds, gameplay and AI, UI, performance, C++, networking and more) and `relay unreal-mcp`,
 which builds the project, reads its log and drives a running editor through Remote Control and
 Python: play sessions with screenshots, tests, profiling, Blueprint reading, asset audits, and
 animation checks. The second is [Blender](plugins/blender/README.md): 6 skills and

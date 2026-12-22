@@ -1,0 +1,88 @@
+# Relay v5's window (docs/V5.md): one page, every kind of work a chat. Drawn with GPUI. Its own
+# workspace, so nothing of GPUI enters the root lock file and plain `cargo test` at the root
+# never builds it. It talks to the engine over the socket and links no engine code: what a chat
+# is and how it reads comes from relay-chat.
+[workspace]
+
+[package]
+name = "relay-desktop"
+version = "5.0.0-dev"
+edition = "2024"
+license = "UNLICENSED"
+publish = false
+
+[[bin]]
+name = "relay-desktop"
+path = "src/main.rs"
+
+[dependencies]
+relay-chat = { path = "../../crates/relay-chat" }
+# The wire's shapes (a chat as `chat.list` gives it) and the icons the design canvas draws.
+relay-bus = { path = "../../crates/relay-bus" }
+relay-client = { path = "../../crates/relay-client" }
+# A design's 3D models, drawn on the processor: the toolkit gives an app no 3D of its own.
+relay-solid = { path = "../../crates/relay-solid" }
+gpui = "=0.3.0"
+gpui_platform = { version = "0.3", features = ["font-kit", "wayland", "x11"] }
+# The languages a diff or a file is coloured in: what Relay's own projects are written in.
+gpui-component = { version = "1.0.0", features = [
+    "tree-sitter-rust", "tree-sitter-python", "tree-sitter-toml", "tree-sitter-kotlin", "tree-sitter-typescript", "tree-sitter-tsx",
+    "tree-sitter-javascript", "tree-sitter-bash", "tree-sitter-markdown", "tree-sitter-markdown-inline", "tree-sitter-yaml",
+    "tree-sitter-css", "tree-sitter-html", "tree-sitter-c", "tree-sitter-cpp",
+] }
+# Its text selection layer, mounted again inside the window's frame (shell.rs): the version
+# gpui-component brings.
+gpui-base = "=1.0.0"
+async-channel = "2"
+# Not used here: held for the libraries that are (zbus, smol). In 1.7.0 a thread of its pool never
+# ends and wakes twice a second for as long as the window is open; until a later one lets it.
+blocking = "=1.6.2"
+# Being told: a notification through the desktop's own service, on the bus library GPUI brings.
+notify-rust = "4"
+# The chat's terminal: the parser the engine reads a terminal's screen with, and its frames'
+# encoding.
+vt100 = "0.16"
+# One allocator arena for the window (main.rs): the version GPUI already brings.
+libc = "0.2"
+# A design's pictures, decoded for the canvas: the version GPUI already brings.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+base64 = "0.23"
+# The Phone tab's H.264 decoder: libavcodec's types and version, the library opened at run time
+# (src/mirror/avcodec.rs). The headers are the build's only need of FFmpeg.
+ffmpeg-sys-next = { version = "=9.1.1", default-features = false, features = ["avcodec"] }
+# Its pictures turned into the window's BGRA with the processor's vector instructions.
+yuvutils-rs = "0.8"
+# A note copied with its pictures: GPUI offers the Wayland clipboard words alone.
+wl-clipboard-rs = "0.9"
+# The text a hunk is taken back from, named to `file.write` so a file changed since is kept.
+sha2 = "0.11"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+
+[profile.release]
+debug = false
+# The window's own code is the largest thing it holds in memory that Relay decides: 32.6 MiB of
+# it at opt-level 3, most of it resident. Built for size it is 24.1 MiB and the window holds
+# 4 MiB less at rest, with every frame bar kept (docs/perf/V5-WINDOW-2026-12-15.md). Built as
+# one unit (`lto = "fat"`, one codegen unit) it holds 6 MiB less and takes 5 min 38 s to build
+# each time, against a minute and a half: not worth the wait.
+opt-level = "s"
+
+# What runs at every frame is built for speed all the same: layout, the scene and its maps. It
+# costs 0.3 MiB of the file and takes a sixth off what a frame takes.
+[profile.release.package.gpui]
+opt-level = 3
+[profile.release.package.taffy]
+opt-level = 3
+[profile.release.package.yuvutils-rs]
+opt-level = 3
+[profile.release.package.slotmap]
+opt-level = 3
+[profile.release.package.rustc-hash]
+opt-level = 3
+# And what draws a 3D model, pixel by pixel, at each step of its being turned.
+[profile.release.package.relay-solid]
+opt-level = 3
+[profile.dev.package.relay-solid]
+opt-level = 3

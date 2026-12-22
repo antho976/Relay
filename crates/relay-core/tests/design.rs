@@ -43,8 +43,8 @@ fn count(e: &Engine, sql: &str) -> i64 {
     e.store.lock().query_row(sql, [], |r| r.get(0)).unwrap()
 }
 
-fn drain(rx: &mut tokio::sync::broadcast::Receiver<Event>) -> Vec<Event> {
-    std::iter::from_fn(|| rx.try_recv().ok()).collect()
+fn drain(rx: &mut tokio::sync::broadcast::Receiver<std::sync::Arc<relay_core::engine::Sent>>) -> Vec<Event> {
+    std::iter::from_fn(|| rx.try_recv().ok()).map(|ev| Event::clone(&ev)).collect()
 }
 
 /// A page holding a laid-out card (a title, a photo, a group with a dot in it) and a side
@@ -584,4 +584,68 @@ fn measure_apply_500_and_get_5000() {
         drop(got);
     }
     println!("design.get, 5,000 nodes: median {:?} of {}", median(runs.clone()), runs.len());
+}
+
+/// The smallest .stl there is: one triangle, Z up as a printer has it.
+fn stl() -> Vec<u8> {
+    let mut bytes = vec![0u8; 84];
+    bytes[80] = 1;
+    for n in [0f32, 0., 1., 0., 0., 0., 4., 0., 0., 0., 0., 2.] {
+        bytes.extend(n.to_le_bytes());
+    }
+    bytes.extend([0, 0]);
+    bytes
+}
+
+#[test]
+fn a_3d_file_is_stored_and_a_frame_shows_it() {
+    use base64::Engine as _;
+    let encode = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+    let (e, _root) = project();
+    let id = create(&e);
+    let stored = ok(&e, "design.asset.add", json!({"design_id": id, "bytes_b64": encode(&stl())}));
+    let src = stored["src"].as_str().unwrap();
+    assert!(src.ends_with(".stl"), "{src}");
+    assert_eq!(stored["model"], json!({"triangles": 1, "size": [4.0, 2.0, 0.0], "parts": ["stl"]}));
+    assert_eq!(ok(&e, "design.asset.get", json!({"design_id": id, "src": src}))["media_type"], "model/stl");
+    // Cut short, or with nothing in it, it is refused here and not when it is drawn.
+    for bad in [&b"glTF\x02\0\0\0"[..], b"solid nothing"] {
+        assert_eq!(code(call(&e, "design.asset.add", json!({"design_id": id, "bytes_b64": encode(bad)}))), "design.asset");
+    }
+    ok(&e, "design.draw", json!({"design_id": id, "markup": format!("<model id=part src={src}/>")}));
+    let node = |id: i64| ok(&e, "design.get", json!({"design_id": id, "nodes": ["part"]}))["nodes"][0].clone();
+    assert_eq!((node(id)["kind"].as_str(), &node(id)["model"]), (Some("frame"), &json!({"src": src})));
+    assert_eq!(code(call(&e, "design.draw", json!({"design_id": id, "markup": "<model src=0123456789abcdef0123456789abcdef.glb/>"}))), "design.asset_not_found");
+    // One that moves says its clips; the frame that shows it is given the file and one of them,
+    // and what else it holds stays.
+    let lid = ok(&e, "design.asset.add", json!({"design_id": id, "bytes_b64": encode(include_bytes!("../../relay-solid/tests/lid.glb"))}));
+    assert_eq!(lid["model"]["clips"], json!([{"name": "Open", "seconds": 2.0}, {"name": "Shut", "seconds": 1.0}]));
+    ok(&e, "design.draw", json!({"design_id": id, "markup": format!("<model id=part turn=10 src={} clip=Open/>", lid["src"].as_str().unwrap())}));
+    assert_eq!(node(id)["model"], json!({"src": lid["src"], "turn": 10.0, "clip": "Open"}));
+    assert!(ok(&e, "design.read", json!({"design_id": id}))["markup"].as_str().unwrap().contains("clip=Open"));
+}
+
+/// A model is drawn, then changed part by part as its tags name them, and an undo gives it back.
+#[test]
+fn a_model_is_drawn_changed_by_part_and_undone() {
+    let (e, _root) = project();
+    let id = create(&e);
+    let draw = |markup: &str| ok(&e, "design.draw", json!({"design_id": id, "markup": markup}));
+    draw("<model id=stool turn=35>\n <cylinder id=seat size=\"36 4\" at=\"0 45 0\" color=#8B5A2B/>\n <pipe id=leg tube=3 points=\"11 45 11, 15 0 15\" mirror=xz/>\n <ring id=rail size=\"30 2 30\" at=\"0 14 0\"/>\n</model>");
+    let model = || ok(&e, "design.get", json!({"design_id": id, "nodes": ["stool"]}))["nodes"][0]["model"].clone();
+    let first = model();
+    assert_eq!(first, json!({"turn": 35.0, "parts": [
+        {"shape": "cylinder", "id": "seat", "size": [36.0, 4.0, 36.0], "at": [0.0, 45.0, 0.0], "color": "#8B5A2B"},
+        {"shape": "pipe", "id": "leg", "tube": 3.0, "points": [[11.0, 45.0, 11.0], [15.0, 0.0, 15.0]], "mirror": "xz"},
+        {"shape": "ring", "id": "rail", "size": [30.0, 2.0, 30.0], "at": [0.0, 14.0, 0.0]}]}));
+    let changed = draw("<model id=stool view=2d><cylinder id=seat color=#224466/><del id=rail/><box id=pad size=\"30 3 30\" at=\"0 49 0\"/></model>");
+    let next = model();
+    assert_eq!((next["view"].as_str(), next["turn"].as_f64(), next["parts"].as_array().unwrap().len()), (Some("2d"), Some(35.), 3));
+    assert_eq!((&next["parts"][0]["color"], &next["parts"][0]["size"]), (&json!("#224466"), &first["parts"][0]["size"]));
+    assert_eq!(next["parts"][2]["id"], "pad");
+    ok(&e, "audit.undo", json!({"audit_id": changed["audit_id"]}));
+    assert_eq!(model(), first);
+    // Read back as markup it says itself, and drawn from that it is the same model.
+    let said = ok(&e, "design.read", json!({"design_id": id, "nodes": ["stool"]})).to_string();
+    assert!(said.contains("<model") && said.contains("<ring id=rail"), "{said}");
 }

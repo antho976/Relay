@@ -1,6 +1,6 @@
 //! The Git panel's reading of engine results: which files are staged, unstaged or in conflict,
-//! the one-line summary of a change list, where a unified diff's lines land in the file, and the
-//! commit graph's lanes. Rows are `git.status` / `git.log` JSON, read as the panel reads them.
+//! the one-line summary of a change list, where a unified diff's lines land in the file, one of
+//! its hunks taken back, and the commit graph's lanes. Rows are `git.status` / `git.log` JSON, read as the panel reads them.
 use serde_json::Value;
 
 fn text<'a>(v: &'a Value, key: &str) -> &'a str {
@@ -104,6 +104,71 @@ pub fn diff_marks(unified: &str) -> (Vec<usize>, Vec<usize>) {
         }
     }
     (removed, added)
+}
+
+/// Each line of `text` with its ending, split where [`diff_lines`] splits, so the pieces put
+/// together are `text` again.
+fn lines_ended(text: &str) -> Vec<&str> {
+    let (bytes, mut lines, mut start, mut at) = (text.as_bytes(), Vec::new(), 0, 0);
+    while at < bytes.len() {
+        if matches!(bytes[at], b'\n' | b'\r') {
+            if bytes[at] == b'\r' && bytes.get(at + 1) == Some(&b'\n') {
+                at += 1;
+            }
+            lines.push(&text[start..=at]);
+            start = at + 1;
+        }
+        at += 1;
+    }
+    if start < text.len() {
+        lines.push(&text[start..]);
+    }
+    lines
+}
+
+/// Where a hunk of a unified diff starts to change: its `@@` line, and its first removed line
+/// (on the old side) or added line (on the new one), one-based, whichever comes first.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HunkStart {
+    pub header: String,
+    pub added: bool,
+    pub line: usize,
+}
+
+/// The hunks of a unified diff, each where it starts to change.
+pub fn hunk_starts(unified: &str) -> Vec<HunkStart> {
+    let (mut starts, mut open): (Vec<HunkStart>, Option<(String, usize, usize)>) = (Vec::new(), None);
+    for line in diff_lines(unified) {
+        if let Some((old_start, _, new_start, _)) = hunk_header(line) {
+            open = Some((line.to_string(), old_start, new_start));
+            continue;
+        }
+        let Some((header, old, new)) = open.as_mut() else { continue };
+        match line.as_bytes().first() {
+            Some(change @ (b'-' | b'+')) => {
+                let added = *change == b'+';
+                starts.push(HunkStart { header: std::mem::take(header), added, line: if added { *new } else { *old } + 1 });
+                open = None;
+            }
+            Some(b'\\') => {}
+            _ => {
+                *old += 1;
+                *new += 1;
+            }
+        }
+    }
+    starts
+}
+
+/// `new` with one hunk of the diff from `old` taken back: the lines its `@@` header names in
+/// `new` swapped for the lines it names in `old`, each side's own bytes and line endings kept.
+/// None when the header does not parse or names lines a side does not have.
+pub fn undo_hunk(old: &str, new: &str, header: &str) -> Option<String> {
+    let (old_start, old_length, new_start, new_length) = hunk_header(header)?;
+    let (old, new) = (lines_ended(old), lines_ended(new));
+    let back = old.get(old_start..old_start.checked_add(old_length)?)?;
+    let (before, after) = (new.get(..new_start)?, new.get(new_start.checked_add(new_length)?..)?);
+    Some(before.iter().chain(back).chain(after).copied().collect())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -357,5 +422,61 @@ mod graph_tests {
         );
         assert!(graph[3].links.contains(&(1, 0)) && graph[3].links.contains(&(1, 1)));
         assert!(!graph[3].links.iter().any(|(kind, _)| *kind == 2));
+    }
+}
+
+#[cfg(test)]
+mod undo_tests {
+    use super::*;
+    use similar::TextDiff;
+
+    /// The diff as the engine's `git.diff.file` writes it.
+    fn unified(old: &str, new: &str) -> String {
+        TextDiff::from_lines(old, new).unified_diff().context_radius(3).to_string()
+    }
+
+    #[test]
+    fn a_hunk_taken_back_leaves_the_others() {
+        let old = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\n";
+        let new = "a\nB\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\nm\n";
+        let starts = hunk_starts(&unified(old, new));
+        assert_eq!(starts.iter().map(|start| (start.added, start.line)).collect::<Vec<_>>(), vec![(false, 2), (true, 13)]);
+        let first = undo_hunk(old, new, &starts[0].header).unwrap();
+        assert_eq!(first, "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\nm\n");
+        assert_eq!(hunk_starts(&unified(old, &first)).len(), 1);
+        assert_eq!(undo_hunk(old, new, &starts[1].header).unwrap(), "a\nB\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\n");
+    }
+
+    #[test]
+    fn every_hunk_taken_back_is_the_old_text() {
+        let cases = [
+            ("one\ntwo\nthree\n", "zero\none\nthree\nfour\n"),
+            ("x\n", ""),
+            ("", "fn main() {}\n"),
+            ("a\nb", "a\nb\nc"),
+            ("a\r\nb\r\nc\r\n", "a\r\nB\r\nc\r\n"),
+            ("1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n", "1\n2\nthree\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\nfourteen\n15\n16\n17\n"),
+        ];
+        for (old, new) in cases {
+            let mut now = new.to_string();
+            // From the last, so the ones before keep their place in the new text.
+            for start in hunk_starts(&unified(old, new)).iter().rev() {
+                now = undo_hunk(old, &now, &start.header).unwrap();
+            }
+            assert_eq!(now, old, "{new:?} back to {old:?}");
+        }
+    }
+
+    #[test]
+    fn a_header_beyond_the_text_takes_nothing_back() {
+        assert_eq!(undo_hunk("a\n", "b\n", "@@ -5,2 +1 @@"), None);
+        assert_eq!(undo_hunk("a\n", "b\n", "@@ -1 +3,4 @@"), None);
+        assert_eq!(undo_hunk("a\n", "b\n", "not a hunk"), None);
+    }
+
+    #[test]
+    fn line_endings_are_kept_as_each_side_has_them() {
+        assert_eq!(lines_ended("a\r\nb\rc\nd"), vec!["a\r\n", "b\r", "c\n", "d"]);
+        assert_eq!(lines_ended("a\r\nb\rc\nd").len(), diff_lines("a\r\nb\rc\nd").len());
     }
 }

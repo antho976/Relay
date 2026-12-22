@@ -58,6 +58,8 @@ payload!(#[schemars(rename = "DesignGetIn")] GetIn {
     /// in `left` what changed outside them.
     #[schemars(range(min = 0))]
     pub since_rev: Option<i64>,
+    /// Also the parts the design keeps (design.draw), in `parts`.
+    pub parts: Option<bool>,
 });
 result!(#[schemars(rename = "DesignGetOut")] GetOut {
     pub design: Design,
@@ -92,6 +94,9 @@ result!(#[schemars(rename = "DesignGetOut")] GetOut {
     /// (design.picture.add): at most 128 of them.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub credits: BTreeMap<String, PictureCredit>,
+    /// With `parts`: the parts the design keeps, each name with the `<part>` that named it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub parts: BTreeMap<String, String>,
 });
 op!(Get, "design.get", GetIn => GetOut,
     OpMeta::query(Scope::Project, 12, "A design and its nodes: all, one page's (by id or name), the pages alone, some nodes with what is inside them, or only what changed since a rev"));
@@ -257,6 +262,83 @@ op!(Apply, "design.apply", ApplyIn => ApplyOut,
     OpMeta::mutation(Scope::Project, 12, "Add, change, move, copy or delete a design's nodes and name its colours and styles, in one all-or-none list of up to 2000 edits, only when the person asked for it (a design holds at most 5000 nodes and 1536 KiB; an id an edit adds can be a parent later in the list); returns the new rev and each edit's node id; see the result with design.render")
         .undo(Undo::Inverse).emits(&["design.changed"]));
 
+/// The most markup one `design.draw` takes, in bytes.
+pub const MAX_MARKUP: usize = 512 * 1024;
+
+payload!(#[schemars(rename = "DesignDrawIn")] DrawIn {
+    /// The design to draw on. Left out, a new design is made, named by `title`.
+    pub design_id: Option<Id>,
+    /// The project a new design is made in. An agent may leave it out: its own project.
+    pub project_id: Option<Id>,
+    /// A new design's name.
+    pub title: Option<String>,
+    /// The page what is outermost goes on: its id, or its name when no other page has that name.
+    /// Default: the design's first page.
+    pub page: Option<String>,
+    /// Nested tags, one per node: `<col id=login w=390 h=844 fill=#fff gap=16 pad="72 24">` holding
+    /// `<text size=30 weight=700>Welcome back</text>`. The tag is the kind (frame, also row and
+    /// col for a frame laid out; group, rect, ellipse, line, text, sticky, path, image, polygon,
+    /// icon, page), an attribute a field, and what a tag holds is inside it. A tag with an `id`
+    /// the design has changes that node; `<del id>`, `<move id into>`, `<copy id as>`,
+    /// `<color name=#hex>` and `<style name …>` are the other edits. What is drawn more than
+    /// once is named once, `<part name=nav-row icon=file label="">` holding one node that says
+    /// `{icon}` and `{label}` where they go, and placed with `<nav-row icon=home label=Home/>`;
+    /// the design keeps its parts for later calls.
+    /// `<model id=stool w=400 h=400>` is a 3D object the person turns: solids with their sizes,
+    /// `<cylinder id=seat size="36 4 36" at="0 45 0" color=#8B5A2B/>`, or a stored .glb's `src`.
+    #[schemars(length(min = 1, max = MAX_MARKUP))]
+    pub markup: String,
+    /// Refuse (`design.stale`) when a node the markup changes was changed after this rev.
+    pub base_rev: Option<i64>,
+});
+result!(#[schemars(rename = "DesignDrawOut")] DrawOut {
+    pub design_id: Id,
+    pub rev: i64,
+    pub prev_rev: i64,
+    /// The outermost tags' nodes, in the order written.
+    pub ids: Vec<String>,
+    /// Nodes added, and nodes changed.
+    pub added: u32,
+    pub changed: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audit_id: Option<Id>,
+    /// The parts this markup named, which the design now keeps.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<String>,
+    /// What was put right or left out on the way, each with its line.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+});
+op!(Draw, "design.draw", DrawIn => DrawOut,
+    OpMeta::mutation(Scope::Project, 12, "Draw on a design, or change what is on it, from markup: nested tags, one per node, applied all or none, only when the person asked for it; with no design_id it makes the design; returns the outermost nodes' ids and the new rev")
+        .undo(Undo::Inverse).emits(&["design.changed"]));
+
+payload!(#[schemars(rename = "DesignReadIn")] ReadIn {
+    pub design_id: Id,
+    /// Only this page and what is on it: its id, or its name when no other page has that name.
+    pub page: Option<String>,
+    /// Only these nodes (1 to 500 ids) and what is inside them.
+    #[schemars(length(min = 1, max = GET_NODES_MAX))]
+    pub nodes: Option<Vec<String>>,
+});
+result!(#[schemars(rename = "DesignReadOut")] ReadOut {
+    pub design_id: Id,
+    pub title: String,
+    pub rev: i64,
+    /// The nodes as the markup `design.draw` takes, every tag with its id.
+    pub markup: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub colors: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub styles: BTreeMap<String, Style>,
+    /// The parts the design keeps, each as the `<part>` that named it. Left out when only
+    /// some nodes were asked for.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub parts: BTreeMap<String, String>,
+});
+op!(Read, "design.read", ReadIn => ReadOut,
+    OpMeta::query(Scope::Project, 12, "A design as the markup design.draw takes, about half the size of design.get's nodes: all of it, one page, or some nodes with what is inside them"));
+
 payload!(#[schemars(rename = "DesignFindIn")] FindIn {
     pub design_id: Id,
     /// Only on this page: its id, or its name when no other page has that name.
@@ -358,34 +440,50 @@ op!(Fonts, "design.fonts", FontsIn => FontsOut,
 
 payload!(#[schemars(rename = "DesignAssetAddIn")] AssetAddIn {
     pub design_id: Id,
-    /// An absolute path to a PNG, JPEG, GIF, WebP or SVG file on this machine, at most 20 MiB,
-    /// copied in.
+    /// An absolute path to a PNG, JPEG, GIF, WebP or SVG picture, or a .glb or .stl 3D file, on
+    /// this machine, at most 20 MiB, copied in.
     pub path: Option<String>,
     /// The picture itself, base64, instead of `path` (at most 1 MiB decoded).
     pub bytes_b64: Option<String>,
 });
+result!(#[schemars(rename = "DesignStoredModel")] StoredModel {
+    pub triangles: u64,
+    /// Width, height and depth in the file's own units.
+    pub size: [f64; 3],
+    /// Its meshes' names, the first 40.
+    pub parts: Vec<String>,
+    /// The movements it has, which the person plays: a walk, a lid that opens.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clips: Vec<StoredClip>,
+});
+result!(#[schemars(rename = "DesignStoredClip")] StoredClip { pub name: String, pub seconds: f64 });
 result!(#[schemars(rename = "DesignAssetAddOut")] AssetAddOut {
-    /// What an image node's `src` names.
+    /// What an image node's `src`, or a frame's `model.src` for a 3D file, names.
     pub src: String,
     /// Where the copy is.
     pub path: String,
     /// Its natural size in px: an SVG's width and height, the missing one taken from its
-    /// viewBox's aspect, else the viewBox's size, else 300 by 150.
+    /// viewBox's aspect, else the viewBox's size, else 300 by 150. A 3D file's is the frame to
+    /// show it in.
     pub w: u32,
     pub h: u32,
+    /// What a 3D file holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<StoredModel>,
 });
 op!(AssetAdd, "design.asset.add", AssetAddIn => AssetAddOut,
-    OpMeta::mutation(Scope::Project, 12, "Store a picture for a design's image nodes; returns the src to give them"));
+    OpMeta::mutation(Scope::Project, 12, "Store a picture, or a .glb or .stl 3D file, for a design; returns the src to give its node"));
 
 payload!(#[schemars(rename = "DesignAssetGetIn")] AssetGetIn {
     pub design_id: Id,
-    /// An image node's `src`, as `design.asset.add` gave it.
+    /// An image node's or a model's `src`, as `design.asset.add` gave it.
     pub src: String,
     /// Where this piece starts, in bytes (default 0): the `next` of the piece before.
     pub offset: Option<u64>,
 });
 result!(#[schemars(rename = "DesignAssetGetOut")] AssetGetOut {
-    /// `image/png`, `image/jpeg`, `image/gif`, `image/webp` or `image/svg+xml`, from its name.
+    /// `image/png`, `image/jpeg`, `image/gif`, `image/webp`, `image/svg+xml`, `model/gltf-binary`
+    /// or `model/stl`, from its name.
     pub media_type: String,
     /// The whole picture's length in bytes.
     pub size: u64,
@@ -618,6 +716,29 @@ op!(Render, "design.render", RenderIn => RenderOut,
     OpMeta::query(Scope::Project, 12, "See a design: a PNG of a page or some of its nodes (shown to you as an image), at rest, at a time of its motion or as a contact sheet of frames, and every node's laid-out box in page px, hugged text measured, with layout issues; drawn by Relay's desktop app, which must be open")
         .doors(Doors::SocketOnly));
 
+payload!(#[schemars(rename = "DesignThumbIn")] ThumbIn {
+    pub design_id: Id,
+    /// The layer to picture. Default: the design's first artboard, or its first page when it has
+    /// none.
+    pub node: Option<String>,
+    /// The box it is shown in, in px of the screen, 16 to 2048 each way.
+    #[schemars(range(min = THUMB_MIN, max = THUMB_MAX))]
+    pub w: u32,
+    #[schemars(range(min = THUMB_MIN, max = THUMB_MAX))]
+    pub h: u32,
+});
+pub const THUMB_MIN: u32 = 16;
+pub const THUMB_MAX: u32 = 2048;
+result!(#[schemars(rename = "DesignThumbOut")] ThumbOut {
+    /// The rev it shows.
+    pub rev: i64,
+    /// The PNG on this machine; none when nothing in it is visible.
+    pub png: Option<RenderPng>,
+});
+op!(Thumb, "design.thumb", ThumbIn => ThumbOut,
+    OpMeta::query(Scope::Project, 12, "A design's small picture for a tile or a card, kept until the design changes")
+        .actors(Actors::UserOnly));
+
 payload!(#[schemars(rename = "DesignRenderServeIn")] ServeIn {
     /// The font families this app can draw, at most 2000, each 1 to 200 characters: what
     /// design.fonts answers and design.apply's font warnings read.
@@ -701,6 +822,9 @@ pub fn entries() -> Vec<OpEntry> {
         OpEntry::of::<Restore>(),
         OpEntry::of::<Purge>(),
         OpEntry::of::<Apply>().located(crate::design::locate),
+        OpEntry::of::<Draw>(),
+        OpEntry::of::<Read>(),
+        OpEntry::of::<Thumb>(),
         OpEntry::of::<Find>(),
         OpEntry::of::<Fonts>(),
         OpEntry::of::<IconSave>(),

@@ -15,8 +15,8 @@ use relay_bus::types::{Id, Plugin, PluginDoc, PluginMcpServer, PluginSkill};
 use rusqlite::Connection;
 use serde::Deserialize;
 use std::collections::BTreeMap;
-use std::path::Path;
-use std::sync::OnceLock;
+use std::path::{Path, PathBuf};
+use std::sync::{OnceLock, PoisonError, RwLock};
 
 /// One plugin folder as the build script embedded it.
 pub struct BundledPlugin {
@@ -69,9 +69,21 @@ pub struct McpServer {
     pub env: BTreeMap<String, String>,
     #[serde(default)]
     pub tools: Vec<String>,
+    /// Whether the person is asked before each of its tools runs, as for any tool a chat's
+    /// settings do not allow (the default). `"asks": false` in `plugin.json` is for a server whose
+    /// tools reach nothing but the checkout's own files and run nothing they are given (Art's
+    /// recipes are Starlark, which opens no file, process or network): a yes to every call of it
+    /// only stands between the person and the work. A chat's launch allows such a server whole.
+    #[serde(default = "asked")]
+    pub asks: bool,
+}
+
+fn asked() -> bool {
+    true
 }
 
 /// One skill folder inside a plugin.
+#[derive(Clone)]
 pub struct SkillEntry {
     /// Folder name, which is also the skill's provider-visible name.
     pub dir: String,
@@ -81,10 +93,13 @@ pub struct SkillEntry {
     pub files: Vec<(&'static str, &'static [u8])>,
 }
 
+#[derive(Clone)]
 pub struct Loaded {
     pub bundle: &'static BundledPlugin,
     pub manifest: Manifest,
     pub skills: Vec<SkillEntry>,
+    /// The folder its texts came from instead of the engine (`plugins.dir`, plugin_folder.rs).
+    pub from: Option<PathBuf>,
 }
 
 impl Loaded {
@@ -113,7 +128,7 @@ impl Loaded {
 
 /// Every bundled plugin, parsed once. A folder with an unreadable manifest is skipped with a
 /// warning rather than taking the engine down.
-pub fn all() -> &'static [Loaded] {
+pub fn bundled() -> &'static [Loaded] {
     static LOADED: OnceLock<Vec<Loaded>> = OnceLock::new();
     LOADED.get_or_init(|| BUNDLED.iter().filter_map(|bundle| match load(bundle) {
         Ok(loaded) => Some(loaded),
@@ -124,11 +139,24 @@ pub fn all() -> &'static [Loaded] {
     }).collect())
 }
 
+/// The plugins in use now when they are not the bundled ones. Replaced whole and never freed: what
+/// was handed out before stays good, and an edit is rare.
+static IN_USE: RwLock<Option<&'static [Loaded]>> = RwLock::new(None);
+
+/// Every plugin in use: the bundled ones, with the texts of `plugins.dir` where it has them.
+pub fn all() -> &'static [Loaded] {
+    IN_USE.read().unwrap_or_else(PoisonError::into_inner).unwrap_or_else(bundled)
+}
+
+pub(crate) fn replace(plugins: Vec<Loaded>) {
+    *IN_USE.write().unwrap_or_else(PoisonError::into_inner) = Some(plugins.leak());
+}
+
 pub fn get(id: &str) -> Option<&'static Loaded> {
     all().iter().find(|plugin| plugin.id() == id)
 }
 
-fn load(bundle: &'static BundledPlugin) -> Result<Loaded> {
+pub(crate) fn load(bundle: &'static BundledPlugin) -> Result<Loaded> {
     let raw = bundle
         .files
         .iter()
@@ -157,6 +185,7 @@ fn load(bundle: &'static BundledPlugin) -> Result<Loaded> {
         bundle,
         manifest,
         skills: skills.into_values().filter(|skill| !skill.body.is_empty()).collect(),
+        from: None,
     })
 }
 
@@ -266,6 +295,7 @@ pub fn to_bus(plugin: &Loaded, enabled_in: Vec<Id>, suggested_for: Vec<Id>) -> P
         id: manifest.id.clone(),
         name: manifest.name.clone(),
         version: manifest.version.clone(),
+        from: plugin.from.as_ref().map(|dir| dir.display().to_string()),
         category: manifest.category.clone(),
         summary: manifest.summary.clone(),
         description: manifest.description.clone(),
@@ -330,6 +360,25 @@ pub fn mcp_servers(
     Ok(out)
 }
 
+/// The servers of [`mcp_servers`] whose tools run unasked ([`McpServer::asks`]), by name: a chat's
+/// launch allows each whole (`mcp__<name>`). A name taken by an earlier plugin is that plugin's,
+/// as there.
+pub fn unasked_servers(conn: &Connection, project_id: Id) -> Result<Vec<String>> {
+    let (mut seen, mut out) = (Vec::new(), Vec::new());
+    for plugin in enabled_for(conn, project_id)? {
+        for server in &plugin.manifest.mcp_servers {
+            if server.name == "relay" || seen.contains(&server.name) {
+                continue;
+            }
+            seen.push(server.name.clone());
+            if !server.asks {
+                out.push(server.name.clone());
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// The brief section that makes an enabled plugin's rules part of every agent's standing
 /// context: its instructions verbatim, then the servers it runs. Its skills are not listed
 /// again: the instructions name each one, and the provider lists every installed skill with its
@@ -351,7 +400,9 @@ pub fn brief_section(conn: &Connection, project_id: Id) -> Result<String> {
         if !out.is_empty() {
             out.push_str("\n\n");
         }
-        out.push_str(&format!("### {} plugin (on for this project)\n\n", plugin.manifest.name));
+        // Which texts these are: they change between two sessions when the person edits them.
+        let from = plugin.from.as_ref().map(|dir| format!(", read live from {}", dir.display())).unwrap_or_default();
+        out.push_str(&format!("### {} plugin {} (on for this project{from})\n\n", plugin.manifest.name, plugin.manifest.version));
         let instructions = plugin.instructions();
         if !instructions.is_empty() {
             out.push_str(&instructions);
@@ -371,6 +422,15 @@ pub fn brief_section(conn: &Connection, project_id: Id) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Art's tools reach only the checkout and run nothing they are given, so a chat runs them
+    /// unasked; every other bundled server (Blender's runs any Python) is still asked about.
+    #[test]
+    fn only_arts_server_runs_unasked() {
+        let unasked: Vec<&str> = all().iter().flat_map(|plugin| &plugin.manifest.mcp_servers).filter(|server| !server.asks).map(|server| server.name.as_str()).collect();
+        assert_eq!(unasked, ["art"]);
+        assert!(get("blender").unwrap().manifest.mcp_servers.iter().all(|server| server.asks));
+    }
 
     #[test]
     fn the_unreal_engine_plugin_is_bundled_and_complete() {
@@ -417,6 +477,32 @@ mod tests {
     /// The brief carries a plugin's instructions and not its skill list (the provider lists the
     /// skills, descriptions and all): so the instructions are where an agent learns which skill
     /// to load, and must name every one, and stay short, since every session pays for them.
+    /// An agent sees only the names of a server's tools until it loads them, so a skill that does
+    /// not say which are for its work leaves them unused.
+    #[test]
+    fn every_skill_beside_tools_says_which_to_load() {
+        for (id, whole) in [("unreal-engine", "unreal-pipeline"), ("blender", "blender-fundamentals")] {
+            let plugin = get(id).unwrap();
+            let server = &plugin.manifest.mcp_servers[0];
+            let prefix = format!("mcp__{}__", server.name);
+            for skill in &plugin.skills {
+                let line = skill.body.lines().find(|line| line.contains(&format!("`select:{prefix}"))).unwrap_or_else(|| panic!("{} loads no tools", skill.dir));
+                let list = line.split("`select:").nth(1).unwrap().split('`').next().unwrap();
+                let named: Vec<&str> = list.split(',').map(|tool| tool.strip_prefix(&prefix).unwrap_or_else(|| panic!("{}: {tool}", skill.dir))).collect();
+                for tool in &named {
+                    assert!(server.tools.iter().any(|known| known == tool), "{} loads {tool}, which is not served", skill.dir);
+                    assert!(skill.body.matches(*tool).count() > 1, "{} does not say what {tool} is for", skill.dir);
+                }
+                // Loading them all costs some 29 KB of schemas, so it may only name the rest.
+                if skill.dir == whole {
+                    for tool in &server.tools {
+                        assert!(skill.body.contains(tool.as_str()), "{whole} does not name {tool}");
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn every_plugins_standing_rules_name_its_skills_and_stay_short() {
         for plugin in all() {

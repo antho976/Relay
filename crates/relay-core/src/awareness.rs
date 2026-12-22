@@ -76,14 +76,31 @@ pub fn session_brief_path(session: &str) -> String {
     format!(".relay/sessions/{session}/session-brief.md")
 }
 
-/// The one line that overrides an agent's reflex to reach for its provider's own messaging.
-pub const COMMS_HINT: &str = "Coordinate with peers through Relay mailbox.send \
-(`$RELAY_BIN q mailbox.send`). It reaches every provider, including Codex sessions; your \
-provider's own cross-agent messaging does not see them. Send \
-`{\"to\":\"*\",\"text\":\"...\"}` to broadcast; mailbox.outbox shows what you sent.";
-
 /// The live peer table. `engine` supplies each peer's most recent PTY output, which is the
 /// only signal Relay has for a provider that runs no lifecycle hooks at all (D108).
+/// How long an idle session's claims stand for work under way. Past this, they are what it
+/// left: a session idle overnight is not working on its files, whatever it claimed.
+pub const IDLE_CLAIMS_HOURS: i64 = 12;
+
+/// Whether what a session in `state` claimed is what it left rather than work under way: it is
+/// not running (parked, asleep since a restart, exited, closed), or it has been idle for
+/// [`IDLE_CLAIMS_HOURS`] since `last`, its last output or change of state.
+pub fn claims_stale(state: relay_bus::types::SessionState, last: Option<&str>) -> bool {
+    use relay_bus::types::SessionState as S;
+    match state {
+        S::Created | S::Spawning | S::Running | S::Blocked => false,
+        S::Idle => last.and_then(|at| at.parse::<jiff::Timestamp>().ok())
+            .is_some_and(|at| jiff::Timestamp::now().duration_since(at) > jiff::SignedDuration::from_hours(IDLE_CLAIMS_HOURS)),
+        S::Parked | S::Restorable | S::Exited | S::Closed => true,
+    }
+}
+
+/// [`claims_stale`] in SQL, for a query that joins `sessions s`; `?{now}` is the time now.
+pub fn claims_stale_sql(now: usize) -> String {
+    format!("(s.state NOT IN ('created','spawning','running','idle','blocked') OR (s.state = 'idle'
+        AND julianday(?{now}) - julianday(MAX(COALESCE(s.last_output_at, ''), s.updated_at)) > {IDLE_CLAIMS_HOURS} / 24.0))")
+}
+
 pub fn peers(
     conn: &Connection,
     project_id: Id,
@@ -137,6 +154,9 @@ pub fn peers(
             .and_then(|engine| engine.pty(session.id))
             .and_then(|pty| pty.last_output_at())
             .or(session.last_output_at);
+        // Since it last wrote or changed state, whichever is later: both are RFC 3339 in UTC.
+        let last = last_output_at.as_deref().filter(|at| *at > session.updated_at.as_str()).unwrap_or(&session.updated_at);
+        let claims_stale = claims_stale(session.state, Some(last));
         out.push(Peer {
             session: session.name,
             provider: session.provider,
@@ -147,6 +167,7 @@ pub fn peers(
             claimed,
             last_output_at,
             intent: session.intent,
+            claims_stale,
         });
     }
     Ok(out)
@@ -324,9 +345,15 @@ pub fn brief(
         state.push_str(&format!("\n\n{label}:\n{assignment}"));
     }
 
-    let peer_rows = peers(conn, session.project_id, Some(&session.name), engine)?;
+    let (peer_rows, away): (Vec<Peer>, Vec<Peer>) = peers(conn, session.project_id, Some(&session.name), engine)?
+        .into_iter().partition(|p| !p.claims_stale);
+    // Asleep, or idle for long: named, so that nobody waits on files they only left.
+    let away = if away.is_empty() { String::new() } else {
+        format!("\nNot working now, their claims not held: {}.",
+            away.iter().map(|p| format!("{} ({})", p.session, sessions::state_str(p.state))).collect::<Vec<_>>().join(", "))
+    };
     let peers_text = if peer_rows.is_empty() {
-        "No live peers.".to_string()
+        format!("No live peers.{away}")
     } else {
         let lines = peer_rows
             .iter()
@@ -348,7 +375,7 @@ pub fn brief(
                 )
             })
             .collect::<Vec<_>>();
-        capped_lines(lines, "`session.peers`")
+        format!("{}{away}", capped_lines(lines, "`session.peers`"))
     };
 
     let adjacent = if let Some(module_id) = module_id {
@@ -442,12 +469,12 @@ pub fn brief(
     // No comms section: the compact half always travels behind the role instructions
     // (`providers::role_instructions`), which say how to reach peers already.
     let compact = format!(
-        "# Relay session brief\n\n## Current state\n{}\n\n## Live peers\n{}\n\n## Adjacent tasks\n{}\n\n## Assignment\nRun `session.bootstrap` for your launch assignment and current task.\n\n## Enabled skills\n{}\n\n## Enabled plugins\n{}",
+        "# Relay session brief\n\n## Current state\n{}\n\n## Live peers\n{}\n\n## Adjacent tasks\n{}\n\n## Assignment\n`relay q session.bootstrap` answers your launch assignment and current task (a chat's is what the person wrote).\n\n## Enabled skills\n{}\n\n## Enabled plugins\n{}",
         state_public, parts.peers, parts.adjacent, skills_summary, parts.plugins,
     );
     let text = format!(
         "# Relay session brief\n\n## Current state\n{}\n\n## Live peers\n{}\n\n## Adjacent tasks\n{}\n\n## Comms\n{}\n\n## Enabled skills\n{}\n\n## Enabled plugins\n{}",
-        parts.state, parts.peers, parts.adjacent, COMMS_HINT, parts.skills, parts.plugins,
+        parts.state, parts.peers, parts.adjacent, crate::providers::comms_hint(session.provider), parts.skills, parts.plugins,
     );
     Ok(BriefOut {
         text,
@@ -576,7 +603,7 @@ pub fn bootstrap(
         peers: peers(conn, session.project_id, Some(&session.name), Some(engine))?,
         can_call,
         discovery: crate::providers::DISCOVERY_HINT.to_string(),
-        comms: COMMS_HINT.to_string(),
+        comms: crate::providers::comms_hint(session.provider).to_string(),
         guardrails,
     })
 }

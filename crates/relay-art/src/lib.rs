@@ -1,0 +1,140 @@
+//! The agent-first 3D art tool (docs/ART.md). A recipe is a Starlark file in the shape of
+//! game-test's `Art/Home/kit.py`; [`eval`] runs it into a [`recipe::Recipe`] (parts, not yet
+//! geometry), and [`build`] makes each asset's mesh natively on `relay-mesh`.
+
+pub mod build;
+pub mod cache;
+pub mod check;
+pub mod cloth;
+pub mod daemon;
+pub mod engine;
+pub mod finish;
+pub mod gltf;
+pub mod hull;
+pub mod mcp;
+pub mod query;
+pub mod recipe;
+pub mod render;
+pub mod rig;
+pub mod service;
+pub mod shapes;
+pub mod solid;
+pub mod spec;
+pub mod tex;
+mod star_cloth;
+mod star_solid;
+mod star_figure;
+mod star_human;
+mod star_tex;
+mod starlib;
+pub mod threads;
+pub mod view;
+
+pub use recipe::{Recipe, RecipeError, Span};
+pub use starlib::{bend_path, nearest, rr_points, seed_of};
+
+use starlark::environment::{GlobalsBuilder, LibraryExtension, Module};
+use starlark::eval::Evaluator;
+use starlark::syntax::{AstModule, Dialect};
+
+/// Builds and finishes one asset of a recipe: parts, join, `done()`. An asset with no `done()`
+/// is finished with kit.py's defaults.
+pub fn build_asset(asset: &recipe::AssetRecipe) -> finish::Finished {
+    let done = asset.done.clone().unwrap_or(recipe::Done { collide: recipe::Collide::Hull, ao: 0.10, sharp: 50., lods: Vec::new(), shatter: None });
+    finish::finish(&asset.name, build::assemble(asset).expect("a recipe that builds"), &done, &asset.hulls)
+}
+
+/// The recipe dialect: Python syntax with `def`, lambdas, comprehensions and top-level loops;
+/// no `load` of files, no clock, no network.
+fn dialect() -> Dialect {
+    Dialect { enable_top_level_stmt: true, enable_def: true, enable_lambda: true, enable_keyword_only_arguments: true, ..Dialect::Extended }
+}
+
+fn globals() -> starlark::environment::Globals {
+    GlobalsBuilder::extended_by(&[LibraryExtension::StructType, LibraryExtension::Json, LibraryExtension::Map, LibraryExtension::Filter, LibraryExtension::Partial])
+        .with(starlib::globals)
+        .with(star_figure::figures)
+        .with_namespace("math", starlib::math)
+        .with_namespace("vec", starlib::vec)
+        .with_namespace("solid", star_solid::solid)
+        .with_namespace("tex", star_tex::tex)
+        .with_namespace("cloth", star_cloth::cloth_calls)
+        .build()
+}
+
+/// Runs a recipe's text. `file` is the name its errors and spans use.
+pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
+    let ast = AstModule::parse(file, source.to_owned(), &dialect()).map_err(|e| error(file, e))?;
+    let store = starlib::Store { file: file.to_string(), ..Default::default() };
+    let globals = globals();
+    let result = Module::with_temp_heap(|module| {
+        let mut ev = Evaluator::new(&module);
+        // A runaway loop stops rather than holding the daemon.
+        let _ = ev.set_max_callstack_size(200);
+        ev.before_stmt_for_dap(starlark::eval::BeforeStmtFunc::from_dyn(Box::new(Limit::new())));
+        ev.extra = Some(&store);
+        ev.eval_module(ast, &globals).map(|_| ())
+    });
+    result.map_err(|e| error(file, e))?;
+    let mut recipe = store.recipe.into_inner();
+    for a in &recipe.assets {
+        if a.done.is_none() {
+            recipe.warnings.push(recipe::Warning { at: a.span.clone(), message: format!("{} was started but never done(), so it is not built", a.name), fix: "end it with .done()".to_string() });
+        }
+        if let Some(t) = &a.texture {
+            let mut mats = build::slots(a);
+            mats.extend(t.high.iter().map(|p| p.mat.clone()));
+            recipe.warnings.extend(star_tex::unknown(t, &mats, &a.name));
+        }
+    }
+    Ok(recipe)
+}
+
+/// The most statements a recipe runs, and the longest it may take, before it is stopped: a loop
+/// that never ends would otherwise hold a daemon thread, and the agent's call, for good.
+/// `RELAY_ART_EVAL_STEPS` and `RELAY_ART_EVAL_SECS` change them.
+pub const EVAL_STEPS: u64 = 50_000_000;
+pub const EVAL_SECS: u64 = 60;
+
+/// Counts statements as a recipe runs and stops it past either limit.
+struct Limit {
+    steps: u64,
+    most: u64,
+    until: std::time::Instant,
+    secs: u64,
+}
+
+impl Limit {
+    fn new() -> Limit {
+        let env = |k: &str, d: u64| std::env::var(k).ok().and_then(|v| v.trim().parse::<u64>().ok()).filter(|n| *n > 0).unwrap_or(d);
+        let secs = env("RELAY_ART_EVAL_SECS", EVAL_SECS);
+        Limit { steps: 0, most: env("RELAY_ART_EVAL_STEPS", EVAL_STEPS), until: std::time::Instant::now() + std::time::Duration::from_secs(secs), secs }
+    }
+}
+
+impl<'e> starlark::eval::BeforeStmtFuncDyn<'e> for Limit {
+    fn call<'v>(&mut self, _span: starlark::codemap::FileSpanRef, _continued: bool, _eval: &mut Evaluator<'v, '_, 'e>) -> starlark::Result<()> {
+        self.steps += 1;
+        if self.steps > self.most {
+            return Err(starlark::Error::new_other(anyhow::anyhow!("the recipe ran {} statements without finishing; a loop is too long or never ends (RELAY_ART_EVAL_STEPS raises the limit)", self.most)));
+        }
+        // The clock is read every 4,096 statements: a read costs more than a statement.
+        if self.steps.is_multiple_of(4096) && std::time::Instant::now() > self.until {
+            return Err(starlark::Error::new_other(anyhow::anyhow!("the recipe ran for over {} s without finishing; a loop is too long or never ends (RELAY_ART_EVAL_SECS raises the limit)", self.secs)));
+        }
+        Ok(())
+    }
+}
+
+fn error(file: &str, e: starlark::Error) -> RecipeError {
+    let at = e.span().map(|s| {
+        let r = s.resolve_span();
+        Span { file: s.filename().to_string(), line: r.begin.line as u32 + 1, col: r.begin.column as u32 + 1 }
+    });
+    let message = e.without_diagnostic().to_string();
+    let message = message.lines().next().unwrap_or("").trim().to_string();
+    let fix = message.split("did you mean ").nth(1).map(|s| format!("use {}", s.trim_end_matches('?')));
+    // A number cannot be taught to give up a field; the other way round is the same.
+    let fix = fix.or_else(|| (message.contains("`-`") && message.ends_with("and `field`")).then(|| "write -field + number (or field.invert() for 1 - field)".to_string()));
+    RecipeError { at: at.unwrap_or(Span { file: file.to_string(), line: 0, col: 0 }), message, fix }
+}

@@ -113,6 +113,18 @@ pub enum SessionState {
     Closed,
 }
 
+/// Why a `blocked` session waits for the person.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Waiting {
+    /// At a live prompt in its terminal: a permission, a question, a request for input
+    /// (the provider's hooks, `session.report`). Answering it lets the agent go on.
+    Prompt,
+    /// It ended its turn with `session.done` `blocked` or `partial`: there is nothing to answer
+    /// in the terminal; its blockers say what it needs.
+    Report,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum HoldState {
@@ -253,6 +265,31 @@ pub struct GuardrailConfig {
     /// not execute what that branch's code does.
     #[serde(default = "default_true")]
     pub check_on_push: bool,
+    /// When an agent's work is put to the person (`Asks`). A project's own choice
+    /// (`Project::asks`) overrides this one.
+    #[serde(default)]
+    pub asks: Asks,
+    /// The project's own folders its agents may write (`Project::sandbox_dirs`), filled in by the
+    /// engine when it reads a project's config; never stored or sent.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub project_dirs: Vec<String>,
+}
+
+/// When an agent's tool calls are put to the person before they run. Either way the guardrail
+/// still refuses what it refuses (denied commands, protected paths, the person's own rules).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Asks {
+    /// "Ask only before risky changes": nothing is asked about but what could harm the PC or
+    /// files the agent did not make (`relay_core::risky`): root and the system, the person's
+    /// files outside the checkout, secrets, git that rewrites what others share, other
+    /// processes. Its own checkout, temporary folders and build caches are its to change.
+    #[default]
+    Risky,
+    /// "Ask before most commands": only plain work in the checkout runs unasked
+    /// (`relay_core::plain_work`); Claude Code asks about the rest.
+    Most,
 }
 
 impl GuardrailConfig {
@@ -379,6 +416,19 @@ pub struct Project {
     pub critical_files: Vec<String>,
     pub order: i64,
     pub pinned: bool,
+    /// Whether its agents run their commands in Claude Code's sandbox: they write only in their
+    /// checkout and the folders below, reach only the hosts a build needs, and are not asked
+    /// about each command. From an agent's next start.
+    #[serde(default = "default_true")]
+    pub sandbox: bool,
+    /// Folders, besides the checkout, its agents may write in from the sandbox (absolute, or
+    /// under `~/`): what a build of the project writes elsewhere.
+    #[serde(default)]
+    pub sandbox_dirs: Vec<String>,
+    /// When its agents' work is put to the person; none follows the setting for every project
+    /// (`GuardrailConfig::asks`). From the next call.
+    #[serde(default)]
+    pub asks: Option<Asks>,
     pub created_at: Ts,
     pub updated_at: Ts,
 }
@@ -587,6 +637,10 @@ pub struct Session {
     pub task_id: Option<Id>,
     pub module_id: Option<Id>,
     pub pair_with: Option<String>,
+    /// A shell only: the session it was opened beside. It starts in that session's folder and is
+    /// closed with it (a chat's terminal).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beside: Option<String>,
     pub bus_writes: bool,
     pub allow_ui: bool,
     /// Claude runs on an API key instead of the signed-in account, through the key proxy, which
@@ -594,6 +648,10 @@ pub struct Session {
     #[serde(default)]
     pub use_api_key: bool,
     pub state: SessionState,
+    /// Why a `blocked` session waits; null in every other state, and for a session blocked
+    /// before the engine recorded why (schema v37).
+    #[serde(default)]
+    pub waiting: Option<Waiting>,
     pub pid: Option<i64>,
     pub exit_code: Option<i64>,
     /// Provider's own resume handle.
@@ -620,6 +678,10 @@ pub struct Peer {
     /// One line of what this peer is doing, in its own words (`session.intent`). Coordination
     /// needs to know what a peer is *up to*, which no amount of state and branch names says.
     pub intent: Option<String>,
+    /// What it claimed is what it left, not work under way: it is not running (parked, asleep
+    /// since a restart, exited), or it has been idle for half a day. Nobody waits on such claims.
+    #[serde(default)]
+    pub claims_stale: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -741,6 +803,28 @@ pub struct ProviderInfo {
     /// Whether this provider supports Relay's `PreToolUse` guardrail and lifecycle adapters.
     /// Provider-native trust may still require one explicit approval before a generated hook runs.
     pub guarded: bool,
+    /// The models it offers, as it lists them itself (Claude Code's `initialize`); empty until
+    /// they were read, and for a provider that lists none. `provider.changed` says they changed.
+    #[serde(default)]
+    pub models: Vec<ProviderModel>,
+}
+
+/// One model a provider offers, in its own words.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ProviderModel {
+    /// What a session is started with (`--model`): an alias such as `fable`, `default`, or a full id.
+    pub value: String,
+    /// Its name as the provider shows it: "Fable 5.2".
+    pub name: String,
+    /// The full id the value stands for today: `claude-fable-5-2`.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// The effort levels it takes, in order; empty when it takes none.
+    #[serde(default)]
+    pub efforts: Vec<String>,
+    /// Offered only under the provider's "more models", not among its main choices.
+    #[serde(default)]
+    pub more: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -779,6 +863,10 @@ pub struct Plugin {
     pub id: String,
     pub name: String,
     pub version: String,
+    /// The folder its texts are read from live (the `plugins.dir` setting); absent when they are
+    /// the ones built into Relay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
     pub category: String,
     pub summary: String,
     pub description: String,

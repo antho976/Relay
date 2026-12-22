@@ -71,8 +71,8 @@ fn files(dir: &Path) -> Vec<String> {
     names
 }
 
-fn drain(rx: &mut tokio::sync::broadcast::Receiver<Event>) -> Vec<Event> {
-    std::iter::from_fn(|| rx.try_recv().ok()).collect()
+fn drain(rx: &mut tokio::sync::broadcast::Receiver<std::sync::Arc<relay_core::engine::Sent>>) -> Vec<Event> {
+    std::iter::from_fn(|| rx.try_recv().ok()).map(|ev| Event::clone(&ev)).collect()
 }
 
 /// 2000-01-01: long before any undo window.

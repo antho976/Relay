@@ -147,7 +147,9 @@ def fix_sockets(paths):
         if not isinstance(mesh, unreal.StaticMesh):
             continue
         changed = False
-        for socket in mesh.get_editor_property("sockets"):
+        # A script may not read the list itself (UE 5.9: "protected"). An imported socket has no tag,
+        # so asking for those with none gives them all.
+        for socket in mesh.get_sockets_by_tag(""):
             name = str(socket.get_editor_property("socket_name"))
             scale = undo_blender_socket_scale(socket)
             if scale:

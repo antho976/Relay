@@ -80,5 +80,18 @@
       "RELAY_THREADS_LOCAL": "lean,readings,prefetch,think:512,check"
     },
     "settings": {}
+  },
+  "no-prefetch": {
+    "description": "The default profile without its summaries read ahead: the model reads Tally and Avex with its tools.",
+    "env": {
+      "RELAY_THREADS_LOCAL": "lean,readings,think:512,check"
+    },
+    "settings": {}
+  },
+  "prefetch-app": {
+    "description": "The default profile, each task sent with its app (Tally or Avex; none for a task about both) as the picker beside the thread sends it: the summary read ahead is that app's alone.",
+    "env": {},
+    "settings": {},
+    "app": "source"
   }
 }

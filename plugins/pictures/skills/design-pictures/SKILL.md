@@ -5,7 +5,7 @@ description: Put real photographs on a Relay design with design.picture.search a
 
 # Photos on a design
 
-Use this skill only when you can call `design.picture.search`: it is among your tools, or in `can_call` from `session.bootstrap`. If not, Pictures is off for this project: tell the person it can be switched on under Plugins, and use a labelled placeholder meanwhile.
+Use this skill only when you can call `design.picture.search`: it is among your tools (an agent in a terminal also finds it in `can_call` from `session.bootstrap`). If not, Pictures is off for this project: tell the person it can be switched on under Plugins, and use a labelled placeholder meanwhile.
 
 ## Photo, drawing or placeholder?
 

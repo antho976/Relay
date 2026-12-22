@@ -39,6 +39,7 @@ pub fn register(e: &mut Engine) {
     // bytes after the handler (`threads::deliver`).
     e.register::<Create>(|ctx, p| {
         let kind = threads::checked_kind(p.kind.as_deref())?;
+        let app = threads::checked_app(p.app.as_deref())?;
         let pictures = p.images.unwrap_or_default();
         // Checked before the thread is made, so a refused first message leaves no thread behind.
         let first = if p.text.is_some() || !pictures.is_empty() {
@@ -59,10 +60,11 @@ pub fn register(e: &mut Engine) {
         let (message, turn) = threads::post(ctx.engine(), thread.id, &text, &images, &now)?;
         ctx.emit("thread.message", json!({"thread": thread.id, "message": message}));
         let id = thread.id;
-        ctx.after_commit(move |engine| threads::deliver(&engine, id, turn, &text, &images));
+        ctx.after_commit(move |engine| threads::deliver(&engine, id, turn, &text, &images, app));
         threads::get(ctx.engine(), id)
     });
     e.register::<Send>(|ctx, p| {
+        let app = threads::checked_app(p.app.as_deref())?;
         let pictures = p.images.unwrap_or_default();
         let model = if pictures.is_empty() { None } else { threads::get(ctx.engine(), p.id)?.model };
         let (text, images) = threads::checked_message(ctx.engine(), &p.text, &pictures, model.as_deref())?;
@@ -70,7 +72,7 @@ pub fn register(e: &mut Engine) {
         let (message, turn) = threads::post(ctx.engine(), p.id, &text, &images, &now)?;
         ctx.emit("thread.message", json!({"thread": p.id, "message": message}));
         let id = p.id;
-        ctx.after_commit(move |engine| threads::deliver(&engine, id, turn, &text, &images));
+        ctx.after_commit(move |engine| threads::deliver(&engine, id, turn, &text, &images, app));
         Ok(message)
     });
     // Decoding and writing the picture, and sweeping old uploads, are file work: none of it
@@ -105,11 +107,17 @@ pub fn register(e: &mut Engine) {
     e.register_unlocked::<Models>(|ctx, _: Empty| {
         let engine = ctx.engine();
         let dir = local_models::dir(engine);
-        let models = local_models::MODELS.iter().map(|m| LocalModel {
-            id: m.id.into(), name: m.name.into(), file: m.file.into(), present: dir.join(m.file).is_file(),
+        let models = local_models::MODELS.iter().map(|m| {
+            let file = m.file_in(&dir);
+            LocalModel {
+                id: m.id.into(), name: m.name.into(), file: m.file.into(), present: file.is_some(),
+                bytes: file.and_then(|(path, _)| std::fs::metadata(path).ok()).map(|meta| meta.len()),
+            }
         }).collect();
         let status = local_models::status(engine);
-        let server = local_models::server_bin(engine);
+        // llama.cpp's own build, which runs most of them; one that needs another says so when
+        // it is picked (`thread.local` failed).
+        let server = local_models::server_bin(engine, local_models::Runtime::LlamaCpp);
         Ok(ModelsOut {
             models,
             running: status.map(|(m, _)| m.id.to_string()),
@@ -117,6 +125,7 @@ pub fn register(e: &mut Engine) {
             idle_minutes: local_models::idle_minutes(engine),
             server: server.as_ref().ok().map(|p| p.display().to_string()),
             server_error: server.err(),
+            dir: dir.display().to_string(),
         })
     });
     e.register::<Pick>(|ctx, p| {
@@ -198,6 +207,9 @@ fn register_proposals(e: &mut Engine) {
         let now = ctx.now.clone();
         let proposal = proposals::propose(ctx.engine(), thread, p.action, &p.why, &now)?;
         ctx.emit("thread.proposal", json!({"thread": thread, "proposal": proposal}));
+        // In a chat on a local model, the chat asks.
+        let asked = proposal.clone();
+        ctx.after_commit(move |engine| crate::chat::local::proposed(&engine, &asked));
         Ok(proposal)
     });
     e.register_unlocked::<ProposalList>(|ctx, p| Ok(ProposalsOut { proposals: proposals::list(ctx.engine(), p.thread_id, p.pending.unwrap_or(false))? }));
@@ -225,9 +237,22 @@ fn person(ctx: &Ctx) -> Result<(), BusError> {
     }
 }
 
+/// `chat.answer` for an ask that is a proposal: the person's answer in the chat `session`.
+pub(crate) fn answer_for_chat(ctx: &mut Ctx, session: relay_bus::types::Id, proposal: relay_bus::types::Id, approve: bool) -> Result<(), BusError> {
+    let waiting = proposals::get(ctx.engine(), proposal)?;
+    if crate::threads::chat_of(ctx.engine(), waiting.thread_id) != Some(session) {
+        return Err(BusError::not_found("chat.ask_unknown", format!("No proposal {proposal} waits in this chat")));
+    }
+    let proposal = proposals::resolve(ctx.engine(), proposal, approve, None)?;
+    answered(ctx, &proposal);
+    Ok(())
+}
+
 fn answered(ctx: &mut Ctx, proposal: &ProposalView) {
     if matches!(proposal.status.as_str(), "approved" | "undone") {
         ctx.emit("money.changed", json!({"proposal": proposal.id}));
     }
+    let told = proposal.clone();
+    ctx.after_commit(move |engine| crate::chat::local::resolved(&engine, &told));
     ctx.emit("thread.proposal", json!({"thread": proposal.thread_id, "proposal": proposal}));
 }

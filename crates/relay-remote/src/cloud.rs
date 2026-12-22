@@ -16,6 +16,7 @@ use crate::wire::{self, Greeting, Hello, Welcome, WIRE_V};
 use anyhow::{anyhow, Context, Result};
 use futures_util::{SinkExt, StreamExt};
 use relay_bus::envelope::{Actor, Request, Response};
+use relay_gym::sync_wire::{Change as GymChange, SyncOut as GymOut};
 use relay_money::views::{Change, SyncOut};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -113,6 +114,22 @@ pub struct Link {
     /// A replace from the cloud this PC would not make by itself, waiting on the person.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held: Option<Held>,
+    /// Avex RS's store (`avex.db`, apps/avex/docs/RS_SYNC.md): where the last `gym.sync` left each
+    /// side. Both unset until the cloud's store first held a workout or cardio session; until then
+    /// the round brings the export home instead ([`fetch_gym`]).
+    #[serde(default)]
+    pub gym_pc: Side,
+    #[serde(default)]
+    pub gym_cloud: Side,
+    /// A wholesale replace of a side's Avex store begun and not finished; the next round runs it
+    /// again whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gym_replacing: Option<Whole>,
+    /// A replace of the cloud's Avex store this PC would not make by itself, waiting on the person
+    /// (`relay cloud accept cloud|pc --gym`, [`decide_gym`]). Its rows count workouts and cardio
+    /// sessions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gym_held: Option<Held>,
 }
 
 /// The cloud's ledger was replaced wholesale by one empty, or under half this PC's in accounts and
@@ -314,6 +331,58 @@ impl Remote {
         let hello = move |g: &Greeting| Hello { v: WIRE_V, device: Some(device), proof: Some(wire::proof(&g.challenge, &token)), ..Default::default() };
         Ok(Remote::open(&link.url, hello, HANDSHAKE_TIMEOUT).await?.0)
     }
+
+    /// Connect with the link's credential, following the cloud copy to its owner's server when it
+    /// is no longer where the link points ([`following`]); `link.url` then names the new address,
+    /// which the round saves.
+    pub async fn connect_following(link: &mut Link) -> Result<Remote> {
+        following(link, |l| async move { Remote::connect(&l).await }, |r: &Remote| r.greeting.host_id.clone()).await
+    }
+}
+
+/// Where the link's room would be on the owner's server it connected through:
+/// `wss://<server>/relay/join/<room>`, as the server publishes its rendezvous (docs/CLOUD.md).
+/// `None` when the link names no server, its address has no room, or it already points there.
+fn on_server(link: &Link) -> Option<String> {
+    let server = crate::connect::normalize(link.server.as_deref()?);
+    let room = link.url.rsplit_once("/join/")?.1;
+    if room.is_empty() || room.contains(['/', '?', '#']) {
+        return None;
+    }
+    let base = match server.split_once("://")? {
+        ("http", host) => format!("ws://{host}"),
+        (_, host) => format!("wss://{host}"),
+    };
+    let url = format!("{base}/relay/join/{room}");
+    (url != link.url).then_some(url)
+}
+
+/// Dial the link's address; if that fails and the link has an owner's server, dial the same room
+/// there. The cloud copy moves with the server (it moved off Render on 2026-11-04 and this PC's
+/// link kept dialing the old host for two weeks), so the link follows it, but only to the engine
+/// it paired with: its `host_id` must be the link's, and the credential must be accepted there.
+/// On success `link.url` is the address that answered; any other outcome is the first error.
+async fn following<T, F, Fut>(link: &mut Link, dial: F, host_id: impl Fn(&T) -> String) -> Result<T>
+where
+    F: Fn(Link) -> Fut,
+    Fut: std::future::Future<Output = Result<T>>,
+{
+    let first = match dial(link.clone()).await {
+        Ok(remote) => return Ok(remote),
+        Err(e) => e,
+    };
+    let Some(url) = on_server(link) else { return Err(first) };
+    let moved = Link { url: url.clone(), ..link.clone() };
+    let remote = match dial(moved).await {
+        Ok(remote) => remote,
+        Err(e) => return Err(first.context(format!("and the same room on its server ({url}): {e:#}"))),
+    };
+    if host_id(&remote) != link.host_id {
+        return Err(first.context(format!("its server ({url}) answers as another cloud engine ({}), not the one this PC paired with", host_id(&remote))));
+    }
+    tracing::info!(from = %link.url, to = %url, "the cloud copy answers at its server's address; the link follows it");
+    link.url = url;
+    Ok(remote)
 }
 
 /// What the door's refusal codes mean here (`bridge.rs`).
@@ -463,6 +532,10 @@ pub async fn pair(path: &Path, link: &str, name: &str) -> Result<Link> {
         replacing: None,
         landed: None,
         held: None,
+        gym_pc: Side::default(),
+        gym_cloud: Side::default(),
+        gym_replacing: None,
+        gym_held: None,
     };
     link.save(path)?;
     Ok(link)
@@ -478,8 +551,11 @@ pub struct Report {
     /// replaced the other's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub replaced_by: Option<&'static str>,
-    /// A newer Avex export came home.
+    /// A newer Avex export came home, or rows of Avex RS's store did.
     pub gym: bool,
+    /// `pc` or `cloud`: that side's Avex store replaced the other's this round.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gym_replaced_by: Option<&'static str>,
 }
 
 /// `money.sync` with the changes split into batches, in dependency order across them, and the
@@ -959,6 +1035,261 @@ pub async fn fetch_gym(pc: &mut impl Bus, cloud: &mut impl Bus, link: &mut Link,
     Ok(true)
 }
 
+// ── Avex RS's store (apps/avex/docs/RS_SYNC.md, section 5) ────────────────────────────────────
+//
+// `merge_money` and its helpers copied for `gym.sync` rather than generalised, so money's tested
+// path stays as it is. What differs: only the phone writes `avex.db`, so this PC never sends its
+// store to the cloud by itself (a stale PC takes the cloud's, held as a shrinking cloud replace
+// is); no sweep check (no edit on the PC to protect); a replace cut short runs again whole (no
+// `landed` resume); the hold counts workouts and cardio sessions through the probe's `holds`.
+
+/// What one round of Avex RS's store did.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct GymReport {
+    pub to_pc: usize,
+    pub to_cloud: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replaced_by: Option<&'static str>,
+}
+
+/// [`send_noting`] for `gym.sync`: batches in apply order, pages until the side has no more, each
+/// row once and newest. Every engine that knows `gym.sync` takes `limit`.
+async fn gym_send(bus: &mut impl Bus, device: &str, replace: bool, side: &Side, mut changes: Vec<GymChange>) -> std::result::Result<GymOut, Fail> {
+    changes.sort_by_key(|c| relay_gym::avex::sync::order(&c.table));
+    let sent: HashMap<(&str, &str), i64> = changes.iter().map(|c| ((c.table.as_str(), c.uid.as_str()), c.updated_at)).collect();
+    let mut since = side.since;
+    let mut generation = side.generation.clone();
+    let mut first = true;
+    let mut answers: Vec<GymChange> = Vec::new();
+    let mut seen: HashMap<(String, String), usize> = HashMap::new();
+    let (mut applied, mut skipped) = (0, 0);
+    let mut chunks = changes.chunks(BATCH).peekable();
+    let mut out = loop {
+        let chunk = chunks.next().unwrap_or(&[]);
+        let payload = json!({
+            "device": device,
+            "replace": replace && first,
+            "since": since,
+            "generation": if replace && first { None } else { generation.clone() },
+            "changes": chunk,
+            "limit": PAGE,
+        });
+        let out: GymOut = serde_json::from_value(bus.call("gym.sync", payload).await?).map_err(anyhow::Error::from)?;
+        if out.more && out.cursor <= since {
+            return Err(anyhow!("the other side's gym.sync said more without moving its cursor").into());
+        }
+        since = out.cursor;
+        generation = Some(out.generation.clone());
+        applied += out.applied;
+        skipped += out.skipped;
+        for c in &out.changes {
+            if sent.get(&(c.table.as_str(), c.uid.as_str())) == Some(&c.updated_at) {
+                continue;
+            }
+            match seen.get(&(c.table.clone(), c.uid.clone())) {
+                Some(&i) if answers[i].updated_at >= c.updated_at => {}
+                Some(&i) => answers[i] = c.clone(),
+                None => {
+                    seen.insert((c.table.clone(), c.uid.clone()), answers.len());
+                    answers.push(c.clone());
+                }
+            }
+        }
+        first = false;
+        if !out.more && chunks.peek().is_none() {
+            break out;
+        }
+    };
+    out.changes = answers;
+    out.applied = applied;
+    out.skipped = skipped;
+    out.more = false;
+    Ok(out)
+}
+
+fn gym_side(out: &GymOut) -> Side {
+    Side { since: out.cursor, generation: Some(out.generation.clone()) }
+}
+
+/// The probe (`since` 0, no generation, no changes, `limit` 1): the side's generation and how many
+/// workouts and cardio sessions it holds.
+async fn gym_holds(bus: &mut impl Bus, device: &str) -> std::result::Result<(String, usize), Fail> {
+    let answer = bus.call("gym.sync", json!({"device": device, "since": 0, "changes": [], "limit": 1})).await?;
+    let out: GymOut = serde_json::from_value(answer).map_err(anyhow::Error::from)?;
+    let holds = out.holds.unwrap_or_default();
+    Ok((out.generation, holds.sessions as usize + holds.cardio as usize))
+}
+
+fn gym_refusal(held: &Held) -> Fail {
+    Fail::Refused {
+        code: "cloud.gym_replace_held".into(),
+        message: format!(
+            "the cloud copy's Avex store was replaced by one with {} workouts and cardio sessions, against {} on this PC; it was not copied over this PC's. \
+             `relay cloud accept cloud --gym` takes the cloud's here; `relay cloud accept pc --gym` sends this PC's to the cloud instead",
+            held.cloud_rows, held.pc_rows
+        ),
+    }
+}
+
+/// `from`'s whole Avex store replaces the other side's (`replace: true`, which keeps a copy of the
+/// store it erases in `avex-backups/` there). [`Link::gym_replacing`] is saved first.
+async fn gym_replace(
+    from: Whole,
+    pc: &mut impl Bus,
+    cloud: &mut impl Bus,
+    link: &mut Link,
+    (pc_name, cloud_name): (&str, &str),
+    save: &mut impl FnMut(&Link) -> Result<()>,
+) -> std::result::Result<GymReport, Fail> {
+    link.gym_replacing = Some(from);
+    save(link)?;
+    let mut report = GymReport::default();
+    match from {
+        Whole::Pc => {
+            let whole = gym_send(pc, cloud_name, false, &Side::default(), Vec::new()).await?;
+            report.to_cloud = whole.changes.len();
+            let taken = gym_send(cloud, pc_name, true, &Side::default(), whole.changes.clone()).await?;
+            (link.gym_pc, link.gym_cloud) = (gym_side(&whole), gym_side(&taken));
+            report.replaced_by = Some("pc");
+        }
+        Whole::Cloud => {
+            let whole = gym_send(cloud, pc_name, false, &Side::default(), Vec::new()).await?;
+            report.to_pc = whole.changes.len();
+            let taken = gym_send(pc, cloud_name, true, &Side::default(), whole.changes.clone()).await?;
+            (link.gym_cloud, link.gym_pc) = (gym_side(&whole), gym_side(&taken));
+            report.replaced_by = Some("cloud");
+        }
+    }
+    link.gym_replacing = None;
+    link.gym_held = None;
+    Ok(report)
+}
+
+/// The cloud's Avex store is not the one this PC last merged with, or this PC's is not: the
+/// cloud's replaces this PC's, unless that would leave under half this PC's workouts and cardio
+/// sessions ([`Link::gym_held`]), or the person chose already.
+async fn gym_from_cloud(
+    pc: &mut impl Bus,
+    cloud: &mut impl Bus,
+    link: &mut Link,
+    names: (&str, &str),
+    save: &mut impl FnMut(&Link) -> Result<()>,
+) -> std::result::Result<GymReport, Fail> {
+    let (pc_name, cloud_name) = names;
+    if let Some(held) = link.gym_held.clone() {
+        match held.accept {
+            Some(choice) => return gym_replace(choice, pc, cloud, link, names, save).await,
+            None if gym_holds(cloud, pc_name).await?.0 == held.generation => return Err(gym_refusal(&held)),
+            None => link.gym_held = None,
+        }
+    }
+    let (generation, cloud_rows) = gym_holds(cloud, pc_name).await?;
+    let (_, pc_rows) = gym_holds(pc, cloud_name).await?;
+    if pc_rows > 0 && cloud_rows * 2 < pc_rows {
+        let held = Held { generation, pc_rows, cloud_rows, lost: None, accept: None };
+        let refusal = gym_refusal(&held);
+        link.gym_held = Some(held);
+        return Err(refusal);
+    }
+    gym_replace(Whole::Cloud, pc, cloud, link, names, save).await
+}
+
+/// Writes the person's choice for an Avex replace the link holds ([`Link::gym_held`]), as
+/// [`decide`] does for money. False when nothing is held.
+pub async fn decide_gym(path: &Path, choice: Whole) -> Result<bool> {
+    let _lock = lock(path).await?;
+    let Some(mut link) = Link::load(path)? else {
+        anyhow::bail!("this PC has no cloud link");
+    };
+    let Some(held) = link.gym_held.as_mut() else { return Ok(false) };
+    held.accept = Some(choice);
+    link.save(path)?;
+    Ok(true)
+}
+
+/// One merge of the two Avex stores: [`merge_money`]'s shape for `gym.sync`, with the differences
+/// above.
+pub async fn merge_gym(
+    pc: &mut impl Bus,
+    cloud: &mut impl Bus,
+    link: &mut Link,
+    pc_name: &str,
+    cloud_name: &str,
+    save: &mut impl FnMut(&Link) -> Result<()>,
+) -> std::result::Result<GymReport, Fail> {
+    let names = (pc_name, cloud_name);
+    if let Some(from) = link.gym_replacing {
+        return gym_replace(from, pc, cloud, link, names, save).await;
+    }
+    if matches!(link.gym_held, Some(Held { accept: Some(_), .. })) {
+        return gym_from_cloud(pc, cloud, link, names, save).await;
+    }
+    let mut report = GymReport::default();
+    let ours = match gym_send(pc, cloud_name, false, &link.gym_pc, Vec::new()).await {
+        Ok(out) => out,
+        // This PC's store was erased or put back by hand: it takes the cloud's, never the reverse.
+        Err(e) if e.is("gym.sync_stale") => return gym_from_cloud(pc, cloud, link, names, save).await,
+        Err(e) => return Err(e),
+    };
+    let mut pc_side = gym_side(&ours);
+    let mut changes = ours.changes;
+    for pass in 0..PASSES {
+        let theirs = match gym_send(cloud, pc_name, false, &link.gym_cloud, changes).await {
+            Ok(out) => out,
+            // The owner's replace from the phone (an import, "Keep this phone's"), or a restore.
+            Err(e) if pass == 0 && e.is("gym.sync_stale") => return gym_from_cloud(pc, cloud, link, names, save).await,
+            Err(e) => return Err(e),
+        };
+        report.to_cloud += theirs.applied;
+        link.gym_pc = pc_side.clone();
+        if theirs.changes.is_empty() {
+            link.gym_cloud = gym_side(&theirs);
+            break;
+        }
+        let cloud_side = gym_side(&theirs);
+        let back = gym_send(pc, cloud_name, false, &pc_side, theirs.changes).await?;
+        report.to_pc += back.applied;
+        link.gym_cloud = cloud_side;
+        if !back.changes.is_empty() && pass + 1 == PASSES {
+            break;
+        }
+        pc_side = gym_side(&back);
+        if back.changes.is_empty() {
+            break;
+        }
+        changes = back.changes;
+    }
+    link.gym_pc = pc_side;
+    link.gym_held = None;
+    Ok(report)
+}
+
+/// The training-history half of a round: Avex RS's store merged once the cloud's has held a
+/// workout or cardio session (or the link merged it before), else the newest export brought home
+/// as before ([`fetch_gym`]). Whether anything came to this PC, and which side replaced the other.
+async fn gym_round(
+    pc: &mut impl Bus,
+    cloud: &mut impl Bus,
+    link: &mut Link,
+    (pc_name, cloud_name): (&str, &str),
+    save: &mut impl FnMut(&Link) -> Result<()>,
+    keep: Option<&Path>,
+) -> std::result::Result<(bool, Option<&'static str>), Fail> {
+    let live = link.gym_pc.generation.is_some() || link.gym_cloud.generation.is_some() || link.gym_replacing.is_some() || link.gym_held.is_some() || {
+        match gym_holds(cloud, pc_name).await {
+            Ok((_, rows)) => rows > 0,
+            // A cloud engine from before `gym.sync`, or one that does not let this PC use it.
+            Err(e) if e.is("bus.unknown_op") || e.is("remote.op") => false,
+            Err(e) => return Err(e),
+        }
+    };
+    if !live {
+        return Ok((fetch_gym(pc, cloud, link, keep).await?, None));
+    }
+    let report = merge_gym(pc, cloud, link, pc_name, cloud_name, save).await?;
+    Ok((report.to_pc > 0 || report.replaced_by.is_some(), report.replaced_by))
+}
+
 /// The round lock for the link at `path`, held until the file is dropped. A round holds it, and so
 /// does anything else that writes or removes `cloud.json` (`relay cloud connect`, `off`), so none
 /// writes over another's.
@@ -993,14 +1324,21 @@ pub async fn round(socket: &Path, path: &Path, pc_name: &str) -> Result<Report> 
     };
     let outcome = async {
         let mut pc = Local::connect(socket).await?;
-        let mut cloud = Remote::connect(&link).await?;
+        let mut cloud = Remote::connect_following(&mut link).await?;
         let cloud_name = device_name("Cloud", &link.host);
         let mut save = |l: &Link| if keep(l, path)? { Ok(()) } else { Err(anyhow!("the cloud link was removed during the round")) };
         // The two halves are independent: a held or refused money round must not keep Avex's
         // newest export sitting on the cloud copy every minute until the money is settled.
         let money = merge_money(&mut pc, &mut cloud, &mut link, pc_name, &cloud_name, &mut save).await.map_err(anyhow::Error::from);
-        let gym = fetch_gym(&mut pc, &mut cloud, &mut link, Some(&path.with_file_name("cloud-gym"))).await.map_err(anyhow::Error::from);
-        both(money, gym)
+        let mut gym_replaced_by = None;
+        let gym = gym_round(&mut pc, &mut cloud, &mut link, (pc_name, &cloud_name), &mut save, Some(&path.with_file_name("cloud-gym")))
+            .await
+            .map(|(came, by)| {
+                gym_replaced_by = by;
+                came
+            })
+            .map_err(anyhow::Error::from);
+        both(money, gym).map(|report| Report { gym_replaced_by, ..report })
     }
     .await;
     let now = jiff::Timestamp::now().to_string();
@@ -1035,8 +1373,8 @@ fn both(money: Result<Report>, gym: Result<bool>) -> Result<Report> {
 fn wakes(line: &str, pc_name: &str) -> bool {
     let Ok(v) = serde_json::from_str::<Value>(line) else { return false };
     match v["ev"].as_str() {
-        Some("money.changed") => v["payload"]["synced"].as_str() != Some(pc_name),
-        Some("gym.changed" | "bus.lagged") => true,
+        Some("money.changed" | "gym.changed") => v["payload"]["synced"].as_str() != Some(pc_name),
+        Some("bus.lagged") => true,
         _ => false,
     }
 }
@@ -1045,7 +1383,8 @@ fn wakes(line: &str, pc_name: &str) -> bool {
 /// the merging loop for each change, until the connection fails. `reconnected` wakes it once on
 /// connecting too, for what landed while there was no connection.
 async fn listen_once(link: &Link, pc_name: &str, wake: &tokio::sync::mpsc::Sender<()>, reconnected: bool) -> Result<()> {
-    let mut cloud = Remote::connect(link).await?;
+    // A moved address is followed here too; the next round saves it.
+    let mut cloud = Remote::connect_following(&mut link.clone()).await?;
     cloud.call("bus.subscribe", json!({"events": ["money.changed", "gym.changed"]})).await?;
     tracing::debug!("cloud link listening for changes");
     if reconnected {
@@ -1222,11 +1561,69 @@ mod tests {
         }
     }
 
+    fn on_server_link(url: &str, server: Option<&str>) -> Link {
+        Link { url: url.into(), server: server.map(Into::into), ..link() }
+    }
+
+    #[test]
+    fn the_room_is_looked_for_on_the_server_the_link_connected_through() {
+        let old = "wss://antho-s-bot-8dve.onrender.com/relay/join/0c83";
+        assert_eq!(on_server(&on_server_link(old, Some("https://anthobot.bid"))).as_deref(), Some("wss://anthobot.bid/relay/join/0c83"));
+        assert_eq!(on_server(&on_server_link(old, Some("anthobot.bid/dashboard"))).as_deref(), Some("wss://anthobot.bid/relay/join/0c83"));
+        assert_eq!(on_server(&on_server_link("ws://127.0.0.1:1/join/r", Some("http://127.0.0.1:3901"))).as_deref(), Some("ws://127.0.0.1:3901/relay/join/r"));
+        // Already there, no server, or no room: nothing to follow.
+        assert_eq!(on_server(&on_server_link("wss://anthobot.bid/relay/join/0c83", Some("https://anthobot.bid"))), None);
+        assert_eq!(on_server(&on_server_link(old, None)), None);
+        assert_eq!(on_server(&on_server_link("wss://x/host/r", Some("https://anthobot.bid"))), None);
+        assert_eq!(on_server(&on_server_link("wss://x/join/", Some("https://anthobot.bid"))), None);
+        assert_eq!(on_server(&on_server_link("wss://x/join/r/../y", Some("https://anthobot.bid"))), None);
+    }
+
+    /// A dial that answers, as the cloud engine `host_id`, only at the addresses in `up`.
+    fn dial_up(up: &'static [(&'static str, &'static str)]) -> impl Fn(Link) -> std::future::Ready<Result<String>> {
+        move |l: Link| std::future::ready(up.iter().find(|(u, _)| *u == l.url).map(|(_, h)| h.to_string()).ok_or_else(|| anyhow!("{}: 503", l.url)))
+    }
+
+    #[tokio::test]
+    async fn a_link_follows_its_cloud_copy_to_the_server_only_when_it_is_the_same_engine() {
+        let old = "wss://old.example/relay/join/r";
+        let new = "wss://anthobot.bid/relay/join/r";
+        let base = || Link { host_id: "h".into(), ..on_server_link(old, Some("https://anthobot.bid")) };
+        let id = |h: &String| h.clone();
+
+        // Still where it was: nothing moves.
+        let mut l = base();
+        assert_eq!(following(&mut l, dial_up(&[("wss://old.example/relay/join/r", "h")]), id).await.unwrap(), "h");
+        assert_eq!(l.url, old);
+
+        // Moved with its server: followed, and the link now names the new address.
+        let mut l = base();
+        assert_eq!(following(&mut l, dial_up(&[("wss://anthobot.bid/relay/join/r", "h")]), id).await.unwrap(), "h");
+        assert_eq!(l.url, new);
+
+        // Another engine in that room on the server: refused, and the link keeps its address.
+        let mut l = base();
+        let e = following(&mut l, dial_up(&[("wss://anthobot.bid/relay/join/r", "other")]), id).await.unwrap_err();
+        assert!(format!("{e:#}").contains("another cloud engine"), "{e:#}");
+        assert_eq!(l.url, old);
+
+        // Neither answers: the first error, with the second beside it.
+        let mut l = base();
+        let e = following(&mut l, dial_up(&[]), id).await.unwrap_err();
+        assert!(format!("{e:#}").contains("old.example") && format!("{e:#}").contains("anthobot.bid"), "{e:#}");
+        assert_eq!(l.url, old);
+
+        // A link with no server has nowhere else to look.
+        let mut l = Link { server: None, ..base() };
+        assert!(following(&mut l, dial_up(&[("wss://anthobot.bid/relay/join/r", "h")]), id).await.is_err());
+        assert_eq!(l.url, old);
+    }
+
     fn link() -> Link {
         Link {
             v: 1, url: "wss://x/join/r".into(), host: "cloud".into(), host_id: "h".into(), device: "d".into(), token: "t".into(),
             pc: Side::default(), cloud: Side::default(), gym_digest: None, last_ok: None, last_error: None, server: None, server_token: None,
-            replacing: None, landed: None, held: None,
+            replacing: None, landed: None, held: None, gym_pc: Side::default(), gym_cloud: Side::default(), gym_replacing: None, gym_held: None,
         }
     }
 
@@ -1721,6 +2118,34 @@ mod tests {
         let text = serde_json::to_string(&marked).unwrap();
         assert!(text.contains(r#""replacing":"pc""#), "{text}");
         assert!(!serde_json::to_string(&link).unwrap().contains("replacing"));
+    }
+
+    /// A `cloud.json` written before the link carried Avex RS's store, as the owner's PC holds one:
+    /// it loads from disk with the gym fields unset, keeps everything else, and saves back.
+    #[test]
+    fn a_link_from_before_the_gym_store_loads_and_saves() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cloud.json");
+        std::fs::write(&path, r#"{
+  "v": 1, "url": "wss://anthobot.bid/relay/join/r", "host": "cloud", "host_id": "h", "device": "d", "token": "t",
+  "pc": {"since": 12, "generation": "gp"}, "cloud": {"since": 30, "generation": "gc"},
+  "gym_digest": "abc", "last_ok": "2026-11-30T10:00:00Z", "server": "https://anthobot.bid", "server_token": "s",
+  "held": {"generation": "g", "pc_rows": 40, "cloud_rows": 1}
+}
+"#).unwrap();
+        let link = Link::load(&path).unwrap().unwrap();
+        assert_eq!((link.gym_pc.clone(), link.gym_cloud.clone(), link.gym_replacing, link.gym_held.clone()), (Side::default(), Side::default(), None, None));
+        assert_eq!((link.pc.since, link.cloud.since, link.gym_digest.as_deref()), (12, 30, Some("abc")));
+        assert_eq!(link.held.as_ref().map(|h| h.pc_rows), Some(40));
+        link.save(&path).unwrap();
+        assert_eq!(Link::load(&path).unwrap().unwrap(), link);
+    }
+
+    #[test]
+    fn the_links_own_gym_sync_does_not_wake_it() {
+        let ev = |payload: Value| json!({"v": 1, "ev": "gym.changed", "ts": "2026-12-01T00:00:00Z", "actor": "user", "payload": payload}).to_string();
+        assert!(wakes(&ev(json!({"synced": "Avex (Pixel)", "applied": 3})), "PC (desk)"), "the phone's sync");
+        assert!(!wakes(&ev(json!({"synced": "PC (desk)", "applied": 3})), "PC (desk)"), "this PC's own round");
     }
 
     #[tokio::test]

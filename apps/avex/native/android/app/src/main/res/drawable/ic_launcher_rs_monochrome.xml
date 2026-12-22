@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The kettlebell as one colour, the A cut out of it: the launcher icon's themed layer.
+     Written by tools/app-icon.py: change the drawing there and run it again, not this file. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M40.5,41.85a13.5,11.25 0 1,0 27,0a13.5,11.25 0 1,0 -27,0Z" android:strokeColor="#FFFFFFFF" android:strokeWidth="5.85" android:fillColor="#00000000" />
+    <path android:pathData="M40,74.7A19.8,18.45 0 1 1 68,74.7ZM46.7 67.46V66.6H47.1Q47.7 66.6 48 66.28Q48.3 65.97 48.67 64.98L53.27 52.69H54.88L59.56 65.5Q59.79 66.14 60.11 66.37Q60.43 66.6 61.03 66.6H61.3V67.46H55.6V66.6H56.08Q57.32 66.6 57.32 65.6Q57.32 65.44 57.28 65.25Q57.24 65.06 57.16 64.84L56.33 62.52H50.88L50.1 64.69Q49.91 65.19 49.91 65.58Q49.91 66.6 51.28 66.6H51.75V67.46ZM51.28 61.48H55.96L54.67 57.86Q54.34 56.95 54.07 56.14Q53.8 55.33 53.64 54.59Q53.49 55.33 53.27 56.02Q53.04 56.7 52.69 57.67Z" android:fillColor="#FFFFFFFF" android:fillType="evenOdd" />
+</vector>

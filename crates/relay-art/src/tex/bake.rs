@@ -1,0 +1,460 @@
+//! What a picture has to know of the model before it is painted: which face each pixel is on,
+//! which way a detailed model faces there, and what rays find round it (shade, edges, corners).
+
+use super::field::{Field, Probes, Small};
+use super::uv::Layout;
+use rayon::prelude::*;
+use relay_mesh::bvh::{Bvh, Wide};
+use relay_mesh::math::{add, cross, dot, len, mul, sub, unit, V3};
+use relay_mesh::{Data, Mesh};
+use std::sync::Arc;
+
+pub const NONE: u32 = u32::MAX;
+type V2 = [f32; 2];
+
+/// A light mesh with its places in the picture, and what a normal map is read by.
+pub struct Model<'a> {
+    pub mesh: &'a Mesh,
+    pub layout: &'a Layout,
+    pub tangent: &'a [[f32; 4]],
+    /// Each point's direction with all its faces in it: rays sent along these leave no gap at an edge.
+    out: Vec<V3>,
+    /// The mesh's layers a pixel reads, found once: looked up by name, they cost a search a ray.
+    normal: Option<&'a [V3]>,
+    part: Option<&'a [u32]>,
+    mat: Option<&'a [u32]>,
+}
+
+/// Tangents to the byte as every engine makes them (MikkTSpace), for UVs with v up.
+pub fn tangents(m: &Mesh, uv: &[V2]) -> Vec<[f32; 4]> {
+    struct G<'a>(&'a Mesh, &'a [V3], &'a [V2], Vec<[f32; 4]>);
+    impl bevy_mikktspace::Geometry for G<'_> {
+        fn num_faces(&self) -> usize { self.0.faces() }
+        fn num_vertices_of_face(&self, _: usize) -> usize { 3 }
+        fn position(&self, f: usize, k: usize) -> [f32; 3] { self.0.positions[self.0.corner_verts[f * 3 + k] as usize] }
+        fn normal(&self, f: usize, k: usize) -> [f32; 3] { self.1[f * 3 + k] }
+        fn tex_coord(&self, f: usize, k: usize) -> [f32; 2] { self.2[f * 3 + k] }
+        fn set_tangent(&mut self, t: Option<bevy_mikktspace::TangentSpace>, f: usize, k: usize) {
+            self.3[f * 3 + k] = t.map_or([1., 0., 0., 1.], |t| t.tangent_encoded());
+        }
+    }
+    let own: Vec<V3>;
+    let n = match m.v3s("normal") {
+        Some(n) => n,
+        None => { own = (0..m.corners()).map(|c| m.face_normal(c / 3)).collect(); &own }
+    };
+    let mut g = G(m, n, uv, vec![[1., 0., 0., 1.]; m.corners()]);
+    let _ = bevy_mikktspace::generate_tangents(&mut g);
+    g.3
+}
+
+/// Where a pixel is on its face: the shares of its three corners, past them outside it.
+#[inline]
+fn shares(uv: &[V2], face: u32, side: f32, x: f32, y: f32) -> V3 {
+    let f = face as usize * 3;
+    let [a, b, c] = [uv[f], uv[f + 1], uv[f + 2]].map(|u| [u[0] * side, (1. - u[1]) * side]);
+    let d = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    if d.abs() < 1e-12 {
+        return [1., 0., 0.];
+    }
+    let v = ((x - a[0]) * (c[1] - a[1]) - (y - a[1]) * (c[0] - a[0])) / d;
+    let w = ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])) / d;
+    [1. - v - w, v, w]
+}
+
+/// The nearest shares that are on the face.
+fn held(s: V3) -> V3 {
+    let s = s.map(|x| x.max(0.));
+    let l = s[0] + s[1] + s[2];
+    s.map(|x| x / l)
+}
+
+/// Which face each pixel of a square is on, `ring` pixels past its pieces' edges too, and how
+/// many pixels more than one face lies on.
+pub fn raster(layout: &Layout, side: usize, ring: usize) -> (Vec<u32>, usize) {
+    const BAND: usize = 32;
+    let n = side as f32;
+    let corner = |f: usize| [0, 1, 2].map(|k| { let u = layout.uv[f * 3 + k]; [u[0] * n, (1. - u[1]) * n] });
+    let mut bands: Vec<Vec<u32>> = vec![Vec::new(); side.div_ceil(BAND)];
+    for f in (0..layout.piece.len()).filter(|f| layout.piece[*f] != NONE) {
+        let p = corner(f);
+        let (lo, hi) = (p[0][1].min(p[1][1]).min(p[2][1]), p[0][1].max(p[1][1]).max(p[2][1]));
+        if hi <= 0. || lo >= n {
+            continue;
+        }
+        for b in &mut bands[lo.max(0.) as usize / BAND..=(hi as usize).min(side - 1) / BAND] {
+            b.push(f as u32);
+        }
+    }
+    let mut out = vec![NONE; side * side];
+    let twice: usize = out.par_chunks_mut(BAND * side).zip(&bands).enumerate().map(|(b, (rows, faces))| {
+        let mut twice = 0;
+        for &f in faces {
+            let p = corner(f as usize);
+            let (lo, hi) = (p[0][1].min(p[1][1]).min(p[2][1]), p[0][1].max(p[1][1]).max(p[2][1]));
+            let first = ((lo - 0.5).ceil().max(0.) as usize).max(b * BAND);
+            let last = ((hi - 0.5).ceil().max(0.) as usize).min(b * BAND + rows.len() / side);
+            for y in first..last {
+                let at = y as f32 + 0.5;
+                let (mut left, mut right) = (f32::MAX, f32::MIN);
+                for k in 0..3 {
+                    // Either face of an edge works it out the same way, so no pixel falls between them.
+                    let (a, b) = (p[k], p[(k + 1) % 3]);
+                    let (a, b) = if (a[1], a[0]) <= (b[1], b[0]) { (a, b) } else { (b, a) };
+                    if a[1] <= at && at < b[1] {
+                        let x = a[0] + (at - a[1]) * ((b[0] - a[0]) / (b[1] - a[1]));
+                        (left, right) = (left.min(x), right.max(x));
+                    }
+                }
+                let (from, to) = ((left - 0.5).ceil().max(0.) as usize, ((right - 0.5).ceil().max(0.) as usize).min(side));
+                if from < to {
+                    for p in &mut rows[(y - b * BAND) * side + from..(y - b * BAND) * side + to] {
+                        twice += usize::from(*p != NONE);
+                        *p = f;
+                    }
+                }
+            }
+        }
+        twice
+    }).sum();
+    for _ in 0..ring {
+        let had = out.clone();
+        out.par_chunks_mut(side).enumerate().for_each(|(y, row)| {
+            for (x, p) in row.iter_mut().enumerate() {
+                if *p != NONE {
+                    continue;
+                }
+                'near: for dy in [0i32, -1, 1] {
+                    for dx in [0i32, -1, 1] {
+                        let (i, j) = (x as i32 + dx, y as i32 + dy);
+                        if i >= 0 && j >= 0 && (i as usize) < side && (j as usize) < side && had[j as usize * side + i as usize] != NONE {
+                            *p = had[j as usize * side + i as usize];
+                            break 'near;
+                        }
+                    }
+                }
+            }
+        });
+    }
+    (out, twice)
+}
+
+/// A place of the surface.
+#[derive(Clone, Copy, Default)]
+pub struct Spot {
+    pub p: V3,
+    pub n: V3,
+    pub flat: V2,
+    pub part: u32,
+    pub mat: u32,
+}
+
+impl<'a> Model<'a> {
+    pub fn new(mesh: &'a Mesh, layout: &'a Layout, tangent: &'a [[f32; 4]]) -> Model<'a> {
+        let mut out = vec![[0f32; 3]; mesh.vertices()];
+        for f in 0..mesh.faces() {
+            let v = mesh.face_verts(f);
+            let n = mesh.face_normal(f);
+            for k in 0..3 {
+                // By its angle there, so a face cut in two counts once.
+                let (a, b, c) = (mesh.positions[v[k] as usize], mesh.positions[v[(k + 1) % 3] as usize], mesh.positions[v[(k + 2) % 3] as usize]);
+                let w = dot(unit(sub(b, a)), unit(sub(c, a))).clamp(-1., 1.).acos();
+                out[v[k] as usize] = add(out[v[k] as usize], mul(n, w));
+            }
+        }
+        out.iter_mut().for_each(|n| *n = unit(*n));
+        Model { mesh, layout, tangent, out, normal: mesh.v3s("normal"), part: mesh.u32s("part"), mat: mesh.u32s("mat") }
+    }
+
+    /// The surface under the pixel at `x`, `y` of a square `side` wide. `on`: never past its face's edge.
+    pub fn spot(&self, face: u32, side: usize, x: f32, y: f32, on: bool) -> (Spot, V3) {
+        let s = shares(&self.layout.uv, face, side as f32, x, y);
+        let s = if on { held(s) } else { s.map(|x| x.clamp(-3., 4.)) };
+        let f = face as usize;
+        let m = self.mesh;
+        let v = m.face_verts(f);
+        let blend = |a: V3, b: V3, c: V3| -> V3 { std::array::from_fn(|k| a[k] * s[0] + b[k] * s[1] + c[k] * s[2]) };
+        let p = blend(m.positions[v[0] as usize], m.positions[v[1] as usize], m.positions[v[2] as usize]);
+        let n = self.normal.map_or_else(|| m.face_normal(f), |n| { let h = held(s); std::array::from_fn(|k| n[f * 3][k] * h[0] + n[f * 3 + 1][k] * h[1] + n[f * 3 + 2][k] * h[2]) });
+        let fl = &self.layout.flat;
+        let flat = std::array::from_fn(|k| fl[f * 3][k] * s[0] + fl[f * 3 + 1][k] * s[1] + fl[f * 3 + 2][k] * s[2]);
+        let h = held(s);
+        let out = std::array::from_fn(|k| self.out[v[0] as usize][k] * h[0] + self.out[v[1] as usize][k] * h[1] + self.out[v[2] as usize][k] * h[2]);
+        (Spot { p, n: unit(n), flat, part: self.part.map_or(0, |p| p[f]), mat: self.mat.map_or(0, |p| p[f]) }, unit(out))
+    }
+
+    /// The three ways a normal map is read by at a pixel, as an engine has them: none made one long.
+    pub fn frame(&self, face: u32, side: usize, x: f32, y: f32) -> [V3; 3] {
+        let s = held(shares(&self.layout.uv, face, side as f32, x, y));
+        let f = face as usize * 3;
+        let normal = self.normal;
+        let own = |c: usize| normal.map_or_else(|| self.mesh.face_normal(face as usize), |n| n[c]);
+        let (a, b, c) = (own(f), own(f + 1), own(f + 2));
+        let n: V3 = std::array::from_fn(|k| a[k] * s[0] + b[k] * s[1] + c[k] * s[2]);
+        let t: V3 = std::array::from_fn(|k| self.tangent[f][k] * s[0] + self.tangent[f + 1][k] * s[1] + self.tangent[f + 2][k] * s[2]);
+        [t, mul(cross(n, t), self.tangent[f][3]), n]
+    }
+}
+
+/// A direction as a normal map holds it: along the tangent, up the picture, and out.
+pub fn into_frame([t, b, n]: [V3; 3], way: V3) -> V3 {
+    let (r0, r1, r2) = (cross(b, n), cross(n, t), cross(t, b));
+    let sign = if dot(t, r0) < 0. { -1. } else { 1. };
+    let v = unit([dot(way, r0) * sign, dot(way, r1) * sign, dot(way, r2) * sign]);
+    if len(v) > 0.5 { v } else { [0., 0., 1.] }
+}
+
+// ------------------------------------------------------------------ a detailed model
+
+struct Tree {
+    wide: Wide,
+    face: Vec<u32>,
+    /// Which way each of its triangles faces.
+    way: Vec<V3>,
+}
+
+impl Tree {
+    fn of(m: &Mesh, keep: impl Fn(usize) -> bool) -> Tree {
+        let face: Vec<u32> = (0..m.faces() as u32).filter(|f| keep(*f as usize)).collect();
+        let tris = face.iter().map(|f| { let v = m.face_verts(*f as usize); [0, 1, 2].map(|k| m.positions[v[k] as usize]) }).collect();
+        let way = face.iter().map(|f| m.face_normal(*f as usize)).collect();
+        Tree { wide: Bvh::new(tris).wide(), face, way }
+    }
+}
+
+/// The parts of a mesh, each with a tree of its own.
+fn by_part(m: &Mesh, count: u32) -> Vec<Tree> {
+    let part = m.u32s("part");
+    (0..count.max(1)).into_par_iter().map(|k| Tree::of(m, |f| part.map_or(0, |p| p[f]) == k)).collect()
+}
+
+/// A detailed model over the light one: the same parts with their bevels, and more laid on them.
+pub struct High {
+    pub mesh: Mesh,
+    parts: Vec<Tree>,
+    more: Option<Tree>,
+    /// How far out of the light surface rays start, and how far in they go.
+    pub cage: f32,
+    /// Its layers a hit reads, found once.
+    normal: Option<Arc<Vec<V3>>>,
+    part: Option<Arc<Vec<u32>>>,
+    mat: Option<Arc<Vec<u32>>>,
+}
+
+impl High {
+    /// Parts from `own` on are laid over whatever they touch.
+    pub fn new(mesh: Mesh, own: u32, low: &Mesh, cage: Option<f32>) -> High {
+        let part = mesh.u32s("part").map(<[u32]>::to_vec).unwrap_or_else(|| vec![0; mesh.faces()]);
+        let (lo, hi) = low.bounds().unwrap_or_default();
+        let most = len(sub(hi, lo)) * 0.1;
+        let cage = cage.unwrap_or_else(|| {
+            // As far as any of it lies from the light mesh, and a little more.
+            let tree = Bvh::of(low);
+            let every = (mesh.vertices() / 6000).max(1);
+            let far = (0..mesh.vertices()).into_par_iter().step_by(every).filter_map(|v| tree.nearest(mesh.positions[v], most).map(|h| h.0)).reduce(|| 0., f32::max);
+            far * 1.25 + most * 0.005
+        });
+        let more = part.iter().any(|p| *p >= own).then(|| Tree::of(&mesh, |f| part[f] >= own));
+        let v3 = |n: &str| match mesh.layer(n).map(|l| &l.data) { Some(Data::V3(v)) => Some(v.clone()), _ => None };
+        let u32s = |n: &str| match mesh.layer(n).map(|l| &l.data) { Some(Data::U32(v)) => Some(v.clone()), _ => None };
+        let (normal, part, mat) = (v3("normal"), u32s("part"), u32s("mat"));
+        High { parts: by_part(&mesh, own), more, mesh, cage, normal, part, mat }
+    }
+
+    /// What of it is over or under a place of the light surface, and how far down from the cage.
+    pub fn hit(&self, s: &Spot, out: V3) -> Option<(f32, Hit)> {
+        let (from, way) = (add(s.p, mul(out, self.cage)), mul(out, -1.));
+        let hit = |t: &Tree| t.wide.ray(from, way, self.cage * 2.).map(|h| (h.t, t.face[h.tri as usize]));
+        let (t, face) = self.more.as_ref().and_then(hit).or_else(|| self.parts.get(s.part as usize).and_then(hit))?;
+        Some((t, self.on(face, add(from, mul(way, t)))))
+    }
+
+    fn on(&self, face: u32, p: V3) -> Hit {
+        let f = face as usize;
+        let v = self.mesh.face_verts(f);
+        let [a, b, c] = [0, 1, 2].map(|k| self.mesh.positions[v[k] as usize]);
+        let n = cross(sub(b, a), sub(c, a));
+        let l = dot(n, n).max(1e-30);
+        let (v1, w1) = (dot(cross(sub(p, a), sub(c, a)), n) / l, dot(cross(sub(b, a), sub(p, a)), n) / l);
+        let k = held([1. - v1 - w1, v1, w1]);
+        let n = self.normal.as_deref().map_or(unit(n), |x| unit(std::array::from_fn(|i| x[f * 3][i] * k[0] + x[f * 3 + 1][i] * k[1] + x[f * 3 + 2][i] * k[2])));
+        Hit { face, n }
+    }
+
+    /// A place of the light surface moved onto the detailed one its ray found.
+    pub fn moved(&self, s: Spot, out: V3, u: &Under) -> Spot {
+        if u.face == NONE {
+            return s;
+        }
+        let p = add(s.p, mul(out, self.cage - u.t));
+        let f = u.face as usize;
+        Spot { p, n: self.on(u.face, p).n, flat: s.flat, part: self.part.as_deref().map_or(0, |p| p[f]), mat: self.mat.as_deref().map_or(0, |p| p[f]) }
+    }
+}
+
+/// A face of the detailed model where a ray met it, and the way it faces there.
+pub struct Hit {
+    pub face: u32,
+    pub n: V3,
+}
+
+/// What a pixel took from the detailed model: how far down its ray, which face, and the way that
+/// faces as the normal map holds it (along and up; out is what is left of one).
+#[derive(Clone, Copy)]
+pub struct Under {
+    pub t: f32,
+    /// `u32::MAX`: the ray found nothing, so the light surface stands for itself.
+    pub face: u32,
+    pub n: [f32; 2],
+}
+
+const MISS: Under = Under { t: 0., face: NONE, n: [0., 0.] };
+
+/// Reads the detailed model onto each pixel, its direction from four rays; and the share of
+/// pixels on the model that found nothing.
+pub fn under(model: &Model, high: &High, faces: &[u32], side: usize) -> (Vec<Under>, f32) {
+    let mut out = vec![MISS; side * side];
+    let counts: Vec<(usize, usize)> = out.par_chunks_mut(side).enumerate().map(|(y, row)| {
+        let (mut all, mut lost) = (0, 0);
+        for (x, o) in row.iter_mut().enumerate() {
+            let face = faces[y * side + x];
+            if face == NONE {
+                continue;
+            }
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            let (s, way) = model.spot(face, side, px, py, true);
+            all += 1;
+            let Some((t, hit)) = high.hit(&s, way) else { lost += 1; continue };
+            let mut n = [0f32; 3];
+            for (dx, dy) in [(-0.125, -0.375), (0.375, -0.125), (0.125, 0.375), (-0.375, 0.125)] {
+                let (s, way) = model.spot(face, side, px + dx, py + dy, true);
+                if let Some((_, h)) = high.hit(&s, way) {
+                    n = add(n, into_frame(model.frame(face, side, px + dx, py + dy), h.n));
+                }
+            }
+            // Never quite flat along the surface: such a place has no light of its own.
+            let n = unit([n[0], n[1], n[2].max(len(n) * 0.05)]);
+            *o = Under { t, face: hit.face, n: [n[0], n[1]] };
+        }
+        (all, lost)
+    }).collect();
+    let (all, lost) = counts.iter().fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+    (out, lost as f32 / all.max(1) as f32)
+}
+
+// ------------------------------------------------------------------ rays round a place
+
+/// A number of each pixel's own that is spread evenly over any few neighbours.
+fn scatter(x: usize, y: usize) -> f32 {
+    (52.982_918 * (0.067_110_56 * x as f32 + 0.005_837_15 * y as f32).fract()).fract()
+}
+
+/// Rays a pixel: its eight neighbours sent theirs other ways, and are averaged with it.
+const OUT: usize = 16;
+const IN: usize = 18;
+
+/// Works out every field that asks for rays, on a square `side` wide.
+pub fn probes(model: &Model, high: Option<&High>, wanted: &[Field], side: usize) -> Probes {
+    if wanted.is_empty() {
+        return Vec::new();
+    }
+    let (faces, _) = raster(model.layout, side, 1);
+    let body = high.map_or(model.mesh, |h| &h.mesh);
+    let (lo, hi) = body.bounds().unwrap_or_default();
+    let lift = len(sub(hi, lo)) * 3e-5 + 2e-5;
+    let reach = |f: &Field| match f { Field::Ao(r) | Field::Cavity(r) | Field::Edge(r) | Field::Thin(r) => *r as f32, _ => 0. };
+    let outer = |f: &Field| matches!(f, Field::Ao(_) | Field::Cavity(_));
+    let far = |o: bool| wanted.iter().filter(|f| outer(f) == o).map(reach).fold(0., f32::max);
+    let (far_out, far_in) = (far(true), far(false));
+    let whole = (far_out > 0.).then(|| Bvh::of(body).wide());
+    let count = body.u32s("part").and_then(|p| p.iter().max()).map_or(1, |m| m + 1);
+    let parts = if far_in > 0. { by_part(body, count) } else { Vec::new() };
+    // Out: spread as light falls. In: two cones close under the surface, that leave by a near edge
+    // soon, and a few straight in for how thick it is.
+    let outs: [V3; OUT] = std::array::from_fn(|i| { let u = (i as f32 + 0.5) / OUT as f32; let a = 2.399_963 * i as f32; [a.cos() * u.sqrt(), a.sin() * u.sqrt(), (1. - u).sqrt()] });
+    let ins: [V3; IN] = std::array::from_fn(|i| {
+        let (down, k, n) = if i < 8 { (14f32, i, 8) } else if i < 14 { (38., i - 8, 6) } else { (70., i - 14, 4) };
+        let (a, (s, c)) = (k as f32 * std::f32::consts::TAU / n as f32 + down, down.to_radians().sin_cos());
+        [a.cos() * c, a.sin() * c, -s]
+    });
+    let (edges, thins) = (wanted.iter().any(|f| matches!(f, Field::Edge(_))), wanted.iter().any(|f| matches!(f, Field::Thin(_))));
+    let mut found = vec![0f32; side * side * wanted.len()];
+    let n = wanted.len();
+    found.par_chunks_mut(side * n).enumerate().for_each_init(Vec::new, |near, (y, row)| {
+        for x in 0..side {
+            let face = faces[y * side + x];
+            if face == NONE {
+                continue;
+            }
+            let (mut s, out) = model.spot(face, side, x as f32 + 0.5, y as f32 + 0.5, true);
+            if let Some((h, (t, hit))) = high.and_then(|h| h.hit(&s, out).map(|x| (h, x))) {
+                s = h.moved(s, out, &Under { t, face: hit.face, n: [0.; 2] });
+            }
+            let a = scatter(x, y) * std::f32::consts::TAU;
+            let side_way = unit(if s.n[2].abs() < 0.9 { cross([0., 0., 1.], s.n) } else { cross([1., 0., 0.], s.n) });
+            let up = cross(s.n, side_way);
+            let (sin, cos) = a.sin_cos();
+            let (t, b) = (add(mul(side_way, cos), mul(up, sin)), sub(mul(up, cos), mul(side_way, sin)));
+            let way = |d: &V3| add(add(mul(t, d[0]), mul(b, d[1])), mul(s.n, d[2]));
+            let got = &mut row[x * n..x * n + n];
+            if let Some(w) = &whole {
+                let from = add(s.p, mul(s.n, lift));
+                let ways = outs.each_ref().map(way);
+                // All at once where little lies near, else one by one: the same answers.
+                let ts = w.fan(from, s.n, &ways, far_out, 48, near).unwrap_or_else(|| ways.map(|d| w.ray(from, d, far_out).map_or(f32::MAX, |h| h.t)));
+                for t in ts {
+                    for (g, f) in got.iter_mut().zip(wanted).filter(|(_, f)| outer(f)) {
+                        *g += (1. - t / reach(f)).max(0.) / OUT as f32;
+                    }
+                }
+            }
+            if let Some(tree) = parts.get(s.part as usize) {
+                let from = sub(s.p, mul(s.n, lift));
+                for (i, d) in ins.iter().enumerate().filter(|(i, _)| if *i < 8 { edges } else if *i < 14 { edges || thins } else { thins }) {
+                    let d = way(d);
+                    let Some(h) = tree.wide.ray(from, d, far_in) else { continue };
+                    let g = tree.way[h.tri as usize];
+                    // The far side of a thin sheet is no edge; what turns away from here is.
+                    let turned = ((dot(g, s.n) + 0.985) / 0.12).clamp(0., 1.);
+                    for (g, f) in got.iter_mut().zip(wanted) {
+                        let near = (1. - h.t / reach(f)).max(0.);
+                        match f {
+                            Field::Edge(_) if i < 14 => *g += near * turned / 14.,
+                            Field::Thin(_) if i >= 8 => *g += near / 10.,
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+    });
+    wanted.iter().enumerate().map(|(k, f)| {
+        // Neighbours of the same piece, which sent their rays other ways, are averaged.
+        let mut v = vec![0f32; side * side];
+        v.par_chunks_mut(side).enumerate().for_each(|(y, row)| {
+            for (x, out) in row.iter_mut().enumerate() {
+                let face = faces[y * side + x];
+                let (mut sum, mut all) = (0., 0.);
+                for j in y.saturating_sub(1)..=(y + 1).min(side - 1) {
+                    for i in x.saturating_sub(1)..=(x + 1).min(side - 1) {
+                        let g = faces[j * side + i];
+                        // An empty pixel takes from any beside it, for what is read between two.
+                        if g != NONE && (face == NONE || model.layout.piece[g as usize] == model.layout.piece[face as usize]) {
+                            sum += found[(j * side + i) * n + k];
+                            all += 1.;
+                        }
+                    }
+                }
+                let got = if all > 0. { sum / all } else { 0. };
+                *out = match f {
+                    Field::Ao(_) => 1. - got,
+                    // A square edge's rays are half of them soon out, a corner's more.
+                    Field::Edge(_) => (got * 2.2).min(1.),
+                    Field::Cavity(_) => (got * 2.4).min(1.),
+                    _ => got.min(1.),
+                };
+            }
+        });
+        (f.clone(), Small { side, v })
+    }).collect()
+}

@@ -80,6 +80,26 @@ pub fn reset_calls() {
     CALLS.lock().unwrap().take();
 }
 
+/// Awaits every future together and returns their outputs in order.
+pub async fn join_all<F: std::future::Future>(futures: Vec<F>) -> Vec<F::Output> {
+    let mut futures: Vec<_> = futures.into_iter().map(Box::pin).collect();
+    let mut outputs: Vec<Option<F::Output>> = futures.iter().map(|_| None).collect();
+    std::future::poll_fn(|cx| {
+        let mut waiting = false;
+        for (future, output) in futures.iter_mut().zip(outputs.iter_mut()) {
+            if output.is_none() {
+                match future.as_mut().poll(cx) {
+                    std::task::Poll::Ready(value) => *output = Some(value),
+                    std::task::Poll::Pending => waiting = true,
+                }
+            }
+        }
+        if waiting { std::task::Poll::Pending } else { std::task::Poll::Ready(()) }
+    })
+    .await;
+    outputs.into_iter().map(|output| output.expect("every future finished")).collect()
+}
+
 pub fn is_lifecycle_request(op: &str) -> bool {
     // Stock photos reach the network: a search or thumbnail (unlocked) would make the board's
     // next edit wait behind it, and an add (staged) would stop the connection reading for the
@@ -87,7 +107,9 @@ pub fn is_lifecycle_request(op: &str) -> bool {
     op.starts_with("design.picture.")
         || matches!(
             op,
-            "session.create"
+            // Cuts each note's pictures before it answers.
+            "ask.answer"
+                | "session.create"
                 | "session.close"
                 | "session.park"
                 | "session.wake"
@@ -112,6 +134,7 @@ fn request_timeout(op: &str) -> Duration {
         // A new checkout may hydrate large LFS assets after the bounded fetch.
         "session.create" | "worktree.create" | "task.dispatch" => Duration::from_secs(180),
         // A backtest reads up to two years of candles from the exchange, 350 at a time.
+        "ask.answer" => Duration::from_secs(120),
         "arbiter.backtest" => Duration::from_secs(180),
         // These wait on the exchange: a key's check, a market sell, cancelling every order.
         "arbiter.key.set" | "arbiter.flatten" | "arbiter.halt" | "arbiter.refresh" => Duration::from_secs(60),

@@ -171,7 +171,7 @@ pub fn register(engine: &mut Engine) {
             diff: payload.diff.as_deref(),
             command: payload.command.as_deref(),
             skip_policy: None,
-            grants: None, path_only: false, probes: None,
+            grants: None, path_only: false, probes: None, cwd: None,
         };
         let first = guardrail::evaluate_with(&cfg, &request)?;
         let (decision, _) = guardrail::granted_retry(&cfg, &request, first, &granted)?;
@@ -220,7 +220,7 @@ pub fn register(engine: &mut Engine) {
                 diff: Some(""),
                 command: None,
                 skip_policy: None,
-                grants: None, path_only: false, probes: None,
+                grants: None, path_only: false, probes: None, cwd: None,
             });
             let item = match decision {
                 Ok(guardrail::Decision::Allow) => ExplainItem {
@@ -255,7 +255,7 @@ pub fn register(engine: &mut Engine) {
                 diff: None,
                 command: Some(&command),
                 skip_policy: None,
-                grants: None, path_only: false, probes: None,
+                grants: None, path_only: false, probes: None, cwd: None,
             })?;
             let item = match decision {
                 guardrail::Decision::Allow => ExplainItem {
@@ -544,19 +544,26 @@ fn approve(ctx: &mut Ctx, hold: relay_bus::types::Hold, scope: Option<GrantScope
             GrantScope::Once => "for one use",
             GrantScope::Session => "for the rest of this session",
         };
-        if let Some(message) = super::notes::send_system_priority(
-            ctx.tx(), project_id, session,
-            &format!(
-                "Guardrail exception {} approved {lasting} by {}: you may now {}. Retry the action.",
-                hold.id, grants::by_line(&ctx.actor), grants::describe(exception.kind, &exception.value),
-            ),
-            None, &ctx.now,
-        )? {
+        let text = format!(
+            "Guardrail exception {} approved {lasting} by {}: you may now {}. Retry the action.",
+            hold.id, grants::by_line(&ctx.actor), grants::describe(exception.kind, &exception.value),
+        );
+        if let Some(message) = super::notes::send_system_priority(ctx.tx(), project_id, session, &text, None, &ctx.now)? {
             ctx.emit("mailbox.new", serde_json::to_value(message).bus()?);
         }
+        wake(ctx, hold.session_id, text);
     }
     let outcome = Response::ok(ctx.req_id, serde_json::to_value(&exception).map_err(crate::engine::internal)?);
     Ok(ConfirmOut { hold: resolved, outcome })
+}
+
+/// A session that went to sleep waiting for this answer is told it now; its mail keeps it for one
+/// at work.
+fn wake(ctx: &mut Ctx, session_id: Option<Id>, text: String) {
+    let Some(session_id) = session_id else { return };
+    ctx.after_commit(move |engine| {
+        let _ = std::thread::Builder::new().name("relay-tell".into()).spawn(move || engine.wake(session_id, &format!("[Relay] {text}")));
+    });
 }
 
 /// `guardrail.grant.revoke`: end an approved exception early.
@@ -620,6 +627,13 @@ fn warm_gate(ctx: &Unlocked, actor: Actor, payload: &GateIn, skip_policy: Option
         Ok((session.session.project_id, PathBuf::from(&session.session.worktree), cfg, granted))
     });
     if let Ok((project_id, worktree, cfg, granted)) = read {
+        // The files as they were before this turn are kept first (`undo`).
+        if let (Some(engine), Some(session), GateKind::Write | GateKind::Exec) = (ctx.engine().arc(), caller, payload.kind) {
+            let writes = crate::undo::before_tool(&engine, session, &worktree, payload.path.as_deref());
+            if let Some(path) = writes.filter(|_| payload.kind == GateKind::Write) {
+                crate::behind::writes(&engine, session, &path);
+            }
+        }
         guardrail::warm(&cfg, &GateRequest {
             actor: &actor,
             project_id,
@@ -630,7 +644,7 @@ fn warm_gate(ctx: &Unlocked, actor: Actor, payload: &GateIn, skip_policy: Option
             diff: payload.diff.as_deref(),
             command: payload.command.as_deref(),
             skip_policy,
-            grants: None, path_only: false, probes: Some(&probes),
+            grants: None, path_only: false, probes: Some(&probes), cwd: payload.cwd.as_deref().map(Path::new),
         }, &granted);
     }
     probes
@@ -646,7 +660,7 @@ fn gate(ctx: &mut Ctx, payload: GateIn, skip_policy: Option<&str>, probes: &Prob
     let project_id = session.session.project_id;
     ctx.set_project(project_id);
     ctx.set_session(session.session.id);
-    let (decision, used) = guardrail::evaluate_granted(
+    let (decision, used, asks) = guardrail::evaluate_granted(
         ctx.tx(),
         &GateRequest {
             actor: &ctx.actor,
@@ -658,7 +672,7 @@ fn gate(ctx: &mut Ctx, payload: GateIn, skip_policy: Option<&str>, probes: &Prob
             diff: payload.diff.as_deref(),
             command: payload.command.as_deref(),
             skip_policy,
-            grants: None, path_only: false, probes: Some(probes),
+            grants: None, path_only: false, probes: Some(probes), cwd: payload.cwd.as_deref().map(Path::new),
         },
         Some(session.session.id),
     )?;
@@ -677,6 +691,20 @@ fn gate(ctx: &mut Ctx, payload: GateIn, skip_policy: Option<&str>, probes: &Prob
             return out;
         }
     }
+    // What Relay's hook judges risky is refused unless the person granted that very line: said
+    // here, where grants are, so an answer never keeps an agent waiting.
+    let (mut used, mut granted, mut decision) = (used, false, decision);
+    if let (Decision::Allow, GateKind::Exec, relay_bus::types::Asks::Risky, true, Some(why), Some(command)) =
+        (&decision, payload.kind, asks, ctx.actor.is_agent(), payload.risky.as_deref(), payload.command.as_deref())
+    {
+        let grants = guardrail::Grants::load(ctx.tx(), session.session.id)?;
+        granted = grants.covers_line(&guardrail::shell_commands(command));
+        if granted {
+            used.extend(grants.used().into_iter().filter(|id| !used.contains(id)).collect::<Vec<_>>());
+        } else {
+            decision = Decision::Refuse(guardrail::risky_refusal(command, why));
+        }
+    }
     match decision {
         Decision::Allow => {
             // A command that writes to an Android device takes this session's device lease, or
@@ -685,7 +713,7 @@ fn gate(ctx: &mut Ctx, payload: GateIn, skip_policy: Option<&str>, probes: &Prob
                 super::device_lease::gate_command(ctx, session.session.id, &session.session.name, command)?;
             }
             use_grants(ctx, &used, Some(&payload.session))?;
-            Ok(GateOut { verdict: Verdict::Allow, error: None, hold_id: None })
+            Ok(GateOut { verdict: Verdict::Allow, error: None, hold_id: None, asks: Some(asks), granted })
         }
         Decision::Refuse(error) => {
             guardrail::insert_refusal_notification(ctx.tx(), project_id, &ctx.actor, &error, &ctx.now)?;
@@ -713,7 +741,7 @@ fn gate(ctx: &mut Ctx, payload: GateIn, skip_policy: Option<&str>, probes: &Prob
             )?;
             error = error.with_confirm("guardrail.confirm", json!({"hold_id": hold_id}));
             ctx.commit_error(Some(hold_id));
-            ctx.emit("guardrail.held", json!({"hold_id": hold_id, "session": payload.session, "policy": policy}));
+            ctx.emit("guardrail.held", json!({"hold_id": hold_id, "session": payload.session, "policy": policy, "message": error.message}));
             ctx.emit("notify.new", json!({"category": "guardrail", "project_id": project_id, "hold_id": hold_id}));
             Err(error)
         }
@@ -774,7 +802,7 @@ fn confirm(
             diff: gate_payload.diff.as_deref(),
             command: gate_payload.command.as_deref(),
             skip_policy: Some(&hold.policy),
-            grants: None, path_only: false, probes: Some(probes),
+            grants: None, path_only: false, probes: Some(probes), cwd: gate_payload.cwd.as_deref().map(Path::new),
         },
     )?;
 
@@ -785,7 +813,7 @@ fn confirm(
     let outcome = match decision {
         Decision::Allow => Response::ok(
             ctx.req_id,
-            serde_json::to_value(GateOut { verdict: Verdict::Allow, error: None, hold_id: None })
+            serde_json::to_value(GateOut { verdict: Verdict::Allow, error: None, hold_id: None, asks: None, granted: false })
                 .map_err(crate::engine::internal)?,
         ),
         Decision::Refuse(error) => Response::err(ctx.req_id, error),
@@ -808,7 +836,7 @@ fn confirm(
             error = error.with_confirm("guardrail.confirm", json!({"hold_id": next_id}));
             // A new hold, as gate() would have made it: every surface that follows holds and
             // the notification centre hear of it (RA-380).
-            ctx.emit("guardrail.held", json!({"hold_id": next_id, "session": gate_payload.session, "policy": policy}));
+            ctx.emit("guardrail.held", json!({"hold_id": next_id, "session": gate_payload.session, "policy": policy, "message": error.message}));
             ctx.emit("notify.new", json!({"category": "guardrail", "project_id": session.session.project_id, "hold_id": next_id}));
             Response::err(ctx.req_id, error)
         }
@@ -830,7 +858,9 @@ fn confirm(
     ctx.set_session(session.session.id);
     ctx.audit_as(frozen.op, hold.actor.clone());
     ctx.emit("guardrail.resolved", json!({"hold_id": hold.id, "state": "confirmed", "by": ctx.actor.to_string()}));
-    if let (Some(project_id), Some(session)) = (hold.project_id, hold.session.as_deref()) {
+    // A caller that still waits on this hold sends the gate again itself: no mail to say so.
+    let told = (!still_waited(&gate_payload, &hold.created_at, &ctx.now)).then_some(()).and(hold.session.as_deref());
+    if let (Some(project_id), Some(session)) = (hold.project_id, told) {
         let text = if allowed {
             format!("Guardrail hold {} was confirmed by {}. Retry the identical action once and it will go through; anything different is checked afresh.", hold.id, ctx.actor)
         } else {
@@ -845,6 +875,13 @@ fn confirm(
         }
     }
     Ok(ConfirmOut { hold: resolved, outcome })
+}
+
+/// True while the caller that made a gate hold still keeps its call waiting for the answer
+/// (`GateIn::waits_s`): the hold is younger than the wait it said.
+fn still_waited(gate: &GateIn, held_at: &str, now: &str) -> bool {
+    let (Some(waits), Ok(held_at), Ok(now)) = (gate.waits_s, held_at.parse::<jiff::Timestamp>(), now.parse::<jiff::Timestamp>()) else { return false };
+    now.as_second() - held_at.as_second() < i64::from(waits)
 }
 
 /// What a confirmed gate hold lets through: the same policy held for the same action — same
@@ -904,7 +941,7 @@ pub(crate) fn warm_enforce(
     if let Ok((cfg, granted)) = read {
         guardrail::warm(&cfg, &GateRequest {
             actor: &ctx.actor, project_id, worktree, kind, path, new_text, diff, command,
-            skip_policy: None, grants: None, path_only: false, probes: Some(&probes),
+            skip_policy: None, grants: None, path_only: false, probes: Some(&probes), cwd: None,
         }, &granted);
     }
     probes
@@ -925,9 +962,9 @@ fn enforce_request(
     probes: Option<&Probes>,
 ) -> Result<(), BusError> {
     let session_id = ctx.actor_session_id();
-    let (decision, used) = guardrail::evaluate_granted(ctx.tx(), &GateRequest {
+    let (decision, used, _) = guardrail::evaluate_granted(ctx.tx(), &GateRequest {
         actor: &ctx.actor, project_id, worktree, kind, path, new_text, diff, command,
-        skip_policy: ctx.skip_policy(), grants: None, path_only, probes,
+        skip_policy: ctx.skip_policy(), grants: None, path_only, probes, cwd: None,
     }, session_id)?;
     match decision {
         Decision::Allow => use_grants(ctx, &used, None),
@@ -988,7 +1025,11 @@ fn reject(ctx: &mut Ctx, payload: RejectIn) -> Result<RejectOut, BusError> {
     }
     let is_request = hold.op == grants::OP;
     let reason = payload.reason.as_deref().unwrap_or("no reason provided");
-    if let (Some(project_id), Some(session)) = (hold.project_id, hold.session.as_deref()) {
+    // A caller that still waits on a gate hold is told no by the call itself.
+    let waited = hold.op == "guardrail.gate" && guardrail::frozen_envelope(ctx.tx(), hold.id, false).ok()
+        .and_then(|(frozen, _)| serde_json::from_value::<GateIn>(frozen.payload).ok())
+        .is_some_and(|gate| still_waited(&gate, &hold.created_at, &ctx.now));
+    if let (Some(project_id), Some(session)) = (hold.project_id, hold.session.as_deref().filter(|_| !waited)) {
         let text = if is_request {
             let asked = grants::exception(&hold);
             format!(
@@ -1001,6 +1042,7 @@ fn reject(ctx: &mut Ctx, payload: RejectIn) -> Result<RejectOut, BusError> {
         if let Some(message) = super::notes::send_system_priority(ctx.tx(), project_id, session, &text, None, &ctx.now)? {
             ctx.emit("mailbox.new", serde_json::to_value(message).bus()?);
         }
+        wake(ctx, hold.session_id, text);
     }
     ctx.emit("guardrail.resolved", json!({"hold_id": hold.id, "state": "rejected", "by": ctx.actor.to_string(), "reason": payload.reason}));
     if is_request {

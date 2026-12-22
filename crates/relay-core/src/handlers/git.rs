@@ -10,9 +10,10 @@ use relay_bus::types::{Branch, Commit, DiffFile, FileStatus, GateKind, Hunk, Wor
 use rusqlite::{Connection, Transaction};
 use serde::Deserialize;
 use serde_json::json;
-use similar::{ChangeTag, TextDiff};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+
+mod work;
 
 /// Live sessions of a project as (branch, name), for `git.branches`.
 fn worktree_owners_by_branch(
@@ -97,6 +98,34 @@ const PR_LIST_RECENT: u32 = 100;
 /// timeout, so the engine reports a timeout before the client gives up on its own.
 const PR_OPEN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
 
+/// How long one reading of a pull request's checks answers `git.pr.checks`: a phone asks each
+/// time the branch's page shows, and every reading is two GitHub round trips.
+const PR_CHECKS_TTL: std::time::Duration = std::time::Duration::from_secs(20);
+/// `gh pr merge` is a few GitHub round trips; GitHub may take a while on a big repository.
+const PR_MERGE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+type PrChecked = Result<PrChecksOut, BusError>;
+type ChecksCache = HashMap<(PathBuf, u64), (std::time::Instant, PrChecked)>;
+static PR_CHECKS: std::sync::Mutex<Option<ChecksCache>> = std::sync::Mutex::new(None);
+
+fn cached_checks(repo: &Path, number: u64) -> Option<PrChecked> {
+    let cache = PR_CHECKS.lock().unwrap_or_else(|p| p.into_inner());
+    cache.as_ref()?.get(&(repo.to_path_buf(), number)).filter(|(at, _)| at.elapsed() < PR_CHECKS_TTL).map(|(_, c)| c.clone())
+}
+
+fn remember_checks(repo: &Path, number: u64, checked: &PrChecked) {
+    let mut cache = PR_CHECKS.lock().unwrap_or_else(|p| p.into_inner());
+    let cache = cache.get_or_insert_with(Default::default);
+    cache.retain(|_, (at, _)| at.elapsed() < PR_CHECKS_TTL);
+    cache.insert((repo.to_path_buf(), number), (std::time::Instant::now(), checked.clone()));
+}
+
+fn forget_checks(repo: &Path, number: u64) {
+    if let Some(cache) = PR_CHECKS.lock().unwrap_or_else(|p| p.into_inner()).as_mut() {
+        cache.remove(&(repo.to_path_buf(), number));
+    }
+}
+
 type PrListed = Result<PrListOut, BusError>;
 type PrCache = std::collections::HashMap<PathBuf, (std::time::Instant, PrListed)>;
 static PR_LISTS: std::sync::Mutex<Option<PrCache>> = std::sync::Mutex::new(None);
@@ -153,7 +182,7 @@ pub fn register(e: &mut Engine) {
                     format!("{} already exists", path.display()),
                 ));
             }
-            let start = new_worktree_start(repo, &p.branch, &project.base_branch, p.from.as_deref())?;
+            let start = new_worktree_start(repo, &p.branch, &project.base_branch, p.from.as_deref(), false)?;
             let wt = worktree::create_at(repo, &path, &p.branch, &start)
                 .map_err(|e| BusError::conflict("worktree.create_failed", e.to_string()))?;
             Ok((project, wt))
@@ -246,62 +275,12 @@ pub fn register(e: &mut Engine) {
             truncated: (files.len() as u64) < total,
             total,
             files,
+            operation: operation_in(repo.git_dir()),
         })
     });
     e.register_unlocked::<Diff>(|ctx, p| {
         let (_project, root) = resolve_root_unlocked(ctx, p.project_id, p.worktree.as_deref())?;
-        // One repository, one comparison tree and one index for every file, not one of each
-        // per file (RA-157).
-        let mut repo = gix::open(&root).map_err(gix_err("git.open_failed"))?;
-        repo.object_cache_size_if_unset(16 * 1024 * 1024);
-        let old_tree = revision_tree(&repo, p.base.as_deref().unwrap_or("HEAD"))?;
-        let mut files = match (&p.base, &old_tree) {
-            (Some(_), Some(old_tree)) => {
-                let new_tree = repo
-                    .head_commit()
-                    .map_err(gix_err("git.diff_failed"))?
-                    .tree()
-                    .map_err(gix_err("git.diff_failed"))?;
-                tree_diff_files(&repo, old_tree, &new_tree, "git.diff_failed")?
-            }
-            _ => Vec::new(),
-        };
-        let staged = p.staged == Some(true);
-        let index = if staged {
-            Some(repo.index_or_empty().map_err(gix_err("git.index"))?)
-        } else {
-            None
-        };
-        for status in status_files(&root)? {
-            if staged && status.index.is_empty() {
-                continue;
-            }
-            // A rename's old side is its source, not an empty file at its new name.
-            let source = status.renamed_from.as_deref().unwrap_or(&status.path);
-            let old = tree_side(&repo, old_tree.as_ref(), source, DIFF_COUNT_MAX)?;
-            let new = match &index {
-                Some(index) => index_side(&repo, index, &status.path, DIFF_COUNT_MAX)?,
-                None => work_side(&root, &status.path, DIFF_COUNT_MAX)?,
-            };
-            let file = diff_file(
-                status.path,
-                status.renamed_from,
-                if !status.index.is_empty() {
-                    status.index
-                } else {
-                    status.worktree
-                },
-                &old,
-                &new,
-            );
-            if let Some(existing) = files.iter_mut().find(|existing| existing.path == file.path) {
-                *existing = file;
-            } else {
-                files.push(file);
-            }
-        }
-        files.sort_by(|a, b| a.path.cmp(&b.path));
-        Ok(DiffOut { files })
+        Ok(DiffOut { files: diff_files(&root, p.base.as_deref(), p.staged == Some(true))? })
     });
     e.register_unlocked::<DiffFileOp>(|ctx, p| {
         let (_project, root) = resolve_root_unlocked(ctx, p.project_id, p.worktree.as_deref())?;
@@ -340,12 +319,7 @@ pub fn register(e: &mut Engine) {
                 old_lines: old.lines().count() as i64,
                 new_start: 1,
                 new_lines: new.lines().count() as i64,
-                text: TextDiff::configure()
-                    .deadline(std::time::Instant::now() + DIFF_DEADLINE)
-                    .diff_lines(&old, &new)
-                    .unified_diff()
-                    .context_radius(3)
-                    .to_string(),
+                text: crate::lines::unified(&old, &new),
             }]
         };
         Ok(DiffFileOut { old, new, hunks })
@@ -355,24 +329,45 @@ pub fn register(e: &mut Engine) {
         let mut repo = gix::open(&root).map_err(gix_err("git.open_failed"))?;
         repo.object_cache_size_if_unset(16 * 1024 * 1024);
         let revision = p.branch.as_deref().unwrap_or("HEAD");
-        let tip = repo.rev_parse_single(revision).map_err(revision_err(revision))?;
+        let tip = repo.rev_parse_single(revision).map_err(revision_err(revision))?.detach();
+        let limit = p.limit.unwrap_or(50).min(500) as usize;
+        // What a commit's history says never changes, and to put it in order all of it is read. A
+        // shallow clone's grows when more is fetched.
+        let known = (!repo.is_shallow()).then(|| (repo.common_dir().to_path_buf(), tip, limit));
+        let kept = || LOGS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(commits) = known.as_ref().and_then(|known| kept().iter().find(|kept| kept.0 == *known).map(|kept| kept.1.clone())) {
+            return Ok(LogOut { commits });
+        }
         // `git log --topo-order`, as `--graph` uses: no parent before all of its children. The
         // default breadth-first walk put a parent above a child on another line of history,
         // and the graph drew a lane for each such inversion (RA-150). The commit-graph file,
         // when there is one, keeps the walk from reading all of history first.
-        let walk = gix::traverse::commit::topo::Builder::from_iters(&repo.objects, [tip.detach()], None::<Vec<gix::ObjectId>>)
+        let walk = gix::traverse::commit::topo::Builder::from_iters(&repo.objects, [tip], None::<Vec<gix::ObjectId>>)
             .sorting(gix::traverse::commit::topo::Sorting::TopoOrder)
             .with_commit_graph(repo.commit_graph_if_enabled().ok().flatten())
             .build()
             .map_err(gix_err("git.log_failed"))?;
         let mut commits = Vec::new();
-        for info in walk.take(p.limit.unwrap_or(50).min(500) as usize) {
+        for info in walk.take(limit) {
             let info = info.map_err(gix_err("git.log_failed"))?;
             commits.push(commit_from_gix(
                 repo.find_commit(info.id).map_err(gix_err("git.log_failed"))?,
             )?);
         }
+        if let Some(known) = known {
+            let mut kept = kept();
+            if kept.len() >= LOGS_MOST {
+                kept.remove(0);
+            }
+            kept.push((known, commits.clone()));
+        }
         Ok(LogOut { commits })
+    });
+    e.register_unlocked::<Work>(|ctx, p| {
+        let (project, root) = resolve_root_unlocked(ctx, p.project_id, p.worktree.as_deref())?;
+        // Whoever asks what changed is told when it changes again (`file.changed`).
+        crate::watch::ensure_after_commit(ctx, root.clone(), project.id);
+        work::work(&root, p.since.as_deref())
     });
     e.register_unlocked::<Show>(|ctx, p| {
         let project = ctx.read(|conn| get_project(conn, p.project_id))?;
@@ -698,6 +693,7 @@ pub fn register(e: &mut Engine) {
         |ctx, p| {
             let project = ctx.read(|conn| get_project(conn, p.project_id))?;
             fetch_remote(Path::new(&project.path))?;
+            crate::chat_pr::nudge(ctx.engine(), project.id);
             let repo = gix::open(&project.path).map_err(gix_err("git.open_failed"))?;
             let branch = repo
                 .head_name()
@@ -744,11 +740,81 @@ pub fn register(e: &mut Engine) {
             };
             run_push(&root, &args)?;
             forget_prs(Path::new(&project.path));
+            crate::chat_pr::nudge(ctx.engine(), project.id);
             Ok((project, root))
         },
         |ctx: &mut Ctx, _p, (project, root)| {
             changed(ctx, project.id, &root);
             Ok(relay_bus::Empty {})
+        },
+    );
+    // `relay submit` pushed: the sessions whose files moved hear it, and nobody else. Those that
+    // work from the branch it pushed hear it with their next tool call (`behind`), the rest by mail.
+    e.register_staged::<Landed, _>(
+        |ctx, p| {
+            let session = ctx.actor_session_id().ok_or_else(|| BusError::actor("only a session says what it landed"))?;
+            let at = ctx.read(|conn| Ok(crate::sessions::by_id(conn, session)?.ok_or_else(|| BusError::internal("bound session vanished"))?.session.worktree))?;
+            let here = std::fs::canonicalize(&p.worktree).ok();
+            if here.is_none() || here != std::fs::canonicalize(&at).ok() {
+                return Err(BusError::not_own("checkout"));
+            }
+            let id = |id: &str| (id.len() >= 40 && id.bytes().all(|b| b.is_ascii_hexdigit())).then(|| id.to_string())
+                .ok_or_else(|| BusError::invalid("git.commit", format!("{id:?} is not a full commit id")));
+            let range = format!("{}..{}", id(&p.from)?, id(&p.to)?);
+            let read = |args: &[&str]| crate::worktree::git_mutate(Path::new(&at), args).map_err(|e| BusError::conflict("git.commit", e.to_string()));
+            let titles: Vec<String> = read(&["log", "--format=%s", "--max-count=200", &range])?.lines().map(str::to_string).collect();
+            let files: Vec<String> = read(&["-c", "core.quotePath=false", "diff", "--name-only", &range])?.lines().map(str::to_string).collect();
+            Ok((session, titles, files))
+        },
+        |ctx: &mut Ctx, p, (session, titles, files)| {
+            let me = crate::sessions::by_id(ctx.tx(), session)?.ok_or_else(|| BusError::internal("bound session vanished"))?.session;
+            ctx.set_project(me.project_id);
+            let others: Vec<(i64, String, bool)> = ctx.tx().prepare_cached(
+                "SELECT s.id, s.name, s.provider='claude' AND p.base_branch=?4 FROM sessions s JOIN projects p ON p.id=s.project_id
+                 WHERE s.project_id=?1 AND s.id!=?2 AND s.state!='closed' AND s.provider!='shell' AND s.worktree!=?3 ORDER BY s.name",
+            ).bus()?.query_map(rusqlite::params![me.project_id, me.id, me.worktree, p.branch], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).bus()?.collect::<rusqlite::Result<_>>().bus()?;
+            let mut out = LandedOut { told: Vec::new(), touching: Vec::new() };
+            for (id, name, hears) in others {
+                let held: Vec<String> = ctx.tx().prepare_cached("SELECT DISTINCT path FROM claims WHERE session_id=?1 ORDER BY path").bus()?
+                    .query_map([id], |r| r.get(0)).bus()?.collect::<rusqlite::Result<_>>().bus()?;
+                let moved: Vec<&String> = files.iter().filter(|file| held.iter().any(|held| holds(held, file))).collect();
+                if moved.is_empty() {
+                    continue;
+                }
+                out.touching.push(name.clone());
+                if !hears {
+                    let text = landed_text(&me.name, &p.branch, &titles, files.len(), &moved);
+                    if let Some(sent) = super::notes::send_system_priority(ctx.tx(), me.project_id, &name, &text, None, &ctx.now)? {
+                        ctx.emit("mailbox.new", serde_json::to_value(sent).bus()?);
+                    }
+                }
+                out.told.push(name);
+            }
+            changed(ctx, me.project_id, Path::new(&me.worktree));
+            crate::chat_pr::nudge(ctx.engine(), me.project_id);
+            Ok(out)
+        },
+    );
+    // `git pull --ff-only`: network and hooks, never under the store lock.
+    e.register_staged::<Pull, _>(
+        |ctx, p| {
+            let (project, root) = resolve_root_unlocked(ctx, p.project_id, p.worktree.as_deref())?;
+            let repo = gix::open(&root).map_err(gix_err("git.open_failed"))?;
+            if repo.head_name().ok().flatten().is_none() {
+                return Err(BusError::conflict("git.detached", "a detached HEAD has no branch to pull into"));
+            }
+            let mut command = push_command(&root, &["pull", "--ff-only"]);
+            // Its refusals are told apart by their English text, which gettext would translate.
+            command.env("LC_ALL", "C").env("LANGUAGE", "C");
+            let out = crate::proc::output_with_timeout(&mut command, std::time::Duration::from_secs(600))
+                .map_err(|error| BusError::unavailable("git.pull_failed", error.to_string()))?
+                .ok_or_else(|| BusError::unavailable("git.pull_failed", "git pull did not finish within 10 minutes; check the branch before pulling again"))?;
+            let up_to_date = pull_outcome(out.status.success(), &String::from_utf8_lossy(&out.stdout), &String::from_utf8_lossy(&out.stderr))?;
+            Ok((project, root, up_to_date))
+        },
+        |ctx: &mut Ctx, _p, (project, root, up_to_date)| {
+            changed(ctx, project.id, &root);
+            Ok(PullOut { up_to_date })
         },
     );
     e.register_unlocked::<PrList>(|ctx, p| {
@@ -814,6 +880,7 @@ pub fn register(e: &mut Engine) {
                     format!("gh did not finish within {}s; the pull request may or may not have been opened", PR_OPEN_TIMEOUT.as_secs()),
                 ).with_hint("check GitHub, or retry: gh refuses a second pull request for the same branch"))?;
             forget_prs(Path::new(&project.path));
+            crate::chat_pr::nudge(ctx.engine(), project.id);
             if !out.status.success() {
                 return Err(BusError::conflict(
                     "git.pr_failed",
@@ -825,6 +892,68 @@ pub fn register(e: &mut Engine) {
         |ctx: &mut Ctx, _p, (project, root, url)| {
             changed(ctx, project.id, &root);
             Ok(PrOpenOut { url })
+        },
+    );
+    // Two `gh pr checks` calls (all, and the required ones): network, so never under the lock.
+    e.register_unlocked::<PrChecks>(|ctx, p| {
+        let project = ctx.read(|conn| get_project(conn, p.project_id))?;
+        let repo = Path::new(&project.path);
+        if !p.refresh.unwrap_or(false) {
+            if let Some(checked) = cached_checks(repo, p.number) {
+                return checked;
+            }
+        }
+        let gh = crate::github::gh_path()?;
+        let checked = pr_checks(&gh, repo, p.number);
+        remember_checks(repo, p.number, &checked);
+        checked
+    });
+    // `gh pr merge` changes GitHub for good: the person's alone, its checks read fresh first, and
+    // all of it before the store lock.
+    e.register_staged::<PrMerge, _>(
+        |ctx, p| {
+            if p.number == 0 {
+                return Err(BusError::invalid("git.pr_number", "number must be a pull request's number"));
+            }
+            let project = ctx.read(|conn| get_project(conn, p.project_id))?;
+            let repo = PathBuf::from(&project.path);
+            let gh = crate::github::gh_path()?;
+            let (checks, required_known) = pr_checks_read(&gh, &repo, p.number)?;
+            let failing = holding_merge(&checks, required_known);
+            if !failing.is_empty() {
+                let why = if required_known {
+                    format!("#{} cannot merge while a required check fails: {}", p.number, failing.join(", "))
+                } else {
+                    format!("#{} cannot merge: GitHub did not say which checks are required, and these failed: {}", p.number, failing.join(", "))
+                };
+                return Err(BusError::conflict("git.pr_checks_failing", why).with_hint("fix the check (or re-run it), then merge"));
+            }
+            let method = p.method.unwrap_or(PrMergeMethod::Squash);
+            let flag = match method {
+                PrMergeMethod::Squash => "--squash",
+                PrMergeMethod::Merge => "--merge",
+                PrMergeMethod::Rebase => "--rebase",
+            };
+            let mut cmd = std::process::Command::new(gh);
+            cmd.current_dir(&repo).env("GH_PROMPT_DISABLED", "1").args(["pr", "merge", &p.number.to_string(), flag]);
+            let out = crate::proc::output_with_timeout(&mut cmd, PR_MERGE_TIMEOUT)
+                .map_err(|e| BusError::unavailable("git.gh_unavailable", e.to_string()))?
+                .ok_or_else(|| BusError::unavailable(
+                    "git.pr_merge_timeout",
+                    format!("gh did not finish within {}s; the pull request may or may not have merged", PR_MERGE_TIMEOUT.as_secs()),
+                ).with_hint("check the pull request on GitHub before merging again"))?;
+            forget_prs(&repo);
+            forget_checks(&repo, p.number);
+            crate::chat_pr::nudge(ctx.engine(), project.id);
+            if !out.status.success() {
+                return Err(BusError::conflict("git.pr_merge_failed", String::from_utf8_lossy(&out.stderr).trim().to_string()));
+            }
+            fetch_is_old(&repo);
+            Ok((project.id, repo, method))
+        },
+        |ctx: &mut Ctx, p, (project_id, repo, method)| {
+            changed(ctx, project_id, &repo);
+            Ok(PrMergeOut { number: p.number, method })
         },
     );
     // The older name for git.branch.cleanup, kept for the clients that call it. It had rules of
@@ -942,6 +1071,49 @@ impl Pending {
     fn read(root: &Path, git_dir: &Path) -> Pending {
         Pending { merge: read_merge_head(git_dir), pick: ref_oid(root, "CHERRY_PICK_HEAD"), revert: ref_oid(root, "REVERT_HEAD") }
     }
+}
+
+/// What a pull came to: up to date or moved forward, or why it could not, in words a person can
+/// act on.
+fn pull_outcome(ok: bool, stdout: &str, stderr: &str) -> Result<bool, BusError> {
+    if ok {
+        return Ok(stdout.contains("Already up to date") || stdout.contains("Already up-to-date"));
+    }
+    let lower = stderr.to_lowercase();
+    if lower.contains("not possible to fast-forward") || lower.contains("diverging branches") {
+        return Err(BusError::conflict(
+            "git.pull_not_fast_forward",
+            "This branch and its upstream have both moved, so it cannot simply move forward. Merge or rebase it on the PC.",
+        ));
+    }
+    if lower.contains("no tracking information") {
+        return Err(BusError::conflict("git.pull_no_upstream", "This branch has no upstream to pull from. Push it first."));
+    }
+    if lower.contains("would be overwritten") {
+        return Err(BusError::conflict(
+            "git.pull_would_overwrite",
+            "The pull would overwrite changes not committed here. Commit them or put them aside first.",
+        ));
+    }
+    Err(BusError::conflict("git.pull_failed", format!("git pull failed: {}", stderr.trim())))
+}
+
+/// What a checkout is in the middle of, from what git leaves in its own git dir meanwhile. Files
+/// only: no process for a query asked on every refresh. (A reftable repository keeps
+/// CHERRY_PICK_HEAD and REVERT_HEAD in its tables, so those two read as none there.)
+fn operation_in(git_dir: &Path) -> Option<String> {
+    let op = if git_dir.join("rebase-merge").is_dir() || git_dir.join("rebase-apply").is_dir() {
+        "rebase"
+    } else if git_dir.join("MERGE_HEAD").is_file() {
+        "merge"
+    } else if git_dir.join("CHERRY_PICK_HEAD").is_file() {
+        "cherry_pick"
+    } else if git_dir.join("REVERT_HEAD").is_file() {
+        "revert"
+    } else {
+        return None;
+    };
+    Some(op.to_string())
 }
 
 fn read_merge_head(git_dir: &Path) -> Option<String> {
@@ -1252,6 +1424,78 @@ fn branch_cleaned(ctx: &mut Ctx, project: &relay_bus::types::Project, rows: Vec<
     rows
 }
 
+/// Changed files with their counts: the working tree (or, `staged`, the index) against `base`,
+/// HEAD when none is named. With a base, what was committed since it counts too.
+fn diff_files(root: &Path, base: Option<&str>, staged: bool) -> Result<Vec<DiffFile>, BusError> {
+    diff_files_of(root, base, staged, status_files(root)?)
+}
+
+/// [`diff_files`] with `git status` already read, by a caller that needs it too.
+fn diff_files_of(root: &Path, base: Option<&str>, staged: bool, statuses: Vec<FileStatus>) -> Result<Vec<DiffFile>, BusError> {
+    // One repository, one comparison tree and one index for every file, not one of each
+    // per file (RA-157).
+    let mut repo = gix::open(root).map_err(gix_err("git.open_failed"))?;
+    repo.object_cache_size_if_unset(16 * 1024 * 1024);
+    let old_tree = revision_tree(&repo, base.unwrap_or("HEAD"))?;
+    let mut files = match (base, &old_tree) {
+        (Some(_), Some(old_tree)) => {
+            let new_tree = repo
+                .head_commit()
+                .map_err(gix_err("git.diff_failed"))?
+                .tree()
+                .map_err(gix_err("git.diff_failed"))?;
+            tree_diff_files(&repo, old_tree, &new_tree, "git.diff_failed")?
+        }
+        _ => Vec::new(),
+    };
+    let index = if staged {
+        Some(repo.index_or_empty().map_err(gix_err("git.index"))?)
+    } else {
+        None
+    };
+    let mut at: HashMap<String, usize> = files.iter().enumerate().map(|(nth, file)| (file.path.clone(), nth)).collect();
+    // Where each side is, then what they hold, read on the counters' threads (`share`).
+    let mut rows = Vec::new();
+    for status in statuses {
+        if staged && status.index.is_empty() {
+            continue;
+        }
+        // A rename's old side is its source, not an empty file at its new name: renamed since
+        // HEAD, or since the base, in a commit.
+        let committed = at.get(&status.path).and_then(|&nth| files[nth].old_path.as_deref());
+        let old = tree_found(old_tree.as_ref(), status.renamed_from.as_deref().or(committed).unwrap_or(&status.path))?;
+        let new = index.as_ref().map(|index| index_found(index, &status.path));
+        rows.push((status, old, new));
+    }
+    let counted = share(&repo, &rows, |repo, (status, old, new)| -> Result<_, BusError> {
+        match new {
+            Some(found) => Ok(counts(&found_side(repo, *old, DIFF_COUNT_MAX)?, &found_side(repo, *found, DIFF_COUNT_MAX)?)),
+            None => work_counts(repo, root, &status.path, *old),
+        }
+    });
+    for ((status, _, _), counted) in rows.into_iter().zip(counted) {
+        let letter = if !status.index.is_empty() { status.index } else { status.worktree };
+        let mut file = diff_file(status.path, status.renamed_from, letter, counted?);
+        match at.get(&file.path) {
+            Some(&nth) => {
+                // Against a base, a file its commits added or renamed is still that, changed
+                // since or not: `git status` says how it differs from HEAD. Only its going wins.
+                let since_base = &files[nth];
+                if file.status != "D" && file.old_path.is_none() && matches!(since_base.status.as_str(), "A" | "R" | "C") {
+                    (file.status, file.old_path) = (since_base.status.clone(), since_base.old_path.clone());
+                }
+                files[nth] = file;
+            }
+            None => {
+                at.insert(file.path.clone(), files.len());
+                files.push(file);
+            }
+        }
+    }
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(files)
+}
+
 fn status_files(root: &Path) -> Result<Vec<FileStatus>, BusError> {
     worktree::status_files(root).map_err(git_mutation("git.status_failed"))
 }
@@ -1270,6 +1514,24 @@ fn resolve_root_unlocked(
         .read(|conn| crate::handlers::file::root_choice(conn, session_id, project_id, requested))?;
     let chosen = crate::handlers::file::root_verify(&project, chosen, "git.worktree")?;
     Ok((project, chosen))
+}
+
+/// Whether a claim on `held` (a file, or a folder) covers `file`.
+pub(crate) fn holds(held: &str, file: &str) -> bool {
+    let held = held.trim_end_matches('/');
+    file == held || file.strip_prefix(held).is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// What another session is told of a push: whose, what, and which of its own files moved.
+fn landed_text(who: &str, branch: &str, titles: &[String], files: usize, moved: &[&String]) -> String {
+    let plural = |n: usize| if n == 1 { "" } else { "s" };
+    let mut text = format!("{who} pushed {} commit{} to {branch} ({files} file{}): {}", titles.len(), plural(titles.len()), plural(files),
+        titles.iter().take(5).cloned().collect::<Vec<_>>().join("; "));
+    if titles.len() > 5 { text.push_str(&format!("; and {} more", titles.len() - 5)); }
+    text.push_str(&format!(". It changed files you hold: {}{}. Rebase onto origin/{branch} before you change them further.",
+        moved.iter().take(8).map(|f| f.as_str()).collect::<Vec<_>>().join(", "),
+        if moved.len() > 8 { format!(" and {} more", moved.len() - 8) } else { String::new() }));
+    text
 }
 
 fn validate_path(path: &str) -> Result<(), BusError> {
@@ -1306,9 +1568,6 @@ fn diff_too_large() -> BusError {
 /// a file over `core.bigFileThreshold` binary; past this a whole-file line diff is not worth
 /// its memory or its time (RA-157).
 const DIFF_COUNT_MAX: u64 = 8 * 1024 * 1024;
-/// How long one file's line diff may run before it settles for a coarser, still valid edit
-/// script instead of the minimal one (RA-157).
-const DIFF_DEADLINE: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// One side of a file's diff.
 enum Side {
@@ -1379,22 +1638,29 @@ fn revision_tree<'repo>(repo: &'repo gix::Repository, revision: &str) -> Result<
 }
 
 fn tree_side(repo: &gix::Repository, tree: Option<&gix::Tree<'_>>, path: &str, max: u64) -> Result<Side, BusError> {
-    let Some(tree) = tree else {
-        return Ok(Side::empty());
-    };
-    match tree.lookup_entry_by_path(path).map_err(gix_err("git.object"))? {
-        Some(entry) => object_side(repo, entry.object_id(), entry.mode(), max),
-        None => Ok(Side::empty()),
-    }
+    found_side(repo, tree_found(tree, path)?, max)
 }
 
 fn index_side(repo: &gix::Repository, index: &gix::index::State, path: &str, max: u64) -> Result<Side, BusError> {
+    found_side(repo, index_found(index, path), max)
+}
+
+/// Where `path` is in `tree`.
+fn tree_found(tree: Option<&gix::Tree<'_>>, path: &str) -> Result<Found, BusError> {
+    let Some(tree) = tree else { return Ok(None) };
+    Ok(tree.lookup_entry_by_path(path).map_err(gix_err("git.object"))?.map(|entry| (entry.object_id(), entry.mode())))
+}
+
+/// Where `path` is in the index.
+fn index_found(index: &gix::index::State, path: &str) -> Found {
     use gix::bstr::ByteSlice;
-    let Some(entry) = index.entry_by_path(path.as_bytes().as_bstr()) else {
-        return Ok(Side::empty());
-    };
-    match entry.mode.to_tree_entry_mode() {
-        Some(mode) => object_side(repo, entry.id, mode, max),
+    let entry = index.entry_by_path(path.as_bytes().as_bstr())?;
+    entry.mode.to_tree_entry_mode().map(|mode| (entry.id, mode))
+}
+
+fn found_side(repo: &gix::Repository, found: Found, max: u64) -> Result<Side, BusError> {
+    match found {
+        Some((id, mode)) => object_side(repo, id, mode, max),
         None => Ok(Side::empty()),
     }
 }
@@ -1469,23 +1735,12 @@ fn counts(old: &Side, new: &Side) -> Option<(i64, i64)> {
     let (Side::Text(old), Side::Text(new)) = (old, new) else {
         return None;
     };
-    let (mut a, mut r) = (0, 0);
-    let diff = TextDiff::configure()
-        .deadline(std::time::Instant::now() + DIFF_DEADLINE)
-        .diff_lines(old, new);
-    for c in diff.iter_all_changes() {
-        match c.tag() {
-            ChangeTag::Insert => a += 1,
-            ChangeTag::Delete => r += 1,
-            _ => {}
-        }
-    }
-    Some((a, r))
+    let (removed, added) = crate::lines::counts(old, new);
+    Some((added, removed))
 }
 
 /// A changed file's row: binary (or too large to count, as git's big-file rule) has no counts.
-fn diff_file(path: String, old_path: Option<String>, status: String, old: &Side, new: &Side) -> DiffFile {
-    let counted = counts(old, new);
+fn diff_file(path: String, old_path: Option<String>, status: String, counted: Option<(i64, i64)>) -> DiffFile {
     let (added, removed) = counted.unwrap_or((0, 0));
     DiffFile { path, old_path, status, added, removed, binary: counted.is_none() }
 }
@@ -1575,15 +1830,30 @@ fn fetch_lock(root: &Path) -> FetchLock {
 /// run one at a time, and a caller that waited on another's fetch reuses it when it succeeded:
 /// it finished after this caller asked, so it is at most one fetch's duration staler than its own.
 pub fn fetch_remote(root: &Path) -> Result<(), BusError> {
-    let asked = std::time::Instant::now();
+    fetch_remote_since(root, std::time::Instant::now())
+}
+
+/// How old a fetch a chat's checkout made after it (`session.create` with `later`) may start from.
+/// The window asks for one as the first words of a new chat are typed, so its agent does not wait
+/// for the network once they are sent.
+const HEAD_START: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// [`fetch_remote`], where one that ended after `since` will do.
+fn fetch_remote_since(root: &Path, since: std::time::Instant) -> Result<(), BusError> {
     let lock = fetch_lock(root);
     let mut last = lock.lock().unwrap_or_else(|p| p.into_inner());
-    if last.is_some_and(|done| done >= asked) {
+    if last.is_some_and(|done| done >= since) {
         return Ok(());
     }
     fetch_remote_now(root)?;
     *last = Some(std::time::Instant::now());
     Ok(())
+}
+
+/// What the remote holds was just changed from here without this repository hearing of it (a pull
+/// request merged): no fetch made before now will do for a new worktree.
+fn fetch_is_old(root: &Path) {
+    *fetch_lock(root).lock().unwrap_or_else(|p| p.into_inner()) = None;
 }
 
 /// `git fetch --all --prune` in `root`, as [`crate::proc::quiet_network_git`] runs a network git: no
@@ -1623,15 +1893,17 @@ pub(super) fn existing_worktree_branch(root: &Path, branch: Option<&str>) -> Res
 /// Where a new worktree on `branch` starts, for worktree.create and session.create alike
 /// (RA-640). An existing branch is reattached as it is, preserving its work, offline sessions
 /// included. A new one starts at `from` when the caller names it, and otherwise at the freshest
-/// `base` after a fetch: a failed fetch must never silently launch from stale refs.
-pub(super) fn new_worktree_start(root: &Path, branch: &str, base: &str, from: Option<&str>) -> Result<worktree::Start, BusError> {
+/// `base` after a fetch: a failed fetch must never silently launch from stale refs. With `ahead`,
+/// one of the last moments ([`HEAD_START`]) will do.
+pub(super) fn new_worktree_start(root: &Path, branch: &str, base: &str, from: Option<&str>, ahead: bool) -> Result<worktree::Start, BusError> {
     if existing_worktree_branch(root, Some(branch))? {
         return Ok(worktree::Start::Existing);
     }
     if let Some(from) = from {
         return Ok(worktree::Start::New(Some(from.to_string())));
     }
-    fetch_remote(root)?;
+    let now = std::time::Instant::now();
+    fetch_remote_since(root, if ahead { now.checked_sub(HEAD_START).unwrap_or(now) } else { now })?;
     Ok(worktree::Start::New(new_worktree_base(root, base)?))
 }
 
@@ -1725,7 +1997,7 @@ fn base_tips(repo: &gix::Repository, base: &str) -> Result<(Option<Tip>, Option<
 
 /// The newest commit a session could start from: whichever of the local base and its remote
 /// tip contains the other, and the remote one (what GitHub has) when they have diverged.
-fn freshest_base(repo: &gix::Repository, base: &str) -> Result<Tip, BusError> {
+pub(crate) fn freshest_base(repo: &gix::Repository, base: &str) -> Result<Tip, BusError> {
     match base_tips(repo, base)? {
         (Some(local), Some(remote)) if local.1 != remote.1 => {
             let common = repo.merge_base(local.1, remote.1).ok().map(|id| id.detach());
@@ -1940,6 +2212,85 @@ fn pull_request(row: GhPullRequest) -> PullRequest {
     }
 }
 
+/// One check as `gh pr checks --json name,bucket,link` writes it.
+#[derive(Deserialize)]
+struct GhCheck {
+    name: String,
+    #[serde(default)]
+    bucket: String,
+    #[serde(default)]
+    link: String,
+}
+
+/// A pull request's checks, all of them, each marked required or not: the two readings asked
+/// of GitHub at once.
+fn pr_checks(gh: &Path, root: &Path, number: u64) -> Result<PrChecksOut, BusError> {
+    Ok(PrChecksOut { checks: pr_checks_read(gh, root, number)?.0 })
+}
+
+/// [`pr_checks`], and whether the required reading came back: without it every check shows,
+/// none marked required, and a merge must not take that for "none required".
+fn pr_checks_read(gh: &Path, root: &Path, number: u64) -> Result<(Vec<PrCheck>, bool), BusError> {
+    let (all, required) = std::thread::scope(|scope| {
+        let required = scope.spawn(|| gh_checks(gh, root, number, true));
+        let all = gh_checks(gh, root, number, false);
+        (all, required.join().unwrap_or_else(|_| Err(BusError::internal("gh checks thread panicked"))))
+    });
+    let known = required.is_ok();
+    let required: Vec<String> = required.map(|r| r.into_iter().map(|c| c.name).collect()).unwrap_or_default();
+    Ok((checks_from(all?, &required), known))
+}
+
+/// What holds a merge back: the required checks that failed, or, when which are required could
+/// not be read, every check that failed.
+fn holding_merge(checks: &[PrCheck], required_known: bool) -> Vec<String> {
+    if required_known {
+        failing_required(checks)
+    } else {
+        checks.iter().filter(|c| matches!(c.state.as_str(), "fail" | "cancel")).map(|c| c.name.clone()).collect()
+    }
+}
+
+fn checks_from(all: Vec<GhCheck>, required: &[String]) -> Vec<PrCheck> {
+    all.into_iter()
+        .map(|c| PrCheck {
+            required: required.contains(&c.name),
+            name: c.name,
+            state: if c.bucket.is_empty() { "pending".into() } else { c.bucket },
+            link: (!c.link.is_empty()).then_some(c.link),
+        })
+        .collect()
+}
+
+/// The required checks that failed (or were cancelled), by name: what keeps a merge back.
+fn failing_required(checks: &[PrCheck]) -> Vec<String> {
+    checks.iter().filter(|c| c.required && matches!(c.state.as_str(), "fail" | "cancel")).map(|c| c.name.clone()).collect()
+}
+
+/// One `gh pr checks` reading, bounded by [`PR_LIST_TIMEOUT`]. gh exits 8 while checks run and 1
+/// when one fails, with the JSON on stdout either way; "no checks reported" is no checks.
+fn gh_checks(gh: &Path, root: &Path, number: u64, required: bool) -> Result<Vec<GhCheck>, BusError> {
+    let mut cmd = std::process::Command::new(gh);
+    cmd.current_dir(root).env("GH_PROMPT_DISABLED", "1").args(["pr", "checks", &number.to_string(), "--json", "name,bucket,link"]);
+    if required {
+        cmd.arg("--required");
+    }
+    let out = crate::proc::output_with_timeout(&mut cmd, PR_LIST_TIMEOUT)
+        .map_err(|e| BusError::unavailable("git.pr_checks_failed", e.to_string()))?
+        .ok_or_else(|| BusError::unavailable("git.pr_checks_timeout", format!("gh did not answer within {}s", PR_LIST_TIMEOUT.as_secs())))?;
+    decode_checks(&out.stdout, &String::from_utf8_lossy(&out.stderr))
+}
+
+fn decode_checks(stdout: &[u8], stderr: &str) -> Result<Vec<GhCheck>, BusError> {
+    if let Ok(list) = serde_json::from_slice::<Vec<GhCheck>>(stdout) {
+        return Ok(list);
+    }
+    if stderr.contains("no checks reported") || stderr.contains("no required checks reported") {
+        return Ok(Vec::new());
+    }
+    Err(BusError::unavailable("git.pr_checks_failed", stderr.trim().to_string()))
+}
+
 fn commit_diff_files(
     repo: &gix::Repository,
     commit: &gix::Commit<'_>,
@@ -1963,11 +2314,17 @@ fn tree_diff_files(
     new_tree: &gix::Tree<'_>,
     code: &'static str,
 ) -> Result<Vec<DiffFile>, BusError> {
-    // Bounded like git.diff's sides; an unreadable object is an empty side, as it always was.
-    let side = |id: gix::Id<'_>, mode: gix::object::tree::EntryMode| {
-        object_side(repo, id.detach(), mode, DIFF_COUNT_MAX).unwrap_or_else(|_| Side::empty())
-    };
-    let mut files = Vec::new();
+    let key = (repo.common_dir().to_path_buf(), old_tree.id, new_tree.id);
+    let kept = || TREE_DIFFS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if old_tree.id == new_tree.id {
+        return Ok(Vec::new());
+    }
+    if let Some((_, files)) = kept().iter().find(|(of, _)| *of == key) {
+        return Ok(files.clone());
+    }
+    // What changed is read first, and only then each side's lines counted: the counting reads
+    // every object whole, so it is the work, and it is shared out (`counted`).
+    let mut found: Vec<(String, Option<String>, &'static str, Found, Found)> = Vec::new();
     old_tree
         .changes()
         .map_err(gix_err(code))?
@@ -1975,7 +2332,8 @@ fn tree_diff_files(
             use gix::object::tree::diff::Change;
             // A directory is not a changed file; the entries under it are reported on their
             // own (RA-159).
-            let (path, old_path, status, old, new) = match change {
+            let side = |id: gix::Id<'_>, mode| Some((id.detach(), mode));
+            let row = match change {
                 Change::Addition { entry_mode, .. } | Change::Deletion { entry_mode, .. } if entry_mode.is_tree() => {
                     return Ok(std::ops::ControlFlow::Continue(()));
                 }
@@ -1984,29 +2342,12 @@ fn tree_diff_files(
                 {
                     return Ok(std::ops::ControlFlow::Continue(()));
                 }
-                Change::Addition { location, entry_mode, id, .. } => {
-                    (location.to_string(), None, "A", Side::empty(), side(id, entry_mode))
+                Change::Addition { location, entry_mode, id, .. } => (location.to_string(), None, "A", None, side(id, entry_mode)),
+                Change::Deletion { location, entry_mode, id, .. } => (location.to_string(), None, "D", side(id, entry_mode), None),
+                Change::Modification { location, previous_entry_mode, previous_id, entry_mode, id, .. } => {
+                    (location.to_string(), None, "M", side(previous_id, previous_entry_mode), side(id, entry_mode))
                 }
-                Change::Deletion { location, entry_mode, id, .. } => {
-                    (location.to_string(), None, "D", side(id, entry_mode), Side::empty())
-                }
-                Change::Modification { location, previous_entry_mode, previous_id, entry_mode, id, .. } => (
-                    location.to_string(),
-                    None,
-                    "M",
-                    side(previous_id, previous_entry_mode),
-                    side(id, entry_mode),
-                ),
-                Change::Rewrite {
-                    source_location,
-                    source_entry_mode,
-                    source_id,
-                    location,
-                    entry_mode,
-                    id,
-                    copy,
-                    ..
-                } => (
+                Change::Rewrite { source_location, source_entry_mode, source_id, location, entry_mode, id, copy, .. } => (
                     location.to_string(),
                     Some(source_location.to_string()),
                     if copy { "C" } else { "R" },
@@ -2014,14 +2355,143 @@ fn tree_diff_files(
                     side(id, entry_mode),
                 ),
             };
-            if !path.is_empty() {
-                files.push(diff_file(path, old_path, status.into(), &old, &new));
+            if !row.0.is_empty() {
+                found.push(row);
             }
             Ok::<_, std::io::Error>(std::ops::ControlFlow::Continue(()))
         })
         .map_err(gix_err(code))?;
+    let counts = counted(repo, found.iter().map(|row| (row.3, row.4)).collect());
+    let files: Vec<DiffFile> = found.into_iter().zip(counts).map(|((path, old_path, status, _, _), counted)| diff_file(path, old_path, status.into(), counted)).collect();
+    let mut kept = kept();
+    if kept.len() >= TREE_DIFFS_MOST {
+        kept.remove(0);
+    }
+    kept.push((key, files.clone()));
     Ok(files)
 }
+
+/// A branch's last commits as read (`git.log`): the repository, the commit they are of, and how many.
+type Logged = ((PathBuf, gix::ObjectId, usize), Vec<Commit>);
+static LOGS: std::sync::Mutex<Vec<Logged>> = std::sync::Mutex::new(Vec::new());
+const LOGS_MOST: usize = 8;
+
+/// The files two trees differ in, by the trees: they are what they are for good. What a chat
+/// committed is the same two until it commits again, and its changes are read after each save.
+type TreeDiff = ((PathBuf, gix::ObjectId, gix::ObjectId), Vec<DiffFile>);
+static TREE_DIFFS: std::sync::LazyLock<std::sync::Mutex<Vec<TreeDiff>>> = std::sync::LazyLock::new(Default::default);
+const TREE_DIFFS_MOST: usize = 8;
+
+/// One side of a change in a tree: the object and its mode, none where the file is not.
+type Found = Option<(gix::ObjectId, gix::object::tree::EntryMode)>;
+
+/// Lines added and removed from one side to the other, by the objects: an object's id names
+/// what it holds, so the count of a pair is good for as long as the engine runs. The Changes tab
+/// reads a chat's changes again after each save, and a branch of 2,000 files, a game's
+/// textures among them, was half a second of reading every object whole each time
+/// (`docs/perf/V5-CHANGES-2026-12-17.md`).
+static COUNTED: std::sync::LazyLock<std::sync::Mutex<HashMap<(Found, Found), Counted>>> = std::sync::LazyLock::new(Default::default);
+/// Lines added and removed; none for a side that is not text.
+type Counted = Option<(i64, i64)>;
+/// The most pairs [`COUNTED`] keeps, some 5 MiB; past it, it starts again.
+const COUNTED_MOST: usize = 100_000;
+/// The most threads one diff's counting is shared among.
+const COUNTERS: usize = 4;
+
+/// [`counts`] of each pair, those not counted before read on the counters' threads.
+fn counted(repo: &gix::Repository, pairs: Vec<(Found, Found)>) -> Vec<Counted> {
+    let mut out: Vec<Option<Counted>> = {
+        let kept = COUNTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        pairs.iter().map(|pair| kept.get(pair).copied()).collect()
+    };
+    let todo: Vec<(Found, Found)> = pairs.iter().zip(&out).filter(|(_, kept)| kept.is_none()).map(|(pair, _)| *pair).collect();
+    // Bounded like git.diff's sides; an unreadable object is an empty side, as it always was.
+    let done = share(repo, &todo, |repo, &(old, new)| {
+        let side = |found| found_side(repo, found, DIFF_COUNT_MAX).unwrap_or_else(|_| Side::empty());
+        counts(&side(old), &side(new))
+    });
+    let mut kept = COUNTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if kept.len() + done.len() > COUNTED_MOST {
+        kept.clear();
+    }
+    let mut done = todo.into_iter().zip(done);
+    for slot in out.iter_mut().filter(|slot| slot.is_none()) {
+        let (pair, counted) = done.next().expect("one count for each pair not kept");
+        kept.insert(pair, counted);
+        *slot = Some(counted);
+    }
+    out.into_iter().map(Option::flatten).collect()
+}
+
+/// What a file on disk was when it was last counted: written again, one of these is another.
+type Written = (u64, u64, u64, i64, i64, i64, i64);
+
+type WorkCounts = HashMap<(Found, PathBuf), (Written, Counted)>;
+
+/// Lines of a file on disk against the object it was, by what the file was then ([`Written`]): a
+/// chat's uncommitted files were each read and compared again after every save of one of them.
+static WORK_COUNTED: std::sync::LazyLock<std::sync::Mutex<WorkCounts>> = std::sync::LazyLock::new(Default::default);
+const WORK_COUNTED_MOST: usize = 20_000;
+/// A file's times come from a clock of some milliseconds: one written this recently could be
+/// written again within the same one, and is not kept.
+const SETTLED: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// Lines added to and removed from `old` by the file at `path` of the checkout.
+fn work_counts(repo: &gix::Repository, root: &Path, path: &str, old: Found) -> Result<Counted, BusError> {
+    use std::os::unix::fs::MetadataExt;
+    let at = root.join(path);
+    let written = || std::fs::symlink_metadata(&at).ok().map(|meta| (meta.dev(), meta.ino(), meta.size(), meta.mtime(), meta.mtime_nsec(), meta.ctime(), meta.ctime_nsec()));
+    let kept = || WORK_COUNTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let before = written();
+    let key = (old, at.clone());
+    if let Some((_, counted)) = kept().get(&key).filter(|(then, _)| Some(*then) == before) {
+        return Ok(*counted);
+    }
+    let counted = counts(&found_side(repo, old, DIFF_COUNT_MAX)?, &work_side(root, path, DIFF_COUNT_MAX)?);
+    if let Some(then) = before.filter(|_| before == written()) {
+        let changed = std::time::UNIX_EPOCH + std::time::Duration::new(then.5.max(0) as u64, then.6 as u32);
+        if changed.elapsed().is_ok_and(|age| age > SETTLED) {
+            let mut kept = kept();
+            if kept.len() >= WORK_COUNTED_MOST {
+                kept.clear();
+            }
+            kept.insert(key, (then, counted));
+        }
+    }
+    Ok(counted)
+}
+
+/// `work` done on each of `items`, in their order, shared among up to [`COUNTERS`] threads when
+/// there are enough of them: reading objects whole and counting their lines is what a diff of
+/// many files costs.
+fn share<T: Sync, R: Send>(repo: &gix::Repository, items: &[T], work: impl Fn(&gix::Repository, &T) -> R + Sync) -> Vec<R> {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(COUNTERS).min(items.len().div_ceil(32));
+    if threads <= 1 {
+        return items.iter().map(|item| work(repo, item)).collect();
+    }
+    // Taken one at a time from a shared place: a texture takes a thousand times a script.
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut done: Vec<(usize, R)> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads).map(|_| {
+            let mut repo = repo.clone();
+            // Each object is read once: a cache would only hold copies.
+            repo.object_cache_size(None);
+            let (next, work) = (&next, &work);
+            scope.spawn(move || {
+                let mut done = Vec::new();
+                loop {
+                    let nth = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(item) = items.get(nth) else { break done };
+                    done.push((nth, work(&repo, item)));
+                }
+            })
+        }).collect();
+        workers.into_iter().flat_map(|worker| worker.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))).collect()
+    });
+    done.sort_unstable_by_key(|(nth, _)| *nth);
+    done.into_iter().map(|(_, result)| result).collect()
+}
+
 fn changed(ctx: &mut Ctx, project_id: relay_bus::types::Id, root: &Path) {
     ctx.set_project(project_id);
     ctx.emit(
@@ -2395,6 +2865,55 @@ fn branches_with(
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_pull_says_plainly_why_it_could_not_move_forward() {
+        assert!(pull_outcome(true, "Already up to date.\n", "").unwrap());
+        assert!(!pull_outcome(true, "Updating 1a2b..3c4d\nFast-forward\n", "").unwrap());
+        let code = |stderr: &str| pull_outcome(false, "", stderr).unwrap_err().code;
+        assert_eq!(code("hint: Diverging branches can't be fast-forwarded\nfatal: Not possible to fast-forward, aborting.\n"), "git.pull_not_fast_forward");
+        assert_eq!(code("There is no tracking information for the current branch.\n"), "git.pull_no_upstream");
+        assert_eq!(code("error: Your local changes to the following files would be overwritten by merge:\n\ta.rs\n"), "git.pull_would_overwrite");
+        assert_eq!(code("fatal: unable to access 'https://x/': Could not resolve host"), "git.pull_failed");
+    }
+
+    #[test]
+    fn a_checkout_in_the_middle_of_something_says_what() {
+        let dir = tempfile::tempdir().unwrap();
+        let g = dir.path();
+        assert_eq!(operation_in(g), None);
+        std::fs::write(g.join("MERGE_HEAD"), "abc\n").unwrap();
+        assert_eq!(operation_in(g).as_deref(), Some("merge"));
+        std::fs::create_dir(g.join("rebase-merge")).unwrap();
+        assert_eq!(operation_in(g).as_deref(), Some("rebase"), "a rebase stopped on a merge is a rebase");
+        std::fs::remove_dir(g.join("rebase-merge")).unwrap();
+        std::fs::remove_file(g.join("MERGE_HEAD")).unwrap();
+        std::fs::write(g.join("CHERRY_PICK_HEAD"), "abc\n").unwrap();
+        assert_eq!(operation_in(g).as_deref(), Some("cherry_pick"));
+    }
+
+    #[test]
+    fn checks_read_as_gh_writes_them_and_only_a_failed_required_one_holds_a_merge() {
+        // gh pr checks --json name,bucket,link, as PR 209 gave it.
+        let all = br#"[{"bucket":"pass","link":"https://x/1","name":"engine, bus and CLI"},{"bucket":"fail","link":"https://x/2","name":"native client (GTK)"},{"bucket":"pending","link":"","name":"cargo deny"}]"#;
+        let all = decode_checks(all, "").unwrap();
+        // With no branch protection: gh says so on stderr, and nothing is required.
+        assert!(decode_checks(b"", "no required checks reported on the 'relay/x' branch\n").unwrap().is_empty());
+        assert!(decode_checks(b"", "no checks reported on the 'relay/x' branch\n").unwrap().is_empty());
+        assert!(decode_checks(b"", "HTTP 401: Bad credentials").is_err());
+        let checks = checks_from(all, &[]);
+        assert_eq!(checks[2].link, None);
+        assert_eq!(checks.iter().map(|c| c.state.as_str()).collect::<Vec<_>>(), ["pass", "fail", "pending"]);
+        assert!(failing_required(&checks).is_empty(), "a failed check that is not required does not hold a merge");
+        let all = decode_checks(br#"[{"bucket":"fail","link":"","name":"native client (GTK)"},{"bucket":"pending","link":"","name":"cargo deny"}]"#, "").unwrap();
+        let checks = checks_from(all, &["native client (GTK)".to_string(), "cargo deny".to_string()]);
+        assert_eq!(failing_required(&checks), ["native client (GTK)"], "a pending required one is GitHub's to hold");
+        // Which are required could not be read: any failed check holds the merge, never none.
+        let unknown = checks_from(decode_checks(br#"[{"bucket":"fail","link":"","name":"gtk"},{"bucket":"pass","link":"","name":"engine"}]"#, "").unwrap(), &[]);
+        assert!(failing_required(&unknown).is_empty());
+        assert_eq!(holding_merge(&unknown, false), ["gtk"]);
+        assert!(holding_merge(&unknown, true).is_empty(), "known: nothing required failed");
+    }
+
     /// A fetch (every session.create runs one) and a push never wait for a person: no terminal
     /// prompt, no askpass window, no Credential Manager dialog, and a stalled transfer gives up.
     #[test]
@@ -2617,6 +3136,56 @@ mod tests {
     }
 
     #[test]
+    fn many_files_are_counted_on_several_threads_as_on_one_and_again_from_what_was_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        git(root, &["init", "-q", "-b", "main"]);
+        git(root, &["config", "user.name", "Fixture"]);
+        git(root, &["config", "user.email", "fixture@example.test"]);
+        let lines = |n: usize, now: &str| (0..n).map(|line| format!("line {line}{now}\n")).collect::<String>();
+        std::fs::create_dir(root.join("src")).unwrap();
+        for n in 0..120 {
+            std::fs::write(root.join(format!("src/f{n:03}.txt")), lines(n % 7 + 3, "")).unwrap();
+        }
+        git(root, &["add", "-A"]);
+        git(root, &["commit", "-q", "-m", "base"]);
+        let base = git(root, &["rev-parse", "HEAD"]);
+        // Committed: every text file's lines changed, and pictures added.
+        for n in 0..120 {
+            std::fs::write(root.join(format!("src/f{n:03}.txt")), lines(n % 7 + 3, " now")).unwrap();
+        }
+        for n in 0..40 {
+            std::fs::write(root.join(format!("src/p{n:02}.png")), [0u8, 1, 2, n as u8].repeat(n * 100 + 1)).unwrap();
+        }
+        git(root, &["add", "-A"]);
+        git(root, &["commit", "-q", "-m", "work"]);
+        // Not committed: a line more in some.
+        for n in (0..120).step_by(3) {
+            std::fs::write(root.join(format!("src/f{n:03}.txt")), lines(n % 7 + 3, " now") + "more\n").unwrap();
+        }
+        let read = || diff_files(root, Some(&base), false).unwrap();
+        let files = read();
+        assert_eq!(files.len(), 160);
+        for file in &files {
+            let n: usize = file.path[5..8].trim_end_matches('.').parse().unwrap();
+            match file.path.ends_with(".png") {
+                true => assert!(file.binary && file.status == "A", "{file:?}"),
+                false => {
+                    let more = i64::from(n.is_multiple_of(3));
+                    let want = ((n % 7 + 3) as i64 + more, (n % 7 + 3) as i64);
+                    assert_eq!((file.added, file.removed, file.binary), (want.0, want.1, false), "{}", file.path);
+                }
+            }
+        }
+        // What was kept counts the same, and a file changed since is counted again.
+        let again = read();
+        assert!(files.iter().zip(&again).all(|(a, b)| (&a.path, a.added, a.removed, a.binary) == (&b.path, b.added, b.removed, b.binary)));
+        std::fs::write(root.join("src/f001.txt"), lines(4, " now") + "two\nmore\n").unwrap();
+        let file = read().into_iter().find(|file| file.path == "src/f001.txt").unwrap();
+        assert_eq!((file.added, file.removed), (6, 4));
+    }
+
+    #[test]
     fn drift_counts_each_worktree_against_the_freshest_base() {
         let dir = tempfile::tempdir().unwrap();
         let origin = dir.path().join("origin");
@@ -2756,6 +3325,39 @@ mod tests {
             }
             assert_eq!(git(&checkout, &["rev-parse", "origin/main"]), git(&origin, &["rev-parse", "HEAD"]));
         }
+    }
+
+    /// A chat's checkout starts from what was fetched moments ago, but not across a merge made from
+    /// here; any other worktree, and a fetch asked for by itself, fetch each time.
+    #[test]
+    fn a_new_worktree_starts_from_a_fetch_of_the_last_moments() {
+        let dir = tempfile::tempdir().unwrap();
+        let (origin, checkout) = (dir.path().join("origin"), dir.path().join("checkout"));
+        std::fs::create_dir(&origin).unwrap();
+        git(&origin, &["init", "-b", "main"]);
+        git(&origin, &["config", "user.name", "Fixture"]);
+        git(&origin, &["config", "user.email", "fixture@example.test"]);
+        git(&origin, &["commit", "--allow-empty", "-m", "initial"]);
+        git(dir.path(), &["clone", origin.to_str().unwrap(), checkout.to_str().unwrap()]);
+        let start = |ahead| match new_worktree_start(&checkout, "relay/new", "main", None, ahead).unwrap() {
+            worktree::Start::New(Some(from)) => from,
+            _ => panic!("no commit to start from"),
+        };
+        let advance = || {
+            git(&origin, &["commit", "--allow-empty", "-m", "advance"]);
+            git(&origin, &["rev-parse", "HEAD"])
+        };
+        let first = advance();
+        assert_eq!(start(true), first, "nothing fetched yet: it fetches");
+        let second = advance();
+        assert_eq!(start(true), first, "the fetch a moment ago will do");
+        fetch_is_old(&checkout);
+        assert_eq!(start(true), second);
+        let third = advance();
+        assert_eq!(start(false), third);
+        let fourth = advance();
+        fetch_remote(&checkout).unwrap();
+        assert_eq!(start(true), fourth);
     }
 
     /// RA-369: a revision that names nothing is not_found, one git cannot parse is invalid.

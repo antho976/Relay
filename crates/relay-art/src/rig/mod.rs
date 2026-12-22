@@ -1,0 +1,499 @@
+//! Things that move: a skeleton, the skin on it, and its clips (docs/ART.md, "Characters").
+//!
+//! A [`Figure`] is in the recipes' space: metres, Z up, facing -Y (glTF's +Z). Its bones stand as
+//! they stood when the skin was made, so no bind matrices are kept beside them. A clip is a whole
+//! pose a frame: every op on one is then a plain loop, and what a file keyed in its own way comes
+//! out the same whoever wrote it.
+
+pub mod act;
+pub mod calls;
+pub mod check;
+pub mod clean;
+pub mod dress;
+pub mod fbx;
+pub mod feet;
+pub mod film;
+pub mod fit;
+pub mod glb;
+pub mod grow;
+pub mod helpers;
+pub mod human;
+pub mod make;
+pub mod math;
+pub mod moved;
+pub mod motion;
+pub mod sense;
+pub mod poke;
+pub mod range;
+pub mod skeleton;
+pub mod turning;
+pub mod swing;
+pub mod wear;
+pub mod whole;
+
+use math::Trs;
+use rayon::prelude::*;
+use relay_mesh::math::{Xf, V3};
+use relay_mesh::Mesh;
+use serde_json::Value;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Joint {
+    pub name: String,
+    /// Always before it in the list.
+    pub parent: Option<usize>,
+    pub rest: Trs,
+}
+
+/// Most bones one point hangs on; UE5 takes 8 with 16-bit indices, a phone wants 4.
+pub const HANGS: usize = 8;
+/// The bones that move a point and how much, most first; unused ones weigh 0.
+pub type Hang = [(u16, f32); HANGS];
+
+/// Points moved from where they are, by an amount a clip or the game sets: a smile, a blink.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Morph {
+    pub name: String,
+    pub moves: Vec<(u32, V3)>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Clip {
+    pub name: String,
+    pub fps: f32,
+    pub looped: bool,
+    /// Each joint, a frame.
+    pub frames: Vec<Vec<Trs>>,
+    /// Each morph's amount, a frame; empty when none moves.
+    pub morphs: Vec<Vec<f32>>,
+    /// What did not come out as the recipe asked: a place a hand cannot reach.
+    pub notes: Vec<String>,
+    /// What was done to it that is worth a number: how far a body leaned to reach, what was cleaned.
+    pub did: Vec<Value>,
+    /// Its keys were thinned: a file leaves out those that lie on the line between their neighbours.
+    pub thin: bool,
+    /// What the recipe said must be true of it (`expect()`), checked when it is measured.
+    pub expects: Vec<crate::recipe::Expect>,
+}
+
+impl Clip {
+    pub fn length(&self) -> f32 {
+        self.frames.len().saturating_sub(1) as f32 / self.fps
+    }
+
+    /// The pose at a time, held past either end.
+    pub fn at(&self, time: f32) -> Vec<Trs> {
+        let f = (time * self.fps).clamp(0., self.frames.len().saturating_sub(1) as f32);
+        let i = f.floor() as usize;
+        let j = (i + 1).min(self.frames.len() - 1);
+        self.frames[i].iter().zip(&self.frames[j]).map(|(a, b)| a.mix(b, f - i as f32)).collect()
+    }
+}
+
+/// Materials and pictures as the file they came from has them, written back as they were.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Look {
+    pub materials: Vec<Value>,
+    pub textures: Vec<Value>,
+    pub samplers: Vec<Value>,
+    /// Kind, name, bytes.
+    pub images: Vec<(String, String, Vec<u8>)>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Figure {
+    pub name: String,
+    pub joints: Vec<Joint>,
+    /// Triangles, with corner `normal` and `uv`, and `color` where it has any; face `mat`.
+    pub mesh: Mesh,
+    /// One a point of the mesh.
+    pub skin: Vec<Hang>,
+    pub mats: Vec<String>,
+    pub morphs: Vec<Morph>,
+    pub clips: Vec<Clip>,
+    pub look: Look,
+    /// Points the file hung on no bone; they are held by the first.
+    pub loose: usize,
+    /// Said when the file held something that was left out or put right.
+    pub notes: Vec<String>,
+    /// Its pictures, when the recipe paints it.
+    pub maps: Option<std::sync::Arc<crate::tex::Maps>>,
+    /// How each of its garments fell.
+    pub cloth: Vec<crate::cloth::Said>,
+    /// Bones other bones move (`twist()`).
+    pub driven: Vec<helpers::Driven>,
+    /// What was put on it, by its `part` layer: the material the recipe named, which a painted one no longer has.
+    pub parts: Vec<String>,
+    /// The materials the recipe gave a figure that is painted, by the `named` face layer.
+    pub named: Vec<String>,
+    /// What is worn that swings, before a clip moves it; then the bones put in for it.
+    pub sways: Vec<swing::Sway>,
+    pub chains: Vec<swing::Chain>,
+    pub swung: Vec<swing::Said>,
+}
+
+/// Every joint in the figure's own space.
+pub fn globals(joints: &[Joint], pose: &[Trs]) -> Vec<Trs> {
+    let mut out: Vec<Trs> = Vec::with_capacity(joints.len());
+    for (j, p) in joints.iter().zip(pose) {
+        out.push(match j.parent {
+            Some(k) => out[k].then(p),
+            None => *p,
+        });
+    }
+    out
+}
+
+/// The pose that puts every joint where `g` says.
+pub fn locals(joints: &[Joint], g: &[Trs]) -> Vec<Trs> {
+    joints.iter().enumerate().map(|(i, j)| j.parent.map_or(g[i], |p| g[i].from(&g[p]))).collect()
+}
+
+/// `w` cut to the eight that weigh most, adding up to 1; on joint 0 when nothing holds it.
+pub fn hang(w: Vec<(u16, f32)>) -> Hang {
+    hang_on(w, HANGS)
+}
+
+/// The same with at most `most` bones: a body made here hangs on four, as every engine takes.
+pub fn hang_on(mut w: Vec<(u16, f32)>, most: usize) -> Hang {
+    w.retain(|(_, x)| *x > 0. && x.is_finite());
+    w.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    w.truncate(most.min(HANGS));
+    let sum: f32 = w.iter().map(|(_, x)| x).sum();
+    let mut out = [(0u16, 0f32); HANGS];
+    if sum <= 0. {
+        out[0].1 = 1.;
+        return out;
+    }
+    for (o, (j, x)) in out.iter_mut().zip(w) {
+        *o = (j, x / sum);
+    }
+    out
+}
+
+impl Figure {
+    pub fn rest(&self) -> Vec<Trs> {
+        self.joints.iter().map(|j| j.rest).collect()
+    }
+
+    pub fn joint(&self, name: &str) -> Option<usize> {
+        self.joints.iter().position(|j| j.name == name)
+    }
+
+    pub fn clip(&self, name: &str) -> Option<&Clip> {
+        self.clips.iter().find(|c| c.name == name)
+    }
+
+    /// Each joint's move of what hangs on it, from rest to `pose`.
+    pub fn moves(&self, pose: &[Trs]) -> Vec<Xf> {
+        let rest = globals(&self.joints, &self.rest());
+        globals(&self.joints, pose).iter().zip(&rest).map(|(g, r)| g.xf().then_after(&math::invert(&r.xf()))).collect()
+    }
+
+    /// Where the skin's points are in a pose, with the morphs at `amounts`.
+    pub fn posed(&self, pose: &[Trs], amounts: &[f32]) -> Vec<V3> {
+        let mut at = self.mesh.positions.to_vec();
+        for (m, a) in self.morphs.iter().zip(amounts) {
+            if a.abs() > 1e-6 {
+                for (v, d) in &m.moves {
+                    at[*v as usize] = relay_mesh::math::add(at[*v as usize], relay_mesh::math::mul(*d, *a));
+                }
+            }
+        }
+        let by = self.moves(pose);
+        at.par_iter_mut().zip(&self.skin).for_each(|(p, h)| {
+            let m = blend(&by, h);
+            *p = m.point(*p);
+        });
+        at
+    }
+
+    /// The mesh standing in a pose, its normals turned with it.
+    pub fn posed_mesh(&self, pose: &[Trs], amounts: &[f32]) -> Mesh {
+        let mut m = self.mesh.clone();
+        let by = self.moves(pose);
+        if let Some(n) = self.mesh.v3s("normal") {
+            let n: Vec<V3> = n.par_iter().zip(self.mesh.corner_verts.par_iter()).map(|(n, v)| {
+                let m = blend(&by, &self.skin[*v as usize]).normal_matrix();
+                relay_mesh::math::unit(std::array::from_fn(|r| (0..3).map(|c| m[r][c] * n[c] as f64).sum::<f64>() as f32))
+            }).collect();
+            m.set_layer("normal", relay_mesh::Domain::Corner, relay_mesh::Data::V3(std::sync::Arc::new(n)));
+        }
+        m.positions = std::sync::Arc::new(self.posed(pose, amounts));
+        m
+    }
+
+    /// Reads a `.glb` or an `.fbx` by what it starts with.
+    pub fn read(bytes: &[u8], name: &str) -> Result<Figure, String> {
+        if bytes.starts_with(b"glTF") { glb::read(bytes, name) } else { fbx::read(bytes, name) }
+    }
+}
+
+fn blend(by: &[Xf], h: &Hang) -> Xf {
+    if h[0].1 > 0.9999 {
+        return by[h[0].0 as usize];
+    }
+    let mut o = [[0.; 4]; 3];
+    for (j, w) in h.iter().take_while(|(_, w)| *w > 0.) {
+        for (r, row) in o.iter_mut().enumerate() {
+            for (c, x) in row.iter_mut().enumerate() {
+                *x += by[*j as usize].0[r][c] * *w as f64;
+            }
+        }
+    }
+    Xf(o)
+}
+
+// ------------------------------------------------------------------ from a file
+
+/// What both readers fill in, all in the figure's space; [`Raw::figure`] makes the figure of it.
+#[derive(Default)]
+pub(crate) struct Raw {
+    pub nodes: Vec<RawNode>,
+    pub meshes: Vec<RawMesh>,
+    pub mats: Vec<String>,
+    pub clips: Vec<RawClip>,
+    pub look: Look,
+    pub notes: Vec<String>,
+}
+
+pub(crate) struct RawNode {
+    pub name: String,
+    pub parent: Option<usize>,
+    pub world: Xf,
+    /// Where it was when a skin was made.
+    pub bind: Option<Xf>,
+    pub joint: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct RawMesh {
+    /// What it hangs on when it has no skin.
+    pub node: usize,
+    pub at: Vec<V3>,
+    pub skin: Option<Vec<Vec<(usize, f32)>>>,
+    pub tris: Vec<[u32; 3]>,
+    pub mat: Vec<u32>,
+    /// One a corner of `tris`.
+    pub normal: Vec<V3>,
+    pub uv: Vec<[f32; 2]>,
+    pub color: Vec<[u8; 4]>,
+    pub morphs: Vec<Morph>,
+}
+
+pub(crate) struct RawClip {
+    pub name: String,
+    pub fps: f32,
+    /// Every node in the figure's space, a frame.
+    pub worlds: Vec<Vec<Xf>>,
+    pub morphs: Vec<(String, Vec<f32>)>,
+}
+
+impl Raw {
+    pub fn figure(mut self, name: &str) -> Result<Figure, String> {
+        let n = self.nodes.len();
+        let skinned = self.meshes.iter().any(|m| m.skin.is_some());
+        // A thing with no skin moves by its nodes: each that holds a mesh or is moved is a bone.
+        if !skinned && !self.nodes.iter().any(|x| x.joint) {
+            for m in &self.meshes {
+                self.nodes[m.node].joint = true;
+            }
+        }
+        // What stands between two joints is one too, or the lower would lose its place.
+        for i in 0..n {
+            if self.nodes[i].joint {
+                let mut up = self.nodes[i].parent;
+                let mut path = Vec::new();
+                while let Some(p) = up {
+                    if self.nodes[p].joint {
+                        path.iter().for_each(|&q: &usize| self.nodes[q].joint = true);
+                        break;
+                    }
+                    path.push(p);
+                    up = self.nodes[p].parent;
+                }
+            }
+        }
+        let depth = |mut i: usize| {
+            let mut d = 0;
+            while let Some(p) = self.nodes[i].parent {
+                d += 1;
+                i = p;
+            }
+            d
+        };
+        let mut order: Vec<usize> = (0..n).filter(|&i| self.nodes[i].joint).collect();
+        order.sort_by_key(|&i| (depth(i), i));
+        let mut roots = 0;
+        let above = |i: usize| {
+            let mut up = self.nodes[i].parent;
+            while let Some(p) = up {
+                if self.nodes[p].joint {
+                    return Some(p);
+                }
+                up = self.nodes[p].parent;
+            }
+            None
+        };
+        let mut place = vec![usize::MAX; n];
+        let mut joints: Vec<Joint> = Vec::with_capacity(order.len() + 1);
+        let mut used = std::collections::HashSet::new();
+        for (k, &i) in order.iter().enumerate() {
+            place[i] = k;
+            let mut name = self.nodes[i].name.clone();
+            let mut n = 1;
+            while !used.insert(name.clone()) {
+                n += 1;
+                name = format!("{}_{n}", self.nodes[i].name);
+                self.notes.push(format!("two bones are named {}; one is now {name}", self.nodes[i].name));
+            }
+            let parent = above(i).map(|p| place[p]);
+            roots += usize::from(parent.is_none());
+            joints.push(Joint { name, parent, rest: Trs::HERE });
+        }
+        if joints.is_empty() {
+            joints.push(Joint { name: "root".into(), parent: None, rest: Trs::HERE });
+        }
+        if roots > 1 {
+            self.notes.push(format!("{roots} bones hang on nothing; a game wants one root"));
+        }
+        // How it stood when the skin was made. A bone no skin holds keeps its place on the one above.
+        let still: Vec<Trs> = order.iter().map(|&i| Trs::of(&self.nodes[i].world)).collect();
+        let mut stood: Vec<Trs> = Vec::with_capacity(order.len());
+        for (k, &i) in order.iter().enumerate() {
+            let g = match (&self.nodes[i].bind, joints[k].parent) {
+                (Some(b), _) => Trs::of(b),
+                (None, Some(p)) => stood[p].then(&still[k].from(&still[p])),
+                (None, None) => still[k],
+            };
+            stood.push(g);
+        }
+        // Sizes that were only units (an armature at 0.01) go: a bone at rest is of size 1.
+        let whole = |g: &Trs, base: &Trs| Trs { t: g.t, r: g.r, s: std::array::from_fn(|k| if base.s[k].abs() > 1e-9 { let s = g.s[k] / base.s[k]; if (s - 1.).abs() < 1e-3 { 1. } else { s } } else { 1. }) };
+        let rest_g: Vec<Trs> = stood.iter().map(|g| whole(g, g)).collect();
+        if !order.is_empty() {
+            for (j, r) in locals(&joints, &rest_g).into_iter().enumerate() {
+                joints[j].rest = r;
+            }
+        }
+        let clips = self.clips.iter().map(|c| {
+            let frames = c.worlds.par_iter().map(|w| {
+                let g: Vec<Trs> = order.iter().zip(&stood).map(|(&i, s)| whole(&Trs::of(&w[i]), s)).collect();
+                if g.is_empty() { vec![Trs::HERE] } else { locals(&joints, &g) }
+            }).collect();
+            Clip { name: c.name.clone(), fps: c.fps, looped: false, frames, morphs: Vec::new(), ..Clip::default() }
+        }).collect::<Vec<_>>();
+        // The meshes as one; points at one place with one set of weights are one point.
+        let mut fig = Figure { name: name.to_string(), joints, mats: self.mats.clone(), clips, look: self.look.clone(), notes: std::mem::take(&mut self.notes), ..Figure::default() };
+        let mut at: Vec<V3> = Vec::new();
+        let (mut tris, mut mat, mut normal, mut uv, mut color) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let any_color = self.meshes.iter().any(|m| !m.color.is_empty());
+        let mut morphs: Vec<Morph> = Vec::new();
+        if !skinned && self.clips.is_empty() && roots > 1 {
+            // A still thing in pieces is one thing.
+            fig.joints = vec![Joint { name: "root".into(), parent: None, rest: Trs::HERE }];
+            fig.notes.clear();
+            place.iter_mut().filter(|p| **p != usize::MAX).for_each(|p| *p = 0);
+        }
+        let holder = |mut i: usize| loop {
+            if place[i] != usize::MAX {
+                return place[i] as u16;
+            }
+            match self.nodes[i].parent {
+                Some(p) => i = p,
+                None => return 0,
+            }
+        };
+        for m in &self.meshes {
+            fig.loose += m.skin.iter().flatten().filter(|w| w.iter().all(|(_, w)| *w <= 0.)).count();
+            let rigid = holder(m.node);
+            let mut seen = std::collections::HashMap::new();
+            // Points a morph pulls apart stay apart.
+            let mut moved = vec![0u64; m.at.len()];
+            for (k, f) in m.morphs.iter().enumerate() {
+                for (v, d) in &f.moves {
+                    for x in d {
+                        moved[*v as usize] = (moved[*v as usize] ^ x.to_bits() as u64 ^ ((k as u64) << 32)).wrapping_mul(0x0100_0000_01b3);
+                    }
+                }
+            }
+            let of: Vec<u32> = m.at.iter().enumerate().map(|(v, p)| {
+                let h = match &m.skin {
+                    Some(s) => hang(s[v].iter().map(|(i, w)| (holder(*i), *w)).collect()),
+                    None => hang(vec![(rigid, 1.)]),
+                };
+                let key = (p.map(f32::to_bits), h.map(|(j, w)| (j, w.to_bits())), moved[v]);
+                *seen.entry(key).or_insert_with(|| {
+                    at.push(*p);
+                    fig.skin.push(h);
+                    at.len() as u32 - 1
+                })
+            }).collect();
+            for f in &m.morphs {
+                let i = morphs.iter().position(|x| x.name == f.name).unwrap_or_else(|| {
+                    morphs.push(Morph { name: f.name.clone(), moves: Vec::new() });
+                    morphs.len() - 1
+                });
+                let mut moves: Vec<(u32, V3)> = f.moves.iter().map(|(v, d)| (of[*v as usize], *d)).collect();
+                moves.sort_by_key(|(v, _)| *v);
+                moves.dedup_by_key(|(v, _)| *v);
+                morphs[i].moves.extend(moves);
+            }
+            for (t, tri) in m.tris.iter().enumerate() {
+                let tri = tri.map(|v| of[v as usize]);
+                if tri[0] == tri[1] || tri[1] == tri[2] || tri[0] == tri[2] {
+                    continue;
+                }
+                tris.push(tri);
+                mat.push(m.mat.get(t).copied().unwrap_or(0));
+                for c in t * 3..t * 3 + 3 {
+                    normal.push(m.normal.get(c).copied().unwrap_or([0.; 3]));
+                    uv.push(m.uv.get(c).copied().unwrap_or([0.; 2]));
+                    if any_color {
+                        color.push(m.color.get(c).copied().unwrap_or([255; 4]));
+                    }
+                }
+            }
+        }
+        for c in &mut fig.clips {
+            let raw = self.clips.iter().find(|r| r.name == c.name).map(|r| &r.morphs);
+            if let Some(raw) = raw.filter(|r| !r.is_empty()) {
+                c.morphs = (0..c.frames.len()).map(|f| morphs.iter().map(|m| raw.iter().find(|(n, _)| *n == m.name).map_or(0., |(_, w)| w[f])).collect()).collect();
+            }
+        }
+        use relay_mesh::{Data, Domain};
+        use std::sync::Arc;
+        fig.mesh = Mesh::from_triangles(at, &tris);
+        fig.mesh.set_layer("mat", Domain::Face, Data::U32(Arc::new(mat)));
+        fig.mesh.set_layer("uv", Domain::Corner, Data::V2(Arc::new(uv)));
+        if any_color {
+            fig.mesh.set_layer("color", Domain::Corner, Data::Rgba8(Arc::new(color)));
+        }
+        if normal.contains(&[0.; 3]) {
+            let smooth = smooth_normals(&fig.mesh);
+            for (c, n) in normal.iter_mut().enumerate() {
+                if *n == [0.; 3] {
+                    *n = smooth[fig.mesh.corner_verts[c] as usize];
+                }
+            }
+        }
+        fig.mesh.set_layer("normal", Domain::Corner, Data::V3(Arc::new(normal)));
+        fig.morphs = morphs;
+        if fig.mats.is_empty() {
+            fig.mats.push("Default".into());
+        }
+        Ok(fig)
+    }
+}
+
+/// A point's normal from the faces round it, the larger counting more.
+pub fn smooth_normals(m: &Mesh) -> Vec<V3> {
+    let mut n = vec![[0f32; 3]; m.vertices()];
+    for f in 0..m.faces() {
+        let d = m.face_normal_raw(f);
+        for &v in m.face_verts(f) {
+            n[v as usize] = relay_mesh::math::add(n[v as usize], d);
+        }
+    }
+    n.into_iter().map(relay_mesh::math::unit).collect()
+}

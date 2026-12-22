@@ -2,7 +2,7 @@
 //! call is still a normal request through the socket door and the engine pipeline.
 
 use crate::units;
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use relay_bus::registry::{Op as _, OpEntry, OpKind, Registry};
 use relay_bus::{Actor, MailHint, Request};
 use relay_core::socket::Client;
@@ -20,6 +20,9 @@ const FALLBACK_PROTOCOL: &str = "2025-06-18";
 const SUPPORTED_PROTOCOLS: &[&str] = &["2026-07-28", "2025-11-25", FALLBACK_PROTOCOL];
 /// Images one plugin call may return; each is a full PNG in the agent's context.
 const MAX_IMAGES: usize = 16;
+/// And how many bytes of them: as base64 a third more, inside the 16 MB of one answer past which
+/// Claude Code closes the server and the session loses the answer.
+const MAX_IMAGES_BYTES: usize = 9 << 20;
 
 /// The protocol revision to answer an `initialize` with: the client's, when this side speaks it.
 fn protocol(message: &Value) -> &'static str {
@@ -134,22 +137,23 @@ pub(crate) enum Lane {
 /// The loop of the synchronous plugin servers (`blender-mcp`, `unreal-mcp`; RA-061). Every
 /// `tools/call` runs on its own thread, so a render or a build no longer blocks the server;
 /// `lane` keeps the calls that share one external thing (an editor) in order. A cancelled call
-/// that has not started is skipped; one already running is a subprocess or an editor request
-/// this side cannot interrupt, so it runs to its own timeout and its answer is dropped.
+/// that has not started is skipped; one already running is stopped where it can be: the programs
+/// it started end (`proc::stoppable`), and a wait for a turn gives up. A request to the editor
+/// runs to its own timeout. Either way its answer is dropped.
 pub(crate) fn serve_sync(handle: fn(&Value) -> Option<Value>, lane: fn(&str, &Value) -> Lane) -> Result<u8> {
     serve_sync_on(std::io::stdin().lock(), Output::stdout(), handle, lane)
 }
 
 fn serve_sync_on(input: impl BufRead, output: Output, handle: fn(&Value) -> Option<Value>, lane: fn(&str, &Value) -> Lane) -> Result<u8> {
     // Request id -> cancelled.
-    let running: Arc<Mutex<HashMap<String, bool>>> = Arc::default();
+    let running: Arc<Mutex<HashMap<String, Arc<std::sync::atomic::AtomicBool>>>> = Arc::default();
     let serial = Arc::new(Mutex::new(()));
     let mut threads: Vec<std::thread::JoinHandle<()>> = Vec::new();
     for line in input.lines() {
         let Some(message) = parse_line(&line.context("reading MCP stdin")?, &output)? else { continue };
         if let Some(id) = cancelled(&message) {
-            if let Some(flag) = lock(&running).get_mut(&id) {
-                *flag = true;
+            if let Some(flag) = lock(&running).get(&id) {
+                flag.store(true, std::sync::atomic::Ordering::Relaxed);
             }
             continue;
         }
@@ -163,15 +167,17 @@ fn serve_sync_on(input: impl BufRead, output: Output, handle: fn(&Value) -> Opti
         let name = message.pointer("/params/name").and_then(Value::as_str).unwrap_or_default();
         let turn = matches!(lane(name, message.pointer("/params/arguments").unwrap_or(&Value::Null)), Lane::Serial)
             .then(|| serial.clone());
-        lock(&running).insert(key.clone(), false);
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        lock(&running).insert(key.clone(), stop.clone());
         let (out, table) = (output.clone(), running.clone());
         threads.retain(|thread| !thread.is_finished());
         threads.push(std::thread::spawn(move || {
             let _turn = turn.as_deref().map(lock);
             // Its own statement: the guard must be gone before the call runs.
-            let wanted = lock(&table).get(&key) == Some(&false);
-            let response = if wanted { handle(&message) } else { None };
-            if lock(&table).remove(&key) == Some(false) {
+            let wanted = !stop.load(std::sync::atomic::Ordering::Relaxed);
+            let response = if wanted { relay_core::proc::stoppable(stop.clone(), || handle(&message)) } else { None };
+            lock(&table).remove(&key);
+            if !stop.load(std::sync::atomic::Ordering::Relaxed) {
                 if let Some(response) = response {
                     let _ = out.send(&response);
                 }
@@ -192,6 +198,8 @@ pub(crate) struct PluginServer {
     pub name: &'static str,
     pub title: &'static str,
     pub instructions: &'static str,
+    /// Loaded with a chat, as [`at_hand`] says of Relay's own.
+    pub at_hand: &'static [&'static str],
     pub tools: fn() -> Vec<Value>,
     pub call: fn(&str, &Value) -> Result<Value>,
 }
@@ -207,16 +215,20 @@ pub(crate) fn plugin_reply(server: &PluginServer, message: &Value) -> Option<Val
             "instructions": server.instructions
         }),
         Some("ping") => json!({}),
-        Some("tools/list") => json!({"tools": (server.tools)()}),
+        Some("tools/list") => {
+            let mut tools = (server.tools)();
+            for tool in tools.iter_mut().filter(|tool| tool["name"].as_str().is_some_and(|name| server.at_hand.contains(&name))) { load_with_chat(tool); }
+            json!({"tools": tools})
+        }
         Some("tools/call") => {
             let Some(name) = message.pointer("/params/name").and_then(Value::as_str) else {
                 return Some(rpc_error(id, -32602, "Invalid params", Some(json!({"message":"tools/call requires params.name"}))));
             };
             let arguments = message.pointer("/params/arguments").cloned().unwrap_or_else(|| json!({}));
-            if !(server.tools)().iter().any(|tool| tool["name"] == name) {
+            let Some(tool) = (server.tools)().into_iter().find(|tool| tool["name"] == name) else {
                 return Some(rpc_error(id, -32602, "Unknown tool", Some(json!({"name":name}))));
-            }
-            match (server.call)(name, &arguments) {
+            };
+            match fitted(&tool["inputSchema"], arguments, "").and_then(|arguments| (server.call)(name, &arguments)) {
                 Ok(value) => tool_result(value, false),
                 Err(error) => tool_result(json!({"error": format!("{error:#}")}), true),
             }
@@ -237,35 +249,138 @@ pub(crate) fn tool(name: &str, description: &str, properties: Value, required: &
     })
 }
 
+/// A plugin call's arguments as its schema has them. What was plainly meant is taken as meant (`"5"`
+/// for a number, one string for a list of one, JSON sent as text); anything else that does not
+/// fit is refused with what would: the tools read an argument by name and kind and give the
+/// default for one they do not find, so a misspelt `name_filter` listed the whole level as if
+/// nothing had been asked.
+fn fitted(schema: &Value, value: Value, at: &str) -> Result<Value> {
+    let place = if at.is_empty() { "the arguments" } else { at };
+    let kind = schema["type"].as_str().unwrap_or("");
+    let value = match (kind, value) {
+        ("number" | "integer" | "boolean" | "array" | "object", Value::String(text)) => match serde_json::from_str::<Value>(text.trim()) {
+            Ok(read) if !read.is_string() && !read.is_null() && is_kind(kind, &read) => read,
+            _ if kind == "array" && schema["items"]["type"] == "string" => json!([text]),
+            _ => Value::String(text),
+        },
+        ("string", Value::Number(number)) => json!(number.to_string()),
+        ("array", one) if !one.is_array() && !one.is_null() && is_kind(schema["items"]["type"].as_str().unwrap_or("none"), &one) => json!([one]),
+        (_, value) => value,
+    };
+    anyhow::ensure!(is_kind(kind, &value), "{place} must be {}, not {}", if kind == "integer" { "a whole number" } else { kind }, short(&value));
+    if let Some(allowed) = schema["enum"].as_array().filter(|allowed| !allowed.contains(&value)) {
+        bail!("{place} is one of {}, not {}", allowed.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "), short(&value));
+    }
+    if let Some(number) = value.as_f64() {
+        anyhow::ensure!(schema["minimum"].as_f64().is_none_or(|least| number >= least), "{place} is at least {}", schema["minimum"]);
+        anyhow::ensure!(schema["maximum"].as_f64().is_none_or(|most| number <= most), "{place} is at most {}", schema["maximum"]);
+    }
+    Ok(match value {
+        // A whole number may come as 5.0, which the tools would not read as one.
+        Value::Number(number) if kind == "integer" => number.as_f64().filter(|n| !number.is_i64() && !number.is_u64() && n.abs() < 1e15).map_or(Value::Number(number), |n| json!(n as i64)),
+        Value::Array(items) => Value::Array(items.into_iter().enumerate().map(|(n, item)| fitted(&schema["items"], item, &format!("{at}[{n}]"))).collect::<Result<_>>()?),
+        Value::Object(fields) if schema["properties"].is_object() => {
+            let known = schema["properties"].as_object().expect("just seen");
+            let mut out = serde_json::Map::new();
+            // null is an argument left out.
+            for (name, field) in fields.into_iter().filter(|(_, field)| !field.is_null()) {
+                let path = if at.is_empty() { name.clone() } else { format!("{at}.{name}") };
+                let Some(wanted) = known.get(&name) else {
+                    let names = known.keys().map(String::as_str).collect::<Vec<_>>().join(", ");
+                    bail!("there is no argument {path}; {} {}", if at.is_empty() { "this takes".to_string() } else { format!("{at} takes") }, if names.is_empty() { "none" } else { &names });
+                };
+                out.insert(name, fitted(wanted, field, &path)?);
+            }
+            for name in schema["required"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                anyhow::ensure!(out.contains_key(name), "{} is required", if at.is_empty() { name.to_string() } else { format!("{at}.{name}") });
+            }
+            Value::Object(out)
+        }
+        value => value,
+    })
+}
+
+fn is_kind(kind: &str, value: &Value) -> bool {
+    match kind {
+        "number" => value.is_number(),
+        "integer" => value.as_f64().is_some_and(|n| n.fract() == 0.0),
+        "boolean" => value.is_boolean(),
+        "string" => value.is_string(),
+        "array" => value.is_array(),
+        "object" => value.is_object(),
+        _ => true,
+    }
+}
+
+/// A value as it is quoted back in a refusal.
+fn short(value: &Value) -> String {
+    let text = value.to_string();
+    if text.chars().count() > 80 { format!("{}…", text.chars().take(80).collect::<String>()) } else { text }
+}
+
 /// A plugin call's result as MCP content. `_images` (label and picture path) become image
-/// content of the type their bytes are, up to [`MAX_IMAGES`]; `_cleanup` names a folder of them
+/// content of the type their bytes are, up to [`MAX_IMAGES`] and [`MAX_IMAGES_BYTES`]; `_cleanup` names a folder of them
 /// to delete once they are read.
 pub(crate) fn tool_result(mut value: Value, is_error: bool) -> Value {
     let images = value.as_object_mut().and_then(|o| o.remove("_images")).and_then(|v| v.as_array().cloned()).unwrap_or_default();
     let cleanup = value.as_object_mut().and_then(|o| o.remove("_cleanup"));
     let mut content = Vec::new();
     let mut shown = Vec::new();
-    for image in images.iter().take(MAX_IMAGES) {
-        let Some(path) = image["path"].as_str() else { continue };
-        let Ok(bytes) = std::fs::read(path) else { continue };
-        let Some(media_type) = preview_type(&bytes, Path::new(path)) else { continue };
+    let mut left_out = Vec::new();
+    let mut pictures: Vec<(&Value, Vec<u8>, &'static str)> = images.iter().take(MAX_IMAGES).filter_map(|image| {
+        let path = image["path"].as_str()?;
+        let bytes = std::fs::read(path).ok()?;
+        let media_type = preview_type(&bytes, Path::new(path))?;
+        Some((image, bytes, media_type))
+    }).collect();
+    if pictures.iter().map(|(_, bytes, _)| bytes.len()).sum::<usize>() > MAX_IMAGES_BYTES {
+        for (_, bytes, media_type) in &mut pictures {
+            if let Some(smaller) = (*media_type == "image/png" && bytes.len() > 256 * 1024).then(|| as_jpeg(bytes)).flatten() {
+                (*bytes, *media_type) = (smaller, "image/jpeg");
+            }
+        }
+    }
+    let mut total = 0;
+    for (image, bytes, media_type) in pictures {
+        if total + bytes.len() > MAX_IMAGES_BYTES {
+            left_out.push(json!({"label": image["label"], "file": image["path"]}));
+            continue;
+        }
+        total += bytes.len();
         content.push(json!({"type":"text","text":format!("Image: {}", image["label"].as_str().unwrap_or(""))}));
         content.push(image_content(&bytes, media_type));
         shown.push(image["label"].clone());
     }
     if !images.is_empty() {
         value["images"] = json!({"shown": shown, "requested": images.len(), "limit": MAX_IMAGES});
+        if !left_out.is_empty() {
+            value["images"]["too_big_to_show"] = json!(left_out);
+        }
     }
-    if let Some(dir) = cleanup.as_ref().and_then(Value::as_str).filter(|dir| relay_scratch(Path::new(dir))) {
+    // A picture left out is there to be opened, so its folder stays.
+    if let Some(dir) = cleanup.as_ref().and_then(Value::as_str).filter(|dir| left_out.is_empty() && relay_scratch(Path::new(dir))) {
         let _ = std::fs::remove_dir_all(dir);
     }
-    let text = serde_json::to_string(&value).unwrap_or_default();
+    // `_text` is a whole answer that reads better as it is than inside JSON.
+    let plain = value["_text"].as_str().map(str::to_string);
+    let text = plain.clone().unwrap_or_else(|| serde_json::to_string(&value).unwrap_or_default());
     content.insert(0, json!({"type":"text","text":text}));
     let mut result = json!({"content":content,"isError":is_error});
+    if plain.is_some() {
+        return result;
+    }
     if !is_error {
         result["structuredContent"] = value;
     }
     result
+}
+
+/// A PNG as a JPEG, when that is smaller: a frame of a game is, by five to ten times.
+fn as_jpeg(png: &[u8]) -> Option<Vec<u8>> {
+    let picture = image::load_from_memory_with_format(png, image::ImageFormat::Png).ok()?.into_rgb8();
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90).encode_image(&picture).ok()?;
+    (jpeg.len() < png.len()).then_some(jpeg)
 }
 
 /// A plugin preview's media type, from its bytes (a capture may be a JPEG, whatever its name);
@@ -285,19 +400,16 @@ fn preview_type(bytes: &[u8], path: &Path) -> Option<&'static str> {
 }
 
 /// Whether `dir` is a folder a plugin made for one call's images, so `_cleanup` may delete it: a
-/// Blender render folder directly in the temp dir, or an Unreal capture folder
-/// (`Saved/Relay/Captures/<uuid>`), named as Relay names them and not a symlink. Anything else
-/// is left alone, whatever a result says: a folder named there by mistake, or by a script, is
-/// not deleted outside every sandbox.
+/// Blender render folder directly in the temp dir, named as Relay names them and not a symlink.
+/// Anything else is left alone, whatever a result says: a folder named there by mistake, or by a
+/// script, is not deleted outside every sandbox.
 fn relay_scratch(dir: &Path) -> bool {
     use std::path::Component;
     let plain = dir.is_absolute() && dir.components().all(|c| matches!(c, Component::RootDir | Component::Normal(_)));
     let real_dir = std::fs::symlink_metadata(dir).is_ok_and(|m| m.file_type().is_dir());
     let (Some(name), Some(parent)) = (dir.file_name().and_then(|n| n.to_str()), dir.parent()) else { return false };
-    let named = |prefix: &str| name.strip_prefix(prefix).is_some_and(|id| uuid::Uuid::parse_str(id).is_ok());
-    let render = named(crate::blender::RENDER_PREFIX) && parent == std::env::temp_dir();
-    let capture = named("") && parent.ends_with("Saved/Relay/Captures");
-    plain && real_dir && (render || capture)
+    let named = name.strip_prefix(crate::blender::RENDER_PREFIX).is_some_and(|id| uuid::Uuid::parse_str(id).is_ok());
+    plain && real_dir && named && parent == std::env::temp_dir()
 }
 
 fn stdin_lines() -> mpsc::UnboundedReceiver<std::io::Result<String>> {
@@ -364,7 +476,7 @@ pub(crate) fn use_instance(instance: Instance) {
     let _ = PLUGIN_INSTANCE.set(instance);
 }
 
-fn plugin_instance() -> Result<Instance> {
+pub(crate) fn plugin_instance() -> Result<Instance> {
     if let Some(instance) = PLUGIN_INSTANCE.get() {
         return Ok(*instance);
     }
@@ -402,7 +514,7 @@ pub(crate) fn plugin_gate(tool: &str, file: Option<&Path>, writes: &[&Path]) -> 
     let outcome = std::thread::scope(|scope| {
         scope.spawn(|| {
             tokio::runtime::Builder::new_current_thread().enable_all().build()?
-                .block_on(crate::first_refusal(connect(instance), actor, token, payloads, crate::GATE_DEADLINE))
+                .block_on(crate::first_refusal(connect(instance), actor, token, payloads, crate::GATE_DEADLINE, None, &mut crate::Told::default()))
         }).join()
     }).map_err(|_| anyhow::anyhow!("the guardrail check panicked"))?;
     match outcome {
@@ -412,25 +524,30 @@ pub(crate) fn plugin_gate(tool: &str, file: Option<&Path>, writes: &[&Path]) -> 
     }
 }
 
-/// The folders this session may write to, as the guardrail reckons them (`bus.whoami`'s
-/// `write_roots`: the worktree first, then scratch and memory roots and configured extras).
-/// The Blender sandbox lets a child write there and nowhere else.
-pub(crate) fn session_write_roots() -> Result<Vec<std::path::PathBuf>> {
+/// One op of Relay's own, asked as this session from a plugin's synchronous server.
+pub(crate) fn session_call(op: &'static str, payload: Value) -> Result<Value> {
     let instance = plugin_instance()?;
     let (actor, token) = crate::actor_from_env(None)?;
     let query = async {
         let mut client = connect(instance).await?;
-        let mut request = Request::new(actor, "bus.whoami", json!({}));
+        let mut request = Request::new(actor, op, payload);
         if let Some(token) = token { request = request.with_token(token); }
         let response = client.call(&request, |_| {}).await?;
-        response.into_result().map_err(|error| anyhow::anyhow!("{}: {}", error.code, error.message))
+        response.into_result().map_err(|error| anyhow::anyhow!("{}: {}{}", error.code, error.message, error.hint.map(|hint| format!(" ({hint})")).unwrap_or_default()))
     };
-    let result = std::thread::scope(|scope| {
+    std::thread::scope(|scope| {
         scope.spawn(|| {
             tokio::runtime::Builder::new_current_thread().enable_all().build()?
-                .block_on(async { tokio::time::timeout(crate::GATE_DEADLINE, query).await.map_err(|_| anyhow::anyhow!("bus.whoami did not answer"))? })
+                .block_on(async { tokio::time::timeout(crate::GATE_DEADLINE, query).await.map_err(|_| anyhow::anyhow!("{op} did not answer"))? })
         }).join()
-    }).map_err(|_| anyhow::anyhow!("bus.whoami panicked"))??;
+    }).map_err(|_| anyhow::anyhow!("{op} panicked"))?
+}
+
+/// The folders this session may write to, as the guardrail reckons them (`bus.whoami`'s
+/// `write_roots`: the worktree first, then scratch and memory roots and configured extras).
+/// The Blender sandbox lets a child write there and nowhere else.
+pub(crate) fn session_write_roots() -> Result<Vec<std::path::PathBuf>> {
+    let result = session_call("bus.whoami", json!({}))?;
     Ok(result["write_roots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(std::path::PathBuf::from).collect())
 }
 
@@ -462,18 +579,7 @@ async fn handle(instance: Instance, actor: &Actor, token: Option<&str>, message:
     };
     let result = match method {
         Some("initialize") => {
-            // A small model's thread is told what the tools are for, not how the bus works.
-            let style = Style::from_env();
-            let instructions = if style.lean && style.assistant {
-                "Relay itself: workspaces, projects, sessions, the board, notes and mail. What a session may not do is asked for with thread.ask."
-            } else if style.assistant {
-                // Not a session's: the assistant has no bootstrap, peers or role, only these tools.
-                "Relay itself, as the person: workspaces, projects, sessions, the board, notes, mail, skills and plugins. Tool names are bus op names; typed refusals are returned as tool errors. `bus.schema {op}` returns one op's payload and result schema. What the assistant may not do itself it asks for with thread.ask."
-            } else if style.lean {
-                "The person's own data: Tally, their budget (money.*), and Avex, their gym log (gym.*)."
-            } else {
-                "Relay's typed command bus. Tool names are bus op names; typed refusals are returned as tool errors. The tool list is filtered to what this session may actually call, all three gating layers applied — if an op is missing, your role cannot call it. Result shapes are not inlined here: `bus.schema {op}` returns one op's full payload and result schema. `session.bootstrap` returns your peers, your callable ops and your guardrails."
-            };
+            let instructions = server_instructions(&Style::from_env());
             Ok(json!({
                 "protocolVersion": protocol(&message),
                 // The tools follow the project's plugins as they are switched (`watch_tools`).
@@ -488,6 +594,45 @@ async fn handle(instance: Instance, actor: &Actor, token: Option<&str>, message:
             let Some(name) = message.pointer("/params/name").and_then(Value::as_str) else {
                 return Some(rpc_error(id, -32602, "Invalid params", Some(json!({"message":"tools/call requires params.name"}))));
             };
+            // A chat's few tools stand for ops; anything else it calls is one of its plugins' ops.
+            if Style::from_env().chat {
+                let arguments = message.pointer("/params/arguments").cloned().unwrap_or_else(|| json!({}));
+                let project = std::env::var("RELAY_PROJECT").ok().and_then(|id| id.parse().ok());
+                match crate::chat_tools::call(name, &arguments, actor.session_name(), project) {
+                    Some(Ok(crate::chat_tools::Call::Who)) => {
+                        let told = who(instance, actor, token).await;
+                        return Some(json!({"jsonrpc":"2.0","id":id,"result":told}));
+                    }
+                    Some(Ok(crate::chat_tools::Call::Menu)) => {
+                        // What this chat may read: its project may not see the person's own data.
+                        let callable = ops_i_may_call(instance, actor, token).await;
+                        let menu = crate::chat_tools::menu_of(|op| callable.as_ref().is_none_or(|ops| ops.contains(op)));
+                        return Some(json!({"jsonrpc":"2.0","id":id,"result":reading_success(menu, None)}));
+                    }
+                    Some(Ok(crate::chat_tools::Call::Told(words))) => {
+                        return Some(json!({"jsonrpc":"2.0","id":id,"result":reading_success(words.into(), None)}));
+                    }
+                    Some(Ok(call @ (crate::chat_tools::Call::Op(..) | crate::chat_tools::Call::Read(..)))) => {
+                        // The person's data is answered in words where Relay has them.
+                        let (op, payload, worded) = match call {
+                            crate::chat_tools::Call::Read(op, payload) => (op, payload, true),
+                            crate::chat_tools::Call::Op(op, payload) => (op, payload, false),
+                            _ => unreachable!("matched above"),
+                        };
+                        let as_op = json!({"params": {"name": op, "arguments": payload}});
+                        let result = call_tool_as(instance, actor, token, op, &as_op, worded).await;
+                        return Some(match result {
+                            Ok(result) => json!({"jsonrpc":"2.0","id":id,"result":result}),
+                            Err(error) => rpc_error(id, -32603, "Relay MCP transport error", Some(json!({"message":format!("{error:#}")}))),
+                        });
+                    }
+                    Some(Err(why)) => return Some(json!({"jsonrpc":"2.0","id":id,"result":tool_error(json!({"kind":"invalid","code":"bus.schema","message":why}), None)})),
+                    None if !crate::chat_tools::PLUGIN_OPS.iter().any(|pattern| relay_core::guardrail::op_matches(pattern, name)) => {
+                        return Some(rpc_error(id, -32602, "Unknown tool", Some(json!({"name":name, "hint":"everything else Relay does is `relay` in a shell"}))));
+                    }
+                    None => {}
+                }
+            }
             let Some(entry) = Registry::global().get(name) else {
                 return Some(rpc_error(id, -32602, "Unknown tool", Some(json!({"name":name}))));
             };
@@ -505,6 +650,41 @@ async fn handle(instance: Instance, actor: &Actor, token: Option<&str>, message:
     })
 }
 
+/// What this server tells the model it serves about itself, by its style. A small model's thread
+/// is told what the tools are for, not how the bus works.
+fn server_instructions(style: &Style) -> &'static str {
+    if style.chat {
+        "Relay, for this chat: your plan, the person, the others working here. Everything else Relay does is `relay` in a shell."
+    } else if style.lean && style.assistant {
+        "Relay itself: workspaces, projects, sessions, the board, notes and mail. What a session may not do is asked for with thread.ask."
+    } else if style.assistant {
+        // Not a session's: the assistant has no bootstrap, peers or role, only these tools.
+        "Relay itself, as the person: workspaces, projects, sessions, the board, notes, mail, skills and plugins. Tool names are bus op names; typed refusals are returned as tool errors. `bus.schema {op}` returns one op's payload and result schema. What the assistant may not do itself it asks for with thread.ask."
+    } else if style.lean {
+        "The person's own data: Tally, their budget (money.*), and Avex, their gym log (gym.*)."
+    } else {
+        "Relay's typed command bus. Tool names are bus op names; typed refusals are returned as tool errors. The tool list is filtered to what this session may actually call, all three gating layers applied — if an op is missing, your role cannot call it. Result shapes are not inlined here: `bus.schema {op}` returns one op's full payload and result schema. `session.bootstrap` returns your peers, your callable ops and your guardrails."
+    }
+}
+
+/// Every introduction this server gives, by its style, for the test that reads what agents are
+/// told (`named.rs`).
+#[cfg(test)]
+pub(crate) fn every_introduction() -> Vec<(String, &'static str)> {
+    [(true, false, false), (false, true, true), (false, false, true), (false, true, false), (false, false, false)].into_iter()
+        .map(|(chat, lean, assistant)| (format!("chat {chat}, lean {lean}, assistant {assistant}"), server_instructions(&Style { chat, lean, assistant, ..Default::default() })))
+        .collect()
+}
+
+/// The ops this session may call, as `bus.ops` answers; `None` when it does not answer.
+async fn ops_i_may_call(instance: Instance, actor: &Actor, token: Option<&str>) -> Option<std::collections::HashSet<String>> {
+    let mut client = connect(instance).await.ok()?;
+    let mut request = Request::new(actor.clone(), "bus.ops", json!({}));
+    if let Some(token) = token { request = request.with_token(token); }
+    let result = client.call(&request, |_| {}).await.ok()?.into_result().ok()?;
+    Some(result["ops"].as_array()?.iter().filter(|info| info["call"] != "no").filter_map(|info| Some(info["name"].as_str()?.to_string())).collect())
+}
+
 async fn tools(instance: Instance, actor: &Actor, token: Option<&str>) -> Result<Value> {
     let mut client = connect(instance).await?;
     let mut request = Request::new(actor.clone(), "bus.ops", json!({}));
@@ -518,6 +698,20 @@ async fn tools(instance: Instance, actor: &Actor, token: Option<&str>) -> Result
     // nobody at all (D104).
     let selection = selection();
     let style = Style::from_env();
+    if style.chat {
+        // A chat: its few tools, then the ops of the plugins that are on for its project.
+        let mut tools = crate::chat_tools::tools();
+        tools.extend(listed.iter().filter_map(|info| {
+            let name = info["name"].as_str()?;
+            let offered = info["implemented"] == true && info["call"] != "no"
+                && crate::chat_tools::PLUGIN_OPS.iter().any(|pattern| relay_core::guardrail::op_matches(pattern, name));
+            let entry = Registry::global().get(name).filter(|entry| offered && exposed(entry))?;
+            Some(op_tool(entry))
+        }));
+        at_hand(&mut tools);
+        report_tool_count(&mut client, actor, token, tools.len()).await;
+        return Ok(json!({"tools":tools}));
+    }
     // A small model told only in a reading which accounts it must not record activity in tries
     // anyway: the tool itself names them.
     let filled = if style.readings && selected(selection.as_deref(), "money.invest.add") {
@@ -541,13 +735,27 @@ async fn tools(instance: Instance, actor: &Actor, token: Option<&str>) -> Result
         };
         admitted.then(|| {
             let tool = if style.docs { small_model_tool(entry) } else { op_tool(entry) };
-            if style.readings { never_into(by_names(without_hidden(tool)), &filled) } else { tool }
+            if style.readings { slim(never_into(by_names(without_hidden(tool)), &filled)) } else { tool }
         })
     }).collect::<Vec<_>>();
 
     report_tool_count(&mut client, actor, token, tools.len()).await;
     Ok(json!({"tools":tools}))
 }
+
+/// Marks the tools a chat starts with as loaded with it: its own few, and the plugin ops a first
+/// move takes ([`crate::chat_tools::AT_HAND`]). The rest stay looked for when wanted.
+fn at_hand(tools: &mut [Value]) {
+    let own: Vec<Value> = crate::chat_tools::tools().iter().map(|tool| tool["name"].clone()).collect();
+    for tool in tools {
+        if own.contains(&tool["name"]) || tool["name"].as_str().is_some_and(|name| crate::chat_tools::AT_HAND.contains(&name)) {
+            load_with_chat(tool);
+        }
+    }
+}
+
+/// Has the client give `tool` whole at the chat's start, where the rest are names to look up.
+fn load_with_chat(tool: &mut Value) { tool["_meta"] = json!({"anthropic/alwaysLoad": true}); }
 
 /// A session that receives zero tools currently fails in silence — the integration looks
 /// configured and simply is not there. Say so once, on the record.
@@ -584,6 +792,11 @@ fn selected(selection: Option<&[String]>, name: &str) -> bool {
 }
 
 async fn call_tool(instance: Instance, actor: &Actor, token: Option<&str>, name: &str, message: &Value) -> Result<Value> {
+    call_tool_as(instance, actor, token, name, message, false).await
+}
+
+/// [`call_tool`]; `worded` answers a read as its reading whatever the server was started as.
+async fn call_tool_as(instance: Instance, actor: &Actor, token: Option<&str>, name: &str, message: &Value, worded: bool) -> Result<Value> {
     if !selected(selection().as_deref(), name) {
         return Ok(tool_error(
             json!({"kind":"refused","code":"bus.allowlist","message":format!("{name} is not one of the tools this server was started with")}),
@@ -606,13 +819,17 @@ async fn call_tool(instance: Instance, actor: &Actor, token: Option<&str>, name:
     // design.apply's own arguments here: a picture of what it changed, and a refused list sent
     // again with only its corrections (`design_calls`).
     let apply = name == relay_bus::ops::design::Apply::NAME;
-    let render = match apply.then(|| crate::design_calls::prepare(&mut arguments)).transpose() {
+    // design.draw answers with the picture of what it drew, unless told not to.
+    let draw = name == relay_bus::ops::design::Draw::NAME;
+    let asked = if draw { Some(crate::design_calls::look(&mut arguments)) } else { apply.then(|| crate::design_calls::prepare(&mut arguments)) };
+    let render = match asked.transpose() {
         Ok(render) => render.flatten(),
         Err(why) => return Ok(tool_error(json!({"kind":"invalid","code":"bus.schema","message":why}), None)),
     };
     let (in_units, out_units) = (units::has_units(&schema["payload"]), units::has_units(&schema["result"]));
     let ledger = if in_units || out_units { ledger_digits(&mut client, actor, token).await } else { 2 };
-    let style = Style::from_env();
+    let mut style = Style::from_env();
+    style.readings |= worded && relay_core::readings::OPS.contains(&name);
     if style.docs || style.readings {
         // A field a small model is not shown is not its to set: a `limit` it guesses anyway cuts a
         // long range's entries, and every total its reading works out from them.
@@ -672,6 +889,10 @@ async fn call_tool(instance: Instance, actor: &Actor, token: Option<&str>, name:
             return Ok(reading_success(text, mail.as_ref()));
         }
     }
+    // What past chats came to is read, not parsed: in words whoever asks.
+    if let Some(text) = response.result.as_ref().filter(|_| response.ok).and_then(|result| relay_core::past::words(name, result)) {
+        return Ok(reading_success(text, mail.as_ref()));
+    }
     if response.ok && style.readings && name == "thread.propose" {
         // Read as JSON, a pending proposal came back as "I've added a new account proposal":
         // the person heard it was done (bench, 2026-10-30).
@@ -708,9 +929,10 @@ async fn call_tool(instance: Instance, actor: &Actor, token: Option<&str>, name:
         }
         if apply {
             crate::design_calls::applied(value["design_id"].as_i64());
-            if let Some(options) = render {
-                return Ok(apply_and_look(&mut client, actor, token, value, options, mail).await);
-            }
+        }
+        let value = if draw && Style::from_env().chat { crate::design_calls::with_link(value) } else { value };
+        if let Some(options) = render.filter(|_| apply || draw) {
+            return Ok(apply_and_look(&mut client, actor, token, value, options, mail).await);
         }
         if name == relay_bus::ops::picture::Thumb::NAME {
             return Ok(thumb_success(value, mail.as_ref()));
@@ -1071,14 +1293,28 @@ struct Style {
     docs: bool,
     /// The Dev space's assistant's server, which its introduction describes as Relay's.
     assistant: bool,
+    /// A v5 chat's server: the few tools of `chat_tools` in place of one per op.
+    chat: bool,
 }
 
 impl Style {
     fn from_env() -> Style {
         let spec = std::env::var("RELAY_MCP_STYLE").unwrap_or_default();
         let has = |part: &str| spec.split(',').any(|p| p.trim() == part);
-        Style { lean: has("lean"), readings: has("readings"), docs: has("docs"), assistant: has("assistant") }
+        Style { lean: has("lean"), readings: has("readings"), docs: has("docs"), assistant: has("assistant"), chat: has("chat") }
     }
+}
+
+/// `who`, for a chat: the peers, the phones held and the machine's turns, each read and told in
+/// short (`chat_tools::who`).
+async fn who(instance: Instance, actor: &Actor, token: Option<&str>) -> Value {
+    let Ok(mut client) = connect(instance).await else {
+        return tool_error(json!({"kind":"unavailable","code":"bus.unreachable","message":"Relay's engine does not answer"}), None);
+    };
+    let peers = read(&mut client, actor, token, "session.peers", json!({})).await;
+    let leases = read(&mut client, actor, token, "device.leases", json!({})).await;
+    let machine = read(&mut client, actor, token, "machine.turns", json!({})).await;
+    tool_result(crate::chat_tools::who(actor.session_name(), peers.as_ref(), leases.as_ref(), machine.as_ref()), false)
 }
 
 /// One op's result, or `None` when it is refused or the engine does not answer.
@@ -1201,6 +1437,9 @@ fn op_tool(entry: &OpEntry) -> Value {
     if entry.name == relay_bus::ops::design::Apply::NAME {
         crate::design_calls::extend_tool(&mut tool);
     }
+    if entry.name == relay_bus::ops::design::Draw::NAME {
+        crate::design_calls::extend_draw(&mut tool);
+    }
     tool
 }
 
@@ -1229,6 +1468,44 @@ fn without_hidden(mut tool: Value) -> Value {
     tool
 }
 
+/// A small model's tool with less to read: `thread.propose`'s action as one line of examples in
+/// place of its six schemas (4,300 characters of the 16,600 its tools came to), and the schema
+/// notes a model does nothing with (`"format": "int64"`, `"additionalProperties": false`). The
+/// door still checks every call against the whole schema. Each first request of a thread on a
+/// model on this PC carries them all, read at about 1,200 tokens a second (docs/THREADS.md).
+fn slim(mut tool: Value) -> Value {
+    if tool["name"] == "thread.propose" {
+        if let Some(action) = tool.pointer_mut("/inputSchema/properties/action") {
+            *action = json!({"type": "object", "description": PROPOSE_ACTION});
+        }
+        if let Some(schema) = tool["inputSchema"].as_object_mut() {
+            schema.remove("$defs");
+        }
+    }
+    strip_notes(&mut tool["inputSchema"]);
+    tool
+}
+
+/// `thread.propose`'s action as a small model is shown it.
+const PROPOSE_ACTION: &str = "The one change, as {\"<op>\": [items]}: {\"money.tx.delete\": [{\"id\": 12}]} deletes entries; {\"money.tx.update\": [{\"id\": 12, \"category\": \"Dining\"}]} changes entries (any of money.tx.update's fields: type, amount, date, account, to_account, category, note, clear_category); {\"money.budget.set\": [{\"category_id\": 3, \"amount\": \"250\"}]} sets monthly budgets (no category_id: the overall one; 0 removes one); {\"money.account.add\": [{\"name\": \"Tangerine\", \"type\": \"SAVINGS\"}]} (type CASH, CHEQUING, SAVINGS, CREDIT or INVESTMENT; opening_balance, registration TFSA/RRSP/FHSA..., institution); {\"money.account.update\": [{\"id\": 4, \"name\": \"Visa\", \"archived\": true}]}; {\"money.invest.delete\": [{\"id\": 9}]}. Up to 50 entries, 20 budgets, 5 accounts. Amounts are decimal strings.";
+
+/// `schema` without the notes [`slim`] leaves out.
+fn strip_notes(schema: &mut Value) {
+    match schema {
+        Value::Object(map) => {
+            if map.get("format").and_then(Value::as_str).is_some_and(|f| f.starts_with("int") || f.starts_with("uint") || f == "double" || f == "float") {
+                map.remove("format");
+            }
+            if map.get("additionalProperties") == Some(&Value::Bool(false)) {
+                map.remove("additionalProperties");
+            }
+            map.values_mut().for_each(strip_notes);
+        }
+        Value::Array(items) => items.iter_mut().for_each(strip_notes),
+        _ => {}
+    }
+}
+
 /// `arguments` without the fields [`small_model_tool`] leaves out of `name`'s schema.
 fn strip_hidden(name: &str, arguments: &mut Value) {
     if let Some(args) = arguments.as_object_mut() {
@@ -1239,7 +1516,8 @@ fn strip_hidden(name: &str, arguments: &mut Value) {
 }
 
 fn mail_notice(mail: Option<&MailHint>) -> Option<Value> {
-    mail.map(|mail| {
+    // A chat is handed its mail by the engine (`relay_core::chat`): it has no mailbox to list.
+    mail.filter(|_| !Style::from_env().chat).map(|mail| {
         json!({
             "type": "text",
             "text": format!(
@@ -1394,6 +1672,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_plugins_arguments_are_fitted_or_refused() {
+        let schema = json!({"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}, "seconds": {"type": "integer", "minimum": 1}, "keys": {"type": "array", "items": {"type": "string"}},
+            "mode": {"type": "string", "enum": ["pie", "simulate"]}, "outside": {"type": "object", "properties": {"fov": {"type": "number"}}}}});
+        let fit = |args: Value| fitted(&schema, args, "").map_err(|e| e.to_string());
+        assert_eq!(fit(json!({"name": 5, "seconds": "3", "keys": "W", "outside": "{\"fov\": 60}", "mode": null})), Ok(json!({"name": "5", "seconds": 3, "keys": ["W"], "outside": {"fov": 60}})));
+        assert_eq!(fit(json!({"name": "a", "seconds": 5.0})), Ok(json!({"name": "a", "seconds": 5})));
+        for (args, why) in [(json!({}), "name is required"), (json!({"name": "a", "second": 3}), "no argument second; this takes"), (json!({"name": "a", "outside": {"fo": 1}}), "no argument outside.fo; outside takes fov"),
+            (json!({"name": "a", "mode": "play"}), "mode is one of pie, simulate"), (json!({"name": "a", "seconds": 0}), "seconds is at least 1"), (json!({"name": "a", "seconds": 2.5}), "a whole number")] {
+            let said = fit(args).unwrap_err();
+            assert!(said.contains(why), "{said}");
+        }
+    }
+
+    #[test]
+    fn a_chat_starts_with_its_own_tools_and_the_two_a_drawing_begins_with() {
+        let mut tools = crate::chat_tools::tools();
+        let own = tools.len();
+        tools.extend(["design.draw", "design.read", "design.find", "video.list"].map(|name| json!({"name": name})));
+        at_hand(&mut tools);
+        let loaded: Vec<&str> = tools.iter().filter(|tool| tool["_meta"]["anthropic/alwaysLoad"] == true).filter_map(|tool| tool["name"].as_str()).collect();
+        assert_eq!(loaded.len(), own + 2);
+        assert_eq!(loaded[own..], ["design.draw", "design.read"]);
+        assert!(tools.iter().filter(|tool| tool["name"] == "design.find" || tool["name"] == "video.list").all(|tool| tool.get("_meta").is_none()));
+    }
+
+    #[test]
     fn bus_ops_through_the_door_is_the_callable_set_a_line_each() {
         let engine = json!({"ops": [
             {"name": "bus.ping", "kind": "query", "audit": "never", "summary": "Liveness", "call": "yes", "why": "query"},
@@ -1474,14 +1778,16 @@ mod tests {
                 None => anyhow::bail!("x is required"),
             }
         }
-        let server = PluginServer { name: "test", title: "Test", instructions: "Test.", tools, call };
+        let server = PluginServer { name: "test", title: "Test", instructions: "Test.", at_hand: &["echo"], tools, call };
         let reply = |message: Value| plugin_reply(&server, &message).unwrap();
         let init = reply(json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}));
         assert_eq!(init["result"]["protocolVersion"], "2025-11-25");
         assert_eq!(init["result"]["serverInfo"]["name"], "test");
         let old = reply(json!({"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2020-01-01"}}));
         assert_eq!(old["result"]["protocolVersion"], FALLBACK_PROTOCOL);
-        assert_eq!(reply(json!({"jsonrpc":"2.0","id":3,"method":"tools/list"}))["result"]["tools"][0]["name"], "echo");
+        let listed = reply(json!({"jsonrpc":"2.0","id":3,"method":"tools/list"}));
+        assert_eq!(listed["result"]["tools"][0]["name"], "echo");
+        assert_eq!(listed["result"]["tools"][0]["_meta"]["anthropic/alwaysLoad"], true);
         let ok = reply(json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"echo","arguments":{"x":"hi"}}}));
         assert_eq!(ok["result"]["structuredContent"], json!({"x":"hi"}));
         let failed = reply(json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"echo","arguments":{}}}));
@@ -1509,6 +1815,21 @@ mod tests {
         assert!(!selected(Some(&set), "money.reset"));
         assert!(!selected(Some(&[]), "money.summary"));
         assert!(selected(None, "money.reset"), "no set: the engine's own checks decide");
+    }
+
+    #[test]
+    fn a_small_model_reads_lean_schemas_with_every_change_still_named() {
+        let full = op_tool(Registry::global().get("thread.propose").unwrap());
+        let lean = slim(full.clone());
+        let (before, after) = (full.to_string().len(), lean.to_string().len());
+        assert!(after * 2 < before, "{after} of {before}");
+        // Every change the full schema allows is still named, with what the door needs.
+        for op in ["money.tx.delete", "money.tx.update", "money.budget.set", "money.account.add", "money.account.update", "money.invest.delete"] {
+            assert!(full.to_string().contains(op) && lean["inputSchema"]["properties"]["action"]["description"].as_str().unwrap().contains(op), "{op}");
+        }
+        assert_eq!(lean["inputSchema"]["required"], full["inputSchema"]["required"]);
+        let list = slim(op_tool(Registry::global().get("money.tx.list").unwrap())).to_string();
+        assert!(!list.contains("int64") && !list.contains("\"additionalProperties\":false"), "{list}");
     }
 
     #[test]
@@ -1622,7 +1943,7 @@ mod tests {
         assert_eq!(ok["content"][0]["text"], "TALLY, the person's budget.");
         assert!(ok.get("structuredContent").is_none(), "no JSON beside it for a client to prefer");
         let error = json!({"kind":"not_found","code":"money.not_found","message":"No entry 5","hint":"list entries with money.tx.list"});
-        let plain = refusal(error.clone(), None, &Style { lean: true, readings: true, docs: false, assistant: false });
+        let plain = refusal(error.clone(), None, &Style { lean: true, readings: true, ..Style::default() });
         assert_eq!(plain["isError"], true);
         assert_eq!(plain["content"][0]["text"], "Not done (money.not_found): No entry 5. Hint: list entries with money.tx.list.");
         let json = refusal(error, None, &Style::default());
@@ -1767,6 +2088,41 @@ mod tests {
         assert_eq!(types, ["image/jpeg", "image/png", "image/png"]);
         assert_eq!(decoded(&content[2]), JPEG);
         assert_eq!(result["structuredContent"]["images"], json!({"shown": ["front", "side", "top"], "requested": 6, "limit": MAX_IMAGES}));
+    }
+
+    /// A playtest's fourteen pictures were 24 MB, Claude Code closed the server at 16, and the
+    /// session lost the whole answer.
+    #[test]
+    fn an_answer_full_of_big_pictures_stays_under_what_a_client_takes() {
+        let captures = std::env::temp_dir().join(format!("{}{}", crate::blender::RENDER_PREFIX, uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&captures).unwrap();
+        // Grain over a slope, as a rendered frame has: a PNG of it is big.
+        let mut seed = 7u32;
+        let frame = image::RgbImage::from_fn(1600, 900, |x, y| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let grain = (seed >> 28) as u8;
+            image::Rgb([(x / 8) as u8 + grain, (y / 5) as u8 + grain, 90 + grain])
+        });
+        let png = captures.join("0.png");
+        frame.save(&png).unwrap();
+        assert!(std::fs::metadata(&png).unwrap().len() > 1_000_000);
+        let ask = |count: usize, file: &Path| json!({"_cleanup": captures, "_images": (0..count).map(|n| json!({"label": format!("at {n}"), "path": file})).collect::<Vec<_>>()});
+        let kinds = |result: &Value| result["content"].as_array().unwrap().iter().filter_map(|c| c["mimeType"].as_str().map(str::to_string)).collect::<Vec<_>>();
+
+        // Pictures no client can be sent: left out by name, and still there to open.
+        let huge = captures.join("huge.jpg");
+        std::fs::write(&huge, [JPEG, &vec![0; MAX_IMAGES_BYTES / 2]].concat()).unwrap();
+        let result = tool_result(ask(3, &huge), false);
+        assert_eq!(kinds(&result).len(), 1);
+        assert_eq!(result["structuredContent"]["images"]["too_big_to_show"], json!([{"label": "at 1", "file": huge}, {"label": "at 2", "file": huge}]));
+        assert!(huge.is_file());
+
+        let few = tool_result(json!({"_images": [{"label": "one", "path": png}]}), false);
+        assert_eq!(kinds(&few), ["image/png"], "a picture that fits is sent as it is");
+        let many = tool_result(ask(MAX_IMAGES, &png), false);
+        assert_eq!(kinds(&many), vec!["image/jpeg"; MAX_IMAGES]);
+        assert!(many.to_string().len() < 16_000_000, "{}", many.to_string().len());
+        assert!(!captures.exists());
     }
 
     fn decoded(block: &Value) -> Vec<u8> {
@@ -2016,6 +2372,12 @@ mod tests {
         if name.ends_with("slow") {
             std::thread::sleep(std::time::Duration::from_millis(300));
         }
+        if name == "program" {
+            // As a build: a program that would run for a minute, unless the call is stopped.
+            let started = std::time::Instant::now();
+            let out = relay_core::proc::output_of_tree(std::process::Command::new("sleep").arg("60"), std::time::Duration::from_secs(60)).unwrap();
+            *lock(&PROGRAM_RAN) = Some((out.is_none(), started.elapsed()));
+        }
         if name == "serial_marker" {
             assert!(!std::mem::replace(&mut *lock(&SERIAL_BUSY), true), "two serial calls ran at once");
             std::thread::sleep(std::time::Duration::from_millis(50));
@@ -2024,6 +2386,25 @@ mod tests {
         Some(json!({"jsonrpc":"2.0","id":message["id"],"result":{}}))
     }
     static SERIAL_BUSY: Mutex<bool> = Mutex::new(false);
+    static PROGRAM_RAN: Mutex<Option<(bool, std::time::Duration)>> = Mutex::new(None);
+
+    /// Stopping a call that runs ends the program it started, at once, and its answer goes unsent.
+    #[test]
+    fn a_running_plugin_call_that_is_stopped_ends_its_program() {
+        let captured = Captured::default();
+        let (reader, mut writer) = std::io::pipe().unwrap();
+        let feeder = std::thread::spawn(move || {
+            use std::io::Write;
+            writeln!(writer, "{}", call(6, "program")).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            writeln!(writer, "{}", cancel(6)).unwrap();
+        });
+        serve_sync_on(std::io::BufReader::new(reader), captured.output(), plugin_handle, plugin_lane).unwrap();
+        feeder.join().unwrap();
+        let (ended_early, took) = lock(&PROGRAM_RAN).take().expect("the call ran");
+        assert!(ended_early && took < std::time::Duration::from_secs(10), "{took:?}");
+        assert!(!captured.ids().contains(&json!(6)), "a stopped call gets no answer");
+    }
 
     fn plugin_lane(name: &str, _args: &Value) -> Lane {
         if name.starts_with("serial") { Lane::Serial } else { Lane::Parallel }

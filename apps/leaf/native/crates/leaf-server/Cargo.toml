@@ -1,0 +1,24 @@
+[package]
+name = "leaf-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Leaf's comics autopilot: follows series across Suwayomi's sources and serves them to the phone."
+
+[dependencies]
+leaf-proto = { path = "../leaf-proto" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+# The novel site (novel.rs) answers HTTP/2 and challenges HTTP/1.1, which is all ureq speaks.
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "http2", "gzip"] }
+rusqlite = { version = "0.40", features = ["bundled"] }
+tiny_http = "0.12"
+# Room left on the data's disk (watch.rs: statvfs).
+libc = "0.2"
+# Re-encoding downloaded pages smaller (squeeze.rs): decode with image, encode lossy WebP with
+# libwebp (image's own WebP encoder is lossless only). JPEG and PNG for the chapter pictures
+# (thumbs.rs) of pages Suwayomi kept as they came.
+image = { version = "0.25", default-features = false, features = ["webp", "jpeg", "png"] }
+webp = { version = "0.3", default-features = false }

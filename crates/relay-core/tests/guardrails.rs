@@ -96,6 +96,8 @@ fn effective_config_merges_without_erasing_project_overrides() {
 fn refusals_holds_confirmation_replay_and_expiry_are_durable() {
     let fixture = Fixture::new();
     let engine = &fixture.engine;
+    // A project that asks before most commands: the rules this test is about.
+    ok(engine, Actor::User, "guardrail.config.set", json!({"project_id": 1, "patch": {"asks": "most"}}));
     ok(
         engine,
         Actor::User,
@@ -288,7 +290,7 @@ fn roles_scope_shape_exec_and_commit_caps_resist_bypass() {
         Actor::User,
         "guardrail.config.set",
         json!({"project_id": 1, "patch": {
-            "caps": {"files": 1, "lines": 2},
+            "caps": {"files": 1, "lines": 2}, "asks": "most",
             "shape_gates": [{"path": "manifest.json", "validator": "json_non_empty_object"}]
         }}),
     );
@@ -330,7 +332,7 @@ fn roles_scope_shape_exec_and_commit_caps_resist_bypass() {
         "$RELAY_BIN q session.bootstrap; touch x", "$RELAY_BIN q session.bootstrap > out.json",
         "$RELAY_BIN --actor user q guardrail.confirm '{\"hold_id\":1}'", "RELAY_SESSION= $RELAY_BIN q task.create",
         "$RELAY_BIN q x \"$(touch y)\"", "relay-evil q session.done", "git -c core.pager=sh diff",
-        "git diff --output=patch.txt", "rg --pre ./run.sh x", "git commit -m x", "cat a | tee b",
+        "git diff --output=patch.txt", "rg --pre ./run.sh x", "git commit -m x", "cat a | tee b", "$RELAY_BIN turn --memory 1 -- cargo test",
     ] {
         assert_eq!(error(&gate(command)).code, "actor.allowlist", "a reviewer may not run {command:?}");
     }
@@ -554,10 +556,10 @@ fn codex_hooks_add_guardrails_and_lifecycle_without_clobbering_project_hooks() {
     }
 }
 
-fn events(rx: &mut tokio::sync::broadcast::Receiver<relay_bus::Event>) -> Vec<relay_bus::Event> {
+fn events(rx: &mut tokio::sync::broadcast::Receiver<std::sync::Arc<relay_core::engine::Sent>>) -> Vec<relay_bus::Event> {
     let mut out = Vec::new();
     while let Ok(event) = rx.try_recv() {
-        out.push(event);
+        out.push(relay_bus::Event::clone(&event));
     }
     out
 }
@@ -814,12 +816,40 @@ fn an_agent_can_ask_but_only_the_user_answers_and_once_means_once() {
     assert_eq!(active["requests"], json!([]));
 }
 
+/// What Relay's hook judges risky is refused at once with a way on, and runs once the person
+/// granted that very line; a project that asks before most commands does not refuse it.
+#[test]
+fn a_risky_line_is_refused_until_the_person_grants_it() {
+    let fixture = Fixture::new();
+    let engine = &fixture.engine;
+    let session = fixture.session("builder", "claude");
+    let name = session["name"].as_str().unwrap();
+    let agent = Actor::agent(name);
+    let line = "cp out.mp4 ~/Videos/ && ls ~/Videos";
+    let gate = |command: &str| call(engine, agent.clone(), "guardrail.gate", json!({"session": name, "kind": "exec", "command": command, "risky": "It writes ~/Videos, outside its checkout."}));
+    let refused = gate(line);
+    assert_eq!((error(&refused).code.as_str(), error(&refused).kind), ("guardrail.risky", ErrorKind::Refused));
+    assert!(error(&refused).message.contains("outside its checkout") && error(&refused).hint.as_deref().unwrap().contains("go on with"), "{refused:?}");
+
+    let id = ok(engine, agent.clone(), "guardrail.request", json!({"kind": "command", "value": line, "reason": "the clip goes there"}))["request"]["id"].as_i64().unwrap();
+    assert_eq!(error(&gate(line)).code, "guardrail.risky", "asking is not a yes");
+    ok(engine, Actor::User, "guardrail.confirm", json!({"hold_id": id, "scope": "once"}));
+    assert_eq!(error(&gate("cp out.mp4 ~/Videos/ && rm -r ~/Videos")).code, "guardrail.risky", "only that line");
+    assert_eq!(error(&gate("cp out.mp4 ~/Videos/")).code, "guardrail.risky", "nor a part of it");
+    let allowed = gate(line);
+    assert_eq!(allowed.result.as_ref().unwrap()["granted"], true, "{allowed:?}");
+    assert_eq!(error(&gate(line)).code, "guardrail.risky", "once means once");
+
+    ok(engine, Actor::User, "guardrail.config.set", json!({"project_id": 1, "patch": {"asks": "most"}}));
+    assert!(gate(line).ok, "there Claude Code asks the person about it");
+}
+
 #[test]
 fn session_grants_cover_paths_roots_and_caps_until_revoked_and_denials_say_why() {
     let fixture = Fixture::new();
     let engine = &fixture.engine;
     ok(engine, Actor::User, "guardrail.config.set", json!({"project_id": 1, "patch": {
-        "protected_paths": ["secret/**"], "caps": {"files": 1, "lines": 2},
+        "protected_paths": ["secret/**"], "caps": {"files": 1, "lines": 2}, "asks": "most",
     }}));
     let session = fixture.session("builder", "codex");
     let name = session["name"].as_str().unwrap();
@@ -1047,6 +1077,111 @@ fn destructive_pushes_and_pairing_commands_are_refused_to_an_agent() {
     // The person runs them as they like.
     let user = ok(engine, Actor::User, "guardrail.check", json!({"project_id": 1, "kind": "exec", "command": "relay remote approve"}));
     assert_eq!(user["verdict"], "allow");
+}
+
+/// A plugin's server that asks nothing runs unasked in the projects it is on for, and only there.
+#[test]
+fn a_plugin_server_that_asks_nothing_is_allowed_where_its_plugin_is_on() {
+    let fixture = Fixture::new();
+    let engine = &fixture.engine;
+    assert!(relay_core::plugins::unasked_servers(&engine.store.lock(), 1).unwrap().is_empty());
+    for plugin in ["art", "blender"] {
+        ok(engine, Actor::User, "plugin.enable", json!({"plugin_id": plugin, "project_id": 1, "enabled": true}));
+    }
+    assert_eq!(relay_core::plugins::unasked_servers(&engine.store.lock(), 1).unwrap(), ["art"]);
+}
+
+/// A protected path is the person's to show as much as to change: a command that reads it out is
+/// refused as a write to it is, however it names it. And what every session shares (the stash,
+/// other sessions' processes) is out of an agent's reach in every project.
+#[test]
+fn an_agents_command_meets_protected_paths_the_shared_stash_and_others_processes() {
+    let fixture = Fixture::new();
+    let engine = &fixture.engine;
+    ok(engine, Actor::User, "guardrail.config.set", json!({"project_id": 1, "patch": {"protected_paths": [".env", "secret/**", ".github/workflows", "**/*.pem"]}}));
+    let session = fixture.session("builder", "claude");
+    let agent = Actor::agent(session["name"].as_str().unwrap());
+    // What a wildcard reaches is what is there, as the shell finds it.
+    let worktree = PathBuf::from(session["worktree"].as_str().unwrap());
+    for (file, text) in [(".env", "KEY=1\n"), (".github/workflows/ci.yml", "on: push\n"), ("src/key.pem", "key\n"), ("secret/keys.txt", "k\n"), ("src/main.rs", "fn main() {}\n")] {
+        std::fs::create_dir_all(worktree.join(file).parent().unwrap()).unwrap();
+        std::fs::write(worktree.join(file), text).unwrap();
+    }
+    let check = |actor: &Actor, command: &str| ok(engine, actor.clone(), "guardrail.check", json!({"project_id": 1, "kind": "exec", "command": command}));
+    for command in [
+        "cat .env", "grep KEY .env", "cat ./.env | head", "python3 -c \"print(open('.env').read())\"", "source .env", "cp .env /tmp/x",
+        "less secret/keys.txt", "cd secret && cat keys.txt", "cat .e*", "docker run --env-file=.env app", "cat src/../.env",
+        "cat .*", "cat .github/workflows/*", "cat .g*/w*/ci.yml", "head src/*", "cat **/*.pem", "python3 -c \"import glob; print(open(glob.glob('.e?v')[0]).read())\"",
+    ] {
+        let verdict = check(&agent, command);
+        assert_eq!((verdict["verdict"].as_str(), verdict["error"]["code"].as_str()), (Some("refuse"), Some("guardrail.protected_path")), "{command}: {verdict}");
+    }
+    for command in [
+        "cat .env.example", "grep KEY src/config.rs", "echo .env", "git commit -m 'keep .env out of the build'", "ls",
+        "relay q guardrail.explain '{\"paths\": [\".env\"]}'", "cargo build",
+        // A wildcard that reaches none of them, or one in quotes that the program reads as its own
+        // pattern, names nothing protected.
+        "wc -l *", "grep -rn RangeMode src --include='*'", "grep -aE \"BOSS .*(hit|missed)\" run.log", "grep -n 'a.*b' README.md",
+        "for r in 2:5 1:3; do wc -c ${r%%:*}; done", "python3 -c \"s = 'Ahead * Move.X + Right * Move.Y'\"", "cat src/*.rs",
+        // Code that reads like a protected name, with no such file there.
+        "python3 - <<'E'\ns = s.replace('o.built.pem', 'o.key')\nE",
+    ] {
+        assert_eq!(check(&agent, command)["verdict"], "allow", "{command}");
+    }
+    // The person's own look at their file is theirs.
+    assert_eq!(check(&Actor::User, "cat .env")["verdict"], "allow");
+
+    for command in [
+        "git stash", "git stash -u", "git stash push", "git stash push -u", "git stash pop", "git stash pop stash@{1}",
+        "git stash apply", "git stash drop", "git stash clear", "git stash save", "git -C sub stash", "cd x && git stash",
+        "pkill -f UnrealEditor", "pkill -9f relay", "pkill --full film.sh", "sudo pkill -f x",
+    ] {
+        let verdict = check(&agent, command);
+        assert_eq!((verdict["verdict"].as_str(), verdict["error"]["code"].as_str()), (Some("refuse"), Some("guardrail.command")), "{command}: {verdict}");
+    }
+    for command in [
+        "git stash list", "git stash show -p stash@{0}", "git stash push -u -m relay-tidy-llama", "git stash -m mine",
+        "git stash push --message=mine", "git stash save 'mine'", "git stash apply 3f2a1b", "git stash drop stash@{2}",
+        "pkill UnrealEditor", "pgrep -f film.sh", "kill 1234",
+    ] {
+        assert_eq!(check(&agent, command)["verdict"], "allow", "{command}");
+    }
+    assert_eq!(check(&Actor::User, "git stash")["verdict"], "allow", "the person's stash is theirs");
+    // A denied command's refusal says how to look first in words a chat's agent can act on.
+    let denied = check(&agent, "rm -rf build");
+    let message = denied["error"]["message"].as_str().unwrap();
+    assert!(!message.contains("guardrail.check") && message.contains("guardrail.explain"), "{message}");
+}
+
+/// The person's own data (budget, investments, trading, training) is read by an agent only where
+/// the person switched Your data on, and in the chats with no folder from the start. The person
+/// reads it from anywhere.
+#[test]
+fn an_agent_reads_the_persons_data_only_where_your_data_is_on() {
+    let fixture = Fixture::new();
+    let engine = &fixture.engine;
+    let agent = Actor::agent(fixture.session("builder", "claude")["name"].as_str().unwrap());
+    let reads = ["money.summary", "money.invest.summary", "money.tx.list", "gym.summary", "gym.sessions", "arbiter.summary"];
+    let refused = |actor: &Actor, op: &str| {
+        let answer = engine.dispatch(relay_bus::Request::new(actor.clone(), op, json!({})), relay_core::engine::Door::InProcess);
+        answer.error.is_some_and(|error| error.code == "plugin.off")
+    };
+    for op in reads {
+        assert!(relay_bus::Registry::global().get(op).unwrap().meta.plugin == Some("your-data"), "{op}");
+        assert!(refused(&agent, op), "{op} is read in a game's project");
+        assert!(!refused(&Actor::User, op), "{op} is the person's");
+    }
+    let listed = ok(engine, agent.clone(), "bus.ops", json!({}));
+    let row = listed["ops"].as_array().unwrap().iter().find(|row| row["name"] == "money.summary").unwrap().clone();
+    assert_eq!((row["call"].as_str(), row["why"].as_str()), (Some("no"), Some("plugin:your-data is off for this project")));
+    ok(engine, Actor::User, "plugin.enable", json!({"plugin_id": "your-data", "project_id": 1, "enabled": true}));
+    for op in reads {
+        assert!(!refused(&agent, op), "{op} where the person switched it on");
+    }
+    // The chats with no folder have it from the start.
+    let home = ok(engine, Actor::User, "project.home", json!({}));
+    let on = relay_core::plugins::enabled_ids(&engine.store.lock(), home["id"].as_i64().unwrap()).unwrap();
+    assert!(on.iter().any(|id| id == "your-data"), "{on:?}");
 }
 
 /// The plugin layer (pictures-SPEC-v2 §4, C1): an op a plugin brings is offered to an agent and

@@ -9,12 +9,22 @@ payload!(#[schemars(rename = "SessionCreateIn")] CreateIn {
     pub branch: Option<String>,
     /// `"new"` (default: pooled worktree), `"primary"`, or an absolute path of an existing worktree.
     pub worktree: Option<String>,
+    /// The person's general choice, `"new"` or `"primary"`, for a session whose `worktree` is not
+    /// given: a plugin's own default checkout (Unreal's `primary`) is ranked over it, and
+    /// `worktree` over both. Without either, `"new"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub worktree_default: Option<String>,
     pub task_id: Option<Id>, pub module_id: Option<Id>, pub pair_with: Option<String>,
+    /// A shell only: the session to open it beside, in the same project. The shell starts in that
+    /// session's folder instead of the project's, and is closed when that session is.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub beside: Option<String>,
     pub bus_writes: Option<bool>, pub allow_ui: Option<bool>,
     /// Claude only: run on the API key the key proxy holds instead of the signed-in account.
     pub use_api_key: Option<bool>,
     /// Persist the initial assignment before spawning, so a partial launch can recover it.
     pub prompt: Option<String>,
+    /// A chat on a checkout of its own: answer before the checkout is made, which a thread then
+    /// makes. A `chat.write` meanwhile is kept and handed to the agent once it starts there.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub later: Option<bool>,
 });
 op!(Create, "session.create", CreateIn => Session,
     OpMeta::mutation(Scope::Project, 3, "Allocate a session (name, worktree, token); spawns nothing").actors(Actors::UserOnly).emits(&["session.changed"]));
@@ -23,6 +33,10 @@ payload!(#[schemars(rename = "SessionSpawnIn")] SpawnIn {
     pub session: String,
     /// Omitted preserves the allocated assignment; an empty string explicitly clears it.
     pub prompt: Option<String>,
+    /// The terminal's size from its first byte, when the one who draws it knows it already:
+    /// what a program prints as it starts is laid out for these columns, not for 120 by 40.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub cols: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub rows: Option<u16>,
 });
 op!(Spawn, "session.spawn", SpawnIn => Session,
     OpMeta::mutation(Scope::Session, 3, "Start the provider CLI in the worktree with the brief").actors(Actors::UserOnly).emits(&["session.changed"]));
@@ -40,6 +54,10 @@ payload!(#[schemars(rename = "SessionCloseIn")] CloseIn {
     /// Delete the worktree even with uncommitted changes (tracked edits or untracked files).
     /// Without it, removing a dirty Relay-pool worktree is refused `worktree.dirty` (RA-405).
     pub discard_changes: Option<bool>,
+    /// Delete with it only what never needs saving (`relay_core::leftovers`: build output,
+    /// caches, editor and system litter, logs, a local `.env`); anything else still refuses
+    /// `worktree.dirty`. What Relay closes a chat whose pull request merged with.
+    pub discard_leftovers: Option<bool>,
 });
 result!(#[schemars(rename = "SessionCloseOut")] CloseOut { pub freed_mb: f64 });
 op!(Close, "session.close", CloseIn => CloseOut,
@@ -67,12 +85,15 @@ payload!(#[schemars(rename = "SessionClaimIn")] ClaimIn {
     /// Narrow the claim to one symbol within each path.
     pub symbol: Option<String>,
     pub note: Option<String>,
-    /// Refuse the whole claim if any path is already claimed by a peer, instead of recording
-    /// it alongside theirs and reporting the collision.
+    /// Refuse the whole claim if a peer that is running already holds one of the paths, instead
+    /// of recording it alongside theirs and reporting the collision.
     pub exclusive: Option<bool>,
 });
 result!(#[schemars(rename = "SessionClaimCollision")] Collision {
     pub path: String, pub symbol: String, pub session: String, pub since: Ts,
+    /// What the holder is doing now. One that is `restorable`, `parked` or `exited` is not
+    /// working: its claim stands for when it is resumed, and does not stop `exclusive`.
+    pub state: SessionState,
 });
 result!(#[schemars(rename = "SessionClaimOut")] ClaimOut {
     pub claimed: Vec<String>,
@@ -205,13 +226,36 @@ result!(#[schemars(rename = "SessionScrollbackOut")] ScrollbackOut {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub rows: Option<u16>,
 });
 op!(Scrollback, "session.scrollback", ScrollbackIn => ScrollbackOut, OpMeta::query(Scope::Session, 3, "Scrollback text, the (epoch, seq) it ends at, and the PTY's size"));
+payload!(#[schemars(rename = "SessionScreenIn")] ScreenIn {
+    pub session: String,
+    /// How many rows from the bottom of what is drawn (default 12, at most the PTY's rows).
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub rows: Option<u16>,
+});
+result!(#[schemars(rename = "SessionScreenOut")] ScreenOut {
+    /// The last `rows` rows of the screen as a terminal would show it, plain text: blank rows
+    /// at the bottom dropped first, then each row's trailing spaces, joined with `\n`.
+    pub text: String,
+    /// The PTY's size the screen was rendered at.
+    pub cols: u16, pub rows: u16,
+    /// The program is on the alternate screen (a full-screen TUI such as vim or less).
+    pub alternate: bool,
+    /// Where in the output the screen stands, as `session.scrollback` and `session.attach` count it.
+    pub epoch: u64, pub seq: u64,
+});
+op!(Screen, "session.screen", ScreenIn => ScreenOut, OpMeta::query(Scope::Session, 3, "The bottom rows of the live terminal as rendered, plain text, and the (epoch, seq) they stand at"));
 payload!(#[schemars(rename = "SessionTranscriptIn")] TranscriptIn {
     pub session: String,
     /// The `cursor` of the previous answer: only what the agent wrote since. Absent, the
     /// conversation's last `limit` messages.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub after: Option<u64>,
+    /// The `before` of an earlier answer: the page of messages older than it (scrolling back),
+    /// its newest `limit`. Not with `after`.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub before: Option<u64>,
     /// At most this many messages, the newest kept (default 200, at most 1000).
     #[serde(default, skip_serializing_if = "Option::is_none")] pub limit: Option<u32>,
+    /// The id of a Task (sub-agent) call in this conversation: the helper's own steps, from the
+    /// log Claude Code keeps for it, instead of the conversation. `found` false while it has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub task: Option<String>,
 });
 result!(#[schemars(rename = "SessionTranscriptMessage")] TranscriptMessage {
     /// Stable across reads: the provider's own id for the record, or its byte offset.
@@ -223,17 +267,52 @@ result!(#[schemars(rename = "SessionTranscriptMessage")] TranscriptMessage {
     pub role: String,
     pub body: Value,
     pub created_at: String,
+    /// On a person's message sent with `chat.send`: the sender's id for it, on this one message
+    /// only, so the sender draws it once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
+});
+result!(#[schemars(rename = "SessionTranscriptPending")] TranscriptPending {
+    /// The id it was sent with.
+    pub client_id: String,
+    pub text: String,
+    pub sent_at: String,
 });
 result!(#[schemars(rename = "SessionTranscriptOut")] TranscriptOut {
     pub messages: Vec<TranscriptMessage>,
-    /// Pass it back as `after` for what comes next.
+    /// Pass it back as `after` for what comes next. A `before` page gives back its `before`.
     pub cursor: u64,
+    /// Pass it back as `before` for the page older than these messages.
+    #[serde(default)]
+    pub before: u64,
+    /// Whether the log holds anything older than `before`.
+    #[serde(default)]
+    pub older: bool,
     /// The messages replace everything read before: the conversation moved to another file
     /// (a resume, a new conversation) or `after` was past its end.
     pub reset: bool,
     /// Whether the provider's conversation was found; false before its first hook names it.
     pub found: bool,
+    /// Messages sent with `chat.send` in the last hour that the log does not hold yet, oldest
+    /// first: typed, not yet taken (or never shown, as some slash commands). Not on a page back.
+    #[serde(default)]
+    pub pending: Vec<TranscriptPending>,
 });
+payload!(#[schemars(rename = "ChatSendIn")] ChatSendIn {
+    pub session: String,
+    /// What the person wrote: typed into the agent's terminal as one paste, then Enter.
+    pub text: String,
+    /// The sender's own id for this message (letters, digits, `-` and `_`, at most 64): sending
+    /// it again types nothing twice, and `session.transcript` gives the message back with it.
+    pub client_id: String,
+});
+result!(#[schemars(rename = "ChatSendOut")] ChatSendOut {
+    pub client_id: String,
+    /// False when this id was sent before: nothing was typed again.
+    pub typed: bool,
+});
+op!(ChatSend, "chat.send", ChatSendIn => ChatSendOut,
+    OpMeta::mutation(Scope::Session, 3, "A person's message to an agent: typed as one paste and Enter, kept under the sender's id").audit(Audit::AgentOnly).actors(Actors::UserOnly));
 op!(Transcript, "session.transcript", TranscriptIn => TranscriptOut, OpMeta::query(Scope::Session, 3, "The agent's conversation as messages, read from the provider's own log, from a cursor"));
 payload!(#[schemars(rename = "SessionUploadIn")] UploadIn {
     pub session: String,
@@ -350,7 +429,9 @@ entries!(
     Input,
     Resize,
     Scrollback,
+    Screen,
     Transcript,
+    ChatSend,
     Upload,
     RestorableList,
     DiscardRestorable,

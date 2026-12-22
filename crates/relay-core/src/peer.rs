@@ -214,7 +214,7 @@ pub(crate) fn parse_stat(stat: &str) -> Option<Stat> {
     })
 }
 
-fn proc_stat(pid: u32) -> Option<Stat> {
+pub(crate) fn proc_stat(pid: u32) -> Option<Stat> {
     parse_stat(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
 }
 

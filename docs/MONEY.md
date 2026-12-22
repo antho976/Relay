@@ -9,7 +9,8 @@ Decided with Antho on 2026-10-07:
 
 - **Two apps, two repositories.** Tally stays its own Android app in antho976/Tally (Kotlin,
   Compose, Room). `apps/relay-android` is the phone's remote for the PC, in this one. Folding them
-  into one phone app is a later idea, not this plan.
+  into one phone app is a later idea, not this plan. *(Since 2026-11-20 Tally is Tally RS, in Rust
+  on `relay-money`, and lives in this repository as `apps/tally`; still its own app.)*
 - **Both devices hold the whole ledger and work as one.** The phone is where nearly everything is
   logged; the PC is used rarely but must never be read-only. Either can add or change anything
   offline, and they catch each other up when they reach each other.
@@ -50,8 +51,9 @@ The first sync makes the PC's ledger the phone's; after that both sides merge.
 
 ## Steps
 
-1. **Tally in its own repository** (done). Tally 2 is
-   [antho976/Tally](https://github.com/antho976/Tally), with its own CI. Tally 1 had been squashed
+1. **Tally in its own repository** (done, then undone). Tally 2 was
+   [antho976/Tally](https://github.com/antho976/Tally), with its own CI, until it moved back in as
+   `apps/tally` on 2026-11-20, with its history, as Tally RS. Tally 1 had been squashed
    in from it at `cfae7c3`, into a folder of this repository that was removed on 2026-10-13; its
    history stays in git.
 2. **The money rules in Rust** (`crates/relay-money`). A module-for-module port of
@@ -108,8 +110,8 @@ Amounts are minor units (`i64`). Dates are `YYYY-MM-DD`. Enum values are Tally's
   lines: { margin, pace, versus_last },  // Tally's sentences, from relay_money::copy
   budgets: [ { category_id, name, icon, color, budget, spent, status } ],   // per category
   accounts: [ { id, name, type, balance } ], net_worth,
-  bills: [ { id, name, amount, type, next_date, days_until, due_line, auto_post } ], // next 30 days
-  goals: [ { id, name, kind, target, saved, line } ],
+  bills: [ { id, name, amount, type, next_date, days_until, due_line, auto_post, every } ], // next 30 days; every: "every 2 weeks"
+  goals: [ { id, name, kind, target, saved, line, target_date? } ],
   recent: [ Tx ] }                      // last 8
 ```
 
@@ -297,8 +299,8 @@ with no Plaid SDK, opens Plaid's hosted page and asks `money.bank.link_status` u
 | --- | --- |
 | `money.bank.list` | the banks, their accounts, which are followed and where they land; no call to Plaid |
 | `money.bank.link_token` | `/link/token/create` for the SDK on an Android phone |
-| `money.bank.hosted_link` | the same with Plaid's hosted page: `link_token`, `hosted_link_url`, `expires_at` |
-| `money.bank.link_status` | `waiting`, `connected` (with the bank), `exited` (with Plaid's reason) or `expired`, read from `/link/token/get`; on success it makes the exchange itself, once per link token |
+| `money.bank.hosted_link` | the same with Plaid's hosted page: `link_token`, `hosted_link_url`, `expires_at`; with `bank_id`, Plaid's update mode for that bank (a sign-in again) |
+| `money.bank.link_status` | `waiting`, `connected` (with the bank), `exited` (with Plaid's reason) or `expired`, read from `/link/token/get`; on success it makes the exchange itself, once per link token, or for a sign-in again clears the bank's problem from `/item/get`; either way the banks are read at once |
 | `money.bank.exchange` | `/item/public_token/exchange`, then `/accounts/get`; every account unfollowed |
 | `money.bank.accounts` | which accounts to follow, where each lands, and `since`; the first read starts in the background |
 | `money.bank.refresh` | reads every bank now, in the background |
@@ -323,7 +325,11 @@ after the engine starts, every four hours after, and on `money.bank.refresh` / a
 transaction for the lot, then the cursor moves. A bank that fails keeps its cursor and says why in
 `problem` ("Sign in to Desjardins again" for `ITEM_LOGIN_REQUIRED` and its kin); the others go on.
 Following an account not followed before, or moving `since` earlier, reads the bank from the start
-again: what was passed over is brought in, what is there already is not written twice. No webhook
+again: what was passed over is brought in, what is there already is not written twice. Each read
+also asks `/item/get` when the bank's consent runs out (`expires_at` on the bank), so the phone can
+warn a week ahead; a bank signed in to again keeps its access token, cursor and choices (Tally's
+`docs/PLAID.md`, "Signing in again"). `plaid.db` gains new columns when opened
+(`plaid::ADDED`), so a file from before them still opens. No webhook
 yet: transactions wait for the next read, and a hosted sign-in is learned from `/link/token/get`.
 Plaid's `client_user_id` is one fixed value, since the server holds one person's ledger, and a link
 token is answered to whoever holds it (the door does not tell the engine which device is asking).

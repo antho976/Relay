@@ -24,8 +24,48 @@ fn project_row(r: &Row) -> rusqlite::Result<Project> {
         protected_paths: super::util::json_vec(&r.get::<_, String>("protected_paths")?),
         critical_files: super::util::json_vec(&r.get::<_, String>("critical_files")?),
         order: r.get("ord")?, pinned: r.get::<_, i64>("pinned")? != 0,
+        sandbox: r.get::<_, i64>("sandbox")? != 0, sandbox_dirs: super::util::json_vec(&r.get::<_, String>("sandbox_dirs")?),
+        asks: r.get::<_, Option<String>>("asks")?.and_then(|asks| serde_json::from_value(json!(asks)).ok()),
         created_at: r.get("created_at")?, updated_at: r.get("updated_at")?,
     })
+}
+
+/// The folders a project's agents may write in from the sandbox, as given: each absolute or under
+/// `~/`, with no `.` or `..`, none of them all of the disk or of home, nor a folder home is in
+/// (switching the sandbox off says that), at most 32. A trailing `/` is dropped and a folder
+/// named twice is kept once.
+fn sandbox_dirs(given: &[String]) -> Result<Vec<String>, BusError> {
+    const MOST: usize = 32;
+    let refuse = |message: String| BusError::invalid("project.sandbox_dirs", message)
+        .with_hint("name each folder from / or ~/, as /data/cache or ~/.gradle; to let agents write anywhere, switch the sandbox off");
+    let home = std::env::var_os("HOME").map(PathBuf::from).filter(|home| home.is_absolute());
+    // Where it leads, `~` as home and empty parts dropped: `/home/me/` is home as `~` is.
+    let holds_home = |tilde: bool, rest: &str| {
+        let base = if tilde { home.clone() } else { Some(PathBuf::from("/")) };
+        let full = base.map(|base| rest.split('/').filter(|part| !part.is_empty()).fold(base, |at, part| at.join(part)));
+        full.is_some_and(|full| full == Path::new("/") || home.as_ref().is_some_and(|home| home.starts_with(&full)))
+    };
+    let mut dirs: Vec<String> = Vec::new();
+    for dir in given {
+        let dir = dir.trim();
+        let dir = if dir.len() > 1 { dir.trim_end_matches('/') } else { dir };
+        let rest = if dir == "~" { Some("") } else { dir.strip_prefix("~/").or_else(|| dir.strip_prefix('/')) };
+        match rest {
+            None => return Err(refuse(format!("{dir:?} is not a folder from / or ~/"))),
+            Some(rest) if rest.trim_matches('/').is_empty() => return Err(refuse(format!("{dir:?} is every folder: the sandbox would keep nothing out"))),
+            Some(rest) if rest.split('/').any(|part| part == "." || part == "..") => return Err(refuse(format!("{dir:?} has a . or .. in it: name the folder itself"))),
+            Some(_) if dir.chars().any(char::is_control) => return Err(refuse(format!("{dir:?} holds a control character"))),
+            Some(rest) if holds_home(dir.starts_with('~'), rest) => return Err(refuse(format!("{dir:?} holds all of home: the sandbox would keep nothing out"))),
+            Some(_) => {}
+        }
+        if !dirs.iter().any(|kept| kept == dir) {
+            dirs.push(dir.to_string());
+        }
+    }
+    if dirs.len() > MOST {
+        return Err(refuse(format!("{} folders; at most {MOST}", dirs.len())));
+    }
+    Ok(dirs)
 }
 
 pub fn get_workspace(tx: &Connection, id: Id) -> Result<Workspace, BusError> {
@@ -53,6 +93,94 @@ fn check_orders(code: &str, ids: impl Iterator<Item = Id>) -> Result<(), BusErro
         return Err(BusError::invalid(code, "orders is empty; name every row whose order changes"));
     }
     Ok(())
+}
+
+/// Skills are app-wide (D147): a project added today starts with every installed skill enabled,
+/// and gets the folders as soon as the transaction commits.
+fn give_skills(ctx: &mut Ctx, project: Id, root: PathBuf) -> Result<(), BusError> {
+    ctx.tx().execute(
+        "INSERT OR IGNORE INTO skill_projects(skill_id,project_id) SELECT id,?1 FROM skills WHERE deleted_at IS NULL",
+        [project],
+    ).bus()?;
+    ctx.after_commit(move |engine| {
+        std::thread::Builder::new().name("skill-materialize".into()).spawn(move || {
+            let plan = { crate::skills::plan(&engine.store.lock(), &root, project) };
+            match plan {
+                Ok(plan) => if let Err(error) = crate::skills::apply(&plan, &engine.store) {
+                    tracing::warn!(error = %error, "materializing skills");
+                },
+                Err(error) => tracing::warn!(error = %error, "planning skills"),
+            }
+        }).ok();
+    });
+    Ok(())
+}
+
+/// Where the chats that have no folder work: a folder of Relay's own (`project.home`), as the
+/// store names it once it exists. A git repository with one commit, since every project is one.
+fn home_path(engine: &Engine) -> String {
+    let folder = engine.store.home_dir().join("chats");
+    fs::canonicalize(&folder).unwrap_or(folder).display().to_string()
+}
+
+/// The project of chats with no folder, when it was made.
+pub(crate) fn home_id(conn: &Connection, path: &str) -> Result<Option<Id>, BusError> {
+    conn.prepare_cached("SELECT id FROM projects WHERE path = ?1").bus()?.query_row([path], |r| r.get(0)).optional().bus()
+}
+
+/// The meta key that says Your data was switched on for the chats with no folder of a store made
+/// before the plugin: once, so the person's own choice later stands.
+const YOUR_DATA_AT_HOME: &str = "plugins.your_data.home";
+
+/// Your data is on for the chats with no folder, which `project.home` does as it makes their
+/// project; a store whose project was made before the plugin has it switched on here, once.
+pub fn your_data_at_home(engine: &Engine) -> Result<(), BusError> {
+    let path = home_path(engine);
+    let conn = engine.store.lock();
+    let done: bool = conn.prepare_cached("SELECT EXISTS(SELECT 1 FROM meta WHERE key = ?1)").bus()?.query_row([YOUR_DATA_AT_HOME], |r| r.get(0)).bus()?;
+    if done {
+        return Ok(());
+    }
+    if let Some(id) = home_id(&conn, &path)? {
+        conn.execute(
+            "INSERT OR IGNORE INTO plugin_projects(plugin_id,project_id,enabled_at) VALUES (?1,?2,?3)",
+            params![relay_bus::ops::money::PLUGIN, id, crate::time::now()],
+        ).bus()?;
+    }
+    conn.execute("INSERT OR IGNORE INTO meta(key, value) VALUES (?1, '1')", [YOUR_DATA_AT_HOME]).bus()?;
+    Ok(())
+}
+
+/// Whether `project` is the one of chats with no folder.
+pub(crate) fn is_home(engine: &Engine, conn: &Connection, project: Id) -> bool {
+    home_id(conn, &home_path(engine)).ok().flatten() == Some(project)
+}
+
+fn home_folder(home: &Path) -> Result<PathBuf, BusError> {
+    let failed = |why: String| BusError::unavailable("project.home", format!("The folder for chats with no folder could not be made: {why}"));
+    let folder = home.join("chats");
+    fs::create_dir_all(&folder).map_err(|e| failed(format!("{}: {e}", folder.display())))?;
+    if !folder.join(".git").exists() {
+        let steps: [&[&str]; 2] = [
+            &["init", "-q", "-b", "main"],
+            &["-c", "user.name=Relay", "-c", "user.email=relay@localhost", "commit", "-q", "--allow-empty", "-m", "Chats with no folder"],
+        ];
+        for args in steps {
+            let mut git = Command::new("git");
+            git.args(args).current_dir(&folder);
+            // Whatever repository the engine was started from is not this one.
+            for name in crate::check::GIT_LOCAL_ENV {
+                git.env_remove(name);
+            }
+            match crate::proc::output_with_timeout(&mut git, std::time::Duration::from_secs(30)) {
+                Ok(Some(output)) if output.status.success() => {}
+                Ok(Some(output)) => return Err(failed(String::from_utf8_lossy(&output.stderr).trim().to_string())),
+                Ok(None) => return Err(failed("git did not answer in 30 s".into())),
+                Err(e) => return Err(failed(format!("git: {e}"))),
+            }
+        }
+    }
+    fs::canonicalize(&folder).map_err(|e| failed(format!("{}: {e}", folder.display())))
 }
 
 fn canon(path: &str, code: &str) -> Result<PathBuf, BusError> {
@@ -154,8 +282,10 @@ pub fn register(e: &mut Engine) {
         Ok(WsDiscoverOut { path: path.display().to_string(), repositories: discover_repositories(&path)? })
     });
     e.register::<WsList>(|ctx, _| {
-        let mut stmt = ctx.tx().prepare_cached("SELECT * FROM workspaces ORDER BY ord, id").bus()?;
-        let rows = stmt.query_map([], ws_row).bus()?.collect::<rusqlite::Result<Vec<_>>>();
+        // Relay's own workspace is nobody's to open, rename or remove.
+        let own = ctx.engine().store.home_dir().display().to_string();
+        let mut stmt = ctx.tx().prepare_cached("SELECT * FROM workspaces WHERE path != ?1 ORDER BY ord, id").bus()?;
+        let rows = stmt.query_map([own], ws_row).bus()?.collect::<rusqlite::Result<Vec<_>>>();
         Ok(WsListOut { workspaces: rows.bus()? })
     });
     e.register::<WsUpdate>(|ctx: &mut Ctx, p| {
@@ -270,24 +400,7 @@ pub fn register(e: &mut Engine) {
             params![id, ws.id, path_s, name, base, build_cmd, ord, ctx.now],
         ).bus()?;
         let pr = get_project(ctx.tx(), id)?;
-        // Skills are app-wide (D147): a project added today starts with every installed skill
-        // enabled, and gets the folders as soon as the transaction commits.
-        ctx.tx().execute(
-            "INSERT OR IGNORE INTO skill_projects(skill_id,project_id) SELECT id,?1 FROM skills WHERE deleted_at IS NULL",
-            [pr.id],
-        ).bus()?;
-        let root = path.clone();
-        ctx.after_commit(move |engine| {
-            std::thread::Builder::new().name("skill-materialize".into()).spawn(move || {
-                let plan = { crate::skills::plan(&engine.store.lock(), &root, pr.id) };
-                match plan {
-                    Ok(plan) => if let Err(error) = crate::skills::apply(&plan, &engine.store) {
-                        tracing::warn!(error = %error, "materializing skills");
-                    },
-                    Err(error) => tracing::warn!(error = %error, "planning skills"),
-                }
-            }).ok();
-        });
+        give_skills(ctx, pr.id, path.clone())?;
         ctx.set_project(pr.id);
         ctx.emit("project.changed", serde_json::to_value(&pr).bus()?);
         Ok(pr)
@@ -352,7 +465,8 @@ pub fn register(e: &mut Engine) {
         },
     );
     e.register::<ProjectList>(|ctx, p| {
-        let projects = match p.workspace_id {
+        let home = home_id(ctx.tx(), &home_path(ctx.engine()))?;
+        let mut projects = match p.workspace_id {
             Some(w) => {
                 let mut stmt = ctx.tx().prepare_cached("SELECT * FROM projects WHERE workspace_id = ?1 ORDER BY pinned DESC, ord, id").bus()?;
                 let rows = stmt.query_map([w], project_row).bus()?.collect::<rusqlite::Result<Vec<_>>>();
@@ -364,8 +478,48 @@ pub fn register(e: &mut Engine) {
                 rows.bus()?
             }
         };
-        Ok(ProjectListOut { projects })
+        if !p.home.unwrap_or(false) {
+            projects.retain(|project| Some(project.id) != home);
+        }
+        Ok(ProjectListOut { projects, home })
     });
+    // The folder is made and given its first commit before the transaction: git is a
+    // subprocess. No event says it was made: the window that asked has the answer, and no
+    // other is to show it as a project.
+    e.register_staged::<ProjectHome, PathBuf>(
+        |ctx, _| home_folder(&ctx.engine().store.home_dir()),
+        |ctx: &mut Ctx, _, folder| {
+            let path = folder.display().to_string();
+            if let Some(id) = home_id(ctx.tx(), &path)? {
+                return get_project(ctx.tx(), id);
+            }
+            let own = folder.parent().unwrap_or(&folder).display().to_string();
+            let workspace: Option<Id> = ctx.tx().query_row("SELECT id FROM workspaces WHERE path = ?1", [&own], |r| r.get(0)).optional().bus()?;
+            let workspace = match workspace {
+                Some(id) => id,
+                None => {
+                    let id = next_id(ctx.tx(), NEXT_WORKSPACE_ID, "ids.workspaces")?;
+                    ctx.tx().execute(
+                        "INSERT INTO workspaces(id, path, name, ord, created_at, updated_at) VALUES (?1, ?2, 'Relay', (SELECT COALESCE(MAX(ord), -1) + 1 FROM workspaces), ?3, ?3)",
+                        params![id, own, ctx.now],
+                    ).bus()?;
+                    id
+                }
+            };
+            let id = next_id(ctx.tx(), NEXT_PROJECT_ID, "ids.projects")?;
+            ctx.tx().execute(
+                "INSERT INTO projects(id, workspace_id, path, name, base_branch, ord, created_at, updated_at) VALUES (?1, ?2, ?3, 'No folder', 'main', 0, ?4, ?4)",
+                params![id, workspace, path, ctx.now],
+            ).bus()?;
+            give_skills(ctx, id, folder)?;
+            // The person asks these chats about their own data: Your data is on here from the start.
+            ctx.tx().execute(
+                "INSERT OR IGNORE INTO plugin_projects(plugin_id,project_id,enabled_at) VALUES (?1,?2,?3)",
+                params![relay_bus::ops::money::PLUGIN, id, ctx.now],
+            ).bus()?;
+            get_project(ctx.tx(), id)
+        },
+    );
     e.register::<ProjectGet>(|ctx, p| get_project(ctx.tx(), p.project_id));
     e.register::<ProjectUpdate>(|ctx: &mut Ctx, p| {
         let b = get_project(ctx.tx(), p.project_id)?;
@@ -381,9 +535,14 @@ pub fn register(e: &mut Engine) {
         let critical = p.critical_files.clone().unwrap_or_else(|| b.critical_files.clone());
         let ord = p.order.unwrap_or(b.order);
         let pinned = p.pinned.unwrap_or(b.pinned);
+        let sandbox = p.sandbox.unwrap_or(b.sandbox);
+        let dirs = match &p.sandbox_dirs { Some(given) => sandbox_dirs(given)?, None => b.sandbox_dirs.clone() };
+        let asks = p.asks.unwrap_or(b.asks);
+        let asks_text = asks.map(|asks| serde_json::to_value(asks).bus()).transpose()?.and_then(|asks| asks.as_str().map(str::to_string));
         ctx.tx().execute(
-            "UPDATE projects SET name=?1, build_cmd=?2, run_cmd=?3, base_branch=?4, protected_paths=?5, critical_files=?6, ord=?7, pinned=?8, updated_at=?9 WHERE id=?10",
-            params![name, build_cmd, run_cmd, base_branch, serde_json::to_string(&protected).bus()?, serde_json::to_string(&critical).bus()?, ord, pinned as i64, ctx.now, b.id],
+            "UPDATE projects SET name=?1, build_cmd=?2, run_cmd=?3, base_branch=?4, protected_paths=?5, critical_files=?6, ord=?7, pinned=?8, sandbox=?9, sandbox_dirs=?10, asks=?11, updated_at=?12 WHERE id=?13",
+            params![name, build_cmd, run_cmd, base_branch, serde_json::to_string(&protected).bus()?, serde_json::to_string(&critical).bus()?, ord, pinned as i64,
+                sandbox as i64, serde_json::to_string(&dirs).bus()?, asks_text, ctx.now, b.id],
         ).bus()?;
         // These legacy columns feed the project's guardrail config: one bad pattern there makes
         // it unreadable and refuses every agent mutation in the project, so it is checked the
@@ -396,6 +555,7 @@ pub fn register(e: &mut Engine) {
         ctx.set_undo("project.update", json!({
             "project_id": b.id, "name": b.name, "build_cmd": b.build_cmd, "run_cmd": b.run_cmd, "base_branch": b.base_branch,
             "protected_paths": b.protected_paths, "critical_files": b.critical_files, "order": b.order, "pinned": b.pinned,
+            "sandbox": b.sandbox, "sandbox_dirs": b.sandbox_dirs, "asks": b.asks,
         }), Some(json!({ "updated_at": pr.updated_at })));
         ctx.emit("project.changed", serde_json::to_value(&pr).bus()?);
         Ok(pr)
@@ -418,7 +578,7 @@ pub fn register(e: &mut Engine) {
         }
         ctx.set_undo("project.reorder", json!({ "orders": previous }), Some(json!({ "updated_at": now })));
         ctx.emit("project.changed", json!({ "projects": projects }));
-        Ok(ProjectListOut { projects })
+        Ok(ProjectListOut { projects, home: None })
     });
     // As `workspace.remove`: hook teardown and the store backup before the transaction opens.
     // A checkout `remove_worktrees` would delete with uncommitted work in it refuses the whole
@@ -626,6 +786,7 @@ const RESTORED: &[(&str, &str, &str)] = &[
     ("task_relations", "task_relations", "SELECT * FROM task_relations WHERE from_task IN (SELECT id FROM tasks WHERE project_id = ?1)
         OR to_task IN (SELECT id FROM tasks WHERE project_id = ?1)"),
     ("task_commits", "task_commits", "SELECT * FROM task_commits WHERE task_id IN (SELECT id FROM tasks WHERE project_id = ?1)"),
+    ("task_comments", "task_comments", "SELECT * FROM task_comments WHERE task_id IN (SELECT id FROM tasks WHERE project_id = ?1)"),
     ("attachments", "attachments", "SELECT * FROM attachments WHERE task_id IN (SELECT id FROM tasks WHERE project_id = ?1)"),
     ("module_unlinked_tasks", "module_unlinked_tasks", "SELECT * FROM module_unlinked_tasks WHERE module_id IN (SELECT id FROM modules WHERE project_id = ?1)
         OR task_id IN (SELECT id FROM tasks WHERE project_id = ?1)"),
@@ -641,8 +802,8 @@ const RESTORED: &[(&str, &str, &str)] = &[
     ("ui_layouts", "ui_layouts", "SELECT * FROM ui_layouts WHERE project_id = ?1"),
     ("skill_projects", "skill_projects", "SELECT * FROM skill_projects WHERE project_id = ?1"),
     ("plugin_projects", "plugin_projects", "SELECT * FROM plugin_projects WHERE project_id = ?1"),
-    ("settings", "settings", "SELECT * FROM settings WHERE path = 'layout.current.' || ?1 OR path = 'guardrails.projects.' || ?1
-        OR path LIKE 'guardrails.projects.' || ?1 || '.%'"),
+    ("settings", "settings", "SELECT * FROM settings WHERE path IN ('layout.current.' || ?1, 'native.layout.current.' || ?1, 'guardrails.projects.' || ?1)
+        OR path LIKE 'layout.current.' || ?1 || '.%' OR path LIKE 'native.layout.current.' || ?1 || '.%' OR path LIKE 'guardrails.projects.' || ?1 || '.%'"),
 ];
 
 /// One part of [`RESTORED`], read out of the backup.
@@ -1111,6 +1272,10 @@ fn remove_project(ctx: &mut Ctx, project_id: Id, force: bool, remove_worktrees: 
         "DELETE FROM session_scrollback WHERE session_id IN (SELECT id FROM sessions WHERE project_id=?1)",
         "DELETE FROM claims WHERE project_id=?1",
         "DELETE FROM task_sessions WHERE session_id IN (SELECT id FROM sessions WHERE project_id=?1) OR task_id IN (SELECT id FROM tasks WHERE project_id=?1)",
+        // The questions go with the sessions that asked; `asks::sweep` takes their folders.
+        "DELETE FROM asks WHERE project_id=?1",
+        // The records only: the files stay in the checkout, which is the person's.
+        "DELETE FROM shared_files WHERE project_id=?1",
         "DELETE FROM sessions WHERE project_id=?1",
         "DELETE FROM task_commits WHERE task_id IN (SELECT id FROM tasks WHERE project_id=?1)",
         "DELETE FROM attachments WHERE task_id IN (SELECT id FROM tasks WHERE project_id=?1)",

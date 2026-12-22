@@ -39,15 +39,21 @@ pub mod module;
 pub mod notes;
 pub mod session;
 pub mod overlap;
+pub mod undo;
 pub mod guardrail;
 pub mod git;
 pub mod file;
 pub mod device;
+pub mod ask;
+pub mod shared;
+pub mod machine;
 pub mod provider;
 pub mod notify;
 pub mod ui;
 pub mod money;
 pub mod thread;
+pub mod chat;
+pub mod rule;
 pub mod arbiter;
 pub mod gym;
 pub mod design;
@@ -55,6 +61,8 @@ pub mod picture;
 pub mod video;
 pub mod aide;
 pub mod clips;
+pub mod phone;
+pub mod past;
 
 /// Every op, in catalogue order.
 pub fn all() -> Vec<crate::registry::OpEntry> {
@@ -68,15 +76,21 @@ pub fn all() -> Vec<crate::registry::OpEntry> {
     v.extend(notes::entries());
     v.extend(session::entries());
     v.extend(overlap::entries());
+    v.extend(undo::entries());
     v.extend(guardrail::entries());
     v.extend(git::entries());
     v.extend(file::entries());
     v.extend(device::entries());
+    v.extend(ask::entries());
+    v.extend(shared::entries());
+    v.extend(machine::entries());
     v.extend(provider::entries());
     v.extend(notify::entries());
     v.extend(ui::entries());
     v.extend(money::entries());
     v.extend(thread::entries());
+    v.extend(chat::entries());
+    v.extend(rule::entries());
     v.extend(arbiter::entries());
     v.extend(gym::entries());
     v.extend(design::entries());
@@ -84,5 +98,7 @@ pub fn all() -> Vec<crate::registry::OpEntry> {
     v.extend(video::entries());
     v.extend(aide::entries());
     v.extend(clips::entries());
+    v.extend(phone::entries());
+    v.extend(past::entries());
     v
 }

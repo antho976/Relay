@@ -9,42 +9,110 @@
 //! probes — `adb devices`, `<provider> --version` — that are logically synchronous.
 
 use std::io;
+use std::os::fd::AsRawFd;
 use std::process::{Command, ExitStatus, Output, Stdio};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// The longest the wait loop sleeps between checks on a child that has not exited yet.
+/// The longest sleep between checks on a process that has not exited yet, where nothing says when
+/// it does: a group being ended, or a child on a system that gives no handle to wait on.
 const POLL_MAX: Duration = Duration::from_millis(5);
-/// The first sleep. Most of what goes through here — `git status`, `adb devices`,
-/// `<provider> --version` — finishes in single-digit milliseconds, and a flat 5 ms poll made
-/// every one of them cost a 5 ms sleep it had already outlived. The interval doubles from here,
-/// so a long-running child still settles onto the cheap `POLL_MAX` cadence.
+/// The first of those sleeps; they double from here to [`POLL_MAX`].
 const POLL_MIN: Duration = Duration::from_micros(150);
 /// The most of each stream a caller gets back. The rest is still read, so the child never
 /// blocks on a full pipe, but dropped: a runaway child cannot grow the handler's memory.
 const MAX_OUTPUT: usize = 64 * 1024 * 1024;
-/// How long past the deadline the pipes may take to close. Killing the process group closes
+/// How long past the child's end the pipes may take to close. Killing the process group closes
 /// them at once; only a descendant that left the group (`setsid`, a daemonizing server) can
-/// hold them open, and the call does not wait for it.
+/// hold them open, and the call does not wait for it: Unreal leaves such a server behind, which kept
+/// a test run of seconds waiting for its deadline half an hour later.
 const DRAIN_GRACE: Duration = Duration::from_millis(250);
 /// How long a child past its deadline has to exit on SIGTERM before it is SIGKILLed.
 pub(crate) const TERM_GRACE: Duration = Duration::from_secs(1);
 
+thread_local! {
+    /// What says the work on this thread is no longer wanted ([`stoppable`]).
+    static STOP: std::cell::RefCell<Option<Arc<AtomicBool>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// How often a child started under [`stoppable`] is checked for being no longer wanted.
+const STOP_POLL: Duration = Duration::from_millis(50);
+
+/// Run `work` on this thread so that setting `stop` ends it early: every child it starts through
+/// this module ends as at its deadline (its whole tree for [`output_of_tree`]), and a wait of its
+/// own asks [`stop_flag`]. For a tool call the person stopped, whose answer nobody reads any more.
+pub fn stoppable<T>(stop: Arc<AtomicBool>, work: impl FnOnce() -> T) -> T {
+    let before = STOP.with(|flag| flag.replace(Some(stop)));
+    let out = work();
+    STOP.with(|flag| *flag.borrow_mut() = before);
+    out
+}
+
+/// The flag of the [`stoppable`] work this thread does, for a wait that runs elsewhere.
+pub fn stop_flag() -> Option<Arc<AtomicBool>> {
+    STOP.with(|flag| flag.borrow().clone())
+}
+
+/// Start `cmd` in a session of its own (`setsid`): no terminal's hangup and no signal to the
+/// group that started it reaches it. A background run's process is started so.
+pub fn own_session(cmd: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    // SAFETY: setsid is async-signal-safe and touches nothing of the parent's.
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+}
+
+/// Take in the ended processes left to this one as their reaper (`peer::become_subreaper`), or each
+/// stays a dead entry for as long as this process runs. `own` is the one child something here
+/// waits for, which is its waiter's to take. For a process with that one child, `relay turn`; the
+/// engine, which has many, has a reaper of its own (`peer::spawn_orphan_reaper`).
+pub fn bury(own: Option<u32>) {
+    loop {
+        // SAFETY: `info` is plain data the call fills in; WNOWAIT leaves the child to be taken.
+        let ended = unsafe {
+            let mut info: libc::siginfo_t = std::mem::zeroed();
+            if libc::waitid(libc::P_ALL, 0, &mut info, libc::WEXITED | libc::WNOHANG | libc::WNOWAIT) != 0 {
+                return;
+            }
+            info.si_pid()
+        };
+        if ended <= 0 || u32::try_from(ended).ok() == own {
+            return;
+        }
+        // SAFETY: takes one child already seen to have ended.
+        unsafe {
+            libc::waitpid(ended, std::ptr::null_mut(), libc::WNOHANG);
+        }
+    }
+}
+
 /// Run `cmd` to completion, or kill it once `timeout` elapses.
 ///
-/// Returns `Ok(None)` when the child outlived the deadline. `stdin` is closed and both output
-/// pipes are drained on their own threads, so a child that writes more than a pipe buffer can
-/// never deadlock the wait. Each stream keeps at most [`MAX_OUTPUT`] bytes, and the drains are
-/// waited on only until the deadline (plus [`DRAIN_GRACE`]): a pipe still held open by an escaped
-/// descendant yields what it has delivered so far.
+/// Returns `Ok(None)` when the child outlived the deadline. `stdin` is closed, and one wait is
+/// woken by the child's end and by whatever either output pipe holds, so a child that writes more
+/// than a pipe buffer can never deadlock it and none is answered later than it ended. Each stream
+/// keeps at most [`MAX_OUTPUT`] bytes, and is read only until the child has ended (plus
+/// [`DRAIN_GRACE`]): a pipe still held open by an escaped descendant yields what it has delivered so far.
 pub fn output_with_timeout(cmd: &mut Command, timeout: Duration) -> io::Result<Option<Output>> {
-    run(cmd, None, timeout)
+    run(cmd, None, timeout, false)
+}
+
+/// [`output_with_timeout`] for a program whose children leave its process group, as Unreal's build
+/// tool does: at the deadline everything it started ends with it. Left running, a stuck build keeps
+/// the lock every other build waits for. Not for a tool that may have started a server others use.
+pub fn output_of_tree(cmd: &mut Command, timeout: Duration) -> io::Result<Option<Output>> {
+    run(cmd, None, timeout, true)
 }
 
 /// [`output_with_timeout`] for a tool that reads an answer from stdin: `input` is written on
 /// its own thread and stdin is then closed, so a child that never reads cannot block the wait.
 pub fn output_with_input(cmd: &mut Command, input: &[u8], timeout: Duration) -> io::Result<Option<Output>> {
-    run(cmd, Some(input.to_vec()), timeout)
+    run(cmd, Some(input.to_vec()), timeout, false)
 }
 
 /// How often, and how long apart, a spawn refused with `ETXTBSY` is tried again.
@@ -69,7 +137,7 @@ fn spawn_past_busy_text(cmd: &mut Command) -> io::Result<std::process::Child> {
     cmd.spawn()
 }
 
-fn run(cmd: &mut Command, input: Option<Vec<u8>>, timeout: Duration) -> io::Result<Option<Output>> {
+fn run(cmd: &mut Command, input: Option<Vec<u8>>, timeout: Duration, tree: bool) -> io::Result<Option<Output>> {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -86,32 +154,56 @@ fn run(cmd: &mut Command, input: Option<Vec<u8>>, timeout: Duration) -> io::Resu
     }
 
     let pid = child.id();
-    let stdout = child.stdout.take().map(drain);
-    let stderr = child.stderr.take().map(drain);
+    let mut pipes = [Pipe::new(child.stdout.take()), Pipe::new(child.stderr.take())];
+    let ended = Ended::of(pid);
 
-    let deadline = Instant::now() + timeout;
+    let mut deadline = Instant::now() + timeout;
     let mut interval = POLL_MIN;
+    let stop = stop_flag();
     let status: Option<ExitStatus> = loop {
-        match child.try_wait()? {
-            Some(status) => break Some(status),
-            None if Instant::now() < deadline => {
-                std::thread::sleep(interval);
-                interval = (interval * 2).min(POLL_MAX);
-            }
-            None => {
-                terminate_group(pid, TERM_GRACE, || !matches!(child.try_wait(), Ok(None)));
-                let _ = child.kill();
-                let _ = child.wait();
-                break None;
-            }
+        if let Some(status) = child.try_wait()? {
+            break Some(status);
         }
+        let mut now = Instant::now();
+        // No longer wanted: ended as at its deadline, which is now.
+        if stop.as_ref().is_some_and(|stop| stop.load(Ordering::Relaxed)) && now < deadline {
+            deadline = now;
+            now = Instant::now();
+        }
+        if now < deadline {
+            // Without a handle on the child its end is looked for every so often; whether it is
+            // still wanted, as often as that is asked.
+            let left = if ended.0.is_some() { deadline - now } else { interval.min(deadline - now) };
+            let left = if stop.is_some() { left.min(STOP_POLL) } else { left };
+            wait(&mut pipes, &ended, left);
+            interval = (interval * 2).min(POLL_MAX);
+            continue;
+        }
+        // Before its parents end: an orphan's line to this child is gone.
+        let below = if tree { descendants(pid) } else { Vec::new() };
+        below.iter().for_each(|one| signal_one(one, Signal::Term));
+        terminate_group(pid, TERM_GRACE, || {
+            pipes.iter_mut().for_each(Pipe::read);
+            !matches!(child.try_wait(), Ok(None))
+        });
+        below.iter().for_each(|one| signal_one(one, Signal::Kill));
+        let _ = child.kill();
+        let _ = child.wait();
+        break None;
     };
 
     // A short-lived probe must not leave descendants holding its pipes open.
     signal_group(pid, Signal::Kill);
-    let until = deadline.max(Instant::now()) + DRAIN_GRACE;
-    let stdout = stdout.map(|drain| drain.collect(until)).unwrap_or_default();
-    let stderr = stderr.map(|drain| drain.collect(until)).unwrap_or_default();
+    let until = Instant::now() + DRAIN_GRACE;
+    loop {
+        pipes.iter_mut().for_each(Pipe::read);
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() || pipes.iter().all(|pipe| pipe.file.is_none()) {
+            break;
+        }
+        wait(&mut pipes, &Ended(None), left);
+    }
+    let [stdout, stderr] = pipes.map(|pipe| pipe.held);
     Ok(status.map(|status| Output {
         status,
         stdout,
@@ -156,23 +248,57 @@ pub fn terminate_group_soon(pgid: u32, grace: Duration) {
     }
 }
 
+/// Every process below `pid` as `(pid, start time)`, which no later process shares.
+fn descendants(pid: u32) -> Vec<(u32, u64)> {
+    let all: Vec<(u32, crate::peer::Stat)> = std::fs::read_dir("/proc").into_iter().flatten().flatten()
+        .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
+        .filter_map(|pid| Some((pid, crate::peer::proc_stat(pid)?)))
+        .collect();
+    let mut found = Vec::new();
+    let mut parents = vec![pid];
+    while let Some(parent) = parents.pop() {
+        for (pid, stat) in all.iter().filter(|(_, stat)| stat.ppid == parent) {
+            found.push((*pid, stat.start));
+            parents.push(*pid);
+        }
+    }
+    found
+}
+
+fn signal_one(&(pid, start): &(u32, u64), signal: Signal) {
+    #[cfg(unix)]
+    if crate::peer::proc_stat(pid).is_some_and(|stat| stat.start == start) {
+        if let Ok(pid @ 2..) = i32::try_from(pid) {
+            unsafe { libc::kill(pid, signal.number()); }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (pid, start, signal);
+}
+
 #[derive(Clone, Copy)]
 enum Signal {
     Term,
     Kill,
 }
 
+#[cfg(unix)]
+impl Signal {
+    fn number(self) -> i32 {
+        match self {
+            Signal::Term => libc::SIGTERM,
+            Signal::Kill => libc::SIGKILL,
+        }
+    }
+}
+
 fn signal_group(pgid: u32, signal: Signal) {
     #[cfg(unix)]
     {
-        let signal = match signal {
-            Signal::Term => libc::SIGTERM,
-            Signal::Kill => libc::SIGKILL,
-        };
         // Never 0 or 1: kill(0, …) is this process's own group, kill(-1, …) every process this
         // user may signal.
         if let Ok(pgid @ 2..) = i32::try_from(pgid) {
-            unsafe { libc::kill(-pgid, signal); }
+            unsafe { libc::kill(-pgid, signal.number()); }
         }
     }
     #[cfg(not(unix))]
@@ -190,43 +316,74 @@ pub fn quiet_network_git(cmd: &mut Command) {
         .args(["-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=60"]);
 }
 
-/// A pipe being read on its own thread into a buffer the caller can take at any time.
-struct Drain {
-    buf: Arc<Mutex<Vec<u8>>>,
-    /// Disconnects when the thread ends, which is the pipe reaching EOF (or failing).
-    done: mpsc::Receiver<()>,
+/// One of a child's output pipes, and what was read of it.
+struct Pipe {
+    /// Gone once the pipe reached its end, or failed.
+    file: Option<std::fs::File>,
+    held: Vec<u8>,
 }
 
-impl Drain {
-    /// Wait for EOF until `until`, then take whatever has been read. A thread still blocked on
-    /// the pipe is left behind; it ends on its own when the last writer goes.
-    fn collect(self, until: Instant) -> Vec<u8> {
-        let _ = self.done.recv_timeout(until.saturating_duration_since(Instant::now()));
-        std::mem::take(&mut *self.buf.lock().unwrap_or_else(|poison| poison.into_inner()))
+impl Pipe {
+    fn new(from: Option<impl Into<std::os::fd::OwnedFd>>) -> Pipe {
+        let file = from.map(|pipe| std::fs::File::from(pipe.into()));
+        if let Some(file) = &file {
+            // This end alone: the child's end is an open file of its own.
+            unsafe {
+                let flags = libc::fcntl(file.as_raw_fd(), libc::F_GETFL);
+                libc::fcntl(file.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK);
+            }
+        }
+        Pipe { file, held: Vec::new() }
+    }
+
+    /// Take what the pipe holds now, which is never waited for. As many reads as empty a full
+    /// pipe, so that one child writing without end still lets its deadline be looked at.
+    fn read(&mut self) {
+        let mut chunk = [0u8; 64 * 1024];
+        for _ in 0..16 {
+            let Some(file) = &mut self.file else { return };
+            match io::Read::read(file, &mut chunk) {
+                Ok(count) if count > 0 => {
+                    let room = MAX_OUTPUT.saturating_sub(self.held.len());
+                    self.held.extend_from_slice(&chunk[..count.min(room)]);
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => return,
+                _ => self.file = None,
+            }
+        }
     }
 }
 
-fn drain<R: io::Read + Send + 'static>(mut reader: R) -> Drain {
-    let buf = Arc::new(Mutex::new(Vec::new()));
-    let (done_tx, done) = mpsc::channel::<()>();
-    let shared = buf.clone();
-    std::thread::spawn(move || {
-        let _done = done_tx;
-        let mut chunk = vec![0u8; 64 * 1024];
-        loop {
-            match io::Read::read(&mut reader, &mut chunk) {
-                Ok(0) => break,
-                Ok(count) => {
-                    let mut buf = shared.lock().unwrap_or_else(|poison| poison.into_inner());
-                    let room = MAX_OUTPUT.saturating_sub(buf.len());
-                    buf.extend_from_slice(&chunk[..count.min(room)]);
-                }
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(_) => break,
-            }
+/// A handle on a process that reads as ready once it has ended (Linux's pidfd). It ends no one
+/// and reaps no one; none where the system has none to give.
+struct Ended(Option<std::os::fd::OwnedFd>);
+
+impl Ended {
+    fn of(pid: u32) -> Ended {
+        #[cfg(target_os = "linux")]
+        {
+            let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid as libc::pid_t, 0) };
+            Ended(i32::try_from(fd).ok().filter(|fd| *fd >= 0).map(|fd| unsafe { std::os::fd::FromRawFd::from_raw_fd(fd) }))
         }
-    });
-    Drain { buf, done }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = pid;
+            Ended(None)
+        }
+    }
+}
+
+/// Sleep until a pipe has something (which is read), the child has ended, or `most` has passed.
+fn wait(pipes: &mut [Pipe; 2], ended: &Ended, most: Duration) {
+    let of = |fd: Option<i32>| libc::pollfd { fd: fd.unwrap_or(-1), events: libc::POLLIN, revents: 0 };
+    let [out, err] = &*pipes;
+    let mut fds = [of(out.file.as_ref().map(AsRawFd::as_raw_fd)), of(err.file.as_ref().map(AsRawFd::as_raw_fd)), of(ended.0.as_ref().map(AsRawFd::as_raw_fd))];
+    // Up to the next millisecond, so that the last part of a wait is not spent asking.
+    let ms = i32::try_from(most.as_micros().div_ceil(1000)).unwrap_or(i32::MAX);
+    if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, ms) } > 0 {
+        pipes.iter_mut().zip(&fds).filter(|(_, fd)| fd.revents != 0).for_each(|(pipe, _)| pipe.read());
+    }
 }
 
 #[cfg(test)]
@@ -298,14 +455,52 @@ mod tests {
     }
 
     #[test]
-    fn a_descendant_outside_the_group_cannot_hold_the_call_past_its_deadline() {
+    fn a_descendant_outside_the_group_cannot_hold_the_call_past_its_childs_end() {
         // `setsid` leaves the process group, so the group kill misses it and it keeps stdout open.
         let mut cmd = Command::new("sh");
         cmd.args(["-c", "setsid sleep 4 & echo done"]);
         let started = Instant::now();
-        let out = output_with_timeout(&mut cmd, Duration::from_millis(300)).unwrap().unwrap();
-        assert!(started.elapsed() < Duration::from_secs(2), "the drains outlived the deadline: {:?}", started.elapsed());
+        let out = output_with_timeout(&mut cmd, Duration::from_secs(60)).unwrap().unwrap();
+        assert!(started.elapsed() < Duration::from_secs(2), "the drains outlived the child: {:?}", started.elapsed());
         assert!(String::from_utf8_lossy(&out.stdout).contains("done"));
+    }
+
+    #[test]
+    fn a_tree_ends_with_its_root_whatever_group_it_is_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let note = dir.path().join("pid");
+        let mut cmd = Command::new("sh");
+        // As Unreal's build tool: a child in a session of its own, with a child that ignores SIGTERM.
+        cmd.args(["-c", "setsid sh -c 'trap \"\" TERM; echo $$ > \"$0\"; while :; do sleep 0.1; done' \"$0\" & wait"]).arg(&note);
+        assert!(output_of_tree(&mut cmd, Duration::from_millis(700)).unwrap().is_none());
+        let pid: u32 = std::fs::read_to_string(&note).unwrap().trim().parse().unwrap();
+        let until = Instant::now() + Duration::from_secs(3);
+        while crate::peer::proc_stat(pid).is_some_and(|stat| stat.state != 'Z') {
+            assert!(Instant::now() < until, "{pid} outlived the call");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// A tool call the person stopped ends the tree it started at once, not at its deadline; and
+    /// the flag is this work's alone.
+    #[test]
+    fn a_stopped_call_ends_what_it_started() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let setter = stop.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            setter.store(true, Ordering::Relaxed);
+        });
+        let since = Instant::now();
+        let out = stoppable(stop, || {
+            assert!(stop_flag().is_some());
+            output_of_tree(Command::new("sh").args(["-c", "sleep 60 & wait"]), Duration::from_secs(60)).unwrap()
+        });
+        assert!(out.is_none(), "ended, as at a deadline");
+        assert!(since.elapsed() < Duration::from_secs(5), "it took {:?}", since.elapsed());
+        assert!(stop_flag().is_none(), "the flag goes with the work");
+        let fine = stoppable(Arc::new(AtomicBool::new(false)), || output_with_timeout(Command::new("true").arg("x"), Duration::from_secs(5)).unwrap());
+        assert!(fine.is_some_and(|out| out.status.success()));
     }
 
     #[test]
