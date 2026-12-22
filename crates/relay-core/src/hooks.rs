@@ -985,7 +985,7 @@ const SANDBOX_OUTSIDE: &[&str] = &["git commit *", "git push *", "git fetch *", 
 
 /// In the store's folder, what agents read: everything else there (the databases, the backups, the
 /// door's and the cloud's keys) is hidden from a sandboxed command.
-const STORE_READ: &[&str] = &["asks", "door", "design-assets", "design-renders", "attachments", "videos", "bin"];
+const STORE_READ: &[&str] = &["asks", "door", "design-assets", "design-renders", "attachments", "videos", "sounds", "bin"];
 
 /// Logins, keys and browser profiles under home that agents' commands never read: hidden in the
 /// sandbox, and asked about when a command names one (`risky`).
@@ -1845,7 +1845,7 @@ mod tests {
     #[test]
     fn a_sandbox_hides_relays_files_and_the_persons_logins() {
         let (home, store) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        for dir in ["asks", "design-assets", "design-renders", "attachments", "videos", "bin", "backups", "hold-blobs", "home/chats", "chat-tmp/calm-otter"] {
+        for dir in ["asks", "design-assets", "design-renders", "attachments", "videos", "sounds", "bin", "backups", "hold-blobs", "home/chats", "chat-tmp/calm-otter"] {
             std::fs::create_dir_all(store.path().join(dir)).unwrap();
         }
         for file in ["store.db", "store.db-wal", "chats.db", "cloud.json"] {
