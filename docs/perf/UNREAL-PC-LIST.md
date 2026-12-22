@@ -149,6 +149,15 @@ In `$B`, as in section 6. Films `a`, `b` and `c` are this call with another `nam
    `ue_editor quit`, `ue_editor launch` and the same `ue_anim` call: `posed_now: 1`, and `moved` names `DinnerTalk` and nothing else.
 6. **Clean up:** `ue_editor quit`; `git -C $B checkout HEAD -- .`. Then the last step of the second run.
 
+## 8. A script and its rough film (D189)
+
+No engine for the first two.
+
+1. **A rough film:** `relay story cut Story/dinner.story` in the game, with a script made from the lines of the dinner. It ends in seconds with a film you can play.
+   If its last line says `murmurs`, `sudo pacman -S espeak-ng` gives it voices.
+2. **Its takes:** with `takes: Art/Voice/takes` the lengths are those of the game. Compare the film's length with the acted scene's.
+3. **The table:** add `FStoryLine` from the skill to the game's code, make a Data Table of it, `ue_assets import` with the `.csv`. The answer has no `defaults`, and `ue_assets export` gives the same words back.
+
 ## The second run
 
 The first run (21 December 2026, Unreal 5.9.0) found seven faults. This tries what was changed for them, and what those changes could have

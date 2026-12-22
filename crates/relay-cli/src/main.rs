@@ -19,6 +19,8 @@ mod coding;
 mod quick;
 mod mcp;
 mod units;
+mod story;
+mod story_cut;
 mod unreal;
 mod unreal_api;
 mod unreal_build;
@@ -119,6 +121,11 @@ enum Command {
     },
     /// Which assets of the Unreal project are not what their source files make now. With files or folders: exit status 1 when importing them would read half a file or put an old version back
     UnrealSources { files: Vec<std::path::PathBuf> },
+    /// One script that everything reads: check and time a scene, make its rough film, write the game's files (`plugins/unreal-engine/skills/unreal-narrative/reference/story-script.md`)
+    Story {
+        #[command(subcommand)]
+        story: story::StoryCommand,
+    },
     /// The Blender plugin's MCP server (stdio): background Blender on the checkout's .blend files
     BlenderMcp,
     /// The Art plugin's MCP server (stdio): relay-art's recipe build, check, query and export tools
@@ -410,6 +417,7 @@ async fn run(cli: Cli) -> Result<u8> {
         }
         Command::UnrealView { command } => unreal_seed::run(&command),
         Command::UnrealSources { files } => unreal_sources::run(&files),
+        Command::Story { story } => story::run(story),
         Command::BlenderMcp => {
             mcp::use_instance(instance);
             blender::serve()

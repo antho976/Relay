@@ -1313,6 +1313,13 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   found by the mouth. `clips` is the same for all animations of the game at once: their poses are kept as numbers in `Saved/Relay/Clips`, keyed by
   the files they are made from, so a second look poses nothing. No picture test: a change in light is not a change in movement. All three are
   arguments of `ue_anim`, not tools (D180).
+- **D189 A scene is one text file, and it is seen before it is acted.** A changed line had to be changed in four places (voices, moods, the C++ table of
+  order and cuts, the stressed words), and a dinner was acted with spoons for days before the person said that nobody needs to eat. `relay story` reads
+  a `.story` file, which a person can read too, and makes the rest from it: seconds, a JSON with everything, a Data Table. `cut` draws grey
+  figures at the level's own places through cameras that keep to one side of the talk, each stretch once, as shapes in a subtitle file, so it takes ffmpeg and
+  seconds and no engine, graphics card or service. Voices are the takes, else `espeak-ng`, else a murmur with the rhythm of the words; none is
+  bought. Which words a take says is kept beside the script, so a line changed after its recording is told. A command and not a tool: it costs no chat
+  a schema, and a game's own build can run it.
 - **D196 A turn lasts as long as the editor, and a stuck build says so.** A script that starts an editor in the
   background and ends gave its turn back at once, and a second editor started beside the first. A flag for it
   would be one more thing agents forget and one more line every chat reads, so `relay turn` does it unasked: it
