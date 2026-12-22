@@ -503,7 +503,8 @@ impl Pty {
         for (k, v) in &spec.env {
             cmd.env(k, v);
         }
-        let mut child = pair.slave.spawn_command(cmd).with_context(|| format!("spawning {}", spec.cmd))?;
+        let spawned = crate::orphans::start(|name, value| { cmd.env(name, value); pair.slave.spawn_command(cmd) }, |child| child.process_id());
+        let mut child = spawned.with_context(|| format!("spawning {}", spec.cmd))?;
         drop(pair.slave);
         let pid = child.process_id().ok_or_else(|| anyhow!("spawned child has no pid"))?;
         let mut reader = pair.master.try_clone_reader().map_err(|e| anyhow!("clone reader: {e}"))?;
@@ -877,7 +878,7 @@ impl Drop for Pty {
 
 /// Is anything left running in process group `pgid`? Signal 0 to the group also finds members
 /// that are dead and not yet reaped. Orphans go to the engine, a subreaper that reaps them on its
-/// own schedule (`peer::spawn_orphan_reaper`, up to a minute), so those zombies are looked past.
+/// own schedule (`orphans::spawn_reaper`, a second or so), so those zombies are looked past.
 /// The group is called gone only when the scan saw every member: a member it cannot read (another
 /// user's, under `hidepid`, like `sudo`) or a signal answered by none it found counts as alive.
 fn group_alive(pgid: u32) -> bool {

@@ -575,8 +575,8 @@ enum Step {
     Stopped,
 }
 
-/// Run `command` through the login shell in `cwd`, in its own process group, until it exits,
-/// [`Runner`]'s stop arrives or `timeout` elapses; either of the last two ends the group, SIGTERM
+/// Run `command` through the login shell in `cwd`, in its own session and process group, until it
+/// exits, [`Runner`]'s stop arrives or `timeout` elapses; either of the last two ends the group, SIGTERM
 /// first ([`crate::proc::terminate_group`]).
 /// Only the last [`OUTPUT_KEEP`] bytes of its interleaved output are kept.
 fn step(runner: &Runner, cwd: &Path, command: &str, timeout: Duration) -> Step {
@@ -586,18 +586,13 @@ fn step(runner: &Runner, cwd: &Path, command: &str, timeout: Duration) -> Step {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
-    }
     let mut child = {
         // Spawned under the child lock: a stop either finds the pid or came first and is seen here.
         let mut slot = runner.child.lock().unwrap_or_else(|p| p.into_inner());
         if runner.stopped().is_some() {
             return Step::Stopped;
         }
-        match cmd.spawn() {
+        match crate::orphans::agent(&mut cmd) {
             Ok(child) => {
                 *slot = Some(child.id());
                 child

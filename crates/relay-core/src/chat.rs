@@ -1631,13 +1631,9 @@ pub(crate) fn spawn(engine: &Arc<Engine>, session: &Session, spec: crate::pty::S
     for (name, value) in shell_limits(|name| std::env::var_os(name).is_some() || spec.env.iter().any(|(set, _)| set == name)) {
         cmd.env(name, value);
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        // Its own group, so a close reaches its tools and its MCP servers too.
-        cmd.process_group(0);
-    }
-    let mut child = cmd.spawn().map_err(|e| failed(&format!("spawning {}: {e}", spec.cmd)))?;
+    // Its own session and group: a close reaches its tools and its MCP servers too, and what they
+    // leave behind is known as theirs.
+    let mut child = crate::orphans::agent(&mut cmd).map_err(|e| failed(&format!("spawning {}: {e}", spec.cmd)))?;
     let (Some(stdin), Some(stdout), Some(mut stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
         let _ = child.kill();
         return Err(failed("could not open the agent's pipes"));
@@ -2167,7 +2163,7 @@ fn ended(engine: &Arc<Engine>, agent: &Arc<Agent>, code: Option<i32>, stderr: &s
     }
 }
 
-/// Signal the agent's whole group: it leads its own (`process_group(0)`), so its tools and its
+/// Signal the agent's whole group: it leads its own (`orphans::agent`), so its tools and its
 /// MCP servers go with it. `force` cannot be ignored.
 #[cfg(unix)]
 fn signal(pid: u32, force: bool) {

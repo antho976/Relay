@@ -1051,10 +1051,12 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   Relay spawns is an agent session, so a `!relay …` typed into an agent's pane is refused too.
   The engine calls `prctl(PR_SET_CHILD_SUBREAPER)` before anything else in `serve::start`, so a
   descendant that double-forks or calls `setsid` lands under the engine instead of init. A
-  subreaper inherits zombies nobody waits for, so a worker reaps them every 30 s — only those
-  in a different session than the engine's (session trees and `setsid` daemons) and only on a
-  second look, because the engine's own children share its session and have owners that wait
-  for them. Checked flows that act as the user from below the engine and would break: none. The
+  subreaper inherits zombies nobody waits for, so a worker looks at the engine's children every
+  second and reaps those proven adopted (`orphans.rs`): in a session or a group that a child of the
+  engine cannot be in, carrying the mark an agent is started with, or a fork that never ran a
+  program. The engine's own children have owners that wait for them, so one without a proof stays
+  a zombie: a lost exit code is worse. Every agent is started in a session of its own for this, a
+  chat's as a terminal's. Checked flows that act as the user from below the engine and would break: none. The
   app's `git.commit` commits with `--no-verify` and runs the user's own hooks itself, so the
   installed pre-commit hook's `--actor user` branch runs only for a commit from a terminal
   outside Relay (allowed) or one that shed `RELAY_SESSION` inside a session (refused, as

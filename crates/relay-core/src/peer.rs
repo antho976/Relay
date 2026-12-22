@@ -16,10 +16,8 @@
 //! request, whatever the client in between lists.
 
 use crate::engine::Engine;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 /// What the process behind a connection is to this engine.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -197,11 +195,13 @@ pub(crate) fn classify_with(
 pub(crate) struct Stat {
     pub state: char,
     pub ppid: u32,
+    pub pgrp: u32,
     pub sid: u32,
+    pub flags: u32,
     pub start: u64,
 }
 
-/// `pid (comm) state ppid pgrp session … starttime …`. `comm` may hold spaces and parentheses,
+/// `pid (comm) state ppid pgrp session tty tpgid flags … starttime …`. `comm` may hold spaces and parentheses,
 /// so the fields are counted from the last `)`.
 pub(crate) fn parse_stat(stat: &str) -> Option<Stat> {
     let rest = &stat[stat.rfind(')')? + 1..];
@@ -209,7 +209,9 @@ pub(crate) fn parse_stat(stat: &str) -> Option<Stat> {
     Some(Stat {
         state: fields.first()?.chars().next()?,
         ppid: fields.get(1)?.parse().ok()?,
+        pgrp: fields.get(2)?.parse().ok()?,
         sid: fields.get(3)?.parse().ok()?,
+        flags: fields.get(6)?.parse().ok()?,
         start: fields.get(19)?.parse().ok()?,
     })
 }
@@ -239,75 +241,10 @@ fn still_running(pidfd: &OwnedFd) -> bool {
 
 /// Make this process the reaper of every orphan below it, so a session descendant that
 /// double-forks or calls `setsid` stays in the engine's tree, where the socket door can still
-/// see it is not the user. Called wherever an engine is served (`serve::start`).
+/// see it is not the user. Called wherever an engine is served (`serve::start`); [`crate::orphans`]
+/// takes in the ones that end.
 pub fn become_subreaper() -> bool {
     unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) == 0 }
-}
-
-/// How often the orphan reaper looks, and how long a zombie must have been one before it is
-/// taken: two passes apart.
-const REAP_EVERY: Duration = Duration::from_secs(30);
-
-/// Reap the orphans a subreaper inherits. Nothing else waits for them, so each one that exits
-/// would stay a zombie until the engine does.
-///
-/// Only a zombie in another session than the engine's is taken: every child the engine spawns
-/// itself (git, gh, adb, a build shell) inherits the engine's session and has an owner that waits
-/// for it — reaping one would hand that owner `ECHILD`, and a later `kill` a recycled pid. What
-/// is left is a session's tree (each PTY child calls `setsid`) and anything that called `setsid`
-/// itself; a live session's own PTY child is reaped by its waiter thread and is skipped here.
-/// A daemon a build forks without `setsid` stays a zombie when it exits; there are few.
-pub fn spawn_orphan_reaper(engine: &Arc<Engine>) {
-    let weak = Arc::downgrade(engine);
-    std::thread::Builder::new()
-        .name("orphan-reaper".into())
-        .spawn(move || {
-            crate::background_priority();
-            let me = std::process::id();
-            let session = unsafe { libc::getsid(0) } as u32;
-            let mut seen = HashSet::new();
-            loop {
-                let deadline = Instant::now() + REAP_EVERY;
-                while Instant::now() < deadline {
-                    std::thread::sleep(Duration::from_secs(1));
-                    match weak.upgrade() {
-                        Some(engine) if !engine.is_quitting() => {}
-                        _ => return,
-                    }
-                }
-                let Some(engine) = weak.upgrade() else { return };
-                let ptys = engine.session_pids();
-                drop(engine);
-                seen = reap_pass(me, session, &ptys, seen);
-            }
-        })
-        .ok();
-}
-
-/// One pass: zombies seen on the previous pass are reaped, new ones are remembered.
-fn reap_pass(
-    me: u32,
-    session: u32,
-    ptys: &HashMap<u32, String>,
-    seen: HashSet<(u32, u64)>,
-) -> HashSet<(u32, u64)> {
-    let mut next = HashSet::new();
-    let Ok(entries) = std::fs::read_dir("/proc") else { return next };
-    for entry in entries.flatten() {
-        let Some(pid) = entry.file_name().to_str().and_then(|name| name.parse::<u32>().ok()) else { continue };
-        let Some(stat) = proc_stat(pid) else { continue };
-        if stat.ppid != me || stat.state != 'Z' || stat.sid == session || ptys.contains_key(&pid) {
-            continue;
-        }
-        // Keyed by start time too, so a pid recycled between passes starts over.
-        let key = (pid, stat.start);
-        if seen.contains(&key) {
-            unsafe { libc::waitpid(pid as i32, std::ptr::null_mut(), libc::WNOHANG) };
-        } else {
-            next.insert(key);
-        }
-    }
-    next
 }
 
 #[cfg(test)]
@@ -368,48 +305,12 @@ mod tests {
 
     #[test]
     fn stat_fields_are_counted_from_the_last_parenthesis() {
-        let line = "4242 (we(ird) n)ame) Z 17 4242 4242 0 -1 4194560 0 0 0 0 0 0 0 0 20 0 1 0 987654 0 0";
-        assert_eq!(parse_stat(line), Some(Stat { state: 'Z', ppid: 17, sid: 4242, start: 987654 }));
+        let line = "4242 (we(ird) n)ame) Z 17 4241 4242 0 -1 4194560 0 0 0 0 0 0 0 0 20 0 1 0 987654 0 0";
+        assert_eq!(parse_stat(line), Some(Stat { state: 'Z', ppid: 17, pgrp: 4241, sid: 4242, flags: 4194560, start: 987654 }));
         let own = parse_stat(&std::fs::read_to_string("/proc/self/stat").unwrap()).unwrap();
         assert_eq!(own.ppid, unsafe { libc::getppid() } as u32);
         assert_eq!(own.sid, unsafe { libc::getsid(0) } as u32);
         assert_eq!(parse_stat("12 (truncated"), None);
-    }
-
-    #[test]
-    fn the_reaper_takes_only_zombies_in_another_session_and_only_on_a_second_look() {
-        use std::os::unix::process::CommandExt;
-        fn zombie(own_session: bool) -> u32 {
-            let mut command = std::process::Command::new("true");
-            if own_session {
-                unsafe { command.pre_exec(|| { libc::setsid(); Ok(()) }) };
-            }
-            // Dropped without a wait, as an orphan's parent never waits for it here.
-            let pid = command.spawn().unwrap().id();
-            for _ in 0..500 {
-                if proc_stat(pid).is_some_and(|stat| stat.state == 'Z') {
-                    return pid;
-                }
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            panic!("{pid} never became a zombie");
-        }
-        let me = std::process::id();
-        let session = unsafe { libc::getsid(0) } as u32;
-        let orphan = zombie(true);
-        let ours = zombie(false);
-        let first = reap_pass(me, session, &HashMap::new(), HashSet::new());
-        assert!(first.iter().any(|(pid, _)| *pid == orphan), "remembered, not yet reaped");
-        assert!(!first.iter().any(|(pid, _)| *pid == ours), "a child in the engine's session has an owner");
-        assert!(proc_stat(orphan).is_some());
-        // A live session's PTY child is its waiter thread's to reap.
-        let sessions = HashMap::from([(orphan, "calm-otter".to_string())]);
-        assert!(reap_pass(me, session, &sessions, first.clone()).is_empty());
-        assert!(proc_stat(orphan).is_some());
-        reap_pass(me, session, &HashMap::new(), first);
-        assert!(proc_stat(orphan).is_none(), "reaped on the second look");
-        assert!(proc_stat(ours).is_some_and(|stat| stat.state == 'Z'));
-        unsafe { libc::waitpid(ours as i32, std::ptr::null_mut(), 0) };
     }
 
     #[test]

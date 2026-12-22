@@ -1410,7 +1410,7 @@ pub fn delete(engine: &Engine, id: Id) -> Result<Vec<PathBuf>, BusError> {
 
 #[cfg(unix)]
 fn kill(pid: u32) {
-    // The agent leads its own process group (`process_group(0)`), so its MCP server goes too.
+    // The agent leads its own process group (`orphans::agent`), so its MCP server goes too.
     if let Ok(pid) = libc::pid_t::try_from(pid) {
         unsafe {
             libc::killpg(pid, libc::SIGTERM);
@@ -1852,12 +1852,7 @@ fn spawn(engine: &Arc<Engine>, id: Id, token: u64, first_line: &str, local: Opti
         cmd.env_remove("ANTHROPIC_API_KEY");
         cmd.envs(crate::aide::models::server_env(server));
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
-    }
-    let mut child = cmd.spawn().map_err(|e| format!("Could not start Claude: {e}"))?;
+    let mut child = crate::orphans::agent(&mut cmd).map_err(|e| format!("Could not start Claude: {e}"))?;
     let (Some(stdin), Some(stdout), Some(mut stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
         let _ = child.kill();
         return Err("Could not talk to Claude".into());
