@@ -4,7 +4,7 @@
   "title": "RELAY v4 command bus",
   "description": "Generated from crates/relay-bus by `relay schema`. Do not edit; see docs/engine/BUS.md.",
   "version": 1,
-  "op_count": 495,
+  "op_count": 500,
   "envelope": {
     "request": {
       "$ref": "#/$defs/Request"
@@ -6571,6 +6571,28 @@
         "$ref": "#/$defs/ChatPlanOut"
       }
     },
+    "chat.split": {
+      "summary": "Split this chat's job into parts that share no file, each done by a chat of its own once the person agrees. Relay starts them, in order, joins their work and tells this chat once, when all are done. Called again before the answer, it takes the place of the first",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "session",
+      "actors": "agent_only",
+      "doors": "all",
+      "emits": [
+        "ask.changed",
+        "notify.new",
+        "notify.changed"
+      ],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/ChatSplitIn"
+      },
+      "result": {
+        "$ref": "#/$defs/ChatSplitOut"
+      }
+    },
     "chat.plan.get": {
       "summary": "A chat's plan as its agent last wrote it",
       "kind": "query",
@@ -9561,6 +9583,80 @@
       },
       "result": {
         "$ref": "#/$defs/PhoneAppApkOut"
+      }
+    },
+    "past.search": {
+      "summary": "Find how something was done in past chats: what was asked, what came of it, the files and commits",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/PastSearchIn"
+      },
+      "result": {
+        "$ref": "#/$defs/PastSearchOut"
+      }
+    },
+    "past.get": {
+      "summary": "One past turn whole: the question, the report, files, commits, failures",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/PastGetIn"
+      },
+      "result": {
+        "$ref": "#/$defs/PastTurn"
+      }
+    },
+    "past.answers": {
+      "summary": "What the person chose, liked or turned down when agents of this project asked, newest first: what new chats are told of when it fits",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "project",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/PastAnswersIn"
+      },
+      "result": {
+        "$ref": "#/$defs/PastAnswersOut"
+      }
+    },
+    "past.answer.drop": {
+      "summary": "Drop an answer: no chat is told of it again",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [
+        "past.changed"
+      ],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/PastAnswerDropIn"
+      },
+      "result": {
+        "$ref": "#/$defs/Empty"
       }
     }
   },
@@ -28048,6 +28144,13 @@
           "$ref": "#/$defs/StepState",
           "description": "`todo` when left out.",
           "default": "todo"
+        },
+        "chat": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The chat that does this step, once `chat.split` gave it one: Relay's to write, and the\nstep's state with it."
         }
       },
       "required": [
@@ -28100,6 +28203,84 @@
       "required": [
         "file",
         "by"
+      ]
+    },
+    "ChatSplitIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "parts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChatSplitPart"
+          },
+          "description": "Two to eight, each after the ones it needs."
+        }
+      },
+      "required": [
+        "parts"
+      ]
+    },
+    "ChatSplitPart": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "What the part does, in a line: its chat's name."
+        },
+        "brief": {
+          "type": "string",
+          "description": "What its chat has to know, which has not read this one: the goal, what is decided, how to\ncheck it."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Every file or folder it changes, from the folder's root, new ones too."
+        },
+        "after": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "description": "The parts it starts after, from 1: its checkout begins with their work."
+        }
+      },
+      "required": [
+        "text",
+        "brief",
+        "files"
+      ],
+      "description": "One part of a job split over chats."
+    },
+    "ChatSplitOut": {
+      "type": "object",
+      "properties": {
+        "ask_id": {
+          "type": "integer",
+          "format": "int64",
+          "description": "The question the person answers before any chat starts."
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What to look at before the chats start: files of the parts that someone else holds, and\nthose that are not there, so new or a slip."
+        },
+        "next": {
+          "type": "string",
+          "description": "What happens next."
+        }
+      },
+      "required": [
+        "ask_id",
+        "notes",
+        "next"
       ]
     },
     "ChatPlanGetOut": {
@@ -44943,6 +45124,292 @@
         "size",
         "bytes_b64",
         "eof"
+      ]
+    },
+    "PastSearchIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "What to find, in words: the fault, the feature, a file, an error's text."
+        },
+        "project_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "Only this project's. An agent is always given its own project's."
+        },
+        "limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "At most this many, best first: 5 when left out, at most 20."
+        }
+      },
+      "required": [
+        "query"
+      ]
+    },
+    "PastSearchOut": {
+      "type": "object",
+      "properties": {
+        "answers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PastAnswer"
+          },
+          "description": "What the person chose, liked or turned down before that bears on it."
+        },
+        "hits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PastHit"
+          }
+        },
+        "kept": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Turns there were to search."
+        }
+      },
+      "required": [
+        "answers",
+        "hits",
+        "kept"
+      ]
+    },
+    "PastAnswer": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "at": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string",
+          "description": "The session that asked."
+        },
+        "asked": {
+          "type": "string",
+          "description": "What the person was asked, or what they were shown."
+        },
+        "said": {
+          "type": "string",
+          "description": "What they chose or said, and what they passed over."
+        }
+      },
+      "required": [
+        "id",
+        "project_id",
+        "at",
+        "session",
+        "asked",
+        "said"
+      ]
+    },
+    "PastHit": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64",
+          "description": "What `past.get` takes."
+        },
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "at": {
+          "type": "string",
+          "description": "When the turn ended."
+        },
+        "session": {
+          "type": "string",
+          "description": "The chat, by its session's name and by its title; it may be closed since."
+        },
+        "title": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "asked": {
+          "type": "string",
+          "description": "The start of what it was asked."
+        },
+        "said": {
+          "type": "string",
+          "description": "What the agent reported, around the words found."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Files it changed, from the folder's root."
+        },
+        "commits": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Its commits, each `sha subject`."
+        }
+      },
+      "required": [
+        "id",
+        "project_id",
+        "at",
+        "session",
+        "title",
+        "branch",
+        "asked",
+        "said",
+        "files",
+        "commits"
+      ]
+    },
+    "PastGetIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "PastTurn": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "at": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "asked": {
+          "type": "string"
+        },
+        "said": {
+          "type": "string",
+          "description": "The agent's report as the turn ended."
+        },
+        "along": {
+          "type": "string",
+          "description": "What it said while it worked."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "commits": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "failed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Calls that failed, each with the line that says why."
+        },
+        "ran": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Commands that worked."
+        }
+      },
+      "required": [
+        "id",
+        "project_id",
+        "at",
+        "session",
+        "title",
+        "branch",
+        "asked",
+        "said",
+        "along",
+        "files",
+        "commits",
+        "failed",
+        "ran"
+      ]
+    },
+    "PastAnswersIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "project_id"
+      ]
+    },
+    "PastAnswersOut": {
+      "type": "object",
+      "properties": {
+        "answers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PastAnswer"
+          }
+        }
+      },
+      "required": [
+        "answers"
+      ]
+    },
+    "PastAnswerDropIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id"
       ]
     }
   }

@@ -169,6 +169,11 @@ impl Fixture {
     fn wait_state(&self, state: &str) {
         wait_until(&format!("the chat to be {state}"), || self.state() == state);
     }
+    /// A window that opens now shows what one that listened from the start does. The chat reads idle a
+    /// moment before the last of a turn's events is stored and reaches a listener.
+    fn agrees(&mut self) {
+        wait_until("what was listened to and what is read to agree", || read(&self.get()) == self.shown());
+    }
     /// The chat as a window that listened from the start shows it.
     fn shown(&mut self) -> Screen {
         self.listen();
@@ -215,6 +220,7 @@ fn a_job_runs_as_a_chat_and_reads_back_as_it_was_shown() {
     assert_eq!(code(call(&f.engine, "chat.answer", json!({"session": f.name, "ask": ask, "allow": true}))), "chat.ask_unknown", "answered once");
 
     f.wait_state("idle");
+    f.agrees();
     let shown = f.shown();
     let page = f.get();
     assert_eq!(read(&page), shown, "a window that opens now shows what one that listened did");
@@ -265,7 +271,7 @@ fn a_job_runs_as_a_chat_and_reads_back_as_it_was_shown() {
     assert_eq!(args.len(), 2);
     assert!(args[1].as_array().unwrap().windows(2).any(|pair| pair[0] == "--resume" && pair[1] == "00000000-0000-4000-8000-000000000001"), "{}", args[1]);
     assert_ne!(f.session()["pid"], pid);
-    assert_eq!(read(&f.get()), f.shown());
+    f.agrees();
     // Closed, the agent is gone before its checkout is.
     let (pid, worktree) = (f.session()["pid"].as_i64().unwrap(), f.session()["worktree"].as_str().unwrap().to_string());
     ok(&f.engine, "session.close", json!({"session": f.name, "discard_changes": true}));
@@ -303,6 +309,8 @@ fn undone_work_is_told_with_the_next_words() {
     assert!(f.get()["events"].to_string().contains("1 file is as before \u{201c}Greet\u{201d}."), "{}", f.get()["events"]);
     f.write("And now?");
     f.write("Go on");
+    // The first answer reads as the end of both: the chat is idle a moment before the second is read.
+    wait_until("both to be heard", || f.kept("heard.log").len() == 3);
     f.wait_state("idle");
     let heard: Vec<String> = f.kept("heard.log").iter().filter_map(|line| line["message"]["content"].as_str().map(str::to_string)).collect();
     assert!(heard[1].starts_with("And now?") && heard[1].contains("[Relay: the person undid your changes to README.md. Read them again"), "{heard:?}");
@@ -333,7 +341,7 @@ fn a_turn_is_stopped_and_an_agent_that_will_not_stop_is_ended() {
     wait_until_within("the agent ended", Duration::from_secs(20), || f.session()["state"] == "exited");
     f.wait_for("the end said", |event| matches!(event, Event::Ended { why, .. } if why == "exited"));
     assert_eq!(f.state(), "asleep");
-    assert_eq!(read(&f.get()), f.shown());
+    f.agrees();
     f.write("still there?");
     f.wait_for("an answer from a new agent", |event| matches!(event, Event::Text { text, .. } if text == "Two words."));
 }
@@ -429,7 +437,7 @@ fn an_exception_an_agent_asks_relay_for_shows_in_its_chat() {
     f.wait_for("the answer", |event| matches!(event, Event::Answered { id, allow: false, reason } if *id == ask && reason.as_deref() == Some("not on main")));
     let page = f.get();
     assert_eq!(page["chat"]["asks"], 0);
-    assert_eq!(read(&page), f.shown());
+    f.agrees();
 }
 
 /// An ask nobody answers does not hold its agent: it is told so and its turn goes on, the card
@@ -1184,6 +1192,71 @@ fn a_chat_is_named_by_the_person_and_closed_with_its_session() {
     assert_eq!(title_of(&fresh), None);
 }
 
+/// What a chat came to is found by the next one, once it is closed and forgotten: by its project's
+/// agents and the person, and by nobody else.
+#[test]
+fn what_a_closed_chat_did_is_found_by_the_next_one() {
+    let f = fixture();
+    f.write("Say hello to the minimap and tell me in a line how the compass came out");
+    f.wait_state("idle");
+    ok(&f.engine, "chat.rename", json!({"session": f.name, "title": "The minimap"}));
+    let past = |actor: Actor, query: &str| call_as(&f.engine, actor, "past.search", json!({"query": query}));
+    wait_until("the turn to be kept", || past(Actor::User, "minimap").result.is_some_and(|found| found["kept"] == 1));
+    let next = ok(&f.engine, "session.create", json!({"project_id": 1, "provider": "claude"}))["name"].as_str().unwrap().to_string();
+    ok(&f.engine, "session.close", json!({"session": f.name, "discard_changes": true}));
+    wait_until("the chat to be forgotten", || relay_core::chat::with_db(&f.engine, |db| db.kept(f.id)).unwrap().is_none());
+
+    let found = past(Actor::agent(&next), "how did the compasses come out?").into_result().unwrap();
+    assert_eq!((found["hits"][0]["said"].as_str(), found["hits"][0]["session"].as_str()), (Some("Two words."), Some(f.name.as_str())), "{found}");
+    let id = &found["hits"][0]["id"];
+    let whole = call_as(&f.engine, Actor::agent(&next), "past.get", json!({"id": id})).into_result().unwrap();
+    assert!(whole["asked"].as_str().unwrap().starts_with("Say hello to the minimap"), "{whole}");
+    assert!(relay_core::past::words("past.get", &whole).unwrap().contains("\n\nCame to: Two words."));
+    // Another project's agent is told of none of it, and names no project but its own.
+    let elsewhere = f.root.join("ws/other");
+    committed_repo(&elsewhere, &[("README.md", "hi\n")]);
+    let other = ok(&f.engine, "project.add", json!({"workspace_id": 1, "path": elsewhere}))["id"].as_i64().unwrap();
+    let stranger = ok(&f.engine, "session.create", json!({"project_id": other, "provider": "claude"}))["name"].as_str().unwrap().to_string();
+    assert_eq!(past(Actor::agent(&stranger), "compass").into_result().unwrap(), json!({"answers": [], "hits": [], "kept": 0}));
+    assert_eq!(code(call_as(&f.engine, Actor::agent(&stranger), "past.get", json!({"id": id}))), "past.not_found");
+    assert_eq!(code(call_as(&f.engine, Actor::agent(&stranger), "past.search", json!({"query": "compass", "project_id": 1}))), "actor.scope");
+}
+
+/// What the person chose in one chat is handed to the next one it bears on, after their own words and
+/// not shown as theirs, whether that chat's agent runs or its checkout is still being made; and the person sees
+/// what is kept and drops it.
+#[test]
+fn what_the_person_chose_reaches_the_next_chat_it_bears_on() {
+    let f = fixture();
+    let ask = call_as(&f.engine, Actor::agent(&f.name), "ask.question", json!({"question": "Which compass for the minimap?", "options": ["Round", "A strip"]})).into_result().unwrap();
+    ok(&f.engine, "ask.answer", json!({"ask_id": ask["id"], "choice": 2, "note": "round hides the enemies"}));
+    let kept = || ok(&f.engine, "past.answers", json!({"project_id": 1}))["answers"].clone();
+    wait_until("the answer to be kept", || kept().as_array().is_some_and(|all| all.len() == 1));
+    assert_eq!(kept()[0]["said"], "Chose \"A strip\" over \"Round\". \"round hides the enemies\"");
+
+    let words = "Make the compass of the minimap smaller";
+    let next = |later: bool| {
+        let name = ok(&f.engine, "session.create", json!({"project_id": 1, "provider": "claude", "later": later}))["name"].as_str().unwrap().to_string();
+        let before = f.kept("heard.log").len();
+        ok(&f.engine, "chat.write", json!({"session": name, "text": words}));
+        wait_until("its agent to hear it", || f.kept("heard.log").len() > before);
+        let heard = f.kept("heard.log")[before]["message"]["content"].as_str().unwrap().to_string();
+        let shown = ok(&f.engine, "chat.get", json!({"session": name}))["events"][0]["event"]["text"].clone();
+        assert_eq!(shown, words, "the chat shows what the person wrote");
+        heard
+    };
+    for later in [false, true] {
+        let heard = next(later);
+        assert!(heard.starts_with(&format!("{words}\n\n[Relay: from this project's past")) && heard.ends_with("asked \"Which compass for the minimap?\": Chose \"A strip\" over \"Round\". \"round hides the enemies\"]"), "{heard}");
+    }
+    // An agent reads them and drops none; the person drops one, and no chat hears of it again.
+    let id = kept()[0]["id"].clone();
+    assert!(common::err(&call_as(&f.engine, Actor::agent(&f.name), "past.answer.drop", json!({"id": id}))).code.starts_with("actor."));
+    ok(&f.engine, "past.answer.drop", json!({"id": id}));
+    assert_eq!(kept(), json!([]));
+    assert_eq!(next(false), words);
+}
+
 /// A chat whose checkout is made after its `session.create` answers: what is written meanwhile is
 /// shown at once and handed to the one agent that starts once the checkout is there.
 #[test]
@@ -1317,4 +1390,155 @@ fn a_note_moves_to_another_project_and_back() {
     assert_eq!(ok(&f.engine, "notes.move", json!({"note_id": id, "project_id": to}))["updated_at"], moved["updated_at"]);
     ok(&f.engine, "notes.move", json!({"note_id": id, "project_id": 1}));
     assert_eq!((titles(1).contains(&id), titles(to)), (true, vec![]));
+}
+
+/// A job split over chats: the parts start on the person's yes, one that comes after others from
+/// their work, and the chat that split it is told once, with everything joined.
+#[test]
+fn a_job_is_split_over_chats_and_comes_back_joined() {
+    let f = fixture();
+    let me = || Actor::agent(&f.name);
+    f.write("hello");
+    f.wait_state("idle");
+    let own = PathBuf::from(f.session()["worktree"].as_str().unwrap());
+    let part = |text: &str, file: &str, after: Value| json!({"text": text, "brief": format!("stall: {text}, in {file}."), "files": [file], "after": after});
+    let split = |parts: Value| call_as(&f.engine, me(), "chat.split", json!({"parts": parts}));
+    let open = || ok(&f.engine, "ask.list", json!({"project_id": 1}))["asks"].as_array().unwrap().clone();
+
+    // Refused before anyone is asked: a shared file, work a part's checkout would not have.
+    assert_eq!(code(split(json!([part("One", "a.txt", json!([])), part("Two", "a.txt", json!([]))]))), "chat.split_shares");
+    std::fs::write(own.join("README.md"), "changed\n").unwrap();
+    assert_eq!(code(split(json!([part("One", "a.txt", json!([])), part("Two", "b.txt", json!([]))]))), "chat.split_uncommitted");
+    common::git(&own, &["commit", "--no-verify", "-qam", "What the parts need"]);
+    assert!(open().is_empty());
+
+    // Split again before the answer, the second question takes the place of the first. Not now: the
+    // chat is told, and nothing starts.
+    let first = common::ok_as(&f.engine, me(), "chat.split", json!({"parts": [part("One", "a.txt", json!([])), part("Two", "b.txt", json!([]))]}));
+    let second = common::ok_as(&f.engine, me(), "chat.split", json!({"parts": [part("One", "a.txt", json!([])), part("Two", "b.txt", json!([]))]}));
+    assert_eq!(open().iter().map(|ask| ask["id"].clone()).collect::<Vec<_>>(), [second["ask_id"].clone()], "{first}");
+    ok(&f.engine, "ask.answer", json!({"ask_id": second["ask_id"], "choice": 2}));
+    wait_until("the chat to hear the no", || f.kept("heard.log").iter().any(|heard| heard["message"]["content"].as_str().is_some_and(|text| text.contains("Not now"))));
+    f.wait_state("idle");
+    assert_eq!(ok(&f.engine, "chat.list", json!({}))["chats"].as_array().unwrap().len(), 1);
+
+    let parts = json!([part("Write a", "a.txt", json!([])), part("Write b", "b.txt", json!([])), part("Use both", "c.txt", json!([1, 2]))]);
+    let asked = common::ok_as(&f.engine, me(), "chat.split", json!({"parts": parts}));
+    assert_eq!(asked["notes"], json!(["not there yet, so taken as new: a.txt, b.txt, c.txt"]));
+    let ask = &open()[0];
+    assert_eq!(ask["options"], json!(["Start the 3 chats", "Not now"]));
+    assert!(ask["detail"].as_str().unwrap().starts_with("1. Write a: a.txt\n2. Write b: b.txt\n3. Use both, after 1 and 2: c.txt\n"), "{ask}");
+    let before = f.kept("heard.log").len();
+    ok(&f.engine, "ask.answer", json!({"ask_id": asked["ask_id"], "choice": 1, "note": "keep it short"}));
+
+    let steps = || ok(&f.engine, "chat.plan.get", json!({"session": f.name}))["steps"].as_array().unwrap().clone();
+    let chat_of = |n: usize| steps().get(n).and_then(|step| step["chat"].as_str().map(str::to_string));
+    let started = |n: usize| {
+        wait_until("the part's chat to work", || chat_of(n).is_some_and(|name| ok(&f.engine, "session.get", json!({"session": name}))["state"] == "running"));
+        chat_of(n).unwrap()
+    };
+    let (a, b) = (started(0), started(1));
+    wait_until("both parts to hear their brief", || f.kept("heard.log").len() >= before + 2);
+    let heard = f.kept("heard.log");
+    let brief = heard.iter().filter_map(|heard| heard["message"]["content"].as_str()).find(|text| text.starts_with("Write a\n\nstall")).unwrap();
+    assert!(brief.contains("This is part 1 of 3 of the work ") && brief.contains("2 \"Write b\" (b.txt)") && brief.contains("keep it short"), "{brief}");
+    assert!(!heard[before..].iter().any(|heard| heard["message"]["content"].as_str().is_some_and(|text| text.contains("The person answered"))), "a yes costs the asking chat no turn");
+    assert_eq!(steps().iter().map(|step| step["state"].as_str().unwrap()).collect::<Vec<_>>(), ["doing", "doing", "todo"]);
+    assert_eq!(chat_of(2), None, "it waits for the two");
+    // They hold their files, begin at the asking chat's commit, and are no jobs of their own to split.
+    let held = common::ok_as(&f.engine, me(), "chat.plan", json!({"steps": [{"text": "Touch a", "files": ["a.txt"]}]}));
+    assert_eq!(held["held"], json!([{"file": "a.txt", "by": a}]));
+    assert_eq!(held["steps"].as_array().unwrap().len(), 4, "a plan written again keeps the parts: {held}");
+    common::ok_as(&f.engine, me(), "chat.plan", json!({"steps": []}));
+    assert_eq!(code(call_as(&f.engine, Actor::agent(&a), "chat.split", json!({"parts": parts}))), "chat.split_part");
+    assert_eq!(code(split(parts.clone())), "chat.split_going");
+
+    // A part does its work, marks its plan done and ends its turn.
+    let folder = |name: &str| PathBuf::from(ok(&f.engine, "session.get", json!({"session": name}))["worktree"].as_str().unwrap());
+    let finish = |name: &str, file: &str| {
+        let at = folder(name);
+        assert_eq!(std::fs::read_to_string(at.join("README.md")).unwrap(), "changed\n");
+        std::fs::write(at.join(file), "made\n").unwrap();
+        common::git(&at, &["add", "-A"]);
+        common::git(&at, &["commit", "--no-verify", "-qm", file]);
+        common::ok_as(&f.engine, Actor::agent(name), "chat.plan", json!({"steps": [{"text": "All of it", "state": "done"}]}));
+        ok(&f.engine, "chat.stop", json!({"session": name}));
+        wait_until("the turn to end", || ok(&f.engine, "chat.tally", json!({"session": name}))["chat"]["state"] == "idle");
+        ok(&f.engine, "chat.write", json!({"session": name, "text": "go on"}));
+    };
+    finish(&a, "a.txt");
+    wait_until("the first part done", || steps()[0]["state"] == "done");
+    assert_eq!(chat_of(2), None);
+    finish(&b, "b.txt");
+    let c = started(2);
+    assert!(folder(&c).join("a.txt").exists() && folder(&c).join("b.txt").exists(), "it starts from the work of both");
+    let quiet = f.kept("heard.log");
+    assert!(!quiet.iter().any(|heard| heard["message"]["content"].as_str().is_some_and(|text| text.contains("parts are done"))));
+    // Stopped before it read its brief, the stand-in would wait on for a stop that came already.
+    wait_until("the last part to hear its brief", || f.kept("heard.log").iter().any(|heard| heard["message"]["content"].as_str().is_some_and(|text| text.starts_with("Use both"))));
+    finish(&c, "c.txt");
+
+    // The asking chat hears once, and one command brings it all in.
+    let over = || f.kept("heard.log").iter().filter_map(|heard| heard["message"]["content"].as_str().map(str::to_string)).filter(|text| text.contains("All 3 parts are done")).collect::<Vec<_>>();
+    wait_until("the asking chat to hear", || !over().is_empty());
+    let told = over().remove(0);
+    let commit = told.split("`git merge ").nth(1).and_then(|rest| rest.split('`').next()).expect("a commit to merge").to_string();
+    common::git(&own, &["merge", "-q", &commit]);
+    assert!(["a.txt", "b.txt", "c.txt"].iter().all(|file| own.join(file).exists()));
+    assert!(told.contains(&format!("3. Use both ({c}): Two words.")), "{told}");
+    assert!(steps().iter().all(|step| step["state"] == "done"));
+    assert_eq!(relay_core::split::under_way(&f.engine, f.id), None);
+}
+
+/// A part that ends unfinished is told what is missing, then the chat that split the job is; what
+/// that chat finishes itself counts, and so the job ends.
+#[test]
+fn a_part_that_cannot_go_on_comes_back_to_the_chat_that_split_the_job() {
+    let f = fixture();
+    let me = || Actor::agent(&f.name);
+    f.write("hello");
+    f.wait_state("idle");
+    let part = |text: &str, file: &str| json!({"text": text, "brief": "In two words.", "files": [file]});
+    let asked = common::ok_as(&f.engine, me(), "chat.split", json!({"parts": [part("Write a", "a.txt"), part("Write b", "b.txt")]}));
+    ok(&f.engine, "ask.answer", json!({"ask_id": asked["ask_id"], "choice": 1}));
+    let heard = |what: &str| f.kept("heard.log").iter().filter_map(|heard| heard["message"]["content"].as_str().map(str::to_string)).filter(|text| text.contains(what)).collect::<Vec<_>>();
+    // Each agent says two words and ends: told once what is missing, it does the same.
+    wait_until("both to be told what is missing", || heard("Your part reads as unfinished: 1 of the steps in your `plan` is not marked done").len() == 2);
+    wait_until("the asking chat to hear of both", || heard("(\"Write a\") stopped unfinished").len() == 1 && heard("(\"Write b\") stopped unfinished").len() == 1);
+    assert!(heard("Write a\") stopped")[0].contains("It said: \"Two words.\""), "{:?}", heard("stopped"));
+    // It does one itself. The other's chat is closed: that is its too.
+    common::ok_as(&f.engine, me(), "chat.plan", json!({"steps": [{"text": "Write a", "state": "done"}, {"text": "Write b"}]}));
+    wait_until("the first counted done", || relay_core::split::under_way(&f.engine, f.id) == Some(1));
+    let chats = ok(&f.engine, "chat.list", json!({}));
+    let b = chats["chats"].as_array().unwrap().iter().find(|chat| chat["title"] == "Write b").unwrap()["session"].clone();
+    ok(&f.engine, "session.close", json!({"session": b, "discard_changes": true}));
+    wait_until("the asking chat to hear of the close", || heard("its chat was closed before it was done").len() == 1);
+    common::ok_as(&f.engine, me(), "chat.plan", json!({"steps": [{"text": "Write a", "state": "done"}, {"text": "Write b", "state": "done"}]}));
+    wait_until("the job to be over", || heard("All 2 parts are done and joined").len() == 1);
+    assert_eq!(relay_core::split::under_way(&f.engine, f.id), None);
+}
+
+/// A chat that works in the project's own checkout has its parts work there too: nothing is joined.
+#[test]
+fn parts_of_a_chat_in_the_main_checkout_work_in_it() {
+    let f = fixture();
+    let own = ok(&f.engine, "session.create", json!({"project_id": 1, "provider": "claude", "worktree": "primary"}));
+    let (own, folder) = (own["name"].as_str().unwrap().to_string(), own["worktree"].clone());
+    ok(&f.engine, "chat.write", json!({"session": own, "text": "hello"}));
+    let part = |text: &str, file: &str| json!({"text": text, "brief": "stall", "files": [file]});
+    // What is not committed there is there for the parts as well.
+    std::fs::write(Path::new(folder.as_str().unwrap()).join("README.md"), "changed\n").unwrap();
+    let asked = common::ok_as(&f.engine, Actor::agent(&own), "chat.split", json!({"parts": [part("Write a", "a.txt"), part("Write b", "b.txt")]}));
+    ok(&f.engine, "ask.answer", json!({"ask_id": asked["ask_id"], "choice": 1}));
+    let chats = || ok(&f.engine, "chat.list", json!({}))["chats"].as_array().unwrap().iter().filter(|chat| chat["title"].as_str().is_some_and(|title| title.starts_with("Write"))).cloned().collect::<Vec<_>>();
+    wait_until("both parts to hear their brief", || f.kept("heard.log").iter().filter(|heard| heard["message"]["content"].as_str().is_some_and(|text| text.starts_with("Write "))).count() == 2);
+    assert!(chats().iter().all(|chat| chat["worktree"] == folder), "{:?}", chats());
+    for chat in chats() {
+        let name = chat["session"].as_str().unwrap();
+        common::ok_as(&f.engine, Actor::agent(name), "chat.plan", json!({"steps": [{"text": "It", "state": "done"}]}));
+        ok(&f.engine, "chat.stop", json!({"session": name}));
+        wait_until("the turn to end", || ok(&f.engine, "chat.tally", json!({"session": name}))["chat"]["state"] == "idle");
+        ok(&f.engine, "chat.write", json!({"session": name, "text": "go on"}));
+    }
+    wait_until("the asking chat to hear", || f.kept("heard.log").iter().any(|heard| heard["message"]["content"].as_str().is_some_and(|text| text.contains("All 2 parts are done, in this folder."))));
 }

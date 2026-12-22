@@ -92,6 +92,8 @@ pub async fn start(instance: Instance, store_path: Option<PathBuf>) -> Result<Se
     crate::branch_cleanup::spawn_sweeper(&engine);
     // What GitHub says of each open chat's branch, beside its name in the window (chat_pr).
     crate::chat_pr::spawn(&engine);
+    // What chats came to while this was not running, or before it was kept (past).
+    crate::past::spawn(&engine);
     // Retention: soft-deleted rows past the undo window, old notifications and mail (purge).
     crate::purge::spawn_timer(&engine);
     crate::gaming::spawn_worker(&engine);
@@ -101,6 +103,8 @@ pub async fn start(instance: Instance, store_path: Option<PathBuf>) -> Result<Se
     crate::turns::spawn_worker(&engine);
     // Background runs the last engine left going take their turns again, or are told lost (runs).
     crate::runs::restore(&engine);
+    // Jobs split over chats go on from where the last engine left them (split).
+    crate::split::spawn(&engine);
     {
         let engine = engine.clone();
         let _ = std::thread::Builder::new().name("undo-sweep".into()).spawn(move || crate::undo::sweep(&engine));

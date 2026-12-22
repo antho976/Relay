@@ -71,6 +71,8 @@ fn step(step: &Step, working: bool) -> Div {
     div().w_full().py(px(3.)).flex().items_start().gap(px(8.))
         .child(div().w(px(12.)).h(px(19.)).flex_none().flex().items_center().justify_center().child(mark))
         .child(div().flex_1().min_w_0().line_clamp(2).text_size(px(13.)).text_color(rgb(ink)).child(SharedString::from(step.text.clone())))
+        // A step split off to a chat of its own: which one, as it is named among the others below.
+        .children(step.chat.clone().map(|chat| div().flex_none().text_size(px(12.)).line_height(px(19.)).text_color(rgb(INK3)).child(SharedString::from(chat))))
 }
 
 /// A helper of the chat's turn, indented under the chat: a chevron while it runs, a check when

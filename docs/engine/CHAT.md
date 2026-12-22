@@ -187,6 +187,12 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
   `tmp_bytes`, `tmp_all_bytes` and `tmp_limit_bytes`, at most half a minute old, and Monitor
   shows them under "This chat".
 
+### What is handed over from the past
+
+An agent's first words from the person come with what of the project's past bears on them, when
+something does: an answer of theirs to an earlier agent, a past turn that did the same
+(`docs/engine/PAST.md`). Later words bring answers alone.
+
 ### A chat starts at once
 
 A checkout of its own is a fetch and a `git worktree add`: most of a second on a repository the
@@ -333,6 +339,10 @@ own agent; `chat.plan.get {session}` reads it. It is what the board was for agen
 
 At most 60 steps of 300 characters, 40 files a step. `chat.plan.changed` `{session, project_id}`
 says one was written. Kept in the main store (`chat_plans`), since claims are.
+
+A job too big for one chat is split (`chat.split`, the `plan` tool's `split`): a chat a part, started
+by the engine on the person's yes and joined when they are done. Its parts are steps of the plan that name
+their chat (`chat`) and are Relay's to mark. `docs/engine/SPLIT.md`.
 
 A note's list can be the plan a chat starts with: `notes.hand {note_id, session}` writes one
 step per item and answers the message to send the chat (the items in order, each with the paths
@@ -512,9 +522,12 @@ it is told at a chat's start. The person's own data (the `money.*`, `gym.*` and 
 comes with the Your data plugin (`plugins/your-data`): an agent reads it only in a project the
 person switched it on for, which the chats with no folder have from the start; elsewhere `data`'s
 list leaves it out and says why, and a read of it is `plugin.off`. The person, threads and the
-phone are not gated. Called with nothing it lists what there is, nineteen names with a
+phone are not gated. Called with nothing it lists what there is, twenty names with a
 line each (about 300 words); called with `of` it runs that read with `with` as the op's own
 arguments, a project's own things (notes, videos) for the chat's project.
+
+`past` among its names is this project's earlier chats, closed ones too: how something was solved or
+built before (`past.search`, `past.get`; `docs/engine/PAST.md`).
 
 A read Relay has words for (`relay_core::readings::OPS`, money and gym) is answered as the short
 reading a model on this PC is given, worked out and in plain text, whatever style the server was

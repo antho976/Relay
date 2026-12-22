@@ -23,6 +23,8 @@
 //! touches. It is what the board was for agents: the files of the steps not done are the chat's
 //! claims, so the others in the project keep off them, and the step under way is what the chat
 //! is said to be doing. `chat.plan.changed` `{session, project_id}` says a plan was written.
+//! A job too big for one chat is split (`chat.split`): a chat a part, which the engine starts, joins
+//! and reports (docs/engine/SPLIT.md).
 //!
 //! `chat.send` (in `session.*`'s file, older than these) is the phone's message to an agent: it
 //! reaches a chat's agent as it reaches a terminal's.
@@ -240,7 +242,7 @@ pub enum StepState {
 }
 
 /// One step of a chat's plan.
-#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "ChatPlanStep")]
 pub struct Step {
@@ -252,6 +254,10 @@ pub struct Step {
     /// `todo` when left out.
     #[serde(default)]
     pub state: StepState,
+    /// The chat that does this step, once `chat.split` gave it one: Relay's to write, and the
+    /// step's state with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<String>,
 }
 
 payload!(#[schemars(rename = "ChatPlanIn")] PlanIn {
@@ -272,6 +278,40 @@ result!(#[schemars(rename = "ChatPlanOut")] PlanOut {
 op!(Plan, "chat.plan", PlanIn => PlanOut,
     OpMeta::mutation(Scope::Session, 5, "Write this chat's plan: its steps in order, each with the files it touches and how far it is. The files of steps not done become what the chat holds, and the step under way what it is said to be doing")
         .actors(Actors::AgentOnly).emits(&["chat.plan.changed", "overlap.changed", "session.changed"]));
+
+/// One part of a job split over chats.
+#[derive(Debug, Clone, Default, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "ChatSplitPart")]
+pub struct Part {
+    /// What the part does, in a line: its chat's name.
+    pub text: String,
+    /// What its chat has to know, which has not read this one: the goal, what is decided, how to
+    /// check it.
+    pub brief: String,
+    /// Every file or folder it changes, from the folder's root, new ones too.
+    pub files: Vec<String>,
+    /// The parts it starts after, from 1: its checkout begins with their work.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub after: Vec<u32>,
+}
+
+payload!(#[schemars(rename = "ChatSplitIn")] SplitIn {
+    /// Two to eight, each after the ones it needs.
+    pub parts: Vec<Part>,
+});
+result!(#[schemars(rename = "ChatSplitOut")] SplitOut {
+    /// The question the person answers before any chat starts.
+    pub ask_id: Id,
+    /// What to look at before the chats start: files of the parts that someone else holds, and
+    /// those that are not there, so new or a slip.
+    pub notes: Vec<String>,
+    /// What happens next.
+    pub next: String,
+});
+op!(Split, "chat.split", SplitIn => SplitOut,
+    OpMeta::mutation(Scope::Session, 5, "Split this chat's job into parts that share no file, each done by a chat of its own once the person agrees. Relay starts them, in order, joins their work and tells this chat once, when all are done. Called again before the answer, it takes the place of the first")
+        .actors(Actors::AgentOnly).emits(&["ask.changed", "notify.new", "notify.changed"]));
 
 result!(#[schemars(rename = "ChatPlanGetOut")] PlanGetOut {
     pub steps: Vec<Step>,
@@ -307,4 +347,4 @@ op!(Show, "chat.show", ShowIn => ShowOut,
 
 op!(Start, "chat.start", SessionIn => Empty,
     OpMeta::mutation(Scope::Global, 8, "Relay's own: start the agent of a chat whose model on this PC has just loaded, and hand it the words that waited (chat.write does the waiting)").actors(Actors::UserOnly).emits(&["chat.changed", "session.changed"]));
-entries!(List, Get, Tally, Write, Start, Stop, Rename, Model, Answer, Plan, PlanGet, Show);
+entries!(List, Get, Tally, Write, Start, Stop, Rename, Model, Answer, Plan, Split, PlanGet, Show);

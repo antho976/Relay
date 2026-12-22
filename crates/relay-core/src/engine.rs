@@ -682,6 +682,10 @@ pub struct Engine {
     /// Chats (`chats.db` beside the store, opened on first use) and the agents that run as
     /// streams (`chat`). Its own locks; never the store's.
     pub(crate) chats: crate::chat::Hub,
+    /// What past chats came to (`past.db` beside the store, opened on first use). Its own lock.
+    pub(crate) past: crate::past::Hub,
+    /// Jobs split over several chats (`chat.split`).
+    pub(crate) splits: crate::split::Hub,
     /// What GitHub says of each open chat's branch, and when each project is next asked
     /// (`chat_pr`). Its own lock; never the store's.
     pub(crate) prs: crate::chat_pr::Prs,
@@ -758,6 +762,8 @@ impl Engine {
                 banks: Default::default(),
                 threads: Default::default(),
                 chats: Default::default(),
+                past: Default::default(),
+                splits: Default::default(),
                 prs: Default::default(),
                 chat_tmp_held: Default::default(),
                 local: Default::default(),

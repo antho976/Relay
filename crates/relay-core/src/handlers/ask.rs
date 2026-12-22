@@ -95,6 +95,8 @@ pub fn register(e: &mut Engine) {
         ctx.tx().execute("UPDATE asks SET state='withdrawn', answered_at=?1 WHERE id=?2", params![ctx.now, ask.id]).bus()?;
         let ask = changed(ctx, ask.id)?;
         read_notice(ctx, ask.id)?;
+        let id = ask.id;
+        ctx.after_commit(move |engine| crate::split::unasked(&engine, id));
         if person {
             let text = format!("[Relay] The person closed \"{}\" (ask {}) without an answer. Go on as you judge best; do not take it as a yes.", ask.title, ask.id);
             tell(ctx, &ask, session_id, text);
@@ -120,7 +122,18 @@ pub fn register(e: &mut Engine) {
             read_notice(ctx, ask.id)?;
             let ask = changed(ctx, ask.id)?;
             ctx.emit("ask.answered", json!({"ask_id": ask.id, "session": ask.session, "project_id": ask.project_id}));
-            tell(ctx, &ask, session_id, asks::told(&ask, answer));
+            let kept = ask.clone();
+            if crate::split::asked(ctx.engine(), ask.id) {
+                // A yes starts the parts' chats: the one that asked has nothing to do on it.
+                if answer.choice != Some(1) {
+                    tell(ctx, &ask, session_id, asks::told(&ask, answer));
+                }
+                ctx.after_commit(move |engine| crate::split::answered(&engine, &kept));
+            } else {
+                tell(ctx, &ask, session_id, asks::told(&ask, answer));
+                // What it says of what they like outlives the ask, for the chats after this one.
+                ctx.after_commit(move |engine| crate::past::answered(&engine, &kept));
+            }
             answering.keep();
             Ok(ask)
         },
@@ -299,12 +312,22 @@ pub(crate) fn withdraw_all(ctx: &mut Ctx, session: Id) -> Result<(), BusError> {
         let ids = stmt.query_map([session], |r| r.get(0)).bus()?.collect::<rusqlite::Result<_>>().bus()?;
         ids
     };
-    for id in open {
-        ctx.tx().execute("UPDATE asks SET state='withdrawn', answered_at=?1 WHERE id=?2", params![ctx.now, id]).bus()?;
+    open.into_iter().try_for_each(|id| take_back(ctx, id))
+}
+
+/// An open question is withdrawn, and nobody is told.
+pub(crate) fn take_back(ctx: &mut Ctx, id: Id) -> Result<(), BusError> {
+    let taken = ctx.tx().execute("UPDATE asks SET state='withdrawn', answered_at=?1 WHERE id=?2 AND state='open'", params![ctx.now, id]).bus()?;
+    if taken > 0 {
         changed(ctx, id)?;
         read_notice(ctx, id)?;
     }
     Ok(())
+}
+
+/// A question of Relay's own for the chat that calls, with its answers to choose from.
+pub(crate) fn ask_for(ctx: &mut Ctx, title: String, detail: String, options: Vec<String>) -> Result<Ask, BusError> {
+    create(ctx, New { kind: Kind::Question, title, detail: Some(detail), options, clips: Vec::new(), dir: None })
 }
 
 /// Its notification has done its work.
@@ -411,6 +434,12 @@ fn row(r: &Row) -> rusqlite::Result<Stored> {
         answered_at: r.get("answered_at")?,
     };
     Ok((ask, r.get("session_id")?, r.get("dir")?))
+}
+
+/// Every ask the person answered that is still held.
+pub(crate) fn answered_asks(engine: &Engine) -> Vec<Ask> {
+    engine.read_store("ask.answered", |conn| conn.prepare_cached("SELECT * FROM asks WHERE state='answered'").bus()?
+        .query_map([], row).bus()?.map(|row| row.map(|(ask, _, _)| ask)).collect::<rusqlite::Result<Vec<_>>>().bus()).unwrap_or_default()
 }
 
 fn by_id(conn: &Connection, id: Id) -> Result<Stored, BusError> {

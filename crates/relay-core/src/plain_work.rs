@@ -1491,7 +1491,7 @@ fn go(args: &[&str], place: &Place<'_>, heres: &[PathBuf]) -> bool {
 /// must be plain itself and no other turn. `submit` pushes, and asks as a push does.
 fn relay(given: &[&Word], place: &Place<'_>, heres: &mut Vec<PathBuf>) -> bool {
     match given.first().map(|word| word.text.as_str()) {
-        Some("q" | "cmd" | "ops" | "schema" | "ping") => true,
+        Some("q" | "cmd" | "ops" | "schema" | "ping" | "past") => true,
         // Reads the project's own files, whatever it is asked, and follows no link out of them.
         Some("where") => true,
         // Only reads: `--ended`, which clears up after itself, is Relay's own to give.

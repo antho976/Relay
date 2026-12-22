@@ -9,6 +9,7 @@
 use crate::chat;
 use crate::engine::{Ctx, Engine};
 use crate::sessions;
+use crate::split;
 use relay_bus::ops::chat::*;
 use relay_bus::types::Session;
 use relay_bus::{BusError, Empty};
@@ -31,6 +32,28 @@ pub(crate) fn plan_of(conn: &Connection, session_id: i64) -> Result<(Vec<Step>, 
         Some((steps, at)) => (serde_json::from_str(&steps).unwrap_or_default(), Some(at)),
         None => (Vec::new(), None),
     })
+}
+
+/// Keeps a session's plan as `steps`.
+pub(crate) fn keep_plan(conn: &Connection, session_id: i64, steps: &[Step], now: &str) -> Result<(), BusError> {
+    conn.execute(
+        "INSERT INTO chat_plans(session_id, steps, updated_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT(session_id) DO UPDATE SET steps = excluded.steps, updated_at = excluded.updated_at",
+        params![session_id, serde_json::to_string(steps).map_err(crate::engine::internal)?, now],
+    ).map_err(crate::engine::internal)?;
+    Ok(())
+}
+
+/// Makes `files` what a session holds, in place of what it held before.
+pub(crate) fn hold<T: AsRef<str>>(conn: &Connection, project_id: i64, session_id: i64, session: &str, files: &[T], now: &str) -> Result<(), BusError> {
+    conn.execute("DELETE FROM claims WHERE session_id = ?1", [session_id]).map_err(crate::engine::internal)?;
+    for file in files {
+        conn.execute(
+            "INSERT INTO claims(project_id, session_id, session, path, symbol, note, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, '', 'plan', ?5, ?5)",
+            params![project_id, session_id, session, file.as_ref(), now],
+        ).map_err(crate::engine::internal)?;
+    }
+    Ok(())
 }
 
 /// What `chat.write` found before its transaction.
@@ -116,19 +139,22 @@ pub fn register(e: &mut Engine) {
         // Copied now, with nothing locked: megabytes, from wherever they were dropped.
         let pictures = chat::keep_pictures(ctx.engine(), &session.name, sent)?;
         if live {
-            return Ok((Staged::Live, pictures));
+            let lead = crate::past::lead(ctx.engine(), &session, text);
+            return Ok((Staged::Live, pictures, lead));
         }
         // A model on this PC loads first, on a thread of its own: the words are stored now.
         if let Some(model) = local {
-            return Ok((Staged::Local(model), pictures));
+            return Ok((Staged::Local(model), pictures, None));
         }
         if chat::checkout::making(ctx.engine(), session.id) {
-            return Ok((Staged::Making, pictures));
+            let lead = crate::past::lead(ctx.engine(), &session, text);
+            return Ok((Staged::Making, pictures, lead));
         }
         super::session::checkout_missing(ctx, &p.session)?;
         chat::sync(ctx.engine(), &session);
-        Ok((Staged::Launch(Box::new(super::session::stage_chat_launch(ctx, &p.session)?)), pictures))
-    }, |ctx: &mut Ctx, p, (staged, pictures)| {
+        let lead = crate::past::lead(ctx.engine(), &session, text);
+        Ok((Staged::Launch(Box::new(super::session::stage_chat_launch(ctx, &p.session)?)), pictures, lead))
+    }, |ctx: &mut Ctx, p, (staged, pictures, lead)| {
         let launched = matches!(staged, Staged::Launch(_));
         let session = match staged {
             Staged::Launch(prepared) => super::session::finish_chat_launch(ctx, *prepared)?,
@@ -136,7 +162,7 @@ pub fn register(e: &mut Engine) {
             Staged::Making => {
                 let session = chat_session(ctx.tx(), &p.session)?;
                 // Made meanwhile, its agent takes the words as any running one does.
-                if let Some(seq) = chat::checkout::keep(ctx.engine(), &session, p.text.trim(), p.about.as_ref(), pictures.clone())? {
+                if let Some(seq) = chat::checkout::keep(ctx.engine(), &session, p.text.trim(), p.about.as_ref(), pictures.clone(), lead.as_deref())? {
                     let id = session.id;
                     ctx.after_commit(move |engine| chat::emit_changed(&engine, id));
                     let kept = chat::with_db(ctx.engine(), |db| db.kept(session.id))?;
@@ -158,6 +184,8 @@ pub fn register(e: &mut Engine) {
         };
         // Mail that came while no agent ran for the chat goes with the person's words.
         let said = chat::waiting_mail(ctx.tx(), session.id, &ctx.now).and_then(|(also, ids)| {
+            // And what this project's past holds that bears on them.
+            let also = [also, lead].into_iter().flatten().reduce(|mail, lead| format!("{mail}]\n\n[Relay: {lead}"));
             let said = chat::say_with(ctx.engine(), session.id, p.text.trim(), Who::Person, also, p.about.as_ref(), pictures).ok_or_else(|| {
                 BusError::conflict("chat.agent_gone", "The agent left as this was written").with_hint("write it again: the chat resumes")
             })?;
@@ -195,8 +223,10 @@ pub fn register(e: &mut Engine) {
                 return Err(BusError::invalid("chat.plan", format!("a step is one line of at most {STEP_TEXT} characters, with at most {STEP_FILES} files")));
             }
             let files = step.files.iter().map(|raw| super::session::claim_path(raw)).collect::<Result<Vec<_>, _>>()?;
-            steps.push(Step { text: text.to_string(), files, state: step.state });
+            steps.push(Step { text: text.to_string(), files, state: step.state, chat: None });
         }
+        // The parts it split off are in it, as far as their chats are.
+        split::mirror(ctx.engine(), sid, &mut steps);
         // What the plan holds: the files of every step not done, each once.
         let mut wanted: Vec<&str> = steps.iter().filter(|step| step.state != StepState::Done).flat_map(|step| step.files.iter().map(String::as_str)).collect();
         wanted.sort_unstable();
@@ -213,25 +243,57 @@ pub fn register(e: &mut Engine) {
             held.extend(by.into_iter().map(|by| Held { file: file.to_string(), by }));
         }
         // The plan is what the chat holds: it takes the place of what it held before.
-        ctx.tx().execute("DELETE FROM claims WHERE session_id = ?1", [sid]).map_err(crate::engine::internal)?;
-        for file in &wanted {
-            ctx.tx().execute(
-                "INSERT INTO claims(project_id, session_id, session, path, symbol, note, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, '', 'plan', ?5, ?5)",
-                params![own.project_id, sid, own.name, file, ctx.now],
-            ).map_err(crate::engine::internal)?;
-        }
-        let doing: Option<String> = steps.iter().find(|step| step.state == StepState::Doing).map(|step| step.text.chars().take(200).collect());
+        hold(ctx.tx(), own.project_id, sid, &own.name, &wanted, &ctx.now)?;
+        let doing: Option<String> = steps.iter().find(|step| step.state == StepState::Doing && step.chat.is_none()).map(|step| step.text.chars().take(200).collect());
         ctx.tx().execute("UPDATE sessions SET intent = ?1, updated_at = ?2 WHERE id = ?3", params![doing, ctx.now, sid]).map_err(crate::engine::internal)?;
-        ctx.tx().execute(
-            "INSERT INTO chat_plans(session_id, steps, updated_at) VALUES (?1, ?2, ?3)
-             ON CONFLICT(session_id) DO UPDATE SET steps = excluded.steps, updated_at = excluded.updated_at",
-            params![sid, serde_json::to_string(&steps).map_err(crate::engine::internal)?, ctx.now],
-        ).map_err(crate::engine::internal)?;
+        keep_plan(ctx.tx(), sid, &steps, &ctx.now)?;
+        let planned = steps.clone();
+        ctx.after_commit(move |engine| split::planned(&engine, sid, &planned));
         let updated = sessions::by_id(ctx.tx(), sid)?.ok_or_else(|| BusError::internal("session vanished"))?.session;
         super::session::emit_session(ctx, &updated);
         ctx.emit("overlap.changed", json!({"project_id": own.project_id, "session": own.name, "claimed": wanted}));
         ctx.emit("chat.plan.changed", json!({"project_id": own.project_id, "session": own.name}));
         Ok(PlanOut { steps, held })
+    });
+    // The parts and the checkout are looked at before the transaction, which only asks the person.
+    e.register_staged::<Split, _>(|ctx, p| {
+        let sid = ctx.actor_session_id().ok_or_else(|| BusError::actor("chat.split splits a chat's own job: it needs a bound agent session"))?;
+        let parts = split::checked(p.parts.clone(), super::session::claim_path)?;
+        let (own, project, home) = ctx.read(|conn| {
+            let own = sessions::by_id(conn, sid)?.ok_or_else(|| BusError::actor("bound session vanished"))?.session;
+            let project = super::workspace::get_project(conn, own.project_id)?;
+            let home = super::workspace::is_home(ctx.engine(), conn, own.project_id);
+            Ok((own, project, home))
+        })?;
+        if home || !chat::is_chat(&own) || chat::local::model_of(&own).is_some() {
+            return Err(BusError::invalid("chat.split", "only a chat of Claude's that works in a project's folder splits its job"));
+        }
+        let before = split::unanswered(ctx.engine(), sid)?;
+        let folder = Path::new(&own.worktree);
+        let shared = split::in_primary(&own.worktree, &project.path);
+        if !shared {
+            let loose = split::uncommitted(folder, false);
+            if !loose.is_empty() {
+                return Err(BusError::conflict("chat.split_uncommitted", format!("the parts start from your last commit, and {} is not in it", loose.iter().take(6).cloned().collect::<Vec<_>>().join(", ")))
+                    .with_hint("commit what they need, then split"));
+            }
+        }
+        let new = split::new_files(folder, &parts);
+        Ok((own, parts, new, before, shared))
+    }, |ctx: &mut Ctx, _, (own, parts, new, before, shared)| {
+        let mut notes = split::held(ctx.tx(), own.project_id, own.id, &parts, &ctx.now).map_err(crate::engine::internal)?;
+        if let Some(before) = before {
+            super::ask::take_back(ctx, before)?;
+        }
+        let n = parts.len();
+        let ask = super::ask::ask_for(ctx, format!("Start {n} chats on this, one for each part?"), split::proposal(&parts, &notes, shared), vec![format!("Start the {n} chats"), "Not now".into()])?;
+        notes.extend(new);
+        let id = ask.id;
+        ctx.after_commit(move |engine| split::propose(&engine, &own, id, shared, parts));
+        Ok(SplitOut {
+            ask_id: id, notes,
+            next: "The person is asked. On their yes the chats start by themselves, and you are told once, when all are done. End your turn now, and leave the parts' files alone until then. Split again to change the parts.".into(),
+        })
     });
     e.register::<Show>(|ctx, p| {
         let sid = ctx.actor_session_id().ok_or_else(|| BusError::actor("chat.show opens something beside a chat: it needs a bound agent session"))?;

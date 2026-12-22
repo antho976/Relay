@@ -39,11 +39,14 @@ pub enum Call {
     Read(&'static str, Value),
     /// What `data` can read.
     Menu,
+    /// Words of the tool's own: how to use a part of it that few chats need.
+    Told(&'static str),
 }
 
 /// What `data` reads: its name, the op that answers, and a line for the list (`with` names the
 /// arguments worth knowing; `relay schema <op>` has them all).
 pub const DATA: &[(&str, &str, &str)] = &[
+    ("past", "past.search", "How this project's earlier chats did something, closed ones too. with: query (the fault, a file, an error's words), or id for one whole."),
     ("money", "money.summary", "This budget month worked out: spent, income, left, pace, every category, the biggest expenses, last month, accounts, bills, goals."),
     ("money.entries", "money.tx.list", "The entries of a budget month or of days, added up by category, week and day. with: period_offset (0 this month, -1 last), or from and to (YYYY-MM-DD); query (a word of the note), category_id, account_id."),
     ("money.lists", "money.lists", "Accounts and categories with their ids, and the currency."),
@@ -64,6 +67,14 @@ pub const DATA: &[(&str, &str, &str)] = &[
     ("note", "notes.get", "One note, whole. with: id."),
     ("videos", "video.list", "This project's videos."),
 ];
+
+/// How a job is split, told when asked for (`plan` with an empty `split`): one chat in many splits
+/// one, and every chat pays for what a tool's description says on every request.
+pub const SPLIT: &str = "A job too big for one chat: 2 to 8 parts, each done by a chat of its own once the person agrees. Read the code first, then call plan with `split`, a list of:
+{\"text\": \"what the part does, one line\", \"brief\": \"what its chat must know, which has read nothing of this one: the goal, what is decided, where to look, how to check it\", \"files\": [\"every file or folder it changes, new ones too\"], \"after\": [1]}
+- Parts that run at once share no file. What several need (a type, a registry, a schema, a lock file) you commit first yourself, or it is a part the others come `after` (by number, earlier in the list): they start from its work.
+- Parts start from your last commit, on your model. Relay checks that no two share a file, asks the person, starts the chats, joins their work and tells you once, when all are done.
+- Fewer, larger parts: each chat reads the code again, some 15,000 tokens before its first edit. A part under half an hour of work is a step of your own `plan`.";
 
 /// How a chat shows a chart (`relay_chat::chart`): said with the list, since a chart is asked for
 /// with a series' arguments.
@@ -107,7 +118,8 @@ pub fn tools() -> Vec<Value> {
                 "files": {"type": "array", "items": {"type": "string"}, "description": "Files it touches, from the folder's root."},
                 "state": {"enum": ["todo", "doing", "done"]},
             }}},
-        }), &["steps"]),
+            "split": {"type": "array", "items": {"type": "object"}, "description": "In place of steps, for a job too big for one chat: its parts, a chat each. Send [] to read how."},
+        }), &[]),
         tool("who", "Who else works in this project, on which files, and what holds the phones and the machine.", json!({}), &[]),
         tool("ask", "Ask the person. It goes in their list and their answer comes to this chat: carry on meanwhile.", json!({
             "question": {"type": "string", "description": "One sentence they can answer without reading the chat."},
@@ -135,7 +147,7 @@ pub fn tools() -> Vec<Value> {
             "design": {"type": "integer", "description": "A design's id."},
             "layer": {"type": "string", "description": "With design: the layer to go to."},
         }), &[]),
-        tool("data", "Look up the person's own data: money, training, clips, notes, videos. With nothing, it lists what there is.", json!({
+        tool("data", "Look up `past`: how earlier chats here solved or built something (with: {query}), before working it out again. Or the person's own data: money, training, clips, notes, videos. With nothing, it lists what there is.", json!({
             "of": {"type": "string", "description": "What to read, as the list names it: `money`, `gym.lift`."},
             "with": {"type": "object", "description": "That reading's own arguments."},
         }), &[]),
@@ -160,7 +172,11 @@ pub fn call(name: &str, args: &Value, session: Option<&str>, project: Option<i64
         Value::Object(payload)
     };
     Some(Ok(match name {
-        "plan" => Call::Op("chat.plan", Value::Object(taken(args, &[("steps", "steps")]))),
+        "plan" => match args.get("split").filter(|split| !split.is_null()) {
+            Some(split) if split.as_array().is_some_and(Vec::is_empty) && !args["steps"].as_array().is_some_and(|steps| !steps.is_empty()) => Call::Told(SPLIT),
+            Some(split) if split.as_array().is_some_and(|parts| !parts.is_empty()) => Call::Op("chat.split", json!({"parts": split})),
+            _ => Call::Op("chat.plan", Value::Object(taken(args, &[("steps", "steps")]))),
+        },
         "who" => Call::Who,
         "ask" => {
             if let Some(path) = args.get("look_at").filter(|path| !path.is_null()) {
@@ -213,6 +229,10 @@ pub fn call(name: &str, args: &Value, session: Option<&str>, project: Option<i64
                 return Some(Err(format!("there is no `{of}` to read; `of` is one of: {}", names.join(", "))));
             };
             let with = args.get("with").and_then(Value::as_object).cloned().unwrap_or_default();
+            // One past turn, by the number a search gave it.
+            if *op == "past.search" && with.contains_key("id") {
+                return Some(Ok(Call::Read("past.get", Value::Object(with))));
+            }
             // A project's own things are read for this chat's project.
             let payload = if matches!(*op, "notes.list" | "video.list") && !with.contains_key("project_id") { with_project(with) } else { Value::Object(with) };
             Call::Read(op, payload)
@@ -282,13 +302,19 @@ mod tests {
     fn op(name: &str, args: Value) -> (&'static str, Value) {
         match call(name, &args, Some("calm-otter"), Some(3)).unwrap().unwrap() {
             Call::Op(op, payload) | Call::Read(op, payload) => (op, payload),
-            Call::Who | Call::Menu => panic!("{name} is not one op"),
+            Call::Who | Call::Menu | Call::Told(_) => panic!("{name} is not one op"),
         }
     }
 
     #[test]
     fn each_tool_asks_the_bus_for_what_it_stands_for() {
         assert_eq!(op("plan", json!({"steps": [{"text": "Read"}]})), ("chat.plan", json!({"steps": [{"text": "Read"}]})));
+        let parts = json!([{"text": "The store", "brief": "Add a table.", "files": ["src/store.rs"]}, {"text": "The page", "brief": "Show it.", "files": ["src/page.rs"], "after": [1]}]);
+        assert_eq!(op("plan", json!({"split": parts})), ("chat.split", json!({"parts": parts})));
+        serde_json::from_value::<relay_bus::ops::chat::SplitIn>(json!({"parts": parts})).expect("chat.split takes what the tool sends");
+        assert_eq!(call("plan", &json!({"split": []}), Some("calm-otter"), Some(3)), Some(Ok(Call::Told(SPLIT))));
+        assert_eq!(op("plan", json!({"steps": [{"text": "Read"}], "split": []})).0, "chat.plan", "an empty split beside steps asks for nothing");
+        assert!(SPLIT.split_whitespace().count() < 230, "{} words", SPLIT.split_whitespace().count());
         assert_eq!(op("ask", json!({"question": "Ship it?"})), ("ask.question", json!({"question": "Ship it?"})));
         assert_eq!(op("ask", json!({"question": "Which?", "options": ["a", "b"], "detail": null})), ("ask.question", json!({"question": "Which?", "options": ["a", "b"]})));
         assert_eq!(op("ask", json!({"question": "Which cut?", "versions": ["a.mp4", "b.mp4"]})), ("ask.pick", json!({"question": "Which cut?", "versions": [{"path": "a.mp4"}, {"path": "b.mp4"}]})));
@@ -309,6 +335,8 @@ mod tests {
         assert_eq!(call("who", &json!({}), None, None), Some(Ok(Call::Who)));
         assert_eq!(op("data", json!({"of": "money.entries", "with": {"period_offset": -1, "query": "coffee"}})), ("money.tx.list", json!({"period_offset": -1, "query": "coffee"})));
         assert_eq!(op("data", json!({"of": "notes"})), ("notes.list", json!({"project_id": 3})));
+        assert_eq!(op("data", json!({"of": "past", "with": {"query": "rows jump"}})), ("past.search", json!({"query": "rows jump"})));
+        assert_eq!(op("data", json!({"of": "past", "with": {"id": 812}})), ("past.get", json!({"id": 812})));
         assert_eq!(call("data", &json!({}), Some("calm-otter"), Some(3)), Some(Ok(Call::Menu)));
         assert!(call("data", &json!({"of": "bank"}), None, None).unwrap().unwrap_err().contains("money.entries"));
         assert!(call("guardrail", &json!({}), Some("calm-otter"), Some(3)).unwrap().is_err());

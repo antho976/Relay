@@ -1350,3 +1350,23 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   what decides whether to stop now or rebase later. Sessions that no hook answers (Codex, a push to another
   branch than the base) still get the mail. Nothing asks GitHub more often for it: the shared branch is one
   more name in the query the pull requests already make every three minutes.
+- **D190 What a chat came to outlives the chat.** Closing a chat deletes its events and Claude deletes
+  its logs, so the next agent solved the same thing again. Each turn's question, report, files, commits and
+  failures are kept in `past.db`, worked out from the chat's own events so that no model is paid for it, and
+  searched by their words (`docs/engine/PAST.md`). An agent finds its own project's only: chats stay closed
+  to other agents (`chat.get` is the person's alone), and what is opened is what a turn came to, not what was
+  said in it line by line. It is a reading of `data` and not a ninth tool, since every chat pays for a tool's
+  description on every request.
+- **D191 A chat is handed the person's earlier answers when they fit, not a list of them.** What they
+  chose or turned down reached the one agent that asked and was deleted after 30 days, so the next asked again
+  or got it wrong. The answers are kept, and one goes with the person's message when the two share near two
+  rare words: 15 of 16 in the test set, one wrong in 26 messages, nothing sent otherwise. A list read into
+  every chat would cost every request of every chat. What agents learn stays in Claude Code's own memory: a second place to
+  write it would be two truths.
+- **D192 A big job is split by its own chat, and run by the engine.** An agent that has read the code
+  names the parts and their files; the engine refuses parts that share one, asks the person once,
+  starts a chat a part, joins their branches and tells the asking chat once (`docs/engine/SPLIT.md`). No agent
+  waits on, watches or merges another: that is where a job over several chats spent its turns. It is the
+  `plan` tool and not a ninth, and how to split is told when asked, since every chat pays for a tool's
+  words on every request. What changed together in the past is not consulted: on this repository it was
+  wrong more often than right.

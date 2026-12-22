@@ -53,14 +53,17 @@ pub(crate) fn ready(engine: &Engine, session_id: Id) -> bool {
 }
 
 /// `chat.write` while the checkout is made: the words are stored now, for the agent to read once
-/// it starts. `None` when the checkout is no longer being made: the caller writes as to any chat.
-pub(crate) fn keep(engine: &Engine, session: &Session, text: &str, about: Option<&About>, pictures: Vec<String>) -> Result<Option<i64>, BusError> {
+/// it starts, and `also` after them in Relay's own. `None` when the checkout is no longer being made: the caller writes as to any chat.
+pub(crate) fn keep(engine: &Engine, session: &Session, text: &str, about: Option<&About>, pictures: Vec<String>, also: Option<&str>) -> Result<Option<i64>, BusError> {
     // Held while stored: what `deliver` takes is all that was kept, or this finds nothing.
     let mut making = lock(&engine.chats.making);
     let Some(waiting) = making.get_mut(&session.id) else { return Ok(None) };
     let now = crate::time::now();
     with_db(engine, |db| db.ensure(session.id, &now))?;
-    let told = super::as_told(text, about, &pictures);
+    let mut told = super::as_told(text, about, &pictures);
+    if let Some(also) = also {
+        told.push_str(&format!("\n\n[Relay: {also}]"));
+    }
     let seq = record(engine, session.id, &session.name, &Event::User { text: text.to_string(), from: Who::Person, about: about.map(|about| about.label.trim().to_string()), pictures })
         .ok_or_else(|| BusError::internal("the chat could not store the message"))?;
     if waiting.call.is_none() && !waiting.ready {
