@@ -6,7 +6,7 @@ fault of each kind put in at a known second. Boxes stand for meshes, and a line 
 Writes OUT/joints.json and OUT/done.json as the recorder does, and prints how often the engine was asked. --good leaves the faults out,
 --shift lifts Mara's right hand by so many cm in the middle second. --pair films another scene: one actor that holds a man in three
 meshes, a giant, a crab and a sword its own code moves with the man's hand, beside a door he opens and a cup he only touches."""
-import collections, json, math, os, sys, types
+import collections, json, math, os, re, shutil, sys, types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FPS = 30
@@ -324,15 +324,31 @@ def world_module(people):
         COUNT["overlaps"] += 1
         return [THINGS[n] for n, (lo, hi) in BOXES.items() if math.dist(at.t(), [min(max(p, l), h) for p, l, h in zip(at.t(), lo, hi)]) < radius]
     u.ObjectTypeQuery = types.SimpleNamespace(OBJECT_TYPE_QUERY1=1, OBJECT_TYPE_QUERY2=2)
-    u.SystemLibrary = types.SimpleNamespace(sphere_trace_single=trace, sphere_overlap_components=near, execute_console_command=lambda *_: None,
+    u.SystemLibrary = types.SimpleNamespace(sphere_trace_single=trace, sphere_overlap_components=near, execute_console_command=console,
                                             get_component_bounds=bounds)
     u.AudioMixerLibrary = types.SimpleNamespace(start_recording_output=lambda *_: None, stop_recording_output=lambda *_: None)
     u.AudioRecordingExportType = types.SimpleNamespace(WAV_FILE=0)
     u.Paths = types.SimpleNamespace(screen_shot_dir=lambda: "/nowhere", convert_relative_path_to_full=lambda p: p)
+    # The disk says how frames are kept (film_record.py, picture), so it is the test's and not the machine's.
+    shutil.disk_usage = lambda _path: types.SimpleNamespace(free=0 if DISK == "tight" else 1e15)
     ticks = []
     u.register_slate_post_tick_callback = ticks.append
     u.register_python_shutdown_callback = lambda _f: None
     return u, ticks
+
+
+DISK, DUMPS, SHOTS = "tight", [], []
+
+
+def console(_world, command):
+    """The engine's: a picture asked for by name is written under it, unless this one does not hear names."""
+    asked = re.match(r'Shot filename="(.+)" -nosuffix$', command)
+    if asked:
+        SHOTS.append(os.path.basename(asked.group(1)))
+        if DISK == "plenty":
+            open(asked.group(1), "w").close()
+    elif command.startswith("r.DumpingMovie"):
+        DUMPS.append(command)
 
 
 def run(out, seconds, good, recorder, two=False, people=None):
@@ -350,8 +366,8 @@ def run(out, seconds, good, recorder, two=False, people=None):
 if __name__ == "__main__":
     import argparse, time
     a = argparse.ArgumentParser(); a.add_argument("out"); a.add_argument("--seconds", type=float, default=8); a.add_argument("--good", action="store_true"); a.add_argument("--pair", action="store_true"); a.add_argument("--people", nargs="*")
-    a.add_argument("--recorder", default=os.path.join(os.path.dirname(HERE), "film_record.py")); a.add_argument("--shift", type=float, default=0.0); a = a.parse_args()
+    a.add_argument("--recorder", default=os.path.join(os.path.dirname(HERE), "film_record.py")); a.add_argument("--shift", type=float, default=0.0); a.add_argument("--disk", default="tight", choices=("tight", "plenty", "deaf")); a = a.parse_args(); DISK = a.disk
     SHIFT = a.shift; os.makedirs(a.out, exist_ok=True); began = time.time(); run(a.out, a.seconds, a.good, a.recorder, a.pair, a.people)
     done = json.load(open(os.path.join(a.out, "done.json")))
     if done.get("error"): sys.exit(done["error"])
-    print(json.dumps({"seconds": round(time.time() - began, 2), "frames": done["frames"], "asked": dict(COUNT), "notes": done["notes"]}))
+    print(json.dumps({"seconds": round(time.time() - began, 2), "frames": done["frames"], "asked": dict(COUNT), "notes": done["notes"], "shots": SHOTS, "dumps": DUMPS}))

@@ -325,6 +325,27 @@ mod tests {
         assert!(command.get_envs().any(|(k, v)| k == relay_core::gaming::STARTED_BY && v.is_some()), "a film is the agent's, not the person's game");
     }
 
+    /// Every frame is asked for by its own name where the disk has room, and the engine's dump is on where
+    /// it has not, or where the engine does not hear names.
+    #[test]
+    fn frames_are_asked_for_one_by_one_or_dumped() {
+        let world = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/unreal_py/tests/film_world.py");
+        let film = |disk: &str| -> Option<Value> {
+            let dir = tempfile::tempdir().unwrap();
+            let ran = Command::new("python3").arg("-B").arg(&world).arg(dir.path()).args(["--seconds", "1", "--disk", disk]).output().ok()?;
+            assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+            Some(serde_json::from_slice(&ran.stdout).unwrap())
+        };
+        let Some(quick) = film("plenty") else { return };
+        let names: Vec<Value> = (0..quick["frames"].as_u64().unwrap()).map(|k| json!(format!("MovieFrame{k:05}.bmp"))).collect();
+        assert!(names.len() > 20 && quick["shots"] == json!(names), "one picture for each recorded frame: {quick}");
+        assert!(quick["notes"] == json!([]) && !quick["dumps"].to_string().contains("-1"), "{quick}");
+        let tight = film("tight").unwrap();
+        assert_eq!((&tight["shots"], &tight["dumps"], &tight["notes"]), (&json!([]), &json!(["r.DumpingMovie -1", "r.DumpingMovie 0"]), &json!([])));
+        let deaf = film("deaf").unwrap();
+        assert!(deaf["shots"].as_array().unwrap().len() == 3 && deaf["dumps"][0] == "r.DumpingMovie -1" && deaf["notes"][0].as_str().unwrap().contains("did not write its frames as bitmaps"), "{deaf}");
+    }
+
     #[test]
     fn a_film_never_takes_anothers_folder() {
         let dir = tempfile::tempdir().unwrap();
@@ -359,7 +380,9 @@ mod tests {
         assert_eq!(answer["shots_from_s"], json!([0.0, 2.6]), "{answer}");
         assert!(dir.path().join("shot-02.png").is_file() && dir.path().join("findings.json").is_file());
         assert!(answer["findings"].as_array().unwrap().iter().any(|l| l.as_str().unwrap().contains("into SM_Glass")), "{answer}");
-        assert!(answer.to_string().len() < 2_800, "{} bytes: every film's answer is read whole", answer.to_string().len());
+        // The folder's own path is as long as the machine has it.
+        let said = answer.to_string().replace(&*dir.path().to_string_lossy(), "/tmp/film");
+        assert!(said.len() < 2_800, "{} bytes: every film's answer is read whole", said.len());
     }
 
     /// Two bodies of one actor, a sword its code carries, and a robe an export let through.
