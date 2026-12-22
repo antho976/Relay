@@ -13,7 +13,7 @@ relay-solid, the drawing the v5 window already uses.
 | Solids | `solid.rs`, `star_solid.rs` | Shapes worked on before they join an asset: cut, join, keep, bevel, thicken, smooth, fewer, dense, bend, twist, taper, rough; models read from `.glb`/`.fbx`; `done(lods=, shatter=)` |
 | Figures | `star_figure.rs`, `rig/` | Bodies on bones: `skeleton.rs` (templates), `grow.rs` (one skin over muscles), `wear.rs` (clothes cut from the skin), `human/` (people ready made: `body.rs`, `head.rs`, `hair.rs`, `field.rs` and `skin.rs` for the mesh, `hang.rs` for the weights), `helpers.rs` (twist and half bones), `make.rs` (weights, things held, face shapes), `act.rs` and `feet.rs` (clips), `moved.rs` (a clip on another body), `check.rs` and `motion.rs` (what is wrong), `film.rs` (strips), `glb.rs`, `fbx.rs` |
 | Cloth | `star_cloth.rs`, `cloth/` | `pattern.rs` (cloth cut and laid), `wear.rs` (garments round a body), `solve.rs` (the solver), `hit.rs` (what it lies on), `mod.rs` (one fall and its report, kept by content; thickness, hems, UVs, piping) |
-| Finishing | `finish.rs`, `hull.rs` | `done()`: weld 1e-6, sharp edges, weighted normals (weight 60, keep sharp), AO from kit.py's 14 rays on all cores with no vertex cap, one linear colour (R wear, G dirt, B part), UCX_ hulls thinned at 4.5% or hull() boxes |
+| Finishing | `finish.rs`, `hull.rs` | `done()`: weld 1e-6, sharp edges, weighted normals (weight 60, keep sharp), AO from kit.py's 14 rays on all cores with no vertex cap, one linear colour (R wear, G dirt, B part), UCX_ hulls thinned at 4.5%, hull() boxes, or for `"mesh"` its own shape in convex pieces (a hull for each nearly convex part, boxes on its corners' lines, or past 65 of them on its flat faces' planes, for the rest: a room's doorways and windows stay open and its walls' faces are the boxes' faces) |
 | Cache | `cache.rs`, `engine.rs` | BLAKE3 keys per part and per asset from what they are made of (not their line); memory LRU under a byte cap; on disk in `~/.cache/relay-art` only what is read back (cloth), within `RELAY_ART_DISK_MB` (2 GB) |
 | glTF | `gltf.rs` | `.glb` for UE5: a primitive per material slot, COLOR_0 linear, UCX_ siblings, Y up; same recipe, same bytes. `import` reads any `.glb` for the checks |
 | Checks | `check.rs` | Rules per asset class from the worktree's `art.toml` |
@@ -239,7 +239,15 @@ The layout and the baked data are kept in memory by content (300 MB at most), so
 Checks (limits in `art.toml`: `texels`, `texture_max`, `texture_mb`): `uv_overlap`, `uv_outside`,
 `uv_stretch`, `unpainted`, `texels`, `texture_size`, `texture_memory`, `black`, `white`, `bake_miss`. A `.glb`
 from elsewhere gets the ones on size and memory. Godot 4.7 (headless import) and Blender 5.2 (a render of the
-light crate) read the files as meant; Unreal has not been tried.
+light crate) read the files as meant. Unreal 5.9.0 (its usual Interchange import, on the 9800X3D) passed
+all six checks of brief BA: 26 static meshes at 0.0 cm size error, 26 hulls as 26 convex shapes,
+colours and UVs exact, the normal map's green right, 62 of 72 bones named as in its mannequin (the
+other 10 are the `_half_` helpers), and a walk 0.00 cm off on the spot and 1,120.0 cm in 8.00 s with
+root motion. Root motion is off after import and is turned on clip by clip. Unreal makes one block
+of a model with no UCX_, so `"mesh"` now sends its shape in pieces. In play, its default character walks
+through `home.star`'s front door both ways and the walls stop it; its boxes lie on the walls' own planes,
+not on an even grid that left some 3 to 11 cm in front of a wall or behind it. The mannequin's own clips on these
+bodies are not tried: their main bones' axes differ by 55 degrees or more.
 
 Measured on a Ryzen 7 9800X3D (16 threads) with other builds taking most of it (load 15; 2026-12-21,
 release without LTO, the best of three runs, one process each):

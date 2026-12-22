@@ -495,7 +495,7 @@ fn detailed(name: &str, parts: &[Arc<Mesh>], mats: &[String], t: &crate::tex::Te
         let s = slot_of(&mats, p)[0];
         all.push(Arc::new(part_mesh(p, name, all.len() as u32, s, s, files).map_err(|message| RecipeError { at: p.span.clone(), message, fix: None })?));
     }
-    let done = Done { collide: Collide::Mesh, ao: 0., sharp, lods: Vec::new(), shatter: None };
+    let done = Done { collide: Collide::No, ao: 0., sharp, lods: Vec::new(), shatter: None };
     Ok((finish(name, Assembled { mesh: join(&all), mats: mats.clone() }, &done, &[]).mesh, mats))
 }
 
