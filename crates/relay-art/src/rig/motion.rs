@@ -452,6 +452,9 @@ pub fn measure(f: &Figure, c: &Clip) -> Motion {
         }
     }
 
+    // ---- what one would see watching it: weight, life, what is held, what was asked
+    super::sense::all(&super::sense::Seen { f, c, rest: &rest, frames: &frames, walks }, &mut say);
+
     let mut busy: Vec<(String, f32)> = f.joints.iter().zip(&move_of).map(|(j, d)| (j.name.clone(), round(*d, 1.))).collect();
     busy.sort_by(|a, b| b.1.total_cmp(&a.1));
     busy.truncate(6);
