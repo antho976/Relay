@@ -4,7 +4,7 @@
   "title": "RELAY v4 command bus",
   "description": "Generated from crates/relay-bus by `relay schema`. Do not edit; see docs/engine/BUS.md.",
   "version": 1,
-  "op_count": 499,
+  "op_count": 500,
   "envelope": {
     "request": {
       "$ref": "#/$defs/Request"
