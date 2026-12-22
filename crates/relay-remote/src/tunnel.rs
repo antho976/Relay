@@ -72,6 +72,8 @@ pub fn spawn(ctx: Arc<Ctx>, rendezvous: Rendezvous) -> JoinHandle<()> {
 /// is ever unified into the build. Losing the race to another installer is fine: one is set.
 pub fn ensure_crypto_provider() {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
+        // Deprecated only for having no post-quantum key exchange; the TLS it makes is the same.
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
 }

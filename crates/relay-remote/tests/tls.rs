@@ -5,6 +5,8 @@
 #[test]
 fn rustls_has_a_provider_from_crate_features_and_from_the_tunnel() {
     assert!(rustls::crypto::CryptoProvider::get_default().is_none());
+    // Deprecated since rustls 0.23.49, and still what tokio-tungstenite calls.
+    #[allow(deprecated)]
     let _ = rustls::ClientConfig::builder().with_root_certificates(rustls::RootCertStore::empty()).with_no_client_auth();
 
     relay_remote::tunnel::ensure_crypto_provider();
