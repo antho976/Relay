@@ -1,6 +1,6 @@
 //! `ue_film`: film the game as it runs, with no window, and keep where every joint was in every
 //! frame. The recorder is Python inside the game (`unreal_py/film_record.py`); this starts the
-//! game, waits, and makes the film of what it left.
+//! game, waits, and makes the film of what it left. What is wrong in it, `unreal_motion.rs` says.
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use serde_json::{json, Value};
@@ -41,6 +41,8 @@ impl Ask {
 
 pub fn film(game: &Game, args: &Value) -> Result<Value> {
     let ask = Ask::read(args)?;
+    let own_commands = args["extra_args"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|a| a.to_ascii_lowercase().contains("execcmds="));
+    ensure!(!own_commands, "the game reads one -ExecCmds, and the recorder starts by it: use console, or -dpcvars=my.Scene=3 for what a scene reads when it begins");
     let binary = crate::unreal_process::editor_binary(game.engine);
     ensure!(binary.is_file(), "{} does not exist (build the editor first)", binary.display());
     if let Some(map) = args["map"].as_str().and_then(|m| m.split(['?', '.']).next()).and_then(|m| m.strip_prefix("/Game/")) {
@@ -107,6 +109,8 @@ fn command(binary: &Path, uproject: &Path, ask: &Ask, args: &Value, out: &Path) 
         .args([format!("-ResX={}", ask.size[0]), format!("-ResY={}", ask.size[1]), "-ForceRes".into()])
         // Every frame is one step of the game, however long it takes to draw, and the sound keeps to it.
         .args(["-UseFixedTimeStep".to_string(), format!("-FPS={}", ask.fps), "-DeterministicAudio".into()])
+        // Blinks and glances fall the same way every time, so that two films differ by what was changed.
+        .arg("-FIXEDSEED")
         // Beside the film, not among the project's own screenshots.
         .arg(format!("-ini:Engine:[/Script/Engine.Engine]:GameScreenshotSaveDirectory=(Path=\"{}\")", out.join("frames").display()))
         .arg("-EnablePython")
@@ -138,13 +142,9 @@ fn finish(out: &Path, wav: &Path, ask: &Ask, timed_out: bool) -> Result<Value> {
         notes.push(json!(format!("{} pictures for {recorded} recorded frames: near the end, picture and joints may not be of the same moment", frames.len())));
     }
 
-    let mut stills = Vec::new();
-    for shot in done["shots"].as_array().into_iter().flatten() {
-        let (a, b) = (shot["frames"][0].as_u64().unwrap_or(0), shot["frames"][1].as_u64().unwrap_or(0));
-        let Some(frame) = frames.get(((a + b) / 2) as usize) else { continue };
-        let still = out.join(format!("shot-{:02}.png", shot["shot"].as_u64().unwrap_or(0)));
-        std::fs::copy(frame, &still)?;
-        stills.push(still);
+    let joints = crate::unreal_motion::Film::read(out)?;
+    for (n, [a, b]) in joints.shots.iter().enumerate() {
+        if let Some(frame) = frames.get((a + b) / 2) { std::fs::copy(frame, out.join(format!("shot-{:02}.png", n + 1)))?; }
     }
     let film = out.join("film.mp4");
     let sound = wav.is_file();
@@ -156,11 +156,13 @@ fn finish(out: &Path, wav: &Path, ask: &Ask, timed_out: bool) -> Result<Value> {
         Err(error) => notes.push(json!(format!("no film was made ({error:#}); its pictures are in {}", out.join("frames").display()))),
     }
     done["sound"] = json!(sound);
-    done["stills"] = json!(stills);
-    done["joints"] = json!(out.join("joints.json"));
-    done["log"] = json!(log);
+    // Where each shot begins, in seconds of the game; its middle frame is the picture of that number.
+    done["shots_from_s"] = json!(joints.shots.iter().map(|s| (joints.second(s[0]) as f64 * 100.0).round() / 100.0).collect::<Vec<_>>());
+    done["also"] = json!(format!("in {}: shot-01.png … one a shot, joints.json, findings.json, film.log", out.display()));
     done["notes"] = json!(notes);
-    done.as_object_mut().expect("an object").remove("error");
+    let answer = done.as_object_mut().expect("an object");
+    answer.remove("error");
+    answer.append(&mut crate::unreal_motion::report(&joints, out)?);
     Ok(done)
 }
 
@@ -230,6 +232,7 @@ mod tests {
         let words: Vec<String> = command.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         assert_eq!(words[..3], ["/g/A B.uproject", "/Game/M", "-game"]);
         assert!(words.contains(&"-RenderOffscreen".to_string()) && words.contains(&"-scene=2".to_string()));
+        assert!(words.contains(&"-FIXEDSEED".to_string()), "two films of one scene must be the same");
         for screen in ["DISPLAY", "WAYLAND_DISPLAY"] {
             assert!(command.get_envs().any(|(k, v)| k == screen && v.is_none()), "{screen} reaches the game");
         }
@@ -240,6 +243,23 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let name = |n: &str| folder(&dir.path().join("Film"), n).unwrap().file_name().unwrap().to_string_lossy().into_owned();
         assert_eq!([name("the fall"), name("the fall"), name("../../x"), name("")], ["the-fall", "the-fall-2", "x", "film"]);
+    }
+
+    /// What the recorder leaves becomes the film, its pictures, its findings and a short answer.
+    #[test]
+    fn what_the_game_left_becomes_a_film_with_its_findings() {
+        let dir = tempfile::tempdir().unwrap();
+        if crate::unreal_motion::tests::filmed(dir.path(), &["--seconds", "4"]).is_none() { return }
+        std::fs::create_dir(dir.path().join("frames")).unwrap();
+        for k in 0..119 {
+            image::RgbImage::from_pixel(64, 36, image::Rgb([k as u8, 40, 90])).save(dir.path().join(format!("frames/MovieFrame{k:05}.png"))).unwrap();
+        }
+        let ask = Ask::read(&json!({"to_s": 4, "width": 64, "height": 64})).unwrap();
+        let answer = finish(dir.path(), &dir.path().join("none.wav"), &ask, false).unwrap();
+        assert_eq!(answer["shots_from_s"], json!([0.0, 2.6]), "{answer}");
+        assert!(dir.path().join("shot-02.png").is_file() && dir.path().join("findings.json").is_file());
+        assert!(answer["findings"].as_array().unwrap().iter().any(|l| l.as_str().unwrap().contains("into SM_Glass")), "{answer}");
+        assert!(answer.to_string().len() < 2_800, "{} bytes: every film's answer is read whole", answer.to_string().len());
     }
 
     #[test]

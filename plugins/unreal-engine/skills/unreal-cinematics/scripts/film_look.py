@@ -103,7 +103,7 @@ if __name__ == "__main__":
         f = a.frame if a.frame is not None else frame(a.ms / 1000); near = at(film, f, a.spot, people)[:6]
         print(f"frame {f}, {f / film['fps']:.2f} s")
         for j in near: print(f"  {j['person']} {j['joint']:14} {100 * j['off']:5.1f}% of the picture's height away, {j['metres_away']:.1f} m from the camera, at {j['world']}")
-        for fr, who, bone, thing, deep in film["through"]:
+        for fr, who, bone, thing, deep, *_ in film["through"]:
             if abs(fr - f) <= 2 and any(j["joint"] == bone and j["person"] == who for j in near): print(f"  {who} {bone} passes through {thing} here ({deep} cm)")
     elif a.what == "trail": trail(film, a.folder, people, a.joints, frame(a.first), end if a.last is None else frame(a.last), a.out)
     else:

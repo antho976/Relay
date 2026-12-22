@@ -317,19 +317,19 @@ fn tools() -> Vec<Value> {
                 "timeout_s":{"type":"integer","minimum":30,"maximum":7200}
             }), &["filter"], false),
         tool("ue_film",
-            "Film the game itself, without a window or the editor, from from_s to to_s at a fixed step. Gives film.mp4 with sound, a full-size picture per shot, and joints.json (every person's joints and face in every frame). Reports per person and shot the longest freeze, joints that jump, and hands and feet that pass through things. Choose the scene with map, extra_args or console. Build first.",
+            "Film the game itself, without a window or the editor, from from_s to to_s at a fixed step: film.mp4 with sound, a picture per shot, joints.json. Names what is wrong in it, the most visible first, with second, frame, body part, cm and fix: hands, feet and held things that go through others or hang over them, hands on their fingertips, sliding feet, straight arms, jumps, bodies that stand still. Choose the scene with map, extra_args or console. Build first.",
             json!({
                 "from_s":{"type":"number","minimum":0,"description":"Second of the game at which the film starts, default 0"},
                 "to_s":{"type":"number","description":"Second at which it ends; at most 180 s of film"},
                 "name":{"type":"string","description":"Folder name under Saved/Relay/Film"},
                 "map":{"type":"string","description":"/Game/Maps/Intro; default: the project's"},
-                "extra_args":{"type":"array","items":{"type":"string"},"description":"Command line of the game, e.g. a switch that starts a scene"},
-                "console":{"type":"array","items":{"type":"string"},"description":"Console commands when the game has started"},
+                "extra_args":{"type":"array","items":{"type":"string"},"description":"Command line of the game, e.g. -dpcvars=my.Scene=3, which a scene can read when it begins"},
+                "console":{"type":"array","items":{"type":"string"},"description":"Console commands once the scene runs"},
                 "people":{"type":"array","items":{"type":"string"},"description":"Only actors whose name or class contains one of these; default: everyone with a body"},
                 "fps":{"type":"number","minimum":1,"maximum":120,"description":"Default 30"},
                 "width":{"type":"integer"},"height":{"type":"integer","description":"Default 1280 x 720"},
                 "sound":{"type":"boolean","description":"Default true"},
-                "contacts":{"type":"boolean","description":"Check hands and feet against things in every frame, default true"},
+                "contacts":{"type":"boolean","description":"Look at what hands, feet and held things touch, default true"},
                 "timeout_s":{"type":"integer","minimum":30,"maximum":7200,"description":"For the game, default 1800"},
                 "wait_s":{"type":"integer","minimum":0,"maximum":7200,"description":"How long to wait for a turn on the machine, default 900"},
                 "memory_gb":{"type":"number","minimum":0.5,"maximum":512,"description":"Memory it takes at its largest, for its turn on the machine (default 10)"},"gpu_gb":{"type":"number","minimum":0,"maximum":512,"description":"Graphics memory, likewise (default 5.5)"}

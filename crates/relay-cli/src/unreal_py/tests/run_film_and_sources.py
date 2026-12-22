@@ -1,4 +1,4 @@
-# Checks what film_record.py concludes from its numbers, and asset_audit.py's comparison of sources,
+# Checks film_record.py's cuts and joints (what the numbers say is `unreal_motion.rs`'s), and asset_audit.py's comparison of sources,
 # without an engine. Usage: python3 run_film_and_sources.py   (exit status 0 when every check holds)
 import contextlib, hashlib, io, json, math, os, sys, tempfile
 
@@ -26,25 +26,9 @@ check(film["shots"](camera) == [[0, 69], [70, 119]], "one cut, and neither the w
 check(film["shots"]([]) == [], "no camera, no shots")
 
 
-def turned(degrees):
-    return (0.0, 0.0, math.sin(math.radians(degrees) / 2), math.cos(math.radians(degrees) / 2))
-
-
 # A MetaHuman's face mesh has 200 joints and no hands: counted, it wins over the body and the arms are never looked at.
 kept = [b for b in ("hand_l", "head", "FACIAL_C_NeckBackB", "FACIAL_L_ForeheadInSkin", "lowerarm_twist_01_l") if film["KEEP"].search(b) and not film["SKIP"].search(b)]
 check(kept == ["hand_l", "head"], "the joints that count: %s" % kept)
-
-# The whole body swings, stands still from frame 70 to 109 and swings on; the hand jumps at 20.
-angle = [20 * math.sin(k / 6) if k < 70 else 20 * math.sin(70 / 6) if k < 110 else 20 * math.sin((k - 40) / 6) for k in range(120)]
-person = {"from": 0, "bones": ["pelvis", "hand_r"], "parent": {"hand_r": "pelvis"}, "screen": [[[0.5, 0.5], [0.6, 0.5]]] * 120,
-          "turn": [[turned(0.5 * a), turned(1.5 * a + (40 if k >= 20 else 0))] for k, a in enumerate(angle)]}
-said = film["judge"]({"him": person}, [[0, 119]], [[50, "him", "hand_r", "Glass", 1.5], [51, "him", "hand_r", "Glass", 2.5], [80, "him", "hand_r", "Glass", 0.5]])
-check(len(said["jumps"]) == 1 and said["jumps"][0]["joint"] == "hand_r" and abs(said["jumps"][0]["at_s"] - (2 + 20 / 30)) < 0.02, "the jump: %s" % said["jumps"])
-still = said["motion"][0]
-check(1.1 < still["longest_freeze_s"] < 1.5 and abs(still["freeze_at_s"] - (2 + 71 / 30)) < 0.2, "the freeze: %s" % still)
-check([(c["deepest_cm"], c["from_s"]) for c in said["through"]] == [(2.5, 3.67), (0.5, 4.67)], "two touches of the glass, the deepest first: %s" % said["through"])
-said = film["judge"]({"him": person}, [[0, 19], [20, 119]], [])
-check(said["jumps"] == [], "a pose that changes on the cut is no jump")
 
 
 # ---- the sources

@@ -6,8 +6,8 @@ see; anything else is a finding for the thread that made it.
 ```fish
 set G ~/path/to/game-test        # the main checkout
 set W $G/.relay/worktrees/ue-try
-set R ~/path/to/relay            # until the five pull requests are merged, their last branch holds them all:
-git -C $R fetch origin; git -C $R worktree add $R/../relay-unreal origin/claude/unreal-design-ui
+set R ~/path/to/relay            # until the pull requests are merged, their last branch holds them all:
+git -C $R fetch origin; git -C $R worktree add $R/../relay-unreal origin/claude/story-script
 cd $R/../relay-unreal; cargo build --release -p relay-cli
 fish_add_path --path --move $PWD/target/release; relay unreal-sources --help
 ```
@@ -90,6 +90,39 @@ In a chat of the game's project with Relay's Design tab.
 4. **A second time:** add a text in the widget by hand, change a colour and one word in the design, call `ue_model` with only `design`. The change is there and your text too.
 5. Delete `/Game/RelayTry`.
 
+## 6. What a film says is wrong (D187)
+
+Sections 6 and 7 need no window, nobody playing, and no worktree that was there before. They run in `$B` of "The second run", which is built and holds the game's `dev`:
+its editor closed, and with every line of that run taken out again (`git -C $B status` is clean). On another day, make and build a worktree as its step 1 does.
+
+```fish
+set G ~/dev3/game-test; set B $G/.relay/worktrees/retest-b; set D $B/Saved/Relay/Film/dinner
+cd $B; python3 -c "import numpy"           # step 4 needs it; without it, leave step 4 out
+```
+
+Every call below is a call of the `relay unreal-mcp` tools from `$B`. The dinner starts by itself about a second into the game:
+
+`ue_film {"name": "dinner", "from_s": 3, "to_s": 23, "extra_args": ["-dpcvars=gt.Scene=3,gt.Film=1,gt.PoseLog=1"]}`
+
+The first film may take minutes while Unreal prepares its shaders. It writes `$D/`.
+
+1. **It films:** `film.mp4` is 20 s long with sound (`ffprobe -v error -show_entries stream=codec_type,duration $D/film.mp4`),
+   `notes` holds nothing about hands, things or a failed look, and `people` names `Mara` and `Lily`, not `GTPerson_…`.
+2. **The findings are true:** take the first five lines. Each gives a second of the game; the film begins at 3, so for one at 7.4 s
+   `ffmpeg -v error -ss 4.4 -i $D/film.mp4 -frames:v 1 /tmp/f.png`, and look: the thing is there, on the part it names, and the way
+   out is right. A false one is worth more than a true one: send its line and the frame.
+3. **Nothing big is missed:** a picture every half second, in one:
+   `ffmpeg -v error -i $D/film.mp4 -vf "fps=2,scale=480:-1,tile=5x8" -frames:v 1 /tmp/sheet.png`. What you see there and it does not say is a
+   finding for this list. How it moves is for antho's eye: keep `film.mp4`.
+4. **Resting hands:** the same run wrote `$B/Saved/poses.csv`, and `python3 $B/Art/Animation/seen.py $B/Saved/poses.csv --from 3 --to 23` says how high each waiting
+   wrist lies over the table. The film's own heights: `python3 -c "import json,sys,statistics as t; [print(n,b,round(t.median(x[0] for x in g if x),1)) for n,p in json.load(open(sys.argv[1]))['people'].items() for b,g in p['gap'].items() if b.startswith('hand') and any(g)]" $D/joints.json`.
+   The two are within about 1 cm for a hand that waits most of the time.
+5. **What the look costs:** `python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(1000*d['looked_s']/len(d['camera']), 'ms a frame')" $D/joints.json`.
+   Over 10 is too much.
+6. **Faces:** `people` says `face curves` for all three. None means that `get_all_curve_names` is another name in 5.9.
+7. **A hand that nothing is near** is skipped, and skipping loses nothing: the same film with a wider look, no rebuild. The server reads
+   `RELAY_FILM_NEAR` when it starts, so start it anew with `env RELAY_FILM_NEAR=60 relay unreal-mcp` and film as `"name": "dinner-near"`. The same `clip` lines come.
+
 ## The second run
 
 The first run (21 December 2026, Unreal 5.9.0) found seven faults. This tries what was changed for them, and what those changes could have
@@ -99,7 +132,7 @@ already there, and step 1 proves it.
 ```fish
 set G ~/dev3/game-test; set A $G/.relay/worktrees/retest-a; set B $G/.relay/worktrees/retest-b
 set R ~/dev3/RelayV4/.claude/worktrees/pctest-unreal      # as the first run left it
-git -C $R fetch origin; git -C $R checkout --detach origin/claude/unreal-design-ui      # or a branch that holds it
+git -C $R fetch origin; git -C $R checkout --detach origin/claude/story-script      # holds everything
 cd $R; cargo build --release -p relay-cli; fish_add_path --path --move $R/target/release
 function there; for w in (git -C $G worktree list --porcelain | string replace -rf '^worktree ' ''); echo $w (git --no-optional-locks -C $w status --porcelain 2>/dev/null | md5sum) (stat -c %Y $w/Binaries/Linux/*.modules $w/Intermediate/Build 2>/dev/null); end; end
 there > /tmp/there-before
@@ -131,4 +164,5 @@ there > /tmp/there-before
    `ue_run_tests {"filter": "System.Core.Math"}` in `$B`: note the seconds. Before, it waited for its half hour.
 8. **The scored tasks.** `pgrep -f UnrealTraceServer` empty again, then in `$R`: `python3 bench/unreal/unreal.py setup --at ~/unreal-bench` ends by itself in about
    30 s, and `validate` says `ok` six times.
-9. **Nothing else was touched.** `git -C $G worktree remove --force $A`, `$B` too, `rm -r ~/unreal-bench`, then `there | diff /tmp/there-before -` says nothing.
+9. **Sections 6 and 7,** in `$B`, now: it is built and has the game's `dev`.
+10. **Nothing else was touched.** First keep the film for antho: `cp $B/Saved/Relay/Film/dinner/film.mp4 ~/relay-dinner.mp4`. Then `git -C $G worktree remove --force $A`, `$B` too, `rm -r ~/unreal-bench`, then `there | diff /tmp/there-before -` says nothing.

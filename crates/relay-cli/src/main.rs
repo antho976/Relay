@@ -27,6 +27,7 @@ mod unreal_process;
 mod unreal_seed;
 mod unreal_sources;
 mod unreal_film;
+mod unreal_motion;
 mod engine_turn;
 mod blender;
 mod blender_sandbox;

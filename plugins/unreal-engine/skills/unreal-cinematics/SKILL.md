@@ -25,7 +25,7 @@ Story, dialogue data and subtitle wording are in `unreal-narrative`. Body moveme
 ## The tools for this
 
 Load with ToolSearch: `select:mcp__unreal__ue_film,mcp__unreal__ue_screenshot,mcp__unreal__ue_anim,mcp__unreal__ue_play`.
-`ue_film`: a film with sound, every joint, freezes and jumps; `ue_screenshot`: a picture from any place; `ue_anim`: measure a pose or clip; `ue_anim images`: pictures of a clip; `ue_play`: play with keys, clicks and checks; `ue_python`: Python in the editor.
+`ue_film`: a film with sound, and what is wrong in it: hands in things, sliding feet, freezes, jumps; `ue_screenshot`: a picture from any place; `ue_anim`: measure a pose or clip; `ue_anim images`: pictures of a clip; `ue_play`: play with keys, clicks and checks; `ue_python`: Python in the editor.
 
 ## What good looks like
 
