@@ -379,12 +379,20 @@ fn answer(name: &str, args: &Value) -> Result<Value> {
         "editor.status" => editor_status(),
         "ue_python" => {
             let code = args["code"].as_str().ok_or_else(|| anyhow!("code is required"))?;
-            python_answer(code, secs(args, "timeout_s", 120)).map_err(|error| {
+            // An import is held to its files: read whole, and not an older one over a newer.
+            let project = if crate::unreal_sources::imports(code) { Some(Project::find()?) } else { None };
+            let before = project.as_ref().map(|project| crate::unreal_sources::before(&project.root)).transpose()?;
+            let mut answer = python_answer(code, secs(args, "timeout_s", 120)).map_err(|error| {
                 let said = format!("{error:#}");
                 // A second run of a script that got half way makes everything before that twice.
                 let half = said.starts_with("Python failed") && !said.contains("nothing of it ran") && changes(code);
                 if half { anyhow!("{said}\nwhat it made or changed before that line is still there: look before running it again") } else { error }
-            })
+            })?;
+            if let (Some(project), Some(before)) = (&project, &before) {
+                let wrong = before.after(&project.root, engine_root(project).ok().as_deref());
+                if !wrong.is_empty() { answer["import_problems"] = json!(wrong); }
+            }
+            Ok(answer)
         }
         "ue_toolset" => toolset(&Project::find()?, args),
         "assets.find" => python_json(&script(PY_FIND, args), Duration::from_secs(120)),
@@ -441,6 +449,7 @@ fn answer(name: &str, args: &Value) -> Result<Value> {
             })?;
             if let Some(note) = stale_code(&project, false) { film["code"] = json!(note); }
             if let Some(note) = placeholder_note(&project) { film["assets_missing"] = json!(note); }
+            if let Some(note) = old_assets(&project) { film["assets_old"] = json!(note); }
             Ok(film)
         }
         "log.crash" => crash(&Project::find()?, args["crash"].as_u64().or(args["index"].as_u64()).unwrap_or(0) as usize),
@@ -553,6 +562,7 @@ pub(crate) fn import_fbx(fbx: &Path, mut args: Value) -> Result<Value> {
     let project = Project::find()?;
     guard_project(&project)?;
     let _hold = LockHold::take(&project, &holder_id())?;
+    if let Some(why) = crate::unreal_sources::half(fbx) { bail!("{why}. Nothing was imported"); }
     args["fbx"] = json!(fbx);
     let start = log_len(&project);
     let import_log = |project: &Project| cap_lines(log_since(project, start, Some(r"LogFbx|Interchange|Error|Warning")), MAX_LOG_LINES);
@@ -977,7 +987,7 @@ fn launch_editor(project: &Project, args: &Value) -> Result<Value> {
     let turn_note = turn.hand_to(pid);
     loop {
         if remote("GET", "/remote/info", None, Duration::from_secs(3)).is_ok() {
-            return Ok(told(json!({"pid": pid, "reachable": true, "port": port, "seconds": started.elapsed().as_secs(), "engine": engine, "note": turn_note, "code": stale_code(project, false), "assets_missing": placeholder_note(project)})));
+            return Ok(told(json!({"pid": pid, "reachable": true, "port": port, "seconds": started.elapsed().as_secs(), "engine": engine, "note": turn_note, "code": stale_code(project, false), "assets_missing": placeholder_note(project), "assets_old": old_assets(project)})));
         }
         // Every line since the launch that could be one, not a tail: the failure is logged
         // once, early, and later start-up logging would push it out of any window.
@@ -1386,6 +1396,7 @@ fn play(project: &Project, args: &Value) -> Result<Value> {
         "mode": started["requested"],
         "pawn": first.as_ref().map(|f| if f["pawn"].is_null() { json!("none: the player has no body. The log says why (no PlayerStart, or something in the way where it starts)") } else { f["pawn"].clone() }),
         "code": stale_code(project, true),
+        "assets_old": old_assets(project),
         "played_s": played.as_secs_f64().min(seconds + 5.0),
         "average_fps": fps,
         "fps_warning": if fps.is_some_and(|f| f < 20.0) { json!(if args["width"].is_null() { "Under 20 fps: timings, physics and animation in this session are not representative. Once, it may be shaders: play again. Always, ue_profile says what takes the time; in an editor the person opened, its window may be in the background (Editor Preferences > Performance > Use Less CPU when in Background)." } else { "Under 20 fps: a picture of a given width and height stops the game while it is drawn. Without them it does not." }) } else { Value::Null },
@@ -2104,6 +2115,7 @@ fn project_info(project: &Project) -> Result<Value> {
     let content = project.root.join("Content");
     count_content(&content, &content, &mut counts, &mut maps, &mut seen);
     let engine = engine_root(project);
+    let sources = crate::unreal_sources::check(&project.root, engine.as_deref().ok());
     Ok(json!({
         "name": project.name,
         "uproject": project.uproject,
@@ -2122,6 +2134,8 @@ fn project_info(project: &Project) -> Result<Value> {
         "content_files_by_extension": counts,
         "content_files_scanned": seen,
         "assets_missing": placeholder_note(project),
+        "assets_old": sources.note(&project.root),
+        "sources_old": sources.warning(&project.root),
         "maps": maps,
         "log": project.log_path(),
         "log_exists": project.log_path().is_file(),
@@ -2137,6 +2151,18 @@ fn placeholders(dir: &Path) -> usize {
         let asset = entry.path().extension().is_some_and(|ext| ext == "uasset" || ext == "umap");
         usize::from(asset && meta.len() < 1024 && std::fs::read(entry.path()).is_ok_and(|text| text.starts_with(b"version https://git-lfs")))
     }).sum()
+}
+
+/// Assets the game shows as they were before their source changed.
+fn old_assets(project: &Project) -> Option<String> {
+    crate::unreal_sources::check(&project.root, engine_root(project).ok().as_deref()).note(&project.root)
+}
+
+/// This folder's project, and its engine when it can be found.
+pub(crate) fn project_and_engine() -> Result<(PathBuf, Option<PathBuf>)> {
+    let project = Project::find()?;
+    let engine = engine_root(&project).ok();
+    Ok((project.root, engine))
 }
 
 fn placeholder_note(project: &Project) -> Option<String> {

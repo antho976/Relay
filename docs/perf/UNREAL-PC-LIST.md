@@ -42,3 +42,13 @@ In a chat of the game's project (main checkout), or in Claude Code there. One sm
 7. **A mistake costs nothing:** take a `;` out, both ways. Each names the line, and the editor is still there.
 8. **UnrealBuildTool's own start,** to see what is left to save: `cd $G; time bash ~/Applications/UE_5.9.0/Engine/Build/BatchFiles/Linux/Build.sh GameTestEditor Linux Development -Project=$G/GameTest.uproject`
    with nothing to do, and once more with `-NoUBA`.
+
+## 3. Assets and their sources (D185)
+
+1. **It reads real assets:** `cd $G; time relay unreal-sources | head -20`, twice. The first line says how many sources it compared.
+2. **The editor agrees:** `ue_assets` with `action: audit`, `checks: ["sources"]`. Its `sources_compared` plus `sources_not_here` is about the
+   sum of the first line's two numbers, and the assets it names are the same. If the first line says 0, send one small imported `.uasset`.
+3. **What it names is true:** take one asset it calls old and look at both files' dates.
+4. **Half a file is not imported:** `cd $G; mkdir -p Saved/try; sleep 30 > Saved/try/a.fbx &`, then `ue_python` with
+   `import unreal; t = unreal.AssetImportTask()`. It waits 20 s and says who writes the file. `rm -r $G/Saved/try` after.
+5. **An import still works:** run one of the game's import scripts through `ue_python`: same result as ever, no `import_problems`.

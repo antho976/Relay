@@ -1282,6 +1282,14 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   run left newer arguments behind. A mistake led there too, because the compiler colors its errors and Relay
   did not read them as such. The six tools an Unreal chat starts with come whole with it, in place of a
   look-up first. Measured in `docs/perf/UNREAL-2026-12-21.md`.
+- **D185 An asset's own record of its source decides whether it is current, and which way it is not.** Sources of an
+  Unreal game are too big for git and stay in the checkout that made them, so the game showed old assets, and an import from
+  an old folder put old versions back, both without a word. Every imported asset keeps its source's name, time and
+  MD5 in its header, so files alone answer it in 15 ms: a source that is newer is named with every film, playtest and
+  launch, one that is older with `ue_project_info`, as something not to import. A script that imports is not
+  refused: it waits for files still being written, and its answer says what went back or was read half. Scripts that go
+  around Relay can ask `relay unreal-sources <folder>` first. An asset that records neither time nor MD5, as a font face
+  does, is counted and never called old.
 - **D196 A turn lasts as long as the editor, and a stuck build says so.** A script that starts an editor in the
   background and ends gave its turn back at once, and a second editor started beside the first. A flag for it
   would be one more thing agents forget and one more line every chat reads, so `relay turn` does it unasked: it
