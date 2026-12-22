@@ -323,6 +323,8 @@ cloth.wear(kind, on=f)         shirt tshirt jacket coat vest dress trousers shor
   sleeve leg neck: how far along each it goes, 0 to 1   skirt: one tube round both legs, wider by this a metre down   open: gap of an open front, m
   ease: room round the body, m   wide long: slack round and along (1.1 = 10%)   hold: edges that stay ("neck", "waist")
   cuts=[("hem", (0, 0, .15), (0, 0, -1)), ("neck", at, way)]   where it ends, instead of a kind; at: a point or "bone+x,y,z"
+    with a kind, each is instead of the kind's own there (a cuff: that of the arm it is on); the others stay
+  a body with no head has its neckline at the foot of the neck, or where it ends: open, capped, or with no neck bone
   collar cuffs band placket=True, or how wide, m: folded over, turned back, round the waist, down the front
   hood="up"|"down"   pockets="chest" or [chest hip back cargo]   flaps=True on them   lapels=True on an open front
   pieces={"front": [(x, y), ..], "back", "sleeve", "hood"}   a piece's shape drawn, m, as it lies flat: up the body, down the arm

@@ -63,7 +63,11 @@ struct Ring {
 /// Where a body's own bones say a garment ends, and the seams at its shoulders.
 struct Plan {
     cuts: Vec<Ring>,
+    /// From shoulder to shoulder, what a neck is measured by.
+    broad: f64,
     shoulders: Vec<Ring>,
+    /// Which cuts go round an arm or a leg, and what they go round; not those said.
+    limbs: Vec<(usize, [V; 3])>,
     /// Along each arm, for its sleeve to be unrolled round.
     arms: Vec<[V; 3]>,
     /// Two legs with a seam between them.
@@ -72,6 +76,10 @@ struct Plan {
     skirt: Option<(f64, Vec<V>)>,
     /// Where a hood is sewn on, and how much more room there is in it.
     hood: Option<(Ring, f64)>,
+}
+
+fn middle(p: &[V]) -> V {
+    mul(p.iter().fold([0.; 3], |s, p| add(s, *p)), 1. / p.len() as f64)
 }
 
 fn along(line: &[V], t: f64) -> (V, V) {
@@ -88,8 +96,27 @@ fn along(line: &[V], t: f64) -> (V, V) {
     (line[0], [0., 0., 1.])
 }
 
+/// The foot of a body's neck and of its head. One made to go under another's head may have no bone
+/// for either: then they are where they would be over the middle of its shoulders.
+pub fn throat(bone: impl Fn(&str) -> Option<V>) -> Option<(V, V)> {
+    let (neck, head) = (bone("neck_01"), bone("head"));
+    if let (Some(n), Some(h)) = (neck, head) {
+        return Some((n, h));
+    }
+    let (l, r) = (bone("upperarm_l")?, bone("upperarm_r")?);
+    let (middle, broad) = (mul(add(l, r), 0.5), len(sub(l, r)));
+    let neck = neck.unwrap_or_else(|| head.map_or(add(middle, [0., 0., broad * 0.2]), |h| add(middle, mul(sub(h, middle), 0.4))));
+    Some((neck, head.unwrap_or(add(neck, [0., 0., broad * 0.3]))))
+}
+
+/// How far a point is from an arm or a leg, as a share of how long that is.
+fn from_limb(l: &[V; 3], p: V) -> f64 {
+    let off = |a: V, b: V| { let d = sub(b, a); len(sub(p, add(a, mul(d, (dot(sub(p, a), d) / dot(d, d).max(1e-12)).clamp(0., 1.))))) };
+    off(l[0], l[1]).min(off(l[1], l[2])) / (len(sub(l[1], l[0])) + len(sub(l[2], l[1]))).max(1e-9)
+}
+
 fn plan(w: &Wear, body: Option<&Figure>) -> Result<Plan, String> {
-    let mut p = Plan { cuts: Vec::new(), shoulders: Vec::new(), arms: Vec::new(), legs: false, skirt: None, hood: None };
+    let mut p = Plan { cuts: Vec::new(), broad: 0., shoulders: Vec::new(), limbs: Vec::new(), arms: Vec::new(), legs: false, skirt: None, hood: None };
     let g = body.map(|f| globals(&f.joints, &f.rest()));
     if let Some(k) = KINDS.iter().find(|k| k.name == w.kind) {
         let (Some(f), Some(g)) = (body, &g) else {
@@ -108,9 +135,11 @@ fn plan(w: &Wear, body: Option<&Figure>) -> Result<Plan, String> {
             let waist = match bone("spine_01") { Ok(s) => add(s, mul(sub(s, middle), 0.3)), Err(_) => add(middle, [0., 0., 0.12]) };
             p.cuts.push(Ring { name: "waist", at: [waist[0], waist[1], waist[2]], way: [0., -0.06, 1.], past: [0.; 3] });
         } else {
-            let neck = bone("neck_01")?;
-            let head = bone("head")?;
+            let (l, r) = (bone("upperarm_l")?, bone("upperarm_r")?);
+            p.broad = len(sub(l, r));
+            let (neck, head) = throat(|n| bone(n).ok()).unwrap_or((l, r));
             if w.hood {
+                bone("head")?;
                 // Open at the face: round where a plane goes down through the head's front, its top further forward.
                 let j = names.iter().position(|n| n == "head").unwrap_or(0) as u16;
                 let of = |p: &(&[f32; 3], &crate::rig::Hang)| p.1.iter().filter(|b| b.0 == j).map(|b| b.1).sum::<f32>() > 0.6;
@@ -133,10 +162,12 @@ fn plan(w: &Wear, body: Option<&Figure>) -> Result<Plan, String> {
                 let seam = Ring { name: SHOULDER, at: arm[0], way: out, past: arm[1] };
                 if w.sleeve > 0.02 {
                     let (at, way) = along(&arm, w.sleeve);
+                    p.limbs.push((p.cuts.len(), arm));
                     p.cuts.push(Ring { name: "cuff", at, way, past: [0.; 3] });
                     p.shoulders.push(seam);
                     p.arms.push(arm);
                 } else {
+                    p.limbs.push((p.cuts.len(), arm));
                     p.cuts.push(seam);
                 }
             }
@@ -152,6 +183,7 @@ fn plan(w: &Wear, body: Option<&Figure>) -> Result<Plan, String> {
             p.legs = true;
             for l in &legs {
                 let (at, way) = along(l, w.leg);
+                p.limbs.push((p.cuts.len(), *l));
                 p.cuts.push(Ring { name: "cuff", at, way, past: [0.; 3] });
             }
         } else {
@@ -159,6 +191,7 @@ fn plan(w: &Wear, body: Option<&Figure>) -> Result<Plan, String> {
             p.cuts.push(Ring { name: "hem", at: [middle[0], middle[1], a[2]], way: mul(up, -1.), past: [0.; 3] });
         }
     }
+    let (found, mut said) = (p.cuts.len(), Vec::new());
     for c in &w.cuts {
         let name = EDGES.iter().find(|e| **e == c.name).ok_or("a cut has a name no edge has")?;
         let at = match (&c.at, body, &g) {
@@ -169,11 +202,23 @@ fn plan(w: &Wear, body: Option<&Figure>) -> Result<Plan, String> {
         if len(c.way) < 1e-9 {
             return Err(format!("the {} cut needs a way that is past it, not (0, 0, 0)", c.name));
         }
-        // One said is instead of one found.
-        let near = p.cuts.iter().position(|r| (r.name == *name || r.name == NECK && *name == "neck") && len(sub(r.at, at)) < 0.35);
+        // One said is instead of the one found: there is one neck, waist and hem, and the cuff is that
+        // of the arm or leg it is on, however far along. Those found and not said stay.
+        let instead = (0..found).filter(|i| match p.cuts[*i].name {
+            NECK => *name == "neck",
+            SHOULDER => *name == "cuff",
+            n => n == *name,
+        }).filter_map(|i| match p.limbs.iter().find(|l| l.0 == i) {
+            None => Some((0., i)),
+            Some((_, l)) => Some((from_limb(l, at), i)).filter(|x| x.0 < 0.3),
+        }).min_by(|a, b| a.0.total_cmp(&b.0));
         let ring = Ring { name, at, way: unit(c.way), past: [0.; 3] };
-        match near { Some(i) => p.cuts[i] = ring, None => p.cuts.push(ring) }
+        match instead {
+            Some((_, i)) => { p.cuts[i] = ring; said.push(i) }
+            None => p.cuts.push(ring),
+        }
     }
+    p.limbs.retain(|l| !said.contains(&l.0));
     Ok(p)
 }
 
@@ -195,6 +240,79 @@ pub fn figure(s: &Shape, files: &Files) -> Result<Option<Figure>, String> {
         },
         _ => Ok(None),
     }
+}
+
+/// A body that ends open, at the neck where another head goes on or at a wrist, closed there, and
+/// the edges it ended at. Left open, its inside is as much outside as the rest: it is wrapped in and
+/// out, and a cut may take the inner layer of one sleeve and the outer of the other.
+pub fn ended(m: Mesh) -> (Mesh, Vec<Vec<V>>) {
+    let w = m.weld(1e-6).triangulate();
+    let mut tris: Vec<[u32; 3]> = w.tris().collect();
+    let sides: std::collections::HashSet<[u32; 2]> = tris.iter().flat_map(|t| [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]]).collect();
+    // The other way round, as what closes it goes.
+    let mut open: std::collections::BTreeMap<u32, Vec<u32>> = Default::default();
+    sides.iter().filter(|e| !sides.contains(&[e[1], e[0]])).for_each(|e| open.entry(e[1]).or_default().push(e[0]));
+    if open.is_empty() {
+        return (m, Vec::new());
+    }
+    open.values_mut().for_each(|n| n.sort_unstable());
+    let at: Vec<V> = w.positions.iter().map(|p| wide(*p)).collect();
+    let area = |t: &[u32; 3]| { let [a, b, c] = t.map(|v| at[v as usize]); len(cross(sub(b, a), sub(c, a))) / 2. };
+    // How much skin there is of the piece each point is on.
+    fn root(p: &mut [u32], mut x: u32) -> u32 {
+        while p[x as usize] != x {
+            p[x as usize] = p[p[x as usize] as usize];
+            x = p[x as usize];
+        }
+        x
+    }
+    let mut up: Vec<u32> = (0..at.len() as u32).collect();
+    for t in &tris {
+        for k in 1..3 {
+            let (a, b) = (root(&mut up, t[0]), root(&mut up, t[k]));
+            up[a.max(b) as usize] = a.min(b);
+        }
+    }
+    let mut skin = vec![0f64; at.len()];
+    tris.iter().for_each(|t| skin[root(&mut up, t[0]) as usize] += area(t));
+    let small = w.bounds().map_or(0., |(lo, hi)| 0.02 * len(sub(wide(hi), wide(lo))));
+    let mut tree = None;
+    let mut rims = Vec::new();
+    while let Some((&from, _)) = open.first_key_value() {
+        let mut l = vec![from];
+        while let Some(n) = open.get_mut(&l[l.len() - 1]) {
+            let v = n.remove(0);
+            if n.is_empty() { open.remove(&l[l.len() - 1]); }
+            if v == from { break }
+            l.push(v);
+        }
+        // An eye's or a mouth's hole is no end.
+        if l.len() < 3 || l.iter().map(|v| len(sub(at[*v as usize], at[from as usize]))).fold(0., f64::max) < small {
+            continue;
+        }
+        let round: Vec<u32> = (0..l.len() as u32).collect();
+        let lid: Vec<[u32; 3]> = Mesh::from_faces(l.iter().map(|v| w.positions[*v as usize]).collect(), &[&round]).triangulate().tris().map(|t| t.map(|i| l[i as usize])).collect();
+        // A sheet, a hair card or a cape, has an edge and no end: what would close it is as large as it is.
+        if lid.iter().map(area).sum::<f64>() * 4. > skin[root(&mut up, from) as usize] {
+            continue;
+        }
+        // Nor does a sleeve or a trouser leg end where the arm or the leg comes out of it.
+        let tree = tree.get_or_insert_with(|| relay_mesh::bvh::Bvh::of(&w));
+        let (mut across, mut met) = (0., 0.);
+        for [a, b] in lid.iter().flat_map(|t| [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]]).filter(|e| e[0] < e[1] && !sides.contains(e) && !sides.contains(&[e[1], e[0]])) {
+            let (p, q) = (at[a as usize], at[b as usize]);
+            across += len(sub(q, p));
+            if tree.segment_hits(narrow(add(p, mul(sub(q, p), 0.03))), narrow(add(p, mul(sub(q, p), 0.97)))).is_some() {
+                met += len(sub(q, p));
+            }
+        }
+        if met * 4. > across {
+            continue;
+        }
+        tris.extend(lid);
+        rims.push(l.iter().map(|v| at[*v as usize]).collect());
+    }
+    if rims.is_empty() { (m, rims) } else { (Mesh::from_triangles(w.positions.to_vec(), &tris), rims) }
 }
 
 /// What a garment lies on. A skirt has nothing of the arms past its sleeves: hands that hang beside
@@ -251,7 +369,15 @@ pub fn on(w: &Wear, files: &Files) -> Result<Mesh, String> {
 
 pub fn shell(w: &Wear, files: &Files, wall: &Wall, step: f64, gap: f64) -> Result<Pattern, String> {
     let body = figure(&w.on, files)?;
-    let plan = plan(w, body.as_ref())?;
+    let mut plan = plan(w, body.as_ref())?;
+    // An arm with no hand on it, or a leg with no foot, may end before its cuff would: the cuff is there.
+    for (i, l) in &plan.limbs {
+        let c = &mut plan.cuts[*i];
+        for r in wall.ends.iter().filter(|r| c.name == "cuff" && from_limb(l, middle(r)) < 0.15) {
+            let off = r.iter().map(|p| dot(sub(*p, c.at), c.way)).fold(f64::MAX, f64::min) - 0.004;
+            if off < 0. { c.at = add(c.at, mul(c.way, off)) }
+        }
+    }
     if plan.cuts.is_empty() {
         return Err("a garment with no kind needs cuts=[(\"neck\", (x, y, z), (0, 0, 1)), ..]: without one it has no way in".into());
     }
@@ -260,7 +386,7 @@ pub fn shell(w: &Wear, files: &Files, wall: &Wall, step: f64, gap: f64) -> Resul
     for c in &plan.cuts {
         match c.name {
             SHOULDER => { let c = Ring { name: "cuff", ..s.shoulder(c, c.past)? }; s.cut(&c)? }
-            NECK => { let c = s.neck(c, w.neck)?; s.cut(&c)? }
+            NECK => { let c = s.neck(c, w.neck, wall, plan.broad, ease)?; s.cut(&c)? }
             _ => s.cut(c)?,
         }
     }
@@ -291,8 +417,10 @@ pub fn shell(w: &Wear, files: &Files, wall: &Wall, step: f64, gap: f64) -> Resul
     // Side seams, halfway between front and back at the body's widest.
     let bodies: Vec<u8> = if plan.legs { vec![1, 2] } else { vec![0] };
     let from = piece.iter().copied().max().unwrap_or(0) + 1;
+    // Cut down the middle, what of the back were taken for the front would leave a notch in it.
+    let bare = w.open.and_then(|_| s.bare(plan.broad));
     for (i, b) in bodies.iter().enumerate() {
-        let side = s.side(&piece, *b);
+        let side = s.side(&piece, *b, bare);
         let of: Vec<f64> = s.at.iter().map(|p| p[1] - side(p[2])).collect();
         s.split(of, &mut piece, Some(*b));
         for (t, p) in piece.iter_mut().enumerate() {
@@ -708,7 +836,10 @@ impl Shell {
     fn past(&mut self, c: &Ring, piece: &mut Vec<u8>) -> Result<(Vec<bool>, Vec<bool>), String> {
         let of: Vec<f64> = self.at.iter().map(|p| dot(sub(*p, c.at), c.way)).collect();
         let say = || format!("({:.2}, {:.2}, {:.2})", c.at[0], c.at[1], c.at[2]);
-        let ring = self.ring(&of, c.at).ok_or_else(|| format!("the {} cut at {} meets nothing of the garment", c.name, say()))?;
+        let ring = self.ring(&of, c.at).ok_or_else(|| {
+            let (lo, hi) = self.at.iter().fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p[2]), h.max(p[2])));
+            format!("the {} cut at {} meets nothing of the garment, which is from {lo:.2} to {hi:.2} high there", c.name, say())
+        })?;
         let mut both: Vec<(bool, u8)> = ring.iter().copied().zip(piece.iter().copied()).collect();
         let of = self.divide(of, &ring, &mut both);
         let mark: Vec<bool>;
@@ -760,15 +891,57 @@ impl Shell {
     }
 
     /// Where a neckline goes: at the foot of the neck, where it begins to widen into the shoulders,
-    /// lower in front; `up` it from there, a share of the neck, or below it.
-    fn neck(&self, c: &Ring, up: f64) -> Result<Ring, String> {
+    /// lower in front; `up` it from there, a share of the neck, or below it. On a body that ends
+    /// before its head does, no higher than where it ends.
+    fn neck(&self, c: &Ring, up: f64, wall: &Wall, broad: f64, ease: f64) -> Result<Ring, String> {
         // `c.way` is the whole neck here, from its lowest bone to the head.
-        let at = |t: f64| Ring { name: "neck", at: add(c.at, mul(c.way, t)), way: unit([0., -(0.5 - 0.4 * up.clamp(0., 1.)), 1.]), past: [0.; 3] };
-        let round: Vec<(f64, f64)> = (-10..=20).map(|i| i as f64 * 0.05).filter_map(|t| self.way_round(&at(t)).map(|l| (t, l.0))).collect();
+        let (long, axis) = (len(c.way), unit(c.way));
+        let high = |p: V| dot(sub(p, c.at), axis);
+        let top = |r: f64| wall.points().filter(|p| len(sub(sub(*p, c.at), mul(axis, high(*p)))) < broad * r).map(high).fold(f64::MIN, f64::max);
+        // A head is well past the bone at its foot; a neck cut off is not.
+        let whole = top(0.3) >= long + broad * 0.3;
+        // Not of the shoulders beside it.
+        let top = top(0.1);
+        let rim = wall.ends.iter().filter(|_| !whole).map(|r| (len(sub(middle(r), c.at)), r)).filter(|r| r.0 < broad).min_by(|a, b| a.0.total_cmp(&b.0)).map(|r| r.1);
+        // Lower in front, or as an open end already is.
+        let lean = rim.map_or(0.5 - 0.4 * up.clamp(0., 1.), |r| {
+            let m = middle(r);
+            let (a, b) = r.iter().map(|p| sub(*p, m)).fold((0., 1e-9), |(a, b), d| (a + d[1] * d[2], b + d[1] * d[1]));
+            (a / b).clamp(0., 0.5)
+        });
+        let way = unit([0., -lean, 1.]);
+        let at = |t: f64| Ring { name: "neck", at: add(c.at, mul(c.way, t)), way, past: [0.; 3] };
+        let along = dot(c.way, way);
+        // Under all of an open end; of a closed one, not over it.
+        let end = match rim {
+            Some(r) if along > 0. => r.iter().map(|p| dot(sub(*p, c.at), way)).fold(f64::MAX, f64::min) / along - 0.004 / long,
+            _ => f64::MAX,
+        };
+        let from = if whole { -10 } else { (((top / long).min(end) / 0.05).floor().max(-40.) as i32 - 12).min(-10) };
+        let mut round: Vec<(f64, f64)> = (from..=20).map(|i| i as f64 * 0.05).filter(|t| *t < end).chain((end < 1.).then_some(end)).filter_map(|t| self.way_round(&at(t)).map(|l| (t, l.0))).collect();
+        if !whole {
+            round.retain(|(t, l)| *l > broad * 0.6 && (rim.is_some() || self.highest(&at(*t), axis) + t * long < top - ease - 0.005));
+        }
         let least = round.iter().map(|r| r.1).fold(f64::MAX, f64::min);
-        let thin = round.iter().position(|r| r.1 <= least * 1.001).ok_or("there is no neck to cut a neckline at")?;
-        let foot = round[..=thin].iter().rev().take_while(|r| r.1 < least * 1.35).last().map_or(0., |r| r.0);
-        Ok(at(foot + up))
+        let Some(thin) = round.iter().position(|r| r.1 <= least * 1.001) else {
+            let (p, what) = if top > -long * 2. { (add(c.at, mul(axis, top - 0.02)), "this body ends") } else { (c.at, "nothing of this body is by the foot of its neck,") };
+            return Err(format!("there is no neck to cut a neckline at: {what} at ({:.2}, {:.2}, {:.2}). Say where the garment ends there, a point inside the body and the way out: cuts=[(\"neck\", (x, y, z), (0, -0.3, 1))]; its other ends stay as they are", p[0], p[1], p[2]));
+        };
+        if whole {
+            let foot = round[..=thin].iter().rev().take_while(|r| r.1 < least * 1.35).last().map_or(0., |r| r.0);
+            return Ok(at(foot + up));
+        }
+        // Nothing of the neck is left where it is as wide as the shoulders: the garment ends where the body does.
+        let last = round.last().map_or(0., |r| r.0);
+        let foot = if least > broad * 1.5 { last } else { round[..=thin].iter().rev().take_while(|r| r.1 < least * 1.35).last().map_or(0., |r| r.0) };
+        Ok(at((foot + up).min(last)))
+    }
+
+    /// How far along `axis` from `r.at` the ring nearest it goes.
+    fn highest(&self, r: &Ring, axis: V) -> f64 {
+        let of: Vec<f64> = self.at.iter().map(|p| dot(sub(*p, r.at), r.way)).collect();
+        let ring = self.ring(&of, r.at).unwrap_or_default();
+        self.tris.iter().zip(&ring).filter(|(_, r)| **r).flat_map(|(t, _)| *t).map(|v| dot(sub(self.at[v as usize], r.at), axis)).fold(f64::MIN, f64::max)
     }
 
     /// Where a tailor sets a sleeve in: of the planes over the shoulder the one whose way round
@@ -854,8 +1027,16 @@ impl Shell {
         self.divide(of, &on, piece);
     }
 
-    /// Where the side seam runs on a piece: at each height the middle of where it is widest.
-    fn side(&self, piece: &[u8], one: u8) -> impl Fn(f64) -> f64 {
+    /// Where a neckline as wide as the shoulders is lowest, and halfway between its front and its
+    /// back: above that there is a back and no front.
+    fn bare(&self, broad: f64) -> Option<(f64, f64)> {
+        let (lo, hi) = self.at.iter().zip(&self.rim).filter(|(_, r)| **r == Some("neck")).fold(([f64::MAX; 3], [f64::MIN; 3]), |(l, h), (p, _)| (std::array::from_fn(|k| l[k].min(p[k])), std::array::from_fn(|k| h[k].max(p[k]))));
+        (broad > 0. && hi[0] - lo[0] > broad * 0.75).then(|| (lo[2], (lo[1] + hi[1]) / 2.))
+    }
+
+    /// Where the side seam runs on a piece: at each height the middle of where it is widest;
+    /// up to a neckline that is `bare`, between the front and the back of that.
+    fn side(&self, piece: &[u8], one: u8, bare: Option<(f64, f64)>) -> impl Fn(f64) -> f64 {
         let of: Vec<V> = (0..self.tris.len()).filter(|t| piece[*t] == one).map(|t| self.centre(t)).collect();
         let (lo, hi) = of.iter().fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p[2]), h.max(p[2])));
         let n = (((hi - lo) / 0.03).ceil() as usize).max(1);
@@ -870,6 +1051,11 @@ impl Shell {
         for i in (0..y.len() - 1).rev() { if y[i].is_nan() { y[i] = y[i + 1] } }
         for _ in 0..12 {
             y = (0..y.len()).map(|i| (y[i.saturating_sub(1)] + 2. * y[i] + y[(i + 1).min(y.len() - 1)]) / 4.).collect();
+        }
+        if let Some((top, mid)) = bare {
+            for (i, y) in y.iter_mut().enumerate() {
+                *y += (mid - *y) * ((lo + (i as f64 + 0.5) * 0.03 - top) / 0.06 + 1.).clamp(0., 1.);
+            }
         }
         move |z| {
             let k = ((z - lo) / 0.03 - 0.5).clamp(0., (y.len() - 1) as f64);

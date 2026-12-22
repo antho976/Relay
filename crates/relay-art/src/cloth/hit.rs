@@ -19,6 +19,8 @@ pub struct Wall {
     normals: Vec<[V3; 7]>,
     /// Open sheets have no inside: a point stays on the side it is on.
     pub closed: bool,
+    /// Where the body it is ends open, as at a neck with no head on it: the edges there.
+    pub ends: Vec<Vec<V>>,
 }
 
 /// What a point knows of a wall.
@@ -84,7 +86,12 @@ impl Wall {
             let of = |a: u32, b: u32| or(edge[&[a.min(b), a.max(b)]].0, n);
             [n, of(t[0], t[1]), of(t[1], t[2]), of(t[2], t[0]), up(t[0]), up(t[1]), up(t[2])]
         }).collect();
-        Wall { tree: Bvh::of(&m), normals, closed: open * 10 < edge.len() }
+        Wall { tree: Bvh::of(&m), normals, closed: open * 10 < edge.len(), ends: Vec::new() }
+    }
+
+    /// The corners of its triangles.
+    pub fn points(&self) -> impl Iterator<Item = V> + '_ {
+        self.tree.triangles().iter().flatten().map(|p| wide(*p))
     }
 
     pub fn bounds(&self) -> (V3, V3) {

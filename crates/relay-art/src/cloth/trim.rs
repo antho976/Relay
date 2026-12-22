@@ -43,7 +43,11 @@ impl Body {
     fn of(w: &Wear, files: &Files) -> Result<Body, String> {
         let f = super::wear::figure(&w.on, files)?.ok_or("pockets, a hood and a belt find their places by the body's bones, and what this is worn on has none")?;
         let g = globals(&f.joints, &f.rest());
-        let at = f.joints.iter().zip(&g).map(|(j, g)| (plain(&j.name), g.t)).collect();
+        let mut at: HashMap<String, V3> = f.joints.iter().zip(&g).map(|(j, g)| (plain(&j.name), g.t)).collect();
+        // A body with no bone for its neck has it where the garment was cut by.
+        if let Some((n, _)) = super::wear::throat(|n| at.get(n).map(|p| p.map(f64::from))) {
+            at.entry("neck_01".into()).or_insert(n.map(|x| x as f32));
+        }
         Ok(Body { at })
     }
 
