@@ -42,6 +42,9 @@ pub struct Film {
     /// What the recorder did not look at, and why.
     #[serde(default)]
     pub unchecked: Vec<String>,
+    /// The bodies that `people` left out: not missing from the film, not filmed.
+    #[serde(default)]
+    pub passed_over: Vec<String>,
 }
 
 #[derive(Deserialize)]

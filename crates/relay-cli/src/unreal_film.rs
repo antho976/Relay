@@ -9,6 +9,9 @@ use std::process::Command;
 use std::time::Duration;
 
 const RECORDER: &str = include_str!("unreal_py/film_record.py");
+/// What a film was asked for, beside it: the map, the extra arguments and the seconds. A film
+/// without it is not compared with.
+const ASKED: &str = "asked.json";
 /// Every frame is a picture on disk until the film is made: 3 minutes of 1080p are about 13 GB.
 const LONGEST_S: f64 = 180.0;
 
@@ -48,7 +51,12 @@ pub fn film(game: &Game, args: &Value) -> Result<Value> {
     if let Some(map) = args["map"].as_str().and_then(|m| m.split(['?', '.']).next()).and_then(|m| m.strip_prefix("/Game/")) {
         ensure!(game.root.join("Content").join(format!("{map}.umap")).is_file(), "there is no map /Game/{map}: ue_project_info lists the maps of this project");
     }
-    let out = folder(&game.root.join("Saved/Relay/Film"), args["name"].as_str().unwrap_or("film"))?;
+    let films = game.root.join("Saved/Relay/Film");
+    let out = folder(&films, args["name"].as_str().unwrap_or("film"))?;
+    let map = args["map"].as_str().filter(|m| !m.is_empty()).map(|m| m.split(['?', '.']).next().unwrap_or_default().to_string());
+    let extra: Vec<&str> = args["extra_args"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let asked = json!({"map": map, "extra_args": extra, "from": ask.from, "to": ask.to});
+    std::fs::write(out.join(ASKED), asked.to_string())?;
     let sound_name = format!("relay-{}", uuid::Uuid::new_v4().simple());
     let given = json!({
         "out": out, "from": ask.from, "to": ask.to, "fps": ask.fps, "width": ask.size[0], "height": ask.size[1],
@@ -76,6 +84,7 @@ pub fn film(game: &Game, args: &Value) -> Result<Value> {
     if let Some(gb) = result.as_object_mut().and_then(|answer| answer.remove("peak_gb")).and_then(|gb| gb.as_f64()) {
         crate::engine_turn::remember(game.root, "film", gb);
     }
+    add_since_last(&mut result, &films, &out, &asked);
     result["seconds"] = json!(started.elapsed().as_secs());
     // Once a chat, which has one of these servers.
     static TOLD: std::sync::Once = std::sync::Once::new();
@@ -86,6 +95,47 @@ pub fn film(game: &Game, args: &Value) -> Result<Value> {
         result["notes"].as_array_mut().expect("a list").push(json!(note));
     }
     Ok(result)
+}
+
+/// The film made before `now` that it is held against: of the same map and extra arguments, with
+/// seconds in common, and the newest of those. Films with no record of what was asked are skipped.
+fn earlier(films: &Path, now: &Path, asked: &Value) -> Option<PathBuf> {
+    let (from, to) = (asked["from"].as_f64()?, asked["to"].as_f64()?);
+    let made = std::fs::metadata(now.join(ASKED)).and_then(|m| m.modified()).ok()?;
+    let found: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(films).into_iter().flatten().flatten().map(|e| e.path())
+        .filter(|path| path != now)
+        .filter_map(|path| {
+            // A film that failed before its joints were written is not one to hold against.
+            if !path.join("joints.json").is_file() { return None }
+            let record = path.join(ASKED);
+            let theirs: Value = serde_json::from_slice(&std::fs::read(&record).ok()?).ok()?;
+            let shares = theirs["from"].as_f64()? < to && theirs["to"].as_f64()? > from;
+            if !(shares && theirs["map"] == asked["map"] && theirs["extra_args"] == asked["extra_args"]) { return None }
+            let when = std::fs::metadata(&record).ok()?.modified().ok()?;
+            (when <= made).then_some((when, path))
+        })
+        .collect();
+    found.into_iter().max_by_key(|found| found.0).map(|(_, path)| path)
+}
+
+/// `since_last`: what changed since the film before, held against it. Reads two films and runs
+/// nothing. None when there is no film to hold it against.
+fn since_last(films: &Path, now: &Path, asked: &Value) -> Result<Option<Value>> {
+    let Some(before) = earlier(films, now, asked) else { return Ok(None) };
+    let name = |path: &Path| path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let (old, new) = (crate::unreal_motion::Film::read(&before)?, crate::unreal_motion::Film::read(now)?);
+    Ok(Some(crate::unreal_compare::since(&name(&before), &name(now), &old, &new)))
+}
+
+/// Puts `since_last` into the answer, or one note why it is not there. Whatever goes wrong in it is
+/// that note: a film is never failed by its comparison.
+fn add_since_last(answer: &mut Value, films: &Path, now: &Path, asked: &Value) {
+    let compared = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| since_last(films, now, asked))).unwrap_or_else(|_| Err(anyhow!("it panicked")));
+    match compared {
+        Ok(Some(said)) => answer["since_last"] = said,
+        Ok(None) => {}
+        Err(error) => { if let Some(notes) = answer["notes"].as_array_mut() { notes.push(json!(format!("since_last was not made: {error:#}"))); } }
+    }
 }
 
 /// A new folder under `parent` named after the film: `name`, then `name-2`.
@@ -316,6 +366,110 @@ mod tests {
         assert!(lines.iter().any(|l| l.contains("Scene-Body-right-hand") && l.contains("SM_Sword")), "the hand with the sword: {lines:?}");
         assert!(lines.iter().any(|l| l.contains("Scene-Giant") && l.contains("Robe at calf_l, let through at export")), "{lines:?}");
         assert!(answer["accepted_problems"][0].as_str().unwrap().contains("because: his legs stand in the dark"), "{answer}");
+    }
+
+    /// A film of the stand-in game in `films`, with the record `film()` keeps beside it; None without python3.
+    fn made(films: &Path, name: &str, args: &[&str], to: f64, extra: Value) -> Option<(PathBuf, Value)> {
+        let out = films.join(name);
+        std::fs::create_dir_all(&out).unwrap();
+        crate::unreal_motion::tests::filmed(&out, args)?;
+        let asked = json!({"map": null, "extra_args": extra, "from": 0.0, "to": to});
+        std::fs::write(out.join(ASKED), asked.to_string()).unwrap();
+        Some((out, asked))
+    }
+
+    /// Takes a body out of a film's joints, as if it had vanished from the game.
+    fn without(film: &Path, body: &str) {
+        let mut joints: Value = serde_json::from_slice(&std::fs::read(film.join("joints.json")).unwrap()).unwrap();
+        joints["people"].as_object_mut().unwrap().remove(body).expect("a body of the film");
+        std::fs::write(film.join("joints.json"), joints.to_string()).unwrap();
+    }
+
+    /// `since_last` of a film made after the others in `films`.
+    fn since(films: &Path, now: &(PathBuf, Value)) -> Option<Value> {
+        since_last(films, &now.0, &now.1).unwrap()
+    }
+
+    #[test]
+    fn since_last_says_what_moved_and_is_not_made_without_an_earlier_film() {
+        let root = tempfile::tempdir().unwrap();
+        let films = root.path().join("Saved/Relay/Film");
+        let Some((first, first_asked)) = made(&films, "first", &["--seconds", "4"], 4.0, json!([])) else { return };
+        let (later, asked) = made(&films, "second", &["--seconds", "4", "--shift", "8"], 4.0, json!([])).unwrap();
+        let said = since(&films, &(later.clone(), asked.clone())).unwrap();
+        assert_eq!(said["against"], "first", "{said}");
+        assert_eq!(said["bodies"], "none missing or new", "{said}");
+        assert!(said["moved"][0].as_str().unwrap().starts_with("Mara right hand: up to 8.0 cm ("), "{said}");
+        assert!(said["pictures"].as_str().unwrap().contains("\"first\", \"second\""), "{said}");
+        assert!(said.to_string().len() < 700, "{} bytes: the answer of a film is capped whole", said.to_string().len());
+        // The film before the first has nothing to be held against: only the films made before are.
+        assert!(since_last(&films, &first, &first_asked).unwrap().is_none());
+        // Another map, other arguments or seconds none in common: not that film.
+        assert!(since_last(&films, &later, &json!({"map": null, "extra_args": ["-scene=2"], "from": 0.0, "to": 4.0})).unwrap().is_none());
+        assert!(since_last(&films, &later, &json!({"map": "/Game/Other", "extra_args": [], "from": 0.0, "to": 4.0})).unwrap().is_none());
+        assert!(since_last(&films, &later, &json!({"map": null, "extra_args": [], "from": 9.0, "to": 12.0})).unwrap().is_none());
+        // A film that failed before its joints were written is not compared with either.
+        let failed = films.join("failed");
+        std::fs::create_dir_all(&failed).unwrap();
+        std::fs::write(failed.join(ASKED), asked.to_string()).unwrap();
+        let (third, third_asked) = made(&films, "third", &["--seconds", "4"], 4.0, json!([])).unwrap();
+        assert_eq!(since(&films, &(third.clone(), third_asked.clone())).unwrap()["against"], "second");
+        // A film with no record of what it was asked is not compared with.
+        std::fs::remove_file(films.join("first").join(ASKED)).unwrap();
+        std::fs::remove_file(films.join("second").join(ASKED)).unwrap();
+        assert!(since(&films, &(third, third_asked)).is_none());
+    }
+
+    #[test]
+    fn a_body_that_is_gone_is_missing_and_one_that_appears_is_new() {
+        let root = tempfile::tempdir().unwrap();
+        let films = root.path().join("Saved/Relay/Film");
+        let Some(_) = made(&films, "first", &["--seconds", "4"], 4.0, json!([])) else { return };
+        let (second, asked) = made(&films, "second", &["--seconds", "4"], 4.0, json!([])).unwrap();
+        without(&second, "Lily");
+        assert_eq!(since(&films, &(second, asked)).unwrap()["bodies"], json!(["Lily is missing: in first, not in second"]));
+        let root = tempfile::tempdir().unwrap();
+        let films = root.path().join("Saved/Relay/Film");
+        made(&films, "first", &["--seconds", "4"], 4.0, json!([])).unwrap();
+        let (second, asked) = made(&films, "second", &["--seconds", "4"], 4.0, json!([])).unwrap();
+        without(&films.join("first"), "Lily");
+        assert_eq!(since(&films, &(second, asked)).unwrap()["bodies"], json!(["Lily is new: in second, not in first"]));
+    }
+
+    /// `people` leaves bodies out of a film on purpose: they are not missing from it, nor new in the other.
+    #[test]
+    fn a_film_with_people_asked_for_does_not_say_the_others_are_missing() {
+        let root = tempfile::tempdir().unwrap();
+        let films = root.path().join("Saved/Relay/Film");
+        let Some(_) = made(&films, "full", &["--seconds", "4"], 4.0, json!([])) else { return };
+        let (mara, asked) = made(&films, "mara", &["--seconds", "4", "--people", "mara"], 4.0, json!([])).unwrap();
+        assert!(crate::unreal_motion::Film::read(&mara).unwrap().passed_over.contains(&"Lily".to_string()));
+        assert_eq!(since(&films, &(mara, asked)).unwrap()["bodies"], "none missing or new");
+        let root = tempfile::tempdir().unwrap();
+        let films = root.path().join("Saved/Relay/Film");
+        made(&films, "mara", &["--seconds", "4", "--people", "mara"], 4.0, json!([])).unwrap();
+        let (full, asked) = made(&films, "full", &["--seconds", "4"], 4.0, json!([])).unwrap();
+        assert_eq!(since(&films, &(full, asked)).unwrap()["bodies"], "none missing or new");
+    }
+
+    /// Only the faults of the seconds both films cover are new; an earlier film that cannot be read is one error.
+    #[test]
+    fn faults_are_held_over_the_seconds_both_films_cover_and_a_broken_film_is_said_so() {
+        let root = tempfile::tempdir().unwrap();
+        let films = root.path().join("Saved/Relay/Film");
+        let Some(_) = made(&films, "clean", &["--good", "--seconds", "4"], 4.0, json!([])) else { return };
+        let (faulty, asked) = made(&films, "faulty", &[], 8.0, json!([])).unwrap();
+        let said = since(&films, &(faulty.clone(), asked.clone())).unwrap();
+        let fresh: Vec<&str> = said["faults_new"].as_array().unwrap().iter().map(|l| l.as_str().unwrap()).collect();
+        assert!(fresh.iter().any(|l| l.contains("into SM_Glass")), "{said}");
+        assert!(fresh.iter().all(|l| !l.contains("7.00 s")), "the jump at 7 s is past the seconds both cover: {said}");
+        assert!(said.to_string().len() < 1_000, "{} bytes: the answer of a film is capped whole", said.to_string().len());
+        std::fs::write(films.join("clean").join("joints.json"), "{").unwrap();
+        assert!(since_last(&films, &faulty, &asked).unwrap_err().to_string().contains("is not what ue_film writes"));
+        let mut answer = json!({"notes": []});
+        add_since_last(&mut answer, &films, &faulty, &asked);
+        assert!(answer.get("since_last").is_none(), "{answer}");
+        assert!(answer["notes"][0].as_str().unwrap().starts_with("since_last was not made: ") && answer["notes"].as_array().unwrap().len() == 1, "{answer}");
     }
 
     #[test]

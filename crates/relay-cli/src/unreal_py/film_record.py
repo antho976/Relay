@@ -964,7 +964,8 @@ class Film(object):
             loose[3] = names.get(loose[3], loose[3])
         with open(os.path.join(OUT, "joints.json"), "w", encoding="utf-8") as f:
             json.dump({"fps": FPS, "from": float(ARGS["from"]), "size": SIZE, "shots": shots(self.camera), "camera": self.camera, "people": people,
-                       "through": self.touches, "things": self.things, "loose": self.loose or [], "unchecked": self.unchecked(), "looked_s": round(self.looked, 2)}, f, separators=(",", ":"))
+                       "through": self.touches, "things": self.things, "loose": self.loose or [], "unchecked": self.unchecked(), "looked_s": round(self.looked, 2),
+                       "passed_over": sorted(set(self.called(k) for k in self.passed_over))}, f, separators=(",", ":"))
 
     def unchecked(self):
         """What nobody looked at, and why: silence about it is not approval."""

@@ -279,6 +279,66 @@ fn cut_out(film: &Path, of: &Film, frame: usize, mid: [f32; 2], half: f32, side:
     image::RgbImage::from_raw(side, side, ran.stdout).ok_or_else(|| anyhow!("no picture at {at:.2} s of {}: {}", film.display(), String::from_utf8_lossy(&ran.stderr).trim()))
 }
 
+// ------------------------------------------------------------------ since the last film
+
+/// `ue_film`'s `since_last`: `new` held against `old`, the film made before it. Only the seconds and
+/// the bodies both films cover count: a body that `people` left out of one film is not missing from
+/// it. Bodies are matched by name, not by class and place as `same` does for `ue_anim`: among several
+/// bodies of one class, a missing one would otherwise be paired with its neighbour. Bodies missing or
+/// new come first, then the faults that are new, then the biggest moves.
+pub fn since(old_name: &str, new_name: &str, old: &Film, new: &Film) -> Value {
+    let (lo, hi) = (old.from.max(new.from), old.second(old.camera.len()).min(new.second(new.camera.len())));
+    let inside = |film: &Film, frame: usize| (lo..=hi).contains(&film.second(frame));
+    let covers = |film: &Film, p: &Person| (0..p.frames()).any(|k| inside(film, k + p.from));
+    let mut bodies: Vec<String> = Vec::new();
+    let mut both: Vec<(&String, &Person, &Person)> = Vec::new();
+    for (name, p) in old.people.iter().filter(|(_, p)| covers(old, p)) {
+        match new.people.get(name) {
+            Some(q) if covers(new, q) => both.push((name, p, q)),
+            _ if new.passed_over.contains(name) => {}
+            _ => bodies.push(format!("{name} is missing: in {old_name}, not in {new_name}")),
+        }
+    }
+    for name in new.people.iter().filter(|(_, p)| covers(new, p)).map(|(n, _)| n) {
+        match old.people.get(name) {
+            Some(q) if covers(old, q) => {}
+            _ if old.passed_over.contains(name) => {}
+            _ => bodies.push(format!("{name} is new: in {new_name}, not in {old_name}")),
+        }
+    }
+    // Frames of the older film that fall in the seconds both cover, and their frames in the newer.
+    let (pairs, _) = moments(old, new);
+    let pairs: Vec<Option<usize>> = pairs.into_iter().enumerate().map(|(k, at)| at.filter(|_| inside(old, k))).collect();
+    let mut moved: Vec<(f32, String)> = both.iter().flat_map(|(name, p, q)| person(old, p, q, &pairs, name, None)).map(|m| (m.0, m.1)).collect();
+    moved.sort_by(|x, y| y.0.total_cmp(&x.0));
+    // Faults of the bodies the newer film has, in the seconds both cover.
+    let names: Vec<String> = new.people.iter().filter(|(_, p)| covers(new, p)).map(|(n, _)| n.clone()).collect();
+    let within = |judged: Vec<Finding>, film: &Film| -> Vec<Finding> { judged.into_iter().filter(|f| inside(film, f.at)).collect() };
+    let was = seen(&within(judge(old).findings, old), &names);
+    let now = seen(&within(judge(new).findings, new), &names);
+    let fresh: Vec<String> = now.iter().filter(|g| !was.iter().any(|w| w.0.kind == g.0.kind && w.0.who == g.0.who && w.0.part == g.0.part && w.0.thing == g.0.thing))
+        .map(|g| line(new, &g.0, &g.1.iter().collect::<Vec<_>>())).collect();
+    let mut out = serde_json::Map::new();
+    out.insert("against".into(), json!(old_name));
+    out.insert("seconds".into(), json!(format!("{lo:.2} to {hi:.2} s")));
+    out.insert("bodies".into(), if bodies.is_empty() { json!("none missing or new") } else { json!(bodies) });
+    if !fresh.is_empty() {
+        let mut shown: Vec<String> = fresh.iter().take(SINCE_FAULTS).cloned().collect();
+        if fresh.len() > SINCE_FAULTS { shown.push(format!("and {} more", fresh.len() - SINCE_FAULTS)); }
+        out.insert("faults_new".into(), json!(shown));
+    } else {
+        out.insert("faults_new".into(), json!("none"));
+    }
+    let lines: Vec<&String> = moved.iter().take(SINCE_MOVES).map(|m| &m.1).collect();
+    out.insert("moved".into(), if lines.is_empty() { json!(format!("nothing by more than {MOVED_CM} cm")) } else { json!(lines) });
+    out.insert("pictures".into(), json!(format!("ue_anim with films [\"{old_name}\", \"{new_name}\"] shows both pictures")));
+    Value::Object(out)
+}
+
+/// Lines of `since`: the faults new, and the biggest moves.
+const SINCE_FAULTS: usize = 3;
+const SINCE_MOVES: usize = 3;
+
 // ------------------------------------------------------------------ every clip
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -455,7 +515,7 @@ mod tests {
 
     #[test]
     fn a_shot_that_got_longer_does_not_move_the_next() {
-        let film = |shots: Vec<[usize; 2]>| Film { fps: 30.0, from: 0.0, size: [1280.0, 720.0], camera: vec![[0.0; 7]; shots.last().unwrap()[1] + 1], shots, people: BTreeMap::new(), through: Vec::new(), things: Vec::new(), loose: Vec::new(), unchecked: vec![] };
+        let film = |shots: Vec<[usize; 2]>| Film { fps: 30.0, from: 0.0, size: [1280.0, 720.0], camera: vec![[0.0; 7]; shots.last().unwrap()[1] + 1], shots, people: BTreeMap::new(), through: Vec::new(), things: Vec::new(), loose: Vec::new(), unchecked: vec![], passed_over: vec![] };
         let (pairs, by_shot) = moments(&film(vec![[0, 9], [10, 19]]), &film(vec![[0, 14], [15, 20]]));
         assert!(by_shot);
         assert_eq!((pairs[9], pairs[10], pairs[15], pairs[16]), (Some(9), Some(15), Some(20), None));
