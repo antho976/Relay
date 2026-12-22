@@ -4,7 +4,7 @@
   "title": "RELAY v4 command bus",
   "description": "Generated from crates/relay-bus by `relay schema`. Do not edit; see docs/engine/BUS.md.",
   "version": 1,
-  "op_count": 499,
+  "op_count": 500,
   "envelope": {
     "request": {
       "$ref": "#/$defs/Request"
@@ -6569,6 +6569,28 @@
       },
       "result": {
         "$ref": "#/$defs/ChatPlanOut"
+      }
+    },
+    "chat.split": {
+      "summary": "Split this chat's job into parts that share no file, each done by a chat of its own once the person agrees. Relay starts them, in order, joins their work and tells this chat once, when all are done. Called again before the answer, it takes the place of the first",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "session",
+      "actors": "agent_only",
+      "doors": "all",
+      "emits": [
+        "ask.changed",
+        "notify.new",
+        "notify.changed"
+      ],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/ChatSplitIn"
+      },
+      "result": {
+        "$ref": "#/$defs/ChatSplitOut"
       }
     },
     "chat.plan.get": {
@@ -28122,6 +28144,13 @@
           "$ref": "#/$defs/StepState",
           "description": "`todo` when left out.",
           "default": "todo"
+        },
+        "chat": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The chat that does this step, once `chat.split` gave it one: Relay's to write, and the\nstep's state with it."
         }
       },
       "required": [
@@ -28174,6 +28203,84 @@
       "required": [
         "file",
         "by"
+      ]
+    },
+    "ChatSplitIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "parts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChatSplitPart"
+          },
+          "description": "Two to eight, each after the ones it needs."
+        }
+      },
+      "required": [
+        "parts"
+      ]
+    },
+    "ChatSplitPart": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "What the part does, in a line: its chat's name."
+        },
+        "brief": {
+          "type": "string",
+          "description": "What its chat has to know, which has not read this one: the goal, what is decided, how to\ncheck it."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Every file or folder it changes, from the folder's root, new ones too."
+        },
+        "after": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "description": "The parts it starts after, from 1: its checkout begins with their work."
+        }
+      },
+      "required": [
+        "text",
+        "brief",
+        "files"
+      ],
+      "description": "One part of a job split over chats."
+    },
+    "ChatSplitOut": {
+      "type": "object",
+      "properties": {
+        "ask_id": {
+          "type": "integer",
+          "format": "int64",
+          "description": "The question the person answers before any chat starts."
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What to look at before the chats start: files of the parts that someone else holds, and\nthose that are not there, so new or a slip."
+        },
+        "next": {
+          "type": "string",
+          "description": "What happens next."
+        }
+      },
+      "required": [
+        "ask_id",
+        "notes",
+        "next"
       ]
     },
     "ChatPlanGetOut": {

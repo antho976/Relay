@@ -1451,6 +1451,35 @@ pub(crate) fn tell(engine: &Engine, session_id: Id, text: &str, at_work: bool, o
     }
 }
 
+/// Relay's own words to a chat, whether its agent runs or not: one asleep is started to read them,
+/// as the person's next words would start it. False when it can take none now (it runs in a
+/// terminal, its checkout is being made).
+pub(crate) fn rouse(engine: &Arc<Engine>, session: &Session, text: &str) -> bool {
+    if tell(engine, session.id, text, true, false) {
+        return true;
+    }
+    if engine.pty(session.id).is_some_and(|pty| !pty.exited()) || checkout::making(engine, session.id) || !Path::new(&session.worktree).exists() {
+        return false;
+    }
+    if record(engine, session.id, &session.name, &Event::User { text: text.to_string(), from: Who::Relay, about: None, pictures: Vec::new() }).is_none() {
+        return false;
+    }
+    checkout::again(engine, session.id, vec![text.to_string()]);
+    true
+}
+
+/// The last thing a chat's agent wrote: what its turn came to.
+pub(crate) fn last_words(engine: &Engine, session_id: Id) -> Option<String> {
+    let page = with_db(engine, |db| db.page(session_id, None, None, 64 * 1024)).ok()?;
+    let mut last = None;
+    for event in page.events() {
+        if let Ok(Event::Text { parent: None, text, .. }) = serde_json::from_value(event.event()) {
+            last = Some(text);
+        }
+    }
+    last
+}
+
 /// Whether the chat's temporary folder is over its limit and its agent was told: sets it, and
 /// answers what it was.
 pub(crate) fn over_tmp(engine: &Engine, session_id: Id, over: bool) -> bool {
@@ -1866,6 +1895,7 @@ fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, pieces: 
             }
         };
         let (asks, done) = (matches!(event, Event::Ask { .. }), matches!(event, Event::Done { .. }));
+        let went_well = matches!(event, Event::Done { ok: true, .. });
         // The turn that begins with a piece is said at once, so that piece is too.
         if event.partial() && !changed {
             gather(pieces, event);
@@ -1877,6 +1907,8 @@ fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, pieces: 
         if done {
             // What the turn came to, for the chats after this one.
             crate::past::turn_ended(engine, agent.session_id);
+            // A part of a job split over chats may be done with it.
+            crate::split::turn_ended(engine, agent.session_id, went_well);
         }
         // An ask is a change too: the chat's list entry counts what waits for the person.
         if changed || asks {

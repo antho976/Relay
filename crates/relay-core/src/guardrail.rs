@@ -746,7 +746,7 @@ pub fn role_allowlist(cfg: &GuardrailConfig, role: Role) -> &Vec<String> {
 /// inverse or a version, and the Video plugin decides where they exist at all. Asking the person
 /// something (`ask.*`, D171) is the way out for a role that may do little else. A chat's plan
 /// (`chat.plan`) is its own to write, and what tells the others which files it works on.
-pub const OPEN_TO_EVERY_ROLE: &[&str] = &["ask.*", "design.*", "video.*", "chat.plan", "chat.show", "rule.list", "undo.*"];
+pub const OPEN_TO_EVERY_ROLE: &[&str] = &["ask.*", "design.*", "video.*", "chat.plan", "chat.split", "chat.show", "rule.list", "undo.*"];
 
 /// Would layer 3 admit `op` for `role`? The escape hatches (`bus_writes`, `allow_ui`) are a
 /// property of the session, not the role, so callers apply those separately.

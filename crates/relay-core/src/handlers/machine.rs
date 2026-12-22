@@ -193,6 +193,7 @@ pub fn session_exited(engine: &std::sync::Arc<Engine>, session_id: relay_bus::ty
 pub fn release_session(engine: &Engine, session_id: relay_bus::types::Id) {
     if let Some(engine) = engine.arc() {
         crate::runs::session_closed(&engine, session_id);
+        crate::split::closed(&engine, session_id);
     }
     if engine.turns.release(|_, holder, _| holder == Some(session_id)) > 0 {
         turns::announce(engine);

@@ -71,6 +71,7 @@ pub mod sessions;
 mod shell;
 pub mod skills;
 pub mod socket;
+pub mod split;
 pub mod store;
 pub mod threads;
 pub mod time;
