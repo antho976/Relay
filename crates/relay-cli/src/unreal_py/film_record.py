@@ -921,7 +921,13 @@ class Film(object):
                 self.console(command)
         # This runs after a frame was drawn, so what is switched on now is on from the next one.
         if n == max(FIRST, 1) - 1:
-            self.console("r.DumpingMovie -1")
+            self.quick = self.room_for_quick()
+            if self.quick:
+                os.makedirs(os.path.join(OUT, "frames"), exist_ok=True)
+                self.console("DisableAllScreenMessages")  # as the dump does by itself
+                self.picture(0)
+            else:
+                self.console("r.DumpingMovie -1")
             if SOUND:
                 try:
                     unreal.AudioMixerLibrary.start_recording_output(self.world, (LAST - FIRST) / FPS + 1.0)
@@ -941,6 +947,26 @@ class Film(object):
             if n >= LAST - 1:
                 self.cut()
                 self.state = "ending"
+            else:
+                self.picture(len(self.camera))
+
+    def room_for_quick(self):
+        """Whether every frame can be on the disk as it is, twice over, and 5 GB left."""
+        try:
+            return shutil.disk_usage(OUT).free > 2 * (LAST - FIRST + 1) * SIZE[0] * SIZE[1] * 4 + 5e9
+        except Exception:
+            return False
+
+    def picture(self, k):
+        """Asks for the next frame drawn. The engine's own dump packs each into a PNG while the game waits, which
+        took most of a film. A picture asked for by name has the format of its name, and a bitmap is only
+        written down; while the dump is on, names are not heard."""
+        if self.quick and k == 3 and not os.path.isfile(os.path.join(OUT, "frames", "MovieFrame00000.bmp")):
+            self.quick = False
+            self.notes.append("the engine did not write its frames as bitmaps, so it packs them, which is slower; the first %d are missing" % k)
+            self.console("r.DumpingMovie -1")
+        if self.quick:
+            self.console('Shot filename="%s" -nosuffix' % os.path.join(OUT, "frames", "MovieFrame%05d.bmp" % k))
 
     def cut(self):
         self.console("r.DumpingMovie 0")
@@ -1025,9 +1051,9 @@ class Film(object):
     def gather(self):
         """This run's pictures, when the engine put them among the project's screenshots after all."""
         mine, shared = os.path.join(OUT, "frames"), unreal.Paths.convert_relative_path_to_full(unreal.Paths.screen_shot_dir())
-        if os.path.isdir(mine) or not os.path.isdir(shared):
+        if os.path.isdir(mine) and os.listdir(mine) or not os.path.isdir(shared):
             return
-        os.mkdir(mine)
+        os.makedirs(mine, exist_ok=True)
         for name in os.listdir(shared):
             path = os.path.join(shared, name)
             if name.startswith("MovieFrame") and os.path.getmtime(path) >= self.began:

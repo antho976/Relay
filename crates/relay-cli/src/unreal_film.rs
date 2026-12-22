@@ -203,7 +203,7 @@ fn finish(root: &Path, out: &Path, wav: &Path, ask: &Ask, timed_out: bool) -> Re
 
     let joints = crate::unreal_motion::Film::read(out)?;
     for (n, [a, b]) in joints.shots.iter().enumerate() {
-        if let Some(frame) = frames.get((a + b) / 2) { std::fs::copy(frame, out.join(format!("shot-{:02}.png", n + 1)))?; }
+        if let Some(frame) = frames.get((a + b) / 2) { as_png(frame, &out.join(format!("shot-{:02}.png", n + 1)))?; }
     }
     let judged = crate::unreal_motion::judge(&joints);
     let accepted = crate::unreal_accepted::read(root, &joints);
@@ -236,9 +236,23 @@ fn finish(root: &Path, out: &Path, wav: &Path, ask: &Ask, timed_out: bool) -> Re
 
 /// The frames in order; their names are numbered.
 fn pictures(dir: &Path) -> Result<Vec<PathBuf>> {
-    let mut frames: Vec<PathBuf> = std::fs::read_dir(dir).map(|e| e.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "png")).collect()).unwrap_or_default();
+    let mut frames: Vec<PathBuf> = std::fs::read_dir(dir).map(|e| e.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "png" || x == "bmp")).collect()).unwrap_or_default();
     frames.sort();
+    // The engine numbers its own PNGs by itself: among bitmaps (`film_record.py`, picture), when they were written says the order.
+    if frames.windows(2).any(|two| two[0].extension() != two[1].extension()) {
+        frames.sort_by_cached_key(|path| (std::fs::metadata(path).and_then(|m| m.modified()).ok(), path.clone()));
+    }
     Ok(frames)
+}
+
+/// A frame as a PNG at `to`: the bitmaps go with the folder.
+fn as_png(frame: &Path, to: &Path) -> Result<()> {
+    if frame.extension().is_some_and(|x| x == "png") {
+        std::fs::copy(frame, to)?;
+    } else {
+        image::open(frame).with_context(|| format!("reading {}", frame.display()))?.into_rgb8().save(to)?;
+    }
+    Ok(())
 }
 
 fn encode(frames: &[PathBuf], sound: Option<&Path>, fps: f64, film: &Path) -> Result<()> {
@@ -246,17 +260,21 @@ fn encode(frames: &[PathBuf], sound: Option<&Path>, fps: f64, film: &Path) -> Re
     let list = film.with_extension("txt");
     let lines: String = frames.iter().map(|f| format!("file '{}'\nduration {}\n", f.display().to_string().replace('\'', "'\\''"), 1.0 / fps)).collect();
     std::fs::write(&list, lines)?;
-    let mut command = Command::new("ffmpeg");
-    command.args(["-y", "-v", "error", "-f", "concat", "-safe", "0", "-i"]).arg(&list);
-    if let Some(sound) = sound {
-        command.arg("-i").arg(sound).args(["-c:a", "aac", "-b:a", "192k"]);
-    }
-    command.args(["-r", &fps.to_string(), "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p", "-frames:v", &frames.len().to_string(), "-movflags", "+faststart"]).arg(film);
-    let ran = relay_core::proc::output_with_timeout(&mut command, Duration::from_secs(1800)).context("running ffmpeg")?;
+    let with = |encoder: &[&str]| -> Result<()> {
+        let mut command = Command::new("ffmpeg");
+        command.args(["-y", "-v", "error", "-f", "concat", "-safe", "0", "-i"]).arg(&list);
+        if let Some(sound) = sound {
+            command.arg("-i").arg(sound).args(["-c:a", "aac", "-b:a", "192k"]);
+        }
+        command.args(["-r", &fps.to_string()]).args(encoder).args(["-pix_fmt", "yuv420p", "-frames:v", &frames.len().to_string(), "-movflags", "+faststart"]).arg(film);
+        let ran = relay_core::proc::output_with_timeout(&mut command, Duration::from_secs(1800)).context("running ffmpeg")?.ok_or_else(|| anyhow!("ffmpeg did not finish"))?;
+        ensure!(ran.status.success(), "ffmpeg: {}", String::from_utf8_lossy(&ran.stderr).trim());
+        Ok(())
+    };
+    // On the graphics card where there is one that does it; else, and where that fails, on the processor.
+    let made = with(&["-c:v", "h264_nvenc", "-preset", "p6", "-tune", "hq", "-rc", "vbr", "-cq", "19", "-b:v", "0"]).or_else(|_| with(&["-c:v", "libx264", "-crf", "16"]));
     let _ = std::fs::remove_file(&list);
-    let ran = ran.ok_or_else(|| anyhow!("ffmpeg did not finish"))?;
-    ensure!(ran.status.success(), "ffmpeg: {}", String::from_utf8_lossy(&ran.stderr).trim());
-    Ok(())
+    made
 }
 
 /// What went wrong by the log: its errors, or its last lines when it has none. Not the ones every
@@ -388,6 +406,32 @@ mod tests {
     /// `since_last` of a film made after the others in `films`.
     fn since(films: &Path, now: &(PathBuf, Value)) -> Option<Value> {
         since_last(films, &now.0, &now.1).unwrap()
+    }
+
+    /// Bitmaps are frames as PNGs are, in the order they were written where the engine mixed the two,
+    /// and what is kept of them is a PNG.
+    #[test]
+    fn a_film_is_made_of_bitmaps_as_of_pngs() {
+        let dir = tempfile::tempdir().unwrap();
+        let grey = |k: u8| image::RgbImage::from_pixel(64, 64, image::Rgb([k * 60, k * 60, k * 60]));
+        let at = std::time::SystemTime::UNIX_EPOCH;
+        for (n, name) in ["MovieFrame00000.bmp", "MovieFrame00001.bmp", "MovieFrame00000.png", "MovieFrame00001.png"].iter().enumerate() {
+            let path = dir.path().join(name);
+            grey(n as u8).save(&path).unwrap();
+            std::fs::File::options().write(true).open(&path).unwrap().set_modified(at + Duration::from_secs(n as u64 + 1)).unwrap();
+        }
+        let frames = pictures(dir.path()).unwrap();
+        let shown: Vec<u8> = frames.iter().map(|f| image::open(f).unwrap().into_rgb8().get_pixel(0, 0)[0]).collect();
+        assert_eq!(shown, [0, 60, 120, 180]);
+        for (n, frame) in frames.iter().enumerate() {
+            let kept = dir.path().join(format!("kept-{n}.png"));
+            as_png(frame, &kept).unwrap();
+            assert!(std::fs::read(&kept).unwrap().starts_with(b"\x89PNG"));
+        }
+        if Command::new("ffmpeg").arg("-version").output().is_err() { return }
+        let film = dir.path().join("film.mp4");
+        encode(&frames, None, 10.0, &film).unwrap();
+        assert!(std::fs::metadata(&film).unwrap().len() > 0 && !film.with_extension("txt").exists());
     }
 
     #[test]
