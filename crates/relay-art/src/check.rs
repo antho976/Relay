@@ -38,6 +38,9 @@ pub struct Rules {
     pub texels: [f32; 2],
     pub texture_max: u32,
     pub texture_mb: f32,
+    /// It is looked at from arm's length: what is painted or sculpted is, unless this says no.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub close: Option<bool>,
 }
 
 impl Default for Rules {
@@ -45,7 +48,7 @@ impl Default for Rules {
         Rules {
             matches: Vec::new(),
             name: "default".into(),
-            budget: 60_000,
+            budget: 120_000,
             max_materials: 12,
             max_hull_verts: 255,
             closed: false,
@@ -58,6 +61,7 @@ impl Default for Rules {
             texels: [150., 40_000.],
             texture_max: 4096,
             texture_mb: 90.,
+            close: None,
         }
     }
 }
@@ -266,6 +270,72 @@ pub fn looks(m: &relay_mesh::Mesh) -> Vec<Look> {
     out
 }
 
+/// What gives a prop away close to: corners on what should be round, and sides nobody touched.
+fn unfinished(m: &relay_mesh::Mesh, sculpted: bool) -> Vec<Look> {
+    let mut out = Vec::new();
+    let Some(n) = m.v3s("normal") else { return out };
+    let (lo, hi) = m.bounds().unwrap_or_default();
+    let size = (0..3).map(|k| hi[k] - lo[k]).fold(0f32, f32::max);
+    let m = &m.weld(1e-6);
+    if m.corners() != n.len() {
+        return out;
+    }
+    let e = relay_mesh::Edges::new(m);
+    let ways: Vec<[f32; 3]> = (0..m.faces()).map(|f| m.face_normal(f)).collect();
+    let area: Vec<f32> = (0..m.faces()).map(|f| m.face_area(f)).collect();
+    // An edge the light runs over as if it were round, whose corner stands out by more than half a
+    // millimetre: at arm's length that is most of a pixel.
+    let (mut long, mut worst, mut at) = (0f32, 0f32, None);
+    let mut side: Vec<u32> = (0..m.faces() as u32).collect();
+    fn root(o: &mut [u32], mut x: u32) -> u32 {
+        while o[x as usize] != x {
+            o[x as usize] = o[o[x as usize] as usize];
+            x = o[x as usize];
+        }
+        x
+    }
+    for i in 0..e.len() {
+        let Some((a, b)) = e.twin_faces(i) else { continue };
+        let turn = relay_mesh::math::dot(ways[a as usize], ways[b as usize]).clamp(-1., 1.).acos();
+        if turn < 0.01 {
+            let (a, b) = (root(&mut side, a), root(&mut side, b));
+            side[a.max(b) as usize] = a.min(b);
+            continue;
+        }
+        let c = e.corners_of(i);
+        let smooth = relay_mesh::math::dot(n[c[0] as usize], ways[a as usize]) < 0.9995;
+        if sculpted || !smooth || !(0.26..1.).contains(&turn) {
+            continue;
+        }
+        let [p, q] = e.verts[i].map(|v| m.positions[v as usize]);
+        let l = relay_mesh::math::len(relay_mesh::math::sub(q, p));
+        // The faces' width across it.
+        let wide = (area[a as usize].min(area[b as usize]) * 2. / l.max(1e-6)).min(l * 40.);
+        let out_by = wide / 2. * (turn / 4.).tan();
+        if out_by > 5e-4 {
+            long += l;
+            if turn > worst {
+                (worst, at) = (turn, Some(a as usize));
+            }
+        }
+    }
+    if long > size {
+        let sides = (std::f32::consts::TAU / worst).round();
+        out.push(Look { check: "coarse", message: format!("something round has about {sides} sides: seen close, its corners show"), fix: "seg=48 to 96 on lathes, tubes and cylinders this large", face: at });
+    }
+    if !sculpted {
+        let mut sums = std::collections::HashMap::new();
+        for f in 0..m.faces() as u32 {
+            *sums.entry(root(&mut side, f)).or_insert(0f32) += area[f as usize];
+        }
+        let all: f32 = area.iter().sum();
+        if let Some((f, a)) = sums.into_iter().max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0))).filter(|(_, a)| *a > 0.02 && *a > all * 0.12) {
+            out.push(Look { check: "untouched", message: format!("a side of {:.2} m2 is dead flat, its edges as they were cut: seen close, it looks unfinished", a), fix: "sculpt it: solid.box(..).weather(\"stone\" | \"wood\" | \"metal\" | \"clay\"), art_spec(\"sculpt\")", face: Some(f as usize) });
+        }
+    }
+    out
+}
+
 pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> AssetCheck {
     let f = &built.finished;
     let m = &f.mesh;
@@ -277,7 +347,7 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
         recipe?.parts.get(p).map(|p| p.span.clone())
     };
     if r.triangles > rules.budget {
-        push("budget", Severity::Error, format!("{} triangles, over the {} budget of class {}", r.triangles, rules.budget, rules.name), "use fewer seg on lathes and tubes, or bev=0 on boxes too small to see".into(), None);
+        push("budget", Severity::Error, format!("{} triangles, over the {} budget of class {}", r.triangles, rules.budget, rules.name), "done(tris=) for what is sculpted, fewer seg on small lathes and tubes, bev=0 on boxes too small to see; or a larger budget for its class: Nanite takes 200,000 as easily".into(), None);
     }
     if f.mats.len() > rules.max_materials {
         push("materials", Severity::Error, format!("{} material slots, most is {}", f.mats.len(), rules.max_materials), "merge materials that look alike".into(), None);
@@ -388,6 +458,18 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
     }
     for l in &built.looks {
         push(l.check, Severity::Warning, l.message.clone(), l.fix.into(), l.face.and_then(part_span));
+    }
+    let sculpted = crate::sculpt::net::marked(m);
+    let close = rules.close.unwrap_or(sculpted || f.maps.is_some());
+    // Not of a broken piece or a file from elsewhere, which no line of a recipe can mend.
+    if rules.close != Some(false) && recipe.is_some() {
+        for l in unfinished(m, sculpted).into_iter().filter(|l| close || l.check == "coarse") {
+            push(l.check, Severity::Warning, l.message, l.fix.into(), l.face.and_then(part_span));
+        }
+        if close && f.maps.is_none() && f.worn.is_empty() {
+            let (what, fix) = if sculpted { ("it is sculpted but not painted: its pits, grain and marks are lost, and a tile repeats over it", "a.texture({\"Mat\": tex.like(..)}) bakes them") } else { ("only repeating tiles are on it: seen close, nothing on it is its own", "a.texture({\"Mat\": tex.like(..)}) paints it") };
+            push("unbaked", Severity::Warning, what.into(), fix.into(), None);
+        }
     }
     for note in &f.notes {
         push("collision", Severity::Warning, note.clone(), "use collide=\"boxes\" or \"mesh\"".into(), None);

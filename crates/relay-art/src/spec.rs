@@ -37,13 +37,14 @@ art_render(path, ...)        a finished picture (icon, sprite sheet, promo) with
 Loop: write recipe -> art_build -> fix failures by their recipe line -> art_query for fit and contact ->
 one art_view to look -> art_export. Errors give file:line:col and the fix; unknown options are errors.
 Topics, each read before that kind of work: art_spec("textures") painted maps in the .glb with a.texture(...);
-art_spec("solids") cuts, bevels, bends, models from files, fewer triangles, broken pieces; art_spec("figures")
+art_spec("solids") cuts, bevels, bends, models from files, fewer triangles, broken pieces; art_spec("sculpt") any prop seen
+close: worn, chipped, cracked, dripping, baked down to a light mesh; art_spec("figures")
 characters and anything with bones; art_spec("cloth") blankets, curtains, pillows, clothes that fall into folds;
 art_spec("clips") animation, and looking at it; art_spec("render") finished pictures; art_spec("checks"), art_spec("layout"), art_spec("perf").
 "#;
 
 /// Every topic, for the tools' own texts.
-pub const TOPICS: &str = "core, solids, figures, cloth, clips, textures, render, checks, layout or perf";
+pub const TOPICS: &str = "core, solids, sculpt, figures, cloth, clips, textures, render, checks, layout or perf";
 
 /// Shapes worked on after they are made.
 const SOLIDS: &str = r#"A solid is a shape to work on before it joins an asset with a.add(solid, mat). Every call gives a new solid.
@@ -57,7 +58,8 @@ Work: .cut(b, ...) .join(b, ...) .keep(b, ...)   out of it, one body with it, on
   .thicken(t)   a sheet gets thickness; a closed body gets walls t thick     .smooth(steps=1, sharp=180)
   .fewer(tris=N) or .fewer(error=metres)     .dense(edge)   split, so that a bend or rough has points to move
   .bend(90, axis="x", start, end)   along x, up in z     .twist(deg, axis="z")   .taper(k, axis="z")
-  .rough(amount, size, seed=1)   stone, bark, worn edges     .move(at, rot, scale)   .mirror("x")
+  .rough(amount, size, seed=1)   lumps, for what is seen from afar     .move(at, rot, scale)   .mirror("x")
+  .weather("stone") .worn() .chips() .snap() .drips() .push(field) ...   sculpting: art_spec("sculpt")
 a.add(solid, mat, at, rot, inside="Pine")   inside: the material of the faces a cut made.
 a.ply(w, d, t, mat, bend=lambda x, y: z, k=.3)   pressed plywood with its plies at the edge.
 a.done(lods=[.5, .2])   sparser versions, written as SM_X_LOD1.glb ...
@@ -69,6 +71,40 @@ body = body.cut(solid.cyl(.05, 1, at=(0, 0, .2), rot=(0, 90, 0))).bevel(.004)
 a.add(body, "Pine", inside="PineCut")
 a.done(lods=[.5], shatter=shatter(6))
 ```"#;
+
+/// What a prop seen close is made with.
+const SCULPT: &str = r#"A prop a player walks up to is a shape, sculpted, then painted. Three lines do it, and no Blender:
+```
+a = Asset("SM_Block")
+a.add(solid.box((1, .5, .5)).weather("stone", age=.6, seed=5), "Stone")
+a.texture({"Stone": tex.like("limestone")}).done()
+```
+The sculpted body has a million triangles. done() keeps it, thins a copy for the game and bakes all of it, colour, normals, shade
+and marks, into that copy's pictures (their size too is chosen: a block of 1 m gets 2048). A few seconds a prop; colours after that are quick.
+
+solid.weather("stone" | "wood" | "metal" | "clay", age=.6, seed=1, scale=1, grain=None)   all that years do, in the right order
+Or piece by piece; every size is metres and suits the body when left out:
+  .worn(r, uneven=.7)          outward edges worn round, here more and there less
+  .chips(n, size)              pieces broken off edges and corners; size: how deep the deepest is
+  .snap(at, way, rough, grain) all past a rough plane at `at` broken off; grain="x": in splinters along x (a plank, a beam)
+  .drips(n=14, r, long=.7, pool=0)   runs down from its top edges, and the puddle it stands in, `pool` wide: wax, slime, tar
+  .tooled(deep, wide)  .pits(size, deep, share=.4)  .cracks(size, deep, share=.4, grain)  .dents(size, deep, share=.35)
+  .push(field, low=, edge=, broken=, run=)   the surface moved out by any tex field, metres; a second field marks where
+  .mark("low", field)          a mark alone. seed= and fine= (metres between points) go with all of them
+Order: cut and join first, worn, chips, snap, drips, then push and pits. A cut after sculpting leaves a sharp new edge.
+Marks: broken (fresh break) edge (rubbed) low (pit, crack, tool mark) run (melted), 0 to 1. Every ready material reads them;
+your own coats do with tex.mark("low").
+
+  cross = tex.stamp((0, 0, .5), .09, "cross", soft=.004)
+  slab.push(-.0045 * cross, low=cross)                                    # carved in, dirt lies in it
+  solid.box((1.7, .17, .045)).weather("wood", grain="x").snap((.6, 0, 0), (1, .2, 0), grain="x")
+  solid.lathe(candle, seg=96).worn(.0015).drips(n=16, r=.004, pool=.02)
+
+Triangles: done(tris=N) for all that is sculpted, .fewer(tris=N) on one solid. Left out: about 40,000, more for what is larger
+than a man, fewer when its shape needs no more. In the hand or in a close shot 40,000 to 60,000; in a room 10,000 to 20,000;
+from afar 2,000, or lods=[.4, .1]. With Unreal's Nanite do not save: tris=200000, no lods.
+Round things that are not sculpted: seg=48 to 96 in close view, 24 in a room. The build says `coarse`, `untouched` and `unbaked`.
+Worked examples (block, altar, candles, sword, bench, iron door, pot): crates/relay-art/recipes/sculpt.star."#;
 
 /// Bodies on bones.
 const FIGURES: &str = r#"A Figure is a mesh on bones with its clips. It faces -Y, +Z up, its left is +X, feet on z = 0.
@@ -232,7 +268,7 @@ const TEXTURES: &str = r##"Textures by code. No UVs to lay, no picture to draw: 
 a.texture(mats, size=2048, light=False, over=[], high=[], ...)   # before .done(); f.texture(...) on a Figure
   mats: {"Name used in mat=": material}. A material is a ready one, a tex.layer, or a list of them.
   Every painted material becomes one, M_<Asset>, with one set of pictures. Those not named stay as they were.
-  size 256 to 4096. light=True: leaves the bevels off the mesh and bakes them (a figure: bakes the skin before
+  size 256 to 4096; left out, a sculpted prop's is chosen by how much of it there is. What is sculpted is baked by itself. light=True: leaves the bevels off the mesh and bakes them (a figure: bakes the skin before
   it was thinned). high=[solid | (solid, "Mat")]: detail baked on and not kept. cage: metres rays start out.
   over: layers over all of it. dense={"Mat": 2}: more pixels there. uv="keep": the file's own UVs.
   out="glb" (inside) | "png" (T_<Asset>_BC/_N/_ORM.png beside it) | "both" | "png16" (beside, normals in 16 bits)
@@ -378,11 +414,12 @@ pub fn topic(name: &str) -> Option<&'static str> {
     Some(match name {
         "" | "core" => CORE,
         "solids" | "solid" => SOLIDS,
+        "sculpt" | "sculpting" => SCULPT,
         "figures" | "figure" => FIGURES,
         "clips" | "clip" => CLIPS,
         "checks" => r#"Checks come from art.toml at the worktree root (all optional):
 [defaults]
-budget = 60000        # triangles
+budget = 120000       # triangles; 300000 is fine with Nanite
 max_materials = 12
 max_hull_verts = 255
 closed = false        # every edge two faces
@@ -403,6 +440,7 @@ Failures: budget, materials, name, uv, texel, color, degenerate, flipped, inside
 [defaults] for texture(): texels = [150, 40000]  # pixels a metre
 texture_max = 4096    # pixels a side
 texture_mb = 90       # on the graphics card, one asset
+close = true          # seen from arm's length (what is painted or sculpted is, unless false): coarse, untouched, unbaked
 A failing check stops art_export. One that must stay so: accept=[{"check": "poke", "of": "Robe", "why": "only his back is seen, in the dark"}].
 of: the model, clip, garment or bone, when that check fails in several places. ue_film repeats what was accepted of the bodies it films.
 Texture findings: uv_overlap, uv_outside, uv_stretch, unpainted, texels, texture_size, texture_memory, black, white, bake_miss."#,

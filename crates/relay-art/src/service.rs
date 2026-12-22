@@ -344,6 +344,16 @@ impl Service {
         if let Some(hint) = self.body_hint(root, rel, &made) {
             v["skill"] = json!(hint);
         }
+        // Once a build, not once a model: which are props a player may walk up to, only the agent knows.
+        let bare: Vec<&str> = out.iter().filter(|o| {
+            let (f, r) = (&o.built.finished, &o.built.report);
+            let size = (0..3).map(|k| r.bbox_max[k] - r.bbox_min[k]).fold(0f32, f32::max);
+            o.at.is_none() && f.maps.is_none() && f.worn.is_empty() && !crate::sculpt::net::marked(&f.mesh) && (0.05..4.).contains(&size) && cfg.rules_for(&o.name).close != Some(false)
+        }).map(|o| o.name.as_str()).collect();
+        if !bare.is_empty() {
+            let more = if bare.len() > 3 { format!(" and {} more", bare.len() - 3) } else { String::new() };
+            v["unfinished"] = json!(format!("{}{more}: cut shapes with repeating tiles only. One that is seen close wants sculpting and its own pictures: art_spec(\"sculpt\"); art.toml close = false says a class is not", bare[..bare.len().min(3)].join(", ")));
+        }
         v["assets"] = json!(lines);
         if !bodies.is_empty() {
             v["figures"] = json!(bodies);

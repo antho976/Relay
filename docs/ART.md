@@ -10,6 +10,7 @@ relay-solid, the drawing the v5 window already uses.
 | Mesh kernel | `crates/relay-mesh` (root workspace) | Flat arrays (positions, face offsets, corner vertices), typed layers by domain behind `Arc`, edges from sorted `u64` keys, the report (open, flipped, non-manifold edges, shells, genus, volume, first leak), weld, triangulation with holes, a BVH for rays and nearest points |
 | Recipes | `crates/relay-art/src/starlib.rs`, `recipe.rs` | Starlark: `Asset` with box, span, sheet, lathe, tube, loft, bolt, hull, done; rr, rect, arc, flat, put, xf, Rng, `math`, `vec`. Calls record parts with their line and column; nothing is built during evaluation |
 | Shapes | `shapes.rs` | Each call as kit.py builds it: rounded boxes with Blender's bevel triangle count, sheets with holes and rounded rims, lathe, tube (parallel transport, turned corners), loft; kit.py's UVs and wear |
+| Sculpting | `sculpt/` | Props seen close: worn, chipped, snapped, dripping, pitted, cracked, any field pushed, at a million triangles; marks; thinned and baked by `done()` |
 | Solids | `solid.rs`, `star_solid.rs` | Shapes worked on before they join an asset: cut, join, keep, bevel, thicken, smooth, fewer, dense, bend, twist, taper, rough; models read from `.glb`/`.fbx`; `done(lods=, shatter=)` |
 | Figures | `star_figure.rs`, `rig/` | Bodies on bones: `skeleton.rs` (templates), `grow.rs` (one skin over muscles), `wear.rs` (clothes cut from the skin), `human/` (people ready made: `body.rs`, `head.rs`, `hair.rs`, `field.rs` and `skin.rs` for the mesh, `hang.rs` for the weights), `helpers.rs` (twist and half bones), `make.rs` (weights, things held, face shapes), `act.rs` and `feet.rs` (clips), `moved.rs` (a clip on another body), `check.rs` and `motion.rs` (what is wrong), `film.rs` (strips), `glb.rs`, `fbx.rs` |
 | Cloth | `star_cloth.rs`, `cloth/` | `pattern.rs` (cloth cut and laid), `wear.rs` (garments round a body), `solve.rs` (the solver), `hit.rs` (what it lies on), `mod.rs` (one fall and its report, kept by content; thickness, hems, UVs, piping) |
@@ -46,7 +47,7 @@ relay-art render art/home.star '{"of": "SM_Tap", "light": "studio", "floor": "sh
 relay-art stop
 ```
 
-`relay-art spec solids`, `spec figures` and `spec clips` are the whole recipe API of each, with an
+`relay-art spec solids`, `spec sculpt`, `spec figures` and `spec clips` are the whole recipe API of each, with an
 example a test builds. What follows is how they work and what to expect of them.
 
 `--local` runs a call in the CLI's own process instead of the daemon; `--pretty` spreads the JSON
@@ -92,6 +93,54 @@ is one cached part, built again when any step of it changes. Cuts are made on cl
 and faces a cut made can have their own material (`inside=`). `bevel` works after any cut, on the
 edges that point outward. `done(shatter=shatter(8))` gives the whole asset and its pieces, which
 fit together, as `SM_X_S00` and on; `done(lods=[.5])` gives `SM_X_LOD1.glb`.
+
+## Sculpting
+
+What made Blender's props look better than Art's was not Blender: its scripts moved a million points by functions, noted where
+they had, and baked all of it onto a light mesh, where Art cut 14,000 triangles with rough boxes and repeated a tile over them.
+`sculpt/` does that natively. `relay-art spec sculpt` is its whole API; `recipes/sculpt.star` holds five props made against their Blender
+twins (a block, a slab, an altar's top, candles, a sword) and three that never had one (a broken bench, an iron door, a clay pot).
+
+```python
+a.add(solid.box((1, .5, .5)).weather("stone", age=.6, seed=5), "Stone")
+a.texture({"Stone": tex.like("limestone")}).done()
+```
+
+- **Two ways to hold a body.** What takes away or puts on (`worn`, `chips`, `snap`, `drips`) is done on a grid of distances to the skin
+  (`grid.rs`): wearing round is the distance blurred and only ever added, a break is the larger of two numbers, a run the smaller. The skin is
+  then drawn anew, one point a cell where the planes about it meet, so it comes back closed, one sheet, and never through itself. What only
+  moves the skin (`push`, `pits`, `cracks`, `tooled`, `dents`, and all of metal) is done on its points (`net.rs`, `skin.rs`), split until they are
+  fine enough; faces a move would turn over are eased. Steps that follow each other share one grid. Sharp thin things (a blade) never go on the
+  grid, which would blunt them.
+- **How fine.** 620,000 squares over the skin (1.2 million triangles; a block of 1 m: 2 mm), shared out between an asset's sculpted parts; `fine=`
+  says otherwise. A grid holds 110 million places at most, then it gets coarser.
+- **Sizes** left out follow the body: a cube root of its box, and how thick its walls are (twice its volume over its skin).
+- **Marks** are point layers (`mark:broken`, `edge`, `low`, `run`), carried through cut, join, move, bend, dense, smooth and fewer.
+- **Baked without asking** (`engine.rs`). `done()` keeps the fine body, thins a copy whose small lumps were eased away first (or its few faces would
+  fold over every pit), all smooth, and hands the fine one to `tex::apply` as the detailed model: `.fewer()` on the solid or `done(tris=)` say how
+  many. Fields of the paint (cavity, edge, marks) are worked out on the fine body. With no `texture()` the build says `unbaked`.
+- **Said when it looks unfinished** (`check.rs`): `coarse` (corners on what should be round stand out by half a millimetre and more), and of what is painted,
+  sculpted or `close = true` in `art.toml`: `untouched` (a large side dead flat, as it was cut) and `unbaked` (only tiles on it). The build adds one line,
+  `unfinished`, naming props with nothing but tiles.
+- **Same recipe, same bytes,** on any number of threads.
+
+Against Blender's scripts, on a Ryzen 7 9800X3D with other work running (2026-12-22, release without LTO, one process each, nothing cached):
+
+| Prop | Art: triangles, picture | whole run | peak memory | Blender: triangles, picture |
+| --- | --- | --- | --- | --- |
+| Block 1 x .5 x .5 m | 41,780, 2048 | 4.0 s | 1.0 GB | 40,000, 2048; 92 s on 6 threads |
+| Slab .8 x .8 x .2 m | 40,000, 2048 | 3.6 s | 1.0 GB | 40,000, 2048 |
+| Altar's top 1 x 2.44 m | 58,670, 4096 | 7.5 s | 1.9 GB | 60,000, 4096 |
+| Three candles | 39,994, 2048 | 4.1 s | 1.2 GB | 45,000, 2048; 93 s on 6 threads |
+| Sword | 27,952, 4096 | 7.2 s | 2.3 GB | 60,000, 4096 |
+| Bench, five planks | 34,916, 2048 | 2.9 s | 1.0 GB | |
+| Iron door, seven parts | 58,366, 4096 | 9 to 11 s | 2.7 GB | |
+| Clay pot | 40,000, 2048 | 6.3 s | 1.4 GB | |
+
+All eight in one run: 45 to 55 s, 3.9 GB. Not as good yet: splinters are coarse close to, and a thinned mesh shows small steps at a break's sharp rim under a
+light that grazes it; wax, skin and marble let no light in, which is the game material's to do.
+
+Once built, a changed colour paints again in under a second at 2048; the sculpted body stays in the memory cache.
 
 ## Characters
 

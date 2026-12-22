@@ -7,7 +7,7 @@ description: Writing and fixing relay-art Starlark recipes (.star) for game art 
 
 You write art as a recipe and the tool builds it; you never see a viewport. Read `art_spec` once
 (under 1,500 tokens) for props and rooms, and the topic for more: `solids` (cuts, bevels, bends, models
-from files, LODs, broken pieces), `figures` (anything with bones) and `clips` (moving it).
+from files, LODs, broken pieces), `sculpt` (any prop seen close), `figures` (anything with bones) and `clips` (moving it).
 
 ## The loop
 
@@ -23,6 +23,17 @@ from files, LODs, broken pieces), `figures` (anything with bones) and `clips` (m
    player sees. One that may stay is named: `accept=[{"check": "poke", "of": "Robe", "why": "only his back is seen"}]`.
    The film's answer repeats it, and so does your report. In an Unreal project `ue_model {art: recipe, into: "/Game/..."}` exports
    and brings all of it into the game, the first time and after every change; an import script of your own loses clips and placed actors.
+
+## A prop seen close
+
+What a player walks up to is never a cut shape with a tile on it. `art_spec("sculpt")` first; there is nothing here that needs Blender.
+
+1. Block it out with solids, true in size: round things with `seg=48` to `96`, no `.rough()`, no broken bits cut out with boxes.
+2. `.weather("stone" | "wood" | "metal" | "clay", age=, seed=)` on each solid, or `.worn`, `.chips`, `.snap`, `.drips`, `.cracks`,
+   `.push(field)` where this one thing was hurt. Another `seed=` for each of several alike.
+3. `.texture({"Stone": tex.like("limestone"), ...})` with no size, then `.done()`: the detail is baked for you, on about 40,000 triangles.
+   `done(tris=)` by how near it is seen (12,000 in a room, 60,000 in a close shot, 200,000 for Nanite).
+4. Look at it lit, whole and at `zoom=4`. Fix what the build calls `coarse`, `untouched` or `unbaked`. `age=.3` for what is kept, `.8` for a ruin.
 
 ## Characters
 
@@ -84,7 +95,7 @@ Read `art_spec("cloth")` first. Blankets, tablecloths, curtains, pillows and clo
 ## Rules of thumb
 
 - Bevel what a hand touches (`bev=` 1 to 4 mm); `bev=0` on what is never seen close.
-- Keep `seg` low on small lathes and tubes: triangles cost; the budget is in `art.toml`.
+- `seg` 12 to 16 on what is thinner than a finger, 24 to 32 in a room, 48 and more on what is round and seen close.
 - A thing that rests on another should be "touching", not "near": check with clearance.
 - A figure's findings are real until you know why not: a jump clip never stands, a carried prop may touch.
 - Never report an asset done until `art_build` passes it and its layout has no floating findings.
