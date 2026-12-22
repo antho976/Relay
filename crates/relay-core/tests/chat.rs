@@ -303,6 +303,8 @@ fn undone_work_is_told_with_the_next_words() {
     assert!(f.get()["events"].to_string().contains("1 file is as before \u{201c}Greet\u{201d}."), "{}", f.get()["events"]);
     f.write("And now?");
     f.write("Go on");
+    // The first answer reads as the end of both: the chat is idle a moment before the second is read.
+    wait_until("both to be heard", || f.kept("heard.log").len() == 3);
     f.wait_state("idle");
     let heard: Vec<String> = f.kept("heard.log").iter().filter_map(|line| line["message"]["content"].as_str().map(str::to_string)).collect();
     assert!(heard[1].starts_with("And now?") && heard[1].contains("[Relay: the person undid your changes to README.md. Read them again"), "{heard:?}");
