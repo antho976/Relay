@@ -335,6 +335,15 @@ fn tools() -> Vec<Value> {
 }
 
 fn call(name: &str, args: &Value) -> Result<Value> {
+    let mut answer = answer(name, args)?;
+    // Code built for a worktree names its files by the main checkout's path (`unreal_seed.rs`).
+    if let Some(place) = Project::find().ok().and_then(|project| crate::unreal_seed::Place::of(&project.root)) {
+        place.own_paths(&mut answer);
+    }
+    Ok(answer)
+}
+
+fn answer(name: &str, args: &Value) -> Result<Value> {
     let does = does(name, args)?;
     // Tools that run agent-supplied code or commands meet the guardrail first (RA-077; see
     // mcp::plugin_gate for what that can and cannot cover).
@@ -429,6 +438,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                 None => error,
             })?;
             if let Some(note) = stale_code(&project, false) { film["code"] = json!(note); }
+            if let Some(note) = placeholder_note(&project) { film["assets_missing"] = json!(note); }
             Ok(film)
         }
         "log.crash" => crash(&Project::find()?, args["crash"].as_u64().or(args["index"].as_u64()).unwrap_or(0) as usize),
@@ -965,7 +975,7 @@ fn launch_editor(project: &Project, args: &Value) -> Result<Value> {
     let turn_note = turn.hand_to(pid);
     loop {
         if remote("GET", "/remote/info", None, Duration::from_secs(3)).is_ok() {
-            return Ok(told(json!({"pid": pid, "reachable": true, "port": port, "seconds": started.elapsed().as_secs(), "engine": engine, "note": turn_note, "code": stale_code(project, false)})));
+            return Ok(told(json!({"pid": pid, "reachable": true, "port": port, "seconds": started.elapsed().as_secs(), "engine": engine, "note": turn_note, "code": stale_code(project, false), "assets_missing": placeholder_note(project)})));
         }
         // Every line since the launch that could be one, not a tail: the failure is logged
         // once, early, and later start-up logging would push it out of any window.
@@ -1605,6 +1615,7 @@ fn run_tests_headless(project: &Project, args: &Value, cmd: &Path, filter: &str,
         .arg("-TestExit=Automation Test Queue Empty")
         .arg(format!("-ReportExportPath={}", report.display()))
         .args(["-unattended", "-nopause", "-nosplash", "-nullrhi", "-NoSound", "-stdout", "-FullStdOutLogOutput"]);
+    crate::unreal_process::find_libraries(&mut command, &project.root);
     // Without graphics, and still the whole editor in memory.
     let _turn = crate::engine_turn::take("Unreal's automation tests", crate::engine_turn::Size { memory: 8.0, gpu: 0.0 }, Duration::from_secs(900))?;
     let (started, since) = (std::time::Instant::now(), std::time::SystemTime::now());
@@ -1932,6 +1943,19 @@ fn engine_root(project: &Project) -> Result<PathBuf> {
     crate::unreal_process::engine_root(&project.uproject, &project.root, &association, &project.log_path())
 }
 
+/// The folder of the project in `start`, for a command that builds it.
+pub(crate) fn project_root(start: &Path) -> Option<PathBuf> {
+    find_uproject(start)?.parent().map(Path::to_path_buf)
+}
+
+/// Give a worktree the build of the checkout most like it, before anything is built or started in
+/// it (`unreal_seed.rs`). The caller holds the checkout's build lock.
+fn seed(project: &Project, engine: &Path) -> Option<crate::unreal_seed::Seeded> {
+    let place = crate::unreal_seed::Place::of(&project.root)?;
+    let of_engine = crate::unreal_process::module_manifest(&engine.join("Engine"), host_platform());
+    crate::unreal_seed::seed(&place, host_platform(), of_engine["build_id"].as_str()).unwrap_or(None)
+}
+
 /// Refuse to start Unreal on C++ that was never compiled here, as in a checkout or a worktree just
 /// made: without a window it ends with no word of it, and the tests with "0 failed".
 fn built(project: &Project, engine: &Path) -> Result<()> {
@@ -1940,6 +1964,10 @@ fn built(project: &Project, engine: &Path) -> Result<()> {
         .filter_map(|m| m["Name"].as_str()).collect();
     if modules.is_empty() {
         return Ok(());
+    }
+    if !project.root.join("Binaries").exists() {
+        let _building = crate::unreal_seed::BuildLock::take(&project.root)?;
+        seed(project, engine);
     }
     let here = crate::unreal_process::module_manifest(&project.root, host_platform());
     let missing: Vec<&&str> = modules.iter().filter(|m| here["modules"][**m].as_str().is_none_or(|file| !project.root.join("Binaries").join(host_platform()).join(file).is_file())).collect();
@@ -1986,7 +2014,7 @@ fn stale_code(project: &Project, live: bool) -> Option<String> {
     Some(format!("this ran without the newest C++: {files}{} changed after it was built. ue_build{} brings it in", if n > 3 { format!(" and {} more", n - 3) } else { String::new() }, if live { " with restart_editor" } else { "" }))
 }
 
-fn host_platform() -> &'static str {
+pub(crate) fn host_platform() -> &'static str {
     if cfg!(target_os = "windows") { "Win64" } else if cfg!(target_os = "macos") { "Mac" } else { "Linux" }
 }
 
@@ -2046,10 +2074,27 @@ fn project_info(project: &Project) -> Result<Value> {
         "config_files": configs,
         "content_files_by_extension": counts,
         "content_files_scanned": seen,
+        "assets_missing": placeholder_note(project),
         "maps": maps,
         "log": project.log_path(),
         "log_exists": project.log_path().is_file(),
     }))
+}
+
+/// Assets that are only Git LFS pointers: the checkout got the names of its big files and not the
+/// files. The editor calls each one broken.
+fn placeholders(dir: &Path) -> usize {
+    std::fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| {
+        let Ok(meta) = entry.metadata() else { return 0 };
+        if meta.is_dir() { return placeholders(&entry.path()); }
+        let asset = entry.path().extension().is_some_and(|ext| ext == "uasset" || ext == "umap");
+        usize::from(asset && meta.len() < 1024 && std::fs::read(entry.path()).is_ok_and(|text| text.starts_with(b"version https://git-lfs")))
+    }).sum()
+}
+
+fn placeholder_note(project: &Project) -> Option<String> {
+    let count = placeholders(&project.root.join("Content"));
+    (count > 0).then(|| format!("{count} assets here are only Git LFS placeholders, not the files: `git lfs install --local; git lfs pull` in the checkout brings them"))
 }
 
 fn count_content(base: &Path, dir: &Path, counts: &mut Map<String, Value>, maps: &mut Vec<String>, seen: &mut usize) {
@@ -2174,21 +2219,39 @@ fn build(project: &Project, args: &Value) -> Result<Value> {
     };
     let platform = args["platform"].as_str().filter(|p| !p.is_empty()).unwrap_or(host_platform()).to_string();
     let configuration = args["configuration"].as_str().filter(|c| !c.is_empty()).unwrap_or("Development").to_string();
+    // One build at a time in a checkout, and none while another worktree copies this one's.
+    let _building = crate::unreal_seed::BuildLock::take(&project.root)?;
+    let seeded = seed(project, &engine);
+    let place = crate::unreal_seed::Place::of(&project.root);
+    let view = place.as_ref().and_then(|place| place.view(Some(&engine)));
+    let seen = |path: &Path| match (&place, &view) { (Some(place), Some(_)) => place.viewed(&path.canonicalize().unwrap_or_else(|_| path.to_path_buf())), _ => path.to_path_buf() };
     // An agent shell's checked `rm` spins for ever inside Unreal's build sandbox, where the link
     // script calls it. The check stays; the sandbox goes.
     let checked_rm = std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.to_string_lossy().contains("/rm-guard/")));
     let compile = |extra: &[String]| -> Result<(std::process::ExitStatus, String)> {
-        let mut command = Command::new(&script);
-        command.arg(&target).arg(&platform).arg(&configuration)
-            .arg(format!("-Project={}", project.uproject.display()))
-            .args(["-WaitMutex", "-FromMsBuild"]).args(extra)
-            .current_dir(&engine);
-        if checked_rm { command.arg("-NoUBA"); }
-        let output = relay_core::proc::output_of_tree(&mut command, secs(args, "timeout_s", 3600)).with_context(|| format!("running {}", script.display()))?;
-        let Some(output) = output else {
-            bail!("the build did not finish within its timeout and was stopped, with everything it started. If it stood still at linking, another build may hold the lock: look for UnrealBuildTool processes.");
-        };
-        Ok((output.status, format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr))))
+        crate::unreal_seed::notice_quick_edits(&project.root, &match (&place, &view) { (Some(place), Some(_)) => place.kept(), _ => project.root.clone() });
+        for again in 0.. {
+            let mut command = Command::new(&script);
+            command.arg(&target).arg(&platform).arg(&configuration)
+                .arg(format!("-Project={}", seen(&project.uproject).display()))
+                .args(["-WaitMutex", "-FromMsBuild"]).args(extra)
+                .current_dir(&engine);
+            if checked_rm { command.arg("-NoUBA"); }
+            if let Some(view) = &view { view.enter(&mut command, None); }
+            let output = relay_core::proc::output_of_tree(&mut command, secs(args, "timeout_s", 3600)).with_context(|| format!("running {}", script.display()))?;
+            let Some(output) = output else {
+                bail!("the build did not finish within its timeout and was stopped, with everything it started. If it stood still at linking, another build may hold the lock: look for UnrealBuildTool processes.");
+            };
+            let text = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+            // Another build started in the same moment and took its log from under it, before either had
+            // begun. Once past that it waits for the other one.
+            if again < 5 && text.contains("Unhandled exception") && text.contains("BackupLogFile") {
+                std::thread::sleep(Duration::from_millis(150 << again));
+                continue;
+            }
+            return Ok((output.status, match (&place, &view) { (Some(place), Some(_)) => place.own_text(&text), _ => text }));
+        }
+        unreachable!("the last try returns")
     };
     let failed = |status: std::process::ExitStatus, text: &str| -> Result<Map<String, Value>> {
         let mut told = Map::new();
@@ -2230,7 +2293,7 @@ fn build(project: &Project, args: &Value) -> Result<Value> {
             pre["editor_running"]
         );
     }
-    let (status, text) = compile(&files.iter().map(|f| format!("-SingleFile={}", f.display())).collect::<Vec<_>>())?;
+    let (status, text) = compile(&files.iter().map(|f| format!("-SingleFile={}", seen(f).display())).collect::<Vec<_>>())?;
     let worked = status.success();
     let mut told = if worked { Map::new() } else { failed(status, &text)? };
     let manifest = crate::unreal_process::module_manifest(&project.root, &platform);
@@ -2260,7 +2323,7 @@ fn build(project: &Project, args: &Value) -> Result<Value> {
     }
     told.insert("success".into(), json!(worked));
     told.insert("seconds".into(), json!(started.elapsed().as_secs()));
-    for (key, value) in [("warnings", json!(warnings)), ("quit_editor", quit), ("relaunched_editor", json!(relaunched)), ("relaunch_error", json!(relaunch_error))] {
+    for (key, value) in [("seeded", json!(seeded.map(|seeded| seeded.to_string()))), ("warnings", json!(warnings)), ("quit_editor", quit), ("relaunched_editor", json!(relaunched)), ("relaunch_error", json!(relaunch_error))] {
         if !value.is_null() && value != json!([]) { told.insert(key.into(), value); }
     }
     if !files.is_empty() && worked { told.insert("note".into(), json!("these files compile; nothing was linked, so the editor still runs the old code until a full ue_build")); }
@@ -2845,6 +2908,9 @@ mod tests {
         assert_eq!(info["maps"], json!(["/Game/Maps/Arena"]));
         assert_eq!(info["config_files"], json!(["DefaultEngine"]));
         assert_eq!(info["blueprint_only"], false);
+        assert_eq!(info["assets_missing"], json!(null));
+        std::fs::write(game.join("Content/Maps/Arena.umap"), "version https://git-lfs.github.com/spec/v1\noid sha256:00\nsize 9\n").unwrap();
+        assert!(project_info(&found).unwrap()["assets_missing"].as_str().unwrap().starts_with("1 assets here are only"));
     }
 
     #[test]

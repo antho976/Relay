@@ -120,6 +120,8 @@ mod guardrails;
 mod gym;
 #[path = "held_text.rs"]
 mod held_text;
+#[path = "lfs_worktree.rs"]
+mod lfs_worktree;
 #[path = "linked_repos.rs"]
 mod linked_repos;
 #[path = "mirror.rs"]

@@ -12,7 +12,7 @@ use std::process::Command;
 /// (SPEC §8: "gradlew clean / target purge — the 73GB problem, closed").
 pub const BUILD_DIRS: &[&str] = &["target", "build", ".gradle", "app/build", "node_modules/.cache", "dist"];
 /// More [`BUILD_DIRS`] for a checkout with a `.uproject` at its root.
-pub const UNREAL_BUILD_DIRS: &[&str] = &["Binaries", "Intermediate", "DerivedDataCache"];
+pub const UNREAL_BUILD_DIRS: &[&str] = &["Binaries", "Intermediate", "DerivedDataCache", ".relay/unreal-build"];
 
 pub fn pool_dir(repo: &Path) -> PathBuf {
     repo.join(".relay").join("worktrees")
@@ -384,12 +384,16 @@ pub fn create_at(repo: &Path, path: &Path, branch: &str, start: &Start) -> Resul
     let mut command = Command::new("git");
     // The files are written by several of git's processes, not one after another: 107 ms in place
     // of 315 for this repository's 4,400. A checkout of under a hundred files is made as before.
-    command.arg("-C").arg(repo).args(["-c", "checkout.workers=8"]).args(args).env("GIT_TERMINAL_PROMPT", "0");
+    // Its LFS files as pointers, which become the objects in the repository's store below.
+    let store = crate::lfs::store(repo);
+    let pointers = if store.is_some() { crate::lfs::POINTERS } else { &[] };
+    command.arg("-C").arg(repo).args(["-c", "checkout.workers=8"]).args(pointers).args(args).env("GIT_TERMINAL_PROMPT", "0");
     let output = crate::proc::output_with_timeout(&mut command, std::time::Duration::from_secs(120))?
         .ok_or_else(|| anyhow!("Worktree creation timed out after 120 seconds; partial files are preserved at {}", path.display()))?;
     if !output.status.success() {
         return Err(anyhow!("Worktree creation failed at {}: {}", path.display(), String::from_utf8_lossy(&output.stderr).trim()));
     }
+    if let Some(store) = store { crate::lfs::finish(repo, path, &store); }
     settle_index(path);
     let all = list_with_dirty(repo, false)?;
     let want = canon(path);

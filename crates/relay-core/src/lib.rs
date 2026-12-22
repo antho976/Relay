@@ -29,6 +29,7 @@ pub mod handlers;
 pub mod hooks;
 pub mod leftovers;
 pub mod lines;
+pub mod lfs;
 pub mod linked;
 pub mod local_models;
 pub mod asks;
