@@ -1217,9 +1217,44 @@ fn what_a_closed_chat_did_is_found_by_the_next_one() {
     committed_repo(&elsewhere, &[("README.md", "hi\n")]);
     let other = ok(&f.engine, "project.add", json!({"workspace_id": 1, "path": elsewhere}))["id"].as_i64().unwrap();
     let stranger = ok(&f.engine, "session.create", json!({"project_id": other, "provider": "claude"}))["name"].as_str().unwrap().to_string();
-    assert_eq!(past(Actor::agent(&stranger), "compass").into_result().unwrap(), json!({"hits": [], "kept": 0}));
+    assert_eq!(past(Actor::agent(&stranger), "compass").into_result().unwrap(), json!({"answers": [], "hits": [], "kept": 0}));
     assert_eq!(code(call_as(&f.engine, Actor::agent(&stranger), "past.get", json!({"id": id}))), "past.not_found");
     assert_eq!(code(call_as(&f.engine, Actor::agent(&stranger), "past.search", json!({"query": "compass", "project_id": 1}))), "actor.scope");
+}
+
+/// What the person chose in one chat is handed to the next one it bears on, after their own words and
+/// not shown as theirs, whether that chat's agent runs or its checkout is still being made; and the person sees
+/// what is kept and drops it.
+#[test]
+fn what_the_person_chose_reaches_the_next_chat_it_bears_on() {
+    let f = fixture();
+    let ask = call_as(&f.engine, Actor::agent(&f.name), "ask.question", json!({"question": "Which compass for the minimap?", "options": ["Round", "A strip"]})).into_result().unwrap();
+    ok(&f.engine, "ask.answer", json!({"ask_id": ask["id"], "choice": 2, "note": "round hides the enemies"}));
+    let kept = || ok(&f.engine, "past.answers", json!({"project_id": 1}))["answers"].clone();
+    wait_until("the answer to be kept", || kept().as_array().is_some_and(|all| all.len() == 1));
+    assert_eq!(kept()[0]["said"], "Chose \"A strip\" over \"Round\". \"round hides the enemies\"");
+
+    let words = "Make the compass of the minimap smaller";
+    let next = |later: bool| {
+        let name = ok(&f.engine, "session.create", json!({"project_id": 1, "provider": "claude", "later": later}))["name"].as_str().unwrap().to_string();
+        let before = f.kept("heard.log").len();
+        ok(&f.engine, "chat.write", json!({"session": name, "text": words}));
+        wait_until("its agent to hear it", || f.kept("heard.log").len() > before);
+        let heard = f.kept("heard.log")[before]["message"]["content"].as_str().unwrap().to_string();
+        let shown = ok(&f.engine, "chat.get", json!({"session": name}))["events"][0]["event"]["text"].clone();
+        assert_eq!(shown, words, "the chat shows what the person wrote");
+        heard
+    };
+    for later in [false, true] {
+        let heard = next(later);
+        assert!(heard.starts_with(&format!("{words}\n\n[Relay: from this project's past")) && heard.ends_with("asked \"Which compass for the minimap?\": Chose \"A strip\" over \"Round\". \"round hides the enemies\"]"), "{heard}");
+    }
+    // An agent reads them and drops none; the person drops one, and no chat hears of it again.
+    let id = kept()[0]["id"].clone();
+    assert!(common::err(&call_as(&f.engine, Actor::agent(&f.name), "past.answer.drop", json!({"id": id}))).code.starts_with("actor."));
+    ok(&f.engine, "past.answer.drop", json!({"id": id}));
+    assert_eq!(kept(), json!([]));
+    assert_eq!(next(false), words);
 }
 
 /// A chat whose checkout is made after its `session.create` answers: what is written meanwhile is

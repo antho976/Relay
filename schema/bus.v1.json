@@ -4,7 +4,7 @@
   "title": "RELAY v4 command bus",
   "description": "Generated from crates/relay-bus by `relay schema`. Do not edit; see docs/engine/BUS.md.",
   "version": 1,
-  "op_count": 497,
+  "op_count": 499,
   "envelope": {
     "request": {
       "$ref": "#/$defs/Request"
@@ -9597,6 +9597,44 @@
       },
       "result": {
         "$ref": "#/$defs/PastTurn"
+      }
+    },
+    "past.answers": {
+      "summary": "What the person chose, liked or turned down when agents of this project asked, newest first: what new chats are told of when it fits",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "project",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/PastAnswersIn"
+      },
+      "result": {
+        "$ref": "#/$defs/PastAnswersOut"
+      }
+    },
+    "past.answer.drop": {
+      "summary": "Drop an answer: no chat is told of it again",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [
+        "past.changed"
+      ],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/PastAnswerDropIn"
+      },
+      "result": {
+        "$ref": "#/$defs/Empty"
       }
     }
   },
@@ -45014,6 +45052,13 @@
     "PastSearchOut": {
       "type": "object",
       "properties": {
+        "answers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PastAnswer"
+          },
+          "description": "What the person chose, liked or turned down before that bears on it."
+        },
         "hits": {
           "type": "array",
           "items": {
@@ -45027,8 +45072,45 @@
         }
       },
       "required": [
+        "answers",
         "hits",
         "kept"
+      ]
+    },
+    "PastAnswer": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "at": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string",
+          "description": "The session that asked."
+        },
+        "asked": {
+          "type": "string",
+          "description": "What the person was asked, or what they were shown."
+        },
+        "said": {
+          "type": "string",
+          "description": "What they chose or said, and what they passed over."
+        }
+      },
+      "required": [
+        "id",
+        "project_id",
+        "at",
+        "session",
+        "asked",
+        "said"
       ]
     },
     "PastHit": {
@@ -45181,6 +45263,46 @@
         "commits",
         "failed",
         "ran"
+      ]
+    },
+    "PastAnswersIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "project_id"
+      ]
+    },
+    "PastAnswersOut": {
+      "type": "object",
+      "properties": {
+        "answers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PastAnswer"
+          }
+        }
+      },
+      "required": [
+        "answers"
+      ]
+    },
+    "PastAnswerDropIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id"
       ]
     }
   }

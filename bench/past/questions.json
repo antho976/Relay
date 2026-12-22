@@ -34,5 +34,21 @@
  {"q": "heart rate shows 0 bpm when there was no watch", "commit": "78cab386"},
  {"q": "personal records list always shows the same old lifts first", "commit": "3c906e45"},
  {"q": "new empty chat should not be named after its session", "commit": "d111cf90"},
- {"q": "keep a background process alive so art builds reuse the cache", "commit": "7b961f1d"}
+ {"q": "keep a background process alive so art builds reuse the cache", "commit": "7b961f1d"},
+ {"q": "add a save system with three slots and an autosave at each bonfire"},
+ {"q": "translate the whole app into French"},
+ {"q": "make the boss dodge the player's bullets half of the time"},
+ {"q": "write a landing page for the studio with a mailing list form"},
+ {"q": "let two players join the same world over Steam"},
+ {"q": "add a day and night cycle with moon phases"},
+ {"q": "why does my electric guitar buzz when I touch the strings"},
+ {"q": "add OAuth sign in with Google for the forum"},
+ {"q": "make a recipe planner that builds a shopping list"},
+ {"q": "port the shader to Metal for the iPhone"},
+ {"q": "rename the main character to Elias everywhere in the dialogue"},
+ {"q": "add a photo mode with depth of field and filters"},
+ {"q": "set up a Postgres replica in Frankfurt"},
+ {"q": "make footsteps sound different on snow"},
+ {"q": "add swimming with a breath meter"},
+ {"q": "create an achievements list with icons"}
 ]

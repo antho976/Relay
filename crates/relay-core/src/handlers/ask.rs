@@ -121,6 +121,9 @@ pub fn register(e: &mut Engine) {
             let ask = changed(ctx, ask.id)?;
             ctx.emit("ask.answered", json!({"ask_id": ask.id, "session": ask.session, "project_id": ask.project_id}));
             tell(ctx, &ask, session_id, asks::told(&ask, answer));
+            // What it says of what they like outlives the ask, for the chats after this one.
+            let kept = ask.clone();
+            ctx.after_commit(move |engine| crate::past::answered(&engine, &kept));
             answering.keep();
             Ok(ask)
         },
@@ -411,6 +414,12 @@ fn row(r: &Row) -> rusqlite::Result<Stored> {
         answered_at: r.get("answered_at")?,
     };
     Ok((ask, r.get("session_id")?, r.get("dir")?))
+}
+
+/// Every ask the person answered that is still held.
+pub(crate) fn answered_asks(engine: &Engine) -> Vec<Ask> {
+    engine.read_store("ask.answered", |conn| conn.prepare_cached("SELECT * FROM asks WHERE state='answered'").bus()?
+        .query_map([], row).bus()?.map(|row| row.map(|(ask, _, _)| ask)).collect::<rusqlite::Result<Vec<_>>>().bus()).unwrap_or_default()
 }
 
 fn by_id(conn: &Connection, id: Id) -> Result<Stored, BusError> {

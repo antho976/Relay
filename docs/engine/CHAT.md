@@ -187,6 +187,12 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
   `tmp_bytes`, `tmp_all_bytes` and `tmp_limit_bytes`, at most half a minute old, and Monitor
   shows them under "This chat".
 
+### What is handed over from the past
+
+An agent's first words from the person come with what of the project's past bears on them, when
+something does: an answer of theirs to an earlier agent, a past turn that did the same
+(`docs/engine/PAST.md`). Later words bring answers alone.
+
 ### A chat starts at once
 
 A checkout of its own is a fetch and a `git worktree add`: most of a second on a repository the

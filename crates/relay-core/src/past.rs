@@ -15,7 +15,8 @@
 //! removed, [`GONE_DAYS`].
 
 use crate::engine::Engine;
-use relay_bus::ops::past::{Hit, TurnOut};
+use relay_bus::ops::ask::{Ask, Kind, State};
+use relay_bus::ops::past::{Answer, Hit, TurnOut};
 use relay_bus::types::{Id, Provider, Session, SessionState};
 use relay_bus::BusError;
 use relay_chat::past::{Turn, Turns};
@@ -81,6 +82,46 @@ CREATE TABLE taken (
 /// `examples/past_bench.rs` (docs/perf/PAST-2026-12-21.md).
 const WEIGHTS: &str = "1.0, 4.0, 2.0, 0.7, 1.0, 6.0, 1.5, 0.3, 1.0";
 
+/// Added in version 2: the person's answers to what agents asked them (`ask.*`), kept past the
+/// 30 days an ask is, and what each chat was handed of the past, so nothing is told twice. One the person
+/// dropped stays as an empty row: its ask, read again, does not bring it back.
+const ANSWERS: &str = "
+CREATE TABLE answer (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER NOT NULL,
+    ask_id INTEGER NOT NULL UNIQUE,
+    session TEXT NOT NULL,
+    at TEXT NOT NULL,
+    asked TEXT NOT NULL,
+    said TEXT NOT NULL,
+    parts TEXT NOT NULL,
+    dropped INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX answer_project ON answer(project_id, at);
+CREATE VIRTUAL TABLE answer_words USING fts5(asked, said, parts, content='answer', content_rowid='id', tokenize=\"porter unicode61 remove_diacritics 2\");
+CREATE TRIGGER answer_in AFTER INSERT ON answer BEGIN
+    INSERT INTO answer_words(rowid, asked, said, parts) VALUES (new.id, new.asked, new.said, new.parts);
+END;
+CREATE TRIGGER answer_out AFTER DELETE ON answer BEGIN
+    INSERT INTO answer_words(answer_words, rowid, asked, said, parts) VALUES ('delete', old.id, old.asked, old.said, old.parts);
+END;
+CREATE TRIGGER answer_over AFTER UPDATE ON answer BEGIN
+    INSERT INTO answer_words(answer_words, rowid, asked, said, parts) VALUES ('delete', old.id, old.asked, old.said, old.parts);
+    INSERT INTO answer_words(rowid, asked, said, parts) VALUES (new.id, new.asked, new.said, new.parts);
+END;
+CREATE TABLE told (session_id INTEGER NOT NULL, what TEXT NOT NULL, PRIMARY KEY (session_id, what)) WITHOUT ROWID;
+";
+
+/// How many rare words an answer and a message share before a chat is handed it unasked.
+const NEAR: f64 = 1.6;
+
+/// What a search looks through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Among {
+    Turns,
+    Answers,
+}
+
 /// `past.db`.
 pub struct Store {
     conn: Connection,
@@ -93,12 +134,23 @@ pub struct Hub {
     queue: OnceLock<mpsc::Sender<Id>>,
 }
 
-/// A turn as found: its row, how well it matches, and the share of the question it holds.
+/// A row as found: how well it matches, the share of the question it holds, rare words counting
+/// most, and that as a count of words nothing else holds.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Found {
     pub id: Id,
     pub score: f64,
     pub share: f64,
+    pub words: f64,
+}
+
+impl Found {
+    /// Whether a turn is close enough to hand an agent that did not ask: half of what the
+    /// message is about and near two rare words, or, of a long message, four. On the 52
+    /// questions of `examples/past_bench.rs` it hands over 18, 17 of them right.
+    pub fn sure(&self) -> bool {
+        self.words >= 1.9 && (self.share >= 0.5 || self.words >= 4.0)
+    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -126,6 +178,9 @@ impl Store {
         let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
         if version == 0 {
             conn.execute_batch(&format!("BEGIN; {SCHEMA} PRAGMA user_version = 1; COMMIT;"))?;
+        }
+        if version < 2 {
+            conn.execute_batch(&format!("BEGIN; {ANSWERS} PRAGMA user_version = 2; COMMIT;"))?;
         }
         Ok(Store { conn })
     }
@@ -173,6 +228,7 @@ impl Store {
         for (project, count, newest) in projects {
             if !live.contains(&project) && newest.as_str() < before {
                 self.conn.execute("DELETE FROM turn WHERE project_id = ?1", [project])?;
+                self.conn.execute("DELETE FROM answer WHERE project_id = ?1", [project])?;
             } else if count > TURNS {
                 self.conn.execute("DELETE FROM turn WHERE id IN (SELECT id FROM turn WHERE project_id = ?1 ORDER BY at LIMIT ?2+0)", [project, count - TURNS])?;
             }
@@ -180,14 +236,19 @@ impl Store {
         Ok(())
     }
 
-    /// The turns that answer `question` best, of `project` or of all; those that read the
+    /// The rows of `among` that answer `question` best, of `project` or of all; turns that read the
     /// person's own data only when `personal`. Ranked by where its words stand (BM25) and a
     /// little by age, each with how much of the question it holds, rare words counting most.
-    pub fn find(&self, question: &str, project: Option<Id>, personal: bool, most: usize) -> rusqlite::Result<Vec<Found>> {
-        let kept = self.held(None)? as f64;
+    pub fn find(&self, among: Among, question: &str, project: Option<Id>, personal: bool, most: usize) -> rusqlite::Result<Vec<Found>> {
+        let (table, words, weights, open) = match among {
+            Among::Turns => ("turn", "words", WEIGHTS, "(?3 OR t.personal = 0)"),
+            Among::Answers => ("answer", "answer_words", "2.0, 2.0, 1.0", "?3 IN (0, 1) AND t.dropped = 0"),
+        };
+        let kept: i64 = self.conn.prepare_cached(&format!("SELECT COUNT(*) FROM {table}"))?.query_row([], |r| r.get(0))?;
+        let kept = kept as f64;
         let mut terms: Vec<(String, f64, HashSet<Id>)> = Vec::new();
         for term in terms_of(question) {
-            let rows: HashSet<Id> = self.conn.prepare_cached("SELECT rowid FROM words WHERE words MATCH ?1")?
+            let rows: HashSet<Id> = self.conn.prepare_cached(&format!("SELECT rowid FROM {words} WHERE {words} MATCH ?1"))?
                 .query_map([format!("\"{term}\"")], |r| r.get(0))?.collect::<Result<_, _>>()?;
             let df = rows.len() as f64;
             let rare = (1.0 + (kept - df + 0.5) / (df + 0.5)).ln();
@@ -202,15 +263,17 @@ impl Store {
         if any.is_empty() || whole <= 0.0 {
             return Ok(Vec::new());
         }
+        // What a word one row alone holds counts.
+        let alone = (1.0 + (kept - 0.5).max(0.1) / 1.5).ln();
         let now = crate::time::now();
         let mut found: Vec<Found> = self.conn.prepare_cached(&format!(
-            "SELECT t.id, -bm25(words, {WEIGHTS}), julianday(?4) - julianday(t.at) FROM words JOIN turn t ON t.id = words.rowid
-             WHERE words MATCH ?1 AND (?2 IS NULL OR t.project_id = ?2) AND (?3 OR t.personal = 0) ORDER BY 2 DESC LIMIT {RANKED}"
+            "SELECT t.id, -bm25({words}, {weights}), julianday(?4) - julianday(t.at) FROM {words} JOIN {table} t ON t.id = {words}.rowid
+             WHERE {words} MATCH ?1 AND (?2 IS NULL OR t.project_id = ?2) AND {open} ORDER BY 2 DESC LIMIT {RANKED}"
         ))?.query_map(params![any.join(" OR "), project, personal, now], |r| {
             let id: Id = r.get(0)?;
-            let share = terms.iter().filter(|(.., rows)| rows.contains(&id)).map(|(_, rare, _)| rare).sum::<f64>() / whole;
+            let held = terms.iter().filter(|(.., rows)| rows.contains(&id)).map(|(_, rare, _)| rare).sum::<f64>();
             let days: f64 = r.get::<_, Option<f64>>(2)?.unwrap_or(0.0).max(0.0);
-            Ok(Found { id, score: r.get::<_, f64>(1)? * (1.0 + 0.15 * (-days / 45.0).exp()), share })
+            Ok(Found { id, score: r.get::<_, f64>(1)? * (1.0 + 0.15 * (-days / 45.0).exp()), share: held / whole, words: held / alone })
         })?.collect::<Result<_, _>>()?;
         found.sort_by(|a, b| b.score.total_cmp(&a.score));
         found.truncate(most);
@@ -248,6 +311,133 @@ impl Store {
                 failed: lines(r.get(11)?), ran: lines(r.get(12)?),
             }, r.get(13)?))).optional()
     }
+}
+
+/// What the person answered, in and out.
+impl Store {
+    #[doc(hidden)]
+    pub fn try_answer(&self, ask_id: Id, asked: &str, said: &str) -> rusqlite::Result<()> {
+        self.answer(ask_id, &Answer { id: 0, project_id: 1, at: crate::time::now(), session: String::new(), asked: asked.into(), said: said.into() })
+    }
+
+    /// Keep the answer to `ask_id`, unless it is kept or was dropped.
+    fn answer(&self, ask_id: Id, answer: &Answer) -> rusqlite::Result<()> {
+        let text = |text: &str| crate::redact::text(text).into_owned();
+        let (asked, said) = (text(&answer.asked), text(&answer.said));
+        self.conn.prepare_cached("INSERT OR IGNORE INTO answer (project_id, ask_id, session, at, asked, said, parts) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?
+            .execute(params![answer.project_id, ask_id, answer.session, answer.at, asked, said, parts(&[&asked, &said])])?;
+        Ok(())
+    }
+
+    /// The answers of `project`, newest first, or those `found`, in that order.
+    pub fn answers(&self, project: Id) -> rusqlite::Result<Vec<Answer>> {
+        self.conn.prepare_cached("SELECT id, project_id, at, session, asked, said FROM answer WHERE project_id = ?1 AND dropped = 0 ORDER BY at DESC LIMIT 500")?
+            .query_map([project], answer)?.collect()
+    }
+
+    pub fn answers_of(&self, found: &[Found]) -> rusqlite::Result<Vec<Answer>> {
+        let mut stmt = self.conn.prepare_cached("SELECT id, project_id, at, session, asked, said FROM answer WHERE id = ?1")?;
+        found.iter().map(|found| stmt.query_row([found.id], answer)).collect()
+    }
+
+    /// Drop an answer for good; its project, or none when there is no such answer.
+    pub fn drop_answer(&self, id: Id) -> rusqlite::Result<Option<Id>> {
+        self.conn.prepare_cached("UPDATE answer SET dropped = 1, asked = '', said = '', parts = '' WHERE id = ?1 AND dropped = 0 RETURNING project_id")?
+            .query_row([id], |r| r.get(0)).optional()
+    }
+
+    /// Mark `what` as told to a session: false when it was.
+    fn tell(&self, session: Id, what: &str) -> rusqlite::Result<bool> {
+        Ok(self.conn.prepare_cached("INSERT OR IGNORE INTO told (session_id, what) VALUES (?1, ?2)")?.execute(params![session, what])? > 0)
+    }
+}
+
+fn answer(r: &rusqlite::Row) -> rusqlite::Result<Answer> {
+    Ok(Answer { id: r.get(0)?, project_id: r.get(1)?, at: r.get(2)?, session: r.get(3)?, asked: r.get(4)?, said: r.get(5)? })
+}
+
+/// What an answered ask says of what the person likes, in a line or two; `None` for one that says
+/// nothing past its moment: a plain yes or no, a choice between things with no name.
+fn taste(ask: &Ask) -> Option<Answer> {
+    let given = ask.answer.as_ref().filter(|_| ask.state == State::Answered)?;
+    let names: Vec<String> = match ask.kind {
+        Kind::Question => ask.options.clone(),
+        // A version with no words about it goes by its file's name.
+        _ => ask.clips.iter().map(|clip| clip.label.clone().unwrap_or_else(|| Path::new(&clip.source).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default())).collect(),
+    };
+    let quoted = |names: &mut dyn Iterator<Item = &String>| names.map(|name| format!("\"{name}\"")).collect::<Vec<_>>().join(", ");
+    let mut said = match (ask.kind, given.choice) {
+        (Kind::Review, _) if given.yes == Some(true) => "It looked good.".to_string(),
+        (_, Some(choice)) => {
+            let at = (choice as usize).checked_sub(1)?;
+            let over = quoted(&mut names.iter().enumerate().filter(|(n, _)| *n != at).map(|(_, name)| name));
+            format!("Chose \"{}\" over {over}.", names.get(at)?)
+        }
+        (Kind::Pick, None) => format!("None of {}.", quoted(&mut names.iter())),
+        (Kind::Question, None) if given.note.is_some() => match given.yes {
+            Some(yes) => if yes { "Yes." } else { "No." }.to_string(),
+            None => String::new(),
+        },
+        (Kind::Question, None) => return None,
+        (Kind::Review, None) => "Not yet.".to_string(),
+    };
+    for note in given.note.iter().chain(given.notes.iter().map(|note| &note.text)).filter(|note| !note.trim().is_empty()) {
+        said.push_str(&format!(" \"{}\"", line(note, 300)));
+    }
+    let detail = ask.detail.as_deref().map(|detail| format!(" {}", line(detail, 200))).unwrap_or_default();
+    Some(Answer {
+        id: 0, project_id: ask.project_id, at: ask.answered_at.clone().unwrap_or_default(), session: ask.session.clone(),
+        asked: format!("{}{detail}", line(&ask.title, 200)), said: relay_chat::cut(said.trim(), 1200).0,
+    })
+}
+
+/// The person answered `ask`: what it says of what they like is kept.
+pub(crate) fn answered(engine: &Engine, ask: &Ask) {
+    let Some(answer) = taste(ask) else { return };
+    if let Err(e) = with_db(engine, |db| db.answer(ask.id, &answer)) {
+        tracing::warn!(ask = ask.id, "keeping an answer failed: {}", e.message);
+    }
+}
+
+/// What a chat's agent is handed of the past with the person's words, unasked: the answers that
+/// bear on them and, with a chat's first words, up to two past turns that did much the same. Only
+/// what is close enough ([`Found::sure`]), each once a chat; `None` most of the time, and then it
+/// costs nothing.
+pub(crate) fn lead(engine: &Engine, session: &Session, text: &str) -> Option<String> {
+    if terms_of(text).len() < 2 {
+        return None;
+    }
+    let first = crate::chat::with_db(engine, |db| db.kept(session.id)).ok()?.is_none_or(|kept| kept.last_seq == 0);
+    let (text, _) = relay_chat::cut(text, 4000);
+    let personal = first && engine.read_store("past.lead", |conn| reads_personal(conn, session.project_id)).unwrap_or(false);
+    let handed = with_db(engine, |db| {
+        let mut lines = Vec::new();
+        let near = db.find(Among::Answers, &text, Some(session.project_id), true, 8)?;
+        for answer in db.answers_of(&near.into_iter().filter(|found| found.words >= NEAR).collect::<Vec<_>>())? {
+            // Its own were told to it as they were given.
+            if lines.len() < 3 && answer.session != session.name && db.tell(session.id, &format!("answer {}", answer.id))? {
+                lines.push(format!("- The person, {}, asked \"{}\": {}", day(&answer.at), line(&answer.asked, 120), line(&answer.said, 240)));
+            }
+        }
+        if first {
+            let near: Vec<Found> = db.find(Among::Turns, &text, Some(session.project_id), personal, 2)?.into_iter().filter(Found::sure).collect();
+            for hit in db.hits(&near, &text)?.into_iter().filter(|hit| hit.session != session.name) {
+                let what = if hit.asked.is_empty() { hit.commits.first().cloned().unwrap_or_default() } else { line(&hit.asked, 120) };
+                lines.push(format!("- Past turn #{}, {}, \"{what}\": {}", hit.id, day(&hit.at), hit.said));
+            }
+        }
+        Ok(lines)
+    }).ok()?;
+    let turns = handed.iter().any(|line| line.starts_with("- Past turn"));
+    (!handed.is_empty()).then(|| format!(
+        "from this project's past, in case it bears on this; it was true then, so check.{}\n{}",
+        if turns { " `data` {of: \"past\", with: {id: N}} has a turn whole." } else { "" }, handed.join("\n"),
+    ))
+}
+
+/// Whether a project's agents may read the person's own data: Your data is on for it.
+pub(crate) fn reads_personal(conn: &Connection, project: Id) -> Result<bool, BusError> {
+    Ok(crate::plugins::enabled_ids(conn, project).map_err(crate::engine::internal)?.iter().any(|id| id == "your-data"))
 }
 
 /// How far a session was read: the last event of its chat, or the bytes of its log.
@@ -441,6 +631,9 @@ pub fn catch_up(engine: &Arc<Engine>) {
         take_in(engine, id, crate::sessions::parse_state(&state) == SessionState::Closed);
         std::thread::sleep(BETWEEN);
     }
+    for ask in crate::handlers::ask::answered_asks(engine) {
+        answered(engine, &ask);
+    }
     if let Err(e) = with_db(engine, |db| db.trim(&live, &crate::time::days_ago(GONE_DAYS))) {
         tracing::warn!("trimming what past chats came to failed: {}", e.message);
     }
@@ -472,10 +665,19 @@ fn some(all: &[String], most: usize) -> String {
 }
 
 fn searched(out: &relay_bus::ops::past::SearchOut) -> String {
-    if out.hits.is_empty() {
-        return format!("Nothing found in the {} turns kept of past chats. Other words may find it: a file, an error, a name.", out.kept);
+    let mut text = String::new();
+    if !out.answers.is_empty() {
+        text.push_str("What the person chose or said before:");
+        for answer in &out.answers {
+            text.push_str(&format!("\n- {}, asked \"{}\": {}", day(&answer.at), answer.asked, answer.said));
+        }
+        text.push_str("\n\n");
     }
-    let mut text = String::from("Past turns, best first. One is a lead, not today's code: check it. `with: {\"id\": N}` reads one whole.");
+    if out.hits.is_empty() {
+        text.push_str(&format!("Nothing found in the {} turns kept of past chats. Other words may find it: a file, an error, a name.", out.kept));
+        return text;
+    }
+    text.push_str("Past turns, best first. One is a lead, not today's code: check it. `with: {\"id\": N}` reads one whole.");
     for hit in &out.hits {
         text.push_str(&format!("\n\n#{} {}, \"{}\" ({})", hit.id, day(&hit.at), hit.title, hit.branch));
         for (name, value) in [("Asked", &hit.asked), ("Came to", &hit.said), ("Files", &some(&hit.files, 3)), ("Commits", &some(&hit.commits, 2))] {

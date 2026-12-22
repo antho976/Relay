@@ -1,5 +1,5 @@
 //! Does a past chat come back when it is asked for in other words? `bench/past/questions.json`
-//! holds questions as an agent would put them and the commit that answers each; this repository's
+//! holds questions as an agent would put them and the commit that answers each, and some nothing here answers; this repository's
 //! own history stands in for the past chats: a commit's message is what a turn came to. Prints how
 //! often the right one is first, among three and among five, what an answer costs to read, and how
 //! long a search takes. Offline, no model:
@@ -12,7 +12,7 @@
 use relay_bus::ops::past::SearchOut;
 use relay_bus::types::Session;
 use relay_chat::past::Turn;
-use relay_core::past::{Store, Taken};
+use relay_core::past::{Among, Found, Store, Taken};
 use std::process::Command;
 use std::time::Instant;
 
@@ -64,33 +64,63 @@ fn main() {
     println!("{} turns kept in {kept:.0} ms, {:.1} MB on disk", turns.len(), bytes as f64 / 1e6);
 
     let (mut first, mut three, mut five, mut chars, mut ms) = (0, 0, 0, 0, Vec::new());
-    let mut shares = (Vec::new(), Vec::new());
+    // What a new chat would be handed unasked: the best one, when it holds enough of the words.
+    let mut best: Vec<(Found, bool)> = Vec::new();
     for one in &asked {
-        let (question, commit) = (one["q"].as_str().unwrap(), one["commit"].as_str().unwrap());
+        let (question, commit) = (one["q"].as_str().unwrap(), one["commit"].as_str().unwrap_or_default());
         let began = Instant::now();
-        let found = store.find(question, Some(1), true, 5).unwrap();
+        let found = store.find(Among::Turns, question, Some(1), true, 5).unwrap();
         let hits = store.hits(&found, question).unwrap();
         ms.push(began.elapsed().as_secs_f64() * 1000.0);
-        let at = hits.iter().position(|hit| hit.commits.iter().any(|known| known.starts_with(&commit[..7])));
+        let at = hits.iter().position(|hit| hit.commits.iter().any(|known| !commit.is_empty() && known.starts_with(commit)));
         first += usize::from(at == Some(0));
         three += usize::from(at.is_some_and(|at| at < 3));
         five += usize::from(at.is_some());
-        for (n, found) in found.iter().enumerate() {
-            if Some(n) == at { shares.0.push((found.share, found.score)) } else { shares.1.push((found.share, found.score)) }
+        if let Some(found) = found.first() {
+            best.push((found.clone(), at == Some(0)));
+        }
+        if commit.is_empty() {
+            continue;
         }
         if at != Some(0) {
             println!("  {} {question}\n      first: {}", at.map_or("missed".into(), |at| format!("#{}", at + 1)), hits.first().map_or("nothing", |hit| hit.commits[0].as_str()));
         }
-        chars += relay_core::past::words("past.search", &serde_json::to_value(SearchOut { hits, kept: turns.len() as i64 }).unwrap()).unwrap().len();
+        chars += relay_core::past::words("past.search", &serde_json::to_value(SearchOut { answers: Vec::new(), hits, kept: turns.len() as i64 }).unwrap()).unwrap().len();
     }
     ms.sort_by(f64::total_cmp);
-    let n = asked.len();
+    let n = asked.iter().filter(|one| one["commit"].is_string()).count();
     println!("{n} questions: right one first {first}, in three {three}, in five {five}");
     println!("an answer: {} characters on average, about {} tokens; a search: {:.1} ms at the median, {:.1} at most", chars / n, chars / n / 4, ms[n / 2], ms[n - 1]);
-    let middle = |of: &mut Vec<(f64, f64)>| { of.sort_by(|a, b| a.0.total_cmp(&b.0)); (of[of.len() / 10], of[of.len() / 2], of[of.len() * 9 / 10]) };
     drop(store);
     for end in ["", "-wal", "-shm"] {
         let _ = std::fs::remove_file(format!("{}{end}", file.display()));
     }
-    println!("share and score, at 10, 50 and 90%: right {:.2?}, wrong {:.2?}", middle(&mut shares.0), middle(&mut shares.1));
+    let sure = best.iter().filter(|(found, _)| found.sure());
+    println!("handed to a new chat unasked: {} of {} questions, {} right", sure.clone().count(), best.len(), sure.filter(|(_, right)| *right).count());
+    answers();
+}
+
+/// The person's answers handed to new chats: `bench/past/answers.json` holds answers and first
+/// messages, each with the answer that bears on it, or none.
+fn answers() {
+    let kept: serde_json::Value = serde_json::from_str(&std::fs::read_to_string("bench/past/answers.json").expect("the answers")).expect("JSON");
+    let store = Store::open_in_memory().unwrap();
+    for (n, one) in kept["answers"].as_array().unwrap().iter().enumerate() {
+        store.try_answer(n as i64 + 1, one["asked"].as_str().unwrap(), one["said"].as_str().unwrap()).unwrap();
+    }
+    for near in [1.0, 1.3, 1.6, 1.9] {
+        let (mut fits, mut brought, mut other) = (0, 0, 0);
+        for one in kept["messages"].as_array().unwrap() {
+            let found = store.find(Among::Answers, one["m"].as_str().unwrap(), Some(1), true, 3).unwrap();
+            let handed: Vec<i64> = found.iter().filter(|found| found.words >= near).map(|found| found.id - 1).collect();
+            let right = one["answer"].as_i64();
+            fits += usize::from(right.is_some());
+            brought += usize::from(right.is_some_and(|right| handed.contains(&right)));
+            other += handed.iter().filter(|id| Some(**id) != right).count();
+            if near == 1.6 && (right.is_some_and(|right| !handed.contains(&right)) || handed.iter().any(|id| Some(*id) != right)) {
+                println!("  {} -> {handed:?}, wanted {right:?}", one["m"]);
+            }
+        }
+        println!("answers handed to a new chat at {near} words: {brought} of the {fits} that fit, {other} that do not");
+    }
 }
