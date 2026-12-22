@@ -930,6 +930,7 @@ fn plan_launch(conn: &Connection, engine: &Engine, row: Row_, kind: LaunchKind, 
             refused: cfg.denied_commands.clone(),
             plugins: if crate::plugins::enabled_ids(conn, row.session.project_id).bus()?.is_empty() { String::new() } else { plugins },
             rules: super::rule::told(conn, row.session.project_id)?,
+            shell: crate::told::shell(),
         }))
     } else {
         None
