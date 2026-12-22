@@ -18,13 +18,7 @@ Read before you start:
 
 Cutscenes, cameras, skipping: `unreal-cinematics`, its `reference/level-sequences.md`.
 
-Related: `unreal-audio`, `unreal-ui` (dialogue and subtitle widgets), `unreal-world` (places that tell something), `unreal-gameplay` (pacing),
-`unreal-gameplay-framework` (saving), `unreal-multiplayer`.
-
-## The tools for this
-
-Load with ToolSearch: `select:mcp__unreal__ue_assets,mcp__unreal__ue_film,mcp__unreal__ue_play`.
-`ue_assets export/import`: tables to CSV and back; `ue_film`: a film with sound, and what is wrong in it: hands in things, sliding feet, freezes, jumps; `ue_play`: play with keys, clicks and checks; `ue_python`: Python in the editor.
+Load with ToolSearch: `select:mcp__unreal__ue_assets,mcp__unreal__ue_film,mcp__unreal__ue_play`. `ue_assets`: find, who uses it, audit, tables to CSV and back; `ue_film`: a film with sound, and what is wrong in it; `ue_play`: play with keys, clicks and checks.
 
 ## What to expect
 
@@ -82,8 +76,7 @@ opens another way than that it ends the game. Check that every flag a quest wait
 
 - Files: `VO/<Character>/<LineID>.wav`, mono when it comes from a place. Joining and loudness: `unreal-audio`. One mood per take. [tested]
 - Keep the sound in a `UPROPERTY` (or on a component) while it plays, or it can be collected and the game crashes. [tested]
-- **Show subtitles from your own dialogue data in your own widget**: name, text, box. The engine's old subtitles are plain, and the new plugin
-  `SubtitlesAndClosedCaptions` is beta and off. Dialogue Waves send their text to that plugin by default, so without it nothing is shown: `unreal-audio`. [source]
+- **Show subtitles from your own dialogue data in your own widget**: name, text, box. A Dialogue Wave's go to a plugin that is beta and off: `unreal-audio`. [source]
 - Compare the start of the subtitle with the start of the **voice** by measuring both. Silence at the front of the file makes the subtitle come
   early. [tested]
 - Lower music and effects under voices. One line per speaker at a time.
@@ -118,12 +111,6 @@ opens another way than that it ends the game. Check that every flag a quest wait
 |---|---|
 | Story stuck after a skipped cutscene | The flag was set when the sequence finished. A skip never gets there: `unreal-cinematics` |
 | Progress gone after an update | A tag was renamed or deleted |
-| A flag counts that was never set | `HasTag` and not `HasTagExact` |
-| The wolf quest counts bears | It listens to `Event.Kill` |
-| A line can't be translated | `FString`, `FromString`, or text in a texture |
-| Subtitle early, next line late | Silence at the ends of the file |
-| The same bark twice in a row | No memory per speaker |
-| The lines get rejected | Written to sound good: writing guide, section 1 |
 
 ## Check before you finish
 

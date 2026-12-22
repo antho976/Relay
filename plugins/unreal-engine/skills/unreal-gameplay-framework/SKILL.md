@@ -5,29 +5,14 @@ description: Unreal's Gameplay Framework - GameMode, GameState, PlayerController
 
 # Gameplay Framework
 
-Checked against the 5.9 source. Tags: [source] read in the engine source, [tested] seen in our test project, [practice] common practice, [judgement] our opinion.
+Checked against the 5.9 source.
 
 - `reference/actor-lifecycle.md`: what runs when, for spawned, placed and streamed actors, ticking, deferred spawning. Read it before you write setup or teardown code.
 - `reference/enhanced-input.md`: actions, contexts, triggers, C++, making the assets with Python, testing with key presses. Read it before you touch controls.
 
-First: `unreal-fundamentals`, `unreal-cpp`. Near: `unreal-blueprints`, `unreal-animation` (how the character moves his body), `unreal-gameplay` (AI, design), `unreal-gas` (abilities), `unreal-multiplayer`, `unreal-ui`, `unreal-world`.
-
-## The tools for this
-
-Load with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_run_tests`.
-`ue_api`: what a C++ type or function takes, its include and module; `ue_build`: build; `files` compiles single files beside the editor; `ue_play`: play with keys, clicks and checks; `ue_run_tests`: automation tests; `ue_log`: each error once.
+Load with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_run_tests`. `ue_run_tests`: automation tests.
 
 ## Who owns what
-
-| Class | Exists on | Lives | Put here |
-|---|---|---|---|
-| `UGameInstance` | Every machine | The session, across levels | Little. Use `UGameInstanceSubsystem`s: saving, progress |
-| `AGameModeBase` | Server only | One level | Rules, what gets spawned, win and lose |
-| `AGameStateBase` | Everyone | One level | What all players may know: phase, score, time |
-| `APlayerController` | Server and its own client | One level, or across seamless travel | Input contexts, UI, possession, camera manager |
-| `APlayerState` | Everyone | The same | Name, score, team of one player |
-| `APawn`, `ACharacter` | Everyone | Until it dies | Body, movement, its own input actions |
-| `APlayerCameraManager` | Own client | With the controller | Final view, shakes, fades, pitch limits |
 
 - What has to survive death doesn't belong on the pawn.
 - `AGameMode` goes with `AGameState`, `AGameModeBase` with `AGameStateBase`. Mixed pairs log `Mixing AGameStateBase with AGameMode is not compatible`. Take the `Base` pair unless you want match states.
@@ -51,7 +36,6 @@ world.get_world_settings().set_editor_property("default_game_mode",
     unreal.EditorAssetLibrary.load_blueprint_class("/Game/MyGame/Core/BP_MyGameMode"))
 unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).save_current_level()
 ```
-Worth overriding: `InitGame`, `PostLogin`, `HandleStartingNewPlayer_Implementation`, `ChoosePlayerStart_Implementation`, `RestartPlayer`, `Logout`. The level needs an `APlayerStart`.
 
 ## Character and camera
 
@@ -86,14 +70,13 @@ Values are those of the 5.9 Third Person template [source], a start and not a ta
 - Crouch needs `GetCharacterMovement()->GetNavAgentPropertiesRef().bCanCrouch = true`, height with `SetCrouchedHalfHeight`.
 - Own movement goes into a subclass of `UCharacterMovementComponent` (`OI.SetDefaultSubobjectClass<UMyMovement>(ACharacter::CharacterMovementComponentName)`), not into the character's Tick.
 - What he stands on: `GetMovementBaseObject()` or `GetMovementBaseInterfaceData()`. `GetMovementBase()` and everything else there with a `UPrimitiveComponent` is deprecated since 5.8 [source].
-- Other view: `PC->SetViewTargetWithBlend(OtherActor, 0.5f)`. Shake: `PC->ClientStartCameraShake(UMyShake::StaticClass())`. Pitch limits: `PlayerCameraManager->ViewPitchMin`, `ViewPitchMax`.
 - The Mover plugin, another way to move characters, is still experimental in 5.9 [source]. Stay with `ACharacter` [judgement].
 
 ## Input in short
 
 Contexts are added by the **PlayerController** in `SetupInputComponent`, as the 5.9 templates do it. The pawn binds its actions in `SetupPlayerInputComponent`. Code: `reference/enhanced-input.md`.
 
-Widgets are created by the controller too, guarded with `IsLocalPlayerController()`. Keep them in a `UPROPERTY`. Input modes: `SetInputMode(FInputModeGameOnly())`, `FInputModeUIOnly`, `FInputModeGameAndUI`, plus `SetShowMouseCursor`.
+Widgets are created by the controller too, guarded with `IsLocalPlayerController()`.
 
 ## Trigger volumes
 
@@ -111,13 +94,9 @@ The profile `Trigger` ignores Visibility, but your own trace channels still keep
 
 `UGameplayStatics::ApplyPointDamage`, `ApplyRadialDamage`, received in `TakeDamage` (take what `Super::TakeDamage` returns). On the server only. `SetCanBeDamaged(false)` makes someone immune, the bool itself is private. Walls stop radial damage on the Visibility channel.
 
-## Spawning
-
-`SpawnActor` may give null: set `SpawnCollisionHandlingOverride` to `AdjustIfPossibleButAlwaysSpawn`. Values the construction script or `BeginPlay` needs: `SpawnActorDeferred`, set them, `FinishSpawning`. Short lives: `InitialLifeSpan` or `SetLifeSpan()`.
-
 ## SaveGame
 
-- Only `UPROPERTY` members are saved. Store paths and ids (`TSoftClassPtr`, `FName`), never live pointers. Write a version, handle old ones and an empty slot (`DoesSaveGameExist`).
+- Store paths and ids (`TSoftClassPtr`, `FName`), never live pointers. Write a version, handle old ones and an empty slot.
 - Without a hitch: `AsyncSaveGameToSlot` with `FAsyncSaveGameToSlotDelegate`, `void (const FString& Slot, const int32 UserIndex, bool bSuccess)`; `AsyncLoadGameFromSlot` gives `void (const FString& Slot, const int32 UserIndex, USaveGame* Data)`.
 - Any actor's state: mark fields `UPROPERTY(SaveGame)`, serialize with `FObjectAndNameAsStringProxyArchive` and `ArIsSaveGame = true` into a `TArray<uint8>`.
 
@@ -144,14 +123,10 @@ The profile `Trigger` ignores Visibility, but your own trace channels still keep
 | "Moves fine" was reported, and stopping was broken | Only the press was tested. Test **letting go**: hold the key, release it, log speed and position until he stands [tested] |
 | Shots at someone in plain view do nothing | An invisible volume stops the trace, see above [tested] |
 | A scene's actor ignores its first command | Its level was just streamed in, and the script came before `BeginPlay`. Check `HasActorBegunPlay()`, remember the command, run it in `BeginPlay` [tested] |
-| Camera doesn't turn, or turns twice | `bUsePawnControlRotation` on both arm and camera, or on neither |
-| Pawn stands there without input | Nobody possesses it: no `PlayerStart`, or a placed pawn without `AutoPossessPlayer` |
-| `GetAuthGameMode()` is null | You are on a client |
 
 ## Check before you report
 
-- [ ] In play the right pawn is possessed, and `ue_log` shows no `Accessed None`, no failed `ensure`.
-- [ ] Every action was pressed **and released** by real input (`InputToolset.ApplyInput`, `ue_play`), and the result was logged.
+- [ ] Every action was pressed **and released** by real input (`ue_play`), and the result was logged.
 - [ ] A trace through every new trigger volume goes through.
 - [ ] Save, restart, load works, also without a file.
-- [ ] Maps you travel to are in the packaging list. Changed maps and actor files are in the report.
+- [ ] Maps you travel to are in the packaging list.

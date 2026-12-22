@@ -13,13 +13,7 @@ the loudness and where it plays. Then let a person judge by ear. Never replace a
 
 Code, footsteps, sliders and the recording recipe are in `reference/audio-cookbook.md`: read it before you write code.
 
-Related: `unreal-animation` (notifies), `unreal-gas` (Gameplay Cues), `unreal-multiplayer` (who hears what),
-`unreal-materials-vfx` (impacts), `unreal-ui` (sliders, subtitle widget), `unreal-cinematics`, `unreal-narrative`.
-
-## The tools for this
-
-Load with ToolSearch: `select:mcp__unreal__ue_film,mcp__unreal__ue_toolset,mcp__unreal__ue_play`.
-`ue_film`: a film with sound, and what is wrong in it: hands in things, sliding feet, freezes, jumps; `ue_python`: Python in the editor; `ue_toolset`: Epic's 2,348 editor tools; `ue_play`: play with keys, clicks and checks.
+Load with ToolSearch: `select:mcp__unreal__ue_film,mcp__unreal__ue_toolset,mcp__unreal__ue_play`. `ue_film`: a film with sound, and what is wrong in it; `ue_play`: play with keys, clicks and checks.
 
 ## Crash: sounds loaded by name
 
@@ -107,9 +101,7 @@ Virtualisation says what happens to a sound nobody hears [source: SoundBase.h]:
 ## Mix
 
 - Classes: Master > Music, SFX, Voice, UI. Every sound has one; set a default in Project Settings > Audio.
-- Effects go on submixes, not on single sounds. A limiter on the master submix.
 - Sliders and ducking: Audio Modulation. A volume bus takes a linear gain from 0 to 1, so 0.5 is -6 dB. [source]
-- The old way, `SetSoundMixClassOverride`, does nothing until you also call `PushSoundMixModifier`.
 - What the player has to hear (enemy steps, reload, voice) wins: duck beds and music under it. Silence before a loud moment
   does more than a louder moment. [judgement]
 
@@ -149,25 +141,11 @@ Virtualisation says what happens to a sound nobody hears [source: SoundBase.h]:
 The plugin Audio Insights is on by default and records voices, submixes and buses with Unreal Insights. Log: `LogAudio`,
 `LogAudioMixer`, `LogMetaSound`.
 
-## Symptoms
-
-| You see | Cause |
-|---|---|
-| Crash in the audio code, at random | A sound nobody holds was collected |
-| Silent off-screen, fine in the editor | Window without focus |
-| A loop is gone after you walked away | Virtualisation `Disabled` |
-| New sounds don't start after a while | One-shots without On Finished, or no concurrency |
-| Comes from nowhere | Stereo file, or no attenuation asset |
-| Slider does nothing | Mix not activated or not pushed, sound without class or bus |
-| A parameter does nothing | Name, or set on a fire-and-forget sound |
-| Only the host hears it | Played in server-only code |
-| No subtitle from a Dialogue Wave | `au.UseNewSubtitles` without the plugin |
+New sounds that stop starting after a while: one-shots without On Finished, or no concurrency. A slider that does nothing: its mix was never activated.
 
 ## Check before you finish
 
-- [ ] Every sound is held by a `UPROPERTY`.
 - [ ] Every sound has a class, attenuation if it has a place, and concurrency.
-- [ ] World sounds are mono. Loops have the right virtualisation.
 - [ ] Voices go back to the old number after a one-shot (`au.Debug.Sounds 1`).
 - [ ] You recorded the mix and measured it: not silent, peak below 0 dB, line starts where they belong.
 - [ ] The person got a list with words, length and loudness, and was asked to listen.

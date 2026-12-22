@@ -7,10 +7,7 @@ description: Places in Unreal 5.9, built by agents and scripts. Load before plan
 
 Tags: [tested] measured or seen in our test project, [source] read in the 5.9 engine source, [docs] Epic's documentation, [practice] studios and practitioners, [judgement] our opinion, [calculated] arithmetic from tagged numbers.
 
-## The tools for this
-
-Load with ToolSearch: `select:mcp__unreal__ue_level_actors,mcp__unreal__ue_screenshot,mcp__unreal__ue_toolset,mcp__unreal__ue_assets,mcp__unreal__ue_profile`.
-`ue_level_actors`: what stands where; `check: true` finds faults; `ue_screenshot`: a picture from any place; `ue_toolset`: Epic's 2,348 editor tools; `ue_python`: Python in the editor; `ue_assets find`: find assets; `ue_assets audit`: bad textures, meshes and references; `ue_profile`: frame, game, draw and GPU times.
+Load with ToolSearch: `select:mcp__unreal__ue_level_actors,mcp__unreal__ue_screenshot,mcp__unreal__ue_toolset,mcp__unreal__ue_assets,mcp__unreal__ue_profile`. `ue_level_actors`: what stands where, and faults; `ue_screenshot`: a picture from any place; `ue_toolset`: Epic's own editor tools; `ue_assets`: find, who uses it, audit, tables to CSV and back; `ue_profile`: frame, game, draw and GPU times.
 
 ## Which page to read
 
@@ -22,8 +19,6 @@ Load with ToolSearch: `select:mcp__unreal__ue_level_actors,mcp__unreal__ue_scree
 | Daylight, landscape, plants, World Partition, data layers | `reference/outdoor-and-large-maps.md` |
 | Script a map: ground, lines, swaps, collision, navmesh, saving | `reference/level-scripting.md` |
 | Build from a plan, pick an engine toolset, check a map by machine | `reference/build-and-check.md` |
-
-Elsewhere: material graphs in `unreal-materials-vfx`, enemies and fear systems in `unreal-gameplay`, frame cost in `unreal-performance`, running the engine in `unreal-pipeline`, stories in `unreal-narrative`.
 
 Our example is a third-person horror and action game at 1440p, 30 frames a second, on a 12 GB card under Linux. Change the numbers for your camera and your character.
 

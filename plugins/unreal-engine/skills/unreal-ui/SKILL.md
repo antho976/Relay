@@ -5,12 +5,9 @@ description: Game UI in Unreal 5.9 - UMG, CommonUI, Slate, MVVM. Load for any HU
 
 # Game UI in Unreal Engine 5.9
 
-Load this before you choose how a screen is drawn, before you write widget code, and before you report UI work as done. Tags: [tested] measured in a run (none here), [source] read in the 5.9 source, not run, [docs] Epic's documentation or a standard, [practice] a studio, talk or guide, not verified here, [judgement] reasoning, to check before you rely on it.
+Tags: [tested] measured in a run (none here), [source] read in the 5.9 source, not run, [docs] Epic's documentation or a standard, [practice] a studio, talk or guide, not verified here, [judgement] reasoning, to check before you rely on it.
 
-## The tools for this
-
-Load with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_toolset,mcp__unreal__ue_screenshot`.
-`ue_play`: play with keys, clicks and checks; `ue_toolset`: Epic's 2,348 editor tools; `ue_screenshot`: a picture from any place; `ue_python`: Python in the editor.
+Load with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_toolset,mcp__unreal__ue_screenshot`. `ue_play`: play with keys, clicks and checks; `ue_toolset`: Epic's own editor tools; `ue_screenshot`: a picture from any place.
 Building and clicking a screen, as calls to copy: `reference/toolsets.md`.
 
 ## Which page to read when
@@ -39,9 +36,9 @@ Building and clicking a screen, as calls to copy: `reference/toolsets.md`.
 
 ## What good looks like
 
-It shows the one number the player needs now, in the same place every time, and hides when nothing needs it. It reads at the distance the player sits. Every press gets an answer in the same frame: hover, press and focus states, and a sound. Confirm and Back are the same button everywhere. It works with a pad and with a mouse, and no screen is a dead end.
+It shows the one number the player needs now, in the same place every time, and hides when nothing needs it. Every press gets an answer in the same frame: hover, press and focus states, and a sound. Confirm and Back are the same button everywhere.
 
-An agent can build all of it alone: C++ classes, the widget tree, bindings, animations, styles, ini settings, and the tests with real key and pad presses. These parts stay weak, so say so in the report:
+An agent can build and test all of it alone. These parts stay weak, so say so in the report:
 
 - Feel judged from still pictures. A still cannot show a flicker, a slow fade or a shake.
 - The personality of a typeface, and button glyph art.
@@ -86,15 +83,11 @@ Sources and the rest are in `reference/numbers.md`.
 
 - **Points taken for pixels.** The designer shows 24, the screen shows 32. Measure a capture.
 - **Property bindings.** The Bind menu next to a property polls every frame. Push the value from an event instead.
-- **Stale text.** A label set once in a construct event does not follow the data. Read the state on construct, then listen.
-- **Callbacks that fire twice.** A delegate bound in `NativeConstruct` and not removed in `NativeDestruct`.
 - **Input bleed on close.** The key that closes a menu also acts in the world. Close the pause screen with its own key and check the world. Fix the routing per screen; a timing guard only hides it.
 - **Two owners of the input mode.** `SetInputMode` calls next to CommonUI screens fight. Pick one.
 - **Closing a CommonUI screen with `RemoveFromParent`.** The router can keep its input mode and the game stays dead. Use `DeactivateWidget` [source, the engine's debugging playbook].
 - **Prompts that ignore the device.** A prompt written as text shows the keyboard key on a pad. Switch the device during a prompt and look.
 - **Focus lost after a dialog.** The pad has nothing to press. Close every dialog with the pad alone.
-- **Colour-only state.** A red bar and a green bar look the same to some players. Add a shape or a word.
-- **Shake, flash or glitch with no off switch.** Give each one an option, and test with the option off.
 - **Canvas text missed by the tools.** The UMG and Slate tools see widgets, not canvas drawing. Test a canvas HUD with pictures and the log.
 - **Global invalidation left on** after a test. It is off by default [source].
 
@@ -110,6 +103,4 @@ Sources and the rest are in `reference/numbers.md`.
 - [ ] Subtitles keep to the limits (machine: check the table of lines).
 - [ ] No more than three flashes a second (machine: count brightness changes over one second).
 - [ ] Options exist for text and subtitle size, subtitle background, shake and flashes.
-- [ ] No property bindings, no Tick without a reason, and closed things are Collapsed or removed.
 - [ ] In a multiplayer test with two clients, each client sees only its own HUD.
-- [ ] The report says what was not checked. A still picture is not a test of motion or feel.

@@ -9,47 +9,30 @@ Names and signatures were read in the 5.9 source. [source] = read in the engine,
 5.9 by us.
 
 `reference/replication-cookbook.md` has the code: OnRep, RPCs, FastArray, Push Model, dormancy, subobjects, sprint in the movement
-component. Read it before you write replicated code. Related: `unreal-gas`, `unreal-gameplay-framework`, `unreal-cpp`,
-`unreal-pipeline` (server builds).
+component. Read it before you write replicated code.
 
-One server owns the truth. Clients ask, the server decides, the state comes back. Decide before the first class whether the game will
+Decide before the first class whether the game will
 ever be online: adding it later means rewriting nearly all gameplay. [judgement]
 
-## The tools for this
-
-Load with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_run_tests`.
-`ue_api`: what a C++ type or function takes, its include and module; `ue_build`: build; `files` compiles single files beside the editor; `ue_play`: play with keys, clicks and checks; `ue_run_tests`: automation tests; `ue_python console`: one command; `ue_log`: each error once.
-
-## What exists where
-
-GameMode is on the server only, so `GetGameMode()` is null on a client. A PlayerController is on the server and its own client. Widgets are on the machine that made them. Shared state goes in GameState, public state of a player in PlayerState, private state in the
-controller or with `COND_OwnerOnly`.
+Load with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_run_tests`. `ue_play`: play with keys, clicks and checks; `ue_run_tests`: automation tests.
 
 `HasAuthority()` is also true on a client for actors it spawned alone. "Is this my player?" is `IsLocallyControlled()`.
 
 ## Properties
 
-`bReplicates = true`, `UPROPERTY(Replicated)` or `ReplicatedUsing = OnRep_X`, and a line in `GetLifetimeReplicatedProps` with `Super` first.
-
-- Only server to client, only changed values, only the last value. Not a queue: use a counter, a FastArray or an RPC for events.
+- Only the last value arrives. Not a queue: use a counter, a FastArray or an RPC for events.
 - A C++ `OnRep_` runs **only on clients**. The host has to call the same reaction by hand. A Blueprint RepNotify runs on both.
 - An `OnRep_` can run before `BeginPlay`, and before an actor it points to has arrived. Expect null, then a second call.
-- The order between two actors is not certain.
-- `COND_InitialOnly`, `COND_OwnerOnly`, `COND_SkipOwner`, `COND_SimulatedOnly`, `COND_Custom`, `COND_Dynamic` and others are in
-  `CoreNetTypes.h`. `REPNOTIFY_Always` fires even when the value did not change.
+- The order between two actors is not certain. The conditions are in `CoreNetTypes.h`.
 
 ## RPCs
 
-| Called on | Server RPC | Client RPC | NetMulticast |
-|---|---|---|---|
-| Server | runs here | runs on the owner | here and on all relevant clients |
-| Owning client | runs on the server | runs here | only here |
-| Other client | **dropped without an error** | runs here | only here |
+A Server RPC called on an actor the client doesn't own is **dropped without an error**.
 
 - A client can call a Server RPC only on what it owns: controller, pawn, PlayerState, and actors whose `Owner` leads to them. A door isn't.
   Send the request through the pawn.
 - `Reliable` for rare things that must arrive. In Tick it fills the buffer and the player is disconnected.
-- Multicast only for looks. Who joins later never gets it: an open door is a property.
+- Multicast only for looks. Who joins later never gets it.
 - Unreliable multicasts are cut to 2 per function per net update (`net.MaxRPCPerNetUpdate`). The third shot of a burst in one update
   makes no sound. Put a counter in a property, or send one multicast with an array. [source: DataReplication.cpp]
 - `_Validate` returning false **kicks the player**. Only for impossible values, never for "no ammo".
@@ -90,8 +73,7 @@ of another task. The Replication Graph plugin is Beta too.
 
 ## Spawning
 
-Replicated actors are spawned on the server only. Spawning on both gives two. For a fast feel the shooter also gets a local copy for the eyes that
-doesn't replicate. `Destroy()` on the server removes it everywhere.
+For a fast feel the shooter also gets a local copy for the eyes that doesn't replicate.
 
 UObjects inside an actor: `bReplicateUsingRegisteredSubObjectList = true` (off by default) and `AddReplicatedSubObject`. Don't write `ReplicateSubobjects`
 as well.
@@ -138,26 +120,8 @@ An installed engine (from the launcher or a binary download) **can't build serve
 distribution". For a real server you need an engine built from source. Until then `-server` as above runs your game's server code. The target
 file and packaging are in `unreal-pipeline`. Keep effects, sound and UI out with `IsNetMode(NM_DedicatedServer)`.
 
-## Symptoms
-
-| You see | Cause |
-|---|---|
-| Works for the host only | Logic behind authority, state not replicated, or only tested as listen server |
-| Server RPC never arrives | The caller doesn't own the actor, or called before possession |
-| Old value on the client | No `DOREPLIFETIME`, no `Super`, dormant, out of range |
-| `OnRep_` silent | Set on the client, or the value did not change |
-| Host sees no effect, clients do | C++ `OnRep_` doesn't run on the server |
-| Rubber-banding | Speed or position changed outside the saved move |
-| Late joiner sees a closed door | Sent as multicast |
-| Null in `OnRep_` | The other actor isn't there yet |
-| Disconnect, reliable buffer overflow | Reliable RPC in Tick |
-| Two of everything | Spawned on both sides |
-| Wrong player's UI | `GetPlayerController(0)` on a listen server |
-
 ## Check before you finish
 
 - [ ] Two clients, `PIE_CLIENT`, profile Bad: all windows show the same.
 - [ ] A third player joins after the change and sees the present state.
-- [ ] The host shows the same effects as a client.
 - [ ] No reliable RPC each frame. No errors in `LogNet`.
-- [ ] You said what was tested in the editor only, and what with separate processes.
