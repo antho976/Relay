@@ -712,6 +712,25 @@ fn clip_methods(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
+    /// What the finished clip must keep, checked with the rest of its findings: `bone` within
+    /// `within` metres of `near` (a place, or `[(seconds, place), ..]`), or `still`, or `above` or
+    /// `below` a height, from `start` to `end` seconds. It moves nothing.
+    fn expect<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("expect", &["bone", "near", "still", "above", "below", "within", "start", "end"], 1, &args.items, &kwargs)?;
+        let heap = eval.heap();
+        let near = match b.get("near") { Some(v) if !v.is_none() => way(v, heap, "expect() `near`")?, _ => Vec::new() };
+        let opt = |k: &str| b.get(k).filter(|v| !v.is_none()).map(|_| b.f64(k, 0.)).transpose();
+        let e = Expect { bone: b.string("bone", "")?, near, still: b.bool("still", false)?, above: opt("above")?, below: opt("below")?, within: b.f64("within", 0.03)?, start: b.f64("start", 0.)?, end: opt("end")? };
+        if e.near.is_empty() && !e.still && e.above.is_none() && e.below.is_none() {
+            anyhow::bail!("expect() needs near=, still=True, above= or below=");
+        }
+        if !(0.0001..=10.).contains(&e.within) {
+            anyhow::bail!("expect() `within` is in metres: .03 is three centimetres");
+        }
+        act(this, eval, Act::Expect(e))?;
+        Ok(this)
+    }
+
     /// `by` times as fast.
     fn speed<'v>(#[starlark(this)] this: Value<'v>, by: Value<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         act(this, eval, Act::Speed { by: above(num(by, "speed()")?, "speed()")?.clamp(0.02, 50.) })?;

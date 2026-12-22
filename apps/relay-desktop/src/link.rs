@@ -237,6 +237,13 @@ impl Link {
 
     /// [`Link::call`] for an answer its caller reads by itself, as the JSON the engine wrote.
     pub fn text(&self, op: &str, payload: Value) -> Result<String, Refused> {
+        let from = crate::times::now();
+        let got = self.ask(op, payload);
+        crate::times::say(|| format!("call {op} {:.2} {}", crate::times::now() - from, got.as_ref().map_or(-1, |text| text.len() as i64)));
+        got
+    }
+
+    fn ask(&self, op: &str, payload: Value) -> Result<String, Refused> {
         let (to, answer) = mpsc::channel();
         let (mut id, mut on) = (String::new(), None);
         let sent = self.write(op, payload, |new, waiting| {

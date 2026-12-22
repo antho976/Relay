@@ -870,6 +870,14 @@ impl Store {
         }
     }
 
+    /// Where `design.thumb` keeps the designs' small pictures, beside the store.
+    pub fn design_thumbs_dir(&self) -> PathBuf {
+        match self.path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+            Some(dir) => dir.join("design-thumbs"),
+            None => std::env::temp_dir().join(format!("relay-design-thumbs-{}", std::process::id())),
+        }
+    }
+
     /// Relay's own workspace, beside the store: it holds the folder of the chats that have none
     /// (`project.home`). The lists of workspaces and projects leave it out.
     pub fn home_dir(&self) -> PathBuf {

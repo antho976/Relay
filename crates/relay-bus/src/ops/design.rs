@@ -716,6 +716,29 @@ op!(Render, "design.render", RenderIn => RenderOut,
     OpMeta::query(Scope::Project, 12, "See a design: a PNG of a page or some of its nodes (shown to you as an image), at rest, at a time of its motion or as a contact sheet of frames, and every node's laid-out box in page px, hugged text measured, with layout issues; drawn by Relay's desktop app, which must be open")
         .doors(Doors::SocketOnly));
 
+payload!(#[schemars(rename = "DesignThumbIn")] ThumbIn {
+    pub design_id: Id,
+    /// The layer to picture. Default: the design's first artboard, or its first page when it has
+    /// none.
+    pub node: Option<String>,
+    /// The box it is shown in, in px of the screen, 16 to 2048 each way.
+    #[schemars(range(min = THUMB_MIN, max = THUMB_MAX))]
+    pub w: u32,
+    #[schemars(range(min = THUMB_MIN, max = THUMB_MAX))]
+    pub h: u32,
+});
+pub const THUMB_MIN: u32 = 16;
+pub const THUMB_MAX: u32 = 2048;
+result!(#[schemars(rename = "DesignThumbOut")] ThumbOut {
+    /// The rev it shows.
+    pub rev: i64,
+    /// The PNG on this machine; none when nothing in it is visible.
+    pub png: Option<RenderPng>,
+});
+op!(Thumb, "design.thumb", ThumbIn => ThumbOut,
+    OpMeta::query(Scope::Project, 12, "A design's small picture for a tile or a card, kept until the design changes")
+        .actors(Actors::UserOnly));
+
 payload!(#[schemars(rename = "DesignRenderServeIn")] ServeIn {
     /// The font families this app can draw, at most 2000, each 1 to 200 characters: what
     /// design.fonts answers and design.apply's font warnings read.
@@ -801,6 +824,7 @@ pub fn entries() -> Vec<OpEntry> {
         OpEntry::of::<Apply>().located(crate::design::locate),
         OpEntry::of::<Draw>(),
         OpEntry::of::<Read>(),
+        OpEntry::of::<Thumb>(),
         OpEntry::of::<Find>(),
         OpEntry::of::<Fonts>(),
         OpEntry::of::<IconSave>(),

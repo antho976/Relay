@@ -123,6 +123,19 @@ fn a_tree_lists_an_unreadable_folder_and_a_missing_file_is_not_found() {
     assert_eq!(err(&missing).code, "file.not_found");
 }
 
+/// One level listed with every badge of the folder: a tree of open folders asks git once.
+#[test]
+fn a_tree_brings_the_whole_folders_badges_when_asked() {
+    let (e, _ws, repo) = project();
+    std::fs::create_dir_all(repo.join("a/b")).unwrap();
+    std::fs::write(repo.join("a/b/new.txt"), "new\n").unwrap();
+    std::fs::write(repo.join("README.md"), "# Relay, edited\n").unwrap();
+    let tree = ok(&e, "file.tree", json!({"project_id": 1, "depth": 1, "all_badges": true}));
+    assert_eq!(tree["badges"], json!({"README.md": "M", "a/b/new.txt": "?"}), "{tree}");
+    let plain = ok(&e, "file.tree", json!({"project_id": 1, "path": "a/b", "git_badges": false}));
+    assert!(plain.get("badges").is_none() && plain["entries"][0]["git"].is_null(), "{plain}");
+}
+
 /// `file.read` with `rev` reads the file as a commit holds it, not as it is on disk: a change's
 /// before side. A path the commit lacks, or a revision that is none, says so.
 #[test]
