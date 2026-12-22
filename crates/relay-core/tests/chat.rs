@@ -169,6 +169,11 @@ impl Fixture {
     fn wait_state(&self, state: &str) {
         wait_until(&format!("the chat to be {state}"), || self.state() == state);
     }
+    /// A window that opens now shows what one that listened from the start does. The chat reads idle a
+    /// moment before the last of a turn's events is stored and reaches a listener.
+    fn agrees(&mut self) {
+        wait_until("what was listened to and what is read to agree", || read(&self.get()) == self.shown());
+    }
     /// The chat as a window that listened from the start shows it.
     fn shown(&mut self) -> Screen {
         self.listen();
@@ -215,6 +220,7 @@ fn a_job_runs_as_a_chat_and_reads_back_as_it_was_shown() {
     assert_eq!(code(call(&f.engine, "chat.answer", json!({"session": f.name, "ask": ask, "allow": true}))), "chat.ask_unknown", "answered once");
 
     f.wait_state("idle");
+    f.agrees();
     let shown = f.shown();
     let page = f.get();
     assert_eq!(read(&page), shown, "a window that opens now shows what one that listened did");
@@ -265,7 +271,7 @@ fn a_job_runs_as_a_chat_and_reads_back_as_it_was_shown() {
     assert_eq!(args.len(), 2);
     assert!(args[1].as_array().unwrap().windows(2).any(|pair| pair[0] == "--resume" && pair[1] == "00000000-0000-4000-8000-000000000001"), "{}", args[1]);
     assert_ne!(f.session()["pid"], pid);
-    assert_eq!(read(&f.get()), f.shown());
+    f.agrees();
     // Closed, the agent is gone before its checkout is.
     let (pid, worktree) = (f.session()["pid"].as_i64().unwrap(), f.session()["worktree"].as_str().unwrap().to_string());
     ok(&f.engine, "session.close", json!({"session": f.name, "discard_changes": true}));
@@ -303,6 +309,8 @@ fn undone_work_is_told_with_the_next_words() {
     assert!(f.get()["events"].to_string().contains("1 file is as before \u{201c}Greet\u{201d}."), "{}", f.get()["events"]);
     f.write("And now?");
     f.write("Go on");
+    // The first answer reads as the end of both: the chat is idle a moment before the second is read.
+    wait_until("both to be heard", || f.kept("heard.log").len() == 3);
     f.wait_state("idle");
     let heard: Vec<String> = f.kept("heard.log").iter().filter_map(|line| line["message"]["content"].as_str().map(str::to_string)).collect();
     assert!(heard[1].starts_with("And now?") && heard[1].contains("[Relay: the person undid your changes to README.md. Read them again"), "{heard:?}");
@@ -333,7 +341,7 @@ fn a_turn_is_stopped_and_an_agent_that_will_not_stop_is_ended() {
     wait_until_within("the agent ended", Duration::from_secs(20), || f.session()["state"] == "exited");
     f.wait_for("the end said", |event| matches!(event, Event::Ended { why, .. } if why == "exited"));
     assert_eq!(f.state(), "asleep");
-    assert_eq!(read(&f.get()), f.shown());
+    f.agrees();
     f.write("still there?");
     f.wait_for("an answer from a new agent", |event| matches!(event, Event::Text { text, .. } if text == "Two words."));
 }
@@ -429,7 +437,7 @@ fn an_exception_an_agent_asks_relay_for_shows_in_its_chat() {
     f.wait_for("the answer", |event| matches!(event, Event::Answered { id, allow: false, reason } if *id == ask && reason.as_deref() == Some("not on main")));
     let page = f.get();
     assert_eq!(page["chat"]["asks"], 0);
-    assert_eq!(read(&page), f.shown());
+    f.agrees();
 }
 
 /// An ask nobody answers does not hold its agent: it is told so and its turn goes on, the card
@@ -1182,6 +1190,36 @@ fn a_chat_is_named_by_the_person_and_closed_with_its_session() {
     // Closed, it is no chat any more.
     ok(&f.engine, "session.close", json!({"session": fresh}));
     assert_eq!(title_of(&fresh), None);
+}
+
+/// What a chat came to is found by the next one, once it is closed and forgotten: by its project's
+/// agents and the person, and by nobody else.
+#[test]
+fn what_a_closed_chat_did_is_found_by_the_next_one() {
+    let f = fixture();
+    f.write("Say hello to the minimap and tell me in a line how the compass came out");
+    f.wait_state("idle");
+    ok(&f.engine, "chat.rename", json!({"session": f.name, "title": "The minimap"}));
+    let past = |actor: Actor, query: &str| call_as(&f.engine, actor, "past.search", json!({"query": query}));
+    wait_until("the turn to be kept", || past(Actor::User, "minimap").result.is_some_and(|found| found["kept"] == 1));
+    let next = ok(&f.engine, "session.create", json!({"project_id": 1, "provider": "claude"}))["name"].as_str().unwrap().to_string();
+    ok(&f.engine, "session.close", json!({"session": f.name, "discard_changes": true}));
+    wait_until("the chat to be forgotten", || relay_core::chat::with_db(&f.engine, |db| db.kept(f.id)).unwrap().is_none());
+
+    let found = past(Actor::agent(&next), "how did the compasses come out?").into_result().unwrap();
+    assert_eq!((found["hits"][0]["said"].as_str(), found["hits"][0]["session"].as_str()), (Some("Two words."), Some(f.name.as_str())), "{found}");
+    let id = &found["hits"][0]["id"];
+    let whole = call_as(&f.engine, Actor::agent(&next), "past.get", json!({"id": id})).into_result().unwrap();
+    assert!(whole["asked"].as_str().unwrap().starts_with("Say hello to the minimap"), "{whole}");
+    assert!(relay_core::past::words("past.get", &whole).unwrap().contains("\n\nCame to: Two words."));
+    // Another project's agent is told of none of it, and names no project but its own.
+    let elsewhere = f.root.join("ws/other");
+    committed_repo(&elsewhere, &[("README.md", "hi\n")]);
+    let other = ok(&f.engine, "project.add", json!({"workspace_id": 1, "path": elsewhere}))["id"].as_i64().unwrap();
+    let stranger = ok(&f.engine, "session.create", json!({"project_id": other, "provider": "claude"}))["name"].as_str().unwrap().to_string();
+    assert_eq!(past(Actor::agent(&stranger), "compass").into_result().unwrap(), json!({"hits": [], "kept": 0}));
+    assert_eq!(code(call_as(&f.engine, Actor::agent(&stranger), "past.get", json!({"id": id}))), "past.not_found");
+    assert_eq!(code(call_as(&f.engine, Actor::agent(&stranger), "past.search", json!({"query": "compass", "project_id": 1}))), "actor.scope");
 }
 
 /// A chat whose checkout is made after its `session.create` answers: what is written meanwhile is

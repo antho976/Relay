@@ -1350,3 +1350,10 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   what decides whether to stop now or rebase later. Sessions that no hook answers (Codex, a push to another
   branch than the base) still get the mail. Nothing asks GitHub more often for it: the shared branch is one
   more name in the query the pull requests already make every three minutes.
+- **D190 What a chat came to outlives the chat.** Closing a chat deletes its events and Claude deletes
+  its logs, so the next agent solved the same thing again. Each turn's question, report, files, commits and
+  failures are kept in `past.db`, worked out from the chat's own events so that no model is paid for it, and
+  searched by their words (`docs/engine/PAST.md`). An agent finds its own project's only: chats stay closed
+  to other agents (`chat.get` is the person's alone), and what is opened is what a turn came to, not what was
+  said in it line by line. It is a reading of `data` and not a ninth tool, since every chat pays for a tool's
+  description on every request.

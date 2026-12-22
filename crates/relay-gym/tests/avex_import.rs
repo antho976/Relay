@@ -19,7 +19,7 @@ const NOW: i64 = 1_790_000_000_000;
 struct Temp(PathBuf);
 impl Temp {
     fn new() -> Temp {
-        let dir = std::env::temp_dir().join(format!("relay-gym-avex-import-{}-{}", std::process::id(), uuid_ish()));
+        let dir = std::env::temp_dir().join(format!("relay-gym-avex-import-{}-{}", std::process::id(), count()));
         std::fs::create_dir_all(&dir).unwrap();
         Temp(dir)
     }
@@ -27,10 +27,12 @@ impl Temp {
 impl Drop for Temp {
     fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
 }
-fn uuid_ish() -> u64 {
+/// One of this process's folders: a count alone, which two tests at once never share. Mixed with
+/// the clock, as it was, it could come out the same for both, and one removed the other's.
+fn count() -> u64 {
     use std::sync::atomic::{AtomicU64, Ordering};
     static N: AtomicU64 = AtomicU64::new(0);
-    N.fetch_add(1, Ordering::Relaxed) ^ std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as u64
+    N.fetch_add(1, Ordering::Relaxed)
 }
 
 const PHOTOS: &str = r#"[{"file": "p1.jpg", "takenAtMs": 1780300000000, "title": "week 1", "weightLb": 181.5, "album": "front"},

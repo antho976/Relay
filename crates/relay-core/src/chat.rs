@@ -875,6 +875,8 @@ pub fn with_db<T>(engine: &Engine, f: impl FnOnce(&Store) -> rusqlite::Result<T>
 /// agent says after this is stored nowhere. Reads and writes the file for as long as the chat is
 /// long: never with the store held.
 pub(crate) fn forget(engine: &Engine, id: Id) {
+    // What it came to stays, for the chats after it.
+    crate::past::take_in(engine, id, true);
     lock(&engine.chats.forgotten).insert(id);
     lock(&engine.chats.aside).retain(|(chat, _), _| *chat != id);
     lock(&engine.chats.passes).remove(&id);
@@ -1863,7 +1865,7 @@ fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, pieces: 
                 (own && turn.begin().is_some(), false)
             }
         };
-        let asks = matches!(event, Event::Ask { .. });
+        let (asks, done) = (matches!(event, Event::Ask { .. }), matches!(event, Event::Done { .. }));
         // The turn that begins with a piece is said at once, so that piece is too.
         if event.partial() && !changed {
             gather(pieces, event);
@@ -1871,6 +1873,10 @@ fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, pieces: 
         }
         if !stored(engine, agent, pieces, Some(event)) {
             return;
+        }
+        if done {
+            // What the turn came to, for the chats after this one.
+            crate::past::turn_ended(engine, agent.session_id);
         }
         // An ask is a change too: the chat's list entry counts what waits for the person.
         if changed || asks {
@@ -2577,10 +2583,22 @@ fn slice_end(events: &[Logged]) -> usize {
 /// kept ([`Logged`]), leaving out records not after `after`; and the byte after the last whole
 /// line read. With nothing locked: it parses and writes down what the file is then only stored.
 fn logged(path: &Path, from: u64, after: Option<&str>) -> std::io::Result<(Vec<Logged>, u64)> {
+    let mut events = Vec::new();
+    let read_to = each_logged(path, from, after, |_, end, at, event| {
+        if let Ok(body) = body_of(&event) {
+            events.push(Logged { at: at.to_string(), event, body, end });
+        }
+    })?;
+    Ok((events, read_to))
+}
+
+/// [`logged`], an event at a time, for a reader that keeps little of a long log: `take` is given
+/// the bytes its record begins and ends at, its record's time and the event.
+pub fn each_logged(path: &Path, from: u64, after: Option<&str>, mut take: impl FnMut(u64, u64, &str, Event)) -> std::io::Result<u64> {
     let mut file = std::fs::File::open(path)?;
     file.seek(SeekFrom::Start(from))?;
     let mut lines = BufReader::with_capacity(256 * 1024, file);
-    let (mut reader, mut events, mut read_to, mut line) = (Reader::default(), Vec::new(), from, Vec::new());
+    let (mut reader, mut read_to, mut line) = (Reader::default(), from, Vec::new());
     loop {
         line.clear();
         let n = lines.read_until(b'\n', &mut line)?;
@@ -2588,6 +2606,7 @@ fn logged(path: &Path, from: u64, after: Option<&str>) -> std::io::Result<(Vec<L
         if n == 0 || line.last() != Some(&b'\n') {
             break;
         }
+        let begins = read_to;
         read_to += n as u64;
         // Most of a log is what was sent to the model, megabytes a line: only the three kinds
         // of record a chat shows are parsed.
@@ -2604,11 +2623,10 @@ fn logged(path: &Path, from: u64, after: Option<&str>) -> std::io::Result<(Vec<L
         }
         let at = at.unwrap_or_else(crate::time::now);
         for event in reader.logged(&record) {
-            let Ok(body) = body_of(&event) else { continue };
-            events.push(Logged { at: at.clone(), event, body, end: read_to });
+            take(begins, read_to, &at, event);
         }
     }
-    Ok((events, read_to))
+    Ok(read_to)
 }
 
 #[cfg(test)]

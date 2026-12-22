@@ -44,6 +44,7 @@ pub enum Call {
 /// What `data` reads: its name, the op that answers, and a line for the list (`with` names the
 /// arguments worth knowing; `relay schema <op>` has them all).
 pub const DATA: &[(&str, &str, &str)] = &[
+    ("past", "past.search", "How this project's earlier chats did something, closed ones too. with: query (the fault, a file, an error's words), or id for one whole."),
     ("money", "money.summary", "This budget month worked out: spent, income, left, pace, every category, the biggest expenses, last month, accounts, bills, goals."),
     ("money.entries", "money.tx.list", "The entries of a budget month or of days, added up by category, week and day. with: period_offset (0 this month, -1 last), or from and to (YYYY-MM-DD); query (a word of the note), category_id, account_id."),
     ("money.lists", "money.lists", "Accounts and categories with their ids, and the currency."),
@@ -135,7 +136,7 @@ pub fn tools() -> Vec<Value> {
             "design": {"type": "integer", "description": "A design's id."},
             "layer": {"type": "string", "description": "With design: the layer to go to."},
         }), &[]),
-        tool("data", "Look up the person's own data: money, training, clips, notes, videos. With nothing, it lists what there is.", json!({
+        tool("data", "Look up `past`: how earlier chats here solved or built something (with: {query}), before working it out again. Or the person's own data: money, training, clips, notes, videos. With nothing, it lists what there is.", json!({
             "of": {"type": "string", "description": "What to read, as the list names it: `money`, `gym.lift`."},
             "with": {"type": "object", "description": "That reading's own arguments."},
         }), &[]),
@@ -213,6 +214,10 @@ pub fn call(name: &str, args: &Value, session: Option<&str>, project: Option<i64
                 return Some(Err(format!("there is no `{of}` to read; `of` is one of: {}", names.join(", "))));
             };
             let with = args.get("with").and_then(Value::as_object).cloned().unwrap_or_default();
+            // One past turn, by the number a search gave it.
+            if *op == "past.search" && with.contains_key("id") {
+                return Some(Ok(Call::Read("past.get", Value::Object(with))));
+            }
             // A project's own things are read for this chat's project.
             let payload = if matches!(*op, "notes.list" | "video.list") && !with.contains_key("project_id") { with_project(with) } else { Value::Object(with) };
             Call::Read(op, payload)
@@ -309,6 +314,8 @@ mod tests {
         assert_eq!(call("who", &json!({}), None, None), Some(Ok(Call::Who)));
         assert_eq!(op("data", json!({"of": "money.entries", "with": {"period_offset": -1, "query": "coffee"}})), ("money.tx.list", json!({"period_offset": -1, "query": "coffee"})));
         assert_eq!(op("data", json!({"of": "notes"})), ("notes.list", json!({"project_id": 3})));
+        assert_eq!(op("data", json!({"of": "past", "with": {"query": "rows jump"}})), ("past.search", json!({"query": "rows jump"})));
+        assert_eq!(op("data", json!({"of": "past", "with": {"id": 812}})), ("past.get", json!({"id": 812})));
         assert_eq!(call("data", &json!({}), Some("calm-otter"), Some(3)), Some(Ok(Call::Menu)));
         assert!(call("data", &json!({"of": "bank"}), None, None).unwrap().unwrap_err().contains("money.entries"));
         assert!(call("guardrail", &json!({}), Some("calm-otter"), Some(3)).unwrap().is_err());

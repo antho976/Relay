@@ -4,7 +4,7 @@
   "title": "RELAY v4 command bus",
   "description": "Generated from crates/relay-bus by `relay schema`. Do not edit; see docs/engine/BUS.md.",
   "version": 1,
-  "op_count": 495,
+  "op_count": 497,
   "envelope": {
     "request": {
       "$ref": "#/$defs/Request"
@@ -9561,6 +9561,42 @@
       },
       "result": {
         "$ref": "#/$defs/PhoneAppApkOut"
+      }
+    },
+    "past.search": {
+      "summary": "Find how something was done in past chats: what was asked, what came of it, the files and commits",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/PastSearchIn"
+      },
+      "result": {
+        "$ref": "#/$defs/PastSearchOut"
+      }
+    },
+    "past.get": {
+      "summary": "One past turn whole: the question, the report, files, commits, failures",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/PastGetIn"
+      },
+      "result": {
+        "$ref": "#/$defs/PastTurn"
       }
     }
   },
@@ -44943,6 +44979,208 @@
         "size",
         "bytes_b64",
         "eof"
+      ]
+    },
+    "PastSearchIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "What to find, in words: the fault, the feature, a file, an error's text."
+        },
+        "project_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "Only this project's. An agent is always given its own project's."
+        },
+        "limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "At most this many, best first: 5 when left out, at most 20."
+        }
+      },
+      "required": [
+        "query"
+      ]
+    },
+    "PastSearchOut": {
+      "type": "object",
+      "properties": {
+        "hits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PastHit"
+          }
+        },
+        "kept": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Turns there were to search."
+        }
+      },
+      "required": [
+        "hits",
+        "kept"
+      ]
+    },
+    "PastHit": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64",
+          "description": "What `past.get` takes."
+        },
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "at": {
+          "type": "string",
+          "description": "When the turn ended."
+        },
+        "session": {
+          "type": "string",
+          "description": "The chat, by its session's name and by its title; it may be closed since."
+        },
+        "title": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "asked": {
+          "type": "string",
+          "description": "The start of what it was asked."
+        },
+        "said": {
+          "type": "string",
+          "description": "What the agent reported, around the words found."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Files it changed, from the folder's root."
+        },
+        "commits": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Its commits, each `sha subject`."
+        }
+      },
+      "required": [
+        "id",
+        "project_id",
+        "at",
+        "session",
+        "title",
+        "branch",
+        "asked",
+        "said",
+        "files",
+        "commits"
+      ]
+    },
+    "PastGetIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "PastTurn": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "at": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "asked": {
+          "type": "string"
+        },
+        "said": {
+          "type": "string",
+          "description": "The agent's report as the turn ended."
+        },
+        "along": {
+          "type": "string",
+          "description": "What it said while it worked."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "commits": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "failed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Calls that failed, each with the line that says why."
+        },
+        "ran": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Commands that worked."
+        }
+      },
+      "required": [
+        "id",
+        "project_id",
+        "at",
+        "session",
+        "title",
+        "branch",
+        "asked",
+        "said",
+        "along",
+        "files",
+        "commits",
+        "failed",
+        "ran"
       ]
     }
   }

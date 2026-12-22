@@ -39,6 +39,7 @@ pub mod runs;
 pub mod turns;
 pub mod undo;
 pub mod mirror;
+pub mod past;
 pub(crate) mod pace;
 pub mod paths;
 pub mod peer;
