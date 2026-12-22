@@ -335,7 +335,7 @@ mod tests {
     /// Frames as the game would leave them: grey, with a white dot on every joint of every body.
     fn draw(dir: &Path, frames: usize, size: [u32; 2]) {
         let film = crate::unreal_motion::Film::read(dir).unwrap();
-        std::fs::create_dir(dir.join("frames")).unwrap();
+        std::fs::create_dir_all(dir.join("frames")).unwrap();
         for k in 0..frames {
             let mut picture = image::RgbImage::from_pixel(size[0], size[1], image::Rgb([90, 90, 96]));
             for p in film.people.values().filter(|p| k >= p.from) {
