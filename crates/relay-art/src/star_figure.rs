@@ -406,6 +406,8 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         let b = bind("add", N, 2, &args.items, &kwargs)?;
         let heap = eval.heap();
         let shape = shape_of(b.get("shape").unwrap_or(Value::new_none()), "add() `shape`")?;
+        // What is sculpted is worn and held as a light copy, its detail baked by texture().
+        let shape = if crate::sculpt::is_fine(&shape) { Shape::Solid(Box::new(Solid::Fewer { of: shape, tris: 12_000, error: 0. })) } else { shape };
         let at = b.get("at").map(|v| spot(v, heap, "add() `at`")).transpose()?;
         let bone = match b.get("bone").map(|_| b.string("bone", "")).transpose()? {
             Some(b) => Some(b),

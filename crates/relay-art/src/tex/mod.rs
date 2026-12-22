@@ -110,6 +110,9 @@ pub struct Texture {
     /// Coats over every material.
     pub over: Vec<Layer>,
     pub size: u32,
+    /// No size was said: a sculpted model's is chosen by how much of it there is.
+    #[serde(skip)]
+    pub auto: bool,
     pub margin: u32,
     /// The game's mesh is made without bevels and lumps, which are baked into the normal map.
     pub light: bool,
@@ -275,7 +278,7 @@ pub struct Baked {
 
 impl Baked {
     fn bytes(&self) -> usize {
-        self.faces.len() * 4 + self.hits.len() * std::mem::size_of::<bake::Under>() + self.layout.uv.len() * 36 + self.high.as_ref().map_or(0, |h| h.mesh.bytes() * 2) + self.faces.len() * 4
+        self.faces.len() * 4 + self.hits.len() * std::mem::size_of::<bake::Under>() + self.layout.uv.len() * 36 + self.high.as_ref().map_or(0, |h| h.bytes()) + self.faces.len() * 4
     }
 }
 
@@ -446,6 +449,15 @@ pub fn apply(f: &mut Finished, high: Option<(Mesh, Vec<String>)>, own: u32, t: &
     Ok(())
 }
 
+/// A texture with its size chosen for a model seen close: 1,000 pixels a metre for a block of stone, more for what is held.
+pub fn sized(t: &Texture, m: &Mesh) -> Texture {
+    let area: f64 = (0..m.faces()).map(|f| m.face_area(f) as f64).sum();
+    let dense = 1000. * (2.4 / area.max(1e-6)).powf(0.36).clamp(0.8, 5.);
+    let side = (area * dense * dense / 0.62).sqrt();
+    let size = [1024u32, 2048].into_iter().find(|s| side < *s as f64 * 1.1).unwrap_or(4096);
+    Texture { size, margin: if t.margin == (t.size / 256).max(2) { (size / 256).max(2) } else { t.margin }, sets: t.sets.clone(), ..t.clone() }
+}
+
 /// The faces `on` of a model laid out, baked and painted on one picture of the size `t` says.
 fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t: &Texture, shade: f64, kept: &Kept) -> Result<Laid, String> {
     let start = Instant::now();
@@ -503,6 +515,8 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
     bake_ms += ms(at);
     // The patterns this painting runs, with what an earlier one worked out of them on this bake.
     let noise_key = |p: &field::Pattern| *blake3::Hasher::new().update(&key).update(serde_json::to_string(p).unwrap_or_default().as_bytes()).finalize().as_bytes();
+    // Each is a number a pixel: of a 4096 px picture only the first ten are kept, or they would take more than all else.
+    let most = (640 << 20) / (t.size as usize * t.size as usize * 4).max(1);
     let mut worked: Vec<(field::Pattern, Arc<field::Worked>)> = Vec::new();
     {
         let mut noise = kept.1.lock().unwrap_or_else(|e| e.into_inner());
@@ -510,7 +524,7 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
             for x in l.fields() {
                 x.each(&mut |x| {
                     if let Field::Noise(p) = x {
-                        if !worked.iter().any(|(q, _)| q == p) {
+                        if worked.len() < most && !worked.iter().any(|(q, _)| q == p) {
                             let w = noise.get(&noise_key(p)).unwrap_or_else(|| Arc::new(field::Worked::new(t.size as usize)));
                             worked.push((p.clone(), w));
                         }

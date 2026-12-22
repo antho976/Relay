@@ -57,6 +57,9 @@ pub fn finish(name: &str, asm: Assembled, done: &Done, boxes: &[HullBox]) -> Fin
         let r = mesh.face(f);
         if c + 1 == r.end { r.start } else { c + 1 }
     };
+    // Thinned from a sculpted body ([`crate::sculpt::net::thin`]): smooth all over.
+    let soft: Vec<bool> = mesh.f32s("soft").map(|s| s.iter().map(|x| *x > 0.5).collect()).unwrap_or_default();
+    let is_soft = |f: usize| soft.get(f).copied().unwrap_or(false);
     // Corners joined across smooth edges, so each fan of corners shares one normal.
     let mut parent: Vec<u32> = (0..mesh.corners() as u32).collect();
     fn root(p: &mut [u32], mut x: u32) -> u32 {
@@ -83,7 +86,7 @@ pub fn finish(name: &str, asm: Assembled, done: &Done, boxes: &[HullBox]) -> Fin
         let (c0, c1) = (cs[0] as usize, cs[1] as usize);
         let (f0, f1) = (edges.corner_face[c0] as usize, edges.corner_face[c1] as usize);
         let (n0, n1) = (unit(face_n[f0]), unit(face_n[f1]));
-        if dot(n0, n1) < cos_sharp {
+        if dot(n0, n1) < cos_sharp && !(is_soft(f0) && is_soft(f1)) {
             continue;
         }
         if dot(n0, n1) > 0.999_999 && f0 != f1 {
@@ -157,6 +160,7 @@ pub fn finish(name: &str, asm: Assembled, done: &Done, boxes: &[HullBox]) -> Fin
         [q(wear[f]), q((dirt[v] * 1.5).min(1.)), q(rand[f]), 255]
     }).collect();
     let mut tri = tri;
+    tri.layers.retain(|l| l.name != "soft");
     tri.set_layer("color", Domain::Corner, Data::Rgba8(Arc::new(color)));
     let t = Instant::now();
     let collision = match done.collide {

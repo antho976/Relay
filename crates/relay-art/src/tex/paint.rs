@@ -75,7 +75,7 @@ pub fn flat_layer(l: &Layer) -> Layer {
 }
 
 /// How each part of a mesh lies: its middle, and its three ways, the longest first.
-fn frames(m: &Mesh) -> Vec<Frame> {
+pub(crate) fn frames(m: &Mesh) -> Vec<Frame> {
     let part = m.u32s("part");
     let count = part.and_then(|p| p.iter().max()).map_or(1, |x| *x as usize + 1);
     let mut sums = vec![(0f64, [0f64; 3], [0f64; 6]); count];
@@ -277,6 +277,31 @@ fn byte(x: f32) -> u8 {
     (x.clamp(0., 1.) * 255. + 0.5) as u8
 }
 
+/// Puts on a surface the lines, stitches and stamps that some fields name.
+pub(crate) fn lay(named: &[&Field], body: impl Fn() -> Bvh, scene: &mut Scene) {
+    if !named.iter().any(|f| matches!(f, Field::Line { .. } | Field::Stitch { .. } | Field::Stamp { .. })) {
+        return;
+    }
+    let tree = body();
+    let (lo, hi) = tree.bounds();
+    for f in named {
+        match f {
+            Field::Line { points, .. } | Field::Stitch { points, .. } if !scene.lines.iter().any(|l| l.is(points)) => scene.lines.push(Laid::new(points, &tree)),
+            Field::Stamp { at, up, dir, .. } => {
+                let at = at.map(|x| x as f32);
+                let Some((_, on, t)) = tree.nearest(at, len(sub(hi, lo)) * 2. + len(sub(at, lo))) else { continue };
+                let [a, b, c] = tree.triangles()[t as usize];
+                let z = dir.map_or_else(|| unit(cross(sub(b, a), sub(c, a))), |d| unit(d.map(|x| -x as f32)));
+                let up = up.map(|x| x as f32);
+                let up = if cross(up, z).iter().all(|x| x.abs() < 1e-3) { [0., 1., 0.] } else { up };
+                let x = unit(cross(up, z));
+                scene.stamps.push(((*f).clone(), on, [x, cross(z, x), z]));
+            }
+            _ => {}
+        }
+    }
+}
+
 pub fn paint(ask: &Ask, probes: Probes) -> Done {
     let side = ask.side;
     let body = ask.high.map_or(ask.model.mesh, |h| &h.mesh);
@@ -304,26 +329,7 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
     let marks: Vec<&String> = { let mut all = Vec::new(); coats.iter().flat_map(|l| l.fields()).chain(&ask.shade).for_each(|f| f.each(&mut |x| if let Field::Mark(n) = x { if !all.contains(&n) { all.push(n) } })); all };
     scene.marks = marks.iter().filter_map(|n| match body.layer(&format!("mark:{n}")).filter(|l| l.domain == Domain::Point).map(|l| &l.data) { Some(Data::F32(v)) => Some((n.to_string(), v.to_vec())), _ => None }).collect();
     let mut notes = Vec::new();
-    if named.iter().any(|f| matches!(f, Field::Line { .. } | Field::Stitch { .. } | Field::Stamp { .. })) {
-        let tree = Bvh::of(body);
-        let (lo, hi) = tree.bounds();
-        for f in &named {
-            match f {
-                Field::Line { points, .. } | Field::Stitch { points, .. } if !scene.lines.iter().any(|l| l.is(points)) => scene.lines.push(Laid::new(points, &tree)),
-                Field::Stamp { at, up, dir, .. } => {
-                    let at = at.map(|x| x as f32);
-                    let Some((_, on, t)) = tree.nearest(at, len(sub(hi, lo)) * 2. + len(sub(at, lo))) else { continue };
-                    let [a, b, c] = tree.triangles()[t as usize];
-                    let z = dir.map_or_else(|| unit(cross(sub(b, a), sub(c, a))), |d| unit(d.map(|x| -x as f32)));
-                    let up = up.map(|x| x as f32);
-                    let up = if cross(up, z).iter().all(|x| x.abs() < 1e-3) { [0., 1., 0.] } else { up };
-                    let x = unit(cross(up, z));
-                    scene.stamps.push(((*f).clone(), on, [x, cross(z, x), z]));
-                }
-                _ => {}
-            }
-        }
-    }
+    lay(&named, || Bvh::of(body), &mut scene);
     let mut fine: Vec<String> = Vec::new();
     for f in &named {
         if let Field::Noise(p) = f {

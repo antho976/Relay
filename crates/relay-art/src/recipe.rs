@@ -72,12 +72,50 @@ pub enum Solid {
     Warp { of: Shape, how: String, amount: f64, axis: u8, from: Option<f64>, to: Option<f64> },
     /// Pushed in and out by up to `amount`, in lumps about `size` across.
     Rough { of: Shape, amount: f64, size: f64, seed: u64 },
+    /// Worked over at millions of points: worn, chipped, pitted, dripped on ([`crate::sculpt`]).
+    Sculpt(Box<Sculpt>),
     /// A model from the worktree; only the faces of one of its materials when `only` says so.
     File { path: String, only: Option<String> },
     /// Cloth fallen, hung, blown up or worn ([`crate::cloth`]).
     Cloth(Box<Cloth>),
     /// A figure as far as the recipe had made it: what its clothes go on.
     Body(Box<FigureRecipe>),
+}
+
+/// Sculpting on a solid: what is done to its surface, in order, at points about `fine` apart.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Sculpt {
+    pub of: Shape,
+    /// Metres between points; by the size of the surface when left out.
+    pub fine: Option<f64>,
+    /// How many parts of the asset are sculpted: they share its points out.
+    pub share: u32,
+    pub steps: Vec<Step>,
+}
+
+/// One thing sculpted. Sizes in metres; what is left out follows the size of the body.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Step {
+    /// Moved along the normals by a field; `marks` are written where it was (the larger stays).
+    Push { by: crate::tex::field::Field, marks: Vec<(String, crate::tex::field::Field)> },
+    /// A number written at every point.
+    Mark { name: String, by: crate::tex::field::Field },
+    /// Outward edges worn round by about `r`, here more and there less.
+    Worn { r: Option<f64>, uneven: f64, seed: u32 },
+    /// Pieces broken off edges and corners.
+    Chips { n: Option<u32>, size: Option<f64>, seed: u32 },
+    /// Broken off past a rough plane; with `grain`, in splinters along that axis.
+    Snap { at: [f64; 3], way: [f64; 3], rough: Option<f64>, grain: Option<u8>, seed: u32 },
+    /// Runs down the outside from the top edges, `n` of them, and the puddle they stand in.
+    Drips { n: Option<u32>, r: Option<f64>, long: f64, pool: f64, seed: u32 },
+    /// The marks a tool left, slanting over each face.
+    Tooled { deep: Option<f64>, wide: Option<f64>, seed: u32 },
+    Pits { size: Option<f64>, deep: Option<f64>, share: f64, seed: u32 },
+    Cracks { size: Option<f64>, deep: Option<f64>, share: f64, grain: Option<u8>, seed: u32 },
+    Dents { size: Option<f64>, deep: Option<f64>, share: f64, seed: u32 },
+    /// All that years do to a stuff: `stone`, `wood`, `metal` or `clay`.
+    Weather { what: String, age: f64, scale: f64, grain: Option<u8>, seed: u32 },
 }
 
 /// Cloth: what decides how it falls, and what is made of it once it has.
@@ -300,6 +338,9 @@ pub struct Done {
     pub lods: Vec<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shatter: Option<Shatter>,
+    /// About how many triangles what was sculpted is thinned to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tris: Option<u32>,
 }
 
 /// An asset broken in pieces, each an asset of its own (`<name>_S00`).

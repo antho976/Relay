@@ -267,6 +267,11 @@ impl High {
         High { parts: by_part(&mesh, own), more, mesh, cage, normal, part, mat }
     }
 
+    /// What it holds: its mesh, and for each face a triangle, its way, its name and its share of the tree.
+    pub fn bytes(&self) -> usize {
+        self.mesh.bytes() + self.mesh.faces() * 130
+    }
+
     /// What of it is over or under a place of the light surface, and how far down from the cage.
     pub fn hit(&self, s: &Spot, out: V3) -> Option<(f32, Hit)> {
         let (from, way) = (add(s.p, mul(out, self.cage)), mul(out, -1.));
@@ -366,31 +371,107 @@ fn scatter(x: usize, y: usize) -> f32 {
 const OUT: usize = 16;
 const IN: usize = 18;
 
+/// The rays round a place that some fields ask for: what they meet, and how each field reads that.
+pub struct Round<'a> {
+    wanted: &'a [Field],
+    lift: f32,
+    far: [f32; 2],
+    whole: Option<Wide>,
+    parts: Vec<Tree>,
+    outs: [V3; OUT],
+    ins: [V3; IN],
+}
+
+impl<'a> Round<'a> {
+    fn reach(f: &Field) -> f32 {
+        match f { Field::Ao(r) | Field::Cavity(r) | Field::Edge(r) | Field::Thin(r) => *r as f32, _ => 0. }
+    }
+
+    fn outer(f: &Field) -> bool {
+        matches!(f, Field::Ao(_) | Field::Cavity(_))
+    }
+
+    pub fn new(body: &Mesh, wanted: &'a [Field]) -> Round<'a> {
+        let (lo, hi) = body.bounds().unwrap_or_default();
+        let far = [true, false].map(|o| wanted.iter().filter(|f| Self::outer(f) == o).map(Self::reach).fold(0., f32::max));
+        let count = body.u32s("part").and_then(|p| p.iter().max()).map_or(1, |m| m + 1);
+        Round {
+            wanted,
+            lift: len(sub(hi, lo)) * 3e-5 + 2e-5,
+            far,
+            whole: (far[0] > 0.).then(|| Bvh::of(body).wide()),
+            parts: if far[1] > 0. { by_part(body, count) } else { Vec::new() },
+            // Out: spread as light falls. In: two cones close under the surface, that leave by a near edge
+            // soon, and a few straight in for how thick it is.
+            outs: std::array::from_fn(|i| { let u = (i as f32 + 0.5) / OUT as f32; let a = 2.399_963 * i as f32; [a.cos() * u.sqrt(), a.sin() * u.sqrt(), (1. - u).sqrt()] }),
+            ins: std::array::from_fn(|i| {
+                let (down, k, n) = if i < 8 { (14f32, i, 8) } else if i < 14 { (38., i - 8, 6) } else { (70., i - 14, 4) };
+                let (a, (s, c)) = (k as f32 * std::f32::consts::TAU / n as f32 + down, down.to_radians().sin_cos());
+                [a.cos() * c, a.sin() * c, -s]
+            }),
+        }
+    }
+
+    /// Adds what the rays from a place say to a number for each field. `a`: how far round they are turned.
+    pub fn look(&self, s: &Spot, a: f32, near: &mut Vec<u32>, got: &mut [f32]) {
+        let wanted = self.wanted;
+        let (edges, thins) = (wanted.iter().any(|f| matches!(f, Field::Edge(_))), wanted.iter().any(|f| matches!(f, Field::Thin(_))));
+        let side_way = unit(if s.n[2].abs() < 0.9 { cross([0., 0., 1.], s.n) } else { cross([1., 0., 0.], s.n) });
+        let up = cross(s.n, side_way);
+        let (sin, cos) = a.sin_cos();
+        let (t, b) = (add(mul(side_way, cos), mul(up, sin)), sub(mul(up, cos), mul(side_way, sin)));
+        let way = |d: &V3| add(add(mul(t, d[0]), mul(b, d[1])), mul(s.n, d[2]));
+        let [far_out, far_in] = self.far;
+        if let Some(w) = &self.whole {
+            let from = add(s.p, mul(s.n, self.lift));
+            let ways = self.outs.each_ref().map(way);
+            // All at once where little lies near, else one by one: the same answers.
+            let ts = w.fan(from, s.n, &ways, far_out, 48, near).unwrap_or_else(|| ways.map(|d| w.ray(from, d, far_out).map_or(f32::MAX, |h| h.t)));
+            for t in ts {
+                for (g, f) in got.iter_mut().zip(wanted).filter(|(_, f)| Self::outer(f)) {
+                    *g += (1. - t / Self::reach(f)).max(0.) / OUT as f32;
+                }
+            }
+        }
+        if let Some(tree) = self.parts.get(s.part as usize) {
+            let from = sub(s.p, mul(s.n, self.lift));
+            for (i, d) in self.ins.iter().enumerate().filter(|(i, _)| if *i < 8 { edges } else if *i < 14 { edges || thins } else { thins }) {
+                let d = way(d);
+                let Some(h) = tree.wide.ray(from, d, far_in) else { continue };
+                let g = tree.way[h.tri as usize];
+                // The far side of a thin sheet is no edge; what turns away from here is.
+                let turned = ((dot(g, s.n) + 0.985) / 0.12).clamp(0., 1.);
+                for (g, f) in got.iter_mut().zip(wanted) {
+                    let near = (1. - h.t / Self::reach(f)).max(0.);
+                    match f {
+                        Field::Edge(_) if i < 14 => *g += near * turned / 14.,
+                        Field::Thin(_) if i >= 8 => *g += near / 10.,
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+
+    /// What a field says of what its rays met, averaged over a few neighbours.
+    pub fn told(f: &Field, got: f32) -> f32 {
+        match f {
+            Field::Ao(_) => 1. - got,
+            // A square edge's rays are half of them soon out, a corner's more.
+            Field::Edge(_) => (got * 2.2).min(1.),
+            Field::Cavity(_) => (got * 2.4).min(1.),
+            _ => got.min(1.),
+        }
+    }
+}
+
 /// Works out every field that asks for rays, on a square `side` wide.
 pub fn probes(model: &Model, high: Option<&High>, wanted: &[Field], side: usize) -> Probes {
     if wanted.is_empty() {
         return Vec::new();
     }
     let (faces, _) = raster(model.layout, side, 1);
-    let body = high.map_or(model.mesh, |h| &h.mesh);
-    let (lo, hi) = body.bounds().unwrap_or_default();
-    let lift = len(sub(hi, lo)) * 3e-5 + 2e-5;
-    let reach = |f: &Field| match f { Field::Ao(r) | Field::Cavity(r) | Field::Edge(r) | Field::Thin(r) => *r as f32, _ => 0. };
-    let outer = |f: &Field| matches!(f, Field::Ao(_) | Field::Cavity(_));
-    let far = |o: bool| wanted.iter().filter(|f| outer(f) == o).map(reach).fold(0., f32::max);
-    let (far_out, far_in) = (far(true), far(false));
-    let whole = (far_out > 0.).then(|| Bvh::of(body).wide());
-    let count = body.u32s("part").and_then(|p| p.iter().max()).map_or(1, |m| m + 1);
-    let parts = if far_in > 0. { by_part(body, count) } else { Vec::new() };
-    // Out: spread as light falls. In: two cones close under the surface, that leave by a near edge
-    // soon, and a few straight in for how thick it is.
-    let outs: [V3; OUT] = std::array::from_fn(|i| { let u = (i as f32 + 0.5) / OUT as f32; let a = 2.399_963 * i as f32; [a.cos() * u.sqrt(), a.sin() * u.sqrt(), (1. - u).sqrt()] });
-    let ins: [V3; IN] = std::array::from_fn(|i| {
-        let (down, k, n) = if i < 8 { (14f32, i, 8) } else if i < 14 { (38., i - 8, 6) } else { (70., i - 14, 4) };
-        let (a, (s, c)) = (k as f32 * std::f32::consts::TAU / n as f32 + down, down.to_radians().sin_cos());
-        [a.cos() * c, a.sin() * c, -s]
-    });
-    let (edges, thins) = (wanted.iter().any(|f| matches!(f, Field::Edge(_))), wanted.iter().any(|f| matches!(f, Field::Thin(_))));
+    let round = Round::new(high.map_or(model.mesh, |h| &h.mesh), wanted);
     let mut found = vec![0f32; side * side * wanted.len()];
     let n = wanted.len();
     found.par_chunks_mut(side * n).enumerate().for_each_init(Vec::new, |near, (y, row)| {
@@ -403,42 +484,7 @@ pub fn probes(model: &Model, high: Option<&High>, wanted: &[Field], side: usize)
             if let Some((h, (t, hit))) = high.and_then(|h| h.hit(&s, out).map(|x| (h, x))) {
                 s = h.moved(s, out, &Under { t, face: hit.face, n: [0.; 2] });
             }
-            let a = scatter(x, y) * std::f32::consts::TAU;
-            let side_way = unit(if s.n[2].abs() < 0.9 { cross([0., 0., 1.], s.n) } else { cross([1., 0., 0.], s.n) });
-            let up = cross(s.n, side_way);
-            let (sin, cos) = a.sin_cos();
-            let (t, b) = (add(mul(side_way, cos), mul(up, sin)), sub(mul(up, cos), mul(side_way, sin)));
-            let way = |d: &V3| add(add(mul(t, d[0]), mul(b, d[1])), mul(s.n, d[2]));
-            let got = &mut row[x * n..x * n + n];
-            if let Some(w) = &whole {
-                let from = add(s.p, mul(s.n, lift));
-                let ways = outs.each_ref().map(way);
-                // All at once where little lies near, else one by one: the same answers.
-                let ts = w.fan(from, s.n, &ways, far_out, 48, near).unwrap_or_else(|| ways.map(|d| w.ray(from, d, far_out).map_or(f32::MAX, |h| h.t)));
-                for t in ts {
-                    for (g, f) in got.iter_mut().zip(wanted).filter(|(_, f)| outer(f)) {
-                        *g += (1. - t / reach(f)).max(0.) / OUT as f32;
-                    }
-                }
-            }
-            if let Some(tree) = parts.get(s.part as usize) {
-                let from = sub(s.p, mul(s.n, lift));
-                for (i, d) in ins.iter().enumerate().filter(|(i, _)| if *i < 8 { edges } else if *i < 14 { edges || thins } else { thins }) {
-                    let d = way(d);
-                    let Some(h) = tree.wide.ray(from, d, far_in) else { continue };
-                    let g = tree.way[h.tri as usize];
-                    // The far side of a thin sheet is no edge; what turns away from here is.
-                    let turned = ((dot(g, s.n) + 0.985) / 0.12).clamp(0., 1.);
-                    for (g, f) in got.iter_mut().zip(wanted) {
-                        let near = (1. - h.t / reach(f)).max(0.);
-                        match f {
-                            Field::Edge(_) if i < 14 => *g += near * turned / 14.,
-                            Field::Thin(_) if i >= 8 => *g += near / 10.,
-                            _ => {}
-                        }
-                    }
-                }
-            }
+            round.look(&s, scatter(x, y) * std::f32::consts::TAU, near, &mut row[x * n..x * n + n]);
         }
     });
     wanted.iter().enumerate().map(|(k, f)| {
@@ -458,14 +504,7 @@ pub fn probes(model: &Model, high: Option<&High>, wanted: &[Field], side: usize)
                         }
                     }
                 }
-                let got = if all > 0. { sum / all } else { 0. };
-                *out = match f {
-                    Field::Ao(_) => 1. - got,
-                    // A square edge's rays are half of them soon out, a corner's more.
-                    Field::Edge(_) => (got * 2.2).min(1.),
-                    Field::Cavity(_) => (got * 2.4).min(1.),
-                    _ => got.min(1.),
-                };
+                *out = Round::told(f, if all > 0. { sum / all } else { 0. });
             }
         });
         (f.clone(), Small { side, v })

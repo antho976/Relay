@@ -55,7 +55,7 @@ shown!(LayerValue, "tex.layer");
 shown!(MatValue, "tex material");
 
 /// A number stands for itself everywhere.
-fn field(v: Value, what: &str) -> anyhow::Result<Field> {
+pub(crate) fn field(v: Value, what: &str) -> anyhow::Result<Field> {
     if let Some(f) = v.downcast_ref::<FieldValue>() {
         return Ok(f.0.clone());
     }
@@ -683,6 +683,7 @@ pub(crate) fn texture_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut 
     };
     Ok(Texture {
         size,
+        auto: b.get("size").is_none(),
         margin,
         sets,
         light: b.bool("light", false)?,
