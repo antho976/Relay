@@ -951,6 +951,17 @@ result!(#[schemars(rename = "VideoElevenStatus")] ElevenStatus {
     pub tier: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub characters_left: Option<i64>,
+    /// The plan's credits a month.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub a_month: Option<i64>,
+    /// What agents may spend a day (`settings: sound.credits_a_day`, else a tenth of the month),
+    /// whether the person set it, and what they have spent today.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub a_day: Option<i64>,
+    #[serde(default)]
+    pub a_day_set: bool,
+    #[serde(default)]
+    pub spent_today: i64,
 });
 op!(ElevenKeySet, "video.elevenlabs.key_set", ElevenKeySetIn => ElevenStatus,
     OpMeta::mutation(Scope::Global, 12, "Check an ElevenLabs API key with ElevenLabs and keep it in the system keyring")

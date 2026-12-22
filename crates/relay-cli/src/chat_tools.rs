@@ -20,6 +20,8 @@ use serde_json::{Map, Value, json};
 pub const PLUGIN_OPS: &[&str] = &[
     "design.draw", "design.read", "design.find", "design.render", "design.list", "design.asset.add", "design.icon.list", "design.picture.search", "design.picture.add",
     "video.*",
+    // Any project's, a game's above all: no plugin brings them.
+    "sound.*",
 ];
 
 /// The plugin ops a chat's first move takes: Claude Code is told to load them with the chat

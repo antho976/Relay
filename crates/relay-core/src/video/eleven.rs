@@ -1,10 +1,10 @@
-//! ElevenLabs for videos (`video.voice`, `video.sfx`, `video.music`, `video.transcribe`,
-//! `video.voices`): voice lines with each word's timing, sound effects and music from a
-//! description, and speech-to-text to hear whether a name was said right. What Relay makes goes
+//! ElevenLabs, for videos and for any project's sounds (`crate::sound`): `video.voice`,
+//! `video.sfx`, `video.music`, `video.transcribe`, `video.voices`: voice lines with each word's timing,
+//! sound effects and music from a description, and speech-to-text to hear whether a name was said right. What Relay makes goes
 //! into the video's `public/assets/` with how it was made beside it (`<file>.json`: the text or
 //! prompt, the voice, the model, the words' timings).
 //!
-//! The key is the person's, saved from the Design view (`video.elevenlabs.key_set`, never audited)
+//! The key is the person's, saved from Settings or a video's board (`video.elevenlabs.key_set`, never audited)
 //! in the desktop keyring — a private file beside the store on the test instance — and read when a
 //! call needs it; no answer, event, log or audit row carries it. Requests go to one host over
 //! https, never follow a redirect, and each has a deadline and a cap on its answer. The engine
@@ -65,7 +65,31 @@ pub struct Call {
 pub struct Answer {
     pub status: u16,
     pub body: Vec<u8>,
+    /// The credits it took, from its `character-cost` header, when it says.
+    pub credits: Option<i64>,
 }
+
+/// A sound it made.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Made {
+    pub bytes: Vec<u8>,
+    pub ext: &'static str,
+    pub credits: Option<i64>,
+}
+
+/// What the plan holds, from its subscription answer.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Plan {
+    pub tier: Option<String>,
+    pub left: Option<i64>,
+    pub a_month: Option<i64>,
+}
+
+/// Formats to ask for, best first; one the plan has no use of is not asked for again.
+pub const MP3: &[&str] = &["mp3_44100_128"];
+pub const WAV: &[&str] = &["wav_48000", "mp3_44100_192", "mp3_44100_128"];
+/// Music comes as MP3 alone: its raw samples do not say how many channels they hold.
+pub const MUSIC: &[&str] = &["mp3_48000_320", "mp3_44100_192", "mp3_44100_128"];
 
 /// A stand-in for the network: the engine tests answer calls with it.
 pub type Fake = Arc<dyn Fn(&Call) -> Answer + Send + Sync>;
@@ -81,7 +105,13 @@ pub struct State {
     /// raised) by every call.
     missed: Mutex<Option<(std::time::Instant, BusError)>>,
     pub(super) fake: Mutex<Option<Fake>>,
+    /// The plan as last read: asked again after [`PLAN_HOLDS`], and at once when wanted fresh.
+    plan: Mutex<Option<(std::time::Instant, Plan)>>,
+    /// Formats the plan was refused, with the key it was refused for.
+    no_format: Mutex<std::collections::HashSet<&'static str>>,
 }
+
+const PLAN_HOLDS: Duration = Duration::from_secs(60);
 
 /// How long a keyring's "no key" or failure is taken as its answer.
 const ASK_AGAIN: Duration = Duration::from_secs(60);
@@ -135,7 +165,7 @@ fn key(engine: &Engine) -> Result<SecretKey, BusError> {
     }
     let generation = state.generation.load(Ordering::SeqCst);
     let found = load(engine).and_then(|key| key.ok_or_else(|| BusError::unavailable("video.elevenlabs.no_key", "no ElevenLabs key is saved")
-        .with_hint("ask the person to save their ElevenLabs API key in the Design view (Videos, ElevenLabs); never ask for the key itself")));
+        .with_hint("ask the person to save their ElevenLabs API key in Relay's Settings, under Sound (in v4, a video's board); never ask for the key itself")));
     // Saved or removed while it looked: what it read is already out of date.
     if state.generation.load(Ordering::SeqCst) != generation {
         return lock(&state.key).clone().ok_or_else(|| BusError::unavailable("video.elevenlabs.no_key", "no ElevenLabs key is saved"));
@@ -158,6 +188,8 @@ fn changed(engine: &Engine, key: Option<SecretKey>) {
     let state = &engine.video.eleven;
     state.generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     *lock(&state.missed) = None;
+    *lock(&state.plan) = None;
+    lock(&state.no_format).clear();
     *lock(&state.key) = key;
 }
 
@@ -176,7 +208,7 @@ pub fn check_format(raw: &str) -> Result<SecretKey, BusError> {
 
 /// Check `key` with ElevenLabs (its subscription) and keep it: the status it gives.
 pub fn save(engine: &Engine, key: SecretKey) -> Result<ElevenStatus, BusError> {
-    let status = subscription(engine, &key)?;
+    let plan = subscription(engine, &key)?;
     match keyring(engine) {
         None => return Err(BusError::unavailable("video.elevenlabs.keyring", "this store keeps no keys")),
         Some(Ok(file)) => {
@@ -194,7 +226,8 @@ pub fn save(engine: &Engine, key: SecretKey) -> Result<ElevenStatus, BusError> {
         }
     }
     changed(engine, Some(key));
-    Ok(status)
+    *lock(&engine.video.eleven.plan) = Some((std::time::Instant::now(), plan.clone()));
+    Ok(told(engine, plan))
 }
 
 fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
@@ -227,19 +260,45 @@ pub fn remove(engine: &Engine) -> Result<ElevenStatus, BusError> {
     }
     // Again once it is gone: a lookup that began while it was being cleared read it still.
     changed(engine, None);
-    Ok(ElevenStatus { saved: false, tier: None, characters_left: None })
+    Ok(unsaved())
+}
+
+fn unsaved() -> ElevenStatus {
+    ElevenStatus { saved: false, tier: None, characters_left: None, a_month: None, a_day: None, a_day_set: false, spent_today: 0 }
+}
+
+/// A saved key's status: its plan, and what agents may spend of it a day.
+fn told(engine: &Engine, plan: Plan) -> ElevenStatus {
+    let day = crate::sound::spend::budget(engine, &plan);
+    ElevenStatus { saved: true, tier: plan.tier, characters_left: plan.left, a_month: plan.a_month, a_day: day.a_day, a_day_set: day.set_by_person, spent_today: day.spent_today }
+}
+
+/// The saved key's plan, at most a minute old, or read now when `fresh`.
+pub fn plan(engine: &Engine, fresh: bool) -> Result<Plan, BusError> {
+    let last = lock(&engine.video.eleven.plan).clone();
+    if let Some((_, plan)) = last.as_ref().filter(|(at, _)| !fresh && at.elapsed() < PLAN_HOLDS) {
+        return Ok(plan.clone());
+    }
+    let plan = match (subscription(engine, &key(engine)?), last) {
+        (Ok(plan), _) => plan,
+        // A batch under way is not stopped by one answer that did not come: what it last said stands.
+        (Err(e), Some((_, plan))) if !fresh && e.code != "video.elevenlabs.key" => return Ok(plan),
+        (Err(e), _) => return Err(e),
+    };
+    *lock(&engine.video.eleven.plan) = Some((std::time::Instant::now(), plan.clone()));
+    Ok(plan)
 }
 
 /// Whether a key is saved, and what it has left when one is (asked of ElevenLabs).
 pub fn status(engine: &Engine) -> Result<ElevenStatus, BusError> {
     match key(engine) {
-        Ok(key) => subscription(engine, &key).or(Ok(ElevenStatus { saved: true, tier: None, characters_left: None })),
-        Err(e) if e.code == "video.elevenlabs.no_key" => Ok(ElevenStatus { saved: false, tier: None, characters_left: None }),
+        Ok(_) => Ok(told(engine, plan(engine, true).unwrap_or_default())),
+        Err(e) if e.code == "video.elevenlabs.no_key" => Ok(unsaved()),
         Err(e) => Err(e),
     }
 }
 
-fn subscription(engine: &Engine, key: &SecretKey) -> Result<ElevenStatus, BusError> {
+fn subscription(engine: &Engine, key: &SecretKey) -> Result<Plan, BusError> {
     let answer = send_with(engine, key, &Call {
         method: "GET", path: "/v1/user/subscription".into(), query: Vec::new(), body: Body::None, deadline: Duration::from_secs(15), cap: 1 << 20,
     })?;
@@ -248,7 +307,14 @@ fn subscription(engine: &Engine, key: &SecretKey) -> Result<ElevenStatus, BusErr
         (Some(limit), Some(used)) => Some(limit - used),
         _ => None,
     };
-    Ok(ElevenStatus { saved: true, tier: v["tier"].as_str().map(str::to_string), characters_left: left })
+    // The limit is for the time between two refills, which a longer plan has fewer of.
+    let months = match v["character_refresh_period"].as_str().unwrap_or_default() {
+        "3_month_period" => 3,
+        "6_month_period" => 6,
+        "annual_period" => 12,
+        _ => 1,
+    };
+    Ok(Plan { tier: v["tier"].as_str().map(str::to_string), left, a_month: v["character_limit"].as_i64().map(|limit| limit / months) })
 }
 
 // ---------------------------------------------------------------- the network
@@ -281,23 +347,60 @@ fn send_with(engine: &Engine, key: &SecretKey, call: &Call) -> Result<Answer, Bu
     };
     match answer.status {
         200..=299 => Ok(answer),
+        // It answers 401 for more than a bad key: no credits left, a format the plan lacks.
+        401 if detail(&answer.body, key).contains("quota") => Err(BusError::unavailable("video.elevenlabs.quota", format!("ElevenLabs: {}", detail(&answer.body, key)))
+            .with_hint("the account is out of credits: tell the person")),
+        401 | 403 if about_format(&detail(&answer.body, key)) => Err(BusError::invalid("video.elevenlabs.format", format!("ElevenLabs: {}", detail(&answer.body, key)))),
         401 => Err(BusError::unavailable("video.elevenlabs.key", "ElevenLabs refused the saved key")
-            .with_hint("ask the person to save a working key in the Design view (Videos, ElevenLabs)")),
-        402 => Err(BusError::unavailable("video.elevenlabs.quota", format!("ElevenLabs: {}", detail(&answer.body)))
+            .with_hint("ask the person to save a working key in Relay's Settings, under Sound")),
+        402 if about_format(&detail(&answer.body, key)) => Err(BusError::invalid("video.elevenlabs.format", format!("ElevenLabs: {}", detail(&answer.body, key)))),
+        402 => Err(BusError::unavailable("video.elevenlabs.quota", format!("ElevenLabs: {}", detail(&answer.body, key)))
             .with_hint("the account is out of credits or its plan lacks this: tell the person")),
-        429 => Err(BusError::unavailable("video.elevenlabs.busy", format!("ElevenLabs is limiting requests: {}", detail(&answer.body)))
+        429 => Err(BusError::unavailable("video.elevenlabs.busy", format!("ElevenLabs is limiting requests: {}", detail(&answer.body, key)))
             .with_hint("wait a minute and try again, one request at a time")),
         400 | 404 | 422 => {
-            let why = detail(&answer.body);
-            let code = if why.contains("quota") { "video.elevenlabs.quota" } else { "video.elevenlabs.invalid" };
+            let why = detail(&answer.body, key);
+            let code = if why.contains("quota") { "video.elevenlabs.quota" } else if about_format(&why) { "video.elevenlabs.format" } else { "video.elevenlabs.invalid" };
             Err(BusError::invalid(code, format!("ElevenLabs: {why}")))
         }
-        status => Err(BusError::unavailable("video.elevenlabs", format!("ElevenLabs answered {status}: {}", detail(&answer.body)))),
+        status => Err(BusError::unavailable("video.elevenlabs.server", format!("ElevenLabs answered {status}: {}", detail(&answer.body, key)))),
     }
 }
 
-/// What a refusal says: `detail` (a message, or a list of them), else the body's start.
-fn detail(body: &[u8]) -> String {
+/// Whether a refusal is about the format asked for (`wav_48000` on a plan without it).
+fn about_format(why: &str) -> bool {
+    let why = why.to_lowercase();
+    why.contains("output_format") || why.contains("output format") || (why.contains("tier") && (why.contains("wav") || why.contains("mp3") || why.contains("pcm") || why.contains("format")))
+}
+
+/// Ask `make` for the best of `formats` the plan has: one refused for its format is not charged,
+/// and not asked for again with this key.
+fn in_best(engine: &Engine, formats: &[&'static str], make: impl Fn(&str) -> Result<Answer, BusError>) -> Result<(Answer, &'static str), BusError> {
+    let refused = &engine.video.eleven.no_format;
+    let left: Vec<&'static str> = formats.iter().copied().filter(|f| !lock(refused).contains(f)).collect();
+    let last = formats.last().copied().unwrap_or("mp3_44100_128");
+    for format in left.into_iter().filter(|f| *f != last) {
+        match make(format) {
+            Err(e) if e.code == "video.elevenlabs.format" => {
+                lock(refused).insert(format);
+            }
+            other => return other.map(|answer| (answer, ext_of(format))),
+        }
+    }
+    make(last).map(|answer| (answer, ext_of(last)))
+}
+
+fn ext_of(format: &str) -> &'static str {
+    if format.starts_with("wav") { "wav" } else { "mp3" }
+}
+
+/// What a refusal says: `detail` (a message, or a list of them), else the body's start; without
+/// the key, should it ever say it back.
+fn detail(body: &[u8], key: &SecretKey) -> String {
+    said(body).replace(key.expose(), "…")
+}
+
+fn said(body: &[u8]) -> String {
     let v: Value = serde_json::from_slice(body).unwrap_or_default();
     let d = &v["detail"];
     let text = if let Some(s) = d.as_str() {
@@ -315,11 +418,14 @@ fn detail(body: &[u8]) -> String {
 fn real(key: &SecretKey, call: &Call) -> Result<Answer, BusError> {
     let url = format!("{BASE}{}", call.path);
     let lost = |e: ureq::Error| match e {
+        // Nothing was sent, so nothing was made or paid for.
+        ureq::Error::Timeout(ureq::Timeout::Resolve | ureq::Timeout::Connect) | ureq::Error::HostNotFound | ureq::Error::ConnectionFailed =>
+            BusError::unavailable("video.elevenlabs.offline", "ElevenLabs could not be reached").with_hint("check the network, then try again"),
         ureq::Error::Timeout(_) => BusError::unavailable("video.elevenlabs.timeout", format!("ElevenLabs did not answer within {} s", call.deadline.as_secs())),
         ureq::Error::BodyExceedsLimit(_) => BusError::unavailable("video.elevenlabs", "ElevenLabs answered with more than Relay takes"),
         e => {
             tracing::debug!(error = %e, "elevenlabs: a request got no answer");
-            BusError::unavailable("video.elevenlabs.offline", "ElevenLabs could not be reached").with_hint("check the network, then try again")
+            BusError::unavailable("video.elevenlabs.lost", "the connection to ElevenLabs broke off").with_hint("check the network, then try again")
         }
     };
     let query = |mut b: ureq::RequestBuilder<ureq::typestate::WithBody>| {
@@ -350,11 +456,12 @@ fn real(key: &SecretKey, call: &Call) -> Result<Answer, BusError> {
         }
     };
     let status = response.status().as_u16();
+    let credits = response.headers().get("character-cost").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<f64>().ok()).map(|v| v.ceil() as i64);
     let body = response.body_mut().with_config().limit(call.cap.saturating_add(1)).read_to_vec().map_err(lost)?;
     if body.len() as u64 > call.cap {
         return Err(BusError::unavailable("video.elevenlabs", "ElevenLabs answered with more than Relay takes"));
     }
-    Ok(Answer { status, body })
+    Ok(Answer { status, body, credits })
 }
 
 // ---------------------------------------------------------------- what it makes
@@ -510,18 +617,19 @@ pub fn misheard(expected: &str, heard: &[VoiceWord]) -> Vec<Misheard> {
     out
 }
 
-/// Text to speech with each character's timing: the audio (MP3) and the alignment.
-pub fn speak(engine: &Engine, voice_id: &str, text: &str, model: &str, settings: Value) -> Result<(Vec<u8>, Value), BusError> {
-    let answer = send(engine, &Call {
-        method: "POST", path: format!("/v1/text-to-speech/{voice_id}/with-timestamps"), query: vec![("output_format", "mp3_44100_128".into())],
+/// Text to speech with each character's timing: the audio, in the best of `formats`, and the
+/// alignment.
+pub fn speak(engine: &Engine, voice_id: &str, text: &str, model: &str, settings: Value, formats: &[&'static str]) -> Result<(Made, Value), BusError> {
+    let (answer, ext) = in_best(engine, formats, |format| send(engine, &Call {
+        method: "POST", path: format!("/v1/text-to-speech/{voice_id}/with-timestamps"), query: vec![("output_format", format.into())],
         body: Body::Json(json!({"text": text, "model_id": model, "voice_settings": settings})), deadline: Duration::from_secs(120), cap: MOST_JSON,
-    })?;
+    }))?;
     let v: Value = serde_json::from_slice(&answer.body).map_err(|e| BusError::unavailable("video.elevenlabs", format!("ElevenLabs' answer: {e}")))?;
     use base64::Engine as _;
-    let audio = base64::engine::general_purpose::STANDARD.decode(v["audio_base64"].as_str().unwrap_or_default())
+    let bytes = base64::engine::general_purpose::STANDARD.decode(v["audio_base64"].as_str().unwrap_or_default())
         .map_err(|e| BusError::unavailable("video.elevenlabs", format!("ElevenLabs' audio: {e}")))?;
     let alignment = if v["alignment"].is_object() { v["alignment"].clone() } else { v["normalized_alignment"].clone() };
-    Ok((audio, alignment))
+    Ok((Made { bytes, ext, credits: answer.credits }, alignment))
 }
 
 /// The voices the key can use: id, name, category and a line of description.
@@ -540,6 +648,15 @@ pub fn voices(engine: &Engine) -> Result<Vec<VoiceInfo>, BusError> {
     }).collect())
 }
 
+/// [`voices`] whose name or description holds `search`.
+pub fn voices_like(engine: &Engine, search: Option<&str>) -> Result<Vec<VoiceInfo>, BusError> {
+    let mut voices = voices(engine)?;
+    if let Some(search) = search.map(str::to_lowercase).filter(|s| !s.is_empty()) {
+        voices.retain(|v| v.name.to_lowercase().contains(&search) || v.description.as_deref().is_some_and(|d| d.to_lowercase().contains(&search)));
+    }
+    Ok(voices)
+}
+
 /// A voice by id, or by name among the key's voices.
 pub fn voice_id(engine: &Engine, voice: &str) -> Result<(String, String), BusError> {
     let all = voices(engine)?;
@@ -548,35 +665,54 @@ pub fn voice_id(engine: &Engine, voice: &str) -> Result<(String, String), BusErr
     }
     let named: Vec<&str> = all.iter().map(|v| v.name.as_str()).take(30).collect();
     Err(BusError::invalid("video.elevenlabs.voice", format!("no voice {voice:?}")).with_details(json!({"voices": named}))
-        .with_hint("video.voices lists them"))
+        .with_hint("video.voices and sound.voices list them"))
 }
 
-/// A sound effect from a description (MP3).
-pub fn sound_effect(engine: &Engine, prompt: &str, seconds: Option<f64>, influence: Option<f64>, looped: bool) -> Result<Vec<u8>, BusError> {
-    let mut body = json!({"text": prompt, "loop": looped});
-    if let Some(s) = seconds {
+/// How an effect is asked for.
+#[derive(Debug, Clone, Default)]
+pub struct Effect<'a> {
+    pub prompt: &'a str,
+    pub seconds: Option<f64>,
+    pub influence: Option<f64>,
+    pub looped: bool,
+    /// ElevenLabs' own default when left out.
+    pub model: Option<&'a str>,
+}
+
+/// A sound effect from a description, in the best of `formats`.
+pub fn sound_effect(engine: &Engine, effect: &Effect, formats: &[&'static str]) -> Result<Made, BusError> {
+    let mut body = json!({"text": effect.prompt, "loop": effect.looped});
+    if let Some(s) = effect.seconds {
         body["duration_seconds"] = json!(s);
     }
-    if let Some(i) = influence {
+    if let Some(i) = effect.influence {
         body["prompt_influence"] = json!(i);
     }
-    Ok(send(engine, &Call {
-        method: "POST", path: "/v1/sound-generation".into(), query: vec![("output_format", "mp3_44100_128".into())], body: Body::Json(body),
+    if let Some(m) = effect.model {
+        body["model_id"] = json!(m);
+    }
+    let (answer, ext) = in_best(engine, formats, |format| send(engine, &Call {
+        method: "POST", path: "/v1/sound-generation".into(), query: vec![("output_format", format.into())], body: Body::Json(body.clone()),
         deadline: Duration::from_secs(120), cap: MOST_AUDIO,
-    })?.body)
+    }))?;
+    Ok(Made { bytes: answer.body, ext, credits: answer.credits })
 }
 
-/// Music from a description, `seconds` long (MP3).
-pub fn compose(engine: &Engine, prompt: &str, seconds: f64, instrumental: bool, model: &str) -> Result<Vec<u8>, BusError> {
-    Ok(send(engine, &Call {
-        method: "POST", path: "/v1/music".into(), query: Vec::new(),
+/// Music from a description, `seconds` long, in the best of `formats`.
+pub fn compose(engine: &Engine, prompt: &str, seconds: f64, instrumental: bool, model: &str, formats: &[&'static str]) -> Result<Made, BusError> {
+    let (answer, ext) = in_best(engine, formats, |format| send(engine, &Call {
+        method: "POST", path: "/v1/music".into(), query: vec![("output_format", format.into())],
         body: Body::Json(json!({"prompt": prompt, "music_length_ms": (seconds * 1000.0).round() as i64, "force_instrumental": instrumental, "model_id": model})),
         deadline: Duration::from_secs(600), cap: MOST_AUDIO,
-    })?.body)
+    }))?;
+    Ok(Made { bytes: answer.body, ext, credits: answer.credits })
 }
 
-/// Speech to text with each word's timing: the text, its language, and the words.
-pub fn hear(engine: &Engine, file: &Path, language: Option<&str>) -> Result<(String, String, Vec<VoiceWord>), BusError> {
+/// What was heard: the text, its language, and the words.
+pub type Heard = (String, String, Vec<VoiceWord>);
+
+/// Speech to text with each word's timing, and the credits it took.
+pub fn hear(engine: &Engine, file: &Path, language: Option<&str>) -> Result<(Heard, Option<i64>), BusError> {
     let (name, bytes) = for_hearing(engine, file)?;
     let mut last = None;
     for model in STT_MODELS {
@@ -592,7 +728,7 @@ pub fn hear(engine: &Engine, file: &Path, language: Option<&str>) -> Result<(Str
                 let words = v["words"].as_array().into_iter().flatten().filter(|w| w["type"].as_str().unwrap_or("word") == "word")
                     .map(|w| VoiceWord { text: w["text"].as_str().unwrap_or_default().to_string(), start: w["start"].as_f64().unwrap_or(0.0), end: w["end"].as_f64().unwrap_or(0.0) })
                     .collect();
-                return Ok((v["text"].as_str().unwrap_or_default().to_string(), v["language_code"].as_str().unwrap_or_default().to_string(), words));
+                return Ok(((v["text"].as_str().unwrap_or_default().to_string(), v["language_code"].as_str().unwrap_or_default().to_string(), words), answer.credits));
             }
             // A model the account has no use of: the older one.
             Err(e) if e.code == "video.elevenlabs.invalid" => last = Some(e),
@@ -704,6 +840,9 @@ mod tests {
         assert_eq!(name_from("sfx", "!!!"), "sfx");
         assert!(check_format("  sk_abc123  ").is_ok());
         assert_eq!(check_format("a key with spaces").unwrap_err().code, "video.elevenlabs.key_format");
-        assert_eq!(detail(br#"{"detail":{"status":"quota_exceeded","message":"You have 0 credits"}}"#), "You have 0 credits");
+        assert_eq!(said(br#"{"detail":{"status":"quota_exceeded","message":"You have 0 credits"}}"#), "You have 0 credits");
+        // Said back to it, the key goes no further.
+        assert_eq!(detail(br#"{"detail":"no access for sk_abc123"}"#, &SecretKey::new("sk_abc123")), "no access for …");
+        assert!(about_format("The output_format wav_48000 needs a higher tier") && about_format("WAV needs the Pro tier") && !about_format("no such voice"));
     }
 }

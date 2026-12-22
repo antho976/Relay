@@ -1359,6 +1359,13 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   what decides whether to stop now or rebase later. Sessions that no hook answers (Codex, a push to another
   branch than the base) still get the mail. Nothing asks GitHub more often for it: the shared branch is one
   more name in the query the pull requests already make every three minutes.
+- **D200 What agents spend on sounds is counted by the engine, and what they made is checked and not asked
+  about.** Agents wrote their own scripts with the ElevenLabs key read from a `.env`, 142 takes in a night, and
+  every "inhale" in a film was a moan that loudness figures passed. The key stays in the keyring and the engine
+  makes the request; a day's credits are held in the transaction that adds them up, before each request, since an
+  agent asked to keep to a number cannot see the other chats. The check judges a sound as what it was meant to be,
+  because wind hums as a moan does. The person is not asked to choose a take: all are kept, and one is swapped
+  when they say so (docs/SOUND.md).
 - **D190 What a chat came to outlives the chat.** Closing a chat deletes its events and Claude deletes
   its logs, so the next agent solved the same thing again. Each turn's question, report, files, commits and
   failures are kept in `past.db`, worked out from the chat's own events so that no model is paid for it, and

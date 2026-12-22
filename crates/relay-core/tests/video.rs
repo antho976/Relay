@@ -696,7 +696,7 @@ fn with_elevenlabs(e: &Engine) -> Arc<std::sync::Mutex<Vec<relay_core::video::el
     let seen = calls.clone();
     e.video.use_elevenlabs(Arc::new(move |call: &Call| {
         seen.lock().unwrap().push(call.clone());
-        let ok = |body: Vec<u8>| Answer { status: 200, body };
+        let ok = |body: Vec<u8>| Answer { status: 200, body, credits: None };
         let mp3 = b"ID3fake-mp3".to_vec();
         match (call.method, call.path.as_str()) {
             ("GET", "/v1/user/subscription") => ok(json!({"tier": "creator", "character_count": 1000, "character_limit": 100000}).to_string().into_bytes()),
@@ -718,7 +718,7 @@ fn with_elevenlabs(e: &Engine) -> Arc<std::sync::Mutex<Vec<relay_core::video::el
             ("POST", "/v1/speech-to-text") => ok(json!({"language_code": "en", "language_probability": 0.99, "text": "Meet Avox.",
                 "words": [{"text": "Meet", "type": "word", "start": 0.0, "end": 0.3}, {"text": " ", "type": "spacing", "start": 0.3, "end": 0.35},
                           {"text": "Avox.", "type": "word", "start": 0.35, "end": 0.9}]}).to_string().into_bytes()),
-            _ => Answer { status: 404, body: br#"{"detail":"not found"}"#.to_vec() },
+            _ => Answer { status: 404, body: br#"{"detail":"not found"}"#.to_vec(), credits: None },
         }
     }));
     calls

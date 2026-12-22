@@ -59,6 +59,7 @@ pub mod gym;
 pub mod design;
 pub mod picture;
 pub mod video;
+pub mod sound;
 pub mod aide;
 pub mod clips;
 pub mod phone;
@@ -96,6 +97,7 @@ pub fn all() -> Vec<crate::registry::OpEntry> {
     v.extend(design::entries());
     v.extend(picture::entries());
     v.extend(video::entries());
+    v.extend(sound::entries());
     v.extend(aide::entries());
     v.extend(clips::entries());
     v.extend(phone::entries());

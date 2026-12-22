@@ -710,7 +710,7 @@ pub(crate) fn root_unlocked(
     Ok((project, chosen))
 }
 
-fn rel(value: &str, allow_empty: bool) -> Result<PathBuf, BusError> {
+pub(crate) fn rel(value: &str, allow_empty: bool) -> Result<PathBuf, BusError> {
     let path = Path::new(value);
     if (!allow_empty && value.is_empty())
         || path.is_absolute()
@@ -732,7 +732,7 @@ fn rel(value: &str, allow_empty: bool) -> Result<PathBuf, BusError> {
 /// The tree a mutation changes: an agent may change files only in its own project and its own
 /// checkout (RA-148). Naming another project, or another worktree of its own, used to be
 /// enough to write there. Resolved in the read phase: every file mutation is staged (D149).
-fn root_mut_unlocked(
+pub(crate) fn root_mut_unlocked(
     ctx: &Unlocked,
     project_id: Id,
     requested: Option<&str>,
@@ -868,7 +868,7 @@ fn occupied(path: &Path) -> bool {
 /// exist yet is judged by its nearest existing ancestor, so a nested create, write or restore
 /// can make its parents (RA-149). A symlink at the path itself must resolve: writing through
 /// a dangling one creates its target wherever it points (RA-146).
-fn safe_join(root: &Path, rel: &Path, may_not_exist: bool) -> Result<PathBuf, BusError> {
+pub(crate) fn safe_join(root: &Path, rel: &Path, may_not_exist: bool) -> Result<PathBuf, BusError> {
     let path = root.join(rel);
     let check = match fs::symlink_metadata(&path) {
         Ok(md) if md.file_type().is_symlink() => fs::canonicalize(&path).map_err(|_| {

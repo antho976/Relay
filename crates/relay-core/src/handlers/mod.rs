@@ -37,6 +37,7 @@ pub mod settings;
 pub mod task;
 pub mod ui;
 pub mod video;
+pub mod sound;
 pub mod workspace;
 
 use crate::engine::Engine;
@@ -59,6 +60,7 @@ pub fn register_all(e: &mut Engine) {
     design::register(e);
     picture::register(e);
     video::register(e);
+    sound::register(e);
     overlap::register(e);
     undo::register(e);
     provider::register(e);

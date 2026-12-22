@@ -1128,7 +1128,9 @@ fn prepare_launch(engine: &Engine, plan: LaunchPlan) -> Result<PreparedLaunch, B
     // The project's shared files (D175), made now so the provider may be pointed at it.
     let shared = crate::handlers::shared::dir_of(Path::new(&project_path));
     let _ = std::fs::create_dir_all(&shared);
-    let mut reads = vec![assets.as_path(), asks.as_path(), shared.as_path()];
+    // The project's sounds and their pictures, which its agent opens since it cannot listen.
+    let sounds = crate::sound::folder(engine, row.session.project_id);
+    let mut reads = vec![assets.as_path(), asks.as_path(), shared.as_path(), sounds.as_path()];
     if write_roots.iter().any(|root| root.starts_with(&videos)) {
         reads.push(videos.as_path());
     }
