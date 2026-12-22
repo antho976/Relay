@@ -202,6 +202,18 @@ These cost hours once. Check here before debugging them again.
   restart, while `save_packages` and the Asset Registry kept working. The tools now ask the
   registry. If you see it in your own scripts, use the registry, and restart the editor when
   convenient.
+- *Importing a glb over a character that is there renews the mesh alone*, with no error: an import whose
+  name is an existing asset becomes a reimport of that asset, and the file's clips, textures and
+  materials stay old (UE 5.8 and 5.9, `UInterchangeManager::ImportInternal`). New clips in it do not
+  come either. `ue_python` names what was left in `import_problems`. Reimport each, which keeps what
+  points at it [read in the engine's source, not run]:
+  ```python
+  p = unreal.ImportAssetParameters(); p.is_automated = True
+  m = unreal.InterchangeManager.get_interchange_manager_scripted()
+  for path in ("/Game/Man/SK_ManTake", "/Game/Man/SK_ManOut"):
+      a = unreal.load_asset(path); m.reimport_asset(a, p); unreal.EditorAssetLibrary.save_loaded_asset(a)
+  ```
+  For a clip that is new in the file: delete the mesh and its clips, then import (their references break).
 - *Re-importing over an existing mesh* kept the old import settings and data; consolidating
   half-worked, and a deleted file stayed on disk until a restart. `blender_to_unreal` imports with
   `replace_existing_settings`. When a re-import still looks stale, import under a new name and

@@ -60,9 +60,11 @@ to do. Arguments are checked before anything runs: an unknown name or a wrong va
 - **`ue_play`, `ue_run_tests` and `ue_film`** say so when the C++ is newer than what ran. A test run that crashes is an error that
   names the test, not the passes before it; a click waits up to a second for its button.
 - **Assets and their sources.** `ue_project_info`, `ue_editor launch`, `ue_film` and `ue_play` say in `assets_old` which assets
-  were imported from a file that has changed since. `ue_project_info` says in `sources_old` where the source in this checkout is the
+  were imported from a file that has changed since. For a glb it compares the asset's own part (its clip, picture or material), once
+  Relay has seen both versions of the file: a new clip does not make the textures old. `ue_project_info` says in `sources_old` where the source in this checkout is the
   older one: importing that puts an old version back. Both are read from the files, with no editor. `ue_python` with code that imports waits
-  while a program still writes a file Unreal would import, and says in `import_problems` when an older file or half of one went in.
+  while a program still writes a file Unreal would import, and says in `import_problems` when an older file or half of one went in, or when
+  assets of the same file kept their old version, as the clips do beside a mesh that was imported again.
   A script of the project's own can ask first: `relay unreal-sources Saved/HomeFbx || exit 1`.
 - **`ue_assets import`** refuses a file with a column the table doesn't have: the engine would drop it and empty the column.
 - **`ue_profile`** measures play in the editor, which is slower than the packaged game.

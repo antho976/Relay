@@ -390,7 +390,7 @@ fn answer(name: &str, args: &Value) -> Result<Value> {
         "ue_python" => {
             let code = args["code"].as_str().ok_or_else(|| anyhow!("code is required"))?;
             // An import is held to its files: read whole, and not an older one over a newer.
-            let project = if crate::unreal_sources::imports(code) { Some(Project::find()?) } else { None };
+            let project = Project::find().ok().filter(|project| crate::unreal_sources::imports(code, &project.root));
             let before = project.as_ref().map(|project| crate::unreal_sources::before(&project.root)).transpose()?;
             let mut answer = python_answer(code, secs(args, "timeout_s", 120)).map_err(|error| {
                 let said = format!("{error:#}");
@@ -445,7 +445,12 @@ fn answer(name: &str, args: &Value) -> Result<Value> {
             }
             Ok(value)
         }
-        "assets.audit" => python_json(&script(PY_ASSET_AUDIT, args), Duration::from_secs(1800)),
+        "assets.audit" => {
+            let mut asked = args.clone();
+            // A changed file whose part for the asset is the same: only the files tell, not the registry.
+            asked["same_part"] = json!(Project::find().map(|project| crate::unreal_sources::check(&project.root, engine_root(&project).ok().as_deref()).same).unwrap_or_default());
+            python_json(&script(PY_ASSET_AUDIT, &asked), Duration::from_secs(1800))
+        }
         "assets.refs" => {
             required(args, "path")?;
             python_json(&script(PY_ASSET_REFS, args), Duration::from_secs(120))
@@ -580,6 +585,7 @@ pub(crate) fn import_fbx(fbx: &Path, mut args: Value) -> Result<Value> {
     guard_project(&project)?;
     let _hold = LockHold::take(&project, &holder_id())?;
     if let Some(why) = crate::unreal_sources::half(fbx) { bail!("{why}. Nothing was imported"); }
+    let before = crate::unreal_sources::before(&project.root)?;
     args["fbx"] = json!(fbx);
     let start = log_len(&project);
     let import_log = |project: &Project| cap_lines(log_since(project, start, Some(r"LogFbx|Interchange|Error|Warning")), MAX_LOG_LINES);
@@ -587,6 +593,8 @@ pub(crate) fn import_fbx(fbx: &Path, mut args: Value) -> Result<Value> {
         Ok(value) => value,
         Err(error) => bail!("{error:#}\n{}", import_log(&project).join("\n")),
     };
+    let wrong = before.after(&project.root, engine_root(&project).ok().as_deref());
+    if !wrong.is_empty() { value["import_problems"] = json!(wrong); }
     // Does it draw? An invisible mesh (it happened: only its shadow rendered) passes every
     // size and axis check.
     let mut renders = Vec::new();
