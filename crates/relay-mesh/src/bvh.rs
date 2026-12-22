@@ -239,17 +239,6 @@ impl Bx {
         }
     }
 
-    /// Grown by another's two corners as points, as [`grow`] does: an empty box's corners make
-    /// it all of space.
-    fn add_points(&mut self, o: &Bx) {
-        for p in [o.lo, o.hi] {
-            for ((lo, hi), x) in self.lo.iter_mut().zip(&mut self.hi).zip(p) {
-                *lo = if x < *lo { x } else { *lo };
-                *hi = if x > *hi { x } else { *hi };
-            }
-        }
-    }
-
     fn lo(&self) -> V3 {
         [self.lo[0], self.lo[1], self.lo[2]]
     }
@@ -268,8 +257,8 @@ const NONE: Bounds = (NO_BOX, NO_BOX);
 type Halves = (usize, Option<Bounds>, Option<Bounds>);
 
 fn join(a: &mut Bounds, b: &Bounds) {
-    a.0.add_points(&b.0);
-    a.1.add_points(&b.1);
+    a.0.add(&b.0.lo, &b.0.hi);
+    a.1.add(&b.1.lo, &b.1.hi);
 }
 
 /// The subtree over `order` (whose first entry is triangle slot `base`), root first, left
@@ -370,7 +359,9 @@ fn split(prims: &Prims, order: &mut [u32], bin: &mut [u8], base: usize, depth: u
                 || [(NONE, 0usize); BINS],
                 |mut a, b| {
                     for (a, b) in a.iter_mut().zip(b) {
-                        join(&mut a.0, &b.0);
+                        if b.1 > 0 {
+                            join(&mut a.0, &b.0);
+                        }
                         a.1 += b.1;
                     }
                     a
@@ -379,18 +370,24 @@ fn split(prims: &Prims, order: &mut [u32], bin: &mut [u8], base: usize, depth: u
         } else {
             fill((order, bin))
         };
+        // Empty bins add nothing to either side's box: grown by one's empty box, a side would be all
+        // of space and every split through it too dear, so the middle bin was taken.
         let mut best = (f32::MAX, BINS / 2);
         let mut left = [(0f32, 0usize); BINS];
         let (mut acc, mut c) = (NO_BOX, 0);
         for (i, b) in bins.iter().enumerate() {
-            acc.add_points(&b.0 .0);
+            if b.1 > 0 {
+                acc.add(&b.0 .0.lo, &b.0 .0.hi);
+            }
             c += b.1;
             left[i] = (if c > 0 { area(acc.lo(), acc.hi()) } else { 0. }, c);
         }
         let (mut acc, mut c) = (NO_BOX, 0);
         for i in (1..BINS).rev() {
             let b = &bins[i];
-            acc.add_points(&b.0 .0);
+            if b.1 > 0 {
+                acc.add(&b.0 .0.lo, &b.0 .0.hi);
+            }
             c += b.1;
             let cost = left[i - 1].0 * left[i - 1].1 as f32 + if c > 0 { area(acc.lo(), acc.hi()) * c as f32 } else { 0. };
             if left[i - 1].1 > 0 && c > 0 && cost < best.0 {
@@ -407,11 +404,7 @@ fn split(prims: &Prims, order: &mut [u32], bin: &mut [u8], base: usize, depth: u
             }
         }
         if i > 0 && i < count {
-            // Each half's bounds are its bins' that hold anything. Bins joined across threads
-            // can hold an empty chunk's box, so those halves make their own pass.
-            if order.len() > WIDE_PASS {
-                return (leaf, Some((i, None, None)));
-            }
+            // Each half's bounds are its bins' that hold anything.
             let (mut a, mut b) = (NONE, NONE);
             bins[..split].iter().filter(|x| x.1 > 0).for_each(|x| join(&mut a, &x.0));
             bins[split..].iter().filter(|x| x.1 > 0).for_each(|x| join(&mut b, &x.0));
