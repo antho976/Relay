@@ -73,7 +73,7 @@ debug = "line-tables-only"
 | Any page open (Board, Code, Notes, Money, Threads, Devices) | click → content painted | ≤ 100 ms | not measured end to end yet |
 | Session list refresh after `session.changed` | event → sidebar repainted | ≤ 1 frame | `session.list` 13.7 µs; the GTK rebuild is unmeasured |
 | Board load | open board → cards painted | ≤ 100 ms at 400 tasks | cold 101 ms at 400 tasks, 83 ms at 2 000 (was 190 and 423; `V5-SPEED-2026-12-17.md`); reopen 2–6 ms |
-| New session | create → first output on screen | ≤ 1 s (the worktree checkout is the work) | create 11 ms, first output 6 ms; a checkout of 4,400 files 107 ms more (2026-12-17) |
+| New session | create → first output on screen | ≤ 1 s (the worktree checkout is the work) | create 11 ms, first output 6 ms; a checkout of 4,400 files 107 ms more (2026-12-17); on btrfs its files are shared with the project's folder, 1,178 → 190 ms on a cloud machine (`WORKTREES-2026-12-21.md`) |
 | First build in a new session's worktree | first `cargo test --no-run` → done | dependencies never compiled twice; only the project's own crates | 126.5 s cold → 70.4 s seeded, copy 0.7 s (`FIXES-2026-10-16.md`) |
 | New Unreal worktree | `git worktree add` → every asset in place, `git status` clean | ≤ 1 s and no second copy of an asset | 6.2 s and 3.7 GB → 0.7 s and under 10 MB for 2,828 assets, 3.5 GB (`UNREAL-2026-12-21.md`) |
 | First build in an Unreal worktree | first `ue_build` → done | only the files that differ from the checkout it starts from | 32 files → 1, the build brought over in 0.1 s, by a stand-in for the build tool; not yet timed with Unreal |
