@@ -74,9 +74,17 @@ fn smooth_all(p: &[Lanes; 3], seed: u32, wrap: Wrap) -> Lanes {
             let (i, f) = floor(p[k][l]);
             (at[l], t[k][l], ease[k][l]) = (i, f, f * f * f * (f * (f * 6. - 15.) + 10.));
         }
-        for (end, ends) in ends[k].iter_mut().enumerate() {
+        if wrap[k] > 0 {
+            for (end, ends) in ends[k].iter_mut().enumerate() {
+                for l in 0..LANES {
+                    ends[l] = (round(at[l] + end as i32, wrap[k]) as u32).wrapping_mul(by);
+                }
+            }
+        } else {
+            // (a + 1) b is a b + b, wrapping: one multiply where there were two.
             for l in 0..LANES {
-                ends[l] = (if wrap[k] > 0 { round(at[l] + end as i32, wrap[k]) } else { at[l] + end as i32 } as u32).wrapping_mul(by);
+                ends[k][0][l] = (at[l] as u32).wrapping_mul(by);
+                ends[k][1][l] = ends[k][0][l].wrapping_add(by);
             }
         }
     }
