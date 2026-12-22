@@ -18,8 +18,10 @@ use gpui::{
 };
 use gpui_component::input::{Input, InputEvent, InputState};
 use relay_bus::ops::chat::ChatView;
+use relay_bus::ops::git::WorkOut;
 use serde_json::{Value, json};
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -68,6 +70,28 @@ pub fn read(v5: &Value, cx: &mut App) {
     let read = crate::pages::read(v5);
     if cx.try_global::<Laid>().is_none_or(|laid| laid.0 != read) {
         cx.set_global(Laid(read));
+    }
+}
+
+/// What the panel last read of a chat: a chat gone back to shows it at once, and what it is now
+/// when that is read.
+#[derive(Default)]
+struct Known {
+    /// Whether the Design plugin is on, by project.
+    draws: HashMap<i64, bool>,
+    /// What each chat changed and whether it drew, the last looked at last.
+    chats: Vec<(String, Option<Arc<WorkOut>>, bool)>,
+}
+
+impl gpui::Global for Known {}
+
+/// The most chats [`Known`] keeps.
+const KNOWN: usize = 8;
+
+/// `session`'s changes as last read, for the next time its panel opens.
+pub fn learn(session: &str, work: &Arc<WorkOut>, cx: &mut App) {
+    if let Some(chat) = cx.default_global::<Known>().chats.iter_mut().find(|chat| chat.0 == session) {
+        chat.1 = Some(work.clone());
     }
 }
 
@@ -126,12 +150,15 @@ pub struct Panel {
     /// Whether `shown` is final for this chat. Changes and Design can have nothing for a chat, so
     /// what holds them is checked first, and until then nothing of it is drawn.
     settled: bool,
+    /// `shown` was picked from what the chat had when it was last looked at (`Known`), and nobody
+    /// chose since: what it has now may pick another.
+    guessed: bool,
     /// The Design plugin is on for the chat's project: `None` until the engine has said.
     draws: Option<bool>,
     /// What the chat changed (`git.work`), read to settle the tab, while it settles: the
     /// Changes tab made then starts from it rather than ask again, unless the folder changed
     /// while it was read (`moved`).
-    work: Option<Value>,
+    work: Option<Arc<WorkOut>>,
     moved: bool,
     design: Option<Entity<Design>>,
     changes: Option<Entity<Changes>>,
@@ -161,7 +188,7 @@ impl Panel {
             cx.observe_global::<Laid>(|panel, cx| panel.laid(cx)),
         ];
         let mut panel = Panel {
-            link, chat, project, folder, shown: key, chosen: key, settled: false, draws: None, work: None, moved: false,
+            link, chat, project, folder, shown: key, chosen: key, settled: false, guessed: false, draws: None, work: None, moved: false,
             design: None, changes: None, agents: None, files: None, terminal: None, phone: None, menu: None, naming: None, resized: false, width: Rc::default(), _heard: heard,
         };
         // A key this chat can have none of (a page gone, Files in a chat with no folder) is Agents here.
@@ -169,9 +196,19 @@ impl Panel {
         if !tabs.iter().any(|tab| panel.could(*tab)) {
             panel.shown = Key::Tab(Tab::Agents);
         }
+        let known = cx.try_global::<Known>().and_then(|known| {
+            let (_, work, drew) = known.chats.iter().find(|chat| chat.0 == panel.chat.session)?;
+            Some((*known.draws.get(&panel.chat.project_id)?, work.clone(), *drew))
+        });
         panel.settled = !layout(cx).tabs(panel.shown).iter().any(|tab| matches!(tab, Tab::Changes | Tab::Design));
         if panel.settled {
             panel.reveal(panel.shown, cx);
+        } else if let Some((draws, work, drew)) = known.filter(|(_, work, _)| work.is_some() || !folder) {
+            (panel.draws, panel.settled, panel.guessed) = (Some(draws), true, true);
+            let key = panel.pick(work.as_deref().is_some_and(changed), drew, cx);
+            panel.work = work;
+            panel.reveal(key, cx);
+            panel.work = None;
         }
         panel.plugins(cx);
         panel
@@ -181,36 +218,83 @@ impl Panel {
     /// A panel whose tab is not settled yet also asks what the chat changed and drew, and settles
     /// on what it opens on.
     fn plugins(&mut self, cx: &mut Context<Self>) {
-        let (link, chat, folder, settle) = (self.link.clone(), self.chat.clone(), self.folder, !self.settled);
+        let settle = !self.settled || self.guessed;
+        // Side by side: the longest of them is what the panel waits for, not their sum.
+        let run = cx.background_executor().clone();
+        let ask = (self.link.clone(), self.chat.clone());
+        let on = run.spawn({
+            let (link, chat) = ask.clone();
+            async move {
+                link.call("plugin.list", json!({})).ok().map(|listed| listed["plugins"].as_array().into_iter().flatten()
+                    .any(|plugin| plugin["id"] == "design" && plugin["enabled_in"].as_array().is_some_and(|projects| projects.iter().any(|id| id.as_i64() == Some(chat.project_id)))))
+            }
+        });
+        let work = (settle && self.folder).then(|| run.spawn({
+            let (link, chat) = ask.clone();
+            async move { chat_work(&link, &chat).map(Arc::new) }
+        }));
+        let drew = (settle && self.draws != Some(false)).then(|| run.spawn({
+            let (link, chat) = ask;
+            async move { chat_drew(&link, &chat) }
+        }));
         cx.spawn(async move |this, cx| {
-            let got = cx.background_executor().spawn(async move {
-                let on = link.call("plugin.list", json!({})).ok().map(|listed| listed["plugins"].as_array().into_iter().flatten()
-                    .any(|plugin| plugin["id"] == "design" && plugin["enabled_in"].as_array().is_some_and(|projects| projects.iter().any(|id| id.as_i64() == Some(chat.project_id)))));
-                let work = (settle && folder).then(|| chat_work(&link, &chat)).flatten();
-                let drew = settle && on == Some(true) && chat_drew(&link, &chat);
-                (on, work, drew)
-            }).await;
+            let on = on.await;
+            let work = match work {
+                Some(work) => work.await,
+                None => None,
+            };
+            let drew = match drew {
+                Some(drew) => drew.await && on == Some(true),
+                None => false,
+            };
             this.update(cx, |panel, cx| {
-                let (on, work, drew) = got;
                 if let Some(on) = on {
                     panel.draws = Some(on);
                     if !on {
                         panel.design = None;
                     }
                 }
+                if settle {
+                    panel.known(on, work.clone(), drew, cx);
+                }
+                let has = work.as_deref().is_some_and(changed);
                 if !panel.settled {
                     panel.settled = true;
-                    let key = panel.pick(work.as_ref().is_some_and(changed), drew, cx);
+                    let key = panel.pick(has, drew, cx);
                     panel.work = work.filter(|_| !panel.moved);
                     panel.reveal(key, cx);
                     panel.work = None;
-                } else if panel.draws == Some(false) && panel.shown == Key::Tab(Tab::Design) {
-                    let key = panel.fallback(cx);
-                    panel.reveal(key, cx);
+                } else {
+                    if panel.guessed {
+                        panel.guessed = false;
+                        // Changes shows what the chat had before: this is what it has.
+                        if let Some(changes) = &panel.changes {
+                            changes.update(cx, |changes, cx| changes.brought(work, cx));
+                        }
+                        let key = panel.pick(has, drew, cx);
+                        if key != panel.shown {
+                            panel.reveal(key, cx);
+                        }
+                    }
+                    if panel.draws == Some(false) && panel.shown == Key::Tab(Tab::Design) {
+                        let key = panel.fallback(cx);
+                        panel.reveal(key, cx);
+                    }
                 }
                 cx.notify();
             }).ok();
         }).detach();
+    }
+
+    /// Keeps what was read of the chat for the next time its panel opens.
+    fn known(&self, draws: Option<bool>, work: Option<Arc<WorkOut>>, drew: bool, cx: &mut App) {
+        let known = cx.default_global::<Known>();
+        known.draws.extend(draws.map(|on| (self.chat.project_id, on)));
+        known.chats.retain(|chat| chat.0 != self.chat.session);
+        known.chats.push((self.chat.session.clone(), work, drew));
+        if known.chats.len() > KNOWN {
+            known.chats.remove(0);
+        }
     }
 
     /// What a chat's panel opens on (`Layout::pick`): what was chosen when this chat has
@@ -303,7 +387,7 @@ impl Panel {
         if !matches!(key, Key::Tab(tab) if layout(cx).hidden(tab)) {
             self.chosen = key;
         }
-        self.settled = true;
+        (self.settled, self.guessed) = (true, self.guessed && key == self.shown);
         self.reveal(key, cx);
     }
 
@@ -334,8 +418,8 @@ impl Panel {
             }
             Tab::Changes => {
                 if self.changes.is_none() {
-                    let work = self.work.take();
-                    self.changes = Some(cx.new(|cx| Changes::new(link, &chat, work, cx)));
+                    let (work, more) = (self.work.take(), self.guessed);
+                    self.changes = Some(cx.new(|cx| Changes::new(link, &chat, work, more, cx)));
                 }
             }
             Tab::Agents => {
@@ -897,17 +981,17 @@ fn apart(says: &'static str, window: AnyWindowHandle) -> AnyElement {
 }
 
 /// What the chat changed in its folder, asked as Changes asks (`git.work`, from the chat's start).
-fn chat_work(link: &Link, chat: &ChatView) -> Option<Value> {
+fn chat_work(link: &Link, chat: &ChatView) -> Option<WorkOut> {
     let mut ask = json!({"project_id": chat.project_id, "since": chat.started_at});
     if !chat.worktree.is_empty() {
         ask["worktree"] = json!(chat.worktree);
     }
-    link.call("git.work", ask).ok()
+    link.call("git.work", ask).ok().and_then(|work| serde_json::from_value(work).ok())
 }
 
 /// Whether the chat has changes or commits of its own: what the Changes tab opens on.
-fn changed(work: &Value) -> bool {
-    ["files", "commits"].iter().any(|key| work[*key].as_array().is_some_and(|list| !list.is_empty()))
+fn changed(work: &WorkOut) -> bool {
+    !work.files.is_empty() || !work.commits.is_empty()
 }
 
 /// Whether the chat drew a design of its own: what the Design tab opens on.
