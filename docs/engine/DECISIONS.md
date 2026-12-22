@@ -1290,13 +1290,6 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   refused: it waits for files still being written, and its answer says what went back or was read half. Scripts that go
   around Relay can ask `relay unreal-sources <folder>` first. An asset that records neither time nor MD5, as a font face
   does, is counted and never called old.
-- **D190 What a chat came to outlives the chat.** Closing a chat deletes its events and Claude deletes
-  its logs, so the next agent solved the same thing again. Each turn's question, report, files, commits and
-  failures are kept in `past.db`, worked out from the chat's own events so that no model is paid for it, and
-  searched by their words (`docs/engine/PAST.md`). An agent finds its own project's only: chats stay closed
-  to other agents (`chat.get` is the person's alone), and what is opened is what a turn came to, not what was
-  said in it line by line. It is a reading of `data` and not a ninth tool, since every chat pays for a tool's
-  description on every request.
 - **D196 A turn lasts as long as the editor, and a stuck build says so.** A script that starts an editor in the
   background and ends gave its turn back at once, and a second editor started beside the first. A flag for it
   would be one more thing agents forget and one more line every chat reads, so `relay turn` does it unasked: it
@@ -1327,3 +1320,10 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   what decides whether to stop now or rebase later. Sessions that no hook answers (Codex, a push to another
   branch than the base) still get the mail. Nothing asks GitHub more often for it: the shared branch is one
   more name in the query the pull requests already make every three minutes.
+- **D190 What a chat came to outlives the chat.** Closing a chat deletes its events and Claude deletes
+  its logs, so the next agent solved the same thing again. Each turn's question, report, files, commits and
+  failures are kept in `past.db`, worked out from the chat's own events so that no model is paid for it, and
+  searched by their words (`docs/engine/PAST.md`). An agent finds its own project's only: chats stay closed
+  to other agents (`chat.get` is the person's alone), and what is opened is what a turn came to, not what was
+  said in it line by line. It is a reading of `data` and not a ninth tool, since every chat pays for a tool's
+  description on every request.
