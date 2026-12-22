@@ -296,8 +296,7 @@ impl Rich {
 #[inline(always)]
 fn lanes(place: &impl Fn(usize) -> V3, from: usize, n: usize) -> [Lanes; 3] {
     let mut p = [[0f32; LANES]; 3];
-    for l in 0..LANES.min(n - from) {
-        let q = place(from + l);
+    for (l, q) in (from..n).take(LANES).map(place).enumerate() {
         (p[0][l], p[1][l], p[2][l]) = (q[0], q[1], q[2]);
     }
     p

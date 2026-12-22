@@ -484,8 +484,7 @@ fn numbers(net: &Net, normals: &[V3], fields: &[&Field], cell: f32) -> Vec<Vec<f
     rows.into_par_iter().enumerate().for_each_init(Batch::default, |b, (k, mut row)| {
         b.clear();
         b.px = cell * 0.6;
-        for v in k * RUN..((k + 1) * RUN).min(net.p.len()) {
-            let (p, n) = (net.p[v], normals[v]);
+        for (v, (&p, &n)) in net.p.iter().zip(normals).enumerate().skip(k * RUN).take(RUN) {
             b.p.push(p);
             b.n.push(n);
             // Laid flat by the side it faces.
