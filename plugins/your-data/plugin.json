@@ -1,0 +1,12 @@
+{
+  "id": "your-data",
+  "name": "Your data",
+  "version": "1.0.0",
+  "category": "Personal",
+  "summary": "Your budget, investments, trading and training, for the agents of a project you choose: read with `data` in a chat, or the money, gym and Arbiter tools.",
+  "description": "Turn it on only where agents should see your own data: chats with no folder have it from the start, and a project such as Tally or Avex can have it too. Agents there may read your budget, entries, investments, Arbiter's trading and your Avex training, and use the money, gym and Arbiter tools their role allows. Everywhere else those tools are not there for agents, and `data` says so. You, your threads and the phone are not affected. Switching it off takes the tools away at once; nothing of your data changes.",
+  "instructions": "instructions.md",
+  "docs": [
+    "README.md"
+  ]
+}

@@ -282,9 +282,10 @@ fn youtube_signs_in_and_uploads_through_google_alone() {
     let mut page = String::new();
     let _ = s.read_to_string(&mut page);
     assert!(page.contains("Relay is connected to YouTube"), "{page}");
-    wait_until("the sign-in to finish", || ok(&engine, "clips.youtube.status", json!({}))["connected"] == true);
+    // Connected is said a moment before the channel's name is read: wait for the name.
+    wait_until("the sign-in to finish", || ok(&engine, "clips.youtube.status", json!({}))["channel"].is_string());
     let status = ok(&engine, "clips.youtube.status", json!({}));
-    assert_eq!(status["channel"], "Neph Clips");
+    assert_eq!((&status["connected"], &status["channel"]), (&json!(true), &json!("Neph Clips")));
     {
         let calls = calls.lock().unwrap();
         let exchange = calls.iter().find(|c| c.url.starts_with("https://oauth2.googleapis.com/token")).unwrap();
@@ -521,7 +522,7 @@ fn a_watcher_that_fell_behind_looks_at_every_clip_drawing() {
     // A channel of one: three events, and the watcher's first look is `Lagged`.
     let (tx, rx) = tokio::sync::broadcast::channel(1);
     for _ in 0..3 {
-        let _ = tx.send(relay_bus::envelope::Event::new("session.output", "t".into(), relay_bus::Actor::System, json!({})));
+        let _ = tx.send(Arc::new(relay_bus::envelope::Event::new("session.output", "t".into(), relay_bus::Actor::System, json!({})).into()));
     }
     drop(tx);
     let weak = Arc::downgrade(&engine);

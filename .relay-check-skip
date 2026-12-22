@@ -1,0 +1,22 @@
+# Paths the push check never reads. The check is the project's build command, which Relay runs
+# before an agent's push; a push that changes only what is listed here goes without it. Each of
+# these has its own build and its own CI job.
+#
+# One path a line, from the root. `!` brings a path inside a skipped folder back, and the last
+# line that matches decides. A test in crates/relay-core/src/check.rs fails when a crate of the
+# root workspace starts reading something listed here.
+
+apps/avex
+# relay-gym's tests read these.
+!apps/avex/forge-android/app/src/main/java/com/forge/app/program/ExerciseLibrary.kt
+!apps/avex/forge-android/app/schemas
+apps/leaf
+apps/relay-code
+apps/tally
+# The v5 window: its own workspace (GPUI) and its own CI job (relay-desktop.yml); how it looks
+# and the bars it keeps are checked by hand
+# (apps/relay-desktop/CLAUDE.md).
+apps/relay-desktop
+# The art tool: its own Cargo workspace (docs/ART.md) and its own CI job (relay-art.yml). The
+# root reads relay-mesh and relay-solid, which it builds on, so those stay checked.
+crates/relay-art

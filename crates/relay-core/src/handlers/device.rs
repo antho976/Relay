@@ -3696,7 +3696,7 @@ E/AndroidRuntime( 1234): \tat com.example.app.MainActivity.onCreate(MainActivity
         assert!(refused.error.is_some(), "no such device: the run is refused");
         assert!(engine.device_leases.is_empty());
         let mut announced = Vec::new();
-        while let Ok(event) = events.try_recv() { if event.ev == super::super::device_lease::RELEASED { announced.push(event.payload); } }
+        while let Ok(event) = events.try_recv() { if event.ev == super::super::device_lease::RELEASED { announced.push(event.payload.clone()); } }
         assert_eq!(announced.len(), 1, "{announced:?}");
         assert_eq!(announced[0]["device"], "phone-b");
     }

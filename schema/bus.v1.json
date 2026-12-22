@@ -4,7 +4,7 @@
   "title": "RELAY v4 command bus",
   "description": "Generated from crates/relay-bus by `relay schema`. Do not edit; see docs/engine/BUS.md.",
   "version": 1,
-  "op_count": 434,
+  "op_count": 500,
   "envelope": {
     "request": {
       "$ref": "#/$defs/Request"
@@ -206,7 +206,7 @@
       }
     },
     "app.resources.get": {
-      "summary": "Per-pane RAM/CPU, per-worktree disk, store size",
+      "summary": "Memory, swap, files in /tmp, graphics memory and CPU per session, the machine's own, per-worktree disk, store size",
       "kind": "query",
       "audit": "never",
       "undo": "none",
@@ -217,7 +217,7 @@
       "since": "1.0",
       "phase": 9,
       "payload": {
-        "$ref": "#/$defs/Empty"
+        "$ref": "#/$defs/ResourcesGetIn"
       },
       "result": {
         "$ref": "#/$defs/ResourcesOut"
@@ -593,6 +593,24 @@
       },
       "result": {
         "$ref": "#/$defs/ProjectCloneOut"
+      }
+    },
+    "project.home": {
+      "summary": "The project of chats that have no folder: a folder of Relay's own, made the first time it is asked for. project.list leaves it out unless asked",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 8,
+      "payload": {
+        "$ref": "#/$defs/Empty"
+      },
+      "result": {
+        "$ref": "#/$defs/Project"
       }
     },
     "project.list": {
@@ -1626,6 +1644,66 @@
         "$ref": "#/$defs/Note"
       }
     },
+    "notes.move": {
+      "summary": "Move a note to another project; a project's standing note and its agent suggestions stay with it",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "inverse",
+      "scope": "project",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [
+        "notes.deleted",
+        "notes.changed"
+      ],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/NotesMoveIn"
+      },
+      "result": {
+        "$ref": "#/$defs/Note"
+      }
+    },
+    "notes.hand": {
+      "summary": "Hand a note to a chat (v5): its items become the chat's plan, one step each, and notes.hands then says which of them the chat has done",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "project",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [
+        "notes.changed",
+        "chat.plan.changed"
+      ],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/NotesHandIn"
+      },
+      "result": {
+        "$ref": "#/$defs/NotesHandOut"
+      }
+    },
+    "notes.hands": {
+      "summary": "The project's notes handed to chats, and how far each chat's plan is with its note",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "project",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/NotesHandsIn"
+      },
+      "result": {
+        "$ref": "#/$defs/NotesHandsOut"
+      }
+    },
     "notes.standing": {
       "summary": "The project's standing note: agents read it on request; it is not injected into briefs",
       "kind": "query",
@@ -2169,6 +2247,24 @@
         "$ref": "#/$defs/SessionScrollbackOut"
       }
     },
+    "session.screen": {
+      "summary": "The bottom rows of the live terminal as rendered, plain text, and the (epoch, seq) they stand at",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "session",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 3,
+      "payload": {
+        "$ref": "#/$defs/SessionScreenIn"
+      },
+      "result": {
+        "$ref": "#/$defs/SessionScreenOut"
+      }
+    },
     "session.transcript": {
       "summary": "The agent's conversation as messages, read from the provider's own log, from a cursor",
       "kind": "query",
@@ -2185,6 +2281,24 @@
       },
       "result": {
         "$ref": "#/$defs/SessionTranscriptOut"
+      }
+    },
+    "chat.send": {
+      "summary": "A person's message to an agent: typed as one paste and Enter, kept under the sender's id",
+      "kind": "mutation",
+      "audit": "agent_only",
+      "undo": "none",
+      "scope": "session",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 3,
+      "payload": {
+        "$ref": "#/$defs/ChatSendIn"
+      },
+      "result": {
+        "$ref": "#/$defs/ChatSendOut"
       }
     },
     "session.upload": {
@@ -2377,6 +2491,62 @@
       },
       "result": {
         "$ref": "#/$defs/OverlapListOut"
+      }
+    },
+    "undo.points": {
+      "summary": "The turns that changed files, newest first: each can be gone back to before",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "session",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/UndoPointsIn"
+      },
+      "result": {
+        "$ref": "#/$defs/UndoPointsOut"
+      }
+    },
+    "undo.look": {
+      "summary": "What undo.back would do, without doing it",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "session",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/UndoBackIn"
+      },
+      "result": {
+        "$ref": "#/$defs/UndoOut"
+      }
+    },
+    "undo.back": {
+      "summary": "Files as they were before a turn; what changed since by others stays, commits stay",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "session",
+      "actors": "all",
+      "doors": "all",
+      "emits": [
+        "undo.done"
+      ],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/UndoBackIn"
+      },
+      "result": {
+        "$ref": "#/$defs/UndoOut"
       }
     },
     "guardrail.gate": {
@@ -2823,6 +2993,24 @@
         "$ref": "#/$defs/GitLogOut"
       }
     },
+    "git.work": {
+      "summary": "What was committed in a checkout and is still in its history, with what those commits and the uncommitted edits change, and how much of it a remote branch holds",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "project",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 8,
+      "payload": {
+        "$ref": "#/$defs/GitWorkIn"
+      },
+      "result": {
+        "$ref": "#/$defs/GitWorkOut"
+      }
+    },
     "git.show": {
       "summary": "One commit and its files",
       "kind": "query",
@@ -3015,6 +3203,47 @@
         "$ref": "#/$defs/Empty"
       }
     },
+    "git.landed": {
+      "summary": "Tell the sessions whose files you changed what you pushed to a shared branch (relay submit does it)",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "session",
+      "actors": "agent_only",
+      "doors": "all",
+      "emits": [
+        "git.changed",
+        "mailbox.new"
+      ],
+      "since": "1.0",
+      "phase": 8,
+      "payload": {
+        "$ref": "#/$defs/GitLandedIn"
+      },
+      "result": {
+        "$ref": "#/$defs/GitLandedOut"
+      }
+    },
+    "git.pull": {
+      "summary": "Fast-forward the branch to its upstream (git pull --ff-only); refused when it cannot simply move forward",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "project",
+      "actors": "all",
+      "doors": "all",
+      "emits": [
+        "git.changed"
+      ],
+      "since": "1.0",
+      "phase": 8,
+      "payload": {
+        "$ref": "#/$defs/GitWtIn"
+      },
+      "result": {
+        "$ref": "#/$defs/GitPullOut"
+      }
+    },
     "git.pr.list": {
       "summary": "Open pull requests for the project, and the 100 most recently updated closed or merged ones; cached for a minute unless refresh, failures too",
       "kind": "query",
@@ -3049,6 +3278,44 @@
       },
       "result": {
         "$ref": "#/$defs/GitPrOpenOut"
+      }
+    },
+    "git.pr.checks": {
+      "summary": "A pull request's checks (gh pr checks): each one's state, link and whether it is required; cached 20 s unless refresh",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "project",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 8,
+      "payload": {
+        "$ref": "#/$defs/GitPrChecksIn"
+      },
+      "result": {
+        "$ref": "#/$defs/GitPrChecksOut"
+      }
+    },
+    "git.pr.merge": {
+      "summary": "Merge a pull request on GitHub (gh pr merge); refused while a required check fails",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "project",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [
+        "git.changed"
+      ],
+      "since": "1.0",
+      "phase": 8,
+      "payload": {
+        "$ref": "#/$defs/GitPrMergeIn"
+      },
+      "result": {
+        "$ref": "#/$defs/GitPrMergeOut"
       }
     },
     "git.branch.clean_merged": {
@@ -3208,7 +3475,7 @@
       }
     },
     "file.read": {
-      "summary": "Read a file (text or base64)",
+      "summary": "Read a file (text or base64; a video or a large binary only its mime, size and path)",
       "kind": "query",
       "audit": "never",
       "undo": "none",
@@ -3814,8 +4081,71 @@
         "$ref": "#/$defs/DeviceReleaseOut"
       }
     },
-    "provider.list": {
-      "summary": "Installed / version / auth / spawn profile per provider",
+    "ask.question": {
+      "summary": "Ask the person something and go on working: it waits in their list and the answer comes to you, waking you. Yes or no, or give options",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "agent_only",
+      "doors": "all",
+      "emits": [
+        "ask.changed",
+        "notify.new"
+      ],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/AskQuestionIn"
+      },
+      "result": {
+        "$ref": "#/$defs/Ask"
+      }
+    },
+    "ask.review": {
+      "summary": "Have the person look at a video, picture or sound: they pause, write and draw on it, and you get each note with its time and pictures of the moment",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "agent_only",
+      "doors": "all",
+      "emits": [
+        "ask.changed",
+        "notify.new"
+      ],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/AskReviewIn"
+      },
+      "result": {
+        "$ref": "#/$defs/Ask"
+      }
+    },
+    "ask.pick": {
+      "summary": "Have the person choose one of several versions of a video, picture or sound, side by side",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "agent_only",
+      "doors": "all",
+      "emits": [
+        "ask.changed",
+        "notify.new"
+      ],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/AskPickIn"
+      },
+      "result": {
+        "$ref": "#/$defs/Ask"
+      }
+    },
+    "ask.get": {
+      "summary": "One question to the person, and their answer",
       "kind": "query",
       "audit": "never",
       "undo": "none",
@@ -3823,6 +4153,307 @@
       "actors": "all",
       "doors": "all",
       "emits": [],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/AskGetIn"
+      },
+      "result": {
+        "$ref": "#/$defs/Ask"
+      }
+    },
+    "ask.list": {
+      "summary": "Questions to the person, open ones by default",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/AskListIn"
+      },
+      "result": {
+        "$ref": "#/$defs/AskListOut"
+      }
+    },
+    "ask.withdraw": {
+      "summary": "Take back a question you no longer need answered (the person may close any)",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [
+        "ask.changed",
+        "mailbox.new"
+      ],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/AskWithdrawIn"
+      },
+      "result": {
+        "$ref": "#/$defs/Ask"
+      }
+    },
+    "ask.answer": {
+      "summary": "Answer a session's question: it is told at once",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [
+        "ask.changed",
+        "ask.answered",
+        "mailbox.new",
+        "session.changed"
+      ],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/AskAnswerIn"
+      },
+      "result": {
+        "$ref": "#/$defs/Ask"
+      }
+    },
+    "ask.waiting": {
+      "summary": "Everything that waits for the person, in every project",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/Empty"
+      },
+      "result": {
+        "$ref": "#/$defs/AskWaitingOut"
+      }
+    },
+    "shared.put": {
+      "summary": "Copy a big file into the project's shared folder ($RELAY_SHARED), every checkout sees it, recorded with who, when and from which commit",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "project",
+      "actors": "all",
+      "doors": "all",
+      "emits": [
+        "shared.changed"
+      ],
+      "since": "1.0",
+      "phase": 8,
+      "payload": {
+        "$ref": "#/$defs/SharedPutIn"
+      },
+      "result": {
+        "$ref": "#/$defs/SharedFile"
+      }
+    },
+    "shared.list": {
+      "summary": "The project's shared files: who put each there, when, and from which commit",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "project",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 8,
+      "payload": {
+        "$ref": "#/$defs/SharedListIn"
+      },
+      "result": {
+        "$ref": "#/$defs/SharedListOut"
+      }
+    },
+    "shared.remove": {
+      "summary": "Remove a shared file: the session that put it there, or the person",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "project",
+      "actors": "all",
+      "doors": "all",
+      "emits": [
+        "shared.changed"
+      ],
+      "since": "1.0",
+      "phase": 8,
+      "payload": {
+        "$ref": "#/$defs/SharedRemoveIn"
+      },
+      "result": {
+        "$ref": "#/$defs/Empty"
+      }
+    },
+    "machine.turns": {
+      "summary": "Who has a turn on the machine, who waits for one and why",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/Empty"
+      },
+      "result": {
+        "$ref": "#/$defs/MachineTurnsOut"
+      }
+    },
+    "machine.claim": {
+      "summary": "Ask for a turn on the machine before starting something large (a game engine, a local model, a render). Answers `running`, or `waiting` with why; wait with bus.wait on machine.turn.granted, or end your turn and be woken. From a shell, `relay turn -- command` does all of it",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [
+        "machine.turns.changed",
+        "machine.turn.granted"
+      ],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/MachineClaimIn"
+      },
+      "result": {
+        "$ref": "#/$defs/MachineTurn"
+      }
+    },
+    "machine.release": {
+      "summary": "Give back a turn on the machine, or stop waiting for one (the person may give back any)",
+      "kind": "mutation",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [
+        "machine.turns.changed"
+      ],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/MachineReleaseIn"
+      },
+      "result": {
+        "$ref": "#/$defs/MachineReleaseOut"
+      }
+    },
+    "machine.ended": {
+      "summary": "A turn's command has ended: `relay turn` says how, and Relay says why when it was ended rather than finished",
+      "kind": "mutation",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [
+        "machine.turns.changed",
+        "machine.run.ended",
+        "mailbox.new",
+        "notify.new"
+      ],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/MachineEndedIn"
+      },
+      "result": {
+        "$ref": "#/$defs/MachineEndedOut"
+      }
+    },
+    "machine.run.open": {
+      "summary": "Open the record of a background run, which says where its output goes: `relay turn --background` does, then starts it in a process of its own that asks for its turn with `run_id`",
+      "kind": "mutation",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [
+        "machine.turns.changed"
+      ],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/MachineRunOpenIn"
+      },
+      "result": {
+        "$ref": "#/$defs/MachineRun"
+      }
+    },
+    "machine.run.get": {
+      "summary": "A background run: running or ended, how, for how long, and its last lines. With `wait_s` it answers when the run ends or that time is up",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/MachineRunGetIn"
+      },
+      "result": {
+        "$ref": "#/$defs/MachineRun"
+      }
+    },
+    "machine.run.stop": {
+      "summary": "Stop a background run: its command is asked to end, and made to after 10 seconds. Yours, or any for the person",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [
+        "machine.turns.changed",
+        "machine.run.ended",
+        "mailbox.new",
+        "notify.new"
+      ],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/MachineRunStopIn"
+      },
+      "result": {
+        "$ref": "#/$defs/MachineRun"
+      }
+    },
+    "provider.list": {
+      "summary": "Installed / version / auth / spawn profile / models per provider",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [
+        "provider.changed"
+      ],
       "since": "1.0",
       "phase": 6,
       "payload": {
@@ -3841,7 +4472,8 @@
       "actors": "user_only",
       "doors": "all",
       "emits": [
-        "provider.version"
+        "provider.version",
+        "provider.changed"
       ],
       "since": "1.0",
       "phase": 6,
@@ -5200,6 +5832,154 @@
         "$ref": "#/$defs/MoneyFxFetchOut"
       }
     },
+    "money.bank.list": {
+      "summary": "The banks connected through Plaid, their accounts and which are followed",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/Empty"
+      },
+      "result": {
+        "$ref": "#/$defs/MoneyBankListOut"
+      }
+    },
+    "money.bank.link_token": {
+      "summary": "A Plaid link token for the sign-in on an Android phone",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/MoneyBankLinkTokenIn"
+      },
+      "result": {
+        "$ref": "#/$defs/MoneyBankLinkTokenOut"
+      }
+    },
+    "money.bank.exchange": {
+      "summary": "Trade Plaid's public token for a connection the server keeps; its accounts start unfollowed",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/MoneyBankExchangeIn"
+      },
+      "result": {
+        "$ref": "#/$defs/MoneyBankOut"
+      }
+    },
+    "money.bank.accounts": {
+      "summary": "Choose which of a bank's accounts to follow and where each lands; the first read starts in the background",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [
+        "money.changed"
+      ],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/MoneyBankAccountsIn"
+      },
+      "result": {
+        "$ref": "#/$defs/MoneyBankOut"
+      }
+    },
+    "money.bank.refresh": {
+      "summary": "Read every connected bank now, in the background; money.changed follows what it writes",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [
+        "money.changed"
+      ],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/Empty"
+      },
+      "result": {
+        "$ref": "#/$defs/Empty"
+      }
+    },
+    "money.bank.remove": {
+      "summary": "Disconnect a bank, at Plaid as well; entries already written stay",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/MoneyBankIdIn"
+      },
+      "result": {
+        "$ref": "#/$defs/Empty"
+      }
+    },
+    "money.bank.hosted_link": {
+      "summary": "A Plaid sign-in on a page Plaid hosts, for a phone without Plaid's SDK, for a new bank or (with bank_id) to sign in to one again; money.bank.link_status says how it went",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/MoneyBankHostedLinkIn"
+      },
+      "result": {
+        "$ref": "#/$defs/MoneyBankHostedLinkOut"
+      }
+    },
+    "money.bank.link_status": {
+      "summary": "How a hosted sign-in went; once connected, the bank is kept as money.bank.exchange keeps it (asked again, the same bank)",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/MoneyBankLinkStatusIn"
+      },
+      "result": {
+        "$ref": "#/$defs/MoneyBankLinkStatusOut"
+      }
+    },
     "thread.list": {
       "summary": "Every thread of one kind, most recently used first",
       "kind": "query",
@@ -5587,6 +6367,326 @@
       },
       "result": {
         "$ref": "#/$defs/ThreadAsk"
+      }
+    },
+    "chat.list": {
+      "summary": "Every agent session as a chat, most recently used first: Claude's, open or asleep, a terminal's included",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/ChatListIn"
+      },
+      "result": {
+        "$ref": "#/$defs/ChatListOut"
+      }
+    },
+    "chat.get": {
+      "summary": "One chat and its newest events (about 1 MiB), oldest first. A session Relay holds no events of is read from its provider's log first, and again when a terminal added to it",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/ChatGetIn"
+      },
+      "result": {
+        "$ref": "#/$defs/ChatGetOut"
+      }
+    },
+    "chat.tally": {
+      "summary": "What a chat took, counted from every event Relay holds of it: time in turns split between the model, calls and waiting for the person, tokens, calls, and the helpers of its last turn. A turn under way is counted up to now",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/ChatSessionIn"
+      },
+      "result": {
+        "$ref": "#/$defs/ChatTallyOut"
+      }
+    },
+    "chat.write": {
+      "summary": "Write in a chat. A running agent takes the words into its turn; a session with no agent gets one, resuming its conversation if it had one. Refused with chat.in_terminal while the session runs in a terminal",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [
+        "chat.event",
+        "chat.changed",
+        "session.changed",
+        "mailbox.changed"
+      ],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/ChatWriteIn"
+      },
+      "result": {
+        "$ref": "#/$defs/ChatWriteOut"
+      }
+    },
+    "chat.start": {
+      "summary": "Relay's own: start the agent of a chat whose model on this PC has just loaded, and hand it the words that waited (chat.write does the waiting)",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [
+        "chat.changed",
+        "session.changed"
+      ],
+      "since": "1.0",
+      "phase": 8,
+      "payload": {
+        "$ref": "#/$defs/ChatSessionIn"
+      },
+      "result": {
+        "$ref": "#/$defs/Empty"
+      }
+    },
+    "chat.stop": {
+      "summary": "Stop the turn under way in a chat. Its agent stays and takes the next message; one that does not stop within 5 s is closed, and the next message resumes it",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [
+        "chat.event",
+        "chat.changed"
+      ],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/ChatSessionIn"
+      },
+      "result": {
+        "$ref": "#/$defs/ChatStopOut"
+      }
+    },
+    "chat.rename": {
+      "summary": "Name a chat: its first words name it until then",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [
+        "chat.changed"
+      ],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/ChatRenameIn"
+      },
+      "result": {
+        "$ref": "#/$defs/ChatRenameOut"
+      }
+    },
+    "chat.model": {
+      "summary": "Change the model and effort a chat runs on: its agent leaves once its turn is over, and the next message resumes the conversation on them",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [
+        "chat.changed",
+        "session.changed"
+      ],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/ChatModelIn"
+      },
+      "result": {
+        "$ref": "#/$defs/ChatModelOut"
+      }
+    },
+    "chat.answer": {
+      "summary": "Answer what an agent asked before a call: yes runs it, no hands the agent the reason",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [
+        "chat.event"
+      ],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/ChatAnswerIn"
+      },
+      "result": {
+        "$ref": "#/$defs/Empty"
+      }
+    },
+    "chat.plan": {
+      "summary": "Write this chat's plan: its steps in order, each with the files it touches and how far it is. The files of steps not done become what the chat holds, and the step under way what it is said to be doing",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "session",
+      "actors": "agent_only",
+      "doors": "all",
+      "emits": [
+        "chat.plan.changed",
+        "overlap.changed",
+        "session.changed"
+      ],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/ChatPlanIn"
+      },
+      "result": {
+        "$ref": "#/$defs/ChatPlanOut"
+      }
+    },
+    "chat.split": {
+      "summary": "Split this chat's job into parts that share no file, each done by a chat of its own once the person agrees. Relay starts them, in order, joins their work and tells this chat once, when all are done. Called again before the answer, it takes the place of the first",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "session",
+      "actors": "agent_only",
+      "doors": "all",
+      "emits": [
+        "ask.changed",
+        "notify.new",
+        "notify.changed"
+      ],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/ChatSplitIn"
+      },
+      "result": {
+        "$ref": "#/$defs/ChatSplitOut"
+      }
+    },
+    "chat.plan.get": {
+      "summary": "A chat's plan as its agent last wrote it",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/ChatSessionIn"
+      },
+      "result": {
+        "$ref": "#/$defs/ChatPlanGetOut"
+      }
+    },
+    "chat.show": {
+      "summary": "Open a file, a file's changes or a design in the panel beside the calling chat, for the person to look at",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "session",
+      "actors": "agent_only",
+      "doors": "all",
+      "emits": [
+        "chat.show"
+      ],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/ChatShowIn"
+      },
+      "result": {
+        "$ref": "#/$defs/ChatShowOut"
+      }
+    },
+    "rule.list": {
+      "summary": "The person's rules, on and off; with project_id, those a chat there is told",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/RuleListIn"
+      },
+      "result": {
+        "$ref": "#/$defs/RuleListOut"
+      }
+    },
+    "rule.set": {
+      "summary": "Make a rule, or change its name, text, project or whether it is on",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [
+        "rule.changed"
+      ],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/RuleSetIn"
+      },
+      "result": {
+        "$ref": "#/$defs/Rule"
+      }
+    },
+    "rule.delete": {
+      "summary": "Delete a rule",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [
+        "rule.changed"
+      ],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/RuleIdIn"
+      },
+      "result": {
+        "$ref": "#/$defs/Empty"
       }
     },
     "arbiter.summary": {
@@ -6235,6 +7335,26 @@
         "$ref": "#/$defs/Empty"
       }
     },
+    "gym.sync": {
+      "summary": "Avex RS's two-way sync (apps/avex/docs/RS_SYNC.md): apply the device's changes, newest edit winning per row, and answer with this copy's changes since the device's cursor",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [
+        "gym.changed"
+      ],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/GymSyncIn"
+      },
+      "result": {
+        "$ref": "#/$defs/GymSyncOut"
+      }
+    },
     "design.list": {
       "summary": "A project's designs, newest change first; optionally one terminal's",
       "kind": "query",
@@ -6411,6 +7531,62 @@
         "$ref": "#/$defs/DesignApplyOut"
       }
     },
+    "design.draw": {
+      "summary": "Draw on a design, or change what is on it, from markup: nested tags, one per node, applied all or none, only when the person asked for it; with no design_id it makes the design; returns the outermost nodes' ids and the new rev",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "inverse",
+      "scope": "project",
+      "actors": "all",
+      "doors": "all",
+      "emits": [
+        "design.changed"
+      ],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/DesignDrawIn"
+      },
+      "result": {
+        "$ref": "#/$defs/DesignDrawOut"
+      }
+    },
+    "design.read": {
+      "summary": "A design as the markup design.draw takes, about half the size of design.get's nodes: all of it, one page, or some nodes with what is inside them",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "project",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/DesignReadIn"
+      },
+      "result": {
+        "$ref": "#/$defs/DesignReadOut"
+      }
+    },
+    "design.thumb": {
+      "summary": "A design's small picture for a tile or a card, kept until the design changes",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "project",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/DesignThumbIn"
+      },
+      "result": {
+        "$ref": "#/$defs/DesignThumbOut"
+      }
+    },
     "design.find": {
       "summary": "Find a design's nodes by kind, name, words, colour or font; returns their ids in paint order",
       "kind": "query",
@@ -6502,7 +7678,7 @@
       }
     },
     "design.asset.add": {
-      "summary": "Store a picture for a design's image nodes; returns the src to give them",
+      "summary": "Store a picture, or a .glb or .stl 3D file, for a design; returns the src to give its node",
       "kind": "mutation",
       "audit": "always",
       "undo": "none",
@@ -8365,6 +9541,123 @@
       "result": {
         "$ref": "#/$defs/ClipYoutube"
       }
+    },
+    "phone.app.latest": {
+      "summary": "The phone app build the PC holds for its paired phone, or null when none is published",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/Empty"
+      },
+      "result": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/PhoneAppLatest"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "phone.app.apk": {
+      "summary": "The published phone app's APK, in pieces of at most 3 MiB from offset",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/PhoneAppApkIn"
+      },
+      "result": {
+        "$ref": "#/$defs/PhoneAppApkOut"
+      }
+    },
+    "past.search": {
+      "summary": "Find how something was done in past chats: what was asked, what came of it, the files and commits",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/PastSearchIn"
+      },
+      "result": {
+        "$ref": "#/$defs/PastSearchOut"
+      }
+    },
+    "past.get": {
+      "summary": "One past turn whole: the question, the report, files, commits, failures",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/PastGetIn"
+      },
+      "result": {
+        "$ref": "#/$defs/PastTurn"
+      }
+    },
+    "past.answers": {
+      "summary": "What the person chose, liked or turned down when agents of this project asked, newest first: what new chats are told of when it fits",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "project",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/PastAnswersIn"
+      },
+      "result": {
+        "$ref": "#/$defs/PastAnswersOut"
+      }
+    },
+    "past.answer.drop": {
+      "summary": "Drop an answer: no chat is told of it again",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [
+        "past.changed"
+      ],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/PastAnswerDropIn"
+      },
+      "result": {
+        "$ref": "#/$defs/Empty"
+      }
     }
   },
   "$defs": {
@@ -8462,6 +9755,13 @@
             }
           ],
           "description": "Live, unaudited sideband. Present only when an authenticated agent has priority mail."
+        },
+        "told": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "On a lifecycle hook's report: what its agent should know now, for the hook to put before it."
         }
       },
       "required": [
@@ -9201,6 +10501,14 @@
         "guarded": {
           "type": "boolean",
           "description": "Whether this provider supports Relay's `PreToolUse` guardrail and lifecycle adapters.\nProvider-native trust may still require one explicit approval before a generated hook runs."
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ProviderModel"
+          },
+          "description": "The models it offers, as it lists them itself (Claude Code's `initialize`); empty until\nthey were read, and for a provider that lists none. `provider.changed` says they changed.",
+          "default": []
         }
       },
       "required": [
@@ -9218,6 +10526,45 @@
         "shell"
       ]
     },
+    "ProviderModel": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string",
+          "description": "What a session is started with (`--model`): an alias such as `fable`, `default`, or a full id."
+        },
+        "name": {
+          "type": "string",
+          "description": "Its name as the provider shows it: \"Fable 5.2\"."
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The full id the value stands for today: `claude-fable-5-2`.",
+          "default": null
+        },
+        "efforts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The effort levels it takes, in order; empty when it takes none.",
+          "default": []
+        },
+        "more": {
+          "type": "boolean",
+          "description": "Offered only under the provider's \"more models\", not among its main choices.",
+          "default": false
+        }
+      },
+      "required": [
+        "value",
+        "name"
+      ],
+      "description": "One model a provider offers, in its own words."
+    },
     "GamingStatus": {
       "type": "object",
       "properties": {
@@ -9226,6 +10573,12 @@
         },
         "on": {
           "type": "boolean"
+        },
+        "until": {
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "auto": {
           "type": "boolean"
@@ -9265,6 +10618,19 @@
         }
       }
     },
+    "ResourcesGetIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "disk": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "`false`: the worktrees' disk is not measured again after the answer (a walk of every\ncheckout, at most every 30 s). For a reader that shows none of it and asks often."
+        }
+      }
+    },
     "ResourcesOut": {
       "type": "object",
       "properties": {
@@ -9290,6 +10656,16 @@
         "total_rss_mb": {
           "type": "number",
           "format": "double"
+        },
+        "machine": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MachineMemory"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -9337,17 +10713,52 @@
         },
         "rss_mb": {
           "type": "number",
-          "format": "double"
+          "format": "double",
+          "description": "The agent's own process alone."
         },
         "cpu_pct": {
           "type": "number",
-          "format": "double"
+          "format": "double",
+          "description": "Of everything the session runs, like the fields below, where the session has a systemd\nscope of its own; of the agent's own process where it does not."
+        },
+        "memory_mb": {
+          "type": "number",
+          "format": "double",
+          "description": "Everything the session holds: its programs, and the files it keeps in memory, swapped out\nor not. The kernel's cache of disk files is not counted."
+        },
+        "swap_mb": {
+          "type": "number",
+          "format": "double",
+          "description": "The part of `memory_mb` that is swapped out."
+        },
+        "files_mb": {
+          "type": "number",
+          "format": "double",
+          "description": "The part of `memory_mb` that is files in `/tmp` (where that is a tmpfs) and shared memory."
+        },
+        "gpu_mb": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "Graphics memory; absent without an NVIDIA card or a recent reading."
+        },
+        "killed": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "description": "Programs of this session the kernel has ended because memory ran out."
         }
       },
       "required": [
         "session",
         "rss_mb",
-        "cpu_pct"
+        "cpu_pct",
+        "memory_mb",
+        "swap_mb",
+        "files_mb",
+        "killed"
       ]
     },
     "WorktreeDisk": {
@@ -9371,6 +10782,96 @@
       "required": [
         "path",
         "disk_mb"
+      ]
+    },
+    "MachineMemory": {
+      "type": "object",
+      "properties": {
+        "total_mb": {
+          "type": "number",
+          "format": "double"
+        },
+        "available_mb": {
+          "type": "number",
+          "format": "double",
+          "description": "What a new program could take without swapping."
+        },
+        "swap_total_mb": {
+          "type": "number",
+          "format": "double"
+        },
+        "swap_used_mb": {
+          "type": "number",
+          "format": "double"
+        },
+        "tmp_total_mb": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "`/tmp`, when it is kept in memory."
+        },
+        "tmp_used_mb": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "left_behind_mb": {
+          "type": "number",
+          "format": "double",
+          "description": "Files in memory whose session has ended."
+        },
+        "short": {
+          "type": "boolean",
+          "description": "Memory is running out: the person and the biggest user have been told."
+        },
+        "gpu": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GpuMemory"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "total_mb",
+        "available_mb",
+        "swap_total_mb",
+        "swap_used_mb",
+        "left_behind_mb",
+        "short"
+      ]
+    },
+    "GpuMemory": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "total_mb": {
+          "type": "number",
+          "format": "double"
+        },
+        "used_mb": {
+          "type": "number",
+          "format": "double"
+        },
+        "free_mb": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "name",
+        "total_mb",
+        "used_mb",
+        "free_mb"
       ]
     },
     "ResourcesWatchIn": {
@@ -10187,6 +11688,31 @@
         "pinned": {
           "type": "boolean"
         },
+        "sandbox": {
+          "type": "boolean",
+          "description": "Whether its agents run their commands in Claude Code's sandbox: they write only in their\ncheckout and the folders below, reach only the hosts a build needs, and are not asked\nabout each command. From an agent's next start.",
+          "default": true
+        },
+        "sandbox_dirs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Folders, besides the checkout, its agents may write in from the sandbox (absolute, or\nunder `~/`): what a build of the project writes elsewhere.",
+          "default": []
+        },
+        "asks": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Asks"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When its agents' work is put to the person; none follows the setting for every project\n(`GuardrailConfig::asks`). From the next call.",
+          "default": null
+        },
         "created_at": {
           "type": "string"
         },
@@ -10207,6 +11733,21 @@
         "created_at",
         "updated_at"
       ]
+    },
+    "Asks": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "risky",
+          "description": "\"Ask only before risky changes\": nothing is asked about but what could harm the PC or\nfiles the agent did not make (`relay_core::risky`): root and the system, the person's\nfiles outside the checkout, secrets, git that rewrites what others share, other\nprocesses. Its own checkout, temporary folders and build caches are its to change."
+        },
+        {
+          "type": "string",
+          "const": "most",
+          "description": "\"Ask before most commands\": only plain work in the checkout runs unasked\n(`relay_core::plain_work`); Claude Code asks about the rest."
+        }
+      ],
+      "description": "When an agent's tool calls are put to the person before they run. Either way the guardrail\nstill refuses what it refuses (denied commands, protected paths, the person's own rules)."
     },
     "ProjectCloneIn": {
       "type": "object",
@@ -10252,6 +11793,13 @@
             "null"
           ],
           "format": "int64"
+        },
+        "home": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Also list the project of chats with no folder (`project.home`), when it was made."
         }
       }
     },
@@ -10263,6 +11811,14 @@
           "items": {
             "$ref": "#/$defs/Project"
           }
+        },
+        "home": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "The project of chats with no folder, when it was made: listed or not."
         }
       },
       "required": [
@@ -10346,6 +11902,35 @@
             "boolean",
             "null"
           ]
+        },
+        "sandbox": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Whether its agents' commands run in the sandbox (`Project::sandbox`)."
+        },
+        "sandbox_dirs": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "The folders its agents may write in from the sandbox, all of them: each absolute or under\n`~/`."
+        },
+        "asks": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Asks"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When its agents' work is put to the person (`Project::asks`); null follows the setting for\nevery project.",
+          "default": null
         }
       },
       "required": [
@@ -11912,6 +13497,13 @@
           ],
           "description": "`\"new\"` (default: pooled worktree), `\"primary\"`, or an absolute path of an existing worktree."
         },
+        "worktree_default": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The person's general choice, `\"new\"` or `\"primary\"`, for a session whose `worktree` is not\ngiven: a plugin's own default checkout (Unreal's `primary`) is ranked over it, and\n`worktree` over both. Without either, `\"new\"`."
+        },
         "task_id": {
           "type": [
             "integer",
@@ -11931,6 +13523,13 @@
             "string",
             "null"
           ]
+        },
+        "beside": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A shell only: the session to open it beside, in the same project. The shell starts in that\nsession's folder instead of the project's, and is closed when that session is."
         },
         "bus_writes": {
           "type": [
@@ -11957,6 +13556,13 @@
             "null"
           ],
           "description": "Persist the initial assignment before spawning, so a partial launch can recover it."
+        },
+        "later": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "A chat on a checkout of its own: answer before the checkout is made, which a thread then\nmakes. A `chat.write` meanwhile is kept and handed to the agent once it starts there."
         }
       },
       "required": [
@@ -12052,6 +13658,13 @@
             "null"
           ]
         },
+        "beside": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A shell only: the session it was opened beside. It starts in that session's folder and is\nclosed with it (a chat's terminal)."
+        },
         "bus_writes": {
           "type": "boolean"
         },
@@ -12065,6 +13678,18 @@
         },
         "state": {
           "$ref": "#/$defs/SessionState"
+        },
+        "waiting": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Waiting"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why a `blocked` session waits; null in every other state, and for a session blocked\nbefore the engine recorded why (schema v37).",
+          "default": null
         },
         "pid": {
           "type": [
@@ -12143,6 +13768,21 @@
         "exited",
         "closed"
       ]
+    },
+    "Waiting": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "prompt",
+          "description": "At a live prompt in its terminal: a permission, a question, a request for input\n(the provider's hooks, `session.report`). Answering it lets the agent go on."
+        },
+        {
+          "type": "string",
+          "const": "report",
+          "description": "It ended its turn with `session.done` `blocked` or `partial`: there is nothing to answer\nin the terminal; its blockers say what it needs."
+        }
+      ],
+      "description": "Why a `blocked` session waits for the person."
     },
     "TaskDispatched": {
       "type": "object",
@@ -12912,6 +14552,133 @@
         "pinned"
       ]
     },
+    "NotesMoveIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "note_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "project_id": {
+          "type": "integer",
+          "format": "int64",
+          "description": "The project that takes it."
+        }
+      },
+      "required": [
+        "note_id",
+        "project_id"
+      ]
+    },
+    "NotesHandIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "note_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "session": {
+          "type": "string",
+          "description": "The chat that takes it: a session of the note's project, as `session.create` answered."
+        }
+      },
+      "required": [
+        "note_id",
+        "session"
+      ]
+    },
+    "NotesHandOut": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "What to write to the chat next (`chat.write`): the note's items and their pictures."
+        },
+        "items": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many items were handed over."
+        }
+      },
+      "required": [
+        "text",
+        "items"
+      ]
+    },
+    "NotesHandsIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "project_id"
+      ]
+    },
+    "NotesHandsOut": {
+      "type": "object",
+      "properties": {
+        "hands": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NoteHand"
+          }
+        }
+      },
+      "required": [
+        "hands"
+      ]
+    },
+    "NoteHand": {
+      "type": "object",
+      "properties": {
+        "note_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "session": {
+          "type": "string",
+          "description": "The chat it was handed to."
+        },
+        "handed_at": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The items handed over, each as the plan step it became."
+        },
+        "done": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Those of them the chat's plan has done."
+        },
+        "doing": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The one its plan says it is on, when it is one of them."
+        }
+      },
+      "required": [
+        "note_id",
+        "session",
+        "handed_at",
+        "items",
+        "done"
+      ]
+    },
     "NotesStandingIn": {
       "type": "object",
       "additionalProperties": false,
@@ -13175,6 +14942,25 @@
             "null"
           ],
           "description": "Omitted preserves the allocated assignment; an empty string explicitly clears it."
+        },
+        "cols": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535,
+          "description": "The terminal's size from its first byte, when the one who draws it knows it already:\nwhat a program prints as it starts is laid out for these columns, not for 120 by 40."
+        },
+        "rows": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535
         }
       },
       "required": [
@@ -13218,6 +15004,13 @@
             "null"
           ],
           "description": "Delete the worktree even with uncommitted changes (tracked edits or untracked files).\nWithout it, removing a dirty Relay-pool worktree is refused `worktree.dirty` (RA-405)."
+        },
+        "discard_leftovers": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Delete with it only what never needs saving (`relay_core::leftovers`: build output,\ncaches, editor and system litter, logs, a local `.env`); anything else still refuses\n`worktree.dirty`. What Relay closes a chat whose pull request merged with."
         }
       },
       "required": [
@@ -13323,7 +15116,7 @@
             "boolean",
             "null"
           ],
-          "description": "Refuse the whole claim if any path is already claimed by a peer, instead of recording\nit alongside theirs and reporting the collision."
+          "description": "Refuse the whole claim if a peer that is running already holds one of the paths, instead\nof recording it alongside theirs and reporting the collision."
         }
       },
       "required": [
@@ -13366,13 +15159,18 @@
         },
         "since": {
           "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/SessionState",
+          "description": "What the holder is doing now. One that is `restorable`, `parked` or `exited` is not\nworking: its claim stands for when it is resumed, and does not stop `exclusive`."
         }
       },
       "required": [
         "path",
         "symbol",
         "session",
-        "since"
+        "since",
+        "state"
       ]
     },
     "SessionReleaseIn": {
@@ -13521,6 +15319,11 @@
             "null"
           ],
           "description": "One line of what this peer is doing, in its own words (`session.intent`). Coordination\nneeds to know what a peer is *up to*, which no amount of state and branch names says."
+        },
+        "claims_stale": {
+          "type": "boolean",
+          "description": "What it claimed is what it left, not work under way: it is not running (parked, asleep\nsince a restart, exited), or it has been idle for half a day. Nobody waits on such claims.",
+          "default": false
         }
       },
       "required": [
@@ -14082,6 +15885,73 @@
         "seq"
       ]
     },
+    "SessionScreenIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "rows": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535,
+          "description": "How many rows from the bottom of what is drawn (default 12, at most the PTY's rows)."
+        }
+      },
+      "required": [
+        "session"
+      ]
+    },
+    "SessionScreenOut": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "The last `rows` rows of the screen as a terminal would show it, plain text: blank rows\nat the bottom dropped first, then each row's trailing spaces, joined with `\\n`."
+        },
+        "cols": {
+          "type": "integer",
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535,
+          "description": "The PTY's size the screen was rendered at."
+        },
+        "rows": {
+          "type": "integer",
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "alternate": {
+          "type": "boolean",
+          "description": "The program is on the alternate screen (a full-screen TUI such as vim or less)."
+        },
+        "epoch": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "description": "Where in the output the screen stands, as `session.scrollback` and `session.attach` count it."
+        },
+        "seq": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "text",
+        "cols",
+        "rows",
+        "alternate",
+        "epoch",
+        "seq"
+      ]
+    },
     "SessionTranscriptIn": {
       "type": "object",
       "additionalProperties": false,
@@ -14098,6 +15968,15 @@
           "minimum": 0,
           "description": "The `cursor` of the previous answer: only what the agent wrote since. Absent, the\nconversation's last `limit` messages."
         },
+        "before": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "The `before` of an earlier answer: the page of messages older than it (scrolling back),\nits newest `limit`. Not with `after`."
+        },
         "limit": {
           "type": [
             "integer",
@@ -14106,6 +15985,13 @@
           "format": "uint32",
           "minimum": 0,
           "description": "At most this many messages, the newest kept (default 200, at most 1000)."
+        },
+        "task": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The id of a Task (sub-agent) call in this conversation: the helper's own steps, from the\nlog Claude Code keeps for it, instead of the conversation. `found` false while it has none."
         }
       },
       "required": [
@@ -14125,7 +16011,19 @@
           "type": "integer",
           "format": "uint64",
           "minimum": 0,
-          "description": "Pass it back as `after` for what comes next."
+          "description": "Pass it back as `after` for what comes next. A `before` page gives back its `before`."
+        },
+        "before": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "description": "Pass it back as `before` for the page older than these messages.",
+          "default": 0
+        },
+        "older": {
+          "type": "boolean",
+          "description": "Whether the log holds anything older than `before`.",
+          "default": false
         },
         "reset": {
           "type": "boolean",
@@ -14134,6 +16032,14 @@
         "found": {
           "type": "boolean",
           "description": "Whether the provider's conversation was found; false before its first hook names it."
+        },
+        "pending": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SessionTranscriptPending"
+          },
+          "description": "Messages sent with `chat.send` in the last hour that the log does not hold yet, oldest\nfirst: typed, not yet taken (or never shown, as some slash commands). Not on a page back.",
+          "default": []
         }
       },
       "required": [
@@ -14157,6 +16063,13 @@
         "body": true,
         "created_at": {
           "type": "string"
+        },
+        "client_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "On a person's message sent with `chat.send`: the sender's id for it, on this one message\nonly, so the sender draws it once."
         }
       },
       "required": [
@@ -14164,6 +16077,64 @@
         "role",
         "body",
         "created_at"
+      ]
+    },
+    "SessionTranscriptPending": {
+      "type": "object",
+      "properties": {
+        "client_id": {
+          "type": "string",
+          "description": "The id it was sent with."
+        },
+        "text": {
+          "type": "string"
+        },
+        "sent_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "text",
+        "sent_at"
+      ]
+    },
+    "ChatSendIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string",
+          "description": "What the person wrote: typed into the agent's terminal as one paste, then Enter."
+        },
+        "client_id": {
+          "type": "string",
+          "description": "The sender's own id for this message (letters, digits, `-` and `_`, at most 64): sending\nit again types nothing twice, and `session.transcript` gives the message back with it."
+        }
+      },
+      "required": [
+        "session",
+        "text",
+        "client_id"
+      ]
+    },
+    "ChatSendOut": {
+      "type": "object",
+      "properties": {
+        "client_id": {
+          "type": "string"
+        },
+        "typed": {
+          "type": "boolean",
+          "description": "False when this id was sent before: nothing was typed again."
+        }
+      },
+      "required": [
+        "client_id",
+        "typed"
       ]
     },
     "SessionUploadIn": {
@@ -14583,6 +16554,188 @@
         "overlap_id"
       ]
     },
+    "UndoPointsIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Default 20, at most 100."
+        }
+      },
+      "required": [
+        "session"
+      ]
+    },
+    "UndoPointsOut": {
+      "type": "object",
+      "properties": {
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UndoPoint"
+          }
+        }
+      },
+      "required": [
+        "points"
+      ]
+    },
+    "UndoPoint": {
+      "type": "object",
+      "properties": {
+        "point": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "kind": {
+          "type": "string",
+          "description": "`turn`, or `undo`: a going back, which can be undone as a turn can."
+        },
+        "at": {
+          "type": "string"
+        },
+        "until": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "said": {
+          "type": "string",
+          "description": "The first words of what started the turn."
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many files it changed, and the first of them."
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "shared": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many more changed while another session worked in the same folder: never undone.",
+          "default": 0
+        }
+      },
+      "required": [
+        "point",
+        "kind",
+        "at",
+        "said",
+        "files",
+        "paths"
+      ]
+    },
+    "UndoBackIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "point": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "The turn to go back to before."
+        },
+        "paths": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Only these files, or folders; everything the turns since changed otherwise."
+        }
+      },
+      "required": [
+        "session",
+        "point"
+      ]
+    },
+    "UndoOut": {
+      "type": "object",
+      "properties": {
+        "point": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "said": {
+          "type": "string"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The files put back as they were, and which of them also changed since and kept that."
+        },
+        "merged": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "left": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UndoLeftOut"
+          },
+          "description": "The files left as they are, and why."
+        },
+        "undo": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "The point that takes this back."
+        }
+      },
+      "required": [
+        "point",
+        "said",
+        "files",
+        "merged",
+        "left"
+      ]
+    },
+    "UndoLeftOut": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "why": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "why"
+      ]
+    },
     "GuardrailGateIn": {
       "type": "object",
       "additionalProperties": false,
@@ -14616,6 +16769,29 @@
             "string",
             "null"
           ]
+        },
+        "cwd": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The shell's working directory, absolute, with `command`: where its relative paths lead."
+        },
+        "waits_s": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "The caller keeps the call waiting this many seconds for the person's answer to a hold\nand sends the same gate again itself (a chat's hook does). An answer given in that time\nis not also sent to the session as mail, which would have it run the call twice."
+        },
+        "risky": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "With `command`: why Relay's hook judges it could harm the PC or files the agent did not make.\nRefused where the project asks only before risky changes, unless the person granted that\ncommand; not read elsewhere."
         }
       },
       "required": [
@@ -14656,6 +16832,21 @@
           ],
           "format": "int64",
           "description": "Never set; a hold's id is in the `held` error's `confirm.payload`."
+        },
+        "asks": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Asks"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When the session's project puts its agents' work to the person (`GuardrailConfig::asks`):\nwith `risky`, Relay's hook lets what cannot harm the PC or the person's files run unasked."
+        },
+        "granted": {
+          "type": "boolean",
+          "description": "The person granted this command, which `risky` would have refused."
         }
       },
       "required": [
@@ -14991,6 +17182,11 @@
           "type": "boolean",
           "description": "Whether an agent's `git push` first runs the project's check — its `build_cmd`, else\nthe test command of the build tool at the checkout's root — and is refused when the\ncheck fails. On by default. A person's own push never runs it, so pushing a branch does\nnot execute what that branch's code does.",
           "default": true
+        },
+        "asks": {
+          "$ref": "#/$defs/Asks",
+          "description": "When an agent's work is put to the person (`Asks`). A project's own choice\n(`Project::asks`) overrides this one.",
+          "default": "risky"
         }
       },
       "required": [
@@ -15927,6 +18123,13 @@
           "minimum": 0,
           "description": "How many entries git reported, `files` included; more than `files.len()` when truncated.",
           "default": 0
+        },
+        "operation": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What the checkout is in the middle of, when anything: `merge`, `rebase` (or `git am`),\n`cherry_pick` or `revert`, from the files git keeps in its git dir while it waits."
         }
       },
       "required": [
@@ -16226,6 +18429,88 @@
         "subject",
         "body",
         "refs"
+      ]
+    },
+    "GitWorkIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "worktree": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "since": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Only commits made here since this moment (RFC 3339): for a checkout that is older than\nthe work asked about, as the project's own checkout is for a session without a worktree."
+        }
+      },
+      "required": [
+        "project_id"
+      ]
+    },
+    "GitWorkOut": {
+      "type": "object",
+      "properties": {
+        "branch": {
+          "type": "string"
+        },
+        "base": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What `files` are compared with: the commit before the oldest of `commits`, HEAD when\nthere are none. `git.diff.file` takes it as `base`. None before the first commit."
+        },
+        "commits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Commit"
+          },
+          "description": "Commits made in this checkout that its history still holds, newest first: its own\ncommits, as they are after an amend or a rebase, and none it only fetched."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DiffFile"
+          },
+          "description": "What those commits and the edits not committed yet change, by path."
+        },
+        "dirty": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The paths among `files` with edits not committed."
+        },
+        "remote": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The remote branch that holds the most of this history (`origin/dev`), as last fetched."
+        },
+        "unpushed": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "description": "How many of `commits` that branch does not hold; all of them when there is no `remote`."
+        }
+      },
+      "required": [
+        "branch",
+        "commits",
+        "files",
+        "dirty",
+        "unpushed"
       ]
     },
     "GitShowIn": {
@@ -16599,6 +18884,68 @@
         "project_id"
       ]
     },
+    "GitLandedIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "worktree": {
+          "type": "string",
+          "description": "The checkout the commits came from."
+        },
+        "branch": {
+          "type": "string",
+          "description": "The shared branch they are on now."
+        },
+        "from": {
+          "type": "string",
+          "description": "Where it was, and where it is: full commit ids."
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "worktree",
+        "branch",
+        "from",
+        "to"
+      ]
+    },
+    "GitLandedOut": {
+      "type": "object",
+      "properties": {
+        "told": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Every session told: with its next tool call when it works from this branch, else by priority mail."
+        },
+        "touching": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Those holding a file this changed: the same ones, since nobody else is told."
+        }
+      },
+      "required": [
+        "told",
+        "touching"
+      ]
+    },
+    "GitPullOut": {
+      "type": "object",
+      "properties": {
+        "up_to_date": {
+          "type": "boolean",
+          "description": "Already level with its upstream: nothing moved."
+        }
+      },
+      "required": [
+        "up_to_date"
+      ]
+    },
     "GitPrListIn": {
       "type": "object",
       "additionalProperties": false,
@@ -16714,6 +19061,141 @@
       },
       "required": [
         "url"
+      ]
+    },
+    "GitPrChecksIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "number": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "refresh": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Ask GitHub now instead of answering from the last reading (kept 20 s)."
+        }
+      },
+      "required": [
+        "project_id",
+        "number"
+      ]
+    },
+    "GitPrChecksOut": {
+      "type": "object",
+      "properties": {
+        "checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GitPrCheck"
+          }
+        }
+      },
+      "required": [
+        "checks"
+      ]
+    },
+    "GitPrCheck": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "description": "As `gh pr checks` buckets it: `pass`, `fail`, `pending`, `skipping` or `cancel`."
+        },
+        "link": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The check's page (its run on GitHub), when it has one."
+        },
+        "required": {
+          "type": "boolean",
+          "description": "Branch protection requires it to pass before the pull request may merge."
+        }
+      },
+      "required": [
+        "name",
+        "state",
+        "required"
+      ]
+    },
+    "GitPrMergeIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "number": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "method": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GitPrMergeMethod"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Default `squash`."
+        }
+      },
+      "required": [
+        "project_id",
+        "number"
+      ]
+    },
+    "GitPrMergeMethod": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "squash",
+          "description": "One commit on the base (the default)."
+        },
+        {
+          "type": "string",
+          "const": "merge",
+          "description": "A merge commit."
+        },
+        {
+          "type": "string",
+          "const": "rebase",
+          "description": "Each commit replayed on the base."
+        }
+      ],
+      "description": "How a pull request's commits land on its base."
+    },
+    "GitPrMergeOut": {
+      "type": "object",
+      "properties": {
+        "number": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "method": {
+          "$ref": "#/$defs/GitPrMergeMethod"
+        }
+      },
+      "required": [
+        "number",
+        "method"
       ]
     },
     "GitCleanMergedIn": {
@@ -17056,6 +19538,13 @@
           "format": "uint32",
           "minimum": 0,
           "description": "Most entries listed per directory, default 2000, at most 5000."
+        },
+        "all_badges": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Also answer `badges`: every file git counts as changed in the worktree, wherever it is.\nOne status then does for every folder a person has open, each listed with `git_badges`\noff."
         }
       },
       "required": [
@@ -17079,6 +19568,16 @@
             "minimum": 0
           },
           "description": "Directories cut short at `limit`, by worktree-relative path, with how many entries each\nreally holds. Ask for one again with its `path` and a larger `limit` to see more."
+        },
+        "badges": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "With `all_badges`: each changed file's badge, by its path."
         }
       },
       "required": [
@@ -17166,6 +19665,20 @@
           ],
           "format": "uint64",
           "minimum": 0
+        },
+        "rev": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The file as it was at this revision (a commit, a branch, `HEAD`), from git, in place of\nthe one on disk: what a change's \"before\" side shows."
+        },
+        "content": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Send the bytes of a file that is not shown from a read: a video (`video/*`), or a file\nlarger than [`SHOWN_BYTES`] that is not text. Without it such a file comes back with\nneither `text` nor `bytes_b64`, and with `path` to read or play it from instead."
         }
       },
       "required": [
@@ -17198,6 +19711,13 @@
         },
         "truncated": {
           "type": "boolean"
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where the file is on the engine's machine, absolute, when its bytes were left out (a\nvideo, or a large file that is not text): a player opens it from here."
         }
       },
       "required": [
@@ -18339,6 +20859,1344 @@
         "released"
       ]
     },
+    "AskQuestionIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "question": {
+          "type": "string",
+          "description": "What you want to know, in one sentence the person can answer without your terminal."
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What it is about and what happens on yes, if the question does not say it."
+        },
+        "options": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Two to six answers to choose from. Without them it is yes or no."
+        }
+      },
+      "required": [
+        "question"
+      ]
+    },
+    "Ask": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "session": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/AskKind"
+        },
+        "title": {
+          "type": "string",
+          "description": "The question, or the clip's name."
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "clips": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AskClip"
+          }
+        },
+        "state": {
+          "$ref": "#/$defs/AskState"
+        },
+        "answer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AskAnswer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "answered_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "project_id",
+        "session",
+        "kind",
+        "title",
+        "state",
+        "created_at"
+      ]
+    },
+    "AskKind": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "question",
+          "description": "Yes or no, or one of `options`."
+        },
+        {
+          "type": "string",
+          "const": "review",
+          "description": "Look at one clip, picture or sound and leave notes on it."
+        },
+        {
+          "type": "string",
+          "const": "pick",
+          "description": "Choose one of several versions."
+        }
+      ]
+    },
+    "AskClip": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "The file to show: Relay's own copy, so the agent may go on writing to its file. The file\nitself when it is too large to copy."
+        },
+        "source": {
+          "type": "string",
+          "description": "Where the agent had it."
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "media": {
+          "$ref": "#/$defs/AskMedia"
+        },
+        "width": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "height": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "seconds": {
+          "type": "number",
+          "format": "double"
+        },
+        "fps": {
+          "type": "number",
+          "format": "double"
+        },
+        "poster": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A small picture of it."
+        }
+      },
+      "required": [
+        "path",
+        "source",
+        "media",
+        "width",
+        "height",
+        "seconds",
+        "fps"
+      ]
+    },
+    "AskMedia": {
+      "type": "string",
+      "enum": [
+        "video",
+        "picture",
+        "sound"
+      ]
+    },
+    "AskState": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "open",
+            "answered"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "withdrawn",
+          "description": "Taken back by the session that asked, or closed by the person without an answer."
+        }
+      ]
+    },
+    "AskAnswer": {
+      "type": "object",
+      "properties": {
+        "yes": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Yes or no to a question; true for a clip that looks good, false for a pick of none."
+        },
+        "choice": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "The option or version chosen, from 1."
+        },
+        "chosen": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Its words."
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What the person added."
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AskNote"
+          }
+        }
+      }
+    },
+    "AskNote": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "at_ms": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "Absent for a note about the whole clip."
+        },
+        "frame": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "spot": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Where on the picture, as shares of its width and height."
+        },
+        "strokes": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "double"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "description": "What the person drew: strokes of points, as shares of the width and height."
+        },
+        "pictures": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AskPicture"
+          },
+          "description": "The moment itself (with the drawing), and half a second before and after it: files to open."
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "AskPicture": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "at_ms": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "The moment it shows, in ms. Absent for a note on a picture."
+        },
+        "drawn": {
+          "type": "boolean",
+          "description": "The person's drawing is on it."
+        }
+      },
+      "required": [
+        "path",
+        "drawn"
+      ]
+    },
+    "AskReviewIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "The file: absolute, or from your worktree. Video, picture or sound."
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What it is, in a few words. Default: the question, else the file's name."
+        },
+        "question": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What to look at."
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What it is about, if the question does not say it."
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "AskPickIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "question": {
+          "type": "string"
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "versions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AskVersion"
+          },
+          "description": "Two to six files of one kind. Videos play together, at the same moment."
+        }
+      },
+      "required": [
+        "question",
+        "versions"
+      ]
+    },
+    "AskVersion": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What is different about it, in a few words."
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "AskGetIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ask_id": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "ask_id"
+      ]
+    },
+    "AskListIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "session": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "open_only": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Default true."
+        },
+        "limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Newest first; default 50, at most 200."
+        }
+      }
+    },
+    "AskListOut": {
+      "type": "object",
+      "properties": {
+        "asks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Ask"
+          }
+        }
+      },
+      "required": [
+        "asks"
+      ]
+    },
+    "AskWithdrawIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ask_id": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "ask_id"
+      ]
+    },
+    "AskAnswerIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ask_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "yes": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "choice": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "From 1."
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AskNoteIn"
+          },
+          "default": []
+        }
+      },
+      "required": [
+        "ask_id"
+      ]
+    },
+    "AskNoteIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "at_ms": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "spot": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "strokes": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "double"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "default": []
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "AskWaitingOut": {
+      "type": "object",
+      "properties": {
+        "asks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Ask"
+          },
+          "description": "Open questions, oldest first."
+        },
+        "holds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Hold"
+          },
+          "description": "Guardrail requests and held actions, oldest first."
+        },
+        "terminals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AskTerminal"
+          },
+          "description": "Sessions stopped at a dialog in their own terminal: only there can they be answered."
+        }
+      },
+      "required": [
+        "asks",
+        "holds",
+        "terminals"
+      ]
+    },
+    "AskTerminal": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "since": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session",
+        "project_id",
+        "since"
+      ]
+    },
+    "SharedPutIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "path": {
+          "type": "string",
+          "description": "The file to share: absolute, or from your checkout. A copy goes in; yours stays."
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Its name in the shared folder (default: the file's name); folders with `/`."
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What it is and how it was made, in a line."
+        },
+        "replace": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Replace a file of that name you put there before. Another session's is never replaced."
+        }
+      },
+      "required": [
+        "project_id",
+        "path"
+      ]
+    },
+    "SharedFile": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Its path in the shared folder, such as `maps/Area1.umap`."
+        },
+        "size": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "made_by": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The session that put it there; absent for the person, or a file Relay did not see arrive."
+        },
+        "made_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "commit": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The commit its checkout was at, and the branch."
+        },
+        "branch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "recorded": {
+          "type": "boolean",
+          "description": "False for a file someone put in the folder by hand: nobody knows its maker."
+        }
+      },
+      "required": [
+        "name",
+        "size",
+        "recorded"
+      ]
+    },
+    "SharedListIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "project_id"
+      ]
+    },
+    "SharedListOut": {
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "description": "The folder itself, absolute."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SharedFile"
+          }
+        }
+      },
+      "required": [
+        "dir",
+        "files"
+      ]
+    },
+    "SharedRemoveIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "name"
+      ]
+    },
+    "MachineTurnsOut": {
+      "type": "object",
+      "properties": {
+        "turns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MachineTurn"
+          },
+          "description": "Running first, then the line in order."
+        },
+        "playing": {
+          "type": "boolean",
+          "description": "The person is playing (gaming mode): nothing new starts until they are done."
+        },
+        "ended": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MachineEndedJob"
+          },
+          "description": "The last jobs that were ended instead of finishing, newest first (at most 10, since Relay started).",
+          "default": []
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MachineRun"
+          },
+          "description": "Background runs: those not ended, then the last 10 that did, newest first.",
+          "default": []
+        }
+      },
+      "required": [
+        "turns",
+        "playing"
+      ]
+    },
+    "MachineTurn": {
+      "type": "object",
+      "properties": {
+        "turn_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "session": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Absent for the person's own."
+        },
+        "what": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "description": "`waiting` or `running`."
+        },
+        "memory_mb": {
+          "type": "number",
+          "format": "double"
+        },
+        "gpu_mb": {
+          "type": "number",
+          "format": "double"
+        },
+        "kind": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "asked_at": {
+          "type": "string"
+        },
+        "granted_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "position": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Its place in the line, from 1."
+        },
+        "why": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why it waits, in a sentence."
+        },
+        "expires_in_s": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "A claim's time left; a command's turn lasts as long as the command."
+        },
+        "command": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What `relay turn` runs, and where: how to start it again."
+        },
+        "cwd": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "run_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "The background run it is the turn of (`machine.run.get`).",
+          "default": null
+        },
+        "expect_minutes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How long its run is expected to take, as its session said.",
+          "default": null
+        }
+      },
+      "required": [
+        "turn_id",
+        "what",
+        "state",
+        "memory_mb",
+        "gpu_mb",
+        "asked_at"
+      ]
+    },
+    "MachineEndedJob": {
+      "type": "object",
+      "properties": {
+        "turn_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "session": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "what": {
+          "type": "string"
+        },
+        "command": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cwd": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "memory_mb": {
+          "type": "number",
+          "format": "double"
+        },
+        "gpu_mb": {
+          "type": "number",
+          "format": "double"
+        },
+        "ended_at": {
+          "type": "string"
+        },
+        "signal": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "description": "The signal that ended it, when its `relay turn` lived to say."
+        },
+        "why": {
+          "type": "string",
+          "description": "Why, in a sentence: memory ran out, its session's limit, the graphics card was full."
+        }
+      },
+      "required": [
+        "turn_id",
+        "what",
+        "memory_mb",
+        "gpu_mb",
+        "ended_at",
+        "why"
+      ]
+    },
+    "MachineRun": {
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "session": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Absent for the person's own."
+        },
+        "what": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        },
+        "cwd": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "type": "string",
+          "description": "`starting` (its process has not asked for its turn yet), `waiting` (on hold for room),\n`running` or `ended`."
+        },
+        "expect_minutes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How long it is expected to take, as its session said."
+        },
+        "asked_at": {
+          "type": "string"
+        },
+        "started_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ended_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ran_s": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "Seconds it has run, or ran."
+        },
+        "why": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why it waits, while it is on hold."
+        },
+        "code": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        },
+        "signal": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        },
+        "outcome": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "How it ended, in a few words: \"finished\", \"failed with exit code 2\", \"was stopped by the person\"."
+        },
+        "output": {
+          "type": "string",
+          "description": "The file its output goes to, what it prints and what it says to the shell together."
+        },
+        "tail": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Its last lines, when asked for (`machine.run.get`'s `lines`).",
+          "default": []
+        }
+      },
+      "required": [
+        "run_id",
+        "what",
+        "command",
+        "state",
+        "asked_at",
+        "output"
+      ]
+    },
+    "MachineClaimIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "what": {
+          "type": "string",
+          "description": "What you will run, in a few words: the others read it."
+        },
+        "memory_gb": {
+          "type": "number",
+          "format": "double",
+          "description": "Memory it will take at its largest, in GB."
+        },
+        "gpu_gb": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "Graphics memory it will take at its largest, in GB."
+        },
+        "kind": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A name shared by programs that should not all run at once, such as `unreal`."
+        },
+        "at_once": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many of `kind` may run at once."
+        },
+        "alone": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Nothing else that took a turn runs beside it: for measuring speed."
+        },
+        "pid": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "The process the turn belongs to: it ends when that does. `relay turn` sets it."
+        },
+        "command": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The command line it runs, to start it again after it was ended. `relay turn` sets it."
+        },
+        "cwd": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where it runs, absolute."
+        },
+        "minutes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Without a `pid`, how long to hold it once it starts. Default 60, at most 480."
+        },
+        "turn_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "A turn of yours that already runs: from now on it belongs to `pid`, with its `command` and\n`cwd`. For a program that had to be started after its turn came."
+        },
+        "run_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "The background run this turn is for (`machine.run.open`); `relay turn --background` sets it."
+        }
+      },
+      "required": [
+        "what",
+        "memory_gb"
+      ]
+    },
+    "MachineReleaseIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "turn_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "Omit to give back every turn you hold or wait for."
+        }
+      }
+    },
+    "MachineReleaseOut": {
+      "type": "object",
+      "properties": {
+        "released": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "released"
+      ]
+    },
+    "MachineEndedIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "turn_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "run_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "The background run it was: found by this when Relay restarted since and the turn is gone."
+        },
+        "code": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "description": "Its exit code, when it exited."
+        },
+        "signal": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "description": "The signal that ended it, when one did."
+        }
+      },
+      "required": [
+        "turn_id"
+      ]
+    },
+    "MachineEndedOut": {
+      "type": "object",
+      "properties": {
+        "why": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why it was ended, when it was not stopped on purpose; the session and the person are told."
+        }
+      }
+    },
+    "MachineRunOpenIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "what": {
+          "type": "string",
+          "description": "What it is, in a few words: the others read it."
+        },
+        "command": {
+          "type": "string",
+          "description": "The command line, as it is shown and started again."
+        },
+        "cwd": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where it runs, absolute."
+        },
+        "expect_minutes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How long it is expected to take, in minutes."
+        }
+      },
+      "required": [
+        "what",
+        "command"
+      ]
+    },
+    "MachineRunGetIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "wait_s": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Answer when it has ended, or after this many seconds, whichever is first (at most 540)."
+        },
+        "lines": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Its last lines of output to include (at most 200)."
+        }
+      },
+      "required": [
+        "run_id"
+      ]
+    },
+    "MachineRunStopIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "run_id"
+      ]
+    },
     "ProviderListOut": {
       "type": "object",
       "properties": {
@@ -18813,6 +22671,13 @@
         },
         "version": {
           "type": "string"
+        },
+        "from": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The folder its texts are read from live (the `plugins.dir` setting); absent when they are\nthe ones built into Relay."
         },
         "category": {
           "type": "string"
@@ -20148,6 +24013,11 @@
         },
         "auto_post": {
           "type": "boolean"
+        },
+        "every": {
+          "type": "string",
+          "description": "How often it repeats, in words: \"monthly\", \"every 2 weeks\", \"yearly\". Empty from a ledger\nthat did not say.",
+          "default": ""
         }
       },
       "required": [
@@ -20194,6 +24064,13 @@
         },
         "line": {
           "type": "string"
+        },
+        "target_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The day it is to be reached by (YYYY-MM-DD), when it has one."
         }
       },
       "required": [
@@ -22398,6 +26275,323 @@
         "started"
       ]
     },
+    "MoneyBankListOut": {
+      "type": "object",
+      "properties": {
+        "banks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MoneyBank"
+          }
+        }
+      },
+      "required": [
+        "banks"
+      ]
+    },
+    "MoneyBank": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Plaid's item id."
+        },
+        "institution": {
+          "type": "string"
+        },
+        "last_sync": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "When its transactions were last read, epoch ms."
+        },
+        "problem": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Set when the person must act, e.g. \"Sign in to Desjardins again\"."
+        },
+        "expires_at": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "When the bank's consent runs out and it asks for a sign-in again, epoch ms, as Plaid\nlast said; absent when the bank sets no end. Signing in again before then\n(`money.bank.hosted_link` with `bank_id`) moves it."
+        },
+        "accounts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MoneyBankAccount"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "institution",
+        "accounts"
+      ]
+    },
+    "MoneyBankAccount": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Plaid's account id."
+        },
+        "name": {
+          "type": "string"
+        },
+        "mask": {
+          "type": "string",
+          "description": "The account number's last digits."
+        },
+        "kind": {
+          "type": "string",
+          "description": "Plaid's subtype in words: \"checking\", \"credit card\", \"tfsa\"."
+        },
+        "follow": {
+          "type": "boolean",
+          "description": "Whether its transactions come into the ledger."
+        },
+        "into": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The ledger account (its uid) they go into, once chosen or made."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "mask",
+        "kind",
+        "follow"
+      ]
+    },
+    "MoneyBankLinkTokenIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "android_package_name": {
+          "type": "string",
+          "description": "The Android app asking, as listed in Plaid's dashboard."
+        },
+        "client_name": {
+          "type": "string",
+          "description": "The name Plaid's sign-in shows, e.g. Tally."
+        }
+      },
+      "required": [
+        "android_package_name",
+        "client_name"
+      ]
+    },
+    "MoneyBankLinkTokenOut": {
+      "type": "object",
+      "properties": {
+        "link_token": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "link_token"
+      ]
+    },
+    "MoneyBankExchangeIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "public_token": {
+          "type": "string",
+          "description": "The one-time token Plaid's sign-in handed the phone."
+        },
+        "institution_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "institution_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "public_token"
+      ]
+    },
+    "MoneyBankOut": {
+      "type": "object",
+      "properties": {
+        "bank": {
+          "$ref": "#/$defs/MoneyBank"
+        }
+      },
+      "required": [
+        "bank"
+      ]
+    },
+    "MoneyBankAccountsIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "bank_id": {
+          "type": "string"
+        },
+        "since": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The first day (`YYYY-MM-DD`) to bring in; absent, whatever Plaid holds."
+        },
+        "accounts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MoneyBankFollow"
+          }
+        }
+      },
+      "required": [
+        "bank_id",
+        "accounts"
+      ]
+    },
+    "MoneyBankFollow": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Plaid's account id."
+        },
+        "follow": {
+          "type": "boolean"
+        },
+        "into": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A ledger account uid to write into; absent, the account an import made for it, else a new one."
+        }
+      },
+      "required": [
+        "id",
+        "follow"
+      ]
+    },
+    "MoneyBankIdIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "bank_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "bank_id"
+      ]
+    },
+    "MoneyBankHostedLinkIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "client_name": {
+          "type": "string"
+        },
+        "completion_redirect_uri": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where Plaid's page sends the browser at the end, e.g. tallyrs://banks."
+        },
+        "bank_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A bank already connected, to sign in to again (Plaid's update mode): its login is renewed\nin place, nothing is exchanged, and its accounts and choices stay. Absent: a new bank."
+        }
+      },
+      "required": [
+        "client_name"
+      ]
+    },
+    "MoneyBankHostedLinkOut": {
+      "type": "object",
+      "properties": {
+        "link_token": {
+          "type": "string"
+        },
+        "hosted_link_url": {
+          "type": "string",
+          "description": "Plaid's page for that token, to open in the browser."
+        },
+        "expires_at": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "When the token stops working, epoch ms."
+        }
+      },
+      "required": [
+        "link_token",
+        "hosted_link_url"
+      ]
+    },
+    "MoneyBankLinkStatusIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "link_token": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "link_token"
+      ]
+    },
+    "MoneyBankLinkStatusOut": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "description": "waiting, connected, exited or expired."
+        },
+        "bank": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MoneyBank"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The new connection (or the bank signed in to again), when connected."
+        },
+        "problem": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Plaid's reason, when exited."
+        }
+      },
+      "required": [
+        "state"
+      ]
+    },
     "ThreadListIn": {
       "type": "object",
       "additionalProperties": false,
@@ -22618,6 +26812,13 @@
             "null"
           ],
           "description": "`assistant` for the Dev space's assistant; absent or `money`, a Threads conversation."
+        },
+        "app": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The app shown beside the thread as the person writes: `tally`, `avex` or `arbiter`. An\nagent on a model on this PC that starts on this message is handed that app's summary\nalone (none for Arbiter); Tally's and Avex's both when absent."
         }
       }
     },
@@ -22642,6 +26843,13 @@
             "type": "string"
           },
           "description": "Pictures, by the ids `thread.upload` gave, at most 4. Refused with\n`thread.images_unsupported` in a thread on a model on this PC, which cannot read them."
+        },
+        "app": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The app shown beside the thread as the person writes: `tally`, `avex` or `arbiter`. An\nagent on a model on this PC that starts on this message is handed that app's summary\nalone (none for Arbiter); Tally's and Avex's both when absent."
         }
       },
       "required": [
@@ -22833,19 +27041,24 @@
             "string",
             "null"
           ],
-          "description": "The `llama-server` that runs them; absent when it cannot be found, with `server_error`."
+          "description": "llama.cpp's own `llama-server`, which runs all but a model of another build (Bonsai runs\non PrismML's, `threads.local.prism_server`); absent when it cannot be found, with\n`server_error`."
         },
         "server_error": {
           "type": [
             "string",
             "null"
           ]
+        },
+        "dir": {
+          "type": "string",
+          "description": "The models folder (`threads.local.dir`, `~/models` when unset): where a missing file goes."
         }
       },
       "required": [
         "models",
         "ready",
-        "idle_minutes"
+        "idle_minutes",
+        "dir"
       ]
     },
     "ThreadLocalModel": {
@@ -22864,7 +27077,16 @@
         },
         "present": {
           "type": "boolean",
-          "description": "The file is in the models folder, so the model can run."
+          "description": "The file, or its MTP copy, is in the models folder, so the model can run."
+        },
+        "bytes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "The size of the file that would run, when it is there."
         }
       },
       "required": [
@@ -23387,6 +27609,893 @@
       "required": [
         "id",
         "approve"
+      ]
+    },
+    "ChatListIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "Only this project's."
+        }
+      }
+    },
+    "ChatListOut": {
+      "type": "object",
+      "properties": {
+        "chats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChatView"
+          }
+        }
+      },
+      "required": [
+        "chats"
+      ]
+    },
+    "ChatView": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string",
+          "description": "The session's name: what every `chat.*` op takes."
+        },
+        "session_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "title": {
+          "type": "string",
+          "description": "The start of its first message; the session's intent or name before there is one."
+        },
+        "state": {
+          "type": "string",
+          "description": "`working` (a turn is under way), `idle` (its agent runs, the turn is over), `asleep` (no\nagent runs: the next `chat.write` resumes it), `terminal` (it runs in a terminal) or `new`\n(it never started)."
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "effort": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "branch": {
+          "type": "string"
+        },
+        "worktree": {
+          "type": "string"
+        },
+        "last_seq": {
+          "type": "integer",
+          "format": "int64",
+          "description": "The number of its last event; 0 when Relay holds none."
+        },
+        "preview": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The start of the last words in it."
+        },
+        "asks": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Asks waiting for the person."
+        },
+        "cut": {
+          "type": "boolean",
+          "description": "No agent runs, and the last turn was cut off mid-work: its agent went, or Relay restarted\nunder it, after the person's last message and before the turn said it was done. Only ever\ntrue for `asleep`.",
+          "default": false
+        },
+        "updated_at": {
+          "type": "string"
+        },
+        "started_at": {
+          "type": "string",
+          "description": "When its session was made: `git.work` takes it as `since` for a chat that shares its\ncheckout."
+        },
+        "pr": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChatPr"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What GitHub last said of its branch; none for a branch with no pull request, or before\nGitHub could be asked."
+        }
+      },
+      "required": [
+        "session",
+        "session_id",
+        "project_id",
+        "title",
+        "state",
+        "branch",
+        "worktree",
+        "last_seq",
+        "asks",
+        "updated_at",
+        "started_at"
+      ]
+    },
+    "ChatPr": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "description": "`open`, `conflicts` (open, and GitHub cannot merge it as it stands), `merged`, `closed`\n(closed without merging) or `deleted` (its branch is gone from GitHub, and no pull request\nof it merged)."
+        },
+        "number": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "The pull request; none for a branch deleted that never had one."
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "draft": {
+          "type": "boolean",
+          "default": false
+        },
+        "left": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Merged, and its folder still holds work the pull request does not: what removing it would\nlose, by path (the first 20). Build output, caches, logs and a local `.env` are not counted."
+        },
+        "commits_left": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Merged, and its folder is on commits the pull request does not hold."
+        }
+      },
+      "required": [
+        "state"
+      ]
+    },
+    "ChatGetIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "after": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "Only the events after this number, from the oldest on."
+        },
+        "before": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "Only the events before this number: the page before one already shown."
+        },
+        "bytes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "About how many bytes of events to answer with; 1 MiB, which is also the most, when left\nout. A window draws a chat from its last few and reads the rest after."
+        }
+      },
+      "required": [
+        "session"
+      ]
+    },
+    "ChatGetOut": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "$ref": "#/$defs/ChatView"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChatEvent"
+          },
+          "description": "Oldest first, about `bytes` of them at most: the newest, or with `after` the oldest after it."
+        },
+        "earlier": {
+          "type": "boolean",
+          "description": "Older events were left out: `before` the first number reads them."
+        },
+        "later": {
+          "type": "boolean",
+          "description": "Newer events were left out (only with `after`): `after` the last number reads them."
+        }
+      },
+      "required": [
+        "chat",
+        "events",
+        "earlier",
+        "later"
+      ]
+    },
+    "ChatEvent": {
+      "type": "object",
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Rising within a chat, with gaps where partial events were dropped."
+        },
+        "at": {
+          "type": "string",
+          "description": "RFC 3339 UTC."
+        },
+        "event": {
+          "description": "A `relay_chat::Event`."
+        }
+      },
+      "required": [
+        "seq",
+        "at",
+        "event"
+      ]
+    },
+    "ChatSessionIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session"
+      ]
+    },
+    "ChatTallyOut": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "$ref": "#/$defs/ChatView"
+        },
+        "tally": {
+          "description": "A `relay_chat::Tally`: its time by what held it, tokens, calls and the last turn's helpers."
+        },
+        "tmp_bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "description": "Bytes in the chat's temporary folder, in every chat's together, and what one chat may\nkeep: measured at most half a minute ago.",
+          "default": 0
+        },
+        "tmp_all_bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "default": 0
+        },
+        "tmp_limit_bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "default": 0
+        }
+      },
+      "required": [
+        "chat",
+        "tally"
+      ]
+    },
+    "ChatWriteIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "about": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChatAbout"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the words are about, when they were not written in the chat's own field."
+        },
+        "pictures": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Pictures sent with the words: up to 8 files of this PC (PNG, JPEG, GIF or WebP, 20 MiB\neach). Each is copied into the chat's own folder, and the agent is told to look at them.\nWith a picture, `text` may be empty."
+        }
+      },
+      "required": [
+        "session",
+        "text"
+      ]
+    },
+    "ChatAbout": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string",
+          "description": "A few words the chat shows over the message, for the person: `Shapes · Start`.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "told": {
+          "type": "string",
+          "description": "What the agent is told with the words, which the chat does not show: what was picked,\nby the ids its tools take.",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": [
+        "label",
+        "told"
+      ],
+      "description": "What a message is about, when it is written somewhere other than the chat's own field: a\nlayer picked on a design."
+    },
+    "ChatWriteOut": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "$ref": "#/$defs/ChatView"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64",
+          "description": "The number of the `user` event these words became."
+        }
+      },
+      "required": [
+        "chat",
+        "seq"
+      ]
+    },
+    "ChatStopOut": {
+      "type": "object",
+      "properties": {
+        "stopped": {
+          "type": "boolean",
+          "description": "A turn was under way and was told to stop; its `done` event says when it has."
+        }
+      },
+      "required": [
+        "stopped"
+      ]
+    },
+    "ChatRenameIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string",
+          "description": "The chat's name from now on: one line.",
+          "minLength": 1,
+          "maxLength": 120
+        }
+      },
+      "required": [
+        "session",
+        "title"
+      ]
+    },
+    "ChatRenameOut": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "$ref": "#/$defs/ChatView"
+        }
+      },
+      "required": [
+        "chat"
+      ]
+    },
+    "ChatModelIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Claude Code's name for the model (`opus`, or a full id); none is the person's own default."
+        },
+        "effort": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "`low` to `max`; none is the person's own default."
+        }
+      },
+      "required": [
+        "session"
+      ]
+    },
+    "ChatModelOut": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "$ref": "#/$defs/ChatView"
+        },
+        "after_turn": {
+          "type": "boolean",
+          "description": "A turn was under way: it ends on the model it began with, and the next message runs on\nthis one."
+        }
+      },
+      "required": [
+        "chat",
+        "after_turn"
+      ]
+    },
+    "ChatAnswerIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "ask": {
+          "type": "string",
+          "description": "The `ask` event's `id`. Only an ask whose `source` is `agent`: a `guardrail` one is\nanswered with `guardrail.confirm` or `guardrail.reject`."
+        },
+        "allow": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "With a no: what the agent is told, so it can do something else."
+        }
+      },
+      "required": [
+        "session",
+        "ask",
+        "allow"
+      ]
+    },
+    "ChatPlanIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChatPlanStep"
+          },
+          "description": "The whole plan, in order: it takes the place of the one before. At most 60 steps."
+        }
+      },
+      "required": [
+        "steps"
+      ]
+    },
+    "ChatPlanStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "What the step does, in a line."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The files it touches, from the folder's root. Others keep off them until it is done."
+        },
+        "state": {
+          "$ref": "#/$defs/StepState",
+          "description": "`todo` when left out.",
+          "default": "todo"
+        },
+        "chat": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The chat that does this step, once `chat.split` gave it one: Relay's to write, and the\nstep's state with it."
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "description": "One step of a chat's plan."
+    },
+    "StepState": {
+      "type": "string",
+      "enum": [
+        "todo",
+        "doing",
+        "done"
+      ],
+      "description": "How far a step of a plan is."
+    },
+    "ChatPlanOut": {
+      "type": "object",
+      "properties": {
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChatPlanStep"
+          }
+        },
+        "held": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChatPlanHeld"
+          },
+          "description": "Files of this plan that someone working in the project already holds. Empty is the\nquiet, expected case; otherwise settle it with them before touching those files."
+        }
+      },
+      "required": [
+        "steps",
+        "held"
+      ]
+    },
+    "ChatPlanHeld": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "by": {
+          "type": "string",
+          "description": "The session whose plan or claim already names it."
+        }
+      },
+      "required": [
+        "file",
+        "by"
+      ]
+    },
+    "ChatSplitIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "parts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChatSplitPart"
+          },
+          "description": "Two to eight, each after the ones it needs."
+        }
+      },
+      "required": [
+        "parts"
+      ]
+    },
+    "ChatSplitPart": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "What the part does, in a line: its chat's name."
+        },
+        "brief": {
+          "type": "string",
+          "description": "What its chat has to know, which has not read this one: the goal, what is decided, how to\ncheck it."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Every file or folder it changes, from the folder's root, new ones too."
+        },
+        "after": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "description": "The parts it starts after, from 1: its checkout begins with their work."
+        }
+      },
+      "required": [
+        "text",
+        "brief",
+        "files"
+      ],
+      "description": "One part of a job split over chats."
+    },
+    "ChatSplitOut": {
+      "type": "object",
+      "properties": {
+        "ask_id": {
+          "type": "integer",
+          "format": "int64",
+          "description": "The question the person answers before any chat starts."
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What to look at before the chats start: files of the parts that someone else holds, and\nthose that are not there, so new or a slip."
+        },
+        "next": {
+          "type": "string",
+          "description": "What happens next."
+        }
+      },
+      "required": [
+        "ask_id",
+        "notes",
+        "next"
+      ]
+    },
+    "ChatPlanGetOut": {
+      "type": "object",
+      "properties": {
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChatPlanStep"
+          }
+        },
+        "updated_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "When it was last written; none when the chat never wrote one."
+        }
+      },
+      "required": [
+        "steps"
+      ]
+    },
+    "ChatShowIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A file of the chat's folder to open, from the folder's root."
+        },
+        "change": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A file of the chat's folder whose changes to open, from the folder's root."
+        },
+        "design_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "A design of the chat's project to open."
+        },
+        "layer": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "With `design_id`: the layer to go to, an artboard or anything in one.",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      }
+    },
+    "ChatShowOut": {
+      "type": "object",
+      "properties": {
+        "what": {
+          "type": "string",
+          "description": "What was sent to the window: `file`, `change` or `design`."
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The file, from the folder's root, for `file` and `change`."
+        },
+        "design_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "layer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "shown": {
+          "type": "string",
+          "description": "Where the person sees it, in words: Relay cannot see their screen."
+        }
+      },
+      "required": [
+        "what",
+        "shown"
+      ]
+    },
+    "RuleListIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "Only the rules a chat in this project is told: those of every project and its own."
+        }
+      }
+    },
+    "RuleListOut": {
+      "type": "object",
+      "properties": {
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Rule"
+          }
+        }
+      },
+      "required": [
+        "rules"
+      ]
+    },
+    "Rule": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "name": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "project_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "The one project it is for; none is every project."
+        },
+        "on": {
+          "type": "boolean"
+        },
+        "updated_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "text",
+        "on",
+        "updated_at"
+      ]
+    },
+    "RuleSetIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "The rule to change; without it a rule is made, which needs `name` and `text`."
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "At most 80 characters."
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "At most 4,000 characters."
+        },
+        "project_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "The one project it is for; `null` is every project.",
+          "default": null
+        },
+        "on": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    },
+    "RuleIdIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id"
       ]
     },
     "ArbiterSummary": {
@@ -27238,6 +32347,175 @@
         }
       }
     },
+    "GymSyncIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "device": {
+          "type": "string",
+          "description": "The device's name, recorded with the time it last synced."
+        },
+        "replace": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Erase this copy of Avex's store and take the device's (a copy is kept first): only on the\nowner's explicit choice (apps/avex/docs/RS_SYNC.md, \"First sync\")."
+        },
+        "since": {
+          "type": "integer",
+          "format": "int64",
+          "description": "The cursor this copy returned last time; 0 the first time."
+        },
+        "generation": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The generation this copy returned last time; absent the first time. When this copy is no\nlonger that one, the sync is refused with `gym.sync_stale`, and the device takes this copy\nwhole (`since: 0`, no generation, no changes)."
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GymChange"
+          },
+          "description": "The device's rows changed since its last sync, and its tombstones."
+        },
+        "limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "At most this many changes in the answer (1 or more). When more are left, the answer says\n`more: true` and its `cursor` is where this page ended: ask again from there, and apply\nthe pages together once `more` is false. Absent, the whole answer at once. A probe\n(`since: 0`, no generation, no changes, `limit: 1`) is answered with `holds` too."
+        }
+      },
+      "required": [
+        "device",
+        "since",
+        "changes"
+      ]
+    },
+    "GymChange": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "type": "string"
+        },
+        "uid": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "deleted": {
+          "type": "boolean",
+          "default": false
+        },
+        "row": {
+          "type": "object",
+          "additionalProperties": true,
+          "default": {}
+        }
+      },
+      "required": [
+        "table",
+        "uid",
+        "updated_at"
+      ],
+      "description": "One row's change. `row` holds the table's columns under their SQL names, references to other\nrows as uids; empty for a tombstone. `settings` rows travel as `table: \"settings\"`, the key as\n`uid` and `row: {\"value\": …}`."
+    },
+    "GymSyncOut": {
+      "type": "object",
+      "properties": {
+        "cursor": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Store it and send it back as `since` next time."
+        },
+        "generation": {
+          "type": "string",
+          "description": "Store it and send it back as `generation`: it changes when this store is erased, replaced\nor imported into, and a device holding an old one must take the store whole."
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GymChange"
+          },
+          "description": "This store's changes the device has not seen."
+        },
+        "replaced": {
+          "type": "boolean",
+          "description": "This store was replaced by the device's."
+        },
+        "applied": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "description": "The device's changes taken, and those older than what is here or not placeable."
+        },
+        "skipped": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "more": {
+          "type": "boolean",
+          "description": "Only when the device asked with a `limit`: `changes` is one page and more are left. Ask\nagain with `since` set to `cursor` (and the same generation), and apply the pages together\nonce this is false. Left out when false."
+        },
+        "holds": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GymHolds"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Only in the answer to a probe (`since: 0`, no generation, no changes, `limit: 1`, no\nreplace): what this store holds. Left out otherwise."
+        }
+      },
+      "required": [
+        "cursor",
+        "generation",
+        "changes",
+        "replaced",
+        "applied",
+        "skipped"
+      ]
+    },
+    "GymHolds": {
+      "type": "object",
+      "properties": {
+        "sessions": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Live workouts, open or finished."
+        },
+        "cardio": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Live cardio sessions."
+        },
+        "last_at": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "The latest workout start or cardio date (ms), `None` when it holds neither."
+        }
+      },
+      "required": [
+        "sessions",
+        "cardio"
+      ],
+      "description": "What a store holds, for the first sync's question (RS_SYNC.md, \"First sync\")."
+    },
     "DesignListIn": {
       "type": "object",
       "additionalProperties": false,
@@ -27391,6 +32669,13 @@
           "format": "int64",
           "description": "Only what changed after this rev (0 to the design's rev): `nodes` are those added,\nchanged or moved since, in this answer's usual order, each with its place in `indexes`,\nand `removed` the ids gone since. It reaches back 1000 revs (older is\ndesign.since_too_old: read it whole). With `page` or `nodes`, what changed in what they\nname, a changed node with what is inside it (unless it is the page or a node named), and\nin `left` what changed outside them.",
           "minimum": 0
+        },
+        "parts": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Also the parts the design keeps (design.draw), in `parts`."
         }
       },
       "required": [
@@ -27463,6 +32748,13 @@
             "$ref": "#/$defs/DesignPictureCredit"
           },
           "description": "Where each picture came from, by `src`, for those stored with a credit\n(design.picture.add): at most 128 of them."
+        },
+        "parts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "With `parts`: the parts the design keeps, each name with the `<part>` that named it."
         }
       },
       "required": [
@@ -28110,7 +33402,12 @@
                 "user-plus",
                 "sparkles",
                 "timer",
-                "history"
+                "history",
+                "panel-left",
+                "columns",
+                "note",
+                "puzzle",
+                "pen-tool"
               ]
             },
             {
@@ -28438,6 +33735,17 @@
             "null"
           ],
           "description": "Set on a chart's parts, which are edited through the chart."
+        },
+        "model": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DesignModel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A 3D object this frame shows behind what it holds, turned by the person or seen flat."
         },
         "motion": {
           "anyOf": [
@@ -29359,6 +34667,294 @@
       ],
       "description": "One series of a chart: a value per label."
     },
+    "DesignModel": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "parts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DesignSolid"
+          },
+          "maxItems": 500
+        },
+        "src": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A `.glb` or `.stl` file `design.asset.add` stored, shown with the parts."
+        },
+        "view": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DesignModelView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "turn": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "Degrees the 3D view is turned round it (default 30; 0 is its front) and looks down on it\n(default 20)."
+        },
+        "tilt": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "clip": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Which of the file's movements it is seen in until the person plays another: one of the\n`clips` design.asset.add told. Still, it is that one's beginning; left out, it stands."
+        }
+      },
+      "description": "A 3D object a frame shows: `{\"parts\": [{\"shape\": \"box\", \"size\": [40, 4, 40]}]}`."
+    },
+    "DesignSolid": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "shape": {
+          "$ref": "#/$defs/DesignSolidShape"
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What an edit and the person's pick name it by."
+        },
+        "size": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Width, height and depth of a box, cylinder, cone, sphere or ring."
+        },
+        "at": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Where the middle of its underside stands (default 0, 0, 0)."
+        },
+        "turn": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Degrees about x, then y, then z, round its own middle (a group's: round its 0, 0, 0)."
+        },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Default: its group's, else a light grey."
+        },
+        "round": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "A box's or cylinder's rounded edges: their radius."
+        },
+        "top": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "How wide a cylinder's top is, as a share of its foot (default 1)."
+        },
+        "tube": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "A pipe's thickness, across."
+        },
+        "depth": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "An extrude's thickness."
+        },
+        "points": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "description": "A lathe's `[radius, y]`, an extrude's `[x, y]` or a pipe's `[x, y, z]`.",
+          "minItems": 2,
+          "maxItems": 512
+        },
+        "smooth": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Its points joined by a curve."
+        },
+        "mirror": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DesignSolidMirror"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Drawn again across an axis: a chair's four legs are one with `xz`."
+        },
+        "around": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 2,
+          "description": "Drawn this many times round the upright axis, 2 to 64.",
+          "maximum": 64
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DesignSolid"
+          },
+          "description": "What a group holds."
+        }
+      },
+      "required": [
+        "shape"
+      ],
+      "description": "One solid of a model: `{\"shape\": \"box\", \"id\": \"seat\", \"size\": [40, 4, 40], \"at\": [0, 45, 0], \"color\": \"#8B5A2B\"}`."
+    },
+    "DesignSolidShape": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "box",
+            "cone",
+            "sphere"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "cylinder",
+          "description": "A round column; `top` narrows it."
+        },
+        {
+          "type": "string",
+          "const": "ring",
+          "description": "A ring lying flat, as thick as it is high."
+        },
+        {
+          "type": "string",
+          "const": "lathe",
+          "description": "`points` (radius and height pairs) turned round the upright axis: a vase, a lamp, a cup."
+        },
+        {
+          "type": "string",
+          "const": "extrude",
+          "description": "`points` (x and y pairs, seen from the front) cut out of a sheet `depth` thick."
+        },
+        {
+          "type": "string",
+          "const": "pipe",
+          "description": "A round bar, `tube` thick, along `points` (x, y, z)."
+        },
+        {
+          "type": "string",
+          "const": "group",
+          "description": "`parts` moved, turned and repeated as one."
+        }
+      ],
+      "description": "What a part is."
+    },
+    "DesignSolidMirror": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "x",
+          "description": "Left and right."
+        },
+        {
+          "type": "string",
+          "const": "z",
+          "description": "Front and back."
+        },
+        {
+          "type": "string",
+          "const": "xz",
+          "description": "All four corners."
+        }
+      ],
+      "description": "The axes a part is repeated across."
+    },
+    "DesignModelView": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "front",
+            "side",
+            "top"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "3d",
+          "description": "In depth, from `turn` and `tilt`."
+        },
+        {
+          "type": "string",
+          "const": "2d",
+          "description": "Flat: front, side and top together, each with its sizes."
+        }
+      ],
+      "description": "How a model is first shown."
+    },
     "DesignMotion": {
       "type": "object",
       "additionalProperties": false,
@@ -30251,6 +35847,7 @@
                   "overrides",
                   "chart",
                   "generated",
+                  "model",
                   "motion",
                   "timeline",
                   "width",
@@ -31076,6 +36673,283 @@
         "message"
       ]
     },
+    "DesignDrawIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "design_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "The design to draw on. Left out, a new design is made, named by `title`."
+        },
+        "project_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "The project a new design is made in. An agent may leave it out: its own project."
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A new design's name."
+        },
+        "page": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The page what is outermost goes on: its id, or its name when no other page has that name.\nDefault: the design's first page."
+        },
+        "markup": {
+          "type": "string",
+          "description": "Nested tags, one per node: `<col id=login w=390 h=844 fill=#fff gap=16 pad=\"72 24\">` holding\n`<text size=30 weight=700>Welcome back</text>`. The tag is the kind (frame, also row and\ncol for a frame laid out; group, rect, ellipse, line, text, sticky, path, image, polygon,\nicon, page), an attribute a field, and what a tag holds is inside it. A tag with an `id`\nthe design has changes that node; `<del id>`, `<move id into>`, `<copy id as>`,\n`<color name=#hex>` and `<style name …>` are the other edits. What is drawn more than\nonce is named once, `<part name=nav-row icon=file label=\"\">` holding one node that says\n`{icon}` and `{label}` where they go, and placed with `<nav-row icon=home label=Home/>`;\nthe design keeps its parts for later calls.\n`<model id=stool w=400 h=400>` is a 3D object the person turns: solids with their sizes,\n`<cylinder id=seat size=\"36 4 36\" at=\"0 45 0\" color=#8B5A2B/>`, or a stored .glb's `src`.",
+          "minLength": 1,
+          "maxLength": 524288
+        },
+        "base_rev": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "Refuse (`design.stale`) when a node the markup changes was changed after this rev."
+        }
+      },
+      "required": [
+        "markup"
+      ]
+    },
+    "DesignDrawOut": {
+      "type": "object",
+      "properties": {
+        "design_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "rev": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "prev_rev": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The outermost tags' nodes, in the order written."
+        },
+        "added": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Nodes added, and nodes changed."
+        },
+        "changed": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "audit_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The parts this markup named, which the design now keeps."
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What was put right or left out on the way, each with its line."
+        }
+      },
+      "required": [
+        "design_id",
+        "rev",
+        "prev_rev",
+        "ids",
+        "added",
+        "changed"
+      ]
+    },
+    "DesignReadIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "design_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "page": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Only this page and what is on it: its id, or its name when no other page has that name."
+        },
+        "nodes": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Only these nodes (1 to 500 ids) and what is inside them.",
+          "minItems": 1,
+          "maxItems": 500
+        }
+      },
+      "required": [
+        "design_id"
+      ]
+    },
+    "DesignReadOut": {
+      "type": "object",
+      "properties": {
+        "design_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "title": {
+          "type": "string"
+        },
+        "rev": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "markup": {
+          "type": "string",
+          "description": "The nodes as the markup `design.draw` takes, every tag with its id."
+        },
+        "colors": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "styles": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/DesignStyle"
+          }
+        },
+        "parts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The parts the design keeps, each as the `<part>` that named it. Left out when only\nsome nodes were asked for."
+        }
+      },
+      "required": [
+        "design_id",
+        "title",
+        "rev",
+        "markup"
+      ]
+    },
+    "DesignThumbIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "design_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "node": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The layer to picture. Default: the design's first artboard, or its first page when it has\nnone."
+        },
+        "w": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 16,
+          "description": "The box it is shown in, in px of the screen, 16 to 2048 each way.",
+          "maximum": 2048
+        },
+        "h": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 16,
+          "maximum": 2048
+        }
+      },
+      "required": [
+        "design_id",
+        "w",
+        "h"
+      ]
+    },
+    "DesignThumbOut": {
+      "type": "object",
+      "properties": {
+        "rev": {
+          "type": "integer",
+          "format": "int64",
+          "description": "The rev it shows."
+        },
+        "png": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DesignRenderPng"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The PNG on this machine; none when nothing in it is visible."
+        }
+      },
+      "required": [
+        "rev"
+      ]
+    },
+    "DesignRenderPng": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "The PNG on this machine. The newest 32 renders are kept, none older than an hour once a\nnewer one is written."
+        },
+        "w": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "h": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "path",
+        "w",
+        "h"
+      ]
+    },
     "DesignFindIn": {
       "type": "object",
       "additionalProperties": false,
@@ -31426,7 +37300,7 @@
             "string",
             "null"
           ],
-          "description": "An absolute path to a PNG, JPEG, GIF, WebP or SVG file on this machine, at most 20 MiB,\ncopied in."
+          "description": "An absolute path to a PNG, JPEG, GIF, WebP or SVG picture, or a .glb or .stl 3D file, on\nthis machine, at most 20 MiB, copied in."
         },
         "bytes_b64": {
           "type": [
@@ -31445,7 +37319,7 @@
       "properties": {
         "src": {
           "type": "string",
-          "description": "What an image node's `src` names."
+          "description": "What an image node's `src`, or a frame's `model.src` for a 3D file, names."
         },
         "path": {
           "type": "string",
@@ -31455,12 +37329,23 @@
           "type": "integer",
           "format": "uint32",
           "minimum": 0,
-          "description": "Its natural size in px: an SVG's width and height, the missing one taken from its\nviewBox's aspect, else the viewBox's size, else 300 by 150."
+          "description": "Its natural size in px: an SVG's width and height, the missing one taken from its\nviewBox's aspect, else the viewBox's size, else 300 by 150. A 3D file's is the frame to\nshow it in."
         },
         "h": {
           "type": "integer",
           "format": "uint32",
           "minimum": 0
+        },
+        "model": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DesignStoredModel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What a 3D file holds."
         }
       },
       "required": [
@@ -31468,6 +37353,61 @@
         "path",
         "w",
         "h"
+      ]
+    },
+    "DesignStoredModel": {
+      "type": "object",
+      "properties": {
+        "triangles": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "size": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Width, height and depth in the file's own units."
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Its meshes' names, the first 40."
+        },
+        "clips": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DesignStoredClip"
+          },
+          "description": "The movements it has, which the person plays: a walk, a lid that opens."
+        }
+      },
+      "required": [
+        "triangles",
+        "size",
+        "parts"
+      ]
+    },
+    "DesignStoredClip": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "seconds": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "name",
+        "seconds"
       ]
     },
     "DesignAssetGetIn": {
@@ -31480,7 +37420,7 @@
         },
         "src": {
           "type": "string",
-          "description": "An image node's `src`, as `design.asset.add` gave it."
+          "description": "An image node's or a model's `src`, as `design.asset.add` gave it."
         },
         "offset": {
           "type": [
@@ -31502,7 +37442,7 @@
       "properties": {
         "media_type": {
           "type": "string",
-          "description": "`image/png`, `image/jpeg`, `image/gif`, `image/webp` or `image/svg+xml`, from its name."
+          "description": "`image/png`, `image/jpeg`, `image/gif`, `image/webp`, `image/svg+xml`, `model/gltf-binary`\nor `model/stl`, from its name."
         },
         "size": {
           "type": "integer",
@@ -31782,30 +37722,6 @@
       "required": [
         "x",
         "y",
-        "w",
-        "h"
-      ]
-    },
-    "DesignRenderPng": {
-      "type": "object",
-      "properties": {
-        "path": {
-          "type": "string",
-          "description": "The PNG on this machine. The newest 32 renders are kept, none older than an hour once a\nnewer one is written."
-        },
-        "w": {
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
-        },
-        "h": {
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
-        }
-      },
-      "required": [
-        "path",
         "w",
         "h"
       ]
@@ -36409,7 +42325,7 @@
         "rules": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/Rule"
+            "$ref": "#/$defs/Rule2"
           },
           "description": "What wakes it in the data."
         },
@@ -36581,7 +42497,7 @@
       ],
       "description": "How often a schedule comes round."
     },
-    "Rule": {
+    "Rule2": {
       "oneOf": [
         {
           "type": "object",
@@ -36789,7 +42705,7 @@
         "rules": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/Rule"
+            "$ref": "#/$defs/Rule2"
           },
           "description": "What wakes it in the data."
         },
@@ -39116,6 +45032,384 @@
       },
       "required": [
         "url"
+      ]
+    },
+    "PhoneAppLatest": {
+      "type": "object",
+      "properties": {
+        "build": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "The build: the commit count the APK was built at (Gradle's `versionCode`)."
+        },
+        "version": {
+          "type": "string",
+          "description": "What the build is called (`0.312`)."
+        },
+        "size": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "description": "The APK's length in bytes."
+        },
+        "sha256": {
+          "type": "string",
+          "description": "Its SHA-256, lowercase hex: the phone checks the download against it."
+        },
+        "made_at": {
+          "type": "integer",
+          "format": "int64",
+          "description": "When it was published, ms since the epoch."
+        }
+      },
+      "required": [
+        "build",
+        "version",
+        "size",
+        "sha256",
+        "made_at"
+      ]
+    },
+    "PhoneAppApkIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "offset": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "Where this piece starts, in bytes (default 0)."
+        },
+        "len": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "At most this many bytes (default and most 3 MiB)."
+        },
+        "sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The `sha256` of the build being downloaded (`phone.app.latest`'s): a newer one published\nsince is refused (`phone.app_changed`) rather than read into the middle of the older."
+        }
+      }
+    },
+    "PhoneAppApkOut": {
+      "type": "object",
+      "properties": {
+        "size": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "description": "The whole APK's length in bytes."
+        },
+        "bytes_b64": {
+          "type": "string",
+          "description": "This piece, base64."
+        },
+        "eof": {
+          "type": "boolean",
+          "description": "This piece ends the file."
+        }
+      },
+      "required": [
+        "size",
+        "bytes_b64",
+        "eof"
+      ]
+    },
+    "PastSearchIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "What to find, in words: the fault, the feature, a file, an error's text."
+        },
+        "project_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "Only this project's. An agent is always given its own project's."
+        },
+        "limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "At most this many, best first: 5 when left out, at most 20."
+        }
+      },
+      "required": [
+        "query"
+      ]
+    },
+    "PastSearchOut": {
+      "type": "object",
+      "properties": {
+        "answers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PastAnswer"
+          },
+          "description": "What the person chose, liked or turned down before that bears on it."
+        },
+        "hits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PastHit"
+          }
+        },
+        "kept": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Turns there were to search."
+        }
+      },
+      "required": [
+        "answers",
+        "hits",
+        "kept"
+      ]
+    },
+    "PastAnswer": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "at": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string",
+          "description": "The session that asked."
+        },
+        "asked": {
+          "type": "string",
+          "description": "What the person was asked, or what they were shown."
+        },
+        "said": {
+          "type": "string",
+          "description": "What they chose or said, and what they passed over."
+        }
+      },
+      "required": [
+        "id",
+        "project_id",
+        "at",
+        "session",
+        "asked",
+        "said"
+      ]
+    },
+    "PastHit": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64",
+          "description": "What `past.get` takes."
+        },
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "at": {
+          "type": "string",
+          "description": "When the turn ended."
+        },
+        "session": {
+          "type": "string",
+          "description": "The chat, by its session's name and by its title; it may be closed since."
+        },
+        "title": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "asked": {
+          "type": "string",
+          "description": "The start of what it was asked."
+        },
+        "said": {
+          "type": "string",
+          "description": "What the agent reported, around the words found."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Files it changed, from the folder's root."
+        },
+        "commits": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Its commits, each `sha subject`."
+        }
+      },
+      "required": [
+        "id",
+        "project_id",
+        "at",
+        "session",
+        "title",
+        "branch",
+        "asked",
+        "said",
+        "files",
+        "commits"
+      ]
+    },
+    "PastGetIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "PastTurn": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "at": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "asked": {
+          "type": "string"
+        },
+        "said": {
+          "type": "string",
+          "description": "The agent's report as the turn ended."
+        },
+        "along": {
+          "type": "string",
+          "description": "What it said while it worked."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "commits": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "failed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Calls that failed, each with the line that says why."
+        },
+        "ran": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Commands that worked."
+        }
+      },
+      "required": [
+        "id",
+        "project_id",
+        "at",
+        "session",
+        "title",
+        "branch",
+        "asked",
+        "said",
+        "along",
+        "files",
+        "commits",
+        "failed",
+        "ran"
+      ]
+    },
+    "PastAnswersIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "project_id"
+      ]
+    },
+    "PastAnswersOut": {
+      "type": "object",
+      "properties": {
+        "answers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PastAnswer"
+          }
+        }
+      },
+      "required": [
+        "answers"
+      ]
+    },
+    "PastAnswerDropIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id"
       ]
     }
   }

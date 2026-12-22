@@ -35,8 +35,8 @@ fn create(e: &Engine) -> (i64, PathBuf) {
     (made["video"]["id"].as_i64().unwrap(), PathBuf::from(made["video"]["dir"].as_str().unwrap()))
 }
 
-fn drain(rx: &mut tokio::sync::broadcast::Receiver<Event>) -> Vec<Event> {
-    std::iter::from_fn(|| rx.try_recv().ok()).collect()
+fn drain(rx: &mut tokio::sync::broadcast::Receiver<std::sync::Arc<relay_core::engine::Sent>>) -> Vec<Event> {
+    std::iter::from_fn(|| rx.try_recv().ok()).map(|ev| Event::clone(&ev)).collect()
 }
 
 /// Undo the newest `op` as the person would, through its audit row.

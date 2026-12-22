@@ -1,0 +1,403 @@
+//! `art_spec`: what an agent reads once to write recipes. The core stays under 1,500 tokens (a
+//! test counts); deeper topics come on request.
+
+pub const CORE: &str = r#"relay-art recipes: Starlark (Python syntax, no imports/files/clock). Metres, +Z up. kit.py's API.
+
+a = Asset("SM_Name")                     # one mesh in the game; name starts SM_
+a.box(size, at=(0,0,0), mat="BlackSteel", bev=.0015, seg=2, rot=(0,0,0), grain="x")
+a.span(corner_a, corner_b, mat, bev=.0015)          # a box between two corners
+a.sheet(outer, holes, t, mat, at, rot, bev=.0015, seg=2)  # 2D outline (+holes) in XY, t thick up from z=0
+a.lathe(prof, mat, at, rot, seg=40, rim=(), uv="box"|"wrap", inside=False)  # (r, z) points turned round Z
+a.tube(pts, r, mat, seg=12, bend=0, at, rot, cap=True, closed=False)  # bar through 3D points; r a number or lambda t: ...
+a.loft(loops, mat, cap=(True, True), wear=(), at, rot, m=xf(...))     # skin between equal-length 3D loops
+a.bolt(at, rot=(0,0,0), r=.004, mat="Steel")
+a.hull(size, at, rot)                     # a collision box, for done("boxes")
+a.done(collide="hull"|"boxes"|"mesh", ao=.10, sharp=50)   # finish: normals, AO, wear/dirt/part colour, UCX_
+  # "mesh": its own shape in convex pieces, doorways open; one "hull" round a room seals it (a check says so)
+Every shape also takes uv="box", uvscale=1.0, wear_all=0.0, offset=True; rot is degrees X then Y then Z.
+Bevelled faces are painted worn (R). Dirt (G) is AO. B is a per-part random value.
+
+Helpers: rr(w, h, r, seg=8, cx=0, cy=0) rounded rect; rect(x1, y1, x2, y2); arc(cx, cy, r, a0, a1, n=8);
+flat(outline, z); xf(at, rot) with .point(p); Rng("seed").random()/uniform/gauss/randint/choice;
+math.sin cos tan atan2 sqrt hypot radians degrees floor ceil copysign pi; vec.add sub mul dot cross length norm lerp;
+put(mesh, at, yaw=0, kind="Static", rot=None, **props) places a mesh in the level.
+
+Tools (MCP and `relay-art <cmd>` are the same calls; paths are inside your worktree):
+art_build(recipe, assets?)   builds through the cache; one line per asset: ok, tris, cached, ms, failures
+art_check(path)              the same checks on a recipe or any .glb
+art_query(recipe, q)         numbers instead of pictures, q one of:
+  {"bbox": "SM_X"} {"clearance": ["SM_A", "SM_B"]} {"section": ["SM_X", z]}
+  {"ray": {"from": [x,y,z], "dir": [x,y,z]}} {"at": [x,y,z]} {"layout": true}
+art_where(recipe, point)     which recipe line made the surface nearest a point
+art_view(recipe, asset, overlay="materials"|"wear"|"dirt"|"parts"|"textured", views="sheet"|"front"|"side"|"top"|"solid", size=768)
+art_diff(a, b)               two recipe files: what changed per asset, numbers first; picture=true adds a compare sheet
+art_export(recipe, dir, assets?, engine="unreal"|"godot")  writes .glb with collision + manifest.json, all or nothing
+art_render(path, ...)        a finished picture (icon, sprite sheet, promo) with real light and glass: art_spec("render")
+
+Loop: write recipe -> art_build -> fix failures by their recipe line -> art_query for fit and contact ->
+one art_view to look -> art_export. Errors give file:line:col and the fix; unknown options are errors.
+Topics, each read before that kind of work: art_spec("textures") painted maps in the .glb with a.texture(...);
+art_spec("solids") cuts, bevels, bends, models from files, fewer triangles, broken pieces; art_spec("figures")
+characters and anything with bones; art_spec("cloth") blankets, curtains, pillows, clothes that fall into folds;
+art_spec("clips") animation, and looking at it; art_spec("render") finished pictures; art_spec("checks"), art_spec("layout"), art_spec("perf").
+"#;
+
+/// Every topic, for the tools' own texts.
+pub const TOPICS: &str = "core, solids, figures, cloth, clips, textures, render, checks, layout or perf";
+
+/// Shapes worked on after they are made.
+const SOLIDS: &str = r#"A solid is a shape to work on before it joins an asset with a.add(solid, mat). Every call gives a new solid.
+Make: solid.box(size, at, rot, bev=0, seg=2)   solid.cyl(r, h, at, rot, r2=r, seg=32)  along z, centred
+  solid.ball(r or (x, y, z), at, rot, seg=24)   solid.sheet(outer, holes, t)   solid.lathe(prof)   solid.tube(pts, r)
+  solid.loft(loops)   (these as on an Asset, without mat)   solid.mesh(points, tris)
+  solid.surface(lambda u, v: (x, y, z), nu=16, nv=16, close_u=False)   open: give it .thicken(t) before cutting
+  solid.file("art/in/rock.glb", only="Stone")   a .glb or .fbx in the worktree, or the faces of one material of it
+Work: .cut(b, ...) .join(b, ...) .keep(b, ...)   out of it, one body with it, only what both hold
+  .bevel(r, seg=2, sharp=35, within=[corner, corner])   outward edges, after any cut
+  .thicken(t)   a sheet gets thickness; a closed body gets walls t thick     .smooth(steps=1, sharp=180)
+  .fewer(tris=N) or .fewer(error=metres)     .dense(edge)   split, so that a bend or rough has points to move
+  .bend(90, axis="x", start, end)   along x, up in z     .twist(deg, axis="z")   .taper(k, axis="z")
+  .rough(amount, size, seed=1)   stone, bark, worn edges     .move(at, rot, scale)   .mirror("x")
+a.add(solid, mat, at, rot, inside="Pine")   inside: the material of the faces a cut made.
+a.ply(w, d, t, mat, bend=lambda x, y: z, k=.3)   pressed plywood with its plies at the edge.
+a.done(lods=[.5, .2])   sparser versions, written as SM_X_LOD1.glb ...
+a.done(shatter=shatter(8, seed=1, along=None, mat="Fracture"))   also broken into 8 pieces that fit together.
+```
+a = Asset("SM_Crate")
+body = solid.box((.6, .4, .3), at=(0, 0, .15)).cut(solid.box((.54, .34, .3), at=(0, 0, .19)))
+body = body.cut(solid.cyl(.05, 1, at=(0, 0, .2), rot=(0, 90, 0))).bevel(.004)
+a.add(body, "Pine", inside="PineCut")
+a.done(lods=[.5], shatter=shatter(6))
+```"#;
+
+/// Bodies on bones.
+const FIGURES: &str = r#"A Figure is a mesh on bones with its clips. It faces -Y, +Z up, its left is +X, feet on z = 0.
+f = Figure("SK_Guard")
+f.skeleton("biped"|"giant"|"quadruped", height=1.8, legs=1, arms=1, width=1, head=1, neck=1, length=1, fingers=True, tail=0)
+  legs, arms, width ... are shares of the usual. Biped bones are Unreal's: root pelvis spine_01..05 neck_01 neck_02 head
+  clavicle_l upperarm_l lowerarm_l hand_l thumb|index|middle|ring|pinky_01..03_l thigh_l calf_l foot_l ball_l, and _r.
+  Quadruped: root pelvis spine_01..03 neck_01 neck_02 head jaw scapula_l foreleg_upper_l foreleg_lower_l forefoot_l
+  foretoe_l thigh_l calf_l foot_l ball_l tail_01... (art_rig with tree=true gives every bone's place)
+f.bone(name, parent, at, rot)      any bone: doors, levers, lids, ears; the first is the root, at the origin
+f.socket("grip_r", "hand_r", at=(x, y, z) from the bone, rot)   where a game hangs things
+f.base("art/in/body.glb", drop=["Hat"], clips=True, turn=0, scale=1)   start from a .glb or .fbx instead of a skeleton
+A place is a point, a bone's name, or a bone and how far from it along the model's axes: "head+0,-0.1,0.05".
+
+A person ready made, skeleton and skin, in place of skeleton() and muscles; then dress, paint and move it:
+f.human(kind="human", height, masc=.5, muscle=.5, weight=.5, age=30, legs, arms, shoulders, hips, head, neck, hands, feet,
+  face={}, tris=24000, brows=True)     kind: human child elf dwarf goblin giant toon, each with its own usual
+  masc muscle weight 0 to 1 (0 a woman's frame, 1 a man's), age in years, legs to feet shares of the usual.
+  face: sliders -1 to 1: skull forehead brow eye_size eye_open eye_wide eye_tilt eye_deep lids nose_long nose_wide nose_bridge
+  nose_tip cheekbones cheeks mouth_wide lips mouth_out jaw_wide jaw_long chin ears ears_out ears_point
+  Materials Skin (body) Head Eye Teeth Mouth Hair; tex.body(f) paints them all, art_spec("textures").
+  cap() and egg() melt more into it (both=True, or at x = 0): horns, a tail, a hump.
+f.hair("short", long=1, thick=1, beard=0, seed=1)     crop short swept curly bob long bun ponytail mohawk bald
+f.face("smile")     ready on it, no pulls: blink smile frown jaw_open pucker brow_up brow_down squint sneer; blink_l smile_r ...
+f.twist(count=1, bend=True)     on any body with arms or legs: bones that keep them in shape, moved by the others in each clip.
+  count in every forearm, upper arm and thigh share out its roll (lowerarm_twist_01_l); bend adds one at each elbow, knee,
+  wrist, shoulder and hip (calf_half_l). 16 bones, or 22 with count=2. Say it again on a base() that came with them.
+  A garment on a knee that bends far wants more triangles there: cloth.wear("trousers", on=f, tris=26000).
+```
+p = Figure("SK_Ranger")
+p.human(masc=.2, muscle=.6, face={"nose_long": .3, "jaw_wide": -.2}, tris=16000)
+p.hair("ponytail")
+p.face("blink")
+p.twist()
+p.wear("Boot", ["foot", "ball", "calf:0.3"], out=.006)
+p.done(lods=[.4])
+p.clip("Walk", loop=True).walk(1.4)
+```
+
+Skin grown over muscles that melt together; both=True adds the mirrored one, so make the left side only:
+f.cap(a, b, r, r2=r, bone, melt=.02, mat="Skin", hollow=False, both=False)    a bar from place to place
+f.egg(at, r or (x, y, z), rot, bone, melt, mat, hollow, both)     hollow=True melts it out of the body (eyes, a mouth)
+  melt: how far round they run into each other; small for fingers (.006), large for hips (.05). A muscle moves with
+  bone=, or the bone it starts from, so give a back several. Reach past a joint a little; thin gaps between parts melt shut.
+f.grow(cell, soft=1, tris=14000)
+Weights are automatic, sum to one, four bones at most a point.
+f.add(solid, mat, at, rot, bone, both)     worn or held. at="grip_r": it rides that bone, made at the origin and set
+  there, turned as the socket is, just as a game would hang it. At a point:
+  it moves as the skin under it does (bone="body"); bone="hand_r" fixes it to one; bone="auto" takes the nearest bones
+f.wear(mat, bones, out=.008, soft=2, hide=True)     clothes cut from the body's own skin with its weights. "upperarm" is
+  both sides, "spine" the whole back, "calf:0.75" the first three quarters. For bodies of one skin, not dressed imports.
+  Quick and close as skin; for folds and looser cut, and on any body: f.add(cloth.wear("shirt", on=f), mat), art_spec("cloth")
+f.weights("art/in/body.glb")     weights copied from another body for what is added with no bone
+f.face("blink", [(place, reach, (x, y, z)), ...], both)     a face shape: skin round a place pulled along
+f.done(ao=.1, sharp=60, lods=[.4])
+```
+f = Figure("SK_Guard")
+f.skeleton("biped", height=1.8, fingers=False)
+f.socket("grip_r", "hand_r", at=(-.05, -.02, -.07), rot=(90, 0, 0))
+f.cap("pelvis", "spine_02", .13, .125, melt=.05)
+f.cap("spine_02", "spine_04", .125, .14, melt=.05)
+f.cap("spine_04", "spine_05", .14, .14, melt=.05)
+f.cap("neck_01", "head", .06, .055, melt=.04)
+f.egg("head+0,-.01,.1", (.08, .1, .12), melt=.03)
+f.cap("clavicle_l", "upperarm_l", .06, .06, both=True, melt=.05)
+f.cap("upperarm_l", "lowerarm_l", .05, .04, both=True)
+f.cap("lowerarm_l", "hand_l", .042, .03, both=True)
+f.egg("hand_l+.04,0,-.04", (.025, .045, .06), rot=(0, -45, 0), both=True)
+f.cap("thigh_l", "calf_l", .085, .055, both=True, melt=.04)
+f.cap("calf_l", "foot_l", .055, .036, both=True)
+f.cap("foot_l+0,.02,-.05", "ball_l+0,-.05,.01", .035, .028, both=True, melt=.03)
+f.grow(tris=9000)
+f.wear("Wool", ["spine_02", "spine_03", "spine_04", "spine_05", "clavicle", "upperarm"])
+f.wear("Denim", ["pelvis", "spine_01", "thigh", "calf:0.8"], out=.006)
+f.add(solid.box((.03, .006, .7), at=(0, 0, .4), bev=.002), "Steel", at="grip_r")
+f.done(lods=[.4])
+w = f.clip("Walk", loop=True)
+w.walk(1.4)
+```
+art_build checks it with its clips; art_film(rest=true) shows it standing, paint="weights" what moves with what.
+art_export writes SK_Guard.glb with bones, weights, clips and face shapes. art_convert turns an .fbx into a .glb."#;
+
+/// Moving bodies and things.
+const CLIPS: &str = r#"c = f.clip(name, seconds, fps=30, loop=False)     with no seconds it is as long as the walk or clip it starts with.
+What is done to a clip is done in the order written, each on what is there so far.
+Turns are degrees from rest about the MODEL's axes (X its left, -Y ahead, +Z up), the same for every bone and rig:
+  +X  the back leans forward; a hanging arm or leg swings BACK (thigh forward -X, knee bends calf +X, elbow -X)
+  +Y  the left arm goes down, the right arm up (arms rest at 45 degrees: 38 hangs the left one, -38 the right)
+  +Z  turns to its own left
+c.key(t, bone, rot, at, ease="smooth", add=False, both=False)     both: mirrored on the other side; at: moved, metres
+c.keys(bone, [(t, rot), (t, rot, "stop")], add, both)     c.pose(t, {bone: rot, ...}, ease, add, both)
+  ease: smooth through, stop (settles), linear, hold, in, out. add=True puts it on top of what the clip does.
+c.face("blink", [(0, 0), (.1, 1), (.2, 0)])
+c.walk(speed, cycles=1, stand, lift, bob, sway, twist, swing, lean, narrow, crouch=0, legs={foot: when}, travel=False)
+  walk or run on two or four legs at metres a second: the rest suits the body. Feet are planned first and never slide.
+  On the spot for a game that moves the body at that speed; travel=True goes over the ground.
+  turn=60: round a curve, degrees to its left in the whole clip, leaning into it; the game turns it by turn_rate too.
+  path=[(0, -2), (2, -4)]: over the ground through these points. start="Idle", stop="Idle": from and to how that clip begins (True: just standing); a start ends where the plain walk begins.
+c.turn(90, stand="Idle")   turned on the spot in steps, degrees to its left; the root turns with it
+c.reach(bone, to, pole, start, end, fade=.15, rot, chain)   a hand or foot at a place, or along [(t, place), ...]; the elbow
+  or knee points at pole. A place may be a bone, so a hand can hold a prop. Out of reach is a finding, not a stretch.
+  body=True: where the arm is too short the rest helps (leans, crouches, turns, goes on its toes), feet held, weight over them
+c.aim("head", place, start, end, most=70)     its front turned at a place
+c.plant(["foot_l"], start, end)     held where they are; c.plant() with no bones puts every standing foot down for good
+c.expect("hand_r", near="grip_r", within=.03, start, end)   what the finished clip must keep, checked with its findings;
+  or still=True, above=z, below=z. Moves nothing: a miss is an `expect` finding with how far and when
+c.use("art/in/run.fbx", clip="Run", map={theirs: ours}, feet=True)     another body's clip moved onto this one: turns by
+  bone, its way over the ground by leg length, feet put down where they stood. c.use(clip="Open"): one of its own
+c.clean(jitter=1, pops=True, feet=True, loop, drift=False, thin)   motion capture put right: leaps of a frame or two mended,
+  shaking smoothed but blows kept, the floor found, feet that stand held on it. Clean the take on its own body, or right after
+  c.use(..., feet=False). loop=(.8, 1.4): the best loop so many seconds long cut out, on the spot; drift=True: a wander taken
+  out of a clip that means to stay; thin=.001: keys left out where nothing moves by more than that. art_rig says what it did
+c.layer("Wave", ["clavicle_r"], weight=1, start=0, fade=.2, add=False)     an earlier clip on those bones and below
+c.spring("tail_01", stiff=150, damp=8, heavy=0)     it and what hangs on it follow late: tails, ears, straps
+c.loop(blend=.25)  c.speed(1.5)  c.trim(a, b)  c.reverse()  c.mirror()
+c.root_motion()   the way the pelvis goes is given to the root, for a game that moves by it.  c.in_place() takes it out.
+  turn=True on either: the way the body faces too
+```
+d = Figure("SK_Door")
+d.bone("root")
+d.bone("hinge", "root", at=(-.45, 0, 0))
+d.bone("handle", "hinge", at=(.38, 0, 1))
+d.add(solid.box((.9, .04, 2), at=(0, 0, 1), bev=.003), "Oak", bone="hinge")
+d.add(solid.box((.12, .02, .02), at=(-.05, -.05, 0)).join(solid.cyl(.012, .09, rot=(90, 0, 0))), "Brass", at="handle")
+d.done()
+o = d.clip("Open", 1.2)
+o.keys("handle", [(0, (0, 0, 0)), (.18, (0, 40, 0), "stop"), (.5, (0, 0, 0))])
+o.keys("hinge", [(.2, (0, 0, 0), "stop"), (1.2, (0, 0, 90), "stop")])
+d.clip("Close").use(clip="Open").reverse()
+
+p = Figure("SK_Pal")
+p.skeleton("biped", fingers=False)
+p.cap("pelvis", "spine_02", .13, .125); p.cap("spine_02", "spine_04", .125, .14)
+p.cap("spine_04", "spine_05", .14, .14); p.cap("neck_01", "head+0,0,.1", .06, .1)
+p.cap("upperarm_l", "lowerarm_l", .05, .04, both=True); p.cap("lowerarm_l", "hand_l", .04, .035, both=True)
+p.cap("thigh_l", "calf_l", .08, .055, both=True); p.cap("calf_l", "foot_l", .05, .035, both=True)
+p.cap("clavicle_l", "upperarm_l", .06, .055, both=True); p.cap("foot_l+0,.02,-.05", "ball_l+0,-.05,.01", .035, .028, both=True)
+v = p.clip("Wave", 1.2)
+for t in (0, 1.2): v.pose(t, {"upperarm_r": (0, -38, 0)})
+v.pose(.4, {"upperarm_r": (0, 75, 0)}); v.pose(.9, {"upperarm_r": (0, 75, 0)})
+v.keys("lowerarm_r", [(0, (0, 0, 0)), (.4, (0, 55, 0)), (.65, (0, 20, 0)), (.9, (0, 55, 0)), (1.2, (0, 0, 0))])
+w = p.clip("WalkWave", loop=True)
+w.walk(1.4, cycles=2)
+w.layer("Wave", ["clavicle_r"], start=.3)
+l = p.clip("Press", 1.2)
+l.pose(0, {"upperarm_l": (0, 38, 0)}, both=True)
+l.reach("hand_r", (-.15, -.4, 1.15), pole=(-.6, .3, .9), start=.2, end=1, fade=.3)
+l.aim("head", (-.15, -.4, 1.15), start=.2, end=1)
+l.plant(["foot_l", "foot_r"])
+```
+Loop: art_build measures every clip: feet that slide, sink or never stand, joints that jump, stretch or bend backwards,
+hands in the body, a loop that does not meet, a reach that fell short. Fix those by their time and bone. Then one
+art_film(path, figure, clip) and look: numbers do not see a stiff or odd pose. It takes frames or times, between=[a, b],
+views=["front", "side"], trails=["hand_r"], follow for clips that travel, paint="weights".
+art_rig(path, figure, clip, bones, times) says where bones are; contacts=[{"a": "hand_r", "b": "handle", "within": .02,
+"from": .4, "to": 1}] whether a hand stays on something, `did` what reaching, steps and cleaning did, in numbers. ground_speed is the speed to move the body at in the game."#;
+
+/// Pictures on a model, by code.
+const TEXTURES: &str = r##"Textures by code. No UVs to lay, no picture to draw: say what each material is.
+
+a.texture(mats, size=2048, light=False, over=[], high=[], ...)   # before .done(); f.texture(...) on a Figure
+  mats: {"Name used in mat=": material}. A material is a ready one, a tex.layer, or a list of them.
+  Every painted material becomes one, M_<Asset>, with one set of pictures. Those not named stay as they were.
+  size 256 to 4096. light=True: leaves the bevels off the mesh and bakes them (a figure: bakes the skin before
+  it was thinned). high=[solid | (solid, "Mat")]: detail baked on and not kept. cage: metres rays start out.
+  over: layers over all of it. dense={"Mat": 2}: more pixels there. uv="keep": the file's own UVs.
+  out="glb" (inside) | "png" (T_<Asset>_BC/_N/_ORM.png beside it) | "both" | "png16" (beside, normals in 16 bits)
+  | "dds" (T_<Asset>_BC.dds ... beside: BC7 and BC5 with smaller copies, which Godot loads as they are); green="unreal" (down) | "godot" (up)
+  for those beside it (a .glb is always up, engines know). lightmap=True: a second UV set. margin: pixels between pieces.
+  lods= and shatter= wear the same pictures: their files name M_<Asset> and hold no copy.
+  sets={"Head": ["Skin", "Eyes"], "Trim": {"mats": ["Trim"], "size": 512}}: those materials get pictures and a material
+  of their own, M_<Asset>_Head: a face sharper than the body, trim shared by a whole street. One more draw each.
+
+Ready: tex.like(name, color="#8a6b4f", wear=.4, dirt=.4, rough=None, scale=1, seed=1, rust=0, weave="plain")
+  steel iron brass gold copper paint(under="steel") wood leather cloth skin stone clay plastic rubber bone hair
+  weave plain|twill|denim|knit. Wear finds edges, dirt finds corners by itself. .add(layer, ...) puts coats over it.
+A human() body: f.texture(tex.body(f, skin="#c68a6b", eyes="#5d6b3f", hair="#3a2618", lips, brows, blush=.5, stubble=0,
+  freckles=0, scalp, rough=.5, seed=1, under="#6b7078", top=True) | {"Boot": tex.like("leather")}): pores, lips, cheeks, brows, knuckles, nails, eyes and
+  teeth where that body has them, more pixels on the head and eyes. It wears plain shorts and a top of colour `under`; top=False:
+  a grown one's shorts alone. Any "#hex" skin does; 2048 for a face seen close.
+Coats: tex.layer(color, rough, metal, height, mask, fill=0, glow, multiply=False)
+  color "#hex" or tex.ramp(field, [colours]); the rest numbers or fields; height is metres (grain .00003, plank gap -.002);
+  mask 0 to 1; fill=1 buries the height under it. What is not named stays as it was.
+Fields (numbers over the surface; + - * and tex.min/tex.max join them, field.invert() is 1 - field):
+  tex.noise(kind, size, stretch=1, octaves=5, seed=1, share=.5)  0 to 1, size in metres of its largest feature
+    smooth fbm ridge cells cracks spots | fibres wood (run along each part's grain) | scratches weave warp knit |
+    bricks (metres in from the joint; stretch = length, shift = row offset, -1 random) brick (a number for each)
+  tex.edge(w) worn edges  tex.cavity(w) corners  tex.ao(reach)  tex.thin(reach)
+  tex.raised(wide, by) tex.sunk(wide, by): by the height painted so far
+  tex.axis("x"|"y"|"z"|"u"|"v") metres  tex.facing((0,0,1))  tex.toward(a, b) 0 to 1  tex.ball(at, r)  tex.room(a, b)
+  tex.line(points, "off"|"side"|"along") metres from a line laid on the surface  tex.stitch(points)  tex.part()
+  tex.stamp(at, size, shape, up, ring=0): 1 inside a disc square diamond triangle hexagon star gear cross shield
+    heart arrow chevron bolt, or your own outline
+  .step(a, b) 0 at a, 1 at b (a may be larger)  .curve([(x, y), ...])  .wave(period)  .pow(n)  .invert()  .clamp(a, b)
+tex.seam(points, thread="#b39a6b", rows=[-.006, .006]): layers for a sewn seam. Points near the surface, 2 to 5 cm apart.
+tex.tile("T_Brick", material, size=1024, metres=1.0): a picture that repeats; every pattern is fitted to meet itself.
+  out="png" | "png16" | "dds".
+
+a.texture({"Blade": tex.like("steel", wear=.6), "Grip": tex.like("leather", color="#40251a").add(
+    tex.layer(color="#c8a040", metal=1, rough=.3, mask=tex.stamp((0, -.02, .1), .02, "star")))}, size=1024).done()
+
+See it: art_view(recipe, "SM_X") lit; overlay= uv (red: overlaps) checker clay maps color normal orm ao rough metal height
+edge glow. zoom=4, at=[x,y,z] to look close; a tile by its name. The build line has coverage, stretch, px_per_m, notes.
+Size: 500 to 1000 px_per_m for what is held or worn, 250 for furniture; walls and floors want a tile. Changing only
+colours repaints and bakes nothing. A pattern under two pixels cannot show: notes say which."##;
+
+/// Finished pictures: every option `render(..)` has.
+const RENDER: &str = r##"Finished pictures, path traced: icons, sprites, menu and promo art. In a recipe:
+render("Hero", of="SM_Trophy", light="studio", size=1024, floor="shadow")   # then art_render(path, name="Hero")
+or on the spot: art_render(path="art/home.star" | "x.glb" | "x.fbx", of=..., any option below).
+What a call says goes over what the recipe's render says. Same ask, same bytes; unchanged ones are not drawn again.
+
+of        "SM_X", a figure, a file, or a list of them or of {"of","at","rot","scale","clip","time","mats","seen","figure"}.
+          Left out: all that put(..) placed, or the only asset. seen=False: lights and shadows but no picture of it.
+mats      {"MatName" | "*": what}. what: "#hex", a stuff by name ("Gold", "FrostedGlass", "RedPlastic", "Walnut"), or
+          {like, color, rough, metal, coat, coat_rough, glass, ior, depth, thin, emit, power, soft, shine, alpha, wear, dirt,
+          color_map, normal_map, orm_map, emit_map, tile, uvscale}. Not said: read from the file, or guessed from the name (notes say so).
+          Glass: {"glass":1,"color":"#dff5ee","depth":.6} has that colour through .6 m of it; "thin":True is a pane with no
+          thickness. tile="T_Stone": a tex.tile of this recipe, colour, bumps and roughness, at its own size; a color, like or
+          rough said beside it keeps only the bumps under those. Floors take it too. A hollow in glass is a body inside with {"glass":1,"ior":1}. soft: metres light goes under skin, wax, jade.
+light     studio (default: dark round it, clean shines) product (white, soft) icon day sunset night soft none,
+          or {preset, power, turn}. A set stands round the camera and grows with the subject.
+lights    up to 16, watts as in Blender: {"area":at,"to":at,"size":m|[w,h],"round":False,"power":W,"color":c}
+          {"ball":at,"r":m} {"spot":at,"to":at,"angle":deg,"soft":0..1} {"sun":way to it,"angle":deg,"power":W/m2}. seen: in the picture too.
+env       a colour, "sky.hdr", {"file","turn","power"}, or {"top","horizon","ground","fall","windows":[{"way","full","end","color","power"}]}.
+          With lights or env there is no set, unless light is said too.
+camera    fitted to the subject. {turn=30, tilt=15, lens=85 mm, fill=.86, roll, fstop, focus:at} or {from:at, to:at}, or
+          {flat:True, across: metres} with no perspective. "front" "side" "back" "top" are flat. turn 0 is the front (-Y).
+size      1024 | [w, h].   sizes=[256,64]: smaller copies of the same picture.   bits=16.   out="a/b.png"
+floor     "shadow" (only what falls on it) | colour or mat (paper curving up behind) | {shadow:0..1, mat, curve, z}
+background "clear" (default, real alpha, glass too) | colour | "env"
+tone      neutral (colours as given) | agx (film) | aces | plain (Blender's Standard: strong gold and pink). exposure=stops, bloom=.3
+sheet     {"turns": 8 | [degrees], "frames": 8, "clip": "Walk", "cols", "gap"}: a grid, a row a turn, all at one scale, with a
+          .json of each frame's x, y, turn, time and the pivot. size is one cell's. Turntable: {"turns": 24}, one row with "cols": 24.
+glow      True: what gives light also alone, beside the picture, to add on top in the game.
+relief    True (green up: Godot, Unity) | "unreal": <name>.normal.png and .depth.png (white near) too, the subject's, for a 2D game's
+          lights. With sheet and sizes as well. depth_span in the answer: metres from the camera to its nearest and farthest.
+Slower and cleaner: noise=.02 (default .04), samples=1024 (256), seconds=60 (120 at most unless said). denoise=False leaves grain.
+caustics=True: light gathered by glass, slow. depth=32: surfaces a path meets. exact=True: no light shared between pixels, 1 to 3 times slower, to check against.
+
+The answer, read before looking: findings (what to change; none is good), noise, stopped_by (clean | samples | time),
+subject {covers %, box, brightness, white % burnt out, black %}. A picture that stopped by time is not the same twice.
+"##;
+
+/// Cloth that falls, and clothes.
+const CLOTH: &str = r#"cloth.* lets cloth fall and gives a solid: a.add(cloth, mat), or f.add(cloth, mat) on a Figure.
+cloth.rect(w, h, lay=None)     lay: lambda u, v: (x, y, z), where it starts; flat above what it falls on when left out
+cloth.sheet(outer, holes)      any 2D outline
+cloth.curtain(w, h, span=w/2, folds=N)   w of cloth gathered into span along x, hung from the origin down h
+cloth.pillow(w, h, fill=.8, pucker=.1)   cloth.cushion(w, d, h, r=.05, fill=1.12, pucker=.03)   pucker: seams drawn in
+cloth.wear(kind, on=f)         shirt tshirt jacket coat vest dress trousers shorts skirt. On a Figure or a solid.
+  sleeve leg neck: how far along each it goes, 0 to 1   skirt: one tube round both legs, wider by this a metre down   open: gap of an open front, m
+  ease: room round the body, m   wide long: slack round and along (1.1 = 10%)   hold: edges that stay ("neck", "waist")
+  cuts=[("hem", (0, 0, .15), (0, 0, -1)), ("neck", at, way)]   where it ends, instead of a kind; at: a point or "bone+x,y,z"
+  collar cuffs band placket=True, or how wide, m: folded over, turned back, round the waist, down the front
+  hood="up"|"down"   pockets="chest" or [chest hip back cargo]   flaps=True on them   lapels=True on an open front
+  pieces={"front": [(x, y), ..], "back", "sleeve", "hood"}   a piece's shape drawn, m, as it lies flat: up the body, down the arm
+c.buttons(n=6, r=.0075)  c.belt(w=.036, t=.0035)  c.buckle(w=.036)  c.zip(w=.006)   of a garment c, added beside it; they move and swing with it
+All take: fabric=cotton linen wool silk denim canvas leather, stiff=1 heavy=1 (times that), t (thickness),
+  on=[solids, figures] floor=0   what it falls on      at rot   where it starts; over the middle of `on` when left out
+  pin="top"|"corners"|(x, y) on the flat cloth|(x, y, z)|[several]   slack=.1   sag between pins
+  rumple=0..3 seed   laid untidily   friction   wind=(x, y, z) m/s   gravity=1   time=4   layers=False   may pass through itself
+  step   the grid, m: smaller is finer and slower      hem=.008      tris=N   thinned (garments: 14000; 0 keeps all)
+c.cord(line, r)   the cord along a line, to add beside it: pillow "seam", rect "hem" "top", garment "neck" "hem" "cuff"
+Lines of a rect: bottom right top left. UVs are the flat cloth in metres. sharp=80 in done() keeps folds smooth.
+  bed = solid.box((1.2, 2, .42), at=(0, 0, .25), bev=.05, seg=4)
+  a.add(cloth.rect(1.7, 1.5, fabric="wool", rumple=1.2, at=(0, -.25, .47), on=[bed], floor=0), "Wool")
+  a.add(cloth.rect(1.6, 1.2, fabric="canvas", pin="corners", slack=.08, at=(0, 0, 2)), "Tarp")
+  f.add(cloth.wear("trousers", on=f), "Denim"); f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")
+  s = cloth.wear("shirt", on=f, collar=True, placket=True, pockets="chest"); f.add(s, "Linen"); f.add(s.buttons(), "Horn")
+Clothes go on inside out: a later one lies on those before it. They get the body's weights; skin under them is left out
+(hide=False keeps it). Bevel what cloth lies on (2 cm for a blanket): it cannot fold round a sharp edge finer than step.
+f.add(garment or hair or strap, mat, at, bone, swing=True)   swings in every clip, on bones put in for it, and plays in any engine:
+  skirt dress coat and long hems from the hips down; cloth.rect(..., pin="top") as a cape; a solid from its bone out.
+  swing=0..2: how freely   bones=N: at most (usual 32)   Build line `swing`: bones, off_mm (skin from cloth: mean, worst), loop_mm.
+  What swings lies on what swung before it: add the inner one first (a skirt, then the coat over it).
+The build line's `cloth` says stretch %, inside_mm, crossings and settled. It falls once; other changes reuse it."#;
+
+pub fn topic(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "" | "core" => CORE,
+        "solids" | "solid" => SOLIDS,
+        "figures" | "figure" => FIGURES,
+        "clips" | "clip" => CLIPS,
+        "checks" => r#"Checks come from art.toml at the worktree root (all optional):
+[defaults]
+budget = 60000        # triangles
+max_materials = 12
+max_hull_verts = 255
+closed = false        # every edge two faces
+size_min = [0.0005, 0.0005, 0.0005]
+size_max = [50, 50, 20]
+pivot = "any"         # "base": bottom at z=0; "center": centred on the origin
+name_prefix = "SM_"
+collision = "optional"  # "required" | "none"
+texel = 1.0           # UV metres per metre
+[[class]]             # first class whose match fits the name wins; unset keys come from [defaults]
+name = "prop"
+match = ["SM_Knob", "SM_Tap*"]
+closed = true
+[room]                # for layout checks
+min = [0, 0, 0]
+max = [7, 5.3, 2.7]
+Failures: budget, materials, name, uv, texel, color, degenerate, flipped, inside_out, non_manifold, open, size, pivot, collision, hull.
+[defaults] for texture(): texels = [150, 40000]  # pixels a metre
+texture_max = 4096    # pixels a side
+texture_mb = 90       # on the graphics card, one asset
+Texture findings: uv_overlap, uv_outside, uv_stretch, unpainted, texels, texture_size, texture_memory, black, white, bake_miss."#,
+        "textures" => TEXTURES,
+        "cloth" => CLOTH,
+        "layout" => r#"put(mesh, at, yaw) lines are the level. art_query(recipe, {"layout": true}) reports things that float
+(more than 2 mm from anything and above the floor), pass through each other, or leave [room]. clearance gives
+"intersecting", "touching" (<= 0.5 mm), "near" (<= 1 cm) or "apart" with the gap in metres and the recipe lines.
+Measure before you look: a bottle on a table is touching; 2 cm above it is near and floating."#,
+        "render" => RENDER,
+        "perf" => r#"Everything is cached by content: a changed number rebuilds one part of one asset. Moving lines or adding
+comments rebuilds nothing. Big costs: AO (ao=0 to skip, or smaller ao reach), many lathe/tube segments, and
+pictures (each 768x768 sheet is about 790 tokens). Prefer art_query and the build's numbers to pictures."#,
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_core_stays_small() {
+        // About four characters a token for code-like English; 1,500 tokens is about 6,000 characters.
+        let approx_tokens = super::CORE.len() / 4;
+        assert!(approx_tokens < 1500, "the core spec is about {approx_tokens} tokens");
+        println!("art_spec core: {} characters, about {approx_tokens} tokens", super::CORE.len());
+    }
+}

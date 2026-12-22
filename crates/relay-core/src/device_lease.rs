@@ -529,6 +529,11 @@ pub fn device_command(line: &str) -> Option<DeviceCommand> {
                 index += 1;
                 while tokens.get(index).is_some_and(|t| t.starts_with('-')) { index += 1; }
                 index += 1; // the duration
+            } else if tokens.get(index + 1).is_some_and(|next| next == "turn")
+                && (token.contains("RELAY_BIN") || token.rsplit('/').next() == Some("relay"))
+            {
+                // `relay turn --memory 8 -- adb install …` runs what follows its `--`.
+                index = tokens[index..].iter().position(|t| t == "--").map_or(tokens.len(), |at| index + at + 1);
             } else if token == "cd" || token == "pushd" {
                 index = tokens.len();
             } else {
@@ -758,6 +763,8 @@ mod tests {
         assert_eq!(device("cd android && ./gradlew :app:installDebug --offline").unwrap(), (ANY_DEVICE.into(), "gradlew :app:installDebug".into()));
         assert_eq!(device("ANDROID_SERIAL=emulator-5554 ./gradlew installRelease").unwrap().0, "emulator-5554");
         assert_eq!(device("export ANDROID_SERIAL=abc; ./gradlew installDebug").unwrap().0, "abc");
+        assert_eq!(device("$RELAY_BIN turn --memory 6 --for 'the app' -- env ANDROID_SERIAL=abc ./gradlew installDebug").unwrap().0, "abc");
+        assert!(device("relay turn --memory 6 -- cargo build").is_none());
         assert!(device("adb shell am start -n com.example/.Main").is_some());
         assert!(device("adb -s X shell 'am force-stop com.example'").is_some());
         assert!(device("adb shell input tap 100 200").is_some());

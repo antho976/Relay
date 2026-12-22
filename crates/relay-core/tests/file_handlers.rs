@@ -123,6 +123,89 @@ fn a_tree_lists_an_unreadable_folder_and_a_missing_file_is_not_found() {
     assert_eq!(err(&missing).code, "file.not_found");
 }
 
+/// One level listed with every badge of the folder: a tree of open folders asks git once.
+#[test]
+fn a_tree_brings_the_whole_folders_badges_when_asked() {
+    let (e, _ws, repo) = project();
+    std::fs::create_dir_all(repo.join("a/b")).unwrap();
+    std::fs::write(repo.join("a/b/new.txt"), "new\n").unwrap();
+    std::fs::write(repo.join("README.md"), "# Relay, edited\n").unwrap();
+    let tree = ok(&e, "file.tree", json!({"project_id": 1, "depth": 1, "all_badges": true}));
+    assert_eq!(tree["badges"], json!({"README.md": "M", "a/b/new.txt": "?"}), "{tree}");
+    let plain = ok(&e, "file.tree", json!({"project_id": 1, "path": "a/b", "git_badges": false}));
+    assert!(plain.get("badges").is_none() && plain["entries"][0]["git"].is_null(), "{plain}");
+}
+
+/// `file.read` with `rev` reads the file as a commit holds it, not as it is on disk: a change's
+/// before side. A path the commit lacks, or a revision that is none, says so.
+#[test]
+fn a_file_reads_as_it_was_at_a_revision() {
+    let (e, _ws, repo) = project();
+    std::fs::write(repo.join("README.md"), "# Relay, edited\n").unwrap();
+    std::fs::write(repo.join("new.txt"), "new\n").unwrap();
+    assert_eq!(ok(&e, "file.read", json!({"project_id": 1, "path": "README.md"}))["text"], "# Relay, edited\n");
+    let before = ok(&e, "file.read", json!({"project_id": 1, "path": "README.md", "rev": "HEAD"}));
+    assert_eq!((before["text"].as_str(), before["size"].as_u64(), before["truncated"].as_bool()), (Some("# Relay\n"), Some(8), Some(false)));
+    let cut = ok(&e, "file.read", json!({"project_id": 1, "path": "README.md", "rev": "main", "max_bytes": 3}));
+    assert_eq!((cut["text"].as_str(), cut["truncated"].as_bool()), (Some("# R"), Some(true)));
+    assert_eq!(err(&call(&e, "file.read", json!({"project_id": 1, "path": "new.txt", "rev": "HEAD"}))).code, "file.not_found");
+    assert_eq!(err(&call(&e, "file.read", json!({"project_id": 1, "path": "README.md", "rev": "no-such-branch"}))).code, "file.rev");
+    // The same path rules as on disk: nothing outside the checkout.
+    assert!(call(&e, "file.read", json!({"project_id": 1, "path": "../README.md", "rev": "HEAD"})).into_result().is_err());
+}
+
+/// A big committed file read at a revision: up to file.read's ceiling it is read and cut to
+/// `max_bytes`; past it, refused on its header's size, never loaded.
+#[test]
+fn a_big_blob_at_a_revision_is_cut_or_refused_by_its_size() {
+    let (e, _ws, repo) = project();
+    // Zeros pack small, so the test stays quick whatever the sizes.
+    std::fs::write(repo.join("big.bin"), vec![0u8; 5 << 20]).unwrap();
+    std::fs::write(repo.join("huge.bin"), vec![0u8; 40 << 20]).unwrap();
+    git(&repo, &["add", "big.bin", "huge.bin"]);
+    git(&repo, &["commit", "-q", "-m", "big"]);
+    let cut = ok(&e, "file.read", json!({"project_id": 1, "path": "big.bin", "rev": "HEAD", "max_bytes": 1024}));
+    assert_eq!((cut["size"].as_u64(), cut["truncated"].as_bool()), (Some(5 << 20), Some(true)));
+    let refused = call(&e, "file.read", json!({"project_id": 1, "path": "huge.bin", "rev": "HEAD", "max_bytes": 1024}));
+    assert_eq!(err(&refused).code, "file.too_large");
+}
+
+/// A video, or a file past `SHOWN_BYTES` that is not text, comes back as its mime, size and
+/// path, with no bytes: a clip was read whole and sent as base64 to a window that cannot show
+/// it. `content` asks for the bytes all the same; a large text file and a picture are still read.
+#[test]
+fn a_video_or_a_large_binary_is_named_not_sent() {
+    let (e, _ws, repo) = project();
+    std::fs::write(repo.join("clip.MP4"), b"\0\0\0\x18ftypmp42").unwrap();
+    std::fs::write(repo.join("shot.webp"), b"RIFF\0\0\0\0WEBP").unwrap();
+    std::fs::write(repo.join("pack.bin"), vec![0u8; 9 << 20]).unwrap();
+    std::fs::write(repo.join("log.txt"), "line\n".repeat(2 << 20)).unwrap();
+    let clip = ok(&e, "file.read", json!({"project_id": 1, "path": "clip.MP4"}));
+    assert_eq!((clip["mime"].as_str(), clip["size"].as_u64()), (Some("video/mp4"), Some(12)));
+    assert!(clip["text"].is_null() && clip["bytes_b64"].is_null(), "{clip}");
+    assert_eq!(clip["path"].as_str().map(PathBuf::from), Some(repo.join("clip.MP4")));
+    let asked = ok(&e, "file.read", json!({"project_id": 1, "path": "clip.MP4", "content": true}));
+    assert!(asked["bytes_b64"].is_string() && asked["path"].is_null(), "{asked}");
+    let pack = ok(&e, "file.read", json!({"project_id": 1, "path": "pack.bin", "max_bytes": 1024}));
+    assert!(pack["bytes_b64"].is_null() && pack["path"].is_string(), "{pack}");
+    assert_eq!((pack["size"].as_u64(), pack["truncated"].as_bool()), (Some(9 << 20), Some(true)));
+    let log = ok(&e, "file.read", json!({"project_id": 1, "path": "log.txt", "max_bytes": 1024}));
+    assert_eq!((log["text"].as_str().map(str::len), log["path"].as_str()), (Some(1024), None));
+    // A 3D model is drawn from its file by the window, as a video is played from its own.
+    std::fs::write(repo.join("chair.glb"), b"glTF\x02\0\0\0").unwrap();
+    let model = ok(&e, "file.read", json!({"project_id": 1, "path": "chair.glb"}));
+    assert_eq!(model["mime"], "model/gltf-binary");
+    assert!(model["bytes_b64"].is_null() && model["path"].as_str().map(PathBuf::from) == Some(repo.join("chair.glb")), "{model}");
+    let webp = ok(&e, "file.read", json!({"project_id": 1, "path": "shot.webp"}));
+    assert_eq!(webp["mime"], "image/webp");
+    assert!(webp["bytes_b64"].is_string(), "{webp}");
+    // At a revision there is no path to give, and still no bytes of a video.
+    git(&repo, &["add", "clip.MP4"]);
+    git(&repo, &["commit", "-q", "-m", "clip"]);
+    let before = ok(&e, "file.read", json!({"project_id": 1, "path": "clip.MP4", "rev": "HEAD"}));
+    assert!(before["bytes_b64"].is_null() && before["path"].is_null() && before["size"] == 12, "{before}");
+}
+
 /// `file.write` reads the file it replaces under the store lock, so it reads only a regular file:
 /// `fs::read_to_string` on a FIFO there never returned, and every request queued behind it.
 #[test]

@@ -690,7 +690,7 @@ pub fn undo(engine: &Engine, id: Id) -> Result<ProposalView, BusError> {
 
 /// What the agent has not heard of its proposals' answers, as lines for the head of the person's
 /// next message, and the answers they tell. Empty when there is nothing new.
-pub(super) fn heard(engine: &Engine, thread: Id) -> (String, Vec<(Id, String)>) {
+pub(crate) fn heard(engine: &Engine, thread: Id) -> (String, Vec<(Id, String)>) {
     let Ok(untold) = with_db(engine, |db| db.untold(thread)) else { return (String::new(), Vec::new()) };
     let lines: Vec<String> = untold.iter().map(|(id, status, summary, outcome)| {
         let summary = cut(summary, 240);
@@ -705,7 +705,7 @@ pub(super) fn heard(engine: &Engine, thread: Id) -> (String, Vec<(Id, String)>) 
 }
 
 /// The agent was given these answers.
-pub(super) fn told(engine: &Engine, answers: &[(Id, String)]) {
+pub(crate) fn told(engine: &Engine, answers: &[(Id, String)]) {
     for (id, status) in answers {
         if let Err(e) = with_db(engine, |db| db.told(*id, status)) {
             tracing::warn!(proposal = id, "marking a proposal's answer told failed: {}", e.message);

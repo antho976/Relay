@@ -81,6 +81,18 @@ pub fn due_line(days_until: i64) -> String {
 }
 
 /// A goal's pace: what each month needs to land on the date.
+/// How often a bill repeats, from its stored frequency (`WEEKLY`, `MONTHLY`, `YEARLY`) and interval:
+/// "monthly", "every 2 weeks", "every 6 months". Empty for a frequency it does not know.
+pub fn every(frequency: &str, interval: i64) -> String {
+    let unit = match frequency {
+        "WEEKLY" => ("weekly", "weeks"),
+        "MONTHLY" => ("monthly", "months"),
+        "YEARLY" => ("yearly", "years"),
+        _ => return String::new(),
+    };
+    if interval <= 1 { unit.0.to_string() } else { format!("every {interval} {}", unit.1) }
+}
+
 pub fn goal_line(saved: i64, target: i64, months_left: Option<i64>, fmt: &MoneyFormatter) -> String {
     let left = target - saved;
     match months_left {
@@ -142,6 +154,15 @@ mod tests {
     fn plural_is_right_at_one() {
         assert_eq!(plural(1, "day"), "1 day");
         assert_eq!(plural(2, "day"), "2 days");
+    }
+
+    #[test]
+    fn every_names_how_often_a_bill_repeats() {
+        assert_eq!(every("MONTHLY", 1), "monthly");
+        assert_eq!(every("WEEKLY", 2), "every 2 weeks");
+        assert_eq!(every("MONTHLY", 6), "every 6 months");
+        assert_eq!(every("YEARLY", 1), "yearly");
+        assert_eq!(every("DAILY", 1), "");
     }
 
     #[test]

@@ -193,7 +193,7 @@ fn notes_mailbox_and_brief_are_persistent_and_scoped() {
     // to the bodies: an agent has to know a skill exists before it can decide to load it.
     let compact = brief["compact"].as_str().unwrap();
     assert!(compact.contains("Verification"), "the injected half never names the skill");
-    assert!(compact.contains(".claude/skills/verification/"), "no registered location: {compact}");
+    assert!(compact.contains(".claude/skills/") && compact.contains("(verification/)"), "no registered location: {compact}");
     assert!(compact.contains(".relay/session-skills.md"), "the bodies are still reachable");
     assert!(!compact.contains("Run the repository test suite"), "bodies stay out of the prompt (D101)");
     assert!(!compact.contains("Always run cargo fmt"), "the standing note leaked into the injected half");
@@ -225,7 +225,7 @@ fn notes_mailbox_and_brief_are_persistent_and_scoped() {
     assert!(bootstrap["comms"].as_str().unwrap().contains("{\"to\":\"*\",\"text\":\"...\"}"));
     assert!(bootstrap["discovery"].as_str().unwrap().contains("bus.ops"));
     assert!(bootstrap["discovery"].as_str().unwrap().contains("bus.schema"));
-    assert!(bootstrap["discovery"].as_str().unwrap().contains("$RELAY_BIN schema <op>"));
+    assert!(bootstrap["discovery"].as_str().unwrap().contains("relay schema <op>"));
     assert!(bootstrap["discovery"].as_str().unwrap().contains("project_id"));
     assert!(bootstrap["discovery"].as_str().unwrap().contains("omit `task` and `task_id`"));
     let can_call: Vec<&str> = bootstrap["can_call"].as_array().unwrap().iter()
@@ -339,6 +339,19 @@ fn overlap_scan_detects_shared_file_and_rust_symbol_then_acknowledges() {
         .iter()
         .any(|claim| claim == "src/lib.rs#shared"));
 
+    // Asleep, what it claimed is what it left: not a conflict for the session still working there.
+    // Its edits on disk still are.
+    let kinds = |out: &Value| out["overlaps"].as_array().unwrap().iter()
+        .filter(|overlap| overlap["sessions"].as_array().unwrap().iter().any(|name| name == f.a_name()))
+        .map(|overlap| overlap["kind"].as_str().unwrap().to_string()).collect::<std::collections::BTreeSet<_>>();
+    assert!(kinds(&ok(&f.engine, Actor::User, "overlap.scan", json!({"project_id":1}))).contains("claim"));
+    f.engine.store.with_tx(|tx| {
+        tx.execute("UPDATE sessions SET state='parked' WHERE name=?1", [f.a_name()])?;
+        Ok(())
+    }).unwrap();
+    let asleep = kinds(&ok(&f.engine, Actor::User, "overlap.scan", json!({"project_id":1})));
+    assert_eq!(asleep.iter().map(String::as_str).collect::<Vec<_>>(), ["file", "symbol"]);
+
     // Durable rows from a closed session must not keep every future scan in conflict. Older
     // stores may contain these even though current session.close deletes claims eagerly.
     f.engine.store.with_tx(|tx| {
@@ -358,6 +371,8 @@ fn overlap_scan_detects_shared_file_and_rust_symbol_then_acknowledges() {
 fn lifecycle_report_and_done_update_session_task_notifications_and_mailbox() {
     let f = Fixture::new();
     let e = &f.engine;
+    // News of a session goes to the peers at work.
+    e.store.lock().execute("UPDATE sessions SET state='running' WHERE name=?1", [f.b_name()]).unwrap();
     ok(
         e,
         Actor::agent(f.a_name()),
@@ -490,6 +505,7 @@ fn a_session_falling_idle_notifies_once_whether_or_not_it_reported_done() {
         );
     };
 
+    let mailed = || -> i64 { f.engine.store.lock().query_row("SELECT COUNT(*) FROM messages", [], |r| r.get(0)).unwrap() };
     // A: works, then simply stops. No session.done anywhere.
     report(f.a_name(), "session_start");
     report(f.a_name(), "tool_use");
@@ -505,6 +521,7 @@ fn a_session_falling_idle_notifies_once_whether_or_not_it_reported_done() {
         "idle"
     );
     assert_eq!(count("agent_done"), 1, "a bare Stop hook must notify");
+    assert_eq!(mailed(), 0, "a turn that ended is the person's news, not mail for every peer");
     let link: String = f
         .engine
         .store
@@ -529,6 +546,7 @@ fn a_session_falling_idle_notifies_once_whether_or_not_it_reported_done() {
         "session.done",
         json!({"session":f.b_name(), "summary":"Reviewed"}),
     );
+    assert_eq!(mailed(), 1, "finished work is still told to the peers");
     assert_eq!(count("agent_done"), 2);
     report(f.b_name(), "stop");
     assert_eq!(
@@ -567,6 +585,7 @@ fn lifecycle_stop_notifies_once_when_agent_omits_done() {
 #[test]
 fn repeated_reports_coalesce_unread_cards_and_do_not_replay_alerts() {
     let f = Fixture::new();
+    f.engine.store.lock().execute("UPDATE sessions SET state='running' WHERE name=?1", [f.a_name()]).unwrap();
     let mut events = f.engine.subscribe();
     for pass in 0..6 {
         ok(&f.engine, Actor::agent(f.b_name()), "session.report", json!({"session":f.b_name(),"kind":"tool_use"}));

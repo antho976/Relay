@@ -13,8 +13,12 @@ serde_json.workspace = true
 schemars.workspace = true
 jiff.workspace = true
 rusqlite = { workspace = true, optional = true }
+uuid = { workspace = true, optional = true }
 
 [features]
-default = ["store"]
+default = ["store", "avex"]
 # The SQLite copy (`gym.db`). Off for crates that only need the gym.* contract (relay-bus).
 store = ["dep:rusqlite"]
+# Avex RS's own store (`avex.db`, apps/avex/docs/RS_STORE.md): separate from `store`, which is the
+# PC's read-only `gym.db` copy relay-core enables.
+avex = ["dep:rusqlite", "dep:uuid"]

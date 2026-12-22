@@ -24,12 +24,18 @@ pub fn register(e: &mut Engine) {
             uptime_s: ctx.engine().uptime_s(),
         })
     });
-    e.register_unlocked::<Schema>(|_, p| {
-        let schema = match p.op {
-            None => relay_bus::schema::render(),
-            Some(op) => relay_bus::schema::render_op(&op).ok_or_else(|| BusError::unknown_op(&op))?,
+    // The schema cannot change within a build, so its line is written once: the whole of it was
+    // copied as a tree and then written out every time it was asked.
+    e.register_unlocked_text::<Schema>(|_, p| {
+        static WHOLE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let line = |schema| serde_json::to_string(&SchemaOut { schema }).map_err(crate::engine::internal);
+        let Some(op) = p.op else {
+            if WHOLE.get().is_none() {
+                let _ = WHOLE.set(line(relay_bus::schema::render())?);
+            }
+            return Ok(WHOLE.get().cloned().unwrap_or_default());
         };
-        Ok(SchemaOut { schema })
+        line(relay_bus::schema::render_op(&op).ok_or_else(|| BusError::unknown_op(&op))?)
     });
     e.register_unlocked::<Ops>(|ctx, p| {
         // Every row carries the all-layers verdict. Reporting only the registry layer made

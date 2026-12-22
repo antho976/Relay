@@ -15,7 +15,7 @@
 
 use super::edit::{outermost, px, unlocked};
 use super::geom::Rect;
-use super::layout::{fit_of, is_laid, natural_size, Fit, Measure, Placed};
+use super::layout::{fit_of, is_laid, natural_size, Fit, Measure, Placed, WALK};
 use super::scene::Scene;
 use super::shapes;
 use relay_bus::design::motion::{MAX_ORIGIN, MAX_TURN};
@@ -31,7 +31,7 @@ use std::borrow::Cow;
 /// (B16).
 pub fn flip(scene: &Scene, placed: &Placed, measure: &dyn Measure, ids: &[String], horizontal: bool) -> Vec<NodeOp> {
     let ids = unlocked(scene, outermost(scene, ids));
-    let drawn: Vec<Rect> = ids.iter().filter_map(|id| drawn_rect(scene, placed, id)).collect();
+    let drawn: Vec<Rect> = ids.iter().filter_map(|id| drawn_rect(scene, placed, id, 0)).collect();
     let Some(about) = Rect::bounds(drawn.iter()) else {
         return Vec::new();
     };
@@ -44,7 +44,7 @@ pub fn flip(scene: &Scene, placed: &Placed, measure: &dyn Measure, ids: &[String
             fit: parent.and_then(|p| fit_of(scene, placed, p)),
             frame: false,
         };
-        f.mirror(id, &about, parent.is_some() && !is_laid(scene, id), within);
+        f.mirror(id, &about, parent.is_some() && !is_laid(scene, id), within, 0);
     }
     f.ops
 }
@@ -52,10 +52,12 @@ pub fn flip(scene: &Scene, placed: &Placed, measure: &dyn Measure, ids: &[String
 /// Where layer `id` draws on the page: its shown box (a line's points, wherever its box is), and
 /// for a group what its layers draw, every level of it, since a group's own box is where its
 /// children's boxes are, not their drawing (a line the default 0×0 box holds).
-fn drawn_rect(scene: &Scene, placed: &Placed, id: &str) -> Option<Rect> {
+///
+/// `depth` levels in already: groups in groups are followed as deep as layout goes ([`WALK`]).
+fn drawn_rect(scene: &Scene, placed: &Placed, id: &str, depth: usize) -> Option<Rect> {
     match scene.node(id) {
-        Some(n) if n.kind == NodeKind::Group => {
-            let inside: Vec<Rect> = scene.children(id).iter().filter_map(|child| drawn_rect(scene, placed, child)).collect();
+        Some(n) if n.kind == NodeKind::Group && depth < WALK => {
+            let inside: Vec<Rect> = scene.children(id).iter().filter_map(|child| drawn_rect(scene, placed, child, depth + 1)).collect();
             Rect::bounds(inside.iter()).or_else(|| shapes::shown_rect(scene, placed, id))
         }
         _ => shapes::shown_rect(scene, placed, id),
@@ -138,8 +140,9 @@ impl Flip<'_> {
     }
 
     /// Mirror `id` about the middle of `about` (moving it when `movable`; in place when its
-    /// parent lays it out) and turn its drawing over, then what is inside it about its own box.
-    fn mirror(&mut self, id: &str, about: &Rect, movable: bool, within: Within) {
+    /// parent lays it out) and turn its drawing over, then what is inside it about its own box,
+    /// as deep as layout goes ([`WALK`]): `depth` levels in already.
+    fn mirror(&mut self, id: &str, about: &Rect, movable: bool, within: Within, depth: usize) {
         let scene = self.scene;
         let Some(n) = scene.stored(id) else {
             return;
@@ -178,14 +181,14 @@ impl Flip<'_> {
         if !set.is_empty() {
             self.ops.push(NodeOp::Update { id: id.to_string(), set });
         }
-        if n.kind.holds_children() && n.kind != NodeKind::Page {
+        if n.kind.holds_children() && n.kind != NodeKind::Page && depth < WALK {
             let origin = shown.map_or((r.x, r.y), |_| self.placed.origin(id));
             // A frame's children count from its corner (its content's, scrolled); a group's are
             // mirrored about their own bounds, which its point moves with.
             let inner = if n.kind == NodeKind::Frame { Rect::new(origin.0, origin.1, r.w, r.h) } else { r };
             let within = Within { origin, fit: fit_of(scene, self.placed, id), frame: n.kind == NodeKind::Frame };
             for child in scene.children(id) {
-                self.mirror(child, &inner, !is_laid(scene, child), within);
+                self.mirror(child, &inner, !is_laid(scene, child), within, depth + 1);
             }
         }
     }

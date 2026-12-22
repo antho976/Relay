@@ -1,7 +1,7 @@
 //! Which source `usage.get` prefers (RA-663). The test instance never reads provider state, so
 //! this drives a dev-instance engine, the path production runs, with the provider homes pointed
-//! at a temp dir. It sets them in this process's environment, which is why it is a file of its
-//! own with one test: nothing else in this binary runs while the variables change.
+//! at a temp dir. It sets them in this process's environment, so it is one of `alone.rs`:
+//! nothing else in that binary runs while the variables change.
 
 mod common;
 
@@ -12,6 +12,7 @@ use serde_json::json;
 
 #[test]
 fn usage_get_prefers_the_status_line_file_and_keeps_reports_where_there_is_none() {
+    let _env = crate::alone();
     let home = tempfile::tempdir().unwrap();
     let claude = home.path().join("claude-config");
     std::fs::create_dir_all(claude.join(".claude")).unwrap();

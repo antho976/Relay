@@ -15,3 +15,7 @@ crc32fast = "1"
 unicode-normalization = "0.1"
 # The scene's and layout's maps (TM-80: client-scene, client-layout).
 rustc-hash = "2"
+
+[dev-dependencies]
+# The diff the engine writes, to take its hunks back in a test (git_view.rs).
+similar.workspace = true

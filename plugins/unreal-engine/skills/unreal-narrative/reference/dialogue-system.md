@@ -1,9 +1,10 @@
-# Data-Driven Dialogue System (C++ sketch)
+# Dialogue system in data (C++ sketch)
 
-This is a compact, working design: conversations are `UDialogueAsset` Data Assets (nodes and choices),
-a `UDialogueSubsystem` (world subsystem) runs them, conditions and effects go through
-`UStoryStateSubsystem` (defined in `SKILL.md` §5), and UMG widgets listen to delegates. Build.cs:
-`"Core","CoreUObject","Engine","GameplayTags"`. Replace `MYGAME_API` with the module's API macro.
+A conversation is a `UDialogueAsset` (nodes and choices). A world subsystem runs it, conditions and effects go through
+`UStoryStateSubsystem` (`story-state.md`), widgets listen. Build.cs: `GameplayTags`. The C++ compiles in 5.9; it was not run.
+
+The engine has its own conversation graph, the plugin CommonConversation: still experimental in 5.9, off by default, and the engine's
+`ConversationToolset` can only read it. A Data Asset can be filled by a script. Use this one. [source]
 
 ## 1. Data
 
@@ -115,8 +116,12 @@ EDataValidationResult UDialogueAsset::IsDataValid(FDataValidationContext& Contex
 #endif
 ```
 
-Recommended authoring: one asset per conversation (`DA_Dlg_Mira_Harbor`), with node IDs like `Mira_Harbor_010` that
-match the VO file names and script line IDs. The last entry should have an empty condition as a fallback.
+One asset per conversation. Node IDs (`Mira_Harbor_010`) are the names of the voice files and of the lines in the script. The last entry has
+an empty condition as the way out.
+
+**Fill it from the script, not by hand.** Keep the lines in a CSV or JSON file in git and write the asset from it: `DataAssetToolset.Create` and
+`ObjectToolset.SetProperties` with JSON, or a small C++ import function that Python calls. By hand it is right-click > Miscellaneous > Data Asset.
+Then validate: `AssetToolset.ValidateAssets`. [source, not tried]
 
 ## 2. Runner
 
@@ -273,9 +278,10 @@ void UDialogueSubsystem::EndDialogue()
 }
 ```
 
-Design notes: dialogue is a *world* subsystem because it owns audio and timers and should reset on map change,
-while flags live in the *game instance* subsystem and survive it. Choice indices refer to the authored array
-(`View.Index`), so hidden choices don't shift the index the UI sends back.
+- A world subsystem, because it owns sound and timers and has to reset with the map. Flags live in the game instance.
+- `View.Index` is the index in the asset, so a hidden choice doesn't shift what the UI sends back.
+- The time of a line is the length of its file, **with the silence at both ends**. Cut the files, or the next line comes late and the subtitle early.
+- A sound that loops, or a MetaSound without an end, has no useful `GetDuration()`. Use plain waves for lines.
 
 ## 3. Hooking up gameplay and UI
 
@@ -286,17 +292,15 @@ while flags live in the *game instance* subsystem and survive it. Choice indices
   by tag (display name and color), set the subtitle text, and build choice buttons (disabled when
   `bAvailable` is false) that call `Choose(View.Index)`. With no choices, a "continue" input calls `Advance()`.
   Set the input mode to UI (or Game and UI) while in dialogue, and restore it in `OnEnded`.
-- **Camera and animation**: optional. Blend to a dialogue camera, or play a Level Sequence per important
-  conversation (`SKILL.md` §10). Speaker gestures can be keyed off a `Mood` tag added to the node.
+- **Camera, bodies, faces**: `unreal-cinematics`.
 - **Multiplayer**: run dialogue locally per player, and send flag changes to the server through an RPC on the
   PlayerController that validates them.
 
-## 4. Data Table variant (spreadsheet-authored)
+## 4. Lines without choices: a Data Table
 
-For writers working in a spreadsheet, keep *linear* lines in a `UDataTable` whose row name is the node ID (a row
-struct like `FBarkRow` below, with `Conversation`, `NextNode` and a `DirectionNote` for VO instead of the bark
-fields), and look rows up with `Table->FindRow<FRow>(NodeId, TEXT("Dialogue"))`. Choices don't fit a flat table
-well, so keep branching conversations in Data Assets, or put choices in a second table keyed by `FromNode`.
+The row name is the line ID. Fill it from the CSV in git with
+`unreal.DataTableFunctionLibrary.fill_data_table_from_csv_file(table, path)` or `DataTableToolset.ImportFile`, and read it with
+`Table->FindRow<FRow>(LineId, TEXT("Dialogue"))`. Choices don't fit into a flat table.
 
 ## 5. Barks
 
@@ -327,5 +331,4 @@ Selection (inside a `UBarkSubsystem : UWorldSubsystem`, with `TMap<FName, double
    (`UGameplayStatics::SpawnSoundAttached`), show a world-space or subtitle line, and record the times.
 Iterate the table with `Table->GetAllRows<FBarkRow>(TEXT("Barks"), OutRows)` once, and cache the rows by context at startup.
 
-Verify: Validate Assets passes (unique IDs, no dangling targets, a fallback entry with an empty condition),
-VO file names match node IDs, and flags set by choices survive save and load.
+Check: the assets validate, each node has a voice file with its ID, and flags set by choices survive saving and loading.

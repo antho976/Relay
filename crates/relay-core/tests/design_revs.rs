@@ -65,11 +65,11 @@ fn rev(e: &Engine, design: i64) -> i64 {
     get(e, json!({"design_id": design, "pages_only": true}))["design"]["rev"].as_i64().unwrap()
 }
 
-fn drain(rx: &mut tokio::sync::broadcast::Receiver<Event>) -> Vec<Event> {
-    std::iter::from_fn(|| rx.try_recv().ok()).collect()
+fn drain(rx: &mut tokio::sync::broadcast::Receiver<std::sync::Arc<relay_core::engine::Sent>>) -> Vec<Event> {
+    std::iter::from_fn(|| rx.try_recv().ok()).map(|ev| Event::clone(&ev)).collect()
 }
 
-fn changed_events(rx: &mut tokio::sync::broadcast::Receiver<Event>) -> Vec<Value> {
+fn changed_events(rx: &mut tokio::sync::broadcast::Receiver<std::sync::Arc<relay_core::engine::Sent>>) -> Vec<Value> {
     drain(rx).into_iter().filter(|ev| ev.ev == "design.changed").map(|ev| ev.payload).collect()
 }
 

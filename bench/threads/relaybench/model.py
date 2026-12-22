@@ -5,7 +5,7 @@ The engine starts `threads.local.server` with its arguments for model `qwen35-4b
 symlink of that name to the GGUF under test, and the server at a wrapper that execs the real
 llama-server with the engine's arguments, except:
 
-- `-np 1 -c 32768` become `-np N -c N×32768`: N slots of the product's context each;
+- `-np 1 -c C` become `-np N -c N×C`: N slots of the product's context each;
 - `--chat-template-file` is the product's (kept) for a Qwen3.5 GGUF, `--template` when given, and
   dropped (the GGUF's own template) for any other model;
 - libfaketime is taken out of llama-server's environment (it needs no date, and CUDA no preload).
@@ -291,12 +291,12 @@ def read_server_log(path):
 def rewrite_args(args, cfg):
     """The engine's llama-server arguments, with the bench's slots, context and template."""
     out, i, port = [], 0, None
-    total_ctx = str(cfg["parallel"] * cfg["slot_context"])
     while i < len(args):
         a = args[i]
         nxt = args[i + 1] if i + 1 < len(args) else None
         if a in ("-c", "--ctx-size") and nxt is not None:
-            out += [a, total_ctx]
+            # Each slot the context the engine gives its one conversation, whatever that is now.
+            out += [a, str(cfg["parallel"] * int(nxt))]
             i += 2
         elif a in ("-np", "--parallel") and nxt is not None:
             out += [a, str(cfg["parallel"])]

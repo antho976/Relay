@@ -280,6 +280,7 @@ pub fn install_git(
         .as_deref()
         .map(shell_quote_path)
         .unwrap_or_else(|| "''".to_string());
+    // The gate's answer is JSON on stdout, noise on every commit it allows; a refusal is on stderr.
     let script = format!(
         "#!/bin/sh\n\
          set -u\n\
@@ -294,9 +295,9 @@ pub fn install_git(
              exit 2\n\
            fi\n\
            payload=$(printf '{{\"session\":\"%s\",\"kind\":\"commit\"}}' \"$RELAY_SESSION\")\n\
-           exec \"$relay_bin\" --instance {} cmd guardrail.gate \"$payload\"\n\
+           exec \"$relay_bin\" --instance {} cmd guardrail.gate \"$payload\" >/dev/null\n\
          fi\n\
-         exec \"$relay_bin\" --instance {} --actor user cmd guardrail.gate {}\n",
+         exec \"$relay_bin\" --instance {} --actor user cmd guardrail.gate {} >/dev/null\n",
         shell_quote_path(relay),
         shell_quote(instance.as_str()),
         shell_quote(instance.as_str()),
@@ -329,7 +330,9 @@ pub fn install_git(
 /// check and refuses the push when it fails. A person's push (the Git panel's, from the
 /// engine, has no `RELAY_SESSION`) runs only their own hook. A `relay` older than the check
 /// (`RELAY_BIN` naming another checkout's build) lets the push through rather than fail it on
-/// an unknown subcommand.
+/// an unknown subcommand. With no pre-push of the user's, a repository that keeps files in Git
+/// LFS (`filter=lfs` in its attributes) has `git lfs pre-push` run, as LFS's own hook would: the
+/// hook path Relay sets hides that one, and a push of new LFS files is refused without it.
 fn pre_push_script(chain: Option<&Path>, instance: Instance, relay: &Path) -> String {
     let previous = chain
         .map(|dir| shell_quote_path(&dir.join("pre-push")))
@@ -344,6 +347,12 @@ fn pre_push_script(chain: Option<&Path>, instance: Instance, relay: &Path) -> St
          cat > \"$refs\"\n\
          if [ -n \"$previous\" ] && [ -x \"$previous\" ]; then\n\
            \"$previous\" \"$@\" < \"$refs\" || exit $?\n\
+         elif command -v git-lfs >/dev/null 2>&1; then\n\
+           top=$(git rev-parse --show-toplevel 2>/dev/null) || top=.\n\
+           common=$(git rev-parse --git-common-dir 2>/dev/null) || common=.git\n\
+           if grep -qs 'filter=lfs' \"$top/.gitattributes\" \"$common/info/attributes\"; then\n\
+             git lfs pre-push \"$@\" < \"$refs\" || exit $?\n\
+           fi\n\
          fi\n\
          [ -n \"${{RELAY_SESSION:-}}\" ] || exit 0\n\
          {relay} hook pre-push --help >/dev/null 2>&1 || exit 0\n\
@@ -565,8 +574,21 @@ pub fn sweep_hook_dirs(repo: &Path, live: &[String], instance: Instance) -> usiz
     removed
 }
 
+/// How long a call waits for the person's answer in a chat, in seconds: long enough for someone
+/// who is there, short enough that an agent alone at night goes on. Past it the call does not run
+/// and the agent works on; the question stays open and its answer reaches the agent by mail
+/// (a held call here, Claude's own asks in `chat`).
+pub const HOLD_WAIT_S: u32 = 120;
+
 /// Merge Relay's enforcement and lifecycle adapters into Claude's local, untracked settings.
 pub fn install_claude(worktree: &Path, instance: Instance, relay: &Path) -> Result<()> {
+    install_claude_for(worktree, instance, relay, 0)
+}
+
+/// [`install_claude`], for a launch whose hook keeps a held call waiting `hold_wait_s` for the
+/// person: Claude Code is told to leave the hook that long and a minute. A hook it kills is a
+/// call that runs unchecked, so the hook always answers first.
+pub fn install_claude_for(worktree: &Path, instance: Instance, relay: &Path, hold_wait_s: u32) -> Result<()> {
     let dir = real_dir(worktree, ".claude")?;
     let path = dir.join("settings.local.json");
     let mut root: Value = match read_regular(&path) {
@@ -599,7 +621,7 @@ pub fn install_claude(worktree: &Path, instance: Instance, relay: &Path) -> Resu
     );
     pre.push(json!({
         "matcher": CLAUDE_GATED_TOOLS,
-        "hooks": [{"type": "command", "command": command, "timeout": 30}]
+        "hooks": [{"type": "command", "command": command, "timeout": if hold_wait_s == 0 { 30 } else { hold_wait_s + 60 }}]
     }));
 
     // A tool that failed reports as one that finished (a non-zero `adb install` included, or its
@@ -849,7 +871,7 @@ pub fn api_key_helper(token: &Path) -> String {
 /// session is there) and, with the Video plugin on, the videos folder (the kit's sources and
 /// Remotion's types, D167). Only read: never written or edited, and not added as directories,
 /// which would let it work there as in its checkout.
-pub fn claude_settings(api_key_helper: Option<&str>, reads: &[&Path]) -> String {
+pub fn claude_settings(api_key_helper: Option<&str>, reads: &[&Path], dirs: &[PathBuf]) -> String {
     let mut settings = json!({"statusLine": {"type": "command", "command": claude_statusline_script(), "padding": 0}});
     // Claude's absolute-path rule: `//` then the path without its leading `/`.
     let allow: Vec<String> = reads.iter().filter(|dir| dir.is_absolute())
@@ -857,6 +879,11 @@ pub fn claude_settings(api_key_helper: Option<&str>, reads: &[&Path]) -> String 
         .collect();
     if !allow.is_empty() {
         settings["permissions"] = json!({"allow": allow});
+    }
+    // The write roots, as `--add-dir` would add them, but without a trust prompt per folder.
+    let dirs: Vec<String> = dirs.iter().filter(|dir| dir.is_absolute()).map(|dir| dir.display().to_string()).collect();
+    if !dirs.is_empty() {
+        settings["permissions"]["additionalDirectories"] = json!(dirs);
     }
     if let Some(helper) = api_key_helper {
         settings["apiKeyHelper"] = json!(helper);
@@ -867,6 +894,277 @@ pub fn claude_settings(api_key_helper: Option<&str>, reads: &[&Path]) -> String 
         });
     }
     settings.to_string()
+}
+
+/// Hosts a sandboxed command reaches without asking: where builds download what they depend on,
+/// never a host they could publish to or push to (`github.com`, `crates.io`'s API). Claude Code
+/// asks the person about any other (`SandboxNetworkAccess`, a chat's card).
+const SANDBOX_HOSTS: &[&str] = &[
+    "codeload.github.com", "*.githubusercontent.com",
+    "index.crates.io", "static.crates.io", "static.rust-lang.org",
+    "registry.npmjs.org", "registry.yarnpkg.com",
+    "pypi.org", "files.pythonhosted.org",
+    "proxy.golang.org", "sum.golang.org",
+    "repo.maven.apache.org", "repo1.maven.org", "maven.google.com", "dl.google.com",
+    "services.gradle.org", "downloads.gradle.org", "plugins.gradle.org", "plugins-artifacts.gradle.org", "jitpack.io",
+];
+
+/// Caches and per-user folders under home that builds, engines and their tools write, which an
+/// agent's commands may write in when they exist (in the sandbox and out of it, `risky`). They
+/// hold code a build runs (a crate's `build.rs`, a package's scripts, a compiled object, a
+/// toolchain), so a command can leave there what a later build runs, outside the sandbox too:
+/// the sandbox keeps a stray command out of the rest of home, not a build's own code out of later
+/// builds. A project's `sandbox_dirs` add to them.
+pub const BUILD_DIRS: &[&str] = &[
+    // Of each tool's folder, only what it downloads and builds into: never its installed programs,
+    // its toolchains or its settings (`~/.cargo/bin`, a cargo config, `~/.rustup/toolchains`,
+    // Gradle's init scripts, `~/.dotnet/tools`), which run later as the person, outside any
+    // sandbox, and which a missing file there could otherwise be made into.
+    ".cache", ".cargo/registry", ".cargo/git", ".rustup/downloads", ".rustup/tmp", ".npm", ".bun/install/cache", ".local/share/pnpm/store",
+    "go/pkg/mod", ".gradle/caches", ".gradle/wrapper", ".gradle/daemon", ".gradle/native", ".gradle/.tmp", ".m2/repository",
+    ".local/share/kotlin", ".konan/cache", ".konan/kotlin-native-prebuilt-cache", ".nuget/packages", ".android/cache", ".android/build-cache",
+    // Unreal's build tool and editor (its derived data is under `.config/Epic` too), Unity. Not
+    // Blender's settings: its startup scripts run whenever the person opens it.
+    ".config/Epic", ".local/share/Epic", ".local/share/UnrealEngine", ".config/unity3d", ".local/share/unity3d",
+];
+
+/// Folders outside home that build tools share whatever `TMPDIR` says, which an agent's commands
+/// may write in like [`BUILD_DIRS`]: .NET keeps its named mutexes and shared memory under
+/// `/tmp/.dotnet` (`shm`, `lockfiles`), so Unreal's build tool takes its locks there. Only a real
+/// folder, never a link: `/tmp` is everyone's, and a link there could lead anywhere.
+pub const SHARED_TMP: &[&str] = &["/tmp/.dotnet"];
+
+/// The folders .NET keeps in [`SHARED_TMP`]'s: when one is missing it makes it as a temporary
+/// folder of `/tmp` (`mkdtemp("/tmp/.dotnet.XXXXXX")`), renamed into place, which the sandbox
+/// refuses, so a sandboxed build fails at its first named mutex. Once they are there it makes
+/// what it needs inside them with a plain `mkdir`.
+const SHARED_TMP_INSIDE: &[&str] = &["shm", "lockfiles"];
+
+/// Makes the [`SHARED_TMP`] folders that are missing, as their tools would, so a sandboxed build
+/// finds them writable: in the sandbox `/tmp` itself is not, and a folder made later counts only
+/// from the next start.
+fn prepare_shared_tmp() {
+    prepare_shared(SHARED_TMP);
+}
+
+/// Makes `dirs` and [`SHARED_TMP_INSIDE`] in each, open to every user as .NET makes them (`0777`):
+/// its processes of every user share them. Inside only a real folder of this user's: never
+/// through a link, nor in one another user made, who could swap it for one.
+fn prepare_shared(dirs: &[&str]) {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let open = |dir: &Path| {
+        if fs::create_dir(dir).is_ok() {
+            let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o777));
+        }
+    };
+    // SAFETY: getuid cannot fail and touches no memory.
+    let uid = unsafe { libc::getuid() };
+    for dir in dirs.iter().map(Path::new) {
+        open(dir);
+        if fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_dir() && meta.uid() == uid) {
+            SHARED_TMP_INSIDE.iter().for_each(|inner| open(&dir.join(inner)));
+        }
+    }
+}
+
+/// Relay's CLI commands that run outside the sandbox, each by name and at its path: they speak to
+/// the engine's socket, which the sandbox closes. The bus authorizes each call.
+const RELAY_OUTSIDE: &[&str] = &["q", "cmd", "ops", "schema", "ping", "events", "submit", "turn", "undo", "past"];
+
+/// What else runs outside the sandbox, through the guardrail and Relay's hook as every command
+/// did before it (Claude Code takes a line out only when these cover every command in it): git
+/// and `gh` reaching a remote with the person's login, `git commit`, whose pre-commit hook asks
+/// the engine, and `ps` and `pgrep`, which inside see only the sandbox's own processes. A command
+/// named through a variable (`$RELAY_BIN`) never matches, so agents are told `relay`.
+const SANDBOX_OUTSIDE: &[&str] = &["git commit *", "git push *", "git fetch *", "git pull *", "gh *", "ps", "ps *", "pgrep *"];
+
+/// In the store's folder, what agents read: everything else there (the databases, the backups, the
+/// door's and the cloud's keys) is hidden from a sandboxed command.
+const STORE_READ: &[&str] = &["asks", "door", "design-assets", "design-renders", "attachments", "videos", "bin"];
+
+/// Logins, keys and browser profiles under home that agents' commands never read: hidden in the
+/// sandbox, and asked about when a command names one (`risky`).
+pub const SECRETS: &[&str] = &[
+    ".config/relay", ".config/gh", ".git-credentials", ".netrc", ".npmrc", ".pypirc", ".ssh", ".gnupg", ".password-store",
+    ".local/share/keyrings", ".aws", ".kube", ".docker/config.json", ".config/gcloud", ".cargo/credentials", ".cargo/credentials.toml",
+    ".claude/.credentials.json", ".mozilla", ".thunderbird", ".config/google-chrome", ".config/chromium", ".config/BraveSoftware",
+    ".config/vivaldi", ".config/microsoft-edge",
+];
+
+/// In the build folders agents write ([`BUILD_DIRS`]), what runs later as the person, outside any
+/// sandbox: installed programs, and the settings that name a program for every build. Kept from
+/// agents' commands (`denyWrite`, where they exist) and asked about when a command names one
+/// (`risky`).
+pub const RUNS_LATER: &[&str] = &[
+    ".cargo/bin", ".cargo/config", ".cargo/config.toml", ".cargo/env", ".gradle/init.d", ".gradle/init.gradle", ".gradle/init.gradle.kts",
+    ".gradle/gradle.properties", ".m2/settings.xml",
+];
+
+/// The `sandbox` of a Claude launch's settings, for a project that keeps it on
+/// (`Project::sandbox`): its commands write only in the checkout, the launch's other folders,
+/// [`agent_writes`] (the build folders that exist, the project's own `dirs`, what git writes for
+/// the checkout); they read nothing of the store's folder `store` but [`STORE_READ`] and what
+/// holds a folder of `keep` (the checkout first, the launch's write roots), nor [`SECRETS`]; they
+/// reach [`SANDBOX_HOSTS`] and ask for the rest; and they run without asking, once Relay's
+/// guardrail has passed them. `relay` is Relay's CLI at that path. `None` where this machine
+/// cannot run the sandbox ([`sandbox_runs`]); Claude Code is told to fail rather than run a
+/// command outside one it could not start. A test engine's launch is as on a machine that runs
+/// it, wherever its tests run: no Claude Code starts there.
+pub fn claude_sandbox(instance: Instance, home: Option<&Path>, store: Option<&Path>, keep: &[&Path], relay: &Path, dirs: &[String]) -> Option<Value> {
+    if instance != Instance::Test && sandbox_runs() {
+        prepare_shared_tmp();
+    }
+    (instance == Instance::Test || sandbox_runs()).then(|| sandbox_settings(home, store, keep, relay, dirs))
+}
+
+/// Whether this machine runs Claude Code's sandbox: on Linux, socat and a bubblewrap that really
+/// starts (a kernel or a security profile may forbid the namespaces it makes, which `which`
+/// does not see). Asked once per engine.
+fn sandbox_runs() -> bool {
+    static RUNS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *RUNS.get_or_init(|| {
+        if !cfg!(target_os = "linux") {
+            return true;
+        }
+        let mut probe = Command::new("bwrap");
+        probe.args(["--ro-bind", "/", "/", "--unshare-net", "--unshare-user-try", "true"]);
+        let started = matches!(crate::proc::output_with_timeout(&mut probe, std::time::Duration::from_secs(5)), Ok(Some(out)) if out.status.success());
+        if !started {
+            tracing::warn!("bubblewrap does not start here: agents' commands run without Claude Code's sandbox, and are asked about");
+        }
+        started && which::which("socat").is_ok()
+    })
+}
+
+/// Where git keeps what a linked checkout writes outside it: its own folder of the repository's
+/// (`.git/worktrees/<name>`: HEAD, index, a rebase under way) and the repository's objects, refs
+/// and their logs, which every checkout shares. Never the repository's config or hooks, which
+/// would run outside the sandbox. Read from the checkout's `.git` file, with no git run; none for
+/// a checkout that is not a linked one.
+pub fn git_writes(checkout: &Path) -> Vec<PathBuf> {
+    let (Some(own), Some(common)) = (crate::risky::git_dir(checkout), crate::risky::common_dir(checkout)) else { return Vec::new() };
+    std::iter::once(own).chain(["objects", "refs", "logs"].map(|dir| common.join(dir))).filter(|dir| dir.is_dir()).collect()
+}
+
+/// Where an agent's commands may write besides its checkout and temporary folders: the build
+/// folders of [`BUILD_DIRS`] that exist and the project's own `dirs` (`~/` is `home`), what
+/// git writes for the checkout ([`git_writes`]), and the [`SHARED_TMP`] folders that are real ones. Never all of the disk or of home, however named
+/// (`~/..`, a link): switching the sandbox off says that. A folder that does not exist is left
+/// out: one made later counts from the next start.
+pub fn agent_writes(home: Option<&Path>, checkout: Option<&Path>, dirs: &[String]) -> Vec<PathBuf> {
+    let home = home.filter(|home| home.is_absolute());
+    let under_home = |rest: &str| home.map(|home| home.join(rest));
+    let real_home = home.and_then(|home| fs::canonicalize(home).ok());
+    let everything = |dir: &Path| fs::canonicalize(dir).is_ok_and(|real| real == Path::new("/") || real_home.as_ref().is_some_and(|home| home.starts_with(&real)));
+    let named = dirs.iter().map(|dir| match dir.strip_prefix("~/") { Some(rest) => under_home(rest), None => Some(PathBuf::from(dir)) });
+    let mut write: Vec<PathBuf> = Vec::new();
+    for dir in BUILD_DIRS.iter().map(|rest| under_home(rest)).chain(named).flatten().chain(checkout.map(git_writes).unwrap_or_default()) {
+        if dir.is_absolute() && dir.is_dir() && !everything(&dir) && !write.contains(&dir) {
+            write.push(dir);
+        }
+    }
+    write.extend(checkout.and_then(|checkout| claude_memory(home, checkout)));
+    write.extend(shared_writes(SHARED_TMP));
+    write
+}
+
+/// Claude Code's memory folder for the repository `checkout` is a checkout of: under
+/// `~/.claude/projects`, the repository's own folder (a linked checkout's main one, as Claude Code
+/// shares memory between them) with every character but a letter or a digit made a dash, then
+/// `memory`. Claude Code's file tools write there unasked; its commands may as well. Only the
+/// real folder that is there, reached through no link; none for a name Claude Code would shorten.
+pub fn claude_memory(home: Option<&Path>, checkout: &Path) -> Option<PathBuf> {
+    let home = home.filter(|home| home.is_absolute())?;
+    let root = crate::risky::common_dir(checkout).and_then(|common| common.parent().map(Path::to_path_buf)).unwrap_or_else(|| checkout.to_path_buf());
+    let name: String = root.to_str()?.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    if name.len() > 200 {
+        return None;
+    }
+    let memory = fs::canonicalize(home.join(".claude/projects")).ok()?.join(name).join("memory");
+    (fs::canonicalize(&memory).ok()? == memory).then_some(memory)
+}
+
+/// Of `dirs`, the real folders: never a link, nor what is missing.
+fn shared_writes(dirs: &[&str]) -> Vec<PathBuf> {
+    dirs.iter().map(PathBuf::from).filter(|dir| dir.is_absolute() && fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_dir())).collect()
+}
+
+fn sandbox_settings(home: Option<&Path>, store: Option<&Path>, keep: &[&Path], relay: &Path, dirs: &[String]) -> Value {
+    let home = home.filter(|home| home.is_absolute());
+    let under_home = |rest: &str| home.map(|home| home.join(rest));
+    let write: Vec<String> = agent_writes(home, keep.first().copied(), dirs).iter().map(|dir| dir.display().to_string()).collect();
+    // What is there now: a file made later is not hidden until the next start. Never what holds
+    // a folder the launch works in (a chat with no folder works in the store's `home`).
+    let mut hidden: Vec<String> = store.and_then(|store| fs::read_dir(store).ok()).into_iter().flatten().flatten()
+        .filter(|entry| !STORE_READ.iter().any(|name| entry.file_name() == *name)).map(|entry| entry.path())
+        .chain(SECRETS.iter().filter_map(|rest| under_home(rest)).filter(|path| fs::symlink_metadata(path).is_ok()))
+        .filter(|path| path.is_absolute() && !keep.iter().any(|kept| kept.starts_with(path))).map(|path| path.display().to_string()).collect();
+    hidden.sort();
+    let kept: Vec<String> = RUNS_LATER.iter().filter_map(|rest| under_home(rest)).filter(|path| fs::symlink_metadata(path).is_ok())
+        .map(|path| path.display().to_string()).collect();
+    let mut outside: Vec<String> = Vec::new();
+    for command in RELAY_OUTSIDE {
+        outside.push(format!("relay {command} *"));
+        if relay.is_absolute() {
+            outside.push(format!("{} {command} *", relay.display()));
+        }
+    }
+    outside.extend(SANDBOX_OUTSIDE.iter().map(|rule| rule.to_string()));
+    json!({
+        "enabled": true, "failIfUnavailable": true, "autoAllowBashIfSandboxed": true, "excludedCommands": outside,
+        "filesystem": {"allowWrite": write, "denyWrite": kept, "denyRead": hidden}, "network": {"allowedDomains": SANDBOX_HOSTS},
+    })
+}
+
+/// `settings`, a launch's `--settings` JSON, with `sandbox` set in it, and `RELAY_SANDBOXED` in its
+/// environment: Relay's hook reads it there to know the session is sandboxed (`plain_work`), and
+/// the launch's settings outrank a checkout's, which could otherwise clear it.
+pub fn with_sandbox(settings: &str, sandbox: Value) -> String {
+    match serde_json::from_str::<Value>(settings) {
+        Ok(mut parsed) if parsed.is_object() => {
+            parsed["sandbox"] = sandbox;
+            parsed["env"]["RELAY_SANDBOXED"] = json!("1");
+            parsed.to_string()
+        }
+        _ => settings.to_string(),
+    }
+}
+
+/// A folder holding only `relay`, Relay's CLI at `relay_bin`, for the front of an agent's `PATH`:
+/// agents call it by that name, which the sandbox lets out to the engine's socket, and no `relay`
+/// elsewhere on the person's `PATH` (another build, another instance's) is the one that runs.
+/// Made under the store's folder, which nothing sandboxed may write; `None` when it cannot be, or
+/// when `bin` there is anything but a real folder (a link planted to lead elsewhere).
+pub fn relay_on_path(store_dir: &Path, relay_bin: &Path) -> Option<PathBuf> {
+    static FRESH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let dir = store_dir.join("bin");
+    let link = dir.join("relay");
+    let _ = fs::create_dir(&dir);
+    if !fs::symlink_metadata(&dir).is_ok_and(|meta| meta.is_dir()) {
+        return None;
+    }
+    let right = || fs::read_link(&link).ok().as_deref() == Some(relay_bin);
+    if right() {
+        return Some(dir);
+    }
+    // Beside it and renamed over it, so a launch never finds the name missing; named for this
+    // launch alone, so two at once never take each other's.
+    let fresh = dir.join(format!(".relay-{}-{}", std::process::id(), FRESH.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let _ = fs::remove_file(&fresh);
+    std::os::unix::fs::symlink(relay_bin, &fresh).ok()?;
+    if fs::rename(&fresh, &link).is_err() {
+        let _ = fs::remove_file(&fresh);
+        // Another launch may have put the same link there meanwhile.
+        return right().then_some(dir);
+    }
+    Some(dir)
+}
+
+/// The `PATH` an agent starts with: `first`, then the engine's own.
+pub fn path_with(first: &Path) -> std::ffi::OsString {
+    let rest = std::env::var_os("PATH").unwrap_or_default();
+    std::env::join_paths(std::iter::once(first.to_path_buf()).chain(std::env::split_paths(&rest).filter(|dir| dir != first)))
+        .unwrap_or(rest)
 }
 
 /// Hook setup is a handful of local `git config` calls; one that outlives this is stuck.
@@ -1053,22 +1351,29 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&out).unwrap(), "{\"rate_limits\":{\"five_hour\":1}}\n");
         // Written beside and renamed into place, so a reader never sees half of it.
         assert_eq!(std::fs::read_dir(out.parent().unwrap()).unwrap().count(), 1, "a temp file was left behind");
-        let settings: serde_json::Value = serde_json::from_str(&super::claude_settings(None, &[])).unwrap();
+        let settings: serde_json::Value = serde_json::from_str(&super::claude_settings(None, &[], &[])).unwrap();
         assert_eq!(settings["statusLine"]["command"], claude_statusline_script());
         assert!(settings.get("apiKeyHelper").is_none() && settings.get("env").is_none(), "a subscription session must not be pointed at the key");
         assert!(settings.get("permissions").is_none());
         // TM-5: the design pictures may be read without asking, and only read.
-        let settings: serde_json::Value = serde_json::from_str(&super::claude_settings(None, &[Path::new("/home/a b/.local/share/relay-v4/dev/design-assets")])).unwrap();
+        let settings: serde_json::Value = serde_json::from_str(&super::claude_settings(None, &[Path::new("/home/a b/.local/share/relay-v4/dev/design-assets")], &[])).unwrap();
         assert_eq!(settings["permissions"], json!({"allow": ["Read(//home/a b/.local/share/relay-v4/dev/design-assets/**)"]}));
         let text = settings.to_string();
         assert!(!text.contains("Write(") && !text.contains("Edit(") && !text.contains("additionalDirectories"), "{text}");
         // D167: with Video on, the videos folder (the kit, Remotion's types) as well; a relative path never.
         let settings: serde_json::Value = serde_json::from_str(&super::claude_settings(None,
-            &[Path::new("/data/design-assets"), Path::new("/data/videos"), Path::new("relative")])).unwrap();
+            &[Path::new("/data/design-assets"), Path::new("/data/videos"), Path::new("relative")], &[])).unwrap();
         assert_eq!(settings["permissions"], json!({"allow": ["Read(//data/design-assets/**)", "Read(//data/videos/**)"]}));
+        // Write roots are working directories, granted in settings rather than one prompt each.
+        let settings: serde_json::Value = serde_json::from_str(&super::claude_settings(None, &[Path::new("/data/design-assets")],
+            &[std::path::PathBuf::from("/home/a b/.codex/memories"), std::path::PathBuf::from("/tmp"), std::path::PathBuf::from("relative")])).unwrap();
+        assert_eq!(settings["permissions"], json!({"allow": ["Read(//data/design-assets/**)"],
+            "additionalDirectories": ["/home/a b/.codex/memories", "/tmp"]}));
         let helper = super::api_key_helper(Path::new("/home/a b/.config/relay/key-proxy-token"));
+        let sandboxed: serde_json::Value = serde_json::from_str(&super::with_sandbox(&super::claude_settings(None, &[], &[]), json!({"enabled": true}))).unwrap();
+        assert_eq!((&sandboxed["sandbox"], &sandboxed["env"]["RELAY_SANDBOXED"]), (&json!({"enabled": true}), &json!("1")));
         assert_eq!(helper, "/usr/bin/cat '/home/a b/.config/relay/key-proxy-token'");
-        let settings: serde_json::Value = serde_json::from_str(&super::claude_settings(Some(&helper), &[])).unwrap();
+        let settings: serde_json::Value = serde_json::from_str(&super::claude_settings(Some(&helper), &[], &[])).unwrap();
         assert_eq!(settings["apiKeyHelper"], helper);
         assert_eq!(settings["env"], json!({"ANTHROPIC_BASE_URL": format!("http://127.0.0.1:{}", super::KEY_PROXY_PORT),
             "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}));
@@ -1179,6 +1484,38 @@ mod tests {
         std::fs::remove_file(repo.join(".git/hooks/pre-push")).unwrap();
         install_git(&repo, &repo, "calm-otter", Instance::Test, Path::new("/bin/false")).unwrap();
         assert_eq!(push(Some("calm-otter")), Some(0));
+    }
+
+    /// A repository whose files are in Git LFS has LFS's pre-push run when the user has none of
+    /// their own (Relay's hook path hides LFS's), for a person's push and an agent's alike.
+    #[test]
+    fn a_push_of_a_repository_in_lfs_runs_lfs_pre_push() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let repo = init_repo(dir.path());
+        let out = dir.path().join("pre-push.out");
+        let bin = dir.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        executable(&bin.join("git-lfs"), "#!/bin/sh\necho \"lfs $*\" >> \"$GIT_DIR_OUT\"\ncat >> \"$GIT_DIR_OUT\"\n");
+        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+        install_git(&repo, &repo, "calm-otter", Instance::Test, Path::new("/bin/false")).unwrap();
+        let push = || {
+            let mut child = Command::new(repo.join(".relay/hooks/calm-otter/pre-push")).args(["origin", "url"]).current_dir(&repo)
+                .env("GIT_DIR_OUT", &out).env("PATH", &path).env_remove("RELAY_SESSION").stdin(std::process::Stdio::piped()).spawn().unwrap();
+            child.stdin.take().unwrap().write_all(b"refs/heads/main sha\n").unwrap();
+            child.wait().unwrap().code()
+        };
+        assert_eq!(push(), Some(0));
+        assert!(!out.exists(), "a repository with no LFS files ran it");
+        std::fs::write(repo.join(".gitattributes"), "*.uasset filter=lfs diff=lfs merge=lfs -text\n").unwrap();
+        assert_eq!(push(), Some(0));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "lfs pre-push origin url\nrefs/heads/main sha\n");
+        // The user's own pre-push (LFS's, when it was installed there) runs instead.
+        std::fs::remove_file(&out).unwrap();
+        executable(&repo.join(".git/hooks/pre-push"), "#!/bin/sh\ncat > /dev/null\n");
+        install_git(&repo, &repo, "calm-otter", Instance::Test, Path::new("/bin/false")).unwrap();
+        assert_eq!(push(), Some(0));
+        assert!(!out.exists(), "LFS ran twice");
     }
 
     #[test]
@@ -1392,5 +1729,152 @@ mod tests {
         assert_eq!(records, (None, None));
         assert_eq!(claude, (true, true), "a FIFO is not Claude's settings");
         assert!(codex, "a file past the cap was parsed");
+    }
+
+    /// The sandbox writes in the caches that exist and the project's folders, never a folder of
+    /// programs; Relay's CLI, by name or at its path, and git's remote work run outside it.
+    #[test]
+    fn a_sandbox_writes_where_builds_do_and_lets_relay_out() {
+        let home = tempfile::tempdir().unwrap();
+        for dir in [".cargo/registry", ".cargo/bin", ".gradle/caches", ".gradle/init.d", ".gradle/wrapper", ".konan", "ue"] {
+            std::fs::create_dir_all(home.path().join(dir)).unwrap();
+        }
+        // Neither the disk nor home nor what holds it, however named, is a folder to grant.
+        let given = ["~/ue".to_string(), "~/missing".into(), "/".into(), home.path().join("ue").display().to_string(),
+            home.path().display().to_string(), "~/..".into(), "~/.cargo/..".into()];
+        let sandbox = super::sandbox_settings(Some(home.path()), None, &[], Path::new("/opt/relay dev/relay"), &given);
+        // What this machine's `/tmp` holds is the next test's.
+        let write: Vec<String> = sandbox["filesystem"]["allowWrite"].as_array().unwrap().iter().map(|dir| dir.as_str().unwrap().to_string())
+            .filter(|dir| !super::SHARED_TMP.contains(&dir.as_str())).collect();
+        let at = |rest: &str| home.path().join(rest).display().to_string();
+        assert_eq!(write, [at(".cargo/registry"), at(".gradle/caches"), at(".gradle/wrapper"), at("ue")], "only the caches that exist, once each");
+        let kept: Vec<&str> = sandbox["filesystem"]["denyWrite"].as_array().unwrap().iter().map(|dir| dir.as_str().unwrap()).collect();
+        assert_eq!(kept, [at(".cargo/bin"), at(".gradle/init.d")], "no folder of programs that run later");
+        let outside = sandbox["excludedCommands"].as_array().unwrap();
+        assert_eq!((outside[0].as_str(), outside[1].as_str()), (Some("relay q *"), Some("/opt/relay dev/relay q *")));
+        for rule in ["relay turn *", "/opt/relay dev/relay submit *", "git commit *", "git fetch *", "gh *"] {
+            assert!(outside.iter().any(|kept| kept == rule), "{rule}");
+        }
+        for rule in ["relay *", "git submodule *", "git ls-remote *"] {
+            assert!(!outside.iter().any(|kept| kept == rule), "{rule} runs inside");
+        }
+        assert_eq!((sandbox["enabled"].clone(), sandbox["autoAllowBashIfSandboxed"].clone(), sandbox["failIfUnavailable"].clone()), (json!(true), json!(true), json!(true)));
+        let hosts = sandbox["network"]["allowedDomains"].as_array().unwrap();
+        assert!(hosts.iter().any(|host| host == "index.crates.io") && hosts.iter().any(|host| host == "codeload.github.com"));
+        assert!(!hosts.iter().any(|host| host == "github.com" || host == "*.github.com" || host == "crates.io"), "nowhere to publish to");
+        // A relative path to the CLI is no rule, and no home is no cache.
+        let bare = super::sandbox_settings(None, None, &[], Path::new("relay"), &["~/ue".to_string()]);
+        assert!(bare["filesystem"]["allowWrite"].as_array().unwrap().iter().all(|dir| super::SHARED_TMP.contains(&dir.as_str().unwrap())));
+        assert_eq!(bare["excludedCommands"][1], "relay cmd *");
+        assert_eq!(bare["filesystem"]["denyRead"], json!([]));
+    }
+
+    /// .NET's shared folder in `/tmp` (Unreal's build tool takes its locks there) is written in
+    /// the sandbox when it is a real folder; a link there, which anyone may plant, is not.
+    #[test]
+    fn a_sandbox_writes_dotnets_shared_folder_and_no_link() {
+        assert_eq!(super::SHARED_TMP, ["/tmp/.dotnet"]);
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join(".dotnet");
+        let planted = tmp.path().join(".planted");
+        std::fs::create_dir(&real).unwrap();
+        std::os::unix::fs::symlink(tmp.path(), &planted).unwrap();
+        let named = [real.to_str().unwrap(), planted.to_str().unwrap(), "/nowhere/.dotnet", ".dotnet"];
+        assert_eq!(super::shared_writes(&named), std::slice::from_ref(&real));
+        // Every launch's list holds it once it exists, sandboxed or judged (`RELAY_WRITABLE`).
+        let writes = super::agent_writes(None, None, &[]);
+        assert_eq!(writes.iter().any(|dir| dir == Path::new("/tmp/.dotnet")), Path::new("/tmp/.dotnet").is_dir() && !Path::new("/tmp/.dotnet").is_symlink());
+    }
+
+    /// Claude Code keeps a repository's memory under `~/.claude/projects`, named for its main
+    /// folder, and shares it between that repository's checkouts: a sandboxed command writes there
+    /// as Claude Code's own file tools do, but never through a link.
+    #[test]
+    fn a_sandbox_writes_claudes_memory_for_the_repository() {
+        let (home, disk) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let disk = std::fs::canonicalize(disk.path()).unwrap();
+        let (main, linked) = (disk.join("my.repo"), disk.join("my.repo/.relay/worktrees/calm-otter"));
+        std::fs::create_dir_all(main.join(".git/worktrees/calm-otter")).unwrap();
+        std::fs::write(main.join(".git/worktrees/calm-otter/commondir"), "../..\n").unwrap();
+        std::fs::create_dir_all(&linked).unwrap();
+        std::fs::write(linked.join(".git"), format!("gitdir: {}\n", main.join(".git/worktrees/calm-otter").display())).unwrap();
+        let named = |path: &Path| path.display().to_string().replace(|c: char| !c.is_ascii_alphanumeric(), "-");
+        let projects = home.path().join(".claude/projects");
+        assert_eq!(super::claude_memory(Some(home.path()), &linked), None, "none until Claude Code has made it");
+        let memory = projects.join(named(&main)).join("memory");
+        std::fs::create_dir_all(&memory).unwrap();
+        let memory = std::fs::canonicalize(&memory).unwrap();
+        assert_eq!(super::claude_memory(Some(home.path()), &linked).as_deref(), Some(memory.as_path()), "a checkout writes its repository's");
+        assert_eq!(super::claude_memory(Some(home.path()), &main).as_deref(), Some(memory.as_path()));
+        assert!(super::agent_writes(Some(home.path()), Some(&linked), &[]).contains(&memory));
+        assert_eq!(super::claude_memory(None, &linked), None);
+        // A link in its place leads anywhere: not written.
+        std::fs::remove_dir(&memory).unwrap();
+        std::os::unix::fs::symlink(home.path(), &memory).unwrap();
+        assert_eq!(super::claude_memory(Some(home.path()), &linked), None);
+    }
+
+    /// .NET makes a missing `shm` or `lockfiles` as a temporary folder of `/tmp`, which the sandbox
+    /// refuses: they are made before a launch, open to every user, and never through a link.
+    #[test]
+    fn dotnets_own_folders_are_made_before_a_sandboxed_build_needs_them() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let (fresh, there, planted) = (tmp.path().join(".dotnet"), tmp.path().join(".there"), tmp.path().join(".planted"));
+        std::fs::create_dir(&there).unwrap();
+        std::fs::create_dir_all(tmp.path().join("elsewhere")).unwrap();
+        std::os::unix::fs::symlink(tmp.path().join("elsewhere"), &planted).unwrap();
+        super::prepare_shared(&[fresh.to_str().unwrap(), there.to_str().unwrap(), planted.to_str().unwrap()]);
+        for dir in [&fresh, &there] {
+            for inner in ["shm", "lockfiles"] {
+                let meta = std::fs::symlink_metadata(dir.join(inner)).unwrap();
+                assert!(meta.is_dir() && meta.permissions().mode() & 0o777 == 0o777, "{}", dir.join(inner).display());
+            }
+        }
+        assert_eq!(std::fs::read_dir(tmp.path().join("elsewhere")).unwrap().count(), 0, "nothing made through a link");
+    }
+
+    /// A sandboxed command reads none of the engine's own files, nor the person's logins: only what
+    /// agents are handed in the store's folder, and the folders the launch works in.
+    #[test]
+    fn a_sandbox_hides_relays_files_and_the_persons_logins() {
+        let (home, store) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        for dir in ["asks", "design-assets", "design-renders", "attachments", "videos", "bin", "backups", "hold-blobs", "home/chats", "chat-tmp/calm-otter"] {
+            std::fs::create_dir_all(store.path().join(dir)).unwrap();
+        }
+        for file in ["store.db", "store.db-wal", "chats.db", "cloud.json"] {
+            std::fs::write(store.path().join(file), "").unwrap();
+        }
+        std::fs::create_dir_all(home.path().join(".config/gh")).unwrap();
+        std::fs::write(home.path().join(".netrc"), "").unwrap();
+        let keep = [store.path().join("home/chats/one"), store.path().join("chat-tmp/calm-otter")];
+        let sandbox = super::sandbox_settings(Some(home.path()), Some(store.path()), &keep.iter().map(std::path::PathBuf::as_path).collect::<Vec<_>>(), Path::new("/opt/relay"), &[]);
+        let mut hidden: Vec<String> = ["backups", "chats.db", "cloud.json", "hold-blobs", "store.db", "store.db-wal"].iter().map(|name| store.path().join(name))
+            .chain([home.path().join(".config/gh"), home.path().join(".netrc")]).map(|path| path.display().to_string()).collect();
+        hidden.sort();
+        assert_eq!(sandbox["filesystem"]["denyRead"], json!(hidden));
+    }
+
+    /// `relay` on an agent's PATH is the CLI Relay names, made again when it moves.
+    #[test]
+    fn relay_is_first_on_an_agents_path() {
+        let store = tempfile::tempdir().unwrap();
+        let dir = super::relay_on_path(store.path(), Path::new("/opt/a/relay")).unwrap();
+        assert_eq!(std::fs::read_link(dir.join("relay")).unwrap(), Path::new("/opt/a/relay"));
+        assert_eq!(super::relay_on_path(store.path(), Path::new("/opt/b/relay-dev")).unwrap(), dir);
+        assert_eq!(std::fs::read_link(dir.join("relay")).unwrap(), Path::new("/opt/b/relay-dev"));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "nothing was left beside it");
+        let path = super::path_with(&dir);
+        assert_eq!(std::env::split_paths(&path).next().unwrap(), dir);
+        // A `relay` that cannot be replaced is no link, and leaves nothing beside it.
+        std::fs::remove_file(dir.join("relay")).unwrap();
+        std::fs::create_dir_all(dir.join("relay/held")).unwrap();
+        assert_eq!(super::relay_on_path(store.path(), Path::new("/opt/a/relay")), None);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        // A `bin` that leads elsewhere is never used, nor written through.
+        let (planted, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        std::os::unix::fs::symlink(elsewhere.path(), planted.path().join("bin")).unwrap();
+        assert_eq!(super::relay_on_path(planted.path(), Path::new("/opt/a/relay")), None);
+        assert_eq!(std::fs::read_dir(elsewhere.path()).unwrap().count(), 0);
     }
 }

@@ -1,192 +1,116 @@
 # Actor and component lifecycle
 
-Knowing which function runs when (and in which world: editor, PIE, game) prevents most
-initialization bugs. When exact ordering matters for your engine version, read
-`Engine/Source/Runtime/Engine/Private/Actor.cpp`, `ActorConstruction.cpp` and
-`LevelActor.cpp` (`UWorld::SpawnActor`).
+Checked against `Actor.cpp`, `World.cpp`, `LevelActor.cpp` and `KismetCompiler.cpp` of 5.9 [source].
 
-## Where to put code
+## What goes where
 
-| Function | Runs in editor? | Has world? | Put here |
-|---|---|---|---|
-| Constructor | Yes (CDO + every instance, including on load) | No (treat as none) | Defaults, `CreateDefaultSubobject`, `SetupAttachment`, tick settings. Nothing else |
-| `PostInitProperties()` | Yes | Maybe | Rare: derive values from properties after config/defaults load |
-| `PostLoad()` | Yes | Maybe | Fix-ups on objects loaded from disk (data migration) |
-| `OnConstruction(const FTransform&)` | Yes, on every move/property edit of placed actors | Yes | Procedural setup that depends on properties (the C++ side of the Construction Script). Must be deterministic and cheap |
-| `PostInitializeComponents()` | Yes (placed actors in editor worlds too) | Yes | Wiring between components, binding component delegates. No gameplay |
-| `BeginPlay()` | No (game/PIE only) | Yes | Gameplay start: timers, spawning, finding other actors, UI |
-| `Tick(float)` | Only if `ShouldTickIfViewportsOnly()` | Yes | Per-frame work; avoid when possible |
-| `EndPlay(EEndPlayReason::Type)` | No | Yes | Cleanup: clear timers, unbind delegates, save state |
-| `Destroyed()` | Also in editor when deleting | Yes | Rarely needed; prefer EndPlay |
-| `BeginDestroy()` / `FinishDestroy()` | Yes | No | Release non-UObject resources at GC time only |
+| Function | In the editor too? | Use it for |
+|---|---|---|
+| Constructor | Yes, also for the CDO | Defaults, `CreateDefaultSubobject`, `SetupAttachment`, tick settings. No world |
+| `PostLoad()` | Yes | Repairing old data |
+| `OnConstruction(const FTransform&)` | Yes, after every move and edit | Looks that depend on properties. Cheap, repeatable, spawns nothing |
+| `PostInitializeComponents()` | Worlds in play | Wiring components together |
+| `BeginPlay()` | No | The start of the game for this actor |
+| `Tick(float)` | Only with `ShouldTickIfViewportsOnly()` | As little as possible |
+| `EndPlay(EEndPlayReason::Type)` | No | Timers, delegates, saving state |
+| `BeginDestroy()` | Yes | Non-UObject resources only |
 
-## Spawned actor (`UWorld::SpawnActor`)
+## Spawned actor
 
-1. Object allocated, **constructor** runs (default subobjects created), `PostInitProperties`.
-2. `PostSpawnInitialize`: owner/instigator set, transform applied, native components get
-   `OnComponentCreated`, then are registered (`OnRegister`), then **`PostActorCreated()`**.
-3. `FinishSpawning` (immediately, unless deferred) calls `ExecuteConstruction`:
-   - Blueprint-added components (Simple Construction Script) are created and registered.
-   - Blueprint **Construction Script** runs.
-   - C++ **`OnConstruction(Transform)`** runs.
-4. `PostActorConstruction`:
-   - **`PreInitializeComponents()`**
-   - **`InitializeComponents()`**: `UActorComponent::InitializeComponent()` for components with
-     `bWantsInitializeComponent = true`.
-   - **`PostInitializeComponents()`**
-5. If the world has already begun play (normal at runtime): **`DispatchBeginPlay` -> `BeginPlay()`**.
-   `SpawnActor` returns after BeginPlay has run.
+1. Constructor, `PostInitProperties`.
+2. Owner and Instigator, transform, native components registered (`OnRegister`), `PostActorCreated`.
+3. **`SpawnActorDeferred` returns here.** Set your values, call `FinishSpawning(Transform)`.
+4. Blueprint components are made, Construction Script, `OnConstruction`.
+5. `PreInitializeComponents`, `InitializeComponent` on components with `bWantsInitializeComponent`, then the collision check for the spawn place, which may destroy the actor, then `PostInitializeComponents`.
+6. `BeginPlay`, if the world has begun play. **`SpawnActor` returns after it.** Replicated actors on clients wait for their first properties.
 
-### Deferred spawn
+Never forget `FinishSpawning`: without it there is no construction and no `BeginPlay`.
 
+## Placed actor
+
+- Cooked game: constructor, loading, `PostLoad`, components registered. The Construction Script does **not** run again, its saved result is used.
+- Play-in-editor copies the editor's world and doesn't run it again either. A `-game` run from uncooked files does. So something that only works through `OnConstruction` at start can work there and fail in the package.
+- `PreInitializeComponents`, `InitializeComponents`, `PostInitializeComponents` run for the whole level, then `BeginPlay` for all actors.
+- The order of `BeginPlay` between actors isn't fixed. If A needs B, let B register with a subsystem or send a delegate.
+
+### Streamed levels
+
+Actors of a streamed level exist before they had `BeginPlay`: the level is added over several frames. A script that finds one and calls a function on it can be too early. The actor is then silent and dead although the call arrived [tested].
 ```cpp
-AMyActor* A = GetWorld()->SpawnActorDeferred<AMyActor>(Class, Transform, Owner, Instigator,
-    ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
-A->InitData = Data;                     // runs between steps 2 and 3
-A->FinishSpawning(Transform);           // steps 3-5
-```
-Use it when construction script / BeginPlay must see values set by the spawner. Blueprint "Spawn
-Actor from Class" does this automatically for `ExposeOnSpawn` properties. Always call
-`FinishSpawning`, or the actor stays half-initialized.
-
-## Actor placed in a level
-
-In the editor: placing/dragging runs the constructor, then construction (`OnConstruction` + BP
-Construction Script) again on each move or property edit (`bRunConstructionScriptOnDrag` controls
-reruns during drags). The result (including components created by the construction script) is
-saved into the level.
-
-At runtime / PIE:
-1. Level loads: constructor, deserialization, **`PostLoad()`**. (PIE duplicates the editor world
-   instead: `PostDuplicate` / `PostLoad`-like path.)
-2. Components registered (`OnRegister`), `PostRegisterAllComponents()`.
-3. The construction script is **not** rerun for actors loaded from a cooked level; its saved result
-   is used. Do not rely on `OnConstruction` running at game start for placed actors.
-4. `ULevel::RouteActorInitialize`: `PreInitializeComponents`, `InitializeComponents`,
-   `PostInitializeComponents` for every actor in the level.
-5. When the world begins play (`UWorld::BeginPlay` via GameMode `StartPlay`), `BeginPlay` is called
-   on all actors. Actors in levels streamed in later get BeginPlay when their level becomes
-   visible and initialized.
-
-Order of BeginPlay between actors is not guaranteed. If A needs B ready, have B broadcast a
-delegate or register with a subsystem, or look B up lazily.
-
-## BeginPlay details
-
-```cpp
-void AMyActor::BeginPlay()
+void ASceneActor::StartAct(int32 ActIndex)
 {
-    // code here runs BEFORE components' BeginPlay and the Blueprint "Event BeginPlay"
-    Super::BeginPlay();   // AActor::BeginPlay: components' BeginPlay, then Blueprint Event BeginPlay
-    // code here runs AFTER the Blueprint BeginPlay
+    if (!HasActorBegunPlay())
+    {
+        WaitingActIndex = ActIndex;                 // BeginPlay picks it up
+        return;
+    }
+    PlayActNow(ActIndex);
+}
+
+void ASceneActor::BeginPlay()
+{
+    Super::BeginPlay();
+    if (WaitingActIndex != INDEX_NONE) { PlayActNow(WaitingActIndex); WaitingActIndex = INDEX_NONE; }
 }
 ```
-Component BeginPlay is called from the owner's `AActor::BeginPlay` for registered components;
-components added at runtime (`NewObject` + `RegisterComponent()`) after the owner began play get
-BeginPlay during registration.
+
+## Inside BeginPlay
+
+`Super::BeginPlay()` first starts the components, then Blueprint's Event BeginPlay. Code before it runs before the components have begun play, code after it runs after Blueprint's. Inside `BeginPlay` itself `HasActorBegunPlay()` is still false, it turns true at the end of `Super::BeginPlay()`.
 
 ## Components
 
-1. Constructor (via `CreateDefaultSubobject` in the owner's constructor, or `NewObject`).
-2. `OnComponentCreated()`.
-3. `OnRegister()` (render/physics state created; happens in editor too).
-4. `InitializeComponent()` if `bWantsInitializeComponent`.
-5. `BeginPlay()`.
-6. `TickComponent(DeltaTime, TickType, ThisTickFunction)` if `PrimaryComponentTick.bCanEverTick`.
-7. `EndPlay(Reason)`.
-8. `OnUnregister()`, `OnComponentDestroyed(bDestroyingHierarchy)`.
+Order: constructor, `OnComponentCreated`, `OnRegister`, `InitializeComponent`, `BeginPlay`, `TickComponent`, `EndPlay`, `OnUnregister`, `OnComponentDestroyed`.
 
-Runtime creation:
 ```cpp
-UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this, TEXT("RuntimeMesh"));
-C->SetupAttachment(GetRootComponent());
-C->RegisterComponent();          // required, or it never renders/ticks
-AddInstanceComponent(C);         // optional: show in the Details panel / save with the actor in editor
+UStaticMeshComponent* Extra = NewObject<UStaticMeshComponent>(this, TEXT("ExtraMesh"));
+Extra->SetupAttachment(GetRootComponent());
+Extra->RegisterComponent();              // without it: invisible, no tick, no BeginPlay
+AddInstanceComponent(Extra);             // only for the Details panel and for saving it in the editor
 ```
-`CreateDefaultSubobject` only works inside a constructor.
 
-## Destruction and EndPlay
+## The end
 
-`AActor::Destroy()` -> `UWorld::DestroyActor` -> `Destroyed()`, which routes
-**`EndPlay(EEndPlayReason::Destroyed)`** (actor and its components) and broadcasts `OnDestroyed`;
-components are unregistered, the actor is marked as garbage, and memory is reclaimed at the next GC
-(`BeginDestroy`, `FinishDestroy`). After `Destroy()`, `IsValid(Actor)` is false.
+`Destroy()` runs `EndPlay(Destroyed)`, then Blueprint's Event Destroyed and `OnDestroyed`. Components are unregistered, the actor is marked as garbage, the memory goes at the next collection. `IsValid(Actor)` is false from then on.
 
-`EEndPlayReason`:
-| Value | When |
+| `EEndPlayReason` | When |
 |---|---|
-| `Destroyed` | Explicit `Destroy()` |
-| `LevelTransition` | Map change (OpenLevel / ServerTravel) |
-| `EndPlayInEditor` | PIE session ended |
-| `RemovedFromWorld` | Streaming level unloaded / World Partition cell unloaded |
-| `Quit` | Application exit |
+| `Destroyed` | `Destroy()`, life span over |
+| `LevelTransition` | Another map |
+| `EndPlayInEditor` | Play-in-editor stopped |
+| `RemovedFromWorld` | Its level or cell was streamed out |
+| `Quit` | The program ends |
 
-Always call `Super::EndPlay(Reason)` (usually last). Do not assume EndPlay means "died": check the
-reason before, e.g., dropping loot. `RemovedFromWorld` actors in World Partition come back as new
-instances when the cell reloads: persist their state elsewhere if it matters.
+`EndPlay` doesn't mean "died". Look at the reason before you drop loot or count a kill. `Super::EndPlay(Reason)` goes last.
 
-`InitialLifeSpan` / `SetLifeSpan(Seconds)` destroy the actor automatically.
+## Player start
 
-## Pawn and controller startup (player)
+1. GameMode: `InitGame`, then per player `PreLogin`, `Login` (makes the PlayerController), `PostLogin`, `HandleStartingNewPlayer`, `RestartPlayer`.
+2. `RestartPlayer`: `FindPlayerStart`, `SpawnDefaultPawnFor`, `Controller->Possess(Pawn)`.
+3. `AController::OnPossess`, `APawn::PossessedBy` on the server. `APawn::NotifyControllerChanged()` on both sides. `PawnClientRestart()` on the owning client creates the input component and calls `SetupPlayerInputComponent`.
 
-1. GameMode `InitGame`, then for each player: `PreLogin` -> `Login` (creates PlayerController) ->
-   `PostLogin` -> `HandleStartingNewPlayer` -> `RestartPlayer`.
-2. `RestartPlayer` picks a start (`FindPlayerStart` / `ChoosePlayerStart`), spawns
-   `DefaultPawnClass` via `SpawnDefaultPawnFor`, then `Controller->Possess(Pawn)`.
-3. Possession: `AController::OnPossess(Pawn)` and `APawn::PossessedBy(Controller)` (server);
-   `APawn::Restart()`; for local players `PawnClientRestart()` creates the input component and
-   calls `SetupPlayerInputComponent`. `APawn::NotifyControllerChanged()` fires on controller changes
-   in recent engine versions (check it exists in your `Pawn.h`).
-4. `ReceivePossessed` (BP "Event Possessed", server) / `OnRep_Controller` on clients.
+At map start the pawn is usually possessed before its `BeginPlay`, at a respawn after it, on clients at any time. Code that needs the controller belongs into `NotifyControllerChanged`, `PossessedBy` or `SetupPlayerInputComponent`, not into `BeginPlay`.
 
-Pawn `BeginPlay` may run before or after possession depending on the path: players joining at
-map load are usually spawned and possessed before the world begins play (BeginPlay comes later),
-while a pawn spawned mid-game (respawn) gets BeginPlay inside `SpawnActor`, before `Possess`.
-Clients receive the controller by replication at an arbitrary time. Code that needs the
-controller belongs in `PossessedBy` / `NotifyControllerChanged` / `SetupPlayerInputComponent`, not
-BeginPlay.
-
-## Tick configuration
+## Tick
 
 ```cpp
-AMyActor::AMyActor()
-{
-    PrimaryActorTick.bCanEverTick = true;           // false = never registers a tick function (cheapest)
-    PrimaryActorTick.bStartWithTickEnabled = false; // enable later with SetActorTickEnabled(true)
-    PrimaryActorTick.TickInterval = 0.2f;           // seconds; 0 = every frame
-    PrimaryActorTick.TickGroup = TG_PrePhysics;
-}
-
-void AMyActor::Tick(float DeltaSeconds)
-{
-    Super::Tick(DeltaSeconds);
-}
+PrimaryActorTick.bCanEverTick = true;
+PrimaryActorTick.bStartWithTickEnabled = false;      // SetActorTickEnabled(true) later
+PrimaryActorTick.TickInterval = 0.2f;                // 0 = every frame
+PrimaryActorTick.TickGroup = TG_PostPhysics;
 ```
-- Tick groups in order: `TG_PrePhysics` (default; movement/input), `TG_StartPhysics`,
-  `TG_DuringPhysics` (work that does not depend on this frame's physics), `TG_EndPhysics`,
-  `TG_PostPhysics` (needs final physics transforms: cameras, IK targets, traces against moved
-  objects), `TG_PostUpdateWork`, `TG_LastDemotable`.
-- Ordering between specific actors: `AddTickPrerequisiteActor(Other)` /
-  `AddTickPrerequisiteComponent(Comp)`.
-- Paused game: actors do not tick unless `SetTickableWhenPaused(true)` (`PrimaryActorTick.bTickEvenWhenPaused`).
-- Editor viewport ticking (tools, previews): override `ShouldTickIfViewportsOnly()` to return true.
-- Runtime changes: `SetActorTickEnabled`, `SetActorTickInterval`, component `SetComponentTickEnabled`.
-- `bCanEverTick = false` in C++ cannot be overridden by a Blueprint subclass (the Blueprint Event
-  Tick then never fires); Blueprint "Start with Tick Enabled" controls `bStartWithTickEnabled`.
+- Groups: `TG_PrePhysics` (default), `TG_DuringPhysics`, `TG_PostPhysics` (after physics and cloth), `TG_PostUpdateWork` (last). The others are internal.
+- After another actor: `AddTickPrerequisiteActor`, `AddTickPrerequisiteComponent`. Things that follow an animated hand need this, or they lag a frame behind.
+- While paused: `SetTickableWhenPaused(true)`.
+- `bCanEverTick = false` in C++ does **not** stop a Blueprint subclass: with a connected Event Tick the Blueprint compiler turns it on again, since `bCanBlueprintsTickByDefault` is true. Forbid it with `UCLASS(meta = (ChildCannotTick))` [source: KismetCompiler.cpp].
 
-## Editor-only hooks
+## In the editor
 
-- `PostEditChangeProperty(FPropertyChangedEvent&)` (inside `#if WITH_EDITOR`): react to Details
-  panel edits.
-- `PostEditMove(bool bFinished)`: after the actor is moved in the viewport.
-- Construction script reruns cover most "update when edited" needs; use these for anything more
-  selective.
+`PostEditChangeProperty(FPropertyChangedEvent&)` and `PostEditMove(bool bFinished)` inside `#if WITH_EDITOR`. `bRunConstructionScriptOnDrag = false` keeps a heavy construction script from running while the actor is dragged.
 
-## Checklist
+## Check
 
-- [ ] No world access or spawning in constructors or `OnConstruction`.
-- [ ] Component cross-wiring in `PostInitializeComponents`; gameplay start in `BeginPlay`.
-- [ ] Every override calls `Super::` (and BeginPlay code is placed before/after it on purpose).
-- [ ] EndPlay clears timers/delegates and checks the reason.
-- [ ] Tick disabled unless needed; interval and group chosen deliberately.
-- [ ] Code that needs the controller runs on possession, not BeginPlay.
+- [ ] Nothing in constructors or `OnConstruction` touches the world or spawns.
+- [ ] Every override calls `Super::`.
+- [ ] Commands from outside work before `BeginPlay`, or wait for it.
+- [ ] `EndPlay` clears timers and delegates and looks at the reason.

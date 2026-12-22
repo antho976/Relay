@@ -1053,19 +1053,22 @@ impl Ui {
                 let result = tokio::join!(
                     ui.call("notify.list", json!({"count_only":true})),
                     ui.call("notify.list", json!({"count_only":true,"category":"agent_blocked"})),
-                    ui.call("notify.list", json!({"count_only":true,"category":"guardrail"}))
+                    ui.call("notify.list", json!({"count_only":true,"category":"guardrail"})),
+                    ui.call("ask.waiting", json!({}))
                 );
                 if ui.notification_revision.get() == revision {
                     break (result, generation);
                 }
             };
             BELL_LOADING.with(|loading| loading.set(false));
-            if let (Ok(all), Ok(blocked), Ok(guardrail)) = result {
+            if let (Ok(all), Ok(blocked), Ok(guardrail), waiting) = result {
                 if ui.generation.get() != generation {
                     return;
                 }
                 let count = |v: &Value| v["unread"].as_u64().unwrap_or(0);
-                let unread = count(&all);
+                // What was read still waits for its answer: Mark all read does not hide it.
+                let waiting = waiting.map_or(0, |w| ["asks", "holds", "terminals"].iter().map(|of| w[*of].as_array().map_or(0, Vec::len)).sum::<usize>() as u64);
+                let unread = count(&all).max(waiting);
                 ui.notification_count.set_visible(unread > 0);
                 ui.notification_count.set_text(&if unread > 99 {
                     String::from("99+")
@@ -1073,10 +1076,10 @@ impl Ui {
                     unread.to_string()
                 });
                 // The badge is drawn, not read: the key's own name says the count.
-                let name = if unread > 0 { format!("Notifications · {unread} unread") } else { String::from("Notifications") };
+                let name = if unread > 0 { if waiting > 0 { format!("Notifications · {waiting} waiting for you") } else { format!("Notifications · {unread} unread") } } else { String::from("Notifications") };
                 ui.notifications_key.set_tooltip_text(Some(&name));
                 ui.notifications_key.update_property(&[gtk::accessible::Property::Label(&name)]);
-                if count(&blocked) + count(&guardrail) > 0 {
+                if count(&blocked) + count(&guardrail) + waiting > 0 {
                     ui.notification_count.add_css_class("held");
                 } else {
                     ui.notification_count.remove_css_class("held");

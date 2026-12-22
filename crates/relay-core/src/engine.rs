@@ -159,6 +159,8 @@ pub struct Unlocked<'a> {
     thread: Option<Id>,
     events: Vec<Event>,
     deferred: Vec<Box<dyn FnOnce(Arc<Engine>) + Send + 'static>>,
+    /// The caller sends the answer as text: see [`Answer`].
+    as_text: bool,
 }
 
 /// A staged op's read/external phase, already run, waiting for its transaction: what
@@ -205,6 +207,7 @@ impl Unlocked<'_> {
             thread: self.thread,
             events: Vec::new(),
             deferred: Vec::new(),
+            as_text: false,
         };
         let staged = prepare(&mut stage, payload)?;
         Ok(Some(Prepared { op: entry.name, staged, events: stage.events, deferred: stage.deferred }))
@@ -465,6 +468,7 @@ impl<'a> Ctx<'a> {
                     thread: self.thread,
                     events: Vec::new(),
                     deferred: Vec::new(),
+                    as_text: false,
                 };
                 let out = prepare(&mut stage, &payload)?;
                 let Unlocked {
@@ -523,9 +527,72 @@ type HandlerFn = Arc<dyn Fn(&mut Ctx, &Value) -> Result<Value, BusError> + Send 
 
 struct Handler {
     call: HandlerFn,
+    /// The same handler for a caller that takes text ([`Answer::Text`]); queries have one.
+    read: Option<ReadFn>,
 }
 
-type UnlockedFn = Arc<dyn Fn(&mut Unlocked, &Value) -> Result<Value, BusError> + Send + Sync>;
+/// A query's handler with its result left as it is: written out as text once the store is free
+/// again, so a long list is not turned into JSON values under the lock, nor at all.
+type ReadFn = Arc<dyn Fn(&mut Ctx, &Value) -> Result<Unwritten, BusError> + Send + Sync>;
+type Unwritten = Box<dyn FnOnce() -> serde_json::Result<String>>;
+
+type UnlockedFn = Arc<dyn Fn(&mut Unlocked, &Value) -> Result<Answer, BusError> + Send + Sync>;
+
+/// What a query answered: JSON values for a caller in this process, or the text a socket sends,
+/// written straight from the typed result. A page of a chat is a megabyte; as values it was
+/// some hundred thousand allocations, made to be written out again and dropped.
+enum Answer {
+    Tree(Value),
+    Text(String),
+}
+
+impl Answer {
+    fn of<T: serde::Serialize>(ctx: &Unlocked, op: &str, result: T) -> Result<Answer, BusError> {
+        let made = if ctx.as_text { serde_json::to_string(&result).map(Answer::Text) } else { serde_json::to_value(result).map(Answer::Tree) };
+        made.map_err(|e| BusError::internal(format!("serializing {op} result: {e}")))
+    }
+}
+
+/// An event as whoever listens gets it: one copy for all of them, and one line for every socket
+/// that sends it, written when the first one does. Some ten watchers listen for as long as the
+/// engine runs, and each took a copy of its own of every piece of every reply.
+///
+/// It reads as the [`Event`] it is. Its name is here by itself, since that is all most
+/// watchers look at: one that began as a line ([`Engine::emit_line`]) is not read for it.
+pub struct Sent {
+    pub ev: String,
+    event: std::sync::OnceLock<Event>,
+    line: std::sync::OnceLock<String>,
+}
+
+impl Sent {
+    /// The event as a line of the socket.
+    pub fn line(&self) -> &str {
+        self.line.get_or_init(|| serde_json::to_string(&**self).unwrap_or_default())
+    }
+}
+
+impl From<Event> for Sent {
+    fn from(event: Event) -> Self {
+        Sent { ev: event.ev.clone(), event: event.into(), line: Default::default() }
+    }
+}
+
+impl std::fmt::Debug for Sent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(&**self, f)
+    }
+}
+
+impl std::ops::Deref for Sent {
+    type Target = Event;
+    fn deref(&self) -> &Event {
+        self.event.get_or_init(|| {
+            let line = self.line.get().map_or("", String::as_str);
+            serde_json::from_str(line).unwrap_or_else(|_| Event::new(self.ev.clone(), String::new(), Actor::System, Value::Null))
+        })
+    }
+}
 
 type PrepareFn =
     Arc<dyn Fn(&mut Unlocked, &Value) -> Result<Box<dyn Any + Send>, BusError> + Send + Sync>;
@@ -540,7 +607,7 @@ pub struct Engine {
     unlocked: HashMap<&'static str, UnlockedFn>,
     /// The read/external phase of a staged mutation, run before the transaction opens (D149).
     prepares: HashMap<&'static str, PrepareFn>,
-    events_tx: broadcast::Sender<Event>,
+    events_tx: broadcast::Sender<Arc<Sent>>,
     started: Instant,
     quit: Notify,
     quitting: AtomicBool,
@@ -558,6 +625,8 @@ pub struct Engine {
     /// short keys are found with a handful of compares, where `HashMap` runs SipHash each time
     /// (11 % of `session.input`).
     ptys: std::sync::Mutex<BTreeMap<Id, Arc<Pty>>>,
+    /// `session.screen`'s terminal emulators, one per live PTY read that way. Its own locks.
+    pub(crate) screens: crate::screen::Screens,
     /// Session name → id for the live PTYs above, so `session.input` can resolve a keystroke's
     /// target without a `SELECT` (D148).
     pty_ids: std::sync::Mutex<BTreeMap<String, Id>>,
@@ -570,6 +639,8 @@ pub struct Engine {
     pub(crate) next_mirror: AtomicI64,
     pub(crate) watchers: std::sync::Mutex<HashMap<String, crate::watch::Root>>,
     pub(crate) provider_updates: std::sync::Mutex<HashSet<String>>,
+    /// Claude Code's models as it lists them (`provider_models`). Its own lock; never the store's.
+    pub provider_models: crate::provider_models::Models,
     pub(crate) creating_sessions: std::sync::Mutex<HashSet<String>>,
     pub(crate) watcher_registrations: std::sync::Mutex<HashSet<String>>,
     pub(crate) ui: std::sync::Mutex<UiRuntime>,
@@ -581,6 +652,16 @@ pub struct Engine {
     pub(crate) resource_disk_refresh: std::sync::Mutex<(bool, Option<Instant>)>,
     /// Who holds which Android device (`device_lease`). Its own lock; never the store's.
     pub(crate) device_leases: crate::device_lease::Leases,
+    /// Who runs something large on the machine and who waits to (`turns`). Its own lock.
+    pub(crate) turns: crate::turns::Turns,
+    /// Background runs (`runs`): commands that outlive the shell that started them. Its own lock.
+    pub(crate) runs: crate::runs::Runs,
+    /// The files of each checkout before its turns (`undo`). Its own locks; never the store's.
+    pub(crate) undo: crate::undo::Undo,
+    /// What moved on the shared branch under each session (`behind`). Its own locks too.
+    pub(crate) behind: crate::behind::Behind,
+    /// The newest priority message each session's hooks have been told of ([`Engine::mail_hint`]).
+    mail_hinted: std::sync::Mutex<HashMap<Id, Id>>,
     /// The desktop apps that offered to draw designs for `design.render`, and the renders
     /// waiting on them (`design_render`). Its own lock; never the store's.
     pub(crate) renders: crate::design_render::Renders,
@@ -594,8 +675,22 @@ pub struct Engine {
     pub(crate) skill_refresh: crate::skills::Refresher,
     /// The Money space's ledger (`money.db` beside the store), opened on first use.
     pub(crate) money: std::sync::Mutex<Option<relay_money::ledger::Ledger>>,
+    /// Bank connections through Plaid (`plaid.db` beside the store), opened on first use.
+    pub(crate) banks: std::sync::Mutex<Option<crate::plaid::Store>>,
     /// Threads (`threads.db` beside the store, opened on first use) and their running agents.
     pub(crate) threads: crate::threads::Hub,
+    /// Chats (`chats.db` beside the store, opened on first use) and the agents that run as
+    /// streams (`chat`). Its own locks; never the store's.
+    pub(crate) chats: crate::chat::Hub,
+    /// What past chats came to (`past.db` beside the store, opened on first use). Its own lock.
+    pub(crate) past: crate::past::Hub,
+    /// Jobs split over several chats (`chat.split`).
+    pub(crate) splits: crate::split::Hub,
+    /// What GitHub says of each open chat's branch, and when each project is next asked
+    /// (`chat_pr`). Its own lock; never the store's.
+    pub(crate) prs: crate::chat_pr::Prs,
+    /// What chats keep in their temporary folders, as last measured, and their limits.
+    pub chat_tmp_held: crate::chat_tmp::Held,
     /// The local model server Threads may run on (`local_models`), when one runs.
     pub(crate) local: crate::local_models::Local,
     /// Arbiter's desk: its book (`arbiter.db`, opened on first use), the exchange and the lock
@@ -603,6 +698,9 @@ pub struct Engine {
     pub(crate) arbiter: crate::arbiter::Desk,
     /// Avex's training history (`gym.db`, opened on first use) and its loaded copy.
     pub(crate) gym: crate::gym::Shelf,
+    /// Avex RS's store (`avex.db` beside the store), opened on first use: what `gym.sync` applies
+    /// and, once live, what the gym readings read (`crate::gym::history`).
+    pub(crate) avex: std::sync::Mutex<Option<relay_gym::avex::Avex>>,
     /// Aide's file (`aide.db`, opened on first use) and what its scheduler and watcher share.
     pub(crate) aide: crate::aide::Shelf,
     /// The Clips space's file (`clips.db`, opened on first use) and what its threads share.
@@ -632,6 +730,7 @@ impl Engine {
                 in_flight_done: std::sync::Condvar::new(),
                 ptys: std::sync::Mutex::new(BTreeMap::new()),
                 pty_ids: std::sync::Mutex::new(BTreeMap::new()),
+                screens: Default::default(),
                 shell_ptys: std::sync::Mutex::new(HashSet::new()),
                 mirrors: std::sync::Mutex::new(HashMap::new()),
                 device_runs: std::sync::Mutex::new(HashMap::new()),
@@ -639,6 +738,7 @@ impl Engine {
                 next_mirror: AtomicI64::new(1),
                 watchers: std::sync::Mutex::new(HashMap::new()),
                 provider_updates: std::sync::Mutex::new(HashSet::new()),
+                provider_models: crate::provider_models::Models::new(instance != Instance::Test),
                 creating_sessions: std::sync::Mutex::new(HashSet::new()),
                 watcher_registrations: std::sync::Mutex::new(HashSet::new()),
                 ui: std::sync::Mutex::new(UiRuntime::default()),
@@ -649,15 +749,27 @@ impl Engine {
                 resource_disk: std::sync::Mutex::new(HashMap::new()),
                 resource_disk_refresh: std::sync::Mutex::new((false, None)),
                 device_leases: Default::default(),
+                turns: crate::turns::Turns::default(),
+                runs: crate::runs::Runs::default(),
+                undo: crate::undo::Undo::default(),
+                behind: crate::behind::Behind::default(),
+                mail_hinted: std::sync::Mutex::new(HashMap::new()),
                 renders: Default::default(),
                 pictures: Default::default(),
                 build_seeds: Default::default(),
                 skill_refresh: Default::default(),
                 money: Default::default(),
+                banks: Default::default(),
                 threads: Default::default(),
+                chats: Default::default(),
+                past: Default::default(),
+                splits: Default::default(),
+                prs: Default::default(),
+                chat_tmp_held: Default::default(),
                 local: Default::default(),
                 arbiter: Default::default(),
                 gym: Default::default(),
+                avex: Default::default(),
                 aide: Default::default(),
                 clips: Default::default(),
                 video: Default::default(),
@@ -678,14 +790,23 @@ impl Engine {
             "{} is not in the registry",
             O::NAME
         );
-        let call: HandlerFn = Arc::new(move |ctx: &mut Ctx, v: &Value| {
+        let run = Arc::new(move |ctx: &mut Ctx, v: &Value| {
             let p: O::Payload =
                 serde::Deserialize::deserialize(v).map_err(|e| BusError::schema(O::NAME, e))?;
-            let r = f(ctx, p)?;
-            serde_json::to_value(r)
+            f(ctx, p)
+        });
+        let read = matches!(O::META.kind, OpKind::Query).then(|| {
+            let run = run.clone();
+            Arc::new(move |ctx: &mut Ctx, v: &Value| {
+                let r = run(ctx, v)?;
+                Ok(Box::new(move || serde_json::to_string(&r)) as Unwritten)
+            }) as ReadFn
+        });
+        let call: HandlerFn = Arc::new(move |ctx: &mut Ctx, v: &Value| {
+            serde_json::to_value(run(ctx, v)?)
                 .map_err(|e| BusError::internal(format!("serializing {} result: {e}", O::NAME)))
         });
-        self.handlers.insert(O::NAME, Handler { call });
+        self.handlers.insert(O::NAME, Handler { call, read });
     }
 
     /// Register `O` as an op that runs with no transaction open. Restricted to queries: an
@@ -708,8 +829,7 @@ impl Engine {
             let p: O::Payload =
                 serde::Deserialize::deserialize(v).map_err(|e| BusError::schema(O::NAME, e))?;
             let r = f(ctx, p)?;
-            serde_json::to_value(r)
-                .map_err(|e| BusError::internal(format!("serializing {} result: {e}", O::NAME)))
+            Answer::of(ctx, O::NAME, r)
         });
         self.unlocked.insert(O::NAME, call);
     }
@@ -736,7 +856,26 @@ impl Engine {
         let call: UnlockedFn = Arc::new(move |ctx: &mut Unlocked, v: &Value| {
             let p: O::Payload =
                 serde::Deserialize::deserialize(v).map_err(|e| BusError::schema(O::NAME, e))?;
-            f(ctx, p)
+            f(ctx, p).map(Answer::Tree)
+        });
+        self.unlocked.insert(O::NAME, call);
+    }
+
+    /// [`Engine::register_unlocked`] for a query whose result is mostly JSON text already, as it
+    /// is stored: `f` writes the whole result as text, which goes out as it is. `f` must write
+    /// exactly what an `O::Result` would be; the handler keeps a test that says so.
+    pub fn register_unlocked_text<O: Op>(
+        &mut self,
+        f: impl Fn(&mut Unlocked, O::Payload) -> Result<String, BusError> + Send + Sync + 'static,
+    ) {
+        debug_assert!(matches!(O::META.kind, OpKind::Query), "{} mutates; it cannot run outside the transaction", O::NAME);
+        let call: UnlockedFn = Arc::new(move |ctx: &mut Unlocked, v: &Value| {
+            let p: O::Payload = serde::Deserialize::deserialize(v).map_err(|e| BusError::schema(O::NAME, e))?;
+            let text = f(ctx, p)?;
+            if ctx.as_text {
+                return Ok(Answer::Text(text));
+            }
+            serde_json::from_str(&text).map(Answer::Tree).map_err(|e| BusError::internal(format!("reading {} result: {e}", O::NAME)))
         });
         self.unlocked.insert(O::NAME, call);
     }
@@ -772,7 +911,7 @@ impl Engine {
             serde_json::to_value(r)
                 .map_err(|e| BusError::internal(format!("serializing {} result: {e}", O::NAME)))
         });
-        self.handlers.insert(O::NAME, Handler { call });
+        self.handlers.insert(O::NAME, Handler { call, read: None });
     }
 
     /// Whether `op` was registered with [`Engine::register_staged`].
@@ -804,13 +943,19 @@ impl Engine {
     pub fn uptime_s(&self) -> u64 {
         self.started.elapsed().as_secs()
     }
-    pub fn subscribe(&self) -> broadcast::Receiver<Event> {
+    pub fn subscribe(&self) -> broadcast::Receiver<Arc<Sent>> {
         self.events_tx.subscribe()
     }
     /// Emit a system-originated event (reconcile, watchers). Never fails.
     pub fn emit_system(&self, ev: &str, payload: Value) {
         let e = Event::new(ev, crate::time::now(), Actor::System, payload);
-        let _ = self.events_tx.send(e);
+        let _ = self.events_tx.send(Arc::new(e.into()));
+    }
+    /// [`Engine::emit_system`] for a payload that is JSON text already, as `at` is the moment it
+    /// is of: it goes out on every socket as it is, with no tree of values made of it.
+    pub(crate) fn emit_line(&self, ev: &str, at: &str, payload: &str) {
+        let line = format!(r#"{{"v":{ENVELOPE_V},"ev":"{ev}","ts":"{at}","actor":"system","payload":{payload}}}"#);
+        let _ = self.events_tx.send(Arc::new(Sent { ev: ev.to_string(), event: Default::default(), line: line.into() }));
     }
     pub fn request_quit(&self) {
         self.quitting.store(true, Ordering::SeqCst);
@@ -823,6 +968,15 @@ impl Engine {
         }
         self.quit.notified().await;
     }
+    /// Where chats keep their temporary files, a folder each by the session's name, which goes
+    /// when the chat closes (`disk_sweep`). A test engine's is beside its own store.
+    pub fn chat_tmp(&self) -> std::path::PathBuf {
+        match (self.instance, self.store.path().parent().filter(|dir| !dir.as_os_str().is_empty())) {
+            (Instance::Test, Some(dir)) => dir.join("chat-tmp"),
+            (Instance::Test, None) => std::env::temp_dir().join(format!("relay-chat-tmp-{}", std::process::id())),
+            (instance, _) => instance.chat_tmp(),
+        }
+    }
     pub fn is_quitting(&self) -> bool {
         self.quitting.load(Ordering::SeqCst)
     }
@@ -832,8 +986,59 @@ impl Engine {
 
     // ------------------------------------------------------------------ PTY registry
 
+    /// How long an agent's question holds it before it goes on: shorter for a test.
+    #[doc(hidden)]
+    pub fn set_ask_wait(&self, wait: std::time::Duration) {
+        self.chats.ask_wait_ms.store(wait.as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
+    }
     pub fn pty(&self, session_id: Id) -> Option<Arc<Pty>> {
         self.ptys.lock().unwrap_or_else(PoisonError::into_inner).get(&session_id).cloned()
+    }
+    /// Start a turn in a session that is asleep at its prompt, with `text` as what it is told. A
+    /// session in the middle of a turn is left alone: false, and whatever it must hear has to
+    /// reach it another way (its mail). Never with the store held.
+    pub(crate) fn wake(&self, session_id: Id, text: &str) -> bool {
+        // A chat's agent has no terminal to type into: the words go down its stream.
+        let Some(pty) = self.pty(session_id) else { return crate::chat::wake(self, session_id, text) };
+        if !pty.claim_idle_edge() {
+            return false;
+        }
+        let woken = self.system_write("session.nudge", None, None, Some(session_id), json!({"text": text}), |tx, now| {
+            let changed = tx.execute("UPDATE sessions SET state='running',updated_at=?1 WHERE id=?2 AND state='idle'", rusqlite::params![now, session_id]).map_err(internal)?;
+            let mut events = Vec::new();
+            if changed > 0 {
+                if let Some(row) = crate::sessions::by_id(tx, session_id)? {
+                    events.push(("session.changed".to_string(), serde_json::to_value(row.session).map_err(internal)?));
+                }
+            }
+            Ok((changed > 0, events))
+        });
+        if !matches!(woken, Ok(true)) {
+            return false;
+        }
+        // As a paste, so its line breaks stay in it, and its Enter on its own a moment later, so
+        // the program does not take the two as one (as chat.send types).
+        let typed = pty.write(&crate::pty::paste_bytes(text, pty.bracketed_paste())).and_then(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(90));
+            pty.write(b"\r")
+        });
+        match typed {
+            Ok(_) => true,
+            Err(error) => {
+                tracing::warn!(session_id, %error, "could not wake a session");
+                false
+            }
+        }
+    }
+    /// Every running agent: its session and its process. A person's shell is not one.
+    pub(crate) fn agent_pids(&self) -> Vec<(Id, u32)> {
+        let shells = self.shell_ptys.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let mut agents: Vec<(Id, u32)> = self.ptys.lock().unwrap_or_else(PoisonError::into_inner).iter()
+            .filter(|(id, _)| !shells.contains(id))
+            .map(|(id, pty)| (*id, pty.pid()))
+            .collect();
+        agents.extend(crate::chat::agent_pids(self));
+        agents
     }
     /// The live PTY for a session name, if it has one. `None` also means "not in the map" —
     /// callers that need to tell an unknown session from an unspawned one must ask the store.
@@ -875,6 +1080,9 @@ impl Engine {
             .unwrap_or_else(PoisonError::into_inner)
             .retain(|_, id| *id != session_id);
         self.shell_ptys.lock().unwrap_or_else(PoisonError::into_inner).remove(&session_id);
+        self.screens.forget(session_id);
+        // Whatever runs the session goes: an agent run as a chat has no PTY to hand back.
+        crate::chat::close(self, session_id);
         self.ptys.lock().unwrap_or_else(PoisonError::into_inner).remove(&session_id)
     }
     pub fn live_pty_count(&self) -> usize {
@@ -891,10 +1099,14 @@ impl Engine {
     pub fn session_pids(&self) -> HashMap<u32, String> {
         let names: Vec<(String, Id)> = self.pty_ids.lock().unwrap_or_else(PoisonError::into_inner).iter().map(|(name, id)| (name.clone(), *id)).collect();
         let ptys = self.ptys.lock().unwrap_or_else(PoisonError::into_inner);
-        names
+        let mut pids: HashMap<u32, String> = names
             .into_iter()
             .filter_map(|(name, id)| ptys.get(&id).filter(|pty| !pty.exited()).map(|pty| (pty.pid(), name)))
-            .collect()
+            .collect();
+        drop(ptys);
+        // An agent run as a chat is its session as much as one in a terminal.
+        pids.extend(crate::chat::pids(self));
+        pids
     }
     /// Kill every child (SPEC §14 persistence model: after a restart PTYs are dead and the
     /// resume flow takes over) and mark their sessions restorable. Idempotent.
@@ -902,6 +1114,7 @@ impl Engine {
         crate::handlers::integration::shutdown(self);
         crate::local_models::stop(self);
         crate::video::shutdown(self);
+        crate::chat::shutdown(self);
         for (_, mirror) in self.mirrors.lock().unwrap_or_else(PoisonError::into_inner).drain() {
             mirror.stop();
         }
@@ -1003,7 +1216,7 @@ impl Engine {
         for (ev, payload) in events {
             let mut e = Event::new(ev, now.clone(), Actor::System, payload);
             e.project_id = project_id;
-            let _ = self.events_tx.send(e);
+            let _ = self.events_tx.send(Arc::new(e.into()));
         }
         drop(conn);
         Ok(out)
@@ -1042,30 +1255,45 @@ impl Engine {
 
     /// The pipeline. Synchronous; holds the store lock for the handler's duration.
     pub fn dispatch(&self, req: Request, door: Door) -> Response {
-        self.dispatch_with_watch_state(req, door, None, None)
+        self.dispatch_with_watch_state(req, door, None, None, None)
     }
 
     /// [`Engine::dispatch`] for a request from thread `thread`'s agent: the socket door knows it
     /// by the process that connected (`peer::Peer::Thread`), and the handler finds it in
     /// [`Ctx::thread`]. Nothing a request carries can claim a thread.
     pub fn dispatch_from_thread(&self, req: Request, door: Door, thread: Id) -> Response {
-        self.dispatch_with_watch_state(req, door, None, Some(thread))
+        self.dispatch_with_watch_state(req, door, None, Some(thread), None)
     }
 
     /// [`Engine::dispatch`] or [`Engine::dispatch_from_thread`], by who sent it: the socket door
     /// passes every request from a connection through this, so no path it takes drops the
     /// thread a handler's checks depend on.
     pub fn dispatch_as(&self, req: Request, door: Door, thread: Option<Id>) -> Response {
-        self.dispatch_with_watch_state(req, door, None, thread)
+        self.dispatch_with_watch_state(req, door, None, thread, None)
+    }
+
+    /// [`Engine::dispatch_as`] for the socket door, with the line to send. A query's result is
+    /// in the line alone, not in the response: it never was a tree of values.
+    pub fn dispatch_line(&self, req: Request, thread: Option<Id>) -> (Response, String) {
+        let mut text = None;
+        let response = self.dispatch_with_watch_state(req, Door::Socket, None, thread, Some(&mut text));
+        let mut line = serde_json::to_string(&response).unwrap_or_default();
+        if let Some(text) = text {
+            // Where the result stands in an answer: after `ok`, before the sideband.
+            const OK: &str = "\"ok\":true";
+            let at = line.find(OK).map_or(line.len() - 1, |at| at + OK.len());
+            line.insert_str(at, &[",\"result\":", text.as_str()].concat());
+        }
+        (response, line)
     }
 
     pub(crate) fn dispatch_socket_watch(&self, req: Request, already_watching: bool, thread: Option<Id>) -> Response {
-        self.dispatch_with_watch_state(req, Door::Socket, Some(already_watching), thread)
+        self.dispatch_with_watch_state(req, Door::Socket, Some(already_watching), thread, None)
     }
 
-    fn dispatch_with_watch_state(&self, req: Request, door: Door, watching: Option<bool>, thread: Option<Id>) -> Response {
+    fn dispatch_with_watch_state(&self, req: Request, door: Door, watching: Option<bool>, thread: Option<Id>, text: Option<&mut Option<String>>) -> Response {
         let id = req.id;
-        let mut response = match self.dispatch_inner(&req, door, watching, thread) {
+        let mut response = match self.dispatch_inner(&req, door, watching, thread, text) {
             Ok(resp) => resp,
             Err(e) => Response::err(id, e),
         };
@@ -1073,33 +1301,54 @@ impl Engine {
         // audit record. Resolve the actor again after the transaction so acknowledgements and
         // idempotent replays always carry the live count. Authentication failures get no hint.
         response.mail = self.mail_hint(&req, door);
+        response.told = self.told(&req, door);
         response
+    }
+
+    /// What a hook puts before its agent besides mail (`behind`). Only the hooks whose answer
+    /// Claude Code reads take it, so it is not spent on one that does not.
+    fn told(&self, req: &Request, door: Door) -> Option<String> {
+        if req.op != "session.report" || !crate::behind::any(self) || !matches!(req.payload["data"]["hook_event_name"].as_str(), Some("PostToolUse" | "PostToolUseFailure" | "UserPromptSubmit")) {
+            return None;
+        }
+        let caller = self.caller(&self.store.lock(), req, door)?;
+        crate::behind::news(self, caller)
+    }
+
+    /// The live session a request is from, authenticated as [`Engine::resolve_actor`] does it.
+    fn caller(&self, conn: &rusqlite::Connection, req: &Request, door: Door) -> Option<Id> {
+        let row = crate::sessions::by_name(conn, req.actor.session_name()?).ok()?;
+        let known = !matches!(door, Door::Socket) || !row.token.is_empty() && req.token.as_deref() == Some(row.token.as_str());
+        known.then_some(row.session.id)
     }
 
     /// The post-commit `mail` sideband: the same authentication [`Engine::resolve_actor`] does,
     /// and the count, under one acquisition of the store lock rather than two. A request that
     /// cannot be attributed to a live, authenticated session gets no hint, exactly as before.
     fn mail_hint(&self, req: &Request, door: Door) -> Option<MailHint> {
-        let name = req.actor.session_name()?;
+        req.actor.session_name()?;
         let conn = self.store.lock();
-        let row = crate::sessions::by_name(&conn, name).ok()?;
-        if matches!(door, Door::Socket) {
-            let token = req.token.as_deref()?;
-            if row.token.is_empty() || row.token != token {
+        let caller = self.caller(&conn, req, door)?;
+        let (count, newest): (i64, Option<Id>) = conn
+            .prepare_cached(UNREAD_PRIORITY_SQL)
+            .ok()?
+            .query_row([caller], |row| Ok((row.get(0)?, row.get(1)?)))
+            .ok()?;
+        // The lifecycle hooks report every tool call, and what they are told is put before the
+        // agent: there a message is mentioned once. The agent's own calls are told every time.
+        if req.op == "session.report" {
+            let newest = newest?;
+            let mut hinted = self.mail_hinted.lock().unwrap_or_else(PoisonError::into_inner);
+            if hinted.insert(caller, newest).is_some_and(|before| before >= newest) {
                 return None;
             }
         }
-        let count: i64 = conn
-            .prepare_cached(UNREAD_PRIORITY_SQL)
-            .ok()?
-            .query_row([row.session.id], |row| row.get(0))
-            .ok()?;
         (count > 0).then(|| MailHint {
             priority: u32::try_from(count).unwrap_or(u32::MAX),
         })
     }
 
-    fn dispatch_inner(&self, req: &Request, door: Door, watching: Option<bool>, thread: Option<Id>) -> Result<Response, BusError> {
+    fn dispatch_inner(&self, req: &Request, door: Door, watching: Option<bool>, thread: Option<Id>, text: Option<&mut Option<String>>) -> Result<Response, BusError> {
         // envelope
         if req.v != ENVELOPE_V {
             return Err(BusError::envelope(format!(
@@ -1201,7 +1450,7 @@ impl Engine {
         // Slow reads run with nothing locked (D149). Queries are never audited, so there is no
         // row to append and no transaction to keep open across an `adb`, `gh` or `gix` call.
         if let Some(h) = self.unlocked.get(entry.name).cloned() {
-            return self.dispatch_unlocked(req, entry, session_id, thread, h);
+            return self.dispatch_unlocked(req, entry, session_id, thread, h, text);
         }
         // Implementation availability is deliberately checked after authorization: an
         // unfinished surface must not become a side door around role/scope policy.
@@ -1228,6 +1477,7 @@ impl Engine {
                     thread,
                     events: Vec::new(),
                     deferred: Vec::new(),
+                    as_text: false,
                 };
                 let out = prepare(&mut stage, &req.payload);
                 let Unlocked {
@@ -1277,7 +1527,16 @@ impl Engine {
             staged,
             thread,
         };
-        let outcome = (h.call)(&mut ctx, &req.payload);
+        // An unaudited query for a socket is written as text after the commit; everything else
+        // answers with values, which the audit row and a reply's last step read.
+        let mut unwritten = None;
+        let outcome = match h.read.as_ref().filter(|_| !audited && text.is_some()) {
+            Some(read) => read(&mut ctx, &req.payload).map(|write| {
+                unwritten = Some(write);
+                Value::Null
+            }),
+            None => (h.call)(&mut ctx, &req.payload),
+        };
         let Ctx {
             events,
             undo,
@@ -1320,6 +1579,16 @@ impl Engine {
                 tx.commit().map_err(internal)?;
                 self.publish(conn, span, events, after_commit);
                 let mut result = outcome?;
+                if let (Some(write), Some(text)) = (unwritten, text) {
+                    let written = write().map_err(|e| BusError::internal(format!("serializing {} result: {e}", entry.name)))?;
+                    let Some(finish) = finish_reply else {
+                        *text = Some(written);
+                        return Ok(Response { result: None, ..Response::ok(req.id, Value::Null) });
+                    };
+                    result = serde_json::from_str(&written).map_err(internal)?;
+                    finish(self, &mut result);
+                    return Ok(Response::ok(req.id, result));
+                }
                 if let Some(finish) = finish_reply {
                     finish(self, &mut result);
                 }
@@ -1376,7 +1645,7 @@ impl Engine {
         after_commit: Vec<Box<dyn FnOnce(Arc<Engine>) + Send + 'static>>,
     ) {
         for ev in events {
-            let _ = self.events_tx.send(ev);
+            let _ = self.events_tx.send(Arc::new(ev.into()));
         }
         drop(conn);
         span.finish();
@@ -1459,6 +1728,7 @@ impl Engine {
         session_id: Option<Id>,
         thread: Option<Id>,
         h: UnlockedFn,
+        text: Option<&mut Option<String>>,
     ) -> Result<Response, BusError> {
         let mut ctx = Unlocked {
             engine: self,
@@ -1472,6 +1742,7 @@ impl Engine {
             thread,
             events: Vec::new(),
             deferred: Vec::new(),
+            as_text: text.is_some(),
         };
         let outcome = h(&mut ctx, &req.payload);
         let Unlocked {
@@ -1480,10 +1751,17 @@ impl Engine {
         // A failed query publishes nothing, the same way a rolled-back handler does.
         let result = outcome?;
         for ev in events {
-            let _ = self.events_tx.send(ev);
+            let _ = self.events_tx.send(Arc::new(ev.into()));
         }
         self.run_deferred(deferred);
-        Ok(Response::ok(req.id, result))
+        Ok(match (result, text) {
+            (Answer::Tree(value), _) => Response::ok(req.id, value),
+            (Answer::Text(result), Some(text)) => {
+                *text = Some(result);
+                Response { result: None, ..Response::ok(req.id, Value::Null) }
+            }
+            (Answer::Text(_), None) => return Err(BusError::internal(format!("{} was answered as text to a caller that takes values", req.op))),
+        })
     }
 
     /// Whether this request is certain to be answered from memory alone, so a door can run it
@@ -1665,7 +1943,7 @@ impl Engine {
 
 }
 
-const UNREAD_PRIORITY_SQL: &str = "SELECT COUNT(*) FROM message_recipients r
+const UNREAD_PRIORITY_SQL: &str = "SELECT COUNT(*), MAX(m.id) FROM message_recipients r
      JOIN messages m ON m.id = r.message_id
      WHERE r.session_id = ?1 AND r.acked_at IS NULL AND m.priority = 1";
 

@@ -2,7 +2,9 @@
 
 Each task-run is a real thread on the local model: `thread.create` with the prompt, its followups
 with `thread.send`, each turn waited for by polling `thread.get` (only the messages after the last
-one seen) until the thread stops working, then graded and deleted. Read-only tasks run side by side
+one seen) until the thread stops working, then graded and deleted. With `chat=True` each is a v5
+chat instead (docs/V5.md, step 6): a session with no folder on the local model, written to with
+`chat.write` and read with `chat.get`, graded the same way. Read-only tasks run side by side
 up to the server's slot count; a task that `mutates` runs alone and the ledger is restored from the
 snapshot after it. A read-only task whose agent changed the ledger anyway is restored too, once the
 tasks beside it are done, and those are flagged.
@@ -51,18 +53,32 @@ NOT_IN_ALL = {"smoke"}
 V2 = "v2"
 #: The third, harder suite, asked in the v2 world: tasks/v3/*.json.
 V3 = "v3"
+#: The fourth, harder still, asked in the v2 world: tasks/v4/*.json (some kept from v1 and v2).
+V4 = "v4"
+#: The fifth, after v4 reached 90% on Bonsai: tasks/v5/*.json, in the v2 world.
+V5 = "v5"
+#: The sixth, after v5 reached 85%: tasks/v6/*.json, in the v2 world.
+V6 = "v6"
 #: The coverage suite, generated (`coverage.py`) and asked in the v2 world: `cov[:seed[:count]]`.
 COV = "cov"
 #: Each suite with a folder of its own (or generated), and the world its tasks are asked in.
-WORLD_OF_SUITE = {V2: V2, V3: V2, COV: V2}
+WORLD_OF_SUITE = {V2: V2, V3: V2, V4: V2, V5: V2, V6: V2, COV: V2}
+
+
+#: The first suite's files (the v1 world), in a folder of their own since 2026-12-01. Retired with
+#: v2: kept so their results can still be read and regraded, run only when named.
+V1_DIR = TASKS_DIR / "v1"
+#: Suites kept for their results, no longer run by default (README, "Suites").
+RETIRED = ("v1", "v2")
 
 
 def suite_files(suite, ids=None):
-    """`all` (every tasks/*.json but the smoke starter), a suite name (tasks/<name>.json), a comma
-    list of names, or paths. `v2` is every tasks/v2/*.json but its smoke starter, which joins it when
-    `ids` name a `v2.smoke.` task; `v2/<name>` is one of them; `v3` likewise for tasks/v3/."""
-    if suite in (None, "", "all"):
-        return sorted(Path(p) for p in glob.glob(str(TASKS_DIR / "*.json")) if Path(p).stem not in NOT_IN_ALL)
+    """`all` or `v1` (every tasks/v1/*.json but the smoke starter), a v1 suite name (`tally`,
+    `smoke`: tasks/v1/<name>.json), a comma list of names, or paths. `v2` is every tasks/v2/*.json but
+    its smoke starter, which joins it when `ids` name a `v2.smoke.` task; `v2/<name>` is one of them;
+    `v3` to `v6` likewise for theirs."""
+    if suite in (None, "", "all", "v1"):
+        return sorted(Path(p) for p in glob.glob(str(V1_DIR / "*.json")) if Path(p).stem not in NOT_IN_ALL)
     out = []
     for part in suite.split(","):
         part = part.strip()
@@ -71,12 +87,13 @@ def suite_files(suite, ids=None):
             smoke = any(i.strip().startswith(f"{part}.smoke") for chunk in (ids or []) for i in chunk.split(","))
             out += sorted(Path(f) for f in glob.glob(str(TASKS_DIR / part / "*.json")) if smoke or Path(f).stem not in NOT_IN_ALL)
         else:
-            out.append(p if p.suffix == ".json" and p.exists() else TASKS_DIR / f"{part}.json")
+            out.append(p if p.suffix == ".json" and p.exists() else (TASKS_DIR if "/" in part else V1_DIR) / f"{part}.json")
     return out
 
 
 def suite_name(path):
-    """`tally` for tasks/tally.json, `v2/tally` for tasks/v2/tally.json (and v3's the same way)."""
+    """`tally` for tasks/v1/tally.json (v1 keeps the names its results carry), `v2/tally` for
+    tasks/v2/tally.json (and v3's and v4's the same way)."""
     path = Path(path).resolve()
     own = any(path.parent == (TASKS_DIR / suite).resolve() for suite in WORLD_OF_SUITE)
     return f"{path.parent.name}/{path.stem}" if own else path.stem
@@ -188,6 +205,63 @@ def turns_of(messages, ops):
     return turns
 
 
+def turns_of_chat(events, ops):
+    """A chat's events (`chat.get`) → turns, shaped as `turns_of` shapes a thread's messages."""
+    turns = []
+    calls_by_id = {}
+
+    def new(prompt):
+        return {"prompt": prompt, "texts": [], "tool_calls": [], "error": None, "checks": []}
+
+    for e in events:
+        ev = e.get("event") or {}
+        kind = ev.get("t")
+        # A helper's own lines, and Relay's words to the agent (mail, a wake), are no turn.
+        if ev.get("parent") or (kind == "user" and ev.get("from") == "relay"):
+            continue
+        if kind == "user":
+            turns.append(new(ev.get("text", "")))
+            continue
+        if not turns:
+            turns.append(new(None))
+        turn = turns[-1]
+        if kind == "text":
+            turn["texts"].append(ev.get("text", ""))
+        elif kind == "call":
+            name = ev.get("name", "")
+            if name == "relay.load":  # the model loading, not a call of the agent's
+                continue
+            call = {"id": ev.get("id"), "name": name, "op": ops.get(grading.op_of(name), grading.op_of(name)),
+                    "input": ev.get("input"), "result": None, "is_error": None}
+            turn["tool_calls"].append(call)
+            calls_by_id[call["id"]] = call
+            turn["texts"].append(None)  # where the call stood
+        elif kind == "output":
+            call = calls_by_id.get(ev.get("id"))
+            if call is not None:
+                call["result"] = ev.get("text", "")
+                call["is_error"] = bool(ev.get("error"))
+        elif kind == "note" and ev.get("kind") == "check":
+            # The first check of a turn went back to the model (`chat_local.rs`, `finished`): the
+            # answer graded is the one after. A second one only says what still does not match.
+            asked_again = not turn["checks"]
+            turn["checks"].append({"text": ev.get("text", ""), "asked_again": asked_again})
+            if asked_again:
+                turn["texts"] = [x for x in turn["texts"] if x is None]
+        elif kind == "note" and ev.get("kind") in ("error", "no_tools"):
+            turn["error"] = ev.get("text", "")
+        elif kind == "done" and not ev.get("ok"):
+            turn["error"] = turn["error"] or ev.get("error") or f"the turn ended: {ev.get('stop') or 'failed'}"
+        elif kind == "ended" and ev.get("why") not in ("closed", "unloaded"):
+            turn["error"] = turn["error"] or f"the agent ended: {ev.get('detail') or ev.get('why')}"
+    for t in turns:
+        texts = t.pop("texts")
+        t["text"] = "\n\n".join(x for x in texts if x)
+        last_call = max((i for i, x in enumerate(texts) if x is None), default=-1)
+        t["final"] = "\n\n".join(x for x in texts[last_call + 1:] if x)
+    return turns
+
+
 # ── token usage from Claude Code's own transcripts ────────────────────────
 
 
@@ -291,8 +365,15 @@ class Gate:
 
 class Runner:
     def __init__(self, engine, tasks, *, truths, runs=1, parallel=1, currency="CAD", fingerprint=None,
-                 turn_timeout=TURN_TIMEOUT, poll=POLL, raw_path=None, model=MODEL_ID):
+                 turn_timeout=TURN_TIMEOUT, poll=POLL, raw_path=None, model=MODEL_ID, app_from_source=False, chat=False):
         self.engine = engine
+        #: Each task-run is a v5 chat (`session.create`, `chat.write`, `chat.get`) and not a thread.
+        self.chat = chat
+        self.home = None
+        self.home_lock = threading.Lock()
+        #: Send each task's app (its source, `tally` or `avex`; none for `both`) as the picker
+        #: beside the thread would (variants.json `"app": "source"`).
+        self.app_from_source = app_from_source
         self.tasks = tasks
         self.truths = truths
         self.runs = runs
@@ -347,6 +428,53 @@ class Runner:
                 return got + r["messages"], True
             time.sleep(self.poll)
 
+    # ── a task-run as a chat ─────────────────────────────────────────────
+
+    def _chat_start(self):
+        """A chat with no folder on the model: its session's name."""
+        with self.home_lock:
+            if self.home is None:
+                self.home = self.q("project.home")["id"]
+        return self.q("session.create", {"project_id": self.home, "provider": "claude", "model": self.model})["name"]
+
+    def _chat_wait(self, session, after, started):
+        """Poll until the chat stops working. Returns (new events, timed_out)."""
+        got = []
+        deadline = started + self.turn_timeout
+        while True:
+            r = self.q("chat.get", {"session": session, "after": after} if after is not None else {"session": session})
+            if r["events"]:
+                got += r["events"]
+                after = r["events"][-1]["seq"]
+            if r["chat"]["state"] != "working":
+                return got, False
+            if time.monotonic() >= deadline:
+                try:
+                    self.q("chat.stop", {"session": session})
+                except OpError:
+                    pass
+                r = self.q("chat.get", {"session": session, "after": after} if after is not None else {"session": session})
+                return got + r["events"], True
+            time.sleep(self.poll)
+
+    def _chat_run(self, prompts):
+        """Ask `prompts` in one chat. Returns (session, its events, seconds a turn, timed_out)."""
+        session, events, seconds, timed_out, after = None, [], [], False, None
+        for text in prompts:
+            started = time.monotonic()
+            if session is None:
+                session = self._chat_start()
+            self.q("chat.write", {"session": session, "text": text})
+            got, timed_out = self._chat_wait(session, after, started)
+            seconds.append(round(time.monotonic() - started, 2))
+            events = self.q("chat.get", {"session": session})["events"]
+            after = events[-1]["seq"] if events else None
+            failed = any((e["event"].get("t") == "done" and not e["event"].get("ok")) or
+                         (e["event"].get("t") == "note" and e["event"].get("kind") in ("error", "no_tools")) for e in got)
+            if timed_out or failed:
+                break
+        return session, events, seconds, timed_out
+
     def run_task(self, task, run):
         rec = {k: task.get(k) for k in ("id", "suite", "source", "category", "difficulty", "split", "mutates", "prompt", "params")}
         rec.update({"run": run, "pass": False, "checks": [], "turns": [], "error": None, "timeout": False})
@@ -371,15 +499,19 @@ class Runner:
         messages, seconds, timed_out = [], [], False
         wall = time.time()
         thread_id = None
+        session = None
         try:
-            for n, text in enumerate(prompts):
+            if self.chat:
+                session, messages, seconds, timed_out = self._chat_run(prompts)
+            for n, text in enumerate([] if self.chat else prompts):
                 started = time.monotonic()
+                app = {"app": task["source"]} if self.app_from_source and task.get("source") in ("tally", "avex") else {}
                 if n == 0:
-                    thread = self.q("thread.create", {"text": text, "model": self.model})
+                    thread = self.q("thread.create", {"text": text, "model": self.model, **app})
                     thread_id = thread["id"]
                     after = None
                 else:
-                    self.q("thread.send", {"id": thread_id, "text": text})
+                    self.q("thread.send", {"id": thread_id, "text": text, **app})
                 got, timed_out = self._wait(thread_id, after, started)
                 seconds.append(round(time.monotonic() - started, 2))
                 if thread_id is not None:
@@ -390,7 +522,7 @@ class Runner:
                     break
         except OpError as e:
             rec["error"] = f"{e.op}: {e.code}: {e.message}"
-        turns = turns_of(messages, self.ops)
+        turns = turns_of_chat(messages, self.ops) if self.chat else turns_of(messages, self.ops)
         for t, s in zip(turns, seconds):
             t["seconds"] = s
         thread = {"turns": turns, "error": rec["error"] or next((t["error"] for t in turns if t["error"]), None),
@@ -421,12 +553,19 @@ class Runner:
                         for t in turns]
         rec["tokens"] = self.transcripts.usage(task["prompt"], wall)
         rec["thread_id"] = thread_id
+        if self.chat:
+            rec["session"] = session
         with self.raw_lock:
             if self.raw:
                 self.raw.write(json.dumps({"id": task["id"], "run": run, "messages": messages, "tokens": rec["tokens"]}) + "\n")
         if thread_id is not None:
             try:
                 self.q("thread.delete", {"id": thread_id})
+            except OpError:
+                pass
+        if session is not None:
+            try:
+                self.q("session.close", {"session": session})
             except OpError:
                 pass
         return rec

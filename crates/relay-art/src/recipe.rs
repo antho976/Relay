@@ -1,0 +1,673 @@
+//! What a recipe says, once its Starlark has run: assets as lists of parts (each one shape call
+//! with its options and the line that made it), collision boxes, how each asset is finished, and
+//! where things go in the level. No geometry yet: [`crate::build`] makes that, part by part, so
+//! a part whose options did not change comes from the cache.
+
+use relay_mesh::math::Xf;
+use serde::Serialize;
+
+/// Where in a recipe something was written. Lines and columns count from 1.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Default)]
+pub struct Span {
+    pub file: String,
+    pub line: u32,
+    pub col: u32,
+}
+
+impl std::fmt::Display for Span {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}:{}:{}", self.file, self.line, self.col)
+    }
+}
+
+/// How a part's UVs are laid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Uv {
+    /// Projected on each face's dominant axis, in metres, grain first (kit.py's `uv="box"`).
+    Box,
+    /// As the shape lays them (lathe's `uv="wrap"`, tube, imported meshes).
+    Kept,
+}
+
+/// One shape call, with the options that decide its geometry.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "op", rename_all = "lowercase")]
+pub enum Shape {
+    /// A box `size` long, centred on its origin, its edges rounded by `bev` in `seg` steps.
+    Box { size: [f64; 3], bev: f64, seg: u32 },
+    /// A flat outline in XY with holes, `t` thick from z = 0 up, its rims rounded by `bev`.
+    Sheet { outer: Vec<[f64; 2]>, holes: Vec<Vec<[f64; 2]>>, t: f64, bev: f64, seg: u32 },
+    /// An (r, z) outline turned round Z in `seg` steps. `rim`: profile bands that are worn.
+    Lathe { prof: Vec<[f64; 2]>, seg: u32, rim: Vec<u32>, inside: bool },
+    /// A round bar through `pts` (corners already turned), `radii` one a point.
+    Tube { pts: Vec<[f64; 3]>, radii: Vec<f64>, seg: u32, cap: bool, closed: bool },
+    /// Skinned between loops of equal length. `wear`: worn bands.
+    Loft { loops: Vec<Vec<[f64; 3]>>, cap: [bool; 2], wear: Vec<u32> },
+    /// Triangles given as they are (an imported or computed mesh), with UVs if it has them.
+    Mesh { positions: Vec<[f32; 3]>, tris: Vec<[u32; 3]>, uvs: Option<Vec<[f32; 2]>> },
+    /// Another shape worked on: cut, joined, bevelled, bent ([`crate::solid`]).
+    Solid(Box<Solid>),
+}
+
+/// One step of a `solid` expression.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Solid {
+    /// `how`: cut, join or keep.
+    Mix { of: Shape, how: String, with: Vec<Shape> },
+    Moved {
+        of: Shape,
+        #[serde(serialize_with = "ser_xf")]
+        xf: Xf,
+    },
+    /// Edges sharper than `sharp` degrees rounded `r` wide; only those in the box `within`.
+    Bevel { of: Shape, r: f64, seg: u32, sharp: f64, within: Option<[[f64; 3]; 2]> },
+    Thicken { of: Shape, t: f64 },
+    Smooth { of: Shape, steps: u32, sharp: f64 },
+    Fewer { of: Shape, tris: u32, error: f64 },
+    /// No edge longer than this.
+    Dense { of: Shape, edge: f64 },
+    /// `how`: bend (degrees), twist (degrees) or taper (size at the far end), along `axis`.
+    Warp { of: Shape, how: String, amount: f64, axis: u8, from: Option<f64>, to: Option<f64> },
+    /// Pushed in and out by up to `amount`, in lumps about `size` across.
+    Rough { of: Shape, amount: f64, size: f64, seed: u64 },
+    /// A model from the worktree; only the faces of one of its materials when `only` says so.
+    File { path: String, only: Option<String> },
+    /// Cloth fallen, hung, blown up or worn ([`crate::cloth`]).
+    Cloth(Box<Cloth>),
+    /// A figure as far as the recipe had made it: what its clothes go on.
+    Body(Box<FigureRecipe>),
+}
+
+/// Cloth: what decides how it falls, and what is made of it once it has.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Cloth {
+    pub fall: Fall,
+    /// Its thickness; 0 leaves one sheet of triangles.
+    pub t: f64,
+    /// How wide its border is folded over.
+    pub hem: f64,
+    /// At most about this many triangles; 0 keeps them all.
+    pub tris: u32,
+    /// Not the cloth but a round cord along one of its lines (`seam`, `hem`, `top`), this thick.
+    pub cord: Option<(String, f64)>,
+    /// Not the cloth but what goes on it, of stuff of its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extra: Option<Extra>,
+    /// What is sewn on a garment once it lies.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trim: Option<Box<Trim>>,
+    /// Its triangles below a height are no longer than so much, for what folds as it swings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fine: Option<[f64; 2]>,
+}
+
+/// What is sewn on a garment: how wide, in metres, 0 for none ([`crate::cloth::trim`]).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Trim {
+    /// A collar folded over.
+    pub collar: f64,
+    /// A hood that is down.
+    pub hood: bool,
+    /// Bands at the ends of the sleeves or legs, and at the waist, or round the hem of what has none.
+    pub cuffs: f64,
+    pub band: f64,
+    /// The strip down the front that buttons are on.
+    pub placket: f64,
+    pub pockets: Vec<String>,
+    pub flaps: bool,
+    /// Lapels folded back from an open front, this wide at the top.
+    #[serde(skip_serializing_if = "none")]
+    pub lapels: f64,
+    /// Something else is to lie on it: its edges are ramps and not steps.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub under: bool,
+}
+
+/// What is worn on a garment and is not of its cloth.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Extra {
+    Buttons { n: u32, r: f64 },
+    /// A zip down its front, its teeth `w` wide: open down an open front, closed down a closed one.
+    Zip { w: f64 },
+    Belt { w: f64, t: f64 },
+    Buckle { w: f64 },
+}
+
+/// Everything the simulation depends on, and so its key.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Fall {
+    pub cut: Cut,
+    pub fabric: Fabric,
+    pub step: f64,
+    /// Where it starts; just above what it falls on when left out.
+    #[serde(serialize_with = "ser_some_xf")]
+    pub at: Option<Xf>,
+    pub on: Vec<Shape>,
+    pub floor: Option<f64>,
+    pub pin: Vec<Pin>,
+    /// How much longer the cloth is than the way it is laid, a share.
+    pub slack: f64,
+    /// How untidily it was thrown, 0 to 1 or so, and which way that came out.
+    pub rumple: f64,
+    pub seed: u64,
+    pub friction: f64,
+    pub gravity: f64,
+    pub wind: [f64; 3],
+    pub time: f64,
+    /// How near the middle of the cloth comes to things; from its thickness.
+    pub gap: f64,
+    /// The same between its points.
+    pub least: f64,
+    /// It does not pass through itself.
+    pub layers: bool,
+}
+
+/// How cloth is cut and laid.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Cut {
+    /// `lay`: where each point of the grid starts, row by row.
+    Rect { w: f64, h: f64, lay: Option<Vec<[f64; 3]>> },
+    Sheet { outer: Vec<[f64; 2]>, holes: Vec<Vec<[f64; 2]>> },
+    Pillow { w: f64, h: f64, fill: f64, pucker: f64 },
+    Cushion { w: f64, d: f64, h: f64, r: f64, fill: f64, pucker: f64 },
+    Curtain { w: f64, h: f64, span: f64, folds: u32 },
+    Wear(Box<Wear>),
+}
+
+/// A garment made from the body it is worn on: a shell round it, cut off where it ends, taken
+/// apart into flat pieces and given ease.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Wear {
+    pub on: Shape,
+    /// `shirt`, `trousers`, ..: where it ends is found by the body's bones. Empty: only by `cuts`.
+    pub kind: String,
+    /// How far down the arms, the legs and up the neck it goes, shares of each.
+    pub sleeve: f64,
+    pub leg: f64,
+    pub neck: f64,
+    /// How far it stands off the body.
+    pub ease: f64,
+    /// How much longer its pieces are than the way along the body, and how much wider than round it.
+    pub long: f64,
+    pub wide: f64,
+    /// One skirt round both legs, wider by this many metres each metre down.
+    pub skirt: Option<f64>,
+    /// How far apart the edges of a front left open are.
+    pub open: Option<f64>,
+    pub cuts: Vec<CutOff>,
+    /// The edges that keep their place on the body.
+    pub hold: Vec<String>,
+    /// It goes on over the head, open at the face.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hood: bool,
+    /// Pieces drawn by hand, by name ("front", "back", "sleeve", "hood"): outlines in metres as
+    /// each lies flat, up the body or down the arm. The cloth of that piece takes the drawn shape.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pieces: Vec<(String, Vec<[f64; 2]>)>,
+}
+
+/// Where a garment ends: cut round where a plane meets it nearest `at`, all past it left out.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CutOff {
+    pub name: String,
+    pub at: Spot,
+    /// The way past it.
+    pub way: [f64; 3],
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum Pin {
+    /// `top`, `bottom`, `left`, `right`, `hem` or `corners`.
+    Line(String),
+    /// A place on the flat cloth.
+    Flat([f64; 2]),
+    /// The cloth's point nearest a place, where it is laid.
+    At([f64; 3]),
+}
+
+/// What a fabric weighs (kg a square metre), and how it takes stretching, slanting (N a metre)
+/// and bending (N m).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Fabric {
+    pub weight: f64,
+    pub stretch: f64,
+    pub shear: f64,
+    pub bend: f64,
+    /// How soon air stops it, a second.
+    pub air: f64,
+}
+
+fn ser_some_xf<S: serde::Serializer>(xf: &Option<Xf>, s: S) -> Result<S::Ok, S::Error> {
+    xf.map(|x| x.0).serialize(s)
+}
+
+impl Shape {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Shape::Box { .. } => "box",
+            Shape::Sheet { .. } => "sheet",
+            Shape::Lathe { .. } => "lathe",
+            Shape::Tube { .. } => "tube",
+            Shape::Loft { .. } => "loft",
+            Shape::Mesh { .. } => "mesh",
+            Shape::Solid(_) => "solid",
+        }
+    }
+}
+
+/// A shape in its place in an asset, with how it is painted and unwrapped.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Part {
+    pub shape: Shape,
+    pub mat: String,
+    /// What the faces a cut made are of; `mat` when left out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inside: Option<String>,
+    #[serde(serialize_with = "ser_xf")]
+    pub xf: Xf,
+    /// 0, 1 or 2: the axis the grain (U) follows when projected.
+    pub grain: u8,
+    pub uv: Uv,
+    pub uvscale: f64,
+    /// Wear painted on every face of the part, 0 to 1.
+    pub wear_all: f64,
+    /// Shift the projected UVs by a random amount, so like parts do not repeat the texture.
+    pub offset: bool,
+    /// Which call made it: the recipe line `art_where` answers with.
+    pub span: Span,
+}
+
+fn ser_xf<S: serde::Serializer>(xf: &Xf, s: S) -> Result<S::Ok, S::Error> {
+    xf.0.serialize(s)
+}
+
+/// How `done()` finishes an asset.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Done {
+    /// `hull` (one convex hull), `boxes` (what `hull()` added) or `mesh` (the triangles themselves).
+    pub collide: Collide,
+    /// Reach of the occlusion rays in metres; 0 turns ambient occlusion off.
+    pub ao: f64,
+    /// Edges sharper than this many degrees stay sharp.
+    pub sharp: f64,
+    /// Sparser versions for far away, each a share of the triangles.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lods: Vec<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shatter: Option<Shatter>,
+}
+
+/// An asset broken in pieces, each an asset of its own (`<name>_S00`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Shatter {
+    pub n: u32,
+    pub seed: u64,
+    /// How much longer pieces are along each axis: wood splits along its grain.
+    pub along: [f64; 3],
+    pub mat: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Collide {
+    Hull,
+    Boxes,
+    Mesh,
+    /// None at all: what is finished on the way to something else, such as a figure's body.
+    No,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct HullBox {
+    pub size: [f64; 3],
+    #[serde(serialize_with = "ser_xf")]
+    pub xf: Xf,
+}
+
+/// One asset: what `Asset(name)` collected until `done()`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AssetRecipe {
+    pub name: String,
+    pub parts: Vec<Part>,
+    pub hulls: Vec<HullBox>,
+    pub done: Option<Done>,
+    /// How it is painted, when `texture()` says so.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub texture: Option<crate::tex::Texture>,
+    pub span: Span,
+}
+
+/// A place on a figure: a point of the model, or from a bone (`hand_r`, `hand_r+0,0.1,0`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum Spot {
+    At([f64; 3]),
+    On(String),
+}
+
+/// Helper bones in a figure's arms and legs.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct TwistRecipe {
+    /// How many share out the roll of each forearm, upper arm and thigh.
+    pub count: u32,
+    /// Bones that turn half of what each elbow, knee, wrist, shoulder and hip does.
+    pub bend: bool,
+    #[serde(skip)]
+    pub span: Span,
+}
+
+/// Something with bones: what `Figure(name)` collected until `done()`, and its clips.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct FigureRecipe {
+    pub name: String,
+    pub base: Option<Base>,
+    pub bones: Vec<BoneRecipe>,
+    /// A body made whole (`human()`); `lumps` then melt into it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub human: Option<Box<crate::rig::human::build::HumanRecipe>>,
+    /// Bones that keep its limbs' shape as they bend (`twist()`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub twist: Option<TwistRecipe>,
+    pub lumps: Vec<LumpRecipe>,
+    pub grow: Option<GrowRecipe>,
+    pub parts: Vec<Worn>,
+    pub clothes: Vec<Garment>,
+    pub faces: Vec<FaceShape>,
+    /// A body whose weights the skin takes; its own bones' nearness when left out.
+    pub weights: Option<String>,
+    pub done: Option<Finish>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub texture: Option<crate::tex::Texture>,
+    #[serde(skip)]
+    pub clips: Vec<ClipRecipe>,
+    #[serde(skip)]
+    pub span: Span,
+}
+
+/// A body from a file, to add to.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Base {
+    pub path: String,
+    /// Materials whose faces are left out.
+    pub drop: Vec<String>,
+    pub clips: bool,
+    pub turn: f64,
+    pub scale: f64,
+    #[serde(skip)]
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoneRecipe {
+    pub name: String,
+    pub parent: Option<String>,
+    pub at: Spot,
+    pub rot: [f64; 3],
+    /// A place to hold things: no skin hangs on it.
+    pub socket: bool,
+    #[serde(skip)]
+    pub span: Span,
+}
+
+/// A muscle: a bar from `a` to `b`, or an egg at `a` with half sizes `r`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LumpRecipe {
+    pub bone: Option<String>,
+    pub a: Spot,
+    pub b: Option<Spot>,
+    pub r: [f64; 3],
+    pub rot: [f64; 3],
+    pub melt: f64,
+    pub mat: Option<String>,
+    pub hollow: bool,
+    #[serde(skip)]
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct GrowRecipe {
+    pub cell: f64,
+    pub soft: u32,
+    pub tris: u32,
+    #[serde(skip)]
+    pub span: Span,
+}
+
+/// Clothes cut from the skin over `bones`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Garment {
+    pub mat: String,
+    pub bones: Vec<String>,
+    pub out: f64,
+    pub soft: u32,
+    /// The skin under it is left out.
+    pub hide: bool,
+    #[serde(skip)]
+    pub span: Span,
+}
+
+/// A solid on a figure: held whole by `bone`, as the body's skin under it is ("body", and when
+/// left out and there is a body), or by the bones nearest each point ("auto").
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Worn {
+    pub part: Part,
+    pub on: Option<Spot>,
+    pub bone: Option<String>,
+    /// What it covers is left out, so it does not come through when the body moves.
+    pub hide: bool,
+    /// It swings as the body moves, on bones put in for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub swing: Option<Swing>,
+}
+
+/// How far something worn swings: 1 as its cloth does, less as if it were stiffer; and the most
+/// bones it may take, 0 for as many as it needs.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Swing {
+    pub amount: f64,
+    pub bones: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FaceShape {
+    pub name: String,
+    /// Centre, reach, and how far the middle moves.
+    pub pulls: Vec<(Spot, f64, [f64; 3])>,
+    #[serde(skip)]
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Finish {
+    pub ao: f64,
+    pub sharp: f64,
+    pub lods: Vec<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ClipRecipe {
+    pub name: String,
+    pub seconds: Option<f64>,
+    pub fps: f64,
+    pub looped: bool,
+    pub acts: Vec<(Act, NoSpan)>,
+    #[serde(skip)]
+    pub span: Span,
+}
+
+/// A span that a key does not see.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct NoSpan(pub Span);
+
+impl Serialize for NoSpan {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_unit()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct KeyAt {
+    pub t: f64,
+    pub rot: Option<[f64; 3]>,
+    pub at: Option<[f64; 3]>,
+    pub ease: Ease,
+}
+
+/// How a key is left: `smooth` through it, `stop` at it, or how the way to the next one goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Ease {
+    Smooth,
+    Stop,
+    Linear,
+    Hold,
+    /// Slow, then fast; and the other way.
+    In,
+    Out,
+}
+
+/// One thing done to a clip, in the order written.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Act {
+    Key { bone: String, keys: Vec<KeyAt>, add: bool },
+    Face { name: String, keys: Vec<(f64, f64)> },
+    /// `body`: the rest of the body helps where the limb alone is too short.
+    Reach { bone: String, to: Vec<(f64, Spot)>, pole: Option<Spot>, start: f64, end: Option<f64>, fade: f64, rot: Option<[f64; 3]>, chain: u32, body: bool },
+    Aim { bone: String, to: Vec<(f64, Spot)>, start: f64, end: Option<f64>, fade: f64, most: f64 },
+    /// No bones: every stand found.
+    Plant { bones: Vec<String>, start: f64, end: Option<f64>, fade: f64 },
+    Walk(Walk),
+    /// A clip of a file, or of this figure when there is no path.
+    Use { path: Option<String>, clip: Option<String>, feet: bool, map: Vec<(String, String)> },
+    Layer { clip: String, bones: Vec<String>, weight: f64, start: f64, fade: f64, add: bool },
+    Spring { bone: String, stiff: f64, damp: f64, heavy: f64 },
+    Clean(crate::rig::clean::Clean),
+    Loop { blend: f64 },
+    Speed { by: f64 },
+    Trim { start: f64, end: f64 },
+    Reverse,
+    Mirror,
+    /// `turn`: the way it faces too.
+    RootMotion { turn: bool },
+    InPlace { turn: bool },
+    /// Turned on the spot by so many degrees to its left, in steps, from and to how that clip begins.
+    Turn { by: f64, stand: String },
+    /// What must be true of the finished clip: it moves nothing, and is checked with the rest.
+    Expect(Expect),
+}
+
+/// A bone's place over a time that the finished clip must keep: near a place (which may move),
+/// still, or above or below a height; within `within` metres.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Expect {
+    pub bone: String,
+    pub near: Vec<(f64, Spot)>,
+    pub still: bool,
+    pub above: Option<f64>,
+    pub below: Option<f64>,
+    pub within: f64,
+    pub start: f64,
+    pub end: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Walk {
+    pub speed: f64,
+    pub cycles: u32,
+    /// Each foot, and when in the cycle it lands (0 to 1).
+    pub legs: Vec<(String, f64)>,
+    /// The share of the cycle a foot stands. What is `None` here suits the body and its speed.
+    pub stand: Option<f64>,
+    pub lift: Option<f64>,
+    pub bob: Option<f64>,
+    pub sway: Option<f64>,
+    pub twist: Option<f64>,
+    pub swing: Option<f64>,
+    pub lean: Option<f64>,
+    pub narrow: f64,
+    pub crouch: f64,
+    pub travel: bool,
+    /// Degrees to its left through the whole clip.
+    pub turn: f64,
+    /// Where it goes, from the origin and ahead; its own `cycles` follow from that.
+    pub path: Vec<[f64; 2]>,
+    /// The clip it starts from standing as, and the one it stops as: empty for just standing.
+    pub start: Option<String>,
+    pub stop: Option<String>,
+}
+
+/// Where a mesh goes in a level (kit.py's `put`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Placed {
+    pub mesh: String,
+    pub at: [f64; 3],
+    /// Degrees round X, Y and Z.
+    pub rot: [f64; 3],
+    pub kind: String,
+    pub props: serde_json::Map<String, serde_json::Value>,
+    pub span: Span,
+}
+
+/// A finished picture a recipe describes: what `render/ask.rs` reads.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RenderRecipe {
+    pub name: String,
+    pub ask: serde_json::Map<String, serde_json::Value>,
+    pub span: Span,
+}
+
+/// Everything a recipe file said.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Recipe {
+    pub assets: Vec<AssetRecipe>,
+    pub figures: Vec<FigureRecipe>,
+    pub placed: Vec<Placed>,
+    /// Pictures that repeat (`tex.tile`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tiles: Vec<crate::tex::Tile>,
+    /// Pictures it asks for (`render`), drawn only when asked for by name.
+    pub renders: Vec<RenderRecipe>,
+    /// Files the recipe reads (`solid.file`), with where it first says so.
+    pub files: Vec<(String, Span)>,
+    /// What `print()` wrote.
+    pub printed: Vec<String>,
+    /// Things that are legal but probably wrong, each with where and a fix.
+    pub warnings: Vec<Warning>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Warning {
+    pub at: Span,
+    pub message: String,
+    pub fix: String,
+}
+
+/// A recipe that did not run: where, what, and what to change.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RecipeError {
+    pub at: Span,
+    pub message: String,
+    pub fix: Option<String>,
+}
+
+impl std::fmt::Display for RecipeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.at, self.message)?;
+        if let Some(fix) = &self.fix {
+            write!(f, " (fix: {fix})")?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for RecipeError {}
+
+fn none(x: &f64) -> bool {
+    *x == 0.
+}

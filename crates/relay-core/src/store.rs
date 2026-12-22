@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 /// The schema version this build knows. Bump when appending to [`MIGRATIONS`].
-pub const SCHEMA_VERSION: i64 = 36;
+pub const SCHEMA_VERSION: i64 = 47;
 
 /// Numbered migrations; index 0 brings a fresh DB to `user_version = 1`.
 pub const MIGRATIONS: &[&str] = &[
@@ -581,6 +581,124 @@ pub const MIGRATIONS: &[&str] = &[
         WHERE r.video_id = video_renders.video_id AND r.path = video_renders.path AND r.id > video_renders.id AND r.state = 'done')
     WHERE state = 'done' AND path IS NOT NULL;
     "#,
+    // v37 - why a blocked session waits: at a live prompt in its terminal, or because it
+    // reported blocked or partial through session.done. Read only while state is 'blocked'.
+    r#"
+    ALTER TABLE sessions ADD COLUMN waiting TEXT CHECK (waiting IS NULL OR waiting IN ('prompt','report'));
+    "#,
+    // v38 - a person's message sent with chat.send, under the sender's id, and where the agent's
+    // log stood when it was typed: the transcript gives it back with that id once it is logged.
+    r#"
+    CREATE TABLE chat_sends (
+      id INTEGER PRIMARY KEY,
+      session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+      client_id TEXT NOT NULL,
+      text TEXT NOT NULL,
+      log_tag INTEGER,
+      log_offset INTEGER,
+      sent_at TEXT NOT NULL,
+      UNIQUE(session_id, client_id)
+    );
+    "#,
+    // v39 - what an agent asked the person (ask.*): a question, a clip to look at, versions to
+    // choose from. `dir` names its folder under asks/; options, clips and answer are JSON.
+    r#"
+    CREATE TABLE asks (
+      id INTEGER PRIMARY KEY,
+      project_id INTEGER NOT NULL REFERENCES projects(id),
+      session_id INTEGER NOT NULL REFERENCES sessions(id),
+      session TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      title TEXT NOT NULL,
+      detail TEXT,
+      options TEXT NOT NULL DEFAULT '[]',
+      clips TEXT NOT NULL DEFAULT '[]',
+      dir TEXT,
+      state TEXT NOT NULL DEFAULT 'open',
+      answer TEXT,
+      created_at TEXT NOT NULL,
+      answered_at TEXT
+    );
+    CREATE INDEX asks_state ON asks(state, created_at);
+    CREATE INDEX asks_project ON asks(project_id);
+    CREATE INDEX asks_session ON asks(session_id, state);
+    "#,
+    // v40 - big files every checkout of a project sees (shared.*): who put each in the project's
+    // shared folder, when, and from which commit. The files are in `.relay/shared/` of the
+    // project's main checkout; a row whose file went is dropped when listed.
+    r#"
+    CREATE TABLE shared_files (
+      id INTEGER PRIMARY KEY,
+      project_id INTEGER NOT NULL REFERENCES projects(id),
+      name TEXT NOT NULL,
+      size INTEGER NOT NULL,
+      session_id INTEGER,
+      session TEXT,
+      commit_sha TEXT,
+      branch TEXT,
+      note TEXT,
+      made_at TEXT NOT NULL,
+      UNIQUE(project_id, name)
+    );
+    "#,
+    // v41 - the session a shell was opened beside: a chat's terminal starts in that chat's folder
+    // and is closed with it. The session's name; null for every agent and for a shell of its own.
+    r#"
+    ALTER TABLE sessions ADD COLUMN beside TEXT;
+    "#,
+    // v42 - a chat's plan (`chat.plan`): its steps as its agent last wrote them, one JSON list.
+    // The files of the steps not done are rows of `claims`, as a claim made by hand is.
+    r#"
+    CREATE TABLE chat_plans (
+      session_id INTEGER PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+      steps TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX chat_plans_session ON chat_plans(session_id);
+    "#,
+    // v43 — v5: the person's rules (docs/V5.md). Instruction text told to every chat's agent,
+    // on or off as skills are; for every project, or for one. Rows, not files: an agent's copy
+    // is written fresh from them, so nothing it edits lasts.
+    r#"
+    CREATE TABLE rules (
+      id INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      text TEXT NOT NULL,
+      project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX rules_project ON rules(project_id);
+    "#,
+    // v44 — v5: a note handed to a chat (`notes.hand`). The items as they were handed over, each
+    // as the plan step it became, so the note can say which of them the chat's plan has done.
+    r#"
+    CREATE TABLE note_hands (
+      note_id INTEGER PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+      session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+      items TEXT NOT NULL,
+      handed_at TEXT NOT NULL
+    );
+    CREATE INDEX note_hands_note ON note_hands(note_id);
+    CREATE INDEX note_hands_session ON note_hands(session_id);
+    "#,
+    // v45 — v5: a design's parts (`relay_bus::design::parts`): markup it names once and places
+    // with one tag. A JSON object, each name with its `<part>` as written.
+    r#"
+    ALTER TABLE designs ADD COLUMN parts TEXT NOT NULL DEFAULT '{}';
+    "#,
+    // v46 — a project's agents run their commands in Claude Code's sandbox unless the project
+    // switches it off, and may write there in the folders it names (a JSON list) besides theirs.
+    r#"
+    ALTER TABLE projects ADD COLUMN sandbox INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE projects ADD COLUMN sandbox_dirs TEXT NOT NULL DEFAULT '[]';
+    "#,
+    // v47 — when a project's agents' work is put to the person (`Asks`, snake_case), or NULL for
+    // the setting every project follows (`guardrails.asks`).
+    r#"
+    ALTER TABLE projects ADD COLUMN asks TEXT;
+    "#,
 ];
 
 pub struct Store {
@@ -726,6 +844,15 @@ impl Store {
 
     /// Where `design.asset.add` keeps pictures, beside the store: one file per content hash,
     /// named as an image node's `src`, shared by every design that shows it.
+    /// Where `publish-apk.sh` puts the phone app's APK and its `latest.json`, beside the store
+    /// (`phone.app.*`).
+    pub fn phone_dir(&self) -> PathBuf {
+        match self.path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+            Some(dir) => dir.join("phone"),
+            None => std::env::temp_dir().join(format!("relay-phone-{}", std::process::id())),
+        }
+    }
+
     pub fn design_assets_dir(&self) -> PathBuf {
         match self.path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
             Some(dir) => dir.join("design-assets"),
@@ -740,6 +867,23 @@ impl Store {
         match self.path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
             Some(dir) => dir.join("design-renders"),
             None => std::env::temp_dir().join(format!("relay-design-renders-{}", std::process::id())),
+        }
+    }
+
+    /// Where `design.thumb` keeps the designs' small pictures, beside the store.
+    pub fn design_thumbs_dir(&self) -> PathBuf {
+        match self.path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+            Some(dir) => dir.join("design-thumbs"),
+            None => std::env::temp_dir().join(format!("relay-design-thumbs-{}", std::process::id())),
+        }
+    }
+
+    /// Relay's own workspace, beside the store: it holds the folder of the chats that have none
+    /// (`project.home`). The lists of workspaces and projects leave it out.
+    pub fn home_dir(&self) -> PathBuf {
+        match self.path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+            Some(dir) => dir.join("home"),
+            None => std::env::temp_dir().join(format!("relay-home-{}", std::process::id())),
         }
     }
 
@@ -759,6 +903,15 @@ impl Store {
         match self.path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
             Some(dir) => dir.join("video-stills"),
             None => std::env::temp_dir().join(format!("relay-video-stills-{}", std::process::id())),
+        }
+    }
+
+    /// The clips agents sent the person, and the pictures of the notes they left (`ask.*`), a
+    /// folder a question.
+    pub fn asks_dir(&self) -> PathBuf {
+        match self.path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+            Some(dir) => dir.join("asks"),
+            None => std::env::temp_dir().join(format!("relay-asks-{}", std::process::id())),
         }
     }
 

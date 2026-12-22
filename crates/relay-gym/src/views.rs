@@ -350,7 +350,10 @@ pub struct MarkedWeek {
 }
 
 pub const BREAKS: usize = 3;
-pub const MIN_BREAK_DAYS: i64 = 8;
+/// Longer than a usual rest between two workouts. A week (8 days) left out the six days over
+/// Christmas, the longest break but a trip for someone who trains four days a week, and a model
+/// asked for it read every workout to find it (bench v4, 2026-12-01).
+pub const MIN_BREAK_DAYS: i64 = 5;
 pub const MARKED_DAYS: usize = 8;
 pub const MARKED_WEEKS: usize = 3;
 

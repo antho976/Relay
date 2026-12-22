@@ -59,7 +59,7 @@ fills it in from `RELAY_PROJECT` or the cwd's repo root (§8.2).
 
 ```ts
 type Response =
-  | { v: 1; id: string;        ok: true;  result: object; replayed?: true; mail?: MailHint }
+  | { v: 1; id: string;        ok: true;  result: object; replayed?: true; mail?: MailHint; told?: string }
   | { v: 1; id: string | null; ok: false; error: BusError; replayed?: true; mail?: MailHint };
 interface MailHint { priority: number }
 // id is null only when the request could not be parsed far enough to read one
@@ -95,7 +95,10 @@ returned without re-executing (§5.3).
 
 `mail` is live, unaudited response metadata for an authenticated agent session. It is omitted
 when there is no unread priority mail and is recomputed after every op, including errors,
-acknowledgements, and idempotent replays. It does not change an op's typed `result`.
+acknowledgements, and idempotent replays. It does not change an op's typed `result`. On
+`session.report` it comes once per message: Claude's tool hooks put it before the agent, and every
+tool call reports. `told` is the same for what the agent should know without asking (D198): words, on
+`session.report` only, once.
 
 ### 1.3 Events
 
@@ -186,7 +189,7 @@ Every op is registered with, and the schema publishes:
 `project.reorder` / `workspace.reorder`, `{projects: Project[]}` / `{workspaces: Workspace[]}`
 with every entity it changed), `noun.deleted` (payload `{id}`),
 plus domain events (`session.state`, `session.output` on the data plane, `guardrail.held`,
-`notify.new`, `integration.result`, `provider.version`, `resource.sample`, `ui.changed` and
+`notify.new`, `integration.result`, `provider.version`, `provider.changed`, `resource.sample`, `ui.changed` and
 `ui.toast` from the shell model of §6.5). `design.changed` carries the `Design` row, never its
 nodes; `design.deleted` is `{id, project_id}` (§10.18). Rule: **every
 mutation emits at least one event**, and every event's payload is reproducible by a query op.
@@ -444,6 +447,23 @@ connection closed first); `invalid` / `design.render.args` for an option out of 
 `design.render.failed` (`details.reason`) or `.no_surface` from the app. A client that wants only boxes and
 issues passes `png: false`.
 
+**The engine's own renderer** (`design_render::draw_here`, `crates/relay-draw`; V5.md step 7). A
+served engine holds the oldest offer itself: a queue in its own process that takes the same
+request line, reads the design afresh (`design.get` of the page), lays it out with the code
+every canvas shares, measures and shapes words with `cosmic-text` (the seven bundled faces of
+Geist, Geist Mono and Sora; the machine's fonts only when the design names another family),
+rasterizes with `tiny-skia`, and answers through the checks every answer passes. One picture at
+a time, on a blocking thread, and nothing held between two. So `design.render` has a picture
+with no window open, on a headless engine and for the phone; an app that offers is newer and is
+asked first, and `design.fonts` answers those three families until one does. Short of an app's
+picture: a picture of some nodes shows the page's area they cover with whatever else stands
+there, and `blur`, `blend`, `backdrop_blur` and inset shadows are not drawn. Motion is pictured
+as an app does it (`at_ms`, and `frames` as a contact sheet laid out by
+`relay_client::design::sheet`, each mover posed by the painter), short of a mover's blur and
+of a trimmed line's dashes and arrowheads. An engine built without it (the
+tests' own, and the v4 smoke run through `RELAY_NO_OWN_RENDERER`) answers
+`design.render.no_renderer` as before.
+
 The socket is served by whichever process owns the engine: `relay serve` (headless engine —
 what the test suite and CI drive; also how you run Relay's core on a machine with no display),
 or `relay serve --remote` with the phone door in the same process. The desktop app is a client
@@ -538,6 +558,22 @@ relay q   <op> [<json>]                      alias of cmd for queries; prints re
 relay events [--filter <glob>]               subscribe and print Event lines until killed
 relay schema [<op>]                          print bus.v1.json, or one op's payload+result schema
 relay ops [--mine]                           list ops (with --mine: only those my actor may call)
+relay turn [--memory GB] [--gpu GB] [--kind NAME [--at-once N]] [--alone] [--for TEXT] -- <command…>
+                                             wait for a turn on the machine (§10.22), run the command, give the
+                                             turn back when it ends; exits with the command's code. A program the
+                                             command leaves running (an editor) keeps the turn until it exits
+relay turn --background [--expect TIME] [the same options] -- <command…>
+                                             a long command run outside the caller's shell (§10.22): prints the
+                                             run's id, its output file and how to look at it, and returns at once;
+                                             Relay tells the session when it ends. TIME is `30m`, `2h`, `1h30m`
+relay submit <branch> [--memory GB] [--untracked]
+                                             put this checkout's commits on a shared branch, one session at a
+                                             time (D172): turn, fetch, rebase, check, upload of Git LFS files,
+                                             push, a look that origin's branch holds it, `git.landed`; what the
+                                             network stopped is tried again (1, 2, 4, 8 s)
+relay undo [<n> [<path>…]] [--look] [--session NAME]
+                                             this session's turns that changed files; with n, the files as they
+                                             were before turn n (§10.25). --look only says what it would do
 relay ping                                   liveness; exit 0 if the engine answers
 relay mcp                                    stdio MCP server; actor bound from this environment
 relay serve [--instance dev|test] [--store <path>]   run a headless engine (owns the socket)
@@ -552,6 +588,7 @@ relay serve [--instance dev|test] [--store <path>]   run a headless engine (owns
 | `RELAY_PROJECT` | default `project_id` for project-scoped ops; else resolved from cwd's repo root via `project.list`, else error `bus.project_required` |
 | `RELAY_ACTOR` | override actor (`user`/`test`); ignored if `RELAY_SESSION` is set unless `--actor` is passed explicitly |
 | `RELAY_BRIEF` | worktree-relative path of this session's brief; the role instruction points at it |
+| `RELAY_SHARED` | the project's shared folder (§10.24), the same for every session |
 | `RELAY_WORKTREE` | this session's worktree; also the default tree for `git.*` / `file.*` when the payload omits `worktree` (§9.1, D111) |
 | `RELAY_MCP_OPS` | deliberate override of the MCP tool selection: op names or `namespace.*`, comma-separated (§6.4) |
 
@@ -608,8 +645,8 @@ allow-sets, straight from SPEC §3's agent action list plus reads:
 
 | role | may call |
 |---|---|
-| `builder` | all queries · `task.link_commit` · `task.changelog.write` (own) · `task.comment` (own) · `task.update` (own; body/changelog only) · `mailbox.*` · `notes.append` · `overlap.flag/ack` · `integration.request` · `session.done/report/intent/claim/release` (self) · `device.claim/release` · `usage.report` · `guardrail.gate/check` |
-| `reviewer` | all queries · `mailbox.*` · `notes.append` · `overlap.flag` · `task.changelog.write` / `task.comment` on the reviewed task · `session.done/report/intent/claim/release` (self) · `device.claim/release` · `usage.report` · `guardrail.check` — **nothing** that writes files, commits, or moves the task |
+| `builder` | all queries · `task.link_commit` · `task.changelog.write` (own) · `task.comment` (own) · `task.update` (own; body/changelog only) · `mailbox.*` · `notes.append` · `overlap.flag/ack` · `integration.request` · `session.done/report/intent/claim/release` (self) · `device.claim/release` · `machine.claim/release` · `machine.run.open/stop` · `usage.report` · `guardrail.gate/check` |
+| `reviewer` | all queries · `mailbox.*` · `notes.append` · `overlap.flag` · `task.changelog.write` / `task.comment` on the reviewed task · `session.done/report/intent/claim/release` (self) · `device.claim/release` · `machine.claim/release` · `machine.run.open/stop` · `usage.report` · `guardrail.check` — **nothing** that writes files, commits, or moves the task |
 | `docs` | builder's set minus `task.link_commit`/`integration.request`, plus `notes.create/update` |
 
 **Open to every role:** `design.*` and `video.*` (`guardrail::OPEN_TO_EVERY_ROLE`) pass layer 3 for
@@ -651,13 +688,13 @@ instead: `session.peers` with neither means "my project, minus me".
 | policy | applies to | outcome |
 |---|---|---|
 | protected paths | `guardrail.gate {kind: write}`, `file.write/create/rename/move/delete`, `git.commit` / `gate {kind: commit}` touching them | `refused` / `guardrail.protected_path` |
-| destructive write (> N lines removed, or > P% of a file of at least `min_file_lines`) | `gate {kind: write}`, `file.write` | `held` / `guardrail.destructive_write`; `confirm: guardrail.confirm {hold_id}`; notification. The old size is read from the file on disk, for a `new_text` and a `diff` alike; the percentage is skipped for short files, where a share measures nothing (D112) |
+| destructive write (> N lines removed, or > P% of a file of at least `min_file_lines`) | `gate {kind: write}`, `file.write` | `held` / `guardrail.destructive_write`; `confirm: guardrail.confirm {hold_id}`; notification. The old size is read from the file on disk, for a `new_text` and a `diff` alike; the percentage is skipped for short files, where a share measures nothing (D112). A file the session made is its own (D173) |
 | shape gates (registered validators for critical files) | `gate {kind: write}`, `file.write` | `held` / `guardrail.shape_gate` with `details.validator`, `details.reason` |
 | per-task caps (files, lines) | `gate {kind: commit}`, `git.commit`, `session.done` | `refused` / `guardrail.cap` with the numbers |
 | branch re-check | `session.done {status: completed}` from an agent on a task | every commit since base (newest 200) against protected paths, the net diff against caps and protected paths, and each shape-gated file the branch changes as it is at `HEAD`; uses the session's grants without spending them; `refused` with the policy's code (a per-commit refusal names `details.commit`). A hook can be skipped, so this is the check a skipped hook cannot dodge (RA-109). git runs with the settings that change its output pinned (`-c core.quotePath=true`, `color.ui=never`, `diff.noprefix=false`, …). If git still cannot measure — no base, no history in common with it, a config value git refuses to read — the done is `refused` / `guardrail.unmeasured`, never taken as within limits; `blocked`/`partial` stay sayable, and the person moves the task |
 | hook bypass | `gate {kind: exec}` from an agent | `git commit -n`/`--no-verify` (also in flag clusters and abbreviations), any `core.hooksPath` override (`-c`, `--config-env`, `GIT_CONFIG_*`) and `git config` writes to it: `refused` / `guardrail.hook_bypass`, not grantable |
 | write roots | `gate {kind: write}` with a path outside the worktree | allowed inside `guardrails.allowed_write_roots` or the process temp directory (scratch space is not a repo-integrity concern); otherwise `refused` / `guardrail.write_root`, naming the roots that would have worked (D102) |
-| denied commands | `gate {kind: exec}` | matched against the **parsed argv** of each command in the line, never a raw substring, so quoted data naming a pattern is not a match; a `relay … guardrail.check` command is exempt so the dry run is always askable (D103). The defaults are `rm -rf`, `git reset --hard`, `git clean -fd` and `git push --force`, and a `git push … -f` pattern covers every push that can destroy what the remote holds: `--force`, `-f`, `+ref`, `:ref`, `--force-with-lease`, `--force-if-includes`, `--mirror`, `--delete`/`-d` and `--prune`. `git push` and `git push -u origin <branch>` are not |
+| denied commands | `gate {kind: exec}` | matched against the **parsed argv** of each command in the line, never a raw substring, so quoted data naming a pattern is not a match; a `relay … guardrail.check` command is exempt so the dry run is always askable (D103). The defaults are `rm -rf`, `git reset --hard`, `git clean -fd` and `git push --force`, and a `git push … -f` pattern covers every push that can destroy what the remote holds: `--force`, `-f`, `+ref`, `:ref`, `--force-with-lease`, `--force-if-includes`, `--mirror`, `--delete`/`-d` and `--prune`. `git push` and `git push -u origin <branch>` are not. An agent's lone `rm` of plain paths it made is not refused either (D173): read from `cwd`, the shell's directory the hook sends, or absolute |
 | user bypass | any of the above when actor is `user` | `held` / `guardrail.user_bypass` — you confirm, it proceeds, audit says you did |
 
 ### 9.3 Enforcement doors — how a policy actually binds an agent
@@ -684,7 +721,9 @@ callers of it wherever the provider lets us:
   `Write`/`Edit`/`MultiEdit`/`Bash`; its thin CLI adapter translates the hook's stdin into
   `guardrail.gate` and exits 2 on hold/refusal or infrastructure failure, including a gate that
   has not answered within 20 s: the provider kills a hook at 30 s and then runs the tool
-  unchecked (D163). A `Bash` call meets the `exec` gate and then one `write` gate per file the
+  unchecked (D163). In a chat (`RELAY_HOLD_WAIT`, docs/engine/CHAT.md) a hold is not an exit
+  yet: the hook waits two minutes for `guardrail.resolved`, sends the gate again on a yes
+  and tells Claude Code the call is allowed, and the hook's timeout is a minute more. A `Bash` call meets the `exec` gate and then one `write` gate per file the
   command visibly writes — redirections, `tee`, `sed -i`, `truncate`, `rm`, `cp`/`mv` and the
   like, inside `sh -c` too — with an overwrite or delete carrying the line count it removes.
   Targets built from variables or globs, and files a program opens by itself, are not seen
@@ -813,9 +852,9 @@ All `app.*` mutations except `app.resources.watch` are `user_only` (§9.1 layer 
 | op | attrs | payload → result |
 |---|---|---|
 | `app.version` | query | `{}` → `{ version, instance, build: {profile, git_sha, built_at} }` |
-| `app.status` | query | `{}` → `{ pid, uptime_s, store_path, socket_path, sessions_live: number, providers: ProviderInfo[], gaming: GamingStatus }` — `GamingStatus = { supported, on, auto, threads, active, game? }`: gaming mode (`settings: performance.gaming.{on, auto, threads}`, default off, off, 2). While `active` (`on`, or `auto` with a game running: Steam's launch reaper, gamescope or Lutris's wrapper), every agent and what it runs share `threads` CPU threads at the lowest CPU and disk priority — each agent is moved into a scope under the user manager's `relay-agents.slice`, and the cap is that slice's `CPUQuota`/`CPUWeight`/`IOWeight`, so the engine and the window stay uncapped. `supported` is false without a systemd user manager. The engine emits `gaming.changed` (the same object) when it changes |
+| `app.status` | query | `{}` → `{ pid, uptime_s, store_path, socket_path, sessions_live: number, providers: ProviderInfo[], gaming: GamingStatus }` — `GamingStatus = { supported, on, auto, threads, active, game?, until? }`: gaming mode (`settings: performance.gaming.{on, auto, threads, until, memory_gb}`, default off, off, 2, null, null; `until` is when it turns itself off, and setting `on` clears it, so set it after). While it is active no new turn on the machine starts (§10.22). While `active` (`on`, or `auto` with a game running: Steam's launch reaper, gamescope or Lutris's wrapper), every agent and what it runs share `threads` CPU threads at the lowest CPU and disk priority — each agent is moved into a scope under the user manager's `relay-agents.slice`, and the cap is that slice's `CPUQuota`/`CPUWeight`/`IOWeight`, so the engine and the window stay uncapped. They hold at most `memory_gb` meanwhile (null: a quarter of the machine's memory, 4 at least; 0: no limit): what they hold over it is pushed out first (`memory.reclaim`), then `MemoryHigh` keeps it there, which slows a program and never ends it; without swap only file cache goes and no limit is set. `supported` is false without a systemd user manager. The engine emits `gaming.changed` (the same object) when it changes |
 | `app.quit` | mutation · always · global | `{ force?: bool }` → `{}` — refuses (`conflict`/`app.sessions_live`) unless `force` or no live sessions |
-| `app.resources.get` | query | `{}` → `{ relay: {pid, rss_mb, cpu_pct}, panes: {session, pid, rss_mb, cpu_pct}[], worktrees: {path, disk_mb}[], store_mb, total_rss_mb }` |
+| `app.resources.get` | query · unlocked | `{ disk?: bool }` (`false`: the worktrees' disk is not walked again after the answer) → `{ relay: {pid, rss_mb, cpu_pct}, panes: {session, pid, rss_mb, cpu_pct, memory_mb, swap_mb, files_mb, gpu_mb?, killed}[], worktrees: {path, disk_mb, build_mb?}[], store_mb, total_rss_mb, machine?: {total_mb, available_mb, swap_total_mb, swap_used_mb, tmp_total_mb?, tmp_used_mb?, left_behind_mb, short, gpu?: {name, total_mb, used_mb, free_mb}} }` — `rss_mb` is the agent's own process; `memory_mb`, `cpu_pct` and the rest count everything the session runs, from its systemd scope (D169): programs and files in `/tmp` (`files_mb`), swapped out (`swap_mb`) or not. `left_behind_mb`: files in memory whose session has ended. `gpu` is the last `nvidia-smi` reading under 30 s old. The engine warns the person and the biggest user once when `short` |
 | `app.resources.watch` | mutation · never · global | `{ on: bool }` → `{}` — while any client watches, `resource.sample` events flow (§1.3); otherwise none |
 | `app.recovery.last` | query | `{}` → `{ at, reaped_pids: number[], fsck_fixes: string[], dirty_worktrees: string[], tasks_reset_offered: Id[] } \| null` — what crash recovery did at the last launch (SPEC §14) |
 | `app.log.tail` | query · stream | `{ level?: "trace"\|"debug"\|"info"\|"warn"\|"error", filter?: string }` → attaches `log` stream. **Not built yet:** answers `unavailable`/`bus.not_implemented`; the engine logs to stderr only |
@@ -857,7 +896,8 @@ unique; nothing else is.
 | `workspace.remove` | mutation · always · global | `{ workspace_id, force?: bool, remove_worktrees?: bool, discard_changes?: bool }` → `{ projects_removed, sessions_closed }` — `conflict` (`workspace.has_projects`, `details.projects`) if it still has projects, unless `force`, which runs `project.remove { force }` for each of them first. With `remove_worktrees`, refused `conflict`/`worktree.dirty` as `project.remove` is, across all its projects, before anything is backed up or closed |
 | `project.add` | mutation · always · global | `{ workspace_id, path, name? }` → `Project` — path must be a git repo root **inside** `workspace.path` (`invalid`/`project.outside_workspace`); one project per path (`conflict`/`project.exists`); `build_cmd` starts as the test command of the build tool at its root (`cargo test`, `go test ./...`, `./gradlew test`, `npm`/`pnpm`/`yarn`/`bun` `test` when `package.json` has a real test script), else null |
 | `project.clone` | mutation · always · global | `{ workspace_id, url, dest? }` → `{ project: Project }`; clones inside the workspace and registers the result |
-| `project.list` | query | `{ workspace_id? }` → `{ projects: Project[] }` |
+| `project.list` | query | `{ workspace_id?, home? }` → `{ projects: Project[], home? }` — `home` in the answer is the id of the project of chats with no folder, once `project.home` made it; that project is listed only with `home: true`, and `workspace.list` never lists its workspace |
+| `project.home` | mutation · global · person only | `{}` → `Project` — the project of chats that have no folder (v5): a folder of Relay's own beside the store (`home/chats`, a git repository with one commit), made and registered the first time it is asked for, the same one after. A session made in it always runs in that folder, never a worktree. No event |
 | `project.get` | query | `{ project_id }` → `Project` |
 | `project.update` | mutation · always · inverse | `{ project_id, name?, build_cmd?, run_cmd?, base_branch?, protected_paths?, critical_files?, order?, pinned? }` → `Project` |
 | `project.reorder` | mutation · always · inverse · global | `{ orders: { project_id, order }[] }` → `{ projects: Project[] }` — as `workspace.reorder`, for projects (`project.not_found`, `project.orders`); emits one `project.changed {projects}`. `pinned` still sorts first in `project.list` |
@@ -919,7 +959,10 @@ unique; nothing else is.
 | `notes.update` | mutation · always · inverse | `{ note_id, title?, body?, pinned?, expected? }` → `Note` — `expected` holds the original values of the fields being edited; one that no longer matches refuses the write (`conflict` / `notes.edit_conflict`) |
 | `notes.append` | mutation · always | `{ note_id?, project_id?, target?: "standing" \| "suggestions", text, expected_updated_at? }` → `Note` — appends to an explicit note, the standing note by default, or the unpinned per-project Agent suggestions note. Suggestions require a bound agent with a current task; Relay adds timestamp, session, and task identity and never injects this note into a brief. `expected_updated_at` is the target note's `updated_at` as the caller last read it: given and no longer current, nothing is appended (`conflict` / `notes.edit_conflict`); omitted, it appends as before (RA-413). Of the other note writes an agent role can reach, `notes.create` makes a new note and `notes.update` takes `expected`; `notes.pin/delete/restore` are in no agent role |
 | `notes.pin` | mutation · always · inverse | `{ note_id, pinned: bool }` → `Note` |
+| `notes.move` | mutation · user · inverse | `{ note_id, project_id }` → `Note` — the note changes projects: `notes.deleted` in the one it leaves, `notes.changed` in the one it joins. Its pictures stay in the files they are in, and the chat it was handed to keeps saying what it did. A standing note or the agent suggestions note is refused (`invalid` / `notes.move`) |
 | `notes.delete` / `notes.restore` | mutation · always · inverse | `{ note_id }` |
+| `notes.hand` | mutation · user | `{ note_id, session }` → `{ text, items }` — hands a note's list to a chat of its project: each item (`relay_chat::note::items`) becomes a step of the chat's plan, in place of what the plan held, and `text` is the message to write to the chat. Refused (`invalid` / `notes.hand`) when the note has no items or the session is another project's. A note has one hand: a second replaces it |
+| `notes.hands` | query · user | `{ project_id }` → `{ hands: {note_id, session, handed_at, items, done, doing?}[] }` — each handed note: the items as they were handed, those the chat's plan has `done`, and the one it is `doing`. An item is matched to its step by its words (case, spaces and a last dot aside) |
 | `notes.standing` | query | `{ project_id }` → `{ text }` — the project's standing note. Agents read it on request; it is not injected into briefs (D166) |
 | `mailbox.send` | mutation · always · project | `{ project_id, to: string \| "*", text, re_task?: Id, priority?: bool }` → `{ message, recipients, delivery }` — priority mail produces the response `mail` hint until acknowledged. Agents may prioritize only direct task-linked mail and may have only one unread priority message outstanding per recipient; user/system sends are unrestricted. |
 | `mailbox.outbox` | query | `{ project_id, since?, limit? = 100 }` → `{ sent: {message: Message, recipients: {session, state, acked_at?}[]}[] }` — what this actor sent, and where each addressee stands (D109) |
@@ -934,16 +977,16 @@ are `user_only` (§9.1). Agents get `done`, `report`, `attach`/`scrollback`, `bo
 
 | op | attrs | payload → result |
 |---|---|---|
-| `session.create` | mutation · always · project | `SessionCreateIn = { project_id, provider: Provider, role?: Role = "builder", model?, effort?, branch?, worktree?: "new"\|"primary"\|path, task_id?, module_id?, pair_with?: string, use_api_key?: bool }` → `Session` — allocates name + worktree, spawns nothing; an omitted `worktree` is `"new"` unless a plugin on for the project sets `default_checkout: "primary"` (D160); one reviewer may share that PAIR worktree with at most two builders (`conflict`/`session.review_group_full`). `use_api_key: true` (Claude only; ignored for Codex) bills the session to an Anthropic API key instead of the signed-in subscription, on every spawn and resume, through the key proxy (docs/KEY-PROXY.md): `relay-key-proxy`, run as its own system user, holds the key, so nothing running as the person can read it. Claude's inline `--settings` gain `env.ANTHROPIC_BASE_URL: "http://127.0.0.1:7445"` and `apiKeyHelper: "/usr/bin/cat ~/.config/relay/key-proxy-token"`, the local pass token the proxy swaps for the key. Relay stores only the choice and never has the key. A spawn or resume while the token file is missing or the proxy does not answer on 127.0.0.1:7445 is `unavailable`/`session.key_proxy`. A phone cannot ask for it (`refused`/`remote.api_key`, also through `task.dispatch`'s `create`). Every Claude session's environment drops `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_BASE_URL`; an API-key session's also `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CODE_USE_BEDROCK`/`VERTEX`/`FOUNDRY`. Terminal output, transcript replies and audit rows have `sk-ant-` keys blanked (`redact.rs`) |
-| `session.spawn` | mutation · always · session | `{ session, prompt?: string }` → `Session` — stores optional launch text, writes the inspectable brief and provider role instructions, starts the CLI with no positional argument, then types one private bootstrap/start turn when a task or launch prompt exists; `conflict`/`session.already_spawned` |
+| `session.create` | mutation · always · project | `SessionCreateIn = { project_id, provider: Provider, role?: Role = "builder", model?, effort?, branch?, worktree?: "new"\|"primary"\|path, task_id?, module_id?, pair_with?: string, use_api_key?: bool, beside?: string, later?: bool, worktree_default?: "new"\|"primary" }` → `Session` — allocates name + worktree, spawns nothing; `later: true` (a Claude chat on a `"new"` checkout, not a pair or a model of this PC) answers before the checkout is made, which a thread then makes, and a `chat.write` meanwhile waits for it (CHAT.md, "A chat starts at once"); `beside` (a `"shell"` only, else `invalid`/`session.beside`) names a session of the same project that is not itself a shell: the shell starts in that session's folder instead of the project's and is closed when that session is, which is how a v5 chat's Terminal tab gets its shell; an omitted `worktree` is `"new"` unless a plugin on for the project sets `default_checkout: "primary"` (D160), else `worktree_default`, the person's general choice (the v5 window's "Where code work happens"), which a plugin's `"primary"` outranks; one reviewer may share that PAIR worktree with at most two builders (`conflict`/`session.review_group_full`). `use_api_key: true` (Claude only; ignored for Codex) bills the session to an Anthropic API key instead of the signed-in subscription, on every spawn and resume, through the key proxy (docs/KEY-PROXY.md): `relay-key-proxy`, run as its own system user, holds the key, so nothing running as the person can read it. Claude's inline `--settings` gain `env.ANTHROPIC_BASE_URL: "http://127.0.0.1:7445"` and `apiKeyHelper: "/usr/bin/cat ~/.config/relay/key-proxy-token"`, the local pass token the proxy swaps for the key. Relay stores only the choice and never has the key. A spawn or resume while the token file is missing or the proxy does not answer on 127.0.0.1:7445 is `unavailable`/`session.key_proxy`. A phone cannot ask for it (`refused`/`remote.api_key`, also through `task.dispatch`'s `create`). Every Claude session's environment drops `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_BASE_URL`; an API-key session's also `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CODE_USE_BEDROCK`/`VERTEX`/`FOUNDRY`. Terminal output, transcript replies and audit rows have `sk-ant-` keys blanked (`redact.rs`) |
+| `session.spawn` | mutation · always · session | `{ session, prompt?: string, cols?: number, rows?: number }` → `Session` — `cols`/`rows` start the PTY at that size instead of 120×40, so what the program prints first is laid out for the screen that shows it; stores optional launch text, writes the inspectable brief and provider role instructions, starts the CLI with no positional argument, then types one private bootstrap/start turn when a task or launch prompt exists; `conflict`/`session.already_spawned` |
 | `session.resume` | mutation · always | `{ session }` → `Session` — provider resume of a `restorable` session |
 | `session.clear_restorable` | mutation · always | `{ session }` → `Session` — drop saved provider context and fresh-spawn the same restorable session/worktree |
 | `session.park` | mutation · always | `{ session }` → `Session` — kill CLI, keep pane/scrollback/worktree/token |
 | `session.wake` | mutation · always | `{ session }` → `Session` — respawn with provider resume |
-| `session.close` | mutation · always | `{ session, remove_worktree?: bool = true, purge_build?: bool = true, discard_changes?: bool }` → `{ freed_mb }` — see SPEC §8 lifecycle. The branch stays unless branch cleanup finds its work already merged, after the close. A shared pooled review worktree is removed only when every other session on it is closed (`conflict`/`session.pair_live` otherwise, unless `remove_worktree: false`); a non-pooled checkout such as the primary is never removed, so others on it do not refuse the close. Removing a pooled worktree with uncommitted work (tracked edits or untracked files, or one git status cannot read) is refused `conflict`/`worktree.dirty` (`details.worktrees: [{ worktree, sessions, changed }]`) before the agent is stopped, unless `discard_changes: true` (RA-405) |
-| `session.done` | mutation · always · agent | `{ session, summary?, sha?, status?: "completed"\|"blocked"\|"partial", blockers?: string[] }` → `Session` — self-report for `sessions.task_id`, the current task only. `completed` (default) moves that task `active → in_review`, promotes and prompts the next queued task, and notifies. `blocked`/`partial` leave only the current task in place, set it `blocked`, notify `agent_blocked`, and require `blockers` (D118). Reviewer: notifies only |
+| `session.close` | mutation · always | `{ session, remove_worktree?: bool = true, purge_build?: bool = true, discard_changes?: bool }` → `{ freed_mb }` — see SPEC §8 lifecycle. The branch stays unless branch cleanup finds its work already merged, after the close. A shared pooled review worktree is removed only when every other session on it is closed (`conflict`/`session.pair_live` otherwise, unless `remove_worktree: false`); a non-pooled checkout such as the primary is never removed, so others on it do not refuse the close. Removing a pooled worktree with uncommitted work (tracked edits or untracked files, or one git status cannot read) is refused `conflict`/`worktree.dirty` (`details.worktrees: [{ worktree, sessions, changed }]`) before the agent is stopped, unless `discard_changes: true` (RA-405). `discard_leftovers: true` deletes with it only what never needs saving (`leftovers.rs`: an untracked folded directory of build output, caches or editor state, compiled Python, logs, editor swap and backup files, a desktop's litter, and a local `.env`, ignored or not) and still refuses for anything else, a change to a tracked file whatever its name included: what Relay closes a chat whose pull request merged with |
+| `session.done` | mutation · always · agent | `{ session, summary?, sha?, status?: "completed"\|"blocked"\|"partial", blockers?: string[] }` → `Session` — self-report for `sessions.task_id`, the current task only. `completed` (default) moves that task `active → in_review`, promotes and prompts the next queued task, and notifies. `blocked`/`partial` leave only the current task in place, set it and the session `blocked` with `waiting: "report"`, notify `agent_blocked`, and require `blockers` (D118). Reviewer: notifies only |
 | `session.intent` | mutation · always · agent | `{ session, text }` → `Session` — one line, ≤200 chars, of what this session is doing; empty clears it. Surfaces in `session.peers` and the dashboard, where coordination happens |
-| `session.claim` | mutation · always · agent | `{ paths: string[], symbol?, note?, exclusive? }` → `{ claimed, collisions: {path, symbol, session, since}[] }` — declare the files this session is taking on. Collisions are reported, not refused, so they can be negotiated over `mailbox.send`; `exclusive: true` refuses instead and records nothing. Advisory, not enforced (D116) |
+| `session.claim` | mutation · always · agent | `{ paths: string[], symbol?, note?, exclusive? }` → `{ claimed, collisions: {path, symbol, session, since, state}[] }` — declare the files this session is taking on. Collisions are reported, not refused, so they can be negotiated over `mailbox.send`; `exclusive: true` refuses instead and records nothing. `state` is what the holder is doing: a claim of a session that is not running (`restorable`, `parked`, `exited`) is told and kept, and does not stop `exclusive`. Advisory, not enforced (D116) |
 | `session.release` | mutation · always · agent | `{ paths?: string[] }` → `{ released }` — drop claims; omit `paths` for all of them |
 | `session.get` | query | `{ session }` → `Session` |
 | `session.list` | query | `{ project_id?, state?: SessionState[], include_closed? }` → `{ sessions: Session[] }` — an agent sees its own project only; another `project_id` is `refused`/`actor.scope` (D106) |
@@ -951,13 +994,15 @@ are `user_only` (§9.1). Agents get `done`, `report`, `attach`/`scrollback`, `bo
 | `session.brief` | query | `{ session }` → `{ text, compact, parts: {state, peers, adjacent, skills, plugins}: string }` — the knowledge injection, inspectable. `compact` is the half injected on every spawn: state, peers and adjacent work, naming the enabled skills and the folders they are registered in (bodies stay on disk) and the launch assignment omitted (D101, D147). Own session or PAIR partner only |
 | `session.bootstrap` | query · agent | `{}` → `{ session, role, project_id, project, base_branch, worktree, branch, module?, base_sync?: {base, head, behind, ahead, fetched_secs_ago?, hint}, task?, tasks: Task[], pair?, assignment?, brief_path, peers: Peer[], can_call: string[], discovery, comms, guardrails: {caps, denied_commands, write_roots, dry_run} }` — the one call every agent makes first, so it answers "who else is here and what may I do?" as well as "who am I" (D105). `discovery` points to `bus.ops`/`bus.schema` and their shell equivalents; `can_call` is the §9.1 verdict. `assignment` is the launch prompt on the session's first launch only: after a relaunch (fresh or resumed) it is absent, and the brief keeps the text labelled as the original launch assignment (RA-397). `base_sync` counts this checkout's HEAD against the freshest base (`worktree.drift`'s reading) from the refs on disk at the call, not at launch, and its `hint` says what to run when it is behind or the last fetch is over an hour old; the query runs unlocked. User/unbound calls are `invalid`/`bus.actor` |
 | `session.update` | mutation · always · inverse · user | `{ session, branch?, model?, effort?, task_id?: Id\|null, module_id?: Id\|null, bus_writes?, allow_ui? }` → `Session` — `branch`/`model`/`effort` are `conflict`/`session.already_spawned` after first spawn; the rest any time. A branch rename is refused `conflict`/`session.branch_primary` on the project's primary checkout and `conflict`/`session.branch_shared` on a checkout another session shares (RA-402). Its undo records `expect: { fields, queued }` instead of `updated_at`, which every `session.report` moves: `audit.undo` is `audit.stale` only if one of the fields it wrote now holds something else, and it deletes the `(task, session)` queue rows the update added that are not yet completed (RA-403) |
-| `session.report` | mutation · agent_only · session · agent | `{ session, kind: "session_start"\|"tool_use"\|"stop"\|"notification"\|"idle"\|"blocked", data?: object }` → `{}` — the provider's hooks calling home (§9.3); this is where `state: blocked`, `provider_ref` and "agent asking" notifications come from. Codex, having no hooks, degrades to PTY-derived idle/busy |
+| `session.report` | mutation · agent_only · session · agent | `{ session, kind: "session_start"\|"tool_use"\|"stop"\|"notification"\|"idle"\|"blocked", data?: object }` → `{}` — the provider's hooks calling home (§9.3); this is where `state: blocked` (with `waiting: "prompt"`), `provider_ref` and "agent asking" notifications come from. Codex, having no hooks, degrades to PTY-derived idle/busy |
 | `session.attach` | query · stream | `{ session, from_seq?: number }` → attaches `pty` stream (replays scrollback from `from_seq`) |
 | `session.detach` | query | `{ session }` → `{}` |
 | `session.input` | mutation · agent_only · session | `{ session, data: string, paste?: bool }` → `{}` — text to the PTY, as keys or as one paste |
 | `session.resize` | mutation · agent_only · session | `{ session, cols, rows, until_detach?: bool }` → `{}` — `until_detach` borrows the size: on a connection door the PTY goes back to the size it had when that connection detaches from the session or closes, unless someone resized it since. A size set without it ends a borrow. The phone fits an agent's terminal to its screen this way |
 | `session.scrollback` | query | `{ session, lines?: number }` → `{ text, epoch, seq, cols?, rows? }` — `cols`/`rows` are the live PTY's size, absent for a saved scrollback |
-| `session.transcript` | query | `{ session, after?: number, limit?: number }` → `{ messages: {id, role, body, created_at}[], cursor, reset: bool, found: bool }` — the agent's conversation read from its provider's own log (Claude Code's `projects/<cwd>/<id>.jsonl`, Codex's rollout), in a thread message's shape: `user {text}`, `assistant {blocks: text \| tool_use {id, name, summary}}`, `tool {tool_use_id, is_error, text}` (cut to its head), `error`, `note`. `after` is a previous `cursor` (opaque): only what was written since; `reset` says the answer replaces everything read before. `found: false` until the provider's first hook names its conversation. The phone draws a terminal agent as a chat from it |
+| `session.screen` | query | `{ session, rows?: number }` → `{ text, cols, rows, alternate: bool, epoch, seq }` — the bottom of the live terminal as it is drawn, plain text: the raw output (`session.scrollback`) run through a terminal emulator at the PTY's size (`cols`/`rows`), blank rows at the bottom dropped, then the last `rows` rows (default 12, at most the PTY's) kept, each without its trailing spaces, joined with `\n`. A TUI that redraws with cursor moves (Claude Code) gives its status line, mode footer and permission question here, where its scrollback is megabytes with no newlines. `alternate`: the program is on the alternate screen. The engine keeps one emulator per live PTY and feeds it only what was written since the last read; the first read, a resize, a wake or a ring that has moved past it parses the whole 8 MiB ring again. Unlocked; `session.not_spawned` without a live PTY (there is no saved screen) |
+| `session.transcript` | query | `{ session, after?: number, before?: number, limit?: number }` → `{ messages: {id, role, body, created_at, client_id?}[], cursor, before, older: bool, reset: bool, found: bool, pending: {client_id, text, sent_at}[] }` — the agent's conversation read from its provider's own log (Claude Code's `projects/<cwd>/<id>.jsonl`, Codex's rollout), in a thread message's shape: `user {text}`, `assistant {blocks: text \| tool_use {id, name, summary}}`, `tool {tool_use_id, is_error, text}` (cut to its head), `error`, `note`. `after` is a previous `cursor` (opaque): only what was written since; `before` is a previous answer's `before`: the newest `limit` messages older than it (scrolling back, whole log lines only; `cursor` comes back unchanged), with `older` saying whether more lie further back; `after` and `before` together are `invalid`/`session.transcript_cursor`; `reset` says the answer replaces everything read before. `found: false` until the provider's first hook names its conversation. The phone draws a terminal agent as a chat from it |
+| `chat.send` | mutation · agent_only · user | `{ session, text, client_id }` → `{ client_id, typed: bool }` — a person's message to a live agent: typed as one paste, then Enter on its own 90 ms later, before the answer (so `typed: true` means typed; a write that fails refuses and keeps no send), under the terminal's typing lock, so sends a moment apart stay separate messages. `client_id` (letters, digits, `-`, `_`, ≤64) is the sender's: the same id again types nothing (`typed: false`), so a phone can resend safely. The engine notes where the agent's log stood; `session.transcript` gives the first person's message with the same words logged after that back with `client_id` (oldest send first, each message once), and lists the sends of the last hour not logged yet as `pending`; a send whose words are logged otherwise leaves `pending` once a person's message is logged after it (its id goes on no message). Kept a day. Refused: `chat.client_id`, `chat.text` (empty or over 256 KiB), `session.not_spawned`, `session.exited` |
 | `session.upload` | mutation | `{ session, bytes_b64 }` → `{ path, absolute, w, h }` — a PNG, JPEG, GIF or WebP picture (at most 4 MiB decoded) written into the session's checkout at `.relay/attachments/phone-<sha256 prefix>.<ext>`, which Relay keeps out of git in every checkout; the same picture twice is the same file. `path` is from the checkout, for a message to name: the phone attaches a photo to a message to the agent this way. User only (an agent is refused); a link where the folder should be is refused (`session.upload_path`) rather than written through; a session with no checkout is `session.upload_no_checkout`. Decoded and written with the store lock released (staged) |
 | `session.restorable` | query | `{}` → `{ sessions: {session: Session, reason: "app_restart"\|"crash", worktree_dirty: bool}[] }` — the individual-resume list at launch |
 | `session.discard_restorable` | mutation · always | `{ session, discard_changes?: bool }` → `{}` — declined at launch → cleaned. The last session on a pooled checkout deletes it, refused `conflict`/`worktree.dirty` as `session.close` is when it holds uncommitted work, unless `discard_changes: true` (RA-405) |
@@ -973,7 +1018,7 @@ before each provider launch. It comes in two halves, because delivering it whole
 
 - **compact** — state (worktree, branch, project, module, task title+body+changelog), peer table
   (§10.8 `session.peers`), adjacent tasks (`task.list {module_id}` titles+states), and the
-  comms hint. Notes are not part of it: an agent works from its task and reads a note
+  comms hint, which differs by provider (D168). Notes are not part of it: an agent works from its task and reads a note
   (`notes.get`, `notes.standing`) only when it asks for one (D166). This is delivered on **every**
   spawn, appended to the provider-native role instruction — Claude's appended-system-prompt file
   or Codex `developer_instructions` — because a session spawned with no assignment is exactly the
@@ -1009,7 +1054,7 @@ Provider-neutral Markdown; the same for both providers.
 
 | op | attrs | payload → result |
 |---|---|---|
-| `guardrail.gate` | mutation · always · session · agent | `{ session, kind: "write"\|"commit"\|"exec", path?, new_text?, diff?, command? }` → `{ verdict: "allow" }` — the enforcement door (§9.3); may create a hold. Refuse and hold arrive as typed `refused` / `held` errors, never as a verdict |
+| `guardrail.gate` | mutation · always · session · agent | `{ session, kind: "write"\|"commit"\|"exec", path?, new_text?, diff?, command?, cwd?, waits_s? }` → `{ verdict: "allow" }` — the enforcement door (§9.3); may create a hold, announced as `guardrail.held {hold_id, session, policy, message}`. `waits_s`: the caller keeps the call waiting that long for the person's answer and sends the same gate again itself (a chat's hook), so an answer given in that time is not also mailed to the session. Refuse and hold arrive as typed `refused` / `held` errors, never as a verdict |
 | `guardrail.holds.list` | query | `{ project_id?, session?, open_only? = true, limit? (200, ≤1000) }` → `{ holds: Hold[] }` — newest first; a string over 64 KiB in `details` is cut to its first 4 KiB. An agent sees its own project's only (another `project_id` is `actor.scope`) |
 | `guardrail.hold.get` | query · user | `{ hold_id, full? }` → `{ hold, request, elided? }` — the frozen action without its auth; unless `full`, each string over 64 KiB in `request.payload` or `hold.details` is cut to its first 4 KiB and its JSON pointer listed in `elided`. `guardrail.confirm` replays the stored action whole |
 | `guardrail.confirm` | mutation · always · user | `{ hold_id, scope? }` → `{ hold: Hold, outcome: Response }` (§9.4); for an exception request `scope` is `once`\|`session` and nothing is replayed (§9.5) |
@@ -1033,11 +1078,13 @@ Provider-neutral Markdown; the same for both providers.
 | `worktree.remove` | mutation · always | `{ project_id, path, purge_build? }` → `{ freed_mb }` — `conflict` if a session owns it |
 | `worktree.disk` | query | `{ project_id }` → `{ worktrees: {path, disk_mb, build_mb}[] }` |
 | `worktree.drift` | query | `{ project_id }` → `{ base, head, worktrees: {path, branch, behind?, ahead?}[] }` — how far each worktree's HEAD is behind the freshest base: the base's remote-tracking branch, or the local base when it contains it. Cached refs only, never the network; `git.fetch` refreshes them |
-| `git.status` | query | `{ project_id, worktree? }` → `{ branch, upstream?, ahead, behind, files: FileStatus[] }` |
+| `git.status` | query | `{ project_id, worktree? }` → `{ branch, upstream?, ahead, behind, files: FileStatus[], operation? }` — `operation` is what the checkout is in the middle of (`merge`, `rebase`, `cherry_pick`, `revert`), read from the files git keeps in its git dir, no subprocess |
+| `git.pull` | mutation · always | `{ project_id, worktree? }` → `{ up_to_date }` — `git pull --ff-only` before the store lock, 10 min deadline. Never merges: `git.pull_not_fast_forward` when the branch and its upstream have both moved, `git.pull_no_upstream`, `git.pull_would_overwrite` (uncommitted changes in the way), `git.detached`. Emits `git.changed` |
 |  |  | **`worktree` throughout `git.*` and `file.*`:** omitted, it is the caller's own session worktree for an agent and the project root for the user. `"@project"` asks for the project root explicitly. Defaulting an agent to the project root returned confident, well-formed, wrong answers with no error either way (D111) |
 | `git.diff` | query | `{ project_id, worktree?, base?, staged? }` → `{ files: DiffFile[] }` |
 | `git.diff.file` | query | `{ project_id, worktree?, path, base? }` → `{ old, new, hunks }` (for `@codemirror/merge`); refuses a binary file (`git.diff_binary`) or one whose old + new text passes 1 MiB (`git.diff_too_large`) before building the reply |
 | `git.log` | query | `{ project_id, worktree?, branch?, limit? = 200 }` → `{ commits: Commit[] }` |
+| `git.work` | query | `{ project_id, worktree?, since? }` → `{ branch, base?, commits: Commit[], files: DiffFile[], dirty: string[], remote?, unpushed }` — what the checkout itself committed and its history still holds (HEAD's own log: an amend, a rebase and a push keep it), newest first; what those commits and the uncommitted edits change, compared with `base` (pass it to `git.diff.file`); and how many of the commits the nearest remote branch lacks. `since` bounds it for a checkout older than the work, as the project's own is |
 | `git.show` | query | `{ project_id, sha }` → `{ commit: Commit, files: DiffFile[] }` |
 | `git.branches` | query | `{ project_id, worktree? }` → `{ current, branches: Branch[] }` (with merged flag and session owner; `current` follows the selected worktree) |
 | `git.branch.create` | mutation · always · user | `{ project_id, worktree?, name, start_point?, checkout? = true }` → `{ name, head, worktree }` — validates with Git, conflicts on an existing branch, and creates only through the selected worktree |
@@ -1046,8 +1093,11 @@ Provider-neutral Markdown; the same for both providers.
 | `git.commit` | mutation · always | `{ project_id, worktree?, message, all?: bool }` → `{ sha }` — caps and protected paths apply |
 | `git.fetch` | mutation · agent_only | `{ project_id }` → `{ ahead, behind }` |
 | `git.push` | mutation · always | `{ project_id, worktree?, set_upstream? = auto }` → `{}` — a branch without an upstream is first-pushed as `git push -u origin <branch>`; explicit `false` keeps plain-push behavior |
+| `git.landed` | mutation · agent | `{ worktree, branch, from, to }` → `{ told, touching }` — what `relay submit` says after its push: a session that claimed a changed file gets it as priority mail with the commits' titles and its files, or with its next tool call when `branch` is the project's base (D198); nobody else is told. `worktree` must be the caller's own, `from` and `to` full commit ids |
 | `git.pr.list` | query | `{ project_id, refresh? }` → `{ pull_requests: { number, branch, draft, url, title }[] }` — GitHub PRs reported by the authenticated `gh` CLI: every open one, and the 100 most recently updated closed or merged ones (`complete: false` when that page failed). One listing, or one failure, answers for a minute per repository (D130: redraws must not repeat the network request); `refresh` asks GitHub now, and `git.push` / `git.pr.open` drop the cached one |
 | `git.pr.open` | mutation · always | `{ project_id, worktree?, title?, body? }` → `{ url }` — `gh pr create` runs before the store lock, with a 25 s deadline; `git.pr_timeout` means the outcome is unknown |
+| `git.pr.checks` | query | `{ project_id, number, refresh? }` → `{ checks: { name, state, link?, required }[] }` — `gh pr checks` twice at once (all, and `--required`), off the store lock, 10 s each; `state` is gh's bucket (`pass`, `fail`, `pending`, `skipping`, `cancel`). One reading answers for 20 s per pull request; `refresh` asks again. A failed `--required` reading leaves every check unrequired rather than failing the call |
+| `git.pr.merge` | mutation · always · user | `{ project_id, number, method? }` → `{ number, method }` — `gh pr merge --squash` (or `--merge`, `--rebase`) before the store lock, with a 60 s deadline. Its checks are read fresh first: a required one failed or cancelled refuses it `git.pr_checks_failing`, naming them; GitHub's own rules refuse the rest (`git.pr_merge_failed`). `git.pr_merge_timeout` means the outcome is unknown. Emits `git.changed` |
 | `git.branch.clean_merged` | mutation · always · user | `{ project_id, dry_run? }` → `{ deleted: string[], failed: {branch, reason}[] }` — an alias of `git.branch.cleanup` (same rules, same staged pass), answering with the branches deleted, or on a dry run that would be, and in `failed` the merged ones it could not delete (a dirty or held checkout, a rebase in progress, a failed delete) with why; unmerged work is in neither. It used to delete any merged local branch by rules of its own, which had drifted from cleanup's |
 | `git.branch.cleanup` | mutation · always · user | `{ project_id, dry_run? }` → `{ branches: {branch, session?, outcome, reason, pr?, removed_worktree, deleted_remote, merged}[] }` — closed sessions' `relay/*` branches whose work is merged (an ancestor of the base, every commit already upstream by patch id, or a merged GitHub PR containing the tip) are deleted; anything else is `kept` with the reason (`merged` tells a merged branch that could not go from unmerged work). A branch checked out in the primary, by an open session or outside the pool, or being rebased or bisected, stays; a clean, unowned pooled checkout holding it is removed first. The remote branch is deleted only for a merged PR, leased on the sha just seen. The same pass runs after `session.close`, when `git.pr.list` sees a closed session's PR merged, and as a background sweep 90 s after start and every 20 min (a kept, unchanged branch is looked at again ever less often, up to weekly). Each deletion writes a `system` audit row and emits `git.changed` |
 | `git.suggest_message` | query | `{ project_id, worktree? }` → `{ message }` — heuristic subject from the diff |
@@ -1065,8 +1115,8 @@ at it; one moved by hand without `git worktree move` is refused until `git workt
 
 | op | attrs | payload → result |
 |---|---|---|
-| `file.tree` | query | `{ project_id, worktree?, path? = "", depth? = 1, git_badges? = true, limit? (2000, ≤5000) }` → `{ entries: Entry[], truncated?: {path: total} }` (optional git badges; omits VCS metadata and high-churn build/cache directories). Each directory lists at most `limit` entries, folders first; one cut short is named in `truncated` with its full count |
-| `file.read` | query | `{ project_id, worktree?, path, max_bytes? }` → `{ text?, bytes_b64?, mime, size, truncated }` |
+| `file.tree` | query | `{ project_id, worktree?, path? = "", depth? = 1, git_badges? = true, limit? (2000, ≤5000), all_badges? }` → `{ entries: Entry[], truncated?: {path: total}, badges?: {path: badge} }` (optional git badges; omits VCS metadata and high-churn build/cache directories). Each directory lists at most `limit` entries, folders first; one cut short is named in `truncated` with its full count. `all_badges` also answers `badges`, every changed file of the worktree: one status for all the folders a person has open, each listed with `git_badges` off |
+| `file.read` | query | `{ project_id, worktree?, path, max_bytes?, rev?, content? }` → `{ text?, bytes_b64?, mime, size, truncated, path? }` — a video (`video/*`: mp4, m4v, webm, mov, mkv), or a file past 8 MiB whose first 8 KiB are not text, comes back with neither `text` nor `bytes_b64` unless `content: true`, and with `path`, where it is on the engine's machine, to play or open it from (none at a `rev`); with `rev` (a commit, branch or `HEAD`), the file as that revision holds it, read from git (gix), not from disk: `file.not_found` when it does not hold the path, `file.rev` when it is no revision, `file.too_large` past 32 MB (its size read from the object's header, nothing loaded) |
 | `file.write` | mutation · always · project | `{ project_id, worktree?, path, text }` → `{ bytes, removed_lines, added_lines }` — guardrails §9.2 |
 | `file.create` | mutation · always | `{ project_id, worktree?, path, kind: "file"\|"dir", text? }` → `Entry` |
 | `file.rename` | mutation · always | `{ project_id, worktree?, path, new_name }` → `Entry` |
@@ -1129,7 +1179,7 @@ write holding it returned; `batch_bytes`).
 
 | op | attrs | payload → result |
 |---|---|---|
-| `provider.list` | query | `{}` → `{ providers: ProviderInfo[] }` — installed, path, version, auth (`signed_in_as?`), spawn profile |
+| `provider.list` | query | `{}` → `{ providers: ProviderInfo[] }` — installed, path, version, auth (`signed_in_as?`), spawn profile, and the models it offers (`models: [{ value, name, model?, efforts, more }]`, Claude Code's own list, read in the background: D182). `provider.changed` `{provider}` says a provider's models changed |
 | `provider.refresh` | mutation · never | `{}` → `{ providers: ProviderInfo[] }` — re-detect now |
 | `usage.get` | query | `{ provider?: Provider }` → `{ usage: Usage[] }` — per provider, in its own units and windows; combines stored agent reports with bounded read-only CLI state inspection and never calls a provider endpoint. Where a provider left state to read (the Claude status-line file, Codex's newest rollout), it wins over a stored report whatever their ages |
 | `usage.report` | mutation · never · session · agent | `{ session, provider, payload: object }` → `{}` — metering an agent reports for its own session; core stores the latest per session as `usage.get`'s fallback. No hook sends it: the Claude status line writes a file instead (D64) |
@@ -1141,7 +1191,7 @@ write holding it returned; `batch_bytes`).
 | `github.status` | query | `{}` → `{ installed, connected, login? }` |
 | `github.connect` | mutation · never | `{}` → `{ started }`; launches GitHub CLI browser auth and emits `github.changed` when it finishes; Relay stores no token |
 | `github.repo.list` | query | `{}` → `{ repositories: GitHubRepo[] }`; all repositories the connected account can access |
-| `plugin.list` | query | `{ project_id? }` → `{ plugins: Plugin[] }` — the plugins this build bundles (D159) with their skills, MCP servers and docs, `enabled_in` project ids, and `suggested_for` (projects whose root matches the manifest's `detect` suffixes, e.g. a `.uproject`; limited to `project_id` when given). Runs with the store lock released |
+| `plugin.list` | query | `{ project_id? }` → `{ plugins: Plugin[] }` — the plugins this build bundles (D159) with their skills, MCP servers and docs, `enabled_in` project ids, and `suggested_for` (projects whose root matches the manifest's `detect` suffixes, e.g. a `.uproject`; limited to `project_id` when given). Runs with the store lock released. `from` is the folder a plugin's texts are read from live (the `plugins.dir` setting, an absolute path or null, D176), absent for the built-in ones; an edit there emits `plugin.changed { id }` |
 | `plugin.get` | query | `{ plugin_id, skill? }` → `{ plugin, instructions, docs: PluginDoc[], skill?: PluginDoc }` — the always-on agent rules, every documentation file, and optionally one skill's `SKILL.md`; `plugin.not_found`, `plugin.skill_not_found` |
 | `plugin.enable` | mutation · always · inverse · user | `{ plugin_id, project_id, enabled: bool }` → `Plugin`; emits `plugin.changed`. Off by default. When on, every agent of the project gets the plugin's skills as folders (materialized at once into the root and live worktrees, like installed skills; an installed skill with the same folder name wins), its instructions and skill list under "Enabled plugins" in the injected brief, and its MCP servers in `.relay/relay.mcp.json` (Claude) or as `--config mcp_servers.<name>.*` (Codex) on each start and resume |
 
@@ -1193,17 +1243,20 @@ to the parent; siblings paint in order, the last on top.
 | op | attrs | payload → result |
 |---|---|---|
 | `design.list` | query | `{ project_id, session?, include_deleted? }` → `{ designs: Design[] }` — newest change first |
-| `design.get` | query | `{ design_id, page?, pages_only?, nodes?, since_rev? }` → `{ design, nodes: DesignNode[], assets_dir, colors, styles, credits?, removed?, indexes?, left? }` — pages in their order, then each page's nodes in pre-order, siblings bottom to top; `page` (an id, or a name no other page has) keeps one page and what is on it (`not_found` / `design.page_not_found`); `pages_only` answers the pages without what is on them (with `page`, that one) and is refused with `nodes` or `since_rev` (`design.pages_only`); `nodes` (1 to 500 ids) answers those nodes and what is inside them, an unknown id is `not_found` / `design.node_not_found` naming the nearest id it holds and the rev it was removed at, when on record; `since_rev` answers what changed since that rev (below); `colors` and `styles` are always whole; `credits` is the credit of each picture added with `design.picture.add`, by `src` (at most 128, and 256 KiB). A deleted design still reads |
+| `design.get` | query | `{ design_id, page?, pages_only?, nodes?, since_rev?, parts? }` → `{ design, nodes: DesignNode[], assets_dir, colors, styles, credits?, removed?, indexes?, left?, parts? }` (`parts: true` also answers the parts the design keeps, each name with its `<part>`) — pages in their order, then each page's nodes in pre-order, siblings bottom to top; `page` (an id, or a name no other page has) keeps one page and what is on it (`not_found` / `design.page_not_found`); `pages_only` answers the pages without what is on them (with `page`, that one) and is refused with `nodes` or `since_rev` (`design.pages_only`); `nodes` (1 to 500 ids) answers those nodes and what is inside them, an unknown id is `not_found` / `design.node_not_found` naming the nearest id it holds and the rev it was removed at, when on record; `since_rev` answers what changed since that rev (below); `colors` and `styles` are always whole; `credits` is the credit of each picture added with `design.picture.add`, by `src` (at most 128, and 256 KiB). A deleted design still reads |
 | `design.create` | mutation · always · inverse | `{ project_id, title? = "Untitled design", session? }` → `DesignGetOut` — one empty page, `page-1`. An agent's design is its own session's (layer 2 refuses another name); the person may name any session of the project (`invalid` / `design.session`) or none. Titles are 1–200 characters (`design.title`) |
 | `design.update` | mutation · always · inverse | `{ design_id, title?, session?: string \| null }` → `Design` — bumps `rev` |
 | `design.duplicate` | mutation · always · inverse | `{ design_id, title? = "<title> copy" }` → `Design` — every node, with its id, and the id counter |
 | `design.delete` / `design.restore` | mutation · always · inverse | `{ design_id }` → `{}` / `Design` — soft (§5.4): the retention pass purges a deleted design past `undo.grace_days`. Any change to a deleted design is `conflict` / `design.deleted` |
 | `design.purge` | mutation · always · user_only | `{ design_id }` → `{}` — a deleted one only (`conflict` / `design.not_deleted`), nodes and all; emits `design.deleted` |
 | `design.apply` | mutation · always · inverse | `{ design_id, ops: DesignNodeOp[], base_rev?, lenient?, reply?, expect? }` → `ApplyOut`: short (`rev`, `prev_rev`, `ids`, `removed_count`, `audit_id`, `skipped`, `warnings`, `copied`, `rebased`, and for an agent `contrast`), or with `reply: "full"` also `design`, `nodes`, `removed`, `inverse`, `expect`, `colors`, `styles`, `reread` — below |
+| `design.draw` | mutation · always · inverse | `{ design_id?, project_id?, title?, page?, markup, base_rev? }` → `{ design_id, rev, prev_rev, ids, added, changed, audit_id, parts?, warnings? }` — the design written as markup, below. Without `design_id` it makes the design in `project_id` first, and its undo takes the design |
+| `design.read` | query · unlocked | `{ design_id, page?, nodes? }` → `{ design_id, title, rev, markup, colors?, styles?, parts? }` — what `design.get` answers, as the markup `design.draw` takes, every tag with its id; `parts` (the design's, each as its `<part>`) with a whole design or a page |
 | `design.asset.add` | mutation · always | `{ design_id, path? \| bytes_b64? }` → `{ src, path, w, h }` — a PNG, JPEG, GIF, WebP or SVG, by its bytes (`invalid` / `design.asset` for anything else); an absolute `path` up to 20 MiB or `bytes_b64` up to 1 MiB. Stored once by content in `design-assets/` beside the store as `<32 hex of SHA-256>.<ext>`, the `src` an image node names; `w`/`h` its natural size (an SVG's `width`/`height` in px, else its `viewBox`, else 300×150). Staged: the file work runs unlocked. Emits no event: it changes no row a query shows (§3.3) |
 | `design.icon.save` | mutation · always · inverse | `{ name, path? \| svg?, keywords?, replace? }` → `{ icon: SavedIcon, replaced, warnings? }` — saves an outline icon to Relay's icon set (global, table `design_icons`, v31), for every project's designs: `path` is SVG path data on the 24-unit grid (at most 8,000 characters, 2,000 commands), stored in a plain form every painter reads; `svg` is an outline SVG whose path, line, polyline, polygon, circle, ellipse and rect shapes are joined and fitted from its viewBox onto the grid (a `transform`, `<use>` or text is refused; one with no stroke anywhere is saved with a warning that it looks filled). A built-in name is `invalid`; a saved one is `conflict` / `design.icon_exists` unless `replace`. The undo deletes it, or puts back the one it replaced |
 | `design.icon.list` | query · unlocked | `{ query? }` → `{ built_in: string[], saved: SavedIcon[] }` — Relay's own icons and the saved ones (`name`, `path`, `keywords`, `updated_by`, `updated_at`), by name or keyword |
 | `design.icon.delete` | mutation · always · inverse | `{ name }` → `{ deleted }` — takes a saved icon out; icon nodes drawn with it keep their outline. Undone by saving it again |
+| `design.thumb` | query · user | `{ design_id, node?, w, h }` (16 to 2048) → `{ rev, png?: { path, w, h } }` — a design's small picture for a tile or a card: its first artboard (or `node`), fitted into `w` by `h`, drawn by the engine's own renderer on the thread that asked and kept in `design-thumbs/` beside the store until the design changes; no `png` when it draws nothing. Beside `design.render`, whose queue it never takes |
 | `design.find` | query | `{ design_id, page?, inside?, kind?, name?, text?, match?, fill?, stroke?, color?, any_color?, font?, with_nodes? }` → `{ ids, nodes?, cut? }` — the nodes that match every filter given, in paint order (`ids`); `kind` is any of its kinds, `name` and `text` a case-insensitive match of whole words (`match`: `word`, the default; `prefix`, at a word's start; `contains`, anywhere; `exact`, the whole of it), `font` a family, and colours compare as drawn (a `$name` or a style counts). `inside` (not the node itself) is `not_found` / `design.node_not_found` when unknown. `with_nodes` adds the first 200 matches as stored (512 KiB at most; `cut` when more) |
 | `design.fonts` | query · global | `{ name? }` → `{ families, complete }` — the families the newest connected desktop app can draw a design's text in, sorted, `name` a case-insensitive word match. With no app reporting, Geist, Geist Mono and Sora with `complete: false` |
 | `design.asset.get` | query · user | `{ design_id, src, offset? }` → `{ media_type, size, bytes_b64, next }` — an image node's picture, in pieces of at most 3 MiB decoded from `offset`; `next` is where the next piece starts, null on the last |
@@ -1215,6 +1268,92 @@ to the parent; siblings paint in order, the last on top.
 | `design.picture.add` | mutation · always · plugin `pictures` | `{ design_id, id }` → `{ src, path, w, h, credit }` — stores the photo for the design with its credit beside it (`<stem>.credit.json`; the first credit for those bytes is kept); answers the `src` an image node names, as `design.asset.add` does. Emits no event, as `design.asset.add` |
 | `design.picture.key_set` | mutation · never · user_only | `{ key }` → `{ saved }` — checks a Pexels API key with Pexels and keeps it in the system keyring; never audited, since the payload is the key |
 | `design.picture.key_remove` | mutation · always · user_only | `{}` → `{ saved }` — forgets the saved Pexels key |
+
+**Markup** (`relay_bus::design::markup`, V5.md step 7). `design.draw` takes a design as nested
+tags and runs it as one `design.apply`: the tag is the kind, an attribute a field, and what a
+tag holds is inside it.
+
+```text
+<col id=login name="Log in" w=390 h=844 fill=#fff gap=16 pad="72 24 32" color=#141414>
+  <text size=30 weight=700>Welcome back</text>
+  <row id=go w=fill h=52 r=12 fill=#141414 justify=center items=center color=#fff>Continue</row>
+</col>
+```
+
+- **Tags:** the kinds (`frame`, `group`, `rect`, `ellipse`, `line`, `text`, `sticky`, `path`,
+  `image`, `polygon`, `icon`, `page`), `row` and `col` for a frame laid out, and the names
+  `KIND_HINTS` knows (`div`, `button`, `circle`, `img`, `star`…). Any other is refused
+  (`design.markup`), by line. `<del id="a b">`, `<move id into index>`, `<copy id as dx dy
+  instance>`, `<color ink=#141414 card=#171717>` and `<style name=title size=30 bold>` are the
+  edits of those names.
+- **Attributes** are the fields, with short forms (`r`, `pad`, `size`, `weight`, `sw`; `w=fill`,
+  `w=hug`; a bare `clip`) and the names agents write from CSS (`background`, `border-radius`,
+  `fontSize`, `align-items`…), which an edit list refuses. A value is a number, a word, numbers
+  apart by blanks (`pad="72 24"`, `points="0,0 40,0"`), CSS's order for `shadow="0 4 16 #0000001F"`,
+  `gradient="linear 135 #4C9DFF #A178FF"`, `arc="0 252 0.82 round"`, or JSON for the rest
+  (`chart='{…}'`). A name that is no field, or one the kind does not take, is left out with a
+  warning that names its line; the values are judged by `design.apply`'s own rules, and its
+  refusals come back as `line 12: add "hero": fill: …` with `details.line`.
+- **Words** are what a text, a note or a shape's label holds, read as a web page shows them
+  (blanks run together, `<br>` or a written `\n` breaks the line); `<b>`, `<i>`, `<u>`, `<s>` and
+  `<span size= color=>` inside them are `runs`. Words straight in a frame are a text in it.
+- **What a mockup wants is the default:** a frame inside another has no fill; a laid-out frame
+  hugs what it holds, but one written with no width straight in a column that sets no `items`
+  is as wide as that column, as a block in a web page is (`w=hug` for one that is not); what a
+  frame says of text (`color`, `font`, `size`, `weight`…) holds for the text inside it that
+  has no style of its own. A text's `fill` with no `color` beside it is the colour of its
+  words, as SVG and most tools mean it; the ground behind them is `bg`, which is how
+  `design.read` writes it. Both ways of the markup go by the same rules, so what is read back
+  draws as it was.
+- **Ids:** a tag with an `id` the design has changes that node (only what the tag says is set),
+  so a markup sent twice draws once; any other tag adds a node, named `{kind}-{n}` when it gives
+  no id.
+- **Place:** what is outermost goes on `page` (default the first). A frame there with no `x` or
+  `y` is put 80 px right of what the page holds, the next beside it (`markup::beside`).
+- **While it is written** (`relay_bus::design::draft`): a window that hears a `design.draw` call
+  being written (a chat's `delta` events of piece `input`) draws it before it runs. `draft::read`
+  takes the call's JSON as far as it is written (the markup, cut where it stops, an escape cut
+  in the middle left out; the other fields once whole, in whatever order the model writes them)
+  and `draft::edits` the edits that markup would be if it ended there: a tag cut off is left
+  out, one still open stands as it is, a tag with no id is `draft-{kind}-{n}`, the same at
+  every reading. The engine has no part in it: what the call draws is decided when it runs.
+
+- **Parts** (`relay_bus::design::parts`; `designs.parts`, v45): what is drawn more than once is
+  named once and placed with one tag.
+
+  ```text
+  <part name=nav-row icon=file label="">
+    <row w=fill h=32 pad="0 10" gap=8 items=center r=8>
+      <icon icon={icon} size=16/><text id=label size=13>{label}</text><slot/>
+    </row>
+  </part>
+  <nav-row id=library icon=layers label=Library fill=$selected/>
+  ```
+
+  A part holds one node. Its attributes besides `name` are what a use may say, each with what
+  holds when the use does not; `{icon}` in the part is that value. Whatever else the use says
+  is said of the part's node (its place, a fill), and what the use holds goes where `<slot/>`
+  is, or last. A use with an `id` gives every node it makes an id that follows from it
+  (`library.1`, and `library-label` for the one the part calls `label`), so the same use sent
+  again changes those nodes. The design keeps its parts for later calls (at most 128, 128 KiB;
+  `design.too_large` past that) and a copy of it keeps them; named again, a part is another
+  from then on, and one that holds nothing (`<part name=nav-row/>`) is taken away. What a use
+  drew are plain nodes: changing a part changes nothing already drawn, and an undo of the
+  draw leaves the part named. A part takes any name of small letters, digits, `-` and `_`
+  that is not a tag of markup itself (`button` and `card` are free; `row` and `text` are not).
+  Parts may place parts, twelve deep. **Relay's own window is in every design**: a tag no part
+  of the design answers is looked up among the parts the Design plugin ships
+  (`plugins/design/parts/relay.markup`: `relay-window`, `relay-sidebar`, `relay-page`,
+  `relay-field`… listed in the skill's `reference/relay.md`), read once per engine. They are
+  placed as plain nodes like any part and are not kept by the design; a part the design names
+  itself under one of their names comes first.
+
+`design.read` writes a design the same way, and what it writes draws the same nodes
+(`markup::write`, held by tests on both sides). On design 55's three pages (3,918 nodes) the
+markup is 49% of the bytes of the edit list that adds the same nodes, 42% with ids only where
+something is inside, as an agent draws, and 21% with each build of three nodes or more that is
+drawn twice named as a part: `cargo run -p relay-bus --example markup_size`
+(`docs/perf/V5-DESIGN-2026-12-16.md`).
 
 `design.apply` runs 1–2,000 `add` / `update` / `move` / `delete` / `copy` / `color` / `style` /
 `delete_style` edits in order inside the request's transaction, all or none, then bumps `rev`. A
@@ -1456,6 +1595,159 @@ announces every change, a stage's progress included.
 | `clips.youtube.connect` | mutation · person · staged · plugin `video` | `{}` → `{ url }` — Google's consent page (PKCE, a one-shot listener on 127.0.0.1); `clips.changed` once the browser comes back |
 | `clips.youtube.disconnect` | mutation · person · staged · plugin `video` | `{}` → `ClipYoutube` |
 
+### 10.21 phone
+
+What the PC serves its paired phone app (Relay Code, `apps/relay-code`): the app updates from the PC
+it is linked to, not from a server. `apps/relay-code/tools/publish-apk.sh` writes `relay-code.apk`,
+then `latest.json`, into `phone/` beside the store, each under a temporary name then renamed. Both
+ops are disk reads registered unlocked, and in `PHONE_OPS`.
+
+| op | attrs | payload → result |
+|---|---|---|
+| `phone.app.latest` | query | `{}` → `{ build, version, size, sha256, made_at } \| null` — the published build (`build` is the commit count, Gradle's `versionCode`), or null when none is |
+| `phone.app.apk` | query | `{ offset?, len?, sha256? }` → `{ size, bytes_b64, eof }` — the APK from `offset`, at most `len` and 3 MiB decoded (well under the remote door's 8 MiB cap); `eof` on the last piece. `not_found`/`phone.app_missing` when nothing is published; with `sha256` (the build being downloaded), `conflict`/`phone.app_changed` once another build is published |
+
+### 10.22 machine
+
+Turns on the machine (D170): a session about to start something large (a game engine, a local model,
+a render) asks first and starts when there is room. The turns are in the engine's memory only and
+every role may call these. `relay turn -- command` (§8.1) is all of it from a shell, and the guardrails
+read the command after its `--` as if it were typed alone.
+
+| op | attrs | payload → result |
+|---|---|---|
+| `machine.turns` | query | `{}` → `{ turns: MachineTurn[], playing }` — running first, then the line in order. `MachineTurn = { turn_id, session?, what, state: "waiting"\|"running", memory_mb, gpu_mb, kind?, asked_at, granted_at?, position?, why?, expires_in_s? }`; `why` says in a sentence what a waiting one waits for |
+| `machine.claim` | mutation | `{ what, memory_gb, gpu_gb?, kind?, at_once?, alone?, pid?, minutes?, turn_id? }` → `MachineTurn` — what it takes at its largest. With `pid` the turn lasts as long as that process, and asking again with it is the same turn; without one it lasts `minutes` (60, at most 480) from its start. `at_once` caps how many of one `kind` run together; `alone` runs beside no other turn. `turn_id` with a `pid` hands your running turn to a program started since (`ue_editor_launch` does, for an editor that outlives the server that asked). Refused: `machine.claim` (a missing or impossible field), `machine.too_big` (more than the machine has) |
+| `machine.ended` | mutation · never | `{ turn_id, code?, signal? }` → `{ why: string \| null }` — what `relay turn` says when its command ends. When it was ended rather than finished (§10.22, D174), `why` says so in a sentence and the session and the person are told; one stopped on purpose (SIGINT, SIGTERM, SIGHUP, SIGPIPE) or that exited is not news. Another session's turn is `machine.not_yours` |
+| `machine.run.open` | mutation · never | `{ what, command, cwd?, expect_minutes? }` → `MachineRun` — the record of a background run and its output file; `relay turn --background` opens it and starts the process that runs it |
+| `machine.run.get` | query | `{ run_id, wait_s?, lines? }` → `MachineRun` — with `wait_s` (at most 540) it answers when the run ends or the time is up, whichever is first. `MachineRun = { run_id, session?, what, command, cwd?, state: "starting"\|"waiting"\|"running"\|"ended", expect_minutes?, asked_at, started_at?, ended_at?, ran_s?, why?, code?, signal?, outcome?, output, tail }`; `tail` is the output's last `lines` lines when asked (at most 200) |
+| `machine.run.stop` | mutation · never | `{ run_id }` → `MachineRun` — stops its command (SIGTERM to its process group, SIGKILL ten seconds later). The session's own, or the person's: `machine.not_yours` otherwise, `machine.run_unknown` for none |
+| `machine.release` | mutation · never | `{ turn_id? }` → `{ released }` — one turn, or every one the caller holds or waits for; another session's is `machine.not_yours`, the person may end any. A session's turns also end with it. One given back while it waits stays given back: `relay turn` and a plugin's wait look for their turn before asking again, and stop without running when it is gone |
+
+A turn starts when the memory free now, less what the running turns have asked for and not taken yet,
+covers it and leaves 5%. One that does not fit does not block a smaller one behind it, until it has
+waited ten minutes: then room is kept for it, for fifteen. `machine.turns.changed` (the `machine.turns` result) fires on every change and
+`machine.turn.granted` (the turn) when one starts; a session asleep at its prompt is woken with it.
+
+A turn put on hold is told so at once. `why` says what it needs, what is to spare, and what holds the
+rest, biggest first with sizes: the running turns (with what they will still take), the model of
+this PC (and when it is unloaded), and the two sessions whose programs take most. Its session gets
+it as priority mail once (again only when why changes in more than its numbers), `relay turn` prints
+it on stderr as soon as the turn is held, and a chat's status line reads it from a `hold` note
+(`relay_chat::HOLD`, no row of its own) until the turn starts.
+
+A job that is ended instead of finishing is told (D174): to its session as priority mail, or typed
+at its prompt when it sleeps, with the command that starts it again (`relay turn` sends its command
+and directory in `machine.claim`'s `command` and `cwd`), and to the person as a notification.
+`machine.turns` keeps the last ten in `ended` (`EndedJob = { turn_id, session?, what, command?, cwd?,
+memory_mb, gpu_mb, ended_at, signal?, why }`). Why is read from the kernel: programs it ended for
+memory in the session's scope and on the machine, and how long everything stalled for memory, since
+the turn began; else the graphics card nearly full while the job used it, or the signal. A job whose
+`relay turn` went with it (its session's agent was ended, say) is found gone by Relay and told the same.
+
+A background run is a command that outlives the shell that started it: Claude Code ends an agent's
+background command after its own time limit, and a 30-minute render must not go with it.
+`relay turn --background --expect 30m -- command` opens a run (`machine.run.open`) and starts
+`relay turn --run <id> …` in a session of its own, writing to the run's `output.log`; that process
+asks for its turn with `run_id` and its pid, runs the command and says how it ended with `run_id` in
+`machine.ended`, trying again for an hour while Relay is away. `machine.turns` lists the runs in
+`runs` and their turns carry `run_id` and `expect_minutes`; a run's turn has no time limit and
+`machine.release` leaves it alone. Its end emits `machine.run.ended` and is told to its session as
+priority mail (outcome, how long it ran, the output file and its last lines), which wakes an agent
+asleep at its prompt; the person gets a notification when nobody runs in the session to read it or
+it did not finish. What a run survives: its chat parked or its agent ended, it goes on and its end
+waits in the mail; Stop in its chat stops the agent's turn, not the run, and the chat says so; its
+session closed, it is stopped; Relay restarting, it goes on: its records are read back from `runs/`
+beside the store, a running one takes its turn again, and one whose process is gone is told as lost
+with where its output is. Records are kept a week after the run ends.
+
+While the person plays (gaming mode) nothing new starts. Each session with a turn running gets one
+priority mail asking it to finish and to close an editor it left open; nothing is stopped for them, and
+the line goes on when they are done. A model of this PC is unloaded after one unused minute meanwhile.
+
+A command that starts an editor and ends (`Tools/restart.sh`) leaves its turn to the editor (D196):
+`relay turn` is the reaper of what its command detaches, and hands the turn (`machine.claim` with
+`turn_id` and `pid`) to the largest program left running, whatever its session or group. Build daemons
+that wait for the next build (Gradle, sccache, zenserver and their like) do not count, and one that
+takes next to nothing of what was asked for five minutes after gives the turn back.
+
+A command that runs far past its usual time is said once (`pace.rs`): a `late` note in its chat, which
+the status line reads, and a notification. Usual is the median of the last 20 runs of that name in that
+project (`chats.db`, `pace`), known from the third; late is three times that and five minutes at least,
+counted without the time it was on hold or waited for a yes. A background run is held to twice its
+`expect_minutes`, else to the same history, and its session is mailed too.
+
+### 10.23 ask
+
+What an agent needs from the person (D171): a yes, a choice, a look at a clip. It waits in the bell's
+"Waiting for you" with everything else that waits for them, and the answer goes to the session that
+asked: typed at its prompt when it sleeps there, else as priority mail. Every role may ask, at most 12
+open a session; only the person answers.
+
+| op | attrs | payload → result |
+|---|---|---|
+| `ask.question` | mutation · agent | `{ question, detail?, options? }` → `Ask` — yes or no, or one of 2 to 6 `options` |
+| `ask.review` | mutation · agent · staged | `{ path, title?, question? }` → `Ask` — a video, picture or sound (absolute, or from the session's checkout) the person writes and draws on |
+| `ask.pick` | mutation · agent · staged | `{ question, detail?, versions: { path, label? }[] }` → `Ask` — one of 2 to 6 files of one kind, played together |
+| `ask.get` | query | `{ ask_id }` → `Ask` |
+| `ask.list` | query | `{ project_id?, session?, open_only? = true, limit? = 50 }` → `{ asks }` — newest first; an agent sees its own project's |
+| `ask.withdraw` | mutation | `{ ask_id }` → `Ask` — the session that asked, or the person, who closes one without an answer (the session is told that this is no yes) |
+| `ask.answer` | mutation · user · staged | `{ ask_id, yes?, choice?, note?, notes?: { text, at_ms?, spot?, strokes? }[] }` → `Ask` — `choice` from 1; `yes: false` on a pick is "none of these"; a question may be answered with a `note` alone. At most 60 notes |
+| `ask.waiting` | query · user | `{}` → `{ asks, holds, terminals }` — everything open in every project: these, guardrail requests and held actions, and sessions stopped at a dialog in their terminal |
+
+`Ask = { id, project_id, session, kind: "question"|"review"|"pick", title, detail?, options?, clips?, state: "open"|"answered"|"withdrawn", answer?, created_at, answered_at? }`.
+A clip is copied into `asks/<id>/` beside the store when it is sent (one over 1 GiB is shown where it
+is), so the agent may render over its own. Each note of a review comes back with its frame number and
+up to three pictures an agent can open: the very frame the person stopped on with their drawing on it,
+and half a second before and after. Answered ones go after 30 days. Events: `ask.changed`
+(`{ ask_id, session, project_id, state }`) and `ask.answered`.
+
+### 10.24 shared
+
+Big files every checkout of a project sees (D175), in `.relay/shared/` of its main checkout: git ignores
+it, and every session has it as `$RELAY_SHARED`. Sessions read there directly and put files there with
+`shared.put`, since it is in no root they may write to.
+
+| op | attrs | payload → result |
+|---|---|---|
+| `shared.put` | mutation · staged | `{ project_id, path, name?, note?, replace? }` → `SharedFile` — copies one file (absolute, or from the session's checkout) in, under its own name or `name` (`maps/Area1.umap`). Refused: `shared.exists` without `replace`, `shared.taken` for a name another session holds, `shared.name`, `shared.source` (not a file) |
+| `shared.list` | query | `{ project_id }` → `{ dir, files: SharedFile[] }` — what is in the folder now, at most 5000 |
+| `shared.remove` | mutation | `{ project_id, name }` → `{}` — by the session that put it there, or the person |
+
+`SharedFile = { name, size, made_by?, made_at?, commit?, branch?, note?, recorded }`: `made_by` is the session,
+absent for the person; `commit` and `branch` are where its checkout was when it was shared. `recorded: false` is a file put
+in the folder by hand. Event: `shared.changed` (`{ project_id, name }`).
+
+### 10.25 undo
+
+Going back to a checkout's files as they were before a turn (D197). A point is kept of every turn that
+changed files, with nobody asking: what differed from the commit is looked at beside the turn when its
+prompt arrives and again when it ends, and the first tool of a turn waits for the first look (3 s at most).
+
+| op | attrs | payload → result |
+|---|---|---|
+| `undo.points` | query | `{ session, limit? = 20 }` → `{ points: { point, kind: "turn"\|"undo", at, until?, said, files, paths, shared }[] }` — newest first; `paths` names 20 of `files` |
+| `undo.look` | query | `{ session, point, paths? }` → what `undo.back` would answer, doing nothing |
+| `undo.back` | mutation · staged | `{ session, point, paths? }` → `{ point, said, files, merged, left: { path, why }[], undo? }` — the files as they were before turn `point`; only `paths` (files or folders) when given |
+
+- **Only the turns' own part goes.** The turns from `point` on are taken out newest first. A file that is as
+  its turn left it goes back whole. One that changed since, by the person, another session or a commit taken
+  in from the shared branch, keeps that (`merged`); where the two meet it stays as it is and is in `left`,
+  as is a file being written at that moment.
+- **Another session in the same checkout is never undone.** What a turn changed while another worked there
+  counts as its own only where its own Edit or Write named the file; the rest is `shared` and stays.
+- **Commits, the branch and the index's other files stay.** A turn that committed is taken back in the files,
+  as changes on top of its commit.
+- **It can be taken back**: the files as they were just before are a point too (`undo`).
+- An agent takes back its own turns, the one under way included; the person, any session's, but not while
+  its turn runs (`undo.running`). A chat's agent hears what the person took back with their next words, one
+  in a terminal by mail.
+- Not seen: files git ignores, a repository inside the checkout, and a file over 64 MB on a filesystem that
+  cannot share blocks (it is in `left`). An edit the person makes in an agent's checkout during its turn, by
+  hand, reads as the turn's.
+- Kept in `undo/<session id>/` beside the store: 100 points, 7 days, until the session closes. The copies
+  share their blocks with the files on Btrfs and XFS. Event: `undo.done` (`{ session, session_id, point, files }`).
+
 ## 11. Entity shapes (results)
 
 Common: every row has `id: Id`, `created_at`, `updated_at` (RFC 3339 UTC); soft-deletable rows
@@ -1529,7 +1821,7 @@ interface ModuleSummary extends Module { counts: Record<Column, number>; progres
 ### 11.3 Session
 
 ```ts
-type Provider = "claude" | "codex";
+type Provider = "claude" | "codex" | "shell";   // "shell": the person's login shell, no agent
 type Role = "builder" | "reviewer" | "docs";
 type SessionState = "created" | "spawning" | "running" | "idle" | "blocked" | "parked"
                   | "restorable" | "exited" | "closed";
@@ -1538,9 +1830,14 @@ interface Session {
   model: string | null; effort: string | null;
   branch: string; worktree: string; task_id: Id | null; module_id: Id | null;
   pair_with: string | null;                // the other half of a PAIR
+  beside?: string;                         // a shell only: the session it was opened beside
   bus_writes: bool; allow_ui: bool;        // §9.1 session options
   use_api_key: bool;                       // Claude bills the key proxy's API key, see session.create
-  state: SessionState; pid: number | null; exit_code: number | null;
+  state: SessionState;
+  waiting: "prompt" | "report" | null;     // why a blocked session waits, else null: at a live
+                                           // prompt in its terminal (session.report hooks), or on
+                                           // a blocked/partial session.done (nothing to answer)
+  pid: number | null; exit_code: number | null;
   provider_ref: string | null;             // provider's own resume handle
   spawned_at: string | null; last_output_at: string | null;
   usage: object | null;                    // provider units, opaque
@@ -1580,7 +1877,7 @@ interface GuardrailConfig {
   denied_commands: string[];   /* matched against parsed argv, never a raw substring */
   allowed_write_roots: string[]; /* absolute (a relative or ~ entry fails the config); the process temp dir is always allowed too */
   agent_builds: boolean;  /* default false: an agent's integration build waits for a person */
-  check_on_push: boolean; /* default true: an agent's `git push` first runs the project's build_cmd (else the detected tests) and is refused when it fails; a person's push never runs it */
+  check_on_push: boolean; /* default true: an agent's `git push` first runs the project's build_cmd (else the detected tests) and is refused when it fails; a person's push never runs it. Not run when the push changes only paths the checkout's `.relay-check-skip` lists, or when it already passed on exactly the files sent, told of the same changes (check.rs). The command finds in $RELAY_CHANGED_FILES a file naming each path the push changes, one per line, so it can leave out what they do not need; unset when git cannot say, and then it should run everything */
   roles: { builder: string[]; reviewer: string[]; docs: string[] };
 }
 interface AuditRow { id; ts; req_id; parent_req: string | null; actor; on_behalf_of: Actor | null;

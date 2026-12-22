@@ -1,0 +1,135 @@
+# Nodes and their fields
+
+Every kind of node and every field it takes, as `design.apply` names them. In `design.draw`'s markup the tag is the kind and each field an attribute of the same name (`font_size` may be written `size`, `radius` `r`, `padding` `pad`, `font_weight` `weight`, `stroke_width` `sw`); a value that is a list or an object is written as the markup's short form where it has one (`shadow="0 4 16 #0000001F"`, `gradient="linear 135 #4C9DFF #A178FF"`, `arc="0 252 0.82 round"`, `points="0,0 40,0"`) and as JSON in single quotes otherwise (`runs='[…]'`).
+
+## Nodes
+
+Every node has `kind` and (except pages) `parent`. **`x`/`y` are relative to the parent's top-left**,
+so moving a frame moves what is in it. Children paint in order: later ones on top. A page is dark
+by default (`#1E1D1B`, the canvas colour): put light screens in a frame (white by default).
+
+| kind | for | key fields |
+| --- | --- | --- |
+| `page` | a sheet; its `fill` is the canvas colour | `name`, `fill`, `timeline` |
+| `frame` | artboards, cards, buttons, rows: a box that clips and can lay out children | `w h fill radius stroke shadow layout gap row_gap padding justify items clip scroll` |
+| `group` | nodes moved together; paints nothing; its box is its children's | children at offsets from the group |
+| `rect`, `ellipse` | shapes, avatars, dividers; an ellipse with `arc` is a pie, donut, ring or gauge | `w h fill stroke stroke_width radius`, `arc: {start, sweep, inner, cap}` |
+| `line` | lines and arrows; with `closed` (and `fill`) a shape of your own | `points: [[x,y],…]` relative to `x/y`, `stroke`, `stroke_width`, `arrow_end`, `arrow_start`, `closed`, `smooth`, `fill` |
+| `text` | words | `text font font_size font_weight color align line_height letter_spacing italic underline strike text_case runs max_lines` |
+| `sticky` | a note card | `text`, `fill` (paper), `w h` |
+| `path` | a freehand stroke | `points`, `stroke`, `stroke_width` |
+| `image` | a picture | `src` from `design.asset.add`, `w h` (both needed), `fit: cover|contain|stretch`, `radius` |
+| `frame` with `model` | a 3D object, `<model>` in markup | `models.md` |
+| `polygon` | triangles, diamonds, hexagons, stars, flowchart decisions | `sides` (3 triangle, 4 diamond, 6 hexagon…, 3 to 24), `star` (inner ratio 0.05 to 0.95, e.g. 0.4; **a star with no `sides` has 5 points**), `fill`, `stroke`, `text` |
+| `icon` | interface icons in mockups | `icon` (a name below, or one saved to Relay's set), `stroke` (its colour), `w h` (24 is the native size, which an icon added without one gets) |
+
+Icons are outline icons on a 24-unit grid, drawn at the smaller of `w` and `h`, stroke 2 px unless
+set. Relay's own: home, search, settings, user, users, bell, mail, heart, star, plus, minus, x, check, chevron-left, chevron-right, chevron-up, chevron-down, arrow-left, arrow-right, arrow-up,
+arrow-down, menu, more-horizontal, more-vertical, trash, edit, copy, download, upload, share, link,
+lock, unlock, eye, eye-off, calendar, clock, camera, image, file, folder, shopping-cart,
+credit-card, globe, map-pin, phone, message, send, filter, sliders, grid, list, play, pause,
+refresh, log-out, bookmark, info, alert, help, sun, moon, wifi, battery, terminal, code, zap, cloud,
+git-branch, bar-chart, wallet, bank, receipt, tag, coins, banknote, dollar-sign, percent,
+calculator, trending-up, trending-down, pie-chart, line-chart, shopping-bag, gift, utensils, coffee,
+car, bus, plane, fuel, briefcase, book, graduation-cap, music, film, tv, gamepad, dumbbell,
+activity, pill, shirt, scissors, wrench, lightbulb, droplet, flame, leaf, umbrella, thermometer,
+inbox, archive, layers, external-link, paperclip, at-sign, hash, smile, thumbs-up, flag, award,
+target, shield, key, mic, video, headphones, smartphone, laptop, printer, map, navigation, compass,
+package, truck, store, database, server, cpu, rotate-ccw, repeat, shuffle, skip-forward, skip-back,
+volume, maximize, minimize, plus-circle, check-circle, x-circle, log-in, user-plus, sparkles, timer,
+history, panel-left, columns, note, puzzle, pen-tool.
+
+**When none fits, save one to Relay's set instead of reusing a near miss** (one icon for three
+different things reads as one thing). `design.icon.list {query?}` names Relay's own and every saved
+icon, which every project's designs share; check it first, since another agent may have saved what
+you need. `design.icon.save {name, path | svg, keywords?}` adds one: `path` is SVG path data on the
+24-unit grid, drawn as an outline (`"M4 12a8 6 0 1 0 16 0a8 6 0 1 0-16 0M8 17v3M16 17v3"`); `svg`
+takes an outline SVG as most icon sets ship them (`<svg viewBox="0 0 24 24" fill="none"
+stroke="currentColor">…</svg>`) and fits it onto the grid. Name it for what it shows (`piggy-bank`,
+not `icon-3`); a filled picture belongs in an image node instead. Then `"icon": "piggy-bank"` on any
+icon node draws it: the node keeps the outline in its own `icon_path`, so it draws the same if the
+saved icon changes or goes. `design.icon.save` with `replace: true` changes a saved icon, and
+`design.icon.delete` removes one, only when the person asks.
+
+**A kind refuses fields that are not its own**, naming the kinds that use it: `radius: ellipse
+nodes do not use it (it is for frame, rect, sticky, image)`. `null` always clears a field, on any
+kind (it never refuses), so an update can drop a stale one. A page takes no `style`, `motion`,
+`opacity`, `pin_*` or `absolute`; only a frame or page takes `timeline`; only a frame takes
+`scroll`, `layout`, `gap` and `clip`; `padding` is for frames and the labels of rect, ellipse and
+polygon.
+
+Any node but a page can also take `rotation` (degrees clockwise about its centre, ±3600; **not a
+`line`: its turn is its points**), `locked` (the person cannot select or move it on the canvas;
+your edits still change it), `opacity`, `blur` (0 to 200 px), `blend` and a shape `gradient`
+instead of `fill`:
+`{"kind": "linear", "angle": 135, "stops": [{"at": 0, "color": "#4C9DFF"}, {"at": 1, "color": "#A178FF"}]}`
+(2 to 8 stops; `angle` reads as CSS: 180 top to bottom; `"radial"` from the centre; `"conic"` round
+the centre, clockwise from `angle`, 0 the top). A radial or conic one takes `center: [x, y]` as shares
+of the box (default `[0.5, 0.5]`, each -1 to 2) and a radial one `radius` (share of the half size,
+default 1): **a glow at a screen's top is a full-bleed rect with `"center": [0.5, 0.05], "radius":
+0.6`, not an oversized ellipse hanging past its frame**, so the person can drag its centre on the
+canvas. Rects, frames, stickies and images take
+`radii: [tl, tr, br, bl]` for different corners and `stroke_widths: [top, right, bottom, left]` for a
+border on some sides only (a tab bar's hairline on top: `"stroke": "#FFFFFF1F", "stroke_widths": [1,
+0, 0, 0]`); any stroke takes `dash`: `[6, 4]` dashed, `[0, 4]` dotted (a dot needs `stroke_cap` round
+or square). Frosted glass is `backdrop_blur` (0 to 200 px) on a frame, rect or ellipse with a
+see-through fill (`"fill": "#14161ACC", "backdrop_blur": 20`): what its parent draws under it (the
+parent's fill and the siblings before it) shows through blurred, so put the bar after the content
+that scrolls under it, in the same frame. A `rect`, `ellipse` or `polygon` with `text`
+shows it centred inside: a labelled box for a diagram.
+
+**Colours** are `#RGB`, `#RRGGBB` or `#RRGGBBAA` (`#00000000` is transparent), or a `$name` the
+design names (see Reuse). Defaults: a frame is white, a rect, ellipse or polygon `#D9D9D9`, a
+sticky `#FFE58A`; a border or outline is 1 px and drawn only when you set `stroke`, a line, path or
+icon 2 px; text is 16 px, weight 400, **dark on a light ground and light on a dark one** unless you
+set `color`.
+
+**Fonts.** `Geist` (400, 500, 600 and 700 draw), `Geist Mono` (400, 500) and `Sora` (600 only, a
+display face) are always there, so the ramp's 700 titles use Geist. `font_weight` takes 1 to 1000
+and the nearest face the family has is drawn. Any other family must be on the desktop
+(`design.fonts`); one that is not draws in a fallback face and the reply warns.
+
+More you can reach for:
+
+- **Arcs and progress rings**: `"arc": {"start": 0, "sweep": 252, "inner": 0.82, "cap": "round"}`
+  on an ellipse: `start` and `sweep` in degrees clockwise from the top, `inner` the hole as a
+  fraction of the radius, `cap` `butt` (default), `round` or `square` for the ends of a ring
+  segment (needs `inner` above 0 and `sweep` under 360). For a gradient ring add a conic
+  `gradient` with `"angle": 350`, a little before `arc.start`, so the round start cap takes the
+  first colour, not the last. A progress ring is two ellipses: a full ring in a muted colour, the
+  progress on top.
+- **Your own shapes**: a `line` with three or more `points`, `"closed": true` and a `fill`;
+  `"smooth": true` curves through the points (blobs, waves, chart areas).
+- **Strokes**: `stroke_cap` (`butt`, `round`, `square`; a solid line or path is round by default,
+  dashes butt) and `stroke_join` (`miter`, `round`, `bevel`; ellipse, polygon, line, path).
+  `stroke_gradient` (shaped like `gradient`) paints along the stroke, even with no `stroke`.
+- **Shadows and glow.** Frame, rect, ellipse, polygon, sticky and image take `shadow` (outer, or
+  `"inset": true` inside the edge) or `shadows`, a list of 1 to 8 painted in order (give one field
+  or the other; blur 0 to 200). **Text, line, path and icon cast an outer shadow only, without
+  `spread`** (inset or spread is refused); with x and y 0 it is a glow:
+  `"shadows": [{"blur": 4, "color": "#4AF0FFCC"}, {"blur": 18, "color": "#4AF0FF66"}]`. A group and
+  a page cast none.
+- **Runs**: parts of a text in a style of their own: `"text": "8.4 km", "runs": [{"start": 3,
+  "end": 6, "font_size": 14, "color": "#8C877F"}]`. 1 to 64, in order, not overlapping, counted in
+  characters (`end` not included), each setting `color`, `font`, `font_size`, `font_weight`,
+  `italic`, `underline`, `strike`, `rise` (px above the baseline) or `letter_spacing` (px).
+  Changing `text` means sending `runs` (or `null`) with it.
+- **`max_lines`** (1 to 1000) cuts a text after that many lines with "…". It needs a width to wrap
+  at: a sticky, a shape's label, or a text with a fixed `w` or `w_sizing: "fill"`; a hugging text is
+  refused.
+- **Label padding**: on a rect, ellipse or polygon, `padding` is the label's inset (default
+  `[0, 12]`, less on a narrow shape): `"text": "Continue", "padding": [8, 24]`.
+- **Blend**: `"blend": "multiply"` (also `screen`, `overlay`, `darken`, `lighten`, `color_dodge`,
+  `color_burn`, `hard_light`, `soft_light`, `difference`, `exclusion`, `hue`, `saturation`,
+  `color`, `luminosity`) mixes a node with what is under it in the same parent.
+- **Text case**: `"text_case": "upper"` (or `lower`, `title`) draws the letters so while the words
+  stay as written: eyebrow labels, overlines.
+- **Flip**: `"flip_x": true` / `"flip_y": true` mirrors a polygon, image or icon.
+- `line_height` is a multiple of the font size (0.1 to 10, default 1.3): `1.0` for tight display
+  type, `1.4`–`1.5` for body.
+
+**Connectors.** A `line` with `from` and `to` (node ids on its page) runs from one node's edge to
+the other's and follows them when they move — `points` are not needed. `route` is `straight` (default),
+`elbow` (right angles) or `curve`; `arrow_end: true` puts a head on it:
+`{"op":"add","node":{"parent":"page-1","kind":"line","from":"start","to":"decide","route":"elbow","arrow_end":true}}`.
+Build flowcharts this way: boxes and diamonds with `text`, connectors between them.

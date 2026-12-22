@@ -2,8 +2,7 @@
 
 `apps/relay-android` is Relay's phone app: native Android (Kotlin, Jetpack Compose, Room on
 SQLite), no web view, no on-device model. It replaced the Expo app that lived in
-`apps/relay-mobile`. Tally is a separate app in its own repository (antho976/Tally) and is not part
-of it.
+`apps/relay-mobile`. Tally is a separate app (`apps/tally`, in Rust) and is not part of it.
 
 It is chat first, as Claude's own app is (design 14, "Phone app · chat-first redesign"), and it
 shows no terminal: everything an agent's terminal asked for is a button. **Home** greets the
@@ -121,8 +120,8 @@ the background (an ongoing notification), and otherwise from a catch-up every ha
 
 A phone may also pair with the cloud copy on your server (`docs/CLOUD.md`): on the PC's page,
 **Your server's copy** takes a link from `relay --instance stable remote pair --via-only` run on
-the server; the personal build offers it through Discord right after the PC is paired (enroll
-kind `relay-cloud`) and takes a pasted link while the bot does not know that kind. It is a
+the server; pairing through the server offers it through Discord right after the PC is paired
+(enroll kind `relay-cloud`) and takes a pasted link while the bot does not know that kind. It is a
 second, data-only host and never replaces the PC. Once the PC's link has been down for three
 seconds (not when it was disconnected on the phone, and not while the copy refuses this phone),
 the phone dials the copy and asks it only for the ledger's and the training history's
@@ -279,6 +278,7 @@ What it leaves out, said in a line under each page ("Not drawn on the phone: …
 - a layer's blur, frosted glass (`backdrop_blur`: what lies under the layer is drawn sharp through its
   fill), and the glow a text, line, path or icon casts as a shadow (other layers' shadows are drawn);
 - SVG pictures (the phone has no SVG decoder and does not read them), shown as a placeholder;
+- a frame's 3D object (`model`): the frame is drawn, the object is the PC's to show;
 - motion: a layer that moves is drawn at rest, and the line says the PC plays it;
 - layers of a kind, and the contents of a frame with an auto layout, from a newer Relay, and layers
   nested more than 64 deep. A node whose fields a newer Relay wrote that this phone cannot read is
@@ -327,7 +327,7 @@ phone with a key in Android's keystore; the pairing and the replica are excluded
 and device transfers. Wake-on-LAN targets, like the PC's name and Relay's version, are sent in the welcome, only to a
 phone the door has admitted; the greeting before it names nothing.
 
-This app adds to `PHONE_OPS`: an agent's conversation (`session.transcript`) and a picture for it (`session.upload`), the Threads space (`thread.*`, with a message's pictures, `thread.upload` and `thread.image`, the PC's own models, `thread.models` and `thread.pick`, and the cards a thread's agent asks on, `thread.proposal.*`), the ledger's reads for the Tally
+This app adds to `PHONE_OPS`: an agent's conversation (`session.transcript`), the bottom of its terminal as drawn (`session.screen`: a status line, a permission question) and a picture for it (`session.upload`), the Threads space (`thread.*`, with a message's pictures, `thread.upload` and `thread.image`, the PC's own models, `thread.models` and `thread.pick`, and the cards a thread's agent asks on, `thread.proposal.*`), the ledger's reads for the Tally
 panel and the Undo of an entry a thread added or changed, and its Redo (`money.summary/lists/series/tx.list/invest.*`,
 `money.tx.delete/restore/update`, `money.invest.delete/restore`, the last also for the Invest page's
 Activity), Arbiter's reads, a proposal's answer and its halt and restart keys, Avex's reads, a
@@ -367,15 +367,20 @@ uninstalled. CI (`.github/workflows/relay-android.yml`)
 runs the core tests, the app's unit tests, Lint and the APK builds, and uploads the debug APK as
 `relay-android-apk`. Pair from the app's first screen with `relay remote pair` on the PC.
 
+### Pairing through your server
+
+Every build can pair through the person's own server, the way Tally 2 connects (docs/CLOUD.md,
+"Connecting through your server"): on the first screen, **Server**, type the server's address
+(the one Tally uses; a bare host, `https://…` or the PC's `wss://…/relay` all read), then Connect
+through my server. The server DMs Allow on Discord, the PC opens a pairing window and asks on its
+own screen, and the phone pairs. No scanning, no typing a code, on the WiFi or away from it. The
+PC needs `relay cloud connect <server>` once. The address is remembered (`Prefs.server`), and the
+Server tab comes first whenever one is known; Scan, Link and Code stay beside it.
+
 ### The personal build
 
 `./gradlew :app:assemblePersonal` builds Antho's own copy: the release, plus `app/src/personal`,
-which pairs through his server instead of a QR code (docs/CLOUD.md, "Connecting through your
-server"). The first screen has one key, Connect through my server: the server DMs him Allow on
-Discord, his PC opens a pairing window and asks on its own screen, and the phone pairs. No scanning,
-no typing, on the WiFi or away from it. The PC needs `relay cloud connect <server>` once.
-
-Only that source set knows the server's address, and nothing in `main`, `debug` or `release`
-refers to it: `src/standard` holds the QR pairing those builds use (`PairEntry`), and CI fails if
-the debug or release APK carries the address. The personal build keeps the release application id
-and signs with the release key when `keystore.properties` is complete, else with the debug key.
+which fills in his server's address (`BUILT_IN_SERVER`) so the first screen needs one tap. Only
+that source set knows the address: `src/standard` leaves it blank for `debug` and `release`, and
+CI fails if the debug or release APK carries it. The personal build keeps the release application
+id and signs with the release key when `keystore.properties` is complete, else with the debug key.

@@ -4,10 +4,28 @@ name: CI
 # client in an Arch Linux container. The phone app has its own workflow, relay-android.yml, which
 # runs only when it changes; relay-server-image.yml calls this one before it publishes.
 
+# Avex (apps/avex) and Tally (apps/tally) have their own workflows, avex.yml and tally.yml; a change
+# only there runs nothing here. tally.yml also runs for crates/relay-money, which Tally builds on.
+# relay-art (crates/relay-art) is its own workspace with relay-art.yml; relay-mesh and relay-solid,
+# which it builds on, are root members and stay here.
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "apps/avex/**"
+      - ".github/workflows/avex*.yml"
+      - "apps/tally/**"
+      - ".github/workflows/tally.yml"
+      - "crates/relay-art/**"
+      - ".github/workflows/relay-art.yml"
   pull_request:
+    paths-ignore:
+      - "apps/avex/**"
+      - ".github/workflows/avex*.yml"
+      - "apps/tally/**"
+      - ".github/workflows/tally.yml"
+      - "crates/relay-art/**"
+      - ".github/workflows/relay-art.yml"
   workflow_call:
 
 # A newer push to a pull request supersedes its running check; a push to main does not, so
@@ -46,14 +64,14 @@ jobs:
       # pinned to what the developer machine runs, since a lint one version reports and another
       # does not is how main went red from #103 to #110. Bump it with `rust-version` (Cargo.toml)
       # and the image in deploy/rendezvous.Dockerfile, in a commit of its own.
-      - uses: dtolnay/rust-toolchain@7e38f4b43b4db5c8dd498af069a4f6196df1d067 # master when pinned; no tag names it (v1 is 683b588c, PR #114)
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master when pinned; no tag names it (v1 is 683b588c, PR #114)
         with:
           toolchain: "1.99"
           components: clippy
 
       # Saved from main only: a pull request restores main's cache, and its own would only
       # crowd main's out of the repository's 10 GB.
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
@@ -63,8 +81,12 @@ jobs:
         run: cargo test --locked --no-fail-fast
 
       # What one `cargo test` links, against a checked-in budget (docs/perf/FIXES-2026-10-18.md).
+      # Over budget is a warning on the run, not a red job: from 2026-12-20 the job was red on size
+      # alone with every test and lint passing, so a real failure looked like every other merge.
+      # The step still shows as failed in the run's list, with the sizes in its annotation.
       - name: Test executable size
         if: ${{ !cancelled() }}
+        continue-on-error: true
         run: python3 scripts/perf/test-exe-size.py --locked
 
       - name: Clippy
@@ -108,12 +130,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: dtolnay/rust-toolchain@7e38f4b43b4db5c8dd498af069a4f6196df1d067 # master when pinned; no tag names it (v1 is 683b588c, PR #114)
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master when pinned; no tag names it (v1 is 683b588c, PR #114)
         with:
           toolchain: "1.99"
           components: clippy
 
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 

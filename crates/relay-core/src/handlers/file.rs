@@ -10,10 +10,10 @@ use relay_bus::types::{Entry, EntryKind, GateKind, Id};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use similar::{ChangeTag, TextDiff};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+use std::time::SystemTime;
 
 pub fn register(e: &mut Engine) {
     e.register_unlocked::<Tree>(|ctx, p| {
@@ -27,7 +27,8 @@ pub fn register(e: &mut Engine) {
                 format!("{} is not a directory", rel.display()),
             ));
         }
-        let badges = if p.git_badges.unwrap_or(true) {
+        let all = p.all_badges == Some(true);
+        let badges = if all || p.git_badges.unwrap_or(true) {
             super::git::status_badges(&root).unwrap_or_default()
         } else {
             HashMap::new()
@@ -36,50 +37,72 @@ pub fn register(e: &mut Engine) {
         let mut truncated = BTreeMap::new();
         let shown = Shown::new(&root);
         let entries = list_dir(&root, &dir, p.depth.unwrap_or(1).min(20), &badges, &shown, limit, &mut truncated)?;
-        Ok(TreeOut { entries, truncated })
+        Ok(TreeOut { entries, truncated, badges: all.then(|| badges.into_iter().collect()) })
     });
     e.register_unlocked::<Read>(|ctx, p| {
         let (project, root) = root_unlocked(ctx, p.project_id, p.worktree.as_deref())?;
         crate::watch::ensure_after_commit(ctx, root.clone(), project.id);
         let rel = rel(&p.path, false)?;
+        let limit = p.max_bytes.unwrap_or(4 * 1024 * 1024).min(32 * 1024 * 1024);
+        let (mime, wanted) = (mime(&rel), p.content.unwrap_or(false));
+        // As it was at a revision: the blob git keeps, read with gix, never the file on disk.
+        if let Some(rev) = &p.rev {
+            let (bytes, size) = read_at(&root, rev, &rel, limit)?;
+            let truncated = size > limit;
+            let (text, bytes_b64) = decode(bytes, truncated);
+            let (text, bytes_b64) = if !wanted && unshown(&mime, size, || text.is_some()) { (None, None) } else { (text, bytes_b64) };
+            return Ok(ReadOut { text, bytes_b64, mime, size, truncated, path: None });
+        }
         let path = safe_join(&root, &rel, false)?;
         let md = fs::metadata(&path).map_err(|e| io_err("file.read_failed", &rel, e))?;
         if !md.is_file() {
             return Err(BusError::invalid("file.type", "path is not a file"));
         }
-        let limit = p.max_bytes.unwrap_or(4 * 1024 * 1024).min(32 * 1024 * 1024);
         use std::io::Read;
+        let size = md.len();
+        // A video, or a large file whose start is not text, is not read at all: a 24 MB clip
+        // was 32 MB of base64 over the socket for a window that cannot show it.
+        if !wanted && unshown(&mime, size, || starts_as_text(&path)) {
+            let path = Some(path.to_string_lossy().into_owned());
+            return Ok(ReadOut { text: None, bytes_b64: None, mime, size, truncated: size > limit, path });
+        }
         let mut bytes = Vec::new();
         fs::File::open(&path)
             .and_then(|file| file.take(limit + 1).read_to_end(&mut bytes))
             .map_err(|e| io_err("file.read_failed", &rel, e))?;
         let truncated = bytes.len() as u64 > limit;
         bytes.truncate(limit as usize);
-        let mime = mime(&rel);
         let (text, bytes_b64) = decode(bytes, truncated);
         Ok(ReadOut {
             text,
             bytes_b64,
             mime,
-            size: md.len(),
+            size,
             truncated,
+            path: None,
         })
     });
     // Staged (D149): the file being replaced is read, hashed and diffed, and the guardrail's
     // probes of it — the old file again, and `git status` when the rewrite is large — are taken
     // before the transaction opens. The transaction checks the file is still the one that was
     // read; if it is not, it is read and judged again there, as before staging, so a write that
-    // raced another cannot pass on what the other replaced.
+    // raced another cannot pass on what the other replaced. A write naming the hash it expects is
+    // then swapped in only while the file is still the one hashed ([`swap_in`]), told by its stamp
+    // alone, change time and all: nothing is read under the lock unless the file had changed so
+    // shortly before it was stamped that a rewrite in place could leave every time as it was
+    // ([`settled`]), and only then is what the swap took out read and hashed again.
     e.register_staged::<Write, PreparedWrite>(|ctx, p| {
         let (project, root) = root_mut_unlocked(ctx, p.project_id, p.worktree.as_deref())?;
         let rel = rel(&p.path, false)?;
         let (path, target_rel) = landing(&root, &rel)?;
-        // Taken before anything is read, so a change made while it is read shows too.
+        // Taken before anything is read, so a change made while it is read shows too; the clock
+        // just before it, for [`settled`].
+        let stamped = SystemTime::now();
         let stamp = stamp(&path);
         let old = read_current(&path).ok();
         let old_sha = p.expected_sha256.as_ref().and(old.as_deref()).map(sha256_hex);
         expect_sha(p.expected_sha256.as_deref(), old_sha.as_deref())?;
-        let counts = line_counts(old.as_deref().unwrap_or(""), &p.text);
+        let counts = crate::lines::counts(old.as_deref().unwrap_or(""), &p.text);
         drop(old);
         let gated = target_rel.as_ref().map(|t| t.to_string_lossy().to_string());
         let probes = guardrail::warm_enforce(
@@ -92,13 +115,18 @@ pub fn register(e: &mut Engine) {
             None,
             None,
         );
-        Ok(PreparedWrite { project_id: project.id, root, rel, path, stamp, old_sha, counts, probes })
+        Ok(PreparedWrite { project_id: project.id, root, rel, path, stamp, stamped, old_sha, counts, probes })
     }, |ctx: &mut Ctx, p, prepared| {
-        let PreparedWrite { project_id, root, rel, path: read_at, stamp: read_as, old_sha, counts, probes } = prepared;
+        let PreparedWrite { project_id, root, rel, path: read_at, stamp: read_as, stamped, old_sha, counts, probes } = prepared;
         let (path, target_rel) = landing(&root, &rel)?;
         // Another write, an editor or a tool changed the file since the read phase, or the path
         // now leads elsewhere: what was hashed, counted and probed is not what would be replaced.
-        let fresh = path == read_at && stamp(&path) == read_as;
+        // Either way `seen` stands for the file whose hash is checked: stamped before it is read,
+        // at `stamped`.
+        let now = SystemTime::now();
+        let seen = stamp(&path);
+        let fresh = path == read_at && seen == read_as;
+        let stamped = if fresh { stamped } else { now };
         let (old_sha, old) = if fresh {
             (old_sha, None)
         } else {
@@ -119,7 +147,7 @@ pub fn register(e: &mut Engine) {
             None,
             &probes,
         )?;
-        let (removed, added) = if fresh { counts } else { line_counts(old.as_deref().unwrap_or(""), &p.text) };
+        let (removed, added) = if fresh { counts } else { crate::lines::counts(old.as_deref().unwrap_or(""), &p.text) };
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(|e| io_err("file.write_failed", &rel, e))?;
         }
@@ -131,11 +159,26 @@ pub fn register(e: &mut Engine) {
                 Ok(metadata) => fs::set_permissions(&temp, metadata.permissions()),
                 Err(_) => Ok(()),
             })
-            .and_then(|_| fs::rename(&temp, &path));
-        if let Err(e) = replaced {
-            // A failed save leaves no stray temp file behind (RA-360).
-            let _ = fs::remove_file(&temp);
-            return Err(io_err("file.write_failed", &rel, e));
+            .and_then(|_| match (p.expected_sha256.as_deref(), seen) {
+                // Asked to replace only the file it read: an edit outside Relay since the hash was
+                // checked (an agent's own Edit tool does not come through here) is kept.
+                (Some(expected), Ok(seen)) => swap_in(&temp, &path, seen, settled(&seen, stamped), expected),
+                _ => fs::rename(&temp, &path).map(|()| true),
+            });
+        match replaced {
+            Ok(true) => {}
+            Ok(false) => {
+                let _ = fs::remove_file(&temp);
+                return Err(edit_conflict());
+            }
+            Err(e) => {
+                // A failed save leaves no stray temp file behind (RA-360), but never removes an
+                // edit the swap took out of the file's place and could not put back ([`LeftAt`]).
+                if left_at(&e).is_none() {
+                    let _ = fs::remove_file(&temp);
+                }
+                return Err(io_err("file.write_failed", &rel, e));
+            }
         }
         ctx.set_project(project_id);
         ctx.emit(
@@ -612,6 +655,42 @@ pub(crate) fn root_verify(
     }
     Ok(chosen)
 }
+
+/// `rel` as it was at `rev` in the checkout at `root`: up to `limit` bytes of its blob, and the
+/// blob's whole size. A path the revision does not hold is `file.not_found`.
+fn read_at(root: &Path, rev: &str, rel: &Path, limit: u64) -> Result<(Vec<u8>, u64), BusError> {
+    let repo = gix::open(root).map_err(|e| BusError::unavailable("file.read_failed", e.to_string()))?;
+    let id = repo
+        .rev_parse_single(rev)
+        .map_err(|e| BusError::invalid("file.rev", format!("{rev} is not a revision here: {e}")))?;
+    let not_commit = |e: &dyn std::fmt::Display| BusError::invalid("file.rev", format!("{rev} is not a commit: {e}"));
+    let commit = id.object().map_err(|e| not_commit(&e))?.peel_to_commit().map_err(|e| not_commit(&e))?;
+    let tree = commit.tree().map_err(|e| not_commit(&e))?;
+    let entry = tree
+        .lookup_entry_by_path(rel)
+        .map_err(|e| BusError::unavailable("file.read_failed", e.to_string()))?
+        .ok_or_else(|| BusError::not_found("file.not_found", format!("{} is not in {rev}", rel.display())))?;
+    if !entry.mode().is_blob() {
+        return Err(BusError::invalid("file.type", "path is not a file at that revision"));
+    }
+    // Its size from the object's header, before anything is loaded: git keeps a packed blob
+    // compressed whole, so reading part of it means reading it all. Past what file.read ever
+    // answers it is refused, never loaded (a 300 MB file was 600 MB here for an 8 MB answer).
+    let size = repo.find_header(entry.object_id()).map_err(|e| BusError::unavailable("file.read_failed", e.to_string()))?.size();
+    if size > REV_READ_MAX {
+        return Err(BusError::refused(
+            "file.too_large",
+            format!("{} is {} MB at {rev}: too large to read from git (at most {} MB)", rel.display(), size >> 20, REV_READ_MAX >> 20),
+        ));
+    }
+    // Its own bytes, truncated in place: no second copy.
+    let mut bytes = entry.object().map_err(|e| BusError::unavailable("file.read_failed", e.to_string()))?.detach().data;
+    bytes.truncate(limit as usize);
+    Ok((bytes, size))
+}
+
+/// The largest blob `file.read` with `rev` loads: what it answers at most.
+const REV_READ_MAX: u64 = 32 * 1024 * 1024;
 
 /// The one spelling that means "the project root, deliberately".
 pub(crate) const PROJECT_ROOT: &str = "@project";
@@ -1133,6 +1212,8 @@ struct PreparedWrite {
     /// Where the text lands ([`landing`]), and the file there as it was when it was read.
     path: PathBuf,
     stamp: Result<[i64; 7], std::io::ErrorKind>,
+    /// The clock just before `stamp` was taken.
+    stamped: SystemTime,
     /// The old file's SHA-256, when the caller named the one it expects and the file was readable.
     old_sha: Option<String>,
     /// Lines removed and added, against the file as read.
@@ -1173,41 +1254,110 @@ fn sha256_hex(text: &str) -> String {
 /// missing or unreadable, which matches no expectation.
 fn expect_sha(expected: Option<&str>, old_sha: Option<&str>) -> Result<(), BusError> {
     match expected {
-        Some(expected) if old_sha != Some(expected) => Err(BusError::conflict(
-            "file.edit_conflict",
-            "File changed or was removed. Your draft has not been written.",
-        )),
+        Some(expected) if old_sha != Some(expected) => Err(edit_conflict()),
         _ => Ok(()),
     }
+}
+
+fn edit_conflict() -> BusError {
+    BusError::conflict("file.edit_conflict", "File changed or was removed. Your draft has not been written.")
+}
+
+/// How long before it was stamped a file must have last changed for every later change to show in
+/// its stamp. A change within the same tick of the filesystem's clock leaves its times as they
+/// were: a tick is a whole second on some, and the coarse clock files are stamped by lags the one
+/// read here, hence the margin.
+const SETTLED: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Whether any change to the file stamped `seen` made after `at`, the clock read just before the
+/// stamp, moves its modification and change times: both are at least [`SETTLED`] older than `at`.
+/// A time in the future is not.
+fn settled(seen: &[i64; 7], at: SystemTime) -> bool {
+    let Ok(at) = at.duration_since(SystemTime::UNIX_EPOCH) else { return false };
+    let age = |secs: i64, nanos: i64| at.as_nanos() as i128 - (secs as i128 * 1_000_000_000 + nanos as i128);
+    age(seen[3], seen[4]) >= SETTLED.as_nanos() as i128 && age(seen[5], seen[6]) >= SETTLED.as_nanos() as i128
+}
+
+/// Puts the file at `temp` in `path`'s place only while `path` is still the file stamped `seen`,
+/// whose text hashes to `expected`, and says whether it did; when it did not, what is left at
+/// `temp` is the caller's to remove.
+/// `path` is stamped again just before the two are swapped in one step, its change time too, which
+/// no writer can set back; what came out is stamped after. When it is not the file that was read,
+/// it is swapped back, so an edit made in between is never written over. Should a file have been
+/// put in `path`'s place between the two swaps, it is the newest and stays. Nothing is read unless
+/// `seen` is not [`settled`], so recent that a rewrite in place could have kept every time it has;
+/// then what came out is read and hashed as well. Where the filesystem cannot swap, the second
+/// stamp is followed by an ordinary rename.
+/// Once the first swap is made, an error leaves what came out where it is and says so
+/// ([`LeftAt`]): it is someone's edit, not the caller's to remove.
+fn swap_in(temp: &Path, path: &Path, seen: [i64; 7], settled: bool, expected: &str) -> std::io::Result<bool> {
+    let ours = stamp(temp).map(|ours| [ours[0], ours[1]]);
+    // Rewritten in place, its times put back or not, replaced or gone since `seen`.
+    if stamp(path) != Ok(seen) {
+        return Ok(false);
+    }
+    match exchange(temp, path) {
+        Ok(()) => {}
+        // Gone since: nothing to replace, and it is not made again.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) if e.kind() == std::io::ErrorKind::Unsupported || matches!(e.raw_os_error(), Some(libc::EINVAL | libc::ENOSYS | libc::EOPNOTSUPP)) => {
+            return fs::rename(temp, path).map(|()| true);
+        }
+        Err(e) => return Err(e),
+    }
+    // `temp` holds what was at `path`. The swap set its change time and nothing else. A rewrite in
+    // place in the moment since the second stamp moved its modification time (short of one that
+    // set it back by hand), unless `seen`'s was recent enough to share its tick: unsettled, the
+    // text is hashed as well.
+    let out = stamp(temp);
+    if out.is_ok_and(|out| out[..5] == seen[..5]) && (settled || read_current(temp).is_ok_and(|text| sha256_hex(&text) == expected)) {
+        let _ = fs::remove_file(temp);
+        return Ok(true);
+    }
+    // Not ours that comes back, or nothing to swap with: what was put in `path`'s place meanwhile
+    // is the newest, or what was there goes back to it.
+    if exchange(temp, path).is_err() || stamp(temp).map(|back| [back[0], back[1]]) != ours {
+        fs::rename(temp, path).map_err(|e| std::io::Error::other(LeftAt(temp.to_path_buf(), e)))?;
+    }
+    Ok(false)
+}
+
+/// Why a compared write failed after its first swap: what came out of the file's place, someone's
+/// edit, could not be put back, and is kept at the path this names instead of being removed.
+#[derive(Debug)]
+struct LeftAt(PathBuf, std::io::Error);
+
+impl std::fmt::Display for LeftAt {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the edit made since it was read could not be put back ({}); it is kept at {}", self.1, self.0.display())
+    }
+}
+
+impl std::error::Error for LeftAt {}
+
+/// Where `e` says an edit was left, when it is a [`LeftAt`].
+fn left_at(e: &std::io::Error) -> Option<&Path> {
+    e.get_ref().and_then(|e| e.downcast_ref::<LeftAt>()).map(|left| left.0.as_path())
+}
+
+/// Swaps two paths in one step (`renameat2` with `RENAME_EXCHANGE`).
+#[cfg(target_os = "linux")]
+fn exchange(a: &Path, b: &Path) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let (a, b) = (std::ffi::CString::new(a.as_os_str().as_bytes())?, std::ffi::CString::new(b.as_os_str().as_bytes())?);
+    // SAFETY: both are NUL-terminated paths that outlive the call.
+    let done = unsafe { libc::syscall(libc::SYS_renameat2, libc::AT_FDCWD, a.as_ptr(), libc::AT_FDCWD, b.as_ptr(), libc::RENAME_EXCHANGE) };
+    if done == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn exchange(_: &Path, _: &Path) -> std::io::Result<()> {
+    Err(std::io::ErrorKind::Unsupported.into())
 }
 
 /// The guardrail's comparison cap: past it, the destructive-write rule does not read the old file
 /// either. `file.read` returns at most half of this, so no draft is of a file this big.
 const OLD_TEXT_MAX: u64 = 64 * 1024 * 1024;
-
-/// How long `file.write` may spend diffing for its line counts. It runs before the transaction,
-/// and under the store lock when the file changed since, and Myers is quadratic in the worst
-/// case: a rewrite of a large generated file took seconds with every other request queued
-/// behind it (RA-145). Past the deadline `similar` finishes with a coarser diff, so the counts
-/// stay a true (if not minimal) account of the change.
-const LINE_COUNT_DEADLINE: std::time::Duration = std::time::Duration::from_millis(50);
-
-fn line_counts(old: &str, new: &str) -> (i64, i64) {
-    let mut removed = 0;
-    let mut added = 0;
-    let diff = TextDiff::configure()
-        .algorithm(similar::Algorithm::Myers)
-        .timeout(LINE_COUNT_DEADLINE)
-        .diff_lines(old, new);
-    for change in diff.iter_all_changes() {
-        match change.tag() {
-            ChangeTag::Delete => removed += 1,
-            ChangeTag::Insert => added += 1,
-            ChangeTag::Equal => {}
-        }
-    }
-    (removed, added)
-}
 
 fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
     let md = fs::symlink_metadata(from)?;
@@ -1331,6 +1481,25 @@ fn decode(bytes: Vec<u8>, truncated: bool) -> (Option<String>, Option<String>) {
     }
 }
 
+/// Whether `file.read` leaves a file's bytes out unless asked for them: a video or a 3D model,
+/// which a window shows from the file itself (its `path`), or a file past [`SHOWN_BYTES`] that
+/// is not text.
+fn unshown(mime: &str, size: u64, text: impl FnOnce() -> bool) -> bool {
+    mime.starts_with("video/") || mime.starts_with("model/") || (size > SHOWN_BYTES && !text())
+}
+
+/// Whether a file's first 8 KiB read as text (UTF-8 with no NUL; a character cut at the end is
+/// still text), the way [`decode`] would take the whole of it.
+fn starts_as_text(path: &Path) -> bool {
+    use std::io::Read;
+    let mut head = Vec::with_capacity(8192);
+    if fs::File::open(path).and_then(|file| file.take(8192).read_to_end(&mut head)).is_err() {
+        return false;
+    }
+    let cut = head.len() == 8192;
+    decode(head, cut).0.is_some()
+}
+
 fn mime(path: &Path) -> String {
     match path
         .extension()
@@ -1345,7 +1514,16 @@ fn mime(path: &Path) -> String {
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
         "svg" => "image/svg+xml",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
         "pdf" => "application/pdf",
+        "mp4" => "video/mp4",
+        "m4v" => "video/x-m4v",
+        "webm" => "video/webm",
+        "mov" => "video/quicktime",
+        "mkv" => "video/x-matroska",
+        "glb" => "model/gltf-binary",
+        "stl" => "model/stl",
         _ => "application/octet-stream",
     }
     .to_string()
@@ -1367,6 +1545,90 @@ fn io_err(code: &str, path: impl AsRef<Path>, e: std::io::Error) -> BusError {
 mod tests {
     use super::*;
 
+    /// A compared write lands only on the file that was read: not on one rewritten in place since
+    /// (to the same length, its time put back), not on one put in its place, and not where it was
+    /// removed; told by its stamp alone when that is settled, and by its text too when it is not.
+    #[test]
+    fn a_compared_write_never_lands_on_an_edit_made_since() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (path, temp) = (tmp.path().join("a.txt"), tmp.path().join(".a.txt.new"));
+        let read = |text: &str| { fs::write(&path, text).unwrap(); (stamp(&path).unwrap(), sha256_hex(text)) };
+        let ours = || fs::write(&temp, "ours\n").unwrap();
+        for settled in [false, true] {
+            let (seen, sha) = read("base\n");
+            ours();
+            assert!(swap_in(&temp, &path, seen, settled, &sha).unwrap());
+            assert_eq!(fs::read_to_string(&path).unwrap(), "ours\n");
+            assert!(!temp.exists(), "what it replaced is not left beside it");
+
+            let (seen, sha) = read("base\n");
+            let mtime = fs::metadata(&path).unwrap().modified().unwrap();
+            // A settled stamp's times are older than any tick an edit since falls in.
+            if settled {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            fs::write(&path, "edit\n").unwrap();
+            fs::File::options().write(true).open(&path).unwrap().set_modified(mtime).unwrap();
+            ours();
+            assert!(!swap_in(&temp, &path, seen, settled, &sha).unwrap(), "settled: {settled}");
+            assert_eq!(fs::read_to_string(&path).unwrap(), "edit\n");
+
+            let (seen, sha) = read("base\n");
+            let other = tmp.path().join("other");
+            fs::write(&other, "theirs\n").unwrap();
+            fs::rename(&other, &path).unwrap();
+            ours();
+            assert!(!swap_in(&temp, &path, seen, settled, &sha).unwrap());
+            assert_eq!(fs::read_to_string(&path).unwrap(), "theirs\n");
+
+            let (seen, sha) = read("base\n");
+            fs::remove_file(&path).unwrap();
+            ours();
+            assert!(!swap_in(&temp, &path, seen, settled, &sha).unwrap());
+            assert!(!path.exists(), "a file removed since is not made again");
+        }
+        // Unsettled, what came out is read and hashed: a hash it does not match is refused. Settled,
+        // the stamp alone vouches for it and nothing is read, so the same hash goes unseen.
+        let (seen, _) = read("base\n");
+        ours();
+        assert!(!swap_in(&temp, &path, seen, false, &sha256_hex("other\n")).unwrap());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "base\n");
+        let (seen, _) = read("base\n");
+        ours();
+        assert!(swap_in(&temp, &path, seen, true, &sha256_hex("other\n")).unwrap());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "ours\n");
+    }
+
+    /// A stamp is settled once both its times are [`SETTLED`] older than the clock read before it:
+    /// a file written just now is not, nor one whose time is ahead of the clock.
+    #[test]
+    fn a_stamp_settles_once_its_times_are_old_enough() {
+        let at = SystemTime::now();
+        let now = at.duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs() as i64;
+        let times = |modified: i64, changed: i64| [0, 0, 0, modified, 0, changed, 0];
+        assert!(settled(&times(now - 3, now - 3), at));
+        assert!(!settled(&times(now - 3, now), at), "changed just now");
+        assert!(!settled(&times(now, now - 3), at), "modified just now");
+        assert!(!settled(&times(now + 60, now - 3), at), "modified ahead of the clock");
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("a.txt");
+        fs::write(&path, "a").unwrap();
+        let seen = stamp(&path).unwrap();
+        assert!(!settled(&seen, SystemTime::now()));
+        assert!(settled(&seen, SystemTime::now() + SETTLED + std::time::Duration::from_millis(50)));
+    }
+
+    /// An edit a compared write took out and could not put back is named in its error, and is
+    /// not the caller's to remove.
+    #[test]
+    fn an_edit_left_behind_is_named_in_the_error() {
+        let kept = Path::new("/w/.relay/tmp/x.tmp");
+        let e = std::io::Error::other(LeftAt(kept.to_path_buf(), std::io::ErrorKind::PermissionDenied.into()));
+        assert_eq!(left_at(&e), Some(kept));
+        assert!(io_err("file.write_failed", "a.txt", e).message.contains("it is kept at /w/.relay/tmp/x.tmp"));
+        assert_eq!(left_at(&std::io::ErrorKind::PermissionDenied.into()), None);
+    }
+
     /// RA-145: every line different is Myers' worst case, quadratic in the line count. The
     /// deadline bounds it, and the counts it settles on are still the whole change.
     #[test]
@@ -1374,9 +1636,9 @@ mod tests {
         let old: String = (0..20_000).map(|i| format!("old {i}\n")).collect();
         let new: String = (0..20_000).map(|i| format!("new {i}\n")).collect();
         let started = std::time::Instant::now();
-        assert_eq!(line_counts(&old, &new), (20_000, 20_000));
+        assert_eq!(crate::lines::counts(&old, &new), (20_000, 20_000));
         assert!(started.elapsed() < std::time::Duration::from_secs(5), "took {:?}", started.elapsed());
-        assert_eq!(line_counts("a\nb\nc\n", "a\nc\nd\n"), (1, 1));
+        assert_eq!(crate::lines::counts("a\nb\nc\n", "a\nc\nd\n"), (1, 1));
     }
 
     /// RA-212: a long line is cut to a window that starts before the match and still holds it,

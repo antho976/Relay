@@ -119,7 +119,7 @@ fn role_instructions_only_name_operations_that_role_can_call() {
         (reviewer["name"].as_str().unwrap(), relay_bus::types::Role::Reviewer),
         (docs["name"].as_str().unwrap(), relay_bus::types::Role::Docs),
     ] {
-        let instructions = relay_core::providers::role_instructions(role);
+        let instructions = relay_core::providers::role_instructions(role, relay_bus::types::Provider::Claude);
         let listed = ok(&f.engine, Actor::agent(session), "bus.ops", json!({}));
         let rows = listed["ops"].as_array().unwrap();
         let mentioned: Vec<&str> = relay_bus::registry::Registry::global().entries().iter()
@@ -367,7 +367,7 @@ fn bootstrap_and_the_brief_disclose_what_the_engine_already_knows() {
     assert!(boot["comms"].as_str().unwrap().contains("{\"to\":\"*\",\"text\":\"...\"}"));
     assert!(boot["discovery"].as_str().unwrap().contains("bus.ops"));
     assert!(boot["discovery"].as_str().unwrap().contains("bus.schema"));
-    assert!(boot["discovery"].as_str().unwrap().contains("$RELAY_BIN schema <op>"));
+    assert!(boot["discovery"].as_str().unwrap().contains("relay schema <op>"));
     assert!(boot["discovery"].as_str().unwrap().contains("project_id"));
     assert_eq!(boot["guardrails"]["dry_run"], "guardrail.check");
     assert!(boot["guardrails"]["denied_commands"].as_array().unwrap().len() >= 4);
@@ -406,7 +406,10 @@ fn bootstrap_and_the_brief_disclose_what_the_engine_already_knows() {
     let brief = ok(&f.engine, f.me(), "session.brief", json!({"session": f.name()}));
     let compact = brief["compact"].as_str().unwrap();
     assert!(compact.contains(f.peer_name()), "the injected half must carry the peer table");
-    assert!(compact.contains("mailbox.send"));
+    // How to reach the peers rides in the role instructions the compact half is always sent
+    // behind, once, not again in the brief.
+    assert!(!compact.contains("## Comms"));
+    assert!(relay_core::providers::role_instructions(relay_bus::types::Role::Builder, relay_bus::types::Provider::Claude).contains("mailbox.send"));
     // With nothing installed the skills section says so; when skills exist it names them and
     // the folders they are registered in, and still never inlines a body (see awareness.rs).
     assert!(
@@ -421,6 +424,8 @@ fn bootstrap_and_the_brief_disclose_what_the_engine_already_knows() {
 #[test]
 fn short_files_are_not_destructive_just_because_the_share_is_large() {
     let f = Fixture::new();
+    // A project that asks before most commands: the rules this test is about.
+    ok(&f.engine, Actor::User, "guardrail.config.set", json!({"project_id": 1, "patch": {"asks": "most"}}));
     let write = |path: &str, text: &str| {
         ok(&f.engine, f.me(), "guardrail.check",
             json!({"project_id": 1, "kind": "write", "path": path, "new_text": text}))["verdict"]
@@ -458,6 +463,8 @@ fn short_files_are_not_destructive_just_because_the_share_is_large() {
 #[test]
 fn a_large_rewrite_holds_only_when_the_content_would_be_lost() {
     let f = Fixture::new();
+    // A project that asks before most commands: the rules this test is about.
+    ok(&f.engine, Actor::User, "guardrail.config.set", json!({"project_id": 1, "patch": {"asks": "most"}}));
     let worktree = Path::new(f.worktree());
     let long: String = (0..200).map(|line| format!("line-{line}\n")).collect();
     let check = |path: &str| {
@@ -481,9 +488,12 @@ fn a_large_rewrite_holds_only_when_the_content_would_be_lost() {
     assert_eq!(check("tracked.rs")["verdict"], "hold", "uncommitted edits would be lost");
 
     // Ignored: as often `.env` or local config as build output, and git cannot restore it (RA-094).
-    std::fs::write(worktree.join(".gitignore"), "generated.rs\n").unwrap();
+    std::fs::write(worktree.join(".gitignore"), "generated.rs\n.env\n").unwrap();
+    std::fs::write(worktree.join(".env"), &long).unwrap();
+    assert_eq!(check(".env")["verdict"], "hold", "git cannot bring an ignored file back");
+    // Unless the session made it, outside the dot files and folders that hold settings (D173).
     std::fs::write(worktree.join("generated.rs"), &long).unwrap();
-    assert_eq!(check("generated.rs")["verdict"], "hold", "git cannot bring an ignored file back");
+    assert_eq!(check("generated.rs")["verdict"], "allow", "made by this session");
 
     // The escape is a setting, not a law. Back to the committed content first, which the escape
     // allows, so the hold below can only come from switching it off.
@@ -500,6 +510,8 @@ fn a_large_rewrite_holds_only_when_the_content_would_be_lost() {
 #[test]
 fn a_confirmed_agent_write_lands_in_the_agents_worktree() {
     let f = Fixture::new();
+    // A project that asks before most commands: the rules this test is about.
+    ok(&f.engine, Actor::User, "guardrail.config.set", json!({"project_id": 1, "patch": {"asks": "most"}}));
     let writer = ok(&f.engine, Actor::User, "session.create",
         json!({"project_id": 1, "provider": "claude", "role": "builder", "bus_writes": true}));
     let agent = Actor::agent(writer["name"].as_str().unwrap());

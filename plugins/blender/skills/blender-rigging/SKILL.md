@@ -1,6 +1,6 @@
 ---
 name: blender-rigging
-description: Rig and skin game characters and props in Blender for Unreal Engine - armature structure (single root, deform vs control bones, bone roll, .L/.R naming, symmetrize, bone collections), matching the UE mannequin skeleton, Rigify and exporting a clean game skeleton from it, automatic weights, weight cleanup (normalize, limit to 4/8 influences, clean, mirror), sockets and held props (grip pivot, bone parenting, Child Of pick-up/drop), twist bones and corrective shape keys. Use it for any armature, skinning, weight painting, bone, socket or attachment work, and when a rig deforms badly, twists, mirrors wrong or exports with the wrong scale.
+description: Rig and skin characters and props in Blender for Unreal - armature structure and naming, matching the UE mannequin, Rigify to a clean game skeleton, weights and their cleanup, sockets and held props, twist bones and corrective shape keys. Use for any armature, skinning, weight, bone, socket or attachment work, and when a rig deforms, twists, mirrors or exports wrong.
 ---
 
 # Rigging and skinning for games
@@ -16,6 +16,8 @@ armature, weight or constraint code. For Rigify characters that ship to Unreal, 
 
 Hard rule: **never report a rig or skin as done until `blender_rig_check` has no problems and you
 have looked at `blender_render` images of the mesh in rest pose and in extreme poses.**
+
+Claude shows only the names of these tools until they are loaded. Load them in one go with ToolSearch: `select:mcp__blender__blender_info,mcp__blender__blender_python,mcp__blender__blender_render,mcp__blender__blender_rig_check,mcp__blender__blender_anim_inspect,mcp__blender__blender_export,mcp__blender__blender_to_unreal`.
 
 ## 1. Decide first: which skeleton
 
@@ -183,7 +185,7 @@ hierarchy is not a clean game skeleton. Options:
   pick-up frame with the inverse matrix set at that frame; at the drop frame key the object's
   own transform to its visual transform and influence 1 -> 0 (recipe 8, verified: no jump at
   either switch). In Unreal the same thing is an attach/detach at a notify; see
-  `blender-animation` and `unreal-animation-verification`.
+  `blender-animation` and `unreal-animation`.
 - `blender_export` skeletal exports do **not** include props parented to bones. Export props as
   static meshes; attach them in Unreal.
 

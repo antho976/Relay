@@ -1,0 +1,157 @@
+//! What a body is told to be: its kind, its build, its age and its face, each a number whose
+//! usual is what a person of that kind has, and the bones that follow from them.
+
+use crate::rig::skeleton::{template, Bone, Build};
+use relay_mesh::math::{add, mul, sub, unit, V3};
+use serde::Serialize;
+
+/// Every slider of a face: 0 is the kind's usual, -1 and 1 as far as it stays believable.
+pub const FACE: [&str; 24] = [
+    "skull", "forehead", "brow", "eye_size", "eye_open", "eye_wide", "eye_tilt", "eye_deep", "lids", "nose_long", "nose_wide", "nose_bridge", "nose_tip", "cheekbones", "cheeks", "mouth_wide", "lips", "mouth_out",
+    "jaw_wide", "jaw_long", "chin", "ears", "ears_out", "ears_point",
+];
+
+pub const KINDS: [&str; 7] = ["human", "child", "elf", "dwarf", "goblin", "giant", "toon"];
+
+/// The rest of its sliders, with what each may be.
+pub const BODY: [(&str, f64, f64); 11] = [
+    ("masc", 0., 1.), ("muscle", 0., 1.), ("weight", 0., 1.), ("age", 5., 95.), ("legs", 0.4, 1.8), ("arms", 0.5, 1.8), ("shoulders", 0.6, 2.), ("hips", 0.6, 2.), ("head", 0.5, 2.5), ("neck", 0.3, 2.), ("hands", 0.5, 2.),
+];
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct HumanRecipe {
+    pub kind: String,
+    pub height: f64,
+    /// 0 is a woman's usual frame, 1 a man's, a half between.
+    pub masc: f64,
+    pub muscle: f64,
+    pub weight: f64,
+    /// In years.
+    pub age: f64,
+    pub legs: f64,
+    pub arms: f64,
+    pub shoulders: f64,
+    pub hips: f64,
+    pub head: f64,
+    pub neck: f64,
+    pub hands: f64,
+    pub feet: f64,
+    pub tris: u32,
+    pub face: Vec<f64>,
+    /// Lashes and eyebrows as hair, not only paint.
+    pub brows: bool,
+    pub hair: Option<Hair>,
+    /// Face shapes ready made, by name.
+    pub shapes: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Hair {
+    pub style: String,
+    pub mat: String,
+    /// Shares of the style's usual.
+    pub long: f64,
+    pub thick: f64,
+    pub seed: u32,
+    pub beard: f64,
+    pub tris: u32,
+}
+
+impl HumanRecipe {
+    /// A kind's usual body.
+    pub fn of(kind: &str) -> Option<HumanRecipe> {
+        let mut h = HumanRecipe { kind: kind.into(), height: 1.75, masc: 0.5, muscle: 0.5, weight: 0.5, age: 30., legs: 1., arms: 1., shoulders: 1., hips: 1., head: 1., neck: 1., hands: 1., feet: 1., tris: 24_000, face: vec![0.; FACE.len()], brows: true, hair: None, shapes: Vec::new() };
+        let mut face = |v: &[(&str, f64)]| v.iter().for_each(|(n, x)| if let Some(i) = FACE.iter().position(|f| f == n) { h.face[i] = *x });
+        match kind {
+            "human" => {}
+            "child" => (h.age, h.height) = (8., 1.28),
+            "elf" => {
+                face(&[("ears_point", 0.75), ("ears", 0.35), ("eye_tilt", 0.6), ("eye_size", 0.3), ("cheekbones", 0.7), ("jaw_wide", -0.5), ("chin", -0.2), ("nose_wide", -0.4), ("cheeks", -0.5)]);
+                (h.height, h.weight, h.muscle, h.neck, h.legs, h.masc) = (1.86, 0.3, 0.45, 1.05, 1.05, 0.4);
+            }
+            "dwarf" => {
+                face(&[("nose_wide", 0.8), ("nose_long", 0.3), ("brow", 0.7), ("jaw_wide", 0.8), ("cheeks", 0.4), ("ears", 0.2), ("cheekbones", 0.3)]);
+                (h.height, h.weight, h.muscle, h.neck, h.legs, h.masc, h.head, h.shoulders, h.hips, h.hands, h.feet, h.arms) = (1.32, 0.72, 0.8, 0.6, 0.72, 0.85, 1.28, 1.3, 1.25, 1.3, 1.3, 0.95);
+            }
+            "goblin" => {
+                face(&[("ears_point", 1.), ("ears", 1.), ("ears_out", 1.), ("nose_long", 1.), ("nose_bridge", 0.7), ("nose_tip", -0.7), ("nose_wide", 0.2), ("eye_size", 0.8), ("eye_open", 0.3), ("brow", 0.8), ("jaw_wide", -0.4), ("chin", 0.7), ("mouth_wide", 1.), ("lips", -0.6), ("cheekbones", 0.7), ("cheeks", -0.8), ("forehead", -0.6), ("skull", -0.2)]);
+                (h.height, h.weight, h.muscle, h.neck, h.legs, h.masc, h.head, h.shoulders, h.hips, h.hands, h.feet, h.arms, h.age) = (1.15, 0.42, 0.5, 0.6, 0.82, 0.7, 1.5, 1.02, 0.95, 1.45, 1.4, 1.22, 45.);
+            }
+            "giant" => {
+                face(&[("brow", 1.), ("eye_size", -0.5), ("eye_deep", 0.7), ("jaw_wide", 1.), ("jaw_long", 0.3), ("chin", 0.7), ("nose_wide", 0.9), ("nose_tip", -0.2), ("mouth_wide", 0.5), ("lips", -0.2), ("forehead", -0.8), ("skull", -0.4), ("ears", -0.2), ("cheekbones", 0.6)]);
+                (h.height, h.weight, h.muscle, h.neck, h.legs, h.masc, h.head, h.shoulders, h.hips, h.hands, h.feet, h.arms) = (3.4, 0.72, 0.9, 0.6, 0.88, 1., 1.0, 1.34, 1.3, 1.25, 1.2, 1.12);
+            }
+            // Large head and eyes, small nose: a stylised game's friendly people.
+            "toon" => {
+                face(&[("eye_size", 1.), ("eye_open", 0.6), ("nose_long", -0.6), ("nose_wide", -0.3), ("nose_bridge", -0.6), ("nose_tip", 0.6), ("jaw_wide", -0.3), ("jaw_long", -0.4), ("cheeks", 0.4), ("brow", -0.6), ("skull", 0.4), ("eye_deep", -0.5)]);
+                (h.height, h.head, h.hands, h.feet, h.neck, h.masc) = (1.6, 1.42, 1.2, 1.2, 0.8, 0.45);
+            }
+            _ => return None,
+        }
+        Some(h)
+    }
+
+    pub fn face(&self, n: &str) -> f32 {
+        FACE.iter().position(|f| *f == n).map_or(0., |i| self.face[i] as f32)
+    }
+
+    /// 1 for a small child, 0 once grown.
+    pub fn young(&self) -> f32 {
+        ((18. - self.age) / 13.).clamp(0., 1.) as f32
+    }
+
+    /// 0 until forty, 1 at eighty.
+    pub fn old(&self) -> f32 {
+        ((self.age - 40.) / 40.).clamp(0., 1.2) as f32
+    }
+
+    /// Its bones: the two-legged template's, with a person's arms and a hand at rest.
+    pub fn bones(&self) -> Result<Vec<Bone>, String> {
+        let y = self.young() as f64;
+        let mut b = template("biped", &Build {
+            height: self.height,
+            legs: self.legs * (1. - 0.16 * y),
+            arms: self.arms * 1.12 * (1. - 0.1 * y),
+            width: self.shoulders * (0.92 + 0.17 * self.masc) * (1. - 0.12 * y),
+            head: self.head * (1. + 0.42 * y),
+            neck: self.neck * 0.86 * (1. - 0.2 * y),
+            length: 1.,
+            fingers: true,
+            tail: 0,
+        })?;
+        // The hips have a width of their own.
+        let w = (self.hips * (1. - 0.08 * y) * (1.06 - 0.14 * self.masc) / (self.shoulders * (0.92 + 0.17 * self.masc))) as f32;
+        for j in b.iter_mut().filter(|j| ["thigh_", "calf_", "foot_", "ball_"].iter().any(|n| j.0.starts_with(n))) {
+            // Legs run in toward the feet, as they do under a pelvis.
+            j.2[0] *= w * match j.0.as_bytes()[0] { b't' => 1., b'c' => 0.92, _ => 0.84 };
+        }
+        let find = |b: &[Bone], n: &str| b.iter().position(|j| j.0 == n);
+        for (side, s) in [("l", 1f32), ("r", -1.)] {
+            let Some(h) = find(&b, &format!("hand_{side}")) else { continue };
+            let Some(e) = find(&b, &format!("lowerarm_{side}")) else { continue };
+            let (wrist, elbow) = (b[h].2, b[e].2);
+            let long = unit(sub(wrist, elbow));
+            // Out of the back of the hand.
+            let up = unit([s * std::f32::consts::FRAC_1_SQRT_2, 0., std::f32::consts::FRAC_1_SQRT_2]);
+            let up = unit(sub(up, mul(long, relay_mesh::math::dot(up, long))));
+            let k = self.hands as f32;
+            for f in ["thumb", "index", "middle", "ring", "pinky"] {
+                let ix: Vec<usize> = (1..=3).filter_map(|i| find(&b, &format!("{f}_0{i}_{side}"))).collect();
+                if ix.len() < 3 { continue }
+                let at: Vec<V3> = ix.iter().map(|i| b[*i].2).collect();
+                b[ix[0]].2 = add(wrist, mul(sub(at[0], wrist), k));
+                // Fingers rest a little curled, each bone more than the last.
+                let curl: [f32; 2] = if f == "thumb" { [0., 0.1] } else { [0.14, 0.40] };
+                let mut p = b[ix[0]].2;
+                for i in 1..3 {
+                    let d = sub(at[i], at[i - 1]);
+                    let l = relay_mesh::math::len(d) * k;
+                    let d = add(unit(d), mul(up, -curl[i - 1]));
+                    p = add(p, mul(unit(d), l));
+                    b[ix[i]].2 = p;
+                }
+            }
+        }
+        Ok(b)
+    }
+}

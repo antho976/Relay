@@ -46,8 +46,19 @@ payload!(#[schemars(rename = "ProjectCloneIn")] ProjectCloneIn { pub workspace_i
 result!(#[schemars(rename = "ProjectCloneOut")] ProjectCloneOut { pub project: Project });
 op!(ProjectClone, "project.clone", ProjectCloneIn => ProjectCloneOut,
     OpMeta::mutation(Scope::Global, 8, "Clone a repo into the workspace and register it (async; project.changed when done)").actors(Actors::UserOnly).emits(&["project.changed"]));
-payload!(#[schemars(rename = "ProjectListIn")] ProjectListIn { pub workspace_id: Option<Id> });
-result!(#[schemars(rename = "ProjectListOut")] ProjectListOut { pub projects: Vec<Project> });
+payload!(#[schemars(rename = "ProjectListIn")] ProjectListIn {
+    pub workspace_id: Option<Id>,
+    /// Also list the project of chats with no folder (`project.home`), when it was made.
+    pub home: Option<bool>,
+});
+result!(#[schemars(rename = "ProjectListOut")] ProjectListOut {
+    pub projects: Vec<Project>,
+    /// The project of chats with no folder, when it was made: listed or not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home: Option<Id>,
+});
+op!(ProjectHome, "project.home", Empty => Project,
+    OpMeta::mutation(Scope::Global, 8, "The project of chats that have no folder: a folder of Relay's own, made the first time it is asked for. project.list leaves it out unless asked").actors(Actors::UserOnly));
 op!(ProjectList, "project.list", ProjectListIn => ProjectListOut, OpMeta::query(Scope::Global, 1, "Projects, optionally within one workspace"));
 payload!(#[schemars(rename = "ProjectGetIn")] ProjectGetIn { pub project_id: Id });
 op!(ProjectGet, "project.get", ProjectGetIn => Project, OpMeta::query(Scope::Project, 1, "One project"));
@@ -55,6 +66,14 @@ payload!(#[schemars(rename = "ProjectUpdateIn")] ProjectUpdateIn {
     pub project_id: Id, pub name: Option<String>, #[serde(default, deserialize_with = "crate::nullable")] pub build_cmd: Option<Option<String>>, #[serde(default, deserialize_with = "crate::nullable")] pub run_cmd: Option<Option<String>>,
     pub base_branch: Option<String>, pub protected_paths: Option<Vec<String>>, pub critical_files: Option<Vec<String>>,
     pub order: Option<i64>, pub pinned: Option<bool>,
+    /// Whether its agents' commands run in the sandbox (`Project::sandbox`).
+    pub sandbox: Option<bool>,
+    /// The folders its agents may write in from the sandbox, all of them: each absolute or under
+    /// `~/`.
+    pub sandbox_dirs: Option<Vec<String>>,
+    /// When its agents' work is put to the person (`Project::asks`); null follows the setting for
+    /// every project.
+    #[serde(default, deserialize_with = "crate::nullable")] pub asks: Option<Option<crate::types::Asks>>,
 });
 op!(ProjectUpdate, "project.update", ProjectUpdateIn => Project,
     OpMeta::mutation(Scope::Project, 1, "Patch project settings").actors(Actors::UserOnly).undo(Undo::Inverse).emits(&["project.changed"]));
@@ -112,5 +131,5 @@ op!(ProjectRestore, "project.restore", ProjectRestoreIn => ProjectRestoreOut,
 result!(#[schemars(rename = "ProjectStatsOut")] ProjectStatsOut { pub tasks_by_column: BTreeMap<Column, i64>, pub sessions_live: i64, pub sessions_idle: i64, pub worktrees: i64, pub disk_mb: f64 });
 op!(ProjectStats, "project.stats", ProjectGetIn => ProjectStatsOut, OpMeta::query(Scope::Project, 9, "Sidebar numbers for one project"));
 
-entries!(WsCreate, WsDiscover, WsList, WsUpdate, WsReorder, WsRemove, ProjectAdd, ProjectClone, ProjectList, ProjectGet, ProjectUpdate, ProjectReorder, ProjectRemove, ProjectStats,
+entries!(WsCreate, WsDiscover, WsList, WsUpdate, WsReorder, WsRemove, ProjectAdd, ProjectClone, ProjectHome, ProjectList, ProjectGet, ProjectUpdate, ProjectReorder, ProjectRemove, ProjectStats,
     ProjectRelink, ProjectRemovePreview, ProjectRemovedList, ProjectRestore);

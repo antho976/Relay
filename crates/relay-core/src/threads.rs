@@ -255,6 +255,9 @@ pub fn assistant_may_call(op: &str) -> bool {
 
 /// Each running agent's pid and what it is, for the socket door to know them (`peer::identify`).
 pub fn agent_pids(engine: &Engine) -> HashMap<u32, crate::peer::Peer> {
+    // A chat on a model of this PC reads and proposes as a thread's agent does, through the
+    // thread that stands for it (`chat::local`).
+    let chats = crate::chat::local::pids(engine).into_iter().map(|(pid, thread)| (pid, crate::peer::Peer::Thread(thread)));
     lock(&engine.threads.live).agents.iter().map(|(id, agent)| {
         let peer = if agent.aide {
             crate::peer::Peer::Aide(*id)
@@ -264,7 +267,30 @@ pub fn agent_pids(engine: &Engine) -> HashMap<u32, crate::peer::Peer> {
             crate::peer::Peer::Thread(*id)
         };
         (agent.pid, peer)
-    }).collect()
+    }).chain(chats).collect()
+}
+
+/// A chat's kind of thread (`chat::local`): it holds no messages, only what a thread's agent
+/// may do for the chat that stands behind it, its proposals among them. No list shows it.
+pub const CHAT: &str = "chat";
+
+/// The thread that stands for the chat of session `session`, made the first time.
+pub(crate) fn of_chat(engine: &Engine, session: Id, model: &str) -> Result<Id, BusError> {
+    let title = format!("chat:{session}");
+    let now = crate::time::now();
+    with_db(engine, |db| {
+        let known: Option<Id> = db.conn.prepare_cached("SELECT id FROM thread WHERE kind = ?1 AND title = ?2")?.query_row(params![CHAT, title], |r| r.get(0)).optional()?;
+        match known {
+            Some(id) => Ok(id),
+            None => db.create(CHAT, &title, "claude", Some(model), None, &now),
+        }
+    })
+}
+
+/// The session whose chat thread `thread` stands for; `None` for any other thread.
+pub(crate) fn chat_of(engine: &Engine, thread: Id) -> Option<Id> {
+    let row = with_db(engine, |db| db.get(thread)).ok().flatten()?;
+    row.title.strip_prefix("chat:").filter(|_| row.kind == CHAT)?.parse().ok()
 }
 
 /// How long an agent may sit with nothing to do before it is closed.
@@ -430,7 +456,7 @@ top_weight). Use a line for a lift's progress and bars for volume or sessions by
 /// What a thread on a model on this PC is told in its lean profile, in place of Claude Code's own
 /// prompt and [`PROMPT`]: Tally and Avex only, in short plain rules a 4B model follows. Its
 /// tools are [`local_ops`]; the readings it is given work out the figures for it.
-const LOCAL_PROMPT: &str = "You are the assistant in Relay Threads. You talk with the person who owns this computer \
+pub(crate) const LOCAL_PROMPT: &str = "You are the assistant in Relay Threads. You talk with the person who owns this computer \
 about their own data, which you read with the relay tools:
 - Tally, their budget app (money.* tools): spending, budgets, bills, accounts, goals and investments.
 - Avex, their gym app (gym.* tools): workouts, lifts and cardio.
@@ -449,26 +475,21 @@ sum you did, and call a projection a projection.
 3. Lead with the answer in one or two short sentences, speaking to the person as \"you\". Write money \
 like $1,234.56.
 4. A question about money and training together (a cost per workout, spending on a trip and the \
-workouts then) needs a figure from each: read both, for the same days.
+workouts then) needs a figure from each: read both, for the same days. A day named by something in \
+the other app (\"the week of my race\", \"since I bought the TV\") is that app's: read its date there first.
+5. When the data leaves something open (a booking paid weeks before the trip, which days a week \
+covers), answer with the likeliest reading and say what you took it to mean. Do not keep reading to \
+rule out every other one.
 
-Which tool:
-- money.summary: start here for money. This month's spending, income, budgets and pace; today, \
-yesterday, this week and last week; spending by category and month by month; the biggest expenses; \
-last month; accounts and net worth; bills and goals.
-- money.tx.list: the entries of one month with their totals. period_offset 0 is this month, -1 last \
-month, -2 the month before (\"last month\" and \"the month before\" are always these, never from and to); \
-from and to (YYYY-MM-DD) in place of it only for other days (a calendar month they name, since a \
-payday, one day). It adds them up by category, week and day. query finds entries by \
-note, category or account.
-- money.lists: the names of accounts and categories, and what goes in each category.
-- money.invest.summary: investments (value, gain, holdings, contribution room). money.invest.list: \
-their buys, sells and dividends.
-- gym.summary: start here for training. Totals, this week and last week, week by week and month by \
-month, recent workouts and the last one in detail, every lift's best set and how it improved, cardio \
-and goals.
-- gym.sessions: workouts, newest first; from and to (YYYY-MM-DD) count the workouts between two days. gym.session.get: one workout's sets, by its id. gym.lifts and \
-gym.lift.get: each lift's best set and history. gym.cardio: runs and other cardio.
-- money.series and gym.series: the numbers behind a chart.
+Which tool (each one's description says more): money.summary first for money and gym.summary first \
+for training. money.tx.list: one month's entries and their totals; period_offset 0 is this month, -1 \
+last month, -2 the month before (\"last month\" and \"the month before\" are always these, never from \
+and to); from and to (YYYY-MM-DD) only for other days; query finds entries by note, category or \
+account. money.lists: account and category names, and what goes in each category, \
+for a kind of shop no note names. money.invest.summary and money.invest.list: \
+investments. gym.sessions: workouts between two days (from and to); gym.session.get: one workout's \
+sets; gym.lifts and gym.lift.get: a lift's best and history; gym.cardio: cardio. money.series and \
+gym.series: a chart's numbers.
 
 What words mean:
 - Over budget: more spent than the budget. Over pace: spending faster than an even pace for the days \
@@ -989,19 +1010,21 @@ struct Agent {
     aide: bool,
     /// What it read and wrote, for checking its figures ([`LocalStyle::check`]).
     watch: Option<Watch>,
+    /// Claude has no conversation of the id it was to resume (`chat::conversation_gone`).
+    lost: bool,
 }
 
 /// A local agent's conversation as the figure check reads it (`figures.rs`).
 #[derive(Default)]
-struct Watch {
+pub(crate) struct Watch {
     /// The data it was handed and every tool result since it started, newest last.
-    read: Vec<Arc<str>>,
+    pub(crate) read: Vec<Arc<str>>,
     /// The person's message this turn.
-    asked: String,
+    pub(crate) asked: String,
     /// What it wrote since its last tool call this turn: its answer.
-    answer: String,
+    pub(crate) answer: String,
     /// The figures of this turn's answer were handed back already.
-    asked_again: bool,
+    pub(crate) asked_again: bool,
 }
 
 /// The most a [`Watch`] keeps of what its agent read; the oldest goes first.
@@ -1009,15 +1032,15 @@ const WATCH_READ: usize = 2_000_000;
 
 impl Watch {
     /// A conversation that begins with `content`, the agent's first message.
-    fn of(content: &str) -> Watch {
+    pub(crate) fn of(content: &str) -> Watch {
         Watch { read: vec![Arc::from(content)], asked: asked_in(content).to_string(), ..Watch::default() }
     }
 
-    fn turn(&mut self, content: &str) {
+    pub(crate) fn turn(&mut self, content: &str) {
         (self.asked, self.answer, self.asked_again) = (asked_in(content).to_string(), String::new(), false);
     }
 
-    fn read(&mut self, text: &str) {
+    pub(crate) fn read(&mut self, text: &str) {
         self.read.push(Arc::from(text));
         let mut kept: usize = self.read.iter().map(|t| t.len()).sum();
         while kept > WATCH_READ && self.read.len() > 1 {
@@ -1092,7 +1115,7 @@ pub fn with_db<T>(engine: &Engine, f: impl FnOnce(&ThreadStore) -> rusqlite::Res
 
 /// Where the agents run: Claude files its conversations by working directory, so a resume must
 /// start in the same one.
-fn agent_dir(engine: &Engine) -> PathBuf {
+pub(crate) fn agent_dir(engine: &Engine) -> PathBuf {
     let store = engine.store.path();
     if store == Path::new(":memory:") {
         std::env::temp_dir().join(format!("relay-threads-{}", std::process::id()))
@@ -1115,6 +1138,28 @@ fn view(engine: &Engine, t: Stored) -> ThreadView {
         updated_at: t.updated_at,
         preview: t.preview,
         kind: t.kind,
+    }
+}
+
+/// The app shown beside a Threads conversation as the person writes (`thread.create` and
+/// `thread.send`, `app`): a fresh agent on a model on this PC is handed that app's summary alone
+/// ([`LocalStyle::prefetch`]), not every app's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum App {
+    Tally,
+    Avex,
+    Arbiter,
+}
+
+/// An app as given: absent (the phone, a script) is none, and a fresh local agent is handed
+/// Tally's and Avex's summaries both.
+pub fn checked_app(app: Option<&str>) -> Result<Option<App>, BusError> {
+    match app.map(str::trim).filter(|a| !a.is_empty()) {
+        None => Ok(None),
+        Some("tally") => Ok(Some(App::Tally)),
+        Some("avex") => Ok(Some(App::Avex)),
+        Some("arbiter") => Ok(Some(App::Arbiter)),
+        Some(a) => Err(BusError::invalid("thread.invalid", format!("An app is tally, avex or arbiter, not {a:?}"))),
     }
 }
 
@@ -1321,6 +1366,7 @@ pub fn turn_is_on(engine: &Engine, id: Id, token: u64) -> bool {
 /// Stop every agent talking to the local model server, which is stopping: their turns end
 /// with it, without an error of their own.
 pub fn stop_local(engine: &Engine) {
+    crate::chat::local::unloaded(engine);
     let stopped: Vec<(Id, Agent)> = {
         let mut live = lock(&engine.threads.live);
         let ids: Vec<Id> = live.agents.iter().filter(|(_, a)| a.local).map(|(t, _)| *t).collect();
@@ -1335,8 +1381,16 @@ pub fn stop_local(engine: &Engine) {
     }
 }
 
+/// Whether a thread has an agent on the local model server, writing or not.
+pub fn local_agents(engine: &Engine) -> bool {
+    lock(&engine.threads.live).agents.values().any(|a| a.local)
+}
+
 /// Whether an agent on the local model server is writing a reply.
 pub fn local_busy(engine: &Engine) -> bool {
+    if crate::chat::local::busy(engine) {
+        return true;
+    }
     let live = lock(&engine.threads.live);
     live.agents.iter().any(|(t, a)| a.local && live.working.contains_key(t))
 }
@@ -1394,9 +1448,9 @@ fn fail(engine: &Engine, id: Id, token: u64, why: &str) {
 /// Give the agent the person's message and its pictures: to the running agent, or to one started
 /// for it. Runs after the handler that stored the message has returned; a message whose turn was
 /// stopped in between is not given.
-pub fn deliver(engine: &Arc<Engine>, id: Id, token: u64, text: &str, pictures: &[ImageView]) {
+pub fn deliver(engine: &Arc<Engine>, id: Id, token: u64, text: &str, pictures: &[ImageView], app: Option<App>) {
     if pictures.is_empty() {
-        hand_on(engine, id, token, text, &[]);
+        hand_on(engine, id, token, text, &[], app);
         return;
     }
     // Reading the pictures, and writing megabytes of them to an agent that may still be starting,
@@ -1404,7 +1458,7 @@ pub fn deliver(engine: &Arc<Engine>, id: Id, token: u64, text: &str, pictures: &
     let (waiting, text, pictures) = (engine.clone(), text.to_string(), pictures.to_vec());
     let started = std::thread::Builder::new().name(format!("thread-{id}-pictures")).spawn(move || {
         match images::encoded(&waiting, &pictures) {
-            Ok(encoded) => hand_on(&waiting, id, token, &text, &encoded),
+            Ok(encoded) => hand_on(&waiting, id, token, &text, &encoded, app),
             Err(why) => fail(&waiting, id, token, &why),
         }
     });
@@ -1414,7 +1468,7 @@ pub fn deliver(engine: &Arc<Engine>, id: Id, token: u64, text: &str, pictures: &
 }
 
 /// [`deliver`], with the pictures read: `(media_type, base64)` each.
-fn hand_on(engine: &Arc<Engine>, id: Id, token: u64, text: &str, pictures: &[(String, String)]) {
+fn hand_on(engine: &Arc<Engine>, id: Id, token: u64, text: &str, pictures: &[(String, String)], app: Option<App>) {
     // How the person answered its proposals and asks since it last heard goes first, so it never
     // takes a change for done that was declined, or asks again for one that was approved.
     let (heard, answers) = heard(engine, id);
@@ -1478,7 +1532,7 @@ fn hand_on(engine: &Arc<Engine>, id: Id, token: u64, text: &str, pictures: &[(St
         let line = match LocalStyle::from_env().prefetch {
             true if aide => line,
             true if assistant => user_line(&relay_now(&waiting, &content)),
-            true => user_line(&prefetched(&waiting, &content)),
+            true => user_line(&prefetched(&waiting, &content, app)),
             false => line,
         };
         start(&waiting, id, token, &line, Some(model), &answers)
@@ -1532,16 +1586,26 @@ fn message_line(text: &str, pictures: &[(String, String)]) -> String {
 }
 
 /// The person's first message to a fresh agent on a local model, after what their data says now
-/// ([`LocalStyle::prefetch`]): Tally's and Avex's summaries as readings (`readings.rs`). Read
-/// here, on the thread that starts the agent and outside any handler; the message stored in the
-/// thread is the person's own.
-fn prefetched(engine: &Engine, text: &str) -> String {
+/// ([`LocalStyle::prefetch`]): the summary of the app beside the thread as readings
+/// (`readings.rs`), Tally's and Avex's both when none is named, none beside Arbiter. Read here, on
+/// the thread that starts the agent and outside any handler; the message stored in the thread is
+/// the person's own.
+pub(crate) fn prefetched(engine: &Engine, text: &str, app: Option<App>) -> String {
     let read = |op: &str, payload: Value| {
         engine.dispatch(relay_bus::Request::new(relay_bus::Actor::User, op, payload), crate::engine::Door::InProcess).into_result().ok()
     };
     let currency = read("money.lists", json!({})).and_then(|l| l["currency"].as_str().map(str::to_string)).unwrap_or_else(|| "CAD".into());
     let ctx = crate::readings::Ctx { today: jiff::Zoned::now().date(), currency };
-    let mut briefs: Vec<String> = ["money.summary", "gym.summary"].into_iter().filter_map(|op| {
+    // Both were 11,400 tokens of a 19,500-token first prompt (bench v3, 2026-11-30): the person who
+    // picked Avex is handed Avex's.
+    let ops: &[&str] = match app {
+        None => &["money.summary", "gym.summary"],
+        Some(App::Tally) => &["money.summary"],
+        Some(App::Avex) => &["gym.summary"],
+        Some(App::Arbiter) => &[],
+    };
+    let money = ops.contains(&"money.summary");
+    let mut briefs: Vec<String> = ops.iter().filter_map(|&op| {
         let result = read(op, json!({}))?;
         let extras: Vec<Option<Value>> = crate::readings::extras(op, &json!({}), &result, ctx.today).into_iter().map(|(extra, with)| read(extra, with)).collect();
         crate::readings::render(op, &json!({}), &result, &extras, &ctx)
@@ -1553,9 +1617,11 @@ fn prefetched(engine: &Engine, text: &str) -> String {
     // and since the last pay.
     // The month before last too: "last month against the month before" took Avex's calendar
     // month for the one not here (bench v3, 2026-10-30).
-    let pages: Vec<(&str, Value)> = [("this month", 0), ("last month", -1), ("the month before last", -2)].into_iter()
-        .filter_map(|(name, offset)| read("money.tx.list", json!({"period_offset": offset})).map(|page| (name, page)))
-        .collect();
+    let pages: Vec<(&str, Value)> = if !money { Vec::new() } else {
+        [("this month", 0), ("last month", -1), ("the month before last", -2)].into_iter()
+            .filter_map(|(name, offset)| read("money.tx.list", json!({"period_offset": offset})).map(|page| (name, page)))
+            .collect()
+    };
     let mut periods: Vec<(&str, Value)> = pages.iter().map(|(name, page)| (*name, page["period"].clone())).collect();
     let pay = crate::readings::last_pay(pages.iter().take(2).map(|(_, page)| page)).and_then(|t| t["date"].as_str()).map(str::to_string);
     let held = periods[..periods.len().min(2)].last().map(|(_, p)| p["start"].clone());
@@ -1573,14 +1639,22 @@ fn prefetched(engine: &Engine, text: &str) -> String {
     // A month the person names whose entries are not attached: said where they will read it.
     let held_from = held.as_ref().and_then(Value::as_str).and_then(|d| d.parse::<jiff::civil::Date>().ok()).unwrap_or(ctx.today);
     let named: Vec<String> = crate::readings::months_named(text, ctx.today, held_from).into_iter()
-        .map(|(name, first, last)| format!("{name} is not in it (its entries start {}): read those days with money.tx.list or gym.sessions, from {first} to {last}", held_from.strftime("%b %-d")))
+        .map(|(name, first, last)| match app {
+            Some(App::Avex) => format!("{name} is not in it: read those days with gym.sessions, from {first} to {last}"),
+            Some(App::Tally) => format!("{name} is not in it (its entries start {}): read those days with money.tx.list, from {first} to {last}", held_from.strftime("%b %-d")),
+            _ => format!("{name} is not in it (its entries start {}): read those days with money.tx.list or gym.sessions, from {first} to {last}", held_from.strftime("%b %-d")),
+        })
         .collect();
     let end = if named.is_empty() { "[End of the data. My message:]".to_string() } else { format!("[End of the data. {}. My message:]", named.join("; ")) };
+    let (holds, other) = match app {
+        Some(App::Tally) => ("this budget month and last month", "money.tx.list"),
+        Some(App::Avex) => ("recent training", "gym.sessions"),
+        _ => ("this budget month, last month and recent training", "money.tx.list or gym.sessions"),
+    };
     format!(
         "[Relay attached my data as it is now, read as this conversation started. Answer from it when it has the answer; \
-         call a tool for anything it does not give, or after a change. It holds this budget month, last month and recent \
-         training: for other days (a trip, a month by name, since a date, between two days), call money.tx.list or \
-         gym.sessions with from and to.]\n\n{}\n\n{end}\n{text}",
+         call a tool for anything it does not give, or after a change. It holds {holds}: for other days (a trip, a month \
+         by name, since a date, between two days), call {other} with from and to.]\n\n{}\n\n{end}\n{text}",
         briefs.join("\n\n")
     )
 }
@@ -1666,7 +1740,7 @@ fn start(engine: &Arc<Engine>, id: Id, token: u64, line: &str, local: Option<&'s
 /// The MCP server the agent is given: Relay's, as the person. It lists only [`AGENT_OPS`] (the
 /// agent's environment carries `RELAY_MCP_OPS`, which the server inherits), and the socket door
 /// answers nothing else from the agent's tree (`peer::Peer::Thread`).
-fn mcp_config(engine: &Engine) -> String {
+pub(crate) fn mcp_config(engine: &Engine) -> String {
     json!({"mcpServers": {"relay": {
         "command": crate::hooks::relay_bin().display().to_string(),
         "args": ["--instance", engine.instance.as_str(), "--actor", "user", "mcp"],
@@ -1827,7 +1901,7 @@ fn spawn(engine: &Arc<Engine>, id: Id, token: u64, first_line: &str, local: Opti
         let watch = (local.is_some() && style.check && !aide && !assistant).then(|| {
             Watch::of(serde_json::from_str::<Value>(first_line).ok().as_ref().and_then(|l| l["message"]["content"].as_str()).unwrap_or(""))
         });
-        let agent = Agent { stdin: stdin.clone(), pid, serial, turn: token, last_used: Instant::now(), local: local.is_some(), assistant, aide, watch };
+        let agent = Agent { stdin: stdin.clone(), pid, serial, turn: token, last_used: Instant::now(), local: local.is_some(), assistant, aide, watch, lost: false };
         // One agent per thread: one it replaces is closed, not left answering beside it.
         if let Some(replaced) = live.agents.insert(id, agent) {
             kill(replaced.pid);
@@ -1891,19 +1965,56 @@ fn spawn(engine: &Arc<Engine>, id: Id, token: u64, first_line: &str, local: Opti
 
 /// The agent's output ended: it was stopped, closed for idling, or it died.
 fn ended(engine: &Engine, id: Id, serial: u64, stderr: &str) {
-    let (ours, turn) = {
+    let (ours, turn, gone) = {
         let mut live = lock(&engine.threads.live);
-        let ours = live.agents.get(&id).is_some_and(|a| a.serial == serial);
+        let agent = if live.agents.get(&id).is_some_and(|a| a.serial == serial) { live.agents.remove(&id) } else { None };
         // Only a turn this agent was still on is lost with it.
-        let turn = if ours { live.agents.remove(&id).map(|a| a.turn).filter(|t| live.current(id, *t)) } else { None };
-        (ours, turn)
+        let turn = agent.as_ref().map(|a| a.turn).filter(|t| live.current(id, *t));
+        (agent.is_some(), turn, agent.is_some_and(|a| a.lost) || crate::chat::conversation_gone(stderr))
     };
-    if let Some(turn) = turn {
+    if let Some(turn) = turn.filter(|_| gone) {
+        start_anew(engine, id, turn);
+    } else if let Some(turn) = turn {
         let detail = stderr.lines().rev().find(|l| !l.trim().is_empty()).map(|l| format!(": {}", cut(l.trim(), 300))).unwrap_or_default();
         fail(engine, id, turn, &format!("The agent stopped before it finished{detail}"));
     } else if ours {
         emit_changed(engine, id);
     }
+    // A model of this PC nothing uses any more is stopped.
+    crate::local_models::released(engine);
+}
+
+/// Claude no longer has the thread's conversation (it deletes its logs after a while): the turn
+/// goes to an agent that starts anew, told how the thread ended.
+fn start_anew(engine: &Engine, id: Id, token: u64) {
+    let page = with_db(engine, |db| db.set_agent_ref(id, "").and_then(|()| db.page(id, None, None, GET_BUDGET)));
+    let (Ok(mut page), Some(engine)) = (page, engine.arc()) else {
+        return fail(engine, id, token, "Claude no longer has this conversation. Send it again to start it anew.");
+    };
+    // The message the turn is for goes on whole; what came before it, as far as it helps.
+    let Some(at) = page.messages.iter().rposition(|m| m.role == "user" || m.role == "wake") else {
+        return fail(&engine, id, token, "Claude no longer has this conversation. Send it again to start it anew.");
+    };
+    let asked = page.messages.split_off(at).swap_remove(0);
+    let text = asked.body["text"].as_str().unwrap_or_default();
+    let ids: Vec<String> = asked.body["images"].as_array().into_iter().flatten().filter_map(|image| image["id"].as_str().map(str::to_string)).collect();
+    let pictures = match images::find(&engine, &ids) {
+        Ok(pictures) => pictures,
+        Err(e) => return fail(&engine, id, token, &e.message),
+    };
+    let said = page.messages.iter().rev().filter_map(|m| match m.role.as_str() {
+        "user" => Some((true, m.body["text"].as_str()?.to_string())),
+        "assistant" => Some((false, m.body["blocks"].as_array()?.iter().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n\n"))),
+        _ => None,
+    });
+    let told = match crate::chat::recap(said) {
+        Some(recap) => format!("{recap}\n\n[Relay: now they write:]\n\n{text}"),
+        None => text.to_string(),
+    };
+    if let Some(turn) = lock(&engine.threads.live).working.get_mut(&id).filter(|t| t.token == token) {
+        turn.delivered = false;
+    }
+    deliver(&engine, id, token, &told, &pictures, None);
 }
 
 /// One line of Claude's stream-json output, from the agent `serial`.
@@ -1976,6 +2087,13 @@ fn handle(engine: &Engine, id: Id, serial: u64, event: &Value) {
                 record(engine, id, "tool", json!({
                     "tool_use_id": b["tool_use_id"], "is_error": b["is_error"].as_bool().unwrap_or(false), "text": cut(&crate::redact::text(&text), MAX_TOOL_TEXT),
                 }));
+            }
+        }
+        // The conversation it was to resume is gone: it leaves now, and the turn goes on without
+        // it ([`start_anew`]).
+        Some("result") if event["is_error"] == true && crate::chat::conversation_gone(&event.to_string()) => {
+            if let Some(agent) = lock(&engine.threads.live).agents.get_mut(&id).filter(|a| a.serial == serial) {
+                agent.lost = true;
             }
         }
         Some("result") => {
@@ -2105,7 +2223,7 @@ mod tests {
         assert_ne!(first, second);
 
         // The first message, handed on late, is not given in the second's turn.
-        deliver(&engine, id, first, "first", &[]);
+        deliver(&engine, id, first, "first", &[], None);
         assert!(!lock(&engine.threads.live).working[&id].delivered);
         // Its model failing to load ends nothing of the second, and says nothing.
         fail(&engine, id, first, "The model did not load");
@@ -2134,7 +2252,7 @@ mod tests {
             let serial = live.mint();
             let watch = Watch::of(&format!("[Relay attached my data]\n\n{read}\n\n[End of the data. My message:]\nhow much did I spend last week?"));
             let stdin = Arc::new(Mutex::new(cat.stdin.take().unwrap()));
-            live.agents.insert(id, Agent { stdin, pid: cat.id(), serial, turn: token, last_used: Instant::now(), local: true, assistant: false, aide: false, watch: Some(watch) });
+            live.agents.insert(id, Agent { stdin, pid: cat.id(), serial, turn: token, last_used: Instant::now(), local: true, assistant: false, aide: false, watch: Some(watch), lost: false });
             serial
         };
         let say = |words: &str| json!({"type": "assistant", "message": {"content": [{"type": "text", "text": words}]}});
@@ -2427,7 +2545,7 @@ mod tests {
     fn a_prefetched_first_message_carries_the_readings_then_the_persons_words() {
         let engine = Engine::new(crate::Instance::Test, crate::Store::open_memory().unwrap());
         engine.dispatch(relay_bus::Request::new(relay_bus::Actor::User, "money.sample", json!({})), crate::engine::Door::InProcess).into_result().unwrap();
-        let text = prefetched(&engine, "How much have I spent this month?");
+        let text = prefetched(&engine, "How much have I spent this month?", None);
         assert!(text.starts_with("[Relay attached my data as it is now"), "{text}");
         assert!(text.ends_with("[End of the data. My message:]\nHow much have I spent this month?"), "{text}");
         for part in ["TALLY (budget app). Today is ", "THIS MONTH: ", "BUDGETS BY CATEGORY", "NET WORTH, all accounts together: $", "AVEX (gym app", "Nothing has been imported yet"] {
@@ -2436,8 +2554,27 @@ mod tests {
         assert!(!text.contains("\"amount\""), "readings, not JSON");
         assert!(!text.contains("BOTH APPS"), "no workouts imported: {text}");
         // A month whose entries are not attached is named, with the days to read.
-        let text = prefetched(&engine, "what did I spend in june 2020?");
+        let text = prefetched(&engine, "what did I spend in june 2020?", None);
         assert!(text.contains(": read those days with money.tx.list or gym.sessions, from 2020-06-01 to 2020-06-30. My message:]\nwhat did I spend in june 2020?"), "{text}");
+    }
+
+    /// The person picked one app: its summary alone, and the tool for other days is its own.
+    #[test]
+    fn a_prefetch_hands_over_the_app_beside_the_thread_alone() {
+        let engine = Engine::new(crate::Instance::Test, crate::Store::open_memory().unwrap());
+        engine.dispatch(relay_bus::Request::new(relay_bus::Actor::User, "money.sample", json!({})), crate::engine::Door::InProcess).into_result().unwrap();
+        let tally = prefetched(&engine, "what did I spend in june 2020?", Some(App::Tally));
+        assert!(tally.contains("TALLY (budget app)") && !tally.contains("AVEX (gym app"), "{tally}");
+        assert!(tally.contains("It holds this budget month and last month: for other days") && tally.contains("call money.tx.list with from and to"), "{tally}");
+        assert!(tally.contains("read those days with money.tx.list, from 2020-06-01 to 2020-06-30"), "{tally}");
+        let avex = prefetched(&engine, "did I train in june 2020?", Some(App::Avex));
+        assert!(avex.contains("AVEX (gym app") && !avex.contains("TALLY (budget app)"), "{avex}");
+        assert!(avex.contains("It holds recent training") && avex.contains("read those days with gym.sessions, from 2020-06-01 to 2020-06-30"), "{avex}");
+        assert!(!avex.contains("money.tx.list"), "{avex}");
+        assert_eq!(prefetched(&engine, "how is my bot doing?", Some(App::Arbiter)), "how is my bot doing?");
+        assert_eq!(checked_app(Some(" avex ")).unwrap(), Some(App::Avex));
+        assert_eq!(checked_app(Some("")).unwrap(), None);
+        assert!(checked_app(Some("gym")).is_err());
     }
 
     #[test]

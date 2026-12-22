@@ -9,7 +9,8 @@ Decided with Antho on 2026-10-07:
 
 - **Two apps, two repositories.** Tally stays its own Android app in antho976/Tally (Kotlin,
   Compose, Room). `apps/relay-android` is the phone's remote for the PC, in this one. Folding them
-  into one phone app is a later idea, not this plan.
+  into one phone app is a later idea, not this plan. *(Since 2026-11-20 Tally is Tally RS, in Rust
+  on `relay-money`, and lives in this repository as `apps/tally`; still its own app.)*
 - **Both devices hold the whole ledger and work as one.** The phone is where nearly everything is
   logged; the PC is used rarely but must never be read-only. Either can add or change anything
   offline, and they catch each other up when they reach each other.
@@ -50,8 +51,9 @@ The first sync makes the PC's ledger the phone's; after that both sides merge.
 
 ## Steps
 
-1. **Tally in its own repository** (done). Tally 2 is
-   [antho976/Tally](https://github.com/antho976/Tally), with its own CI. Tally 1 had been squashed
+1. **Tally in its own repository** (done, then undone). Tally 2 was
+   [antho976/Tally](https://github.com/antho976/Tally), with its own CI, until it moved back in as
+   `apps/tally` on 2026-11-20, with its history, as Tally RS. Tally 1 had been squashed
    in from it at `cfae7c3`, into a folder of this repository that was removed on 2026-10-13; its
    history stays in git.
 2. **The money rules in Rust** (`crates/relay-money`). A module-for-module port of
@@ -108,8 +110,8 @@ Amounts are minor units (`i64`). Dates are `YYYY-MM-DD`. Enum values are Tally's
   lines: { margin, pace, versus_last },  // Tally's sentences, from relay_money::copy
   budgets: [ { category_id, name, icon, color, budget, spent, status } ],   // per category
   accounts: [ { id, name, type, balance } ], net_worth,
-  bills: [ { id, name, amount, type, next_date, days_until, due_line, auto_post } ], // next 30 days
-  goals: [ { id, name, kind, target, saved, line } ],
+  bills: [ { id, name, amount, type, next_date, days_until, due_line, auto_post, every } ], // next 30 days; every: "every 2 weeks"
+  goals: [ { id, name, kind, target, saved, line, target_date? } ],
   recent: [ Tx ] }                      // last 8
 ```
 
@@ -284,3 +286,74 @@ older than any row, so a row the device sends in any batch of that sync wins, an
 same for an import or the poster, which never write a uid with a tombstone. They go out in every
 whole answer (`since: 0`). A line deleted on the phone that the PC never heard of before the
 phone's first sync cannot be kept so: Tally sends no tombstones with `replace`.
+
+## Banks (Plaid)
+
+Asked for by Antho on 2026-11-19: connect Desjardins and Wealthsimple once, and let new purchases
+arrive in Tally by themselves. Tally's side, and the ops' shapes, are in its repository's
+`docs/PLAID.md`; this is the server's. The phone never holds Plaid's secret or a bank's token: it
+asks for a link token, opens Plaid's sign-in, and hands back the one-time public token (Tally RS,
+with no Plaid SDK, opens Plaid's hosted page and asks `money.bank.link_status` until it is done).
+
+| op | what |
+| --- | --- |
+| `money.bank.list` | the banks, their accounts, which are followed and where they land; no call to Plaid |
+| `money.bank.link_token` | `/link/token/create` for the SDK on an Android phone |
+| `money.bank.hosted_link` | the same with Plaid's hosted page: `link_token`, `hosted_link_url`, `expires_at`; with `bank_id`, Plaid's update mode for that bank (a sign-in again) |
+| `money.bank.link_status` | `waiting`, `connected` (with the bank), `exited` (with Plaid's reason) or `expired`, read from `/link/token/get`; on success it makes the exchange itself, once per link token, or for a sign-in again clears the bank's problem from `/item/get`; either way the banks are read at once |
+| `money.bank.exchange` | `/item/public_token/exchange`, then `/accounts/get`; every account unfollowed |
+| `money.bank.accounts` | which accounts to follow, where each lands, and `since`; the first read starts in the background |
+| `money.bank.refresh` | reads every bank now, in the background |
+| `money.bank.remove` | `/item/remove`, then the bank is forgotten here; its entries stay |
+
+All but `money.bank.list` are the person's alone (`Actors::UserOnly`), and all are open on both
+doors (`PHONE_OPS`, `CLOUD_OPS`), as `money.sync` is. Only an engine with Plaid set up does
+anything with them; any other answers `money.plaid_setup`, which the phone shows as is.
+
+**Setting it up** (on the server that runs the cloud copy, anthobot.bid, never in an APK or a
+repository): `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ENV` (`production`, the default, or
+`sandbox`), and `PLAID_TOKEN_KEY`, 64 hex digits (`openssl rand -hex 32`) that seal the banks'
+access tokens (AES-256-GCM) in `plaid.db` beside `money.db` (0600). Losing or changing the key
+loses the logins, not the entries: remove each bank and connect it again. In Plaid's dashboard:
+country CA, product Transactions, and both of Tally's package names under Allowed Android package
+names. A new connection asks Plaid for two years of history (`days_requested`; Plaid's default is
+90 days).
+
+**Reading.** `crates/relay-core/src/plaid.rs` reads every bank with a followed account a minute
+after the engine starts, every four hours after, and on `money.bank.refresh` / after
+`money.bank.accounts`: `/transactions/sync` from the bank's cursor to the end, one ledger
+transaction for the lot, then the cursor moves. A bank that fails keeps its cursor and says why in
+`problem` ("Sign in to Desjardins again" for `ITEM_LOGIN_REQUIRED` and its kin); the others go on.
+Following an account not followed before, or moving `since` earlier, reads the bank from the start
+again: what was passed over is brought in, what is there already is not written twice. Each read
+also asks `/item/get` when the bank's consent runs out (`expires_at` on the bank), so the phone can
+warn a week ahead; a bank signed in to again keeps its access token, cursor and choices (Tally's
+`docs/PLAID.md`, "Signing in again"). `plaid.db` gains new columns when opened
+(`plaid::ADDED`), so a file from before them still opens. No webhook
+yet: transactions wait for the next read, and a hosted sign-in is learned from `/link/token/get`.
+Plaid's `client_user_id` is one fixed value, since the server holds one person's ledger, and a link
+token is answered to whoever holds it (the door does not tell the engine which device is asking).
+
+**Entries** (`crates/relay-money/src/plaid.rs`, server only, so no Kotlin twin):
+
+- uid `plaid:<transaction_id>`; a uid present, deleted or tombstoned is never written again.
+- Pending transactions are skipped; the posted one has its own id.
+- A positive amount is an EXPENSE, a negative one INCOME, read from Plaid's decimal text, never a
+  float.
+- A payment to a followed credit card from another followed account (same amount, three days
+  apart at most) is one TRANSFER on the day the money left: the second half to arrive turns the
+  first half's entry into the transfer, and is tombstoned so it is never written alone.
+- The account is the one chosen (`into`), else the one an import made (same institution and
+  number), else a new one named after the bank's (credit card → CREDIT, savings → SAVINGS, else
+  CHEQUING) with `institution` and `external_ref` set, so later imports find it.
+- The category is Plaid's `personal_finance_category` mapped to the default categories by name
+  (groceries, dining, transport, travel, housing, phone & internet, utilities, shopping,
+  entertainment, health; wages to Salary, money back to Refunds); transfers, loan payments, fees
+  and anything else stay uncategorised. A category the person renamed or archived is not used.
+- The note is `merchant_name`, else `name`.
+- An entry an import already wrote (same account, amount and direction within two days, no
+  `plaid:` uid) is matched and skipped.
+- Amounts in another currency than the ledger's are left out, except Desjardins', which sends CAD
+  labelled USD.
+- A transaction Plaid removes deletes its entry only if nobody edited it (`updated_at` still equals
+  `created_at`) and it is not a transfer.

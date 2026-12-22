@@ -1,0 +1,80 @@
+name: Relay v5 window
+
+# Relay v5's window (apps/relay-desktop: Rust on GPUI, docs/V5.md). Its Cargo workspace is apart
+# from the root one, so the root CI never builds it and the push check skips it
+# (.relay-check-skip). It builds on crates/relay-chat, relay-bus and relay-client through path
+# dependencies, so a change there runs here too.
+#
+# It lints and tests; it opens no window. What the window looks like, and the bars it must keep
+# (memory at rest, processor at rest, frames), are still checked by hand on its hidden stage
+# (apps/relay-desktop/CLAUDE.md): a runner has no compositor and no steady clock for them.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/relay-desktop/**"
+      - "!apps/relay-desktop/**.md"
+      - "crates/relay-chat/**"
+      - "crates/relay-bus/**"
+      - "crates/relay-client/**"
+      - "crates/relay-solid/**"
+      - ".github/workflows/relay-desktop.yml"
+  pull_request:
+    paths:
+      - "apps/relay-desktop/**"
+      - "crates/relay-chat/**"
+      - "crates/relay-bus/**"
+      - "crates/relay-client/**"
+      - "crates/relay-solid/**"
+      - ".github/workflows/relay-desktop.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  window:
+    name: v5 window (GPUI)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    # Arch, as the developer machine (CachyOS) is and as the native client's job uses: GPUI's
+    # Wayland, X11 and font libraries are one package each there, at the versions it is built
+    # against day to day.
+    container: archlinux:base-devel
+    defaults:
+      run:
+        working-directory: apps/relay-desktop
+    steps:
+      # FFmpeg: the Phone tab's decoder headers (ffmpeg-sys-next), and libx264 for its tests' stream.
+      - name: Wayland, X11, font, Vulkan and FFmpeg headers, and libclang
+        working-directory: /
+        run: pacman -Syu --noconfirm --needed git clang cmake wayland libxcb libxkbcommon libxkbcommon-x11 fontconfig freetype2 vulkan-headers vulkan-icd-loader ffmpeg
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master when pinned; no tag names it (v1 is 683b588c, PR #114)
+        with:
+          toolchain: "1.100"
+          components: clippy
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: apps/relay-desktop
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Test
+        if: ${{ !cancelled() }}
+        run: cargo test --locked

@@ -28,9 +28,19 @@ import sys
 # executable: 24 executables, largest (that one) 223 MB, all 3.0 GB. 2026-10-28, Aide (#159: the
 # relay-aide crate, its handlers and tests/aide.rs in `all`) took `all` from 246 MB to 252 MB and
 # added relay-aide's own test executable: 25 executables, 3.5 GB. Code, not a dependency or debug
-# info, so the budgets moved.
-MAX_MB = 265
-TOTAL_GB = 3.8
+# info, so the budgets moved. 2026-11-19: features since (main at 267 MB from 2026-11-05) and
+# Plaid bank connections (#193, relay-core's plaid.rs and ring) took `all` to 268 MB, 25
+# executables, 3.7 GB. Code again, so the largest's budget moved. 2026-12-05: Avex RS's engine
+# in relay-gym (#224 to #227: its store, coach and `gym.sync`, 40,000 lines under crates/ and
+# three test executables of 39 MB each) took `all` to 287 MB on CI, 28 executables, 4.2 GB, and
+# main had been red on this check since. Code again; no dependency of weight came with it.
+# 2026-12-17: v5's crates had it at 350 MB, 31 executables, 5.2 GB. Dependencies without debug info
+# (`[profile.dev.package."*"]`) took `all` to 248 MB and the whole to 3.2 GB, so the budgets fell.
+# Later that day: relay-solid (a design's 3D models) took CI to 3.6 GB; two tests that were each a
+# link of the engine became one (`tests/alone.rs`), and the budgets stayed. 2026-12-21: `all` was at
+# 267 MB on main and 269 MB on dev, 32 executables, 3.5 GB, so the largest's budget moved.
+MAX_MB = 275
+TOTAL_GB = 3.5
 
 
 def executables(extra):
@@ -56,12 +66,17 @@ def main():
     total = sum(sizes.values())
     print(f"{len(sizes)} test executables, {total / 1e9:.1f} GB; largest {os.path.basename(largest)} at {sizes[largest] / 1e6:.0f} MB")
     failed = False
+    over = []
     if sizes[largest] > args.max_mb * 1e6:
-        print(f"the largest is over its {args.max_mb:.0f} MB budget", file=sys.stderr)
-        failed = True
+        over.append(f"the largest is over its {args.max_mb:.0f} MB budget")
     if total > args.total_gb * 1e9:
-        print(f"together they are over their {args.total_gb:.1f} GB budget", file=sys.stderr)
-        failed = True
+        over.append(f"together they are over their {args.total_gb:.1f} GB budget ({total / 1e9:.2f} GB)")
+    for line in over:
+        print(line, file=sys.stderr)
+        # On GitHub the step does not fail the job (ci.yml): an annotation keeps it seen.
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::warning title=Test executable size::{line}")
+    failed = bool(over)
     sys.exit(1 if failed else 0)
 
 

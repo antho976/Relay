@@ -161,6 +161,27 @@ impl Ring {
         let (_, start, mark) = self.frames[at];
         (self.bytes_from(start), Some(mark))
     }
+    /// The whole ring as a replay a fresh emulator can start from (`session.screen`). A ring
+    /// that has dropped its start begins on the first clean frame boundary it still indexes,
+    /// with the modes in force there restored on a cleared screen: the bytes before it are gone,
+    /// and so is the switch to the alternate screen a TUI made once at start-up.
+    fn replay_all(&self) -> Vec<u8> {
+        if self.base == 0 {
+            return self.bytes_from(0);
+        }
+        let mut at = self.frames.partition_point(|(_, offset, _)| *offset < self.base);
+        if let Some(clean) = self.frames.range(at..).take(64).position(|(_, _, mark)| mark.clean) {
+            at += clean;
+        }
+        match self.frames.get(at) {
+            None => self.bytes_from(self.base),
+            Some(&(_, start, mark)) => {
+                let mut out = mark.modes.prelude();
+                out.extend_from_slice(&self.bytes_from(start));
+                out
+            }
+        }
+    }
     /// The bytes covering the last `lines` newline-terminated lines, so reading a short tail
     /// out of an 8 MiB ring costs the tail rather than the ring.
     fn tail_lines(&self, lines: usize) -> Vec<u8> {
@@ -444,6 +465,16 @@ pub struct Attached {
     pub rx: broadcast::Receiver<Arc<Frame>>,
 }
 
+/// What [`Pty::output_since`] read: bytes up to absolute offset `end`, which is `seq` in `epoch`.
+pub struct Output {
+    pub epoch: u64,
+    pub seq: u64,
+    pub end: u64,
+    pub bytes: Vec<u8>,
+    /// The bytes replay the whole ring, not just what followed the offset asked for.
+    pub whole: bool,
+}
+
 impl Pty {
     /// Spawn `spec` on a fresh PTY. `on_exit` runs on a detached thread once the child is
     /// reaped (with its exit code, `None` if killed by signal). A `cwd` that is not a directory
@@ -687,6 +718,21 @@ impl Pty {
         (text, self.shared.epoch, self.seq())
     }
 
+    /// The output after absolute byte offset `from`, for a reader that keeps its own emulator
+    /// in step with this terminal (`session.screen`). With no offset, or one the ring no longer
+    /// holds, it is the whole ring ([`Output::whole`]) and the reader must start over.
+    pub fn output_since(&self, from: Option<u64>) -> Output {
+        let ring = self.shared.ring.lock().unwrap();
+        // Under the ring lock, as the reader numbers frames: `seq` and `end` describe the same bytes.
+        let (seq, end) = (self.seq(), ring.end());
+        let (bytes, whole) = match from {
+            Some(from) if from >= ring.base && from <= end => (ring.bytes_from(from), false),
+            _ => (ring.replay_all(), true),
+        };
+        drop(ring);
+        Output { epoch: self.shared.epoch, seq, end, bytes, whole }
+    }
+
     /// Kill the child (SIGTERM to its process group, then SIGKILL after `grace`; a shell is hung
     /// up first, [`Pty::hang_up_first`]), then drop the master so the reader ends. Idempotent. [`kill_all`] does the same for many at once.
     pub fn kill(&self, grace: Duration) {
@@ -768,8 +814,8 @@ pub fn paste_bytes(data: &str, bracketed: bool) -> Vec<u8> {
 /// more than a desktop logout or a service stop allows (RA-311).
 pub fn kill_all(ptys: &[&Pty], grace: Duration) {
     // Each look scans all of /proc once per group still running. A shell that takes SIGTERM is
-    // gone within a few ms, so the looks back off from 1 ms to every 50 ms: a fixed 50 ms first
-    // wait made every park and close cost at least 50 ms.
+    // gone within a few ms, so the looks back off from 1 ms to every 10 ms: the longer the last
+    // of them, the longer a close waits for a program already gone.
     let wait = |ptys: &[&&Pty], deadline: Instant| {
         let mut pause = Duration::from_millis(1);
         while !ptys.iter().all(|pty| pty.settled()) {
@@ -778,7 +824,7 @@ pub fn kill_all(ptys: &[&Pty], grace: Duration) {
                 break;
             }
             std::thread::sleep(pause.min(deadline - now));
-            pause = (pause * 2).min(Duration::from_millis(50));
+            pause = (pause * 2).min(Duration::from_millis(10));
         }
     };
     let pending: Vec<&&Pty> = ptys.iter().filter(|pty| !pty.settled()).collect();
@@ -855,7 +901,8 @@ fn group_alive(pgid: u32) -> bool {
         // A zombie leader whose other threads run (it called pthread_exit) is no zombie.
         if state != 'Z' || threads > 1 { return true; }
     }
-    !found
+    // None of it found: hidden from the scan, or reaped since the first signal, so asked again.
+    !found && unsafe { libc::kill(-(pgid as i32), 0) } == 0
 }
 
 /// State, process group and thread count from `/proc/<pid>/stat`:

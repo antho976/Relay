@@ -1,6 +1,6 @@
 ---
 name: video-code
-description: Make videos with code in Relay - a video is a folder of React components that Remotion draws frame by frame (compositions, props and zod schemas, timing with useCurrentFrame, interpolate and spring, Sequence, Series and TransitionSeries, Img, OffthreadVideo and Audio with staticFile), Relay's kit (@relay/video - Title, Words, FitText, Counter, Highlight, Phone as an iPhone or an Android phone with its status bar, BeforeAfter and VersionPill, Window, Tap, Cursor, Donut and Bars, Checklist, Captions, Cue, Voice and Music with one level table and ducking, useBeatGrid, Gradient, Grid, Glow, Grain, safe areas, the theme, bundled fonts, motion helpers), the loop of editing with your file tools then video.check, video.still (a picture or contact sheet with the problems found, and the sound under it), video.scan and video.timeline (every scene and sound on the beat grid, the mix's loudness, cues off the beat, voices over each other, music that does not duck, silences), sound - video.audio.beats for a music file's grid, ElevenLabs voice lines with word timings, music and sound effects, speech-to-text to hear a name said wrong, loudness targets for YouTube, Shorts, Reels, TikTok and Discord - footage (video.capture.android, video.asset.inspect for frame rates and where the screen changes, links, installed fonts), rendering with video.render {wait, name, preset} and batches, the live preview, versions, and the craft of pacing, type, sound and layout for promos, explainers and social clips. Use whenever a task asks to make, edit, check or render a video, an animation to export as a video, a promo, a reel, a short, or a message starts with "[Relay video]".
+description: Make videos as code in Relay with Remotion (React and TypeScript) and Relay's kit (@relay/video) - compositions and props, timing and motion, the edit-then-video.check loop, video.still and video.scan to look at it, sound (beat grids, ElevenLabs voice, music and effects, ducking, loudness), footage, rendering, the live preview and versions. Use whenever a task asks to make, edit, check or render a video, promo, reel or short, or a message starts with "[Relay video]".
 ---
 
 # Videos as code in Relay
@@ -37,8 +37,8 @@ project's **Design** view.
 
 If a call answers `video.kit.missing`, call `video.kit.install` once: it answers the real state
 (`ready` when it already is). While `installing`, `video.kit.progress` reports the stage and how
-far along it is every few seconds; `bus.wait {events: ["video.kit.changed"], timeout_ms: 600000}`
-wakes once it is done (one to five minutes the first time, about 600 MB; say so).
+far along it is every few seconds; waiting for `video.kit.changed` for up to ten minutes (a chat's
+`wait`, `bus.wait` in a terminal) wakes you once it is done (one to five minutes the first time, about 600 MB; say so).
 `video.kit.no_node` means Node.js is missing: ask the person.
 
 When the video has sound, also: `video.timeline {video_id}` (every scene and sound on one time
@@ -312,8 +312,8 @@ priming); a tool that ignores edit lists reads it about 43 ms late. Do not mux i
 - `video.render` answers the render row (`state: "queued"`), or with `wait: true` the finished
   one; renders run one at a time. `video.render.changed` reports each tenth;
   `video.render.finished` the end (`done` with `path`, `bytes` and `audio`, `failed` with `error`,
-  or `cancelled`). To wait on the event yourself, pass `since: <the render's created_at>` to
-  `bus.wait` so one that already fired still wakes you; `video.render.wait` is simpler.
+  or `cancelled`). `video.render.wait` waits for it. In a terminal you can also wait on the event yourself:
+  pass `since: <the render's created_at>` to `bus.wait` so one that already fired still wakes you.
 - Read `audio` on every render: `clipping` and `hot` mean the mix peaks too high (lower the loudest
   cues, or render with `peak: -1`); `loud` / `quiet` say how far it is from the platforms' -14 LUFS.
 - A `preview` render is half size: fine to check pacing; render `standard` or `high` for the file
@@ -405,7 +405,7 @@ rises after it, and the tap lands on the button. Read the issues before moving o
 
 | Code | Means |
 | --- | --- |
-| `plugin.off` | Video is off for this project (its tools are not in your `can_call`): ask the person to turn it on, or do without it. |
+| `plugin.off` | Video is off for this project (its tools are not among yours, nor in a terminal's `can_call`): ask the person to turn it on, or do without it. |
 | `video.kit.missing` / `.installing` / `.outdated` / `.no_node` | Set up (`video.kit.install`), wait (`video.kit.changed`), or ask for Node.js. |
 | `video.build` | It did not build: the message is the first error, `details.errors` all of them. |
 | `video.runtime` | Every frame asked for threw: fix the error at its file and line. |
@@ -417,6 +417,6 @@ rises after it, and the tap lands on the button. Read the issues before moving o
 | `video.audio.no_beat` | The file has no steady beat (speech, a drone): give `bpm` if you know it. |
 | `video.elevenlabs.no_key` / `.key` / `.quota` / `.busy` | No key saved, or ElevenLabs refused it, the account is out of credits, or it is limiting requests: tell the person (never ask for the key itself). |
 | `video.elevenlabs.voice` / `.invalid` | No such voice (`video.voices`), or ElevenLabs refused the request (the message says why). |
-| `video.capture` / `device.busy` | No device, a step that is not one, or a peer holds the device: `bus.wait` on `device.lease.released`. |
+| `video.capture` / `device.busy` | No device, a step that is not one, or a peer holds the device: wait for `device.lease.released` (a chat's `wait`, `bus.wait` in a terminal). |
 | `video.loudness` / `video.name` / `video.batch` | A loudness out of range (or on a GIF), a name that keeps nothing, a batch of 0 or more than 12. |
 | `video.deleted` | It was deleted; `video.restore` brings it back (only when asked). |

@@ -1,0 +1,17 @@
+//! Finished pictures (docs/ART.md, "Renders"): a path tracer for menu art, icons, sprites and
+//! promo pictures. [`ask`] is what one is asked for with, [`scene`] what is in it, [`trace`] a path
+//! of light through that, [`shoot`] a picture from many, and [`draw`] puts it all together.
+
+pub mod ask;
+pub mod calls;
+pub mod draw;
+pub mod eye;
+pub mod light;
+pub mod material;
+pub mod pool;
+pub mod relief;
+pub mod sample;
+pub mod scene;
+pub mod shoot;
+pub mod surface;
+pub mod trace;

@@ -9,47 +9,49 @@ plugin key on the project's row in the sidebar. Relay suggests it for any projec
 
 | Piece | Where it lands | When |
 | --- | --- | --- |
-| 20 Unreal skills | `.claude/skills/unreal-*/` and `.agents/skills/unreal-*/` in the project root and in every agent worktree (git-excluded), plus the provider homes for Codex | The moment you switch the plugin on, including for agents already running |
+| 16 Unreal skills | `.claude/skills/unreal-*/` and `.agents/skills/unreal-*/` in the project root and in every agent worktree (git-excluded), plus the provider homes for Codex | The moment you switch the plugin on, including for agents already running |
 | Working rules (`instructions.md`) | The agent's session brief, injected into its system prompt | Every start, wake and resume |
-| `unreal` MCP server (25 tools) | `.relay/relay.mcp.json` for Claude Code, `--config mcp_servers.unreal.*` for Codex | Every start, wake and resume |
+| `unreal` MCP server (16 tools) | `.relay/relay.mcp.json` for Claude Code, `--config mcp_servers.unreal.*` for Codex | Every start, wake and resume |
 
-**Where agents work.** An Unreal editor has one project open, so with the plugin on, a new
-agent starts in the project's main checkout (the one your editor opens) instead of its own git
-worktree. Live editor tools also refuse to act when the editor has a different copy of the project
-open, and one agent drives the editor at a time (the others get a clear "busy" answer and do
-offline work). To give an agent its own worktree anyway, create the session with `"worktree": "new"` in
-`session.create` (bus, CLI or MCP) and keep it to C++ and config work.
+**Where agents work.** A new agent starts in the project's main checkout, because binary assets can't be merged. With
+`"worktree": "new"` in `session.create` it gets a checkout of its own, and an off-screen editor for it. One agent drives an
+editor at a time, and the tools refuse an editor that has another copy of the project open.
 
 Switching the plugin off removes its skill folders from every checkout and leaves it out of the next
 launch. Folders you wrote yourself, or skills your repository checks in, are never touched.
 
 ## Skills
 
+Every line that could be wrong carries a tag: **[tested]** measured in a real project, **[source]** read in the 5.9 source,
+**[docs]** the maker's documentation, **[practice]** studios and published studies, **[judgement]** an opinion. Versions older than 5.9 work too, but check names.
+
 | Skill | Covers |
 | --- | --- |
-| `unreal-fundamentals` | Project layout, modules and targets, UObject/reflection, GC, actors and components, assets and references, config, naming |
-| `unreal-cpp` | Specifiers, containers, strings, delegates, timers, logging, subsystems, Live Coding |
-| `unreal-blueprints` | C++/Blueprint split, Blueprint kinds, data assets and tables, scripting Blueprints from Python |
-| `unreal-gameplay-framework` | GameMode, PlayerController, Pawn/Character, Enhanced Input, cameras, spawning, SaveGame, travel |
-| `unreal-game-design` | Pillars, loops, game feel, progression and balancing, GDDs, scoping, playtesting, accessibility |
-| `unreal-level-environment` | Blockout, metrics, landscape, foliage, PCG, World Partition, lighting, Nanite, Python level scripting |
-| `unreal-narrative` | Story structure, branching dialogue, quests, barks, localization, Sequencer, story state |
-| `unreal-ui-umg` | UMG, CommonUI, MVVM, input modes, focus and gamepad navigation, HUDs, menus, UI performance |
-| `unreal-animation` | Animation Blueprints, state machines, blend spaces, montages, IK Rig/Retargeter, Control Rig, Motion Matching |
-| `unreal-animation-verification` | Checking animation physically: axes and handedness, sockets and grips for any held or worn item, IK contacts, two-character interactions, clipping, flow; the measure-look-fix loop |
-| `unreal-ai` | AIController, Behavior Trees, StateTree, EQS, perception, navigation, Smart Objects |
-| `unreal-gas` | Gameplay Ability System: ASC, attributes, effects, abilities, tags, cues |
-| `unreal-multiplayer` | Replication, RPCs, ownership, relevancy, prediction, sessions, PIE network testing |
+| `unreal-animation` | Movement that looks alive without motion capture: text-to-motion models, gestures, blending, held things, rigs, IK, retargeting, and measuring what can't be watched |
+| `unreal-cinematics` | Scenes in the running game and in Sequencer: shots, cuts, faces, eyes, hair, light on people, sound against picture |
+| `unreal-world` | Places: layout, metrics, dressing, light, weather, Landscape, PCG, World Partition, imports from Blender |
+| `unreal-gameplay` | Design and fights: game feel, weapons, enemies and their AI, fear, checkpoints, balance, playtests |
+| `unreal-ui` | Game UI: what to show, readability, UMG, CommonUI, MVVM, focus and gamepad, accessibility, cost |
+| `unreal-performance` | Frame and memory budgets with measured costs, profiling, Lumen, Nanite, shadows, hair, streaming |
+| `unreal-pipeline` | Working without a screen: off-screen editor, Python, Epic's 2,348 editor tools, building, packaging, tests, filming, git and LFS |
+| `unreal-narrative` | Story structure, plain dialogue, quests, barks, story state, localization |
+| `unreal-audio` | MetaSounds, attenuation, concurrency, mixes, music, voices |
 | `unreal-materials-vfx` | Materials, instances, textures, Niagara, material scripting |
-| `unreal-audio` | MetaSounds, attenuation, concurrency, mixes, music, dialogue |
-| `unreal-editor-automation` | The `unreal` MCP tools and the editor Python API |
-| `unreal-performance` | Frame budgets, stat commands, Unreal Insights, CPU/GPU/memory optimization |
-| `unreal-build-packaging` | UBT, targets, BuildCookRun, packaging, CI, build errors |
-| `unreal-testing-debugging` | Automation and functional tests, logging, visual logger, gameplay debugger |
-| `unreal-source-control` | Git LFS, `.gitignore`/`.gitattributes`, locking, One File Per Actor, redirectors |
+| `unreal-fundamentals` | Project layout, modules and targets, reflection, GC, actors, assets and references, config, naming |
+| `unreal-cpp` | Specifiers, containers, strings, delegates, timers, logging, subsystems |
+| `unreal-blueprints` | The split with C++, data assets and tables, Blueprints from scripts and toolsets |
+| `unreal-gameplay-framework` | GameMode, controllers, characters, Enhanced Input, cameras, spawning, saving, travel |
+| `unreal-gas` | Gameplay Ability System |
+| `unreal-multiplayer` | Replication, RPCs, ownership, prediction, sessions, testing with several players |
+
+### Coming from version 1
+
+`unreal-animation-verification` is now part of `unreal-animation`; `unreal-level-environment` is `unreal-world`; `unreal-ui-umg` is `unreal-ui`;
+`unreal-game-design` and `unreal-ai` are `unreal-gameplay`; and `unreal-editor-automation`, `unreal-build-packaging`, `unreal-testing-debugging` and
+`unreal-source-control` are `unreal-pipeline`. `unreal-cinematics` is new.
 
 ## Documentation
 
-- [Setup](docs/setup.md) — what to enable in Unreal so the live tools work.
-- [MCP tools](docs/mcp-tools.md) — every `unreal` tool, its arguments and what it returns.
-- [Agent workflow](docs/agent-workflow.md) — how an agent should approach a game task end to end.
+- [Setup](docs/setup.md): finding the engine, and working in the editor you have open.
+- [MCP tools](docs/mcp-tools.md): how the `unreal` tools behave.
+- [Agent workflow](docs/agent-workflow.md): how an agent should approach a game task end to end.

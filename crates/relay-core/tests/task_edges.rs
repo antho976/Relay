@@ -319,7 +319,6 @@ fn make_v3(dir: &Path, notes: &[u8]) {
 /// order after what is there, warns about note tags, and a failed import leaves no copies.
 #[test]
 fn v3_import_appends_and_cleans_up_after_failure() {
-    std::env::set_var("RELAY_V3_SESSIONS_JSON", "/nonexistent/relay-v3-sessions.json");
     let f = Fixture::new();
     let e = &f.engine;
     let existing = f.task("Already here", json!({}));

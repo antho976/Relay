@@ -1,11 +1,11 @@
 ---
 name: design-pictures
-description: Put real photographs on a Relay design - when a photo is right and when to draw instead, searching Openverse or Pexels with design.picture.search, looking at a candidate, storing it with design.picture.add, sizing the image node, and keeping the photographer's credit and licence. Use when a design needs a real photograph.
+description: Put real photographs on a Relay design with design.picture.search and design.picture.add - when a photo is right and when to draw instead, sizing the image node, keeping the credit and licence. Use when a design needs a real photograph.
 ---
 
 # Photos on a design
 
-Use this skill only when you can call `design.picture.search`: it is among your tools, or in `can_call` from `session.bootstrap`. If not, Pictures is off for this project: tell the person it can be switched on under Plugins, and use a labelled placeholder meanwhile.
+Use this skill only when you can call `design.picture.search`: it is among your tools (an agent in a terminal also finds it in `can_call` from `session.bootstrap`). If not, Pictures is off for this project: tell the person it can be switched on under Plugins, and use a labelled placeholder meanwhile.
 
 ## Photo, drawing or placeholder?
 

@@ -29,6 +29,8 @@ pub fn defaults() -> &'static Value {
                 "claude": { "enabled": true, "five_hour": true, "weekly": true, "fable": true },
                 "codex": { "enabled": true, "five_hour": true, "weekly": true }
             },
+            // Plugin texts read live from this folder instead of the built-in ones (plugin_folder.rs).
+            "plugins": { "dir": null },
             // `mirror` (handlers/device.rs, BUS.md §10.14 "Mirror launch"): `max_fps` null follows
             // the device's refresh rate; `video_codec_options` is extra encoder keys
             // (`key[:type]=value,…`), null for none; `pin_refresh_rate` holds an adaptive panel
@@ -46,10 +48,12 @@ pub fn defaults() -> &'static Value {
                 "shape_gates": [],
                 "denied_commands": ["rm -rf", "git reset --hard", "git clean -fd", "git push --force"],
                 "allowed_write_roots": [],
+                // When agents' work is put to the person (`Asks`): only what is risky, or most of it.
+                "asks": "risky",
                 "roles": {
-                    "builder": ["task.link_commit", "task.changelog.write", "task.comment", "task.update", "mailbox.*", "notes.append", "overlap.flag", "overlap.ack", "integration.request", "session.done", "session.report", "session.intent", "session.claim", "session.release", "session.repo.add", "device.claim", "device.release", "usage.report", "guardrail.gate"],
-                    "reviewer": ["mailbox.*", "notes.append", "overlap.flag", "task.changelog.write", "task.comment", "session.done", "session.report", "session.intent", "session.claim", "session.release", "session.repo.add", "device.claim", "device.release", "usage.report"],
-                    "docs": ["task.changelog.write", "task.comment", "task.update", "mailbox.*", "notes.append", "notes.create", "notes.update", "overlap.flag", "overlap.ack", "session.done", "session.report", "session.intent", "session.claim", "session.release", "session.repo.add", "device.claim", "device.release", "usage.report", "guardrail.gate"]
+                    "builder": ["task.link_commit", "task.changelog.write", "task.comment", "task.update", "mailbox.*", "notes.append", "overlap.flag", "overlap.ack", "integration.request", "git.landed", "session.done", "session.report", "session.intent", "session.claim", "session.release", "session.repo.add", "device.claim", "device.release", "machine.claim", "machine.release", "machine.ended", "machine.run.open", "machine.run.stop", "shared.put", "shared.remove", "usage.report", "guardrail.gate"],
+                    "reviewer": ["mailbox.*", "notes.append", "overlap.flag", "task.changelog.write", "task.comment", "session.done", "session.report", "session.intent", "session.claim", "session.release", "session.repo.add", "device.claim", "device.release", "machine.claim", "machine.release", "machine.ended", "machine.run.open", "machine.run.stop", "shared.put", "shared.remove", "usage.report"],
+                    "docs": ["task.changelog.write", "task.comment", "task.update", "mailbox.*", "notes.append", "notes.create", "notes.update", "overlap.flag", "overlap.ack", "git.landed", "session.done", "session.report", "session.intent", "session.claim", "session.release", "session.repo.add", "device.claim", "device.release", "machine.claim", "machine.release", "machine.ended", "machine.run.open", "machine.run.stop", "shared.put", "shared.remove", "usage.report", "guardrail.gate"]
                 },
                 "projects": {},
             },
@@ -62,8 +66,10 @@ pub fn defaults() -> &'static Value {
             },
             "undo": { "grace_days": 7 },
             // Gaming mode (gaming.rs): `on` caps every agent to `threads` CPU threads at the
-            // lowest CPU and disk priority; `auto` also does while a game runs.
-            "performance": { "gaming": { "on": false, "auto": false, "threads": 2 } },
+            // lowest CPU and disk priority; `auto` also does while a game runs. `until` (RFC 3339)
+            // is when `on` turns itself off. `memory_gb`: what the agents may hold meanwhile; null
+            // is a quarter of the machine's memory, 0 no limit.
+            "performance": { "gaming": { "on": false, "auto": false, "threads": 2, "until": null, "memory_gb": null } },
             // `hook_retention_days`: allowed hook calls (purge.rs), a row per agent tool call.
             "audit": { "retention_days": 180, "hook_retention_days": 30 },
             // `layout.current.<project>` is the shell's last arrangement (ui.rs).
@@ -354,7 +360,17 @@ fn set_bounded_undo(ctx: &mut Ctx, path: &str, before: Value) {
     }
 }
 
+fn touches_plugins(path: &str) -> bool {
+    path.is_empty() || path == "plugins" || path.starts_with("plugins.")
+}
+
 /// A change at or around `performance.gaming` (the subtree, a leaf in it, or an ancestor).
+/// The idle time of a model of this PC is under `threads.local`.
+fn touches_local(path: &str) -> bool {
+    const LOCAL: &str = "threads.local";
+    path.is_empty() || path.starts_with(LOCAL) || LOCAL.starts_with(path)
+}
+
 fn touches_gaming(path: &str) -> bool {
     const GAMING: &str = "performance.gaming";
     path.is_empty() || path.starts_with(GAMING) || GAMING.starts_with(path)
@@ -363,8 +379,16 @@ fn touches_gaming(path: &str) -> bool {
 pub fn register(e: &mut Engine) {
     e.register::<SettingsGet>(|ctx, p| Ok(ValueOut { value: get(ctx.tx(), p.path.as_deref())? }));
     e.register::<SettingsSet>(|ctx: &mut Ctx, p| {
+        if p.path == crate::plugin_folder::SETTING && !p.value.is_null() && !p.value.as_str().is_some_and(|dir| dir.is_empty() || std::path::Path::new(dir).is_absolute()) {
+            return Err(BusError::invalid("plugins.dir", "the plugin folder is a whole path, such as /home/me/relay/plugins"));
+        }
         let before = get(ctx.tx(), Some(&p.path))?;
         set(ctx.tx(), &p.path, &p.value, &ctx.now.clone())?;
+        // A time chosen for an earlier game would end this one at once: whoever wants a time sets
+        // it after the switch.
+        if p.path == "performance.gaming.on" {
+            set(ctx.tx(), "performance.gaming.until", &Value::Null, &ctx.now.clone())?;
+        }
         // Read the touched guardrail layers back, as guardrail.config.set does: a value of the
         // wrong type or out of range fails the typed read, and the transaction rolls back.
         for (_, scope, _) in guardrail_layers(&p.path, &p.value)? {
@@ -379,6 +403,12 @@ pub fn register(e: &mut Engine) {
         if touches_gaming(&p.path) {
             ctx.after_commit(|_| crate::gaming::nudge());
         }
+        if touches_plugins(&p.path) {
+            ctx.after_commit(|_| crate::plugin_folder::nudge());
+        }
+        if touches_local(&p.path) {
+            ctx.after_commit(|engine| crate::local_models::settings_changed(&engine));
+        }
         Ok(ValueOut { value })
     });
     e.register::<SettingsReset>(|ctx: &mut Ctx, p| {
@@ -392,6 +422,12 @@ pub fn register(e: &mut Engine) {
         let value = get(ctx.tx(), Some(&path))?;
         if touches_gaming(&path) {
             ctx.after_commit(|_| crate::gaming::nudge());
+        }
+        if touches_plugins(&path) {
+            ctx.after_commit(|_| crate::plugin_folder::nudge());
+        }
+        if touches_local(&path) {
+            ctx.after_commit(|engine| crate::local_models::settings_changed(&engine));
         }
         ctx.emit("settings.changed", json!({ "path": path, "value": value }));
         Ok(ValueOut { value })

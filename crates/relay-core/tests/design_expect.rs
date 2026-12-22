@@ -8,7 +8,7 @@ mod common;
 
 use common::{call, call_as, committed_repo, engine_with_project, ok, ok_as, refused};
 use relay_bus::design::MAX_OPS;
-use relay_bus::{Actor, ErrorKind, Event, Request};
+use relay_bus::{Actor, ErrorKind, Request};
 use relay_core::engine::{Door, Engine};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -43,7 +43,7 @@ fn node(e: &Engine, design: i64, id: &str) -> Option<Value> {
     ok(e, "design.get", json!({"design_id": design}))["nodes"].as_array().unwrap().iter().find(|n| n["id"] == id).cloned()
 }
 
-fn changed_events(rx: &mut tokio::sync::broadcast::Receiver<Event>) -> usize {
+fn changed_events(rx: &mut tokio::sync::broadcast::Receiver<std::sync::Arc<relay_core::engine::Sent>>) -> usize {
     std::iter::from_fn(|| rx.try_recv().ok()).filter(|ev| ev.ev == "design.changed").count()
 }
 

@@ -1,0 +1,696 @@
+//! One path of light, from the eye back to what lit it.
+//!
+//! At each surface a light is aimed for and a way on is chosen, each weighed by the chance the
+//! other had of finding the same light. What is seen through glass is another matter: a shadow ray
+//! goes straight on through it, stained by its colour, rather than bent. So a thing in a glass
+//! case is lit as cleanly as one outside it, and glass throws a tinted shadow and not a black one;
+//! what is lost is light gathered by a lens (`caustics` finds it, slowly).
+
+use super::light::Odds;
+use super::sample::{ball, cosine, Sampler};
+use super::scene::Scene;
+use super::surface::{fresnel, frame, Bounce, Surface};
+use relay_mesh::bvh::Met;
+use relay_mesh::math::{add, cross, dot, len, mul, sub, unit, V3};
+
+#[derive(Debug, Clone, Copy)]
+pub struct Rules {
+    /// Most surfaces a path meets.
+    pub depth: u32,
+    pub caustics: bool,
+    /// The most light a path brings by way of another surface: what is above is a speck.
+    pub clamp: f32,
+    /// The world itself is behind the subject, not nothing.
+    pub world: bool,
+    /// What is behind clear glass, for its stain to show on.
+    pub behind: V3,
+}
+
+/// What one path found.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Seen {
+    pub light: V3,
+    /// How much of what is behind shows here.
+    pub clear: f32,
+    /// How much of the subject.
+    pub subject: f32,
+    /// The light on the shadow floor as it is, and as it would be with nothing in the way.
+    pub shade: [f32; 2],
+    /// For the cleaning: the surface's colour and the way it faces.
+    pub color: V3,
+    pub normal: V3,
+    /// Light the surface itself gives, no brighter than white.
+    pub glow: V3,
+}
+
+fn lum(c: V3) -> f32 {
+    c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722
+}
+
+fn by(a: V3, b: V3) -> V3 {
+    [a[0] * b[0], a[1] * b[1], a[2] * b[2]]
+}
+
+fn most(c: V3) -> f32 {
+    c[0].max(c[1]).max(c[2])
+}
+
+/// No brighter than `top`.
+fn dimmed(l: V3, top: f32) -> V3 {
+    let m = most(l);
+    if m > top { mul(l, top / m) } else { l }
+}
+
+/// The chance squared over both chances squared.
+fn weigh(a: f32, b: f32) -> f32 {
+    let (a, b) = (a * a, b * b);
+    if a + b > 0. { a / (a + b) } else { 0. }
+}
+
+/// A point moved off its surface, by as little as numbers can tell there (Wächter and Binder 2019).
+fn off(p: V3, n: V3) -> V3 {
+    std::array::from_fn(|k| {
+        let i = (256. * n[k]) as i32;
+        let moved = f32::from_bits((p[k].to_bits() as i32).wrapping_add(if p[k] < 0. { -i } else { i }) as u32);
+        if p[k].abs() < 1. / 32. { p[k] + n[k] / 65536. } else { moved }
+    })
+}
+
+/// The glass a path is in, innermost last.
+#[derive(Clone, Copy, Default)]
+struct Inside {
+    mats: [u32; 4],
+    n: usize,
+}
+
+impl Inside {
+    fn put(&mut self, m: u32) {
+        if self.n < 4 {
+            self.mats[self.n] = m;
+            self.n += 1;
+        }
+    }
+
+    fn take(&mut self, m: u32) {
+        if let Some(i) = self.mats[..self.n].iter().rposition(|x| *x == m) {
+            self.mats.copy_within(i + 1..self.n, i);
+            self.n -= 1;
+        }
+    }
+
+    fn last(&self) -> Option<u32> {
+        self.n.checked_sub(1).map(|i| self.mats[i])
+    }
+}
+
+/// A matte place a path came by at second hand: its light is worth keeping for others ([`super::pool`]).
+pub struct Place {
+    pub at: V3,
+    pub n: V3,
+    lift: V3,
+    inside: Inside,
+}
+
+/// A path on its way: where it is, where it goes, and what is to be known of how it got there.
+#[derive(Clone)]
+struct Way {
+    o: V3,
+    d: V3,
+    keep: V3,
+    inside: Inside,
+    /// The eye's own ray, or one that has only gone through clear things since.
+    eye: bool,
+    /// It has only gone on through glass, clear or not: past it is what is behind the picture.
+    past: bool,
+    first: bool,
+    told: bool,
+    /// Where lights were last aimed for from: the place, the odds, the chance of the way taken.
+    last: Option<(V3, Odds, f32)>,
+    through: bool,
+    least: f32,
+    bounced: u32,
+    /// How much paths like this one have parted by, and how much more they do a metre on: what is
+    /// read of the light others found is no finer than that.
+    apart: f32,
+    parting: f32,
+    depth: u32,
+    /// How often it may still go two ways at clear glass.
+    splits: u32,
+}
+
+impl Way {
+    fn eye(o: V3, d: V3) -> Way {
+        Way { o, d, keep: [1.; 3], inside: Inside::default(), eye: true, past: true, first: true, told: false, last: None, through: false, least: 0., bounced: 0, apart: 0., parting: 0., depth: 0, splits: SPLITS }
+    }
+}
+
+/// Clear glass throws back a little of what comes and lets the rest through. Left to chance the little,
+/// often a lamp, is a speck; so many borders of glass are gone both ways,
+const SPLITS: u32 = 6;
+/// the mirrored one this much more often than its share, and counted for as much less.
+const OFTEN: f32 = 8.;
+
+/// Most places one path tells of.
+const PLACES: usize = 4;
+
+/// A surface met, with all that is needed there.
+struct Point {
+    at: V3,
+    /// Its flat side and its smooth one, on the side the ray came from.
+    ng: V3,
+    ns: V3,
+    across: [V3; 2],
+    s: Surface,
+    emit: V3,
+    /// Met from outside.
+    front: bool,
+    mat: u32,
+    /// Where shadows are looked for from: lifted off a coarse mesh's flats to where its smooth side would be.
+    lift: V3,
+}
+
+impl Point {
+    fn near(&self, w: V3) -> V3 {
+        [dot(w, self.across[0]), dot(w, self.across[1]), dot(w, self.ns)]
+    }
+
+    fn world(&self, w: V3) -> V3 {
+        add(add(mul(self.across[0], w[0]), mul(self.across[1], w[1])), mul(self.ns, w[2]))
+    }
+
+    fn start(&self, way: V3) -> V3 {
+        if dot(way, self.ng) >= 0. { off(self.at, self.ng) } else { off(self.at, mul(self.ng, -1.)) }
+    }
+}
+
+impl Scene {
+    fn hit(&self, o: V3, d: V3, camera: bool, r: &mut Sampler) -> Option<Met> {
+        if !self.asks {
+            return self.tree.first(o, d, f32::MAX, |_| true);
+        }
+        let pick = r.one();
+        self.tree.first(o, d, f32::MAX, |m| {
+            let f = &self.faces[m.tri as usize];
+            if camera && !f.seen {
+                return false;
+            }
+            let mat = &self.mats[f.mat as usize];
+            if mat.holes == super::material::Holes::None {
+                return true;
+            }
+            // Its own chance for each face, so two sheets of leaves do not fail together.
+            let a = mat.there(uv(f.uv, m));
+            a >= 1. || a > (pick + (m.tri.wrapping_mul(0x9e37_79b9) >> 8) as f32 / 16_777_216.).fract()
+        })
+    }
+
+    /// The first of the subject's surfaces a camera's ray meets, clear or not: the way it faces, and how far off.
+    pub fn front(&self, o: V3, d: V3, r: &mut Sampler) -> Option<(V3, f32)> {
+        let m = self.hit(o, d, true, r).filter(|m| self.faces[m.tri as usize].subject)?;
+        Some((self.point(d, &m, &Inside::default(), 0.).ns, m.t))
+    }
+
+    /// What of a light gets from `o` along `d`, and whether glass was on the way.
+    fn open(&self, o: V3, d: V3, far: f32, caustics: bool) -> (V3, bool) {
+        if let Some(c) = self.catch {
+            if d[2] < 0. && o[2] > c.z && (o[2] - c.z) / -d[2] < far {
+                return ([0.; 3], false);
+            }
+        }
+        if !self.asks {
+            return if self.tree.passes(o, d, far, |_| false) { ([1.; 3], false) } else { ([0.; 3], false) };
+        }
+        let (mut left, mut in_glass, mut glass) = ([1f32; 3], [0f32; 3], false);
+        let free = self.tree.passes(o, d, far, |m| {
+            let f = &self.faces[m.tri as usize];
+            let mat = &self.mats[f.mat as usize];
+            let mut lets = [0.; 3];
+            if mat.glass > 0. && !caustics {
+                glass = true;
+                let [a, b, c] = self.tris[m.tri as usize];
+                let c = dot(unit(cross(sub(b, a), sub(c, a))), d);
+                let once = fresnel(c, mat.ior);
+                let once = if mat.thin { 2. * once / (1. + once) } else { once };
+                let color = if mat.color_map.is_some() { mat.read(uv(f.uv, m), [1.; 3], 1.5, 0.).surface.color } else { mat.color };
+                lets = color.map(|c| (if mat.thin { c } else { c.sqrt() }) * (1. - once) * mat.glass);
+                if !mat.thin {
+                    (0..3).for_each(|k| in_glass[k] += mat.absorb[k] * if c < 0. { -m.t } else { m.t });
+                }
+            }
+            let a = mat.there(uv(f.uv, m));
+            (0..3).for_each(|k| left[k] *= 1. - a + a * lets[k]);
+            most(left) > 1e-4
+        });
+        if !free {
+            return ([0.; 3], glass);
+        }
+        (std::array::from_fn(|k| left[k] * (-in_glass[k].max(0.)).exp()), glass)
+    }
+
+    fn point(&self, d: V3, m: &Met, inside: &Inside, least: f32) -> Point {
+        let f = &self.faces[m.tri as usize];
+        let [a, b, third] = self.tris[m.tri as usize];
+        let at = add(a, add(mul(sub(b, a), m.u), mul(sub(third, a), m.v)));
+        let w = 1. - m.u - m.v;
+        let face = unit(cross(sub(b, a), sub(third, a)));
+        let front = dot(face, d) < 0.;
+        let side = if front { 1. } else { -1. };
+        let mat = &self.mats[f.mat as usize];
+        let ior = if mat.thin {
+            mat.ior
+        } else if front {
+            mat.ior / inside.last().map_or(1., |i| self.mats[i as usize].ior)
+        } else {
+            let mut rest = *inside;
+            rest.take(f.mat);
+            rest.last().map_or(1., |i| self.mats[i as usize].ior) / mat.ior
+        };
+        let uv = uv(f.uv, m);
+        let color = std::array::from_fn(|k| (f.color[0][k] as f32 * w + f.color[1][k] as f32 * m.u + f.color[2][k] as f32 * m.v) / 255.);
+        let read = mat.read(uv, color, ior, least);
+        let mut ns = if f.flat { face } else { unit(std::array::from_fn(|k| f.normal[0][k] * w + f.normal[1][k] * m.u + f.normal[2][k] * m.v)) };
+        if let Some(n) = read.bump {
+            // The way the picture's u goes along the surface, square to its normal.
+            let (e1, e2) = (sub(b, a), sub(third, a));
+            let (d1, d2) = ([f.uv[1][0] - f.uv[0][0], f.uv[1][1] - f.uv[0][1]], [f.uv[2][0] - f.uv[0][0], f.uv[2][1] - f.uv[0][1]]);
+            let det = d1[0] * d2[1] - d2[0] * d1[1];
+            if det.abs() > 1e-20 {
+                let s = det.signum();
+                let t: V3 = std::array::from_fn(|k| (e1[k] * d2[1] - e2[k] * d1[1]) * s);
+                let t = unit(sub(t, mul(ns, dot(t, ns))));
+                let bi = mul(cross(ns, t), s);
+                ns = unit(add(add(mul(t, n[0]), mul(bi, n[1])), mul(ns, n[2])));
+            }
+        }
+        let (ng, mut ns) = (mul(face, side), mul(ns, side));
+        // Near an edge the smooth side can face away from the eye, which sees it all the same.
+        let v = mul(d, -1.);
+        let c = dot(ns, v);
+        if c < 0.01 {
+            ns = unit(add(ns, mul(v, 0.01 - c)));
+        }
+        let lift = if f.flat || !front {
+            at
+        } else {
+            // Hanika 2021: up to the planes of its corners, each as near as the point is to it.
+            let up = |p: V3, n: V3| {
+                let t = dot(sub(at, p), n).min(0.);
+                sub(at, mul(n, t))
+            };
+            let q: [V3; 3] = [up(a, f.normal[0]), up(b, f.normal[1]), up(third, f.normal[2])];
+            std::array::from_fn(|k| q[0][k] * w + q[1][k] * m.u + q[2][k] * m.v)
+        };
+        Point { at, ng, ns, across: frame(ns), s: read.surface, emit: read.emit, front, mat: f.mat, lift }
+    }
+
+    /// Light aimed for from a point: what of it goes on towards the eye.
+    fn aimed(&self, p: &Point, v: V3, odds: &Odds, rules: &Rules, r: &mut Sampler) -> V3 {
+        let (pick, u) = (r.one(), r.two());
+        let Some(f) = self.lights.aim(p.at, odds, pick, u) else { return [0.; 3] };
+        let way = f.aim.way;
+        let l = p.near(way);
+        // Light must be on the same side of the flat face as of the smooth one.
+        if l[2] * dot(way, p.ng) <= 0. {
+            return [0.; 3];
+        }
+        // What comes through rough glass comes from so few ways that aiming all but never finds them:
+        // that is left to the path that goes on through it.
+        if l[2] < 0. {
+            return [0.; 3];
+        }
+        let (answer, chance) = p.s.answer(v, l, self.mats[p.mat as usize].table.as_deref());
+        if most(answer) <= 0. {
+            return [0.; 3];
+        }
+        let mut glow = f.aim.glow;
+        if let Some((_, tri, [b, c])) = f.on {
+            let f = &self.faces[tri as usize];
+            let m = &self.mats[f.mat as usize];
+            if m.emit_map.is_some() {
+                glow = m.read(uv(f.uv, &Met { t: 0., u: b, v: c, tri }), [1.; 3], 1.5, 0.).emit;
+            }
+        }
+        let start = if dot(way, p.ng) > 0. { off(p.lift, p.ng) } else { off(p.at, mul(p.ng, -1.)) };
+        let far = if f.aim.far == f32::MAX { f32::MAX } else { f.aim.far * 0.9998 };
+        let (open, glass) = self.open(start, way, far, rules.caustics);
+        // What a path finds past glass is not counted, so this has no other to share with.
+        let k = if glass { 1. } else { weigh(f.aim.pdf, chance) } / f.aim.pdf;
+        by(by(answer, glow), mul(open, k))
+    }
+
+    /// The light on the shadow floor at `p`, as it is and with nothing on it.
+    fn shaded(&self, p: V3, r: &mut Sampler) -> [f32; 2] {
+        let up = [0., 0., 1.];
+        let odds = self.lights.odds(p, Some(up));
+        let mut out = [0.; 2];
+        for _ in 0..2 {
+            let (pick, u) = (r.one(), r.two());
+            let Some(f) = self.lights.aim(p, &odds, pick, u) else { continue };
+            // What is lit by its own glow is no shadow: only lamps and the world count.
+            if f.on.is_some() || f.aim.way[2] <= 0. {
+                continue;
+            }
+            let k = lum(f.aim.glow) * f.aim.way[2] / f.aim.pdf;
+            let far = if f.aim.far == f32::MAX { f32::MAX } else { f.aim.far * 0.9998 };
+            out[1] += k;
+            out[0] += k * lum(self.open(off(p, up), f.aim.way, far, false).0);
+        }
+        if let Some(c) = self.lights.world.even.filter(|c| most(*c) > 0.) {
+            let k = 2. * lum(c) * std::f32::consts::PI;
+            out[1] += k;
+            out[0] += k * lum(self.open(off(p, up), cosine(r.two()), f32::MAX, false).0);
+        }
+        out
+    }
+
+    pub fn path(&self, o: V3, d: V3, rules: &Rules, r: &mut Sampler) -> Seen {
+        let mut out = Seen::default();
+        self.go(Way::eye(o, d), &mut out, rules, r, &mut None);
+        out
+    }
+
+    /// A path from the eye that tells of the matte places it came by.
+    pub fn scout(&self, o: V3, d: V3, rules: &Rules, r: &mut Sampler, places: &mut Vec<Place>) {
+        self.go(Way { splits: 0, ..Way::eye(o, d) }, &mut Seen::default(), rules, r, &mut Some(places));
+    }
+
+    /// The light that falls on a matte place, by one path from it: as bright as a white thing looks there.
+    pub fn falls(&self, p: &Place, rules: &Rules, r: &mut Sampler) -> V3 {
+        let pt = Point { at: p.at, ng: p.n, ns: p.n, across: frame(p.n), s: Surface::matte([1.; 3]), emit: [0.; 3], front: true, mat: 0, lift: p.lift };
+        let odds = self.lights.odds(p.at, Some(p.n));
+        let aimed = self.aimed(&pt, [0., 0., 1.], &odds, rules, r);
+        let w = cosine(r.two());
+        let mut out = Seen { light: dimmed(aimed, rules.clamp), ..Default::default() };
+        let way = Way { inside: p.inside, eye: false, past: false, first: false, told: true, last: Some((p.at, odds, w[2] * std::f32::consts::FRAC_1_PI)), least: 0.25, bounced: 1, parting: 1., splits: 0, ..Way::eye(off(p.at, p.n), pt.world(w)) };
+        self.go(way, &mut out, rules, r, &mut None);
+        out.light
+    }
+
+    fn go(&self, mut t: Way, out: &mut Seen, rules: &Rules, r: &mut Sampler, places: &mut Option<&mut Vec<Place>>) {
+        for depth in t.depth..rules.depth {
+            t.depth = depth + 1;
+            let (o, d) = (t.o, t.d);
+            let hit = self.hit(o, d, t.eye, r);
+            let far = hit.map_or(f32::MAX, |h| h.t);
+            // Glass takes its colour from how far light went in it.
+            if let Some(m) = t.inside.last().map(|m| &self.mats[m as usize]) {
+                if far < f32::MAX && m.absorb != [0.; 3] {
+                    t.keep = std::array::from_fn(|k| t.keep[k] * (-m.absorb[k] * far).exp());
+                }
+            }
+            let floor = self.catch.filter(|c| d[2] < 0. && o[2] > c.z && (c.z - o[2]) / d[2] < far);
+            let far = floor.map_or(far, |c| (c.z - o[2]) / d[2]);
+            t.apart += t.parting * far;
+            // Light met on the way: all of it where none was aimed for, its share where some was.
+            let mut found = [0f32; 3];
+            let share = |chance: f32| match &t.last {
+                None => 1.,
+                Some(_) if t.through => if rules.caustics { 1. } else { 0. },
+                Some((_, _, pdf)) => weigh(*pdf, chance),
+            };
+            if !t.eye || self.lights.list.iter().any(|l| l.seen) {
+                let odds = t.last.as_ref().filter(|_| !t.through);
+                self.lights.met(o, d, far, t.eye, odds.map(|l| &l.1), |g, c| {
+                    let w = share(c);
+                    (0..3).for_each(|k| found[k] += g[k] * w);
+                });
+            }
+            let lit = |out: &mut Seen, l: V3| {
+                let mut l = by(t.keep, l);
+                if t.bounced > 1 || (t.bounced == 1 && t.through) {
+                    l = dimmed(l, rules.clamp);
+                }
+                out.light = add(out.light, l);
+            };
+            lit(out, found);
+            if let Some(c) = floor {
+                let p = add(o, mul(d, far));
+                if t.eye || (t.past && !rules.world) {
+                    let s = self.shaded(p, r);
+                    let w = lum(t.keep);
+                    out.shade = [out.shade[0] + s[0] * w, out.shade[1] + s[1] * w];
+                    self.behind(out, t.keep, d, rules, !t.told);
+                    return;
+                }
+                // To the rest it is a grey floor.
+                let mut pt = Point { at: p, ng: [0., 0., 1.], ns: [0., 0., 1.], across: [[1., 0., 0.], [0., 1., 0.]], s: Surface::matte([c.color; 3]), emit: [0.; 3], front: true, mat: 0, lift: p };
+                pt.s.alpha = 1.;
+                if let Some(l) = self.known(&pt, &t, r, places) {
+                    out.light = add(out.light, mul(by(t.keep, l), c.color));
+                    return;
+                }
+                let odds = self.lights.odds(p, Some([0., 0., 1.]));
+                t.bounced += 1;
+                let l = by(t.keep, self.aimed(&pt, pt.near(mul(d, -1.)), &odds, rules, r));
+                out.light = add(out.light, dimmed(l, rules.clamp));
+                let w = cosine(r.two());
+                t.keep = mul(t.keep, c.color);
+                (t.o, t.d) = (off(p, [0., 0., 1.]), w);
+                t.last = Some((p, odds, w[2] * std::f32::consts::FRAC_1_PI));
+                (t.through, t.least, t.parting) = (false, 0.25, 1.);
+                continue;
+            }
+            let Some(h) = hit else {
+                if t.eye || (t.past && !rules.world) {
+                    self.behind(out, t.keep, d, rules, !t.told);
+                } else {
+                    let w = match &t.last {
+                        // An even world is aimed for by none, so all that find it bring it, past glass too.
+                        Some(_) if self.lights.world.even.is_some() => 1.,
+                        Some((_, odds, _)) if !t.through => share(self.lights.world_chance(odds, d)),
+                        _ => share(0.),
+                    };
+                    lit(out, mul(self.lights.world.see(d), w));
+                }
+                return;
+            };
+            let mut p = self.point(d, &h, &t.inside, t.least);
+            let face = &self.faces[h.tri as usize];
+            if t.first {
+                out.subject = face.subject as u32 as f32;
+                t.first = false;
+            }
+            let v = p.near(mul(d, -1.));
+            if most(p.emit) > 0. {
+                let w = match &t.last {
+                    Some((from, odds, _)) if !t.through && face.group != u32::MAX => {
+                        let to = sub(p.at, *from);
+                        share(self.lights.group_chance(odds, face.group as usize, len(to), dot(d, p.ng)))
+                    }
+                    // One no path aims for is found by all that come.
+                    _ if face.group == u32::MAX => 1.,
+                    _ => share(0.),
+                };
+                lit(out, mul(p.emit, w));
+                if t.eye {
+                    let g = by(t.keep, mul(p.emit, 1. / most(p.emit).max(1.)));
+                    out.glow = add(out.glow, g);
+                }
+            }
+            // Glass the eye looks through: nothing is aimed for, so what is behind it is as it is bent.
+            let clear = p.s.glass > 0. && (p.s.alpha < 0.1 || t.through || (t.last.is_some() && !rules.caustics));
+            if !t.told && !(clear && p.s.glass > 0.5) {
+                t.told = true;
+                let c = if most(p.emit) > 0. { p.emit.map(|e| e.min(1.)) } else { add(mul(p.s.color, 1. - p.s.coat * 0.04), [p.s.shine; 3]).map(|c| c.min(1.)) };
+                out.color = by(t.keep, c);
+                out.normal = p.ns;
+            }
+            let mat = &self.mats[p.mat as usize];
+            // What falls on its matte part is known already, from others that came here: only its shine goes on.
+            if !t.eye && p.front && mat.soft <= 0. {
+                let (matte, rest) = p.s.halves(v[2]);
+                if most(matte) > 0. {
+                    if let Some(l) = self.known(&p, &t, r, places) {
+                        out.light = add(out.light, by(t.keep, by(l, matte)));
+                        let go = rest.clamp(0.05, 1.);
+                        if rest <= 0. || r.one() >= go {
+                            return;
+                        }
+                        t.keep = mul(t.keep, 1. / go);
+                        p.s.bare = true;
+                    }
+                }
+            }
+            // Clear glass near the eye: what is behind it always, and what it mirrors far more often than it does.
+            if t.splits > 0 && t.parting <= 0. && p.s.glass >= 1. && p.s.alpha < super::surface::MIRROR && p.s.coat <= 0. {
+                let f = p.s.split(v[2]);
+                t.splits -= 1;
+                if f < 1. {
+                    let mut r = r.aside(1);
+                    let often = (most(t.keep) * f * OFTEN).min(1.);
+                    if r.one() < often {
+                        if let Some(b) = p.s.bounce(v, 0.5, [0.; 2], 0., None) {
+                            let mut back = Way { keep: mul(t.keep, f / often), told: true, ..t.clone() };
+                            if self.sent(&mut back, &p, b, None, clear, out, rules, &mut r) {
+                                self.go(back, out, rules, &mut r, places);
+                            }
+                        }
+                    }
+                    let Some(b) = p.s.bounce(v, 0.5, [0.; 2], 1., None) else { return };
+                    t.keep = mul(t.keep, 1. - f);
+                    self.sent(&mut t, &p, b, None, clear, out, rules, &mut r);
+                    continue;
+                }
+            }
+            // Nor from inside glass, where every light is through a border that bends its way.
+            let aims = !p.s.is_mirror() && !((clear || !p.front) && p.s.glass >= 1.);
+            let odds = aims.then(|| self.lights.odds(p.at, if p.s.glass > 0. { None } else { Some(p.ng) }));
+            if let Some(o) = &odds {
+                let l = by(t.keep, self.aimed(&p, v, o, rules, r));
+                out.light = add(out.light, if t.bounced > 0 { dimmed(l, rules.clamp) } else { l });
+            }
+            let (pick, u, side) = (r.one(), r.two(), r.one());
+            let Some(b) = p.s.bounce(v, pick, u, side, mat.table.as_deref()) else { return };
+            if !self.sent(&mut t, &p, b, odds, clear, out, rules, r) {
+                return;
+            }
+            if depth > 3 {
+                let go = most(t.keep).clamp(0.02, 0.95);
+                if r.one() >= go {
+                    return;
+                }
+                t.keep = mul(t.keep, 1. / go);
+            }
+        }
+    }
+
+    /// Sends a path on from a point the way it bounced; false when it ends there.
+    #[allow(clippy::too_many_arguments)]
+    fn sent(&self, t: &mut Way, p: &Point, b: Bounce, odds: Option<Odds>, clear: bool, out: &mut Seen, rules: &Rules, r: &mut Sampler) -> bool {
+        let mat = &self.mats[p.mat as usize];
+        let mut way = p.world(b.way);
+        // A smooth side can send light into a flat face it should leave by: it leaves it all the same.
+        let slant = dot(way, p.ng);
+        let on = b.way[2] > 0.;
+        let mut pdf = b.pdf;
+        if on != (slant > 0.) {
+            way = unit(sub(way, mul(p.ng, 2. * slant)));
+            pdf = 0.;
+        }
+        t.keep = by(t.keep, b.keep);
+        t.past &= b.glass && !on;
+        if !on && !p.s.thin {
+            if p.front { t.inside.put(p.mat) } else { t.inside.take(p.mat) }
+        }
+        // Under a soft surface light wanders before it comes out again.
+        if mat.soft > 0. && on && !b.glass && b.alpha >= 1. {
+            let Some((q, n, k)) = self.wander(p, p.s.color, mat.soft, r) else { return false };
+            // Its colour was in the bounce; what comes out has it from the way it went.
+            t.keep = std::array::from_fn(|i| t.keep[i] / p.s.color[i].max(1e-4) * k[i]);
+            let pt = Point { at: q, ng: n, ns: n, across: frame(n), s: Surface::matte([1.; 3]), emit: [0.; 3], front: true, mat: p.mat, lift: q };
+            let odds = self.lights.odds(q, Some(n));
+            out.light = add(out.light, by(t.keep, self.aimed(&pt, [0., 0., 1.], &odds, rules, r)));
+            let w = cosine(r.two());
+            (t.o, t.d) = (off(q, n), pt.world(w));
+            t.last = Some((q, odds, w[2] * std::f32::consts::FRAC_1_PI));
+            (t.eye, t.through, t.least, t.bounced, t.parting) = (false, false, 0.25, t.bounced + 1, 1.);
+            return true;
+        }
+        if b.glass && clear {
+            // Still the same look, or the same aim, gone on through it.
+            t.through = t.last.is_some();
+            t.eye &= !on;
+        } else {
+            (t.eye, t.through) = (false, false);
+            // A mirror's way: nothing else could have found what is there.
+            t.last = odds.filter(|_| pdf > 0. && on).map(|o| (p.at, o, pdf));
+            t.bounced += 1;
+            // A shine seen in a matte thing is blurred: sharp, it would be a speck.
+            t.least = t.least.max(if b.alpha >= 1. { 0.12 } else { b.alpha * 0.5 });
+            t.parting = t.parting.max(b.alpha);
+        }
+        (t.o, t.d) = (p.start(way), way);
+        true
+    }
+
+    /// The light others found to fall on a matte place, when the pool has it and this path is not so
+    /// near that a patch of it would show; tells of the place where places are asked for.
+    fn known(&self, p: &Point, t: &Way, r: &mut Sampler, places: &mut Option<&mut Vec<Place>>) -> Option<V3> {
+        let pool = self.pool.as_ref()?;
+        if t.apart < pool.wide(p.at) * 1.5 {
+            return None;
+        }
+        if let Some(l) = places.as_mut().filter(|l| l.len() < PLACES) {
+            l.push(Place { at: p.at, n: p.ns, lift: p.lift, inside: t.inside });
+        }
+        pool.at(p.at, p.ns, &p.across, r.two())
+    }
+
+    /// The eye's ray that met nothing: what is behind shows, stained by any glass on the way.
+    fn behind(&self, out: &mut Seen, keep: V3, d: V3, rules: &Rules, plain: bool) {
+        if rules.world {
+            out.light = add(out.light, by(keep, self.lights.world.see(d)));
+        } else {
+            // One number says how much shows, for all colours: the rest of the stain is drawn on,
+            // as it would look on what is said to be behind.
+            let least = keep[0].min(keep[1]).min(keep[2]);
+            out.clear += least;
+            out.light = add(out.light, by(sub(keep, [least; 3]), rules.behind));
+        }
+        if plain {
+            out.color = add(out.color, keep);
+        }
+    }
+
+    /// Light under a surface: it goes in, is thrown about by what is there, and comes out somewhere
+    /// near. How far it goes and how much is left are made so that an even light gives back `color`
+    /// (Kulla and Conty 2017).
+    fn wander(&self, p: &Point, color: V3, soft: f32, r: &mut Sampler) -> Option<(V3, V3, V3)> {
+        let c = color.map(|c| c.clamp(0.002, 0.995));
+        let left = c.map(|a| 1. - (-5.09406 * a + 2.61188 * a * a - 4.31805 * a * a * a).exp());
+        // Red goes further than blue in skin and wax: each colour as far as it is bright.
+        let far = c.map(|a| soft * (0.25 + 0.75 * a) / (1.9 - a + 3.5 * (a - 0.8) * (a - 0.8)));
+        let mut keep = [1f32; 3];
+        let mut d = p.world(mul(cosine(r.two()), -1.));
+        let mut o = off(p.at, mul(p.ng, -1.));
+        for step in 0..96 {
+            let u = r.two();
+            // One colour chooses how far; the others are weighed against it.
+            let sum = keep[0] + keep[1] + keep[2];
+            let mut pick = r.one() * sum;
+            let mut k = 2;
+            for (i, x) in keep.iter().enumerate() {
+                if pick < *x {
+                    k = i;
+                    break;
+                }
+                pick -= x;
+            }
+            let odds = keep.map(|x| x / sum);
+            let t = -(1. - u[0]).max(1e-7).ln() * far[k];
+            let hit = self.tree.first(o, d, t, |m| self.faces[m.tri as usize].mat == p.mat);
+            let gone = hit.map_or(t, |h| h.t);
+            let e: V3 = std::array::from_fn(|i| (-gone / far[i]).exp());
+            if let Some(h) = hit {
+                let all: f32 = (0..3).map(|i| odds[i] * e[i]).sum();
+                keep = std::array::from_fn(|i| keep[i] * e[i] / all.max(1e-9));
+                let f = &self.faces[h.tri as usize];
+                let [a, b, c] = self.tris[h.tri as usize];
+                let at = add(a, add(mul(sub(b, a), h.u), mul(sub(c, a), h.v)));
+                let w = 1. - h.u - h.v;
+                let mut n = unit(std::array::from_fn(|i| f.normal[0][i] * w + f.normal[1][i] * h.u + f.normal[2][i] * h.v));
+                if dot(n, d) < 0. {
+                    n = mul(n, -1.);
+                }
+                return Some((at, n, keep));
+            }
+            let all: f32 = (0..3).map(|i| odds[i] * e[i] / far[i]).sum();
+            keep = std::array::from_fn(|i| keep[i] * left[i] * e[i] / far[i] / all.max(1e-9));
+            if step > 8 {
+                let go = most(keep).clamp(0.05, 1.);
+                if r.one() >= go {
+                    return None;
+                }
+                keep = mul(keep, 1. / go);
+            }
+            o = add(o, mul(d, t));
+            d = ball(r.two());
+        }
+        None
+    }
+}
+
+fn uv(t: [[f32; 2]; 3], m: &Met) -> [f32; 2] {
+    let w = 1. - m.u - m.v;
+    [t[0][0] * w + t[1][0] * m.u + t[2][0] * m.v, t[0][1] * w + t[1][1] * m.u + t[2][1] * m.v]
+}

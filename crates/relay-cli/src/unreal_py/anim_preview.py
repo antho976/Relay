@@ -93,7 +93,7 @@ elif action == "setup":
           "times": sample_times(anim)})
 
 elif action in ("pose", "check"):
-    t = float(ARGS.get("time", 0.0))
+    asked = t = float(ARGS.get("time", 0.0))
     found = previews()
     main = [a for a in found if a.get_actor_label() == PREFIX + " Character"]
     if not main:
@@ -101,6 +101,8 @@ elif action in ("pose", "check"):
     main = main[0]
     mesh = load(ARGS["mesh"], "skeletal mesh")
     anim = load(ARGS["animation"], "animation") if ARGS.get("animation") else None
+    if anim is not None:
+        t = min(t, max(0.0, anim_length(anim) - 0.001))  # set to its very end, the player wraps to the start
     skel = Skeleton(mesh)
     probe = ARGS.get("probe") or next((n for n in skel.names if "hand" in n.lower()), skel.names[-1])
     comp = skeletal_component(main)
@@ -114,7 +116,9 @@ elif action in ("pose", "check"):
             skeletal_component(a).set_position(t + offset, False)
     pose = skel.component_pose(skel.local_pose(anim, t))
     expected = skel.point(pose, probe)[0]
-    base = vec(main.get_actor_location())
+    # Measured from the root bone: a clip with root motion is played with its root held in place.
+    root = skel.names[0]
+    base = sub(vec(comp.get_socket_location(root)), pose[root][0])
     expected_world = add(base, expected)
     actual = vec(comp.get_socket_location(probe))
     # Frame the posed skeleton itself (plus a margin for held items), not the actor bounds.
@@ -123,7 +127,7 @@ elif action in ("pose", "check"):
     hi = tuple(max(p[i] for p in pts) for i in range(3))
     center = mul(add(lo, hi), 0.5)
     radius = length(sub(hi, lo)) * 0.5 + float(ARGS.get("margin", 40.0))
-    emit({"time": t, "probe": probe, "expected": rnd(expected_world), "actual": rnd(actual),
+    emit({"time": asked, "probe": probe, "expected": rnd(expected_world), "actual": rnd(actual),
           "off_by_cm": round(length(sub(expected_world, actual)), 2),
           "center": rnd(center), "radius": round(radius, 1)})
 else:

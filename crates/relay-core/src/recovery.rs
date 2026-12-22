@@ -57,7 +57,9 @@ pub fn run_with(engine: &Engine, dirty_scan: DirtyScan) -> Result<RecoveryReport
     // 1. orphans: any live process carrying our instance's RELAY_SESSION was spawned by a
     //    previous engine. Nothing can reattach to it — reap it; its session becomes restorable.
     let store_path = engine.store.path().display().to_string();
-    let orphans = pty::relay_children(instance, &store_path);
+    //    A background run is meant to outlive the engine (`runs`): it, and what it started, stays.
+    let runs = crate::runs::carriers(engine);
+    let orphans: Vec<_> = pty::relay_children(instance, &store_path).into_iter().filter(|(pid, _)| !part_of(*pid, &runs)).collect();
     for (pid, name) in &orphans {
         kill_wait(*pid);
         report.reaped_pids.push(*pid as i64);
@@ -165,6 +167,7 @@ pub fn run_with(engine: &Engine, dirty_scan: DirtyScan) -> Result<RecoveryReport
         for (repo, live) in repos {
             let live: Vec<String> = live.lines().map(str::to_string).collect();
             swept += crate::hooks::sweep_hook_dirs(Path::new(&repo), &live, engine.instance);
+            crate::worktree::empty_trash(Path::new(&repo));
         }
         if swept > 0 {
             report.fsck_fixes.push(format!("removed {swept} stale hook director(ies)"));
@@ -438,6 +441,35 @@ fn is_our_session(pid: u32, instance: &str, store: &str, session: &str) -> bool 
     let Some(env) = pty::proc_env(pid) else { return false };
     let var = |key: &str| env.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
     var("RELAY_INSTANCE") == Some(instance) && var("RELAY_STORE") == Some(store) && var("RELAY_SESSION") == Some(session)
+}
+
+/// Whether `pid` is one of `runs`, in the session of one, or started by one, however far down.
+fn part_of(pid: u32, runs: &[u32]) -> bool {
+    if runs.is_empty() {
+        return false;
+    }
+    let mut at = pid;
+    // Bounded: a pid reused while this walks could make a loop of it.
+    for _ in 0..64 {
+        let Some((parent, session)) = parent_and_session(at) else { return false };
+        if runs.contains(&at) || runs.contains(&session) {
+            return true;
+        }
+        if parent <= 1 {
+            return false;
+        }
+        at = parent;
+    }
+    false
+}
+
+/// The parent and the session of `pid`, from `/proc/<pid>/stat`.
+fn parent_and_session(pid: u32) -> Option<(u32, u32)> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let mut fields = stat.rsplit_once(") ")?.1.split_whitespace().skip(1);
+    let parent = fields.next()?.parse().ok()?;
+    let session = fields.nth(1)?.parse().ok()?;
+    Some((parent, session))
 }
 
 /// Pooled checkouts with uncommitted changes. The primary checkout being dirty is normal;

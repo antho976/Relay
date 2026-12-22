@@ -90,6 +90,12 @@ pub fn still_editor_for(pid: u32, uproject: &Path) -> bool {
     editors_for(uproject).iter().any(|p| p.pid == pid)
 }
 
+/// Whether `pid` is an editor at all, asked before its recorded port is used.
+pub fn is_editor_pid(pid: u32) -> bool {
+    std::fs::read_link(format!("/proc/{pid}/exe")).is_ok_and(|exe| exe.file_name().is_some_and(|n| n.to_string_lossy().starts_with("UnrealEditor")))
+        || !cfg!(target_os = "linux")
+}
+
 pub fn crash_reporters() -> Vec<Proc> {
     processes().into_iter().filter(is_crash_reporter).collect()
 }
@@ -350,13 +356,18 @@ pub fn bind_failures(log_tail: &[String]) -> Vec<String> {
 }
 
 /// Start the editor on the project, detached, once the port is free.
-pub fn launch(engine: &Path, uproject: &Path, port: u16, extra: &[String]) -> Result<u32> {
+pub fn launch(engine: &Path, uproject: &Path, port: u16, extra: &[String], offscreen: bool) -> Result<u32> {
     let binary = editor_binary(engine);
     anyhow::ensure!(binary.is_file(), "{} does not exist (build the editor first)", binary.display());
     if !wait_port_free(port, Duration::from_secs(90)) {
         bail!("port {port} is still held (a previous editor, or another program). Wait, or free it, before launching: the new editor could not start its Remote Control server");
     }
     let mut command = launch_command(&binary, uproject, extra);
+    if let Some(root) = uproject.parent() { find_libraries(&mut command, root); }
+    if offscreen {
+        no_window(&mut command);
+        command.args(["-Unattended", "-NoSplash", "-NoSound"]);
+    }
     let mut child = command.spawn().with_context(|| format!("starting {}", binary.display()))?;
     let pid = child.id();
     // Reaped when it exits, however long that is: a dropped Child is never waited on, and each
@@ -365,6 +376,18 @@ pub fn launch(engine: &Path, uproject: &Path, port: u16, extra: &[String]) -> Re
         let _ = child.wait();
     });
     Ok(pid)
+}
+
+/// Unreal finds the engine's libraries that a worktree's own ones ask for (`unreal_seed.rs`).
+pub fn find_libraries(command: &mut std::process::Command, root: &Path) {
+    if let Some(path) = crate::unreal_seed::library_path(root, "Linux").filter(|_| cfg!(target_os = "linux")) {
+        command.env("LD_LIBRARY_PATH", path);
+    }
+}
+
+/// Draws everything and shows nothing: no window can open on the person's screen.
+pub fn no_window(command: &mut std::process::Command) {
+    command.arg("-RenderOffscreen").env("SDL_VIDEODRIVER", "dummy").env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY");
 }
 
 fn launch_command(binary: &Path, uproject: &Path, extra: &[String]) -> std::process::Command {

@@ -12,6 +12,10 @@
 //! [`answer`] takes the wait, checks what was drawn, writes the PNG and hands the result to the
 //! door, which answers the agent.
 //!
+//! When no desktop app offers, the engine draws itself: [`draw_here`] holds the oldest offer, a
+//! queue in this process that `relay_draw` answers with no window (docs/V5.md, step 7). An app
+//! that offers is newer, so it is asked first, as before.
+//!
 //! Everything here sits behind one `std::sync::Mutex`, held for microseconds and never across an
 //! await. Only the door's checks read the store, in one short hold before anything is sent; the
 //! answer is an unlocked query (D149).
@@ -77,6 +81,9 @@ pub(crate) type Reply = Result<RenderOut, BusError>;
 #[derive(Default)]
 pub(crate) struct Renders {
     inner: Mutex<Inner>,
+    /// Told when a design was drawn outside the queue (`design.thumb`): what the renderer keeps
+    /// then is let go in time, as after a render ([`draw_here`]).
+    pub(crate) drew: Arc<tokio::sync::Notify>,
 }
 
 #[derive(Default)]
@@ -152,6 +159,13 @@ impl Renders {
         let mut inner = self.inner.lock().unwrap();
         inner.renderers.retain(|renderer| renderer.lease != lease);
         inner.renderers.push(Renderer { lease, tx, fonts });
+    }
+
+    /// The engine's own offer ([`draw_here`]): the oldest, so any app that offers is asked first.
+    fn serve_own(&self, tx: mpsc::WeakSender<String>, fonts: Vec<String>) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.renderers.retain(|renderer| renderer.lease != OWN_LEASE);
+        inner.renderers.insert(0, Renderer { lease: OWN_LEASE, tx, fonts: Some(Arc::new(families(fonts))) });
     }
 
     /// The connection holding `lease` ended: forget it, and end its waits. Their senders drop, so
@@ -271,6 +285,85 @@ fn request_line(id: Uuid, target: &Target, options: &Options, now_ms: i64) -> Re
 
 fn unix_ms(at: SystemTime) -> i64 {
     at.duration_since(UNIX_EPOCH).map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
+}
+
+// ---- the engine's own renderer (docs/V5.md, step 7) ----
+
+/// The lease of the engine's own offer; a connection's starts at 1 ([`Renders::new_lease`]).
+const OWN_LEASE: u64 = 0;
+
+/// How long the engine's renderer keeps the fonts, pictures and models it read once it has
+/// nothing more to draw: an agent's next look at a design is usually seconds after its last.
+const OWN_KEEP: Duration = Duration::from_secs(30);
+
+/// From now on this engine draws a design itself when no desktop app offers to: a queue of its
+/// own takes the request line an app's connection would, and `relay_draw` answers it, one
+/// picture at a time on a blocking thread. What a render read is kept for the next until
+/// [`OWN_KEEP`] passes with none, then given back; at rest it holds nothing and waits on no
+/// timer. Called once,
+/// inside the runtime, by what starts a whole engine (`serve::start`); an engine built without
+/// it answers `design.render.no_renderer` as before.
+pub fn draw_here(engine: &Arc<Engine>) {
+    let (tx, mut rx) = mpsc::channel::<String>(MAX_WAITS);
+    engine.renders.serve_own(tx.downgrade(), relay_draw::fonts::FAMILIES.iter().map(|family| family.to_string()).collect());
+    let drew = engine.renders.drew.clone();
+    let engine = Arc::downgrade(engine);
+    tokio::spawn(async move {
+        // The offer lives as long as this sender does.
+        let _offer = tx;
+        loop {
+            let line = tokio::select! {
+                line = rx.recv() => line,
+                // A thumb was drawn: what it kept is waited for from now.
+                () = drew.notified() => continue,
+                () = tokio::time::sleep(OWN_KEEP), if relay_draw::holds() => {
+                    let _ = tokio::task::spawn_blocking(let_go).await;
+                    continue;
+                }
+            };
+            let Some(line) = line else { break };
+            let Some(engine) = engine.upgrade() else { break };
+            let _ = tokio::task::spawn_blocking(move || draw_own(&engine, &line)).await;
+        }
+    });
+}
+
+/// What the renderer kept given back, and the pages the allocator kept of it with it: a
+/// machine's fonts and a photo decoded are tens of megabytes.
+fn let_go() {
+    relay_draw::let_go();
+    #[cfg(target_env = "gnu")]
+    // SAFETY: malloc_trim only hands free pages back to the system; it touches no live allocation.
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+
+/// One request line drawn and answered, as an app would: the design read afresh, the picture
+/// and its boxes from `relay_draw`, the answer through the checks every answer passes.
+fn draw_own(engine: &Engine, line: &str) {
+    let Some(req) = serde_json::from_str::<Event>(line).ok().and_then(|event| serde_json::from_value::<RenderRequest>(event.payload).ok()) else { return };
+    // The door no longer waits: nothing to draw for.
+    if unix_ms(SystemTime::now()) >= req.deadline_unix_ms {
+        return;
+    }
+    let started = Instant::now();
+    let read = engine.dispatch(relay_bus::Request::new(Actor::User, "design.get", json!({"design_id": req.design_id, "page": req.page})), crate::engine::Door::InProcess).into_result();
+    let outcome = match read {
+        Err(e) if APP_CODES.contains(&e.code.as_str()) => Err(RenderFailure { code: e.code, message: e.message }),
+        Err(e) => Err(RenderFailure { code: "design.render.failed".into(), message: format!("the design could not be read: {}", e.message) }),
+        Ok(got) => match serde_json::from_value(got) {
+            Err(e) => Err(RenderFailure { code: "design.render.failed".into(), message: format!("the design could not be read: {e}") }),
+            // A painter that panics on some design must cost that picture, not the wait.
+            Ok(got) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| relay_draw::render(got, &req, started.elapsed().as_secs_f64() * 1000.0)))
+                .unwrap_or_else(|_| Err(RenderFailure { code: "design.render.failed".into(), message: "the engine's renderer stopped on this design".into() })),
+        },
+    };
+    let (drawn, error) = match outcome {
+        Ok(drawn) => (Some(drawn), None),
+        Err(error) => (None, Some(error)),
+    };
+    answer(engine, AnswerIn { render_id: req.render_id, drawn, error });
 }
 
 // ---- the socket door's half (render-SPEC-v2 §5.1-§5.3) ----
@@ -559,7 +652,7 @@ fn write_png(dir: &Path, id: Uuid, bytes: &[u8]) -> Result<PathBuf, BusError> {
 
 /// The render folder, made 0700 when missing, and refused unless it is a directory only this
 /// user can reach: its pictures show the person's designs.
-fn private_dir(dir: &Path) -> Result<(), BusError> {
+pub(crate) fn private_dir(dir: &Path) -> Result<(), BusError> {
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)

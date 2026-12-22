@@ -57,13 +57,18 @@ pub fn text_color(scene: &Scene, n: &Node) -> String {
         let ground = n.gradient.as_ref().and_then(|g| g.stops.first()).map(|s| s.color.clone()).or_else(|| fill_of(n)).unwrap_or_default();
         return if luminance(&ground) > 0.35 { DARK_TEXT } else { LIGHT_TEXT }.into();
     }
-    let ground = std::iter::once(n.id.as_str())
-        .chain(scene.ancestors(&n.id))
-        .filter_map(|id| scene.node(id))
-        .filter(|a| a.id != n.id)
-        .find_map(|a| ground_of(a).filter(|f| parse_color(f).is_some_and(|c| c[3] >= 128)))
-        .unwrap_or_else(|| CANVAS.into());
-    if luminance(&ground) > 0.35 { DARK_TEXT } else { LIGHT_TEXT }.into()
+    over(scene, scene.ancestors(&n.id).into_iter().filter(|id| *id != n.id)).into()
+}
+
+/// Dark or light, whichever reads on what `id` holds is drawn on: its own ground, else that of
+/// the nearest container that paints one.
+pub fn text_on(scene: &Scene, id: &str) -> &'static str {
+    over(scene, std::iter::once(id).chain(scene.ancestors(id)))
+}
+
+fn over<'a>(scene: &Scene, mut holders: impl Iterator<Item = &'a str>) -> &'static str {
+    let ground = holders.find_map(|id| scene.node(id).and_then(ground_of).filter(|f| parse_color(f).is_some_and(|c| c[3] >= 128)));
+    if luminance(ground.as_deref().unwrap_or(CANVAS)) > 0.35 { DARK_TEXT } else { LIGHT_TEXT }
 }
 
 /// The colour a node shows behind what is on it: its fill, or the middle of its gradient.

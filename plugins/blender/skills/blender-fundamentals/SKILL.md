@@ -1,6 +1,6 @@
 ---
 name: blender-fundamentals
-description: Load first for any Blender work - the bpy data model (bpy.data vs bpy.context vs bpy.ops, objects vs data blocks, users, fake users, orphans, linking vs appending, collections, view layers), background-mode rules (no UI context, data API first, temp_override for operators), transforms and applying them, units and scale, edit/object/pose modes from Python, bmesh, finding and selecting objects, modifiers, saving with save_as, reading blender_render images, and the order to use the blender MCP tools (info, python, render, checks, export). Use whenever a task touches a .blend file, bpy code, or errors like "context is incorrect", "poll() failed" or "not in View Layer".
+description: Load first for any Blender work - the bpy data model (data versus context versus ops, data blocks, users, collections), background-mode rules and temp_override, transforms, units, modes, bmesh, modifiers, saving, and the order to use the blender MCP tools. Use whenever a task touches a .blend or bpy code, or on errors like "context is incorrect", "poll() failed" or "not in View Layer".
 ---
 
 # Blender fundamentals (background mode, bpy)
@@ -19,7 +19,9 @@ Everything is Python against the data, then images you ask for.
 Sibling skills: `blender-modeling` (game-ready meshes), `blender-rigging` (armatures, weights),
 `blender-animation` (actions, NLA), `blender-materials-baking` (materials, baking), `blender-to-unreal`
 (export and import conventions). On the engine side: `unreal-fundamentals`, `unreal-animation`,
-`unreal-animation-verification`, `unreal-materials-vfx`.
+`unreal-materials-vfx`.
+
+Claude shows only the names of these tools until they are loaded. Load them in one go with ToolSearch: `select:mcp__blender__blender_info,mcp__blender__blender_python,mcp__blender__blender_render,mcp__blender__blender_rig_check,mcp__blender__blender_mesh_check,mcp__blender__blender_anim_inspect,mcp__blender__blender_export,mcp__blender__blender_to_unreal`.
 
 ## What to take on, and what to push back on
 

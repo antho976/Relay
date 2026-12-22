@@ -1072,38 +1072,29 @@ impl Editor {
         let ui = ui.clone();
         glib::spawn_future_local(async move {
             let _pending = TreeLoadGuard(e.clone(), ui.clone());
-            let result = ui
-                .call(
+            // Every open folder is listed before a widget is touched, so the tree is rebuilt
+            // in one go: rebuilding a level per round trip let the content collapse and the
+            // view snap to the top on every refresh (RA-209). All are asked at once with the
+            // root: the engine lists several side by side.
+            let folders: Vec<String> = std::iter::once(String::new()).chain(e.open_folders()).collect();
+            let listings = crate::client::join_all(folders.iter().map(|folder| {
+                ui.call(
                     "file.tree",
-                    json!({"project_id":project,"worktree":optional_scope(&worktree),"path":"","depth":1,"git_badges":false}),
+                    json!({"project_id":project,"worktree":optional_scope(&worktree),"path":folder,"depth":1,"git_badges":false}),
                 )
-                .await;
+            }).collect());
+            let mut listings = folders.iter().cloned().zip(listings.await);
             if !e.matches(&ui, project, &worktree) || e.tree_revision.get() != revision {
                 return;
             }
-            let v = match result {
-                Ok(v) => v,
-                Err(err) => return ui.show_error(&readable(&err)),
+            let v = match listings.next() {
+                Some((_, Ok(v))) => v,
+                Some((_, Err(err))) => return ui.show_error(&readable(&err)),
+                None => return,
             };
-            // Every open folder is listed before a widget is touched, so the tree is rebuilt
-            // in one go: rebuilding a level per round trip let the content collapse and the
-            // view snap to the top on every refresh (RA-209).
-            let mut prefetched = std::collections::BTreeMap::new();
-            for folder in e.open_folders() {
-                let listing = ui
-                    .call(
-                        "file.tree",
-                        json!({"project_id":project,"worktree":optional_scope(&worktree),"path":folder,"depth":1,"git_badges":false}),
-                    )
-                    .await;
-                if !e.matches(&ui, project, &worktree) || e.tree_revision.get() != revision {
-                    return;
-                }
-                // A folder that cannot be listed now is fetched when it is drawn, as before.
-                if let Ok(listing) = listing {
-                    prefetched.insert(folder, rows(&listing, "entries"));
-                }
-            }
+            // A folder that cannot be listed now is fetched when it is drawn, as before.
+            let mut prefetched: std::collections::BTreeMap<_, _> =
+                listings.filter_map(|(folder, listing)| Some((folder, rows(&listing.ok()?, "entries")))).collect();
             // The badges are the Git panel's status. A file event refreshes both; a load of
             // the tree on its own (a file action, Refresh) asks for the status here, once.
             if e.status_requests.get() == statuses {

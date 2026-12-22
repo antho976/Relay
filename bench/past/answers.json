@@ -1,0 +1,180 @@
+{
+ "answers": [
+  {
+   "asked": "Which compass style for the minimap?",
+   "said": "Chose \"A strip\" over \"Round\", \"None\". \"round hides the enemies\""
+  },
+  {
+   "asked": "Which take for the dinner scene?",
+   "said": "Chose \"calm, 5 s\" over \"lively\". \"the lively one looks drunk\""
+  },
+  {
+   "asked": "How should damage numbers look?",
+   "said": "Chose \"Small white, fade fast\" over \"Big and coloured\"."
+  },
+  {
+   "asked": "Is the pace of the opening film right?",
+   "said": "Not yet. \"too slow until the door opens\" \"his hands float\""
+  },
+  {
+   "asked": "Which voice for Elias?",
+   "said": "Chose \"voice-3.wav\" over \"voice-1.wav\", \"voice-2.wav\". \"sounds older, tired\""
+  },
+  {
+   "asked": "What colour is the main menu's highlight?",
+   "said": "Chose \"Amber\" over \"Blue\", \"White\"."
+  },
+  {
+   "asked": "Should enemies respawn when the player rests?",
+   "said": "Yes. \"like the souls games, but not bosses\""
+  },
+  {
+   "asked": "Which font for subtitles?",
+   "said": "Chose \"Inter\" over \"A serif\". \"must read on a TV\""
+  },
+  {
+   "asked": "How many weapon slots?",
+   "said": "Chose \"Two and a sidearm\" over \"One\", \"Four\"."
+  },
+  {
+   "asked": "Where do notifications show?",
+   "said": "Chose \"Bottom left\" over \"Top right\"."
+  },
+  {
+   "asked": "Which grain for the film look?",
+   "said": "None of \"fine\", \"heavy\". \"no grain at all, it hides the detail\""
+  },
+  {
+   "asked": "Do we ship the co-op prototype now?",
+   "said": "No. \"after the first boss works alone\""
+  },
+  {
+   "asked": "Which icon set for the panel?",
+   "said": "Chose \"Thin outline\" over \"Filled\"."
+  },
+  {
+   "asked": "How should the lantern light the corridor?",
+   "said": "Chose \"Warm, short range\" over \"Cold, long range\". \"I want to be afraid of the dark\""
+  },
+  {
+   "asked": "Is the skirt's movement fine?",
+   "said": "Not yet. \"it goes through her knee when she sits\""
+  },
+  {
+   "asked": "Which README layout?",
+   "said": "Chose \"Short, one picture\" over \"Long with a table of contents\"."
+  },
+  {
+   "asked": "Which footstep sounds on stone?",
+   "said": "Chose \"soft leather\" over \"hard heels\"."
+  },
+  {
+   "asked": "What does the parry window last?",
+   "said": "Chose \"150 ms\" over \"100 ms\", \"250 ms\"."
+  },
+  {
+   "asked": "Which release notes style?",
+   "said": "Chose \"Plain list\" over \"Story\". \"no emoji\""
+  },
+  {
+   "asked": "How should the boss announce its slam?",
+   "said": "Chose \"Raised arm and a sound\" over \"A red circle on the ground\"."
+  }
+ ],
+ "messages": [
+  {
+   "m": "The compass covers half of the minimap on small screens, fix that",
+   "answer": 0
+  },
+  {
+   "m": "Redo the dinner scene with the new skeleton, three takes",
+   "answer": 1
+  },
+  {
+   "m": "Add critical hits: the damage numbers should show them",
+   "answer": 2
+  },
+  {
+   "m": "Cut the opening film down to a minute",
+   "answer": 3
+  },
+  {
+   "m": "Record the missing lines for Elias with the voice tool",
+   "answer": 4
+  },
+  {
+   "m": "Build the pause menu in the main menu's style",
+   "answer": 5
+  },
+  {
+   "m": "Implement resting at a bonfire: heal the player and save",
+   "answer": 6
+  },
+  {
+   "m": "Add subtitles to the second cutscene",
+   "answer": 7
+  },
+  {
+   "m": "Make the inventory screen show the weapon slots",
+   "answer": 8
+  },
+  {
+   "m": "Give the export screen icons from our icon set",
+   "answer": 12
+  },
+  {
+   "m": "Tune the lantern: the corridor is too dark now",
+   "answer": 13
+  },
+  {
+   "m": "Cloth: she sits down in the chapel, check the skirt",
+   "answer": 14
+  },
+  {
+   "m": "Write the parry: input buffer and the window",
+   "answer": 17
+  },
+  {
+   "m": "Write release notes for 1.2",
+   "answer": 18
+  },
+  {
+   "m": "Second boss attack: a slam with both arms",
+   "answer": 19
+  },
+  {
+   "m": "Add footstep sounds for stone and wood",
+   "answer": 16
+  },
+  {
+   "m": "Fix the build on Windows, the linker cannot find zlib"
+  },
+  {
+   "m": "The CI fails on main since yesterday, find out why"
+  },
+  {
+   "m": "Bump the engine to 5.10 and rebuild the plugins"
+  },
+  {
+   "m": "Why does loading the first map take 40 seconds?"
+  },
+  {
+   "m": "Rename UGTHealth to UGTVitals everywhere"
+  },
+  {
+   "m": "Write unit tests for the save file reader"
+  },
+  {
+   "m": "Merge dev into my branch and fix the conflicts"
+  },
+  {
+   "m": "The game crashes when two enemies die in the same frame"
+  },
+  {
+   "m": "Which files are bigger than 100 MB in the repository?"
+  },
+  {
+   "m": "Move the settings from the ini file to a data asset"
+  }
+ ]
+}

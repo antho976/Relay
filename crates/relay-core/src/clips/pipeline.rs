@@ -940,7 +940,7 @@ pub fn sync_render(engine: &Engine, c: &Clip) {
 /// on a thread of its own, so a busy moment does not leave the events to overflow. When they did
 /// all the same (`Lagged`: a finish may be among those lost), every clip still drawing is
 /// looked at.
-pub fn watch(weak: Weak<Engine>, mut events: tokio::sync::broadcast::Receiver<relay_bus::envelope::Event>) {
+pub fn watch(weak: Weak<Engine>, mut events: tokio::sync::broadcast::Receiver<std::sync::Arc<crate::engine::Sent>>) {
     let (tx, rx) = std::sync::mpsc::channel::<Option<i64>>();
     let syncer = weak.clone();
     let started = std::thread::Builder::new().name("clips-sync".into()).spawn(move || {

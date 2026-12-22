@@ -11,6 +11,7 @@ package com.quietsoftware.relay.core.design
  * - [unknown]: nodes of a kind this phone does not know, what a frame with a layout it does not
  *   know holds, and nodes it could not read at all ([DesignGot.unreadable]).
  * - [deep]: nodes more than [DesignScene.MAX_DEPTH] below their page.
+ * - [models]: frames with a 3D `model`, drawn as the frame alone (the PC draws the object).
  * - [moving]: nodes with `motion`: the PC plays them, the phone shows them at rest.
  */
 data class Omissions(
@@ -20,6 +21,7 @@ data class Omissions(
     val unknown: Int = 0,
     val deep: Int = 0,
     val moving: Int = 0,
+    val models: Int = 0,
 ) {
     /** Whether the phone draws the page as the PC does, at rest. */
     val none: Boolean get() = this == Omissions()
@@ -37,6 +39,7 @@ fun omissions(scene: DesignScene, page: String, unreadable: Int = 0): Omissions 
     var unknown = unreadable
     var deep = 0
     var moving = 0
+    var models = 0
     // Each id with whether it is left out with what holds it (too deep, or under an unknown layout).
     val todo = ArrayDeque<Pair<String, Int>>()
     scene.children(page).forEach { todo.addLast(it to KEEP) }
@@ -53,6 +56,7 @@ fun omissions(scene: DesignScene, page: String, unreadable: Int = 0): Omissions 
                 if (castsOuterOnly(n.kind) && effectiveShadows(n).isNotEmpty()) glow++
                 if (n.kind == "image" && n.src.orEmpty().endsWith(".svg", ignoreCase = true)) svg++
                 if (n.motion != null) moving++
+                if (n.model != null) models++
             }
         }
         val inner = when {
@@ -64,7 +68,7 @@ fun omissions(scene: DesignScene, page: String, unreadable: Int = 0): Omissions 
         }
         scene.children(id).forEach { todo.addLast(it to inner) }
     }
-    return Omissions(blur, glow, svg, unknown, deep, moving)
+    return Omissions(blur, glow, svg, unknown, deep, moving, models)
 }
 
 private const val KEEP = 0

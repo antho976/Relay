@@ -1,6 +1,6 @@
 ---
 name: blender-modeling
-description: Game-ready modeling in Blender from Python for Unreal - blockouts, hard-surface props, modular kits on a grid, procedural modeling with modifiers and geometry nodes, kitbashing, booleans and cleanup, bevels and weighted normals, smoothing and custom normals, UV unwrapping (smart project, seams, pack islands, texel density, lightmap UVs), LODs with Decimate, UCX_ collision, polycount budgets, topology and scale checks. Use whenever you create, edit, clean, UV, LOD or measure a mesh in a .blend.
+description: Game-ready modeling in Blender from Python for Unreal - blockouts, hard-surface props, modular kits, modifiers and geometry nodes, booleans and cleanup, normals, UV unwrapping and lightmap UVs, LODs, UCX_ collision, polycount and scale checks. Use whenever you create, edit, clean, UV, LOD or measure a mesh in a .blend.
 ---
 
 # Game-ready modeling in Blender (agent edition)
@@ -14,7 +14,9 @@ modeling code; copy from it instead of inventing API calls.
 Related skills: `blender-fundamentals` (bpy, context, units, saving), `blender-materials-baking`
 (materials, bakes, texture sets), `blender-rigging` (anything that deforms),
 `blender-to-unreal` (export and import). Unreal side: `unreal-fundamentals`,
-`unreal-level-environment`, `unreal-materials-vfx`, `unreal-performance`.
+`unreal-world`, `unreal-materials-vfx`, `unreal-performance`.
+
+Claude shows only the names of these tools until they are loaded. Load them in one go with ToolSearch: `select:mcp__blender__blender_info,mcp__blender__blender_python,mcp__blender__blender_render,mcp__blender__blender_rig_check,mcp__blender__blender_mesh_check,mcp__blender__blender_export,mcp__blender__blender_to_unreal`.
 
 ## 1. Know what you are good and bad at
 
@@ -186,7 +188,7 @@ mesh.
   `_LODn` children, so parent LOD1+ to LOD0 (the recipe `make_lods` does); confirm the LOD
   count on the Unreal asset after import (`blender_to_unreal`
   reports what arrived). If they arrive as separate meshes, import each LOD file onto the
-  base mesh in Unreal (see `unreal-editor-automation`) or use UE's auto LOD reduction.
+  base mesh in Unreal (see `unreal-pipeline`) or use UE's auto LOD reduction.
 - Planar decimation (`decimate_type='DISSOLVE'`) is for hard-surface cleanup, not LODs of
   organic shapes. Skip LODs for Nanite meshes unless the project needs fallback meshes.
 

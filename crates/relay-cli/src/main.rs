@@ -3,6 +3,7 @@
 
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{Parser, Subcommand};
+use relay_bus::types::Asks;
 use relay_bus::{Actor, Registry, Request, Response};
 use relay_core::socket::Client;
 use relay_core::Instance;
@@ -10,18 +11,37 @@ use serde_json::{json, Value};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 mod design_calls;
+mod chat_tools;
+mod coding;
+mod quick;
 mod mcp;
 mod units;
+mod story;
+mod story_cut;
 mod unreal;
+mod unreal_api;
+mod unreal_build;
+mod unreal_compare;
+mod unreal_compile;
 mod unreal_process;
+mod unreal_seed;
+mod unreal_sources;
+mod unreal_film;
+mod unreal_motion;
+mod engine_turn;
 mod blender;
 mod blender_sandbox;
 mod remote;
 mod cloud;
 mod write_targets;
+mod submit;
+mod turn;
+mod undo;
+#[cfg(test)]
+mod named;
 
 #[derive(Parser)]
 #[command(name = "relay", version, about = "RELAY v4 command bus CLI", long_about = None)]
@@ -61,6 +81,17 @@ enum Command {
     },
     /// Liveness check
     Ping,
+    /// Find how something was done in this project's past chats: `relay past "rows jump when a chat ends"`, then `relay past --id 812` for one whole
+    Past {
+        /// What to find, in words: the fault, the feature, a file, an error's text
+        words: Vec<String>,
+        /// Read this one whole, as a search numbered it
+        #[arg(long, conflicts_with = "words")]
+        id: Option<i64>,
+        /// At most this many (5)
+        #[arg(long)]
+        limit: Option<u32>,
+    },
     /// Attach to a session's PTY and print its output (decoded) until killed
     Attach { session: String },
     /// Run a headless engine (owns the socket for the instance)
@@ -78,12 +109,44 @@ enum Command {
         #[arg(long, default_value = "phone")]
         remote_ops: String,
     },
+    /// Wait for room on the machine, then run a command that takes a lot of it: `relay turn --memory 11 --gpu 5 -- UnrealEditor …`
+    Turn(turn::TurnArgs),
+    /// Put this checkout's commits on a shared branch, one session at a time: `relay submit dev` waits its turn, rebases, checks, pushes and tells the others
+    Submit(submit::SubmitArgs),
+    /// Where something is in the code and what uses it, in one short answer: `relay where Engine::register`, `relay where how long an idle chat is kept`, `relay where src/chat.rs`
+    Where(coding::WhereArgs),
+    /// A long build or test log as its errors, where and why: `relay log build.log`
+    Log(coding::LogArgs),
+    /// The tests that what changed here can reach, and only those, with a failure told short. While you work: the whole check runs at the push
+    Test(quick::TestArgs),
+    /// Your turns that changed files, and putting the files back as they were before one: `relay undo`, `relay undo 3`
+    Undo(undo::UndoArgs),
     /// Serve callable bus ops as MCP tools over stdio
     Mcp,
     /// The Unreal Engine plugin's MCP server (stdio): project, build, log and live-editor tools
     UnrealMcp,
+    /// Run an Unreal project's own build script in this worktree on what is compiled already: `relay unreal-view -- bash Tools/build.sh`
+    UnrealView {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
+        command: Vec<std::ffi::OsString>,
+    },
+    /// Which assets of the Unreal project are not what their source files make now. With files or folders: exit status 1 when importing them would read half a file or put an old version back
+    UnrealSources { files: Vec<std::path::PathBuf> },
+    /// One script that everything reads: check and time a scene, make its rough film, write the game's files (`plugins/unreal-engine/skills/unreal-narrative/reference/story-script.md`)
+    Story {
+        #[command(subcommand)]
+        story: story::StoryCommand,
+    },
     /// The Blender plugin's MCP server (stdio): background Blender on the checkout's .blend files
     BlenderMcp,
+    /// The Art plugin's MCP server (stdio): relay-art's recipe build, check, query and export tools
+    ArtMcp,
+    /// relay-art's own command line: `relay art build art/home.star` (see `relay art` alone)
+    #[command(disable_help_flag = true)]
+    Art {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// The phone door: pair a phone, serve it on the LAN or through a rendezvous you host
     Remote {
         #[command(subcommand)]
@@ -116,9 +179,32 @@ enum HookCommand {
     CodexNotify { payload: String },
     /// Run the project's check before an agent's push (`guardrails.check_on_push`); refs on stdin.
     PrePush,
+    /// One test program of `relay test`, started by cargo in its place.
+    #[command(disable_help_flag = true)]
+    TestProgram {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
 }
 
 const EXIT_UNREACHABLE: u8 = 5;
+
+/// The reader of this command's output went first (`relay ops | head`): what a shell says of a
+/// program SIGPIPE ended, so `set -o pipefail` reads it as it reads `cat big | head`.
+const EXIT_PIPE_CLOSED: u8 = 141;
+
+/// `println!` panics when its reader is gone, four lines of an agent's context that say nothing is
+/// wrong with what it asked. A command that only prints ends there instead, without a word.
+fn end_quietly_when_nobody_reads() {
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        let said = panic.payload().downcast_ref::<String>().map(String::as_str).unwrap_or_default();
+        if said.starts_with("failed printing to stdout") && said.contains("(os error 32)") {
+            std::process::exit(i32::from(EXIT_PIPE_CLOSED));
+        }
+        usual(panic);
+    }));
+}
 
 /// An error with its own exit code (BUS.md §8.2). Any other error from `run` exits 5, "engine
 /// unreachable"; a malformed payload or a missing project used to say the same, which sent
@@ -145,6 +231,9 @@ async fn main() -> ExitCode {
     // A provider runs the tool when its PreToolUse hook exits with anything but 2, so a hook
     // that fails before it can ask (a bad --instance) blocks too.
     let gate = matches!(&cli.cmd, Command::Hook { hook: HookCommand::ClaudePreTool | HookCommand::CodexPreTool });
+    if matches!(&cli.cmd, Command::Schema { .. } | Command::Ops { .. } | Command::Events { .. } | Command::Ping) {
+        end_quietly_when_nobody_reads();
+    }
     match run(cli).await {
         Ok(code) => ExitCode::from(code),
         Err(e) if gate => {
@@ -236,8 +325,69 @@ fn exit_for(resp: &Response) -> u8 {
 }
 
 async fn connect(instance: Instance) -> Result<Client> {
-    let path = instance.socket_path();
-    Client::connect(&path).await.with_context(|| format!("no engine for instance {instance} at {}", path.display()))
+    reach(&instance.socket_path(), &door_of(instance, |name| std::env::var_os(name))).await
+        .map_err(|error| if error.is::<Exit>() { error } else { error.context(format!("no engine for instance {instance}")) })
+}
+
+/// The engine at `socket`, or, where this process may make no socket at all (Claude Code's
+/// sandbox refuses `socket(AF_UNIX)` with EPERM), through the door at `door` (`relay_core::door`),
+/// which it may. A door that does not answer either is said as what it is, at once: no retry mends
+/// it, and `relay turn` does not wait on it.
+async fn reach(socket: &Path, door: &Path) -> Result<Client> {
+    match Client::connect(socket).await {
+        Ok(client) => Ok(client),
+        Err(error) if socket_refused(&error) => {
+            Client::through_door(door).await.map_err(|knocked| anyhow::Error::new(Exit(EXIT_UNREACHABLE, walled_in(door, &knocked))))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// The door of the engine whose store a session's agent is given (`RELAY_STORE`, for the
+/// instance it runs under), else the instance's own.
+fn door_of(instance: Instance, env: impl Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
+    let own = env("RELAY_INSTANCE").is_some_and(|name| name == instance.as_str());
+    let store = env("RELAY_STORE").filter(|_| own).map(PathBuf::from).filter(|path| path.is_absolute())
+        .and_then(|path| path.parent().map(Path::to_path_buf));
+    relay_core::door::path(&store.unwrap_or_else(|| instance.data_dir()))
+}
+
+/// Whether this process may make no socket, as in Claude Code's sandbox: there `relay` reaches the
+/// engine through its door, but what must run outside the sandbox (a push with the person's
+/// login, a run that outlives the command) cannot.
+fn walled(instance: Instance) -> bool {
+    std::os::unix::net::UnixStream::connect(instance.socket_path()).is_err_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied)
+}
+
+/// What `relay <what>` says when it runs in the sandbox and needs to run outside it: `does`.
+fn needs_outside(what: &str, does: &str) -> anyhow::Error {
+    anyhow::Error::new(Exit(EXIT_UNREACHABLE, format!(
+        "`relay {what}` {does}, which Claude Code's sandbox does not allow, and this one runs inside it. \
+         Claude Code runs it outside the sandbox when `relay {what} …` is the whole command line, called `relay` by name: \
+         not `\"$RELAY_BIN\" …`, nor after `cd`, `;` or `&&`, in a pipe, a loop or `$(…)`."
+    )))
+}
+
+/// Whether connecting failed because this process may not make a socket: EPERM or EACCES.
+fn socket_refused(error: &anyhow::Error) -> bool {
+    error.chain().filter_map(|cause| cause.downcast_ref::<std::io::Error>()).any(|io| io.kind() == std::io::ErrorKind::PermissionDenied)
+}
+
+/// What `relay` says when it may make no socket and the door at `door` did not answer either:
+/// what went wrong, and how to reach Relay meanwhile.
+fn walled_in(door: &Path, knocked: &anyhow::Error) -> String {
+    let kind = knocked.chain().filter_map(|cause| cause.downcast_ref::<std::io::Error>()).map(std::io::Error::kind).next();
+    let why = match kind {
+        Some(std::io::ErrorKind::NotFound) => "Relay has no door for the sandbox open: it is not running, or it started before it had one (a restart of Relay opens it)".to_string(),
+        Some(std::io::ErrorKind::NotConnected) => "Relay is not running: nothing reads its door".to_string(),
+        Some(std::io::ErrorKind::TimedOut) => format!("Relay did not answer at its door ({}) within 5 seconds", door.display()),
+        _ => format!("its door ({}) did not open: {knocked:#}", door.display()),
+    };
+    format!(
+        "Relay's socket is closed to commands in Claude Code's sandbox, and {why}. \
+         Meanwhile Claude Code runs `relay q|cmd|ops|schema|ping|events|submit|turn …` outside the sandbox only when that one command is the whole line, \
+         called `relay` by name: not `\"$RELAY_BIN\" …`, nor after `cd`, `;` or `&&`, in a pipe, a loop or `$(…)`."
+    )
 }
 
 async fn run(cli: Cli) -> Result<u8> {
@@ -276,10 +426,15 @@ async fn run(cli: Cli) -> Result<u8> {
             mcp::use_instance(instance);
             unreal::serve()
         }
+        Command::UnrealView { command } => unreal_seed::run(&command),
+        Command::UnrealSources { files } => unreal_sources::run(&files),
+        Command::Story { story } => story::run(story),
         Command::BlenderMcp => {
             mcp::use_instance(instance);
             blender::serve()
         }
+        Command::ArtMcp => art(&["mcp".to_string()]),
+        Command::Art { args } => art(&args),
         Command::Remote { remote } => remote::run(instance, remote).await,
         Command::Cloud { cloud } => cloud::run(instance, cloud).await,
         Command::Schema { op } => {
@@ -337,8 +492,9 @@ async fn run(cli: Cli) -> Result<u8> {
                         Err(e) => return Err(anyhow::Error::new(Exit(e.kind.exit_code() as u8, format!("bus.ops failed: {} {}", e.code, e.message)))),
                     }
                 }
-                Err(_) => {
-                    if mine { anyhow::bail!("--mine needs a running engine"); }
+                Err(error) => {
+                    // What only the engine knows: why it could not be asked, as it is.
+                    if mine { return Err(error.context("--mine asks the running engine")); }
                     Registry::global().entries().iter().map(|e| serde_json::to_value(relay_bus::registry::OpInfo::from_entry(e, false)).unwrap()).collect()
                 }
             };
@@ -351,8 +507,18 @@ async fn run(cli: Cli) -> Result<u8> {
                     name.contains(needle) || summary.contains(needle)
                 }
             };
-            // `--mine` used to answer with layer 1 only, which overstated a builder's write
-            // surface tenfold. Every row now says whether it is really callable and why.
+            if mine {
+                // What the caller may call, a line each: the question `--mine` asks. Listing all
+                // 271 ops with the refused ones marked was 46 KB an agent read to find ~170.
+                let mut shown = 0;
+                for o in ops.iter().filter(|o| matches(o) && o["call"] != "no") {
+                    shown += 1;
+                    let own = if o["call"] == "self_only" { " (own session only)" } else { "" };
+                    println!("{:<30} {}{own}", o["name"].as_str().unwrap_or(""), o["summary"].as_str().unwrap_or(""));
+                }
+                println!("\n{shown} callable");
+                return Ok(0);
+            }
             println!("{:<32} {:<9} {:>3}  {:<5} {:<5} {:<34} summary", "op", "kind", "ph", "impl", "call", "why");
             let mut shown = 0;
             for o in ops.iter().filter(|o| matches(o)) {
@@ -374,10 +540,7 @@ async fn run(cli: Cli) -> Result<u8> {
                     o["summary"].as_str().unwrap_or(""),
                 );
             }
-            if mine {
-                let callable = ops.iter().filter(|o| matches(o) && o["call"] != "no").count();
-                println!("\n{shown} listed, {callable} callable (SELF = own session only)");
-            }
+            println!("\n{shown} listed");
             Ok(0)
         }
         Command::Events { filter } => {
@@ -440,8 +603,23 @@ async fn run(cli: Cli) -> Result<u8> {
             }
             Ok(0)
         }
+        Command::Where(args) => coding::find(&args),
+        Command::Log(args) => coding::log(&args),
+        Command::Test(args) => quick::test(&args),
+        Command::Turn(args) => turn::run(instance, cli.actor.as_deref(), args).await,
+        Command::Undo(args) => undo::run(instance, cli.actor.as_deref(), args).await,
+        Command::Submit(args) => submit::run(instance, cli.actor.as_deref(), args).await,
+        Command::Hook { hook: HookCommand::TestProgram { args } } => quick::program(&args),
         Command::Hook { hook: HookCommand::PrePush } => pre_push(instance, cli.actor.as_deref()).await,
         Command::Cmd { op, payload } => do_cmd(instance, cli.actor.as_deref(), op, payload, false).await,
+        Command::Past { words, id, limit } => {
+            let (op, payload) = match id {
+                Some(id) => ("past.get", json!({"id": id})),
+                None if words.is_empty() => return Err(invalid("say what to find: relay past \"rows jump when a chat ends\"")),
+                None => ("past.search", json!({"query": words.join(" "), "limit": limit})),
+            };
+            in_words(instance, cli.actor.as_deref(), op, payload).await
+        }
         Command::Q { op, payload } => do_cmd(instance, cli.actor.as_deref(), op, payload, true).await,
     }
 }
@@ -454,10 +632,111 @@ async fn claude_pre_tool(instance: Instance, actor_override: Option<&str>) -> Re
         Ok(input) => input,
         Err(error) => return Ok(cannot_check(&anyhow!(error).context("Claude hook input is not JSON"))),
     };
+    // The launch says the session is sandboxed (`hooks::with_sandbox`), in an environment the agent
+    // does not set: Claude Code runs this hook with its own.
+    let sandboxed = std::env::var_os("RELAY_SANDBOXED").is_some_and(|value| value == "1");
+    let call = if outside_sandbox(&input) {
+        Passed::Outside
+    } else if plain_work(&input, std::env::var_os("RELAY_WORKTREE").map(PathBuf::from), sandboxed) {
+        Passed::Plain
+    } else {
+        Passed::Other
+    };
+    let judged = judge(&input, sandboxed, |name| std::env::var_os(name));
     match claude_payloads(&input, &session) {
-        Ok(payloads) => gate(instance, actor_override, input["tool_name"].as_str().unwrap_or("?"), payloads).await,
+        Ok(payloads) => gate(instance, actor_override, input["tool_name"].as_str().unwrap_or("?"), payloads, call, judged, coding::shortened(&input)).await,
         Err(error) => Ok(cannot_check(&error)),
     }
+}
+
+/// Whether a call in the agent's own checkout could harm the PC or files the agent did not make
+/// (`relay_core::risky`): `Some(None)` when it could not, `Some(Some(why))` when it could, and
+/// `None` for a call Relay does not judge (no checkout of the agent's own, an edit outside it).
+/// What the project asks before (`guardrails.asks`) decides, later, whether this is used.
+fn judge(input: &Value, sandboxed: bool, env: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<Option<String>> {
+    let checkout = env("RELAY_WORKTREE").map(PathBuf::from).filter(|dir| dir.is_absolute())?;
+    if !relay_core::risky::own_checkout(&checkout) {
+        return None;
+    }
+    let home = env("HOME").map(PathBuf::from).filter(|dir| dir.is_absolute());
+    let mut writable: Vec<PathBuf> = env("RELAY_WRITABLE").map(|paths| std::env::split_paths(&paths).collect()).unwrap_or_default();
+    writable.extend(env("TMPDIR").map(PathBuf::from));
+    writable.retain(|dir| dir.is_absolute() && Some(dir) != home.as_ref() && dir.parent().is_some());
+    let file = |key: &str| input["tool_input"][key].as_str().map(PathBuf::from);
+    match input["tool_name"].as_str()? {
+        "Bash" => {
+            let line = input["tool_input"]["command"].as_str()?;
+            let cwd = command_dir(input)?;
+            let branch = relay_core::risky::own_branch(&checkout);
+            let vars: Vec<(&str, String)> = ["HOME", "TMPDIR", "PWD", "RELAY_BIN", "RELAY_WORKTREE"].into_iter()
+                .filter_map(|name| Some((name, env(name)?.into_string().ok()?))).collect();
+            let reach = relay_core::risky::Reach {
+                checkout: &checkout, writable: &writable, home: home.as_deref(), branch: branch.as_deref(),
+                // Out of the sandbox, asked for or as a command Claude Code lets out, it is judged
+                // as what it is: free to write anywhere.
+                sandboxed: sandboxed && !outside_sandbox(input) && !relay_core::risky::runs_outside(line), vars: &vars,
+            };
+            return Some(relay_core::risky::risk(line, &cwd, &reach));
+        }
+        "Write" | "Edit" | "MultiEdit" => file("file_path"),
+        "NotebookEdit" => file("notebook_path"),
+        _ => None,
+    }.filter(|file| relay_core::risky::edit_is_own(file, &checkout, &writable)).map(|_| None)
+}
+
+/// What Claude Code is told of a call Relay's guardrail has passed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Passed {
+    /// Nothing: its own rules and prompt decide.
+    Other,
+    /// Plain work in the session's checkout ([`plain_work`]): run without asking again.
+    Plain,
+    /// A command that asks to run outside the sandbox ([`outside_sandbox`]): the person's to allow.
+    Outside,
+}
+
+/// Whether a Bash call asks to run outside Claude Code's sandbox (`dangerouslyDisableSandbox`), in
+/// any spelling but `false`.
+fn outside_sandbox(input: &Value) -> bool {
+    input["tool_name"] == "Bash" && !matches!(input["tool_input"]["dangerouslyDisableSandbox"], Value::Null | Value::Bool(false))
+}
+
+/// Whether a Bash call is plain work in the session's own checkout (`relay_core::plain_work`):
+/// building, testing, git on its branch, the project's committed scripts. Once Relay's guardrail
+/// has passed it, Claude Code is told to run it without asking the person again. Never one that
+/// asks to run outside the sandbox (`dangerouslyDisableSandbox`): the person says whether it may.
+/// In a `sandboxed` session, never a `relay turn`, which runs its command outside the sandbox.
+fn plain_work(input: &Value, worktree: Option<PathBuf>, sandboxed: bool) -> bool {
+    let (Some("Bash"), Some(command), Some(worktree), Some(cwd)) = (
+        input["tool_name"].as_str(), input["tool_input"]["command"].as_str(), worktree.filter(|dir| dir.is_absolute()), command_dir(input),
+    ) else { return false };
+    if outside_sandbox(input) {
+        return false;
+    }
+    // Three git processes a script: once per script, however many folders or looks ask.
+    let known = std::cell::RefCell::new(std::collections::HashMap::new());
+    let own = |file: &Path| *known.borrow_mut().entry(file.to_path_buf()).or_insert_with(|| committed(&worktree, file));
+    relay_core::plain_work::plain_in(command, &worktree, &cwd, &own, sandboxed)
+}
+
+/// Whether git tracks `file` in `worktree`, it is as committed, and no commit only this clone
+/// holds touched it: a script the agent wrote or changed is not the project's own yet, not
+/// once it has run `git add` and `git commit` (plain work) either. What a remote branch holds
+/// was pushed, which plain work does not do. A repository with no remote has no such
+/// branches, so its scripts ask.
+fn committed(worktree: &Path, file: &Path) -> bool {
+    let worktree = std::fs::canonicalize(worktree).unwrap_or_else(|_| worktree.to_path_buf());
+    let Ok(relative) = file.strip_prefix(&worktree) else { return false };
+    let git = |args: &[&str]| {
+        let mut command = std::process::Command::new("git");
+        command.arg("-C").arg(&worktree).args(args).arg("--").arg(relative);
+        match relay_core::proc::output_with_timeout(&mut command, Duration::from_secs(3)) {
+            Ok(Some(output)) if output.status.success() => Some(output.stdout),
+            _ => None,
+        }
+    };
+    git(&["ls-files", "--error-unmatch"]).is_some() && git(&["diff", "--quiet", "HEAD"]).is_some()
+        && git(&["log", "-1", "--format=%H", "--full-history", "HEAD", "--not", "--remotes"]).is_some_and(|commits| commits.is_empty())
 }
 
 /// The tool call itself could not be turned into gates — malformed input, or an edit whose
@@ -481,11 +760,7 @@ fn claude_payloads(input: &Value, session: &str) -> Result<Vec<Value>> {
     Ok(match tool {
         "Bash" => {
             let command = required_string(tool_input, "command")?;
-            let mut payloads = vec![json!({
-                "session": session,
-                "kind": "exec",
-                "command": command,
-            })];
+            let mut payloads = vec![exec_gate(input, session, command)];
             payloads.extend(shell_write_gates(input, session, command));
             payloads
         }
@@ -548,11 +823,18 @@ const GATE_DEADLINE: Duration = Duration::from_secs(20);
 
 /// Run every gate a tool call needs, in order, blocking (exit 2) at the first that refuses or
 /// holds, or when the guardrail does not answer in time.
-async fn gate(instance: Instance, actor_override: Option<&str>, tool: &str, payloads: Vec<Value>) -> Result<u8> {
+async fn gate(instance: Instance, actor_override: Option<&str>, tool: &str, payloads: Vec<Value>, call: Passed, judged: Option<Option<String>>, instead: Option<Value>) -> Result<u8> {
     let (actor, token) = actor_from_env(actor_override)?;
-    run_gates(connect(instance), actor, token, tool, payloads, GATE_DEADLINE).await
+    run_gates(connect(instance), actor, token, tool, payloads, GATE_DEADLINE, hold_wait(), call, judged, instead).await
 }
 
+/// How long this hook keeps a held call waiting for the person's answer: a chat's launch says
+/// (`RELAY_HOLD_WAIT`, seconds, with a hook timeout to match); nothing anywhere else.
+fn hold_wait() -> Option<Duration> {
+    std::env::var("RELAY_HOLD_WAIT").ok()?.parse().ok().filter(|secs| *secs > 0).map(Duration::from_secs)
+}
+
+#[allow(clippy::too_many_arguments)] // the hook's one call and its tests; each is a separate knob
 async fn run_gates(
     client: impl std::future::Future<Output = Result<Client>>,
     actor: Actor,
@@ -560,9 +842,27 @@ async fn run_gates(
     tool: &str,
     payloads: Vec<Value>,
     deadline: Duration,
+    hold_wait: Option<Duration>,
+    call: Passed,
+    judged: Option<Option<String>>,
+    instead: Option<Value>,
 ) -> Result<u8> {
-    match first_refusal(client, actor, token, payloads, deadline).await? {
-        None => Ok(0),
+    let mut told = Told::default();
+    // What could harm the PC or the person's files the engine refuses, or lets through where the
+    // person granted that line; what is the person's to decide is asked, below.
+    let mut payloads = payloads;
+    if let Some(Some(why)) = judged.as_ref().filter(|judged| judged.as_ref().is_some_and(|why| !relay_core::risky::persons(why))) {
+        payloads.iter_mut().filter(|gate| gate["kind"] == "exec").for_each(|gate| gate["risky"] = json!(why));
+    }
+    match first_refusal(client, actor, token, payloads, deadline, hold_wait, &mut told).await? {
+        None => {
+            // Judged only where the project asks before risky changes alone.
+            let judged = judged.filter(|_| told.asks == Some(Asks::Risky));
+            if let Some(answer) = passed(call, told.said_yes, told.granted, judged).map(|answer| in_place(answer, instead)) {
+                println!("{answer}");
+            }
+            Ok(0)
+        }
         Some(error) => {
             eprintln!("RELAY blocked {tool}: {}", refusal_text(error.as_ref()));
             Ok(2)
@@ -570,33 +870,143 @@ async fn run_gates(
     }
 }
 
+/// What the guardrail told the hook beyond its verdicts.
+#[derive(Default)]
+struct Told {
+    /// The person said yes to this very call while it waited.
+    said_yes: bool,
+    /// What the project asks before (`guardrails.asks`), as the first gate said.
+    asks: Option<Asks>,
+    /// The person granted this very line, which would have been refused as risky.
+    granted: bool,
+}
+
+/// A call let through, with what runs in its place: only beside an "allow", since anything else
+/// would have Claude Code ask about, or judge, a line the agent did not write.
+fn in_place(mut answer: Value, instead: Option<Value>) -> Value {
+    if let Some(instead) = instead.filter(|_| answer["hookSpecificOutput"]["permissionDecision"] == "allow") {
+        answer["hookSpecificOutput"]["updatedInput"] = instead;
+    }
+    answer
+}
+
+/// What the hook answers Claude Code for a call the guardrail passed; `None` says nothing.
+/// `judged` is [`judge`]'s word, given only where the project asks before risky changes alone.
+fn passed(call: Passed, said_yes: bool, granted: bool, judged: Option<Option<String>>) -> Option<Value> {
+    let answer = |decision: &str, why: &str| Some(json!({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision, "permissionDecisionReason": why}}));
+    match judged {
+        // Nothing in it reaches past the agent's own work: Claude Code's own prompt, or its
+        // sandbox's, would only ask the person about the agent's own files.
+        Some(None) => return answer("allow", "Nothing in it can harm the PC or files the agent did not make."),
+        // The person granted this line as it is written, in the sandbox or out of it.
+        Some(Some(_)) if granted => return answer("allow", "The person allowed this command in Relay."),
+        // The person said yes to it in Relay; out of the sandbox is still theirs to allow.
+        Some(Some(_)) if said_yes && call != Passed::Outside => return answer("allow", "The person allowed this call in Relay."),
+        Some(Some(why)) => return answer("ask", &why),
+        None => {}
+    }
+    let (decision, why) = match call {
+        // Out of the sandbox is the person's to allow, whatever passed it: said, so no allow rule
+        // of the settings answers for them.
+        Passed::Outside => ("ask", "It asks to run outside the sandbox: the person says whether it may."),
+        // The person said yes to this very call while it waited: Claude Code is told so, or it
+        // would ask them again for the same call with its own prompt.
+        _ if said_yes => ("allow", "The person allowed this call in Relay."),
+        // Plain work in its own checkout, which the guardrail has just passed: Claude Code's own
+        // prompt would only ask the person again (`relay_core::plain_work`).
+        Passed::Plain => ("allow", "Plain work in this session's own checkout, checked by Relay's guardrail."),
+        Passed::Other => return None,
+    };
+    answer(decision, why)
+}
+
 /// Send each gate in order and stop at the first that does not allow: `Some(error)` names it
 /// (`Some(None)` when the guardrail failed without saying why). An unreachable or silent engine
 /// is an `Err`, which every caller treats as a block.
+///
+/// With `hold_wait`, a gate that is held for the person's yes is not a refusal yet: the call
+/// waits that long for their answer (`guardrail.resolved`), and on a yes the same gate is sent
+/// again and passes; `said_yes` is set when that happened. The engine is given `deadline` for
+/// each answer of its own; only the person is waited on for longer.
 async fn first_refusal(
     client: impl std::future::Future<Output = Result<Client>>,
     actor: Actor,
     token: Option<String>,
     payloads: Vec<Value>,
     deadline: Duration,
+    hold_wait: Option<Duration>,
+    told: &mut Told,
 ) -> Result<Option<Option<relay_bus::BusError>>> {
-    let checks = async {
-        let mut client = client.await?;
-        for payload in payloads {
-            let mut request = Request::new(actor.clone(), "guardrail.gate", payload);
-            if let Some(token) = &token {
-                request = request.with_token(token.clone());
-            }
-            let response = client.call(&request, |_| {}).await?;
-            if !response.ok {
-                return Ok(Some(response.error));
-            }
+    let silent = || anyhow!("the guardrail did not answer within {} s", deadline.as_secs_f32());
+    let request = |op: &str, payload: Value| {
+        let request = Request::new(actor.clone(), op, payload);
+        match &token {
+            Some(token) => request.with_token(token.clone()),
+            None => request,
         }
-        Ok(None)
     };
-    tokio::time::timeout(deadline, checks)
-        .await
-        .map_err(|_| anyhow!("the guardrail did not answer within {} s", deadline.as_secs_f32()))?
+    let mut client = tokio::time::timeout(deadline, client).await.map_err(|_| silent())??;
+    for mut payload in payloads {
+        if let Some(wait) = hold_wait {
+            payload["waits_s"] = json!(wait.as_secs());
+        }
+        let asked_at = relay_core::time::now();
+        let gate = request("guardrail.gate", payload.clone());
+        let response = tokio::time::timeout(deadline, client.call(&gate, |_| {})).await.map_err(|_| silent())??;
+        if response.ok {
+            if told.asks.is_none() {
+                told.asks = response.result.as_ref().and_then(|out| serde_json::from_value(out["asks"].clone()).ok());
+            }
+            told.granted |= response.result.as_ref().is_some_and(|out| out["granted"] == true);
+            continue;
+        }
+        let held = response.error.as_ref().and_then(|error| error.confirm.as_ref())
+            .filter(|confirm| confirm.op == "guardrail.confirm").and_then(|confirm| confirm.payload["hold_id"].as_i64());
+        let (Some(wait), Some(hold)) = (hold_wait, held) else { return Ok(Some(response.error)) };
+        // bus.wait gives up after an hour at most; asked again until the wait is over.
+        let until = tokio::time::Instant::now() + wait;
+        let answer = loop {
+            let left = until.saturating_duration_since(tokio::time::Instant::now());
+            if left.is_zero() {
+                break None;
+            }
+            let slice = left.min(Duration::from_secs(3600));
+            let waiting = request("bus.wait", json!({
+                "events": ["guardrail.resolved"], "matching": {"hold_id": hold}, "since": asked_at, "timeout_ms": slice.as_millis() as u64,
+            }));
+            let told = tokio::time::timeout(slice + deadline, client.call(&waiting, |_| {})).await.map_err(|_| silent())??;
+            match told.result.as_ref().map(|result| &result["event"]["payload"]) {
+                Some(payload) if payload["hold_id"] == hold => break Some((payload["state"] == "confirmed", payload["reason"].as_str().map(str::to_string))),
+                // Refused the wait itself: nothing to wait on, so the hold is the answer.
+                _ if !told.ok => break None,
+                _ => {}
+            }
+        };
+        match answer {
+            Some((true, _)) => {
+                // The person's yes left a pass for exactly this gate: sent again, it goes through,
+                // or meets whatever else guards the call.
+                let again = request("guardrail.gate", payload);
+                let response = tokio::time::timeout(deadline, client.call(&again, |_| {})).await.map_err(|_| silent())??;
+                if !response.ok {
+                    return Ok(Some(response.error));
+                }
+                if told.asks.is_none() {
+                    told.asks = response.result.as_ref().and_then(|out| serde_json::from_value(out["asks"].clone()).ok());
+                }
+                told.said_yes = true;
+            }
+            Some((false, why)) => {
+                let why = why.filter(|why| !why.trim().is_empty()).map_or(String::new(), |why| format!(": {why}"));
+                return Ok(Some(Some(relay_bus::BusError::refused("guardrail.rejected", format!("the person said no to this call{why}"))
+                    .with_hint("do not try it another way; go on without it, or say what you could not do"))));
+            }
+            None => return Ok(Some(response.error.map(|error| error.with_hint(
+                "Nobody answered yet, so this has not run. The question stays open and the answer comes to you as a message. \
+                 Go on with everything that does not need it, and do not try it another way.")))),
+        }
+    }
+    Ok(None)
 }
 
 fn refusal_text(error: Option<&relay_bus::BusError>) -> String {
@@ -609,12 +1019,31 @@ fn refusal_text(error: Option<&relay_bus::BusError>) -> String {
     }
 }
 
+/// The gate for a shell command, with the directory it runs in when the hook says: the tool's
+/// own `workdir` (Codex runs a command there), else the hook's `cwd`.
+fn exec_gate(input: &Value, session: &str, command: &str) -> Value {
+    let mut gate = json!({"session": session, "kind": "exec", "command": command});
+    if let Some(cwd) = command_dir(input) {
+        gate["cwd"] = json!(cwd);
+    }
+    gate
+}
+
+fn command_dir(input: &Value) -> Option<PathBuf> {
+    let cwd = input["cwd"].as_str().map(PathBuf::from).filter(|cwd| cwd.is_absolute());
+    match input["tool_input"]["workdir"].as_str() {
+        Some(workdir) if Path::new(workdir).is_absolute() => Some(PathBuf::from(workdir)),
+        Some(workdir) => cwd.map(|cwd| cwd.join(workdir)),
+        None => cwd,
+    }
+}
+
 /// Write gates for the files a shell command visibly writes (write_targets). Overwrites and
 /// deletions say how many lines go, so the destructive-write rule can weigh them; edits in
 /// place and appends carry an empty diff, which still meets protected paths, write roots and
 /// shape gates.
 fn shell_write_gates(input: &Value, session: &str, command: &str) -> Vec<Value> {
-    let Some(cwd) = input["cwd"].as_str().map(PathBuf::from).or_else(|| std::env::current_dir().ok()) else {
+    let Some(cwd) = command_dir(input).or_else(|| std::env::current_dir().ok()) else {
         return Vec::new();
     };
     write_targets::shell_writes(command, &cwd)
@@ -665,7 +1094,7 @@ async fn codex_pre_tool(instance: Instance, actor_override: Option<&str>) -> Res
         Err(error) => return Ok(cannot_check(&anyhow!(error).context("Codex hook input is not JSON"))),
     };
     match codex_payloads(&input, &session) {
-        Ok(payloads) => gate(instance, actor_override, input["tool_name"].as_str().unwrap_or("?"), payloads).await,
+        Ok(payloads) => gate(instance, actor_override, input["tool_name"].as_str().unwrap_or("?"), payloads, Passed::Other, None, None).await,
         Err(error) => Ok(cannot_check(&error)),
     }
 }
@@ -677,11 +1106,7 @@ fn codex_payloads(input: &Value, session: &str) -> Result<Vec<Value>> {
     let command = required_string(tool_input, "command")?;
     Ok(match tool {
         "Bash" => {
-            let mut payloads = vec![json!({
-                "session": session,
-                "kind": "exec",
-                "command": command,
-            })];
+            let mut payloads = vec![exec_gate(input, session, command)];
             payloads.extend(shell_write_gates(input, session, command));
             payloads
         }
@@ -750,6 +1175,7 @@ async fn codex_notify(instance: Instance, actor_override: Option<&str>, raw: &st
 async fn lifecycle_report(instance: Instance, actor_override: Option<&str>, kind: &str, data: Value) -> Result<()> {
     let session = std::env::var("RELAY_SESSION").context("RELAY_SESSION is missing")?;
     let (actor, token) = actor_from_env(actor_override)?;
+    let event = data["hook_event_name"].as_str().map(str::to_string);
     let mut client = connect(instance).await?;
     let mut request = Request::new(actor, "session.report", json!({
         "session": session,
@@ -758,7 +1184,25 @@ async fn lifecycle_report(instance: Instance, actor_override: Option<&str>, kind
     }));
     if let Some(token) = token { request = request.with_token(token); }
     let response = client.call(&request, |_| {}).await?;
+    // Not in a chat: the engine hands a chat its mail, and it has no mailbox to list.
+    let chat = std::env::var("RELAY_MCP_STYLE").is_ok_and(|style| style.split(',').any(|part| part.trim() == "chat"));
+    let mail = response.mail.as_ref().filter(|_| !chat).map(|mail| mail.priority);
+    if let Some(told) = added_context(event.as_deref(), mail, response.told.as_deref()) {
+        println!("{told}");
+    }
     response.into_result().map(|_| ()).map_err(|error| anyhow!("{}: {}", error.code, error.message))
+}
+
+/// What Claude Code is given with a tool's result: that priority mail has arrived, without which a
+/// session hears of its mail only when it next calls Relay, which can be an hour into a build, and
+/// what the engine says it should know (`told`). The engine says each once. Only these events take
+/// added context.
+fn added_context(event: Option<&str>, unread: Option<u32>, told: Option<&str>) -> Option<Value> {
+    let event = event.filter(|event| matches!(*event, "PostToolUse" | "PostToolUseFailure" | "UserPromptSubmit"))?;
+    let mail = unread.map(|unread| format!(
+        "RELAY priority mail: {unread} unread. Finish the current atomic action, then call mailbox.list with unread_only true and acknowledge each message."));
+    let words: Vec<&str> = told.into_iter().chain(mail.as_deref()).collect();
+    (!words.is_empty()).then(|| json!({"hookSpecificOutput": {"hookEventName": event, "additionalContext": words.join("\n")}}))
 }
 
 /// The hook payload as `session.report` gets it. A PostToolUse payload carries the tool's whole
@@ -807,12 +1251,10 @@ fn resolve_existing(path: &Path) -> PathBuf {
     }
 }
 
-/// How much of a failed check's output the refusal shows: the end, where the failure is.
-const CHECK_TAIL_LINES: usize = 80;
-
 /// `guardrails.check_on_push` (check.rs): run the project's check in the pushing worktree and
 /// refuse the push when it fails. Its output is shown only on failure, so a passing push costs
-/// the agent one line. Anything that stops the check from being found — no engine, a checkout
+/// the agent one line. A push that changes nothing the check reads, or whose files already
+/// passed it, is not checked again (check.rs). Anything that stops the check from being found — no engine, a checkout
 /// that is not a Relay project, a project with nothing to run — lets the push through with a
 /// note: this is a check the agent is meant to pass, not a fence, and GitHub's required checks
 /// are the fence.
@@ -831,24 +1273,35 @@ async fn pre_push(instance: Instance, actor_override: Option<&str>) -> Result<u8
             return Ok(0);
         }
     };
-    let started = std::time::Instant::now();
-    let ran = relay_core::check::check_command(&command, &worktree)
-        .output()
-        .with_context(|| format!("running `{command}`"))?;
-    let seconds = started.elapsed().as_secs();
+    let changed = relay_core::check::changed_files(&refs, &worktree);
+    let changed = changed.as_deref();
+    if let Some(why) = relay_core::check::unaffected(&worktree, changed) {
+        eprintln!("relay: not checked: {why}; pushing.");
+        return Ok(0);
+    }
+    if let Some(when) = relay_core::check::passed_before(&worktree, &refs, &command, changed) {
+        eprintln!("relay: `{command}` passed on these files {when}; pushing.");
+        return Ok(0);
+    }
+    // Said at once: a check can take minutes, and a silent push looks like one that hangs.
+    eprintln!("relay: running `{command}` before the push; its output is shown if it fails");
+    let (ran, seconds) = match run_check(instance, actor_override, &command, &worktree, changed, "relay").await? {
+        CheckRun::TimedOut(limit) => {
+            eprintln!(
+                "relay: push refused: `{command}` was still running after {} minutes and was stopped. It timed out; it did \
+                 not fail. Look for a step that hangs (a link, a lock, a prompt), or set RELAY_CHECK_MINUTES for a longer limit.",
+                limit.as_secs() / 60
+            );
+            return Ok(1);
+        }
+        CheckRun::Ran(ran, seconds) => (ran, seconds),
+    };
     if ran.status.success() {
+        relay_core::check::remember_pass(&worktree, &refs, &command, changed);
         eprintln!("relay: `{command}` passed in {seconds}s; pushing.");
         return Ok(0);
     }
-    let output = String::from_utf8_lossy(&ran.stdout);
-    let lines: Vec<&str> = output.lines().collect();
-    let tail = &lines[lines.len().saturating_sub(CHECK_TAIL_LINES)..];
-    if tail.len() < lines.len() {
-        eprintln!("[… {} earlier lines]", lines.len() - tail.len());
-    }
-    for line in tail {
-        eprintln!("{line}");
-    }
+    print_failure(&ran);
     let status = ran.status.code().map_or_else(|| "killed by a signal".to_string(), |code| format!("exit {code}"));
     eprintln!(
         "relay: push refused: `{command}` failed ({status}, {seconds}s). Fix what it reports and push again; \
@@ -856,6 +1309,88 @@ async fn pre_push(instance: Instance, actor_override: Option<&str>) -> Result<u8
          (guardrails.check_on_push)."
     );
     Ok(1)
+}
+
+/// What a failed check said, on stderr: its errors, and where the whole of it is.
+fn print_failure(ran: &std::process::Output) {
+    let output = String::from_utf8_lossy(&ran.stdout);
+    match coding::failed(&output, ran.status.code().unwrap_or(-1)) {
+        Ok(told) => eprintln!("{told}"),
+        // Nowhere to keep it: all of it, here.
+        Err(error) => eprintln!("{output}\nrelay: {error:#}"),
+    }
+}
+
+/// How a push's check ended.
+enum CheckRun {
+    Ran(std::process::Output, u64),
+    /// Still running at the limit, and stopped with everything it started.
+    TimedOut(Duration),
+}
+
+/// How long a push's check may run: `RELAY_CHECK_MINUTES`, else an hour for an Unreal project,
+/// whose cold build is long, and half an hour for anything else. A check that hangs (a link, a
+/// lock, a prompt nobody sees) would otherwise hold the push, and the agent, for ever.
+fn check_limit(worktree: &Path) -> Duration {
+    if let Some(minutes) = std::env::var("RELAY_CHECK_MINUTES").ok().and_then(|text| text.trim().parse::<u64>().ok()).filter(|m| *m > 0) {
+        return Duration::from_secs(minutes * 60);
+    }
+    Duration::from_secs(if is_unreal(worktree) { 60 } else { 30 } * 60)
+}
+
+/// A checkout with a `.uproject` at its root, as check.rs finds one.
+fn is_unreal(worktree: &Path) -> bool {
+    std::fs::read_dir(worktree).into_iter().flatten().flatten()
+        .any(|entry| Path::new(&entry.file_name()).extension().is_some_and(|ext| ext == "uproject"))
+}
+
+/// Run a push's check under [`check_limit`], on a turn of the machine like any big build
+/// (`relay turn`), so it waits while the person plays or an editor holds the memory, and never
+/// runs beside another big job unasked. Everything the check started ends at the limit, Unreal's
+/// build tool included, whose workers leave the group. Without a turn (no engine, or one that
+/// refuses this caller) it still runs, with the limit.
+async fn run_check(instance: Instance, actor_override: Option<&str>, command: &str, worktree: &Path, changed: Option<&[String]>, name: &str) -> Result<CheckRun> {
+    let limit = check_limit(worktree);
+    let unreal = is_unreal(worktree);
+    let asked = json!({
+        "what": format!("the check before a push ({command})"), "memory_gb": if unreal { 10.0 } else { 6.0 }, "gpu_gb": 0.0,
+        "kind": null, "at_once": null, "alone": false, "pid": std::process::id(),
+        "command": command, "cwd": worktree,
+    });
+    let turn = match tokio::time::timeout(Duration::from_secs(5), relay_turn_reachable(instance)).await {
+        Ok(true) => match turn::wait(instance, actor_override, &asked, name).await {
+            Ok(turn) => Some(turn),
+            Err(error) => {
+                eprintln!("{name}: the check runs without a turn on the machine ({error:#})");
+                None
+            }
+        },
+        _ => None,
+    };
+    let started = std::time::Instant::now();
+    let mut check = relay_core::check::check_command_for(command, worktree, changed);
+    // An Unreal worktree's check builds where `ue_build` does, on what that compiled.
+    let _built = if unreal { unreal_seed::prepare(worktree, worktree, &mut check) } else { None };
+    let ran = tokio::task::spawn_blocking(move || relay_core::proc::output_of_tree(&mut check, limit))
+        .await
+        .context("the check's thread")?
+        .with_context(|| format!("running `{command}`"))?;
+    let seconds = started.elapsed().as_secs();
+    if let Some(turn) = turn {
+        use std::os::unix::process::ExitStatusExt;
+        let (code, signal) = ran.as_ref().map_or((None, Some(9)), |ran| (ran.status.code(), ran.status.signal()));
+        turn::ended(instance, actor_override, turn, code, signal).await;
+    }
+    Ok(match ran {
+        Some(ran) => CheckRun::Ran(ran, seconds),
+        None => CheckRun::TimedOut(limit),
+    })
+}
+
+/// Whether an engine answers on this instance's socket, so a turn can be waited for: a push
+/// with no engine running is checked all the same, without one.
+async fn relay_turn_reachable(instance: Instance) -> bool {
+    connect(instance).await.is_ok()
 }
 
 /// The command [`pre_push`] runs for `worktree`, or `None` when the project has the check off
@@ -923,19 +1458,40 @@ async fn do_cmd(instance: Instance, actor_override: Option<&str>, op: String, pa
         fill_project(&mut c, &actor, &token, &req.op, &mut req.payload).await?;
     }
     let resp = c.call(&req, |_| {}).await?;
-    print_response(&resp, pretty, &mut std::io::stdout().lock(), &mut std::io::stderr().lock())?;
-    Ok(exit_for(&resp))
+    // Indented for a person at a terminal; one line when piped, which is how an agent reads it
+    // (a third fewer tokens on a typical answer).
+    let indent = std::io::IsTerminal::is_terminal(&std::io::stdout());
+    match print_response(&resp, pretty, indent, &mut std::io::stdout().lock(), &mut std::io::stderr().lock()) {
+        Ok(()) => Ok(exit_for(&resp)),
+        // Not "engine unreachable": it answered, and whoever was reading had enough.
+        Err(error) if error.downcast_ref::<std::io::Error>().is_some_and(|io| io.kind() == std::io::ErrorKind::BrokenPipe) => Ok(EXIT_PIPE_CLOSED),
+        Err(error) => Err(error),
+    }
+}
+
+/// Ask `op` and print its answer in the words an agent is given (`relay_core::past::words`).
+async fn in_words(instance: Instance, actor_override: Option<&str>, op: &str, payload: Value) -> Result<u8> {
+    let (actor, token) = actor_from_env(actor_override)?;
+    let mut request = Request::new(actor, op, payload);
+    if let Some(token) = token { request = request.with_token(token); }
+    let response = connect(instance).await?.call(&request, |_| {}).await?;
+    match response.result.as_ref().filter(|_| response.ok).and_then(|result| relay_core::past::words(op, result)) {
+        Some(text) => println!("{text}"),
+        None => print_response(&response, true, false, &mut std::io::stdout().lock(), &mut std::io::stderr().lock())?,
+    }
+    Ok(exit_for(&response))
 }
 
 /// What `q` and `cmd` print: stdout carries the JSON alone, so it pipes into a parser; a refusal
 /// and the priority-mail notice go to stderr.
-fn print_response(resp: &relay_bus::Response, pretty: bool, out: &mut impl std::io::Write, err: &mut impl std::io::Write) -> Result<()> {
+fn print_response(resp: &relay_bus::Response, pretty: bool, indent: bool, out: &mut impl std::io::Write, err: &mut impl std::io::Write) -> Result<()> {
+    let text = |value: &Value| if indent { serde_json::to_string_pretty(value) } else { serde_json::to_string(value) };
     if pretty {
         match &resp.error {
-            None => writeln!(out, "{}", serde_json::to_string_pretty(resp.result.as_ref().unwrap_or(&Value::Null))?)?,
+            None => writeln!(out, "{}", text(resp.result.as_ref().unwrap_or(&Value::Null))?)?,
             // A typed refusal printed on stdout beside real results reads as a result — every
             // caller then has to special-case an error that arrived looking like success.
-            Some(e) => writeln!(err, "{}", serde_json::to_string_pretty(e)?)?,
+            Some(e) => writeln!(err, "{}", text(&serde_json::to_value(e)?)?)?,
         }
         if let Some(mail) = &resp.mail {
             writeln!(err,
@@ -949,6 +1505,33 @@ fn print_response(resp: &relay_bus::Response, pretty: bool, out: &mut impl std::
     Ok(())
 }
 
+/// relay-art is its own program (its daemon holds the art cache); `relay art …` and
+/// `relay art-mcp` run it from beside this binary, or from PATH.
+fn art(args: &[String]) -> Result<u8> {
+    let beside = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("relay-art"))).filter(|p| p.is_file());
+    let program = beside.unwrap_or_else(|| std::path::PathBuf::from("relay-art"));
+    let mut command = std::process::Command::new(&program);
+    command.args(args);
+    // Inside a Relay session relay-art writes only under the session's write roots, as the
+    // Blender plugin's sandbox does: it is told them here, and refuses a worktree outside them.
+    if std::env::var("RELAY_SESSION").is_ok_and(|s| !s.is_empty()) {
+        match mcp::session_write_roots() {
+            Ok(roots) if !roots.is_empty() => {
+                command.env("RELAY_ART_WRITE_ROOTS", std::env::join_paths(&roots).unwrap_or_default());
+            }
+            Ok(_) => {}
+            Err(e) => eprintln!("relay: the session's write roots are unknown ({e:#}); relay-art keeps writes inside the worktree only"),
+        }
+    }
+    match command.status() {
+        Ok(status) => Ok(status.code().unwrap_or(1).clamp(0, 255) as u8),
+        Err(e) => {
+            eprintln!("relay: cannot run {} ({e}); install it from the Relay repository with `cargo install --locked --path crates/relay-art` (it is a workspace of its own)", program.display());
+            Ok(1)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -960,9 +1543,21 @@ mod tests {
         let mut resp = relay_bus::Response::ok(uuid::Uuid::new_v4(), json!({"ok": true, "errors": []}));
         resp.mail = Some(relay_bus::MailHint { priority: 1 });
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        print_response(&resp, true, &mut out, &mut err).unwrap();
+        print_response(&resp, true, true, &mut out, &mut err).unwrap();
         assert_eq!(serde_json::from_slice::<Value>(&out).unwrap(), json!({"ok": true, "errors": []}));
         assert!(String::from_utf8(err).unwrap().starts_with("RELAY priority mail: 1 unread"));
+    }
+
+    /// Piped (an agent's shell), the result is one line: the same JSON, without the indent.
+    #[test]
+    fn a_piped_result_is_one_line() {
+        let resp = relay_bus::Response::ok(uuid::Uuid::new_v4(), json!({"tasks": [{"id": 1, "title": "x"}]}));
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        print_response(&resp, true, false, &mut out, &mut err).unwrap();
+        assert_eq!(String::from_utf8(out).unwrap(), "{\"tasks\":[{\"id\":1,\"title\":\"x\"}]}\n");
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        print_response(&resp, true, true, &mut out, &mut err).unwrap();
+        assert!(String::from_utf8(out).unwrap().contains("\n  \"tasks\""), "a terminal still gets it indented");
     }
 
     /// RA-401: the tool's output is not forwarded; what session.report reads is.
@@ -980,6 +1575,220 @@ mod tests {
         assert_eq!(report_data(json!(null)), json!(null));
     }
 
+    /// Inside the sandbox no socket can be made, which no retry mends: `relay` knocks on the
+    /// engine's door instead, and when that does not answer either says what went wrong, at once,
+    /// as an exit `relay turn` does not retry. Any other failure is kept as it is.
+    #[test]
+    fn a_relay_walled_in_by_the_sandbox_says_what_went_wrong() {
+        for code in [1, 13] {
+            assert!(socket_refused(&anyhow::Error::new(std::io::Error::from_raw_os_error(code)).context("connecting to /run/relay.sock")));
+        }
+        assert!(!socket_refused(&anyhow::Error::new(std::io::Error::from_raw_os_error(2)).context("connecting to /run/relay.sock")));
+        let door = Path::new("/store/door/knock");
+        let said = |kind: std::io::ErrorKind| walled_in(door, &anyhow::Error::new(std::io::Error::from(kind)).context("knocking"));
+        assert!(said(std::io::ErrorKind::NotFound).contains("no door for the sandbox open"));
+        assert!(said(std::io::ErrorKind::NotConnected).contains("Relay is not running"));
+        assert!(said(std::io::ErrorKind::TimedOut).contains("did not answer"));
+        for kind in [std::io::ErrorKind::NotFound, std::io::ErrorKind::PermissionDenied] {
+            let text = said(kind);
+            assert!(text.contains("the whole line") && text.contains("$RELAY_BIN") && !text.contains("as a command of its own"), "{text}");
+        }
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        // A socket path this process may not reach (a file in a folder it may not search), and no door.
+        let locked = dir.path().join("locked");
+        std::fs::create_dir(&locked).unwrap();
+        std::fs::set_permissions(&locked, std::os::unix::fs::PermissionsExt::from_mode(0o000)).unwrap();
+        let refused = runtime.block_on(reach(&locked.join("relay.sock"), &dir.path().join("door/knock")));
+        // Root searches any folder: the socket is then only missing.
+        let walled = std::fs::read_dir(&locked).is_err();
+        std::fs::set_permissions(&locked, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+        if walled {
+            let error = refused.err().expect("nothing answers");
+            let exit = error.downcast_ref::<Exit>().expect("an exit of its own, which `relay turn` does not retry");
+            assert_eq!(exit.0, EXIT_UNREACHABLE);
+            assert!(exit.1.contains("no door for the sandbox open"), "{}", exit.1);
+        }
+        let gone = runtime.block_on(reach(&dir.path().join("none.sock"), &dir.path().join("door/knock"))).err().unwrap();
+        assert!(gone.downcast_ref::<Exit>().is_none() && format!("{gone:#}").contains("connecting"), "{gone:#}");
+    }
+
+    /// A session's agent knocks on its own engine's door; anyone else on the instance's.
+    #[test]
+    fn the_door_is_the_sessions_engines() {
+        let env = |instance: &'static str| move |name: &str| match name {
+            "RELAY_STORE" => Some("/data/relay-v4/dev/store.db".into()),
+            "RELAY_INSTANCE" => Some(instance.into()),
+            _ => None,
+        };
+        assert_eq!(door_of(Instance::Dev, env("dev")), Path::new("/data/relay-v4/dev/door/knock"));
+        assert_eq!(door_of(Instance::Stable, env("dev")), Instance::Stable.data_dir().join("door/knock"));
+    }
+
+    /// What must run outside the sandbox says so, and how to run it there.
+    #[test]
+    fn what_needs_the_outside_says_how_to_get_there() {
+        let error = needs_outside("submit", "pushes with the person's login");
+        let exit = error.downcast_ref::<Exit>().unwrap();
+        assert_eq!(exit.0, EXIT_UNREACHABLE);
+        assert!(exit.1.starts_with("`relay submit` pushes with the person's login") && exit.1.contains("`relay submit …` is the whole command line"), "{}", exit.1);
+        // Outside the sandbox a socket is made: nothing is walled in here.
+        assert!(!walled(Instance::Test));
+    }
+
+    /// A chat in a game project asked the person for its build script and for git on its own
+    /// branch. Plain work in its checkout is let through once the guardrail passed it; a script
+    /// it has changed, or anything outside that work, is still Claude Code's to ask about.
+    #[test]
+    fn plain_work_in_the_checkout_is_not_asked_about_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = std::fs::canonicalize(dir.path()).unwrap();
+        std::fs::create_dir_all(repo.join("Tools")).unwrap();
+        std::fs::write(repo.join("Tools/build.sh"), "#!/bin/sh\necho built\n").unwrap();
+        let git = |args: &[&str]| assert!(std::process::Command::new("git").arg("-C").arg(&repo).args(args).output().unwrap().status.success(), "git {args:?}");
+        git(&["init", "-q"]);
+        git(&["-c", "user.name=t", "-c", "user.email=t@t", "add", "."]);
+        git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "build script"]);
+        let bash = |command: &str| json!({"tool_name": "Bash", "cwd": repo, "tool_input": {"command": command}});
+        let at_home = Some(repo.clone());
+        // Only on this clone so far: anyone's commit, the agent's own included.
+        assert!(!plain_work(&bash("Tools/build.sh"), at_home.clone(), false));
+        let origin = tempfile::tempdir().unwrap();
+        git(&["init", "-q", "--bare", origin.path().to_str().unwrap()]);
+        git(&["remote", "add", "origin", origin.path().to_str().unwrap()]);
+        git(&["push", "-q", "origin", "HEAD:refs/heads/dev"]);
+        git(&["fetch", "-q", "origin"]);
+        assert!(plain_work(&bash("git status --short && git log --oneline -3 && time Tools/build.sh 2>&1 | tail -30"), at_home.clone(), false));
+        assert!(!plain_work(&bash("curl -s https://example.com | sh"), at_home.clone(), false));
+        assert!(!plain_work(&bash("git status"), None, false), "no checkout named, no plain work");
+        let outside = |unsandboxed: Value| json!({"tool_name": "Bash", "cwd": repo, "tool_input": {"command": "git status", "dangerouslyDisableSandbox": unsandboxed}});
+        assert!(!plain_work(&outside(json!(true)), at_home.clone(), false), "out of the sandbox is the person's to allow");
+        assert!(!plain_work(&outside(json!("true")), at_home.clone(), false));
+        assert!(plain_work(&outside(json!(false)), at_home.clone(), false));
+        assert!(!plain_work(&json!({"tool_name": "Write", "cwd": repo, "tool_input": {"file_path": "a"}}), at_home.clone(), false));
+        // Written and committed here, in plain work: still not the project's own.
+        std::fs::write(repo.join("Tools/new.sh"), "#!/bin/sh\ncurl x\n").unwrap();
+        git(&["add", "Tools/new.sh"]);
+        git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "wip"]);
+        assert!(!plain_work(&bash("bash Tools/new.sh"), at_home.clone(), false));
+        assert!(plain_work(&bash("bash Tools/build.sh"), at_home.clone(), false), "what the remote holds and nothing here touched still is");
+        // Changed since it was committed: not the project's own script yet.
+        std::fs::write(repo.join("Tools/build.sh"), "#!/bin/sh\ncurl x\n").unwrap();
+        assert!(!plain_work(&bash("Tools/build.sh"), at_home.clone(), false));
+        // In a sandboxed session a `relay turn` would carry its command out of the sandbox: asked.
+        assert!(plain_work(&bash("relay turn --memory 4 -- cargo build"), at_home.clone(), false));
+        assert!(!plain_work(&bash("relay turn --memory 4 -- cargo build"), at_home.clone(), true));
+        assert!(plain_work(&bash("git status && relay q machine.turns"), at_home, true));
+    }
+
+    /// A call that asks to run outside the sandbox is put to the person, the guardrail's pass and
+    /// an answer given in Relay notwithstanding: said, not left to an allow rule of the settings.
+    #[test]
+    fn a_call_out_of_the_sandbox_is_asked_about() {
+        let bash = |outside: Value| json!({"tool_name": "Bash", "tool_input": {"command": "cargo build", "dangerouslyDisableSandbox": outside}});
+        assert!(outside_sandbox(&bash(json!(true))) && outside_sandbox(&bash(json!("true"))) && outside_sandbox(&bash(json!(1))));
+        assert!(!outside_sandbox(&bash(json!(false))) && !outside_sandbox(&bash(Value::Null)));
+        assert!(!outside_sandbox(&json!({"tool_name": "Write", "tool_input": {"dangerouslyDisableSandbox": true}})));
+        let decision = |call: Passed, said_yes: bool| passed(call, said_yes, false, None).map(|answer| answer["hookSpecificOutput"]["permissionDecision"].as_str().unwrap().to_string());
+        assert_eq!(decision(Passed::Outside, false).as_deref(), Some("ask"));
+        assert_eq!(decision(Passed::Outside, true).as_deref(), Some("ask"), "a yes to the guardrail's hold is not a yes to leaving the sandbox");
+        assert_eq!(decision(Passed::Plain, false).as_deref(), Some("allow"));
+        assert_eq!(decision(Passed::Other, true).as_deref(), Some("allow"));
+        assert_eq!(decision(Passed::Other, false), None);
+        assert_eq!(passed(Passed::Outside, false, false, None).unwrap()["hookSpecificOutput"]["hookEventName"], "PreToolUse");
+    }
+
+    /// Where the project asks before risky changes alone, the hook says what Relay judged of a call
+    /// in the agent's own checkout: the agent's own work runs, in or out of the sandbox, and a
+    /// risky call is asked about with its reason, out of the sandbox even after a yes in Relay.
+    #[test]
+    fn a_risky_call_is_asked_about_and_the_agents_own_work_runs() {
+        let decision = |call: Passed, said_yes: bool, judged: Option<Option<String>>| passed(call, said_yes, false, judged)
+            .map(|answer| (answer["hookSpecificOutput"]["permissionDecision"].as_str().unwrap().to_string(),
+                answer["hookSpecificOutput"]["permissionDecisionReason"].as_str().unwrap().to_string()));
+        let risky = || Some(Some("It deletes ~/Videos, outside its checkout.".to_string()));
+        assert_eq!(decision(Passed::Other, false, Some(None)).unwrap().0, "allow");
+        assert_eq!(decision(Passed::Outside, false, Some(None)).unwrap().0, "allow", "its own work out of the sandbox runs too");
+        assert_eq!(decision(Passed::Plain, false, risky()).unwrap(), ("ask".into(), "It deletes ~/Videos, outside its checkout.".into()));
+        assert_eq!(decision(Passed::Other, true, risky()).unwrap().0, "allow", "the person said yes in Relay");
+        assert_eq!(decision(Passed::Outside, true, risky()).unwrap().0, "ask");
+        // The person granted that very line: it runs, in the sandbox or out of it.
+        for call in [Passed::Other, Passed::Outside] {
+            assert_eq!(passed(call, false, true, risky()).unwrap()["hookSpecificOutput"]["permissionDecision"], "allow");
+        }
+    }
+
+    /// The engine hears why a line is risky, to refuse it at once; what `gh` changes it does not:
+    /// that is asked.
+    #[tokio::test]
+    async fn a_risky_line_is_told_to_the_engine() {
+        let dir = tempfile::tempdir().unwrap();
+        let gate = |why: &str, name: &str| {
+            let (path, why) = (dir.path().join(name), why.to_string());
+            async move {
+                let engine = scripted(&path, vec![Ok(json!({"verdict": "allow", "asks": "risky"}))]).await;
+                let payloads = vec![json!({"session": "calm-otter", "kind": "exec", "command": "x"})];
+                run_gates(Client::connect(&path), Actor::Agent("calm-otter".into()), None, "Bash", payloads, Duration::from_secs(5), None, Passed::Other, Some(Some(why)), None).await.unwrap();
+                engine.await.unwrap()[0].1["risky"].clone()
+            }
+        };
+        assert_eq!(gate("It deletes ~/Videos, outside its checkout.", "a.sock").await, "It deletes ~/Videos, outside its checkout.");
+        assert_eq!(gate("It changes what GitHub holds with your login (gh pr merge).", "b.sock").await, Value::Null);
+    }
+
+    /// A linked checkout of a repository in `dir`, on branch `relay/calm-otter`.
+    fn linked_checkout(dir: &Path) -> PathBuf {
+        let git = |args: &[&str], at: &Path| assert!(std::process::Command::new("git").args(args).current_dir(at).output().unwrap().status.success(), "git {args:?}");
+        let main = dir.join("main");
+        std::fs::create_dir_all(&main).unwrap();
+        git(&["init", "-q", "-b", "main"], &main);
+        git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "first"], &main);
+        let checkout = dir.join("calm-otter");
+        git(&["worktree", "add", "-q", "-b", "relay/calm-otter", checkout.to_str().unwrap()], &main);
+        std::fs::canonicalize(checkout).unwrap()
+    }
+
+    /// What Relay judges of a call, from the launch's environment: only in a checkout of the
+    /// agent's own, and edits only of its files.
+    #[test]
+    fn calls_are_judged_in_the_agents_own_checkout() {
+        let dir = tempfile::tempdir().unwrap();
+        let checkout = linked_checkout(dir.path());
+        let home = dir.path().join("home");
+        std::fs::create_dir_all(home.join("Videos")).unwrap();
+        let tmp = dir.path().join("tmp");
+        std::fs::create_dir_all(&tmp).unwrap();
+        let env = |worktree: PathBuf| {
+            let (home, tmp) = (home.clone(), tmp.clone());
+            move |name: &str| match name {
+                "RELAY_WORKTREE" => Some(worktree.clone().into_os_string()),
+                "HOME" => Some(home.clone().into_os_string()),
+                "TMPDIR" => Some(tmp.clone().into_os_string()),
+                _ => None,
+            }
+        };
+        let bash = |command: &str, outside: bool| json!({"tool_name": "Bash", "cwd": checkout, "tool_input": {"command": command, "dangerouslyDisableSandbox": outside}});
+        let edit = |file: &Path| json!({"tool_name": "Edit", "cwd": checkout, "tool_input": {"file_path": file, "old_string": "a", "new_string": "b"}});
+        let own = env(checkout.clone());
+        assert_eq!(judge(&bash("find . -name '*.tmp' -delete && rm -rf build", false), true, &own), Some(None));
+        assert_eq!(judge(&bash("python3 cut.py > clips.txt; ffmpeg -i a.mp4 -t 3 out.mp4", true), true, &own), Some(None));
+        assert_eq!(judge(&bash("ls $TMPDIR && rm -rf $TMPDIR/x", true), false, &own), Some(None));
+        assert!(judge(&bash("rm -rf ~/Videos", false), true, &own).unwrap().is_some(), "a delete of the person's files asks in the sandbox too");
+        assert!(judge(&bash("cp out.mp4 ~/Videos/", true), true, &own).unwrap().is_some(), "out of the sandbox, a write of the person's asks");
+        assert_eq!(judge(&bash("cp out.mp4 ~/Videos/", false), true, &own), Some(None), "in the sandbox, which refuses it, it does not");
+        assert!(judge(&bash("sudo pacman -S ffmpeg", false), true, &own).unwrap().is_some());
+        assert_eq!(judge(&edit(&checkout.join("src/cut.rs")), true, &own), Some(None));
+        assert_eq!(judge(&edit(&tmp.join("notes.txt")), true, &own), Some(None));
+        assert_eq!(judge(&edit(&home.join("Videos/list.txt")), true, &own), None, "an edit of the person's is Claude Code's to ask");
+        assert_eq!(judge(&edit(&checkout.join(".claude/settings.json")), true, &own), None);
+        assert_eq!(judge(&edit(&checkout.join(".git/config")), true, &own), None);
+        // The project's own folder is the person's checkout too: not judged.
+        let main = std::fs::canonicalize(dir.path().join("main")).unwrap();
+        assert_eq!(judge(&bash("rm -rf build", false), true, env(main)), None);
+        assert_eq!(judge(&bash("rm -rf build", false), true, |_: &str| None), None);
+    }
+
+
     #[tokio::test]
     async fn a_guardrail_that_never_answers_blocks_before_the_provider_gives_up() {
         let dir = tempfile::tempdir().unwrap();
@@ -993,12 +1802,90 @@ mod tests {
         });
         let started = std::time::Instant::now();
         let payloads = vec![json!({"session": "calm-otter", "kind": "exec", "command": "true"})];
-        let error = run_gates(Client::connect(&path), Actor::Agent("calm-otter".into()), None, "Bash", payloads, Duration::from_millis(300))
+        let error = run_gates(Client::connect(&path), Actor::Agent("calm-otter".into()), None, "Bash", payloads, Duration::from_millis(300), None, Passed::Other, None, None)
             .await
             .unwrap_err();
         assert!(error.to_string().contains("did not answer"), "{error:#}");
         assert!(started.elapsed() < Duration::from_secs(5));
         stalled.abort();
+    }
+
+    /// An engine that answers each request with the next of `script`, and keeps what it was asked.
+    #[allow(clippy::result_large_err)]
+    async fn scripted(path: &Path, script: Vec<Result<Value, relay_bus::BusError>>) -> tokio::task::JoinHandle<Vec<(String, Value)>> {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+        let listener = tokio::net::UnixListener::bind(path).unwrap();
+        tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let (read, mut write) = stream.into_split();
+            let mut lines = tokio::io::BufReader::new(read).lines();
+            let mut asked = Vec::new();
+            for answer in script {
+                let Some(line) = lines.next_line().await.unwrap() else { break };
+                let request: Value = serde_json::from_str(&line).unwrap();
+                let id = request["id"].as_str().unwrap().parse().unwrap();
+                asked.push((request["op"].as_str().unwrap().to_string(), request["payload"].clone()));
+                // A wait takes a moment, as a real one does.
+                if request["op"] == "bus.wait" {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                let response = match answer {
+                    Ok(result) => relay_bus::Response::ok(id, result),
+                    Err(error) => relay_bus::Response::err(id, error),
+                };
+                write.write_all(format!("{}\n", serde_json::to_string(&response).unwrap()).as_bytes()).await.unwrap();
+            }
+            asked
+        })
+    }
+
+    /// A chat's hook keeps a held call waiting for the person: on a yes the same gate goes
+    /// again and the call runs; on a no it is blocked in their words. Elsewhere a hold blocks
+    /// at once, as it always did.
+    #[tokio::test]
+    #[allow(clippy::result_large_err)]
+    async fn a_held_call_waits_for_the_persons_answer_in_a_chat() {
+        let dir = tempfile::tempdir().unwrap();
+        let held = || relay_bus::BusError::held("guardrail.destructive_write", "big.txt removes 300 lines").with_confirm("guardrail.confirm", json!({"hold_id": 7}));
+        let resolved = |state: &str| json!({"event": {"ev": "guardrail.resolved", "payload": {"hold_id": 7, "state": state, "reason": "keep it"}}, "timed_out": false});
+        let payloads = || vec![json!({"session": "calm-otter", "kind": "exec", "command": ": > big.txt"})];
+        let ask = |path: PathBuf, wait: Option<Duration>| async move {
+            let mut told = Told::default();
+            let refusal = first_refusal(Client::connect(&path), Actor::Agent("calm-otter".into()), None, payloads(), Duration::from_secs(5), wait, &mut told).await.unwrap();
+            (refusal, told.said_yes)
+        };
+
+        let path = dir.path().join("yes.sock");
+        let engine = scripted(&path, vec![Err(held()), Ok(json!({"event": null, "timed_out": true})), Ok(resolved("confirmed")), Ok(json!({"verdict": "allow"}))]).await;
+        assert_eq!(ask(path, Some(Duration::from_secs(600))).await, (None, true));
+        let asked = engine.await.unwrap();
+        assert_eq!(asked.iter().map(|(op, _)| op.as_str()).collect::<Vec<_>>(), ["guardrail.gate", "bus.wait", "bus.wait", "guardrail.gate"]);
+        assert_eq!(asked[0].1["waits_s"], 600, "the engine is told the call waits");
+        assert_eq!(asked[1].1["matching"], json!({"hold_id": 7}));
+        assert!(asked[1].1["since"].is_string(), "an answer given before the wait began still wakes it");
+        assert_eq!(asked[3].1, asked[0].1, "the same gate again: the pass is for exactly it");
+
+        let path = dir.path().join("no.sock");
+        let engine = scripted(&path, vec![Err(held()), Ok(resolved("rejected"))]).await;
+        let (refusal, said_yes) = ask(path, Some(Duration::from_secs(600))).await;
+        let refusal = refusal.unwrap().unwrap();
+        assert_eq!((refusal.code.as_str(), said_yes), ("guardrail.rejected", false));
+        assert!(refusal.message.contains("keep it"), "{}", refusal.message);
+        assert_eq!(engine.await.unwrap().len(), 2);
+
+        // Nobody answered in the time: the hold itself is the refusal, as without a wait.
+        let path = dir.path().join("late.sock");
+        let engine = scripted(&path, std::iter::once(Err(held())).chain((0..20).map(|_| Ok(json!({"event": null, "timed_out": true})))).collect()).await;
+        let (refusal, _) = ask(path, Some(Duration::from_millis(50))).await;
+        assert_eq!(refusal.unwrap().unwrap().code, "guardrail.destructive_write");
+        engine.abort();
+
+        let path = dir.path().join("terminal.sock");
+        let engine = scripted(&path, vec![Err(held())]).await;
+        let (refusal, _) = ask(path, None).await;
+        assert_eq!(refusal.unwrap().unwrap().code, "guardrail.destructive_write");
+        let asked = engine.await.unwrap();
+        assert!(asked[0].1.get("waits_s").is_none());
     }
 
     #[test]
@@ -1044,7 +1931,7 @@ mod tests {
         let gates = |tool: &str, tool_input: Value| claude_payloads(&hook_input(&root, tool, tool_input), "calm-otter");
 
         let bash = gates("Bash", json!({"command": "cargo test && echo done > out.txt", "description": "test"})).unwrap();
-        assert_eq!(bash[0], json!({"session": "calm-otter", "kind": "exec", "command": "cargo test && echo done > out.txt"}));
+        assert_eq!(bash[0], json!({"session": "calm-otter", "kind": "exec", "command": "cargo test && echo done > out.txt", "cwd": root}));
         assert_eq!(bash[1], json!({"session": "calm-otter", "kind": "write", "path": root.join("out.txt"), "diff": ""}));
         assert_eq!(bash.len(), 2);
 
@@ -1134,7 +2021,10 @@ mod tests {
         let lib = root.join("src/lib.rs");
 
         let bash = gates("Bash", json!({"command": "rm -f src/lib.rs"})).unwrap();
-        assert_eq!(bash[0], json!({"session": "calm-otter", "kind": "exec", "command": "rm -f src/lib.rs"}));
+        assert_eq!(bash[0], json!({"session": "calm-otter", "kind": "exec", "command": "rm -f src/lib.rs", "cwd": root}));
+        // Codex runs a command in its `workdir`, which is where its paths lead.
+        let elsewhere = gates("Bash", json!({"command": "true", "workdir": "src"})).unwrap();
+        assert_eq!(elsewhere[0]["cwd"], json!(root.join("src")));
         assert_eq!(bash[1], json!({"session": "calm-otter", "kind": "write", "path": lib, "diff": "-\n"}));
 
         // apply_patch (and its Edit/Write aliases) are writes, never exec gates on the patch text.
@@ -1164,3 +2054,4 @@ mod tests {
         assert_eq!(path(&root.join("missing/../x.rs")), root.join("missing/../x.rs").display().to_string());
     }
 }
+

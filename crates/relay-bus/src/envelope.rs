@@ -171,6 +171,9 @@ pub struct Response {
     /// Live, unaudited sideband. Present only when an authenticated agent has priority mail.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mail: Option<MailHint>,
+    /// On a lifecycle hook's report: what its agent should know now, for the hook to put before it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub told: Option<String>,
 }
 
 impl Response {
@@ -183,6 +186,7 @@ impl Response {
             error: None,
             replayed: None,
             mail: None,
+            told: None,
         }
     }
     pub fn err(id: Uuid, error: BusError) -> Self {
@@ -194,6 +198,7 @@ impl Response {
             error: Some(error),
             replayed: None,
             mail: None,
+            told: None,
         }
     }
     /// A response to something that never became a request (`invalid` / `bus.parse`).
@@ -206,6 +211,7 @@ impl Response {
             error: Some(error),
             replayed: None,
             mail: None,
+            told: None,
         }
     }
     pub fn replayed(mut self) -> Self {

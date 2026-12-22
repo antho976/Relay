@@ -191,6 +191,7 @@ struct Fixture {
     host_log: PathBuf,
     /// The design rows' own engine and designs, built the first time one of them runs.
     designs: std::sync::OnceLock<Designs>,
+    chats: std::sync::OnceLock<Chats>,
 }
 
 /// What [`Fixture::reset`] puts back between cases, so a case measures the fixture and not the
@@ -406,6 +407,7 @@ impl Fixture {
             baseline: Baseline::default(),
             host_log,
             designs: std::sync::OnceLock::new(),
+            chats: std::sync::OnceLock::new(),
         };
         fx.populate();
         fx.baseline = fx.snapshot();
@@ -432,6 +434,9 @@ impl Fixture {
     }
     fn designs(&self) -> &Designs {
         self.designs.get_or_init(|| Designs::build(&self.root))
+    }
+    fn chats(&self) -> &Chats {
+        self.chats.get_or_init(|| Chats::build(self))
     }
     fn next(&self) -> usize {
         self.counter.fetch_add(1, Ordering::Relaxed)
@@ -681,7 +686,19 @@ struct Case {
 fn dispatch(fx: &Arc<Fixture>, actor: Actor, op: &str, payload: Value) -> Work {
     let engine = fx.engine.clone();
     let req = Request::new(actor, op, payload);
-    Box::new(move || Outcome::of(engine.dispatch(req, Door::InProcess)))
+    Box::new(move || ask(&engine, req))
+}
+
+/// With `--wire`, the person's requests are answered as the socket answers them, to the line it
+/// sends; without, as a caller inside the engine has them, a tree of values.
+static WIRE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn ask(engine: &Engine, req: Request) -> Outcome {
+    if !WIRE.load(Ordering::Relaxed) || req.actor != Actor::User {
+        return Outcome::of(engine.dispatch(req, Door::InProcess));
+    }
+    let (resp, line) = engine.dispatch_line(req, None);
+    Outcome { ok: resp.ok, code: resp.error.map(|e| e.code), result: None, bytes: line.len(), overlap: None }
 }
 
 /// A fixed payload.
@@ -1314,6 +1331,35 @@ fn cases() -> Vec<Case> {
             Outcome::plain(0)
         })
     });
+    // A turn as its hooks tell it: what an agent waits for before its first tool runs (its files
+    // are looked at meanwhile, `undo`), and going back to before one that wrote twenty files.
+    path_case(&mut c, "turn.first_tool", Mid, |fx| {
+        let fx = fx.clone();
+        fx.call(fx.agent(), "session.report", json!({"session": fx.builder, "kind": "stop"}));
+        Box::new(move || {
+            fx.call(fx.agent(), "session.report", json!({"session": fx.builder, "kind": "prompt", "data": {"prompt": "Go on"}}));
+            Outcome::of(fx.call(fx.agent(), "guardrail.gate", json!({"session": fx.builder, "kind": "exec", "command": "cargo test"})))
+        })
+    });
+    path_case(&mut c, "undo.back", Mid, |fx| {
+        let fx = fx.clone();
+        let at = fx.call(U, "session.get", json!({"session": fx.builder})).result.unwrap_or_default()["worktree"].as_str().unwrap_or_default().to_string();
+        let tell = |kind: &str| fx.call(fx.agent(), "session.report", json!({"session": fx.builder, "kind": kind, "data": {"prompt": "Write"}}));
+        tell("prompt");
+        fx.call(fx.agent(), "guardrail.gate", json!({"session": fx.builder, "kind": "exec", "command": "make"}));
+        for n in 0..20 {
+            std::fs::write(Path::new(&at).join(format!("undo-{n}.txt")), format!("{}\n", fx.next())).unwrap();
+        }
+        tell("stop");
+        // Each going back is taken back by the next: twenty files go, twenty files come.
+        let point = std::sync::Mutex::new(fx.call(U, "undo.points", json!({"session": fx.builder, "limit": 1})).result.unwrap_or_default()["points"][0]["point"].clone());
+        Box::new(move || {
+            let mut point = point.lock().unwrap();
+            let done = fx.call(U, "undo.back", json!({"session": fx.builder, "point": *point}));
+            *point = done.result.as_ref().map(|out| out["undo"].clone()).unwrap_or_default();
+            Outcome::of(done)
+        })
+    });
     path_case(&mut c, "engine.new", Mid, |_| {
         Box::new(|| {
             let e = Engine::new(Instance::Test, Store::open_memory().unwrap());
@@ -1602,7 +1648,214 @@ fn cases() -> Vec<Case> {
         })
     });
     design_cases(&mut c);
+    chat_cases(&mut c);
     c
+}
+
+// ------------------------------------------------------------------ chat rows (v5)
+
+/// The v5 chats' fixture: an engine of its own with a socket, one chat whose agent is a stand-in
+/// that answers every message with [`stream`], and chats of 40 and 1,000 finished turns
+/// (`chat_stage`'s shape: a question, some calls, an answer of a few lines).
+struct Chats {
+    engine: Arc<Engine>,
+    _socket: SocketServer,
+    /// Subscribed to `chat.*`, as the window is.
+    heard: Mutex<Client>,
+    /// The session whose agent streams.
+    live: String,
+    /// `chat.get`'s session of 1,000 turns.
+    long: String,
+    /// What the window holds of a chat being written, by its number of turns.
+    windows: Mutex<std::collections::HashMap<u64, Window>>,
+}
+
+/// A window's chat: the screen, its rows and the next event's number.
+struct Window {
+    screen: relay_chat::Screen,
+    rows: relay_chat::Rows,
+    seq: i64,
+}
+
+const CHAT_AT: &str = "2026-12-14T09:00:00.000000000Z";
+/// The pieces a streamed answer arrives in.
+const PIECES: usize = 400;
+
+/// One finished turn of a chat.
+fn chat_turn(n: u64) -> Vec<relay_chat::Event> {
+    let call = |k: u64, name: &str, input: Value| {
+        let (plus, minus) = relay_chat::lines(name, &input);
+        json!({"t": "call", "id": format!("c{n}-{k}"), "name": name, "summary": relay_chat::summary(name, &input), "input": input, "plus": plus, "minus": minus})
+    };
+    let out = |k: u64, text: &str| json!({"t": "output", "id": format!("c{n}-{k}"), "text": text});
+    let file = |k: u64| format!("/w/crates/relay-core/src/part{}.rs", (n * 7 + k) % 40);
+    let mut events = vec![json!({"t": "user", "text": format!("Step {}: tidy part {} and tell me what you changed.", n + 1, n % 40)})];
+    for k in 0..(2 + n % 4) {
+        events.extend([call(k, "Read", json!({"file_path": file(k)})), out(k, "…")]);
+    }
+    events.extend([
+        call(8, "Edit", json!({"file_path": file(0), "old_string": "a\nb", "new_string": "a\nc\nd"})), out(8, "ok"),
+        call(9, "Bash", json!({"command": "cargo test -p relay-core"})), out(9, "test result: ok. 802 passed"),
+        json!({"t": "text", "text": format!("Part {} is tidied. Two helpers that did the same thing are now one, `settle`, and the three call sites use it.\n\n- `part{}.rs`: {} lines shorter\n- the tests pass: 802 of 802\n\nNothing else changed.", n % 40, (n * 7) % 40, 4 + n % 23)}),
+        json!({"t": "done", "ok": true, "stop": "success", "ms": 9000, "tokens_in": 12000, "tokens_out": 600}),
+    ]);
+    events.into_iter().map(|event| serde_json::from_value(event).unwrap()).collect()
+}
+
+/// What Claude Code writes for an answer of [`PIECES`] pieces, as lines.
+fn stream() -> String {
+    let envelope = |event: Value| json!({"type": "stream_event", "event": event, "session_id": "00000000-0000-4000-8000-000000000001", "parent_tool_use_id": null, "api_message_id": "msg_011Ci4MFcdswxL1MJS8HpZgy"}).to_string();
+    let mut lines = vec![envelope(json!({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}))];
+    let mut whole = String::new();
+    for n in 0..PIECES {
+        let piece = format!("word{n} and some ");
+        whole.push_str(&piece);
+        lines.push(envelope(json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": piece}})));
+    }
+    lines.push(json!({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": whole}]}, "parent_tool_use_id": null}).to_string());
+    lines.push(json!({"type": "result", "subtype": "success", "is_error": false, "duration_ms": 5, "num_turns": 1}).to_string());
+    lines.join("\n") + "\n"
+}
+
+impl Chats {
+    fn build(fx: &Fixture) -> Chats {
+        let root = fx.root.join("chats");
+        let repo = root.join("ws").join("app");
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::write(repo.join("README.md"), "# app\n").unwrap();
+        git(&repo, &["init", "-q", "-b", "main"]);
+        git(&repo, &["add", "."]);
+        git(&repo, &["commit", "-qm", "app"]);
+        std::fs::write(root.join("stream"), stream()).unwrap();
+        let agent = root.join("claude");
+        write_exec(&agent, &format!("#!/bin/sh\ncase \"${{1:-}}\" in --version) echo 2.1.348; exit 0;; auth) echo '{{\"loggedIn\":true}}'; exit 0;; esac\nwhile read -r line; do cat '{}'; done\n", root.join("stream").display()));
+        let engine = Engine::new(Instance::Test, Store::open(&root.join("store").join("store.db"), false).unwrap());
+        let call = |op: &str, payload: Value| engine.dispatch(Request::new(Actor::User, op, payload), Door::InProcess).into_result().unwrap_or_else(|e| panic!("chat fixture: {op}: {} {}", e.code, e.message));
+        let ws = call("workspace.create", json!({"path": root.join("ws")}));
+        call("project.add", json!({"workspace_id": Fixture::id(&ws), "path": repo}));
+        call("settings.set", json!({"path": "providers.claude.path", "value": agent}));
+        let made = || call("session.create", json!({"project_id": 1, "provider": "claude"}));
+        let (live, long) = (made(), made());
+        relay_core::chat::with_db(&engine, |db| {
+            for event in (0..1000).flat_map(chat_turn) {
+                db.append(Fixture::id(&long), &event, CHAT_AT)?;
+            }
+            Ok(())
+        }).unwrap();
+        let socket = fx.rt.block_on(SocketServer::start_in(engine.clone(), root.join("run"))).unwrap();
+        let mut heard = fx.rt.block_on(Client::connect(&socket.path)).unwrap();
+        let ok = fx.rt.block_on(heard.call(&Request::new(Actor::User, "bus.subscribe", json!({"events": ["chat.*"]})), |_| {})).unwrap();
+        assert!(ok.ok);
+        let name = |session: &Value| session["name"].as_str().unwrap().to_string();
+        Chats { live: name(&live), long: name(&long), engine: engine.clone(), _socket: socket, heard: Mutex::new(heard), windows: Mutex::default() }
+    }
+}
+
+fn chat_cases(c: &mut Vec<Case>) {
+    use Cost::*;
+    // A message to an agent that runs, its answer streamed in pieces, until the turn's end has
+    // come out of a listening window's socket: every piece stored, told and sent.
+    path_case(c, "chat.turn", Mid, |fx| {
+        let fx = fx.clone();
+        fx.chats();
+        Box::new(move || {
+            let chats = fx.chats();
+            let resp = chats.engine.dispatch(Request::new(Actor::User, "chat.write", json!({"session": chats.live, "text": "go"})), Door::InProcess);
+            let (mut heard, mut pieces) = (chats.heard.lock().unwrap(), 0);
+            let _runtime = fx.rt.enter();
+            let got = fx.rt.block_on(tokio::time::timeout(Duration::from_secs(20), async {
+                loop {
+                    match heard.next().await {
+                        Ok(Some(relay_core::socket::Line::Event(e))) if e.ev == "chat.event" => {
+                            let text = e.payload["event"]["text"].as_str().unwrap_or_default();
+                            match e.payload["event"]["t"].as_str() {
+                                // The finished words hold every piece, told by itself or not.
+                                Some("text") => pieces = text.matches("word").count(),
+                                Some("done") => break true,
+                                _ => {}
+                            }
+                        }
+                        Ok(Some(_)) => {}
+                        _ => break false,
+                    }
+                }
+            })).unwrap_or(false);
+            let ok = resp.ok && got && pieces == PIECES;
+            Outcome { ok, code: (!ok).then(|| format!("{:?} {pieces}", resp.error.map(|e| e.code))), result: None, bytes: 0, overlap: None }
+        })
+    });
+    // The newest page of a 1,000-turn chat: about 1 MiB of events, as the line the socket writes.
+    path_case(c, "chat.get", Mid, |fx| {
+        let fx = fx.clone();
+        fx.chats();
+        Box::new(move || {
+            let chats = fx.chats();
+            let (resp, line) = chats.engine.dispatch_line(Request::new(Actor::User, "chat.get", json!({"session": chats.long})), None);
+            Outcome { ok: resp.ok, code: None, result: None, bytes: line.len(), overlap: None }
+        })
+    });
+    // The window's half of opening it: that line read into the rows it draws.
+    path_case(c, "chat.open", Mid, |fx| {
+        let chats = fx.chats();
+        let (_, line) = chats.engine.dispatch_line(Request::new(Actor::User, "chat.get", json!({"session": chats.long})), None);
+        Box::new(move || {
+            let answer = relay_chat::wire::Line::read(&line).unwrap();
+            let page = relay_chat::wire::Page::lean(answer.result).unwrap();
+            let (mut screen, mut rows) = (relay_chat::Screen::lean(), relay_chat::Rows::default());
+            for (seq, at, event) in page.events {
+                screen.take(seq, at, event);
+            }
+            rows.follow(&mut screen, "/w");
+            Outcome::plain(rows.len())
+        })
+    });
+    // What opening it takes until its last rows can be drawn: the page the window asks for first.
+    path_case(c, "chat.first", Mid, |fx| {
+        let fx = fx.clone();
+        fx.chats();
+        Box::new(move || {
+            let chats = fx.chats();
+            let (_, line) = chats.engine.dispatch_line(Request::new(Actor::User, "chat.get", json!({"session": chats.long, "bytes": 64 * 1024})), None);
+            let page = relay_chat::wire::Page::lean(relay_chat::wire::Line::read(&line).unwrap().result).unwrap();
+            let (mut screen, mut rows) = (relay_chat::Screen::lean(), relay_chat::Rows::default());
+            for (seq, at, event) in page.events {
+                screen.take(seq, at, event);
+            }
+            rows.follow(&mut screen, "/w");
+            Outcome::plain(rows.len())
+        })
+    });
+    // One piece of an answer reaching the window of a chat: its line parsed, the screen and
+    // the rows brought up to date, and the line above the field worked out.
+    for turns in [40u64, 1000] {
+        path_case(c, &format!("chat.piece.{turns}"), Cheap, move |fx| {
+            let fx = fx.clone();
+            fx.chats().windows.lock().unwrap().entry(turns).or_insert_with(|| {
+                let mut screen = relay_chat::Screen::lean();
+                let mut seq = 0;
+                let open = [json!({"t": "user", "text": "And the next one."}), json!({"t": "open", "index": 0, "block": {"kind": "text"}})].map(|event| serde_json::from_value(event).unwrap());
+                for event in (0..turns).flat_map(chat_turn).chain(open) {
+                    seq += 1;
+                    screen.apply(seq, CHAT_AT, &event);
+                }
+                let mut rows = relay_chat::Rows::default();
+                rows.follow(&mut screen, "/w");
+                Window { screen, rows, seq }
+            }).seq += 1;
+            let seq = fx.chats().windows.lock().unwrap()[&turns].seq;
+            let line = json!({"v": 1, "ev": "chat.event", "ts": CHAT_AT, "actor": "system", "payload": {"session": "calm-otter", "session_id": 1, "seq": seq, "at": CHAT_AT, "event": {"t": "delta", "index": 0, "piece": "text", "text": "a few words "}}}).to_string();
+            Box::new(move || {
+                let mut windows = fx.chats().windows.lock().unwrap();
+                let window = windows.get_mut(&turns).unwrap();
+                let told = relay_chat::wire::Line::read(&line).unwrap();
+                let (seq, at, event) = relay_chat::wire::heard(told.payload.unwrap().get(), "calm-otter").unwrap();
+                window.screen.take(seq, at, event);
+                let changed = window.rows.follow(&mut window.screen, "/w").map_or(0, |splice| splice.added);
+                let status = relay_chat::status(&window.screen);
+                Outcome { ok: changed == 1 && status.is_some(), code: None, result: None, bytes: 0, overlap: None }
+            })
+        });
+    }
 }
 
 // ------------------------------------------------------------------ design rows
@@ -1876,7 +2129,7 @@ fn design_cases(c: &mut Vec<Case>) {
                 let d = fx.designs();
                 let req = Request::new(Actor::User, "design.get", json!({"design_id": d.id(name)}));
                 let engine = d.engine.clone();
-                Box::new(move || Outcome::of(engine.dispatch(req, Door::InProcess)))
+                Box::new(move || ask(&engine, req))
             }),
         });
     }
@@ -1944,6 +2197,27 @@ fn design_cases(c: &mut Vec<Case>) {
                     Ok(kept) => Outcome::plain(kept.len() + expect.len()),
                     Err(e) => Outcome { ok: false, code: Some(e), result: None, bytes: 0, overlap: None },
                 }
+            })
+        });
+        // A drawing under way in the v5 window, redrawn as each batch of its markup arrives: the
+        // page copied, the artboard it adds so far run on the copy, the copy laid out.
+        path_case(c, &format!("design.draft.{name}"), Mid, move |fx| {
+            let d = fx.designs();
+            let key = format!("commit {name}");
+            d.scene_in_step(&key, name);
+            let scene = d.scenes.lock().unwrap()[&key].0.clone();
+            let page = scene.pages()[0].clone();
+            let placed = relay_client::design::layout::place(&scene, &page, &relay_client::design::layout::Estimate);
+            let mut ops = vec![json!({"op": "add", "node": {"id": "new", "parent": page, "kind": "frame", "x": 0, "y": -2000, "w": 390, "h": 844, "layout": "column"}})];
+            ops.extend((0..90).map(|n| json!({"op": "add", "node": {"id": format!("new-{n}"), "parent": "new", "kind": "text", "text": "A line of the list", "w_sizing": "fill"}})));
+            let ops: Vec<relay_bus::design::NodeOp> = serde_json::from_value(json!(ops)).unwrap();
+            Box::new(move || {
+                let mut next = scene.clone();
+                for op in &ops {
+                    next.apply(op).unwrap();
+                }
+                let after = relay_client::design::layout::place_again(&next, &page, &relay_client::design::layout::Estimate, &scene, &placed);
+                Outcome::plain(next.len() + after.rects.len())
             })
         });
         path_case(c, &format!("design.reread_delta.{name}"), Mid, move |fx| {
@@ -2524,7 +2798,7 @@ fn perf_ctl(ctl: &Option<(PathBuf, PathBuf)>, cmd: &str) {
 }
 
 fn usage() -> ! {
-    eprintln!("usage: perf list\n       perf run [FILTER...] [--iters N] [--warmup N] [--iters-div N] [--scale N] [--out FILE] [--callgrind] [--strace] [--counters] [--sql] [--marks FILE] [--perf-ctl CTL,ACK] [--iters-file FILE] [--keep]\n       perf soak [--ops N] [--scale N] [--out FILE]");
+    eprintln!("usage: perf list\n       perf run [FILTER...] [--iters N] [--warmup N] [--iters-div N] [--scale N] [--out FILE] [--callgrind] [--strace] [--counters] [--wire] [--sql] [--marks FILE] [--perf-ctl CTL,ACK] [--iters-file FILE] [--keep]\n       perf soak [--ops N] [--scale N] [--out FILE]");
     std::process::exit(2)
 }
 
@@ -2553,6 +2827,7 @@ fn main() {
             "--callgrind" => opts.callgrind = true,
             "--strace" => opts.strace = true,
             "--counters" => opts.counters = true,
+            "--wire" => WIRE.store(true, Ordering::Relaxed),
             "--sql" => opts.sql = true,
             "--marks" => opts.marks = it.next().map(PathBuf::from),
             "--perf-ctl" => opts.perf_ctl = it.next().and_then(|v| v.split_once(',')).map(|(c, a)| (PathBuf::from(c), PathBuf::from(a))),

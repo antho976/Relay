@@ -11,6 +11,8 @@ use std::process::Command;
 /// Directories that are build output and safe to purge before removing a worktree
 /// (SPEC §8: "gradlew clean / target purge — the 73GB problem, closed").
 pub const BUILD_DIRS: &[&str] = &["target", "build", ".gradle", "app/build", "node_modules/.cache", "dist"];
+/// More [`BUILD_DIRS`] for a checkout with a `.uproject` at its root.
+pub const UNREAL_BUILD_DIRS: &[&str] = &["Binaries", "Intermediate", "DerivedDataCache", ".relay/unreal-build"];
 
 pub fn pool_dir(repo: &Path) -> PathBuf {
     repo.join(".relay").join("worktrees")
@@ -235,6 +237,9 @@ fn head_of(r: &gix::Repository) -> (String, String) {
     (branch, head)
 }
 
+/// How many checkouts are read side by side.
+const LIST_THREADS: usize = 8;
+
 /// All worktrees of a repo: the primary first, then linked ones. `session` is filled by the
 /// caller (the store knows who owns what); `disk_mb` only when asked (it walks the tree).
 pub fn list(repo: &Path) -> Result<Vec<Worktree>> {
@@ -245,22 +250,43 @@ pub fn list(repo: &Path) -> Result<Vec<Worktree>> {
 /// linked checkout and project the selected checkout's dirty state from their one `git.status`.
 pub fn list_with_dirty(repo: &Path, include_dirty: bool) -> Result<Vec<Worktree>> {
     let r = gix::open(repo).with_context(|| format!("opening {}", repo.display()))?;
-    let mut out = Vec::new();
-    let (branch, head) = head_of(&r);
-    let dirty = include_dirty && is_dirty(&r);
     let primary = r.workdir().map(Path::to_path_buf).unwrap_or_else(|| repo.to_path_buf());
-    out.push(Worktree { path: canon(&primary), branch, head, session: None, dirty, disk_mb: None });
-    for proxy in r.worktrees().context("listing worktrees")? {
-        let Ok(base) = proxy.base() else { continue };
-        if !base.exists() { continue; }
-        match proxy.into_repo() {
-            Ok(wr) => {
-                let (branch, head) = head_of(&wr);
-                let dirty = include_dirty && is_dirty(&wr);
-                out.push(Worktree { path: canon(&base), branch, head, session: None, dirty, disk_mb: None });
-            }
-            Err(_) => out.push(Worktree { path: canon(&base), branch: "?".into(), head: String::new(), session: None, dirty: false, disk_mb: None }),
+    let read = |r: &gix::Repository, at: &Path| {
+        let (branch, head) = head_of(r);
+        Worktree { path: canon(at), branch, head, session: None, dirty: include_dirty && is_dirty(r), disk_mb: None }
+    };
+    let linked: Vec<(PathBuf, gix::worktree::Proxy)> = r.worktrees().context("listing worktrees")?.into_iter()
+        .filter_map(|proxy| Some((proxy.base().ok()?, proxy))).filter(|(base, _)| base.exists()).collect();
+    // Each checkout is a repository to open and, when asked, a `git status` to wait for: a
+    // repository with sixty of them has several read side by side.
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let bases: Vec<&Path> = linked.iter().map(|(base, _)| base.as_path()).collect();
+    let work = || {
+        let mut found = Vec::new();
+        while let Some(base) = bases.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+            found.push((*base, gix::open(*base).ok().map(|r| read(&r, base))));
         }
+        found
+    };
+    let helpers = match bases.len() {
+        n if include_dirty => n,
+        n => n / 8,
+    }.min(LIST_THREADS - 1).min(std::thread::available_parallelism().map_or(1, |n| n.get()));
+    let (first, mut found) = std::thread::scope(|scope| {
+        let helpers: Vec<_> = (0..helpers).map(|_| scope.spawn(work)).collect();
+        let first = read(&r, &primary);
+        let mut found = work();
+        for helper in helpers {
+            found.extend(helper.join().unwrap_or_default());
+        }
+        (first, found.into_iter().filter_map(|(base, read)| Some((base.to_path_buf(), read?))).collect::<std::collections::HashMap<_, _>>())
+    });
+    let mut out = vec![first];
+    for (base, proxy) in linked {
+        out.push(found.remove(&base).unwrap_or_else(|| match proxy.into_repo() {
+            Ok(r) => read(&r, &base),
+            Err(_) => Worktree { path: canon(&base), branch: "?".into(), head: String::new(), session: None, dirty: false, disk_mb: None },
+        }));
     }
     Ok(out)
 }
@@ -347,7 +373,17 @@ pub fn create_at(repo: &Path, path: &Path, branch: &str, start: &Start) -> Resul
         std::fs::create_dir_all(parent)?;
     }
     let path_s = path.display().to_string();
-    let args = match start {
+    let store = crate::lfs::store(repo);
+    // The files that stand unchanged in the project's folder are shared with it, not written again.
+    let shared = match path.parent().filter(|_| store.is_none()).map(|beside| crate::checkout_share::primary(repo, beside)) {
+        Some(Ok(primary)) => Some(primary),
+        Some(Err(error)) => {
+            tracing::debug!(checkout = %path.display(), %error, "git makes the checkout");
+            None
+        }
+        None => None,
+    };
+    let mut args = match start {
         Start::Existing => vec!["worktree", "add", &path_s, branch],
         Start::New(from) => {
             let mut args = vec!["worktree", "add", "-b", branch, &path_s];
@@ -356,15 +392,52 @@ pub fn create_at(repo: &Path, path: &Path, branch: &str, start: &Start) -> Resul
         }
     };
     let mut command = Command::new("git");
-    command.arg("-C").arg(repo).args(args).env("GIT_TERMINAL_PROMPT", "0");
+    // The files are written by several of git's processes, not one after another: 107 ms in place
+    // of 315 for this repository's 4,400. A checkout of under a hundred files is made as before.
+    // Its LFS files as pointers, which become the objects in the repository's store below.
+    let pointers = if store.is_some() { crate::lfs::POINTERS } else { &[] };
+    if shared.is_some() { args.insert(2, "--no-checkout"); }
+    command.arg("-C").arg(repo).args(["-c", "checkout.workers=8"]).args(pointers).args(args).env("GIT_TERMINAL_PROMPT", "0");
     let output = crate::proc::output_with_timeout(&mut command, std::time::Duration::from_secs(120))?
         .ok_or_else(|| anyhow!("Worktree creation timed out after 120 seconds; partial files are preserved at {}", path.display()))?;
     if !output.status.success() {
         return Err(anyhow!("Worktree creation failed at {}: {}", path.display(), String::from_utf8_lossy(&output.stderr).trim()));
     }
+    match (&shared, store) {
+        (Some(primary), _) => {
+            let started = std::time::Instant::now();
+            let files = crate::checkout_share::fill(primary, path).map_err(|error| anyhow!("Worktree creation failed at {}: {error}", path.display()))?;
+            tracing::info!(checkout = %path.display(), files, ms = started.elapsed().as_millis() as u64, "shared with the project's folder");
+        }
+        (None, Some(store)) => crate::lfs::finish(repo, path, &store),
+        (None, None) => {}
+    }
+    settle_index(path);
     let all = list_with_dirty(repo, false)?;
     let want = canon(path);
     all.into_iter().find(|w| w.path == want).ok_or_else(|| anyhow!("worktree {} not listed after add", path.display()))
+}
+
+/// An index under this many bytes (some 600 files) is not worth [`settle_index`]'s thread.
+const INDEX_TO_SETTLE: u64 = 64 * 1024;
+
+/// Have git look at a new checkout's files once, behind whoever made it. Git takes a file written
+/// in the same second as its index for one that may have changed since, and reads it whole at every
+/// status until the index is written again in a later second. A checkout made in a tenth of a
+/// second is nothing but such files: 350 ms a status for this repository's 249 MB, and 5 after this.
+fn settle_index(path: &Path) {
+    let Some(index) = index_file(path) else { return };
+    let Ok(meta) = std::fs::metadata(&index) else { return };
+    if meta.len() < INDEX_TO_SETTLE { return; }
+    let path = path.to_path_buf();
+    let _ = std::thread::Builder::new().name("relay-settle".into()).spawn(move || {
+        crate::background_priority();
+        std::thread::sleep(std::time::Duration::from_millis(1_050));
+        let mut command = Command::new("git");
+        // The files are read before git takes the index's lock, which it then holds for an instant.
+        command.arg("-C").arg(&path).args(["status", "--porcelain=v1", "--untracked-files=no"]).env("GIT_OPTIONAL_LOCKS", "1");
+        let _ = crate::proc::output_with_timeout(&mut command, std::time::Duration::from_secs(60));
+    });
 }
 
 /// How many threads share a disk walk.
@@ -403,7 +476,12 @@ pub fn disk_usage(wt: &Path) -> (u64, u64) {
 /// without following symlinks: `node_modules` linked to a shared install must not have that
 /// install's `.cache` purged or counted as this worktree's (RA-347).
 fn build_dirs(wt: &Path) -> impl Iterator<Item = PathBuf> + '_ {
-    BUILD_DIRS.iter().filter_map(move |d| {
+    // An Unreal project's own build output, tens of GB a checkout, made again by its build and
+    // the editor. Never `Saved`: its Config and SaveGames are the person's.
+    let unreal = std::fs::read_dir(wt).into_iter().flatten().flatten()
+        .any(|entry| Path::new(&entry.file_name()).extension().is_some_and(|ext| ext == "uproject"));
+    let extra: &[&str] = if unreal { UNREAL_BUILD_DIRS } else { &[] };
+    BUILD_DIRS.iter().chain(extra).filter_map(move |d| {
         let mut at = wt.to_path_buf();
         for part in Path::new(d).components() {
             at.push(part);
@@ -580,6 +658,10 @@ pub fn remove_rescuing(repo: &Path, path: &Path, purge: bool) -> Result<Removed>
         if let Some(rescue) = &rescued {
             tracing::warn!(worktree = %path_c, %rescue, "the checkout's detached HEAD was on no branch; pinned its commits before removing it");
         }
+        if managed && discard(repo, Path::new(&path_c), &mut freed) {
+            git(repo, &["worktree", "prune"])?;
+            return Ok(Removed { freed, rescued });
+        }
         if purge { freed += purge_build(path); }
         freed += dir_size(path);
         git(repo, &["worktree", "remove", "--force", &path_c])
@@ -593,6 +675,68 @@ pub fn remove_rescuing(repo: &Path, path: &Path, purge: bool) -> Result<Removed>
     }
     let _ = git(repo, &["worktree", "prune"]);
     Ok(Removed { freed, rescued })
+}
+
+/// Where a checkout being removed waits for its files to go, beside the areas it came from.
+fn trash_dir(repo: &Path) -> PathBuf {
+    repo.join(".relay").join("trash")
+}
+
+/// Take the checkout at `path`, in one of Relay's own areas, out of its place at once and delete
+/// its files behind whoever asked: with a build in it there are tens of thousands of them, and
+/// closing its session waited for every one. `freed` is what it held. `false` when it could not
+/// be moved (another filesystem, say), and nothing was touched.
+fn discard(repo: &Path, path: &Path, freed: &mut u64) -> bool {
+    let trash = trash_dir(repo);
+    // A `.relay/trash` that is a link points out of the repository: not followed.
+    let real = || std::fs::symlink_metadata(&trash).is_ok_and(|meta| meta.is_dir());
+    if !real() && (std::fs::create_dir(&trash).is_err() || !real()) {
+        return false;
+    }
+    let to = trash.join(uuid::Uuid::new_v4().simple().to_string());
+    if std::fs::rename(path, &to).is_err() {
+        return false;
+    }
+    *freed += dir_size(&to);
+    empty_soon(vec![to]);
+    true
+}
+
+/// Delete `dirs` on a thread of their own, after everything else the machine does.
+fn empty_soon(dirs: Vec<PathBuf>) {
+    let started = std::thread::Builder::new().name("relay-trash".into()).spawn(move || {
+        crate::background_priority();
+        for dir in dirs {
+            if std::fs::remove_dir_all(&dir).is_err() {
+                // A folder its owner may not write in (Go's module cache makes them) keeps its files.
+                let mut inside = vec![dir.clone()];
+                while let Some(at) = inside.pop() {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o700));
+                    inside.extend(std::fs::read_dir(&at).into_iter().flatten().flatten()
+                        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir())).map(|entry| entry.path()));
+                }
+                if let Err(error) = std::fs::remove_dir_all(&dir) {
+                    tracing::warn!(dir = %dir.display(), %error, "a removed checkout's files could not all be deleted; the next start tries again");
+                }
+            }
+        }
+    });
+    if let Err(error) = started {
+        tracing::warn!(%error, "a removed checkout's files wait for the next start");
+    }
+}
+
+/// Delete what an engine that ended before it was done left in `repo`'s trash.
+pub fn empty_trash(repo: &Path) {
+    let trash = trash_dir(repo);
+    if !std::fs::symlink_metadata(&trash).is_ok_and(|meta| meta.is_dir()) {
+        return;
+    }
+    let left: Vec<PathBuf> = std::fs::read_dir(&trash).into_iter().flatten().flatten().map(|entry| entry.path()).collect();
+    if !left.is_empty() {
+        empty_soon(left);
+    }
 }
 
 /// Whether [`remove_rescuing`] would take `path` at all, without touching it: its canonical
@@ -847,6 +991,87 @@ mod status_tests {
         assert_eq!(back, Some(false), "a slot whose gitdir is a FIFO names no checkout");
     }
 
+    /// A pooled checkout leaves its place at once, what it held counted and its branch kept, its
+    /// files deleted behind; what an engine that ended too soon left is deleted at the next start.
+    #[test]
+    fn a_removed_checkout_is_gone_before_its_files_are() {
+        let directory = tempfile::tempdir().unwrap();
+        let repo = directory.path();
+        for args in [&["init", "-q", "-b", "main"][..], &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "one"]] {
+            git(repo, args).unwrap();
+        }
+        let path = pooled_path(repo, "calm-otter");
+        create(repo, &path, "relay/calm-otter", None).unwrap();
+        // A folder its owner may not write in, as Go's module cache has, is no reason to stay.
+        std::fs::create_dir_all(path.join("target/debug")).unwrap();
+        std::fs::write(path.join("target/debug/app"), b"build").unwrap();
+        std::fs::set_permissions(path.join("target/debug"), std::os::unix::fs::PermissionsExt::from_mode(0o500)).unwrap();
+        assert!(remove(repo, &path, true).unwrap() >= 5);
+        assert!(!path.exists());
+        assert_eq!(git(repo, &["worktree", "list", "--porcelain"]).unwrap().matches("worktree ").count(), 1);
+        assert!(git(repo, &["rev-parse", "--verify", "-q", "relay/calm-otter"]).is_ok());
+        let empty = || {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while std::fs::read_dir(trash_dir(repo)).unwrap().next().is_some() {
+                assert!(std::time::Instant::now() < until, "the files stayed");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+        empty();
+        std::fs::create_dir_all(trash_dir(repo).join("left/behind")).unwrap();
+        empty_trash(repo);
+        empty();
+        // The same name can be made again, on the branch that was kept.
+        create(repo, &path, "relay/calm-otter", None).unwrap();
+    }
+
+    /// A checkout of many files has its index written again in a later second than the files, so
+    /// git does not read them all at every status; its changes are still seen.
+    #[test]
+    fn a_new_checkouts_index_settles() {
+        let directory = tempfile::tempdir().unwrap();
+        let repo = directory.path();
+        git(repo, &["init", "-q", "-b", "main"]).unwrap();
+        for i in 0..1_200 {
+            std::fs::write(repo.join(format!("a-file-with-a-longer-name-{i}.txt")), b"one").unwrap();
+        }
+        git(repo, &["add", "."]).unwrap();
+        git(repo, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "one"]).unwrap();
+        let path = pooled_path(repo, "calm-otter");
+        create(repo, &path, "relay/calm-otter", None).unwrap();
+        // Changed in the same second and to the same size: what git's own caution is for.
+        std::fs::write(path.join("a-file-with-a-longer-name-7.txt"), b"two").unwrap();
+        let index = index_file(&path).unwrap();
+        let written = || std::fs::metadata(&index).unwrap().modified().unwrap();
+        let (made, until) = (written(), std::time::Instant::now() + std::time::Duration::from_secs(30));
+        while written() == made {
+            assert!(std::time::Instant::now() < until, "the index was not written again");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(written().duration_since(made).unwrap() >= std::time::Duration::from_secs(1));
+        assert_eq!(status_files(&path).unwrap().len(), 1);
+    }
+
+    /// `.relay/trash` linked to somewhere else is not written to: the checkout is removed as git does.
+    #[test]
+    fn a_linked_trash_is_left_alone() {
+        let directory = tempfile::tempdir().unwrap();
+        let (repo, elsewhere) = (directory.path().join("repo"), directory.path().join("elsewhere"));
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::fs::create_dir_all(repo.join(".relay")).unwrap();
+        for args in [&["init", "-q", "-b", "main"][..], &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "one"]] {
+            git(&repo, args).unwrap();
+        }
+        std::fs::write(elsewhere.join("mine"), b"kept").unwrap();
+        std::os::unix::fs::symlink(&elsewhere, trash_dir(&repo)).unwrap();
+        let path = pooled_path(&repo, "calm-otter");
+        create(&repo, &path, "relay/calm-otter", None).unwrap();
+        remove(&repo, &path, true).unwrap();
+        empty_trash(&repo);
+        assert!(!path.exists() && elsewhere.join("mine").exists());
+        assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 1);
+    }
+
     /// RA-347: a build dir reached through a symlinked parent is someone else's: neither purged
     /// nor counted. A real one is both, and the one-pass usage agrees with the purge.
     #[test]
@@ -907,5 +1132,24 @@ mod status_tests {
         let empty = root.join("empty");
         std::fs::create_dir(&empty).unwrap();
         assert_eq!(dir_size(&empty), 0);
+    }
+}
+
+#[cfg(test)]
+mod unreal_build_tests {
+    use super::*;
+
+    /// An Unreal checkout's Binaries, Intermediate and DerivedDataCache count as build output,
+    /// and Saved never does; in any other checkout those names are the project's own.
+    #[test]
+    fn an_unreal_checkouts_build_folders_are_build_output() {
+        let dir = tempfile::tempdir().unwrap();
+        for folder in ["Binaries", "Intermediate", "DerivedDataCache", "Saved", "target"] {
+            std::fs::create_dir(dir.path().join(folder)).unwrap();
+        }
+        let names = |wt: &Path| { let mut all: Vec<String> = build_dirs(wt).map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect(); all.sort(); all };
+        assert_eq!(names(dir.path()), ["target"]);
+        std::fs::write(dir.path().join("Game.uproject"), "{}").unwrap();
+        assert_eq!(names(dir.path()), ["Binaries", "DerivedDataCache", "Intermediate", "target"]);
     }
 }

@@ -1,0 +1,617 @@
+//! Paint: the layers of a recipe worked out pixel by pixel. Heights first, for all of the
+//! picture; then what stands over or under its neighbours is known, which the colours may ask
+//! for (dirt in a groove, wear on a crest), and the heights' slopes become the normal map.
+
+use super::bake::{High, Model, Under, NONE};
+use super::field::{Batch, Field, Frame, How, Laid, Pattern, Probes, Scene, Small, Worked};
+use super::{Kind, Layer, Paint, Rgb};
+use rayon::prelude::*;
+use relay_mesh::bvh::Bvh;
+use relay_mesh::math::{cross, len, mul, sub, unit, V3};
+use relay_mesh::Mesh;
+use std::sync::Arc;
+
+pub struct Ask<'a> {
+    pub model: &'a Model<'a>,
+    pub high: Option<&'a High>,
+    /// The face each pixel is on, two pixels past the pieces' edges too.
+    pub faces: &'a [u32],
+    /// What each pixel took from the detailed model; empty without one.
+    pub hits: &'a [Under],
+    pub side: usize,
+    pub margin: usize,
+    /// The coats of each material slot of the detailed model (of the light one without).
+    pub layers: Vec<Option<Vec<&'a Layer>>>,
+    pub over: Vec<&'a Layer>,
+    /// Which field is the red of ORM.
+    pub shade: Option<Field>,
+    /// The side in metres of a picture that repeats.
+    pub tile: Option<f32>,
+    /// Patterns kept from an earlier painting of this layout (`Baked`); empty for none.
+    pub worked: Vec<(Pattern, Arc<Worked>)>,
+    /// The normal map in 16 bits a channel.
+    pub deep: bool,
+}
+
+pub struct Done {
+    pub files: Vec<(Kind, Arc<Vec<u8>>)>,
+    pub probes: Probes,
+    pub mean: f32,
+    pub dark: f32,
+    pub light: f32,
+    pub notes: Vec<String>,
+}
+
+/// Places worked out at once.
+const RUN: usize = 256;
+
+fn uses_relief(f: &Field) -> bool {
+    let mut any = false;
+    f.each(&mut |x| any |= matches!(x, Field::Raised { .. } | Field::Sunk { .. }));
+    any
+}
+
+/// A layer for a flat picture, where no ray finds anything: near an edge is what stands out of
+/// the painted height, and in shade what lies under it.
+pub fn flat_layer(l: &Layer) -> Layer {
+    fn flat(f: &Field) -> Field {
+        let b = |f: &Field| Box::new(flat(f));
+        match f {
+            Field::Ao(r) => Field::Sunk { wide: r.min(0.05), by: r.min(0.05) * 0.3 }.turned(),
+            Field::Cavity(r) => Field::Sunk { wide: *r, by: r * 0.25 },
+            Field::Edge(r) => Field::Raised { wide: *r, by: r * 0.25 },
+            Field::Thin(_) => Field::Num(0.),
+            Field::Op { how, of } => Field::Op { how: *how, of: of.iter().map(flat).collect() },
+            Field::Step { of, a, b: to } => Field::Step { of: b(of), a: *a, b: *to },
+            Field::Curve { of, points } => Field::Curve { of: b(of), points: points.clone() },
+            Field::Wave { of, period } => Field::Wave { of: b(of), period: *period },
+            Field::Pow { of, by } => Field::Pow { of: b(of), by: *by },
+            f => f.clone(),
+        }
+    }
+    let paint = |p: &Option<Paint>| p.as_ref().map(|p| match p { Paint::Ramp(f, c) => Paint::Ramp(flat(f), c.clone()), p => p.clone() });
+    let of = |f: &Option<Field>| f.as_ref().map(flat);
+    Layer { color: paint(&l.color), glow: paint(&l.glow), rough: of(&l.rough), metal: of(&l.metal), height: of(&l.height), mask: of(&l.mask), ..l.clone() }
+}
+
+/// How each part of a mesh lies: its middle, and its three ways, the longest first.
+fn frames(m: &Mesh) -> Vec<Frame> {
+    let part = m.u32s("part");
+    let count = part.and_then(|p| p.iter().max()).map_or(1, |x| *x as usize + 1);
+    let mut sums = vec![(0f64, [0f64; 3], [0f64; 6]); count];
+    for f in 0..m.faces() {
+        let v = m.face_verts(f);
+        let a = m.face_area(f) as f64 / 3.;
+        let s = &mut sums[part.map_or(0, |p| p[f] as usize)];
+        for k in 0..3 {
+            // The middle of each edge: exact for a flat triangle.
+            let (p, q) = (m.positions[v[k] as usize], m.positions[v[(k + 1) % 3] as usize]);
+            let p: [f64; 3] = std::array::from_fn(|i| (p[i] as f64 + q[i] as f64) / 2.);
+            s.0 += a;
+            (0..3).for_each(|i| s.1[i] += a * p[i]);
+            for (i, (x, y)) in [(0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2)].into_iter().enumerate() {
+                s.2[i] += a * p[x] * p[y];
+            }
+        }
+    }
+    sums.iter().enumerate().map(|(i, (w, p, c))| {
+        let w = w.max(1e-12);
+        let at = p.map(|x| x / w);
+        let cov = |k: usize, x: usize, y: usize| c[k] / w - at[x] * at[y];
+        let m = [[cov(0, 0, 0), cov(3, 0, 1), cov(4, 0, 2)], [cov(3, 0, 1), cov(1, 1, 1), cov(5, 1, 2)], [cov(4, 0, 2), cov(5, 1, 2), cov(2, 2, 2)]];
+        Frame { at: at.map(|x| x as f32), axes: ways(m), seed: super::noise::hash(i as i32, 11, 5, 77) }
+    }).collect()
+}
+
+/// The three ways of a symmetric matrix, the greatest first (Jacobi's turns).
+fn ways(mut a: [[f64; 3]; 3]) -> [V3; 3] {
+    let mut v = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
+    for _ in 0..12 {
+        for (p, q) in [(0, 1), (0, 2), (1, 2)] {
+            if a[p][q].abs() < 1e-15 {
+                continue;
+            }
+            let t = 0.5 * (2. * a[p][q]).atan2(a[q][q] - a[p][p]);
+            let (s, c) = t.sin_cos();
+            for r in a.iter_mut() {
+                (r[p], r[q]) = (c * r[p] - s * r[q], s * r[p] + c * r[q]);
+            }
+            let (rp, rq) = (a[p], a[q]);
+            a[p] = std::array::from_fn(|k| c * rp[k] - s * rq[k]);
+            a[q] = std::array::from_fn(|k| s * rp[k] + c * rq[k]);
+            for r in v.iter_mut() {
+                (r[p], r[q]) = (c * r[p] - s * r[q], s * r[p] + c * r[q]);
+            }
+        }
+    }
+    let mut by: Vec<(f64, V3)> = (0..3).map(|k| (a[k][k], std::array::from_fn(|i| v[i][k] as f32))).collect();
+    by.sort_by(|x, y| y.0.total_cmp(&x.0));
+    let up = |v: V3| if v.iter().copied().fold(0f32, |m, x| if x.abs() > m.abs() + 1e-4 { x } else { m }) < 0. { mul(v, -1.) } else { v };
+    let (x, y) = (up(by[0].1), up(by[1].1));
+    [x, y, cross(x, y)]
+}
+
+/// The mean of a picture over squares `r` pixels either way, of the places that have one, twice over.
+fn blurred(h: &[f32], on: &[u32], side: usize, r: usize, wrap: bool) -> Vec<f32> {
+    // Rows, laid down as columns, twice: which is rows and columns, the right way up again.
+    let pass = |src: &[f32], w: &[f32]| -> (Vec<f32>, Vec<f32>) {
+        let mut rows = vec![(0f32, 0f32); side * side];
+        rows.par_chunks_mut(side).enumerate().for_each(|(y, row)| {
+            let (s, w) = (&src[y * side..(y + 1) * side], &w[y * side..(y + 1) * side]);
+            let at = |i: isize| -> Option<usize> { if wrap { Some(i.rem_euclid(side as isize) as usize) } else { (i >= 0 && i < side as isize).then_some(i as usize) } };
+            let (mut sum, mut all) = (0f64, 0f64);
+            let r = r as isize;
+            for i in -r..=r {
+                if let Some(i) = at(i) { sum += (s[i] * w[i]) as f64; all += w[i] as f64; }
+            }
+            for (x, o) in row.iter_mut().enumerate() {
+                *o = (if all > 1e-6 { (sum / all) as f32 } else { 0. }, (all / (2 * r + 1) as f64) as f32);
+                if let Some(i) = at(x as isize + r + 1) { sum += (s[i] * w[i]) as f64; all += w[i] as f64; }
+                if let Some(i) = at(x as isize - r) { sum -= (s[i] * w[i]) as f64; all -= w[i] as f64; }
+            }
+        });
+        let (mut a, mut b) = (vec![0f32; side * side], vec![0f32; side * side]);
+        a.par_chunks_mut(side * 16).zip(b.par_chunks_mut(side * 16)).enumerate().for_each(|(k, (a, b))| {
+            for y in 0..side {
+                for (i, x) in (k * 16..(k * 16 + 16).min(side)).enumerate() {
+                    (a[i * side + y], b[i * side + y]) = rows[y * side + x];
+                }
+            }
+        });
+        (a, b)
+    };
+    let w: Vec<f32> = on.par_iter().map(|f| f32::from(*f != NONE)).collect();
+    let (a, wa) = pass(h, &w);
+    let (b, wb) = pass(&a, &wa);
+    let (c, wc) = pass(&b, &wb);
+    pass(&c, &wc).0
+}
+
+struct Ctx<'a> {
+    ask: &'a Ask<'a>,
+    /// Metres a pixel on each face.
+    metres: Vec<f32>,
+}
+
+impl Ctx<'_> {
+    /// Walks a row in runs of one material and piece.
+    fn row(&self, y: usize, mut each: impl FnMut(&Batch, &[&Layer], usize)) {
+        let a = self.ask;
+        let side = a.side;
+        let slots = |m: u32| a.layers.get(m as usize).and_then(|l| l.as_ref());
+        let mut b = Batch::default();
+        let mut coats: Vec<&Layer> = Vec::new();
+        let (mut from, mut last) = (0, (NONE, NONE));
+        for x in 0..=side {
+            let face = if x < side { a.faces[y * side + x] } else { NONE };
+            let (piece, spot) = if face == NONE {
+                (NONE, None)
+            } else {
+                let (s, out) = a.model.spot(face, side, x as f32 + 0.5, y as f32 + 0.5, false);
+                let s = match a.high { Some(h) => h.moved(s, out, &a.hits[y * side + x]), None => s };
+                (a.model.layout.piece[face as usize], Some(s))
+            };
+            let kind = (piece, spot.map_or(NONE, |s| s.mat));
+            if !b.p.is_empty() && (kind != last || b.p.len() == RUN) {
+                each(&b, &coats, from);
+                b.clear();
+            }
+            let Some(s) = spot else { last = kind; continue };
+            if b.p.is_empty() {
+                from = x;
+                b.px = self.metres[face as usize];
+                if kind != last {
+                    coats.clear();
+                    coats.extend(slots(s.mat).into_iter().flatten().chain(&a.over));
+                }
+            }
+            last = kind;
+            b.p.push(s.p);
+            b.n.push(s.n);
+            b.flat.push(s.flat);
+            b.uv.push([(x as f32 + 0.5) / side as f32, (y as f32 + 0.5) / side as f32]);
+            b.part.push(s.part);
+            b.at.push((y * side + x) as u32);
+        }
+    }
+}
+
+fn run(f: &Field, b: &Batch, s: &Scene, out: &mut Vec<f32>) {
+    out.clear();
+    out.resize(b.p.len(), 0.);
+    f.run(b, s, out);
+}
+
+/// A layer's cover at each place, 0 to 1; false when it is nowhere.
+fn cover(l: &Layer, b: &Batch, s: &Scene, out: &mut Vec<f32>) -> bool {
+    match &l.mask {
+        None => { out.clear(); out.resize(b.p.len(), 1.); true }
+        Some(m) => {
+            run(m, b, s, out);
+            let mut any = false;
+            out.iter_mut().for_each(|x| { *x = x.clamp(0., 1.); any |= *x > 1e-3; });
+            any
+        }
+    }
+}
+
+fn colour(p: &Paint, b: &Batch, s: &Scene, scratch: &mut Vec<f32>, out: &mut Vec<V3>) {
+    out.clear();
+    let one = |c: &Rgb| c.map(|x| x as f32);
+    match p {
+        Paint::One(c) => out.resize(b.p.len(), one(c)),
+        Paint::Ramp(f, c) => {
+            run(f, b, s, scratch);
+            let c: Vec<V3> = c.iter().map(one).collect();
+            out.extend(scratch.iter().map(|t| {
+                let t = t.clamp(0., 1.) * (c.len() - 1) as f32;
+                let i = (t as usize).min(c.len().saturating_sub(2));
+                let (p, q) = (c[i], c[(i + 1).min(c.len() - 1)]);
+                std::array::from_fn(|k| p[k] + (q[k] - p[k]) * (t - i as f32))
+            }));
+        }
+    }
+}
+
+pub fn seen(x: f32) -> f32 {
+    let x = x.clamp(0., 1.);
+    if x <= 0.003_130_8 { x * 12.92 } else { 1.055 * x.powf(1. / 2.4) - 0.055 }
+}
+
+/// Linear light of a colour as it is written (`#8a6b4f` or 0 to 1).
+pub fn light(x: f64) -> f64 {
+    if x <= 0.040_45 { x / 12.92 } else { ((x + 0.055) / 1.055).powf(2.4) }
+}
+
+fn byte(x: f32) -> u8 {
+    (x.clamp(0., 1.) * 255. + 0.5) as u8
+}
+
+pub fn paint(ask: &Ask, probes: Probes) -> Done {
+    let side = ask.side;
+    let body = ask.high.map_or(ask.model.mesh, |h| &h.mesh);
+    let layout = ask.model.layout;
+    let mesh = ask.model.mesh;
+    let metres: Vec<f32> = (0..mesh.faces()).map(|f| {
+        let u = [0, 1, 2].map(|k| layout.uv[f * 3 + k]);
+        let flat = ((u[1][0] - u[0][0]) * (u[2][1] - u[0][1]) - (u[1][1] - u[0][1]) * (u[2][0] - u[0][0])).abs() / 2.;
+        if flat > 1e-14 { (mesh.face_area(f) / flat).sqrt() / side as f32 } else { 0.001 }
+    }).collect();
+    let mut sorted: Vec<f32> = metres.iter().zip(&layout.piece).filter(|(_, p)| **p != NONE).map(|(m, _)| *m).collect();
+    sorted.sort_unstable_by(f32::total_cmp);
+    let px = sorted.get(sorted.len() / 2).copied().unwrap_or(0.001);
+
+    // Everything the coats name that has to be found on the model once.
+    let mut scene = Scene { probes, tile: ask.tile, frames: frames(body), worked: ask.worked.clone(), ..Default::default() };
+    let coats: Vec<&Layer> = ask.layers.iter().flatten().flatten().chain(&ask.over).copied().collect();
+    let mut named: Vec<&Field> = Vec::new();
+    for l in &coats {
+        for f in l.fields() {
+            f.each(&mut |x| if matches!(x, Field::Line { .. } | Field::Stitch { .. } | Field::Stamp { .. } | Field::Raised { .. } | Field::Sunk { .. } | Field::Noise(_)) && !named.contains(&x) { named.push(x) });
+        }
+    }
+    let mut notes = Vec::new();
+    if named.iter().any(|f| matches!(f, Field::Line { .. } | Field::Stitch { .. } | Field::Stamp { .. })) {
+        let tree = Bvh::of(body);
+        let (lo, hi) = tree.bounds();
+        for f in &named {
+            match f {
+                Field::Line { points, .. } | Field::Stitch { points, .. } if !scene.lines.iter().any(|l| l.is(points)) => scene.lines.push(Laid::new(points, &tree)),
+                Field::Stamp { at, up, dir, .. } => {
+                    let at = at.map(|x| x as f32);
+                    let Some((_, on, t)) = tree.nearest(at, len(sub(hi, lo)) * 2. + len(sub(at, lo))) else { continue };
+                    let [a, b, c] = tree.triangles()[t as usize];
+                    let z = dir.map_or_else(|| unit(cross(sub(b, a), sub(c, a))), |d| unit(d.map(|x| -x as f32)));
+                    let up = up.map(|x| x as f32);
+                    let up = if cross(up, z).iter().all(|x| x.abs() < 1e-3) { [0., 1., 0.] } else { up };
+                    let x = unit(cross(up, z));
+                    scene.stamps.push(((*f).clone(), on, [x, cross(z, x), z]));
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut fine: Vec<String> = Vec::new();
+    for f in &named {
+        if let Field::Noise(p) = f {
+            if p.finest() < 2. * px as f64 && p.kind != super::field::Kind::Scratches {
+                let kind = serde_json::to_value(p.kind).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
+                let n = format!("{kind} {:.1} mm", p.finest() * 1e3);
+                if !fine.contains(&n) {
+                    fine.push(n);
+                }
+            }
+        }
+    }
+    if !fine.is_empty() {
+        let more = if side < 4096 { format!("size={}", side * 2) } else { "dense={...}".to_string() };
+        notes.push(format!("finer than two pixels ({:.2} mm each) and so not to be seen: {}; larger, or {more}", px * 1e3, fine.join(", ")));
+    }
+
+    // Heights.
+    let ctx = Ctx { ask, metres };
+    let tall = coats.iter().any(|l| l.height.is_some());
+    let mut height = if tall { vec![0f32; side * side] } else { Vec::new() };
+    if tall {
+        height.par_chunks_mut(side).enumerate().for_each_init(|| (Vec::new(), Vec::new()), |(m, h), (y, row)| {
+            ctx.row(y, |b, coats, from| {
+                let row = &mut row[from..from + b.p.len()];
+                for l in coats {
+                    let Some(f) = &l.height else {
+                        if l.fill > 0. && !l.mask.as_ref().is_some_and(uses_relief) && cover(l, b, &scene, m) {
+                            row.iter_mut().zip(m.iter()).for_each(|(r, m)| *r *= 1. - m * l.fill as f32);
+                        }
+                        continue;
+                    };
+                    // What stands out is known only once all heights are: such a coat has none.
+                    if l.mask.as_ref().is_some_and(uses_relief) || uses_relief(f) || !cover(l, b, &scene, m) {
+                        continue;
+                    }
+                    run(f, b, &scene, h);
+                    for ((r, h), m) in row.iter_mut().zip(h.iter()).zip(m.iter()) {
+                        *r = *r * (1. - m * l.fill as f32) + h * m;
+                    }
+                }
+            });
+        });
+        let fine = (6. * px as f64).max(0.002);
+        let mut wides = vec![fine];
+        for f in &named {
+            if let Field::Raised { wide, .. } | Field::Sunk { wide, .. } = f {
+                if !wides.contains(wide) { wides.push(*wide) }
+            }
+        }
+        scene.relief = wides.iter().map(|w| {
+            let r = ((*w as f32 / px / 2.) as usize).clamp(1, side / 4);
+            let mut b = blurred(&height, ask.faces, side, r, ask.tile.is_some());
+            b.par_iter_mut().zip(&height).for_each(|(b, h)| *b = h - *b);
+            (*w, b)
+        }).collect();
+    }
+    let fine = scene.relief.first().map(|(w, r)| (*w as f32, r));
+
+    // Colours, and the ways the surface faces.
+    let glows = coats.iter().any(|l| l.glow.is_some());
+    let mut color = vec![0u8; side * side * 3];
+    let deep = 1 + usize::from(ask.deep);
+    let mut normal = vec![128u8; side * side * 3 * deep];
+    let mut orm = vec![0u8; side * side * 3];
+    let mut glow = vec![0u8; if glows { side * side * 3 } else { side }];
+    let piece = |i: usize| -> u32 { match ask.faces[i] { NONE => NONE, f => layout.piece[f as usize] } };
+    let slope = |i: usize, f: u32| -> [f32; 2] {
+        if !tall {
+            return [0.; 2];
+        }
+        let (x, y) = (i % side, i / side);
+        let own = layout.piece[f as usize];
+        let near = |dx: isize, dy: isize| -> Option<f32> {
+            let (i, j) = (x as isize + dx, y as isize + dy);
+            let n = side as isize;
+            let j = if ask.tile.is_some() { j.rem_euclid(n) * n + i.rem_euclid(n) } else if i < 0 || j < 0 || i >= n || j >= n { return None } else { j * n + i };
+            (piece(j as usize) == own).then(|| height[j as usize])
+        };
+        let m = ctx.metres[f as usize];
+        let one = |a: Option<f32>, b: Option<f32>| match (a, b) {
+            (Some(a), Some(b)) => (b - a) / (2. * m),
+            (Some(a), None) => (height[i] - a) / m,
+            (None, Some(b)) => (b - height[i]) / m,
+            _ => 0.,
+        };
+        // Rows go down, green goes up.
+        [one(near(-1, 0), near(1, 0)), one(near(0, 1), near(0, -1))]
+    };
+    let rows = color.par_chunks_mut(side * 3).zip(normal.par_chunks_mut(side * 3 * deep)).zip(orm.par_chunks_mut(side * 3)).zip(glow.par_chunks_mut(if glows { side * 3 } else { 1 }));
+    let sums: Vec<[f64; 4]> = rows.enumerate().map_init(|| (Vec::new(), Vec::new(), Vec::new()), |(m, v, c), (y, (((color, normal), orm), glow))| {
+        let mut sum = [0f64; 4];
+        ctx.row(y, |b, coats, from| {
+            let n = b.p.len();
+            let (mut col, mut rough, mut metal, mut lit) = (vec![[0.21f32; 3]; n], vec![0.6f32; n], vec![0f32; n], vec![[0f32; 3]; n]);
+            for l in coats {
+                if l.color.is_none() && l.rough.is_none() && l.metal.is_none() && l.glow.is_none() || !cover(l, b, &scene, m) {
+                    continue;
+                }
+                if let Some(p) = &l.color {
+                    colour(p, b, &scene, v, c);
+                    for ((o, c), m) in col.iter_mut().zip(c.iter()).zip(m.iter()) {
+                        *o = std::array::from_fn(|k| o[k] + (if l.multiply { o[k] * c[k] } else { c[k] } - o[k]) * m);
+                    }
+                }
+                for (f, to) in [(&l.rough, &mut rough), (&l.metal, &mut metal)] {
+                    if let Some(f) = f {
+                        run(f, b, &scene, v);
+                        to.iter_mut().zip(v.iter()).zip(m.iter()).for_each(|((o, v), m)| *o += (v - *o) * m);
+                    }
+                }
+                if let Some(p) = &l.glow {
+                    colour(p, b, &scene, v, c);
+                    for ((o, c), m) in lit.iter_mut().zip(c.iter()).zip(m.iter()) {
+                        *o = std::array::from_fn(|k| o[k] + (c[k] - o[k]) * m);
+                    }
+                }
+            }
+            match &ask.shade { Some(f) => run(f, b, &scene, v), None => { v.clear(); v.resize(n, 1.) } }
+            for i in 0..n {
+                let (at, x) = (b.at[i] as usize, (from + i) * 3);
+                let c = col[i].map(seen);
+                (0..3).for_each(|k| color[x + k] = byte(c[k]));
+                let bright = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+                sum[0] += 1.;
+                sum[1] += bright as f64;
+                sum[2] += f64::from(bright < 0.04);
+                sum[3] += f64::from(bright > 0.97);
+                // What the painted height itself hides from the sky.
+                let small = fine.map_or(1., |(w, r)| 1. - (-r[at] / w * 2.5).clamp(0., 0.7));
+                orm[x] = byte(v[i] * small);
+                orm[x + 1] = byte(rough[i].clamp(0.03, 1.));
+                orm[x + 2] = byte(metal[i]);
+                if glows {
+                    (0..3).for_each(|k| glow[x + k] = byte(seen(lit[i][k])));
+                }
+                let base = ask.hits.get(at).map_or([0., 0.], |u| u.n);
+                let up = (1. - base[0] * base[0] - base[1] * base[1]).max(0.0025).sqrt();
+                let s = slope(at, ask.faces[at]);
+                let w = unit([base[0] / up - s[0], base[1] / up - s[1], 1.]);
+                if ask.deep {
+                    (0..3).for_each(|k| normal[(x + k) * 2..][..2].copy_from_slice(&(((w[k] * 0.5 + 0.5).clamp(0., 1.) * 65535. + 0.5) as u16).to_be_bytes()));
+                } else {
+                    (0..3).for_each(|k| normal[x + k] = byte(w[k] * 0.5 + 0.5));
+                }
+            }
+        });
+        sum
+    }).collect();
+    let sum = sums.iter().fold([0f64; 4], |a, b| std::array::from_fn(|k| a[k] + b[k]));
+    let all = sum[0].max(1.);
+
+    // Between the pieces: the nearest one's colour, so that smaller copies do not bleed.
+    if ask.tile.is_none() {
+        let from = spread(ask.faces, side, ask.margin);
+        rayon::join(|| rayon::join(|| fill::<3>(&mut color, &from, None), || if ask.deep { fill(&mut normal, &from, Some([128, 0, 128, 0, 255, 255])) } else { fill(&mut normal, &from, Some([128, 128, 255])) }), || rayon::join(|| fill::<3>(&mut orm, &from, None), || if glows { fill(&mut glow, &from, Some([0; 3])) }));
+    }
+    let gray = |v: &[f32], n: usize, on: &dyn Fn(usize) -> bool, lo: f32, hi: f32| -> Vec<u8> {
+        let step = n.div_ceil(1024);
+        let m = n / step;
+        let by = 1. / (hi - lo).max(1e-9);
+        let g: Vec<u8> = (0..m * m).map(|i| { let at = (i / m * step) * n + i % m * step; if on(at) { byte((v[at] - lo) * by) } else { 0 } }).collect();
+        png(&g, m, png::ColorType::Grayscale)
+    };
+    let mut files: Vec<(Kind, Arc<Vec<u8>>)> = Vec::new();
+    let ((a, b), (c, d)) = rayon::join(|| rayon::join(|| png(&color, side, png::ColorType::Rgb), || if ask.deep { png_deep(&normal, side) } else { png(&normal, side, png::ColorType::Rgb) }), || rayon::join(|| png(&orm, side, png::ColorType::Rgb), || glows.then(|| png(&glow, side, png::ColorType::Rgb))));
+    files.extend([(Kind::Color, Arc::new(a)), (Kind::Normal, Arc::new(b)), (Kind::Orm, Arc::new(c))]);
+    files.extend(d.map(|d| (Kind::Glow, Arc::new(d))));
+    if tall {
+        let (lo, hi) = height.par_iter().fold(|| (0f32, 0f32), |a, h| (a.0.min(*h), a.1.max(*h))).reduce(|| (0., 0.), |a, b| (a.0.min(b.0), a.1.max(b.1)));
+        files.push((Kind::Height, Arc::new(gray(&height, side, &|i| ask.faces[i] != NONE, lo, hi))));
+    }
+    if let Some((_, Small { side, v })) = scene.probes.iter().find(|(f, _)| matches!(f, Field::Edge(_))) {
+        files.push((Kind::Edge, Arc::new(gray(v, *side, &|_| true, 0., 1.))));
+    }
+    let share = |x: f64| (x / all) as f32;
+    Done { files, probes: scene.probes, mean: share(sum[1]), dark: share(sum[2]), light: share(sum[3]), notes }
+}
+
+/// For each pixel, the nearest that is painted within `margin`, or none.
+fn spread(faces: &[u32], side: usize, margin: usize) -> Vec<u32> {
+    let mut at: Vec<u32> = faces.par_iter().enumerate().map(|(i, f)| if *f == NONE { NONE } else { i as u32 }).collect();
+    let mut had = at.clone();
+    for step in 0..margin.saturating_sub(1) {
+        had.par_iter_mut().zip(&at).for_each(|(h, a)| *h = *a);
+        at.par_chunks_mut(side).enumerate().for_each(|(y, row)| {
+            for (x, p) in row.iter_mut().enumerate().filter(|(_, p)| **p == NONE) {
+                let look = |dx: i32, dy: i32| -> u32 {
+                    let (i, j) = (x as i32 + dx, y as i32 + dy);
+                    if i < 0 || j < 0 || i >= side as i32 || j >= side as i32 { NONE } else { had[j as usize * side + i as usize] }
+                };
+                // Straight, and across every other time: as round as steps get.
+                let four = [(-1, 0), (1, 0), (0, -1), (0, 1)].into_iter();
+                let more = [(-1, -1), (1, -1), (-1, 1), (1, 1)].into_iter().take(if step % 2 == 1 { 4 } else { 0 });
+                *p = four.chain(more).map(|(a, b)| look(a, b)).find(|n| *n != NONE).unwrap_or(NONE);
+            }
+        });
+    }
+    at
+}
+
+fn fill<const N: usize>(img: &mut [u8], from: &[u32], rest: Option<[u8; N]>) {
+    let rest = rest.unwrap_or_else(|| {
+        let (n, s) = img.as_chunks::<N>().0.par_iter().zip(from).enumerate().filter(|(i, (_, f))| **f == *i as u32).fold(|| (0u64, [0u64; N]), |a, (_, (p, _))| (a.0 + 1, std::array::from_fn(|k| a.1[k] + p[k] as u64))).reduce(|| (0, [0; N]), |a, b| (a.0 + b.0, std::array::from_fn(|k| a.1[k] + b.1[k])));
+        s.map(|x| (x / n.max(1)) as u8)
+    });
+    let had = img.to_vec();
+    let had = had.as_chunks::<N>().0;
+    img.as_chunks_mut::<N>().0.par_iter_mut().zip(from).enumerate().for_each(|(i, (p, f))| {
+        if *f != i as u32 {
+            *p = if *f == NONE { rest } else { had[*f as usize] };
+        }
+    });
+}
+
+pub fn png(data: &[u8], side: usize, color: png::ColorType) -> Vec<u8> {
+    written(data, side, data.len() / side / color.samples(), color, png::BitDepth::Eight)
+}
+
+/// Three channels of 16 bits, the high byte first.
+fn png_deep(data: &[u8], side: usize) -> Vec<u8> {
+    written(data, side, data.len() / side / 6, png::ColorType::Rgb, png::BitDepth::Sixteen)
+}
+
+fn written(data: &[u8], wide: usize, tall: usize, color: png::ColorType, depth: png::BitDepth) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut e = png::Encoder::new(&mut out, wide as u32, tall as u32);
+    e.set_color(color);
+    e.set_depth(depth);
+    e.set_compression(png::Compression::Fast);
+    e.write_header().and_then(|mut w| w.write_image_data(data)).expect("a picture in memory");
+    out
+}
+
+/// A picture's pixels: width, and red, green and blue of each (a grey one three times over).
+pub fn pixels(bytes: &[u8]) -> Result<(usize, Vec<[u8; 3]>), String> {
+    let mut d = png::Decoder::new(std::io::Cursor::new(bytes));
+    d.set_transformations(png::Transformations::normalize_to_color8());
+    let mut r = d.read_info().map_err(|e| e.to_string())?;
+    let mut buf = vec![0; r.output_buffer_size().ok_or("too large")?];
+    let i = r.next_frame(&mut buf).map_err(|e| e.to_string())?;
+    let n = i.color_type.samples();
+    Ok((i.width as usize, buf[..i.buffer_size()].chunks_exact(n).map(|p| if n < 3 { [p[0]; 3] } else { [p[0], p[1], p[2]] }).collect()))
+}
+
+/// The pixels of a colour picture of ours from 0 to 255, as fine as they are written.
+pub fn fine_pixels(bytes: &[u8]) -> Vec<[f32; 3]> {
+    match deep(bytes) {
+        Some((_, v)) => v.as_chunks::<6>().0.iter().map(|p| std::array::from_fn(|k| u16::from_be_bytes([p[k * 2], p[k * 2 + 1]]) as f32 / 257.)).collect(),
+        None => pixels(bytes).map(|(_, p)| p.iter().map(|p| p.map(f32::from)).collect()).unwrap_or_default(),
+    }
+}
+
+/// The side and bytes of a picture with 16 bits a channel; none of any other.
+fn deep(bytes: &[u8]) -> Option<(usize, Vec<u8>)> {
+    let mut r = png::Decoder::new(std::io::Cursor::new(bytes)).read_info().ok()?;
+    if r.info().bit_depth != png::BitDepth::Sixteen || r.info().color_type != png::ColorType::Rgb {
+        return None;
+    }
+    let mut buf = vec![0; r.output_buffer_size()?];
+    r.next_frame(&mut buf).ok()?;
+    Some((r.info().width as usize, buf))
+}
+
+/// The same normal map with green down, as DirectX and Unreal have it.
+pub fn green_down(bytes: &[u8]) -> Vec<u8> {
+    if let Some((side, mut v)) = deep(bytes) {
+        v.as_chunks_mut::<6>().0.iter_mut().for_each(|p| (p[2], p[3]) = (!p[2], !p[3]));
+        return png_deep(&v, side);
+    }
+    let Ok((side, p)) = pixels(bytes) else { return bytes.to_vec() };
+    let flat: Vec<u8> = p.iter().flat_map(|p| [p[0], 255 - p[1], p[2]]).collect();
+    png(&flat, side, png::ColorType::Rgb)
+}
+
+/// What a sum of fields adds up to, for presets: `a` where `t` is 0 and `b` where it is 1.
+pub fn between(t: Field, a: f64, b: f64) -> Field {
+    Field::Op { how: How::Add, of: vec![Field::Num(a), t * (b - a)] }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use relay_mesh::math::dot;
+
+    #[test]
+    fn a_long_thing_lies_along_its_grain() {
+        let mut m = crate::shapes::part_mesh(&crate::recipe::Part { shape: crate::recipe::Shape::Box { size: [0.1, 1., 0.05], bev: 0., seg: 1 }, mat: "A".into(), inside: None, xf: relay_mesh::math::Xf::IDENTITY, grain: 0, uv: crate::recipe::Uv::Box, uvscale: 1., wear_all: 0., offset: false, span: Default::default() }, "A", 0, 0, 0, &Default::default()).unwrap();
+        m = m.triangulate();
+        let f = frames(&m);
+        assert!(dot(f[0].axes[0], [0., 1., 0.]) > 0.999 && dot(f[0].axes[1], [1., 0., 0.]) > 0.999, "{:?}", f[0]);
+        assert!(len(f[0].at) < 1e-5);
+    }
+
+    #[test]
+    fn a_blur_keeps_a_flat_picture_flat_and_wraps() {
+        let on = vec![0u32; 64 * 64];
+        let h: Vec<f32> = (0..64 * 64).map(|i| (i % 64) as f32).collect();
+        let b = blurred(&vec![2.; 64 * 64], &on, 64, 5, false);
+        assert!(b.iter().all(|x| (x - 2.).abs() < 1e-4));
+        let b = blurred(&h, &on, 64, 3, true);
+        assert!((b[32 * 64 + 30] - 30.).abs() < 1e-3 && b[32 * 64] > 10.);
+    }
+}

@@ -1,0 +1,770 @@
+//! Cloth (docs/ART.md, "Cloth"): pieces of a fabric dropped on things, hung, blown up or worn,
+//! simulated until they lie still, then given a thickness and a hem. [`make`] is what a recipe's
+//! `cloth.*` becomes; what fell is kept by everything it depended on, in memory and on disk, so
+//! the simulation runs once however often the recipe is built.
+
+pub mod hit;
+pub mod pattern;
+pub mod solve;
+pub mod sway;
+pub mod trim;
+pub mod wear;
+
+use crate::cache::Key;
+use crate::recipe::{Cloth, Cut, Fabric, Fall, Pin, Shape};
+use crate::shapes::shape_mesh;
+use crate::solid::{files_of, Files};
+use hit::Wall;
+use pattern::Pattern;
+use relay_mesh::{Data, Domain, Mesh};
+use serde::Serialize;
+use solve::*;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock};
+
+/// Bumped when the simulation would come out another way: what is on disk is then not used. Assets
+/// made with it are kept by `cache::ENGINE_VERSION`, which goes up with it.
+const VERSION: &str = "cloth 2";
+/// How many fallen cloths stay in memory.
+const KEPT: usize = 48;
+
+/// Each with how thick it is.
+pub const FABRICS: &[(&str, Fabric, f64)] = &[
+    ("cotton", Fabric { weight: 0.18, stretch: 3000., shear: 60., bend: 1.5e-5, air: 1.2 }, 0.0016),
+    ("linen", Fabric { weight: 0.24, stretch: 4000., shear: 90., bend: 4e-5, air: 1.2 }, 0.002),
+    ("wool", Fabric { weight: 0.38, stretch: 1500., shear: 60., bend: 9e-5, air: 1.2 }, 0.0045),
+    ("silk", Fabric { weight: 0.08, stretch: 2500., shear: 25., bend: 2.5e-6, air: 1.8 }, 0.0008),
+    ("denim", Fabric { weight: 0.42, stretch: 6000., shear: 250., bend: 1.6e-4, air: 1. }, 0.0024),
+    ("canvas", Fabric { weight: 0.5, stretch: 8000., shear: 400., bend: 4e-4, air: 1. }, 0.0026),
+    ("leather", Fabric { weight: 0.85, stretch: 7000., shear: 900., bend: 1.1e-3, air: 0.8 }, 0.003),
+];
+
+/// What is said of a cloth after it fell.
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
+pub struct Said {
+    pub points: usize,
+    /// The cloth's own time until it lay still, and how long that took to work out.
+    pub seconds: f64,
+    pub ms: f64,
+    pub settled: bool,
+    /// How fast it still moves, millimetres a second: the fastest hundredth.
+    pub speed_mm: f64,
+    /// How much longer its threads are than they were, per cent: the worst twentieth. On the slant all cloth gives.
+    pub stretch: f64,
+    /// How far any of it is inside what it lies on, in millimetres.
+    pub inside_mm: f64,
+    /// Places where it passes through itself.
+    pub crossings: usize,
+    /// What is wrong with it, with what to change; none when it is good.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub findings: Vec<Finding>,
+}
+
+/// Something wrong with how a cloth fell.
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
+pub struct Finding {
+    pub message: String,
+    pub fix: String,
+    /// It would be seen: the asset fails its check.
+    pub bad: bool,
+}
+
+impl Said {
+    /// What a build says of it: numbers only, its findings are among the asset's.
+    pub fn brief(&self) -> serde_json::Value {
+        let mut v = serde_json::to_value(self).unwrap_or_default();
+        v.as_object_mut().map(|o| o.remove("findings"));
+        v
+    }
+}
+
+/// A cloth where it came to rest: the middle of it, as one sheet.
+pub struct Fallen {
+    pub pattern: Pattern,
+    pub said: Said,
+}
+
+type Slot = Arc<OnceLock<Result<Arc<Fallen>, String>>>;
+type Held = Mutex<(HashMap<Key, (Slot, u64)>, u64)>;
+
+fn held() -> &'static Held {
+    static HELD: OnceLock<Held> = OnceLock::new();
+    HELD.get_or_init(Default::default)
+}
+
+static DISK: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// Where fallen cloth is kept between runs; the daemon's cache folder.
+pub fn keep_in(dir: PathBuf) {
+    let dir = dir.join("cloth");
+    if std::fs::create_dir_all(&dir).is_ok() {
+        *DISK.lock().unwrap_or_else(|e| e.into_inner()) = Some(dir);
+    }
+}
+
+fn key(f: &Fall, files: &Files) -> Key {
+    let mut h = blake3::Hasher::new();
+    h.update(VERSION.as_bytes()).update(serde_json::to_string(f).expect("cloth").as_bytes());
+    let mut read = Vec::new();
+    files_of_fall(f, &mut read);
+    read.iter().for_each(|p| { h.update(&files.get(*p).map_or([0; 32], |(k, _)| *k)); });
+    *h.finalize().as_bytes()
+}
+
+pub fn files_of_fall<'a>(f: &'a Fall, out: &mut Vec<&'a str>) {
+    f.on.iter().for_each(|s| files_of(s, out));
+    if let Cut::Wear(w) = &f.cut {
+        files_of(&w.on, out);
+    }
+}
+
+/// The cloth at rest, from what is kept when nothing it depends on changed.
+pub fn fallen(f: &Fall, files: &Files) -> Result<Arc<Fallen>, String> {
+    let key = key(f, files);
+    let slot = {
+        let mut h = held().lock().unwrap_or_else(|e| e.into_inner());
+        h.1 += 1;
+        let now = h.1;
+        if h.0.len() >= KEPT && !h.0.contains_key(&key) {
+            // Never one still being made: someone is waiting for it.
+            if let Some(old) = h.0.iter().filter(|(_, (s, _))| s.get().is_some()).min_by_key(|(_, (_, used))| *used).map(|(k, _)| *k) {
+                h.0.remove(&old);
+            }
+        }
+        let e = h.0.entry(key).or_insert_with(|| (Slot::default(), now));
+        e.1 = now;
+        e.0.clone()
+    };
+    slot.get_or_init(|| {
+        let file = DISK.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|d| d.join(format!("{}.cloth", crate::cache::hex(&key))));
+        if let Some(c) = file.as_ref().and_then(|p| std::fs::read(p).ok()).and_then(|b| read(&b)) {
+            return Ok(Arc::new(c));
+        }
+        // On threads of its own, waited for by a plain join. Two parts of an asset may want one cloth
+        // (a pillow and its piping), and a pool's thread that waits for another pool takes up other
+        // work meanwhile: were that the second part, it would wait for itself for ever.
+        let n = crate::threads::allowed().min(4);
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(n).build().map_err(|e| format!("no threads for the cloth: {e}"))?;
+        let made = std::thread::scope(|s| s.spawn(|| pool.install(|| drop(f, files))).join()).unwrap_or_else(|e| std::panic::resume_unwind(e))?;
+        if let Some(p) = file {
+            let _ = crate::service::write_atomic(&p, &write(&made));
+        }
+        Ok(Arc::new(made))
+    }).clone()
+}
+
+/// The pattern cut and laid.
+fn cut(f: &Fall, files: &Files, walls: &[Wall]) -> Result<Pattern, String> {
+    let mut p = match &f.cut {
+        Cut::Rect { w, h, lay } => {
+            let (mut p, _) = pattern::rect(*w, *h, f.step);
+            match lay {
+                Some(l) => {
+                    if l.len() != p.at.len() {
+                        return Err("the cloth's lay is not of its grid".into());
+                    }
+                    p.at.clone_from(l);
+                }
+                None => p.at.iter_mut().for_each(|q| *q = [q[0] - w / 2., q[1] - h / 2., 0.]),
+            }
+            p
+        }
+        Cut::Sheet { outer, holes } => pattern::outline(outer, holes, f.step)?.0,
+        Cut::Pillow { w, h, fill, pucker } => pattern::pillow(*w, *h, f.step, *fill, *pucker),
+        Cut::Cushion { w, d, h, r, fill, pucker } => pattern::cushion(*w, *d, *h, *r, f.step, *fill, *pucker)?,
+        Cut::Curtain { w, h, span, folds } => pattern::curtain(*w, *h, *span, *folds, f.step, f.seed),
+        Cut::Wear(w) => wear::shell(w, files, &walls[walls.len() - 1], f.step, f.gap)?,
+    };
+    if f.rumple > 0. {
+        p.rumple(f.rumple, f.seed);
+    }
+    if f.slack != 0. && !matches!(f.cut, Cut::Wear(_)) {
+        let k = 1. / (1. + f.slack);
+        p.at.iter_mut().for_each(|q| *q = mul(*q, k));
+    }
+    let xf = match f.at {
+        Some(x) => Some(x),
+        // Over the middle of what it falls on, just clear of it.
+        None if !walls.is_empty() && !matches!(f.cut, Cut::Wear(_)) => {
+            let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+            for w in walls {
+                let (a, b) = w.bounds();
+                (0..3).for_each(|k| { lo[k] = lo[k].min(a[k] as f64); hi[k] = hi[k].max(b[k] as f64); });
+            }
+            let under = p.at.iter().map(|q| q[2]).fold(f64::MAX, f64::min);
+            Some(relay_mesh::math::Xf::translate([(lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2., hi[2] - under + f.gap + 0.004]))
+        }
+        None => None,
+    };
+    if let Some(x) = xf {
+        let m = x.0;
+        p.at.iter_mut().for_each(|q| *q = std::array::from_fn(|r| m[r][0] * q[0] + m[r][1] * q[1] + m[r][2] * q[2] + m[r][3]));
+    }
+    // ---- held points
+    for pin in &f.pin {
+        let near = |d: &dyn Fn(usize) -> f64| (0..p.at.len()).min_by(|a, b| d(*a).total_cmp(&d(*b))).map(|i| i as u32);
+        match pin {
+            Pin::Line(n) if n == "corners" => {
+                let ends: Vec<u32> = p.lines.iter().filter(|l| !l.2).flat_map(|l| [l.1[0], l.1[l.1.len() - 1]]).collect();
+                if ends.is_empty() {
+                    return Err("pin=\"corners\" is for cloth.rect; pin a place of the pattern: (x, y)".into());
+                }
+                p.held.extend(ends);
+            }
+            Pin::Line(n) => {
+                let l: Vec<u32> = p.lines.iter().filter(|l| l.0 == n).flat_map(|l| l.1.clone()).collect();
+                if l.is_empty() {
+                    return Err(format!("this cloth has no line named {n:?}; it has {}", names(&p)));
+                }
+                p.held.extend(l);
+            }
+            Pin::Flat(q) => {
+                let mut at = vec![[f64::MAX; 2]; p.at.len()];
+                p.tris.iter().zip(&p.flat).for_each(|(t, f)| (0..3).for_each(|k| at[t[k] as usize] = f[k]));
+                p.held.extend(near(&|i| (at[i][0] - q[0]).powi(2) + (at[i][1] - q[1]).powi(2)));
+            }
+            Pin::At(q) => p.held.extend(near(&|i| len(sub(p.at[i], *q)))),
+        }
+    }
+    p.held.sort_unstable();
+    p.held.dedup();
+    p.uneven(f.step * 0.03);
+    Ok(p)
+}
+
+fn names(p: &Pattern) -> String {
+    let mut n: Vec<&str> = p.lines.iter().map(|l| l.0).collect();
+    n.dedup();
+    n.join(", ")
+}
+
+fn drop(f: &Fall, files: &Files) -> Result<Fallen, String> {
+    let t = std::time::Instant::now();
+    let mut on: Vec<Mesh> = f.on.iter().map(|s| shape_mesh(s, files)).collect::<Result<_, _>>()?;
+    if let Cut::Wear(w) = &f.cut {
+        let body = wear::on(w, files)?;
+        if body.faces() == 0 {
+            return Err("what it is worn on has no skin".into());
+        }
+        on.push(wear::wrapped(&body)?);
+    }
+    let walls: Vec<Wall> = on.iter().map(Wall::new).collect();
+    let mut p = cut(f, files, &walls)?;
+    if p.at.len() > 60_000 {
+        return Err(format!("{} points is more than cloth is worked with (60,000): use a larger step than {} m", p.at.len(), f.step));
+    }
+    // Where it starts inside something it would be thrown out of it.
+    let deep = p.at.iter().enumerate().filter(|(i, _)| p.held.binary_search(&(*i as u32)).is_err()).filter_map(|(_, q)| walls.iter().filter_map(|w| w.look(*q, 0.5)).map(|l| (l.0, *q)).min_by(|a, b| a.0.total_cmp(&b.0))).min_by(|a, b| a.0.total_cmp(&b.0));
+    if let Some((d, q)) = deep.filter(|d| d.0 < -0.03 && f.at.is_some()) {
+        return Err(format!("the cloth starts {:.1} cm inside what it falls on, at ({:.3}, {:.3}, {:.3}): start it higher, or leave `at` out", -d * 100., q[0], q[1], q[2]));
+    }
+    let mut b = p.body(&f.fabric, f.step, 1.);
+    let rules = Rules { walls: &walls, floor: f.floor, gap: f.gap, least: f.least, apart: if f.layers { (f.gap * 1.3).min(f.step * 0.6) } else { 0. }, friction: f.friction, gravity: 9.81 * f.gravity, wind: f.wind, air: f.fabric.air, time: f.time, rate: (24. / f.step).clamp(1000., 3000.) * if matches!(f.cut, Cut::Wear(_)) { 1.5 } else { 1. } };
+    let fell = fall(&mut b, &rules)?;
+    // ---- a last touch: shivers of a grid's width ironed out, then clear of everything
+    let free: Vec<bool> = b.at.iter().map(|q| walls.iter().all(|w| w.look(*q, 0.03).is_none_or(|l| l.0 > f.gap * 2.)) && f.floor.is_none_or(|z| q[2] - z > f.gap * 2.)).collect();
+    b.at = even(&b, 0.35, &free);
+    out_of(&mut b, &walls, f.floor, f.gap - 0.0005, f.least - 0.0003);
+    let x = std::mem::take(&mut b.at);
+    let mut long: Vec<f64> = b.ties.iter().filter(|t| t.k >= f.fabric.stretch * if p.woven { 0.8 } else { 0.4 }).map(|t| len(sub(x[t.v[0] as usize], x[t.v[1] as usize])) / t.rest - 1.).collect();
+    long.sort_unstable_by(f64::total_cmp);
+    let stretch = long.get(long.len() * 19 / 20).copied().unwrap_or(0.) * 100.;
+    use rayon::prelude::*;
+    let skin = |q: V| walls.iter().filter_map(|w| w.look(q, 0.1)).map(|l| l.0).chain(f.floor.map(|z| q[2] - z)).fold(f64::MAX, f64::min);
+    let (inside, deep) = b.tris.par_iter().with_min_len(256).map(|t| LOOKED.iter().map(|g| spot(&x, t, g)).chain(t.iter().map(|v| x[*v as usize])).map(|q| (-skin(q), q)).fold((0., [0.; 3]), |a, b| if b.0 > a.0 { b } else { a })).reduce(|| (0., [0.; 3]), |a, b| if b.0 > a.0 { b } else { a });
+    let crossings = crossings(&x, &b.tris, f.step);
+    p.at = x;
+    let r = |x: f64, k: f64| (x * k).round() / k;
+    let mut said = Said { points: p.at.len(), seconds: r(fell.seconds, 100.), ms: r(t.elapsed().as_secs_f64() * 1e3, 1.), settled: fell.speed[1] < 0.03, speed_mm: r(fell.speed[1] * 1e3, 10.), stretch: r(stretch, 10.), inside_mm: r(inside, 1e4) * 1e3, crossings, findings: Vec::new() };
+    let mut say = |bad: bool, message: String, fix: String| said.findings.push(Finding { message, fix, bad });
+    if fell.speed[1] >= 0.03 && f.wind == [0.; 3] {
+        say(false, format!("the cloth still moves at {:.0} mm a second after {:.1} s", fell.speed[1] * 1e3, fell.seconds), format!("give it more time: time={}", f.time * 2.));
+    }
+    // What is blown up is meant to be tight.
+    if stretch > if p.air.is_some() { 14. } else { 6. } {
+        say(false, format!("the cloth is stretched {stretch:.0}%"), "it is held too far apart, or pulled over something larger than it: cut it larger".into());
+    }
+    if inside > 0.002 {
+        say(true, format!("the cloth goes {:.1} mm inside what it lies on, at ({:.2}, {:.2}, {:.2})", inside * 1e3, deep[0], deep[1], deep[2]), format!("use a smaller step than {}, or bevel the sharp edge under it", f.step));
+    }
+    if crossings > p.tris.len() / 100 {
+        say(false, format!("the cloth passes through itself in {crossings} places"), format!("lay it with more room, or use a smaller step than {}", f.step));
+    }
+    // As exact as the file it is kept in, so what is read again makes the same bytes.
+    p.flat.iter_mut().flatten().flatten().for_each(|x| *x = *x as f32 as f64);
+    Ok(Fallen { pattern: p, said })
+}
+
+/// Each point that is `free` moved toward the middle of those round it.
+fn even(b: &Body, by: f64, free: &[bool]) -> Vec<V> {
+    let mut s = vec![([0f64; 3], 0f64); b.at.len()];
+    for t in &b.ties {
+        let [p, q] = t.v.map(|v| v as usize);
+        s[p] = (add(s[p].0, b.at[q]), s[p].1 + 1.);
+        s[q] = (add(s[q].0, b.at[p]), s[q].1 + 1.);
+    }
+    // The border has nothing on its other side to hold it: it stays.
+    let mut rim = vec![0u8; b.at.len()];
+    b.bends.iter().for_each(|e| { rim[e.v[0] as usize] += 1; rim[e.v[1] as usize] += 1; });
+    let mut ties = vec![0u8; b.at.len()];
+    b.ties.iter().for_each(|e| e.v.iter().for_each(|v| ties[*v as usize] += 1));
+    (0..b.at.len()).map(|i| if b.held[i] || rim[i] != ties[i] || s[i].1 == 0. || !free[i] { b.at[i] } else { add(mul(b.at[i], 1. - by), mul(s[i].0, by / s[i].1)) }).collect()
+}
+
+/// Where a triangle is looked at, as shares of its corners: along its sides and in its middle. A
+/// sharp edge under cloth comes through between points, not at them.
+const LOOKED: [[f64; 3]; 10] = [[0.75, 0.25, 0.], [0.5, 0.5, 0.], [0.25, 0.75, 0.], [0., 0.75, 0.25], [0., 0.5, 0.5], [0., 0.25, 0.75], [0.25, 0., 0.75], [0.5, 0., 0.5], [0.75, 0., 0.25], [1. / 3., 1. / 3., 1. / 3.]];
+
+fn spot(x: &[V], t: &[u32; 3], g: &[f64; 3]) -> V {
+    (0..3).fold([0.; 3], |s, k| add(s, mul(x[t[k] as usize], g[k])))
+}
+
+/// Points and the triangles between them moved clear of what they lie on: `gap` at the points,
+/// `least` between them. What moves takes those round it along, so the cloth goes over a sharp
+/// edge without a dent at each triangle.
+fn out_of(b: &mut Body, walls: &[Wall], floor: Option<f64>, gap: f64, least: f64) {
+    use rayon::prelude::*;
+    let n = b.at.len();
+    for _ in 0..10 {
+        let x = &b.at;
+        let near: Vec<(u32, [f64; 3], V)> = b.tris.par_iter().enumerate().with_min_len(256).flat_map_iter(|(i, t)| {
+            let mut out = Vec::new();
+            for (g, w) in LOOKED.iter().flat_map(|g| walls.iter().map(move |w| (g, w))) {
+                if let Some((d, _, n)) = w.look(spot(x, t, g), 0.06).filter(|l| l.0 < least) {
+                    out.push((i as u32, *g, mul(n, least - d)));
+                }
+            }
+            out
+        }).collect();
+        if near.is_empty() {
+            break;
+        }
+        // The furthest any of them asks each point to go, evened out over its neighbours.
+        let mut by = vec![[0f64; 3]; n];
+        for (t, g, d) in near {
+            for (v, g) in b.tris[t as usize].iter().zip(g) {
+                let d = mul(d, (g * 1.6).min(1.));
+                if g > 0. && dot(d, d) > dot(by[*v as usize], by[*v as usize]) {
+                    by[*v as usize] = d;
+                }
+            }
+        }
+        for _ in 0..2 {
+            let mut s: Vec<(V, f64)> = by.iter().map(|d| (mul(*d, 3.), 3.)).collect();
+            for t in &b.ties {
+                let [p, q] = t.v.map(|v| v as usize);
+                s[p] = (add(s[p].0, by[q]), s[p].1 + 1.);
+                s[q] = (add(s[q].0, by[p]), s[q].1 + 1.);
+            }
+            by = s.into_iter().map(|(d, k)| mul(d, 1. / k)).collect();
+        }
+        for i in (0..n).filter(|i| !b.held[*i]) {
+            b.at[i] = add(b.at[i], mul(by[i], 1.5));
+        }
+    }
+    let held = &b.held;
+    b.at.par_iter_mut().enumerate().with_min_len(256).filter(|(i, _)| !held[*i]).for_each(|(_, p)| {
+        for w in walls {
+            if let Some((d, _, n)) = w.look(*p, 0.06).filter(|l| l.0 < gap) {
+                *p = add(*p, mul(n, gap - d));
+            }
+        }
+        if let Some(z) = floor {
+            p[2] = p[2].max(z + gap);
+        }
+    });
+}
+
+/// How many triangles of a cloth pass through another of its own.
+fn crossings(x: &[V], tris: &[[u32; 3]], step: f64) -> usize {
+    let tree = relay_mesh::bvh::Bvh::new(tris.iter().map(|t| t.map(|v| narrow(x[v as usize]))).collect());
+    let mut n = 0;
+    let mut seen = std::collections::HashSet::new();
+    for (i, t) in tris.iter().enumerate() {
+        for k in 0..3 {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            if a > b && seen.contains(&(b, a)) {
+                continue;
+            }
+            seen.insert((a, b));
+            let (p, q) = (x[a as usize], x[b as usize]);
+            // From the middle both ways, so the triangles at the edge's ends are met last if at all.
+            let d = sub(q, p);
+            if len(d) > step * 4. {
+                continue;
+            }
+            for (from, to) in [(add(p, mul(d, 0.02)), add(p, mul(d, 0.98))), (add(p, mul(d, 0.98)), add(p, mul(d, 0.02)))] {
+                if let Some(h) = tree.segment_hits(narrow(from), narrow(to)) {
+                    let o = tris[h.tri as usize];
+                    if !o.contains(&a) && !o.contains(&b) && h.tri as usize != i {
+                        n += 1;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    n
+}
+
+// ------------------------------------------------------------------ what is made of it
+
+/// The mesh of a cloth: a sheet with a thickness and a hem, or a cord along one of its lines.
+pub fn make(c: &Cloth, files: &Files) -> Result<Mesh, String> {
+    let f = fallen(&c.fall, files)?;
+    let p = &f.pattern;
+    if let Some((line, r)) = &c.cord {
+        return cord(p, line, *r);
+    }
+    let (m, border) = sheet(c, p)?;
+    if let Some(e) = &c.extra {
+        return trim::extra(e, c.trim.as_deref(), &laid(c, p, &m, &|v| half(c.t as f32, &border, v))?, files);
+    }
+    if c.t > 0. && p.air.is_none() {
+        let mut o = thick(&m, c.t as f32, &border);
+        if matches!(c.fall.cut, Cut::Wear(_)) {
+            // Which side of it a face is on, for what is worn over and under it.
+            let (n, front) = (o.faces(), m.faces());
+            o.set_layer("worn", Domain::Face, Data::U32(Arc::new((0..n).map(|f| u32::from(f >= front)).collect())));
+            if let Some(t) = &c.trim {
+                if let Some(more) = trim::add_all(t, &laid(c, p, &m, &|v| half(c.t as f32, &border, v))?, files)? { o.append(&more) }
+            }
+        }
+        Ok(o)
+    } else { let mut m = m; let n = m.faces(); m.set_layer("wear", Domain::Face, Data::F32(Arc::new(vec![0.; n]))); Ok(m) }
+}
+
+/// How far each side is from the sheet at a point: more where it is folded over.
+fn half(t: f32, border: &[f32], v: usize) -> f32 {
+    t * 0.5 * (1. + 0.8 * border.get(v).copied().unwrap_or(0.))
+}
+
+fn laid<'a>(c: &'a Cloth, p: &'a Pattern, m: &'a Mesh, half: &'a dyn Fn(usize) -> f32) -> Result<trim::Laid<'a>, String> {
+    let Cut::Wear(wear) = &c.fall.cut else { return Err("only a garment, cloth.wear(..), takes this".into()) };
+    Ok(trim::Laid { wear, pattern: p, sheet: m, half, t: c.t as f32 })
+}
+
+/// The one sheet a cloth is made from, thinned, and which of its points are where it is folded over.
+fn sheet(c: &Cloth, p: &Pattern) -> Result<(Mesh, Vec<f32>), String> {
+    let x: Vec<[f32; 3]> = p.at.iter().map(|q| narrow(*q)).collect();
+    let mut m = Mesh::from_triangles(x, &p.tris);
+    m.set_layer("uv", Domain::Corner, Data::V2(Arc::new(p.flat.iter().flatten().map(|q| q.map(|x| x as f32)).collect())));
+    // How far each point is from the border, for the hem.
+    let mut border: Vec<f32> = Vec::new();
+    if c.hem > 0. && p.air.is_none() {
+        border = from_border(&m, c.hem as f32);
+    }
+    let closed = p.air.is_some();
+    let sides = if closed || c.t <= 0. { 1 } else { 2 };
+    if c.tris > 0 && m.faces() * sides > c.tris as usize {
+        m.set_layer("was", Domain::Corner, Data::U32(m.corner_verts.clone()));
+        m = crate::solid::fewer(&m, c.tris as usize / sides, 0.)?.compact();
+        if !border.is_empty() {
+            let was = m.u32s("was").ok_or("the cloth lost its points")?.to_vec();
+            let mut b = vec![0f32; m.vertices()];
+            m.corner_verts.iter().zip(&was).for_each(|(v, w)| b[*v as usize] = border[*w as usize]);
+            border = b;
+        }
+        m.layers.retain(|l| l.name == "uv");
+    }
+    if let Some([edge, under]) = c.fine {
+        // On the sheet, so that both of its sides are cut alike.
+        if !border.is_empty() { m.set_layer("border", Domain::Point, Data::F32(Arc::new(border))); }
+        m = crate::rig::swing::finer(m, edge as f32, under as f32);
+        border = m.f32s("border").map(<[f32]>::to_vec).unwrap_or_default();
+        m.layers.retain(|l| l.name == "uv");
+    }
+    Ok((m, border))
+}
+
+/// How far in from the border each point is, along the cloth, up to a little past `hem`; 1 at
+/// the border to 0 past the hem.
+fn from_border(m: &Mesh, hem: f32) -> Vec<f32> {
+    let e = relay_mesh::Edges::new(m);
+    let mut far = vec![f32::MAX; m.vertices()];
+    (0..e.len()).filter(|i| e.kind(m, *i) == relay_mesh::EdgeKind::Open).for_each(|i| e.verts[i].iter().for_each(|v| far[*v as usize] = 0.));
+    let l: Vec<f32> = e.verts.iter().map(|v| relay_mesh::math::len(relay_mesh::math::sub(m.positions[v[0] as usize], m.positions[v[1] as usize]))).collect();
+    for _ in 0..24 {
+        for (v, l) in e.verts.iter().zip(&l) {
+            let [a, b] = v.map(|v| v as usize);
+            far[a] = far[a].min(far[b] + l);
+            far[b] = far[b].min(far[a] + l);
+        }
+    }
+    far.into_iter().map(|d| if d <= hem { 1. } else { 0. }).collect()
+}
+
+/// Both sides of a sheet, `t` apart, twice that where it is folded over, and its rim.
+fn thick(m: &Mesh, t: f32, border: &[f32]) -> Mesh {
+    use relay_mesh::math::{add, mul};
+    let n = crate::rig::smooth_normals(m);
+    let half = |v: usize| half(t, border, v);
+    let count = m.vertices() as u32;
+    let mut at: Vec<[f32; 3]> = (0..m.vertices()).map(|v| add(m.positions[v], mul(n[v], half(v)))).collect();
+    at.extend((0..m.vertices()).map(|v| add(m.positions[v], mul(n[v], -half(v)))));
+    let uv = m.v2s("uv").map(<[[f32; 2]]>::to_vec).unwrap_or_default();
+    let mut tris: Vec<[u32; 3]> = Vec::with_capacity(m.faces() * 2);
+    let mut u = Vec::with_capacity(m.corners() * 2);
+    for (f, v) in m.tris().enumerate() {
+        tris.push(v);
+        u.extend(&uv[f * 3..f * 3 + 3]);
+    }
+    let front = tris.len();
+    for (f, v) in m.tris().enumerate() {
+        tris.push([v[0], v[2], v[1]].map(|v| v + count));
+        u.extend([uv[f * 3], uv[f * 3 + 2], uv[f * 3 + 1]]);
+    }
+    let back = tris.len();
+    let e = relay_mesh::Edges::new(m);
+    for i in 0..e.len() {
+        if e.kind(m, i) == relay_mesh::EdgeKind::Open {
+            let c = e.corners_of(i)[0] as usize;
+            let d = c / 3 * 3 + (c + 1) % 3;
+            let (a, b) = (m.corner_verts[c], m.corner_verts[d]);
+            tris.extend([[b, a, a + count], [b, a + count, b + count]]);
+            u.extend([uv[d], uv[c], uv[c], uv[d], uv[c], uv[d]]);
+        }
+    }
+    let faces = tris.len();
+    let mut o = Mesh::from_triangles(at, &tris);
+    o.set_layer("uv", Domain::Corner, Data::V2(Arc::new(u)));
+    o.set_layer("wear", Domain::Face, Data::F32(Arc::new((0..faces).map(|f| if f >= back { 1. } else { 0. }).collect())));
+    o.set_layer("inner", Domain::Face, Data::F32(Arc::new((0..faces).map(|f| if f >= front && f < back { 1. } else { 0. }).collect())));
+    o
+}
+
+/// A round cord along each of a cloth's lines of that name; "hem" of a rectangle is its four sides.
+fn cord(p: &Pattern, line: &str, r: f64) -> Result<Mesh, String> {
+    let mut of: Vec<_> = p.lines.iter().filter(|l| l.0 == line && l.1.len() > 2).cloned().collect();
+    if of.is_empty() && line == "hem" && p.lines.len() == 4 && p.lines.iter().all(|l| !l.2) {
+        let mut round = p.lines[0].1.clone();
+        for (_, l, _) in &p.lines[1..] {
+            let on = round[round.len() - 1];
+            if l[0] == on { round.extend(&l[1..]) } else { round.extend(l.iter().rev().skip(1)) }
+        }
+        round.pop();
+        of.push(("hem", round, true));
+    }
+    if of.is_empty() {
+        return Err(format!("this cloth has no line named {line:?}; it has {}", names(p)));
+    }
+    let mut out: Option<Mesh> = None;
+    for (_, l, closed) in &of {
+        let mut pts: Vec<[f64; 3]> = l.iter().map(|v| p.at[*v as usize]).collect();
+        for _ in 0..2 {
+            let n = pts.len();
+            pts = (0..n).map(|i| if !closed && (i == 0 || i == n - 1) { pts[i] } else { mul(add(add(pts[(i + n - 1) % n], pts[i]), pts[(i + 1) % n]), 1. / 3.) }).collect();
+        }
+        let n = pts.len();
+        let m = shape_mesh(&Shape::Tube { pts, radii: vec![r; n], seg: 7, cap: true, closed: *closed }, &Files::new())?;
+        match &mut out { Some(o) => o.append(&m), None => out = Some(m) }
+    }
+    out.ok_or_else(|| "no cord".into())
+}
+
+/// What is said of each cloth in a shape, once it is made.
+pub fn said(s: &Shape, files: &Files, out: &mut Vec<Said>) {
+    if let Shape::Solid(s) = s {
+        match s.as_ref() {
+            crate::recipe::Solid::Cloth(c) if c.cord.is_none() && c.extra.is_none() => out.extend(fallen(&c.fall, files).ok().map(|f| f.said.clone())),
+            crate::recipe::Solid::Moved { of, .. } | crate::recipe::Solid::Smooth { of, .. } | crate::recipe::Solid::Fewer { of, .. } => said(of, files, out),
+            _ => {}
+        }
+    }
+}
+
+/// Where a garment's edges are, and its points, each with whether it is of a sleeve.
+#[derive(Default)]
+pub struct Sewn {
+    pub edges: Vec<[f32; 3]>,
+    pub points: Vec<([f32; 3], bool)>,
+    pub tris: Vec<[u32; 3]>,
+    pub held: Vec<u32>,
+    pub fabric: Option<Fabric>,
+    /// How thick it is made.
+    pub t: f32,
+}
+
+pub fn sewn(s: &Shape, files: &Files) -> Sewn {
+    let Shape::Solid(s) = s else { return Sewn::default() };
+    match s.as_ref() {
+        crate::recipe::Solid::Cloth(c) => fallen(&c.fall, files).map_or(Sewn::default(), |f| {
+            let p = &f.pattern;
+            let mut points: Vec<_> = p.at.iter().map(|q| (narrow(*q), false)).collect();
+            p.arms.iter().for_each(|v| points[*v as usize].1 = true);
+            Sewn { edges: p.lines.iter().flat_map(|l| &l.1).map(|v| narrow(p.at[*v as usize])).collect(), points, tris: p.tris.clone(), held: p.held.clone(), fabric: Some(c.fall.fabric), t: c.t as f32 }
+        }),
+        crate::recipe::Solid::Moved { of, xf } => {
+            let mut s = sewn(of, files);
+            s.edges.iter_mut().chain(s.points.iter_mut().map(|p| &mut p.0)).for_each(|p| *p = xf.point(*p));
+            s
+        }
+        crate::recipe::Solid::Smooth { of, .. } | crate::recipe::Solid::Fewer { of, .. } => sewn(of, files),
+        _ => Sewn::default(),
+    }
+}
+
+/// Cloth keeps the UVs of its flat pattern unless told otherwise.
+pub fn uv_of(s: &Shape) -> crate::recipe::Uv {
+    let mut s = s;
+    while let Shape::Solid(b) = s {
+        match b.as_ref() {
+            crate::recipe::Solid::Cloth(_) => return crate::recipe::Uv::Kept,
+            crate::recipe::Solid::Moved { of, .. } | crate::recipe::Solid::Smooth { of, .. } | crate::recipe::Solid::Fewer { of, .. } => s = of,
+            _ => break,
+        }
+    }
+    crate::recipe::Uv::Box
+}
+
+/// Makes a shape something other cloth is to lie on; whether that has any use for it.
+pub fn lain_on(s: &mut Shape) -> bool {
+    use crate::recipe::{Extra, Solid};
+    if let Shape::Solid(b) = s {
+        match b.as_mut() {
+            Solid::Cloth(c) => {
+                if let Some(t) = &mut c.trim { t.under = true }
+                return !matches!(c.extra, Some(Extra::Buttons { .. }));
+            }
+            Solid::Moved { of, .. } | Solid::Smooth { of, .. } | Solid::Fewer { of, .. } => return lain_on(of),
+            _ => {}
+        }
+    }
+    true
+}
+
+/// What fell for it, when it is cloth or goes with some.
+pub fn fall_of(s: &Shape) -> Option<&Fall> {
+    let Shape::Solid(b) = s else { return None };
+    match b.as_ref() {
+        crate::recipe::Solid::Cloth(c) => Some(&c.fall),
+        crate::recipe::Solid::Moved { of, .. } | crate::recipe::Solid::Smooth { of, .. } | crate::recipe::Solid::Fewer { of, .. } => fall_of(of),
+        _ => None,
+    }
+}
+
+/// Whether it is only a cord along a cloth's edge, or its buttons or belt.
+pub fn is_cord(s: &Shape) -> bool {
+    matches!(s, Shape::Solid(s) if matches!(s.as_ref(), crate::recipe::Solid::Cloth(c) if c.cord.is_some() || c.extra.is_some()))
+}
+
+/// The same shape with the triangles of its cloth below `under` no longer than `edge`.
+pub fn finer(s: &Shape, edge: f64, under: f64) -> Shape {
+    use crate::recipe::Solid;
+    let Shape::Solid(b) = s else { return s.clone() };
+    Shape::Solid(Box::new(match b.as_ref() {
+        Solid::Cloth(c) => Solid::Cloth(Box::new(Cloth { fine: Some([edge, under]), ..(**c).clone() })),
+        Solid::Moved { of, xf } => Solid::Moved { of: finer(of, edge, under), xf: *xf },
+        _ => return s.clone(),
+    }))
+}
+
+/// What kind of garment it is, when it is one.
+pub fn kind(s: &Shape) -> Option<String> {
+    let mut s = s;
+    while let Shape::Solid(b) = s {
+        match b.as_ref() {
+            crate::recipe::Solid::Cloth(c) => return match &c.fall.cut { Cut::Wear(w) if !w.kind.is_empty() => Some(w.kind.clone()), _ => None },
+            crate::recipe::Solid::Moved { of, .. } | crate::recipe::Solid::Smooth { of, .. } | crate::recipe::Solid::Fewer { of, .. } => s = of,
+            _ => break,
+        }
+    }
+    None
+}
+
+/// Whether it is a sheet of cloth, worn or hung, not a cord along one.
+pub fn is_sheet(s: &Shape) -> bool {
+    matches!(uv_of(s), crate::recipe::Uv::Kept) && !is_cord(s)
+}
+
+/// Whether a shape is cloth that is worn: it moves as the skin under it does.
+pub fn worn(s: &Shape) -> bool {
+    match s {
+        Shape::Solid(s) => match s.as_ref() {
+            crate::recipe::Solid::Cloth(c) => matches!(c.fall.cut, Cut::Wear(_)),
+            crate::recipe::Solid::Moved { of, .. } | crate::recipe::Solid::Smooth { of, .. } | crate::recipe::Solid::Fewer { of, .. } => worn(of),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+// ------------------------------------------------------------------ on disk
+
+fn write(f: &Fallen) -> Vec<u8> {
+    let p = &f.pattern;
+    let head = serde_json::json!({"said": f.said, "points": p.at.len(), "tris": p.tris.len(), "closed": p.air.is_some(), "lines": p.lines, "arms": p.arms, "held": p.held});
+    let head = head.to_string();
+    let mut o = Vec::with_capacity(head.len() + p.at.len() * 24 + p.tris.len() * 36 + 16);
+    o.extend((head.len() as u32).to_le_bytes());
+    o.extend(head.as_bytes());
+    p.at.iter().flatten().for_each(|x| o.extend(x.to_le_bytes()));
+    p.tris.iter().flatten().for_each(|x| o.extend(x.to_le_bytes()));
+    p.flat.iter().flatten().flatten().for_each(|x| o.extend((*x as f32).to_le_bytes()));
+    o
+}
+
+fn read(b: &[u8]) -> Option<Fallen> {
+    let n = u32::from_le_bytes(b.get(..4)?.try_into().ok()?) as usize;
+    let head: serde_json::Value = serde_json::from_slice(b.get(4..4 + n)?).ok()?;
+    let (points, tris) = (head["points"].as_u64()? as usize, head["tris"].as_u64()? as usize);
+    let rest = b.get(4 + n..)?;
+    if rest.len() != points * 24 + tris * 12 + tris * 24 {
+        return None;
+    }
+    let at: Vec<f64> = rest[..points * 24].as_chunks::<8>().0.iter().map(|x| f64::from_le_bytes(*x)).collect();
+    let v: Vec<u32> = rest[points * 24..points * 24 + tris * 12].as_chunks::<4>().0.iter().map(|x| u32::from_le_bytes(*x)).collect();
+    let u: Vec<f64> = rest[points * 24 + tris * 12..].as_chunks::<4>().0.iter().map(|x| f32::from_le_bytes(*x) as f64).collect();
+    let known = ["seam", "hem", "hole", "top", "bottom", "left", "right", "neck", "waist", "cuff", "front"];
+    let lines = head["lines"].as_array()?.iter().map(|l| Some((known.iter().find(|k| Some(**k) == l[0].as_str()).copied()?, l[1].as_array()?.iter().filter_map(|x| x.as_u64().map(|x| x as u32)).collect(), l[2].as_bool()?))).collect::<Option<Vec<_>>>()?;
+    let pattern = Pattern {
+        at: at.as_chunks::<3>().0.to_vec(),
+        tris: v.as_chunks::<3>().0.to_vec(),
+        flat: u.as_chunks::<6>().0.iter().map(|u| [[u[0], u[1]], [u[2], u[3]], [u[4], u[5]]]).collect(),
+        air: head["closed"].as_bool()?.then_some(0.),
+        lines,
+        arms: head["arms"].as_array()?.iter().filter_map(|x| x.as_u64().map(|x| x as u32)).collect(),
+        held: head["held"].as_array()?.iter().filter_map(|x| x.as_u64().map(|x| x as u32)).collect(),
+        ..Default::default()
+    };
+    if pattern.tris.iter().flatten().chain(&pattern.arms).chain(&pattern.held).any(|v| *v as usize >= points) {
+        return None;
+    }
+    Some(Fallen { pattern, said: serde_json::from_value(head["said"].clone()).ok()? })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn asked(expr: &str) -> Cloth {
+        let src = format!("a = Asset('SM_X')\na.add({expr}, 'Wool')\na.done()\n");
+        let r = crate::engine::Engine::default().recipe("t.star", &src).unwrap_or_else(|e| panic!("{e}"));
+        let Shape::Solid(s) = &r.assets[0].parts[0].shape else { panic!("no solid") };
+        let crate::recipe::Solid::Cloth(c) = s.as_ref() else { panic!("no cloth") };
+        c.as_ref().clone()
+    }
+
+    #[test]
+    fn it_falls_the_same_on_any_number_of_threads_and_from_disk() {
+        for expr in ["cloth.rect(.8, .8, fabric = 'wool', rumple = 1, step = .025, pin = [(0, .4)], on = [solid.ball(.25, at = (0, 0, .25))], floor = 0)", "cloth.pillow(.4, .4, step = .03)"] {
+            let c = asked(expr);
+            let on = |n: usize| rayon::ThreadPoolBuilder::new().num_threads(n).build().unwrap().install(|| drop(&c.fall, &Files::new())).unwrap();
+            let (one, four) = (on(1), on(4));
+            assert!(one.pattern.at == four.pattern.at, "{expr}: threads change nothing");
+            let kept = write(&one);
+            let again = read(&kept).unwrap();
+            assert!(again.pattern.at == one.pattern.at && again.pattern.flat == one.pattern.flat && again.pattern.lines == one.pattern.lines && again.pattern.held == one.pattern.held && again.pattern.air.is_some() == one.pattern.air.is_some());
+            assert!(read(&kept[..kept.len() - 1]).is_none(), "half a file is none");
+        }
+    }
+
+    #[test]
+    fn what_comes_apart_says_so() {
+        // Held along two sides that are six times as far apart as it is wide.
+        let c = asked("cloth.rect(.4, .4, lay = lambda u, v: (u * 6, v, 0), pin = ['left', 'right'], step = .04)");
+        let e = drop(&c.fall, &Files::new()).err().expect("it is torn");
+        assert!(e.contains("came apart") && e.contains("times its length at"), "{e}");
+    }
+}

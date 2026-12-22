@@ -1,0 +1,22 @@
+{
+  "rest": {
+    "held_mib": 143.4,
+    "rss_mib": 191.9,
+    "cpu_ms_per_s": 0.0,
+    "wakeups_per_s": 8.5,
+    "threads": 34
+  },
+  "events": {
+    "events": 368,
+    "slowest_event_ms": 17
+  },
+  "scroll": {
+    "seconds": 27,
+    "frames": 1641,
+    "fewest_in_a_second": 60,
+    "longest_wait_ms": 18.5,
+    "late_frames": 0,
+    "held_mib_all_read": 154.4
+  },
+  "missed": []
+}

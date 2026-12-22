@@ -3,7 +3,9 @@
 use crate::engine::{Ctx, Engine, IntoBus};
 use crate::sessions;
 use relay_bus::error::BusError;
+use relay_bus::ops::chat::{Step, StepState};
 use relay_bus::ops::notes::*;
+use relay_chat::note::HANDED_MAX;
 use relay_bus::types::{Id, Message, Note, SessionState};
 use relay_bus::Empty;
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction};
@@ -237,8 +239,22 @@ pub(crate) fn send_system(
     now: &str,
 ) -> Result<Option<Message>, BusError> {
     send(
-        tx, project_id, "system", to, text, re_task, false, now, true,
+        tx, project_id, "system", to, text, re_task, false, now, true, None,
     )
+}
+
+/// News about session `about` (it finished, it is blocked), for the peers at work now. Not for
+/// `about` itself, which knows, and not for a session that is not running: kept for it, it was
+/// handed days of other sessions' turns as news when it came back.
+pub(crate) fn send_system_news(
+    tx: &Transaction,
+    project_id: Id,
+    about: &str,
+    text: &str,
+    re_task: Option<Id>,
+    now: &str,
+) -> Result<Option<Message>, BusError> {
+    send(tx, project_id, "system", "*", text, re_task, false, now, true, Some(about))
 }
 
 /// Guardrail decisions need prompt attention, but still wait for the agent's next chosen call.
@@ -250,7 +266,7 @@ pub(crate) fn send_system_priority(
     re_task: Option<Id>,
     now: &str,
 ) -> Result<Option<Message>, BusError> {
-    send(tx, project_id, "system", to, text, re_task, true, now, true)
+    send(tx, project_id, "system", to, text, re_task, true, now, true, None)
 }
 
 #[allow(clippy::too_many_arguments)] // one transaction-local message envelope; no durable DTO exists
@@ -264,6 +280,7 @@ fn send(
     priority: bool,
     now: &str,
     allow_empty: bool,
+    news_about: Option<&str>,
 ) -> Result<Option<Message>, BusError> {
     let text = text.trim();
     if text.is_empty() {
@@ -312,16 +329,23 @@ fn send(
         }
     }
 
+    // A message to its own sender reaches nobody: the session wrote it, and its chat would hand it
+    // back later as news that came while it was away.
+    if to.trim() == from {
+        return Err(BusError::invalid("mailbox.self", format!("{from:?} is your own session: a message to yourself reaches nobody"))
+            .with_hint("keep it in your plan or a note; a message is for another session (`who` names them)"));
+    }
     let mut recipients = Vec::<(Id, String)>::new();
     if to == "*" {
         let mut stmt = tx
             .prepare_cached(
                 "SELECT id, name FROM sessions
-             WHERE project_id = ?1 AND state != 'closed' AND name != ?2 AND provider != 'shell' ORDER BY id",
+             WHERE project_id = ?1 AND state != 'closed' AND name != ?2 AND provider != 'shell'
+               AND (?3 IS NULL OR (name != ?3 AND state IN ('spawning','running','idle','blocked'))) ORDER BY id",
             )
             .bus()?;
         recipients = stmt
-            .query_map(params![project_id, from], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_map(params![project_id, from, news_about], |r| Ok((r.get(0)?, r.get(1)?)))
             .bus()?
             .collect::<rusqlite::Result<Vec<_>>>()
             .bus()?;
@@ -409,6 +433,63 @@ fn send(
     }))
 }
 
+/// A note handed to a chat, as `note_hands.items` keeps it: its items, each as the plan step it
+/// became, and those of them the chat had done when another note was handed to it, which its
+/// plan may then lose. Written before as the bare list of items, as it still is with none done.
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct Handed {
+    items: Vec<String>,
+    #[serde(default)]
+    done: Vec<String>,
+}
+
+impl Handed {
+    fn read(text: &str) -> Self {
+        serde_json::from_str::<Vec<String>>(text).map(|items| Handed { items, done: Vec::new() }).or_else(|_| serde_json::from_str(text)).unwrap_or_default()
+    }
+
+    fn text(&self) -> Result<String, BusError> {
+        if self.done.is_empty() { serde_json::to_string(&self.items) } else { serde_json::to_string(self) }.bus()
+    }
+}
+
+/// What the plan of chat `session_id` keeps when note `note_id`, of `adding` items, is handed to
+/// it: the steps of the other notes handed to it, in their order, so that a second note does not
+/// wipe the first's progress. What each of those had done is kept with it as well. When the plan
+/// would hold too many, the steps done go first; when it still would, the note is refused.
+fn kept_steps(tx: &Transaction, session_id: Id, note_id: Id, adding: usize) -> Result<Vec<serde_json::Value>, BusError> {
+    let others = tx.prepare_cached(
+        "SELECT h.note_id, h.items FROM note_hands h JOIN notes n ON n.id = h.note_id
+         WHERE h.session_id = ?1 AND h.note_id != ?2 AND n.deleted_at IS NULL ORDER BY h.handed_at, h.note_id",
+    ).bus()?.query_map(params![session_id, note_id], |row| Ok((row.get::<_, Id>(0)?, row.get::<_, String>(1)?))).bus()?
+        .collect::<rusqlite::Result<Vec<_>>>().bus()?;
+    if others.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (plan, _) = crate::handlers::chat::plan_of(tx, session_id)?;
+    let mut theirs: Vec<String> = Vec::new();
+    for (other, text) in others {
+        let mut handed = Handed::read(&text);
+        let done: Vec<String> = handed.items.iter()
+            .filter(|item| !handed.done.contains(item) && plan.iter().any(|step| step.state == StepState::Done && relay_chat::note::same(&step.text, item)))
+            .cloned().collect();
+        if !done.is_empty() {
+            handed.done.extend(done);
+            tx.execute("UPDATE note_hands SET items = ?1 WHERE note_id = ?2", params![handed.text()?, other]).bus()?;
+        }
+        theirs.extend(handed.items);
+    }
+    let mut kept: Vec<&Step> = plan.iter().filter(|step| theirs.iter().any(|item| relay_chat::note::same(&step.text, item))).collect();
+    if kept.len() + adding > HANDED_MAX {
+        kept.retain(|step| step.state != StepState::Done);
+    }
+    if kept.len() + adding > HANDED_MAX {
+        return Err(BusError::invalid("notes.hand", format!("the chat's plan still holds {} steps of other notes, and with this note's {adding} it would pass {HANDED_MAX}", kept.len()))
+            .with_hint("hand it to another chat, or to a new one"));
+    }
+    kept.into_iter().map(|step| serde_json::to_value(step).bus()).collect()
+}
+
 pub fn register(e: &mut Engine) {
     // Unlocked (D149): a pure read, which the desktop's Notes library repeats on every
     // `notes.changed`; it takes the store only for the one query, with no transaction around it.
@@ -435,6 +516,83 @@ pub fn register(e: &mut Engine) {
             Ok(notes)
         })?;
         Ok(ListOut { notes })
+    });
+    // A note changes projects. What it was handed to stays as it was: that chat did what it did.
+    e.register::<Move>(|ctx, p| {
+        let (before, standing, suggestions) = get_note(ctx.tx(), p.note_id, false)?;
+        crate::handlers::workspace::get_project(ctx.tx(), p.project_id)?;
+        if standing || suggestions {
+            return Err(BusError::invalid("notes.move", "a project's standing note and its agent suggestions stay with it"));
+        }
+        if before.project_id == p.project_id {
+            return Ok(before);
+        }
+        ctx.tx().execute("UPDATE notes SET project_id = ?1, updated_at = ?2 WHERE id = ?3", params![p.project_id, ctx.now, before.id]).bus()?;
+        // The project it leaves is told it is gone from there, the one it joins that it is new.
+        ctx.set_project(before.project_id);
+        ctx.emit("notes.deleted", json!({"id": before.id, "project_id": before.project_id}));
+        let note = get_note(ctx.tx(), before.id, false)?.0;
+        ctx.set_undo("notes.move", json!({"note_id": before.id, "project_id": before.project_id}), None);
+        emit_note(ctx, &note)?;
+        Ok(note)
+    });
+    // v5: a note handed to a chat. The chat's plan is written here with the note's items, one
+    // step each, before its agent reads a word: what it then marks done is what the note ticks.
+    e.register::<Hand>(|ctx, p| {
+        let note = get_note(ctx.tx(), p.note_id, false)?.0;
+        let session = crate::sessions::by_name(ctx.tx(), &p.session)?.session;
+        if session.project_id != note.project_id {
+            return Err(BusError::invalid("notes.hand", "the chat works in another project than the note's"));
+        }
+        let items = relay_chat::note::items(&note.body);
+        if items.is_empty() {
+            return Err(BusError::invalid("notes.hand", "the note has nothing in it to hand over"));
+        }
+        // Each item is a step the note ticks: one the plan cannot hold would be told and never ticked.
+        if items.len() > HANDED_MAX {
+            return Err(BusError::invalid("notes.hand", format!("the note has {} items, and a chat's plan holds {HANDED_MAX}", items.len()))
+                .with_hint("split it into two notes, and hand them over one after the other"));
+        }
+        let steps: Vec<String> = items.iter().map(relay_chat::note::step).collect();
+        let kept = kept_steps(ctx.tx(), session.id, note.id, steps.len())?;
+        let plan: Vec<serde_json::Value> = kept.into_iter().chain(steps.iter().map(|text| json!({"text": text}))).collect();
+        ctx.tx().execute(
+            "INSERT INTO chat_plans(session_id, steps, updated_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(session_id) DO UPDATE SET steps = excluded.steps, updated_at = excluded.updated_at",
+            params![session.id, serde_json::to_string(&plan).bus()?, ctx.now],
+        ).bus()?;
+        ctx.tx().execute(
+            "INSERT INTO note_hands(note_id, session_id, items, handed_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(note_id) DO UPDATE SET session_id = excluded.session_id, items = excluded.items, handed_at = excluded.handed_at",
+            params![note.id, session.id, Handed { items: steps, done: Vec::new() }.text()?, ctx.now],
+        ).bus()?;
+        emit_note(ctx, &note)?;
+        ctx.emit("chat.plan.changed", json!({"project_id": note.project_id, "session": session.name}));
+        let title = note.title.as_deref().map(str::trim).filter(|title| !title.is_empty()).unwrap_or("A list");
+        Ok(HandOut { text: relay_chat::note::handed(title, &items), items: items.len() as u32 })
+    });
+    // Unlocked (D149): a pure read, which the desktop's Notes asks again when a chat's plan changes.
+    e.register_unlocked::<Hands>(|ctx, p| {
+        let hands = ctx.read(|conn| {
+            crate::handlers::workspace::get_project(conn, p.project_id)?;
+            let mut stmt = conn.prepare_cached(
+                "SELECT h.note_id, s.name, h.handed_at, h.items, p.steps FROM note_hands h
+                 JOIN notes n ON n.id = h.note_id JOIN sessions s ON s.id = h.session_id LEFT JOIN chat_plans p ON p.session_id = h.session_id
+                 WHERE n.project_id = ?1 AND n.deleted_at IS NULL ORDER BY h.note_id",
+            ).bus()?;
+            let rows = stmt.query_map([p.project_id], |row| Ok((row.get::<_, Id>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, String>(3)?, row.get::<_, Option<String>>(4)?)))
+                .bus()?.collect::<rusqlite::Result<Vec<_>>>().bus()?;
+            Ok(rows)
+        })?;
+        let hands = hands.into_iter().map(|(note_id, session, handed_at, items, steps)| {
+            let handed = Handed::read(&items);
+            let plan: Vec<Step> = steps.and_then(|steps| serde_json::from_str(&steps).ok()).unwrap_or_default();
+            let at = |state: StepState, item: &String| plan.iter().any(|step| step.state == state && relay_chat::note::same(&step.text, item));
+            let done = handed.items.iter().filter(|item| handed.done.contains(item) || at(StepState::Done, item)).cloned().collect();
+            let doing = handed.items.iter().find(|item| !handed.done.contains(item) && at(StepState::Doing, item)).cloned();
+            NoteHand { note_id, session, handed_at, items: handed.items, done, doing }
+        }).collect();
+        Ok(HandsOut { hands })
     });
     e.register::<Get>(|ctx, p| {
         let note = get_note(ctx.tx(), p.note_id, false)?.0;
@@ -725,6 +883,7 @@ pub fn register(e: &mut Engine) {
             priority,
             &ctx.now,
             false,
+            None,
         )?
         .ok_or_else(|| BusError::internal("mailbox send produced no message"))?;
         // "Stored" is not "will be read". Naming the addressees and their states is the
@@ -847,4 +1006,66 @@ pub fn register(e: &mut Engine) {
         ctx.emit("mailbox.changed", json!({"message_id": p.message_id, "session": ctx.actor.session_name(), "acked_at": ctx.now}));
         Ok(Empty {})
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::BusError;
+    use relay_bus::{Actor, Request};
+    use serde_json::{json, Value};
+
+    fn call(engine: &crate::engine::Engine, actor: Actor, op: &str, payload: Value) -> Result<Value, BusError> {
+        engine.dispatch(Request::new(actor, op, payload), crate::engine::Door::InProcess).into_result()
+    }
+
+    /// A second note handed to a chat joins the first in its plan, which keeps what the chat did
+    /// of the first; past what a plan holds, the steps done go first, and then the note is refused.
+    #[test]
+    fn a_second_note_handed_to_a_chat_keeps_what_it_did_of_the_first() {
+        let root = tempfile::tempdir().unwrap();
+        let ws = std::fs::canonicalize(root.path()).unwrap().join("ws");
+        let repo = ws.join("app");
+        std::fs::create_dir_all(&repo).unwrap();
+        let git = |args: &[&str]| assert!(std::process::Command::new("git").arg("-C").arg(&repo).args(args).status().unwrap().success(), "git {args:?}");
+        git(&["init", "-q", "-b", "main"]);
+        git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"]);
+        let engine = crate::engine::Engine::new(crate::Instance::Test, crate::Store::open_memory().unwrap());
+        let ok = |op: &str, payload: Value| call(&engine, Actor::User, op, payload).unwrap_or_else(|e| panic!("{op}: {} {}", e.code, e.message));
+        ok("workspace.create", json!({"path": ws}));
+        ok("project.add", json!({"workspace_id": 1, "path": repo}));
+        let chat = ok("session.create", json!({"project_id": 1, "provider": "codex"}))["name"].as_str().unwrap().to_string();
+        let note = |body: String| ok("notes.create", json!({"project_id": 1, "body": body}))["id"].as_i64().unwrap();
+        let hand = |id: i64| call(&engine, Actor::User, "notes.hand", json!({"note_id": id, "session": chat}));
+        let plan = || ok("chat.plan.get", json!({"session": chat}))["steps"].as_array().unwrap().iter()
+            .map(|step| format!("{} {}", step["text"].as_str().unwrap(), step["state"].as_str().unwrap())).collect::<Vec<_>>();
+        let hands = || ok("notes.hands", json!({"project_id": 1}))["hands"].as_array().unwrap().iter()
+            .map(|hand| (hand["note_id"].as_i64().unwrap(), (hand["done"].clone(), hand["doing"].clone()))).collect::<std::collections::HashMap<_, _>>();
+
+        let first = note("- one\n- two\n".into());
+        hand(first).unwrap();
+        call(&engine, Actor::agent(&chat), "chat.plan", json!({"steps": [{"text": "one", "state": "done"}, {"text": "Read the code", "state": "done"}, {"text": "two", "state": "doing"}]})).unwrap();
+        let second = note("- three\n".into());
+        hand(second).unwrap();
+        assert_eq!(plan(), ["one done", "two doing", "three todo"], "the chat's own step goes, the first note's stay");
+        assert_eq!(hands()[&first], (json!(["one"]), json!("two")));
+        assert_eq!(hands()[&second], (json!([]), Value::Null));
+
+        // The plan full: the steps done give their room, and the note still says they were done.
+        let third = note((1..=58).map(|n| format!("- step {n}\n")).collect());
+        hand(third).unwrap();
+        assert_eq!(plan().len(), 60);
+        assert_eq!(plan()[..3], ["two doing", "three todo", "step 1 todo"]);
+        assert_eq!(hands()[&first], (json!(["one"]), json!("two")));
+        let refused = hand(note((1..=2).map(|n| format!("- more {n}\n")).collect())).unwrap_err();
+        assert_eq!(refused.code, "notes.hand");
+        // Handed again, a note's steps take the place of what it was before.
+        hand(third).unwrap();
+        assert_eq!(plan().len(), 60);
+
+        // One item past what a plan holds is not handed, rather than handed and never ticked.
+        let long = note((1..=super::HANDED_MAX + 1).map(|n| format!("- {n}\n")).collect());
+        assert_eq!(hand(long).unwrap_err().code, "notes.hand");
+        // A bare marker is no item, and a note of nothing but those is not handed.
+        assert_eq!(hand(note("- \n-\n1.\n".into())).unwrap_err().code, "notes.hand");
+    }
 }

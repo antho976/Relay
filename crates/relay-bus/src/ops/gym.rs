@@ -6,7 +6,13 @@
 //! `gym.changed`, and are the person's alone; a thread's agent reads.
 use crate::registry::{Actors, OpMeta, Scope};
 use crate::{op, Empty};
+use relay_gym::sync_wire::{Change, SyncOut};
 use relay_gym::views::{CardioRow, LiftDetail, LiftRow, Series, SeriesQuery, SessionDetail, SessionRow, Summary};
+
+/// Each op an agent may call comes with the Your data plugin: an agent reads the person's own
+/// data only in a project the person switched it on for (`plugins/your-data`). The person, threads
+/// and the phone are not gated.
+pub const PLUGIN: &str = "your-data";
 
 payload!(#[schemars(rename = "GymSummaryIn")] SummaryIn {
     /// Read as if this day (`YYYY-MM-DD`) were today: the weeks, the streak and each lift's four
@@ -15,7 +21,7 @@ payload!(#[schemars(rename = "GymSummaryIn")] SummaryIn {
     pub today: Option<String>,
 });
 op!(SummaryOp, "gym.summary", SummaryIn => Summary,
-    OpMeta::query(Scope::Global, 12, "The Avex overview: when the history was exported, totals, this week and the twelve before, the streak, recent workouts, records, the lifts done most and open goals with each lift goal's best"));
+    OpMeta::query(Scope::Global, 12, "The Avex overview: when the history was exported, totals, this week and the twelve before, the streak, recent workouts, records, the lifts done most and open goals with each lift goal's best").plugin(PLUGIN));
 
 payload!(#[schemars(rename = "GymSessionsIn")] SessionsIn {
     /// Skip this many, newest first.
@@ -36,13 +42,13 @@ result!(#[schemars(rename = "GymSessionsOut")] SessionsOut {
     /// How many of `total` the person excluded in Avex (untracked).
     pub untracked: u32,
 });
-op!(Sessions, "gym.sessions", SessionsIn => SessionsOut, OpMeta::query(Scope::Global, 12, "Workouts, newest first, each with its lifts, sets, volume and records"));
+op!(Sessions, "gym.sessions", SessionsIn => SessionsOut, OpMeta::query(Scope::Global, 12, "Workouts, newest first, each with its lifts, sets, volume and records").plugin(PLUGIN));
 
 payload!(#[schemars(rename = "GymIdIn")] IdIn {
     /// The session's id, as the lists give it.
     pub id: i64,
 });
-op!(SessionGet, "gym.session.get", IdIn => SessionDetail, OpMeta::query(Scope::Global, 12, "One workout: every exercise and set, with each set's estimated one-rep max and each lift's last time before, the journal, and the workouts either side"));
+op!(SessionGet, "gym.session.get", IdIn => SessionDetail, OpMeta::query(Scope::Global, 12, "One workout: every exercise and set, with each set's estimated one-rep max and each lift's last time before, the journal, and the workouts either side").plugin(PLUGIN));
 
 payload!(#[schemars(rename = "GymLiftsIn")] LiftsIn {
     /// Only lifts whose name contains this.
@@ -51,7 +57,7 @@ payload!(#[schemars(rename = "GymLiftsIn")] LiftsIn {
     pub today: Option<String>,
 });
 result!(#[schemars(rename = "GymLiftsOut")] LiftsOut { pub unit: String, pub lifts: Vec<LiftRow> });
-op!(Lifts, "gym.lifts", LiftsIn => LiftsOut, OpMeta::query(Scope::Global, 12, "Every lift, done most first: how often, its best set, and its last four weeks beside the four before"));
+op!(Lifts, "gym.lifts", LiftsIn => LiftsOut, OpMeta::query(Scope::Global, 12, "Every lift, done most first: how often, its best set, and its last four weeks beside the four before").plugin(PLUGIN));
 
 payload!(#[schemars(rename = "GymLiftIn")] LiftIn {
     /// The lift's name as Avex shows it; a unique part of it is enough.
@@ -61,17 +67,17 @@ payload!(#[schemars(rename = "GymLiftIn")] LiftIn {
     /// Count the lift's four weeks back from this day (`YYYY-MM-DD`), as gym.summary's `today`.
     pub today: Option<String>,
 });
-op!(LiftGet, "gym.lift.get", LiftIn => LiftDetail, OpMeta::query(Scope::Global, 12, "One lift's history: each session's heaviest set, estimated one-rep max, sets and volume, records marked"));
+op!(LiftGet, "gym.lift.get", LiftIn => LiftDetail, OpMeta::query(Scope::Global, 12, "One lift's history: each session's heaviest set, estimated one-rep max, sets and volume, records marked").plugin(PLUGIN));
 
 payload!(#[schemars(rename = "GymCardioIn")] CardioIn {
     /// At most this many, newest first; 50 by default.
     pub limit: Option<u32>,
 });
 result!(#[schemars(rename = "GymCardioOut")] CardioOut { pub entries: Vec<CardioRow> });
-op!(Cardio, "gym.cardio", CardioIn => CardioOut, OpMeta::query(Scope::Global, 12, "Cardio and rest-day entries, newest first"));
+op!(Cardio, "gym.cardio", CardioIn => CardioOut, OpMeta::query(Scope::Global, 12, "Cardio and rest-day entries, newest first").plugin(PLUGIN));
 
 op!(SeriesOp, "gym.series", SeriesQuery => Series,
-    OpMeta::query(Scope::Global, 12, "A chart's numbers: volume, sessions, sets, minutes, a lift's estimated one-rep max or top weight, cardio minutes or distance, by week, month or session"));
+    OpMeta::query(Scope::Global, 12, "A chart's numbers: volume, sessions, sets, minutes, a lift's estimated one-rep max or top weight, cardio minutes or distance, by week, month or session").plugin(PLUGIN));
 
 payload!(#[schemars(rename = "GymPathIn")] PathIn {
     /// An absolute path on the PC.
@@ -110,4 +116,27 @@ op!(Raw, "gym.raw", RawIn => RawOut,
 op!(Reset, "gym.reset", Empty => Empty,
     OpMeta::mutation(Scope::Global, 12, "Forget the imported Avex history on this PC; Avex itself is untouched").actors(Actors::UserOnly).emits(&["gym.changed"]));
 
-entries!(SummaryOp, Sessions, SessionGet, Lifts, LiftGet, Cardio, SeriesOp, Import, Upload, Raw, Reset);
+payload!(#[schemars(rename = "GymSyncIn")] SyncIn {
+    /// The device's name, recorded with the time it last synced.
+    pub device: String,
+    /// Erase this copy of Avex's store and take the device's (a copy is kept first): only on the
+    /// owner's explicit choice (apps/avex/docs/RS_SYNC.md, "First sync").
+    pub replace: Option<bool>,
+    /// The cursor this copy returned last time; 0 the first time.
+    pub since: i64,
+    /// The generation this copy returned last time; absent the first time. When this copy is no
+    /// longer that one, the sync is refused with `gym.sync_stale`, and the device takes this copy
+    /// whole (`since: 0`, no generation, no changes).
+    pub generation: Option<String>,
+    /// The device's rows changed since its last sync, and its tombstones.
+    pub changes: Vec<Change>,
+    /// At most this many changes in the answer (1 or more). When more are left, the answer says
+    /// `more: true` and its `cursor` is where this page ended: ask again from there, and apply
+    /// the pages together once `more` is false. Absent, the whole answer at once. A probe
+    /// (`since: 0`, no generation, no changes, `limit: 1`) is answered with `holds` too.
+    pub limit: Option<u32>,
+});
+op!(Sync, "gym.sync", SyncIn => SyncOut,
+    OpMeta::mutation(Scope::Global, 12, "Avex RS's two-way sync (apps/avex/docs/RS_SYNC.md): apply the device's changes, newest edit winning per row, and answer with this copy's changes since the device's cursor").actors(Actors::UserOnly).emits(&["gym.changed"]));
+
+entries!(SummaryOp, Sessions, SessionGet, Lifts, LiftGet, Cardio, SeriesOp, Import, Upload, Raw, Reset, Sync);
