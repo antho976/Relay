@@ -642,6 +642,13 @@ fn sheet(c: &Cloth, p: &Pattern) -> Result<(Mesh, Vec<f32>), String> {
     let x: Vec<[f32; 3]> = p.at.iter().map(|q| narrow(*q)).collect();
     let mut m = Mesh::from_triangles(x, &p.tris);
     m.set_layer("uv", Domain::Corner, Data::V2(Arc::new(p.flat.iter().flatten().map(|q| q.map(|x| x as f32)).collect())));
+    // A sheet fell in triangles as wide as its narrowest folds: rounded off, it has the same number where it bends.
+    let mut most = c.tris as usize;
+    if !matches!(c.fall.cut, Cut::Wear(_)) && p.air.is_none() {
+        let sides = if c.t > 0. { 2 } else { 1 };
+        most = if most == 0 { m.faces() * sides } else { most.min(m.faces() * sides) };
+        m = rounded(&m);
+    }
     // How far each point is from the border, for the hem.
     let mut border: Vec<f32> = Vec::new();
     if c.hem > 0. && p.air.is_none() {
@@ -649,9 +656,9 @@ fn sheet(c: &Cloth, p: &Pattern) -> Result<(Mesh, Vec<f32>), String> {
     }
     let closed = p.air.is_some();
     let sides = if closed || c.t <= 0. { 1 } else { 2 };
-    if c.tris > 0 && m.faces() * sides > c.tris as usize {
+    if most > 0 && m.faces() * sides > most {
         m.set_layer("was", Domain::Corner, Data::U32(m.corner_verts.clone()));
-        m = crate::solid::fewer_sewn(&m, c.tris as usize / sides)?.compact();
+        m = if matches!(c.fall.cut, Cut::Wear(_)) || p.air.is_some() { crate::solid::fewer_sewn(&m, most / sides)? } else { crate::solid::fewer_flat(&m, most / sides)? }.compact();
         if !border.is_empty() {
             let was = m.u32s("was").ok_or("the cloth lost its points")?.to_vec();
             let mut b = vec![0f32; m.vertices()];
@@ -668,6 +675,53 @@ fn sheet(c: &Cloth, p: &Pattern) -> Result<(Mesh, Vec<f32>), String> {
         m.layers.retain(|l| l.name == "uv");
     }
     Ok((m, border))
+}
+
+/// A sheet with each triangle cut in four and its points moved onto the smooth surface they are near (Loop's
+/// rule), its border onto the smooth line that runs round it, but for the corners of that.
+fn rounded(m: &Mesh) -> Mesh {
+    use relay_mesh::math::{add, dot, lerp, mul, sub, unit};
+    let e = relay_mesh::Edges::new(m);
+    let (n, at) = (m.vertices(), &m.positions);
+    let open: Vec<bool> = (0..e.len()).map(|i| e.kind(m, i) != relay_mesh::EdgeKind::Manifold).collect();
+    let mut sum = vec![([0f32; 3], 0u32); n];
+    // Along the border: the points on either side of each, and how many there are.
+    let mut round = vec![([[0f32; 3]; 2], 0usize); n];
+    for (v, open) in e.verts.iter().zip(&open) {
+        for (a, b) in [(v[0] as usize, v[1] as usize), (v[1] as usize, v[0] as usize)] {
+            sum[a] = (add(sum[a].0, at[b]), sum[a].1 + 1);
+            if *open { let r = &mut round[a]; if r.1 < 2 { r.0[r.1] = at[b] } r.1 += 1 }
+        }
+    }
+    let mut to: Vec<[f32; 3]> = (0..n).map(|v| match round[v] {
+        (_, 0) if sum[v].1 >= 3 => {
+            let k = sum[v].1 as f32;
+            let b = if sum[v].1 == 3 { 3. / 16. } else { 3. / (8. * k) };
+            add(mul(at[v], 1. - b * k), mul(sum[v].0, b))
+        }
+        ([a, b], 2) if dot(unit(sub(at[v], a)), unit(sub(b, at[v]))) > 0.5 => add(mul(at[v], 0.75), mul(add(a, b), 0.125)),
+        _ => at[v],
+    }).collect();
+    to.extend((0..e.len()).map(|i| {
+        let [a, b] = e.verts[i].map(|v| at[v as usize]);
+        if open[i] { return lerp(a, b, 0.5) }
+        let across = e.corners_of(i).iter().fold([0f32; 3], |s, c| { let c = *c as usize; add(s, at[m.corner_verts[c / 3 * 3 + (c + 2) % 3] as usize]) });
+        add(mul(add(a, b), 0.375), mul(across, 0.125))
+    }));
+    let uv = m.v2s("uv").unwrap_or_default();
+    let (mut tris, mut flat) = (Vec::with_capacity(m.faces() * 4), Vec::with_capacity(m.faces() * 12));
+    for f in 0..m.faces() {
+        let v = m.face_verts(f);
+        let mid: [u32; 3] = std::array::from_fn(|k| n as u32 + e.corner_edge[f * 3 + k]);
+        let u: [[f32; 2]; 3] = std::array::from_fn(|k| uv[f * 3 + k]);
+        let half = |a: usize, b: usize| [(u[a][0] + u[b][0]) / 2., (u[a][1] + u[b][1]) / 2.];
+        let h = [half(0, 1), half(1, 2), half(2, 0)];
+        tris.extend([[v[0], mid[0], mid[2]], [mid[0], v[1], mid[1]], [mid[2], mid[1], v[2]], mid]);
+        flat.extend([u[0], h[0], h[2], h[0], u[1], h[1], h[2], h[1], u[2], h[0], h[1], h[2]]);
+    }
+    let mut o = Mesh::from_triangles(to, &tris);
+    o.set_layer("uv", Domain::Corner, Data::V2(Arc::new(flat)));
+    o
 }
 
 /// How far in from the border each point is, along the cloth, up to a little past `hem`; 1 at
@@ -725,6 +779,8 @@ fn thick(m: &Mesh, t: f32, border: &[f32], sewn: bool) -> Mesh {
     o.set_layer("uv", Domain::Corner, Data::V2(Arc::new(u)));
     o.set_layer("wear", Domain::Face, Data::F32(Arc::new((0..faces).map(|f| if f >= back { 1. } else { 0. }).collect())));
     o.set_layer("inner", Domain::Face, Data::F32(Arc::new((0..faces).map(|f| if f >= front && f < back { 1. } else { 0. }).collect())));
+    // A fold is round where two of its triangles meet sharply too, and a sheet lies in one piece for its paint; the rim has its edge.
+    o.set_layer("soft", Domain::Face, Data::F32(Arc::new((0..faces).map(|f| if f < back { 1. } else { 2. }).collect())));
     o
 }
 

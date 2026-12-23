@@ -634,6 +634,24 @@ pub fn fewer_sewn(m: &Mesh, tris: usize) -> Made {
     thinned(m, tris, 0., false)
 }
 
+/// A sheet that lies flat by its `uv`, thinned as it lies there by how far that moves it in the room: none of its
+/// triangles is turned over on the flat, as one across a tight fold would be. Where it is sewn it keeps every point.
+pub fn fewer_flat(m: &Mesh, tris: usize) -> Made {
+    let t = m.triangulate();
+    let uv = t.v2s("uv").ok_or("a sheet has no flat shape")?;
+    let mut seen: HashMap<(u32, [u32; 2]), u32> = HashMap::new();
+    let mut from: Vec<u32> = Vec::new();
+    let index: Vec<u32> = (0..t.corners()).map(|c| *seen.entry((t.corner_verts[c], uv[c].map(f32::to_bits))).or_insert_with(|| { from.push(c as u32); from.len() as u32 - 1 })).collect();
+    let mut on = vec![0u32; t.vertices()];
+    from.iter().for_each(|c| on[t.corner_verts[*c as usize] as usize] += 1);
+    let sewn: Vec<bool> = from.iter().map(|c| on[t.corner_verts[*c as usize] as usize] > 1).collect();
+    let flat: Vec<V3> = from.iter().map(|c| { let [u, v] = uv[*c as usize]; [u, v, 0.] }).collect();
+    let at: Vec<f32> = from.iter().flat_map(|c| t.positions[t.corner_verts[*c as usize] as usize]).collect();
+    let kept = meshopt::simplify_with_attributes_and_locks_decoder(&index, &flat, &at, &[1.; 3], 3 * std::mem::size_of::<f32>(), &sewn, (tris * 3).min(index.len()), f32::MAX, meshopt::SimplifyOptions::ErrorAbsolute, None);
+    if kept.is_empty() { return Err("nothing is left after taking triangles away".into()) }
+    Ok(pick(&t, &from, &kept))
+}
+
 fn thinned(m: &Mesh, tris: usize, error: f32, loose: bool) -> Made {
     let t = m.triangulate();
     // A corner's own point: its place and all it wears.

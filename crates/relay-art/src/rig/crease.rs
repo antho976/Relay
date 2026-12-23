@@ -104,6 +104,13 @@ fn spare(sheet: &Sheet, f: &Figure, under: &super::wear::Under, ask: &Ask) -> Ve
         }
     }
     let mut at: Vec<Spare> = at.into_iter().map(|(s, a)| s.map(|x| x / a.max(1e-12))).collect();
+    // A trunk's cloth hangs from the shoulders or is drawn in at the waist: it slides over a belly where a sleeve gathers.
+    let trunk: Vec<bool> = f.joints.iter().map(|j| ["pelvis", "spine"].iter().any(|n| j.name.starts_with(n))).collect();
+    for (s, (a, b, x)) in at.iter_mut().zip(&sheet.of) {
+        let on = |v: u32| under.skin[v as usize].iter().filter(|w| trunk[w.0 as usize]).map(|w| w.1).sum::<f32>();
+        let k = 1. - 0.6 * (on(*a) * (1. - x) + on(*b) * x).clamp(0., 1.);
+        s.iter_mut().for_each(|s| *s *= k);
+    }
     // A skin on four bones bends in sudden places; cloth shares it out.
     let near = near(sheet.pos.len(), &sheet.tris);
     for _ in 0..4 {

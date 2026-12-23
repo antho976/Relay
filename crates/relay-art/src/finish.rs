@@ -60,6 +60,9 @@ pub fn finish(name: &str, asm: Assembled, done: &Done, boxes: &[HullBox]) -> Fin
     // Thinned from a sculpted body ([`crate::sculpt::net::thin`]): smooth all over.
     let soft: Vec<bool> = mesh.f32s("soft").map(|s| s.iter().map(|x| *x > 0.5).collect()).unwrap_or_default();
     let is_soft = |f: usize| soft.get(f).copied().unwrap_or(false);
+    // Of two kinds, as a sheet's sides (1) and its rim (2), there is an edge between them still.
+    let kind = mesh.f32s("soft");
+    let alike = |f: usize, g: usize| is_soft(f) && is_soft(g) && kind.is_none_or(|k| k[f] == k[g]);
     // A crystal's sides, each flat however little it turns from the next.
     let hard: Vec<bool> = mesh.f32s("soft").map(|s| s.iter().map(|x| *x < -0.5).collect()).unwrap_or_default();
     let is_hard = |f: usize| hard.get(f).copied().unwrap_or(false);
@@ -89,7 +92,7 @@ pub fn finish(name: &str, asm: Assembled, done: &Done, boxes: &[HullBox]) -> Fin
         let (c0, c1) = (cs[0] as usize, cs[1] as usize);
         let (f0, f1) = (edges.corner_face[c0] as usize, edges.corner_face[c1] as usize);
         let (n0, n1) = (unit(face_n[f0]), unit(face_n[f1]));
-        if dot(n0, n1) < cos_sharp && !(is_soft(f0) && is_soft(f1)) || dot(n0, n1) < 0.998 && (is_hard(f0) || is_hard(f1)) {
+        if dot(n0, n1) < cos_sharp && !alike(f0, f1) || dot(n0, n1) < 0.998 && (is_hard(f0) || is_hard(f1)) {
             continue;
         }
         if dot(n0, n1) > 0.999_999 && f0 != f1 {
