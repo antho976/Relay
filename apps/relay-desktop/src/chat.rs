@@ -243,7 +243,7 @@ pub struct Pane {
     /// Repaints the times once a second, only while a turn runs.
     ticker: Option<Task<()>>,
     /// The list of models and efforts under the field is open.
-    picking: bool,
+    picking: Option<Pick>,
     /// The key that switches skills and plugins for the chat's project; none on a model of this PC.
     kits: Option<Entity<crate::kits::Kits>>,
     /// The context's card is open, from its ring beside the model's key.
@@ -344,6 +344,77 @@ pub fn choices() -> Vec<(String, Option<String>)> {
     std::iter::once((crate::shell::MODELS[0].0.to_string(), None)).chain(rest).collect()
 }
 
+/// One line of the model's or the effort's list: what it is called, a word beside it, and what
+/// is sent for it. The person's default is the line it stands for and sends nothing, so a chat
+/// on it follows the default when that changes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Offer {
+    pub name: String,
+    pub note: Option<&'static str>,
+    pub sent: Option<String>,
+}
+
+const DEFAULT: &str = "your default";
+
+/// The list of models: the default marked where it stands, or a line of its own when it is not
+/// one of them (or is not known).
+pub fn models_offered() -> Vec<Offer> {
+    offers(choices().into_iter().skip(1).map(|(name, sent)| (name, sent, None)).collect(), default_model())
+}
+
+/// The list of efforts `model` takes, the default marked the same way.
+pub fn efforts_offered(model: Option<&str>) -> Vec<Offer> {
+    let takes = efforts_for(model).into_iter().filter_map(|(name, sent)| {
+        let sent = sent?;
+        let note = match sent { "low" => Some("fastest"), "max" => Some("most thorough"), _ => None };
+        Some((name.to_string(), Some(sent.to_string()), note))
+    }).collect();
+    offers(takes, DEFAULT_EFFORT.get().cloned().flatten().map(|effort| effort_name(&effort)))
+}
+
+fn offers(listed: Vec<(String, Option<String>, Option<&'static str>)>, mine: Option<String>) -> Vec<Offer> {
+    let at = mine.as_ref().and_then(|mine| listed.iter().position(|(name, ..)| name == mine));
+    let own = at.is_none().then(|| match mine {
+        Some(mine) => Offer { name: mine, note: Some(DEFAULT), sent: None },
+        None => Offer { name: "Your default".into(), note: None, sent: None },
+    });
+    own.into_iter().chain(listed.into_iter().enumerate().map(|(nth, (name, sent, note))| if at == Some(nth) {
+        Offer { name, note: Some(DEFAULT), sent: None }
+    } else {
+        Offer { name, note, sent }
+    })).collect()
+}
+
+/// Which of `offers` is on for what was asked: by what it sends, else by its name (`called`), as
+/// the default asked for by name is the default's line.
+pub fn offer_on(offers: &[Offer], asked: Option<&str>, called: impl Fn(&str) -> String) -> Option<usize> {
+    offers.iter().position(|offer| offer.sent.as_deref() == asked).or_else(|| {
+        let named = called(asked?);
+        offers.iter().position(|offer| offer.name == named)
+    })
+}
+
+/// The words on the effort's key: "High effort", the person's own when none is asked for.
+pub fn effort_label(asked: Option<&str>) -> String {
+    match asked.map(str::to_string).or_else(|| DEFAULT_EFFORT.get().cloned().flatten()) {
+        Some(effort) => format!("{} effort", effort_name(&effort)),
+        None => "Default effort".into(),
+    }
+}
+
+/// A line of those lists: a check where it is on, its name, and the word beside it.
+pub fn offer_row(id: impl Into<gpui::ElementId>, offer: &Offer, on: bool) -> Stateful<Div> {
+    crate::shell::row(id, on).h(px(36.)).px(px(10.)).text_size(px(14.)).text_color(rgb(INK))
+        .child(div().w(px(16.)).flex_none().children(on.then(|| icon("check", 16, INK))))
+        .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(SharedString::from(offer.name.clone())))
+        .children(offer.note.map(|note| div().min_w_0().truncate().text_size(px(13.)).text_color(rgb(INK2)).child(note)))
+}
+
+/// The key that opens one of those lists.
+pub fn offer_key(id: &'static str, label: impl Into<SharedString>, open: bool) -> Stateful<Div> {
+    key(id, label).text_color(rgb(INK)).when(open, |key| key.bg(rgb(SELECTED))).child(icon(if open { "chevron-up" } else { "chevron-down" }, 12, INK2))
+}
+
 /// A stored or chosen model, if it is still one of the [`choices`]: else the person's default.
 pub fn chosen(model: Option<&str>) -> Option<String> {
     model.filter(|model| choices().iter().any(|(_, sent)| sent.as_deref() == Some(model))).map(str::to_string)
@@ -403,24 +474,32 @@ pub fn default_model() -> Option<String> {
     }
 }
 
-/// Reads the model in the person's Claude Code settings (`model`, in the settings file of
-/// `CLAUDE_CONFIG_DIR` or `~/.claude`), or `ANTHROPIC_MODEL`, which comes before it.
+/// The effort Claude Code thinks at when none is asked for, when the person's settings say it.
+static DEFAULT_EFFORT: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+
+/// Reads the model and effort in the person's Claude Code settings (`model` and `effortLevel`, in
+/// the settings file of `CLAUDE_CONFIG_DIR` or `~/.claude`), or `ANTHROPIC_MODEL` and
+/// `CLAUDE_CODE_EFFORT_LEVEL`, which come before them.
 pub fn read_default_model() {
     if DEFAULT_MODEL.get().is_some() {
         return;
     }
-    let named = std::env::var("ANTHROPIC_MODEL").ok().filter(|model| !model.trim().is_empty()).or_else(|| {
+    let settings = || -> Option<Value> {
         let dir = std::env::var_os("CLAUDE_CONFIG_DIR").map(std::path::PathBuf::from).or_else(|| std::env::var_os("HOME").map(|home| std::path::Path::new(&home).join(".claude")))?;
-        let settings: Value = serde_json::from_slice(&std::fs::read(dir.join("settings.json")).ok()?).ok()?;
-        settings["model"].as_str().map(str::to_string)
-    });
+        serde_json::from_slice(&std::fs::read(dir.join("settings.json")).ok()?).ok()
+    };
+    let settings = settings().unwrap_or(Value::Null);
+    let said = |env: &str, stored: &str| std::env::var(env).ok().filter(|said| !said.trim().is_empty()).or_else(|| settings[stored].as_str().map(str::to_string));
+    let named = said("ANTHROPIC_MODEL", "model");
+    let effort = said("CLAUDE_CODE_EFFORT_LEVEL", "effortLevel").map(|effort| effort.trim().to_lowercase());
+    let _ = DEFAULT_EFFORT.set(effort.filter(|effort| crate::shell::EFFORTS.iter().any(|(_, sent)| *sent == Some(effort))));
     // "opus[1m]" is Opus; "default" is no model of its own.
     let named = named.map(|model| model.split('[').next().unwrap_or_default().trim().to_string()).filter(|model| !model.is_empty() && model != "default");
     let _ = DEFAULT_MODEL.set(named);
 }
 
 /// An effort as a person reads it: `xhigh` is "Extra high".
-fn effort_name(effort: &str) -> String {
+pub fn effort_name(effort: &str) -> String {
     crate::shell::EFFORTS.iter().find(|(_, sent)| *sent == Some(effort)).map_or_else(|| {
         let mut effort = effort.to_string();
         if let Some(first) = effort.get_mut(0..1) {
@@ -428,6 +507,13 @@ fn effort_name(effort: &str) -> String {
         }
         effort
     }, |(name, _)| name.to_string())
+}
+
+/// Which of the two lists under the field is open.
+#[derive(Clone, Copy, PartialEq)]
+enum Pick {
+    Model,
+    Effort,
 }
 
 /// A quiet key: words on nothing, a ground under the pointer.
@@ -477,7 +563,7 @@ impl Pane {
         let edge = cx.new(|_| Edge { list: list.clone(), said: said.clone(), over: false });
         let mut pane = Pane {
             said, edge, writing: None, told: None, line: None, link, view, screen: Screen::lean(), rows: Rows::default(), list, opened: HashMap::new(), charts: HashMap::new(), cards: HashMap::new(), drawn: 0, input, held, small: HashMap::new(), scale: window.scale_factor(), turn: 0, questions: Vec::new(), writing_to: None, asking: 0, answering: HashSet::new(), hint: "", local, loading: true, earlier: false, before: false, unread: false,
-            early: Vec::new(), loads: 0, told_view: false, error: None, ticker: None, picking: false, measuring: false, kits: None, switched_from: None, read: HashSet::new(), unfolded: HashSet::new(), sending: false, _subs: subs,
+            early: Vec::new(), loads: 0, told_view: false, error: None, ticker: None, picking: None, measuring: false, kits: None, switched_from: None, read: HashSet::new(), unfolded: HashSet::new(), sending: false, _subs: subs,
         };
         if pane.local.is_none() {
             pane.kits = Some(cx.new(|_| crate::kits::Kits::new(pane.link.clone(), pane.view.project_id)));
@@ -896,7 +982,7 @@ impl Pane {
 
     /// Escape: closes the list or card open under the field, if one is.
     pub fn close(&mut self, cx: &mut Context<Self>) -> bool {
-        let open = std::mem::take(&mut self.picking) | std::mem::take(&mut self.measuring);
+        let open = self.picking.take().is_some() | std::mem::take(&mut self.measuring);
         let kits = self.kits.as_ref().is_some_and(|kits| kits.update(cx, |kits, cx| kits.close(cx)));
         if open {
             cx.notify();
@@ -1386,7 +1472,7 @@ impl Pane {
             .child(div().min_w_0().truncate().child(SharedString::from(words)))))
     }
 
-    /// A ring beside the model's key: how full the chat's context was when its last turn ended,
+    /// A ring beside the skills' key: how full the chat's context was when its last turn ended,
     /// opening what that comes to. None before a turn said so.
     fn context(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let context = relay_chat::context(&self.screen)?;
@@ -1421,7 +1507,7 @@ impl Pane {
                         true => format!("Compacted {} since then: it holds less now.", crate::meters::clock(ms / 1000)),
                         false => format!("Compacted {}.", crate::meters::clock(ms / 1000)),
                     }))));
-            div().absolute().top(px(-6.)).right_0().child(crate::theme::rises("context-card", card))
+            div().absolute().top(px(-6.)).left_0().child(crate::theme::rises_right("context-card", card))
         });
         Some(div().relative().flex_none().child(key).children(card).into_any_element())
     }
@@ -1436,7 +1522,7 @@ impl Pane {
             self.hint = hint;
             self.input.update(cx, |input, cx| input.set_placeholder(hint, window, cx));
         }
-        let model = self.chooser(cx);
+        let runs_on = self.choosers(cx);
         let context = self.context(cx);
         // A model of this PC reads no pictures: a paste there is the field's own.
         let pictures = self.local.is_none();
@@ -1458,17 +1544,21 @@ impl Pane {
             .child(self.held.clone())
             .children(self.answer_line(cx))
             .child(div().w_full().text_size(px(15.)).child(Textarea::new(&self.input).appearance(false).context_menu(crate::fields::menu(&self.input))))
-            .child(div().w_full().px(px(8.)).flex().items_center().gap(px(10.))
-                .child(div().flex_1())
+            .child(div().w_full().pl(px(2.)).pr(px(4.)).flex().items_center().gap(px(2.))
+                .children(pictures.then(|| div().id("attach").size(px(28.)).flex().flex_none().items_center().justify_center().rounded(px(8.)).cursor_pointer()
+                    .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in).hover(|s| s.bg(rgb(HOVER))).child(icon("paperclip", 15, INK2))
+                    .tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("Attach files").build(window, cx))
+                    .on_click(cx.listener(|pane, _, window, cx| pane.attach(window, cx)))))
                 .children(self.kits.clone())
                 .children(context)
-                .child(model)
-                .child(div().id("send").size(px(28.)).flex().flex_none().items_center().justify_center().rounded(px(8.)).bg(rgb(INK)).cursor_pointer().tab_index(0).focus_visible(ring)
+                .child(div().flex_1())
+                .child(runs_on)
+                .child(div().id("send").ml(px(6.)).size(px(28.)).flex().flex_none().items_center().justify_center().rounded(px(8.)).bg(rgb(INK)).cursor_pointer().tab_index(0).focus_visible(ring)
                     .hover(|s| s.bg(rgb(0xFFFFFF))).child(icon("arrow-up", 16, GROUND))
                     .on_click(cx.listener(|pane, _, window, cx| pane.send(window, cx)))))
     }
 
-    /// What the chat runs on, as the key under the field says it: "Fable 5.2 · High".
+    /// The model the chat runs on, as the key under the field says it: "Fable 5.2".
     fn named(&self) -> String {
         if let Some(name) = &self.local {
             return format!("{name} \u{b7} on this PC");
@@ -1476,58 +1566,72 @@ impl Pane {
         // The model its agent last started on names it best, unless the person chose another
         // since; before it starts, Claude Code's own name for what was asked ("Fable 5.2").
         let started = self.screen.agent.as_ref().filter(|agent| !matches!(&self.switched_from, Some(Some(before)) if before == *agent)).map(|(model, _)| model_name(model));
-        let model = match (self.view.model.as_deref().map(model_name), started) {
+        match (self.view.model.as_deref().map(model_name), started) {
             (Some(asked), Some(started)) if started.split(' ').next() == asked.split(' ').next() => started,
             (Some(asked), _) => asked,
-            (None, started) => started.or_else(default_model).unwrap_or_else(|| "Your default model".into()),
-        };
-        match self.view.effort.as_deref() {
-            Some(effort) => format!("{model} \u{b7} {}", effort_name(effort)),
-            None => model,
+            (None, started) => started.or_else(default_model).unwrap_or_else(|| "Default model".into()),
         }
     }
 
-    /// The key under the field that says what the chat runs on, and the list it raises: the
-    /// models and efforts Claude Code takes. One that started takes them from its next message.
-    fn chooser(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    /// The two keys under the field that say what the chat runs on, its model and its effort,
+    /// each with a short list of its own over it. A chat that started takes a change from its
+    /// next message. A model of this PC has one way to run, and no key.
+    fn choosers(&mut self, cx: &mut Context<Self>) -> Div {
         let named = SharedString::from(self.named());
         if self.local.is_some() {
-            return div().text_size(px(13.)).text_color(rgb(INK3)).child(named).into_any_element();
+            return div().flex_none().px(px(6.)).text_size(px(13.)).text_color(rgb(INK3)).child(named);
         }
-        let open = self.picking;
-        let key = crate::theme::drops(key("model", named).text_color(rgb(INK3)).child(icon("chevron-down", 12, INK3)), open, cx.listener(|pane, open: &bool, _, cx| {
-            pane.picking = !*open;
+        let (model, effort) = (self.view.model.clone(), self.view.effort.clone());
+        let models = models_offered();
+        let on = offer_on(&models, model.as_deref(), model_name);
+        let models = models.into_iter().enumerate().map(|(at, offer)| {
+            let effort = effort.clone();
+            offer_row(("model", at), &offer, on == Some(at)).on_click(cx.listener(move |pane, _, _, cx| pane.choose(offer.sent.clone(), effort.clone(), cx)))
+        }).collect();
+        let efforts = efforts_offered(model.as_deref());
+        let on = offer_on(&efforts, effort.as_deref(), effort_name);
+        let efforts = efforts.into_iter().enumerate().map(|(at, offer)| {
+            let model = model.clone();
+            offer_row(("effort", at), &offer, on == Some(at)).on_click(cx.listener(move |pane, _, _, cx| pane.choose(model.clone(), offer.sent.clone(), cx)))
+        }).collect();
+        div().flex().flex_none().items_center().gap(px(2.))
+            .child(self.chooser(Pick::Model, "runs-model", named, models, cx))
+            .child(self.chooser(Pick::Effort, "runs-effort", effort_label(effort.as_deref()).into(), efforts, cx))
+    }
+
+    fn chooser(&self, which: Pick, id: &'static str, label: SharedString, rows: Vec<Stateful<Div>>, cx: &mut Context<Self>) -> Div {
+        let open = self.picking == Some(which);
+        let key = crate::theme::drops(offer_key(id, label, open), open, cx.listener(move |pane, open: &bool, _, cx| {
+            pane.picking = (!*open).then_some(which);
             cx.notify();
         }));
         let list = open.then(|| {
-            let caption = |words: &'static str| div().px(px(10.)).pt(px(10.)).pb(px(4.)).text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(INK3)).child(words);
-            let (model, effort) = (self.view.model.clone(), self.view.effort.clone());
-            let mut card = div().occlude().min_w(px(200.)).p(px(4.)).rounded(px(12.)).bg(rgb(CARD)).border_1().border_color(edge2()).flex().flex_col()
+            let started = self.view.state != "new";
+            let card = div().occlude().w(px(250.)).p(px(4.)).rounded(px(12.)).bg(rgb(CARD)).border_1().border_color(edge2()).flex().flex_col().gap(px(1.))
                 .on_mouse_down_out(cx.listener(|pane, _, _, cx| {
-                    pane.picking = false;
+                    pane.picking = None;
                     cx.notify();
-                }));
-            if self.view.state != "new" {
-                card = card.child(caption("From your next message"));
-            }
-            for (at, (name, sent)) in choices().into_iter().enumerate() {
-                let label = match (&sent, default_model()) {
-                    (None, Some(mine)) => format!("{name} ({mine})"),
-                    _ => name,
-                };
-                let effort = effort.clone();
-                card = card.child(crate::shell::row(("model", at), model == sent).child(SharedString::from(label))
-                    .on_click(cx.listener(move |pane, _, _, cx| pane.choose(sent.clone(), effort.clone(), cx))));
-            }
-            card = card.child(caption("Effort"));
-            for (at, (name, sent)) in efforts_for(model.as_deref()).into_iter().enumerate() {
-                let model = model.clone();
-                card = card.child(crate::shell::row(("effort", at), effort.as_deref() == sent).child(name)
-                    .on_click(cx.listener(move |pane, _, _, cx| pane.choose(model.clone(), sent.map(str::to_string), cx))));
-            }
-            div().absolute().top(px(-6.)).right_0().child(crate::theme::rises("models", card))
+                }))
+                .children(rows)
+                .children(started.then(|| div().px(px(10.)).pt(px(6.)).pb(px(6.)).text_size(px(12.)).text_color(rgb(INK3)).child("From your next message")));
+            div().absolute().top(px(-6.)).right_0().child(crate::theme::rises(id, card))
         });
-        div().relative().flex_none().child(key).children(list).into_any_element()
+        div().relative().flex_none().child(key).children(list)
+    }
+
+    /// Files picked with the desktop's own dialog: pictures are held over the field, others are
+    /// named in its words, as when they are dropped.
+    fn attach(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let asked = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("Attach".into()) });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = asked.await {
+                this.update_in(cx, |pane, window, cx| {
+                    let others = pane.held.update(cx, |held, cx| held.files(paths, cx));
+                    pane.error = crate::attach::name(others, &pane.input, window, cx);
+                    cx.notify();
+                }).ok();
+            }
+        }).detach();
     }
 
     /// A skill or plugin changed: the open list of them reads again.
@@ -1540,7 +1644,7 @@ impl Pane {
     /// Another model or effort for the chat (`chat.model`): its agent leaves once its turn is
     /// over, and the next message resumes the conversation on them.
     fn choose(&mut self, model: Option<String>, effort: Option<String>, cx: &mut Context<Self>) {
-        self.picking = false;
+        self.picking = None;
         if (&model, &effort) == (&self.view.model, &self.view.effort) {
             return cx.notify();
         }
@@ -1732,5 +1836,20 @@ mod tests {
         assert_eq!(names(Some("opus")), ["Your default", "Low", "High"]);
         assert_eq!(names(None), ["Your default", "Low", "High"]);
         assert_eq!(names(Some("mythos")).len(), crate::shell::EFFORTS.len());
+        // As the two lists show them: the default is marked where it stands and sends nothing.
+        let models = models_offered();
+        assert_eq!(models.iter().map(|offer| (offer.name.as_str(), offer.note, offer.sent.as_deref())).collect::<Vec<_>>(),
+            [("Opus 5.6", Some("your default"), None), ("Fable 5.2", None, Some("fable")), ("Mythos 1", None, Some("mythos"))]);
+        // Asked for by name or not at all, the default's line is the one that is on.
+        assert_eq!([offer_on(&models, None, model_name), offer_on(&models, Some("opus"), model_name), offer_on(&models, Some("mythos"), model_name)], [Some(0), Some(0), Some(2)]);
+    }
+
+    #[test]
+    fn a_default_that_is_not_listed_or_not_known_has_a_line_of_its_own() {
+        let listed = || vec![("Low".to_string(), Some("low".to_string()), Some("fastest")), ("High".to_string(), Some("high".to_string()), None)];
+        let lines = |mine: Option<&str>| offers(listed(), mine.map(str::to_string)).into_iter().map(|offer| (offer.name, offer.note, offer.sent)).collect::<Vec<_>>();
+        assert_eq!(lines(None)[0], ("Your default".to_string(), None, None));
+        assert_eq!(lines(Some("Max"))[0], ("Max".to_string(), Some("your default"), None));
+        assert_eq!((lines(None).len(), lines(Some("Low"))[0].clone()), (3, ("Low".to_string(), Some("your default"), None)));
     }
 }

@@ -424,7 +424,7 @@ impl Library {
             let on = kind == self.kind;
             kinds = kinds.child(div().id(("kind", at)).h(px(28.)).px(px(12.)).flex().items_center().rounded(px(7.)).text_size(px(13.)).cursor_pointer()
                 .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in)
-                .text_color(rgb(if on { INK } else { INK2 })).when(on, |seg| seg.bg(rgb(SELECTED)).font_weight(FontWeight::MEDIUM)).when(!on, |seg| seg.hover(|s| s.text_color(rgb(INK))))
+                .text_color(rgb(if on { INK } else { INK2 })).when(on, |seg| seg.bg(rgb(SELECTED)).font_weight(FontWeight::MEDIUM)).hover(|s| s.text_color(rgb(INK)))
                 .child(name)
                 .on_click(cx.listener(move |library, _, _, cx| {
                     library.kind = kind;

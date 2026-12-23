@@ -40,7 +40,7 @@ pub fn switch_bar() -> Div {
 /// One tab of `switch_bar`: its label, with the figure a caller adds beside it.
 pub fn switch_tab(id: (&'static str, usize), label: &'static str, on: bool) -> Stateful<Div> {
     div().id(id).h(px(28.)).px(px(12.)).flex().items_center().gap(px(8.)).rounded(px(7.)).text_size(px(13.)).cursor_pointer()
-        .text_color(rgb(if on { INK } else { INK2 })).when(on, |tab| tab.bg(rgb(SELECTED)).font_weight(FontWeight::MEDIUM)).when(!on, |tab| tab.hover(|s| s.text_color(rgb(INK))))
+        .text_color(rgb(if on { INK } else { INK2 })).when(on, |tab| tab.bg(rgb(SELECTED)).font_weight(FontWeight::MEDIUM)).hover(|s| s.text_color(rgb(INK)))
         .child(label)
 }
 
@@ -160,7 +160,7 @@ impl Kits {
             .child(caption("On for this project, from its agents' next start".into()))
             .children(self.error.clone().map(|error| div().px(px(10.)).text_size(px(12.)).text_color(rgb(HELD)).child(SharedString::from(error))))
             .child(div().id("kits-list").w_full().max_h(px(360.)).overflow_y_scrollbar().child(rows));
-        div().absolute().bottom(px(34.)).right_0().child(crate::theme::rises("kits", card))
+        div().absolute().top(px(-6.)).left_0().child(crate::theme::rises_right("kits", card))
     }
 }
 
@@ -168,7 +168,7 @@ impl Render for Kits {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let on = self.on();
         let label = if self.read_once && on > 0 { format!("Skills {on}") } else { "Skills".to_string() };
-        let key = crate::theme::drops(key("kits", label).text_color(rgb(INK3)).gap(px(6.)).child(icon("sparkles", 12, INK3)), self.open, cx.listener(|kits, open: &bool, _, cx| {
+        let key = crate::theme::drops(key("kits", "").child(icon("sparkles", 14, INK2)).child(SharedString::from(label)), self.open, cx.listener(|kits, open: &bool, _, cx| {
             kits.open = !*open;
             if kits.open {
                 kits.read(cx);

@@ -162,7 +162,12 @@ impl Held {
     /// Takes the pictures among files dropped on the field; the rest are answered, for the
     /// field to name in its words.
     pub fn dropped(&mut self, dropped: &ExternalPaths, cx: &mut Context<Self>) -> Vec<PathBuf> {
-        let (pictures, others): (Vec<PathBuf>, Vec<PathBuf>) = dropped.paths().iter().cloned().partition(|path| is_picture(path));
+        self.files(dropped.paths().to_vec(), cx)
+    }
+
+    /// Takes the pictures among `files`, and gives back the rest.
+    pub fn files(&mut self, files: Vec<PathBuf>, cx: &mut Context<Self>) -> Vec<PathBuf> {
+        let (pictures, others): (Vec<PathBuf>, Vec<PathBuf>) = files.into_iter().partition(|path| is_picture(path));
         if !pictures.is_empty() {
             self.take(Vec::new(), pictures, cx);
         }

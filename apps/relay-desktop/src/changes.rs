@@ -635,7 +635,7 @@ impl Changes {
                 .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in)
                 .text_size(px(12.)).text_color(rgb(if on { INK } else { INK2 }))
                 .when(on, |key| key.bg(rgb(SELECTED)))
-                .when(!on, |key| key.hover(|s| s.text_color(rgb(INK))))
+                .hover(|s| s.text_color(rgb(INK)))
                 .child(SharedString::from(label))
                 .children(count.map(|count| div().font_family(MONO).text_size(px(11.)).text_color(rgb(INK3)).child(SharedString::from(count.to_string()))))
                 .on_click(cx.listener(move |changes, _, _, cx| changes.pick(which, cx))));

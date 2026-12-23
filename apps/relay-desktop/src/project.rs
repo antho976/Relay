@@ -301,7 +301,7 @@ impl Render for ProjectPage {
                 let on = sent == asks.as_str();
                 choices = choices.child(div().id(("asks", one)).h(px(28.)).px(px(10.)).flex().items_center().rounded(px(7.)).text_size(px(12.5)).cursor_pointer()
                     .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in)
-                    .text_color(rgb(if on { INK } else { INK2 })).when(on, |seg| seg.bg(rgb(SELECTED)).font_weight(FontWeight::MEDIUM)).when(!on, |seg| seg.hover(|s| s.text_color(rgb(INK))))
+                    .text_color(rgb(if on { INK } else { INK2 })).when(on, |seg| seg.bg(rgb(SELECTED)).font_weight(FontWeight::MEDIUM)).hover(|s| s.text_color(rgb(INK)))
                     .child(name)
                     .on_click(cx.listener(move |page, _, window, cx| page.asks(json!(sent), window, cx))));
             }

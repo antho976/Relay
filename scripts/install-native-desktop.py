@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Register this native checkout's launcher and icon for the current user."""
+"""Register this checkout's launcher and icon for the current user: v4's window, or with `--v5`
+after the instance v5's, which has an entry and an icon of its own beside it."""
 import os
 from pathlib import Path
 import shutil
@@ -11,6 +12,12 @@ launcher = root / "run.sh"
 instance = sys.argv[1] if len(sys.argv) > 1 else "dev"
 if instance not in ("dev", "test", "stable"):
     raise SystemExit("Expected dev, test, or stable")
+v5 = sys.argv[2:] == ["--v5"]
+if sys.argv[2:] and not v5:
+    raise SystemExit("Expected nothing or --v5 after the instance")
+# The name the window gives the desktop (its app id), which finds it this entry and this icon.
+name, command, resources = ("relay-desktop", "relay-desktop", root / "apps/relay-desktop/assets") if v5 \
+    else ("com.quietsoftware.Relay4", "relay-native", root / "apps/relay-native/resources")
 data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
 if not data.is_absolute():
     raise SystemExit("XDG_DATA_HOME must be an absolute path")
@@ -23,17 +30,16 @@ for character in ("\\", '"', "`", "$"):
 # The key file's string escapes are undone before the quoting above is read, so every
 # backslash written so far has to survive that first pass as itself.
 argument = argument.replace("\\", "\\\\")
-template = root / "apps/relay-native/resources/com.quietsoftware.Relay4.desktop"
+template = resources / f"{name}.desktop"
 lines = template.read_text().splitlines(keepends=True)
-execs = [at for at, line in enumerate(lines) if line.rstrip("\n") == "Exec=relay-native"]
+execs = [at for at, line in enumerate(lines) if line.rstrip("\n") == f"Exec={command}"]
 if len(execs) != 1:
-    raise SystemExit(f"{template}: expected exactly one 'Exec=relay-native' line, found {len(execs)}")
-lines[execs[0]] = f'Exec="{argument}" {instance}\n'
+    raise SystemExit(f"{template}: expected exactly one 'Exec={command}' line, found {len(execs)}")
+lines[execs[0]] = f'Exec="{argument}" {"--v5 " if v5 else ""}{instance}\n'
 desktop = "".join(lines)
 assets = {
-    data / "applications/com.quietsoftware.Relay4.desktop": desktop.encode(),
-    data / "icons/hicolor/scalable/apps/com.quietsoftware.Relay4.svg":
-        (root / "apps/relay-native/resources/com.quietsoftware.Relay4.svg").read_bytes(),
+    data / f"applications/{name}.desktop": desktop.encode(),
+    data / f"icons/hicolor/scalable/apps/{name}.svg": (resources / f"{name}.svg").read_bytes(),
 }
 changed = False
 for target, content in assets.items():

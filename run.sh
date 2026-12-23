@@ -25,12 +25,24 @@ fi
 # page, a roadmap regression, a burst), when launching the actual app.
 unset RELAY_NATIVE_SOCKET RELAY_NATIVE_FIXTURE RELAY_NATIVE_PAGE RELAY_NATIVE_ROADMAP RELAY_NATIVE_BURST
 
+# The desktop entry is one file per user and window, not per checkout or instance. Only the primary
+# checkout's default instance keeps it current, so `./run.sh test` or a run from an agent's
+# worktree (removed later) does not repoint the user's launcher; RELAY_INSTALL_DESKTOP=1
+# repoints it on purpose. A launcher that cannot be written is no reason not to open the app.
+register() {
+    if [[ "${RELAY_INSTALL_DESKTOP:-}" == 1 ]] || { [[ "$RELAY_INSTANCE" == dev ]] \
+        && [[ "$(git rev-parse --path-format=absolute --git-dir 2>/dev/null)" == "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ]]; }; then
+        python3 scripts/install-native-desktop.py "$RELAY_INSTANCE" "$@" \
+            || echo "Could not register the desktop launcher; continuing." >&2
+    fi
+}
+
 # Keep the build and executable paths together, including with Cargo overrides.
 mkdir -p target
 if [[ "$v5" == 1 ]]; then
     # The engine as for v4 (debug, the profile the application runs in), then the window as
     # apps/relay-desktop/run.sh builds it: its own workspace, release, its own target folder.
-    # No GTK is needed, and v4's desktop entry is left alone.
+    # No GTK is needed. It has a desktop entry and an icon of its own; v4's are left alone.
     echo "Building Relay and its v5 window (compiler output: $PWD/target/launcher-build.log)…"
     result=0
     { cargo build --target-dir "$PWD/target" -p relay-cli \
@@ -40,19 +52,12 @@ if [[ "$v5" == 1 ]]; then
         tail -n 40 target/launcher-build.log >&2
         exit "$result"
     fi
+    register --v5
     echo "Opening Relay v5 ($RELAY_INSTANCE)…"
 else
     echo "Building Relay (compiler output: $PWD/target/launcher-build.log)…"
     if cargo build --target-dir "$PWD/target" -p relay-cli -p relay-native >target/launcher-build.log 2>&1; then
-        # The desktop entry is one file per user, not per checkout or instance. Only the primary
-        # checkout's default instance keeps it current, so `./run.sh test` or a run from an agent's
-        # worktree (removed later) does not repoint the user's launcher; RELAY_INSTALL_DESKTOP=1
-        # repoints it on purpose. A launcher that cannot be written is no reason not to open the app.
-        if [[ "${RELAY_INSTALL_DESKTOP:-}" == 1 ]] || { [[ "$RELAY_INSTANCE" == dev ]] \
-            && [[ "$(git rev-parse --path-format=absolute --git-dir 2>/dev/null)" == "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ]]; }; then
-            python3 scripts/install-native-desktop.py "$RELAY_INSTANCE" \
-                || echo "Could not register the desktop launcher; continuing." >&2
-        fi
+        register
         echo "Opening Relay V4 ($RELAY_INSTANCE)…"
     else
         result=$?

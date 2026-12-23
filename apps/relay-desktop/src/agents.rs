@@ -1,13 +1,13 @@
-//! The Agents tab: who works for this chat, the plan its agent keeps (`chat.plan`, read only:
-//! the plan is the agent's), and who else works in its project. It reads when
-//! it is shown, when the engine says a chat or a session changed, and every few seconds while
-//! this chat's turn runs.
+//! The Agents tab: the chat in view, how it stands and what it last said, its helpers and the
+//! plan its agent keeps (`chat.plan`, read only: the plan is the agent's), then the project's
+//! other chats by their titles, each with how it stands. It reads when it is shown, when the
+//! engine says a chat or a session changed, and every few seconds while this chat's turn runs.
 use crate::chat::model_name;
 use crate::icons::icon;
 use crate::link::Link;
-use crate::panel::{caps, quiet, rule};
+use crate::panel::quiet;
 use crate::theme::*;
-use gpui::{Context, Div, FontWeight, SharedString, Task, Window, div, prelude::*, px, relative, rgb};
+use gpui::{Context, Div, FontWeight, SharedString, Task, Window, div, prelude::*, px, rgb};
 use gpui_component::scroll::ScrollableElement as _;
 use relay_bus::ops::chat::{ChatView, Step, StepState};
 use relay_chat::{Helper, Tally, span};
@@ -15,8 +15,8 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// The other agents of the project listed before "more".
-const FEW: usize = 4;
+/// The other chats of the project listed before "more".
+const FEW: usize = 6;
 
 pub struct Agents {
     link: Arc<Link>,
@@ -31,33 +31,16 @@ pub struct Agents {
     plan: Vec<Step>,
     /// Every session of the project, this chat's among them.
     peers: Vec<Value>,
+    /// The project's chats, which say what each of them is called and last said.
+    chats: Vec<ChatView>,
     error: Option<String>,
     reading: bool,
     stale: bool,
     /// Every other agent of the project is listed, not the first few.
     all: bool,
+    /// The helpers that are done are listed, not counted.
+    helpers: bool,
     soon: Option<Task<()>>,
-}
-
-/// A state's mark: a dot in its colour, or a ring for an agent with no run going.
-fn dot(color: Option<u32>) -> Div {
-    match color {
-        Some(color) => div().size(px(6.)).flex_none().rounded_full().bg(rgb(color)),
-        None => div().size(px(6.)).flex_none().rounded_full().border_1().border_color(rgb(INK3)),
-    }
-}
-
-/// An agent's name in bold, and beside it what it is: its model and state, in small text.
-fn head(color: Option<u32>, name: impl Into<SharedString>, role: impl Into<SharedString>, role_color: u32) -> Div {
-    div().w_full().min_w_0().flex().items_center().gap(px(8.))
-        .child(dot(color))
-        .child(div().flex_none().max_w(relative(0.6)).truncate().text_size(px(13.)).font_weight(FontWeight::BOLD).child(name.into()))
-        .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(rgb(role_color)).child(role.into()))
-}
-
-/// What an agent is doing, in one line under its head.
-fn doing(text: impl Into<SharedString>) -> Div {
-    div().w_full().min_w_0().truncate().pb(px(2.)).text_size(px(13.)).text_color(rgb(INK2)).child(text.into())
 }
 
 /// One step of the plan: a check once done, a filled dot for the step under way (green while
@@ -68,14 +51,14 @@ fn step(step: &Step, working: bool) -> Div {
         StepState::Doing => (div().size(px(6.)).rounded_full().bg(rgb(if working { LIVE } else { INK })).into_any_element(), INK),
         StepState::Todo => (div().size(px(6.)).rounded_full().border_1().border_color(rgb(INK3)).into_any_element(), INK2),
     };
-    div().w_full().py(px(3.)).flex().items_start().gap(px(8.))
-        .child(div().w(px(12.)).h(px(19.)).flex_none().flex().items_center().justify_center().child(mark))
-        .child(div().flex_1().min_w_0().line_clamp(2).text_size(px(13.)).text_color(rgb(ink)).child(SharedString::from(step.text.clone())))
+    div().w_full().py(px(4.)).flex().items_start().gap(px(10.))
+        .child(div().w(px(12.)).h(px(21.)).flex_none().flex().items_center().justify_center().child(mark))
+        .child(div().flex_1().min_w_0().line_clamp(2).text_size(px(14.)).line_height(px(21.)).text_color(rgb(ink)).child(SharedString::from(step.text.clone())))
         // A step split off to a chat of its own: which one, as it is named among the others below.
-        .children(step.chat.clone().map(|chat| div().flex_none().text_size(px(12.)).line_height(px(19.)).text_color(rgb(INK3)).child(SharedString::from(chat))))
+        .children(step.chat.clone().map(|chat| div().flex_none().text_size(px(13.)).line_height(px(21.)).text_color(rgb(INK2)).child(SharedString::from(chat))))
 }
 
-/// A helper of the chat's turn, indented under the chat: a chevron while it runs, a check when
+/// A helper of the chat's turn: a chevron while it runs, a check when
 /// it is done, then its model, what it does or did, and how long it took.
 fn helper_row(helper: &Helper) -> Div {
     let running = matches!(helper.state.as_str(), "started" | "working");
@@ -96,45 +79,68 @@ fn helper_row(helper: &Helper) -> Div {
         parts.push(span(helper.ms));
     }
     let mark = if done { "check" } else { "chevron-right" };
-    div().w_full().min_w_0().pl(px(14.)).flex().items_center().gap(px(6.))
-        .child(icon(mark, 12, if helper.state == "failed" { HELD } else { INK3 }))
-        .child(div().flex_none().text_size(px(13.)).text_color(rgb(INK2)).child(SharedString::from(name)))
-        .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(rgb(INK3)).child(SharedString::from(parts.join(" · "))))
+    div().w_full().min_w_0().py(px(3.)).flex().items_center().gap(px(8.))
+        .child(icon(mark, 14, if helper.state == "failed" { HELD } else { INK3 }))
+        .child(div().flex_none().text_size(px(14.)).text_color(rgb(INK)).child(SharedString::from(name)))
+        .child(div().flex_1().min_w_0().truncate().text_size(px(13.5)).text_color(rgb(INK2)).child(SharedString::from(parts.join(" · "))))
 }
 
-/// Another agent of the project: its state, what it does, and the folders its claimed files are in.
-fn peer(peer: &Value) -> Div {
-    // One idle for half a day, parked or gone holds nothing any more (`claims_stale`): it is asleep,
-    // and what it claimed is what it left, not where it works.
-    let stale = peer["claims_stale"] == true;
-    let (color, word, word_color) = match peer["state"].as_str() {
-        _ if stale => (None, "asleep", INK3),
-        Some("blocked") => (Some(accent()), "asks you", accent()),
-        Some("running") => (Some(LIVE), "working", INK3),
-        Some("idle") => (Some(INK3), "idle", INK3),
-        Some("spawning") => (Some(INK3), "starting", INK3),
-        _ => (None, "asleep", INK3),
-    };
-    let mut folders: Vec<&str> = peer["claimed"].as_array().into_iter().flatten().filter(|_| !stale).filter_map(|path| path.as_str()?.rsplit_once('/').map(|(dir, _)| dir)).collect();
+/// How a chat or an agent stands, in words and their ink, and where it lists: what asks the
+/// person first, then what works, then the rest by when it was last heard of.
+fn stands(chat: Option<&ChatView>, peer: &Value) -> (u8, String, u32) {
+    let when = chat.map(|chat| chat.updated_at.as_str()).or(peer["last_output_at"].as_str()).and_then(relay_chat::millis).map(|ms| crate::meters::when(ms / 1000));
+    let last = |word: &str| when.as_ref().map_or_else(|| word.to_string(), |when| format!("{word} {when}"));
+    // One idle for half a day, parked or gone holds nothing any more (`claims_stale`).
+    match peer["state"].as_str().filter(|_| peer["claims_stale"] != true) {
+        _ if chat.is_some_and(|chat| chat.asks > 0) => (0, "Asks you".into(), accent()),
+        Some("blocked") => (0, "Asks you".into(), accent()),
+        Some("running") => (1, "Working".into(), LIVE),
+        Some("spawning") => (1, "Starting".into(), INK2),
+        _ if chat.is_some_and(|chat| chat.cut) => (2, last("Cut off"), HELD),
+        _ => (2, last(if chat.is_some_and(|chat| chat.state == "new") { "Started" } else { "Finished" }), INK2),
+    }
+}
+
+/// The first lines of what a chat last said, plain: the marks of its Markdown left out.
+fn said(preview: &str) -> String {
+    preview.replace("**", "").replace('`', "").trim().trim_start_matches(['#', '-', '>', ' ']).to_string()
+}
+
+/// A part of the tab, named.
+fn part(name: impl Into<SharedString>) -> Div {
+    div().w_full().pt(px(36.)).pb(px(10.)).text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).child(name.into())
+}
+
+/// Another chat of the project: its title, what it does or last said, how it stands, and the
+/// name agents and branches know it by.
+fn other(chat: Option<&ChatView>, peer: &Value) -> Div {
+    let session = peer["session"].as_str().unwrap_or_default();
+    let title = chat.map_or(session, |chat| chat.title.as_str()).to_string();
+    let (order, word, ink) = stands(chat, peer);
+    // At work, what it is doing and the folders it holds files in; at rest, what it last said.
+    let mut folders: Vec<&str> = peer["claimed"].as_array().into_iter().flatten().filter(|_| peer["claims_stale"] != true).filter_map(|path| path.as_str()?.rsplit_once('/').map(|(dir, _)| dir)).collect();
     folders.sort_unstable();
     folders.dedup();
-    let mut line: Vec<String> = Vec::new();
-    if let Some(intent) = peer["intent"].as_str().filter(|intent| !intent.is_empty()) {
-        line.push(intent.to_string());
-    }
+    let intent = peer["intent"].as_str().filter(|intent| !intent.is_empty() && order < 2).map(str::to_string);
+    let mut says: Vec<String> = intent.or_else(|| chat.and_then(|chat| chat.preview.as_deref()).map(said).filter(|said| !said.is_empty())).into_iter().collect();
     if !folders.is_empty() {
-        line.push(folders.into_iter().take(2).collect::<Vec<_>>().join(", "));
+        says.push(format!("In {}", folders.into_iter().take(2).collect::<Vec<_>>().join(", ")));
     }
-    div().w_full().min_w_0().pb(px(8.)).flex().flex_col().gap(px(1.))
-        .child(head(color, peer["session"].as_str().unwrap_or_default().to_string(), word, word_color))
-        .children((!line.is_empty()).then(|| div().w_full().min_w_0().truncate().text_size(px(12.5)).text_color(rgb(INK2)).child(SharedString::from(line.join(" · ")))))
+    let named = title != session;
+    div().w_full().min_w_0().py(px(14.)).flex().gap(px(24.)).border_t_1().border_color(edge())
+        .child(div().flex_1().min_w_0().flex().flex_col().gap(px(3.))
+            .child(div().truncate().text_size(px(14.5)).line_height(px(21.)).font_weight(FontWeight::MEDIUM).child(SharedString::from(title)))
+            .children(says.into_iter().map(|line| div().max_w(px(560.)).line_clamp(2).text_size(px(13.5)).line_height(px(20.)).text_color(rgb(INK2)).child(SharedString::from(line)))))
+        .child(div().flex_none().flex().flex_col().items_end().gap(px(3.))
+            .child(div().text_size(px(13.5)).line_height(px(21.)).text_color(rgb(ink)).child(SharedString::from(word)))
+            .children(named.then(|| div().text_size(px(12.5)).line_height(px(20.)).text_color(rgb(INK2)).child(SharedString::from(session.to_string())))))
 }
 
 impl Agents {
     pub fn new(link: Arc<Link>, chat: &ChatView, project: Option<&str>, cx: &mut Context<Self>) -> Self {
         let mut agents = Agents {
             link, session: chat.session.clone(), project: chat.project_id, place: project.map(|project| project.to_string().into()), chat: chat.clone(),
-            tally: Tally::default(), plan: Vec::new(), peers: Vec::new(), error: None, reading: false, stale: false, all: false, soon: None,
+            tally: Tally::default(), plan: Vec::new(), peers: Vec::new(), chats: Vec::new(), error: None, reading: false, stale: false, all: false, helpers: false, soon: None,
         };
         agents.read(cx);
         agents
@@ -151,11 +157,12 @@ impl Agents {
         self.stale = false;
         let (link, session, project) = (self.link.clone(), self.session.clone(), self.place.is_some().then_some(self.project));
         cx.spawn(async move |this, cx| {
-            let (tally, plan, peers) = cx.background_executor().spawn(async move {
+            let (tally, plan, peers, chats) = cx.background_executor().spawn(async move {
                 (
                     link.call("chat.tally", json!({"session": session})),
                     link.call("chat.plan.get", json!({"session": session})),
                     project.map_or_else(|| Ok(json!({"peers": []})), |project| link.call("session.peers", json!({"project_id": project}))),
+                    project.and_then(|project| link.call("chat.list", json!({"project_id": project})).ok()),
                 )
             }).await;
             this.update(cx, |agents, cx| {
@@ -170,6 +177,9 @@ impl Agents {
                 // An engine from before plans answers that it knows no such op: no plan, then.
                 if let Ok(mut out) = plan {
                     agents.plan = serde_json::from_value(out["steps"].take()).unwrap_or_default();
+                }
+                if let Some(mut out) = chats {
+                    agents.chats = serde_json::from_value(out["chats"].take()).unwrap_or_default();
                 }
                 if let Ok(mut out) = peers {
                     agents.peers = serde_json::from_value(out["peers"].take()).unwrap_or_default();
@@ -202,53 +212,92 @@ impl Render for Agents {
         let (chat, tally) = (&self.chat, &self.tally);
         let own = self.peers.iter().find(|peer| peer["session"].as_str() == Some(&self.session));
         let working = chat.state == "working";
-        let (color, word, word_color) = match (chat.asks > 0, chat.state.as_str()) {
-            (true, _) => (Some(accent()), "asks you".to_string(), accent()),
-            (false, "working") => (Some(LIVE), "working".to_string(), INK3),
-            (false, "idle") => (Some(INK3), "idle".to_string(), INK3),
-            (false, other) => (None, other.to_string(), INK3),
-        };
         let model = chat.model.as_deref().map(model_name).unwrap_or_else(|| "Claude".into());
-        let mut list = div().w_full().flex().flex_col().px(px(16.)).pb(px(16.))
-            .children(self.error.clone().map(|error| div().py(px(4.)).text_size(px(12.)).text_color(rgb(HELD)).child(SharedString::from(error))))
-            .child(caps("This chat", ""))
-            .child(head(color, self.session.clone(), format!("{model} · {word}"), word_color))
-            // What it says it is doing is its plan's step under way, when it keeps a plan: said once, there.
-            .children(own.and_then(|peer| peer["intent"].as_str()).filter(|_| !self.plan.iter().any(|step| step.state == StepState::Doing)).map(|intent| doing(intent.to_string())));
-        for helper in &tally.helpers {
+        let when = || relay_chat::millis(&chat.updated_at).map_or_else(String::new, |ms| format!(" {}", crate::meters::clock(ms / 1000)));
+        let (word, ink) = match chat.state.as_str() {
+            _ if chat.asks > 0 => ("Waiting for you".to_string(), accent()),
+            "working" => (format!("Working now with {model}"), INK2),
+            "new" => (format!("Nothing asked yet, on {model}"), INK2),
+            _ if chat.cut => (format!("Cut off{} with {model}", when()), HELD),
+            _ => (format!("Finished{} with {model}", when()), INK2),
+        };
+        let mut list = div().w_full().flex().flex_col().px(px(28.)).pt(px(24.)).pb(px(28.))
+            .children(self.error.clone().map(|error| div().pb(px(12.)).text_size(px(13.)).text_color(rgb(HELD)).child(SharedString::from(error))))
+            .child(div().w_full().line_clamp(2).text_size(px(23.)).line_height(px(30.)).font_weight(FontWeight::SEMIBOLD).child(SharedString::from(chat.title.clone())))
+            .child(div().w_full().pt(px(4.)).flex().gap(px(16.)).text_size(px(13.5)).text_color(rgb(INK2))
+                .child(div().flex_1().min_w_0().text_color(rgb(ink)).child(SharedString::from(word)))
+                .children((chat.title != self.session).then(|| div().flex_none().text_size(px(12.5)).child(SharedString::from(self.session.clone())))));
+        // What it says it is doing is its plan's step under way, when it keeps a plan: said once,
+        // there. At rest, what it last said.
+        let doing = own.and_then(|peer| peer["intent"].as_str()).filter(|intent| working && !intent.is_empty() && !self.plan.iter().any(|step| step.state == StepState::Doing)).map(str::to_string);
+        let says = doing.or_else(|| chat.preview.as_deref().filter(|_| !working).map(said).filter(|said| !said.is_empty()));
+        list = list.children(says.map(|says| div().w_full().max_w(px(620.)).pt(px(18.)).text_size(px(15.)).line_height(px(24.)).child(SharedString::from(says))));
+        // The helpers done are counted, a press away; one that runs or failed is always listed.
+        let (done, others): (Vec<&Helper>, Vec<&Helper>) = tally.helpers.iter().partition(|helper| helper.state == "completed");
+        if !tally.helpers.is_empty() {
+            list = list.child(div().h(px(14.)));
+        }
+        for helper in others {
             list = list.child(helper_row(helper));
         }
-        list = list.child(caps("Plan", ""));
-        list = if self.plan.is_empty() { list.child(quiet("No plan written.")) } else { list.children(self.plan.iter().map(|at| step(at, working))) };
-        if self.place.is_none() {
-            return div().size_full().border_t_1().border_color(edge()).child(div().id("agents").size_full().overflow_y_scrollbar().child(list));
+        if !done.is_empty() {
+            let count = if done.len() == 1 { "One helper, done".to_string() } else { format!("{} helpers, done", done.len()) };
+            list = list.child(div().id("helpers").h(px(30.)).px(px(6.)).mx(px(-8.)).flex().items_center().gap(px(8.)).rounded(px(7.)).cursor_pointer().border_2().border_color(clear()).tab_index(0).focus_visible(ring_in)
+                .text_size(px(14.)).text_color(rgb(INK2)).hover(|s| s.text_color(rgb(INK)))
+                .child(icon("check", 15, INK2)).child(SharedString::from(count)).child(icon(if self.helpers { "chevron-up" } else { "chevron-down" }, 13, INK2))
+                .on_click(cx.listener(|agents, _, _, cx| {
+                    agents.helpers = !agents.helpers;
+                    cx.notify();
+                })));
+            if self.helpers {
+                list = list.child(div().w_full().pl(px(22.)).flex().flex_col().children(done.into_iter().map(helper_row)));
+            }
         }
-        let mut others: Vec<&Value> = self.peers.iter().filter(|peer| peer["session"].as_str() != Some(&self.session)).collect();
-        others.sort_by_key(|peer| match peer["state"].as_str() {
-            _ if peer["claims_stale"] == true => 4,
-            Some("blocked") => 0,
-            Some("running") => 1,
-            Some("idle") => 2,
-            Some("spawning") => 3,
-            _ => 4,
-        });
-        list = list.child(rule()).child(caps("Also in this project", &format!(" · {}", others.len())));
+        if !self.plan.is_empty() {
+            list = list.child(part("Plan")).children(self.plan.iter().map(|at| step(at, working)));
+        }
+        let Some(place) = &self.place else {
+            return div().size_full().border_t_1().border_color(edge()).child(div().id("agents").size_full().overflow_y_scrollbar().child(list));
+        };
+        let mut others: Vec<(Option<&ChatView>, &Value)> = self.peers.iter().filter(|peer| peer["session"].as_str() != Some(&self.session))
+            .map(|peer| (self.chats.iter().find(|chat| Some(chat.session.as_str()) == peer["session"].as_str()), peer)).collect();
+        let heard = |(chat, peer): &(Option<&ChatView>, &Value)| chat.map(|chat| chat.updated_at.clone()).or(peer["last_output_at"].as_str().map(str::to_string)).unwrap_or_default();
+        others.sort_by(|a, b| stands(a.0, a.1).0.cmp(&stands(b.0, b.1).0).then_with(|| heard(b).cmp(&heard(a))));
+        list = list.child(part(format!("Other chats in {place}")));
         if others.is_empty() {
             list = list.child(quiet("Nobody else."));
         }
         let shown = if self.all { others.len() } else { others.len().min(FEW) };
-        for other in others.iter().take(shown) {
-            list = list.child(peer(other));
+        for (chat, peer) in others.iter().take(shown) {
+            list = list.child(other(*chat, peer));
         }
         if shown < others.len() {
-            list = list.child(div().id("more-agents").pt(px(2.)).pb(px(6.)).text_size(px(12.)).text_color(rgb(INK2)).underline().cursor_pointer()
+            list = list.child(div().w_full().border_t_1().border_color(edge()).pt(px(8.)).child(div().id("more-agents").w_auto().h(px(32.)).flex().items_center().gap(px(6.)).text_size(px(14.)).text_color(rgb(INK2)).cursor_pointer().rounded(px(7.)).border_2().border_color(clear()).tab_index(0).focus_visible(ring_in)
                 .hover(|link| link.text_color(rgb(INK)))
-                .child(SharedString::from(format!("{} more", others.len() - shown)))
+                .child(SharedString::from(format!("{} more", others.len() - shown))).child(icon("chevron-down", 13, INK2))
                 .on_click(cx.listener(|agents, _, _, cx| {
                     agents.all = true;
                     cx.notify();
-                })));
+                }))));
         }
         div().size_full().border_t_1().border_color(edge()).child(div().id("agents").size_full().overflow_y_scrollbar().child(list))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_chat_that_asks_lists_first_and_one_long_idle_works_on_nothing() {
+        let peer = |state: &str, stale: bool| json!({"session": "spry-walrus", "state": state, "claims_stale": stale});
+        assert_eq!(stands(None, &peer("blocked", false)), (0, "Asks you".into(), accent()));
+        assert_eq!(stands(None, &peer("running", false)).0, 1);
+        assert_eq!(stands(None, &peer("running", true)), (2, "Finished".into(), INK2));
+    }
+
+    #[test]
+    fn what_a_chat_last_said_reads_without_its_marks() {
+        assert_eq!(said("## **Done.** The `bus` test passes"), "Done. The bus test passes");
     }
 }
