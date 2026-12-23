@@ -28,7 +28,7 @@ relay-solid, the drawing the v5 window already uses.
 | Air and effects | `fluid/`, `render/volume.rs`, `render/mood.rs`, `effect/`, `video.rs` | Smoke and fire from a small simulation, light in haze, moods; flipbooks for the game; films through ffmpeg (see Atmosphere) |
 | Showing | `show.rs` | What the person sees in the Viewport tab of Relay's window: the last eight steps and their `.glb` files, kept up with builds (see Showing it) |
 | Daemon | `daemon.rs`, `service.rs` | One per user at `$XDG_RUNTIME_DIR/relay-art.sock`, JSON lines; started by the first call in a process group of its own, outside the calling chat's, gone after 10 idle minutes or once a new build is installed over it; every path confined to the request's worktree, and in a Relay session to its write roots |
-| Faces | `main.rs`, `mcp.rs`, `plugins/art` | `relay-art <call>` and `relay art <call>`; `relay art-mcp` (the Art plugin's MCP server) with art_spec, art_build, art_check, art_query, art_where, art_view, art_diff, art_export, art_rig, art_film, art_convert, art_render, art_effect, art_match, art_review, art_brief, art_snap, art_show |
+| Faces | `main.rs`, `mcp.rs`, `plugins/art` | `relay-art <call>` and `relay art <call>`; `relay art-mcp` (the Art plugin's MCP server) with art_spec, art_build, art_check, art_query, art_where, art_view, art_diff, art_export, art_rig, art_film, art_convert, art_render, art_effect, art_match, art_trace, art_review, art_brief, art_snap, art_show |
 
 relay-art is its own Cargo workspace: Starlark turns on serde_json's `arbitrary_precision`, which
 changed how relay-bus, relay-chat and relay-arbiter read numbers when it was unified with them (it
@@ -279,13 +279,15 @@ f.cord("Gold", SEAMS, wide=.004)
   long enough to bend. How much more, and which way, is asked of the body: it is put through its own range of poses (`rig/range.rs`), and where the
   skin stretches in one of them the cloth has to have that length to spare in rest. The sheet is subdivided (Loop) and finds the shape that holds its
   spare length with the least bending while the body holds it lightly and never lets it in, the way a thin sheet on something soft buckles; how broad
-  the creases come out follows from the fabric's stiffness, or `crease=`. Lines in `seams=` are held to the body, so the cloth puckers beside them. A trunk's cloth creases at under half that: it slides over a belly where a sleeve gathers.
+  the creases come out follows from the fabric's stiffness, or `crease=`. Lines in `seams=` are held to the body, so the cloth puckers beside them. A trunk's cloth creases at under half that: it slides over
+  a belly where a sleeve gathers. What poses do not know, `pulls=` says: lines the cloth is drawn tight along, each from where it is held (an armpit,
+  a clasp). It has some length to spare across each, most near the start and none at the end, and starts out folded there, so a crease runs down it.
   Hems lie flat. The folds go into the normal map through the same bake as a sculpt; `fine=1` also gives the game's mesh one cut in four, enough for
   the broad ones to show in the outline. It is worked out once: a change elsewhere reuses it.
 - **Panels and cords** (`rig/panel.rs`). The outline is laid on the skin, every point of the body near it learns how far inside it is, and the body's own
   surface is cut along the lines where that number is what the edge needs (its foot, its crown, where it meets the panel), so an edge is as smooth
   as the outline and there is nothing to line up. It is raised over whatever is worn there, spans hollows by `stiff`, and bends with the body, which
-  a plate does not. Each lies on what was put on before it.
+  a plate does not. Each lies on what was put on before it. `on="Helm"` lays one on a solid that a bone holds instead of on the body.
 
 ## Armour and ornament
 
@@ -313,6 +315,9 @@ gaps. A panel that is the same on both sides gets a pattern that is. `solid.open
 Mounting (`rig/mount.rs`): `f.add(medal, "Gold", at="spine_04:.5@0")`, a place with degrees round its bone, puts a thing on the outermost of what is
 worn there. A grid of 25 by 25 looks down on the ground under it: the thing is turned to that ground's mean slope and stands on its highest point, or
 with `bend=True` each of its points goes as high as the ground is there and out along its slope, so lace lies over a chest.
+
+A solid that is shut and that a bone holds, a helmet, may say `hide=True`: the head, hair and clothes inside it are left out. `.add(b)` puts pieces
+together as they are, where `+` cuts them into one skin: forty beads take no time.
 
 Lines (`star_lines.rs`, `tex/way.rs`): `tex.inlay(f.seams("suit"))` lets gold into a suit along the seams a tailor would sew. `f.seams` knows some
 thirty by name; `f.line(["spine_05@50", "pelvis@10"])` and `f.ring("calf_l:.3")` are one's own, by bone, share along it and degrees round it. Such a
@@ -637,6 +642,10 @@ render("Case", of=["SM_Glass", {"of": "SM_Hollow", "mats": {"*": {"glass": 1, "i
        mats={"Glass": {"glass": 1, "color": "#dff5ee", "depth": .6}}, light="product", floor="#e8ecf4", size=[1920, 1080])
 ```
 
+To look at one place, `crop=[left, top, wide, high]` draws that part alone, `zoom` times as fine, with the light, blur, embers and
+vignette it has in the whole picture (glow from what shines outside it is missing); a part of a 780 by 1310 picture of a whole character takes
+under 3 s. `beside="refs/hero.png"` shows the same part of a reference at its left, which is how likeness is checked one detail at a time.
+
 Pictures land in `.relay-art/renders/` (or `out`), a copy of at most 768 px over grey in
 `.relay-art/views/`. The answer has the noise left, how much of the picture the subject covers, how
 much of it is burnt out or black, and `findings` that say what to change, so an agent can tell from
@@ -811,9 +820,10 @@ f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")  # over them
   garment, if not that one.
 - **What comes out.** A closed sheet of the fabric's thickness with a turned hem, smooth, its UVs the
   flat cloth in metres, thinned to `tris`. Garments are thinned to 14,000 triangles unless told.
-- **Rounded off.** Cloth falls in triangles about as wide as its narrowest folds. The sheet it leaves is cut in four and moved onto the smooth surface it is near
-  (Loop's rule; the border onto the smooth line round it), then thinned to as many triangles as it fell with, which go where it bends. Folds shade
-  round, but for one so tight that a triangle would be lit as if it faced away. Garments keep the shape they were sewn in.
+- **Rounded off.** Cloth falls in triangles about as wide as its narrowest folds. The sheet it leaves is cut in four
+  and moved onto the smooth surface it is near (Loop's rule; the border onto the smooth line round it), then thinned to
+  as many triangles as it fell with, which go where it bends. Folds shade round, but for one so tight that a triangle
+  would be lit as if it faced away. Garments keep the shape they were sewn in.
 - **Numbers.** Each build line has `cloth`: points, seconds until still, stretch %, how far inside
   something (mm), places where it passes through itself. More than 2 mm inside fails the check;
   still moving, stretched over 6% and crossing itself often are warnings that say what to change. Cloth
@@ -887,6 +897,12 @@ calls; the loop is a brief, the build, the match, the review, the export. How th
   part and body region drawn there, in cm at that depth. What only one of the two has is said as a
   thing, not as ten edges. Colours are compared in Oklab by region as shares of named colours, detail
   as energy in three bands, light as the lightness and its spread.
+- **Traced lines.** `art_trace` (`trace.rs`) copies a design off the reference where `art_match` says how far off it is. Joints seen in the
+  picture (`{"head": [x, y], "hand_r": ..}`, four or more) give the camera: Levenberg-Marquardt over place, way and lens, from nine
+  turns round the body, the best of them kept. Each line drawn on the picture then goes through that camera to what it
+  meets, on the body as it is posed, and comes back as places (`"spine_04:.57@50"`), so `f.line`, `f.cord`, `f.panel`, `pulls=` and `at=` draw it
+  on the body at rest and it bends with it. `on=["Helm"]` looks only at that; `from="upperarm_l"` answers in metres from that joint too, to cut
+  a solid to an outline. Trace on the body and its suit, before what hangs over them.
 - **The review.** `model.rs` draws the model from 14 sides with an id per triangle, and asks what a player
   can see: a back face, two parts in one place, a triangle whose shading does not fit it. A plate that has
   the robe above it in one place and beneath it in another is `buried`. Parts are measured against each

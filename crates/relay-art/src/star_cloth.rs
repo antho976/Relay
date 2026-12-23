@@ -84,13 +84,13 @@ fn cloth<'v>(b: &Bound<'v>, cut: Cut, step: f64, usual: &str, time: f64, eval: &
     fabric.weight *= above(b.f64("heavy", 1.)?, &b.what("heavy"))?;
     let t = fault(&b.what("t"), b.f64("t", *t)?, 0., 0.05)?;
     let step = fault(&b.what("step"), b.f64("step", step)?, 0.002, 0.2)?;
-    if b.get("rumple").is_some() && !matches!(cut, Cut::Rect { lay: None, .. } | Cut::Sheet { .. }) {
-        anyhow::bail!("rumple= is for cloth laid flat: cloth.rect without lay, or cloth.sheet");
+    if b.get("rumple").is_some() && !matches!(cut, Cut::Rect { lay: None, .. } | Cut::Sheet { lay: None, .. }) {
+        anyhow::bail!("rumple= is for cloth laid flat: cloth.rect or cloth.sheet without lay");
     }
     let closed = matches!(cut, Cut::Pillow { .. } | Cut::Cushion { .. });
     let placed = b.get("at").is_some() || b.get("rot").is_some() || b.get("m").is_some();
     // A turn with no place is a turn over what is under it, which is not known yet: it is where it says.
-    let at = if placed || matches!(cut, Cut::Rect { lay: Some(_), .. } | Cut::Curtain { .. } | Cut::Wear(_) | Cut::Hang(_) | Cut::Scarf(_)) { Some(b.place(heap)?) } else { None };
+    let at = if placed || matches!(cut, Cut::Rect { lay: Some(_), .. } | Cut::Sheet { lay: Some(_), .. } | Cut::Curtain { .. } | Cut::Wear(_) | Cut::Hang(_) | Cut::Scarf(_)) { Some(b.place(heap)?) } else { None };
     let mut on = under(b, eval)?;
     let cut = match cut {
         Cut::Wear(w) => {
@@ -190,6 +190,21 @@ fn step_for(area: f64, n: f64) -> f64 {
     ((area / n).sqrt() * 1000.).round().clamp(6., 40.) / 1000.
 }
 
+/// Where `lay` starts each point of the grid that `flat` makes for a step; None when it is not said.
+fn laid<'v>(b: &Bound<'v>, usual: f64, flat: impl Fn(f64) -> anyhow::Result<crate::cloth::pattern::Pattern>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Option<Vec<[f64; 3]>>> {
+    let Some(f) = b.get("lay") else { return Ok(None) };
+    let (heap, what) = (eval.heap(), b.what("lay"));
+    let step = fault(&b.what("step"), b.f64("step", usual)?, 0.002, 0.2)?;
+    let flat = flat(step)?;
+    if flat.at.len() > 60_000 {
+        anyhow::bail!("a step of {step} makes {} points; use a larger one", flat.at.len());
+    }
+    flat.at.iter().map(|p| {
+        let q = eval.eval_function(f, &[heap.alloc(p[0]), heap.alloc(p[1])], &[]).map_err(|e| anyhow::anyhow!("{what}: {}", e.without_diagnostic()))?;
+        vecn::<3>(q, heap, &what)
+    }).collect::<anyhow::Result<Vec<_>>>().map(Some)
+}
+
 #[starlark_module]
 pub fn cloth_calls(builder: &mut GlobalsBuilder) {
     /// A piece `w` by `h`. `lay`: fn(u, v) -> (x, y, z), where the point u, v metres from its corner starts; flat over what it falls on when left out.
@@ -198,36 +213,24 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
         let b = bind("cloth.rect", N, 2, &args.items, &kwargs)?;
         let (w, h) = (above(b.f64("w", 1.)?, "cloth.rect() `w`")?, above(b.f64("h", 1.)?, "cloth.rect() `h`")?);
         let usual = step_for(w * h, 4500.);
-        let heap = eval.heap();
-        let lay = match b.get("lay") {
-            None => None,
-            Some(f) => {
-                let step = fault("cloth.rect() `step`", b.f64("step", usual)?, 0.002, 0.2)?;
-                let (flat, _) = crate::cloth::pattern::rect(w, h, step);
-                if flat.at.len() > 60_000 {
-                    anyhow::bail!("a step of {step} makes {} points; use a larger one", flat.at.len());
-                }
-                Some(flat.at.iter().map(|p| {
-                    let q = eval.eval_function(f, &[heap.alloc(p[0]), heap.alloc(p[1])], &[]).map_err(|e| anyhow::anyhow!("cloth.rect() `lay`: {}", e.without_diagnostic()))?;
-                    vecn::<3>(q, heap, "cloth.rect() `lay(u, v)`")
-                }).collect::<anyhow::Result<Vec<_>>>()?)
-            }
-        };
+        let lay = laid(&b, usual, |step| Ok(crate::cloth::pattern::rect(w, h, step).0), eval)?;
         cloth(&b, Cut::Rect { w, h, lay }, usual, "cotton", 4., eval)
     }
 
-    /// Any outline (2D points) with holes, laid flat.
+    /// Any outline (2D points) with holes, laid flat, or where `lay`, fn(u, v) -> (x, y, z), puts each of its points.
     fn sheet<'v>(#[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<SolidValue> {
-        const N: &[&str] = with_common!("outer", "holes");
+        const N: &[&str] = with_common!("outer", "holes", "lay");
         let b = bind("cloth.sheet", N, 1, &args.items, &kwargs)?;
         let heap = eval.heap();
         let outer = points2(b.get("outer").unwrap_or(Value::new_none()), heap, "cloth.sheet() `outer`")?;
         if outer.len() < 3 {
             anyhow::bail!("cloth.sheet() `outer` needs three points or more, has {}", outer.len());
         }
-        let holes = b.get("holes").map_or(Ok(Vec::new()), |h| list(h, heap, "cloth.sheet() `holes`"))?.into_iter().map(|l| points2(l, heap, "cloth.sheet() hole")).collect::<anyhow::Result<_>>()?;
+        let holes = b.get("holes").map_or(Ok(Vec::new()), |h| list(h, heap, "cloth.sheet() `holes`"))?.into_iter().map(|l| points2(l, heap, "cloth.sheet() hole")).collect::<anyhow::Result<Vec<_>>>()?;
         let area: f64 = (0..outer.len()).map(|i| { let (a, b) = (outer[i], outer[(i + 1) % outer.len()]); a[0] * b[1] - b[0] * a[1] }).sum::<f64>().abs() / 2.;
-        cloth(&b, Cut::Sheet { outer, holes }, step_for(area, 4500.), "cotton", 4., eval)
+        let usual = step_for(area, 4500.);
+        let lay = laid(&b, usual, |step| Ok(crate::cloth::pattern::outline(&outer, &holes, step).map_err(|e| anyhow::anyhow!(e))?.0), eval)?;
+        cloth(&b, Cut::Sheet { outer, holes, lay }, usual, "cotton", 4., eval)
     }
 
     /// `w` of cloth gathered into `span` along x, hung from the origin down `h`, in `folds`.

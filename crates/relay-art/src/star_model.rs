@@ -182,7 +182,17 @@ pub fn methods(builder: &mut MethodsBuilder) {
 
     /// With the others in one, each as it is: nothing is cut where they meet, so a hundred beads cost nothing. join() makes one skin of them.
     fn add<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] with: UnpackTuple<Value<'v>>) -> anyhow::Result<SolidValue> {
-        let mut of = vec![shape_of(this, "add")?];
+        // Added to one after another in a loop, they are one list and not a list in a list in a list.
+        let mut of = match shape_of(this, "add")? {
+            Shape::Solid(s) => match *s {
+                crate::recipe::Solid::Model(o) => match *o {
+                    Op::Copies { of, at } if at.len() == of.len() && at.iter().enumerate().all(|(i, (k, x))| *k as usize == i && *x == Xf::IDENTITY) => of,
+                    o => vec![crate::model::solid(o)],
+                },
+                s => vec![Shape::Solid(Box::new(s))],
+            },
+            s => vec![s],
+        };
         for w in &with.items { of.push(shape_of(*w, "add()")?) }
         let at = (0..of.len()).map(|i| (i as u32, Xf::IDENTITY)).collect();
         Ok(op(Op::Copies { of, at }))

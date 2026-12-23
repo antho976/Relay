@@ -18,6 +18,12 @@ art_match(path, asset?, reference="refs/knight.png")     PNG, JPEG or WebP; a sk
   (head_top chin shoulder_l shoulder_r pelvis, and the wrists). They give proportions too ("neck 15% too long"). A body has head_top chin neck shoulder elbow
   wrist pelvis hip knee ankle sole (_l is ITS left, on your right from the front); any bone or part name does too.
   clip=, time=: the pose. mine="renders/x.png" instead of asset: two finished pictures.
+art_trace(path, figure?, reference="refs/knight.png", joints={"head": [x, y], "upperarm_l": .., "hand_r": .., "pelvis+0,0,.1": ..}, lines={"collar": [[x, y], [x, y, "!"], ..]})
+  Copies a design off the picture: lines you draw on it come back as places on the body, to give as they are to f.line, f.cord, f.panel,
+  f.wear(pulls=) and at=. "!" is a corner. clip= time= the pose the picture is in. joints: four or more, the camera is found from them (off_px: how well);
+  camera=(from an answer) keeps it for the next. on=["Suit"]: only what lies on that. from="upperarm_l": `points` too, metres from
+  that joint, to cut a solid's outline. Trace on the body with its suit and helmet, before what hangs over them. Look at the picture it gives.
+  Then one detail at a time beside the reference: art_render(name=.., crop=[left, top, wide, high], zoom=3, beside="refs/knight.png").
 art_review(path, asset?, platform?="mobile"|"switch"|"console"|"pc", accept?)
   Every check there is, and: back_faces z_fight shading texel_uneven one_shine flat_paint never_seen buried (a plate half under its robe) real_size pivot_off lod_outline
   through and comes_off (parts against each other over the clips) melts one_tone (at game size) mirrored platform. At most ten findings,

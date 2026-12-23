@@ -503,3 +503,24 @@ fn a_scarf_does_not_fall_again_for_a_change_out_of_its_reach() {
     assert!(Arc::ptr_eq(&first, &scarf(0.004, 0.009)), "thicker socks are nothing to a scarf");
     assert!(!Arc::ptr_eq(&first, &scarf(0.009, 0.004)), "a thicker vest is");
 }
+
+/// A cord goes along any line drawn on a cloth as it was cut, wherever the cloth fell.
+#[test]
+fn a_cord_goes_along_a_line_drawn_on_the_cloth() {
+    let src = |line: &str| format!("c = cloth.rect(.6, .6, on=[solid.box((.3, .3, .3), at=(0, 0, .15))], at=(0, 0, .5), step=.03)\na = Asset('SM_X')\na.add(c, 'Cloth')\na.add(c.cord({line}, .004), 'Gold')\na.done(ao=0, collide='none')\n");
+    let e = relay_art::engine::Engine::default();
+    let out = e.build("t.star", &src("[(-.25, -.2), (0, .05), (.25, .2)]"), &[]).unwrap_or_else(|e| panic!("{e}")).1;
+    let m = &out[0].built.finished;
+    let gold = m.mats.iter().position(|m| m == "Gold").unwrap() as u32;
+    let mat = m.mesh.u32s("mat").unwrap();
+    let of = |k: bool| -> Vec<[f32; 3]> { (0..m.mesh.faces()).filter(|t| (mat[*t] == gold) == k).flat_map(|t| m.mesh.face_verts(t).iter().map(|v| m.mesh.positions[*v as usize])).collect() };
+    let (cord, cloth) = (of(true), of(false));
+    let far = |p: &[f32; 3]| cloth.iter().map(|q| (0..3).map(|k| (p[k] - q[k]).powi(2)).sum::<f32>()).fold(f32::MAX, f32::min).sqrt();
+    assert!(cord.len() > 300);
+    assert!(cord.iter().all(|p| far(p) < 0.03), "it lies on the cloth");
+    // Over the box in the middle, down its sides at both ends.
+    let high = |x: bool| cord.iter().filter(|p| if x { p[0].abs() < 0.05 } else { p[0].abs() > 0.15 }).map(|p| p[2]).fold(f32::MIN, f32::max);
+    assert!(high(true) > 0.29, "{}", high(true));
+    let bad = e.build("t.star", &src("[(2, 2), (3, 3)]"), &[]).err().expect("beside the cloth").to_string();
+    assert!(bad.contains("beside the cloth"), "{bad}");
+}

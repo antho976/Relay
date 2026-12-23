@@ -103,9 +103,11 @@ fn one(f: &mut Figure, r: &HoldRecipe) -> Result<Hold, String> {
     let part = f.mesh.u32s("part").map(<[u32]>::to_vec);
     let mat = f.mesh.u32s("mat").map(<[u32]>::to_vec).unwrap_or_default();
     let mine = |j: usize| j == joint || under.contains(&j);
+    // What hangs on a socket is held; a plate or a ring on the hand itself is worn, unless nothing else is there.
+    let socketed = by.iter().flatten().any(|j| under.contains(j));
     let named = |t: usize, w: &str| part.as_ref().and_then(|p| f.parts.get(p[t] as usize)).is_some_and(|m| m == w) || f.mats.get(mat[t] as usize).is_some_and(|m| m == w);
     let is: Vec<bool> = by.iter().enumerate().map(|(t, j)| j.is_some_and(|j| match &r.what {
-        None => mine(j),
+        None => if socketed { under.contains(&j) } else { mine(j) },
         Some(w) => f.joint(w).is_some_and(|b| super::motion::under(f, j, b)) || f.joint(w).is_none() && named(t, w),
     })).collect();
     let Some(first) = is.iter().position(|x| *x) else {

@@ -45,6 +45,8 @@ is nearly always a call you have not read about yet.
 6. With a reference: `art_match(recipe, reference=..)`. Concept art has a scene behind its subject, so say five or six `landmarks` you see in it
    (head_top, chin, shoulder_l, shoulder_r, pelvis, wrists; `_l` is the body's own left) with the first call. Read `unsure` first (a wrong cut or view makes every number wrong), mend the first
    two or three of `shape`, then `colour` and `detail`, and match again: `since` says what got better or worse. Never judge likeness by eye alone.
+   To copy a design off it (seams, trim, an outline, creases): `art_trace` with the joints you see and the lines you draw on it gives places for `f.line`,
+   `f.cord`, `f.panel`, `pulls=`. Then check one detail at a time with `art_render(name=, crop=[left, top, wide, high], zoom=3, beside="refs/x.png")`.
 7. `art_review(recipe)`: every check, at most ten findings with their fixes, one sheet. Look at the sheet. `stops` means not done.
    Then prove the brief: `art_brief(recipe, met={"halo": {"part": "halo"}})`. After a later edit `art_snap` says what else moved.
 8. `art_export(recipe, dir)` when the build has no failures and the brief is met. Mend what `fails` says: skin through a robe is what a

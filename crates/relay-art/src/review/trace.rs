@@ -16,9 +16,14 @@ use relay_mesh::math::{add, cross, dot, len, mul, sub, unit, V3};
 use serde_json::{json, Map, Value};
 use std::path::Path;
 
+/// How near, in metres, a place said from another bone than its own has to come out.
+const SAME: f32 = 0.0015;
 /// Metres between two places of a line at most, and how far a jump is another limb.
 const STEP: f32 = 0.035;
 const JUMP: f32 = 0.07;
+
+/// A line on the picture: its points, and which are corners.
+type Drawn = Vec<([f32; 2], bool)>;
 
 /// A joint, or a place off it, and where it is in the picture: across in shares of its height, and down.
 struct Pin { name: String, at: V3, seen: [f64; 2] }
@@ -128,8 +133,8 @@ fn faces(f: &Figure, pose: &[Trs], on: &[String]) -> Result<Seen, String> {
     Ok(Seen { tree: Bvh::new(face.iter().map(|t| tri(&at, *t)).collect()), rest: Bvh::new(face.iter().map(|t| tri(&f.mesh.positions, *t)).collect()), face })
 }
 
-/// What a ray met: where that is on the body as it was made, where it is now, and which bone has most of it.
-fn met(f: &Figure, s: &Seen, (o, d): (V3, V3)) -> Option<(V3, V3, usize)> {
+/// What a ray met: where that is on the body as it was made, where it is now, which bone has most of it, and the way out there as made.
+fn met(f: &Figure, s: &Seen, (o, d): (V3, V3)) -> Option<(V3, V3, usize, V3)> {
     let h = s.tree.ray(o, d, 1e4)?;
     let p = add(o, mul(d, h.t));
     let [a, b, c] = s.tree.triangles()[h.tri as usize];
@@ -143,7 +148,7 @@ fn met(f: &Figure, s: &Seen, (o, d): (V3, V3)) -> Option<(V3, V3, usize)> {
     // Not a bone that only shares a turn, nor one that lies across the body it is on.
     let mut j = held;
     while let Some(up) = f.joints[j].parent.filter(|_| { let n = &f.joints[j].name; n.contains("twist") || n.starts_with("clavicle") || n.contains("ulna") || n.starts_with("breast") }) { j = up }
-    Some((rest, p, j))
+    Some((rest, p, j, unit(cross(sub(y, x), sub(z, x)))))
 }
 
 /// A line through its places on the picture, smooth from corner to corner: each and whether it is one that was said, and a corner.
@@ -205,7 +210,7 @@ impl Service {
         let none = Map::new();
         let asked = |k: &str| match req.get(k) { None | Some(Value::Null) => Ok(&none), Some(v) => v.as_object().ok_or_else(|| fail(format!("{k} is {{name: ..}}"))) };
         let (joints, lines) = (asked("joints")?, asked("lines")?);
-        let lines: Vec<(&String, Vec<([f32; 2], bool)>)> = lines.iter().map(|(n, v)| line(v, n).map(|l| (n, l))).collect::<Result<_, _>>().map_err(fail)?;
+        let lines: Vec<(&String, Drawn)> = lines.iter().map(|(n, v)| line(v, n).map(|l| (n, l))).collect::<Result<_, _>>().map_err(fail)?;
         let pins: Vec<(&String, [f32; 2])> = joints.iter().map(|(n, v)| line(&json!([v]), n).map(|l| (n, l[0].0))).collect::<Result<_, _>>().map_err(fail)?;
         // Shares of the picture, or its pixels: the same for all that is said at once.
         let every: Vec<[f32; 2]> = lines.iter().flat_map(|l| l.1.iter().map(|p| p.0)).chain(pins.iter().map(|p| p.1)).collect();
@@ -239,14 +244,21 @@ impl Service {
         // ---- the lines
         let on: Vec<String> = req.get("on").map(|v| match v { Value::String(s) => vec![s.clone()], v => v.as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect() }).unwrap_or_default();
         let seen = faces(&f, &pose, &on).map_err(fail)?;
+        // The same in metres from a joint as the body is made, for a solid of its own.
+        let from = s(req, "from").map(|b| {
+            let names: Vec<&str> = f.joints.iter().map(|x| x.name.as_str()).collect();
+            f.joint(b).map(|j| crate::rig::globals(&f.joints, &f.rest())[j].t).ok_or_else(|| fail(format!("`from` is a bone the solid is put at: there is no {b:?}{}", crate::starlib::nearest(b, &names).map(|n| format!("; did you mean {n}?")).unwrap_or_default())))
+        }).transpose()?;
+        let mut solid = Map::new();
         let (mut out, mut notes, mut drawn) = (Map::new(), Vec::new(), Vec::new());
         for (name, l) in &lines {
             let l: Vec<([f32; 2], bool)> = l.iter().map(|p| (put(p.0), p.1)).collect();
             let all = eased(&l, 0.006);
             let (mut places, mut last, mut lost, mut leaps, mut far) = (Vec::new(), None::<V3>, 0, 0, 0f32);
-            let (mut gone, mut before) = (0f32, None::<V3>);
+            let mut points: Vec<Value> = Vec::new();
+            let (mut gone, mut before, mut kept) = (0f32, None::<V3>, None::<usize>);
             for (p, own, corner) in &all {
-                let Some((rest, now, j)) = met(&f, &seen, eye.ray(p[0], p[1], || [0.5; 2])) else { lost += usize::from(*own); before = None; continue };
+                let Some((rest, now, j, out)) = met(&f, &seen, eye.ray(p[0], p[1], || [0.5; 2])) else { lost += usize::from(*own); before = None; continue };
                 if let Some(b) = before { let d = len(sub(now, b)); gone += d; leaps += usize::from(d > JUMP); }
                 before = Some(now);
                 if !own && gone < STEP { continue }
@@ -254,15 +266,28 @@ impl Service {
                 if !own && last.is_some_and(|l: V3| len(sub(l, rest)) < STEP * 0.6) { continue }
                 gone = 0.;
                 last = Some(rest);
-                let Some(text) = says(&bones, &f.joints[j].name, rest.map(f64::from)) else { lost += 1; continue };
-                if let Ok((q, _)) = crate::rig::mount::point(&bones, &seen.rest, &text) { far = far.max(len(sub(q, rest))); }
+                // Said from the bone the place before it was said from, while that finds it: a line that keeps changing bones is
+                // drawn by guess between them.
+                let told = |j: usize| says(&bones, &f.joints[j].name, rest.map(f64::from)).map(|t| {
+                    let (off, way) = crate::rig::mount::point(&bones, &seen.rest, &t).map_or((f32::MAX, 0.), |q| (len(sub(q.0, rest)), dot(q.1, out)));
+                    (t, off, way)
+                });
+                let its = told(j);
+                // Not far past its end, which on a body of another build would be elsewhere, nor at a slant, which finds the skin
+                // and what is worn over it in two places.
+                let near = |t: &str| t.split([':', '@']).nth(1).and_then(|x| x.parse::<f32>().ok()).is_some_and(|x| (-0.15..=1.15).contains(&x));
+                let same = kept.filter(|k| *k != j).and_then(&told).filter(|t| t.1 < SAME && near(&t.0) && t.2 > its.as_ref().map_or(0., |o| o.2).min(0.92) - 0.02);
+                let Some((text, off, _)) = same.or_else(|| { kept = Some(j); its }) else { lost += 1; continue };
+                if off < f32::MAX { far = far.max(off) }
                 places.push(if *corner { text + "!" } else { text });
+                if let Some(b) = from { let p = sub(rest, b).map(|x| ((x * 1e4).round() / 1e4) as f64); points.push(if *corner { json!([p[0], p[1], p[2], "!"]) } else { json!(p) }) }
             }
             if lost > 0 { notes.push(format!("{name}: {lost} of its places are beside the body")) }
             if leaps > 0 { notes.push(format!("{name} goes from one part of the body to another behind it {leaps} times: draw it in pieces")) }
             if far > 0.012 { notes.push(format!("{name}: something of the body is before it where it is laid, up to {:.0} mm: on=[..] says what it lies on", far * 1e3)) }
             drawn.push(all.iter().map(|p| p.0).collect::<Vec<_>>());
             out.insert(name.to_string(), json!(places));
+            if from.is_some() { solid.insert(name.to_string(), json!(points)); }
         }
 
         // ---- a picture to see it by: the reference with the body's edge and the lines, and the body with them
@@ -298,6 +323,7 @@ impl Service {
         let file = format!(".relay-art/views/{}.trace.png", plain(&f.name));
         write_atomic(&inside(root, &file)?, &view::png(&sheet)).map_err(|e| fail(format!("{file}: {e}")))?;
         let mut v = json!({"figure": f.name, "camera": {"from": view.from.map(round), "to": view.to.map(round), "lens": view.lens}, "size": size.map(|x| x as u32), "lines": out, "path": file, "tokens": view::tokens(&sheet)});
+        if from.is_some() { v["points"] = json!(solid) }
         if !off.is_empty() { v["off_px"] = off.into_iter().map(|(n, o)| (n, json!(o))).collect::<Map<_, _>>().into() }
         if !notes.is_empty() { v["notes"] = json!(notes) }
         Ok(v)

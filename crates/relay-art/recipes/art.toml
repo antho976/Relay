@@ -10,6 +10,13 @@ budget = 5000
 pivot = "base"
 collision = "required"
 
+# A character seen as close as a player's own: 300 thousand triangles are fine with Nanite, and its pictures are the scene's largest.
+[[class]]
+name = "hero"
+match = ["SK_*"]
+budget = 400000
+texture_mb = 160
+
 [room]
 min = [-0.6, -0.6, -0.25]
 max = [7.6, 5.9, 3.0]

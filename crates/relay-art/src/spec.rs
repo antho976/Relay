@@ -56,6 +56,7 @@ Make: solid.box(size, at, rot, bev=0, seg=2)   solid.cyl(r, h, at, rot, r2=r, se
   solid.surface(lambda u, v: (x, y, z), nu=16, nv=16, close_u=False)   open: give it .thicken(t) before cutting
   solid.file("art/in/rock.glb", only="Stone")   a .glb or .fbx in the worktree, or the faces of one material of it
 Work: .cut(b, ...) .join(b, ...) .keep(b, ...)   out of it, one body with it, only what both hold
+  .add(b, ...)   beside it, as they are, no cut where they meet: beads, links, ornament; quick for dozens
   .bevel(r, seg=2, sharp=35, within=[corner, corner])   outward edges, after any cut
   .thicken(t)   a sheet gets thickness; a closed body gets walls t thick     .smooth(steps=1, sharp=180)
   .fewer(tris=N) or .fewer(error=metres)     .dense(edge)   split, so that a bend or rough has points to move
@@ -159,6 +160,7 @@ f.add(solid, mat, at, rot, bone, both)     worn or held. at="grip_r": it rides t
   it moves as the skin under it does (bone="body"); bone="hand_r" fixes it to one; bone="auto" takes the nearest bones
   Mounted on what is worn: at="spine_04:.5@0" (a bone, :how far along it, @degrees round it: 0 front, 90 outside, 180 behind)
   puts it on the outermost there, its z out of the surface and its y up; bend=True bends it to the surface, sink= sets it in.
+  hide=True on a closed solid held by a bone (a helmet): the head and clothes inside it are left out.
   A medallion, a gem, a buckle, a badge: no offsets to guess. f.chain(at="spine_04@0") hangs from there too.
 f.wear(mat, bones, out=.008, soft=2, hide=True)     clothes cut from the body's own skin with its weights. "upperarm" is
   both sides, "spine" the whole back, "calf:0.75" the first three quarters. For bodies of one skin, not dressed imports.
@@ -238,13 +240,14 @@ f.wear(name, bones, folds=1, fabric="cotton", seams=, crease=, fine=1)   folds: 
   how far each joint goes, into its normal map. fine=1 cuts its triangles in four once so the broad ones show in its outline too; 0
   keeps the game's mesh as light as without. fabric as cloth.*: leather creases broad, silk fine.
   crease=.02 their width, when the fabric's is not wanted. seams=f.seams("princess", "sleeve") hold it: it puckers beside them.
+  pulls=f.line([..], both=True): drawn tight along these, a crease down each from where it is held (an armpit, a clasp) to where it is lost.
 f.panel(name, mat, outline, trim=, layers=1, step=.012, thick=.0025, rim=.004, out=, inset=, both=, stiff=.5)   a raised piece inside a
   closed line of places, "bone:along@degrees from the front", "!" after one for a sharp corner; layers lays smaller ones on it, step in.
   Two rings, f.ring("lowerarm_l:.6") + f.ring("lowerarm_l:.9"), are a band all the way round. rim: a rolled edge of trim.
 f.cord(mat, lines, wide=.005, high=, both=)   raised piping: f.seams(..), f.line(..), f.ring(..) or places
   f.panel("Bodice", "White", ["spine_04@0!", "spine_03:.5@50", "spine_01@52", "pelvis:-.9@0!", "spine_01@-52", "spine_03:.5@-50"],
     trim="Gold", layers=2)
-Each lies on what was put on before it: after wear(), before what hangs over it.
+Each lies on what was put on before it: after wear(), before what hangs over it. on="Helm": on that solid (held by a bone), not the body.
 
 Ornament. It finds each panel by itself (a plate, a cloth's piece, a flat face), fills it, mirrors it left to right, borders it.
 tex.engrave(fill="filigree", border=[], centre=None, metal="gold", size=.08, line=.002, wide=.014, gap, round, high=.5, seed,
@@ -259,7 +262,7 @@ tex.inlay(lines, wide=.0035, metal="gold", raise, sunk=False, double=, rough, sh
 f.seams(names...)   on both sides: suit bodice sleeves legs head, or centre_front centre_back princess princess_back side yoke
   bust chevron basque waist belt hips neck collar armhole sleeve forearm elbow cuff wrist thigh stocking knee kneecap shin calf
   ankle hood face crown ears cheeks brow
-f.line(["spine_05@50", "spine_02@34", "pelvis+0,0,-.05@10"], both=True)   your own: bone, :how far along it, @degrees round it
+f.line(["spine_05@50", "spine_02@34!", "pelvis+0,0,-.05@10"], both=True)   your own: bone, :how far along it, @degrees round it; "!" a corner
   (0 front, 90 outside, 180 behind, less than 0 inside)    f.ring("calf_l:.3", tilt=.02, turn=0, both=True)   right round
   All of them go wherever a line does: tex.line, tex.seam, tex.stitch, tex.engrave(along=). + joins them.
 solid.openwork(across or outline, t, hole=, border=["line"], size, line, tris=48000)   cut right through: a halo, a grille, a crown band
@@ -485,7 +488,7 @@ subject {covers %, box, brightness, white % burnt out, black %}. A picture that 
 /// Cloth that falls, and clothes.
 const CLOTH: &str = r#"cloth.* lets cloth fall and gives a solid: a.add(cloth, mat), or f.add(cloth, mat) on a Figure.
 cloth.rect(w, h, lay=None)     lay: lambda u, v: (x, y, z), where the place u metres along and v metres up it starts; flat above what it falls on when left out
-cloth.sheet(outer, holes)      any 2D outline
+cloth.sheet(outer, holes, lay=None)   any 2D outline: a drape cut to a neckline, a pennant. lay narrower than it is cut: folds
 cloth.curtain(w, h, span=w/2, folds=N)   w of cloth gathered into span along x, hung from the origin down h
 cloth.pillow(w, h, fill=.8, pucker=.1)   cloth.cushion(w, d, h, r=.05, fill=1.12, pucker=.03)   pucker: seams drawn in
 cloth.wear(kind, on=f)         shirt tshirt jacket coat vest dress trousers shorts skirt cowl. On a Figure or a solid.
@@ -493,7 +496,7 @@ cloth.wear(kind, on=f)         shirt tshirt jacket coat vest dress trousers shor
 cloth.cape(h, on=f)   cloth.tabard(h, on=f, w=.32, top="waist"|"chest", back=False)   cloth.veil(h, on=f)   over whatever is worn
 cloth.scarf(h=.42, on=f, w=, folds=5)   a ring of cloth bunched up round the neck; round="spine_02", h=.2 is a sash; w: metres round it
 cloth.hang(h, along=["upperarm_l+0,.03,.05", "neck_01+0,.09,0", ..], on=f, w=, flare=0, face=)   any other: a sash, a loincloth, a banner.
-    along: places its top goes through, brought out of the body if they are in it. w: more than the line stands in folds.
+    along: places its top goes through, "pelvis:.1@-46" too, brought out of the body if they are in it. w: more than the line stands in folds.
     face=(x, y, z): the side of the line it falls to. flare: how much wider at its foot, a share. pin="ends" holds the two corners alone.
   sleeve leg neck: how far along each it goes, 0 to 1   skirt: one tube round both legs, wider by this a metre down   open: gap of an open front, m
   ease: room round the body, m   wide long: slack round and along (1.1 = 10%)   hold: edges that stay ("neck", "waist")
@@ -509,7 +512,8 @@ All take: fabric=cotton linen wool silk denim canvas leather, stiff=1 heavy=1 (t
   pin="top"|"corners"|(x, y) on the flat cloth|(x, y, z)|[several]   slack=.1   sag between pins
   rumple=0..3 seed   laid untidily   friction   wind=(x, y, z) m/s   gravity=1   time=4   layers=False   may pass through itself
   step   the grid, m: smaller is finer and slower      hem=.008      tris=N   thinned (garments: 14000; 0 keeps all)
-c.cord(line, r)   the cord along a line, to add beside it: pillow "seam", rect "hem" "top", garment "neck" "hem" "cuff"
+c.cord(line, r)   the cord along a line, to add beside it: pillow "seam", rect "hem" "top", garment "neck" "hem" "cuff";
+  or along one drawn on it as it was cut, [(x, y), ..] in its own metres, as lay= gets them
 Lines of a rect: bottom right top left. UVs are the flat cloth in metres. sharp=80 in done() keeps folds smooth.
   bed = solid.box((1.2, 2, .42), at=(0, 0, .25), bev=.05, seg=4)
   a.add(cloth.rect(1.7, 1.5, fabric="wool", rumple=1.2, at=(0, -.25, .47), on=[bed], floor=0), "Wool")

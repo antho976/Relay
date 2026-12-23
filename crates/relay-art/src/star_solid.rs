@@ -2,7 +2,7 @@
 //! bending, then put in an asset with `a.add(shape, mat)`. Nothing is made here either: each call
 //! wraps the expression in one more step.
 
-use crate::recipe::{Extra, Sculpt, Shape, Shatter, Solid, Step};
+use crate::recipe::{CordOn, Extra, Sculpt, Shape, Shatter, Solid, Step};
 use crate::starlib::*;
 use crate::tex::field::Field;
 use allocative::Allocative;
@@ -209,11 +209,19 @@ fn solid_methods(builder: &mut MethodsBuilder) {
     }
 
     /// Not a cloth but a round cord `r` thick along one of its lines: "seam" of a pillow or a cushion, "hem", "top".
-    fn cord<'v>(#[starlark(this)] this: Value<'v>, line: &str, r: Value<'v>) -> anyhow::Result<SolidValue> {
+    fn cord<'v>(#[starlark(this)] this: Value<'v>, line: Value<'v>, r: Value<'v>, heap: Heap<'v>) -> anyhow::Result<SolidValue> {
         let r = more(num(r, "cord() `r`")?, "cord() `r`")?;
         let Shape::Solid(s) = shape_of(this, "cord")? else { anyhow::bail!("cord() is for cloth") };
         let Solid::Cloth(mut c) = *s else { anyhow::bail!("cord() is for cloth as it fell, before anything else is done to it") };
-        c.cord = Some((line.into(), r));
+        let on = match line.unpack_str() {
+            Some(s) => CordOn::Named(s.into()),
+            None => {
+                let l = points2(line, heap, "cord() `line`")?;
+                if l.len() < 2 { anyhow::bail!("cord() `line` is a line's name, such as \"hem\", or two places or more on the cloth as it was cut: [(x, y), ..]") }
+                CordOn::Drawn(l)
+            }
+        };
+        c.cord = Some((on, r));
         Ok(step(Solid::Cloth(c)))
     }
 

@@ -17,6 +17,9 @@ use std::time::{Duration, Instant};
 /// close together, and a change in gaming mode is seen within this.
 const FRESH: Duration = Duration::from_millis(500);
 
+/// Room for each thread's stack: a shape is made of shapes, as deep as a recipe nests them. Only what is used of it is memory.
+const STACK: usize = 64 << 20;
+
 /// The threads a request may use now.
 pub fn allowed() -> usize {
     static LAST: Mutex<Option<(Instant, usize)>> = Mutex::new(None);
@@ -41,7 +44,7 @@ pub fn run<R: Send>(f: impl FnOnce() -> R + Send) -> R {
         let mut pools = POOLS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
         match pools.get(&n) {
             Some(p) => p.clone(),
-            None => match rayon::ThreadPoolBuilder::new().num_threads(n).thread_name(move |i| format!("art-{n}-{i}")).build() {
+            None => match rayon::ThreadPoolBuilder::new().num_threads(n).stack_size(STACK).thread_name(move |i| format!("art-{n}-{i}")).build() {
                 Ok(p) => pools.entry(n).or_insert(Arc::new(p)).clone(),
                 // No new threads to be had: run on whatever pool is there.
                 Err(_) => return f(),
@@ -49,6 +52,17 @@ pub fn run<R: Send>(f: impl FnOnce() -> R + Send) -> R {
         }
     };
     pool.install(f)
+}
+
+/// What `slot` holds, made by the first that asks for it, for something many threads of one loop ask for at once.
+/// `make` runs on one thread of its own, waited for by a plain join: were it to split its work on the loop's own pool,
+/// the thread that waits for the rest of it would take up another turn of the loop meanwhile, which asks for this slot
+/// and waits for itself for ever.
+pub fn once<T: Send + Sync>(slot: &OnceLock<T>, make: impl FnOnce() -> T + Send) -> &T {
+    slot.get_or_init(|| std::thread::scope(|s| s.spawn(|| match rayon::ThreadPoolBuilder::new().num_threads(1).build() {
+        Ok(p) => p.install(make),
+        Err(e) => panic!("no thread to make it on: {e}"),
+    }).join()).unwrap_or_else(|e| std::panic::resume_unwind(e)))
 }
 
 /// The tightest `cpu.max` from this process's cgroup up to the root, in whole threads (rounded
@@ -85,6 +99,28 @@ fn parse_max(text: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What a loop's threads all want at once, made with work that is itself shared out, does not wait for itself.
+    #[test]
+    fn a_thing_wanted_by_a_whole_loop_is_made_once() {
+        use rayon::prelude::*;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let (tell, told) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+            let made = AtomicUsize::new(0);
+            for _ in 0..50 {
+                let slot = OnceLock::new();
+                let all: u64 = pool.install(|| (0..64u32).into_par_iter().with_max_len(1).map(|i| u64::from(i) + *once(&slot, || {
+                    made.fetch_add(1, Ordering::Relaxed);
+                    (0..64u32).into_par_iter().with_max_len(1).map(|x| { std::thread::sleep(Duration::from_micros(20)); u64::from(x) }).sum::<u64>()
+                })).sum());
+                assert_eq!(all, 2016 + 64 * 2016);
+            }
+            let _ = tell.send(made.load(Ordering::Relaxed));
+        });
+        assert_eq!(told.recv_timeout(Duration::from_secs(60)), Ok(50), "it waits for itself");
+    }
 
     #[test]
     fn a_quota_reads_as_whole_threads() {

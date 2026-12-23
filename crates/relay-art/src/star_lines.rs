@@ -128,6 +128,9 @@ fn eased<const N: usize>(p: &[[f64; N]], i: usize, t: f64) -> [f64; N] {
     std::array::from_fn(|k| 0.5 * (2. * b[k] + (c[k] - a[k]) * t + (2. * a[k] - 5. * b[k] + 4. * c[k] - d[k]) * t * t + (3. * b[k] - a[k] - 3. * c[k] + d[k]) * t * t * t))
 }
 
+/// Farther than this between two looks of a line, in metres, is from one bone to another.
+pub const LEAP: f64 = 0.0305;
+
 /// A line through places that each say how far round their bone they are.
 pub fn through(p: &[Read]) -> Vec<Look> {
     // Round every bone the same way, and along each the way the one before went: a back goes up and a thigh down, and
@@ -138,14 +141,17 @@ pub fn through(p: &[Read]) -> Vec<Look> {
         if same < 0. { (3..6).for_each(|k| all[i][k] = -all[i][k]) }
     }
     let mut out = Vec::new();
+    let outs: Vec<P3> = p.iter().map(|p| way(p.axis, p.side, p.round.unwrap_or(0.))).collect();
     for i in 0..p.len() - 1 {
+        // From an arm to a chest, degrees round what lies between two bones mean nothing: it goes straight over the skin
+        // there, which is known only where it is laid (rig/panel.rs, LEAP).
+        let apart = (3..6).map(|k| all[i][k] * all[i + 1][k]).sum::<f64>() < 0.94 && dot(outs[i], outs[i + 1]) > 0.2;
         let far = dot(sub(p[i + 1].at, p[i].at), sub(p[i + 1].at, p[i].at)).sqrt();
-        let n = (far / 0.03).max((all[i + 1][6] - all[i][6]).abs() / 10.).ceil().clamp(2., 72.) as usize;
+        let n = if apart && far > LEAP { 1 } else { (far / 0.03).max((all[i + 1][6] - all[i][6]).abs() / 10.).ceil().clamp(2., 72.) as usize };
         for k in usize::from(i > 0)..=n {
             let t = k as f64 / n as f64;
             let v = eased(&all, i, t);
-            let axis = unit([v[3], v[4], v[5]]);
-            let d = way(axis, 1., v[6]);
+            let d = way(unit([v[3], v[4], v[5]]), 1., v[6]);
             out.push([v[0], v[1], v[2], d[0], d[1], d[2]].map(|x| (x * 1e5).round() / 1e5));
         }
     }

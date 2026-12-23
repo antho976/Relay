@@ -186,3 +186,12 @@ fn the_topics_example_builds() {
         assert!(bad.is_empty(), "{}: {bad:?}", o.name);
     }
 }
+
+/// A loop that adds one thing after another is as good as one call: it neither nests them nor runs out of stack.
+#[test]
+fn a_thousand_things_are_added_in_a_loop() {
+    let src = "s = solid.ball(.01, seg=6)\nfor i in range(1500):\n    s = s.add(solid.ball(.01, at=(i * .03, 0, 0), seg=6))\na = Asset('SM_X')\na.add(s, 'Wood')\na.done(ao=0, collide='none')\n";
+    let one = "a = Asset('SM_X')\na.add(solid.ball(.01, seg=6).add(*[solid.ball(.01, at=(i * .03, 0, 0), seg=6) for i in range(1500)]), 'Wood')\na.done(ao=0, collide='none')\n";
+    let of = |s: &str| Engine::default().build("t.star", s, &[]).unwrap_or_else(|e| panic!("{e}")).1;
+    assert!(of(src)[0].built.glb == of(one)[0].built.glb, "one by one and all at once are the same thing");
+}

@@ -114,7 +114,7 @@ impl Wall {
         let n = wide(self.normals[t as usize][self.feature(narrow(q), t as usize)]);
         // By the nearest face alone a place beside a hole, as in the skin left out under armour, may be told
         // it is deep inside where there is only air: that far in, all of it must go round the place.
-        let inside = self.closed && dot(d, n) < 0. && (l < 0.02 || self.whole.get_or_init(|| relay_mesh::Winding::new(self.tree.triangles().to_vec())).inside(narrow(p)));
+        let inside = self.closed && dot(d, n) < 0. && (l < 0.02 || crate::threads::once(&self.whole, || relay_mesh::Winding::new(self.tree.triangles().to_vec())).inside(narrow(p)));
         let way = if l > 1e-6 { mul(d, if inside { -1. } else { 1. } / l) } else { n };
         Some((if inside { -l } else { l }, q, way))
     }

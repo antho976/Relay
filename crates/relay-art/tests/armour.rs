@@ -240,3 +240,19 @@ fn a_scarf_on_a_bare_neck_stays_out_of_the_throat() {
         assert!(c.settled && c.crossings < 60 && c.inside_mm < 1., "{scarf}: {} crossings, {} mm inside", c.crossings, c.inside_mm);
     }
 }
+
+#[test]
+fn a_cord_along_what_hangs_moves_with_it() {
+    let f = made("f = Figure('SK_Man')\nf.human(tris=9000)\nc = cloth.hang(.7, along=['pelvis+.15,-.15,0', 'pelvis+0,-.19,0', 'pelvis+-.15,-.15,0'], on=f, w=.36, fabric='silk')\nf.add(c.cord('bottom', .004), 'Gold')\nf.add(c, 'Silk', bone='pelvis', swing=True)\nf.done()\nw = f.clip('Walk', loop=True)\nw.walk(speed=1.6)");
+    let part = f.mesh.u32s("part").unwrap();
+    let of = |n: &str| { let k = f.parts.iter().position(|p| p == n).unwrap() as u32; (0..f.mesh.faces()).filter(|t| part[*t] == k).collect::<Vec<_>>() };
+    let (silk, gold) = (of("Silk"), of("Gold"));
+    let mut worst = 0f32;
+    for p in f.clips[0].frames.iter().step_by(4) {
+        let at = f.posed(p, &[]);
+        let tri = |t: usize| { let v = f.mesh.face_verts(t); [0, 1, 2].map(|c| at[v[c] as usize]) };
+        let cloth = Bvh::new(silk.iter().map(|t| tri(*t)).collect());
+        worst = gold.iter().map(|t| cloth.nearest(tri(*t)[0], 0.5).map_or(0.5, |n| n.0)).fold(worst, f32::max);
+    }
+    assert!(worst < 0.012, "the cord is {worst} m off the cloth it edges");
+}

@@ -132,6 +132,14 @@ pub enum Step {
     Weather { what: String, age: f64, scale: f64, grain: Option<u8>, seed: u32 },
 }
 
+/// What a cord on a cloth goes along: a line it has by name, or one drawn on it as it was cut, in metres.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum CordOn {
+    Named(String),
+    Drawn(Vec<[f64; 2]>),
+}
+
 /// Cloth: what decides how it falls, and what is made of it once it has.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Cloth {
@@ -143,7 +151,7 @@ pub struct Cloth {
     /// At most about this many triangles; 0 keeps them all.
     pub tris: u32,
     /// Not the cloth but a round cord along one of its lines (`seam`, `hem`, `top`), this thick.
-    pub cord: Option<(String, f64)>,
+    pub cord: Option<(CordOn, f64)>,
     /// Not the cloth but what goes on it, of stuff of its own.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub extra: Option<Extra>,
@@ -223,7 +231,8 @@ pub struct Fall {
 pub enum Cut {
     /// `lay`: where each point of the grid starts, row by row.
     Rect { w: f64, h: f64, lay: Option<Vec<[f64; 3]>> },
-    Sheet { outer: Vec<[f64; 2]>, holes: Vec<Vec<[f64; 2]>> },
+    /// `lay`: where each point of the outline's own grid starts.
+    Sheet { outer: Vec<[f64; 2]>, holes: Vec<Vec<[f64; 2]>>, lay: Option<Vec<[f64; 3]>> },
     Pillow { w: f64, h: f64, fill: f64, pucker: f64 },
     Cushion { w: f64, d: f64, h: f64, r: f64, fill: f64, pucker: f64 },
     Curtain { w: f64, h: f64, span: f64, folds: u32 },

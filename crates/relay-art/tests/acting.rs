@@ -281,3 +281,14 @@ fn a_veil_in_the_wind_does_not_pull_her_over() {
     assert!(said(&sheet(0.0015)).is_empty(), "{:?}", said(&sheet(0.0015)));
     assert!(!said(&sheet(0.3)).is_empty(), "and a wall on her back does pull her over");
 }
+
+/// A plate on the glove is worn, not held: the hand closes on what is at its socket.
+#[test]
+fn a_plate_on_the_hand_is_not_what_it_holds() {
+    let src = |plate: &str| format!("f = Figure('SK_A')\nf.human(tris=6000)\nf.socket('grip_r', 'hand_r')\n{plate}f.add(solid.cyl(.014, .5), 'Steel', at='grip_r')\nf.grip('hand_r')\nf.done()\n");
+    let of = |s: String| { let e = Engine::default(); let r = e.recipe("t.star", &s).unwrap_or_else(|e| panic!("{e}")); e.figures(None, &r, &[]).unwrap_or_else(|e| panic!("{e}")).into_iter().next().unwrap().figure };
+    let (bare, worn) = (of(src("")), of(src("f.add(solid.box((.05, .06, .004)), 'White', at='hand_r:.42@90', bone='hand_r')\n")));
+    let name = |f: &relay_art::rig::Figure| f.holds[0].on.as_ref().unwrap().name.clone();
+    assert_eq!(name(&bare), name(&worn));
+    assert_eq!(name(&worn), "grip_r");
+}

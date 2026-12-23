@@ -158,7 +158,7 @@ fn as_many_threads_as_there_are_draw_the_same() {
     let draw = |n: usize| rayon::ThreadPoolBuilder::new().num_threads(n).build().unwrap().install(|| {
         let mut f = film(&[(&b, shiny.clone())], vec![Light::area([3., -3., 3.], [0.; 3], [1.; 2], true, [300.; 3])], World::even([0.2; 3]), None, &View::default(), false, 24);
         (f.light, f.clear, f.shade) = f.cleaned();
-        f.bloom(0.2, 1.);
+        f.bloom(0.2, 1., 48.);
         f.print(Tone::Neutral, 1., None, 1.).png(false)
     });
     assert!(draw(1) == draw(5));
@@ -285,6 +285,30 @@ fn a_recipes_picture_is_the_same_bytes_and_drawn_once() {
     std::fs::write(t.0.join(".relay-art/renders/Hero.png"), b"x").unwrap();
     assert!(t.call(&s, json!({"name": "Hero"}))["cached"].is_null() && t.read(&v["path"]) == first);
     assert!(t.call(&s, json!({"name": "Hero", "seed": 1}))["cached"].is_null() && t.read(&v["path"]) != first);
+}
+
+/// What `crop` draws is that part of the whole picture, and says so when it cannot be.
+#[test]
+fn a_part_of_a_picture_is_drawn_alone() {
+    let t = Tree::new("crop", RECIPE);
+    let s = Service::new(Default::default());
+    let ask = json!({"name": "Hero", "size": 96, "sizes": [], "samples": 64, "vignette": 0.4, "background": "#808080"});
+    let with = |more: Value| { let mut v = ask.clone(); v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone()); t.call(&s, v) };
+    let whole = with(json!({}));
+    let (w, n, all) = open(&t.read(&whole["path"]));
+    let part = with(json!({"crop": [24, 32, 40, 48]}));
+    assert_eq!((part["ok"].as_bool(), part["width"].as_u64(), part["height"].as_u64()), (Some(true), Some(40), Some(48)), "{part}");
+    assert_ne!(part["path"], whole["path"], "the whole picture is not written over");
+    let (pw, pn, bit) = open(&t.read(&part["path"]));
+    let off: u64 = (0..48).flat_map(|y| (0..40).map(move |x| (x, y))).map(|(x, y)| (0..3).map(|c| bit[(y * pw + x) * pn + c].abs_diff(all[((y + 32) * w + x + 24) * n + c]) as u64).sum::<u64>()).sum();
+    assert!(off < 40 * 48 * 3 * 6, "{} of 255 off a pixel", off as f64 / (40. * 48. * 3.));
+    // In shares of it, and finer.
+    let near = with(json!({"crop": [0.25, 0.25, 0.5, 0.5], "zoom": 3}));
+    assert_eq!((near["width"].as_u64(), near["height"].as_u64()), (Some(144), Some(144)), "{near}");
+    for (more, says) in [(json!({"crop": [80, 0, 40, 40]}), "not inside"), (json!({"zoom": 2}), "crop=")] {
+        let v = with(more);
+        assert!(v["ok"] == false && v.to_string().contains(says), "{v}");
+    }
 }
 
 #[test]

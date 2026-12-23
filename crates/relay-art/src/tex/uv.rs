@@ -810,13 +810,18 @@ fn known(m: &Mesh, on: &[bool], twin: &[u32], taken: &mut [bool]) -> Vec<Flat> {
         points.map_or(([0.; 2], 0), |[u, w, n]| ([u[v], w[v]], n[v].round() as i32))
     };
     // Which way round each lies, 0 for none.
-    let side: Vec<i32> = (0..m.faces()).map(|f| {
+    let mut side: Vec<i32> = vec![0; m.faces()];
+    let mut strip: HashMap<i32, f32> = HashMap::new();
+    for f in (0..m.faces()).filter(|f| on[*f]) {
         let at = [0, 1, 2].map(|k| place(f, k));
-        if !on[f] || at[0].1 < 1 || at.iter().any(|a| a.1 != at[0].1) { return 0 }
+        if at[0].1 < 1 || at.iter().any(|a| a.1 != at[0].1) { continue }
         let [a, b, c] = at.map(|a| a.0);
         let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-        at[0].1 * if area >= 0. { 1 } else { -1 }
-    }).collect();
+        side[f] = at[0].1 * if area >= 0. { 1 } else { -1 };
+        if at[0].1 >= STRIPS { *strip.entry(at[0].1).or_default() += area }
+    }
+    // A sheet's side lies one way: a sliver in it that is turned over by a hair goes with the rest.
+    side.iter_mut().for_each(|s| if let Some(all) = strip.get(&s.abs()) { *s = s.abs() * if *all >= 0. { 1 } else { -1 } });
     // They hang together by their points, whatever creases are between them.
     let mut at: HashMap<(u32, i32), Vec<u32>> = HashMap::new();
     for f in (0..m.faces()).filter(|f| side[*f] != 0) { m.face_verts(f).iter().for_each(|v| at.entry((*v, side[f])).or_default().push(f as u32)) }

@@ -13,7 +13,7 @@ pub mod wear;
 
 use crate::cache::Key;
 use crate::rig::Figure;
-use crate::recipe::{Cloth, Cut, Fabric, Fall, Pin, Shape};
+use crate::recipe::{Cloth, CordOn, Cut, Fabric, Fall, Pin, Shape};
 use crate::shapes::shape_mesh;
 use crate::solid::{files_of, Files};
 use hit::Wall;
@@ -188,7 +188,14 @@ fn cut(f: &Fall, files: &Files, body: Option<&Figure>, walls: &[Wall]) -> Result
             }
             p
         }
-        Cut::Sheet { outer, holes } => pattern::outline(outer, holes, f.step)?.0,
+        Cut::Sheet { outer, holes, lay } => {
+            let mut p = pattern::outline(outer, holes, f.step)?.0;
+            if let Some(l) = lay {
+                if l.len() != p.at.len() { return Err("the cloth's lay is not of its grid".into()) }
+                p.at.clone_from(l);
+            }
+            p
+        }
         Cut::Pillow { w, h, fill, pucker } => pattern::pillow(*w, *h, f.step, *fill, *pucker),
         Cut::Cushion { w, d, h, r, fill, pucker } => pattern::cushion(*w, *d, *h, *r, f.step, *fill, *pucker)?,
         Cut::Curtain { w, h, span, folds } => pattern::curtain(*w, *h, *span, *folds, f.step, f.seed),
@@ -309,6 +316,15 @@ fn coarse(f: &Fall, files: &Files, walls: &[Wall], fine: &Pattern) -> Option<Vec
             let at = |i: usize, j: usize| l[j * (nx + 1) + i];
             add(mul(add(mul(at(i, j), 1. - u), mul(at(i + 1, j), u)), 1. - v), mul(add(mul(at(i, j + 1), 1. - u), mul(at(i + 1, j + 1), u)), v))
         }).collect();
+    }
+    if let Cut::Sheet { outer, holes, lay: Some(l) } = &mut g.cut {
+        let few = pattern::outline(outer, holes, g.step).ok()?.0;
+        let tree = relay_mesh::bvh::Bvh::new(fine.tris.iter().map(|t| t.map(|v| narrow(own[v as usize]))).collect());
+        *l = few.at.iter().map(|q| {
+            let t = fine.tris[tree.nearest(narrow(*q), 1.)?.2 as usize];
+            let g = weights(*q, own[t[0] as usize], own[t[1] as usize], own[t[2] as usize]);
+            Some((0..3).fold([0.; 3], |s, k| add(s, mul(l[t[k] as usize], g[k]))))
+        }).collect::<Option<_>>()?;
     }
     let p = if worn { thinner(fine, &f.cut) } else { cut(&g, files, None, walls).ok()? };
     if p.at.len() < 200 { return None }
@@ -900,8 +916,45 @@ fn lies_flat(tris: &[[[f32; 2]; 3]]) -> bool {
     twice * 200 < once
 }
 
+/// A round cord along a line drawn on the cloth as it was cut, smooth through its places, wherever that fell.
+fn drawn(p: &Pattern, line: &[[f64; 2]], r: f64) -> Result<Mesh, String> {
+    let g = |i: isize| line[i.clamp(0, line.len() as isize - 1) as usize];
+    let mut on: Vec<[f64; 2]> = Vec::new();
+    for i in 0..line.len() as isize - 1 {
+        let (a, b, c, d) = (g(i - 1), g(i), g(i + 1), g(i + 2));
+        let n = ((c[0] - b[0]).hypot(c[1] - b[1]) / 0.004).ceil().clamp(1., 2000.) as usize;
+        on.extend((0..n + usize::from(i + 2 == line.len() as isize)).map(|k| {
+            let t = k as f64 / n as f64;
+            [0, 1].map(|k| 0.5 * (2. * b[k] + (c[k] - a[k]) * t + (2. * a[k] - 5. * b[k] + 4. * c[k] - d[k]) * t * t + (3. * b[k] - a[k] - 3. * c[k] + d[k]) * t * t * t))
+        }));
+    }
+    // The triangle it is in, looked for from the one before it on: a line stays near where it was.
+    let mut last = 0;
+    let pts: Vec<[f64; 3]> = on.iter().filter_map(|q| {
+        let n = p.tris.len();
+        let (t, w) = (0..n).map(|k| (last + k) % n).find_map(|t| {
+            let [a, b, c] = p.flat[t];
+            let all = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+            let v = ((q[0] - a[0]) * (c[1] - a[1]) - (q[1] - a[1]) * (c[0] - a[0])) / all;
+            let w = ((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / all;
+            (v >= -1e-6 && w >= -1e-6 && v + w <= 1. + 1e-6).then_some((t, [1. - v - w, v, w]))
+        })?;
+        last = t;
+        Some((0..3).fold([0.; 3], |s, k| add(s, mul(p.at[p.tris[t][k] as usize], w[k]))))
+    }).collect();
+    if pts.len() < 2 {
+        let (lo, hi) = p.flat.iter().flatten().fold(([f64::MAX; 2], [f64::MIN; 2]), |(l, h), q| ([0, 1].map(|k| l[k].min(q[k])), [0, 1].map(|k| h[k].max(q[k]))));
+        return Err(format!("cord(): the line is beside the cloth, which as it was cut goes from ({:.2}, {:.2}) to ({:.2}, {:.2})", lo[0], lo[1], hi[0], hi[1]));
+    }
+    let n = pts.len();
+    let mut pts = pts;
+    for _ in 0..2 { pts = (0..n).map(|i| if i == 0 || i == n - 1 { pts[i] } else { mul(add(add(pts[i - 1], pts[i]), pts[i + 1]), 1. / 3.) }).collect() }
+    shape_mesh(&Shape::Tube { pts, radii: vec![r; n], seg: 7, cap: true, closed: false }, &Files::new())
+}
+
 /// A round cord along each of a cloth's lines of that name; "hem" of a rectangle is its four sides.
-fn cord(p: &Pattern, line: &str, r: f64) -> Result<Mesh, String> {
+fn cord(p: &Pattern, line: &CordOn, r: f64) -> Result<Mesh, String> {
+    let line = match line { CordOn::Named(n) => n.as_str(), CordOn::Drawn(l) => return drawn(p, l, r) };
     let mut of: Vec<_> = p.lines.iter().filter(|l| l.0 == line && l.1.len() > 2).cloned().collect();
     if of.is_empty() && line == "hem" && p.lines.len() == 4 && p.lines.iter().all(|l| !l.2) {
         let mut round = p.lines[0].1.clone();
@@ -1127,6 +1180,25 @@ mod tests {
             assert!(again.pattern.at == one.pattern.at && again.pattern.flat == one.pattern.flat && again.pattern.lines == one.pattern.lines && again.pattern.held == one.pattern.held && again.pattern.air.is_some() == one.pattern.air.is_some());
             assert!(read(&kept[..kept.len() - 1]).is_none(), "half a file is none");
         }
+    }
+
+    #[test]
+    fn a_drape_cut_to_a_neckline_hangs_from_where_it_was_laid() {
+        // Laid a fifth narrower than it is cut, held along a V.
+        let c = asked("cloth.sheet([(0, 0), (.6, 0), (.6, .8), (.3, .6), (0, .8)], lay = lambda u, v: (u * .8, u * u * .1, v), pin = [(0, .8), (.15, .7), (.3, .6), (.45, .7), (.6, .8)], step = .012)");
+        let f = drop(&c.fall, &Files::new()).unwrap();
+        let p = &f.pattern;
+        assert_eq!(p.held.len(), 5);
+        for v in &p.held {
+            let (t, k) = p.tris.iter().enumerate().find_map(|(t, c)| c.iter().position(|x| x == v).map(|k| (t, k))).unwrap();
+            let [u, w] = p.flat[t][k];
+            let q = p.at[*v as usize];
+            assert!((q[0] - u * 0.8).abs() < 0.004 && (q[2] - w).abs() < 0.004, "({u}, {w}) is held at {q:?}");
+        }
+        // What is too wide for where it hangs stands in folds.
+        let foot: Vec<f64> = p.at.iter().filter(|q| q[2] < 0.1).map(|q| q[1]).collect();
+        let (lo, hi) = foot.iter().fold((f64::MAX, f64::MIN), |(a, b), y| (a.min(*y), b.max(*y)));
+        assert!(hi - lo > 0.02, "flat: {lo} to {hi}");
     }
 
     #[test]

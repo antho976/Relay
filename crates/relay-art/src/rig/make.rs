@@ -512,14 +512,20 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         // So is a boot over trousers that go into it.
         let fit = |t: usize| t.checked_sub(shod).and_then(|i| fits.get(i));
         let on_top = |t: usize, k: usize| k >= first && ((base..first).contains(&t) && r.plates[t - base].after > k - first || fit(t).is_some_and(|x| x.after > k - first && x.tucks));
-        order.sort_by_key(|k| (worn[*k].is_none() && swings(*k).is_some(), worn[*k].is_some(), swings(*k).is_some()));
+        // A cord along a cloth that hangs goes as that does: which part it is, after which it comes.
+        let edges = |k: usize| k.checked_sub(first).filter(|i| worn[k].is_none() && swing_of[*i].is_some() && r.parts[*i].swing.is_none()).and_then(|i| {
+            let of = falls(i).filter(|_| crate::cloth::is_cord(&r.parts[i].part.shape))?;
+            (0..r.parts.len()).find(|o| *o != i && r.parts[*o].swing.is_some() && falls(*o) == Some(of)).map(|o| o + first)
+        });
+        order.sort_by_key(|k| (worn[*k].is_none() && swings(*k).is_some(), worn[*k].is_some(), swings(*k).is_some(), edges(*k).is_some()));
         let mut hung = vec![false; holders.len()];
         // What swings, and which of it each part is or goes along with, from 1.
         let mut sways: Vec<super::swing::Sway> = Vec::new();
         let mut sway_of = vec![0u32; holders.len()];
         let mut sheets: Vec<(u32, Vec<_>)> = Vec::new();
         for k in order {
-            let holder = &holders[k];
+            let edged = edges(k);
+            let holder = &holders[edged.unwrap_or(k)];
             let own: Vec<usize> = (0..m.vertices()).filter(|v| of[*v] == k as u32).collect();
             let at: Vec<V3> = own.iter().map(|v| m.positions[*v]).collect();
             let below = worn[k].as_ref().filter(|_| !matches!(holder, Holder::Bone(_))).map(|s| (s, bare_skin(&f, &m, &skin, (shod, base..first), &|t| side[t] == 0 && hung[part[t] as usize] && !on_top(part[t] as usize, k) && (worn[part[t] as usize].is_none() || part[t] < k as u32)))).filter(|u| u.1.mesh.faces() > 0);
@@ -554,7 +560,9 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                     if matches!(holder, Holder::Grown) { grow::soften(&one, grow::held(&lumps, &at), 3) } else { grow::auto(&one, &lines) }
                 }
             };
-            if let Some(s) = swings(k).filter(|_| worn[k].is_none()) {
+            if let Some(o) = edged {
+                sway_of[k] = sway_of[o];
+            } else if let Some(s) = swings(k).filter(|_| worn[k].is_none()) {
                 let p = &r.parts[k - first].part;
                 let under = bare_skin(&f, &m, &skin, (shod, base..first), &|t| side[t] == 0 && hung[part[t] as usize]);
                 let name = p.mat.to_lowercase();

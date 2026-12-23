@@ -141,3 +141,31 @@ fn what_is_wrong_is_said() {
     let said = off.maps.as_ref().unwrap().said.notes.join(" ");
     assert!(said.contains("little of its material under it"), "{said}");
 }
+
+/// From one bone to another a line goes straight over the skin between: from the arm to the chest it has no step in it.
+#[test]
+fn a_line_from_an_arm_to_the_chest_has_no_kink() {
+    let of = |cord: &str| made(&format!("f = Figure('SK_A')\nf.human(tris=12000)\nf.wear('Suit', ['spine', 'clavicle', 'upperarm'], out=.003)\n{cord}f.done()\n"));
+    let f = of("f.cord('Gold', f.line(['upperarm_l:.02@14', 'spine_05:.30@40', 'spine_05:.12@18']), wide=.005)\n");
+    let gold = f.mats.iter().position(|m| m == "Gold").unwrap() as u32;
+    let mat = f.mesh.u32s("mat").unwrap();
+    // Its middle, from her side to the front, in steps of a centimetre across.
+    let mut at: std::collections::BTreeMap<i32, (V3, f32)> = Default::default();
+    for t in (0..f.mesh.faces()).filter(|t| mat[*t] == gold) {
+        for v in f.mesh.face_verts(t) {
+            let p = f.mesh.positions[*v as usize];
+            let e = at.entry((p[0] * 100.).floor() as i32).or_default();
+            (0..3).for_each(|k| e.0[k] += p[k]);
+            e.1 += 1.;
+        }
+    }
+    let mid: Vec<V3> = at.values().map(|(p, n)| p.map(|x| x / n)).collect();
+    assert!(mid.len() > 6, "it goes from the arm to the chest: {mid:?}");
+    let mut all: Vec<i32> = at.keys().copied().collect();
+    all.dedup();
+    assert_eq!(all.len() as i32, all[all.len() - 1] - all[0] + 1, "with no gap: {all:?}");
+    for w in mid.windows(3) {
+        let bend = (w[0][2] + w[2][2]) / 2. - w[1][2];
+        assert!(bend.abs() < 0.006, "it steps {:.1} mm at {:?}", bend * 1e3, w[1]);
+    }
+}

@@ -49,11 +49,14 @@ pub(super) fn laid(line: &[([f64; 6], bool)], tree: &Bvh, which: usize, out: &mu
     for w in line.windows(2) {
         let ((a, da), (b, db)) = (at(&w[0].0), at(&w[1].0));
         let (Some(p), Some(q)) = (meet(a, da), meet(b, db)) else { continue };
+        let leap = len(sub(b, a)) > crate::star_lines::LEAP as f32 && dot(da, db) < 0.995;
         let n = (len(sub(q, p)) / 0.003).ceil().clamp(1., 200.) as usize;
         for i in 0..n {
             let t = i as f32 / n as f32;
             let d = unit(lerp(da, db, t));
-            if let Some(p) = meet(lerp(a, b, t), d) { pts.push((p, d, i == 0 && w[0].1)) }
+            // From one bone to another it goes straight, as near as the skin lets it.
+            let from = if leap { sub(lerp(p, q, t), mul(d, 0.03)) } else { lerp(a, b, t) };
+            if let Some(p) = meet(from, d) { pts.push((p, d, i == 0 && w[0].1)) }
         }
         if w[1].1 || std::ptr::eq(&w[1], &line[line.len() - 1]) { pts.push((q, db, w[1].1)) }
     }

@@ -94,6 +94,42 @@ fn a_suit_creases_where_it_bends_and_stays_as_light() {
     assert!(fault(&format!("{MAN}f.wear('Suit', {SUIT}, fabric='wool')\nf.done()")).contains("folds"), "what belongs to folds without them is said");
 }
 
+#[test]
+fn a_pull_is_a_crease_where_it_is_drawn() {
+    let line = "f.line(['spine_04:.5@60', 'spine_04:.3@20', 'spine_03:.8@5'])";
+    let suit = |more: &str| made(&format!("{MAN}f.wear('Suit', {SUIT}, out=.005, folds=.4{more})\nf.done()"));
+    let (plain, pulled) = (suit(""), suit(&format!(", pulls={line}")));
+    let bare = made(&format!("{MAN}f.done()"));
+    let skin = Bvh::of(&bare.mesh);
+    // How uneven the cloth stands over the skin within 3 cm of a place.
+    let uneven = |f: &Figure, at: V3| {
+        let d: Vec<f32> = f.fine[0].2.positions.iter().filter(|p| len(sub(**p, at)) < 0.03).map(|p| skin.nearest(*p, 0.1).unwrap().0).collect();
+        let m = d.iter().sum::<f32>() / d.len() as f32;
+        (d.iter().map(|x| (x - m).powi(2)).sum::<f32>() / d.len() as f32).sqrt()
+    };
+    let g = relay_art::rig::globals(&bare.joints, &bare.rest());
+    let bone = |n: &str| g[bare.joints.iter().position(|j| j.name == n).unwrap()].t;
+    let chest = add(bone("spine_04"), mul(sub(bone("spine_05"), bone("spine_04")), 0.4));
+    let front = bare.mesh.positions.iter().copied().filter(|p| (p[2] - chest[2]).abs() < 0.02 && (p[0] - 0.08).abs() < 0.02 && p[1] < 0.).min_by(|a, b| a[1].total_cmp(&b[1])).unwrap();
+    let (a, b) = (uneven(&plain, front), uneven(&pulled, front));
+    assert!(b > a * 1.2, "{a} without it, {b} with it");
+}
+
+#[test]
+fn trim_goes_on_a_solid_and_a_shut_one_hides_what_is_in_it() {
+    let shell = "f.add(solid.ball((.13, .15, .17), seg=48), 'Helm', at='head+0,-.01,.09', bone='head'";
+    let rim = "['head:1.2@30!', 'head:.6@30!', 'head:.6@-30!', 'head:1.2@-30!']";
+    let f = made(&format!("{MAN}{shell}, hide=True)\nf.panel('Visor', 'White', {rim}, trim='Gold', on='Helm')\nf.cord('Gold', f.line(['head:1.5@0', 'head:1.4@60']), wide=.004, on='Helm')\nf.done()"));
+    let open = made(&format!("{MAN}{shell})\nf.done()"));
+    let helm = only(&f, "Helm");
+    let visor = faces(&f, "Visor");
+    assert!(visor.len() > 50);
+    let far = visor.iter().map(|t| helm.nearest(middle(&f, *t), 0.1).map_or(1., |n| n.0)).fold(0f32, f32::max);
+    assert!(far < 0.012, "{far} m off the helmet");
+    let skins = |f: &Figure| { let mats = f.mesh.u32s("mat").unwrap(); mats.iter().filter(|m| !["Helm", "White", "Gold"].contains(&f.mats[**m as usize].as_str())).count() };
+    assert!(skins(&open) > skins(&f) + 500, "the head in it is left out: {} and {}", skins(&open), skins(&f));
+}
+
 const FRONT: &str = "['spine_04:.35@0!', 'spine_03:.5@50', 'spine_01@52', 'pelvis:-.9@0!', 'spine_01@-52', 'spine_03:.5@-50']";
 
 #[test]
