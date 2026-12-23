@@ -275,7 +275,9 @@ fn of_hands(f: &Figure, rigid: &[(usize, usize)]) -> Vec<(usize, usize)> {
         if f.joints[j].name.to_lowercase().contains("hand") { break true }
         match f.joints[j].parent { Some(p) => j = p, None => break false }
     };
-    rigid.iter().copied().filter(|(_, b)| hand(*b)).collect()
+    // What hangs from it on a chain is kept off the body as it swings.
+    let hung = super::swing::added(f);
+    rigid.iter().copied().filter(|(_, b)| hand(*b) && !hung[*b]).collect()
 }
 
 /// Something worn that moves with one bone (a sword, a cup): how far it goes into the body, at up

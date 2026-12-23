@@ -196,9 +196,10 @@ impl Service {
         let mut things: Vec<(ThingAsk, Xf)> = ask.of.iter().map(|t| (t.clone(), Xf::IDENTITY)).collect();
         if things.is_empty() {
             let one = |of: &str| ThingAsk::plain(of);
+            let level = recipe.as_deref().map(|r| self.level(root, r)).transpose()?;
             match &recipe {
                 None => things.push((one(rel), Xf::IDENTITY)),
-                Some(r) if !r.placed.is_empty() => things.extend(r.placed.iter().map(|p| (one(&p.mesh), Xf::at_rot(p.at, p.rot)))),
+                Some(_) if level.as_ref().is_some_and(|l| !l.placed.is_empty()) => things.extend(level.iter().flat_map(|l| &l.placed).map(|p| (one(&p.mesh), Xf::at_rot(p.at, p.rot)))),
                 Some(r) => {
                     let all: Vec<&str> = r.assets.iter().filter(|a| a.done.is_some()).map(|a| a.name.as_str()).chain(r.figures.iter().map(|f| f.name.as_str())).collect();
                     let [n] = all[..] else { return Err(fail(format!("say what of with `of`: {}", all.join(", ")))) };

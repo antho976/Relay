@@ -319,7 +319,7 @@ fn the_examples_an_agent_reads_build() {
     let s = Service::new(Default::default());
     let root = std::env::temp_dir().join(format!("relay-art-spec-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
-    for topic in ["solids", "sculpt", "figures", "clips"] {
+    for topic in ["solids", "sculpt", "figures", "clips", "physics"] {
         let text = relay_art::spec::topic(topic).unwrap();
         assert!(text.contains("```"), "{topic} has no example");
         for code in text.split("```").skip(1).step_by(2) {

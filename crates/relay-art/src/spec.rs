@@ -27,7 +27,7 @@ art_build(recipe, assets?)   builds through the cache; one line per asset: ok, t
 art_check(path)              the same checks on a recipe or any .glb
 art_query(recipe, q)         numbers instead of pictures, q one of:
   {"bbox": "SM_X"} {"clearance": ["SM_A", "SM_B"]} {"section": ["SM_X", z]}
-  {"ray": {"from": [x,y,z], "dir": [x,y,z]}} {"at": [x,y,z]} {"layout": true}
+  {"ray": {"from": [x,y,z], "dir": [x,y,z]}} {"at": [x,y,z]} {"layout": true} {"physics": asset}
 art_where(recipe, point)     which recipe line made the surface nearest a point
 art_view(recipe, asset, overlay="materials"|"wear"|"dirt"|"parts"|"textured", views="sheet"|"front"|"side"|"top"|"solid", size=768)
 art_diff(a, b)               two recipe files: what changed per asset, numbers first; picture=true adds a compare sheet
@@ -40,11 +40,11 @@ Topics, each read before that kind of work: art_spec("textures") painted maps in
 art_spec("solids") cuts, bevels, bends, models from files, fewer triangles, broken pieces; art_spec("sculpt") any prop seen
 close: worn, chipped, cracked, dripping, baked down to a light mesh; art_spec("figures")
 characters and anything with bones; art_spec("cloth") blankets, curtains, pillows, clothes that fall into folds;
-art_spec("clips") animation, and looking at it; art_spec("render") finished pictures; art_spec("checks"), art_spec("layout"), art_spec("perf").
+art_spec("clips") animation, and looking at it; art_spec("physics") heaps, falls, breaking, chains, ragdolls; art_spec("render") finished pictures; art_spec("checks"), art_spec("layout"), art_spec("perf").
 "#;
 
 /// Every topic, for the tools' own texts.
-pub const TOPICS: &str = "core, solids, sculpt, figures, cloth, clips, textures, render, checks, layout or perf";
+pub const TOPICS: &str = "core, solids, sculpt, figures, cloth, clips, physics, textures, render, checks, layout or perf";
 
 /// Shapes worked on after they are made.
 const SOLIDS: &str = r#"A solid is a shape to work on before it joins an asset with a.add(solid, mat). Every call gives a new solid.
@@ -464,6 +464,7 @@ of: the model, clip, garment or bone, when that check fails in several places. u
 Texture findings: uv_overlap, uv_outside, uv_stretch, unpainted, texels, texture_size, texture_memory, black, white, bake_miss."#,
         "textures" => TEXTURES,
         "cloth" => CLOTH,
+        "physics" => crate::physics::SPEC,
         "layout" => r#"put(mesh, at, yaw) lines are the level. art_query(recipe, {"layout": true}) reports things that float
 (more than 2 mm from anything and above the floor), pass through each other, or leave [room]. clearance gives
 "intersecting", "touching" (<= 0.5 mm), "near" (<= 1 cm) or "apart" with the gap in metres and the recipe lines.

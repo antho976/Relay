@@ -28,6 +28,7 @@ mod star_cloth;
 mod star_solid;
 mod star_figure;
 mod star_human;
+mod star_physics;
 mod star_tex;
 mod starlib;
 pub mod threads;
@@ -62,6 +63,7 @@ fn globals() -> starlark::environment::Globals {
         .with_namespace("solid", star_solid::solid)
         .with_namespace("tex", star_tex::tex)
         .with_namespace("cloth", star_cloth::cloth_calls)
+        .with_namespace("physics", star_physics::physics)
         .build()
 }
 

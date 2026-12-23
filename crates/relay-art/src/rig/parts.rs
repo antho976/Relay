@@ -118,8 +118,11 @@ pub fn of(f: &Figure) -> Vec<Part> {
     // What is thicker than a body is on it, not of it: a bag on a back, a ring behind a head.
     let most = |k: Kind| size * match k { Kind::Foot => 0.24, Kind::Knee | Kind::Elbow => 0.1, Kind::Hand => 0.24, Kind::Seat | Kind::Back => 0.24, Kind::Head => 0.2 };
     let kids: Vec<Vec<usize>> = (0..f.joints.len()).map(|j| (0..f.joints.len()).filter(|k| f.joints[*k].parent == Some(j)).collect()).collect();
+    let hung = super::swing::added(f);
     for ((h, p), swings) in f.skin.iter().zip(f.mesh.positions.iter()).zip(&swings) {
         let j = h[0].0 as usize;
+        // A lantern on a chain is no part of the hand.
+        if hung[j] { continue }
         let Some(name) = &region[j] else { continue };
         let side = if name.ends_with("_l") { "_l" } else if name.ends_with("_r") { "_r" } else { "" };
         let name = match name.trim_end_matches(side) {

@@ -82,6 +82,8 @@ pub struct Clip {
     pub expects: Vec<crate::recipe::Expect>,
     /// What stands round the body in it (`scene()`); no file has it.
     pub stage: stage::Stage,
+    /// When bodies with weight move it instead of keys, and what struck what.
+    pub physics: crate::physics::bake::Baked,
 }
 
 impl Clip {

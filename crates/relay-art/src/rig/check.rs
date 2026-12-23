@@ -53,6 +53,11 @@ pub fn check(f: &Figure) -> Vec<Finding> {
     if !sized.is_empty() {
         say("scale", Error, format!("bones scaled at rest: {}", some(&sized)), "a bone at rest is of size 1; scale the mesh and the bones' places instead");
     }
+    // Things let go (`physics.sim`): no body, but as many bones as there are things.
+    if f.clips.iter().any(|c| c.physics.whole()) {
+        f.notes.iter().for_each(|m| say("physics", Warning, m.clone(), "say it in add(), if it matters"));
+        return out;
+    }
     // Sides: a twin for each, mirrored across X.
     let (mut lone, mut skew) = (Vec::new(), Vec::new());
     // A socket needs no twin: nothing hangs on it, and it holds no skin or, whole, what is held there.

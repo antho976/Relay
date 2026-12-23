@@ -10,6 +10,7 @@ use crate::shapes::part_mesh;
 use crate::solid::Files;
 use rayon::prelude::*;
 use relay_mesh::{Mesh, Report};
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -77,6 +78,8 @@ pub struct Engine {
     /// Layouts and bakes, so a change of colour alone paints again and does nothing else.
     baked: crate::tex::Kept,
     tiles: Mutex<Vec<(Key, Arc<crate::tex::Maps>)>>,
+    levels: Mutex<Vec<(Key, Arc<crate::physics::place::Level>)>>,
+    hanged: Mutex<Vec<(Key, Arc<crate::physics::hang::Hanged>)>>,
 }
 
 /// A figure with no clips of the recipe's, and its sparser versions.
@@ -110,7 +113,7 @@ impl Default for Engine {
 
 impl Engine {
     pub fn new(cache: Cache) -> Engine {
-        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), mended: Mutex::new(Vec::new()), baked: Default::default(), tiles: Mutex::new(Vec::new()) }
+        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), mended: Mutex::new(Vec::new()), baked: Default::default(), tiles: Mutex::new(Vec::new()), levels: Mutex::new(Vec::new()), hanged: Mutex::new(Vec::new()) }
     }
 
     /// A recipe's text evaluated, or the recipe kept from the last time the same text was asked.
@@ -213,10 +216,59 @@ impl Engine {
             return Ok(Vec::new());
         }
         let files = self.files(root, recipe)?;
-        wanted.par_iter().map(|f| self.figure(f, &files)).collect()
+        wanted.par_iter().map(|f| if f.sim.is_some() { self.simulated(recipe, f, &files) } else { self.figure(recipe, f, &files) }).collect()
     }
 
-    fn figure(&self, r: &FigureRecipe, files: &Files) -> Result<Made, RecipeError> {
+    /// The assets named, built, for bodies to be made of.
+    fn assets_of(&self, recipe: &Recipe, names: &[&String], files: &Files) -> Result<HashMap<String, Arc<Built>>, RecipeError> {
+        let mut own: Vec<&AssetRecipe> = recipe.assets.iter().filter(|a| a.done.is_some() && names.contains(&&a.name)).collect();
+        own.dedup_by(|a, b| a.name == b.name);
+        own.par_iter().map(|a| Ok((a.name.clone(), self.asset(a, files)?.built))).collect()
+    }
+
+    /// Assets let go and made a clip (`physics.sim`).
+    fn simulated(&self, recipe: &Recipe, r: &FigureRecipe, files: &Files) -> Result<Made, RecipeError> {
+        let t = Instant::now();
+        let s = r.sim.as_deref().expect("a sim");
+        let built = self.assets_of(recipe, &crate::physics::bake::asks(s).collect::<Vec<_>>(), files)?;
+        let mut h = blake3::Hasher::new();
+        h.update(crate::cache::ENGINE_VERSION.as_bytes()).update(r.name.as_bytes()).update(serde_json::to_string(s).expect("sim").as_bytes());
+        crate::physics::bake::asks(s).for_each(|a| { h.update(&built.get(a).map_or([0; 32], |b| b.key)); });
+        let key = *h.finalize().as_bytes();
+        let kept = self.bodies.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, b)| b.clone());
+        let cached = kept.is_some();
+        let body = match kept {
+            Some(b) => b,
+            None => {
+                let b = Arc::new(Body { figure: crate::physics::bake::figure(r, s, &|a| Ok(self.asset(a, files)?.built), &|n| built.get(n).cloned())?, lods: Vec::new() });
+                keep(&self.bodies, key, b.clone(), BODIES_KEPT);
+                b
+            }
+        };
+        Ok(Made { key, figure: Arc::new(body.figure.clone()), lods: Vec::new(), cached, ms: ms(t) })
+    }
+
+    /// Where everything of a recipe's level is once all that was let go of lies still.
+    pub fn level(&self, root: Option<&Path>, recipe: &Recipe) -> Result<Arc<crate::physics::place::Level>, RecipeError> {
+        if recipe.falls.is_empty() {
+            return Ok(Arc::new(crate::physics::place::Level { placed: recipe.placed.clone(), said: Vec::new() }));
+        }
+        let files = self.files(root, recipe)?;
+        let names: Vec<&String> = recipe.placed.iter().map(|p| &p.mesh).chain(recipe.falls.iter().flat_map(crate::physics::place::asks)).collect();
+        let built = self.assets_of(recipe, &names, &files)?;
+        let mut h = blake3::Hasher::new();
+        h.update(crate::cache::ENGINE_VERSION.as_bytes()).update(serde_json::to_string(&(&recipe.placed, &recipe.falls)).expect("falls").as_bytes());
+        names.iter().for_each(|n| { h.update(&built.get(*n).map_or([0; 32], |b| b.key)); });
+        let key = *h.finalize().as_bytes();
+        if let Some((_, l)) = self.levels.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key) {
+            return Ok(l.clone());
+        }
+        let l = Arc::new(crate::physics::place::level(recipe, &|n| built.get(n).cloned())?);
+        keep(&self.levels, key, l.clone(), 8);
+        Ok(l)
+    }
+
+    fn figure(&self, recipe: &Recipe, r: &FigureRecipe, files: &Files) -> Result<Made, RecipeError> {
         let t = Instant::now();
         let hash = |what: &serde_json::Value, reads: &[&str], more: &[Key]| -> Key {
             let mut h = blake3::Hasher::new();
@@ -321,6 +373,24 @@ impl Engine {
                 swung.onto(f);
                 if !gone.is_empty() { *f = f.with_faces(|t| gone.binary_search(&t).is_err()); }
             }
+        }
+        if !r.hung.is_empty() {
+            let built = self.assets_of(recipe, &crate::physics::hang::asks(&r.hung), files)?;
+            let mut of: Vec<Key> = crate::physics::hang::asks(&r.hung).iter().map(|n| built.get(*n).map_or([0; 32], |b| b.key)).collect();
+            of.extend([body_key].iter().chain(&painted_key).chain(&keys));
+            let key = hash(&serde_json::json!(["hung", r.hung]), &[], &of);
+            let kept = self.hanged.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, h)| h.clone());
+            cached &= kept.is_some();
+            let hung = match kept {
+                Some(h) => h,
+                None => {
+                    let h = Arc::new(crate::physics::hang::hanged(&figure, &r.hung, &|a| Ok(self.asset(a, files)?.built), &|n| built.get(n).cloned())?);
+                    keep(&self.hanged, key, h.clone(), BODIES_KEPT);
+                    h
+                }
+            };
+            std::iter::once(&mut figure).chain(&mut lods).for_each(|f| hung.onto(f));
+            keys.push(key);
         }
         // Clothes in deep poses, by all that the clips and what swings made of them.
         let key = hash(&serde_json::json!("mend"), &[], &[&[body_key], &painted_key[..], &keys[..]].concat());

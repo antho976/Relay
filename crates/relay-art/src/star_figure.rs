@@ -453,6 +453,20 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
+    /// A chain, a rope or a string of beads from a bone, with what hangs on it (a lantern, a censer, a flail's ball); it swings in every clip.
+    fn chain<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let h = crate::star_physics::hung("chain", &args, &kwargs, eval)?;
+        on(this, eval, |f, _| crate::star_physics::hang(f, h))?;
+        Ok(this)
+    }
+
+    /// The same round the neck, lying on the chest.
+    fn necklace<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let h = crate::star_physics::hung("necklace", &args, &kwargs, eval)?;
+        on(this, eval, |f, _| crate::star_physics::hang(f, h))?;
+        Ok(this)
+    }
+
     /// Weights read off another body's skin, for what is added with no bone of its own.
     fn weights<'v>(#[starlark(this)] this: Value<'v>, path: &str, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         reads(eval, path)?;
@@ -785,6 +799,13 @@ fn clip_methods(builder: &mut MethodsBuilder) {
             anyhow::bail!("expect() `within` is in metres: .03 is three centimetres");
         }
         act(this, eval, Act::Expect(e))?;
+        Ok(this)
+    }
+
+    /// From `start` the body goes by its own weight: `push` metres a second at bone `at`, its muscles gone over `fade` seconds, down on the floor or on what scene() put there. `back`: staggered, and in the clip again so many seconds later. `only`: that bone and what hangs on it.
+    fn ragdoll<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let r = crate::star_physics::ragdoll(&args, &kwargs, eval)?;
+        act(this, eval, Act::Ragdoll(r))?;
         Ok(this)
     }
 

@@ -48,7 +48,7 @@ pub(crate) fn here(eval: &Evaluator, file: &str) -> Span {
 #[derive(Debug, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
 pub struct AssetHandle {
     index: usize,
-    name: String,
+    pub(crate) name: String,
 }
 starlark_simple_value!(AssetHandle);
 
@@ -843,7 +843,7 @@ pub fn globals(builder: &mut GlobalsBuilder) {
 
     /// Says where a mesh goes in the level and what it does there.
     fn put<'v>(
-        mesh: &str,
+        mesh: Value<'v>,
         at: Value<'v>,
         #[starlark(default = NoneType)] yaw: Value<'v>,
         #[starlark(default = "Static")] kind: &str,
@@ -852,6 +852,7 @@ pub fn globals(builder: &mut GlobalsBuilder) {
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<NoneType> {
         let heap = eval.heap();
+        let mesh = crate::star_physics::asset(mesh, "put() mesh")?;
         let at = vecn::<3>(at, heap, "put() at")?;
         let rot = if !rot.is_none() { vecn::<3>(rot, heap, "put() rot")? } else { [0., 0., if yaw.is_none() { 0. } else { num(yaw, "put() yaw")? }] };
         let mut map = serde_json::Map::new();
@@ -862,7 +863,7 @@ pub fn globals(builder: &mut GlobalsBuilder) {
         let s = store(eval)?;
         let span = here(eval, &s.file);
         let round4 = |x: f64| (x * 1e4).round() / 1e4;
-        s.recipe.borrow_mut().placed.push(Placed { mesh: mesh.to_string(), at: at.map(round4), rot, kind: kind.to_string(), props: map, span });
+        s.recipe.borrow_mut().placed.push(Placed { mesh, at: at.map(round4), rot, kind: kind.to_string(), props: map, span });
         Ok(NoneType)
     }
 

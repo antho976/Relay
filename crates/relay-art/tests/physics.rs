@@ -3,6 +3,31 @@
 use relay_art::physics::m::*;
 use relay_art::physics::shape::*;
 use relay_art::physics::world::*;
+use serde_json::{json, Value};
+
+/// A folder of its own to build recipes in.
+struct Recipes { s: relay_art::service::Service, root: std::path::PathBuf }
+
+impl Recipes {
+    fn new(name: &str) -> Recipes {
+        let root = std::env::temp_dir().join(format!("relay-art-physics-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        Recipes { s: relay_art::service::Service::new(Default::default()), root }
+    }
+    fn ask(&self, op: &str, code: &str, more: Value) -> Value {
+        std::fs::write(self.root.join("a.star"), code).unwrap();
+        let mut q = json!({"op": op, "recipe": "a.star", "root": self.root});
+        more.as_object().unwrap().iter().for_each(|(k, v)| q[k] = v.clone());
+        self.s.handle(&q)
+    }
+    fn build(&self, code: &str) -> Value {
+        let v = self.ask("build", code, json!({}));
+        assert_eq!(v["ok"], true, "{v}");
+        v
+    }
+}
+
+impl Drop for Recipes { fn drop(&mut self) { std::fs::remove_dir_all(&self.root).ok(); } }
 
 /// A world that is so and so.
 macro_rules! world { ($($f:ident: $v:expr),*) => {{ let mut w = World::default(); $(w.$f = $v;)* w }} }
@@ -317,4 +342,225 @@ fn a_chain_let_go_of_hangs_still() {
     for _ in 0..600 { w.step() }
     let spin = links.iter().map(|l| len(w.bodies[*l].w)).fold(0., f64::max);
     assert!(spin < 0.3, "it still turns {spin:.2} radians a second");
+}
+
+const CRATE: &str = "c = Asset('SM_Crate')\nfor z in (.02, .38):\n    for i in range(4):\n        c.box((.4, .096, .02), at=(0, -.15 + i * .1, z), mat='PinePlanks')\nfor k in (-.19, .19):\n    c.box((.02, .4, .34), at=(k, 0, .2), mat='PinePlanks')\n    c.box((.36, .02, .34), at=(0, k, .2), mat='PinePlanks')\nc.done()\n";
+const MAN: &str = "f = Figure('SK_Man')\nf.human(tris=4000)\nf.done()\nw = f.clip('Walk', loop=True)\nw.walk(speed=1.3)\n";
+
+/// Built by an engine of its own, to look at what came out.
+fn figures(code: &str) -> Vec<std::sync::Arc<relay_art::rig::Figure>> {
+    let e = relay_art::engine::Engine::default();
+    let r = e.recipe("t.star", code).unwrap_or_else(|e| panic!("{e}"));
+    e.figures(None, &r, &[]).unwrap_or_else(|e| panic!("{e}")).into_iter().map(|m| m.figure).collect()
+}
+
+fn rest_turn(f: &relay_art::rig::Figure, bone: &str) -> Q { relay_art::rig::globals(&f.joints, &f.rest())[f.joints.iter().position(|j| j.name == bone).unwrap()].r.map(f64::from) }
+fn lowest(f: &relay_art::rig::Figure, pose: &[relay_art::rig::math::Trs]) -> f32 { f.posed(pose, &[]).iter().map(|p| p[2]).fold(f32::MAX, f32::min) }
+
+#[test]
+fn what_is_dropped_in_heaps_lies_on_and_in_nothing() {
+    let t = Recipes::new("heap");
+    let code = format!("{CRATE}t = Asset('SM_Table')\nt.box((1.2, .8, .05), at=(0, 0, .7), mat='Oak')\nfor x in (-.5, .5):\n    for y in (-.3, .3):\n        t.box((.08, .08, .675), at=(x, y, .3375), mat='Oak')\nt.done()\nb = Asset('SM_Book')\nb.box((.16, .22, .04), at=(0, 0, .02), mat='Leather')\nb.done()\nput(t, (0, 0, 0))\nphysics.scatter(b, n=6, on=t)\nphysics.pile(c, n=8, at=(3, 0, 0))\nput(c, (0, 3, 0))\nput(c, (0.1, 3, .4))\nphysics.settle(c)\nphysics.drop(b, at=(0, 3, 1.5), rot=(40, 10, 0))\n");
+    let v = t.ask("query", &code, json!({"q": {"layout": true}}));
+    assert_eq!((v["ok"].as_bool(), v["placed"].as_u64()), (Some(true), Some(18)), "{v}");
+    assert_eq!(v["findings"].as_array().map(Vec::len), Some(0), "{v}");
+    let v = t.ask("query", &code, json!({"q": {"physics": true}}));
+    assert_eq!(v["physics"]["holds"], true, "{v}");
+    // Again, by another engine that remembers nothing: to the last digit the same.
+    let placed = |t: &Recipes| { let v = t.ask("export", &code, json!({"dir": "out"})); assert_eq!(v["ok"], true, "{v}"); serde_json::from_slice::<Value>(&std::fs::read(t.root.join("out/manifest.json")).unwrap()).unwrap()["placed"].clone() };
+    let one = placed(&t);
+    assert_eq!(one.as_array().map(Vec::len), Some(18));
+    assert_eq!(one, placed(&Recipes::new("heap2")));
+    // What lies on the table lies on the table.
+    assert_eq!(one.as_array().unwrap().iter().filter(|p| p["asset"] == "SM_Book" && p["at"][1].as_f64().unwrap() < 1. && (p["at"][2].as_f64().unwrap() - 0.72).abs() < 0.15).count(), 6, "{one}");
+}
+
+#[test]
+fn a_crate_that_falls_breaks_and_says_when_it_struck() {
+    let t = Recipes::new("crate");
+    let code = format!("{CRATE}s = physics.sim('Falls')\ns.add(c, at=(0, 0, 2), rot=(20, 10, 0), breaks=4)\n");
+    let v = t.ask("export", &code, json!({"dir": "out"}));
+    assert_eq!(v["ok"], true, "{v}");
+    let m: Value = serde_json::from_slice(&std::fs::read(t.root.join("out/manifest.json")).unwrap()).unwrap();
+    let c = &m["figures"][0]["clips"][0];
+    // From where its lowest corner is, near two metres: 0.6 s.
+    let at = c["hits"][0]["t"].as_f64().unwrap();
+    assert!((0.55..0.64).contains(&at) && c["hits"][0]["on"] == "floor" && c["hits"][0]["stuff"][0] == "wood", "{c}");
+    assert!(c["broke"][0]["into"].as_u64().unwrap() > 2, "{c}");
+    // As many as there are sounds, each on a bone the figure has.
+    let bones: Vec<String> = figures(&code)[0].joints.iter().map(|j| j.name.clone()).collect();
+    let hits = c["hits"].as_array().unwrap();
+    assert!((3..40).contains(&hits.len()) && hits.iter().all(|h| bones.iter().any(|b| h["bone"] == *b)), "{} {hits:?}", hits.len());
+    let f = &figures(&code)[0];
+    let last = f.clips[0].frames.last().unwrap();
+    assert!(f.joints.len() > 6 && lowest(f, last) > -0.003, "{} bones, lowest {}", f.joints.len(), lowest(f, last));
+    // It ends lying still.
+    let before = &f.clips[0].frames[f.clips[0].frames.len() - 4];
+    assert!(last.iter().zip(before).all(|(a, b)| (0..3).all(|k| (a.t[k] - b.t[k]).abs() < 2e-3)));
+}
+
+#[test]
+fn a_rope_that_is_cut_lets_go_and_one_that_is_seen_has_links() {
+    let f = &figures(&format!("{CRATE}s = physics.sim('Cut')\ns.add(c, at=(0, 0, 1.5))\ns.rope('Crate', (0, 0, 1.9), (0, 0, 2.9), link=.06, until=.5)\n"))[0];
+    let c = &f.clips[0];
+    let crate_ = f.joints.iter().position(|j| j.name == "Crate").unwrap();
+    assert!(f.joints.iter().filter(|j| j.name.starts_with("rope1_")).count() > 8);
+    let z = |t: f32| c.at(t)[crate_].t[2];
+    assert!((z(0.45) - 1.5).abs() < 0.02 && z(2.) < 0.02, "{} then {}", z(0.45), z(2.));
+}
+
+#[test]
+fn a_lamp_hangs_from_a_hand_and_a_loop_closes() {
+    let f = &figures(&format!("l = Asset('SM_Lamp')\nl.box((.1, .1, .16), at=(0, 0, .08), mat='Iron')\nl.done()\n{MAN}f.chain('hand_l', holds=l, long=.3, name='lamp')\nf.necklace()\n"))[0];
+    let find = |n: &str| f.joints.iter().position(|j| j.name == n).unwrap_or_else(|| panic!("{n} of {:?}", f.joints.iter().map(|j| &j.name).collect::<Vec<_>>()));
+    let (hand, load) = (find("hand_l"), f.joints.len() - 1);
+    assert!(f.chains.len() == 2 && f.joints[load].name.starts_with("necklace"));
+    let lamp = f.joints.iter().rposition(|j| j.name.starts_with("lamp")).unwrap();
+    let rest = relay_art::rig::globals(&f.joints, &f.rest());
+    let d = sub(wide(rest[lamp].t), wide(rest[hand].t));
+    // Its own height above where its bone is, and the chain.
+    assert!(d[0].hypot(d[1]) < 0.02 && (-0.5..-0.4).contains(&d[2]), "it hangs {d:?} from the hand");
+    let c = &f.clips[0];
+    let (first, last) = (relay_art::rig::globals(&f.joints, &c.frames[0]), relay_art::rig::globals(&f.joints, c.frames.last().unwrap()));
+    assert!(first.iter().zip(&last).all(|(a, b)| len(sub(wide(a.t), wide(b.t))) < 1e-3), "the loop does not close");
+    // Never longer than it is, never through the floor, and it does swing.
+    let far: Vec<f64> = c.frames.iter().map(|p| { let g = relay_art::rig::globals(&f.joints, p); len(sub(wide(g[lamp].t), wide(g[hand].t))) }).collect();
+    assert!(far.iter().all(|x| *x < 0.5) && c.frames.iter().map(|p| relay_art::rig::globals(&f.joints, p)[lamp].t[1]).fold((f32::MAX, f32::MIN), |(a, b), y| (a.min(y), b.max(y))) != (0., 0.));
+    // The necklace stays round the neck.
+    let neck = find("neck_01");
+    for p in &c.frames { let g = relay_art::rig::globals(&f.joints, p); for j in 0..f.joints.len() { if f.joints[j].name.starts_with("necklace") { assert!(len(sub(wide(g[j].t), wide(g[neck].t))) < 0.4, "{} left the neck", f.joints[j].name) } } }
+}
+
+#[test]
+fn a_body_let_go_falls_on_from_the_clip_and_lies_on_the_floor() {
+    let f = &figures(&format!("{MAN}d = f.clip('Death')\nd.use(clip='Walk')\nd.ragdoll(start=.5, push=(.3, 2, 0))\nh = f.clip('Hit')\nh.use(clip='Walk')\nh.ragdoll(start=.2, push=(0, 1.4, 0), only='spine_01', back=.5)\n"))[0];
+    let (walk, dead, hit) = (&f.clips[0], &f.clips[1], &f.clips[2]);
+    let find = |n: &str| f.joints.iter().position(|j| j.name == n).unwrap();
+    // Until then it is the walk, to the bit.
+    assert_eq!(walk.frames[..15], dead.frames[..15]);
+    let last = dead.frames.last().unwrap();
+    let g = relay_art::rig::globals(&f.joints, last);
+    assert!(g[find("pelvis")].t[2] < 0.3 && g[find("head")].t[2] < 0.35, "pelvis {:?} head {:?}", g[find("pelvis")].t, g[find("head")].t);
+    assert!((0..dead.frames.len()).all(|i| lowest(f, &dead.frames[i]) > -0.035), "through the floor: {:?}", dead.frames.iter().map(|p| lowest(f, p)).fold(f32::MAX, f32::min));
+    // Thrown back, back is where it lies; and it is as long as it was, limb by limb.
+    assert!(g[find("head")].t[1] > 0.2, "{:?}", g[find("head")].t);
+    for (j, t) in last.iter().enumerate() { if ["calf_l", "foot_l", "lowerarm_r", "hand_r"].contains(&f.joints[j].name.as_str()) { assert!((relay_mesh::math::len(t.t) - relay_mesh::math::len(f.joints[j].rest.t)).abs() < 1e-3) } }
+    assert!(!dead.physics.hits.is_empty() && dead.physics.hits.iter().all(|h| h.t >= 0.5));
+    // A knee bends back, and as far as knees do: where the shin points, seen from the thigh.
+    for p in &dead.frames {
+        let g = relay_art::rig::globals(&f.joints, p);
+        for s in ["l", "r"] {
+            let at = |n: &str| wide(g[find(&format!("{n}_{s}"))].t);
+            let ahead = turn(g[find(&format!("thigh_{s}"))].r.map(f64::from), turn(qinv(rest_turn(f, &format!("thigh_{s}"))), [0., -1., 0.]));
+            let shin = unit(sub(at("foot"), at("calf")));
+            assert!(dot(shin, ahead) < 0.25, "a knee bent forward: {}", dot(shin, ahead));
+        }
+    }
+    // Hit, only what is above the hips gives, and it is back in the walk after.
+    assert_eq!(walk.frames[10][find("thigh_l")], hit.frames[10][find("thigh_l")]);
+    assert_ne!(walk.frames[10][find("head")], hit.frames[10][find("head")]);
+    let (a, b) = (walk.frames.last().unwrap(), hit.frames.last().unwrap());
+    assert!(a.iter().zip(b).all(|(a, b)| (0..3).all(|k| (a.t[k] - b.t[k]).abs() < 1e-4) && (0..4).all(|k| (a.r[k] - b.r[k]).abs() < 1e-3)));
+}
+
+#[test]
+fn an_engine_is_told_the_bodies_and_the_blows() {
+    let t = Recipes::new("told");
+    let v = t.ask("export", &format!("{MAN}d = f.clip('Death')\nd.use(clip='Walk')\nd.ragdoll(start=.5, push=(.3, 2, 0))\n"), json!({"dir": "out"}));
+    assert_eq!(v["ok"], true, "{v}");
+    let m: Value = serde_json::from_slice(&std::fs::read(t.root.join("out/manifest.json")).unwrap()).unwrap();
+    let f = &m["figures"][0];
+    let bodies = f["ragdoll"]["bodies"].as_array().unwrap();
+    let mass: f64 = bodies.iter().map(|b| b["mass_kg"].as_f64().unwrap()).sum();
+    assert!((12..24).contains(&bodies.len()) && (50. ..100.).contains(&mass), "{} bodies, {mass} kg", bodies.len());
+    let death = f["clips"].as_array().unwrap().iter().find(|c| c["name"] == "Death").unwrap();
+    assert!(!death["hits"].as_array().unwrap().is_empty() && death["hits"].as_array().unwrap().iter().all(|h| h["stuff"][0] == "flesh"), "{death}");
+}
+
+#[test]
+fn what_it_is_asked_it_knows() {
+    let t = Recipes::new("asked");
+    let ask = |code: &str, q: Value| { let v = t.ask("query", code, json!({"q": q})); assert_eq!(v["ok"], true, "{v}"); v["physics"].clone() };
+    let v = ask("a = Asset('SM_Cube')\na.box((.1, .1, .1), at=(0, 0, .05), mat='Steel')\na.done()\n", json!({"physics": "SM_Cube"}));
+    assert!((v["mass_kg"].as_f64().unwrap() - 7.85).abs() < 0.1 && (v["tips_at_deg"].as_f64().unwrap() - 45.).abs() < 1., "{v}");
+    let v = ask("a = Asset('SM_Post')\na.box((.1, .1, 1), at=(0, 0, .5), mat='Oak')\na.done()\nput(a, (0, 0, 0))\nput(a, (.099, 0, 1), rot=(0, 0, 0))\n", json!({"physics": true}));
+    assert_eq!(v["holds"], false, "{v}");
+}
+
+#[test]
+fn odd_words_are_answered_and_nothing_panics() {
+    let e = relay_art::engine::Engine::default();
+    let fault = |code: &str| -> String {
+        match e.recipe("t.star", code) {
+            Err(e) => e.to_string(),
+            Ok(r) => match e.figures(None, &r, &[]) { Err(e) => e.to_string(), Ok(_) => e.level(None, &r).err().map_or_else(|| panic!("should fail: {code}"), |e| e.to_string()) },
+        }
+    };
+    let a = "a = Asset('SM_A')\na.box((.2, .2, .2), mat='Oak')\na.done()\n";
+    for (code, says) in [
+        ("physics.pile('SM_No')\n".to_string(), "SM_No"),
+        (format!("{a}physics.pile(a, n=0)\n"), "n"),
+        (format!("{a}physics.drop(a, at=(float('nan'), 0, 0))\n"), "is no place"),
+        (format!("{a}physics.scatter(a, on='SM_B')\n"), "not placed"),
+        (format!("{a}physics.drop(a, made_of='cheeze')\n"), "cheeze"),
+        (format!("{a}physics.drop(a, mass=-1)\n"), "kilograms"),
+        ("physics.sim('S')\n".to_string(), "nothing that moves"),
+        (format!("{a}s = physics.sim('S')\ns.add(a)\ns.hinge('B', at=(0, 0, 0))\n"), "\"B\""),
+        (format!("{a}s = physics.sim('S')\ns.add(a, breaks=3)\n"), "breaks into nothing"),
+        (format!("{a}s = physics.sim('S')\ns.add(a)\ns.rope('A', (0, 0, .1), (0, 0, 3), long=1)\n"), "apart"),
+        (format!("{MAN}f.chain('hand_x')\n"), "hand_x"),
+        (format!("{MAN}f.chain('hand_l', holds='SM_No')\n"), "SM_No"),
+        (format!("{MAN}f.chain('hand_l', long=30, link=.004)\n"), "links"),
+        (format!("{MAN}f.necklace(long=.1)\n"), "neck"),
+        (format!("{MAN}w.ragdoll()\n"), "loop"),
+        (format!("{MAN}d = f.clip('D', 1)\nd.ragdoll(only='hans_l')\n"), "hand_l"),
+        (format!("{MAN}d = f.clip('D', 1)\nd.ragdoll(start=4)\n"), "long"),
+        (format!("{MAN}d = f.clip('D', 1)\nd.ragdoll(push=(400, 0, 0))\n"), "metres a second"),
+    ] {
+        let e = fault(&code);
+        assert!(e.contains(says) && e.contains("t.star:"), "{e}\nwanted: {says}");
+    }
+    // Tiny, huge, flat, far apart: all of it falls and ends somewhere.
+    for size in ["(.001, .001, .001)", "(300, 300, 40)", "(.5, .5, .0004)", "(9, .002, .002)"] {
+        let f = &figures(&format!("a = Asset('SM_A')\na.box({size}, mat='Oak')\na.done()\ns = physics.sim('S', seconds=1)\ns.add(a, at=(0, 0, 30))\ns.add(a, at=(500, 0, 30), rot=(10, 20, 30))\n"))[0];
+        assert!(f.clips[0].frames.iter().flatten().all(|t| t.t.iter().chain(&t.r).all(|x| x.is_finite())), "{size}");
+    }
+}
+
+/// Readings, not a check: `cargo test --release --test physics how_fast -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn how_fast() {
+    let best = |name: &str, go: &dyn Fn()| {
+        let ms = (0..5).map(|_| { let t = std::time::Instant::now(); go(); t.elapsed().as_secs_f64() * 1e3 }).fold(f64::MAX, f64::min);
+        println!("{name}: {ms:.0} ms");
+    };
+    best("200 boxes falling in a heap, 3 s", &|| {
+        let mut w = World::default();
+        let mut d = Dice(5);
+        for i in 0..200 { put(&mut w, block([d.from(0.2, 0.4), d.from(0.1, 0.4), d.from(0.1, 0.4)], 600.), [d.from(-1., 1.), d.from(-1., 1.), 0.4 + (i / 8) as f64 * 0.5], [d.from(0., 360.), d.from(-80., 80.), 0.]); }
+        run(&mut w, 3.);
+    });
+    best("a wall of 200 bricks standing, 3 s", &|| {
+        let mut w = World::default();
+        for i in 0..200 { put(&mut w, block([0.24, 0.12, 0.115], 1900.), [(i % 10) as f64 * 0.25 + if i / 10 % 2 == 0 { 0. } else { 0.12 }, 0., 0.0575 + (i / 10) as f64 * 0.116], O); }
+        run(&mut w, 3.);
+    });
+    // A body made once, and only what is asked of it anew each time.
+    let t = Recipes::new("fast");
+    let man = "f = Figure('SK_Man')\nf.human(tris=8000)\nf.done()\nw = f.clip('Walk', loop=True)\nw.walk(speed=1.3)\n";
+    t.build(man);
+    let n = std::cell::Cell::new(0);
+    let next = || { n.set(n.get() + 1); n.get() };
+    let own = |name: &str, more: &dyn Fn(usize) -> String| best(name, &|| { t.build(&format!("{man}{}", more(next()))); });
+    own("a body and its walk, nothing new", &|_| String::new());
+    own("and a new clip of a few keys, to compare", &|n| format!("d = f.clip('Death', 1.6)\nd.key(0, 'spine_01', rot=({}, 0, 0))\n", 2. + n as f64 * 0.01));
+    own("and a ragdoll out of the walk", &|n| format!("d = f.clip('Death')\nd.use(clip='Walk')\nd.ragdoll(start=.5, push=(.4, {}, 0))\n", 2. + n as f64 * 0.01));
+    let e = relay_art::engine::Engine::default();
+    let r = e.recipe("t.star", &format!("{man}d = f.clip('Death')\nd.use(clip='Walk')\n")).unwrap();
+    let f = e.figures(None, &r, &[]).unwrap()[0].figure.clone();
+    let want = relay_art::physics::ragdoll::Ragdoll { start: 0.5, push: [0.4, 2., 0.], at: None, fade: 0.45, only: None, back: None, seconds: None, strong: 1. };
+    best("the ragdoll alone", &|| { let mut c = f.clips[1].clone(); relay_art::physics::ragdoll::fall(&f, &mut c, &want).unwrap(); });
+    own("and a lamp on a chain through the walk", &|n| format!("a = Asset('SM_L')\na.box((.1, .1, .15), mat='Iron')\na.done()\nf.chain('hand_l', holds=a, long={})\n", 0.3 + n as f64 * 0.001));
+    own("and a necklace through the walk", &|n| format!("f.necklace(long={})\n", 0.55 + n as f64 * 0.001));
 }

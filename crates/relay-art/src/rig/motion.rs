@@ -164,6 +164,14 @@ pub fn scale_of(rest: &[Trs]) -> f32 {
     (tall / 1.6).clamp(0.05, 4.)
 }
 
+/// How fast a clip that walks on the spot would go, metres a second: what its feet go back at.
+pub fn going(f: &Figure, c: &Clip) -> V3 {
+    let rest = globals(&f.joints, &f.rest());
+    let frames: Vec<Vec<Trs>> = c.frames.iter().map(|p| globals(&f.joints, p)).collect();
+    let g = ground(f, c, &rest, &frames, false);
+    [-g.way[0], -g.way[1], 0.]
+}
+
 /// `own`: the floor is where the body's soles are at rest, for a file made to stand elsewhere.
 fn ground(f: &Figure, c: &Clip, rest: &[Trs], frames: &[Vec<Trs>], own: bool) -> Ground {
     let (n, scale) = (frames.len(), scale_of(rest));
@@ -314,8 +322,44 @@ pub fn stands(f: &Figure, c: &Clip, own: bool) -> (Vec<super::feet::Stand>, [f32
     (out, g.way)
 }
 
-/// Everything measured of one clip.
+/// Everything measured of one clip. Where bodies fall by their own weight no foot is asked to stand
+/// nor a chest to breathe: only what is before and after that is.
 pub fn measure(f: &Figure, c: &Clip) -> Motion {
+    let Some([from, to]) = c.physics.from else { return measured(f, c) };
+    let at = |t: f32| ((t * c.fps).round().max(0.) as usize).min(c.frames.len());
+    let part = |a: usize, b: usize| (b >= a + 4).then(|| {
+        let cut = |n: usize| c.frames.len().min(n);
+        let mut own = Clip { frames: c.frames[cut(a)..cut(b)].to_vec(), morphs: c.morphs.get(a..b).map(<[_]>::to_vec).unwrap_or_default(), looped: false, physics: Default::default(), ..c.clone() };
+        own.expects.retain(|_| false);
+        let mut m = measured(f, &own);
+        // Of less than a stride no one can tell a walk on the spot from a foot that slides.
+        if own.length() < 1.2 { m.findings.retain(|f| f.check != "slide") }
+        m
+    });
+    // The numbers of all of it, and the faults of what was made by hand.
+    let mut m = measured(f, &Clip { frames: vec![c.frames[0].clone(); 2], morphs: Vec::new(), physics: Default::default(), ..c.clone() });
+    m.findings.retain(|f| ["reach", "expect"].contains(&f.check));
+    m.seconds = round(c.length(), 100.);
+    m.travel = [0, 1, 2].map(|k| round(c.frames[c.frames.len() - 1][0].t[k] - c.frames[0][0].t[k], 100.));
+    (m.busiest, m.still, m.root_turns, m.root_goes) = (Vec::new(), Vec::new(), None, None);
+    for n in &c.physics.notes { m.findings.push(Finding { check: "physics", severity: Severity::Warning, message: n.clone(), fix: "art_spec(\"physics\")".into(), of: Vec::new(), at: None }) }
+    if let Some(p) = part(0, at(from) + 1) {
+        m.feet = p.feet;
+        m.findings.extend(p.findings.into_iter().filter(|f| !["loop", "reach", "expect"].contains(&f.check)));
+    }
+    if to < c.length() {
+        if let Some(p) = part(at(to), c.frames.len()) {
+            // What was so before the blow is said once.
+            let said: Vec<String> = m.findings.iter().map(|f| f.message.split(" at ").next().unwrap_or("").to_string()).collect();
+            m.findings.extend(p.findings.into_iter().filter(|f| !["loop", "reach", "expect"].contains(&f.check) && !said.iter().any(|s| f.message.starts_with(s.as_str()))).map(|f| Finding { message: format!("counted from {} s, where it gets up: {}", round(to, 100.), f.message), ..f }));
+        }
+    }
+    crate::accept::sort(&mut m.findings);
+    m.ok = !m.findings.iter().any(|f| f.severity == Severity::Error);
+    m
+}
+
+fn measured(f: &Figure, c: &Clip) -> Motion {
     let mut out = Vec::new();
     let mut say = |check: &'static str, severity: Severity, message: String, fix: &str| out.push(Finding { check, severity, message, fix: fix.into(), of: Vec::new(), at: None });
     use Severity::{Error, Warning};
@@ -331,6 +375,10 @@ pub fn measure(f: &Figure, c: &Clip) -> Motion {
     for m in &c.notes {
         let (check, fix) = if m.starts_with(super::clean::POOR_LOOP) { ("loop", "look at its end in art_film") } else { ("reach", "lean or move the body toward it, or bring the place nearer") };
         say(check, Warning, m.clone(), fix);
+    }
+
+    for m in &c.physics.notes {
+        say("physics", Warning, m.clone(), "a hand that carries keeps stiller: key the arm, or say swing=0.3");
     }
 
     // ---- the feet
