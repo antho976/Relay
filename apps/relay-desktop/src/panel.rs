@@ -764,6 +764,7 @@ impl Panel {
             let open = self.menu == Some(Menu::On(key));
             if let (Key::Page(id), Some((_, field, _))) = (key, self.naming.as_ref().filter(|naming| Key::Page(naming.0) == key)) {
                 row = row.child(div().id(("naming", id)).w(px(180.)).h(px(28.)).px(px(4.)).flex().flex_none().items_center().rounded(px(8.)).bg(rgb(SELECTED)).text_size(px(13.))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .capture_key_down(cx.listener(|panel, event: &gpui::KeyDownEvent, _, cx| {
                         if event.keystroke.key == "escape" {
                             panel.naming = None;
@@ -793,13 +794,15 @@ impl Panel {
             if let Key::Tab(tab) = key {
                 pressed = pressed.on_drag(Moved(tab), |moved, _, _, cx| cx.new(|_| moved.clone()));
             }
-            row = row.child(div().relative().flex_none().child(pressed)
+            row = row.child(div().relative().flex_none().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(pressed)
                 .children(open.then(|| div().absolute().top_full().left_0().child(dropped(("on-key", key_id(key)), self.card(key, false, cx))))));
         }
+        // The strip moves the window by its empty room: each key on it keeps its press, or the
+        // desktop takes the pointer before the key hears the release.
         let mut strip = crate::shell::moves(div().id("strip")).w_full().h(px(crate::shell::BAR)).flex_none().flex().items_center().gap(px(2.)).pl(px(10.)).pr(px(if self.corner { crate::shell::CORNER } else { 8. })).group("strip").child(row);
         // A terminal can have a window of its own: the key for it ends the strip.
         if terminal {
-            strip = strip.child(corner("apart", "external-link", "Open the terminal in its own window").on_click(cx.listener(|panel, _, _, cx| {
+            strip = strip.child(corner("apart", "external-link", "Open the terminal in its own window").on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).on_click(cx.listener(|panel, _, _, cx| {
                 if let Some(terminal) = panel.terminal.take() {
                     Own::open(terminal, &panel.chat, cx);
                     cx.notify();
@@ -817,7 +820,7 @@ impl Panel {
                 cx.notify();
             }));
         let more = if open || self.menu.is_some() { more } else { more.invisible().group_hover("strip", |key| key.visible()) };
-        strip.child(div().relative().flex_none().child(more)
+        strip.child(div().relative().flex_none().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(more)
             .children(open.then(|| div().absolute().top_full().right_0().child(dropped("together", self.card(self.shown, true, cx))))))
     }
 

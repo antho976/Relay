@@ -53,7 +53,7 @@ fn step(step: &Step, working: bool) -> Div {
     };
     div().w_full().py(px(4.)).flex().items_start().gap(px(10.))
         .child(div().w(px(12.)).h(px(21.)).flex_none().flex().items_center().justify_center().child(mark))
-        .child(div().flex_1().min_w_0().line_clamp(2).text_size(px(14.)).line_height(px(21.)).text_color(rgb(ink)).child(SharedString::from(step.text.clone())))
+        .child(div().flex_1().min_w_0().line_clamp(2).text_ellipsis().text_size(px(14.)).line_height(px(21.)).text_color(rgb(ink)).child(SharedString::from(step.text.clone())))
         // A step split off to a chat of its own: which one, as it is named among the others below.
         .children(step.chat.clone().map(|chat| div().flex_none().text_size(px(13.)).line_height(px(21.)).text_color(rgb(INK2)).child(SharedString::from(chat))))
 }
@@ -130,7 +130,7 @@ fn other(chat: Option<&ChatView>, peer: &Value) -> Div {
     div().w_full().min_w_0().py(px(14.)).flex().gap(px(24.)).border_t_1().border_color(edge())
         .child(div().flex_1().min_w_0().flex().flex_col().gap(px(3.))
             .child(div().truncate().text_size(px(14.5)).line_height(px(21.)).font_weight(FontWeight::MEDIUM).child(SharedString::from(title)))
-            .children(says.into_iter().map(|line| div().max_w(px(560.)).line_clamp(2).text_size(px(13.5)).line_height(px(20.)).text_color(rgb(INK2)).child(SharedString::from(line)))))
+            .children(says.into_iter().map(|line| div().max_w(px(560.)).line_clamp(2).text_ellipsis().text_size(px(13.5)).line_height(px(20.)).text_color(rgb(INK2)).child(SharedString::from(line)))))
         .child(div().flex_none().flex().flex_col().items_end().gap(px(3.))
             .child(div().text_size(px(13.5)).line_height(px(21.)).text_color(rgb(ink)).child(SharedString::from(word)))
             .children(named.then(|| div().text_size(px(12.5)).line_height(px(20.)).text_color(rgb(INK2)).child(SharedString::from(session.to_string())))))
@@ -223,7 +223,7 @@ impl Render for Agents {
         };
         let mut list = div().w_full().flex().flex_col().px(px(28.)).pt(px(24.)).pb(px(28.))
             .children(self.error.clone().map(|error| div().pb(px(12.)).text_size(px(13.)).text_color(rgb(HELD)).child(SharedString::from(error))))
-            .child(div().w_full().line_clamp(2).text_size(px(23.)).line_height(px(30.)).font_weight(FontWeight::SEMIBOLD).child(SharedString::from(chat.title.clone())))
+            .child(div().w_full().line_clamp(2).text_ellipsis().text_size(px(23.)).line_height(px(30.)).font_weight(FontWeight::SEMIBOLD).child(SharedString::from(chat.title.clone())))
             .child(div().w_full().pt(px(4.)).flex().gap(px(16.)).text_size(px(13.5)).text_color(rgb(INK2))
                 .child(div().flex_1().min_w_0().text_color(rgb(ink)).child(SharedString::from(word)))
                 .children((chat.title != self.session).then(|| div().flex_none().text_size(px(12.5)).child(SharedString::from(self.session.clone())))));

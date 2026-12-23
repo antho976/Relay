@@ -964,7 +964,8 @@ impl Design {
         }
         let apart = groups.len() > 1;
         for (name, rows) in groups {
-            let mut column = div().flex_1().min_w_0().flex().flex_col();
+            // Under its app's name when the two have no room side by side.
+            let mut column = div().flex_grow(1.).flex_shrink(1.).flex_basis(px(330.)).min_w_0().flex().flex_col();
             for at in rows {
                 let row = found[at];
                 let Some(id) = row["id"].as_i64() else { continue };
@@ -975,11 +976,11 @@ impl Design {
                     .when(open, |row| row.bg(rgb(SELECTED))).when(!open, |row| row.hover(|row| row.bg(rgb(HOVER))))
                     .child(div().w(px(THUMB.0)).h(px(THUMB.1)).flex_none().rounded(px(6.)).overflow_hidden().bg(rgb(CARD)).border_1().border_color(edge2()).flex().items_center().justify_center()
                         .children(picture.map(|picture| img(gpui::ImageSource::Render(picture)).size_full().object_fit(gpui::ObjectFit::Cover))))
-                    .child(div().flex_1().min_w_0().line_clamp(2).text_size(px(14.5)).line_height(px(20.)).font_weight(FontWeight::MEDIUM).child(SharedString::from(row["title"].as_str().unwrap_or_default().to_string())))
+                    .child(div().flex_1().min_w_0().line_clamp(2).text_ellipsis().text_size(px(14.5)).line_height(px(20.)).font_weight(FontWeight::MEDIUM).child(SharedString::from(row["title"].as_str().unwrap_or_default().to_string())))
                     .child(div().flex_none().pr(px(4.)).text_size(px(13.5)).text_color(rgb(INK2)).child(relay_chat::millis(row["updated_at"].as_str().unwrap_or_default()).map(|ms| crate::meters::when(ms / 1000)).unwrap_or_default()))
                     .on_click(cx.listener(move |design, _, _, cx| design.read(Some((id, None)), cx))));
             }
-            list = list.child(div().w_full().flex().items_start()
+            list = list.child(div().w_full().flex().flex_wrap().items_start()
                 .children(apart.then(|| div().w(px(76.)).flex_none().h(px(62.)).pr(px(8.)).flex().items_center().text_size(px(14.5)).font_weight(FontWeight::SEMIBOLD).child(div().truncate().child(SharedString::from(name)))))
                 .child(column));
         }
