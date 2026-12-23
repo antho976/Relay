@@ -376,6 +376,21 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   arriving a little before or after the next, hips first and hands last. A blow is wound up the other way; one told `at=` a place is solved to
   hit it, and what the arm lacks the feet step. A jump's way in the air is what gravity makes it. The time of all goes with the root of
   size. Blows in a row lead into each other. The hands and what they hold are kept out of the body afterwards.
+- **Where the floor is not flat, or not there** (`rig/roam/`; `art_spec("moving")`): `walk(slope=)` turns the flat plan of the feet to the
+  slope and lets steps, lean and knees follow it; `walk(over=)` puts each planned step on what `scene()` has there, moved a few centimetres to
+  where a sole lies best, laid at its slant, and swings it clear of what is between. `stairs()`, `climb()`, `swim()` and `fly()` are planned
+  the other way round (`roam/body.rs`): limbs *hold* places (a rung, an edge, a tread) from when until when, hips, chest and head have key
+  poses, and arms and legs are solved to what they hold, going round what is in the way in between. Afterwards the skin of hips, knees and feet is
+  measured against the thing each frame and pushed out of it, smoothly. Hands are closed on a rung or hooked over an edge by their own skin
+  (`roam/hold.rs`). A fall, a jump and a drop take as long as gravity makes them. What is gone about on is made with the move and stands in the
+  clip's scene. Times go with the root of size, distances with the legs and arms. A loop stays on its spot and says how far it `goes`; hands
+  and feet in it are checked as if it went there. One clip can hang, then pull up, on the same edge; acting goes on where the climb ended.
+  Weak: a pull up and a shimmy are one way of doing it, always the same foot first; a giant's feet are longer than a person's treads and slide on
+  them some 10 cm; a child's head comes 1.6 cm into the ledge as it goes along one,
+  and one of a metre turns its foot over in a frame as it gets it up onto a high ledge (`jump` says so); a hand on a rail is up to 1.6 cm in it as it closes; the
+  water is a level and not a thing (no splash, no drag on cloth); wings are beaten by turning their bones, so feathers do not spread. A ledge or a
+  ladder is climbed with empty hands: a sword in one is said, not put away. Not there: a rope, a cliff with holds, wading, going along with
+  something heavy that is pushed, a beam, a body on the shoulder, crawling flat on the belly.
 - **Faces** (`rig/face.rs`): expressions over time, a line of text or its sounds as mouth shapes, eyes that lead the head, and blinks that come by themselves.
 - **Polish** (`rig/polish.rs`): `overlap()`, `arcs()`, `exaggerate()`, `alive()`, `beat()`, `ease()`, `copy()`, `blend()` with the feet in step and
   `then()`, which steps a foot that must stand elsewhere. They work on any clip, brought-in ones too, and move its events along.
@@ -384,7 +399,8 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   importer makes sync markers and curves of. `real_import.py` in relay-cli holds that to a real Unreal editor (5.9), run by hand.
 - **Checks** (`art_build`, `art_rig`): feet that slide while they stand, sink or never stand; joints that
   jump a frame, stretch, or bend backwards; hands inside the body; a loop that does not meet; a
-  reach that fell short; hands, knees and the rest in a surface, over it or sliding on it while they rest (`touch`). They measure the skin, and allow for a body's size. And what one would see
+  reach that fell short; hands, knees and the rest in a surface, over it or sliding on it while they rest, a hand or a foot beside the
+  rung or edge it is told to hold (`touch`). A body that hangs, swims or flies is asked for no balance and no foot on the floor. They measure the skin, and allow for a body's size. And what one would see
   watching (`rig/sense.rs`): weight held 6 cm or more outside the feet, knees and hands that bear it (`balance`),
   a blow from the arms or legs over 6 m/s with the hips still (`weight`), a clip of 1.5 s or more
   that never moves or a walk whose spine holds still (`lifeless`), something held in a hand going

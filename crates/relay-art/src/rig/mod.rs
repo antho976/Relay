@@ -44,6 +44,7 @@ pub mod sense;
 pub mod poke;
 pub mod polish;
 pub mod range;
+pub mod roam;
 pub mod fitted;
 pub mod glove;
 pub mod shoe;
@@ -56,7 +57,7 @@ pub mod whole;
 
 use math::Trs;
 use rayon::prelude::*;
-use relay_mesh::math::{Xf, V3};
+use relay_mesh::math::{add, Xf, V3};
 use relay_mesh::Mesh;
 use serde_json::Value;
 
@@ -109,6 +110,8 @@ pub struct Clip {
     pub tossed: Vec<[f32; 2]>,
     /// What its hands take, and where that is each frame (`grip()`).
     pub props: Vec<grab::Prop>,
+    /// The ground it goes over where that is no flat floor, and what bears it where that is not its feet.
+    pub roam: roam::Roamed,
 }
 
 impl Clip {
@@ -120,6 +123,28 @@ impl Clip {
     pub fn is_tossed(&self, i: usize) -> bool {
         let t = i as f32 / self.fps;
         self.tossed.iter().any(|w| (w[0]..=w[1]).contains(&t))
+    }
+
+    /// What bears it at a frame where that is not its feet.
+    pub fn borne(&self, i: usize) -> Option<roam::Borne> {
+        let t = i as f32 / self.fps;
+        self.roam.borne.iter().find(|(w, _)| (w[0] - 1e-3..=w[1] + 0.6 / self.fps).contains(&t)).map(|(_, b)| *b)
+    }
+
+    /// The clip with its root where the game has it, for one that stays on its spot among things.
+    pub fn travelled(&self) -> std::borrow::Cow<'_, Clip> {
+        if self.stage.things.is_empty() { return std::borrow::Cow::Borrowed(self) }
+        if self.roam.goes == [0.; 3] {
+            // One whose own root goes on past things is a round of it in the file, and none among them.
+            let on = self.looped && self.roam.under == Some(roam::ground::Under::Scene) && self.frames.first().zip(self.frames.last()).is_some_and(|(a, b)| relay_mesh::math::len(relay_mesh::math::sub(a[0].t, b[0].t)) > 1e-3);
+            return if on { std::borrow::Cow::Owned(Clip { looped: false, ..self.clone() }) } else { std::borrow::Cow::Borrowed(self) };
+        }
+        let mut c = self.clone();
+        let last = c.frames.len().saturating_sub(1).max(1) as f32;
+        for (i, p) in c.frames.iter_mut().enumerate() { p[0].t = add(p[0].t, self.roam.goes.map(|x| x * i as f32 / last)) }
+        // What goes on goes round no more.
+        (c.looped, c.roam.goes) = (false, [0.; 3]);
+        std::borrow::Cow::Owned(c)
     }
 
     /// Whether it leans on something it pushes or pulls at a frame.

@@ -857,7 +857,7 @@ pub fn go(f: &Figure, c: &mut Clip, moves: &[Go], fresh: bool, first: Vec<Trs>) 
     let feet = b.legs.map(|l| g0[l[2]].t);
     let from = lerp(feet[0], feet[1], 0.5);
     let yaw = super::whole::yaw_of(qmul(g0[b.pelvis].r, inv(b.rest[b.pelvis].r)));
-    let floor = c.stage.floor.unwrap_or(0.);
+    let floor = c.roam.stands.or(c.stage.floor).unwrap_or(0.);
     let origin = [from[0], from[1], floor];
     let own = |p: V3| turn(inv(yaw), sub(p, origin));
     let world = |p: V3| add(turn(yaw, p), origin);

@@ -832,6 +832,7 @@ impl Service {
                     let mut v = json!({"name": c.name, "seconds": c.length(), "loop": c.looped});
                     let m = crate::rig::motion::measure(f, c);
                     if let Some(g) = m.ground_speed { v["ground_speed"] = json!(g); }
+                    if let Some(g) = m.goes { v["goes"] = json!(g); }
                     if let Some(g) = m.turn_rate { v["turn_rate"] = json!(g); }
                     // For the game's sounds and sparks: what struck what, when, where and how hard.
                     if !c.physics.hits.is_empty() { v["hits"] = json!(c.physics.hits); }

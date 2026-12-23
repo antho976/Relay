@@ -174,12 +174,13 @@ fn around(stage: &super::stage::Stage, of: &mut Vec<usize>) -> (Vec<Corner>, Vec
     let (mut corners, mut tris): (Vec<Corner>, Vec<[u32; 3]>) = Default::default();
     for (k, t) in stage.things.iter().enumerate() {
         let c = 118 + (k as u8 % 4) * 16;
+        let c = if t.name == "the water" { [70, 130, 190, 255] } else { [c, c + 4, c + 10, 255] };
         let mut seen: HashMap<([u32; 3], [i32; 3]), u32> = HashMap::new();
         for v in t.mesh.tris() {
             let p = v.map(|v| t.mesh.positions[v as usize]);
             let n = unit(cross(sub(p[1], p[0]), sub(p[2], p[0])));
             tris.push(p.map(|p| *seen.entry((p.map(f32::to_bits), n.map(|x| (x * 50.).round() as i32))).or_insert_with(|| {
-                corners.push((p, n, [c, c + 4, c + 10, 255]));
+                corners.push((p, n, c));
                 of.push(k);
                 corners.len() as u32 - 1
             })));
@@ -284,6 +285,9 @@ fn over_time(n: usize, views: &[Sight], sizes: &[(u32, u32)], wide: u32, mesh: i
 
 /// The strip: a column a time, a row a view.
 pub fn strip(f: &Figure, clip: Option<&Clip>, ask: &Ask) -> Sheet {
+    // A clip that stays on its spot goes up its own stairs here, and water and slopes are drawn.
+    let shown = clip.and_then(|c| super::roam::shown(f, c));
+    let clip = shown.as_ref().or(clip);
     let mut drawn = Drawn::new(f, ask.paint);
     let mut thing: Vec<usize> = Vec::new();
     let mut round = clip.map(|c| around(&c.stage, &mut thing)).unwrap_or_default();

@@ -33,6 +33,9 @@ pub struct Motion {
     /// For a clip walked on the spot: how fast the game must move it for its feet to hold.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ground_speed: Option<f32>,
+    /// For one that goes up, down or along on the spot: the metres the game moves it, each time it goes round.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub goes: Option<V3>,
     /// And how fast it must turn it, in degrees a second to its left, for one that goes round a curve.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn_rate: Option<f32>,
@@ -181,6 +184,9 @@ pub fn going(f: &Figure, c: &Clip) -> V3 {
 /// `own`: the floor is where the body's soles are at rest, for a file made to stand elsewhere.
 fn ground(f: &Figure, c: &Clip, rest: &[Trs], frames: &[Vec<Trs>], own: bool) -> Ground {
     let (n, scale) = (frames.len(), scale_of(rest));
+    // On a slope, or on what the scene holds, a foot is as high as it is over that.
+    let level = super::roam::ground::Height::of(c.roam.under.filter(|_| !own), &c.stage);
+    let flat = |mut at: Vec<Vec<V3>>| { if !level.is_flat() { at.iter_mut().flatten().for_each(|p| *p = level.flat(*p)) } at };
     // What touches the floor, where it is and how fast it goes.
     let mut touch: Vec<(V3, [f32; 2])> = Vec::new();
     let (mut tracks, mut places) = (Vec::new(), Vec::new());
@@ -188,7 +194,7 @@ fn ground(f: &Figure, c: &Clip, rest: &[Trs], frames: &[Vec<Trs>], own: bool) ->
     for foot in feet(f) {
         let sole = soles(f, foot, rest, 0.012, 40);
         let floor = if own { sole.iter().map(|(j, p)| rest[*j].point(*p)[2]).fold(f32::MAX, f32::min) } else { 0. };
-        let at: Vec<Vec<V3>> = frames.iter().map(|g| sole.iter().map(|(j, p)| g[*j].point(*p)).collect()).collect();
+        let at: Vec<Vec<V3>> = flat(frames.iter().map(|g| sole.iter().map(|(j, p)| g[*j].point(*p)).collect()).collect());
         // Down: some of the sole within 2 cm of the floor in both frames, and hardly rising.
         // Another's clip is allowed a little more: its feet are put on the floor after.
         let near = if own { 0.03 } else { 0.02 } * scale.max(0.5);
@@ -210,7 +216,7 @@ fn ground(f: &Figure, c: &Clip, rest: &[Trs], frames: &[Vec<Trs>], own: bool) ->
             still.map(|(d, _)| d)
         }).collect();
         // Every point counts here: one beside what touches goes round it as the foot rolls.
-        let all: Vec<Vec<V3>> = { let s = soles(f, foot, rest, f32::MAX, 400); frames.iter().map(|g| s.iter().map(|(j, p)| g[*j].point(*p)).collect()).collect() };
+        let all: Vec<Vec<V3>> = { let s = soles(f, foot, rest, f32::MAX, 400); flat(frames.iter().map(|g| s.iter().map(|(j, p)| g[*j].point(*p)).collect()).collect()) };
         for i in 1..n {
             let low = all[i - 1].iter().zip(&all[i]).min_by(|x, y| (x.0[2] + x.1[2]).total_cmp(&(y.0[2] + y.1[2])));
             if let (Some(s), Some((a, b))) = (&mut step[i - 1], low) {
@@ -307,6 +313,7 @@ fn round_way(touch: &[Touch], frames: usize, scale: f32) -> f32 {
 /// round the root (radians a second).
 pub fn stands(f: &Figure, c: &Clip, own: bool) -> (Vec<super::feet::Stand>, [f32; 3]) {
     let rest = globals(&f.joints, &f.rest());
+    let c = &*c.travelled();
     let frames: Vec<Vec<Trs>> = c.frames.iter().map(|p| globals(&f.joints, p)).collect();
     let g = ground(f, c, &rest, &frames, own);
     let out = g.feet.into_iter().map(|t| {
@@ -389,14 +396,18 @@ fn measured(f: &Figure, c: &Clip) -> Motion {
 
     // ---- the feet
     let mut feet_out = Vec::new();
-    let mut ground = ground(f, c, &rest, &frames, false);
+    // One that stays on its spot among things is judged as the game moves it past them.
+    let world = c.travelled();
+    let gone: Vec<Vec<Trs>> = if matches!(world, std::borrow::Cow::Owned(_)) { world.frames.iter().map(|p| globals(&f.joints, p)).collect() } else { Vec::new() };
+    let mut ground = ground(f, &world, &rest, if gone.is_empty() { &frames } else { &gone }, false);
+    ground.walks |= !gone.is_empty();
     // A body that rolls or falls stands on nothing.
-    for t in &mut ground.feet { t.step.iter_mut().enumerate().filter(|(i, _)| c.is_tossed(*i) || c.is_tossed(i + 1)).for_each(|(_, s)| *s = None) }
+    for t in &mut ground.feet { t.step.iter_mut().enumerate().filter(|(i, _)| c.is_tossed(*i) || c.is_tossed(i + 1) || c.borne(*i).is_some() || c.borne(i + 1).is_some()).for_each(|(_, s)| *s = None) }
     let (base, walks, travel) = (ground.way, ground.walks, ground.travel);
     let by = [base[0], base[1]];
     for t in &ground.feet {
-        if t.low.0 < -0.02 * scale.max(0.5) {
-            say("ground", Error, format!("{} is {:.1} cm under the floor at {} s", f.joints[t.foot].name, -t.low.0 * 100., time(t.low.1)), "plant() with no bones keeps every sole on the floor, or lift its path");
+        if t.low.0 < -0.02 * scale.max(0.5) && c.borne(t.low.1).is_none() {
+            say("ground", Error, format!("{} is {:.1} cm under the {} at {} s", f.joints[t.foot].name, -t.low.0 * 100., if c.roam.under.is_some() { "ground" } else { "floor" }, time(t.low.1)), "plant() with no bones keeps every sole on the floor, or lift its path");
         }
     }
     let mut any_down = vec![false; n];
@@ -435,7 +446,7 @@ fn measured(f: &Figure, c: &Clip) -> Motion {
         }
         feet_out.push(Foot { bone: f.joints[foot].name.clone(), planted, slide_cm: round(worst * 100., 10.) });
     }
-    if !feet_out.is_empty() && n > 2 && !any_down.iter().any(|d| *d) && !(0..n).all(|i| c.is_tossed(i)) {
+    if !feet_out.is_empty() && n > 2 && !any_down.iter().any(|d| *d) && !(0..n).all(|i| c.is_tossed(i) || c.borne(i).is_some()) {
         say("ground", Warning, "no foot ever stands on the floor".into(), "right for a jump or a swim; otherwise the body is too high");
     }
 
@@ -516,7 +527,7 @@ fn measured(f: &Figure, c: &Clip) -> Motion {
     }
 
     // ---- hands, knees and the rest against the floor and what is in the clip
-    super::touch::wrong(f, c, &mut say);
+    super::touch::wrong(f, &world, &mut say);
 
     // ---- what one would see watching it: weight, life, what is held, what was asked
     super::sense::all(&super::sense::Seen { f, c, rest: &rest, frames: &frames, walks }, &mut say);
@@ -545,7 +556,8 @@ fn measured(f: &Figure, c: &Clip) -> Motion {
         looped: c.looped,
         feet: feet_out,
         travel: travel.map(|x| round(x, 100.)),
-        ground_speed: walks.then(|| round(base[0].hypot(base[1]), 100.)),
+        ground_speed: (walks && gone.is_empty()).then(|| round(base[0].hypot(base[1]), 100.)),
+        goes: (c.roam.goes != [0.; 3]).then(|| c.roam.goes.map(|x| round(x, 1000.))),
         turn_rate: (base[2] != 0.).then(|| round(-base[2].to_degrees(), 10.)),
         root_turns: Some(turned(c)).filter(|t| t.abs() > 1.).map(|t| round(t, 10.)),
         root_goes: (turned(c).abs() > 1. && len(travel) > 0.01).then(|| round(frames.windows(2).map(|w| { let d = sub(w[1][0].t, w[0][0].t); d[0].hypot(d[1]) }).sum(), 100.)),

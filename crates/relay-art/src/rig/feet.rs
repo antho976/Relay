@@ -90,6 +90,40 @@ impl Sole {
     /// down already: it comes down nearly flat, rises less over its ball, and hangs less from its shin.
     pub fn worn(&self, t: f64) -> f64 { worn(self.pitch, t) }
 
+    /// Some of what a flat foot stands on, `n` a row along it, from its ankle's place on the floor.
+    pub fn under(&self, n: usize) -> Vec<V3> {
+        let low = self.points.iter().map(|(p, _)| p[2]).fold(f32::MAX, f32::min);
+        let size = self.points.iter().map(|(p, _)| p[1]).fold(f32::MIN, f32::max) - self.points.iter().map(|(p, _)| p[1]).fold(f32::MAX, f32::min);
+        let on: Vec<V3> = self.points.iter().map(|(p, _)| *p).filter(|p| p[2] < low + 0.06 * size.max(0.02)).collect();
+        let (a, b) = on.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p[1]), b.max(p[1])));
+        let mut out = Vec::new();
+        for i in 0..n {
+            let y = a + (b - a) * (i as f32 + 0.5) / n as f32;
+            let row = on.iter().filter(|p| (p[1] - y).abs() <= (b - a) / n as f32);
+            let (l, h) = row.fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p[0]), h.max(p[0])));
+            if l <= h { out.extend([[l * 0.9, y, 0.], [(l + h) / 2., y, 0.], [h * 0.9, y, 0.]]) }
+        }
+        out
+    }
+
+    /// The rim of what it stands on, from the ankle, and whether the toes carry each point of it.
+    pub fn rim(&self) -> Vec<(V3, bool)> {
+        let mut out: Vec<(V3, bool)> = Vec::new();
+        for i in 0..16 {
+            let way = i as f32 / 16. * std::f32::consts::TAU;
+            // Low down and far out: a point of the edge of the sole.
+            let far = |p: &V3| p[0] * way.cos() + p[1] * way.sin() - 1.5 * p[2];
+            if let Some(p) = self.points.iter().max_by(|a, b| far(&a.0).total_cmp(&far(&b.0))).filter(|p| !out.contains(p)) { out.push(*p) }
+        }
+        out
+    }
+
+    /// Those points with the foot tipped so.
+    pub fn tipped(&self, rim: &[(V3, bool)], t: f64, with: f64) -> Vec<V3> {
+        let (q, k) = (tip(t as f32), tip(if t > 0. { t * with } else { t } as f32));
+        rim.iter().map(|(p, toe)| if *toe { add(turn(q, self.toe), turn(k, sub(*p, self.toe))) } else { turn(q, *p) }).collect()
+    }
+
     /// How high the ankle must be for nothing of the foot to be under the floor.
     pub fn clear(&self, t: f64, with: f64) -> f32 {
         -self.lowest(t as f32, with as f32).0[2]

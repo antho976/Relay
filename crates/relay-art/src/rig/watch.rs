@@ -145,9 +145,9 @@ fn corners(s: &Seen, say: &mut Say) {
     if let Some((d, j, i)) = worst { say("arc", Warning, format!("{} turns a corner of {d:.0} degrees at {} s", s.name(j), s.time(i)), "arcs(), or a key between the two that lies on the curve") }
 }
 
-/// Both arms doing the same in the same frames, mirrored: nobody does.
+/// Both arms doing the same in the same frames, mirrored: nobody does, but for a swimmer or one who jumps for a ledge.
 fn twins(s: &Seen, say: &mut Say) {
-    if s.walks || acted(s.c) || !s.c.tossed.is_empty() { return }
+    if s.walks || acted(s.c) || !s.c.tossed.is_empty() || !s.c.roam.borne.is_empty() { return }
     let (Some(l), Some(r)) = (part(s.f, "hand_l"), part(s.f, "hand_r")) else { return };
     let Some(c) = first(s.f, &["spine_03", "spine_02", "pelvis"]) else { return };
     let scale = s.scale();

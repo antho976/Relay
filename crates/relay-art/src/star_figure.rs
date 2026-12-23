@@ -69,7 +69,7 @@ impl std::fmt::Display for ClipHandle {
 #[starlark_value(type = "clip")]
 impl<'v> StarlarkValue<'v> for ClipHandle {
     fn get_methods() -> Option<&'static Methods> {
-        static RES: MethodsStatic = MethodsStatic::new("clip_methods", |b| { clip_methods(b); crate::star_act::clip_acts(b) });
+        static RES: MethodsStatic = MethodsStatic::new("clip_methods", |b| { clip_methods(b); crate::star_act::clip_acts(b); crate::star_roam::clip_roams(b) });
         Some(RES.methods())
     }
 
@@ -788,7 +788,7 @@ fn clip_methods(builder: &mut MethodsBuilder) {
 
     /// A walk or a run at `speed`, on two legs, four, or those in `legs` ({foot: when in the cycle it lands}). On the spot unless `travel`. `turn`: round a curve, degrees to its left in the whole clip. `path`: over the ground through these points. `start`, `stop`: from and to standing (True, or the clip it stands as). What is left out suits the body and the speed.
     fn walk<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        const N: &[&str] = &["speed", "cycles", "legs", "stand", "lift", "bob", "sway", "twist", "swing", "lean", "narrow", "crouch", "travel", "turn", "path", "start", "stop", "way", "style", "stance"];
+        const N: &[&str] = &["speed", "cycles", "legs", "stand", "lift", "bob", "sway", "twist", "swing", "lean", "narrow", "crouch", "travel", "turn", "path", "start", "stop", "way", "style", "stance", "slope", "over"];
         let b = bind("walk", N, 1, &args.items, &kwargs)?;
         let auto = |n: &str| b.get(n).map(|_| b.f64(n, 0.)).transpose();
         let heap = eval.heap();
@@ -807,7 +807,14 @@ fn clip_methods(builder: &mut MethodsBuilder) {
         if way != 0. && (!path.is_empty() || start.is_some() || stop.is_some() || b.get("turn").is_some()) {
             anyhow::bail!("walk() goes another `way` in a loop alone: leave out `path`, `turn`, `start` and `stop`");
         }
-        let w = Walk { way, style, stance, turn: b.f64("turn", 0.)?, path, start, stop, speed: above(b.f64("speed", 1.)?, "walk() `speed`")?, cycles: b.uint("cycles", least, least)?, legs: pairs(&b, "legs", |v| num(v, "walk() `legs`"))?, stand: auto("stand")?, lift: auto("lift")?.map(|l| if (0. ..=0.6).contains(&l) { Ok(l) } else { Err(anyhow::anyhow!("walk() `lift` is how many metres a foot rises, .05 in a walk and .2 in a run, not {l}")) }).transpose()?, bob: auto("bob")?, sway: auto("sway")?, twist: auto("twist")?, swing: auto("swing")?, lean: auto("lean")?, narrow: b.f64("narrow", 0.75)?, crouch: b.f64("crouch", 0.)?, travel: b.bool("travel", false)? };
+        // One number up it, or how far it rises ahead and to its left.
+        let slope = match b.get("slope") { None => [0.; 2], Some(v) if v.unpack_str().is_none() && num(v, "").is_ok() => [num(v, "walk() `slope`")?, 0.], Some(v) => vecn::<2>(v, heap, "walk() `slope`")? };
+        if slope[0].hypot(slope[1]) > 50. { anyhow::bail!("walk() `slope` is degrees the ground rises ahead, up to 45: 15 a steep street, 30 a roof; (0, 15) rises to its left. Steeper is climbed") }
+        let over = match b.get("over") { None => None, Some(v) if v.unpack_bool().is_some() => b.bool("over", false)?.then(Vec::new), Some(v) if v.unpack_str().is_some() => Some(vec![b.string("over", "")?]), Some(_) => Some(texts(&b, "over", heap)?) };
+        if over.is_some() && (slope != [0.; 2] || way != 0.) { anyhow::bail!("walk() goes `over` what the scene holds, which has slopes of its own: leave out `slope` and `way`") }
+        // What stands there does not come to it: it goes over it.
+        let goes = b.bool("travel", false)? || over.is_some();
+        let w = Walk { way, style, stance, slope, over, turn: b.f64("turn", 0.)?, path, start, stop, speed: above(b.f64("speed", 1.)?, "walk() `speed`")?, cycles: b.uint("cycles", least, least)?, legs: pairs(&b, "legs", |v| num(v, "walk() `legs`"))?, stand: auto("stand")?, lift: auto("lift")?.map(|l| if (0. ..=0.6).contains(&l) { Ok(l) } else { Err(anyhow::anyhow!("walk() `lift` is how many metres a foot rises, .05 in a walk and .2 in a run, not {l}")) }).transpose()?, bob: auto("bob")?, sway: auto("sway")?, twist: auto("twist")?, swing: auto("swing")?, lean: auto("lean")?, narrow: b.f64("narrow", 0.75)?, crouch: b.f64("crouch", 0.)?, travel: goes };
         if w.stand.is_some_and(|s| !(0.1..=0.95).contains(&s)) {
             anyhow::bail!("walk() `stand` is the share of the cycle a foot is down, 0.1 to 0.95");
         }

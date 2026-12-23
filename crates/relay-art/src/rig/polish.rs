@@ -320,6 +320,9 @@ pub fn again(c: &mut Clip, seconds: f64, at: impl Fn(f64) -> f64) {
     let when = |t: f64| -> f64 { let (mut a, mut b) = (0f64, seconds); for _ in 0..40 { let m = (a + b) / 2.; if at(m) < t { a = m } else { b = m } } (a + b) / 2. };
     c.events = old.events.iter().filter(|e| (e.t as f64) >= from - 1e-3 && (e.t as f64) <= to + 1e-3).map(|e| { let t = when(e.t as f64); Event { t: t as f32, long: e.long.map(|l| (when(((e.t + l) as f64).min(whole)) - t) as f32), ..e.clone() } }).collect();
     c.tossed = old.tossed.iter().filter(|w| (w[1] as f64) > from && (w[0] as f64) < to).map(|w| [when(w[0] as f64) as f32, if w[1] as f64 >= whole { w[1] } else { when(w[1] as f64) as f32 }]).collect();
+    // How far it goes in all is so much of what it was as there is of it left.
+    let part = if whole > 0. { ((to.min(whole) - from.max(0.)) / whole) as f32 } else { 1. };
+    c.roam = super::roam::Roamed { borne: old.roam.borne.iter().filter(|w| (w.0[1] as f64) > from && (w.0[0] as f64) < to).map(|(w, b)| ([when(w[0] as f64) as f32, if w[1] as f64 >= whole { seconds as f32 } else { when(w[1] as f64) as f32 }], *b)).collect(), goes: old.roam.goes.map(|x| x * part), ..old.roam.clone() };
     (c.name, c.fps, c.looped, c.notes, c.did, c.thin, c.expects, c.stage) = (old.name, old.fps, old.looped, old.notes, old.did, old.thin, old.expects, old.stage);
 }
 

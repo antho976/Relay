@@ -51,6 +51,19 @@ pub fn clip(f: &Figure, r: &ClipRecipe, done: &[Clip], files: &Files) -> Result<
             c = Some(own);
             continue;
         }
+        if let Act::Roam(g) = act {
+            let fresh = !r.acts[..nth].iter().any(|a| !matches!(a.0, Act::Scene { .. } | Act::Expect(_)));
+            if fresh && c.is_some() { return Err(say(format!("{} says itself how long it takes: give the clip no length, and `seconds` or `speed` here", g.word()))) }
+            let named = |n: &String| (!n.is_empty()).then(|| stood(f, &on_the_spot(90.), n, done)).transpose().map_err(say);
+            let first = match &c { Some(c) => c.frames.last().cloned(), None => named(&g.start)? };
+            let last = named(&g.stop)?;
+            let mut own = c.take().unwrap_or_else(|| Clip { frames: vec![f.rest()], ..still(f, r, 1. / r.fps) });
+            own.stage = stage.clone();
+            super::roam::go(f, &mut own, g, fresh, first, last).map_err(say)?;
+            stage = own.stage.clone();
+            c = Some(own);
+            continue;
+        }
         if let Act::Play(_) = act {
             if nth > 0 && matches!(r.acts[nth - 1].0, Act::Play(_)) { continue }
             let plays: Vec<_> = r.acts[nth..].iter().map_while(|a| match &a.0 { Act::Play(p) => Some((**p).clone()), _ => None }).collect();
@@ -63,7 +76,15 @@ pub fn clip(f: &Figure, r: &ClipRecipe, done: &[Clip], files: &Files) -> Result<
             };
             let mut own = c.take().unwrap_or_else(|| Clip { frames: vec![f.rest()], ..still(f, r, 1. / r.fps) });
             own.stage = stage.clone();
+            let (from, root) = (own.frames.len().saturating_sub(1), own.frames.last().map(|p| p[0]));
             super::acting::play(f, &mut own, &plays, fresh, long, first).map_err(say)?;
+            // Up on something its root is up there with it, and stays.
+            if let (true, Some(_), Some(root)) = (!fresh, own.roam.stands, root) {
+                for p in &mut own.frames[from..] {
+                    for j in (1..p.len()).filter(|j| f.joints[*j].parent == Some(0)) { p[j] = p[0].then(&p[j]).from(&root) }
+                    p[0] = root;
+                }
+            }
             stage = own.stage.clone();
             c = Some(own);
             continue;
@@ -103,7 +124,7 @@ pub fn clip(f: &Figure, r: &ClipRecipe, done: &[Clip], files: &Files) -> Result<
     let mut c = c.unwrap_or_else(|| still(f, r, 1.));
     c.props.retain(|p| p.thing.is_none_or(|k| stage.things.get(k).is_some_and(|t| t.name == p.name)));
     c.stage = stage;
-    super::holds::drive(f, &mut c, r.acts.iter().any(|a| matches!(a.0, Act::Play(_))), r.acts.iter().any(|a| matches!(a.0, Act::Walk(_) | Act::Turn { .. } | Act::Go(_))));
+    super::holds::drive(f, &mut c, r.acts.iter().any(|a| matches!(a.0, Act::Play(_))), r.acts.iter().any(|a| matches!(a.0, Act::Walk(_) | Act::Turn { .. } | Act::Go(_) | Act::Roam(_))));
     super::helpers::drive(f, &mut c);
     for p in c.frames.iter_mut().flatten() {
         p.r = norm(p.r);
@@ -591,13 +612,15 @@ fn work(f: &Figure, c: &mut Clip, nth: usize, acts: &[(Act, NoSpan)], done: &[Cl
         Act::Walk(w) if turning::Plan::needed(w) => {
             let w = &if w.path.is_empty() { w.clone() } else { along_path(f, w)?.0 };
             let stand = |s: &Option<String>| s.as_ref().map(|n| stood(f, w, n, done)).transpose();
-            turning::go(f, c, &turning::Plan { walk: w, turn: w.turn, start: stand(&w.start)?, stop: stand(&w.stop)? })?;
+            if w.over.is_some() && c.looped { return Err("walk(over=…) goes over what stands there once: clip(…) without loop=True, and `cycles` as far as it goes".into()) }
+            let ground = match &w.over { Some(names) => super::roam::ground::Ground::scene(&c.stage, names)?, None => super::roam::ground::Ground::slope(w.slope) };
+            turning::go(f, c, &turning::Plan { walk: w, turn: w.turn, start: stand(&w.start)?, stop: stand(&w.stop)?, ground })?;
         }
         Act::Walk(w) => walk(f, c, w)?,
         Act::Turn { by, stand } => {
             let w = on_the_spot(*by);
             let p = stood(f, &w, stand, done)?;
-            turning::go(f, c, &turning::Plan { walk: &w, turn: *by, start: Some(p.clone()), stop: Some(p) })?;
+            turning::go(f, c, &turning::Plan { walk: &w, turn: *by, start: Some(p.clone()), stop: Some(p), ground: super::roam::ground::Ground::slope([0.; 2]) })?;
         }
         Act::Layer { clip, bones, weight, start, fade, add } => {
             let l = earlier(f, done, clip)?.clone();
@@ -638,7 +661,7 @@ fn work(f: &Figure, c: &mut Clip, nth: usize, acts: &[(Act, NoSpan)], done: &[Cl
         Act::Grab(g) => super::grab::grab(f, c, g)?,
         Act::Polish(p) => super::polish::apply(f, c, p, &|n| earlier(f, done, n).cloned())?,
         // Both done before any step is.
-        Act::Scene { .. } | Act::Go(_) | Act::Play(_) => {}
+        Act::Scene { .. } | Act::Go(_) | Act::Play(_) | Act::Roam(_) => {}
         Act::Reverse => {
             c.frames.reverse();
             c.morphs.reverse();
@@ -803,7 +826,7 @@ fn stood(f: &Figure, w: &Walk, name: &str, done: &[Clip]) -> Result<Vec<Trs>, St
 
 /// A walk that goes nowhere, in as many cycles as a turn takes: a foot turns at most a quarter and a little at a time.
 fn on_the_spot(by: f64) -> Walk {
-    Walk { speed: 0., cycles: (by.abs() / 100.).ceil().max(1.) as u32, legs: Vec::new(), stand: None, lift: None, bob: None, sway: None, twist: None, swing: None, lean: None, narrow: 1., crouch: 0.015, travel: true, turn: by, path: Vec::new(), start: Some(String::new()), stop: Some(String::new()), way: 0., style: None, stance: None }
+    Walk { speed: 0., cycles: (by.abs() / 100.).ceil().max(1.) as u32, legs: Vec::new(), stand: None, lift: None, bob: None, sway: None, twist: None, swing: None, lean: None, narrow: 1., crouch: 0.015, travel: true, turn: by, path: Vec::new(), start: Some(String::new()), stop: Some(String::new()), way: 0., style: None, stance: None, slope: [0.; 2], over: None }
 }
 
 /// The walk of a path, in as many cycles as suit its length and the body, and how long it takes.
@@ -860,7 +883,7 @@ fn stride(f: &Figure, w: &Walk) -> Result<f64, String> {
     let short = (1. - 0.24 * (way.feet as f64).to_radians().sin().abs()) * if way.back { 0.86 } else { 1. } * match w.style.as_deref() { Some("limp" | "scared") => 0.8, Some("sneak" | "tired") => 0.9, _ => 1. };
     // And of one in high heels, by a fifth in heels of ten centimetres.
     let short = short * (1. - 0.21 * f.heels()).max(0.6);
-    Ok(2.3 * long * (w.speed * w.speed / (9.81 * long)).powf(0.3) * short)
+    Ok(2.3 * long * (w.speed * w.speed / (9.81 * long)).powf(0.3) * short * super::roam::ground::shorter(w))
 }
 
 /// One leg of a walk.
@@ -894,6 +917,9 @@ pub(crate) struct Steps {
     pub push: f64,
     pub way: super::gaits::Way,
     pub gallop: bool,
+    /// When in its stand its heel comes up, and how the ground under it is turned.
+    pub heel: f64,
+    pub tilt: Q,
 }
 
 pub(crate) fn ease(x: f64) -> f64 {
@@ -903,7 +929,7 @@ pub(crate) fn ease(x: f64) -> f64 {
 impl Steps {
     pub fn new(f: &Figure, rest: &[Trs], w: &Walk, cycle: f64) -> Result<Steps, String> {
         let (legs, run, long) = gait(f, w)?;
-        let suited = super::gaits::suits(w, long, f.heels());
+        let suited = super::roam::ground::suits(super::gaits::suits(w, long, f.heels()), w, long);
         let w = &suited;
         let person = legs.len() == 2;
         let or = |x: Option<f64>, slow: f64, fast: f64| x.unwrap_or(if run { fast } else { slow });
@@ -921,14 +947,18 @@ impl Steps {
         // Sideways a foot is put down nearly flat, and what sneaks comes down on its toes.
         let flat = 1. - 0.65 * (way.feet as f64).to_radians().sin().abs();
         let (strike, push) = match w.style.as_deref() { Some("sneak") => (5., 26.), Some("tired" | "scared") => (strike * 0.5, push * 0.7), Some("heavy") => (strike * 0.6, push * 0.8), _ => (strike * flat, push * flat) };
+        let g = super::roam::ground::grade(w);
+        let (strike, push) = if person { super::roam::ground::tips(g * if way.back { -1. } else { 1. }, strike, push) } else { (strike, push) };
         let worn = |t: f64| legs.first().map_or(t, |l: &Leg| l.sole.worn(t));
         let (strike, push) = (worn(strike), worn(push));
-        Ok(Steps { legs, person, run, long, stand, lift, bob, sway, speed: w.speed, cycle, step: w.speed * cycle * stand, strike, push, way, gallop })
+        // Up a steep hill an ankle is soon bent as far as it goes, and the heel comes up.
+        let heel = 0.62 - 0.012 * (g - 6.).clamp(0., 24.);
+        Ok(Steps { heel, tilt: super::roam::ground::tilt(w.slope.map(|x| x as f32)), legs, person, run, long, stand, lift, bob, sway, speed: w.speed, cycle, step: w.speed * cycle * stand, strike, push, way, gallop })
     }
 
     /// How far a foot that stands is tipped, `p` of the way through: on the heel, flat, then up over the ball.
     pub fn tip(&self, p: f64, strike: f64, push: f64) -> f64 {
-        if p < 0.16 { strike * (1. - ease(p / 0.16)) } else if p > 0.62 { push * ease((p - 0.62) / 0.38) } else { 0. }
+        if p < 0.16 { strike * (1. - ease(p / 0.16)) } else if p > self.heel { push * ease((p - self.heel) / (1. - self.heel)) } else { 0. }
     }
 
     /// The same of one in the air, and how far its toes are tipped with it: they hang on as it
@@ -976,7 +1006,7 @@ pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
     let rest = globals(&f.joints, &f.rest());
     let cycle = c.length() as f64 / w.cycles as f64;
     let steps = Steps::new(f, &rest, w, cycle)?;
-    let suited = super::gaits::suits(w, steps.long, f.heels());
+    let suited = super::roam::ground::suits(super::gaits::suits(w, steps.long, f.heels()), w, steps.long);
     let w = &suited;
     let manner = (steps.person && (w.style.is_some() || w.stance.is_some() || !steps.way.is_ahead())).then(|| super::gaits::Body::of(f, w)).transpose()?;
     let Steps { person, run, stand, bob, sway, step, ref legs, .. } = steps;
@@ -992,6 +1022,7 @@ pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
     let deg = |a: f64, v: V3| axis(v, (a as f32).to_radians());
     let (mut sink, mut worst) = (0f32, 0f32);
     let last = (c.frames.len() - 1) as f64;
+    let hill = super::roam::ground::grade(w);
     // Twice: once to see how low the body must be for its feet to reach, once to do it.
     for pass in 0..2 {
         for i in 0..c.frames.len() {
@@ -1009,6 +1040,8 @@ pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
             let (more, dip) = manner.as_ref().map_or(([0.; 3], 0.), |m| m.hips(w, at, steps.long));
             if manner.is_some() { p[body].t = add(f.joints[body].rest.t, turn(inv(up), add(turn(axis([0., 0., 1.], (more[2] as f32).to_radians()), [d[0], 0., 0.]), [0., 0., d[2] - dip as f32]))) }
             give(p, body, qmul(deg(yaw + more[2], [0., 0., 1.]), qmul(deg(roll + more[1], [0., 1., 0.]), deg(lean * 0.3, [1., 0., 0.]))));
+            // Bent into a hill its hips are behind its feet by as much as its head is ahead of them.
+            if w.slope != [0.; 2] { p[body].t = add(p[body].t, turn(inv(up), [0., (0.0016 * hill.max(0.) * steps.long) as f32, 0.])) }
             // At a gallop the back bows as the legs gather and stretches as they part, and all of it rocks.
             let (bow, rock) = if steps.gallop { (17. * (beat - TAU * 0.95).cos(), 5. * (beat - TAU * 0.4).sin()) } else { (0., 0.) };
             if steps.gallop { give(p, body, qmul(deg(yaw * 0.3, [0., 0., 1.]), deg(rock - bow * 0.4, [1., 0., 0.]))) }
@@ -1043,9 +1076,12 @@ pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
                 }
             }
             if let Some(m) = &manner { m.lay(f, p, w, at, i as f64 / last) }
+            // On four legs all of it is as the hill is.
+            if !person && w.slope != [0.; 2] { let g = globals(&f.joints, p); let to = Trs { t: turn(steps.tilt, g[body].t), r: norm(qmul(steps.tilt, g[body].r)), s: g[body].s }; p[body] = f.joints[body].parent.map_or(to, |u| to.from(&g[u])) }
             let g = globals(&f.joints, p);
             for l in legs {
                 let (to, tip, with, down) = steps.foot(l, (at - l.phase).rem_euclid(1.));
+                let to = if w.slope == [0.; 2] { to } else { turn(steps.tilt, to) };
                 if pass == 0 {
                     // How far the hip must come down for the leg to be there, bent a little.
                     let hip = g[l.limb[0]].t;
@@ -1061,6 +1097,7 @@ pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
                 let toes = steps.way.toe_turn();
                 let knee = turn(toes, [0., if knee_back(l.limb, &rest) { 9. } else { -9. }, 0.]);
                 bend(f, p, l.limb, to, Some(add(l.hip, knee)), 1., 0.);
+                let toes = if w.slope == [0.; 2] { toes } else { qmul(steps.tilt, toes) };
                 let q = qmul(toes, deg(tip, [1., 0., 0.]));
                 turned_to(f, p, l.limb[2], qmul(q, rest[l.limb[2]].r), 1.);
                 if let Some(t) = l.toe {
@@ -1073,11 +1110,16 @@ pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
                 let a = (w.way as f32).to_radians();
                 if w.way != 0. { p[0].t[0] = f.joints[0].rest.t[0] - d * a.sin() }
                 p[0].t[1] = f.joints[0].rest.t[1] + if w.way == 0. { d } else { d * a.cos() };
+                if w.slope != [0.; 2] { p[0].t = add(f.joints[0].rest.t, turn(steps.tilt, [-d * a.sin(), d * a.cos(), 0.])) }
             }
         }
         if pass == 0 {
             sink = worst + w.crouch as f32;
         }
+    }
+    if w.slope != [0.; 2] {
+        let (a, far) = ((w.way as f32).to_radians(), w.speed as f32 * c.length());
+        c.roam = super::roam::Roamed { under: Some(super::roam::ground::Under::Slope(w.slope.map(|x| x as f32))), goes: if w.travel { [0.; 3] } else { turn(steps.tilt, [far * a.sin(), -far * a.cos(), 0.]) }, ..Default::default() };
     }
     // A blade in its hand stays off its legs.
     if person && f.holds.iter().any(|h| h.on.as_ref().is_some_and(|o| !o.follows)) {

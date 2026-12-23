@@ -97,6 +97,8 @@ type Rest = Box<dyn FnOnce(&mut Show) + Send>;
 
 /// A performance as it is planned.
 pub struct Show<'a> {
+    /// How high its feet stand, where it has climbed onto something.
+    up: f32,
     pub d: Doll<'a>,
     pub s: Score,
     pub now: f64,
@@ -274,7 +276,7 @@ pub fn play(f: &Figure, c: &mut Clip, plays: &[Play], fresh: bool, long: bool, f
     if let Some(p) = plays.iter().find(|p| p.what == What::Strike && beast::STRIKES.contains(&p.kind.as_str()) || p.what == What::Gesture && beast::GESTURES.contains(&p.kind.as_str())) { return Err(format!("{:?} is for a body on four legs, with forefeet", p.kind)) }
     let d = Doll::new(f)?;
     // Where it stands: as it stood, or at the middle.
-    let floor = c.stage.floor.unwrap_or(0.);
+    let floor = c.roam.stands.or(c.stage.floor).unwrap_or(0.);
     let g0 = first.as_ref().map(|p| globals(&f.joints, p));
     let base = g0.as_ref().map_or(Base { at: [0., 0., floor], yaw: 0. }, |g| {
         let yaw = super::whole::yaw_of(qmul(g[d.pelvis].r, inv(d.rest[d.pelvis].r)));
@@ -288,7 +290,8 @@ pub fn play(f: &Figure, c: &mut Clip, plays: &[Play], fresh: bool, long: bool, f
     let other = one.side == Some(0) && matches!(one.what, What::Strike | What::Block) && !["jab", "kick"].contains(&one.kind.as_str()) || d.two == Some(0);
     let style = plays.iter().find_map(|p| p.style.clone()).unwrap_or_default();
     let st = stance::of(&named, &d, &style);
-    let mut show = Show { s: Score::default(), now: 0., base, set: st.set, stance: st, other, events: Vec::new(), notes: Vec::new(), did: Vec::new(), breath: vec![(0., [0.], Ease::Smooth)], drift: vec![(0., [1.], Ease::Smooth)], lying: vec![(0., [0.], Ease::Smooth)], after: None, start: None, dice: Dice::new(one.seed), style, spot: [[0.; 3]; 2], blows: Vec::new(), looped: c.looped, tossed: Vec::new(), d };
+    let up = c.roam.stands.unwrap_or(0.);
+    let mut show = Show { up, s: Score::default(), now: 0., base, set: st.set, stance: st, other, events: Vec::new(), notes: Vec::new(), did: Vec::new(), breath: vec![(0., [0.], Ease::Smooth)], drift: vec![(0., [1.], Ease::Smooth)], lying: vec![(0., [0.], Ease::Smooth)], after: None, start: None, dice: Dice::new(one.seed), style, spot: [[0.; 3]; 2], blows: Vec::new(), looped: c.looped, tossed: Vec::new(), d };
     let mut ready = false;
     // In its guard already, it stands where that has its feet, its hips turned as they are in it: not half a step over.
     if let Some(g) = &g0 {
@@ -451,6 +454,8 @@ impl Show<'_> {
             let mut set = *set;
             set.hips[2] -= down[i] / d.leg;
             let base = Base { at: [base.at[0], base.at[1], floor], ..*base };
+            // Its feet too are up where it has climbed to.
+            let feet = &feet.map(|mut f| { f[2] += self.up; f });
             let mut p = d.pose(&set, &base, feet, *tumble);
             if lay[i] > 0. { skin.put(d, &mut p, floor, lay[i]) } else { skin.arms(d, &mut p, floor) }
             if feet.iter().any(|f| f[6] > 0.02) { skin.legs(d, &mut p, floor) }

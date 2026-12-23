@@ -8,8 +8,9 @@
 //! and the ground turns under it as a game will turn the body.
 
 use super::act::{bend, ease, give, knee_back, turned_to, walk, Leg, Steps};
-use super::math::{axis, inv, norm, qmul, slerp, turn, Trs, Q};
+use super::math::{axis, inv, norm, qmul, slerp, turn, Trs, Q, STILL};
 use super::moved::plain;
+use super::roam::ground::{grade, Ground, Under};
 use super::whole::yaw_of;
 use super::{globals, Clip, Figure};
 use crate::recipe::Walk;
@@ -105,6 +106,8 @@ pub struct Plan<'a> {
     /// Poses it starts from and comes to; none for one that is walking already.
     pub start: Option<Vec<Trs>>,
     pub stop: Option<Vec<Trs>>,
+    /// What it goes over, where that is not a flat floor.
+    pub ground: Ground,
 }
 
 /// How long after its last step a body that stops takes to come to rest, as a share of a cycle.
@@ -115,7 +118,7 @@ const LEAD: f64 = 0.2;
 impl Plan<'_> {
     /// Whether the plain walk will not do.
     pub fn needed(w: &Walk) -> bool {
-        w.turn != 0. || !w.path.is_empty() || w.start.is_some() || w.stop.is_some()
+        w.turn != 0. || !w.path.is_empty() || w.start.is_some() || w.stop.is_some() || w.over.is_some()
     }
 }
 
@@ -160,6 +163,8 @@ struct Print {
     /// Tipped so as it lands and leaves.
     strike: f64,
     push: f64,
+    /// How the ground under it is turned.
+    tilt: Q,
 }
 
 /// Fills the clip with the plan's steps.
@@ -232,7 +237,7 @@ pub fn go(f: &Figure, c: &mut Clip, plan: &Plan) -> Result<(), String> {
     // ---- where each foot stands
     let poses = [&plan.start, &plan.stop].map(|p| p.as_ref().map(|p| globals(&f.joints, p)));
     let stands = steps.stand * cycle;
-    let prints: Vec<Vec<Print>> = steps.legs.iter().map(|l| {
+    let mut prints: Vec<Vec<Print>> = steps.legs.iter().map(|l| {
         let ankle = l.limb[2];
         // Where a foot is when the body stands, seen from the root.
         let seen = |g: &[Trs]| (g[ankle].t, 2. * f64::from(yaw_of(qmul(g[ankle].r, inv(rest[ankle].r)))[2]).asin());
@@ -260,7 +265,7 @@ pub fn go(f: &Figure, c: &mut Clip, plan: &Plan) -> Result<(), String> {
                 ([p[0] as f32 + q[0], p[1] as f32 + q[1], 0.], a)
             };
             let hard = |t: f64| if on_spot { 0.3 } else { pace(t).max(0.3) };
-            out.push(Print { at, yaw: turned, from: if first { f64::MIN } else { from }, to: if last { f64::MAX } else { to }, strike: steps.strike * hard(from), push: steps.push * hard(to) });
+            out.push(Print { at, yaw: turned, from: if first { f64::MIN } else { from }, to: if last { f64::MAX } else { to }, strike: steps.strike * hard(from), push: steps.push * hard(to), tilt: STILL });
             if last {
                 break;
             }
@@ -275,6 +280,46 @@ pub fn go(f: &Figure, c: &mut Clip, plan: &Plan) -> Result<(), String> {
     if most > if on_spot { 125. } else { 80. } {
         return Err(format!("it turns {most:.0} degrees while a foot stands: go slower round it, turn less, or in more cycles{}", if on_spot { "" } else { "; turn() turns on the spot" }));
     }
+
+    // ---- each put on what is there
+    let ground = &plan.ground;
+    let scene = ground.is_scene();
+    let flat = ground.is_flat();
+    // When each foot is passed over, and how high it stands then: the body goes along between those.
+    let mut stood: Vec<(f64, f64)> = Vec::new();
+    if !flat {
+        let soles: Vec<Vec<V3>> = steps.legs.iter().map(|l| l.sole.under(9)).collect();
+        // In the order they are put down, each looked for near where the last one was.
+        let mut order: Vec<(usize, usize)> = prints.iter().enumerate().flat_map(|(k, p)| (0..p.len()).map(move |i| (k, i))).collect();
+        order.sort_by(|a, b| prints[a.0][a.1].from.total_cmp(&prints[b.0][b.1].from).then(prints[a.0][a.1].to.total_cmp(&prints[b.0][b.1].to)));
+        // Far enough past either end nothing need be there.
+        let mut near = if scene { ground.high(0., 0., steps.long as f32).unwrap_or(0.) } else { 0. };
+        for (k, i) in order {
+            let p = prints[k][i];
+            let lay = ground.lay(p.at, yaw(p.yaw), &soles[k], near, steps.long as f32);
+            (prints[k][i].at, prints[k][i].tilt) = (lay.at, lay.tilt);
+            near = lay.at[2];
+            let mid = (p.from.max(begin - cycle) + p.to.min(whole + cycle)) / 2.;
+            if scene { stood.push((mid, f64::from(lay.at[2]))) }
+        }
+        stood.sort_by(|a, b| a.0.total_cmp(&b.0));
+    }
+    // How high the ground is under a body on its way from foot to foot.
+    let level = |t: f64| -> f64 {
+        let Some(k) = stood.iter().position(|s| s.0 > t) else { return stood.last().map_or(0., |s| s.1) };
+        if k == 0 { return stood[0].1 }
+        let (a, b) = (stood[k - 1], stood[k]);
+        a.1 + (b.1 - a.1) * ease(((t - a.0) / (b.0 - a.0).max(1e-6)).clamp(0., 1.))
+    };
+    let level = |t: f64| if stood.is_empty() { 0. } else { (-4..=4).map(|k| level(t + f64::from(k) / 4. * 0.16 * cycle)).sum::<f64>() / 9. };
+    let root = |t: f64| -> Trs { let r = root(t); if flat { r } else if scene { Trs { t: [r.t[0], r.t[1], level(t) as f32], ..r } } else { Trs { t: turn(ground.tilt, r.t), ..r } } };
+    // How steep it goes up just now, in degrees.
+    let steep = |t: f64| -> f64 {
+        if flat || on_spot { return 0. }
+        if !scene { return grade(&Walk { way: place(t).1.to_degrees(), slope: w.slope, ..Walk::at(1.) }) }
+        let d = 0.3 * cycle;
+        ((level(t + d) - level(t - d)) / (gone(t + d) - gone(t - d)).max(0.15 * steps.long)).atan().to_degrees().clamp(-35., 35.)
+    };
 
     // ---- the body, frame by frame
     let find = |n: &str| f.joints.iter().position(|j| plain(&j.name) == n);
@@ -292,7 +337,7 @@ pub fn go(f: &Figure, c: &mut Clip, plan: &Plan) -> Result<(), String> {
         let near = |by: f64| 1. - ease((by / (0.25 * cycle)).clamp(0., 1.));
         f64::max(if plan.start.is_some() { near(t - begin) } else { 0. }, if plan.stop.is_some() { near(whole - t) } else { 0. })
     };
-    let mut put: Vec<Vec<(V3, f64, f64, f64)>> = Vec::with_capacity(n);
+    let mut put: Vec<Vec<Put>> = Vec::with_capacity(n);
     for (i, p) in c.frames.iter_mut().enumerate() {
         let t = begin + i as f64 / c.fps as f64;
         let much = if on_spot { 0. } else { soft(&pace, t, 0.1 * cycle) };
@@ -333,12 +378,25 @@ pub fn go(f: &Figure, c: &mut Clip, plan: &Plan) -> Result<(), String> {
         for &j in &head {
             give(&rest, &mut pose, j, qmul(axis(UP, ahead as f32 * 0.45 * share(head.len())), axis([0., 1., 0.], -lean as f32 * 0.5 * share(head.len()))));
         }
+        // Up a hill it is bent into it from the hips, and its hips are behind its feet; down it, it stays upright.
+        let hill = steep(t) * much;
+        if hill != 0. {
+            let told = if scene { hill } else { hill - grade(w) };
+            let bent = if told > 0. { 0.8 * told } else { 0.28 * told } as f32;
+            let g = globals(&f.joints, &pose);
+            let mut q = g[pelvis];
+            q.r = norm(qmul(axis([1., 0., 0.], (bent * 0.3).to_radians()), q.r));
+            if scene { q.t = add(q.t, [0., (0.0016 * hill.max(0.) * steps.long) as f32, 0.]) }
+            pose[pelvis] = f.joints[pelvis].parent.map_or(q, |u| q.from(&g[u]));
+            for &j in &spine { give(&rest, &mut pose, j, axis([1., 0., 0.], (bent * 0.7 * share(spine.len())).to_radians())) }
+            for &j in &head { give(&rest, &mut pose, j, axis([1., 0., 0.], (-bent * 0.6 * share(head.len())).to_radians())) }
+        }
         *p = pose;
         // The feet as they are on the ground, seen from the root.
         let seen = |q: V3| turn(inv(now.r), sub(q, now.t));
         put.push(steps.legs.iter().zip(&prints).map(|(l, p)| {
-            let (q, tip, with, a) = foot(&steps, l, p, t);
-            (seen(q), tip, with, a - here)
+            let (q, tip, with, a, tilt) = foot(&steps, l, p, t, ground);
+            (seen(q), tip, with, a - here, if flat { STILL } else { norm(qmul(inv(now.r), qmul(tilt, now.r))) })
         }).collect());
     }
 
@@ -369,7 +427,7 @@ pub fn go(f: &Figure, c: &mut Clip, plan: &Plan) -> Result<(), String> {
         let g = globals(&f.joints, p);
         let to = Trs { t: add(g[pelvis].t, [0., 0., -down[i]]), ..g[pelvis] };
         p[pelvis] = f.joints[pelvis].parent.map_or(to, |u| to.from(&g[u]));
-        for (l, (to, tip, with, a)) in steps.legs.iter().zip(feet) {
+        for (l, (to, tip, with, a, tilt)) in steps.legs.iter().zip(feet) {
             let g = globals(&f.joints, p);
             // The knee points between the way the hips face and the way the foot does.
             let side = if knee_back(l.limb, &rest) { 9. } else { -9. };
@@ -389,10 +447,10 @@ pub fn go(f: &Figure, c: &mut Clip, plan: &Plan) -> Result<(), String> {
             bend(f, p, l.limb, *to, Some(pole), 1., 0.);
             // A solved knee is never quite straight; one that stands may be.
             let keep = ease(((still(t) - 0.85) / 0.15).clamp(0., 1.)) as f32;
-            if keep > 0. {
+            if keep > 0. && flat {
                 l.limb.iter().zip(own).for_each(|(j, own)| p[*j].r = slerp(p[*j].r, own, keep));
             }
-            let tipped = |t: f64| qmul(yaw(*a), axis([1., 0., 0.], (t as f32).to_radians()));
+            let tipped = |t: f64| { let q = qmul(yaw(*a), axis([1., 0., 0.], (t as f32).to_radians())); if flat { q } else { qmul(*tilt, q) } };
             turned_to(f, p, l.limb[2], qmul(tipped(*tip), rest[l.limb[2]].r), 1.);
             if let Some(toe) = l.toe {
                 turned_to(f, p, toe, qmul(tipped(if *tip > 0. { tip * with } else { *tip }), rest[toe].r), 1.);
@@ -401,6 +459,10 @@ pub fn go(f: &Figure, c: &mut Clip, plan: &Plan) -> Result<(), String> {
         if w.travel || on_spot || plan.start.is_some() || plan.stop.is_some() || path {
             p[0] = root(begin + i as f64 / fps).then(&f.joints[0].rest);
         }
+    }
+    if !flat {
+        let goes = if w.travel || plan.start.is_some() || plan.stop.is_some() || path { [0.; 3] } else { sub(root(whole).t, root(begin).t) };
+        c.roam = super::roam::Roamed { under: Some(if scene { Under::Scene } else { Under::Slope(w.slope.map(|x| x as f32)) }), goes, ..Default::default() };
     }
     let r = |x: f64, by: f64| (x * by).round() / by;
     let head = place(whole).1 - place(begin).1;
@@ -428,9 +490,14 @@ fn lifted(a: &Print, b: &Print, long: f64) -> f64 {
     ((d - 0.004) / (0.25 * long)).clamp(0., 1.).sqrt()
 }
 
-/// Where a foot's ankle is on the ground at a moment, how it and its toes are tipped, and how it is turned.
-fn foot(s: &Steps, l: &Leg, prints: &[Print], t: f64) -> (V3, f64, f64, f64) {
-    let on = |p: &Print, tip: f64| -> V3 { let [back, up] = l.sole.roll(tip); add(p.at, add(turn(yaw(p.yaw), [0., back, 0.]), [0., 0., up])) };
+/// A foot at a moment: its ankle on the ground, how it and its toes are tipped, how it is turned, and the ground under it.
+type Put = (V3, f64, f64, f64, Q);
+
+/// Where a foot is at a moment.
+fn foot(s: &Steps, l: &Leg, prints: &[Print], t: f64, ground: &Ground) -> Put {
+    let flat = ground.is_flat();
+    let up = |p: &Print, v: V3| if flat { v } else { turn(p.tilt, v) };
+    let on = |p: &Print, tip: f64| -> V3 { let [back, up_] = l.sole.roll(tip); add(p.at, up(p, add(turn(yaw(p.yaw), [0., back, 0.]), [0., 0., up_]))) };
     let k = prints.iter().rposition(|p| p.from <= t).unwrap_or(0);
     let p = &prints[k];
     if t <= p.to || k + 1 == prints.len() {
@@ -441,18 +508,53 @@ fn foot(s: &Steps, l: &Leg, prints: &[Print], t: f64) -> (V3, f64, f64, f64) {
         let next = prints.get(k + 1).map_or(0., |n| lifted(p, n, s.long));
         let last = k.checked_sub(1).map_or(1., |i| lifted(&prints[i], p, s.long));
         let tip = s.tip(at.clamp(0., 1.), p.strike * last, p.push * next);
-        return (on(p, tip), tip, 0., p.yaw);
+        return (on(p, tip), tip, 0., p.yaw, p.tilt);
     }
     let n = &prints[k + 1];
     let much = lifted(p, n, s.long);
     let x = ((t - p.to) / (n.from - p.to)).clamp(0., 1.);
     let (push, strike) = (p.push * much, n.strike * much);
     let (tip, with) = s.swung(x, strike, push);
-    let mut q = lerp(on(p, push), on(n, strike), ease(x) as f32);
     let pace = (much * (0.6 + 0.4 * (p.push / s.push.max(1e-6)).min(1.))) as f32;
-    q[2] = l.sole.clear(tip, with) + s.lift as f32 * pace * 4.55 * (x as f32).powf(1.2) * (1. - x as f32);
     // It comes round as it goes over.
-    (q, tip, with, p.yaw + (n.yaw - p.yaw) * ease(x))
+    let turned = p.yaw + (n.yaw - p.yaw) * ease(x);
+    if flat {
+        let mut q = lerp(on(p, push), on(n, strike), ease(x) as f32);
+        q[2] = l.sole.clear(tip, with) + s.lift as f32 * pace * 4.55 * (x as f32).powf(1.2) * (1. - x as f32);
+        return (q, tip, with, turned, STILL);
+    }
+    // As high over the line between its two places as over a floor; up a step it rises first, down one it drops last.
+    let rise = if ground.is_scene() { n.at[2] - p.at[2] } else { 0. };
+    let over = |x: f64| -> Put {
+        let (tip, with) = s.swung(x, strike, push);
+        let y = ease(x) as f32;
+        let tilt = slerp(p.tilt, n.tilt, y);
+        let base = lerp(p.at, n.at, y);
+        let own = turn(inv(tilt), sub(lerp(on(p, push), on(n, strike), y), base));
+        let high = s.lift as f32 * pace * 4.55 * (x as f32).powf(1.2) * (1. - x as f32);
+        let mut q = add(base, turn(tilt, [own[0], own[1], l.sole.clear(tip, with) + high]));
+        let early = if rise > 0. { 1. - (1. - x as f32).powi(3) } else { (x as f32).powi(3) };
+        q[2] += rise * (early - y);
+        (q, tip, with, p.yaw + (n.yaw - p.yaw) * f64::from(y), tilt)
+    };
+    let mut to = over(x);
+    if ground.is_scene() {
+        // Over what lies between, with a finger's breadth to spare: how much too low it is there tells how far it goes up.
+        let (rim, clear) = (l.sole.rim(), 0.015 * s.long as f32);
+        let hump = |u: f64| (std::f64::consts::PI * u).sin().powf(0.6) as f32;
+        let mut most = 0f32;
+        for i in 1..32 {
+            let u = f64::from(i) / 32.;
+            let (q, tip, with, a, tilt) = over(u);
+            let turned = qmul(tilt, yaw(a));
+            for v in l.sole.tipped(&rim, tip, with) {
+                let w = add(q, turn(turned, v));
+                if let Some(h) = ground.high(w[0], w[1], p.at[2].max(n.at[2]) + 0.35 * s.long as f32) { most = most.max((h + clear * hump(u) - w[2]) / hump(u)) }
+            }
+        }
+        to.0[2] += most.min(0.5 * s.long as f32) * hump(x);
+    }
+    to
 }
 
 /// The way the trunk faces given to the root, smoothed, what hangs on the root staying where it

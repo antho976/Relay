@@ -42,11 +42,11 @@ art_spec("solids") cuts, bevels, bends, models from files, fewer triangles, brok
 sweeps, copies, bolts, gears, text; art_spec("generators") rocks, land, trees, walls, roofs, barrels; art_spec("sculpt") any prop seen
 close: worn, chipped, cracked, dripping, baked down to a light mesh; art_spec("figures")
 characters and anything with bones; art_spec("armour") plates that fit a body, and engraved or cut-through ornament on anything; art_spec("cloth") blankets, curtains, pillows, clothes that fall into folds;
-art_spec("clips") animation, and looking at it; art_spec("acting") hands that grip, fights, idles, faces, walk sets; art_spec("physics") heaps, falls, breaking, chains, ragdolls; art_spec("render") finished pictures; art_spec("checks"), art_spec("layout"), art_spec("perf").
+art_spec("clips") animation, and looking at it; art_spec("acting") hands that grip, fights, idles, faces, walk sets; art_spec("moving") slopes, stairs, climbing, water, air; art_spec("physics") heaps, falls, breaking, chains, ragdolls; art_spec("render") finished pictures; art_spec("checks"), art_spec("layout"), art_spec("perf").
 "#;
 
 /// Every topic, for the tools' own texts.
-pub const TOPICS: &str = "core, solids, modelling, generators, sculpt, figures, armour, cloth, physics, clips, acting, textures, materials, render, atmosphere, show, review, checks, layout or perf";
+pub const TOPICS: &str = "core, solids, modelling, generators, sculpt, figures, armour, cloth, physics, clips, acting, moving, textures, materials, render, atmosphere, show, review, checks, layout or perf";
 
 /// Shapes worked on after they are made.
 const SOLIDS: &str = r#"A solid is a shape to work on before it joins an asset with a.add(solid, mat). Every call gives a new solid.
@@ -276,13 +276,14 @@ c.key(t, bone, rot, at, ease="smooth", add=False, both=False)     both: mirrored
 c.keys(bone, [(t, rot), (t, rot, "stop")], add, both)     c.pose(t, {bone: rot, ...}, ease, add, both)
   ease: smooth through, stop (settles), linear, hold, in, out. add=True puts it on top of what the clip does.
 c.face("blink", [(0, 0), (.1, 1), (.2, 0)])
-Blows, idles, jumps, falls, gestures, faces, hands that take things, polish (overlap, arcs, hit-stop) are one line each: art_spec("acting").
+Blows, idles, jumps, falls, gestures, faces, hands that take things, polish (overlap, arcs, hit-stop) are one line each: art_spec("acting"). Stairs, ladders, ledges, swimming, flying: art_spec("moving").
 c.walk(speed, cycles=1, stand, lift, bob, sway, twist, swing, lean, narrow, crouch=0, legs={foot: when}, travel=False)
   walk or run on two or four legs at metres a second: the rest suits the body. Feet are planned first and never slide.
   A man's walk has lift=.05 (metres a foot rises) bob=.02 sway=.025 (metres), twist=5 swing=20 lean=2 (degrees); a run .2 .045 .012, 8 38 9.
   On the spot for a game that moves the body at that speed; travel=True goes over the ground.
   turn=60: round a curve, degrees to its left in the whole clip, leaning into it; the game turns it by turn_rate too.
   path=[(0, -2), (2, -4)]: over the ground through these points. start="Idle", stop="Idle": from and to how that clip begins (True: just standing); a start ends where the plain walk begins.
+  slope=15: up a hill, -15 down it, (0, 15) along its side. over=True: over what scene() holds, feet on it.
 c.turn(90, stand="Idle")   turned on the spot in steps, degrees to its left; the root turns with it
 c.reach(bone, to, pole, start, end, fade=.15, rot, chain)   a hand or foot at a place, or along [(t, place), ...]; the elbow
   or knee points at pole. A place may be a bone, so a hand can hold a prop. Out of reach is a finding, not a stretch.
@@ -538,6 +539,7 @@ pub fn topic(name: &str) -> Option<&'static str> {
         "show" | "viewport" => crate::show::SHOW,
         "clips" | "clip" => CLIPS,
         "acting" | "act" => crate::rig::acting::told::ACTING,
+        "moving" | "move" | "climbing" | "swimming" | "flying" | "stairs" => crate::rig::roam::told::MOVING,
         "checks" => r#"Checks come from art.toml at the worktree root (all optional):
 [defaults]
 budget = 120000       # triangles; 300000 is fine with Nanite

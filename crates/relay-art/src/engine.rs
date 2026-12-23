@@ -725,6 +725,7 @@ fn needs(a: &Act) -> Vec<&str> {
         Act::Go(g) if !g.start.is_empty() => vec![&g.start],
         Act::Play(p) if !p.start.is_empty() => vec![&p.start],
         Act::Polish(p) => p.needs(),
+        Act::Roam(r) => [&r.start, &r.stop].into_iter().map(String::as_str).filter(|n| !n.is_empty()).collect(),
         _ => Vec::new(),
     }
 }

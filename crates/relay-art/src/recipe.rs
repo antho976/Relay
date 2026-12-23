@@ -867,6 +867,8 @@ pub enum Act {
     Go(crate::rig::go::Go),
     /// An idle, a blow, a leap, a wave: those that follow each other are one performance.
     Play(Box<crate::rig::acting::Play>),
+    /// Stairs, a ladder, a ledge, water, the air: those that follow each other are one after the other.
+    Roam(Box<crate::rig::roam::Roam>),
     /// What it is so far made livelier, retimed, or led into another.
     Polish(Box<crate::rig::polish::Polish>),
     /// A feeling, a text said, blinks, or eyes on something.
@@ -946,14 +948,22 @@ pub struct Walk {
     /// How it holds its chest and arms meanwhile: one of `stance()`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stance: Option<String>,
+    /// How far the ground rises straight ahead and to its left, in degrees.
+    #[serde(skip_serializing_if = "level")]
+    pub slope: [f64; 2],
+    /// It goes over what the scene holds: these things of it, or all when none is named.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub over: Option<Vec<String>>,
 }
 
 impl Walk {
     /// A plain loop at a speed.
     pub fn at(speed: f64) -> Walk {
-        Walk { speed, cycles: 1, legs: Vec::new(), stand: None, lift: None, bob: None, sway: None, twist: None, swing: None, lean: None, narrow: 0.75, crouch: 0., travel: false, turn: 0., path: Vec::new(), start: None, stop: None, way: 0., style: None, stance: None }
+        Walk { speed, cycles: 1, legs: Vec::new(), stand: None, lift: None, bob: None, sway: None, twist: None, swing: None, lean: None, narrow: 0.75, crouch: 0., travel: false, turn: 0., path: Vec::new(), start: None, stop: None, way: 0., style: None, stance: None, slope: [0.; 2], over: None }
     }
 }
+
+fn level(slope: &[f64; 2]) -> bool { *slope == [0.; 2] }
 
 fn ahead(way: &f64) -> bool { *way == 0. }
 

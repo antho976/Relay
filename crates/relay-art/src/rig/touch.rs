@@ -498,6 +498,23 @@ pub fn wrong(f: &Figure, c: &Clip, say: &mut super::sense::Say) {
     let mut runs = stays(&lies, &parts, &c.stage, j.size, c.fps, 0.5, c.looped);
     // What rolls or falls slides by intent.
     runs.retain(|s| !(s.from..=s.to).any(|i| c.is_tossed(i)));
+    // A knee or an elbow by a rung does not rest on it, in a body that hangs and climbs.
+    runs.retain(|s| !matches!(parts[s.part].kind, Kind::Knee | Kind::Elbow | Kind::Seat | Kind::Back) || c.borne((s.from + s.to) / 2).is_none());
+    // A foot that goes by the side of a step does not stand on it.
+    runs.retain(|s| parts[s.part].kind != Kind::Foot || s.on == 0 || { let l = &lies[wrap((s.from + s.to) / 2, lies.len())]; l.at[s.part].iter().filter_map(|p| c.stage.from(s.on, *p, 0.03 * j.size.max(0.4))).any(|o| o.out[2] > 0.5) });
+    // Nor does one that comes down onto a step, or a hand onto a rail, rest there before it is on it.
+    for r in runs.iter_mut().filter(|r| matches!(parts[r.part].kind, Kind::Foot | Kind::Hand) && r.on > 0) {
+        let near = 0.012 * j.size;
+        // The face of the next step, a hair before the toes, is not what a foot comes down on.
+        let off = |i: usize| { let l = &lies[wrap(i, lies.len())]; if parts[r.part].kind == Kind::Foot { !l.at[r.part].iter().filter_map(|p| c.stage.from(r.on, *p, near)).any(|o| o.out[2] > 0.5) } else { l.low[r.part].is_none_or(|l| l.0 > near) } };
+        while r.from < r.to && off(r.from) { r.from += 1 }
+        while r.to > r.from && off(r.to) { r.to -= 1 }
+        // One that catches an edge slaps onto it and is drawn to the lip: it rests from when it has hold.
+        let limb = ["hand_l", "hand_r"].iter().position(|n| *n == parts[r.part].name);
+        if let Some(w) = c.roam.grips.iter().filter(|g| Some(g.0) == limb).map(|g| g.1.map(|t| t * c.fps)).find(|w| w[0] <= r.to as f32 && w[1] >= r.from as f32) {
+            (r.from, r.to) = (r.from.max(w[0].ceil() as usize), r.to.min(w[1] as usize).max(r.from.max(w[0].ceil() as usize)));
+        }
+    }
     let mut told = told(&lies, &runs, &c.stage, j.size);
     // How high it is while it comes down and gets up says nothing: only the time between counts.
     let edge = (c.fps * 0.2 * j.size.sqrt()).round() as usize;
@@ -522,11 +539,20 @@ pub fn wrong(f: &Figure, c: &Clip, say: &mut super::sense::Say) {
             let which = if part.kind == Kind::Hand && !bone.starts_with("hand") { format!("{} ({bone})", part.name) } else { part.name.clone() };
             say("touch", if l.0 < -0.03 * big { Error } else { Warning }, format!("{which} is {:.1} cm into {} at {} s", cm(-l.0), c.stage.name(l.1), time(i)), fix);
         }
+        // What has hold of a rung or an edge is on it, all the while.
+        let limb = ["hand_l", "hand_r", "foot_l", "foot_r"].iter().position(|n| *n == part.name);
+        let off = c.roam.grips.iter().filter(|g| Some(g.0) == limb).flat_map(|g| {
+            let [a, b] = g.1.map(|t| t * c.fps);
+            (a.ceil() as usize..=(b.floor() as usize).min(lies.len() - 1)).filter_map(|i| lies[i].low[k].map(|l| (i, l)).or(Some((i, (0.5 * j.size, 0, 0, [0.; 3])))))
+        }).max_by(|a, b| a.1.0.total_cmp(&b.1.0));
+        if let Some((i, l)) = off.filter(|o| o.1.0 > 0.02 * big) {
+            say("touch", if l.0 > 0.05 * big { Error } else { Warning }, format!("{} is {:.1} cm beside what it holds at {} s", part.name, cm(l.0), time(i)), "out of its reach, or moved by what came after: a lower `rung`, `high`, a slower or shorter move; or leave that limb out of what is keyed on top");
+        }
         let own = || runs.iter().zip(&told).filter(|(s, _)| s.part == k && !foot(s.on) && !busy(s.on, (s.from + s.to) / 2));
         if let Some((s, t)) = own().max_by(|a, b| a.1.slid.total_cmp(&b.1.slid)).filter(|x| x.1.slid > if matches!(part.kind, Kind::Elbow | Kind::Back | Kind::Seat) { 60. } else { 30. } * big) {
             say("touch", if t.slid > 80. * big { Error } else { Warning }, format!("{} slides {:.1} cm on {} while it rests, from {} s", part.name, t.slid / 10., c.stage.name(s.on), time(s.from)), fix);
         }
-        if let Some((s, t)) = own().filter(|_| matches!(part.kind, Kind::Knee | Kind::Seat)).max_by(|a, b| a.1.floats.total_cmp(&b.1.floats)).filter(|x| x.1.floats > 20. * big) {
+        if let Some((s, t)) = own().filter(|_| matches!(part.kind, Kind::Knee | Kind::Seat) && c.roam.under.is_none()).max_by(|a, b| a.1.floats.total_cmp(&b.1.floats)).filter(|x| x.1.floats > 20. * big) {
             say("touch", Warning, format!("{} is {:.1} cm over {} at {} s, where it should rest", part.name, t.floats / 10., c.stage.name(s.on), time(t.at[1])), fix);
         }
     }

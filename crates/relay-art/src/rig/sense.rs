@@ -160,13 +160,14 @@ fn balance(s: &Seen, middle: &[V3], say: &mut Say) {
     }
     let scale = s.scale();
     let near = 0.02 * scale.max(0.5);
+    let level = super::roam::ground::Height::of(s.c.roam.under, &s.c.stage);
     let sole: Vec<Vec<(usize, V3)>> = legs.iter().map(|&k| soles(s.f, k, s.rest, 0.012, 40)).collect();
     let floor = sole.iter().flatten().map(|(j, p)| s.rest[*j].point(*p)[2]).fold(f32::MAX, f32::min).min(0.);
     // Knees, hands or a seat that carry it do so as feet do.
     let more = super::touch::carriers(s.f, s.c, near);
     let off: Vec<Option<(f32, [f32; 2])>> = s.frames.iter().zip(middle).enumerate().map(|(i, (g, m))| {
-        if s.c.is_tossed(i) || s.c.leans(i) { return None }
-        let down: Vec<Vec<[f32; 2]>> = sole.iter().map(|one| one.iter().map(|(j, p)| g[*j].point(*p)).filter(|p| p[2] < floor + near).map(|p| [p[0], p[1]]).collect()).collect();
+        if s.c.is_tossed(i) || s.c.leans(i) || s.c.borne(i).is_some() { return None }
+        let down: Vec<Vec<[f32; 2]>> = sole.iter().map(|one| one.iter().map(|(j, p)| g[*j].point(*p)).filter(|p| level.flat(*p)[2] < floor + near).map(|p| [p[0], p[1]]).collect()).collect();
         if let Some(more) = more.get(i).filter(|m| !m.is_empty()) {
             return Some(outside(&[down.concat(), more.clone()].concat(), [m[0], m[1]]));
         }

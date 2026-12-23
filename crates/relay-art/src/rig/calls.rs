@@ -135,6 +135,7 @@ impl Service {
             let mut v = json!({"clip": m.clip, "seconds": m.seconds, "fps": m.fps, "ok": m.ok});
             if m.looped { v["looped"] = json!(true); }
             if let Some(g) = m.ground_speed { v["ground_speed"] = json!(g); }
+            if let Some(g) = m.goes { v["goes"] = json!(g); }
             if let Some(g) = m.turn_rate { v["turn_rate"] = json!(g); }
             if !m.findings.is_empty() { v["findings"] = json!(m.findings); }
             v

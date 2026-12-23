@@ -346,14 +346,19 @@ impl Doll<'_> {
     }
 
     fn trunk(&self, o: &mut [Trs], s: &Set, b: &Base, tumble: f32) {
-        let f = self.f;
         let [lean, turned, tip] = s.pelvis;
         // Upright in high heels its weight is over the balls of its feet: the hips are further ahead and
         // tipped, and the loins hollow, so that the chest stays over them.
-        let heels = f.heels() as f32 * (1. - lean.abs() / 30.).max(0.) * (1. - s.hips[2].abs() / 0.2).max(0.) * if tumble == 0. { 1. } else { 0. };
+        let heels = self.f.heels() as f32 * (1. - lean.abs() / 30.).max(0.) * (1. - s.hips[2].abs() / 0.2).max(0.) * if tumble == 0. { 1. } else { 0. };
         let (lean, loins) = (lean + 2.5 * heels, s.chest[0] - 3.5 * heels);
         let q = qmul(b.q(), qmul(x([1., 0., 0.], tumble), qmul(x([0., 0., 1.], turned), qmul(x([0., 1., 0.], tip), x([1., 0., 0.], lean)))));
         let mid = add(b.point([s.hips[0] * self.leg, (s.hips[1] - 0.016 * heels) * self.leg, 0.]), [0., 0., self.mid[2] + s.hips[2] * self.leg]);
+        self.borne(o, mid, q, [loins, s.chest[1], s.chest[2]], s.shoulder);
+    }
+
+    /// The trunk with the middle of its hips at a place and its pelvis turned so from rest, however that is.
+    pub fn borne(&self, o: &mut [Trs], mid: V3, q: Q, chest: [f32; 3], shoulder: [[f32; 2]; 2]) {
+        let f = self.f;
         // The hips are what is told: the pelvis's own joint is off them as at rest.
         let g = Trs { t: add(mid, turn(q, sub(self.rest[self.pelvis].t, self.mid))), r: norm(qmul(q, self.rest[self.pelvis].r)), s: [1.; 3] };
         let up = f.joints[self.pelvis].parent.map(|u| globals(&f.joints[..=u], &o[..=u])[u]);
@@ -363,21 +368,25 @@ impl Doll<'_> {
         let share = |i: usize, low: f32| -> f32 { if n < 2 { return 1. } let u = i as f32 / (n - 1) as f32; let w = |u: f32| 0.7 + low * (1. - u) + (1. - low) * u + 0.8 * (u * (1. - u)); w(u) / (0..n).map(|i| w(i as f32 / (n - 1) as f32)).sum::<f32>() };
         for (i, &j) in self.spine.iter().enumerate() {
             let (bend_, turn_) = (share(i, 0.8), share(i, 0.15));
-            give(&self.rest, o, j, qmul(x([0., 0., 1.], s.chest[1] * turn_), qmul(x([0., 1., 0.], s.chest[2] * bend_), x([1., 0., 0.], loins * bend_))));
+            give(&self.rest, o, j, qmul(x([0., 0., 1.], chest[1] * turn_), qmul(x([0., 1., 0.], chest[2] * bend_), x([1., 0., 0.], chest[0] * bend_))));
         }
         for k in 0..2 {
             if let Some(c) = self.clav[k] {
-                give(&self.rest, o, c, qmul(x([0., 1., 0.], -s.shoulder[k][0] * SIGN[k]), x([0., 0., 1.], -s.shoulder[k][1] * SIGN[k])));
+                give(&self.rest, o, c, qmul(x([0., 1., 0.], -shoulder[k][0] * SIGN[k]), x([0., 0., 1.], -shoulder[k][1] * SIGN[k])));
             }
         }
     }
 
     /// The head held to where it looks, the neck taking its share.
     fn look(&self, o: &mut [Trs], s: &Set, yaw: &Q) {
+        self.gaze(o, norm(qmul(*yaw, qmul(x([0., 0., 1.], s.head[1]), qmul(x([0., 1., 0.], s.head[2]), x([1., 0., 0.], s.head[0]))))));
+    }
+
+    /// The head turned so from rest, as far as a neck goes.
+    pub fn gaze(&self, o: &mut [Trs], want: Q) {
         let Some(&head) = self.neck.last() else { return };
         let g = globals(&self.f.joints, o);
         let up = self.f.joints[self.neck[0]].parent.map_or(STILL, |p| norm(qmul(g[p].r, inv(self.rest[p].r))));
-        let want = norm(qmul(*yaw, qmul(x([0., 0., 1.], s.head[1]), qmul(x([0., 1., 0.], s.head[2]), x([1., 0., 0.], s.head[0])))));
         let mut d = norm(qmul(inv(up), want));
         // No neck goes further than this.
         let far = super::super::math::degrees(d);
@@ -400,12 +409,13 @@ impl Doll<'_> {
         let from = g[arm[0]].t;
         let long = len(sub(self.rest[arm[1]].t, self.rest[arm[0]].t)) + len(sub(self.rest[arm[2]].t, self.rest[arm[1]].t));
         let to = add(from, mul(d, long * reach.clamp(0.2, 0.995)));
-        self.arm_to(o, k, to, d, elbow, s, yaw);
+        let out = self.pole(k, d, elbow, yaw);
+        self.reach(o, k, to, out, |ahead| self.wrist(k, ahead, out, s.wrist[k]));
     }
 
     /// The way an elbow goes for an arm that points so, before it is swung: carried round with the arm from
     /// where it is with the arm down ahead, so it never leaps but where no arm goes, up behind the back.
-    fn pole(&self, k: usize, d: V3, elbow: f32, yaw: &Q) -> V3 {
+    pub fn pole(&self, k: usize, d: V3, elbow: f32, yaw: &Q) -> V3 {
         let own = turn(inv(*yaw), d);
         let d0 = unit([0.22 * SIGN[k], -0.58, -0.78]);
         let e0 = { let e: V3 = [0.24 * SIGN[k], 0.72, -0.60]; unit(sub(e, mul(d0, dot(e, d0)))) };
@@ -415,20 +425,23 @@ impl Doll<'_> {
         turn(*yaw, turn(axis(own, ((elbow + 34. * up) * SIGN[k]).to_radians()), e))
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn arm_to(&self, o: &mut [Trs], k: usize, to: V3, d: V3, elbow: f32, s: &Set, yaw: &Q) {
+    /// A hand brought to a place, its elbow out that way, and turned from how it is at rest as `q` says of
+    /// the way the forearm then goes.
+    pub fn reach(&self, o: &mut [Trs], k: usize, to: V3, out: V3, q: impl FnOnce(V3) -> Q) { self.reach_by(o, k, to, [out; 2], q) }
+
+    /// The same with the way out of the elbow told as the upper arm has it and as the forearm does, which goes round
+    /// with it: of an arm folded past a right angle the first is behind the forearm.
+    pub fn reach_by(&self, o: &mut [Trs], k: usize, to: V3, [out, fore]: [V3; 2], q: impl FnOnce(V3) -> Q) {
         let Some(arm) = self.arms[k] else { return };
         let f = self.f;
-        let g = globals(&f.joints, o);
-        let from = g[arm[0]].t;
-        let out = self.pole(k, d, elbow, yaw);
+        let from = globals(&f.joints, o)[arm[0]].t;
         // The upper arm first hangs from its own shoulder as the chest has it, so its roll goes with that.
         bend(f, o, arm, to, Some(add(from, mul(out, 10. * self.size))), 1., 0.);
         // The upper arm rolled so the elbow's own hinge is across the arm: the least turn may leave it twisted.
-        self.hinge(o, k, out);
+        self.hinge(o, k, [out, fore]);
         let g = globals(&f.joints, o);
         let ahead = unit(sub(g[arm[2]].t, g[arm[1]].t));
-        let q = self.wrist(k, ahead, out, s);
+        let q = q(ahead);
         // Half of a forearm's roll is in the forearm.
         let easy = norm(qmul(g[arm[1]].r, inv(self.rest[arm[1]].r)));
         let r = norm(qmul(inv(easy), q));
@@ -440,7 +453,7 @@ impl Doll<'_> {
     }
 
     /// The upper arm and forearm rolled about their own lines so that the elbow bends as an elbow does.
-    fn hinge(&self, o: &mut [Trs], k: usize, out: V3) {
+    fn hinge(&self, o: &mut [Trs], k: usize, outs: [V3; 2]) {
         let Some(arm) = self.arms[k] else { return };
         let f = self.f;
         let g = globals(&f.joints, o);
@@ -448,7 +461,7 @@ impl Doll<'_> {
         let (ra, rb, rc) = (self.rest[arm[0]].t, self.rest[arm[1]].t, self.rest[arm[2]].t);
         // At rest the thumb is ahead of the arm and the elbow behind it.
         let thumb = self.hands[k].thumb;
-        for (j, from, to, r0, r1) in [(arm[0], a, b, ra, rb), (arm[1], b, c, rb, rc)] {
+        for ((j, from, to, r0, r1), out) in [(arm[0], a, b, ra, rb), (arm[1], b, c, rb, rc)].into_iter().zip(outs) {
             let (now, was) = (unit(sub(to, from)), unit(sub(r1, r0)));
             let q = between(was, now);
             let flat = |v: V3, n: V3| unit(sub(v, mul(n, dot(v, n))));
@@ -459,8 +472,7 @@ impl Doll<'_> {
     }
 
     /// How the hand is, as a turn of how it is at rest: on from the forearm, bent and rolled as told.
-    fn wrist(&self, k: usize, ahead: V3, out: V3, s: &Set) -> Q {
-        let [flex, dev, roll] = s.wrist[k];
+    pub fn wrist(&self, k: usize, ahead: V3, out: V3, [flex, dev, roll]: [f32; 3]) -> Q {
         self.bent(k, &self.easy(k, ahead, out), flex, dev, roll)
     }
 
@@ -470,7 +482,7 @@ impl Doll<'_> {
         norm(qmul(*easy, qmul(x(h.ahead, -roll * m), qmul(x(h.palm, dev * m), x(h.thumb, -flex * m)))))
     }
 
-    fn easy(&self, k: usize, ahead: V3, out: V3) -> Q {
+    pub fn easy(&self, k: usize, ahead: V3, out: V3) -> Q {
         let h = &self.hands[k];
         let q = between(h.ahead, ahead);
         let flat = |v: V3| unit(sub(v, mul(ahead, dot(v, ahead))));
