@@ -483,11 +483,40 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
-    /// Clothes cut from the body's own skin over `bones` ("upperarm" is both, "spine" the whole back, "thigh:0.4" the first 0.4 of it), `out` metres off it. The skin under them is left out unless `hide` is False.
+    /// Clothes cut from the body's own skin over `bones` ("upperarm" is both, "spine" the whole back, "thigh:0.4" the first 0.4 of it), `out` metres off it. The skin under them is left out unless `hide` is False. `folds=1` gives them the creases a tailored piece of `fabric` has where the body bends.
     fn wear<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = bind("wear", &["mat", "bones", "out", "soft", "hide"], 2, &args.items, &kwargs)?;
-        let g = Garment { mat: b.string("mat", "")?, bones: texts(&b, "bones", eval.heap())?, out: above(b.f64("out", 0.008)?, "wear() `out`")?, soft: b.uint("soft", 2, 0)?.min(30), hide: b.bool("hide", true)?, span: Span::default() };
+        let b = bind("wear", &["mat", "bones", "out", "soft", "hide", "folds", "fabric", "crease", "seams", "fine"], 2, &args.items, &kwargs)?;
+        let much = b.f64("folds", 0.)?;
+        if !(0. ..=3.).contains(&much) { anyhow::bail!("wear() `folds` is how much cloth there is to spare: 0 none, 1 a tailored jacket, 2 loose, 3 at most") }
+        let creases = if much > 0. {
+            use crate::cloth::FABRICS;
+            let name = b.string("fabric", "cotton")?;
+            let names: Vec<&str> = FABRICS.iter().map(|f| f.0).collect();
+            let bend = FABRICS.iter().find(|f| f.0 == name).ok_or_else(|| anyhow::anyhow!("wear() `fabric` {name:?}{}; there are {}", nearest(&name, &names).map(|n| format!(": did you mean {n:?}?")).unwrap_or_default(), names.join(", ")))?.1.bend;
+            // What bends less readily creases more broadly.
+            let wide = b.f64("crease", (0.022 * (bend / 1.5e-5f64).powf(0.15) * 1e4).round() / 1e4)?;
+            if !(0.006..=0.12).contains(&wide) { anyhow::bail!("wear() `crease` is how broad a crease is, in metres: 0.006 to 0.12") }
+            let seams = b.get("seams").map_or(Ok(Vec::new()), |v| on(this, eval, |f, _| crate::star_panel::lines(f, v, eval.heap(), false, "wear() `seams`")))?;
+            Some(Creases { much, wide, fine: b.uint("fine", 1, 0)?.min(3), seams })
+        } else if let Some(w) = ["fabric", "crease", "seams", "fine"].iter().find(|w| b.get(w).is_some()) {
+            anyhow::bail!("wear() `{w}` is of its creases: say folds=1 with it")
+        } else { None };
+        let g = Garment { creases, mat: b.string("mat", "")?, bones: texts(&b, "bones", eval.heap())?, out: above(b.f64("out", 0.008)?, "wear() `out`")?, soft: b.uint("soft", 2, 0)?.min(30), hide: b.bool("hide", true)?, span: Span::default() };
         on(this, eval, |f, span| { f.clothes.push(Garment { span, ..g }); Ok(()) })?;
+        Ok(this)
+    }
+
+    /// A piece of cloth, leather or metal laid on the body inside `outline` (places such as "spine_04:.2@30", the last joined to the first; "!" after one makes a corner there), raised by `thick`, with a rolled edge `rim` wide of `trim`. `layers` lays smaller ones on it, each `step` in.
+    fn panel<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("panel", &["name", "mat", "outline", "trim", "both", "out", "thick", "rim", "inset", "layers", "step", "stiff", "fine"], 3, &args.items, &kwargs)?;
+        on(this, eval, |f, span| { let p = crate::star_panel::panel(f, &b, eval.heap(), &span)?; f.panels.extend(p); Ok(()) })?;
+        Ok(this)
+    }
+
+    /// Raised cords along lines on the body: f.seams(...), f.line(...), f.ring(...) or places as panel()'s, `wide` metres across.
+    fn cord<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("cord", &["mat", "lines", "wide", "high", "both", "fine"], 2, &args.items, &kwargs)?;
+        on(this, eval, |f, span| { let p = crate::star_panel::cord(f, &b, eval.heap(), &span)?; f.panels.extend(p); Ok(()) })?;
         Ok(this)
     }
 

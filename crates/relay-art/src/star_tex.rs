@@ -395,7 +395,7 @@ fn path<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<Way> {
 
 /// A line, or a list of lines (f.seams(), f.line()), however deep. A point is (x, y, z) near the
 /// surface, or six numbers: a place inside, and the way to look out of it.
-fn lines<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Way> {
+pub(crate) fn lines<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Way> {
     fn into<'v>(v: Value<'v>, heap: Heap<'v>, what: &str, deep: u32, out: &mut Vec<Vec<On>>) -> anyhow::Result<()> {
         let items = list(v, heap, what)?;
         let point = |v: &Value<'v>| list(*v, heap, what).ok().filter(|p| p.first().is_some_and(|x| num(*x, what).is_ok()));

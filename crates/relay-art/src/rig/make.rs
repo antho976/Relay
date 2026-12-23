@@ -238,18 +238,26 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         meshes.first().filter(|_| grown).map(|m| Figure { skin: grow::soften(m, grow::held(&lumps, &m.positions), 3).into_iter().map(|w| hang_on(w, 4)).collect(), mesh: m.triangulate(), ..Default::default() })
     };
     let mut hidden: Vec<f32> = Vec::new();
+    let mut fine: Vec<(u32, String, Mesh)> = Vec::new();
     for c in &r.clothes {
         let say = |e: String| fault(&c.span, e);
         let Some(u) = &under else { return Err(say("wear() needs a body: grown muscles or a base()".into())) };
         let u = wear::Under { mesh: &u.mesh, skin: &u.skin };
         let on = wear::bones(&f, &c.bones).map_err(say)?;
         let s = wear::inside(&f, &g, &u, &on);
-        let mut m = wear::cut(&u, &s, c.out as f32, c.soft);
+        let k = meshes.len() as u32;
+        let mut m = match &c.creases {
+            None => wear::cut(&u, &s, c.out as f32, c.soft),
+            Some(w) => {
+                let (light, whole) = wear::creased(&u, &s, c.out as f32, c.soft, &f, &super::crease::Ask { folds: w.much as f32, wide: w.wide as f32, out: c.out as f32, fine: w.fine, seams: &w.seams });
+                fine.push((k, c.mat.clone(), whole));
+                light
+            }
+        };
         let n = m.faces();
         if n == 0 {
             return Err(say(format!("{} covers no skin: none hangs on {}", c.mat, c.bones.join(", "))));
         }
-        let k = meshes.len() as u32;
         crate::shapes::lay_box_uv(&mut m, 0, 1., (0., 0.));
         for (name, layer) in [("mat", Data::U32(Arc::new(vec![slot(&c.mat); n]))), ("wear", Data::F32(Arc::new(vec![0.; n]))), ("rand", Data::F32(Arc::new(vec![0.; n]))), ("part", Data::U32(Arc::new(vec![k; n])))] {
             m.set_layer(name, Domain::Face, layer);
@@ -260,6 +268,20 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             hidden.resize(s.len(), -0.5);
             hidden.iter_mut().zip(&s).for_each(|(h, s)| *h = h.max(*s));
         }
+    }
+    f.dress = (meshes.len() - r.clothes.len()) as u32;
+    // ---- panels and cords, each over the clothes and those before it
+    let clothes = meshes.len() - r.clothes.len();
+    for p in &r.panels {
+        let say = |e: String| fault(&p.span, format!("{}: {e}", p.name));
+        let Some(u) = &under else { return Err(say("a panel needs a body: human(), grown muscles or a base()".into())) };
+        let own = slot(&p.mat);
+        let trim = p.trim.as_deref().map_or(own, &mut slot);
+        let mut m = super::panel::make(p, &wear::Under { mesh: &u.mesh, skin: &u.skin }, &meshes[clothes..].iter().collect::<Vec<_>>(), own, trim).map_err(say)?;
+        crate::shapes::lay_box_uv(&mut m, 0, 1., (0., 0.));
+        m.set_layer("part", Domain::Face, Data::U32(Arc::new(vec![meshes.len() as u32; m.faces()])));
+        meshes.push(m);
+        holders.push(Holder::Body);
     }
     if !hidden.is_empty() {
         // Well inside a hem, so no gap shows.
@@ -587,7 +609,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         // ---- onto what was there
         if f.mesh.faces() == 0 {
             // The body itself is of its own materials, unless it has one.
-            f.parts = (0..holders.len()).map(|k| if k >= first { r.parts[k - first].part.mat.clone() } else if (first - plates.len()..first).contains(&k) { r.plates[k + plates.len() - first].name.clone() } else if let Holder::Fitted(i) = holders[k] { fits[i].name.clone() } else if matches!(holders[k], Holder::Grown) { mats.first().filter(|_| lumps.iter().all(|l| l.mat == u32::MAX)).cloned().unwrap_or_default() } else { String::new() }).collect();
+            f.parts = (0..holders.len()).map(|k| if k >= first { r.parts[k - first].part.mat.clone() } else if (first - plates.len()..first).contains(&k) { r.plates[k + plates.len() - first].name.clone() } else if let Holder::Fitted(i) = holders[k] { fits[i].name.clone() } else if let Some(c) = k.checked_sub(f.dress as usize).and_then(|k| r.clothes.get(k)) { c.mat.clone() } else if let Some(p) = k.checked_sub(f.dress as usize + r.clothes.len()).and_then(|k| r.panels.get(k)) { p.name.clone() } else if matches!(holders[k], Holder::Grown) { mats.first().filter(|_| lumps.iter().all(|l| l.mat == u32::MAX)).cloned().unwrap_or_default() } else { String::new() }).collect();
             (f.mesh, f.skin, f.mats) = (m, skin, mats);
             f.look = super::Look { materials: f.mats.iter().map(|m| crate::gltf::plain_material(m)).collect(), ..Default::default() };
         } else {
@@ -612,6 +634,13 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             f = f.with_faces(|t| !covered[t]);
         }
     }
+    f.fine = fine.into_iter().filter_map(|(k, mat, mut m)| {
+        let (n, slot) = (m.faces(), f.mats.iter().position(|x| *x == mat)? as u32);
+        m.set_layer("part", Domain::Face, Data::U32(Arc::new(vec![k; n])));
+        m.set_layer("mat", Domain::Face, Data::U32(Arc::new(vec![slot; n])));
+        crate::shapes::lay_box_uv(&mut m, 0, 1., (0., 0.));
+        Some((k, slot, Arc::new(m)))
+    }).collect();
     // ---- face shapes
     for s in &r.faces {
         let mut moves = Vec::new();

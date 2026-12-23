@@ -114,15 +114,17 @@ impl Body {
                 Some((r, part)) => {
                     let n = f.parts.len().max(part.iter().max().map_or(0, |x| *x as usize + 1));
                     let first = f.parts.len() - r.parts.len();
-                    let worn = first - r.clothes.len();
+                    let worn = f.dress as usize;
                     let parts = (0..n).map(|i| {
                         let mat = f.parts.get(i).cloned().unwrap_or_default();
                         let (kind, span, mat) = if i >= first && i < first + r.parts.len() {
                             let p = &r.parts[i - first];
                             (if crate::cloth::uv_of(&p.part.shape) == crate::recipe::Uv::Kept { Kind::Cloth } else { Kind::Solid }, Some(p.part.span.clone()), p.part.mat.clone())
-                        } else if (worn..first).contains(&i) {
+                        } else if (worn..worn + r.clothes.len()).contains(&i) {
                             let c = &r.clothes[i - worn];
                             (Kind::Cloth, Some(c.span.clone()), c.mat.clone())
+                        } else if let Some(p) = i.checked_sub(worn + r.clothes.len()).and_then(|k| r.panels.get(k)) {
+                            (Kind::Solid, Some(p.span.clone()), p.mat.clone())
                         } else {
                             (Kind::Own, None, mat)
                         };

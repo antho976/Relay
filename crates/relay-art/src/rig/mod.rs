@@ -9,6 +9,7 @@ pub mod act;
 pub mod calls;
 pub mod check;
 pub mod clean;
+pub mod crease;
 pub mod dress;
 pub mod fbx;
 pub mod feet;
@@ -30,6 +31,7 @@ pub mod make;
 pub mod mend;
 pub mod math;
 pub mod moved;
+pub mod panel;
 pub mod plate;
 pub mod parts;
 pub mod set;
@@ -181,6 +183,10 @@ pub struct Figure {
     pub lift: f32,
     /// Where the clips of each `locomotion()` lie in a blend space.
     pub blend: Vec<(String, Vec<set::Sample>)>,
+    /// Parts there is a finer make of, for its pictures: by the `part` layer, with the slot of its material.
+    pub fine: Vec<(u32, u32, std::sync::Arc<Mesh>)>,
+    /// The number of the first garment's part (`wear()`); the rest follow it, then the panels.
+    pub dress: u32,
 }
 
 /// Every joint in the figure's own space.

@@ -468,6 +468,9 @@ pub struct FigureRecipe {
     pub grow: Option<GrowRecipe>,
     pub parts: Vec<Worn>,
     pub clothes: Vec<Garment>,
+    /// Pieces laid on it inside an outline or along a line (`panel()`, `cord()`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub panels: Vec<PanelRecipe>,
     /// Armour that fits (`plate()`, `armor()`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub plates: Vec<PlateRecipe>,
@@ -583,8 +586,25 @@ pub struct Garment {
     pub soft: u32,
     /// The skin under it is left out.
     pub hide: bool,
+    /// How it creases; none: it lies as the skin does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub creases: Option<Creases>,
     #[serde(skip)]
     pub span: Span,
+}
+
+/// How clothes cut to a body crease ([`crate::rig::crease`]).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Creases {
+    /// How much cloth there is to spare, 1 a tailored jacket.
+    pub much: f64,
+    /// How broad one is, metres.
+    pub wide: f64,
+    /// How often its triangles are cut in four to hold the broad ones.
+    pub fine: u32,
+    /// Lines it is sewn along: it is held there, and puckers beside them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub seams: Vec<Vec<([f64; 6], bool)>>,
 }
 
 /// A pair of shoes, made on the feet that wear them. What is left out is as its kind has it.
@@ -656,6 +676,29 @@ pub struct GlovesRecipe {
     pub fine: f64,
     /// How many parts were worn when they were put on: what came later is over them.
     pub after: usize,
+    #[serde(skip)]
+    pub span: Span,
+}
+
+/// A piece raised over what is worn, inside an outline or along a line ([`crate::rig::panel`]).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PanelRecipe {
+    pub name: String,
+    pub mat: String,
+    /// What its rolled edge is of; `mat` when left out.
+    pub trim: Option<String>,
+    /// Its lines: places inside the body with the way out, and whether each is a corner.
+    pub outline: Vec<Vec<([f64; 6], bool)>>,
+    /// A cord along its lines, so wide; none: what is inside them.
+    pub along: Option<f64>,
+    /// How far in from the outline it begins.
+    pub inset: f64,
+    pub out: f64,
+    pub thick: f64,
+    pub rim: f64,
+    pub stiff: f64,
+    /// How long its triangles' sides are.
+    pub fine: f64,
     #[serde(skip)]
     pub span: Span,
 }

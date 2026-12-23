@@ -229,6 +229,19 @@ f.plate("Guard_l", mat, along=["lowerarm_l", "hand_l"], over="lowerarm_l", hold=
   lames=4, lap=.25   rivets=3   holes=[(across -1..1, down 0..1, half, half)]   fine=.018 triangles' sides   hide=True skin under it
 The clip check "poke" names the plate and what came through it. Several plates cross at a joint: more out= on the outer, or lames.
 
+Tailoring: what makes a suit look made. All of it bends with the body and is one mesh with it.
+f.wear(name, bones, folds=1, fabric="cotton", seams=, crease=, fine=1)   folds: 0 to 3, creases where it bends and hangs, worked out from
+  how far each joint goes, into its normal map. fine=1 cuts its triangles in four once so the broad ones show in its outline too; 0
+  keeps the game's mesh as light as without. fabric as cloth.*: leather creases broad, silk fine.
+  crease=.02 their width, when the fabric's is not wanted. seams=f.seams("princess", "sleeve") hold it: it puckers beside them.
+f.panel(name, mat, outline, trim=, layers=1, step=.012, thick=.0025, rim=.004, out=, inset=, both=, stiff=.5)   a raised piece inside a
+  closed line of places, "bone:along@degrees from the front", "!" after one for a sharp corner; layers lays smaller ones on it, step in.
+  Two rings, f.ring("lowerarm_l:.6") + f.ring("lowerarm_l:.9"), are a band all the way round. rim: a rolled edge of trim.
+f.cord(mat, lines, wide=.005, high=, both=)   raised piping: f.seams(..), f.line(..), f.ring(..) or places
+  f.panel("Bodice", "White", ["spine_04@0!", "spine_03:.5@50", "spine_01@52", "pelvis:-.9@0!", "spine_01@-52", "spine_03:.5@-50"],
+    trim="Gold", layers=2)
+Each lies on what was put on before it: after wear(), before what hangs over it.
+
 Ornament. It finds each panel by itself (a plate, a cloth's piece, a flat face), fills it, mirrors it left to right, borders it.
 tex.engrave(fill="filigree", border=[], centre=None, metal="gold", size=.08, line=.002, wide=.014, gap, round, high=.5, seed,
   raise=.0006, sunk, rough, shade, glow)   layers for .add() on any material; metal: gold silver bronze copper iron "#hex"

@@ -56,13 +56,69 @@ pub fn inside(f: &Figure, g: &[Trs], u: &Under, on: &[Option<f32>]) -> Vec<f32> 
     }).collect()
 }
 
+/// A garment before its hems are turned in: where it lies, the skin under each point and the way out
+/// there, and which of the skin's points it came from (a share of the way from one to another).
+#[derive(Clone, Default)]
+pub struct Sheet {
+    pub pos: Vec<V3>,
+    pub at: Vec<V3>,
+    pub up: Vec<V3>,
+    pub tris: Vec<[u32; 3]>,
+    pub of: Vec<(u32, u32, f32)>,
+}
+
 /// The skin where `s` is above 0, cut along that line, `out` metres off and evened out `soft`
 /// times, with its hems turned in to the skin.
 pub fn cut(u: &Under, s: &[f32], out: f32, soft: u32) -> Mesh {
+    let l = sheet(u, s, out, soft);
+    let hems = hems(&l.tris);
+    hemmed(&l, &hems, out)
+}
+
+/// The edges one triangle has, as that triangle goes along them.
+pub(super) fn hems(tris: &[[u32; 3]]) -> Vec<(u32, u32)> {
+    let mut edges: HashMap<(u32, u32), i32> = HashMap::new();
+    for t in tris {
+        for k in 0..3 {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            *edges.entry((a.min(b), a.max(b))).or_default() += 1;
+        }
+    }
+    let mut hems: Vec<(u32, u32)> = tris.iter().flat_map(|t| (0..3).map(|k| (t[k], t[(k + 1) % 3]))).filter(|(a, b)| edges[&(*a.min(b), *a.max(b))] == 1).collect();
+    hems.sort_unstable();
+    hems
+}
+
+/// A sheet with its hems turned in.
+pub fn hemmed(l: &Sheet, hems: &[(u32, u32)], out: f32) -> Mesh {
+    let (mut pos, mut tris) = (l.pos.clone(), l.tris.clone());
+    let mut turned: HashMap<u32, u32> = HashMap::new();
+    for &(a, b) in hems {
+        let [c, d] = [a, b].map(|v| *turned.entry(v).or_insert_with(|| { pos.push(add(l.at[v as usize], mul(l.up[v as usize], out * 0.1))); pos.len() as u32 - 1 }));
+        tris.extend([[b, a, c], [b, c, d]]);
+    }
+    Mesh::from_triangles(pos, &tris)
+}
+
+/// The same with its creases ([`super::crease`]): the light one, and the fine one with its normals.
+pub fn creased(u: &Under, s: &[f32], out: f32, soft: u32, f: &Figure, ask: &super::crease::Ask) -> (Mesh, Mesh) {
+    let made = super::crease::creased(&sheet(u, s, out, soft), f, u, ask);
+    let light = hemmed(&made.light, &hems(&made.light.tris), out);
+    let n = made.fine.tris.len();
+    let mut fine = hemmed(&made.fine, &hems(&made.fine.tris), out);
+    // Smooth over the sheet; a hem's turned side by itself.
+    let round = super::smooth_normals(&Mesh::from_triangles(made.fine.pos.clone(), &made.fine.tris));
+    let normal = (0..fine.corners()).map(|c| if c / 3 < n { round[fine.corner_verts[c] as usize] } else { fine.face_normal(c / 3) }).collect();
+    fine.set_layer("normal", relay_mesh::Domain::Corner, relay_mesh::Data::V3(std::sync::Arc::new(normal)));
+    (light, fine)
+}
+
+fn sheet(u: &Under, s: &[f32], out: f32, soft: u32) -> Sheet {
     let normal = super::smooth_normals(u.mesh);
     // Each point is one of the skin's, or on an edge the hem crosses.
     let mut made: HashMap<(u32, u32), u32> = HashMap::new();
-    let (mut at, mut up): (Vec<V3>, Vec<V3>) = (Vec::new(), Vec::new());
+    let (mut at, mut up) = (Vec::<V3>::new(), Vec::<V3>::new());
+    let mut of: Vec<(u32, u32, f32)> = Vec::new();
     let mut tris: Vec<[u32; 3]> = Vec::new();
     for t in u.mesh.tris() {
         let mut point = |a: u32, b: u32| -> u32 {
@@ -72,6 +128,7 @@ pub fn cut(u: &Under, s: &[f32], out: f32, soft: u32) -> Mesh {
                 let x = if a == b { 0. } else { (s[a] / (s[a] - s[b])).clamp(0.02, 0.98) };
                 at.push(lerp(u.mesh.positions[a], u.mesh.positions[b], x));
                 up.push(unit(lerp(normal[a], normal[b], x)));
+                of.push((k.0, k.1, x));
                 at.len() as u32 - 1
             })
         };
@@ -109,10 +166,5 @@ pub fn cut(u: &Under, s: &[f32], out: f32, soft: u32) -> Mesh {
         // Never nearer the skin than most of the way out.
         pos = even.iter().zip(&at).zip(&up).map(|((q, p), n)| { let d = dot(sub(*q, *p), *n); if d < out * 0.7 { add(*q, mul(*n, out * 0.7 - d)) } else { *q } }).collect();
     }
-    let mut turned: HashMap<u32, u32> = HashMap::new();
-    for (a, b) in hems {
-        let [c, d] = [a, b].map(|v| *turned.entry(v).or_insert_with(|| { pos.push(add(at[v as usize], mul(up[v as usize], out * 0.1))); pos.len() as u32 - 1 }));
-        tris.extend([[b, a, c], [b, c, d]]);
-    }
-    Mesh::from_triangles(pos, &tris)
+    Sheet { pos, at, up, tris, of }
 }

@@ -118,7 +118,13 @@ fn eased<const N: usize>(p: &[[f64; N]], i: usize, t: f64) -> [f64; N] {
 
 /// A line through places that each say how far round their bone they are.
 pub fn through(p: &[Read]) -> Vec<Look> {
-    let all: Vec<[f64; 7]> = p.iter().map(|p| { let r = p.round.unwrap_or(0.); [p.at[0], p.at[1], p.at[2], p.axis[0], p.axis[1], p.axis[2], r] }).collect();
+    // Round every bone the same way, and along each the way the one before went: a back goes up and a thigh down, and
+    // halfway between those two would be no way at all.
+    let mut all: Vec<[f64; 7]> = p.iter().map(|p| { let r = p.round.unwrap_or(0.) * p.side; [p.at[0], p.at[1], p.at[2], p.axis[0], p.axis[1], p.axis[2], r] }).collect();
+    for i in 1..all.len() {
+        let same = (3..6).map(|k| all[i][k] * all[i - 1][k]).sum::<f64>();
+        if same < 0. { (3..6).for_each(|k| all[i][k] = -all[i][k]) }
+    }
     let mut out = Vec::new();
     for i in 0..p.len() - 1 {
         let far = dot(sub(p[i + 1].at, p[i].at), sub(p[i + 1].at, p[i].at)).sqrt();
@@ -127,7 +133,7 @@ pub fn through(p: &[Read]) -> Vec<Look> {
             let t = k as f64 / n as f64;
             let v = eased(&all, i, t);
             let axis = unit([v[3], v[4], v[5]]);
-            let d = way(axis, if t < 0.5 { p[i].side } else { p[i + 1].side }, v[6]);
+            let d = way(axis, 1., v[6]);
             out.push([v[0], v[1], v[2], d[0], d[1], d[2]].map(|x| (x * 1e5).round() / 1e5));
         }
     }

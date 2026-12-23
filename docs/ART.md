@@ -242,6 +242,30 @@ f.gloves("gauntlet", "Leather", trim="Brass", cuff=.16)              # fitted fi
   mitten's four fingers hang on all four by how near they are, and a hand in one closes as one (`Hand::together`).
 - **Grips** are worked out on the glove's skin, not the hand's, so `f.gloves` works with every `f.grip` with no other word.
 
+## Tailoring
+
+What makes a suit look made: creases, raised panels, piping. `relay-art spec armour` is the whole API.
+
+```python
+SEAMS = f.seams("princess", "sleeve")
+f.wear("Suit", ["spine", "pelvis", "clavicle", "upperarm", "lowerarm", "thigh", "calf", "neck"], out=.005, folds=1, seams=SEAMS)
+f.panel("Bodice", "White", ["spine_04@0!", "spine_03:.5@50", "spine_01@52", "pelvis:-.9@0!", "spine_01@-52", "spine_03:.5@-50"], trim="Gold", layers=2)
+f.panel("Cuff", "White", f.ring("lowerarm_l:.6") + f.ring("lowerarm_l:.85"), trim="Gold")
+f.cord("Gold", SEAMS, wide=.004)
+```
+
+- **Creases** (`rig/crease.rs`). A suit is the skin moved outward, so it has no more cloth than the body has skin, and real clothes do: a sleeve is cut
+  long enough to bend. How much more, and which way, is asked of the body: it is put through its own range of poses (`rig/range.rs`), and where the
+  skin stretches in one of them the cloth has to have that length to spare in rest. The sheet is subdivided (Loop) and finds the shape that holds its
+  spare length with the least bending while the body holds it lightly and never lets it in, the way a thin sheet on something soft buckles; how broad
+  the creases come out follows from the fabric's stiffness, or `crease=`. Lines in `seams=` are held to the body, so the cloth puckers beside them.
+  Hems lie flat. The folds go into the normal map through the same bake as a sculpt; `fine=1` also gives the game's mesh one cut in four, enough for
+  the broad ones to show in the outline. It is worked out once: a change elsewhere reuses it.
+- **Panels and cords** (`rig/panel.rs`). The outline is laid on the skin, every point of the body near it learns how far inside it is, and the body's own
+  surface is cut along the lines where that number is what the edge needs (its foot, its crown, where it meets the panel), so an edge is as smooth
+  as the outline and there is nothing to line up. It is raised over whatever is worn there, spans hollows by `stiff`, and bends with the body, which
+  a plate does not. Each lies on what was put on before it.
+
 ## Armour and ornament
 
 Armour fits the body it is made on (`rig/plate.rs`, the ready pieces in `star_plate.rs`; `relay-art spec armour` is the whole API).
