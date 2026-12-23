@@ -380,6 +380,9 @@ pub struct AssetRecipe {
     /// How it is painted, when `texture()` says so.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub texture: Option<crate::tex::Texture>,
+    /// What `material()` says of those it is made of.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub stuffs: Vec<crate::tex::stuff::Stuff>,
     pub span: Span,
 }
 
@@ -424,6 +427,8 @@ pub struct FigureRecipe {
     pub done: Option<Finish>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub texture: Option<crate::tex::Texture>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub stuffs: Vec<crate::tex::stuff::Stuff>,
     #[serde(skip)]
     pub clips: Vec<ClipRecipe>,
     #[serde(skip)]

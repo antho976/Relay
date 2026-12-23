@@ -113,7 +113,7 @@ impl Reader<'_> {
         };
         self.seen.borrow_mut().update(&o.built.key);
         let beside = o.built.finished.maps.as_ref().filter(|m| !m.out.within());
-        let whole = beside.map(|m| crate::gltf::write_glb(&Finished { maps: Some(within(m)), ..o.built.finished.clone() }));
+        let whole = beside.map(|m| crate::tex::stuff::dressed(crate::gltf::write_glb(&Finished { maps: Some(within(m)), ..o.built.finished.clone() }), &o.built.stuffs));
         Ok(Arc::new(Figure::read(whole.as_ref().unwrap_or(&o.built.glb), name).map_err(fail)?))
     }
 }
@@ -189,6 +189,19 @@ impl Service {
         let mut said = Map::new();
         if let Some(r) = recipe.iter().flat_map(|r| &r.renders).find(|r| Some(r.name.as_str()) == pick) {
             said = r.ask.clone();
+        }
+        // A draft of a picture the recipe has a size for is a small one all the same.
+        if own.get("draft") == Some(&json!(true)) && !own.contains_key("size") {
+            let small = |n: f64, top: f64| (n * (512. / top).min(1.)).round().max(16.);
+            match said.get("size").cloned() {
+                Some(Value::Number(n)) => { said.insert("size".into(), json!(small(n.as_f64().unwrap_or(512.), n.as_f64().unwrap_or(512.)))); }
+                Some(Value::Array(a)) => {
+                    let a: Vec<f64> = a.iter().filter_map(Value::as_f64).collect();
+                    let top = a.iter().copied().fold(1., f64::max);
+                    said.insert("size".into(), json!(a.iter().map(|x| small(*x, top)).collect::<Vec<_>>()));
+                }
+                _ => {}
+            }
         }
         said.extend(own);
         let ask = Ask::read(&Value::Object(said)).map_err(fail)?;

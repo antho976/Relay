@@ -600,6 +600,8 @@ impl MotesAsk {
             Some(Dot { at: [q[0] * w as f32, q[1] * h as f32], way: way.map(|x| x / speed), long, r: wide, light: mul(light, part * lets) })
         }).collect();
         for m in &dots {
+            // Its tail grows faint by as much as it is one: a disc that hardly moves has no line across it.
+            let tail = 0.75 * (m.long / (m.long + m.r)).powi(2);
             let reach = m.r * 2.2 + m.long + 1.;
             let [x0, x1] = [m.at[0] - reach, m.at[0] + reach].map(|x| x.clamp(0., w as f32) as usize);
             let [y0, y1] = [m.at[1] - reach, m.at[1] + reach].map(|y| y.clamp(0., h as f32) as usize);
@@ -611,7 +613,7 @@ impl MotesAsk {
                     let q = (d[0] - m.way[0] * on).hypot(d[1] - m.way[1] * on) / m.r;
                     // A disc with a soft edge, as an open lens draws it; a point is a bell.
                     let k = if m.r > 3. { ease(1.15, 0.85, q) * (0.75 + 0.35 * q * q) } else { (-q * q * 1.3).exp() };
-                    let k = k * if m.long > 0. { 1. - 0.75 * (on / m.long.max(1e-6)).abs() } else { 1. };
+                    let k = k * if m.long > 0. { 1. - tail * (on / m.long.max(1e-6)).abs() } else { 1. };
                     if k > 1e-3 {
                         let l = &mut f.light[y * w + x];
                         (0..3).for_each(|c| l[c] += m.light[c] * k);

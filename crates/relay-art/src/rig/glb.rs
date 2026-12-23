@@ -476,7 +476,7 @@ pub fn write_with(f: &Figure, skinned: bool) -> Vec<u8> {
         let mut textures = f.look.textures.clone();
         for (x, s) in f.maps.iter().flat_map(|x| x.all()).filter_map(|x| Some((x, f.mats.iter().position(|m| *m == x.material)?))) {
             let (mat, own) = x.put(&mut buf, textures.len());
-            doc["materials"][s] = mat;
+            doc["materials"][s] = crate::tex::stuff::over(&doc["materials"][s], mat);
             textures.extend((0..own.len()).map(|i| json!({"source": images.len() + i})));
             images.extend(own);
         }
@@ -498,6 +498,8 @@ pub fn write_with(f: &Figure, skinned: bool) -> Vec<u8> {
     doc["nodes"] = json!(nodes);
     if !meshes.is_empty() {
         doc["meshes"] = json!(meshes);
+        crate::tex::stuff::uncoloured(&mut doc);
+        crate::tex::stuff::listed(&mut doc);
     }
     pack(doc, buf)
 }

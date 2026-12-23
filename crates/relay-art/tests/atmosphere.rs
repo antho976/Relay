@@ -170,6 +170,8 @@ fn what_the_spec_shows_works() {
     std::fs::write(r.0.join("a.star"), text.split("```").nth(1).unwrap()).unwrap();
     let a = r.ask("render", json!({"name": "Saint", "size": [72, 100], "samples": 8}));
     assert_eq!(a["ok"], true, "{a}");
+    let d = r.ask("render", json!({"name": "Saint", "draft": true, "samples": 2}));
+    assert_eq!((&d["width"], &d["height"]), (&json!(360), &json!(512)), "a draft is small, whatever size the recipe says: {d}");
     for kind in relay_art::render::mood::MOODS.iter().chain(relay_art::fluid::plume::KINDS).chain(relay_art::render::mood::BEHINDS) {
         assert!(text.contains(kind), "the topic says nothing of {kind}");
     }

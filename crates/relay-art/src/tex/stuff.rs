@@ -1,0 +1,459 @@
+//! What a material is beyond its colour: whether it glows, is seen through, lets light wander in it,
+//! or has a coat or a nap. Said once in a recipe (`material(...)`), written into the .glb as glTF's own
+//! extensions say it, drawn so by this crate's pictures, and told to the game's importer by the manifest.
+
+use super::{bare, Layer, Paint, Rgb, Set, Texture};
+use crate::recipe::{Recipe, Span, Warning};
+use crate::render::material::by_name;
+use serde::Serialize;
+use serde_json::{json, Map, Value};
+
+fn no(x: &f64) -> bool {
+    *x == 0.
+}
+
+/// `material("Veil", like="veil", sheer=.6)`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Stuff {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<Rgb>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rough: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metal: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub glow: Option<Rgb>,
+    /// How bright it glows; 1 is white paper in full light.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub power: Option<f64>,
+    /// How much is seen through cloth, looked at straight on.
+    #[serde(skip_serializing_if = "no")]
+    pub sheer: f64,
+    #[serde(skip_serializing_if = "no")]
+    pub glass: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ior: Option<f64>,
+    /// Glass has its colour after so many metres of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub depth: Option<f64>,
+    /// How far light wanders under the surface, in metres.
+    #[serde(skip_serializing_if = "no")]
+    pub soft: f64,
+    #[serde(skip_serializing_if = "no")]
+    pub coat: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub coat_rough: Option<f64>,
+    /// A nap that is bright at the edge of what is seen: velvet, wool.
+    #[serde(skip_serializing_if = "no")]
+    pub sheen: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sheen_color: Option<Rgb>,
+    /// Gone where its picture's alpha is under this.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cut: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub two_sided: Option<bool>,
+    #[serde(skip)]
+    pub span: Span,
+}
+
+/// `art_spec("materials")`.
+pub const SPEC: &str = r##"What a material is beyond colour and pictures. Said once, at the top of the recipe's file or anywhere in it; it holds in
+renders, views, the .glb and the engine. The name is the one parts have in mat=.
+material("Veil", like="veil")              # a ready one; anything said besides goes over it
+material("Rune", glow="#ff9a30", power=8)  # power: 1 is white paper in full light, 6 to 20 shines in a dark hall
+like      cloth: veil gauze (seen through) silk satin velvet wool (a sheen) lace leaf (cut by the picture's alpha)
+          clear: glass frosted water ice gem   light in it: skin wax marble jade pearl   coat: lacquer varnish   light: ember neon lamp
+sheer     0..1 seen through straight on, less from the side; light behind it shows in it. For cloth, never for glass.
+glass     1, with ior and depth (metres till it has its colour)      soft   metres light wanders under it: skin .004, wax .014
+sheen     0..1 bright at its edge, sheen_color     coat 0..1, coat_rough     cut .5: gone where alpha is less
+color rough metal   for what texture() does not paint (else its pictures count)     two_sided   on for sheer and cut
+Painted too: keep it in texture(mats=). One that is sheer, glass, soft, coated, sheened or cut gets a set of its own by itself.
+Holes: tex.layer(alpha=field), 1 there and 0 gone; the colour picture then has an alpha.
+In the game: a .glb says all of it in glTF's own words, and manifest.json lists what each needs under "materials". ue_model {art}
+makes it so by itself: seen through and lit at each pixel with no dither (no speckles in stills), subsurface profile, clear coat,
+cloth, glow at its strength. A mesh with a sheer or glass part goes without Nanite: make that part an asset of its own.
+
+```
+s = Asset("SM_Shrine")
+s.box((.5, .5, .06), (0, 0, .03), "Stone")
+s.lathe([(0, .06), (.05, .06), (.05, .24), (0, .25)], "Candle", seg=32)
+s.lathe([(0, .25), (.01, .27), (0, .3)], "Flame", seg=16)
+s.box((.4, .003, .4), (0, -.2, .28), "Lace", bev=.0005)
+s.texture({"Stone": tex.like("stone"), "Candle": tex.like("wax"),
+           "Lace": tex.mat(tex.layer(color="#e8e2d2", rough=.8), tex.layer(alpha=tex.noise("cells", size=.03).step(.3, .34)))}, size=512)
+s.done()
+material("Candle", like="wax")
+material("Flame", like="lamp", power=14)
+material("Lace", like="lace")
+```
+"##;
+
+/// Ready ones: what `like=` may be.
+pub const KINDS: &[&str] = &["veil", "gauze", "silk", "satin", "velvet", "wool", "lace", "leaf", "glass", "frosted", "water", "ice", "gem", "skin", "wax", "marble", "jade", "lacquer", "varnish", "pearl", "ember", "neon", "lamp"];
+
+impl Stuff {
+    pub fn like(kind: &str) -> Option<Stuff> {
+        let c = |r: f64, g: f64, b: f64| Some([r, g, b]);
+        let s = Stuff::default();
+        Some(match kind {
+            "veil" => Stuff { color: c(0.86, 0.83, 0.76), rough: Some(0.8), sheer: 0.62, sheen: 0.3, ..s },
+            "gauze" => Stuff { color: c(0.80, 0.77, 0.70), rough: Some(0.9), sheer: 0.4, ..s },
+            "silk" => Stuff { rough: Some(0.38), sheen: 0.45, two_sided: Some(true), ..s },
+            "satin" => Stuff { rough: Some(0.28), sheen: 0.6, two_sided: Some(true), ..s },
+            "velvet" => Stuff { rough: Some(0.95), sheen: 1., two_sided: Some(true), ..s },
+            "wool" => Stuff { rough: Some(1.), sheen: 0.5, two_sided: Some(true), ..s },
+            "lace" => Stuff { rough: Some(0.8), cut: Some(0.5), ..s },
+            "leaf" => Stuff { rough: Some(0.55), cut: Some(0.5), soft: 0.001, ..s },
+            "glass" => Stuff { color: c(1., 1., 1.), rough: Some(0.), glass: 1., ior: Some(1.5), ..s },
+            "frosted" => Stuff { color: c(1., 1., 1.), rough: Some(0.4), glass: 1., ior: Some(1.5), ..s },
+            "water" => Stuff { color: c(0.55, 0.80, 0.82), rough: Some(0.), glass: 1., ior: Some(1.33), depth: Some(1.5), ..s },
+            "ice" => Stuff { color: c(0.62, 0.84, 0.92), rough: Some(0.12), glass: 1., ior: Some(1.31), depth: Some(0.35), ..s },
+            "gem" => Stuff { color: c(0.55, 0.02, 0.05), rough: Some(0.), glass: 1., ior: Some(1.77), depth: Some(0.012), ..s },
+            "skin" => Stuff { rough: Some(0.45), soft: 0.004, ..s },
+            "wax" => Stuff { color: c(0.82, 0.72, 0.52), rough: Some(0.42), soft: 0.014, ..s },
+            "marble" => Stuff { color: c(0.82, 0.80, 0.76), rough: Some(0.16), soft: 0.008, ..s },
+            "jade" => Stuff { color: c(0.16, 0.42, 0.24), rough: Some(0.18), soft: 0.010, ..s },
+            "lacquer" => Stuff { rough: Some(0.45), coat: 1., coat_rough: Some(0.03), ..s },
+            "varnish" => Stuff { coat: 0.8, coat_rough: Some(0.12), ..s },
+            "pearl" => Stuff { color: c(0.80, 0.76, 0.72), rough: Some(0.3), coat: 0.7, coat_rough: Some(0.08), sheen: 0.35, soft: 0.003, ..s },
+            "ember" => Stuff { color: c(0.03, 0.02, 0.02), rough: Some(0.9), glow: c(1., 0.19, 0.02), power: Some(6.), ..s },
+            "neon" => Stuff { color: c(0.05, 0.05, 0.05), rough: Some(0.3), glow: c(0.1, 0.7, 1.), power: Some(14.), ..s },
+            "lamp" => Stuff { color: c(0.8, 0.8, 0.8), rough: Some(0.6), glow: c(1., 0.72, 0.42), power: Some(10.), ..s },
+            _ => return None,
+        })
+    }
+
+    /// Whether an engine needs it to be a material of its own: nothing a picture holds says this.
+    fn apart(&self) -> bool {
+        self.sheer > 0. || self.glass > 0. || self.soft > 0. || self.coat > 0. || self.sheen > 0. || self.cut.is_some() || self.two_sided.is_some()
+    }
+
+    pub fn two_sided(&self) -> bool {
+        self.two_sided.unwrap_or(self.sheer > 0. || self.cut.is_some())
+    }
+
+    /// Its colour, how rough and how much a metal, with what it does not say taken from its name.
+    pub fn guess(&self) -> (Rgb, f64, f64) {
+        let g = by_name(&self.name);
+        let clear = self.sheer > 0. || self.glass > 0. || self.soft > 0.;
+        let c = self.color.unwrap_or(if self.glass > 0. && g.glass <= 0. { [1.; 3] } else { g.color.map(|x| x as f64) });
+        (c, self.rough.unwrap_or(g.rough as f64), self.metal.unwrap_or(if clear { 0. } else { g.metal as f64 }))
+    }
+
+    /// The same but for its name and what a painting says better.
+    fn as_worn(&self, name: String) -> Stuff {
+        Stuff { name, ..self.clone() }
+    }
+
+    /// Says all of it of a material of a .glb. What is painted keeps its pictures.
+    pub fn onto(&self, m: &mut Value) {
+        let r = |x: f64| (x * 1e4).round() / 1e4;
+        let three = |c: Rgb| c.map(r);
+        let painted = m["pbrMetallicRoughness"]["baseColorTexture"].is_object();
+        let there = if self.sheer > 0. { r(1. - self.sheer) } else { 1. };
+        if painted {
+            if there < 1. {
+                m["pbrMetallicRoughness"]["baseColorFactor"] = json!([1., 1., 1., there]);
+            }
+        } else {
+            // What is not said is what the name says, as in a picture of it.
+            let (c, rough, metal) = self.guess();
+            // Glass that has its colour by depth is clear at its face.
+            let [cr, cg, cb] = three(if self.glass > 0. && self.depth.is_some() { [1.; 3] } else { c });
+            m["pbrMetallicRoughness"] = json!({
+                "baseColorFactor": [cr, cg, cb, there],
+                "metallicFactor": r(metal),
+                "roughnessFactor": r(rough),
+            });
+        }
+        let mut ext = m["extensions"].as_object().cloned().unwrap_or_default();
+        if self.glow.is_some() || self.power.is_some() {
+            if !m["emissiveTexture"].is_object() {
+                m["emissiveFactor"] = json!(three(self.glow.or(self.color).unwrap_or([1.; 3])).map(|x| x.min(1.)));
+            }
+            if let Some(p) = self.power.filter(|p| *p != 1.) {
+                ext.insert("KHR_materials_emissive_strength".into(), json!({"emissiveStrength": r(p)}));
+            }
+        }
+        if there < 1. {
+            m["alphaMode"] = json!("BLEND");
+            // Light that falls on one side of it is seen from the other.
+            ext.insert("KHR_materials_diffuse_transmission".into(), json!({"diffuseTransmissionFactor": THROUGH}));
+        } else if let Some(c) = self.cut {
+            m["alphaMode"] = json!("MASK");
+            m["alphaCutoff"] = json!(r(c));
+        }
+        if self.two_sided() {
+            m["doubleSided"] = json!(true);
+        }
+        if self.glass > 0. {
+            ext.insert("KHR_materials_transmission".into(), json!({"transmissionFactor": r(self.glass)}));
+            if let Some(d) = self.depth {
+                ext.insert("KHR_materials_volume".into(), json!({"thicknessFactor": r(d.min(0.05)), "attenuationDistance": r(d), "attenuationColor": three(self.color.unwrap_or([1.; 3]))}));
+            } else {
+                ext.insert("KHR_materials_volume".into(), json!({"thicknessFactor": 0.01}));
+            }
+        }
+        if let Some(i) = self.ior {
+            ext.insert("KHR_materials_ior".into(), json!({"ior": r(i)}));
+        }
+        if self.coat > 0. {
+            ext.insert("KHR_materials_clearcoat".into(), json!({"clearcoatFactor": r(self.coat), "clearcoatRoughnessFactor": r(self.coat_rough.unwrap_or(0.04))}));
+        }
+        if self.sheen > 0. {
+            let c = self.nap().map(|x| r(x * self.sheen));
+            ext.insert("KHR_materials_sheen".into(), json!({"sheenColorFactor": c, "sheenRoughnessFactor": 0.4}));
+        }
+        if !ext.is_empty() {
+            m["extensions"] = Value::Object(ext);
+        }
+        // glTF has no word yet for light under a surface; this crate and its importers read it here.
+        let mut own = Map::new();
+        if self.sheer > 0. {
+            own.insert("sheer".into(), json!(r(self.sheer)));
+        }
+        if self.soft > 0. {
+            own.insert("soft".into(), json!(r(self.soft)));
+            // The colour light takes on under it: a picture of the face says it too late.
+            own.insert("under".into(), json!(three(self.guess().0)));
+        }
+        if !m["extras"].is_object() {
+            m["extras"] = json!({});
+        }
+        m["extras"]["relay"] = Value::Object(own);
+    }
+
+    /// The colour of its nap: its own, lighter; velvet is not grey at its edge.
+    fn nap(&self) -> Rgb {
+        self.sheen_color.unwrap_or_else(|| self.color.unwrap_or([0.6; 3]).map(nap))
+    }
+
+    /// What a game's material needs to look so, in the engine's own words.
+    pub fn needs(&self, godot: bool) -> Value {
+        let r = |x: f64| (x * 1e4).round() / 1e4;
+        let mut v = json!({"blend": if self.sheer > 0. || self.glass > 0. { "translucent" } else if self.cut.is_some() { "masked" } else { "opaque" }});
+        let mut say = |k: &str, x: Value| v[k] = x;
+        if self.two_sided() { say("two_sided", json!(true)); }
+        if self.sheer > 0. { say("opacity", json!(r(1. - self.sheer))); }
+        if let Some(p) = self.power.or(self.glow.map(|_| 1.)) { say("emissive_strength", json!(r(p))); }
+        if let Some(c) = self.cut { say("cutoff", json!(r(c))); }
+        let kind = if self.sheer > 0. { "sheer" } else if self.glass > 0. { "glass" } else if self.soft > 0. { "subsurface" } else if self.coat > 0. { "clear_coat" } else if self.sheen > 0. { "cloth" } else { "lit" };
+        say("shading", json!(kind));
+        if self.soft > 0. { say("scatter_cm", json!(r(self.soft * 100.))); }
+        if self.coat > 0. { say("coat", json!([r(self.coat), r(self.coat_rough.unwrap_or(0.04))])); }
+        if self.sheen > 0. { say("sheen", json!(r(self.sheen))); }
+        if self.glass > 0. { say("ior", json!(self.ior.unwrap_or(1.5))); }
+        if godot {
+            // Properties of a StandardMaterial3D that Godot's own import of a .glb leaves out.
+            let mut g = Map::new();
+            if self.sheer > 0. { g.insert("transparency".into(), json!("ALPHA_DEPTH_PRE_PASS")); g.insert("backlight_enabled".into(), json!(true)); }
+            if self.glass > 0. { g.insert("transparency".into(), json!("ALPHA")); g.insert("refraction_enabled".into(), json!(true)); }
+            if self.soft > 0. { g.insert("subsurf_scatter_enabled".into(), json!(true)); g.insert("subsurf_scatter_strength".into(), json!(r((self.soft * 40.).min(1.)))); }
+            if self.coat > 0. { g.insert("clearcoat_enabled".into(), json!(true)); g.insert("clearcoat".into(), json!(r(self.coat))); g.insert("clearcoat_roughness".into(), json!(r(self.coat_rough.unwrap_or(0.04)))); }
+            if self.sheen > 0. { g.insert("rim_enabled".into(), json!(true)); g.insert("rim".into(), json!(r(self.sheen * 0.6))); g.insert("rim_tint".into(), json!(0.5)); }
+            if !g.is_empty() { v["godot"] = Value::Object(g); }
+        }
+        v
+    }
+}
+
+/// How light a cloth's nap is, of its colour.
+pub fn nap(x: f64) -> f64 {
+    0.8 * x.max(0.).sqrt() + 0.08
+}
+
+/// How much of the light a sheer cloth stops goes on through it.
+pub const THROUGH: f64 = 0.45;
+
+/// What each material of a model's file is, by its name there: one painted alone keeps what it is in
+/// its set, and a set of several has only what they all may share, how bright it glows.
+pub fn worn(model: &str, texture: Option<&Texture>, all: &[Stuff]) -> Vec<Stuff> {
+    let mut out: Vec<Stuff> = all.to_vec();
+    let Some(t) = texture.filter(|_| !all.is_empty()) else { return out };
+    let own: Vec<&String> = t.mats.iter().map(|m| &m.0).filter(|m| !t.sets.iter().any(|s| s.mats.contains(m))).collect();
+    let sets = t.sets.iter().map(|s| (format!("M_{}_{}", bare(model), s.name), s.mats.iter().collect::<Vec<_>>()));
+    for (name, mats) in std::iter::once((format!("M_{}", bare(model)), own)).chain(sets) {
+        let of: Vec<&Stuff> = all.iter().filter(|s| mats.contains(&&s.name)).collect();
+        match of[..] {
+            [] => {}
+            [one] if mats.len() == 1 => out.push(one.as_worn(name)),
+            _ => {
+                let power = of.iter().filter_map(|s| s.power.or(s.glow.map(|_| 1.))).reduce(f64::max);
+                if power.is_some() {
+                    out.push(Stuff { name, power, ..Default::default() });
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Gives every asset and figure what it is made of, once the whole recipe is read.
+pub fn settle(r: &mut Recipe, all: Vec<Stuff>) -> Result<(), (Span, String)> {
+    let mut known: Vec<String> = Vec::new();
+    let mut used = vec![false; all.len()];
+    let mut give = |text: &str, texture: &mut Option<Texture>| -> Result<Vec<Stuff>, (Span, String)> {
+        let mut own = Vec::new();
+        for (s, u) in all.iter().zip(&mut used) {
+            if text.contains(&serde_json::to_string(&s.name).unwrap_or_default()) {
+                *u = true;
+                own.push(s.clone());
+            }
+        }
+        if let Some(t) = texture {
+            own.iter().try_for_each(|s| fit(t, s))?;
+        }
+        Ok(own)
+    };
+    for a in &mut r.assets {
+        known.extend(a.parts.iter().map(|p| p.mat.clone()));
+        a.stuffs = give(&serde_json::to_string(a).unwrap_or_default(), &mut a.texture)?;
+    }
+    for f in &mut r.figures {
+        known.extend(f.parts.iter().map(|p| p.part.mat.clone()));
+        f.stuffs = give(&serde_json::to_string(f).unwrap_or_default(), &mut f.texture)?;
+    }
+    for (s, _) in all.iter().zip(used).filter(|(_, u)| !u) {
+        let names: Vec<&str> = known.iter().map(String::as_str).collect();
+        let near = crate::starlib::nearest(&s.name, &names).map(str::to_string);
+        r.warnings.push(Warning { at: s.span.clone(), message: format!("material({:?}) is of nothing this recipe makes", s.name), fix: near.map_or_else(|| "give a part mat= that name, or leave it out".into(), |n| format!("material({n:?}, ..)")) });
+    }
+    Ok(())
+}
+
+/// Makes room in how a model is painted for a material that is more than its pictures.
+fn fit(t: &mut Texture, s: &Stuff) -> Result<(), (Span, String)> {
+    let Some(m) = t.mats.iter_mut().find(|m| m.0 == s.name) else { return Ok(()) };
+    if let Some(g) = s.glow.filter(|_| !m.1.layers.iter().any(|l| l.glow.is_some())) {
+        m.1.layers.push(Layer { glow: Some(Paint::One(g)), ..Default::default() });
+    }
+    if !s.apart() {
+        return Ok(());
+    }
+    if let Some(set) = t.sets.iter().find(|x| x.mats.contains(&s.name)) {
+        if set.mats.len() > 1 {
+            return Err((s.span.clone(), format!("material({:?}) is seen through, soft, coated or cut, so it needs a set to itself, and texture() has it in {:?} with others: sets={{..., {:?}: [{:?}]}}", s.name, set.name, bare(&s.name), s.name)));
+        }
+        return Ok(());
+    }
+    // Alone in the model's own set already; or a set of its own is made for it.
+    if t.mats.iter().filter(|m| !t.sets.iter().any(|x| x.mats.contains(&m.0))).count() > 1 {
+        let name: String = bare(&s.name).chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+        t.sets.push(Set { name, mats: vec![s.name.clone()], size: (t.size / 2).max(256), margin: t.margin });
+    }
+    Ok(())
+}
+
+/// A .glb whose materials are what was said of them.
+pub fn dressed(glb: Vec<u8>, stuffs: &[Stuff]) -> Vec<u8> {
+    if stuffs.is_empty() || glb.len() < 20 {
+        return glb;
+    }
+    let end = 20 + u32::from_le_bytes([glb[12], glb[13], glb[14], glb[15]]) as usize;
+    let Some(mut doc) = glb.get(20..end).and_then(|t| serde_json::from_slice::<Value>(t).ok()) else { return glb };
+    let mut said = vec![false; doc["materials"].as_array().map_or(0, Vec::len)];
+    for (m, y) in doc["materials"].as_array_mut().into_iter().flatten().zip(&mut said) {
+        if let Some(s) = stuffs.iter().find(|s| m["name"] == *s.name) {
+            s.onto(m);
+            *y = true;
+        }
+    }
+    if !said.contains(&true) {
+        return glb;
+    }
+    uncoloured(&mut doc);
+    listed(&mut doc);
+    let mut text = serde_json::to_vec(&doc).expect("json");
+    while !text.len().is_multiple_of(4) {
+        text.push(b' ');
+    }
+    let mut out = Vec::with_capacity(20 + text.len() + glb.len() - end);
+    out.extend_from_slice(&glb[..8]);
+    out.extend_from_slice(&((20 + text.len() + glb.len() - end) as u32).to_le_bytes());
+    out.extend_from_slice(&(text.len() as u32).to_le_bytes());
+    out.extend_from_slice(b"JSON");
+    out.extend_from_slice(&text);
+    out.extend_from_slice(&glb[end..]);
+    out
+}
+
+/// Whether a file's material was said by a recipe of this crate.
+pub fn is_said(m: &Value) -> bool {
+    m["extras"]["relay"].is_object()
+}
+
+/// glTF multiplies a material's colour by the vertex colour, and ours holds wear and dirt: what has a
+/// colour of its own does without.
+pub fn uncoloured(doc: &mut Value) {
+    let said: Vec<bool> = doc["materials"].as_array().into_iter().flatten().map(is_said).collect();
+    for p in doc["meshes"].as_array_mut().into_iter().flatten().flat_map(|m| m["primitives"].as_array_mut().into_iter().flatten()) {
+        if p["material"].as_u64().is_some_and(|i| said.get(i as usize) == Some(&true)) {
+            p["attributes"].as_object_mut().map(|a| a.remove("COLOR_0"));
+        }
+    }
+}
+
+/// glTF wants the extensions a file uses named at its top.
+pub fn listed(doc: &mut Value) {
+    let mut all: Vec<String> = doc["extensionsUsed"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect();
+    let had = all.len();
+    for m in doc["materials"].as_array().into_iter().flatten() {
+        let pictures = [&m["pbrMetallicRoughness"]["baseColorTexture"], &m["pbrMetallicRoughness"]["metallicRoughnessTexture"], &m["normalTexture"], &m["occlusionTexture"], &m["emissiveTexture"]];
+        for k in std::iter::once(m).chain(pictures).filter_map(|x| x["extensions"].as_object()).flat_map(|x| x.keys()) {
+            if !all.contains(k) {
+                all.push(k.clone());
+            }
+        }
+    }
+    if all.len() > had {
+        doc["extensionsUsed"] = json!(all);
+    }
+}
+
+/// What a painted material keeps of what was said of it: `said` is it unpainted, `painted` with its pictures.
+pub fn over(said: &Value, painted: Value) -> Value {
+    if !is_said(said) {
+        return painted;
+    }
+    let mut out = said.clone();
+    let there = &said["pbrMetallicRoughness"]["baseColorFactor"][3];
+    for (k, v) in painted.as_object().into_iter().flatten() {
+        out[k] = v.clone();
+    }
+    if there.as_f64().is_some_and(|a| a < 1.) {
+        out["pbrMetallicRoughness"]["baseColorFactor"] = json!([1., 1., 1., there]);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_kind_is_whole_and_says_what_it_needs() {
+        for k in KINDS {
+            let s = Stuff { name: "X".into(), ..Stuff::like(k).unwrap() };
+            let mut m = json!({"name": "X"});
+            s.onto(&mut m);
+            assert!(is_said(&m) && m["pbrMetallicRoughness"]["baseColorFactor"].as_array().unwrap().iter().all(|x| (0. ..=1.).contains(&x.as_f64().unwrap())), "{k}: {m}");
+            assert!(s.needs(false)["blend"].is_string());
+            // A blend and a cut are one or the other.
+            assert_eq!(m["alphaMode"] == "BLEND", s.sheer > 0., "{k}");
+        }
+        assert!(Stuff::like("veal").is_none());
+        let mut m = json!({"name": "X"});
+        Stuff { name: "X".into(), ..Stuff::like("ember").unwrap() }.onto(&mut m);
+        assert_eq!(m["extensions"]["KHR_materials_emissive_strength"]["emissiveStrength"], json!(6.));
+    }
+
+    #[test]
+    fn a_painted_one_keeps_its_pictures_and_what_it_is() {
+        let mut said = json!({"name": "M_Saint_Veil"});
+        Stuff { name: "M_Saint_Veil".into(), ..Stuff::like("veil").unwrap() }.onto(&mut said);
+        let m = over(&said, json!({"name": "M_Saint_Veil", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}));
+        assert!(m["alphaMode"] == "BLEND" && m["pbrMetallicRoughness"]["baseColorTexture"]["index"] == 0 && m["pbrMetallicRoughness"]["baseColorFactor"][3] == json!(0.38), "{m}");
+    }
+}

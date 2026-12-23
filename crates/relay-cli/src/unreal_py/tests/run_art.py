@@ -117,13 +117,21 @@ class Texture2D(Asset):
 
 class Material(Asset):
     def __init__(self):
-        Asset.__init__(self, used_with_skeletal_mesh=False, used_with_morph_targets=False, used_with_instanced_static_meshes=False, used_with_nanite=False)
+        Asset.__init__(self, used_with_skeletal_mesh=False, used_with_morph_targets=False, used_with_instanced_static_meshes=False, used_with_nanite=False,
+                       blend_mode="BLEND_OPAQUE", shading_model="MSM_DEFAULT_LIT", two_sided=False, translucency_lighting_mode=None, translucency_pass=None, refraction_method=None)
+        self.pins = set()
 
 
 class MaterialInstanceConstant(Asset):
     def __init__(self):
         Asset.__init__(self, base_property_overrides=Obj(**dict((k, None) for k in ("override_blend_mode", "blend_mode", "override_two_sided", "two_sided", "override_opacity_mask_clip_value", "opacity_mask_clip_value"))))
         self.parent, self.values = None, {}  # `parent` is a property of the engine's
+        self.override_subsurface_profile, self.subsurface_profile = False, None
+
+
+class SubsurfaceProfile(Asset):
+    def __init__(self):
+        Asset.__init__(self, settings=Obj(**dict.fromkeys(("enable_burley", "enable_mean_free_path", "surface_albedo", "mean_free_path_color", "mean_free_path_distance", "world_unit_scale"))))
 
 
 class LevelSequence(Asset):
@@ -141,7 +149,7 @@ class World(Asset):
     pass
 
 
-KINDS = dict((c.__name__, c) for c in (StaticMesh, SkeletalMesh, Skeleton, AnimSequence, PhysicsAsset, Texture2D, Material, MaterialInstanceConstant))
+KINDS = dict((c.__name__, c) for c in (StaticMesh, SkeletalMesh, Skeleton, AnimSequence, PhysicsAsset, Texture2D, Material, MaterialInstanceConstant, SubsurfaceProfile))
 
 
 def keep(path, asset):
@@ -597,19 +605,22 @@ fake.__dict__.update(
     EditorLoadingAndSavingUtils=Obj(get_dirty_map_packages=lambda: [Obj(get_name=lambda p=p: p) for p in state["dirty"]], get_dirty_content_packages=lambda: [Obj(get_name=lambda p=p: p) for p in state["unsaved"]]),
     LevelEditorSubsystem="level", StaticMeshEditorSubsystem="meshes", EditorActorSubsystem="actors", UnrealEditorSubsystem="editor", get_editor_subsystem=SUBSYSTEMS.__getitem__,
     MaterialFactoryNew=Obj, MaterialInstanceConstantFactoryNew=Obj, LinearColor=lambda r, g, b, a=1.0: Obj(r=r, g=g, b=b, a=a),
-    MaterialProperty=names("MP_BASE_COLOR", "MP_OPACITY", "MP_OPACITY_MASK", "MP_NORMAL", "MP_ROUGHNESS", "MP_METALLIC", "MP_AMBIENT_OCCLUSION", "MP_EMISSIVE_COLOR"),
+    MaterialProperty=names("MP_BASE_COLOR", "MP_OPACITY", "MP_OPACITY_MASK", "MP_NORMAL", "MP_ROUGHNESS", "MP_METALLIC", "MP_AMBIENT_OCCLUSION", "MP_EMISSIVE_COLOR", "MP_SUBSURFACE_COLOR", "MP_CUSTOM_DATA0", "MP_CUSTOM_DATA1", "MP_REFRACTION"),
+    MaterialShadingModel=names("MSM_DEFAULT_LIT", "MSM_TWO_SIDED_FOLIAGE", "MSM_THIN_TRANSLUCENT", "MSM_SUBSURFACE_PROFILE", "MSM_CLEAR_COAT", "MSM_CLOTH"), TranslucencyLightingMode=names("TLM_SURFACE_PER_PIXEL_LIGHTING"),
+    MaterialTranslucencyPass=names("MTP_BEFORE_DOF"), RefractionMode=names("RM_INDEX_OF_REFRACTION"), SubsurfaceProfileFactory=Obj,
     MaterialSamplerType=names("SAMPLERTYPE_COLOR", "SAMPLERTYPE_NORMAL", "SAMPLERTYPE_MASKS"), BlendMode=names("BLEND_OPAQUE", "BLEND_MASKED", "BLEND_TRANSLUCENT"),
     TextureCompressionSettings=names("TC_DEFAULT", "TC_NORMALMAP", "TC_MASKS"), NaniteFallbackTarget=names("PERCENT_TRIANGLES"),
     AnimPoseSpaces=names("LOCAL"), AnimPoseEvaluationOptions=lambda: Obj(should_retarget=False, optional_skeletal_mesh=None),
     AnimPoseExtensions=Obj(get_anim_pose_at_time=lambda clip, t, options: Pose(clip, t), get_bone_names=lambda pose: list(pose.local), get_bone_pose=lambda pose, bone, space: moved(pose.local[bone])),
     MaterialEditingLibrary=Obj(
-        create_material_expression=lambda m, cls, x, y: Obj(**dict.fromkeys(cls)), connect_material_expressions=lambda a, pin, b, onto: True, connect_material_property=lambda e, pin, onto: True, recompile_material=lambda m: None,
+        create_material_expression=lambda m, cls, x, y: Obj(**dict.fromkeys(cls), of=m), connect_material_expressions=lambda a, pin, b, onto: True, connect_material_property=lambda e, pin, onto: e.of.pins.add(onto) or True, recompile_material=lambda m: None,
         set_material_instance_parent=lambda mi, parent: setattr(mi, "parent", parent), update_material_instance=lambda mi: None,
         set_material_instance_vector_parameter_value=set_value, set_material_instance_scalar_parameter_value=set_value, set_material_instance_texture_parameter_value=set_value,
         get_material_instance_vector_parameter_value=lambda mi, name: mi.values[name], get_material_instance_scalar_parameter_value=lambda mi, name: mi.values[name], get_material_instance_texture_parameter_value=lambda mi, name: mi.values.get(name),
         get_texture_parameter_names=lambda m: ["Albedo Texture", "Normal"], get_vector_parameter_names=lambda m: ["Tint"], get_scalar_parameter_names=lambda m: ["Roughness Amount"]),
     MaterialExpressionTextureCoordinate=(), MaterialExpressionMultiply=(), MaterialExpressionScalarParameter=("parameter_name", "default_value"), MaterialExpressionVectorParameter=("parameter_name", "default_value"),
     MaterialExpressionTextureSampleParameter2D=("parameter_name", "texture", "sampler_type"), MaterialExpressionLinearInterpolate=("const_a", "const_b", "const_alpha"),
+    MaterialExpressionFresnel=("exponent",), MaterialExpressionOneMinus=(), MaterialExpressionThinTranslucentMaterialOutput=(),
 )
 MANAGER = Manager()
 sys.modules["unreal"] = fake
@@ -754,6 +765,19 @@ for version in (8, 9):
     check(wider["ok"] and wider["renewed"] == ["SM_Door"] and wider["checked"]["SM_Door"]["size_cm"] == [120., 60., 240.], wider)
     gate = run("gate")
     check(gate["ok"] and world["/Game/Props/SM_Gate"].lods == 3 and run("wider_gate")["ok"], gate)
+    # What is more than a surface gets a parent that is shaded so, its numbers, and no Nanite where it is seen through.
+    lamp = run("lamp")
+    ours, short = lambda slot: world["/Game/Lamp/MI_" + slot], lambda path: path.rsplit("/", 1)[-1]
+    check(lamp["ok"] and "wrong" not in lamp and [short(ours(slot).parent.path) for slot in ("Veil", "Glass", "Wax", "Lacquer", "Velvet", "Leaf", "Ember")] == ["M_Art_Sheer", "M_Art_Glass", "M_Art_Skin", "M_Art_Coat", "M_Art_Cloth", "M_Art_Leaf", "M_Art"], lamp)
+    veil, pane = world["/Game/Relay/M_Art_Sheer"], world["/Game/Relay/M_Art_Glass"]
+    check((veil.blend_mode, veil.translucency_lighting_mode, veil.two_sided, pane.shading_model) == ("BLEND_TRANSLUCENT", "TLM_SURFACE_PER_PIXEL_LIGHTING", True, "MSM_THIN_TRANSLUCENT") and "MP_REFRACTION" in pane.pins and "MP_SUBSURFACE_COLOR" in veil.pins, "how the light is worked out")
+    check(ours("Ember").values["Emissive"].r == 6.0 and ours("Veil").values["Color"].a == 0.38 and ours("Glass").values["IOR"] == 1.33 and ours("Glass").values["Tint"].g == 0.8 and ours("Lacquer").values["CoatRoughness"] == 0.03, "the numbers")
+    wax = ours("Wax")
+    check(wax.override_subsurface_profile and wax.subsurface_profile is world["/Game/Lamp/SSP_Wax"] and wax.subsurface_profile.settings.mean_free_path_distance == 1.4, "how far light wanders in it")
+    check(world["/Game/Lamp/SM_Lamp"].nanite_settings.enabled is False and "new" not in run("lamp") and saved == [], "and again changes nothing")
+    # A veil that is said to be glass later, and one that is only a colour again.
+    other = run("other_lamp")
+    check(other["ok"] and short(ours("Veil").parent.path) == "M_Art_Glass" and short(ours("Glass").parent.path) == "M_Art", other)
     robe = run("robe")
     check(robe["ok"] and robe["checked"]["SK_Robe"]["faces"] == robe["checked"]["A_Robe_Take"]["faces"] == 2 and robe["checked"]["SK_Robe"]["bones"] == 64 and run("other_robe")["ok"], robe)
 

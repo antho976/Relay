@@ -387,7 +387,8 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
     } else {
         push("uv", Severity::Error, "no UVs".into(), "build it from a recipe, or unwrap it".into(), None);
     }
-    if m.rgba8s("color").is_none() {
+    // What is painted has its wear in its pictures, and so has no colour at its corners.
+    if m.rgba8s("color").is_none() && (f.mats.is_empty() || f.mats.iter().any(|m| !f.worn.contains(m))) {
         push("color", Severity::Error, "no vertex colour".into(), "finish it with done()".into(), None);
     }
     // Faces: degenerate, flipped, inside out, open where it must be closed.

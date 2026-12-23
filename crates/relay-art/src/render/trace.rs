@@ -190,6 +190,12 @@ impl Point {
 }
 
 impl Scene {
+    /// The cosine between a way and the way a triangle faces.
+    fn slant(&self, tri: u32, d: V3) -> f32 {
+        let [a, b, c] = self.tris[tri as usize];
+        dot(unit(cross(sub(b, a), sub(c, a))), d)
+    }
+
     fn hit(&self, o: V3, d: V3, camera: bool, r: &mut Sampler) -> Option<Met> {
         if !self.asks {
             return self.tree.first(o, d, f32::MAX, |_| true);
@@ -205,7 +211,11 @@ impl Scene {
                 return true;
             }
             // Its own chance for each face, so two sheets of leaves do not fail together.
-            let a = mat.there(uv(f.uv, m));
+            let a = mat.there_from(uv(f.uv, m), || self.slant(m.tri, d));
+            // The eye sees thin cloth and what is behind it: nothing is left to chance.
+            if camera && mat.over > 0. {
+                return a > 0.;
+            }
             a >= 1. || a > (pick + (m.tri.wrapping_mul(0x9e37_79b9) >> 8) as f32 / 16_777_216.).fract()
         })
     }
@@ -256,7 +266,7 @@ impl Scene {
                     (0..3).for_each(|k| in_glass[k] += mat.absorb[k] * if c < 0. { -m.t } else { m.t });
                 }
             }
-            let a = mat.there(uv(f.uv, m));
+            let a = mat.there_from(uv(f.uv, m), || self.slant(m.tri, d));
             (0..3).for_each(|k| left[k] *= 1. - a + a * lets[k]);
             most(left) > 1e-4
         });
@@ -334,7 +344,7 @@ impl Scene {
         }
         // What comes through rough glass comes from so few ways that aiming all but never finds them:
         // that is left to the path that goes on through it.
-        if l[2] < 0. {
+        if l[2] < 0. && p.s.over <= 0. {
             return [0.; 3];
         }
         let (answer, chance) = p.s.answer(v, l, self.mats[p.mat as usize].table.as_deref());
@@ -418,7 +428,19 @@ impl Scene {
         out.light
     }
 
-    fn go(&self, mut t: Way, out: &mut Seen, rules: &Rules, r: &mut Sampler, places: &mut Option<&mut Vec<Place>>) {
+    fn go(&self, t: Way, out: &mut Seen, rules: &Rules, r: &mut Sampler, places: &mut Option<&mut Vec<Place>>) {
+        let mut past = None;
+        self.going(t, out, rules, r, places, &mut past);
+        if let Some((s, a)) = past {
+            let s: Box<Seen> = s;
+            (out.light, out.air, out.color, out.glow) = (add(out.light, s.light), add(out.air, s.air), add(out.color, s.color), add(out.glow, s.glow));
+            out.normal = add(mul(out.normal, a), mul(s.normal, 1. - a));
+            (out.clear, out.veil, out.shade) = (out.clear + s.clear, out.veil + s.veil, [out.shade[0] + s.shade[0], out.shade[1] + s.shade[1]]);
+        }
+    }
+
+    /// `past`: what the eye sees through the first thin cloth on its way, and how much of the cloth it sees.
+    fn going(&self, mut t: Way, out: &mut Seen, rules: &Rules, r: &mut Sampler, places: &mut Option<&mut Vec<Place>>, past: &mut Option<(Box<Seen>, f32)>) {
         for depth in t.depth..rules.depth {
             t.depth = depth + 1;
             let (o, d) = (t.o, t.d);
@@ -513,6 +535,17 @@ impl Scene {
                 out.subject = face.subject as u32 as f32;
                 t.first = false;
             }
+            // How much of what the eye meets here is this.
+            let mut shows = 1.;
+            if t.eye && self.mats[face.mat as usize].over > 0. {
+                let a = self.mats[face.mat as usize].there_from(uv(face.uv, &h), || self.slant(h.tri, d));
+                if a < 1. {
+                    let mut s = Box::new(Seen::default());
+                    self.go(Way { o: p.start(d), keep: mul(t.keep, 1. - a), ..t.clone() }, &mut s, rules, &mut r.aside(2), places);
+                    *past = Some((s, a));
+                    shows = a;
+                }
+            }
             let v = p.near(mul(d, -1.));
             if most(p.emit) > 0. {
                 let w = match &t.last {
@@ -524,11 +557,16 @@ impl Scene {
                     _ if face.group == u32::MAX => 1.,
                     _ => share(0.),
                 };
-                lit(out, mul(p.emit, w));
+                lit(out, mul(p.emit, w * shows));
                 if t.eye {
-                    let g = by(t.keep, mul(p.emit, 1. / most(p.emit).max(1.)));
+                    let g = by(t.keep, mul(p.emit, shows / most(p.emit).max(1.)));
                     out.glow = add(out.glow, g);
                 }
+            }
+            if shows < 1. {
+                // From here on it is a cloth seen: what is behind it is the other path's.
+                t.keep = mul(t.keep, shows);
+                t.past = false;
             }
             // Glass the eye looks through: nothing is aimed for, so what is behind it is as it is bent.
             let clear = p.s.glass > 0. && (p.s.alpha < 0.1 || t.through || (t.last.is_some() && !rules.caustics));
@@ -540,7 +578,7 @@ impl Scene {
             }
             let mat = &self.mats[p.mat as usize];
             // What falls on its matte part is known already, from others that came here: only its shine goes on.
-            if !t.eye && p.front && mat.soft <= 0. {
+            if !t.eye && p.front && mat.soft <= 0. && mat.over <= 0. {
                 let (matte, rest) = p.s.halves(v[2]);
                 if most(matte) > 0. {
                     if let Some(l) = self.known(&p, &t, r, places) {
@@ -577,7 +615,7 @@ impl Scene {
             }
             // Nor from inside glass, where every light is through a border that bends its way.
             let aims = !p.s.is_mirror() && !((clear || !p.front) && p.s.glass >= 1.);
-            let odds = aims.then(|| self.lights.odds(p.at, if p.s.glass > 0. { None } else { Some(p.ng) }));
+            let odds = aims.then(|| self.lights.odds(p.at, if p.s.glass > 0. || p.s.over > 0. { None } else { Some(p.ng) }));
             if let Some(o) = &odds {
                 let l = by(t.keep, self.aimed(&p, v, o, rules, r));
                 out.light = add(out.light, if t.bounced > 0 { dimmed(l, rules.clamp) } else { l });
@@ -612,7 +650,7 @@ impl Scene {
         }
         t.keep = by(t.keep, b.keep);
         t.past &= b.glass && !on;
-        if !on && !p.s.thin {
+        if !on && !p.s.thin && b.glass {
             if p.front { t.inside.put(p.mat) } else { t.inside.take(p.mat) }
         }
         // Under a soft surface light wanders before it comes out again.
@@ -636,7 +674,7 @@ impl Scene {
         } else {
             (t.eye, t.through) = (false, false);
             // A mirror's way: nothing else could have found what is there.
-            t.last = odds.filter(|_| pdf > 0. && on).map(|o| (p.at, o, pdf));
+            t.last = odds.filter(|_| pdf > 0. && (on || !b.glass)).map(|o| (p.at, o, pdf));
             t.bounced += 1;
             // A shine seen in a matte thing is blurred: sharp, it would be a speck.
             t.least = t.least.max(if b.alpha >= 1. { 0.12 } else { b.alpha * 0.5 });

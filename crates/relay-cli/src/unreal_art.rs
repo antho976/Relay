@@ -210,6 +210,34 @@ impl Glb {
     }
 }
 
+/// What a material is that no picture and no colour says: which of Unreal's ways of shading it needs,
+/// and the numbers of it. None for a plain one.
+fn special(material: &Value) -> Option<Value> {
+    let (more, own) = (&material["extensions"], &material["extras"]["relay"]);
+    let number = |value: &Value, or: f64| (value.as_f64().unwrap_or(or) * 1e4).round() / 1e4;
+    let color = |value: &Value, or: f64| -> Vec<f64> { (0..3).map(|n| number(&value[n], or)).collect() };
+    let (glass, coat, sheen) = (&more["KHR_materials_transmission"], &more["KHR_materials_clearcoat"], &more["KHR_materials_sheen"]);
+    let (through, soft, seen) = (number(&more["KHR_materials_diffuse_transmission"]["diffuseTransmissionFactor"], 0.), number(&own["soft"], 0.), material["alphaMode"].as_str().unwrap_or("OPAQUE"));
+    Some(if number(&glass["transmissionFactor"], 0.) > 0. {
+        // Glass coloured by its depth has its colour there, and is clear at its face.
+        let deep = &more["KHR_materials_volume"];
+        let tint = if deep["attenuationDistance"].is_number() { &deep["attenuationColor"] } else { &material["pbrMetallicRoughness"]["baseColorFactor"] };
+        json!({"kind": "Glass", "Transmission": number(&glass["transmissionFactor"], 0.), "IOR": number(&more["KHR_materials_ior"]["ior"], 1.5), "Tint": color(tint, 1.)})
+    } else if seen == "BLEND" {
+        json!({"kind": "Sheer", "Through": through})
+    } else if through > 0. || soft > 0. && seen == "MASK" {
+        json!({"kind": "Leaf", "Through": if through > 0. { through } else { 0.5 }})
+    } else if soft > 0. {
+        json!({"kind": "Skin", "scatter_cm": number(&json!(soft * 100.), 0.), "under": color(if own["under"].is_array() { &own["under"] } else { &material["pbrMetallicRoughness"]["baseColorFactor"] }, 1.)})
+    } else if number(&coat["clearcoatFactor"], 0.) > 0. {
+        json!({"kind": "Coat", "Coat": number(&coat["clearcoatFactor"], 0.), "CoatRoughness": number(&coat["clearcoatRoughnessFactor"], 0.)})
+    } else if color(&sheen["sheenColorFactor"], 0.).iter().any(|c| *c > 0.) {
+        json!({"kind": "Cloth", "Sheen": color(&sheen["sheenColorFactor"], 0.), "Cloth": 1.})
+    } else {
+        return None;
+    })
+}
+
 /// What a picture is, by how its name ends: `T_Oak_N.png`.
 fn role(name: &str) -> Option<&'static str> {
     let end = name.rsplit('_').next().filter(|end| end.len() < name.len())?.to_ascii_lowercase();
@@ -292,7 +320,7 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
         for (picture, as_what) in [(&normal, "normal"), (&orm, "orm"), (&ao, "linear"), (&color, "color"), (&glow, "glow")] { if let Some(picture) = picture { used.entry(picture.clone()).or_insert(as_what); } }
         let number = |value: &Value, or: f64| (value.as_f64().unwrap_or(or) * 1e4).round() / 1e4;
         let glows: Vec<f64> = (0..3).map(|n| number(&material["emissiveFactor"][n], 0.) * number(&more["KHR_materials_emissive_strength"]["emissiveStrength"], 1.)).collect();
-        materials.push(json!({
+        let mut one = json!({
             "name": sane(material["name"].as_str().unwrap_or_default()),
             // One with a name alone says nothing of how it looks: the project's own is meant.
             "bare": !(surface.is_object() && surface.as_object().is_some_and(|has| !has.is_empty()) || normal.is_some() || glow.is_some() || glows.iter().any(|g| *g > 0.)),
@@ -301,7 +329,9 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
             // The dark of the corners counts only where it is in the same picture.
             "pictures": {"color": color, "normal": normal, "orm": orm, "glow": glow}, "dark": ao.is_some() && ao == orm,
             "two_sided": material["doubleSided"] == true, "alpha": material["alphaMode"].as_str().unwrap_or("OPAQUE"), "cutoff": number(&material["alphaCutoff"], 0.5),
-        }));
+        });
+        if let Some(special) = special(material) { one["special"] = special; }
+        materials.push(one);
     }
     let pictures: Vec<Value> = used.iter().map(|(picture, as_what)| json!({"name": picture, "role": as_what, "part": parts.get(picture)})).collect();
 

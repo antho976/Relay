@@ -3,6 +3,7 @@
 //! [`mats`]) become the three pictures a game wants: colour, normal, and occlusion with roughness
 //! and metal. No Blender and no painting program.
 
+pub mod stuff;
 pub mod bake;
 pub mod bc;
 pub mod check;
@@ -49,6 +50,9 @@ pub struct Layer {
     pub glow: Option<Paint>,
     /// Darkens or tints what is under it rather than hiding it.
     pub multiply: bool,
+    /// How much of the material is there at all, 0 to 1: lace, leaves, torn cloth.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alpha: Option<Field>,
 }
 
 impl Layer {
@@ -56,7 +60,7 @@ impl Layer {
         fn of(p: &Option<Paint>) -> Option<&Field> {
             match p { Some(Paint::Ramp(f, _)) => Some(f), _ => None }
         }
-        [self.rough.as_ref(), self.metal.as_ref(), self.height.as_ref(), self.mask.as_ref(), of(&self.color), of(&self.glow)].into_iter().flatten()
+        [self.rough.as_ref(), self.metal.as_ref(), self.height.as_ref(), self.mask.as_ref(), of(&self.color), of(&self.glow), self.alpha.as_ref()].into_iter().flatten()
     }
 }
 
@@ -196,6 +200,11 @@ impl Maps {
 
     pub fn get(&self, k: Kind) -> Option<&Arc<Vec<u8>>> {
         self.files.iter().find(|f| f.0 == k).map(|f| &f.1)
+    }
+
+    /// Whether its colour picture says where it is not there.
+    pub fn has_holes(&self) -> bool {
+        self.get(Kind::Color).is_some_and(|b| b.get(25) == Some(&6))
     }
 
     pub fn bytes(&self) -> usize {
@@ -369,6 +378,9 @@ impl Maps {
         if let Some(glow) = image(Kind::Glow, "E") {
             mat["emissiveTexture"] = glow;
             mat["emissiveFactor"] = json!([1., 1., 1.]);
+        }
+        if self.has_holes() {
+            (mat["alphaMode"], mat["doubleSided"]) = (json!("MASK"), json!(true));
         }
         (mat, images)
     }

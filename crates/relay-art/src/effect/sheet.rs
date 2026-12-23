@@ -128,14 +128,15 @@ pub fn draw(ask: &Ask) -> Result<Made, String> {
         })));
     }
 
-    // What it touches: a frame cut by its own side shows as a straight edge in the game.
     let mut find: Vec<String> = Vec::new();
     if n != ask.frames as usize {
         find.push(format!("{n} frames, not {}: the sheet is full, {cols} by {rows}", ask.frames));
     }
-    let edge = frames.iter().map(|f| (0..size[1]).flat_map(|y| [y * size[0], y * size[0] + size[0] - 1]).chain(0..size[0]).map(|i| f.px[i].there).fold(0., f32::max)).fold(0., f32::max);
-    if edge > 0.12 {
-        find.push(format!("a frame is cut by its side ({:.0}% there): less wind, or another seed", edge * 100.));
+    // Where it starts to go: much of it there would be seen to end.
+    let near = (size[0] as f32 * BORDER * 1.2) as usize;
+    let edge = frames.iter().map(|f| (0..size[1]).flat_map(|y| [y * size[0] + near, (y + 1) * size[0] - 1 - near]).map(|i| f.px[i].there).fold(0., f32::max)).fold(0., f32::max);
+    if edge > 0.75 {
+        find.push(format!("it goes out at the side of its frame ({:.0}% there): less wind, or another seed", edge * 100.));
     }
     let covers = frames.iter().flat_map(|f| &f.px).map(|p| p.there).sum::<f32>() / (n * size[0] * size[1]) as f32;
     let there = frames.iter().map(|f| f.px.iter().map(|p| p.there).fold(0., f32::max)).fold(0., f32::max);
@@ -224,6 +225,9 @@ fn shown(p: &Px, ask: &Ask) -> [f32; 4] {
     [c[0], c[1], c[2], there]
 }
 
+/// The share of a frame, at its sides and its top, over which what is in it goes.
+const BORDER: f32 = 0.09;
+
 /// Straight through the smoke from the front, light worked out on the smoke's own places.
 fn look(c: &Cloud, ask: &Ask, on: f32, win: Window, size: [usize; 2]) -> Vec<Px> {
     let n = c.n;
@@ -286,12 +290,17 @@ fn look(c: &Cloud, ask: &Ask, on: f32, win: Window, size: [usize; 2]) -> Vec<Px>
         o
     }).collect();
     let scale = [win.size[0] / size[0] as f32, win.size[1] / size[1] as f32];
+    // It is gone before the sides and the top of its frame: what a side cuts is a straight edge in the game.
+    let gone = |t: f32| { let t = (t / BORDER).clamp(0., 1.); t * t * (3. - 2. * t) };
     // A pixel that is as wide as a place or so is looked through once.
     let fine = if scale[1] < c.step * 1.4 { 1 } else { 2usize };
     (0..size[0] * size[1]).into_par_iter().with_min_len(256).map(|i| {
         let (x, y) = (i % size[0], i / size[0]);
         let mut out = Px::default();
-        let part = 1. / (fine * fine) as f32;
+        let part = {
+            let (u, v) = ((x as f32 + 0.5) / size[0] as f32, (y as f32 + 0.5) / size[1] as f32);
+            gone(u.min(1. - u)) * gone(v) / (fine * fine) as f32
+        };
         for k in 0..fine * fine {
             let f = [(k % fine) as f32 + 0.5, (k / fine) as f32 + 0.5].map(|f| f / fine as f32);
             let p = [win.lo[0] + (x as f32 + f[0]) * scale[0], win.lo[1] + (size[1] as f32 - y as f32 - f[1]) * scale[1]];

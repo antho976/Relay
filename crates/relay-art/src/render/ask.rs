@@ -115,6 +115,9 @@ pub struct MatAsk {
     pub emit: Option<V3>,
     pub power: Option<f32>,
     pub soft: Option<f32>,
+    /// How much is seen through it: cloth.
+    pub sheer: Option<f32>,
+    pub sheen: Option<f32>,
     pub shine: Option<f32>,
     pub alpha: Option<f32>,
     pub wear: Option<V3>,
@@ -126,7 +129,7 @@ pub struct MatAsk {
     pub uvscale: Option<f32>,
 }
 
-const MAT: &[&str] = &["like", "color", "rough", "metal", "coat", "coat_rough", "glass", "ior", "depth", "thin", "emit", "power", "soft", "shine", "alpha", "wear", "dirt", "color_map", "normal_map", "orm_map", "emit_map", "tile", "uvscale"];
+const MAT: &[&str] = &["like", "color", "rough", "metal", "coat", "coat_rough", "glass", "ior", "depth", "thin", "emit", "power", "glow", "soft", "sheer", "sheen", "shine", "alpha", "wear", "dirt", "color_map", "normal_map", "orm_map", "emit_map", "tile", "uvscale"];
 
 /// Where a material's pictures come from.
 pub struct Sources<'a> {
@@ -152,7 +155,7 @@ impl MatAsk {
             like: text("like")?, color: o.color("color")?, rough: part("rough")?, metal: part("metal")?, coat: part("coat")?, coat_rough: part("coat_rough")?,
             glass: match o.get("glass") { Some(Value::Bool(b)) => Some(*b as u32 as f32), _ => part("glass")? },
             ior: o.get("ior").map(|_| o.part("ior", 1.5, 1., 4.)).transpose()?, depth: any("depth")?, thin: o.get("thin").map(|_| o.flag("thin", false)).transpose()?,
-            emit: o.color("emit")?, power: any("power")?, soft: any("soft")?, shine: any("shine")?, alpha: part("alpha")?, wear: o.color("wear")?, dirt: o.color("dirt")?,
+            emit: o.color("emit")?.or(o.color("glow")?), sheer: part("sheer")?, sheen: part("sheen")?, power: any("power")?, soft: any("soft")?, shine: any("shine")?, alpha: part("alpha")?, wear: o.color("wear")?, dirt: o.color("dirt")?,
             maps: [text("color_map")?, text("normal_map")?, text("orm_map")?, text("emit_map")?], tile: text("tile")?, uvscale: any("uvscale")?,
         })
     }
@@ -210,6 +213,12 @@ impl MatAsk {
             if a < 1. && o.holes == Holes::None {
                 o.holes = Holes::Blend;
             }
+        }
+        if let Some(s) = self.sheer {
+            (o.alpha, o.over, o.holes) = if s > 0. { (1. - s, crate::tex::stuff::THROUGH as f32, Holes::Blend) } else { (1., 0., Holes::None) };
+        }
+        if let Some(s) = self.sheen {
+            o.sheen = o.color.map(|c| crate::tex::stuff::nap(c as f64) as f32 * s);
         }
         o.wear = self.wear.or(o.wear);
         o.dirt = self.dirt.or(o.dirt);

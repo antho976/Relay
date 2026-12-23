@@ -69,6 +69,9 @@ pub fn asset_key(asset: &AssetRecipe, parts: &[Key]) -> Key {
     if let Some(t) = &asset.texture {
         h.update(b"texture").update(texture_text(t).as_bytes());
     }
+    if !asset.stuffs.is_empty() {
+        h.update(b"stuffs").update(serde_json::to_string(&asset.stuffs).expect("stuffs").as_bytes());
+    }
     *h.finalize().as_bytes()
 }
 

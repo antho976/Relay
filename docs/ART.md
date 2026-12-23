@@ -356,6 +356,34 @@ Sparser versions and broken pieces wear the same pictures as the whole: their fi
 What it does not do: (no UDIMs), no compressed pictures for phones
 (ASTC), no separate position or id maps, no text on decals.
 
+### What no picture says
+
+`material("Veil", like="veil")`, anywhere in a recipe, says what a slot is beyond colour, shine and metal: seen through,
+glass, light under the surface, a coat, a sheen, a glow over 1, holes. `relay-art spec materials` has the 23 ready ones
+and every option. It is said once (`tex/stuff.rs`) and read by all that draws or writes the slot:
+
+| Said | In the `.glb` | In Unreal (`ue_model {art}`) | Godot 4.7 reads of it |
+| --- | --- | --- | --- |
+| `sheer` | alpha, BLEND, two-sided, `diffuse_transmission` | `M_Art_Sheer`: translucent, lit at each pixel, two-sided foliage | alpha, two-sided |
+| `glass` | `transmission`, `volume`, `ior` | `M_Art_Glass`: thin translucent, its tint, refraction | nothing: a solid colour |
+| `soft` | `extras.relay` (`soft`, `under`) | `M_Art_Skin` and a profile `SSP_<name>` | nothing |
+| `coat` | `clearcoat` | `M_Art_Coat`: clear coat | nothing |
+| `sheen` | `sheen` | `M_Art_Cloth`: cloth | nothing |
+| `cut` and `tex.layer(alpha=)` | MASK, two-sided, alpha in the colour picture | `M_Art_Leaf`: masked, two-sided foliage | all |
+| `glow`, `power` | emissive and `emissive_strength` | the strength on the instance | all |
+
+- `manifest.json` lists the same under `materials`, for each asset that has any, so a script for another engine need not read
+  the `.glb`; with `engine="godot"` it also says what to set by hand there (`godot`).
+- A slot that is painted and is one of these gets a set of pictures of its own, and a material with it (`M_Shrine_Lace`).
+- **Sheer cloth is not drawn by chance.** The eye's path parts in two, one lit on the cloth and one going on through it, each
+  weighed by its share, so a veil has the noise of a wall. From the side it is denser, as weave is. In Unreal it is
+  translucent and lit at each pixel for the same reason: a dithered mask needs frames to settle, and a still has one.
+- Unreal draws no Nanite mesh with a translucent part, so the import leaves it off for a mesh that has one: make a lantern's glass
+  an asset of its own.
+- **Not run in an editor.** The names the import uses were looked up in the source of 5.8.2 and 5.9.0 and the script runs against
+  stand-ins (`unreal_py/tests/run_art.py`). The step for a real one is written (`lamp` in `real_import.py`):
+  `RELAY_UE_ENGINE=... cargo test -p relay-cli --bin relay what_a_real_editor -- --ignored`.
+
 ## Renders
 
 `art_render` draws finished pictures (icons, sprites, menu and promo art) by following paths of light
@@ -381,6 +409,8 @@ numbers whether to look again. A picture whose ask, models and textures have not
 - **Surfaces:** glTF's metal and roughness with its textures, a clear coat, glass that is rough or
   coloured by depth, thin panes, light under skin and wax, vertex wear and dirt. No light is made or
   lost: a white thing in white light cannot be seen (a test, within 2.5%, for eight materials).
+- **What the file or `material()` says counts:** alpha, glow strength, transmission, coat, sheen and light under the surface of any
+  `.glb`; `mats=` goes over it with the same words (`sheer`, `sheen`, `glow`).
 - **Glass lets shadow rays straight through, tinted,** so what stands in a glass case is lit
   cleanly. Bright patterns gathered by a lens need `caustics=True`, which is slow and grainy.
 - **Light found once is shared:** what falls on matte places a path meets second hand is kept in
@@ -407,7 +437,8 @@ Time and memory (release build, 16 threads, other work running) are in `docs/per
 a 512 px icon in a second or two, a 1080p studio picture in 5 to 7 s, glass in a white room at 1080p in 13 to 15 s,
 all under 270 MB. A large picture is drawn and cleaned in bands, so its size costs little memory.
 
-`draft=True` answers in about half a second at 512 px (24 samples at most, coarse air), to place things by.
+`draft=True` answers in half a second at 512 px, two with haze and smoke in it (24 samples at most, coarse air), to place things by.
+A recipe's own `size` is made small for it, keeping its shape.
 
 Not done: `.exr` skies (`.hdr` is read), hair,
 motion blur, displacement, lamps seen through `caustics=False` glass as bright patterns, and an
@@ -546,7 +577,8 @@ f.add(solid.tube(ponytail, .03), "Hair", at="head+0,.08,.12", swing=True)      #
 `art_export(..., engine="godot")` (`--godot` on the command line) writes the same models under the names
 Godot's importer acts on: hulls end in `-convcolonly`, so they become collision shapes instead of a
 second visible mesh, and looping clips end in `-loop`, so they loop. Read back from
-Godot 4.7 to be sure of both. Wear and dirt stay in the vertex colours for a shader. Godot makes its own LODs.
+Godot 4.7 to be sure of both. What it reads of `material()` is in the table under Textures; for the rest `godot` in the manifest names
+the switch of its StandardMaterial3D. Wear and dirt stay in the vertex colours for a shader. Godot makes its own LODs.
 A `_LOD1` or broken piece of a painted model still names the whole's material and holds no pictures:
 give it that material in the scene. Pictures beside a model want `green="godot"` in `texture()`; `out="dds"` gives ones it loads as they are.
 

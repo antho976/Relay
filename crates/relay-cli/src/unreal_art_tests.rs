@@ -7,15 +7,36 @@ type Move = (&'static str, f32, f32);
 /// (in the order of the alphabet, as it exports them), a painted material and three pictures.
 struct Draw { half: f32, clips: Vec<Move>, picture: u8, bones: Vec<(&'static str, Option<usize>, [f32; 3])>, hulls: usize, slots: Vec<&'static str>, rough: f32, skinned: bool,
     /// Shapes of the face, all moved from nothing to whole in every clip; bones more, one below the other; and a socket.
-    faces: Vec<&'static str>, tail: usize, socket: bool }
+    faces: Vec<&'static str>, tail: usize, socket: bool,
+    /// Its materials as the file has them, each on a box of its own; none for plain ones.
+    stuffs: Vec<Value> }
 
 impl Draw {
     fn man(clips: &[Move]) -> Draw {
         let bones = vec![("root", None, [0., 0., 0.]), ("pelvis", Some(0), [0., 0.9, 0.]), ("spine_01", Some(1), [0., 0.3, 0.02]), ("hand_r", Some(2), [-0.5, 0.2, 0.1])];
-        Draw { half: 0.3, clips: clips.to_vec(), picture: 90, bones, hulls: 0, slots: vec!["M_Man"], rough: 1., skinned: true, faces: vec![], tail: 0, socket: false }
+        Draw { half: 0.3, clips: clips.to_vec(), picture: 90, bones, hulls: 0, slots: vec!["M_Man"], rough: 1., skinned: true, faces: vec![], tail: 0, socket: false, stuffs: vec![] }
     }
 
-    fn door() -> Draw { Draw { half: 0.5, clips: vec![], picture: 0, bones: vec![], hulls: 1, slots: vec!["Oak"], rough: 1., skinned: false, faces: vec![], tail: 0, socket: false } }
+    fn door() -> Draw { Draw { half: 0.5, clips: vec![], picture: 0, bones: vec![], hulls: 1, slots: vec!["Oak"], rough: 1., skinned: false, faces: vec![], tail: 0, socket: false, stuffs: vec![] } }
+
+    /// A lamp of materials that are more than a surface, written as relay-art writes them.
+    fn lamp() -> Draw {
+        let one = |name: &str, color: [f64; 4], more: Value, own: Value| {
+            let mut m = json!({"name": name, "pbrMetallicRoughness": {"baseColorFactor": color, "metallicFactor": 0., "roughnessFactor": 0.4}, "extras": {"relay": own}});
+            for (key, value) in more.as_object().unwrap() { m[key] = value.clone(); }
+            m
+        };
+        let said = |name: &str, value: Value| json!({"extensions": {name: value}});
+        Draw { stuffs: vec![
+            one("Veil", [0.86, 0.83, 0.76, 0.38], json!({"alphaMode": "BLEND", "doubleSided": true, "extensions": {"KHR_materials_diffuse_transmission": {"diffuseTransmissionFactor": 0.45}}}), json!({"sheer": 0.62})),
+            one("Glass", [1.; 4], json!({"extensions": {"KHR_materials_transmission": {"transmissionFactor": 1.}, "KHR_materials_ior": {"ior": 1.33}, "KHR_materials_volume": {"attenuationDistance": 1.5, "attenuationColor": [0.55, 0.8, 0.82]}}}), json!({})),
+            one("Wax", [0.82, 0.72, 0.52, 1.], json!({}), json!({"soft": 0.014, "under": [0.82, 0.72, 0.52]})),
+            one("Lacquer", [0.5, 0., 0., 1.], said("KHR_materials_clearcoat", json!({"clearcoatFactor": 1., "clearcoatRoughnessFactor": 0.03})), json!({})),
+            one("Velvet", [0.3, 0., 0.1, 1.], said("KHR_materials_sheen", json!({"sheenColorFactor": [0.6, 0.4, 0.4]})), json!({})),
+            one("Leaf", [0.2, 0.4, 0.1, 1.], json!({"alphaMode": "MASK", "alphaCutoff": 0.5, "doubleSided": true}), json!({"soft": 0.001, "under": [0.2, 0.4, 0.1]})),
+            one("Ember", [0.03, 0.02, 0.02, 1.], json!({"emissiveFactor": [1., 0.25, 0.], "extensions": {"KHR_materials_emissive_strength": {"emissiveStrength": 6.}}}), json!({})),
+        ], slots: vec!["Veil", "Glass", "Wax", "Lacquer", "Velvet", "Leaf", "Ember"], ..Draw::door() }
+    }
 
     fn png(&self, role: u8) -> Vec<u8> {
         let picture = image::RgbImage::from_fn(16, 16, |x, y| match role { 0 => image::Rgb([self.picture, (x * 15) as u8, 60]), 1 => image::Rgb([128, 128, 255]), _ => image::Rgb([255, 120 + y as u8, 0]) });
@@ -92,6 +113,7 @@ impl Draw {
         let far: Vec<f32> = at.chunks(3).flat_map(|p| if p[1] > 2. * self.half { [p[0], 0.5, 0.] } else { [0.; 3] }).collect();
         let shapes: Vec<Value> = self.faces.iter().map(|_| json!({"POSITION": row(&floats(&far), 24, 5126, "VEC3", &mut views, json!({"min": [-self.half, 0., 0.], "max": [self.half, 0.5, 0.]}))})).collect();
         let mut meshes = vec![json!({"name": name, "primitives": [{"attributes": attributes, "indices": index, "material": 0}]})];
+        if !self.stuffs.is_empty() { meshes[0]["primitives"] = (0..self.stuffs.len()).map(|slot| json!({"attributes": attributes, "indices": index, "material": slot})).collect(); }
         if !shapes.is_empty() {
             meshes[0]["primitives"][0]["targets"] = json!(shapes);
             meshes[0]["weights"] = json!(vec![0.; shapes.len()]);
@@ -119,6 +141,7 @@ impl Draw {
             doc["textures"] = json!([{"source": 0}, {"source": 1}, {"source": 2}]);
             doc["materials"][0] = json!({"name": self.slots[0], "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicRoughnessTexture": {"index": 2}, "roughnessFactor": self.rough}, "normalTexture": {"index": 1}, "occlusionTexture": {"index": 2}});
         }
+        if !self.stuffs.is_empty() { doc["materials"] = json!(self.stuffs); }
         doc["bufferViews"] = json!(views);
         doc["accessors"] = json!(accessors);
         while !bytes.len().is_multiple_of(4) { bytes.push(0); }
@@ -175,6 +198,11 @@ fn steps(dir: &Path) {
     steps("gate", "art", &[("SM_Gate.glb", &gate), ("SM_Gate_LOD1.glb", &far), ("SM_Gate_LOD2.glb", &far)], json!({"into": "/Game/Props"}));
     let (gate, far) = (Draw { half: 0.7, socket: true, ..Draw::door() }, Draw { half: 0.7, hulls: 0, ..Draw::door() });
     steps("wider_gate", "art", &[("SM_Gate.glb", &gate), ("SM_Gate_LOD1.glb", &far), ("SM_Gate_LOD2.glb", &far)], json!({"into": "/Game/Props"}));
+    step("lamp", "art", "SM_Lamp.glb", &Draw::lamp(), json!({"into": "/Game/Lamp", "nanite": null}));
+    let mut other = Draw::lamp();
+    let glass = other.stuffs[1].clone();
+    (other.stuffs[1]["extensions"], other.stuffs[0]["extensions"], other.stuffs[0]["alphaMode"]) = (json!({}), glass["extensions"].clone(), json!("OPAQUE"));
+    step("other_lamp", "art", "SM_Lamp.glb", &other, json!({"into": "/Game/Lamp"}));
     // A body in a robe: shapes its clips move, and the bones of cloth that swings.
     let robe = Draw { faces: vec!["blink", "fold_01"], tail: 60, socket: true, ..Draw::man(&[about, take]) };
     steps("robe", "art", &[("SK_Robe.glb", &robe), ("SK_Robe_LOD1.glb", &Draw { clips: vec![], ..Draw { faces: vec!["blink", "fold_01"], tail: 60, socket: true, ..Draw::man(&[]) } })], json!({"into": "/Game/Robe"}));
@@ -212,6 +240,12 @@ fn a_file_says_what_the_game_has_to_have_of_it() {
     let part = |said: &Value, list: &str, name: &str| said[list].as_array().unwrap().iter().find(|one| one["name"] == name).unwrap()["part"].clone();
     assert_eq!((&said["part"], part(&said, "clips", "Out"), part(&said, "pictures", "T_Man_N")), (&again["part"], part(&again, "clips", "Out"), part(&again, "pictures", "T_Man_N")));
     assert!(part(&said, "clips", "Take") != part(&again, "clips", "Take") && part(&said, "pictures", "T_Man_BC") != part(&again, "pictures", "T_Man_BC"));
+    // A plain material says nothing special, so that what is in a game already is not touched for it.
+    assert!(said["materials"][0].get("special").is_none());
+    std::fs::write(dir.path().join("SM_Lamp.glb"), Draw::lamp().glb()).unwrap();
+    let lamp = facts(&dir.path().join("SM_Lamp.glb"), &[]).unwrap();
+    let ways: Vec<_> = lamp["materials"].as_array().unwrap().iter().map(|m| m["special"]["kind"].as_str().unwrap_or("")).collect();
+    assert_eq!((ways, &lamp["materials"][6]["glows"]), (vec!["Sheer", "Glass", "Skin", "Coat", "Cloth", "Leaf", ""], &json!([6., 1.5, 0.])));
     std::fs::write(&file, Draw { half: 0.31, ..Draw::man(&[]) }.glb()).unwrap();
     assert_ne!(facts(&file, &[]).unwrap()["part"], said["part"]);
 

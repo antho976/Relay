@@ -8,6 +8,7 @@ use crate::recipe::{Act, AssetRecipe, ClipRecipe, Collide, Done, FigureRecipe, R
 use crate::rig::{Clip, Figure};
 use crate::shapes::part_mesh;
 use crate::solid::Files;
+use crate::tex::stuff::{dressed, Stuff};
 use rayon::prelude::*;
 use relay_mesh::{Mesh, Report};
 use std::path::Path;
@@ -28,6 +29,8 @@ pub struct Built {
     pub cloth: Vec<(usize, crate::cloth::Said)>,
     /// What its shape says that a picture would show (`check::looks`).
     pub looks: Vec<crate::check::Look>,
+    /// What its materials are beyond their pictures, by their names in the file.
+    pub stuffs: Vec<Stuff>,
 }
 
 impl Built {
@@ -91,6 +94,8 @@ pub struct Made {
     pub key: Key,
     pub figure: Arc<Figure>,
     pub lods: Vec<Arc<Figure>>,
+    /// What its materials are beyond their pictures, by their names in the file.
+    pub stuffs: Vec<Stuff>,
     /// Nothing of it was made anew.
     pub cached: bool,
     pub ms: f64,
@@ -231,6 +236,8 @@ impl Engine {
         r.parts.iter().for_each(|p| crate::solid::files_of(&p.part.shape, &mut reads));
         // A body is made once however it is painted.
         let texture = said.as_object_mut().and_then(|o| o.remove("texture"));
+        // Nor for what it is made of: that is said of its materials at the end.
+        let stuffs = said.as_object_mut().and_then(|o| o.remove("stuffs"));
         let body_key = hash(&said, &reads, &[]);
         let kept = self.bodies.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == body_key).map(|(_, b)| b.clone());
         let mut cached = kept.is_some();
@@ -331,7 +338,17 @@ impl Engine {
             m
         });
         mended.onto(&mut figure, &mut lods);
-        Ok(Made { key: hash(&serde_json::Value::Null, &[], &[&[body_key], &painted_key[..], &keys[..]].concat()), figure: Arc::new(figure), lods: lods.into_iter().map(Arc::new).collect(), cached, ms: ms(t) })
+        let worn = crate::tex::stuff::worn(&r.name, r.texture.as_ref(), &r.stuffs);
+        if !worn.is_empty() {
+            for f in std::iter::once(&mut figure).chain(&mut lods) {
+                if f.look.materials.len() != f.mats.len() {
+                    f.look.materials = f.mats.iter().map(|m| crate::gltf::plain_material(m)).collect();
+                }
+                let Figure { look, mats, .. } = f;
+                look.materials.iter_mut().zip(mats.iter()).filter_map(|(m, n)| Some((m, worn.iter().find(|s| s.name == *n)?))).for_each(|(m, s)| s.onto(m));
+            }
+        }
+        Ok(Made { key: hash(&stuffs.unwrap_or_default(), &[], &[&[body_key], &painted_key[..], &keys[..]].concat()), figure: Arc::new(figure), lods: lods.into_iter().map(Arc::new).collect(), stuffs: worn, cached, ms: ms(t) })
     }
 
     /// A figure's body with its pictures. `light`: the skin as it was grown is baked onto the one
@@ -488,13 +505,14 @@ impl Engine {
                 f
             }
         };
+        let worn = crate::tex::stuff::worn(&asset.name, asset.texture.as_ref(), &asset.stuffs);
         let mut lods = Vec::new();
         for share in &done.lods {
             let mesh = crate::solid::fewer(&finished.mesh, ((finished.mesh.faces() as f64 * share) as usize).max(4), 0.).map_err(wrong)?;
             let mesh = if finished.maps.is_some() { untinted(mesh) } else { mesh };
             // The nearest one's pictures serve them all: only their material's name is here.
             let far = Finished { mesh, collision: Vec::new(), maps: None, ..finished.clone() };
-            lods.push((far.mesh.faces(), crate::gltf::write_glb(&far)));
+            lods.push((far.mesh.faces(), dressed(crate::gltf::write_glb(&far), &worn)));
         }
         let mut pieces = Vec::new();
         if let Some(s) = &done.shatter {
@@ -520,7 +538,7 @@ impl Engine {
                     f.worn = maps.all().map(|m| m.material.clone()).collect();
                     f.mesh = untinted(f.mesh);
                 }
-                (Arc::new(whole(*h.finalize().as_bytes(), f)), at)
+                (Arc::new(whole(*h.finalize().as_bytes(), f, &worn)), at)
             }).collect();
         }
         let mut cloth = Vec::new();
@@ -529,7 +547,7 @@ impl Engine {
             crate::cloth::said(&p.shape, files, &mut said);
             cloth.extend(said.into_iter().map(|s| (i, s)));
         }
-        let built = Arc::new(Built { lods, pieces, cloth, ..whole(key, finished) });
+        let built = Arc::new(Built { lods, pieces, cloth, ..whole(key, finished, &worn) });
         self.cache.assets.lock().unwrap_or_else(|e| e.into_inner()).put(key, built.clone(), built.bytes());
         Ok(Outcome { name: asset.name.clone(), built, cached: false, parts_built: missing.len(), parts_cached: asset.parts.len() - missing.len(), ms: ms(t), at: None })
     }
@@ -596,11 +614,11 @@ fn keep<T>(in_: &Mutex<Vec<(Key, Arc<T>)>>, key: Key, v: Arc<T>, most: usize) {
 }
 
 /// A finished asset with its file and what is said of it.
-fn whole(key: Key, finished: Finished) -> Built {
-    let glb = crate::gltf::write_glb(&finished);
+fn whole(key: Key, finished: Finished, stuffs: &[Stuff]) -> Built {
+    let glb = dressed(crate::gltf::write_glb(&finished), stuffs);
     let report = finished.mesh.weld(1e-6).report();
     let looks = crate::check::looks(&finished.mesh);
-    Built { key, finished, glb, report, lods: Vec::new(), pieces: Vec::new(), cloth: Vec::new(), looks }
+    Built { key, finished, glb, report, lods: Vec::new(), pieces: Vec::new(), cloth: Vec::new(), looks, stuffs: stuffs.to_vec() }
 }
 
 /// Whether `name` is a piece of `of`: `SM_Jug_S03` of `SM_Jug`.

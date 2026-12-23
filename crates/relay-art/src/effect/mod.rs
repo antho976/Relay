@@ -111,7 +111,7 @@ impl Ask {
         let p = Plume::named(&self.kind).expect("looked up when it was read");
         // Places no finer than its pixels show, and points for those; a frame looks through all of it,
         // so it takes fewer than smoke that is walked round.
-        let fine = (high * 5 / 4).div_ceil(p.n[2]).clamp(1, p.fine);
+        let fine = high.div_ceil(p.n[2]).clamp(1, p.fine);
         let points = p.points * (fine * fine) / (p.fine * p.fine) / 2;
         Plume { wind: [self.wind * 0.35, 0., 0.], seed: self.seed, fine, points, ..p }
     }
