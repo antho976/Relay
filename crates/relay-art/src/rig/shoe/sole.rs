@@ -108,27 +108,29 @@ pub fn make(o: &mut Bits, l: &Last, d: &Design, line: Vec<V3>) {
     if d.lugs > 0. && d.stand.is_none() { tread(o, l, d, &e, out, &low) }
 }
 
-/// A flat bed under a bare foot: its upper side, a seam round it, and what is walked on.
+/// A bed under a bare foot: its upper side, a seam round it, and what is walked on.
 pub fn bed(o: &mut Bits, l: &Last, d: &Design, line: Vec<V3>) {
     let k = l.foot.k;
     let e = Outline::new(line);
     let e1 = 0.0009 * k;
     let (t, out) = (d.sole, d.welt);
-    let cut = t * 0.52;
+    // On a high heel its lower side is that of any other shoe's sole there.
+    let low = |y: f32| if d.stand.is_some() { under(l, d, y) } else { 0. };
+    let cut = |y: f32| low(y) + (t - low(y)) * 0.52;
     let at = |z: f32| move |_: f32| z;
-    let up = walls(o, &[e.row(out - 2.2 * e1, &at(t)), e.row(out - 0.6 * e1, &at(t - 0.35 * e1)), e.row(out, &at(t - 1.4 * e1)), e.row(out, &at(cut + e1 * 0.5)), e.row(out - e1, &at(cut))], Of::Upper);
+    let up = walls(o, &[e.row(out - 2.2 * e1, &at(t)), e.row(out - 0.6 * e1, &at(t - 0.35 * e1)), e.row(out, &at(t - 1.4 * e1)), e.row(out, &|y| cut(y) + e1 * 0.5), e.row(out - e1, &cut)], Of::Upper);
     let mut r = up[0].clone();
     r.reverse();
     r.rotate_right(1);
     shut(o, &r, Of::Upper);
-    let low = walls(o, &[e.row(out - e1, &at(cut)), e.row(out + e1 * 0.2, &at(cut - e1 * 0.6)), e.row(out, &at(e1)), e.row(out - e1 * 1.4, &at(0.))], Of::Sole);
+    let low = walls(o, &[e.row(out - e1, &cut), e.row(out + e1 * 0.2, &|y| cut(y) - e1 * 0.6), e.row(out, &|y| low(y) + e1), e.row(out - e1 * 1.4, &low)], Of::Sole);
     shut(o, &low[3], Of::Sole);
     if d.stitch {
         let mut way: Vec<(V3, V3)> = e.row(out - 0.0048 * k, &at(t)).into_iter().map(|p| (p, [0., 0., 1.])).collect();
         way.push(way[0]);
         stitches(o, &way, 0.0046 * k, 0.0022 * k, 0.0006 * k, 1.);
     }
-    if d.lugs > 0. { tread(o, l, d, &e, out, &|y| under(l, d, y)) }
+    if d.lugs > 0. && d.stand.is_none() { tread(o, l, d, &e, out, &|y| under(l, d, y)) }
 }
 
 fn move_to(a: f32, b: f32, s: f32) -> f32 {

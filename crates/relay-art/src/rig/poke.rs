@@ -8,6 +8,8 @@ use relay_mesh::bvh::{closest_on_tri, Bvh};
 use relay_mesh::math::{add, cross, dot, len, mul, sub, unit, V3};
 use serde::Serialize;
 
+// Lengths are those of a person: a body has them by its own size ([`size`]).
+
 /// Further than this under a garment nothing is covered by it.
 const DEEP: f32 = 0.06;
 /// What is through by less than this does not show: a thread's thickness.
@@ -35,6 +37,16 @@ pub struct Poke {
     pub at: V3,
 }
 
+/// How large a body is to what comes through on it: on one of half a metre its other leg is nearer than a
+/// person's skin is to a wide sleeve. What a shoe adds to its height is not it. A little over a person's it is as that.
+pub(super) fn size(f: &Figure) -> f32 {
+    let k = super::motion::size_of(f, &super::globals(&f.joints, &f.rest()));
+    if k > 1.35 { k } else { k.min(1.) }
+}
+
+/// What is through by less than this on it does not show. A thread is none thicker on a giant.
+fn thin(k: f32) -> f32 { THIN * k.min(1.) }
+
 /// A point under a garment: which face's middle or point it is, and where the cloth over it is.
 pub(super) struct Covered {
     /// Three points of the mesh and their shares: a face's middle.
@@ -46,6 +58,8 @@ pub(super) struct Covered {
     over: V3,
     /// It is on an arm: a sleeve goes with it whatever the rest does.
     pub arm: bool,
+    /// The cloth over it was by an edge, a hem that may draw back from it.
+    hem: bool,
 }
 
 /// A garment's outer side.
@@ -66,7 +80,7 @@ pub(super) fn outers(f: &Figure) -> Vec<Outer> {
     let most = worn.iter().map(|w| w / 2).max().unwrap_or(0);
     let tris: Vec<[u32; 3]> = f.mesh.tris().collect();
     let normal = smooth_normals(&f.mesh);
-    let k0 = super::swing::big(f);
+    let k0 = size(f);
     let (at, swing) = (&f.mesh.positions, f.mesh.u32s("swing"));
     let part = f.mesh.u32s("part");
     let arms = crate::cloth::wear::arm_bones(f, &f.joints.iter().map(|j| super::moved::plain(&j.name)).collect::<Vec<_>>());
@@ -95,9 +109,10 @@ pub(super) fn outers(f: &Figure) -> Vec<Outer> {
         sides.iter().filter(|(_, n)| **n == 1).for_each(|(e, _)| e.iter().for_each(|v| edge[*v as usize] = true));
         let swings = swing.is_some_and(|s| s[first] > 0);
         // What swings is open where its edges part: a leg that has stepped out past one is not through it.
-        let ends: Vec<[V3; 3]> = if swings { sides.iter().filter(|(_, n)| **n == 1).map(|(e, _)| { let [a, b] = e.map(|v| at[v as usize]); [a, b, b] }).collect() } else { Vec::new() };
-        let ends = (!ends.is_empty()).then(|| Bvh::new(ends));
-        let rim = own.par_iter().map(|t| t.iter().any(|v| edge[*v as usize]) || ends.as_ref().is_some_and(|e| e.nearest(mul(t.iter().fold([0.; 3], |s, v| add(s, at[*v as usize])), 1. / 3.), 0.03 * k0).is_some())).collect();
+        let mut ends: Vec<([u32; 2], [V3; 3])> = sides.iter().filter(|(_, n)| **n == 1).map(|(e, _)| { let [a, b] = e.map(|v| at[v as usize]); (*e, [a, b, b]) }).collect();
+        ends.sort_unstable_by_key(|e| e.0);
+        let ends = (!ends.is_empty()).then(|| Bvh::new(ends.into_iter().map(|e| e.1).collect()));
+        let rim = own.par_iter().map(|t| t.iter().any(|v| edge[*v as usize]) || ends.as_ref().filter(|_| swings).is_some_and(|e| e.nearest(mul(t.iter().fold([0.; 3], |s, v| add(s, at[*v as usize])), 1. / 3.), 0.03 * k0).is_some())).collect();
         let tree = Bvh::new(own.iter().map(|t| t.map(|v| at[v as usize])).collect());
         let mut covered: Vec<Covered> = (0..tris.len()).into_par_iter().with_min_len(512).filter_map(|t| {
             // What is under it: the body and what was put on before, its outer side only.
@@ -108,11 +123,12 @@ pub(super) fn outers(f: &Figure) -> Vec<Outer> {
             let n = cross(sub(b, a), sub(c, a));
             let p = mul(add(add(a, b), c), 1. / 3.);
             let out = unit(v.iter().fold([0.; 3], |s, v| add(s, normal[*v as usize])));
-            let h = tree.ray(sub(p, mul(out, 0.001)), out, DEEP)?;
+            let h = tree.ray(sub(p, mul(out, 0.001 * k0)), out, DEEP * k0)?;
             // Met from inside, as cloth over skin is; hair lying on a shirt meets its outer side and is not under it.
             let [a, b, c] = own[h.tri as usize].map(|v| at[v as usize]);
             if dot(out, cross(sub(b, a), sub(c, a))) <= 0. { return None }
-            Some(Covered { v, area: len(n) / 2., mat: of(t), over: add(p, mul(out, h.t)), arm: v.iter().any(|v| arms[f.skin[*v as usize][0].0 as usize]) })
+            let over = add(p, mul(out, h.t));
+            Some(Covered { v, area: len(n) / 2., mat: of(t), over, hem: ends.as_ref().is_some_and(|e| e.nearest(over, 0.05 * k0).is_some()), arm: v.iter().any(|v| arms[f.skin[*v as usize][0].0 as usize]) })
         }).collect();
         // A plate that lies on the garment with its edge let into it is worn over it, not under: more
         // of it coming out is nothing that came through.
@@ -123,38 +139,40 @@ pub(super) fn outers(f: &Figure) -> Vec<Outer> {
     }).filter(|o| !o.covered.is_empty()).collect()
 }
 
-/// How far each covered point is through its garment in a pose; 0 when it is not. `k`: how many times larger than a person the body is.
+/// How far each covered point is through its garment in a pose; 0 when it is not. `k`: the body's [`size`].
 pub(super) fn through(o: &Outer, rest: &[V3], at: &[V3], k: f32) -> Vec<f32> {
     let tree = Bvh::new(o.tris.iter().map(|t| t.map(|v| at[v as usize])).collect());
-    let own = |t: usize, c: &Covered| len(sub(rest[o.tris[t][0] as usize], c.over)) < 0.05;
+    let own = |t: usize, c: &Covered| len(sub(rest[o.tris[t][0] as usize], c.over)) < 0.05 * k;
     o.covered.par_iter().with_min_len(256).map(|c| {
         let p = mul(c.v.iter().fold([0.; 3], |s, v| add(s, at[*v as usize])), 1. / 3.);
         // In the crease of an armpit nobody sees it.
-        let shown = |d: f32| { let [a, b, e] = c.v.map(|v| at[v as usize]); if d > THIN && !super::make::closed(&tree, p, unit(cross(sub(b, a), sub(e, a)))) { d } else { 0. } };
+        let shown = |d: f32| { let [a, b, e] = c.v.map(|v| at[v as usize]); if d > thin(k) && !super::make::closed(&tree, p, unit(cross(sub(b, a), sub(e, a))), k) { d } else { 0. } };
         if o.swings && !c.arm {
             // It may be bare now that the cloth swung off it: it is through where the cloth is close under it.
             let [a, b, e] = c.v.map(|v| at[v as usize]);
             let n = unit(cross(sub(b, a), sub(e, a)));
-            let Some(h) = tree.ray(p, mul(n, -1.), BEHIND * k).filter(|h| !o.rim[h.tri as usize] && h.t > THIN) else { return 0. };
+            let Some(h) = tree.ray(p, mul(n, -1.), BEHIND * k).filter(|h| !o.rim[h.tri as usize] && h.t > thin(k)) else { return 0. };
             let [a, b, e] = o.tris[h.tri as usize].map(|v| at[v as usize]);
             return if dot(n, unit(cross(sub(b, a), sub(e, a)))) > 0.3 { shown(h.t) } else { 0. };
         }
-        let Some((mut d, mut q, t)) = tree.nearest(p, DEEP) else { return 0. };
+        let Some((mut d, mut q, t)) = tree.nearest(p, DEEP * k) else { return 0. };
         let mut t = t as usize;
         if !own(t, c) {
             // Another part of the garment is nearer, a sleeve in an armpit: what counts is the part that was over it.
             let near = (0..o.tris.len()).filter(|t| own(*t, c)).map(|t| { let q = closest_on_tri(p, &o.tris[t].map(|v| at[v as usize])); (len(sub(p, q)), q, t) }).min_by(|a, b| a.0.total_cmp(&b.0));
-            let Some(n) = near.filter(|n| n.0 < DEEP) else { return 0. };
+            let Some(n) = near.filter(|n| n.0 < DEEP * k) else { return 0. };
             (d, q, t) = n;
         }
         // Out from under the edge is not through it.
-        if d < THIN || o.rim[t] { return 0. }
+        if d < thin(k) || o.rim[t] { return 0. }
         let [a, b, e] = o.tris[t].map(|v| at[v as usize]);
         if dot(sub(p, q), cross(sub(b, a), sub(e, a))) <= 0. { return 0. }
         // Past the nearest of it, as a chin is past the edge of a hood, and yet with cloth over it.
         let [a, b, e] = c.v.map(|v| at[v as usize]);
         let n = unit(cross(sub(b, a), sub(e, a)));
-        let over = tree.ray(add(p, mul(n, 1e-4)), n, DEEP).is_some_and(|h| { let [a, b, e] = o.tris[h.tri as usize].map(|v| at[v as usize]); dot(n, unit(cross(sub(b, a), sub(e, a)))) > 0.3 });
+        // What came through cloth has that cloth behind it, facing as it does. Where a hem drew back from it there is none.
+        if c.hem && !tree.ray(p, mul(n, -1.), BEHIND * k).is_some_and(|h| { let [a, b, e] = o.tris[h.tri as usize].map(|v| at[v as usize]); dot(n, unit(cross(sub(b, a), sub(e, a)))) > 0. }) { return 0. }
+        let over = tree.ray(add(p, mul(n, 1e-4 * k)), n, DEEP * k).is_some_and(|h| { let [a, b, e] = o.tris[h.tri as usize].map(|v| at[v as usize]); dot(n, unit(cross(sub(b, a), sub(e, a)))) > 0.3 });
         if over { 0. } else { shown(d) }
     }).collect()
 }
@@ -179,7 +197,8 @@ pub fn buried(f: &Figure, clips: &[Clip]) -> Vec<usize> {
     let (Some(worn), Some(swing)) = (f.mesh.u32s("worn"), f.mesh.u32s("swing")) else { return Vec::new() };
     let hips: Vec<f32> = f.joints.iter().zip(super::globals(&f.joints, &f.rest())).filter(|(j, _)| super::moved::plain(&j.name).starts_with("thigh_")).map(|(_, g)| g.t[2]).collect();
     if hips.is_empty() { return Vec::new() }
-    let low = hips.iter().sum::<f32>() / hips.len() as f32 - 0.1;
+    let k = size(f);
+    let low = hips.iter().sum::<f32>() / hips.len() as f32 - 0.1 * k;
     let tris: Vec<[u32; 3]> = f.mesh.tris().collect();
     let over: Vec<[u32; 3]> = (0..tris.len()).filter(|t| swing[*t] > 0 && worn[*t] > 0 && worn[*t] % 2 == 0).map(|t| tris[t]).collect();
     let top = over.iter().flatten().map(|v| f.mesh.positions[*v as usize][2]).fold(f32::MIN, f32::max);
@@ -197,8 +216,8 @@ pub fn buried(f: &Figure, clips: &[Clip]) -> Vec<usize> {
                 let mut through = false;
                 for p in [mid, mul(add(a, mid), 0.5), mul(add(b, mid), 0.5), mul(add(e, mid), 0.5)] {
                     let same = |h: &relay_mesh::bvh::Hit| { let [a, b, e] = over[h.tri as usize].map(|v| at[v as usize]); dot(n, unit(cross(sub(b, a), sub(e, a)))) > 0. };
-                    if tree.ray(add(p, mul(n, 1e-4)), n, 0.15).is_some_and(|h| same(&h)) { continue }
-                    if tree.ray(p, mul(n, -1.), 0.05).is_some_and(|h| same(&h)) { through = true } else { return None }
+                    if tree.ray(add(p, mul(n, 1e-4 * k)), n, 0.15 * k).is_some_and(|h| same(&h)) { continue }
+                    if tree.ray(p, mul(n, -1.), 0.05 * k).is_some_and(|h| same(&h)) { through = true } else { return None }
                 }
                 Some((t, came || through))
             }).collect();
@@ -217,7 +236,7 @@ pub fn pokes(f: &Figure, c: &Clip) -> Vec<Poke> {
     let step = c.frames.len().div_ceil(TIMES).max(1);
     let poses: Vec<(usize, Vec<V3>)> = (0..c.frames.len()).step_by(step).map(|i| (i, f.posed(&c.frames[i], c.morphs.get(i).map_or(&[], |m| m)))).collect();
     let rest = &f.mesh.positions;
-    let k = super::swing::big(f);
+    let k = size(f);
     let tris: Vec<[u32; 3]> = f.mesh.tris().collect();
     let whole: Vec<std::sync::OnceLock<Bvh>> = poses.iter().map(|_| Default::default()).collect();
     for o in &outers {
@@ -251,6 +270,7 @@ fn stiff(f: &Figure, c: &Clip) -> Vec<Poke> {
     let Some(plate) = f.mesh.u32s("plate").filter(|p| p.iter().any(|x| *x > 0)) else { return Vec::new() };
     let Some(mats) = f.mesh.u32s("mat") else { return Vec::new() };
     let (at, part, swing) = (&f.mesh.positions, f.mesh.u32s("part"), f.mesh.u32s("swing"));
+    let k = size(f);
     let tris: Vec<[u32; 3]> = f.mesh.tris().collect();
     let own: Vec<usize> = (0..tris.len()).filter(|t| plate[*t] > 0 && plate[*t] != u32::MAX).collect();
     let tree = Bvh::new(own.iter().map(|t| tris[*t].map(|v| at[v as usize])).collect());
@@ -269,16 +289,15 @@ fn stiff(f: &Figure, c: &Clip) -> Vec<Poke> {
         let [a, b, c] = v.map(|v| at[v as usize]);
         let p = mul(add(add(a, b), c), 1. / 3.);
         let out = unit(v.iter().fold([0.; 3], |s, v| add(s, normal[*v as usize])));
-        let h = tree.ray(sub(p, mul(out, 0.001)), out, DEEP)?;
+        let h = tree.ray(sub(p, mul(out, 0.001 * k)), out, DEEP * k)?;
         let over = own[h.tri as usize];
         let [d, e, g] = tris[over].map(|v| at[v as usize]);
         if dot(out, cross(sub(e, d), sub(g, d))) <= 0. { return None }
-        Some((Covered { v, area: len(cross(sub(b, a), sub(c, a))) / 2., mat: of(t), over: add(p, mul(out, h.t)), arm: false }, over))
+        Some((Covered { v, area: len(cross(sub(b, a), sub(c, a))) / 2., mat: of(t), over: add(p, mul(out, h.t)), arm: false, hem: false }, over))
     }).collect();
     if under.is_empty() || c.frames.is_empty() { return Vec::new() }
     let (covered, over): (Vec<Covered>, Vec<usize>) = under.into_iter().unzip();
     let all = Outer { worn: 0, tris: Vec::new(), rim: Vec::new(), mat: (0, 0), swings: false, covered };
-    let k = super::swing::big(f);
     let frame = |p: [V3; 3]| { let x = unit(sub(p[1], p[0])); let z = unit(cross(x, sub(p[2], p[0]))); (p[0], x, cross(z, x), z) };
     let step = c.frames.len().div_ceil(TIMES).max(1);
     let deep: Vec<(usize, Vec<f32>)> = (0..c.frames.len()).step_by(step).collect::<Vec<_>>().into_par_iter().map(|i| {
@@ -289,9 +308,9 @@ fn stiff(f: &Figure, c: &Clip) -> Vec<Poke> {
             let ((o0, x0, y0, z0), (o1, x1, y1, z1)) = (frame(tris[*o].map(|v| at[v as usize])), frame(tris[*o].map(|v| now[v as usize])));
             let q = sub(p, o1);
             let p = add(o0, add(mul(x0, dot(q, x1)), add(mul(y0, dot(q, y1)), mul(z0, dot(q, z1)))));
-            let Some((d, q, t)) = tree.nearest(p, DEEP) else { return 0. };
+            let Some((d, q, t)) = tree.nearest(p, DEEP * k) else { return 0. };
             let t = own[t as usize];
-            if d < THIN || plate[t] != plate[*o] || tris[t].iter().any(|v| edge[*v as usize]) { return 0. }
+            if d < thin(k) || plate[t] != plate[*o] || tris[t].iter().any(|v| edge[*v as usize]) { return 0. }
             let [a, b, e] = tris[t].map(|v| at[v as usize]);
             if dot(sub(p, q), cross(sub(b, a), sub(e, a))) <= 0. { 0. } else { d }
         }).collect();

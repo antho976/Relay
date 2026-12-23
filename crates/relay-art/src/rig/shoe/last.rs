@@ -103,7 +103,7 @@ impl Foot {
         let mut s = Foot { o, out, ahead, k: long / 0.265, long, ankle: [0.; 3], ball: [0.; 3], knee: [0.; 3], wide: [0.; 2], top: Vec::new(), leg: Limb { r: Vec::new(), from: 0., to: 1. }, low: 0., over: None };
         (s.ankle, s.knee) = (s.local(a), s.local(g[calf].t));
         s.ball = ball.map_or([0., long * 0.7, s.ankle[2] * 0.3], |b| s.local(g[b].t));
-        if s.knee[2] < s.ankle[2] + 0.5 * long { return Err("its leg does not stand up from its foot".into()) }
+        if s.knee[2] < s.ankle[2] + 0.5 * long { return Err("its leg does not stand up from its foot: shoes are put on a body that stands, so have its bones at rest upright, feet down along -z, and lay it down in a clip".into()) }
         let own: Vec<V3> = pts.iter().map(|p| s.local(*p)).collect();
         let half = |a: f32, b: f32| own.iter().filter(|p| (a..b).contains(&(p[1] / long)) && p[2] < s.ankle[2]).map(|p| p[0].abs()).fold(0., f32::max);
         s.wide = [half(0.05, 0.25), half(0.55, 0.85)];

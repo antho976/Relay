@@ -521,7 +521,7 @@ fn measured(f: &Figure, c: &Clip) -> Motion {
     if f.mesh.faces() > 0 && n > 0 {
         inside(f, c, scale, &mut say, &time);
         pokes = super::poke::pokes(f, c);
-        pokes.retain(|p| p.cm2 >= 1.5 * scale * scale && p.mm >= 2.5);
+        pokes.retain(|p| p.cm2 >= 1.5 * scale * scale && p.mm >= 2.5 * scale.min(1.));
         for p in &pokes {
             say("poke", if p.cm2 > 25. * scale * scale { Error } else { Warning }, format!("{} comes through {} by {} mm at {} s, {} cm2 of it, near {} at ({}, {}, {})", p.through, p.garment, p.mm, p.time, p.cm2, p.bone, p.at[0], p.at[1], p.at[2]), "give the outer one more room (ease=), or a clip that bends the body less there");
         }

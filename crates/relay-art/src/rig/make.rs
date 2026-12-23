@@ -8,7 +8,7 @@ use crate::build::Assembled;
 use crate::recipe::*;
 use crate::solid::Files;
 use rayon::prelude::*;
-use relay_mesh::math::{add, mul, sub, Xf, V3};
+use relay_mesh::math::{add, len, mul, sub, Xf, V3};
 use relay_mesh::{Data, Domain, Mesh};
 use std::sync::Arc;
 
@@ -225,17 +225,29 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
     }
     // A leg of few long faces cannot bend with a boot that lies on it: up to where that ends it gets more.
     let near = r.shoes.iter().filter_map(super::shoe::close).reduce(f32::max).and_then(|high| {
-        let z = |n: &str| Some(g[f.joints.iter().position(|j| super::moved::plain(&j.name) == n)?].t[2]);
-        let (foot, knee, hip) = (z("foot_l")?, z("calf_l")?, z("thigh_l")?);
-        let top = if high > 1. { knee + (hip - knee) * (high - 1.).min(0.9) } else { foot + (knee - foot) * high };
-        Some((top + 0.06 * (hip - foot), 0.03 * (hip - foot)))
+        let at = |n: &str| Some(g[f.joints.iter().position(|j| super::moved::plain(&j.name) == n)?].t);
+        let (foot, knee, hip) = (at("foot_l")?, at("calf_l")?, at("thigh_l")?);
+        let top = if high > 1. { knee[2] + (hip[2] - knee[2]) * (high - 1.).min(0.9) } else { foot[2] + (knee[2] - foot[2]) * high };
+        // As long as the leg is along itself: by how high it stands, one that lies down has no length.
+        let leg = len(sub(hip, knee)) + len(sub(knee, foot));
+        (leg > 0.).then_some((top + 0.06 * leg, 0.03 * leg))
     });
     if let Some((top, long)) = near.filter(|_| f.mesh.faces() > 0) {
         let (m, between) = grow::finer(&f.mesh, top, long);
-        for [a, b] in between {
+        for &[a, b] in &between {
             let mut w: Vec<(u16, f32)> = f.skin[a as usize].iter().map(|x| (x.0, x.1 / 2.)).collect();
             for x in f.skin[b as usize] { match w.iter_mut().find(|y| y.0 == x.0) { Some(y) => y.1 += x.1 / 2., None => w.push((x.0, x.1 / 2.)) } }
             f.skin.push(super::hang(w));
+        }
+        // And a smile or a fuller calf moves a new point as it does the two it is between.
+        let first = f.mesh.vertices() as u32;
+        for s in &mut f.morphs {
+            let mut by: std::collections::HashMap<u32, V3> = s.moves.iter().copied().collect();
+            for (v, [a, b]) in (first..).zip(&between) {
+                let of = |v: &u32| by.get(v).copied().unwrap_or_default();
+                let d = mul(add(of(a), of(b)), 0.5);
+                if d != [0.; 3] { by.insert(v, d); s.moves.push((v, d)) }
+            }
         }
         f.mesh = m;
     }
@@ -793,8 +805,8 @@ fn bare_skin(f: &Figure, m: &Mesh, skin: &[super::Hang], (put_on, plates): (usiz
 }
 
 /// Whether nothing is seen of a point from any way it looks: cloth all round it, however far, as in
-/// an armpit, where it is not straight over it.
-pub(super) fn closed(cloth: &relay_mesh::bvh::Bvh, p: V3, out: V3) -> bool {
+/// an armpit, where it is not straight over it. `k`: how large the body is, a person 1.
+pub(super) fn closed(cloth: &relay_mesh::bvh::Bvh, p: V3, out: V3, k: f32) -> bool {
     const WAYS: usize = 26;
     let side = relay_mesh::math::unit(relay_mesh::math::cross(out, if out[0].abs() < 0.7 { [1., 0., 0.] } else { [0., 1., 0.] }));
     let up = relay_mesh::math::cross(out, side);
@@ -803,7 +815,7 @@ pub(super) fn closed(cloth: &relay_mesh::bvh::Bvh, p: V3, out: V3) -> bool {
         let z = 1. - (*i as f32 + 0.5) / WAYS as f32 * 0.84;
         let (a, r) = (*i as f32 * 2.399_963, (1. - z * z).sqrt());
         let d = add(mul(out, z), add(mul(side, r * a.cos()), mul(up, r * a.sin())));
-        cloth.ray(add(p, mul(out, 0.001)), d, 0.6).is_none()
+        cloth.ray(add(p, mul(out, 0.001 * k)), d, 0.6 * k).is_none()
     }).nth(1).is_none()
 }
 
@@ -823,7 +835,7 @@ fn under(m: &Mesh, cloth: &relay_mesh::bvh::Bvh, edges: &[V3], both: &dyn Fn(usi
     let hit: Vec<bool> = m.positions.par_iter().enumerate().with_min_len(256).map(|(v, p)| {
         let Some(both) = may[v] else { return false };
         let straight = |s: f32| cloth.ray(sub(*p, mul(normal[v], s * 0.001)), mul(normal[v], s), DEEP).is_some_and(|h| rim.nearest(*p, h.t * SEEN).is_none());
-        rim.nearest(*p, RIM).is_none() && [1f32, -1.].iter().take(1 + usize::from(both)).any(|s| straight(*s) || closed(cloth, *p, mul(normal[v], *s)))
+        rim.nearest(*p, RIM).is_none() && [1f32, -1.].iter().take(1 + usize::from(both)).any(|s| straight(*s) || closed(cloth, *p, mul(normal[v], *s), 1.))
     }).collect();
     // One ring of points in from where it ends.
     let mut well = hit.clone();

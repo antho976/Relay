@@ -101,6 +101,7 @@ pub const KINDS: &[Kind] = &[
     Kind { name: "bootie", also: &["heeled", "heeled_ankle"], high: 0.24, sole: 0.0050, heel: 0.085, toe: "almond", room: [0.0032, 0.0045], loose: 0., slouch: 0., welt: 0., laces: false, straps: 0, cap: false, lugs: false, cut: Cut::Sleek, heeled: Heeled { shape: Shape::Block, platform: 0., slim: 0.85 }, of: ["BlackRubber", "BlackCloth", "Steel"] },
     Kind { name: "dress_boot", also: &["heeled_knee"], high: 0.88, sole: 0.0050, heel: 0.090, toe: "almond", room: [0.0032, 0.0040], loose: 0., slouch: 0., welt: 0., laces: false, straps: 0, cap: false, lugs: false, cut: Cut::Sleek, heeled: Heeled { shape: Shape::Cone, platform: 0., slim: 0.85 }, of: ["BlackRubber", "BlackCloth", "Steel"] },
     Kind { name: "thigh_boot", also: &["thigh", "overknee"], high: 1.5, sole: 0.0050, heel: 0.100, toe: "almond", room: [0.0030, 0.0030], loose: 0., slouch: 0., welt: 0., laces: false, straps: 0, cap: false, lugs: false, cut: Cut::Sleek, heeled: Heeled { shape: Shape::Stiletto, platform: 0., slim: 0.9 }, of: ["BlackRubber", "BlackCloth", "Steel"] },
+    Kind { name: "heeled_sandal", also: &["strappy", "high_sandal"], high: 0.16, sole: 0.0055, heel: 0.095, toe: "almond", room: [0.0030, 0.0030], loose: 0., slouch: 0., welt: 0.0004, laces: false, straps: 3, cap: false, lugs: false, cut: Cut::Open, heeled: Heeled { shape: Shape::Stiletto, platform: 0., slim: 0.7 }, of: ["BlackLeather", "", "Brass"] },
     Kind { name: "wedge", also: &["wedges"], high: 0., sole: 0.0050, heel: 0.085, toe: "almond", room: [0.0032, 0.0035], loose: 0., slouch: 0., welt: 0.0010, laces: false, straps: 0, cap: false, lugs: false, cut: Cut::Court, heeled: Heeled { shape: Shape::Wedge, platform: 0.018, slim: 0.8 }, of: ["BlackRubber", "BlackCloth", "Brass"] },
 ];
 
@@ -125,6 +126,9 @@ pub fn close(r: &ShoesRecipe) -> Option<f32> {
 impl Kind {
     /// Whether the foot in it is seen.
     pub fn open(&self) -> bool { self.cut == Cut::Open }
+
+    /// Whether it is one with a high heel, which no word of it says besides.
+    pub fn tall(&self) -> bool { self.heel - self.sole > HIGH }
 
     /// Whether it ends under the ankle and over the toes, with nothing to fold, lace or shut.
     pub fn court(&self) -> bool { self.cut == Cut::Court }
@@ -169,8 +173,8 @@ impl Design {
         let of = |x: Option<f64>, d: f32| x.map_or(d * k, |x| x as f32);
         let lugs = r.lugs.unwrap_or(w.lugs);
         let sole = of(r.sole, w.sole);
-        // A bare foot is flat, and so is what it stands on.
-        let heel = if w.cut == Cut::Open { sole } else { of(r.heel, w.heel).max(sole) };
+        // A bare foot is flat, and so is what it stands on, but for a high heel.
+        let heel = if w.cut == Cut::Open && !w.tall() { sole } else { of(r.heel, w.heel).max(sole) };
         let (ahead, toe, taper, lean) = match r.toe.as_deref().unwrap_or(w.toe) {
             "pointed" => (if w.cut == Cut::Turned { 0.020 } else { 0.026 }, [0.02, 1.55, 0.20], [0.42, 0.34], 0.14),
             "almond" => (0.017, [0.10, 1.85, 0.36], [0.34, 0.22], 0.17),
@@ -196,10 +200,10 @@ impl Design {
         let shape = r.shape.as_deref().and_then(|n| SHAPES.iter().find(|s| s.0 == n)).map_or(w.heeled.shape, |s| s.1);
         let platform = r.platform.map_or(w.heeled.platform * k, |x| x as f32);
         let drop = self.heel - self.sole - platform;
-        if w.cut == Cut::Open || drop <= HIGH * k {
+        if w.cut == Cut::Open && !w.tall() || drop <= HIGH * k {
             // What only a high heel has does not go unsaid.
-            let word = if r.shape.is_some() { "shape" } else if r.platform.is_some() { "platform" } else if w.heeled.slim > 0. { "heel" } else { return Ok(self.clone()) };
-            return Err(format!("`{word}` is of a high heel, which is one that is {:.3} m or more over what is under the ball of this foot: say heel={:.3} or more, or {}", HIGH * k, ((self.sole + platform + HIGH * k) * 1000.).ceil() / 1000. + 0.001, if w.heeled.slim > 0. { "take a flat kind: shoe, ankle, riding" } else { "leave it out" }));
+            let word = if r.shape.is_some() { "shape" } else if r.platform.is_some() { "platform" } else if w.tall() { "heel" } else { return Ok(self.clone()) };
+            return Err(format!("`{word}` is of a high heel, which is one that is {:.3} m or more over what is under the ball of this foot: say heel={:.3} or more, or {}", HIGH * k, ((self.sole + platform + HIGH * k) * 1000.).ceil() / 1000. + 0.001, if w.tall() { if w.open() { "take the flat one: sandal" } else { "take a flat kind: shoe, ankle, riding" } } else { "leave it out" }));
         }
         if r.lift.is_some() { return Err("a high heel says by itself how much higher the body stands: leave `lift` out, or say heel= and platform=".into()) }
         let arch = Arch::new(foot, drop, 0.13).map_err(|most| {
@@ -291,7 +295,7 @@ pub fn make(r: &ShoesRecipe, f: &Figure, g: &[Trs], skins: &[&Figure], slot: &mu
         let mesh = o.mesh(o.at.iter().map(|p| foot.world(*p)).collect(), foot.flipped(), &mats, slot);
         let hang = weights(o, *top, f, &foot, bones, skins, [d.cut == Cut::Open, d.cut == Cut::Court, d.slim > 0.]);
         let tucks = !matches!(d.cut, Cut::Open | Cut::Court) && r.tuck.unwrap_or(top.front > foot.ankle[2] + 0.30 * (foot.knee[2] - foot.ankle[2]));
-        let on = Shoe { last: last.clone(), other: all.get(1 - n).cloned(), foot, top: *top, ends: *ends, thick: d.thick, open: d.cut == Cut::Open, slim: d.slim > 0., court: d.cut == Cut::Court, bones };
+        let on = Shoe { last: last.clone(), other: all.get(1 - n).cloned(), foot, top: *top, ends: *ends, thick: d.thick, open: d.cut == Cut::Open, slim: d.slim > 0. && d.cut != Cut::Open, court: d.cut == Cut::Court, bones };
         out.push(Fitted { name: format!("{}_{side}", r.kind), mesh, hang, after: r.after, tucks, hide: r.hide, on: Box::new(on) });
     }
     Ok((out, up, arches))

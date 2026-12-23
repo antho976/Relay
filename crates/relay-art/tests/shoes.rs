@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 const SHOES: [&str; 6] = ["ankle", "riding", "combat", "shoe", "turnshoe", "sandal"];
-const HEELED: [&str; 5] = ["pump", "bootie", "dress_boot", "thigh_boot", "wedge"];
+const HEELED: [&str; 6] = ["pump", "bootie", "dress_boot", "thigh_boot", "wedge", "heeled_sandal"];
 const GLOVES: [&str; 5] = ["fitted", "fingerless", "work", "gauntlet", "mitten"];
 const MOVES: &str = "f.clip('Walk', loop=True).walk(1.4)\nf.clip('Run', loop=True).walk(4)\nf.clip('Crouch', loop=True).walk(1, crouch=.25)\n";
 
@@ -148,7 +148,7 @@ fn soles_stay_on_the_floor_and_nothing_comes_through_as_it_moves() {
 
 #[test]
 fn the_right_one_is_the_left_one_mirrored() {
-    for on in ["f.shoes('combat', 'Leather')", "f.shoes('sandal', 'Leather')", "f.gloves('work', 'Leather')", "f.gloves('mitten', 'Leather')"] {
+    for on in ["f.shoes('combat', 'Leather')", "f.shoes('sandal', 'Leather')", "f.shoes('heeled_sandal', 'Leather')", "f.gloves('work', 'Leather')", "f.gloves('mitten', 'Leather')"] {
         let f = body("", on, "");
         let name = names(&f, "l");
         let (l, r) = (part(&f, &format!("{name}_l")), part(&f, &format!("{name}_r")));
@@ -255,6 +255,9 @@ fn a_word_that_is_wrong_is_answered_with_what_may_be_said() {
         ("shoes('ankle', 'Leather', lacing=True)", vec!["lacing", "laces"]),
         ("shoes('ankle', 'Leather', mats={'soul': 'Rubber'})", vec!["soul", "sole"]),
         ("shoes('sandal', 'Leather', heel=.05)", vec!["heel", "sole"]),
+        ("shoes('sandal', 'Leather', heel=.09)", vec!["heeled_sandal"]),
+        ("shoes('heeled_sandal', 'Leather', laces=True)", vec!["laces", "heeled_sandal", "straps"]),
+        ("shoes('heeled_sandal', 'Leather', heel=.02)", vec!["heel", "sandal"]),
         ("shoes('pump', 'Leather', shape='stileto')", vec!["shape", "stiletto", "wedge"]),
         ("shoes('ankle', 'Leather', shape='stiletto')", vec!["shape", "high heel", "heel="]),
         ("shoes('pump', 'Leather', heel=.23)", vec!["heel", "platform"]),
@@ -281,6 +284,7 @@ fn odd_measures_break_nothing() {
         "f.shoes('combat', 'Leather', sole=.12, heel=.14, toe='pointed', long=.15, straps=4)", "f.shoes('sandal', 'Leather', straps=0)", "f.shoes('sandal', 'Leather', straps=6, high=.9, sole=.06)",
         "f.shoes('turnshoe', 'Leather', laces=True, cuff=.2, cap=True, lugs=True, fine=.3)",
         "f.shoes('pump', 'Leather', heel=.05, toe='round')", "f.shoes('pump', 'Leather', heel=.12, high=.1, long=.05)", "f.shoes('thigh_boot', 'Leather', high=1.7, heel=.15, platform=.05)", "f.shoes('riding', 'Leather', heel=.12, shape='wedge', slouch=.8, cuff=.1)", "f.shoes('wedge', 'Leather', platform=.09, heel=.16, fine=.3)",
+        "f.shoes('heeled_sandal', 'Leather', straps=0)", "f.shoes('heeled_sandal', 'Leather', straps=6, high=.9, heel=.14, platform=.04)", "f.shoes('heeled_sandal', 'Leather', shape='wedge', heel=.06, fine=.3)",
         "f.gloves('fitted', 'Leather', cuff=.3, flare=.12, thick=.02, fingers=.2, straps=3, pads=True)", "f.gloves('mitten', 'Leather', fingers=.4, cuff=.01, fine=.3)", "f.gloves('gauntlet', 'Leather', thick=.0005, flare=0)",
     ] {
         let f = body("", on, "");
@@ -376,7 +380,7 @@ fn a_shoe_hangs_on_its_own_leg_and_stands_on_the_floor_on_any_body() {
     let longest = |f: &Figure| skin(f).iter().map(|t| { let p = t.map(|v| f.mesh.positions[v as usize]); len(sub(p[0], p[1])).max(len(sub(p[1], p[2]))).max(len(sub(p[2], p[0]))) }).fold(0f32, f32::max);
     let made = |who: &str, kind: &str| (format!("{who} {kind}"), body(&format!("'{who}', "), &format!("f.shoes('{kind}', 'Leather')"), "f.clip('Walk', loop=True).walk(1.2)\n"), longest(&body(&format!("'{who}', "), "", "")));
     let feet = [("bar", "f.cap('foot_l+0,.03,-.04', 'ball_l+0,-.04,.01', .033, .03, both=True)"), ("egg", "f.egg('foot_l+0,-.06,-.05', (.045, .13, .038), both=True)"), ("claw", "f.cap('foot_l+0,.04,-.05', 'ball_l', .036, .04, both=True)\nf.cap('ball_l', 'ball_l+0,-.09,-.02', .018, .01, melt=.006, both=True)")];
-    let all = ["goblin", "dwarf", "giant", "child", "toon"].into_iter().flat_map(|w| ["sandal", "thigh_boot", "pump"].map(|k| made(w, k)))
+    let all = ["goblin", "dwarf", "giant", "child", "toon"].into_iter().flat_map(|w| ["sandal", "thigh_boot", "pump", "heeled_sandal"].map(|k| made(w, k)))
         .chain(feet.into_iter().flat_map(|(n, foot)| ["sandal", "bootie", "thigh_boot"].map(|k| (format!("grown {n} {k}"), grown(foot, &format!("f.shoes('{k}', 'Leather')")), longest(&grown(foot, ""))))));
     for (what, f, was) in all {
         for (side, other) in [("_l", "_r"), ("_r", "_l")] {
@@ -410,4 +414,97 @@ fn a_zip_runs_whole_from_the_ankle_to_the_top() {
         let edge = part(&f, &format!("{}_l", names(&f, "l"))).iter().flatten().map(|v| f.mesh.positions[*v as usize][2]).fold(0f32, f32::max);
         assert!(top > edge - 0.03, "{kind}: its zip ends at {top}, its leather at {edge}");
     }
+}
+
+/// Findings of these checks in every clip of a figure.
+fn told(f: &Figure, checks: &[&str]) -> Vec<String> {
+    f.clips.iter().flat_map(|c| measure(f, c).findings.into_iter().filter(|x| checks.contains(&x.check)).map(move |x| format!("{}: {} {}", c.name, x.check, x.message))).collect()
+}
+
+#[test]
+fn a_heeled_sandal_shows_the_foot_it_stands_up() {
+    for who in ["", "masc=.1, ", "'goblin', ", "'dwarf', "] {
+        let f = body(who, "f.shoes('heeled_sandal', 'Leather')", "f.clip('Walk', loop=True).walk(1.2)\n");
+        let g = globals(&f.joints, &f.rest());
+        for (side, sign) in [("l", 1f32), ("r", -1.)] {
+            let own = part(&f, &format!("{}_{side}", names(&f, side)));
+            let (foot, ball) = (g[bone(&f, &format!("foot_{side}"))].t, g[bone(&f, &format!("ball_{side}"))].t);
+            // Bare at the toes and at the heel, and nothing of it is left out.
+            let hide: Vec<[V3; 3]> = faces(&skin(&f), &f.mesh.positions).into_iter().filter(|t| t.iter().all(|p| p[0] * sign > 0.)).collect();
+            let (toes, heel) = (hide.iter().filter(|t| t.iter().all(|p| p[1] < ball[1] - 0.01 && p[2] < ball[2] + 0.05)).count(), hide.iter().filter(|t| t.iter().all(|p| p[1] > foot[1] && p[2] < foot[2])).count());
+            assert!(toes > 20 && heel > 5, "{who}{side}: {toes} faces of its toes and {heel} of its heel are seen");
+            // Leather over the toes and round the ankle, none on the instep between them.
+            let at = |y: [f32; 2], z: [f32; 2]| own.iter().flatten().map(|v| f.mesh.positions[*v as usize]).filter(|p| (y[0]..y[1]).contains(&p[1]) && (z[0]..z[1]).contains(&p[2])).count();
+            assert!(at([ball[1] - 0.05, ball[1] + 0.02], [ball[2] + 0.005, ball[2] + 0.06]) > 20, "{who}{side}: no strap over the toes");
+            assert!(at([foot[1] - 0.06, foot[1] + 0.06], [foot[2] - 0.01, foot[2] + 0.06]) > 20, "{who}{side}: no strap round the ankle");
+            // The sole of the foot lies on its bed, not in it, as it walks too.
+            let near: Vec<bool> = f.skin.iter().map(|h| { let n = &f.joints[h[0].0 as usize].name; n.ends_with(&format!("_{side}")) && n.starts_with("foot") }).collect();
+            let c = clip(&f, "Walk");
+            for i in (0..c.frames.len()).step_by(4) {
+                let at = f.posed(&c.frames[i], &[]);
+                let tree = Bvh::new(faces(&own, &at));
+                let out = bare(&skin(&f), &Bvh::new(faces(&outside(&f, &format!("{}_{side}", names(&f, side))), &at)), &tree, &near, &at);
+                assert!(out < 0.002, "{who}{side} {i}: skin is {out} m out of it");
+            }
+        }
+    }
+}
+
+#[test]
+fn what_comes_through_is_told_by_the_size_of_the_body() {
+    use relay_art::rig::poke::pokes;
+    // Half a metre tall, its other leg is nearer to a boot than a person's skin is to a sleeve: that is nothing come through.
+    for who in ["height=.54, masc=.1, ", "height=.54, ", "'goblin', height=.54, "] {
+        let bad = told(&body(who, "f.shoes('thigh_boot', 'Leather')", "f.clip('Walk', loop=True).walk(.4)\nk = f.clip('Kneel')\nk.go('kneel')\nk.go('stand')\n"), &["poke"]);
+        assert!(bad.is_empty(), "{who}: {bad:?}");
+    }
+    // And what does is found on it as on a person: trousers that hang on the hips alone, with legs that walk out of them.
+    for (tall, speed) in [(1.8, 1.4), (0.54, 0.4)] {
+        let mut f = (*body(&format!("height={tall}, masc=.1, "), "f.add(cloth.wear('trousers', on=f), 'Denim')", &format!("f.clip('Walk', loop=True).walk({speed})\n"))).clone();
+        let hips = bone(&f, "pelvis") as u16;
+        let own: Vec<u32> = part(&f, "Denim").into_iter().flatten().collect();
+        own.iter().for_each(|v| f.skin[*v as usize] = relay_art::rig::hang(vec![(hips, 1.)]));
+        let (all, k) = (pokes(&f, &f.clips[0]), tall / 1.8);
+        assert!(all.first().is_some_and(|p| p.garment == "Denim" && p.mm > 20. * k && p.cm2 > 40. * k * k), "{tall}: {all:?}");
+        assert!(!told(&f, &["poke"]).is_empty(), "{tall}");
+    }
+}
+
+#[test]
+fn a_hem_over_a_shoe_goes_with_the_ankle_in_a_kneel() {
+    for (who, on) in [("masc=.8, ", "pump"), ("'giant', ", "pump"), ("masc=.9, height=1.9, ", "shoe")] {
+        let f = body(who, &format!("f.add(cloth.wear('trousers', on=f), 'Denim')\nf.shoes('{on}', 'Leather')"), "k = f.clip('Kneel')\nk.go('kneel')\nk.go('stand')\n");
+        let bad = told(&f, &["poke"]);
+        assert!(bad.is_empty(), "{who}{on}: {bad:?}");
+    }
+}
+
+#[test]
+fn a_body_that_lies_down_is_refused_close_shoes_and_told_why() {
+    let legs = |s: &str, x: f32| format!("f.bone('thigh_{s}', 'pelvis', at=({x},.95,.3))\nf.bone('calf_{s}', 'thigh_{s}', at=({x},.5,.3))\nf.bone('foot_{s}', 'calf_{s}', at=({x},.08,.3))\nf.bone('ball_{s}', 'foot_{s}', at=({x},-.05,.3))\nf.cap('thigh_{s}', 'calf_{s}', .08, .055)\nf.cap('calf_{s}', 'foot_{s}', .055, .04)\nf.cap('foot_{s}', 'ball_{s}', .04, .03)\n");
+    for kind in ["pump", "thigh_boot", "ankle"] {
+        let e = fault(&format!("f = Figure('SK_A')\nf.bone('pelvis', at=(0,1.0,.3))\nf.bone('head', 'pelvis', at=(0,1.6,.3))\n{}{}f.cap('pelvis', 'head', .13, .1, melt=.04)\nf.grow(cell=.012, tris=20000)\nf.shoes('{kind}', 'Leather')\nf.done()\n", legs("l", 0.1), legs("r", -0.1)));
+        assert!(e.contains("does not stand up") && e.contains("lay it down in a clip"), "{kind}: {e}");
+    }
+}
+
+#[test]
+fn a_shape_of_a_base_moves_the_points_put_in_for_a_boot_too() {
+    use relay_art::rig::Morph;
+    let dir = std::env::temp_dir().join(format!("relay-art-shapes-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut was = (*grown("f.cap('foot_l+0,.03,-.04', 'ball_l+0,-.04,.01', .033, .03, both=True)", "")).clone();
+    // All of it to one side: then a point that stays behind tears its faces.
+    was.morphs = vec![Morph { name: "aside".into(), moves: (0..was.mesh.vertices() as u32).map(|v| (v, [0.02, 0., 0.])).collect() }];
+    std::fs::write(dir.join("base.glb"), relay_art::rig::glb::write(&was)).unwrap();
+    // The body's own points, by what they are of.
+    let points = |f: &Figure| { let (k, of) = (f.mats.iter().position(|m| m == "Skin").unwrap() as u32, f.mesh.u32s("mat").unwrap()); let mut v: Vec<u32> = f.mesh.tris().enumerate().filter(|(t, _)| of[*t] == k).flat_map(|(_, v)| v).collect(); v.sort_unstable(); v.dedup(); v };
+    let e = Engine::default();
+    let r = e.recipe("t.star", "f = Figure('SK_A')\nf.base('base.glb')\nf.shoes('thigh_boot', 'Leather', hide=False)\nf.done()\n").unwrap();
+    let f = e.figures(Some(&dir), &r, &[]).unwrap_or_else(|e| panic!("{e}")).remove(0).figure.clone();
+    std::fs::remove_dir_all(&dir).ok();
+    assert!(points(&f).len() > points(&was).len() + 50, "nothing was put in: {} and {}", points(&f).len(), points(&was).len());
+    let by: HashMap<u32, V3> = f.morphs.iter().find(|m| m.name == "aside").unwrap().moves.iter().copied().collect();
+    let still = points(&f).into_iter().filter(|v| by.get(v).is_none_or(|d| (d[0] - 0.02).abs() > 1e-4)).count();
+    assert_eq!(still, 0, "{still} of {} points of its skin stay where they are", points(&f).len());
 }

@@ -51,7 +51,7 @@ pub fn mend(f: &Figure, lods: &[Figure]) -> Mended {
     if !f.clips.iter().any(|c| super::swing::deep(f, c)) || f.mesh.u32s("worn").is_none_or(|w| w.iter().all(|w| *w == 0)) {
         return Mended::default();
     }
-    let k = super::swing::big(f);
+    let k = super::poke::size(f);
     let cloth = outers(f);
     if cloth.is_empty() { return Mended::default() }
     // Which of a garment's points stand for one place: its lining goes out with its outer side.

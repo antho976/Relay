@@ -60,8 +60,11 @@ pub fn shoes(r: &FigureRecipe, b: &Bound, span: &Span) -> anyhow::Result<ShoesRe
     if !r.shoes.is_empty() { anyhow::bail!("{} has shoes on already", r.name) }
     // What would change nothing is not taken in silence.
     if k.open() {
-        let not = ["heel", "shape", "platform", "loose", "slouch", "cuff", "laces", "cap", "lift", "tuck"].into_iter().find(|n| b.get(n).is_some());
-        if let Some(n) = not { anyhow::bail!("{} does nothing to a sandal, a flat bed with straps: it takes high, sole, toe, long, straps, lugs and trim", b.what(n)) }
+        let not = ["heel", "shape", "platform", "loose", "slouch", "cuff", "laces", "cap", "lift", "tuck"].into_iter().skip(if k.tall() { 3 } else { 0 }).find(|n| b.get(n).is_some());
+        if let Some(n) = not {
+            if k.tall() { anyhow::bail!("{} does nothing to a {}, a bed on a high heel with straps: it takes heel, shape, platform, high, sole, toe, long, straps, lugs and trim", b.what(n), k.name) }
+            anyhow::bail!("{} does nothing to a sandal, a flat bed with straps: it takes high, sole, toe, long, straps, lugs and trim; one on a high heel is a heeled_sandal", b.what(n))
+        }
     }
     let toe = text(b, "toe")?;
     if let Some(t) = toe.as_deref().filter(|t| !TOES.contains(t)) { anyhow::bail!("{} is one of {}, not {t:?}{}", b.what("toe"), TOES.join(", "), meant(t, TOES)) }

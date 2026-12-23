@@ -222,7 +222,7 @@ size (`rig/shoe/`, `rig/glove.rs`, what both share in `rig/fitted/`, the words i
 ```python
 f.shoes("combat", "BlackLeather")                                    # ankle riding combat shoe turnshoe sandal
 f.shoes("riding", "Leather", cuff=.08, slouch=.6, straps=1, mats={"sole": "BlackLeather", "metal": "Brass"})
-f.shoes("pump", "RedLeather")                                        # in high heels: pump bootie dress_boot thigh_boot wedge
+f.shoes("pump", "RedLeather")                                        # in high heels: pump bootie dress_boot thigh_boot wedge heeled_sandal
 f.shoes("combat", "BlackLeather", heel=.10, platform=.03)            # any closed kind stands up in one; shape= block stacked stiletto cone wedge
 f.gloves("gauntlet", "Leather", trim="Brass", cuff=.16)              # fitted fingerless work gauntlet mitten
 ```
@@ -230,7 +230,8 @@ f.gloves("gauntlet", "Leather", trim="Brass", cuff=.16)              # fitted fi
 - **How a shoe is made.** The foot and leg are measured (length, width, instep, the leg's thickness all round), and from that a last is made: one
   smooth closed form with a toe box, never five toes. The upper is one sheet of rings over it; caps, counters and facings are parts of that
   sheet raised by a leather's thickness, so nothing lies in the same plane. Sole, welt, heel, laces, buckles and stitches are pieces of their own. A
-  sandal's straps are drawn taut over the skin itself. The right shoe is the left one mirrored where the bones are.
+  sandal's straps are drawn taut over the skin itself; a `heeled_sandal` is the same on a pump's shank and heel, its bed narrower and the straps
+  thin, two over the toes and one round the ankle. The right shoe is the left one mirrored where the bones are.
 - **The body is raised, the foot is not pressed into the sole.** All of it, cloth and plates and painted maps too, is made barefoot with the sole
   under z = 0. Then `Figure::raised` lifts skin, bones, sways and holds by `lift` (half the sole's thickness and nearly half the heel's; `lift=` says another), once, before
   any clip is made. So the soles are on z = 0, clips plant them there, and the foot-slide and ground checks need know nothing of shoes. The root stays on the floor.
@@ -250,10 +251,11 @@ f.gloves("gauntlet", "Leather", trim="Brass", cuff=.16)              # fitted fi
   both numbers in `asset.extras.heels`, so that holds for files too; a `base()` in heels takes no second pair.
 - **On any body.** Feet that stand a little over the floor or in it, as grown ones may, are stood on it. What is taken from the skin is taken from this leg's:
   on big feet the other one is nearer than its own side is, and on long arms a hand hangs beside a boot. A leg of few long
-  faces is cut finer under a boot that lies on it (`grow::finer`). Gloves need fingers to go by, and say so.
-- **Weak:** `go("heels")` gets up with its weight behind its feet, barefoot too. A hand may jump as a body lies down in `go("lie")` (5 of 100 bare bodies tried, 3 of 33 in pumps); the finding `jump` says so.
-  A blunt heel grown from one bar bulges over the edge of a pump, and a goblin's makes a lump in a thigh boot. A sandal has no high heel. The finding `poke`
-  measures in centimetres, not by size: on a body of half a metre it takes the other leg for skin that came through.
+  faces is cut finer under a boot that lies on it (`grow::finer`), as fine as its own length asks and never to more than four times its faces and 60,000; a
+  base's shapes move the points put in as they do those beside them. A body whose legs lie down at rest is refused shoes, with what to do. Gloves need fingers to go by, and say so.
+- **Weak:** a blunt heel grown from one bar bulges over the edge of a pump, and a goblin's makes a lump in a thigh boot. The hands of a goblin or a dwarf
+  reach the floor as it kneels, and slide there; the finding `touch` says so. Children and dwarfs, barefoot, lean out past their knees for a third of a second on the way to hands and knees, and giants and
+  dwarfs that stay on their heels are said to fall back: `balance` counts a foot by its sole, not by a thick instep that lies on the floor.
 - **Weights** come from the leg's own skin, evened along the sheet, so ankle and ball bend without a pinch; the sole bends at the ball only.
 - **What is in it is left out**: the bare foot, and trousers that go into a boot. Trousers over a shoe are brought clear of it, and what they cover of
   it is left out. `tuck=` says which. That is for clothes added before the shoes; cloth added after them falls on the figure in its shoes, so

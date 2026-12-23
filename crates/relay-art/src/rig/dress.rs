@@ -156,7 +156,7 @@ fn sheet(sewn: &Sewn, under: &Figure, f: &Figure) -> Vec<Weights> {
 fn tried(sewn: &Sewn, mut w: Vec<Weights>, under: &Figure, f: &Figure) -> Vec<Weights> {
     let body = seen(under);
     let bones = Figure { joints: f.joints.clone(), skin: under.skin.clone(), ..Default::default() };
-    let poses: Vec<Pose> = super::range::poses(&bones).iter().map(|p| {
+    let poses: Vec<Pose> = super::range::poses(&bones, true).iter().map(|p| {
         let by = f.moves(p);
         Pose { wall: Skin::new(under, &body, &by), by }
     }).collect();

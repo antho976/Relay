@@ -384,11 +384,16 @@ pub fn copied_of(points: &[V3], from: &super::Figure, to: &[Option<u16>], on: &d
     }).collect()
 }
 
+/// So many faces, and four for each there was, are the most that cutting them finer makes.
+const FULL: usize = 60_000;
+
 /// The mesh with its tall faces cut across under `top`, till none of their sides rises more than `long`: what bends with
-/// a boot's edge has to have a point near it. And for each point that is new, the two it was put between.
+/// a boot's edge has to have a point near it. And for each point that is new, the two it was put between. It stops
+/// before it has made far more faces than there were: [`FULL`].
 pub fn finer(m: &Mesh, top: f32, long: f32) -> (Mesh, Vec<[u32; 2]>) {
     let mut m = m.triangulate();
     let mut between = Vec::new();
+    let most = m.faces() * 4 + FULL;
     for _ in 0..6 {
         let at = |v: u32| m.positions[v as usize];
         let tall = |a: u32, b: u32| { let (a, b) = (at(a)[2], at(b)[2]); (a - b).abs() > long && a.min(b) < top };
@@ -421,6 +426,7 @@ pub fn finer(m: &Mesh, top: f32, long: f32) -> (Mesh, Vec<[u32; 2]>) {
             }
         }
         if between.len() == was { break }
+        if faces.len() > most { between.truncate(was); break }
         let half = |a: V3, b: V3| mul(add(a, b), 0.5);
         let mut positions = m.positions.to_vec();
         positions.extend(between[was..].iter().map(|[a, b]| half(at(*a), at(*b))));
@@ -456,6 +462,16 @@ pub fn rows(rot: [f64; 3]) -> [V3; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn faces_are_cut_finer_only_so_far() {
+        let bar = Lump { form: Form::Bar { a: [0.; 3], b: [0., 0., 0.5], ra: 0.1, rb: 0.08 }, bone: 0, mat: 0, melt: 0.05, hollow: false };
+        let m = grow(&[bar], 0.015, 0).unwrap().mesh;
+        // Asked for sides of no length at all, which there is no end to.
+        let (all, between) = finer(&m, 10., 0.);
+        assert!(all.faces() > m.faces() && all.faces() <= m.triangulate().faces() * 4 + FULL, "{} of {}", all.faces(), m.faces());
+        assert_eq!(all.vertices(), m.vertices() + between.len());
+    }
 
     #[test]
     fn a_skin_is_whole_and_melts() {

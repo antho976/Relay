@@ -1,9 +1,10 @@
-//! Sandals: a flat bed the bare foot stands on, and straps drawn taut over the skin itself.
+//! Sandals: a bed the bare foot stands on, and straps drawn taut over the skin itself. One with a high
+//! heel is made on the flat foot like any other shoe, straps and all, and bent with it.
 
 use super::last::{Foot, Last};
-use super::{sole, Design};
+use super::{post, sole, Design};
 use crate::rig::fitted::trim::{strap, turn, Track};
-use crate::rig::fitted::Bits;
+use crate::rig::fitted::{ease, Bits};
 use crate::rig::Figure;
 use relay_mesh::bvh::Bvh;
 use relay_mesh::math::{add, len, lerp, mul, sub, unit, V3};
@@ -127,7 +128,11 @@ pub fn make(o: &mut Bits, l: &Last, d: &Design, high: f32, feet: &[Foot], skins:
         for i in 0..360 { far.push(far[i] + len(sub(ring[(i + 1) % 360], ring[i]))) }
         (0..n).map(|i| { let w = far[360] * i as f32 / n as f32; let j = far.partition_point(|x| *x <= w).clamp(1, 360); lerp(ring[j - 1], ring[j % 360], (w - far[j - 1]) / (far[j] - far[j - 1]).max(1e-9)) }).collect()
     };
-    sole::bed(o, l, d, line);
+    let heeled = d.stand.as_ref();
+    // A foot stood up in one ends further ahead over its heel than one that lies flat.
+    let line = if heeled.is_some() { line.into_iter().map(|p| [p[0], p[1] + 0.0075 * k * ease((a + 0.050 * k - p[1]) / (0.050 * k)), p[2]]).collect() } else { line };
+    sole::bed(o, l, d, line.clone());
+    if let Some(s) = heeled { post::make(o, l, d, s, line) }
     // ---- straps, over the skin of this leg and of the other that wears the same: a body of few triangles is not quite the same on both sides.
     // On big feet the other one is as near as this one's own side: what is over the middle is that one's.
     let Some(body) = skins.first() else { return Err("it has no skin".into()) };
@@ -151,8 +156,14 @@ pub fn make(o: &mut Bits, l: &Last, d: &Design, high: f32, feet: &[Foot], skins:
         strap(o, k, &t.track(Some(ends), d.sole - 0.003 * k, k), wide, 0.0024 * k, false, sew);
     };
     let many = d.straps;
-    if many >= 1 { across(o, 0.675, 0.06, wide * 1.25) }
-    if many >= 2 { across(o, 0.545, -0.16, wide * 1.05) }
+    if heeled.is_some() {
+        // Narrow ones: over the toes behind their tips, and over their roots, where the weight is.
+        if many >= 1 { across(o, 0.800, 0.10, wide * 0.62) }
+        if many >= 2 { across(o, 0.695, 0.02, wide * 0.62) }
+    } else {
+        if many >= 1 { across(o, 0.675, 0.06, wide * 1.25) }
+        if many >= 2 { across(o, 0.545, -0.16, wide * 1.05) }
+    }
     // ---- and round the leg, from the ankle up
     let rings = many.saturating_sub(2);
     let low = f.ankle[2] + 0.034 * k;
@@ -161,7 +172,7 @@ pub fn make(o: &mut Bits, l: &Last, d: &Design, high: f32, feet: &[Foot], skins:
         let z = if rings == 1 { low } else { low + (last - low) * i as f32 / (rings - 1) as f32 };
         let c = f.axis(z);
         let t = Taut::new(&skin, c, [0., 1., -0.10], wide * 0.46, k);
-        strap(o, k, &t.track(None, 0., k), wide * 0.86, 0.0026 * k, true, sew);
+        strap(o, k, &t.track(None, 0., k), wide * if heeled.is_some() { 0.56 } else { 0.86 }, 0.0026 * k, true, sew);
         // A strip up the back holds them to the bed, and one down the front the first to the strap over the instep.
         {
             let behind = |s: f32| -> (V3, V3) {
@@ -188,7 +199,7 @@ pub fn make(o: &mut Bits, l: &Last, d: &Design, high: f32, feet: &[Foot], skins:
                 at[0] = l.middle(at[1], at[2]);
                 (at, dir)
             };
-            for (way, wide, here) in [(&behind as &dyn Fn(f32) -> (V3, V3), wide * 1.25, i + 1 == rings), (&ahead, wide * 0.8, i == 0)] {
+            for (way, wide, here) in [(&behind as &dyn Fn(f32) -> (V3, V3), wide * if heeled.is_some() { 0.50 } else { 1.25 }, i + 1 == rings), (&ahead, wide * 0.8, i == 0 && heeled.is_none())] {
                 if !here { continue }
                 // Taut along itself, its edges on the skin beside it.
                 let pts: Vec<(V3, V3)> = (0..=24).map(|i| way(i as f32 / 24.)).collect();

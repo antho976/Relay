@@ -167,7 +167,8 @@ f.wear(mat, bones, out=.008, soft=2, hide=True)     clothes cut from the body's 
   Quick and close as skin; for folds and looser cut, and on any body: f.add(cloth.wear("shirt", on=f), mat), art_spec("cloth")
 f.shoes(kind, mat, trim, high, sole, heel, shape, platform, toe, long, loose, slouch, cuff, laces, straps, cap, lugs, stitch, mats={}, tuck, lift, hide, fine)
   a pair made on its own feet, sole and all: ankle riding combat shoe turnshoe sandal, and high-heeled pump bootie dress_boot
-  thigh_boot wedge. Every word has its kind's usual. high: up the leg, 0 the ankle, 1 the knee, 1.5 half the thigh;
+  thigh_boot wedge heeled_sandal (narrow straps over the toes and round the ankle, the foot bare; straps=2: over the toes alone;
+  high=.7, straps=6: up the leg). Every word has its kind's usual. high: up the leg, 0 the ankle, 1 the knee, 1.5 half the thigh;
   toe: round almond pointed square; slouch 0 to 1; sole, heel, platform, cuff, loose, long in metres; shape, of a high heel:
   block stacked stiletto cone wedge; mats={"sole", "heel", "lining", "lace", "metal", "thread"}
   A heel more than 3.4 cm over sole and platform stands the foot up in any closed kind (combat with heel=.1, platform=.03), and

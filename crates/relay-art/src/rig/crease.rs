@@ -66,7 +66,7 @@ fn spare(sheet: &Sheet, f: &Figure, under: &super::wear::Under, ask: &Ask) -> Ve
     let still = on(&under.mesh.positions);
     // By triangle: how it is drawn out and in, in each pose; the pose that does most to it counts most.
     let mut all: Vec<(Spare, f32)> = vec![([0.; 6], 0.); sheet.tris.len()];
-    for pose in super::range::poses(&body) {
+    for pose in super::range::poses(&body, false) {
         let half: Vec<Trs> = rest.iter().zip(&pose).map(|(a, b)| Trs { t: lerp(a.t, b.t, GIVE), r: slerp(a.r, b.r, GIVE), s: a.s }).collect();
         let bent = on(&body.posed(&half, &[]));
         all.par_iter_mut().zip(&sheet.tris).for_each(|(o, t)| {
