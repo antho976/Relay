@@ -15,6 +15,7 @@ pub mod hull;
 pub mod mcp;
 pub mod ornament;
 pub mod model;
+pub mod physics;
 pub mod query;
 pub mod recipe;
 pub mod render;
@@ -33,6 +34,7 @@ mod star_solid;
 mod star_figure;
 mod star_plate;
 mod star_human;
+mod star_physics;
 mod star_tex;
 mod star_world;
 mod starlib;
@@ -71,6 +73,7 @@ fn globals() -> starlark::environment::Globals {
         .with_namespace("world", star_world::worlds)
         .with_namespace("tex", star_tex::tex)
         .with_namespace("cloth", star_cloth::cloth_calls)
+        .with_namespace("physics", star_physics::physics)
         .build()
 }
 

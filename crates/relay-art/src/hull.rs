@@ -155,7 +155,7 @@ const MANY: usize = 4000;
 
 /// The hull of any points: quickhull's for a crowd, and where points in one plane but for their
 /// last digit leave the simple one torn.
-fn sound_hull(points: &[V3]) -> Option<(Vec<V3>, Vec<[u32; 3]>)> {
+pub(crate) fn sound_hull(points: &[V3]) -> Option<(Vec<V3>, Vec<[u32; 3]>)> {
     let closed = |(c, t): &(Vec<V3>, Vec<[u32; 3]>)| {
         let edges: HashSet<(u32, u32)> = t.iter().flat_map(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]).collect();
         edges.len() == t.len() * 3 && edges.iter().all(|(a, b)| edges.contains(&(*b, *a))) && c.len() + t.len() == t.len() * 3 / 2 + 2

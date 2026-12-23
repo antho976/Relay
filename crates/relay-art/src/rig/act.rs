@@ -592,6 +592,7 @@ fn work(f: &Figure, c: &mut Clip, nth: usize, acts: &[(Act, NoSpan)], done: &[Cl
             again(c, end - start, |t| t + start);
         }
         Act::Expect(e) => c.expects.push(e.clone()),
+        Act::Ragdoll(r) => crate::physics::ragdoll::fall(f, c, r)?,
         // Both done before any step is.
         Act::Scene { .. } | Act::Go(_) => {}
         Act::Reverse => {

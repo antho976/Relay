@@ -462,6 +462,12 @@ pub struct FigureRecipe {
     pub done: Option<Finish>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub texture: Option<crate::tex::Texture>,
+    /// Things simulated (`physics.sim()`): its bones are what moves in it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sim: Option<Box<crate::physics::bake::Sim>>,
+    /// Chains and ropes and what hangs on them (`chain()`).
+    #[serde(skip)]
+    pub hung: Vec<crate::physics::hang::Hung>,
     #[serde(skip)]
     pub clips: Vec<ClipRecipe>,
     #[serde(skip)]
@@ -701,6 +707,8 @@ pub enum Act {
     Turn { by: f64, stand: String },
     /// What must be true of the finished clip: it moves nothing, and is checked with the rest.
     Expect(Expect),
+    /// Handed over to weight: a blow, a fall, a stagger.
+    Ragdoll(crate::physics::ragdoll::Ragdoll),
 }
 
 /// A bone's place over a time that the finished clip must keep: near a place (which may move),
@@ -769,6 +777,9 @@ pub struct Recipe {
     pub assets: Vec<AssetRecipe>,
     pub figures: Vec<FigureRecipe>,
     pub placed: Vec<Placed>,
+    /// Things let go of in the level (`physics.pile()`), left where they come to rest.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub falls: Vec<crate::physics::place::Fall>,
     /// Pictures that repeat (`tex.tile`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tiles: Vec<crate::tex::Tile>,

@@ -56,7 +56,7 @@ relay-art show art/guard.star '{"of": "Guard", "clip": "Walk"}'   # for the pers
 relay-art stop
 ```
 
-`relay-art spec solids`, `spec sculpt`, `spec figures` and `spec clips` are the whole recipe API of each, with an
+`relay-art spec solids`, `spec sculpt`, `spec figures`, `spec clips` and `spec physics` are the whole recipe API of each, with an
 example a test builds. What follows is how they work and what to expect of them.
 
 `--local` runs a call in the CLI's own process instead of the daemon; `--pretty` spreads the JSON
@@ -296,6 +296,50 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   `path=`, `turn=` or `root_motion(turn=True)` it turns with the body.
 
 Not built: a muscle that bulges as it bends.
+
+## Physics
+
+What a thing is made of says what it weighs, and what it weighs says how it lies, falls, hangs and is
+knocked about. `relay-art spec physics` lists every option; `crates/relay-art/recipes/physics.star` has a crypt's
+heap and table, a crate, a door, a chandelier and a wall that go, and a body with a censer and a pendant.
+
+```python
+physics.pile(skull, n=60, at=(1.9, 0, 0))                   # into the level, each left where it came to rest
+physics.scatter(books, n=9, on=table)
+s = physics.sim("Crate_Falls"); s.add(crate, at=(0, 0, 2), breaks=5)     # a figure with a clip, a bone a piece
+f.chain("hand_l", holds=censer, strands=3); f.necklace(holds=pendant)    # hang, and swing in every clip
+c.ragdoll(start=.5, push=(.6, 2.2, .2))                     # from the clip into a fall
+```
+
+- **The solver** (`physics/world.rs`): 120 steps a second of four small ones (soft contacts and joints, warm
+  started, then relaxed), GJK between convex pieces with a way out for those inside each other, contacts
+  kept four to a pair, friction, rolling resistance and bounce by material, and what is quiet for 0.35 s sleeps
+  with all it touches. A fast thing is met before it is there, so it does not pass a wall. Pairs are looked at
+  on every thread and solved in one order: the same recipe gives the same bytes.
+- **Shapes** are the asset's own collision pieces and parts, and the mass, its middle and its inertia come from
+  its triangles and the density of its material's name (`physics/stuff.rs`). `s.ground()` is met by its
+  triangles.
+- **Placing.** Things are poured a few at a time from above, come to rest, and are parted at the end with
+  hardly any weight on them (4%), so that `{"layout": true}` finds nothing floating and nothing in anything. The
+  places are worked out once for a recipe and go to `manifest.json` as `placed`.
+- **Clips.** A sim ends when the eye sees nothing move. What `breaks` does so along its `shatter()` pieces or its
+  parts, only where the blow was; pieces that hold go on as one. A clip's `hits` are the blows one would
+  hear, at most 120: when, where, on which bone, what on what, how fast (m/s) and how hard (kg m/s).
+- **What hangs** is simulated through each clip against the body's limbs and the floor. A loop is run round until
+  a lap ends as it began, for 6 s at most, and the rest is led over: `loop_mm` says how much. What hangs
+  from a fast hand may never repeat itself; the build then says how high it flies, and `swing=.5` calms it.
+- **Ragdolls** have one body a limb, a man's share of the mass each, and joints that bend as his do: a knee and
+  an elbow one way. They start with the speed the clip had. Muscles hold the pose and fade over
+  `fade`; `back=` brings them in again. The figure's `ragdoll` in the manifest has the same bodies (bone, box or
+  capsule, size, mass) and joint limits for an engine's own, for example an Unreal Physics Asset; it is not
+  imported there by itself.
+- **Checked** against what is known (`tests/physics.rs`): a free fall, a pendulum's time, a slope at the angle of
+  friction, what floats, momentum in a blow, ten boxes standing, a heavy weight on a light chain, a chain let go of.
+- **Asked.** `{"physics": "SM_X"}`: mass, middle, how many degrees tip it over and how hard a push does.
+  `{"physics": true}`: whether the level holds as it stands, and what moved.
+
+Not built: things that bend (a body is stiff), cloth and a body in one simulation, water that moves, and chains
+that wrap round a limb and stay there.
 
 ## Textures
 

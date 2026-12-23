@@ -381,6 +381,9 @@ impl Service {
         if !tiles.is_empty() {
             v["tiles"] = json!(tiles);
         }
+        if !recipe.falls.is_empty() && only.is_empty() {
+            v["physics"] = json!(self.level(root, &recipe)?.said);
+        }
         if !recipe.warnings.is_empty() {
             v["warnings"] = serde_json::to_value(&recipe.warnings).unwrap_or_default();
         }
@@ -388,6 +391,11 @@ impl Service {
             v["printed"] = json!(recipe.printed);
         }
         Ok(v)
+    }
+
+    /// A recipe's level with all that was let go of at rest.
+    pub(crate) fn level(&self, root: &Path, recipe: &Recipe) -> Result<Arc<crate::physics::place::Level>, Value> {
+        self.engine.level(Some(root), recipe).map_err(|e| json!({"ok": false, "error": e}))
     }
 
     /// A recipe's figures, an error answered as a build's is.
@@ -468,21 +476,22 @@ impl Service {
     /// The scene and the key of what it is made of.
     fn scene_keyed(&self, root: &Path, rel: &str) -> Result<KeyedScene, Value> {
         let (recipe, out, _) = self.build(root, rel, &[])?;
+        let level = self.level(root, &recipe)?;
         let mut h = blake3::Hasher::new();
         for o in &out {
             h.update(&o.built.key);
         }
-        h.update(serde_json::to_string(&recipe.placed).unwrap_or_default().as_bytes());
+        h.update(serde_json::to_string(&level.placed).unwrap_or_default().as_bytes());
         let key = *h.finalize().as_bytes();
         if let Some((_, items)) = self.scenes.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key) {
             return Ok((recipe, items.clone(), key));
         }
         let get = |n: &str| out.iter().find(|o| o.name == n).map(|o| o.built.clone());
         let ra = |n: &str| recipe.assets.iter().find(|a| a.name == n);
-        let items: Vec<Item> = if recipe.placed.is_empty() {
+        let items: Vec<Item> = if level.placed.is_empty() {
             out.iter().map(|o| Item::new(&o.name, &o.built, ra(&o.name), &relay_mesh::math::Xf::IDENTITY, None)).collect()
         } else {
-            recipe.placed.iter().filter_map(|p| get(&p.mesh).map(|b| Item::placed(p, &b, ra(&p.mesh)))).collect()
+            level.placed.iter().filter_map(|p| get(&p.mesh).map(|b| Item::placed(p, &b, ra(&p.mesh)))).collect()
         };
         let items = Arc::new(items);
         let mut scenes = self.scenes.lock().unwrap_or_else(|e| e.into_inner());
@@ -542,14 +551,38 @@ impl Service {
                 }
             }
             let found = query::layout(&items, cfg.room.as_ref().map(|r| (r.min, r.max)), gap, &|n| cfg.layout.embeds(n));
-            let v = json!({"placed": recipe.placed.len(), "ok": found.is_empty(), "findings": found});
+            let v = json!({"placed": if recipe.placed.is_empty() && recipe.falls.is_empty() { 0 } else { items.len() }, "ok": found.is_empty(), "findings": found});
             *self.layout.lock().unwrap_or_else(|e| e.into_inner()) = Some((memo, v.clone()));
+            return Ok(v);
+        }
+        if let Some(p) = q.get("physics") {
+            use crate::physics::{ask, place, thing::Made};
+            if let Some(n) = p.as_str() {
+                let made = Made { mass: q.get("mass").and_then(Value::as_f64), of: q.get("made_of").and_then(Value::as_str).map(str::to_string) };
+                let (recipe, out, _) = self.build(root, rel, &[n.to_string()])?;
+                if recipe.figures.iter().any(|f| f.name == n) {
+                    return Err(fail(format!("{n} has bones: rig says what its bodies weigh once a clip has c.ragdoll()")));
+                }
+                let o = out.first().ok_or_else(|| fail(format!("{n} is not an asset of {rel} (or has no done())")))?;
+                return Ok(json!({"physics": ask::thing(&o.built, &made)}));
+            }
+            // The level: where all came to rest, and whether it stays so.
+            let (recipe, out, _) = self.build(root, rel, &[])?;
+            let level = self.level(root, &recipe)?;
+            if level.placed.is_empty() {
+                return Err(fail("the recipe places nothing: {\"physics\": \"SM_X\"} asks of one asset, put() or physics.pile() make a level"));
+            }
+            let get = |n: &str| out.iter().find(|o| o.name == n).map(|o| o.built.clone());
+            let mut v = json!({"physics": place::holds(&level.placed, &recipe, &get, q.get("seconds").and_then(Value::as_f64).unwrap_or(3.).clamp(0.1, 30.))});
+            if q.get("places") == Some(&json!(true)) {
+                v["places"] = json!(level.placed.iter().map(|p| json!([p.mesh, p.at, p.rot])).collect::<Vec<_>>());
+            }
             return Ok(v);
         }
         if let Some(a) = self.measure(root, rel, q) {
             return a;
         }
-        Err(fail(format!("q is one of bbox, clearance, section, ray, at, layout, and of parts: {}", crate::review::measure::QUESTIONS)))
+        Err(fail(format!("q is one of bbox, clearance, section, ray, at, layout, physics, and of parts: {}", crate::review::measure::QUESTIONS)))
     }
 
     fn op_where(&self, root: &Path, req: &Value) -> Answer {
@@ -742,6 +775,9 @@ impl Service {
                     let m = crate::rig::motion::measure(f, c);
                     if let Some(g) = m.ground_speed { v["ground_speed"] = json!(g); }
                     if let Some(g) = m.turn_rate { v["turn_rate"] = json!(g); }
+                    // For the game's sounds and sparks: what struck what, when, where and how hard.
+                    if !c.physics.hits.is_empty() { v["hits"] = json!(c.physics.hits); }
+                    if !c.physics.broke.is_empty() { v["broke"] = json!(c.physics.broke.iter().map(|b| json!({"what": b.0, "t": b.1, "into": b.2})).collect::<Vec<_>>()); }
                     v
                 }).collect::<Vec<_>>()});
                 if !m.lods.is_empty() {
@@ -750,6 +786,10 @@ impl Service {
                 // The clips move them already; this is for a game that would rather move them itself.
                 if !f.chains.is_empty() {
                     v["swing"] = json!({"chains": f.chains, "body": crate::rig::swing::limbs(f)});
+                }
+                // Its body as bodies and joints with weights and limits, for the engine's own ragdoll.
+                if !f.clips.iter().any(|c| c.physics.whole()) {
+                    if let Some(s) = crate::physics::flesh::said(f) { v["ragdoll"] = json!(s); }
                 }
                 if let Some(a) = sifted.of(&f.name) {
                     v["accepted"] = a;
@@ -762,6 +802,10 @@ impl Service {
         }
         if !lands.is_empty() {
             manifest["landscapes"] = json!(lands);
+        }
+        let level = self.level(root, &recipe)?;
+        if !level.placed.is_empty() {
+            manifest["placed"] = json!(level.placed.iter().map(|p| json!({"asset": p.mesh, "at": p.at, "rot": p.rot, "kind": p.kind, "props": p.props})).collect::<Vec<_>>());
         }
         // What this folder held from the last export of the same recipe: a partial export keeps the
         // entries it did not make, and a whole one removes the files the last one made and this did not.

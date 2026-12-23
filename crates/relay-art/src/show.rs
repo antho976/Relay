@@ -273,13 +273,14 @@ impl Service {
         let wanted = |n: &str| from.of.is_empty() || from.of.iter().any(|o| o == n);
         let mut things: Vec<Thing> = Vec::new();
         // A recipe that places things is shown as it places them.
-        let scene = from.of.is_empty() && !recipe.placed.is_empty();
+        let scene = from.of.is_empty() && !(recipe.placed.is_empty() && recipe.falls.is_empty());
         if scene {
+            let level = self.level(root, &recipe)?;
             for o in &out {
                 h.update(&o.built.key);
             }
-            h.update(serde_json::to_string(&recipe.placed).unwrap_or_default().as_bytes());
-            things.push(Thing { name: from.name(), put: [0.; 3], make: Make::Scene(recipe.clone(), out.iter().map(|o| (o.name.clone(), o.built.clone())).collect()) });
+            h.update(serde_json::to_string(&level.placed).unwrap_or_default().as_bytes());
+            things.push(Thing { name: from.name(), put: [0.; 3], make: Make::Scene(level, out.iter().map(|o| (o.name.clone(), o.built.clone())).collect()) });
         } else {
             for o in out.iter().filter(|o| o.at.is_none() && wanted(&o.name)) {
                 h.update(&o.built.key);
@@ -418,8 +419,8 @@ impl State {
 /// What one thing that is shown is made from.
 enum Make {
     Asset(Arc<Recipe>, Arc<crate::engine::Built>),
-    /// Everything a recipe places, where it places it.
-    Scene(Arc<Recipe>, HashMap<String, Arc<crate::engine::Built>>),
+    /// Everything a recipe places, where it places it or where it fell to.
+    Scene(Arc<crate::physics::place::Level>, HashMap<String, Arc<crate::engine::Built>>),
     Body(Arc<Recipe>, Arc<crate::rig::Figure>),
     Figure(Arc<crate::rig::Figure>),
     Tile(Box<crate::finish::Finished>),
