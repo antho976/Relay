@@ -630,12 +630,13 @@ fn outer(lo: V, hi: V, step: f64, far: &(dyn Fn(usize, V) -> f64 + Sync)) -> Res
 }
 
 /// What a body is to the cloth on it: one skin round all of it, however many pieces it is made of
-/// and wherever they cross. Cloth cannot tell which side of two crossing sheets it is on.
-pub fn wrapped(m: &Mesh) -> Result<Mesh, String> {
+/// and wherever they cross. Cloth cannot tell which side of two crossing sheets it is on. It goes
+/// across what is narrower than twice `over`: the pocket behind a plate's edge, which cloth does not go down.
+pub fn wrapped(m: &Mesh, over: f64) -> Result<Mesh, String> {
     const CELL: f64 = 0.008;
     let wall = Wall::new(m);
     let (lo, hi) = wall.bounds();
-    let off = CELL * 0.8;
+    let off = over.max(CELL * 0.8);
     let far = off + 2.5 * CELL;
     // Something very large is wrapped more coarsely.
     let cell = CELL.max((0..3).map(|k| (hi[k] - lo[k]) as f64 + 2. * far).product::<f64>().cbrt() / 210.);

@@ -299,6 +299,9 @@ fn grouped<T>(of: Vec<T>, n: usize, points: impl Fn(&T) -> &[u32]) -> Vec<T> {
     groups.into_iter().flatten().collect()
 }
 
+/// What to do about cloth that comes apart: it was laid where it has no way out.
+const ROOM: &str = "Lay it with more room (wider, higher, fewer folds), and leave step= to the tool";
+
 /// Lets the cloth fall and settle. An error says when and where it came apart.
 pub fn fall(b: &mut Body, r: &Rules) -> Result<Fell, String> {
     let n = b.at.len();
@@ -585,12 +588,12 @@ pub fn fall(b: &mut Body, r: &Rules) -> Result<Fell, String> {
             let mut speeds: Vec<f64> = x.iter().zip(&marked).map(|(a, b)| len(sub(*a, *b)) / over).collect();
             marked.clone_from(&x);
             if speeds.iter().any(|s| !s.is_finite()) {
-                return Err(format!("the cloth came apart after {t:.2} s"));
+                return Err(format!("the cloth came apart after {t:.2} s: {ROOM}"));
             }
             let torn = b.ties.iter().map(|t| (len(sub(x[t.v[0] as usize], x[t.v[1] as usize])) / t.rest, t.v[0])).max_by(|a, b| a.0.total_cmp(&b.0));
             if let Some((by, v)) = torn.filter(|t| t.0 > 4. && b.seams.is_empty()) {
                 let p = x[v as usize];
-                return Err(format!("the cloth came apart after {t:.2} s: stretched {by:.1} times its length at ({:.3}, {:.3}, {:.3})", p[0], p[1], p[2]));
+                return Err(format!("the cloth came apart after {t:.2} s: stretched {by:.1} times its length at ({:.3}, {:.3}, {:.3}). {ROOM}", p[0], p[1], p[2]));
             }
             speeds.sort_unstable_by(f64::total_cmp);
             out = Fell { seconds: t + dt, steps: step + 1, speed: [speeds.iter().sum::<f64>() / n as f64, speeds[(n - 1) * 99 / 100]] };

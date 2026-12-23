@@ -230,3 +230,13 @@ fn a_cape_over_shoulder_plates_hangs_down_her_back_as_she_moves() {
         }
     }
 }
+
+#[test]
+fn a_scarf_on_a_bare_neck_stays_out_of_the_throat() {
+    // A head comes out of a neck as another skin: between the two, cloth went two centimetres into the throat.
+    for (worn, scarf) in [("", "h=.3, w=.95"), ("f.wear('Suit', ['spine', 'upperarm', 'clavicle'], out=.004)\n", "h=.45, w=.8")] {
+        let f = made(&format!("f = Figure('SK_Man')\nf.human(height=1.78, masc=.8, tris=9000)\n{worn}f.add(cloth.scarf(on=f, {scarf}), 'Wool')\nf.done()"));
+        let c = &f.cloth[0];
+        assert!(c.settled && c.crossings < 60 && c.inside_mm < 1., "{scarf}: {} crossings, {} mm inside", c.crossings, c.inside_mm);
+    }
+}

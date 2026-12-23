@@ -26,7 +26,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 /// Bumped when the simulation would come out another way: what is on disk is then not used. Assets
 /// made with it are kept by `cache::ENGINE_VERSION`, which goes up with it.
-const VERSION: &str = "cloth 15";
+const VERSION: &str = "cloth 17";
+/// Half as wide a pocket behind the edge of a plate cloth lies across.
+const POCKET: f64 = 0.018;
 /// How many fallen cloths stay in memory.
 const KEPT: usize = 48;
 
@@ -349,9 +351,10 @@ fn thinner(p: &Pattern, cut: &Cut) -> Pattern {
 }
 
 fn drop(f: &Fall, files: &Files) -> Result<Fallen, String> {
-    // Armour is many thin plates over each other, which cloth could get between: one skin round all of it.
-    let plated = |s: &Shape| matches!(s, Shape::Solid(s) if matches!(&**s, crate::recipe::Solid::Body(b) if !b.plates.is_empty()));
-    let mut on: Vec<Mesh> = f.on.iter().map(|s| { let m = shape_mesh(s, files)?; if plated(s) { wear::wrapped(&m) } else { Ok(m) } }).collect::<Result<_, _>>()?;
+    // A body is several skins, one in the other where the head comes out of the neck, and armour many thin
+    // plates over each other, which cloth could get between: one skin round all of it.
+    let body = |s: &Shape| match s { Shape::Solid(s) => match &**s { crate::recipe::Solid::Body(b) => Some(!b.plates.is_empty()), _ => None }, _ => None };
+    let mut on: Vec<Mesh> = f.on.iter().map(|s| { let m = shape_mesh(s, files)?; body(s).map_or(Ok(m.clone()), |plates| wear::wrapped(&m, if plates { POCKET } else { 0. })) }).collect::<Result<_, _>>()?;
     // What it lies on may be cloth that had to fall first: that is not its own time.
     let t = std::time::Instant::now();
     let mut ends = Vec::new();
@@ -360,7 +363,7 @@ fn drop(f: &Fall, files: &Files) -> Result<Fallen, String> {
         if body.faces() == 0 {
             return Err("what it is worn on has no skin".into());
         }
-        on.push(wear::wrapped(&body)?);
+        on.push(wear::wrapped(&body, 0.)?);
         ends = open;
     }
     let mut walls: Vec<Wall> = on.iter().map(Wall::new).collect();
@@ -406,14 +409,19 @@ fn drop(f: &Fall, files: &Files) -> Result<Fallen, String> {
         say(false, format!("the cloth is stretched {stretch:.0}%"), "it is held too far apart, or pulled over something larger than it: cut it larger".into());
     }
     if inside > 0.002 {
-        say(true, format!("the cloth goes {:.1} mm inside what it lies on, at ({:.2}, {:.2}, {:.2})", inside * 1e3, deep[0], deep[1], deep[2]), format!("use a smaller step than {}, or bevel the sharp edge under it", f.step));
+        say(true, format!("the cloth goes {:.1} mm inside what it lies on, at ({:.2}, {:.2}, {:.2})", inside * 1e3, deep[0], deep[1], deep[2]), format!("{}, or bevel the sharp edge under it", by_step(f)));
     }
     if crossings > p.tris.len() / 100 {
-        say(false, format!("the cloth passes through itself in {crossings} places"), format!("lay it with more room, or use a smaller step than {}", f.step));
+        say(false, format!("the cloth passes through itself in {crossings} places"), match &f.cut { Cut::Scarf(s) => format!("more room (w={:.2}) or fewer folds (folds={})", s.w.max(0.6) * 1.15, (s.folds.max(2) - 1).max(1)), _ => format!("lay it with more room, or {}", by_step(f)) });
     }
     // As exact as the file it is kept in, so what is read again makes the same bytes.
     p.flat.iter_mut().flatten().flatten().for_each(|x| *x = *x as f32 as f64);
     Ok(Fallen { pattern: p, said })
+}
+
+/// Cloth already fine enough is not mended by more points, which only take longer.
+fn by_step(f: &Fall) -> String {
+    if f.step > 0.006 { format!("use a smaller step than {}", f.step) } else { "lay it higher or with more room".into() }
 }
 
 /// Each point that is `free` moved toward the middle of those round it.
