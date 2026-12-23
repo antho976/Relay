@@ -14,6 +14,8 @@ pub struct Eye {
     pub back: V3,
     /// Half of what is seen across and up: at 1 metre off, or anywhere for a flat view.
     pub half: [f32; 2],
+    /// How far across and up the picture's middle is from straight ahead, measured as `half` is: a part of a larger picture.
+    pub off: [f32; 2],
     pub flat: bool,
     /// The lens's radius in metres, and how far off it is sharp.
     pub lens: f32,
@@ -135,7 +137,7 @@ impl View {
                 }
             };
             let z = high[2] + reach.max(1e-3);
-            return Eye { at: put([mid[0], mid[1], z]), right, up, back, half: part.map(|p| p * across / 2.), flat: true, lens: 0., focus: z - near, goes: None };
+            return Eye { at: put([mid[0], mid[1], z]), right, up, back, half: part.map(|p| p * across / 2.), off: [0.; 2], flat: true, lens: 0., focus: z - near, goes: None };
         }
         let at = match self.from {
             Some(f) => f,
@@ -151,7 +153,7 @@ impl View {
             }
         };
         let focus = (dot(at, back) - near).max(1e-4);
-        Eye { at, right, up, back, half, flat: false, lens: self.fstop.map_or(0., |f| self.lens / 1000. / (2. * f.max(0.1))), focus, goes: None }
+        Eye { at, right, up, back, half, off: [0.; 2], flat: false, lens: self.fstop.map_or(0., |f| self.lens / 1000. / (2. * f.max(0.1))), focus, goes: None }
     }
 }
 
@@ -175,7 +177,7 @@ impl Eye {
 
     /// The ray through a place of the picture (0 to 1 across and down).
     pub fn ray(&self, x: f32, y: f32, u: impl FnOnce() -> [f32; 2]) -> (V3, V3) {
-        let (sx, sy) = ((x * 2. - 1.) * self.half[0], (1. - y * 2.) * self.half[1]);
+        let (sx, sy) = self.slope(x, y);
         let across = add(mul(self.right, sx), mul(self.up, sy));
         if self.flat {
             return (add(self.at, across), mul(self.back, -1.));
@@ -189,6 +191,17 @@ impl Eye {
         (o, unit(sub(add(self.at, mul(d, self.focus)), o)))
     }
 
+    /// How far across and up a place of the picture is, as `half` is measured.
+    pub fn slope(&self, x: f32, y: f32) -> (f32, f32) {
+        ((x * 2. - 1.) * self.half[0] + self.off[0], (1. - y * 2.) * self.half[1] + self.off[1])
+    }
+
+    /// The camera of a part of its picture: from left and top to right and bottom, in shares of it.
+    pub fn part(&self, [x0, y0, x1, y1]: [f32; 4]) -> Eye {
+        let (sx, sy) = self.slope((x0 + x1) / 2., (y0 + y1) / 2.);
+        Eye { half: [self.half[0] * (x1 - x0), self.half[1] * (y1 - y0)], off: [sx, sy], ..self.clone() }
+    }
+
     /// How wide one of `across` pixels is, in metres, where a point is.
     pub fn pixel(&self, p: V3, across: u32) -> f32 {
         2. * self.half[0] / across as f32 * if self.flat { 1. } else { (-dot(sub(p, self.at), self.back)).max(1e-6) }
@@ -198,7 +211,7 @@ impl Eye {
     pub fn see(&self, p: V3) -> [f32; 2] {
         let q = sub(p, self.at);
         let z = if self.flat { 1. } else { (-dot(q, self.back)).max(1e-9) };
-        [(dot(q, self.right) / z / self.half[0] + 1.) / 2., (1. - dot(q, self.up) / z / self.half[1]) / 2.]
+        [((dot(q, self.right) / z - self.off[0]) / self.half[0] + 1.) / 2., (1. - (dot(q, self.up) / z - self.off[1]) / self.half[1]) / 2.]
     }
 }
 

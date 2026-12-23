@@ -532,18 +532,20 @@ impl Behind {
     }
 
     /// Laid under all that is clear. `on` is where the subject's head is in the picture, 0 to 1 across and down.
-    pub fn under(&self, f: &mut Film, on: [f32; 2]) {
-        let [w, h] = f.size;
-        let long = w.max(h) as f32 / 2.;
+    /// `part` of a picture of `whole` pixels is what is drawn.
+    pub fn under(&self, f: &mut Film, on: [f32; 2], whole: [f32; 2], part: [f32; 4]) {
+        let w = f.size[0];
+        let long = whole[0].max(whole[1]) / 2.;
         let s = Stir::new(self.seed ^ 0x6265_6869);
-        let put = |x: f32, y: f32| [(x - w as f32 / 2.) / long, (h as f32 / 2. - y) / long];
+        let from = [part[0] * whole[0], part[1] * whole[1]];
+        let put = |x: f32, y: f32| [(x - whole[0] / 2.) / long, (whole[1] / 2. - y) / long];
         let at = self.at.unwrap_or(on);
-        let mid = put(at[0] * w as f32, at[1] * h as f32);
+        let mid = put(at[0] * whole[0], at[1] * whole[1]);
         let Film { light, clear, .. } = f;
         light.par_iter_mut().zip(clear.par_iter_mut()).enumerate().for_each(|(i, (l, c))| {
             let much = c.clamp(0., 1.);
             if much > 0. {
-                let b = self.at(&s, put((i % w) as f32 + 0.5, (i / w) as f32 + 0.5), mid);
+                let b = self.at(&s, put((i % w) as f32 + 0.5 + from[0], (i / w) as f32 + 0.5 + from[1]), mid);
                 (0..3).for_each(|k| l[k] += b[k].max(0.) * much);
             }
             *c = 0.;
@@ -556,8 +558,11 @@ impl Behind {
 impl MotesAsk {
     /// Drawn over the finished light: each where it is in the air, hidden by what is before it, soft
     /// where the lens would have it so. `t` is seconds into the clip.
-    pub fn over(&self, f: &mut Film, scene: &Scene, eye: &Eye, r: f32, t: f32) {
+    /// `eye` sees all of the picture, `part` of which is drawn.
+    pub fn over(&self, f: &mut Film, scene: &Scene, eye: &Eye, part: [f32; 4], r: f32, t: f32) {
         let [w, h] = f.size;
+        let whole = [w as f32 / (part[2] - part[0]), h as f32 / (part[3] - part[1])];
+        let corner = [part[0] * whole[0], part[1] * whole[1]];
         let kind = self.kind.as_str();
         let stir = Stir::new(self.seed ^ 0x6d6f_7465);
         let gives = matches!(kind, "embers" | "sparks");
@@ -566,7 +571,7 @@ impl MotesAsk {
         let mid = sub(eye.at, mul(eye.back, depth));
         let r = r.min(eye.half[0].max(eye.half[1]) * if eye.flat { 1. } else { depth });
         // How wide a pixel is at the subject.
-        let pixel = 2. * eye.half[0] * if eye.flat { 1. } else { depth } / w as f32;
+        let pixel = 2. * eye.half[0] * if eye.flat { 1. } else { depth } / whole[0];
         struct Dot { at: [f32; 2], way: [f32; 2], long: f32, r: f32, light: V3 }
         let dots: Vec<Dot> = (0..self.many).into_par_iter().filter_map(|i| {
             let u = |k: u32| hash(i ^ hash(self.seed ^ k.wrapping_mul(0x9e37_79b9))) as f32 / u32::MAX as f32;
@@ -603,7 +608,7 @@ impl MotesAsk {
             let near = if eye.flat { 1. } else { near };
             let own = (size / pixel * near).max(0.35);
             // As a lens open wide has it: soft by how far it is from where the picture is sharp.
-            let blur = self.blur * (z - depth).abs() / z * 0.0085 * w.max(h) as f32 * if eye.flat { 0.4 } else { 1. };
+            let blur = self.blur * (z - depth).abs() / z * 0.0085 * whole[0].max(whole[1]) * if eye.flat { 0.4 } else { 1. };
             let wide = own.hypot(blur);
             let light = if gives {
                 let hot = 0.35 + 0.65 * (1. - life) * (0.7 + 0.3 * (t * 9. * (1. + u(6)) + u(7) * TAU).sin());
@@ -623,7 +628,7 @@ impl MotesAsk {
             // Out of focus it is a disc, however it moves.
             let long = if blur > own { 0. } else { long };
             let q = eye.see(p);
-            Some(Dot { at: [q[0] * w as f32, q[1] * h as f32], way: way.map(|x| x / speed), long, r: wide, light: mul(light, part * lets) })
+            Some(Dot { at: [q[0] * whole[0] - corner[0], q[1] * whole[1] - corner[1]], way: way.map(|x| x / speed), long, r: wide, light: mul(light, part * lets) })
         }).collect();
         for m in &dots {
             // Its tail grows faint by as much as it is one: a disc that hardly moves has no line across it.
@@ -653,9 +658,10 @@ impl MotesAsk {
 // ------------------------------------------------------------------ the last touch
 
 /// Colour turned and the corners darkened, on the picture as a screen shows it.
-pub fn finish(p: &mut Print, grade: Option<&Grade>, vignette: f32) {
-    let [w, h] = p.size;
-    let half = (w as f32).hypot(h as f32) / 2.;
+pub fn finish(p: &mut Print, grade: Option<&Grade>, vignette: f32, whole: [f32; 2], part: [f32; 4]) {
+    let w = p.size[0];
+    let half = whole[0].hypot(whole[1]) / 2.;
+    let mid = [(0.5 - part[0]) * whole[0], (0.5 - part[1]) * whole[1]];
     p.px.par_iter_mut().enumerate().for_each(|(i, q)| {
         let a = q[3];
         if a <= 0. {
@@ -677,7 +683,7 @@ pub fn finish(p: &mut Print, grade: Option<&Grade>, vignette: f32) {
             }
         }
         if vignette > 0. {
-            let d = (((i % w) as f32 + 0.5 - w as f32 / 2.).hypot((i / w) as f32 + 0.5 - h as f32 / 2.)) / half;
+            let d = ((i % w) as f32 + 0.5 - mid[0]).hypot((i / w) as f32 + 0.5 - mid[1]) / half;
             c = mul(c, 1. - vignette * ease(0.35, 1.05, d) * 0.92);
         }
         *q = [c[0].min(1.) * a, c[1].min(1.) * a, c[2].min(1.) * a, a];

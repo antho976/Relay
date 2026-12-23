@@ -594,7 +594,8 @@ impl Film {
     }
 
     /// Bright places throw a halo round them: the light over white, spread over the picture.
-    pub fn bloom(&mut self, by: f32, exposure: f32) {
+    /// `long`: the longer side of the whole picture this is, or is a part of.
+    pub fn bloom(&mut self, by: f32, exposure: f32, long: f32) {
         let [w, h] = self.size;
         let mut all = vec![[0f32; 3]; w * h];
         let over: Vec<V3> = self.light.iter().map(|l| {
@@ -602,7 +603,7 @@ impl Film {
             mul(*l, ((m - 1.).max(0.) / m.max(1e-6)).min(8. / m.max(1e-6)))
         }).collect();
         for share in [0.004, 0.012, 0.035, 0.08] {
-            let r = (share * w.max(h) as f32).round().max(1.) as usize;
+            let r = (share * long).round().max(1.) as usize;
             let mut b = over.clone();
             // Three boxes one after another are as good as a bell.
             for _ in 0..3 {

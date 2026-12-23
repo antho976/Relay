@@ -458,6 +458,8 @@ camera    fitted to the subject. {turn=30, tilt=15, lens=85 mm, fill=.86, roll, 
           {on:"head"} | {on:"Hood"} | {on:"spine_04:.5@0", near:.15}: close on a bone, a material, a thing or a place, near: metres round it; or
           {flat:True, across: metres} with no perspective. "front" "side" "back" "top" are flat. turn 0 is the front (-Y).
 size      1024 | [w, h].   sizes=[256,64]: smaller copies of the same picture.   bits=16.   out="a/b.png"
+crop      [left, top, wide, high], pixels of size or shares of it: that part alone, zoom=3 times as fine, in a fraction of the time. Saved as
+          <name>.crop.png. beside="refs/hero.png": the same part of a reference shown at its left. To check one detail at a time.
 floor     "shadow" (only what falls on it) | colour or mat (paper curving up behind) | {shadow:0..1, mat, curve, z}
 background "clear" (default, real alpha, glass too) | colour | "env"
 tone      neutral (colours as given) | agx (film) | aces | plain (Blender's Standard: strong gold and pink). exposure=stops, bloom=.3

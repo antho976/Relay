@@ -473,14 +473,15 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
         Some(g) => add(g.about, crate::rig::math::turn(crate::rig::math::axis([0., 0., 1.], -g.spin * cells[i / each].time), sub(points[i], g.about))),
         None => points[i],
     };
+    let whole = ask.whole.map(|s| s.round() as u32);
     let eye = match &camera.on {
-        None => camera.fit(ask.size, (0..points.len()).map(seen), mid, r),
+        None => camera.fit(whole, (0..points.len()).map(seen), mid, r),
         Some(s) => {
             let some = close(s, camera.near, hi[2] - lo[2], given, &clips, &cells, &points)?;
             let (lo, hi) = some.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(a, b), p| (std::array::from_fn(|k| a[k].min(p[k])), std::array::from_fn(|k| b[k].max(p[k]))));
             let mid = mul(add(lo, hi), 0.5);
             let r = some.iter().map(|p| len(sub(*p, mid))).fold(0f32, f32::max).max(1e-5);
-            camera.fit(ask.size, some.iter().copied(), mid, r)
+            camera.fit(whole, some.iter().copied(), mid, r)
         }
     };
     // How far off along the view it begins and ends, for its depth.
@@ -525,7 +526,8 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
                 Some(g) => Eye { goes: (open > 0.).then_some(super::eye::Goes { about: add(g.about, mul(g.shift, c.time)), spin: g.spin * open, pan: g.pan.map(|p| p * open), shift: mul(g.shift, open) }), ..eye.gone(g, c.time) },
                 None => eye.clone(),
             };
-            let eye = &eye;
+            // What is drawn may be a part of what it sees.
+            let (all, eye) = (&eye, &if ask.part == super::ask::ALL { eye.clone() } else { eye.part(ask.part) });
             let there = Moments::of(given, &clips, c, open, eye, ask.size[0], 12_000_000 / once);
             let many = there.many();
             let rings = (0..many).map(|k| ask.mood.halo.as_ref().map(|h| {
@@ -570,18 +572,18 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
             let relief = ask.relief.map(|_| Relief::of(&scene, eye, ask.size, ask.seed, span));
             if let Some(b) = &ask.mood.behind {
                 let on = ring.as_ref().map_or_else(|| add(mid, mul(eye.up, r * 0.3)), |r| r.2);
-                b.under(&mut film, eye.see(on));
+                b.under(&mut film, all.see(on), ask.whole, ask.part);
             }
             for m in &ask.mood.motes {
-                m.over(&mut film, &scene, eye, r, c.time);
+                m.over(&mut film, &scene, all, ask.part, r, c.time);
             }
             scene.done();
             if ask.bloom > 0. {
-                film.bloom(ask.bloom, exposure);
+                film.bloom(ask.bloom, exposure, ask.whole[0].max(ask.whole[1]));
             }
             let mut print = film.print(ask.tone, exposure, if let Back::Color(c) = ask.back { Some(c) } else { None }, shadow);
             if ask.mood.grade.is_some() || ask.mood.vignette > 0. {
-                mood::finish(&mut print, ask.mood.grade.as_ref(), ask.mood.vignette);
+                mood::finish(&mut print, ask.mood.grade.as_ref(), ask.mood.vignette, ask.whole, ask.part);
             }
             let said = Said::of(&film, &print, exposure, bytes);
             Ok((print, ask.glow.then(|| film.glow()), relief, said, scene.notes, there.blur))

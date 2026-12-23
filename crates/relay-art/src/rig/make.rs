@@ -289,7 +289,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         let mut m = match &c.creases {
             None => wear::cut(&u, &s, c.out as f32, c.soft),
             Some(w) => {
-                let (light, whole) = wear::creased(&u, &s, c.out as f32, c.soft, &f, &super::crease::Ask { folds: w.much as f32, wide: w.wide as f32, out: c.out as f32, fine: w.fine, seams: &w.seams });
+                let (light, whole) = wear::creased(&u, &s, c.out as f32, c.soft, &f, &super::crease::Ask { folds: w.much as f32, wide: w.wide as f32, out: c.out as f32, fine: w.fine, seams: &w.seams, pulls: &w.pulls });
                 fine.push((k, c.mat.clone(), whole));
                 light
             }

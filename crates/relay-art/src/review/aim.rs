@@ -84,7 +84,7 @@ impl Aim {
         let at = add(s.mid, add(mul(back, off), add(mul(right, self.at[0]), mul(up, self.at[1]))));
         // `size` pixels a metre at the middle, `off` metres away, the picture one high.
         let half = 0.5 / (self.size * off);
-        Eye { at, right, up, back, half: [half * wide, half], flat: false, lens: 0., focus: off, goes: None }
+        Eye { at, right, up, back, half: [half * wide, half], off: [0.; 2], flat: false, lens: 0., focus: off, goes: None }
     }
 
     /// Millimetres on a 36 mm picture, as `render` says it.

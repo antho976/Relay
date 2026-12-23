@@ -409,6 +409,11 @@ pub struct Ask {
     pub env: Option<WorldAsk>,
     pub camera: View,
     pub size: [u32; 2],
+    /// The picture that is asked for a part of, in pixels, and where the part is in it; all of it when not said.
+    pub whole: [f32; 2],
+    pub part: [f32; 4],
+    /// A picture shown beside it, the same part of each.
+    pub beside: Option<String>,
     pub sizes: Vec<u32>,
     pub floor: Floor,
     /// How high the floor is; at the lowest of what stands on it when not said.
@@ -443,7 +448,7 @@ pub struct Ask {
 }
 
 const TOP: &[&str] = &[
-    "of", "mats", "light", "lights", "env", "camera", "size", "sizes", "floor", "background", "exposure", "tone", "bloom", "samples", "noise", "seconds", "seed", "denoise", "caustics", "depth", "exact", "glow", "relief", "bits", "sheet", "video", "out",
+    "of", "mats", "light", "lights", "env", "camera", "size", "sizes", "crop", "zoom", "beside", "floor", "background", "exposure", "tone", "bloom", "samples", "noise", "seconds", "seed", "denoise", "caustics", "depth", "exact", "glow", "relief", "bits", "sheet", "video", "out",
     "mood", "haze", "fog", "smoke", "motes", "halo", "rays", "vignette", "grade", "draft", "shutter",
 ];
 
@@ -543,6 +548,27 @@ fn pixels(v: &Value) -> Res<[u32; 2]> {
         return Err(format!("size goes from 8 to 8192 a side and 40 million pixels in all, is {} by {}", n[0], n[1]));
     }
     Ok(n.map(|x| x as u32))
+}
+
+/// All of a picture.
+pub const ALL: [f32; 4] = [0., 0., 1., 1.];
+
+/// The part that `crop` says, `zoom` times as fine: the whole picture's pixels, the part in shares of it, and the part's pixels.
+fn cropped(o: &Opts, size: [u32; 2]) -> Res<([f32; 2], [f32; 4], [u32; 2])> {
+    let full = size.map(|s| s as f32);
+    let Some(v) = o.get("crop") else {
+        return if o.get("zoom").is_some() { Err("zoom is how many times finer `crop` is drawn: say crop=[left, top, wide, high] too".into()) } else { Ok((full, ALL, size)) };
+    };
+    let c = nums::<4>(v).ok_or_else(|| format!("crop is [left, top, wide, high] in pixels of size, or in shares of it, not {v}"))?;
+    let k = if c.iter().all(|x| x.abs() <= 1.) { [1.; 2] } else { full };
+    let part = [c[0] / k[0], c[1] / k[1], (c[0] + c[2]) / k[0], (c[1] + c[3]) / k[1]].map(|x| (x * 1e5).round() / 1e5);
+    if c[2] <= 0. || c[3] <= 0. || part.iter().any(|x| !(0. ..=1.).contains(x)) {
+        return Err(format!("crop {v} is not inside the picture, which is {} by {}: [left, top, wide, high]", size[0], size[1]));
+    }
+    let zoom = o.part("zoom", 1., 0.1, 32.)?;
+    let whole = full.map(|s| s * zoom);
+    let to = pixels(&json!([(whole[0] * (part[2] - part[0])).round().max(1.), (whole[1] * (part[3] - part[1])).round().max(1.)])).map_err(|e| format!("crop at this zoom: {e}"))?;
+    Ok((whole, part, to))
 }
 
 impl Ask {
@@ -653,6 +679,10 @@ impl Ask {
                 Some(SheetAsk { turns, frames, clip, cols: s.get("cols").map(|_| s.part("cols", 1., 1., 1024.)).transpose()?.map(|c| c as u32), gap: s.part("gap", 0., 0., 256.)? as u32 })
             }
         };
+        let (whole, part, size) = cropped(&o, size)?;
+        if part != ALL && (sheet.is_some() || o.get("relief").is_some()) {
+            return Err("crop is a part of one picture or film: leave out sheet and relief".into());
+        }
         let denoise = o.flag("denoise", true)?;
         if out.as_ref().is_some_and(|o| !o.ends_with(".png")) && !film {
             return Err("out is a .png inside the worktree, or a .mp4 or .webm for a film".into());
@@ -664,7 +694,7 @@ impl Ask {
             return Err("a film's out ends in .mp4 or .webm".into());
         }
         Ok(Ask {
-            of, mats: mats(o.get("mats"), "mats")?, light, lights, env: o.get("env").map(world).transpose()?, camera: view(o.get("camera").unwrap_or(&Value::Null))?, size, sizes, floor, floor_z, back,
+            of, mats: mats(o.get("mats"), "mats")?, light, lights, env: o.get("env").map(world).transpose()?, camera: view(o.get("camera").unwrap_or(&Value::Null))?, size, whole, part, beside: o.text("beside")?.map(str::to_string), sizes, floor, floor_z, back,
             exposure: o.part("exposure", 0., -20., 20.)?, tone, bloom: o.part("bloom", 0., 0., 4.)?, samples: o.part("samples", if draft { 24. } else if video.is_some() { 64. } else { 256. }, 1., super::sample::MOST as f32)? as u32, noise: o.part("noise", if draft { 0.12 } else if quick { 0.07 } else if denoise { 0.04 } else { 0.01 }, 0., 1.)?,
             seconds: o.get("seconds").map(|_| o.part("seconds", 1., 0.05, 3600.)).transpose()?, seed: o.part("seed", 0., 0., 1e6)? as u32, denoise, caustics: o.flag("caustics", false)?,
             depth: o.part("depth", 32., 1., 64.)? as u32, exact: o.flag("exact", false)?, glow: o.flag("glow", false)?,

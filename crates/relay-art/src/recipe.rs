@@ -605,6 +605,9 @@ pub struct Creases {
     /// Lines it is sewn along: it is held there, and puckers beside them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub seams: Vec<Vec<([f64; 6], bool)>>,
+    /// Lines it is pulled along, each from where it is held.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pulls: Vec<Vec<([f64; 6], bool)>>,
 }
 
 /// A pair of shoes, made on the feet that wear them. What is left out is as its kind has it.

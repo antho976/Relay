@@ -162,8 +162,8 @@ impl Net {
             let (mut l, mut left) = ([0f32; 3], 1f32);
             out.push([0., 0., 0., 1.]);
             // A ray to the side goes further from one depth to the next.
-            let (sx, sy) = (((c % w) as f32 + 0.5) / w as f32 * 2. - 1., ((c / w) as f32 + 0.5) / hi as f32 * 2. - 1.);
-            let long = deep * if of.eye.flat { 1. } else { (1. + (sx * of.eye.half[0]).powi(2) + (sy * of.eye.half[1]).powi(2)).sqrt() };
+            let (sx, sy) = of.eye.slope(((c % w) as f32 + 0.5) / w as f32, ((c / w) as f32 + 0.5) / hi as f32);
+            let long = deep * if of.eye.flat { 1. } else { (1. + sx * sx + sy * sy).sqrt() };
             for z in 0..d {
                 let i = c + w * hi * z;
                 let p = of.place(i);
@@ -194,7 +194,7 @@ impl Net {
         let [w, h, d] = self.n;
         let (x, y, z) = (i % w, i / w % h, i / (w * h));
         let deep = self.near + (self.far - self.near) * ((z as f32 + 0.5) / d as f32);
-        let (sx, sy) = ((((x as f32 + 0.5) / w as f32) * 2. - 1.) * self.eye.half[0], (1. - (y as f32 + 0.5) / h as f32 * 2.) * self.eye.half[1]);
+        let (sx, sy) = self.eye.slope((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
         let k = if self.eye.flat { 1. } else { deep };
         add(add(self.eye.at, mul(self.eye.back, -deep)), add(mul(self.eye.right, sx * k), mul(self.eye.up, sy * k)))
     }

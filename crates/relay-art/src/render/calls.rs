@@ -149,8 +149,8 @@ fn beside(out: &str, what: &str) -> String {
 }
 
 /// A picture as an agent is shown it: no larger than needed, over grey where nothing is.
-fn shown(p: &Print) -> (Vec<u8>, [usize; 2]) {
-    let k = (SHOWN as f32 / p.size[0].max(p.size[1]) as f32).min(1.);
+fn shown(p: &Print, most: usize) -> (Vec<u8>, [usize; 2]) {
+    let k = (most as f32 / p.size[0].max(p.size[1]) as f32).min(1.);
     let mut s = if k < 1. { p.smaller(p.size.map(|x| ((x as f32 * k).round() as usize).max(1))) } else { p.clone() };
     s.px.iter_mut().for_each(|c| {
         let left = 1. - c[3].clamp(0., 1.);
@@ -158,6 +158,31 @@ fn shown(p: &Print) -> (Vec<u8>, [usize; 2]) {
         c[3] = 1.;
     });
     (s.png(false), s.size)
+}
+
+/// The same part of a picture from elsewhere as `part` is of this one, as large as `to`, and beside it what was drawn.
+fn paired(with: &[u8], part: [f32; 4], print: &Print) -> Result<Print, String> {
+    let [w, h] = print.size;
+    // Read no finer than it is shown, so that it does not glitter.
+    let p = crate::review::cut::Plate::read(with, ((w as f32 / (part[2] - part[0])).max(h as f32 / (part[3] - part[1])).ceil() as usize).clamp(16, 16384))?;
+    let at = |x: i32, y: i32| -> [f32; 4] {
+        let c = p.rgba[y.clamp(0, p.h as i32 - 1) as usize * p.w + x.clamp(0, p.w as i32 - 1) as usize];
+        let a = c[3] as f32 / 255.;
+        [0, 1, 2, 3].map(|k| if k == 3 { a } else { super::material::to_linear(c[k] as f32 / 255.) * a })
+    };
+    let gap = (w / 128).max(2);
+    let mut px = vec![[0.; 4]; (w * 2 + gap) * h];
+    px.par_chunks_mut(w * 2 + gap).enumerate().for_each(|(y, row)| {
+        for (x, q) in row[..w].iter_mut().enumerate() {
+            let u = (part[0] + (part[2] - part[0]) * (x as f32 + 0.5) / w as f32) * p.w as f32 - 0.5;
+            let v = (part[1] + (part[3] - part[1]) * (y as f32 + 0.5) / h as f32) * p.h as f32 - 0.5;
+            let (i, j, s, t) = (u.floor() as i32, v.floor() as i32, u - u.floor(), v - v.floor());
+            let c = [at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)];
+            *q = std::array::from_fn(|k| (c[0][k] * (1. - s) + c[1][k] * s) * (1. - t) + (c[2][k] * (1. - s) + c[3][k] * s) * t);
+        }
+        row[w + gap..].copy_from_slice(&print.px[y * w..(y + 1) * w]);
+    });
+    Ok(Print { size: [w * 2 + gap, h], px })
 }
 
 impl Service {
@@ -294,6 +319,9 @@ impl Service {
             let stem = Path::new(&first).file_stem().and_then(|s| s.to_str()).unwrap_or("render").to_string();
             if ask.sheet.is_some() { format!("{stem}.sheet") } else { stem }
         }).as_str());
+        // A look at a part does not take the whole picture's place.
+        let name = if ask.part == super::ask::ALL { name } else { format!("{name}.crop") };
+        let with = ask.beside.as_deref().map(|p| reader.bytes(p).map_err(fail)).transpose()?;
         let out = ask.out.clone().unwrap_or_else(|| format!(".relay-art/renders/{name}.{}", if ask.video.is_some() { "mp4" } else { "png" }));
         inside(root, &out)?;
         let kept = format!(".relay-art/renders/{name}.last.json");
@@ -346,7 +374,10 @@ impl Service {
             v["sheet"] = json!(files[files.len() - 1].0);
             v["cells"] = s;
         }
-        let (small, size) = shown(&d.print);
+        let (small, size) = match &with {
+            None => shown(&d.print, SHOWN),
+            Some(b) => shown(&paired(b, ask.part, &d.print).map_err(|e| fail(format!("{}: {e}", ask.beside.as_deref().unwrap_or_default())))?, SHOWN * 7 / 4),
+        };
         let see = format!(".relay-art/views/{name}.render.png");
         files.push((see.clone(), small));
         (v["preview"], v["tokens"]) = (json!(see), json!((size[0] * size[1]).div_ceil(750)));

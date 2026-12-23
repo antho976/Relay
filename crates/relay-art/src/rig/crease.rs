@@ -35,6 +35,8 @@ pub struct Ask<'a> {
     pub fine: u32,
     /// Lines it is sewn along.
     pub seams: &'a [Vec<([f64; 6], bool)>],
+    /// Lines it is pulled along, each from where it is held: a crease runs down every one.
+    pub pulls: &'a [Vec<([f64; 6], bool)>],
 }
 
 pub struct Creased {
@@ -224,6 +226,25 @@ pub(super) fn finer(l: &Level) -> Level {
     }
 }
 
+/// A piece of a line a sheet is pulled along, and how much of the pull is left there.
+struct Pull { a: V3, b: V3, much: f32 }
+
+/// Cloth pulled along a line has some to spare across it, and starts out as the crease it will be.
+fn pulled(l: &mut Level, pulls: &[Pull], tree: &Bvh, wide: f32) {
+    let far = wide * 1.5;
+    let Level { base, pos, up, spare, .. } = l;
+    pos.par_iter_mut().zip(spare.par_iter_mut()).zip(base.par_iter().zip(up.par_iter())).for_each(|((p, s), (b, u))| {
+        let Some((.., i)) = tree.nearest(*b, far) else { return };
+        let k = &pulls[i as usize];
+        let way = sub(k.b, k.a);
+        let near = add(k.a, mul(way, (dot(sub(*b, k.a), way) / dot(way, way).max(1e-12)).clamp(0., 1.)));
+        let d = len(sub(*b, near)) / far;
+        let fall = (1. - d * d).max(0.).powi(2) * k.much;
+        onto(s, unit(cross(*u, way)), 0.34 * fall);
+        *p = add(*p, mul(*u, wide * 0.17 * fall * (d * 1.5 / 0.6 * std::f32::consts::PI).cos()));
+    });
+}
+
 /// Lets the sheet go where its length takes it.
 fn buckle(l: &mut Level, ask: &Ask, seams: Option<&Bvh>, wide: f32, share: f32) {
     let n = l.base.len();
@@ -334,12 +355,27 @@ pub fn creased(sheet_: &Sheet, f: &Figure, under: &super::wear::Under, ask: &Ask
     put(&[[ask.folds, ask.wide, ask.out], [ask.fine as f32, 0., 0.]]);
     under.skin.iter().for_each(|s| s.iter().take_while(|x| x.1 > 0.).for_each(|(j, w)| { h.update(&j.to_le_bytes()); h.update(&w.to_le_bytes()); }));
     ask.seams.iter().for_each(|s| { h.update(&s.len().to_le_bytes()); s.iter().flat_map(|p| p.0).for_each(|x| { h.update(&x.to_le_bytes()); }) });
+    h.update(b"pulls");
+    ask.pulls.iter().for_each(|s| { h.update(&s.len().to_le_bytes()); s.iter().flat_map(|p| p.0).for_each(|x| { h.update(&x.to_le_bytes()); }) });
     sheet_.tris.iter().flatten().for_each(|v| { h.update(&v.to_le_bytes()); });
     let key = *h.finalize().as_bytes();
     if let Some((_, c)) = KEPT.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key) { return c.clone() }
 
+    let own = Bvh::new(sheet_.tris.iter().map(|t| t.map(|v| sheet_.pos[v as usize])).collect());
+    let pulls: Vec<Pull> = ask.pulls.iter().flat_map(|s| {
+        let mut segs = Vec::new();
+        let _ = super::panel::laid(s, &own, 0, &mut segs);
+        let all: f32 = segs.iter().map(|s| len(sub(s.b, s.a))).sum();
+        let mut gone = 0.;
+        segs.into_iter().map(|s| {
+            let t = (gone + len(sub(s.b, s.a)) / 2.) / all.max(1e-9);
+            gone += len(sub(s.b, s.a));
+            // Tightest near where it is held, and lost in the cloth at its end.
+            Pull { a: s.a, b: s.b, much: (t / 0.12).min(1.) * (1. - ((t - 0.3).max(0.) / 0.7).powi(2)) }
+        }).collect::<Vec<_>>()
+    }).collect();
+    let pull = (!pulls.is_empty()).then(|| Bvh::new(pulls.iter().map(|s| [s.a, s.b, s.b]).collect()));
     let seams = {
-        let own = Bvh::new(sheet_.tris.iter().map(|t| t.map(|v| sheet_.pos[v as usize])).collect());
         let mut segs = Vec::new();
         // One that is not on this garment is of another.
         ask.seams.iter().for_each(|s| { let _ = super::panel::laid(s, &own, 0, &mut segs); });
@@ -360,7 +396,11 @@ pub fn creased(sheet_: &Sheet, f: &Figure, under: &super::wear::Under, ask: &Ask
         let step = long(&l);
         let last = step * 4.6 <= ask.wide || l.tris.len() * 4 > 1_600_000;
         // Broad creases first, from part of what there is to spare; then those it is made for.
-        if step * 3.2 <= ask.wide * 2.2 { buckle(&mut l, ask, seams.as_ref(), ask.wide.max(step * 3.2) * if last { 1. } else { 1.6 }, if last { 1. } else { 0.6 }) }
+        if step * 3.2 <= ask.wide * 2.2 {
+            let was = pull.as_ref().map(|t| { let was = l.spare.clone(); pulled(&mut l, &pulls, t, ask.wide * 1.2); was });
+            buckle(&mut l, ask, seams.as_ref(), ask.wide.max(step * 3.2) * if last { 1. } else { 1.6 }, if last { 1. } else { 0.6 });
+            if let Some(was) = was { l.spare = was }
+        }
         if last && cut >= ask.fine { break }
     }
     // The light sheet is the fine one where its points are, evened to what it can show.
