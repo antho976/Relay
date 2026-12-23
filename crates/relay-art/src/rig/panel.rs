@@ -35,7 +35,8 @@ fn over(tree: &Bvh, p: V3, d: V3) -> Option<f32> {
 }
 
 /// A line of the recipe on what is worn, in steps of 3 mm; `corners` stay as sharp as they are drawn.
-pub(super) fn laid(line: &[([f64; 6], bool)], tree: &Bvh, which: usize, out: &mut Vec<Seg>) -> Result<(), String> {
+/// It closes where it was drawn to end where it began; an outline also where its ends are within a finger's width.
+pub(super) fn laid(line: &[([f64; 6], bool)], tree: &Bvh, which: usize, outline: bool, out: &mut Vec<Seg>) -> Result<(), String> {
     let at = |v: &[f64; 6]| -> (V3, V3) { ([v[0] as f32, v[1] as f32, v[2] as f32], unit([v[3] as f32, v[4] as f32, v[5] as f32])) };
     let (lo, hi) = tree.bounds();
     let most = len(sub(hi, lo));
@@ -61,7 +62,8 @@ pub(super) fn laid(line: &[([f64; 6], bool)], tree: &Bvh, which: usize, out: &mu
         if w[1].1 || std::ptr::eq(&w[1], &line[line.len() - 1]) { pts.push((q, db, w[1].1)) }
     }
     if pts.len() < 4 { return Err("its outline finds nothing to lie on: its places should be on the body, and the degrees after @ the way out to the skin".into()) }
-    let ring = len(sub(pts[0].0, pts[pts.len() - 1].0)) < 0.012;
+    let ends = |k: usize| line[0].0[k] - line[line.len() - 1].0[k];
+    let ring = (0..3).map(|k| ends(k) * ends(k)).sum::<f64>() < 1e-8 || (outline && len(sub(pts[0].0, pts[pts.len() - 1].0)) < 0.012);
     if ring && pts.len() > 8 { pts.pop(); }
     let n = pts.len();
     // The creases under it are not its own.
@@ -176,7 +178,7 @@ pub fn make(p: &PanelRecipe, u: &Under, worn: &[&Mesh], mat: u32, trim: u32) -> 
     // The outline is on the skin: on the creases of a suit it would wander with them.
     let bare = Bvh::new(tris.clone());
     let mut segs = Vec::new();
-    for (k, l) in p.outline.iter().enumerate() { laid(l, &bare, k, &mut segs)? }
+    for (k, l) in p.outline.iter().enumerate() { laid(l, &bare, k, p.along.is_none(), &mut segs)? }
     for m in worn { tris.extend(m.tris().map(|t| t.map(|v| m.positions[v as usize]))) }
     let tree = Bvh::new(tris);
     if segs.is_empty() { return Err("its outline finds nothing to lie on".into()) }

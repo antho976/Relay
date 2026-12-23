@@ -468,7 +468,9 @@ impl Engine {
             // The fine make of each part in place of the light one; its slots are of the light figure, which are the first of the other's.
             let (mut mesh, mats) = high.unwrap_or_else(|| (figure.mesh.clone(), figure.mats.clone()));
             let part = mesh.u32s("part").map(<[u32]>::to_vec).unwrap_or_default();
-            mesh = mesh.select_faces(|f| !figure.fine.iter().any(|x| part.get(f) == Some(&x.0)));
+            // A body read from a file has no part of its own, which is not the first of what is worn.
+            let slot = mesh.u32s("mat").map(<[u32]>::to_vec).unwrap_or_default();
+            mesh = mesh.select_faces(|f| !figure.fine.iter().any(|x| part.get(f) == Some(&x.0) && slot.get(f) == Some(&x.1)));
             figure.fine.iter().for_each(|x| mesh.append(&x.2));
             high = Some((mesh, mats));
         }

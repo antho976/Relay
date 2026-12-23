@@ -2,7 +2,7 @@
 //! joints are in it, a ray goes through each place of a line, and what it meets is said as a place of the body
 //! (`spine_04:.4@22`), as `f.line`, `f.cord`, `f.panel` and `at=` take it. So a design is copied off a drawing, not guessed.
 
-use super::cut::{shares, Plate};
+use super::cut::Plate;
 use super::s;
 use crate::render::eye::{Eye, View};
 use crate::rig::math::Trs;
@@ -173,7 +173,7 @@ fn line(v: &Value, name: &str) -> Result<Vec<([f32; 2], bool)>, String> {
     let bad = || format!("line {name} is places on the picture, [[x, y], [x, y, \"!\"], ...]: \"!\" where it has a corner");
     let all = v.as_array().ok_or_else(bad)?.iter().map(|p| {
         let a = p.as_array().filter(|a| a.len() == 2 || a.len() == 3).ok_or_else(bad)?;
-        let n = |k: usize| a[k].as_f64().map(|x| x as f32).ok_or_else(bad);
+        let n = |k: usize| a[k].as_f64().filter(|x| x.abs() < 1e5).map(|x| x as f32).ok_or_else(bad);
         Ok(([n(0)?, n(1)?], a.get(2).is_some_and(|c| c == "!" || c == true || c == 1)))
     }).collect::<Result<Vec<_>, String>>()?;
     if all.is_empty() { Err(bad()) } else { Ok(all) }
@@ -203,9 +203,10 @@ impl Service {
         let picture = s(req, "reference").map(|r| { let p = inside(root, r)?; let b = std::fs::read(&p).map_err(|e| fail(format!("{r}: {e}")))?; Plate::read(&b, 1000).map_err(|e| fail(format!("{r}: {e}"))) }).transpose()?;
         let size = match (&picture, req.get("size").and_then(Value::as_array)) {
             (Some(p), _) => [(p.w as f32 * p.by).round(), (p.h as f32 * p.by).round()],
-            (None, Some(a)) if a.len() == 2 => [0, 1].map(|k| a[k].as_f64().unwrap_or(0.).max(1.) as f32),
-            _ => return Err(fail("trace needs reference, the picture, or size=[w, h] of the one the places are on")),
+            (None, Some(a)) if a.len() == 2 && a.iter().all(|x| x.as_f64().is_some_and(|x| (16. ..=65536.).contains(&x))) => [0, 1].map(|k| a[k].as_f64().unwrap_or(0.) as f32),
+            _ => return Err(fail("trace needs reference, the picture, or size=[w, h] of the one the places are on, in pixels")),
         };
+        if req.get("lens").is_some_and(|l| !l.is_null() && !l.as_f64().is_some_and(|l| (8. ..=2000.).contains(&l))) { return Err(fail("lens is in millimetres, 8 to 2000; left out, it is found from the joints")) }
         let wide = size[0] / size[1];
         let none = Map::new();
         let asked = |k: &str| match req.get(k) { None | Some(Value::Null) => Ok(&none), Some(v) => v.as_object().ok_or_else(|| fail(format!("{k} is {{name: ..}}"))) };
@@ -214,7 +215,8 @@ impl Service {
         let pins: Vec<(&String, [f32; 2])> = joints.iter().map(|(n, v)| line(&json!([v]), n).map(|l| (n, l[0].0))).collect::<Result<_, _>>().map_err(fail)?;
         // Shares of the picture, or its pixels: the same for all that is said at once.
         let every: Vec<[f32; 2]> = lines.iter().flat_map(|l| l.1.iter().map(|p| p.0)).chain(pins.iter().map(|p| p.1)).collect();
-        let part = shares(&every);
+        // One a little off the picture does not make pixels of them.
+        let part = !every.is_empty() && every.iter().flatten().all(|x| (-1. ..=2.).contains(x));
         let put = |p: [f32; 2]| if part { p } else { [p[0] / size[0], p[1] / size[1]] };
 
         // ---- the camera
@@ -231,6 +233,8 @@ impl Service {
                     Ok(Pin { name: n.to_string(), at: now[j].point(Trs::at([x, y, z]).from(&rest[j]).t), seen: [f64::from(p[0] * wide), f64::from(p[1])] })
                 }).collect::<Result<_, Value>>()?;
                 if pins.len() < 4 { return Err(fail("say where the camera is, or four joints or more in the picture: joints={\"head\": [x, y], \"upperarm_l\": .., \"hand_r\": .., \"thigh_l\": ..}; \"head+0,0,.2\" is a place off one")) }
+                let (lo, hi) = pins.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(l, h), p| ([0, 1].map(|k| l[k].min(p.seen[k])), [0, 1].map(|k| h[k].max(p.seen[k]))));
+                if (hi[0] - lo[0]).max(hi[1] - lo[1]) < 0.03 { return Err(fail("the joints are all in one spot of the picture: their places are its pixels, or shares of it from 0 to 1, all in the same of the two")) }
                 let (a, _) = aimed(&pins, f64::from(wide), req.get("lens").and_then(Value::as_f64), req.get("turn").and_then(Value::as_f64));
                 off = pins.iter().map(|p| { let s = seen(&a, f64::from(wide), p.at); (p.name.clone(), [((s[0] - p.seen[0]) * f64::from(size[1])).round(), ((s[1] - p.seen[1]) * f64::from(size[1])).round()]) }).collect();
                 let r3 = |x: f64| ((x * 1e3).round() / 1e3) as f32;
@@ -291,7 +295,7 @@ impl Service {
         }
 
         // ---- a picture to see it by: the reference with the body's edge and the lines, and the body with them
-        let (w, h) = picture.as_ref().map_or_else(|| { let k = 1000. / size[0].max(size[1]); ((size[0] * k) as usize, (size[1] * k) as usize) }, |p| (p.w, p.h));
+        let (w, h) = picture.as_ref().map_or_else(|| { let k = 1000. / size[0].max(size[1]); (((size[0] * k) as usize).max(1), ((size[1] * k) as usize).max(1)) }, |p| (p.w, p.h));
         let there: Vec<Option<(f32, u32)>> = (0..w * h).into_par_iter().map(|i| {
             let (o, d) = eye.ray(((i % w) as f32 + 0.5) / w as f32, ((i / w) as f32 + 0.5) / h as f32, || [0.5; 2]);
             seen.tree.ray(o, d, 1e4).map(|m| { let [a, b, c] = seen.tree.triangles()[m.tri as usize]; (dot(unit(cross(sub(b, a), sub(c, a))), d).abs(), m.tri) })

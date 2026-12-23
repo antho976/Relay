@@ -42,6 +42,8 @@ pub struct Ask<'a> {
 pub struct Creased {
     pub light: Sheet,
     pub fine: Sheet,
+    /// Which of the pulls asked for do not lie on it.
+    pub beside: Vec<usize>,
 }
 
 /// Cloth to spare at a point: a share of its length, each way, as xx yy zz xy xz yz.
@@ -351,10 +353,11 @@ pub fn creased(sheet_: &Sheet, f: &Figure, under: &super::wear::Under, ask: &Ask
     let mut put = |v: &[V3]| { h.update(&(v.len() as u64).to_le_bytes()); v.iter().flatten().for_each(|x| { h.update(&x.to_le_bytes()); }) };
     put(&sheet_.pos);
     put(&sheet_.at);
-    f.joints.iter().for_each(|j| put(&[j.rest.t, [j.rest.r[0], j.rest.r[1], j.rest.r[2]]]));
+    f.joints.iter().for_each(|j| put(&[j.rest.t, [j.rest.r[0], j.rest.r[1], j.rest.r[2]], [j.rest.r[3], j.parent.map_or(-1., |p| p as f32), 0.], j.rest.s]));
     put(&[[ask.folds, ask.wide, ask.out], [ask.fine as f32, 0., 0.]]);
     under.skin.iter().for_each(|s| s.iter().take_while(|x| x.1 > 0.).for_each(|(j, w)| { h.update(&j.to_le_bytes()); h.update(&w.to_le_bytes()); }));
     ask.seams.iter().for_each(|s| { h.update(&s.len().to_le_bytes()); s.iter().flat_map(|p| p.0).for_each(|x| { h.update(&x.to_le_bytes()); }) });
+    f.joints.iter().for_each(|j| { h.update(&(j.name.len() as u64).to_le_bytes()).update(j.name.as_bytes()); });
     h.update(b"pulls");
     ask.pulls.iter().for_each(|s| { h.update(&s.len().to_le_bytes()); s.iter().flat_map(|p| p.0).for_each(|x| { h.update(&x.to_le_bytes()); }) });
     sheet_.tris.iter().flatten().for_each(|v| { h.update(&v.to_le_bytes()); });
@@ -362,9 +365,10 @@ pub fn creased(sheet_: &Sheet, f: &Figure, under: &super::wear::Under, ask: &Ask
     if let Some((_, c)) = KEPT.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key) { return c.clone() }
 
     let own = Bvh::new(sheet_.tris.iter().map(|t| t.map(|v| sheet_.pos[v as usize])).collect());
-    let pulls: Vec<Pull> = ask.pulls.iter().flat_map(|s| {
+    let mut beside = Vec::new();
+    let pulls: Vec<Pull> = ask.pulls.iter().enumerate().flat_map(|(k, s)| {
         let mut segs = Vec::new();
-        let _ = super::panel::laid(s, &own, 0, &mut segs);
+        if super::panel::laid(s, &own, 0, false, &mut segs).is_err() || segs.is_empty() { beside.push(k) }
         let all: f32 = segs.iter().map(|s| len(sub(s.b, s.a))).sum();
         let mut gone = 0.;
         segs.into_iter().map(|s| {
@@ -378,7 +382,7 @@ pub fn creased(sheet_: &Sheet, f: &Figure, under: &super::wear::Under, ask: &Ask
     let seams = {
         let mut segs = Vec::new();
         // One that is not on this garment is of another.
-        ask.seams.iter().for_each(|s| { let _ = super::panel::laid(s, &own, 0, &mut segs); });
+        ask.seams.iter().for_each(|s| { let _ = super::panel::laid(s, &own, 0, false, &mut segs); });
         (!segs.is_empty()).then(|| Bvh::new(segs.iter().map(|s| [s.a, s.b, s.b]).collect()))
     };
     let mut l = Level { base: sheet_.pos.clone(), pos: sheet_.pos.clone(), at: sheet_.at.clone(), up: sheet_.up.clone(), spare: spare(sheet_, f, under, ask), tris: sheet_.tris.clone() };
@@ -411,7 +415,7 @@ pub fn creased(sheet_: &Sheet, f: &Figure, under: &super::wear::Under, ask: &Ask
         gone = (0..gone.len()).into_par_iter().map(|i| { let r = near.of(i); lerp(gone[i], mul(r.iter().fold([0.; 3], |s, j| add(s, gone[*j as usize])), 1. / r.len().max(1) as f32), 0.5) }).collect();
     }
     for i in 0..light.pos.len() { light.pos[i] = add(l.base[i], gone[i]) }
-    let made = Arc::new(Creased { light: sheet(&light), fine: sheet(&l) });
+    let made = Arc::new(Creased { light: sheet(&light), fine: sheet(&l), beside });
     let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
     kept.insert(0, (key, made.clone()));
     kept.truncate(6);

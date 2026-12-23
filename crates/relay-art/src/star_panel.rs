@@ -80,10 +80,11 @@ pub fn panel<'v>(f: &FigureRecipe, b: &Bound<'v>, heap: Heap<'v>, span: &Span) -
 pub fn cord<'v>(f: &FigureRecipe, b: &Bound<'v>, heap: Heap<'v>, span: &Span) -> anyhow::Result<Vec<PanelRecipe>> {
     let wide = within(b.f64("wide", 0.005)?, 0.001, 0.08, "cord() `wide`")?;
     let high = within(b.f64("high", wide * 0.5)?, 0.0003, 0.03, "cord() `high`")?;
+    let fine = within(b.f64("fine", (wide * 1.4).clamp(0.004, 0.012))?, 0.002, 0.05, "cord() `fine`")?;
     let mat = b.string("mat", "")?;
     let mut all = lines(f, b.get("lines").expect("required"), heap, false, "cord() `lines`")?;
     if b.bool("both", false)? { all = all.into_iter().flat_map(|l| [across(&l), l]).collect() }
     let solid = on(b)?;
     // Each by itself: two that cross lie one over the other.
-    Ok(all.into_iter().map(|l| PanelRecipe { on: solid.clone(), name: format!("{mat}_cord"), mat: mat.clone(), trim: None, outline: vec![l], along: Some(wide), inset: 0., out: 0., thick: high, rim: 0., stiff: 0.2, fine: b.f64("fine", (wide * 1.4).clamp(0.004, 0.012)).unwrap_or(0.006), span: span.clone() }).collect())
+    Ok(all.into_iter().map(|l| PanelRecipe { on: solid.clone(), name: format!("{mat}_cord"), mat: mat.clone(), trim: None, outline: vec![l], along: Some(wide), inset: 0., out: 0., thick: high, rim: 0., stiff: 0.2, fine, span: span.clone() }).collect())
 }

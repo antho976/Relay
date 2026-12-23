@@ -313,3 +313,20 @@ fn a_wrong_word_is_answered_with_the_right_ones() {
     // The same place said both ways.
     assert!(error("f.add(cloth.tabard(.3, on=f, top='chest'), 'Wool')\nf.done()").is_null());
 }
+
+/// What an agent types wrong when it traces a picture is answered in words, and one place a little off the picture is still a share.
+#[test]
+fn a_trace_answers_odd_numbers() {
+    let root = worktree("odd-trace");
+    std::fs::write(root.join("art/m.star"), "f = Figure('SK_M')\nf.human(tris=4000)\nf.done()\n").unwrap();
+    let s = Service::new(Default::default());
+    let ask = |more: Value| { let mut q = json!({"op": "trace", "path": "art/m.star", "size": [800, 1000], "camera": {"from": [0, -4, 1], "to": [0, 0, 1], "lens": 50}}); for (k, v) in more.as_object().unwrap() { q[k] = v.clone() } call(&s, &root, q) };
+    assert_eq!(ask(json!({}))["ok"], true, "{}", ask(json!({})));
+    for bad in [json!({"size": [2000, 1]}), json!({"lens": 0}), json!({"lines": {"a": [[0.1, 0.1], [1e12, 0.5]]}})] { assert_eq!(ask(bad.clone())["ok"], false, "{bad}") }
+    let at = |x: f64| ask(json!({"camera": null, "joints": {"head": [0.5, 0.14], "hand_l": [x, 0.5], "hand_r": [0.02, 0.5], "foot_l": [0.6, 0.93], "foot_r": [0.4, 0.93]}}));
+    let (a, b) = (at(0.99), at(1.01));
+    assert_eq!((&a["ok"], &b["ok"]), (&json!(true), &json!(true)), "{a} {b}");
+    for k in 0..3 { let d = a["camera"]["from"][k].as_f64().unwrap() - b["camera"]["from"][k].as_f64().unwrap(); assert!(d.abs() < 1.5, "{} {}", a["camera"], b["camera"]) }
+    let spot = ask(json!({"camera": null, "joints": {"head": [0.5, 0.14], "hand_l": [0.501, 0.14], "hand_r": [0.499, 0.14], "foot_l": [0.5, 0.141]}}));
+    assert!(spot["error"].to_string().contains("one spot"), "{spot}");
+}

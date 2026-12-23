@@ -251,3 +251,11 @@ fn a_cliff_behind_leaves_the_sparks_small() {
         assert!((0.0005..0.06).contains(&much), "{kind} cover {much} of the picture");
     }
 }
+
+/// Two cells of a sheet at the same moment, and one before the other, are each given the smoke of their time.
+#[test]
+fn a_sheet_may_ask_for_a_moment_twice() {
+    let r = Room::new("twice");
+    let a = r.ask("render", json!({"out": "t.png", "size": 32, "samples": 2, "seconds": 60, "fresh": true, "smoke": {"from": [0.0, -0.6, 0.0], "kind": "smoke", "size": 0.6}, "sheet": {"turns": [0, 0]}}));
+    assert_eq!(a["ok"], true, "{a}");
+}

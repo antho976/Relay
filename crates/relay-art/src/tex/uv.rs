@@ -811,17 +811,35 @@ fn known(m: &Mesh, on: &[bool], twin: &[u32], taken: &mut [bool]) -> Vec<Flat> {
     };
     // Which way round each lies, 0 for none.
     let mut side: Vec<i32> = vec![0; m.faces()];
-    let mut strip: HashMap<i32, f32> = HashMap::new();
+    let mut strip = vec![0f32; m.faces()];
     for f in (0..m.faces()).filter(|f| on[*f]) {
         let at = [0, 1, 2].map(|k| place(f, k));
         if at[0].1 < 1 || at.iter().any(|a| a.1 != at[0].1) { continue }
         let [a, b, c] = at.map(|a| a.0);
         let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
         side[f] = at[0].1 * if area >= 0. { 1 } else { -1 };
-        if at[0].1 >= STRIPS { *strip.entry(at[0].1).or_default() += area }
+        if at[0].1 >= STRIPS { strip[f] = area }
     }
-    // A sheet's side lies one way: a sliver in it that is turned over by a hair goes with the rest.
-    side.iter_mut().for_each(|s| if let Some(all) = strip.get(&s.abs()) { *s = s.abs() * if *all >= 0. { 1 } else { -1 } });
+    // A sheet's side lies one way: a sliver in it that is turned over by a hair goes with the rest. By what hangs together, for
+    // another sheet's strips have the same numbers.
+    let mut round: HashMap<(u32, i32), Vec<u32>> = HashMap::new();
+    for f in (0..m.faces()).filter(|f| side[*f].abs() >= STRIPS) { m.face_verts(f).iter().for_each(|v| round.entry((*v, side[f].abs())).or_default().push(f as u32)) }
+    let mut seen = vec![false; m.faces()];
+    for f in 0..m.faces() {
+        if side[f].abs() < STRIPS || std::mem::replace(&mut seen[f], true) { continue }
+        let (mut whole, mut i) = (vec![f], 0);
+        while i < whole.len() {
+            let f = whole[i];
+            for v in m.face_verts(f) {
+                for o in &round[&(*v, side[f].abs())] { if !std::mem::replace(&mut seen[*o as usize], true) { whole.push(*o as usize) } }
+            }
+            i += 1;
+        }
+        let way = if whole.iter().map(|f| strip[*f]).sum::<f32>() >= 0. { 1 } else { -1 };
+        // What is folded over by more than that stays a piece of its own: on the rest of it, it would lie twice.
+        let thin = whole.iter().map(|f| strip[*f].abs()).sum::<f32>() / whole.len() as f32 * 0.05;
+        whole.iter().for_each(|f| if strip[*f].abs() < thin { side[*f] = side[*f].abs() * way });
+    }
     // They hang together by their points, whatever creases are between them.
     let mut at: HashMap<(u32, i32), Vec<u32>> = HashMap::new();
     for f in (0..m.faces()).filter(|f| side[*f] != 0) { m.face_verts(f).iter().for_each(|v| at.entry((*v, side[f])).or_default().push(f as u32)) }

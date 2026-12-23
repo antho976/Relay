@@ -113,6 +113,8 @@ fn a_pull_is_a_crease_where_it_is_drawn() {
     let front = bare.mesh.positions.iter().copied().filter(|p| (p[2] - chest[2]).abs() < 0.02 && (p[0] - 0.08).abs() < 0.02 && p[1] < 0.).min_by(|a, b| a[1].total_cmp(&b[1])).unwrap();
     let (a, b) = (uneven(&plain, front), uneven(&pulled, front));
     assert!(b > a * 1.2, "{a} without it, {b} with it");
+    let missed = made(&format!("{MAN}f.wear('Top', ['spine'], out=.005, folds=.4, pulls=f.line(['calf_l:.2@0', 'calf_l:.6@0']))\nf.done()"));
+    assert!(missed.notes.iter().any(|n| n.contains("pulls= line 1")) && !pulled.notes.iter().any(|n| n.contains("pulls=")), "{:?}", missed.notes);
 }
 
 #[test]
@@ -184,4 +186,24 @@ fn what_is_wrong_with_a_panel_is_said() {
     assert!(say("f.panel('P', 'White', f.ring('lowerarm_l:.5'))").contains("two rings"));
     assert!(say(&format!("f.panel('P', 'White', {FRONT}, inset=.25)")).contains("nothing is left"));
     assert!(say("f.panel('P', 'White', ['spine_09@0', 'spine_02@20', 'pelvis@0'])").contains("spine_0"));
+}
+
+/// Two bodies alike but for what their bones are called do not take each other's creases: the same recipe, the same bytes.
+#[test]
+fn creases_go_by_the_names_of_bones_too() {
+    let recipe = |both: bool| {
+        let one = |name: &str, thigh: &str, calf: &str, foot: &str| {
+            let mut s = format!("f = Figure('{name}')\nf.bone('pelvis', at=(0, 0, 1))\nf.bone('spine_01', 'pelvis', at=(0, 0, 1.4))\n");
+            for (k, x) in [("l", 0.1), ("r", -0.1)] {
+                s += &format!("f.bone('{thigh}_{k}', 'pelvis', at=({x}, 0, .95))\nf.bone('{calf}_{k}', '{thigh}_{k}', at=({x}, .01, .5))\nf.bone('{foot}_{k}', '{calf}_{k}', at=({x}, .03, .08))\nf.cap('{thigh}_{k}', '{calf}_{k}', .08, .055)\nf.cap('{calf}_{k}', '{foot}_{k}', .055, .04)\n");
+            }
+            s + &format!("f.cap('pelvis', 'spine_01', .13, .13, melt=.04)\nf.grow(cell=.015, tris=4000)\nf.wear('Suit', ['pelvis', 'spine_01', '{thigh}_l', '{calf}_l', '{thigh}_r', '{calf}_r'], out=.005, folds=1)\nf.done()\n")
+        };
+        let b = one("SK_B", "tail", "fin", "horn");
+        if both { one("SK_A", "thigh", "calf", "foot") + &b } else { b }
+    };
+    let of = |both: bool| { let e = Engine::default(); let r = e.recipe("t.star", &recipe(both)).unwrap(); let f = e.figures(None, &r, &[]).unwrap_or_else(|e| panic!("{e}")).pop().unwrap().figure; (f.name.clone(), f.mesh.positions.to_vec()) };
+    let (alone, after) = (of(false), of(true));
+    assert_eq!(alone.0, "SK_B");
+    assert!(alone == after, "SK_B is the same, whatever was made before it");
 }

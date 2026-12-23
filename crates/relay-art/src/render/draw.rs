@@ -291,6 +291,7 @@ fn risen(s: &mood::SmokeAsk, i: usize, given: &[Given], clips: &[Option<&crate::
             }
         }
         let mut steps: Vec<usize> = some.iter().map(|c| s.step(cells[*c].time)).collect();
+        steps.sort_unstable();
         steps.dedup();
         let made = plume.at(&steps, &stands);
         for c in some {

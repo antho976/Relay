@@ -100,8 +100,8 @@ pub fn hemmed(l: &Sheet, hems: &[(u32, u32)], out: f32) -> Mesh {
     Mesh::from_triangles(pos, &tris)
 }
 
-/// The same with its creases ([`super::crease`]): the light one, and the fine one with its normals.
-pub fn creased(u: &Under, s: &[f32], out: f32, soft: u32, f: &Figure, ask: &super::crease::Ask) -> (Mesh, Mesh) {
+/// The same with its creases ([`super::crease`]): the light one, the fine one with its normals, and which pulls lie beside it.
+pub fn creased(u: &Under, s: &[f32], out: f32, soft: u32, f: &Figure, ask: &super::crease::Ask) -> (Mesh, Mesh, Vec<usize>) {
     let made = super::crease::creased(&sheet(u, s, out, soft), f, u, ask);
     let light = hemmed(&made.light, &hems(&made.light.tris), out);
     let n = made.fine.tris.len();
@@ -110,7 +110,7 @@ pub fn creased(u: &Under, s: &[f32], out: f32, soft: u32, f: &Figure, ask: &supe
     let round = super::smooth_normals(&Mesh::from_triangles(made.fine.pos.clone(), &made.fine.tris));
     let normal = (0..fine.corners()).map(|c| if c / 3 < n { round[fine.corner_verts[c] as usize] } else { fine.face_normal(c / 3) }).collect();
     fine.set_layer("normal", relay_mesh::Domain::Corner, relay_mesh::Data::V3(std::sync::Arc::new(normal)));
-    (light, fine)
+    (light, fine, made.beside.clone())
 }
 
 fn sheet(u: &Under, s: &[f32], out: f32, soft: u32) -> Sheet {

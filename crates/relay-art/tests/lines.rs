@@ -169,3 +169,23 @@ fn a_line_from_an_arm_to_the_chest_has_no_kink() {
         assert!(bend.abs() < 0.006, "it steps {:.1} mm at {:?}", bend * 1e3, w[1]);
     }
 }
+
+/// A short cord has two ends, and a hook whose end comes back near its start is not a ring.
+#[test]
+fn a_short_cord_and_a_hook_are_not_rings() {
+    let of = |line: &str| {
+        let f = made(&format!("f = Figure('SK_A')\nf.human(tris=12000)\nf.wear('Suit', ['spine'], out=.003)\nf.cord('Gold', {line}, wide=.003)\nf.done()\n"));
+        let gold = f.mats.iter().position(|m| m == "Gold").unwrap() as u32;
+        let mat = f.mesh.u32s("mat").unwrap();
+        (0..f.mesh.faces()).filter(|t| mat[*t] == gold).map(|t| f.mesh.face_area(t)).sum::<f32>()
+    };
+    assert!(of("['spine_04:.50@0', 'spine_04:.60@0']") > 1e-5, "a short one is there");
+    // Round three sides of a square: closed it would be a quarter longer.
+    let (open, ring) = (of("['spine_04:.3@-6', 'spine_04:.6@-6', 'spine_04:.6@6', 'spine_04:.3@6', 'spine_04:.3@-3']"), of("['spine_04:.3@-6', 'spine_04:.6@-6', 'spine_04:.6@6', 'spine_04:.3@6', 'spine_04:.3@-6']"));
+    assert!(open < ring * 0.97, "{open} {ring}");
+}
+
+#[test]
+fn a_cord_as_fine_as_a_word_is_refused() {
+    assert!(fault("f = Figure('SK_A')\nf.human(tris=6000)\nf.cord('Gold', ['spine_04:.2@0', 'spine_04:.8@0'], fine='x')\nf.done()\n").contains("fine"));
+}
