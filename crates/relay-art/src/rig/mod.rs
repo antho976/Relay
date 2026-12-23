@@ -338,6 +338,12 @@ impl Figure {
         m
     }
 
+    /// Where some of its points are in a pose, faces as at rest.
+    pub fn points(&self, pose: &[Trs], some: &[u32]) -> Vec<V3> {
+        let by = self.moves(pose);
+        some.iter().map(|v| blend(&by, &self.skin[*v as usize]).point(self.mesh.positions[*v as usize])).collect()
+    }
+
     /// Reads a `.glb` or an `.fbx` by what it starts with.
     pub fn read(bytes: &[u8], name: &str) -> Result<Figure, String> {
         if bytes.starts_with(b"glTF") { glb::read(bytes, name) } else { fbx::read(bytes, name) }

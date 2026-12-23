@@ -78,6 +78,8 @@ pub struct Scene {
     pub pool: Option<super::pool::Pool>,
     /// Haze and smoke, once [`Scene::light_air`] has found the light in it.
     pub air: Option<Box<super::volume::Air>>,
+    /// Orbs, beams and other light with a shape.
+    pub glows: Option<Box<crate::fx::Glows>>,
 }
 
 /// A triangle that goes about: where it is in the list, and its corners and their ways at each moment.
@@ -198,12 +200,12 @@ impl Scene {
         }
         let asks = faces.iter().any(|f| !f.seen) || mats.iter().any(|m| m.holes != Holes::None || m.glass > 0.);
         let tree = Bvh::new(tris[..goes.as_ref().map_or(tris.len(), |g| g.first as usize)].to_vec()).wide();
-        Scene { tree, goes, tris, faces, mats, lights: Lights { list, groups, world }, catch, asks, notes, pool: None, air: None }
+        Scene { tree, goes, tris, faces, mats, lights: Lights { list, groups, world }, catch, asks, notes, pool: None, air: None, glows: None }
     }
 
     /// Whether anything goes about while the picture is taken: each path then has a moment of its own.
     pub fn moves(&self) -> bool {
-        self.goes.is_some()
+        self.goes.is_some() || self.glows.as_ref().is_some_and(|g| g.moves())
     }
 
     /// Where a triangle is at a moment, 0 to 1 through the time the picture takes.
@@ -253,7 +255,7 @@ impl Scene {
     }
 
     pub fn bytes(&self) -> usize {
-        self.tree.bytes() + self.goes.as_ref().map_or(0, |g| g.tree.bytes() + g.normals.len() * 12) + self.tris.len() * 36 + self.faces.len() * std::mem::size_of::<Face>() + self.pool.as_ref().map_or(0, |p| p.bytes()) + self.air.as_ref().map_or(0, |a| a.bytes())
+        self.tree.bytes() + self.goes.as_ref().map_or(0, |g| g.tree.bytes() + g.normals.len() * 12) + self.tris.len() * 36 + self.faces.len() * std::mem::size_of::<Face>() + self.pool.as_ref().map_or(0, |p| p.bytes()) + self.air.as_ref().map_or(0, |a| a.bytes()) + self.glows.as_ref().map_or(0, |g| g.bytes())
     }
 }
 

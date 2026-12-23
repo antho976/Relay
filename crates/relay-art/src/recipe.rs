@@ -996,6 +996,14 @@ pub struct RenderRecipe {
     pub span: Span,
 }
 
+/// An effect a recipe makes: what `fx/ask.rs` reads.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EffectRecipe {
+    pub name: String,
+    pub ask: serde_json::Map<String, serde_json::Value>,
+    pub span: Span,
+}
+
 /// Everything a recipe file said.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Recipe {
@@ -1013,6 +1021,9 @@ pub struct Recipe {
     pub lands: Vec<(String, crate::world::land::Land)>,
     /// Pictures it asks for (`render`), drawn only when asked for by name.
     pub renders: Vec<RenderRecipe>,
+    /// Orbs, beams and the rest (`effect`), for its pictures and for the game.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<EffectRecipe>,
     /// Files the recipe reads (`solid.file`), with where it first says so.
     pub files: Vec<(String, Span)>,
     /// What `print()` wrote.

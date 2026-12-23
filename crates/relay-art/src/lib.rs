@@ -12,6 +12,7 @@ pub mod effect;
 pub mod engine;
 pub mod finish;
 pub mod fluid;
+pub mod fx;
 pub mod gltf;
 pub mod godot;
 pub mod hull;

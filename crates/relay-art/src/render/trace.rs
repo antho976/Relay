@@ -145,11 +145,13 @@ struct Way {
     splits: u32,
     /// How much the air has let through so far.
     veil: f32,
+    /// The ray from the middle of the lens to what this one is to show, until it has met something.
+    pin: Option<crate::fx::glow::Pin>,
 }
 
 impl Way {
     fn eye(o: V3, d: V3) -> Way {
-        Way { o, d, keep: [1.; 3], inside: Inside::default(), eye: true, past: true, first: true, told: false, last: None, through: false, least: 0., bounced: 0, apart: 0., parting: 0., depth: 0, splits: SPLITS, veil: 1. }
+        Way { o, d, keep: [1.; 3], inside: Inside::default(), eye: true, past: true, first: true, told: false, last: None, through: false, least: 0., bounced: 0, apart: 0., parting: 0., depth: 0, splits: SPLITS, veil: 1., pin: None }
     }
 }
 
@@ -158,6 +160,9 @@ impl Way {
 const SPLITS: u32 = 6;
 /// the mirrored one this much more often than its share, and counted for as much less.
 const OFTEN: f32 = 8.;
+
+/// The chance of a way gone from which on a surface is as good as a mirror to light with a shape.
+const CLEAR: f32 = 60.;
 
 /// Most places one path tells of.
 const PLACES: usize = 4;
@@ -378,7 +383,7 @@ impl Scene {
         let (open, glass) = self.open(start, way, far, rules.caustics, r.when);
         // What a path finds past glass is not counted, so this has no other to share with.
         // Nor does one find a fire while the air is still being worked out.
-        let sole = f.aim.sole || f.aim.deep > 0. && self.air.as_ref().is_none_or(|a| !a.ready());
+        let sole = f.aim.sole || f.aim.deep > 0. && self.glows.is_none() && self.air.as_ref().is_none_or(|a| !a.ready());
         let k = if glass || sole { 1. } else { weigh(f.aim.pdf, f.aim.against(chance)) } / f.aim.pdf;
         by(by(answer, glow), mul(open, k))
     }
@@ -411,6 +416,13 @@ impl Scene {
     pub fn path(&self, o: V3, d: V3, rules: &Rules, r: &mut Sampler) -> Seen {
         let mut out = Seen::default();
         self.go(Way::eye(o, d), &mut out, rules, r, &mut None);
+        out
+    }
+
+    /// The same through a lens, for a place of the picture whose ray from the middle of it is `pin`.
+    pub fn path_by(&self, o: V3, d: V3, pin: (V3, V3), rules: &Rules, r: &mut Sampler) -> Seen {
+        let mut out = Seen::default();
+        self.go(Way { pin: Some(pin), ..Way::eye(o, d) }, &mut out, rules, r, &mut None);
         out
     }
 
@@ -455,6 +467,31 @@ impl Scene {
         }
     }
 
+    /// Adds what the light with a shape on a path's way gives it; how much of what is behind that lets through.
+    #[inline(never)]
+    fn glowing(&self, g: &crate::fx::Glows, t: &mut Way, far: f32, out: &mut Seen, rules: &Rules, when: f32) -> f32 {
+        let (o, d, pin) = (t.o, t.d, t.pin.take());
+        let through = |x: f32| self.air.as_ref().map_or(1., |a| a.lets(o, d, x));
+        let dim: Option<crate::fx::glow::Dim> = self.air.is_some().then_some(&through);
+        let (l, lets) = match &t.last {
+            None => g.along(o, d, far, when, pin, dim),
+            Some(_) if t.through => if rules.caustics { g.along(o, d, far, when, None, dim) } else { ([0.; 3], 1.) },
+            // What is all but a mirror shows it as it is; the rest, as much of it as was not aimed for.
+            Some((_, odds, pdf)) if *pdf > CLEAR => {
+                let coarse = g.share(o, d, far, odds, *pdf, None);
+                if coarse == [0.; 3] { ([0.; 3], 1.) } else { g.along(o, d, far, when, None, dim) }
+            }
+            Some((_, odds, pdf)) => (g.share(o, d, far, odds, *pdf, dim), 1.),
+        };
+        let l = by(t.keep, l);
+        if t.eye {
+            out.air = add(out.air, l);
+        } else {
+            out.light = add(out.light, if t.bounced > 1 || (t.bounced == 1 && t.through) { dimmed(l, rules.clamp) } else { l });
+        }
+        lets
+    }
+
     /// `past`: what the eye sees through the first thin cloth on its way, and how much of the cloth it sees.
     fn going(&self, mut t: Way, out: &mut Seen, rules: &Rules, r: &mut Sampler, places: &mut Option<&mut Vec<Place>>, past: &mut Option<(Box<Seen>, f32)>) {
         for depth in t.depth..rules.depth {
@@ -471,6 +508,7 @@ impl Scene {
             let floor = self.catch.filter(|c| d[2] < 0. && o[2] > c.z && (c.z - o[2]) / d[2] < far);
             let far = floor.map_or(far, |c| (c.z - o[2]) / d[2]);
             t.apart += t.parting * far;
+            let hides = self.glows.as_ref().filter(|_| t.inside.n == 0).map_or(1., |g| self.glowing(g, &mut t, far, out, rules, r.when));
             if let Some(air) = self.air.as_ref().filter(|a| a.ready() && t.inside.n == 0) {
                 let who = match &t.last {
                     _ if t.eye => Who::Eye,
@@ -491,6 +529,10 @@ impl Scene {
                 }
                 t.keep = mul(t.keep, way.lets);
                 t.veil *= way.lets;
+            }
+            if hides < 1. {
+                t.keep = mul(t.keep, hides);
+                t.veil *= hides;
             }
             // Light met on the way: all of it where none was aimed for, its share where some was.
             let mut found = [0f32; 3];

@@ -926,6 +926,28 @@ pub fn globals(builder: &mut GlobalsBuilder) {
         Ok(NoneType)
     }
 
+    /// An effect with a shape (docs/ART.md, "Effects"): `render(effects=[..])` shows it, `art_export` brings it to the game.
+    fn effect<'v>(name: &str, kind: &str, #[starlark(kwargs)] ask: SmallMap<String, Value<'v>>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<NoneType> {
+        let mut map = serde_json::Map::new();
+        map.insert("kind".into(), kind.into());
+        for (k, v) in ask.iter() {
+            let json = match AssetHandle::from_value(*v) {
+                Some(a) => a.name.as_str().into(),
+                None => v.to_json_value().map_err(|e| anyhow::anyhow!("effect() `{k}` cannot be written out: {e} (assets and figures go in by their names)"))?,
+            };
+            map.insert(k.clone(), json);
+        }
+        crate::fx::FxAsk::read(&serde_json::Value::Object(map.clone()), name).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let s = store(eval)?;
+        let span = here(eval, &s.file);
+        let mut r = s.recipe.borrow_mut();
+        if r.effects.iter().any(|x| x.name == name) || r.assets.iter().any(|x| x.name == name) || r.figures.iter().any(|x| x.name == name) {
+            anyhow::bail!("two things are named {name:?}: an effect needs its own name");
+        }
+        r.effects.push(crate::recipe::EffectRecipe { name: name.to_string(), ask: map, span });
+        Ok(NoneType)
+    }
+
     fn print<'v>(#[starlark(args)] args: UnpackTuple<Value<'v>>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<NoneType> {
         let line = args.items.iter().map(|v| v.unpack_str().map(str::to_string).unwrap_or_else(|| v.to_str())).collect::<Vec<_>>().join(" ");
         store(eval)?.recipe.borrow_mut().printed.push(line);
