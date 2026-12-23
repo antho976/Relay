@@ -356,10 +356,10 @@ impl Drop for Design {
 }
 
 /// A picture as the canvas paints it, with its size.
-type Read = (Arc<RenderImage>, (f64, f64));
+pub type Read = (Arc<RenderImage>, (f64, f64));
 
 /// A picture read from disk.
-fn picture(path: &std::path::Path) -> Option<Read> {
+pub fn picture(path: &std::path::Path) -> Option<Read> {
     let mut pixels = image::load_from_memory(&std::fs::read(path).ok()?).ok()?.into_rgba8();
     // The painter takes blue first.
     pixels.as_chunks_mut::<4>().0.iter_mut().for_each(|pixel| pixel.swap(0, 2));

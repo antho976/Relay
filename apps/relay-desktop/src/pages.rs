@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tab {
     Design,
+    Viewport,
     Changes,
     Agents,
     Files,
@@ -20,6 +21,7 @@ pub enum Tab {
 /// Each tab, in the strip's order: its name, its icon and what it is stored as.
 pub const TABS: &[(Tab, &str, &str, &str)] = &[
     (Tab::Design, "Design", "pen-tool", "design"),
+    (Tab::Viewport, "Viewport", "file-asset", "viewport"),
     (Tab::Changes, "Changes", "git-branch", "changes"),
     (Tab::Agents, "Agents", "users", "agents"),
     (Tab::Files, "Files", "folder", "files"),
@@ -365,7 +367,7 @@ mod tests {
         let layout = read(&Value::Null);
         assert_eq!(layout, Layout::default());
         let keys = layout.strip(|_| true, Key::Tab(Changes));
-        assert_eq!(keys, [Key::Tab(Design), Key::Tab(Changes), Key::Tab(Agents), Key::Tab(Files), Key::Tab(Terminal), Key::Tab(Phone)]);
+        assert_eq!(keys, [Key::Tab(Design), Key::Tab(Viewport), Key::Tab(Changes), Key::Tab(Agents), Key::Tab(Files), Key::Tab(Terminal), Key::Tab(Phone)]);
         // A chat with no folder has no Changes, Files or Terminal.
         let keys = layout.strip(|tab| matches!(tab, Design | Agents), Key::Tab(Agents));
         assert_eq!(keys, [Key::Tab(Design), Key::Tab(Agents)]);
@@ -389,7 +391,7 @@ mod tests {
         layout.rename(5, " ");
         assert_eq!(layout.label(Key::Page(5)), "Terminal + Design");
         let keys = layout.strip(|_| true, Key::Page(5));
-        assert_eq!(keys[6..], [Key::Page(5), Key::Page(6)]);
+        assert_eq!(keys[7..], [Key::Page(5), Key::Page(6)]);
     }
 
     #[test]
@@ -423,7 +425,7 @@ mod tests {
         assert!(keys.contains(&Key::Page(id)));
         // Shown all the same (the agent pointed at a file), it is in its place while in view.
         let keys = layout.strip(|_| true, Key::Tab(Files));
-        assert_eq!(keys[3], Key::Tab(Files));
+        assert_eq!(keys[4], Key::Tab(Files));
         // A page whose tabs the chat has none of is not offered.
         let keys = layout.strip(|tab| matches!(tab, Design | Agents), Key::Tab(Agents));
         assert_eq!(keys, [Key::Tab(Design), Key::Tab(Agents)]);

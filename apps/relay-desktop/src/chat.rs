@@ -745,6 +745,12 @@ impl Pane {
         }).flatten()
     }
 
+    /// Whether the chat's agent showed something in 3D in the turn under way.
+    pub fn shows(&self) -> bool {
+        self.screen.working && self.screen.items.iter().rev().take_while(|item| !matches!(item.kind, ItemKind::User { .. }))
+            .any(|item| matches!(&item.kind, ItemKind::Call { name, state: CallState::Done, .. } if name == relay_chat::SHOWS))
+    }
+
     /// The engine dropped events, or is another one than before: what is shown may have holes.
     pub fn reload(&mut self, link: Arc<Link>, cx: &mut Context<Self>) {
         link.watch(&self.view.session);

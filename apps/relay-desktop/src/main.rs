@@ -36,6 +36,7 @@ mod mirror;
 mod terminal;
 mod theme;
 mod times;
+mod viewport;
 
 use gpui::{App, Bounds, WindowBounds, WindowDecorations, WindowOptions, prelude::*, px, size};
 use std::borrow::Cow;
