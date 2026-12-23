@@ -64,10 +64,12 @@ pub struct Hand {
     pub tris: Vec<[u32; 3]>,
     /// The points of the palm's own side.
     pub inside: Vec<usize>,
+    /// Its four fingers are in one pouch, a mitten's, and go as one.
+    pub together: bool,
 }
 
 /// Which of a hand's slots a bone is: 0 for the hand and all on it that is no finger.
-fn slots(f: &Figure, hand: usize, digits: &[Option<Finger>; 5]) -> Vec<Option<u8>> {
+pub fn slots(f: &Figure, hand: usize, digits: &[Option<Finger>; 5]) -> Vec<Option<u8>> {
     (0..f.joints.len()).map(|j| {
         let mut k = Some(j);
         while let Some(i) = k {
@@ -155,7 +157,7 @@ impl Hand {
             t.iter().for_each(|v| n[*v as usize] = add(n[*v as usize], d));
         }
         skin.iter_mut().zip(n).for_each(|(p, n)| p.out = unit(n));
-        let mut h = Hand { side, joint, rest: g[joint], ahead, palm: out, thumb, long, wide, k: long / 0.086, digits, skin, tris, inside: Vec::new() };
+        let mut h = Hand { side, joint, rest: g[joint], ahead, palm: out, thumb, long, wide, k: long / 0.086, digits, skin, tris, inside: Vec::new(), together: false };
         h.sort();
         Ok(h)
     }
@@ -195,6 +197,10 @@ impl Hand {
             };
             if let Some(f) = &mut self.digits[d] { f.rest = rest.map(|x| x.clamp(-60., 80.)) }
         }
+        // Skin that hangs on two fingers past their first joints is round both.
+        let own: Vec<usize> = (0..of.len()).filter(|i| of[*i] > 4 && !(of[*i] - 1).is_multiple_of(3)).collect();
+        let shared = own.iter().filter(|i| { let p = &self.skin[**i]; let d = (of[**i] - 1) / 3; p.by.iter().filter(|b| b.0 > 3 && (b.0 as usize - 1) / 3 != d).map(|b| b.1).sum::<f32>() > 0.12 }).count();
+        self.together = own.len() > 40 && shared * 2 > own.len();
         self.inside = (0..of.len()).filter(|i| of[*i] == 0 && dot(self.skin[*i].out, self.palm) > 0.35 && dot(self.skin[*i].p, self.ahead) > self.long * 0.2).collect();
     }
 

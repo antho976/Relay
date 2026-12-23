@@ -213,6 +213,34 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   are on, points held by nothing or by a bone far away, more than four bones a point, size, feet on
   the floor, and which way it faces.
 
+## Shoes and gloves
+
+`f.shoes(kind, mat, ...)` and `f.gloves(kind, mat, ...)` make a pair on the feet or hands of any body with the mannequin's bone names, whatever its
+size (`rig/shoe/`, `rig/glove.rs`, what both share in `rig/fitted/`, the words in `star_fitted.rs`; `relay-art spec figures` lists them).
+
+```python
+f.shoes("combat", "BlackLeather")                                    # ankle riding combat shoe turnshoe sandal
+f.shoes("riding", "Leather", cuff=.08, slouch=.6, straps=1, mats={"sole": "BlackLeather", "metal": "Brass"})
+f.gloves("gauntlet", "Leather", trim="Brass", cuff=.16)              # fitted fingerless work gauntlet mitten
+```
+
+- **How a shoe is made.** The foot and leg are measured (length, width, instep, the leg's thickness all round), and from that a last is made: one
+  smooth closed form with a toe box, never five toes. The upper is one sheet of rings over it; caps, counters and facings are parts of that
+  sheet raised by a leather's thickness, so nothing lies in the same plane. Sole, welt, heel, laces, buckles and stitches are pieces of their own. A
+  sandal's straps are drawn taut over the skin itself. The right shoe is the left one mirrored where the bones are.
+- **The body is raised, the foot is not pressed into the sole.** All of it, cloth and plates and painted maps too, is made barefoot with the sole
+  under z = 0. Then `Figure::raised` lifts skin, bones, sways and holds by `lift` (half the sole's thickness and nearly half the heel's; `lift=` says another), once, before
+  any clip is made. So the soles are on z = 0, clips plant them there, and the foot-slide and ground checks need know nothing of shoes. The root stays on the floor. The
+  foot itself stays flat: no bone is turned for a high heel, which is why the heel is lower inside than it looks.
+- **Weights** come from the leg's own skin, evened along the sheet, so ankle and ball bend without a pinch; the sole bends at the ball only.
+- **What is in it is left out**: the bare foot, and trousers that go into a boot. Trousers over a shoe are brought clear of it, and what they cover of
+  it is left out. `tuck=` says which. That is for clothes added before the shoes; cloth added after them falls on the figure in its shoes, so
+  it lies over them. What still comes through is the finding `poke`, as for clothes.
+- **How a glove is made.** The hand is laid out straight with its fingers apart, each finger felt all round and made one tapered tube, the palm and the arm one
+  form, and all of it melted together, meshed, cut, hemmed and sewn there. Each point is put back by the bones it hangs on. A
+  mitten's four fingers hang on all four by how near they are, and a hand in one closes as one (`Hand::together`).
+- **Grips** are worked out on the glove's skin, not the hand's, so `f.gloves` works with every `f.grip` with no other word.
+
 ## Armour and ornament
 
 Armour fits the body it is made on (`rig/plate.rs`, the ready pieces in `star_plate.rs`; `relay-art spec armour` is the whole API).

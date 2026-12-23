@@ -159,6 +159,9 @@ pub fn body_of(v: Value, eval: &Evaluator) -> anyhow::Result<Option<Shape>> {
     let kept: Vec<bool> = r.parts.iter_mut().map(|p| crate::cloth::lain_on(&mut p.part.shape)).collect();
     // What a plate is of does not matter to what lies on it, only how many garments are under it.
     r.plates.iter_mut().for_each(|p| { p.after = kept.iter().take(p.after).filter(|k| **k).count(); (p.mat, p.trim, p.hide, p.span) = ("Plate".into(), None, false, Span::default()) });
+    // Nor of shoes, nor how many triangles are hidden under them.
+    r.shoes.iter_mut().for_each(|s| *s = ShoesRecipe { mat: "Shoe".into(), trim: None, under: None, lining: None, lace: None, metal: None, thread: None, stitch: false, hide: false, after: kept.iter().take(s.after).filter(|k| **k).count(), span: Span::default(), ..s.clone() });
+    r.gloves.iter_mut().for_each(|s| *s = GlovesRecipe { mat: "Glove".into(), trim: None, lining: None, metal: None, thread: None, stitch: false, hide: false, after: kept.iter().take(s.after).filter(|k| **k).count(), span: Span::default(), ..s.clone() });
     let mut i = 0;
     r.parts.retain(|_| { i += 1; kept[i - 1] });
     r.parts.iter_mut().for_each(|p| (p.part.span, p.hide, p.swing) = (Span::default(), false, None));
@@ -497,6 +500,20 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         let own = b.get("along").is_some();
         let which = if own { Vec::new() } else { crate::star_plate::named(std::slice::from_ref(&name))? };
         on(this, eval, |f, span| { let p = crate::star_plate::made(f, &b, &which, own.then_some((name.as_str(), both)), heap, "plate()", &span)?; f.plates.extend(p); Ok(()) })?;
+        Ok(this)
+    }
+
+    /// Shoes or boots on both feet, made on this body: "ankle", "riding", "combat", "shoe", "turnshoe" or "sandal". `high` is how far up the leg (0 the ankle, 1 the knee), `sole` and `heel` metres; the body stands higher by them.
+    fn shoes<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("shoes", crate::star_fitted::SHOES, 2, &args.items, &kwargs)?;
+        on(this, eval, |f, span| { let s = crate::star_fitted::shoes(f, &b, &span)?; f.shoes.push(s); Ok(()) })?;
+        Ok(this)
+    }
+
+    /// Gloves on both hands, made on this body: "fitted", "fingerless", "work", "gauntlet" or "mitten". `cuff` is how far up the arm they go and `flare` how much wider they end there, metres; `fingers` how much of each finger they cover.
+    fn gloves<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("gloves", crate::star_fitted::GLOVES, 2, &args.items, &kwargs)?;
+        on(this, eval, |f, span| { let g = crate::star_fitted::gloves(f, &b, &span)?; f.gloves.push(g); Ok(()) })?;
         Ok(this)
     }
 

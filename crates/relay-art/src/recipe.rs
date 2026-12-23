@@ -471,6 +471,12 @@ pub struct FigureRecipe {
     /// Armour that fits (`plate()`, `armor()`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub plates: Vec<PlateRecipe>,
+    /// Shoes and boots made on its feet (`shoes()`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub shoes: Vec<ShoesRecipe>,
+    /// Gloves made on its hands (`gloves()`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub gloves: Vec<GlovesRecipe>,
     pub faces: Vec<FaceShape>,
     /// A body whose weights the skin takes; its own bones' nearness when left out.
     pub weights: Option<String>,
@@ -577,6 +583,79 @@ pub struct Garment {
     pub soft: u32,
     /// The skin under it is left out.
     pub hide: bool,
+    #[serde(skip)]
+    pub span: Span,
+}
+
+/// A pair of shoes, made on the feet that wear them. What is left out is as its kind has it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct ShoesRecipe {
+    pub kind: String,
+    pub mat: String,
+    /// What its cap, counter, bands and welt are of; `mat` when left out.
+    pub trim: Option<String>,
+    /// What else it has is of: its sole, lining, laces, metal and thread.
+    pub under: Option<String>,
+    pub lining: Option<String>,
+    pub lace: Option<String>,
+    pub metal: Option<String>,
+    pub thread: Option<String>,
+    /// How far up the leg it goes: 0 the ankle, 1 the knee.
+    pub high: Option<f64>,
+    /// How thick its sole is under the ball, and how high its heel, metres; and how much longer its toe.
+    pub sole: Option<f64>,
+    pub heel: Option<f64>,
+    pub toe: Option<String>,
+    pub ahead: Option<f64>,
+    /// How much wider than the leg its shaft is, metres, and how deep the folds it sinks into, 0 to 1.
+    pub loose: Option<f64>,
+    pub slouch: Option<f64>,
+    /// How far its top is folded over, metres.
+    pub cuff: Option<f64>,
+    pub laces: Option<bool>,
+    pub straps: Option<u32>,
+    pub cap: Option<bool>,
+    pub lugs: Option<bool>,
+    pub stitch: bool,
+    /// How much higher the body stands in them, metres; by its sole and heel when left out.
+    pub lift: Option<f64>,
+    /// Trousers put on before go into them; by how high they are when left out.
+    pub tuck: Option<bool>,
+    pub hide: bool,
+    /// How many triangles, as shares of the usual.
+    pub fine: f64,
+    /// How many parts were worn when they were put on: what came later is over them.
+    pub after: usize,
+    #[serde(skip)]
+    pub span: Span,
+}
+
+/// A pair of gloves, made on the hands that wear them. What is left out is as its kind has it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct GlovesRecipe {
+    pub kind: String,
+    pub mat: String,
+    /// What its bands, patches and cuff's edge are of; `mat` when left out.
+    pub trim: Option<String>,
+    pub lining: Option<String>,
+    pub metal: Option<String>,
+    pub thread: Option<String>,
+    /// How far it goes up the arm from the wrist, and how much wider than the arm it ends, metres.
+    pub cuff: Option<f64>,
+    pub flare: Option<f64>,
+    pub thick: Option<f64>,
+    /// How much of each finger it covers, 0 to 1.
+    pub fingers: Option<f64>,
+    pub straps: Option<u32>,
+    /// Patches on the palm and over the knuckles.
+    pub pads: Option<bool>,
+    pub stitch: bool,
+    /// Sleeves put on before go into it; by its kind when left out.
+    pub tuck: Option<bool>,
+    pub hide: bool,
+    pub fine: f64,
+    /// How many parts were worn when they were put on: what came later is over them.
+    pub after: usize,
     #[serde(skip)]
     pub span: Span,
 }

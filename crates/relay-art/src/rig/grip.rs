@@ -440,8 +440,16 @@ fn close(h: &Hand, t: &Thing, s: &Shape, kind: Kind, held: &Held, open: &Digits,
         for i in [1, 3, 4] { d[i][1] = parallel(h, i) }
     }
     let straight = |i: usize| kind == Kind::Pistol && i == 1;
+    if h.together {
+        // In a mitten: side by side, and none without the others.
+        let of: Vec<usize> = (1..5).filter(|i| h.digits[*i].is_some()).collect();
+        let (first, more): (_, Vec<&Side>) = (d[of.get(1).copied().unwrap_or(1)], other.iter().collect());
+        of.iter().for_each(|i| d[*i] = [first[0], d[*i][1], first[2], first[3], first[4]]);
+        bend(&seen, &of, &mut d, kind, &palm, &more);
+    }
     for i in 1..5 {
         let Some(f) = &h.digits[i] else { continue };
+        if h.together { continue }
         if straight(i) {
             d[i] = [6., d[i][1], 14., 6., 0.];
             // Beside it, not in it.
@@ -458,7 +466,7 @@ fn close(h: &Hand, t: &Thing, s: &Shape, kind: Kind, held: &Held, open: &Digits,
             continue;
         }
         let more: Vec<&Side> = other.iter().collect();
-        bend(&seen, i, &mut d, kind, &palm, &more);
+        bend(&seen, &[i], &mut d, kind, &palm, &more);
     }
     if h.digits[0].is_some() { thumb(&seen, s, kind, held, r, &mut d, other.as_ref()) }
     d
@@ -474,11 +482,14 @@ fn parallel(h: &Hand, i: usize) -> f32 {
     (-now.to_degrees()).clamp(LEAST[i][1], MOST[i][1])
 }
 
-/// One finger: all its joints together at first, then those past the one that touches.
-fn bend(seen: &Seen, i: usize, d: &mut Digits, kind: Kind, palm: &Side, more: &[&Side]) {
+/// One finger, or several that go as one: all their joints together at first, then those past the one that touches.
+fn bend(seen: &Seen, of: &[usize], d: &mut Digits, kind: Kind, palm: &Side, more: &[&Side]) {
     let h = seen.h;
+    let Some(i) = of.first().copied() else { return };
     let Some(f) = &h.digits[i] else { return };
     let n = f.joints.len();
+    let skin: Vec<Vec<usize>> = (0..n).map(|k| of.iter().filter_map(|i| h.digits[*i].as_ref()?.skin.get(k)).flatten().copied().collect()).collect();
+    let set = |d: &mut Digits, k: usize, x: f32| of.iter().for_each(|i| d[*i][k] = x);
     // Which of a finger's numbers bends each of its joints, and how fast against the others.
     const OF: [usize; 3] = [0, 2, 3];
     let rate: [f32; 3] = match kind { Kind::Hook => [0.35, 1.2, 0.8], Kind::Flat => [1., 0.7, 0.5], Kind::Ball => [0.9, 1., 0.7], _ => [1., 1.15, 0.7] };
@@ -488,10 +499,10 @@ fn bend(seen: &Seen, i: usize, d: &mut Digits, kind: Kind, palm: &Side, more: &[
         let m = h.moves(d);
         std::array::from_fn(|k| {
             if k < from || k >= n { return 1. }
-            let a = seen.least(&f.skin[k], &m, more);
+            let a = seen.least(&skin[k], &m, more);
             if k == 0 { a } else {
                 let most = 0.03 * h.k;
-                f.skin[k].iter().map(|v| palm.far(h.point(*v, &m), most).unwrap_or(most)).fold(a, f32::min)
+                skin[k].iter().map(|v| palm.far(h.point(*v, &m), most).unwrap_or(most)).fold(a, f32::min)
             }
         })
     };
@@ -501,7 +512,7 @@ fn bend(seen: &Seen, i: usize, d: &mut Digits, kind: Kind, palm: &Side, more: &[
     // In it already: open until it is out.
     if was.iter().any(|x| *x < -GIVES) {
         for _ in 0..24 {
-            for k in 0..n { d[i][OF[k]] = (d[i][OF[k]] - step * rate[k]).max(LEAST[i][OF[k]]) }
+            for k in 0..n { let x = (d[i][OF[k]] - step * rate[k]).max(LEAST[i][OF[k]]); set(d, OF[k], x) }
             if near(d, 0).iter().all(|x| *x > -GIVES) || (0..n).all(|k| d[i][OF[k]] <= LEAST[i][OF[k]]) { break }
         }
     }
@@ -513,14 +524,14 @@ fn bend(seen: &Seen, i: usize, d: &mut Digits, kind: Kind, palm: &Side, more: &[
         for k in free..n {
             let x = (d[i][OF[k]] + step * rate[k]).min(most(k));
             moved |= x > d[i][OF[k]] + 1e-3;
-            next[i][OF[k]] = x;
+            set(&mut next, OF[k], x);
         }
         if !moved { break }
         let hit = near(&next, free);
         if hit.iter().all(|x| *x > -GIVES) { *d = next; continue }
         // Back to where it just touches, by halves.
         let (mut lo, mut hi) = (0f32, 1f32);
-        let part = |x: f32| -> Digits { let mut o = *d; for k in free..n { o[i][OF[k]] = d[i][OF[k]] + (next[i][OF[k]] - d[i][OF[k]]) * x } o };
+        let part = |x: f32| -> Digits { let mut o = *d; for k in free..n { set(&mut o, OF[k], d[i][OF[k]] + (next[i][OF[k]] - d[i][OF[k]]) * x) } o };
         let mut first = hit;
         for _ in 0..6 { let m = (lo + hi) / 2.; let q = near(&part(m), free); if q.iter().all(|x| *x > -GIVES) { lo = m } else { hi = m; first = q } }
         *d = part(lo);
@@ -532,9 +543,9 @@ fn bend(seen: &Seen, i: usize, d: &mut Digits, kind: Kind, palm: &Side, more: &[
     if n == 3 && kind != Kind::Flat {
         let pip = d[i][2];
         let want = d[i][3].clamp((pip * 0.3).min(40.), pip * 0.75 + 18.);
-        if want < d[i][3] { d[i][3] = want } else {
+        if want < d[i][3] { set(d, 3, want) } else {
             let mut o = *d;
-            o[i][3] = want;
+            set(&mut o, 3, want);
             if near(&o, 0).iter().all(|x| *x > -GIVES * 2.) { *d = o }
         }
     }

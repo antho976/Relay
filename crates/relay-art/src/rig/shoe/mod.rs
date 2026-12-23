@@ -1,0 +1,452 @@
+//! Shoes and boots made on the body that wears them: `f.shoes(...)`. A smooth foot, the last
+//! ([`last`]), is measured off the body's own; the upper is one sheet over it ([`sheet`]), stood on a
+//! sole of its own ([`sole`]), sewn, laced and buckled ([`super::fitted::trim`]). The left one is measured and the
+//! right one is it turned over, wherever the body is the same on both sides.
+//!
+//! A sole goes under a foot, so the whole body stands higher by as much ([`make`]): the
+//! ground stays at 0. Until all is made and painted everything is where it was barefoot, and the
+//! shoes reach below 0; [`Figure::raised`](crate::rig::Figure::raised) then lifts it all at once.
+
+mod details;
+mod last;
+mod sandal;
+mod sheet;
+mod sole;
+
+use super::fitted::{ease, least, trim, Bits, Fitted, Mats, Of, Over};
+use super::math::Trs;
+use super::Figure;
+use crate::recipe::ShoesRecipe;
+use last::{Foot, Last};
+use relay_mesh::math::{add, dot, len, mul, sub, unit, V3};
+use sheet::{Sheet, Top};
+use std::sync::Arc;
+
+/// What a kind is before a word of it is said again. Lengths are those of a foot of 26.5 cm.
+#[derive(Clone, Copy)]
+pub struct Kind {
+    pub name: &'static str,
+    /// Other names it goes by.
+    pub also: &'static [&'static str],
+    /// How far up the leg it goes: 0 is the ankle, 1 the knee.
+    high: f32,
+    sole: f32,
+    heel: f32,
+    toe: &'static str,
+    room: [f32; 2],
+    loose: f32,
+    slouch: f32,
+    welt: f32,
+    laces: bool,
+    straps: u32,
+    cap: bool,
+    lugs: bool,
+    cut: Cut,
+    /// Its materials when none are said: sole, laces, metal.
+    of: [&'static str; 3],
+}
+
+/// How its upper is pieced together.
+#[derive(Clone, Copy, PartialEq)]
+enum Cut {
+    /// Quarters over the vamp, open in front.
+    Laced,
+    /// Elastic let in at the sides.
+    Gusset,
+    /// A vamp and a leg, a strip up the back and a band round the top.
+    Tall,
+    /// One soft piece, a flap over the instep.
+    Turned,
+    /// Nothing but straps.
+    Open,
+}
+
+pub const KINDS: &[Kind] = &[
+    Kind { name: "ankle", also: &["boot", "chelsea"], high: 0.20, sole: 0.009, heel: 0.027, toe: "round", room: [0.0055, 0.0075], loose: 0., slouch: 0., welt: 0.0034, laces: false, straps: 0, cap: false, lugs: false, cut: Cut::Gusset, of: ["BlackRubber", "BlackCloth", "Brass"] },
+    Kind { name: "riding", also: &["knee", "tall"], high: 0.80, sole: 0.008, heel: 0.030, toe: "round", room: [0.0075, 0.0065], loose: 0.001, slouch: 0., welt: 0.0036, laces: false, straps: 0, cap: false, lugs: false, cut: Cut::Tall, of: ["BlackLeather", "BlackCloth", "Brass"] },
+    Kind { name: "combat", also: &["work", "army"], high: 0.42, sole: 0.0165, heel: 0.036, toe: "round", room: [0.0065, 0.008], loose: 0., slouch: 0., welt: 0.0052, laces: true, straps: 0, cap: true, lugs: true, cut: Cut::Laced, of: ["BlackRubber", "BlackCloth", "Steel"] },
+    Kind { name: "shoe", also: &["low", "derby"], high: -0.05, sole: 0.0085, heel: 0.025, toe: "round", room: [0.0045, 0.006], loose: 0., slouch: 0., welt: 0.0036, laces: true, straps: 0, cap: true, lugs: false, cut: Cut::Laced, of: ["BlackLeather", "BlackCloth", "Brass"] },
+    Kind { name: "turnshoe", also: &["medieval", "poulaine"], high: 0.10, sole: 0.0045, heel: 0.0055, toe: "pointed", room: [0.0060, 0.008], loose: 0.001, slouch: 0.12, welt: 0.0006, laces: false, straps: 1, cap: false, lugs: false, cut: Cut::Turned, of: ["", "", "Brass"] },
+    Kind { name: "sandal", also: &["strapped"], high: 0.16, sole: 0.012, heel: 0.012, toe: "round", room: [0.0045, 0.006], loose: 0., slouch: 0., welt: 0.0018, laces: false, straps: 3, cap: false, lugs: false, cut: Cut::Open, of: ["", "", "Brass"] },
+];
+
+/// The shapes a toe can have.
+pub const TOES: &[&str] = &["round", "pointed", "square"];
+
+pub fn kind(name: &str) -> Option<&'static Kind> {
+    KINDS.iter().find(|k| k.name == name || k.also.contains(&name))
+}
+
+impl Kind {
+    /// Whether the foot in it is seen.
+    pub fn open(&self) -> bool { self.cut == Cut::Open }
+}
+
+/// A shoe's measures for one foot, metres.
+pub struct Design {
+    cut: Cut,
+    pub sole: f32,
+    pub heel: f32,
+    /// Its heel is a block of its own under a waist that is off the floor; else the sole is flat.
+    pub block: bool,
+    pub spring: f32,
+    /// How far it goes on past the toes.
+    pub ahead: f32,
+    /// Where the toe's rounding begins between the ball and the tip, how sudden it is, and how full its upper side.
+    pub toe: [f32; 3],
+    /// How much narrower the outer and the inner side are at the tip.
+    pub taper: [f32; 2],
+    pub lean: f32,
+    pub room: [f32; 2],
+    pub loose: f32,
+    pub slouch: f32,
+    pub welt: f32,
+    pub stitch: bool,
+    pub lugs: f32,
+    pub draw: f32,
+    laces: bool,
+    straps: u32,
+    cap: bool,
+    cuff: f32,
+    fine: f32,
+    thick: f32,
+}
+
+impl Design {
+    fn new(r: &ShoesRecipe, w: &Kind, k: f32) -> Design {
+        let of = |x: Option<f64>, d: f32| x.map_or(d * k, |x| x as f32);
+        let lugs = r.lugs.unwrap_or(w.lugs);
+        let sole = of(r.sole, w.sole);
+        // A bare foot is flat, and so is what it stands on.
+        let heel = if w.cut == Cut::Open { sole } else { of(r.heel, w.heel).max(sole) };
+        let (ahead, toe, taper, lean) = match r.toe.as_deref().unwrap_or(w.toe) {
+            "pointed" => (if w.cut == Cut::Turned { 0.020 } else { 0.026 }, [0.02, 1.55, 0.20], [0.42, 0.34], 0.14),
+            "square" => (0.011, [0.62, 3.4, 1.15], [0.20, 0.10], 0.14),
+            _ => (0.0105, [0.18, 2.3, 0.62], [0.22, 0.10], 0.20),
+        };
+        let slouch = r.slouch.map_or(w.slouch, |x| x as f32);
+        // Elastic is for what ends over the ankle: higher up it is a boot with a leg.
+        let cut = if w.cut == Cut::Gusset && r.high.is_some_and(|h| h > 0.34) { Cut::Tall } else { w.cut };
+        Design {
+            cut, sole, heel, block: heel > sole + 0.0045 * k, spring: match w.cut { Cut::Open => 0., Cut::Turned => 0.003, _ => 0.0075 } * k,
+            ahead: ahead * k + r.ahead.map_or(0., |x| x as f32), toe, taper, lean,
+            room: w.room.map(|x| x * k), loose: of(r.loose, w.loose) + 0.006 * k * slouch, slouch,
+            welt: w.welt * k, stitch: r.stitch, lugs: if lugs { (0.0052 * k).min(sole * 0.5) } else { 0. }, draw: 1.,
+            laces: r.laces.unwrap_or(w.laces), straps: r.straps.unwrap_or(w.straps), cap: r.cap.unwrap_or(w.cap), cuff: r.cuff.map_or(0., |x| x as f32),
+            fine: 0.0088 * k / (r.fine as f32).clamp(0.3, 3.).sqrt(), thick: if w.cut == Cut::Turned { 0.0024 } else { 0.0030 } * k,
+        }
+    }
+}
+
+/// One shoe on one foot, for what goes over it and into it.
+struct Shoe {
+    last: Arc<Last>,
+    foot: Foot,
+    /// The other one: what is nearer to it is none of this one's.
+    other: Option<Foot>,
+    top: Top,
+    ends: [f32; 2],
+    thick: f32,
+    open: bool,
+}
+
+/// The bones of a leg by the names every body here has: calf, foot and ball, and all that hang on the thigh.
+fn leg(f: &Figure, side: &str) -> ([Option<usize>; 3], Vec<bool>) {
+    let find = |n: &str| f.joints.iter().position(|j| super::moved::plain(&j.name) == format!("{n}_{side}"));
+    let b = ["calf", "foot", "ball"].map(find);
+    let on = (0..f.joints.len()).map(|j| b[0].is_some_and(|c| super::motion::under(f, j, c)) || find("thigh").is_some_and(|t| super::motion::under(f, j, t))).collect();
+    (b, on)
+}
+
+/// The shoes `r` says, over `skins`: the body's own first, then what is worn under them; and how much
+/// higher a body stands in them. `slot`: the number of a material.
+pub fn make(r: &ShoesRecipe, f: &Figure, g: &[Trs], skins: &[&Figure], slot: &mut dyn FnMut(&str) -> u32) -> Result<(Vec<Fitted>, f32), String> {
+    let w = kind(&r.kind).ok_or_else(|| format!("no kind of shoe named {}", r.kind))?;
+    let mut feet: Vec<(&str, Foot, [Option<usize>; 3])> = Vec::new();
+    for side in ["l", "r"] {
+        let (b, on) = leg(f, side);
+        if b[0].is_none() || b[1].is_none() { return Err(format!("it goes by the bones calf_{side}, foot_{side} and ball_{side}, and there is no {}", if b[0].is_none() { "calf" } else { "foot" })) }
+        // The right leg of a body that is the same on both sides is the left one turned over.
+        let same = feet.first().filter(|x| (0..3).all(|i| match (x.2[i], b[i]) { (Some(a), Some(b)) => len(sub([-g[a].t[0], g[a].t[1], g[a].t[2]], g[b].t)) < 0.0015, (None, None) => true, _ => false }));
+        let foot = match same { Some(l) => l.1.over(), None => Foot::new(f, g, b, &on, skins)? };
+        feet.push((side, foot, b));
+    }
+    let k = feet.iter().map(|x| x.1.k).sum::<f32>() / feet.len() as f32;
+    let d = Design::new(r, w, k);
+    // The foot is let a little into a high heel and stands a little over a thin sole.
+    let lift = r.lift.map_or(d.sole * 0.55 + d.heel * 0.45, |x| x as f32);
+    let high = r.high.map_or(w.high, |x| x as f32);
+    feet.iter_mut().for_each(|x| x.1.raise(lift));
+    let all: Vec<Foot> = feet.iter().map(|x| x.1.clone()).collect();
+    let mut out = Vec::new();
+    let mut first: Option<(Bits, Arc<Last>, Top, [f32; 2])> = None;
+    for (n, (side, foot, bones)) in feet.into_iter().enumerate() {
+        if first.as_ref().is_none_or(|x| !x.1.foot.twin(&foot)) {
+            let last = Last::new(foot.clone(), &d);
+            let top = Top::new(&last, &d, high);
+            let mut o = Bits::default();
+            let ends = if d.cut == Cut::Open { sandal::make(&mut o, &last, &d, high, &all, skins)?; [last.y0, last.y1] } else { closed(&mut o, &last, &d, top) };
+            first = Some((o, Arc::new(last), top, ends));
+        }
+        let Some((o, last, top, ends)) = &first else { continue };
+        let mats = Mats {
+            own: &r.mat, trim: r.trim.as_deref(), lining: r.lining.as_deref(), sole: said(&r.under, w.of[0]), lace: said(&r.lace, w.of[1]),
+            metal: said(&r.metal, w.of[2]), thread: said(&r.thread, "CreamThread"),
+        };
+        let mesh = o.mesh(o.at.iter().map(|p| foot.world(*p)).collect(), foot.flipped(), &mats, slot);
+        let hang = weights(o, *top, f, &foot, bones, skins, d.cut == Cut::Open);
+        let tucks = d.cut != Cut::Open && r.tuck.unwrap_or(top.front > foot.ankle[2] + 0.30 * (foot.knee[2] - foot.ankle[2]));
+        let on = Shoe { last: last.clone(), other: all.get(1 - n).cloned(), foot, top: *top, ends: *ends, thick: d.thick, open: d.cut == Cut::Open };
+        out.push(Fitted { name: format!("{}_{side}", r.kind), mesh, hang, after: r.after, tucks, hide: r.hide, on: Box::new(on) });
+    }
+    Ok((out, lift))
+}
+
+/// A material that was said, or what its kind has; none for that of the whole.
+pub(super) fn said<'a>(x: &'a Option<String>, usual: &'a str) -> Option<&'a str> {
+    x.as_deref().or(Some(usual).filter(|u| !u.is_empty()))
+}
+
+/// Where laces begin, as a share of a shoe's length.
+const THROAT: f32 = 0.615;
+
+impl Top {
+    fn new(l: &Last, d: &Design, high: f32) -> Top {
+        let f = &l.foot;
+        let k = f.k;
+        let z = f.ankle[2] + high * (f.knee[2] - f.ankle[2]);
+        let low = 1. - ease((high - 0.02) / 0.10);
+        // A low one is higher over the instep than at the sides, under the ankle's bones; a tall one higher in front.
+        let tall = ease((high - 0.45) / 0.3);
+        let front = z + (0.016 * low + 0.014 * tall) * k;
+        let back = z + (0.002 * low - 0.012 * tall) * k;
+        // Laces need some way up the instep, which on a long foot under a short leg is above that.
+        let front = if d.laces { front.max(details::up(l, THROAT, 0.046 * k)) } else { front };
+        Top { front, back, dip: (0.011 * low + 0.003) * k }
+    }
+}
+
+/// A closed shoe: its upper with what is sewn on it, on its sole.
+fn closed(o: &mut Bits, l: &Last, d: &Design, top: Top) -> [f32; 2] {
+    let k = l.foot.k;
+    let ll = l.y1 - l.y0;
+    let y = |s: f32| l.y0 + ll * s;
+    let mut s = Sheet::new(l, top, d.fine);
+    let line: Vec<V3> = s.foot.iter().map(|v| s.pts[*v as usize].p).collect();
+    let (mut hi, mut lo) = (f32::MIN, f32::MAX);
+    s.top.iter().for_each(|v| { let p = s.pts[*v as usize].p; hi = hi.max(p[1]); lo = lo.min(p[1]) });
+    let axis = |z: f32| l.foot.axis(z)[1];
+    // How far to a side of the middle of its front a place is; far behind it, where there is no front.
+    let aside = |p: V3| (p[0] - l.middle(p[1], p[2])).abs() + (axis(p[2]) - 0.004 * k - p[1]).max(0.) * 6.;
+    let behind = |p: V3| (p[0] - l.middle(p[1], p[2])).abs() + (p[1] - axis(p[2]) + 0.020 * k).max(0.) * 6.;
+    let over = |p: V3| p[2] - l.seat(p[1]);
+    let edge = |c: f32| top.at(c);
+    let below = |p: V3| { let c = (p[1] - lo) / (hi - lo).max(1e-4); edge(c) - p[2] };
+    let mut seams: Vec<Seam> = Vec::new();
+    let sew = 0.0024 * k;
+    // ---- a cap over the toes, a strip or a counter behind
+    let cap = |p: V3| p[1] - y(0.795) + 2.6 * p[0] * p[0] / k;
+    let counter = |p: V3| least(y(0.245) - 0.32 * (over(p) - 0.02 * k) - p[1], 0.056 * k - over(p) - 0.25 * (p[1] - l.y0), 0.018 * k);
+    let gap = |p: V3| 0.0075 * k + 0.05 * (p[2] - l.foot.ankle[2]).clamp(0., 0.12 * k);
+    let quarter = |p: V3| {
+        // Its front edge goes from the sole up and forwards to the throat.
+        let e = y(0.44) + ll * 0.175 * ease(over(p) / (0.060 * k)) - p[1];
+        least(e, aside(p) - gap(p), 0.006 * k)
+    };
+    let throat = y(THROAT);
+    let vamp = |p: V3| p[1] - (axis(p[2]) + 0.012 * k) - 1.15 * (over(p) - 0.050 * k) + 0.012 * k;
+    let strip = |p: V3| 0.0105 * k - behind(p);
+    let band = |p: V3| if below(p) > 0.09 * k { -0.05 * k } else { 0.042 * k - below(p) };
+    // Elastic at the sides, from the top down to over the sole, wider above.
+    let gusset = |p: V3| { let c = p[1] - axis(p[2]) - 0.004 * k; let w = 0.012 * k + 0.10 * (over(p) - 0.052 * k).max(0.); least(w - c.abs(), over(p) - 0.052 * k, 0.012 * k) };
+    // A soft shoe's leg goes over its instep from the inner side, and shuts on the outer one.
+    let flap = |p: V3| {
+        let c = l.foot.axis(p[2]);
+        let a = (p[0] - c[0]).atan2(p[1] - c[1]);
+        let e = y(0.46) + ll * 0.15 * ease(over(p) / (0.060 * k)) - p[1];
+        least(e, (0.75 - a).min(a + 1.9) * 0.045 * k, 0.006 * k)
+    };
+    let laced = d.laces;
+    match d.cut {
+        Cut::Laced => {
+            if d.cap { s.piece(l, &cap, 0.0013 * k, Some(Of::Trim)); seams.push(Seam(&cap, 2)); }
+            s.piece(l, &quarter, 0.0015 * k, None);
+            seams.push(Seam(&quarter, 2));
+            s.piece(l, &counter, 0.0012 * k, Some(Of::Trim));
+            seams.push(Seam(&counter, 1));
+        }
+        Cut::Gusset => {
+            s.of.iter_mut().for_each(|x| *x = Of::Elastic);
+            let g = |p: V3| -gusset(p);
+            s.piece(l, &g, 0.0014 * k, Some(Of::Upper));
+            if d.stitch { s.line(&g, sew).into_iter().for_each(|w| seam(o, w, k)) }
+            if d.cap { s.piece(l, &cap, 0.0013 * k, Some(Of::Trim)); seams.push(Seam(&cap, 2)); }
+            s.piece(l, &counter, 0.0012 * k, Some(Of::Trim));
+            seams.push(Seam(&counter, 1));
+        }
+        Cut::Tall => {
+            s.piece(l, &vamp, 0.0013 * k, None);
+            seams.push(Seam(&vamp, 2));
+            if d.cap { s.piece(l, &cap, 0.0013 * k, Some(Of::Trim)); seams.push(Seam(&cap, 2)); }
+            s.piece(l, &strip, 0.0012 * k, Some(Of::Trim));
+            seams.push(Seam(&strip, 1));
+            if d.cuff <= 0. { s.piece(l, &band, 0.0012 * k, Some(Of::Trim)); seams.push(Seam(&band, 1)); }
+        }
+        Cut::Turned => {
+            s.piece(l, &flap, 0.0016 * k, None);
+            seams.push(Seam(&flap, 1));
+        }
+        Cut::Open => {}
+    }
+    if d.stitch { for Seam(g, n) in &seams { for i in 0..*n { for w in s.line(*g, sew * (1. + i as f32 * 1.1)) { seam(o, w, k) } } } }
+    let deep = (0.055 * k).min((top.back - l.seat(l.y0)) * 0.6);
+    s.onto(l, o, d.thick, deep, Of::Upper, Of::Lining);
+    sole::make(o, l, d, line);
+    let ends = [lo, hi];
+    if laced { details::laces(o, l, top, throat, &gap, if d.cut == Cut::Laced { 0.0015 * k } else { 0.0003 * k }) }
+    if d.cuff > 0. { details::cuff(o, l, top, ends, d.cuff.min((top.back - l.foot.ankle[2]).max(0.02 * k)), 0.0030 * k, d.stitch) }
+    if d.cut == Cut::Gusset && d.cuff <= 0. { details::tab(o, l, top, false, 0.0014 * k); details::tab(o, l, top, true, 0.0014 * k) }
+    straps(o, l, d, top);
+    ends
+}
+
+/// Its straps: the first round the ankle, the last near the top, the others between.
+fn straps(o: &mut Bits, l: &Last, d: &Design, top: Top) {
+    if d.straps == 0 { return }
+    let k = l.foot.k;
+    let w = details::front(l, top.front);
+    let axis = l.foot.axis(top.back);
+    let wide = 0.0165 * k;
+    let last = (top.front.min(top.back) - 0.024 * k - d.cuff).max(l.foot.ankle[2]);
+    for i in 0..d.straps {
+        let t = if d.straps == 1 { 0. } else { i as f32 / (d.straps - 1) as f32 };
+        let low = l.foot.ankle[2] + 0.014 * k;
+        let tall = last > low + 0.012 * k;
+        if tall {
+            let z = low + (last - low) * t;
+            let f = l.meet(l.foot.axis(z + 0.010 * k * (1. - t)), |r| { let c = l.foot.axis(z + 0.010 * k * (1. - t)); [c[0], c[1] + r, c[2]] }, 0.16 * k);
+            let b = l.meet(l.foot.axis(z - 0.006 * k * (1. - t)), |r| { let c = l.foot.axis(z - 0.006 * k * (1. - t)); [c[0], c[1] - r, c[2]] }, 0.16 * k);
+            trim::strap(o, k, &details::Ring::new(l, f, b).track(None), wide, 0.0044 * k, true, d.stitch);
+        } else {
+            // Over the instep, from the sole on one side to the sole on the other, beside each other all the way.
+            let ahead = 0.030 * i as f32 * k;
+            let s = w.long() - 0.018 * k - ahead;
+            if i > 0 && s < 0.03 * k { return }
+            let (p, _) = w.at(s);
+            let b = [axis[0], axis[1] - 0.012 * k + ahead, l.seat(axis[1] + ahead) + 0.004 * k];
+            trim::strap(o, k, &details::Ring::new(l, p, b).track(Some([-1.75, 1.75])), wide, 0.0044 * k, true, d.stitch);
+        }
+    }
+}
+
+/// A line on the sheet to sew along, and how many rows of stitches go along it.
+struct Seam<'a>(&'a dyn Fn(V3) -> f32, usize);
+
+fn seam(o: &mut Bits, way: Vec<(V3, V3)>, k: f32) {
+    trim::stitches(o, &way, 0.0031 * k, 0.0015 * k, 0.00048 * k, 0.);
+}
+
+/// What each point hangs on. The toes bend at the ball over a few centimetres and the leg over the
+/// ankle; near its top edge it goes with the skin beside it, so that the leg stays in it.
+fn weights(o: &Bits, top: Top, f: &Figure, foot: &Foot, [calf, ankle, ball]: [Option<usize>; 3], skins: &[&Figure], open: bool) -> Vec<Vec<(u16, f32)>> {
+    let k = foot.k;
+    let (calf, ankle) = (calf.unwrap_or(0) as u16, ankle.unwrap_or(0) as u16);
+    let own = |p: V3, low: f32| -> [f32; 3] {
+        let b = if ball.is_some() { ease((p[1] - foot.ball[1]) / (0.052 * k) + 0.5) } else { 0. };
+        let c = if low > 0.5 { 0. } else { ease((p[2] - foot.ankle[2] - 0.30 * (p[1] - foot.ankle[1]) + 0.014 * k) / (0.085 * k)) };
+        [c, (1. - c) * (1. - b), (1. - c) * b]
+    };
+    // How much of it goes as the skin does.
+    let with = |p: V3, low: f32| if low > 0.5 { 0. } else if open { 1. } else { 0.85 * ease(1. - (top.at(0.5 + 0.5 * ((p[1] - foot.axis(p[2])[1]) / (0.05 * k)).clamp(-1., 1.)) - p[2]) / (0.040 * k)) };
+    let some: Vec<usize> = (0..o.at.len()).filter(|i| with(o.by[*i], o.low[*i]) > 0.).collect();
+    let mut skin: Vec<Option<Vec<(u16, f32)>>> = vec![None; o.at.len()];
+    let all: Vec<Option<u16>> = (0..f.joints.len() as u16).map(Some).collect();
+    if let Some(u) = skins.first() {
+        let got = super::grow::copied(&some.iter().map(|i| foot.world(o.by[*i])).collect::<Vec<_>>(), u, &all);
+        some.iter().zip(got).for_each(|(i, w)| skin[*i] = Some(w));
+    }
+    (0..o.at.len()).map(|i| {
+        let w = own(o.by[i], o.low[i]);
+        let mut out: Vec<(u16, f32)> = vec![(calf, w[0]), (ankle, w[1])];
+        if let Some(b) = ball { out.push((b as u16, w[2])) }
+        if let Some(s) = &skin[i] {
+            let t = with(o.by[i], o.low[i]);
+            out.iter_mut().for_each(|x| x.1 *= 1. - t);
+            for (b, x) in s { match out.iter_mut().find(|y| y.0 == *b) { Some(y) => y.1 += x * t, None => out.push((*b, x * t)) } }
+        }
+        out.retain(|x| x.1 > 1e-4);
+        out
+    }).collect()
+}
+
+impl Shoe {
+    /// How far below its top edge a place on the body is, if it is this leg's.
+    fn below(&self, p: V3) -> Option<f32> {
+        let q = self.foot.local(p);
+        let own = |f: &Foot, q: V3| { let c = f.axis(q[2].max(f.ankle[2])); (q[0] - c[0]).hypot((q[1] - c[1]) * 0.5) };
+        if self.other.as_ref().is_some_and(|o| own(o, o.local(p)) < own(&self.foot, q)) { return None }
+        let c = (q[1] - self.ends[0]) / (self.ends[1] - self.ends[0]).max(1e-4);
+        Some(self.top.at(c) - q[2])
+    }
+
+}
+
+impl Over for Shoe {
+    fn hides(&self, p: V3) -> bool {
+        !self.open && self.below(p).is_some_and(|d| d > 0.026 * self.foot.k)
+    }
+
+    /// Into the shaft, and a little full above it.
+    fn tucked(&self, p: V3) -> V3 {
+        let k = self.foot.k;
+        let long = 0.12 * k;
+        let Some(d) = self.below(p).filter(|d| *d > -long) else { return p };
+        let q = self.foot.local(p);
+        let c = self.foot.axis(q[2]);
+        let way = [q[0] - c[0], q[1] - c[1], 0.];
+        let r = way[0].hypot(way[1]);
+        if r < 1e-4 { return p }
+        let rim = [c[0], c[1], q[2].min(self.top.at((q[1] - self.ends[0]) / (self.ends[1] - self.ends[0]).max(1e-4)))];
+        let u = mul(way, 1. / r);
+        let inn = self.last.meet(rim, |x| add(rim, mul(u, x)), 0.16 * k);
+        let room = (dot(sub(inn, rim), u) - self.thick - 0.0035 * k).max(0.012 * k);
+        let up = (-d / long).clamp(0., 1.);
+        let s = 1. - ease((up - 0.06) / 0.94);
+        // What was further out than the shaft is wide is drawn in to it, thick cloth in its layers.
+        let want = room - 0.004 * k * (1. - (-(r - room).max(0.) / (0.02 * k)).exp());
+        let full = 0.010 * k * (up * std::f32::consts::PI).sin().max(0.) * (1. - up);
+        let to = if r > want { r + (want + (r - room).clamp(0., 0.0012 * k) - r) * s } else { r } + full * ease((r - want) / (0.01 * k));
+        self.foot.world([c[0] + u[0] * to, c[1] + u[1] * to, q[2]])
+    }
+
+    /// Out from the leg, and in front up along the instep, where a hem lies on a shoe.
+    fn cleared(&self, p: V3) -> V3 {
+        let k = self.foot.k;
+        let Some(d) = self.below(p).filter(|d| *d > -0.03 * k) else { return p };
+        let q = self.foot.local(p);
+        let clear = 0.0068 * k;
+        let f = self.last.f(q);
+        if f > clear + 0.004 * k { return p }
+        let c = self.foot.axis(q[2]);
+        let r = unit([q[0] - c[0], q[1] - c[1], 0.]);
+        let way = unit([r[0], r[1], 0.9 * r[1].max(0.)]);
+        let (mut a, mut b) = (0., 0.08 * k);
+        for _ in 0..12 { let m = (a + b) / 2.; if self.last.f(add(q, mul(way, m))) > clear { b = m } else { a = m } }
+        // It comes in from nothing where the cloth is nearly clear by itself.
+        let soft = if f > clear { 0.25 * k * (1. - (f - clear) / (0.004 * k)).powi(2) * 0.004 } else { 0.001 * k };
+        self.foot.world(add(q, mul(way, (b + soft) * ease((d + 0.03 * k) / (0.03 * k)))))
+    }
+
+    /// Where there is cloth as high on the leg, and further
+    /// down too. What stands off the shoe, a strap or a bow, goes as soon as it is under the hem.
+    fn under(&self, p: V3, over: &relay_mesh::bvh::Bvh) -> bool {
+        let k = self.foot.k;
+        let q = self.foot.local(p);
+        let c = self.foot.axis(q[2]);
+        let r = unit([q[0] - c[0], q[1] - c[1], 0.]);
+        let more = if self.last.f(q) > 0.0040 * k { 0.002 * k } else { 0.016 * k };
+        let out = self.foot.way(r);
+        [0., more].iter().all(|z| over.ray(self.foot.world([c[0], c[1], q[2] - z]), out, 0.2 * k).is_some())
+    }
+}
+

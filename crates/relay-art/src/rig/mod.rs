@@ -42,6 +42,9 @@ pub mod sense;
 pub mod poke;
 pub mod polish;
 pub mod range;
+pub mod fitted;
+pub mod glove;
+pub mod shoe;
 pub mod skeleton;
 pub mod turning;
 pub mod swing;
@@ -174,6 +177,8 @@ pub struct Figure {
     pub swung: Vec<swing::Said>,
     /// What its hands hold in every clip (`grip()`), those that go along with another's last.
     pub holds: Vec<std::sync::Arc<holds::Hold>>,
+    /// How much higher than barefoot it stands in its shoes, once it is [`raised`](Figure::raised).
+    pub lift: f32,
     /// Where the clips of each `locomotion()` lie in a blend space.
     pub blend: Vec<(String, Vec<set::Sample>)>,
 }

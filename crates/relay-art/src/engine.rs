@@ -342,6 +342,12 @@ impl Engine {
             }
             _ => body,
         };
+        // In its shoes it stands higher: only now, for all that was fitted and painted was so barefoot.
+        let body = if body.figure.lift == 0. { body } else {
+            let mut b = Body { figure: body.figure.clone(), lods: body.lods.clone() };
+            std::iter::once(&mut b.figure).chain(&mut b.lods).for_each(Figure::raised);
+            Arc::new(b)
+        };
         // Clips that need no other of the recipe's at once, then the rest in the order written.
         let mut keys: Vec<Key> = Vec::with_capacity(r.clips.len());
         for (i, c) in r.clips.iter().enumerate() {

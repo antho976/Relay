@@ -13,7 +13,7 @@ You write art as a recipe and the tool builds it; you never see a viewport, the 
 | a prop seen close: worn stone, wood, metal | `sculpt` |
 | cuts, bevels, bends, files, LODs, broken pieces; hard surface, curves, insets, arrays | `solids`, `modelling` |
 | trees, plants, rocks, walls, stairs, roofs, fences, barrels, chests, jars, terrain | `generators` |
-| a person or creature; armour, seams, gems, fine gold work, things mounted on a body | `figures`, `armour` |
+| a person or creature, boots, shoes, gloves; armour, seams, gems, fine gold work, things mounted on a body | `figures`, `armour` |
 | clothes, capes, veils, scarves, sashes, curtains | `cloth` |
 | things that fall, heap up, hang, swing or break; chains; a ragdoll | `physics` |
 | moving it: walks, keys, taking over motion | `clips` |
@@ -71,7 +71,7 @@ What a player walks up to is never a cut shape with a tile on it. `art_spec("scu
 2. Without `human()`, block the body out with a few `cap` and `egg` calls, left side only with `both=True`, and look at
    `art_film(rest=true, views=["front", "side", "back"])` once before adding detail. Give the back
    several muscles, or it moves as a board.
-3. Clothes with `f.wear` on a body of one skin; hard things with `f.add(..., at=<bone or socket>)`. Armour that fits is `f.armor([..])` and
+3. Clothes with `f.wear` on a body of one skin; `f.shoes("combat", mat)` and `f.gloves("fitted", mat)` for feet and hands, never `f.wear`; hard things with `f.add(..., at=<bone or socket>)`. Armour that fits is `f.armor([..])` and
    `f.plate(..)`, not cut balls. A medallion, gem or buckle goes on the surface by itself: `at="spine_04:.5@0"`. Seams and gold lines on a
    suit are paint: `tex.inlay(f.seams("suit"))`, `f.line([..])`. Fine gold is `solid.openwork`, `tex.engrave`. Chains hang: `f.chain`.
 4. `paint="weights"` on a bent pose shows a wrong weight sooner than reading numbers.

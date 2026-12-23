@@ -142,7 +142,7 @@ p.human(masc=.2, muscle=.6, face={"nose_long": .3, "jaw_wide": -.2}, tris=16000)
 p.hair("ponytail")
 p.face("blink")
 p.twist()
-p.wear("Boot", ["foot", "ball", "calf:0.3"], out=.006)
+p.shoes("ankle", "Boot")
 p.done(lods=[.4])
 p.clip("Walk", loop=True).walk(1.4)
 ```
@@ -163,6 +163,14 @@ f.add(solid, mat, at, rot, bone, both)     worn or held. at="grip_r": it rides t
 f.wear(mat, bones, out=.008, soft=2, hide=True)     clothes cut from the body's own skin with its weights. "upperarm" is
   both sides, "spine" the whole back, "calf:0.75" the first three quarters. For bodies of one skin, not dressed imports.
   Quick and close as skin; for folds and looser cut, and on any body: f.add(cloth.wear("shirt", on=f), mat), art_spec("cloth")
+f.shoes(kind, mat, trim, high, sole, heel, toe, long, loose, slouch, cuff, laces, straps, cap, lugs, stitch, mats={}, tuck, lift, hide, fine)
+  a pair made on its own feet, sole and all: ankle riding combat shoe turnshoe sandal. Every word has its kind's usual.
+  high: up the leg, 0 the ankle, 1 the knee; toe: round pointed square; slouch 0 to 1; sole, heel, cuff, loose, long in metres;
+  mats={"sole", "lining", "lace", "metal", "thread"}. The body is raised onto its soles; the floor stays z = 0 in every clip.
+  Trousers go into what is high and over what is low, or say tuck=. Never wear() for footwear: that is a foot with toes, painted.
+f.gloves(kind, mat, trim, cuff, flare, thick, fingers, straps, pads, stitch, mats={}, tuck, hide, fine)
+  a pair on its hands: fitted fingerless work gauntlet mitten. cuff: up the arm in metres; fingers: share of them it covers.
+  Say it before f.grip: hands close by the glove.
 f.weights("art/in/body.glb")     weights copied from another body for what is added with no bone
 f.face("blink", [(place, reach, (x, y, z)), ...], both)     a face shape: skin round a place pulled along
 f.done(ao=.1, sharp=60, lods=[.4])
