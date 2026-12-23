@@ -10,6 +10,7 @@
 //!   relay-art convert <file|recipe> <out.glb> ['<more as JSON>']
 //!   relay-art render <recipe|file> ['<more as JSON>']   finished pictures (relay-art spec render)
 //!   relay-art match <recipe|file> '{"reference": "x.png"}'   relay-art review|brief|snap <recipe> ['<more as JSON>']
+//!   relay-art show <recipe|file> ['<more as JSON>']     into the window's Viewport tab (relay-art spec show)
 //!   relay-art spec [topic]                      relay-art stats | stop
 //!   relay-art serve [--idle-secs N]             relay-art mcp
 //!
@@ -24,7 +25,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 fn usage() -> ExitCode {
-    eprintln!("{}", include_str!("main.rs").lines().skip(2).take(14).map(|l| l.trim_start_matches("//!").trim_start_matches(' ')).collect::<Vec<_>>().join("\n"));
+    eprintln!("{}", include_str!("main.rs").lines().skip(2).take(15).map(|l| l.trim_start_matches("//!").trim_start_matches(' ')).collect::<Vec<_>>().join("\n"));
     ExitCode::from(2)
 }
 
@@ -117,7 +118,7 @@ fn main() -> ExitCode {
             }
             r
         }
-        "rig" | "film" | "convert" | "render" | "match" | "review" | "brief" | "snap" if !rest.is_empty() => {
+        "rig" | "film" | "convert" | "render" | "match" | "review" | "brief" | "snap" | "show" if !rest.is_empty() => {
             // What more a call takes is the tool's own arguments, as one object.
             let at = if cmd == "convert" { 2 } else { 1 };
             let mut r = match rest.get(at).map(|t| serde_json::from_str::<Value>(t)) {

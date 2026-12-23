@@ -46,6 +46,13 @@ pub struct Clip {
     pub(crate) tracks: Vec<Track>,
 }
 
+impl Clip {
+    /// One that moves nothing.
+    pub(crate) fn still() -> Clip {
+        Clip { name: String::new(), length: 0., tracks: Vec::new() }
+    }
+}
+
 pub(crate) struct Skin {
     pub joints: Vec<u16>,
     /// From where the surface was made to where each joint was then.
@@ -76,8 +83,8 @@ pub(crate) struct Rig {
 }
 
 /// Where everything is at a time of a clip.
-struct Posed {
-    bones: Vec<Place>,
+pub(crate) struct Posed {
+    pub bones: Vec<Place>,
     skins: Vec<Vec<Place>>,
 }
 
@@ -107,7 +114,7 @@ pub(crate) fn place(by: V3, [x, y, z, w]: Quat, [sx, sy, sz]: V3) -> Place {
 }
 
 impl Track {
-    fn at<const N: usize>(&self, time: f32) -> [f32; N] {
+    pub fn at<const N: usize>(&self, time: f32) -> [f32; N] {
         let (last, curve) = (self.times.len() - 1, self.between == Between::Curve);
         // For a curve each time has what it comes in by, what it is, and what it leaves by.
         let value = |key: usize, which: usize| -> [f32; N] {
@@ -161,7 +168,7 @@ impl Rig {
         out
     }
 
-    fn pose(&self, clip: &Clip, time: f32) -> Posed {
+    pub fn pose(&self, clip: &Clip, time: f32) -> Posed {
         let mut bones = self.bones(clip, time);
         // A figure that walks off is kept where it stands, as a treadmill would: what its first
         // bone went across the floor since the clip began is taken back.
@@ -177,7 +184,7 @@ impl Rig {
     }
 
     /// What moves corner `i`, of the run it is in.
-    fn moved(&self, pose: &Posed, hangs: Hangs, start: usize, i: usize) -> Place {
+    pub fn moved(&self, pose: &Posed, hangs: Hangs, start: usize, i: usize) -> Place {
         match hangs {
             Hangs::Bone(bone) => pose.bones[usize::from(bone)],
             Hangs::Skin(skin, first) => {
@@ -196,7 +203,7 @@ impl Rig {
 
     /// The corners and which way each faces, at a time of a clip; with none, as the file stands.
     pub fn corners(&self, clip: Option<usize>, time: f32) -> (Vec<V3>, Vec<[i16; 3]>) {
-        let still = Clip { name: String::new(), length: 0., tracks: Vec::new() };
+        let still = Clip::still();
         let pose = self.pose(clip.map_or(&still, |clip| &self.clips[clip]), time);
         let (mut at, mut facing) = (vec![[0f32; 3]; self.at.len()], vec![[0i16; 3]; self.at.len()]);
         let chunk = self.at.len().div_ceil(threads()).max(2048);

@@ -5,7 +5,7 @@ description: Writing and fixing relay-art Starlark recipes (.star) for game art 
 
 # Art recipes
 
-You write art as a recipe and the tool builds it; you never see a viewport. Read `art_spec` once
+You write art as a recipe and the tool builds it; you never see a viewport, the person does (`art_show`). Read `art_spec` once
 (under 1,500 tokens) for props and rooms, and the topic for more: `review` (matching a picture, the gate before done), `solids` (cuts, bevels, bends, models
 from files, LODs, broken pieces), `sculpt` (any prop seen close), `figures` (anything with bones) and `clips` (moving it).
 
@@ -21,11 +21,13 @@ from files, LODs, broken pieces), `sculpt` (any prop seen close), `figures` (any
    that float, cross or leave the room. `art_where(point)` says which line made a surface.
 4. Look once with `art_view` (about 790 tokens at 768 px): `overlay="parts"` shows which call made
    what, `"wear"` and `"dirt"` show the vertex colour channels the materials use.
-5. With a reference: `art_match(recipe, reference=..)`. Read `unsure` first (a wrong cut or view makes every number wrong), mend the first
+5. `art_show(path, of=, note=)` once there is something to see: it is in the person's Viewport tab from then on, and every build
+   refreshes it. Show again for another thing or a real step (`before=true` holds it against the last). It gives you no picture.
+6. With a reference: `art_match(recipe, reference=..)`. Read `unsure` first (a wrong cut or view makes every number wrong), mend the first
    two or three of `shape`, then `colour` and `detail`, and match again: `since` says what got better or worse. Never judge likeness by eye alone.
-6. `art_review(recipe)`: every check, at most ten findings with their fixes, one sheet. Look at the sheet. `stops` means not done.
+7. `art_review(recipe)`: every check, at most ten findings with their fixes, one sheet. Look at the sheet. `stops` means not done.
    Then prove the brief: `art_brief(recipe, met={"halo": {"part": "halo"}})`. After a later edit `art_snap` says what else moved.
-7. `art_export(recipe, dir)` when the build has no failures and the brief is met. Mend what `fails` says: skin through a robe is what a
+8. `art_export(recipe, dir)` when the build has no failures and the brief is met. Mend what `fails` says: skin through a robe is what a
    player sees. One that may stay is named: `accept=[{"check": "poke", "of": "Robe", "why": "only his back is seen"}]`.
    The film's answer repeats it, and so does your report. In an Unreal project `ue_model {art: recipe, into: "/Game/..."}` exports
    and brings all of it into the game, the first time and after every change; an import script of your own loses clips and placed actors.

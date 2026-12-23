@@ -12,6 +12,7 @@ use crate::pages::{Key, LEAST, Layout, TABS, Tab};
 use crate::mirror::Phone;
 use crate::terminal::{Apart, Own, Terminal, corner};
 use crate::theme::*;
+use crate::viewport::Viewport;
 use gpui::{
     AnyElement, AnyView, AnyWindowHandle, App, Context, Div, DragMoveEvent, Entity, FontWeight, MouseButton, SharedString, Stateful, StyleRefinement, Subscription,
     TextRun, Window, canvas, div, prelude::*, px, rgb,
@@ -161,6 +162,9 @@ pub struct Panel {
     work: Option<Arc<WorkOut>>,
     moved: bool,
     design: Option<Entity<Design>>,
+    viewport: Option<Entity<Viewport>>,
+    /// The agent showed something in 3D while the Viewport was not in view.
+    unseen: bool,
     changes: Option<Entity<Changes>>,
     agents: Option<Entity<Agents>>,
     files: Option<Entity<Files>>,
@@ -177,7 +181,7 @@ pub struct Panel {
     width: Rc<Cell<f32>>,
     /// Hears a terminal or the design leave for a window of its own and come back, and the
     /// person's layout change.
-    _heard: [Subscription; 3],
+    _heard: [Subscription; 4],
 }
 
 impl Panel {
@@ -185,11 +189,12 @@ impl Panel {
         let heard = [
             cx.observe_global::<Apart>(|panel, cx| if panel.settled { panel.reveal(panel.shown, cx) }),
             cx.observe_global::<crate::design::Apart>(|_, cx| cx.notify()),
+            cx.observe_global::<crate::viewport::Apart>(|_, cx| cx.notify()),
             cx.observe_global::<Laid>(|panel, cx| panel.laid(cx)),
         ];
         let mut panel = Panel {
             link, chat, project, folder, shown: key, chosen: key, settled: false, guessed: false, draws: None, work: None, moved: false,
-            design: None, changes: None, agents: None, files: None, terminal: None, phone: None, menu: None, naming: None, resized: false, width: Rc::default(), _heard: heard,
+            design: None, viewport: None, unseen: false, changes: None, agents: None, files: None, terminal: None, phone: None, menu: None, naming: None, resized: false, width: Rc::default(), _heard: heard,
         };
         // A key this chat can have none of (a page gone, Files in a chat with no folder) is Agents here.
         let tabs = layout(cx).tabs(key);
@@ -314,7 +319,7 @@ impl Panel {
         match tab {
             Tab::Design => self.draws == Some(true),
             Tab::Agents | Tab::Phone => true,
-            Tab::Changes | Tab::Files | Tab::Terminal => self.folder,
+            Tab::Changes | Tab::Files | Tab::Terminal | Tab::Viewport => self.folder,
         }
     }
 
@@ -394,9 +399,14 @@ impl Panel {
     /// Makes `key` the one shown, the bodies of its tabs made when first shown.
     fn reveal(&mut self, key: Key, cx: &mut Context<Self>) {
         self.shown = key;
+        self.unseen &= !layout(cx).tabs(key).contains(&Tab::Viewport);
         // The phone is mirrored only while it is in view: the other tabs keep what they hold.
         if !layout(cx).tabs(key).contains(&Tab::Phone) {
             self.phone = None;
+        }
+        // A model is held, and drawn, only for who looks: one in a window of its own is.
+        if let Some(viewport) = self.viewport.as_ref().filter(|_| !layout(cx).tabs(key).contains(&Tab::Viewport) && crate::viewport::Apart::window(&self.chat.session, cx).is_none()) {
+            viewport.update(cx, |viewport, cx| viewport.away(cx));
         }
         for tab in layout(cx).tabs(key) {
             if self.could(tab) {
@@ -414,6 +424,11 @@ impl Panel {
                 // One in a window of its own is the chat's design still.
                 if self.design.is_none() {
                     self.design = Some(crate::design::Apart::design(&chat.session, cx).unwrap_or_else(|| cx.new(|cx| Design::new(link, &chat, None, cx))));
+                }
+            }
+            Tab::Viewport => {
+                if self.viewport.is_none() {
+                    self.viewport = Some(crate::viewport::Apart::viewport(&chat.session, cx).unwrap_or_else(|| cx.new(|cx| Viewport::new(link, &chat, cx))));
                 }
             }
             Tab::Changes => {
@@ -451,6 +466,7 @@ impl Panel {
     fn view(&self, tab: Tab) -> Option<AnyView> {
         match tab {
             Tab::Design => self.design.clone().map(AnyView::from),
+            Tab::Viewport => self.viewport.clone().map(AnyView::from),
             Tab::Changes => self.changes.clone().map(AnyView::from),
             Tab::Agents => self.agents.clone().map(AnyView::from),
             Tab::Files => self.files.clone().map(AnyView::from),
@@ -463,6 +479,7 @@ impl Panel {
     fn apart(&self, tab: Tab, cx: &App) -> Option<(AnyWindowHandle, &'static str)> {
         match tab {
             Tab::Design => crate::design::Apart::window(&self.chat.session, cx).map(|window| (window, "The design is in a window of its own. Closing that window, or Esc there, brings it back here.")),
+            Tab::Viewport => crate::viewport::Apart::window(&self.chat.session, cx).map(|window| (window, "The viewport is in a window of its own. Closing that window, or Esc there, brings it back here.")),
             Tab::Terminal => Apart::window(&self.chat.session, cx).map(|window| (window, "This chat's terminal is in a window of its own. Closing that window brings it back here.")),
             _ => None,
         }
@@ -610,6 +627,12 @@ impl Panel {
         }
     }
 
+    /// The chat's agent showed something in 3D: the Viewport's key says so until it is looked at.
+    pub fn showed(&mut self, cx: &mut Context<Self>) {
+        self.unseen = !layout(cx).tabs(self.shown).contains(&Tab::Viewport);
+        cx.notify();
+    }
+
     /// The window reached the engine again: the terminal asks for its shell again, and Changes
     /// and Files read again (an engine started anew watches no folder until they do).
     pub fn again(&mut self, cx: &mut Context<Self>) {
@@ -619,7 +642,7 @@ impl Panel {
         self.lagged(cx);
     }
 
-    /// Events were lost (`bus.lagged`): Changes, Files and Design read again, for what they missed.
+    /// Events were lost (`bus.lagged`): Changes, Files, Design and Viewport read again, for what they missed.
     pub fn lagged(&mut self, cx: &mut Context<Self>) {
         if let Some(changes) = &self.changes {
             changes.update(cx, |changes, cx| changes.changed(cx));
@@ -629,6 +652,9 @@ impl Panel {
         }
         if let Some(design) = &self.design {
             design.update(cx, |design, cx| design.lagged(cx));
+        }
+        if let Some(viewport) = &self.viewport {
+            viewport.update(cx, |viewport, cx| viewport.again(cx));
         }
     }
 
@@ -673,6 +699,9 @@ impl Panel {
         }
         if let Some(files) = &self.files {
             files.update(cx, |files, cx| files.changed(cx));
+        }
+        if let Some(viewport) = &self.viewport {
+            viewport.update(cx, |viewport, cx| viewport.changed(cx));
         }
     }
 
@@ -796,7 +825,10 @@ impl Panel {
             if let Key::Tab(tab) = key {
                 pressed = pressed.on_drag(Moved(tab), |moved, _, _, cx| cx.new(|_| moved.clone()));
             }
+            // Something new to see there, a dot at the corner of its icon.
+            let new = self.unseen && kept.tabs(key).contains(&Tab::Viewport);
             row = row.child(div().relative().flex_none().child(pressed)
+                .children(new.then(|| div().absolute().left(px(24.)).top(px(4.)).size(px(6.)).rounded_full().bg(rgb(LIVE))))
                 .children(open.then(|| div().absolute().top_full().left_0().child(dropped(("on-key", key_id(key)), self.card(key, false, cx))))));
         }
         let mut strip = div().id("strip").w_full().h(px(44.)).flex_none().flex().items_center().gap(px(2.)).px(px(8.)).group("strip").child(row);

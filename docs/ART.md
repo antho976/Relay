@@ -25,8 +25,9 @@ relay-solid, the drawing the v5 window already uses.
 | Textures | `tex/`, `star_tex.rs` | `texture()` and `tex.*`: UVs, baking, painting by code, repeating tiles, their checks and pictures (see Textures) |
 | Pictures | `view.rs` | A 2x2 sheet (front, side, top, three-quarter) coloured by material, wear, dirt or part; before/after compare |
 | Renders | `render/` | Finished pictures: a CPU path tracer over relay-mesh's BVH, its cleaning filter, tone curves, sprite sheets (see Renders) |
+| Showing | `show.rs` | What the person sees in the Viewport tab of Relay's window: the last eight steps and their `.glb` files, kept up with builds (see Showing it) |
 | Daemon | `daemon.rs`, `service.rs` | One per user at `$XDG_RUNTIME_DIR/relay-art.sock`, JSON lines; started by the first call in a process group of its own, outside the calling chat's, gone after 10 idle minutes or once a new build is installed over it; every path confined to the request's worktree, and in a Relay session to its write roots |
-| Faces | `main.rs`, `mcp.rs`, `plugins/art` | `relay-art <call>` and `relay art <call>`; `relay art-mcp` (the Art plugin's MCP server) with art_spec, art_build, art_check, art_query, art_where, art_view, art_diff, art_export, art_rig, art_film, art_convert, art_render, art_match, art_review, art_brief, art_snap |
+| Faces | `main.rs`, `mcp.rs`, `plugins/art` | `relay-art <call>` and `relay art <call>`; `relay art-mcp` (the Art plugin's MCP server) with art_spec, art_build, art_check, art_query, art_where, art_view, art_diff, art_export, art_rig, art_film, art_convert, art_render, art_match, art_review, art_brief, art_snap, art_show |
 
 relay-art is its own Cargo workspace: Starlark turns on serde_json's `arbitrary_precision`, which
 changed how relay-bus, relay-chat and relay-arbiter read numbers when it was unified with them (it
@@ -51,6 +52,7 @@ relay-art match art/guard.star '{"reference": "refs/guard.png"}'   # what is not
 relay-art review art/guard.star                     # every check, one verdict, one sheet
 relay-art brief art/guard.star '{"asset": "SK_Guard", "set": {"must": ["halo behind the head"]}}'
 relay-art snap art/guard.star                       # what moved since the last time
+relay-art show art/guard.star '{"of": "Guard", "clip": "Walk"}'   # for the person, in the Viewport tab
 relay-art stop
 ```
 
@@ -461,6 +463,23 @@ all under 270 MB. A large picture is drawn and cleaned in bands, so its size cos
 Not done: `.exr` skies (`.hdr` is read), hair, fog,
 motion blur, displacement, lamps seen through `caustics=False` glass as bright patterns, and an
 alpha of its own for each colour.
+
+## Showing it
+
+`art_show` (`src/show.rs`, `relay-art spec show`) puts a model before the person, in the Viewport tab
+of Relay's window: an asset, a figure, several, the scene as the recipe places it, or a `.glb` or `.fbx`.
+It takes a title, a note, a clip, a camera, pins on parts, bones or points, a reference picture and the
+version to hold it against. The agent gets one short line and no picture.
+
+- It writes `.relay-art/viewport/`: `state.json`, the last eight steps with the newest last, and one
+  `.glb` for each model, named by what is in it. Each is put in place whole, and a file no step
+  names any more is taken away. The folder keeps itself out of git.
+- Shown again with nothing changed, nothing is built, written or drawn: 4 ms with the daemon up.
+- What is shown follows the work: after `art_build`, `art_export` or `art_convert` of its file it is
+  written again by itself, and what it was becomes the version before.
+- Every part keeps its name and the recipe line that made it (`extras.parts`), so that what the
+  person picks comes back to the agent as "Linen, line 7, at this point".
+- A `.glb` with 4096 px textures is as large here as an export of it: eight sculpted props are 242 MB.
 
 ## Cloth
 

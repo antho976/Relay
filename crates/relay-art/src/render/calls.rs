@@ -118,7 +118,7 @@ impl Reader<'_> {
 }
 
 /// What a model was painted with, in its file whatever the recipe says of the game's.
-fn within(m: &Maps) -> Arc<Maps> {
+pub(crate) fn within(m: &Maps) -> Arc<Maps> {
     Arc::new(Maps { out: Out::Glb, others: m.others.iter().map(|m| within(m)).collect(), ..m.clone() })
 }
 

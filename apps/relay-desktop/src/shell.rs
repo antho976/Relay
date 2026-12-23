@@ -188,6 +188,8 @@ pub struct Shell {
     beside: Option<Key>,
     /// The agent of the chat in view was drawing when its events were last heard.
     drawing: bool,
+    /// The agent of the chat in view had shown something in 3D when its events were last heard.
+    shows: bool,
     /// What the panel last showed, a tab or a page of the person's: what it opens on again.
     tab: Key,
     /// What the chat in view's agent pointed at (`chat.show`), until the next frame opens it:
@@ -351,7 +353,7 @@ impl Shell {
         let mut shell = Shell {
             top: Part::of(cx, Shell::bar), left: Part::of(cx, |shell, _, cx| shell.side(cx)),
             link: None, down: None, old: false, projects: Vec::new(), nowhere: None, chats: Vec::new(), questions: Default::default(), page: Page::Home, pane: None, drafts: HashMap::new(), back: Vec::new(), forward: Vec::new(),
-            done: HashSet::new(), arrived: HashMap::new(), listed: false, meters: None, sidebar: true, panel: None, beside: None, drawing: false, tab: Key::Tab(Tab::Changes), showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), library: None, settings: None, project_page: None, place: "new", fetched: None, field, unlisted: Vec::new(), query, folder_query, me: (String::new(), None), held, waiting: false, project: None, model: None, locals: Vec::new(), local: None, effort: 0, new_settings: None, made: None, menu: None, selection_menu: None, closing: false, naming: None, groups: Vec::new(), folded_groups: HashSet::new(), naming_group: None, grouping: false, joining: None, said: None, starting: false, error: None, refreshing: None, refreshed: None, again: false, meter: Meter::asked(), _subs: subs,
+            done: HashSet::new(), arrived: HashMap::new(), listed: false, meters: None, sidebar: true, panel: None, beside: None, drawing: false, shows: false, tab: Key::Tab(Tab::Changes), showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), library: None, settings: None, project_page: None, place: "new", fetched: None, field, unlisted: Vec::new(), query, folder_query, me: (String::new(), None), held, waiting: false, project: None, model: None, locals: Vec::new(), local: None, effort: 0, new_settings: None, made: None, menu: None, selection_menu: None, closing: false, naming: None, groups: Vec::new(), folded_groups: HashSet::new(), naming_group: None, grouping: false, joining: None, said: None, starting: false, error: None, refreshing: None, refreshed: None, again: false, meter: Meter::asked(), _subs: subs,
         };
         // Activation is told only when it changes: a window that opens behind another (another
         // workspace, focus kept by what was in front) starts as it is.
@@ -392,6 +394,7 @@ impl Shell {
                                 }
                                 crate::terminal::Apart::again(cx);
                                 crate::design::Apart::lagged(cx);
+                                crate::viewport::Apart::again(cx);
                                 // Notes follows the events, and missed those while the engine was away.
                                 crate::notes::Apart::heard("bus.lagged", &serde_json::Value::Null, cx);
                             }
@@ -474,6 +477,7 @@ impl Shell {
             }
             crate::notes::Apart::heard(&ev, &payload, cx);
             crate::design::Apart::told(&ev, &payload, cx);
+            crate::viewport::Apart::told(&ev, &payload, cx);
             if matches!(ev.as_str(), "project.changed" | "project.deleted" | "worktree.changed") && let Some(settings) = &self.settings {
                 settings.update(cx, |settings, cx| settings.projects_told(cx));
             }
@@ -587,6 +591,7 @@ impl Shell {
                         panel.update(cx, |panel, cx| panel.lagged(cx));
                     }
                     crate::design::Apart::lagged(cx);
+                    crate::viewport::Apart::again(cx);
                 }
                 // A session of another kind changing is none of this list's business. The event is
                 // the session itself.
@@ -604,7 +609,7 @@ impl Shell {
                 pane.update(cx, |pane, cx| pane.heard(events, cx));
                 // The chat's agent draws: the Design tab shows it as it is written, and a closed
                 // panel opens on it once, when the drawing begins.
-                let drawing = pane.read(cx).drawing();
+                let (drawing, shows) = (pane.read(cx).drawing(), pane.read(cx).shows());
                 if drawing.is_some() && !self.drawing && self.panel.is_none() {
                     self.beside = Some(crate::panel::placed(self.tab, Tab::Design, cx));
                     self.beside(cx);
@@ -615,6 +620,18 @@ impl Shell {
                 } else {
                     self.drawing = drawing.is_some();
                 }
+                // It shows something in 3D: once a turn a closed panel opens on it, and an open
+                // one marks its tab.
+                if shows && !self.shows {
+                    match &self.panel {
+                        Some(panel) => panel.update(cx, |panel, cx| panel.showed(cx)),
+                        None => {
+                            self.beside = Some(crate::panel::placed(self.tab, Tab::Viewport, cx));
+                            self.beside(cx);
+                        }
+                    }
+                }
+                self.shows = shows;
             }
         }
         if lists {

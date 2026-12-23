@@ -22,6 +22,7 @@ mod pack;
 mod rig;
 mod shapes;
 mod shadow;
+pub mod studio;
 
 pub use draw::{draw, panes, pick, Camera, Pane, Picture, Shot, Sight};
 pub use file::{read, Decode, File};

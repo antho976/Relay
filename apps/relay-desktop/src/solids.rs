@@ -148,7 +148,7 @@ pub fn said(clips: &[String]) -> Vec<String> {
     let mut words: Vec<Vec<&str>> = clips.iter().map(|clip| clip.split(['_', '|', ' ', ':']).filter(|word| !word.is_empty()).collect()).collect();
     // What they all begin with says nothing of one of them; a lone clip loses only its kind.
     let kinds = ["A", "AS", "AM", "Anim"];
-    while words.iter().all(|of| of.len() > 1 && of[0] == words[0][0]) && (words.len() > 1 || kinds.contains(&words[0][0])) {
+    while !words.is_empty() && words.iter().all(|of| of.len() > 1 && of[0] == words[0][0]) && (words.len() > 1 || kinds.contains(&words[0][0])) {
         words.iter_mut().for_each(|of| { of.remove(0); });
     }
     words.iter().zip(clips).map(|(of, clip)| {
@@ -531,5 +531,6 @@ mod tests {
         assert_eq!(said(&["A_Crab_Idle", "A_Crab_Walk_Fast", "A_Crab_walk"]), "Idle, Walk Fast, Walk");
         assert_eq!(said(&["Rig|Run", "Rig|Run_Back"]), "Run, Run Back");
         assert_eq!((said(&["A_Crab_Idle"]), said(&["open"]), said(&["_"])), ("Crab Idle".into(), "Open".into(), "_".into()));
+        assert_eq!(said(&[]), "", "a prop has no clips");
     }
 }

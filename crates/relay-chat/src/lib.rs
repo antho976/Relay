@@ -25,7 +25,7 @@ mod tally;
 pub mod wire;
 
 pub use read::Reader;
-pub use rows::{folded, millis, relayed, rows, span, status, Row, Rows, Splice, Status, Step, What, Work};
+pub use rows::{folded, millis, relayed, rows, span, status, Row, Rows, Splice, Status, Step, What, Work, SHOWS};
 pub use state::{context, rest, tokens, Context, How, Phase, Rest};
 pub use screen::{CallState, Doing, HelperView, Item, ItemKind, Screen};
 pub use summary::{lines, summary};

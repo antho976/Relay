@@ -23,6 +23,7 @@ pub mod rig;
 pub mod sculpt;
 pub mod service;
 pub mod shapes;
+pub mod show;
 pub mod solid;
 pub mod spec;
 pub mod tex;

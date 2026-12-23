@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 const MAX_FACES: usize = 1_000_000;
 const MAX_CORNERS: usize = 3 * MAX_FACES;
 /// The furthest a texture coordinate reaches from 0: a picture repeated a million times over.
-const FAR_UV: f32 = 1e6;
+pub(crate) const FAR_UV: f32 = 1e6;
 /// A texture is kept no wider than this.
 const TEXTURE_SIDE: usize = 1024;
 const MAX_NESTED: usize = 64;
@@ -42,6 +42,10 @@ pub(crate) struct FilePiece {
     pub texture: Option<u16>,
     /// Its triangles end before this one.
     pub until: usize,
+    /// The mesh of the file it is of, and which of its surfaces.
+    pub of: (usize, usize),
+    /// Its first corner.
+    pub from: usize,
 }
 
 /// A picture on a surface, with a half-size copy of each for where it is seen small.
@@ -102,7 +106,7 @@ impl File {
     pub fn plain(at: Vec<V3>, facing: &[V3], color: Vec<[u8; 4]>, corners: Vec<[u32; 3]>) -> File {
         assert!(at.len() == facing.len() && at.len() == color.len() && corners.iter().flatten().all(|i| (*i as usize) < at.len()));
         let until = corners.len();
-        File { at, facing: facing.iter().map(|n| pack(*n)).collect(), color, corners, pieces: vec![FilePiece { name: "mesh".into(), open: true, texture: None, until }], ..File::default() }
+        File { at, facing: facing.iter().map(|n| pack(*n)).collect(), color, corners, pieces: vec![FilePiece { name: "mesh".into(), open: true, texture: None, until, of: (0, 0), from: 0 }], ..File::default() }
     }
 }
 
@@ -157,7 +161,7 @@ fn stl(bytes: &[u8]) -> Result<File, String> {
     Ok(File {
         color: vec![PLAIN; at.len()],
         corners: (0..faces as u32).map(|i| [i * 3, i * 3 + 1, i * 3 + 2]).collect(),
-        pieces: vec![FilePiece { name: "stl".into(), open: true, texture: None, until: faces }],
+        pieces: vec![FilePiece { name: "stl".into(), open: true, texture: None, until: faces, of: (0, 0), from: 0 }],
         at, facing, ..File::default()
     })
 }
@@ -197,6 +201,9 @@ pub(crate) struct Glb<'a> {
     hangs: (u16, Option<usize>),
     /// The nodes the scene's tree has reached: each is in one place of it.
     walked: HashSet<usize>,
+    /// Read without its pictures, and with its bones though no clip moves them: for the studio,
+    /// which reads its materials itself.
+    bare: bool,
 }
 
 /// A `.glb`'s JSON and numbers, with nothing read of them yet.
@@ -222,11 +229,29 @@ pub(crate) fn open<'a>(bytes: &'a [u8], decode: Decode<'a>) -> Result<Glb<'a>, S
         }
     }
     let moves = json["animations"].as_array().is_some_and(|clips| !clips.is_empty());
-    Ok(Glb { json, bin, decode, out: File::default(), textures: HashMap::new(), rig: moves.then(Rig::default), bones: HashMap::new(), hangs: (0, None), walked: HashSet::new() })
+    Ok(Glb { json, bin, decode, out: File::default(), textures: HashMap::new(), rig: moves.then(Rig::default), bones: HashMap::new(), hangs: (0, None), walked: HashSet::new(), bare: false })
 }
 
 fn glb(bytes: &[u8], decode: Decode) -> Result<File, String> {
     let mut file = open(bytes, decode)?;
+    walk(&mut file)?;
+    Ok(file.out)
+}
+
+/// A `.glb` with its triangles and bones read and none of its pictures: its JSON and numbers for
+/// whoever reads the rest, what was read, and the bone of each of its nodes.
+pub(crate) fn bare(bytes: &[u8]) -> Result<(Glb<'_>, File, HashMap<usize, u16>), String> {
+    let mut file = open(bytes, &|_| None)?;
+    file.bare = true;
+    if file.json["skins"].as_array().is_some_and(|skins| !skins.is_empty()) {
+        file.rig = Some(Rig::default());
+    }
+    walk(&mut file)?;
+    let (out, bones) = (std::mem::take(&mut file.out), std::mem::take(&mut file.bones));
+    Ok((file, out, bones))
+}
+
+fn walk(file: &mut Glb) -> Result<(), String> {
     let scene = file.json["scene"].as_u64().unwrap_or(0) as usize;
     let roots = list(&file.json["scenes"][scene]["nodes"]);
     if roots.is_empty() {
@@ -242,14 +267,14 @@ fn glb(bytes: &[u8], decode: Decode) -> Result<File, String> {
     if !file.out.uv.is_empty() {
         file.out.uv.resize(file.out.at.len(), [0.; 2]);
     }
-    Ok(file.out)
+    Ok(())
 }
 
 pub(crate) fn list(value: &Value) -> Vec<usize> {
     value.as_array().into_iter().flatten().filter_map(Value::as_u64).map(|n| n as usize).collect()
 }
 
-fn floats<const N: usize>(value: &Value) -> Option<[f32; N]> {
+pub(crate) fn floats<const N: usize>(value: &Value) -> Option<[f32; N]> {
     let list = value.as_array().filter(|list| list.len() >= N)?;
     let mut out = [0.; N];
     for (out, n) in out.iter_mut().zip(list) {
@@ -400,7 +425,7 @@ impl Glb<'_> {
                 rig.clips.push(clip);
             }
         }
-        if !rig.clips.is_empty() && rig.at.len() == self.out.at.len() {
+        if (self.bare || !rig.clips.is_empty()) && rig.at.len() == self.out.at.len() {
             // A skin is where its bones are, whatever node it is in.
             if !rig.skins.is_empty() {
                 (self.out.at, self.out.facing) = rig.corners(None, 0.);
@@ -413,16 +438,16 @@ impl Glb<'_> {
     fn mesh(&mut self, at: usize, place: &Place) -> Result<(), String> {
         let mesh = self.json["meshes"][at].clone();
         let name = mesh["name"].as_str().map_or_else(|| format!("mesh {}", at + 1), String::from);
-        for part in mesh["primitives"].as_array().into_iter().flatten() {
+        for (n, part) in mesh["primitives"].as_array().into_iter().flatten().enumerate() {
             let mode = part["mode"].as_u64().unwrap_or(4);
             if (4..=6).contains(&mode) {
-                self.part(part, mode, &name, place)?;
+                self.part(part, mode, &name, (at, n), place)?;
             }
         }
         Ok(())
     }
 
-    fn part(&mut self, part: &Value, mode: u64, name: &str, place: &Place) -> Result<(), String> {
+    fn part(&mut self, part: &Value, mode: u64, name: &str, of: (usize, usize), place: &Place) -> Result<(), String> {
         let with = &part["attributes"];
         let corners = with["POSITION"].as_u64().map_or(0, |at| self.json["accessors"][at as usize]["count"].as_u64().unwrap_or(0));
         if (self.out.at.len() as u64).saturating_add(corners) > MAX_CORNERS as u64 {
@@ -481,7 +506,7 @@ impl Glb<'_> {
         let base: [f32; 4] = floats(&look["baseColorFactor"]).or_else(|| floats(&gloss["diffuseFactor"])).unwrap_or([1.; 4]);
         let picture = if look["baseColorTexture"].is_object() { &look["baseColorTexture"] } else { &gloss["diffuseTexture"] };
         let mut texture = None;
-        if let Some(source) = picture["index"].as_u64().map(|i| i as usize) {
+        if let Some(source) = picture["index"].as_u64().map(|i| i as usize).filter(|_| !self.bare) {
             texture = self.texture(source);
         }
         let set = picture["extensions"]["KHR_texture_transform"]["texCoord"].as_u64().or(picture["texCoord"].as_u64()).unwrap_or(0);
@@ -511,7 +536,7 @@ impl Glb<'_> {
         self.out.corners.extend(faces.into_iter().map(|f| f.map(|i| from + i)));
         let until = self.out.corners.len();
         if self.out.pieces.len() < usize::from(u16::MAX) / 2 {
-            self.out.pieces.push(FilePiece { name: name.into(), open: material["doubleSided"] == true, texture, until });
+            self.out.pieces.push(FilePiece { name: name.into(), open: material["doubleSided"] == true, texture, until, of, from: from as usize });
         } else if let Some(last) = self.out.pieces.last_mut() {
             last.until = until;
         }
@@ -538,6 +563,11 @@ impl Glb<'_> {
         let view = &self.json["bufferViews"][at? as usize];
         let (from, long) = (view["byteOffset"].as_u64().unwrap_or(0) as usize, view["byteLength"].as_u64()? as usize);
         Some((self.bin.get(from..from.checked_add(long)?)?, view["byteStride"].as_u64().unwrap_or(0) as usize))
+    }
+
+    /// The bytes of a picture of the file.
+    pub(crate) fn view_of(&self, image: &Value) -> Option<&[u8]> {
+        self.view(image["bufferView"].as_u64()).map(|(bytes, _)| bytes)
     }
 
     /// An accessor's numbers in a row, `None` when nothing names one. `each`: how many one of
