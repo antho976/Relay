@@ -44,8 +44,8 @@ impl Default for Look {
     }
 }
 
-pub const NAMES: [&str; 39] = [
-    "stone", "limestone", "sandstone", "granite", "marble", "slate", "concrete", "plaster", "brick", "wood", "steel", "iron", "brass", "bronze", "copper", "gold", "paint", "leather", "cloth",
+pub const NAMES: [&str; 41] = [
+    "stone", "limestone", "sandstone", "granite", "marble", "slate", "concrete", "plaster", "brick", "wood", "steel", "iron", "brass", "bronze", "copper", "gold", "paint", "leather", "cloth", "silk", "satin",
     "clay", "ceramic", "porcelain", "lacquer", "wax", "bone", "plastic", "rubber", "skin", "hair", "rust", "earth",
     "bark", "leaf", "grass", "moss", "snow", "crystal", "rope", "land",
 ];
@@ -641,6 +641,25 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
                 // Washed and rubbed pale on what stands out.
                 Layer { color: one(shade(c, 1.6, 0.3)), rough: Some(Field::Num(r + 0.05)), mask: Some((o.worn(0.012, 0.02) * 0.6 + o.cloud(0.13, 0.6, 0.4, 94).step(0.56, 0.86) * (0.35 * wear)).max(Field::Raised { wide: 0.012, by: 5e-4 } * (0.55 * wear))), ..Default::default() },
                 stain(h("#6d6353"), o.hidden(0.035) * 0.85),
+            ]
+        }
+        // Threads too fine to see: what shows is the shine, a little uneven along the warp, and what lies in the folds.
+        "silk" | "satin" => {
+            let satin = name == "satin";
+            let c = own(if satin { "#e9e4da" } else { "#d9d0bf" });
+            let r = o.rough(if satin { 0.30 } else { 0.42 });
+            let along = |x: f64, z: f64, size: f64, k| Field::Noise(Pattern { octaves: 3, rough: 0.6, stretch: [x, x, z], ..o.pattern(Kind::Fbm, size, k) });
+            let warp = along(1., 16., 0.0016, 192);
+            let slub = along(1., 26., 0.004, 195);
+            let deep = if satin { 1.2e-5 } else { 3.5e-5 };
+            vec![
+                Layer { color: one(c), rough: Some(between(o.cloud(0.06, 0.6, 0.3, 197), r - 0.04, r + 0.05)), metal: Some(Field::Num(0.)), height: Some(warp.clone() * deep + slub.clone() * (deep * 1.5)), ..Default::default() },
+                stain([0.93, 0.93, 0.94], warp.step(0.6, 0.35) * if satin { 0.35 } else { 0.7 }),
+                stain([0.88, 0.87, 0.85], slub.step(0.66, 0.5) * if satin { 0.12 } else { 0.45 }),
+                stain([0.80, 0.78, 0.74], o.cloud(0.2, 0.6, 0.6, 193).step(0.45, 0.85) * (0.5 * age)),
+                stain(h("#a08a68"), o.patches(0.11, 0.16 * dirt, 198) * (0.6 * dirt)),
+                Layer { rough: Some(Field::Num(r + 0.16)), mask: Some(o.worn(0.012, 0.02) * (0.6 * wear)), ..Default::default() },
+                stain(h("#8d8474"), o.hidden(0.03) * 0.6),
             ]
         }
         "skin" => {

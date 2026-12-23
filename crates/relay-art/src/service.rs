@@ -320,11 +320,12 @@ impl Service {
                         "render" => self.op_render(&root, req),
                         "effect" => self.op_effect(&root, req),
                         "match" => self.op_match(&root, req),
+                        "trace" => self.op_trace(&root, req),
                         "review" => self.op_review(&root, req),
                         "brief" => self.op_brief(&root, req),
                         "snap" => self.op_snap(&root, req),
                         "show" => self.op_show(&root, req),
-                        other => Err(fail(format!("no call named {other:?}; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, effect, match, review, brief, snap, show, stats"))),
+                        other => Err(fail(format!("no call named {other:?}; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, effect, match, trace, review, brief, snap, show, stats"))),
                     }
                 }
             },

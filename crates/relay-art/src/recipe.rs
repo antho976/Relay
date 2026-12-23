@@ -699,6 +699,9 @@ pub struct PanelRecipe {
     pub stiff: f64,
     /// How long its triangles' sides are.
     pub fine: f64,
+    /// The material of a solid it lies on instead of the skin, a helmet: it goes with the bone that holds that.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub on: Option<String>,
     #[serde(skip)]
     pub span: Span,
 }

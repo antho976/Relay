@@ -258,7 +258,7 @@ f.cord("Gold", SEAMS, wide=.004)
   long enough to bend. How much more, and which way, is asked of the body: it is put through its own range of poses (`rig/range.rs`), and where the
   skin stretches in one of them the cloth has to have that length to spare in rest. The sheet is subdivided (Loop) and finds the shape that holds its
   spare length with the least bending while the body holds it lightly and never lets it in, the way a thin sheet on something soft buckles; how broad
-  the creases come out follows from the fabric's stiffness, or `crease=`. Lines in `seams=` are held to the body, so the cloth puckers beside them.
+  the creases come out follows from the fabric's stiffness, or `crease=`. Lines in `seams=` are held to the body, so the cloth puckers beside them. A trunk's cloth creases at under half that: it slides over a belly where a sleeve gathers.
   Hems lie flat. The folds go into the normal map through the same bake as a sculpt; `fine=1` also gives the game's mesh one cut in four, enough for
   the broad ones to show in the outline. It is worked out once: a change elsewhere reuses it.
 - **Panels and cords** (`rig/panel.rs`). The outline is laid on the skin, every point of the body near it learns how far inside it is, and the body's own
@@ -752,6 +752,9 @@ f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")  # over them
   garment, if not that one.
 - **What comes out.** A closed sheet of the fabric's thickness with a turned hem, smooth, its UVs the
   flat cloth in metres, thinned to `tris`. Garments are thinned to 14,000 triangles unless told.
+- **Rounded off.** Cloth falls in triangles about as wide as its narrowest folds. The sheet it leaves is cut in four and moved onto the smooth surface it is near
+  (Loop's rule; the border onto the smooth line round it), then thinned to as many triangles as it fell with, which go where it bends. Folds shade
+  round, but for one so tight that a triangle would be lit as if it faced away. Garments keep the shape they were sewn in.
 - **Numbers.** Each build line has `cloth`: points, seconds until still, stretch %, how far inside
   something (mm), places where it passes through itself. More than 2 mm inside fails the check;
   still moving, stretched over 6% and crossing itself often are warnings that say what to change. Cloth

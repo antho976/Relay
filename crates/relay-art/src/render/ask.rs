@@ -461,7 +461,7 @@ fn thing(v: &Value, i: usize) -> Res<ThingAsk> {
     })
 }
 
-fn view(v: &Value) -> Res<View> {
+pub(crate) fn view(v: &Value) -> Res<View> {
     let or = View::default();
     if let Some(s) = v.as_str() {
         let (turn, tilt) = match s {

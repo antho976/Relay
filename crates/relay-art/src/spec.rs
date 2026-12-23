@@ -371,7 +371,7 @@ a.texture(mats, size=2048, light=False, over=[], high=[], ...)   # before .done(
 
 Ready, and good as they are: start here, no scan and no Blender needed.
 tex.like(name, color="#8a6b4f", kind, wear=.4, dirt=.4, age=.4, moss, damp=0, rough, scale=1, seed=1, rust, heat=0, weave)
-  steel iron brass bronze copper gold rust paint(under="steel") wood leather cloth clay ceramic porcelain lacquer wax bone plastic rubber
+  steel iron brass bronze copper gold rust paint(under="steel") wood leather cloth silk satin clay ceramic porcelain lacquer wax bone plastic rubber
   limestone sandstone granite marble slate concrete plaster brick earth skin hair   (stone is limestone)
   bark leaf grass moss snow crystal rope land: for what art_spec("generators") grows
   Kinds: wood oak|pine|walnut|ash|mahogany|weathered; weave plain|twill|denim|knit. brick is a wall's: use it in a tex.tile.

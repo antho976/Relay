@@ -6,7 +6,7 @@ use crate::starlib::*;
 use starlark::values::{Heap, Value};
 
 /// A line through places, its corners where a place ends in "!"; back to where it began when `round`.
-fn drawn(f: &FigureRecipe, places: &[String], round: bool, what: &str) -> anyhow::Result<Vec<(Look, bool)>> {
+pub fn drawn(f: &FigureRecipe, places: &[String], round: bool, what: &str) -> anyhow::Result<Vec<(Look, bool)>> {
     let mut all: Vec<(Read, bool)> = places.iter().map(|s| { let (s, corner) = s.strip_suffix('!').map_or((s.as_str(), false), |s| (s, true)); Ok((place(&f.bones, s, 0)?, corner)) }).collect::<anyhow::Result<_>>()?;
     if all.len() < if round { 3 } else { 2 } { anyhow::bail!("{what} goes through {} places or more", if round { "three" } else { "two" }) }
     if !round || all.iter().any(|p| p.1) {
@@ -60,6 +60,10 @@ fn across(l: &[(Look, bool)]) -> Vec<(Look, bool)> {
     other(&l.iter().map(|p| p.0).collect::<Vec<_>>()).into_iter().zip(l).map(|(a, b)| (a, b.1)).collect()
 }
 
+fn on(b: &Bound<'_>) -> anyhow::Result<Option<String>> {
+    b.get("on").filter(|v| !v.is_none()).map(|_| b.string("on", "")).transpose()
+}
+
 pub fn panel<'v>(f: &FigureRecipe, b: &Bound<'v>, heap: Heap<'v>, span: &Span) -> anyhow::Result<Vec<PanelRecipe>> {
     let what = "panel() `outline`";
     let outline = lines(f, b.get("outline").expect("required"), heap, true, what)?;
@@ -68,7 +72,7 @@ pub fn panel<'v>(f: &FigureRecipe, b: &Bound<'v>, heap: Heap<'v>, span: &Span) -
     let rim = within(b.f64("rim", if trim.is_some() { 0.004 } else { 0. })?, 0., 0.03, "panel() `rim`")?;
     let (layers, step) = (b.uint("layers", 1, 1)?, within(b.f64("step", 0.012)?, 0.001, 0.2, "panel() `step`")?);
     if layers > 8 { anyhow::bail!("panel() `layers` is 8 at most") }
-    let one = PanelRecipe { name: b.string("name", "")?, mat: b.string("mat", "")?, trim, outline, along: None, inset: within(b.f64("inset", 0.)?, 0., 0.3, "panel() `inset`")?, out: b.f64("out", 0.0005)?, thick, rim, stiff: b.f64("stiff", 0.5)?, fine: within(b.f64("fine", 0.007)?, 0.002, 0.05, "panel() `fine`")?, span: span.clone() };
+    let one = PanelRecipe { on: on(b)?, name: b.string("name", "")?, mat: b.string("mat", "")?, trim, outline, along: None, inset: within(b.f64("inset", 0.)?, 0., 0.3, "panel() `inset`")?, out: b.f64("out", 0.0005)?, thick, rim, stiff: b.f64("stiff", 0.5)?, fine: within(b.f64("fine", 0.007)?, 0.002, 0.05, "panel() `fine`")?, span: span.clone() };
     let sides: Vec<PanelRecipe> = if b.bool("both", false)? { vec![PanelRecipe { name: format!("{}_l", one.name), ..one.clone() }, PanelRecipe { name: format!("{}_r", one.name), outline: one.outline.iter().map(|l| across(l)).collect(), ..one }] } else { vec![one] };
     Ok(sides.into_iter().flat_map(|p| (0..layers).map(move |k| PanelRecipe { name: if k == 0 { p.name.clone() } else { format!("{}_{}", p.name, k + 1) }, inset: p.inset + step * k as f64, ..p.clone() })).collect())
 }
@@ -79,6 +83,7 @@ pub fn cord<'v>(f: &FigureRecipe, b: &Bound<'v>, heap: Heap<'v>, span: &Span) ->
     let mat = b.string("mat", "")?;
     let mut all = lines(f, b.get("lines").expect("required"), heap, false, "cord() `lines`")?;
     if b.bool("both", false)? { all = all.into_iter().flat_map(|l| [across(&l), l]).collect() }
+    let solid = on(b)?;
     // Each by itself: two that cross lie one over the other.
-    Ok(all.into_iter().map(|l| PanelRecipe { name: format!("{mat}_cord"), mat: mat.clone(), trim: None, outline: vec![l], along: Some(wide), inset: 0., out: 0., thick: high, rim: 0., stiff: 0.2, fine: b.f64("fine", (wide * 1.4).clamp(0.004, 0.012)).unwrap_or(0.006), span: span.clone() }).collect())
+    Ok(all.into_iter().map(|l| PanelRecipe { on: solid.clone(), name: format!("{mat}_cord"), mat: mat.clone(), trim: None, outline: vec![l], along: Some(wide), inset: 0., out: 0., thick: high, rim: 0., stiff: 0.2, fine: b.f64("fine", (wide * 1.4).clamp(0.004, 0.012)).unwrap_or(0.006), span: span.clone() }).collect())
 }

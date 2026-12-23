@@ -32,8 +32,13 @@ pub struct Made {
     pub through: (f32, V3),
 }
 
-/// Where a place such as `clavicle_l:0.5+0,0,.02` is: a bone, how far along it, and how far from there.
+/// Where a place such as `clavicle_l:0.5+0,0,.02` is: a bone, how far along it, and how far from there. With degrees
+/// round it, `pelvis:.2@30`, it is on the outermost of what is there.
 pub fn place(f: &Figure, g: &[Trs], s: &str) -> Result<V3, String> {
+    if s.contains('@') {
+        let on = relay_mesh::bvh::Bvh::of(&f.mesh.triangulate());
+        return super::mount::point(&super::mount::bones(f, g), &on, s).map(|p| p.0);
+    }
     let (name, off) = s.split_once('+').map_or((s, None), |(a, b)| (a, Some(b)));
     let (bone, share) = match name.split_once(':') {
         Some((b, x)) => (b, x.parse::<f32>().map_err(|_| format!("{s:?}: after the : goes how far along the bone, such as 0.5"))?),

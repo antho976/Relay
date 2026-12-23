@@ -119,7 +119,7 @@ fn main() -> ExitCode {
             }
             r
         }
-        "rig" | "film" | "convert" | "render" | "effect" | "match" | "review" | "brief" | "snap" | "show" if !rest.is_empty() => {
+        "rig" | "film" | "convert" | "render" | "effect" | "match" | "trace" | "review" | "brief" | "snap" | "show" if !rest.is_empty() => {
             // What more a call takes is the tool's own arguments, as one object.
             let at = if cmd == "convert" { 2 } else { 1 };
             let mut r = match rest.get(at).map(|t| serde_json::from_str::<Value>(t)) {

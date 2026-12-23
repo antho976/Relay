@@ -39,8 +39,10 @@ pub fn hang(f: &Field, b: &Bones, names: &[String], hands: f32, points: &[V3]) -
     }).collect();
     let (neck, neck2, head) = (j("neck_01"), j("neck_02"), j("head"));
     let nl = len(sub(head, neck));
-    let neck_gate = gate(add(neck, [0., 0., 0.004 * s]), sub(head, neck), 0.055);
-    let neck2_gate = gate(neck2, sub(head, neck), nl / s * 0.75);
+    // A short neck still has its head as far forward: bent by where that is, it would take the chest along.
+    let rise = { let d = sub(head, neck); [d[0], d[1].max(-0.45 * d[2].abs()), d[2]] };
+    let neck_gate = gate(add(neck, [0., 0., 0.004 * s]), rise, 0.055);
+    let neck2_gate = gate(neck2, rise, nl / s * 0.75);
     let head_gate = gate(add(head, [0., 0.004 * s, 0.018 * s]), [0., -0.62, 0.80], 0.055);
     // ---- one side's limbs, the left's
     let (arm, elbow, wrist) = (j("upperarm_l"), j("lowerarm_l"), j("hand_l"));

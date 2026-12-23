@@ -375,7 +375,7 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         let said = list(b.get("places").expect("required"), heap, "line() `places`")?;
         let said = said.iter().map(|v| v.unpack_str().map(str::to_string).ok_or_else(|| anyhow::anyhow!("line() goes through places such as \"spine_03@30\", not {v}: points need no line(), give them as they are"))).collect::<anyhow::Result<Vec<_>>>()?;
         if said.len() < 2 { anyhow::bail!("line() goes through two places or more") }
-        let l = on(this, eval, |f, _| Ok(crate::star_lines::through(&said.iter().map(|s| crate::star_lines::place(&f.bones, s, 0)).collect::<anyhow::Result<Vec<_>>>()?)))?;
+        let l = on(this, eval, |f, _| Ok(crate::star_panel::drawn(f, &said, false, "line()")?.into_iter().map(|p| p.0).collect::<Vec<_>>()))?;
         Ok(looks(if b.bool("both", false)? { vec![crate::star_lines::other(&l), l] } else { vec![l] }, heap))
     }
 
@@ -433,7 +433,7 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
-    /// A solid worn or held. At a place such as "spine_04:.5@0" (a bone, how far along it, degrees round it) it is mounted on the outermost of what is there: its z is out of the surface, its y up; `bend`: bent to it, `sink`: so many metres in. At a bone it is held by that bone (at a socket, in the socket's axes); at a point as the body's skin under it is; `bone` says which (a name, "body", or "auto": the bones nearest each part). `hide`: skin a garment covers is left out, as it is unless you say not. `swing`: True, or how much (0 to 2): it hangs free and swings in every clip, on at most `bones` bones put in for it.
+    /// A solid worn or held. At a place such as "spine_04:.5@0" (a bone, how far along it, degrees round it) it is mounted on the outermost of what is there: its z is out of the surface, its y up; `bend`: bent to it, `sink`: so many metres in. At a bone it is held by that bone (at a socket, in the socket's axes); at a point as the body's skin under it is; `bone` says which (a name, "body", or "auto": the bones nearest each part). `hide`: skin a garment covers is left out, as it is unless you say not; with True so is what is inside a closed solid, the head in a helmet. `swing`: True, or how much (0 to 2): it hangs free and swings in every clip, on at most `bones` bones put in for it.
     fn add<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         const N: &[&str] = &["shape", "mat", "at", "rot", "bone", "inside", "uv", "uvscale", "wear_all", "both", "hide", "swing", "bones", "bend", "sink"];
         let b = bind("add", N, 2, &args.items, &kwargs)?;
@@ -455,9 +455,6 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         let part = Part { shape, mat: b.string("mat", "")?, inside: b.get("inside").map(|_| b.string("inside", "")).transpose()?, xf: Xf::at_rot([0.; 3], b.v3("rot", [0.; 3], heap)?), grain: 0, uv, uvscale: b.f64("uvscale", 1.)?, wear_all: b.f64("wear_all", 0.)?, offset: false, span: Span::default() };
         let both = b.bool("both", false)?;
         let hide = b.bool("hide", crate::cloth::worn(&part.shape) && !crate::cloth::is_cord(&part.shape))?;
-        if hide && !crate::cloth::worn(&part.shape) {
-            anyhow::bail!("hide= leaves out the skin under a garment: cloth.wear(..)");
-        }
         let swing = match b.get("swing").map(|v| v.unpack_bool()) {
             None | Some(Some(false)) => 0.,
             Some(Some(true)) => 1.,
@@ -508,14 +505,14 @@ fn figure_methods(builder: &mut MethodsBuilder) {
 
     /// A piece of cloth, leather or metal laid on the body inside `outline` (places such as "spine_04:.2@30", the last joined to the first; "!" after one makes a corner there), raised by `thick`, with a rolled edge `rim` wide of `trim`. `layers` lays smaller ones on it, each `step` in.
     fn panel<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = bind("panel", &["name", "mat", "outline", "trim", "both", "out", "thick", "rim", "inset", "layers", "step", "stiff", "fine"], 3, &args.items, &kwargs)?;
+        let b = bind("panel", &["name", "mat", "outline", "trim", "both", "out", "thick", "rim", "inset", "layers", "step", "stiff", "fine", "on"], 3, &args.items, &kwargs)?;
         on(this, eval, |f, span| { let p = crate::star_panel::panel(f, &b, eval.heap(), &span)?; f.panels.extend(p); Ok(()) })?;
         Ok(this)
     }
 
     /// Raised cords along lines on the body: f.seams(...), f.line(...), f.ring(...) or places as panel()'s, `wide` metres across.
     fn cord<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = bind("cord", &["mat", "lines", "wide", "high", "both", "fine"], 2, &args.items, &kwargs)?;
+        let b = bind("cord", &["mat", "lines", "wide", "high", "both", "fine", "on"], 2, &args.items, &kwargs)?;
         on(this, eval, |f, span| { let p = crate::star_panel::cord(f, &b, eval.heap(), &span)?; f.panels.extend(p); Ok(()) })?;
         Ok(this)
     }

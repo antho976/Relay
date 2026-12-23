@@ -89,6 +89,18 @@ pub fn place(r: &[BoneRecipe], s: &str, deep: u32) -> anyhow::Result<Read> {
     Ok(Read { at, axis, side, round })
 }
 
+/// A place on the skin as a recipe says it, `spine_04:.42@21.5`: how far along the bone it is, and how far round it.
+pub fn says(r: &[BoneRecipe], name: &str, p: P3) -> Option<String> {
+    let (a, b) = (place(r, &format!("{name}:0@0"), 0).ok()?, place(r, &format!("{name}:1@0"), 0).ok()?);
+    let (e, d) = (sub(b.at, a.at), sub(p, a.at));
+    let along = dot(e, a.axis);
+    if along.abs() < 1e-6 { return None }
+    let share = (dot(d, a.axis) / along * 1e3).round() / 1e3;
+    let out = sub(p, add(a.at, e, share));
+    let round = dot(out, way(a.axis, a.side, 90.)).atan2(dot(out, way(a.axis, a.side, 0.))).to_degrees();
+    Some(format!("{name}:{share}@{}", (round * 10.).round() / 10.))
+}
+
 /// A place inside a body, and the way to look out of it.
 pub fn look(r: &[BoneRecipe], s: &str) -> anyhow::Result<Look> {
     let p = place(r, s, 0)?;

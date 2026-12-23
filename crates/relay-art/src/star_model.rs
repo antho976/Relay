@@ -180,6 +180,14 @@ pub fn methods(builder: &mut MethodsBuilder) {
         Ok(op(Op::Copies { of: vec![of], at }))
     }
 
+    /// With the others in one, each as it is: nothing is cut where they meet, so a hundred beads cost nothing. join() makes one skin of them.
+    fn add<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] with: UnpackTuple<Value<'v>>) -> anyhow::Result<SolidValue> {
+        let mut of = vec![shape_of(this, "add")?];
+        for w in &with.items { of.push(shape_of(*w, "add()")?) }
+        let at = (0..of.len()).map(|i| (i as u32, Xf::IDENTITY)).collect();
+        Ok(op(Op::Copies { of, at }))
+    }
+
     /// `n` copies round an axis through the origin, over `turn` degrees; `r` moves each out along x (y for x) first.
     fn around<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<SolidValue> {
         let b = bind("around", &["n", "axis", "r", "turn", "rise", "face"], 1, &args.items, &kwargs)?;

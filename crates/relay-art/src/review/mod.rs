@@ -11,6 +11,7 @@ pub mod model;
 pub mod see;
 pub mod snap;
 pub mod topic;
+pub mod trace;
 pub mod verdict;
 
 use crate::rig::calls::is_figure_file;

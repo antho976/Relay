@@ -294,16 +294,35 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
     f.dress = (meshes.len() - r.clothes.len()) as u32;
     // ---- panels and cords, each over the clothes and those before it
     let clothes = meshes.len() - r.clothes.len();
+    let mut solids: Vec<(String, Mesh, u16)> = Vec::new();
+    let mut laid_on: Vec<Option<usize>> = vec![None; r.clothes.len()];
     for p in &r.panels {
         let say = |e: String| fault(&p.span, format!("{}: {e}", p.name));
         let Some(u) = &under else { return Err(say("a panel needs a body: human(), grown muscles or a base()".into())) };
         let own = slot(&p.mat);
         let trim = p.trim.as_deref().map_or(own, &mut slot);
-        let mut m = super::panel::make(p, &wear::Under { mesh: &u.mesh, skin: &u.skin }, &meshes[clothes..].iter().collect::<Vec<_>>(), own, trim).map_err(say)?;
+        // On a solid that a bone holds, a helmet: that is its skin, and what lies on it already is under it.
+        let solid = p.on.as_ref().map(|name| {
+            if let Some(s) = solids.iter().position(|s: &(String, Mesh, u16)| s.0 == *name) { return Ok(s) }
+            let w = r.parts.iter().find(|w| w.part.mat == *name).ok_or_else(|| format!("there is no part of {name} to lie on: on= is the material of a solid added with bone="))?;
+            let held = w.bone.as_deref().filter(|b| !["body", "auto"].contains(b)).ok_or_else(|| format!("{name} is not held by one bone: add it with bone="))?;
+            let mut part = w.part.clone();
+            if let Some(s) = &w.on {
+                if super::mount::is(s) { return Err(format!("{name} is mounted on a surface: on= is for a solid put at a bone")) }
+                part.xf = Xf::at_rot(spot(&f, &g, s)?.map(|x| x as f64), [0.; 3]).then_after(&part.xf);
+            }
+            let m = crate::shapes::part_mesh(&part, &r.name, 0, 0, 0, files)?.triangulate();
+            solids.push((name.clone(), relay_mesh::Mesh::from_triangles(m.positions.to_vec(), &m.tris().collect::<Vec<_>>()), bone(&f, held)? as u16));
+            Ok(solids.len() - 1)
+        }).transpose().map_err(say)?;
+        let below: Vec<&Mesh> = meshes[clothes..].iter().zip(&laid_on).filter(|(_, on)| **on == solid).map(|(m, _)| m).collect();
+        let skin = solid.map_or(&u.mesh, |s| &solids[s].1);
+        let mut m = super::panel::make(p, &wear::Under { mesh: skin, skin: &u.skin }, &below, own, trim).map_err(say)?;
         crate::shapes::lay_box_uv(&mut m, 0, 1., (0., 0.));
         m.set_layer("part", Domain::Face, Data::U32(Arc::new(vec![meshes.len() as u32; m.faces()])));
         meshes.push(m);
-        holders.push(Holder::Body);
+        holders.push(solid.map_or(Holder::Body, |s| Holder::Bone(solids[s].2)));
+        laid_on.push(solid);
     }
     if !hidden.is_empty() {
         // Well inside a hem, so no gap shows.
@@ -561,6 +580,23 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                 self::under(&m, &tree, &sewn.edges, &|t| (part[t] < k && !on_top(part[t] as usize, k as usize)).then(|| worn[part[t] as usize].is_some())).into_iter().enumerate().filter(|(_, c)| *c).for_each(|(t, _)| covered[at + t] = !kept(&m, t));
             }
         }
+        // What a closed solid holds, the head in a helmet: skin and clothes, not what is laid on it.
+        for (i, w) in r.parts.iter().enumerate().filter(|(i, w)| w.hide && worn[first + i].is_none()) {
+            let k = (first + i) as u32;
+            let tree = relay_mesh::bvh::Bvh::new(m.tris().enumerate().filter(|(t, _)| part[*t] == k).map(|(_, v)| v.map(|v| m.positions[v as usize])).collect());
+            // Out through the back of its nearest face, every way one looks.
+            let within = |p: V3| [[0.31f32, 0.47, 0.83], [-0.62, 0.55, -0.56], [0.2, -0.93, 0.31]].iter().all(|d| tree.ray(p, *d, 10.).is_some_and(|h| { let [a, b, c] = tree.triangles()[h.tri as usize]; relay_mesh::math::dot(relay_mesh::math::cross(sub(b, a), sub(c, a)), *d) > 0. }));
+            let hidden = |m: &Mesh, on: &dyn Fn(usize) -> bool| -> Vec<bool> {
+                let mut near = vec![false; m.vertices()];
+                (0..m.faces()).filter(|t| on(*t)).for_each(|t| m.face_verts(t).iter().for_each(|v| near[*v as usize] = true));
+                let inside: Vec<bool> = { use rayon::prelude::*; m.positions.par_iter().zip(&near).map(|(p, n)| *n && within(*p)).collect() };
+                (0..m.faces()).map(|t| m.face_verts(t).iter().all(|v| inside[*v as usize])).collect()
+            };
+            let mut gone = hidden(&f.mesh, &|_| true);
+            gone.extend(hidden(&m, &|t| part[t] != k && (matches!(holders[part[t] as usize], Holder::Body | Holder::Whole | Holder::Grown) || worn[part[t] as usize].is_some())));
+            if !gone.contains(&true) { return Err(fault(&w.part.span, "hide= leaves out what is inside a closed solid, and nothing is inside this one")) }
+            gone.into_iter().enumerate().filter(|x| x.1).for_each(|(t, _)| covered[t] = true);
+        }
         // Then shoes and gloves: trousers go into a boot or lie over a shoe, and what is in one is not seen.
         let mut m = m;
         for (i, one) in fits.iter().enumerate() {
@@ -736,13 +772,15 @@ fn under(m: &Mesh, cloth: &relay_mesh::bvh::Bvh, edges: &[V3], both: &dyn Fn(usi
     use rayon::prelude::*;
     const DEEP: f32 = 0.05;
     const RIM: f32 = 0.03;
+    // Under the edge of a plate that stands off the body one sees in further, the higher it stands: this many times as far.
+    const SEEN: f32 = 1.8;
     let mut may = vec![None; m.vertices()];
     (0..m.faces()).for_each(|t| m.face_verts(t).iter().for_each(|v| may[*v as usize] = both(t)));
     let normal = super::smooth_normals(m);
     let rim = relay_mesh::bvh::Bvh::new(edges.iter().map(|p| [*p; 3]).collect());
     let hit: Vec<bool> = m.positions.par_iter().enumerate().with_min_len(256).map(|(v, p)| {
         let Some(both) = may[v] else { return false };
-        let straight = |s: f32| cloth.ray(sub(*p, mul(normal[v], s * 0.001)), mul(normal[v], s), DEEP).is_some();
+        let straight = |s: f32| cloth.ray(sub(*p, mul(normal[v], s * 0.001)), mul(normal[v], s), DEEP).is_some_and(|h| rim.nearest(*p, h.t * SEEN).is_none());
         rim.nearest(*p, RIM).is_none() && [1f32, -1.].iter().take(1 + usize::from(both)).any(|s| straight(*s) || closed(cloth, *p, mul(normal[v], *s)))
     }).collect();
     // One ring of points in from where it ends.
