@@ -53,6 +53,8 @@ pub struct Match {
 
 /// Each place the agent named in the reference, and where that is on the model.
 fn pins(b: &Body, st: &Stand, p: &Plate, says: &Value) -> Result<Vec<Pin>, String> {
+    // In a clip named for it the limbs are where the reference has them.
+    let posed = says.get("clip").is_some_and(|c| c.is_string());
     let Some(o) = says.get("landmarks").filter(|v| !v.is_null()) else { return Ok(Vec::new()) };
     let o = o.as_object().ok_or("landmarks is {\"head_top\": [x, y], \"chin\": [x, y], \"sole_l\": [x, y], ...}")?;
     let raw: Vec<(String, [f32; 2])> = o.iter().map(|(n, v)| {
@@ -68,7 +70,8 @@ fn pins(b: &Body, st: &Stand, p: &Plate, says: &Value) -> Result<Vec<Pin>, Strin
         }
         let place = m.get(&name).or_else(|| b.figure.as_ref().and_then(|f| f.joint(&name)).map(|j| st.bones[j].t)).or_else(|| b.find(&name).ok().map(|p| { let (lo, hi) = super::measure::box_of(st, &p.iter().flat_map(|i| b.parts[*i].tris.iter().copied()).collect::<Vec<_>>()); mul(add(lo, hi), 0.5) }));
         let place = place.ok_or_else(|| format!("no landmark {name:?}: a body has {}; a bone or a part of the model does too", if m.0.is_empty() { "none".to_string() } else { m.0.iter().map(|x| x.0).collect::<Vec<_>>().join(" ") }))?;
-        Ok(Pin { name, at: place, seen: q.map(|x| x / p.h as f32) })
+        let limb = ["elbow", "wrist", "hand", "knee", "ankle", "sole", "foot", "ball", "lowerarm", "calf"].iter().any(|n| name.starts_with(n));
+        Ok(Pin { name, at: place, seen: q.map(|x| x / p.h as f32), holds: if limb && !posed { 0.12 } else { 1. } })
     }).collect()
 }
 
@@ -217,7 +220,7 @@ pub fn of_body(b: &Body, plate: &Plate, cut: &Cut, ask: &Asked) -> Result<Match,
     let mut scores = Scores { shape: 1. - (1. - meets) * 2.2, ..more.scores };
     if !pins.is_empty() && !off.is_empty() {
         // What the agent pointed at counts beside the outline.
-        let far: f32 = pins.iter().map(|p| { let q = whole.see(p.at); ((q[0] * wide - p.seen[0]).hypot(q[1] - p.seen[1]) / found.aim.size / shape.reach).min(0.3) }).sum::<f32>() / pins.len() as f32;
+        let far: f32 = pins.iter().map(|p| { let q = whole.see(p.at); ((q[0] * wide - p.seen[0]).hypot(q[1] - p.seen[1]) / found.aim.size / shape.reach).min(0.3) * p.holds }).sum::<f32>() / pins.iter().map(|p| p.holds).sum::<f32>().max(1e-3);
         scores.shape = scores.shape * 0.75 + 0.25 * (1. - far * 5.).max(0.);
     }
     // ---- what it is not sure of

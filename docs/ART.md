@@ -744,6 +744,10 @@ What to know:
 
 - Sizes from a match are good to a cm or two on a person, and only where the outline shows them. A pose
   that differs is said in `unsure`: a clip and time nearer to it, or landmarks, do more than any threshold.
+- **Concept art** has a scene behind its subject, often as light as it is. `landmarks` then do three things: the subject is
+  grown from the body's lines between them (`cut.rs`, `by_bones`: colours on the lines against colours near them, trusted only as
+  far as they tell the two apart, and the cheapest outline along the picture's edges), the camera is laid on them at once, and hands and
+  feet count little unless `clip` names the pose. A box alone is a fair guess and says so.
 - Painted light is not the tool's: `light` and `colour` of the same model on a painted ground score about 78 to 93.
 - `platform` limits are one thing's fair share on that machine, not a rule of any store.
 - Not done: how plainly a tile repeats (the recipe does not know which tile the engine puts on a wall),

@@ -14,7 +14,8 @@ art_match(path, asset?, reference="refs/knight.png")     PNG, JPEG or WebP; a sk
   unsure    read it first: a wrong cut or camera makes every number wrong. The picture's blue-green line is the cut.
   Say more when it is unsure: box=[x0,y0,x1,y1], polygon=[[x,y],..] or mask="m.png" for the subject; turn=, tilt=, lens= for the view;
   landmarks={"head_top":[x,y], "chin":.., "shoulder_l":.., "sole_r":..}: places in the reference (its pixels, or shares of 0 to 1).
-  They hold the camera when the pose differs and give proportions ("neck 15% too long"). A body has head_top chin neck shoulder elbow
+  In a painted scene give these first: the subject is grown from them, and they hold the camera when the pose differs. Five or six do
+  (head_top chin shoulder_l shoulder_r pelvis, and the wrists). They give proportions too ("neck 15% too long"). A body has head_top chin neck shoulder elbow
   wrist pelvis hip knee ankle sole (_l is ITS left, on your right from the front); any bone or part name does too.
   clip=, time=: the pose. mine="renders/x.png" instead of asset: two finished pictures.
 art_review(path, asset?, platform?="mobile"|"switch"|"console"|"pc", accept?)

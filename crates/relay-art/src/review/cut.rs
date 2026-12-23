@@ -143,7 +143,28 @@ impl Cut {
                 Some([a[0], a[1], b[0], b[1]])
             }
         };
-        by_colour(p, within).map(|(m, sure, notes)| done(m, if within.is_some() { "box and colour" } else { "colour" }, sure, notes))
+        let bones = skeleton(p, says);
+        let first = by_colour(p, within);
+        // A plain ground says all by itself; a painted scene does not, and then the body's lines do.
+        if first.as_ref().is_ok_and(|f| f.1 >= 0.5) || (bones.is_empty() && within.is_none()) {
+            return first.map(|(m, sure, notes)| done(m, if within.is_some() { "box and colour" } else { "colour" }, sure, notes));
+        }
+        let (bones, how) = match within {
+            Some(b) if bones.is_empty() => {
+                // What a box is drawn round stands in the middle of it.
+                let (x, y) = ((b[0] + b[2]) / 2., b[3] - b[1]);
+                (vec![([x, b[1] + y * 0.12], [x, b[1] + y * 0.8], (b[2] - b[0]) * 0.13, (b[2] - b[0]) * 0.2)], "box and colour")
+            }
+            _ => (bones, "landmarks and colour"),
+        };
+        let (m, sure, mut notes) = by_bones(p, within, &bones);
+        if some(&m) < 0.004 {
+            return first.map(|(m, sure, notes)| done(m, how, sure, notes));
+        }
+        if how == "box and colour" {
+            notes.push("the subject was guessed from the middle of the box, before a ground as rich as it is: landmarks (head_top, chin, shoulder_l, shoulder_r, pelvis, wrist_l, ..) find it better".into());
+        }
+        Ok(done(m, how, sure.min(0.7), notes))
     }
 
     fn edges(&mut self) {
@@ -347,7 +368,7 @@ fn by_colour(p: &Plate, within: Option<[f32; 4]>) -> Result<Found, String> {
         // The edges are the ground for sure; what is held to be ground inside counts less at first.
         let back = Heaps::of(&small, &is.iter().zip(&edge).map(|(x, e)| if *e { 1. } else if *x < 0.5 { (1. - x) * (0.3 + 0.15 * round as f32) } else { 0. }).collect::<Vec<_>>(), 8);
         if fore.0.is_empty() {
-            return Err("no subject stands out from the picture's edges: say where it is with box, polygon or mask".into());
+            return Err("no subject stands out from the picture's edges: say landmarks={\"head_top\": [x, y], \"chin\":.., \"shoulder_l\":.., \"shoulder_r\":.., \"pelvis\":.., \"wrist_l\":..}, which it is then grown from, or box, polygon or mask".into());
         }
         one.par_iter_mut().enumerate().for_each(|(i, o)| {
             let by = (fore.known(&small[i]) - back.known(&small[i])).clamp(-7., 7.) * 0.7 + ((away[i] - 3.) * 0.6).clamp(-1.5, 1.5) - 3. * (1. - shut[i]);
@@ -366,9 +387,14 @@ fn by_colour(p: &Plate, within: Option<[f32; 4]>) -> Result<Found, String> {
     let whole = mask.iter().filter(|m| **m).count();
     let share = whole as f32 / (w * h) as f32;
     if share < 0.004 {
-        return Err("no subject stands out from the picture's edges: say where it is with box, polygon or mask".into());
+        return Err("no subject stands out from the picture's edges: say landmarks={\"head_top\": [x, y], \"chin\":.., \"shoulder_l\":.., \"shoulder_r\":.., \"pelvis\":.., \"wrist_l\":..}, which it is then grown from, or box, polygon or mask".into());
     }
-    // Then its edge at the picture's own size: the small answer, moved to where the colours change.
+    Ok(refined(p, &mask, [w, h], k))
+}
+
+/// The edge of a subject found small at the picture's own size: moved to where the colours change.
+fn refined(p: &Plate, mask: &[bool], [w, h]: [usize; 2], k: f32) -> Found {
+    let share = mask.iter().filter(|m| **m).count() as f32 / (w * h) as f32;
     let (bw, bh) = (p.w, p.h);
     let big: Vec<Lab> = p.rgba.par_iter().map(|c| lab([c[0], c[1], c[2]])).collect();
     let hard: Vec<f32> = mask.iter().map(|m| if *m { 1. } else { -1. }).collect();
@@ -410,7 +436,118 @@ fn by_colour(p: &Plate, within: Option<[f32; 4]>) -> Result<Found, String> {
     if sure < 0.5 {
         notes.push("the subject is much of the colour of what is behind it, so its outline is a guess: check it in the picture, and give polygon or mask if it is wrong".into());
     }
-    Ok((mask, sure, notes))
+    (mask, sure, notes)
+}
+
+/// A line the subject lies about, in the picture's pixels: how far it reaches from it at least, and how
+/// much further it is likely to.
+type Bone = ([f32; 2], [f32; 2], f32, f32);
+
+/// The lines of a body by the places the agent named on it: enough to know what is it and what is not.
+fn skeleton(p: &Plate, says: &Value) -> Vec<Bone> {
+    let named: Vec<(&str, [f32; 2])> = says.get("landmarks").and_then(Value::as_object).into_iter().flatten().filter_map(|(k, v)| Some((k.as_str(), *spots(&serde_json::json!([v]))?.first()?))).collect();
+    let sh = shares(&named.iter().map(|n| n.1).collect::<Vec<_>>());
+    let at = |n: &str| named.iter().find(|x| x.0 == n).map(|x| p.place(x.1, sh));
+    let mid = |a: &str, b: &str| match (at(a), at(b)) { (Some(a), Some(b)) => Some([(a[0] + b[0]) / 2., (a[1] + b[1]) / 2.]), (a, b) => a.or(b) };
+    let gap = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+    let chest = at("neck").or_else(|| mid("shoulder_l", "shoulder_r")).or_else(|| at("chin"));
+    let hips = at("pelvis").or_else(|| mid("hip_l", "hip_r"));
+    // How long a head is, by itself or by what else there is.
+    let Some(head) = at("head_top").zip(at("chin")).map(|(a, b)| gap(a, b)).or_else(|| at("shoulder_l").zip(at("shoulder_r")).map(|(a, b)| gap(a, b) / 1.6)).or_else(|| chest.zip(hips).map(|(a, b)| gap(a, b) / 2.3)).filter(|h| *h > 4.) else { return Vec::new() };
+    let mut out: Vec<Bone> = Vec::new();
+    let mut put = |a: Option<[f32; 2]>, b: Option<[f32; 2]>, r: f32, soft: f32| if let Some((a, b)) = a.zip(b) {
+        // Drawn in from its ends, which are on the outline.
+        let k = (r * head / gap(a, b).max(1e-3)).min(0.45);
+        let on = |t: f32| std::array::from_fn(|c| a[c] + (b[c] - a[c]) * t);
+        out.push((on(k), on(1. - k), r * head, soft * head));
+    };
+    put(at("head_top"), at("chin").or(chest), 0.3, 0.1);
+    put(chest, hips, 0.34, 0.13);
+    put(at("shoulder_l"), at("shoulder_r"), 0.1, 0.12);
+    for side in ["l", "r"] {
+        let n = |s: &str| at(&format!("{s}_{side}"));
+        let arm: Vec<_> = [n("shoulder"), n("elbow"), n("wrist")].into_iter().flatten().collect();
+        arm.windows(2).for_each(|w| put(Some(w[0]), Some(w[1]), 0.09, 0.07));
+        let leg: Vec<_> = [n("hip").or(hips), n("knee"), n("ankle").or(n("sole"))].into_iter().flatten().collect();
+        leg.windows(2).for_each(|w| put(Some(w[0]), Some(w[1]), 0.13, 0.25));
+    }
+    // Legs nobody named go down from the hips, as far as legs go or the picture does.
+    if let (Some(q), true) = (hips, ["knee_l", "knee_r", "ankle_l", "ankle_r", "sole_l", "sole_r"].iter().all(|n| at(n).is_none())) {
+        put(Some(q), Some([q[0], (q[1] + head * 3.6).min(p.h as f32 + head * 0.3)]), 0.24, 0.35);
+    }
+    out
+}
+
+/// The outline that costs least: `lean` is how much each pixel wants to be subject (or, below 0, not),
+/// `part` what it costs to part it from the next one across and the next one down. Found as a height
+/// between 0 and 1 over the picture, whose best answer is the same as that of a cut (Chan and Esedoglu).
+fn cheapest(lean: &[f32], part: &[[f32; 2]], w: usize, h: usize) -> Vec<f32> {
+    let mut u: Vec<f32> = lean.iter().map(|x| if *x > 0. { 1. } else { 0. }).collect();
+    let (mut on, mut pull) = (u.clone(), vec![[0f32; 2]; w * h]);
+    const STEP: f32 = 0.35;
+    for _ in 0..500 {
+        pull.par_iter_mut().enumerate().with_min_len(4096).for_each(|(i, p)| {
+            let (x, y) = (i % w, i / w);
+            if x + 1 < w { p[0] = (p[0] + STEP * (on[i + 1] - on[i])).clamp(-part[i][0], part[i][0]) }
+            if y + 1 < h { p[1] = (p[1] + STEP * (on[i + w] - on[i])).clamp(-part[i][1], part[i][1]) }
+        });
+        let next: Vec<f32> = (0..w * h).into_par_iter().with_min_len(4096).map(|i| {
+            let (x, y) = (i % w, i / w);
+            let from = if x > 0 { pull[i - 1][0] } else { 0. } + if y > 0 { pull[i - w][1] } else { 0. };
+            (u[i] + STEP * (pull[i][0] + pull[i][1] - from + lean[i])).clamp(0., 1.)
+        }).collect();
+        on.iter_mut().zip(&next).zip(&u).for_each(|((o, n), u)| *o = 2. * n - u);
+        u = next;
+    }
+    u
+}
+
+/// A subject before a scene of its own, rocks or a hall, whose edges say nothing of what is right behind
+/// it: grown from the lines it lies about, by which colours are on them and which are far from them,
+/// out to where the picture has an edge.
+fn by_bones(p: &Plate, within: Option<[f32; 4]>, bones: &[Bone]) -> Found {
+    let k = (p.w.max(p.h) as f32 / 256.).max(1.);
+    let (w, h) = (((p.w as f32 / k) as usize).max(8), ((p.h as f32 / k) as usize).max(8));
+    let small: Vec<Lab> = shrink(p.w, p.h, &p.rgba, [w, h]).iter().map(|c| lab([c[0], c[1], c[2]])).collect();
+    // How far each pixel is outside of what the lines reach: 0 at the least, 1 where the outline is likely.
+    let off: Vec<f32> = (0..w * h).into_par_iter().map(|i| {
+        let q = [((i % w) as f32 + 0.5) * k, ((i / w) as f32 + 0.5) * k];
+        bones.iter().map(|(a, b, r, soft)| {
+            let (d, e) = ([b[0] - a[0], b[1] - a[1]], [q[0] - a[0], q[1] - a[1]]);
+            let t = ((d[0] * e[0] + d[1] * e[1]) / (d[0] * d[0] + d[1] * d[1]).max(1e-6)).clamp(0., 1.);
+            ((e[0] - d[0] * t).hypot(e[1] - d[1] * t) - r) / soft
+        }).fold(f32::MAX, f32::min)
+    }).collect();
+    // What runs out of a picture runs out below, or where a line of it does: else its rim would be a free outline.
+    let rim = |i: usize| { let (x, y) = (i % w, i / w); (y < 2 || x < 2 || x + 2 >= w) && off[i] > 0.3 };
+    let out = |i: usize| off[i] > 9. || rim(i) || within.is_some_and(|b| { let (x, y) = ((i % w) as f32 * k, (i / w) as f32 * k); x < b[0] - 1. || y < b[1] - 1. || x > b[2] || y > b[3] });
+    // Parting two that look alike costs much, and little where the colour steps.
+    let step = |a: &Lab, b: &Lab| (0..3).map(|c| ((a[c] - b[c]) * if c == 0 { 1. } else { 2. }).powi(2)).sum::<f32>();
+    let pairs = |i: usize| [(i % w + 1 < w).then(|| step(&small[i], &small[i + 1])), (i / w + 1 < h).then(|| step(&small[i], &small[i + w]))];
+    let (sum, n) = (0..w * h).flat_map(pairs).flatten().fold((0f32, 0f32), |s, d| (s.0 + d, s.1 + 1.));
+    let usual = (sum / n.max(1.)).max(1e-6);
+    let part: Vec<[f32; 2]> = (0..w * h).map(|i| pairs(i).map(|d| d.map_or(0., |d| 0.12 + 3.5 * (-d / usual).exp()))).collect();
+    let mut is: Vec<f32> = (0..w * h).map(|i| if out(i) || off[i] > 1. { 0. } else { 1. }).collect();
+    for round in 0..5 {
+        let fore = Heaps::of(&small, &is.iter().zip(&off).map(|(x, d)| if *d < 0. { 1. } else if *x > 0.5 { 0.5 } else { 0. }).collect::<Vec<_>>(), 7);
+        // What is near and yet not it says most of what is behind it.
+        let back = Heaps::of(&small, &is.iter().zip(&off).map(|(x, d)| if *x <= 0.5 { if *d < 6. { 1. } else { 0.4 } } else if *d > 1.8 { 0.5 } else { 0. }).collect::<Vec<_>>(), 9);
+        let says: Vec<f32> = small.par_iter().map(|c| (fore.known(c) - back.known(c)).clamp(-5., 5.)).collect();
+        // A white figure in white mist: its colour tells as much as it tells apart what is surely it from
+        // what is likely not.
+        let mean = |on: &dyn Fn(f32) -> bool| { let (s, n) = says.iter().zip(&off).filter(|x| on(*x.1)).fold((0f32, 0f32), |a, x| (a.0 + x.0, a.1 + 1.)); s / n.max(1.) };
+        let tells = ((mean(&|d| d < 0.) - mean(&|d| (2. ..6.).contains(&d))) / 6.).clamp(0.1, 1.);
+        let lean: Vec<f32> = (0..w * h).into_par_iter().map(|i| {
+            if out(i) { return -20. }
+            if off[i] < -0.15 { return 20. }
+            let place = ((1. - off[i]) * if round < 2 { 1.6 } else { 1.1 }).clamp(-2.6, 1.6);
+            says[i] * 0.6 * tells + place
+        }).collect();
+        is = cheapest(&lean, &part, w, h);
+    }
+    let mut mask: Vec<bool> = is.iter().map(|x| *x > 0.5).collect();
+    keep_main(&mut mask, w, h);
+    refined(p, &mask, [w, h], k)
 }
 
 /// Takes out of a subject what is seen through it, the inside of a halo or the crook of an arm: shut
@@ -600,6 +737,37 @@ mod tests {
             assert!(o > 0.97, "ground {n}: {o} {:?}", c.sure);
             assert!(!c.mask[(0.18 * h as f32) as usize * w + (0.41 * w as f32) as usize], "the ring's hole is ground");
         }
+    }
+
+    /// Before rocks and bright mist of its own colour: named places are enough, a box is a fair guess.
+    #[test]
+    fn a_subject_in_a_scene_is_grown_from_what_is_named_on_it() {
+        let (w, h) = (300, 480);
+        let is = |u: f32, v: f32| {
+            let head = ((u - 0.5) * 0.625 / 0.075).powi(2) + ((v - 0.16) / 0.095).powi(2) < 1.;
+            let body = v > 0.24 && (u - 0.5).abs() < 0.17 - 0.12 * (v - 0.3).max(0.) * (0.75 - v).max(0.) * 8.;
+            let arms = v > 0.27 && v < 0.72 && ((u - 0.5).abs() - 0.2 - (v - 0.27) * 0.25).abs() < 0.045;
+            head || body || arms
+        };
+        // A coat with folds and a dark line about it, as a painter leaves one.
+        let coat = |u: f32, v: f32| is(u, v).then(|| {
+            let rim = !(is(u + 0.012, v) && is(u - 0.012, v) && is(u, v - 0.008));
+            let fold = ((u * 40.).sin() * (v * 23.).cos()) * 0.09;
+            if rim { [0.3, 0.28, 0.24] } else { [0.8 + fold, 0.79 + fold, 0.74 + fold] }
+        });
+        let ground = |u: f32, v: f32| {
+            let rock = (u * 9. + (v * 7.).sin()).sin() * (v * 11. + (u * 5.).cos()).cos();
+            if (u - 0.5).abs() > 0.3 && rock > 0. { [0.24 + rock * 0.12, 0.2 + rock * 0.1, 0.15] } else { [0.62 + rock * 0.1, 0.65 + rock * 0.1, 0.58 + rock * 0.09] }
+        };
+        let p = painted(w, h, ground, coat);
+        let truth: Vec<bool> = (0..w * h).map(|i| is((i % w) as f32 / w as f32, (i / w) as f32 / h as f32)).collect();
+        let named = serde_json::json!({"landmarks": {"head_top": [0.5, 0.065], "chin": [0.5, 0.255], "shoulder_l": [0.7, 0.29], "shoulder_r": [0.3, 0.29], "pelvis": [0.5, 0.62], "wrist_l": [0.81, 0.7], "wrist_r": [0.19, 0.7]}});
+        let c = Cut::of(&p, &named, None).unwrap();
+        let o = overlap(&c.mask, &truth);
+        assert!(o > 0.85 && c.how == "landmarks and colour", "{o} by {}", c.how);
+        let c = Cut::of(&p, &serde_json::json!({"box": [0.12, 0.05, 0.88, 1.]}), None).unwrap();
+        let o = overlap(&c.mask, &truth);
+        assert!(o > 0.6, "{o} by {} {:?}", c.how, c.notes);
     }
 
     #[test]

@@ -6,8 +6,23 @@ description: Writing and fixing relay-art Starlark recipes (.star) for game art 
 # Art recipes
 
 You write art as a recipe and the tool builds it; you never see a viewport, the person does (`art_show`). Read `art_spec` once
-(under 1,500 tokens) for props and rooms, and the topic for more: `review` (matching a picture, the gate before done), `solids` (cuts, bevels, bends, models
-from files, LODs, broken pieces), `sculpt` (any prop seen close), `figures` (anything with bones) and `clips` (moving it).
+(under 1,500 tokens) for props and rooms, and then only the topic you need:
+
+| You make | `art_spec` topic |
+|---|---|
+| a prop seen close: worn stone, wood, metal | `sculpt` |
+| cuts, bevels, bends, files, LODs, broken pieces; hard surface, curves, insets, arrays | `solids`, `modelling` |
+| trees, plants, rocks, walls, stairs, roofs, fences, barrels, chests, jars, terrain | `generators` |
+| a person or creature; armour, seams, gems, fine gold work, things mounted on a body | `figures`, `armour` |
+| clothes, capes, veils, scarves, sashes, curtains | `cloth` |
+| things that fall, heap up, hang, swing or break; chains; a ragdoll | `physics` |
+| moving it | `clips` |
+| paint, wear, inlay, engraving; glass, veil, glow, skin | `textures`, `materials` |
+| a finished picture; smoke, haze, embers, halo, mood; flipbooks for the game | `render`, `atmosphere` |
+| like a picture, and the gate before done | `review` |
+
+Before you model something by hand, look whether a call makes it: guessing offsets, placing links one by one or drawing trim as geometry
+is nearly always a call you have not read about yet.
 
 ## The loop
 
@@ -23,7 +38,8 @@ from files, LODs, broken pieces), `sculpt` (any prop seen close), `figures` (any
    what, `"wear"` and `"dirt"` show the vertex colour channels the materials use.
 5. `art_show(path, of=, note=)` once there is something to see: it is in the person's Viewport tab from then on, and every build
    refreshes it. Show again for another thing or a real step (`before=true` holds it against the last). It gives you no picture.
-6. With a reference: `art_match(recipe, reference=..)`. Read `unsure` first (a wrong cut or view makes every number wrong), mend the first
+6. With a reference: `art_match(recipe, reference=..)`. Concept art has a scene behind its subject, so say five or six `landmarks` you see in it
+   (head_top, chin, shoulder_l, shoulder_r, pelvis, wrists; `_l` is the body's own left) with the first call. Read `unsure` first (a wrong cut or view makes every number wrong), mend the first
    two or three of `shape`, then `colour` and `detail`, and match again: `since` says what got better or worse. Never judge likeness by eye alone.
 7. `art_review(recipe)`: every check, at most ten findings with their fixes, one sheet. Look at the sheet. `stops` means not done.
    Then prove the brief: `art_brief(recipe, met={"halo": {"part": "halo"}})`. After a later edit `art_snap` says what else moved.
@@ -51,7 +67,9 @@ What a player walks up to is never a cut shape with a tile on it. `art_spec("scu
 2. Without `human()`, block the body out with a few `cap` and `egg` calls, left side only with `both=True`, and look at
    `art_film(rest=true, views=["front", "side", "back"])` once before adding detail. Give the back
    several muscles, or it moves as a board.
-3. Clothes with `f.wear` on a body of one skin; hard things with `f.add(..., at=<bone or socket>)`.
+3. Clothes with `f.wear` on a body of one skin; hard things with `f.add(..., at=<bone or socket>)`. Armour that fits is `f.armor([..])` and
+   `f.plate(..)`, not cut balls. A medallion, gem or buckle goes on the surface by itself: `at="spine_04:.5@0"`. Seams and gold lines on a
+   suit are paint: `tex.inlay(f.seams("suit"))`, `f.line([..])`. Fine gold is `solid.openwork`, `tex.engrave`. Chains hang: `f.chain`.
 4. `paint="weights"` on a bent pose shows a wrong weight sooner than reading numbers.
 
 ## Animation
@@ -87,6 +105,9 @@ a model. Read `art_spec("render")` once for the options.
   For gold and pinks as strong as the games' Blender pictures, `tone="plain"` with `bloom=.3`.
 - Sprites: `sheet={"turns": 8, "frames": 8, "clip": "Walk"}` gives one PNG and a JSON of every frame.
   `camera={"tilt": 90, "flat": True, "across": 2}` for top-down games; `glow=True` for a layer to add on top.
+- Close on something without numbers: `camera={"on": "head"}`, or a material, a part, `"spine_04:.5@0"` with `near=.15`.
+- A mood in one word is `mood="saint"` (hero, forge, moonlit, crypt, battle); `draft=True` while you place things. Smoke and fire are `smoke=`.
+- Glass, veils, glow, wax and skin are said once in the recipe, `material("Veil", like="veil")`: pictures, the file, Unreal and the Viewport all have it.
 - Keep the `render(..)` in the recipe, so the picture can be made again when the model changes.
 - A sprite that 2D lights fall on: `relief=True` (its normal and depth sheets) with `light="soft"`.
 

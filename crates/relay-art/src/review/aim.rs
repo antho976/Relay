@@ -38,6 +38,8 @@ pub struct Pin {
     pub name: String,
     pub at: V3,
     pub seen: [f32; 2],
+    /// How much it says of the camera, 0 to 1: a hand is somewhere else in another pose.
+    pub holds: f32,
 }
 
 /// The model made light: few triangles, for hundreds of silhouettes.
@@ -201,7 +203,7 @@ impl Try<'_> {
         if let Some(t) = self.hint.tilt { c += 0.01 * ((a.tilt - t).abs() - 3.).max(0.) }
         if !self.pins.is_empty() {
             // Where a pose differs a pin is far off however the camera stands: one counts only so much.
-            let off: f32 = self.pins.iter().map(|p| { let q = e.see(p.at); let d = ((q[0] * wide - p.seen[0]).powi(2) + (q[1] - p.seen[1]).powi(2)).sqrt(); d.min(0.12) }).sum::<f32>() / self.pins.len() as f32;
+            let off: f32 = self.pins.iter().map(|p| { let q = e.see(p.at); let d = ((q[0] * wide - p.seen[0]).powi(2) + (q[1] - p.seen[1]).powi(2)).sqrt(); d.min(0.12) * p.holds }).sum::<f32>() / self.pins.iter().map(|p| p.holds).sum::<f32>().max(1e-3);
             c += off * 6.;
         }
         c
@@ -289,10 +291,29 @@ pub fn aim(b: &Body, s: &Stand, shape: &Shape, cut: &Cut, px: &[[u8; 4]], pins: 
                 a.size = size;
             }
         };
+        // Or laid on the places the agent named, where there are enough of them: right at once, however
+        // much of the subject the picture shows and whatever else it wears.
+        let laid = (pins.iter().map(|p| p.holds).sum::<f32>() >= 2.5).then(|| {
+            let mut a = a;
+            for _ in 0..2 {
+                let e = a.eye(shape, wide);
+                let on: Vec<([f32; 2], [f32; 2], f32)> = pins.iter().map(|p| { let q = e.see(p.at); ([q[0] * wide, q[1]], p.seen, p.holds) }).collect();
+                let all: f32 = on.iter().map(|x| x.2).sum();
+                let mean = |of: fn([f32; 2], [f32; 2]) -> [f32; 2]| on.iter().fold([0f32; 2], |s, x| { let q = of(x.0, x.1); [s[0] + q[0] * x.2 / all, s[1] + q[1] * x.2 / all] });
+                let (q, t) = (mean(|mine, _| mine), mean(|_, seen| seen));
+                let (up, down) = on.iter().fold((0f32, 0f32), |s, x| { let (d, e) = ([x.0[0] - q[0], x.0[1] - q[1]], [x.1[0] - t[0], x.1[1] - t[1]]); (s.0 + x.2 * (d[0] * e[0] + d[1] * e[1]), s.1 + x.2 * (d[0] * d[0] + d[1] * d[1])) });
+                if !(up > 0. && down > 0.) { return None }
+                let size = a.size * up / down;
+                a.at = [a.at[0] + (q[0] - wide / 2.) / a.size - (t[0] - wide / 2.) / size, a.at[1] - (q[1] - 0.5) / a.size + (t[1] - 0.5) / size];
+                a.size = size;
+            }
+            Some(a)
+        }).flatten();
         let mut out = Vec::new();
         place(&mut a, 1., None);
         let mut push = |a: Aim| { let c = t.cost(&g, &a, &mut pts, &mut buf); out.push((c, a)) };
         push(a);
+        if let Some(a) = laid { push(a) }
         if cropped {
             for k in [1.4f32, 1.9, 2.7, 4.] {
                 for top in [true, false] {
