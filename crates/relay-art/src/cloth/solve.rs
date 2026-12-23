@@ -116,7 +116,10 @@ pub struct Fell {
 struct Pair {
     v: u32,
     t: u32,
-    side: f64,
+    side: f32,
+    /// How far all the cloth will have gone, counted from the start, before these two can touch: until
+    /// then they are not looked at. 0: at once.
+    safe: f32,
 }
 
 /// The nearest point of a triangle as weights of its corners.
@@ -252,8 +255,8 @@ impl Close {
                 let w = weights(p, a, b, c);
                 let d = sub(p, add(add(mul(a, w[0]), mul(b, w[1])), mul(c, w[2])));
                 if dot(d, d) < reach * reach {
-                    let was = before.binary_search_by(|o| o.v.cmp(&v)).ok().map(|i| before[i].side);
-                    out.push(Pair { v, t: t as u32, side: was.unwrap_or_else(|| if dot(d, cross(sub(b, a), sub(c, a))) < 0. { -1. } else { 1. }) });
+                    let was = before.binary_search_by(|o| o.v.cmp(&v)).ok().map(|i| before[i]);
+                    out.push(was.unwrap_or_else(|| Pair { v, t: t as u32, side: if dot(d, cross(sub(b, a), sub(c, a))) < 0. { -1. } else { 1. }, safe: 0. }));
                 }
             };
             if whole {
@@ -311,6 +314,7 @@ pub fn fall(b: &mut Body, r: &Rules) -> Result<Fell, String> {
     let mut was = x.clone();
     let mut near: Vec<Near> = vec![Near::NEW; n * r.walls.len()];
     let mut mid: Vec<Near> = vec![Near::NEW; b.ties.len() * r.walls.len() * 3];
+    let (mut gone, mut last, mut touch) = (0f64, x.clone(), Vec::<u32>::new());
     let mut close = (r.apart > 0.).then(|| Close::new(n, &b.tris, r.apart, b.step));
     // Never further in a step than half its distance to what it lies on: nothing is jumped through.
     let fastest = 0.45 * r.gap.min(if r.apart > 0. { r.apart } else { r.gap }) / dt;
@@ -446,26 +450,48 @@ pub fn fall(b: &mut Body, r: &Rules) -> Result<Fell, String> {
         // ---- the cloth on itself
         if let Some(close) = &mut close {
             close.keep_up(&x, &b.tris);
-            for p in &mut close.pairs {
+            // The most any point went since this was last asked, added up.
+            gone += x.iter().zip(&last).map(|(a, b)| { let d = sub(*a, *b); dot(d, d) }).fold(0f64, f64::max).sqrt();
+            last.clone_from(&x);
+            let now = gone as f32;
+            // Which of them touch, all at once; then those are pushed apart one after another, always in
+            // one order, so it comes out the same on any number of threads.
+            let met = |p: &Pair, x: &[V]| {
                 let i = p.v as usize;
                 let f = b.tris[p.t as usize].map(|v| v as usize);
                 let [a, q, c] = f.map(|v| x[v]);
                 let g = weights(x[i], a, q, c);
                 let d = sub(x[i], add(add(mul(a, g[0]), mul(q, g[1])), mul(c, g[2])));
-                let l2 = dot(d, d);
-                let over = g[0] > 0. && g[1] > 0. && g[2] > 0.;
                 let up = cross(sub(q, a), sub(c, a));
-                let side = if dot(d, up) < 0. { -1. } else { 1. };
-                if !over {
-                    // Past the triangle's edge, the point may go round to its other side.
-                    p.side = side;
+                (i, f, [a, q, c], g, d, len(d), up, if dot(d, up) < 0. { -1f32 } else { 1. })
+            };
+            const MANY: usize = 4096;
+            touch.clear();
+            touch.par_extend(close.pairs.par_chunks_mut(MANY).enumerate().flat_map_iter(|(from, pairs)| {
+                let mut out = Vec::new();
+                for (k, p) in pairs.iter_mut().enumerate().filter(|(_, p)| p.safe <= now) {
+                    let (.., g, _, l, _, side) = met(p, &x);
+                    if !(g[0] > 0. && g[1] > 0. && g[2] > 0.) || p.safe > 0. {
+                        // Past the triangle's edge, the point may go round to its other side; and two that
+                        // could not touch since they were last looked at cannot have gone through each other.
+                        p.side = side;
+                    }
+                    // Each of the two may come half the way; and a step's own pushes are allowed for.
+                    let room = if side == p.side { (l - r.apart * 1.5) * 0.5 } else { 0. };
+                    p.safe = if room > 0. { (gone + room) as f32 } else { 0. };
+                    if side != p.side || l < r.apart { out.push((from * MANY + k) as u32) }
                 }
-                let through = side != p.side;
-                if !through && l2 >= r.apart * r.apart {
+                out
+            }));
+            for p in &touch {
+                let p = &close.pairs[*p as usize];
+                let (i, f, [a, q, c], g, d, l, up, side) = met(p, &x);
+                // What was pushed before it may have taken it past the edge.
+                let through = side != p.side && g[0] > 0. && g[1] > 0. && g[2] > 0.;
+                if !through && l >= r.apart {
                     continue;
                 }
-                let l = l2.sqrt();
-                let (way, deep) = if through { (mul(unit(up), p.side), r.apart + l) } else if l > 1e-9 { (mul(d, 1. / l), r.apart - l) } else { (mul(unit(up), p.side), r.apart) };
+                let (way, deep) = if through { (mul(unit(up), p.side as f64), r.apart + l) } else if l > 1e-9 { (mul(d, 1. / l), r.apart - l) } else { (mul(unit(up), p.side as f64), r.apart) };
                 let s = w[i] + g[0] * g[0] * w[f[0]] + g[1] * g[1] * w[f[1]] + g[2] * g[2] * w[f[2]];
                 if s == 0. {
                     continue;

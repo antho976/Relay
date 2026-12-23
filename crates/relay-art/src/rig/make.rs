@@ -113,6 +113,9 @@ pub fn bare(f: &Figure, sockets: &[String]) -> Vec<bool> {
 }
 
 pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
+    let mut falls: Vec<&crate::recipe::Fall> = Vec::new();
+    for f in r.parts.iter().filter_map(|w| crate::cloth::fall_of(&w.part.shape)) { if !falls.contains(&f) { falls.push(f) } }
+    crate::cloth::ahead(&falls, files);
     let mut f = match &r.base {
         Some(b) => {
             let (_, base) = files.get(&b.path).ok_or_else(|| fault(&b.span, format!("{} was not read", b.path)))?;
@@ -351,9 +354,8 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         let mut made = crate::shapes::part_mesh(&p, &r.name, k, own, inner, files).map_err(say)?;
         if let Some(m) = mounted { m.lay(&mut made) }
         meshes.push(made);
-        if crate::cloth::worn(&p.shape) {
-            crate::cloth::said(&p.shape, files, &mut f.cloth);
-        }
+        // A cape and a scarf too, not only what is sewn: how it fell, and what is wrong with it.
+        crate::cloth::said(&p.shape, files, &mut f.cloth);
         worn.push(crate::cloth::worn(&p.shape).then(|| crate::cloth::sewn(&p.shape, files)));
         holders.push(match w.bone.as_deref() {
             None | Some("body") if under.is_some() => Holder::Body,

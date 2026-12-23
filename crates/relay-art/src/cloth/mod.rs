@@ -26,7 +26,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 /// Bumped when the simulation would come out another way: what is on disk is then not used. Assets
 /// made with it are kept by `cache::ENGINE_VERSION`, which goes up with it.
-const VERSION: &str = "cloth 8";
+const VERSION: &str = "cloth 15";
 /// How many fallen cloths stay in memory.
 const KEPT: usize = 48;
 
@@ -118,6 +118,15 @@ pub fn files_of_fall<'a>(f: &'a Fall, out: &mut Vec<&'a str>) {
     if let Cut::Wear(w) = &f.cut {
         files_of(&w.on, out);
     }
+}
+
+/// Lets the cloths of a figure fall at the same time; [`fallen`] then has each. What is wrong with one
+/// is said there. One that lies on another waits for it.
+pub fn ahead(falls: &[&Fall], files: &Files) {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let many = (crate::threads::allowed() / 3).clamp(1, falls.len().max(1));
+    if falls.len() < 2 || many < 2 { return }
+    std::thread::scope(|s| (0..many).for_each(|_| { s.spawn(|| while let Some(f) = falls.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) { let _ = fallen(f, files); }); }));
 }
 
 /// The cloth at rest, from what is kept when nothing it depends on changed.
@@ -269,6 +278,9 @@ fn coarse(f: &Fall, files: &Files, walls: &[Wall], fine: &Pattern) -> Option<Vec
     if fine.at.len() < 2500 || fine.air.is_some() { return None }
     let mut g = f.clone();
     g.step = f.step * 2.;
+    // A fold takes six threads to go round: in a scarf wound tighter than that they would go through
+    // each other, and all of it be for nothing.
+    if matches!(&f.cut, Cut::Scarf(s) if s.h / s.folds as f64 <= g.step * 6.) { return None }
     // By its place on the flat cloth; a garment's pieces lie elsewhere there, so by where it is worn.
     let worn = matches!(f.cut, Cut::Wear(_) | Cut::Hang(_) | Cut::Scarf(_));
     let flat = |p: &Pattern| -> Vec<V> {
@@ -337,10 +349,11 @@ fn thinner(p: &Pattern, cut: &Cut) -> Pattern {
 }
 
 fn drop(f: &Fall, files: &Files) -> Result<Fallen, String> {
-    let t = std::time::Instant::now();
     // Armour is many thin plates over each other, which cloth could get between: one skin round all of it.
     let plated = |s: &Shape| matches!(s, Shape::Solid(s) if matches!(&**s, crate::recipe::Solid::Body(b) if !b.plates.is_empty()));
     let mut on: Vec<Mesh> = f.on.iter().map(|s| { let m = shape_mesh(s, files)?; if plated(s) { wear::wrapped(&m) } else { Ok(m) } }).collect::<Result<_, _>>()?;
+    // What it lies on may be cloth that had to fall first: that is not its own time.
+    let t = std::time::Instant::now();
     let mut ends = Vec::new();
     if let Cut::Wear(w) = &f.cut {
         let (body, open) = wear::ended(wear::on(w, files)?);
@@ -383,7 +396,7 @@ fn drop(f: &Fall, files: &Files) -> Result<Fallen, String> {
     let crossings = crossings(&x, &b.tris, f.step);
     p.at = x;
     let r = |x: f64, k: f64| (x * k).round() / k;
-    let mut said = Said { points: p.at.len(), seconds: r(fell.seconds, 100.), ms: r(t.elapsed().as_secs_f64() * 1e3, 1.), settled: fell.speed[1] < 0.03, speed_mm: r(fell.speed[1] * 1e3, 10.), stretch: r(stretch, 10.), inside_mm: r(inside, 1e4) * 1e3, crossings, findings: Vec::new() };
+    let mut said = Said { points: p.at.len(), seconds: r(fell.seconds, 100.), ms: r(t.elapsed().as_secs_f64() * 1e3, 1.), settled: fell.speed[1] < 0.03, speed_mm: r(fell.speed[1] * 1e3, 10.), stretch: r(stretch, 10.), inside_mm: r(inside * 1e3, 10.), crossings, findings: Vec::new() };
     let mut say = |bad: bool, message: String, fix: String| said.findings.push(Finding { message, fix, bad });
     if fell.speed[1] >= 0.03 && f.wind == [0.; 3] {
         say(false, format!("the cloth still moves at {:.0} mm a second after {:.1} s", fell.speed[1] * 1e3, fell.seconds), format!("give it more time: time={}", f.time * 2.));
@@ -917,6 +930,10 @@ pub fn worn(s: &Shape) -> bool {
 
 // ------------------------------------------------------------------ on disk
 
+/// Every name a line of a cloth has. One that is missing here is written and never read again: the
+/// cloth would fall anew in each build.
+const LINES: [&str; 12] = ["seam", "hem", "hole", "top", "bottom", "left", "right", "ends", "neck", "waist", "cuff", "front"];
+
 fn write(f: &Fallen) -> Vec<u8> {
     let p = &f.pattern;
     let head = serde_json::json!({"said": f.said, "points": p.at.len(), "tris": p.tris.len(), "closed": p.air.is_some(), "lines": p.lines, "arms": p.arms, "held": p.held});
@@ -941,8 +958,7 @@ fn read(b: &[u8]) -> Option<Fallen> {
     let at: Vec<f64> = rest[..points * 24].as_chunks::<8>().0.iter().map(|x| f64::from_le_bytes(*x)).collect();
     let v: Vec<u32> = rest[points * 24..points * 24 + tris * 12].as_chunks::<4>().0.iter().map(|x| u32::from_le_bytes(*x)).collect();
     let u: Vec<f64> = rest[points * 24 + tris * 12..].as_chunks::<4>().0.iter().map(|x| f32::from_le_bytes(*x) as f64).collect();
-    let known = ["seam", "hem", "hole", "top", "bottom", "left", "right", "neck", "waist", "cuff", "front"];
-    let lines = head["lines"].as_array()?.iter().map(|l| Some((known.iter().find(|k| Some(**k) == l[0].as_str()).copied()?, l[1].as_array()?.iter().filter_map(|x| x.as_u64().map(|x| x as u32)).collect(), l[2].as_bool()?))).collect::<Option<Vec<_>>>()?;
+    let lines = head["lines"].as_array()?.iter().map(|l| Some((LINES.iter().find(|k| Some(**k) == l[0].as_str()).copied()?, l[1].as_array()?.iter().filter_map(|x| x.as_u64().map(|x| x as u32)).collect(), l[2].as_bool()?))).collect::<Option<Vec<_>>>()?;
     let pattern = Pattern {
         at: at.as_chunks::<3>().0.to_vec(),
         tris: v.as_chunks::<3>().0.to_vec(),
@@ -964,7 +980,7 @@ mod tests {
     use super::*;
 
     fn asked(expr: &str) -> Cloth {
-        let src = format!("a = Asset('SM_X')\na.add({expr}, 'Wool')\na.done()\n");
+        let src = format!("body = Figure('SK_B')\nbody.human(tris = 6000)\na = Asset('SM_X')\na.add({expr}, 'Wool')\na.done()\n");
         let r = crate::engine::Engine::default().recipe("t.star", &src).unwrap_or_else(|e| panic!("{e}"));
         let Shape::Solid(s) = &r.assets[0].parts[0].shape else { panic!("no solid") };
         let crate::recipe::Solid::Cloth(c) = s.as_ref() else { panic!("no cloth") };
@@ -973,7 +989,7 @@ mod tests {
 
     #[test]
     fn it_falls_the_same_on_any_number_of_threads_and_from_disk() {
-        for expr in ["cloth.rect(.8, .8, fabric = 'wool', rumple = 1, step = .025, pin = [(0, .4)], on = [solid.ball(.25, at = (0, 0, .25))], floor = 0)", "cloth.pillow(.4, .4, step = .03)"] {
+        for expr in ["cloth.rect(.8, .8, fabric = 'wool', rumple = 1, step = .025, pin = [(0, .4)], on = [solid.ball(.25, at = (0, 0, .25))], floor = 0)", "cloth.pillow(.4, .4, step = .03)", "cloth.curtain(.8, .6, .4, step = .03)", "cloth.tabard(.5, on = body, step = .03)", "cloth.scarf(on = body, h = .2, step = .025)"] {
             let c = asked(expr);
             let on = |n: usize| rayon::ThreadPoolBuilder::new().num_threads(n).build().unwrap().install(|| drop(&c.fall, &Files::new())).unwrap();
             let (one, four) = (on(1), on(4));

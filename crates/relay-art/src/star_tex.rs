@@ -214,6 +214,9 @@ fn color<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Rgb> {
     if let Some(s) = v.unpack_str() {
         return mats::hex(s).ok_or_else(|| anyhow::anyhow!("{what} should be a colour such as \"#8a6b4f\", not {s:?}"));
     }
+    if what.contains("glow") && (v.unpack_i32().is_some() || v.downcast_ref::<starlark::values::float::StarlarkFloat>().is_some()) {
+        anyhow::bail!("{what} is the colour it shines in, such as \"#ffcc88\", not {v}. How strongly it does is said once for the material: material(\"Lamp\", glow=\"#ffcc88\", power=3)");
+    }
     let c = vecn::<3>(v, heap, what)?;
     if c.iter().any(|x| !(0. ..=1.).contains(x)) {
         anyhow::bail!("{what} should be \"#8a6b4f\" or three numbers from 0 to 1, not `{v}`");

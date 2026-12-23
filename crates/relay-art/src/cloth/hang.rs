@@ -89,6 +89,14 @@ fn top(h: &Hang, body: &Figure, walls: &[Wall], n: usize, gap: f64, w: f64) -> R
         p.push(add(line[k - 1], mul(sub(line[k], line[k - 1]), t)));
         o.push(unit(add(away[k - 1], mul(sub(away[k], away[k - 1]), t))));
     }
+    // Where the line bends in, ways out of it meet a little further on, and threads there would start
+    // through each other: eased until all stay beside each other as far out as anything worn goes.
+    for _ in 0..4 * n * n {
+        let meet = (0..n).any(|i| { let e = sub(p[i + 1], p[i]); dot(add(e, mul(sub(o[i + 1], o[i]), 0.15)), e) < 0.8 * dot(e, e) });
+        if !meet { break }
+        let was = o.clone();
+        for i in 0..=n { let s = add(add(was[i.saturating_sub(1)], was[(i + 1).min(n)]), was[i]); if len(s) > 1e-6 { o[i] = unit(s) } }
+    }
     Ok((p, o, used))
 }
 
@@ -126,6 +134,11 @@ pub fn hung(h: &Hang, body: Option<&Figure>, walls: &[Wall], step: f64, gap: f64
         let was = far.clone();
         for i in 1..nx { for k in 1..rows { far[i][k] = was[i][k].max((was[i - 1][k] + was[i + 1][k]) / 2.) } }
     }
+    // Where one goes out past a shoulder those next to it follow at a slant: side by side, but far apart,
+    // the threads between them would snap back through the folds.
+    let most = line / nx as f64 * 0.5;
+    for i in 1..=nx { for k in 1..rows { far[i][k] = far[i][k].max(far[i - 1][k] - most) } }
+    for i in (0..nx).rev() { for k in 1..rows { far[i][k] = far[i][k].max(far[i + 1][k] - most) } }
     let threads: Vec<Vec<V>> = (0..=nx).map(|i| {
         let q = |k: usize| add(add(from[i], mul(out[i], far[i][k])), [0., 0., -(k as f64) * fine]);
         let (mut line, mut past, mut row) = (vec![from[i]], 0., 1);
@@ -169,10 +182,26 @@ pub fn round(s: &crate::recipe::Scarf, body: Option<&Figure>, walls: &[Wall], st
     // How far out the skin is each way round, at the height of the bone.
     let n = 64;
     let way = |i: f64| { let a = i / n as f64 * TAU; [a.sin(), -a.cos(), 0.] };
-    let out = |z: f64, d: V| { let mut k = 0.02; while k < 0.6 && deep(add(at(z), mul(d, k))) < gap { k += 0.002 } k };
-    let skin: Vec<f64> = (0..n).map(|i| out(mid[2], way(i as f64))).collect();
+    // Past the last thing there: what is free for less than 4 cm is a gap between plates.
+    let out = |z: f64, d: V| { let (mut k, mut free) = (0.02, 0); while k < 0.6 && free < 20 { if deep(add(at(z), mul(d, k))) < gap { free = 0 } else { free += 1 } k += 0.002 } k - free as f64 * 0.002 };
+    // A ring drawn round it goes straight over every hollow.
+    let taut = |z: f64| -> Vec<f64> {
+        let p: Vec<V> = (0..n).map(|i| mul(way(i as f64), out(z, way(i as f64)))).collect();
+        let flat = |a: V, b: V| a[0] * b[1] - a[1] * b[0];
+        (0..n).map(|i| {
+            let d = way(i as f64);
+            let mut far = len(p[i]);
+            for a in 1..n / 2 { for b in 1..n / 2 - a {
+                let (p, q) = (p[(i + n - a) % n], p[(i + b) % n]);
+                let (along, over) = (sub(q, p), flat(d, sub(q, p)));
+                if over.abs() > 1e-9 { far = far.max(flat(p, along) / over) }
+            } }
+            far
+        }).collect()
+    };
+    let skin = taut(mid[2]);
     // The narrowest there is a little above, where a neck is a neck.
-    let neck = (1..=6).map(|k| (0..n).map(|i| out(mid[2] + k as f64 * 0.01, way(i as f64))).collect::<Vec<_>>()).fold(skin, |a, b| if b.iter().sum::<f64>() < a.iter().sum() { b } else { a });
+    let neck = (1..=6).map(|k| taut(mid[2] + k as f64 * 0.01)).fold(skin, |a, b| if b.iter().sum::<f64>() < a.iter().sum() { b } else { a });
     let round = |r: &dyn Fn(usize) -> f64| (0..n).map(|i| { let (a, b) = (mul(way(i as f64), r(i)), mul(way(i as f64 + 1.), r((i + 1) % n))); len(sub(a, b)) }).sum::<f64>();
     let skin = round(&|i| neck[i]);
     // What widens under it, a neck, holds a loose ring; on a waist it has to be drawn tight.
@@ -195,6 +224,11 @@ pub fn round(s: &crate::recipe::Scarf, body: Option<&Figure>, walls: &[Wall], st
     }).collect();
     let ease = |k: usize| { let mut v: Vec<f64> = bottom_top.iter().map(|b| b[k]).collect(); for _ in 0..10 { let was = v.clone(); for i in 0..n { let m = (was[(i + n - 1) % n] + was[i] * 2. + was[(i + 1) % n]) / 4.; v[i] = if k == 0 { m.max(bottom_top[i][0]) } else { m.min(bottom_top[i][1]) } } } v };
     let (low, high) = (ease(0), ease(1));
+    // Where it stands out past the shoulders its foot does not drop down the back: cloth beside it
+    // that lies on the shoulder would be torn along.
+    let apart = |i: usize, j: usize| { let k = i.abs_diff(j); k.min(n - k) as f64 * w / n as f64 };
+    let low: Vec<f64> = (0..n).map(|i| (0..n).map(|j| low[j] - 0.5 * apart(i, j)).fold(low[i], f64::max)).collect();
+    let high: Vec<f64> = (0..n).map(|i| (0..n).map(|j| high[j] + 0.5 * apart(i, j)).fold(high[i], f64::min).max(low[i] + 0.03)).collect();
     let nx = ((w / step).round() as usize).max(12);
     let ny = ((s.h / step).round() as usize).max(4);
     let (dx, dy) = (w / nx as f64, s.h / ny as f64);
@@ -214,10 +248,17 @@ pub fn round(s: &crate::recipe::Scarf, body: Option<&Figure>, walls: &[Wall], st
         let long = |d: f64| (0..32).map(|k| { let f = |k: f64| (k / 32. * TAU).cos() * d / 2.; ((f(k as f64 + 1.) - f(k as f64)).powi(2) + (one / 32.).powi(2)).sqrt() }).sum::<f64>();
         let (mut lo, mut hi) = (0., need);
         for _ in 0..30 { let m = (lo + hi) / 2.; if long(m) < need { lo = m } else { hi = m } }
+        // How long the cloth is to each point of a fold: its threads start as long as they are.
+        let mut upto = [0f64; 65];
+        for k in 0..64 { let f = |k: usize| (k as f64 / 64. * TAU).cos() * lo / 2.; upto[k + 1] = upto[k] + ((f(k + 1) - f(k)).powi(2) + (one / 64.).powi(2)).sqrt() }
+        let whole = upto[64];
+        let phase = |l: f64| { let (k, l) = ((l / whole).floor(), l.rem_euclid(whole)); let i = upto.partition_point(|u| *u <= l).clamp(1, 64); (k + (i as f64 - 1. + (l - upto[i - 1]) / (upto[i] - upto[i - 1])) / 64.) * TAU };
+        let length = |t: f64| { let (k, f) = ((t / TAU).floor(), (t / TAU).rem_euclid(1.) * 64.); let i = (f as usize).min(63); k * whole + upto[i] + (upto[i + 1] - upto[i]) * (f - i as f64) };
+        // The folds climb as they go round, as if it were wound, and are not all as deep.
+        let begin = a + 0.5 * (2. * a + turn).sin();
         for j in 0..=ny {
-            let v = j as f64 / ny as f64;
-            // The folds climb as they go round, as if it were wound, and are not all as deep.
-            let turned = v * folds * TAU + a + 0.5 * (2. * a + turn).sin();
+            let turned = phase(length(begin) + j as f64 / ny as f64 * folds * whole);
+            let v = (turned - begin) / (folds * TAU);
             let deep = lo * (1. + 0.22 * (3. * a + turn + v * 5.).sin());
             let z = bottom + tall * v;
             let r = far(u) + deep / 2. * (1. - turned.cos()) - lo * 0.2;

@@ -193,3 +193,25 @@ fn a_scarf_lies_in_folds_under_the_chin_and_a_sash_stays_up() {
     }
     assert!(fault(&format!("{MAN}f.add(cloth.scarf(on=f, w=.2), 'Wool')")).contains("does not go round"));
 }
+
+#[test]
+fn a_scarf_over_armour_goes_round_the_neck_and_is_reported() {
+    // Between plates, a hood and the skin are gaps: what goes round them all does not go into them.
+    let f = made(&format!("{MAN}f.plate('pauldron', 'Steel')\nf.add(cloth.scarf(on=f, h=.4), 'Wool')\nf.add(cloth.cape(1.1, on=f, step=.03), 'Red', bone='spine_05')\nf.done()"));
+    let [scarf, cape] = &f.cloth[..] else { panic!("both are said: {:?}", f.cloth.len()) };
+    assert!(scarf.points > 1500 && cape.points > 500, "in the order they are worn: {} and {}", scarf.points, cape.points);
+    // Laid out torn, it went through itself in hundreds of places at the first step and never rested.
+    assert!(scarf.settled && scarf.crossings < scarf.points / 60, "{} crossings of {} points", scarf.crossings, scarf.points);
+}
+
+#[test]
+fn capes_fall_clean_on_anybody() {
+    // Where the line bends in at the shoulder blades threads started through each other, on some heights only.
+    for tall in [1.6, 1.75, 1.9] {
+        let f = made(&format!("f = Figure('SK_Man')\nf.human(height={tall}, masc=.05, tris=9000)\nf.plate('pauldron', 'Steel', lames=2, reach=(0, .55))\nf.add(cloth.cape(1.3, on=f, fabric='silk', flare=.5), 'Veil', bone='spine_05')\nf.add(cloth.cape(1.1, on=f), 'Wool', bone='spine_05')\nf.done()"));
+        for (c, n) in f.cloth.iter().zip(["the first", "the one over it"]) {
+            assert!(c.settled && c.crossings < 12 && c.inside_mm < 2., "{tall} m, {n}: {} crossings, {} mm inside", c.crossings, c.inside_mm);
+        }
+        assert_eq!(f.cloth.len(), 2);
+    }
+}

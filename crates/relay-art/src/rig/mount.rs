@@ -28,12 +28,18 @@ pub fn bones(f: &Figure, g: &[Trs]) -> Vec<BoneRecipe> {
 pub fn point(bones: &[BoneRecipe], on: &Bvh, s: &str) -> Result<(V3, V3), String> {
     let [a, b, c, x, y, z] = crate::star_lines::look(bones, s).map_err(|e| e.to_string())?.map(|x| x as f32);
     let (o, d) = ([a, b, c], unit([x, y, z]));
-    let (mut from, mut met) = (0f32, None::<f32>);
-    while let Some(h) = on.ray(add(o, mul(d, from)), d, met.map_or(0.6, |t| (WORN - (from - t)).max(0.))) {
-        let [p, q, r] = on.triangles()[h.tri as usize];
-        from += h.t + 1e-5;
-        if dot(cross(sub(q, p), sub(r, p)), d) > 0. { met = Some(from) }
-    }
+    // A ray right along where two triangles meet can slip between them: then one a hair beside it is asked.
+    let side = unit(if d[2].abs() < 0.9 { cross(d, [0., 0., 1.]) } else { cross(d, [1., 0., 0.]) });
+    let met = [0f32, 3e-4, -7e-4].iter().find_map(|by| {
+        let o = add(o, mul(add(side, cross(d, side)), *by));
+        let (mut from, mut met) = (0f32, None::<f32>);
+        while let Some(h) = on.ray(add(o, mul(d, from)), d, met.map_or(0.6, |t| (WORN - (from - t)).max(0.))) {
+            let [p, q, r] = on.triangles()[h.tri as usize];
+            from += h.t + 1e-5;
+            if dot(cross(sub(q, p), sub(r, p)), d) > 0. { met = Some(from) }
+        }
+        met
+    });
     let at = met.map(|t| add(o, mul(d, t))).ok_or_else(|| format!("there is nothing to mount it on at {s:?}: the body has no skin that way"))?;
     Ok((at, d))
 }
