@@ -314,6 +314,16 @@ fn aired(light: &mut [V3], clear: &mut [f32], air: &[V3], veil: &[f32]) {
 }
 
 impl Film {
+    /// One drawn elsewhere and clean, that is only to be printed. `sums`: samples and error squared of all its pixels.
+    #[cfg(feature = "gpu")]
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn made(size: [usize; 2], light: Vec<V3>, clear: Vec<f32>, shade: Vec<[f32; 2]>, subject: Vec<f32>, glow: Vec<V3>, sums: [f64; 2], top: u32, worst: (f32, [u32; 2]), late: bool, shot: &Shot) -> Film {
+        let n = (size[0] * size[1]).max(1) as f64;
+        let noise = (sums[1] / n).sqrt() as f32;
+        let done = !late && (top < shot.samples.clamp(1, MOST) || noise <= shot.noise);
+        Film { size, light, clear, shade, subject, glow, mean: (sums[0] / n) as f32, top, noise, worst, done, late, ..Film::empty(size[0]) }
+    }
+
     fn empty(wide: usize) -> Film {
         Film {
             size: [wide, 0], light: Vec::new(), spread: Vec::new(), clear: Vec::new(), subject: Vec::new(), shade: Vec::new(), doubt: Vec::new(), color: Vec::new(), normal: Vec::new(), glow: Vec::new(), unsure: Vec::new(), air: Vec::new(), veil: Vec::new(),

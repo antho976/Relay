@@ -325,18 +325,22 @@ impl Service {
         let out = ask.out.clone().unwrap_or_else(|| format!(".relay-art/renders/{name}.{}", if ask.video.is_some() { "mp4" } else { "png" }));
         inside(root, &out)?;
         let kept = format!(".relay-art/renders/{name}.last.json");
-        let key = {
+        // One the processor drew is as good as the card's: only one that was asked of it alone is not taken for the other.
+        let key = |by: &str| {
             let mut h = reader.seen.borrow().clone();
-            h.update(format!("{DRAWN_BY}|{out}|{ask:?}|{:?}", given.iter().map(|g| (&g.ask, g.put.0)).collect::<Vec<_>>()).as_bytes());
+            let ask = Ask { gpu: true, ..ask.clone() };
+            h.update(format!("{DRAWN_BY}|{by}|{out}|{ask:?}|{:?}", given.iter().map(|g| (&g.ask, g.put.0)).collect::<Vec<_>>()).as_bytes());
             crate::cache::hex(h.finalize().as_bytes())
         };
         if !fresh {
-            if let Some(v) = self.same(root, &kept, &key) {
+            let card = if ask.gpu { self.same(root, &kept, &key(super::gpu::CARD)) } else { None };
+            if let Some(v) = card.or_else(|| self.same(root, &kept, &key("processor"))) {
                 return Ok(v);
             }
         }
 
         let d = draw(&given, &ask, world, floor).map_err(fail)?;
+        let key = key(if d.report["drawn_by"].as_str().is_some_and(|b| b.starts_with(super::gpu::CARD)) { super::gpu::CARD } else { "processor" });
         if let Some(film) = &ask.video {
             return self.filmed(root, &d, film, &ask, (&name, &out, &kept, &key), notes);
         }

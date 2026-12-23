@@ -481,6 +481,7 @@ relief    True (green up: Godot, Unity) | "unreal": <name>.normal.png and .depth
           lights. With sheet and sizes as well. depth_span in the answer: metres from the camera to its nearest and farthest.
 Slower and cleaner: noise=.02 (default .04), samples=1024 (256), seconds=60 (120 at most unless said). denoise=False leaves grain.
 caustics=True: light gathered by glass, slow. depth=32: surfaces a path meets. exact=True: no light shared between pixels, 1 to 3 times slower, to check against.
+The graphics card draws it where one can follow rays, the processor else: drawn_by in the answer says which, and why. gpu=False: the processor.
 
 The answer, read before looking: findings (what to change; none is good), noise, stopped_by (clean | samples | time),
 subject {covers %, box, brightness, white % burnt out, black %}. A picture that stopped by time is not the same twice.

@@ -432,6 +432,8 @@ pub struct Ask {
     /// Every path followed to its end, none of its light read from what others found: slower, and
     /// what the rest is measured against.
     pub exact: bool,
+    /// The graphics card may draw it, where there is one that can.
+    pub gpu: bool,
     pub glow: bool,
     /// The way it faces and how near it is as two pictures more, for a 2D game's lights.
     pub relief: Option<crate::tex::Green>,
@@ -448,7 +450,7 @@ pub struct Ask {
 }
 
 const TOP: &[&str] = &[
-    "of", "mats", "light", "lights", "env", "camera", "size", "sizes", "crop", "zoom", "beside", "floor", "background", "exposure", "tone", "bloom", "samples", "noise", "seconds", "seed", "denoise", "caustics", "depth", "exact", "glow", "relief", "bits", "sheet", "video", "out",
+    "of", "mats", "light", "lights", "env", "camera", "size", "sizes", "crop", "zoom", "beside", "floor", "background", "exposure", "tone", "bloom", "samples", "noise", "seconds", "seed", "denoise", "caustics", "depth", "exact", "gpu", "glow", "relief", "bits", "sheet", "video", "out",
     "mood", "haze", "fog", "smoke", "motes", "halo", "rays", "vignette", "grade", "draft", "shutter",
 ];
 
@@ -697,7 +699,7 @@ impl Ask {
             of, mats: mats(o.get("mats"), "mats")?, light, lights, env: o.get("env").map(world).transpose()?, camera: view(o.get("camera").unwrap_or(&Value::Null))?, size, whole, part, beside: o.text("beside")?.map(str::to_string), sizes, floor, floor_z, back,
             exposure: o.part("exposure", 0., -20., 20.)?, tone, bloom: o.part("bloom", 0., 0., 4.)?, samples: o.part("samples", if draft { 24. } else if video.is_some() { 64. } else { 256. }, 1., super::sample::MOST as f32)? as u32, noise: o.part("noise", if draft { 0.12 } else if quick { 0.07 } else if denoise { 0.04 } else { 0.01 }, 0., 1.)?,
             seconds: o.get("seconds").map(|_| o.part("seconds", 1., 0.05, 3600.)).transpose()?, seed: o.part("seed", 0., 0., 1e6)? as u32, denoise, caustics: o.flag("caustics", false)?,
-            depth: o.part("depth", 32., 1., 64.)? as u32, exact: o.flag("exact", false)?, glow: o.flag("glow", false)?,
+            depth: o.part("depth", 32., 1., 64.)? as u32, exact: o.flag("exact", false)?, gpu: o.flag("gpu", true)?, glow: o.flag("glow", false)?,
             relief: match o.get("relief") {
                 None | Some(Value::Bool(false)) => None,
                 Some(Value::Bool(true)) => Some(crate::tex::Green::Godot),

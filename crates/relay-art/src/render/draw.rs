@@ -3,6 +3,7 @@
 
 use super::ask::{Ask, Back, Floor, ThingAsk};
 use super::eye::Eye;
+use super::gpu;
 use super::light::World;
 use super::material::{to_srgb, Material};
 use super::relief::Relief;
@@ -519,6 +520,8 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
     let open = ask.shutter * frame;
     let once = (256_000_000 / (tris * if open > 0. { 1300 } else { 260 } + ask.size[0] as usize * ask.size[1] as usize * 140 + 1)).clamp(1, rayon::current_num_threads());
     let mut drawn: Vec<(Print, Option<Print>, Option<Relief>, Said)> = Vec::with_capacity(cells.len());
+    // Of the pictures the processor drew, why.
+    let mut by_hand: Vec<String> = Vec::new();
     for (i, some) in cells.chunks(once).enumerate() {
         let left = cells.len().div_ceil(once) - i;
         let until = Instant::now() + end.saturating_duration_since(Instant::now()) / left as u32;
@@ -555,30 +558,46 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
             let mut air = Air::new(mood::thin(&ask.mood, mid, r, ground, eye), puffs, fine);
             air.lamps(&mut lights, 26);
             let least = 0.05 * eye.pixel(add(eye.at, mul(eye.back, -span[0].max(1e-6))), ask.size[0]);
-            let mut scene = Scene::over(&moments.iter().map(|m| &m[..]).collect::<Vec<_>>(), least, lights, world.clone(), catch);
-            if open > 0. && !scene.moves() && eye.goes.is_none() {
-                scene.notes.push("shutter: nothing goes about in the picture, so nothing is blurred: say a clip and its time, a thing's `speed` or `spin`, or the camera's".into());
-            }
-            scene.notes.extend(unseen);
+            let moments: Vec<&[Thing]> = moments.iter().map(|m| &m[..]).collect();
             let shot = Shot { size: ask.size, samples: ask.samples, noise: ask.noise, until: Some(until), seed: ask.seed, rules, exposure, clean: ask.denoise };
-            if !air.is_empty() {
-                scene.air = Some(Box::new(air));
-                scene.light_air(eye, ask.size, &rules, ask.seed);
+            // The card draws it where it can; where not, the processor all of it.
+            let by_card = if !ask.gpu { Err(String::new()) } else if !ask.mood.motes.is_empty() {
+                Err("it has motes".into())
+            } else if ask.relief.is_some() {
+                Err("it has a relief".into())
+            } else {
+                gpu::film(&gpu::Job { moments: &moments, least, air: &air, lights: &lights, world: &world, catch, eye, shot: &shot, pool: (!ask.exact).then_some((mid, r)), glow: ask.glow })
+            };
+            let (mut film, bytes, relief, by, mut told, moves, scene) = match by_card {
+                Ok(d) => (d.film, d.bytes, None, None, d.notes, d.moves, None),
+                Err(why) => {
+                    let mut scene = Scene::over(&moments, least, lights, world.clone(), catch);
+                    if !air.is_empty() {
+                        scene.air = Some(Box::new(air));
+                        scene.light_air(eye, ask.size, &rules, ask.seed);
+                    }
+                    if !ask.exact {
+                        super::pool::fill(&mut scene, eye, &shot, mid, r);
+                    }
+                    let film = develop(&scene, eye, &shot, ask.glow);
+                    let relief = ask.relief.map(|_| Relief::of(&scene, eye, ask.size, ask.seed, span));
+                    (film, scene.bytes(), relief, Some(why), std::mem::take(&mut scene.notes), scene.moves(), Some(scene))
+                }
+            };
+            if open > 0. && !moves && eye.goes.is_none() {
+                told.push("shutter: nothing goes about in the picture, so nothing is blurred: say a clip and its time, a thing's `speed` or `spin`, or the camera's".into());
             }
-            if !ask.exact {
-                super::pool::fill(&mut scene, eye, &shot, mid, r);
-            }
-            let mut film = develop(&scene, eye, &shot, ask.glow);
-            let bytes = scene.bytes();
-            let relief = ask.relief.map(|_| Relief::of(&scene, eye, ask.size, ask.seed, span));
+            told.extend(unseen);
             if let Some(b) = &ask.mood.behind {
                 let on = ring.as_ref().map_or_else(|| add(mid, mul(eye.up, r * 0.3)), |r| r.2);
                 b.under(&mut film, all.see(on), ask.whole, ask.part);
             }
-            for m in &ask.mood.motes {
-                m.over(&mut film, &scene, all, ask.part, r, c.time);
+            if let Some(mut scene) = scene {
+                for m in &ask.mood.motes {
+                    m.over(&mut film, &scene, all, ask.part, r, c.time);
+                }
+                scene.done();
             }
-            scene.done();
             if ask.bloom > 0. {
                 film.bloom(ask.bloom, exposure, ask.whole[0].max(ask.whole[1]));
             }
@@ -587,11 +606,12 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
                 mood::finish(&mut print, ask.mood.grade.as_ref(), ask.mood.vignette, ask.whole, ask.part);
             }
             let said = Said::of(&film, &print, exposure, bytes);
-            Ok((print, ask.glow.then(|| film.glow()), relief, said, scene.notes, there.blur))
+            Ok((print, ask.glow.then(|| film.glow()), relief, said, told, there.blur, by))
         }).collect::<Result<_, String>>()?;
-        for (p, g, r, s, n, b) in made {
+        for (p, g, r, s, n, b, by) in made {
             notes.extend(n);
             blur = blur.max(b);
+            by_hand.extend(by);
             drawn.push((p, g, r, s));
         }
     }
@@ -602,6 +622,7 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
     let mut report = all.told(ask);
     report["render_ms"] = json!(round(start.elapsed().as_secs_f32() * 1e3, 10.));
     report["tris"] = json!(tris);
+    report["drawn_by"] = json!(drawn_by(&by_hand, cells.len()));
     if !notes.is_empty() {
         report["notes"] = json!(notes);
     }
@@ -664,6 +685,13 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
         }
     }
     Ok(Drawn { print: sheet, glow: glows, relief: reliefs, sheet: Some(v), film: Vec::new(), report })
+}
+
+/// Who drew it, and where that was not the card though it was let to, why.
+fn drawn_by(by_hand: &[String], all: usize) -> String {
+    let Some(why) = by_hand.first() else { return gpu::CARD.into() };
+    let part = if by_hand.len() < all { format!("{}, {} of {all} by the ", gpu::CARD, by_hand.len()) } else { String::new() };
+    format!("{part}processor{}", if why.is_empty() { String::new() } else { format!(": {why}") })
 }
 
 /// A sheet of paper as a studio has it: flat under the subject, curving up behind it, too wide to see the end of.
