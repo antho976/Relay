@@ -395,7 +395,10 @@ pub fn hung(name: &str, swing: Swing, fabric: Fabric, p: &crate::cloth::Sewn, w:
     let (o, across) = (pts[ends.0], sub(pts[ends.1], pts[ends.0]));
     let broad = pts.iter().map(|p| dot(sub(*p, o), unit(across))).fold((f32::MAX, f32::MIN), |s, x| (s.0.min(x), s.1.max(x)));
     let place = pts.iter().zip(&far).map(|(p, d)| [if len(across) < 0.02 { 0.5 } else { (dot(sub(*p, o), unit(across)) - broad.0) / (broad.1 - broad.0).max(1e-3) }, (d / long).min(1.)]).collect();
-    let free = far.iter().map(|d| if *d == f32::MAX { 0. } else { d * 1.33 * swing.amount.max(0.5) as f32 }).collect();
+    let free: Vec<f32> = far.iter().map(|d| if *d == f32::MAX { 0. } else { d * 1.33 * swing.amount.max(0.5) as f32 }).collect();
+    if free.iter().all(|f| *f <= 0.) {
+        return Err("it is held all over, so nothing of it hangs free to swing: pin one side of it only (pin=\"top\"), or leave out swing=".into());
+    }
     let skin = kept.iter().map(|v| hang(w[*v as usize].clone())).collect();
     Ok(Sway { name: name.into(), swing, kind: Kind::Sheet { fabric, sheet: Box::new(Figure { mesh: Mesh::from_triangles(pts, &tris), skin, ..Default::default() }), whole, thick: p.t, with, free, place, round: false, open: true, size: [long, if len(across) < 0.02 { 0. } else { broad.1 - broad.0 }] }, wall: wall(under, f, false) })
 }
@@ -777,10 +780,12 @@ fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over], k: f32, care: bool) -> Run
         let least = if care && !rope { 0.007 } else { 0.002 };
         if dot(sub(*p, q), cross(sub(b, a), sub(c, a))) > 0. { d.max(least) as f64 } else if rope { -d as f64 } else if care { least as f64 } else { 0.002 }
     }).collect();
-    let air = super::motion::stands(f, c, false).1;
+    let wind = super::motion::stands(f, c, false).1;
+    // A chain goes through the air for long; a broad thing on a line of bones (a tabard, a banner) is slowed by it as cloth is.
+    let air = match &s.kind { Kind::Sheet { .. } => 4., Kind::Rope { thick, .. } => 1.5 + 30. * (thick.iter().sum::<f32>() / thick.len().max(1) as f32 - 0.02).clamp(0., 0.1) as f64 };
     // What is stiffer than its cloth is drawn back to how it was made.
     let (back, spring) = if rope { (0., 40. / amount) } else if amount < 1. { ((1. / amount - 1.) * 10., 0.) } else { (0., 0.) };
-    let loose = sway::Loose { body: &body, free: &free, back, spring, gap: &gap, wall: &tris, wind: [(air[0] / k) as f64, (air[1] / k) as f64, 0.], floor: c.stage.floor.filter(|_| care).map(|z| (z / k) as f64), care, blow: k as f64, air: if rope { 1.5 } else { 4. }, rate: rate as f64, steps: 5 };
+    let loose = sway::Loose { body: &body, free: &free, back, spring, gap: &gap, wall: &tris, wind: [(wind[0] / k) as f64, (wind[1] / k) as f64, 0.], floor: c.stage.floor.filter(|_| care).map(|z| (z / k) as f64), care, blow: k as f64, air, rate: rate as f64, steps: 5 };
     let mut x: Vec<V> = first[0].stiff.iter().map(|p| wide(*p)).collect();
     let mut v: Vec<V> = vec![[0.; 3]; x.len()];
     let mut before: Vec<&sway::Moment> = first.iter().collect();

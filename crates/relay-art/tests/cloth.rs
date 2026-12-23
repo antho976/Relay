@@ -238,6 +238,18 @@ fn what_swings_goes_on_bones_of_its_own_and_its_loop_meets() {
 }
 
 #[test]
+fn a_cloth_held_all_over_is_said_and_one_cut_to_an_outline_hangs_by_its_top() {
+    let e = Engine::default();
+    let made = |cloth: &str| e.recipe("t.star", &format!("{MAN}f.add({cloth}, 'Linen', bone = 'pelvis', swing = True)\nf.done()\nw = f.clip('Walk', loop = True)\nw.walk(1.4)\n")).and_then(|r| e.figures(None, &r, &[]).map(|mut f| f.remove(0)));
+    // So low that both its lines are all of it: nothing hangs, which once was a crash.
+    let all = made("cloth.rect(.3, .02, lay = lambda u, v: (u - .15, -.2, .98 + v), pin = ['top', 'bottom'], time = .3)").err().unwrap().to_string();
+    assert!(all.contains("held all over"), "{all}");
+    let f = made("cloth.sheet([(-.14, 0), (.14, 0), (.1, -.6), (0, -.7), (-.1, -.6)], pin = 'top', step = .03, at = (0, -.2, 1), rot = (90, 0, 0), time = .5)").unwrap();
+    let s = &f.figure.swung[0];
+    assert!(s.off_mm[0] < 8. && s.bones > 2, "{s:?}");
+}
+
+#[test]
 fn details_are_sewn_on_without_falling_again() {
     let e = Engine::default();
     let made = |src: &str| {

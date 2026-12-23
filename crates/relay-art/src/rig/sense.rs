@@ -279,7 +279,10 @@ fn of_hands(f: &Figure, rigid: &[(usize, usize)]) -> Vec<(usize, usize)> {
 }
 
 /// Something worn that moves with one bone (a sword, a cup): how far it goes into the body, at up
-/// to sixteen times. The hand that holds it, and the bones beside, do not count.
+/// to sixteen times. The hand that holds it, and the bones beside, do not count; nor does cloth
+/// that swings, which goes aside. Which way the nearest face looks only says where to look closer:
+/// behind cloth with one side, or past the edge of a plate, it says inside where there is only air,
+/// so a point counts when the whole body goes round it (a flat sheet by itself goes round half).
 fn held(s: &Seen, say: &mut Say) {
     let (f, n) = (s.f, s.c.frames.len());
     let Some(part) = f.mesh.u32s("part") else { return };
@@ -288,8 +291,10 @@ fn held(s: &Seen, say: &mut Say) {
     if rigid.is_empty() {
         return;
     }
-    // The body: faces of parts that bend.
-    let body: Vec<usize> = (0..f.mesh.faces()).filter(|t| !all.iter().any(|(p, _)| *p == part[*t] as usize)).collect();
+    // The body: faces of parts that bend, but not what hangs on bones of its own.
+    let sways = super::swing::added(f);
+    let hangs = |t: usize| f.mesh.face_verts(t).iter().any(|v| f.skin[*v as usize].iter().filter(|x| sways.get(x.0 as usize) == Some(&true)).map(|x| x.1).sum::<f32>() > 0.5);
+    let body: Vec<usize> = (0..f.mesh.faces()).filter(|t| !all.iter().any(|(p, _)| *p == part[*t] as usize) && !hangs(*t)).collect();
     if body.len() < 50 {
         return;
     }
@@ -308,6 +313,8 @@ fn held(s: &Seen, say: &mut Say) {
     let mut worst: Option<(f32, usize, usize, usize)> = None;
     for i in (0..n).step_by(step) {
         let at = f.posed(&s.c.frames[i], s.c.morphs.get(i).map_or(&[][..], |m| &m[..]));
+        let whole = std::cell::OnceCell::new();
+        let round = |q: V3| whole.get_or_init(|| relay_mesh::Winding::new(body.iter().flat_map(|&t| { let v = f.mesh.face_verts(t); (2..v.len()).map(|k| [v[0], v[k - 1], v[k]].map(|v| at[v as usize])).collect::<Vec<_>>() }).collect())).at(q) > 0.6;
         for (p, own, pts) in &what {
             let p = *p;
             // Only the body near it is looked through: a box round its points, as far again as it looks.
@@ -323,13 +330,13 @@ fn held(s: &Seen, say: &mut Say) {
                 let q = at[v as usize];
                 let Some((d, on, tri)) = tree.nearest(q, reach) else { continue };
                 let [a, b2, c] = tree.triangles()[tri as usize];
-                if dot(sub(q, on), cross(sub(b2, a), sub(c, a))) < 0. && worst.is_none_or(|w| d > w.0) {
+                if dot(sub(q, on), cross(sub(b2, a), sub(c, a))) < 0. && d > 0.01 * scale && worst.is_none_or(|w| d > w.0) && round(q) {
                     worst = Some((d, p, i, own[tri as usize]));
                 }
             }
         }
     }
-    if let Some((d, p, i, t)) = worst.filter(|w| w.0 > 0.01 * scale) {
+    if let Some((d, p, i, t)) = worst {
         let what = f.parts.get(p).cloned().unwrap_or_else(|| format!("part {p}"));
         let into = s.name(f.skin[f.mesh.face_verts(t)[0] as usize][0].0 as usize).to_string();
         let bad = if d > 0.03 * scale { Error } else { Warning };

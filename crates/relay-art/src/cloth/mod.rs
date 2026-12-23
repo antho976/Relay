@@ -213,7 +213,15 @@ fn cut(f: &Fall, files: &Files, walls: &[Wall]) -> Result<Pattern, String> {
                 p.held.extend(ends);
             }
             Pin::Line(n) => {
-                let l: Vec<u32> = p.lines.iter().filter(|l| l.0 == n).flat_map(|l| l.1.clone()).collect();
+                let mut l: Vec<u32> = p.lines.iter().filter(|l| l.0 == n).flat_map(|l| l.1.clone()).collect();
+                // A cloth cut to an outline has one line round it; its top is what of that is highest on the flat cloth.
+                if let (true, Some((k, high))) = (l.is_empty(), match n.as_str() { "top" => Some((1, true)), "bottom" => Some((1, false)), "left" => Some((0, false)), "right" => Some((0, true)), _ => None }) {
+                    let mut at = vec![0f64; p.at.len()];
+                    p.tris.iter().zip(&p.flat).for_each(|(t, f)| (0..3).for_each(|c| at[t[c] as usize] = if high { f[c][k] } else { -f[c][k] }));
+                    let hem: Vec<u32> = p.lines.iter().filter(|l| l.0 == "hem").flat_map(|l| l.1.clone()).collect();
+                    let (lo, hi) = hem.iter().map(|v| at[*v as usize]).fold((f64::MAX, f64::MIN), |(l, h), x| (l.min(x), h.max(x)));
+                    l = hem.into_iter().filter(|v| hi - at[*v as usize] <= (hi - lo) * 0.02 + f.step * 0.25).collect();
+                }
                 if l.is_empty() {
                     return Err(format!("this cloth has no line named {n:?}; it has {}", names(&p)));
                 }

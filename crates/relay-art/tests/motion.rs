@@ -416,3 +416,19 @@ f.clip("Walk", loop = True).walk(1.2)
     // The bar in the right hand swings through the thigh as the arms swing.
     assert!(said(&f, "Walk").iter().any(|(c, m)| *c == "held" && m.contains("thigh")), "{:?}", said(&f, "Walk"));
 }
+
+#[test]
+fn what_is_held_behind_open_cloth_is_not_said_to_be_inside() {
+    // A sheet with one side hangs in front of the legs and faces away from them. By which way the
+    // nearest face looks, all between it and the leg is behind it, so inside; the cup hangs in air.
+    let sheet = "f.add(solid.mesh([(-.35, -.3, .3), (.35, -.3, .3), (.35, -.3, 1.3), (-.35, -.3, 1.3)], [(0, 1, 2), (0, 2, 3)]).dense(.08), 'Front', bone = 'auto')\n";
+    let held = |at: &str| {
+        let f = made(None, &format!("{sheet}f.add(solid.box((.05, .05, .05)), 'Cup', bone = 'hand_r', at = '{at}')\nc = f.clip('Still pose', 1)\n"));
+        said(&f, "Still pose").into_iter().filter(|x| x.0 == "held").collect::<Vec<_>>()
+    };
+    for at in ["thigh_r+0,-.2,-.2", "thigh_r+-.1,-.2,-.1", "thigh_r+0,-.26,-.2"] {
+        assert!(held(at).is_empty(), "{at}: {:?}", held(at));
+    }
+    let leg = held("thigh_r+0,0,-.2");
+    assert!(leg.iter().any(|x| x.1.contains("into the body near thigh_r")), "{leg:?}");
+}
