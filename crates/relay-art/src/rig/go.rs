@@ -108,6 +108,8 @@ struct Size {
     /// The hips' joints: half their width, and how high they are as it stands.
     half: f32,
     high: f32,
+    /// How much one leg weighs on its own side: its share of the body's weight, so far out as it hangs.
+    pull: f32,
     soles: [Sole; 2],
     /// How high its heels are ([`Figure::heels`]).
     heels: f32,
@@ -187,6 +189,7 @@ impl<'a> Body<'a> {
             palm, lap,
             half: rest[legs[0][0]].t[0].abs(),
             high: hip[2],
+            pull: super::sense::weight_of(f, &rest, legs[0][0]) * rest[legs[0][0]].t[0].abs() / whole,
             heels: f.heels() as f32,
             soles: [0, 1].map(|k| Sole::new(f, &rest, legs[k][2], toes[k])),
         };
@@ -250,6 +253,16 @@ impl Plan<'_> {
         if let Some(i) = self.open.iter().position(|o| o.0 == part) { let (p, from) = self.open.remove(i); self.rests.push((p, from, t)) }
     }
 
+    /// A hand on the floor taken up and put down at another place there.
+    fn step(&mut self, k: usize, from: f64, to: f64, p: V3) {
+        let was = self.last(k);
+        self.free("hand", k, from);
+        self.hand(k, from, [was[0], was[1], was[2]]);
+        self.hand(k, (from + to) / 2., [(was[0] + p[0]) / 2., (was[1] + p[1]) / 2., was[2].max(p[2]) + 0.10 * self.b.whole]);
+        self.hand(k, to, p);
+        self.put("hand", k, to);
+    }
+
     /// Everything stays as it is until `t`.
     fn stay(&mut self, t: f64) {
         fn on<const N: usize>(k: &mut Keys<N>, t: f64) { if let Some(l) = k.last_mut() { if t > l.0 + 1e-6 { l.2 = STOP; let l = *l; k.push((t, l.1, STOP)) } } }
@@ -307,7 +320,9 @@ impl Plan<'_> {
         let (stand, high) = (self.stood(), s.high);
         let spots = self.spot;
         let side = move |k: usize, much: f32| stand[0] + (spots[k][0] - stand[0]) * much;
-        let (over_d, over_f) = (side(d, 1.25), side(f, 0.62));
+        // Over one knee, with the other leg off the floor: the more that leg weighs on its own side, the further the rest goes over.
+        let wide = (s.pull / PULL).clamp(1., 1.3);
+        let (over_d, over_f) = (side(d, 1.25 * wide), side(f, 0.62));
         match (self.at, to) {
             (At::Stand, At::Knee) => {
                 // The weight goes over the foot that stays, then the other steps back.
@@ -433,15 +448,32 @@ impl Plan<'_> {
                 self.hang(d, at(0.4));
             }
             (At::Kneel, At::Heels) | (At::Heels, At::Kneel) => {
-                let sit = to == At::Heels;
-                self.feet_to(sit, at(0.02), at(0.55));
                 // Down until the seat is on the heels.
                 let low = ((0.09 * w + s.heels * 0.10 * w + s.seat - s.knee) / s.thigh).clamp(-0.2, 0.9).acos().to_degrees();
-                let h = if sit { self.over(low) } else { self.over(4.) };
-                self.lean(at(0.55), 16., 0., 9.);
-                self.lean(at(1.), if sit { -3. } else { 2. }, 0., if sit { 9. } else { 4. });
-                self.hip(at(0.5), self.over(if sit { low * 0.5 } else { low * 0.6 }));
-                self.hip(at(1.), h);
+                // While both feet are off the floor two knees alone carry it: for as long the hips are over
+                // them and the chest a little ahead, and they go back only over insteps that lie there.
+                let (up, mid) = (self.over(2.), self.over(low * 0.55));
+                if to == At::Heels {
+                    self.hip(at(0.08), up);
+                    self.feet_to(true, at(0.08), at(0.46));
+                    self.hip(at(0.46), up);
+                    self.hip(at(0.74), mid);
+                    self.hip(at(1.), self.over(low));
+                    self.lean(at(0.12), 11., 0., 7.);
+                    self.lean(at(0.46), 11., 0., 7.);
+                    self.lean(at(0.74), 18., 0., 9.);
+                    self.lean(at(1.), -3., 0., 9.);
+                } else {
+                    self.hip(at(0.28), mid);
+                    self.hip(at(0.52), up);
+                    self.feet_to(false, at(0.54), at(0.92));
+                    self.hip(at(0.92), up);
+                    self.hip(at(1.), self.over(4.));
+                    self.lean(at(0.24), 20., 0., 10.);
+                    self.lean(at(0.54), 11., 0., 7.);
+                    self.lean(at(0.88), 11., 0., 7.);
+                    self.lean(at(1.), 2., 0., 4.);
+                }
                 for k in [0, 1] { if self.help { self.thigh(k, at(0.9), 1., 0.62) } }
             }
             (At::Kneel, At::Fours) => {
@@ -478,36 +510,40 @@ impl Plan<'_> {
                 self.see(at(1.), 4.);
             }
             (At::Fours, At::Front) => {
-                // Let down on bent arms, the hips forward and down.
+                // Let down on bent arms, the hips forward and down. The shoulders go forward by a thigh's length
+                // as they do: hands left where they bore it would lie by the hips, with wrists no hand has. One
+                // after the other goes ahead first, to where the ribs come to lie.
                 let y = (self.knee[0][1] + self.knee[1][1]) / 2.;
                 let z = s.front;
                 let h = [stand[0], y - (s.thigh * s.thigh - (z - s.knee).powi(2)).sqrt(), z];
                 let (from, up) = self.table();
-                self.hip(at(0.4), [stand[0], from[1] + (h[1] - from[1]) * 0.55, from[2] * 0.62]);
-                self.hip(at(0.74), h);
-                self.lean(at(0.4), up * 0.9, 0., up * 0.05);
-                self.lean(at(0.76), 91., 0., -4.);
+                self.step(f, at(0.10), at(0.23), self.ribs(f, h));
+                self.step(d, at(0.25), at(0.38), self.ribs(d, h));
+                self.hip(at(0.25), from);
+                self.lean(at(0.25), up * 0.86, 0., up * 0.14);
+                self.hip(at(0.57), [stand[0], from[1] + (h[1] - from[1]) * 0.55, from[2] * 0.62]);
+                self.hip(at(0.83), h);
+                self.lean(at(0.57), up * 0.9, 0., up * 0.05);
+                self.lean(at(0.84), 91., 0., -4.);
                 self.see(at(1.), 80.);
-                for k in [0, 1] {
-                    let p = self.last(k);
-                    // Where they bore it they stay, by its ribs.
-                    self.hand(k, at(0.), [p[0], p[1], p[2]]);
-                }
-                self.rest("seat", at(0.75));
-                self.rest("back", at(0.77));
+                self.rest("seat", at(0.84));
+                self.rest("back", at(0.85));
             }
             (At::Front, At::Fours) => {
                 let (hip, up) = self.table();
-                self.lift("seat", at(0.12));
-                self.lift("back", at(0.1));
-                self.hip(at(0.1), self.hips.last().map_or(hip, |h| h.1));
-                self.hip(at(0.55), [stand[0], hip[1] - s.thigh * 0.45, hip[2] * 0.62]);
-                self.hip(at(1.), hip);
-                self.lean(at(0.25), 84., 0., -6.);
-                self.lean(at(0.6), up * 0.84, 0., up * 0.06);
-                self.lean(at(1.), up * 0.86, 0., up * 0.14);
-                self.see(at(0.5), 50.);
+                self.lift("seat", at(0.10));
+                self.lift("back", at(0.08));
+                self.hip(at(0.08), self.hips.last().map_or(hip, |h| h.1));
+                self.hip(at(0.46), [stand[0], hip[1] - s.thigh * 0.45, hip[2] * 0.62]);
+                self.hip(at(0.80), hip);
+                self.lean(at(0.21), 84., 0., -6.);
+                self.lean(at(0.50), up * 0.84, 0., up * 0.06);
+                self.lean(at(0.80), up * 0.86, 0., up * 0.14);
+                self.see(at(0.42), 50.);
                 self.see(at(1.), 42.);
+                // And back under the shoulders, once the knees carry it again.
+                self.step(d, at(0.66), at(0.80), self.palm(d, hip));
+                self.step(f, at(0.82), at(0.96), self.palm(f, hip));
             }
             (At::Stand, At::Sit) => {
                 let h = self.sat();
@@ -716,6 +752,12 @@ impl Plan<'_> {
         [hip[0] + s.wide * 1.02 * SIGN[k], hip[1] - s.trunk * up.to_radians().sin() - 0.01 * s.whole, s.palm + 0.02 * s.whole]
     }
 
+    /// A hand by the ribs of a body on its front with its hips at `hip`: its forearm upright, the elbow behind the shoulder.
+    fn ribs(&self, k: usize, hip: V3) -> V3 {
+        let s = self.b;
+        [hip[0] + s.wide * 1.3 * SIGN[k], hip[1] - s.trunk + 0.4 * s.arm, s.palm + 0.02 * s.whole]
+    }
+
     /// The hips on a seat: the shins as upright as its height lets them be.
     fn sat(&self) -> V3 {
         let (s, c) = (self.b, self.stood());
@@ -820,13 +862,14 @@ fn seconds(from: At, to: At) -> f64 {
         (At::Knee, At::Kneel) => 1.05,
         (At::Kneel, At::Knee) => 1.2,
         (At::Knee, At::Stand) => 1.3,
-        (At::Kneel, At::Heels) | (At::Heels, At::Kneel) => 0.8,
+        (At::Kneel, At::Heels) | (At::Heels, At::Kneel) => 1.2,
         (At::Kneel, At::Fours) => 1.1,
         (At::Fours, At::Kneel) => 1.,
         (At::Stand, At::Sit) => 1.4,
         (At::Stand, At::Floor) => 2.3,
         (At::Floor, At::Stand) => 2.8,
-        (At::Fours, At::Front) | (At::Front, At::Fours) => 2.,
+        (At::Fours, At::Front) => 2.7,
+        (At::Front, At::Fours) => 2.5,
         _ => 1.5,
     }
 }
@@ -1010,6 +1053,12 @@ fn moved_to(b: &Body, first: &[Trs], g0: &[Trs], last: &[Trs], yaw: &Q) -> Vec<T
     p
 }
 
+/// How much a person's leg weighs on its own side ([`Size::pull`]).
+const PULL: f32 = 0.0217;
+
+/// Up to this share of its length a leg goes just where its foot is asked for, off the floor.
+const EASY: f32 = 0.95;
+
 /// One moment of the plan as a pose.
 fn pose(b: &Body, p: &Plan, first: &[Trs], t: f64, breath: f32, yaw: &Q, world: &dyn Fn(V3) -> V3) -> Vec<Trs> {
     let (f, s) = (b.f, &b.size);
@@ -1050,8 +1099,16 @@ fn pose(b: &Body, p: &Plan, first: &[Trs], t: f64, breath: f32, yaw: &Q, world: 
     for (k, leg) in b.legs.iter().enumerate() {
         let v = along(&p.feet[k], t, None);
         let g = globals(&f.joints, &o);
-        let (hip, ankle) = (g[leg[0]].t, world([v[0], v[1], v[2]]));
+        let (hip, mut ankle) = (g[leg[0]].t, world([v[0], v[1], v[2]]));
         let d = unit(sub(ankle, hip));
+        // A foot in the air is not reached for with a leg pulled straight: from bent to that a knee goes in one frame.
+        let (all, name) = (s.thigh + s.shin, ["foot_l", "foot_r"][k]);
+        let much = len(sub(ankle, hip)) / all;
+        if much > EASY {
+            let off = p.rests.iter().filter(|r| r.0 == name).map(|r| (r.1 - t).max(t - r.2).max(0.)).fold(f64::MAX, f64::min);
+            let less = EASY + (0.999 - EASY) * (1. - (-(much - EASY) / (0.999 - EASY)).exp());
+            ankle = add(hip, mul(d, all * (much + (less - much) * super::fitted::ease((off / (0.12 * s.slow)) as f32))));
+        }
         let out = turn(*yaw, [0.10 * SIGN[k], 0., 0.]);
         let pole = add(hip, mul(add(cross(d, left), out), 20. * s.whole));
         // Turned about its left first, as a hip and a knee turn: straight from how they hang to how a deep

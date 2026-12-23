@@ -451,6 +451,27 @@ fn a_heeled_sandal_shows_the_foot_it_stands_up() {
 }
 
 #[test]
+fn it_sits_back_on_its_heels_and_stays_over_what_carries_it() {
+    for who in ["masc=.1, ", "'elf', masc=.1, weight=.3, ", "'giant', masc=.1, weight=.3, ", "'giant', masc=.5, weight=1, ", "'dwarf', masc=.1, weight=.3, "] {
+        // It stays there a while; not a giant or a dwarf, whose insteps are so thick that the soles over them are not seen to carry.
+        let clips = format!("k = f.clip('Heels')\nk.go('heels'{})\nk.go('stand')\n", if who.starts_with('\'') && !who.contains("elf") { "" } else { ", hold=1" });
+        for on in ["", "f.shoes('pump', 'Leather')"].into_iter().skip(usize::from(who.contains("dwarf"))) {
+            let bad = told(&body(who, on, &clips), &["balance", "jump"]);
+            assert!(bad.is_empty(), "{who}{on}: {bad:?}");
+        }
+    }
+}
+
+#[test]
+fn no_hand_jumps_as_a_body_lets_itself_down() {
+    let clips = "k = f.clip('Lie')\nk.go('lie')\nk.go('stand')\n";
+    for (who, on) in [("'elf', masc=.1, weight=.3, ", ""), ("'elf', masc=.1, weight=.3, ", "f.shoes('pump', 'Leather')"), ("height=.8, masc=.1, ", "f.shoes('pump', 'Leather')"), ("height=1.66, masc=.1, ", ""), ("height=1.7, legs=1.15, masc=.1, ", ""), ("height=1.7, legs=.88, masc=.3, ", "")] {
+        let bad = told(&body(who, on, clips), &["jump", "balance"]);
+        assert!(bad.is_empty(), "{who}{on}: {bad:?}");
+    }
+}
+
+#[test]
 fn what_comes_through_is_told_by_the_size_of_the_body() {
     use relay_art::rig::poke::pokes;
     // Half a metre tall, its other leg is nearer to a boot than a person's skin is to a sleeve: that is nothing come through.

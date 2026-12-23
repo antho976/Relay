@@ -356,7 +356,9 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
 - **Down and up** (`rig/go.rs`, `go()`): a move is where hips, back, feet and hands go and when, sized by the body's own bones and
   skin, and what rests from when until when; `touch()`'s search then puts the skin there. The way from one pose to another is
   the shortest through those a body passes: to its back by way of a seat on the floor, to its front by knees and hands. Time goes
-  with the root of size: a 5.2 m giant takes 1.8 times as long as a person.
+  with the root of size: a 5.2 m giant takes 1.8 times as long as a person. The hips stay over what carries the body: over the knees while
+  both feet are off the floor on the way to its heels, and over one knee the further the more the free leg weighs. Before it lets itself down
+  on its front each hand steps ahead to where the ribs will lie.
 - **What stands round it** (`rig/stage.rs`, `scene()`): solids or files in the figure's space, for `touch()`, `go("sit")`, `reach()`
   (a hand goes over an edge, not through it), cloth that swings, the checks and `art_film`. No file has them.
 - **Another body's clip** (`use`) pairs bones by plain name (Unreal, Mixamo, Blender and plain ones;

@@ -80,6 +80,13 @@ fn masses(f: &Figure, rest: &[Trs]) -> Vec<(f32, V3)> {
     }).collect()
 }
 
+/// The share of a body's weight that is of this joint and what hangs on it.
+pub(super) fn weight_of(f: &Figure, rest: &[Trs], joint: usize) -> f32 {
+    let mass = masses(f, rest);
+    let of = |all: bool| mass.iter().enumerate().filter(|(j, _)| all || super::motion::under(f, *j, joint)).map(|(_, m)| m.0).sum::<f32>();
+    of(false) / of(true).max(1e-9)
+}
+
 /// How thick what is of each material is, all told: what it holds inside by its surface. A man is some
 /// centimetres, a cape under two millimetres: square metres of silk, and next to no weight.
 fn thickness(f: &Figure) -> Vec<f32> {
