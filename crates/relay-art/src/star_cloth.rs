@@ -79,7 +79,7 @@ fn cloth<'v>(b: &Bound<'v>, cut: Cut, step: f64, usual: &str, time: f64, eval: &
     let mut fabric = *fabric;
     let stiff = above(b.f64("stiff", 1.)?, &b.what("stiff"))?;
     // Wrinkles at the seams make a pillow, and those at the elbows a sleeve: what is blown up or worn is of the softer kinds.
-    fabric.bend *= stiff * match cut { Cut::Pillow { .. } => 0.1, Cut::Cushion { .. } => 0.25, Cut::Wear(_) => 0.4, _ => 1. };
+    fabric.bend *= stiff * match cut { Cut::Pillow { .. } => 0.1, Cut::Cushion { .. } => 0.25, Cut::Wear(_) => 0.4, Cut::Scarf(_) => 0.12, _ => 1. };
     fabric.shear *= stiff.sqrt();
     fabric.weight *= above(b.f64("heavy", 1.)?, &b.what("heavy"))?;
     let t = fault(&b.what("t"), b.f64("t", *t)?, 0., 0.05)?;
@@ -90,7 +90,7 @@ fn cloth<'v>(b: &Bound<'v>, cut: Cut, step: f64, usual: &str, time: f64, eval: &
     let closed = matches!(cut, Cut::Pillow { .. } | Cut::Cushion { .. });
     let placed = b.get("at").is_some() || b.get("rot").is_some() || b.get("m").is_some();
     // A turn with no place is a turn over what is under it, which is not known yet: it is where it says.
-    let at = if placed || matches!(cut, Cut::Rect { lay: Some(_), .. } | Cut::Curtain { .. } | Cut::Wear(_) | Cut::Hang(_)) { Some(b.place(heap)?) } else { None };
+    let at = if placed || matches!(cut, Cut::Rect { lay: Some(_), .. } | Cut::Curtain { .. } | Cut::Wear(_) | Cut::Hang(_) | Cut::Scarf(_)) { Some(b.place(heap)?) } else { None };
     let mut on = under(b, eval)?;
     let cut = match cut {
         Cut::Wear(w) => {
@@ -110,6 +110,10 @@ fn cloth<'v>(b: &Bound<'v>, cut: Cut, step: f64, usual: &str, time: f64, eval: &
         if on.is_empty() { anyhow::bail!("say who it hangs on: on=f, a Figure") }
         if placed { anyhow::bail!("it hangs where along= says: it takes no at, rot or m") }
         if pin.is_empty() { pin.push(Pin::Line("top".into())) }
+    }
+    if let Cut::Scarf(_) = cut {
+        if on.is_empty() { anyhow::bail!("say who wears it: on=f, a Figure") }
+        if placed { anyhow::bail!("it goes round= a bone: it takes no at, rot or m") }
     }
     // A cushion with nothing under it is blown up where it is.
     let floats = closed && on.is_empty() && floor.is_none() && pin.is_empty();
@@ -279,6 +283,17 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
         let k = tall(&b, eval)?;
         let along = [(0.1, 0.02), (0.085, 0.11), (0.045, 0.165), (0., 0.18), (-0.045, 0.165), (-0.085, 0.11), (-0.1, 0.02)].iter().map(|(x, z)| by("head", [*x, -0.01, *z], k)).collect();
         super::star_cloth::hang(&b, along, Some([0., 1., 0.]), [0., 0.75 * k, 0.1], "silk", eval)
+    }
+
+    /// A ring of cloth bunched up round the neck; round="spine_01" is a sash. `w` round it, `h` from edge to edge.
+    fn scarf<'v>(#[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<SolidValue> {
+        const N: &[&str] = with_common!("h", "w", "folds", "round");
+        let b = bind("cloth.scarf", N, 0, &args.items, &kwargs)?;
+        let k = tall(&b, eval)?;
+        let at = b.string("round", "neck_01")?;
+        let (w, h) = (fault("cloth.scarf() `w`", b.f64("w", 0.)?, 0., 20.)?, above(b.f64("h", 0.42 * k)?, "cloth.scarf() `h`")?);
+        let folds = fault("cloth.scarf() `folds`", b.f64("folds", (h / 0.08).round().clamp(2., 7.))?, 1., 12.)? as u32;
+        super::star_cloth::cloth(&b, Cut::Scarf(Box::new(crate::recipe::Scarf { w, h, at, folds })), step_for(if w > 0. { w } else { 0.8 * k } * h, 6000.), "linen", 2., eval)
     }
 
     /// Two sheets sewn all round and blown up: `fill` 1 is as tight as they go.

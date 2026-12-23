@@ -15,6 +15,7 @@ pub mod paint;
 pub mod shot;
 pub mod skin;
 pub mod uv;
+pub mod way;
 
 use crate::finish::Finished;
 use crate::recipe::{AssetRecipe, Part, Shape, Solid, Span};

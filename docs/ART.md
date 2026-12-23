@@ -234,6 +234,12 @@ corners say of it, a flat face by its plane, a cloth by its piece, and draws for
 filigree grows into the rest as circles that touch, the largest first, each turning the other way from the one it grew from, with leaves and buds in the
 gaps. A panel that is the same on both sides gets a pattern that is. `solid.openwork(...)` is the same design as wires, joined into one piece.
 
+Lines (`star_lines.rs`, `tex/way.rs`): `tex.inlay(f.seams("suit"))` lets gold into a suit along the seams a tailor would sew. `f.seams` knows some
+thirty by name; `f.line(["spine_05@50", "pelvis@10"])` and `f.ring("calf_l:.3")` are one's own, by bone, share along it and degrees round it. Such a
+point is a place inside the body and the way out from it, so the same line is right on a thin body and a stout one. It is looked for on the material
+that asks for it and lies there under a cape or a plate; a ray that goes three times as far as the line's others has met something else, a chest
+from an arm, and the line is broken there. A line mostly without its material under it is said in the build's notes.
+
 ## Animation
 
 A clip is a list of things done in order, each on what is there so far. Turns are degrees from rest
@@ -585,7 +591,7 @@ f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")  # over them
 ### Cloth hung on a body
 
 `cloth.hang(h, along=[places], on=f)` hangs cloth from a line of places on a Figure (`cloth/hang.rs`); `cloth.cape`, `cloth.tabard` and
-`cloth.veil` are lines of it ready made. The line is brought out of the last thing there is that way, never into the gap between skin and
+`cloth.veil` are lines of it ready made. `cloth.scarf(on=f)` is a ring sewn shut, started as a stack of folds just off the skin and let fall. The line is brought out of the last thing there is that way, never into the gap between skin and
 armour, and drawn taut. Each thread starts as far out as the outermost thing at its height, never goes back in under what it fell over, and comes
 to a ledge at a slant; what is wider than its line starts in folds. So the fall begins clear of a body in plates, belts and collars. A body with
 plates is one skin to all cloth that falls on it (`wear::wrapped`): there is no getting between two plates.

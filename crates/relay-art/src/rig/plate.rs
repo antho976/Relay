@@ -42,7 +42,11 @@ pub fn place(f: &Figure, g: &[Trs], s: &str) -> Result<V3, String> {
     let j = super::make::bone(f, bone)?;
     let mut p = g[j].t;
     if share != 0. {
-        let end = (0..f.joints.len()).filter(|k| f.joints[*k].parent == Some(j)).map(|k| g[k].t).max_by(|a, b| len(sub(*a, p)).total_cmp(&len(sub(*b, p))));
+        // In the middle of the body it goes on to the next in the middle.
+        let middle = |k: usize| g[k].t[0].abs() < 1e-4;
+        let on = |k: &usize| f.joints[*k].parent == Some(j);
+        let mid = middle(j) && (0..f.joints.len()).any(|k| on(&k) && middle(k));
+        let end = (0..f.joints.len()).filter(|k| on(k) && (!mid || middle(*k))).map(|k| g[k].t).max_by(|a, b| len(sub(*a, p)).total_cmp(&len(sub(*b, p))));
         let end = match end {
             Some(e) => e,
             // The last bone of a line goes on as the one before it did.

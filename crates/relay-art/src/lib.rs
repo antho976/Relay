@@ -34,6 +34,7 @@ mod star_solid;
 mod star_figure;
 mod star_plate;
 mod star_human;
+mod star_lines;
 mod star_physics;
 mod star_tex;
 mod star_world;

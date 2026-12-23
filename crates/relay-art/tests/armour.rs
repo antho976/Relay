@@ -172,3 +172,24 @@ fn a_cowl_lies_over_bare_arms_and_keeps_its_seams() {
     }
     assert_eq!(bad, 0, "edges far longer in the layout than on the cloth");
 }
+
+#[test]
+fn a_scarf_lies_in_folds_under_the_chin_and_a_sash_stays_up() {
+    let f = made(&format!("{MAN}f.add(cloth.scarf(on=f), 'Wool')\nf.add(cloth.scarf(.2, on=f, round='spine_02', fabric='silk'), 'Sash', bone='spine_02')\nf.done()"));
+    for (name, lo, hi, tall, laid) in [("Wool", 1.2, 1.62, 0.33, 0.42), ("Sash", 0.95, 1.25, 0.2, 0.2)] {
+        let at = off(&f, name);
+        let deep = at.iter().map(|p| p.1).fold(f32::MAX, f32::min);
+        assert!(deep > -0.004, "{name}: {deep} deep");
+        let (z0, z1) = at.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p.0[2]), b.max(p.0[2])));
+        assert!(z0 > lo && z1 < hi && z1 - z0 < tall, "{name}: from {z0} to {z1}");
+        // On both sides, before and behind.
+        for (k, s) in [(0, 1.), (0, -1.), (1, 1.), (1, -1.)] { assert!(at.iter().any(|p| p.0[k] * s > 0.06), "{name} is not all round") }
+        // It is bunched up: far more cloth than a smooth band of its height has.
+        let k = f.parts.iter().position(|p| p == name).unwrap() as u32;
+        let own: Vec<usize> = (0..f.mesh.faces()).filter(|t| f.mesh.u32s("part").unwrap()[*t] == k).collect();
+        let area = own.iter().map(|t| f.mesh.face_area(*t)).sum::<f32>() / 2.;
+        let round = area / laid;
+        assert!((0.5..1.3).contains(&round), "{name}: {area} square metres, {round} m round");
+    }
+    assert!(fault(&format!("{MAN}f.add(cloth.scarf(on=f, w=.2), 'Wool')")).contains("does not go round"));
+}

@@ -23,7 +23,7 @@ fn spot(f: &Figure, g: &[Trs], s: &Spot) -> Result<V3, String> {
     }
 }
 
-pub(super) fn bone(f: &Figure, name: &str) -> Result<usize, String> {
+pub(crate) fn bone(f: &Figure, name: &str) -> Result<usize, String> {
     f.joint(name).ok_or_else(|| {
         let names: Vec<&str> = f.joints.iter().map(|j| j.name.as_str()).collect();
         format!("no bone named {name}{}", crate::nearest(name, &names).map(|n| format!("; did you mean {n}?")).unwrap_or_default())

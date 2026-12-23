@@ -3,8 +3,9 @@
 //! for (dirt in a groove, wear on a crest), and the heights' slopes become the normal map.
 
 use super::bake::{High, Model, Under, NONE};
-use super::field::{Batch, Field, Frame, How, Laid, Pattern, Probes, Scene, Small, Worked};
+use super::field::{Batch, Field, Frame, How, Pattern, Probes, Scene, Small, Worked};
 use super::orn::{self, Place};
+use super::way::{Ground, Laid, Way};
 use super::{Kind, Layer, Paint, Rgb};
 use rayon::prelude::*;
 use relay_mesh::bvh::Bvh;
@@ -288,12 +289,24 @@ fn byte(x: f32) -> u8 {
 }
 
 /// Puts on a surface the lines, stitches and stamps that some fields name.
-pub(crate) fn lay(named: &[&Field], px: f32, body: impl Fn() -> Bvh, scene: &mut Scene) {
+///
+/// `worn`: whether each face of the body is of a material that asks for a line, None for all of them.
+pub(crate) fn lay(named: &[&Field], px: f32, body: impl Fn() -> Bvh, worn: impl Fn(&Way) -> Option<Vec<bool>>, scene: &mut Scene) -> Vec<f32> {
     let has = |f: &Field| match f { Field::Ornament { of, .. } => of.place != Place::Panels, f => matches!(f, Field::Line { .. } | Field::Stitch { .. } | Field::Stamp { .. }) };
     if !named.iter().any(|f| has(f)) {
-        return;
+        return Vec::new();
     }
     let tree = body();
+    // A tree for each set of materials that has lines of its own.
+    let mut owns: Vec<(Vec<bool>, Bvh)> = Vec::new();
+    let mut laid = |way: &Way| {
+        let own = worn(way).map(|w| owns.iter().position(|o| o.0 == w).unwrap_or_else(|| {
+            let some = tree.triangles().iter().zip(&w).filter(|(_, w)| **w).map(|(t, _)| *t).collect();
+            owns.push((w, Bvh::new(some)));
+            owns.len() - 1
+        }));
+        Laid::new(way, &Ground { all: &tree, own: own.map(|k| &owns[k].1) })
+    };
     let (lo, hi) = tree.bounds();
     // The nearest of the surface to a point, and the ways across, up and out there.
     let stands = |at: &P3, up: &P3, dir: &Option<P3>| -> Option<(V3, [V3; 3])> {
@@ -310,16 +323,17 @@ pub(crate) fn lay(named: &[&Field], px: f32, body: impl Fn() -> Bvh, scene: &mut
         match f {
             Field::Ornament { of, .. } if of.place != Place::Panels && !scene.sets.iter().any(|s| s.0 == **of) => {
                 if let Place::Along(points) = &of.place {
-                    if !scene.lines.iter().any(|l| l.is(points)) { scene.lines.push(Laid::new(points, &tree)) }
+                    if !scene.lines.iter().any(|l| l.is(points)) { scene.lines.push(laid(points)) }
                 }
                 let found = orn::placed(of, px, &scene.lines, stands);
                 scene.sets.push(((**of).clone(), found));
             }
-            Field::Line { points, .. } | Field::Stitch { points, .. } if !scene.lines.iter().any(|l| l.is(points)) => scene.lines.push(Laid::new(points, &tree)),
+            Field::Line { points, .. } | Field::Stitch { points, .. } if !scene.lines.iter().any(|l| l.is(points)) => scene.lines.push(laid(points)),
             Field::Stamp { at, up, dir, .. } => scene.stamps.extend(stands(at, up, dir).map(|(on, ways)| ((*f).clone(), on, ways))),
             _ => {}
         }
     }
+    scene.lines.iter().map(|l| l.lost).collect()
 }
 
 pub fn paint(ask: &Ask, probes: Probes) -> Done {
@@ -349,7 +363,17 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
     let marks: Vec<&String> = { let mut all = Vec::new(); coats.iter().flat_map(|l| l.fields()).chain(&ask.shade).for_each(|f| f.each(&mut |x| if let Field::Mark(n) = x { if !all.contains(&n) { all.push(n) } })); all };
     scene.marks = marks.iter().filter_map(|n| match body.layer(&format!("mark:{n}")).filter(|l| l.domain == Domain::Point).map(|l| &l.data) { Some(Data::F32(v)) => Some((n.to_string(), v.to_vec())), _ => None }).collect();
     let mut notes = Vec::new();
-    lay(&named, px, || Bvh::of(body), &mut scene);
+    // Which faces wear a line: those whose material's coats ask for it.
+    let worn = |w: &Way| {
+        let asks = |l: &Layer| l.fields().any(|x| { let mut any = false; x.each(&mut |x| any |= match x { Field::Line { points, .. } | Field::Stitch { points, .. } => points == w, Field::Ornament { of, .. } => matches!(&of.place, Place::Along(p) if p == w), _ => false }); any });
+        let slot = body.u32s("mat").filter(|_| !ask.over.iter().any(|l| asks(l)))?;
+        let uses: Vec<bool> = ask.layers.iter().map(|l| l.as_ref().is_some_and(|l| l.iter().any(|l| asks(l)))).collect();
+        let on: Vec<bool> = slot.iter().map(|s| uses.get(*s as usize).copied().unwrap_or(false)).collect();
+        (on.iter().any(|x| !x) && on.iter().any(|x| *x)).then_some(on)
+    };
+    if lay(&named, px, || Bvh::of(body), worn, &mut scene).iter().any(|l| *l > 0.4) {
+        notes.push("a line has little of its material under it, and is mostly not there: put it on the material it runs over".into());
+    }
     let sheets = named.iter().any(|f| matches!(f, Field::Ornament { of, .. } if of.place == Place::Panels)).then(|| orn::Sheets::new(ask.model));
     for f in &named {
         let Field::Ornament { of, .. } = f else { continue };

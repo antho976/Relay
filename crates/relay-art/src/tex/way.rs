@@ -1,0 +1,221 @@
+//! Lines of a recipe laid on a model's surface: a seam, an inlay, a band of ornament. Each is
+//! written as points near the surface, or as places inside a body and the way to look out of it
+//! from there, which finds the same line of a chest on a thin body and a stout one.
+
+use super::field::Batch;
+use relay_mesh::bvh::Bvh;
+use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
+use serde::Serialize;
+
+type P3 = [f64; 3];
+
+/// Under what lies over it, a line is looked for this far, in metres: a suit under a cape.
+const UNDER: f32 = 0.06;
+/// Layers of one thing nearer than this to each other are one: the outer of them wears the line.
+const LAYERS: f32 = 0.02;
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum On {
+    /// The nearest of the surface to it.
+    Near(P3),
+    /// What is met from there on the way out.
+    Out(P3, P3),
+}
+
+/// One line or several, each by itself.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct Way(pub Vec<Vec<On>>);
+
+impl From<&[P3]> for Way {
+    fn from(p: &[P3]) -> Way {
+        Way(vec![p.iter().map(|p| On::Near(*p)).collect()])
+    }
+}
+
+/// What a line is laid on: all there is, and the part of it that wears the line.
+pub struct Ground<'a> {
+    pub all: &'a Bvh,
+    /// None: all of it does.
+    pub own: Option<&'a Bvh>,
+}
+
+impl Ground<'_> {
+    fn far(&self) -> f32 {
+        let (lo, hi) = self.all.bounds();
+        len(sub(hi, lo))
+    }
+
+    fn near(&self, p: V3) -> Option<(V3, V3)> {
+        let faced = |b: &Bvh, t: u32| { let [x, y, z] = b.triangles()[t as usize]; unit(cross(sub(y, x), sub(z, x))) };
+        let (lo, _) = self.all.bounds();
+        let (_, q, t) = self.all.nearest(p, self.far() * 2. + len(sub(p, lo)))?;
+        match self.own {
+            None => Some((q, faced(self.all, t))),
+            Some(own) => own.nearest(q, UNDER).map(|(_, q, t)| (q, faced(own, t))),
+        }
+    }
+
+    /// Where it comes out, which way the surface faces there, and how far that was.
+    fn out(&self, o: V3, d: V3) -> Option<(V3, V3, f32)> {
+        // A ray exactly on an edge can slip between its two faces, and the middle of a body is all edges.
+        self.through(o, d).or_else(|| self.through(add(o, [3e-4, 2e-4, 3e-4]), d))
+    }
+
+    fn through(&self, o: V3, d: V3) -> Option<(V3, V3, f32)> {
+        let b = self.own.unwrap_or(self.all);
+        let (mut from, mut met, far) = (0f32, None::<(f32, V3)>, self.far());
+        loop {
+            let most = met.map_or(far, |(t, _)| LAYERS - (from - t));
+            let Some(h) = b.ray(add(o, mul(d, from)), d, most) else { break };
+            let [x, y, z] = b.triangles()[h.tri as usize];
+            let n = unit(cross(sub(y, x), sub(z, x)));
+            from += h.t + 1e-5;
+            // Going out of it, not into the next thing.
+            if dot(n, d) > 0. { met = Some((from, n)) }
+        }
+        met.map(|(t, n)| (add(o, mul(d, t)), n, t))
+    }
+}
+
+/// A line of the recipe laid on the surface.
+pub struct Laid {
+    way: Way,
+    segs: Vec<Seg>,
+    /// How much of it found nothing to lie on, 0 to 1.
+    pub lost: f32,
+}
+
+struct Seg {
+    a: V3,
+    b: V3,
+    n: V3,
+    from: f32,
+    long: f32,
+}
+
+impl Laid {
+    /// Walked in small steps, each put on the surface; then eased, since from a little way off the
+    /// nearest place jumps from fold to fold. Where there is nothing to lie on the line is broken.
+    pub fn new(way: &Way, on: &Ground) -> Laid {
+        let step = (on.far() * 0.005).max(0.002);
+        let narrow = |p: P3| p.map(|x| x as f32);
+        let (mut from, mut segs, mut all, mut lost) = (0f32, Vec::new(), 0usize, 0usize);
+        for strand in &way.0 {
+            let mut at: Vec<Option<(V3, V3)>> = Vec::new();
+            let put = |o: &On| match o { On::Near(p) => on.near(narrow(*p)), On::Out(p, d) => on.out(narrow(*p), unit(narrow(*d))).map(|(p, n, _)| (p, n)) };
+            // How far out each was found: a ring round an arm that meets the chest is off the arm there.
+            let mut reach: Vec<f32> = Vec::new();
+            let mut looked: Vec<(usize, f32)> = Vec::new();
+            for w in strand.windows(2) {
+                let ends = [put(&w[0]), put(&w[1])];
+                let apart = match (&w[0], &w[1], ends) {
+                    (On::Near(a), On::Near(b), _) => len(sub(narrow(*b), narrow(*a))),
+                    (.., [Some(a), Some(b)]) => len(sub(b.0, a.0)),
+                    (On::Out(a, _) | On::Near(a), On::Out(b, _) | On::Near(b), _) => len(sub(narrow(*b), narrow(*a))),
+                };
+                let n = (apart / step).ceil().clamp(1., 400.) as usize;
+                for i in usize::from(!at.is_empty())..=n {
+                    let t = i as f32 / n as f32;
+                    at.push(match (&w[0], &w[1]) {
+                        (On::Out(a, da), On::Out(b, db)) => on.out(lerp(narrow(*a), narrow(*b), t), unit(lerp(unit(narrow(*da)), unit(narrow(*db)), t))).map(|(p, n, far)| { looked.push((at.len(), far)); reach.push(far); (p, n) }),
+                        (On::Near(a), On::Near(b)) => on.near(lerp(narrow(*a), narrow(*b), t)),
+                        _ => ends[0].zip(ends[1]).and_then(|(a, b)| on.near(lerp(a.0, b.0, t))),
+                    });
+                }
+            }
+            if !reach.is_empty() {
+                let k = reach.len() / 2;
+                let usual = *reach.select_nth_unstable_by(k, f32::total_cmp).1;
+                looked.iter().filter(|l| l.1 > usual * 3.).for_each(|l| at[l.0] = None);
+            }
+            all += at.len();
+            lost += at.iter().filter(|p| p.is_none()).count();
+            // One that comes back to where it began is a ring.
+            let round = at.len() > 8 && at[0].zip(at[at.len() - 1]).is_some_and(|(a, b)| len(sub(a.0, b.0)) < step * 0.5);
+            for run in at.split(|p| p.is_none()) {
+                let mut at: Vec<(V3, V3)> = run.iter().flatten().copied().collect();
+                let ring = round && at.len() == run.len() && lost == 0;
+                for _ in 0..3 {
+                    for _ in 0..4 {
+                        let had = at.clone();
+                        for i in 1..at.len().saturating_sub(1) {
+                            at[i].0 = add(mul(had[i].0, 0.5), mul(add(had[i - 1].0, had[i + 1].0), 0.25));
+                        }
+                        if let (true, n) = (ring, had.len()) {
+                            at[0].0 = add(mul(had[0].0, 0.5), mul(add(had[n - 2].0, had[1].0), 0.25));
+                            at[n - 1].0 = at[0].0;
+                        }
+                    }
+                    at.iter_mut().for_each(|p| if let Some(q) = on.near(p.0) { *p = q });
+                }
+                segs.extend(at.windows(2).filter_map(|w| {
+                    let long = len(sub(w[1].0, w[0].0));
+                    let s = Seg { a: w[0].0, b: w[1].0, n: unit(add(w[0].1, w[1].1)), from, long };
+                    from += long;
+                    (long > 1e-7).then_some(s)
+                }));
+            }
+        }
+        Laid { way: way.clone(), segs, lost: if all == 0 { 1. } else { lost as f32 / all as f32 } }
+    }
+
+    /// Metres from its start to its end.
+    pub fn long(&self) -> f32 {
+        self.segs.last().map_or(0., |s| s.from + s.long)
+    }
+
+    pub fn is(&self, way: &Way) -> bool {
+        self.way == *way
+    }
+
+    /// Off it, along it, and its side: for each place, from the segments that can be nearest any of a few beside it.
+    pub(super) fn at(&self, b: &Batch) -> Vec<[f32; 3]> {
+        const FEW: usize = 16;
+        /// Farther from a line than this is only far.
+        const FAR: f32 = 1.;
+        let off = |s: &Seg, p: V3| {
+            let e = sub(s.b, s.a);
+            let t = (dot(sub(p, s.a), e) / (s.long * s.long)).clamp(0., 1.);
+            let d = sub(p, add(s.a, mul(e, t)));
+            (dot(d, d), t)
+        };
+        let round = |p: &[V3]| {
+            let mid = mul(p.iter().fold([0.; 3], |s, p| add(s, *p)), 1. / p.len().max(1) as f32);
+            (mid, p.iter().map(|p| len(sub(*p, mid))).fold(0., f32::max))
+        };
+        let (mut far, mut some, mut few_far): (Vec<f32>, Vec<&Seg>, Vec<f32>) = Default::default();
+        // Those that can be nearest any of the whole batch, and of them those of a few places.
+        let (mid, wide) = round(&b.p);
+        far.extend(self.segs.iter().map(|s| off(s, mid).0));
+        let near = far.iter().copied().fold(f32::MAX, f32::min).sqrt() + 4. * wide + 1e-4;
+        let those: Vec<&Seg> = self.segs.iter().zip(&far).filter(|(_, d)| **d <= near * near).map(|x| x.0).collect();
+        let mut out = Vec::with_capacity(b.p.len());
+        for (k, few) in b.p.chunks(FEW).enumerate() {
+            let (mid, round) = round(few);
+            few_far.clear();
+            few_far.extend(those.iter().map(|s| off(s, mid).0));
+            let near = few_far.iter().copied().fold(f32::MAX, f32::min).sqrt() + 2. * round + 1e-4;
+            some.clear();
+            some.extend(those.iter().zip(&few_far).filter(|(_, d)| **d <= near * near).map(|x| *x.0));
+            for (i, p) in few.iter().enumerate() {
+                let i = k * FEW + i;
+                let mut best = (FAR * FAR, 0f32, None);
+                for s in &some {
+                    // The far side of a thin thing is not beside the line, however near.
+                    if dot(s.n, b.n[i]) < -0.2 {
+                        continue;
+                    }
+                    let (d, t) = off(s, *p);
+                    if d < best.0 {
+                        best = (d, s.from + t * s.long, Some(s));
+                    }
+                }
+                let side = best.2.map_or(1., |s| dot(cross(sub(s.b, s.a), s.n), sub(*p, s.a)));
+                out.push([best.0.sqrt(), best.1, if side < 0. { -1. } else { 1. }]);
+            }
+        }
+        out
+    }
+}

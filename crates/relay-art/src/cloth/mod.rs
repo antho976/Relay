@@ -176,7 +176,10 @@ fn cut(f: &Fall, files: &Files, walls: &[Wall]) -> Result<Pattern, String> {
         Cut::Cushion { w, d, h, r, fill, pucker } => pattern::cushion(*w, *d, *h, *r, f.step, *fill, *pucker)?,
         Cut::Curtain { w, h, span, folds } => pattern::curtain(*w, *h, *span, *folds, f.step, f.seed),
         Cut::Wear(w) => wear::shell(w, files, &walls[walls.len() - 1], f.step, f.gap)?,
-        Cut::Hang(h) => hang::hung(h, f.on.first().map(|s| wear::figure(s, files)).transpose()?.flatten().as_ref(), walls, f.step, f.gap + 0.002)?,
+        Cut::Hang(_) | Cut::Scarf(_) => {
+            let body = f.on.first().map(|s| wear::figure(s, files)).transpose()?.flatten();
+            match &f.cut { Cut::Hang(h) => hang::hung(h, body.as_ref(), walls, f.step, f.gap + 0.002)?, Cut::Scarf(s) => hang::round(s, body.as_ref(), walls, f.step, f.gap + 0.002, f.seed)?, _ => unreachable!() }
+        }
     };
     if f.rumple > 0. {
         p.rumple(f.rumple, f.seed);
@@ -267,7 +270,7 @@ fn coarse(f: &Fall, files: &Files, walls: &[Wall], fine: &Pattern) -> Option<Vec
     let mut g = f.clone();
     g.step = f.step * 2.;
     // By its place on the flat cloth; a garment's pieces lie elsewhere there, so by where it is worn.
-    let worn = matches!(f.cut, Cut::Wear(_) | Cut::Hang(_));
+    let worn = matches!(f.cut, Cut::Wear(_) | Cut::Hang(_) | Cut::Scarf(_));
     let flat = |p: &Pattern| -> Vec<V> {
         if worn { return p.at.clone() }
         let mut at = vec![[0.; 3]; p.at.len()];

@@ -2,7 +2,8 @@
 //! for as fine as the picture can show, and kept, so a change of colour draws none again.
 
 use super::bake::Model;
-use super::field::{Laid, Scene};
+use super::field::Scene;
+use super::way::Laid;
 use crate::cache::{Key, Lru};
 use crate::ornament::{draw, ink::Drawn, motif, Design, Panel, LAID, SEWN};
 use relay_mesh::math::{dot, sub, V3};
@@ -21,7 +22,7 @@ pub enum Place {
     /// On a panel of its own laid on the surface at a point.
     At { at: P3, up: P3, dir: Option<P3>, size: [f64; 2], round: bool },
     /// Along a line on the surface, as wide as its bands are.
-    Along(Vec<P3>),
+    Along(super::way::Way),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

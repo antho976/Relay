@@ -152,3 +152,92 @@ pub fn hung(h: &Hang, body: Option<&Figure>, walls: &[Wall], step: f64, gap: f64
     p.lines.push(("ends", vec![t[0], t[t.len() - 1]], false));
     Ok(p)
 }
+
+/// A ring of cloth round a neck or a waist, bunched up: it starts as a stack of folds just off the
+/// skin, turning as they go round, and falls from there onto the shoulders or the hips.
+pub fn round(s: &crate::recipe::Scarf, body: Option<&Figure>, walls: &[Wall], step: f64, gap: f64, seed: u64) -> Result<Pattern, String> {
+    use std::f64::consts::TAU;
+    let body = body.ok_or("cloth.scarf() finds its place by a bone: on= is a Figure, or a list with the Figure first")?;
+    let g = globals(&body.joints, &body.rest());
+    let mid = wide(crate::rig::plate::place(body, &g, &s.at)?);
+    // Up the body as it goes on from there: a neck leans.
+    let bone = s.at.split([':', '+']).next().unwrap_or(&s.at);
+    let j = crate::rig::make::bone(body, bone)?;
+    let lean = body.joints.iter().zip(&g).filter(|(k, _)| k.parent == Some(j)).map(|(_, q)| sub(wide(q.t), wide(g[j].t))).max_by(|a, b| a[2].total_cmp(&b[2])).filter(|d| d[2] > 0.01).map_or([0.; 2], |d| [(d[0] / d[2]).clamp(-0.6, 0.6), (d[1] / d[2]).clamp(-0.6, 0.6)]);
+    let at = |z: f64| [mid[0] + lean[0] * (z - mid[2]), mid[1] + lean[1] * (z - mid[2]), z];
+    let deep = |p: V| walls.iter().filter_map(|w| w.look(p, 0.3)).map(|l| l.0).fold(f64::MAX, f64::min);
+    // How far out the skin is each way round, at the height of the bone.
+    let n = 64;
+    let way = |i: f64| { let a = i / n as f64 * TAU; [a.sin(), -a.cos(), 0.] };
+    let out = |z: f64, d: V| { let mut k = 0.02; while k < 0.6 && deep(add(at(z), mul(d, k))) < gap { k += 0.002 } k };
+    let skin: Vec<f64> = (0..n).map(|i| out(mid[2], way(i as f64))).collect();
+    // The narrowest there is a little above, where a neck is a neck.
+    let neck = (1..=6).map(|k| (0..n).map(|i| out(mid[2] + k as f64 * 0.01, way(i as f64))).collect::<Vec<_>>()).fold(skin, |a, b| if b.iter().sum::<f64>() < a.iter().sum() { b } else { a });
+    let round = |r: &dyn Fn(usize) -> f64| (0..n).map(|i| { let (a, b) = (mul(way(i as f64), r(i)), mul(way(i as f64 + 1.), r((i + 1) % n))); len(sub(a, b)) }).sum::<f64>();
+    let skin = round(&|i| neck[i]);
+    // What widens under it, a neck, holds a loose ring; on a waist it has to be drawn tight.
+    let loose = bone.contains("neck") || bone.contains("head");
+    let w = if s.w > 0. { s.w } else if loose { skin * 1.45 + 0.08 } else { skin * 1.03 };
+    if w < skin * 1.02 { return Err(format!("a ring {:.2} m round does not go round what is {skin:.2} m there: w= is how far round the cloth is", w)) }
+    // So far off the skin that its middle is as long as the cloth.
+    let (mut lo, mut hi) = (0., 1.);
+    for _ in 0..40 { let m = (lo + hi) / 2.; if round(&|i| neck[i] + m) < w { lo = m } else { hi = m } }
+    let off = lo;
+    let far = |i: f64| { let k = i.rem_euclid(n as f64); let (a, t) = (k as usize % n, k.fract()); neck[a] * (1. - t) + neck[(a + 1) % n] * t + off };
+    // Where it can stand each way round: on what it will lie on, under a chin.
+    let bottom_top: Vec<[f64; 2]> = (0..n).map(|i| {
+        let free = |z: f64| deep(add(at(z), mul(way(i as f64), far(i as f64)))) > gap + 0.004;
+        let from = (0..30).map(|k| mid[2] + k as f64 * 0.005).find(|z| free(*z)).unwrap_or(mid[2]);
+        let low = (0..60).map(|k| from - k as f64 * 0.004).take_while(|z| free(*z)).last().unwrap_or(from);
+        let high = (0..60).map(|k| from + k as f64 * 0.004).take_while(|z| free(*z)).last().unwrap_or(from);
+        // Under the chin, not over the mouth.
+        [low, if loose { high.min(mid[2] + 0.1).max(low + 0.03) } else { high }]
+    }).collect();
+    let ease = |k: usize| { let mut v: Vec<f64> = bottom_top.iter().map(|b| b[k]).collect(); for _ in 0..10 { let was = v.clone(); for i in 0..n { let m = (was[(i + n - 1) % n] + was[i] * 2. + was[(i + 1) % n]) / 4.; v[i] = if k == 0 { m.max(bottom_top[i][0]) } else { m.min(bottom_top[i][1]) } } } v };
+    let (low, high) = (ease(0), ease(1));
+    let nx = ((w / step).round() as usize).max(12);
+    let ny = ((s.h / step).round() as usize).max(4);
+    let (dx, dy) = (w / nx as f64, s.h / ny as f64);
+    let folds = s.folds as f64;
+    let turn = seed as f64 * 1.7;
+    let mut p = Pattern { woven: true, ..Default::default() };
+    for i in 0..nx {
+        let u = i as f64 / nx as f64 * n as f64;
+        let (a, b, t) = (u as usize % n, (u as usize + 1) % n, u.fract());
+        let (bottom, top) = (low[a] * (1. - t) + low[b] * t, high[a] * (1. - t) + high[b] * t);
+        let a = u / n as f64 * TAU;
+        // As tall as it can stand, but no more than half unfolded.
+        let tall = (top - bottom).clamp(0.03, s.h * 0.4);
+        let one = tall / folds;
+        // How far a fold goes in and out for its cloth to fit in its height.
+        let need = s.h / folds;
+        let long = |d: f64| (0..32).map(|k| { let f = |k: f64| (k / 32. * TAU).cos() * d / 2.; ((f(k as f64 + 1.) - f(k as f64)).powi(2) + (one / 32.).powi(2)).sqrt() }).sum::<f64>();
+        let (mut lo, mut hi) = (0., need);
+        for _ in 0..30 { let m = (lo + hi) / 2.; if long(m) < need { lo = m } else { hi = m } }
+        for j in 0..=ny {
+            let v = j as f64 / ny as f64;
+            // The folds climb as they go round, as if it were wound, and are not all as deep.
+            let turned = v * folds * TAU + a + 0.5 * (2. * a + turn).sin();
+            let deep = lo * (1. + 0.22 * (3. * a + turn + v * 5.).sin());
+            let z = bottom + tall * v;
+            let r = far(u) + deep / 2. * (1. - turned.cos()) - lo * 0.2;
+            let mut q = add(at(z), mul([a.sin(), -a.cos(), 0.], r.max(far(u) - off * 0.8)));
+            // Lower edges lie out over what slopes away under them.
+            q[2] -= 0.15 * lo * (1. - turned.cos()) * (1. - v);
+            p.at.push(q);
+        }
+    }
+    let id = |i: usize, j: usize| ((i % nx) * (ny + 1) + j) as u32;
+    for i in 0..nx {
+        for j in 0..ny {
+            let q = [id(i, j), id(i + 1, j), id(i + 1, j + 1), id(i, j + 1)];
+            let f = [[i as f64 * dx, j as f64 * dy], [(i + 1) as f64 * dx, j as f64 * dy], [(i + 1) as f64 * dx, (j + 1) as f64 * dy], [i as f64 * dx, (j + 1) as f64 * dy]];
+            for c in if (i + j).is_multiple_of(2) { [[0, 1, 2], [0, 2, 3]] } else { [[0, 1, 3], [1, 2, 3]] } {
+                p.tris.push(c.map(|k: usize| q[k]));
+                p.flat.push(c.map(|k: usize| f[k]));
+            }
+        }
+    }
+    p.lines = vec![("hem", (0..nx).map(|i| id(i, 0)).collect(), true), ("top", (0..nx).map(|i| id(i, ny)).collect(), true)];
+    Ok(p)
+}

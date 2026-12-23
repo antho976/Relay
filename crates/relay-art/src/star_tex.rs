@@ -8,6 +8,7 @@ use crate::starlib::*;
 use crate::tex::field::{Field, How, Kind, LineIs, Pattern};
 use crate::ornament::Design;
 use crate::tex::orn;
+use crate::tex::way::{On, Way};
 use crate::tex::{mats, paint::light, Green, Layer, Mat, Out, Paint, Rgb, Set, Texture, Tile};
 use allocative::Allocative;
 use relay_mesh::math::Xf;
@@ -341,15 +342,29 @@ pub(crate) fn design<'v>(b: &Bound<'v>, heap: Heap<'v>, usual: Design) -> anyhow
     Ok(d)
 }
 
+/// A metal by its name, or a colour of paint: its colour, whether it is metal, and how rough.
+fn metal<'v>(b: &Bound<'v>, what: &str, usual: Option<&str>, heap: Heap<'v>) -> anyhow::Result<(Option<Rgb>, f64, f64)> {
+    let said = b.get("metal");
+    let name = match said { Some(v) => v.unpack_str().map(str::to_string), None => match usual { Some(u) => Some(u.to_string()), None => return Ok((None, 0., 0.5)) } };
+    let (tone, metal, rough) = match name.as_deref() {
+        Some("gold") => ("#e2b55c", 1., 0.24),
+        Some("silver") => ("#d9d7d0", 1., 0.24),
+        Some("bronze") => ("#a9743f", 1., 0.34),
+        Some("copper") => ("#c9774f", 1., 0.3),
+        Some("iron") => ("#6d6a66", 1., 0.45),
+        Some(n) if !n.starts_with('#') => anyhow::bail!("{what}() `metal` is gold, silver, bronze, copper, iron, or a colour of paint such as \"#7a1f1f\", not {n:?}"),
+        _ => return Ok((Some(color(said.expect("said"), heap, &format!("{what}() `metal`"))?), 0., 0.5)),
+    };
+    Ok((mats::hex(tone), metal, rough))
+}
+
 /// The set a call asks for: on every panel, on one `at=`, or `along=` a line.
 fn set<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<orn::Set> {
     let place = match (b.get("at"), b.get("along")) {
         (Some(_), Some(_)) => anyhow::bail!("{} is on a panel at= a place or along= a line, not both", b.what("at")),
         (None, None) => orn::Place::Panels,
         (None, Some(v)) => {
-            let p = points3(v, heap, &b.what("along"))?;
-            if p.len() < 2 { anyhow::bail!("{} should be two points or more", b.what("along")) }
-            orn::Place::Along(p)
+            orn::Place::Along(lines(v, heap, &b.what("along"))?)
         }
         (Some(at), None) => {
             let v = b.get("across").ok_or_else(|| anyhow::anyhow!("{} needs across=, how large its panel is in metres: one number for a round one, (wide, high) for a square one", b.what("at")))?;
@@ -365,12 +380,31 @@ fn set<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<orn::Set> {
     Ok(orn::Set { design, place })
 }
 
-fn path<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<Vec<[f64; 3]>> {
-    let p = points3(b.get("points").expect("required"), heap, &b.what("points"))?;
-    if p.len() < 2 {
-        anyhow::bail!("{} should be two points or more", b.what("points"));
+fn path<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<Way> {
+    lines(b.get("points").expect("required"), heap, &b.what("points"))
+}
+
+/// A line, or a list of lines (f.seams(), f.line()), however deep. A point is (x, y, z) near the
+/// surface, or six numbers: a place inside, and the way to look out of it.
+fn lines<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Way> {
+    fn into<'v>(v: Value<'v>, heap: Heap<'v>, what: &str, deep: u32, out: &mut Vec<Vec<On>>) -> anyhow::Result<()> {
+        let items = list(v, heap, what)?;
+        let point = |v: &Value<'v>| list(*v, heap, what).ok().filter(|p| p.first().is_some_and(|x| num(*x, what).is_ok()));
+        if items.first().is_some_and(|i| point(i).is_some()) {
+            if items.len() < 2 { anyhow::bail!("{what} should be two points or more") }
+            out.push(items.iter().map(|v| match point(v) {
+                Some(p) if p.len() == 6 => vecn::<6>(*v, heap, what).map(|[a, b, c, d, e, f]| On::Out([a, b, c], [d, e, f])),
+                _ => vecn::<3>(*v, heap, what).map(On::Near),
+            }).collect::<anyhow::Result<_>>()?);
+            return Ok(());
+        }
+        if deep > 6 { anyhow::bail!("{what} is a line or a list of lines") }
+        items.into_iter().try_for_each(|v| into(v, heap, what, deep + 1, out))
     }
-    Ok(p)
+    let mut out = Vec::new();
+    into(v, heap, what, 0, &mut out)?;
+    if out.is_empty() { anyhow::bail!("{what} should be two points or more") }
+    Ok(Way(out))
 }
 
 #[starlark_module]
@@ -527,6 +561,41 @@ pub fn tex(builder: &mut GlobalsBuilder) {
         Ok(LayerValue(out))
     }
 
+    /// Metal let into the surface along lines, as a bead that stands out of it; sunk=True: a groove. double=: two lines side by side, that far apart.
+    fn inlay<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, heap: Heap<'v>) -> anyhow::Result<LayerValue> {
+        let b = bind("inlay", &["lines", "wide", "metal", "raise", "sunk", "rough", "shade", "double", "glow"], 1, &args.items, &kwargs)?;
+        let way = lines(b.get("lines").expect("required"), heap, "inlay() `lines`")?;
+        let wide = above(b.f64("wide", 0.0035)?, "inlay() `wide`")?;
+        let half = wide / 2.;
+        let raise = b.f64("raise", wide * 0.35)?.max(0.);
+        let sunk = b.bool("sunk", false)?;
+        let shade = b.f64("shade", 0.5)?.clamp(0., 1.);
+        let (tone, metal, rough) = metal(&b, "inlay", if sunk { None } else { Some("gold") }, heap)?;
+        let rough = b.f64("rough", rough)?.clamp(0.02, 1.);
+        let mut off = Field::Line { points: way, is: LineIs::Off };
+        if let Some(d) = b.get("double") {
+            let d = above(num(d, "inlay() `double`")?, "inlay() `double`")? / 2.;
+            off = Field::Curve { of: Box::new(off), points: vec![[0., d], [d, 0.], [1. + d, 1.]] };
+        }
+        let round = Field::Pow { of: Box::new(off.clone().step(half, 0.)), by: 0.6 };
+        let mut out = vec![Layer { color: Some(Paint::One([1. - shade; 3])), mask: Some(off.clone().step(half * 2.4, half * 0.9)), multiply: true, ..Default::default() }];
+        let on = off.step(half, half * 0.72);
+        out.push(match tone {
+            // A groove alone keeps the colour of what it is cut in.
+            None => Layer { height: Some(round * -raise), ..Default::default() },
+            Some(c) => Layer {
+                color: Some(Paint::Ramp(round.clone().step(0., 0.7), vec![c.map(|x| x * 0.5), c])),
+                rough: Some(Field::noise(Kind::Fbm, wide * 3., 31) * 0.1 + Field::Num(rough)),
+                metal: Some(Field::Num(metal)),
+                height: Some(round * if sunk { -raise } else { raise }),
+                mask: Some(on),
+                glow: b.get("glow").map(|v| color(v, heap, "inlay() `glow`").map(Paint::One)).transpose()?,
+                ..Default::default()
+            },
+        });
+        Ok(LayerValue(out))
+    }
+
     /// A flat shape laid on the surface at the point nearest `at`: 1 inside it.
     fn stamp<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, heap: Heap<'v>) -> anyhow::Result<FieldValue> {
         let b = bind("stamp", &["at", "size", "shape", "up", "dir", "ring", "soft", "deep"], 2, &args.items, &kwargs)?;
@@ -572,17 +641,8 @@ pub fn tex(builder: &mut GlobalsBuilder) {
         let sunk = b.bool("sunk", false)?;
         let raise = above(b.f64("raise", line * 0.4)?, "engrave() `raise`")?;
         let shade = b.f64("shade", 0.55)?.clamp(0., 1.);
-        // A metal by its name, or a colour of paint.
-        let (tone, metal, rough) = match b.string("metal", "gold").ok().as_deref() {
-            Some("gold") => ("#e2b55c", 1., 0.24),
-            Some("silver") => ("#d9d7d0", 1., 0.24),
-            Some("bronze") => ("#a9743f", 1., 0.34),
-            Some("copper") => ("#c9774f", 1., 0.3),
-            Some("iron") => ("#6d6a66", 1., 0.45),
-            Some(n) if !n.starts_with('#') => anyhow::bail!("engrave() `metal` is gold, silver, bronze, copper, iron, or a colour of paint such as \"#7a1f1f\", not {n:?}"),
-            _ => ("", 0., 0.5),
-        };
-        let tone = if tone.is_empty() { color(b.get("metal").expect("said"), heap, "engrave() `metal`")? } else { mats::hex(tone).expect("a colour") };
+        let (tone, metal, rough) = metal(&b, "engrave", Some("gold"), heap)?;
+        let tone = tone.expect("gold when nothing is said");
         let rough = b.f64("rough", rough)?.clamp(0.02, 1.);
         let dark = tone.map(|x| x * 0.42);
         // What is beside a line lies in its shade, and in old wax.

@@ -225,6 +225,15 @@ tex.engrave(fill="filigree", border=[], centre=None, metal="gold", size=.08, lin
   border, outside in: line beads rope key wave vine knot leaves chevron lozenge arches runes dots
   at=(x, y, z), across=.1   one medallion there    along=[points], wide=   a band along a line
 tex.ornament(same, what="mask"|"crest"|"off")   the same as a number, for your own layers, glow or sculpt()
+Lines on a body: a suit's seams in gold, a hood's edge, a tattoo. They lie on the material that asks, under what is over it.
+tex.inlay(lines, wide=.0035, metal="gold", raise, sunk=False, double=, rough, shade, glow)   a bead of metal; sunk: a groove
+  "Suit": tex.like("ceramic", color="#f1ebdf").add(tex.inlay(f.seams("suit"), wide=.003))
+f.seams(names...)   on both sides: suit bodice sleeves legs head, or centre_front centre_back princess princess_back side yoke
+  bust chevron basque waist belt hips neck collar armhole sleeve forearm elbow cuff wrist thigh stocking knee kneecap shin calf
+  ankle hood face crown ears cheeks brow
+f.line(["spine_05@50", "spine_02@34", "pelvis+0,0,-.05@10"], both=True)   your own: bone, :how far along it, @degrees round it
+  (0 front, 90 outside, 180 behind, less than 0 inside)    f.ring("calf_l:.3", tilt=.02, turn=0, both=True)   right round
+  All of them go wherever a line does: tex.line, tex.seam, tex.stitch, tex.engrave(along=). + joins them.
 solid.openwork(across or outline, t, hole=, border=["line"], size, line, tris=48000)   cut right through: a halo, a grille, a crown band
   halo = solid.openwork(.5, .006, hole=.36, border=["line"], size=.05, line=.003, rot=(90, 0, 0)); f.add(halo, "Gold", at="head+0,.1,.12")
 A line needs two pixels: finer than line=.0035 on a whole body needs size=4096; the build's notes say when it is too fine."##;
@@ -440,6 +449,7 @@ cloth.pillow(w, h, fill=.8, pucker=.1)   cloth.cushion(w, d, h, r=.05, fill=1.12
 cloth.wear(kind, on=f)         shirt tshirt jacket coat vest dress trousers shorts skirt cowl. On a Figure or a solid.
     cowl: over the shoulders and arms as one, down to sleeve= along the arm; with hood="up" a hood and its cape
 cloth.cape(h, on=f)   cloth.tabard(h, on=f, w=.32, from="waist"|"chest", back=False)   cloth.veil(h, on=f)   over whatever is worn
+cloth.scarf(h=.42, on=f, w=, folds=5)   a ring of cloth bunched up round the neck; round="spine_02", h=.2 is a sash; w: metres round it
 cloth.hang(h, along=["upperarm_l+0,.03,.05", "neck_01+0,.09,0", ..], on=f, w=, flare=0, face=)   any other: a sash, a loincloth, a banner.
     along: places its top goes through, brought out of the body if they are in it. w: more than the line stands in folds.
     face=(x, y, z): the side of the line it falls to. flare: how much wider at its foot, a share. pin="ends" holds the two corners alone.

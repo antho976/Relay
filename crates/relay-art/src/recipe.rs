@@ -229,6 +229,7 @@ pub enum Cut {
     Curtain { w: f64, h: f64, span: f64, folds: u32 },
     Wear(Box<Wear>),
     Hang(Box<Hang>),
+    Scarf(Box<Scarf>),
 }
 
 /// Cloth hung from a line of places on a body, the first of what it falls on.
@@ -243,6 +244,17 @@ pub struct Hang {
     pub face: Option<[f64; 3]>,
     /// How much wider it is at its foot, a share.
     pub flare: f64,
+}
+
+/// Cloth sewn into a ring and put round a neck or a waist, `h` of it bunched up in `folds`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Scarf {
+    /// Round it, and from edge to edge laid flat.
+    pub w: f64,
+    pub h: f64,
+    /// What it goes round, as `Hang::along`'s places.
+    pub at: String,
+    pub folds: u32,
 }
 
 /// A garment made from the body it is worn on: a shell round it, cut off where it ends, taken

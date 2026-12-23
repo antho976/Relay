@@ -3,8 +3,8 @@
 //! down when a recipe runs and worked out here for a few hundred pixels at a time.
 
 use super::noise;
-use relay_mesh::bvh::Bvh;
-use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
+use super::way::{Laid, Way};
+use relay_mesh::math::{add, dot, len, mul, sub, unit, V3};
 use serde::Serialize;
 
 type P3 = [f64; 3];
@@ -110,9 +110,9 @@ pub enum Field {
     Ball { at: P3, r: P3 },
     /// Metres outside a box; under 0 inside.
     Room(P3, P3),
-    Line { points: Vec<P3>, is: LineIs },
+    Line { points: Way, is: LineIs },
     /// Thread sewn beside a line: how high it stands, 0 to 1.
-    Stitch { points: Vec<P3>, long: f64, gap: f64, wide: f64, off: f64 },
+    Stitch { points: Way, long: f64, gap: f64, wide: f64, off: f64 },
     /// Something of a face that was made by `human()`.
     Face { of: Box<crate::rig::human::head::Face>, is: super::skin::FaceIs },
     /// Metres in from the edge of the underwear of a body made by `human()`, less than 0 off it.
@@ -218,107 +218,6 @@ pub struct Frame {
     pub at: V3,
     pub axes: [V3; 3],
     pub seed: u32,
-}
-
-/// A line of the recipe laid on the surface.
-pub struct Laid {
-    points: Vec<P3>,
-    segs: Vec<Seg>,
-}
-
-struct Seg {
-    a: V3,
-    b: V3,
-    n: V3,
-    from: f32,
-    long: f32,
-}
-
-impl Laid {
-    /// Walked in small steps, each put on the nearest of the surface; then eased, since from a
-    /// little way off the nearest place jumps from fold to fold.
-    pub fn new(points: &[P3], tree: &Bvh) -> Laid {
-        let (lo, hi) = tree.bounds();
-        let long = len(sub(hi, lo));
-        let on = |p: V3| tree.nearest(p, long * 2. + len(sub(p, lo))).map_or((p, [0.; 3]), |(_, q, t)| {
-            let [a, b, c] = tree.triangles()[t as usize];
-            (q, unit(cross(sub(b, a), sub(c, a))))
-        });
-        let mut at: Vec<(V3, V3)> = Vec::new();
-        for w in points.windows(2) {
-            let (a, b) = (w[0].map(|x| x as f32), w[1].map(|x| x as f32));
-            let n = (len(sub(b, a)) / (long * 0.005).max(0.002)).ceil().clamp(1., 400.) as usize;
-            for i in usize::from(!at.is_empty())..=n {
-                at.push(on(lerp(a, b, i as f32 / n as f32)));
-            }
-        }
-        for _ in 0..3 {
-            for _ in 0..4 {
-                let had = at.clone();
-                for i in 1..at.len().saturating_sub(1) {
-                    at[i].0 = add(mul(had[i].0, 0.5), mul(add(had[i - 1].0, had[i + 1].0), 0.25));
-                }
-            }
-            at.iter_mut().for_each(|p| *p = on(p.0));
-        }
-        let mut from = 0.;
-        let segs = at.windows(2).filter_map(|w| {
-            let long = len(sub(w[1].0, w[0].0));
-            let s = Seg { a: w[0].0, b: w[1].0, n: unit(add(w[0].1, w[1].1)), from, long };
-            from += long;
-            (long > 1e-7).then_some(s)
-        }).collect();
-        Laid { points: points.to_vec(), segs }
-    }
-
-    /// Metres from its start to its end.
-    pub fn long(&self) -> f32 {
-        self.segs.last().map_or(0., |s| s.from + s.long)
-    }
-
-    pub fn is(&self, points: &[P3]) -> bool {
-        self.points == points
-    }
-
-    /// Off it, along it, and its side: for each place, from the segments that can be nearest any of a few beside it.
-    fn at(&self, b: &Batch) -> Vec<[f32; 3]> {
-        const FEW: usize = 16;
-        /// Farther from a line than this is only far.
-        const FAR: f32 = 1.;
-        let off = |s: &Seg, p: V3| {
-            let e = sub(s.b, s.a);
-            let t = (dot(sub(p, s.a), e) / (s.long * s.long)).clamp(0., 1.);
-            let d = sub(p, add(s.a, mul(e, t)));
-            (dot(d, d), t)
-        };
-        let mut some: Vec<&Seg> = Vec::new();
-        let mut out = Vec::with_capacity(b.p.len());
-        for (k, few) in b.p.chunks(FEW).enumerate() {
-            let mid = mul(few.iter().fold([0.; 3], |s, p| add(s, *p)), 1. / few.len() as f32);
-            let round = few.iter().map(|p| len(sub(*p, mid))).fold(0., f32::max);
-            let far: Vec<f32> = self.segs.iter().map(|s| off(s, mid).0).collect();
-            let near = far.iter().copied().fold(f32::MAX, f32::min).sqrt() + 2. * round + 1e-4;
-            some.clear();
-            some.extend(self.segs.iter().zip(&far).filter(|(_, d)| **d <= near * near).map(|x| x.0));
-            for (i, p) in few.iter().enumerate() {
-                let i = k * FEW + i;
-                let mut best = (FAR * FAR, 0f32, None);
-                for s in &some {
-                    // The far side of a thin thing is not beside the line, however near.
-                    if dot(s.n, b.n[i]) < -0.2 {
-                        continue;
-                    }
-                    let (d, t) = off(s, *p);
-                    if d < best.0 {
-                        best = (d, s.from + t * s.long, Some(s));
-                    }
-                }
-                let side = best.2.map_or(1., |s| dot(cross(sub(s.b, s.a), s.n), sub(*p, s.a)));
-                out.push([best.0.sqrt(), best.1, if side < 0. { -1. } else { 1. }]);
-            }
-        }
-        out
-    }
 }
 
 /// A picture smaller than the one painted, for what changes slowly.
@@ -447,7 +346,7 @@ impl Batch {
 
 impl Scene {
     /// Off a line, along it and its side at each place; false when there is no such line.
-    pub(super) fn line(&self, points: &[P3], b: &Batch, mut each: impl FnMut(usize, f32, f32, f32)) -> bool {
+    pub(super) fn line(&self, points: &Way, b: &Batch, mut each: impl FnMut(usize, f32, f32, f32)) -> bool {
         let Some(k) = self.lines.iter().position(|l| l.is(points)) else { return false };
         let mut had = b.lines.borrow_mut();
         had.resize_with(self.lines.len(), || None);

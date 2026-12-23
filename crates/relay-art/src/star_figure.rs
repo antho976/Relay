@@ -234,23 +234,9 @@ fn above(v: f64, what: &str) -> anyhow::Result<f64> {
     if v > 0. { Ok(v) } else { anyhow::bail!("{what} should be above zero, is {v}") }
 }
 
-/// Where a bone of the recipe's own is.
-fn stands(r: &FigureRecipe, name: &str, deep: u32) -> anyhow::Result<[f64; 3]> {
-    let (bone, off) = name.split_once('+').unwrap_or((name, "0,0,0"));
-    let Some(b) = r.bones.iter().find(|b| b.name == bone) else {
-        let names: Vec<&str> = r.bones.iter().map(|b| b.name.as_str()).collect();
-        match nearest(bone, &names) {
-            Some(n) => anyhow::bail!("no bone named {bone}; did you mean {n}?"),
-            None => anyhow::bail!("at() knows only bones this recipe made, not {bone}; a place on a file's bone can be given by name"),
-        }
-    };
-    let p = match &b.at {
-        Spot::At(p) => *p,
-        Spot::On(s) if deep < 20 => stands(r, s, deep + 1)?,
-        Spot::On(s) => anyhow::bail!("{name} and {s} stand on each other"),
-    };
-    let off: Vec<f64> = off.split(',').filter_map(|x| x.trim().parse().ok()).collect();
-    Ok(std::array::from_fn(|k| p[k] + off.get(k).copied().unwrap_or(0.)))
+/// Lines as a recipe holds them.
+fn looks<'v>(l: Vec<Vec<crate::star_lines::Look>>, heap: Heap<'v>) -> Vec<Vec<Value<'v>>> {
+    l.into_iter().map(|l| l.into_iter().map(|p| heap.alloc(starlark::values::tuple::AllocTuple(p))).collect()).collect()
 }
 
 /// A muscle's options that bars and eggs share, and the muscle again on the other side.
@@ -364,7 +350,35 @@ fn figure_methods(builder: &mut MethodsBuilder) {
 
     /// Where a bone the recipe made is, or a place from it.
     fn at<'v>(#[starlark(this)] this: Value<'v>, place: &str, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<(f64, f64, f64)> {
-        on(this, eval, |f, _| stands(f, place, 0)).map(|p| (p[0], p[1], p[2]))
+        on(this, eval, |f, _| crate::star_lines::place(f, place, 0)).map(|p| (p.at[0], p.at[1], p.at[2]))
+    }
+
+    /// A line over the body through places that say how far round their bone they are: "calf_l:.3@45" is a third down the shin, half way from its front to its outside. For tex.inlay and all else that takes a line; `both`: the other side's too.
+    fn line<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Vec<Vec<Value<'v>>>> {
+        let b = bind("line", &["places", "both"], 1, &args.items, &kwargs)?;
+        let heap = eval.heap();
+        let said = list(b.get("places").expect("required"), heap, "line() `places`")?;
+        let said = said.iter().map(|v| v.unpack_str().map(str::to_string).ok_or_else(|| anyhow::anyhow!("line() goes through places such as \"spine_03@30\", not {v}: points need no line(), give them as they are"))).collect::<anyhow::Result<Vec<_>>>()?;
+        if said.len() < 2 { anyhow::bail!("line() goes through two places or more") }
+        let l = on(this, eval, |f, _| Ok(crate::star_lines::through(&said.iter().map(|s| crate::star_lines::place(f, s, 0)).collect::<anyhow::Result<Vec<_>>>()?)))?;
+        Ok(looks(if b.bool("both", false)? { vec![crate::star_lines::other(&l), l] } else { vec![l] }, heap))
+    }
+
+    /// A line right round a place, `tilt` metres farther along the bone in front (or at `turn` degrees round it) and as much less behind.
+    fn ring<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Vec<Vec<Value<'v>>>> {
+        let b = bind("ring", &["place", "tilt", "turn", "both"], 1, &args.items, &kwargs)?;
+        let (at, tilt, turn) = (b.string("place", "")?, b.f64("tilt", 0.)?, b.f64("turn", 0.)?);
+        let at = if at.contains('@') { at } else { format!("{at}@0") };
+        let l = on(this, eval, |f, _| Ok(crate::star_lines::ring(&crate::star_lines::place(f, &at, 0)?, tilt, turn)))?;
+        Ok(looks(if b.bool("both", false)? { vec![crate::star_lines::other(&l), l] } else { vec![l] }, eval.heap()))
+    }
+
+    /// The seams a tailor would sew on this body, by name, on both sides of it: "suit", or "princess", "waist", "hood".
+    fn seams<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Vec<Vec<Value<'v>>>> {
+        let said = args.items.iter().map(|v| v.unpack_str().map(str::to_string).ok_or_else(|| anyhow::anyhow!("seams() takes names: {}", crate::star_lines::names()))).collect::<anyhow::Result<Vec<_>>>()?;
+        if said.is_empty() { anyhow::bail!("seams() takes names: {}", crate::star_lines::names()) }
+        let l = on(this, eval, |f, _| crate::star_lines::seams(f, &said))?;
+        Ok(looks(l, eval.heap()))
     }
 
     /// A muscle from one place to another, `r` thick at the first and `r2` at the second. It moves with `bone`, or the bone it starts from.

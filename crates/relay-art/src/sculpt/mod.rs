@@ -461,7 +461,7 @@ pub(crate) fn numbers(net: &Net, normals: &[V3], fields: &[&Field], cell: f32) -
     fields.iter().for_each(|f| f.each(&mut |x| if !named.contains(&x) { named.push(x) }));
     let body = net.clone().mesh();
     let mut scene = Scene { frames: paint::frames(&body), marks: net.marks.clone(), ..Default::default() };
-    paint::lay(&named, cell, || Bvh::of(&body), &mut scene);
+    paint::lay(&named, cell, || Bvh::of(&body), |_| None, &mut scene);
     // What takes rays is found first, and read back as if it were a mark.
     let rays: Vec<Field> = named.iter().filter(|f| matches!(f, Field::Ao(_) | Field::Edge(_) | Field::Cavity(_) | Field::Thin(_))).map(|f| (*f).clone()).collect();
     if !rays.is_empty() {
