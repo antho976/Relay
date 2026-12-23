@@ -13,6 +13,8 @@
 # A property or function that is not listed here does not exist: a wrong name fails as it would there.
 import contextlib, hashlib, io, json, math, os, shutil, struct, sys, types
 
+import stand_in_59 as newer
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.dirname(HERE)
 STEPS = sys.argv[1]
@@ -107,7 +109,14 @@ class Skeleton(Asset):
 
 
 class PhysicsAsset(Asset):
-    pass
+    def __init__(self):
+        Asset.__init__(self)
+        newer.guess(self)
+
+
+class LandscapeLayerInfoObject(Asset):
+    def set_blend_method(self, how):
+        self.how = how
 
 
 class Texture2D(Asset):
@@ -119,7 +128,7 @@ class Material(Asset):
     def __init__(self):
         Asset.__init__(self, used_with_skeletal_mesh=False, used_with_morph_targets=False, used_with_instanced_static_meshes=False, used_with_nanite=False,
                        blend_mode="BLEND_OPAQUE", shading_model="MSM_DEFAULT_LIT", two_sided=False, translucency_lighting_mode=None, translucency_pass=None, refraction_method=None)
-        self.pins = set()
+        self.pins, self.use_material_attributes = {}, False
 
 
 class MaterialInstanceConstant(Asset):
@@ -583,6 +592,9 @@ def import_lod(mesh, at, path):
 meshes = Obj(get_simple_collision_count=lambda m: 0, get_convex_collision_count=lambda m: m.hulls, set_nanite_settings=lambda m, n, now: setattr(m, "nanite_settings", n), import_lod=lambda mesh, at, file: import_lod(mesh, at, file))
 SUBSYSTEMS = {"level": Obj(is_in_play_in_editor=lambda: False), "meshes": meshes, "actors": Obj(get_all_level_actors=lambda: list(actors)),
               "editor": Obj(get_editor_world=lambda: Obj(get_outermost=lambda: Obj(get_name=lambda: "/Game/Maps/Town")))}
+# What a script finds in 5.9 and not in 5.8.
+NEWER = {"PhysicsAssetEditorSubsystem": "bodies", "LandscapeEditorSubsystem": "land"}
+SUBSYSTEMS["bodies"] = newer.PhysicsAssetEditorSubsystem()
 names = lambda *all_: Obj(**dict((n, n) for n in all_))
 passes = lambda cls: cls
 fake = types.ModuleType("unreal")
@@ -609,7 +621,6 @@ fake.__dict__.update(
     EditorLoadingAndSavingUtils=Obj(get_dirty_map_packages=lambda: [Obj(get_name=lambda p=p: p) for p in state["dirty"]], get_dirty_content_packages=lambda: [Obj(get_name=lambda p=p: p) for p in state["unsaved"]]),
     LevelEditorSubsystem="level", StaticMeshEditorSubsystem="meshes", EditorActorSubsystem="actors", UnrealEditorSubsystem="editor", get_editor_subsystem=SUBSYSTEMS.__getitem__,
     MaterialFactoryNew=Obj, MaterialInstanceConstantFactoryNew=Obj, LinearColor=lambda r, g, b, a=1.0: Obj(r=r, g=g, b=b, a=a),
-    MaterialProperty=names("MP_BASE_COLOR", "MP_OPACITY", "MP_OPACITY_MASK", "MP_NORMAL", "MP_ROUGHNESS", "MP_METALLIC", "MP_AMBIENT_OCCLUSION", "MP_EMISSIVE_COLOR", "MP_SUBSURFACE_COLOR", "MP_CUSTOM_DATA0", "MP_CUSTOM_DATA1", "MP_REFRACTION"),
     MaterialShadingModel=names("MSM_DEFAULT_LIT", "MSM_TWO_SIDED_FOLIAGE", "MSM_THIN_TRANSLUCENT", "MSM_SUBSURFACE_PROFILE", "MSM_CLEAR_COAT", "MSM_CLOTH"), TranslucencyLightingMode=names("TLM_SURFACE_PER_PIXEL_LIGHTING"),
     MaterialTranslucencyPass=names("MTP_BEFORE_DOF"), RefractionMode=names("RM_INDEX_OF_REFRACTION"), SubsurfaceProfileFactory=Obj,
     MaterialSamplerType=names("SAMPLERTYPE_COLOR", "SAMPLERTYPE_NORMAL", "SAMPLERTYPE_MASKS"), BlendMode=names("BLEND_OPAQUE", "BLEND_MASKED", "BLEND_TRANSLUCENT"),
@@ -617,14 +628,18 @@ fake.__dict__.update(
     AnimPoseSpaces=names("LOCAL"), AnimPoseEvaluationOptions=lambda: Obj(should_retarget=False, optional_skeletal_mesh=None),
     AnimPoseExtensions=Obj(get_anim_pose_at_time=lambda clip, t, options: Pose(clip, t), get_bone_names=lambda pose: list(pose.local), get_bone_pose=lambda pose, bone, space: moved(pose.local[bone])),
     MaterialEditingLibrary=Obj(
-        create_material_expression=lambda m, cls, x, y: Obj(**dict.fromkeys(cls), of=m), connect_material_expressions=lambda a, pin, b, onto: True, connect_material_property=lambda e, pin, onto: e.of.pins.add(onto) or True, recompile_material=lambda m: None,
+        create_material_expression=lambda m, cls, x, y: Obj(**dict.fromkeys(cls), of=m), connect_material_expressions=lambda a, pin, b, onto: b.__dict__.setdefault("fed", {}).__setitem__(onto, a) or True, connect_material_property=lambda e, pin, onto: e.of.pins.__setitem__(onto, (e, pin)) or True,
+        get_material_property_input_node=lambda m, onto: m.pins.get(onto, (None, ""))[0], get_material_property_input_node_output_name=lambda m, onto: m.pins[onto][1], recompile_material=lambda m: None,
         set_material_instance_parent=lambda mi, parent: setattr(mi, "parent", parent), update_material_instance=lambda mi: None,
         set_material_instance_vector_parameter_value=set_value, set_material_instance_scalar_parameter_value=set_value, set_material_instance_texture_parameter_value=set_value,
         get_material_instance_vector_parameter_value=lambda mi, name: mi.values[name], get_material_instance_scalar_parameter_value=lambda mi, name: mi.values[name], get_material_instance_texture_parameter_value=lambda mi, name: mi.values.get(name),
         get_texture_parameter_names=lambda m: ["Albedo Texture", "Normal"], get_vector_parameter_names=lambda m: ["Tint"], get_scalar_parameter_names=lambda m: ["Roughness Amount"]),
     MaterialExpressionTextureCoordinate=(), MaterialExpressionMultiply=(), MaterialExpressionScalarParameter=("parameter_name", "default_value"), MaterialExpressionVectorParameter=("parameter_name", "default_value"),
     MaterialExpressionTextureSampleParameter2D=("parameter_name", "texture", "sampler_type"), MaterialExpressionLinearInterpolate=("const_a", "const_b", "const_alpha"),
-    MaterialExpressionFresnel=("exponent",), MaterialExpressionOneMinus=(), MaterialExpressionThinTranslucentMaterialOutput=(),
+    load_module=lambda name: None, Vector=newer.Vector, Quat=newer.Quat, Rotator=newer.Rotator, Transform=newer.Transform, IntPoint=newer.IntPoint, ScopedEditorTransaction=newer.ScopedEditorTransaction,
+    AggCollisionShape=newer.AggCollisionShape, ConstraintFrame=newer.ConstraintFrame, AngularConstraintMotion=newer.AngularConstraintMotion, LinearConstraintMotion=newer.LinearConstraintMotion, ConstraintInstanceBlueprintLibrary=newer.ConstraintInstanceBlueprintLibrary,
+    LandscapeTargetLayerBlendMethod=names("NONE", "FINAL_WEIGHT_BLENDING"), LandscapeLayerBlendType=names("LB_WEIGHT_BLEND", "LB_ALPHA_BLEND"), LayerBlendInput=lambda: Obj(layer_name=None, blend_type=None, preview_weight=0., const_layer_input=None),
+    MaterialExpressionLandscapeLayerBlend=("layers",), MaterialExpressionConstant=("r",), MaterialExpressionMakeMaterialAttributes=(), MaterialExpressionFresnel=("exponent",), MaterialExpressionOneMinus=(), MaterialExpressionThinTranslucentMaterialOutput=(),
 )
 MANAGER = Manager()
 sys.modules["unreal"] = fake
@@ -638,7 +653,7 @@ def run(step, **more):
         shutil.copyfile(own, source)
     plan.update(more)
     del saved[:]
-    code = "ARGS_JSON = %r\n%s\n%s\n%s" % (json.dumps(plan), open(os.path.join(SRC, "common.py")).read(), open(os.path.join(SRC, "..", "rig_frame.py")).read(), open(os.path.join(SRC, "import_art.py")).read())
+    code = "ARGS_JSON = %r\n%s" % (json.dumps(plan), "\n".join(open(os.path.join(SRC, *at)).read() for at in (("common.py",), ("..", "rig_frame.py"), ("art_body.py",), ("art_land.py",), ("import_art.py",))))
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         exec(compile(code, "import_art.py", "exec"), {})
@@ -658,6 +673,13 @@ def top(clip):
 
 def begin(version):
     VERSION[1] = version
+    for name, key in NEWER.items():
+        fake.__dict__.pop(name, None)
+        if version >= 9:
+            fake.__dict__[name] = key
+    fake.MaterialProperty = names("MP_BASE_COLOR", "MP_OPACITY", "MP_OPACITY_MASK", "MP_NORMAL", "MP_ROUGHNESS", "MP_METALLIC", "MP_AMBIENT_OCCLUSION", "MP_EMISSIVE_COLOR", "MP_SUBSURFACE_COLOR", "MP_MATERIAL_ATTRIBUTES", "MP_REFRACTION",
+                                  *(("MP_CUSTOM_DATA0", "MP_CUSTOM_DATA1") if version >= 9 else ()))
+    SUBSYSTEMS["land"] = newer.LandscapeEditorSubsystem(keep, LandscapeLayerInfoObject)
     for path in [p for p in world if not p.startswith("/Engine/")]:
         del world[path]
     del actors[:]
@@ -776,6 +798,10 @@ for version in (8, 9):
     veil, pane = world["/Game/Relay/M_Art_Sheer"], world["/Game/Relay/M_Art_Glass"]
     check((veil.blend_mode, veil.translucency_lighting_mode, veil.two_sided, pane.shading_model) == ("BLEND_TRANSLUCENT", "TLM_SURFACE_PER_PIXEL_LIGHTING", True, "MSM_THIN_TRANSLUCENT") and "MP_REFRACTION" in pane.pins and "MP_SUBSURFACE_COLOR" in veil.pins, "how the light is worked out")
     check(ours("Ember").values["Emissive"].r == 6.0 and ours("Veil").values["Color"].a == 0.38 and ours("Glass").values["IOR"] == 1.33 and ours("Glass").values["Tint"].g == 0.8 and ours("Lacquer").values["CoatRoughness"] == 0.03, "the numbers")
+    # 5.8 has no name for the pins of a coat: there they go in with all the others, as one bundle.
+    coat = world["/Game/Relay/M_Art_Coat"].pins
+    bundle = coat.get("MP_MATERIAL_ATTRIBUTES", (None,))[0]
+    check("MP_CUSTOM_DATA1" in coat if version >= 9 else sorted(bundle.fed) == ["AmbientOcclusion", "BaseColor", "ClearCoat", "ClearCoatRoughness", "EmissiveColor", "Metallic", "Normal", "Opacity", "OpacityMask", "Roughness"], "a coat's own pins: %s" % sorted(coat))
     wax = ours("Wax")
     check(wax.override_subsurface_profile and wax.subsurface_profile is world["/Game/Lamp/SSP_Wax"] and wax.subsurface_profile.settings.mean_free_path_distance == 1.4, "how far light wanders in it")
     check(world["/Game/Lamp/SM_Lamp"].nanite_settings.enabled is False and "new" not in run("lamp") and saved == [], "and again changes nothing")
@@ -805,6 +831,63 @@ for version in (8, 9):
     run("first", into="/Game/Two", material="/Game/Wood/M_Stone")
     two_skin = world["/Game/Two/MI_Man"]
     check(two_skin.parent is stone and two_skin.values["Albedo Texture"] is world["/Game/Two/T_Man_BC"] and "Roughness Amount" in two_skin.values and run("smoother", into="/Game/Two", material=None)["ok"] and two_skin.parent is stone and two_skin.values["Roughness Amount"] == 0.5, "the project's parent")
+
+# A figure's ragdoll, as its export says it, in the mesh's physics asset. An engine that has no way for it says so.
+begin(8)
+old = run("doll")
+check(old["ok"] and "keeps the bodies the engine guessed" in " ".join(old["notes"]) and len(world["/Game/Doll/SK_Doll_PhysicsAsset"].bodies) == 2, old)
+begin(9)
+doll = run("doll")
+flesh, by = world["/Game/Doll/SK_Doll_PhysicsAsset"], SUBSYSTEMS["bodies"]
+near = lambda a, b: all(abs(x - y) < 0.02 for x, y in zip(a, b))
+xyz = lambda v: (v.x, v.y, v.z)
+check(doll["ok"] and doll["checked"]["SK_Doll_PhysicsAsset"] == {"bodies": 3, "joints": 2, "kg": 39.0}, doll)
+box, spine = by.get_box_properties(flesh, 0, 0), by.get_capsule_properties(flesh, by.find_body_index(flesh, "spine_01"), 0)
+# Y is the other way in Unreal; the box has whole sides, the capsule its straight part.
+check(near(xyz(box[0]), (0, -2, 5)) and near(box[2:], (30, 20, 24)) and near(xyz(spine[0]), (0, -3.5, 25)) and near(spine[2:], (11, 30.41)), "shapes: %s" % [xyz(box[0]), xyz(spine[0]), spine[2:]])
+check(sorted((j.bone, j.on, j.live["motion"], tuple(round(x, 2) for x in j.live["limits"]), tuple(j.live["soft"])) for j in flesh.joints) == [("hand_r", "spine_01", ("ACM_LIMITED",) * 3, (3.0, 74.0, 10.0), (False, False)), ("spine_01", "pelvis", ("ACM_LIMITED",) * 3, (22.0, 27.5, 28.0), (False, False))], "joints")
+check(flesh.off == {frozenset(("pelvis", "spine_01")), frozenset(("spine_01", "hand_r")), frozenset(("pelvis", "hand_r"))}, "what passes through what: %s" % flesh.off)
+newer.reload(flesh)
+again = run("doll")
+check(again["ok"] and "renewed" not in again and "kept" not in again and saved == [], again)
+# What a person changed stays until the figure's own changes there; what the figure has no more goes, and nothing else.
+by.set_body_mass_override(flesh, 0, 33.0)
+by.set_constraint_angular_limits(flesh, [j.bone for j in flesh.joints].index("hand_r"), 9.0, 9.0, 9.0)
+flesh.bodies.append(newer.Body("root"))
+kept = run("doll")
+check(kept["ok"] and kept["kept"] == ["SK_Doll_PhysicsAsset: hand_r's joint, pelvis, changed in Unreal. all: true puts the figure's own back"] and saved == [], kept)
+heavier = run("heavier_doll")
+check(heavier["ok"] and "SK_Doll_PhysicsAsset" in heavier["renewed"] and [b.kg for b in flesh.bodies] == [33.0, 25.0, 1.0, 0.0] and "pelvis" in heavier["kept"][0] and saved == ["/Game/Doll/SK_Doll_PhysicsAsset"], heavier)
+check("kept" in run("heavier_doll") and by.get_body_mass_override(flesh, 0) == 33.0, "and is still a person's the time after")
+check(run("armless_doll")["ok"] and by.get_all_body_names(flesh) == ["pelvis", "spine_01", "root"] and len(flesh.joints) == 1, "a body the figure has no more")
+check(run("doll", all=True)["ok"] and by.get_body_mass_override(flesh, 0) == 20.0 and "hand_r" in by.get_all_body_names(flesh) and "kept" not in run("doll"), "all of the figure's own again")
+# One that was there before the tool did this, or is another figure's, is not touched.
+tags[flesh.path].pop("RelayBodies")
+flesh.bodies[0].kg = 1.0
+check("all: true puts the figure's own bodies" in " ".join(run("doll")["notes"]) and flesh.bodies[0].kg == 1.0 and run("doll", all=True)["ok"] and flesh.bodies[0].kg == 20.0, "one of before")
+
+# Land: into the level only when it is asked for, value for value, and a person's own sculpting stays.
+begin(9)
+field = run("field", landscape=None)
+check(field["ok"] and "landscape: true makes it one" in " ".join(field["notes"]) and field["new"] == ["SM_Field", "M_Art", "MI_Oak"] and SUBSYSTEMS["land"].get_landscapes() == [], field)
+field = run("field")
+(ground,), says = SUBSYSTEMS["land"].get_landscapes(), lambda a: [a.get(k) for k in ("new", "renewed", "unchanged", "kept", "failed")]
+check(field["ok"] and field["checked"]["Field"] == {"points": 64, "size_m": [63.0, 63.0], "high_m": 20.0, "as_the_file": ["Flow", "Height", "Rock"]} and (ground.label, xyz(ground.at), xyz(ground.scale)) == ("Field", (-3150., -3150., 1000.), (100., 100., 3.90625)), field)
+check(sorted(field["new"]) == ["Flow_LayerInfo", "M_ArtLand", "Rock_LayerInfo", "the Landscape Field"] and [world["/Game/Field/%s_LayerInfo" % n].how for n in ("Flow", "Rock")] == ["NONE", "FINAL_WEIGHT_BLENDING"], field)
+check("the Landscape Field" in run("field")["unchanged"], "the same again changes nothing")
+ground.at = newer.Vector(500, 0, 1000)
+higher = run("other_field")
+check(higher["ok"] and "the Landscape Field" in higher["renewed"] and (xyz(ground.at), round(ground.scale.z, 4)) == ((500., 0., 1500.), 5.8594), higher)
+ground.values[None] = b"\0" * 8192
+kept = run("field")
+check(kept["ok"] and "Field: its heights, sculpted" in kept["kept"][0] and ground.values[None] == b"\0" * 8192 and kept["checked"]["Field"]["as_the_file"] == ["Flow", "Rock"], kept)
+check(run("field", all=True)["ok"] and ground.values[None] != b"\0" * 8192 and "kept" not in run("field"), "and goes when all is asked for")
+check("Give the recipe's world.terrain() a name=" in run("field", lands=[])["failed"][0], "asked for, and none there")
+ground.points = 127
+other = run("field")
+check(not other["ok"] and "127 points a side and the file 64" in other["failed"][0] and run("field", all=True)["ok"] and SUBSYSTEMS["land"].get_landscapes() != [ground], other)
+begin(8)
+check("no way for a script to make a Landscape" in run("field")["failed"][0], "nor has 5.8 for this")
 
 # The engine's own way back in, as a script does it without the tool: what it is for.
 begin(9)

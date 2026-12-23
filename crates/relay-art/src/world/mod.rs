@@ -14,7 +14,7 @@ world.rock(size, kind="crag", seed, rough=.5)   boulder crag layered slab pebble
 world.terrain(size, height, kind="mountains", seed, erode=1, plan, pads=[(x, y, r)], name)   mountains hills valley canyon island volcano
   dunes, cut by its own rivers. pads: level places to build on. plan: lambda u, v: 0 to 1, or rows, where it should be high.
   name="Vale": export also writes Vale_Height.png (16 bits) and masks Rock Soil Flow Grass for Unreal's Landscape, whose scale and
-  place are in the answer. Paint the mesh with tex.like("land", kind="temperate"|"alpine"|"desert"|"coast"|"volcanic", snow=0)
+  place are in the answer; ue_model {art, landscape: true} makes it one. Paint the mesh with tex.like("land", kind="temperate"|"alpine"|"desert"|"coast"|"volcanic", snow=0)
 world.tree(kind="oak", height, width, seed, leaves=1, lean)   oak birch maple poplar willow pine spruce palm dead bush: Bark, Leaves
 world.plant(kind="grass", height, width, n, seed)   grass reed fern: Grass or Leaves; roots stump: Bark; mushroom crystal
 world.ivy(on, height, width, n, seed, at)   climbs a solid

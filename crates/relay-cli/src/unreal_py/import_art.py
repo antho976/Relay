@@ -435,7 +435,10 @@ class Hold(object):
         answer["holds"] = {"in the open level": held, "maps": maps, "sequences": sorted(self.sequences), "others": len(elsewhere) - len(maps) - len(set(self.sequences) & elsewhere)}
         turned = dirty_map_packages() - self.dirty
         if turned:
-            say("notes", "%s counts as changed since the import; it was not saved" % ", ".join(sorted(turned)))
+            # A World Partition level has a file for each actor: a Landscape alone is dozens.
+            apart = [one for one in turned if "/__External" in one]
+            names = sorted(turned - set(apart)) + (["%d files of actors" % len(apart)] if apart else [])
+            say("notes", "%s counts as changed since the import; it was not saved" % ", ".join(names))
 
 
 # ---- materials and textures
@@ -479,7 +482,11 @@ def our_parent(way=""):
     folder, name = path.rsplit("/", 1)
     m = tools.create_asset(name, folder, unreal.Material, unreal.MaterialFactoryNew())
     P, S = unreal.MaterialProperty, unreal.MaterialSamplerType
-    link = edit.connect_material_expressions
+
+    def link(a, pin, b, onto):
+        # The engine only answers no, and the pins of a node have other names in 5.8 and 5.9.
+        if not edit.connect_material_expressions(a, pin, b, onto):
+            say("wrong", "%s: nothing of %s goes into a pin %s of %s in this engine" % (name, a.get_class().get_name(), onto or "at all", b.get_class().get_name()))
 
     def new(cls, x, y, **have):
         e = edit.create_material_expression(m, cls, x, y)
@@ -541,6 +548,26 @@ def our_parent(way=""):
     return m
 
 
+def custom_pins(m, new, link, *nodes):
+    """Into the two pins that mean another thing in each shading model. Python has a name for them since 5.9
+    (SceneTypes.h hides them before): in 5.8 everything goes in as one bundle of attributes, whose pins it can name."""
+    P = unreal.MaterialProperty
+    if hasattr(P, "MP_CUSTOM_DATA0"):
+        for node, pin in zip(nodes, (P.MP_CUSTOM_DATA0, P.MP_CUSTOM_DATA1)):
+            edit.connect_material_property(node, "", pin)
+        return
+    bundle = new(unreal.MaterialExpressionMakeMaterialAttributes, -100, 0)
+    for name, pin in (("BaseColor", P.MP_BASE_COLOR), ("Metallic", P.MP_METALLIC), ("Roughness", P.MP_ROUGHNESS), ("EmissiveColor", P.MP_EMISSIVE_COLOR), ("Opacity", P.MP_OPACITY),
+                      ("OpacityMask", P.MP_OPACITY_MASK), ("Normal", P.MP_NORMAL), ("SubsurfaceColor", P.MP_SUBSURFACE_COLOR), ("AmbientOcclusion", P.MP_AMBIENT_OCCLUSION)):
+        node = edit.get_material_property_input_node(m, pin)
+        if node:
+            link(node, edit.get_material_property_input_node_output_name(m, pin), bundle, name)
+    for node, name in zip(nodes, ("ClearCoat", "ClearCoatRoughness")):
+        link(node, "", bundle, name)
+    m.set_editor_property("use_material_attributes", True)
+    edit.connect_material_property(bundle, "", P.MP_MATERIAL_ATTRIBUTES)
+
+
 def special_ways(m, way, new, number, link, tint):
     """How the light is worked out for a material that is more than a surface, and the pins only it has."""
     M, P = unreal.MaterialShadingModel, unreal.MaterialProperty
@@ -563,7 +590,7 @@ def special_ways(m, way, new, number, link, tint):
         out = new(unreal.MaterialExpressionThinTranslucentMaterialOutput, -300, 1700)
         link(new(unreal.MaterialExpressionVectorParameter, -900, 1700, parameter_name="Tint", default_value=unreal.LinearColor(1, 1, 1, 1)), "", out, "TransmittanceColor")
         solid = new(unreal.MaterialExpressionOneMinus, -500, 1900)
-        link(number("Transmission", 1.0, 1900), "", solid, "Input")
+        link(number("Transmission", 1.0, 1900), "", solid, "")  # its only one: 5.8 has no name for it
         edit.connect_material_property(solid, "", P.MP_OPACITY)
         m.set_editor_property("refraction_method", unreal.RefractionMode.RM_INDEX_OF_REFRACTION)
         edit.connect_material_property(number("IOR", 1.5, 2050), "", P.MP_REFRACTION)
@@ -571,12 +598,11 @@ def special_ways(m, way, new, number, link, tint):
         m.set_editor_property("shading_model", M.MSM_SUBSURFACE_PROFILE)
     elif way == "Coat":
         m.set_editor_property("shading_model", M.MSM_CLEAR_COAT)
-        edit.connect_material_property(number("Coat", 1.0, 1700), "", P.MP_CUSTOM_DATA0)
-        edit.connect_material_property(number("CoatRoughness", 0.04, 1850), "", P.MP_CUSTOM_DATA1)
+        custom_pins(m, new, link, number("Coat", 1.0, 1700), number("CoatRoughness", 0.04, 1850))
     elif way == "Cloth":
         m.set_editor_property("shading_model", M.MSM_CLOTH)
         edit.connect_material_property(new(unreal.MaterialExpressionVectorParameter, -900, 1700, parameter_name="Sheen", default_value=unreal.LinearColor(0.6, 0.6, 0.6, 1)), "", P.MP_SUBSURFACE_COLOR)
-        edit.connect_material_property(number("Cloth", 1.0, 1900), "", P.MP_CUSTOM_DATA0)
+        custom_pins(m, new, link, number("Cloth", 1.0, 1900))
 
 
 def profile_for(mi, special):
@@ -981,6 +1007,7 @@ def model(facts, had):
         sparser(mesh, facts["lods"])
     dress(mesh, facts, folder, mesh_had)
     check_mesh(mesh, facts)
+    ragdoll(mesh, facts, name in fresh_names)
     for clip in facts["clips"]:
         at = clips.get(clip["name"])
         if at and asset_exists(at) and short(at) not in [f.split(":")[0] for f in answer["failed"]]:
@@ -1147,6 +1174,7 @@ for facts in models:
     why = model(facts, founds[facts["name"]])
     if why:
         say("failed", "%s: %s" % (facts["name"], why))
+lands()
 finish_compiling()
 hold.look()
 beside(hold)

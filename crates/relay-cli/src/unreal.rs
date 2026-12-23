@@ -306,7 +306,7 @@ fn tools() -> Vec<Value> {
                 "console":{"type":"array","items":{"type":"string"}}
             }), &[], false),
         tool("ue_model",
-            "One model in both places, the game and Relay's Design tab, where the person turns it and plays its clips. asset shows a mesh of the game there, with its materials and clips; design makes one drawn there a static mesh of the game, or a screen drawn there (a frame) a Widget Blueprint with its layout, buttons and fonts. art brings an Art recipe or .glb files into the game whole: meshes, skeletons, every clip, textures, materials, LODs, collision, faces; the call for every import of them, the second too. Again after a change: the same card and the same asset get it. Answers the link for your reply.",
+            "One model in both places, the game and Relay's Design tab, where the person turns it and plays its clips. asset shows a mesh of the game there, with its materials and clips; design makes one drawn there a static mesh of the game, or a screen drawn there (a frame) a Widget Blueprint with its layout, buttons and fonts. art brings an Art recipe or .glb files into the game whole: meshes, skeletons, every clip, textures, materials, LODs, collision, faces, ragdolls; the call for every import of them, the second too. Again after a change: the same card and the same asset get it. Answers the link for your reply.",
             json!({
                 "asset":{"type":"string","description":"Static mesh, skeletal mesh or animation, /Game/Enemies/SKM_Crab"},
                 "clips":{"type":"array","items":{"type":"string"},"description":"Animations to take along; default its skeleton's, the 12 nearest. [] for none"},
@@ -319,7 +319,8 @@ fn tools() -> Vec<Value> {
                 "material":{"type":"string","description":"art: the project's parent for new material instances; default /Game/Relay/M_Art"},
                 "materials":{"type":"object","additionalProperties":{"type":"string"},"description":"art: a slot of the file -> the project's material for it"},
                 "nanite":{"type":"boolean","description":"art: for new static meshes; default from 10,000 triangles"},
-                "all":{"type":"boolean","description":"art: renew what did not change too"},
+                "landscape":{"type":["boolean","string"],"description":"art: land a recipe wrote for one (terrain(name=)) also as a real Landscape in the open level, or renewed there; or the project's material for it. 5.9"},
+                "all":{"type":"boolean","description":"art: renew what did not change too, and put the file's own back where a person changed a ragdoll's bodies or a Landscape's lowest layer"},
                 "save_anyway":{"type":"boolean","description":"art: save although a check found something wrong. Only after you looked"},
                 "into":{"type":"string","description":"design, art: the folder, /Game/Props or /Game/UI. Needed the first time"},
                 "name":{"type":"string","description":"design: the asset's name, default SM_ or WBP_ and its own"},

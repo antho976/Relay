@@ -3,7 +3,7 @@
 
 use super::m::*;
 use super::shape::Convex;
-use super::world::{Heft, FREE};
+use super::world::{Body, Heft, World, FREE};
 use crate::rig::moved::plain;
 use crate::rig::{globals, Figure};
 use serde::Serialize;
@@ -28,12 +28,18 @@ pub struct Limb {
 
 /// A figure's bodies and how they hang together, for an engine's own ragdoll.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Said { pub bodies: Vec<SaidBody>, pub constraints: Vec<SaidJoint> }
+pub struct Said {
+    pub bodies: Vec<SaidBody>,
+    pub constraints: Vec<SaidJoint>,
+    /// Two bones whose bodies pass through each other though no joint is between them. Those of a
+    /// joint always do.
+    pub pass: Vec<[String; 2]>,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SaidBody {
     pub bone: String,
-    /// `capsule`: from, to, radius. `box`: its middle, half sizes and turn. All in the bone's own space.
+    /// `capsule`: from, to, radius. `box`: its middle and half sizes, square to the bone. All in the bone's own space.
     pub shape: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from: Option<V>,
@@ -266,13 +272,29 @@ fn limits(all: &[Limb], i: usize, rest: &[Pose], human: bool) -> (Q, [[f64; 2]; 
 
 fn r(x: f64, by: f64) -> f64 { let y = (x * by).round() / by; if y == 0. { 0. } else { y } }
 
+/// Whether two bodies that no joint is between are to pass through each other: they lie `deep` in
+/// each other as the body stands, hips and a belly, or both hang on one piece of the back.
+pub(super) fn pass(all: &[Limb], a: usize, b: usize, deep: f64) -> bool {
+    deep > 0.012 || all[a].parent == all[b].parent && all[a].parent.is_some_and(|p| all[p].plain.starts_with("spine"))
+}
+
 /// The same, as a file says it.
 pub fn said(f: &Figure) -> Option<Said> {
     let all = limbs(f);
     if all.len() < 2 { return None }
     let name = |i: usize| f.joints[all[i].bone].name.clone();
     let mm = |v: V| v.map(|x| r(x, 1e4));
+    // As the file has them, a hull as its box: a box reaches farther, and what lies in it is another's.
+    let rest = globals(&f.joints, &f.rest());
+    let mut w = World::default();
+    w.floor = None;
+    for l in &all {
+        let (s, t) = (&l.shape, &rest[l.bone]);
+        w.add(Body::fixed(&l.plain, vec![if s.p.len() == 2 { s.clone() } else { Convex::block(s.lo, s.hi) }], Pose::new(wide(t.t), qnorm(t.r.map(f64::from)))));
+    }
+    let pairs = (0..all.len()).flat_map(|b| (0..b).map(move |a| (a, b))).filter(|(a, b)| all[*b].parent != Some(*a) && pass(&all, *a, *b, w.sunk(*b, &[*a])));
     Some(Said {
+        pass: pairs.map(|(a, b)| [name(a), name(b)]).collect(),
         bodies: all.iter().enumerate().map(|(i, l)| {
             let (s, mass) = (&l.shape, r(l.heft.mass, 100.));
             if s.p.len() == 2 { return SaidBody { bone: name(i), shape: "capsule", from: Some(mm(s.p[0])), to: Some(mm(s.p[1])), radius: Some(r(s.r, 1e4)), at: None, half: None, mass_kg: mass } }

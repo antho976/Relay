@@ -473,6 +473,10 @@ fn an_engine_is_told_the_bodies_and_the_blows() {
     let bodies = f["ragdoll"]["bodies"].as_array().unwrap();
     let mass: f64 = bodies.iter().map(|b| b["mass_kg"].as_f64().unwrap()).sum();
     assert!((12..24).contains(&bodies.len()) && (50. ..100.).contains(&mass), "{} bodies, {mass} kg", bodies.len());
+    // What passes through what: named by bones that are bodies, never two of a joint, which always do.
+    let (named, joints) = (|b: &Value| bodies.iter().any(|o| o["bone"] == *b), f["ragdoll"]["constraints"].as_array().unwrap());
+    let pass: Vec<(&str, &str)> = f["ragdoll"]["pass"].as_array().unwrap().iter().map(|p| { assert!(named(&p[0]) && named(&p[1]), "{p}"); (p[0].as_str().unwrap(), p[1].as_str().unwrap()) }).collect();
+    assert!(pass.contains(&("neck_01", "upperarm_l")) && !pass.iter().any(|p| ["hand_l", "foot_l"].contains(&p.1) || joints.iter().any(|j| (&j["on"], &j["bone"]) == (&json!(p.0), &json!(p.1)))), "{pass:?}");
     let death = f["clips"].as_array().unwrap().iter().find(|c| c["name"] == "Death").unwrap();
     assert!(!death["hits"].as_array().unwrap().is_empty() && death["hits"].as_array().unwrap().iter().all(|h| h["stuff"][0] == "flesh"), "{death}");
 }

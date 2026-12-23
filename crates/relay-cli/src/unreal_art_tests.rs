@@ -210,6 +210,80 @@ fn steps(dir: &Path) {
     let robe = Draw { faces: vec!["blink", "fold_01", "fold_02"], tail: 60, socket: true, half: 0.32, ..Draw::man(&[about, take]) };
     steps("other_robe", "art", &[("SK_Robe.glb", &robe), ("SK_Robe_LOD1.glb", &robe)], json!({"into": "/Game/Robe"}));
     step("wider_door", "art", "SM_Door.glb", &Draw { half: 0.6, ..Draw::door() }, json!({"into": "/Game/Props"}));
+    // A figure whose manifest has its body as bodies: a box, a capsule that leans, a hinge that bends one way.
+    let doll = |name: &str, kg: f64, bodies: &[usize]| {
+        let all = [
+            json!({"bone": "pelvis", "shape": "box", "at": [0.0, 0.02, 0.05], "half": [0.15, 0.1, 0.12], "mass_kg": 20.0}),
+            json!({"bone": "spine_01", "shape": "capsule", "from": [0.0, 0.01, 0.1], "to": [0.0, 0.06, 0.4], "radius": 0.11, "mass_kg": kg}),
+            json!({"bone": "hand_r", "shape": "capsule", "from": [0.0, 0.0, 0.0], "to": [-0.1, 0.05, -0.1], "radius": 0.05, "mass_kg": 1.0}),
+        ];
+        let joints = [
+            json!({"bone": "spine_01", "on": "pelvis", "frame": [0.0, 0.0, 0.0, 1.0], "bend": [-15.0, 40.0], "side": [-22.0, 22.0], "twist": [-28.0, 28.0]}),
+            json!({"bone": "hand_r", "on": "spine_01", "frame": [0.0, 0.6, 0.0, 0.8], "bend": [-3.0, 145.0], "side": [-3.0, 3.0], "twist": [-10.0, 10.0]}),
+        ];
+        std::fs::create_dir_all(dir.join("dolls")).unwrap();
+        let said = json!({"bodies": bodies.iter().map(|n| &all[*n]).collect::<Vec<_>>(), "constraints": bodies.iter().filter(|n| **n > 0).map(|n| &joints[n - 1]).collect::<Vec<_>>(), "pass": if bodies.len() > 2 { json!([["pelvis", "hand_r"]]) } else { json!([]) }});
+        std::fs::write(dir.join("dolls/manifest.json"), json!({"figures": [{"figure": "SK_Doll", "file": "SK_Doll.glb", "ragdoll": said}]}).to_string()).unwrap();
+        step(name, "dolls", "SK_Doll.glb", &Draw::man(&[take]), json!({"into": "/Game/Doll"}));
+    };
+    doll("heavier_doll", 25., &[0, 1, 2]);
+    doll("armless_doll", 25., &[0, 1]);
+    doll("doll", 18., &[0, 1, 2]);
+    // Land as world.terrain(name=) writes it: a slope with a step in it, and two masks.
+    let field = |name: &str, high: f64, by: u32| {
+        std::fs::create_dir_all(dir.join("fields")).unwrap();
+        std::fs::create_dir_all(dir.join(name)).unwrap();
+        let heights = image::ImageBuffer::from_fn(64, 64, |x, y| image::Luma([(x * 700 + y * by + if x > 40 { 9000 } else { 0 }) as u16]));
+        let mask = |step: u32| image::GrayImage::from_fn(64, 64, |x, y| image::Luma([(x * step + y * 2) as u8]));
+        let files = [("Field_Height.png", image::DynamicImage::from(heights)), ("Field_Rock.png", mask(1).into()), ("Field_Flow.png", mask(2).into())];
+        for (file, picture) in &files { for at in ["fields", name] { picture.save(dir.join(at).join(file)).unwrap(); } }
+        let land = json!({"landscape": "Field", "file": "Field_Height.png", "masks": {"Rock": "Field_Rock.png", "Flow": "Field_Flow.png"}, "res": 64, "size_m": 63.0, "height_m": high,
+            "unreal": {"scale": [100.0, 100.0, high / 512. * 100.], "location": [-3150.0, -3150.0, high * 50.]}});
+        std::fs::write(dir.join("fields/manifest.json"), json!({"landscapes": [land]}).to_string()).unwrap();
+        step(name, "fields", "SM_Field.glb", &Draw::door(), json!({"into": "/Game/Field", "landscape": true}));
+        let at = dir.join(name).join("plan.json");
+        let mut plan: Value = serde_json::from_slice(&std::fs::read(&at).unwrap()).unwrap();
+        for (file, _) in &files { plan["step"].as_array_mut().unwrap().push(json!([dir.join(name).join(file), dir.join("fields").join(file)])); }
+        std::fs::write(&at, plan.to_string()).unwrap();
+    };
+    field("other_field", 30., 100);
+    field("field", 20., 150);
+}
+
+/// Somebody in boots and gloves who walks, runs, creeps and stands: what relay-art itself makes of them.
+const SHOD: &str = r#"f = Figure("SK_Shod")
+f.human(masc=.8, tris=12000)
+f.shoes("combat", "Leather")
+f.gloves("fitted", "Leather")
+f.done()
+f.clip("Walk", loop=True).walk(1.4)
+f.clip("Run", loop=True).walk(4)
+f.clip("Creep", loop=True).walk(1, crouch=.25)
+f.clip("Idle", loop=True).idle(4)
+"#;
+
+/// A valley: small, and as steep as they come.
+const VALE: &str = r#"a = Asset("SM_Vale")
+a.add(world.terrain(400, 80, "mountains", seed=SEED, res=253, tris=4000, name="Vale"), "Land")
+a.done(ao=0, collide="none")
+"#;
+
+/// The steps only a real editor is put through, with files of relay-art's own. False without one to run.
+fn real_steps(dir: &Path) -> bool {
+    let at = dir.join("real");
+    std::fs::create_dir_all(&at).unwrap();
+    let vale = |seed: &str| VALE.replace("SEED", seed);
+    for (name, recipe, args) in [("shod", SHOD.to_string(), json!({})), ("vale", vale("3"), json!({"landscape": true})), ("other_vale", vale("4").replace("80", "60"), json!({"landscape": true}))] {
+        std::fs::write(at.join(format!("{name}.star")), recipe).unwrap();
+        let words = ["--local", "--root", &at.display().to_string(), "export", &format!("{name}.star"), name].map(str::to_string);
+        let Ok(output) = crate::art_command(&words).output() else { return false };
+        assert!(output.status.success(), "{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+        let mut plan = plan(&written(&at.join(name), &[]).unwrap(), "/Game/Real", &args).unwrap();
+        plan["step"] = json!([]);
+        std::fs::create_dir_all(dir.join(name)).unwrap();
+        std::fs::write(dir.join(name).join("plan.json"), plan.to_string()).unwrap();
+    }
+    true
 }
 
 #[test]
@@ -275,6 +349,21 @@ fn files_are_sorted_and_what_cannot_come_is_said() {
     put("manifest.json", json!({"recipe": "a.star", "assets": [{"asset": "SM_Door", "file": "SM_Door.glb", "lods": [{"file": "SM_Door_LOD1.glb"}]}, {"asset": "SM_B", "file": "SM_B.glb"}], "textures": {"T_Oak": {"files": ["T_Oak_N.png"], "material": "T_Oak"}}}).to_string().as_bytes());
     assert_eq!(written(dir.path(), &[]).unwrap().len(), 4);
     assert_eq!(written(dir.path(), &["SM_Door".into()]).unwrap().len(), 2);
+
+    // Heights and masks lie among the pictures of a folder and are no textures; what they hold is said, to hold the game's against.
+    let steps_at = dir.path().join("steps");
+    steps(&steps_at);
+    let own = steps_at.join("fields");
+    let land = plan(&[own.join("SM_Field.glb"), own.join("Field_Height.png"), own.join("Field_Rock.png")], "/Game/A", &json!({})).unwrap();
+    assert_eq!((land["pictures"].as_array().unwrap().len(), &land["lands"][0]["points"], &land["lands"][0]["name"], &land["landscape"]), (0, &json!(64), &json!("Field"), &Value::Null));
+    let raw: Vec<u8> = (0..64u32).flat_map(|y| (0..64u32).flat_map(move |x| ((x * 700 + y * 150 + if x > 40 { 9000 } else { 0 }) as u16).to_le_bytes())).collect();
+    assert!(plan(&[own.join("Field_Height.png")], "/Game/A", &json!({})).unwrap()["models"].as_array().is_some_and(Vec::is_empty));
+    assert_eq!(land["lands"][0]["raw"], md5::Md5::new_with_prefix(raw).finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>());
+    // A figure's ragdoll comes from the manifest beside its file, and a file alone has none.
+    let doll = steps_at.join("dolls/SK_Doll.glb");
+    assert_eq!(facts(&doll, &[]).unwrap()["ragdoll"]["constraints"][1]["on"], "spine_01");
+    std::fs::remove_file(steps_at.join("dolls/manifest.json")).unwrap();
+    assert!(facts(&doll, &[]).unwrap()["ragdoll"].is_null());
 }
 
 /// Clips, pictures and the rest, imported again into a stand-in for the editor that finds the parts of a
@@ -300,14 +389,16 @@ fn what_a_real_editor_makes_of_it() {
     let root = std::env::var_os("RELAY_UE_SCRATCH").map_or_else(|| own.path().to_path_buf(), PathBuf::from).canonicalize().unwrap();
     assert!(!root.join("Content").exists(), "{} holds a project already; this writes over what it finds", root.display());
     let uproject = root.join("ArtImport.uproject");
-    let plugins = ["PythonScriptPlugin", "EditorScriptingUtilities", "SequencerScripting", "Interchange", "InterchangeEditor"].map(|name| json!({"Name": name, "Enabled": true}));
+    let plugins = ["PythonScriptPlugin", "EditorScriptingUtilities", "SequencerScripting", "Interchange", "InterchangeEditor", "GeometryScripting"].map(|name| json!({"Name": name, "Enabled": true}));
     std::fs::write(&uproject, json!({"FileVersion": 3, "Plugins": plugins}).to_string()).unwrap();
     std::fs::create_dir_all(root.join("Content")).unwrap();
     let steps_at = root.join("Steps");
     steps(&steps_at);
+    if !real_steps(&steps_at) { eprintln!("no relay-art on the PATH: figures and land of its own are not tried"); }
     let python = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/unreal_py");
     let mut command = Command::new(crate::unreal_process::editor_binary(&engine));
     command.arg(&uproject).arg(format!("-ExecutePythonScript={}", python.join("tests/real_import.py").display())).args(["-Unattended", "-NoSplash", "-NoSound", "-stdout"]);
+    command.args(["-UseFixedTimeStep", "-FPS=60"]); // a fall is the same fall on a busy machine
     crate::unreal_process::no_window(&mut command);
     command.env("RELAY_ART_STEPS", &steps_at).env("RELAY_ART_PY", &python);
     let ended = relay_core::proc::output_of_tree(&mut command, Duration::from_secs(3600)).unwrap();

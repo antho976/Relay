@@ -123,7 +123,7 @@ What a maintainer needs beside those:
 - **Land.** Heights are noise raised by kind, then worn by water (what drains through each place cuts it), by gullies that follow the
   slope and by slopes sliding to rest, from a coarse grid to the full one. It is meshed by halving triangles where the error allows, which
   leaves no seams. `name=` writes 16-bit heights and four masks with the scale and place Unreal's Landscape import asks for; the default
-  1,009 places a side is a size it takes.
+  1,009 places a side is a size it takes. `ue_model {art, landscape: true}` makes it one in the open level ("In Unreal", below).
 - **Wind** is a point layer (`model::WIND`) that ends in the vertex colour's alpha: 0 where it is rooted, 1 on everything no wind
   moves in assets that have none. Collision is made only of what does not sway.
 - **Letters** are Literata and Geist, cut down to the letters used, under the SIL Open Font License (`assets/fonts`); the elder runes are drawn
@@ -416,8 +416,8 @@ c.ragdoll(start=.5, push=(.6, 2.2, .2))                     # from the clip into
 - **Ragdolls** have one body a limb, a man's share of the mass each, and joints that bend as his do: a knee and
   an elbow one way. They start with the speed the clip had. Muscles hold the pose and fade over
   `fade`; `back=` brings them in again. The figure's `ragdoll` in the manifest has the same bodies (bone, box or
-  capsule, size, mass) and joint limits for an engine's own, for example an Unreal Physics Asset; it is not
-  imported there by itself.
+  capsule, size, mass), joint limits and `pass`, the pairs that lie in each other though no joint is between them.
+  `ue_model {art}` makes the mesh's Unreal Physics Asset of it ("In Unreal", below).
 - **Checked** against what is known (`tests/physics.rs`): a free fall, a pendulum's time, a slope at the angle of
   friction, what floats, momentum in a blow, ten boxes standing, a heavy weight on a light chain, a chain let go of.
 - **Asked.** `{"physics": "SM_X"}`: mass, middle, how many degrees tip it over and how hard a push does.
@@ -562,9 +562,30 @@ and every option. It is said once (`tex/stuff.rs`) and read by all that draws or
   translucent and lit at each pixel for the same reason: a dithered mask needs frames to settle, and a still has one.
 - Unreal draws no Nanite mesh with a translucent part, so the import leaves it off for a mesh that has one: make a lantern's glass
   an asset of its own.
-- **Not run in an editor.** The names the import uses were looked up in the source of 5.8.2 and 5.9.0 and the script runs against
-  stand-ins (`unreal_py/tests/run_art.py`). The step for a real one is written (`lamp` in `real_import.py`):
-  `RELAY_UE_ENGINE=... cargo test -p relay-cli --bin relay what_a_real_editor -- --ignored`.
+- **Run in real editors**, 5.9.0 and 5.8.2, without a window: all of these parents compile, are of the shading model meant, and the same
+  file again changes nothing (`lamp` in `real_import.py`). How they look there beside the eye's own picture was not compared.
+
+### In Unreal
+
+`ue_model {art, into}` of the Unreal plugin brings an export in and again after each change (`crates/relay-cli/src/unreal_art.rs` and
+`unreal_py/`). `real_import.py` holds it to a real editor, with files `relay-art` on the PATH writes for it:
+`RELAY_UE_ENGINE=/path/to/UE_5.9.0 cargo test -p relay-cli --bin relay what_a_real_editor -- --ignored --nocapture`. Beside meshes, clips and
+materials, 5.9 (5.8.2 gives Python no way to either, and the import says so) gets:
+
+- **The ragdoll** as the mesh's Physics Asset (`art_body.py`): the manifest's bodies on its bones instead of the capsules the engine
+  guesses, their masses, a joint each with its own axes, and what passes through what. Unreal's limits are the same to both sides, so a
+  knee's -3 to 145 degrees is 74 to either side of a middle that is turned into the parent's frame. A body or joint a person changes stays until the
+  figure's own changes there; `all: true` puts the figure's back. **Measured** on a man in boots, 18 bodies and 60.2 kg, dropped 15 times: he
+  lies still after at most 10 s, his knees bend back and not forward, and no joint rests more than 2.3 degrees past its limit. In the blow a hand or
+  foot goes up to 18 past it for some frames: the engine's solver gives. Its joints have no friction, so he falls limper than
+  `c.ragdoll` does, and may end sitting. No muscles, no `fade`, no `back`: those are in the clip.
+- **Land** as a Landscape in the open level (`art_land.py`), when `landscape` is true or names a material: heights and the four masks
+  value for value, scale, place, and a layer each in `M_ArtLand`, plain colours to see them by. It goes into the lowest edit layer. What a person
+  sculpts in a layer above stays over whatever land comes next; sculpted in the lowest, that layer is theirs. Another `res` is another
+  Landscape, and is made only with `all: true`. The level is left for the person to save. 1,009 places a side take 11 s, and 0.2 s when
+  nothing changed. No grass, trees, or paint from `tex.like("land")`: those are the mesh's.
+- **Shoes and gloves** need nothing of their own there. The engine's own skinned man in boots and gloves, 24 moments a clip: his lowest
+  point is 0 to 1 mm under the floor walking, creeping and standing, and 5.5 mm at most running, between flights of 43 mm.
 
 ## Renders
 

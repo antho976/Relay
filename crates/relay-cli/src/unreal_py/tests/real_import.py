@@ -6,13 +6,16 @@
 #   RELAY_UE_ENGINE=/path/to/UE_5.9.0 cargo test -p relay-cli --bin relay what_a_real_editor -- --ignored --nocapture
 # It sets RELAY_ART_STEPS (the folder with the steps) and RELAY_ART_PY (unreal_py). By hand, in an editor that has
 # a scratch project open: set both in os.environ, then exec this file. It writes to /Game/Man, /Game/Alone,
-# /Game/Props, /Game/Maps/Town and /Game/Scenes, so never run it in a game.
+# /Game/Props, /Game/Doll, /Game/Real, /Game/Maps and /Game/Scenes, so never run it in a game.
 # What it finds is in <steps>/result.json, line by line: held, and what did not.
-import contextlib, io, json, os, shutil, traceback
+import contextlib, io, json, math, os, shutil, traceback
 import unreal
 
 STEPS, SRC = os.environ["RELAY_ART_STEPS"], os.environ["RELAY_ART_PY"]
 told = {"engine": unreal.SystemLibrary.get_engine_version(), "held": [], "failed": [], "answers": {}}
+
+
+words = {"__name__": "__main__"}  # what the importer's scripts name, for their sums
 
 
 def write():
@@ -31,11 +34,10 @@ def run(step, **more):
     for own, source in plan["step"]:
         shutil.copyfile(own, source)
     plan.update(more)
-    read = lambda *at: open(os.path.join(SRC, *at)).read()
-    code = "ARGS_JSON = %r\n%s\n%s\n%s" % (json.dumps(plan), read("common.py"), read("..", "rig_frame.py"), read("import_art.py"))
+    code = "ARGS_JSON = %r\n%s" % (json.dumps(plan), "\n".join(open(os.path.join(SRC, *at)).read() for at in (("common.py",), ("..", "rig_frame.py"), ("art_body.py",), ("art_land.py",), ("import_art.py",))))
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
-        exec(compile(code, "import_art.py", "exec"), {"__name__": "__main__"})
+        exec(compile(code, "import_art.py", "exec"), words)
     answer = json.loads([l for l in out.getvalue().splitlines() if l.startswith("RELAY_JSON:")][-1][len("RELAY_JSON:"):])
     told["answers"][step + ("*" if more else "")] = answer
     write()
@@ -160,10 +162,277 @@ def tests():
     told["reimport_asset_alone_puts_into_Take"] = top(man + "A_Man_Take")
 
 
+def near(a, b, much=0.02):
+    return len(a) == len(b) and all(abs(x - y) <= much for x, y in zip(a, b))
+
+
+def read_again(asset):
+    """From the disk, as after a restart."""
+    path = asset.get_path_name()
+    unreal.EditorLoadingAndSavingUtils.reload_packages([asset.get_outermost()], unreal.ReloadPackagesInteractionMode.ASSUME_POSITIVE)
+    return unreal.load_asset(path)
+
+
+def dolls():
+    """A figure's ragdoll in its physics asset: every number asked of the engine, and what a person changes."""
+    first = run("doll")
+    by = unreal.get_editor_subsystem(unreal.PhysicsAssetEditorSubsystem)
+    asset = read_again(unreal.load_asset("/Game/Doll/SK_Doll").get_editor_property("physics_asset"))
+    at = lambda bone: by.find_body_index(asset, bone)
+    names = lambda: sorted(str(n) for n in by.get_all_body_names(asset))
+    kg = lambda bone: round(by.get_body_mass_override(asset, at(bone)), 2)
+    check(first["ok"] and names() == ["hand_r", "pelvis", "spine_01"] and [kg(n) for n in names()] == [1.0, 20.0, 18.0], "the figure's own bodies and weights, and none that the engine guessed: %s" % names())
+    box, limb = by.get_box_properties(asset, at("pelvis"), 0), by.get_capsule_properties(asset, at("spine_01"), 0)
+    check(near(list(box[0].to_tuple()) + list(box[2:]), [0, -2, 5, 30, 20, 24]) and near(list(limb[0].to_tuple()) + list(limb[2:]), [0, -3.5, 25, 11, 30.41]), "in their shapes and places after a restart: %s, %s" % (box, limb))
+    joints = lambda: dict((str(by.get_constraint_bone_names(asset, n)[0]), tuple(round(x, 1) for x in by.get_constraint_angular_limits(asset, n))) for n in range(by.get_constraint_count(asset)))
+    check(joints() == {"spine_01": (22.0, 27.5, 28.0), "hand_r": (3.0, 74.0, 10.0)}, "and joints that go as far as the file says: %s" % joints())
+    check(not any(by.is_collision_enabled_between(asset, at(a), at(b)) for a, b in (("pelvis", "spine_01"), ("spine_01", "hand_r"), ("pelvis", "hand_r"))), "what lies in each other passes through")
+    again = run("doll")
+    check(again["ok"] and "SK_Doll_PhysicsAsset" in again["unchanged"] and again["saved"] == 0, "the same file again changes nothing")
+    by.set_body_mass_override(asset, at("pelvis"), 33.0)
+    held, limited = asset.get_constraint_by_bone_names("hand_r", "spine_01"), unreal.AngularConstraintMotion.ACM_LIMITED
+    unreal.ConstraintInstanceBlueprintLibrary.set_angular_limits(held, limited, 9.0, limited, 9.0, limited, 9.0)
+    del held
+    kept = run("doll")
+    check(kept["ok"] and kept.get("kept") == ["SK_Doll_PhysicsAsset: hand_r's joint, pelvis, changed in Unreal. all: true puts the figure's own back"], "a body and a joint changed by hand stay: %s" % kept.get("kept"))
+    heavier = run("heavier_doll")
+    check(heavier["ok"] and (kg("pelvis"), kg("spine_01")) == (33.0, 25.0) and joints()["hand_r"] == (9.0, 9.0, 9.0), "and stay when the figure changes elsewhere")
+    check(run("armless_doll")["ok"] and names() == ["pelvis", "spine_01"] and list(joints()) == ["spine_01"], "a body the figure has no more goes, with its joint")
+    whole = run("doll", all=True)
+    check(whole["ok"] and kg("pelvis") == 20.0 and joints()["hand_r"] == (3.0, 74.0, 10.0) and "kept" not in run("doll"), "all: true puts the figure's own back")
+
+
+def grounds():
+    """Land as a real Landscape: where the model of the same land is, value for value, and a person's own work on it."""
+    levels, by = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem), unreal.get_editor_subsystem(unreal.LandscapeEditorSubsystem)
+    levels.new_level("/Game/Maps/Vale")
+    asked = run("vale", landscape=None)
+    check(asked["ok"] and not by.get_landscapes() and "landscape: true makes it one" in " ".join(asked["notes"]), "land comes as a model, and says it can be a Landscape")
+    first = run("vale")
+    check(first["ok"] and first["checked"]["Vale"] == {"points": 253, "size_m": [400.0, 400.0], "high_m": 80.0, "as_the_file": ["Flow", "Grass", "Height", "Rock", "Soil"]}, "a Landscape with the heights and the masks of the files, value for value: %s" % first["checked"].get("Vale"))
+    land = by.get_landscapes()[0]
+    check(sorted(str(n) for n in land.get_target_layer_names()) == ["Flow", "Grass", "Rock", "Soil"] and all(land.get_target_layer_info(n) is not None for n in land.get_target_layer_names()), "and a layer for each kind of ground")
+    # Against the model, whose corners came another way: Interchange turned them, not we.
+    model = unreal.load_asset("/Game/Real/SM_Vale").get_static_mesh_description(0)
+    corners = [p.to_tuple() for p in (model.get_vertex_position(unreal.VertexID(n)) for n in range(0, model.get_vertex_count(), 7))]
+    high = list(by.get_heightmap_data(land, ""))
+
+    def off(across, along):
+        """How far the land is from the model's corners, in the middle of them, with the land seen turned about."""
+        out = []
+        for x, y, z in corners:
+            x, y = int(round((x + 20000) / 40000 * 252)), int(round((y + 20000) / 40000 * 252))
+            if 0 < x < 252 and 0 < y < 252:
+                out.append(abs(high[(252 - y if along else y) * 253 + (252 - x if across else x)] - z))
+        return round(sorted(out)[len(out) // 2])
+    apart = [off(a, b) for a in (0, 1) for b in (0, 1)]
+    told["land_off_its_model_cm"] = apart
+    check(apart[0] < 100 and min(apart[1:]) > 500, "it lies where its model lies and not turned or mirrored, in cm: %s" % apart)
+    levels.save_current_level()
+    levels.load_level("/Game/Maps/Vale")
+    land = by.get_landscapes()[0]
+    check("the Landscape Vale" in run("vale")["unchanged"], "the same again after a restart changes nothing")
+
+    def raised(layer, much):
+        rows = list(by.get_heightmap_data(land, layer))
+        for y in range(100, 120):
+            for x in range(100, 120):
+                rows[y * 253 + x] += much
+        by.set_heightmap_data(land, layer, rows)
+    spot = 110 * 253 + 110
+    here = lambda layer: list(by.get_heightmap_data(land, layer))[spot]
+    lowest = str(land.get_edit_layers()[0].get_layer_name())
+    land.create_edit_layer("Mine")
+    raised("Mine", 500)
+    other = run("other_vale")
+    check(other["ok"] and "the Landscape Vale" in other["renewed"] and other["checked"]["Vale"]["high_m"] == 60.0 and here("") - here(lowest) > 300, "other land comes under what a person sculpted in a layer above: %.0f cm of it" % (here("") - here(lowest)))
+    raised(lowest, 300)
+    was = here(lowest)
+    kept = run("vale")
+    check(kept["ok"] and "sculpted" in " ".join(kept.get("kept", [])) and kept["checked"]["Vale"]["as_the_file"] == ["Flow", "Grass", "Rock", "Soil"], "sculpted in the lowest layer it stays: %s" % kept.get("kept"))
+    check(run("vale", all=True, landscape="/Game/Relay/M_Art")["ok"] and abs(here(lowest) - high[spot]) < 1 and land.get_editor_property("landscape_material") == unreal.load_asset("/Game/Relay/M_Art"), "until all is asked for, here in a material of the project's")
+    levels.new_level("/Game/Maps/Small")
+    small = by.create_landscape(unreal.Vector(), unreal.Rotator(), unreal.Vector(100, 100, 100), unreal.IntPoint(2, 2), 1, 63)
+    small.set_editor_property("tags", ["RelayLand Vale"])
+    refused = run("vale")
+    check(not refused["ok"] and "127 points a side and the file 253" in " ".join(refused["failed"]), "one of another number of points is not taken away unasked: %s" % refused.get("failed"))
+    check(run("vale", all=True)["ok"] and [by.get_landscape_resolution(one).x for one in by.get_landscapes()] == [253], "and is when all is asked for")
+
+
+def shod():
+    """Somebody in boots and gloves comes in whole."""
+    first = run("shod")
+    figure = first["checked"].get("SK_Shod_PhysicsAsset")
+    check(first["ok"] and not first.get("wrong") and figure and (figure["bodies"], figure["joints"]) == (18, 17), "a figure in boots and gloves comes with its ragdoll: %s" % figure)
+    read_again(unreal.load_asset("/Game/Real/SK_Shod").get_editor_property("physics_asset"))
+    again = run("shod")
+    check(again["ok"] and "SK_Shod_PhysicsAsset" in again["unchanged"] and again["saved"] == 0, "and after a restart it is still the file's")
+
+
+class Moving(object):
+    """Four of them play their clips, and five are dropped: a level that runs, frame by frame, without a window.
+    Python goes on between the frames, and the editor stays open for as long."""
+    SAMPLES, SECONDS = 24, 15.0
+    DROPS = ((0, 8, 0), (25, 0, 30), (-60, 10, 0), (0, -80, 45), (5, 5, 0))
+
+    def __init__(self):
+        self.levels = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+        self.levels.new_level("/Game/Maps/Drop")
+        actors, mesh, asset = unreal.get_editor_subsystem(unreal.EditorActorSubsystem), unreal.load_asset("/Game/Real/SK_Shod"), unreal.load_asset("/Game/Real/SK_Shod_PhysicsAsset")
+        floor = actors.spawn_actor_from_object(unreal.load_asset("/Engine/BasicShapes/Cube"), unreal.Vector(0, 0, -50))
+        floor.set_actor_scale3d(unreal.Vector(40, 40, 1))
+        for n, clip in enumerate(("Walk", "Run", "Creep", "Idle")):
+            one = actors.spawn_actor_from_object(mesh, unreal.Vector(n * 300 - 450, 1000, 0)).skeletal_mesh_component
+            one.set_editor_property("animation_mode", unreal.AnimationMode.ANIMATION_SINGLE_NODE)
+            data = one.get_editor_property("animation_data")
+            for key, value in (("anim_to_play", unreal.load_asset("/Game/Real/A_Shod_" + clip)), ("saved_play_rate", 0.0)):
+                data.set_editor_property(key, value)
+            one.set_editor_property("animation_data", data)
+            one.set_editor_property("visibility_based_anim_tick_option", unreal.VisibilityBasedAnimTickOption.ALWAYS_TICK_POSE_AND_REFRESH_BONES)
+        for n, (pitch, roll, yaw) in enumerate(self.DROPS):
+            one = actors.spawn_actor_from_object(mesh, unreal.Vector(n * 400 - 800, 0, 60), unreal.Rotator(roll=roll, pitch=pitch, yaw=yaw))
+            one.set_actor_label("Dropped%d" % n)
+            one.skeletal_mesh_component.set_collision_profile_name("Ragdoll")
+        self.levels.save_current_level()
+        with open(os.path.join(STEPS, "shod", "plan.json")) as plan:
+            self.said = json.load(plan)["models"][0]["ragdoll"]
+        # The joints' frames as they stand in the asset. Read before it runs: they are the editor's.
+        by, F = unreal.get_editor_subsystem(unreal.PhysicsAssetEditorSubsystem), unreal.ConstraintFrame
+        self.frames = {}
+        for n in range(by.get_constraint_count(asset)):
+            self.frames[str(by.get_constraint_bone_names(asset, n)[0])] = [words["from_ue"](by.get_constraint_ref_frame(asset, n, frame))[1] for frame in (F.FRAME1, F.FRAME2)]
+        self.ticks, self.sample, self.wait, self.last, self.playing = 0, 0, 0, None, None
+        self.soles, self.falls, self.past, self.knees = {}, {}, {}, []
+        unreal.EditorPythonScripting.set_keep_python_script_alive(True)
+        self.hook = unreal.register_slate_post_tick_callback(self.tick)
+        self.levels.editor_play_simulate()
+
+    def tick(self, seconds):
+        try:
+            over = self.step()
+            if over:
+                self.verdict()
+        except Exception:
+            told["failed"].append(traceback.format_exc())
+            over = True
+        if over:
+            unreal.unregister_slate_post_tick_callback(self.hook)
+            self.levels.editor_request_end_play()
+            end()
+            unreal.EditorPythonScripting.set_keep_python_script_alive(False)
+
+    def step(self):
+        """One frame; whether it is over."""
+        self.ticks += 1
+        level = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world()
+        if level is None:
+            if self.ticks > 5000:
+                raise Exception("the level never began to run")
+            return False
+        now = unreal.GameplayStatics.get_time_seconds(level)
+        if self.playing is None:
+            every = [one.skeletal_mesh_component for one in unreal.GameplayStatics.get_all_actors_of_class(level, unreal.SkeletalMeshActor)]
+            clip = lambda one: one.get_editor_property("animation_data").get_editor_property("anim_to_play")
+            self.playing, self.fallen = [(clip(one), one) for one in every if clip(one)], [one for one in every if not clip(one)]
+            self.ahead = [dict((side, self.shin(one, side)) for side in "lr") for one in self.fallen]
+            for one in self.fallen:
+                one.set_all_bodies_simulate_physics(True)
+                one.set_simulate_physics(True)
+            told["kg_as_it_falls"] = round(self.fallen[0].get_mass(), 1)
+            self.began = now
+            return False
+        if now == self.last:
+            return False
+        self.last = now
+        self.stand()
+        self.fall(now - self.began)
+        return now - self.began > self.SECONDS and self.sample == self.SAMPLES
+
+    def stand(self):
+        """The lowest corner of the whole figure as the engine bends it, boots and all."""
+        if self.sample == self.SAMPLES:
+            return
+        if self.wait == 0:
+            for clip, one in self.playing:
+                one.set_position(clip.get_play_length() * self.sample / self.SAMPLES, False)
+            self.wait = 3
+            return
+        self.wait -= 1
+        if self.wait:
+            return
+        for clip, one in self.playing:
+            shape = unreal.GeometryScript_SceneUtils.copy_mesh_from_component(one, unreal.DynamicMesh(), unreal.GeometryScriptCopyMeshFromComponentOptions(), False)[0]
+            self.soles.setdefault(clip.get_name(), []).append(round(unreal.GeometryScript_MeshQueries.get_mesh_bounding_box(shape).min.z, 2))
+        self.sample += 1
+
+    def bone(self, one, name):
+        return words["from_ue"](one.get_socket_transform(name, unreal.RelativeTransformSpace.RTS_WORLD))
+
+    def shin(self, one, side):
+        """What is ahead of a thigh, in the thigh's own space, by where the toes point before the fall."""
+        sub, qrot, dot = words["sub"], words["qrot"], lambda a, b: sum(x * y for x, y in zip(a, b))
+        thigh, calf, foot, toes = [self.bone(one, "%s_%s" % (name, side)) for name in ("thigh", "calf", "foot", "ball")]
+        down, toe = words["normalize"](sub(calf[0], thigh[0])), sub(toes[0], foot[0])
+        ahead = words["normalize"](tuple(t - d * dot(toe, down) for t, d in zip(toe, down)))
+        return qrot(words["turn_back"](thigh[1]), ahead)
+
+    def fall(self, t):
+        qmul, back, sub = words["qmul"], words["turn_back"], words["sub"]
+        for n, one in enumerate(self.fallen):
+            at = dict((body["bone"], self.bone(one, body["bone"])) for body in self.said["bodies"])
+            self.falls.setdefault(n, []).append((t, at["pelvis"][0], max(place[2] for place, _, _ in at.values())))
+            for side in "lr":
+                shin = words["normalize"](sub(at["foot_" + side][0], at["calf_" + side][0]))
+                self.knees.append(math.degrees(math.asin(max(-1.0, min(1.0, sum(x * y for x, y in zip(shin, words["qrot"](at["thigh_" + side][1], self.ahead[n][side]))))))))
+            for joint in self.said["constraints"]:
+                own, up = self.frames[joint["bone"]]
+                q = qmul(back(qmul(at[joint["on"]][1], up)), qmul(at[joint["bone"]][1], own))
+                q = q if q[3] >= 0 else tuple(-x for x in q)
+                long = math.hypot(q[0], q[3])
+                twist = (q[0] / long, 0.0, 0.0, q[3] / long)
+                swing = qmul(q, back(twist))
+                turns = (2 * math.atan2(twist[0], twist[3]), 4 * math.atan2(swing[1], 1 + swing[3]), 4 * math.atan2(swing[2], 1 + swing[3]))
+                past = max(abs(math.degrees(turn)) - (joint[way][1] - joint[way][0]) / 2 for way, turn in zip(("twist", "bend", "side"), turns))
+                self.past.setdefault(joint["bone"], []).append((t, past))
+
+    def verdict(self):
+        told["lowest_cm"] = dict((clip, [min(rows), max(rows)]) for clip, rows in sorted(self.soles.items()))
+        # Running, both feet leave the ground for a while: there the lowest is what counts, elsewhere every moment.
+        check(len(self.soles) == 4 and all(len(rows) == self.SAMPLES and min(rows) > -1.2 and (min(rows) if clip.endswith("Run") else max(rows)) < 1.2 for clip, rows in self.soles.items()), "boots stand on the floor in every clip, lowest and highest in cm: %s" % told["lowest_cm"])
+        check(abs(told["kg_as_it_falls"] - sum(body["mass_kg"] for body in self.said["bodies"])) < 0.2, "the figure weighs what its file says: %s kg" % told["kg_as_it_falls"])
+        lies = [round(rows[-1][2]) for rows in self.falls.values()]
+        moved = [round(max(words["length"](words["sub"](row[1], rows[-1][1])) for row in rows if row[0] > self.SECONDS - 2), 2) for rows in self.falls.values()]
+        told["fallen"] = {"highest_joint_cm": lies, "pelvis_moved_in_the_last_2_s_cm": moved}
+        check(len(lies) == len(self.DROPS) and max(lies) < 60 and min(rows[-1][1][2] for rows in self.falls.values()) > 0 and max(moved) < 1.0, "dropped, it falls, lies on the floor and lies still: %s" % told["fallen"])
+        rest = dict((bone, max(past for t, past in rows if t > self.SECONDS - 2)) for bone, rows in self.past.items())
+        every = [past for rows in self.past.values() for _, past in rows]
+        told["past_its_limit_deg"] = {"at_rest": round(max(rest.values()), 1), "in_the_blow": round(max(every), 1), "share_over_2": round(sum(past > 2 for past in every) / float(len(every)), 4)}
+        check(told["past_its_limit_deg"]["at_rest"] < 3 and told["past_its_limit_deg"]["share_over_2"] < 0.02, "no joint rests past its limits, and few pass them in the blow: %s" % told["past_its_limit_deg"])
+        told["shin_ahead_of_the_thigh_deg"] = [round(min(self.knees)), round(max(self.knees))]
+        check(max(self.knees) < 15 and min(self.knees) < -30, "knees bend backwards and not forwards: %s" % told["shin_ahead_of_the_thigh_deg"])
+
+
+def end():
+    told["done"] = True
+    write()
+    print("RELAY_JSON:" + json.dumps({"held": len(told["held"]), "failed": told["failed"]}))
+
+
+goes_on = None
 try:
     tests()
+    if hasattr(unreal, "LandscapeEditorSubsystem"):  # since 5.9
+        dolls()
+        if os.path.exists(os.path.join(STEPS, "shod")):
+            grounds()
+            shod()
+            goes_on = Moving()
+    else:
+        old = run("doll")
+        check(old["ok"] and "keeps the bodies the engine guessed" in " ".join(old["notes"]), "an engine without the way for a ragdoll says so and brings the rest: %s" % old["notes"])
+        if os.path.exists(os.path.join(STEPS, "vale")):
+            check("no way for a script to make a Landscape" in " ".join(run("vale").get("failed", [])), "and for a Landscape")
 except Exception:
     told["failed"].append(traceback.format_exc())
-told["done"] = True
-write()
-print("RELAY_JSON:" + json.dumps({"held": len(told["held"]), "failed": told["failed"]}))
+if goes_on is None:
+    end()

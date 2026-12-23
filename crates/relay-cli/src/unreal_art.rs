@@ -13,7 +13,7 @@ use super::*;
 use md5::Digest;
 use std::collections::{BTreeMap, HashSet};
 
-const PY_IMPORT_ART: &str = include_str!("unreal_py/import_art.py");
+const PY_IMPORT_ART: &str = concat!(include_str!("unreal_py/art_body.py"), "\n", include_str!("unreal_py/art_land.py"), "\n", include_str!("unreal_py/import_art.py"));
 /// The most bones of a clip whose place is held against the file, spread over the skeleton.
 const LOOKED_AT: usize = 64;
 /// Bringing a big character compiles its mesh, its clips and its textures.
@@ -251,6 +251,22 @@ fn role(name: &str) -> Option<&'static str> {
     })
 }
 
+/// A bone's name as the engine makes it: its spaces its own way (`InterchangeHelper.cpp`, SanitizeName).
+fn bone(name: &str) -> String { sane(&name.replace(' ', "-")) }
+
+/// The bodies and joints of a figure for the engine's own ragdoll, from the manifest beside its file: the
+/// file itself has no words for them.
+fn ragdoll(file: &Path) -> Value {
+    let manifest: Value = std::fs::read(file.with_file_name("manifest.json")).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or(Value::Null);
+    let own = file.file_name().unwrap_or_default().to_string_lossy();
+    let mut said = manifest["figures"].as_array().into_iter().flatten().find(|figure| figure["file"] == *own).map_or(Value::Null, |figure| figure["ragdoll"].clone());
+    for (list, keys) in [("bodies", &["bone"][..]), ("constraints", &["bone", "on"])] {
+        for one in said.get_mut(list).and_then(Value::as_array_mut).into_iter().flatten() { for key in keys { one[*key] = json!(bone(one[*key].as_str().unwrap_or_default())); } }
+    }
+    for one in said.get_mut("pass").and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_array_mut).flatten() { *one = json!(bone(one.as_str().unwrap_or_default())); }
+    said
+}
+
 /// What a .glb holds, as `import_art.py` has to find it in the game afterwards.
 fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
     if let Some(why) = crate::unreal_sources::half(file) { bail!("{why}. Nothing was imported"); }
@@ -290,8 +306,7 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
     let mut joints: Vec<usize> = glb.list("skins").iter().flat_map(|skin| skin["joints"].as_array().into_iter().flatten().filter_map(Value::as_u64)).map(|joint| joint as usize).filter(|joint| *joint < nodes.len()).collect();
     let mut seen = HashSet::new();
     joints.retain(|joint| seen.insert(*joint));
-    // The engine writes a bone's spaces its own way (`InterchangeHelper.cpp`, SanitizeName).
-    let called = |at: usize| sane(&nodes[at]["name"].as_str().unwrap_or_default().replace(' ', "-"));
+    let called = |at: usize| bone(nodes[at]["name"].as_str().unwrap_or_default());
     let bones: Vec<Value> = joints.iter().map(|joint| json!([called(*joint), parents[*joint].filter(|up| seen.contains(up)).map(called)])).collect();
     let every = joints.len().div_ceil(LOOKED_AT).max(1);
     let looked: Vec<usize> = joints.iter().copied().step_by(every).collect();
@@ -350,7 +365,7 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
         "size_cm": (0..3).map(|n| round(high[n] - low[n])).collect::<Vec<_>>(), "low_cm": low.map(round),
         "triangles": triangles, "slots": slots, "hulls": hulls, "morphs": morphs, "sockets": sockets, "part": hex(shape),
         "bones": bones, "looked": looked.iter().map(|joint| called(*joint)).collect::<Vec<_>>(), "clips": clips,
-        "pictures": pictures, "materials": materials, "lods": lods,
+        "pictures": pictures, "materials": materials, "lods": lods, "ragdoll": if skinned { ragdoll(file) } else { Value::Null },
     }))
 }
 
@@ -399,6 +414,36 @@ fn written(folder: &Path, only: &[String]) -> Result<Vec<PathBuf>> {
     Ok(out)
 }
 
+/// The land an export wrote for a Landscape beside these files: its heights, a mask for each kind of ground,
+/// and where and how large. With what the values themselves come to, for the game's to be held against.
+fn lands(files: &[PathBuf]) -> Result<Vec<Value>> {
+    let folders: std::collections::BTreeSet<&Path> = files.iter().filter_map(|file| file.parent()).collect();
+    let mut out = Vec::new();
+    for folder in folders {
+        let manifest: Value = std::fs::read(folder.join("manifest.json")).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or(Value::Null);
+        for land in manifest["landscapes"].as_array().into_iter().flatten() {
+            let read = |name: &Value| -> Result<(PathBuf, image::DynamicImage)> {
+                let file = folder.join(name.as_str().unwrap_or_default());
+                if let Some(why) = crate::unreal_sources::half(&file) { bail!("{why}. Nothing was imported"); }
+                let picture = image::open(&file).with_context(|| format!("reading {}", file.display()))?;
+                Ok((file, picture))
+            };
+            let digest = |bytes: &[u8]| md5::Md5::new_with_prefix(bytes).finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+            let (file, heights) = read(&land["file"])?;
+            let heights = heights.as_luma16().ok_or_else(|| anyhow!("{} is no picture of 16-bit heights; export the land again", file.display()))?;
+            anyhow::ensure!(heights.width() == heights.height(), "{} is {} by {}: a land is square", file.display(), heights.width(), heights.height());
+            let raw = digest(&heights.as_raw().iter().flat_map(|height| height.to_le_bytes()).collect::<Vec<_>>());
+            let masks = land["masks"].as_object().into_iter().flatten().map(|(name, mask)| {
+                let (file, mask) = read(mask)?;
+                Ok(json!({"name": name, "file": file, "raw": digest(mask.to_luma8().as_raw())}))
+            }).collect::<Result<Vec<_>>>()?;
+            out.push(json!({"name": sane(land["landscape"].as_str().unwrap_or_default()), "file": file, "raw": raw, "points": heights.width(), "masks": masks,
+                "size_m": land["size_m"], "high_m": land["height_m"], "scale": land["unreal"]["scale"], "at": land["unreal"]["location"]}));
+        }
+    }
+    Ok(out)
+}
+
 fn texts(value: &Value) -> Vec<String> { value.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect() }
 
 /// Exports a recipe, with its checks: what fails and is not named in `accept` leaves nothing written.
@@ -419,8 +464,11 @@ fn export(project: &Project, recipe: &Path, args: &Value) -> Result<(PathBuf, Va
 
 /// The whole of what `import_art.py` is given.
 fn plan(files: &[PathBuf], into: &str, args: &Value) -> Result<Value> {
-    let (models, pictures) = sort(files)?;
-    anyhow::ensure!(!models.is_empty() || !pictures.is_empty(), "there is nothing to bring: no .glb and no picture");
+    let (models, mut pictures) = sort(files)?;
+    let lands = lands(files)?;
+    // Heights and masks are a Landscape's and no textures.
+    pictures.retain(|picture| !lands.iter().any(|land| land["file"] == json!(picture) || land["masks"].as_array().into_iter().flatten().any(|mask| mask["file"] == json!(picture))));
+    anyhow::ensure!(!models.is_empty() || !pictures.is_empty() || !lands.is_empty(), "there is nothing to bring: no .glb and no picture");
     let models = models.iter().map(|(file, lods)| facts(file, lods)).collect::<Result<Vec<_>>>()?;
     let pictures = pictures.iter().map(|file| {
         if let Some(why) = crate::unreal_sources::half(file) { bail!("{why}. Nothing was imported"); }
@@ -430,7 +478,7 @@ fn plan(files: &[PathBuf], into: &str, args: &Value) -> Result<Value> {
     }).collect::<Result<Vec<_>>>()?;
     let mut names = HashSet::new();
     for one in models.iter().chain(&pictures) { if !names.insert(one["name"].as_str().unwrap_or_default().to_string()) { bail!("two files are called {}: both would become one asset", one["name"]); } }
-    Ok(json!({"into": into, "models": models, "pictures": pictures, "skeleton": args["skeleton"], "material": args["material"], "materials": args["materials"], "nanite": args["nanite"], "all": args["all"] == true, "save_anyway": args["save_anyway"] == true}))
+    Ok(json!({"into": into, "models": models, "pictures": pictures, "lands": lands, "landscape": args["landscape"], "skeleton": args["skeleton"], "material": args["material"], "materials": args["materials"], "nanite": args["nanite"], "all": args["all"] == true, "save_anyway": args["save_anyway"] == true}))
 }
 
 pub(super) fn bring(project: &Project, args: &Value) -> Result<Value> {

@@ -46,7 +46,7 @@ A BODY LET GO, in a clip, after what moves it; it goes on as it was going, and l
       fade: how long its muscles last (over 1: it throws its arms out). The clip grows until it lies still.
   c.ragdoll(start=.1, push=(0, 1.2, 0), back=.7)                  staggers and is in the clip again .7 s later: a hit
   c.ragdoll(.1, (0, 1.5, 0), only="spine_01", back=.6)            the upper body alone; the legs go on
-  The manifest's figure has "ragdoll": bodies and joint limits for the engine's own.
+  The manifest's figure has "ragdoll": bodies, joint limits and what passes through what; ue_model {art} makes Unreal's own of it.
 
 ASKED: art_query {"physics": "SM_X"}: mass, what of, how many degrees tip it over, how hard a push. {"physics": true}: does the level hold.
 

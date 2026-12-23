@@ -61,7 +61,8 @@ to do. Arguments are checked before anything runs: an unknown name or a wrong va
   what somebody added. It answers how far Unreal's picture of it is from the drawing, with the picture only when it is far.
 - **`ue_model`** with `art` brings an Art recipe (exported to `Saved/Art/<recipe>` first, with its checks and `accept`) or `.glb` files and
   pictures into the game: mesh, skeleton, a clip each (`A_Man_Take`), textures with the compression their use asks for, one material
-  instance a slot, LODs, collision, sockets, face shapes. The next time each part is renewed in the asset it has, so what is placed, played or
+  instance a slot, LODs, collision, sockets, face shapes, and in 5.9 a figure's own ragdoll as its Physics Asset. With `landscape: true` (or a
+  material) land made with `terrain(name=)` also becomes a Landscape in the open level, heights and masks value for value. The next time each part is renewed in the asset it has, so what is placed, played or
   referred to stays; a part that did not change is left alone, a new one comes, one gone from the file is named and stays. Bones that got
   other parents are refused before anything is touched. Then it holds size, bones, each clip's length and three of its poses against the
   file, and every actor of the open level, level sequence and map that refers to it against what it was: `lost` stands first in the

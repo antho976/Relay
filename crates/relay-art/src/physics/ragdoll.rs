@@ -3,7 +3,7 @@
 //! is staggered and comes back into the clip.
 
 use super::bake::{loudest, Struck};
-use super::flesh::{limbs, Limb};
+use super::flesh::{limbs, pass, Limb};
 use super::m::*;
 use super::shape::Ground;
 use super::world::{Body, Drive, Joint, World, FLOOR};
@@ -115,7 +115,7 @@ pub fn fall(f: &Figure, c: &mut Clip, want: &Ragdoll) -> Result<(), String> {
         w.pass(p, i);
     }
     // Those that lie in each other as it stands do not push each other out: hips and a belly.
-    for i in 0..all.len() { for k in 0..i { if w.sunk(i, &[k]) > 0.012 || all[i].parent == all[k].parent && all[i].parent.is_some_and(|p| all[p].plain.starts_with("spine")) { w.pass(k, i) } } }
+    for i in 0..all.len() { for k in 0..i { if pass(&all, k, i, w.sunk(i, &[k])) { w.pass(k, i) } } }
 
     // ---- the blow: most of it where it lands, the rest over what is near, so no joint is torn
     if len(want.push) > 0. {
