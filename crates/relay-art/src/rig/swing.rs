@@ -828,10 +828,14 @@ fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over], k: f32, care: bool) -> Run
         let gone = if len64(gone) > 0.05 { [gone[0], gone[1], 0.] } else { [0.; 3] };
         let most = ((8. / c.length().max(0.2)).ceil() as usize).clamp(3, 12);
         let back = |x: &mut [V]| x.iter_mut().for_each(|p| *p = crate::cloth::solve::sub(*p, gone));
+        // The time round before this one, when this one went on from where it ended.
+        let mut before: Option<Vec<Vec<V>>> = None;
+        let mut mixed = false;
         for k in 0..most {
             back(&mut x);
             let from: Vec<(V, V)> = x.iter().copied().zip(v.iter().copied()).collect();
-            at = sway::sway(&loose, &mut x, &mut v, &all);
+            let was = std::mem::replace(&mut at, sway::sway(&loose, &mut x, &mut v, &all));
+            before = (!mixed).then_some(was);
             gap = went(&at[last], &from.iter().map(|p| crate::cloth::solve::add(p.0, gone)).collect::<Vec<_>>());
             if gap < 0.002 || k + 1 == most { break }
             // What swings one way in one round and the other way in the next never meets itself; from between the two it does.
@@ -839,11 +843,14 @@ fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over], k: f32, care: bool) -> Run
                 let half = |a: &mut V, b: V| *a = std::array::from_fn(|i| (a[i] + b[i]) / 2.);
                 x.iter_mut().zip(&from).for_each(|(a, b)| half(a, crate::cloth::solve::add(b.0, gone)));
                 v.iter_mut().zip(&from).for_each(|(a, b)| half(a, b.1));
+                mixed = true;
             }
         }
-        back(&mut x);
-        let next = sway::sway(&loose, &mut x, &mut v, &all);
-        // The end of this time round is the start of the next.
+        // The end of one time round is the start of the next: two of them, one going over into the other.
+        let next = match before {
+            Some(before) => std::mem::replace(&mut at, before),
+            None => { back(&mut x); sway::sway(&loose, &mut x, &mut v, &all) }
+        };
         at = (0..=last).map(|i| {
             let s = i as f64 / last as f64;
             let s = s * s * (3. - 2. * s);
@@ -855,9 +862,12 @@ fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over], k: f32, care: bool) -> Run
     let (near, floor) = (loose.gap.to_vec(), loose.floor);
     let wall: Vec<Vec<V3>> = own.into_iter().step_by(per).map(|o| o.wall).collect();
     let counts = if !care || rope { Vec::new() } else {
-        at.par_iter().zip(&wall).map(|(x, wall)| {
-            let tree = relay_mesh::bvh::Bvh::new(tris.iter().map(|t| t.map(|v| wall[v as usize])).collect());
-            x.iter().map(|p| tree.nearest(*p, 0.06).map_or(1., |(d, _, _)| 1. + 7. * (-(d / 0.02).powi(2)).exp())).collect()
+        at.par_chunks(24).zip(wall.par_chunks(24)).flat_map_iter(|(at, wall)| {
+            let mut under = sway::Wall::new(&wall[0], &tris);
+            at.iter().zip(wall).map(|(x, wall)| {
+                under.goes(wall);
+                x.iter().map(|p| under.far(*p, 0.06).map_or(1., |d| 1. + 7. * (-(d / 0.02).powi(2)).exp())).collect()
+            }).collect::<Vec<_>>()
         }).collect()
     };
     Run { at, by, wall, near, counts, floor, looped, gap, swings }
@@ -1008,7 +1018,7 @@ impl Fitted {
     }
 
     fn at(&self, rest: &[V3], by: &[Xf], own: &[Trs]) -> Vec<V3> {
-        rest.iter().zip(&self.w).map(|(p, w)| w.iter().fold([0.; 3], |s, (b, k)| add(s, mul(if (*b as usize) < self.body { by[*b as usize].point(*p) } else { own[*b as usize - self.body].point(*p) }, *k)))).collect()
+        rest.par_iter().zip(&self.w).with_min_len(1024).map(|(p, w)| w.iter().fold([0.; 3], |s, (b, k)| add(s, mul(if (*b as usize) < self.body { by[*b as usize].point(*p) } else { own[*b as usize - self.body].point(*p) }, *k)))).collect()
     }
 }
 
@@ -1211,6 +1221,7 @@ fn boned(f: &Figure, s: &Sway, w: Weighed, runs: &[Run]) -> Boned {
         let mut own = start(&r.by[0]);
         fit.solve(rest, &r.at[0], &r.by[0], holder, &mut own, 20, r.counts(0));
         let (mut all, mut sum, mut worst, mut on) = (Vec::new(), 0f64, 0f32, [0f64; 3]);
+        let mut under = sway::Wall::new(&r.wall[0], &walls);
         // Each frame from the one before, so a bone with little to go by does not jump. A loop goes
         // round twice: its first frame then comes from its last.
         for round in 0..if r.looped { 2 } else { 1 } {
@@ -1220,10 +1231,11 @@ fn boned(f: &Figure, s: &Sway, w: Weighed, runs: &[Run]) -> Boned {
                 let mut got = fit.at(rest, by, &own);
                 // Where the few bones have it in the body the cloth is asked to be further out.
                 if round > 0 || !r.looped {
+                    under.goes(wall);
                     let mut goal = x.clone();
                     for _ in 0..PUSHES {
                         let at: Vec<V> = full.at(every, by, &own).into_iter().map(wide).collect();
-                        let mut out = sway::clear(&at, &|i| gap[i], wall, &walls);
+                        let mut out = under.clear(&at, &|i| gap[i]);
                         if let Some(z) = r.floor { out.iter_mut().zip(&gap).filter(|(_, g)| **g >= 0.).for_each(|(p, _)| p[2] = p[2].max(z + 0.002)) }
                         let mut push = vec![[0f32; 3]; goal.len()];
                         for ((a, b), w) in at.iter().zip(&out).zip(with) {

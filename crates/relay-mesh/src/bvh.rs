@@ -103,6 +103,30 @@ impl Bvh {
         &self.tris
     }
 
+    /// The same triangles in other places: the tree keeps its branches and only its boxes are made
+    /// again, with no sorting, so in a small part of the time of a new one. For what bends and goes about (a body in a
+    /// clip); the answers are a new tree's, but for which of several exactly as near is named.
+    pub fn moved(&mut self, to: impl Fn(usize) -> [V3; 3]) {
+        self.tris.iter_mut().enumerate().for_each(|(i, t)| *t = to(i));
+        // Children come after their parents.
+        for i in (0..self.nodes.len()).rev() {
+            let n = self.nodes[i];
+            let (lo, hi) = if n.count > 0 {
+                let mut b = ([f32::MAX; 3], [f32::MIN; 3]);
+                for t in &self.order[n.first as usize..(n.first + n.count) as usize] {
+                    self.tris[*t as usize].iter().for_each(|p| grow(&mut b.0, &mut b.1, *p));
+                }
+                b
+            } else if self.tris.is_empty() {
+                (n.lo, n.hi)
+            } else {
+                let (a, b) = (self.nodes[n.first as usize], self.nodes[n.right as usize]);
+                (std::array::from_fn(|k| a.lo[k].min(b.lo[k])), std::array::from_fn(|k| a.hi[k].max(b.hi[k])))
+            };
+            (self.nodes[i].lo, self.nodes[i].hi) = (lo, hi);
+        }
+    }
+
     pub fn bounds(&self) -> (V3, V3) {
         (self.nodes[0].lo, self.nodes[0].hi)
     }
@@ -1099,6 +1123,24 @@ mod tests {
         let (d, q, _) = b.nearest([10.2, 10.7, 0.5], 1.).unwrap();
         assert!((d - 0.5).abs() < 1e-5 && (q[0] - 10.2).abs() < 1e-5);
         assert!(b.nearest([10., 10., 3.], 1.).is_none());
+    }
+
+    #[test]
+    fn a_tree_that_moved_finds_what_a_new_one_does() {
+        let m = crate::report::tests::torus(1., 0.3, 48, 24).triangulate();
+        let mut b = Bvh::of(&m);
+        let at: Vec<[V3; 3]> = b.triangles().iter().map(|t| t.map(|p| [p[0] * 1.3 + p[2], p[1] - 0.4 * p[0] * p[0], p[2] * 0.7 + 2.])).collect();
+        b.moved(|i| at[i]);
+        let new = Bvh::new(at.clone());
+        assert_eq!(b.bounds(), new.bounds());
+        for i in 0..400 {
+            let p = [(i % 17) as f32 * 0.2 - 1.6, (i % 23) as f32 * 0.15 - 1.7, 1.5 + (i % 11) as f32 * 0.1];
+            assert_eq!(b.nearest(p, 0.5).map(|x| x.0), new.nearest(p, 0.5).map(|x| x.0));
+            assert_eq!(b.ray(p, [0.2, 0.1, -1.], 9.).map(|h| h.t), new.ray(p, [0.2, 0.1, -1.], 9.).map(|h| h.t));
+        }
+        let mut none = Bvh::new(Vec::new());
+        none.moved(|_| unreachable!());
+        assert!(none.nearest([0.; 3], 1.).is_none());
     }
 
     #[test]
