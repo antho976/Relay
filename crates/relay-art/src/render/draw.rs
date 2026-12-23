@@ -391,7 +391,7 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
                 b.under(&mut film, eye.see(on));
             }
             for m in &ask.mood.motes {
-                m.over(&mut film, &scene, &eye, mid, r, c.time);
+                m.over(&mut film, &scene, &eye, r, c.time);
             }
             drop(scene.tris);
             if ask.bloom > 0. {

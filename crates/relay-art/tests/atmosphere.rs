@@ -192,3 +192,23 @@ fn a_draft_paints_small_and_leaves_the_rest_alone() {
     ask(json!({"of": "SM_Ball", "draft": true, "samples": 3}));
     assert_eq!(kept(), small + whole);
 }
+
+/// Embers are as large as suits what is looked at: a cliff far behind it does not make them beams.
+#[test]
+fn a_cliff_behind_leaves_the_sparks_small() {
+    let r = Room::new("cliff");
+    std::fs::write(r.0.join("b.star"), "b = Asset(\"SM_Cliff\")\nb.add(solid.box((9, .2, 9)), \"Black\")\nb.done()\n").unwrap();
+    let lit = |name: &str, motes: &str| {
+        r.picture(name, json!({
+            "of": [{"of": "SM_Ball"}, {"of": "b.star", "at": [0, 6, 0]}], "light": "none", "lights": [], "background": "#000000", "bloom": 0, "motes": {"kind": motes, "size": 1},
+            "camera": {"from": [0, -3, 0.4], "to": [0, 0, 0.4], "lens": 85}, "tone": "plain", "bits": 8,
+        }));
+        let (b, w) = r.pixels(name);
+        let n = b.len() / (w * w) as usize;
+        b.chunks(n).filter(|p| p[0] > 40).count() as f32 / (w * w) as f32
+    };
+    for kind in ["sparks", "embers"] {
+        let much = lit("m.png", kind);
+        assert!((0.0005..0.06).contains(&much), "{kind} cover {much} of the picture");
+    }
+}

@@ -534,12 +534,15 @@ impl Behind {
 impl MotesAsk {
     /// Drawn over the finished light: each where it is in the air, hidden by what is before it, soft
     /// where the lens would have it so. `t` is seconds into the clip.
-    pub fn over(&self, f: &mut Film, scene: &Scene, eye: &Eye, mid: V3, r: f32, t: f32) {
+    pub fn over(&self, f: &mut Film, scene: &Scene, eye: &Eye, r: f32, t: f32) {
         let [w, h] = f.size;
         let kind = self.kind.as_str();
         let stir = Stir::new(self.seed ^ 0x6d6f_7465);
         let gives = matches!(kind, "embers" | "sparks");
-        let depth = -dot(sub(mid, eye.at), eye.back);
+        // They are as large as suits what is looked at, not the cliffs behind her.
+        let depth = eye.focus;
+        let mid = sub(eye.at, mul(eye.back, depth));
+        let r = r.min(eye.half[0].max(eye.half[1]) * if eye.flat { 1. } else { depth });
         // How wide a pixel is at the subject.
         let pixel = 2. * eye.half[0] * if eye.flat { 1. } else { depth } / w as f32;
         struct Dot { at: [f32; 2], way: [f32; 2], long: f32, r: f32, light: V3 }

@@ -129,6 +129,7 @@ fn play(b: &Bound, what: What) -> anyhow::Result<Play> {
     let (stance, style) = (some("stance")?, some("style")?);
     if let Some(s) = &stance { word(s, &STANCES, &b.what("stance"))? }
     if let Some(s) = &style { word(s, &STYLES, &b.what("style"))? }
+    if b.get("start").is_some_and(|s| s.unpack_str().is_none()) { anyhow::bail!("{} is the name of the clip it begins from, \"Idle\"; acts follow each other as they are written", b.what("start")) }
     let seconds = b.get("seconds").map(|_| above(b.f64("seconds", 1.)?, &b.what("seconds"))).transpose()?;
     if seconds.is_some_and(|s| s > 600.) { anyhow::bail!("{} is up to 600", b.what("seconds")) }
     Ok(Play { what, seconds, hold: b.f64("hold", 0.)?.clamp(0., 600.), power: b.f64("power", 1.)?, stance, style, seed: b.uint("seed", 1, 0)? as u64, start: b.string("start", "")?, ..Play::default() })

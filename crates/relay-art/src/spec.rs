@@ -416,7 +416,7 @@ What a call says goes over what the recipe's render says. Same ask, same bytes; 
 
 of        "SM_X", a figure, a file, or a list of them or of {"of","at","rot","scale","clip","time","mats","seen","figure"}.
           From other recipes too, the hero in her room: of=["art/room.star", {"of": "art/hero.star", "figure": "SK_Hero", "clip": "Idle", "time": 1.2, "at": (0, -1, 0)}]
-          (a recipe alone: all it placed). rot in degrees. Left out: all that put(..) placed, or the only asset. seen=False: lights and shadows but no picture of it.
+          (a recipe alone: all it placed). yaw=, or rot=(x, y, z), in degrees. Left out: all that put(..) placed, or the only asset. seen=False: lights and shadows but no picture of it.
 mats      {"MatName" | "*": what}. what: "#hex", a stuff by name ("Gold", "FrostedGlass", "RedPlastic", "Walnut"), or
           {like, color, rough, metal, coat, coat_rough, glass, ior, depth, thin, emit, power, soft, shine, alpha, sheer, sheen, wear, dirt,
           color_map, normal_map, orm_map, emit_map, tile, uvscale}. Not said: read from the file, or guessed from the name (notes say so).

@@ -452,10 +452,11 @@ fn thing(v: &Value, i: usize) -> Res<ThingAsk> {
         return Ok(ThingAsk::plain(s));
     }
     let what = format!("of[{i}]");
-    let o = Opts::of(v, &what, &["of", "at", "rot", "scale", "clip", "time", "mats", "seen", "figure"])?;
+    let o = Opts::of(v, &what, &["of", "at", "rot", "yaw", "scale", "clip", "time", "mats", "seen", "figure"])?;
+    if o.get("yaw").is_some() && o.get("rot").is_some() { return Err(format!("{what} has both `yaw` and `rot`: yaw=30 is rot=[0, 0, 30]")) }
     let of = o.text("of")?.ok_or_else(|| format!("{what} needs `of`: an asset, a figure or a file"))?;
     Ok(ThingAsk {
-        at: o.v3("at")?.unwrap_or([0.; 3]), rot: o.v3("rot")?.unwrap_or([0.; 3]), scale: o.part("scale", 1., 1e-6, 1e6)?, clip: o.text("clip")?.map(str::to_string), time: o.num("time", 0.)?,
+        at: o.v3("at")?.unwrap_or([0.; 3]), rot: o.v3("rot")?.unwrap_or([0., 0., o.num("yaw", 0.)?]), scale: o.part("scale", 1., 1e-6, 1e6)?, clip: o.text("clip")?.map(str::to_string), time: o.num("time", 0.)?,
         mats: mats(o.get("mats"), &format!("{what} `mats`"))?, seen: o.flag("seen", true)?, figure: o.text("figure")?.map(str::to_string), ..ThingAsk::plain(of)
     })
 }

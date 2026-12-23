@@ -2,6 +2,7 @@
 //! or has a coat or a nap. Said once in a recipe (`material(...)`), written into the .glb as glTF's own
 //! extensions say it, drawn so by this crate's pictures, and told to the game's importer by the manifest.
 
+use super::field::{Field, How, Kind};
 use super::{bare, Layer, Paint, Rgb, Set, Texture};
 use crate::recipe::{Recipe, Span, Warning};
 use crate::render::material::by_name;
@@ -317,6 +318,12 @@ pub fn settle(r: &mut Recipe, all: Vec<Stuff>) -> Result<(), (Span, String)> {
         let hung: Vec<&String> = f.hung.iter().map(|h| &h.mat).collect();
         let text = serde_json::to_string(f).unwrap_or_default() + &serde_json::to_string(&hung).unwrap_or_default();
         f.stuffs = give(&text, &mut f.texture)?;
+        // A chain hangs apart and is not in the pictures: it is of the gold the rest of her gold is painted as.
+        for m in hung {
+            if !f.stuffs.iter().any(|s| s.name == *m) {
+                f.stuffs.extend(f.texture.as_ref().and_then(|t| t.mats.iter().find(|x| x.0 == *m)).and_then(|x| plainly(m, &x.1)));
+            }
+        }
     }
     for (s, _) in all.iter().zip(used).filter(|(_, u)| !u) {
         let names: Vec<&str> = known.iter().map(String::as_str).collect();
@@ -324,6 +331,46 @@ pub fn settle(r: &mut Recipe, all: Vec<Stuff>) -> Result<(), (Span, String)> {
         r.warnings.push(Warning { at: s.span.clone(), message: format!("material({:?}) is of nothing this recipe makes", s.name), fix: near.map_or_else(|| "give a part mat= that name, or leave it out".into(), |n| format!("material({n:?}, ..)")) });
     }
     Ok(())
+}
+
+/// A painted material as one colour, one roughness and one metal: what most of it is.
+fn plainly(name: &str, m: &super::Mat) -> Option<Stuff> {
+    let mut s = Stuff { name: name.to_string(), ..Default::default() };
+    for l in m.layers.iter().filter(|l| !l.multiply && l.alpha.is_none()) {
+        let much = l.mask.as_ref().map_or(1., |m| usual(m).clamp(0., 1.));
+        let mix = |a: f64, b: f64| a + (b - a) * much;
+        let one = |x: &Field| usual(x).clamp(0., 1.);
+        if let Some(c) = &l.color {
+            let c = match c {
+                Paint::One(c) => *c,
+                Paint::Ramp(f, of) => {
+                    let at = one(f) * (of.len() - 1) as f64;
+                    let (i, k) = (at as usize, at.fract());
+                    let n = of[(i + 1).min(of.len() - 1)];
+                    std::array::from_fn(|j| of[i][j] + (n[j] - of[i][j]) * k)
+                }
+            };
+            s.color = Some(s.color.map_or(c, |a| std::array::from_fn(|j| mix(a[j], c[j]))));
+        }
+        for (to, of) in [(&mut s.rough, &l.rough), (&mut s.metal, &l.metal)] {
+            if let Some(x) = of { *to = Some(to.map_or(one(x), |a| mix(a, one(x)))) }
+        }
+    }
+    s.color.is_some().then_some(s)
+}
+
+/// What a field is over most of a plain surface: no edge, no hollow, no mark, noise at its middle.
+fn usual(f: &Field) -> f64 {
+    match f {
+        Field::Num(x) => *x,
+        Field::Noise(p) if matches!(p.kind, Kind::Spots | Kind::Scratches) => 0.,
+        Field::Noise(_) | Field::Part | Field::Wave { .. } => 0.5,
+        Field::Ao(_) => 1.,
+        Field::Op { how, of } => of.iter().map(usual).reduce(match how { How::Add => |a, b| a + b, How::Sub => |a, b| a - b, How::Mul => |a, b| a * b, How::Min => f64::min, How::Max => f64::max }).unwrap_or(0.),
+        Field::Step { of, a, b } => { let t = ((usual(of) - a) / (b - a)).clamp(0., 1.); t * t * (3. - 2. * t) }
+        Field::Pow { of, by } => usual(of).max(0.).powf(*by),
+        _ => 0.,
+    }
 }
 
 /// Makes room in how a model is painted for a material that is more than its pictures.

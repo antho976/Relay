@@ -116,6 +116,26 @@ fn what_hangs_and_what_is_shown_have_it_too() {
     assert!(said(&doc(&std::fs::read(shown).unwrap()), "Lamp")["extensions"]["KHR_materials_transmission"].is_object());
 }
 
+/// A chain of the figure's painted gold is that gold, and what `material()` says of it still wins.
+#[test]
+fn a_chain_is_of_the_gold_that_is_painted() {
+    let recipe = "f = Figure(\"SK_A\")\nf.human(tris=4000)\nf.add(solid.ball(.03), \"Gold\", at=\"spine_04:.5@0\")\nf.chain(at=\"spine_03+0,-.2,0\", long=.2, mat=\"Gold\")\nf.texture({\"Gold\": tex.like(\"gold\", color=\"#c08020\")}, size=256)\nf.done()\n";
+    let look = |more: &str| {
+        let r = Room::new("chain", &format!("{recipe}{more}"));
+        let a = r.ask("export", json!({"recipe": "a.star", "dir": "out", "force": true}));
+        assert_eq!(a["ok"], true, "{a}");
+        let d = doc(&std::fs::read(r.0.join("out/SK_A.glb")).unwrap());
+        let gold = d["materials"].as_array().unwrap().iter().find(|m| m["name"] == "Gold").unwrap_or_else(|| panic!("{}", d["materials"]))["pbrMetallicRoughness"].clone();
+        let c: Vec<f64> = gold["baseColorFactor"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
+        (c, gold["metallicFactor"].as_f64().unwrap_or(1.))
+    };
+    let (c, metal) = look("");
+    // #c08020, in light: .53 .22 .014.
+    assert!((c[0] - 0.53).abs() < 0.12 && (c[1] - 0.22).abs() < 0.08 && c[2] < 0.05 && metal > 0.8, "{c:?} {metal}");
+    let (c, _) = look("material(\"Gold\", color=\"#0000ff\")\n");
+    assert!(c[2] > 0.9 && c[0] < 0.01, "{c:?}");
+}
+
 #[test]
 fn what_is_wrong_is_told_with_what_to_write() {
     let r = Room::new("glass", "a = Asset(\"SM_A\")\na.box((1, 1, 1), mat=\"Pane\")\na.texture({\"Pane\": tex.like(\"glass\")})\na.done()\n");

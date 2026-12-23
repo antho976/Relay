@@ -278,6 +278,7 @@ fn a_picture_takes_things_from_other_recipes() {
     let a = render(json!(["art/room.star", {"of": "art/cup.star", "figure": "SM_Cup", "at": [0, 0, 0.725]}]));
     assert_eq!(a["ok"], true, "{a}");
     let tris = |of: Value| render(of)["tris"].as_u64().unwrap();
+    assert_eq!(render(json!([{"of": "SM_Cup", "yaw": 30}]))["ok"], json!(true));
     assert_eq!(a["tris"], json!(2 * tris(json!({"of": "art/room.star", "figure": "SM_Table"})) + tris(json!("SM_Cup"))), "both tables and the cup: {a}");
     // What a name was taken to mean is said as it was drawn.
     assert!(a["notes"].to_string().contains("Leather of SM_Table") && !a["notes"].to_string().contains("#c0c0c0"), "{a}");
