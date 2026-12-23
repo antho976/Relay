@@ -585,7 +585,11 @@ fake.__dict__.update(
     MeshComponent=MeshComponent, StaticMeshComponent=StaticMeshComponent, SkeletalMeshComponent=SkeletalMeshComponent, StaticMeshActor=StaticMeshActor, SkeletalMeshActor=SkeletalMeshActor,
     new_object=lambda cls: cls(), load_asset=lambda path: world.get(str(path).split(".")[0]), SoftObjectPath=lambda path: Obj(path=path),
     Paths=Obj(convert_relative_path_to_full=os.path.abspath, project_content_dir=lambda: os.path.join(STEPS, "Content")), InterchangePythonPipelineAsset=InterchangePythonPipelineAsset,
-    AnimationLibrary=Obj(get_animation_curve_names=lambda clip, sort: list(clip.curves), get_float_value_at_time=lambda clip, face, t: clip.curves[face] * t / clip.long), RawCurveTrackTypes=names("RCT_FLOAT"),
+    AnimationLibrary=Obj(get_animation_curve_names=lambda clip, sort: list(clip.curves), get_float_value_at_time=lambda clip, face, t: clip.curves[face] * t / clip.long,
+        is_valid_anim_notify_track_name=lambda clip, track: track in clip.__dict__.setdefault("told", {}), add_animation_notify_track=lambda clip, track: clip.told.__setitem__(track, []),
+        remove_animation_sync_markers_by_track=lambda clip, track: clip.told[track].clear(), add_animation_sync_marker=lambda clip, marker, t, track: clip.told[track].append((marker, t)),
+        does_curve_exist=lambda clip, name, sort: name in clip.told, remove_curve=lambda clip, name: clip.told.pop(name), add_curve=lambda clip, name, sort: clip.told.__setitem__(name, []),
+        add_float_curve_keys=lambda clip, name, times, values: clip.told[name].extend(zip(times, values))), RawCurveTrackTypes=names("RCT_FLOAT"),
     SkeletalMeshEditorSubsystem=Obj(import_lod=lambda mesh, at, file: import_lod(mesh, at, file)), uclass=lambda: passes, ufunction=lambda override: passes,
     InterchangePythonPipelineBase=InterchangePythonPipelineBase, InterchangeGenericAssetsPipeline=InterchangeGenericAssetsPipeline, InterchangeFactoryBaseNode="factory nodes",
     InterchangePipelineStackOverride=InterchangePipelineStackOverride, InterchangeManager=Obj(get_interchange_manager_scripted=lambda: MANAGER), InterchangeVertexColorImportOption=names("IVCIO_REPLACE"),
@@ -755,6 +759,8 @@ for version in (8, 9):
     gate = run("gate")
     check(gate["ok"] and world["/Game/Props/SM_Gate"].lods == 3 and run("wider_gate")["ok"], gate)
     robe = run("robe")
+    told = [a.told for path, a in world.items() if path.endswith("A_Robe_Take")]
+    check(told and told[0]["Relay"] == [("foot_l", 0.4)] and [much for t, much in told[0]["hit"] if 0.5 <= t <= 0.6] == [1.0, 1.0] and told[0]["hit"][0] == (0.0, 0.0), told)
     check(robe["ok"] and robe["checked"]["SK_Robe"]["faces"] == robe["checked"]["A_Robe_Take"]["faces"] == 2 and robe["checked"]["SK_Robe"]["bones"] == 64 and run("other_robe")["ok"], robe)
 
     def still(came):
