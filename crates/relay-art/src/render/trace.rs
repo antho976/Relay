@@ -10,6 +10,7 @@ use super::light::Odds;
 use super::sample::{ball, cosine, Sampler};
 use super::scene::Scene;
 use super::surface::{fresnel, frame, Bounce, Surface};
+use super::volume::Who;
 use relay_mesh::bvh::Met;
 use relay_mesh::math::{add, cross, dot, len, mul, sub, unit, V3};
 
@@ -41,6 +42,9 @@ pub struct Seen {
     pub normal: V3,
     /// Light the surface itself gives, no brighter than white.
     pub glow: V3,
+    /// Light the air sends the eye itself, and how much of what is clear gets through it.
+    pub air: V3,
+    pub veil: f32,
 }
 
 fn lum(c: V3) -> f32 {
@@ -136,11 +140,13 @@ struct Way {
     depth: u32,
     /// How often it may still go two ways at clear glass.
     splits: u32,
+    /// How much the air has let through so far.
+    veil: f32,
 }
 
 impl Way {
     fn eye(o: V3, d: V3) -> Way {
-        Way { o, d, keep: [1.; 3], inside: Inside::default(), eye: true, past: true, first: true, told: false, last: None, through: false, least: 0., bounced: 0, apart: 0., parting: 0., depth: 0, splits: SPLITS }
+        Way { o, d, keep: [1.; 3], inside: Inside::default(), eye: true, past: true, first: true, told: false, last: None, through: false, least: 0., bounced: 0, apart: 0., parting: 0., depth: 0, splits: SPLITS, veil: 1. }
     }
 }
 
@@ -210,8 +216,21 @@ impl Scene {
         Some((self.point(d, &m, &Inside::default(), 0.).ns, m.t))
     }
 
+    /// How far off the first thing on a camera's ray is.
+    pub fn front_of_all(&self, o: V3, d: V3, r: &mut Sampler) -> Option<f32> {
+        self.hit(o, d, true, r).map(|m| m.t)
+    }
+
     /// What of a light gets from `o` along `d`, and whether glass was on the way.
-    fn open(&self, o: V3, d: V3, far: f32, caustics: bool) -> (V3, bool) {
+    pub(super) fn open(&self, o: V3, d: V3, far: f32, caustics: bool) -> (V3, bool) {
+        let (left, glass) = self.unblocked(o, d, far, caustics);
+        match &self.air {
+            Some(a) if most(left) > 0. => (mul(left, a.lets(o, d, far)), glass),
+            _ => (left, glass),
+        }
+    }
+
+    fn unblocked(&self, o: V3, d: V3, far: f32, caustics: bool) -> (V3, bool) {
         if let Some(c) = self.catch {
             if d[2] < 0. && o[2] > c.z && (o[2] - c.z) / -d[2] < far {
                 return ([0.; 3], false);
@@ -334,7 +353,7 @@ impl Scene {
         let far = if f.aim.far == f32::MAX { f32::MAX } else { f.aim.far * 0.9998 };
         let (open, glass) = self.open(start, way, far, rules.caustics);
         // What a path finds past glass is not counted, so this has no other to share with.
-        let k = if glass { 1. } else { weigh(f.aim.pdf, chance) } / f.aim.pdf;
+        let k = if glass || f.aim.sole { 1. } else { weigh(f.aim.pdf, chance) } / f.aim.pdf;
         by(by(answer, glow), mul(open, k))
     }
 
@@ -374,6 +393,19 @@ impl Scene {
         self.go(Way { splits: 0, ..Way::eye(o, d) }, &mut Seen::default(), rules, r, &mut Some(places));
     }
 
+    /// What a place in the air sees one way: how far off it is, and the light that comes from there.
+    /// And whether that is the front of it, or nothing.
+    pub(super) fn around(&self, p: V3, d: V3, odds: &Odds, rules: &Rules, r: &mut Sampler) -> (f32, V3, bool) {
+        let met = self.hit(p, d, false, r);
+        let front = met.as_ref().is_none_or(|m| { let [a, b, c] = self.tris[m.tri as usize]; dot(cross(sub(b, a), sub(c, a)), d) < 0. });
+        let far = met.map_or(f32::MAX, |h| h.t);
+        let far = self.catch.filter(|c| d[2] < 0. && p[2] > c.z).map_or(far, |c| far.min((c.z - p[2]) / d[2]));
+        let mut out = Seen::default();
+        let way = Way { eye: false, past: false, first: false, told: true, last: Some((p, *odds, 0.25 * std::f32::consts::FRAC_1_PI)), least: 0.25, bounced: 1, parting: 1., splits: 0, ..Way::eye(p, d) };
+        self.go(way, &mut out, rules, r, &mut None);
+        (far, dimmed(out.light, rules.clamp), front)
+    }
+
     /// The light that falls on a matte place, by one path from it: as bright as a white thing looks there.
     pub fn falls(&self, p: &Place, rules: &Rules, r: &mut Sampler) -> V3 {
         let pt = Point { at: p.at, ng: p.n, ns: p.n, across: frame(p.n), s: Surface::matte([1.; 3]), emit: [0.; 3], front: true, mat: 0, lift: p.lift };
@@ -401,6 +433,17 @@ impl Scene {
             let floor = self.catch.filter(|c| d[2] < 0. && o[2] > c.z && (c.z - o[2]) / d[2] < far);
             let far = floor.map_or(far, |c| (c.z - o[2]) / d[2]);
             t.apart += t.parting * far;
+            if let Some(air) = self.air.as_ref().filter(|a| a.ready() && t.inside.n == 0) {
+                let way = air.along(o, d, far, if t.eye { Who::Eye } else { Who::Path(t.last.is_none()) }, r.one());
+                let l = by(t.keep, way.light);
+                if t.eye {
+                    out.air = add(out.air, l);
+                } else {
+                    out.light = add(out.light, dimmed(l, rules.clamp));
+                }
+                t.keep = mul(t.keep, way.lets);
+                t.veil *= way.lets;
+            }
             // Light met on the way: all of it where none was aimed for, its share where some was.
             let mut found = [0f32; 3];
             let share = |chance: f32| match &t.last {
@@ -429,7 +472,7 @@ impl Scene {
                     let s = self.shaded(p, r);
                     let w = lum(t.keep);
                     out.shade = [out.shade[0] + s[0] * w, out.shade[1] + s[1] * w];
-                    self.behind(out, t.keep, d, rules, !t.told);
+                    self.behind(out, t.keep, t.veil, d, rules, !t.told);
                     return;
                 }
                 // To the rest it is a grey floor.
@@ -452,7 +495,7 @@ impl Scene {
             }
             let Some(h) = hit else {
                 if t.eye || (t.past && !rules.world) {
-                    self.behind(out, t.keep, d, rules, !t.told);
+                    self.behind(out, t.keep, t.veil, d, rules, !t.told);
                 } else {
                     let w = match &t.last {
                         // An even world is aimed for by none, so all that find it bring it, past glass too.
@@ -617,14 +660,15 @@ impl Scene {
     }
 
     /// The eye's ray that met nothing: what is behind shows, stained by any glass on the way.
-    fn behind(&self, out: &mut Seen, keep: V3, d: V3, rules: &Rules, plain: bool) {
+    fn behind(&self, out: &mut Seen, keep: V3, veil: f32, d: V3, rules: &Rules, plain: bool) {
         if rules.world {
             out.light = add(out.light, by(keep, self.lights.world.see(d)));
         } else {
             // One number says how much shows, for all colours: the rest of the stain is drawn on,
             // as it would look on what is said to be behind.
             let least = keep[0].min(keep[1]).min(keep[2]);
-            out.clear += least;
+            out.clear += least / veil.max(1e-4);
+            out.veil += least;
             out.light = add(out.light, by(sub(keep, [least; 3]), rules.behind));
         }
         if plain {

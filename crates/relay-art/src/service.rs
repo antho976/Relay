@@ -287,7 +287,8 @@ impl Service {
                         "film" => self.op_film(&root, req),
                         "convert" => self.op_convert(&root, req),
                         "render" => self.op_render(&root, req),
-                        other => Err(fail(format!("no call named {other:?}; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, stats"))),
+                        "effect" => self.op_effect(&root, req),
+                        other => Err(fail(format!("no call named {other:?}; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, effect, stats"))),
                     }
                 }
             },

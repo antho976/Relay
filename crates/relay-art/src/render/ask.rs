@@ -2,23 +2,23 @@
 //! call, one object both. A name that is not one is an error that says the nearest that is.
 
 use super::eye::View;
-use super::light::{Light, Sky, Window, World};
+use super::light::{Gobo, Light, Sky, Window, World};
 use super::material::{hex, Holes, Laid, Material, Picture};
 use super::shoot::Tone;
 use relay_mesh::math::{add, mul, unit, V3};
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use std::sync::Arc;
 
 type Res<T> = Result<T, String>;
 
 /// The options of one object, each asked for by name.
-struct Opts<'a> {
+pub(crate) struct Opts<'a> {
     what: String,
     map: Option<&'a Map<String, Value>>,
 }
 
 impl<'a> Opts<'a> {
-    fn of(v: &'a Value, what: &str, names: &[&str]) -> Res<Opts<'a>> {
+    pub(crate) fn of(v: &'a Value, what: &str, names: &[&str]) -> Res<Opts<'a>> {
         let Some(map) = v.as_object() else {
             return if v.is_null() { Ok(Opts { what: what.into(), map: None }) } else { Err(format!("{what} should be a dict of {}, not {v}", names.join(", "))) };
         };
@@ -31,38 +31,38 @@ impl<'a> Opts<'a> {
         Ok(Opts { what: what.into(), map: Some(map) })
     }
 
-    fn get(&self, k: &str) -> Option<&'a Value> {
+    pub(crate) fn get(&self, k: &str) -> Option<&'a Value> {
         self.map.and_then(|m| m.get(k)).filter(|v| !v.is_null())
     }
 
-    fn num(&self, k: &str, or: f32) -> Res<f32> {
+    pub(crate) fn num(&self, k: &str, or: f32) -> Res<f32> {
         self.get(k).map_or(Ok(or), |v| v.as_f64().map(|x| x as f32).filter(|x| x.is_finite()).ok_or_else(|| format!("{} `{k}` should be a number, not {v}", self.what)))
     }
 
     /// A number from `low` to `high`.
-    fn part(&self, k: &str, or: f32, low: f32, high: f32) -> Res<f32> {
+    pub(crate) fn part(&self, k: &str, or: f32, low: f32, high: f32) -> Res<f32> {
         let x = self.num(k, or)?;
         if self.get(k).is_some() && !(low..=high).contains(&x) { Err(format!("{} `{k}` goes from {low} to {high}, is {x}", self.what)) } else { Ok(x) }
     }
 
-    fn flag(&self, k: &str, or: bool) -> Res<bool> {
+    pub(crate) fn flag(&self, k: &str, or: bool) -> Res<bool> {
         self.get(k).map_or(Ok(or), |v| v.as_bool().ok_or_else(|| format!("{} `{k}` should be true or false, not {v}", self.what)))
     }
 
-    fn text(&self, k: &str) -> Res<Option<&'a str>> {
+    pub(crate) fn text(&self, k: &str) -> Res<Option<&'a str>> {
         self.get(k).map(|v| v.as_str().ok_or_else(|| format!("{} `{k}` should be text, not {v}", self.what))).transpose()
     }
 
-    fn color(&self, k: &str) -> Res<Option<V3>> {
+    pub(crate) fn color(&self, k: &str) -> Res<Option<V3>> {
         self.get(k).map(|v| color(v, &format!("{} `{k}`", self.what))).transpose()
     }
 
-    fn v3(&self, k: &str) -> Res<Option<V3>> {
+    pub(crate) fn v3(&self, k: &str) -> Res<Option<V3>> {
         self.get(k).map(|v| nums::<3>(v).ok_or_else(|| format!("{} `{k}` should be three numbers, not {v}", self.what))).transpose()
     }
 }
 
-fn nums<const N: usize>(v: &Value) -> Option<[f32; N]> {
+pub(crate) fn nums<const N: usize>(v: &Value) -> Option<[f32; N]> {
     let a = v.as_array().filter(|a| a.len() == N)?;
     let mut o = [0.; N];
     for (o, v) in o.iter_mut().zip(a) {
@@ -72,7 +72,7 @@ fn nums<const N: usize>(v: &Value) -> Option<[f32; N]> {
 }
 
 /// `"#ff8800"` as a screen has it, or three numbers of linear light.
-fn color(v: &Value, what: &str) -> Res<V3> {
+pub(crate) fn color(v: &Value, what: &str) -> Res<V3> {
     v.as_str().and_then(hex).or_else(|| nums::<3>(v).filter(|c| c.iter().all(|x| *x >= 0.))).ok_or_else(|| format!("{what} is a colour, \"#rrggbb\" or three numbers of linear light, not {v}"))
 }
 
@@ -264,8 +264,12 @@ fn most(c: V3) -> f32 {
 pub enum LightAsk {
     Area { at: V3, to: Option<V3>, size: [f32; 2], round: bool, watts: V3, seen: bool },
     Ball { at: V3, r: f32, watts: V3, seen: bool },
-    Spot { at: V3, to: Option<V3>, r: f32, angle: f32, soft: f32, watts: V3, seen: bool },
+    Spot { at: V3, to: Option<V3>, r: f32, angle: f32, soft: f32, gobo: Gobo, watts: V3, seen: bool },
     Sun { way: V3, angle: f32, watts: V3, seen: bool },
+}
+
+pub(crate) fn gobo(o: &Opts, or: Gobo) -> Res<Gobo> {
+    o.text("gobo")?.map_or(Ok(or), |s| Gobo::named(s).ok_or_else(|| format!("gobo is what the light shines through, {}, not {s:?}", Gobo::NAMES.join(", "))))
 }
 
 const KINDS: &[&str] = &["area", "ball", "spot", "sun"];
@@ -277,7 +281,7 @@ impl LightAsk {
         let names: &[&str] = match *kind {
             "area" => &["area", "to", "size", "round", "power", "color", "seen"],
             "ball" => &["ball", "r", "power", "color", "seen"],
-            "spot" => &["spot", "to", "r", "angle", "soft", "power", "color", "seen"],
+            "spot" => &["spot", "to", "r", "angle", "soft", "gobo", "power", "color", "seen"],
             _ => &["sun", "angle", "power", "color", "seen"],
         };
         let o = Opts::of(v, &what, names)?;
@@ -294,7 +298,7 @@ impl LightAsk {
                 LightAsk::Area { at, to: o.v3("to")?, size, round: o.flag("round", false)?, watts: watts(100.)?, seen }
             }
             "ball" => LightAsk::Ball { at, r: o.part("r", 0.1, 1e-5, f32::MAX)?, watts: watts(100.)?, seen },
-            "spot" => LightAsk::Spot { at, to: o.v3("to")?, r: o.part("r", 0.05, 1e-5, f32::MAX)?, angle: o.part("angle", 45., 1., 179.)?, soft: o.part("soft", 0.3, 0., 1.)?, watts: watts(100.)?, seen },
+            "spot" => LightAsk::Spot { at, to: o.v3("to")?, r: o.part("r", 0.05, 1e-5, f32::MAX)?, angle: o.part("angle", 45., 1., 179.)?, soft: o.part("soft", 0.3, 0., 1.)?, gobo: gobo(&o, Gobo::None)?, watts: watts(100.)?, seen },
             _ => LightAsk::Sun { way: at, angle: o.part("angle", 0.53, 0.1, 90.)?, watts: watts(3.)?, seen },
         })
     }
@@ -304,7 +308,7 @@ impl LightAsk {
         let mut l = match self {
             LightAsk::Area { at, to, size, round, watts, .. } => Light::area(*at, to.unwrap_or(mid), *size, *round, *watts),
             LightAsk::Ball { at, r, watts, .. } => Light::ball(*at, *r, *watts),
-            LightAsk::Spot { at, to, r, angle, soft, watts, .. } => Light::spot(*at, to.unwrap_or(mid), *r, *angle, *soft, *watts),
+            LightAsk::Spot { at, to, r, angle, soft, gobo, watts, .. } => Light::spot(*at, to.unwrap_or(mid), *r, *angle, *soft, *watts).through(*gobo),
             LightAsk::Sun { way, angle, watts, .. } => Light::sun(*way, *angle, *watts),
         };
         l.seen = match self { LightAsk::Area { seen, .. } | LightAsk::Ball { seen, .. } | LightAsk::Spot { seen, .. } | LightAsk::Sun { seen, .. } => *seen };
@@ -312,7 +316,7 @@ impl LightAsk {
     }
 }
 
-pub const PRESETS: &[&str] = &["studio", "product", "icon", "day", "sunset", "night", "soft", "none"];
+pub const PRESETS: &[&str] = &["studio", "product", "icon", "day", "sunset", "night", "soft", "hero", "forge", "moon", "crypt", "none"];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rig {
@@ -372,6 +376,17 @@ pub struct SheetAsk {
     pub gap: u32,
 }
 
+/// A film of it: turned round, moving, or both.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VideoAsk {
+    pub seconds: Option<f32>,
+    pub fps: f32,
+    /// How far the subject turns in all of it, in degrees; once round when nothing in it moves.
+    pub turn: Option<f32>,
+    pub clip: Option<String>,
+    pub webm: bool,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ask {
     pub of: Vec<ThingAsk>,
@@ -404,11 +419,17 @@ pub struct Ask {
     pub relief: Option<crate::tex::Green>,
     pub deep: bool,
     pub sheet: Option<SheetAsk>,
+    pub video: Option<VideoAsk>,
     pub out: Option<String>,
+    /// Haze, smoke, embers and the rest of a place.
+    pub mood: super::mood::Mood,
+    /// A quick look: small, few samples, the air found coarsely.
+    pub draft: bool,
 }
 
 const TOP: &[&str] = &[
-    "of", "mats", "light", "lights", "env", "camera", "size", "sizes", "floor", "background", "exposure", "tone", "bloom", "samples", "noise", "seconds", "seed", "denoise", "caustics", "depth", "exact", "glow", "relief", "bits", "sheet", "out",
+    "of", "mats", "light", "lights", "env", "camera", "size", "sizes", "floor", "background", "exposure", "tone", "bloom", "samples", "noise", "seconds", "seed", "denoise", "caustics", "depth", "exact", "glow", "relief", "bits", "sheet", "video", "out",
+    "mood", "haze", "fog", "smoke", "motes", "halo", "rays", "vignette", "grade", "draft",
 ];
 
 fn mats(v: Option<&Value>, what: &str) -> Res<Vec<(String, MatAsk)>> {
@@ -497,7 +518,20 @@ fn pixels(v: &Value) -> Res<[u32; 2]> {
 
 impl Ask {
     pub fn read(v: &Value) -> Res<Ask> {
+        let whole;
+        let v = match v.get("mood").filter(|m| !m.is_null()) {
+            None => v,
+            Some(m) => {
+                // All that a mood is made of, and over it what is said besides.
+                let mut all = super::mood::bundle(m.as_str().ok_or_else(|| format!("mood is one of {}, not {m}", super::mood::MOODS.join(", ")))?)?;
+                all.extend(v.as_object().cloned().unwrap_or_default());
+                whole = Value::Object(all);
+                &whole
+            }
+        };
         let o = Opts::of(v, "render()", TOP)?;
+        let draft = o.flag("draft", false)?;
+        let mood = super::mood::Mood::read(&o)?;
         let of = match o.get("of") {
             None => Vec::new(),
             Some(Value::Array(a)) => a.iter().enumerate().map(|(i, v)| thing(v, i)).collect::<Res<_>>()?,
@@ -541,7 +575,8 @@ impl Ask {
             None => Back::Clear,
             Some(Value::String(s)) if s == "clear" => Back::Clear,
             Some(Value::String(s)) if s == "env" => Back::World,
-            Some(v) => Back::Color(color(v, "background (or \"clear\", or \"env\")")?),
+            Some(_) if mood.behind.is_some() => Back::Clear,
+            Some(v) => Back::Color(color(v, "background (or \"clear\", \"env\", \"glow\", \"clouds\", \"cavern\", \"hall\")")?),
         };
         let tone = match o.text("tone")? {
             None | Some("neutral") => Tone::Neutral,
@@ -554,7 +589,21 @@ impl Ask {
             None => Vec::new(),
             Some(v) => v.as_array().and_then(|a| a.iter().map(|x| x.as_u64().filter(|x| (8..=8192).contains(x)).map(|x| x as u32)).collect::<Option<Vec<_>>>()).ok_or_else(|| format!("sizes is a list of pixels across, not {v}"))?,
         };
-        let size = o.get("size").map_or(Ok([sizes.iter().copied().max().unwrap_or(1024); 2]), pixels)?;
+        let out = o.text("out")?.map(str::to_string);
+        let film = out.as_deref().is_some_and(crate::video::is_film);
+        let video = match o.get("video") {
+            None if !film => None,
+            Some(Value::Bool(false)) => None,
+            v => {
+                let own = json!({});
+                let v = Opts::of(v.filter(|v| !v.is_boolean()).unwrap_or(&own), "video", &["seconds", "fps", "turn", "clip"])?;
+                let some = |k: &str, lo: f32, hi: f32| v.get(k).map(|_| v.part(k, 1., lo, hi)).transpose();
+                Some(VideoAsk { seconds: some("seconds", 0.1, 60.)?, fps: v.part("fps", 24., 1., 60.)?, turn: some("turn", -3600., 3600.)?, clip: v.text("clip")?.map(str::to_string), webm: out.as_deref().is_some_and(|o| o.ends_with(".webm")) })
+            }
+        };
+        // So many pictures are each quicker; what is left of the noise is hidden by their moving.
+        let quick = draft || video.is_some();
+        let size = o.get("size").map_or(Ok([sizes.iter().copied().max().unwrap_or(if video.is_some() { 640 } else if draft { 512 } else { 1024 }); 2]), pixels)?;
         let sheet = match o.get("sheet") {
             None => None,
             Some(v) => {
@@ -576,13 +625,18 @@ impl Ask {
             }
         };
         let denoise = o.flag("denoise", true)?;
-        let out = o.text("out")?.map(str::to_string);
-        if out.as_ref().is_some_and(|o| !o.ends_with(".png")) {
-            return Err("out is a .png inside the worktree".into());
+        if out.as_ref().is_some_and(|o| !o.ends_with(".png")) && !film {
+            return Err("out is a .png inside the worktree, or a .mp4 or .webm for a film".into());
+        }
+        if video.is_some() && (sheet.is_some() || o.get("relief").is_some() || o.get("glow").is_some()) {
+            return Err("video is a film alone: leave out sheet, relief and glow".into());
+        }
+        if video.is_some() && out.is_some() && !film {
+            return Err("a film's out ends in .mp4 or .webm".into());
         }
         Ok(Ask {
             of, mats: mats(o.get("mats"), "mats")?, light, lights, env: o.get("env").map(world).transpose()?, camera: view(o.get("camera").unwrap_or(&Value::Null))?, size, sizes, floor, floor_z, back,
-            exposure: o.part("exposure", 0., -20., 20.)?, tone, bloom: o.part("bloom", 0., 0., 4.)?, samples: o.part("samples", 256., 1., super::sample::MOST as f32)? as u32, noise: o.part("noise", if denoise { 0.04 } else { 0.01 }, 0., 1.)?,
+            exposure: o.part("exposure", 0., -20., 20.)?, tone, bloom: o.part("bloom", 0., 0., 4.)?, samples: o.part("samples", if draft { 24. } else if video.is_some() { 64. } else { 256. }, 1., super::sample::MOST as f32)? as u32, noise: o.part("noise", if draft { 0.12 } else if quick { 0.07 } else if denoise { 0.04 } else { 0.01 }, 0., 1.)?,
             seconds: o.get("seconds").map(|_| o.part("seconds", 1., 0.05, 3600.)).transpose()?, seed: o.part("seed", 0., 0., 1e6)? as u32, denoise, caustics: o.flag("caustics", false)?,
             depth: o.part("depth", 32., 1., 64.)? as u32, exact: o.flag("exact", false)?, glow: o.flag("glow", false)?,
             relief: match o.get("relief") {
@@ -594,7 +648,7 @@ impl Ask {
                     _ => return Err(format!("relief is True (green up, as Godot and Unity have it) or \"unreal\" (green down), not {v}")),
                 },
             },
-            deep: match o.num("bits", 8.)? { 8. => false, 16. => true, b => return Err(format!("bits is 8 or 16, not {b}")) }, sheet, out,
+            deep: match o.num("bits", 8.)? { 8. => false, 16. => true, b => return Err(format!("bits is 8 or 16, not {b}")) }, sheet, video, out, mood, draft,
         })
     }
 }
@@ -660,6 +714,46 @@ impl Rig {
             "night" => (
                 vec![sun([-0.5, -0.35, 0.8], 4., 0.9, [0.62, 0.76, 1.]), lamp([2.8, 2.6, 2.2], [1.2, 2.6], false, 170., [0.42, 0.62, 1.])],
                 sky([0.008, 0.012, 0.035], [0.028, 0.04, 0.085], [0.006, 0.007, 0.012], 0.6, vec![]),
+            ),
+            // Warm light from behind that cuts the shape out, an edge on each side, and just enough in front
+            // to see a face by: a hero as a poster has one.
+            "hero" => (
+                vec![
+                    Light::spot(add(mid, mul(way([0.5, 4.2, 2.1]), r)), add(mid, mul(way([0., 0., 0.25]), r)), 0.35 * r, 46., 0.9, mul([1., 0.66, 0.35], 1500. * r * r * k)),
+                    lamp([-2.7, 2.0, 1.7], [0.7, 3.2], false, 210., [1., 0.78, 0.52]),
+                    lamp([2.8, 1.7, 1.3], [0.7, 3.2], false, 170., [1., 0.70, 0.42]),
+                    lamp([-2.2, -3.3, 2.4], [2.2, 2.2], true, 135., [1., 0.90, 0.78]),
+                    lamp([3.2, -2.8, 0.4], [3.2, 3.2], true, 16., [0.62, 0.72, 1.]),
+                ],
+                sky([0.035, 0.028, 0.024], [0.05, 0.036, 0.026], [0.012, 0.009, 0.008], 0.8, vec![([-0.5, -0.8, 0.4], 12., 40., [0.22, 0.19, 0.16])]),
+            ),
+            // Fire from below on one side, a cold edge on the other.
+            "forge" => (
+                vec![
+                    lamp([1.9, -2.0, -0.5], [1.7, 1.2], false, 240., [1., 0.42, 0.13]),
+                    lamp([0.6, 3.2, 0.2], [2.6, 1.4], false, 420., [1., 0.46, 0.16]),
+                    lamp([-2.8, 1.5, 2.3], [0.8, 2.8], false, 190., [0.50, 0.68, 1.]),
+                    lamp([-2.4, -3.0, 1.8], [2.6, 2.6], true, 36., [0.78, 0.82, 1.]),
+                ],
+                sky([0.012, 0.014, 0.022], [0.05, 0.022, 0.012], [0.05, 0.018, 0.006], 0.7, vec![([0.6, -0.5, -0.2], 10., 40., [0.4, 0.14, 0.04])]),
+            ),
+            // The moon behind one shoulder, and a sky's worth of blue.
+            "moon" => (
+                vec![
+                    lamp([-1.9, 3.3, 2.9], [1.3, 1.3], true, 460., [0.66, 0.80, 1.]),
+                    lamp([2.9, 1.5, 0.9], [0.7, 2.8], false, 120., [0.48, 0.64, 1.]),
+                    lamp([-2.6, -2.9, 2.2], [2.8, 2.8], true, 64., [0.72, 0.82, 1.]),
+                ],
+                sky([0.022, 0.034, 0.075], [0.045, 0.06, 0.11], [0.008, 0.010, 0.018], 0.6, vec![([0.4, -0.8, 0.5], 14., 44., [0.12, 0.15, 0.24])]),
+            ),
+            // One beam from high up, and little else.
+            "crypt" => (
+                vec![
+                    Light::spot(add(mid, mul(way([-1.7, 2.1, 4.2]), r)), add(mid, mul(way([0.1, 0., -0.1]), r)), 0.14 * r, 34., 0.35, mul([0.94, 1., 0.92], 2600. * r * r * k)),
+                    lamp([2.7, 2.1, 0.6], [0.8, 2.6], false, 90., [0.70, 0.88, 0.86]),
+                    lamp([-2.6, -2.9, 1.0], [2.6, 2.6], true, 34., [0.86, 0.95, 0.92]),
+                ],
+                sky([0.012, 0.016, 0.015], [0.022, 0.028, 0.026], [0.006, 0.008, 0.007], 0.7, vec![([-0.5, -0.8, 0.3], 14., 40., [0.10, 0.12, 0.11])]),
             ),
             // Even from above and a little from below: shape and nothing else.
             _ => (Vec::new(), sky([1.05; 3], [0.85; 3], [0.35; 3], 1., vec![])),

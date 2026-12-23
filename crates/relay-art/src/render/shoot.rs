@@ -46,6 +46,9 @@ pub struct Film {
     pub glow: Vec<V3>,
     /// How unsure the colour, the way and how much is clear are: glass shows many things at one pixel.
     pub unsure: Vec<[f32; 3]>,
+    /// The air's own light, and how much of what is clear it lets through. It has no noise to be cleaned.
+    pub air: Vec<V3>,
+    pub veil: Vec<f32>,
     /// Samples a pixel, on average and at most.
     pub mean: f32,
     pub top: u32,
@@ -69,6 +72,8 @@ struct Sum {
     color: V3,
     normal: V3,
     glow: V3,
+    air: V3,
+    veil: f32,
     squares: [f32; 3],
     /// Of the floor's light: as it is squared, times as it would be, and that squared.
     shades: [f32; 3],
@@ -163,7 +168,7 @@ impl Tile {
 
 impl Sum {
     fn add(&mut self, mut got: Seen, exposure: f32) {
-        if !got.light.iter().all(|x| x.is_finite()) {
+        if !got.light.iter().chain(&got.air).all(|x| x.is_finite()) {
             return;
         }
         // Past all a screen or a halo shows, more is only a jagged edge and specks.
@@ -177,10 +182,12 @@ impl Sum {
             self.color[k] += got.color[k];
             self.normal[k] += got.normal[k];
             self.glow[k] += got.glow[k];
+            self.air[k] += got.air[k];
         }
         self.square += l * l;
         self.squares = [self.squares[0] + dot(got.color, got.color), self.squares[1] + dot(got.normal, got.normal), self.squares[2] + got.clear * got.clear];
         self.clear += got.clear;
+        self.veil += got.veil;
         self.subject += got.subject;
         let [a, b] = got.shade;
         self.shade = [self.shade[0] + a, self.shade[1] + b];
@@ -201,7 +208,7 @@ impl Sum {
     }
 
     fn error(&self, exposure: f32) -> f32 {
-        let l = lum(self.light) / self.n.max(1) as f32 * exposure;
+        let l = (lum(self.light) + lum(self.air)) / self.n.max(1) as f32 * exposure;
         let light = self.spread().sqrt() * exposure * seen_as(l);
         // A shadow on nothing is noise too.
         light + self.doubt().sqrt() * 0.7
@@ -222,6 +229,8 @@ impl Sum {
 pub fn shoot(scene: &Scene, eye: &Eye, shot: &Shot) -> Film {
     let mut f = Film::empty(shot.size[0] as usize);
     f.sample(scene, eye, shot, shot.size[1] as usize, shot.until);
+    let (air, veil) = (std::mem::take(&mut f.air), std::mem::take(&mut f.veil));
+    aired(&mut f.light, &mut f.clear, &air, &veil);
     f
 }
 
@@ -267,6 +276,7 @@ pub fn by_bands(scene: &Scene, eye: &Eye, shot: &Shot, glow: bool, rows: usize) 
         let px = part.start * w..part.end * w;
         out.light.extend_from_slice(&light[px.clone()]);
         out.clear.extend_from_slice(&clear[px.clone()]);
+        aired(&mut out.light[px.start + from * w..], &mut out.clear[px.start + from * w..], &raw.air[px.clone()], &raw.veil[px.clone()]);
         out.shade.extend_from_slice(&shade[px.clone()]);
         out.subject.extend_from_slice(&raw.subject[px.clone()]);
         if glow {
@@ -280,10 +290,18 @@ pub fn by_bands(scene: &Scene, eye: &Eye, shot: &Shot, glow: bool, rows: usize) 
     Film { size: out.size, light: out.light, clear: out.clear, shade: out.shade, subject: out.subject, glow: out.glow, ..raw }
 }
 
+/// The air's part put back, once the rest is clean.
+fn aired(light: &mut [V3], clear: &mut [f32], air: &[V3], veil: &[f32]) {
+    for (l, a) in light.iter_mut().zip(air) {
+        (0..3).for_each(|k| l[k] += a[k]);
+    }
+    clear.iter_mut().zip(veil).for_each(|(c, v)| *c *= v);
+}
+
 impl Film {
     fn empty(wide: usize) -> Film {
         Film {
-            size: [wide, 0], light: Vec::new(), spread: Vec::new(), clear: Vec::new(), subject: Vec::new(), shade: Vec::new(), doubt: Vec::new(), color: Vec::new(), normal: Vec::new(), glow: Vec::new(), unsure: Vec::new(),
+            size: [wide, 0], light: Vec::new(), spread: Vec::new(), clear: Vec::new(), subject: Vec::new(), shade: Vec::new(), doubt: Vec::new(), color: Vec::new(), normal: Vec::new(), glow: Vec::new(), unsure: Vec::new(), air: Vec::new(), veil: Vec::new(),
             mean: 0., top: 0, noise: 0., worst: (0., [0, 0]), done: true, late: false, sums: [0.; 3],
         }
     }
@@ -301,6 +319,8 @@ impl Film {
         self.normal.drain(..n);
         self.glow.drain(..n);
         self.unsure.drain(..n);
+        self.air.drain(..n);
+        self.veil.drain(..n);
         self.size[1] -= rows;
     }
 
@@ -341,6 +361,8 @@ impl Film {
         self.normal.resize(old + n, [0.; 3]);
         self.glow.resize(old + n, [0.; 3]);
         self.unsure.resize(old + n, [0.; 3]);
+        self.air.resize(old + n, [0.; 3]);
+        self.veil.resize(old + n, 1.);
         for t in tiles {
             // The worst quarter of a tile speaks for it: a speck in a corner is not lost in the rest.
             let high = t.px.len() / t.wide;
@@ -357,6 +379,8 @@ impl Film {
                 self.color[at] = mul(s.color, k);
                 self.normal[at] = mul(s.normal, k);
                 self.glow[at] = mul(s.glow, k);
+                self.air[at] = mul(s.air, k);
+                self.veil[at] = if s.clear > 0. { s.veil / s.clear } else { 1. };
                 self.unsure[at] = [(s.squares[0], dot(self.color[at], self.color[at])), (s.squares[1], dot(self.normal[at], self.normal[at])), (s.squares[2], self.clear[at] * self.clear[at])].map(|(q, m)| (q * k - m).max(0.) / (s.n.max(2) - 1) as f32);
                 let e = s.error(shot.exposure);
                 let q = &mut part[(i % t.wide * 2 / t.wide) + (i / t.wide * 2 / high.max(1)).min(1) * 2];

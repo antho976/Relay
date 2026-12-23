@@ -14,4 +14,6 @@ pub mod sample;
 pub mod scene;
 pub mod shoot;
 pub mod surface;
+pub mod mood;
 pub mod trace;
+pub mod volume;

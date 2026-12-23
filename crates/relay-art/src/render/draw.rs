@@ -5,9 +5,11 @@ use super::ask::{Ask, Back, Floor, ThingAsk};
 use super::light::World;
 use super::material::{to_srgb, Material};
 use super::relief::Relief;
+use super::mood::{self, Spot};
 use super::scene::{Catch, Scene, Thing};
 use super::shoot::{develop, Film, Print, Shot};
 use super::trace::Rules;
+use super::volume::Air;
 use crate::rig::Figure;
 use rayon::prelude::*;
 use relay_mesh::math::{add, dot, len, mul, sub, unit, Xf, V3};
@@ -39,18 +41,22 @@ pub struct Drawn {
     pub relief: Option<Relief>,
     /// What the pictures of a sheet are and where, for a game to cut them out by.
     pub sheet: Option<Value>,
+    /// A film's pictures, when one was asked for; `print` is then its first.
+    pub film: Vec<Print>,
     pub report: Value,
 }
 
 impl Given {
     fn clip<'a>(&'a self, ask: &'a Ask) -> Result<Option<&'a crate::rig::Clip>, String> {
         let sheet = ask.sheet.as_ref();
-        let whole = sheet.and_then(|s| s.clip.as_deref());
+        let whole = sheet.and_then(|s| s.clip.as_deref()).or(ask.video.as_ref().and_then(|v| v.clip.as_deref()));
         match (&self.ask.clip, whole) {
             (Some(c), _) => self.figure.need(Some(c)).map(Some),
             // A sheet's clip moves all that have it; what has none stands still.
             (None, Some(c)) => Ok(self.figure.clip(c)),
             (None, None) if sheet.is_some_and(|s| s.frames > 1) && !self.figure.clips.is_empty() => self.figure.need(None).map(Some),
+            // A film of one that moves shows it moving, unless it is only turned round.
+            (None, None) if ask.video.as_ref().is_some_and(|v| v.turn.is_none()) && !self.figure.clips.is_empty() => self.figure.need(None).map(Some),
             _ => Ok(None),
         }
         .map_err(|e| format!("{}: {e}", self.figure.name))
@@ -78,6 +84,113 @@ impl Given {
     }
 }
 
+/// The top of something, given its triangles' corners, and how far it reaches. Seen from above: what is
+/// too thin to stand anything on, as the chain a censer hangs by, is not its top.
+fn top(points: &[V3]) -> Option<(V3, Option<f32>)> {
+    const N: usize = 24;
+    let (lo, hi) = points.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |a, p| (std::array::from_fn(|k| a.0[k].min(p[k])), std::array::from_fn(|k| a.1[k].max(p[k]))));
+    if points.is_empty() || lo.iter().chain(&hi).any(|x| !x.is_finite()) {
+        return None;
+    }
+    let size = sub(hi, lo);
+    let step = [size[0], size[1]].map(|s| s.max(1e-9) / N as f32);
+    let mut high = vec![f32::MIN; N * N];
+    for t in points.as_chunks::<3>().0 {
+        let [a, b, c] = t.map(|p| [(p[0] - lo[0]) / step[0] - 0.5, (p[1] - lo[1]) / step[1] - 0.5, p[2]]);
+        let turn = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        if turn.abs() < 1e-9 {
+            continue;
+        }
+        let range = |k: usize| (a[k].min(b[k]).min(c[k]).ceil().max(0.) as usize, (a[k].max(b[k]).max(c[k]).floor().max(-1.) + 1.).min(N as f32) as usize);
+        for y in range(1).0..range(1).1 {
+            for x in range(0).0..range(0).1 {
+                let (px, py) = (x as f32, y as f32);
+                let v = ((b[0] - a[0]) * (py - a[1]) - (b[1] - a[1]) * (px - a[0])) / turn;
+                let u = ((px - a[0]) * (c[1] - a[1]) - (py - a[1]) * (c[0] - a[0])) / turn;
+                if u >= -1e-4 && v >= -1e-4 && u + v <= 1.0002 {
+                    let h = &mut high[y * N + x];
+                    *h = h.max(a[2] + (b[2] - a[2]) * u + (c[2] - a[2]) * v);
+                }
+            }
+        }
+    }
+    // Where it is three places wide both ways, and how high it is all over that.
+    let flat: Vec<(usize, usize, f32)> = (0..(N - 2) * (N - 2)).map(|i| (i % (N - 2), i / (N - 2))).map(|(x, y)| (x, y, (0..9).map(|k| high[(y + k / 3) * N + x + k % 3]).fold(f32::MAX, f32::min))).filter(|f| f.2 > f32::MIN).collect();
+    let best = flat.iter().map(|f| f.2).fold(f32::MIN, f32::max);
+    let at = if flat.is_empty() {
+        let near: Vec<&V3> = points.iter().filter(|p| p[2] >= hi[2] - size[2] * 0.12).collect();
+        let k = 1. / near.len().max(1) as f32;
+        [near.iter().map(|p| p[0]).sum::<f32>() * k, near.iter().map(|p| p[1]).sum::<f32>() * k, hi[2]]
+    } else {
+        // The middle of what is highest.
+        let near: Vec<_> = flat.iter().filter(|f| f.2 >= best - (best - lo[2]) * 0.12).collect();
+        let k = 1. / near.len() as f32;
+        [lo[0] + (near.iter().map(|f| f.0 as f32).sum::<f32>() * k + 1.5) * step[0], lo[1] + (near.iter().map(|f| f.1 as f32).sum::<f32>() * k + 1.5) * step[1], best]
+    };
+    Some((at, Some(len(size) / 2.)))
+}
+
+/// Where a named part of the picture is: the top of a thing or of what is made of a material, or a bone.
+fn find(name: &str, given: &[Given], clips: &[Option<&crate::rig::Clip>], cell: &Cell) -> Result<(V3, Option<f32>), String> {
+    let mut all: Vec<&str> = Vec::new();
+    for (g, clip) in given.iter().zip(clips) {
+        let xf = g.place(cell);
+        let whole = g.ask.of == name || g.figure.name == name;
+        if whole {
+            let m = g.mesh(*clip, cell);
+            if let Some(p) = top(&m.corner_verts.iter().map(|v| xf.point(m.positions[*v as usize])).collect::<Vec<_>>()) {
+                return Ok(p);
+            }
+        }
+        if let Some(i) = g.mats.iter().position(|m| m.name == name) {
+            let m = g.mesh(*clip, cell);
+            let of = m.u32s("mat");
+            let points = m.corner_verts.iter().enumerate().filter(|(c, _)| of.map_or(0, |f| f[c / 3]) as usize == i).map(|(_, v)| xf.point(m.positions[*v as usize])).collect::<Vec<_>>();
+            if let Some(p) = top(&points) {
+                return Ok(p);
+            }
+        }
+        if let Some(j) = g.figure.joint(name) {
+            let pose = clip.map_or_else(|| g.figure.rest(), |c| c.at(g.ask.time + cell.time));
+            return Ok((xf.point(crate::rig::globals(&g.figure.joints, &pose)[j].t), None));
+        }
+        all.push(&g.figure.name);
+        all.extend(g.mats.iter().map(|m| m.name.as_str()));
+        all.extend(g.figure.joints.iter().map(|j| j.name.as_str()));
+    }
+    Err(match crate::starlib::nearest(name, &all) {
+        Some(n) => format!("nothing in the picture is named {name:?}; did you mean {n:?}?"),
+        None => format!("nothing in the picture is named {name:?}; a thing, a material or a bone is, or say a place [x, y, z]: {}", all.iter().take(30).copied().collect::<Vec<_>>().join(", ")),
+    })
+}
+
+/// A place, and how far what is there reaches when it is a thing.
+fn placed(s: &Spot, given: &[Given], clips: &[Option<&crate::rig::Clip>], cell: &Cell) -> Result<(V3, Option<f32>), String> {
+    match s {
+        Spot::At(p) => Ok((*p, None)),
+        Spot::Of(n, off) => find(n, given, clips, cell).map(|(p, r)| (add(p, *off), r)),
+    }
+}
+
+/// Where a halo goes when it is not said: behind a figure's head, or behind the top of anything else.
+fn halo_place(h: &mood::HaloAsk, given: &[Given], clips: &[Option<&crate::rig::Clip>], cell: &Cell, tall: f32) -> Result<(V3, f32), String> {
+    let r = h.r.unwrap_or(tall * 0.155);
+    if let Some(s) = &h.at {
+        return Ok((placed(s, given, clips, cell)?.0, r));
+    }
+    for g in given.iter().filter(|g| g.ask.seen) {
+        for n in ["head", "Head", "mixamorig:Head", "DEF-spine.006", "neck_01"] {
+            if g.figure.joint(n).is_some() {
+                let p = find(n, std::slice::from_ref(g), &clips[..1], cell)?.0;
+                return Ok((add(p, [0., tall * 0.055, tall * 0.045]), r));
+            }
+        }
+    }
+    let g = given.iter().find(|g| g.ask.seen).ok_or("nothing in the picture is seen")?;
+    let p = find(&g.ask.of, given, clips, cell)?.0;
+    Ok((add(p, [0., tall * 0.07, -tall * 0.09]), r))
+}
+
 /// Whether a clip ends as it began; files do not say which of theirs do.
 fn round_again(c: &crate::rig::Clip) -> bool {
     let (Some(a), Some(b)) = (c.frames.first(), c.frames.last()) else { return false };
@@ -96,7 +209,22 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
     let start = Instant::now();
     let clips = given.iter().map(|g| g.clip(ask)).collect::<Result<Vec<_>, _>>()?;
     let lead = clips.iter().flatten().next().copied();
+    let film = ask.video.as_ref().map(|v| -> Result<Vec<Cell>, String> {
+        if let Some(c) = v.clip.as_deref().filter(|_| lead.is_none()) {
+            return Err(format!("video has clip {c:?}, and nothing in the picture has one of that name"));
+        }
+        let long = lead.map(|c| c.length()).filter(|l| *l > 0.);
+        // What moves is shown as long as it lasts, twice when it goes round; what does not is turned round.
+        let seconds = v.seconds.unwrap_or_else(|| match lead { Some(c) if long.is_some() => c.length() * if round_again(c) && c.length() < 3. { 2. } else { 1. }, _ => 4. });
+        let n = (seconds * v.fps).round().max(1.) as usize;
+        if n > 1800 {
+            return Err(format!("video is {n} pictures; 1800 are the most: fewer seconds, or a lower fps"));
+        }
+        let turn = v.turn.unwrap_or(if long.is_none() && ask.mood.smoke.is_empty() { 360. } else { 0. });
+        Ok((0..n).map(|i| Cell { turn: turn * i as f32 / n as f32, frame: i as u32, time: i as f32 / v.fps }).collect())
+    }).transpose()?;
     let cells: Vec<Cell> = match &ask.sheet {
+        _ if film.is_some() => film.unwrap_or_default(),
         None => vec![Cell { turn: 0., frame: 0, time: 0. }],
         Some(s) => {
             let named = s.clip.as_deref();
@@ -137,9 +265,15 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
     // How far off along the view it begins and ends, for its depth.
     let span = points.iter().map(|p| dot(sub(eye.at, *p), eye.back)).fold([f32::MAX, f32::MIN], |a, z| [a[0].min(z), a[1].max(z)]);
     drop(points);
+    let tall = hi[2] - lo[2];
+    // A quick look has its air found coarsely.
+    let fine = if ask.draft { 0.45 } else { 1. };
+    let steps: Vec<Vec<usize>> = ask.mood.smoke.iter().map(|s| { let mut t: Vec<usize> = cells.iter().map(|c| s.step(c.time)).collect(); t.sort_unstable(); t.dedup(); t }).collect();
+    let clouds: Vec<Vec<Arc<crate::fluid::Cloud>>> = ask.mood.smoke.iter().zip(&steps).map(|(s, t)| s.plume(if ask.draft { 0.5 } else { 1. }).at(t)).collect();
 
     let (mut lights, set) = ask.light.lights(mid, r, eye.back);
     lights.extend(ask.lights.iter().map(|l| l.light(mid)));
+    lights.extend(ask.mood.rays.iter().map(|x| x.light(mid, r, eye.back)));
     let world = Arc::new(world.unwrap_or(set));
     let ground = ask.floor_z.unwrap_or(lo[2]);
     let catch = matches!(ask.floor, Floor::Shadow(_)).then_some(Catch { z: ground - r * 1e-4, color: 0.3 });
@@ -169,22 +303,50 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
             if let Some((m, mats)) = &paper {
                 things.push(Thing { mesh: m, mats, xf: Xf::IDENTITY, seen: true, subject: false });
             }
-            let mut scene = Scene::new(&things, lights.clone(), world.clone(), catch);
+            let ring = ask.mood.halo.as_ref().map(|h| halo_place(h, given, &clips, c, tall).map(|(at, r)| { let (m, mat) = mood::halo(h, at, r); (m, [mat], at) })).transpose()?;
+            if let Some((m, mats, _)) = &ring {
+                things.push(Thing { mesh: m, mats, xf: Xf::IDENTITY, seen: true, subject: false });
+            }
+            let mut lights = lights.clone();
+            let puffs = ask.mood.smoke.iter().enumerate().map(|(i, s)| {
+                let k = steps[i].binary_search(&s.step(c.time)).expect("each cell's step is among them");
+                let (at, own) = placed(&s.from, given, &clips, c)?;
+                Ok(s.puff(clouds[i][k].clone(), at, own.map_or(r, |o| o.min(r))))
+            }).collect::<Result<Vec<_>, String>>()?;
+            let unseen: Vec<String> = puffs.iter().enumerate().filter(|(_, p)| [0., 0.5, 1.].iter().all(|k| eye.see(add(p.at, [0., 0., p.size * k])).iter().any(|x| !(0. ..=1.).contains(x)))).map(|(i, p)| format!("smoke[{i}] is outside the picture: it starts at [{:.2}, {:.2}, {:.2}] and goes up {:.2} m; `from` a place in view, or `off`", p.at[0], p.at[1], p.at[2], p.size)).collect();
+            let air = Air::new(mood::thin(&ask.mood, mid, r, ground, eye.back), puffs, fine);
+            lights.extend(air.lamps().into_iter().take(26usize.saturating_sub(lights.len())));
+            let mut scene = Scene::new(&things, lights, world.clone(), catch);
+            scene.notes.extend(unseen);
             let shot = Shot { size: ask.size, samples: ask.samples, noise: ask.noise, until: Some(until), seed: ask.seed, rules, exposure, clean: ask.denoise };
+            if !air.is_empty() {
+                scene.air = Some(Box::new(air));
+                scene.light_air(&eye, ask.size, &rules, ask.seed);
+            }
             if !ask.exact {
                 super::pool::fill(&mut scene, &eye, &shot, mid, r);
             }
             let mut film = develop(&scene, &eye, &shot, ask.glow);
             let bytes = scene.bytes();
             let relief = ask.relief.map(|_| Relief::of(&scene, &eye, ask.size, ask.seed, span));
+            if let Some(b) = &ask.mood.behind {
+                let on = ring.as_ref().map_or_else(|| add(mid, mul(eye.up, r * 0.3)), |r| r.2);
+                b.under(&mut film, eye.see(on));
+            }
+            for m in &ask.mood.motes {
+                m.over(&mut film, &scene, &eye, mid, r, c.time);
+            }
             drop(scene.tris);
             if ask.bloom > 0. {
                 film.bloom(ask.bloom, exposure);
             }
-            let print = film.print(ask.tone, exposure, if let Back::Color(c) = ask.back { Some(c) } else { None }, shadow);
+            let mut print = film.print(ask.tone, exposure, if let Back::Color(c) = ask.back { Some(c) } else { None }, shadow);
+            if ask.mood.grade.is_some() || ask.mood.vignette > 0. {
+                mood::finish(&mut print, ask.mood.grade.as_ref(), ask.mood.vignette);
+            }
             let said = Said::of(&film, &print, exposure, bytes);
-            (print, ask.glow.then(|| film.glow()), relief, said, scene.notes)
-        }).collect();
+            Ok((print, ask.glow.then(|| film.glow()), relief, said, scene.notes))
+        }).collect::<Result<_, String>>()?;
         for (p, g, r, s, n) in made {
             notes.extend(n);
             drawn.push((p, g, r, s));
@@ -203,9 +365,18 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
     if ask.relief.is_some() {
         report["depth_span"] = json!(span.map(|z| round(z, 1e4)));
     }
+    if let Some(v) = &ask.video {
+        report["frames"] = json!(cells.len());
+        report["seconds"] = json!(round(cells.len() as f32 / v.fps, 100.));
+        if let Some(c) = lead {
+            report["clip"] = json!(c.name);
+        }
+        let film: Vec<Print> = drawn.into_iter().map(|d| d.0).collect();
+        return Ok(Drawn { print: film[0].clone(), glow: None, relief: None, sheet: None, film, report });
+    }
     let Some(s) = &ask.sheet else {
         let (print, glow, relief, _) = drawn.remove(0);
-        return Ok(Drawn { print, glow, relief, sheet: None, report });
+        return Ok(Drawn { print, glow, relief, sheet: None, film: Vec::new(), report });
     };
     // A row a way round, its frames along it; ways alone in rows about as many as they are long.
     let (n, [w, h], gap) = (cells.len(), ask.size.map(|s| s as usize), s.gap as usize);
@@ -245,7 +416,7 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
             v["fps"] = json!(round(parts as f32 / c.length(), 100.));
         }
     }
-    Ok(Drawn { print: sheet, glow: glows, relief: reliefs, sheet: Some(v), report })
+    Ok(Drawn { print: sheet, glow: glows, relief: reliefs, sheet: Some(v), film: Vec::new(), report })
 }
 
 /// A sheet of paper as a studio has it: flat under the subject, curving up behind it, too wide to see the end of.
@@ -309,6 +480,8 @@ struct Said {
     bytes: usize,
 }
 
+/// Sets that are dark because they are to be.
+const DARK: &[&str] = &["night", "hero", "forge", "moon", "crypt"];
 const SIDES: [&str; 4] = ["left", "top", "right", "bottom"];
 
 impl Said {
@@ -385,10 +558,10 @@ impl Said {
                 find.push(format!("{}% of the subject is burnt out to white: exposure -0.5, or a lower light power", part(self.blown)));
             }
             let bright = self.bright / self.seen;
-            if bright < 0.16 && part(self.dark) <= 50. && ask.light.preset != "night" {
+            if bright < 0.16 && part(self.dark) <= 50. && !DARK.contains(&ask.light.preset.as_str()) {
                 find.push(format!("it is dark (brightness {bright:.2} of 1): exposure +0.7, unless what it is made of is"));
             }
-            if part(self.dark) > 50. && ask.light.preset != "night" {
+            if part(self.dark) > 50. && !DARK.contains(&ask.light.preset.as_str()) {
                 find.push(format!("{}% of the subject is black: exposure +0.7, or a light nearer the camera", part(self.dark)));
             }
         }

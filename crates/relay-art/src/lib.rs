@@ -8,8 +8,10 @@ pub mod cache;
 pub mod check;
 pub mod cloth;
 pub mod daemon;
+pub mod effect;
 pub mod engine;
 pub mod finish;
+pub mod fluid;
 pub mod gltf;
 pub mod hull;
 pub mod mcp;
@@ -30,6 +32,7 @@ mod star_human;
 mod star_tex;
 mod starlib;
 pub mod threads;
+pub mod video;
 pub mod view;
 
 pub use recipe::{Recipe, RecipeError, Span};

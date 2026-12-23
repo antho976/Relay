@@ -235,6 +235,7 @@ pub fn strip(f: &Figure, clip: Option<&Clip>, ask: &Ask) -> Sheet {
     let mut s = Sheet { width, height, rgba: GROUND.iter().copied().cycle().take((width * height * 4) as usize).collect(), panes: Vec::new() };
     for (i, (at, faces, g, off)) in shots.into_iter().enumerate() {
         let (mut cx, ry) = ((i % across) as u32 * (wide + 2), (i / across) as u32 * deep);
+        s.panes.push(crate::view::PaneInfo { view: String::new(), across: None, up: None, area: [cx, ry, wide, deep] });
         let empty = at.is_empty();
         let file = if empty { relay_solid::File::plain(vec![lo, hi, lo], &[[0., 1., 0.]; 3], vec![[0; 4]; 3], vec![[0, 1, 2]]) } else { relay_solid::File::plain(at, &faces, drawn.color.clone(), drawn.tris.clone()) };
         let mesh = relay_solid::Mesh::new(&Default::default(), Some(file)).framed(lo, hi);
