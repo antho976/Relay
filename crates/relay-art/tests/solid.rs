@@ -1,5 +1,8 @@
 //! Solids worked on: each result closed, of the volume it should be, and the same every time.
 
+mod room;
+
+use room::Room;
 use relay_art::engine::Engine;
 use relay_art::service::Service;
 use relay_mesh::Report;
@@ -74,9 +77,7 @@ fn shells_and_surfaces() {
 
 #[test]
 fn files_pieces_and_lods() {
-    let root = std::env::temp_dir().join(format!("relay-art-solid-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
-    let root = root.canonicalize().unwrap();
+    let root = Room::new("solid");
     let s = Service::new(Default::default());
     let call = |mut r: Value| {
         r["root"] = json!(root.to_string_lossy());

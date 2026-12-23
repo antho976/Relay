@@ -1,16 +1,18 @@
 //! What judges the work: a picture compared, a thing reviewed, a brief that holds an export back,
 //! and a snapshot that says what an edit changed.
 
+mod room;
+
+use room::Room;
 use relay_art::service::Service;
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-fn worktree(tag: &str, files: &[(&str, &str)]) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("relay-art-review-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
+fn worktree(tag: &str, files: &[(&str, &str)]) -> Room {
+    let d = Room::new(&format!("review-{tag}"));
     std::fs::create_dir_all(d.join("art")).unwrap();
     files.iter().for_each(|(n, t)| std::fs::write(d.join("art").join(n), t).unwrap());
-    d.canonicalize().unwrap()
+    d
 }
 
 fn call(s: &Service, root: &Path, mut req: Value) -> Value {
@@ -253,7 +255,7 @@ fn a_snapshot_says_what_an_edit_changed() {
     assert!(message(&snap(json!({"against": "noon"}))).contains("no snapshot"));
     // Against git, where the folder is in none, or the file not in it.
     assert!(message(&call(&s, &root, json!({"op": "diff", "a": "art/box.star", "b": "HEAD"}))).contains("HEAD"));
-    let git = |a: &[&str]| assert!(std::process::Command::new("git").arg("-C").arg(&root).args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]).args(a).output().unwrap().status.success(), "{a:?}");
+    let git = |a: &[&str]| assert!(std::process::Command::new("git").arg("-C").arg(&*root).args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]).args(a).output().unwrap().status.success(), "{a:?}");
     git(&["init", "-q"]);
     git(&["add", "art"]);
     git(&["commit", "-q", "-m", "x"]);

@@ -1,14 +1,15 @@
+mod room;
+
+use room::Room;
 use relay_art::service::Service;
 use serde_json::{json, Value};
-use std::path::PathBuf;
 
-fn worktree(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("relay-art-svc-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
+fn worktree(tag: &str) -> Room {
+    let d = Room::new(&format!("svc-{tag}"));
     std::fs::create_dir_all(d.join("art")).unwrap();
     std::fs::write(d.join("art/home.star"), include_str!("../recipes/home.star")).unwrap();
     std::fs::write(d.join("art.toml"), include_str!("../recipes/art.toml")).unwrap();
-    d.canonicalize().unwrap()
+    d
 }
 
 fn call(s: &Service, root: &std::path::Path, mut req: Value) -> Value {

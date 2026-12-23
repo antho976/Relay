@@ -1,6 +1,9 @@
 //! Bodies grown, dressed and moved by recipes: what the skin hangs on, feet that stay where they
 //! stand, clips moved to other bodies, and files that read back as they were.
 
+mod room;
+
+use room::Room;
 use relay_art::engine::Engine;
 use relay_art::rig::motion::{measure, stands, Motion};
 use relay_art::rig::{globals, Clip, Figure};
@@ -139,9 +142,7 @@ d.clip("Trot", loop = True).walk(2.4)
 
 #[test]
 fn a_clip_moves_to_another_body() {
-    let root = std::env::temp_dir().join(format!("relay-art-figure-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
-    let root = root.canonicalize().unwrap();
+    let root = Room::new("figure");
     // A tall body with other names, its left where the name says right, facing the other way.
     let mut tall = (*made(None, "f = Figure('SK_Tall')\nf.skeleton('biped', height = 2.1, legs = 1.15, fingers = False)\nbody(f)\nf.clip('Walk', loop = True).walk(1.5)\nf.clip('Go').walk(1.5, travel = True)\n").remove(0)).clone();
     for j in &mut tall.joints {
@@ -234,9 +235,7 @@ f.clip("Other", loop = True).use(clip = "Walk").mirror()
 
 #[test]
 fn doors_figures_and_files() {
-    let root = std::env::temp_dir().join(format!("relay-art-figure-files-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
-    let root = root.canonicalize().unwrap();
+    let root = Room::new("figure-files");
     let s = Service::new(Default::default());
     let call = |mut r: Value| { r["root"] = json!(root.to_string_lossy()); s.handle(&r) };
     let text = format!("{BODY}{}", r#"
@@ -317,19 +316,17 @@ fn what_is_wrong_is_said_with_what_would_be_right() {
 #[test]
 fn the_examples_an_agent_reads_build() {
     let s = Service::new(Default::default());
-    let root = std::env::temp_dir().join(format!("relay-art-spec-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = Room::new("spec");
     for topic in ["solids", "sculpt", "figures", "armour", "clips", "acting", "physics"] {
         let text = relay_art::spec::topic(topic).unwrap();
         assert!(text.contains("```"), "{topic} has no example");
         for code in text.split("```").skip(1).step_by(2) {
             std::fs::write(root.join("a.star"), code).unwrap();
-            let v = s.handle(&json!({"op": "build", "recipe": "a.star", "root": root}));
+            let v = s.handle(&json!({"op": "build", "recipe": "a.star", "root": &*root}));
             assert_eq!(v["ok"], true, "{topic}: {v}");
             let said = v.to_string();
             assert!(!said.contains("\"severity\"") && !said.contains("\"failures\":[{"), "{topic}: {said}");
         }
     }
     assert!(relay_art::spec::TOPICS.replace(" or ", ", ").split(", ").all(|t| relay_art::spec::topic(t.trim()).is_some()));
-    std::fs::remove_dir_all(&root).ok();
 }

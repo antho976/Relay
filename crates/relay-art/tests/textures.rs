@@ -1,6 +1,9 @@
 //! Textures by code: laid out without overlaps, baked the right way round, painted, written into
 //! the file, and checked. Small pictures, so the suite stays quick.
 
+mod room;
+
+use room::Room;
 use relay_art::engine::{Built, Engine};
 use relay_art::service::Service;
 use relay_art::tex::paint::pixels;
@@ -8,7 +11,6 @@ use relay_art::tex::{bake, uv, Kind};
 use relay_mesh::math::{add, cross, dot, mul, unit, V3};
 use relay_mesh::Mesh;
 use serde_json::{json, Value};
-use std::path::PathBuf;
 use std::sync::Arc;
 
 fn built(source: &str) -> Arc<Built> {
@@ -17,10 +19,8 @@ fn built(source: &str) -> Arc<Built> {
     o[0].built.clone()
 }
 
-fn root(name: &str, recipe: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("relay-art-tex-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).unwrap();
+fn root(name: &str, recipe: &str) -> Room {
+    let d = Room::new(&format!("tex-{name}"));
     std::fs::write(d.join("t.star"), recipe).unwrap();
     d
 }
@@ -322,7 +322,6 @@ fn the_calls_show_and_write_pictures() {
     assert!(beside.iter().zip(&inside).all(|(a, b)| a[0] == b[0] && a[1] == 255 - b[1] && a[2] == b[2]));
     let m: Value = serde_json::from_slice(&std::fs::read(d.join("out/manifest.json")).unwrap()).unwrap();
     assert_eq!(m["textures"]["T_Rock"]["size"], 64);
-    let _ = std::fs::remove_dir_all(&d);
 }
 
 #[test]
@@ -352,7 +351,6 @@ fn pictures_are_packed_for_the_card_when_asked() {
         // To look at, they are there all the same.
         let v = ask(&s, &d, json!({"op": "view", "asset": "SM_T", "overlay": "maps", "size": 128}));
         assert_eq!(v["ok"], true, "{v}");
-        let _ = std::fs::remove_dir_all(&d);
     }
     // In 16 bits it is the same normal map as in 8, green down too.
     let eight = built(&PAINTED.replace("COLOR", "#8a6040")).finished.maps.as_ref().unwrap().get(Kind::Normal).map(|b| pixels(b).unwrap().1).unwrap();
@@ -373,7 +371,6 @@ fn a_figure_is_painted_and_keeps_its_bones() {
     assert_eq!(relay_art::tex::check::sizes(&glb).len(), 3);
     let back = relay_art::rig::Figure::read(&glb, "SK_T").unwrap();
     assert!(back.joints.len() > 20 && back.mesh.faces() > 100);
-    let _ = std::fs::remove_dir_all(&d);
 }
 
 #[test]
@@ -501,12 +498,11 @@ fn a_model_wears_several_sets() {
         assert_eq!(v["panes"].as_array().unwrap().len(), panes, "{v}");
     }
     assert_eq!(ask(&s, &d, json!({"op": "view", "asset": "SM_T", "size": 128}))["ok"], true);
-    let v = s.handle(&json!({"op": "render", "root": d, "path": "t.star", "of": "SM_T", "camera": "front", "light": "none", "env": "#ffffff", "size": 64, "samples": 8}));
+    let v = s.handle(&json!({"op": "render", "root": &*d, "path": "t.star", "of": "SM_T", "camera": "front", "light": "none", "env": "#ffffff", "size": 64, "samples": 8}));
     let (n, p) = pixels(&std::fs::read(d.join(v["path"].as_str().unwrap_or_else(|| panic!("{v}")))).unwrap()).unwrap();
     assert!(p.iter().any(|c| c[0] > 120 && c[2] < 60) && p.iter().any(|c| c[2] > 120 && c[0] < 60), "{n}: both colours are drawn");
     let v = ask(&s, &d, json!({"op": "build"}));
     assert_eq!((v["assets"][0]["texture"]["sets"]["M_T_Trim"]["size"].as_u64(), v["assets"][0]["texture"]["memory_mb_all"].as_f64()), (Some(128), Some(0.4)), "{v}");
-    let _ = std::fs::remove_dir_all(&d);
 }
 
 #[test]

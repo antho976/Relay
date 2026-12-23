@@ -1,11 +1,13 @@
 //! The calls on things that move, over a small body made here: a trunk, two legs and an arm.
 
+mod room;
+
+use room::Room;
 use relay_art::rig::math::{axis, qmul, Trs};
 use relay_art::rig::{glb, hang, motion, Clip, Figure, Joint};
 use relay_art::service::Service;
 use relay_mesh::{Data, Domain, Mesh};
 use serde_json::{json, Value};
-use std::path::PathBuf;
 use std::sync::Arc;
 
 /// Boxes on bones: what a body is to a check.
@@ -103,9 +105,7 @@ fn call(s: &Service, root: &std::path::Path, mut req: Value) -> Value {
 
 #[test]
 fn files_are_read_filmed_and_converted() {
-    let root = std::env::temp_dir().join(format!("relay-art-rig-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
-    let root: PathBuf = root.canonicalize().unwrap();
+    let root = Room::new("rig");
     let mut f = body();
     let c = clip(&f, "Wave", 31, |i, p| p[2].r = axis([1., 0., 0.], (i as f32).to_radians()));
     f.clips.push(c);
