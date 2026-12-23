@@ -612,6 +612,16 @@ pub(crate) fn noise(p: [f64; 3], seed: u64) -> f64 {
 /// About `tris` triangles, or as few as stay within `error` metres (0: no limit). Points kept
 /// are points there were, so what hangs on them stays true.
 pub fn fewer(m: &Mesh, tris: usize, error: f32) -> Made {
+    // A count is what was asked: seams may go to reach it.
+    thinned(m, tris, error, error <= 0.)
+}
+
+/// The same by a count, its seams kept: no triangle of a cloth has a corner on another of its pieces.
+pub fn fewer_sewn(m: &Mesh, tris: usize) -> Made {
+    thinned(m, tris, 0., false)
+}
+
+fn thinned(m: &Mesh, tris: usize, error: f32, loose: bool) -> Made {
     let t = m.triangulate();
     // A corner's own point: its place and all it wears.
     let mut seen: HashMap<Vec<u32>, u32> = HashMap::new();
@@ -637,8 +647,7 @@ pub fn fewer(m: &Mesh, tris: usize, error: f32) -> Made {
     }).collect();
     let at: Vec<V3> = from.iter().map(|c| t.positions[t.corner_verts[*c as usize] as usize]).collect();
     let mut opts = meshopt::SimplifyOptions::ErrorAbsolute;
-    if error <= 0. {
-        // A count is what was asked: seams may go to reach it.
+    if loose {
         opts |= meshopt::SimplifyOptions::Permissive;
     }
     // Never more than there are: meshopt asserts on it (debug builds of its C stop the process).

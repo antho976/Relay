@@ -26,7 +26,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 /// Bumped when the simulation would come out another way: what is on disk is then not used. Assets
 /// made with it are kept by `cache::ENGINE_VERSION`, which goes up with it.
-const VERSION: &str = "cloth 3";
+const VERSION: &str = "cloth 4";
 /// How many fallen cloths stay in memory.
 const KEPT: usize = 48;
 
@@ -474,7 +474,7 @@ fn sheet(c: &Cloth, p: &Pattern) -> Result<(Mesh, Vec<f32>), String> {
     let sides = if closed || c.t <= 0. { 1 } else { 2 };
     if c.tris > 0 && m.faces() * sides > c.tris as usize {
         m.set_layer("was", Domain::Corner, Data::U32(m.corner_verts.clone()));
-        m = crate::solid::fewer(&m, c.tris as usize / sides, 0.)?.compact();
+        m = crate::solid::fewer_sewn(&m, c.tris as usize / sides)?.compact();
         if !border.is_empty() {
             let was = m.u32s("was").ok_or("the cloth lost its points")?.to_vec();
             let mut b = vec![0f32; m.vertices()];
@@ -578,11 +578,31 @@ fn panels(m: &Mesh, uv: &[[f32; 2]], sewn: bool, rim: &[[u32; 3]], thick: &dyn F
         }
     }
     let mut number: std::collections::BTreeMap<u32, u32> = Default::default();
-    let of: Vec<u32> = (0..n as u32).map(|f| { let r = root(&mut whose, f); let next = number.len() as u32; *number.entry(r).or_insert(next) }).collect();
-    let pieces = number.len();
-    let mut tris: Vec<Vec<[[f32; 2]; 3]>> = vec![Vec::new(); pieces];
-    (0..n).for_each(|f| tris[of[f] as usize].push([uv[f * 3], uv[f * 3 + 1], uv[f * 3 + 2]]));
-    let flat: Vec<bool> = tris.iter().map(|t| lies_flat(t)).collect();
+    let mut of: Vec<u32> = (0..n as u32).map(|f| { let r = root(&mut whose, f); let next = number.len() as u32; *number.entry(r).or_insert(next) }).collect();
+    // One that lies over itself is cut across, and its halves again, until none does.
+    let mut faces: Vec<(Vec<u32>, u32)> = vec![(Vec::new(), 0); number.len()];
+    (0..n).for_each(|f| faces[of[f] as usize].0.push(f as u32));
+    let mut flat: Vec<bool> = Vec::new();
+    while flat.len() < faces.len() {
+        let k = flat.len();
+        let at = |f: u32| [0, 1, 2].map(|c| uv[f as usize * 3 + c]);
+        let ok = lies_flat(&faces[k].0.iter().map(|f| at(*f)).collect::<Vec<_>>());
+        let times = faces[k].1;
+        if ok || times >= 4 || faces[k].0.len() < 40 { flat.push(ok); continue }
+        let own = std::mem::take(&mut faces[k].0);
+        let mid = |f: u32, x: usize| at(f).iter().map(|p| p[x]).sum::<f32>();
+        let long = |x: usize| { let (a, b) = own.iter().fold((f32::MAX, f32::MIN), |(a, b), f| (a.min(mid(*f, x)), b.max(mid(*f, x)))); b - a };
+        let x = usize::from(long(1) > long(0));
+        let mut all: Vec<f32> = own.iter().map(|f| mid(*f, x)).collect();
+        all.sort_by(f32::total_cmp);
+        let half = all[all.len() / 2];
+        let (a, b): (Vec<u32>, Vec<u32>) = own.into_iter().partition(|f| mid(*f, x) < half);
+        if a.is_empty() || b.is_empty() { faces[k] = (if a.is_empty() { b } else { a }, 4); continue }
+        faces[k] = (a, times + 1);
+        faces.push((b, times + 1));
+    }
+    faces.iter().enumerate().for_each(|(k, l)| l.0.iter().for_each(|f| of[*f as usize] = k as u32));
+    let pieces = faces.len();
     if !flat.contains(&true) { return None }
     // The share after a panel's number says that what it is sewn to goes on with it.
     let mark = if sewn { crate::ornament::SEWN } else { 0. };

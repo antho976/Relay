@@ -194,6 +194,8 @@ fn plan(w: &Wear, body: Option<&Figure>) -> Result<Plan, String> {
         } else if k.over {
             let arm = |s: &str| -> Result<f64, String> { Ok(along(&[bone(&format!("upperarm_{s}"))?, bone(&format!("lowerarm_{s}"))?, bone(&format!("hand_{s}"))?], w.sleeve).0[2]) };
             let z = arm("l")?.max(arm("r")?).min(bone("upperarm_l")?[2] - 0.05);
+            // From arm to arm it hangs over what is between them, as a skirt does over two legs.
+            p.skirt = Some((bone("upperarm_l")?[2], f.mesh.positions.iter().map(|p| wide(*p)).collect()));
             p.cuts.push(Ring { name: "hem", at: [middle[0], middle[1], z], way: mul(up, -1.), past: [0.; 3] });
         } else {
             let (a, _) = along(&legs[0], w.leg);
@@ -1219,6 +1221,30 @@ impl Shell {
 
 // ------------------------------------------------------------------ laid flat
 
+/// The longest edge of a flat piece laid on a circle about as large as it is; None of all other points,
+/// and of a piece that has no edge.
+fn disc(tris: &[[usize; 3]], own: &[([[f64; 2]; 3], [f64; 3])], n: usize) -> Option<Vec<Option<[f64; 2]>>> {
+    let sides: std::collections::HashSet<(usize, usize)> = tris.iter().flat_map(|t| (0..3).map(|k| (t[k], t[(k + 1) % 3]))).collect();
+    let mut next: std::collections::BTreeMap<usize, (usize, f64)> = Default::default();
+    for (t, (q, _)) in tris.iter().zip(own) {
+        for k in 0..3 {
+            let j = (k + 1) % 3;
+            if !sides.contains(&(t[j], t[k])) { next.insert(t[k], (t[j], (q[k][0] - q[j][0]).hypot(q[k][1] - q[j][1]))); }
+        }
+    }
+    let mut best: (f64, Vec<(usize, f64)>) = (0., Vec::new());
+    while let Some(first) = next.keys().next().copied() {
+        let (mut at, mut run, mut l) = (first, 0., Vec::new());
+        while let Some((to, d)) = next.remove(&at) { l.push((at, run)); run += d; at = to }
+        if run > best.0 { best = (run, l) }
+    }
+    if best.1.len() < 3 { return None }
+    let r = (own.iter().map(|(q, _)| q[1][0] * q[2][1] / 2.).sum::<f64>() / std::f64::consts::PI).sqrt();
+    let mut out = vec![None; n];
+    best.1.iter().for_each(|(v, d)| { let a = d / best.0 * std::f64::consts::TAU; out[*v] = Some([a.cos() * r, a.sin() * r]) });
+    Some(out)
+}
+
 /// Triangles of the shell laid flat, each turned but hardly stretched (as rigid as possible,
 /// Liu 2008): seen from the front, from the back or the side (`from`: which way is to the right), or unrolled round an arm.
 fn lay(s: &Shell, of: &[usize], roll: Option<[V; 3]>, from: [f64; 2]) -> Vec<[[f64; 2]; 3]> {
@@ -1290,7 +1316,32 @@ fn lay(s: &Shell, of: &[usize], roll: Option<[V; 3]>, from: [f64; 2]) -> Vec<[[f
         }
     }
     let times = |v: &[[f64; 2]]| -> Vec<[f64; 2]> { (0..n).map(|i| rows[i].iter().fold([full[i] * v[i][0] * (1. + 1e-9), full[i] * v[i][1] * (1. + 1e-9)], |s, (j, w)| [s[0] - w * v[*j][0], s[1] - w * v[*j][1]])).collect() };
-    for _ in 0..60 {
+    let sum = |a: &[[f64; 2]], b: &[[f64; 2]]| a.iter().zip(b).fold([0.; 2], |s, (a, b)| [s[0] + a[0] * b[0], s[1] + a[1] * b[1]]);
+    // Conjugate gradients from where it is, `held` points staying.
+    let solve = |x: &mut [[f64; 2]], b: &[[f64; 2]], held: Option<&[bool]>, turns: usize| {
+        let ax = times(x);
+        let free = |i: usize| held.is_none_or(|h| !h[i]);
+        let mut r: Vec<[f64; 2]> = b.iter().zip(&ax).enumerate().map(|(i, (b, a))| if free(i) { [b[0] - a[0], b[1] - a[1]] } else { [0.; 2] }).collect();
+        let mut d: Vec<[f64; 2]> = r.iter().zip(&full).map(|(r, f)| [r[0] / f, r[1] / f]).collect();
+        let mut rz = sum(&r, &d);
+        for _ in 0..turns {
+            let mut ad = times(&d);
+            if held.is_some() { ad.iter_mut().enumerate().filter(|(i, _)| !free(*i)).for_each(|(_, a)| *a = [0.; 2]) }
+            let da = sum(&d, &ad);
+            let k = [0, 1].map(|i| if da[i] > 1e-24 { rz[i] / da[i] } else { 0. });
+            for i in 0..n {
+                x[i] = [x[i][0] + k[0] * d[i][0], x[i][1] + k[1] * d[i][1]];
+                r[i] = [r[i][0] - k[0] * ad[i][0], r[i][1] - k[1] * ad[i][1]];
+            }
+            let z: Vec<[f64; 2]> = r.iter().zip(&full).map(|(r, f)| [r[0] / f, r[1] / f]).collect();
+            let now = sum(&r, &z);
+            if now[0] + now[1] < 1e-18 { break }
+            let k = [0, 1].map(|i| if rz[i] > 1e-24 { now[i] / rz[i] } else { 0. });
+            rz = now;
+            (0..n).for_each(|i| d[i] = [z[i][0] + k[0] * d[i][0], z[i][1] + k[1] * d[i][1]]);
+        }
+    };
+    let ease = |x: &mut Vec<[f64; 2]>| for _ in 0..60 {
         let mut b = vec![[0f64; 2]; n];
         for (t, (q, w)) in tris.iter().zip(&own) {
             // The turn that takes the triangle nearest to where it lies.
@@ -1311,26 +1362,27 @@ fn lay(s: &Shell, of: &[usize], roll: Option<[V; 3]>, from: [f64; 2]) -> Vec<[[f
                 b[t[j]] = [b[t[j]][0] - r[0], b[t[j]][1] - r[1]];
             }
         }
-        // Conjugate gradients from where it is.
-        let ax = times(&x);
-        let mut r: Vec<[f64; 2]> = b.iter().zip(&ax).map(|(b, a)| [b[0] - a[0], b[1] - a[1]]).collect();
-        let mut d: Vec<[f64; 2]> = r.iter().zip(&full).map(|(r, f)| [r[0] / f, r[1] / f]).collect();
-        let sum = |a: &[[f64; 2]], b: &[[f64; 2]]| a.iter().zip(b).fold([0.; 2], |s, (a, b)| [s[0] + a[0] * b[0], s[1] + a[1] * b[1]]);
-        let mut rz = sum(&r, &d);
-        for _ in 0..40 {
-            let ad = times(&d);
-            let da = sum(&d, &ad);
-            let k = [0, 1].map(|i| if da[i] > 1e-24 { rz[i] / da[i] } else { 0. });
-            for i in 0..n {
-                x[i] = [x[i][0] + k[0] * d[i][0], x[i][1] + k[1] * d[i][1]];
-                r[i] = [r[i][0] - k[0] * ad[i][0], r[i][1] - k[1] * ad[i][1]];
+        solve(x, &b, None, 40);
+    };
+    // The share of it that lies face down.
+    let turned = |x: &[[f64; 2]]| { let (down, all) = tris.iter().map(|t| area(x, t)).fold((0., 0.), |(d, a), s| (d + (-s).max(0.), a + s.abs())); down / f64::max(all, 1e-12) };
+    let seen = x.clone();
+    ease(&mut x);
+    if turned(&x) > 2e-3 {
+        // Folded where the piece went round out of sight: from its rim on a circle instead, where nothing lies on anything.
+        if let Some(mut y) = disc(&tris, &own, n) {
+            let held: Vec<bool> = y.iter().map(|p| p.is_some()).collect();
+            let mut flat: Vec<[f64; 2]> = y.drain(..).map(|p| p.unwrap_or([0.; 2])).collect();
+            solve(&mut flat, &vec![[0.; 2]; n], Some(&held), 800);
+            ease(&mut flat);
+            if turned(&flat) < turned(&x) {
+                // The same way up as it was seen.
+                let mid = |x: &[[f64; 2]]| { let s = x.iter().fold([0.; 2], |s, p| [s[0] + p[0], s[1] + p[1]]); [s[0] / n as f64, s[1] / n as f64] };
+                let (a, b) = (mid(&flat), mid(&seen));
+                let (c, z) = flat.iter().zip(&seen).fold((0., 0.), |(c, z), (p, q)| { let (u, v) = ([p[0] - a[0], p[1] - a[1]], [q[0] - b[0], q[1] - b[1]]); (c + u[0] * v[0] + u[1] * v[1], z + u[0] * v[1] - u[1] * v[0]) });
+                let l = c.hypot(z).max(1e-30);
+                x = flat.iter().map(|p| { let u = [p[0] - a[0], p[1] - a[1]]; [(c * u[0] - z * u[1]) / l, (z * u[0] + c * u[1]) / l] }).collect();
             }
-            let z: Vec<[f64; 2]> = r.iter().zip(&full).map(|(r, f)| [r[0] / f, r[1] / f]).collect();
-            let now = sum(&r, &z);
-            if now[0] + now[1] < 1e-18 { break }
-            let k = [0, 1].map(|i| if rz[i] > 1e-24 { now[i] / rz[i] } else { 0. });
-            rz = now;
-            (0..n).for_each(|i| d[i] = [z[i][0] + k[0] * d[i][0], z[i][1] + k[1] * d[i][1]]);
         }
     }
     // Up is up: the whole piece turned as it was laid.

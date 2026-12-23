@@ -150,3 +150,25 @@ fn a_cloth_is_laid_out_as_it_was_cut() {
     let said = &o[0].built.finished.maps.as_ref().unwrap().said;
     assert!(said.pieces <= 6, "{said:?}");
 }
+
+/// Bare arms leave gaps a level hem would have to go round one by one, and thinning a cloth may not
+/// give a triangle a corner on another of its pieces.
+#[test]
+fn a_cowl_lies_over_bare_arms_and_keeps_its_seams() {
+    let f = made(&format!("{MAN}f.add(cloth.wear('cowl', on=f, hood='up'), 'Wool')\nf.done()"));
+    let k = f.parts.iter().position(|p| p == "Wool").unwrap() as u32;
+    let own: Vec<usize> = (0..f.mesh.faces()).filter(|t| f.mesh.u32s("part").unwrap()[*t] == k).collect();
+    let wide = own.iter().map(|t| middle(&f, *t)[0].abs()).fold(0., f32::max);
+    assert!(wide > 0.25, "it reaches {wide} m out over the arms");
+    let Some(relay_mesh::Data::V3(lay)) = f.mesh.layer(relay_art::ornament::STRIP).map(|l| &l.data) else { panic!("it has no layout") };
+    let mut bad = 0;
+    for t in &own {
+        let v = f.mesh.face_verts(*t);
+        for c in 0..3 {
+            let (a, b) = (t * 3 + c, t * 3 + (c + 1) % 3);
+            let l = relay_mesh::math::len(relay_mesh::math::sub(f.mesh.positions[v[c] as usize], f.mesh.positions[v[(c + 1) % 3] as usize]));
+            bad += usize::from((lay[a][0] - lay[b][0]).hypot(lay[a][1] - lay[b][1]) > l * 3. + 0.01);
+        }
+    }
+    assert_eq!(bad, 0, "edges far longer in the layout than on the cloth");
+}
