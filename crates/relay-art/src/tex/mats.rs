@@ -44,9 +44,9 @@ impl Default for Look {
     }
 }
 
-pub const NAMES: [&str; 37] = [
+pub const NAMES: [&str; 39] = [
     "stone", "limestone", "sandstone", "granite", "marble", "slate", "concrete", "plaster", "brick", "wood", "steel", "iron", "brass", "bronze", "copper", "gold", "paint", "leather", "cloth",
-    "clay", "ceramic", "wax", "bone", "plastic", "rubber", "skin", "hair", "rust", "earth",
+    "clay", "ceramic", "porcelain", "lacquer", "wax", "bone", "plastic", "rubber", "skin", "hair", "rust", "earth",
     "bark", "leaf", "grass", "moss", "snow", "crystal", "rope", "land",
 ];
 
@@ -746,6 +746,22 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
                 Layer { color: Some(Paint::Ramp(o.cloud(0.004, 0.7, 0., 500), vec![h("#8c6a4c"), h("#c9ac88")])), rough: Some(Field::Num(0.92)), height: Some(Field::Num(-4e-4)), mask: Some((Field::Edge(0.004) * o.cloud(0.03, 0.66, 0.3, 501).step(0.72 - 0.16 * wear, 0.76 - 0.16 * wear)).step(0.4, 0.55).max(Field::mark("broken")) * (wear * 3.).min(1.)), ..Default::default() },
                 Layer { rough: Some(Field::Num(r + 0.25)), mask: Some(o.scratches(0.03, 0.00025, 0.4 * wear, 502) * 0.4), ..Default::default() },
                 coat(h("#3a3127"), 0.85, 0., o.hidden(0.02) * 0.6),
+            ]
+        }
+        // Fired smooth and glazed clear, or many coats rubbed down: new and clean it is nearly one tone.
+        "porcelain" | "lacquer" => {
+            let dark = name == "lacquer";
+            let c = own(if dark { "#5e1512" } else { "#efeae0" });
+            let r = o.rough(if dark { 0.13 } else { 0.11 });
+            let craze = Field::Noise(Pattern { warp: 0.3, ..o.pattern(Kind::Cracks, 0.016, 791) }).step(0.03, 0.004);
+            vec![
+                Layer { color: Some(Paint::Ramp(sum(vec![(o.cloud(0.16, 0.5, 0.4, 792), 0.9), (o.cloud(0.02, 0.5, 0.2, 793), 0.2)]), vec![shade(c, 0.9, 0.), c, shade(c, 1.05, 0.05)])), rough: Some(between(o.cloud(0.05, 0.55, 0.3, 794), r - 0.03, r + 0.05)), metal: Some(Field::Num(0.)), height: Some(o.cloud(0.06, 0.4, 0., 795) * 1.2e-4), ..Default::default() },
+                // Years: hairs in the glaze, with what got into them.
+                Layer { color: one([0.45, 0.38, 0.31]), rough: Some(Field::Num(r + 0.1)), height: Some(Field::Num(-1.2e-5)), mask: Some(craze * o.cloud(0.09, 0.55, 0.3, 796).step(0.50, 0.66) * (0.8 * age).min(0.8)), multiply: true, ..Default::default() },
+                // Rubbed dull where it is touched, chipped to the clay or the wood on its edges.
+                Layer { rough: Some(Field::Num(r + 0.22)), mask: Some((o.worn(0.004, 0.02) * 0.6).max(o.scratches(0.03, 0.00025, 0.35 * wear, 797) * 0.4)), ..Default::default() },
+                Layer { color: one(h(if dark { "#2a1c14" } else { "#cbb79c" })), rough: Some(Field::Num(0.88)), height: Some(Field::Num(-3e-4)), mask: Some((Field::Edge(0.004) * o.cloud(0.03, 0.66, 0.3, 798).step(0.84 - 0.2 * wear, 0.88 - 0.2 * wear)).step(0.4, 0.55).max(Field::mark("broken")) * (wear * 2.).min(1.)), ..Default::default() },
+                coat(h("#51463a"), 0.8, 0., (o.hidden(0.02) * 0.6).max(Field::Cavity(0.01).step(0.3, 1.) * (o.cloud(0.02, 0.65, 0.3, 799) * (0.6 * dirt)))),
             ]
         }
         "wax" => {

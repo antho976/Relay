@@ -89,8 +89,49 @@ f.done()"));
     assert!(gold(&m).iter().all(|p| p[0] > 0. && (0.6..0.85).contains(&p[2])), "the band is round the left thigh");
 }
 
+/// How far each point of a part is from the skin and what is worn, less than 0 inside.
+fn off(f: &Figure, mat: &str) -> Vec<(V3, f32)> {
+    let k = f.parts.iter().position(|p| p == mat).unwrap() as u32;
+    let part = f.mesh.u32s("part").unwrap();
+    let of = |own: bool| (0..f.mesh.faces()).filter(|t| (part[*t] == k) == own).map(|t| { let v = f.mesh.face_verts(t); [0, 1, 2].map(|c| f.mesh.positions[v[c] as usize]) }).collect::<Vec<[V3; 3]>>();
+    let (tree, whole) = (relay_mesh::bvh::Bvh::new(of(false)), relay_mesh::Winding::new(of(false)));
+    of(true).into_iter().flatten().map(|p| { let d = tree.nearest(p, 1.).map_or(1., |x| x.0); (p, if whole.inside(p) { -d } else { d }) }).collect()
+}
+
+fn mounted(more: &str) -> Arc<Figure> {
+    made(&format!("{BODY}medal = solid.cyl(.05, .004, seg=48)\n{more}\nf.done()"))
+}
+
+#[test]
+fn a_medal_lies_on_the_chest_whatever_is_worn_there() {
+    for plate in ["", "f.armor([\"breastplate\"], \"Steel\")\n"] {
+        let f = mounted(&format!("{plate}f.add(medal, \"Medal\", at=\"spine_04:.5@0\")"));
+        let at = off(&f, "Medal");
+        let (deep, high) = at.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p.1), b.max(p.1)));
+        assert!(deep > -0.003 && deep < 0.004 && high < 0.03, "{plate}: from {deep} to {high} off what it is on");
+        let mid = at.iter().fold([0.; 3], |s: V3, p| std::array::from_fn(|k| s[k] + p.0[k] / at.len() as f32));
+        assert!(mid[0].abs() < 0.002 && mid[1] < -0.05, "{mid:?}");
+    }
+}
+
+#[test]
+fn what_is_bent_lies_closer_and_the_other_side_has_its_own() {
+    let wide = "wide = solid.box((.2, .05, .003)).remesh(.006)\n";
+    let far = |bend: &str| off(&mounted(&format!("{wide}f.add(wide, \"Medal\", at=\"spine_04:.2@0\"{bend})")), "Medal").iter().map(|p| p.1).fold(f32::MIN, f32::max);
+    let (flat, bent) = (far(""), far(", bend=True"));
+    assert!(bent < 0.014 && bent < flat * 0.6, "{flat} flat, {bent} bent");
+    let f = mounted("f.add(medal, \"Medal\", at=\"upperarm_l:.4@90\", both=True)");
+    let x: Vec<f32> = f.parts.iter().enumerate().filter(|(_, p)| *p == "Medal").map(|(k, _)| {
+        let own: Vec<usize> = (0..f.mesh.faces()).filter(|t| f.mesh.u32s("part").unwrap()[*t] == k as u32).collect();
+        own.iter().map(|t| f.mesh.positions[f.mesh.face_verts(*t)[0] as usize][0]).sum::<f32>() / own.len() as f32
+    }).collect();
+    assert!(x.len() == 2 && (x[0] + x[1]).abs() < 0.004 && x[0].abs() > 0.2, "{x:?}");
+}
+
 #[test]
 fn what_is_wrong_is_said() {
+    assert!(fault(&format!("{BODY}f.add(solid.ball(.01), \"M\", at=\"spine_04\", bend=True)\nf.done()")).contains("degrees round its bone"));
+    assert!(fault(&format!("{BODY}f.add(solid.ball(.01), \"M\", at=\"spine_04@front\")\nf.done()")).contains("0 in front"));
     assert!(fault(&worn("f.seams(\"princes\")", "")).contains("did you mean \"princess\""));
     assert!(fault(&worn("f.seams()", "")).contains("centre_front"));
     assert!(fault(&worn("f.line([\"spine_05@x\", \"pelvis\"])", "")).contains("degrees round the bone"));

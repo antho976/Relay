@@ -308,6 +308,8 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
     let first = meshes.len();
     let mut worn: Vec<Option<crate::cloth::Sewn>> = meshes.iter().map(|_| None).collect();
     let mut p_xf: Vec<Xf> = Vec::new();
+    // All there is so far, for what is mounted on it; made again when more has come.
+    let mut ground: Option<(usize, relay_mesh::bvh::Bvh)> = None;
     // Buttons, a belt and a cord go with the garment they are of, and swing if it does.
     let falls = |k: usize| crate::cloth::fall_of(&r.parts[k].part.shape);
     let swing_of: Vec<Option<Swing>> = (0..r.parts.len()).map(|k| r.parts[k].swing.or_else(|| {
@@ -320,19 +322,35 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         let own = slot(&p.mat);
         let inner = p.inside.as_deref().map_or(own, &mut slot);
         let mut p = p.clone();
-        if let Some(s) = &w.on {
+        let mount = w.on.as_ref().filter(|s| super::mount::is(s));
+        if let Some(s) = w.on.as_ref().filter(|_| mount.is_none()) {
             let at = spot(&f, &g, s).map_err(say)?;
             // In a socket's own axes, as the game stands what it hangs there.
             let turned = r.bones.iter().find(|b| b.socket && matches!(s, Spot::On(s) if s.split('+').next() == Some(b.name.as_str()))).map_or([0.; 3], |b| b.rot);
             p.xf = Xf::at_rot(at.map(|x| x as f64), turned).then_after(&p.xf);
         }
-        p_xf.push(p.xf);
+        let mounted = match mount {
+            Some(Spot::On(s)) => {
+                if ground.as_ref().is_none_or(|g| g.0 != meshes.len()) {
+                    let tris = std::iter::once(&f.mesh).chain(&meshes).flat_map(|m| { let m = m.triangulate(); (0..m.faces()).map(|t| { let v = m.face_verts(t); [0, 1, 2].map(|c| m.positions[v[c] as usize]) }).collect::<Vec<_>>() }).collect();
+                    ground = Some((meshes.len(), relay_mesh::bvh::Bvh::new(tris)));
+                }
+                let on = &ground.as_ref().expect("just made").1;
+                let at = super::mount::point(&super::mount::bones(&f, &g), on, s).map_err(say)?;
+                let own = crate::shapes::part_mesh(&p, &r.name, 0, own, inner, files).map_err(say)?;
+                Some(super::mount::Ground::new(on, at, super::mount::half(&own), w.bend, w.sink as f32))
+            }
+            _ => None,
+        };
+        p_xf.push(mounted.as_ref().map_or(p.xf, |m| m.xf().then_after(&p.xf)));
         let k = meshes.len() as u32;
         if swing_of[i].is_some() && crate::cloth::uv_of(&p.shape) == crate::recipe::Uv::Kept {
             let low = if crate::cloth::worn(&p.shape) { super::swing::hips(&crate::cloth::sewn(&p.shape, files), &f).0 } else { 1e6 };
             p.shape = crate::cloth::finer(&p.shape, 0.055, low as f64);
         }
-        meshes.push(crate::shapes::part_mesh(&p, &r.name, k, own, inner, files).map_err(say)?);
+        let mut made = crate::shapes::part_mesh(&p, &r.name, k, own, inner, files).map_err(say)?;
+        if let Some(m) = mounted { m.lay(&mut made) }
+        meshes.push(made);
         if crate::cloth::worn(&p.shape) {
             crate::cloth::said(&p.shape, files, &mut f.cloth);
         }

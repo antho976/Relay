@@ -228,6 +228,12 @@ fn grips(h: &Hung, b: &Built) -> Vec<V> {
 
 fn spot(f: &Figure, rest: &[Trs], s: &Spot, what: &str) -> Result<(usize, V), String> {
     match s {
+        // On the outermost of what is worn there, a wire's width off it.
+        Spot::On(n) if crate::rig::mount::is(s) => {
+            let bone = n.split(['+', ':', '@']).next().unwrap_or(n);
+            let (at, out) = crate::rig::mount::point(&crate::rig::mount::bones(f, rest), &Bvh::of(&f.mesh), n)?;
+            Ok((f.joint(bone).ok_or(format!("{what}: no bone {bone}"))?, wide(relay_mesh::math::add(at, relay_mesh::math::mul(out, 0.003)))))
+        }
         Spot::On(n) => {
             let bone = n.split('+').next().unwrap_or(n);
             let at = crate::rig::motion::place(f, rest, rest, n)?;

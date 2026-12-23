@@ -157,6 +157,9 @@ Weights are automatic, sum to one, four bones at most a point.
 f.add(solid, mat, at, rot, bone, both)     worn or held. at="grip_r": it rides that bone, made at the origin and set
   there, turned as the socket is, just as a game would hang it. At a point:
   it moves as the skin under it does (bone="body"); bone="hand_r" fixes it to one; bone="auto" takes the nearest bones
+  Mounted on what is worn: at="spine_04:.5@0" (a bone, :how far along it, @degrees round it: 0 front, 90 outside, 180 behind)
+  puts it on the outermost there, its z out of the surface and its y up; bend=True bends it to the surface, sink= sets it in.
+  A medallion, a gem, a buckle, a badge: no offsets to guess. f.chain(at="spine_04@0") hangs from there too.
 f.wear(mat, bones, out=.008, soft=2, hide=True)     clothes cut from the body's own skin with its weights. "upperarm" is
   both sides, "spine" the whole back, "calf:0.75" the first three quarters. For bodies of one skin, not dressed imports.
   Quick and close as skin; for folds and looser cut, and on any body: f.add(cloth.wear("shirt", on=f), mat), art_spec("cloth")
@@ -227,7 +230,7 @@ tex.engrave(fill="filigree", border=[], centre=None, metal="gold", size=.08, lin
 tex.ornament(same, what="mask"|"crest"|"off")   the same as a number, for your own layers, glow or sculpt()
 Lines on a body: a suit's seams in gold, a hood's edge, a tattoo. They lie on the material that asks, under what is over it.
 tex.inlay(lines, wide=.0035, metal="gold", raise, sunk=False, double=, rough, shade, glow)   a bead of metal; sunk: a groove
-  "Suit": tex.like("ceramic", color="#f1ebdf").add(tex.inlay(f.seams("suit"), wide=.003))
+  "Suit": tex.like("porcelain", dirt=.1, wear=0).add(tex.inlay(f.seams("suit"), wide=.003))
 f.seams(names...)   on both sides: suit bodice sleeves legs head, or centre_front centre_back princess princess_back side yoke
   bust chevron basque waist belt hips neck collar armhole sleeve forearm elbow cuff wrist thigh stocking knee kneecap shin calf
   ankle hood face crown ears cheeks brow
@@ -345,7 +348,7 @@ a.texture(mats, size=2048, light=False, over=[], high=[], ...)   # before .done(
 
 Ready, and good as they are: start here, no scan and no Blender needed.
 tex.like(name, color="#8a6b4f", kind, wear=.4, dirt=.4, age=.4, moss, damp=0, rough, scale=1, seed=1, rust, heat=0, weave)
-  steel iron brass bronze copper gold rust paint(under="steel") wood leather cloth clay ceramic wax bone plastic rubber
+  steel iron brass bronze copper gold rust paint(under="steel") wood leather cloth clay ceramic porcelain lacquer wax bone plastic rubber
   limestone sandstone granite marble slate concrete plaster brick earth skin hair   (stone is limestone)
   bark leaf grass moss snow crystal rope land: for what art_spec("generators") grows
   Kinds: wood oak|pine|walnut|ash|mahogany|weathered; weave plain|twill|denim|knit. brick is a wall's: use it in a tex.tile.

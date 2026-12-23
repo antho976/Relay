@@ -234,6 +234,10 @@ corners say of it, a flat face by its plane, a cloth by its piece, and draws for
 filigree grows into the rest as circles that touch, the largest first, each turning the other way from the one it grew from, with leaves and buds in the
 gaps. A panel that is the same on both sides gets a pattern that is. `solid.openwork(...)` is the same design as wires, joined into one piece.
 
+Mounting (`rig/mount.rs`): `f.add(medal, "Gold", at="spine_04:.5@0")`, a place with degrees round its bone, puts a thing on the outermost of what is
+worn there. A grid of 25 by 25 looks down on the ground under it: the thing is turned to that ground's mean slope and stands on its highest point, or
+with `bend=True` each of its points goes as high as the ground is there and out along its slope, so lace lies over a chest.
+
 Lines (`star_lines.rs`, `tex/way.rs`): `tex.inlay(f.seams("suit"))` lets gold into a suit along the seams a tailor would sew. `f.seams` knows some
 thirty by name; `f.line(["spine_05@50", "pelvis@10"])` and `f.ring("calf_l:.3")` are one's own, by bone, share along it and degrees round it. Such a
 point is a place inside the body and the way out from it, so the same line is right on a thin body and a stout one. It is looked for on the material

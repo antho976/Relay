@@ -29,6 +29,7 @@ pub mod settle;
 pub mod stage;
 pub mod touch;
 pub mod motion;
+pub mod mount;
 pub mod sense;
 pub mod poke;
 pub mod range;

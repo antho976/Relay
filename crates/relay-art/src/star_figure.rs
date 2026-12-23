@@ -122,12 +122,16 @@ fn act(this: Value, eval: &Evaluator, a: Act) -> anyhow::Result<()> {
 pub fn spot<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Spot> {
     match v.unpack_str() {
         Some(s) => {
+            let (s, round) = s.split_once('@').map_or((s, None), |(a, b)| (a, Some(b)));
+            if round.is_some_and(|r| r.trim().parse::<f64>().is_err()) {
+                anyhow::bail!("{what}: after the @ go degrees round the bone, 0 in front, 90 outside, 180 behind: \"spine_04:.5@0\"");
+            }
             if let Some((_, off)) = s.split_once('+') {
                 if off.split(',').filter(|x| x.trim().parse::<f64>().is_ok()).count() != 3 {
                     anyhow::bail!("{what}: a place from a bone is \"hand_r+0,-0.1,0\", not {s:?}");
                 }
             }
-            Ok(Spot::On(s.to_string()))
+            Ok(Spot::On(v.unpack_str().expect("a string").to_string()))
         }
         None => Ok(Spot::At(vecn::<3>(v, heap, what)?)),
     }
@@ -171,17 +175,25 @@ fn other(name: &str) -> String {
     twin(name).unwrap_or_else(|| name.to_string())
 }
 
-/// The same place on the other side.
+/// The same place on the other side: `upperarm_l:.4+.1,0,0@30`.
 fn across(s: &Spot) -> Spot {
     match s {
         Spot::At([x, y, z]) => Spot::At([-x, *y, *z]),
-        Spot::On(s) => Spot::On(match s.split_once('+') {
-            Some((b, off)) => {
+        Spot::On(s) => {
+            let (at, round) = s.split_once('@').map_or((s.as_str(), None), |(a, b)| (a, Some(b)));
+            let (at, off) = at.split_once('+').map_or((at, None), |(a, b)| (a, Some(b)));
+            let (bone, share) = at.split_at(at.find(':').unwrap_or(at.len()));
+            let mut to = format!("{}{share}", other(bone));
+            if let Some(off) = off {
                 let v: Vec<f64> = off.split(',').filter_map(|x| x.trim().parse().ok()).collect();
-                format!("{}+{},{},{}", other(b), -v[0], v[1], v[2])
+                to += &format!("+{},{},{}", -v[0], v[1], v[2]);
             }
-            None => other(s),
-        }),
+            if let Some(round) = round {
+                // Outside is outside on either arm; round the middle of the body the other side is the other way.
+                if other(bone) == bone { to += &format!("@{}", -round.trim().parse::<f64>().unwrap_or(0.)) } else { to += &format!("@{round}") }
+            }
+            Spot::On(to)
+        }
     }
 }
 
@@ -350,7 +362,7 @@ fn figure_methods(builder: &mut MethodsBuilder) {
 
     /// Where a bone the recipe made is, or a place from it.
     fn at<'v>(#[starlark(this)] this: Value<'v>, place: &str, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<(f64, f64, f64)> {
-        on(this, eval, |f, _| crate::star_lines::place(f, place, 0)).map(|p| (p.at[0], p.at[1], p.at[2]))
+        on(this, eval, |f, _| crate::star_lines::place(&f.bones, place, 0)).map(|p| (p.at[0], p.at[1], p.at[2]))
     }
 
     /// A line over the body through places that say how far round their bone they are: "calf_l:.3@45" is a third down the shin, half way from its front to its outside. For tex.inlay and all else that takes a line; `both`: the other side's too.
@@ -360,7 +372,7 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         let said = list(b.get("places").expect("required"), heap, "line() `places`")?;
         let said = said.iter().map(|v| v.unpack_str().map(str::to_string).ok_or_else(|| anyhow::anyhow!("line() goes through places such as \"spine_03@30\", not {v}: points need no line(), give them as they are"))).collect::<anyhow::Result<Vec<_>>>()?;
         if said.len() < 2 { anyhow::bail!("line() goes through two places or more") }
-        let l = on(this, eval, |f, _| Ok(crate::star_lines::through(&said.iter().map(|s| crate::star_lines::place(f, s, 0)).collect::<anyhow::Result<Vec<_>>>()?)))?;
+        let l = on(this, eval, |f, _| Ok(crate::star_lines::through(&said.iter().map(|s| crate::star_lines::place(&f.bones, s, 0)).collect::<anyhow::Result<Vec<_>>>()?)))?;
         Ok(looks(if b.bool("both", false)? { vec![crate::star_lines::other(&l), l] } else { vec![l] }, heap))
     }
 
@@ -369,7 +381,7 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         let b = bind("ring", &["place", "tilt", "turn", "both"], 1, &args.items, &kwargs)?;
         let (at, tilt, turn) = (b.string("place", "")?, b.f64("tilt", 0.)?, b.f64("turn", 0.)?);
         let at = if at.contains('@') { at } else { format!("{at}@0") };
-        let l = on(this, eval, |f, _| Ok(crate::star_lines::ring(&crate::star_lines::place(f, &at, 0)?, tilt, turn)))?;
+        let l = on(this, eval, |f, _| Ok(crate::star_lines::ring(&crate::star_lines::place(&f.bones, &at, 0)?, tilt, turn)))?;
         Ok(looks(if b.bool("both", false)? { vec![crate::star_lines::other(&l), l] } else { vec![l] }, eval.heap()))
     }
 
@@ -418,9 +430,9 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
-    /// A solid worn or held. At a bone it is held by that bone (at a socket, in the socket's axes); at a point as the body's skin under it is; `bone` says which (a name, "body", or "auto": the bones nearest each part). `hide`: skin a garment covers is left out, as it is unless you say not. `swing`: True, or how much (0 to 2): it hangs free and swings in every clip, on at most `bones` bones put in for it.
+    /// A solid worn or held. At a place such as "spine_04:.5@0" (a bone, how far along it, degrees round it) it is mounted on the outermost of what is there: its z is out of the surface, its y up; `bend`: bent to it, `sink`: so many metres in. At a bone it is held by that bone (at a socket, in the socket's axes); at a point as the body's skin under it is; `bone` says which (a name, "body", or "auto": the bones nearest each part). `hide`: skin a garment covers is left out, as it is unless you say not. `swing`: True, or how much (0 to 2): it hangs free and swings in every clip, on at most `bones` bones put in for it.
     fn add<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        const N: &[&str] = &["shape", "mat", "at", "rot", "bone", "inside", "uv", "uvscale", "wear_all", "both", "hide", "swing", "bones"];
+        const N: &[&str] = &["shape", "mat", "at", "rot", "bone", "inside", "uv", "uvscale", "wear_all", "both", "hide", "swing", "bones", "bend", "sink"];
         let b = bind("add", N, 2, &args.items, &kwargs)?;
         let heap = eval.heap();
         let shape = shape_of(b.get("shape").unwrap_or(Value::new_none()), "add() `shape`")?;
@@ -429,8 +441,13 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         let at = b.get("at").map(|v| spot(v, heap, "add() `at`")).transpose()?;
         let bone = match b.get("bone").map(|_| b.string("bone", "")).transpose()? {
             Some(b) => Some(b),
-            None => match &at { Some(Spot::On(s)) => Some(s.split('+').next().unwrap_or(s).to_string()), _ => None },
+            None => match &at { Some(Spot::On(s)) => Some(s.split(['+', ':', '@']).next().unwrap_or(s).to_string()), _ => None },
         };
+        let mounted = at.as_ref().is_some_and(crate::rig::mount::is);
+        let (bend, sink) = (b.bool("bend", false)?, b.f64("sink", 0.)?);
+        if !mounted && (bend || sink != 0.) {
+            anyhow::bail!("add() `{}` is for what is mounted on the surface: at= a place with degrees round its bone, \"spine_04:.5@0\"", if bend { "bend" } else { "sink" });
+        }
         let uv = match b.string("uv", if crate::model::uv_of(&shape) == Uv::Kept { "wrap" } else { "box" })?.as_str() { "box" => Uv::Box, "wrap" | "kept" => Uv::Kept, o => anyhow::bail!("uv should be \"box\" or \"wrap\", not {o:?}") };
         let part = Part { shape, mat: b.string("mat", "")?, inside: b.get("inside").map(|_| b.string("inside", "")).transpose()?, xf: Xf::at_rot([0.; 3], b.v3("rot", [0.; 3], heap)?), grain: 0, uv, uvscale: b.f64("uvscale", 1.)?, wear_all: b.f64("wear_all", 0.)?, offset: false, span: Span::default() };
         let both = b.bool("both", false)?;
@@ -451,11 +468,11 @@ fn figure_methods(builder: &mut MethodsBuilder) {
             anyhow::bail!("bones= is how many swing=True may put in");
         }
         on(this, eval, |f, span| {
-            let one = Worn { part: Part { span, ..part }, on: at, bone, hide, swing };
+            let one = Worn { part: Part { span, ..part }, on: at, bone, hide, swing, bend, sink };
             if both {
                 let flip = Xf::scale([-1., 1., 1.]);
                 let shape = Shape::Solid(Box::new(Solid::Moved { of: one.part.shape.clone(), xf: flip }));
-                f.parts.push(Worn { part: Part { shape, xf: flip.then_after(&one.part.xf).then_after(&flip), ..one.part.clone() }, on: one.on.as_ref().map(across), bone: one.bone.as_deref().map(other), hide: one.hide, swing });
+                f.parts.push(Worn { part: Part { shape, xf: flip.then_after(&one.part.xf).then_after(&flip), ..one.part.clone() }, on: one.on.as_ref().map(across), bone: one.bone.as_deref().map(other), hide: one.hide, swing, bend, sink });
             }
             f.parts.push(one);
             Ok(())

@@ -1,0 +1,144 @@
+//! What is mounted on a body: a medallion on a breastplate, a gem on a hood, a buckle. Its place is
+//! a bone, how far along it and how many degrees round it (`spine_04:.5@0`); it goes on the
+//! outermost of what is worn there, flat on it or bent to it.
+
+use super::math::Trs;
+use super::Figure;
+use crate::recipe::{BoneRecipe, Span, Spot};
+use relay_mesh::bvh::Bvh;
+use relay_mesh::math::{add, cross, dot, mul, sub, unit, Xf, V3};
+use relay_mesh::Mesh;
+
+/// Farther apart than this, on the way out, is another thing: an arm before the chest.
+const WORN: f32 = 0.08;
+/// So many places a side is the ground under it looked at.
+const GRID: usize = 25;
+
+/// Whether a place says how far round its bone it is: then it is on the surface.
+pub fn is(s: &Spot) -> bool {
+    matches!(s, Spot::On(s) if s.contains('@'))
+}
+
+/// A figure's bones as a recipe writes them, for places read off them.
+pub fn bones(f: &Figure, g: &[Trs]) -> Vec<BoneRecipe> {
+    f.joints.iter().zip(g).map(|(j, g)| BoneRecipe { name: j.name.clone(), parent: j.parent.map(|p| f.joints[p].name.clone()), at: Spot::At(g.t.map(f64::from)), rot: [0.; 3], socket: false, span: Span::default() }).collect()
+}
+
+/// Where the surface is at a place such as `spine_04:.5@20`, and the way out of it.
+pub fn point(bones: &[BoneRecipe], on: &Bvh, s: &str) -> Result<(V3, V3), String> {
+    let [a, b, c, x, y, z] = crate::star_lines::look(bones, s).map_err(|e| e.to_string())?.map(|x| x as f32);
+    let (o, d) = ([a, b, c], unit([x, y, z]));
+    let (mut from, mut met) = (0f32, None::<f32>);
+    while let Some(h) = on.ray(add(o, mul(d, from)), d, met.map_or(0.6, |t| (WORN - (from - t)).max(0.))) {
+        let [p, q, r] = on.triangles()[h.tri as usize];
+        from += h.t + 1e-5;
+        if dot(cross(sub(q, p), sub(r, p)), d) > 0. { met = Some(from) }
+    }
+    let at = met.map(|t| add(o, mul(d, t))).ok_or_else(|| format!("there is nothing to mount it on at {s:?}: the body has no skin that way"))?;
+    Ok((at, d))
+}
+
+/// The ground under a thing laid on a surface: a frame, and how far it rises over that.
+pub struct Ground {
+    /// Right, up and out.
+    ways: [V3; 3],
+    at: V3,
+    half: [f32; 2],
+    high: Vec<f32>,
+    lift: f32,
+}
+
+impl Ground {
+    /// `half`: how far the thing reaches each way from its middle.
+    pub fn new(on: &Bvh, (at, out): (V3, V3), half: [f32; 2], bend: bool, sink: f32) -> Ground {
+        let frame = |z: V3| {
+            let up = if z[2].abs() > 0.96 { [0., -z[2].signum(), 0.] } else { [0., 0., 1.] };
+            let x = unit(cross(up, z));
+            [x, cross(z, x), z]
+        };
+        let half = half.map(|h| h.max(0.004));
+        let place = |k: usize| [(k % GRID) as f32, (k / GRID) as f32].map(|c| c / (GRID - 1) as f32 * 2. - 1.);
+        // Looked at from over it, and turned to what is found, twice.
+        let high = |ways: &[V3; 3], at: V3| -> Vec<Option<f32>> {
+            let top = half[0].max(half[1]).max(0.03) + 0.02;
+            (0..GRID * GRID).map(|k| {
+                let [u, v] = place(k);
+                let q = add(add(at, mul(ways[0], u * half[0])), add(mul(ways[1], v * half[1]), mul(ways[2], top)));
+                on.ray(q, mul(ways[2], -1.), top * 2.2).map(|h| top - h.t)
+            }).collect()
+        };
+        let (mut ways, mut at) = (frame(out), at);
+        let mut h = high(&ways, at);
+        for _ in 0..3 {
+            let some: Vec<([f32; 2], f32)> = h.iter().enumerate().filter_map(|(k, h)| h.map(|h| (place(k), h))).collect();
+            let n = some.len() as f32;
+            if n < 9. { break }
+            let mean = some.iter().map(|s| s.1).sum::<f32>() / n;
+            let slope = |a: usize| {
+                let m = some.iter().map(|s| s.0[a]).sum::<f32>() / n;
+                let (s, w) = some.iter().fold((0., 0.), |(s, w), p| (s + (p.0[a] - m) * p.1, w + (p.0[a] - m).powi(2)));
+                s / w.max(1e-6) / half[a]
+            };
+            let z = unit(sub(ways[2], add(mul(ways[0], slope(0)), mul(ways[1], slope(1)))));
+            at = add(at, mul(ways[2], mean));
+            ways = frame(z);
+            h = high(&ways, at);
+        }
+        // What is past an edge is as high as what is beside it.
+        let known: Vec<(usize, f32)> = h.iter().enumerate().filter_map(|(k, h)| h.map(|h| (k, h))).collect();
+        let far = |a: usize, b: usize| ((a % GRID).abs_diff(b % GRID)).pow(2) + ((a / GRID).abs_diff(b / GRID)).pow(2);
+        let raw: Vec<f32> = (0..GRID * GRID).map(|k| h[k].unwrap_or_else(|| known.iter().min_by_key(|o| far(o.0, k)).map_or(0., |o| o.1))).collect();
+        let round = |k: usize| { let [u, v] = place(k); u * u + v * v < 1.05 };
+        if !bend {
+            // On what stands out most under it: nothing of it is inside.
+            let lift = (0..raw.len()).filter(|k| round(*k)).map(|k| raw[k]).fold(f32::MIN, f32::max);
+            return Ground { ways, at, half, high: Vec::new(), lift: lift - sink };
+        }
+        let mut soft = raw.clone();
+        for _ in 0..6 {
+            let was = soft.clone();
+            for (k, s) in soft.iter_mut().enumerate() {
+                let (i, j) = (k % GRID, k / GRID);
+                let near = [(i.saturating_sub(1), j), ((i + 1).min(GRID - 1), j), (i, j.saturating_sub(1)), (i, (j + 1).min(GRID - 1))];
+                *s = (was[k] * 2. + near.iter().map(|(i, j)| was[j * GRID + i]).sum::<f32>()) / 6.;
+            }
+        }
+        let lift = (0..raw.len()).filter(|k| round(*k)).map(|k| raw[k] - soft[k]).fold(0f32, f32::max);
+        Ground { ways, at, half, high: soft, lift: lift - sink }
+    }
+
+    /// Where a thing's own axes go: out is its z, up its y.
+    pub fn xf(&self) -> Xf {
+        let [x, y, z] = self.ways.map(|v| v.map(f64::from));
+        let at = add(self.at, mul(self.ways[2], self.lift + if self.high.is_empty() { 0. } else { self.over([0., 0.]).0 }));
+        Xf([0, 1, 2].map(|r| [x[r], y[r], z[r], at[r] as f64]))
+    }
+
+    /// How high the ground is so far right and up, and how it slopes.
+    fn over(&self, p: [f32; 2]) -> (f32, [f32; 2]) {
+        let c: [f32; 2] = std::array::from_fn(|k| ((p[k] / self.half[k] + 1.) / 2. * (GRID - 1) as f32).clamp(0., (GRID - 1) as f32 - 1e-3));
+        let (i, j) = (c[0] as usize, c[1] as usize);
+        let (u, v) = (c[0].fract(), c[1].fract());
+        let h = |i: usize, j: usize| self.high[j * GRID + i];
+        let (a, b, c, d) = (h(i, j), h(i + 1, j), h(i, j + 1), h(i + 1, j + 1));
+        let cell = self.half.map(|h| h * 2. / (GRID - 1) as f32);
+        ((a * (1. - u) + b * u) * (1. - v) + (c * (1. - u) + d * u) * v, [((b - a) * (1. - v) + (d - c) * v) / cell[0], ((c - a) * (1. - u) + (d - b) * u) / cell[1]])
+    }
+
+    /// A mesh in the thing's own axes put where it goes, bent to the ground if it is to be.
+    pub fn lay(&self, m: &mut Mesh) {
+        if self.high.is_empty() { return m.transform(&self.xf()) }
+        let at = |p: V3| {
+            let (h, s) = self.over([p[0], p[1]]);
+            let z = unit(sub(self.ways[2], add(mul(self.ways[0], s[0]), mul(self.ways[1], s[1]))));
+            add(add(add(self.at, mul(self.ways[0], p[0])), mul(self.ways[1], p[1])), add(mul(self.ways[2], h), mul(z, p[2] + self.lift)))
+        };
+        std::sync::Arc::make_mut(&mut m.positions).iter_mut().for_each(|p| *p = at(*p));
+    }
+}
+
+/// How far a thing in its own axes reaches from its middle, and how thick it is: metres right, up, and out.
+pub fn half(m: &Mesh) -> [f32; 2] {
+    m.positions.iter().fold([0.; 2], |s: [f32; 2], p| [s[0].max(p[0].abs()), s[1].max(p[1].abs())])
+}
+

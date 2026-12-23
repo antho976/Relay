@@ -616,6 +616,9 @@ pub struct Worn {
     /// It swings as the body moves, on bones put in for it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub swing: Option<Swing>,
+    /// Mounted on the surface it is bent to it, and `sink` metres in.
+    pub bend: bool,
+    pub sink: f64,
 }
 
 /// How far something worn swings: 1 as its cloth does, less as if it were stiffer; and the most

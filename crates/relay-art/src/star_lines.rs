@@ -3,7 +3,7 @@
 //! tex.engrave(along=): each is a place inside the body and the way out of it (`tex::way`).
 
 use crate::nearest;
-use crate::recipe::{FigureRecipe, Spot};
+use crate::recipe::{BoneRecipe, FigureRecipe, Spot};
 
 type P3 = [f64; 3];
 /// Where from, and which way out.
@@ -16,9 +16,9 @@ fn unit(a: P3) -> P3 { let l = dot(a, a).sqrt().max(1e-12); a.map(|x| x / l) }
 fn cross(a: P3, b: P3) -> P3 { [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]] }
 
 /// Where a bone of the recipe's own is.
-pub fn bone(r: &FigureRecipe, name: &str, deep: u32) -> anyhow::Result<P3> {
-    let Some(b) = r.bones.iter().find(|b| b.name == name) else {
-        let names: Vec<&str> = r.bones.iter().map(|b| b.name.as_str()).collect();
+pub fn bone(r: &[BoneRecipe], name: &str, deep: u32) -> anyhow::Result<P3> {
+    let Some(b) = r.iter().find(|b| b.name == name) else {
+        let names: Vec<&str> = r.iter().map(|b| b.name.as_str()).collect();
         match nearest(name, &names) {
             Some(n) => anyhow::bail!("no bone named {name}; did you mean {n}?"),
             None => anyhow::bail!("this knows only bones the recipe made, not {name}; a place on a file's bone can be given by name"),
@@ -32,9 +32,9 @@ pub fn bone(r: &FigureRecipe, name: &str, deep: u32) -> anyhow::Result<P3> {
 }
 
 /// The bone a bone goes on to: one in the middle of the body to the next in the middle, any other to the farthest that hangs on it.
-fn next(r: &FigureRecipe, name: &str, at: P3, deep: u32) -> anyhow::Result<Option<P3>> {
+fn next(r: &[BoneRecipe], name: &str, at: P3, deep: u32) -> anyhow::Result<Option<P3>> {
     let mut all: Vec<P3> = Vec::new();
-    for b in r.bones.iter().filter(|b| b.parent.as_deref() == Some(name) && !b.socket) {
+    for b in r.iter().filter(|b| b.parent.as_deref() == Some(name) && !b.socket) {
         all.push(bone(r, &b.name, deep + 1)?);
     }
     let middle = at[0].abs() < 1e-4;
@@ -56,7 +56,7 @@ pub struct Read {
 }
 
 /// `calf_l:.3+0,-.02,0@45`: a bone, how far along it, how far from there, and how far round it from the front to the outside, in degrees.
-pub fn place(r: &FigureRecipe, s: &str, deep: u32) -> anyhow::Result<Read> {
+pub fn place(r: &[BoneRecipe], s: &str, deep: u32) -> anyhow::Result<Read> {
     let (rest, round) = match s.split_once('@') {
         Some((a, b)) => (a, Some(b.trim().parse::<f64>().map_err(|_| anyhow::anyhow!("{s:?}: after the @ go degrees round the bone, 0 in front, 90 outside, 180 behind"))?)),
         None => (s, None),
@@ -71,7 +71,7 @@ pub fn place(r: &FigureRecipe, s: &str, deep: u32) -> anyhow::Result<Read> {
     let mut axis = [0., 0., 1.];
     if share != 0. || round.is_some() {
         let on = next(r, name, at, deep)?;
-        let parent = r.bones.iter().find(|b| b.name == name).and_then(|b| b.parent.clone());
+        let parent = r.iter().find(|b| b.name == name).and_then(|b| b.parent.clone());
         let e = match (on, parent) {
             (Some(e), _) => sub(e, at),
             // The last bone of a line goes on as the one before it did; a head goes up.
@@ -87,6 +87,13 @@ pub fn place(r: &FigureRecipe, s: &str, deep: u32) -> anyhow::Result<Read> {
         at = add(at, [x, y, z], 1.);
     }
     Ok(Read { at, axis, side, round })
+}
+
+/// A place inside a body, and the way to look out of it.
+pub fn look(r: &[BoneRecipe], s: &str) -> anyhow::Result<Look> {
+    let p = place(r, s, 0)?;
+    let d = way(p.axis, p.side, p.round.unwrap_or(0.));
+    Ok([p.at[0], p.at[1], p.at[2], d[0], d[1], d[2]])
 }
 
 /// The way out of a bone at so many degrees: 0 the front (of a foot, its top), 90 outside.
@@ -222,7 +229,7 @@ pub fn seams(r: &FigureRecipe, asked: &[String]) -> anyhow::Result<Vec<Vec<Look>
             if had.contains(name) { continue }
             had.push(name);
             let read = |(b, share, round, up): &(&str, f64, f64, f64)| -> anyhow::Result<Read> {
-                let mut p = place(r, &format!("{b}:{share}@{round}"), 0)?;
+                let mut p = place(&r.bones, &format!("{b}:{share}@{round}"), 0)?;
                 p.at[2] += up * tall;
                 Ok(p)
             };
