@@ -43,8 +43,24 @@ impl Way {
     pub fn toe_turn(&self) -> Q { axis([0., 0., 1.], self.toes.to_radians()) }
 }
 
-/// The numbers of a manner, where the recipe gave none. `long`: how long its legs are.
-pub fn suits(w: &Walk, long: f64) -> Walk {
+/// The numbers of a manner, where the recipe gave none. `long`: how long its legs are; `heels`: how high
+/// it stands in its shoes, 1 in heels of ten centimetres.
+pub fn suits(w: &Walk, long: f64, heels: f64) -> Walk {
+    let mut o = manner(w, long);
+    if heels <= 0. || !w.legs.is_empty() { return o }
+    // On a small base the hips do what the ankles no longer can: they go over each foot, turn into the
+    // step and drop, and one foot is put down before the other. The back is held.
+    let run = w.speed * w.speed / (9.81 * long) > 0.5;
+    if w.sway.is_none() { o.sway = Some(o.sway.unwrap_or(if run { 0.012 } else { 0.025 } * long) * (1. + 0.35 * heels)) }
+    if w.twist.is_none() { o.twist = Some(o.twist.unwrap_or(if run { 8. } else { 5. }) * (1. + 0.7 * heels)) }
+    if w.bob.is_none() { o.bob = Some(o.bob.unwrap_or(if run { 0.045 } else { 0.022 } * long) * (1. - 0.3 * heels).max(0.5)) }
+    if w.stand.is_none() && !run { o.stand = Some(o.stand.unwrap_or(0.62) + 0.02 * heels) }
+    if w.lean.is_none() { o.lean = Some(o.lean.unwrap_or(if run { 9. } else { 2. }) - 1.5 * heels) }
+    if w.narrow == 0.75 { o.narrow *= 1. - 0.35 * heels.min(1.2) }
+    o
+}
+
+fn manner(w: &Walk, long: f64) -> Walk {
     let mut o = w.clone();
     let way = Way::new(w.way);
     if !way.is_ahead() {

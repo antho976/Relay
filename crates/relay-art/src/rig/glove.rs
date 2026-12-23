@@ -996,7 +996,7 @@ pub fn make(r: &GlovesRecipe, f: &Figure, g: &[Trs], body: &Figure, slot: &mut d
         if first.is_none() { first = Some((laid.clone(), made.clone())) }
         let (o, hang) = &*made;
         let at: Vec<V3> = o.at.par_iter().zip(hang).with_min_len(256).map(|(p, h)| laid.world(*p, h)).collect();
-        let mats = Mats { own: &r.mat, trim: r.trim.as_deref(), lining: r.lining.as_deref(), metal: said(&r.metal, "Steel"), thread: said(&r.thread, "CreamThread"), sole: Some("BlackCloth"), lace: None };
+        let mats = Mats { own: &r.mat, trim: r.trim.as_deref(), lining: r.lining.as_deref(), heel: None, metal: said(&r.metal, "Steel"), thread: said(&r.thread, "CreamThread"), sole: Some("BlackCloth"), lace: None };
         let mesh = o.mesh(at, laid.flip, &mats, slot);
         // ---- how far in it each point of the skin is
         let end = d.cuff;

@@ -33,6 +33,8 @@ pub struct Sheet {
     /// The points where it meets the sole, round from the toes by the outer side; and those of its top edge.
     pub foot: Vec<u32>,
     pub top: Vec<u32>,
+    /// The points no later line may move ([`Sheet::hold`]).
+    held: Vec<bool>,
 }
 
 /// Where its top edge is: how high in front, at the back, and how much lower at the sides.
@@ -70,7 +72,7 @@ fn ring(l: &Last, front: V3, back: V3, high: &(dyn Fn(f32) -> f32 + Sync), many:
             let q = a + turn * r.clamp(0., 1.) * way;
             let d = [q.sin(), q.cos()];
             let way = |r: f32| { let (x, y) = (mid[0] + d[0] * r, mid[1] + d[1] * r); [x, y, high(y)] };
-            out.push(l.meet(mid, way, 0.19 * l.foot.k));
+            out.push(l.meet(mid, way, l.foot.reach(mid[2], 0.19)));
         }
         out.push(back);
         // Even along itself, closer where it turns.
@@ -137,7 +139,7 @@ impl Sheet {
             for i in 1..=many {
                 let q = if i <= near { i as f32 * (up.min(0.11 * k) / near as f32) / up } else { let a = 0.11 * k / up; a + (1. - a) * (i - near) as f32 / (many - near) as f32 };
                 let (zf, zb) = (base + (top.at(1.) - base) * q, base + (top.at(0.) - base) * q);
-                let of = |z: f32, ahead: bool| { let c = f.axis(z); let w = if ahead { 1. } else { -1. }; l.meet(c, |r| [c[0], c[1] + r * w, z], 0.16 * k) };
+                let of = |z: f32, ahead: bool| { let c = f.axis(z); let w = if ahead { 1. } else { -1. }; l.meet(c, |r| [c[0], c[1] + r * w, z], f.reach(z, 0.16)) };
                 plan.push((of(zf, true), of(zb, false), 1., q));
             }
         }
@@ -187,6 +189,7 @@ impl Sheet {
         let sides = self.sides();
         let mut fixed = vec![false; self.pts.len()];
         sides.keys().filter(|(a, b)| !sides.contains_key(&(*b, *a))).for_each(|(a, b)| { fixed[*a as usize] = true; fixed[*b as usize] = true; });
+        fixed.iter_mut().zip(&self.held).for_each(|(f, h)| *f |= h);
         // Nor one that has a wall over it, or the wall would lean.
         let mut twins: HashMap<[u32; 3], u32> = HashMap::new();
         self.pts.iter().for_each(|p| *twins.entry(p.p.map(f32::to_bits)).or_default() += 1);
@@ -241,6 +244,13 @@ impl Sheet {
             }
         }
         s
+    }
+
+    /// Points along the line where `g` is 0, that stay where they are: what is narrower than the sheet's own
+    /// triangles has a middle by them, and does not close where those are wide.
+    pub fn hold(&mut self, l: &Last, g: &dyn Fn(V3) -> f32) {
+        self.held = Vec::new();
+        self.held = self.split(l, g, 0.).iter().map(|s| *s == 0.).collect();
     }
 
     /// Stands the part where `g` is above 0 `thick` higher, with an edge round it.

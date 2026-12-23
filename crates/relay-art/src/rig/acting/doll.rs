@@ -75,7 +75,7 @@ impl<'a> Doll<'a> {
         let arms = SIDES.map(|s| Some([find(&format!("upperarm{s}"))?, find(&format!("lowerarm{s}"))?, find(&format!("hand{s}"))?]));
         let far = |a: usize, b: usize| len(sub(rest[a].t, rest[b].t));
         let toes = legs.map(|l| (0..names.len()).find(|&k| f.joints[k].parent == Some(l[2]) && rest[k].t[2] < rest[l[2]].t[2]));
-        let size = super::super::motion::scale_of(&rest);
+        let size = super::super::motion::size_of(f, &rest);
         let hands = [0, 1].map(|k| {
             let Some(a) = arms[k] else { return Hand { ahead: [0., 0., -1.], thumb: [0., -1., 0.], palm: [-SIGN[k], 0., 0.], blade: [0., -1., 0.], edge: [0., 0., -1.], grip: [0.; 3], long: None, broad: false } };
             let arm = unit(sub(rest[a[2]].t, rest[a[1]].t));
@@ -348,8 +348,12 @@ impl Doll<'_> {
     fn trunk(&self, o: &mut [Trs], s: &Set, b: &Base, tumble: f32) {
         let f = self.f;
         let [lean, turned, tip] = s.pelvis;
+        // Upright in high heels its weight is over the balls of its feet: the hips are further ahead and
+        // tipped, and the loins hollow, so that the chest stays over them.
+        let heels = f.heels() as f32 * (1. - lean.abs() / 30.).max(0.) * (1. - s.hips[2].abs() / 0.2).max(0.) * if tumble == 0. { 1. } else { 0. };
+        let (lean, loins) = (lean + 2.5 * heels, s.chest[0] - 3.5 * heels);
         let q = qmul(b.q(), qmul(x([1., 0., 0.], tumble), qmul(x([0., 0., 1.], turned), qmul(x([0., 1., 0.], tip), x([1., 0., 0.], lean)))));
-        let mid = add(b.point([s.hips[0] * self.leg, s.hips[1] * self.leg, 0.]), [0., 0., self.mid[2] + s.hips[2] * self.leg]);
+        let mid = add(b.point([s.hips[0] * self.leg, (s.hips[1] - 0.016 * heels) * self.leg, 0.]), [0., 0., self.mid[2] + s.hips[2] * self.leg]);
         // The hips are what is told: the pelvis's own joint is off them as at rest.
         let g = Trs { t: add(mid, turn(q, sub(self.rest[self.pelvis].t, self.mid))), r: norm(qmul(q, self.rest[self.pelvis].r)), s: [1.; 3] };
         let up = f.joints[self.pelvis].parent.map(|u| globals(&f.joints[..=u], &o[..=u])[u]);
@@ -359,7 +363,7 @@ impl Doll<'_> {
         let share = |i: usize, low: f32| -> f32 { if n < 2 { return 1. } let u = i as f32 / (n - 1) as f32; let w = |u: f32| 0.7 + low * (1. - u) + (1. - low) * u + 0.8 * (u * (1. - u)); w(u) / (0..n).map(|i| w(i as f32 / (n - 1) as f32)).sum::<f32>() };
         for (i, &j) in self.spine.iter().enumerate() {
             let (bend_, turn_) = (share(i, 0.8), share(i, 0.15));
-            give(&self.rest, o, j, qmul(x([0., 0., 1.], s.chest[1] * turn_), qmul(x([0., 1., 0.], s.chest[2] * bend_), x([1., 0., 0.], s.chest[0] * bend_))));
+            give(&self.rest, o, j, qmul(x([0., 0., 1.], s.chest[1] * turn_), qmul(x([0., 1., 0.], s.chest[2] * bend_), x([1., 0., 0.], loins * bend_))));
         }
         for k in 0..2 {
             if let Some(c) = self.clav[k] {
@@ -595,7 +599,7 @@ impl Doll<'_> {
             bend(f, o, *leg, ankle, Some(pole), 1., 0.);
             let loose = feet[k][6].clamp(0., 1.);
             let shin = globals(&f.joints, o)[leg[1]].r;
-            let hung = norm(qmul(qmul(shin, inv(self.rest[leg[1]].r)), x([1., 0., 0.], feet[k][3])));
+            let hung = norm(qmul(qmul(shin, inv(self.rest[leg[1]].r)), x([1., 0., 0.], self.soles[k].worn(feet[k][3] as f64) as f32)));
             turned_to(f, o, leg[2], qmul(slerp(q, hung, loose), self.rest[leg[2]].r), 1.);
             if let Some(j) = self.toes[k] { turned_to(f, o, j, qmul(slerp(toe, hung, loose), self.rest[j].r), 1.) }
         }
@@ -604,6 +608,7 @@ impl Doll<'_> {
     /// Where a foot's ankle is, and how the foot and its toes are turned.
     pub fn foot(&self, k: usize, v: &Foot) -> (V3, Q, Q) {
         let [px, py, up, tip, with, yaw, _] = *v;
+        let tip = self.soles[k].worn(tip as f64) as f32;
         let q = axis([0., 0., 1.], yaw.to_radians());
         let [back, high] = self.soles[k].roll(tip as f64);
         let high = high.max(self.soles[k].clear(tip as f64, with as f64));
@@ -633,8 +638,9 @@ impl Doll<'_> {
 
     /// A foot in the air with its ankle at a point.
     pub fn air(&self, k: usize, ankle: V3, tip: f32, yaw: f32, loose: f32) -> Foot {
-        let back = turn(axis([0., 0., 1.], yaw.to_radians()), [0., self.soles[k].roll(tip as f64)[0], 0.]);
-        let high = self.soles[k].roll(tip as f64)[1].max(self.soles[k].clear(tip as f64, 1.));
+        let worn = self.soles[k].worn(tip as f64);
+        let back = turn(axis([0., 0., 1.], yaw.to_radians()), [0., self.soles[k].roll(worn)[0], 0.]);
+        let high = self.soles[k].roll(worn)[1].max(self.soles[k].clear(worn, 1.));
         // One that hangs from its shin has no sole to be clear of the ground by.
         [ankle[0] - back[0], ankle[1] - back[1], if loose > 0.6 { ankle[2] - high } else { (ankle[2] - high).max(0.) }, tip, 1., yaw, loose]
     }

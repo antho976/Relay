@@ -374,7 +374,9 @@ pub fn read(bytes: &[u8], name: &str) -> Result<Figure, String> {
         }
     }
     let told: Vec<(&str, Vec<super::acting::Event>)> = list("animations").iter().filter_map(|a| Some((a["name"].as_str()?, serde_json::from_value(a["extras"]["events"].clone()).ok()?))).collect();
+    let heels = &doc["asset"]["extras"]["heels"];
     let mut f = raw.figure(name)?;
+    if let (Some(d), Some(h)) = (heels["degrees"].as_f64(), heels["lift"].as_f64()) { (f.pitch, f.high) = ((d as f32).clamp(0., 90.), h as f32) }
     for (clip, told) in told { if let Some(c) = f.clips.iter_mut().find(|c| c.name == clip) { c.events = told } }
     Ok(f)
 }
@@ -481,6 +483,8 @@ pub fn write_with(f: &Figure, skinned: bool) -> Vec<u8> {
         (0..16).map(move |k| { let (c, r) = (k / 4, k % 4); if r == 3 { if c == 3 { 1. } else { 0. } } else { m.0[r][c] as f32 } })
     }).collect();
     let mut doc = json!({"asset": {"version": "2.0", "generator": "relay-art"}, "scene": 0});
+    // For whoever takes its clips: the feet are turned down and the body is up by its heels.
+    if f.pitch != 0. { doc["asset"]["extras"] = json!({"heels": {"degrees": f.pitch, "lift": f.high}}) }
     if has_mesh {
         let view = buf.push(&back.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<_>>(), None);
         buf.accessors.push(json!({"bufferView": view, "componentType": 5126, "count": f.joints.len(), "type": "MAT4"}));

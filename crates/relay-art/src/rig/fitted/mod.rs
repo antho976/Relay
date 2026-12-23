@@ -24,6 +24,8 @@ pub enum Of {
     Elastic,
     Welt,
     Sole,
+    /// A high heel, or a wedge.
+    Heel,
     Thread,
     Lace,
     Metal,
@@ -71,6 +73,7 @@ pub struct Mats<'a> {
     pub trim: Option<&'a str>,
     pub lining: Option<&'a str>,
     pub sole: Option<&'a str>,
+    pub heel: Option<&'a str>,
     pub lace: Option<&'a str>,
     pub metal: Option<&'a str>,
     pub thread: Option<&'a str>,
@@ -91,6 +94,7 @@ impl Bits {
                     Of::Trim | Of::Welt => mats.trim,
                     Of::Lining => mats.lining,
                     Of::Sole => mats.sole,
+                    Of::Heel => mats.heel,
                     Of::Lace | Of::Elastic => mats.lace,
                     Of::Metal => mats.metal,
                     Of::Thread => mats.thread,
@@ -115,6 +119,10 @@ impl Bits {
 pub trait Over: Send + Sync {
     /// Whether nothing is seen of a place on the body in it.
     fn hides(&self, p: V3) -> bool;
+    /// Where a place on the skin in it goes: a thin shoe presses a foot, a roomy one leaves it as it is.
+    fn pressed(&self, p: V3) -> V3 { p }
+    /// What a place on the skin in it hangs on, and how much it does: held by the shoe, it moves as that does.
+    fn holds(&self, _: V3) -> Option<(Vec<(u16, f32)>, f32)> { None }
     /// Where a place on a garment tucked into it goes.
     fn tucked(&self, p: V3) -> V3;
     /// Where a place on a garment that hangs over it goes: clear of it.
@@ -232,13 +240,59 @@ pub fn moved(m: &mut Mesh, part: &[u32], which: u32, t: f32, to: &dyn Fn(V3) -> 
     m.positions = Arc::new(at);
 }
 
+/// Bends a mesh as the feet in it are: `held` is how surely each point goes with its foot.
+fn bend(m: &mut Mesh, arches: &[super::shoe::Arch], held: &(dyn Fn(usize) -> f32 + Sync)) {
+    let own = |p: V3| arches.iter().find(|a| a.own(p));
+    let much: Vec<f32> = m.positions.par_iter().enumerate().map(|(i, p)| own(*p).map_or(0., |a| { let h = held(i); h + (1. - h) * a.near(*p) })).collect();
+    if much.iter().all(|x| *x <= 0.) { return }
+    for (name, line) in [("normal", false), ("tangent", true)] {
+        let Some(was) = m.v3s(name).filter(|n| n.len() == m.corners()) else { continue };
+        let now: Vec<V3> = was.par_iter().zip(&m.corner_verts[..]).map(|(n, v)| {
+            let (p, x) = (m.positions[*v as usize], much[*v as usize]);
+            match own(p).filter(|_| x > 0.) { None => *n, Some(a) if line => a.along(p, *n, x), Some(a) => a.turned(p, *n, x) }
+        }).collect();
+        m.set_layer(name, Domain::Corner, Data::V3(Arc::new(now)));
+    }
+    m.positions = Arc::new(m.positions.par_iter().zip(&much).map(|(p, x)| match own(*p).filter(|_| *x > 0.) { Some(a) => add(*p, a.moves(*p, *x)), None => *p }).collect());
+}
+
 impl Figure {
+    /// Its feet and what is on them bent into its high heels; how each joint's place under its parent
+    /// moves for it. No joint turns: a foot that a clip lays flat on the floor stands flat in its shoe.
+    fn stood(&mut self) -> Vec<V3> {
+        let mut shift = vec![[0f32; 3]; self.joints.len()];
+        if self.arches.is_empty() { return shift }
+        let arches = std::mem::take(&mut self.arches);
+        let g = super::globals(&self.joints, &self.rest());
+        let feet: Vec<usize> = (0..self.joints.len()).filter(|j| super::moved::plain(&self.joints[*j].name).starts_with("foot_")).collect();
+        let of: Vec<bool> = (0..self.joints.len()).map(|j| feet.iter().any(|f| super::motion::under(self, j, *f))).collect();
+        let moves: Vec<V3> = g.iter().zip(&of).map(|(g, on)| arches.iter().find(|a| *on && a.own(g.t)).map_or([0.; 3], |a| a.moves(g.t, 1.))).collect();
+        for (k, j) in self.joints.iter().enumerate().filter(|(k, _)| of[*k]) {
+            let Some(p) = j.parent else { continue };
+            shift[k] = mul(super::math::turn(super::math::inv(g[p].r), sub(moves[k], moves[p])), 1. / g[p].s[2].max(1e-6));
+        }
+        let held = |skin: &[super::Hang]| -> Vec<f32> { skin.iter().map(|h| h.iter().filter(|(j, _)| of.get(*j as usize) == Some(&true)).map(|x| x.1).sum::<f32>().min(1.)).collect() };
+        let own = held(&self.skin);
+        bend(&mut self.mesh, &arches, &|i| own.get(i).copied().unwrap_or(0.));
+        for s in &mut self.sways {
+            let own = held(&s.wall.skin);
+            bend(&mut s.wall.mesh, &arches, &|i| own.get(i).copied().unwrap_or(0.));
+            if let super::swing::Kind::Sheet { sheet, whole, .. } = &mut s.kind {
+                bend(&mut sheet.mesh, &arches, &|_| 0.);
+                bend(whole, &arches, &|_| 0.);
+            }
+        }
+        shift
+    }
+
     /// It and all that is on it stand higher by what its soles are thick: the floor stays at 0, and so
-    /// does the bone that stands on it. The clips it came with go along.
+    /// does the bone that stands on it. The clips it came with go along. A foot in a high heel is stood
+    /// up in it first ([`Arch`](super::shoe::Arch)), with all that is on it.
     pub fn raised(&mut self) {
         let by = self.lift;
         if by == 0. { return }
         let up = Trs::at([0., 0., by]);
+        let bent = self.stood();
         let g = super::globals(&self.joints, &self.rest());
         // What stands on the floor and what is there for a game's own feet to be put by.
         let floor: Vec<bool> = self.joints.iter().zip(&g).map(|(j, g)| g.t[2].abs() < 0.004 && (j.parent.is_none() || j.name.starts_with("ik_"))).collect();
@@ -248,6 +302,7 @@ impl Figure {
             Some(p) => mul(super::math::turn(super::math::inv(g[p].r), [0., 0., by]), 1. / g[p].s[2].max(1e-6)),
             None => [0., 0., by],
         }).collect();
+        let shift: Vec<V3> = shift.into_iter().zip(bent).map(|(a, b)| add(a, b)).collect();
         self.joints.iter_mut().zip(&shift).for_each(|(j, s)| j.rest.t = add(j.rest.t, *s));
         for c in &mut self.clips { for f in &mut c.frames { f.iter_mut().zip(&shift).for_each(|(t, s)| t.t = add(t.t, *s)) } }
         let higher = |m: &mut Mesh| m.positions = Arc::new(m.positions.iter().map(|p| up.point(*p)).collect());

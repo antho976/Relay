@@ -858,6 +858,8 @@ fn stride(f: &Figure, w: &Walk) -> Result<f64, String> {
     // Sideways and back steps are shorter; so are those of one that hides or hurts.
     let way = super::gaits::Way::new(w.way);
     let short = (1. - 0.24 * (way.feet as f64).to_radians().sin().abs()) * if way.back { 0.86 } else { 1. } * match w.style.as_deref() { Some("limp" | "scared") => 0.8, Some("sneak" | "tired") => 0.9, _ => 1. };
+    // And of one in high heels, by a fifth in heels of ten centimetres.
+    let short = short * (1. - 0.21 * f.heels()).max(0.6);
     Ok(2.3 * long * (w.speed * w.speed / (9.81 * long)).powf(0.3) * short)
 }
 
@@ -901,7 +903,7 @@ pub(crate) fn ease(x: f64) -> f64 {
 impl Steps {
     pub fn new(f: &Figure, rest: &[Trs], w: &Walk, cycle: f64) -> Result<Steps, String> {
         let (legs, run, long) = gait(f, w)?;
-        let suited = super::gaits::suits(w, long);
+        let suited = super::gaits::suits(w, long, f.heels());
         let w = &suited;
         let person = legs.len() == 2;
         let or = |x: Option<f64>, slow: f64, fast: f64| x.unwrap_or(if run { fast } else { slow });
@@ -919,6 +921,8 @@ impl Steps {
         // Sideways a foot is put down nearly flat, and what sneaks comes down on its toes.
         let flat = 1. - 0.65 * (way.feet as f64).to_radians().sin().abs();
         let (strike, push) = match w.style.as_deref() { Some("sneak") => (5., 26.), Some("tired" | "scared") => (strike * 0.5, push * 0.7), Some("heavy") => (strike * 0.6, push * 0.8), _ => (strike * flat, push * flat) };
+        let worn = |t: f64| legs.first().map_or(t, |l: &Leg| l.sole.worn(t));
+        let (strike, push) = (worn(strike), worn(push));
         Ok(Steps { legs, person, run, long, stand, lift, bob, sway, speed: w.speed, cycle, step: w.speed * cycle * stand, strike, push, way, gallop })
     }
 
@@ -972,7 +976,7 @@ pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
     let rest = globals(&f.joints, &f.rest());
     let cycle = c.length() as f64 / w.cycles as f64;
     let steps = Steps::new(f, &rest, w, cycle)?;
-    let suited = super::gaits::suits(w, steps.long);
+    let suited = super::gaits::suits(w, steps.long, f.heels());
     let w = &suited;
     let manner = (steps.person && (w.style.is_some() || w.stance.is_some() || !steps.way.is_ahead())).then(|| super::gaits::Body::of(f, w)).transpose()?;
     let Steps { person, run, stand, bob, sway, step, ref legs, .. } = steps;

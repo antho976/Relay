@@ -63,6 +63,8 @@ pub struct Foot {
     /// The leg: how far its skin is from the line up it, from `low` to the knee.
     leg: Limb,
     low: f32,
+    /// The leg over the knee, where a boot goes that high: its hip, and how far its skin is from the line up it.
+    over: Option<(V3, Limb)>,
 }
 
 impl Foot {
@@ -98,7 +100,7 @@ impl Foot {
             out = aside(ahead);
             o = add(heel, mul(ahead, -long * 0.135));
         }
-        let mut s = Foot { o, out, ahead, k: long / 0.265, long, ankle: [0.; 3], ball: [0.; 3], knee: [0.; 3], wide: [0.; 2], top: Vec::new(), leg: Limb { r: Vec::new(), from: 0., to: 1. }, low: 0. };
+        let mut s = Foot { o, out, ahead, k: long / 0.265, long, ankle: [0.; 3], ball: [0.; 3], knee: [0.; 3], wide: [0.; 2], top: Vec::new(), leg: Limb { r: Vec::new(), from: 0., to: 1. }, low: 0., over: None };
         (s.ankle, s.knee) = (s.local(a), s.local(g[calf].t));
         s.ball = ball.map_or([0., long * 0.7, s.ankle[2] * 0.3], |b| s.local(g[b].t));
         if s.knee[2] < s.ankle[2] + 0.5 * long { return Err("its leg does not stand up from its foot".into()) }
@@ -111,11 +113,7 @@ impl Foot {
             (z > 0.).then_some((t + 0.35 / 16., z))
         }).collect();
         // ---- the leg, by what a hand round it would feel
-        let mut tris: Vec<[V3; 3]> = Vec::new();
-        for u in skins {
-            tris.extend(u.mesh.tris().filter(|t| t.iter().all(|v| on[most(&u.skin[*v as usize])])).map(|t| t.map(|v| s.local(u.mesh.positions[v as usize]))));
-        }
-        let tree = Bvh::new(tris);
+        let tree = s.skin(on, skins);
         s.low = s.ankle[2] - 0.004 * s.k;
         let reach = 0.16 * s.k.max((s.knee[2] - s.ankle[2]) / 0.41);
         let feel = |z: f32, a: f32| {
@@ -129,6 +127,36 @@ impl Foot {
         let leg = Limb::new(s.low, s.knee[2], 0.04 * s.k, 5, |z, a| feel(z, a).map(|r| r.min(most[row(z).min(ROWS - 1)])));
         s.leg = leg;
         Ok(s)
+    }
+
+    fn skin(&self, on: &[bool], skins: &[&Figure]) -> Bvh {
+        let mut tris: Vec<[V3; 3]> = Vec::new();
+        for u in skins {
+            tris.extend(u.mesh.tris().filter(|t| t.iter().all(|v| on[u.skin[*v as usize][0].0 as usize])).map(|t| t.map(|v| self.local(u.mesh.positions[v as usize]))));
+        }
+        Bvh::new(tris)
+    }
+
+    /// The leg on up from the knee, to `share` of the way to its joint at `hip`.
+    pub fn up(&mut self, hip: V3, share: f32, on: &[bool], skins: &[&Figure]) {
+        let hip = self.local(hip);
+        if hip[2] < self.knee[2] + 0.2 * self.long { return }
+        let tree = self.skin(on, skins);
+        self.over = Some((hip, Limb { r: vec![0.; 1], from: 0., to: 1. }));
+        let (from, to) = (self.knee[2] - 0.04 * self.k, self.knee[2] + (hip[2] - self.knee[2]) * (share + 0.12).min(0.95));
+        let reach = 0.62 * (hip[2] - self.knee[2]);
+        let usual = 0.09 * self.k;
+        let limb = Limb::new(from, to, usual, 4, |z, a| {
+            let (c, d) = (self.axis(z), [a.sin(), a.cos(), 0.]);
+            tree.ray(add(c, mul(d, reach)), mul(d, -1.), reach).map(|h| reach - h.t)
+        });
+        self.over = Some((hip, limb));
+    }
+
+    /// Further out than this from its line there is no leg at that height: `usual` up to the knee, of a foot of 26.5 cm.
+    pub fn reach(&self, z: f32, usual: f32) -> f32 {
+        let own = usual * self.k;
+        match &self.over { Some((_, l)) if z > self.knee[2] - 0.04 * self.k => own.max(l.r.iter().copied().fold(0., f32::max) + 0.05 * self.k), _ => own }
     }
 
     pub fn local(&self, p: V3) -> V3 {
@@ -167,18 +195,32 @@ impl Foot {
         self.o[2] -= by;
         for z in [&mut self.ankle[2], &mut self.ball[2], &mut self.knee[2], &mut self.low, &mut self.leg.from, &mut self.leg.to] { *z += by }
         self.top.iter_mut().for_each(|t| t.1 += by);
+        if let Some((hip, l)) = &mut self.over { for z in [&mut hip[2], &mut l.from, &mut l.to] { *z += by } }
+    }
+
+    /// How high a place on the leg is: 0 at the ankle, 1 at the knee, 2 at the hip.
+    pub fn height(&self, high: f32) -> f32 {
+        match &self.over { Some((hip, _)) if high > 1. => self.knee[2] + (high - 1.) * (hip[2] - self.knee[2]), _ => self.ankle[2] + high * (self.knee[2] - self.ankle[2]) }
     }
 
     /// The line up the leg, at a height.
     pub fn axis(&self, z: f32) -> V3 {
         let k = (z - self.ankle[2]) / (self.knee[2] - self.ankle[2]);
+        if let Some((hip, _)) = self.over.as_ref().filter(|_| k > 1.) {
+            let p = lerp(self.knee, *hip, ((z - self.knee[2]) / (hip[2] - self.knee[2])).min(1.));
+            return [p[0], p[1], z];
+        }
         let p = lerp(self.ankle, self.knee, k.clamp(-0.05, 1.2));
         [p[0], p[1], z]
     }
 
     /// How thick the leg is there, seen from its line `a` radians round from the front to its outer side.
     pub fn leg(&self, z: f32, a: f32) -> f32 {
-        self.leg.at(z, a)
+        let own = self.leg.at(z, a);
+        match &self.over {
+            Some((_, l)) => { let up = ease((z - self.knee[2]) / (0.04 * self.k) + 0.7); if up > 0. { own + (l.at(z, a) - own) * up } else { own } }
+            None => own,
+        }
     }
 }
 
@@ -200,6 +242,7 @@ pub struct Last {
     room: [f32; 2],
     loose: f32,
     slouch: f32,
+    slim: f32,
 }
 
 impl Last {
@@ -208,7 +251,7 @@ impl Last {
         let (y0, y1) = (-0.0045 * k, foot.long + d.ahead);
         let ll = y1 - y0;
         let share = |y: f32| (y - y0) / ll;
-        let (wh, wb) = ((foot.wide[0] + 0.0035 * k).max(0.030 * k), (foot.wide[1] + 0.0025 * k).max(0.044 * k));
+        let (wh, wb) = ((foot.wide[0] + (0.0035 - 0.0020 * d.slim) * k).max((0.030 - 0.004 * d.slim) * k), (foot.wide[1] + (0.0025 - 0.0025 * d.slim) * k).max((0.044 - 0.006 * d.slim) * k));
         // Where the ball is, of the shoe's own length.
         let b = share(foot.long * 0.70);
         let ends = |x: f32| b + (1. - b) * x;
@@ -218,8 +261,8 @@ impl Last {
         let mid = Tab::new(&[(0., 0.), (b * 0.9, 0.), (1., -wb * d.lean)], 5);
         let seat = |t: f32| d.sole + (d.heel - d.sole) * (1. - ease((t - 0.25) / 0.36)) + d.spring * ((t - 0.74) / 0.26).max(0.).powi(2);
         // How high it is over where it meets the sole: over the foot that is in it, and never less than a toe box is.
-        let room = 0.0045 * k;
-        let least = |t: f32| Tab::new(&[(0., 0.080), (0.32, 0.080), (0.45, 0.066), (0.56, 0.052), (0.68, 0.040), (0.80, 0.032), (1., 0.029)], 1).at(t) * k;
+        let room = (0.0045 - 0.0020 * d.slim) * k;
+        let least = |t: f32| Tab::new(&[(0., 0.080), (0.32, 0.080), (0.45, 0.066), (0.56, 0.052), (0.68, 0.040), (0.80, 0.032), (1., 0.029)], 1).at(t) * k * (1. - d.slim * (0.22 + 0.38 * ease((t - 0.74) / 0.26)));
         let mut high: Vec<(f32, f32)> = (0..TAB).map(|i| {
             let t = i as f32 / (TAB - 1) as f32;
             let y = y0 + t * ll;
@@ -230,7 +273,7 @@ impl Last {
         for i in (0..TAB - 1).rev() { high[i].1 = high[i].1.max(high[i + 1].1 - 0.0002 * k) }
         let high = Tab::new(&high, 14);
         let seat = Tab::new(&(0..TAB).map(|i| { let t = i as f32 / (TAB - 1) as f32; (t, seat(t)) }).collect::<Vec<_>>(), 1);
-        Last { y0, y1, out, inn, mid, high, seat, toe: [ends(d.toe[0]), d.toe[1], d.toe[2]], room: d.room, loose: d.loose, slouch: d.slouch, foot }
+        Last { y0, y1, out, inn, mid, high, seat, toe: [ends(d.toe[0]), d.toe[1], d.toe[2]], room: d.room, loose: d.loose, slouch: d.slouch, slim: d.slim, foot }
     }
 
     pub fn share(&self, y: f32) -> f32 {
@@ -259,7 +302,7 @@ impl Last {
         let up = z - self.seat.at(t);
         // The heel is fullest a little over the sole and draws in above, to the tendon.
         let full = 0.021 * k;
-        let back = if up < full { 0.0040 * k * ((full - up) / full).min(1.3).powi(2) } else { 0.0085 * k * ((up - full) / (0.045 * k)).min(1.6).powf(1.5) };
+        let back = if up < full { 0.0040 * k * ((full - up) / full).min(1.3).powi(2) } else { (0.0085 + 0.0045 * self.slim) * k * ((up - full) / (0.045 * k)).min(1.6).powf(1.5) };
         let t = t - back * ease((0.42 - t) / 0.24) / (self.y1 - self.y0);
         let high = self.high.at(t);
         let belly = high.min(0.046 * k) * 0.40;
@@ -308,7 +351,7 @@ impl Last {
         let far = d - 0.14 * foot.k;
         // Far from the leg it does not matter how thick that is.
         let leg = if far > body + 0.05 { far } else { d - self.shaft(p[2].max(foot.low), x.atan2(y)) + (foot.low - p[2]).max(0.) * 0.9 };
-        least(body, leg, foot.k * (0.010 + 0.034 * ease((p[1] - foot.ankle[1] + 0.02 * foot.k) / (0.06 * foot.k))))
+        least(body, leg, foot.k * (0.010 + 0.016 * self.slim + (0.034 - 0.010 * self.slim) * ease((p[1] - foot.ankle[1] + 0.02 * foot.k) / (0.06 * foot.k))))
     }
 
     fn slope(&self, p: V3) -> V3 {

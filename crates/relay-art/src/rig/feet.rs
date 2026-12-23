@@ -13,6 +13,8 @@ pub struct Sole {
     toe: V3,
     /// The ankle's place at each degree of tip from `LOW`, over where a flat foot has it: rolled, never slid.
     rolled: Vec<[f32; 2]>,
+    /// How far its shoe has it turned down already.
+    pitch: f32,
 }
 
 const LOW: i32 = -50;
@@ -20,6 +22,24 @@ const HIGH: i32 = 70;
 
 fn tip(degrees: f32) -> super::math::Q {
     axis([1., 0., 0.], degrees.to_radians())
+}
+
+/// [`Sole::worn`] for a foot turned down by `pitch` degrees.
+fn worn(pitch: f32, t: f64) -> f64 {
+    if pitch == 0. { return t }
+    let p = pitch as f64;
+    let up = (1. - p / 60.).max(0.25);
+    // With its toes up, as one who lies has them, it is as it hangs.
+    if t < 0. { t + (-t).min(24.) * (1. - (1. - p / 45.).max(0.2)) * (1. - ((-t - 40.) / 50.).clamp(0., 1.)) }
+    else if t <= 70. { t * up } else { 70. * up + (t - 70.) / 80. * (150. - 0.75 * p - 70. * up) }
+}
+
+/// How a foot in one body's shoes is tipped when one in another's is tipped `t`, both told by how far they are turned down.
+pub fn shod(t: f64, from: f32, to: f32) -> f64 {
+    if from == to || t.abs() > 150. { return t }
+    let (mut a, mut b) = (-150f64, 150f64);
+    if from == 0. { a = t } else { for _ in 0..40 { let m = (a + b) / 2.; if worn(from, m) < t { a = m } else { b = m } } }
+    worn(to, a)
 }
 
 impl Sole {
@@ -33,7 +53,7 @@ impl Sole {
             points.push(([0., (a[2] * 0.5).min(0.05), -a[2]], false));
             points.push((toe.map_or([0., -a[2], -a[2]], |k| [rest[k].t[0] - a[0], rest[k].t[1] - a[1], -a[2]]), false));
         }
-        let mut s = Sole { points, toe: toe.map_or([0.; 3], |k| sub(rest[k].t, a)), rolled: vec![[0.; 2]; (HIGH - LOW + 1) as usize] };
+        let mut s = Sole { points, toe: toe.map_or([0.; 3], |k| sub(rest[k].t, a)), rolled: vec![[0.; 2]; (HIGH - LOW + 1) as usize], pitch: f.pitch };
         s.rolled[-LOW as usize][1] = -s.lowest(0., 0.).0[2];
         for way in [1, -1] {
             let mut at = 0;
@@ -63,6 +83,12 @@ impl Sole {
         }
         best
     }
+
+    pub fn pitch(&self) -> f32 { self.pitch }
+
+    /// How far a foot is tipped that would be tipped so without a high heel. In one its ankle is turned
+    /// down already: it comes down nearly flat, rises less over its ball, and hangs less from its shin.
+    pub fn worn(&self, t: f64) -> f64 { worn(self.pitch, t) }
 
     /// How high the ankle must be for nothing of the foot to be under the floor.
     pub fn clear(&self, t: f64, with: f64) -> f32 {

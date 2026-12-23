@@ -353,12 +353,19 @@ pub fn auto(m: &Mesh, bones: &[(u16, Vec<[V3; 2]>)]) -> Vec<Vec<(u16, f32)>> {
 
 /// Weights read off another skin: each point takes those of the nearest place on it. `to` gives
 /// a bone here for one there.
-pub fn copied(points: &[V3], from: &super::Figure, to: &[Option<u16>]) -> Vec<Vec<(u16, f32)>> {
+pub fn copied(points: &[V3], from: &super::Figure, to: &[Option<u16>]) -> Vec<Vec<(u16, f32)>> { copied_of(points, from, to, &|_| true) }
+
+/// The same off that part of the skin which hangs most on the bones that `on` tells: a leg, and not the hand beside it.
+pub fn copied_of(points: &[V3], from: &super::Figure, to: &[Option<u16>], on: &dyn Fn(usize) -> bool) -> Vec<Vec<(u16, f32)>> {
     let tris: Vec<[u32; 3]> = from.mesh.tris().collect();
-    let tree = relay_mesh::bvh::Bvh::new(tris.iter().map(|t| t.map(|v| from.mesh.positions[v as usize])).collect());
+    let tree = |t: &[[u32; 3]]| relay_mesh::bvh::Bvh::new(t.iter().map(|t| t.map(|v| from.mesh.positions[v as usize])).collect());
+    let own: Vec<bool> = tris.iter().map(|t| t.iter().all(|v| on(from.skin[*v as usize][0].0 as usize))).collect();
+    let part: Vec<[u32; 3]> = if own.contains(&false) { tris.iter().zip(&own).filter(|(_, o)| **o).map(|(t, _)| *t).collect() } else { Vec::new() };
+    let (all, some) = (tree(&tris), (!part.is_empty()).then(|| tree(&part)));
     points.par_iter().map(|p| {
-        let Some((_, q, t)) = tree.nearest(*p, 1e6) else { return Vec::new() };
-        let v = tris[t as usize];
+        let Some((_, q, t)) = all.nearest(*p, 1e6) else { return Vec::new() };
+        let near = some.as_ref().filter(|_| !own[t as usize]).and_then(|s| s.nearest(*p, 1e6));
+        let (q, v) = near.map_or((q, tris[t as usize]), |(_, q, t)| (q, part[t as usize]));
         let [a, b, c] = v.map(|v| from.mesh.positions[v as usize]);
         let whole = len(cross(sub(b, a), sub(c, a))).max(1e-12);
         let part = [len(cross(sub(b, q), sub(c, q))), len(cross(sub(c, q), sub(a, q))), len(cross(sub(a, q), sub(b, q)))].map(|x| x / whole);
@@ -375,6 +382,69 @@ pub fn copied(points: &[V3], from: &super::Figure, to: &[Option<u16>]) -> Vec<Ve
         }
         w
     }).collect()
+}
+
+/// The mesh with its tall faces cut across under `top`, till none of their sides rises more than `long`: what bends with
+/// a boot's edge has to have a point near it. And for each point that is new, the two it was put between.
+pub fn finer(m: &Mesh, top: f32, long: f32) -> (Mesh, Vec<[u32; 2]>) {
+    let mut m = m.triangulate();
+    let mut between = Vec::new();
+    for _ in 0..6 {
+        let at = |v: u32| m.positions[v as usize];
+        let tall = |a: u32, b: u32| { let (a, b) = (at(a)[2], at(b)[2]); (a - b).abs() > long && a.min(b) < top };
+        let mut new: std::collections::HashMap<[u32; 2], u32> = std::collections::HashMap::new();
+        // Each new face by its corners: one of the old face's, or the middle of two.
+        let mut faces: Vec<(u32, [[u32; 2]; 3])> = Vec::new();
+        let was = between.len();
+        for (t, v) in m.tris().enumerate() {
+            let c = |i: usize| (t * 3 + i % 3) as u32;
+            let one = |i: usize| [c(i), c(i)];
+            let mid = |i: usize| [c(i), c(i + 1)];
+            let cut: Vec<usize> = (0..3).filter(|i| tall(v[*i], v[(i + 1) % 3])).collect();
+            for i in &cut {
+                let (a, b) = (v[*i], v[(i + 1) % 3]);
+                let n = (m.positions.len() + new.len()) as u32;
+                new.entry([a.min(b), a.max(b)]).or_insert_with(|| { between.push([a.min(b), a.max(b)]); n });
+            }
+            let mut put = |f: [[u32; 2]; 3]| faces.push((t as u32, f));
+            match cut[..] {
+                [] => put([one(0), one(1), one(2)]),
+                [i] => { put([one(i), mid(i), one(i + 2)]); put([mid(i), one(i + 1), one(i + 2)]) }
+                [_, _] => {
+                    // `i` is its side that is not cut.
+                    let i = (0..3).find(|i| !cut.contains(i)).unwrap_or(0);
+                    put([mid(i + 2), mid(i + 1), one(i + 2)]);
+                    put([one(i), one(i + 1), mid(i + 1)]);
+                    put([one(i), mid(i + 1), mid(i + 2)]);
+                }
+                _ => { for i in 0..3 { put([one(i), mid(i), mid(i + 2)]) } put([mid(0), mid(1), mid(2)]) }
+            }
+        }
+        if between.len() == was { break }
+        let half = |a: V3, b: V3| mul(add(a, b), 0.5);
+        let mut positions = m.positions.to_vec();
+        positions.extend(between[was..].iter().map(|[a, b]| half(at(*a), at(*b))));
+        let vert = |c: [u32; 2]| { let [a, b] = c.map(|c| m.corner_verts[c as usize]); if a == b { a } else { new[&[a.min(b), a.max(b)]] } };
+        let mut out = Mesh::from_triangles(positions, &faces.iter().map(|(_, f)| f.map(vert)).collect::<Vec<_>>());
+        for l in &m.layers {
+            let pairs: Vec<[u32; 2]> = match l.domain {
+                Domain::Point => (0..m.positions.len() as u32).map(|v| [v, v]).chain(between[was..].iter().copied()).collect(),
+                Domain::Face => faces.iter().map(|(t, _)| [*t, *t]).collect(),
+                Domain::Corner => faces.iter().flat_map(|(_, f)| *f).collect(),
+            };
+            let of = |p: &[u32; 2]| p.map(|i| i as usize);
+            let data = match &l.data {
+                Data::F32(x) => Data::F32(Arc::new(pairs.iter().map(of).map(|[a, b]| (x[a] + x[b]) / 2.).collect())),
+                Data::V2(x) => Data::V2(Arc::new(pairs.iter().map(of).map(|[a, b]| [(x[a][0] + x[b][0]) / 2., (x[a][1] + x[b][1]) / 2.]).collect())),
+                Data::V3(x) => Data::V3(Arc::new(pairs.iter().map(of).map(|[a, b]| if a == b { x[a] } else if l.name == "normal" { unit(add(x[a], x[b])) } else { half(x[a], x[b]) }).collect())),
+                Data::Rgba8(x) => Data::Rgba8(Arc::new(pairs.iter().map(of).map(|[a, b]| std::array::from_fn(|i| ((x[a][i] as u16 + x[b][i] as u16) / 2) as u8)).collect())),
+                Data::U32(x) => Data::U32(Arc::new(pairs.iter().map(of).map(|[a, _]| x[a]).collect())),
+            };
+            out.set_layer(&l.name, l.domain, data);
+        }
+        m = out;
+    }
+    (m, between)
 }
 
 /// The rows of the turn that takes the model's axes to those turned by `rot` degrees.

@@ -289,7 +289,7 @@ impl Trunk {
 
     /// The ankle of a leg with its heel `tip` degrees up, rolled over its toes.
     fn ankle(&self, l: &Leg, s: &Stand, tip: f32) -> (V3, Q) {
-        let tip = tip * s.flat;
+        let tip = l.sole.worn((tip * s.flat) as f64) as f32;
         if tip <= 0. {
             return (s.ankle.t, STILL);
         }
@@ -381,8 +381,9 @@ impl Trunk {
             let bent = add(foot, add(mul(unit(way), along), mul(unit(side), (l.lower * l.lower - along * along).max(0.).sqrt())));
             if !s.down.is_empty() {
                 let shin = sub(bent, foot);
-                let tilt = dot(shin, ahead).atan2(shin[2]).to_degrees() - x[9] * s.flat;
-                out.push(over(tilt - 32.) / 2.);
+                let tilt = dot(shin, ahead).atan2(shin[2]).to_degrees() - l.sole.worn((x[9] * s.flat) as f64) as f32;
+                // An ankle that a heel turns down has the further to go.
+                out.push(over(tilt - 32. - l.sole.pitch()) / 2.);
             }
             for (j, a, z) in [(up, hip, bent), (knee, bent, foot), (end, foot, foot)] {
                 mid = (add(mid.0, mul(lerp(a, z, 0.45), w.0[j].0)), mid.1 + w.0[j].0);

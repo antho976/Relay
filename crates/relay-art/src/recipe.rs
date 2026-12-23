@@ -622,6 +622,10 @@ pub struct ShoesRecipe {
     pub thread: Option<String>,
     /// How far up the leg it goes: 0 the ankle, 1 the knee.
     pub high: Option<f64>,
+    /// What a high heel is of, how it is shaped, and how thick what is under the ball is besides the sole.
+    pub post: Option<String>,
+    pub shape: Option<String>,
+    pub platform: Option<f64>,
     /// How thick its sole is under the ball, and how high its heel, metres; and how much longer its toe.
     pub sole: Option<f64>,
     pub heel: Option<f64>,

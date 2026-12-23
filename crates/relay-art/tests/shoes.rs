@@ -2,6 +2,7 @@
 //! foot or the hand to be seen through them however it moves.
 
 use relay_art::engine::Engine;
+use relay_art::check::Severity;
 use relay_art::rig::motion::measure;
 use relay_art::rig::{globals, Clip, Figure};
 use relay_mesh::bvh::Bvh;
@@ -10,6 +11,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 const SHOES: [&str; 6] = ["ankle", "riding", "combat", "shoe", "turnshoe", "sandal"];
+const HEELED: [&str; 5] = ["pump", "bootie", "dress_boot", "thigh_boot", "wedge"];
 const GLOVES: [&str; 5] = ["fitted", "fingerless", "work", "gauntlet", "mitten"];
 const MOVES: &str = "f.clip('Walk', loop=True).walk(1.4)\nf.clip('Run', loop=True).walk(4)\nf.clip('Crouch', loop=True).walk(1, crouch=.25)\n";
 
@@ -250,10 +252,15 @@ fn a_word_that_is_wrong_is_answered_with_what_may_be_said() {
     for (call, says) in [
         ("shoes('ankel', 'Leather')", vec!["ankle", "riding", "sandal"]),
         ("shoes('ankle', 'Leather', toe='round-ish')", vec!["toe", "pointed", "square"]),
-        ("shoes('ankle', 'Leather', heel=3)", vec!["heel", "0.14"]),
+        ("shoes('ankle', 'Leather', heel=3)", vec!["heel", "0.24"]),
         ("shoes('ankle', 'Leather', lacing=True)", vec!["lacing", "laces"]),
         ("shoes('ankle', 'Leather', mats={'soul': 'Rubber'})", vec!["soul", "sole"]),
         ("shoes('sandal', 'Leather', heel=.05)", vec!["heel", "sole"]),
+        ("shoes('pump', 'Leather', shape='stileto')", vec!["shape", "stiletto", "wedge"]),
+        ("shoes('ankle', 'Leather', shape='stiletto')", vec!["shape", "high heel", "heel="]),
+        ("shoes('pump', 'Leather', heel=.23)", vec!["heel", "platform"]),
+        ("shoes('pump', 'Leather', lift=.05)", vec!["lift", "platform"]),
+        ("shoes('pump', 'Leather', laces=True)", vec!["laces", "pump"]),
         ("shoes('sandal', 'Leather', straps=40)", vec!["straps", "6"]),
         ("shoes('ankle', 'Leather')\nf.shoes('shoe', 'Leather')", vec!["shoes on already"]),
         ("gloves('fited', 'Leather')", vec!["fitted", "mitten"]),
@@ -274,10 +281,135 @@ fn odd_measures_break_nothing() {
         "f.shoes('riding', 'Leather', high=.95, cuff=.25, slouch=1, loose=.06, straps=6)", "f.shoes('shoe', 'Leather', high=-.08, sole=.002, heel=.002, long=0)",
         "f.shoes('combat', 'Leather', sole=.12, heel=.14, toe='pointed', long=.15, straps=4)", "f.shoes('sandal', 'Leather', straps=0)", "f.shoes('sandal', 'Leather', straps=6, high=.9, sole=.06)",
         "f.shoes('turnshoe', 'Leather', laces=True, cuff=.2, cap=True, lugs=True, fine=.3)",
+        "f.shoes('pump', 'Leather', heel=.05, toe='round')", "f.shoes('pump', 'Leather', heel=.12, high=.1, long=.05)", "f.shoes('thigh_boot', 'Leather', high=1.7, heel=.15, platform=.05)", "f.shoes('riding', 'Leather', heel=.12, shape='wedge', slouch=.8, cuff=.1)", "f.shoes('wedge', 'Leather', platform=.09, heel=.16, fine=.3)",
         "f.gloves('fitted', 'Leather', cuff=.3, flare=.12, thick=.02, fingers=.2, straps=3, pads=True)", "f.gloves('mitten', 'Leather', fingers=.4, cuff=.01, fine=.3)", "f.gloves('gauntlet', 'Leather', thick=.0005, flare=0)",
     ] {
         let f = body("", on, "");
         assert!(f.mesh.positions.iter().flatten().all(|x| x.is_finite() && x.abs() < 3.), "{on}");
         assert!(f.skin.iter().all(|h| (h.iter().map(|x| x.1).sum::<f32>() - 1.).abs() < 1e-3), "{on}");
+    }
+}
+
+/// The lowest of these faces' points ahead of, or behind, a place along the foot; the figure faces -y.
+fn lowest(tris: &[[u32; 3]], at: &[V3], ahead: bool, y: f32) -> f32 {
+    tris.iter().flatten().map(|v| at[*v as usize]).filter(|p| (p[1] < y) == ahead).map(|p| p[2]).fold(f32::MAX, f32::min)
+}
+
+#[test]
+fn a_high_heel_stands_the_foot_up_and_turns_no_bone() {
+    let bare = body("masc=.1, ", "", "");
+    let mut steep = Vec::new();
+    for on in HEELED.map(|k| format!("f.shoes('{k}', 'Leather')")).into_iter().chain(["f.shoes('combat', 'Leather', heel=.10, platform=.02)".into(), "f.shoes('ankle', 'Leather', heel=.09)".into()]) {
+        let f = body("masc=.1, ", &on, "");
+        let g = globals(&f.joints, &f.rest());
+        let was = globals(&bare.joints, &bare.rest());
+        for side in ["l", "r"] {
+            let own = part(&f, &format!("{}_{side}", names(&f, side)));
+            let (foot, ball) = (bone(&f, &format!("foot_{side}")), bone(&f, &format!("ball_{side}")));
+            // It stands on its heel and under its ball at once.
+            for ahead in [true, false] { let z = lowest(&own, &f.mesh.positions, ahead, g[foot].t[1]); assert!(z.abs() < 0.001, "{on}: {} is at {z}", if ahead { "its sole" } else { "its heel" }) }
+            // The ankle is far higher over the ball than it was, and is not turned.
+            let (high, low) = (g[foot].t[2] - g[ball].t[2], was[foot].t[2] - was[ball].t[2]);
+            assert!(high > low + 0.025, "{on}: the ankle is {high} over the ball, and {low} barefoot");
+            assert!(g[foot].r.iter().zip(was[foot].r).all(|(a, b)| (a - b).abs() < 1e-5), "{on} turns a bone");
+        }
+        assert!(f.pitch > 15. && f.pitch < 62. && f.high > 0.03 && (g[bone(&f, "head")].t[2] - was[bone(&bare, "head")].t[2] - f.high).abs() < 1e-3, "{on}: {} {}", f.pitch, f.high);
+        steep.push(f.pitch);
+    }
+    // A higher heel stands steeper, a platform under the ball takes it back.
+    let at = |more: &str| body("masc=.1, ", &format!("f.shoes('pump', 'Leather', {more})"), "").pitch;
+    assert!(at("heel=.06") < at("heel=.09") && at("heel=.09") < at("heel=.12") && at("heel=.12, platform=.04") < at("heel=.12") - 5., "{steep:?}");
+    for kind in SHOES { assert_eq!(body("", &format!("f.shoes('{kind}', 'Leather')"), "").pitch, 0., "{kind} is no high heel") }
+}
+
+#[test]
+fn a_heeled_body_walks_and_acts_with_nothing_amiss() {
+    for kind in HEELED {
+        let f = body("masc=.1, ", &format!("f.shoes('{kind}', 'Leather')"), &format!("{MOVES}f.clip('Turn').walk(1.3, turn=60)\nf.clip('Idle', loop=True).idle(2)\nf.clip('Slash').strike('slash')\nk = f.clip('Kneel')\nk.go('kneel')\nk.go('stand')\n"));
+        let name = names(&f, "l");
+        let own = [part(&f, &format!("{name}_l")), part(&f, &format!("{name}_r"))];
+        for c in &f.clips {
+            let bad: Vec<_> = measure(&f, c).findings.into_iter().filter(|x| ["slide", "ground", "touch", "jump", "balance", "hinge"].contains(&x.check)).collect();
+            assert!(bad.is_empty(), "{kind} {}: {bad:?}", c.name);
+            for i in (0..c.frames.len()).step_by(3) {
+                let at = f.posed(&c.frames[i], &[]);
+                let z = own.iter().map(|o| low(o, &at)).fold(f32::MAX, f32::min);
+                assert!(z > -0.012, "{kind} {} {i}: {z} m under the floor", c.name);
+                if ["Walk", "Idle", "Turn"].contains(&c.name.as_str()) { assert!(z < 0.012, "{kind} {} {i}: it floats {z} m up", c.name) }
+            }
+        }
+    }
+    // Shorter steps than barefoot, at the same speed.
+    let long = |on: &str| { let f = body("masc=.1, ", on, "f.clip('Walk', loop=True).walk(1.3)\n"); clip(&f, "Walk").length() };
+    assert!(long("f.shoes('pump', 'Leather')") < long("") * 0.95);
+}
+
+#[test]
+fn clips_go_from_bare_feet_to_heels_and_back() {
+    let dir = std::env::temp_dir().join(format!("relay-art-heels-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let clips = "f.clip('Walk', loop=True).walk(1.4)\nk = f.clip('Kneel')\nk.go('kneel')\nk.go('stand')\n";
+    for (name, on) in [("bare", ""), ("heels", "f.shoes('pump', 'Leather')")] { std::fs::write(dir.join(format!("{name}.glb")), relay_art::rig::glb::write(&body("height=1.8, ", on, clips))).unwrap() }
+    for (from, on) in [("bare", "f.shoes('pump', 'Leather')"), ("heels", ""), ("heels", "f.shoes('bootie', 'Leather')")] {
+        let e = Engine::default();
+        let r = e.recipe("t.star", &format!("f = Figure('SK_A')\nf.human(tris=8000, height=1.66)\n{on}\nf.done()\nf.clip('Walk', loop=True).use('{from}.glb', 'Walk')\nf.clip('Kneel').use('{from}.glb', 'Kneel')\n")).unwrap();
+        let f = e.figures(Some(&dir), &r, &[]).unwrap_or_else(|e| panic!("{e}")).remove(0).figure.clone();
+        for c in &f.clips {
+            // As a used walk's loop closes a foot slips a few centimetres on some heights, from bare to bare feet too.
+            let bad: Vec<_> = measure(&f, c).findings.into_iter().filter(|x| ["ground", "touch", "balance"].contains(&x.check) || x.check == "slide" && x.severity == Severity::Error).collect();
+            assert!(bad.is_empty(), "{from} to {on:?}, {}: {bad:?}", c.name);
+        }
+    }
+    // A file keeps that it stands in heels, and takes no second pair.
+    let e = Engine::default();
+    let r = e.recipe("t.star", "f = Figure('SK_A')\nf.base('heels.glb')\nf.shoes('ankle', 'Leather')\nf.done()\n").unwrap();
+    let said = e.figures(Some(&dir), &r, &[]).err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(said.contains("high heels already"), "{said}");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A body of a few bars and no more: its feet are one bar each, or an egg, or have claws that reach under the floor.
+fn grown(foot: &str, on: &str) -> Arc<Figure> {
+    figure(&format!("f = Figure('SK_A')\nf.skeleton('biped', height=1.8)\nf.cap('pelvis', 'spine_05', .12, .12, melt=.04)\nf.cap('neck_01', 'head', .055, .05)\nf.cap('clavicle_l', 'upperarm_l', .05, .055, both=True)\nf.cap('upperarm_l', 'lowerarm_l', .05, .04, both=True)\nf.cap('lowerarm_l', 'hand_l', .04, .03, both=True)\nf.cap('thigh_l', 'calf_l', .08, .055, both=True)\nf.cap('calf_l', 'foot_l', .05, .035, both=True)\n{foot}\nf.grow(cell=.012, tris=6000)\n{on}\nf.done()\nf.clip('Walk', loop=True).walk(1.2)\nf.clip('Low', loop=True).walk(.8, crouch=.25)\n"))
+}
+
+#[test]
+fn a_shoe_hangs_on_its_own_leg_and_stands_on_the_floor_on_any_body() {
+    let longest = |f: &Figure| skin(f).iter().map(|t| { let p = t.map(|v| f.mesh.positions[v as usize]); len(sub(p[0], p[1])).max(len(sub(p[1], p[2]))).max(len(sub(p[2], p[0]))) }).fold(0f32, f32::max);
+    let made = |who: &str, kind: &str| (format!("{who} {kind}"), body(&format!("'{who}', "), &format!("f.shoes('{kind}', 'Leather')"), "f.clip('Walk', loop=True).walk(1.2)\n"), longest(&body(&format!("'{who}', "), "", "")));
+    let feet = [("bar", "f.cap('foot_l+0,.03,-.04', 'ball_l+0,-.04,.01', .033, .03, both=True)"), ("egg", "f.egg('foot_l+0,-.06,-.05', (.045, .13, .038), both=True)"), ("claw", "f.cap('foot_l+0,.04,-.05', 'ball_l', .036, .04, both=True)\nf.cap('ball_l', 'ball_l+0,-.09,-.02', .018, .01, melt=.006, both=True)")];
+    let all = ["goblin", "dwarf", "giant", "child", "toon"].into_iter().flat_map(|w| ["sandal", "thigh_boot", "pump"].map(|k| made(w, k)))
+        .chain(feet.into_iter().flat_map(|(n, foot)| ["sandal", "bootie", "thigh_boot"].map(|k| (format!("grown {n} {k}"), grown(foot, &format!("f.shoes('{k}', 'Leather')")), longest(&grown(foot, ""))))));
+    for (what, f, was) in all {
+        for (side, other) in [("_l", "_r"), ("_r", "_l")] {
+            let own = part(&f, &format!("{}{side}", names(&f, &side[1..])));
+            let z = low(&own, &f.mesh.positions);
+            assert!(z.abs() < 0.0015, "{what}{side} stands at {z}");
+            // Where thighs meet the skin hangs a little on both, and the edge of a boot with it.
+            let astray = own.iter().flatten().filter(|v| f.skin[**v as usize].iter().any(|(j, w)| { let n = &f.joints[*j as usize].name; *w > if n.starts_with("thigh") { 0.1 } else { 0.02 } && (n.ends_with(other) || ["hand", "index", "middle", "ring", "pinky", "thumb"].iter().any(|b| n.starts_with(b))) })).count();
+            assert_eq!(astray, 0, "{what}{side}: points of it hang on the other leg or on a hand");
+        }
+        // Nor does a boot draw in the hand that hangs beside it.
+        assert!(longest(&f) < was + 0.03, "{what}: a face of its skin is {} m long, barefoot none is over {was}", longest(&f));
+        for c in &f.clips { let bad: Vec<_> = measure(&f, c).findings.into_iter().filter(|x| ["slide", "ground", "hinge", "jump"].contains(&x.check)).collect(); assert!(bad.is_empty(), "{what} {}: {bad:?}", c.name);
+            // A leg of few long faces has points enough at the edge of a boot to bend with it.
+            let out = relay_art::rig::poke::pokes(&f, c);
+            assert!(out.is_empty(), "{what} {}: {out:?}", c.name);
+        }
+    }
+}
+
+#[test]
+fn a_zip_runs_whole_from_the_ankle_to_the_top() {
+    for kind in ["bootie", "dress_boot", "thigh_boot"] {
+        let f = body("masc=.1, ", &format!("f.shoes('{kind}', 'Leather', mats={{'metal': 'Brass'}})"), "");
+        let (k, of) = (f.mats.iter().position(|m| m == "Brass").unwrap() as u32, f.mesh.u32s("mat").unwrap());
+        // How high each face of its metal on the left leg reaches, one after another with nothing between them.
+        let mut spans: Vec<[f32; 2]> = f.mesh.tris().enumerate().filter(|(t, v)| of[*t] == k && f.mesh.positions[v[0] as usize][0] > 0.).map(|(_, v)| { let z = v.map(|v| f.mesh.positions[v as usize][2]); [z[0].min(z[1]).min(z[2]), z[0].max(z[1]).max(z[2])] }).collect();
+        spans.sort_unstable_by(|a, b| a[0].total_cmp(&b[0]));
+        let mut top = spans[0][1];
+        for [a, b] in &spans { assert!(*a < top + 0.002, "{kind}: its zip stops at {top} and goes on at {a}"); top = top.max(*b) }
+        let edge = part(&f, &format!("{}_l", names(&f, "l"))).iter().flatten().map(|v| f.mesh.positions[*v as usize][2]).fold(0f32, f32::max);
+        assert!(top > edge - 0.03, "{kind}: its zip ends at {top}, its leather at {edge}");
     }
 }

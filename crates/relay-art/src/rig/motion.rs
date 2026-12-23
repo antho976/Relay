@@ -164,6 +164,12 @@ pub fn scale_of(rest: &[Trs]) -> f32 {
     (tall / 1.6).clamp(0.05, 4.)
 }
 
+/// The same of a figure in its shoes: high heels lift it and make it no bigger, nor slower.
+pub fn size_of(f: &Figure, rest: &[Trs]) -> f32 {
+    let own = scale_of(rest);
+    if f.pitch == 0. { own } else { (own - f.high / 1.6).max(0.05) }
+}
+
 /// How fast a clip that walks on the spot would go, metres a second: what its feet go back at.
 pub fn going(f: &Figure, c: &Clip) -> V3 {
     let rest = globals(&f.joints, &f.rest());

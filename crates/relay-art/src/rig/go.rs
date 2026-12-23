@@ -109,6 +109,19 @@ struct Size {
     half: f32,
     high: f32,
     soles: [Sole; 2],
+    /// How high its heels are ([`Figure::heels`]).
+    heels: f32,
+}
+
+impl Size {
+    /// Where the ankle of a foot is, back and up, that would be tipped so without its shoe.
+    fn rolled(&self, k: usize, tip: f32) -> [f32; 2] { self.soles[k].roll(self.soles[k].worn(tip as f64)) }
+
+    /// How high the ankle of a foot laid back on its instep is: in a high heel the toe of the shoe is under it.
+    fn instep(&self, k: usize) -> f32 {
+        let own = 0.055 * self.whole;
+        if self.soles[k].pitch() == 0. { own } else { own.max(self.soles[k].clear(self.soles[k].worn(150.), 1.)) }
+    }
 }
 
 struct Body<'a> {
@@ -135,7 +148,7 @@ impl<'a> Body<'a> {
         let legs = [leg("_l")?, leg("_r")?];
         let arms: Vec<[usize; 3]> = SIDES.iter().filter_map(|s| Some([find(&format!("upperarm{s}"))?, find(&format!("lowerarm{s}"))?, find(&format!("hand{s}"))?])).collect();
         let far = |a: usize, b: usize| len(sub(rest[a].t, rest[b].t));
-        let whole = super::motion::scale_of(&rest);
+        let whole = super::motion::size_of(f, &rest);
         let toes = legs.map(|l| (0..names.len()).find(|&k| f.joints[k].parent == Some(l[2]) && rest[k].t[2] < rest[l[2]].t[2]));
         let hip = lerp(rest[legs[0][0]].t, rest[legs[1][0]].t, 0.5);
         // How far the skin of a part goes from a joint one way, but for its last few points.
@@ -174,6 +187,7 @@ impl<'a> Body<'a> {
             palm, lap,
             half: rest[legs[0][0]].t[0].abs(),
             high: hip[2],
+            heels: f.heels() as f32,
             soles: [0, 1].map(|k| Sole::new(f, &rest, legs[k][2], toes[k])),
         };
         let spine = (0..names.len()).filter(|j| names[*j].strip_prefix("spine_").is_some_and(|n| n.len() == 2)).collect();
@@ -254,13 +268,13 @@ impl Plan<'_> {
     fn flat(&self, k: usize) -> Foot { [self.spot[k][0], self.spot[k][1], self.b.ankle, 0., 0.] }
     /// The same with its heel up over its toes.
     fn heel(&self, k: usize, tip: f32) -> Foot {
-        let [back, up] = self.b.soles[k].roll(tip as f64);
+        let [back, up] = self.b.rolled(k, tip);
         [self.spot[k][0], self.spot[k][1] + back, up, tip, 0.]
     }
     /// The foot of a shin on the floor: on its toes, or laid back on its instep.
     fn behind(&self, k: usize, laid: bool) -> Foot {
         let s = self.b;
-        let up = if laid { 0.055 * s.whole } else { s.soles[k].roll(TUCKED as f64)[1] };
+        let up = if laid { s.instep(k) } else { s.rolled(k, TUCKED)[1] };
         let rise = (up - s.knee).clamp(-s.shin * 0.5, s.shin * 0.7);
         let p = self.knee[k];
         [p[0], p[1] + (s.shin * s.shin - rise * rise).sqrt(), up, if laid { 150. } else { TUCKED }, if laid { 150. } else { 0. }]
@@ -303,7 +317,7 @@ impl Plan<'_> {
                 self.free("foot", d, at(0.12));
                 let behind = self.behind(d, false);
                 let from = self.flat(d);
-                let [back, _] = s.soles[d].roll(TUCKED as f64);
+                let [back, _] = s.rolled(d, TUCKED);
                 self.spot[d][1] = behind[1] - back;
                 let land = self.heel(d, 38.);
                 self.foot(d, at(0.12), from);
@@ -342,7 +356,7 @@ impl Plan<'_> {
                 self.foot(f, at(0.24), [up[0], up[1], up[2] + 0.01 * w, 34., 10.]);
                 self.foot(f, at(0.48), [from[0] + 0.02 * w * SIGN[f], from[1] + (end[1] - from[1]) * 0.52, end[2] + 0.07 * w, 72., 40.]);
                 self.foot(f, at(0.82), [end[0], end[1], end[2] + 0.004 * w, TUCKED, 0.]);
-                self.spot[f][1] = end[1] - s.soles[f].roll(TUCKED as f64)[0];
+                self.spot[f][1] = end[1] - s.rolled(f, TUCKED)[0];
                 self.hip(at(0.66), [over_d, back, self.on_knee(d, [over_d, back]) - 0.002 * w]);
                 self.hip(at(0.9), [stand[0], hip[1], hip[2]]);
                 self.put("knee", f, at(0.8));
@@ -422,7 +436,7 @@ impl Plan<'_> {
                 let sit = to == At::Heels;
                 self.feet_to(sit, at(0.02), at(0.55));
                 // Down until the seat is on the heels.
-                let low = ((0.09 * w + s.seat - s.knee) / s.thigh).clamp(-0.2, 0.9).acos().to_degrees();
+                let low = ((0.09 * w + s.heels * 0.10 * w + s.seat - s.knee) / s.thigh).clamp(-0.2, 0.9).acos().to_degrees();
                 let h = if sit { self.over(low) } else { self.over(4.) };
                 self.lean(at(0.55), 16., 0., 9.);
                 self.lean(at(1.), if sit { -3. } else { 2. }, 0., if sit { 9. } else { 4. });
@@ -662,6 +676,9 @@ impl Plan<'_> {
             self.foot(k, from, was);
             let mut mid: Foot = std::array::from_fn(|i| (was[i] + end[i]) / 2.);
             mid[2] += 0.05 * self.b.whole;
+            // The long toe of a high heel swings lower.
+            let sole = &self.b.soles[k];
+            if sole.pitch() > 0. { let t = sole.worn(mid[3] as f64); mid[2] = mid[2].max(sole.clear(t, sole.worn(mid[4] as f64) / t) + 0.05 * self.b.whole) }
             self.foot(k, (from + to) / 2., mid);
             self.foot(k, to, end);
             self.put("foot", k, to);
@@ -1048,9 +1065,10 @@ fn pose(b: &Body, p: &Plan, first: &[Trs], t: f64, breath: f32, yaw: &Q, world: 
         }
         bend(f, &mut o, *leg, ankle, Some(pole), 1., 0.);
         // Its own way out at rest, tipped about its left.
-        turned_to(f, &mut o, leg[2], qmul(qmul(*yaw, x([1., 0., 0.], v[3])), b.rest[leg[2]].r), 1.);
+        let worn = |t: f32| s.soles[k].worn(t as f64) as f32;
+        turned_to(f, &mut o, leg[2], qmul(qmul(*yaw, x([1., 0., 0.], worn(v[3]))), b.rest[leg[2]].r), 1.);
         if let Some(toe) = b.toes[k] {
-            turned_to(f, &mut o, toe, qmul(qmul(*yaw, x([1., 0., 0.], v[4])), b.rest[toe].r), 1.);
+            turned_to(f, &mut o, toe, qmul(qmul(*yaw, x([1., 0., 0.], worn(v[4]))), b.rest[toe].r), 1.);
         }
     }
     for (k, arm) in b.arms.iter().enumerate() {

@@ -230,17 +230,37 @@ pub fn onto(from: &Figure, clip: &Clip, to: &Figure, fps: f32, map: &[(String, S
     let (rs, rt) = (globals(&from.joints, &from.rest()), globals(&to.joints, &to.rest()));
     let size = size(from, clip, to, &rs, &rt, &pairs);
     let stand = stood(from, to, &rs, &rt, &by);
+    // A foot in a high heel is tipped less than one that is flat, and its toes as it is.
+    let feet = if from.pitch == to.pitch { Vec::new() } else { super::motion::feet(to) };
+    let shod = |j: usize, q: Q| -> Q {
+        if !feet.iter().any(|f| *f == j || to.joints[j].parent == Some(*f)) { return q }
+        let yaw = super::whole::yaw_of(q);
+        let own = qmul(inv(yaw), q);
+        let t = (2. * own[0].atan2(own[3]).to_degrees() + 180.).rem_euclid(360.) - 180.;
+        let d = super::feet::shod(t as f64, from.pitch, to.pitch) as f32 - t;
+        norm(qmul(yaw, qmul(super::math::axis([1., 0., 0.], d.to_radians()), own)))
+    };
+    // What high heels give the hips they give while the body is on its feet: on a knee or its seat it is as low as any.
+    let low: Vec<usize> = (0..from.joints.len()).filter(|&i| { let n = plain(&from.joints[i].name); n.starts_with("calf_") || n == "pelvis" }).collect();
+    let up = reach(from, &rs);
+    let less = |gs: &[Trs]| -> f32 {
+        if feet.is_empty() || low.is_empty() { return 0. }
+        let z = low.iter().map(|i| gs[*i].t[2]).fold(f32::MAX, f32::min) / up;
+        let x = ((0.30 - z) / 0.16).clamp(0., 1.);
+        (size * from.high - to.high) * x * x * (3. - 2. * x)
+    };
     let carrier = |j: usize| to.joints[j].parent.is_none() || plain(&to.joints[j].name) == "pelvis";
     let frames = (0..n).map(|i| {
         let gs = globals(&from.joints, &clip.at(i as f32 * step));
         let mut g: Vec<Trs> = Vec::with_capacity(to.joints.len());
+        let less = less(&gs);
         for (j, joint) in to.joints.iter().enumerate() {
             let kept = joint.parent.map_or(joint.rest, |p| g[p].then(&joint.rest));
             g.push(match by[j] {
                 None => kept,
                 Some(i) => {
-                    let turned = qmul(gs[i].r, inv(rs[i].r));
-                    let t = if carrier(j) { add(rt[j].t, mul(sub(gs[i].t, rs[i].t), size)) } else { kept.t };
+                    let turned = shod(j, qmul(gs[i].r, inv(rs[i].r)));
+                    let t = if carrier(j) { { let t = add(rt[j].t, mul(sub(gs[i].t, rs[i].t), size)); [t[0], t[1], t[2] + if joint.parent.is_some() { less } else { 0. }] } } else { kept.t };
                     Trs { t, r: norm(qmul(turned, qmul(stand[j], rt[j].r))), s: [1.; 3] }
                 }
             });

@@ -181,6 +181,11 @@ pub struct Figure {
     pub holds: Vec<std::sync::Arc<holds::Hold>>,
     /// How much higher than barefoot it stands in its shoes, once it is [`raised`](Figure::raised).
     pub lift: f32,
+    /// How its feet stand in high heels, until it is raised, and by how many degrees they are turned down in them.
+    pub arches: Vec<shoe::Arch>,
+    pub pitch: f32,
+    /// How much of its height is its high heels, once it stands in them; a file of it keeps both.
+    pub high: f32,
     /// Where the clips of each `locomotion()` lie in a blend space.
     pub blend: Vec<(String, Vec<set::Sample>)>,
     /// Parts there is a finer make of, for its pictures: by the `part` layer, with the slot of its material.
@@ -232,6 +237,9 @@ impl Figure {
     pub fn rest(&self) -> Vec<Trs> {
         self.joints.iter().map(|j| j.rest).collect()
     }
+
+    /// How high its heels are: 0 barefoot and in what is flat, 1 in heels of about ten centimetres.
+    pub fn heels(&self) -> f64 { (self.pitch as f64 / 35.).min(1.5) }
 
     pub fn joint(&self, name: &str) -> Option<usize> {
         self.joints.iter().position(|j| j.name == name)

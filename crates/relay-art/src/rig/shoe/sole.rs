@@ -29,13 +29,18 @@ impl Outline {
     }
 
     /// Its points `by` further out, as high as `z` says of how far along the foot they are.
-    fn row(&self, by: f32, z: &dyn Fn(f32) -> f32) -> Vec<V3> {
-        self.at.iter().zip(&self.out).map(|(p, n)| { let q = add(*p, mul(*n, by)); [q[0], q[1], z(p[1])] }).collect()
+    pub fn row(&self, by: f32, z: &dyn Fn(f32) -> f32) -> Vec<V3> {
+        self.each(|p| (by, z(p[1])))
+    }
+
+    /// Each of its points as far out and as high as `f` says of it.
+    pub fn each(&self, f: impl Fn(V3) -> (f32, f32)) -> Vec<V3> {
+        self.at.iter().zip(&self.out).map(|(p, n)| { let (by, z) = f(*p); let q = add(*p, mul(*n, by)); [q[0], q[1], z] }).collect()
     }
 }
 
 /// Rows of as many points, one under the other, seen from outside.
-fn walls(o: &mut Bits, rows: &[Vec<V3>], of: Of) -> Vec<Vec<u32>> {
+pub fn walls(o: &mut Bits, rows: &[Vec<V3>], of: Of) -> Vec<Vec<u32>> {
     let at: Vec<Vec<u32>> = rows.iter().map(|r| r.iter().map(|p| o.point(*p, *p, 1.)).collect()).collect();
     for w in at.windows(2) {
         let n = w[0].len();
@@ -49,7 +54,7 @@ fn walls(o: &mut Bits, rows: &[Vec<V3>], of: Of) -> Vec<Vec<u32>> {
 }
 
 /// Shuts a row of points below, by rungs across it from one side to the other.
-fn shut(o: &mut Bits, r: &[u32], of: Of) {
+pub fn shut(o: &mut Bits, r: &[u32], of: Of) {
     let n = r.len();
     let (mut a, mut b) = (1, n - 1);
     o.tri([r[0], r[a], r[b]], of, false);
@@ -63,6 +68,8 @@ fn shut(o: &mut Bits, r: &[u32], of: Of) {
 /// How high the sole's lower side is there, the heel aside.
 pub fn under(l: &Last, d: &Design, y: f32) -> f32 {
     let t = l.share(y);
+    // On a high heel it goes down as thin as a shank is, and is whole under the ball.
+    if d.stand.is_some() { return d.sole - (d.sole - d.lugs) * (1. - 0.45 * ease((0.66 - t) / 0.12)) }
     if !d.block { return d.lugs + d.spring * ((t - 0.74) / 0.26).max(0.).powi(2) }
     // The waist is thinner than what is walked on.
     let waist = ease((0.60 - t) / 0.12) * 0.25;
@@ -98,7 +105,7 @@ pub fn make(o: &mut Bits, l: &Last, d: &Design, line: Vec<V3>) {
     ], Of::Sole);
     shut(o, &rows[rows.len() - 1], Of::Sole);
     if d.block { heel(o, l, d, &e, out) }
-    if d.lugs > 0. { tread(o, l, d, &e, out) }
+    if d.lugs > 0. && d.stand.is_none() { tread(o, l, d, &e, out, &low) }
 }
 
 /// A flat bed under a bare foot: its upper side, a seam round it, and what is walked on.
@@ -121,7 +128,7 @@ pub fn bed(o: &mut Bits, l: &Last, d: &Design, line: Vec<V3>) {
         way.push(way[0]);
         stitches(o, &way, 0.0046 * k, 0.0022 * k, 0.0006 * k, 1.);
     }
-    if d.lugs > 0. { tread(o, l, d, &e, out) }
+    if d.lugs > 0. { tread(o, l, d, &e, out, &|y| under(l, d, y)) }
 }
 
 fn move_to(a: f32, b: f32, s: f32) -> f32 {
@@ -175,8 +182,8 @@ fn heel(o: &mut Bits, l: &Last, d: &Design, e: &Outline, out: f32) {
     shut(o, &r, Of::Sole);
 }
 
-/// Lugs: blocks round the edge of what is walked on, and bars across its middle.
-fn tread(o: &mut Bits, l: &Last, d: &Design, e: &Outline, out: f32) {
+/// Lugs: blocks round the edge of what is walked on, whose lower side is as high as `base` says, and bars across its middle.
+pub fn tread(o: &mut Bits, l: &Last, d: &Design, e: &Outline, out: f32, base: &dyn Fn(f32) -> f32) {
     let k = l.foot.k;
     let n = e.at.len();
     let edge = e.row(out - 0.0008 * k, &|_| 0.);
@@ -191,9 +198,8 @@ fn tread(o: &mut Bits, l: &Last, d: &Design, e: &Outline, out: f32) {
     let many = (far[n] / (0.0175 * k)).round();
     let step = far[n] / many;
     // A flat sole has them all along, one with a heel only before its waist.
-    let ball = if d.block { l.y0 + (l.y1 - l.y0) * 0.40 } else { f32::MIN };
+    let ball = if d.block || d.stand.is_some() { l.y0 + (l.y1 - l.y0) * if d.stand.as_ref().is_some_and(|s| s.platform > 0.) { 0.60 } else if d.stand.is_some() { 0.52 } else { 0.40 } } else { f32::MIN };
     let deep = d.lugs;
-    let base = |y: f32| under(l, d, y);
     let mut put = |c: [V3; 4], by: f32| {
         // From the sole's lower side down to the floor, narrower there.
         let mid = mul(c.iter().fold([0.; 3], |s, p| add(s, *p)), 0.25);

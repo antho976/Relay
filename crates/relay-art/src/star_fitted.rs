@@ -9,7 +9,7 @@ use starlark::values::dict::DictRef;
 use starlark::values::Value;
 
 /// The words `shoes()` takes.
-pub const SHOES: &[&str] = &["kind", "mat", "trim", "high", "sole", "heel", "toe", "long", "loose", "slouch", "cuff", "laces", "straps", "cap", "lugs", "stitch", "mats", "lift", "tuck", "hide", "fine"];
+pub const SHOES: &[&str] = &["kind", "mat", "trim", "high", "sole", "heel", "shape", "platform", "toe", "long", "loose", "slouch", "cuff", "laces", "straps", "cap", "lugs", "stitch", "mats", "lift", "tuck", "hide", "fine"];
 
 /// The words `gloves()` takes.
 pub const GLOVES: &[&str] = &["kind", "mat", "trim", "cuff", "flare", "thick", "fingers", "straps", "pads", "stitch", "mats", "tuck", "hide", "fine"];
@@ -60,15 +60,22 @@ pub fn shoes(r: &FigureRecipe, b: &Bound, span: &Span) -> anyhow::Result<ShoesRe
     if !r.shoes.is_empty() { anyhow::bail!("{} has shoes on already", r.name) }
     // What would change nothing is not taken in silence.
     if k.open() {
-        let not = ["heel", "loose", "slouch", "cuff", "laces", "cap", "lift", "tuck"].into_iter().find(|n| b.get(n).is_some());
+        let not = ["heel", "shape", "platform", "loose", "slouch", "cuff", "laces", "cap", "lift", "tuck"].into_iter().find(|n| b.get(n).is_some());
         if let Some(n) = not { anyhow::bail!("{} does nothing to a sandal, a flat bed with straps: it takes high, sole, toe, long, straps, lugs and trim", b.what(n)) }
     }
     let toe = text(b, "toe")?;
     if let Some(t) = toe.as_deref().filter(|t| !TOES.contains(t)) { anyhow::bail!("{} is one of {}, not {t:?}{}", b.what("toe"), TOES.join(", "), meant(t, TOES)) }
-    let mut m = mats(b, &["sole", "lining", "lace", "metal", "thread"])?;
+    if k.court() {
+        let not = ["loose", "slouch", "cuff", "laces", "straps", "tuck"].into_iter().find(|n| b.get(n).is_some());
+        if let Some(n) = not { anyhow::bail!("{} does nothing to a {}, which ends over the toes and under the ankle: it takes heel, shape, platform, sole, toe, long, high, cap and trim", b.what(n), k.name) }
+    }
+    let shape = text(b, "shape")?;
+    let shapes: Vec<&str> = shoe::SHAPES.iter().map(|s| s.0).collect();
+    if let Some(t) = shape.as_deref().filter(|t| !shapes.contains(t)) { anyhow::bail!("{} is one of {}, not {t:?}{}", b.what("shape"), shapes.join(", "), meant(t, &shapes)) }
+    let mut m = mats(b, &["sole", "heel", "lining", "lace", "metal", "thread"])?;
     Ok(ShoesRecipe {
-        kind: k.name.into(), mat: b.string("mat", "")?, trim: text(b, "trim")?, under: m.remove("sole"), lining: m.remove("lining"), lace: m.remove("lace"), metal: m.remove("metal"), thread: m.remove("thread"),
-        high: size(b, "high", -0.08, 0.95)?, sole: size(b, "sole", 0.002, 0.12)?, heel: size(b, "heel", 0.002, 0.14)?, toe, ahead: size(b, "long", 0., 0.15)?,
+        kind: k.name.into(), mat: b.string("mat", "")?, trim: text(b, "trim")?, under: m.remove("sole"), post: m.remove("heel"), shape, platform: size(b, "platform", 0., 0.12)?, lining: m.remove("lining"), lace: m.remove("lace"), metal: m.remove("metal"), thread: m.remove("thread"),
+        high: size(b, "high", -0.08, 1.7)?, sole: size(b, "sole", 0.002, 0.12)?, heel: size(b, "heel", 0.002, 0.24)?, toe, ahead: size(b, "long", 0., 0.15)?,
         loose: size(b, "loose", 0., 0.06)?, slouch: size(b, "slouch", 0., 1.)?, cuff: size(b, "cuff", 0., 0.25)?,
         laces: yes(b, "laces")?, straps: straps(b, 6)?, cap: yes(b, "cap")?, lugs: yes(b, "lugs")?, stitch: b.bool("stitch", true)?,
         lift: size(b, "lift", 0., 0.2)?, tuck: yes(b, "tuck")?, hide: b.bool("hide", true)?, fine: size(b, "fine", 0.3, 3.)?.unwrap_or(1.), after: r.parts.len(), span: span.clone(),

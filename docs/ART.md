@@ -222,6 +222,8 @@ size (`rig/shoe/`, `rig/glove.rs`, what both share in `rig/fitted/`, the words i
 ```python
 f.shoes("combat", "BlackLeather")                                    # ankle riding combat shoe turnshoe sandal
 f.shoes("riding", "Leather", cuff=.08, slouch=.6, straps=1, mats={"sole": "BlackLeather", "metal": "Brass"})
+f.shoes("pump", "RedLeather")                                        # in high heels: pump bootie dress_boot thigh_boot wedge
+f.shoes("combat", "BlackLeather", heel=.10, platform=.03)            # any closed kind stands up in one; shape= block stacked stiletto cone wedge
 f.gloves("gauntlet", "Leather", trim="Brass", cuff=.16)              # fitted fingerless work gauntlet mitten
 ```
 
@@ -231,8 +233,27 @@ f.gloves("gauntlet", "Leather", trim="Brass", cuff=.16)              # fitted fi
   sandal's straps are drawn taut over the skin itself. The right shoe is the left one mirrored where the bones are.
 - **The body is raised, the foot is not pressed into the sole.** All of it, cloth and plates and painted maps too, is made barefoot with the sole
   under z = 0. Then `Figure::raised` lifts skin, bones, sways and holds by `lift` (half the sole's thickness and nearly half the heel's; `lift=` says another), once, before
-  any clip is made. So the soles are on z = 0, clips plant them there, and the foot-slide and ground checks need know nothing of shoes. The root stays on the floor. The
-  foot itself stays flat: no bone is turned for a high heel, which is why the heel is lower inside than it looks.
+  any clip is made. So the soles are on z = 0, clips plant them there, and the foot-slide and ground checks need know nothing of shoes. The root stays on the floor.
+- **A high heel stands the foot up in it.** That is one more than 3.4 cm over the sole and the platform (on a foot of 26.5 cm); a lower one leaves the foot
+  flat, as it was. The shoe is made on the flat foot all the same. As the body is raised, an `Arch` (`rig/shoe/arch.rs`) bends foot, shoe and
+  the hem over them together: down from the heel along the shank, flat again at the ball, the skin behind the ankle drawn after it. How steep follows
+  from the heel and the foot's own length, 62 degrees at most, and an error says the highest heel this foot can take. Under it is a
+  sole with its shank and a heel or a wedge of its own (`rig/shoe/post.rs`). The skin in a thin shoe is pressed in to its leather and hangs on the shoe's bones.
+- **No bone is turned for it.** Only the ball's bone is put elsewhere and the body stands higher, so with its foot bone at rest a shoe stands flat on
+  heel and ball. That is why a clip from elsewhere looks right: "foot flat" in it is the shoe flat on the floor. Bring one in with `use()`, which
+  sets the hips higher and tips the foot less at push-off than a bare one. A barefoot clip played in an engine as it is has its own hips' place in it, and this body
+  sinks by its heels. In Unreal set the translation retargeting to Skeleton for all bones but root and pelvis and to
+  Animation Relative for the pelvis, and let no retargeter line up the foot bones. (That is by its rules: it was not tried there.)
+- **Clips know of it** (`Figure::pitch`, `Figure::heels`). A walk takes shorter steps, sets heel and ball down nearly together, sways more and bobs less, the
+  back a little hollow; a foot is tipped by what is left of its way (`feet::worn`); kneeling, lying and hanging feet too. `use()` puts a barefoot clip on
+  a body in heels and the other way round, and takes the heels' height off the hips while a knee or the seat is down. A `.glb` keeps
+  both numbers in `asset.extras.heels`, so that holds for files too; a `base()` in heels takes no second pair.
+- **On any body.** Feet that stand a little over the floor or in it, as grown ones may, are stood on it. What is taken from the skin is taken from this leg's:
+  on big feet the other one is nearer than its own side is, and on long arms a hand hangs beside a boot. A leg of few long
+  faces is cut finer under a boot that lies on it (`grow::finer`). Gloves need fingers to go by, and say so.
+- **Weak:** `go("heels")` gets up with its weight behind its feet, barefoot too. A hand may jump as a body lies down in `go("lie")` (5 of 100 bare bodies tried, 3 of 33 in pumps); the finding `jump` says so.
+  A blunt heel grown from one bar bulges over the edge of a pump, and a goblin's makes a lump in a thigh boot. A sandal has no high heel. The finding `poke`
+  measures in centimetres, not by size: on a body of half a metre it takes the other leg for skin that came through.
 - **Weights** come from the leg's own skin, evened along the sheet, so ankle and ball bend without a pinch; the sole bends at the ball only.
 - **What is in it is left out**: the bare foot, and trousers that go into a boot. Trousers over a shoe are brought clear of it, and what they cover of
   it is left out. `tuck=` says which. That is for clothes added before the shoes; cloth added after them falls on the figure in its shoes, so

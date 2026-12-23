@@ -128,16 +128,19 @@ pub fn make(o: &mut Bits, l: &Last, d: &Design, high: f32, feet: &[Foot], skins:
         (0..n).map(|i| { let w = far[360] * i as f32 / n as f32; let j = far.partition_point(|x| *x <= w).clamp(1, 360); lerp(ring[j - 1], ring[j % 360], (w - far[j - 1]) / (far[j] - far[j - 1]).max(1e-9)) }).collect()
     };
     sole::bed(o, l, d, line);
-    // ---- straps, over the skin of this leg and of the other that wears the same: a body of few triangles is not quite the same on both sides
+    // ---- straps, over the skin of this leg and of the other that wears the same: a body of few triangles is not quite the same on both sides.
+    // On big feet the other one is as near as this one's own side: what is over the middle is that one's.
     let Some(body) = skins.first() else { return Err("it has no skin".into()) };
     let side = f.axis(0.)[0];
     let near = |t: &[V3; 3]| t.iter().all(|p| p[2] < f.knee[2] * 1.05 && (p[0] - side).abs() < 0.11 * k && p[1].abs() < 0.4 * k);
-    let tris: Vec<[V3; 3]> = feet.iter().filter(|x| x.twin(f)).flat_map(|x| body.mesh.tris().map(|t| { let [a, b, c] = t.map(|v| x.local(body.mesh.positions[v as usize])); if x.flipped() == f.flipped() { [a, b, c] } else { [a, c, b] } }).filter(near)).collect();
+    let tris: Vec<[V3; 3]> = feet.iter().filter(|x| x.twin(f)).flat_map(|x| body.mesh.tris().filter(|t| { let s = x.world([0.; 3])[0]; t.iter().all(|v| body.mesh.positions[*v as usize][0] * s > 0.) }).map(|t| { let [a, b, c] = t.map(|v| x.local(body.mesh.positions[v as usize])); if x.flipped() == f.flipped() { [a, b, c] } else { [a, c, b] } }).filter(near)).collect();
     if tris.is_empty() { return Err("no skin is on its feet".into()) }
     let skin = Bvh::new(tris);
     let wide = 0.0175 * k;
     let sew = d.stitch;
-    let top = |y: f32| skin.ray([l.middle(y, 0.), y, 0.3 * k], [0., 0., -1.], 0.3 * k).map_or(0.06 * k, |h| 0.3 * k - h.t);
+    let felt = |y: f32, from: f32| skin.ray([l.middle(y, 0.), y, from], [0., 0., -1.], from).map_or(0.06 * k, |h| from - h.t);
+    // Over a big foot under a short leg the calf stands out as far as the instep: that is no upper side of a foot.
+    let top = |y: f32| Some(felt(y, 0.3 * k)).filter(|z| *z < f.ankle[2] + 0.034 * k).unwrap_or_else(|| felt(y, f.ankle[2] + 0.034 * k));
     let y = |s: f32| f.long * s;
     // Across the foot, from the bed on one side to the bed on the other.
     let across = |o: &mut Bits, s: f32, lean: f32, wide: f32| {

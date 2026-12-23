@@ -177,9 +177,9 @@ impl<'a> Joints<'a> {
                 // A leg that bends the other way, as a beast's does, bends that way here too.
                 let bends = if super::act::knee_back([a, b, c], &rest) { -1. } else { 1. };
                 put(b, hinged([bends, 0., 0.], toward(b, c)), &[22., 5., 0.8], &[[-2., 158.], [-28., 28.], [-4., 4.]]);
-                put(c, own.clone(), &[16., 8., 8.], &[[-42., 68.], [-28., 28.], [-30., 30.]]);
+                put(c, own.clone(), &[16., 8., 8.], &[[-42. - f.pitch, 68. - f.pitch], [-28., 28.], [-30., 30.]]);
                 if let Some(t) = (0..names.len()).find(|k| f.joints[*k].parent == Some(c) && names[*k].starts_with("ball")) {
-                    put(t, vec![[1., 0., 0.]], &[11.], &[[-68., 32.]]);
+                    put(t, vec![[1., 0., 0.]], &[11.], &[[-68. + f.pitch, 32. + f.pitch]]);
                 }
             }
         }

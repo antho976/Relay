@@ -7,6 +7,7 @@ use super::{globals, hang, hang_on, wear, Figure, Joint, Morph};
 use crate::build::Assembled;
 use crate::recipe::*;
 use crate::solid::Files;
+use rayon::prelude::*;
 use relay_mesh::math::{add, mul, sub, Xf, V3};
 use relay_mesh::{Data, Domain, Mesh};
 use std::sync::Arc;
@@ -222,6 +223,22 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             holders.push(Holder::Whole);
         }
     }
+    // A leg of few long faces cannot bend with a boot that lies on it: up to where that ends it gets more.
+    let near = r.shoes.iter().filter_map(super::shoe::close).reduce(f32::max).and_then(|high| {
+        let z = |n: &str| Some(g[f.joints.iter().position(|j| super::moved::plain(&j.name) == n)?].t[2]);
+        let (foot, knee, hip) = (z("foot_l")?, z("calf_l")?, z("thigh_l")?);
+        let top = if high > 1. { knee + (hip - knee) * (high - 1.).min(0.9) } else { foot + (knee - foot) * high };
+        Some((top + 0.06 * (hip - foot), 0.03 * (hip - foot)))
+    });
+    if let Some((top, long)) = near.filter(|_| f.mesh.faces() > 0) {
+        let (m, between) = grow::finer(&f.mesh, top, long);
+        for [a, b] in between {
+            let mut w: Vec<(u16, f32)> = f.skin[a as usize].iter().map(|x| (x.0, x.1 / 2.)).collect();
+            for x in f.skin[b as usize] { match w.iter_mut().find(|y| y.0 == x.0) { Some(y) => y.1 += x.1 / 2., None => w.push((x.0, x.1 / 2.)) } }
+            f.skin.push(super::hang(w));
+        }
+        f.mesh = m;
+    }
     let usual = GrowRecipe { cell: 0., soft: 1, tris: 20_000, span: r.span.clone() };
     if let Some(gr) = r.grow.as_ref().or((!lumps.is_empty()).then_some(&usual)).filter(|_| person.is_none()) {
         let at = &gr.span;
@@ -236,6 +253,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         if gr.tris > 0 {
             m = crate::solid::fewer(&m, gr.tris as usize, 0.).map_err(|e| fault(at, e))?;
         }
+        if let Some((top, long)) = near { m = grow::finer(&m, top, long).0 }
         let n = m.faces();
         let own = m.u32s("mat").map(<[u32]>::to_vec).unwrap_or_default();
         let any = lumps.iter().position(|l| l.mat != u32::MAX);
@@ -339,8 +357,12 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
     for s in &r.shoes {
         let say = |e: String| fault(&s.span, format!("shoes(): {e}"));
         let Some(u) = &under else { return Err(say("they need a body: human(), grown muscles or a base()".into())) };
-        let (pair, lift) = super::shoe::make(s, &f, &g, &[u], &mut slot).map_err(say)?;
+        let (pair, lift, arches) = super::shoe::make(s, &f, &g, &[u], &mut slot).map_err(say)?;
+        if f.pitch != 0. { return Err(say("it stands in high heels already: put shoes on the body as it was before them".into())) }
         f.lift = f.lift.max(lift);
+        if !arches.is_empty() { f.high = lift }
+        f.pitch = arches.iter().map(|a| a.turn.to_degrees()).sum::<f32>() / arches.len().max(1) as f32;
+        f.arches = arches;
         fits.extend(pair);
     }
     for s in &r.gloves {
@@ -601,6 +623,17 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         let mut m = m;
         for (i, one) in fits.iter().enumerate() {
             let at = f.mesh.faces();
+            // The skin in a thin shoe gives way to it.
+            let bare: Vec<bool> = { let mut s = vec![false; m.positions.len()]; (0..m.faces()).filter(|t| (part[*t] as usize) < shod).for_each(|t| m.face_verts(t).iter().for_each(|v| s[*v as usize] = true)); s };
+            for (mesh, skin, own) in [(&mut f.mesh, &mut f.skin, None), (&mut m, &mut skin, Some(&bare))] {
+                skin.par_iter_mut().zip(&mesh.positions[..]).enumerate().filter(|(v, _)| own.is_none_or(|o| o[*v])).for_each(|(_, (h, p))| if let Some((w, much)) = one.on.holds(*p) {
+                    let mut all: Vec<(u16, f32)> = h.iter().map(|x| (x.0, x.1 * (1. - much))).collect();
+                    for (j, x) in w { match all.iter_mut().find(|y| y.0 == j) { Some(y) => y.1 += x * much, None => all.push((j, x * much)) } }
+                    *h = hang_on(all, 4);
+                });
+                let to: Vec<V3> = mesh.positions.par_iter().enumerate().map(|(v, p)| if own.is_none_or(|o| o[v]) { one.on.pressed(*p) } else { *p }).collect();
+                if to != mesh.positions[..] { mesh.positions = Arc::new(to) }
+            }
             for k in (first..holders.len()).filter(|k| worn[*k].is_some() && k - first < one.after) {
                 let t = worn[k].as_ref().map_or(0., |w| w.t);
                 if one.tucks { super::fitted::moved(&mut m, &part, k as u32, t, &|p| one.on.tucked(p)); continue }
