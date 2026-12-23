@@ -332,7 +332,8 @@ pub fn of_look(look: &Look, names: &[String], notes: &mut Vec<String>) -> Vec<Ma
             Some(Laid { of: read[at].clone()?, by: [[c * scale[0], s * scale[1], off[0]], [-s * scale[0], c * scale[1], off[1]]] })
         };
         let (p, x) = (&m["pbrMetallicRoughness"], &m["extensions"]);
-        let mut o = Material { name: name.clone(), tint: true, ..Default::default() };
+        // What a recipe says a material is, is its colour: the vertices of a body hold wear and dirt.
+        let mut o = Material { name: name.clone(), tint: !crate::tex::stuff::is_said(m), ..Default::default() };
         o.color = three(&p["baseColorFactor"], [1.; 3]);
         o.alpha = n(&p["baseColorFactor"][3], 1.);
         o.color_map = pic(&p["baseColorTexture"]);

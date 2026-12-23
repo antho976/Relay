@@ -1,6 +1,7 @@
 //! The camera: a lens on a 36 mm picture, or a flat view; put so that what is asked for fills the
 //! picture, and focused.
 
+use super::mood::Spot;
 use super::sample::disc;
 use relay_mesh::math::{add, cross, dot, len, mul, sub, unit, V3};
 
@@ -39,11 +40,16 @@ pub struct View {
     pub fstop: Option<f32>,
     /// A place that is sharp; the subject's near side when not said.
     pub focus: Option<V3>,
+    /// What of the picture is to fill it, and how many metres round a place.
+    pub on: Option<Spot>,
+    pub near: Option<f32>,
+    /// `to` and `focus` said by name.
+    pub named: [Option<Spot>; 2],
 }
 
 impl Default for View {
     fn default() -> View {
-        View { turn: 30., tilt: 15., roll: 0., from: None, to: None, lens: 85., flat: false, across: None, fill: 0.86, fstop: None, focus: None }
+        View { turn: 30., tilt: 15., roll: 0., from: None, to: None, lens: 85., flat: false, across: None, fill: 0.86, fstop: None, focus: None, on: None, near: None, named: [None, None] }
     }
 }
 

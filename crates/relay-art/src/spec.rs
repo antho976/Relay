@@ -426,6 +426,7 @@ lights    up to 16, watts as in Blender: {"area":at,"to":at,"size":m|[w,h],"roun
 env       a colour, "sky.hdr", {"file","turn","power"}, or {"top","horizon","ground","fall","windows":[{"way","full","end","color","power"}]}.
           With lights or env there is no set, unless light is said too.
 camera    fitted to the subject. {turn=30, tilt=15, lens=85 mm, fill=.86, roll, fstop, focus:at} or {from:at, to:at}, or
+          {on:"head"} | {on:"Hood"} | {on:"spine_04:.5@0", near:.15}: close on a bone, a material, a thing or a place, near: metres round it; or
           {flat:True, across: metres} with no perspective. "front" "side" "back" "top" are flat. turn 0 is the front (-Y).
 size      1024 | [w, h].   sizes=[256,64]: smaller copies of the same picture.   bits=16.   out="a/b.png"
 floor     "shadow" (only what falls on it) | colour or mat (paper curving up behind) | {shadow:0..1, mat, curve, z}

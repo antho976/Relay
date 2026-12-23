@@ -34,8 +34,8 @@ smoke     "SM_Censer" | "MaterialName" | "bone" | [x, y, z] | {from, off, kind, 
           five move by time; fire, torch, explosion and magic give light. It is a real simulation, lit, and casts shadow.
 rays      True | "window" "slats" "leaves" | {from, to, angle, gobo, color, power}: a beam from high behind, cut into shafts.
           Any {"spot": ...} light takes gobo="window"|"slats"|"leaves"|"rays" too.
-motes     embers sparks dust ash snow | {kind, many, size, color, glow, blur} | a list. Near ones are large and soft.
-halo      True | "double" "rays" | {at: place or bone, r, width, color, power, style}: a thin ring of light behind the head.
+motes     embers sparks dust ash snow | {kind, many, size, glow, blur: each times the usual, 1; color} | a list. Near ones are large and soft.
+halo      True | "double" "rays" | {at: place or bone, r: metres, width: times the usual, color, power, style}: a thin ring of light behind the head.
 background "glow" "clouds" "cavern" "hall" | {mood, color, dark, power, at:[across, down]}: what is far behind, drawn, not modelled.
 light     also hero forge moon crypt: strong light from behind, little from before.
 vignette  0..1.   grade: warm cold gold noir teal | {warm, contrast, colour, shadows, lights}
@@ -204,7 +204,8 @@ pub fn bundle(name: &str) -> Res<Map<String, Value>> {
     Ok(m)
 }
 
-fn spot(v: &Value, what: &str) -> Res<Spot> {
+/// A place in the picture: `[x, y, z]`, or a name as `draw::find` knows them.
+pub fn spot(v: &Value, what: &str) -> Res<Spot> {
     v.as_str().map(|s| Spot::Of(s.into(), [0.; 3])).or_else(|| nums::<3>(v).filter(|p| p.iter().all(|x| x.is_finite())).map(Spot::At)).ok_or_else(|| format!("{what} is a place [x, y, z], or the name of a thing, a material or a bone in the picture, not {v}"))
 }
 
@@ -315,7 +316,7 @@ impl Mood {
                 let h = Opts::of(v, "halo", &["at", "r", "width", "color", "power", "style"])?;
                 let style = h.text("style")?.unwrap_or("ring").to_string();
                 one_of("halo", &style, HALOS)?;
-                Some(HaloAsk { at: h.get("at").map(|v| spot(v, "halo `at`")).transpose()?, r: h.get("r").map(|_| h.part("r", 1., 1e-5, 1e5)).transpose()?, width: h.part("width", 1., 0.05, 20.)?, color: h.color("color")?.unwrap_or([1., 0.78, 0.42]), power: h.part("power", 1., 0., 1000.)?, style })
+                Some(HaloAsk { at: h.get("at").map(|v| spot(v, "halo `at`")).transpose()?, r: h.get("r").map(|_| h.part("r", 1., 1e-5, 1e5)).transpose()?, width: h.part("width", 1., 0.05, 20.).map_err(|e| e + ": it is times the usual, 1, not metres")?, color: h.color("color")?.unwrap_or([1., 0.78, 0.42]), power: h.part("power", 1., 0., 1000.)?, style })
             }
         };
         let rays = match o.get("rays") {

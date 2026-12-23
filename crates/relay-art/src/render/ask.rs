@@ -472,8 +472,21 @@ fn view(v: &Value) -> Res<View> {
         };
         return Ok(View { turn, tilt, flat: true, ..or });
     }
-    let o = Opts::of(v, "camera", &["turn", "tilt", "roll", "from", "to", "lens", "flat", "across", "fill", "fstop", "focus"])?;
+    let o = Opts::of(v, "camera", &["turn", "tilt", "roll", "from", "to", "on", "near", "lens", "flat", "across", "fill", "fstop", "focus"])?;
     let from = o.v3("from")?;
+    // A place, or a name that is looked up once the picture's things stand.
+    let place = |n: &str| match o.get(n).map(|v| super::mood::spot(v, &format!("camera `{n}`"))).transpose()? {
+        Some(super::mood::Spot::At(p)) => Ok((Some(p), None)),
+        named => Ok::<_, String>((None, named)),
+    };
+    let ((to, to_named), (focus, focus_named)) = (place("to")?, place("focus")?);
+    let on = o.get("on").map(|v| super::mood::spot(v, "camera `on`")).transpose()?;
+    if on.is_none() && o.get("near").is_some() {
+        return Err("camera `near` is how many metres round `on` are shown: say camera={\"on\": \"head\", \"near\": .25}".into());
+    }
+    if on.is_some() && (o.get("to").is_some() || o.get("across").is_some()) {
+        return Err("camera has `on` and `to` or `across`: `on` says what is looked at and fits it already".into());
+    }
     if from.is_some() && (o.get("turn").is_some() || o.get("tilt").is_some()) {
         return Err("camera has `from` and `turn` or `tilt`: a place says where it looks from already".into());
     }
@@ -481,8 +494,8 @@ fn view(v: &Value) -> Res<View> {
     let tilt = o.part("tilt", or.tilt, -90., 90.)?;
     Ok(View {
         // Straight down is a map: its top is away from the front, unless it is said to be turned.
-        turn: o.num("turn", if tilt.abs() == 90. { 0. } else { or.turn })?, tilt, roll: o.num("roll", 0.)?, from, to: o.v3("to")?, lens: o.part("lens", or.lens, 8., 2000.)?,
-        flat: o.flag("flat", across.is_some())?, across, fill: o.part("fill", or.fill, 0.05, 1.)?, fstop: o.get("fstop").map(|_| o.part("fstop", 8., 0.1, 100.)).transpose()?, focus: o.v3("focus")?,
+        turn: o.num("turn", if tilt.abs() == 90. { 0. } else { or.turn })?, tilt, roll: o.num("roll", 0.)?, from, to, lens: o.part("lens", or.lens, 8., 2000.)?,
+        flat: o.flag("flat", across.is_some())?, across, fill: o.part("fill", or.fill, 0.05, 1.)?, fstop: o.get("fstop").map(|_| o.part("fstop", 8., 0.1, 100.)).transpose()?, focus, on, near: o.get("near").map(|_| o.part("near", 1., 1e-5, 1e5)).transpose()?, named: [to_named, focus_named],
     })
 }
 

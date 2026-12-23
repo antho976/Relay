@@ -130,29 +130,71 @@ fn top(points: &[V3]) -> Option<(V3, Option<f32>)> {
     Some((at, Some(len(size) / 2.)))
 }
 
+/// The corners of what bears a name: a thing, or what of it is of a material, as it is in the file or
+/// as the recipe called it before it was painted.
+fn part_of(name: &str, g: &Given, clip: Option<&crate::rig::Clip>, cell: &Cell) -> Option<Vec<V3>> {
+    let xf = g.place(cell);
+    let whole = g.ask.of == name || g.figure.name == name;
+    let own = |i: Option<usize>, layer: &'static str| i.map(|i| (layer, i as u32));
+    let pick = own(g.mats.iter().position(|m| m.name == name), "mat").or_else(|| own(g.figure.named.iter().position(|n| n == name), "named")).or_else(|| own(g.figure.parts.iter().position(|n| n == name), "part"));
+    if !whole && pick.is_none() {
+        return None;
+    }
+    let m = g.mesh(clip, cell);
+    let faces = pick.filter(|_| !whole).map(|(layer, i)| (m.u32s(layer), i));
+    let points: Vec<V3> = m.corner_verts.iter().enumerate().filter(|(c, _)| faces.is_none_or(|(of, i)| of.map_or(0, |f| f[c / 3]) == i)).map(|(_, v)| xf.point(m.positions[*v as usize])).collect();
+    (!points.is_empty()).then_some(points)
+}
+
+/// What the camera is told to fill the picture with, of all that is in it.
+fn close(s: &Spot, near: Option<f32>, tall: f32, given: &[Given], clips: &[Option<&crate::rig::Clip>], cells: &[Cell], points: &[V3]) -> Result<Vec<V3>, String> {
+    let mut out: Vec<V3> = Vec::new();
+    for c in cells {
+        let own = match s { Spot::Of(n, _) => given.iter().zip(clips).find_map(|(g, clip)| part_of(n, g, *clip, c)), Spot::At(_) => None };
+        match (own, near) {
+            (Some(own), None) => out.extend(own),
+            // So far round the middle of it, whatever is there.
+            (own, near) => {
+                let r = near.unwrap_or(tall * 0.12);
+                let p = match own {
+                    Some(own) => { let (lo, hi) = own.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(a, b), p| (std::array::from_fn(|k| a[k].min(p[k])), std::array::from_fn(|k| b[k].max(p[k])))); mul(add(lo, hi), 0.5) }
+                    None => placed(s, given, clips, c)?.0,
+                };
+                let there: Vec<V3> = points.iter().filter(|q| len(sub(**q, p)) < r).copied().collect();
+                if there.len() < 12 {
+                    out.extend((0..6).map(|k| { let mut q = p; q[k / 2] += if k % 2 == 0 { r } else { -r }; q }));
+                }
+                out.extend(there);
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Where a named part of the picture is: the top of a thing or of what is made of a material, or a bone.
 fn find(name: &str, given: &[Given], clips: &[Option<&crate::rig::Clip>], cell: &Cell) -> Result<(V3, Option<f32>), String> {
     let mut all: Vec<&str> = Vec::new();
     for (g, clip) in given.iter().zip(clips) {
-        let xf = g.place(cell);
-        let whole = g.ask.of == name || g.figure.name == name;
-        if whole {
-            let m = g.mesh(*clip, cell);
-            if let Some(p) = top(&m.corner_verts.iter().map(|v| xf.point(m.positions[*v as usize])).collect::<Vec<_>>()) {
-                return Ok(p);
-            }
+        if let Some(p) = part_of(name, g, *clip, cell).and_then(|p| top(&p)) {
+            return Ok(p);
         }
-        if let Some(i) = g.mats.iter().position(|m| m.name == name) {
-            let m = g.mesh(*clip, cell);
-            let of = m.u32s("mat");
-            let points = m.corner_verts.iter().enumerate().filter(|(c, _)| of.map_or(0, |f| f[c / 3]) as usize == i).map(|(_, v)| xf.point(m.positions[*v as usize])).collect::<Vec<_>>();
-            if let Some(p) = top(&points) {
-                return Ok(p);
-            }
-        }
-        if let Some(j) = g.figure.joint(name) {
+        // A bone, or a place on it as a recipe says one: `head+0,.1,.12`, `spine_04:.5@0`. It goes with the bone.
+        if let Some(j) = g.figure.joint(name.split(['+', ':', '@']).next().unwrap_or(name)) {
             let pose = clip.map_or_else(|| g.figure.rest(), |c| c.at(g.ask.time + cell.time));
-            return Ok((xf.point(crate::rig::globals(&g.figure.joints, &pose)[j].t), None));
+            let now = crate::rig::globals(&g.figure.joints, &pose)[j];
+            let xf = g.place(cell);
+            if g.figure.joints[j].name == name {
+                return Ok((xf.point(now.t), None));
+            }
+            let rest = crate::rig::globals(&g.figure.joints, &g.figure.rest());
+            let bones = crate::rig::mount::bones(&g.figure, &rest);
+            let at = if name.contains('@') {
+                crate::rig::mount::point(&bones, &relay_mesh::bvh::Bvh::of(&g.figure.mesh), name)?.0
+            } else {
+                let [x, y, z, ..] = crate::star_lines::look(&bones, name).map_err(|e| e.to_string())?;
+                [x as f32, y as f32, z as f32]
+            };
+            return Ok((xf.point(now.point(crate::rig::math::Trs::at(at).from(&rest[j]).t)), None));
         }
         all.push(&g.figure.name);
         all.extend(g.mats.iter().map(|m| m.name.as_str()));
@@ -261,7 +303,22 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
     points.iter().for_each(|p| (0..3).for_each(|k| (lo[k], hi[k]) = (lo[k].min(p[k]), hi[k].max(p[k]))));
     let mid = mul(add(lo, hi), 0.5);
     let r = points.iter().map(|p| len(sub(*p, mid))).fold(0f32, f32::max).max(1e-5);
-    let eye = ask.camera.fit(ask.size, points.iter().copied(), mid, r);
+    let mut camera = ask.camera.clone();
+    for (k, s) in ask.camera.named.iter().enumerate() {
+        let at = s.as_ref().map(|s| placed(s, given, &clips, &cells[0])).transpose()?.map(|p| p.0);
+        let to = if k == 0 { &mut camera.to } else { &mut camera.focus };
+        *to = to.or(at);
+    }
+    let eye = match &camera.on {
+        None => camera.fit(ask.size, points.iter().copied(), mid, r),
+        Some(s) => {
+            let some = close(s, camera.near, hi[2] - lo[2], given, &clips, &cells, &points)?;
+            let (lo, hi) = some.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(a, b), p| (std::array::from_fn(|k| a[k].min(p[k])), std::array::from_fn(|k| b[k].max(p[k]))));
+            let mid = mul(add(lo, hi), 0.5);
+            let r = some.iter().map(|p| len(sub(*p, mid))).fold(0f32, f32::max).max(1e-5);
+            camera.fit(ask.size, some.iter().copied(), mid, r)
+        }
+    };
     // How far off along the view it begins and ends, for its depth.
     let span = points.iter().map(|p| dot(sub(eye.at, *p), eye.back)).fold([f32::MAX, f32::MIN], |a, z| [a[0].min(z), a[1].max(z)]);
     drop(points);

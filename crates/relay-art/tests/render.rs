@@ -379,6 +379,31 @@ fn a_tile_of_the_recipe_is_what_a_thing_is_made_of() {
     assert!(v["error"]["message"].as_str().unwrap().contains("did you mean \"T_Bumps\""), "{v}");
 }
 
+/// A camera told what to look at by name: a small red ball on a tall post fills the picture it is asked to.
+#[test]
+fn a_camera_is_put_close_on_what_it_is_told() {
+    let t = Tree::new("close", "f = Figure(\"SK_A\")\nf.human(tris=4000)\nf.add(solid.ball(.03), \"Gem\", at=\"spine_04:.5@0\")\nf.done()\nmaterial(\"Gem\", color=\"#ff0000\")\n");
+    let s = Service::new(Default::default());
+    let red = |camera: Value| {
+        let a = t.call(&s, json!({"of": "SK_A", "camera": camera, "size": 96, "samples": 16, "fresh": true, "out": "c.png", "background": "#000000", "light": "soft"}));
+        assert_eq!(a["ok"], true, "{a}");
+        let (w, h, b) = open(&t.read(&json!("c.png")));
+        let n = b.len() / (w * h);
+        b.chunks(n).filter(|p| p[0] > 60 && p[1] < p[0] / 3 && p[2] < p[0] / 3).count() as f32 / (w * h) as f32
+    };
+    let far = red(json!({"turn": 0, "tilt": 0}));
+    assert!(far < 0.01, "{far}");
+    for on in [json!({"on": "Gem"}), json!({"on": "spine_04:.5@0", "near": 0.05})] {
+        let mut c = json!({"turn": 0, "tilt": 0});
+        c.as_object_mut().unwrap().extend(on.as_object().unwrap().clone());
+        let near = red(c);
+        assert!(near > 0.2, "{on}: {near}");
+    }
+    let bad = |camera: Value| t.call(&s, json!({"of": "SK_A", "camera": camera, "size": 32}))["error"]["message"].as_str().unwrap().to_string();
+    assert!(bad(json!({"on": "hed"})).contains("head"));
+    assert!(bad(json!({"near": 0.2})).contains("`on`") && bad(json!({"on": "head", "to": [0, 0, 1]})).contains("`on`"));
+}
+
 #[test]
 fn what_cannot_be_drawn_says_what_can() {
     let t = Tree::new("wrong", RECIPE);
