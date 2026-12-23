@@ -46,7 +46,7 @@ art_spec("clips") animation, and looking at it; art_spec("physics") heaps, falls
 "#;
 
 /// Every topic, for the tools' own texts.
-pub const TOPICS: &str = "core, solids, modelling, generators, sculpt, figures, armour, cloth, physics, clips, textures, render, show, review, checks, layout or perf";
+pub const TOPICS: &str = "core, solids, modelling, generators, sculpt, figures, armour, cloth, physics, clips, textures, materials, render, atmosphere, show, review, checks, layout or perf";
 
 /// Shapes worked on after they are made.
 const SOLIDS: &str = r#"A solid is a shape to work on before it joins an asset with a.add(solid, mat). Every call gives a new solid.
@@ -361,7 +361,7 @@ A human() body: f.texture(tex.body(f, skin="#c68a6b", eyes="#5d6b3f", hair="#3a2
   freckles=0, scalp, rough=.5, seed=1, under="#6b7078", top=True) | {"Boot": tex.like("leather")}): pores, lips, cheeks, brows, knuckles, nails, eyes and
   teeth where that body has them, more pixels on the head and eyes. It wears plain shorts and a top of colour `under`; top=False:
   a grown one's shorts alone. Any "#hex" skin does; 2048 for a face seen close.
-Coats: tex.layer(color, rough, metal, height, mask, fill=0, glow, multiply=False)
+Coats: tex.layer(color, rough, metal, height, mask, fill=0, glow, multiply=False, alpha)   alpha: 0 cuts a hole
   color "#hex" or tex.ramp(field, [colours]); the rest numbers or fields; height is metres (grain .00003, plank gap -.002);
   mask 0 to 1; fill=1 buries the height under it. What is not named stays as it was.
 Fields (numbers over the surface; + - * and tex.min/tex.max join them, field.invert() is 1 - field):
@@ -400,8 +400,8 @@ a.texture({"Blade": tex.like("steel", wear=.6), "Grip": tex.like("leather", colo
 
 See it: art_view(recipe, "SM_X") lit; overlay= uv (red: overlaps) checker clay maps color normal orm ao rough metal height
 edge glow. zoom=4, at=[x,y,z] to look close; a tile by its name. The build line has coverage, stretch, px_per_m, notes.
-Wax, skin and marble let light in, which a colour can only hint at: their shade is warm, not grey. In a game give their
-material subsurface; in art_render soft=.
+Glow, veils, glass, skin, wax, lace, velvet, lacquer: what no picture says is material("Name", like="wax"), and it is so in
+renders, views and the game: art_spec("materials").
 Size: 500 to 1000 px_per_m for what is held or worn, 250 for furniture; walls and floors want a tile. Changing only
 colours repaints and bakes nothing. A pattern under two pixels cannot show: notes say which."##;
 
@@ -414,12 +414,12 @@ What a call says goes over what the recipe's render says. Same ask, same bytes; 
 of        "SM_X", a figure, a file, or a list of them or of {"of","at","rot","scale","clip","time","mats","seen","figure"}.
           Left out: all that put(..) placed, or the only asset. seen=False: lights and shadows but no picture of it.
 mats      {"MatName" | "*": what}. what: "#hex", a stuff by name ("Gold", "FrostedGlass", "RedPlastic", "Walnut"), or
-          {like, color, rough, metal, coat, coat_rough, glass, ior, depth, thin, emit, power, soft, shine, alpha, wear, dirt,
+          {like, color, rough, metal, coat, coat_rough, glass, ior, depth, thin, emit, power, soft, shine, alpha, sheer, sheen, wear, dirt,
           color_map, normal_map, orm_map, emit_map, tile, uvscale}. Not said: read from the file, or guessed from the name (notes say so).
           Glass: {"glass":1,"color":"#dff5ee","depth":.6} has that colour through .6 m of it; "thin":True is a pane with no
           thickness. tile="T_Stone": a tex.tile of this recipe, colour, bumps and roughness, at its own size; a color, like or
           rough said beside it keeps only the bumps under those. Floors take it too. A hollow in glass is a body inside with {"glass":1,"ior":1}. soft: metres light goes under skin, wax, jade.
-light     studio (default: dark round it, clean shines) product (white, soft) icon day sunset night soft none,
+light     studio (default: dark round it, clean shines) product (white, soft) icon day sunset night soft hero forge moon crypt none,
           or {preset, power, turn}. A set stands round the camera and grows with the subject.
 lights    up to 16, watts as in Blender: {"area":at,"to":at,"size":m|[w,h],"round":False,"power":W,"color":c}
           {"ball":at,"r":m} {"spot":at,"to":at,"angle":deg,"soft":0..1} {"sun":way to it,"angle":deg,"power":W/m2}. seen: in the picture too.
@@ -431,6 +431,9 @@ size      1024 | [w, h].   sizes=[256,64]: smaller copies of the same picture.  
 floor     "shadow" (only what falls on it) | colour or mat (paper curving up behind) | {shadow:0..1, mat, curve, z}
 background "clear" (default, real alpha, glass too) | colour | "env"
 tone      neutral (colours as given) | agx (film) | aces | plain (Blender's Standard: strong gold and pink). exposure=stops, bloom=.3
+mood haze fog smoke rays motes halo vignette grade: art_spec("atmosphere"). mood="saint" is a whole look in one word.
+draft     True: a look in a second, 512 px, before the real one.
+video     True | {seconds, fps=24, turn=360, clip}: an .mp4 (out="x.webm" for that) that goes round it or plays its clip, and a strip to look at.
 sheet     {"turns": 8 | [degrees], "frames": 8, "clip": "Walk", "cols", "gap"}: a grid, a row a turn, all at one scale, with a
           .json of each frame's x, y, turn, time and the pivot. size is one cell's. Turntable: {"turns": 24}, one row with "cols": 24.
 glow      True: what gives light also alone, beside the picture, to add on top in the game.
@@ -535,6 +538,8 @@ Texture findings: uv_overlap, uv_outside, uv_stretch, unpainted, texels, texture
 Measure before you look: a bottle on a table is touching; 2 cm above it is near and floating."#,
         "render" => RENDER,
         "review" => crate::review::topic::REVIEW,
+        "materials" | "material" => crate::tex::stuff::SPEC,
+        "atmosphere" | "effects" | "effect" => crate::render::mood::SPEC,
         "perf" => r#"Everything is cached by content: a changed number rebuilds one part of one asset. Moving lines or adding
 comments rebuilds nothing. Big costs: AO (ao=0 to skip, or smaller ao reach), many lathe/tube segments, and
 pictures (each 768x768 sheet is about 790 tokens). Prefer art_query and the build's numbers to pictures."#,

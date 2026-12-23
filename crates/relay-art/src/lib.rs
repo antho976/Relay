@@ -8,8 +8,10 @@ pub mod cache;
 pub mod check;
 pub mod cloth;
 pub mod daemon;
+pub mod effect;
 pub mod engine;
 pub mod finish;
+pub mod fluid;
 pub mod gltf;
 pub mod hull;
 pub mod mcp;
@@ -40,6 +42,7 @@ mod star_tex;
 mod star_world;
 mod starlib;
 pub mod threads;
+pub mod video;
 pub mod view;
 pub mod world;
 
@@ -93,6 +96,7 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
     });
     result.map_err(|e| error(file, e))?;
     let mut recipe = store.recipe.into_inner();
+    tex::stuff::settle(&mut recipe, store.stuffs.into_inner()).map_err(|(at, message)| RecipeError { at, message, fix: None })?;
     for a in &recipe.assets {
         if a.done.is_none() {
             recipe.warnings.push(recipe::Warning { at: a.span.clone(), message: format!("{} was started but never done(), so it is not built", a.name), fix: "end it with .done()".to_string() });

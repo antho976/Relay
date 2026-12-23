@@ -203,6 +203,8 @@ fn mat_methods(builder: &mut MethodsBuilder) {
 
 fn ready(name: &str, l: &mats::Look) -> anyhow::Result<Vec<Layer>> {
     mats::made(name, l).map(|m| m.layers).ok_or_else(|| match nearest(name, &mats::NAMES) {
+        // Not a picture, but how light goes through it or lies on it.
+        _ if crate::tex::stuff::KINDS.contains(&name) => anyhow::anyhow!("{name:?} is not painted: material(\"<its material>\", like={name:?}) makes it so (art_spec materials); a pattern on it is tex.like() of another, or none"),
         Some(n) => anyhow::anyhow!("no ready material {name:?}; did you mean {n:?}?"),
         None => anyhow::anyhow!("no ready material {name:?}; there are {}", mats::NAMES.join(", ")),
     })
@@ -695,12 +697,12 @@ pub fn tex(builder: &mut GlobalsBuilder) {
 
     /// One coat. What it does not name stays as it was under it.
     fn layer<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, heap: Heap<'v>) -> anyhow::Result<LayerValue> {
-        let b = bind("layer", &["color", "rough", "metal", "height", "mask", "fill", "glow", "multiply"], 0, &args.items, &kwargs)?;
+        let b = bind("layer", &["color", "rough", "metal", "height", "mask", "fill", "glow", "multiply", "alpha"], 0, &args.items, &kwargs)?;
         let f = |n: &str| b.get(n).map(|v| field(v, &b.what(n))).transpose();
         let paint = |n: &str| b.get(n).map(|v| colors(v, heap, &b.what(n))).transpose();
-        let l = Layer { color: paint("color")?, rough: f("rough")?, metal: f("metal")?, height: f("height")?, mask: f("mask")?, fill: b.f64("fill", 0.)?.clamp(0., 1.), glow: paint("glow")?, multiply: b.bool("multiply", false)? };
-        if l.color.is_none() && l.rough.is_none() && l.metal.is_none() && l.height.is_none() && l.glow.is_none() && l.fill == 0. {
-            anyhow::bail!("layer() says nothing: give it color, rough, metal, height or glow");
+        let l = Layer { color: paint("color")?, rough: f("rough")?, metal: f("metal")?, height: f("height")?, mask: f("mask")?, fill: b.f64("fill", 0.)?.clamp(0., 1.), glow: paint("glow")?, multiply: b.bool("multiply", false)?, alpha: f("alpha")? };
+        if l.color.is_none() && l.rough.is_none() && l.metal.is_none() && l.height.is_none() && l.glow.is_none() && l.alpha.is_none() && l.fill == 0. {
+            anyhow::bail!("layer() says nothing: give it color, rough, metal, height, glow or alpha");
         }
         if let Some(Field::Num(h)) = &l.height {
             if h.abs() > 0.05 {
@@ -801,6 +803,53 @@ pub fn tex(builder: &mut GlobalsBuilder) {
         r.tiles.push(t);
         Ok(NoneType)
     }
+}
+
+/// `material("Veil", like="veil", sheer=.6)`, read.
+pub(crate) fn stuff_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<crate::tex::stuff::Stuff> {
+    use crate::tex::stuff::{Stuff, KINDS};
+    let b = bind("material", &["name", "like", "color", "rough", "metal", "glow", "power", "sheer", "glass", "ior", "depth", "soft", "coat", "coat_rough", "sheen", "sheen_color", "cut", "two_sided", "emit"], 1, args, kwargs)?;
+    let heap = eval.heap();
+    let name = b.string("name", "")?;
+    if name.is_empty() {
+        anyhow::bail!("material() needs the name a part's `mat` has");
+    }
+    let mut s = match b.get("like") {
+        None => Stuff::default(),
+        Some(_) => {
+            let k = b.string("like", "")?;
+            Stuff::like(&k.to_lowercase()).ok_or_else(|| match nearest(&k, KINDS) {
+                Some(n) => anyhow::anyhow!("no material() is like {k:?}; did you mean {n:?}?"),
+                None => anyhow::anyhow!("no material() is like {k:?}; there are {}. A metal, wood or cloth to paint is tex.like(...)", KINDS.join(", ")),
+            })?
+        }
+    };
+    let part = |k: &str, lo: f64, hi: f64| -> anyhow::Result<Option<f64>> {
+        b.get(k).map(|v| num(v, &b.what(k)).and_then(|x| if (lo..=hi).contains(&x) { Ok(x) } else { anyhow::bail!("{} goes from {lo} to {hi}, is {x}", b.what(k)) })).transpose()
+    };
+    let paint = |k: &str| b.get(k).map(|v| color(v, heap, &b.what(k))).transpose();
+    s.name = name;
+    s.span = here(eval, &store(eval)?.file);
+    s.color = paint("color")?.or(s.color);
+    s.glow = paint("glow")?.or(paint("emit")?).or(s.glow);
+    s.sheen_color = paint("sheen_color")?.or(s.sheen_color);
+    for (k, hi, to) in [("rough", 1., &mut s.rough), ("metal", 1., &mut s.metal), ("power", 1e4, &mut s.power), ("coat_rough", 1., &mut s.coat_rough), ("cut", 1., &mut s.cut)] {
+        *to = part(k, 0., hi)?.or(*to);
+    }
+    (s.ior, s.depth) = (part("ior", 1., 4.)?.or(s.ior), part("depth", 1e-6, 1e5)?.or(s.depth));
+    for (k, hi, to) in [("sheer", 1., &mut s.sheer), ("glass", 1., &mut s.glass), ("soft", 1., &mut s.soft), ("coat", 1., &mut s.coat), ("sheen", 1., &mut s.sheen)] {
+        *to = part(k, 0., hi)?.unwrap_or(*to);
+    }
+    if b.get("two_sided").is_some() {
+        s.two_sided = Some(b.bool("two_sided", true)?);
+    }
+    if s.sheer > 0. && (s.glass > 0. || s.cut.is_some()) {
+        anyhow::bail!("material({:?}) is sheer, and {}: a cloth seen through, glass, or one with holes cut, one of them", s.name, if s.glass > 0. { "glass" } else { "cut" });
+    }
+    if s == (Stuff { name: s.name.clone(), span: s.span.clone(), ..Default::default() }) {
+        anyhow::bail!("material({:?}) says nothing: like=\"veil\", or glow, sheer, glass, soft, coat, sheen, cut, color, rough, metal", s.name);
+    }
+    Ok(s)
 }
 
 /// `texture(...)` of an asset or a figure, read; its material names are looked at later.

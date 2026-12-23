@@ -426,7 +426,7 @@ pub fn import(bytes: &[u8], name: &str) -> Result<Finished, String> {
     }
     let mesh = main.ok_or("no mesh")?;
     let name = meshes.iter().map(mesh_name).find(|n| !n.starts_with("UCX_") && !n.is_empty()).unwrap_or_else(|| name.to_string());
-    let worn = doc["materials"].as_array().into_iter().flatten().filter(|m| !m["pbrMetallicRoughness"]["baseColorTexture"].is_null()).filter_map(|m| m["name"].as_str().map(str::to_string)).collect();
+    let worn = doc["materials"].as_array().into_iter().flatten().filter(|m| !m["pbrMetallicRoughness"]["baseColorTexture"].is_null() || crate::tex::stuff::is_said(m)).filter_map(|m| m["name"].as_str().map(str::to_string)).collect();
     Ok(Finished { name, mesh, mats: slots, collision, timings: Default::default(), notes: Vec::new(), maps: None, worn })
 }
 

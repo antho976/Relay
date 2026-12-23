@@ -586,7 +586,7 @@ fn material_of(f: &crate::rig::Figure, k: u32) -> String {
 /// An asset's file with its pictures in it, wherever the recipe puts them for the game.
 fn asset_file(b: &crate::engine::Built) -> Cow<'_, [u8]> {
     match b.finished.maps.as_ref().filter(|m| !m.out.within()) {
-        Some(m) => Cow::Owned(crate::gltf::write_glb(&crate::finish::Finished { maps: Some(within(m)), ..b.finished.clone() })),
+        Some(m) => Cow::Owned(crate::tex::stuff::dressed(crate::gltf::write_glb(&crate::finish::Finished { maps: Some(within(m)), ..b.finished.clone() }), &b.stuffs)),
         None => Cow::Borrowed(&b.glb),
     }
 }

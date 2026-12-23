@@ -175,7 +175,7 @@ impl Body {
             };
             match &self.file {
                 File::Asset(b) => {
-                    let whole = b.finished.maps.as_ref().filter(|m| !m.out.within()).map(|m| crate::gltf::write_glb(&crate::finish::Finished { maps: Some(within(m)), ..b.finished.clone() }));
+                    let whole = b.finished.maps.as_ref().filter(|m| !m.out.within()).map(|m| crate::tex::stuff::dressed(crate::gltf::write_glb(&crate::finish::Finished { maps: Some(within(m)), ..b.finished.clone() }), &b.stuffs));
                     match Figure::read(whole.as_ref().unwrap_or(&b.glb), &self.name) {
                         Ok(f) => of(&f),
                         Err(_) => Arc::new(self.mats.iter().map(|n| by_name(n)).collect()),

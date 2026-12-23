@@ -25,9 +25,10 @@ relay-solid, the drawing the v5 window already uses.
 | Textures | `tex/`, `star_tex.rs` | `texture()` and `tex.*`: UVs, baking, painting by code, repeating tiles, their checks and pictures (see Textures) |
 | Pictures | `view.rs` | A 2x2 sheet (front, side, top, three-quarter) coloured by material, wear, dirt or part; before/after compare |
 | Renders | `render/` | Finished pictures: a CPU path tracer over relay-mesh's BVH, its cleaning filter, tone curves, sprite sheets (see Renders) |
+| Air and effects | `fluid/`, `render/volume.rs`, `render/mood.rs`, `effect/`, `video.rs` | Smoke and fire from a small simulation, light in haze, moods; flipbooks for the game; films through ffmpeg (see Atmosphere) |
 | Showing | `show.rs` | What the person sees in the Viewport tab of Relay's window: the last eight steps and their `.glb` files, kept up with builds (see Showing it) |
 | Daemon | `daemon.rs`, `service.rs` | One per user at `$XDG_RUNTIME_DIR/relay-art.sock`, JSON lines; started by the first call in a process group of its own, outside the calling chat's, gone after 10 idle minutes or once a new build is installed over it; every path confined to the request's worktree, and in a Relay session to its write roots |
-| Faces | `main.rs`, `mcp.rs`, `plugins/art` | `relay-art <call>` and `relay art <call>`; `relay art-mcp` (the Art plugin's MCP server) with art_spec, art_build, art_check, art_query, art_where, art_view, art_diff, art_export, art_rig, art_film, art_convert, art_render, art_match, art_review, art_brief, art_snap, art_show |
+| Faces | `main.rs`, `mcp.rs`, `plugins/art` | `relay-art <call>` and `relay art <call>`; `relay art-mcp` (the Art plugin's MCP server) with art_spec, art_build, art_check, art_query, art_where, art_view, art_diff, art_export, art_rig, art_film, art_convert, art_render, art_effect, art_match, art_review, art_brief, art_snap, art_show |
 
 relay-art is its own Cargo workspace: Starlark turns on serde_json's `arbitrary_precision`, which
 changed how relay-bus, relay-chat and relay-arbiter read numbers when it was unified with them (it
@@ -53,6 +54,7 @@ relay-art review art/guard.star                     # every check, one verdict, 
 relay-art brief art/guard.star '{"asset": "SK_Guard", "set": {"must": ["halo behind the head"]}}'
 relay-art snap art/guard.star                       # what moved since the last time
 relay-art show art/guard.star '{"of": "Guard", "clip": "Walk"}'   # for the person, in the Viewport tab
+relay-art effect fire '{"out": "Content/FX/T_Fire.png"}'   # a flipbook of a simulated fire, lit for Unreal and Godot
 relay-art stop
 ```
 
@@ -463,6 +465,34 @@ Sparser versions and broken pieces wear the same pictures as the whole: their fi
 What it does not do: (no UDIMs), no compressed pictures for phones
 (ASTC), no separate position or id maps, no text on decals.
 
+### What no picture says
+
+`material("Veil", like="veil")`, anywhere in a recipe, says what a slot is beyond colour, shine and metal: seen through,
+glass, light under the surface, a coat, a sheen, a glow over 1, holes. `relay-art spec materials` has the 23 ready ones
+and every option. It is said once (`tex/stuff.rs`) and read by all that draws or writes the slot:
+
+| Said | In the `.glb` | In Unreal (`ue_model {art}`) | Godot 4.7 reads of it |
+| --- | --- | --- | --- |
+| `sheer` | alpha, BLEND, two-sided, `diffuse_transmission` | `M_Art_Sheer`: translucent, lit at each pixel, two-sided foliage | alpha, two-sided |
+| `glass` | `transmission`, `volume`, `ior` | `M_Art_Glass`: thin translucent, its tint, refraction | nothing: a solid colour |
+| `soft` | `extras.relay` (`soft`, `under`) | `M_Art_Skin` and a profile `SSP_<name>` | nothing |
+| `coat` | `clearcoat` | `M_Art_Coat`: clear coat | nothing |
+| `sheen` | `sheen` | `M_Art_Cloth`: cloth | nothing |
+| `cut` and `tex.layer(alpha=)` | MASK, two-sided, alpha in the colour picture | `M_Art_Leaf`: masked, two-sided foliage | all |
+| `glow`, `power` | emissive and `emissive_strength` | the strength on the instance | all |
+
+- `manifest.json` lists the same under `materials`, for each asset that has any, so a script for another engine need not read
+  the `.glb`; with `engine="godot"` it also says what to set by hand there (`godot`).
+- A slot that is painted and is one of these gets a set of pictures of its own, and a material with it (`M_Shrine_Lace`).
+- **Sheer cloth is not drawn by chance.** The eye's path parts in two, one lit on the cloth and one going on through it, each
+  weighed by its share, so a veil has the noise of a wall. From the side it is denser, as weave is. In Unreal it is
+  translucent and lit at each pixel for the same reason: a dithered mask needs frames to settle, and a still has one.
+- Unreal draws no Nanite mesh with a translucent part, so the import leaves it off for a mesh that has one: make a lantern's glass
+  an asset of its own.
+- **Not run in an editor.** The names the import uses were looked up in the source of 5.8.2 and 5.9.0 and the script runs against
+  stand-ins (`unreal_py/tests/run_art.py`). The step for a real one is written (`lamp` in `real_import.py`):
+  `RELAY_UE_ENGINE=... cargo test -p relay-cli --bin relay what_a_real_editor -- --ignored`.
+
 ## Renders
 
 `art_render` draws finished pictures (icons, sprites, menu and promo art) by following paths of light
@@ -488,6 +518,8 @@ numbers whether to look again. A picture whose ask, models and textures have not
 - **Surfaces:** glTF's metal and roughness with its textures, a clear coat, glass that is rough or
   coloured by depth, thin panes, light under skin and wax, vertex wear and dirt. No light is made or
   lost: a white thing in white light cannot be seen (a test, within 2.5%, for eight materials).
+- **What the file or `material()` says counts:** alpha, glow strength, transmission, coat, sheen and light under the surface of any
+  `.glb`; `mats=` goes over it with the same words (`sheer`, `sheen`, `glow`).
 - **Glass lets shadow rays straight through, tinted,** so what stands in a glass case is lit
   cleanly. Bright patterns gathered by a lens need `caustics=True`, which is slow and grainy.
 - **Light found once is shared:** what falls on matte places a path meets second hand is kept in
@@ -514,9 +546,50 @@ Time and memory (release build, 16 threads, other work running) are in `docs/per
 a 512 px icon in a second or two, a 1080p studio picture in 5 to 7 s, glass in a white room at 1080p in 13 to 15 s,
 all under 270 MB. A large picture is drawn and cleaned in bands, so its size costs little memory.
 
-Not done: `.exr` skies (`.hdr` is read), hair, fog,
+`draft=True` answers in half a second at 512 px, two with haze and smoke in it (24 samples at most, coarse air), to place things by.
+A recipe's own `size` is made small for it, keeping its shape.
+
+Not done: `.exr` skies (`.hdr` is read), hair,
 motion blur, displacement, lamps seen through `caustics=False` glass as bright patterns, and an
 alpha of its own for each colour.
+
+## Atmosphere
+
+A picture of a place has air in it. `relay-art spec atmosphere` lists all of this; each is an option of
+`render()` like any other:
+
+```python
+render("Saint", of=["SK_Saint", "SM_Censer"], mood="saint", smoke="SM_Censer")
+```
+
+- **Moods.** `mood="saint"` (or `hero`, `forge`, `moonlit`, `crypt`, `battle`) is light, haze, motes, what
+  is far behind, bloom, vignette, tone and grade in one word; whatever else is said goes over it.
+- **Haze and fog** are said by how much they hide of what is far behind. The light in them is found
+  before the picture is drawn: from the lamps, shadows and all, on a net of the eye's own (150 columns, 64
+  deep), and what is thrown on and on, on a coarse one, a few rounds whose rest is worked out from how fast
+  they fall. A ray of the eye then only reads along its way, so air adds no noise and is kept out of the
+  cleaning filter: it cannot blotch.
+- **Smoke** (`incense smoke steam chimney dust fire torch explosion magic`) is a real simulation: air on a
+  grid of 48 to 96 places across, made free of pressure by multigrid, with its whirls kept up, and one to
+  two million points carried by it, so that a thread stays a thread. Fire gives light. From a name it leaves the top of
+  that thing, a chain it hangs by left aside; from a bone it follows it. A cloud is made once in a process and kept.
+- **Motes** near the eye are large and soft, as a lens has them. **Halo** is a thin ring that gives light.
+  **Rays** is a beam cut by a pattern, which any spot can have (`gobo`).
+- **What a test holds it to:** white smoke in white light cannot be seen (0.01 of 255 off in the mean),
+  air that is not there changes no pixel, and the same ask is the same bytes on any number of threads.
+
+**Effects for the game** (`art_effect`, no recipe): the same simulation as a flipbook with alpha, a power of two
+a side, every place of its grid a frame. A loop's last frames give way to those before its first. Beside it: `_6P` and `_6N`, the light it
+gives back from six sides (Unreal's six way lighting; the last one's alpha is what glows), `_MV`, how it moves
+to the next frame, `_N` when asked, and a `.json` with cols, rows, fps, where its source is in a
+frame, and what to type into Unreal and Godot. It looks straight through the smoke, so one sheet serves any light.
+
+**Films** (`video=True`, or an `out` ending in `.mp4` or `.webm`): a picture that goes round its subject or plays its clip, and
+`art_film` with `video=true`. ffmpeg on PATH writes it (H.264 at a quality that hides its own work); without it an animated .png is written and a note says so.
+
+Weak: smoke does not go round what stands in its way; fire lights things by a few balls of light, so a
+wall right beside a flame is lit evenly; haze has no colour of its own by depth (blue far off): say `color`.
+Timings: `docs/perf/ART-ATMOSPHERE-2026-12-23.md`.
 
 ## Showing it
 
@@ -681,7 +754,8 @@ What to know:
 `art_export(..., engine="godot")` (`--godot` on the command line) writes the same models under the names
 Godot's importer acts on: hulls end in `-convcolonly`, so they become collision shapes instead of a
 second visible mesh, and looping clips end in `-loop`, so they loop. Read back from
-Godot 4.7 to be sure of both. Wear and dirt stay in the vertex colours for a shader. Godot makes its own LODs.
+Godot 4.7 to be sure of both. What it reads of `material()` is in the table under Textures; for the rest `godot` in the manifest names
+the switch of its StandardMaterial3D. Wear and dirt stay in the vertex colours for a shader. Godot makes its own LODs.
 A `_LOD1` or broken piece of a painted model still names the whole's material and holds no pictures:
 give it that material in the scene. Pictures beside a model want `green="godot"` in `texture()`; `out="dds"` gives ones it loads as they are.
 

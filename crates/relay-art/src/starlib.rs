@@ -25,6 +25,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub struct Store {
     pub file: String,
     pub recipe: RefCell<Recipe>,
+    /// What `material()` said, until the whole recipe is read.
+    pub stuffs: RefCell<Vec<crate::tex::stuff::Stuff>>,
 }
 
 pub(crate) fn store<'a>(eval: &'a Evaluator) -> anyhow::Result<&'a Store> {
@@ -787,7 +789,7 @@ pub fn globals(builder: &mut GlobalsBuilder) {
         if name.is_empty() || name.contains(['/', '\\', '.']) {
             anyhow::bail!("an asset name is a file name: letters, digits and _ ({name:?})");
         }
-        r.assets.push(AssetRecipe { name: name.to_string(), parts: Vec::new(), hulls: Vec::new(), done: None, texture: None, span });
+        r.assets.push(AssetRecipe { name: name.to_string(), parts: Vec::new(), hulls: Vec::new(), done: None, texture: None, stuffs: Vec::new(), span });
         Ok(AssetHandle { index: r.assets.len() - 1, name: name.to_string() })
     }
 
@@ -878,6 +880,17 @@ pub fn globals(builder: &mut GlobalsBuilder) {
         let span = here(eval, &s.file);
         let round4 = |x: f64| (x * 1e4).round() / 1e4;
         s.recipe.borrow_mut().placed.push(Placed { mesh, at: at.map(round4), rot, kind: kind.to_string(), props: map, span });
+        Ok(NoneType)
+    }
+
+    /// What a material is beyond its colour: it glows, is seen through, has a coat (docs/ART.md, "Textures").
+    fn material<'v>(#[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<NoneType> {
+        let new = crate::star_tex::stuff_of(&args.items, &kwargs, eval)?;
+        let mut all = store(eval)?.stuffs.borrow_mut();
+        if let Some(had) = all.iter().find(|s| s.name == new.name) {
+            anyhow::bail!("material({:?}) was said already at {}", new.name, had.span);
+        }
+        all.push(new);
         Ok(NoneType)
     }
 

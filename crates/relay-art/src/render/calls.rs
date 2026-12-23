@@ -11,6 +11,7 @@ use crate::finish::Finished;
 use crate::rig::Figure;
 use crate::tex::{Kind, Maps, Out};
 use crate::service::{fail, inside, write_atomic, Service};
+use rayon::prelude::*;
 use relay_mesh::math::Xf;
 use serde_json::{json, Map, Value};
 use std::cell::RefCell;
@@ -112,7 +113,7 @@ impl Reader<'_> {
         };
         self.seen.borrow_mut().update(&o.built.key);
         let beside = o.built.finished.maps.as_ref().filter(|m| !m.out.within());
-        let whole = beside.map(|m| crate::gltf::write_glb(&Finished { maps: Some(within(m)), ..o.built.finished.clone() }));
+        let whole = beside.map(|m| crate::tex::stuff::dressed(crate::gltf::write_glb(&Finished { maps: Some(within(m)), ..o.built.finished.clone() }), &o.built.stuffs));
         Ok(Arc::new(Figure::read(whole.as_ref().unwrap_or(&o.built.glb), name).map_err(fail)?))
     }
 }
@@ -189,6 +190,19 @@ impl Service {
         if let Some(r) = recipe.iter().flat_map(|r| &r.renders).find(|r| Some(r.name.as_str()) == pick) {
             said = r.ask.clone();
         }
+        // A draft of a picture the recipe has a size for is a small one all the same.
+        if own.get("draft") == Some(&json!(true)) && !own.contains_key("size") {
+            let small = |n: f64, top: f64| (n * (512. / top).min(1.)).round().max(16.);
+            match said.get("size").cloned() {
+                Some(Value::Number(n)) => { said.insert("size".into(), json!(small(n.as_f64().unwrap_or(512.), n.as_f64().unwrap_or(512.)))); }
+                Some(Value::Array(a)) => {
+                    let a: Vec<f64> = a.iter().filter_map(Value::as_f64).collect();
+                    let top = a.iter().copied().fold(1., f64::max);
+                    said.insert("size".into(), json!(a.iter().map(|x| small(*x, top)).collect::<Vec<_>>()));
+                }
+                _ => {}
+            }
+        }
         said.extend(own);
         let ask = Ask::read(&Value::Object(said)).map_err(fail)?;
 
@@ -256,7 +270,7 @@ impl Service {
             let stem = Path::new(&first).file_stem().and_then(|s| s.to_str()).unwrap_or("render").to_string();
             if ask.sheet.is_some() { format!("{stem}.sheet") } else { stem }
         }).as_str());
-        let out = ask.out.clone().unwrap_or_else(|| format!(".relay-art/renders/{name}.png"));
+        let out = ask.out.clone().unwrap_or_else(|| format!(".relay-art/renders/{name}.{}", if ask.video.is_some() { "mp4" } else { "png" }));
         inside(root, &out)?;
         let kept = format!(".relay-art/renders/{name}.last.json");
         let key = {
@@ -271,6 +285,9 @@ impl Service {
         }
 
         let d = draw(&given, &ask, world, floor).map_err(fail)?;
+        if let Some(film) = &ask.video {
+            return self.filmed(root, &d, film, &ask, (&name, &out, &kept, &key), notes);
+        }
         let mut files: Vec<(String, Vec<u8>)> = vec![(out.clone(), d.print.png(ask.deep))];
         let mut v = json!({"name": name, "path": out, "width": d.print.size[0], "height": d.print.size[1]});
         if let Some(g) = &d.glow {
@@ -322,6 +339,40 @@ impl Service {
         }
         let made: Vec<Value> = files.iter().map(|(p, b)| json!([p, blake3::hash(b).to_hex().as_str()])).collect();
         write_atomic(&inside(root, &kept)?, json!({"key": key, "files": made, "answer": v}).to_string().as_bytes()).map_err(|e| fail(format!("{kept}: {e}")))?;
+        Ok(v)
+    }
+
+    /// Writes a film and eight of its pictures side by side to look at.
+    fn filmed(&self, root: &Path, d: &super::draw::Drawn, film: &super::ask::VideoAsk, ask: &Ask, (name, out, kept, key): (&str, &str, &str, &str), notes: Vec<String>) -> Answer {
+        // A film has nothing behind it but what is drawn there: where nothing is, the grey a picture is shown on.
+        let frames: Vec<Vec<u8>> = d.film.par_iter().map(|p| crate::video::flat(&p.rgba8(), [118; 3])).collect();
+        let f = crate::video::Film { frames: &frames, size: d.print.size, fps: film.fps };
+        let to = inside(root, out)?;
+        let room = to.parent().unwrap_or(root);
+        std::fs::create_dir_all(room).map_err(|e| fail(format!("{}: {e}", room.display())))?;
+        let e = crate::video::encode(&f, film.webm, room);
+        let stem = out.rsplit_once('.').map_or(out, |s| s.0);
+        let path = format!("{stem}{}", e.end);
+        let (small, size) = crate::video::strip(&f, 8, SHOWN * 4 / 3);
+        let see = format!(".relay-art/views/{name}.film.png");
+        let mut v = json!({"name": name, "path": path, "width": d.print.size[0], "height": d.print.size[1], "fps": film.fps, "bytes": e.bytes.len(), "preview": see, "tokens": (size[0] * size[1]).div_ceil(750)});
+        for (k, x) in d.report.as_object().into_iter().flatten() {
+            v[k] = x.clone();
+        }
+        let mut all = d.report["notes"].as_array().cloned().unwrap_or_default();
+        all.extend(notes.into_iter().chain(e.note).map(Value::from));
+        if ask.back == super::ask::Back::Clear && ask.mood.behind.is_none() {
+            all.push("a film has no clear pixels, so nothing is grey: background says a colour or a mood".into());
+        }
+        if !all.is_empty() {
+            v["notes"] = json!(all);
+        }
+        let files = [(path, e.bytes), (see, crate::video::png_rgb(&small, size))];
+        for (p, b) in &files {
+            write_atomic(&inside(root, p)?, b).map_err(|e| fail(format!("{p}: {e}")))?;
+        }
+        let made: Vec<Value> = files.iter().map(|(p, b)| json!([p, blake3::hash(b).to_hex().as_str()])).collect();
+        write_atomic(&inside(root, kept)?, json!({"key": key, "files": made, "answer": v}).to_string().as_bytes()).map_err(|e| fail(format!("{kept}: {e}")))?;
         Ok(v)
     }
 

@@ -5,6 +5,7 @@
 use super::paint::{light, pixels, seen};
 use super::{Kind, Maps};
 use crate::finish::Finished;
+use super::stuff::Stuff;
 use crate::gltf::palette;
 use crate::view::{PaneInfo, Sheet, Views, GROUND};
 use rayon::prelude::*;
@@ -93,11 +94,15 @@ struct Worn {
     normal: Option<Mips>,
     orm: Option<Mips>,
     glow: Option<Mips>,
+    /// How much of it is there, where its colour picture says so.
+    holes: Option<(usize, Vec<u8>)>,
     size: f32,
 }
 
 struct Stage<'a> {
     f: &'a Finished,
+    /// What each material is beyond its pictures.
+    stuffs: Vec<Option<Stuff>>,
     tree: Wide,
     /// One a material, where it has any.
     worn: Vec<Option<Worn>>,
@@ -129,12 +134,14 @@ fn room(d: V3, rough: f32, eye: V3) -> V3 {
 }
 
 impl Stage<'_> {
-    fn new(f: &Finished, show: Show) -> Stage<'_> {
+    fn new<'a>(f: &'a Finished, stuffs: &[Stuff], show: Show) -> Stage<'a> {
+        let stuffs = f.mats.iter().map(|m| stuffs.iter().find(|s| s.name == *m).cloned()).collect();
         let worn: Vec<Option<Worn>> = f.mats.par_iter().map(|m| {
             let maps = f.maps.as_ref()?.of(m)?;
             let read = |k: Kind| maps.get(k).and_then(|b| Mips::read(b));
             let ((color, normal), (orm, glow)) = rayon::join(|| rayon::join(|| read(Kind::Color), || read(Kind::Normal)), || rayon::join(|| read(Kind::Orm), || read(Kind::Glow)));
-            Some(Worn { color, normal, orm, glow, size: maps.size as f32 })
+            let holes = maps.has_holes().then(|| maps.get(Kind::Color).and_then(|b| super::paint::holes(b))).flatten();
+            Some(Worn { color, normal, orm, glow, holes, size: maps.size as f32 })
         }).collect();
         let m = &f.mesh;
         let (uv, slot) = (m.v2s("uv"), m.u32s("mat"));
@@ -145,12 +152,17 @@ impl Stage<'_> {
             (flat / m.face_area(t).max(1e-12)).sqrt() * size
         })).collect();
         let (lo, hi) = m.bounds().unwrap_or_default();
-        Stage { f, tree: Bvh::of(m).wide(), worn, dense, show, lift: len(sub(hi, lo)) * 2e-5 + 1e-5 }
+        Stage { f, stuffs, tree: Bvh::of(m).wide(), worn, dense, show, lift: len(sub(hi, lo)) * 2e-5 + 1e-5 }
     }
 
     /// The light a ray brings back; `px`: how many metres a pixel is there; `soft`: which part of
     /// the key's face its shadow is asked of.
     fn light(&self, from: V3, way: V3, px: f32, soft: V3) -> Option<V3> {
+        self.seen(from, way, px, soft, 0)
+    }
+
+    /// `past`: how many clear or cut away faces it has come through.
+    fn seen(&self, from: V3, way: V3, px: f32, soft: V3, past: u32) -> Option<V3> {
         let h = self.tree.ray(from, way, f32::MAX)?;
         let m = &self.f.mesh;
         let t = h.tri as usize;
@@ -167,6 +179,22 @@ impl Stage<'_> {
         let slot = m.u32s("mat").map_or(0, |s| s[t]) as usize;
         let worn = self.worn.get(slot).and_then(Option::as_ref);
         let (mut base, mut rough, mut metal, mut ao, mut lit) = (palette(crate::seed_of(self.f.mats.get(slot).map_or("", |s| s))).map(|x| light(x as f64 * 0.8) as f32), 0.75, 0., 1., [0.; 3]);
+        let stuff = self.stuffs.get(slot).and_then(Option::as_ref).filter(|_| self.show == Show::Textured);
+        let on = || self.seen(add(p, mul(way, self.lift)), way, px, soft, past + 1);
+        if let Some((n, a)) = worn.and_then(|w| w.holes.as_ref()).filter(|_| past < 32) {
+            let at = |x: f32| ((x.rem_euclid(1.) * *n as f32) as usize).min(n - 1);
+            if (a[at(1. - uv[1]) * n + at(uv[0])] as f64) < stuff.and_then(|s| s.cut).unwrap_or(0.5) * 255. {
+                return on();
+            }
+        }
+        if let Some(s) = stuff.filter(|_| worn.is_none()) {
+            let g = s.guess();
+            (base, rough, metal) = (g.0.map(|x| x as f32), g.1.max(0.05) as f32, g.2 as f32);
+            // No brighter than keeps its colour.
+            let g = s.glow.unwrap_or_default();
+            let top = g[0].max(g[1]).max(g[2]).max(1e-6);
+            lit = g.map(|x| (x / top * (top * s.power.unwrap_or(1.)).min(1.1)) as f32);
+        }
         if let Some(w) = worn {
             let level = (px * self.dense[t] / 1.4).max(1.).log2().round() as usize;
             if let Some(c) = &w.color {
@@ -234,11 +262,20 @@ impl Stage<'_> {
         let vis = 0.5 / (nl.max(0.01) * (nv * nv * (1. - a2) + a2).sqrt() + nv * (nl.max(0.) * nl.max(0.) * (1. - a2) + a2).sqrt()).max(1e-3);
         let glint = (d * vis * shade * 1.7).min(12.);
         let fr = (1. - dot(eye, half).max(0.)).powi(5);
-        Some(std::array::from_fn(|k| {
+        let own: V3 = std::array::from_fn(|k| {
             let diffuse = base[k] * (1. - metal) * (above[k] * 0.55 * ao + shade * [1.5, 1.46, 1.38][k]);
             let shine = spec[k] * (f0[k] * sa + sb) * seen_ao + glint * (f0[k] + (1. - f0[k]) * fr);
             diffuse + shine + lit[k]
-        }))
+        });
+        // Cloth hides more from the side; glass hides its rim, and tints what is behind it.
+        let clear = stuff.map_or(0., |s| if s.sheer > 0. { (s.sheer as f32).powf(1. / nv.max(0.1)) } else { s.glass as f32 * (1. - (1. - nv).powi(3)) });
+        if clear <= 0. || past >= 32 {
+            return Some(own);
+        }
+        // The grey the picture is drawn on, where nothing is behind.
+        let behind = on().unwrap_or([0.028, 0.03, 0.034]);
+        let glass = stuff.is_some_and(|s| s.sheer <= 0.);
+        Some(std::array::from_fn(|k| if glass { own[k] * (1. - clear) + spec[k] * 0.12 + behind[k] * base[k] * clear } else { own[k] * (1. - clear) + behind[k] * clear }))
     }
 }
 
@@ -314,8 +351,8 @@ impl Camera {
 }
 
 /// A painted model lit, one view or the sheet of four.
-pub fn lit(f: &Finished, show: Show, views: Views, size: u32, eye: Eye) -> Sheet {
-    let stage = Stage::new(f, show);
+pub fn lit(f: &Finished, stuffs: &[Stuff], show: Show, views: Views, size: u32, eye: Eye) -> Sheet {
+    let stage = Stage::new(f, stuffs, show);
     let size = size.clamp(64, 4096);
     let layout: Vec<(Views, u32, u32)> = if views == Views::Sheet { vec![(Views::Front, 0, 0), (Views::Side, 1, 0), (Views::Top, 0, 1), (Views::Solid, 1, 1)] } else { vec![(views, 0, 0)] };
     let cells = if views == Views::Sheet { 2 } else { 1 };

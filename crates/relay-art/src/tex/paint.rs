@@ -75,7 +75,7 @@ pub fn flat_layer(l: &Layer) -> Layer {
     }
     let paint = |p: &Option<Paint>| p.as_ref().map(|p| match p { Paint::Ramp(f, c) => Paint::Ramp(flat(f), c.clone()), p => p.clone() });
     let of = |f: &Option<Field>| f.as_ref().map(flat);
-    Layer { color: paint(&l.color), glow: paint(&l.glow), rough: of(&l.rough), metal: of(&l.metal), height: of(&l.height), mask: of(&l.mask), ..l.clone() }
+    Layer { color: paint(&l.color), glow: paint(&l.glow), rough: of(&l.rough), metal: of(&l.metal), height: of(&l.height), mask: of(&l.mask), alpha: of(&l.alpha), ..l.clone() }
 }
 
 /// How each part of a mesh lies: its middle, and its three ways, the longest first.
@@ -451,7 +451,9 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
 
     // Colours, and the ways the surface faces.
     let glows = coats.iter().any(|l| l.glow.is_some());
+    let clear = coats.iter().any(|l| l.alpha.is_some());
     let mut color = vec![0u8; side * side * 3];
+    let mut there = vec![255u8; if clear { side * side } else { side }];
     let deep = 1 + usize::from(ask.deep);
     let mut normal = vec![128u8; side * side * 3 * deep];
     let mut orm = vec![0u8; side * side * 3];
@@ -479,14 +481,15 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
         // Rows go down, green goes up.
         [one(near(-1, 0), near(1, 0)), one(near(0, 1), near(0, -1))]
     };
-    let rows = color.par_chunks_mut(side * 3).zip(normal.par_chunks_mut(side * 3 * deep)).zip(orm.par_chunks_mut(side * 3)).zip(glow.par_chunks_mut(if glows { side * 3 } else { 1 }));
-    let sums: Vec<[f64; 4]> = rows.enumerate().map_init(|| (Vec::new(), Vec::new(), Vec::new()), |(m, v, c), (y, (((color, normal), orm), glow))| {
+    let rows = color.par_chunks_mut(side * 3).zip(normal.par_chunks_mut(side * 3 * deep)).zip(orm.par_chunks_mut(side * 3)).zip(glow.par_chunks_mut(if glows { side * 3 } else { 1 })).zip(there.par_chunks_mut(if clear { side } else { 1 }));
+    let sums: Vec<[f64; 4]> = rows.enumerate().map_init(|| (Vec::new(), Vec::new(), Vec::new()), |(m, v, c), (y, ((((color, normal), orm), glow), there))| {
         let mut sum = [0f64; 4];
         ctx.row(y, |b, coats, from| {
             let n = b.p.len();
             let (mut col, mut rough, mut metal, mut lit) = (vec![[0.21f32; 3]; n], vec![0.6f32; n], vec![0f32; n], vec![[0f32; 3]; n]);
+            let mut on = vec![1f32; if clear { n } else { 0 }];
             for l in coats {
-                if l.color.is_none() && l.rough.is_none() && l.metal.is_none() && l.glow.is_none() || !cover(l, b, &scene, m) {
+                if l.color.is_none() && l.rough.is_none() && l.metal.is_none() && l.glow.is_none() && l.alpha.is_none() || !cover(l, b, &scene, m) {
                     continue;
                 }
                 if let Some(p) = &l.color {
@@ -500,6 +503,10 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
                         run(f, b, &scene, v);
                         to.iter_mut().zip(v.iter()).zip(m.iter()).for_each(|((o, v), m)| *o += (v - *o) * m);
                     }
+                }
+                if let Some(f) = &l.alpha {
+                    run(f, b, &scene, v);
+                    on.iter_mut().zip(v.iter()).zip(m.iter()).for_each(|((o, v), m)| *o += (v - *o) * m);
                 }
                 if let Some(p) = &l.glow {
                     colour(p, b, &scene, v, c);
@@ -523,6 +530,9 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
                 orm[x] = byte(v[i] * small);
                 orm[x + 1] = byte(rough[i].clamp(0.03, 1.));
                 orm[x + 2] = byte(metal[i]);
+                if clear {
+                    there[from + i] = byte(on[i]);
+                }
                 if glows {
                     (0..3).for_each(|k| glow[x + k] = byte(seen(lit[i][k])));
                 }
@@ -547,6 +557,14 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
         let from = spread(ask.faces, side, ask.margin);
         rayon::join(|| rayon::join(|| fill::<3>(&mut color, &from, None), || if ask.deep { fill(&mut normal, &from, Some([128, 0, 128, 0, 255, 255])) } else { fill(&mut normal, &from, Some([128, 128, 255])) }), || rayon::join(|| fill::<3>(&mut orm, &from, None), || if glows { fill(&mut glow, &from, Some([0; 3])) }));
     }
+    // A set none of whose own coats cuts a hole is as solid as ever.
+    let clear = clear && there.iter().any(|a| *a < 255);
+    if clear {
+        if ask.tile.is_none() {
+            fill::<1>(&mut there, &spread(ask.faces, side, ask.margin), Some([0]));
+        }
+        color = color.as_chunks::<3>().0.iter().zip(&there).flat_map(|(c, a)| [c[0], c[1], c[2], *a]).collect();
+    }
     let gray = |v: &[f32], n: usize, on: &dyn Fn(usize) -> bool, lo: f32, hi: f32| -> Vec<u8> {
         let step = n.div_ceil(1024);
         let m = n / step;
@@ -555,7 +573,7 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
         png(&g, m, png::ColorType::Grayscale)
     };
     let mut files: Vec<(Kind, Arc<Vec<u8>>)> = Vec::new();
-    let ((a, b), (c, d)) = rayon::join(|| rayon::join(|| png(&color, side, png::ColorType::Rgb), || if ask.deep { png_deep(&normal, side) } else { png(&normal, side, png::ColorType::Rgb) }), || rayon::join(|| png(&orm, side, png::ColorType::Rgb), || glows.then(|| png(&glow, side, png::ColorType::Rgb))));
+    let ((a, b), (c, d)) = rayon::join(|| rayon::join(|| png(&color, side, if clear { png::ColorType::Rgba } else { png::ColorType::Rgb }), || if ask.deep { png_deep(&normal, side) } else { png(&normal, side, png::ColorType::Rgb) }), || rayon::join(|| png(&orm, side, png::ColorType::Rgb), || glows.then(|| png(&glow, side, png::ColorType::Rgb))));
     files.extend([(Kind::Color, Arc::new(a)), (Kind::Normal, Arc::new(b)), (Kind::Orm, Arc::new(c))]);
     files.extend(d.map(|d| (Kind::Glow, Arc::new(d))));
     if tall {
@@ -633,6 +651,14 @@ pub fn pixels(bytes: &[u8]) -> Result<(usize, Vec<[u8; 3]>), String> {
     let i = r.next_frame(&mut buf).map_err(|e| e.to_string())?;
     let n = i.color_type.samples();
     Ok((i.width as usize, buf[..i.buffer_size()].chunks_exact(n).map(|p| if n < 3 { [p[0]; 3] } else { [p[0], p[1], p[2]] }).collect()))
+}
+
+/// How much of each pixel of a picture is there, and its width; none where it does not say.
+pub fn holes(bytes: &[u8]) -> Option<(usize, Vec<u8>)> {
+    let mut r = png::Decoder::new(std::io::Cursor::new(bytes)).read_info().ok()?;
+    let mut buf = vec![0; r.output_buffer_size()?];
+    let i = r.next_frame(&mut buf).ok()?;
+    (i.color_type == png::ColorType::Rgba).then(|| (i.width as usize, buf[..i.buffer_size()].as_chunks::<4>().0.iter().map(|p| p[3]).collect()))
 }
 
 /// The pixels of a colour picture of ours from 0 to 255, as fine as they are written.

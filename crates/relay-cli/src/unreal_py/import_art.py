@@ -471,10 +471,12 @@ lies = {}  # picture -> where it is, when that is another folder: the engine's o
 SLOTS = {"color": "BaseColorMap", "normal": "NormalMap", "orm": "ORMMap", "glow": "EmissiveMap"}
 
 
-def our_parent():
-    if asset_exists(PARENT):
-        return load(PARENT, "material")
-    folder, name = PARENT.rsplit("/", 1)
+def our_parent(way=""):
+    """M_Art, or the one of ours for what one graph cannot be: `way` is Sheer, Glass, Leaf, Skin, Coat or Cloth."""
+    path = PARENT + ("_" + way if way else "")
+    if asset_exists(path):
+        return load(path, "material")
+    folder, name = path.rsplit("/", 1)
     m = tools.create_asset(name, folder, unreal.Material, unreal.MaterialFactoryNew())
     P, S = unreal.MaterialProperty, unreal.MaterialSamplerType
     link = edit.connect_material_expressions
@@ -509,7 +511,13 @@ def our_parent():
     tint = new(unreal.MaterialExpressionVectorParameter, -900, -450, parameter_name="Color", default_value=unreal.LinearColor(1, 1, 1, 1))
     edit.connect_material_property(product(color, "RGB", tint, "", -650), "", P.MP_BASE_COLOR)
     seen = product(color, "A", tint, "A", -450)
-    edit.connect_material_property(seen, "", P.MP_OPACITY)
+    if way == "Sheer":
+        # Looked at from the side more of the cloth is in the way.
+        side = new(unreal.MaterialExpressionFresnel, -300, -350, exponent=1.5)
+        link(seen, "", side, "BaseReflectFractionIn")
+        edit.connect_material_property(side, "", P.MP_OPACITY)
+    elif way != "Glass":
+        edit.connect_material_property(seen, "", P.MP_OPACITY)
     edit.connect_material_property(seen, "", P.MP_OPACITY_MASK)
     edit.connect_material_property(picture("NormalMap", "/Engine/EngineMaterials/FlatNormal", S.SAMPLERTYPE_NORMAL, -200), "RGB", P.MP_NORMAL)
     orm = picture("ORMMap", "/Engine/EngineMaterials/DefaultDiffuse_TC_Masks", S.SAMPLERTYPE_MASKS, 100)
@@ -521,18 +529,83 @@ def our_parent():
         edit.connect_material_property(product(used, "", number(called, value, y), "", y), "", onto)
     glow = new(unreal.MaterialExpressionVectorParameter, -900, 1500, parameter_name="Emissive", default_value=unreal.LinearColor(0, 0, 0, 1))
     edit.connect_material_property(product(picture("EmissiveMap", white, S.SAMPLERTYPE_COLOR, 1250), "RGB", glow, "", 1350), "", P.MP_EMISSIVE_COLOR)
+    special_ways(m, way, new, number, link, tint)
     # Else a body, a mesh drawn many times over or a Nanite one shows the engine's checker.
     for use in ("used_with_skeletal_mesh", "used_with_morph_targets", "used_with_instanced_static_meshes", "used_with_nanite"):
         m.set_editor_property(use, True)
-    edit.recompile_material(m)
+    bad = edit.recompile_material(m)
+    if way and bad:
+        say("wrong", "%s does not compile: %s" % (name, "; ".join(str(b) for b in bad)[:300]))
     touch(m)
     say("new", name)
     return m
 
 
+def special_ways(m, way, new, number, link, tint):
+    """How the light is worked out for a material that is more than a surface, and the pins only it has."""
+    M, P = unreal.MaterialShadingModel, unreal.MaterialProperty
+    if way in ("Sheer", "Glass"):
+        # Translucent and lit at each pixel. A dithered mask would need many frames to settle: speckles in a still.
+        m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+        m.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
+        # Before the lens: a cloth on a figure is as sharp or soft as the figure.
+        m.set_editor_property("translucency_pass", unreal.MaterialTranslucencyPass.MTP_BEFORE_DOF)
+    if way in ("Sheer", "Leaf"):
+        m.set_editor_property("two_sided", True)
+        # Light on the far side of it is seen on this one.
+        m.set_editor_property("shading_model", M.MSM_TWO_SIDED_FOLIAGE)
+        lit = new(unreal.MaterialExpressionMultiply, -500, 1700)
+        link(tint, "", lit, "A")
+        link(number("Through", 0.45, 1750), "", lit, "B")
+        edit.connect_material_property(lit, "", P.MP_SUBSURFACE_COLOR)
+    elif way == "Glass":
+        m.set_editor_property("shading_model", M.MSM_THIN_TRANSLUCENT)
+        out = new(unreal.MaterialExpressionThinTranslucentMaterialOutput, -300, 1700)
+        link(new(unreal.MaterialExpressionVectorParameter, -900, 1700, parameter_name="Tint", default_value=unreal.LinearColor(1, 1, 1, 1)), "", out, "TransmittanceColor")
+        solid = new(unreal.MaterialExpressionOneMinus, -500, 1900)
+        link(number("Transmission", 1.0, 1900), "", solid, "Input")
+        edit.connect_material_property(solid, "", P.MP_OPACITY)
+        m.set_editor_property("refraction_method", unreal.RefractionMode.RM_INDEX_OF_REFRACTION)
+        edit.connect_material_property(number("IOR", 1.5, 2050), "", P.MP_REFRACTION)
+    elif way == "Skin":
+        m.set_editor_property("shading_model", M.MSM_SUBSURFACE_PROFILE)
+    elif way == "Coat":
+        m.set_editor_property("shading_model", M.MSM_CLEAR_COAT)
+        edit.connect_material_property(number("Coat", 1.0, 1700), "", P.MP_CUSTOM_DATA0)
+        edit.connect_material_property(number("CoatRoughness", 0.04, 1850), "", P.MP_CUSTOM_DATA1)
+    elif way == "Cloth":
+        m.set_editor_property("shading_model", M.MSM_CLOTH)
+        edit.connect_material_property(new(unreal.MaterialExpressionVectorParameter, -900, 1700, parameter_name="Sheen", default_value=unreal.LinearColor(0.6, 0.6, 0.6, 1)), "", P.MP_SUBSURFACE_COLOR)
+        edit.connect_material_property(number("Cloth", 1.0, 1900), "", P.MP_CUSTOM_DATA0)
+
+
+def profile_for(mi, special):
+    """How far light wanders under a skin, wax or marble is an asset of its own: SSP_ beside the instance."""
+    path = "%s/SSP_%s" % (package(mi).rsplit("/", 1)[0], short(package(mi))[3:])
+    had = asset_exists(path)
+    p = load(path, "subsurface profile") if had else tools.create_asset(short(path), path.rsplit("/", 1)[0], unreal.SubsurfaceProfile, unreal.SubsurfaceProfileFactory())
+    s = p.get_editor_property("settings")
+    skin = [max(0.02, min(1.0, c)) for c in special["under"]]
+    # Red goes farthest in what is warm; white stone lets all go alike.
+    most = max(skin)
+    for key, value in (("enable_burley", True), ("enable_mean_free_path", True), ("surface_albedo", unreal.LinearColor(*(skin + [1.0]))),
+                       ("mean_free_path_color", unreal.LinearColor(*([(c / most) ** 2 for c in skin] + [1.0]))), ("mean_free_path_distance", max(0.1, min(50.0, special["scatter_cm"]))), ("world_unit_scale", 1.0)):
+        s.set_editor_property(key, value)
+    p.set_editor_property("settings", s)
+    touch(p)
+    if not had:
+        say("new", short(path))
+    mi.set_editor_property("override_subsurface_profile", True)
+    mi.set_editor_property("subsurface_profile", p)
+
+
+def see_through(material):
+    return material["alpha"] == "BLEND" or (material.get("special") or {}).get("kind") == "Glass"
+
+
 def fitting(parent):
     """The names a parent of the project's has for what ours calls BaseColorMap, Color and so on."""
-    if package(parent) == PARENT:
+    if package(parent).startswith(PARENT):
         return None
     out = {}
     for getter, wanted in ((edit.get_texture_parameter_names, (("BaseColorMap", ("basecolor", "albedo", "diffuse", "color", "colour", "_bc")), ("NormalMap", ("normal",)), ("ORMMap", ("orm", "occlusionroughness", "packed", "rma", "mask")), ("EmissiveMap", ("emissive", "glow")))),
@@ -564,6 +637,9 @@ def looks(material, folder):
               "UseRoughnessMap": float(painted), "UseMetallicMap": float(painted), "UseOcclusionMap": float(painted and (material["dark"] or bare))}
     if bare and "glow" in pictures:
         values["Emissive"] = [1.0, 1.0, 1.0, 1.0]
+    for name, value in (material.get("special") or {}).items():
+        if name not in ("kind", "scatter_cm", "under"):
+            values[name] = value + [1.0] if isinstance(value, list) else value
     maps = dict((SLOTS[as_what], at(name)) for as_what, name in pictures.items())
     return values, maps
 
@@ -578,13 +654,17 @@ def instance(material, folder, body, path=None):
         parent = load(ARGS["material"], "material")
     else:
         parent = had.get_editor_property("parent") if kind(had) == "MaterialInstanceConstant" else None
-        parent = parent or our_parent()
+        # One of ours goes with what the material is now; one somebody chose stays.
+        if parent is None or package(parent).startswith(PARENT):
+            parent = our_parent((material.get("special") or {}).get("kind", ""))
     named = fitting(parent)
     if named is not None:
         for name in sorted(set(maps) - set(named)):
             say("notes", "%s has no parameter for %s; name it in the graph, or leave material out" % (short(package(parent)), name))
         values, maps = [dict((named[k], v) for k, v in of.items() if k in named) for of in (values, maps)]
-    said = json.dumps([package(parent), values, maps, material["alpha"], material["cutoff"], material["two_sided"]], sort_keys=True)
+        if material.get("special"):
+            say("notes", "%s should be %s, and how it is shaded is its parent's: %s" % (short(path), {"Sheer": "seen through, lit at each pixel", "Glass": "glass", "Leaf": "lit from behind too", "Skin": "of a subsurface profile", "Coat": "of a clear coat", "Cloth": "of cloth"}[material["special"]["kind"]], short(package(parent))))
+    said = json.dumps([package(parent), values, maps, material["alpha"], material["cutoff"], material["two_sided"]] + ([material["special"]] if material.get("special") else []), sort_keys=True)
 
     if had is not None and tag(had, "RelaySays") not in ("", said) and tag(had, "RelayOf") != body:
         # Another model's material of the same name looks otherwise: each has its own.
@@ -623,6 +703,8 @@ def instance(material, folder, body, path=None):
                        ("override_opacity_mask_clip_value", material["alpha"] == "MASK"), ("opacity_mask_clip_value", material["cutoff"])):
         over.set_editor_property(key, value)
     mi.set_editor_property("base_property_overrides", over)
+    if named is None and (material.get("special") or {}).get("kind") == "Skin":
+        profile_for(mi, material["special"])
     edit.update_material_instance(mi)
     tag(mi, "RelaySays", said)
     tag(mi, "RelayOf", body)
@@ -708,6 +790,14 @@ def dress(mesh, facts, folder, had):
     if any(dict(slots(mesh)).get(slot) != package(m) for slot, m in wanted.items()):
         put_on(mesh, wanted)
         touch(mesh)
+    clear = [m["name"] for m in facts["materials"] if see_through(m)]
+    if clear and isinstance(mesh, unreal.StaticMesh) and mesh.get_editor_property("nanite_settings").get_editor_property("enabled"):
+        # Nanite draws nothing that is seen through, and then the whole mesh by its thinned copy.
+        n = mesh.get_editor_property("nanite_settings")
+        n.set_editor_property("enabled", False)
+        unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem).set_nanite_settings(mesh, n, True)
+        touch(mesh)
+        say("notes", "%s is without Nanite: %s is seen through. Its own model for that part gives the rest Nanite back" % (short(package(mesh)), ", ".join(clear)))
 
 
 # ---- skeletons
@@ -862,7 +952,7 @@ def model(facts, had):
             there[name + "_PhysicsAsset"] = package(load(main).get_editor_property("physics_asset"))
         if skeleton is not None:
             there[name + "_Skeleton"] = package(skeleton)
-        nanite = ARGS["nanite"] if ARGS.get("nanite") is not None else facts["triangles"] >= 10000
+        nanite = ARGS["nanite"] if ARGS.get("nanite") is not None else facts["triangles"] >= 10000 and not any(see_through(m) for m in facts["materials"])
         made = bring_new(file, folder, plain_pipeline(skeleton, nanite), names, there)
         parts = dict((names[clip["name"]], (clip["part"], clip["name"])) for clip in facts["clips"])
         parts.update((picture["name"], (picture["part"], None)) for picture in facts["pictures"])

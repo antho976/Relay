@@ -116,7 +116,7 @@ fn r(x: f64, by: f64) -> f64 { let y = (x * by).round() / by; if y == 0. { 0. } 
 
 /// Faces of a built asset put on a figure, `hangs` one a point. What it is painted with comes with
 /// it, under a name of its own where the figure has another of that name.
-pub(super) fn put_on(f: &mut Figure, mut m: Mesh, mats: &[String], hangs: Vec<crate::rig::Hang>, maps: Option<&Arc<crate::tex::Maps>>, of: &str) {
+pub(super) fn put_on(f: &mut Figure, mut m: Mesh, mats: &[String], hangs: Vec<crate::rig::Hang>, maps: Option<&Arc<crate::tex::Maps>>, of: &str, stuffs: &[crate::tex::stuff::Stuff]) {
     let same = |a: Option<&crate::tex::Maps>, b: Option<&crate::tex::Maps>| match (a, b) { (None, None) => true, (Some(a), Some(b)) => a.files.len() == b.files.len() && a.files.iter().zip(&b.files).all(|(a, b)| Arc::ptr_eq(&a.1, &b.1) || a.1 == b.1), _ => false };
     let slot: Vec<u32> = mats.iter().map(|x| {
         let own = maps.and_then(|m| m.of(x));
@@ -125,6 +125,11 @@ pub(super) fn put_on(f: &mut Figure, mut m: Mesh, mats: &[String], hangs: Vec<cr
         if let Some(k) = f.mats.iter().position(|y| *y == name) { return k as u32 }
         if f.look.materials.len() == f.mats.len() { f.look.materials.push(crate::gltf::plain_material(&name)) }
         f.mats.push(name.clone());
+        // Glass on a lamp that hangs is glass still.
+        if let Some(s) = stuffs.iter().find(|s| s.name == *x) {
+            if f.look.materials.len() != f.mats.len() { f.look.materials = f.mats.iter().map(|m| crate::gltf::plain_material(m)).collect() }
+            if let Some(m) = f.look.materials.last_mut() { s.onto(m) }
+        }
         if let Some(own) = own {
             let own = crate::tex::Maps { material: name, others: Vec::new(), ..own.clone() };
             f.maps = Some(Arc::new(match f.maps.take() {
@@ -402,8 +407,8 @@ pub fn figure(fr: &FigureRecipe, s: &Sim, own: &dyn Fn(&AssetRecipe) -> Result<A
         let mut hang = [(0u16, 0f32); HANGS];
         hang[0] = (n as u16 + 1, 1.);
         let hangs = vec![hang; m.vertices()];
-        let of = &things[b.body].as_ref().expect("moves").1.finished;
-        put_on(&mut f, m, &b.mats, hangs, of.maps.as_ref(), &of.name);
+        let of = &things[b.body].as_ref().expect("moves").1;
+        put_on(&mut f, m, &b.mats, hangs, of.finished.maps.as_ref(), &of.finished.name, &of.stuffs);
     }
     f.notes = notes;
     let mut c = whole.len();
@@ -412,7 +417,7 @@ pub fn figure(fr: &FigureRecipe, s: &Sim, own: &dyn Fn(&AssetRecipe) -> Result<A
         for k in 0..l.links.len() { f.joints.push(crate::rig::Joint { name: format!("{}_{:02}", l.name, k + 1), parent: Some(0), rest: to(&poses[0][c + k], O) }) }
         c += l.links.len();
         let hangs = l.look.hangs.iter().map(|h| h.map(|(j, w)| if w > 0. { (j + first as u16, w) } else { (0, 0.) })).collect();
-        put_on(&mut f, l.look.mesh, &l.look.built.finished.mats, hangs, l.look.built.finished.maps.as_ref(), &l.look.built.finished.name);
+        put_on(&mut f, l.look.mesh, &l.look.built.finished.mats, hangs, l.look.built.finished.maps.as_ref(), &l.look.built.finished.name, &l.look.built.stuffs);
     }
     let frames: Vec<Vec<Trs>> = poses.iter().map(|p| std::iter::once(Trs::HERE).chain(bits.iter().enumerate().map(|(n, b)| to(&p[column[n]], b.middle))).chain(p[whole.len()..].iter().map(|p| to(p, O))).collect()).collect();
     // What was whole to the end has the one bone.

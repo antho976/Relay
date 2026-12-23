@@ -32,6 +32,10 @@ pub struct Surface {
     pub thin: bool,
     /// Its matte part has been dealt with: it only shines.
     pub bare: bool,
+    /// How much of what its matte part sends on goes out on the other side: thin cloth, leaves.
+    pub over: f32,
+    /// A nap that is brightest at its edge.
+    pub sheen: V3,
 }
 
 /// Where light goes on, and what of it.
@@ -211,7 +215,7 @@ struct Shares {
 
 impl Surface {
     pub fn matte(color: V3) -> Surface {
-        Surface { color, metal: 0., alpha: 1., shine: 0., coat: 0., coat_alpha: 1., glass: 0., ior: 1.5, thin: false, bare: false }
+        Surface { color, metal: 0., alpha: 1., shine: 0., coat: 0., coat_alpha: 1., glass: 0., ior: 1.5, thin: false, bare: false, over: 0., sheen: [0.; 3] }
     }
 
     /// What a shine of `f0` gives back of the light from `cos`, with what the facets throw at each other.
@@ -233,6 +237,12 @@ impl Surface {
         let solid = rest * (1. - self.glass);
         let shine = if self.shine > 0. { Surface::gives(cos, self.alpha, self.shine) } else { 0. };
         let matte = if self.bare { [0.; 3] } else { mul(self.color, solid * (1. - shine)) };
+        // The nap takes the place of what is under it, so no light is made: more of it the more it is seen from the side.
+        let nap = self.sheen[0].max(self.sheen[1]).max(self.sheen[2]);
+        let matte = if nap > 0. && !self.bare {
+            let k = nap * (0.06 + 0.94 * (1. - cos).clamp(0., 1.).powi(3));
+            std::array::from_fn(|i| lerp(matte[i], self.sheen[i] / nap * solid * (1. - shine), k))
+        } else { matte };
         let w = [coat, metal * lum(self.color).max(0.05), solid * shine, lum(matte), glass];
         let sum: f32 = w.iter().sum::<f32>().max(1e-6);
         // Each layer that is there is tried often enough not to be found by luck.
@@ -283,10 +293,15 @@ impl Surface {
             lobe(self.coat_alpha, s.pick[0], flat(0.04), [0.04; 3], s.coat);
             lobe(self.alpha, s.pick[1], self.color.map(|f| f + (1. - f) * far), self.color, s.metal);
             lobe(self.alpha, s.pick[2], flat(self.shine), [self.shine; 3], s.shine);
-            let cos = l[2] * std::f32::consts::FRAC_1_PI;
+            let cos = l[2] * std::f32::consts::FRAC_1_PI * if self.over > 0. { 1. - self.over } else { 1. };
             for i in 0..3 {
                 out.0[i] += s.matte[i] * cos;
             }
+            out.1 += s.pick[3] * cos;
+        }
+        if l[2] < 0. && self.over > 0. {
+            let cos = -l[2] * std::f32::consts::FRAC_1_PI * self.over;
+            (0..3).for_each(|i| out.0[i] += s.matte[i] * cos);
             out.1 += s.pick[3] * cos;
         }
         if s.pick[4] > 0. && self.alpha >= MIRROR {
@@ -392,6 +407,7 @@ impl Surface {
             return one(back(v, up), f0.map(|x| x + (1. - x) * f), false);
         }
         let way = match layer {
+            3 if self.over > 0. && side < self.over => { let w = cosine(u); [w[0], w[1], -w[2]] }
             3 => cosine(u),
             _ => {
                 let h = facet(v, alpha, u);
@@ -472,6 +488,8 @@ mod tests {
                 ("glass", Surface { alpha: a, glass: 1., ..white }),
                 ("glass, out", Surface { alpha: a, glass: 1., ior: 1. / 1.5, ..white }),
                 ("pane", Surface { alpha: a, glass: 1., thin: true, ..white }),
+                ("veil", Surface { alpha: a, shine: 0.04, over: 0.45, ..white }),
+                ("velvet", Surface { alpha: a, shine: 0.04, sheen: [1.; 3], ..white }),
             ] {
                 for cos in [0.15, 0.5, 0.95] {
                     let [by, even, _] = all(&s, cos, Some(&g));
@@ -490,7 +508,7 @@ mod tests {
         // Bounces counted in a grid of ways against the chance said for each.
         let g = GlassTable::new(1.5);
         let some = Surface { alpha: 0.2, shine: 0.04, metal: 0.3, coat: 0.5, coat_alpha: 0.1, glass: 0.4, ..Surface::matte([0.8, 0.5, 0.3]) };
-        for s in [some, Surface { thin: true, ..some }, Surface { ior: 1. / 1.5, ..some }] {
+        for s in [some, Surface { thin: true, ..some }, Surface { ior: 1. / 1.5, ..some }, Surface { over: 0.4, glass: 0., sheen: [0.5, 0.4, 0.2], ..some }] {
             let v = unit([0.6, 0.2, 0.5]);
             const N: u32 = 1 << 16;
             let (mut count, mut said) = ([[0f32; 12]; 8], [[0f32; 12]; 8]);

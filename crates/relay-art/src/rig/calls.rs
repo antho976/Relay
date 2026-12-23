@@ -171,6 +171,9 @@ impl Service {
             let sheet = film::strip(&f, None, &film::Ask { paint, views, cell: req.get("size").and_then(Value::as_u64).unwrap_or(480).clamp(64, 1400) as u32, times: vec![0.], trails: Vec::new(), follow: false, only: None });
             return self.shown(root, &f.name, "rest", &sheet, req);
         };
+        if req.get("video") == Some(&json!(true)) {
+            return self.moving(root, &f, clip, end, paint, views, req);
+        }
         if times.is_empty() {
             let n = req.get("frames").and_then(Value::as_u64).unwrap_or(8).clamp(1, 32) as usize;
             let (a, b) = match numbers(req.get("between"))[..] { [a, b] => (a, b), _ => (0., end) };
@@ -190,6 +193,42 @@ impl Service {
         if cell < asked {
             v["size"] = json!(cell);
             v["note"] = json!(format!("each picture is {cell} px, not {asked}: so many frames and views at that size would be too large a strip"));
+        }
+        Ok(v)
+    }
+
+    /// The clip whole, at the pace it is played at, as a film; and what is shown of it to an agent.
+    #[allow(clippy::too_many_arguments)]
+    fn moving(&self, root: &Path, f: &Figure, clip: Option<&super::Clip>, end: f32, paint: Paint, views: Vec<relay_solid::Sight>, req: &Value) -> Answer {
+        let views: Vec<_> = views.into_iter().take(3).collect();
+        // No more than what a sheet of them all leaves room for in memory.
+        let fps = if end > 8. { 15. } else { 30f32 };
+        let n = ((end * fps).round() as usize).clamp(2, 300);
+        let fps = if end > 0. { n as f32 / end } else { fps };
+        let times: Vec<f32> = (0..n).map(|i| end * i as f32 / n as f32).collect();
+        let most = ((48e6 / (n * views.len()) as f64).sqrt() as u32).clamp(96, 720);
+        let cell = req.get("size").and_then(Value::as_u64).unwrap_or(420).clamp(96, 720) as u32;
+        let sheet = film::strip(f, clip, &film::Ask { paint, views, cell: cell.min(most), times, trails: Vec::new(), follow: req.get("follow") == Some(&json!(true)), only: None });
+        let [_, _, w, h] = sheet.panes[0].area.map(|x| x as usize);
+        let frames: Vec<Vec<u8>> = sheet.panes.iter().map(|p| {
+            let (x, y) = (p.area[0] as usize, p.area[1] as usize);
+            (0..h).flat_map(|r| { let a = ((y + r) * sheet.width as usize + x) * 4; sheet.rgba[a..a + w * 4].as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]) }).collect()
+        }).collect();
+        let what = clip.map_or("rest", |c| &c.name);
+        let plain = |s: &str| s.chars().map(|c| if c.is_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect::<String>();
+        let stem = format!(".relay-art/views/{}.{}", plain(&f.name), plain(what));
+        let film = crate::video::Film { frames: &frames, size: [w, h], fps };
+        let room = inside(root, ".relay-art/views")?;
+        std::fs::create_dir_all(&room).map_err(|e| fail(format!("{}: {e}", room.display())))?;
+        let e = crate::video::encode(&film, false, &room);
+        let (small, size) = crate::video::strip(&film, 8, 1024);
+        let (path, see) = (format!("{stem}{}", if e.end == ".png" { ".film.png" } else { e.end }), format!("{stem}.png"));
+        for (p, b) in [(&path, &e.bytes), (&see, &crate::video::png_rgb(&small, size))] {
+            write_atomic(&inside(root, p)?, b).map_err(|e| fail(format!("{p}: {e}")))?;
+        }
+        let mut v = json!({"figure": f.name, "clip": what, "video": path, "path": see, "frames": n, "fps": (fps * 100.).round() / 100., "seconds": end, "width": size[0], "height": size[1], "tokens": (size[0] * size[1]).div_ceil(750)});
+        if let Some(n) = e.note {
+            v["note"] = json!(n);
         }
         Ok(v)
     }

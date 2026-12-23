@@ -161,6 +161,9 @@ pub struct Material {
     pub absorb: V3,
     /// How far light wanders under the surface, in metres: skin, wax, milk.
     pub soft: f32,
+    /// Thin cloth: how much of the light it stops goes on through it. Looked at from the side, more of it is in the way.
+    pub over: f32,
+    pub sheen: V3,
     /// What worn edges and dirt show, painted by relay-art in the vertex colour.
     pub wear: Option<V3>,
     pub dirt: Option<V3>,
@@ -175,7 +178,7 @@ impl Default for Material {
     fn default() -> Material {
         Material {
             name: String::new(), color: [0.6; 3], color_map: None, alpha: 1., holes: Holes::None, metal: 0., rough: 0.5, orm_map: None, normal_map: None,
-            emit: [0.; 3], emit_map: None, coat: 0., coat_rough: 0.04, glass: 0., ior: 1.5, shine: 1., thin: false, absorb: [0.; 3], soft: 0.,
+            emit: [0.; 3], emit_map: None, coat: 0., coat_rough: 0.04, glass: 0., ior: 1.5, shine: 1., thin: false, absorb: [0.; 3], soft: 0., over: 0., sheen: [0.; 3],
             wear: None, dirt: None, tint: false, guessed: false, table: None,
         }
     }
@@ -199,6 +202,16 @@ impl Material {
             Holes::Cut(at) => if a < at { 0. } else { 1. },
             Holes::Blend => a,
         }
+    }
+
+    /// The same, seen with `cos` between the way and the surface's own: thin cloth hides more from the side.
+    #[inline]
+    pub fn there_from(&self, uv: [f32; 2], cos: impl FnOnce() -> f32) -> f32 {
+        let a = self.there(uv);
+        if self.over <= 0. || self.holes != Holes::Blend || a <= 0. || a >= 1. {
+            return a;
+        }
+        1. - (1. - a).powf(1. / cos().abs().max(0.08))
     }
 
     /// `ior` is ahead over behind, for glass; `least` the roughness (squared) it is taken to have at least.
@@ -252,6 +265,8 @@ impl Material {
                 ior,
                 thin: self.thin,
                 bare: false,
+                over: self.over,
+                sheen: self.sheen,
             },
             emit,
             bump,
@@ -342,6 +357,9 @@ pub fn of_look(look: &Look, names: &[String], notes: &mut Vec<String>) -> Vec<Ma
         if let Some(d) = v["attenuationDistance"].as_f64() {
             o.tint_over(three(&v["attenuationColor"], [1.; 3]), d as f32);
         }
+        o.over = n(&x["KHR_materials_diffuse_transmission"]["diffuseTransmissionFactor"], 0.).clamp(0., 1.);
+        o.sheen = three(&x["KHR_materials_sheen"]["sheenColorFactor"], [0.; 3]).map(|c| c.clamp(0., 1.));
+        o.soft = n(&m["extras"]["relay"]["soft"], 0.).max(0.);
         out.push(o);
     }
     out

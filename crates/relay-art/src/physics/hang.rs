@@ -81,7 +81,7 @@ impl Hung {
         };
         let shape = Shape::Tube { radii: vec![r; pts.len()], pts, seg, cap: true, closed };
         let part = Part { shape, mat: self.mat.clone(), inside: None, xf: Xf::IDENTITY, grain: 0, uv: Uv::Kept, uvscale: 1., wear_all: 0., offset: false, span: self.span.clone() };
-        Some(AssetRecipe { name: format!("{}_link", self.name), parts: vec![part], hulls: Vec::new(), done: Some(Done { collide: Collide::Hull, ao: 0., sharp: 50., lods: Vec::new(), shatter: None, tris: None }), texture: None, span: self.span.clone() })
+        Some(AssetRecipe { name: format!("{}_link", self.name), parts: vec![part], hulls: Vec::new(), stuffs: Vec::new(), done: Some(Done { collide: Collide::Hull, ao: 0., sharp: 50., lods: Vec::new(), shatter: None, tris: None }), texture: None, span: self.span.clone() })
     }
 }
 
@@ -111,7 +111,7 @@ impl Hanged {
         for (c, own) in f.clips.iter_mut().zip(&self.clips) { c.frames.iter_mut().zip(own).for_each(|(f, o)| f.extend(o)) }
         for l in &self.looks {
             let hangs = l.hangs.iter().map(|h| h.map(|(j, w)| if w > 0. { (j + first as u16, w) } else { (0, 0.) })).collect();
-            super::bake::put_on(f, l.mesh.clone(), &l.built.finished.mats, hangs, l.built.finished.maps.as_ref(), &l.built.finished.name);
+            super::bake::put_on(f, l.mesh.clone(), &l.built.finished.mats, hangs, l.built.finished.maps.as_ref(), &l.built.finished.name, &l.built.stuffs);
         }
         f.chains.extend(self.chains.iter().cloned());
         f.swung.extend(self.said.iter().cloned());

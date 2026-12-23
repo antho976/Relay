@@ -13,6 +13,39 @@ use std::f32::consts::{PI, TAU};
 /// Most lights in a scene, the world and what glows counted.
 pub const MOST: usize = 32;
 
+/// What a spot shines through: its shadow makes beams in haze, and a pattern on what they fall on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gobo {
+    None,
+    /// Two panes by three.
+    Window,
+    Slats,
+    Leaves,
+    /// Gaps all round, as light comes through cloud or broken stone.
+    Rays,
+}
+
+impl Gobo {
+    pub const NAMES: &'static [&'static str] = &["none", "window", "slats", "leaves", "rays"];
+
+    pub fn named(s: &str) -> Option<Gobo> {
+        Some(match s { "none" => Gobo::None, "window" => Gobo::Window, "slats" => Gobo::Slats, "leaves" => Gobo::Leaves, "rays" => Gobo::Rays, _ => return None })
+    }
+
+    /// How much gets through at a place of the cone, -1 to 1 across and up.
+    fn lets(self, x: f32, y: f32) -> f32 {
+        // Open from `a` to `b`, its edges a little soft.
+        let gap = |t: f32, a: f32, b: f32| ((t - a) / 0.05).clamp(0., 1.) * ((b - t) / 0.05).clamp(0., 1.);
+        match self {
+            Gobo::None => 1.,
+            Gobo::Window => (gap(x, -0.52, -0.04) + gap(x, 0.04, 0.52)) * (gap(y, -0.78, -0.30) + gap(y, -0.22, 0.26) + gap(y, 0.34, 0.80)),
+            Gobo::Slats => { let t = (y * 3.5).rem_euclid(1.); ((t - 0.05) / 0.12).clamp(0., 1.) * ((0.62 - t) / 0.12).clamp(0., 1.) }
+            Gobo::Leaves => { let s = (6.3 * x + 2.1 * (4.7 * y + 0.6).sin()).sin() + (8.1 * y + 1.7 * (5.9 * x + 1.3).sin()).sin() + 0.6 * (14. * x + 11. * y).sin(); ((s - 0.25) / 0.35).clamp(0., 1.) }
+            Gobo::Rays => { let a = y.atan2(x); let s = (5. * a + 0.7).sin() + 0.8 * (11. * a + 2.1).sin() + 0.6 * (17. * a).sin(); ((s - 0.15) / 0.5).clamp(0., 1.) }
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum Shape {
     /// Half its width and half its height from the middle, and the way it faces.
@@ -20,7 +53,8 @@ pub enum Shape {
     Disc { r: f32, n: V3 },
     Ball { r: f32 },
     /// A ball that shines in a cone: full inside `inner`, nothing past `outer` (cosines).
-    Spot { r: f32, n: V3, inner: f32, outer: f32 },
+    /// Through what it shines ([`Gobo`]) says where in the cone there is light at all.
+    Spot { r: f32, n: V3, inner: f32, outer: f32, gobo: Gobo },
     /// So far off that only its way counts, and `at` is that way; `edge` the cosine of its radius.
     Sun { edge: f32 },
 }
@@ -33,6 +67,8 @@ pub struct Light {
     pub glow: V3,
     /// The camera sees it, not only mirrors.
     pub seen: bool,
+    /// It stands for light that something else gives (fire): aimed for, and met by none.
+    pub ghost: bool,
 }
 
 fn lum(c: V3) -> f32 {
@@ -47,6 +83,8 @@ pub struct Aim {
     pub glow: V3,
     /// The chance of this way, by angle.
     pub pdf: f32,
+    /// No path finds it by itself.
+    pub sole: bool,
 }
 
 impl Light {
@@ -63,24 +101,32 @@ impl Light {
         } else {
             (Shape::Rect { a: mul(a, size[0] / 2.), b: mul(b, size[1] / 2.), n }, size[0] * size[1])
         };
-        Light { shape, at, glow: mul(watts, 1. / (PI * area)), seen: false }
+        Light { shape, at, glow: mul(watts, 1. / (PI * area)), seen: false, ghost: false }
     }
 
     pub fn ball(at: V3, r: f32, watts: V3) -> Light {
-        Light { shape: Shape::Ball { r }, at, glow: mul(watts, 1. / (4. * PI * PI * r * r)), seen: false }
+        Light { shape: Shape::Ball { r }, at, glow: mul(watts, 1. / (4. * PI * PI * r * r)), seen: false, ghost: false }
     }
 
     /// `angle` across the whole cone, in degrees; `soft` the share of it that fades.
     pub fn spot(at: V3, to: V3, r: f32, angle: f32, soft: f32, watts: V3) -> Light {
         let half = (angle / 2.).to_radians().clamp(0.01, PI / 2.);
         let inner = half * (1. - soft.clamp(0., 1.));
-        Light { shape: Shape::Spot { r, n: unit(sub(to, at)), inner: inner.cos(), outer: half.cos() }, at, glow: mul(watts, 1. / (4. * PI * PI * r * r)), seen: false }
+        Light { shape: Shape::Spot { r, n: unit(sub(to, at)), inner: inner.cos(), outer: half.cos(), gobo: Gobo::None }, at, glow: mul(watts, 1. / (4. * PI * PI * r * r)), seen: false, ghost: false }
+    }
+
+    /// A spot with something before it.
+    pub fn through(mut self, g: Gobo) -> Light {
+        if let Shape::Spot { gobo, .. } = &mut self.shape {
+            *gobo = g;
+        }
+        self
     }
 
     /// `watts` a square metre, on a surface that faces it.
     pub fn sun(way: V3, degrees: f32, watts: V3) -> Light {
         let edge = (degrees.clamp(0.1, 90.) / 2.).to_radians().cos();
-        Light { shape: Shape::Sun { edge }, at: unit(way), glow: mul(watts, 1. / (PI * (1. - edge * edge))), seen: false }
+        Light { shape: Shape::Sun { edge }, at: unit(way), glow: mul(watts, 1. / (PI * (1. - edge * edge))), seen: false, ghost: false }
     }
 
     /// About how much light it can give `p`, whose surface faces `n` (every way when none).
@@ -117,7 +163,7 @@ impl Light {
             let far = d2.sqrt();
             let way = mul(to, 1. / far.max(1e-12));
             let c = -dot(way, n);
-            (c > 1e-5).then(|| Aim { way, far, glow: self.glow, pdf: d2 / (c * area) })
+            (c > 1e-5).then(|| Aim { way, far, glow: self.glow, pdf: d2 / (c * area), sole: self.ghost })
         };
         match &self.shape {
             Shape::Rect { a, b, n } => onto(add(self.at, add(mul(*a, u[0] * 2. - 1.), mul(*b, u[1] * 2. - 1.))), *n, 4. * len(*a) * len(*b)),
@@ -140,20 +186,28 @@ impl Light {
                 let [a, b] = frame(z);
                 let way = unit(add(add(mul(a, w[0]), mul(b, w[1])), mul(z, w[2])));
                 let far = self.meet(p, way).unwrap_or(d);
-                Some(Aim { way, far, glow: mul(self.glow, self.beam(way)), pdf: 1. / (TAU * down).max(1e-12) })
+                Some(Aim { way, far, glow: mul(self.glow, self.beam(way)), pdf: 1. / (TAU * down).max(1e-12), sole: self.ghost })
             }
             Shape::Sun { edge } => {
                 let (w, [a, b]) = (cone(*edge, u), frame(self.at));
-                Some(Aim { way: unit(add(add(mul(a, w[0]), mul(b, w[1])), mul(self.at, w[2]))), far: f32::MAX, glow: self.glow, pdf: 1. / (TAU * (1. - edge)).max(1e-12) })
+                Some(Aim { way: unit(add(add(mul(a, w[0]), mul(b, w[1])), mul(self.at, w[2]))), far: f32::MAX, glow: self.glow, pdf: 1. / (TAU * (1. - edge)).max(1e-12), sole: false })
             }
         }
     }
 
     /// How much of a spot's light goes along `way` (away from the place lit).
     fn beam(&self, way: V3) -> f32 {
-        let Shape::Spot { n, inner, outer, .. } = &self.shape else { return 1. };
-        let t = ((-dot(way, *n) - outer) / (inner - outer).max(1e-4)).clamp(0., 1.);
-        t * t * (3. - 2. * t)
+        let Shape::Spot { n, inner, outer, gobo, .. } = &self.shape else { return 1. };
+        let c = -dot(way, *n);
+        let t = ((c - outer) / (inner - outer).max(1e-4)).clamp(0., 1.);
+        let t = t * t * (3. - 2. * t);
+        if *gobo == Gobo::None || t <= 0. {
+            return t;
+        }
+        let side = cross(*n, [0., 0., 1.]);
+        let a = if len(side) < 1e-4 { [1., 0., 0.] } else { unit(side) };
+        let wide = c.max(1e-4) * (1. - outer * outer).max(1e-6).sqrt() / outer.max(1e-4);
+        t * gobo.lets(-dot(way, a) / wide, -dot(way, cross(a, *n)) / wide)
     }
 
     /// How far along `way` it is met.
@@ -322,7 +376,7 @@ impl World {
 
     fn aim(&self, u: [f32; 2]) -> Aim {
         if let Some(c) = self.even {
-            return Aim { way: ball(u), far: f32::MAX, glow: c, pdf: 1. / (4. * PI) };
+            return Aim { way: ball(u), far: f32::MAX, glow: c, pdf: 1. / (4. * PI), sole: false };
         }
         let find = |sums: &[f32], u: f32| {
             let i = sums.partition_point(|s| *s <= u).min(sums.len() - 1);
@@ -333,7 +387,7 @@ impl World {
         let (x, fx, px) = find(&self.rows[y * self.wide..(y + 1) * self.wide], u[0]);
         let v = (y as f32 + fy) / self.high as f32;
         let way = way_of((x as f32 + fx) / self.wide as f32 - self.turn, v);
-        Aim { way, far: f32::MAX, glow: self.see(way), pdf: self.by_angle(px * py, v) }
+        Aim { way, far: f32::MAX, glow: self.see(way), pdf: self.by_angle(px * py, v), sole: false }
     }
 
     fn by_angle(&self, p: f32, v: f32) -> f32 {
@@ -551,7 +605,7 @@ impl Lights {
         let far = d2.sqrt();
         let way = mul(to, 1. / far.max(1e-12));
         let cos = dot(way, unit(cross(sub(p1, p0), sub(p2, p0)))).abs();
-        (cos > 1e-5).then(|| Found { aim: Aim { way, far, glow: g.glow, pdf: by * d2 / (cos * g.area) }, on: Some((gi, t.tri, [b, c])) })
+        (cos > 1e-5).then(|| Found { aim: Aim { way, far, glow: g.glow, pdf: by * d2 / (cos * g.area), sole: false }, on: Some((gi, t.tri, [b, c])) })
     }
 
     /// The chance of having been aimed at triangle of group `g`, met `far` along a way slanted `cos` to it.
@@ -566,7 +620,7 @@ impl Lights {
     /// Each lamp met on the way before `far`: its light, and the chance of having aimed for it there.
     pub fn met(&self, p: V3, way: V3, far: f32, camera: bool, odds: Option<&Odds>, mut each: impl FnMut(V3, f32)) {
         for (i, l) in self.list.iter().enumerate() {
-            if camera && !l.seen {
+            if camera && !l.seen || l.ghost {
                 continue;
             }
             // The sun is behind everything there is.

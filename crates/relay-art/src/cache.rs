@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 /// Bumped whenever a change to the engine would change any output: old cache entries then miss.
-pub const ENGINE_VERSION: &str = "relay-art 13";
+pub const ENGINE_VERSION: &str = "relay-art 14";
 
 pub type Key = [u8; 32];
 
@@ -68,6 +68,9 @@ pub fn asset_key(asset: &AssetRecipe, parts: &[Key]) -> Key {
     h.update(serde_json::to_string(&asset.hulls).expect("hulls").as_bytes());
     if let Some(t) = &asset.texture {
         h.update(b"texture").update(texture_text(t).as_bytes());
+    }
+    if !asset.stuffs.is_empty() {
+        h.update(b"stuffs").update(serde_json::to_string(&asset.stuffs).expect("stuffs").as_bytes());
     }
     *h.finalize().as_bytes()
 }

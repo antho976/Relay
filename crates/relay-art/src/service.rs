@@ -216,6 +216,14 @@ fn standing(f: &crate::rig::Figure) -> crate::finish::Finished {
     crate::finish::Finished { name: f.name.clone(), mesh: f.mesh.clone(), mats: f.mats.clone(), collision: Vec::new(), timings: Default::default(), notes: Vec::new(), maps: f.maps.clone(), worn: Vec::new() }
 }
 
+/// What each material that `material()` spoke of needs in the engine, beside what the model's file says.
+fn needed(v: &mut Value, stuffs: &[crate::tex::stuff::Stuff], mats: &[String], godot: bool) {
+    let all: serde_json::Map<String, Value> = stuffs.iter().filter(|s| mats.contains(&s.name)).map(|s| (s.name.clone(), s.needs(godot))).collect();
+    if !all.is_empty() {
+        v["materials"] = Value::Object(all);
+    }
+}
+
 impl Service {
     pub fn new(engine: Engine) -> Service {
         Service { engine, started: Instant::now(), scenes: Default::default(), layout: Default::default(), figures: Default::default(), measured: Default::default(), told: Default::default() }
@@ -290,12 +298,13 @@ impl Service {
                         "film" => self.op_film(&root, req),
                         "convert" => self.op_convert(&root, req),
                         "render" => self.op_render(&root, req),
+                        "effect" => self.op_effect(&root, req),
                         "match" => self.op_match(&root, req),
                         "review" => self.op_review(&root, req),
                         "brief" => self.op_brief(&root, req),
                         "snap" => self.op_snap(&root, req),
                         "show" => self.op_show(&root, req),
-                        other => Err(fail(format!("no call named {other:?}; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, match, review, brief, snap, show, stats"))),
+                        other => Err(fail(format!("no call named {other:?}; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, effect, match, review, brief, snap, show, stats"))),
                     }
                 }
             },
@@ -455,7 +464,7 @@ impl Service {
             let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("asset").to_string();
             let f = crate::gltf::import(&bytes, &stem).map_err(fail)?;
             let report = f.mesh.weld(1e-6).report();
-            let built = Arc::new(Built { key: [0; 32], glb: Vec::new(), report, finished: f, lods: Vec::new(), pieces: Vec::new(), cloth: Vec::new(), looks: Vec::new() });
+            let built = Arc::new(Built { key: [0; 32], glb: Vec::new(), report, finished: f, lods: Vec::new(), pieces: Vec::new(), cloth: Vec::new(), stuffs: Vec::new(), looks: Vec::new() });
             let cfg = Self::config(root)?;
             let rules = cfg.rules_for(&built.finished.name);
             let mut c = check(&built, None, rules);
@@ -609,21 +618,22 @@ impl Service {
         if let Some(t) = recipe.tiles.iter().find(|t| t.name == name) {
             let (m, _) = self.engine.tile(t);
             let slab = crate::tex::shot::slab(&m, t.metres as f32);
-            return self.textured(root, req, &slab, show.unwrap_or(Show::Textured), if req.get("views").is_some() { views } else if cam.is_some() { Views::Solid } else { Views::Top }, size, eye);
+            return self.textured(root, req, &slab, &[], show.unwrap_or(Show::Textured), if req.get("views").is_some() { views } else if cam.is_some() { Views::Solid } else { Views::Top }, size, eye);
         }
         if recipe.figures.iter().any(|f| f.name == name) {
-            let f = self.bodies(root, &recipe, &[name.to_string()])?.remove(0).figure;
+            let made = self.bodies(root, &recipe, &[name.to_string()])?.remove(0);
+            let f = made.figure;
             if f.maps.is_none() || !(said.is_null() || show.is_some()) {
                 return Err(fail(format!("{name} has bones: film shows it (path={rel:?}, figure={name:?})")));
             }
-            return self.textured(root, req, &standing(&f), show.unwrap_or(Show::Textured), views, size, eye);
+            return self.textured(root, req, &standing(&f), &made.stuffs, show.unwrap_or(Show::Textured), views, size, eye);
         }
         let o = out.first().ok_or_else(|| fail(format!("{name} is not an asset of {rel}")))?;
-        if let Some(show) = show.or((said.is_null() && o.built.finished.maps.is_some()).then_some(Show::Textured)) {
-            if o.built.finished.maps.is_none() {
+        if let Some(show) = show.or((said.is_null() && (o.built.finished.maps.is_some() || !o.built.stuffs.is_empty())).then_some(Show::Textured)) {
+            if o.built.finished.maps.is_none() && (o.built.stuffs.is_empty() || show != Show::Textured) {
                 return Err(fail(format!("{name} has no pictures: a.texture(mats={{...}}) before done() makes them")));
             }
-            return self.textured(root, req, &o.built.finished, show, views, size, eye);
+            return self.textured(root, req, &o.built.finished, &o.built.stuffs, show, views, size, eye);
         }
         let t = Instant::now();
         let sheet = view::picture(&o.built.finished, overlay, views, size, cam);
@@ -644,14 +654,13 @@ impl Service {
 
     /// A picture of a painted model, or of its pictures.
     #[allow(clippy::too_many_arguments)]
-    fn textured(&self, root: &Path, req: &Value, f: &crate::finish::Finished, show: Show, views: Views, size: u32, eye: Eye) -> Answer {
+    fn textured(&self, root: &Path, req: &Value, f: &crate::finish::Finished, stuffs: &[crate::tex::stuff::Stuff], show: Show, views: Views, size: u32, eye: Eye) -> Answer {
         use crate::tex::shot;
         let t = Instant::now();
-        let maps = f.maps.as_ref().ok_or_else(|| fail("it has no pictures"))?;
         let sheet = match show {
-            Show::Textured | Show::Clay | Show::Checker => shot::lit(f, show, if eye.at.is_some() && req.get("views").is_none() { Views::Solid } else { views }, size, eye),
+            Show::Textured | Show::Clay | Show::Checker => shot::lit(f, stuffs, show, if eye.at.is_some() && req.get("views").is_none() { Views::Solid } else { views }, size, eye),
             Show::Uv => shot::layout(f, size),
-            _ => shot::maps(maps, show, size).map_err(fail)?,
+            _ => shot::maps(f.maps.as_ref().ok_or_else(|| fail("it has no pictures"))?, show, size).map_err(fail)?,
         };
         let draw_ms = t.elapsed().as_secs_f64() * 1e3;
         let png = view::png(&sheet);
@@ -725,7 +734,13 @@ impl Service {
         pictures.extend(painted.flatten().flat_map(|m| m.all()).filter(|m| m.out != crate::tex::Out::Glb).map(|m| (format!("T_{}", crate::tex::bare(&m.material)), m)));
         pictures.extend(tiles.iter().map(|(t, m)| (t.name.clone(), &**m)));
         let mut pictured = serde_json::Map::new();
-        for (stem, m) in &pictures {
+        for (i, (stem, m)) in pictures.iter().enumerate() {
+            // A lamp hung on a body has the pictures of the lamp by itself.
+            if let Some((_, o)) = pictures[..i].iter().find(|(s, _)| s == stem) {
+                let same = o.files.len() == m.files.len() && o.files.iter().zip(&m.files).all(|(a, b)| a.0 == b.0 && (Arc::ptr_eq(&a.1, &b.1) || a.1 == b.1));
+                if same { continue }
+                return Err(fail(format!("two models would both write {stem}_*.png with other pictures in them: give one another name, SM_X and SK_X are both X to a picture")));
+            }
             let mut all = Vec::new();
             for (end, bytes) in m.beside() {
                 let name = format!("{stem}_{end}");
@@ -757,6 +772,7 @@ impl Service {
                 if !o.built.lods.is_empty() {
                     v["lods"] = json!(o.built.lods.iter().enumerate().map(|(i, (n, _))| json!({"file": format!("{}_LOD{}.glb", o.name, i + 1), "tris": n})).collect::<Vec<_>>());
                 }
+                needed(&mut v, &o.built.stuffs, &o.built.finished.mats, godot);
                 // Where a broken piece stood in the whole, to put it back there.
                 if let Some(at) = o.at {
                     v["at"] = json!(at.map(|x| (x * 1e5).round() / 1e5));
@@ -783,6 +799,7 @@ impl Service {
                 if !m.lods.is_empty() {
                     v["lods"] = json!(m.lods.iter().enumerate().map(|(i, l)| json!({"file": format!("{}_LOD{}.glb", f.name, i + 1), "tris": l.mesh.faces()})).collect::<Vec<_>>());
                 }
+                needed(&mut v, &m.stuffs, &f.mats, godot);
                 // The clips move them already; this is for a game that would rather move them itself.
                 if !f.chains.is_empty() {
                     v["swing"] = json!({"chains": f.chains, "body": crate::rig::swing::limbs(f)});
