@@ -226,9 +226,10 @@ impl Maps {
         self.all().flat_map(|m| &m.files).map(|f| f.1.len()).sum()
     }
 
-    /// The files to write beside a model: their names' ends and bytes, green turned as asked.
-    pub fn beside(&self) -> Vec<(String, Arc<Vec<u8>>)> {
-        let down = self.green == Green::Unreal;
+    /// The files to write beside a model: their names' ends and bytes, green turned as asked. Godot
+    /// reads only green up, so for it nothing is asked.
+    pub fn beside(&self, godot: bool) -> Vec<(String, Arc<Vec<u8>>)> {
+        let down = self.green == Green::Unreal && !godot;
         self.files.iter().filter_map(|(k, b)| {
             let (end, of) = match k {
                 Kind::Color => ("BC", bc::Of::Color),

@@ -473,7 +473,7 @@ What happens, in order (`tex/mod.rs`, `apply`):
    to the same bytes.
 4. **Files**. Base colour (sRGB), normal, ORM (occlusion R, roughness G, metal B), glow when used; 8-bit PNG.
    The pictures in the `.glb` have green up, as glTF says and both engines expect of it. The PNGs beside it have green
-   down for Unreal unless `green="godot"`. In Unreal: BC sRGB on, N as normal map, ORM sRGB off.
+   down for Unreal unless `green="godot"`; an export for Godot has it up without asking. In Unreal: BC sRGB on, N as normal map, ORM sRGB off.
 
 **Pictures packed for the card.** `out="dds"` (also in `tex.tile`) writes `T_<Asset>_BC.dds`, `_N.dds`, `_ORM.dds` beside
 the model and none in it, when `art_export` runs: colour, ORM and glow in BC7, normals in BC5 (red and green; the shader finds blue,
@@ -532,7 +532,7 @@ release without LTO, the best of three runs, one process each):
 | Game outfit (jacket, jeans, boots) | 137,939 | 4K | 3.5 s | 3.3 s | 2.0 s | 8.8 s | 1,212 MB |
 
 Sparser versions and broken pieces wear the same pictures as the whole: their files name its material
-(`M_Crate`) and hold no copy, so the game gives them the one material. What a break opens is
+(`M_Crate`) and hold no copy, so the game gives them the one material (in Godot they have it on by themselves). What a break opens is
 `shatter(mat=)`, which is not painted.
 
 What it does not do: (no UDIMs), no compressed pictures for phones
@@ -544,18 +544,18 @@ What it does not do: (no UDIMs), no compressed pictures for phones
 glass, light under the surface, a coat, a sheen, a glow over 1, holes. `relay-art spec materials` has the 23 ready ones
 and every option. It is said once (`tex/stuff.rs`) and read by all that draws or writes the slot:
 
-| Said | In the `.glb` | In Unreal (`ue_model {art}`) | Godot 4.7 reads of it |
+| Said | In the `.glb` | In Unreal (`ue_model {art}`) | In Godot 4.7 (the `.tres` beside the model) |
 | --- | --- | --- | --- |
-| `sheer` | alpha, BLEND, two-sided, `diffuse_transmission` | `M_Art_Sheer`: translucent, lit at each pixel, two-sided foliage | alpha, two-sided |
-| `glass` | `transmission`, `volume`, `ior` | `M_Art_Glass`: thin translucent, its tint, refraction | nothing: a solid colour |
-| `soft` | `extras.relay` (`soft`, `under`) | `M_Art_Skin` and a profile `SSP_<name>` | nothing |
-| `coat` | `clearcoat` | `M_Art_Coat`: clear coat | nothing |
-| `sheen` | `sheen` | `M_Art_Cloth`: cloth | nothing |
-| `cut` and `tex.layer(alpha=)` | MASK, two-sided, alpha in the colour picture | `M_Art_Leaf`: masked, two-sided foliage | all |
-| `glow`, `power` | emissive and `emissive_strength` | the strength on the instance | all |
+| `sheer` | alpha, BLEND, two-sided, `diffuse_transmission` | `M_Art_Sheer`: translucent, lit at each pixel, two-sided foliage | alpha (over half dense: also in the depth picture and in shadow), two-sided, backlight |
+| `glass` | `transmission`, `volume`, `ior` | `M_Art_Glass`: thin translucent, its tint, refraction | alpha and refraction by `ior`; its colour is laid on so that white behind it has it |
+| `soft` | `extras.relay` (`soft`, `under`) | `M_Art_Skin` and a profile `SSP_<name>` | subsurface scattering, skin mode for what is red under it, light through what is thin; a leaf gets backlight |
+| `coat` | `clearcoat` | `M_Art_Coat`: clear coat | clear coat |
+| `sheen` | `sheen` | `M_Art_Cloth`: cloth | a small shader, `relay_art_cloth.gdshader`; with `sheer`, `soft` or a coat a faint rim |
+| `cut` and `tex.layer(alpha=)` | MASK, two-sided, alpha in the colour picture | `M_Art_Leaf`: masked, two-sided foliage | alpha scissor, two-sided |
+| `glow`, `power` | emissive and `emissive_strength` | the strength on the instance | emission and its energy |
 
 - `manifest.json` lists the same under `materials`, for each asset that has any, so a script for another engine need not read
-  the `.glb`; with `engine="godot"` it also says what to set by hand there (`godot`).
+  the `.glb`.
 - A slot that is painted and is one of these gets a set of pictures of its own, and a material with it (`M_Shrine_Lace`).
 - **Sheer cloth is not drawn by chance.** The eye's path parts in two, one lit on the cloth and one going on through it, each
   weighed by its share, so a veil has the noise of a wall. From the side it is denser, as weave is. In Unreal it is
@@ -832,13 +832,48 @@ What to know:
 
 ## Godot
 
-`art_export(..., engine="godot")` (`--godot` on the command line) writes the same models under the names
-Godot's importer acts on: hulls end in `-convcolonly`, so they become collision shapes instead of a
-second visible mesh, and looping clips end in `-loop`, so they loop. Read back from
-Godot 4.7 to be sure of both. What it reads of `material()` is in the table under Textures; for the rest `godot` in the manifest names
-the switch of its StandardMaterial3D. Wear and dirt stay in the vertex colours for a shader. Godot makes its own LODs.
-A `_LOD1` or broken piece of a painted model still names the whole's material and holds no pictures:
-give it that material in the scene. Pictures beside a model want `green="godot"` in `texture()`; `out="dds"` gives ones it loads as they are.
+`art_export(..., engine="godot")` (`--godot` on the command line) into a folder of a Godot project, then the project's next
+import (the editor on focus, or `godot --headless --import`): each model instances whole, with nothing to set by hand. Into any
+other folder, copy all of it, the `.import` files too. Beside each `SM_X.glb` lie its materials as `.tres`, its pictures, and
+`SM_X.glb.import`, which names `relay_art_import.gd`: a script Godot runs after it has read the model, for what its importer
+does not read (`src/godot.rs` says why this way and not an addon or a wrapped scene). It reads what to do from the `.glb` itself.
+
+| In the recipe | In the scene |
+| --- | --- |
+| any material, painted or not | its `.tres`, on the model, its `_LOD1` and its broken pieces alike; a slot that is only a name looks as it does in `art_render` |
+| `tex.tile("T_Brick", metres=2)` | `Brick.tres`, tiled by its metres: on every slot named Brick, and for walls of your own |
+| collision | a StaticBody3D with convex shapes |
+| `loop=True`, `locomotion()` | clips that loop; `root=True` sets `root_motion_track` |
+| footsteps, `hit`, cues | `$SK_X/Events.happened.connect(func(event, bone, seconds): ...)`, and markers in the clip (`footstep_foot_l`, `hit`, `hit_2`; a long one ends at `hit_end`) |
+| `f.socket("grip_r", ..)` | a BoneAttachment3D `Skeleton3D/grip_r` |
+| `locomotion()` | an AnimationTree `Locomotion`, off. `active = true`, then `parameters/blend_position` is metres a second `Vector2(right, ahead)`; one number, ahead, when the set has no other way |
+| a body of flesh | `Skeleton3D/Ragdoll`, off. `active = true` and `physical_bones_start_simulation()` let it fall; `active` alone moves its bodies with the clips, for rays to hit |
+| `swing=True` | `Skeleton3D/Swing`, spring bones with the limbs as collision, off: the clips hold the swing already |
+
+- A model faces +Z, so its right is -X: ahead and right of a body's velocity `v` are `v.z` and `-v.x` in the model's space.
+- `Locomotion` goes at the pace asked where a clip is (0.7 of a slow walk goes 0.72), and up to a tenth slower halfway between a walk and a run
+  (2.5 goes 2.28): move the body by `get_root_motion_position()` and no foot slides.
+- **What you change stays.** The manifest holds the mark of each `.tres` and script as written (`beside`); one that differs is left as it
+  is and named in the answer's `kept`: delete it to have the recipe's again. An `.import` is written once and then yours; one that names a
+  script of your own keeps it, and the answer says how to run ours from it. A material picked in the Advanced Import Settings stays on. The
+  models, their pictures and the nodes the script makes are the recipe's: change those in an inherited scene. An export to another folder
+  that is copied over the project knows nothing of this and does replace them.
+- Two recipes in one folder may both have a `Flame`: the same look is one file, another look is `Flame_<Model>.tres`.
+- Ragdoll bodies are on collision layer 32 alone and meet layer 1. They do not meet each other: neighbours overlap at a joint and would push
+  each other apart, so an arm can lie in the chest. Its limits hold in both engines (GodotPhysics and Jolt; Godot counts a joint's angle the
+  other way round, which the script turns), but GodotPhysics stops the second axis at 90 degrees.
+- `Swing` keeps cloth out of the limbs: in a run a skirt's joints were 2 mm or more inside a thigh in 7 of 2,640 readings, and in 145 with its
+  collisions off. It swings by Godot's own settings of stiffness and drag, not by the recipe's, so it does not move as the clips do.
+- Pictures are packed as BC7 on import. That takes Godot 15 s for three of 2K (3 s as it packs by default, with colours 15 dB worse; busy machine), once;
+  `out="dds"` takes none. Set `compress/high_quality=false` in an `.import` that should be quick.
+- Weak: glass sees no other see-through thing behind it, and takes no colour from depth but from how thick the part is said to be. Light under
+  a surface and through it is drawn by Forward+ alone and spreads over a share of the picture, not over metres: it is set for a head or a
+  candle seen from under a metre. The cloth shader has its nap from lamps and the sun, not from the sky's light. None of the looks was
+  seen: Godot was only run with no window, where every material, shader and property was read back and nothing was drawn.
+- Wear and dirt stay in the vertex colours for a shader. Godot makes its own LODs; the `_LOD1` files are for one who wants them.
+- An older export in a project is taken over; the pictures Godot took out of its models (`SM_X_T_X_BC.png`) are used no more and can go.
+
+Proof: `RELAY_GODOT=/path/to/godot cargo test --test godot -- --ignored` exports, imports and reads every scene back.
 
 ## Differences from Blender's builds
 

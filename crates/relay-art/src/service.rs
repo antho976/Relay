@@ -226,8 +226,8 @@ fn standing(f: &crate::rig::Figure) -> crate::finish::Finished {
 }
 
 /// What each material that `material()` spoke of needs in the engine, beside what the model's file says.
-fn needed(v: &mut Value, stuffs: &[crate::tex::stuff::Stuff], mats: &[String], godot: bool) {
-    let all: serde_json::Map<String, Value> = stuffs.iter().filter(|s| mats.contains(&s.name)).map(|s| (s.name.clone(), s.needs(godot))).collect();
+fn needed(v: &mut Value, stuffs: &[crate::tex::stuff::Stuff], mats: &[String]) {
+    let all: serde_json::Map<String, Value> = stuffs.iter().filter(|s| mats.contains(&s.name)).map(|s| (s.name.clone(), s.needs())).collect();
     if !all.is_empty() {
         v["materials"] = Value::Object(all);
     }
@@ -705,7 +705,6 @@ impl Service {
             "godot" => true,
             o => return Err(fail(format!("engine is \"unreal\" or \"godot\", not {o:?}"))),
         };
-        let as_wanted = |glb: &[u8], loops: &[&str]| if godot { crate::gltf::for_godot(glb, loops) } else { glb.to_vec() };
         let cfg = Self::config(root)?;
         // Where it goes is known before anything is built: a wrong folder costs no build.
         inside(root, dir)?;
@@ -726,32 +725,58 @@ impl Service {
         // Every file written under a temporary name first, then all moved in at once.
         // Files that failed to be moved in are removed again, however the export ends.
         let mut staged = Staged(Vec::new());
+        let mut stage = |name: &str, bytes: &[u8]| {
+            let tmp = target.join(format!(".{name}.tmp"));
+            std::fs::write(&tmp, bytes).map_err(|e| fail(format!("{}: {e}", tmp.display())))?;
+            staged.0.push((tmp, target.join(name)));
+            Ok::<_, Value>(())
+        };
+        let only = names(req, "assets");
+        let tiles: Vec<(&crate::tex::Tile, Arc<crate::tex::Maps>)> = recipe.tiles.par_iter().filter(|t| only.is_empty() || only.contains(&t.name)).map(|t| (t, self.engine.tile(t).0)).collect();
+        // For Godot, what its importer does not read goes beside the models (`crate::godot`).
+        let mut kit = godot.then(|| crate::godot::Kit::new(&target, rel));
+        if let Some(kit) = &mut kit {
+            tiles.iter().for_each(|(t, m)| kit.tile(&t.name, m, t.metres));
+        }
+        let mut wears: std::collections::HashMap<String, Value> = Default::default();
+        let lod = |name: &str, i: usize| format!("{name}_LOD{}.glb", i + 1);
         for o in &out {
-            let tmp = target.join(format!(".{}.glb.tmp", o.name));
-            std::fs::write(&tmp, as_wanted(&o.built.glb, &[])).map_err(|e| fail(format!("{}: {e}", tmp.display())))?;
-            staged.0.push((tmp, target.join(format!("{}.glb", o.name))));
-            for (i, (_, bytes)) in o.built.lods.iter().enumerate() {
-                let name = format!("{}_LOD{}.glb", o.name, i + 1);
-                let tmp = target.join(format!(".{name}.tmp"));
-                std::fs::write(&tmp, as_wanted(bytes, &[])).map_err(|e| fail(format!("{}: {e}", tmp.display())))?;
-                staged.0.push((tmp, target.join(name)));
+            let lods = || o.built.lods.iter().enumerate().map(|(i, (_, b))| (lod(&o.name, i), b.clone())).collect::<Vec<_>>();
+            match &mut kit {
+                None => {
+                    stage(&format!("{}.glb", o.name), &o.built.glb)?;
+                    for (name, bytes) in lods() { stage(&name, &bytes)? }
+                }
+                Some(kit) => {
+                    let whole = o.at.and_then(|_| o.name.rsplit_once("_S")).map(|w| w.0);
+                    let (files, w) = kit.model(&crate::godot::Model { name: &o.name, glb: o.built.glb.clone(), lods: lods(), maps: o.built.finished.maps.as_deref(), whole, figure: None });
+                    for (name, bytes) in files { stage(&name, &bytes)? }
+                    wears.insert(o.name.clone(), w);
+                }
             }
         }
         for m in &bodies {
             let n = &m.figure.name;
-            let loops: Vec<&str> = m.figure.clips.iter().filter(|c| c.looped).map(|c| c.name.as_str()).collect();
-            for (name, f) in std::iter::once((format!("{n}.glb"), &m.figure)).chain(m.lods.iter().enumerate().map(|(i, l)| (format!("{n}_LOD{}.glb", i + 1), l))) {
-                let tmp = target.join(format!(".{name}.tmp"));
-                std::fs::write(&tmp, as_wanted(&crate::rig::glb::write(f), &loops)).map_err(|e| fail(format!("{}: {e}", tmp.display())))?;
-                staged.0.push((tmp, target.join(name)));
+            let lods = m.lods.iter().enumerate().map(|(i, l)| (lod(n, i), crate::rig::glb::write(l))).collect::<Vec<_>>();
+            let glb = crate::rig::glb::write(&m.figure);
+            match &mut kit {
+                None => {
+                    stage(&format!("{n}.glb"), &glb)?;
+                    for (name, bytes) in lods { stage(&name, &bytes)? }
+                }
+                Some(kit) => {
+                    let sockets = recipe.figures.iter().filter(|f| f.name == *n).flat_map(|f| &f.bones).filter(|b| b.socket).map(|b| b.name.as_str()).filter(|b| m.figure.joint(b).is_some()).collect();
+                    let (files, w) = kit.model(&crate::godot::Model { name: n, glb, lods, maps: m.figure.maps.as_deref(), whole: None, figure: Some((&m.figure, sockets)) });
+                    for (name, bytes) in files { stage(&name, &bytes)? }
+                    wears.insert(n.clone(), w);
+                }
             }
         }
-        // Pictures that go beside their models, and those that repeat.
-        let only = names(req, "assets");
-        let tiles: Vec<(&crate::tex::Tile, Arc<crate::tex::Maps>)> = recipe.tiles.par_iter().filter(|t| only.is_empty() || only.contains(&t.name)).map(|t| (t, self.engine.tile(t).0)).collect();
+        // Pictures that go beside their models, and those that repeat. In Godot a model's sparser versions and its
+        // pieces wear them too, so there they are all files.
         let mut pictures: Vec<(String, &crate::tex::Maps)> = Vec::new();
         let painted = out.iter().map(|o| &o.built.finished.maps).chain(bodies.iter().map(|m| &m.figure.maps));
-        pictures.extend(painted.flatten().flat_map(|m| m.all()).filter(|m| m.out != crate::tex::Out::Glb).map(|m| (format!("T_{}", crate::tex::bare(&m.material)), m)));
+        pictures.extend(painted.flatten().flat_map(|m| m.all()).filter(|m| godot || m.out != crate::tex::Out::Glb).map(|m| (format!("T_{}", crate::tex::bare(&m.material)), m)));
         pictures.extend(tiles.iter().map(|(t, m)| (t.name.clone(), &**m)));
         let mut pictured = serde_json::Map::new();
         for (i, (stem, m)) in pictures.iter().enumerate() {
@@ -762,23 +787,18 @@ impl Service {
                 return Err(fail(format!("two models would both write {stem}_*.png with other pictures in them: give one another name, SM_X and SK_X are both X to a picture")));
             }
             let mut all = Vec::new();
-            for (end, bytes) in m.beside() {
+            for (end, bytes) in m.beside(godot) {
                 let name = format!("{stem}_{end}");
-                let tmp = target.join(format!(".{name}.tmp"));
-                std::fs::write(&tmp, &*bytes).map_err(|e| fail(format!("{}: {e}", tmp.display())))?;
-                staged.0.push((tmp, target.join(&name)));
+                stage(&name, &bytes)?;
+                if let Some(kit) = &mut kit { kit.picture(&name) }
                 all.push(name);
             }
-            pictured.insert(stem.clone(), json!({"files": all, "size": m.size, "material": m.material, "green": m.green}));
+            pictured.insert(stem.clone(), json!({"files": all, "size": m.size, "material": m.material, "green": if godot { crate::tex::Green::Godot } else { m.green }}));
         }
         let mut lands = Vec::new();
         for (name, land) in recipe.lands.iter().filter(|l| only.is_empty() || only.contains(&l.0)) {
             let (files, said) = crate::world::land::written(name, land).map_err(|e| fail(format!("{name}: {e}")))?;
-            for (file, bytes) in files {
-                let tmp = target.join(format!(".{file}.tmp"));
-                std::fs::write(&tmp, &bytes).map_err(|e| fail(format!("{}: {e}", tmp.display())))?;
-                staged.0.push((tmp, target.join(&file)));
-            }
+            for (file, bytes) in files { stage(&file, &bytes)? }
             lands.push(said);
         }
         let source_hash = blake3::hash(Self::read_recipe(root, rel)?.1.as_bytes()).to_hex().to_string();
@@ -792,7 +812,8 @@ impl Service {
                 if !o.built.lods.is_empty() {
                     v["lods"] = json!(o.built.lods.iter().enumerate().map(|(i, (n, _))| json!({"file": format!("{}_LOD{}.glb", o.name, i + 1), "tris": n})).collect::<Vec<_>>());
                 }
-                needed(&mut v, &o.built.stuffs, &o.built.finished.mats, godot);
+                needed(&mut v, &o.built.stuffs, &o.built.finished.mats);
+                if let Some(w) = wears.get(&o.name) { v["wears"] = w.clone() }
                 // Where a broken piece stood in the whole, to put it back there.
                 if let Some(at) = o.at {
                     v["at"] = json!(at.map(|x| (x * 1e5).round() / 1e5));
@@ -821,7 +842,8 @@ impl Service {
                 if !m.lods.is_empty() {
                     v["lods"] = json!(m.lods.iter().enumerate().map(|(i, l)| json!({"file": format!("{}_LOD{}.glb", f.name, i + 1), "tris": l.mesh.faces()})).collect::<Vec<_>>());
                 }
-                needed(&mut v, &m.stuffs, &f.mats, godot);
+                needed(&mut v, &m.stuffs, &f.mats);
+                if let Some(w) = wears.get(&f.name) { v["wears"] = w.clone() }
                 if !f.blend.is_empty() {
                     v["blend_spaces"] = json!(f.blend.iter().map(|(name, all)| json!({"name": format!("{name}Locomotion"), "axes": {"direction": [-180, 180], "speed": [0, all.iter().map(|s| s.speed).fold(0., f64::max)]}, "units": "degrees to its right, metres a second", "sync": "all in step: a left foot lands at the start of each", "samples": all})).collect::<Vec<_>>());
                 }
@@ -889,6 +911,16 @@ impl Service {
                 }
             }
         }
+        if let Some(kit) = &mut kit {
+            let (write, gone, list) = kit.done(only.is_empty());
+            for (name, bytes) in write { stage(&name, &bytes)? }
+            // What Godot was told of a file goes with it.
+            for f in removed.clone() { let _ = std::fs::remove_file(target.join(format!("{f}.import"))); }
+            for f in gone {
+                if plain_file(&f) && std::fs::remove_file(target.join(&f)).is_ok() { removed.push(f) }
+            }
+            manifest["beside"] = list;
+        }
         for (tmp, fin) in &staged.0 {
             std::fs::rename(tmp, fin).map_err(|e| fail(format!("{}: {e}", fin.display())))?;
         }
@@ -900,6 +932,17 @@ impl Service {
         }
         if !removed.is_empty() {
             v["removed"] = json!(removed);
+        }
+        if let Some(kit) = &kit {
+            v["godot"] = json!(match crate::godot::project(root, &target) {
+                Some(p) => format!("nothing to set by hand: the project's next import (the editor, or godot --headless --path {} --import) gives each model its materials, collision, clips with their events, and body", p.strip_prefix(root).ok().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")).display()),
+                None => "copy the whole folder into the project, its .import files too; there is nothing to set by hand there. Exported straight into a project, what is changed there is kept".into(),
+            });
+            if !kit.kept.is_empty() {
+                v["kept"] = json!(kit.kept);
+                v["kept_why"] = json!("changed since they were exported, so left as they are; delete one to have the recipe's again");
+            }
+            if !kit.notes.is_empty() { v["notes"] = json!(kit.notes) }
         }
         if !sifted.taken.is_empty() {
             v["accepted"] = json!(sifted.lines());

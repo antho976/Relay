@@ -13,6 +13,7 @@ pub mod engine;
 pub mod finish;
 pub mod fluid;
 pub mod gltf;
+pub mod godot;
 pub mod hull;
 pub mod mcp;
 pub mod ornament;

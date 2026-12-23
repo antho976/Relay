@@ -31,7 +31,7 @@ art_query(recipe, q)         numbers instead of pictures, q one of:
 art_where(recipe, point)     which recipe line made the surface nearest a point
 art_view(recipe, asset, overlay="materials"|"wear"|"dirt"|"parts"|"textured", views="sheet"|"front"|"side"|"top"|"solid", size=768)
 art_diff(a, b)               two recipe files: what changed per asset, numbers first; picture=true adds a compare sheet
-art_export(recipe, dir, assets?, engine="unreal"|"godot", accept?)  writes .glb + manifest.json, all or nothing
+art_export(recipe, dir, assets?, engine="unreal"|"godot", accept?)  .glb + manifest.json, all or nothing; godot: whole, nothing to set there
 art_render(path, ...)        a finished picture (icon, sprite sheet, promo) with real light and glass: art_spec("render")
 art_match(path, reference), art_review(path), art_brief, art_snap: is it like the picture, is it done: art_spec("review")
 
@@ -364,7 +364,7 @@ a.texture(mats, size=2048, light=False, over=[], high=[], ...)   # before .done(
   over: layers over all of it. dense={"Mat": 2}: more pixels there. uv="keep": the file's own UVs.
   out="glb" (inside) | "png" (T_<Asset>_BC/_N/_ORM.png beside it) | "both" | "png16" (beside, normals in 16 bits)
   | "dds" (T_<Asset>_BC.dds ... beside: BC7 and BC5 with smaller copies, which Godot loads as they are); green="unreal" (down) | "godot" (up)
-  for those beside it (a .glb is always up, engines know). lightmap=True: a second UV set. margin: pixels between pieces.
+  for those beside it (a .glb is always up, engines know; art_export for godot turns them up itself). lightmap=True: a second UV set. margin: pixels between pieces.
   lods= and shatter= wear the same pictures: their files name M_<Asset> and hold no copy.
   sets={"Head": ["Skin", "Eyes"], "Trim": {"mats": ["Trim"], "size": 512}}: those materials get pictures and a material
   of their own, M_<Asset>_Head: a face sharper than the body, trim shared by a whole street. One more draw each.

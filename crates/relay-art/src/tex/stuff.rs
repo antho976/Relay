@@ -75,6 +75,7 @@ Holes: tex.layer(alpha=field), 1 there and 0 gone; the colour picture then has a
 In the game: a .glb says all of it in glTF's own words, and manifest.json lists what each needs under "materials". ue_model {art}
 makes it so by itself: seen through and lit at each pixel with no dither (no speckles in stills), subsurface profile, clear coat,
 cloth, glow at its strength. A mesh with a sheer or glass part goes without Nanite: make that part an asset of its own.
+For Godot, art_export(engine="godot") writes each as a .tres, which its model has on after the import: nothing to set there.
 
 ```
 s = Asset("SM_Shrine")
@@ -231,8 +232,9 @@ impl Stuff {
         self.sheen_color.unwrap_or_else(|| self.color.unwrap_or([0.6; 3]).map(nap))
     }
 
-    /// What a game's material needs to look so, in the engine's own words.
-    pub fn needs(&self, godot: bool) -> Value {
+    /// What a game's material needs to look so, for a script of another engine. Unreal's importer reads the .glb, and
+    /// Godot gets it as files (`crate::godot`).
+    pub fn needs(&self) -> Value {
         let r = |x: f64| (x * 1e4).round() / 1e4;
         let mut v = json!({"blend": if self.sheer > 0. || self.glass > 0. { "translucent" } else if self.cut.is_some() { "masked" } else { "opaque" }});
         let mut say = |k: &str, x: Value| v[k] = x;
@@ -246,16 +248,6 @@ impl Stuff {
         if self.coat > 0. { say("coat", json!([r(self.coat), r(self.coat_rough.unwrap_or(0.04))])); }
         if self.sheen > 0. { say("sheen", json!(r(self.sheen))); }
         if self.glass > 0. { say("ior", json!(self.ior.unwrap_or(1.5))); }
-        if godot {
-            // Properties of a StandardMaterial3D that Godot's own import of a .glb leaves out.
-            let mut g = Map::new();
-            if self.sheer > 0. { g.insert("transparency".into(), json!("ALPHA_DEPTH_PRE_PASS")); g.insert("backlight_enabled".into(), json!(true)); }
-            if self.glass > 0. { g.insert("transparency".into(), json!("ALPHA")); g.insert("refraction_enabled".into(), json!(true)); }
-            if self.soft > 0. { g.insert("subsurf_scatter_enabled".into(), json!(true)); g.insert("subsurf_scatter_strength".into(), json!(r((self.soft * 40.).min(1.)))); }
-            if self.coat > 0. { g.insert("clearcoat_enabled".into(), json!(true)); g.insert("clearcoat".into(), json!(r(self.coat))); g.insert("clearcoat_roughness".into(), json!(r(self.coat_rough.unwrap_or(0.04)))); }
-            if self.sheen > 0. { g.insert("rim_enabled".into(), json!(true)); g.insert("rim".into(), json!(r(self.sheen * 0.6))); g.insert("rim_tint".into(), json!(0.5)); }
-            if !g.is_empty() { v["godot"] = Value::Object(g); }
-        }
         v
     }
 }
@@ -489,7 +481,7 @@ mod tests {
             let mut m = json!({"name": "X"});
             s.onto(&mut m);
             assert!(is_said(&m) && m["pbrMetallicRoughness"]["baseColorFactor"].as_array().unwrap().iter().all(|x| (0. ..=1.).contains(&x.as_f64().unwrap())), "{k}: {m}");
-            assert!(s.needs(false)["blend"].is_string());
+            assert!(s.needs()["blend"].is_string());
             // A blend and a cut are one or the other.
             assert_eq!(m["alphaMode"] == "BLEND", s.sheer > 0., "{k}");
         }

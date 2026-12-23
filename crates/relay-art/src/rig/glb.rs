@@ -202,10 +202,22 @@ pub fn read(bytes: &[u8], name: &str) -> Result<Figure, String> {
         raw.mats.push(m["name"].as_str().unwrap_or("Material").to_string());
     }
     raw.look = Look { materials: list("materials").to_vec(), textures: list("textures").to_vec(), samplers: list("samplers").to_vec(), images: Vec::new() };
+    let mut away = false;
     for im in list("images") {
         match im["bufferView"].as_u64() {
             Some(v) => raw.look.images.push((im["mimeType"].as_str().unwrap_or("image/png").into(), im["name"].as_str().unwrap_or("").into(), f.view(v as usize)?.to_vec())),
+            // Ours for Godot, whose pictures lie beside it.
+            None if doc["asset"]["generator"] == "relay-art" => away = true,
             None => return Err("its pictures are in other files: export it as one .glb".into()),
+        }
+    }
+    if away {
+        raw.notes.push("its pictures lie beside it and are not read: art_export for Unreal writes them into the .glb".into());
+        (raw.look.textures, raw.look.images) = (Vec::new(), Vec::new());
+        for m in &mut raw.look.materials {
+            let Some(m) = m.as_object_mut() else { continue };
+            m.retain(|k, _| !k.ends_with("Texture"));
+            if let Some(p) = m.get_mut("pbrMetallicRoughness").and_then(Value::as_object_mut) { p.retain(|k, _| !k.ends_with("Texture")) }
         }
     }
     // The skins: where each bone was, and where that puts the mesh.
