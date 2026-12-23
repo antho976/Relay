@@ -282,8 +282,9 @@ impl Score {
     pub fn set(&mut self, t: f64, s: &Set, b: &Base, d: &Doll, lag: &Lag, e: Ease) {
         let l = d.leg;
         let s = &d.resolved(s);
-        let h = b.point([s.hips[0] * l, s.hips[1] * l, s.hips[2] * l]);
-        put(&mut self.hips, t + lag.hips, h, e);
+        // How high they are is over what it stands on, wherever that is.
+        let h = b.point([s.hips[0] * l, s.hips[1] * l, 0.]);
+        put(&mut self.hips, t + lag.hips, [h[0], h[1], s.hips[2] * l], e);
         put(&mut self.pelvis, t + lag.pelvis, s.pelvis, e);
         put(&mut self.chest, t + lag.chest, s.chest, e);
         put(&mut self.head, t + lag.head, s.head, e);
@@ -629,13 +630,14 @@ impl Doll<'_> {
     }
 
     /// How far down the hips must come for both feet that stand to be in reach.
-    pub fn short(&self, s: &Set, b: &Base, feet: &[Foot; 2]) -> f32 {
+    pub fn short(&self, s: &Set, b: &Base, feet: &[Foot; 2], rise: [f32; 2]) -> f32 {
         let mut o = self.f.rest();
         self.trunk(&mut o, s, b, 0.);
         let g = globals(&self.f.joints, &o);
         // A foot in the air is not stood on.
         (0..2).filter(|k| feet[*k][2] < 0.015 * self.size && feet[*k][6] < 0.5).map(|k| {
-            let (a, ..) = self.foot(k, &feet[k]);
+            let (mut a, ..) = self.foot(k, &feet[k]);
+            a[2] += rise[k];
             let hip = g[self.legs[k][0]].t;
             let far = self.leg * 0.992;
             let flat = (hip[0] - a[0]).hypot(hip[1] - a[1]);

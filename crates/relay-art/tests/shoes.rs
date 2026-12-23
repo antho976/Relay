@@ -2,7 +2,6 @@
 //! foot or the hand to be seen through them however it moves.
 
 use relay_art::engine::Engine;
-use relay_art::check::Severity;
 use relay_art::rig::motion::measure;
 use relay_art::rig::{globals, Clip, Figure};
 use relay_mesh::bvh::Bvh;
@@ -355,8 +354,7 @@ fn clips_go_from_bare_feet_to_heels_and_back() {
         let r = e.recipe("t.star", &format!("f = Figure('SK_A')\nf.human(tris=8000, height=1.66)\n{on}\nf.done()\nf.clip('Walk', loop=True).use('{from}.glb', 'Walk')\nf.clip('Kneel').use('{from}.glb', 'Kneel')\n")).unwrap();
         let f = e.figures(Some(&dir), &r, &[]).unwrap_or_else(|e| panic!("{e}")).remove(0).figure.clone();
         for c in &f.clips {
-            // As a used walk's loop closes a foot slips a few centimetres on some heights, from bare to bare feet too.
-            let bad: Vec<_> = measure(&f, c).findings.into_iter().filter(|x| ["ground", "touch", "balance"].contains(&x.check) || x.check == "slide" && x.severity == Severity::Error).collect();
+            let bad: Vec<_> = measure(&f, c).findings.into_iter().filter(|x| ["ground", "touch", "balance", "slide"].contains(&x.check)).collect();
             assert!(bad.is_empty(), "{from} to {on:?}, {}: {bad:?}", c.name);
         }
     }

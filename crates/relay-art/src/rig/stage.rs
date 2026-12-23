@@ -10,6 +10,8 @@ use std::sync::Arc;
 pub struct Thing {
     pub name: String,
     pub mesh: Arc<Mesh>,
+    /// A move stands there what it goes on: `scene()` does not have it.
+    pub made: bool,
     wall: Wall,
     lo: V3,
     hi: V3,
@@ -51,12 +53,40 @@ pub struct Off {
     pub of: usize,
 }
 
-impl Stage {
-    pub fn put(&mut self, name: String, mesh: Mesh) {
-        let Some((lo, hi)) = mesh.bounds() else { return };
+impl Thing {
+    fn new(name: String, mesh: Mesh, made: bool) -> Option<Arc<Thing>> {
+        let (lo, hi) = mesh.bounds()?;
         // Its walls, rays and pictures are all of triangles; a box comes with four corners a face.
         let mesh = mesh.triangulate();
-        self.things.push(Arc::new(Thing { name, wall: Wall::new(&mesh), mesh: Arc::new(mesh), lo, hi }));
+        Some(Arc::new(Thing { name, wall: Wall::new(&mesh), mesh: Arc::new(mesh), made, lo, hi }))
+    }
+
+    /// The same thing with each of its points elsewhere; `over`: as a mirror has it, its faces turned over.
+    fn moved(&self, to: impl Fn(V3) -> V3, over: bool) -> Option<Arc<Thing>> {
+        let mut m = (*self.mesh).clone();
+        m.positions = Arc::new(m.positions.iter().map(|p| to(*p)).collect());
+        if over { m.flip() }
+        Thing::new(self.name.clone(), m, self.made)
+    }
+}
+
+impl Stage {
+    pub fn put(&mut self, name: String, mesh: Mesh) { self.things.extend(Thing::new(name, mesh, false)) }
+
+    /// What a move goes on.
+    pub fn make(&mut self, name: String, mesh: Mesh) { self.things.extend(Thing::new(name, mesh, true)) }
+
+    /// All that stands there put elsewhere, the floor aside.
+    pub fn moved(&mut self, to: impl Fn(V3) -> V3, over: bool) {
+        for t in &mut self.things { if let Some(m) = t.moved(&to, over) { *t = m } }
+    }
+
+    /// What a move made and is stood on at `at`, no further than `to` lets a point be: something else begins there.
+    pub fn cut(&mut self, at: V3, to: impl Fn(V3) -> V3) {
+        for i in 0..self.things.len() {
+            if !self.things[i].made || self.under(i + 1, [at[0], at[1], at[2] + 0.05]).is_none_or(|z| (z - at[2]).abs() > 2e-3) { continue }
+            if let Some(m) = self.things[i].moved(&to, false) { self.things[i] = m }
+        }
     }
 
     pub fn name(&self, of: usize) -> &str {

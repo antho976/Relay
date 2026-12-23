@@ -230,9 +230,10 @@ fn hold_once(f: &Figure, c: &mut Clip, stands: &[Stand], way: [f32; 3]) {
                         let z = before.iter().chain(&after).map(part).sum::<f32>().max(-low[i]);
                         return add(globe[i][*foot].t, [d[0], d[1], z]);
                     }
-                    // As high over the floor as it should be, from the floor and back to it within a tenth of a second.
-                    let near = before.iter().chain(&after).map(|e| e.0).min().unwrap_or(n) as f32;
-                    (d, tall(i).max(0.) * ease((near / (c.fps * 0.1)).min(1.)) - low[i])
+                    // As high over the floor as it should be, less what its stands were put down by, let go within a tenth of a second:
+                    // it leaves the floor as fast as it does there, and is not dragged off it.
+                    let part = |e: &(usize, [f32; 2], usize)| tall(e.2) * (1. - ease((e.0 as f32 / (c.fps * 0.1)).min(1.)));
+                    (d, (tall(i) - before.iter().chain(&after).map(part).sum::<f32>()).max(0.) - low[i])
                 }
             };
             add(globe[i][*foot].t, [d[0], d[1], z])

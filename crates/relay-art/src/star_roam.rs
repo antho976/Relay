@@ -32,6 +32,7 @@ fn told(b: &Bound, how: How) -> anyhow::Result<Roam> {
         if b.get(n).is_some_and(|v| v.unpack_str().is_none()) { anyhow::bail!("{} is the name of the clip it {} as, \"Idle\"", b.what(n), if n == "start" { "begins" } else { "ends" }) }
         *to = b.string(n, "")?;
     }
+    for n in ["speed", "seconds", "high", "deep", "wide", "rise", "tread", "rung", "bank", "power"] { if has(n) && !b.f64(n, 0.)?.is_finite() { anyhow::bail!("{} is a plain number like 1.5, not inf or nan", b.what(n)) } }
     r.seconds = over("seconds", 600.)?;
     r.speed = over("speed", 60.)?;
     if has("travel") { r.travel = b.bool("travel", false)? }
@@ -48,12 +49,13 @@ fn hand(b: &Bound, name: &str) -> anyhow::Result<Option<usize>> {
 
 #[starlark_module]
 pub fn clip_roams(builder: &mut MethodsBuilder) {
-    /// Up a flight of stairs, or `down` it, from the flat to the flat: `steps` of `rise` and `tread` metres, `by` how many at a time, `rail` the hand that goes on one. In a loop: two steps of an endless flight, on the spot. The stairs stand in the clip's scene.
+    /// Up a flight of stairs, or `down` it, from the flat to the flat: `steps` of `rise` and `tread` metres, `by` how many at a time (not told, as many as the legs and feet ask), `rail` the hand that goes on one. In a loop: two steps of an endless flight, on the spot. The stairs stand in the clip's scene.
     fn stairs<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         let b = bind("stairs", &["steps", "rise", "tread", "down", "by", "rail", "wide", "speed", "start", "stop", "travel"], 0, &args.items, &kwargs)?;
         let mut r = told(&b, How::Stairs)?;
         r.count = b.uint("steps", 6, 1)?.min(200);
-        r.by = b.uint("by", 1, 1)?.min(3);
+        // As its legs ask, where that is not said.
+        r.by = if b.get("by").is_some() { b.uint("by", 1, 1)?.min(12) } else { 0 };
         let metres = |n: &str| -> anyhow::Result<Option<f64>> { b.get(n).map(|_| b.f64(n, 0.)).transpose() };
         (r.high, r.deep, r.wide) = (metres("rise")?, metres("tread")?, metres("wide")?);
         if [r.high, r.deep, r.wide].iter().flatten().any(|v| *v <= 0.) { anyhow::bail!("stairs() `rise`, `tread` and `wide` are metres above zero; down=True goes down") }
@@ -63,7 +65,7 @@ pub fn clip_roams(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
-    /// Up what no foot walks, once, from standing to standing. "ladder": `rungs`, `rung` metres apart, off at the top onto what it leans on; `way="down"`. "mantle": onto a ledge `high` metres up, with a jump if it needs one. In its pieces: "hang" (jump up and hang), "pull_up" (from hanging onto it), "drop" (from hanging to the floor). "vault": at a run over a wall `high` and `deep`, from a run's first frame to its first frame. In a loop, on the spot: "ladder", "hang", "shimmy" (`way="left"` or "right").
+    /// Up what no foot walks, once, from standing to standing. "ladder": `rungs`, `rung` metres apart, off at the top onto what it leans on; `way="down"`. "mantle": onto a ledge `high` metres up, with a jump if it needs one. In its pieces: "hang" (jump up and hang, `seconds` in all), "pull_up" (from hanging onto it), "drop" (from hanging to the floor). "vault": at a run over a wall `high` and `deep`, from a run's first frame to its first frame. In a loop, on the spot: "ladder", "hang", "shimmy" (`way="left"` or "right").
     fn climb<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         let b = bind("climb", &["what", "way", "high", "deep", "rungs", "rung", "speed", "seconds", "wide", "start", "stop", "travel"], 1, &args.items, &kwargs)?;
         let what = b.string("what", "")?;
@@ -98,7 +100,7 @@ pub fn clip_roams(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
-    /// In the air. Round and round on the spot: "hover", "forward" (`arms="back"` or "ahead"), "glide", "fall", "skydive", "parachute", and "flap" for a body with bones named wing…_l and wing…_r; `speed` in m/s, `bank` in degrees, its left side down above zero. Once: "take_off" from standing into "hover", `high` metres up, and "land" out of it.
+    /// In the air. Round and round on the spot: "hover", "forward" (`arms="back"` or "ahead"), "glide", "fall", "skydive", "parachute", and "flap" for a body with bones named wing…_l and wing…_r; `speed` in m/s, `bank` in degrees, its left side down above zero. Once: "take_off" from standing into "hover", `high` metres up, and "land" out of it, from as high as it is after a "take_off".
     fn fly<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         let b = bind("fly", &["how", "speed", "bank", "arms", "seconds", "high", "power", "start", "stop", "travel"], 1, &args.items, &kwargs)?;
         let how = b.string("how", "")?;

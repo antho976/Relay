@@ -165,6 +165,8 @@ struct Print {
     push: f64,
     /// How the ground under it is turned.
     tilt: Q,
+    /// When it would land and leave on a floor.
+    due: [f64; 2],
 }
 
 /// Fills the clip with the plan's steps.
@@ -265,7 +267,7 @@ pub fn go(f: &Figure, c: &mut Clip, plan: &Plan) -> Result<(), String> {
                 ([p[0] as f32 + q[0], p[1] as f32 + q[1], 0.], a)
             };
             let hard = |t: f64| if on_spot { 0.3 } else { pace(t).max(0.3) };
-            out.push(Print { at, yaw: turned, from: if first { f64::MIN } else { from }, to: if last { f64::MAX } else { to }, strike: steps.strike * hard(from), push: steps.push * hard(to), tilt: STILL });
+            out.push(Print { at, yaw: turned, from: if first { f64::MIN } else { from }, to: if last { f64::MAX } else { to }, strike: steps.strike * hard(from), push: steps.push * hard(to), tilt: STILL, due: [from, to] });
             if last {
                 break;
             }
@@ -287,6 +289,8 @@ pub fn go(f: &Figure, c: &mut Clip, plan: &Plan) -> Result<(), String> {
     let flat = ground.is_flat();
     // When each foot is passed over, and how high it stands then: the body goes along between those.
     let mut stood: Vec<(f64, f64)> = Vec::new();
+    // How long two feet are down at once, but for a moment.
+    let spare = ((steps.stand - 0.53) * cycle).max(0.);
     if !flat {
         let soles: Vec<Vec<V3>> = steps.legs.iter().map(|l| l.sole.under(9)).collect();
         // In the order they are put down, each looked for near where the last one was.
@@ -296,7 +300,14 @@ pub fn go(f: &Figure, c: &mut Clip, plan: &Plan) -> Result<(), String> {
         let mut near = if scene { ground.high(0., 0., steps.long as f32).unwrap_or(0.) } else { 0. };
         for (k, i) in order {
             let p = prints[k][i];
-            let lay = ground.lay(p.at, yaw(p.yaw), &soles[k], near, steps.long as f32);
+            let goes = p.from > f64::MIN && p.to < f64::MAX;
+            let lay = ground.lay(p.at, yaw(p.yaw), &soles[k], near, steps.long as f32, goes);
+            // One put further back leaves earlier, one further ahead lands later, as far as another foot is down by then.
+            if scene && goes {
+                let way = turn(yaw(p.yaw), [0., -1., 0.]);
+                let on = f64::from(dot(sub(lay.at, p.at), [way[0], way[1], 0.])) / w.speed.max(0.3);
+                if on < 0. { prints[k][i].to += on.max(-spare) } else { prints[k][i].from += on.min(spare) }
+            }
             (prints[k][i].at, prints[k][i].tilt) = (lay.at, lay.tilt);
             near = lay.at[2];
             let mid = (p.from.max(begin - cycle) + p.to.min(whole + cycle)) / 2.;
@@ -337,6 +348,16 @@ pub fn go(f: &Figure, c: &mut Clip, plan: &Plan) -> Result<(), String> {
         let near = |by: f64| 1. - ease((by / (0.25 * cycle)).clamp(0., 1.));
         f64::max(if plan.start.is_some() { near(t - begin) } else { 0. }, if plan.stop.is_some() { near(whole - t) } else { 0. })
     };
+    // How each foot gets over what lies between where it stands and where it stands next.
+    let ways: Vec<Vec<Over>> = steps.legs.iter().zip(&prints).map(|(l, p)| if scene { p.windows(2).map(|p| Over::what(&steps, l, &p[0], &p[1], ground)).collect() } else { Vec::new() }).collect();
+    // What it lifts high it lifts sooner and puts down later.
+    for (p, ways) in prints.iter_mut().zip(&ways) {
+        for (i, o) in ways.iter().enumerate() {
+            let more = spare * f64::from(o.high / (0.25 * steps.long as f32)).min(1.);
+            if p[i].from > f64::MIN { p[i].to = p[i].to.min(p[i].due[1] - more) }
+            if p[i + 1].to < f64::MAX { p[i + 1].from = p[i + 1].from.max(p[i + 1].due[0] + more) }
+        }
+    }
     let mut put: Vec<Vec<Put>> = Vec::with_capacity(n);
     for (i, p) in c.frames.iter_mut().enumerate() {
         let t = begin + i as f64 / c.fps as f64;
@@ -394,8 +415,8 @@ pub fn go(f: &Figure, c: &mut Clip, plan: &Plan) -> Result<(), String> {
         *p = pose;
         // The feet as they are on the ground, seen from the root.
         let seen = |q: V3| turn(inv(now.r), sub(q, now.t));
-        put.push(steps.legs.iter().zip(&prints).map(|(l, p)| {
-            let (q, tip, with, a, tilt) = foot(&steps, l, p, t, ground);
+        put.push(steps.legs.iter().zip(&prints).zip(&ways).map(|((l, p), ways)| {
+            let (q, tip, with, a, tilt) = foot(&steps, l, p, t, ground, ways);
             (seen(q), tip, with, a - here, if flat { STILL } else { norm(qmul(inv(now.r), qmul(tilt, now.r))) })
         }).collect());
     }
@@ -462,7 +483,7 @@ pub fn go(f: &Figure, c: &mut Clip, plan: &Plan) -> Result<(), String> {
     }
     if !flat {
         let goes = if w.travel || plan.start.is_some() || plan.stop.is_some() || path { [0.; 3] } else { sub(root(whole).t, root(begin).t) };
-        c.roam = super::roam::Roamed { under: Some(if scene { Under::Scene } else { Under::Slope(w.slope.map(|x| x as f32)) }), goes, ..Default::default() };
+        c.roam = super::roam::Roamed { under: Some(if scene { Under::Scene } else { Under::Slope(w.slope.map(|x| x as f32)) }), goes, stands: (goes == [0.; 3] && !c.looped).then(|| root(whole).t[2]), ..Default::default() };
     }
     let r = |x: f64, by: f64| (x * by).round() / by;
     let head = place(whole).1 - place(begin).1;
@@ -493,16 +514,22 @@ fn lifted(a: &Print, b: &Print, long: f64) -> f64 {
 /// A foot at a moment: its ankle on the ground, how it and its toes are tipped, how it is turned, and the ground under it.
 type Put = (V3, f64, f64, f64, Q);
 
-/// Where a foot is at a moment.
-fn foot(s: &Steps, l: &Leg, prints: &[Print], t: f64, ground: &Ground) -> Put {
+/// A foot's ankle where it stands, tipped so.
+fn rolled(l: &Leg, p: &Print, tip: f64, flat: bool) -> V3 {
+    let [back, up] = l.sole.roll(tip);
+    let v = add(turn(yaw(p.yaw), [0., back, 0.]), [0., 0., up]);
+    add(p.at, if flat { v } else { turn(p.tilt, v) })
+}
+
+/// Where a foot is at a moment. `ways`: how it gets over what a scene has between where it stands.
+fn foot(s: &Steps, l: &Leg, prints: &[Print], t: f64, ground: &Ground, ways: &[Over]) -> Put {
     let flat = ground.is_flat();
-    let up = |p: &Print, v: V3| if flat { v } else { turn(p.tilt, v) };
-    let on = |p: &Print, tip: f64| -> V3 { let [back, up_] = l.sole.roll(tip); add(p.at, up(p, add(turn(yaw(p.yaw), [0., back, 0.]), [0., 0., up_]))) };
+    let on = |p: &Print, tip: f64| rolled(l, p, tip, flat);
     let k = prints.iter().rposition(|p| p.from <= t).unwrap_or(0);
     let p = &prints[k];
     if t <= p.to || k + 1 == prints.len() {
         // One it stood on before, or will after, is not landed on or left.
-        let long = s.stand * s.cycle;
+        let long = if ground.is_scene() && p.from > f64::MIN && p.to < f64::MAX { p.to - p.from } else { s.stand * s.cycle };
         let at = if p.to == f64::MAX { ((t - p.from) / long).min(0.5) } else { 1. - (p.to - t) / long };
         let at = if p.from == f64::MIN { 0.5 + 0.5 * (1. - (p.to - t) / (0.25 * s.cycle)).clamp(0., 1.) } else { at };
         let next = prints.get(k + 1).map_or(0., |n| lifted(p, n, s.long));
@@ -511,50 +538,92 @@ fn foot(s: &Steps, l: &Leg, prints: &[Print], t: f64, ground: &Ground) -> Put {
         return (on(p, tip), tip, 0., p.yaw, p.tilt);
     }
     let n = &prints[k + 1];
-    let much = lifted(p, n, s.long);
     let x = ((t - p.to) / (n.from - p.to)).clamp(0., 1.);
+    if !flat { return ways.get(k).copied().unwrap_or_default().at(s, l, p, n, x) }
+    let much = lifted(p, n, s.long);
     let (push, strike) = (p.push * much, n.strike * much);
     let (tip, with) = s.swung(x, strike, push);
-    let pace = (much * (0.6 + 0.4 * (p.push / s.push.max(1e-6)).min(1.))) as f32;
     // It comes round as it goes over.
-    let turned = p.yaw + (n.yaw - p.yaw) * ease(x);
-    if flat {
-        let mut q = lerp(on(p, push), on(n, strike), ease(x) as f32);
-        q[2] = l.sole.clear(tip, with) + s.lift as f32 * pace * 4.55 * (x as f32).powf(1.2) * (1. - x as f32);
-        return (q, tip, with, turned, STILL);
-    }
-    // As high over the line between its two places as over a floor; up a step it rises first, down one it drops last.
-    let rise = if ground.is_scene() { n.at[2] - p.at[2] } else { 0. };
-    let over = |x: f64| -> Put {
-        let (tip, with) = s.swung(x, strike, push);
-        let y = ease(x) as f32;
-        let tilt = slerp(p.tilt, n.tilt, y);
-        let base = lerp(p.at, n.at, y);
-        let own = turn(inv(tilt), sub(lerp(on(p, push), on(n, strike), y), base));
-        let high = s.lift as f32 * pace * 4.55 * (x as f32).powf(1.2) * (1. - x as f32);
-        let mut q = add(base, turn(tilt, [own[0], own[1], l.sole.clear(tip, with) + high]));
-        let early = if rise > 0. { 1. - (1. - x as f32).powi(3) } else { (x as f32).powi(3) };
-        q[2] += rise * (early - y);
-        (q, tip, with, p.yaw + (n.yaw - p.yaw) * f64::from(y), tilt)
-    };
-    let mut to = over(x);
-    if ground.is_scene() {
-        // Over what lies between, with a finger's breadth to spare: how much too low it is there tells how far it goes up.
-        let (rim, clear) = (l.sole.rim(), 0.015 * s.long as f32);
-        let hump = |u: f64| (std::f64::consts::PI * u).sin().powf(0.6) as f32;
-        let mut most = 0f32;
-        for i in 1..32 {
-            let u = f64::from(i) / 32.;
-            let (q, tip, with, a, tilt) = over(u);
-            let turned = qmul(tilt, yaw(a));
-            for v in l.sole.tipped(&rim, tip, with) {
-                let w = add(q, turn(turned, v));
-                if let Some(h) = ground.high(w[0], w[1], p.at[2].max(n.at[2]) + 0.35 * s.long as f32) { most = most.max((h + clear * hump(u) - w[2]) / hump(u)) }
+    let mut q = lerp(on(p, push), on(n, strike), ease(x) as f32);
+    q[2] = l.sole.clear(tip, with) + s.lift as f32 * pace(s, p, much) * 4.55 * (x as f32).powf(1.2) * (1. - x as f32);
+    (q, tip, with, p.yaw + (n.yaw - p.yaw) * ease(x), STILL)
+}
+
+/// How much of its height a step has by how fast it goes.
+fn pace(s: &Steps, p: &Print, much: f64) -> f32 { (much * (0.6 + 0.4 * (p.push / s.push.max(1e-6)).min(1.))) as f32 }
+
+/// How a foot in the air gets over what lies on its way.
+#[derive(Clone, Copy, Default)]
+struct Over {
+    /// How long it goes up before it goes ahead, and is ahead before it comes down, of its time in the air.
+    first: f64,
+    last: f64,
+    /// How much higher than over a floor it goes, and in how much of its time it is up there and down again.
+    high: f32,
+    up: f64,
+    down: f64,
+    /// How much higher it stands after.
+    rise: f32,
+}
+
+impl Over {
+    /// With a finger's breadth to spare over all there is, seen from as high as a foot is ever put. By what stands close before it
+    /// or behind it a foot goes straight up or comes straight down; of all the ways that will do, the one that is least hurried.
+    fn what(s: &Steps, l: &Leg, p: &Print, n: &Print, ground: &Ground) -> Over {
+        let own = Over { rise: n.at[2] - p.at[2], up: 0.5, down: 0.5, ..Over::default() };
+        if lifted(p, n, s.long) == 0. { return own }
+        let long = s.long as f32;
+        let rim: Vec<(V3, bool)> = l.sole.rim().into_iter().map(|(v, toe)| { let by = 1. + 0.012 * long / v[0].hypot(v[1]).max(1e-6); ([v[0] * by, v[1] * by, v[2]], toe) }).collect();
+        let top = p.at[2].max(n.at[2]) + 0.75 * long;
+        let far = (n.at[0] - p.at[0]).hypot(n.at[1] - p.at[1]) / long;
+        let mut best = (f32::MAX, own);
+        for all in 0..=8 {
+            // The least it can be: gone so far in what time is left.
+            let ahead = (far / (1. - 0.05 * all as f32)).powi(2);
+            if ahead >= best.0 { break }
+            for i in 0..=all {
+                let way = Over { first: 0.05 * f64::from(i), last: 0.05 * f64::from(all - i), ..own };
+                // How much too low it is, a finger's breadth and all.
+                let short: Vec<(f64, f32)> = (1..40).filter_map(|i| {
+                    let x = f64::from(i) / 40.;
+                    let (q, tip, with, a, tilt) = way.at(s, l, p, n, x);
+                    let turned = qmul(tilt, yaw(a));
+                    let most = l.sole.tipped(&rim, tip, with).into_iter().filter_map(|v| { let w = add(q, turn(turned, v)); Some(ground.high(w[0], w[1], top)? - w[2]) }).fold(f32::MIN, f32::max);
+                    let most = most + 0.015 * long * (4. * x * (1. - x)) as f32;
+                    (most > 0.).then_some((x, most))
+                }).collect();
+                for up in [0.25, 0.35, 0.45, 0.6] { for down in [0.25, 0.35, 0.45, 0.6] {
+                    let way = Over { up, down, ..way };
+                    let high = short.iter().map(|(x, z)| z / way.much(*x)).fold(0f32, f32::max);
+                    let h = high / long;
+                    let cost = ahead + (h / up as f32).powi(2) + (h / down as f32).powi(2) + 3. * h * h;
+                    if cost < best.0 - 1e-5 { best = (cost, Over { high: high.min(0.6 * long), ..way }) }
+                } }
             }
         }
-        to.0[2] += most.min(0.5 * s.long as f32) * hump(x);
+        best.1
     }
-    to
+
+    /// How much of that height it has at a moment.
+    fn much(&self, x: f64) -> f32 { (ease((x / self.up).clamp(0., 1.)) * ease(((1. - x) / self.down).clamp(0., 1.))) as f32 }
+
+    /// As high over the line between its two places as over a floor, and so much more; up a step it rises first, down one it drops last.
+    fn at(&self, s: &Steps, l: &Leg, p: &Print, n: &Print, x: f64) -> Put {
+        let much = lifted(p, n, s.long);
+        let (push, strike) = (p.push * much, n.strike * much);
+        let (tip, with) = s.swung(x, strike, push);
+        let ahead = ease(((x - self.first) / (1. - self.first - self.last)).clamp(0., 1.));
+        let y = ahead as f32;
+        let tilt = slerp(p.tilt, n.tilt, y);
+        let base = lerp(p.at, n.at, y);
+        let own = turn(inv(tilt), sub(lerp(rolled(l, p, push, false), rolled(l, n, strike, false), y), base));
+        let high = s.lift as f32 * pace(s, p, much) * 4.55 * (x as f32).powf(1.2) * (1. - x as f32);
+        let mut q = add(base, turn(tilt, [own[0], own[1], l.sole.clear(tip, with) + high]));
+        let early = if self.rise > 0. { 1. - (1. - x as f32).powi(3) } else { (x as f32).powi(3) };
+        q[2] += self.rise * (early - y);
+        if self.high > 0. { q[2] += self.high * self.much(x) }
+        (q, tip, with, p.yaw + (n.yaw - p.yaw) * ahead, tilt)
+    }
 }
 
 /// The way the trunk faces given to the root, smoothed, what hangs on the root staying where it

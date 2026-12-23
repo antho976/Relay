@@ -15,7 +15,7 @@ pub mod stance;
 pub mod told;
 
 use super::hand::{ready, Digits, Hand as Fingers};
-use super::math::{inv, qmul, Trs};
+use super::math::{inv, norm, qmul, slerp, turn, Trs, Q, STILL};
 use super::{globals, Clip, Figure};
 use crate::recipe::{Ease, Spot};
 use doll::*;
@@ -97,8 +97,9 @@ type Rest = Box<dyn FnOnce(&mut Show) + Send>;
 
 /// A performance as it is planned.
 pub struct Show<'a> {
-    /// How high its feet stand, where it has climbed onto something.
+    /// How high its feet stand, where it has climbed onto something, and how the hill it stands on is turned.
     up: f32,
+    hill: Option<Q>,
     pub d: Doll<'a>,
     pub s: Score,
     pub now: f64,
@@ -276,22 +277,23 @@ pub fn play(f: &Figure, c: &mut Clip, plays: &[Play], fresh: bool, long: bool, f
     if let Some(p) = plays.iter().find(|p| p.what == What::Strike && beast::STRIKES.contains(&p.kind.as_str()) || p.what == What::Gesture && beast::GESTURES.contains(&p.kind.as_str())) { return Err(format!("{:?} is for a body on four legs, with forefeet", p.kind)) }
     let d = Doll::new(f)?;
     // Where it stands: as it stood, or at the middle.
-    let floor = c.roam.stands.or(c.stage.floor).unwrap_or(0.);
+    let mut floor = super::roam::stands_at(c);
     let g0 = first.as_ref().map(|p| globals(&f.joints, p));
-    let base = g0.as_ref().map_or(Base { at: [0., 0., floor], yaw: 0. }, |g| {
+    let hill = match c.roam.under { Some(super::roam::ground::Under::Slope(s)) if g0.is_some() => Some(super::roam::ground::tilt(s)), _ => None };
+    let mut base = g0.as_ref().map_or(Base { at: [0., 0., floor], yaw: 0. }, |g| {
         let yaw = super::whole::yaw_of(qmul(g[d.pelvis].r, inv(d.rest[d.pelvis].r)));
         let mid = |k: usize| g[d.legs[k][2]].t;
         let at = relay_mesh::math::lerp(mid(0), mid(1), 0.5);
         let yaw = 2. * yaw[2].atan2(yaw[3]).to_degrees();
         Base { at: [at[0], at[1], floor], yaw: if yaw > 180. { yaw - 360. } else if yaw < -180. { yaw + 360. } else { yaw } }
     });
+    if let Some(q) = hill { floor = up_hill(q, base.at[0], base.at[1]); base.at[2] = floor }
     let one = &plays[0];
     let named = one.stance.clone().or_else(|| (one.what == What::Stance).then(|| one.kind.clone())).unwrap_or_else(|| plays.iter().map(|p| suits(p, &d)).next().unwrap_or("relaxed").into());
     let other = one.side == Some(0) && matches!(one.what, What::Strike | What::Block) && !["jab", "kick"].contains(&one.kind.as_str()) || d.two == Some(0);
     let style = plays.iter().find_map(|p| p.style.clone()).unwrap_or_default();
     let st = stance::of(&named, &d, &style);
-    let up = c.roam.stands.unwrap_or(0.);
-    let mut show = Show { up, s: Score::default(), now: 0., base, set: st.set, stance: st, other, events: Vec::new(), notes: Vec::new(), did: Vec::new(), breath: vec![(0., [0.], Ease::Smooth)], drift: vec![(0., [1.], Ease::Smooth)], lying: vec![(0., [0.], Ease::Smooth)], after: None, start: None, dice: Dice::new(one.seed), style, spot: [[0.; 3]; 2], blows: Vec::new(), looped: c.looped, tossed: Vec::new(), d };
+    let mut show = Show { up: floor, hill, s: Score::default(), now: 0., base, set: st.set, stance: st, other, events: Vec::new(), notes: Vec::new(), did: Vec::new(), breath: vec![(0., [0.], Ease::Smooth)], drift: vec![(0., [1.], Ease::Smooth)], lying: vec![(0., [0.], Ease::Smooth)], after: None, start: None, dice: Dice::new(one.seed), style, spot: [[0.; 3]; 2], blows: Vec::new(), looped: c.looped, tossed: Vec::new(), d };
     let mut ready = false;
     // In its guard already, it stands where that has its feet, its hips turned as they are in it: not half a step over.
     if let Some(g) = &g0 {
@@ -323,7 +325,8 @@ pub fn play(f: &Figure, c: &mut Clip, plays: &[Play], fresh: bool, long: bool, f
     }
     show.key(0., &set, &TOGETHER, Ease::Stop);
     show.close(0.);
-    if first.is_some() && !ready { show.home(0.45 * show.d.slow) }
+    // Having climbed it finds its feet; else it is quick about it.
+    if first.is_some() && !ready { show.home(if c.roam.stands.is_some() { 0.75 } else { 0.45 } * show.d.slow) }
     for p in plays {
         let from = show.now;
         show.one(p)?;
@@ -440,7 +443,7 @@ impl Show<'_> {
             let feet = [0, 1].map(|k| s.foot_at(k, t));
             let tumble = if s.tumble.is_empty() { 0. } else { super::act::along(&s.tumble, t, None)[0] };
             let lie = super::act::along(&self.lying, t, None)[0];
-            let down = if lie < 1. && tumble == 0. { d.short(&set, &base, &feet) * (1. - lie) } else { 0. };
+            let down = if lie < 1. && tumble == 0. { d.short(&set, &base, &feet, [0, 1].map(|k| self.hill.map_or(0., |q| up_hill(q, feet[k][0], feet[k][1]) - self.up))) * (1. - lie) } else { 0. };
             (set, base, feet, tumble, down)
         }).collect();
         // The hips come down for a leg that would not reach, a little before and after it is so.
@@ -459,19 +462,56 @@ impl Show<'_> {
             let mut p = d.pose(&set, &base, feet, *tumble);
             if lay[i] > 0. { skin.put(d, &mut p, floor, lay[i]) } else { skin.arms(d, &mut p, floor) }
             if feet.iter().any(|f| f[6] > 0.02) { skin.legs(d, &mut p, floor) }
+            // On a hill all its feet do is turned as that is.
+            if let Some(q) = self.hill {
+                let g = globals(&f.joints, &p);
+                for l in &d.legs { let j = l[2]; super::act::bend(f, &mut p, *l, add(self.base.at, turn(q, sub(g[j].t, self.base.at))), None, 1., 0.); super::act::turned_to(f, &mut p, j, norm(qmul(q, g[j].r)), 1.) }
+            }
             p
         }).collect();
-        // From how it was.
+        // From how it was, its feet where they are planned all the while: mixed joint by joint one that stands would slide.
+        let lead = first.map_or(0, |_| (0.4 * d.slow * fps).round().max(1.) as usize).min(n);
         if let Some(a) = first {
-            let lead = (0.4 * d.slow * fps).round().max(1.) as usize;
+            let was = globals(&f.joints, a);
+            let begins = globals(&f.joints, &frames[0]);
+            // How far each foot was from that at first, and how far each hip is over what its leg reaches.
+            let mut to: Vec<[Trs; 2]> = Vec::with_capacity(lead);
+            let mut over = vec![0f32; n];
             for (i, p) in frames.iter_mut().enumerate().take(lead) {
                 let x = quick(i as f32 / lead as f32);
+                let g = globals(&f.joints, p);
                 p.iter_mut().zip(a).for_each(|(p, a)| *p = a.mix(p, x));
+                let own = d.legs.map(|l| { let (j, off) = (l[2], sub(was[l[2]].t, begins[l[2]].t)); let r = qmul(was[j].r, inv(begins[j].r)); Trs { t: add(g[j].t, relay_mesh::math::mul(off, 1. - x)), r: norm(qmul(slerp(r, STILL, x), g[j].r)), s: [1.; 3] } });
+                let now = globals(&f.joints, p);
+                for (l, to) in d.legs.iter().zip(&own) {
+                    // As straight as it was, or all but.
+                    let (hip, long) = (now[l[0]].t, len(sub(was[l[0]].t, was[l[2]].t)).clamp(d.leg * 0.997, d.leg * 0.9995));
+                    let flat = (hip[0] - to.t[0]).hypot(hip[1] - to.t[1]).min(long);
+                    over[i] = over[i].max(hip[2] - to.t[2] - (long * long - flat * flat).sqrt());
+                }
+                to.push(own);
+            }
+            let up = f.joints[d.pelvis].parent;
+            for (i, (p, to)) in frames.iter_mut().zip(&to).enumerate() {
+                // Lower, a little before and after it must be, but not before it begins.
+                let w = w_.min(i as i64);
+                let low = |i: i64| (-w..=w).map(|j| over[(i + j).clamp(0, n as i64 - 1) as usize]).fold(0f32, f32::max);
+                let by = (-w..=w).map(|j| low(i as i64 + j)).sum::<f32>() / (2 * w + 1) as f32;
+                if by > 0. { let g = globals(&f.joints, p); let at = Trs { t: sub(g[d.pelvis].t, [0., 0., by]), ..g[d.pelvis] }; p[d.pelvis] = up.map_or(at, |u| at.from(&g[u])) }
+                for (l, to) in d.legs.iter().zip(to) { super::act::bend(f, p, *l, to.t, None, 1., 0.); super::act::turned_to(f, p, l[2], to.r, 1.) }
             }
         }
         let mut own = Clip { fps: fps as f32, frames, looped: self.looped, ..Clip::default() };
         self.hands(f, &mut own, long);
-let much: Vec<f32> = (0..n).map(|i| { let t = i as f64 / fps; self.blows.iter().map(|w| quick(((w[0] - t).max(t - w[1]) / (0.08 * self.d.slow)) as f32)).fold(1., f32::min) }).collect();
+        // So do its fingers begin as they were.
+        if let Some(a) = first {
+            for k in (0..2).filter(|k| own.free.iter().any(|x| x.0 == *k)) {
+                let Some(hand) = self.d.arms[k].map(|a| a[2]) else { continue };
+                let digits: Vec<usize> = (0..f.joints.len()).filter(|j| *j != hand && super::motion::under(f, *j, hand)).collect();
+                for (i, p) in own.frames.iter_mut().enumerate().take(lead) { let x = quick(i as f32 / lead as f32); digits.iter().for_each(|j| p[*j] = a[*j].mix(&p[*j], x)) }
+            }
+        }
+        let much: Vec<f32> = (0..n).map(|i| { let t = i as f64 / fps; self.blows.iter().map(|w| quick(((w[0] - t).max(t - w[1]) / (0.08 * self.d.slow)) as f32)).fold(1., f32::min) }).collect();
         let armed = [0, 1].map(|k| f.holds.iter().any(|h| h.hand.side == k && h.on.is_some()));
         clear::hands(f, &mut own.frames, own.fps, own.looped, [self.d.two.is_some(); 2], |k, i| if armed[k] { much[i] } else { 1. });
         super::feet::helpers(f, &mut own);
@@ -508,6 +548,9 @@ let much: Vec<f32> = (0..n).map(|i| { let t = i as f64 / fps; self.blows.iter().
 }
 
 mod lying;
+
+/// How high a hill turned so is at a place.
+fn up_hill(q: Q, x: f32, y: f32) -> f32 { let n = turn(q, [0., 0., 1.]); -(n[0] * x + n[1] * y) / n[2].max(0.05) }
 
 /// The way from one place to another, in degrees to the left of straight ahead.
 pub fn toward(from: V3, to: V3) -> f32 { let v = sub(to, from); v[0].atan2(-v[1]).to_degrees() }

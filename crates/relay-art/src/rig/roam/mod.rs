@@ -9,6 +9,7 @@ mod hold;
 mod ladder;
 mod ledge;
 mod stairs;
+mod stow;
 pub mod told;
 mod vault;
 mod water;
@@ -39,6 +40,71 @@ pub struct Roamed {
     pub edge: Option<V3>,
     /// How high it stands at its end, where that is not the floor.
     pub stands: Option<f32>,
+    /// It goes down from where it begins, and how far ahead of that.
+    pub pit: Option<f32>,
+    /// The bones of what it has on its back for a while that is in its hands else.
+    pub away: Vec<usize>,
+}
+
+impl Roamed {
+    /// Its times put through `when`; what has none any more is left out.
+    pub fn timed(mut self, when: impl Fn([f32; 2]) -> Option<[f32; 2]>) -> Roamed {
+        self.borne = self.borne.into_iter().filter_map(|(w, b)| Some((when(w)?, b))).collect();
+        self.grips = self.grips.into_iter().filter_map(|(l, w)| Some((l, when(w)?))).collect();
+        self
+    }
+
+    /// Backwards, in a clip `long` seconds long: what it took hold of last it has first, and it begins where it went to.
+    pub fn back(self, long: f32) -> Roamed {
+        let goes = self.goes;
+        Roamed { goes: goes.map(|x| -x), water: self.water.map(|z| z - goes[2]), edge: None, stands: self.stands.map(|_| 0.), pit: None, ..self.timed(|w| Some([(long - w[1]).max(0.), long - w[0]])) }
+    }
+
+    /// As a mirror has it.
+    pub fn mirrored(mut self) -> Roamed {
+        self.goes[0] = -self.goes[0];
+        self.grips.iter_mut().for_each(|g| g.0 ^= 1);
+        if let Some(Under::Slope(s)) = &mut self.under { s[1] = -s[1] }
+        if let Some(e) = &mut self.edge { e[0] = -e[0] }
+        self
+    }
+}
+
+/// What the end of a clip has under it, over the floor of the clip after it.
+pub fn stands_at(c: &Clip) -> f32 { c.roam.stands.or(c.stage.floor).unwrap_or(0.) }
+
+/// What a clip goes over and holds, had by one that goes on with it from `begin` seconds, all of it `put` there.
+pub fn on_with(f: &Figure, c: &mut Clip, next: &Clip, put: &Trs, begin: f32) {
+    let r = next.roam.clone().timed(|w| Some(w.map(|t| t + begin)));
+    if next.stage.floor.is_none() { keep_floor(f, c, put, &next.frames, r.pit) }
+    for t in next.stage.things.iter().filter(|t| t.made) { c.stage.make(t.name.clone(), build::moved(&t.mesh, |p| put.point(p))) }
+    c.roam.away.extend(r.away);
+    c.roam.borne.extend(r.borne);
+    c.roam.grips.extend(r.grips);
+    c.roam.under = r.under.or(c.roam.under);
+    c.roam.water = r.water.map(|z| z + put.t[2]).or(c.roam.water);
+    if c.roam.pit.is_none() { c.roam.pit = r.pit.map(|p| ahead(put, p, super::motion::scale_of(&globals(&f.joints, &f.rest())))) }
+    c.roam.edge = r.edge.map(|e| put.point(e));
+    c.roam.stands = r.stands.map(|z| z + put.t[2]).or(c.roam.stands);
+}
+
+/// How far ahead of the start of a clip the edge is that a move goes down over, itself put there at `base`. Of one that has turned, only that
+/// it is past the toes.
+fn ahead(base: &Trs, pit: f32, size: f32) -> f32 { if turn(base.r, [0., -1., 0.])[1] < -0.999 { pit - base.t[1] } else { 0.2 * size } }
+
+/// The floor of a clip where a move goes on from it that has none. One it never goes under stays; else there is as much of it as was
+/// walked on before, up to the edge it goes down over. `on`: the move, as `base` puts it there.
+fn keep_floor(f: &Figure, c: &mut Clip, base: &Trs, on: &[Vec<Trs>], pit: Option<f32>) {
+    let Some(z) = c.stage.floor else { return };
+    let size = super::motion::scale_of(&globals(&f.joints, &f.rest()));
+    let low = on.iter().flat_map(|p| globals(&f.joints, p)).map(|g| base.point(g.t)[2]).fold(f32::MAX, f32::min);
+    if low > z - 0.02 * size { return }
+    let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
+    for q in c.frames.iter().flat_map(|p| globals(&f.joints, p)).map(|g| seen(base, g.t)) { for k in 0..2 { lo[k] = lo[k].min(q[k] - 0.5 * size); hi[k] = hi[k].max(q[k] + 0.5 * size) } }
+    if let Some(p) = pit { lo[1] = lo[1].max(-p) }
+    c.stage.floor = None;
+    if lo[0] < hi[0] && lo[1] < hi[1] { c.stage.make("ground".into(), build::moved(&build::block([lo[0], lo[1], z - base.t[2] - 0.2 * size], [hi[0], hi[1], z - base.t[2]]), |p| base.point(p))) }
+    c.roam.under = Some(Under::Scene);
 }
 
 /// What bears a body whose feet do not.
@@ -163,16 +229,23 @@ pub struct Made {
 
 impl Made {
     /// All of it from its end to its start, begun where that is.
-    fn back(&mut self, own: &mut Clip, f: &Figure, spot: bool) {
+    fn back(&mut self, own: &mut Clip, d: &Doll, spot: bool) {
         let z = own.length();
         // On its spot it begins where a whole round would have brought it.
         let round = if spot { self.part.goes } else { [0.; 3] };
         own.frames.reverse();
         self.part.goes = self.part.goes.map(|x| -x);
         self.events.iter_mut().for_each(|e| e.t = (z - e.t - e.long.unwrap_or(0.)).max(0.));
+        // Where a limb leaves, going up, it takes hold on the way down, and what it took hold of it lets go.
+        self.events.retain(|e| !["grab", "footstep"].contains(&e.name.as_str()));
+        for l in 0..4 {
+            let Some(j) = (if l < 2 { d.arms[l].map(|a| a[2]) } else { Some(d.legs[l - 2][2]) }) else { continue };
+            for h in self.part.holds[l].iter().filter(|h| h.to > 0. && (h.to as f32) < z - 1e-3) { self.events.push(Event { name: if l < 2 { "grab" } else { "footstep" }.into(), t: z - h.to as f32, long: None, bone: Some(d.f.joints[j].name.clone()) }) }
+        }
+        self.events.sort_by(|a, b| a.t.total_cmp(&b.t));
         self.roam.borne.iter_mut().for_each(|(w, _)| *w = [(z - w[1]).max(0.), z - w[0]]);
         self.roam.grips.iter_mut().for_each(|(_, w)| *w = [(z - w[1]).max(0.), z - w[0]]);
-        let first = own.frames.first().map_or([0.; 3], |p| relay_mesh::math::sub(p[0].t, f.rest()[0].t));
+        let first = own.frames.first().map_or([0.; 3], |p| relay_mesh::math::sub(p[0].t, d.f.rest()[0].t));
         own.frames.iter_mut().for_each(|p| p[0].t = relay_mesh::math::sub(p[0].t, first));
         let by = relay_mesh::math::add(first, round);
         let off = |p: V3| relay_mesh::math::sub(p, by);
@@ -182,14 +255,29 @@ impl Made {
     }
 }
 
+/// A place as it is from where a move begins.
+fn seen(base: &Trs, p: V3) -> V3 { turn(inv(base.r), relay_mesh::math::sub(p, base.t)) }
+
+/// A number as one would write it.
+fn v_of(v: Option<f64>) -> String { v.map_or(String::new(), |v| if v < 1e6 { format!("{v:.0}") } else { format!("{v:.0e}") }) }
+
 /// A move put into a clip: all of it, or on from where the clip has come to.
 pub fn go(f: &Figure, c: &mut Clip, r: &Roam, fresh: bool, first: Option<Vec<Trs>>, last: Option<Vec<Trs>>) -> Result<(), String> {
     let d = Doll::new(f)?;
+    // No more than there is any sense in, and than there is room for.
+    let most = f64::from(60. * d.size);
+    for (n, v) in [("high", r.high), ("deep", r.deep), ("wide", r.wide)] { if v.is_some_and(|v| v > most) { return Err(format!("{}: {} m {} is more than a clip of this body goes: up to {most:.0} m{}", r.word(), v_of(v), match (r.how, n) { (How::Stairs, "high") => "of `rise`", (How::Stairs, "deep") => "of `tread`", (How::Ladder, "high") => "of `rung`", (_, "high") => "of `high`", (_, "deep") => "of `deep`", _ => "of `wide`" }, if r.how == How::Fly { ", and on from there with fly(\"forward\")" } else { "" })) } }
     // What a hand has in it is none of its palm.
     let had = super::sense::in_hand(f);
     let not: Vec<u32> = had.iter().map(|h| h.0 as u32).collect();
     let full = ["hand_l", "hand_r"].map(|n| f.joint(n).is_some_and(|j| had.iter().any(|h| super::motion::under(f, h.1, j))));
     let hands = ["hand_l", "hand_r"].map(|h| Hand::of(f, h, &not).ok().filter(Hand::has_fingers));
+    // A hand that has to climb has what is in it put away on its back, all through the move.
+    let asks = |k: usize| match r.how { How::Stairs => r.hand == Some(k), How::Swim | How::Fly => false, How::Vault => k == 1, _ => true };
+    let bones: Vec<usize> = had.iter().map(|h| h.1).collect();
+    let mut away: [Option<stow::Stowed>; 2] = [None, None];
+    for k in [1, 0] { if full[k] && asks(k) { away[k] = stow::Stowed::of(&d, k, &bones, away[1 - k].as_ref()) } }
+    let full = [0, 1].map(|k| full[k] && away[k].is_none());
     // On from where it is: all is worked out as from the middle, and put there.
     let base = if fresh { Trs::HERE } else { c.frames.last().map_or(Trs::HERE, |p| { let r = p[0].from(&f.joints[0].rest); Trs { t: p[0].t, r: r.r, s: [1.; 3] } }) };
     // What goes on from hanging does so from the same edge.
@@ -197,6 +285,19 @@ pub fn go(f: &Figure, c: &mut Clip, r: &Roam, fresh: bool, first: Option<Vec<Trs
     let told = edge.map(|e| Roam { high: Some(f64::from(e[2] - base.t[2])), ..r.clone() });
     let r = told.as_ref().unwrap_or(r);
     let mut base = base;
+    // Down onto the ground from as high over it as it is, which is where it has been until now.
+    let down = r.how == How::Fly && r.part == "land" && !fresh && c.borne(c.frames.len() - 1) == Some(Borne::Air);
+    let told = down.then(|| Roam { high: Some(r.high.unwrap_or(f64::from(base.t[2] - c.stage.floor.unwrap_or(0.)))), ..r.clone() });
+    let r = told.as_ref().unwrap_or(r);
+    if down {
+        let high = r.high.unwrap_or(0.) as f32;
+        if high < 0.1 * d.size { return Err(format!("fly(\"land\"): it is {high:.2} m over the floor already: `high` says from how far up it comes, or put fly(\"take_off\") before it")) }
+        base.t[2] -= high;
+        let on = [base.t[0], base.t[1], base.t[2] + 0.05 * d.size];
+        if c.stage.floor.is_none_or(|z| (z - base.t[2]).abs() > 0.03 * d.size) && !(1..=c.stage.things.len()).any(|k| c.stage.under(k, on).is_some_and(|z| (z - base.t[2]).abs() < 0.03 * d.size)) {
+            c.notes.push(format!("fly(\"land\") from {high:.2} m comes down where nothing is: it is {:.2} m over the floor; leave `high` out, or stand something there with scene()", base.t[2] + high - c.stage.floor.unwrap_or(0.)));
+        }
+    }
     let s = Scene { d: &d, hands: &hands, feet: if r.how == How::Ladder && r.way == "down" { [stood(&d, last.as_ref()), stood(&d, first.as_ref())] } else { [stood(&d, first.as_ref()), stood(&d, last.as_ref())] }, looped: c.looped, full };
     let made = match r.how {
         How::Stairs => stairs::stairs(&s, r)?,
@@ -221,7 +322,7 @@ pub fn go(f: &Figure, c: &mut Clip, r: &Roam, fresh: bool, first: Option<Vec<Trs
     let ends = if back { [last.as_ref(), first.as_ref()] } else { [first.as_ref(), last.as_ref()] };
     let mut solid = super::stage::Stage { floor: None, ..Default::default() };
     made.things.iter().for_each(|(n, m)| solid.put(n.clone(), m.clone()));
-    if edge.is_some() { let back = |p: V3| turn(inv(base.r), relay_mesh::math::sub(p, base.t)); c.stage.things.iter().for_each(|t| solid.put(t.name.clone(), build::moved(&t.mesh, back))) }
+    if edge.is_some() { let back = |p: V3| seen(&base, p); c.stage.things.iter().for_each(|t| solid.put(t.name.clone(), build::moved(&t.mesh, back))) }
     body::onto(&d, &mut own, &made.part, &hands, spot, ends.map(|p| p.filter(|_| !c.looped)), &solid);
     if !made.things.is_empty() || edge.is_some() {
         let end = made.part.seconds;
@@ -235,33 +336,92 @@ pub fn go(f: &Figure, c: &mut Clip, r: &Roam, fresh: bool, first: Option<Vec<Trs
         let word = r.word();
         c.notes.push(format!("{word} takes hold with {}, which has something in it already: make this clip on a figure with that hand empty (the thing on its back, f.add(…, at=) a socket there)", ["hand_l", "hand_r"][k]));
     }
-    if back { made.back(&mut own, f, spot) }
+    if back { made.back(&mut own, &d, spot) }
+    // Put away before it, where it begins standing, and taken again after it, where it ends so.
+    let mut gone: [Vec<f32>; 2] = Default::default();
+    let mut late = 0f32;
+    let whole = own.length();
+    if away.iter().any(Option::is_some) {
+        let n = ((1.5 * d.slow * f64::from(c.fps)).round() as usize).max(6);
+        let all: Vec<(usize, &stow::Stowed)> = [1, 0].into_iter().filter_map(|k| away[k].as_ref().map(|a| (k, a))).collect();
+        // Standing, with the first few of them on its back and the others in its hands.
+        let stands = |p: &[Trs], first: usize| {
+            let mut p = p.to_vec();
+            for (k, a) in &all[first..] { p = a.held(&d, *k, &p) }
+            let mut p = vec![p; 2];
+            super::acting::clear::hands(f, &mut p, c.fps, false, [0, 1].map(|k| !all[first..].iter().any(|a| a.0 == k)), |_, _| 1.);
+            let mut p = p.swap_remove(0);
+            for (_, a) in &all[..first] { a.onto(&d, &mut p) }
+            p
+        };
+        // One after the other, each from a stand to the next.
+        let puts = |p: &[Trs]| -> Vec<(Vec<Trs>, [f32; 2])> {
+            (0..all.len()).flat_map(|i| {
+                let (k, a) = all[i];
+                let mut then = if i + 1 < all.len() { stands(p, i + 1) } else { p.to_vec() };
+                for (_, a) in &all[..=i] { a.onto(&d, &mut then) }
+                a.goes(&d, k, &stands(p, i), &then, n).into_iter().map(|(mut p, g)| {
+                    for (_, a) in &all[..i] { a.onto(&d, &mut p) }
+                    let mut much = [0.; 2];
+                    for (j, (k, _)) in all.iter().enumerate() { much[*k] = if j < i { 1. } else if j == i { g } else { 0. } }
+                    (p, much)
+                }).collect::<Vec<_>>()
+            }).collect()
+        };
+        let begins = !c.looped && matches!(r.how, How::Stairs | How::Ladder | How::Mantle | How::Hang);
+        let ends = !c.looped && matches!(r.how, How::Stairs | How::Ladder | How::Mantle | How::PullUp | How::Drop);
+        let (Some(from), Some(to)) = (own.frames.first().cloned(), own.frames.last().cloned()) else { return Err(format!("{}: nothing came of it", r.word())) };
+        let mut frames = if begins { puts(&from) } else { Vec::new() };
+        late = frames.len() as f32 / c.fps;
+        frames.extend(own.frames.drain(..).map(|mut p| { for (_, a) in &all { a.onto(&d, &mut p) } (p, [1.; 2]) }));
+        if ends { frames.extend(puts(&to).into_iter().rev()) }
+        for (p, g) in frames { own.frames.push(p); (0..2).for_each(|k| gone[k].push(g[k])) }
+        made.events.iter_mut().for_each(|e| e.t += late);
+        made.roam = std::mem::take(&mut made.roam).timed(|w| Some(w.map(|t| t + late)));
+        made.roam.away = all.iter().map(|a| a.1.bone()).collect();
+    }
     let begin = if fresh { 0. } else { c.length() };
+    if !fresh {
+        if let Some(None) = made.floor { made.floor = None; keep_floor(f, c, &base, &own.frames, made.roam.pit) }
+        // What it stood on goes no further than to the edge it goes down over.
+        if let Some(p) = made.roam.pit { let b = base;
+            // And the edge begins behind its heels.
+            let heel = s.feet[0].iter().map(|x| x.0[1]).fold(f32::MIN, f32::max) + 0.07 * d.size;
+            if let Some((_, m)) = made.things.first_mut() { *m = build::moved(m, |q| [q[0], q[1].min(heel), q[2]]) }
+            c.stage.cut(b.t, |q| { let v = seen(&b, q); if v[1] < -p { b.point([v[0], -p, v[2]]) } else { q } }) }
+    }
     if fresh { c.frames.clear() } else { c.frames.pop(); }
     c.frames.extend(own.frames.into_iter().map(|mut p| { p[0] = Trs { t: base.point(p[0].t), r: norm(qmul(base.r, p[0].r)), s: p[0].s }; p }));
     // A hand that takes hold lets go what it carries as far as its fingers are asked.
     for k in 0..2 {
-        if made.part.holds[k].is_empty() { continue }
+        // One whose thing is on its back has it no more, nor has the other that goes on the same thing.
+        let of = if away[k].is_some() { k } else { 1 - k };
+        let none = away[k].is_some() || away[of].is_some() && f.holds.iter().any(|h| h.hand.side == k && h.on.as_ref().is_some_and(|o| o.follows));
+        if made.part.holds[k].is_empty() && !none { continue }
         let n = c.frames.len();
         let at = (begin * c.fps).round() as usize;
         let end = made.part.seconds;
-        let mut own: Vec<f32> = (0..n - at).map(|i| made.part.busy(k, f64::from(i as f32 / c.fps).min(end))).collect();
-        if back { own.reverse() }
+        let own: Vec<f32> = (0..n - at).map(|i| if none { gone[of].get(i).copied().unwrap_or(1.) } else { let t = i as f32 / c.fps - late; made.part.busy(k, f64::from(if back { whole - t } else { t }).min(end)) }).collect();
         let i = c.free.iter().position(|x| x.0 == k).unwrap_or_else(|| { c.free.push((k, Vec::new())); c.free.len() - 1 });
         c.free[i].1.resize(at, 0.);
         c.free[i].1.extend(own);
     }
     c.morphs = if f.morphs.is_empty() { Vec::new() } else { vec![vec![0.; f.morphs.len()]; c.frames.len()] };
     if let Some(z) = made.floor { c.stage.floor = z.map(|z| z + base.t[2]) }
-    for (n, m) in made.things { c.stage.put(n, build::moved(&m, |p| base.point(p))) }
+    for (n, m) in made.things { c.stage.make(n, build::moved(&m, |p| base.point(p))) }
     c.events.extend(made.events.into_iter().map(|e| Event { t: e.t + begin, ..e }));
+    c.roam.away.append(&mut made.roam.away);
     c.roam.borne.extend(made.roam.borne.iter().map(|(w, b)| (w.map(|t| t + begin), *b)));
     c.roam.grips.extend(made.roam.grips.iter().map(|(l, w)| (*l, w.map(|t| t + begin))));
     c.roam.under = made.roam.under.or(c.roam.under);
     c.roam.water = made.roam.water.map(|z| z + base.t[2]).or(c.roam.water);
     c.roam.edge = made.edge.filter(|_| r.how == How::Hang).map(|e| base.point(e));
-    c.roam.stands = made.roam.stands.map(|z| z + base.t[2]);
+    c.roam.stands = made.roam.stands.or(down.then_some(0.)).map(|z| z + base.t[2]);
+    if fresh { c.roam.pit = made.roam.pit } else if c.roam.pit.is_none() { c.roam.pit = made.roam.pit.map(|p| ahead(&base, p, d.size)) }
     if spot { c.roam.goes = made.part.goes }
-    c.did.push(serde_json::json!({ "roams": made.did }));
+    let mut did = made.did;
+    let on: Vec<&str> = away.iter().flatten().map(|a| a.name(&d)).collect();
+    if !on.is_empty() { did["on_its_back"] = on.into() }
+    c.did.push(serde_json::json!({ "roams": did }));
     Ok(())
 }

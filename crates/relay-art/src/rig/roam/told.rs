@@ -8,22 +8,23 @@ Else once, root and all, from standing to standing; start="Idle", stop="Idle": a
 SLOPES   c.walk(1.4, slope=15)     degrees it rises ahead, below zero down; slope=(0, 15) rises to its left. A run too, and turn=, path=, start=, stop=
   c.scene({"curb": solid.box(...), "rubble": "art/rubble.glb"}) then c.walk(1.3, cycles=4, over=True)     over what stands there, each foot
     on it at its slant; over="curb": only that. It goes over the ground, once: no loop. A person steps up some .25 m; what is higher is climbed
-STAIRS   c.stairs(6, rise=.17, tread=.29)     down=True  by=2 (two at a time)  rail="r"  wide=  speed= (m/s along; quick, it runs)
-  a loop is two feet's steps of an endless flight
+STAIRS   c.stairs(6, rise=.17, tread=.29)     down=True  by=2 (two at a time; not told, as many as its feet are long for: a giant)  rail="r"
+  wide=  speed= (m/s along; quick, it runs)     a loop is two feet's steps of an endless flight
 CLIMB   c.climb("ladder", rungs=10, rung=.3)     and off at the top; way="down". In a loop: two rungs
   c.climb("mantle", high=2.2)     onto a ledge: from hip height up; it jumps if it must. In pieces:
-  c.climb("hang", high=2.3)  jumps up and hangs, or a loop of hanging     c.climb("pull_up")     c.climb("drop")   down from it onto its feet
+  c.climb("hang", high=2.3)  jumps up and hangs (seconds= long in all), or a loop of hanging     c.climb("pull_up")     c.climb("drop")   down from it onto its feet
   c.climb("shimmy", way="left")     loop: along the ledge, hand over hand
   c.climb("vault", high=.95, deep=.25, speed=3.6)     over a wall at a run, a hand on top. It begins and ends as a walk(speed) clip at a run begins
 WATER   c.swim("tread" | "crawl" | "breast" | "under", speed=)     loops; the surface is at the chin of one who stands there
   c.swim("dive", high=.5)     once, from an edge so high over the water, into "under"
 AIR   c.fly("hover")  c.fly("forward", speed=, bank=20, arms="back" | "ahead")  c.fly("glide")  "fall" (flailing; power=)  "skydive"  "parachute"     loops
   c.fly("flap")     for a body with bones wing_01_l, wing_02_l .. and _r: they beat, the tip after the root, the body rising on each
-  c.fly("take_off", high=1.2) and c.fly("land", high=1.2)     once, from standing into "hover" and out of it
+  c.fly("take_off", high=1.2) and c.fly("land", high=1.2)     once, from standing into "hover" and out of it. After take_off, land needs no `high`
 ALSO   on hands and knees c.go("crawl"); quiet c.walk(1, style="sneak"); arms full stance="carry"; c.gesture("push" | "pull")
 EVENTS   footstep and grab (with the bone), jump, splash, flap.  art_rig's `did`: when a hand has hold, how high, how fast
 JUDGE   `touch` says a foot or a knee in a step, a hand or a foot beside what it holds. A body that hangs, swims or flies is asked for no balance.
-  A hand that takes hold lets go what the figure has it carry (its fingers do; the sword still hangs there: put it on the back first)
+  A hand that has to climb puts what it carries over the shoulder onto the back first, some 1.5 s, and takes it again after, where the move begins
+  and ends standing; a drop, a vault and a loop have it there from the first frame, and after a hang it stays there
 ```
 f = Figure("SK_Scout")
 f.human(masc=.7, tris=9000)

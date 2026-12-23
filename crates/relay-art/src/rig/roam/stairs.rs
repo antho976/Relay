@@ -17,14 +17,20 @@ pub fn stairs(s: &Scene, r: &Roam) -> Result<Made, String> {
     // A child is given a child's stairs unless told.
     let rise = r.high.unwrap_or(0.17 * f64::from(size).min(1.)) as f32;
     let tread = r.deep.unwrap_or(0.29 * f64::from(size).min(1.)) as f32;
-    let by = r.by.clamp(1, 3) as i64;
+    let ends = [0, 1].map(|k| d.soles[k].under(9).iter().map(|p| p[1]).fold((f32::MAX, f32::MIN), |(a, b), y| (a.min(y), b.max(y))));
+    let long = ends[0].1 - ends[0].0;
+    // Steps too short for its feet and low for its legs a big one takes several at a time, as it does rungs.
+    let own = |mut n: i64| { while tread * (n as f32) < 0.84 * long && rise * (n + 1) as f32 <= 0.30 * d.leg { n += 1 } n };
+    let by = if r.by == 0 { own(1) } else { i64::from(r.by) };
     let (up, deep) = (rise * by as f32, tread * by as f32);
     let down = r.way == "down";
     if up > d.leg * 0.62 { return Err(format!("stairs(): {up:.2} m at a step is more than legs of {:.2} m go up at once: by=1, a lower `rise`, or climb(\"mantle\", high={up:.2})", d.leg)) }
-    if tread < 0.12 * size { return Err(format!("stairs(): a `tread` of {tread:.2} m holds no foot: from {:.2} m, or climb(\"ladder\")", 0.12 * size)) }
+    // The front of its foot goes on one, where it takes several.
+    let least = if by > 1 { 0.075 } else { 0.12 } * size;
+    if tread < least { return Err(format!("stairs(): a `tread` of {tread:.2} m holds no foot: from {least:.2} m, or climb(\"ladder\")")) }
     if deep > d.leg * 1.15 { return Err(format!("stairs(): {deep:.2} m from foot to foot is too far for legs of {:.2} m: by=1", d.leg)) }
     // Usual: some 95 steps a minute up, 105 down; two at a time takes longer a step.
-    let usual = f64::from(deep) / (d.slow * if down { 0.57 } else { 0.63 } * if by > 1 { 1.2 } else { 1. });
+    let usual = f64::from(deep) / (d.slow * if down { 0.57 } else { 0.63 } * if by > 1 && up > 0.30 * d.leg { 1.2 } else { 1. });
     let speed = r.speed.unwrap_or(usual);
     let beat = f64::from(deep) / speed;
     let (least, most) = (f64::from(deep) / (1.5 * d.slow), f64::from(deep) / (0.2 * d.slow));
@@ -37,9 +43,13 @@ pub fn stairs(s: &Scene, r: &Roam) -> Result<Made, String> {
     let wide = r.wide.unwrap_or(1.1 * f64::from(size)) as f32;
 
     // ---- where the feet go
-    let ends = [0, 1].map(|k| d.soles[k].under(9).iter().map(|p| p[1]).fold((f32::MAX, f32::MIN), |(a, b), y| (a.min(y), b.max(y))));
-    let long = ends[0].1 - ends[0].0;
     let start = [0, 1].map(|k| s.feet[0][k].0);
+    // How far its heel goes back, all of it and not only what it stands on.
+    let heel = [0, 1].map(|k| {
+        let j = d.legs[k][2];
+        let at = d.rest[j].t;
+        d.f.skin.iter().zip(d.f.mesh.positions.iter()).filter(|(h, p)| h[0].0 as usize == j && h[0].1 > 0.5 && p[2] < at[2]).map(|(_, p)| p[1] - at[1]).fold(ends[k].1, f32::max)
+    });
     let toes = [0, 1].map(|k| -(start[k][1] + ends[k].0)).into_iter().fold(0f32, f32::max);
     // Ahead of its toes: the first riser, or the edge it goes down over.
     let edge = toes + if down { 0.02 } else { 0.13 } * size;
@@ -47,8 +57,13 @@ pub fn stairs(s: &Scene, r: &Roam) -> Result<Made, String> {
     // On the n-th step (0 the floor), the flat ankle: ahead is -y.
     let on = |k: usize, n: i64| -> V3 {
         let near = edge + (n - 1) as f32 * tread;
-        let toe = if n == total { near + long + if down { 0.10 } else { 0.05 } * size } else if down { (near + tread + 0.03 * size).max(near + long + 0.015 * size) } else { (near + tread - 0.025 * size).min(near + long * 1.1) };
+        let toe = if n == total { near + long + if down { 0.10 } else { 0.05 } * size } else if down { (near + tread + 0.03 * size).max(near + heel[k] - ends[k].0 + 0.008 * size) } else { (near + tread - 0.025 * size).min(near + long * 1.1) };
         [d.home(k)[0] * if run { 0.65 } else { 0.85 }, -(toe + ends[k].0), level(n)]
+    };
+    // Down on a tread that ends behind the ball of its foot it tips over that edge, and not over a ball that is on nothing.
+    let over = |k: usize, n: i64| -> Option<f32> {
+        let far = edge + n as f32 * tread + on(k, n)[1];
+        (down && n != total && far < 0.02 * size + d.toes[k].map_or(0.6 * -ends[k].0, |j| d.rest[d.legs[k][2]].t[1] - d.rest[j].t[1])).then_some(far)
     };
     let lead = usize::from(r.hand == Some(0));
     let foot = |i: i64| if i.rem_euclid(2) == 1 { lead } else { 1 - lead };
@@ -67,7 +82,7 @@ pub fn stairs(s: &Scene, r: &Roam) -> Result<Made, String> {
     let place: Box<dyn Fn(i64) -> V3> = if s.looped {
         end = 2. * beat;
         (p.round, p.goes) = (true, [0., -2. * deep, 2. * sign * up]);
-        for i in 0..2 { p.steps[foot(i)].push(tips(Step::new(when(i), when(i) + stand, on(foot(i), step(i))))) }
+        for i in 0..2 { p.steps[foot(i)].push(tips(Step { edge: over(foot(i), step(i)), ..Step::new(when(i), when(i) + stand, on(foot(i), step(i))) })) }
         Box::new(move |i| { let k = foot(i); let p = on(k, step(i)); [0., p[1] - d.home(k)[1], p[2]] })
     } else {
         // The last foot is put beside the one before it.
@@ -84,7 +99,7 @@ pub fn stairs(s: &Scene, r: &Roam) -> Result<Made, String> {
             p.steps[k].push(st);
             for &i in &mine {
                 let ends = i >= flights;
-                let mut st = tips(Step::new(when(i), if ends { end + 1. } else { when(i) + stand }, on(k, step(i))));
+                let mut st = tips(Step { edge: if ends { None } else { over(k, step(i)) }, ..Step::new(when(i), if ends { end + 1. } else { when(i) + stand }, on(k, step(i))) });
                 if ends { (st.at, st.yaw) = stop(k); st.heel = 2. }
                 if i == last { st.strike = if down { 8. } else { 0. } }
                 p.steps[k].push(st);
@@ -149,7 +164,8 @@ pub fn stairs(s: &Scene, r: &Roam) -> Result<Made, String> {
         // As a foot lands the other side's hand is furthest ahead; the elbow is bent more there.
         for a in 0..2 {
             let front = a != k;
-            let open = if down { 14. } else { 9. } + if s.full[a] { 13. } else { 0. };
+            // The one by a rail comes off it to this side of it.
+            let open = if r.hand == Some(a) { 4. } else if down { 14. } else { 9. } + if s.full[a] { 13. } else { 0. };
             // A blade is kept clear of the knee that comes up.
             let (ahead, behind) = if s.full[a] { (ahead * 0.4, behind * 0.7) } else { (ahead, behind) };
             key(&mut p.arm[a], t + if run { 0.02 } else { 0.10 } * beat, [if front { ahead } else { behind } * f, open + if front { -2. } else { 3. }, if front { bent[0] } else { bent[1] }, if run { 24. } else { 10. }]);
@@ -177,20 +193,27 @@ pub fn stairs(s: &Scene, r: &Roam) -> Result<Made, String> {
         if !s.looped { bar.append(&build::bar(line(b), line(on), r0)) }
         for y in [a, on] { let q = line(y); bar.append(&build::bar([q[0], q[1], q[2] - 0.86 * size], q, r0 * 0.8)) }
         // The hand has it well ahead, stays on it as the body goes by, and is moved on, once in two steps.
-        let along = add(line(b), line(a).map(|x| -x));
+        let along = if a - b > 1e-3 { relay_mesh::math::unit(add(line(b), line(a).map(|x| -x))) } else { [0., -1., 0.] };
         let (hold_from, hold_to) = (0.35 * beat, 1.72 * beat);
         let level = hold::round(s, k, [0., -1., 0.], r0, hold::Lay::Over);
-        if let Some(held) = hold::round(s, k, relay_mesh::math::unit(along), r0, hold::Lay::Over) {
+        if let Some(held) = hold::round(s, k, along, r0, hold::Lay::Over) {
             held.by(&mut p, k);
+            let mut last = [0.; 3];
             // From the step whose foot is the other side's, so arm and leg go across.
             for i in (if s.looped { 0..2 } else { 1..flights + 1 }).filter(|i| foot(*i) != k) {
                 let y = place(i)[1] + d.mid[1] - if down { 0.19 } else { 0.34 } * size - 0.25 * deep;
                 // Not on the bend.
-                let y = if s.looped { y } else { y.max(on + 0.05 * size).min(a - 0.04 * size) };
-                let y = if !s.looped && (y - b).abs() < 0.06 * size { b - 0.06 * size } else { y };
-                let held = if !s.looped && y < b { level.unwrap_or(held) } else { held };
+                let y = if s.looped { y } else { y.max(on + 0.10 * size).min(a - 0.10 * size) };
+                let y = if !s.looped && (y - b).abs() < 0.10 * size { b - 0.10 * size } else { y };
+                let (held, way) = if !s.looped && y < b { (level.unwrap_or(held), [0., -1., 0.]) } else { (held, along) };
                 let z = if s.looped || i + 2 <= flights { when(i) + hold_to } else { when(i) + 1.2 * beat };
-                p.holds[k].push(super::body::Hold { bent: 1., over: [0., 0., 0.045 * size], near: 0.34 * d.slow, ..super::body::Hold::new(when(i) + hold_from, z, held.at.at(line(y)), [0.22 * SIGN[k], 1., -0.30]) });
+                // From before the bend to after it the rail stands over the straight way there.
+                if let (false, Some(h)) = (s.looped, p.holds[k].last_mut()) {
+                    let (from, to, bend) = (last, line(y), line(b));
+                    if from[1] > b && y < b { h.over[2] += (bend[2] - from[2] - (to[2] - from[2]) * (from[1] - b) / (from[1] - y)).max(0.) * 1.15 }
+                }
+                last = line(y);
+                p.holds[k].push(super::body::Hold { bent: 1., fingers: Some((held.shut, held.open)), bar: Some((way, 0.095 * size)), over: [0., 0., 0.045 * size], near: 0.48 * d.slow, ..super::body::Hold::new(when(i) + hold_from, z, held.at.at(line(y)), [0.22 * SIGN[k], 1., -0.30]) });
             }
         }
         made.things.push(("rail".into(), bar));
@@ -201,7 +224,7 @@ pub fn stairs(s: &Scene, r: &Roam) -> Result<Made, String> {
     }
     // All it goes on is the stairs: there is no other floor to be under.
     if s.looped || down { made.floor = Some(None) }
-    made.roam = Roamed { under: Some(Under::Scene), stands: (!s.looped).then(|| level(total)), ..Roamed::default() };
+    made.roam = Roamed { under: Some(Under::Scene), stands: (!s.looped).then(|| level(total)), pit: down.then_some(edge), ..Roamed::default() };
     made.part = p;
     Ok(made)
 }

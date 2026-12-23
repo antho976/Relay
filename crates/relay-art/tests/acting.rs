@@ -147,6 +147,15 @@ fn every_act_is_clean() {
 }
 
 #[test]
+fn an_act_begins_with_the_feet_where_the_clip_before_it_left_them() {
+    let f = one("f = Figure('SK_A')\nf.human(masc=.8, tris=7000)\nf.done()\nf.clip('WalkJab').walk(1.3, cycles=2, start=True, stop=True).strike('jab')\nf.clip('WalkWave').walk(1.3, cycles=2, start=True, stop=True).gesture('wave')\n");
+    for c in &f.clips {
+        let bad: Vec<_> = measure(&f, c).findings.into_iter().filter(|x| ["slide", "ground"].contains(&x.check)).collect();
+        assert!(bad.is_empty(), "{}: {bad:?}", c.name);
+    }
+}
+
+#[test]
 fn an_idle_loops_and_no_two_are_alike() {
     let text = format!("{BARE}f.clip('A', loop=True).idle(4, seed=1)\nf.clip('B', loop=True).idle(4, seed=2)\nf.clip('C', loop=True).idle(4, seed=1)\n");
     let f = one(&text);

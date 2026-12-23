@@ -390,12 +390,15 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   (`roam/hold.rs`). A fall, a jump and a drop take as long as gravity makes them. What is gone about on is made with the move and stands in the
   clip's scene. Times go with the root of size, distances with the legs and arms. A loop stays on its spot and says how far it `goes`; hands
   and feet in it are checked as if it went there. One clip can hang, then pull up, on the same edge; acting goes on where the climb ended.
-  Weak: a pull up and a shimmy are one way of doing it, always the same foot first; a giant's feet are longer than a person's treads and slide on
-  them some 10 cm; a child's head comes 1.6 cm into the ledge as it goes along one,
-  and one of a metre turns its foot over in a frame as it gets it up onto a high ledge (`jump` says so); a hand on a rail is up to 1.6 cm in it as it closes; the
-  water is a level and not a thing (no splash, no drag on cloth); wings are beaten by turning their bones, so feathers do not spread. A ledge or a
-  ladder is climbed with empty hands: a sword in one is said, not put away. Not there: a rope, a cliff with holds, wading, going along with
-  something heavy that is pushed, a beam, a body on the shoulder, crawling flat on the belly.
+  A long foot takes as many treads at a time as it needs (`by`, when it is not told). What a hand has in it goes over the shoulder onto the back
+  before that hand climbs and comes back after (`roam/stow.rs`); it is there from the first frame where a move does not begin standing (a drop, a
+  vault, a loop), and stays there after a hang. A move down goes over the edge of the floor it began on, which stays where it was walked on.
+  `speed()`, `trim()`, `reverse()`, `mirror()`, `use()` and `then()` take along what a clip goes over, holds and stands on.
+  Weak: a pull up and a shimmy are one way of doing it, always the same foot first; a child's head comes 1.6 cm into the ledge as it goes along
+  one; a quick walk (1.6 m/s) over a thin curb of .30 m has a knee some 3 cm in it; acting and `go("sit")` know the floor and not what stands on
+  it, so one who sits down at the foot of stairs sits into them; the water is a level and not a thing (no splash, no drag on cloth); wings are
+  beaten by turning their bones, so feathers do not spread. Not there: a rope, a cliff with holds, wading, going along with something heavy that
+  is pushed, a beam, a body on the shoulder, crawling flat on the belly.
 - **Faces** (`rig/face.rs`): expressions over time, a line of text or its sounds as mouth shapes, eyes that lead the head, and blinks that come by themselves.
 - **Polish** (`rig/polish.rs`): `overlap()`, `arcs()`, `exaggerate()`, `alive()`, `beat()`, `ease()`, `copy()`, `blend()` with the feet in step and
   `then()`, which steps a foot that must stand elsewhere. They work on any clip, brought-in ones too, and move its events along.

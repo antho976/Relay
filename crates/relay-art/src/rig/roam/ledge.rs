@@ -53,6 +53,19 @@ impl Edge<'_> {
     /// As long as its legs are, not as big as it is: a child's are short for it.
     fn hung(&self, k: usize) -> f32 { self.hips - if k == 0 { 0.797 } else { 0.718 } * self.s.d.leg }
 
+    /// Once from arm to arm and back in so long, from `from` on.
+    fn sways(&self, p: &mut Part, from: f64, long: f64) {
+        let size = self.s.d.size;
+        for (u, x, z) in [(0., 0., 0.), (0.25, 0.014, -0.006), (0.5, 0.002, 0.004), (0.75, -0.014, -0.005)] {
+            let t = from + u * long;
+            self.still(p, t, x * size, z * size);
+            key(&mut p.pelvis, t, [6., x * 130., 1. + x * 200.]);
+            key(&mut p.chest, t + 0.03 * long, [-3. + if z > 0. { 3. } else { 0. }, -x * 150., -1. - x * 160.]);
+            key(&mut p.head, t + 0.06 * long, [-20. + z * 300., x * 420., 0.]);
+            for k in 0..2 { key(&mut p.shoulder[k], t, [15. + x * SIGN[k] * 220., 0.]) }
+        }
+    }
+
     /// As it hangs, the trunk and all.
     fn still(&self, p: &mut Part, t: f64, x: f32, z: f32) {
         let size = self.s.d.size;
@@ -107,7 +120,7 @@ pub fn ledge(s: &Scene, r: &Roam) -> Result<Made, String> {
     let jump = if top < 1.32 * size || pulls || drops || lift < -0.13 * size { 0. } else { f64::from(lift.max(0.035 * size)) };
     // Down for the jump as much as it needs, the arms back, from a step off the wall; a reach needs none.
     let need = (jump / (0.5 * f64::from(size))).min(1.) as f32;
-    let plane = -(toes + (0.13 + if jump > 0. { 0.04 + 0.16 * need } else if top > 1.32 * size { 0.05 } else { 0. }) * size);
+    let plane = -(toes + (0.13 + if jump > 0. { 0.10 + 0.10 * need } else if top > 1.32 * size { 0.05 } else { 0. }) * size);
     let e = Edge { s, plane, top, hips, hook, flat };
     let hung = hips - 0.843 * d.leg;
     let (most, least) = (top - lift + 0.52 * size, 0.55 * size);
@@ -130,14 +143,7 @@ pub fn ledge(s: &Scene, r: &Roam) -> Result<Made, String> {
         end = r.seconds.unwrap_or(4. * w);
         p.round = true;
         for k in 0..2 { p.holds[k].push(e.hand(k, SIGN[k] * APART * size, 0., end)); p.holds[2 + k].push(e.foot(k, SIGN[k] * 0.13 * size, e.hung(k), 0., end)) }
-        for (u, x, z) in [(0., 0., 0.), (0.25, 0.014, -0.006), (0.5, 0.002, 0.004), (0.75, -0.014, -0.005)] {
-            let t = u * end;
-            e.still(&mut p, t, x * size, z * size);
-            key(&mut p.pelvis, t, [6., x * 130., 1. + x * 200.]);
-            key(&mut p.chest, t + 0.03 * end, [-3. + if z > 0. { 3. } else { 0. }, -x * 150., -1. - x * 160.]);
-            key(&mut p.head, t + 0.06 * end, [-20. + z * 300., x * 420., 0.]);
-            for k in 0..2 { key(&mut p.shoulder[k], t, [15. + x * SIGN[k] * 220., 0.]) }
-        }
+        e.sways(&mut p, 0., end);
         borne.push(([0., end as f32], Borne::Hands));
     } else if shimmies {
         // The hand on that side, its foot, the body over; then the other foot and the other hand.
@@ -288,7 +294,7 @@ pub fn ledge(s: &Scene, r: &Roam) -> Result<Made, String> {
                 let chest = f64::from(((top / size - 0.95) / 0.3).clamp(0., 1.));
                 on = if low { [(0.34 + 0.20 * chest) * w, (0.42 + 0.20 * chest) * w] } else { [0.52 * w, 0.62 * w] };
                 caught = on[1];
-                for k in 0..2 { p.holds[2 + k].push(Hold { out: [0.18 * SIGN[k], -1., 0.], over: [0., 0.06 * size, 0.], ..Hold::new(-1., caught + if can_hang && !low { 0.09 * (1 - k) as f64 - 0.02 } else { 0.30 + 0.16 * (1 - k) as f64 } * w, foot(k), [0.; 3]) }) }
+                for k in 0..2 { p.holds[2 + k].push(Hold { out: [0.18 * SIGN[k], -1., 0.], over: [0., 0.06 * size, 0.], ..Hold::new(-1., caught + if can_hang && !low { 0.09 * (1 - k) as f64 - 0.02 } else { 0.14 + 0.32 * (1 - k) as f64 } * w, foot(k), [0.; 3]) }) }
                 // Up past its own chest and then over.
                 (0..2).for_each(|k| { key(&mut p.arm[k], 0.13 * w, [-8., 18., 0.60, 14.]); key(&mut p.arm[k], if low { 0.23 + 0.05 * chest } else { 0.30 } * w, if low { [((stand + shoulder - top - 0.14 * size) / (0.35 * long)).clamp(-0.4, 0.93).acos().to_degrees(), 18., 0.35, 20.] } else { [84., 14., 0.34, 18.] }); key(&mut p.wrist[k], 0.2 * w, [-34., 0., 14.]) });
                 if low {
@@ -312,7 +318,15 @@ pub fn ledge(s: &Scene, r: &Roam) -> Result<Made, String> {
             t = caught + settle - if hangs { 0. } else { 0.06 * w };
         }
         if hangs {
-            end = t + 0.25 * w;
+            let still = t + 0.25 * w;
+            end = r.seconds.unwrap_or(still);
+            if end < still - 1e-6 { return Err(format!("climb(\"hang\") is there and hangs still after {still:.2} s: `seconds` from that on, not {end:.2}")) }
+            e.still(&mut p, still, 0., 0.);
+            // For as long as it is told it breathes, its weight going from arm to arm as in a loop.
+            if end > still + 1.2 * w {
+                let n = ((end - still) / (4. * w)).round().max(1.);
+                for k in 0..n as usize { e.sways(&mut p, still + k as f64 * (end - still) / n, (end - still) / n) }
+            }
             e.still(&mut p, end, 0., 0.);
             for k in 0..2 { p.holds[k].push(e.hand(k, SIGN[k] * APART * size, on[k], 99.)); let h = p.holds[2 + k].last_mut(); if let Some(h) = h { h.to = 99. } }
             borne.push(([caught as f32, end as f32], Borne::Hands));
@@ -345,7 +359,7 @@ pub fn ledge(s: &Scene, r: &Roam) -> Result<Made, String> {
                 chest + 0.72 * w
             };
             // Off the floor together, one hangs behind and the other goes straight up onto it.
-            if low { for k in 0..2 { if let Some(h) = p.holds[2 + k].last_mut() { (h.loose, h.near, h.to) = (k == 0, 0.24 * w, t + if k == 0 { 0.17 } else { 0.12 } * w); if k == 1 { (h.past, h.over, h.out) = (0.10 * size, [-0.05 * size, 0.12 * size, 0.], [-1., -0.5, 0.1]) } } } }
+            if low { for k in 0..2 { if let Some(h) = p.holds[2 + k].last_mut() { (h.loose, h.near, h.to) = (k == 0, 0.24 * w, t + if k == 0 { 0.17 } else { 0.12 } * w); if k == 1 { (h.past, h.over, h.out) = (0.10 * size, [-0.05 * size, 0.12 * size, 0.], [-0.8, -0.6, 0.4]) } } } }
             // ---- on straight arms, a foot up beside the hand
             let up = press + 0.34 * w;
             key(&mut p.hips, press - if low { 0.10 } else { 0. } * w, [-0.02 * size, plane + 0.21 * size, top + if low { 0.20 } else { 0.14 } * size]);
@@ -366,7 +380,7 @@ pub fn ledge(s: &Scene, r: &Roam) -> Result<Made, String> {
             let there = |k: usize| { let (x, yaw) = s.feet[1][k]; Step { yaw, ..Step::new(0., 1., [x[0], x[1] + after, top]) }.flat(d, k) };
             let over = up + 0.62 * w;
             end = over + 0.62 * w;
-            p.holds[3].push(Hold::new(up, up + 0.16 * w, there(1), [-1., -0.55, 0.1]));
+            p.holds[3].push(Hold::new(up, up + 0.16 * w, there(1), [-0.7, -0.6, 0.8]));
             p.holds[3].push(Hold::new(up + 0.45 * w, end + 1., there(1), [-0.25, -1., 0.]));
             p.holds[2].push(Hold { near: 0.32 * w, over: [0.02 * size, 0.06 * size, 0.14 * size], ..Hold::new(over, end + 1., there(0), [0.25, -1., 0.]) });
             say("footstep", up, feet(1));

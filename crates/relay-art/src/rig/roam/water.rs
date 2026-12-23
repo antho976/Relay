@@ -200,7 +200,7 @@ fn dive(s: &Scene, r: &Roam) -> Result<Made, String> {
     made.events = vec![Event { name: "jump".into(), t: off as f32, long: None, bone: None }, Event { name: "splash".into(), t: hit as f32, long: None, bone: d.arms[0].map(|a| d.f.joints[a[2]].name.clone()) }];
     made.things.push(("pier".into(), build::block([-0.8 * size, edge, -high - 0.12 * size], [0.8 * size, edge + 1.5 * size, 0.])));
     made.floor = Some(None);
-    made.roam = Roamed { under: Some(super::ground::Under::Scene), borne: vec![([off as f32, hit as f32], Borne::Air), ([hit as f32, end as f32 + 0.1], Borne::Water)], water: Some(-high), ..Roamed::default() };
+    made.roam = Roamed { under: Some(super::ground::Under::Scene), borne: vec![([off as f32, hit as f32], Borne::Air), ([hit as f32, end as f32 + 0.1], Borne::Water)], water: Some(-high), pit: Some(-edge), ..Roamed::default() };
     made.part = p;
     Ok(made)
 }

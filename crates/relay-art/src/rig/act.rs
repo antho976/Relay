@@ -21,13 +21,15 @@ pub fn clip(f: &Figure, r: &ClipRecipe, done: &[Clip], files: &Files) -> Result<
         let say = |m: String| fault(&at.0, m);
         if let Act::Use { path, clip, feet, map } = act {
             let made = take(f, path.as_deref(), clip.as_deref(), *feet, map, r, done, files).map_err(say)?;
+            // What a move of that clip goes on comes with it.
+            if path.is_none() && made.stage.things.iter().any(|t| t.made) { stage.things.extend(made.stage.things.iter().filter(|t| t.made).cloned()); stage.floor = made.stage.floor }
             c = Some(match &c {
                 // A length of its own: the clip runs that long, again and again or held.
                 Some(c) => {
                     let n = c.frames.len();
                     let m = made.frames.len();
                     let of = |i: usize| if r.looped && m > 1 { i % (m - 1) } else { i.min(m - 1) };
-                    Clip { frames: (0..n).map(|i| made.frames[of(i)].clone()).collect(), morphs: if made.morphs.is_empty() { c.morphs.clone() } else { (0..n).map(|i| made.morphs[of(i)].clone()).collect() }, ..c.clone() }
+                    Clip { frames: (0..n).map(|i| made.frames[of(i)].clone()).collect(), morphs: if made.morphs.is_empty() { c.morphs.clone() } else { (0..n).map(|i| made.morphs[of(i)].clone()).collect() }, roam: rounds(&made, c.length(), r.looped && m > 1), ..c.clone() }
                 }
                 None => Clip { name: r.name.clone(), looped: r.looped, ..made },
             });
@@ -118,8 +120,11 @@ pub fn clip(f: &Figure, r: &ClipRecipe, done: &[Clip], files: &Files) -> Result<
         }
         let c = c.as_mut().ok_or_else(|| say("say how long the clip is, clip(name, seconds), or start it with use()".into()))?;
         c.stage = stage.clone();
+        if let (Act::Walk(_) | Act::Turn { .. }, Some(Act::Roam(g))) = (act, r.acts[..nth].iter().rev().map(|a| &a.0).find(|a| matches!(a, Act::Roam(_)))) {
+            return Err(say(format!("walk() and turn() make the whole clip, and what {} did before is gone: give each a clip of its own, and one after the other with then()", g.word())));
+        }
         work(f, c, nth, &r.acts, done).map_err(say)?;
-        stage.loose = std::mem::take(&mut c.stage.loose);
+        stage = c.stage.clone();
     }
     let mut c = c.unwrap_or_else(|| still(f, r, 1.));
     c.props.retain(|p| p.thing.is_none_or(|k| stage.things.get(k).is_some_and(|t| t.name == p.name)));
@@ -153,6 +158,17 @@ fn stage(r: &ClipRecipe, files: &Files) -> Result<Stage, RecipeError> {
         }
     }
     Ok(out)
+}
+
+/// What a clip goes over and holds where it is played for so many seconds: again and again (`round`), or once and held at its end.
+fn rounds(c: &Clip, seconds: f32, round: bool) -> super::roam::Roamed {
+    let long = c.length();
+    let n = if round { (seconds / long - 1e-3).ceil().max(1.) as usize } else { 1 };
+    let of = |k: usize| c.roam.clone().timed(|w| { let w = w.map(|t| t + k as f32 * long); (w[0] < seconds).then(|| [w[0], if w[1] >= long && !round { seconds } else { w[1].min(seconds) }]) });
+    let mut out = of(0);
+    for k in 1..n { let r = of(k); out.borne.extend(r.borne); out.grips.extend(r.grips) }
+    out.goes = c.roam.goes.map(|x| x * if round { seconds / long } else { (seconds / long).min(1.) });
+    out
 }
 
 fn still(f: &Figure, r: &ClipRecipe, seconds: f64) -> Clip {
@@ -613,6 +629,7 @@ fn work(f: &Figure, c: &mut Clip, nth: usize, acts: &[(Act, NoSpan)], done: &[Cl
             let w = &if w.path.is_empty() { w.clone() } else { along_path(f, w)?.0 };
             let stand = |s: &Option<String>| s.as_ref().map(|n| stood(f, w, n, done)).transpose();
             if w.over.is_some() && c.looped { return Err("walk(over=…) goes over what stands there once: clip(…) without loop=True, and `cycles` as far as it goes".into()) }
+            if c.looped && w.slope != [0.; 2] && (w.turn != 0. || !w.path.is_empty()) { return Err("walk(slope=…) in a loop goes straight on: the ground does not turn with the body, so each round would begin on another slope. clip(…) without loop=True, or leave out `turn` and `path`; slope=(0, 15) goes along it".into()) }
             let ground = match &w.over { Some(names) => super::roam::ground::Ground::scene(&c.stage, names)?, None => super::roam::ground::Ground::slope(w.slope) };
             turning::go(f, c, &turning::Plan { walk: w, turn: w.turn, start: stand(&w.start)?, stop: stand(&w.stop)?, ground })?;
         }
@@ -667,6 +684,10 @@ fn work(f: &Figure, c: &mut Clip, nth: usize, acts: &[(Act, NoSpan)], done: &[Cl
             c.morphs.reverse();
             c.free.iter_mut().for_each(|x| x.1.reverse());
             c.props.iter_mut().for_each(|p| p.at.reverse());
+            let goes = c.roam.goes;
+            c.roam = std::mem::take(&mut c.roam).back(c.length());
+            // It comes back to where it was, which now is where it begins.
+            if goes != [0.; 3] { c.stage.moved(|p| sub(p, goes), false); c.stage.floor = c.stage.floor.map(|z| z - goes[2]) }
             // A foot that lands leaves, backwards; what else happens does so from its end.
             let z = c.length();
             c.events.retain(|e| e.name != "footstep");
@@ -686,6 +707,10 @@ fn work(f: &Figure, c: &mut Clip, nth: usize, acts: &[(Act, NoSpan)], done: &[Cl
                 *p = locals(&f.joints, &m);
             }
             c.free.iter_mut().for_each(|x| x.0 = 1 - x.0);
+            // What it goes over and holds is where its other side has it.
+            if c.roam.under == Some(super::roam::ground::Under::Scene) || !c.roam.grips.is_empty() { c.stage.moved(|p| [-p[0], p[1], p[2]], true) }
+            c.roam = std::mem::take(&mut c.roam).mirrored();
+            c.roam.away.iter_mut().for_each(|j| *j = twin[*j]);
             for e in &mut c.events { if let Some(j) = e.bone.as_ref().and_then(|b| f.joint(b)) { e.bone = Some(f.joints[twin[j]].name.clone()) } }
         }
         Act::RootMotion { turn } => {
@@ -1119,7 +1144,7 @@ pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
     }
     if w.slope != [0.; 2] {
         let (a, far) = ((w.way as f32).to_radians(), w.speed as f32 * c.length());
-        c.roam = super::roam::Roamed { under: Some(super::roam::ground::Under::Slope(w.slope.map(|x| x as f32))), goes: if w.travel { [0.; 3] } else { turn(steps.tilt, [far * a.sin(), -far * a.cos(), 0.]) }, ..Default::default() };
+        c.roam = super::roam::Roamed { under: Some(super::roam::ground::Under::Slope(w.slope.map(|x| x as f32))), goes: if w.travel { [0.; 3] } else { turn(steps.tilt, [far * a.sin(), -far * a.cos(), 0.]) }, stands: c.frames.last().filter(|_| w.travel && !c.looped).map(|p| p[0].t[2]), ..Default::default() };
     }
     // A blade in its hand stays off its legs.
     if person && f.holds.iter().any(|h| h.on.as_ref().is_some_and(|o| !o.follows)) {

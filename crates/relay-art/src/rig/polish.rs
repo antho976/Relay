@@ -322,7 +322,10 @@ pub fn again(c: &mut Clip, seconds: f64, at: impl Fn(f64) -> f64) {
     c.tossed = old.tossed.iter().filter(|w| (w[1] as f64) > from && (w[0] as f64) < to).map(|w| [when(w[0] as f64) as f32, if w[1] as f64 >= whole { w[1] } else { when(w[1] as f64) as f32 }]).collect();
     // How far it goes in all is so much of what it was as there is of it left.
     let part = if whole > 0. { ((to.min(whole) - from.max(0.)) / whole) as f32 } else { 1. };
-    c.roam = super::roam::Roamed { borne: old.roam.borne.iter().filter(|w| (w.0[1] as f64) > from && (w.0[0] as f64) < to).map(|(w, b)| ([when(w[0] as f64) as f32, if w[1] as f64 >= whole { seconds as f32 } else { when(w[1] as f64) as f32 }], *b)).collect(), goes: old.roam.goes.map(|x| x * part), ..old.roam.clone() };
+    c.roam = old.roam.clone().timed(|w| ((w[1] as f64) > from && (w[0] as f64) < to).then(|| [when(w[0] as f64) as f32, if w[1] as f64 >= whole { seconds as f32 } else { when(w[1] as f64) as f32 }]));
+    c.roam.goes = old.roam.goes.map(|x| x * part);
+    // Cut off before its end it is not where that is.
+    if to < whole - 0.5 / old.fps as f64 { c.roam.edge = None; if let Some(p) = c.frames.last().filter(|_| c.roam.stands.is_some()) { c.roam.stands = Some(p[0].t[2]) } }
     (c.name, c.fps, c.looped, c.notes, c.did, c.thin, c.expects, c.stage) = (old.name, old.fps, old.looped, old.notes, old.did, old.thin, old.expects, old.stage);
 }
 
@@ -453,22 +456,25 @@ fn then(f: &Figure, c: &mut Clip, p: &Polish, next: Clip) -> Result<(), String> 
     let round = norm(qmul(yaw(&g), inv(yaw(&h))));
     let legs = legs(f);
     let soles: Vec<Vec<(usize, V3)>> = legs.iter().map(|l| motion::soles(f, l[2], &rest, 0.012, 24)).collect();
-    let floor = c.stage.floor.unwrap_or(0.);
-    let down = |g: &[Trs], k: usize| soles[k].iter().map(|(j, p)| g[*j].point(*p)[2]).fold(f32::MAX, f32::min) < floor + 0.025 * size;
+    // Each on what is under it: one may end up on a ledge, and the other begins on the floor.
+    let (floor, begins) = (super::roam::stands_at(c), next.stage.floor.unwrap_or(0.));
+    let on = |g: &[Trs], k: usize, floor: f32| soles[k].iter().map(|(j, p)| g[*j].point(*p)[2]).fold(f32::MAX, f32::min) < floor + 0.025 * size;
     // By the feet that stand in both, or the hips.
-    let both: Vec<usize> = (0..legs.len()).filter(|&k| down(&g, k) && down(&h, k)).collect();
+    let both: Vec<usize> = (0..legs.len()).filter(|&k| on(&g, k, floor) && on(&h, k, begins)).collect();
     let spot = |g: &[Trs]| -> V3 { if both.is_empty() { g[hips].t } else { mul(both.iter().fold([0.; 3], |s, k| add(s, g[legs[*k][2]].t)), 1. / both.len() as f32) } };
     let at = sub(spot(&g), turn(round, spot(&h)));
-    let put = Trs { t: [at[0], at[1], 0.], r: round, s: [1.; 3] };
+    let air = both.is_empty() && (c.borne(c.frames.len() - 1).is_some() || next.borne(0).is_some());
+    let put = Trs { t: [at[0], at[1], if air { at[2] } else { floor - begins }], r: round, s: [1.; 3] };
     let tops: Vec<usize> = (0..f.joints.len()).filter(|&j| f.joints[j].parent.is_none()).collect();
-    let mut on: Vec<Vec<Trs>> = next.frames.iter().map(|p| { let mut p = p.clone(); for &t in &tops { p[t] = put.then(&p[t]) } p }).collect();
+    let down = |g: &[Trs], k: usize| on(g, k, floor);
+    let mut moves: Vec<Vec<Trs>> = next.frames.iter().map(|p| { let mut p = p.clone(); for &t in &tops { p[t] = put.then(&p[t]) } p }).collect();
     // Which feet have to step, and how long that wants.
-    let there = globals(&f.joints, &on[0]);
+    let there = globals(&f.joints, &moves[0]);
     let off: Vec<f32> = legs.iter().map(|l| { let d = sub(there[l[2]].t, g[l[2]].t); d[0].hypot(d[1]) / size + degrees(qmul(there[l[2]].r, inv(g[l[2]].r))) / 400. }).collect();
     let steps: Vec<usize> = { let mut v: Vec<usize> = (0..legs.len()).filter(|&k| off[k] > 0.022 && down(&g, k) && down(&there, k)).collect(); v.sort_by(|a, b| off[*b].total_cmp(&off[*a])); v };
     let fade = (p.fade as f32).max(if steps.is_empty() { 0.05 } else { 0.30 + 0.16 * steps.len() as f32 } * size.sqrt()).min(next.length().max(0.05));
-    let k = ((fade * c.fps).round() as usize).clamp(1, on.len() - 1);
-    let frames = &mut on;
+    let k = ((fade * c.fps).round() as usize).clamp(1, moves.len() - 1);
+    let frames = &mut moves;
     for (i, pose) in frames.iter_mut().enumerate().take(k + 1) {
         let u = i as f32 / k as f32;
         let x = ease(u as f64) as f32;
@@ -498,8 +504,9 @@ fn then(f: &Figure, c: &mut Clip, p: &Polish, next: Clip) -> Result<(), String> 
     c.tossed.iter_mut().for_each(|w| w[1] = w[1].min(begin));
     c.tossed.extend(next.tossed.iter().map(|w| w.map(|t| t + begin)));
     for (m, s) in steps.iter().enumerate() { c.events.push(Event { name: "footstep".into(), t: begin + fade * (m + 1) as f32 / steps.len() as f32, long: None, bone: Some(f.joints[legs[*s][2]].name.clone()) }) }
+    super::roam::on_with(f, c, &next, &put, begin);
     c.frames.truncate(base);
-    c.frames.append(&mut on);
+    c.frames.append(&mut moves);
     for side in 0..2 {
         let has = |c: &Clip| c.free.iter().find(|x| x.0 == side).map(|x| x.1.clone());
         let (a, b) = (has(c), has(&next));

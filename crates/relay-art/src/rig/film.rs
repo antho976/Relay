@@ -269,18 +269,23 @@ const MOMENTS: usize = 32;
 fn over_time(n: usize, views: &[Sight], sizes: &[(u32, u32)], wide: u32, mesh: impl Fn(usize) -> relay_solid::Mesh + Sync) -> Vec<Vec<u8>> {
     // In light, not in a screen's numbers: half white over black is brighter than half its number.
     let light: Vec<f32> = (0..256).map(|c| crate::render::material::to_linear(c as f32 / 255.)).collect();
-    let all: Vec<Vec<Vec<f32>>> = (0..n).into_par_iter().with_max_len(1).map(|k| {
+    let one = |k: usize| -> Vec<Vec<u8>> {
         let mesh = mesh(k);
         views.iter().zip(sizes).map(|(v, (_, h))| {
             let mut own: Vec<u8> = GROUND.iter().copied().cycle().take((wide * h * 4) as usize).collect();
             let pic = draw(&mesh, &Shot { size: [wide as f32, *h as f32], part: [0, 0, wide, *h], sight: *v, lit: None, bgra: false });
             crate::view::blit(&mut own, wide, &pic.pixels, pic.width, pic.height, 0, 0);
-            own.iter().map(|c| light[*c as usize]).collect()
+            own
         }).collect()
-    }).collect();
-    (0..views.len()).map(|v| (0..all[0][v].len()).map(|i| {
-        if i % 4 == 3 { 255 } else { (crate::render::material::to_srgb(all.iter().map(|p| p[v][i]).sum::<f32>() / n as f32) * 255. + 0.5) as u8 }
-    }).collect()).collect()
+    };
+    // A few at a time, each added in its turn: all of them at once would be gigabytes.
+    let mut all: Vec<Vec<f32>> = sizes.iter().map(|(_, h)| vec![0.; (wide * h * 4) as usize]).collect();
+    let few: Vec<usize> = (0..n).collect();
+    for ks in few.chunks(rayon::current_num_threads().clamp(1, 8)) {
+        let some: Vec<Vec<Vec<u8>>> = ks.par_iter().with_max_len(1).map(|k| one(*k)).collect();
+        for (v, sum) in all.iter_mut().enumerate() { sum.par_chunks_mut(1 << 16).enumerate().for_each(|(at, sum)| for p in &some { for (s, c) in sum.iter_mut().zip(&p[v][at << 16..]) { *s += light[*c as usize] } }) }
+    }
+    all.into_iter().map(|sum| sum.into_iter().enumerate().map(|(i, s)| if i % 4 == 3 { 255 } else { (crate::render::material::to_srgb(s / n as f32) * 255. + 0.5) as u8 }).collect()).collect()
 }
 
 /// The strip: a column a time, a row a view.

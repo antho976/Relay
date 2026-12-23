@@ -60,10 +60,14 @@ pub struct Hold {
     pub near: f64,
     /// What a hand's fingers do on it and just before, where that is not what the whole performance says.
     pub fingers: Option<(Digits, Digits)>,
+    /// How much it is between two holds and at neither.
+    pub free: f32,
+    /// A bar, by the way it goes and how high over it a hand comes and goes: down on it and up off it, never across.
+    pub bar: Option<(V3, f32)>,
 }
 
 impl Hold {
-    pub fn new(from: f64, to: f64, at: Trs, out: V3) -> Hold { Hold { from, to, at, out, bent: 0., over: [0.; 3], off: None, loose: false, past: 0., near: NEAR, fingers: None } }
+    pub fn new(from: f64, to: f64, at: Trs, out: V3) -> Hold { Hold { from, to, at, out, bent: 0., over: [0.; 3], off: None, loose: false, past: 0., near: NEAR, fingers: None, free: 0., bar: None } }
 }
 
 /// One stand of a foot that rolls over its sole: where its flat ankle is over the ground, that ground's height with it.
@@ -84,14 +88,19 @@ pub struct Step {
     pub clear: f32,
     /// On its way to the next it goes round its hip as told, and takes so long from here and to there.
     pub free: Option<f64>,
+    /// How far ahead of the ankle what it stands on ends, where that is behind the ball: it tips over that edge.
+    pub edge: Option<f32>,
 }
 
 impl Step {
-    pub fn new(from: f64, to: f64, at: V3) -> Step { Step { from, to, at, yaw: 0., strike: -12., push: 34., hang: 4., heel: 0.6, lift: 0.05, clear: 0., free: None } }
+    pub fn new(from: f64, to: f64, at: V3) -> Step { Step { from, to, at, yaw: 0., strike: -12., push: 34., hang: 4., heel: 0.6, lift: 0.05, clear: 0., free: None, edge: None } }
 
     /// The ankle of it tipped so, on the spot.
     fn tipped(&self, d: &Doll, k: usize, tip: f32) -> V3 {
-        let [back, up] = d.soles[k].roll(f64::from(tip));
+        let [back, up] = match self.edge {
+            Some(e) => { let ([_, high], (s, c)) = (d.soles[k].roll(0.), tip.to_radians().sin_cos()); [e * (c - 1.) - high * s, e * s + high * c] }
+            None => d.soles[k].roll(f64::from(tip)),
+        };
         add(self.at, add(turn(deg(UP, self.yaw), [0., back, 0.]), [0., 0., up]))
     }
 
@@ -107,7 +116,7 @@ impl Step {
         let p = ((t - self.from) / (self.to - self.from).max(1e-6)).clamp(0., 1.);
         let land = (0.13 * d.slow / (self.to - self.from).max(0.2)).min(0.25);
         let tip = if p < land { self.strike * (1. - ease(p / land)) as f32 } else if p > self.heel { self.push * ease((p - self.heel) / (1. - self.heel) * 0.5) as f32 * 2. } else { 0. };
-        Hold { bent: tip.max(0.), ..Hold::new(self.from, self.to, Trs { t: self.tipped(d, k, tip), r: self.turned(tip), s: [1.; 3] }, self.knee(k)) }
+        Hold { bent: if self.edge.is_some() { 0. } else { tip.max(0.) }, ..Hold::new(self.from, self.to, Trs { t: self.tipped(d, k, tip), r: self.turned(tip), s: [1.; 3] }, self.knee(k)) }
     }
 
     /// On its way to the next, `x` of the time gone.
@@ -132,7 +141,9 @@ impl Step {
         let mut at = lerp(a, b, y.powf(1. + 0.5 * steep) - 0.055 * steep * (std::f32::consts::PI * (x_ / 0.5).min(1.)).sin().powi(2));
         at[2] = z;
         let q = norm(qmul(slerp(deg(UP, self.yaw), deg(UP, n.yaw), y), deg(LEFT, tip)));
-        Hold { bent: (self.push.max(0.) * (1. - ease(x / 0.35) as f32)).max(0.), ..Hold::new(self.to, n.from, Trs { t: at, r: q, s: [1.; 3] }, unit(lerp(self.knee(k), n.knee(k), y))) }
+        // Its toes are bent back by then as the floor will have them.
+        let bent = if self.edge.is_some() { 0. } else { self.push.max(0.) * (1. - ease(x / 0.35) as f32) }.max(if n.edge.is_some() { 0. } else { n.strike.max(0.) * ease((x - 0.7) / 0.3) as f32 });
+        Hold { bent, ..Hold::new(self.to, n.from, Trs { t: at, r: q, s: [1.; 3] }, unit(lerp(self.knee(k), n.knee(k), y))) }
     }
 }
 
@@ -262,7 +273,7 @@ impl Part {
         let at = Trs { t: t_, r: slerp(a.at.r, b.at.r, y), s: [1.; 3] };
         // Toes hang.
         let bent = a.bent + (b.bent - a.bent) * y;
-        Some((Hold { from: a.to, to: b.from, at, out: unit(lerp(a.out, b.out, y)), bent, over: [0.; 3], off: None, loose: false, past: 0., near: NEAR, fingers: None }, 1.))
+        Some((Hold { from: a.to, to: b.from, at, out: unit(lerp(a.out, b.out, y)), bent, over: [0.; 3], off: None, loose: false, past: 0., near: NEAR, fingers: None, free: ease(x.min(1. - x) / 0.35) as f32, bar: None }, 1.))
     }
 
     /// All stands of a foot, those before and after of one that goes round too.
@@ -472,7 +483,16 @@ impl Part {
             // What is still out of reach it only goes towards, stretched for it as far as it has hold.
             let off = sub(h.at.t, from);
             let near = add(from, mul(unit(off), len(off).min(d.long(k) * (0.93 + 0.055 * much * much))));
-            let to = if much < 1. { Trs { t: lerp(free.t, near, much), r: slerp(free.r, h.at.r, much), s: [1.; 3] } } else { h.at };
+            let mut to = if much < 1. { Trs { t: lerp(free.t, near, much), r: slerp(free.r, h.at.r, much), s: [1.; 3] } } else { h.at };
+            if let (Some((along, high)), true) = (h.bar, much < 1.) {
+                // First up beside it with the fingers all but as they will lie, then over it, and only there down on it.
+                let part = |from: f32, to: f32| ease(f64::from((much - from) / (to - from))) as f32;
+                let (v, up, over) = (sub(h.at.t, free.t), 1. - (1. - much / 0.8).max(0.).powi(2), part(0.45, 0.97));
+                let on = dot(v, along) * up;
+                let across = sub(v, mul(along, dot(v, along)));
+                to.t = add(add(free.t, mul(along, on)), [across[0] * over, across[1] * over, across[2] * up + high * part(0., 0.7) * (1. - part(0.70, 1.))]);
+                to.r = slerp(free.r, h.at.r, part(0., 0.7));
+            }
             // No further than the arm is long: then it is beside what it holds, and is told so.
             let v = sub(to.t, from);
             let far = len(v).min(d.long(k) * 0.998);
@@ -501,6 +521,10 @@ impl Part {
                 (ankle, foot, toe) = (lerp(ankle, at, much), slerp(foot, h.at.r, much), toe + (h.bent - toe) * much);
                 front = add(mul(unit(front), 1. - much), mul(h.out, much));
             } else { (ankle, foot, toe, front) = (h.at.t, h.at.r, h.bent, h.out) }
+            // On its way past its own hip it goes round the outside of that: no leg folds to nothing, and one that did would turn over.
+            let (v, least, side) = (sub(ankle, hip), 0.28 * d.leg * h.free, turn(w.pelvis, [SIGN[k], 0., 0.]));
+            let (own, off) = (dot(v, side), dot(v, v));
+            if off < least * least { ankle = add(ankle, mul(side, (least * least - off + own * own).sqrt() - own)) }
         }
         let v = sub(ankle, hip);
         let (a, b) = (d.thigh, d.leg - d.thigh);
@@ -523,7 +547,7 @@ impl Part {
 
 /// Which way a forearm points, with the hand so far along a way from the shoulder and the elbow out to that side, and
 /// which way is out of the elbow as the forearm has it.
-fn forearm(d: &Doll, k: usize, along: V3, far: f32, out: V3) -> (V3, V3) {
+pub fn forearm(d: &Doll, k: usize, along: V3, far: f32, out: V3) -> (V3, V3) {
     let Some(arm) = d.arms[k] else { return (along, out) };
     let (a, b) = (len(sub(d.rest[arm[1]].t, d.rest[arm[0]].t)), len(sub(d.rest[arm[2]].t, d.rest[arm[1]].t)));
     let x = (a * a - b * b + far * far) / (2. * far.max(1e-3));

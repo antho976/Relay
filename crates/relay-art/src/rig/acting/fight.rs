@@ -378,7 +378,7 @@ impl Show<'_> {
             foot[lead][0] += on[0]; foot[lead][1] += on[1];
             if b.drive { foot[rear][3] = 24. }
             let mut own = s.own(set);
-            own.hips[2] -= s.d.short(&own, &s.base, &foot) / leg;
+            own.hips[2] -= s.d.short(&own, &s.base, &foot, [0.; 2]) / leg;
             let hand = super::super::globals(&s.d.f.joints, &s.d.pose(&own, &s.base, &foot, 0.))[j];
             // The bone's own turn since rest, carrying the point.
             (hand.t, turn(super::super::math::norm(super::super::math::qmul(hand.r, inv(s.d.rest[j].r))), from))
@@ -1076,7 +1076,7 @@ man("Two", True)
             let f = &made.figure;
             let d = Doll::new(f).unwrap();
             let st = stance::of(if d.two.is_some() { "two_handed" } else { "sword" }, &d, "");
-            let show = Show { up: 0., s: Score::default(), now: 0., base: Base { at: [0.; 3], yaw: 0. }, set: st.set, stance: st, other: false, events: Vec::new(), notes: Vec::new(), did: Vec::new(), breath: Vec::new(), drift: Vec::new(), lying: Vec::new(), after: None, start: None, blows: Vec::new(), dice: Dice::new(1), style: String::new(), spot: [[0.; 3]; 2], looped: false, tossed: Vec::new(), d };
+            let show = Show { up: 0., hill: None, s: Score::default(), now: 0., base: Base { at: [0.; 3], yaw: 0. }, set: st.set, stance: st, other: false, events: Vec::new(), notes: Vec::new(), did: Vec::new(), breath: Vec::new(), drift: Vec::new(), lying: Vec::new(), after: None, start: None, blows: Vec::new(), dice: Dice::new(1), style: String::new(), spot: [[0.; 3]; 2], looped: false, tossed: Vec::new(), d };
             for n in ["slash", "backhand", "overhead", "thrust", "rising"] {
                 let b = show.blow(n);
                 for (w, s) in [("wind", Some(b.wind)), ("mid", b.mid.map(|m| m.0)), ("hit", Some(b.hit)), ("past", Some(b.past))] {

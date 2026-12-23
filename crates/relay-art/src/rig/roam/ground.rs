@@ -115,8 +115,9 @@ impl Ground {
         o.things.iter().filter_map(|(_, b)| b.ray([x, y, top], [0., 0., -1.], 1000.).map(|h| top - h.t)).chain(o.floor.filter(|z| *z <= top)).max_by(f32::total_cmp)
     }
 
-    /// A foot of the flat plan put on the ground. `sole`: points of it from its flat ankle; `near`: how high the last one stood.
-    pub fn lay(&self, at: V3, yaw: Q, sole: &[V3], near: f32, step: f32) -> Lay {
+    /// A foot of the flat plan put on the ground. `sole`: points of it from its flat ankle; `near`: how high the last one stood;
+    /// `goes`: it came from somewhere and goes on, so it keeps off what it goes over.
+    pub fn lay(&self, at: V3, yaw: Q, sole: &[V3], near: f32, step: f32, goes: bool) -> Lay {
         if self.over.is_none() { return Lay { at: turn(self.tilt, at), tilt: self.tilt } }
         let size = step;
         let try_at = |dx: f32, dy: f32| -> Option<(f32, Lay)> {
@@ -127,11 +128,20 @@ impl Ground {
             let steep = super::super::math::degrees(lay.tilt);
             // Not with its heel or its toes against what goes up there.
             let by = sole.iter().filter(|p| self.high(to[0] + turn(yaw, mul(**p, 1.4))[0], to[1] + turn(yaw, mul(**p, 1.4))[1], near + 0.75 * size).is_some_and(|h| h > lay.at[2] + 0.02 * size + 1.4 * len(**p) * steep.to_radians().tan())).count();
+            // As far from a high edge as that asks: the shin leans over the toes as it leaves and over the heel as it lands, and the foot has to get up.
+            let (toe, heel) = sole.iter().fold((0f32, 0f32), |m, p| (m.0.min(p[1]), m.1.max(p[1])));
+            let up = turn(lay.tilt, [0., 0., 1.]);
+            let shut = if !goes { 0. } else { [-1f32, 1.].into_iter().flat_map(|way| (1..=12).map(move |k| (way, 0.02 * k as f32 * size))).map(|(way, d)| {
+                let q = add(to, turn(yaw, [0., if way < 0. { toe - d } else { heel + d }, 0.]));
+                let plane = lay.at[2] - (up[0] * (q[0] - lay.at[0]) + up[1] * (q[1] - lay.at[1])) / up[2];
+                let over = self.high(q[0], q[1], near + 0.75 * size).map_or(0., |h| h - plane);
+                if over < 0.10 * size { 0. } else { (1. - d / (if way < 0. { 0.4 } else { 0.7 } * over)).max(0.) }
+            }).fold(0f32, f32::max) };
             // As flat, as whole and as near to where the step was to go as can be.
-            Some((1.5 * by as f32 + rough / (0.012 * size) + (steep / 24.).powi(2) + (dx.hypot(dy) / (0.10 * size)).powi(2), lay))
+            Some((1.5 * by as f32 + 16. * shut * shut + rough / (0.012 * size) + (steep / 24.).powi(2) + (dx.hypot(dy) / (0.10 * size)).powi(2), lay))
         };
         let mut best: Option<(f32, Lay)> = None;
-        for i in -9i32..=9 { for k in -1i32..=1 {
+        for i in -17i32..=17 { for k in -1i32..=1 {
             if let Some(b) = try_at(k as f32 * 0.035 * size, i as f32 * 0.02 * size).filter(|b| best.is_none_or(|a| b.0 < a.0 - 1e-4)) { best = Some(b) }
         } }
         best.map_or(Lay { at: [at[0], at[1], self.high(at[0], at[1], near + 0.75 * size).unwrap_or(near)], tilt: STILL }, |b| b.1)
