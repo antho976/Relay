@@ -34,7 +34,7 @@ fn plain(m: &Mesh) -> Mesh {
             t.set_layer(l, Domain::Face, Data::F32(Arc::new(vec![0.; n])));
         }
     }
-    t.layers.retain(|l| matches!(l.name.as_str(), "uv" | "wear" | "inner") || l.name.starts_with(MARK));
+    t.layers.retain(|l| matches!(l.name.as_str(), "uv" | "wear" | "inner" | crate::ornament::STRIP) || l.name.starts_with(MARK));
     t
 }
 
@@ -187,6 +187,11 @@ pub fn work(s: &Solid, files: &Files) -> Made {
             from_file(f, path, only.as_deref())
         }
         Solid::Cloth(c) => crate::cloth::make(c, files),
+        Solid::Openwork(o) => {
+            let loops: Vec<Vec<[f32; 2]>> = o.loops.iter().map(|l| l.iter().map(|p| p.map(|x| x as f32)).collect()).collect();
+            let panel = crate::ornament::Panel::outline(&loops).ok_or("the outline has no inside")?;
+            crate::ornament::open::made(&o.design, &panel, o.t as f32, o.tris as usize, |m, n| Ok(fewer(m, n, 0.)?.weld(1e-7)))
+        }
         Solid::Body(f) => Ok(plain(&crate::rig::make::body(f, files).map_err(|e| e.message)?.mesh)),
     }
 }
@@ -769,6 +774,7 @@ pub fn files_of<'a>(s: &'a Shape, out: &mut Vec<&'a str>) {
         Solid::Moved { of, .. } | Solid::Bevel { of, .. } | Solid::Thicken { of, .. } | Solid::Smooth { of, .. } | Solid::Fewer { of, .. } | Solid::Dense { of, .. } | Solid::Warp { of, .. } | Solid::Rough { of, .. } => files_of(of, out),
         Solid::Sculpt(s) => files_of(&s.of, out),
         Solid::Cloth(c) => crate::cloth::files_of_fall(&c.fall, out),
+        Solid::Openwork(_) => {}
         Solid::Body(f) => {
             f.base.iter().map(|b| b.path.as_str()).chain(f.weights.as_deref()).for_each(|p| if !out.contains(&p) { out.push(p) });
             f.parts.iter().for_each(|p| files_of(&p.part.shape, out));

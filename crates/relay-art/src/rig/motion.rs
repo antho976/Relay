@@ -517,7 +517,9 @@ fn inside(f: &Figure, c: &Clip, scale: f32, say: &mut dyn FnMut(&'static str, Se
         return;
     }
     let owner: Vec<usize> = f.skin.iter().map(|h| h[0].0 as usize).collect();
-    let faces: Vec<[u32; 3]> = (0..f.mesh.faces()).map(|t| { let v = f.mesh.face_verts(t); [v[0], v[1], v[2]] }).filter(|t| t.iter().all(|v| trunk[owner[*v as usize]])).collect();
+    // Armour by its outer side alone: the skin under it is left out.
+    let plate = f.mesh.u32s("plate");
+    let faces: Vec<[u32; 3]> = (0..f.mesh.faces()).filter(|t| plate.is_none_or(|p| p[*t] != u32::MAX)).map(|t| { let v = f.mesh.face_verts(t); [v[0], v[1], v[2]] }).filter(|t| t.iter().all(|v| trunk[owner[*v as usize]])).collect();
     if faces.len() < 50 {
         return;
     }

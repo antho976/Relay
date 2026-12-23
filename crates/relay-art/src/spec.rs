@@ -39,12 +39,12 @@ one art_view to look -> art_export. Errors give file:line:col and the fix; unkno
 Topics, each read before that kind of work: art_spec("textures") painted maps in the .glb with a.texture(...);
 art_spec("solids") cuts, bevels, bends, models from files, fewer triangles, broken pieces; art_spec("sculpt") any prop seen
 close: worn, chipped, cracked, dripping, baked down to a light mesh; art_spec("figures")
-characters and anything with bones; art_spec("cloth") blankets, curtains, pillows, clothes that fall into folds;
+characters and anything with bones; art_spec("armour") plates that fit a body, and engraved or cut-through ornament on anything; art_spec("cloth") blankets, curtains, pillows, clothes that fall into folds;
 art_spec("clips") animation, and looking at it; art_spec("render") finished pictures; art_spec("checks"), art_spec("layout"), art_spec("perf").
 "#;
 
 /// Every topic, for the tools' own texts.
-pub const TOPICS: &str = "core, solids, sculpt, figures, cloth, clips, textures, render, checks, layout or perf";
+pub const TOPICS: &str = "core, solids, sculpt, figures, armour, cloth, clips, textures, render, checks, layout or perf";
 
 /// Shapes worked on after they are made.
 const SOLIDS: &str = r#"A solid is a shape to work on before it joins an asset with a.add(solid, mat). Every call gives a new solid.
@@ -188,6 +188,44 @@ art_build checks it with its clips; art_film(rest=true) shows it standing, paint
 art_export writes SK_Guard.glb with bones, weights, clips and face shapes. art_convert turns an .fbx into a .glb."#;
 
 /// Moving bodies and things.
+/// Plates, and the ornament on them or on anything.
+const ARMOUR: &str = r##"Plates that fit the body they are made on, and ornament that fits what it is drawn on. Order matters: body, then
+what is worn under, then armour, then cloth over it (cloth.wear("skirt", on=f) falls on the plates).
+```
+f = Figure("SK_Knight")
+f.human(height=1.8)
+f.wear("Suit", ["spine", "pelvis", "clavicle", "upperarm", "lowerarm", "hand", "thigh", "calf", "foot", "ball", "neck"], out=.004)
+f.armor(["full", "helm"], "Plate", trim="Gold", without="fingers")
+f.texture(tex.body(f) | {"Suit": tex.like("leather"), "Gold": tex.like("gold"),
+  "Plate": tex.like("steel").add(tex.engrave(border=["line", "beads"], size=.08, line=.0035))}, size=2048)
+f.done()
+```
+f.armor(pieces, mat, trim=mat, without=, thick, rim, out, stiff, keel, flutes, flute, rivets, fine, hide)   sets: full torso arms
+  legs light. Pieces: gorget breastplate backplate plackart faulds belt tasset rerebrace vambrace couter pauldron gauntlet
+  fingers cuisse greave poleyn sabaton helm mask; _l or _r is one side. Trim is the rolled rims and rivets.
+f.plate("breastplate", mat, trim=, keel=.02, ...)   one piece with any word said again
+f.plate("Guard_l", mat, along=["lowerarm_l", "hand_l"], over="lowerarm_l", hold="lowerarm_l", both=True, ...)   one of your own:
+  along: places its line runs through, inside the limb, upper end first: "bone", "bone:0.4" (that far along it), "bone+x,y,z".
+    One place alone is the middle of a ball (a helm), up= its pole. over: bones whose skin it goes over. above: plates under it.
+  hold: a bone, {bone: share}, or (first lame's, last lame's). Lames never bend; each hangs by its own share.
+  face=(x, y, z) the way its middle looks   arc=180 degrees round (360 meets itself)   reach=(0, 1) shares of the line it covers,
+    past 0 or 1 too; on a ball degrees from the pole   out=.008 off the skin   thick=.0022   rim=.003 (0 for none)
+  outline, middle to side: top=[..] metres higher, low=[..] lower; upper end to lower: wide=[..] shares of arc; round=.012 corners
+  stiff=.6 (0 follows the skin, 1 spans every hollow)   keel=.01 ridge   flutes=7, flute=.003   flare=(upper, lower)   bulge
+  lames=4, lap=.25   rivets=3   holes=[(across -1..1, down 0..1, half, half)]   fine=.018 triangles' sides   hide=True skin under it
+The clip check "poke" names the plate and what came through it. Several plates cross at a joint: more out= on the outer, or lames.
+
+Ornament. It finds each panel by itself (a plate, a cloth's piece, a flat face), fills it, mirrors it left to right, borders it.
+tex.engrave(fill="filigree", border=[], centre=None, metal="gold", size=.08, line=.002, wide=.014, gap, round, high=.5, seed,
+  raise=.0006, sunk, rough, shade, glow)   layers for .add() on any material; metal: gold silver bronze copper iron "#hex"
+  fill: filigree vine scales lattice rays knot damask flutes plain    centre: sun rose cross star lily eye moon knot
+  border, outside in: line beads rope key wave vine knot leaves chevron lozenge arches runes dots
+  at=(x, y, z), across=.1   one medallion there    along=[points], wide=   a band along a line
+tex.ornament(same, what="mask"|"crest"|"off")   the same as a number, for your own layers, glow or sculpt()
+solid.openwork(across or outline, t, hole=, border=["line"], size, line, tris=48000)   cut right through: a halo, a grille, a crown band
+  halo = solid.openwork(.5, .006, hole=.36, border=["line"], size=.05, line=.003, rot=(90, 0, 0)); f.add(halo, "Gold", at="head+0,.1,.12")
+A line needs two pixels: finer than line=.0035 on a whole body needs size=4096; the build's notes say when it is too fine."##;
+
 const CLIPS: &str = r#"c = f.clip(name, seconds, fps=30, loop=False)     with no seconds it is as long as the walk or clip it starts with.
 What is done to a clip is done in the order written, each on what is there so far.
 Turns are degrees from rest about the MODEL's axes (X its left, -Y ahead, +Z up), the same for every bone and rig:
@@ -434,6 +472,7 @@ pub fn topic(name: &str) -> Option<&'static str> {
         "solids" | "solid" => SOLIDS,
         "sculpt" | "sculpting" => SCULPT,
         "figures" | "figure" => FIGURES,
+        "armour" | "armor" | "plates" | "ornament" => ARMOUR,
         "clips" | "clip" => CLIPS,
         "checks" => r#"Checks come from art.toml at the worktree root (all optional):
 [defaults]

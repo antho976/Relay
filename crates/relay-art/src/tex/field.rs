@@ -121,6 +121,8 @@ pub enum Field {
     Near { points: Vec<P3>, r: f64 },
     /// A flat shape laid on the surface at a point: 1 inside. Loops of points, or a disc for none.
     Stamp { at: P3, up: P3, dir: Option<P3>, size: [f64; 2], loops: Vec<Vec<[f64; 2]>>, ring: f64, soft: f64, deep: f64 },
+    /// Bands, medallions and filigree fitted to what they are on.
+    Ornament { of: Box<super::orn::Set>, is: super::orn::Is },
     /// A number for each part, 0 to 1.
     Part,
     /// What the shape was marked with where it was worked (`broken`, `edge`, `low`, `run`): the
@@ -269,6 +271,11 @@ impl Laid {
         Laid { points: points.to_vec(), segs }
     }
 
+    /// Metres from its start to its end.
+    pub fn long(&self) -> f32 {
+        self.segs.last().map_or(0., |s| s.from + s.long)
+    }
+
     pub fn is(&self, points: &[P3]) -> bool {
         self.points == points
     }
@@ -390,6 +397,8 @@ pub struct Scene {
     pub frames: Vec<Frame>,
     /// Stamps put on the surface: the field, its middle, and its ways across, up and out.
     pub stamps: Vec<(Field, V3, [V3; 3])>,
+    /// Ornament drawn for this model.
+    pub sets: Vec<(super::orn::Set, super::orn::Found)>,
     /// The shape's marks: each point's number, by name.
     pub marks: Vec<(String, Vec<f32>)>,
     /// Painted height over what is round it, by how wide that is.
@@ -411,6 +420,8 @@ pub struct Batch {
     pub part: Vec<u32>,
     /// The three points round each place and its share of each; only filled when a mark is asked for.
     pub of: Vec<([u32; 3], V3)>,
+    /// The flat piece each place is on and where on it ([`super::orn::Sheets`]); empty when nothing asks.
+    pub lay: Vec<(u32, [f32; 2])>,
     /// Which pixel.
     pub at: Vec<u32>,
     /// Patterns already worked out here.
@@ -427,6 +438,7 @@ impl Batch {
         self.uv.clear();
         self.part.clear();
         self.of.clear();
+        self.lay.clear();
         self.at.clear();
         self.had.get_mut().clear();
         self.lines.get_mut().clear();
@@ -435,7 +447,7 @@ impl Batch {
 
 impl Scene {
     /// Off a line, along it and its side at each place; false when there is no such line.
-    fn line(&self, points: &[P3], b: &Batch, mut each: impl FnMut(usize, f32, f32, f32)) -> bool {
+    pub(super) fn line(&self, points: &[P3], b: &Batch, mut each: impl FnMut(usize, f32, f32, f32)) -> bool {
         let Some(k) = self.lines.iter().position(|l| l.is(points)) else { return false };
         let mut had = b.lines.borrow_mut();
         had.resize_with(self.lines.len(), || None);
@@ -693,6 +705,7 @@ impl Field {
                     }
                 }
             },
+            Field::Ornament { of, is } => super::orn::run(of, *is, b, s, out),
             Field::Part => (0..n).for_each(|i| out[i] = noise::unit(noise::hash(b.part[i] as i32, 3, 7, s.frames.get(b.part[i] as usize).map_or(0, |f| f.seed)))),
             Field::Mark(name) => {
                 out.fill(0.);

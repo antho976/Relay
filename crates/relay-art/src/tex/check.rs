@@ -33,8 +33,8 @@ fn one(m: &Maps, rules: &Rules, tile: bool) -> Vec<Finding> {
     let s: &Said = &m.said;
     let mut out = Vec::new();
     let pixels = (m.size as f32).powi(2) * s.coverage.max(0.001);
-    // A pixel here and there on a border is the rounding of an edge.
-    if s.overlaps as f32 > (pixels * 1e-4).max(16.) {
+    // A pixel here and there on a border is the rounding of an edge, or of a sliver thinner than one.
+    if s.overlaps as f32 > (pixels * 3e-4).max(16.) {
         out.push(say("uv_overlap", if s.overlaps as f32 > pixels * 0.01 { Error } else { Warning }, format!("{} pixels ({:.1}% of what is used) lie under two faces: paint on one shows on both", s.overlaps, s.overlaps as f32 / pixels * 100.), "uv=\"auto\" lays every face by itself; or see view overlay=uv, where they are red"));
     }
     if s.outside > 0 {

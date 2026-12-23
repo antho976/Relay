@@ -179,6 +179,29 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   are on, points held by nothing or by a bone far away, more than four bones a point, size, feet on
   the floor, and which way it faces.
 
+## Armour and ornament
+
+Armour fits the body it is made on (`rig/plate.rs`, the ready pieces in `star_plate.rs`; `relay-art spec armour` is the whole API).
+
+```python
+f.armor(["full", "helm"], "Plate", trim="Gold", without="fingers")
+f.plate("breastplate", "Plate", trim="Gold", keel=.02)            # one piece, any word of it said again
+f.plate("Guard_l", "Plate", along=["lowerarm_l", "hand_l"], over="lowerarm_l", hold="lowerarm_l", both=True)   # one's own
+```
+
+- **How a plate is made.** It stands round a line through some bones (or a point, as a helm does). Rays from outside find the skin, the
+  clothes and the plates under it, all round and all along; a sheet is drawn taut over what they find, as stiff as `stiff` says, and put `out`
+  metres off it, more where the skin slopes. So it spans hollows, as metal does. It gets an inner side, a rolled rim, rivets, a keel, flutes, lames.
+- **What it hangs on.** Each lame moves whole, by its own share between the bones of the first and the last: nothing bends. Skin and clothes well
+  under it are left out. What still comes through in a clip is the finding `poke`, with the plate's name: each covered point is put where it is to
+  its plate now and asked of the plate as it was made, so a suit of 60 plates costs one tree and not one for each pose.
+- **Order.** Clothes added before a plate are under it; cloth that falls on the figure afterwards lies on the plates.
+
+Ornament is drawn, not tiled (`ornament/`, `tex/orn.rs`): `tex.engrave(...)` finds the panels of its material by itself, a plate by what its
+corners say of it, a flat face by its plane, a cloth by its piece, and draws for each: bands follow its edge, a medallion takes its roomiest place, and
+filigree grows into the rest as circles that touch, the largest first, each turning the other way from the one it grew from, with leaves and buds in the
+gaps. A panel that is the same on both sides gets a pattern that is. `solid.openwork(...)` is the same design as wires, joined into one piece.
+
 ## Animation
 
 A clip is a list of things done in order, each on what is there so far. Turns are degrees from rest

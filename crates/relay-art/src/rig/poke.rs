@@ -20,7 +20,7 @@ const TIMES: usize = 16;
 /// Marks a material as one of [`Figure::named`], not of `mats`.
 const NAMED: u32 = 1 << 31;
 
-/// One garment that something came through in a clip.
+/// One garment, or plate, that something came through in a clip.
 #[derive(Debug, Clone, Serialize)]
 pub struct Poke {
     /// The materials: the garment's, and that of what came through it.
@@ -193,9 +193,10 @@ pub fn buried(f: &Figure, clips: &[Clip]) -> Vec<usize> {
 
 /// What came through each garment in a clip, worst first.
 pub fn pokes(f: &Figure, c: &Clip) -> Vec<Poke> {
+    let mut out = stiff(f, c);
     let outers = outers(f);
     if outers.is_empty() || c.frames.is_empty() {
-        return Vec::new();
+        return out;
     }
     let step = c.frames.len().div_ceil(TIMES).max(1);
     let poses: Vec<(usize, Vec<V3>)> = (0..c.frames.len()).step_by(step).map(|i| (i, f.posed(&c.frames[i], c.morphs.get(i).map_or(&[], |m| m)))).collect();
@@ -203,7 +204,6 @@ pub fn pokes(f: &Figure, c: &Clip) -> Vec<Poke> {
     let k = super::swing::big(f);
     let tris: Vec<[u32; 3]> = f.mesh.tris().collect();
     let whole: Vec<std::sync::OnceLock<Bvh>> = poses.iter().map(|_| Default::default()).collect();
-    let mut out = Vec::new();
     for o in &outers {
         let deep: Vec<(usize, Vec<f32>)> = poses.par_iter().zip(&whole).map(|((i, at), whole)| {
             let mut d = through(o, rest, at, k);
@@ -227,4 +227,78 @@ pub fn pokes(f: &Figure, c: &Clip) -> Vec<Poke> {
     }
     out.sort_by(|a, b| b.cm2.total_cmp(&a.cm2));
     out
+}
+
+/// What comes through armour. A plate does not bend: a point that was under one at rest is asked
+/// where it is to that plate now, against the plate as it was made.
+fn stiff(f: &Figure, c: &Clip) -> Vec<Poke> {
+    let Some(plate) = f.mesh.u32s("plate").filter(|p| p.iter().any(|x| *x > 0)) else { return Vec::new() };
+    let Some(mats) = f.mesh.u32s("mat") else { return Vec::new() };
+    let (at, part, swing) = (&f.mesh.positions, f.mesh.u32s("part"), f.mesh.u32s("swing"));
+    let tris: Vec<[u32; 3]> = f.mesh.tris().collect();
+    let own: Vec<usize> = (0..tris.len()).filter(|t| plate[*t] > 0 && plate[*t] != u32::MAX).collect();
+    let tree = Bvh::new(own.iter().map(|t| tris[*t].map(|v| at[v as usize])).collect());
+    // A face on the edge of its plate: what is past it came out from under it.
+    let mut sides: std::collections::HashMap<[u32; 2], u32> = std::collections::HashMap::new();
+    let pair = |t: &[u32; 3], i: usize| [t[i].min(t[(i + 1) % 3]), t[i].max(t[(i + 1) % 3])];
+    own.iter().for_each(|t| (0..3).for_each(|i| *sides.entry(pair(&tris[*t], i)).or_default() += 1));
+    let mut edge = vec![false; at.len()];
+    sides.iter().filter(|(_, n)| **n == 1).for_each(|(e, _)| e.iter().for_each(|v| edge[*v as usize] = true));
+    let normal = smooth_normals(&f.mesh);
+    let named = f.mesh.u32s("named").filter(|_| !f.named.is_empty());
+    let of = |t: usize| (part.map_or(0, |p| p[t]), named.map_or(mats[t], |n| n[t] | NAMED));
+    let under: Vec<(Covered, usize)> = (0..tris.len()).into_par_iter().with_min_len(512).filter_map(|t| {
+        if plate[t] > 0 || swing.is_some_and(|s| s[t] > 0) { return None }
+        let v = tris[t];
+        let [a, b, c] = v.map(|v| at[v as usize]);
+        let p = mul(add(add(a, b), c), 1. / 3.);
+        let out = unit(v.iter().fold([0.; 3], |s, v| add(s, normal[*v as usize])));
+        let h = tree.ray(sub(p, mul(out, 0.001)), out, DEEP)?;
+        let over = own[h.tri as usize];
+        let [d, e, g] = tris[over].map(|v| at[v as usize]);
+        if dot(out, cross(sub(e, d), sub(g, d))) <= 0. { return None }
+        Some((Covered { v, area: len(cross(sub(b, a), sub(c, a))) / 2., mat: of(t), over: add(p, mul(out, h.t)), arm: false }, over))
+    }).collect();
+    if under.is_empty() || c.frames.is_empty() { return Vec::new() }
+    let (covered, over): (Vec<Covered>, Vec<usize>) = under.into_iter().unzip();
+    let all = Outer { worn: 0, tris: Vec::new(), rim: Vec::new(), mat: (0, 0), swings: false, covered };
+    let k = super::swing::big(f);
+    let frame = |p: [V3; 3]| { let x = unit(sub(p[1], p[0])); let z = unit(cross(x, sub(p[2], p[0]))); (p[0], x, cross(z, x), z) };
+    let step = c.frames.len().div_ceil(TIMES).max(1);
+    let deep: Vec<(usize, Vec<f32>)> = (0..c.frames.len()).step_by(step).collect::<Vec<_>>().into_par_iter().map(|i| {
+        let now = f.posed(&c.frames[i], c.morphs.get(i).map_or(&[], |m| m));
+        let mut d: Vec<f32> = all.covered.iter().zip(&over).map(|(c, o)| {
+            // Where it is on the plate that covered it, as that stood at rest.
+            let p = mul(c.v.iter().fold([0.; 3], |s, v| add(s, now[*v as usize])), 1. / 3.);
+            let ((o0, x0, y0, z0), (o1, x1, y1, z1)) = (frame(tris[*o].map(|v| at[v as usize])), frame(tris[*o].map(|v| now[v as usize])));
+            let q = sub(p, o1);
+            let p = add(o0, add(mul(x0, dot(q, x1)), add(mul(y0, dot(q, y1)), mul(z0, dot(q, z1)))));
+            let Some((d, q, t)) = tree.nearest(p, DEEP) else { return 0. };
+            let t = own[t as usize];
+            if d < THIN || plate[t] != plate[*o] || tris[t].iter().any(|v| edge[*v as usize]) { return 0. }
+            let [a, b, e] = tris[t].map(|v| at[v as usize]);
+            if dot(sub(p, q), cross(sub(b, a), sub(e, a))) <= 0. { 0. } else { d }
+        }).collect();
+        if d.iter().any(|d| *d > 0.) { seen(&all, &mut d, &now, &Bvh::new(tris.iter().map(|t| t.map(|v| now[v as usize])).collect()), k) }
+        (i, d)
+    }).collect();
+    // One for each plate and what came through it.
+    // By the plate's part, and the part and the material of what came through.
+    type Pair = (u32, (u32, u32));
+    let mut worst: std::collections::BTreeMap<Pair, Poke> = std::collections::BTreeMap::new();
+    let name = |(part, mat): (u32, u32)| f.parts.get(part as usize).filter(|n| !n.is_empty()).or(if mat & NAMED != 0 { f.named.get((mat & !NAMED) as usize) } else { f.mats.get(mat as usize) }).cloned().unwrap_or_default();
+    for (i, d) in &deep {
+        let mut here: std::collections::BTreeMap<Pair, (f32, f32, usize)> = std::collections::BTreeMap::new();
+        for (j, x) in d.iter().enumerate().filter(|x| *x.1 > 0.) {
+            let e = here.entry((of(over[j]).0, all.covered[j].mat)).or_default();
+            e.0 += all.covered[j].area;
+            if *x > e.1 { (e.1, e.2) = (*x, j) }
+        }
+        for ((p, m), (area, mm, j)) in here {
+            let v = all.covered[j].v[0] as usize;
+            let one = Poke { garment: name(of(over[j])), through: name(m), mm: (mm * 1e4).round() / 10., cm2: (area * 1e5).round() / 10., time: (*i as f32 / c.fps * 100.).round() / 100., bone: f.joints[f.skin[v][0].0 as usize].name.clone(), at: at[v] };
+            worst.entry((p, m)).and_modify(|o| if one.cm2 > o.cm2 { *o = one.clone() }).or_insert(one);
+        }
+    }
+    worst.into_values().collect()
 }

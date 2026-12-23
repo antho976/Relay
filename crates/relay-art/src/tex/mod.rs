@@ -9,6 +9,7 @@ pub mod check;
 pub mod field;
 pub mod mats;
 pub mod noise;
+pub mod orn;
 pub mod pack;
 pub mod paint;
 pub mod shot;
@@ -333,6 +334,7 @@ fn hash_mesh(h: &mut blake3::Hasher, m: &Mesh) {
     bytes(h, m.corner_verts.iter().map(|x| x.to_le_bytes()));
     bytes(h, m.v3s("normal").into_iter().flatten().flatten().map(|x| x.to_le_bytes()));
     bytes(h, m.v2s("uv").into_iter().flatten().flatten().map(|x| x.to_le_bytes()));
+    bytes(h, m.v3s(crate::ornament::STRIP).into_iter().flatten().flatten().map(|x| x.to_le_bytes()));
     for l in ["mat", "part"] {
         bytes(h, m.u32s(l).into_iter().flatten().map(|x| x.to_le_bytes()));
         h.update(&[7]);

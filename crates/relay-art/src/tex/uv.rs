@@ -68,7 +68,7 @@ struct Flat {
 }
 
 /// Which corner lies across each corner's edge, wherever the surface goes on over it.
-fn twins(m: &Mesh, on: &[bool]) -> Vec<u32> {
+pub(super) fn twins(m: &Mesh, on: &[bool]) -> Vec<u32> {
     let e = Edges::new(m);
     let (n, mat, part) = (m.v3s("normal"), m.u32s("mat"), m.u32s("part"));
     let mut twin = vec![NONE; m.corners()];
@@ -796,12 +796,61 @@ fn stand(m: &Mesh, f: &mut Flat) {
     f.at.iter_mut().for_each(|p| *p = [p[0] - lo[0], p[1] - lo[1]]);
 }
 
+/// Faces whose points know where on their panel they lie ([`crate::ornament::LAID`]) are flat as they
+/// are: a piece for each side of each panel. Marks in `taken` which they were.
+fn known(m: &Mesh, on: &[bool], twin: &[u32], taken: &mut [bool]) -> Vec<Flat> {
+    let points = match crate::ornament::LAID.map(|n| m.f32s(n)) { [Some(u), Some(w), Some(n)] => Some([u, w, n]), _ => None };
+    let strips = m.v3s(crate::ornament::STRIP);
+    if points.is_none() && strips.is_none() { return Vec::new() }
+    // A strip's number is told from a plate's by being far up.
+    const STRIPS: i32 = 1 << 20;
+    let place = |f: usize, k: usize| -> (V2, i32) {
+        if let Some(s) = strips.map(|s| s[f * 3 + k]).filter(|s| s[2].abs() >= 0.5) { return ([s[0], s[1]], if s[2] > 0. { STRIPS + s[2].round() as i32 } else { 2 * STRIPS - s[2].round() as i32 }) }
+        let v = m.face_verts(f)[k] as usize;
+        points.map_or(([0.; 2], 0), |[u, w, n]| ([u[v], w[v]], n[v].round() as i32))
+    };
+    // Which way round each lies, 0 for none.
+    let side: Vec<i32> = (0..m.faces()).map(|f| {
+        let at = [0, 1, 2].map(|k| place(f, k));
+        if !on[f] || at[0].1 < 1 || at.iter().any(|a| a.1 != at[0].1) { return 0 }
+        let [a, b, c] = at.map(|a| a.0);
+        let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        at[0].1 * if area >= 0. { 1 } else { -1 }
+    }).collect();
+    // They hang together by their points, whatever creases are between them.
+    let mut at: HashMap<(u32, i32), Vec<u32>> = HashMap::new();
+    for f in (0..m.faces()).filter(|f| side[*f] != 0) { m.face_verts(f).iter().for_each(|v| at.entry((*v, side[f])).or_default().push(f as u32)) }
+    let mut out = Vec::new();
+    for f in 0..m.faces() {
+        if side[f] == 0 || taken[f] { continue }
+        let (mut faces, mut todo) = (Vec::new(), vec![f]);
+        taken[f] = true;
+        while let Some(f) = todo.pop() {
+            faces.push(f as u32);
+            for v in m.face_verts(f) {
+                for o in at.get(&(*v, side[f])).into_iter().flatten() {
+                    if !std::mem::replace(&mut taken[*o as usize], true) { todo.push(*o as usize) }
+                }
+            }
+        }
+        faces.sort_unstable();
+        let flip = side[f].signum() as f32;
+        let at: Vec<V2> = faces.iter().flat_map(|f| [0, 1, 2].map(|k| { let p = place(*f as usize, k).0; [p[0] * flip, p[1]] })).collect();
+        let area = faces.iter().map(|f| m.face_area(*f as usize)).sum();
+        out.push(Flat { piece: Piece::new(faces, twin), at, stretch: 1., area });
+    }
+    out
+}
+
 /// Lays the faces `on` out in one square. `dense`: how many times finer each material slot is laid.
 pub fn unwrap(m: &Mesh, on: &[bool], ask: Ask, dense: &[f32]) -> Layout {
     let twin = twins(m, on);
-    let all = Piece::new((0..m.faces() as u32).filter(|f| on[*f as usize]).collect(), &twin);
+    let mut taken = vec![false; m.faces()];
+    let known = known(m, on, &twin, &mut taken);
+    let all = Piece::new((0..m.faces() as u32).filter(|f| on[*f as usize] && !taken[*f as usize]).collect(), &twin);
     let flats: Vec<Flat> = grow(m, &all, ROUND).into_par_iter().flat_map_iter(|g| settle(m, &twin, g, ROUND)).collect();
     let mut flats = join(m, &twin, flats);
+    flats.extend(known);
     let mat = m.u32s("mat");
     let times = |f: &Flat| mat.and_then(|x| dense.get(x[f.piece.faces[0] as usize] as usize)).copied().unwrap_or(1.);
     let mut packed;
@@ -817,7 +866,7 @@ pub fn unwrap(m: &Mesh, on: &[bool], ask: Ask, dense: &[f32]) -> Layout {
         }
         tries += 1;
         flats = flats.into_par_iter().zip(shapes).flat_map_iter(|(f, s)| {
-            if s.long() < longest * 0.7 || f.piece.faces.len() < 2 {
+            if s.long() < longest * 0.7 || f.piece.faces.len() < 2 || taken[f.piece.faces[0] as usize] {
                 return vec![f];
             }
             f.piece.halves(m, &twin).into_iter().filter(|h| !h.is_empty()).flat_map(|h| settle(m, &twin, h, ROUND)).collect()
@@ -837,7 +886,9 @@ pub fn unwrap(m: &Mesh, on: &[bool], ask: Ask, dense: &[f32]) -> Layout {
     }
     let area: f32 = flats.iter().map(|f| f.area).sum();
     out.said = Said { pieces: flats.len(), coverage: packed.fill, stretch: flats.iter().map(|f| f.stretch * f.area).sum::<f32>() / area.max(1e-20), density: packed.scale * ask.size as f32, ..Default::default() };
-    out.said.worst = worst(m, on, &out.flat);
+    // What says itself how it lies is as it is.
+    let asked: Vec<bool> = on.iter().zip(&taken).map(|(on, t)| *on && !t).collect();
+    out.said.worst = worst(m, &asked, &out.flat);
     out
 }
 

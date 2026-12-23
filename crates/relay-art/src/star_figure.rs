@@ -152,7 +152,11 @@ pub fn body_of(v: Value, eval: &Evaluator) -> anyhow::Result<Option<Shape>> {
     }
     // Nothing that does not change its shape: the cloth would fall again for a clip or a moved line.
     // Nor buttons: what lies on them does not show them.
-    r.parts.retain_mut(|p| crate::cloth::lain_on(&mut p.part.shape));
+    let kept: Vec<bool> = r.parts.iter_mut().map(|p| crate::cloth::lain_on(&mut p.part.shape)).collect();
+    // What a plate is of does not matter to what lies on it, only how many garments are under it.
+    r.plates.iter_mut().for_each(|p| { p.after = kept.iter().take(p.after).filter(|k| **k).count(); (p.mat, p.trim, p.hide, p.span) = ("Plate".into(), None, false, Span::default()) });
+    let mut i = 0;
+    r.parts.retain(|_| { i += 1; kept[i - 1] });
     r.parts.iter_mut().for_each(|p| (p.part.span, p.hide, p.swing) = (Span::default(), false, None));
     (r.name, r.faces, r.done, r.texture) = (String::new(), Vec::new(), None, None);
     r.clothes.iter_mut().for_each(|c| c.span = Span::default());
@@ -450,6 +454,29 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         let b = bind("wear", &["mat", "bones", "out", "soft", "hide"], 2, &args.items, &kwargs)?;
         let g = Garment { mat: b.string("mat", "")?, bones: texts(&b, "bones", eval.heap())?, out: above(b.f64("out", 0.008)?, "wear() `out`")?, soft: b.uint("soft", 2, 0)?.min(30), hide: b.bool("hide", true)?, span: Span::default() };
         on(this, eval, |f, span| { f.clothes.push(Garment { span, ..g }); Ok(()) })?;
+        Ok(this)
+    }
+
+    /// A plate of armour that fits the body as it is so far: a ready piece ("breastplate", "pauldron_l"), or one of your own by `along` (the places its line goes through, upper end first), `over` (the bones whose skin it covers) and `hold` (what it hangs on). docs/ART.md, "Armour".
+    fn plate<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        const N: &[&str] = &["name", "mat", "trim", "both", "along", "over", "hold", "face", "arc", "reach", "up", "above", "out", "thick", "rim", "top", "low", "wide", "round", "stiff", "keel", "flutes", "flute", "flare", "bulge", "lames", "lap", "rivets", "holes", "fine", "hide"];
+        let b = bind("plate", N, 2, &args.items, &kwargs)?;
+        let heap = eval.heap();
+        let (name, both) = (b.string("name", "")?, b.bool("both", false)?);
+        let own = b.get("along").is_some();
+        let which = if own { Vec::new() } else { crate::star_plate::named(std::slice::from_ref(&name))? };
+        on(this, eval, |f, span| { let p = crate::star_plate::made(f, &b, &which, own.then_some((name.as_str(), both)), heap, "plate()", &span)?; f.plates.extend(p); Ok(()) })?;
+        Ok(this)
+    }
+
+    /// Several ready pieces at once, put on in their order: a set ("full", "torso", "arms", "legs", "light"), pieces, or both. What else is said goes for all of them.
+    fn armor<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        const N: &[&str] = &["pieces", "mat", "trim", "without", "thick", "rim", "stiff", "keel", "flutes", "flute", "rivets", "fine", "hide", "out"];
+        let b = bind("armor", N, 2, &args.items, &kwargs)?;
+        let heap = eval.heap();
+        let without = crate::star_plate::named(&texts(&b, "without", heap)?)?;
+        let which: Vec<String> = crate::star_plate::named(&texts(&b, "pieces", heap)?)?.into_iter().filter(|n| !without.contains(n)).collect();
+        on(this, eval, |f, span| { let p = crate::star_plate::made(f, &b, &which, None, heap, "armor()", &span)?; f.plates.extend(p); Ok(()) })?;
         Ok(this)
     }
 

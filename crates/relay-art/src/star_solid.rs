@@ -429,6 +429,35 @@ pub fn solid(builder: &mut GlobalsBuilder) {
         placed(sheet_shape(&b, heap)?, &b, heap)
     }
 
+    /// Ornament as metal to see through, in one piece, lying flat: a halo, a crown's band (then .bend()), a gate, a guard.
+    /// `across`: a number for a round one, (wide, high), or an outline; `hole` the same, cut from its middle.
+    fn openwork<'v>(#[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, heap: Heap<'v>) -> anyhow::Result<SolidValue> {
+        const N: &[&str] = &["across", "t", "hole", "tris", "at", "rot", "m", "fill", "border", "centre", "line", "size", "wide", "gap", "round", "high", "seed"];
+        let b = bind("solid.openwork", N, 2, &args.items, &kwargs)?;
+        let outline = |v: Value<'v>, what: &str| -> anyhow::Result<Vec<[f64; 2]>> {
+            if let Ok(d) = num(v, what) {
+                if d <= 0. { anyhow::bail!("{what} should be above zero, is {d}") }
+                return Ok((0..128).map(|i| { let a = i as f64 / 128. * std::f64::consts::TAU; [a.cos() * d / 2., a.sin() * d / 2.] }).collect());
+            }
+            if let Ok([w, h]) = vecn::<2>(v, heap, what) { return Ok(vec![[-w / 2., -h / 2.], [w / 2., -h / 2.], [w / 2., h / 2.], [-w / 2., h / 2.]]) }
+            let p = points2(v, heap, what)?;
+            if p.len() < 3 { anyhow::bail!("{what} is a number for a round one, (wide, high), or an outline of three points or more") }
+            Ok(p)
+        };
+        let mut loops = vec![outline(b.get("across").unwrap_or(Value::new_none()), "openwork() `across`")?];
+        if let Some(h) = b.get("hole") { loops.push(outline(h, "openwork() `hole`")?) }
+        let tris = b.f64("tris", 48_000.)?;
+        if !(200. ..=400_000.).contains(&tris) { anyhow::bail!("openwork() `tris` is how many triangles at most, 200 to 400000, not {tris}") }
+        let t = b.f64("t", 0.)?;
+        if t <= 0. { anyhow::bail!("openwork() `t` is how thick it is, above zero, not {t}") }
+        let (lo, hi) = loops[0].iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(l, h), p| ([l[0].min(p[0]), l[1].min(p[1])], [h[0].max(p[0]), h[1].max(p[1])]));
+        let small = (hi[0] - lo[0]).min(hi[1] - lo[1]);
+        let line = (small * 0.014).max(0.0008);
+        let usual = crate::ornament::Design { line, size: small * 0.28, wide: small * 0.08, gap: 0., ..Default::default() };
+        let design = crate::star_tex::design(&b, heap, usual)?;
+        placed(Shape::Solid(Box::new(Solid::Openwork(Box::new(crate::recipe::Openwork { loops, design, t, tris: tris as u32 })))), &b, heap)
+    }
+
     fn lathe<'v>(#[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, heap: Heap<'v>) -> anyhow::Result<SolidValue> {
         const N: &[&str] = &["prof", "at", "rot", "seg", "rim", "inside", "m"];
         let b = bind("solid.lathe", N, 1, &args.items, &kwargs)?;

@@ -6,6 +6,8 @@ use crate::recipe::{Part, Shape, Uv, Warning};
 use crate::star_solid::SolidValue;
 use crate::starlib::*;
 use crate::tex::field::{Field, How, Kind, LineIs, Pattern};
+use crate::ornament::Design;
+use crate::tex::orn;
 use crate::tex::{mats, paint::light, Green, Layer, Mat, Out, Paint, Rgb, Set, Texture, Tile};
 use allocative::Allocative;
 use relay_mesh::math::Xf;
@@ -303,6 +305,66 @@ fn many(name: &'static str, how: How, args: Args) -> anyhow::Result<FieldValue> 
     Ok(FieldValue(Field::Op { how, of: args.items.iter().map(|v| field(*v, name)).collect::<anyhow::Result<_>>()? }))
 }
 
+/// A name in quotes or None, of those there are.
+fn one_of(b: &Bound, name: &str, usual: Option<&str>, all: &[&str]) -> anyhow::Result<Option<String>> {
+    let n = match b.get(name) { None => return Ok(usual.map(str::to_string)), Some(v) if v.is_none() => return Ok(None), Some(_) => b.string(name, "")? };
+    known(&n, &b.what(name), all).map(Some)
+}
+
+fn known(n: &str, what: &str, all: &[&str]) -> anyhow::Result<String> {
+    if all.contains(&n) { return Ok(n.to_string()) }
+    match nearest(n, all) { Some(m) => anyhow::bail!("{what} has no {n:?}; did you mean {m:?}?"), None => anyhow::bail!("{what} is one of {}, not {n:?}", all.join(", ")) }
+}
+
+/// A design from a call's own words; `usual` is what is not said.
+pub(crate) fn design<'v>(b: &Bound<'v>, heap: Heap<'v>, usual: Design) -> anyhow::Result<Design> {
+    use crate::ornament::motif;
+    let border = match b.get("border") {
+        None => usual.border.clone(),
+        Some(v) if v.is_none() => Vec::new(),
+        Some(v) => match v.unpack_str() { Some(n) => vec![n.to_string()], None => list(v, heap, &b.what("border"))?.into_iter().map(|x| x.unpack_str().map(str::to_string).ok_or_else(|| anyhow::anyhow!("{} should be names", b.what("border")))).collect::<anyhow::Result<_>>()? },
+    };
+    for n in &border { known(n, &b.what("border"), &motif::BANDS)?; }
+    let line = above(b.f64("line", usual.line)?, &b.what("line"))?;
+    let d = Design {
+        fill: one_of(b, "fill", usual.fill.as_deref(), &motif::FILLS)?.filter(|f| f != "plain"),
+        border, line,
+        centre: one_of(b, "centre", usual.centre.as_deref(), &motif::ROUNDS)?,
+        size: above(b.f64("size", usual.size.max(line * 12.))?, &b.what("size"))?,
+        wide: above(b.f64("wide", usual.wide.max(line * 5.))?, &b.what("wide"))?,
+        gap: b.f64("gap", usual.gap)?.max(0.),
+        round: b.f64("round", 0.)?.max(0.),
+        high: b.f64("high", -1.)?,
+        seed: b.uint("seed", 1, 0)?,
+    };
+    if d.size < line * 6. { anyhow::bail!("{} is the largest curl or the repeat, in metres: at least six times line= ({line}), not {}", b.what("size"), d.size) }
+    Ok(d)
+}
+
+/// The set a call asks for: on every panel, on one `at=`, or `along=` a line.
+fn set<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<orn::Set> {
+    let place = match (b.get("at"), b.get("along")) {
+        (Some(_), Some(_)) => anyhow::bail!("{} is on a panel at= a place or along= a line, not both", b.what("at")),
+        (None, None) => orn::Place::Panels,
+        (None, Some(v)) => {
+            let p = points3(v, heap, &b.what("along"))?;
+            if p.len() < 2 { anyhow::bail!("{} should be two points or more", b.what("along")) }
+            orn::Place::Along(p)
+        }
+        (Some(at), None) => {
+            let v = b.get("across").ok_or_else(|| anyhow::anyhow!("{} needs across=, how large its panel is in metres: one number for a round one, (wide, high) for a square one", b.what("at")))?;
+            let (size, round) = match num(v, "across") { Ok(n) => ([n; 2], true), Err(_) => (vecn::<2>(v, heap, &b.what("across"))?, false) };
+            if size.iter().any(|x| *x <= 0.) { anyhow::bail!("{} should be above zero", b.what("across")) }
+            orn::Place::At { at: vecn::<3>(at, heap, &b.what("at"))?, up: b.v3("up", [0., 0., 1.], heap)?, dir: b.get("dir").map(|v| vecn::<3>(v, heap, &b.what("dir"))).transpose()?, size, round }
+        }
+    };
+    let along = matches!(place, orn::Place::Along(_));
+    let usual = Design { border: if along { vec!["line".into(), "vine".into()] } else { vec!["line".into()] }, ..Default::default() };
+    let design = design(b, heap, usual)?;
+    if along && b.get("fill").or(b.get("centre")).is_some_and(|v| !v.is_none()) { anyhow::bail!("along= a line there are only bands: border= and wide=, no fill= or centre=") }
+    Ok(orn::Set { design, place })
+}
+
 fn path<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<Vec<[f64; 3]>> {
     let p = points3(b.get("points").expect("required"), heap, &b.what("points"))?;
     if p.len() < 2 {
@@ -485,6 +547,59 @@ pub fn tex(builder: &mut GlobalsBuilder) {
         };
         let dir = b.get("dir").map(|v| vecn::<3>(v, heap, "stamp() `dir`")).transpose()?;
         Ok(FieldValue(Field::Stamp { at: b.v3("at", [0.; 3], heap)?, up: b.v3("up", [0., 0., 1.], heap)?, dir, size, loops, ring: b.f64("ring", 0.)?.max(0.), soft: b.f64("soft", 0.)?.max(0.), deep: b.f64("deep", size[0].max(size[1]))?.abs() }))
+    }
+
+    /// Bands, a medallion and filigree fitted to each panel of what it is painted on, to one `at=` a place, or a band `along=` a line: 1 on a line ("mask"), how high it stands ("crest"), or metres off it ("off").
+    fn ornament<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, heap: Heap<'v>) -> anyhow::Result<FieldValue> {
+        const N: &[&str] = &["fill", "border", "centre", "line", "size", "wide", "gap", "round", "high", "seed", "at", "across", "up", "dir", "along", "what"];
+        let b = bind("ornament", N, 0, &args.items, &kwargs)?;
+        let is = match b.string("what", "mask")?.as_str() {
+            "mask" => orn::Is::Mask,
+            "crest" => orn::Is::Crest,
+            "off" => orn::Is::Off,
+            o => anyhow::bail!("ornament() `what` is \"mask\", \"crest\" or \"off\", not {o:?}"),
+        };
+        Ok(FieldValue(Field::Ornament { of: Box::new(set(&b, heap)?), is }))
+    }
+
+    /// The same ornament as layers: raised metal on what is under it, or cut in with sunk=True.
+    fn engrave<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, heap: Heap<'v>) -> anyhow::Result<LayerValue> {
+        const N: &[&str] = &["fill", "border", "centre", "line", "size", "wide", "gap", "round", "high", "seed", "at", "across", "up", "dir", "along", "metal", "raise", "sunk", "rough", "shade", "glow"];
+        let b = bind("engrave", N, 0, &args.items, &kwargs)?;
+        let of = Box::new(set(&b, heap)?);
+        let is = |is| Field::Ornament { of: of.clone(), is };
+        let line = of.design.line;
+        let sunk = b.bool("sunk", false)?;
+        let raise = above(b.f64("raise", line * 0.4)?, "engrave() `raise`")?;
+        let shade = b.f64("shade", 0.55)?.clamp(0., 1.);
+        // A metal by its name, or a colour of paint.
+        let (tone, metal, rough) = match b.string("metal", "gold").ok().as_deref() {
+            Some("gold") => ("#e2b55c", 1., 0.24),
+            Some("silver") => ("#d9d7d0", 1., 0.24),
+            Some("bronze") => ("#a9743f", 1., 0.34),
+            Some("copper") => ("#c9774f", 1., 0.3),
+            Some("iron") => ("#6d6a66", 1., 0.45),
+            Some(n) if !n.starts_with('#') => anyhow::bail!("engrave() `metal` is gold, silver, bronze, copper, iron, or a colour of paint such as \"#7a1f1f\", not {n:?}"),
+            _ => ("", 0., 0.5),
+        };
+        let tone = if tone.is_empty() { color(b.get("metal").expect("said"), heap, "engrave() `metal`")? } else { mats::hex(tone).expect("a colour") };
+        let rough = b.f64("rough", rough)?.clamp(0.02, 1.);
+        let dark = tone.map(|x| x * 0.42);
+        // What is beside a line lies in its shade, and in old wax.
+        let mut out = vec![Layer { color: Some(Paint::One([1. - shade; 3])), mask: Some(is(orn::Is::Off).step(line * 0.9, -line * 0.1)), multiply: true, ..Default::default() }];
+        let crest = is(orn::Is::Crest);
+        let grain = Field::noise(Kind::Fbm, line * 6., 31);
+        out.push(Layer {
+            color: Some(Paint::Ramp(crest.clone().step(0., 0.75), vec![dark, tone])),
+            rough: Some(crest.clone().step(0.2, 0.9) * (-0.12) + grain * 0.12 + Field::Num(rough + 0.04)),
+            metal: Some(Field::Num(metal)),
+            height: Some(crest * if sunk { -raise } else { raise }),
+            mask: Some(is(orn::Is::Mask)),
+            fill: 0.,
+            glow: b.get("glow").map(|v| color(v, heap, "engrave() `glow`").map(Paint::One)).transpose()?,
+            ..Default::default()
+        });
+        Ok(LayerValue(out))
     }
 
     /// A number for each part of the asset, 0 to 1.

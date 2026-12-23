@@ -224,6 +224,11 @@ pub(crate) fn points3<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::R
 }
 
 impl<'v> Bound<'v> {
+    /// Whether the call has such an option at all.
+    pub(crate) fn knows(&self, name: &str) -> bool {
+        self.names.contains(&name)
+    }
+
     pub(crate) fn get(&self, name: &str) -> Option<Value<'v>> {
         let i = self.names.iter().position(|n| *n == name).expect("known option");
         self.vals[i].filter(|v| !v.is_none())

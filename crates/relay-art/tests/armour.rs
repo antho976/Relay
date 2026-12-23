@@ -1,0 +1,116 @@
+//! Armour that fits: plates over a body, how near they come, what they hang on, and what is said
+//! when something comes through one.
+
+use relay_art::engine::Engine;
+use relay_art::rig::motion::measure;
+use relay_art::rig::Figure;
+use relay_mesh::bvh::Bvh;
+use relay_mesh::math::{add, len, mul, sub, V3};
+use std::collections::HashMap;
+use std::sync::Arc;
+
+fn made(text: &str) -> Arc<Figure> {
+    let e = Engine::default();
+    let r = e.recipe("t.star", text).unwrap_or_else(|e| panic!("{e}"));
+    e.figures(None, &r, &[]).unwrap_or_else(|e| panic!("{e}")).into_iter().next().unwrap().figure
+}
+
+fn fault(text: &str) -> String {
+    let e = Engine::default();
+    e.recipe("t.star", text).and_then(|r| e.figures(None, &r, &[])).err().unwrap_or_else(|| panic!("should fail: {text}")).to_string()
+}
+
+const MAN: &str = "f = Figure('SK_Man')\nf.human(tris=9000)\n";
+
+/// The faces of the plate of this name, its outer side alone when asked.
+fn plate(f: &Figure, name: &str, outer: bool) -> Vec<usize> {
+    let k = f.parts.iter().position(|p| p == name).unwrap_or_else(|| panic!("no {name} in {:?}", f.parts)) as u32;
+    let (part, side) = (f.mesh.u32s("part").unwrap(), f.mesh.u32s("plate").unwrap());
+    (0..f.mesh.faces()).filter(|t| part[*t] == k && (!outer || side[*t] != u32::MAX)).collect()
+}
+
+fn middle(f: &Figure, t: usize) -> V3 {
+    mul(f.mesh.face_verts(t).iter().fold([0.; 3], |s, v| add(s, f.mesh.positions[*v as usize])), 1. / 3.)
+}
+
+#[test]
+fn a_suit_stands_off_the_skin_and_hangs_on_its_bones() {
+    let bare = made(&format!("{MAN}f.done()"));
+    let f = made(&format!("{MAN}f.armor(['full', 'helm', 'mask'], 'Steel', trim='Gold')\nf.done()"));
+    assert!(f.notes.is_empty(), "{:?}", f.notes);
+    let skin = Bvh::of(&bare.mesh);
+    for (name, lo, hi) in [("breastplate", 0.004, 0.06), ("backplate", 0.004, 0.08), ("greave_l", 0.003, 0.05), ("cuisse_r", 0.003, 0.05), ("vambrace_l", 0.003, 0.04), ("helm", 0.004, 0.1)] {
+        let at: Vec<f32> = plate(&f, name, true).into_iter().map(|t| skin.nearest(middle(&f, t), 0.5).unwrap().0).collect();
+        let (near, far) = at.iter().fold((f32::MAX, 0f32), |(a, b), d| (a.min(*d), b.max(*d)));
+        assert!(near > lo && far < hi, "{name} is {near} to {far} off the skin, at {:?}", plate(&f, name, true).into_iter().map(|t| middle(&f, t)).min_by(|a, b| skin.nearest(*a, 0.5).unwrap().0.total_cmp(&skin.nearest(*b, 0.5).unwrap().0)));
+    }
+    // Each plate of one piece hangs whole on what it is told; a pauldron's lames go from one bone to the other.
+    let hangs = |name: &str| { let mut all: HashMap<Vec<(u16, u32)>, usize> = HashMap::new(); for t in plate(&f, name, false) { for v in f.mesh.face_verts(t) { *all.entry(f.skin[*v as usize].iter().filter(|x| x.1 > 0.).map(|x| (x.0, (x.1 * 100.).round() as u32)).collect()).or_default() += 1 } } all };
+    assert_eq!(hangs("greave_l").len(), 1);
+    assert_eq!(hangs("pauldron_l").len(), 5);
+    // The right side is the left one turned over.
+    let ends = |name: &str| plate(&f, name, false).into_iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(l, h), t| { let p = middle(&f, t); (std::array::from_fn(|k| l[k].min(p[k])), std::array::from_fn(|k| h[k].max(p[k]))) });
+    let ((l0, l1), (r0, r1)) = (ends("pauldron_l"), ends("pauldron_r"));
+    assert!((l0[0] + r1[0]).abs() < 0.004 && (l1[0] + r0[0]).abs() < 0.004 && (l1[2] - r1[2]).abs() < 0.004, "{l0:?} {l1:?} {r0:?} {r1:?}");
+    // What is well under it is left out.
+    assert!(f.mesh.positions.len() > bare.mesh.positions.len());
+    let skins = |f: &Figure| { let p = f.mesh.u32s("part").unwrap(); let own = f.parts.iter().map(|n| n.is_empty() || !n.contains('_') && n != "breastplate").collect::<Vec<_>>(); (0..f.mesh.faces()).filter(|t| own[p[*t] as usize] && f.mesh.u32s("plate").is_none_or(|x| x[*t] == 0)).count() };
+    assert!((skins(&f) as f32) < skins(&bare) as f32 * 0.75, "{} of {} faces of skin left", skins(&f), skins(&bare));
+}
+
+#[test]
+fn a_plate_of_ones_own_takes_the_shape_it_is_told() {
+    let f = made(&format!("{MAN}f.plate('Guard_l', 'Steel', along=['lowerarm_l', 'hand_l'], over='lowerarm_l', hold='lowerarm_l', face=(.7, 0, .7), arc=120, reach=(.2, .8), lames=3, rivets=2, out=.01, both=True)\nf.done()"));
+    let (l, r) = (plate(&f, "Guard_l", true), plate(&f, "Guard_r", true));
+    assert_eq!(l.len(), r.len());
+    let long = { let (a, b) = l.iter().map(|t| middle(&f, *t)).fold(([f32::MAX; 3], [f32::MIN; 3]), |(l, h), p| (std::array::from_fn(|k| l[k].min(p[k])), std::array::from_fn(|k| h[k].max(p[k])))); len(sub(b, a)) };
+    assert!((0.12..0.26).contains(&long), "{long} m long");
+    let lames: std::collections::BTreeSet<u32> = l.iter().map(|t| f.mesh.u32s("plate").unwrap()[*t]).collect();
+    assert_eq!(lames.len(), 3);
+    // With a hole in it there are two edges to go round.
+    let (whole, holed) = (made(&format!("{MAN}f.plate('mask', 'Steel')\nf.done()")), made(&format!("{MAN}f.plate('mask', 'Steel', holes=[(-.35, .4, .2, .08), (.35, .4, .2, .08)])\nf.done()")));
+    let rims = |f: &Figure| {
+        let mut sides: HashMap<(u32, u32), u32> = HashMap::new();
+        // By place: a corner with two directions is two points.
+        let key = |v: u32| { let p = f.mesh.positions[v as usize]; p.map(|x| (x * 1e5).round() as i32) };
+        let mut names: HashMap<[i32; 3], u32> = HashMap::new();
+        for t in plate(f, "mask", true) { let v: Vec<u32> = f.mesh.face_verts(t).iter().map(|v| { let n = names.len() as u32; *names.entry(key(*v)).or_insert(n) }).collect(); for k in 0..3 { let (a, b) = (v[k], v[(k + 1) % 3]); *sides.entry((a.min(b), a.max(b))).or_default() += 1 } }
+        let mut near: HashMap<u32, Vec<u32>> = HashMap::new();
+        for ((a, b), n) in sides { if n == 1 { near.entry(a).or_default().push(b); near.entry(b).or_default().push(a); } }
+        let (mut loops, mut seen) = (0, std::collections::HashSet::new());
+        for a in near.keys() { if !seen.insert(*a) { continue } loops += 1; let mut todo = vec![*a]; while let Some(x) = todo.pop() { for y in &near[&x] { if seen.insert(*y) { todo.push(*y) } } } }
+        loops
+    };
+    assert_eq!((rims(&whole), rims(&holed)), (1, 3));
+}
+
+#[test]
+fn an_elbow_through_a_plate_is_said() {
+    let guard = |to: &str| format!("{MAN}f.plate('Tube_l', 'Steel', along=['upperarm_l', 'lowerarm_l', 'hand_l'], over=['upperarm_l', 'lowerarm_l'], hold='{to}', face=(.7, 0, .7), arc=200, reach=(.1, .9), out=.004, hide=False)\nf.done()\nc = f.clip('Bend', seconds=1)\nc.key(0, 'lowerarm_l', rot=(0, 0, 0))\nc.key(.5, 'lowerarm_l', rot=(0, -80, 0))\nc.key(1, 'lowerarm_l', rot=(0, 0, 0))\n");
+    let f = made(&guard("upperarm_l"));
+    let m = measure(&f, &f.clips[0]);
+    let said: Vec<_> = m.findings.iter().filter(|x| x.check == "poke").collect();
+    assert!(said.iter().any(|x| x.message.contains("Tube_l")), "{:?}", m.findings);
+}
+
+#[test]
+fn cloth_lies_over_armour() {
+    let f = made(&format!("{MAN}f.armor(['breastplate', 'backplate', 'belt'], 'Steel')\nf.add(cloth.wear('skirt', on=f), 'Wool')\nf.done()"));
+    let tree = Bvh::new(plate(&f, "breastplate", true).into_iter().map(|t| { let v = f.mesh.face_verts(t); [0, 1, 2].map(|k| f.mesh.positions[v[k] as usize]) }).collect());
+    let k = f.parts.iter().position(|p| p == "Wool").unwrap() as u32;
+    let wool: Vec<V3> = (0..f.mesh.faces()).filter(|t| f.mesh.u32s("part").unwrap()[*t] == k).map(|t| middle(&f, t)).collect();
+    // Straight out from in front of the chest, every bit of the cloth is met before the steel.
+    let (mut over, mut under) = (0, 0);
+    for p in wool.iter().filter(|p| p[1] < 0. && p[0].abs() < 0.1) {
+        if tree.ray(*p, [0., 1., 0.], 0.2).is_some() { over += 1 } else if tree.ray(*p, [0., -1., 0.], 0.2).is_some() { under += 1 }
+    }
+    assert!(over > 50 && under * 20 < over, "{over} over, {under} under");
+}
+
+#[test]
+fn what_is_wrong_is_said() {
+    assert!(fault(&format!("{MAN}f.armor('brestplate', 'Steel')")).contains("breastplate"));
+    assert!(fault(&format!("{MAN}f.plate('Odd', 'Steel', along=['hand_l'], over='hand_l')")).contains("hold="));
+    assert!(fault(&format!("{MAN}f.plate('Odd', 'Steel', along=['hnad_l'], over='hand_l', hold='hand_l')\nf.done()")).contains("hand_l"));
+    assert!(fault("f = Figure('SK')\nf.skeleton('biped')\nf.plate('greave_l', 'Steel')\nf.done()").contains("needs a body"));
+}

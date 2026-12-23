@@ -271,11 +271,17 @@ pub fn in_hand(f: &Figure) -> Vec<(usize, usize)> {
 }
 
 fn of_hands(f: &Figure, rigid: &[(usize, usize)]) -> Vec<(usize, usize)> {
+    // A gauntlet is on the hand, not in it.
+    let mut plates = Vec::new();
+    if let (Some(plate), Some(part)) = (f.mesh.u32s("plate"), f.mesh.u32s("part")) {
+        plates = vec![false; part.iter().max().map_or(0, |m| *m as usize + 1)];
+        plate.iter().zip(part).filter(|(p, _)| **p > 0).for_each(|(_, p)| plates[*p as usize] = true);
+    }
     let hand = |mut j: usize| loop {
         if f.joints[j].name.to_lowercase().contains("hand") { break true }
         match f.joints[j].parent { Some(p) => j = p, None => break false }
     };
-    rigid.iter().copied().filter(|(_, b)| hand(*b)).collect()
+    rigid.iter().copied().filter(|(p, b)| !plates.get(*p).is_some_and(|x| *x) && hand(*b)).collect()
 }
 
 /// Something worn that moves with one bone (a sword, a cup): how far it goes into the body, at up
@@ -294,7 +300,11 @@ fn held(s: &Seen, say: &mut Say) {
     // The body: faces of parts that bend, but not what hangs on bones of its own.
     let sways = super::swing::added(f);
     let hangs = |t: usize| f.mesh.face_verts(t).iter().any(|v| f.skin[*v as usize].iter().filter(|x| sways.get(x.0 as usize) == Some(&true)).map(|x| x.1).sum::<f32>() > 0.5);
-    let body: Vec<usize> = (0..f.mesh.faces()).filter(|t| !all.iter().any(|(p, _)| *p == part[*t] as usize) && !hangs(*t)).collect();
+    // Armour is of the body by its outer side alone: the skin under it is left out.
+    let plate = f.mesh.u32s("plate");
+    let mut loose = vec![false; part.iter().max().map_or(0, |m| *m as usize + 1)];
+    all.iter().for_each(|(p, _)| loose[*p] = true);
+    let body: Vec<usize> = (0..f.mesh.faces()).filter(|t| match plate.map_or(0, |p| p[*t]) { 0 => !loose[part[*t] as usize] && !hangs(*t), u32::MAX => false, _ => true }).collect();
     if body.len() < 50 {
         return;
     }

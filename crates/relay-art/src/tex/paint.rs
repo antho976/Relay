@@ -4,12 +4,15 @@
 
 use super::bake::{High, Model, Under, NONE};
 use super::field::{Batch, Field, Frame, How, Laid, Pattern, Probes, Scene, Small, Worked};
+use super::orn::{self, Place};
 use super::{Kind, Layer, Paint, Rgb};
 use rayon::prelude::*;
 use relay_mesh::bvh::Bvh;
 use relay_mesh::math::{cross, len, mul, sub, unit, V3};
 use relay_mesh::{Data, Domain, Mesh};
 use std::sync::Arc;
+
+type P3 = [f64; 3];
 
 pub struct Ask<'a> {
     pub model: &'a Model<'a>,
@@ -173,6 +176,8 @@ struct Ctx<'a> {
     metres: Vec<f32>,
     /// Whether any coat asks what the shape was marked with.
     marked: bool,
+    /// The flat pieces of the light mesh, when an ornament asks.
+    sheets: Option<orn::Sheets>,
 }
 
 impl Ctx<'_> {
@@ -213,6 +218,11 @@ impl Ctx<'_> {
             b.flat.push(s.flat);
             b.uv.push([(x as f32 + 0.5) / side as f32, (y as f32 + 0.5) / side as f32]);
             b.part.push(s.part);
+            if let Some(l) = &self.sheets {
+                let (_, k) = a.model.points(face, side, x as f32 + 0.5, y as f32 + 0.5);
+                let c = face as usize * 3;
+                b.lay.push((l.id[face as usize], [0, 1].map(|i| (0..3).map(|j| l.at[c + j][i] * k[j]).sum())));
+            }
             if self.marked {
                 b.of.push(match a.high.zip(a.hits.get(y * side + x).filter(|u| u.face != NONE)) {
                     Some((h, u)) => h.points(u.face, s.p),
@@ -278,25 +288,35 @@ fn byte(x: f32) -> u8 {
 }
 
 /// Puts on a surface the lines, stitches and stamps that some fields name.
-pub(crate) fn lay(named: &[&Field], body: impl Fn() -> Bvh, scene: &mut Scene) {
-    if !named.iter().any(|f| matches!(f, Field::Line { .. } | Field::Stitch { .. } | Field::Stamp { .. })) {
+pub(crate) fn lay(named: &[&Field], px: f32, body: impl Fn() -> Bvh, scene: &mut Scene) {
+    let has = |f: &Field| match f { Field::Ornament { of, .. } => of.place != Place::Panels, f => matches!(f, Field::Line { .. } | Field::Stitch { .. } | Field::Stamp { .. }) };
+    if !named.iter().any(|f| has(f)) {
         return;
     }
     let tree = body();
     let (lo, hi) = tree.bounds();
+    // The nearest of the surface to a point, and the ways across, up and out there.
+    let stands = |at: &P3, up: &P3, dir: &Option<P3>| -> Option<(V3, [V3; 3])> {
+        let at = at.map(|x| x as f32);
+        let (_, on, t) = tree.nearest(at, len(sub(hi, lo)) * 2. + len(sub(at, lo)))?;
+        let [a, b, c] = tree.triangles()[t as usize];
+        let z = dir.map_or_else(|| unit(cross(sub(b, a), sub(c, a))), |d| unit(d.map(|x| -x as f32)));
+        let up = up.map(|x| x as f32);
+        let up = if cross(up, z).iter().all(|x| x.abs() < 1e-3) { [0., 1., 0.] } else { up };
+        let x = unit(cross(up, z));
+        Some((on, [x, cross(z, x), z]))
+    };
     for f in named {
         match f {
-            Field::Line { points, .. } | Field::Stitch { points, .. } if !scene.lines.iter().any(|l| l.is(points)) => scene.lines.push(Laid::new(points, &tree)),
-            Field::Stamp { at, up, dir, .. } => {
-                let at = at.map(|x| x as f32);
-                let Some((_, on, t)) = tree.nearest(at, len(sub(hi, lo)) * 2. + len(sub(at, lo))) else { continue };
-                let [a, b, c] = tree.triangles()[t as usize];
-                let z = dir.map_or_else(|| unit(cross(sub(b, a), sub(c, a))), |d| unit(d.map(|x| -x as f32)));
-                let up = up.map(|x| x as f32);
-                let up = if cross(up, z).iter().all(|x| x.abs() < 1e-3) { [0., 1., 0.] } else { up };
-                let x = unit(cross(up, z));
-                scene.stamps.push(((*f).clone(), on, [x, cross(z, x), z]));
+            Field::Ornament { of, .. } if of.place != Place::Panels && !scene.sets.iter().any(|s| s.0 == **of) => {
+                if let Place::Along(points) = &of.place {
+                    if !scene.lines.iter().any(|l| l.is(points)) { scene.lines.push(Laid::new(points, &tree)) }
+                }
+                let found = orn::placed(of, px, &scene.lines, stands);
+                scene.sets.push(((**of).clone(), found));
             }
+            Field::Line { points, .. } | Field::Stitch { points, .. } if !scene.lines.iter().any(|l| l.is(points)) => scene.lines.push(Laid::new(points, &tree)),
+            Field::Stamp { at, up, dir, .. } => scene.stamps.extend(stands(at, up, dir).map(|(on, ways)| ((*f).clone(), on, ways))),
             _ => {}
         }
     }
@@ -322,14 +342,30 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
     let mut named: Vec<&Field> = Vec::new();
     for l in &coats {
         for f in l.fields() {
-            f.each(&mut |x| if matches!(x, Field::Line { .. } | Field::Stitch { .. } | Field::Stamp { .. } | Field::Raised { .. } | Field::Sunk { .. } | Field::Noise(_)) && !named.contains(&x) { named.push(x) });
+            f.each(&mut |x| if matches!(x, Field::Line { .. } | Field::Stitch { .. } | Field::Stamp { .. } | Field::Ornament { .. } | Field::Raised { .. } | Field::Sunk { .. } | Field::Noise(_)) && !named.contains(&x) { named.push(x) });
         }
     }
     // What the shape was marked with, off the mesh the pictures are made from.
     let marks: Vec<&String> = { let mut all = Vec::new(); coats.iter().flat_map(|l| l.fields()).chain(&ask.shade).for_each(|f| f.each(&mut |x| if let Field::Mark(n) = x { if !all.contains(&n) { all.push(n) } })); all };
     scene.marks = marks.iter().filter_map(|n| match body.layer(&format!("mark:{n}")).filter(|l| l.domain == Domain::Point).map(|l| &l.data) { Some(Data::F32(v)) => Some((n.to_string(), v.to_vec())), _ => None }).collect();
     let mut notes = Vec::new();
-    lay(&named, || Bvh::of(body), &mut scene);
+    lay(&named, px, || Bvh::of(body), &mut scene);
+    let sheets = named.iter().any(|f| matches!(f, Field::Ornament { of, .. } if of.place == Place::Panels)).then(|| orn::Sheets::new(ask.model));
+    for f in &named {
+        let Field::Ornament { of, .. } = f else { continue };
+        if let Some(sheets) = sheets.as_ref().filter(|_| of.place == Place::Panels && !scene.sets.iter().any(|s| s.0 == **of)) {
+            let asks = |l: &Layer| l.fields().any(|x| { let mut any = false; x.each(&mut |x| any |= matches!(x, Field::Ornament { of: o, .. } if o == of)); any });
+            let all = ask.over.iter().any(|l| asks(l));
+            let uses: Vec<bool> = ask.layers.iter().map(|l| l.as_ref().is_some_and(|l| all || l.iter().any(|l| asks(l)))).collect();
+            let found = orn::panels(of, mesh, sheets, &uses, px);
+            if found.panels.is_empty() { notes.push("an ornament found no piece wide enough for it: give it at= and size=, or a finer line=".into()) }
+            scene.sets.push(((**of).clone(), found));
+        }
+        if of.design.line < 2. * px as f64 {
+            notes.push(format!("an ornament's lines are {:.1} mm and a pixel is {:.2} mm: too fine to be seen; a larger size= or line=", of.design.line * 1e3, px * 1e3));
+        }
+    }
+    notes.dedup();
     let mut fine: Vec<String> = Vec::new();
     for f in &named {
         if let Field::Noise(p) = f {
@@ -348,7 +384,7 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
     }
 
     // Heights.
-    let ctx = Ctx { ask, metres, marked: !scene.marks.is_empty() };
+    let ctx = Ctx { ask, metres, marked: !scene.marks.is_empty(), sheets };
     let tall = coats.iter().any(|l| l.height.is_some());
     let mut height = if tall { vec![0f32; side * side] } else { Vec::new() };
     if tall {

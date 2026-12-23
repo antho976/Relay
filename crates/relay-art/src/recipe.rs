@@ -80,6 +80,18 @@ pub enum Solid {
     Cloth(Box<Cloth>),
     /// A figure as far as the recipe had made it: what its clothes go on.
     Body(Box<FigureRecipe>),
+    /// Ornament one can see through, in one piece ([`crate::ornament::open`]).
+    Openwork(Box<Openwork>),
+}
+
+/// The lines of a design as a solid lying flat between outlines (one in another is a hole).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Openwork {
+    pub loops: Vec<Vec<[f64; 2]>>,
+    pub design: crate::ornament::Design,
+    pub t: f64,
+    /// At most about this many triangles.
+    pub tris: u32,
 }
 
 /// Sculpting on a solid: what is done to its surface, in order, at points about `fine` apart.
@@ -418,6 +430,9 @@ pub struct FigureRecipe {
     pub grow: Option<GrowRecipe>,
     pub parts: Vec<Worn>,
     pub clothes: Vec<Garment>,
+    /// Armour that fits (`plate()`, `armor()`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub plates: Vec<PlateRecipe>,
     pub faces: Vec<FaceShape>,
     /// A body whose weights the skin takes; its own bones' nearness when left out.
     pub weights: Option<String>,
@@ -488,6 +503,62 @@ pub struct Garment {
     pub soft: u32,
     /// The skin under it is left out.
     pub hide: bool,
+    #[serde(skip)]
+    pub span: Span,
+}
+
+/// A plate of armour: a stiff sheet stood round a line through some bones, over the skin of others.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PlateRecipe {
+    pub name: String,
+    pub mat: String,
+    /// What its rim and rivets are of; `mat` when left out.
+    pub trim: Option<String>,
+    /// Places its line goes through, from its upper end: `lowerarm_l`, `thigh_l:0.4+0,0,.01`. One
+    /// alone is the middle of a ball, `up` its pole.
+    pub along: Vec<String>,
+    pub up: [f64; 3],
+    /// Which way its middle looks, and how far round it goes, degrees.
+    pub face: [f64; 3],
+    pub arc: f64,
+    /// Where along the line it is, shares of it; round a ball, degrees from the pole.
+    pub reach: [f64; 2],
+    /// The bones whose skin it goes over, and the plates made before that it lies on.
+    pub over: Vec<String>,
+    pub above: Vec<String>,
+    /// Metres off the skin, thick, and the radius of its rolled rim.
+    pub out: f64,
+    pub thick: f64,
+    pub rim: f64,
+    /// Its outline, from the middle to the sides: metres its upper edge is higher, its lower edge
+    /// lower; and shares of the arc it goes round, from its upper end to its lower.
+    pub top: Vec<f64>,
+    pub low: Vec<f64>,
+    pub wide: Vec<f64>,
+    /// The radius of its corners.
+    pub round: f64,
+    /// How taut it is over hollows: 0 follows the skin, 1 spans it all.
+    pub stiff: f64,
+    pub keel: f64,
+    pub flutes: u32,
+    pub flute: f64,
+    /// Metres its upper and lower ends turn out, and its middle swells.
+    pub flare: [f64; 2],
+    pub bulge: f64,
+    pub lames: u32,
+    /// How much of each lame lies under the one above.
+    pub lap: f64,
+    /// The bones its first lame hangs on and those its last does, with their shares.
+    pub hold: [Vec<(String, f64)>; 2],
+    pub rivets: u32,
+    /// Middle across (-1 to 1) and down (0 to 1), and half sizes in the same.
+    pub holes: Vec<[f64; 4]>,
+    /// About how long its triangles' sides are.
+    pub fine: f64,
+    /// Skin well under it is left out.
+    pub hide: bool,
+    /// How many of the figure's parts were there before it: it goes over those that are worn.
+    pub after: usize,
     #[serde(skip)]
     pub span: Span,
 }

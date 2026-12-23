@@ -23,6 +23,7 @@ pub mod make;
 pub mod mend;
 pub mod math;
 pub mod moved;
+pub mod plate;
 pub mod parts;
 pub mod settle;
 pub mod stage;
