@@ -229,6 +229,17 @@ fn wall(under: &Figure, f: &Figure, all: bool) -> Figure {
     }
     let of_arm = |v: u32| under.skin[v as usize].iter().filter(|(j, _)| arm[*j as usize]).map(|x| x.1).sum::<f32>();
     let seen: std::collections::HashSet<[u32; 3]> = super::dress::seen(under).into_iter().collect();
+    // Plates are thin and lie over each other: cloth between an inner side and an outer one is pushed
+    // by both, and a cape climbs up her neck. So one skin round all of it, which goes as they go.
+    if under.mesh.u32s("plate").is_some_and(|p| p.iter().any(|p| *p > 0)) {
+        let tris: Vec<[u32; 3]> = under.mesh.tris().collect();
+        let shown = under.with_faces(|t| seen.contains(&tris[t]));
+        if let Ok(m) = crate::cloth::wear::wrapped(&shown.mesh.triangulate()) {
+            let everyone: Vec<Option<u16>> = (0..f.joints.len() as u16).map(Some).collect();
+            let skin = super::grow::copied(&m.positions, &shown, &everyone).into_iter().map(|w| super::hang_on(w, 4)).collect();
+            return wall(&Figure { mesh: m, skin, joints: under.joints.clone(), ..Default::default() }, f, all);
+        }
+    }
     let tris: Vec<[u32; 3]> = under.mesh.tris().collect();
     let own = under.with_faces(|t| seen.contains(&tris[t]) && tris[t].iter().map(|v| of_arm(*v)).sum::<f32>() < 1.5);
     let mut own = Figure { mesh: Mesh::from_triangles(own.mesh.positions.to_vec(), &own.mesh.tris().collect::<Vec<_>>()), skin: own.skin, ..Default::default() };

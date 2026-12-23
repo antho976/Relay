@@ -215,3 +215,18 @@ fn capes_fall_clean_on_anybody() {
         assert_eq!(f.cloth.len(), 2);
     }
 }
+
+#[test]
+fn a_cape_over_shoulder_plates_hangs_down_her_back_as_she_moves() {
+    // Thin plates have an inner side too: pushed by both it climbed, and lay round her neck after half a second.
+    let f = made("f = Figure('SK_Man')\nf.human(height=1.78, masc=.05, tris=9000)\nf.plate('pauldron', 'Steel', lames=2, reach=(0, .55))\nf.add(cloth.cape(1.3, on=f, fabric='silk', flare=.5), 'Veil', bone='spine_05', swing=True)\nf.done()\nf.clip('Stand', loop=True).idle(2, stance='relaxed')\nf.clip('Walk', loop=True).walk(1.4)");
+    let veil: Vec<usize> = { let (m, part) = (&f.mesh, f.mesh.u32s("swing").unwrap()); let mut v: Vec<usize> = m.tris().zip(part).filter(|(_, p)| **p > 0).flat_map(|(t, _)| t.map(|v| v as usize)).collect(); v.sort_unstable(); v.dedup(); v };
+    let low = |at: &[V3]| veil.iter().map(|v| at[*v][2]).fold(f32::MAX, f32::min);
+    let rest = low(&f.mesh.positions);
+    for c in &f.clips {
+        for (i, p) in c.frames.iter().enumerate().step_by(10) {
+            let z = low(&f.posed(p, &[]));
+            assert!((z - rest).abs() < 0.3, "{} at frame {i}: its hem is at {z:.2} m, {rest:.2} m at rest", c.name);
+        }
+    }
+}

@@ -48,6 +48,8 @@ struct Touch {
     v: u32,
     t: u32,
     by: [f64; 3],
+    /// The way it is off the wall, for a point outside of it by more than nothing.
+    way: Option<V>,
 }
 
 const REACH: f32 = 0.14;
@@ -90,7 +92,12 @@ pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec
         let normals = [&from_up, &next.1];
         // What each point is near, for the whole of this moment: it then goes along with that.
         let tree = &tree;
-        let touch = |v: u32, p: V, reach: f32| { let (_, q, t) = tree.nearest(narrow(p), reach)?; share(tree, v, t, wide(q)) };
+        let touch = |v: u32, p: V, reach: f32| {
+            let (_, q, t) = tree.nearest(narrow(p), reach)?;
+            let h = share(tree, v, t, wide(q))?;
+            let (d, way) = off(tree, &from_up, l.wall, &h, p, wide(q));
+            Some(Touch { way: (d > 1e-4).then_some(way), ..h })
+        };
         let mut touches: Vec<Touch> = x.par_iter().enumerate().with_min_len(128).filter(|(i, _)| w[*i] > 0.).filter_map(|(i, p)| touch(i as u32, *p, REACH)).collect();
         // Half way along each thread the same.
         let mids: Vec<Touch> = if !l.care { Vec::new() } else { b.ties.par_iter().enumerate().with_min_len(128).filter(|(_, t)| w[t.v[0] as usize] + w[t.v[1] as usize] > 0.).filter_map(|(i, t)| touch(i as u32, mul(add(x[t.v[0] as usize], x[t.v[1] as usize]), 0.5), REACH / 2.)).collect() };
@@ -176,7 +183,7 @@ pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec
             for h in &mids {
                 let ([p, q], t) = (b.ties[h.v as usize].v.map(|v| v as usize), l.wall[h.t as usize]);
                 let part = |of: &dyn Fn(usize) -> V| (0..3).fold([0.; 3], |s, k| add(s, mul(of(t[k] as usize), h.by[k])));
-                let n = unit(part(&|v| mix(normals[0][v], normals[1][v])));
+                let n = face(h, [part(&|v| wide(normals[0][v])), part(&|v| mix(normals[0][v], normals[1][v]))]);
                 let d = sub(mul(add(x[p], x[q]), 0.5), part(&|v| mix(from.wall[v], to.wall[v])));
                 let deep = l.gap[p].min(l.gap[q]) - dot(d, n);
                 if deep > 0. && len(d) <= NEAR {
@@ -189,7 +196,7 @@ pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec
                 let (i, t) = (h.v as usize, l.wall[h.t as usize]);
                 let part = |of: &dyn Fn(usize) -> V| (0..3).fold([0.; 3], |s, k| add(s, mul(of(t[k] as usize), h.by[k])));
                 let q = part(&|v| mix(from.wall[v], to.wall[v]));
-                let n = unit(part(&|v| mix(normals[0][v], normals[1][v])));
+                let n = face(h, [part(&|v| wide(normals[0][v])), part(&|v| mix(normals[0][v], normals[1][v]))]);
                 let deep = l.gap[i] - dot(sub(x[i], q), n);
                 // Between a knee and the floor it is held fast: pushed out by both it would creep up the leg.
                 if let Some(z) = l.floor.filter(|z| deep > 0. && n[2] < -0.3 && q[2] < z + l.gap[i] + 0.012 && len(sub(x[i], q)) < 0.05) {
@@ -243,11 +250,30 @@ pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec
     out
 }
 
+/// Which way a wall pushes what touches it: straight off it for what is outside, as from a rim or a
+/// corner, whose faces look elsewhere; that turns as the wall does. `up` is the wall's way there at
+/// the start of the moment, and now.
+fn face(h: &Touch, up: [V; 2]) -> V {
+    unit(h.way.map_or(up[1], |way| add(way, sub(up[1], up[0]))))
+}
+
+/// How far a point is off a wall whose nearest place to it is `q`, below zero inside, and the way out.
+/// On an edge or a corner the side is told by all the faces that meet there.
+fn off(tree: &Bvh, up: &[[f32; 3]], tris: &[[u32; 3]], h: &Touch, p: V, q: V) -> (f64, V) {
+    let [a, b, c] = tree.triangles()[h.t as usize].map(wide);
+    let round = unit((0..3).fold([0.; 3], |s, k| add(s, mul(wide(up[tris[h.t as usize][k] as usize]), h.by[k]))));
+    let n = if h.by.iter().all(|x| *x > 1e-3) { unit(cross(sub(b, a), sub(c, a))) } else { round };
+    let d = sub(p, q);
+    let far = len(d);
+    if far < 1e-9 { return (0., round) }
+    if dot(d, n) > 0. { (far, mul(d, 1. / far)) } else { (-far, mul(d, -1. / far)) }
+}
+
 /// A place on a wall's triangle by its corners' shares.
 fn share(tree: &Bvh, v: u32, t: u32, q: V) -> Option<Touch> {
     let [a, b, c] = tree.triangles()[t as usize].map(wide);
     let whole = len(cross(sub(b, a), sub(c, a))).max(1e-14);
-    Some(Touch { v, t, by: [len(cross(sub(b, q), sub(c, q))) / whole, len(cross(sub(c, q), sub(a, q))) / whole, len(cross(sub(a, q), sub(b, q))) / whole] })
+    Some(Touch { v, t, by: [len(cross(sub(b, q), sub(c, q))) / whole, len(cross(sub(c, q), sub(a, q))) / whole, len(cross(sub(a, q), sub(b, q))) / whole], way: None })
 }
 
 /// The cloth as it is shown: clear of what it lies on at that moment.
@@ -267,8 +293,9 @@ fn clear_in(x: &[V], gap: &(dyn Fn(usize) -> f64 + Sync), tree: &Bvh, up: &[[f32
         let gap = gap(i);
         if gap < 0. { return *p }
         let Some((_, q, t)) = tree.nearest(narrow(*p), 0.05) else { return *p };
-        let n = unit(tris[t as usize].iter().fold([0.; 3], |s, v| add(s, wide(up[*v as usize]))));
-        let deep = gap - dot(sub(*p, wide(q)), n);
+        let Some(h) = share(tree, i as u32, t, wide(q)) else { return *p };
+        let (far, n) = off(tree, up, tris, &h, *p, wide(q));
+        let deep = gap - far;
         if deep > 0. { add(*p, mul(n, deep.min(0.04))) } else { *p }
     }).collect()
 }
