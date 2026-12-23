@@ -39,7 +39,7 @@ halo      True | "double" "rays" | {at: place or bone, r: metres, width: times t
 background "glow" "clouds" "cavern" "hall" | {mood, color, dark, power, at:[across, down]}: what is far behind, drawn, not modelled.
 light     also hero forge moon crypt: strong light from behind, little from before.
 vignette  0..1.   grade: warm cold gold noir teal | {warm, contrast, colour, shadows, lights}
-draft     True: 512 px in a second or so, to place things by. Then without it.
+draft     True: 512 px in a second or so, painted at 1024 px where it is not painted yet: to place and colour things by. Then without it.
 A place is kept: smoke from a figure's hand follows it through a clip or a sheet.
 
 Effects for the game, one call, no recipe: art_effect(kind="fire")   # kinds as above

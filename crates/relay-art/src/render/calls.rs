@@ -33,6 +33,8 @@ struct Reader<'a> {
     rel: &'a str,
     seen: RefCell<blake3::Hasher>,
     pictures: RefCell<HashMap<String, Arc<Picture>>>,
+    /// A draft: what is not painted yet is painted small.
+    small: std::cell::Cell<bool>,
 }
 
 impl Reader<'_> {
@@ -95,7 +97,8 @@ impl Reader<'_> {
         } else {
             (self.rel, t.of.as_str())
         };
-        let (recipe, out, _) = self.service.build(self.root, rel, &[name.to_string()])?;
+        let only = [name.to_string()];
+        let (recipe, out) = if self.small.get() { self.service.build_small(self.root, rel, &only)? } else { let b = self.service.build(self.root, rel, &only)?; (b.0, b.1) };
         if recipe.figures.iter().any(|f| f.name == name) {
             let m = self.service.bodies(self.root, &recipe, &[name.to_string()])?.remove(0);
             self.seen.borrow_mut().update(&m.key);
@@ -166,7 +169,7 @@ impl Service {
         for k in ["op", "root", "path", "recipe", "id", "name", "fresh"] {
             own.remove(k);
         }
-        let reader = Reader { service: self, root, rel, seen: RefCell::new(blake3::Hasher::new()), pictures: Default::default() };
+        let reader = Reader { service: self, root, rel, seen: RefCell::new(blake3::Hasher::new()), pictures: Default::default(), small: Default::default() };
         let recipe = if is_figure_file(rel) { None } else {
             let (_, text) = Self::read_recipe(root, rel)?;
             Some(self.engine.recipe(rel, &text).map_err(|e| json!({"ok": false, "error": e}))?)
@@ -205,6 +208,7 @@ impl Service {
         }
         said.extend(own);
         let ask = Ask::read(&Value::Object(said)).map_err(fail)?;
+        reader.small.set(ask.draft);
 
         // What is in it.
         let mut things: Vec<(ThingAsk, Xf)> = ask.of.iter().map(|t| (t.clone(), Xf::IDENTITY)).collect();

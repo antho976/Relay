@@ -106,7 +106,7 @@ a model. Read `art_spec("render")` once for the options.
 - Sprites: `sheet={"turns": 8, "frames": 8, "clip": "Walk"}` gives one PNG and a JSON of every frame.
   `camera={"tilt": 90, "flat": True, "across": 2}` for top-down games; `glow=True` for a layer to add on top.
 - Close on something without numbers: `camera={"on": "head"}`, or a material, a part, `"spine_04:.5@0"` with `near=.15`.
-- A mood in one word is `mood="saint"` (hero, forge, moonlit, crypt, battle); `draft=True` while you place things. Smoke and fire are `smoke=`.
+- A mood in one word is `mood="saint"` (hero, forge, moonlit, crypt, battle); `draft=True` while you place, colour and paint things: a second instead of ten, painted at 1024 px. Build and render whole once it is right. Smoke and fire are `smoke=`.
 - Glass, veils, glow, wax and skin are said once in the recipe, `material("Veil", like="veil")`: pictures, the file, Unreal and the Viewport all have it.
 - Keep the `render(..)` in the recipe, so the picture can be made again when the model changes.
 - A sprite that 2D lights fall on: `relief=True` (its normal and depth sheets) with `light="soft"`.

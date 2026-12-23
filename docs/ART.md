@@ -546,7 +546,8 @@ Time and memory (release build, 16 threads, other work running) are in `docs/per
 a 512 px icon in a second or two, a 1080p studio picture in 5 to 7 s, glass in a white room at 1080p in 13 to 15 s,
 all under 270 MB. A large picture is drawn and cleaned in bands, so its size costs little memory.
 
-`draft=True` answers in half a second at 512 px, two with haze and smoke in it (24 samples at most, coarse air), to place things by.
+`draft=True` answers in half a second at 512 px, two with haze and smoke in it (24 samples at most, coarse air), to place things by. What is not painted yet is painted at 1024 px for it, whatever `size` the
+texture has, so a colour or a wear tried out is seen in a second; the whole pictures are made when a render, a build or an export wants them.
 A recipe's own `size` is made small for it, keeping its shape.
 
 Not done: `.exr` skies (`.hdr` is read), hair,

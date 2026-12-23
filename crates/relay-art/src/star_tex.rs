@@ -912,6 +912,7 @@ pub(crate) fn texture_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut 
     Ok(Texture {
         size,
         auto: b.get("size").is_none(),
+        quick: None,
         margin,
         sets,
         light: b.bool("light", false)?,

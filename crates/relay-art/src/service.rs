@@ -251,6 +251,17 @@ impl Service {
         Ok(built)
     }
 
+    /// The same for a draft: what is not painted yet is painted on small pictures.
+    pub(crate) fn build_small(&self, root: &Path, rel: &str, only: &[String]) -> Result<(Arc<Recipe>, Vec<Outcome>), Value> {
+        let (_, text) = Self::read_recipe(root, rel)?;
+        let wrong = |e| json!({"ok": false, "error": e});
+        let mut r = Recipe::clone(&*self.engine.recipe(rel, &text).map_err(wrong)?);
+        r.assets.iter_mut().filter_map(|a| a.texture.as_mut()).chain(r.figures.iter_mut().filter_map(|f| f.texture.as_mut())).for_each(|t| t.quick = Some(1024));
+        let out = self.engine.make(Some(root), &r, only).map_err(wrong)?;
+        unknown(&r, only)?;
+        Ok((Arc::new(r), out))
+    }
+
     /// Answers one request, on as many threads as [`crate::threads::allowed`] gives it now.
     /// A fault inside a call (a panic) is answered as an error that says so, instead of closing
     /// the connection: the agent learns what broke, and the daemon goes on serving.

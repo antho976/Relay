@@ -176,3 +176,19 @@ fn what_the_spec_shows_works() {
         assert!(text.contains(kind), "the topic says nothing of {kind}");
     }
 }
+
+#[test]
+fn a_draft_paints_small_and_leaves_the_rest_alone() {
+    let r = Room::new("paint");
+    std::fs::write(r.0.join("a.star"), "a = Asset('SM_Ball')\na.add(solid.ball(.2), 'Gold')\na.texture({'Gold': tex.like('gold', wear=.3)}, size=2048)\na.done()\n").unwrap();
+    let kept = || r.ask("stats", json!({}))["assets"]["bytes"].as_u64().unwrap();
+    let ask = |v: Value| { let v = r.ask("render", v); assert!(v["ok"] == true, "{v}"); v };
+    ask(json!({"of": "SM_Ball", "draft": true, "samples": 2}));
+    let small = kept();
+    ask(json!({"of": "SM_Ball", "size": 64, "samples": 2}));
+    let whole = kept() - small;
+    assert!(small > 0 && whole > small * 2, "{small} bytes for the draft's, {whole} for the whole one's");
+    // What is painted whole already is shown as it is.
+    ask(json!({"of": "SM_Ball", "draft": true, "samples": 3}));
+    assert_eq!(kept(), small + whole);
+}

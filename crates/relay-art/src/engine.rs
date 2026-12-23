@@ -152,8 +152,14 @@ impl Engine {
         let t = Instant::now();
         let recipe = self.recipe(file, source)?;
         let eval_ms = t.elapsed().as_secs_f64() * 1e3;
+        let out = self.make(root, &recipe, only)?;
+        Ok((recipe, out, eval_ms))
+    }
+
+    /// The assets of a recipe that was read already.
+    pub fn make(&self, root: Option<&Path>, recipe: &Recipe, only: &[String]) -> Result<Vec<Outcome>, RecipeError> {
         let wanted: Vec<&AssetRecipe> = recipe.assets.iter().filter(|a| a.done.is_some() && (only.is_empty() || only.iter().any(|o| *o == a.name || is_piece(o, &a.name)))).collect();
-        let files = self.files(root, &recipe)?;
+        let files = self.files(root, recipe)?;
         // A painted one takes a lot of memory: as many go at once as fit in about three 2048 px
         // pictures, so the cores one leaves idle (its layout, its writing) are some other's.
         let (painted, plain): (Vec<_>, Vec<_>) = wanted.iter().enumerate().partition(|(_, a)| a.texture.is_some());
@@ -182,7 +188,7 @@ impl Engine {
         if !only.is_empty() {
             out.retain(|o| only.iter().any(|n| *n == o.name || is_piece(&o.name, n)));
         }
-        Ok((recipe, out, eval_ms))
+        Ok(out)
     }
 
     /// What a recipe's files hold, from what is kept when they did not change.
@@ -314,9 +320,14 @@ impl Engine {
             (Some(t), Some(_)) => {
                 let mut reads = Vec::new();
                 t.high.iter().for_each(|p| crate::solid::files_of(&p.shape, &mut reads));
-                let key = hash(&serde_json::json!(crate::cache::texture_text(t)), &reads, &[body_key]);
+                let find = |key: &Key| self.bodies.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| k == key).map(|(_, b)| b.clone());
+                let of = |t: &crate::tex::Texture| hash(&serde_json::json!(crate::cache::texture_text(t)), &reads, &[body_key]);
+                let mut key = of(t);
+                let mut kept = find(&key);
+                let small = t.small().filter(|_| kept.is_none());
+                let t = small.as_ref().unwrap_or(t);
+                if small.is_some() { key = of(t); kept = find(&key) }
                 painted_key.push(key);
-                let kept = self.bodies.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, b)| b.clone());
                 cached &= kept.is_some();
                 match kept {
                     Some(b) => b,
@@ -492,6 +503,9 @@ impl Engine {
         }
         if let Some(b) = self.cache.assets.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
             return Ok(Outcome { name: asset.name.clone(), built: b, cached: true, parts_built: 0, parts_cached: asset.parts.len(), ms: ms(t), at: None });
+        }
+        if let Some(small) = asset.texture.as_ref().and_then(|t| t.small()) {
+            return self.asset(&AssetRecipe { texture: Some(small), ..asset.clone() }, files);
         }
         let fine: Vec<Option<(crate::recipe::Shape, Option<u32>)>> = asset.parts.iter().map(|p| crate::sculpt::fine(&p.shape)).collect();
         let mut parts: Vec<Option<Arc<Mesh>>> = {

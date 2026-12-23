@@ -119,6 +119,9 @@ pub struct Texture {
     /// No size was said: a sculpted model's is chosen by how much of it there is.
     #[serde(skip)]
     pub auto: bool,
+    /// For a draft: no larger than this, unless it is painted whole already.
+    #[serde(skip)]
+    pub quick: Option<u32>,
     pub margin: u32,
     /// The game's mesh is made without bevels and lumps, which are baked into the normal map.
     pub light: bool,
@@ -137,6 +140,15 @@ pub struct Texture {
     pub sets: Vec<Set>,
     #[serde(skip)]
     pub span: Span,
+}
+
+impl Texture {
+    /// The same on small pictures, for a draft that asked for it; none when it is as small as that.
+    pub fn small(&self) -> Option<Texture> {
+        let most = self.quick?;
+        let sets: Vec<Set> = self.sets.iter().map(|s| Set { size: s.size.min(most), margin: s.margin.min(4), ..s.clone() }).collect();
+        (self.size > most || self.auto || sets != self.sets).then(|| Texture { size: self.size.min(most), auto: false, quick: None, margin: self.margin.min(4), sets, ..self.clone() })
+    }
 }
 
 /// Some of a model's materials, painted on a picture of their own.
