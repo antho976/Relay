@@ -113,6 +113,25 @@ rest without a Viewport to set against it, so the memory cost of the tab is not 
    the studio's threads working on each picture. On this machine, which was already busy, that work
    competes directly with everything else running on it.
 
+## The same later, on a calmer machine
+
+The studio alone, without the window (`cargo run --release -p relay-solid --example studio -- SK_Saint.glb out.png size=656x836 rounds=0 bench=1`:
+120 pictures, turned 3 degrees each), at a load of 7 to 12:
+
+| The saint, 329,627 triangles | Median / 95th (ms) | Processor time a picture |
+|---|---:|---:|
+| 656 x 836 | 16 to 19 / 18 to 27 | 100 to 116 ms |
+| 328 x 418 | 12.1 / 13.8 | 66 ms |
+
+So a machine with room draws the turn some 50 to 60 times a second, and point 3 above is an effect of the load: with every
+thread taken, waiting is most of a picture, whatever its size. A profile puts 64 % of the time in the tiles (`scene::strip`: covering and lighting pixels),
+5 % in the key light's shade and under 2 % in posing.
+
+**Tried and taken out:** a lighter make of the model for pictures of it as it moves, corners within a small room that face one way
+made one, seams kept shut. At 155,000 triangles 12 to 15 ms (from 16), at 93,000 11 to 14 ms with specks in the scarf's folds; 100 ms more for every
+file read and 15 MB. The triangles that are left are still about a pixel each, so there is about as much to light. What would help is
+the graphics card.
+
 ## Commands to repeat it
 
 On the worktree root, with the machine quiet (`uptime` load under 4):

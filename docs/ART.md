@@ -617,7 +617,8 @@ and every option. It is said once (`tex/stuff.rs`) and read by all that draws or
 | Glass, water | bent stripes | the whole screen, small, in the ball | bent stripes |
 | Veil, gauze, all of the piece, by day before a wall | .596, .667 | .610, .682 | .501, .549 |
 | Veil on a figure, all of it and all colours, by lamps | .492 | .83 | .61 |
-| Leaf (green), at a fold | .157 | .145, yellow-grey | .098, green |
+| Leaf (green), at a fold | .089 | .145, yellow-grey | .098, green |
+| Skin (green), marble, pearl | .360, .797, .776 | bled red | .373, .780, .780 |
 
 Gold, lacquer, varnish, wool, white and what glows have .92 to 1.0 of it over the whole ball (a plain mirror .91), and a figure of 330,000 triangles in five sets of pictures has its gold, engraving, suit
 and folds as here. What still differs there:
@@ -630,8 +631,8 @@ and folds as here. What still differs there:
 - **Glass bends only what is on the screen**, once in and once out: no glass seen in glass, the rim of a ball is ragged, and frosted glass is even
   where here it is still a little streaked. A gem has no lights inside.
 - **Rect lights do not light glass or veils** unless the project sets `r.Translucent.UsesRectLights=1` (DefaultEngine.ini, off by default).
-- **Skin, wax, marble and pearl have .6 of it there, and there they are right**; leaves too have .6, most likely for the same reason. The eye here counts a lamp's matte light twice on what is `soft`:
-  a ball that sends back .69 of all light gives .88 under one lamp where .49 is due.
+- **Skin, wax, marble, pearl and leaves** are within a tenth of each other in the middle of a ball (wax .11 darker there). Beside the game it was found that the eye here
+  counted a lamp's matte light twice on what is `soft`: skin had .629 of green where Unreal had .373, and has .360 now. Pictures made before that show skin too bright.
 
 `M_Art_Sheer`, `_Glass`, `_Leaf` and `_Cloth` say which drawing they are. The import draws one of an older make anew where it stands; one that somebody
 changed, or that is older than the word, stays, with a note.
