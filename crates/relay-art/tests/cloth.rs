@@ -238,6 +238,23 @@ fn what_swings_goes_on_bones_of_its_own_and_its_loop_meets() {
 }
 
 #[test]
+fn an_edit_swings_only_what_it_touches_again_and_comes_out_as_if_all_were_new() {
+    let src = |gem: &str, step: &str, nod: &str| format!("{MAN}f.add(cloth.rect(.3, .5, at = (0, -.2, .8), rot = (90, 0, 0), pin = 'top', step = .03, time = .3), 'Linen', bone = 'pelvis', swing = True)\nf.add(solid.ball({gem}), 'Gold', at = 'head+0,0,.2', bone = 'head')\nf.done()\nw = f.clip('Walk', loop = True)\nw.walk({step})\nn = f.clip('Nod', loop = True, seconds = 1)\nn.key(0, 'pelvis', rot = (0, 0, 0))\nn.key(.5, 'pelvis', rot = ({nod}, 0, 0))\nn.key(1, 'pelvis', rot = (0, 0, 0))\n");
+    let of = |e: &Engine, src: &str| e.recipe("t.star", src).and_then(|r| e.figures(None, &r, &[]).map(|mut f| f.remove(0).figure)).unwrap_or_else(|x| panic!("{src}: {x}"));
+    let e = Engine::default();
+    let same = |src: &str, what: &str| {
+        let (kept, new) = (of(&e, src), of(&Engine::default(), src));
+        assert!(kept.clips == new.clips && kept.skin == new.skin && kept.joints.len() == new.joints.len(), "{what}: kept and new differ");
+    };
+    let made = |src: &str| { let was = e.swings.made(); of(&e, src); e.swings.made() - was };
+    assert_eq!(made(&src(".01", "1.4", "8")), 2);
+    assert_eq!(made(&src(".013", "1.4", "8")), 0, "a gem on the head is nothing to a cloth at the hips");
+    same(&src(".013", "1.4", "8"), "another gem");
+    assert_eq!(made(&src(".01", "1.4", "10")), 1, "only the clip that changed");
+    same(&src(".01", "1.4", "10"), "another nod");
+}
+
+#[test]
 fn a_cloth_held_all_over_is_said_and_one_cut_to_an_outline_hangs_by_its_top() {
     let e = Engine::default();
     let made = |cloth: &str| e.recipe("t.star", &format!("{MAN}f.add({cloth}, 'Linen', bone = 'pelvis', swing = True)\nf.done()\nw = f.clip('Walk', loop = True)\nw.walk(1.4)\n")).and_then(|r| e.figures(None, &r, &[]).map(|mut f| f.remove(0)));

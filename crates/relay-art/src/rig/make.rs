@@ -599,6 +599,8 @@ fn bare_skin(f: &Figure, m: &Mesh, skin: &[super::Hang], plates: std::ops::Range
     }
     let at = f.mesh.positions.iter().chain(m.positions.iter()).copied().collect();
     let mut mesh = Mesh::from_triangles(at, &tris);
+    // The parts put on it, for what only the near ones are anything to.
+    mesh.set_layer("loose", Domain::Face, Data::U32(Arc::new(layer.iter().map(|l| if *l as usize > plates.start { *l } else { 0 }).collect())));
     if !plates.is_empty() {
         mesh.set_layer("plate", Domain::Face, Data::U32(Arc::new(layer.iter().map(|l| plates.contains(&(*l as usize).wrapping_sub(1)) as u32).collect())));
     }

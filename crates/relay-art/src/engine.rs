@@ -76,6 +76,8 @@ pub struct Engine {
     bodies: Mutex<Vec<(Key, Arc<Body>)>>,
     clips: Mutex<Vec<(Key, Arc<Clip>)>>,
     swung: Mutex<Vec<(Key, Arc<crate::rig::swing::Swung>)>>,
+    /// Each clip of what swings, by all it was worked out from.
+    pub swings: crate::rig::swing::Kept,
     /// The shapes clothes need in deep poses.
     mended: Mutex<Vec<(Key, Arc<crate::rig::mend::Mended>)>>,
     /// Layouts and bakes, so a change of colour alone paints again and does nothing else.
@@ -118,7 +120,7 @@ impl Default for Engine {
 
 impl Engine {
     pub fn new(cache: Cache) -> Engine {
-        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), mended: Mutex::new(Vec::new()), baked: Default::default(), tiles: Mutex::new(Vec::new()), levels: Mutex::new(Vec::new()), hanged: Mutex::new(Vec::new()) }
+        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), swings: Default::default(), mended: Mutex::new(Vec::new()), baked: Default::default(), tiles: Mutex::new(Vec::new()), levels: Mutex::new(Vec::new()), hanged: Mutex::new(Vec::new()) }
     }
 
     /// A recipe's text evaluated, or the recipe kept from the last time the same text was asked.
@@ -389,7 +391,7 @@ impl Engine {
             cached &= kept.is_some();
             let swung = kept.unwrap_or_else(|| {
                 let bare = Figure { mesh: figure.mesh.clone(), skin: figure.skin.clone(), joints: figure.joints.clone(), ..Default::default() };
-                let mut s = crate::rig::swing::swung(&bare, &figure.sways, &figure.clips);
+                let mut s = crate::rig::swing::swung(&bare, &figure.sways, &figure.clips, &self.swings);
                 let with: Vec<Clip> = figure.clips.iter().zip(&s.clips).map(|(c, own)| Clip { frames: c.frames.iter().zip(own).map(|(f, o)| f.iter().chain(o).copied().collect()).collect(), ..c.clone() }).collect();
                 s.gone = std::iter::once(&figure).chain(&lods).map(|f| { let mut f = Figure { clips: Vec::new(), ..f.clone() }; s.onto(&mut f); crate::rig::poke::buried(&f, &with) }).collect();
                 let s = Arc::new(s);

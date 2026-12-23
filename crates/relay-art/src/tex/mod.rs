@@ -24,6 +24,7 @@ use field::Field;
 use relay_mesh::{Data, Domain, Mesh};
 use serde::Serialize;
 use serde_json::{json, Value};
+use rayon::prelude::*;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -438,14 +439,20 @@ pub fn apply(f: &mut Finished, high: Option<(Mesh, Vec<String>)>, own: u32, t: &
         return Err(format!("texture() set {:?} is of {}, and no part of {} is of those: its materials are {}", s.name, s.mats.join(", "), f.name, f.mats.join(", ")));
     }
     // The model's own material first, so the biggest draw comes first.
-    let mut done = Vec::new();
-    for k in (0..worn.len()).filter(|k| worn[*k]) {
+    let one = |k: usize, detail: &mut Option<Detail>| -> Result<(usize, Laid), String> {
         let on: Vec<bool> = slot.iter().map(|s| whose.get(*s as usize) == Some(&Some(k))).collect();
         let (name, size, margin) = match k { 0 => (format!("M_{}", bare(&f.name)), t.size, t.margin), k => { let s = &t.sets[k - 1]; (format!("M_{}_{}", bare(&f.name), s.name), s.size, s.margin) } };
-        let mut one = lay(f, &mut detail, &slot, on, &Texture { size, margin, ..t.clone() }, shade, kept)?;
+        let mut one = lay(f, detail, &slot, on, &Texture { size, margin, ..t.clone() }, shade, kept)?;
         one.maps.material = name;
-        done.push((k, one));
-    }
+        Ok((k, one))
+    };
+    // All at once, but for those of a detailed model: they take turns with it.
+    let sets: Vec<usize> = (0..worn.len()).filter(|k| worn[*k]).collect();
+    let mut done: Vec<(usize, Laid)> = if detail.is_some() {
+        sets.into_iter().map(|k| one(k, &mut detail)).collect::<Result<_, _>>()?
+    } else {
+        sets.into_par_iter().map(|k| one(k, &mut None)).collect::<Result<_, _>>()?
+    };
     done[0].1.maps.said.unpainted = f.mats.iter().zip(&whose).filter(|p| p.1.is_none()).map(|p| p.0.clone()).collect();
     let mut mats: Vec<String> = done.iter().map(|d| d.1.maps.material.clone()).collect();
     let to: Vec<u32> = f.mats.iter().zip(&whose).map(|(n, w)| match w {

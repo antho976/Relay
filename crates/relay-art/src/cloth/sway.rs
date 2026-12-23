@@ -89,7 +89,7 @@ impl Round<'_> {
     }
 }
 
-const REACH: f32 = 0.14;
+pub const REACH: f32 = 0.14;
 const LAST: f64 = 0.05;
 /// How near what is shown is looked at.
 const CLEAR: f32 = 0.05;
