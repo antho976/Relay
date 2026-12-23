@@ -41,12 +41,12 @@ Topics, each read before that kind of work: art_spec("textures") painted maps in
 art_spec("solids") cuts, bevels, bends, models from files, fewer triangles, broken pieces; art_spec("modelling") rope, chain,
 sweeps, copies, bolts, gears, text; art_spec("generators") rocks, land, trees, walls, roofs, barrels; art_spec("sculpt") any prop seen
 close: worn, chipped, cracked, dripping, baked down to a light mesh; art_spec("figures")
-characters and anything with bones; art_spec("armour") plates that fit a body, and engraved or cut-through ornament on anything; art_spec("cloth") blankets, curtains, pillows, clothes that fall into folds;
+characters and anything with bones; art_spec("armour") plates that fit a body, and engraved or cut-through ornament on anything; art_spec("cloth") blankets, curtains, pillows, clothes that fall into folds; art_spec("sewing") pleats, ruffles, tiers, puffed sleeves, trims;
 art_spec("clips") animation, and looking at it; art_spec("acting") hands that grip, fights, idles, faces, walk sets; art_spec("moving") slopes, stairs, climbing, water, air; art_spec("physics") heaps, falls, breaking, chains, ragdolls; art_spec("render") finished pictures; art_spec("checks"), art_spec("layout"), art_spec("perf").
 "#;
 
 /// Every topic, for the tools' own texts.
-pub const TOPICS: &str = "core, solids, modelling, generators, sculpt, figures, armour, cloth, physics, clips, acting, moving, textures, materials, render, atmosphere, show, review, checks, layout or perf";
+pub const TOPICS: &str = "core, solids, modelling, generators, sculpt, figures, armour, cloth, sewing, physics, clips, acting, moving, textures, materials, render, atmosphere, show, review, checks, layout or perf";
 
 /// Shapes worked on after they are made.
 const SOLIDS: &str = r#"A solid is a shape to work on before it joins an asset with a.add(solid, mat). Every call gives a new solid.
@@ -532,6 +532,32 @@ f.add(garment or hair or strap, mat, at, bone, swing=True)   swings in every cli
   morph targets that the clip plays by itself: leave them to it.
 The build line's `cloth` says stretch %, inside_mm, crossings and settled. It falls once; other changes reuse it."#;
 
+/// Cloth sewn in folds, and what is sewn on.
+const SEWING: &str = r#"Pleats, gathers, ruffles, tiers, puffed sleeves. Not dropped but folded as cut: a third of a second each, no fold through another.
+cloth.skirt(h=.45, on=f)              pleated, from the waist under a band; along="hips" "bust" "thigh:.3" ..: from there
+cloth.frill(along, h=.05, on=f)       a ruffle on a line of the body: "neck" "wrist" "waist" "thigh:.4" (one on each side), or places ["neck_01@0", "spine_01@0"]
+garment.frill("cuff", h=.05)          the same on an edge of a cloth.wear or cloth.skirt: neck cuff hem waist front
+cloth.puff(on=f, to="upperarm:.62")   a puffed sleeve from the armhole to there, gathered at both ends; bulge= how far it stands off, m
+cloth.drape(along, h=.8, on=f, tiers=3)   light cloth hung from a line, its hems cut in points, one tier over the next
+cloth.band(along, h=.03, on=f)        a flat strip: a waistband, a strap across the chest ["clavicle_l:.5@0", "spine_03@0", "spine_01@-80"]
+All take:
+  folds   gathered knife box inverted accordion flounce (flat at its seam, wavy at its hem) draped flat
+  full=2  cloth to its line's length   wide=  one fold, m   sewn=  how far down pleats are stitched shut   uneven=0..1
+  flare=  wider by this a metre down   stand=  degrees it stands off its line at first (a ruffle 35, a ruff 90)   out=  m off the body   up=True  goes up
+  cut="straight"|"points"|"scallops", points=8 round, deep=.1   tiers=3, lap=.3   train=.5  longer behind   slant=.3  longer at its left
+  band=.03  a flat band over its seam   head=.01  a gathered edge standing past it   fabric= t= seed= as cloth.* (art_spec("cloth"))
+Put on with f.add(piece, mat); swing=1 for skirts and drapes. Each lies on what was put on before it.
+Sewn on, for any of these and cloth.wear; add each beside its cloth, in its own material:
+  c.row("star4", "hem", size=.03, up=.012)   flat shapes that go over the folds: one for each pleat, else n= or every=
+     star4 petal leaf scale drop disc star diamond heart cross shield chevron .., an outline [(x, y), ..] from -1 to 1,
+     or a solid (a stud, a bead, a tassel): its z out of the cloth, its y up it
+  c.ribbon("hem", w=.012, up=.006)   c.cord("hem", .003) piping   edges: hem band (a skirt's) neck cuff waist front
+```
+s = cloth.skirt(.42, on=f)
+f.add(s, "Red", swing=1); f.add(s.row("star4", size=.04, up=.03), "White"); f.add(s.ribbon(w=.006), "White")
+f.add(cloth.puff(on=f), "Satin"); f.add(cloth.frill("upperarm:.62", h=.04, on=f, band=.02), "Red")
+```"#;
+
 pub fn topic(name: &str) -> Option<&'static str> {
     Some(match name {
         "" | "core" => CORE,
@@ -574,6 +600,7 @@ of: the model, clip, garment or bone, when that check fails in several places. u
 Texture findings: uv_overlap, uv_outside, uv_stretch, unpainted, texels, texture_size, texture_memory, black, white, bake_miss."#,
         "textures" => TEXTURES,
         "cloth" => CLOTH,
+        "sewing" | "dressmaking" | "pleats" | "ruffles" => SEWING,
         "physics" => crate::physics::SPEC,
         "layout" => r#"put(mesh, at, yaw) lines are the level. art_query(recipe, {"layout": true}) reports things that float
 (more than 2 mm from anything and above the floor), pass through each other, or leave [room]. clearance gives

@@ -32,6 +32,7 @@ pub mod solid;
 pub mod spec;
 pub mod tex;
 mod star_cloth;
+mod star_sew;
 mod star_model;
 mod star_solid;
 mod star_act;
@@ -82,7 +83,7 @@ fn globals() -> starlark::environment::Globals {
         .with_namespace("path", star_model::paths)
         .with_namespace("world", star_world::worlds)
         .with_namespace("tex", star_tex::tex)
-        .with_namespace("cloth", star_cloth::cloth_calls)
+        .with_namespace("cloth", |b: &mut GlobalsBuilder| { star_cloth::cloth_calls(b); star_sew::sew_calls(b) })
         .with_namespace("physics", star_physics::physics)
         .build()
 }

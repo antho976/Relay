@@ -895,6 +895,21 @@ A cloth's own pattern is its layout: both sides and the hem go to the texture as
 picture and not two hundred, the weave runs straight, and `tex.engrave` borders its hem and goes on across a garment's seams. A piece that was laid
 flat by force and lies over itself is unrolled anew as any other surface is.
 
+### Cloth sewn in folds
+
+Pleats, gathers, ruffles, tiers and puffed sleeves (`cloth/sew.rs`, `star_sew.rs`; options in `relay-art spec sewing`) are not dropped. A solver
+finds how cloth lies; how it was folded and stitched is known, and worked out it is there in a third of a second with no fold through another.
+
+- **A sheet, then folds.** From its line on what is worn a smooth sheet goes down over the hull of everything under it: straight over a hollow,
+  out over a ledge, along the floor when it is longer than that (a train). Each row of the cloth is then folded in the plane across it: soft folds by how much
+  longer the cloth is than the row, small by a seam and broad below; pressed pleats as strips of one length, each opening as far as the sheet widens.
+  Rows keep the order of their layers, so they cannot cross, and tiers are made from the inside out, each lifted by what lies under it.
+- **It moves as one.** Every point goes along with the sheet under it, on a grid of 3 cm: all layers over one place have one weight. A pleat
+  stays a pleat in stride, and only the grid is worked out for a clip.
+- **What is sewn on** (`cloth/row.rs`): `row()` cuts a flat shape out of the cloth itself by where the flat pattern has it, `ribbon()` a strip along an edge.
+  They go over folds as the cloth does, for `cloth.wear` as well. In pressed pleats there is one shape on each pleat's own face.
+- What would take more than 160,000 points is refused with the width that would do.
+
 ### Cloth that swings
 
 ```python

@@ -194,6 +194,38 @@ pub enum Extra {
     Zip { w: f64 },
     Belt { w: f64, t: f64 },
     Buckle { w: f64 },
+    /// Things sewn on in a row along an edge.
+    Row(Box<Row>),
+    /// A ribbon along an edge.
+    Ribbon(Edging),
+}
+
+/// A row of flat shapes or of solids along an edge of a cloth.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Row {
+    /// A flat shape's outline, from -1 to 1; or a solid, its z out of the cloth and its y up it.
+    pub outline: Vec<[f64; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub solid: Option<Shape>,
+    pub along: String,
+    /// How large, how many in all, how far apart: one for each pleat when neither is said, and side by side with room between where there are none.
+    pub size: f64,
+    pub n: u32,
+    pub every: f64,
+    /// From the edge to its foot, and how many degrees it is turned.
+    pub up: f64,
+    pub turn: f64,
+    /// As thick as the cloth when 0.
+    pub t: f64,
+}
+
+/// A ribbon `w` wide, `up` from the edge.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Edging {
+    pub along: String,
+    pub w: f64,
+    pub up: f64,
+    pub t: f64,
 }
 
 /// Everything the simulation depends on, and so its key.
@@ -239,6 +271,52 @@ pub enum Cut {
     Wear(Box<Wear>),
     Hang(Box<Hang>),
     Scarf(Box<Scarf>),
+    Sewn(Box<Sewing>),
+}
+
+/// Cloth sewn in folds along a line of a body or an edge of a garment ([`crate::cloth::sew`]). Lengths are in metres.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Sewing {
+    /// A seam's name ("waist"), one place it goes round ("thigh_l:.3"), two or more that a line goes through, or the
+    /// name of an edge of `edge`.
+    pub along: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edge: Option<Shape>,
+    /// Where its other end is held as well: a puff.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    /// One of [`crate::cloth::sew::FOLDS`].
+    pub folds: String,
+    /// How long it is, how far it goes on past its line the other way, and how wide a flat band over its seam is.
+    pub h: f64,
+    pub head: f64,
+    pub band: f64,
+    /// How much cloth there is to its line's length; how wide a fold is, 0 as the cloth would; how far down pleats are sewn.
+    pub full: f64,
+    pub wide: f64,
+    pub sewn: f64,
+    /// How much wider it gets each metre down, how many degrees it stands off its line at first, how far a puff stands off the arm.
+    pub flare: f64,
+    pub stand: f64,
+    pub bulge: f64,
+    /// It goes up from its line.
+    pub up: bool,
+    /// `straight`, `points` or `scallops`, how many, and how deep they are cut.
+    pub hem: String,
+    pub points: u32,
+    pub deep: f64,
+    /// Rows of it one over the other, and what share of each the one above covers.
+    pub tiers: u32,
+    pub lap: f64,
+    /// How much longer it is behind, and at its one side than at its other.
+    pub train: f64,
+    pub slant: f64,
+    /// How far off what is under it.
+    pub out: f64,
+    /// How unlike each other its folds are, 0 to 1.
+    pub uneven: f64,
+    /// The flare was not asked for: less of it where the cloth would have none left for folds.
+    pub free: bool,
 }
 
 /// Cloth hung from a line of places on a body, the first of what it falls on.

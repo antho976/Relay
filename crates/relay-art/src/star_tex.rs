@@ -246,7 +246,7 @@ const KINDS: [(&str, Kind); 20] = [
 ];
 
 /// Flat shapes to stamp, in a square from -1 to 1.
-fn shape(name: &str) -> anyhow::Result<Vec<Vec<[f64; 2]>>> {
+pub fn shape(name: &str) -> anyhow::Result<Vec<Vec<[f64; 2]>>> {
     let round = |n: usize, r: &dyn Fn(usize) -> f64, from: f64| -> Vec<[f64; 2]> { (0..n).map(|i| { let a = (from + i as f64 / n as f64 * 360.).to_radians(); [a.cos() * r(i), a.sin() * r(i)] }).collect() };
     let mirrored = |half: &[[f64; 2]]| -> Vec<[f64; 2]> { half.iter().copied().chain(half.iter().rev().filter(|p| p[0] != 0.).map(|p| [-p[0], p[1]])).collect() };
     Ok(match name {

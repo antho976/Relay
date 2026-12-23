@@ -555,7 +555,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                             sway_of[k] = o.0;
                         } else {
                             let name = crate::cloth::kind(&p.shape).unwrap_or_else(|| p.mat.to_lowercase());
-                            sways.push(super::swing::garment(&name, s, fabric, sewn, &sheet, (&skin, &still), &f).map_err(|e| fault(&p.span, e))?);
+                            sways.push(if super::swing::falls(sewn, &f) { super::swing::garment(&name, s, fabric, sewn, &sheet, (&skin, &still), &f) } else { super::swing::hung(&name, s, fabric, sewn, &sheet, if still.mesh.faces() > 0 { &still } else { &skin }, &f) }.map_err(|e| fault(&p.span, e))?);
                             sway_of[k] = sways.len() as u32;
                             sheets.push((sway_of[k], sewn.points.clone()));
                         }
