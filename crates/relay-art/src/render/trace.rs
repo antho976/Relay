@@ -628,17 +628,22 @@ impl Scene {
                     if r.one() < often {
                         if let Some(b) = p.s.bounce(v, 0.5, [0.; 2], 0., None) {
                             let mut back = Way { keep: mul(t.keep, f / often), told: true, ..t.clone() };
-                            if self.sent(&mut back, &p, b, None, clear, out, rules, &mut r) {
+                            if self.sent(&mut back, &p, b, None, clear) {
                                 self.go(back, out, rules, &mut r, places);
                             }
                         }
                     }
                     let Some(b) = p.s.bounce(v, 0.5, [0.; 2], 1., None) else { return };
                     t.keep = mul(t.keep, 1. - f);
-                    self.sent(&mut t, &p, b, None, clear, out, rules, &mut r);
+                    self.sent(&mut t, &p, b, None, clear);
                     continue;
                 }
             }
+            // Under a soft surface light wanders before it comes out again: its matte part is lit where that is, and only its shine here.
+            let under = (mat.soft > 0. && p.s.glass <= 0.).then(|| p.s.halves(v[2])).filter(|(matte, _)| most(*matte) > 0.).map(|(matte, rest)| {
+                p.s.bare = true;
+                (matte, if rest > 0. { (most(matte) / (most(matte) + rest)).clamp(0.1, 0.9) } else { 1. })
+            });
             // Nor from inside glass, where every light is through a border that bends its way.
             let aims = !p.s.is_mirror() && !((clear || !p.front) && p.s.glass >= 1.);
             let odds = aims.then(|| self.lights.odds(p.at, if p.s.glass > 0. || p.s.over > 0. { None } else { Some(p.ng) }));
@@ -646,9 +651,24 @@ impl Scene {
                 let l = by(t.keep, self.aimed(&p, v, o, rules, r));
                 out.light = add(out.light, if t.bounced > 0 { dimmed(l, rules.clamp) } else { l });
             }
-            let (pick, u, side) = (r.one(), r.two(), r.one());
-            let Some(b) = p.s.bounce(v, pick, u, side, mat.table.as_deref()) else { return };
-            if !self.sent(&mut t, &p, b, odds, clear, out, rules, r) {
+            let (mut pick, u, side) = (r.one(), r.two(), r.one());
+            let mut wanders = None;
+            if let Some((matte, often)) = under {
+                if pick < often {
+                    wanders = Some(mul(matte, 1. / often));
+                } else {
+                    pick = (pick - often) / (1. - often);
+                    t.keep = mul(t.keep, 1. / (1. - often));
+                }
+            }
+            let goes = match wanders {
+                Some(matte) => self.under(&mut t, &p, matte, out, rules, r),
+                None => {
+                    let Some(b) = p.s.bounce(v, pick, u, side, mat.table.as_deref()) else { return };
+                    self.sent(&mut t, &p, b, odds, clear)
+                }
+            };
+            if !goes {
                 return;
             }
             if depth > 3 {
@@ -662,9 +682,7 @@ impl Scene {
     }
 
     /// Sends a path on from a point the way it bounced; false when it ends there.
-    #[allow(clippy::too_many_arguments)]
-    fn sent(&self, t: &mut Way, p: &Point, b: Bounce, odds: Option<Odds>, clear: bool, out: &mut Seen, rules: &Rules, r: &mut Sampler) -> bool {
-        let mat = &self.mats[p.mat as usize];
+    fn sent(&self, t: &mut Way, p: &Point, b: Bounce, odds: Option<Odds>, clear: bool) -> bool {
         let mut way = p.world(b.way);
         // A smooth side can send light into a flat face it should leave by: it leaves it all the same.
         let slant = dot(way, p.ng);
@@ -678,20 +696,6 @@ impl Scene {
         t.past &= b.glass && !on;
         if !on && !p.s.thin && b.glass {
             if p.front { t.inside.put(p.mat) } else { t.inside.take(p.mat) }
-        }
-        // Under a soft surface light wanders before it comes out again.
-        if mat.soft > 0. && on && !b.glass && b.alpha >= 1. {
-            let Some((q, n, k)) = self.wander(p, p.s.color, mat.soft, r) else { return false };
-            // Its colour was in the bounce; what comes out has it from the way it went.
-            t.keep = std::array::from_fn(|i| t.keep[i] / p.s.color[i].max(1e-4) * k[i]);
-            let pt = Point { at: q, ng: n, ns: n, across: frame(n), s: Surface::matte([1.; 3]), emit: [0.; 3], front: true, mat: p.mat, lift: q };
-            let odds = self.lights.odds(q, Some(n));
-            out.light = add(out.light, by(t.keep, self.aimed(&pt, [0., 0., 1.], &odds, rules, r)));
-            let w = cosine(r.two());
-            (t.o, t.d) = (off(q, n), pt.world(w));
-            t.last = Some((q, odds, w[2] * std::f32::consts::FRAC_1_PI));
-            (t.eye, t.through, t.least, t.bounced, t.parting) = (false, false, 0.25, t.bounced + 1, 1.);
-            return true;
         }
         if b.glass && clear {
             // Still the same look, or the same aim, gone on through it.
@@ -707,6 +711,23 @@ impl Scene {
             t.parting = t.parting.max(b.alpha);
         }
         (t.o, t.d) = (p.start(way), way);
+        true
+    }
+
+    /// Sends a path on under a soft surface, from where it comes out again; false when it does not. `matte`: what
+    /// its matte part gives back.
+    fn under(&self, t: &mut Way, p: &Point, matte: V3, out: &mut Seen, rules: &Rules, r: &mut Sampler) -> bool {
+        let Some((q, n, k)) = self.wander(p, p.s.color, self.mats[p.mat as usize].soft, r) else { return false };
+        // Its colour is in what it gives back; what comes out has it from the way it went.
+        t.keep = std::array::from_fn(|i| t.keep[i] * matte[i] / p.s.color[i].max(1e-4) * k[i]);
+        t.past = false;
+        let pt = Point { at: q, ng: n, ns: n, across: frame(n), s: Surface::matte([1.; 3]), emit: [0.; 3], front: true, mat: p.mat, lift: q };
+        let odds = self.lights.odds(q, Some(n));
+        out.light = add(out.light, by(t.keep, self.aimed(&pt, [0., 0., 1.], &odds, rules, r)));
+        let w = cosine(r.two());
+        (t.o, t.d) = (off(q, n), pt.world(w));
+        t.last = Some((q, odds, w[2] * std::f32::consts::FRAC_1_PI));
+        (t.eye, t.through, t.least, t.bounced, t.parting) = (false, false, 0.25, t.bounced + 1, 1.);
         true
     }
 

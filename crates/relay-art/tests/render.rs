@@ -111,6 +111,22 @@ fn a_white_ball_in_white_light_is_not_there() {
     close(mean(&f, |i| f.subject[i] > 0.99), 0.5, 0.01, "grey");
 }
 
+/// Skin and wax are lit where light comes out of them again, once: as bright as the same colour of stone, by a lamp as by the sky.
+#[test]
+fn what_light_wanders_in_is_no_brighter_than_stone() {
+    let b = ball();
+    for (what, shine) in [("wax", 0.), ("skin", 0.04)] {
+        let stone = Material { color: [0.6; 3], shine, rough: 0.5, ..Default::default() };
+        let soft = Material { soft: 0.002, ..stone.clone() };
+        let lamp = || vec![Light::sun([0., -1., 0.4], 2., [3.; 3])];
+        for (light, lamps, world) in [("lamp", true, 0.), ("sky", false, 1.)] {
+            let of = |m: &Material| { let f = film(&[(&b, m.clone())], if lamps { lamp() } else { Vec::new() }, World::even([world; 3]), None, &View::default(), true, 128); mean(&f, |i| f.subject[i] > 0.99) };
+            let (hard, soft) = (of(&stone)[1], of(&soft)[1]);
+            assert!((soft / hard - 1.).abs() < 0.12, "{what} by {light}: {soft} against {hard}");
+        }
+    }
+}
+
 #[test]
 fn lamps_give_the_light_their_numbers_say() {
     let floor = slab(1., 0.);
