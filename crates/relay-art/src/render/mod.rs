@@ -5,7 +5,9 @@
 pub mod ask;
 pub mod calls;
 pub mod draw;
+pub mod exr;
 pub mod eye;
+pub mod flame;
 pub mod light;
 pub mod material;
 pub mod pool;

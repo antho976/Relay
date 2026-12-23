@@ -628,7 +628,7 @@ numbers whether to look again. A picture whose ask, models and textures have not
 
 - **Light:** every surface aims for a lamp and follows a bounce, weighed against each other; lamps
   are areas, balls, spots, suns, glowing surfaces and the world (a sky, soft windows in it, or a
-  `.hdr`). Watts are Blender's. The sets (`studio`, `product`, `icon`, `day`, `sunset`, `night`,
+  `.hdr` or `.exr` photograph). Watts are Blender's. The sets (`studio`, `product`, `icon`, `day`, `sunset`, `night`,
   `soft`) stand round the camera and grow with the subject.
 - **Surfaces:** glTF's metal and roughness with its textures, a clear coat, glass that is rough or
   coloured by depth, thin panes, light under skin and wax, vertex wear and dirt. No light is made or
@@ -655,6 +655,13 @@ numbers whether to look again. A picture whose ask, models and textures have not
   Draw such a sprite with `light="soft"`, or the light in it and the game's will not agree. Glass counts as a surface.
 - **Bumps by code:** a material, or the floor, may be a `tex.tile` of the recipe (`{"tile": "T_Hammered", "like": "Gold"}`),
   laid by the model's UVs (metres on all shapes but `uv="wrap"` ones).
+- **Motion blur is in the rays** (`shutter=.5`: open for half a frame; off unless said). Each path has a moment of its own,
+  and meets things, lights and camera as they are then, so shadows, mirrors and clear edges blur with them. What goes about is
+  kept at 3 to 33 moments, as many as its way needs to be true to 0.3 px (a sword's arc is an arc), in one tree whose boxes and corners go from each to the
+  next (`relay-mesh`'s `Moving`); what stands still stays in the plain one. It goes about by a clip (skin, swinging cloth and
+  face shapes; a loop runs on past its end, another clip stands still there), by a thing's `speed` and `spin`, or by the
+  camera's `spin`, `pan` and `speed`. In films it is of a frame, `art_film` has it too (its own quick pictures, up to 32 for each).
+  A disc that goes by covers each pixel for as long as it was there (a test).
 - **Same ask, same bytes,** on any number of threads, unless the clock stopped it (`stopped_by: time`).
 
 Time and memory (release build, 16 threads, other work running) are in `docs/perf/ART-RENDERS-2026-12-21.md`:
@@ -665,8 +672,13 @@ all under 270 MB. A large picture is drawn and cleaned in bands, so its size cos
 texture has, so a colour or a wear tried out is seen in a second; the whole pictures are made when a render, a build or an export wants them.
 A recipe's own `size` is made small for it, keeping its shape.
 
-Not done: `.exr` skies (`.hdr` is read), hair,
-motion blur, displacement, lamps seen through `caustics=False` glass as bright patterns, and an
+`.exr` is read by our own code (`render/exr.rs`): one part, lines or tiles, half, float or whole numbers, plain, RLE, ZIP, PIZ or PXR24;
+B44, DWA, several parts and deep pictures are refused with what to save instead.
+
+Weak: haze, smoke and motes are not blurred by `shutter` (they are drawn as in the middle of it), and a way is
+made of 32 straight pieces at most: what goes all the way round in one frame, 500 px across, is about a pixel off its circle.
+
+Not done: hair, displacement, lamps seen through `caustics=False` glass as bright patterns, and an
 alpha of its own for each colour.
 
 ## Atmosphere
@@ -687,8 +699,18 @@ render("Saint", of=["SK_Saint", "SM_Censer"], mood="saint", smoke="SM_Censer")
   cleaning filter: it cannot blotch.
 - **Smoke** (`incense smoke steam chimney dust fire torch explosion magic`) is a real simulation: air on a
   grid of 48 to 96 places across, made free of pressure by multigrid, with its whirls kept up, and one to
-  two million points carried by it, so that a thread stays a thread. Fire gives light. From a name it leaves the top of
+  two million points carried by it, so that a thread stays a thread. From a name it leaves the top of
   that thing, a chain it hangs by left aside; from a bone it follows it. A cloud is made once in a process and kept.
+- **Smoke goes round what stands there** (`fluid/walls.rs`): the picture's things, and figures in their pose, are in the air's grid by how
+  open the sides of its cells are, so a sheet thinner than a cell stops it too. No air goes through a shut side; a point that meets a triangle
+  goes along it, so none gets through however thin it is (a test: exactly none above a ceiling 2 mm thick). Under a ceiling the box is as low as that and as
+  much wider, for there it spreads. In a film, figures and things part the smoke as they move. It is kept by what stood there. `solid=False` turns it off,
+  and with nothing near the picture is the same to the byte.
+- **Fire gives light by its own shape** (`render/flame.rs`): paths aim for where it burns, in some thirty places up its height, more often for
+  the parts that are near; close by, where that is a poor way, what a path finds along its own line through the fire counts instead,
+  each by the chance it had. It agrees with looking every way from a place by it, in it and far off (a test, within 4%).
+- **Haze turns blue far off** when asked (`haze={"much": .5, "far": True}`, or a colour): from what is sharp on to well before its end. No mood
+  has it: tried in `hero`, `moonlit` and `battle`, it made them no better.
 - **Motes** are as large as the lens would have them where the picture looks, whatever else stands far behind; near the eye they are large and soft. **Halo** is a thin ring that gives light.
   **Rays** is a beam cut by a pattern, which any spot can have (`gobo`).
 - **What a test holds it to:** white smoke in white light cannot be seen (0.01 of 255 off in the mean),
@@ -703,9 +725,9 @@ frame, and what to type into Unreal and Godot. It looks straight through the smo
 **Films** (`video=True`, or an `out` ending in `.mp4` or `.webm`): a picture that goes round its subject or plays its clip, and
 `art_film` with `video=true`. ffmpeg on PATH writes it (H.264 at a quality that hides its own work); without it an animated .png is written and a note says so.
 
-Weak: smoke does not go round what stands in its way; fire lights things by a few balls of light, so a
-wall right beside a flame is lit evenly; haze has no colour of its own by depth (blue far off): say `color`.
-Timings: `docs/perf/ART-ATMOSPHERE-2026-12-23.md`.
+Weak: what moves through smoke parts it but does not drag it along; a floor that is only `floor=` is not in smoke's way;
+haze takes on its far colour for the eye by depth and does not dim red and blue differently, as real air does.
+Timings: `docs/perf/ART-ATMOSPHERE-2026-12-23.md`, and for motion blur, solids and firelight `docs/perf/ART-LIGHT-AND-AIR-2026-12-23.md`.
 
 ## Showing it
 

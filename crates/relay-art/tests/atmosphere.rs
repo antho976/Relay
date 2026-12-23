@@ -79,6 +79,45 @@ fn no_air_is_no_change_and_same_is_same() {
     assert_ne!(a, plain);
 }
 
+/// What stands by smoke is in its way, unless told not to be; what is far off changes nothing.
+#[test]
+fn smoke_goes_round_the_things_of_a_picture() {
+    let r = Room::new("round");
+    std::fs::write(r.0.join("b.star"), "a = Asset(\"SM_Ball\")\na.lathe([(0, 0), (.3, .1), (.4, .4), (.3, .7), (0, .8)], \"White\", seg=24)\na.done()\nb = Asset(\"SM_Slab\")\nb.add(solid.box((3, 3, .05)), \"White\")\nb.done()\n").unwrap();
+    let ask = |at: Value, solid: bool, more: Value| {
+        let mut v = json!({"path": "b.star", "of": [{"of": "SM_Slab", "at": at}], "camera": {"from": [0, -4, 0.6], "to": [0, 0, 0.6]}, "smoke": {"from": [0, 0, 0], "size": 1.2, "solid": solid}, "env": [1, 1, 1], "draft": true});
+        v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        v
+    };
+    let far = json!([0, 0, 30]);
+    assert_eq!(r.picture("a.png", ask(far.clone(), true, json!({}))), r.picture("b.png", ask(far, false, json!({}))), "nothing near");
+    let above = json!([0, 0, 0.5]);
+    r.picture("on.png", ask(above.clone(), true, json!({"background": "clear"})));
+    r.picture("off.png", ask(above, false, json!({"background": "clear"})));
+    // Over the slab there is none; without, it goes on through it.
+    let high = |name: &str| { let (p, w) = r.pixels(name); let w = w as usize; p.as_chunks::<4>().0[..w * w * 45 / 100].iter().map(|c| c[3] as f32).sum::<f32>() / (w * w) as f32 };
+    assert!(high("on.png") < 0.1 && high("off.png") > 0.3, "{} {}", high("on.png"), high("off.png"));
+    // From inside of it there is no way out, which is said.
+    let a = r.ask("render", ask(json!([0, 0, 0]), true, json!({"of": [{"of": "SM_Slab", "at": [0, 0, 0], "scale": 80}], "size": 32, "samples": 2, "out": "in.png"})));
+    assert!(a["notes"].to_string().contains("no air above"), "{a}");
+    // Through a film, while it moves.
+    let a = r.ask("render", ask(json!([-2.5, 0, 0.5]), true, json!({"of": [{"of": "SM_Slab", "at": [-2.5, 0, 0.5], "speed": [4, 0, 0]}], "size": 48, "samples": 2, "video": {"seconds": 0.3, "turn": 0}, "out": "f.mp4"})));
+    assert_eq!(a["ok"], true, "{a}");
+}
+
+/// Haze takes its far colour far behind what is sharp and keeps its own before it; a mood is as it was.
+#[test]
+fn haze_turns_to_its_colour_far_off() {
+    let r = Room::new("far");
+    let at = |far: Value| json!({"of": [{"of": "SM_Ball", "at": [0, 0, 0]}], "camera": {"from": [0, -4, 0.4], "to": [0, 0, 0.4]}, "env": [1, 1, 1], "background": "#000000", "tone": "plain", "haze": {"much": 0.7, "reach": 20, "color": [1, 1, 1], "uneven": 0, "far": far}});
+    // The picture's corner, where there is haze alone, and the middle of the ball, with next to none before it.
+    let two = |name: &str, far: Value| { r.picture(name, at(far)); let (p, w) = r.pixels(name); let n = p.len() / (w * w) as usize; [2 * w + 2, w * w / 2 + w / 2].map(|i| [p[i as usize * n], p[i as usize * n + 2]].map(|x| x as f32)) };
+    let ([own, ball], [far, same], [red, _]) = (two("own.png", json!(false)), two("blue.png", json!(true)), two("red.png", json!("#ff2000")));
+    assert!((own[0] - own[1]).abs() < 4., "white haze is white: {own:?}");
+    assert!(far[1] > far[0] * 1.15 && red[0] > red[1] * 1.2, "{far:?} {red:?}");
+    assert!((ball[0] - same[0]).abs() < 8. && (ball[1] - same[1]).abs() < 8., "{ball:?} {same:?}");
+}
+
 #[test]
 fn an_effect_is_a_full_sheet_with_what_an_engine_needs() {
     let r = Room::new("sheet");

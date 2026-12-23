@@ -9,7 +9,7 @@
 //! Ways are in the surface's own space, z out of it on the side the light left it by.
 
 use super::sample::{cosine, disc};
-use relay_mesh::math::{add, dot, mul, unit, V3};
+use relay_mesh::math::{add, dot, each, mul, unit, V3};
 use std::sync::OnceLock;
 
 /// Below this a surface is a mirror (or clear glass), and light leaves it one way only.
@@ -50,8 +50,15 @@ pub struct Bounce {
     pub glass: bool,
 }
 
+#[inline]
 fn lum(c: V3) -> f32 {
     c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722
+}
+
+/// `f` of each of five layers ([`each`] for why).
+#[inline(always)]
+fn layers(a: [f32; 5], f: impl Fn(f32) -> f32) -> [f32; 5] {
+    [f(a[0]), f(a[1]), f(a[2]), f(a[3]), f(a[4])]
 }
 
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
@@ -246,9 +253,9 @@ impl Surface {
         let w = [coat, metal * lum(self.color).max(0.05), solid * shine, lum(matte), glass];
         let sum: f32 = w.iter().sum::<f32>().max(1e-6);
         // Each layer that is there is tried often enough not to be found by luck.
-        let some = w.map(|x| if x > 0. { (x / sum).max(0.1) } else { 0. });
+        let some = layers(w, |x| if x > 0. { (x / sum).max(0.1) } else { 0. });
         let sum: f32 = some.iter().sum::<f32>().max(1e-6);
-        Shares { coat: self.coat, metal, shine: if self.shine > 0. { solid } else { 0. }, matte, glass, pick: some.map(|x| x / sum) }
+        Shares { coat: self.coat, metal, shine: if self.shine > 0. { solid } else { 0. }, matte, glass, pick: layers(some, |x| x / sum) }
     }
 
     /// What its matte part sends on of the light that falls on it, and about how much all the rest does.
@@ -291,7 +298,7 @@ impl Surface {
             let far = five(c);
             let flat = |f0: f32| [f0 + (1. - f0) * far; 3];
             lobe(self.coat_alpha, s.pick[0], flat(0.04), [0.04; 3], s.coat);
-            lobe(self.alpha, s.pick[1], self.color.map(|f| f + (1. - f) * far), self.color, s.metal);
+            lobe(self.alpha, s.pick[1], each(self.color, |f| f + (1. - f) * far), self.color, s.metal);
             lobe(self.alpha, s.pick[2], flat(self.shine), [self.shine; 3], s.shine);
             let cos = l[2] * std::f32::consts::FRAC_1_PI * if self.over > 0. { 1. - self.over } else { 1. };
             for i in 0..3 {

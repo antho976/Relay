@@ -18,6 +18,18 @@ pub struct Eye {
     /// The lens's radius in metres, and how far off it is sharp.
     pub lens: f32,
     pub focus: f32,
+    /// How it goes about while the picture is taken; this is where it is half way through.
+    pub goes: Option<Goes>,
+}
+
+/// How a camera goes about in some time: round what it looks at, about itself, and along.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Goes {
+    pub about: V3,
+    /// Radians round it, as `turn` goes; to its own right and up; and metres.
+    pub spin: f32,
+    pub pan: [f32; 2],
+    pub shift: V3,
 }
 
 /// How a camera is asked for.
@@ -45,15 +57,25 @@ pub struct View {
     pub near: Option<f32>,
     /// `to` and `focus` said by name.
     pub named: [Option<Spot>; 2],
+    /// Degrees a second round what it looks at; to its right and up; and metres a second.
+    pub spin: f32,
+    pub pan: [f32; 2],
+    pub speed: V3,
 }
 
 impl Default for View {
     fn default() -> View {
-        View { turn: 30., tilt: 15., roll: 0., from: None, to: None, lens: 85., flat: false, across: None, fill: 0.86, fstop: None, focus: None, on: None, near: None, named: [None, None] }
+        View { turn: 30., tilt: 15., roll: 0., from: None, to: None, lens: 85., flat: false, across: None, fill: 0.86, fstop: None, focus: None, on: None, near: None, named: [None, None], spin: 0., pan: [0.; 2], speed: [0.; 3] }
     }
 }
 
 impl View {
+    /// How it goes about in one second, looking at `middle` when nothing else is said; nothing where it stands.
+    pub fn goes(&self, middle: V3) -> Option<Goes> {
+        let g = Goes { about: self.to.unwrap_or(middle), spin: self.spin.to_radians(), pan: self.pan.map(f32::to_radians), shift: self.speed };
+        (g.spin != 0. || g.pan != [0.; 2] || g.shift != [0.; 3]).then_some(g)
+    }
+
     /// The three ways of the camera, looking at `middle` when nothing else is said.
     pub fn ways(&self, middle: V3) -> [V3; 3] {
         let back = match self.from {
@@ -113,7 +135,7 @@ impl View {
                 }
             };
             let z = high[2] + reach.max(1e-3);
-            return Eye { at: put([mid[0], mid[1], z]), right, up, back, half: part.map(|p| p * across / 2.), flat: true, lens: 0., focus: z - near };
+            return Eye { at: put([mid[0], mid[1], z]), right, up, back, half: part.map(|p| p * across / 2.), flat: true, lens: 0., focus: z - near, goes: None };
         }
         let at = match self.from {
             Some(f) => f,
@@ -129,11 +151,28 @@ impl View {
             }
         };
         let focus = (dot(at, back) - near).max(1e-4);
-        Eye { at, right, up, back, half, flat: false, lens: self.fstop.map_or(0., |f| self.lens / 1000. / (2. * f.max(0.1))), focus }
+        Eye { at, right, up, back, half, flat: false, lens: self.fstop.map_or(0., |f| self.lens / 1000. / (2. * f.max(0.1))), focus, goes: None }
     }
 }
 
 impl Eye {
+    /// Where it is when it has gone on `by` times as far as `goes` says.
+    pub fn gone(&self, goes: &Goes, by: f32) -> Eye {
+        let about = |v: V3, a: V3, r: f32| if r == 0. { v } else { crate::rig::math::turn(crate::rig::math::axis(a, r), v) };
+        let round = |v: V3| about(v, [0., 0., 1.], goes.spin * by);
+        let own = |v: V3| round(about(about(v, self.right, goes.pan[1] * by), self.up, -goes.pan[0] * by));
+        let at = add(add(goes.about, round(sub(self.at, goes.about))), mul(goes.shift, by));
+        Eye { at, right: own(self.right), up: own(self.up), back: own(self.back), goes: None, ..*self }
+    }
+
+    /// The ray through a place of the picture, `when` (0 to 1) in the time the picture takes.
+    pub fn ray_at(&self, x: f32, y: f32, when: f32, u: impl FnOnce() -> [f32; 2]) -> (V3, V3) {
+        match &self.goes {
+            Some(g) => self.gone(g, when - 0.5).ray(x, y, u),
+            None => self.ray(x, y, u),
+        }
+    }
+
     /// The ray through a place of the picture (0 to 1 across and down).
     pub fn ray(&self, x: f32, y: f32, u: impl FnOnce() -> [f32; 2]) -> (V3, V3) {
         let (sx, sy) = ((x * 2. - 1.) * self.half[0], (1. - y * 2.) * self.half[1]);
@@ -148,6 +187,11 @@ impl Eye {
         let [a, b] = disc(u());
         let o = add(self.at, add(mul(self.right, a * self.lens), mul(self.up, b * self.lens)));
         (o, unit(sub(add(self.at, mul(d, self.focus)), o)))
+    }
+
+    /// How wide one of `across` pixels is, in metres, where a point is.
+    pub fn pixel(&self, p: V3, across: u32) -> f32 {
+        2. * self.half[0] / across as f32 * if self.flat { 1. } else { (-dot(sub(p, self.at), self.back)).max(1e-6) }
     }
 
     /// Where a point is in the picture, 0 to 1 across and down.
@@ -198,5 +242,21 @@ mod tests {
             let to = sub([0., 0., 1.], o);
             assert!(len(sub(to, mul(d, dot(to, d)))) < 1e-3 && len(sub(o, e.at)) > 1e-3);
         }
+    }
+
+    #[test]
+    fn a_camera_goes_about_as_it_is_told() {
+        let v = View { turn: 20., tilt: 10., to: Some([1., 2., 0.5]), spin: 30., ..View::default() };
+        let pts = || [[1f32, 2., 0.], [1.2, 2.3, 1.]].into_iter();
+        let e = v.fit([200, 200], pts(), [1., 2., 0.5], 1.);
+        // Round what it looks at: as a camera that stood there to begin with.
+        let (g, there) = (e.gone(&v.goes([0.; 3]).unwrap(), 2.), View { turn: 80., ..v.clone() }.ways([0.; 3]));
+        assert!(len(sub(g.back, there[2])) < 1e-5 && len(sub(g.right, there[0])) < 1e-5 && len(sub(sub(g.at, [1., 2., 0.5]), mul(g.back, len(sub(e.at, [1., 2., 0.5]))))) < 1e-4);
+        // To its right and up, what it saw goes to the left and down.
+        let p = View { spin: 0., pan: [3., 0.], ..v.clone() }.goes([0.; 3]).unwrap();
+        assert!(e.gone(&p, 1.).see([1., 2., 0.5])[0] < 0.4 && e.gone(&p, 1.).at == e.at);
+        let p = View { spin: 0., pan: [0., 3.], ..v.clone() }.goes([0.; 3]).unwrap();
+        assert!(e.gone(&p, 1.).see([1., 2., 0.5])[1] > 0.6);
+        assert!(View::default().goes([0.; 3]).is_none());
     }
 }

@@ -7,7 +7,8 @@
 //! A ray of the eye then only reads along its way, so smoke costs a picture no noise at all and little time.
 
 use super::eye::Eye;
-use super::light::Light;
+use super::flame::{Flame, PARTS};
+use super::light::{Light, Odds};
 use super::sample::{ball, hash, Sampler};
 use super::scene::Scene;
 use super::trace::Rules;
@@ -28,6 +29,8 @@ pub struct Haze {
     pub ahead: f32,
     /// Haze everywhere, and fog that lies low.
     pub layers: Vec<Layer>,
+    /// Where it begins to turn to its colour far off, the way that is, and how many metres on it has.
+    pub turns: (V3, V3, f32),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -36,6 +39,8 @@ pub struct Layer {
     pub thick: f32,
     /// What it leaves of the light it throws on.
     pub color: V3,
+    /// The same of what is far off, when that is another.
+    pub far: Option<V3>,
     /// It lies low: from this height it is half as thick each so many metres up.
     pub low: Option<[f32; 2]>,
     /// How uneven it is, and how wide its billows are.
@@ -168,8 +173,9 @@ impl Net {
                     let (mut stops, mut gives) = (0f32, [0f32; 3]);
                     for y in &h.layers {
                         let s = within * y.at(p) * y.billow(stir, p);
+                        let color = y.color(h, p);
                         stops += s;
-                        (0..3).for_each(|k| gives[k] += s * y.color[k] * (b[k] + r[k]));
+                        (0..3).for_each(|k| gives[k] += s * color[k] * (b[k] + r[k]));
                     }
                     if stops > 0. {
                         let go = (-stops * long).exp();
@@ -207,6 +213,8 @@ struct Hung {
     eye: Room,
     lamps: Room,
     rest: Room,
+    /// Which of the picture's lights its fire is, and how that is aimed for.
+    fire: Option<(usize, Arc<Flame>)>,
 }
 
 /// All that hangs in a picture's air.
@@ -265,6 +273,14 @@ impl Haze {
         if k <= 0. { 0. } else { k * self.layers.iter().map(|l| l.at(p)).sum::<f32>() }
     }
 
+    /// How much of its colour far off it has at a place.
+    #[inline]
+    fn turned(&self, p: V3) -> f32 {
+        let (from, way, long) = self.turns;
+        let t = (dot(sub(p, from), way) / long).clamp(0., 1.);
+        t * t * (3. - 2. * t)
+    }
+
     /// How much of it there is by how far from its middle.
     #[inline]
     fn within(&self, p: V3) -> f32 {
@@ -287,6 +303,14 @@ impl Layer {
     #[inline]
     fn at(&self, p: V3) -> f32 {
         self.thick * self.low.map_or(1., |[z, half]| if p[2] <= z { 1. } else { (-(p[2] - z) / half * std::f32::consts::LN_2).exp() })
+    }
+
+    /// Its colour at a place in `h`.
+    #[inline]
+    fn color(&self, h: &Haze, p: V3) -> V3 {
+        let Some(far) = self.far else { return self.color };
+        let t = h.turned(p);
+        std::array::from_fn(|k| self.color[k] + (far[k] - self.color[k]) * t)
     }
 
     fn billow(&self, stir: &Stir, p: V3) -> f32 {
@@ -319,7 +343,7 @@ impl Hung {
         let long = c.n.iter().copied().max().unwrap_or(2);
         let eye = Room::of(lo, hi, ((long as f32 * 0.5 * fine) as usize).clamp(8, 160), 4);
         let coarse = Room::of(lo, hi, ((28. * fine) as usize).max(8), 4);
-        Hung { soft, soft_n: n, lo, hi, step: c.step * puff.size, eye, lamps: coarse.clone(), rest: coarse, puff }
+        Hung { soft, soft_n: n, lo, hi, step: c.step * puff.size, eye, lamps: coarse.clone(), rest: coarse, fire: None, puff }
     }
 
     /// In the cloud's own places.
@@ -379,6 +403,33 @@ impl Hung {
         (-sum * self.puff.thick).exp()
     }
 
+    /// Its fire as a light: what burns in it, in fewer places.
+    fn flame(&self) -> Option<Flame> {
+        const FEW: usize = 36;
+        let c = &self.puff.cloud;
+        let by = c.n.iter().max()?.div_ceil(FEW);
+        let n = c.n.map(|n| n.div_ceil(by));
+        let burns: Vec<V3> = (0..n[2]).into_par_iter().flat_map_iter(|z| {
+            let mut layer = vec![[0f32; 3]; n[0] * n[1]];
+            for k in z * by..((z + 1) * by).min(c.n[2]) {
+                for y in 0..c.n[1] {
+                    let row = c.n[0] * (y + c.n[1] * k);
+                    for x in (0..c.n[0]).filter(|x| c.thick[row + x] > 1e-3 && c.heat[row + x] > 0.1) {
+                        let o = &mut layer[x / by + n[0] * (y / by)];
+                        // As the eye sees it, between the middles of places too.
+                        for j in 0..8 {
+                            let q = [x, y, k].map(|x| x as f32 + 0.25);
+                            let q = [q[0] + (j & 1) as f32 * 0.5, q[1] + (j >> 1 & 1) as f32 * 0.5, q[2] + (j >> 2) as f32 * 0.5];
+                            *o = add(*o, self.burns(q, c.at(q)));
+                        }
+                    }
+                }
+            }
+            layer
+        }).map(|b| mul(b, 1. / (8 * by * by * by) as f32)).collect();
+        Flame::new(self.lo, self.step * by as f32, n, &burns)
+    }
+
     /// Its own light at a place, a metre of it.
     fn burns(&self, q: V3, thick: f32) -> V3 {
         let h = self.puff.cloud.hot(q);
@@ -395,15 +446,26 @@ impl Hung {
 pub struct Way {
     pub lets: f32,
     pub light: V3,
+    /// What of a fire's own light a path is to count; the eye's is with the rest.
+    pub fire: V3,
 }
 
 /// Who asks: the eye, a path that has met something, or the air itself while it is worked out.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Who {
+pub enum Who<'a> {
     Eye,
-    /// `true` where fire is not aimed for, and has to be met.
-    Path(bool),
+    Path(Fire<'a>),
     Self_,
+}
+
+/// What of the fire on its way a path counts.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Fire<'a> {
+    None,
+    /// None was aimed for.
+    All,
+    /// Its share, by the odds of each light where it comes from and the chance it had of going this way.
+    Share(&'a Odds, f32),
 }
 
 impl Air {
@@ -422,53 +484,30 @@ impl Air {
 
     pub fn bytes(&self) -> usize {
         let r = |r: &Room| r.v.len() * 16;
-        self.net.as_ref().map_or(0, |n| n.sums.len() * 16) + r(&self.lamps) + r(&self.rest) + self.hung.iter().map(|h| h.puff.cloud.bytes() + h.soft.len() * 4 + r(&h.eye) + r(&h.lamps) + r(&h.rest)).sum::<usize>()
+        self.net.as_ref().map_or(0, |n| n.sums.len() * 16) + r(&self.lamps) + r(&self.rest) + self.hung.iter().map(|h| h.puff.cloud.bytes() + h.fire.as_ref().map_or(0, |f| f.1.bytes()) + h.soft.len() * 4 + r(&h.eye) + r(&h.lamps) + r(&h.rest)).sum::<usize>()
     }
 
-    /// Fire lights what is round it: a few balls of light where most of it burns, for paths to aim at.
-    pub fn lamps(&self) -> Vec<Light> {
-        let mut out = Vec::new();
-        for h in &self.hung {
-            let c = &h.puff.cloud;
-            if h.puff.glow <= 0. || c.heat.is_empty() {
-                continue;
-            }
-            const PARTS: usize = 3;
-            let mut sums = [([0f64; 3], [0f64; 3], 0f64); PARTS];
-            let cell = (h.step as f64).powi(3);
-            for (i, _) in c.thick.iter().enumerate().filter(|(i, t)| **t > 1e-3 && c.heat[*i] > 0.1) {
-                let q = [i % c.n[0], i / c.n[0] % c.n[1], i / (c.n[0] * c.n[1])];
-                let p: V3 = std::array::from_fn(|k| q[k] as f32 + 0.5);
-                let e = h.burns(p, c.thick[i]);
-                let l = (e[0] * 0.3 + e[1] * 0.6 + e[2] * 0.1) as f64;
-                // By height above its source: a flame is taller than it is wide.
-                let up = (h.lo[2] + p[2] * h.step - h.puff.at[2]) / (h.puff.size * 0.4);
-                let s = &mut sums[((up.max(0.) * PARTS as f32) as usize).min(PARTS - 1)];
-                for k in 0..3 {
-                    s.0[k] += e[k] as f64 * cell;
-                    s.1[k] += (h.lo[k] + p[k] * h.step) as f64 * l;
-                }
-                s.2 += l;
-            }
-            for (power, at, l) in sums {
-                if l <= 0. {
-                    continue;
-                }
-                let at = at.map(|x| (x / l) as f32);
-                let r = h.puff.size * 0.05;
-                let mut lamp = Light::ball(at, r, [1.; 3]);
-                // All that a metre of it gives in every way, from a ball that looks the same all round.
-                lamp.glow = power.map(|p| (p / (PI * r * r) as f64) as f32);
-                lamp.ghost = true;
-                out.push(lamp);
+    /// Fire lights what is round it: put among the lights, as long as there are fewer than `most`, for paths to aim at.
+    pub fn lamps(&mut self, lights: &mut Vec<Light>, most: usize) {
+        for h in self.hung.iter_mut().filter(|h| h.puff.glow > 0. && !h.puff.cloud.heat.is_empty()) {
+            if let Some(f) = h.flame().filter(|_| lights.len() < most) {
+                let f = Arc::new(f);
+                h.fire = Some((lights.len(), f.clone()));
+                lights.push(Light::fire(f));
             }
         }
-        out
     }
 
     /// How much of a lamp's light gets from one end to the other.
     pub fn lets(&self, o: V3, d: V3, far: f32) -> f32 {
         self.haze.as_ref().map_or(1., |h| h.lets(o, d, far)) * self.hung.iter().map(|h| h.lets(o, d, far)).product::<f32>()
+    }
+
+    /// As it is with no light in it but its own.
+    #[cfg(test)]
+    pub fn unlit(mut self) -> Air {
+        self.ready = true;
+        self
     }
 
     pub fn ready(&self) -> bool {
@@ -477,7 +516,7 @@ impl Air {
 
     /// Along a ray: what gets through, and the light the air sends along it. `u` shifts where it looks.
     pub fn along(&self, o: V3, d: V3, far: f32, who: Who, u: f32) -> Way {
-        let mut out = Way { lets: 1., light: [0.; 3] };
+        let mut out = Way { lets: 1., light: [0.; 3], fire: [0.; 3] };
         let haze = self.haze.as_ref().and_then(|h| Some((h, balled(h.mid, h.reach, o, d, far)?)));
         let mut spans: [Option<[f32; 2]>; 8] = [None; 8];
         let (mut t, mut end) = haze.map_or((f32::MAX, 0.), |h| (h.1[0], h.1[1]));
@@ -501,7 +540,15 @@ impl Air {
             from = known[3].max(1e-4);
             if !any {
                 let k = n.sum(add(o, mul(d, end))).to();
-                return Way { lets: (k[3] / from).min(1.), light: std::array::from_fn(|i| ((k[i] - known[i]) / from).max(0.)) };
+                return Way { lets: (k[3] / from).min(1.), light: std::array::from_fn(|i| ((k[i] - known[i]) / from).max(0.)), fire: [0.; 3] };
+            }
+        }
+        let mut picks = [[0f32; PARTS]; 8];
+        if let Who::Path(Fire::Share(..)) = who {
+            for ((q, s), h) in picks.iter_mut().zip(&spans).zip(&self.hung) {
+                if let (Some(_), Some((_, f))) = (s, &h.fire) {
+                    *q = f.picks(o);
+                }
             }
         }
         let per = d.map(|x| 1. / if x.abs() < 1e-9 { 1e-9 } else { x });
@@ -533,7 +580,7 @@ impl Air {
             let go = go.min(end - t).max(1e-7);
             let p = add(o, mul(d, t + go * 0.5));
             t += go;
-            let (mut stops, mut gives) = (0f32, [0f32; 3]);
+            let (mut stops, mut gives, mut burns) = (0f32, [0f32; 3], [0f32; 3]);
             if let (None, Some((h, [a, b]))) = (net, haze) {
                 if t - go * 0.5 >= a && t - go * 0.5 <= b {
                     let within = h.within(p);
@@ -541,14 +588,15 @@ impl Air {
                         let l = add(self.lamps.at(p), self.rest.at(p));
                         for y in &h.layers {
                             let s = within * y.at(p);
+                            let color = y.color(h, p);
                             stops += s;
-                            (0..3).for_each(|k| gives[k] += s * y.color[k] * l[k]);
+                            (0..3).for_each(|k| gives[k] += s * color[k] * l[k]);
                         }
                     }
                 }
             }
             if near {
-                for (h, _) in self.hung.iter().zip(inside).filter(|(_, i)| *i) {
+                for (n, h) in self.hung.iter().enumerate().take(8).filter(|(n, _)| inside[*n]) {
                     let q = h.own(p);
                     let thick = if eye { h.puff.cloud.at(q) } else { h.softly(p) };
                     if thick <= 1e-5 {
@@ -558,8 +606,18 @@ impl Air {
                     let l = add(h.rest.at(p), if eye { h.eye.at(p) } else { h.lamps.at(p) });
                     stops += s;
                     (0..3).for_each(|k| gives[k] += s * h.puff.color[k] * l[k]);
-                    if h.puff.glow > 0. && matches!(who, Who::Eye | Who::Path(true)) {
-                        gives = add(gives, h.burns(q, thick));
+                    if h.puff.glow > 0. {
+                        match (who, &h.fire) {
+                            (Who::Eye, _) => gives = add(gives, h.burns(q, thick)),
+                            (Who::Path(Fire::All), _) | (Who::Path(Fire::Share(..)), None) => burns = add(burns, h.burns(q, thick)),
+                            (Who::Path(Fire::Share(odds, pdf)), Some((i, f))) => {
+                                // The chance of having aimed for this very place, against that of having come by it.
+                                let on = t - go * 0.5;
+                                let (a, b) = (odds[*i] * f.chance(&picks[n], p) * on * on, pdf / f.deep);
+                                burns = add(burns, mul(h.burns(q, thick), b * b / (a * a + b * b).max(1e-30)));
+                            }
+                            _ => {}
+                        }
                     }
                 }
             }
@@ -567,6 +625,7 @@ impl Air {
             if stops > 0. {
                 let k = out.lets * (1. - left) / stops;
                 (0..3).for_each(|i| out.light[i] += gives[i] * k);
+                (0..3).for_each(|i| out.fire[i] += burns[i] * k);
             }
             if let Some(n) = net {
                 let k = n.sum(add(o, mul(d, t))).to();
@@ -591,15 +650,22 @@ impl Scene {
         let mut sum = [0f32; 3];
         for i in 0..many {
             let mut r = Sampler::new(seed, 0x6169_7221, 7, i);
+            if self.moves() {
+                r = r.timed();
+            }
             let u = r.two();
             // Lamps are taken in turn, each as often as it is worth.
             let pick = (i as f32 + r.one()) / many as f32;
-            let Some(f) = self.lights.aim(p, &odds, pick.min(0.999_999), u) else { continue };
+            let Some(f) = self.aim(p, &odds, pick.min(0.999_999), u, r.when) else { continue };
             let far = if f.aim.far == f32::MAX { f32::MAX } else { f.aim.far * 0.9998 };
             let k = match to { Some((to, g)) => ahead(g, -dot(f.aim.way, to)), None => 1. / (4. * PI) };
-            let open = self.open(p, f.aim.way, far, false).0;
+            let open = self.open(p, f.aim.way, far, false, r.when).0;
             // What the world gives a path finds as well: each has its share.
-            let share = if to.is_some() || f.aim.sole { 1. } else { let (a, b) = (f.aim.pdf, 1. / (4. * PI)); a * a / (a * a + b * b) };
+            let share = if f.aim.deep > 0. {
+                // Within a fire, what is next to a place would be all it got, now and then.
+                let near = 0.3 * f.aim.deep;
+                f.aim.far * f.aim.far / (f.aim.far * f.aim.far + near * near)
+            } else if to.is_some() || f.aim.sole { 1. } else { let (a, b) = (f.aim.pdf, 1. / (4. * PI)); a * a / (a * a + b * b) };
             (0..3).for_each(|c| sum[c] += f.aim.glow[c] * open[c] * k * share / f.aim.pdf);
         }
         mul(sum, 1. / many as f32)
@@ -627,6 +693,9 @@ impl Scene {
                 let mut backs = 0;
                 let seen: Vec<Ray> = (0..rays).map(|k| {
                     let mut r = Sampler::new(s, 11, 3, k as u32);
+                    if self.moves() {
+                        r = r.timed();
+                    }
                     let d = ball(r.two());
                     let (far, light, front) = self.around(p, d, &odds, rules, &mut r);
                     backs += !front as usize;

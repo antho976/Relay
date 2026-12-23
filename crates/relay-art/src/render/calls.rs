@@ -283,7 +283,7 @@ impl Service {
             None => None,
             Some(WorldAsk::Even(c)) => Some(World::even(*c)),
             Some(WorldAsk::Sky(s)) => Some(s.world()),
-            Some(WorldAsk::File { path, turn, power }) => Some(World::read_hdr(&reader.bytes(path).map_err(fail)?).map_err(|e| fail(format!("{path}: {e}")))?.turned(*turn, *power)),
+            Some(WorldAsk::File { path, turn, power }) => Some(World::read(&reader.bytes(path).map_err(fail)?).map_err(|e| fail(format!("{path}: {e}")))?.turned(*turn, *power)),
         };
         let floor = match &ask.floor {
             Floor::Solid { mat, .. } => Some(mat.onto(&Material { name: "floor".into(), ..Default::default() }, &from).map_err(fail)?.ready()),

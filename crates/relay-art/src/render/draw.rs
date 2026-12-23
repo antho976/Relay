@@ -2,6 +2,7 @@
 //! their places, the camera fitted to them, lamps set round them, and one picture or a sheet drawn.
 
 use super::ask::{Ask, Back, Floor, ThingAsk};
+use super::eye::Eye;
 use super::light::World;
 use super::material::{to_srgb, Material};
 use super::relief::Relief;
@@ -10,7 +11,9 @@ use super::scene::{Catch, Scene, Thing};
 use super::shoot::{develop, Film, Print, Shot};
 use super::trace::Rules;
 use super::volume::Air;
-use crate::rig::Figure;
+use crate::fluid::plume::{Stand, WIDTHS};
+use crate::fluid::Cloud;
+use crate::rig::{math::Trs, Figure};
 use rayon::prelude::*;
 use relay_mesh::math::{add, dot, len, mul, sub, unit, Xf, V3};
 use relay_mesh::{Data, Domain, Mesh};
@@ -33,6 +36,15 @@ struct Cell {
     turn: f32,
     frame: u32,
     time: f32,
+    /// Degrees a second it is being turned by, and how many seconds before or after its own time this is.
+    rate: f32,
+    off: f32,
+}
+
+impl Cell {
+    fn at(&self, off: f32) -> Cell {
+        Cell { off, turn: self.turn + self.rate * off, ..*self }
+    }
 }
 
 pub struct Drawn {
@@ -62,11 +74,12 @@ impl Given {
         .map_err(|e| format!("{}: {e}", self.figure.name))
     }
 
-    fn mesh(&self, clip: Option<&crate::rig::Clip>, cell: &Cell) -> Mesh {
-        let Some(c) = clip else { return self.figure.mesh.clone() };
-        let t = self.ask.time + cell.time;
-        let long = c.length();
-        let t = if round_again(c) && long > 0. && t > long { t.rem_euclid(long) } else { t.clamp(0., long) };
+    /// Its pose, and how much of each shape its face has.
+    fn pose(&self, clip: Option<&crate::rig::Clip>, cell: &Cell) -> (Vec<Trs>, Vec<f32>) {
+        let Some(c) = clip else { return (self.figure.rest(), Vec::new()) };
+        let (t, long) = (self.ask.time + cell.time, c.length());
+        let t = if c.round_again() && long > 0. && t > long { t.rem_euclid(long) } else { t.clamp(0., long) };
+        let (pose, t) = c.near(t, cell.off);
         // Face shapes change by frame as bones do.
         let at = t * c.fps;
         let i = (at as usize).min(c.morphs.len().saturating_sub(1));
@@ -75,12 +88,101 @@ impl Given {
             (Some(a), None) => a.clone(),
             _ => Vec::new(),
         };
-        self.figure.posed_mesh(&c.at(t), &amounts)
+        (pose, amounts)
+    }
+
+    fn mesh(&self, clip: Option<&crate::rig::Clip>, cell: &Cell) -> Mesh {
+        if clip.is_none() {
+            return self.figure.mesh.clone();
+        }
+        let (pose, amounts) = self.pose(clip, cell);
+        self.figure.posed_mesh(&pose, &amounts)
+    }
+
+    /// Whether it goes about by itself, as a whole.
+    fn goes(&self) -> bool {
+        self.ask.speed != [0.; 3] || self.ask.spin != [0.; 3]
     }
 
     fn place(&self, cell: &Cell) -> Xf {
-        let d = |v: V3| v.map(|x| x as f64);
-        Xf::rotate(2, cell.turn as f64).then_after(&Xf::at_rot(d(self.ask.at), d(self.ask.rot))).then_after(&Xf::scale([self.ask.scale as f64; 3])).then_after(&self.put)
+        let (d, t) = (|v: V3| v.map(|x| x as f64), cell.time + cell.off);
+        let mut at = Xf::at_rot(d(self.ask.at), d(self.ask.rot));
+        if self.goes() {
+            let spin = Trs { r: crate::rig::math::axis(self.ask.spin, len(self.ask.spin).to_radians() * t), ..Trs::HERE };
+            at = Xf::translate(d(mul(self.ask.speed, t))).then_after(&at).then_after(&spin.xf());
+        }
+        Xf::rotate(2, cell.turn as f64).then_after(&at).then_after(&Xf::scale([self.ask.scale as f64; 3])).then_after(&self.put)
+    }
+}
+
+/// The things of a picture as they are at each of some moments of its time, evenly from when the lens opens to when
+/// it shuts: of each thing its meshes, one alone where only its place changes, and its places.
+struct Moments {
+    meshes: Vec<Vec<Mesh>>,
+    places: Vec<Vec<Xf>>,
+    /// How far anything goes meanwhile, in pixels.
+    blur: f32,
+}
+
+/// The most straight pieces the way of a thing is made of while the lens is open.
+const PIECES: usize = 32;
+
+impl Moments {
+    /// `open`: how many seconds the lens is. There are as many moments as it takes for a way that bends to be off
+    /// what is drawn by less than a third of a pixel, or as many as `room`, corners held in all, allows.
+    fn of(given: &[Given], clips: &[Option<&crate::rig::Clip>], cell: &Cell, open: f32, eye: &Eye, across: u32, room: usize) -> Moments {
+        let made: Vec<(Vec<Mesh>, Vec<Xf>, f32)> = given.par_iter().zip(clips).with_max_len(1).map(|(g, clip)| {
+            let moves = open > 0. && (clip.is_some() || g.goes() || cell.rate != 0.);
+            if !moves {
+                return (vec![g.mesh(*clip, cell)], vec![g.place(cell)], 0.);
+            }
+            // The middle one is what a picture without a shutter has, to the bit.
+            let when = |k: usize, n: usize| cell.at(if k * 2 == n { 0. } else { open * (k as f32 / n as f32 - 0.5) });
+            let mesh = |k: usize, n: usize| g.mesh(*clip, &when(k, n));
+            let mut n = 2;
+            let mut meshes: Vec<Mesh> = if clip.is_some() { (0..=n).map(|k| mesh(k, n)).collect() } else { vec![g.mesh(None, cell)] };
+            let mut places: Vec<Xf> = (0..=n).map(|k| g.place(&when(k, n))).collect();
+            let at = |m: &[Mesh], p: &[Xf], k: usize, v: usize| p[k].point(m[k.min(m.len() - 1)].positions[v]);
+            let verts = meshes[0].positions.len();
+            let blur = (0..verts).into_par_iter().map(|v| { let p: Vec<V3> = (0..=n).map(|k| at(&meshes, &places, k, v)).collect(); (len(sub(p[1], p[0])) + len(sub(p[2], p[1]))) / eye.pixel(p[1], across) }).reduce(|| 0., f32::max);
+            while n < PIECES && blur > 0.3 && meshes[0].corners() * (n * 2 + 1) <= room {
+                let half: Vec<Mesh> = if clip.is_some() { (0..n).into_par_iter().with_max_len(1).map(|k| mesh(k * 2 + 1, n * 2)).collect() } else { Vec::new() };
+                let put: Vec<Xf> = (0..n).map(|k| g.place(&when(k * 2 + 1, n * 2))).collect();
+                let off = (0..verts).into_par_iter().map(|v| (0..n).map(|k| {
+                    let (a, b) = (at(&meshes, &places, k, v), at(&meshes, &places, k + 1, v));
+                    let p = put[k].point(half.get(k).unwrap_or(&meshes[0]).positions[v]);
+                    len(sub(mul(add(a, b), 0.5), p)) / eye.pixel(p, across)
+                }).fold(0f32, f32::max)).reduce(|| 0., f32::max);
+                if off < 0.3 {
+                    break;
+                }
+                if clip.is_some() {
+                    let last = meshes.pop();
+                    meshes = meshes.into_iter().zip(half).flat_map(|(a, b)| [a, b]).chain(last).collect();
+                }
+                places = (0..=n * 2).map(|k| if k % 2 == 0 { places[k / 2] } else { put[k / 2] }).collect();
+                n *= 2;
+            }
+            (meshes, places, blur)
+        }).collect();
+        // All have as many as the one with the most: between its own, each goes straight.
+        let most = made.iter().map(|m| m.1.len() - 1).max().unwrap_or(0);
+        let mut out = Moments { meshes: Vec::new(), places: Vec::new(), blur: 0. };
+        for (i, (g, clip)) in given.iter().zip(clips).enumerate() {
+            let (meshes, places, blur) = &made[i];
+            let n = places.len() - 1;
+            let when = |k: usize| cell.at(if k * 2 == most { 0. } else { open * (k as f32 / most as f32 - 0.5) });
+            out.blur = out.blur.max(*blur);
+            // One that does not move has one moment: it is the same at all of them.
+            let finer = n > 0 && n < most;
+            out.places.push(if finer { (0..=most).map(|k| g.place(&when(k))).collect() } else { places.clone() });
+            out.meshes.push(if finer && meshes.len() > 1 { (0..=most).map(|k| g.mesh(*clip, &when(k))).collect() } else { meshes.clone() });
+        }
+        out
+    }
+
+    fn many(&self) -> usize {
+        self.places.iter().map(Vec::len).max().unwrap_or(1)
     }
 }
 
@@ -146,6 +248,63 @@ fn part_of(name: &str, g: &Given, clip: Option<&crate::rig::Clip>, cell: &Cell) 
     (!points.is_empty()).then_some(points)
 }
 
+/// One smoke as it is in each picture: gone up round the things that stand in its way, where any do.
+#[allow(clippy::too_many_arguments)]
+fn risen(s: &mood::SmokeAsk, i: usize, given: &[Given], clips: &[Option<&crate::rig::Clip>], cells: &[Cell], r: f32, ask: &Ask, notes: &mut Vec<String>) -> Result<Vec<Arc<Cloud>>, String> {
+    let mut out: Vec<Option<Arc<Cloud>>> = vec![None; cells.len()];
+    let mut lost = false;
+    // A film is one smoke from its first picture to its last; of a sheet each way round is one of its own.
+    let mut left: Vec<usize> = (0..cells.len()).collect();
+    while let Some(&first) = left.first() {
+        let (some, rest) = left.iter().partition::<Vec<usize>, _>(|c| ask.video.is_some() || cells[**c].turn == cells[first].turn);
+        left = rest;
+        let mut plume = s.plume(if ask.draft { 0.5 } else { 1. });
+        let room = plume.room();
+        // Whole things that come into its box, as it has them.
+        let near = |c: &Cell| -> Result<Vec<[V3; 3]>, String> {
+            let (at, own) = placed(&s.from, given, clips, c)?;
+            let size = s.high(own.map_or(r, |o| o.min(r))).max(1e-6);
+            Ok(given.iter().zip(clips).flat_map(|(g, clip)| {
+                let (m, xf) = (g.mesh(*clip, c), g.place(c));
+                let points: Vec<V3> = m.positions.iter().map(|p| mul(sub(xf.point(*p), at), 1. / size)).collect();
+                let meets = (0..3).all(|k| points.iter().any(|p| p[k] > room[0][k]) && points.iter().any(|p| p[k] < room[1][k]));
+                if meets { m.corner_verts.as_chunks::<3>().0.iter().map(|t| t.map(|v| points[v as usize])).collect() } else { Vec::new() }
+            }).collect())
+        };
+        let mut stands: Vec<Stand> = Vec::new();
+        if s.solid {
+            let round = some.par_iter().with_max_len(1).map(|c| {
+                let tris = near(&cells[*c])?;
+                let mut key = blake3::Hasher::new();
+                tris.iter().flatten().flatten().for_each(|x| { key.update(&x.to_le_bytes()); });
+                Ok((s.step(cells[*c].time), *c, *key.finalize().as_bytes(), plume.roofs(&tris), tris.is_empty()))
+            }).collect::<Result<Vec<_>, String>>()?;
+            // One box for all of it, as wide as what is above lets it be the whole time.
+            plume = plume.under(&round.iter().fold([0.; WIDTHS], |a, r| std::array::from_fn(|i| a[i].max(r.3[i]))));
+            // Things are where they are in a picture from just after the one before it.
+            let mut next = 0;
+            for (step, c, key, _, none) in round {
+                if stands.last().map_or(!none, |w| w.key != key && w.from < next) {
+                    stands.push(Stand { from: next, key, tris: Box::new(move || near(&cells[c]).unwrap_or_default()) });
+                }
+                next = step + 1;
+            }
+        }
+        let mut steps: Vec<usize> = some.iter().map(|c| s.step(cells[*c].time)).collect();
+        steps.dedup();
+        let made = plume.at(&steps, &stands);
+        for c in some {
+            let k = steps.binary_search(&s.step(cells[c].time)).expect("each picture's step is among them");
+            lost |= made[k].lost;
+            out[c] = Some(made[k].clone());
+        }
+    }
+    if lost {
+        notes.push(format!("smoke[{i}] starts inside something with no air above it, so it goes through all that is there: `from` or `off` a place in the open"));
+    }
+    Ok(out.into_iter().flatten().collect())
+}
+
 /// What the camera is told to fill the picture with, of all that is in it.
 fn close(s: &Spot, near: Option<f32>, tall: f32, given: &[Given], clips: &[Option<&crate::rig::Clip>], cells: &[Cell], points: &[V3]) -> Result<Vec<V3>, String> {
     let mut out: Vec<V3> = Vec::new();
@@ -180,7 +339,7 @@ fn find(name: &str, given: &[Given], clips: &[Option<&crate::rig::Clip>], cell: 
         }
         // A bone, or a place on it as a recipe says one: `head+0,.1,.12`, `spine_04:.5@0`. It goes with the bone.
         if let Some(j) = g.figure.joint(name.split(['+', ':', '@']).next().unwrap_or(name)) {
-            let pose = clip.map_or_else(|| g.figure.rest(), |c| c.at(g.ask.time + cell.time));
+            let pose = g.pose(*clip, cell).0;
             let now = crate::rig::globals(&g.figure.joints, &pose)[j];
             let xf = g.place(cell);
             if g.figure.joints[j].name == name {
@@ -194,7 +353,7 @@ fn find(name: &str, given: &[Given], clips: &[Option<&crate::rig::Clip>], cell: 
                 let [x, y, z, ..] = crate::star_lines::look(&bones, name).map_err(|e| e.to_string())?;
                 [x as f32, y as f32, z as f32]
             };
-            return Ok((xf.point(now.point(crate::rig::math::Trs::at(at).from(&rest[j]).t)), None));
+            return Ok((xf.point(now.point(Trs::at(at).from(&rest[j]).t)), None));
         }
         all.push(&g.figure.name);
         all.extend(g.mats.iter().map(|m| m.name.as_str()));
@@ -233,15 +392,6 @@ fn halo_place(h: &mood::HaloAsk, given: &[Given], clips: &[Option<&crate::rig::C
     Ok((add(p, [0., tall * 0.07, -tall * 0.09]), r))
 }
 
-/// Whether a clip ends as it began; files do not say which of theirs do.
-fn round_again(c: &crate::rig::Clip) -> bool {
-    let (Some(a), Some(b)) = (c.frames.first(), c.frames.last()) else { return false };
-    c.looped || c.frames.len() > 2 && a.iter().zip(b).all(|(a, b)| {
-        let same: f32 = a.r.iter().zip(&b.r).map(|(a, b)| a * b).sum();
-        len(sub(a.t, b.t)) < 2e-3 && same.abs() > 0.9998
-    })
-}
-
 pub(super) fn round(x: f32, by: f32) -> f64 {
     (x as f64 * by as f64).round() / by as f64
 }
@@ -257,17 +407,20 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
         }
         let long = lead.map(|c| c.length()).filter(|l| *l > 0.);
         // What moves is shown as long as it lasts, twice when it goes round; what does not is turned round.
-        let seconds = v.seconds.unwrap_or_else(|| match lead { Some(c) if long.is_some() => c.length() * if round_again(c) && c.length() < 3. { 2. } else { 1. }, _ => 4. });
+        let seconds = v.seconds.unwrap_or_else(|| match lead { Some(c) if long.is_some() => c.length() * if c.round_again() && c.length() < 3. { 2. } else { 1. }, _ => 4. });
         let n = (seconds * v.fps).round().max(1.) as usize;
         if n > 1800 {
             return Err(format!("video is {n} pictures; 1800 are the most: fewer seconds, or a lower fps"));
         }
-        let turn = v.turn.unwrap_or(if long.is_none() && ask.mood.smoke.is_empty() { 360. } else { 0. });
-        Ok((0..n).map(|i| Cell { turn: turn * i as f32 / n as f32, frame: i as u32, time: i as f32 / v.fps }).collect())
+        let still = long.is_none() && ask.mood.smoke.is_empty() && ask.camera.goes([0.; 3]).is_none() && !given.iter().any(Given::goes);
+        let turn = v.turn.unwrap_or(if still { 360. } else { 0. });
+        Ok((0..n).map(|i| Cell { turn: turn * i as f32 / n as f32, frame: i as u32, time: i as f32 / v.fps, rate: turn / n as f32 * v.fps, off: 0. }).collect())
     }).transpose()?;
+    // How long a picture is there for: between two of a film or a clip, else as in the cinema.
+    let mut frame = ask.video.as_ref().map_or(1. / 24., |v| 1. / v.fps);
     let cells: Vec<Cell> = match &ask.sheet {
         _ if film.is_some() => film.unwrap_or_default(),
-        None => vec![Cell { turn: 0., frame: 0, time: 0. }],
+        None => vec![Cell { turn: 0., frame: 0, time: 0., rate: 0., off: 0. }],
         Some(s) => {
             let named = s.clip.as_deref();
             if let Some(c) = named.filter(|_| lead.is_none()) {
@@ -278,8 +431,11 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
                 return Err("sheet has frames, and nothing in the picture has a clip".into());
             }
             // The last frame of one that goes round is its first: it is not drawn twice.
-            let (long, parts) = lead.map_or((0., 1.), |c| (c.length(), if round_again(c) { s.frames as f32 } else { (s.frames - 1).max(1) as f32 }));
-            s.turns.iter().flat_map(|t| (0..s.frames).map(move |f| Cell { turn: *t, frame: f, time: long * f as f32 / parts })).collect()
+            let (long, parts) = lead.map_or((0., 1.), |c| (c.length(), if c.round_again() { s.frames as f32 } else { (s.frames - 1).max(1) as f32 }));
+            if s.frames > 1 && long > 0. {
+                frame = long / parts;
+            }
+            s.turns.iter().flat_map(|t| (0..s.frames).map(move |f| Cell { turn: *t, frame: f, time: long * f as f32 / parts, rate: 0., off: 0. })).collect()
         }
     };
 
@@ -309,8 +465,16 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
         let to = if k == 0 { &mut camera.to } else { &mut camera.focus };
         *to = to.or(at);
     }
+    // What a film goes round fits its picture from every side it is seen from.
+    let goes = camera.goes(mid);
+    let orbit = goes.filter(|g| g.spin != 0. && cells.len() > 1);
+    let each = points.len() / cells.len();
+    let seen = |i: usize| match &orbit {
+        Some(g) => add(g.about, crate::rig::math::turn(crate::rig::math::axis([0., 0., 1.], -g.spin * cells[i / each].time), sub(points[i], g.about))),
+        None => points[i],
+    };
     let eye = match &camera.on {
-        None => camera.fit(ask.size, points.iter().copied(), mid, r),
+        None => camera.fit(ask.size, (0..points.len()).map(seen), mid, r),
         Some(s) => {
             let some = close(s, camera.near, hi[2] - lo[2], given, &clips, &cells, &points)?;
             let (lo, hi) = some.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(a, b), p| (std::array::from_fn(|k| a[k].min(p[k])), std::array::from_fn(|k| b[k].max(p[k]))));
@@ -325,8 +489,9 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
     let tall = hi[2] - lo[2];
     // A quick look has its air found coarsely.
     let fine = if ask.draft { 0.45 } else { 1. };
-    let steps: Vec<Vec<usize>> = ask.mood.smoke.iter().map(|s| { let mut t: Vec<usize> = cells.iter().map(|c| s.step(c.time)).collect(); t.sort_unstable(); t.dedup(); t }).collect();
-    let clouds: Vec<Vec<Arc<crate::fluid::Cloud>>> = ask.mood.smoke.iter().zip(&steps).map(|(s, t)| s.plume(if ask.draft { 0.5 } else { 1. }).at(t)).collect();
+    let (mut notes, mut blur): (Vec<String>, f32) = (Vec::new(), 0.);
+    // Of each smoke, what it is like in each picture.
+    let clouds = ask.mood.smoke.iter().enumerate().map(|(i, s)| risen(s, i, given, &clips, &cells, r, ask, &mut notes)).collect::<Result<Vec<_>, String>>()?;
 
     let (mut lights, set) = ask.light.lights(mid, r, eye.back);
     lights.extend(ask.lights.iter().map(|l| l.light(mid)));
@@ -335,7 +500,8 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
     let ground = ask.floor_z.unwrap_or(lo[2]);
     let catch = matches!(ask.floor, Floor::Shadow(_)).then_some(Catch { z: ground - r * 1e-4, color: 0.3 });
     let paper = match (&ask.floor, floor) {
-        (Floor::Solid { curve, .. }, Some(m)) => Some((paper(ground - r * 1e-4, mid, r, eye.back, *curve), [m])),
+        // One that is gone round has no back to curve up at.
+        (Floor::Solid { curve, .. }, Some(m)) => Some((paper(ground - r * 1e-4, mid, r, eye.back, *curve && orbit.is_none_or(|g| (g.spin * cells[cells.len() - 1].time).abs() < 1.)), [m])),
         _ => None,
     };
     let exposure = ask.exposure.exp2();
@@ -346,54 +512,70 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
     let shadow = if let Floor::Shadow(k) = ask.floor { k } else { 0. };
     let end = start + Duration::from_secs_f32(ask.seconds.unwrap_or(120.));
 
-    let mut notes: Vec<String> = Vec::new();
     let tris: usize = given.iter().map(|g| g.figure.mesh.faces()).sum();
     // Small pictures are drawn many at once; as many as their triangles leave room for.
-    let once = (256_000_000 / (tris * 260 + ask.size[0] as usize * ask.size[1] as usize * 140 + 1)).clamp(1, rayon::current_num_threads());
+    let open = ask.shutter * frame;
+    let once = (256_000_000 / (tris * if open > 0. { 1300 } else { 260 } + ask.size[0] as usize * ask.size[1] as usize * 140 + 1)).clamp(1, rayon::current_num_threads());
     let mut drawn: Vec<(Print, Option<Print>, Option<Relief>, Said)> = Vec::with_capacity(cells.len());
     for (i, some) in cells.chunks(once).enumerate() {
         let left = cells.len().div_ceil(once) - i;
         let until = Instant::now() + end.saturating_duration_since(Instant::now()) / left as u32;
-        let made: Vec<_> = some.par_iter().with_max_len(1).map(|c| {
-            let meshes: Vec<Mesh> = given.iter().zip(&clips).map(|(g, clip)| g.mesh(*clip, c)).collect();
-            let mut things: Vec<Thing> = given.iter().zip(&meshes).map(|(g, m)| Thing { mesh: m, mats: &g.mats, xf: g.place(c), seen: g.ask.seen, subject: true }).collect();
-            if let Some((m, mats)) = &paper {
-                things.push(Thing { mesh: m, mats, xf: Xf::IDENTITY, seen: true, subject: false });
-            }
-            let ring = ask.mood.halo.as_ref().map(|h| halo_place(h, given, &clips, c, tall).map(|(at, r)| { let (m, mat) = mood::halo(h, at, r); (m, [mat], at) })).transpose()?;
-            if let Some((m, mats, _)) = &ring {
-                things.push(Thing { mesh: m, mats, xf: Xf::IDENTITY, seen: true, subject: false });
-            }
+        let made: Vec<_> = some.par_iter().enumerate().with_max_len(1).map(|(ci, c)| {
+            let eye = match &goes {
+                Some(g) => Eye { goes: (open > 0.).then_some(super::eye::Goes { about: add(g.about, mul(g.shift, c.time)), spin: g.spin * open, pan: g.pan.map(|p| p * open), shift: mul(g.shift, open) }), ..eye.gone(g, c.time) },
+                None => eye.clone(),
+            };
+            let eye = &eye;
+            let there = Moments::of(given, &clips, c, open, eye, ask.size[0], 12_000_000 / once);
+            let many = there.many();
+            let rings = (0..many).map(|k| ask.mood.halo.as_ref().map(|h| {
+                let c = if k * 2 + 1 == many { *c } else { c.at(open * (k as f32 / (many - 1) as f32 - 0.5)) };
+                halo_place(h, given, &clips, &c, tall).map(|(at, r)| { let (m, mat) = mood::halo(h, at, r); (m, [mat], at) })
+            }).transpose()).collect::<Result<Vec<_>, String>>()?;
+            let ring = &rings[many / 2];
+            let moments: Vec<Vec<Thing>> = (0..many).map(|k| {
+                let mut things: Vec<Thing> = given.iter().zip(there.meshes.iter().zip(&there.places)).map(|(g, (m, p))| Thing { mesh: &m[k.min(m.len() - 1)], mats: &g.mats, xf: p[k.min(p.len() - 1)], seen: g.ask.seen, subject: true }).collect();
+                if let Some((m, mats)) = &paper {
+                    things.push(Thing { mesh: m, mats, xf: Xf::IDENTITY, seen: true, subject: false });
+                }
+                if let Some((m, mats, _)) = &rings[k] {
+                    things.push(Thing { mesh: m, mats, xf: Xf::IDENTITY, seen: true, subject: false });
+                }
+                things
+            }).collect();
             let mut lights = lights.clone();
-            let puffs = ask.mood.smoke.iter().enumerate().map(|(i, s)| {
-                let k = steps[i].binary_search(&s.step(c.time)).expect("each cell's step is among them");
+            let puffs = ask.mood.smoke.iter().enumerate().map(|(k, s)| {
                 let (at, own) = placed(&s.from, given, &clips, c)?;
-                Ok(s.puff(clouds[i][k].clone(), at, own.map_or(r, |o| o.min(r))))
+                Ok(s.puff(clouds[k][i * once + ci].clone(), at, own.map_or(r, |o| o.min(r))))
             }).collect::<Result<Vec<_>, String>>()?;
             let unseen: Vec<String> = puffs.iter().enumerate().filter(|(_, p)| [0., 0.5, 1.].iter().all(|k| eye.see(add(p.at, [0., 0., p.size * k])).iter().any(|x| !(0. ..=1.).contains(x)))).map(|(i, p)| format!("smoke[{i}] is outside the picture: it starts at [{:.2}, {:.2}, {:.2}] and goes up {:.2} m; `from` a place in view, or `off`", p.at[0], p.at[1], p.at[2], p.size)).collect();
-            let air = Air::new(mood::thin(&ask.mood, mid, r, ground, eye.back), puffs, fine);
-            lights.extend(air.lamps().into_iter().take(26usize.saturating_sub(lights.len())));
-            let mut scene = Scene::new(&things, lights, world.clone(), catch);
+            let mut air = Air::new(mood::thin(&ask.mood, mid, r, ground, eye), puffs, fine);
+            air.lamps(&mut lights, 26);
+            let least = 0.05 * eye.pixel(add(eye.at, mul(eye.back, -span[0].max(1e-6))), ask.size[0]);
+            let mut scene = Scene::over(&moments.iter().map(|m| &m[..]).collect::<Vec<_>>(), least, lights, world.clone(), catch);
+            if open > 0. && !scene.moves() && eye.goes.is_none() {
+                scene.notes.push("shutter: nothing goes about in the picture, so nothing is blurred: say a clip and its time, a thing's `speed` or `spin`, or the camera's".into());
+            }
             scene.notes.extend(unseen);
             let shot = Shot { size: ask.size, samples: ask.samples, noise: ask.noise, until: Some(until), seed: ask.seed, rules, exposure, clean: ask.denoise };
             if !air.is_empty() {
                 scene.air = Some(Box::new(air));
-                scene.light_air(&eye, ask.size, &rules, ask.seed);
+                scene.light_air(eye, ask.size, &rules, ask.seed);
             }
             if !ask.exact {
-                super::pool::fill(&mut scene, &eye, &shot, mid, r);
+                super::pool::fill(&mut scene, eye, &shot, mid, r);
             }
-            let mut film = develop(&scene, &eye, &shot, ask.glow);
+            let mut film = develop(&scene, eye, &shot, ask.glow);
             let bytes = scene.bytes();
-            let relief = ask.relief.map(|_| Relief::of(&scene, &eye, ask.size, ask.seed, span));
+            let relief = ask.relief.map(|_| Relief::of(&scene, eye, ask.size, ask.seed, span));
             if let Some(b) = &ask.mood.behind {
                 let on = ring.as_ref().map_or_else(|| add(mid, mul(eye.up, r * 0.3)), |r| r.2);
                 b.under(&mut film, eye.see(on));
             }
             for m in &ask.mood.motes {
-                m.over(&mut film, &scene, &eye, r, c.time);
+                m.over(&mut film, &scene, eye, r, c.time);
             }
-            drop(scene.tris);
+            scene.done();
             if ask.bloom > 0. {
                 film.bloom(ask.bloom, exposure);
             }
@@ -402,10 +584,11 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
                 mood::finish(&mut print, ask.mood.grade.as_ref(), ask.mood.vignette);
             }
             let said = Said::of(&film, &print, exposure, bytes);
-            Ok((print, ask.glow.then(|| film.glow()), relief, said, scene.notes))
+            Ok((print, ask.glow.then(|| film.glow()), relief, said, scene.notes, there.blur))
         }).collect::<Result<_, String>>()?;
-        for (p, g, r, s, n) in made {
+        for (p, g, r, s, n, b) in made {
             notes.extend(n);
+            blur = blur.max(b);
             drawn.push((p, g, r, s));
         }
     }
@@ -418,6 +601,10 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
     report["tris"] = json!(tris);
     if !notes.is_empty() {
         report["notes"] = json!(notes);
+    }
+    if open > 0. {
+        // How far what goes farthest does while the lens is open.
+        report["blur_px"] = json!(round(blur, 10.));
     }
     if ask.relief.is_some() {
         report["depth_span"] = json!(span.map(|z| round(z, 1e4)));
@@ -467,8 +654,8 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
         v["pixels_per_metre"] = json!(round(w as f32 / (2. * eye.half[0]), 100.));
     }
     if let Some(c) = lead {
-        (v["clip"], v["loop"]) = (json!(c.name), json!(round_again(c)));
-        let parts = if round_again(c) { s.frames } else { s.frames.saturating_sub(1) };
+        (v["clip"], v["loop"]) = (json!(c.name), json!(c.round_again()));
+        let parts = if c.round_again() { s.frames } else { s.frames.saturating_sub(1) };
         if c.length() > 0. && parts > 0 {
             v["fps"] = json!(round(parts as f32 / c.length(), 100.));
         }

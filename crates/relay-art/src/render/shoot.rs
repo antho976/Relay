@@ -90,6 +90,7 @@ struct Tile {
     error: f32,
 }
 
+#[inline]
 fn lum(c: V3) -> f32 {
     c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722
 }
@@ -107,6 +108,10 @@ pub fn tent(u: f32) -> f32 {
 
 /// Samples every pixel gets before anything is made of them.
 const FIRST: u32 = 16;
+/// The same where anything goes by while the lens is open and a pixel is not all one surface; and how much it
+/// counts there that what is clear of the pixel is itself found by luck.
+const BLUR: u32 = 32;
+const THIN: f32 = 0.3;
 /// How much more noise is let pass on a plain surface that is to be cleaned.
 const PLAIN: f32 = 1.6;
 /// How samples grow with the noise. With 2 every pixel would end up as noisy as the next; with less
@@ -125,20 +130,23 @@ const MARGIN: usize = 80;
 impl Tile {
     /// Every pixel gets the samples it still wants, a while at a time; then what each wants is guessed anew.
     fn more(&mut self, scene: &Scene, eye: &Eye, shot: &Shot, most: u32) {
-        let [w, h] = shot.size.map(|s| s as f32);
+        let ([w, h], moves) = (shot.size.map(|s| s as f32), scene.moves() || eye.goes.is_some());
         for (i, s) in self.px.iter_mut().enumerate() {
             let (x, y) = ((self.x + i % self.wide) as u32, (self.y + i / self.wide) as u32);
             for k in s.n..s.want {
                 let mut r = Sampler::new(x, y, shot.seed, k);
+                if moves {
+                    r = r.timed();
+                }
                 let [a, b] = r.two();
-                let (o, d) = eye.ray((x as f32 + 0.5 + tent(a)) / w, (y as f32 + 0.5 + tent(b)) / h, || r.two());
+                let (o, d) = eye.ray_at((x as f32 + 0.5 + tent(a)) / w, (y as f32 + 0.5 + tent(b)) / h, r.when, || r.two());
                 s.add(scene.path(o, d, &shot.rules, &mut r), shot.exposure);
             }
             s.n = s.want;
         }
         // One pixel's own guess at its noise is itself noisy: those round it have their say.
         let high = self.px.len() / self.wide;
-        let own: Vec<f32> = self.px.iter().map(|s| s.error(shot.exposure).powi(2) * s.n as f32 / if shot.clean && s.plain() { PLAIN * PLAIN } else { 1. }).collect();
+        let own: Vec<f32> = self.px.iter().map(|s| (s.error(shot.exposure) + if moves { THIN * s.thin().sqrt() } else { 0. }).powi(2) * s.n as f32 / if shot.clean && s.plain() { PLAIN * PLAIN } else { 1. }).collect();
         // Where light comes by rarely, most pixels of a wall saw none yet and think themselves done: what
         // all the plain ones of a tile saw between them counts for each.
         let plain: Vec<bool> = self.px.iter().map(Sum::plain).collect();
@@ -159,6 +167,7 @@ impl Tile {
             let s = &mut self.px[i];
             let much = (sum / all).max(own[i] * 0.5).max(if plain[i] { shared } else { 0. }).sqrt() / (shot.noise * AIM).max(1e-5);
             let need = if s.n >= most { s.n } else { ((FIRST as f32 * (much / (FIRST as f32).sqrt()).powf(POWER)).min(most as f32) as u32).div_ceil(4) * 4 };
+            let need = if moves && !plain[i] { need.max(BLUR.min(most)) } else { need };
             s.want = if need <= s.n { s.n } else { need.clamp(s.n + 4, s.n * 2).min(most) };
             left = left.max((s.want - s.n) as f32);
         }
@@ -212,6 +221,12 @@ impl Sum {
         let light = self.spread().sqrt() * exposure * seen_as(l);
         // A shadow on nothing is noise too.
         light + self.doubt().sqrt() * 0.7
+    }
+
+    /// The variance of how much of the pixel anything is in.
+    fn thin(&self) -> f32 {
+        let k = 1. / self.n.max(1) as f32;
+        (self.squares[2] * k - (self.clear * k).powi(2)).max(0.) / (self.n.max(2) - 1) as f32
     }
 
     /// The variance of how much of the floor's light gets there.

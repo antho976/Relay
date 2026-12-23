@@ -128,8 +128,11 @@ pub fn fill(scene: &mut Scene, eye: &Eye, shot: &Shot, mid: V3, reach: f32) {
                 for (k, [dx, dy]) in ORDER.iter().enumerate().skip(done).take(round) {
                     let (x, y) = (bx * 4 + dx, by * 4 + dy);
                     let mut r = Sampler::new(bx, by, hash(shot.seed ^ 0x706f_6f6c), k as u32);
+                    if of.moves() || eye.goes.is_some() {
+                        r = r.timed();
+                    }
                     let [a, b] = r.two();
-                    let (o, d) = eye.ray((x as f32 + a) / w as f32, (y as f32 + b) / h as f32, || r.two());
+                    let (o, d) = eye.ray_at((x as f32 + a) / w as f32, (y as f32 + b) / h as f32, r.when, || r.two());
                     places.clear();
                     of.scout(o, d, &shot.rules, &mut r, &mut places);
                     for p in &places {

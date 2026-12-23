@@ -404,6 +404,19 @@ fn a_camera_is_put_close_on_what_it_is_told() {
     assert!(bad(json!({"near": 0.2})).contains("`on`") && bad(json!({"on": "head", "to": [0, 0, 1]})).contains("`on`"));
 }
 
+/// A sky of either kind lights a picture: the .exr is one of those `render/exr.rs` is held to.
+#[test]
+fn a_sky_is_read_from_a_file() {
+    let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/exr/piz16.exr")).unwrap();
+    let sky = World::read(&bytes).unwrap();
+    // Up is dark in it and down is bright (its green grows from row to row).
+    let (up, down) = (sky.see([0.1, 0.2, 0.95]), sky.see([0.1, 0.2, -0.95]));
+    assert!(down[1] > up[1] + 2., "{up:?} {down:?}");
+    assert!(World::read(b"\x89PNG").is_err());
+    let ball = film(&[(&ball(), Material { color: [1.; 3], ..Default::default() })], vec![], sky, None, &View::default(), false, 64);
+    assert!(mean(&ball, |i| ball.clear[i] < 0.1).iter().all(|x| x.is_finite() && *x > 0.2));
+}
+
 #[test]
 fn what_cannot_be_drawn_says_what_can() {
     let t = Tree::new("wrong", RECIPE);

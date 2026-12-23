@@ -1608,6 +1608,7 @@ dependencies = [
  "image-webp",
  "manifold-rust",
  "meshopt",
+ "miniz_oxide 0.8.9",
  "png",
  "rayon",
  "relay-mesh",

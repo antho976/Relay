@@ -3,8 +3,8 @@
 use super::light::{Group, Light, Lights, Lit, World, MOST};
 use super::material::{Holes, Material};
 use rayon::prelude::*;
-use relay_mesh::bvh::{Bvh, Wide};
-use relay_mesh::math::{cross, len, sub, unit, Xf, V3};
+use relay_mesh::bvh::{Bvh, Met, Moving, Wide};
+use relay_mesh::math::{cross, dot, len, sub, unit, Xf, V3};
 use relay_mesh::Mesh;
 use std::collections::HashMap;
 
@@ -42,8 +42,30 @@ pub struct Catch {
     pub color: f32,
 }
 
+/// What goes about while the picture is taken: the last of the scene's triangles, from `first` on.
+struct Goes {
+    first: u32,
+    tree: Moving,
+    /// The way of each corner at each moment, a triangle's one after another ([`packed`]).
+    normals: Vec<[u32; 3]>,
+}
+
+impl Goes {
+    /// Apart from the one place that asks, which mostly has a triangle that stands still.
+    #[inline(never)]
+    fn ways(&self, tri: u32, when: f32) -> [V3; 3] {
+        let (k, t) = self.tree.moment(when);
+        let i = tri as usize * (self.tree.steps() + 1) + k;
+        let (a, b) = (self.normals[i].map(unpacked), self.normals[i + 1].map(unpacked));
+        std::array::from_fn(|c| std::array::from_fn(|x| a[c][x] + (b[c][x] - a[c][x]) * t))
+    }
+}
+
 pub struct Scene {
-    pub tree: Wide,
+    /// What stands still. What does not is in `goes`, and nothing is where nothing moves.
+    tree: Wide,
+    goes: Option<Goes>,
+    /// Where each triangle is; one that goes about, half way through the time the picture takes.
     pub tris: Vec<[V3; 3]>,
     pub faces: Vec<Face>,
     pub mats: Vec<Material>,
@@ -58,13 +80,26 @@ pub struct Scene {
     pub air: Option<Box<super::volume::Air>>,
 }
 
+/// A triangle that goes about: where it is in the list, and its corners and their ways at each moment.
+type Going = (u32, Vec<[V3; 3]>, Vec<[u32; 3]>);
+
 impl Scene {
     pub fn new(things: &[Thing], list: Vec<Light>, world: std::sync::Arc<World>, catch: Option<Catch>) -> Scene {
+        Scene::over(&[things], 0., list, world, catch)
+    }
+
+    /// The same things at each of an odd number of moments, evenly through the time the picture takes; between
+    /// two of them all goes straight. A point that never gets `least` metres from its middle place stands still.
+    pub fn over(moments: &[&[Thing]], least: f32, list: Vec<Light>, world: std::sync::Arc<World>, catch: Option<Catch>) -> Scene {
+        assert!(moments.len() % 2 == 1 && moments.iter().all(|m| m.len() == moments[0].len()), "the same things, at an odd number of moments");
+        let things = moments[moments.len() / 2];
+        // Of each triangle that goes about: where it is in the list, and its corners and their ways at each moment.
+        let mut going: Vec<Going> = Vec::new();
         let mut notes = Vec::new();
         let count = things.iter().map(|t| t.mesh.corners() / 3).sum();
         let (mut tris, mut faces, mut mats): (Vec<[V3; 3]>, Vec<Face>, Vec<Material>) = (Vec::with_capacity(count), Vec::with_capacity(count), Vec::new());
         let mut glows: Vec<(usize, V3, Vec<Lit>)> = Vec::new();
-        for t in things {
+        for (ti, t) in things.iter().enumerate() {
             let first = mats.len();
             mats.extend(t.mats.iter().cloned());
             if t.mats.is_empty() {
@@ -72,14 +107,14 @@ impl Scene {
             }
             let (m, xf) = (t.mesh, &t.xf);
             let points: Vec<V3> = m.positions.par_iter().map(|p| xf.point(*p)).collect();
-            let turn = xf.normal_matrix();
-            let way = |n: &V3| unit(std::array::from_fn(|r| (0..3).map(|c| turn[r][c] * n[c] as f64).sum::<f64>() as f32));
+            let way = turned(xf);
             let flip = xf.determinant() < 0.;
             let (normal, uv, color, mat) = (m.v3s("normal"), m.v2s("uv"), m.rgba8s("color"), m.u32s("mat"));
             let start = tris.len();
             // What stands on nothing seen (no area) is left out: it has no way to face.
-            let made: Vec<([V3; 3], Face)> = (0..m.corners() / 3).into_par_iter().filter_map(|f| {
-                let c = if flip { [f * 3, f * 3 + 2, f * 3 + 1] } else { [f * 3, f * 3 + 1, f * 3 + 2] };
+            let corners = |f: usize| if flip { [f * 3, f * 3 + 2, f * 3 + 1] } else { [f * 3, f * 3 + 1, f * 3 + 2] };
+            let made: Vec<([V3; 3], Face, usize)> = (0..m.corners() / 3).into_par_iter().filter_map(|f| {
+                let c = corners(f);
                 let tri = c.map(|c| points[m.corner_verts[c] as usize]);
                 let raw = cross(sub(tri[1], tri[0]), sub(tri[2], tri[0]));
                 if len(raw) <= 0. || !raw.iter().all(|x| x.is_finite()) {
@@ -87,7 +122,7 @@ impl Scene {
                 }
                 let ng = unit(raw);
                 // One that faces the other way than its triangle is a broken file's: the triangle's is taken.
-                let normal = normal.map_or([ng; 3], |n| c.map(|c| way(&n[c])).map(|n| if relay_mesh::math::dot(n, ng) > 0.02 { n } else { ng }));
+                let normal = normal.map_or([ng; 3], |n| c.map(|c| way(&n[c])).map(|n| if dot(n, ng) > 0.02 { n } else { ng }));
                 Some((tri, Face {
                     normal,
                     uv: uv.map_or([[0.; 2]; 3], |u| c.map(|c| u[c])),
@@ -96,14 +131,18 @@ impl Scene {
                     group: u32::MAX,
                     seen: t.seen,
                     subject: t.subject,
-                    flat: normal.iter().all(|n| relay_mesh::math::dot(*n, ng) > 0.9999),
-                }))
+                    flat: normal.iter().all(|n| dot(*n, ng) > 0.9999),
+                }, f))
             }).collect();
+            if moments.len() > 1 {
+                let all: Vec<&Thing> = moments.iter().map(|m| &m[ti]).collect();
+                going.extend(goes(&all, &points, least, &made.iter().map(|t| corners(t.2)).collect::<Vec<_>>()).into_iter().map(|(i, at, n)| (start as u32 + i, at, n)));
+            }
             if color.is_none() {
                 // Nothing painted: no stain, no wear.
                 mats[first..].iter_mut().for_each(|m| (m.tint, m.wear, m.dirt) = (false, None, None));
             }
-            for (tri, face) in made {
+            for (tri, face, _) in made {
                 tris.push(tri);
                 faces.push(face);
             }
@@ -127,21 +166,139 @@ impl Scene {
                 }
             }
         }
+        // What goes about is put last, in the order it has.
+        if !going.is_empty() {
+            let mut last = vec![false; tris.len()];
+            going.iter().for_each(|g| last[g.0 as usize] = true);
+            let still = tris.len() - going.len();
+            let mut next = [0, still];
+            let to: Vec<u32> = last.iter().map(|l| { let n = &mut next[*l as usize]; *n += 1; *n as u32 - 1 }).collect();
+            let order = |of: &[bool]| -> Vec<usize> { [false, true].iter().flat_map(|w| of.iter().enumerate().filter(move |x| x.1 == w).map(|x| x.0)).collect() };
+            let order = order(&last);
+            tris = order.iter().map(|i| tris[*i]).collect();
+            faces = order.iter().map(|i| faces[*i]).collect();
+            glows.iter_mut().flat_map(|g| &mut g.2).for_each(|l| l.tri = to[l.tri as usize]);
+            for (f, g) in faces[still..].iter_mut().zip(&going) {
+                f.flat &= (0..moments.len()).all(|k| { let [a, b, c] = g.1[k]; let ng = unit(cross(sub(b, a), sub(c, a))); g.2[k].iter().all(|n| dot(unpacked(*n), ng) > 0.9999) });
+            }
+        }
+        let goes = (!going.is_empty()).then(|| {
+            let at: Vec<Vec<[V3; 3]>> = (0..moments.len()).map(|k| going.iter().map(|g| g.1[k]).collect()).collect();
+            Goes { first: (tris.len() - going.len()) as u32, tree: Moving::new(&at), normals: going.iter().flat_map(|g| g.2.iter().copied()).collect() }
+        });
         // The brightest are aimed for one by one; past the room there is, a path finds the rest itself.
         let mut groups: Vec<Group> = glows.into_iter().map(|(_, g, l)| Group::new(g, l)).collect();
         groups.sort_by(|a, b| b.power().total_cmp(&a.power()));
         groups.truncate(MOST.saturating_sub(list.len() + 1));
-        for (i, g) in groups.iter().enumerate() {
+        for (i, g) in groups.iter_mut().enumerate() {
             g.tris.iter().for_each(|t| faces[t.tri as usize].group = i as u32);
+            if let Some(m) = &goes {
+                g.reaches(|t| (0..=m.tree.steps()).filter(|_| t.tri >= m.first).flat_map(|k| m.tree.corners(t.tri - m.first, k as f32 / m.tree.steps() as f32)).collect());
+            }
         }
         let asks = faces.iter().any(|f| !f.seen) || mats.iter().any(|m| m.holes != Holes::None || m.glass > 0.);
-        let tree = Bvh::new(tris.clone()).wide();
-        Scene { tree, tris, faces, mats, lights: Lights { list, groups, world }, catch, asks, notes, pool: None, air: None }
+        let tree = Bvh::new(tris[..goes.as_ref().map_or(tris.len(), |g| g.first as usize)].to_vec()).wide();
+        Scene { tree, goes, tris, faces, mats, lights: Lights { list, groups, world }, catch, asks, notes, pool: None, air: None }
+    }
+
+    /// Whether anything goes about while the picture is taken: each path then has a moment of its own.
+    pub fn moves(&self) -> bool {
+        self.goes.is_some()
+    }
+
+    /// Where a triangle is at a moment, 0 to 1 through the time the picture takes.
+    #[inline]
+    pub fn corners(&self, tri: u32, when: f32) -> [V3; 3] {
+        match &self.goes {
+            Some(g) if tri >= g.first => g.tree.corners(tri - g.first, when),
+            _ => self.tris[tri as usize],
+        }
+    }
+
+    /// The ways of its corners then.
+    #[inline]
+    pub(super) fn ways(&self, tri: u32, when: f32) -> [V3; 3] {
+        match &self.goes {
+            Some(g) if tri >= g.first => g.ways(tri - g.first, when),
+            _ => self.faces[tri as usize].normal,
+        }
+    }
+
+    /// How large it was in the middle over how large it is then; nothing where it does not go about.
+    #[inline]
+    pub(super) fn shrunk(&self, tri: u32, now: &[V3; 3]) -> Option<f32> {
+        self.goes.as_ref().filter(|g| tri >= g.first)?;
+        let area = |t: &[V3; 3]| len(cross(sub(t[1], t[0]), sub(t[2], t[0])));
+        Some(area(&self.tris[tri as usize]) / area(now).max(1e-20))
+    }
+
+    /// The nearest triangle a ray meets at a moment, of those `sees` says yes to.
+    #[inline]
+    pub(super) fn first(&self, o: V3, d: V3, tmax: f32, when: f32, mut sees: impl FnMut(&Met) -> bool) -> Option<Met> {
+        let still = self.tree.first(o, d, tmax, &mut sees);
+        let Some(g) = &self.goes else { return still };
+        let on = |m: &Met| Met { tri: m.tri + g.first, ..*m };
+        g.tree.first(o, d, still.map_or(tmax, |m| m.t), when, |m| sees(&on(m))).map(|m| on(&m)).or(still)
+    }
+
+    /// Whether a ray gets through at a moment: `lets` is asked about each triangle on the way until it says no.
+    #[inline]
+    pub(super) fn passes(&self, o: V3, d: V3, tmax: f32, when: f32, mut lets: impl FnMut(&Met) -> bool) -> bool {
+        self.tree.passes(o, d, tmax, &mut lets) && self.goes.as_ref().is_none_or(|g| g.tree.passes(o, d, tmax, when, |m| lets(&Met { tri: m.tri + g.first, ..*m })))
+    }
+
+    /// All its triangles are let go of, once nothing more is looked for.
+    pub(super) fn done(&mut self) {
+        (self.tris, self.goes) = (Vec::new(), None);
     }
 
     pub fn bytes(&self) -> usize {
-        self.tree.bytes() + self.tris.len() * 36 + self.faces.len() * std::mem::size_of::<Face>() + self.pool.as_ref().map_or(0, |p| p.bytes()) + self.air.as_ref().map_or(0, |a| a.bytes())
+        self.tree.bytes() + self.goes.as_ref().map_or(0, |g| g.tree.bytes() + g.normals.len() * 12) + self.tris.len() * 36 + self.faces.len() * std::mem::size_of::<Face>() + self.pool.as_ref().map_or(0, |p| p.bytes()) + self.air.as_ref().map_or(0, |a| a.bytes())
     }
+}
+
+/// How a thing turns the ways its surface faces.
+fn turned(xf: &Xf) -> impl Fn(&V3) -> V3 {
+    let turn = xf.normal_matrix();
+    move |n| unit(std::array::from_fn(|r| (0..3).map(|c| turn[r][c] * n[c] as f64).sum::<f64>() as f32))
+}
+
+/// Of a thing at each moment, the triangles (by their place in `tris`, their corners) of which any point ever gets
+/// `least` from `mid`, where its points are in the middle. A point that does not is held there for all it is a corner
+/// of, so that no gap opens between what moves and what stands still.
+fn goes(at: &[&Thing], mid: &[V3], least: f32, tris: &[[usize; 3]]) -> Vec<Going> {
+    assert!(at.iter().all(|t| t.mesh.positions.len() == mid.len() && t.mesh.corners() == at[0].mesh.corners()), "one mesh, at different moments");
+    let (half, verts) = (at.len() / 2, &at[at.len() / 2].mesh.corner_verts);
+    let points: Vec<Vec<V3>> = at.iter().enumerate().map(|(k, t)| if k == half { mid.to_vec() } else { t.mesh.positions.par_iter().map(|p| t.xf.point(*p)).collect() }).collect();
+    let moves: Vec<bool> = (0..mid.len()).into_par_iter().map(|v| points.iter().any(|p| len(sub(p[v], mid[v])) > least)).collect();
+    if !moves.iter().any(|m| *m) {
+        return Vec::new();
+    }
+    let ways: Vec<_> = at.iter().map(|t| (t.mesh.v3s("normal"), turned(&t.xf))).collect();
+    tris.par_iter().enumerate().filter(|(_, c)| c.iter().any(|c| moves[verts[*c] as usize])).map(|(i, c)| {
+        let corners: Vec<[V3; 3]> = points.iter().map(|p| c.map(|c| { let v = verts[c] as usize; if moves[v] { p[v] } else { mid[v] } })).collect();
+        let normals = corners.iter().zip(&ways).map(|(tri, (n, way))| {
+            let ng = unit(cross(sub(tri[1], tri[0]), sub(tri[2], tri[0])));
+            n.map_or([ng; 3], |n| c.map(|c| way(&n[c])).map(|n| if dot(n, ng) > 0.02 { n } else { ng })).map(packed)
+        }).collect();
+        (i as u32, corners, normals)
+    }).collect()
+}
+
+/// A way in 32 bits, folded onto a square: within a hundredth of a degree.
+fn packed(n: V3) -> u32 {
+    let k = 1. / (n[0].abs() + n[1].abs() + n[2].abs()).max(1e-20);
+    let (x, y) = (n[0] * k, n[1] * k);
+    let (x, y) = if n[2] >= 0. { (x, y) } else { ((1. - y.abs()) * 1f32.copysign(x), (1. - x.abs()) * 1f32.copysign(y)) };
+    let q = |x: f32| ((x * 32767.).round() as i32 + 32768) as u32;
+    q(x) << 16 | q(y)
+}
+
+fn unpacked(p: u32) -> V3 {
+    let q = |x: u32| (x as i32 - 32768) as f32 / 32767.;
+    let (x, y) = (q(p >> 16), q(p & 0xffff));
+    let z = 1. - x.abs() - y.abs();
+    unit(if z >= 0. { [x, y, z] } else { [(1. - y.abs()) * 1f32.copysign(x), (1. - x.abs()) * 1f32.copysign(y), z] })
 }
 
 /// Whether the triangles of one material close round an inside: each edge met once each way.
@@ -165,4 +322,21 @@ fn closed(tris: &[[V3; 3]], faces: &[Face], mat: u32) -> bool {
     }
     // A hair of a crack where points just missed each other is no opening.
     edges.values().filter(|n| **n != 0).count() * 200 <= edges.len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_way_is_the_same_out_of_its_square() {
+        for i in 0..2000 {
+            let u = |k: f32| ((i as f32 * k + 0.37).fract() - 0.5) * 2.;
+            let n = unit([u(0.7548), u(0.5698), u(0.3247)]);
+            assert!(dot(n, unpacked(packed(n))) > 0.999_999, "{n:?}");
+        }
+        for n in [[0., 0., 1.], [0., 0., -1.], [1., 0., 0.], [0., -1., 0.]] {
+            assert!(len(sub(unpacked(packed(n)), n)) < 1e-4, "{n:?} {:?}", unpacked(packed(n)));
+        }
+    }
 }

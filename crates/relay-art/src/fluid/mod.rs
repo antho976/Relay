@@ -5,6 +5,7 @@
 pub mod flow;
 pub(crate) mod four;
 pub mod plume;
+pub mod walls;
 
 /// How thick something hangs in the air, in a box of even places, and how hot it is.
 #[derive(Debug, Clone, Default)]
@@ -21,6 +22,8 @@ pub struct Cloud {
     /// The most in each block of [`BLOCK`] places a side, with those next to it: air that is empty is passed over.
     pub blocks: Vec<f32>,
     pub wide: [usize; 3],
+    /// It started within something, so nothing stood in its way.
+    pub lost: bool,
 }
 
 pub const BLOCK: usize = 8;

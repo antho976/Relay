@@ -4,8 +4,12 @@
 //! Built by binned surface-area splits over triangle centres, leaves of up to four triangles,
 //! nodes in one flat array. Rays use the slab test against each node's box.
 
-use crate::math::{cross, dot, sub, V3};
+use crate::math::{cross, dot, each, sub, V3};
 use rayon::prelude::*;
+use std::borrow::Borrow;
+
+mod moving;
+pub use moving::Moving;
 
 #[derive(Debug, Clone, Copy)]
 struct Node {
@@ -678,6 +682,84 @@ mod four {
     }
 }
 
+/// The walk of a ray down a tree of fours, whichever way its nodes and leaves are come by: read as they
+/// lie ([`Wide`]), or made for one moment between two ([`Moving`]).
+#[inline(always)]
+fn walk<N: Borrow<Node4>, L: Borrow<Tri4>>(node: impl Fn(u32) -> N, leaf: impl Fn(u32) -> L, o: V3, d: V3, tmax: f32, mut met: impl FnMut(Met) -> f32) {
+    let inv = each(d, |x| if x.abs() > 1e-20 { 1. / x } else { 1e20_f32.copysign(x) });
+    let (from, per, back) = (each(o, four::all), each(inv, four::all), each(inv, |x| x < 0.));
+    let mut limit = tmax;
+    let mut stack = [(0u32, 0f32); 192];
+    let mut sp = 1;
+    while sp > 0 {
+        sp -= 1;
+        let (i, near) = stack[sp];
+        if near > limit {
+            continue;
+        }
+        let node = node(i);
+        let node: &Node4 = node.borrow();
+        let (mut t0, mut t1) = (four::all(0.), four::all(limit));
+        for k in 0..3 {
+            // Which side of the box comes first is the same for all four.
+            let (a, b) = if back[k] { (&node.hi[k], &node.lo[k]) } else { (&node.lo[k], &node.hi[k]) };
+            t0 = four::most(four::along(a, from[k], per[k]), t0);
+            t1 = four::least(four::along(b, from[k], per[k]), t1);
+        }
+        // A hair wide, so a ray along an edge two boxes share misses neither.
+        let mut in_box = four::up_to(t0, four::times(t1, four::all(1.000_000_5)));
+        let t0 = four::lanes(t0);
+        let mut hits = [(0u32, 0f32); 4];
+        let mut n = 0;
+        while in_box != 0 {
+            let l = in_box.trailing_zeros() as usize;
+            in_box &= in_box - 1;
+            if node.child[l] != EMPTY {
+                let mut j = n;
+                while j > 0 && hits[j - 1].1 < t0[l] {
+                    hits[j] = hits[j - 1];
+                    j -= 1;
+                }
+                hits[j] = (node.child[l], t0[l]);
+                n += 1;
+            }
+        }
+        // Farthest first in `hits`: leaves are tried nearest first, the rest pushed as they lie.
+        let mut leaves = false;
+        for &(c, near) in hits[..n].iter().rev() {
+            if c & LEAF_BIT == 0 || near > limit {
+                continue;
+            }
+            leaves = true;
+            let leaf = leaf(c & 0x0fff_ffff);
+            let leaf: &Tri4 = leaf.borrow();
+            let [_, t, u, v] = leaf.meet(o, d);
+            // A hair wide, so a ray at an edge two triangles share is not let through between them.
+            // One the ray runs along, or an empty lane, has no number here and says no.
+            let mut on = 0u32;
+            for l in 0..4 {
+                on |= ((u[l] >= -WIDE) as u32 & (v[l] >= -WIDE) as u32 & (u[l] + v[l] <= 1. + WIDE) as u32 & (t[l] > 0.) as u32 & (t[l] < limit) as u32) << l;
+            }
+            while on != 0 {
+                let l = on.trailing_zeros() as usize;
+                on &= on - 1;
+                if t[l] < limit {
+                    limit = limit.min(met(Met { t: t[l], u: u[l], v: v[l], tri: leaf.ids[l] }));
+                    if limit < 0. {
+                        return;
+                    }
+                }
+            }
+        }
+        for &(c, near) in &hits[..n] {
+            if c & LEAF_BIT == 0 && !(leaves && near > limit) {
+                stack[sp] = (c, near);
+                sp += 1;
+            }
+        }
+    }
+}
+
 /// The most rays [`Wide::fan`] fires from one point.
 pub const FAN: usize = 16;
 /// How far outside a triangle still counts as on it, as a share of its edges.
@@ -931,79 +1013,9 @@ impl Wide {
     /// Gives `met` each triangle a ray meets before its limit; what it answers lowers the limit,
     /// and one below 0 ends the walk.
     #[inline]
-    fn walk(&self, o: V3, d: V3, tmax: f32, mut met: impl FnMut(Met) -> f32) {
-        if self.leaves.is_empty() {
-            return;
-        }
-        let inv = d.map(|x| if x.abs() > 1e-20 { 1. / x } else { 1e20_f32.copysign(x) });
-        let (from, per, back) = (o.map(four::all), inv.map(four::all), inv.map(|x| x < 0.));
-        let mut limit = tmax;
-        let mut stack = [(0u32, 0f32); 192];
-        let mut sp = 1;
-        while sp > 0 {
-            sp -= 1;
-            let (i, near) = stack[sp];
-            if near > limit {
-                continue;
-            }
-            let node = &self.nodes[i as usize];
-            let (mut t0, mut t1) = (four::all(0.), four::all(limit));
-            for k in 0..3 {
-                // Which side of the box comes first is the same for all four.
-                let (a, b) = if back[k] { (&node.hi[k], &node.lo[k]) } else { (&node.lo[k], &node.hi[k]) };
-                t0 = four::most(four::along(a, from[k], per[k]), t0);
-                t1 = four::least(four::along(b, from[k], per[k]), t1);
-            }
-            // A hair wide, so a ray along an edge two boxes share misses neither.
-            let mut in_box = four::up_to(t0, four::times(t1, four::all(1.000_000_5)));
-            let t0 = four::lanes(t0);
-            let mut hits = [(0u32, 0f32); 4];
-            let mut n = 0;
-            while in_box != 0 {
-                let l = in_box.trailing_zeros() as usize;
-                in_box &= in_box - 1;
-                if node.child[l] != EMPTY {
-                    let mut j = n;
-                    while j > 0 && hits[j - 1].1 < t0[l] {
-                        hits[j] = hits[j - 1];
-                        j -= 1;
-                    }
-                    hits[j] = (node.child[l], t0[l]);
-                    n += 1;
-                }
-            }
-            // Farthest first in `hits`: leaves are tried nearest first, the rest pushed as they lie.
-            let mut leaves = false;
-            for &(c, near) in hits[..n].iter().rev() {
-                if c & LEAF_BIT == 0 || near > limit {
-                    continue;
-                }
-                leaves = true;
-                let leaf = &self.leaves[(c & 0x0fff_ffff) as usize];
-                let [_, t, u, v] = leaf.meet(o, d);
-                // A hair wide, so a ray at an edge two triangles share is not let through between them.
-                // One the ray runs along, or an empty lane, has no number here and says no.
-                let mut on = 0u32;
-                for l in 0..4 {
-                    on |= ((u[l] >= -WIDE) as u32 & (v[l] >= -WIDE) as u32 & (u[l] + v[l] <= 1. + WIDE) as u32 & (t[l] > 0.) as u32 & (t[l] < limit) as u32) << l;
-                }
-                while on != 0 {
-                    let l = on.trailing_zeros() as usize;
-                    on &= on - 1;
-                    if t[l] < limit {
-                        limit = limit.min(met(Met { t: t[l], u: u[l], v: v[l], tri: leaf.ids[l] }));
-                        if limit < 0. {
-                            return;
-                        }
-                    }
-                }
-            }
-            for &(c, near) in &hits[..n] {
-                if c & LEAF_BIT == 0 && !(leaves && near > limit) {
-                    stack[sp] = (c, near);
-                    sp += 1;
-                }
-            }
+    fn walk(&self, o: V3, d: V3, tmax: f32, met: impl FnMut(Met) -> f32) {
+        if !self.leaves.is_empty() {
+            walk(|i| &self.nodes[i as usize], |i| &self.leaves[i as usize], o, d, tmax, met);
         }
     }
 

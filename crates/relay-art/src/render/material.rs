@@ -3,7 +3,7 @@
 
 use super::surface::{GlassTable, Surface};
 use crate::rig::Look;
-use relay_mesh::math::V3;
+use relay_mesh::math::{each, V3};
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -255,7 +255,7 @@ impl Material {
         let least = if glass > 0. { 0. } else { least };
         Read {
             surface: Surface {
-                color: color.map(|c| c.clamp(0., 1.)),
+                color: each(color, |c| c.clamp(0., 1.)),
                 metal: metal.clamp(0., 1.),
                 alpha: (rough * rough).clamp(0., 1.).max(least),
                 shine: (f0 * self.shine).min(1.),

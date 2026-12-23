@@ -135,6 +135,31 @@ impl Clip {
         let j = (i + 1).min(self.frames.len() - 1);
         self.frames[i].iter().zip(&self.frames[j]).map(|(a, b)| a.mix(b, f - i as f32)).collect()
     }
+
+    /// Whether it ends as it began; files do not say which of theirs do.
+    pub fn round_again(&self) -> bool {
+        let (Some(a), Some(b)) = (self.frames.first(), self.frames.last()) else { return false };
+        self.looped || self.frames.len() > 2 && a.iter().zip(b).all(|(a, b)| {
+            let same: f32 = a.r.iter().zip(&b.r).map(|(a, b)| a * b).sum();
+            relay_mesh::math::len(relay_mesh::math::sub(a.t, b.t)) < 2e-3 && same.abs() > 0.9998
+        })
+    }
+
+    /// The pose `off` seconds before or after a time in it, and what time of it that is: what a lens open for a while
+    /// sees. A loop goes on past its ends from where it is, however far a round took it; what is none stands still there.
+    pub fn near(&self, time: f32, off: f32) -> (Vec<Trs>, f32) {
+        let (t, long) = (time + off, self.length());
+        let laps = if off != 0. && long > 0. && self.round_again() { if t > long { (t / long).ceil() as i32 - 1 } else { (t / long).floor().min(0.) as i32 } } else { 0 };
+        let t = (t - laps as f32 * long).clamp(0., long);
+        let mut pose = self.at(t);
+        if let (true, Some(first), Some(last)) = (laps != 0, self.frames.first(), self.frames.last()) {
+            let (from, to) = if laps > 0 { (first, last) } else { (last, first) };
+            for ((p, from), to) in pose.iter_mut().zip(from).zip(to) {
+                (0..laps.abs()).for_each(|_| *p = to.then(&p.from(from)));
+            }
+        }
+        (pose, t)
+    }
 }
 
 /// Materials and pictures as the file they came from has them, written back as they were.

@@ -13,8 +13,11 @@ pub struct Sampler {
     seed: u32,
     index: u32,
     pair: u32,
+    /// The path's moment, 0 to 1 through the time the picture takes ([`Sampler::timed`]).
+    pub when: f32,
 }
 
+#[inline]
 pub fn hash(mut x: u32) -> u32 {
     x ^= x >> 16;
     x = x.wrapping_mul(0x7feb_352d);
@@ -24,6 +27,7 @@ pub fn hash(mut x: u32) -> u32 {
 }
 
 /// Owen's scrambling of a number whose bits are turned round.
+#[inline]
 fn scramble(mut x: u32, seed: u32) -> u32 {
     x = x.wrapping_add(seed);
     x ^= x.wrapping_mul(0x6c50_b47c);
@@ -34,6 +38,7 @@ fn scramble(mut x: u32, seed: u32) -> u32 {
 
 /// Sobol's second dimension with its bits turned round; the first, so turned, is the index itself.
 /// Its matrix is Pascal's triangle, odd or even, which is these five steps.
+#[inline]
 fn second(mut i: u32) -> u32 {
     for (by, bits) in [(16, 0xffff_0000u32), (8, 0xff00_ff00), (4, 0xf0f0_f0f0), (2, 0xcccc_cccc), (1, 0xaaaa_aaaa)] {
         i ^= (i & bits) >> by;
@@ -48,21 +53,29 @@ fn unit(x: u32) -> f32 {
 
 impl Sampler {
     pub fn new(x: u32, y: u32, seed: u32, index: u32) -> Sampler {
-        Sampler { seed: hash(x ^ hash(y ^ hash(seed))), index, pair: 0 }
+        Sampler { seed: hash(x ^ hash(y ^ hash(seed))), index, pair: 0, when: 0.5 }
+    }
+
+    /// With a moment of its own, spread over a pixel's samples as evenly as the rest, which stays as it was.
+    pub fn timed(mut self) -> Sampler {
+        self.when = self.aside(0x7469_6d65).one();
+        self
     }
 
     /// Numbers for a path that parts from this one, with none in common.
     pub fn aside(&self, k: u32) -> Sampler {
-        Sampler { seed: hash(self.seed ^ hash(self.pair ^ k.wrapping_mul(0x9e37_79b9) ^ 0x2545_f491)), index: self.index, pair: 0 }
+        Sampler { seed: hash(self.seed ^ hash(self.pair ^ k.wrapping_mul(0x9e37_79b9) ^ 0x2545_f491)), index: self.index, pair: 0, when: self.when }
     }
 
     /// The next pair's own seed, and this sample's place in it.
+    #[inline]
     fn next(&mut self) -> (u32, u32) {
         self.pair += 1;
         let s = hash(self.seed ^ self.pair.wrapping_mul(0x9e37_79b9));
         (s, scramble(self.index.reverse_bits(), s).reverse_bits() & (MOST - 1))
     }
 
+    #[inline]
     pub fn two(&mut self) -> [f32; 2] {
         let (s, i) = self.next();
         // A turned index is the first dimension; the scramble works on turned bits too.
@@ -72,6 +85,7 @@ impl Sampler {
     }
 
     /// The first of the next pair; the other is not used.
+    #[inline]
     pub fn one(&mut self) -> f32 {
         let (s, i) = self.next();
         unit(scramble(i, hash(s ^ 0x51ab_c04d)).reverse_bits())

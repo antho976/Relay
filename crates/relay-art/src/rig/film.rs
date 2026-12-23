@@ -6,6 +6,7 @@ use super::{globals, Clip, Figure};
 use crate::gltf::palette;
 use crate::view::{Sheet, GROUND};
 use relay_mesh::math::V3;
+use rayon::prelude::*;
 use relay_solid::{draw, panes, Camera, Shot, Sight};
 use std::collections::HashMap;
 
@@ -37,6 +38,8 @@ pub struct Ask<'a> {
     pub onion: bool,
     /// Close up: only what is so near a bone, in metres, the bone in the middle.
     pub near: Option<(usize, f32)>,
+    /// How many seconds the lens is open: what moves meanwhile is blurred.
+    pub open: f32,
 }
 
 /// The view named, or three-quarter from `turn` degrees.
@@ -258,6 +261,27 @@ fn band(a: &[V3], b: Option<&[V3]>, wide: f32, color: [u8; 4]) -> (Vec<Corner>, 
     (corners, tris)
 }
 
+/// The most pictures one of a lens open for a while is made of.
+const MOMENTS: usize = 32;
+
+/// Each view as the mean of `n` pictures, one after another in time.
+fn over_time(n: usize, views: &[Sight], sizes: &[(u32, u32)], wide: u32, mesh: impl Fn(usize) -> relay_solid::Mesh + Sync) -> Vec<Vec<u8>> {
+    // In light, not in a screen's numbers: half white over black is brighter than half its number.
+    let light: Vec<f32> = (0..256).map(|c| crate::render::material::to_linear(c as f32 / 255.)).collect();
+    let all: Vec<Vec<Vec<f32>>> = (0..n).into_par_iter().with_max_len(1).map(|k| {
+        let mesh = mesh(k);
+        views.iter().zip(sizes).map(|(v, (_, h))| {
+            let mut own: Vec<u8> = GROUND.iter().copied().cycle().take((wide * h * 4) as usize).collect();
+            let pic = draw(&mesh, &Shot { size: [wide as f32, *h as f32], part: [0, 0, wide, *h], sight: *v, lit: None, bgra: false });
+            crate::view::blit(&mut own, wide, &pic.pixels, pic.width, pic.height, 0, 0);
+            own.iter().map(|c| light[*c as usize]).collect()
+        }).collect()
+    }).collect();
+    (0..views.len()).map(|v| (0..all[0][v].len()).map(|i| {
+        if i % 4 == 3 { 255 } else { (crate::render::material::to_srgb(all.iter().map(|p| p[v][i]).sum::<f32>() / n as f32) * 255. + 0.5) as u8 }
+    }).collect()).collect()
+}
+
 /// The strip: a column a time, a row a view.
 pub fn strip(f: &Figure, clip: Option<&Clip>, ask: &Ask) -> Sheet {
     let mut drawn = Drawn::new(f, ask.paint);
@@ -287,14 +311,16 @@ pub fn strip(f: &Figure, clip: Option<&Clip>, ask: &Ask) -> Sheet {
     drawn.tris.extend(round.1.iter().map(|t| t.map(|v| v + own)));
     let rest = super::holds::standing(f);
     let pose = |t: f32| clip.map_or_else(|| rest.clone(), |c| c.at(t));
+    let around = |t: f32, off: f32| clip.map_or_else(|| (rest.clone(), t), |c| if off == 0. { (c.at(t), t) } else { c.near(t, off) });
     let amounts = |t: f32| clip.filter(|c| !c.morphs.is_empty()).map(|c| c.morphs[((t * c.fps).round() as usize).min(c.morphs.len() - 1)].clone()).unwrap_or_default();
     // Where the body is, from the bone that carries it.
     let body = f.joints.iter().position(|j| { let n = j.name.to_lowercase(); n.contains("pelvis") || n.contains("hips") }).unwrap_or(0);
     let start = globals(&f.joints, &pose(0.))[body].t;
     let (near, middle) = match ask.near { Some((j, r)) => { let (m, own) = room(f, j); (Some((j, if r > 0. { r } else { own })), m) } None => (None, [0.; 3]) };
     let away = |g: &[super::math::Trs]| if let Some((j, _)) = near { g[j].point(middle) } else if ask.follow { [g[body].t[0] - start[0], g[body].t[1] - start[1], 0.] } else { [0.; 3] };
-    let shots: Vec<Moment> = ask.times.iter().map(|&t| {
-        let p = pose(t);
+    let drawn_of = drawn.of.clone();
+    let moment = |t: f32, off: f32| -> Moment {
+        let (p, t) = around(t, off);
         let m = f.posed_mesh(&p, &amounts(t));
         let g = globals(&f.joints, &p);
         let off = away(&g);
@@ -302,10 +328,11 @@ pub fn strip(f: &Figure, clip: Option<&Clip>, ask: &Ask) -> Sheet {
         // What a hand carries is where it has it then.
         let gone = clip.map_or(Vec::new(), |c| super::grab::moved(c, t));
         let to = |i: usize| thing.get(i).and_then(|k| gone.iter().find(|g| g.0 == *k)).map(|g| g.1);
-        let at = drawn.of.iter().map(|(v, _)| m.positions[*v as usize]).chain(round.0.iter().enumerate().map(|(i, r)| to(i).map_or(r.0, |g| g.point(r.0)))).map(|p| up(relay_mesh::math::sub(p, off))).collect();
-        let faces = drawn.of.iter().map(|(_, c)| n.map_or([0., 0., 1.], |n| n[*c as usize])).chain(round.0.iter().enumerate().map(|(i, r)| to(i).map_or(r.1, |g| super::math::turn(g.r, r.1)))).map(up).collect();
+        let at = drawn_of.iter().map(|(v, _)| m.positions[*v as usize]).chain(round.0.iter().enumerate().map(|(i, r)| to(i).map_or(r.0, |g| g.point(r.0)))).map(|p| up(relay_mesh::math::sub(p, off))).collect();
+        let faces = drawn_of.iter().map(|(_, c)| n.map_or([0., 0., 1.], |n| n[*c as usize])).chain(round.0.iter().enumerate().map(|(i, r)| to(i).map_or(r.1, |g| super::math::turn(g.r, r.1)))).map(up).collect();
         (at, faces, g, off)
-    }).collect();
+    };
+    let shots: Vec<Moment> = ask.times.iter().map(|&t| moment(t, 0.)).collect();
     let shots = if ask.onion && shots.len() > 1 { drawn = drawn.over(&shots, own as usize); vec![laid(shots, own as usize)] } else { shots };
     let count = shots.len();
     let trails: Vec<Vec<V3>> = ask.trails.iter().map(|&j| clip.map_or(Vec::new(), |c| c.frames.iter().map(|p| { let g = globals(&f.joints, p); up(relay_mesh::math::sub(g[j].t, away(&g))) }).collect())).collect();
@@ -352,13 +379,27 @@ pub fn strip(f: &Figure, clip: Option<&Clip>, ask: &Ask) -> Sheet {
         // Close up, what is further off would only stand in the way.
         let bands = drawn.tris.len() - swept.len();
         let now = |k: usize| -> bool { let Some(c) = clip else { return true }; ask.onion || k < bands || { let t = swept[k - bands] as f32 / c.fps; t <= ask.times[i] + 0.5 / c.fps && t > ask.times[i] - 0.4 } };
-        let tris = near.map_or_else(|| drawn.tris.iter().enumerate().filter(|(k, _)| now(*k)).map(|(_, t)| *t).collect(), |(_, r)| drawn.tris.iter().filter(|t| { let p = t.map(|v| at[v as usize]); (0..3).all(|k| p.iter().any(|q| q[k] < r) && p.iter().any(|q| q[k] > -r)) }).copied().collect());
+        let tris: Vec<[u32; 3]> = near.map_or_else(|| drawn.tris.iter().enumerate().filter(|(k, _)| now(*k)).map(|(_, t)| *t).collect(), |(_, r)| drawn.tris.iter().filter(|t| { let p = t.map(|v| at[v as usize]); (0..3).all(|k| p.iter().any(|q| q[k] < r) && p.iter().any(|q| q[k] > -r)) }).copied().collect());
+        // With the lens open for a while: as many pictures as anything goes pixels meanwhile, their light evened out.
+        let blurred: Option<Vec<Vec<u8>>> = (ask.open > 0. && !ask.onion && !empty && clip.is_some()).then(|| {
+            let t = ask.times[i];
+            let ends = [-0.5, 0.5].map(|k| moment(t, ask.open * k).0);
+            let pixel = (0..3).map(|k| hi[k] - lo[k]).fold(0.01, f32::max) / ask.cell as f32;
+            let far = at.iter().zip(ends[0].iter().zip(&ends[1])).map(|(m, (a, b))| { let d = |a: &V3, b: &V3| relay_mesh::math::len(relay_mesh::math::sub(*a, *b)); d(a, m) + d(m, b) }).fold(0f32, f32::max) / pixel;
+            let n = (far / 1.2).ceil().min(MOMENTS as f32) as usize;
+            (n > 1).then(|| over_time(n, &ask.views, &sizes, wide, |k| {
+                let (at, faces, ..) = moment(t, ask.open * ((k as f32 + 0.5) / n as f32 - 0.5));
+                relay_solid::Mesh::new(&Default::default(), Some(relay_solid::File::plain(at, &faces, drawn.color.clone(), tris.clone()))).framed(lo, hi)
+            }))
+        }).flatten();
         let file = if empty { relay_solid::File::plain(vec![lo, hi, lo], &[[0., 1., 0.]; 3], vec![[0; 4]; 3], vec![[0, 1, 2]]) } else { relay_solid::File::plain(at, &faces, drawn.color.clone(), tris) };
         let mesh = relay_solid::Mesh::new(&Default::default(), Some(file)).framed(lo, hi);
         let mut y = ry;
-        for (&v, &(_, h)) in ask.views.iter().zip(&sizes) {
+        for (row, (&v, &(_, h))) in ask.views.iter().zip(&sizes).enumerate() {
             let size = [wide as f32, h as f32];
-            if !empty {
+            if let Some(b) = &blurred {
+                crate::view::blit(&mut s.rgba, width, &b[row], wide, h, cx, y);
+            } else if !empty {
                 let pic = draw(&mesh, &Shot { size, part: [0, 0, wide, h], sight: v, lit: None, bgra: false });
                 crate::view::blit(&mut s.rgba, width, &pic.pixels, pic.width, pic.height, cx, y);
             }

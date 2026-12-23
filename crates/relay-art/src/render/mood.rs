@@ -27,9 +27,11 @@ pub const SPEC: &str = r##"Air, mood and effects. All are options of render()/ar
 mood      a whole look in one word, and anything said besides goes over it: saint (warm backlight, gold halo, embers, cavern)
           hero (warm rim) forge moonlit crypt battle. Each sets light, haze, motes, background, bloom, vignette, tone, grade.
 haze      .3: hides so much of what is far behind; lamps make shafts in it. {much, color, ahead 0..0.9 (glows towards a
-          lamp behind it), uneven, billows m, reach m, low m}.   fog: the same lying low; {low: metres till half as thick}
+          lamp behind it), uneven, billows m, reach m, low m, far: True (blue) | colour it turns to far behind what is sharp}.
+          fog: the same lying low; {low: metres till half as thick}
 smoke     "SM_Censer" | "MaterialName" | "bone" | [x, y, z] | {from, off, kind, size, much, color, fire, glow, wind -1..1 or [x, y],
-          time s, seed}, or a list of up to 8. From a name it leaves the top of that thing. size: metres it rises.
+          time s, seed, solid}, or a list of up to 8. From a name it leaves the top of that thing. size: metres it rises.
+          It goes round the picture's things and figures and spreads under a ceiling; solid=False: through them, a little sooner made.
           kind: incense (a thread that sways, then folds) smoke steam chimney dust fire torch explosion magic. The last
           five move by time; fire, torch, explosion and magic give light. It is a real simulation, lit, and casts shadow.
 rays      True | "window" "slats" "leaves" | {from, to, angle, gobo, color, power}: a beam from high behind, cut into shafts.
@@ -70,6 +72,8 @@ pub enum Spot {
 pub struct HazeAsk {
     pub much: f32,
     pub color: V3,
+    /// Its colour far behind the subject, when that is another.
+    pub far: Option<V3>,
     pub ahead: f32,
     /// How high it lies, in metres; everywhere when none.
     pub low: Option<f32>,
@@ -90,6 +94,8 @@ pub struct SmokeAsk {
     pub wind: [f32; 2],
     pub time: Option<f32>,
     pub seed: u32,
+    /// It goes round what stands in its way.
+    pub solid: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -209,8 +215,11 @@ pub fn spot(v: &Value, what: &str) -> Res<Spot> {
     v.as_str().map(|s| Spot::Of(s.into(), [0.; 3])).or_else(|| nums::<3>(v).filter(|p| p.iter().all(|x| x.is_finite())).map(Spot::At)).ok_or_else(|| format!("{what} is a place [x, y, z], or the name of a thing, a material or a bone in the picture, not {v}"))
 }
 
+/// The colour of air by day: what a long way through it throws on.
+const BLUE: V3 = [0.28, 0.48, 0.92];
+
 fn haze(v: &Value, what: &str, low: bool) -> Res<Option<HazeAsk>> {
-    let or = HazeAsk { much: if low { 0.6 } else { 0.3 }, color: [0.97, 0.97, 0.98], ahead: if low { 0.35 } else { 0.55 }, low: None, uneven: if low { 0.9 } else { 0.35 }, billows: None, reach: None };
+    let or = HazeAsk { much: if low { 0.6 } else { 0.3 }, color: [0.97, 0.97, 0.98], far: None, ahead: if low { 0.35 } else { 0.55 }, low: None, uneven: if low { 0.9 } else { 0.35 }, billows: None, reach: None };
     if v.is_boolean() || v.is_number() {
         let much = v.as_f64().map_or(if v == &json!(true) { or.much } else { 0. }, |x| x as f32);
         if !(0. ..=1.).contains(&much) {
@@ -218,20 +227,24 @@ fn haze(v: &Value, what: &str, low: bool) -> Res<Option<HazeAsk>> {
         }
         return Ok((much > 0.).then_some(HazeAsk { much, ..or }));
     }
-    let o = Opts::of(v, what, &["much", "color", "ahead", "low", "uneven", "billows", "reach"])?;
+    let o = Opts::of(v, what, &["much", "color", "far", "ahead", "low", "uneven", "billows", "reach"])?;
+    let far = match o.get("far") {
+        Some(Value::Bool(b)) => b.then_some(BLUE),
+        _ => o.color("far")?.map(|c| c.map(|x| x.min(1.))),
+    };
     Ok(Some(HazeAsk {
-        much: o.part("much", or.much, 0., 1.)?, color: o.color("color")?.map_or(or.color, |c| c.map(|x| x.min(1.))), ahead: o.part("ahead", or.ahead, 0., 0.9)?, low: o.get("low").map(|_| o.part("low", 1., 1e-4, 1e5)).transpose()?,
+        much: o.part("much", or.much, 0., 1.)?, color: o.color("color")?.map_or(or.color, |c| c.map(|x| x.min(1.))), far, ahead: o.part("ahead", or.ahead, 0., 0.9)?, low: o.get("low").map(|_| o.part("low", 1., 1e-4, 1e5)).transpose()?,
         uneven: o.part("uneven", or.uneven, 0., 1.5)?, billows: o.get("billows").map(|_| o.part("billows", 1., 1e-4, 1e5)).transpose()?, reach: o.get("reach").map(|_| o.part("reach", 1., 1e-4, 1e6)).transpose()?,
     }).filter(|h| h.much > 0.))
 }
 
 fn smoke(v: &Value, i: usize) -> Res<SmokeAsk> {
     let what = format!("smoke[{i}]");
-    let plain = |from: Spot| SmokeAsk { from, kind: "incense".into(), size: None, much: 1., color: None, fire: None, glow: 1., wind: [0.; 2], time: None, seed: 1 + i as u32 };
+    let plain = |from: Spot| SmokeAsk { from, kind: "incense".into(), size: None, much: 1., color: None, fire: None, glow: 1., wind: [0.; 2], time: None, seed: 1 + i as u32, solid: true };
     if v.is_string() || v.is_array() {
         return Ok(plain(spot(v, &what)?));
     }
-    let o = Opts::of(v, &what, &["from", "off", "kind", "size", "much", "color", "fire", "glow", "wind", "time", "seed"])?;
+    let o = Opts::of(v, &what, &["from", "off", "kind", "size", "much", "color", "fire", "glow", "wind", "time", "seed", "solid"])?;
     let from = o.get("from").ok_or_else(|| format!("{what} needs `from`: a place, or the name of a thing, a material or a bone"))?;
     let mut from = spot(from, &format!("{what} `from`"))?;
     if let Some(off) = o.v3("off")? {
@@ -250,7 +263,7 @@ fn smoke(v: &Value, i: usize) -> Res<SmokeAsk> {
     };
     Ok(SmokeAsk {
         kind, size: o.get("size").map(|_| o.part("size", 1., 1e-4, 1e5)).transpose()?, much: o.part("much", 1., 0.01, 50.)?, color: o.color("color")?.map(|c| c.map(|x| x.min(1.))), fire, glow: o.part("glow", 1., 0., 100.)?, wind,
-        time: o.get("time").map(|_| o.part("time", 0., 0., 60.)).transpose()?, seed: o.part("seed", 1. + i as f32, 0., 1e6)? as u32, ..plain(from)
+        time: o.get("time").map(|_| o.part("time", 0., 0., 60.)).transpose()?, seed: o.part("seed", 1. + i as f32, 0., 1e6)? as u32, solid: o.flag("solid", true)?, ..plain(from)
     })
 }
 
@@ -344,15 +357,19 @@ impl Mood {
 // ------------------------------------------------------------------ the air
 
 /// The haze and the fog of a picture whose subject reaches `r` about `mid` and stands at `ground`.
-pub fn thin(m: &Mood, mid: V3, r: f32, ground: f32, back: V3) -> Option<Haze> {
+pub fn thin(m: &Mood, mid: V3, r: f32, ground: f32, eye: &Eye) -> Option<Haze> {
+    let back = eye.back;
     let first = m.haze.as_ref().or(m.fog.as_ref())?;
     let reach = m.haze.iter().chain(&m.fog).filter_map(|h| h.reach).fold(f32::NAN, f32::max);
     let reach = if reach.is_finite() { reach } else { r * 4.5 };
     // Most of it is behind the subject, which stands out from it: haze before it only makes it dull.
     let mid = sub(mid, mul(back, reach * 0.36));
+    // What is sharp has the haze's own colour; from there on it turns, and has done well before the haze ends.
+    let sharp = sub(eye.at, mul(back, eye.focus));
+    let turns = (sharp, mul(back, -1.), ((dot(sub(sharp, mid), back) + reach) * 0.6).max(reach * 0.2));
     // As much as is said of what is behind is hidden, right through the middle of it.
     let across = |much: f32| -(1. - much.clamp(0., 0.995)).ln() / (reach * 16. / 15.);
-    let layer = |h: &HazeAsk, low: Option<f32>, seed: u32| Layer { thick: across(h.much), color: h.color, low: low.map(|l| [ground, l]), uneven: h.uneven, billows: h.billows.unwrap_or(r * if low.is_some() { 1.1 } else { 1.7 }), seed };
+    let layer = |h: &HazeAsk, low: Option<f32>, seed: u32| Layer { thick: across(h.much), color: h.color, far: h.far, low: low.map(|l| [ground, l]), uneven: h.uneven, billows: h.billows.unwrap_or(r * if low.is_some() { 1.1 } else { 1.7 }), seed };
     let mut layers = Vec::new();
     if let Some(h) = &m.haze {
         layers.push(layer(h, h.low, 3));
@@ -360,7 +377,7 @@ pub fn thin(m: &Mood, mid: V3, r: f32, ground: f32, back: V3) -> Option<Haze> {
     if let Some(h) = &m.fog {
         layers.push(layer(h, Some(h.low.unwrap_or(r * 0.22)), 5));
     }
-    Some(Haze { mid, reach, ahead: first.ahead, layers })
+    Some(Haze { mid, reach, ahead: first.ahead, layers, turns })
 }
 
 /// How a kind of smoke is in a picture: how high it goes when the subject reaches 1.
@@ -385,9 +402,14 @@ impl SmokeAsk {
         (start + on * 30. * u.pace).round().clamp(1., 2400.) as usize
     }
 
+    /// How high it goes in metres, from something that reaches `r` from its middle.
+    pub fn high(&self, r: f32) -> f32 {
+        self.size.unwrap_or(high(&self.kind) * r)
+    }
+
     pub fn puff(&self, cloud: Arc<Cloud>, at: V3, r: f32) -> Puff {
         let u = crate::effect::usual(&self.kind);
-        let size = self.size.unwrap_or(high(&self.kind) * r);
+        let size = self.high(r);
         let ahead = if matches!(self.kind.as_str(), "incense" | "steam") { 0.5 } else { 0.35 };
         Puff { cloud, at, size, thick: 26. * u.thick * self.much / size, color: self.color.unwrap_or_else(|| u.color.map(|c| c.powf(0.25))), ahead, fire: self.fire.unwrap_or(u.fire), glow: u.glow * 0.8 * self.glow }
     }

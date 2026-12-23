@@ -31,8 +31,11 @@ impl Relief {
             let (mut n, mut near, mut on) = ([0f32; 3], 0., 0.);
             for k in 0..RAYS {
                 let mut r = Sampler::new(x as u32, y as u32, seed, k);
+                if scene.moves() || eye.goes.is_some() {
+                    r = r.timed();
+                }
                 let [a, b] = r.two();
-                let (o, d) = eye.ray((x as f32 + 0.5 + tent(a)) / w as f32, (y as f32 + 0.5 + tent(b)) / h as f32, || r.two());
+                let (o, d) = eye.ray_at((x as f32 + 0.5 + tent(a)) / w as f32, (y as f32 + 0.5 + tent(b)) / h as f32, r.when, || r.two());
                 let Some((way, far)) = scene.front(o, d, &mut r) else { continue };
                 let off = dot(sub(eye.at, add(o, mul(d, far))), eye.back);
                 n = add(n, [dot(way, eye.right), dot(way, eye.up), dot(way, eye.back)]);

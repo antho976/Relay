@@ -70,7 +70,7 @@ pub fn draw(ask: &Ask) -> Result<Made, String> {
         return Err("effect `speed` is so low that frames repeat: 0.6 or more, or fewer frames".into());
     }
     let mut frames: Vec<Frame> = Vec::with_capacity(n + over);
-    plume.blow(&steps, |i, cloud, moved| {
+    plume.blow(&steps, &[], |i, cloud, moved| {
         // One that is over is gone by its last frame.
         let on = if ask.looped || n < 8 { 1. } else { let t = (1. - i as f32 / (n - 1) as f32) / 0.4; if t < 1. { t * t * (3. - 2. * t) } else { 1. } };
         let px = look(&cloud, ask, on, window, size);

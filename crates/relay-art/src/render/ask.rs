@@ -90,12 +90,16 @@ pub struct ThingAsk {
     pub mats: Vec<(String, MatAsk)>,
     pub seen: bool,
     pub figure: Option<String>,
+    /// Metres a second, and degrees a second about its own X, Y and Z: gone about through a film, and blurred
+    /// by a shutter that is open.
+    pub speed: V3,
+    pub spin: V3,
 }
 
 impl ThingAsk {
     /// It alone, as it is.
     pub fn plain(of: &str) -> ThingAsk {
-        ThingAsk { of: of.into(), at: [0.; 3], rot: [0.; 3], scale: 1., clip: None, time: 0., mats: Vec::new(), seen: true, figure: None }
+        ThingAsk { of: of.into(), at: [0.; 3], rot: [0.; 3], scale: 1., clip: None, time: 0., mats: Vec::new(), seen: true, figure: None, speed: [0.; 3], spin: [0.; 3] }
     }
 }
 
@@ -434,11 +438,13 @@ pub struct Ask {
     pub mood: super::mood::Mood,
     /// A quick look: small, few samples, the air found coarsely.
     pub draft: bool,
+    /// How much of a picture's time the lens is open: what moves meanwhile is blurred. 0: a moment.
+    pub shutter: f32,
 }
 
 const TOP: &[&str] = &[
     "of", "mats", "light", "lights", "env", "camera", "size", "sizes", "floor", "background", "exposure", "tone", "bloom", "samples", "noise", "seconds", "seed", "denoise", "caustics", "depth", "exact", "glow", "relief", "bits", "sheet", "video", "out",
-    "mood", "haze", "fog", "smoke", "motes", "halo", "rays", "vignette", "grade", "draft",
+    "mood", "haze", "fog", "smoke", "motes", "halo", "rays", "vignette", "grade", "draft", "shutter",
 ];
 
 fn mats(v: Option<&Value>, what: &str) -> Res<Vec<(String, MatAsk)>> {
@@ -452,12 +458,12 @@ fn thing(v: &Value, i: usize) -> Res<ThingAsk> {
         return Ok(ThingAsk::plain(s));
     }
     let what = format!("of[{i}]");
-    let o = Opts::of(v, &what, &["of", "at", "rot", "yaw", "scale", "clip", "time", "mats", "seen", "figure"])?;
+    let o = Opts::of(v, &what, &["of", "at", "rot", "yaw", "scale", "clip", "time", "mats", "seen", "figure", "speed", "spin"])?;
     if o.get("yaw").is_some() && o.get("rot").is_some() { return Err(format!("{what} has both `yaw` and `rot`: yaw=30 is rot=[0, 0, 30]")) }
     let of = o.text("of")?.ok_or_else(|| format!("{what} needs `of`: an asset, a figure or a file"))?;
     Ok(ThingAsk {
         at: o.v3("at")?.unwrap_or([0.; 3]), rot: o.v3("rot")?.unwrap_or([0., 0., o.num("yaw", 0.)?]), scale: o.part("scale", 1., 1e-6, 1e6)?, clip: o.text("clip")?.map(str::to_string), time: o.num("time", 0.)?,
-        mats: mats(o.get("mats"), &format!("{what} `mats`"))?, seen: o.flag("seen", true)?, figure: o.text("figure")?.map(str::to_string), ..ThingAsk::plain(of)
+        mats: mats(o.get("mats"), &format!("{what} `mats`"))?, seen: o.flag("seen", true)?, figure: o.text("figure")?.map(str::to_string), speed: o.v3("speed")?.unwrap_or([0.; 3]), spin: o.v3("spin")?.unwrap_or([0.; 3]), ..ThingAsk::plain(of)
     })
 }
 
@@ -473,7 +479,7 @@ pub(crate) fn view(v: &Value) -> Res<View> {
         };
         return Ok(View { turn, tilt, flat: true, ..or });
     }
-    let o = Opts::of(v, "camera", &["turn", "tilt", "roll", "from", "to", "on", "near", "lens", "flat", "across", "fill", "fstop", "focus"])?;
+    let o = Opts::of(v, "camera", &["turn", "tilt", "roll", "from", "to", "on", "near", "lens", "flat", "across", "fill", "fstop", "focus", "spin", "pan", "speed"])?;
     let from = o.v3("from")?;
     // A place, or a name that is looked up once the picture's things stand.
     let place = |n: &str| match o.get(n).map(|v| super::mood::spot(v, &format!("camera `{n}`"))).transpose()? {
@@ -497,6 +503,7 @@ pub(crate) fn view(v: &Value) -> Res<View> {
         // Straight down is a map: its top is away from the front, unless it is said to be turned.
         turn: o.num("turn", if tilt.abs() == 90. { 0. } else { or.turn })?, tilt, roll: o.num("roll", 0.)?, from, to, lens: o.part("lens", or.lens, 8., 2000.)?,
         flat: o.flag("flat", across.is_some())?, across, fill: o.part("fill", or.fill, 0.05, 1.)?, fstop: o.get("fstop").map(|_| o.part("fstop", 8., 0.1, 100.)).transpose()?, focus, on, near: o.get("near").map(|_| o.part("near", 1., 1e-5, 1e5)).transpose()?, named: [to_named, focus_named],
+        spin: o.num("spin", 0.)?, pan: o.get("pan").map(|v| nums::<2>(v).ok_or_else(|| format!("camera `pan` is [right, up] in degrees a second, not {v}"))).transpose()?.unwrap_or([0.; 2]), speed: o.v3("speed")?.unwrap_or([0.; 3]),
     })
 }
 
@@ -504,9 +511,8 @@ fn world(v: &Value) -> Res<WorldAsk> {
     if let Some(s) = v.as_str() {
         return match hex(s) {
             Some(c) => Ok(WorldAsk::Even(c)),
-            None if s.to_lowercase().ends_with(".hdr") => Ok(WorldAsk::File { path: s.into(), turn: 0., power: 1. }),
-            None if s.to_lowercase().ends_with(".exr") => Err("env: .exr is not read; the sites that have it give the same as .hdr".into()),
-            None => Err(format!("env is a colour, a .hdr file, or a dict of top, horizon, ground, not {s:?}")),
+            None if [".hdr", ".exr"].iter().any(|e| s.to_lowercase().ends_with(e)) => Ok(WorldAsk::File { path: s.into(), turn: 0., power: 1. }),
+            None => Err(format!("env is a colour, a .hdr or .exr file, or a dict of top, horizon, ground, not {s:?}")),
         };
     }
     if v.is_array() {
@@ -515,7 +521,7 @@ fn world(v: &Value) -> Res<WorldAsk> {
     let o = Opts::of(v, "env", &["file", "top", "horizon", "ground", "fall", "windows", "turn", "power"])?;
     let (turn, power) = (o.num("turn", 0.)?, o.part("power", 1., 0., f32::MAX)?);
     if let Some(p) = o.text("file")? {
-        let WorldAsk::File { path, .. } = world(&Value::from(p))? else { return Err("env `file` is a .hdr".into()) };
+        let WorldAsk::File { path, .. } = world(&Value::from(p))? else { return Err("env `file` is a .hdr or an .exr".into()) };
         return Ok(WorldAsk::File { path, turn, power });
     }
     let top = o.color("top")?.or(o.color("horizon")?).unwrap_or([0.; 3]);
@@ -672,6 +678,7 @@ impl Ask {
                 },
             },
             deep: match o.num("bits", 8.)? { 8. => false, 16. => true, b => return Err(format!("bits is 8 or 16, not {b}")) }, sheet, video, out, mood, draft,
+            shutter: match o.get("shutter") { Some(Value::Bool(b)) => *b as u32 as f32 * 0.5, _ => o.part("shutter", 0., 0., 4.)? },
         })
     }
 }
@@ -798,7 +805,7 @@ mod tests {
             (json!({"mats": {"A": {"colour": "#fff"}}}), "`color`"),
             (json!({"mats": {"A": {"rough": 7}}}), "0 to 1"),
             (json!({"camera": {"from": [0, 0, 1], "turn": 3}}), "`from`"),
-            (json!({"env": "x.exr"}), ".hdr"),
+            (json!({"env": "x.jpg"}), ".exr"),
             (json!({"size": 4}), "8 to 8192"),
             (json!({"background": "blue"}), "colour"),
             (json!({"sheet": {"turns": 100, "frames": 20}}), "1024"),

@@ -7,7 +7,9 @@
 //! threads gives the same bytes.
 
 use super::four::F4;
+use super::walls::{Gate, Walls};
 use rayon::prelude::*;
+use std::sync::Arc;
 
 /// Speed in cells a step, and heat.
 pub type Cell = [f32; 4];
@@ -23,6 +25,8 @@ pub struct Flow {
     levels: Vec<Level>,
     /// Where air swells, by a round place, how wide, and how much in a step: what burns takes more room.
     pub swells: Option<([f32; 3], f32, f32)>,
+    /// What stands in its way. With none, all goes as if there were no such thing, to the bit.
+    pub walls: Option<Arc<Walls>>,
 }
 
 /// One grid of the pressure's: what is pushed together there, and the pressure that parts it.
@@ -110,7 +114,7 @@ impl Flow {
             }
             m = m.map(|x| x / 2);
         }
-        Flow { n, v: vec![[0.; 4]; all], open, other: vec![[0.; 4]; all], third: vec![[0.; 4]; all], from: vec![[0.; 4]; all], levels, swells: None }
+        Flow { n, v: vec![[0.; 4]; all], open, other: vec![[0.; 4]; all], third: vec![[0.; 4]; all], from: vec![[0.; 4]; all], levels, swells: None, walls: None }
     }
 
     /// Changes cells by their middles, a layer at a time on all threads.
@@ -125,7 +129,10 @@ impl Flow {
 
     pub fn step(&mut self, push: &Push) {
         self.pushed(push);
-        self.parted(1);
+        match self.walls.clone() {
+            None => self.parted(1),
+            Some(w) => self.parted_by(&w),
+        }
         self.carried();
     }
 
@@ -217,6 +224,60 @@ impl Flow {
         });
     }
 
+    /// The same with things in the way: nothing goes through a side of a cell that is shut.
+    fn parted_by(&mut self, walls: &Walls) {
+        let [w, h, d] = self.n;
+        let gates = &walls.gates;
+        assert!(gates.len() == self.levels.len() && gates.iter().zip(&self.levels).all(|(g, l)| g.n == l.n));
+        let g = &gates[0];
+        // Air by a wall goes along it: against it only as fast as what flows off to its sides lets it.
+        self.v.par_chunks_mut(w).enumerate().filter(|(r, _)| !g.plain[*r]).for_each(|(r, row)| for (x, c) in row.iter_mut().enumerate() {
+            let i = r * w + x;
+            (0..3).for_each(|k| c[k] *= 0.5 * (g.side[k * 2][i] + g.side[k * 2 + 1][i]));
+            c[3] *= g.air[i] as u32 as f32;
+        });
+        let (v, swells) = (&self.v, self.swells);
+        let id = |x: usize, y: usize, z: usize| x + w * (y + h * z);
+        self.levels[0].b.par_chunks_mut(w * h).enumerate().for_each(|(z, out)| {
+            for y in 0..h {
+                let plain = g.plain[y + h * z];
+                for x in 0..w {
+                    let i = id(x, y, z);
+                    let c = v[i];
+                    // Past the box's side it goes as it does here.
+                    let at = |k: usize, far: bool, i: usize| if far { c[k] } else { v[i][k] };
+                    let near = [at(0, x == 0, id(x.max(1) - 1, y, z)), at(0, x + 1 == w, id((x + 1).min(w - 1), y, z)), at(1, y == 0, id(x, y.max(1) - 1, z)), at(1, y + 1 == h, id(x, (y + 1).min(h - 1), z)), at(2, z == 0, id(x, y, z.max(1) - 1)), at(2, z + 1 == d, id(x, y, (z + 1).min(d - 1)))];
+                    out[x + y * w] = 0.5 * if plain { near[1] - near[0] + near[3] - near[2] + near[5] - near[4] } else {
+                        (0..3).map(|k| (c[k] + near[k * 2 + 1]) * g.side[k * 2 + 1][i] - (c[k] + near[k * 2]) * g.side[k * 2][i]).sum::<f32>()
+                    };
+                    if let Some((c, r, much)) = swells.filter(|_| g.air[i]) {
+                        let d = [x as f32 + 0.5 - c[0], y as f32 + 0.5 - c[1], z as f32 + 0.5 - c[2]];
+                        out[x + y * w] -= much * (1.5 - (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() / r).clamp(0., 1.);
+                    }
+                }
+            }
+        });
+        self.levels[0].p.par_iter_mut().for_each(|p| *p = 0.);
+        // One round is as good as three: what is left is what cells that hold speeds in their middles always leave.
+        cycle_by(&mut self.levels, gates);
+        let p = &self.levels[0].p;
+        self.v.par_chunks_mut(w * h).enumerate().for_each(|(z, out)| {
+            for y in 0..h {
+                for x in 0..w {
+                    let i = id(x, y, z);
+                    let at = |out: bool, j: usize| if out { 0. } else { p[j] };
+                    let near = [at(x == 0, i.wrapping_sub(1)), at(x + 1 == w, i + 1), at(y == 0, i.wrapping_sub(w)), at(y + 1 == h, i + w), at(z == 0, i.wrapping_sub(w * h)), at(z + 1 == d, i + w * h)];
+                    let c = &mut out[x + y * w];
+                    if g.plain[y + h * z] {
+                        (0..3).for_each(|k| c[k] -= (near[k * 2 + 1] - near[k * 2]) * 0.5);
+                    } else {
+                        (0..3).for_each(|k| c[k] -= ((near[k * 2 + 1] - p[i]) * g.side[k * 2 + 1][i] + (p[i] - near[k * 2]) * g.side[k * 2][i]) * 0.5);
+                    }
+                }
+            }
+        });
+    }
+
     /// The air carries its own speed and heat along: looked up where each cell's air came from, there
     /// and back again, and what that loses is put back (MacCormack), within what was there.
     fn carried(&mut self) {
@@ -225,10 +286,20 @@ impl Flow {
         let v = &self.v;
         let look = Look::new(v, n);
         let mid = |i: usize, z: usize| F4::of(&[(i % w) as f32 + 0.5, (i / w) as f32 + 0.5, z as f32 + 0.5, 0.]);
+        let walls = self.walls.as_deref();
         // Half a step by its own speed, then the whole by the speed there.
         self.other.par_chunks_mut(w * h).zip(self.from.par_chunks_mut(w * h)).enumerate().for_each(|(z, (out, from))| {
             for (i, (c, q)) in out.iter_mut().zip(from).enumerate() {
                 let p = mid(i, z);
+                // Near what stands there it comes from no further than that, and from this side of it.
+                if let Some(s) = walls.filter(|s| s.meets(z * w * h + i, 0., &v[z * w * h + i])) {
+                    let (p, own) = (p.to(), &v[z * w * h + i]);
+                    let p = [p[0], p[1], p[2]];
+                    let back = |by: &Cell, much: f32| s.until(p, std::array::from_fn(|k| p[k] - by[k] * much));
+                    let at = if s.solid(z * w * h + i) { p } else { back(&s.look(v, back(own, 0.5)), 1.) };
+                    (*c, *q) = (if s.solid(z * w * h + i) { [0.; 4] } else { s.look(v, at) }, [at[0], at[1], at[2], 0.]);
+                    continue;
+                }
                 let at = p.sub(look.at4(p.sub(F4::of(&v[z * w * h + i]).mul(F4::all(0.5)))));
                 (*c, *q) = (look.at4(at).to(), at.to());
             }
@@ -239,6 +310,13 @@ impl Flow {
         self.third.par_chunks_mut(w * h).enumerate().for_each(|(z, out)| {
             for (i, c) in out.iter_mut().enumerate() {
                 let (p, k) = (mid(i, z), z * w * h + i);
+                if walls.is_some_and(|s| s.meets(k, 0., &v[k])) {
+                    *c = there[k];
+                    if (0..3).any(|a| from[k][a] < 0. || from[k][a] > top[a]) {
+                        c[3] = 0.;
+                    }
+                    continue;
+                }
                 let own = F4::of(&v[k]);
                 let back = again.at4(p.add(look.at4(p.add(own.mul(F4::all(0.5))))));
                 let q = &from[k];
@@ -346,6 +424,111 @@ fn cycle(levels: &mut [Level], open: bool) {
     smooth(l, 3, open);
 }
 
+/// What of each cell's six neighbours it has a say in, by how open the side to each is: a row of cells at a time.
+#[inline(always)]
+fn sums(p: &[f32], g: &Gate, y: usize, z: usize, out: &mut [f32]) {
+    let [w, h, d] = g.n;
+    let i = w * (y + h * z);
+    let none = [0f32; 512];
+    let row = &p[i..i + w];
+    let south = if y > 0 { &p[i - w..i] } else { &none[..w] };
+    let north = if y + 1 < h { &p[i + w..i + 2 * w] } else { &none[..w] };
+    let below = if z > 0 { &p[i - w * h..i - w * h + w] } else { &none[..w] };
+    let above = if z + 1 < d { &p[i + w * h..i + w * h + w] } else { &none[..w] };
+    let mut own = [0f32; 514];
+    own[1..=w].copy_from_slice(row);
+    let (left, right) = (&own[..w], &own[2..w + 2]);
+    if g.plain[y + h * z] {
+        for x in 0..w {
+            out[x] = left[x] + right[x] + south[x] + north[x] + below[x] + above[x];
+        }
+        return;
+    }
+    let s: [&[f32]; 6] = std::array::from_fn(|k| &g.side[k][i..i + w]);
+    for x in 0..w {
+        out[x] = left[x] * s[0][x] + right[x] * s[1][x] + south[x] * s[2][x] + north[x] * s[3][x] + below[x] * s[4][x] + above[x] * s[5][x];
+    }
+}
+
+/// [`smooth`] where things stand: a side that is shut has no say.
+fn smooth_by(l: &mut Level, g: &Gate, times: usize) {
+    const W: f32 = 0.86;
+    let [w, h, _] = l.n;
+    for _ in 0..times {
+        let (p, b) = (&l.p, &l.b);
+        l.t.par_chunks_mut(w * h).enumerate().for_each(|(z, out)| {
+            let mut sum = [0f32; 512];
+            for (y, o) in out.chunks_mut(w).enumerate() {
+                let i = w * (y + h * z);
+                sums(p, g, y, z, &mut sum[..w]);
+                let (sum, row, b, over) = (&sum[..w], &p[i..i + w], &b[i..i + w], &g.over[i..i + w]);
+                for x in 0..w {
+                    o[x] = row[x] + ((sum[x] - b[x]) * over[x] - row[x]) * W;
+                }
+            }
+        });
+        std::mem::swap(&mut l.p, &mut l.t);
+    }
+}
+
+/// [`cycle`] where things stand.
+fn cycle_by(levels: &mut [Level], gates: &[Gate]) {
+    let ([l, rest @ ..], [g, more @ ..]) = (levels, gates) else { return };
+    if rest.is_empty() {
+        smooth_by(l, g, 32);
+        return;
+    }
+    smooth_by(l, g, 3);
+    let [w, h, _] = l.n;
+    {
+        let (p, b) = (&l.p, &l.b);
+        l.t.par_chunks_mut(w * h).enumerate().for_each(|(z, out)| {
+            let mut sum = [0f32; 512];
+            for (y, o) in out.chunks_mut(w).enumerate() {
+                sums(p, g, y, z, &mut sum[..w]);
+                for (x, o) in o.iter_mut().enumerate() {
+                    let i = x + w * (y + h * z);
+                    *o = if g.over[i] > 0. { b[i] - (sum[x] - p[i] / g.over[i]) } else { 0. };
+                }
+            }
+        });
+    }
+    {
+        let c = &mut rest[0];
+        let [cw, ch, _] = c.n;
+        let r = &l.t;
+        c.p.iter_mut().for_each(|p| *p = 0.);
+        c.b.par_chunks_mut(cw * ch).enumerate().for_each(|(z, out)| {
+            for (i, o) in out.iter_mut().enumerate() {
+                let (x, y) = (i % cw * 2, i / cw * 2);
+                *o = (0..8).map(|k| r[x + (k & 1) + w * (y + (k >> 1 & 1) + h * (z * 2 + (k >> 2)))]).sum::<f32>() * 0.5;
+            }
+        });
+    }
+    cycle_by(rest, more);
+    {
+        let (c, cg) = (&rest[0], &more[0]);
+        let [cw, ch, cd] = c.n;
+        l.p.par_chunks_mut(w * h).enumerate().for_each(|(z, out)| for (j, o) in out.iter_mut().enumerate() {
+            let q = [j % w, j / w, z];
+            if g.over[j + z * w * h] == 0. {
+                continue;
+            }
+            let home = q[0] / 2 + cw * (q[1] / 2 + ch * (q[2] / 2));
+            // As without: three quarters of its own coarse cell and a quarter of the next, each way; but past what
+            // is shut, its own once more, and past the box's side none.
+            let up = [q[0] % 2 == 1, q[1] % 2 == 1, q[2] % 2 == 1];
+            let ends: [bool; 3] = std::array::from_fn(|a| if up[a] { q[a] / 2 + 1 == [cw, ch, cd][a] } else { q[a] < 2 });
+            let go = |i: Option<usize>, a: usize| i.and_then(|i| if ends[a] { (cg.side[a * 2 + up[a] as usize][i] <= 0.).then_some(i) } else { Some(cg.next(i, a, up[a])) });
+            let at = |i: Option<usize>| i.map_or(0., |i| c.p[i]);
+            let line = |i: Option<usize>| at(i) * 0.75 + at(go(i, 0)) * 0.25;
+            let face = |i: Option<usize>| line(i) * 0.75 + line(go(i, 1)) * 0.25;
+            *o += face(Some(home)) * 0.75 + face(go(Some(home), 2)) * 0.25;
+        });
+    }
+    smooth_by(l, g, 3);
+}
+
 /// A small box of whirling air that meets itself on all sides, of speed 1 on average: what stirs a
 /// flow finer than its cells. It has no more in than out anywhere, being the curl of a field.
 pub struct Stir {
@@ -450,5 +633,54 @@ mod tests {
         assert!(a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-4));
         let all: f32 = (0..500).map(|i| { let v = s.at([i as f32 * 0.37, i as f32 * 0.73, i as f32 * 0.11]); v.iter().map(|x| x * x).sum::<f32>() }).sum::<f32>() / 500.;
         assert!((0.3..1.5).contains(&all), "{all}");
+    }
+
+    /// What flows out of each cell of air through its open sides, all in all, and the most of any.
+    fn squeezed(f: &Flow, w: &Walls) -> [f32; 2] {
+        let ([a, b, _], g) = (f.n, &w.gates[0]);
+        let step = [1, a, a * b];
+        let (mut sum, mut most, mut count) = (0f32, 0f32, 0);
+        for i in (0..f.v.len()).filter(|i| g.air[*i]) {
+            let q = [i % a, i / a % b, i / (a * b)];
+            if (0..3).any(|k| q[k] < 2 || q[k] + 2 >= f.n[k]) {
+                continue;
+            }
+            let e: f32 = (0..3).map(|k| (f.v[i][k] + f.v[i + step[k]][k]) * 0.5 * g.side[k * 2 + 1][i] - (f.v[i][k] + f.v[i - step[k]][k]) * 0.5 * g.side[k * 2][i]).sum();
+            (sum, most, count) = (sum + e * e, most.max(e.abs()), count + 1);
+        }
+        [(sum / count as f32).sqrt(), most]
+    }
+
+    /// Under a ceiling hot air spreads; none goes into it, none comes out above, and none is squeezed.
+    #[test]
+    fn air_goes_round_what_stands_there() {
+        let n = [32, 32, 48];
+        let run = |hi: [f32; 3], lo: [f32; 3]| {
+            let mut f = Flow::new(n, false);
+            let w = Arc::new(Walls::new(n, false, crate::fluid::walls::tests::block(lo, hi)).unwrap());
+            f.walls = Some(w.clone());
+            for _ in 0..120 {
+                f.each(|p, c| if (p[0] - 16.).hypot(p[1] - 16.) < 4. && p[2] < 5. { c[3] = 1. });
+                f.step(&Push { rise: 0.06, curl: 0.1, cool: 0.005, drag: 0.002, wind: [0.; 3] });
+            }
+            (f, w)
+        };
+        // From side to side: above it all stays as it was.
+        let (f, w) = run([40., 40., 28.], [-8., -8., 24.]);
+        let speed = |f: &Flow, z: usize| f.v[z * 1024..(z + 1) * 1024].iter().map(|c| (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt()).fold(0f32, f32::max);
+        assert!((28..48).all(|z| speed(&f, z) < 1e-3), "{}", (28..48).map(|z| speed(&f, z)).fold(0., f32::max));
+        assert!((24..28).all(|z| speed(&f, z) == 0.));
+        let out = (0..64).map(|k| { let (s, c) = (k as f32 / 64. * std::f32::consts::TAU).sin_cos(); let v = f.v[23 * 1024 + (16. + s * 9.) as usize * 32 + (16. + c * 9.) as usize]; v[0] * c + v[1] * s }).sum::<f32>() / 64.;
+        assert!(out > 0.1 && speed(&f, 20) < 4., "goes along under it: {out}");
+        let [mean, most] = squeezed(&f, &w);
+        // Not squeezed any more than where nothing stands (a wall far off in a corner, to measure by).
+        let plain = squeezed(&run([-0.5; 3], [-0.9; 3]).0, &Walls::new(n, false, crate::fluid::walls::tests::block([-0.9; 3], [-0.5; 3])).unwrap());
+        assert!(mean < plain[0] * 1.3 && most < plain[1] * 2.2, "{mean} {most}, and {plain:?} without");
+        // A block in the middle: as much goes up beside it as comes from below.
+        let (f, w) = run([22., 22., 28.], [10., 10., 20.]);
+        let [mean, most] = squeezed(&f, &w);
+        assert!(mean < plain[0] * 1.3 && most < plain[1] * 2.2, "{mean} {most}, and {plain:?} without");
+        assert!(speed(&f, 34) > 0.2 && speed(&f, 34) < 4.);
+        assert!(f.v.iter().flatten().all(|x| x.is_finite()));
     }
 }

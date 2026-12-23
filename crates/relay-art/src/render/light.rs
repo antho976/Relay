@@ -5,6 +5,7 @@
 //! path that finds a light by itself is weighed against that chance (multiple importance sampling),
 //! so a small lamp on matte and a soft box in chrome are both clean.
 
+use super::flame::Flame;
 use super::sample::{ball, disc};
 use super::surface::{cone, frame};
 use relay_mesh::math::{add, cross, dot, len, mul, sub, unit, V3};
@@ -57,6 +58,8 @@ pub enum Shape {
     Spot { r: f32, n: V3, inner: f32, outer: f32, gobo: Gobo },
     /// So far off that only its way counts, and `at` is that way; `edge` the cosine of its radius.
     Sun { edge: f32 },
+    /// What burns, by its own shape. Where it is, it knows itself.
+    Fire(std::sync::Arc<Flame>),
 }
 
 #[derive(Debug, Clone)]
@@ -67,10 +70,11 @@ pub struct Light {
     pub glow: V3,
     /// The camera sees it, not only mirrors.
     pub seen: bool,
-    /// It stands for light that something else gives (fire): aimed for, and met by none.
+    /// It stands for light that something else gives (fire in the air): aimed for, and not met as a light.
     pub ghost: bool,
 }
 
+#[inline]
 fn lum(c: V3) -> f32 {
     c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722
 }
@@ -85,6 +89,17 @@ pub struct Aim {
     pub pdf: f32,
     /// No path finds it by itself.
     pub sole: bool,
+    /// It is a point within something this deep, all of which a path that comes along the same way finds; 0 where
+    /// what is aimed for is a surface, or nothing nearer than the world.
+    pub deep: f32,
+}
+
+impl Aim {
+    /// The chance of having found the same by a way that had `chance` of being gone.
+    #[inline]
+    pub fn against(&self, chance: f32) -> f32 {
+        if self.deep > 0. { chance / self.deep } else { chance }
+    }
 }
 
 impl Light {
@@ -106,6 +121,10 @@ impl Light {
 
     pub fn ball(at: V3, r: f32, watts: V3) -> Light {
         Light { shape: Shape::Ball { r }, at, glow: mul(watts, 1. / (4. * PI * PI * r * r)), seen: false, ghost: false }
+    }
+
+    pub fn fire(flame: std::sync::Arc<Flame>) -> Light {
+        Light { at: [0.; 3], glow: flame.glow, shape: Shape::Fire(flame), seen: false, ghost: true }
     }
 
     /// `angle` across the whole cone, in degrees; `soft` the share of it that fades.
@@ -147,6 +166,7 @@ impl Light {
                 let c = -dot(to, *n) / d;
                 return if c < outer - r / d { 0. } else { l * PI * r * r / d2.max(r * r) };
             }
+            Shape::Fire(f) => return f.worth(p, n),
             Shape::Sun { .. } => (0., 0., None),
         };
         if faces.is_some_and(|f| -dot(to, *f) <= 0.) || n.is_some_and(|n| dot(to, n) < -r) {
@@ -163,7 +183,7 @@ impl Light {
             let far = d2.sqrt();
             let way = mul(to, 1. / far.max(1e-12));
             let c = -dot(way, n);
-            (c > 1e-5).then(|| Aim { way, far, glow: self.glow, pdf: d2 / (c * area), sole: self.ghost })
+            (c > 1e-5).then(|| Aim { way, far, glow: self.glow, pdf: d2 / (c * area), sole: self.ghost, deep: 0. })
         };
         match &self.shape {
             Shape::Rect { a, b, n } => onto(add(self.at, add(mul(*a, u[0] * 2. - 1.), mul(*b, u[1] * 2. - 1.))), *n, 4. * len(*a) * len(*b)),
@@ -186,12 +206,13 @@ impl Light {
                 let [a, b] = frame(z);
                 let way = unit(add(add(mul(a, w[0]), mul(b, w[1])), mul(z, w[2])));
                 let far = self.meet(p, way).unwrap_or(d);
-                Some(Aim { way, far, glow: mul(self.glow, self.beam(way)), pdf: 1. / (TAU * down).max(1e-12), sole: self.ghost })
+                Some(Aim { way, far, glow: mul(self.glow, self.beam(way)), pdf: 1. / (TAU * down).max(1e-12), sole: self.ghost, deep: 0. })
             }
             Shape::Sun { edge } => {
                 let (w, [a, b]) = (cone(*edge, u), frame(self.at));
-                Some(Aim { way: unit(add(add(mul(a, w[0]), mul(b, w[1])), mul(self.at, w[2]))), far: f32::MAX, glow: self.glow, pdf: 1. / (TAU * (1. - edge)).max(1e-12), sole: false })
+                Some(Aim { way: unit(add(add(mul(a, w[0]), mul(b, w[1])), mul(self.at, w[2]))), far: f32::MAX, glow: self.glow, pdf: 1. / (TAU * (1. - edge)).max(1e-12), sole: false, deep: 0. })
             }
+            Shape::Fire(f) => f.aim(p, u),
         }
     }
 
@@ -231,6 +252,7 @@ impl Light {
                 (h >= 0. && b > h.sqrt()).then(|| b - h.sqrt())
             }
             Shape::Sun { edge } => (dot(way, self.at) >= *edge).then_some(f32::MAX),
+            Shape::Fire(_) => None,
         }
     }
 
@@ -246,6 +268,7 @@ impl Light {
                 1. / (TAU * down).max(1e-12)
             }
             Shape::Sun { edge } => 1. / (TAU * (1. - edge)).max(1e-12),
+            Shape::Fire(_) => 0.,
         }
     }
 }
@@ -376,7 +399,7 @@ impl World {
 
     fn aim(&self, u: [f32; 2]) -> Aim {
         if let Some(c) = self.even {
-            return Aim { way: ball(u), far: f32::MAX, glow: c, pdf: 1. / (4. * PI), sole: false };
+            return Aim { way: ball(u), far: f32::MAX, glow: c, pdf: 1. / (4. * PI), sole: false, deep: 0. };
         }
         let find = |sums: &[f32], u: f32| {
             let i = sums.partition_point(|s| *s <= u).min(sums.len() - 1);
@@ -387,7 +410,7 @@ impl World {
         let (x, fx, px) = find(&self.rows[y * self.wide..(y + 1) * self.wide], u[0]);
         let v = (y as f32 + fy) / self.high as f32;
         let way = way_of((x as f32 + fx) / self.wide as f32 - self.turn, v);
-        Aim { way, far: f32::MAX, glow: self.see(way), pdf: self.by_angle(px * py, v), sole: false }
+        Aim { way, far: f32::MAX, glow: self.see(way), pdf: self.by_angle(px * py, v), sole: false, deep: 0. }
     }
 
     fn by_angle(&self, p: f32, v: f32) -> f32 {
@@ -402,6 +425,14 @@ impl World {
         let (x, y) = (((u * self.wide as f32) as usize).min(self.wide - 1), ((v * self.high as f32) as usize).min(self.high - 1));
         let of = |s: &[f32], i: usize| s[i] - if i == 0 { 0. } else { s[i - 1] };
         self.by_angle(of(&self.cols, y) * of(&self.rows[y * self.wide..(y + 1) * self.wide], x), v)
+    }
+
+    /// A photograph of all that is round a place: `.hdr` or `.exr`.
+    pub fn read(bytes: &[u8]) -> Result<World, String> {
+        if super::exr::is(bytes) {
+            return super::exr::read(bytes).map(|(w, h, px)| World::of(w, h, px));
+        }
+        World::read_hdr(bytes)
     }
 
     /// A Radiance `.hdr` photograph.
@@ -503,6 +534,11 @@ impl Group {
         Group { glow, tris, sums, area, mid, reach }
     }
 
+    /// Its glowing triangles go about: as far as any corner `at` gives for one ever gets, it may light what is there.
+    pub(super) fn reaches(&mut self, at: impl Fn(&Lit) -> Vec<V3>) {
+        self.reach = self.tris.iter().flat_map(at).map(|c| len(sub(c, self.mid))).fold(self.reach, f32::max);
+    }
+
     /// How much light it gives altogether.
     pub fn power(&self) -> f32 {
         lum(self.glow) * self.area
@@ -563,7 +599,13 @@ impl Lights {
         o
     }
 
-    pub fn aim(&self, p: V3, odds: &Odds, mut pick: f32, u: [f32; 2]) -> Option<Found> {
+    pub fn aim(&self, p: V3, odds: &Odds, pick: f32, u: [f32; 2]) -> Option<Found> {
+        self.aim_at(p, odds, pick, u, |_| None)
+    }
+
+    /// The same, `now` saying where a glowing triangle is that goes about, and how large it was over how large it is.
+    #[inline]
+    pub(super) fn aim_at(&self, p: V3, odds: &Odds, mut pick: f32, u: [f32; 2], now: impl Fn(&Lit) -> Option<([V3; 3], f32)>) -> Option<Found> {
         let count = self.count();
         let mut i = count;
         for (k, o) in odds[..count].iter().enumerate() {
@@ -598,14 +640,14 @@ impl Lights {
         let left = ((x - (g.sums[k] - t.area)) / t.area.max(1e-20)).clamp(0., 0.99999);
         let r = left.sqrt();
         let (b, c) = (r * (1. - u[1]), r * u[1]);
-        let [p0, p1, p2] = t.corners;
+        let ([p0, p1, p2], less) = now(t).unwrap_or((t.corners, 1.));
         let q = add(p0, add(mul(sub(p1, p0), b), mul(sub(p2, p0), c)));
         let to = sub(q, p);
         let d2 = dot(to, to);
         let far = d2.sqrt();
         let way = mul(to, 1. / far.max(1e-12));
         let cos = dot(way, unit(cross(sub(p1, p0), sub(p2, p0)))).abs();
-        (cos > 1e-5).then(|| Found { aim: Aim { way, far, glow: g.glow, pdf: by * d2 / (cos * g.area), sole: false }, on: Some((gi, t.tri, [b, c])) })
+        (cos > 1e-5).then(|| Found { aim: Aim { way, far, glow: g.glow, pdf: by * d2 / (cos * g.area) * less, sole: false, deep: 0. }, on: Some((gi, t.tri, [b, c])) })
     }
 
     /// The chance of having been aimed at triangle of group `g`, met `far` along a way slanted `cos` to it.

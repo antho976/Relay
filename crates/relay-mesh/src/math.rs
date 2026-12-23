@@ -33,6 +33,12 @@ pub fn len(a: V3) -> f32 {
     dot(a, a).sqrt()
 }
 
+/// `f` of each of three. `[_; 3]::map` does the same, and in the loops of a picture was left a call by the compiler.
+#[inline(always)]
+pub fn each<A: Copy, B>(a: [A; 3], mut f: impl FnMut(A) -> B) -> [B; 3] {
+    [f(a[0]), f(a[1]), f(a[2])]
+}
+
 /// `a` made one long; a zero vector stays zero.
 #[inline]
 pub fn unit(a: V3) -> V3 {

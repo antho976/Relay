@@ -6,11 +6,11 @@
 //! case is lit as cleanly as one outside it, and glass throws a tinted shadow and not a black one;
 //! what is lost is light gathered by a lens (`caustics` finds it, slowly).
 
-use super::light::Odds;
+use super::light::{Found, Odds};
 use super::sample::{ball, cosine, Sampler};
 use super::scene::Scene;
 use super::surface::{fresnel, frame, Bounce, Surface};
-use super::volume::Who;
+use super::volume::{Fire, Who};
 use relay_mesh::bvh::Met;
 use relay_mesh::math::{add, cross, dot, len, mul, sub, unit, V3};
 
@@ -47,14 +47,17 @@ pub struct Seen {
     pub veil: f32,
 }
 
+#[inline]
 fn lum(c: V3) -> f32 {
     c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722
 }
 
+#[inline]
 fn by(a: V3, b: V3) -> V3 {
     [a[0] * b[0], a[1] * b[1], a[2] * b[2]]
 }
 
+#[inline]
 fn most(c: V3) -> f32 {
     c[0].max(c[1]).max(c[2])
 }
@@ -176,14 +179,17 @@ struct Point {
 }
 
 impl Point {
+    #[inline]
     fn near(&self, w: V3) -> V3 {
         [dot(w, self.across[0]), dot(w, self.across[1]), dot(w, self.ns)]
     }
 
+    #[inline]
     fn world(&self, w: V3) -> V3 {
         add(add(mul(self.across[0], w[0]), mul(self.across[1], w[1])), mul(self.ns, w[2]))
     }
 
+    #[inline]
     fn start(&self, way: V3) -> V3 {
         if dot(way, self.ng) >= 0. { off(self.at, self.ng) } else { off(self.at, mul(self.ng, -1.)) }
     }
@@ -191,17 +197,18 @@ impl Point {
 
 impl Scene {
     /// The cosine between a way and the way a triangle faces.
-    fn slant(&self, tri: u32, d: V3) -> f32 {
-        let [a, b, c] = self.tris[tri as usize];
+    fn slant(&self, tri: u32, d: V3, when: f32) -> f32 {
+        let [a, b, c] = self.corners(tri, when);
         dot(unit(cross(sub(b, a), sub(c, a))), d)
     }
 
     fn hit(&self, o: V3, d: V3, camera: bool, r: &mut Sampler) -> Option<Met> {
+        let when = r.when;
         if !self.asks {
-            return self.tree.first(o, d, f32::MAX, |_| true);
+            return self.first(o, d, f32::MAX, when, |_| true);
         }
         let pick = r.one();
-        self.tree.first(o, d, f32::MAX, |m| {
+        self.first(o, d, f32::MAX, when, |m| {
             let f = &self.faces[m.tri as usize];
             if camera && !f.seen {
                 return false;
@@ -211,7 +218,7 @@ impl Scene {
                 return true;
             }
             // Its own chance for each face, so two sheets of leaves do not fail together.
-            let a = mat.there_from(uv(f.uv, m), || self.slant(m.tri, d));
+            let a = mat.there_from(uv(f.uv, m), || self.slant(m.tri, d, when));
             // The eye sees thin cloth and what is behind it: nothing is left to chance.
             if camera && mat.over > 0. {
                 return a > 0.;
@@ -223,7 +230,7 @@ impl Scene {
     /// The first of the subject's surfaces a camera's ray meets, clear or not: the way it faces, and how far off.
     pub fn front(&self, o: V3, d: V3, r: &mut Sampler) -> Option<(V3, f32)> {
         let m = self.hit(o, d, true, r).filter(|m| self.faces[m.tri as usize].subject)?;
-        Some((self.point(d, &m, &Inside::default(), 0.).ns, m.t))
+        Some((self.point(d, &m, &Inside::default(), 0., r.when).ns, m.t))
     }
 
     /// How far off the first thing on a camera's ray is.
@@ -232,31 +239,31 @@ impl Scene {
     }
 
     /// What of a light gets from `o` along `d`, and whether glass was on the way.
-    pub(super) fn open(&self, o: V3, d: V3, far: f32, caustics: bool) -> (V3, bool) {
-        let (left, glass) = self.unblocked(o, d, far, caustics);
+    pub(super) fn open(&self, o: V3, d: V3, far: f32, caustics: bool, when: f32) -> (V3, bool) {
+        let (left, glass) = self.unblocked(o, d, far, caustics, when);
         match &self.air {
             Some(a) if most(left) > 0. => (mul(left, a.lets(o, d, far)), glass),
             _ => (left, glass),
         }
     }
 
-    fn unblocked(&self, o: V3, d: V3, far: f32, caustics: bool) -> (V3, bool) {
+    fn unblocked(&self, o: V3, d: V3, far: f32, caustics: bool, when: f32) -> (V3, bool) {
         if let Some(c) = self.catch {
             if d[2] < 0. && o[2] > c.z && (o[2] - c.z) / -d[2] < far {
                 return ([0.; 3], false);
             }
         }
         if !self.asks {
-            return if self.tree.passes(o, d, far, |_| false) { ([1.; 3], false) } else { ([0.; 3], false) };
+            return if self.passes(o, d, far, when, |_| false) { ([1.; 3], false) } else { ([0.; 3], false) };
         }
         let (mut left, mut in_glass, mut glass) = ([1f32; 3], [0f32; 3], false);
-        let free = self.tree.passes(o, d, far, |m| {
+        let free = self.passes(o, d, far, when, |m| {
             let f = &self.faces[m.tri as usize];
             let mat = &self.mats[f.mat as usize];
             let mut lets = [0.; 3];
             if mat.glass > 0. && !caustics {
                 glass = true;
-                let [a, b, c] = self.tris[m.tri as usize];
+                let [a, b, c] = self.corners(m.tri, when);
                 let c = dot(unit(cross(sub(b, a), sub(c, a))), d);
                 let once = fresnel(c, mat.ior);
                 let once = if mat.thin { 2. * once / (1. + once) } else { once };
@@ -266,7 +273,7 @@ impl Scene {
                     (0..3).for_each(|k| in_glass[k] += mat.absorb[k] * if c < 0. { -m.t } else { m.t });
                 }
             }
-            let a = mat.there_from(uv(f.uv, m), || self.slant(m.tri, d));
+            let a = mat.there_from(uv(f.uv, m), || self.slant(m.tri, d, when));
             (0..3).for_each(|k| left[k] *= 1. - a + a * lets[k]);
             most(left) > 1e-4
         });
@@ -276,9 +283,10 @@ impl Scene {
         (std::array::from_fn(|k| left[k] * (-in_glass[k].max(0.)).exp()), glass)
     }
 
-    fn point(&self, d: V3, m: &Met, inside: &Inside, least: f32) -> Point {
+    fn point(&self, d: V3, m: &Met, inside: &Inside, least: f32, when: f32) -> Point {
         let f = &self.faces[m.tri as usize];
-        let [a, b, third] = self.tris[m.tri as usize];
+        let [a, b, third] = self.corners(m.tri, when);
+        let normal = self.ways(m.tri, when);
         let at = add(a, add(mul(sub(b, a), m.u), mul(sub(third, a), m.v)));
         let w = 1. - m.u - m.v;
         let face = unit(cross(sub(b, a), sub(third, a)));
@@ -297,7 +305,7 @@ impl Scene {
         let uv = uv(f.uv, m);
         let color = std::array::from_fn(|k| (f.color[0][k] as f32 * w + f.color[1][k] as f32 * m.u + f.color[2][k] as f32 * m.v) / 255.);
         let read = mat.read(uv, color, ior, least);
-        let mut ns = if f.flat { face } else { unit(std::array::from_fn(|k| f.normal[0][k] * w + f.normal[1][k] * m.u + f.normal[2][k] * m.v)) };
+        let mut ns = if f.flat { face } else { unit(std::array::from_fn(|k| normal[0][k] * w + normal[1][k] * m.u + normal[2][k] * m.v)) };
         if let Some(n) = read.bump {
             // The way the picture's u goes along the surface, square to its normal.
             let (e1, e2) = (sub(b, a), sub(third, a));
@@ -326,16 +334,22 @@ impl Scene {
                 let t = dot(sub(at, p), n).min(0.);
                 sub(at, mul(n, t))
             };
-            let q: [V3; 3] = [up(a, f.normal[0]), up(b, f.normal[1]), up(third, f.normal[2])];
+            let q: [V3; 3] = [up(a, normal[0]), up(b, normal[1]), up(third, normal[2])];
             std::array::from_fn(|k| q[0][k] * w + q[1][k] * m.u + q[2][k] * m.v)
         };
         Point { at, ng, ns, across: frame(ns), s: read.surface, emit: read.emit, front, mat: f.mat, lift }
     }
 
+    /// A light aimed for, where it is at a moment.
+    #[inline]
+    pub(super) fn aim(&self, p: V3, odds: &Odds, pick: f32, u: [f32; 2], when: f32) -> Option<Found> {
+        self.lights.aim_at(p, odds, pick, u, |l| { let now = self.corners(l.tri, when); self.shrunk(l.tri, &now).map(|k| (now, k)) })
+    }
+
     /// Light aimed for from a point: what of it goes on towards the eye.
     fn aimed(&self, p: &Point, v: V3, odds: &Odds, rules: &Rules, r: &mut Sampler) -> V3 {
         let (pick, u) = (r.one(), r.two());
-        let Some(f) = self.lights.aim(p.at, odds, pick, u) else { return [0.; 3] };
+        let Some(f) = self.aim(p.at, odds, pick, u, r.when) else { return [0.; 3] };
         let way = f.aim.way;
         let l = p.near(way);
         // Light must be on the same side of the flat face as of the smooth one.
@@ -361,9 +375,11 @@ impl Scene {
         }
         let start = if dot(way, p.ng) > 0. { off(p.lift, p.ng) } else { off(p.at, mul(p.ng, -1.)) };
         let far = if f.aim.far == f32::MAX { f32::MAX } else { f.aim.far * 0.9998 };
-        let (open, glass) = self.open(start, way, far, rules.caustics);
+        let (open, glass) = self.open(start, way, far, rules.caustics, r.when);
         // What a path finds past glass is not counted, so this has no other to share with.
-        let k = if glass || f.aim.sole { 1. } else { weigh(f.aim.pdf, chance) } / f.aim.pdf;
+        // Nor does one find a fire while the air is still being worked out.
+        let sole = f.aim.sole || f.aim.deep > 0. && self.air.as_ref().is_none_or(|a| !a.ready());
+        let k = if glass || sole { 1. } else { weigh(f.aim.pdf, f.aim.against(chance)) } / f.aim.pdf;
         by(by(answer, glow), mul(open, k))
     }
 
@@ -374,7 +390,7 @@ impl Scene {
         let mut out = [0.; 2];
         for _ in 0..2 {
             let (pick, u) = (r.one(), r.two());
-            let Some(f) = self.lights.aim(p, &odds, pick, u) else { continue };
+            let Some(f) = self.aim(p, &odds, pick, u, r.when) else { continue };
             // What is lit by its own glow is no shadow: only lamps and the world count.
             if f.on.is_some() || f.aim.way[2] <= 0. {
                 continue;
@@ -382,12 +398,12 @@ impl Scene {
             let k = lum(f.aim.glow) * f.aim.way[2] / f.aim.pdf;
             let far = if f.aim.far == f32::MAX { f32::MAX } else { f.aim.far * 0.9998 };
             out[1] += k;
-            out[0] += k * lum(self.open(off(p, up), f.aim.way, far, false).0);
+            out[0] += k * lum(self.open(off(p, up), f.aim.way, far, false, r.when).0);
         }
         if let Some(c) = self.lights.world.even.filter(|c| most(*c) > 0.) {
             let k = 2. * lum(c) * std::f32::consts::PI;
             out[1] += k;
-            out[0] += k * lum(self.open(off(p, up), cosine(r.two()), f32::MAX, false).0);
+            out[0] += k * lum(self.open(off(p, up), cosine(r.two()), f32::MAX, false, r.when).0);
         }
         out
     }
@@ -407,7 +423,7 @@ impl Scene {
     /// And whether that is the front of it, or nothing.
     pub(super) fn around(&self, p: V3, d: V3, odds: &Odds, rules: &Rules, r: &mut Sampler) -> (f32, V3, bool) {
         let met = self.hit(p, d, false, r);
-        let front = met.as_ref().is_none_or(|m| { let [a, b, c] = self.tris[m.tri as usize]; dot(cross(sub(b, a), sub(c, a)), d) < 0. });
+        let front = met.as_ref().is_none_or(|m| { let [a, b, c] = self.corners(m.tri, r.when); dot(cross(sub(b, a), sub(c, a)), d) < 0. });
         let far = met.map_or(f32::MAX, |h| h.t);
         let far = self.catch.filter(|c| d[2] < 0. && p[2] > c.z).map_or(far, |c| far.min((c.z - p[2]) / d[2]));
         let mut out = Seen::default();
@@ -456,7 +472,17 @@ impl Scene {
             let far = floor.map_or(far, |c| (c.z - o[2]) / d[2]);
             t.apart += t.parting * far;
             if let Some(air) = self.air.as_ref().filter(|a| a.ready() && t.inside.n == 0) {
-                let way = air.along(o, d, far, if t.eye { Who::Eye } else { Who::Path(t.last.is_none()) }, r.one());
+                let who = match &t.last {
+                    _ if t.eye => Who::Eye,
+                    None => Who::Path(Fire::All),
+                    Some(_) if t.through => Who::Path(if rules.caustics { Fire::All } else { Fire::None }),
+                    Some((_, odds, pdf)) => Who::Path(Fire::Share(odds, *pdf)),
+                };
+                let way = air.along(o, d, far, who, r.one());
+                if way.fire != [0.; 3] {
+                    let l = by(t.keep, way.fire);
+                    out.light = add(out.light, if t.bounced > 1 || (t.bounced == 1 && t.through) { dimmed(l, rules.clamp) } else { l });
+                }
                 let l = by(t.keep, way.light);
                 if t.eye {
                     out.air = add(out.air, l);
@@ -529,7 +555,7 @@ impl Scene {
                 }
                 return;
             };
-            let mut p = self.point(d, &h, &t.inside, t.least);
+            let mut p = self.point(d, &h, &t.inside, t.least, r.when);
             let face = &self.faces[h.tri as usize];
             if t.first {
                 out.subject = face.subject as u32 as f32;
@@ -538,7 +564,7 @@ impl Scene {
             // How much of what the eye meets here is this.
             let mut shows = 1.;
             if t.eye && self.mats[face.mat as usize].over > 0. {
-                let a = self.mats[face.mat as usize].there_from(uv(face.uv, &h), || self.slant(h.tri, d));
+                let a = self.mats[face.mat as usize].there_from(uv(face.uv, &h), || self.slant(h.tri, d, r.when));
                 if a < 1. {
                     let mut s = Box::new(Seen::default());
                     self.go(Way { o: p.start(d), keep: mul(t.keep, 1. - a), ..t.clone() }, &mut s, rules, &mut r.aside(2), places);
@@ -551,7 +577,7 @@ impl Scene {
                 let w = match &t.last {
                     Some((from, odds, _)) if !t.through && face.group != u32::MAX => {
                         let to = sub(p.at, *from);
-                        share(self.lights.group_chance(odds, face.group as usize, len(to), dot(d, p.ng)))
+                        share(self.lights.group_chance(odds, face.group as usize, len(to), dot(d, p.ng)) * self.shrunk(h.tri, &self.corners(h.tri, r.when)).unwrap_or(1.))
                     }
                     // One no path aims for is found by all that come.
                     _ if face.group == u32::MAX => 1.,
@@ -740,17 +766,17 @@ impl Scene {
             }
             let odds = keep.map(|x| x / sum);
             let t = -(1. - u[0]).max(1e-7).ln() * far[k];
-            let hit = self.tree.first(o, d, t, |m| self.faces[m.tri as usize].mat == p.mat);
+            let hit = self.first(o, d, t, r.when, |m| self.faces[m.tri as usize].mat == p.mat);
             let gone = hit.map_or(t, |h| h.t);
             let e: V3 = std::array::from_fn(|i| (-gone / far[i]).exp());
             if let Some(h) = hit {
                 let all: f32 = (0..3).map(|i| odds[i] * e[i]).sum();
                 keep = std::array::from_fn(|i| keep[i] * e[i] / all.max(1e-9));
-                let f = &self.faces[h.tri as usize];
-                let [a, b, c] = self.tris[h.tri as usize];
+                let [a, b, c] = self.corners(h.tri, r.when);
+                let normal = self.ways(h.tri, r.when);
                 let at = add(a, add(mul(sub(b, a), h.u), mul(sub(c, a), h.v)));
                 let w = 1. - h.u - h.v;
-                let mut n = unit(std::array::from_fn(|i| f.normal[0][i] * w + f.normal[1][i] * h.u + f.normal[2][i] * h.v));
+                let mut n = unit(std::array::from_fn(|i| normal[0][i] * w + normal[1][i] * h.u + normal[2][i] * h.v));
                 if dot(n, d) < 0. {
                     n = mul(n, -1.);
                 }
@@ -775,4 +801,64 @@ impl Scene {
 fn uv(t: [[f32; 2]; 3], m: &Met) -> [f32; 2] {
     let w = 1. - m.u - m.v;
     [t[0][0] * w + t[1][0] * m.u + t[2][0] * m.v, t[0][1] * w + t[1][1] * m.u + t[2][1] * m.v]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fluid::Cloud;
+    use crate::render::light::World;
+    use crate::render::scene::Scene;
+    use crate::render::volume::{Air, Puff};
+
+    /// A flame leaning over, thin above, with nothing burning in the middle of it, a metre high.
+    fn flame() -> Air {
+        let (n, step) = ([40usize, 40, 72], 1. / 72.);
+        let place = |i: usize| -> V3 { [((i % n[0]) as f32 - 19.5) * step, ((i / n[0] % n[1]) as f32 - 19.5) * step, ((i / (n[0] * n[1])) as f32 + 0.5) * step] };
+        let some: Vec<[f32; 2]> = (0..n.iter().product()).map(|i| {
+            let p = place(i);
+            let r = (p[0] - 0.12 * p[2] * p[2]).hypot(p[1]) / (0.13 * (1. - p[2]).max(0.) + 0.01);
+            let hole = len(sub(p, [0.02, 0., 0.3])) / 0.05;
+            let t = (1. - r * r).max(0.) * (hole - 0.5).clamp(0., 1.);
+            [t, (1. - 0.5 * r).clamp(0., 1.)]
+        }).collect();
+        let cloud = Cloud { n, lo: [-20. * step, -20. * step, 0.], step, thick: some.iter().map(|s| s[0]).collect(), heat: some.iter().map(|s| s[1]).collect(), ..Default::default() }.blocked();
+        Air::new(None, vec![Puff { cloud: cloud.into(), at: [0.; 3], size: 1., thick: 6., color: [0.2; 3], ahead: 0.3, fire: [[1., 0.8, 0.4], [1., 0.3, 0.05]], glow: 3. }], 1.).unlit()
+    }
+
+    /// The light of a fire on what is by it, in it and far from it, aimed for and met by chance, is what is found
+    /// by looking every way; and it is found with far less noise.
+    #[test]
+    fn fire_lights_a_place_by_its_own_shape() {
+        let (mut lights, mut air) = (Vec::new(), flame());
+        air.lamps(&mut lights, 26);
+        assert_eq!(lights.len(), 1);
+        // Something far below, for there to be a scene.
+        let far = relay_mesh::Mesh::from_triangles(vec![[0., 0., -900.], [1., 0., -900.], [0., 1., -900.]], &[[0, 1, 2]]);
+        let mats = [crate::render::material::Material::default().ready()];
+        let mut scene = Scene::new(&[crate::render::scene::Thing { mesh: &far, mats: &mats, xf: relay_mesh::math::Xf::IDENTITY, seen: true, subject: true }], lights, World::even([0.; 3]).into(), None);
+        scene.air = Some(Box::new(air));
+        let rules = Rules { depth: 1, caustics: false, clamp: 1e9, world: false, behind: [0.; 3] };
+        for (what, at, n) in [("a wall a hand off", [-0.2, 0., 0.4], [1., 0., 0.]), ("a wall that touches it", [-0.1, 0., 0.25], [1., 0., 0.]), ("the floor", [0.3, 0.1, 0.], [0., 0., 1.]), ("in it", [0.01, 0.02, 0.15], [0., 0., 1.]), ("far off", [2., 1.5, 0.2], unit([-1., -0.6, 0.2])), ("aslant", [-0.5, 0., 0.5], unit([0.1, 1., 0.]))] {
+            let p = Place { at, n, lift: at, inside: Inside::default() };
+            let run = |far: bool, many: u32| {
+                let (mut sum, mut square) = (0f64, 0f64);
+                for i in 0..many {
+                    let mut r = Sampler::new(5 + (i >> 14), 6, 7, i);
+                    let l = if far {
+                        let [a, b] = frame(n);
+                        let w = cosine(r.two());
+                        let d = add(add(mul(a, w[0]), mul(b, w[1])), mul(n, w[2]));
+                        lum(scene.air.as_ref().unwrap().along(off(at, n), d, f32::MAX, Who::Eye, r.one()).light)
+                    } else { lum(scene.falls(&p, &rules, &mut r)) } as f64;
+                    (sum, square) = (sum + l, square + l * l);
+                }
+                let mean = sum / many as f64;
+                (mean, (square / many as f64 - mean * mean).max(0.).sqrt() / mean)
+            };
+            let ((a, spread), (b, blind)) = (run(false, 1 << 13), run(true, 1 << 18));
+            println!("{what}: {a:.4} aimed, {b:.4} looked; a sample is {spread:.2} off, and {blind:.2} by looking");
+            assert!((a / b - 1.).abs() < 0.04, "{what}: {a} aimed, {b} looked");
+        }
+    }
 }

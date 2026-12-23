@@ -182,11 +182,17 @@ impl Service {
         };
         let mut times = numbers(req.get("times"));
         let Some(end) = clip.map(|c| c.length()) else {
-            let sheet = film::strip(&f, None, &film::Ask { paint, views, cell: req.get("size").and_then(Value::as_u64).unwrap_or(480).clamp(64, 1400) as u32, times: vec![0.], trails: Vec::new(), tips: Vec::new(), onion: false, follow: false, only: None, near });
+            let sheet = film::strip(&f, None, &film::Ask { paint, views, cell: req.get("size").and_then(Value::as_u64).unwrap_or(480).clamp(64, 1400) as u32, times: vec![0.], trails: Vec::new(), tips: Vec::new(), onion: false, follow: false, only: None, near, open: 0. });
             return self.shown(root, &f.name, "rest", &sheet, req);
         };
+        // How much of a picture's time the lens is open.
+        let shutter = match req.get("shutter") {
+            None | Some(Value::Null) => 0.,
+            Some(Value::Bool(b)) => *b as u32 as f32 * 0.5,
+            Some(v) => v.as_f64().filter(|x| (0. ..=4.).contains(x)).ok_or_else(|| fail(format!("shutter is how much of a frame the lens is open, 0 to 4 (.5 as a film has it), not {v}")))? as f32,
+        };
         if req.get("video") == Some(&json!(true)) {
-            return self.moving(root, &f, clip, end, paint, views, near, req);
+            return self.moving(root, &f, clip, end, paint, views, near, shutter, req);
         }
         if times.is_empty() {
             let n = req.get("frames").and_then(Value::as_u64).unwrap_or(8).clamp(1, 32) as usize;
@@ -206,7 +212,7 @@ impl Service {
         // At most about 8 million pixels in all, so a strip stays a picture a model can read.
         let fits = ((FILM_PIXELS / (if onion { 1 } else { times.len() } * views.len()).max(1) as f64).sqrt() as u32).saturating_sub(2).max(64);
         let cell = asked.min(fits);
-        let sheet = film::strip(&f, clip, &film::Ask { paint, views, cell, times, trails, tips, onion, follow: req.get("follow") == Some(&json!(true)), only: None, near });
+        let sheet = film::strip(&f, clip, &film::Ask { paint, views, cell, times, trails, tips, onion, follow: req.get("follow") == Some(&json!(true)), only: None, near, open: shutter / 30. });
         let mut v = self.shown(root, &f.name, clip.map_or("rest", |c| &c.name), &sheet, req)?;
         if cell < asked {
             v["size"] = json!(cell);
@@ -217,7 +223,7 @@ impl Service {
 
     /// The clip whole, at the pace it is played at, as a film; and what is shown of it to an agent.
     #[allow(clippy::too_many_arguments)]
-    fn moving(&self, root: &Path, f: &Figure, clip: Option<&super::Clip>, end: f32, paint: Paint, views: Vec<relay_solid::Sight>, near: Option<(usize, f32)>, req: &Value) -> Answer {
+    fn moving(&self, root: &Path, f: &Figure, clip: Option<&super::Clip>, end: f32, paint: Paint, views: Vec<relay_solid::Sight>, near: Option<(usize, f32)>, shutter: f32, req: &Value) -> Answer {
         let views: Vec<_> = views.into_iter().take(3).collect();
         // No more than what a sheet of them all leaves room for in memory.
         let fps = if end > 8. { 15. } else { 30f32 };
@@ -226,7 +232,7 @@ impl Service {
         let times: Vec<f32> = (0..n).map(|i| end * i as f32 / n as f32).collect();
         let most = ((48e6 / (n * views.len()) as f64).sqrt() as u32).clamp(96, 720);
         let cell = req.get("size").and_then(Value::as_u64).unwrap_or(420).clamp(96, 720) as u32;
-        let sheet = film::strip(f, clip, &film::Ask { paint, views, cell: cell.min(most), times, trails: Vec::new(), tips: Vec::new(), onion: false, follow: req.get("follow") == Some(&json!(true)), only: None, near });
+        let sheet = film::strip(f, clip, &film::Ask { paint, views, cell: cell.min(most), times, trails: Vec::new(), tips: Vec::new(), onion: false, follow: req.get("follow") == Some(&json!(true)), only: None, near, open: shutter / fps });
         let [_, _, w, h] = sheet.panes[0].area.map(|x| x as usize);
         let frames: Vec<Vec<u8>> = sheet.panes.iter().map(|p| {
             let (x, y) = (p.area[0] as usize, p.area[1] as usize);
