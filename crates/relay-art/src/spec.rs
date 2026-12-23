@@ -33,6 +33,7 @@ art_view(recipe, asset, overlay="materials"|"wear"|"dirt"|"parts"|"textured", vi
 art_diff(a, b)               two recipe files: what changed per asset, numbers first; picture=true adds a compare sheet
 art_export(recipe, dir, assets?, engine="unreal"|"godot", accept?)  writes .glb + manifest.json, all or nothing
 art_render(path, ...)        a finished picture (icon, sprite sheet, promo) with real light and glass: art_spec("render")
+art_match(path, reference), art_review(path), art_brief, art_snap: is it like the picture, is it done: art_spec("review")
 
 Loop: write recipe -> art_build -> fix failures by their recipe line -> art_query for fit and contact ->
 one art_view to look -> art_export. Errors give file:line:col and the fix; unknown options are errors.
@@ -45,7 +46,7 @@ art_spec("clips") animation, and looking at it; art_spec("render") finished pict
 "#;
 
 /// Every topic, for the tools' own texts.
-pub const TOPICS: &str = "core, solids, modelling, generators, sculpt, figures, armour, cloth, clips, textures, render, checks, layout or perf";
+pub const TOPICS: &str = "core, solids, modelling, generators, sculpt, figures, armour, cloth, clips, textures, render, review, checks, layout or perf";
 
 /// Shapes worked on after they are made.
 const SOLIDS: &str = r#"A solid is a shape to work on before it joins an asset with a.add(solid, mat). Every call gives a new solid.
@@ -518,6 +519,7 @@ Texture findings: uv_overlap, uv_outside, uv_stretch, unpainted, texels, texture
 "intersecting", "touching" (<= 0.5 mm), "near" (<= 1 cm) or "apart" with the gap in metres and the recipe lines.
 Measure before you look: a bottle on a table is touching; 2 cm above it is near and floating."#,
         "render" => RENDER,
+        "review" => crate::review::topic::REVIEW,
         "perf" => r#"Everything is cached by content: a changed number rebuilds one part of one asset. Moving lines or adding
 comments rebuilds nothing. Big costs: AO (ao=0 to skip, or smaller ao reach), many lathe/tube segments, and
 pictures (each 768x768 sheet is about 790 tokens). Prefer art_query and the build's numbers to pictures."#,

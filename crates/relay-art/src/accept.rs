@@ -14,7 +14,7 @@ pub const RECORD: &str = ".relay-art/accepted.json";
 /// How soon somebody who looks at the model sees what a check found, 0 first.
 fn seen(check: &str) -> u8 {
     match check {
-        "poke" | "inside_out" | "flipped" | "clip" | "held" | "hinge" | "facing" => 0,
+        "poke" | "inside_out" | "flipped" | "clip" | "held" | "hinge" | "facing" | "brief" => 0,
         "cloth" | "jump" | "stretch" | "slide" | "ground" | "balance" | "floats" | "open" | "loop" | "expect" => 1,
         "weights" | "uv_overlap" | "uv_outside" | "uv_stretch" | "black" | "white" | "weight" | "lifeless" | "size" | "bake_miss" | "scale" | "reach" => 2,
         _ => 3,
@@ -108,7 +108,7 @@ const EMPTY: &str = "a accept accepted all already an and any anyway are as aske
     known later matter matters me minor my n na needed needs no none not now of ok okay on one only please positive problem reason required same skip small so some still \
     temporary test testing that the them then there these this those to todo true tbd understood user want warning was we well whatever why will with x yes yet";
 
-fn says_nothing(why: &str) -> bool {
+pub(crate) fn says_nothing(why: &str) -> bool {
     let words: std::collections::BTreeSet<String> = why.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect();
     why.split_whitespace().count() < 4 || words.iter().filter(|w| w.len() > 1 && !EMPTY.split_whitespace().any(|e| e == *w)).count() < 2
 }
@@ -134,6 +134,12 @@ pub fn read(req: &Value) -> Result<Vec<Accept>, Value> {
         }
         Ok(Accept { check, of: text("of"), why })
     }).collect()
+}
+
+/// Whether one of these means a finding of `art_review`: its check, and by `of` the model, part or a word of it.
+pub fn stands(accept: &[Accept], name: &str, check: &str, part: &str, text: &str) -> bool {
+    let f = Fault { name: name.into(), clip: None, found: json!({"check": check, "of": [part], "message": text}) };
+    accept.iter().any(|a| a.check == check && a.of.as_ref().is_none_or(|of| f.is(of)))
 }
 
 /// What of the faults an export was given leave for, with the reason; what is left; and the accepts that met nothing.

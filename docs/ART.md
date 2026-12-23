@@ -21,11 +21,12 @@ relay-solid, the drawing the v5 window already uses.
 | glTF | `gltf.rs` | `.glb` for UE5: a primitive per material slot, COLOR_0 linear, UCX_ siblings, Y up; same recipe, same bytes. `import` reads any `.glb` for the checks |
 | Checks | `check.rs` | Rules per asset class from the worktree's `art.toml` |
 | Queries | `query.rs` | bbox, clearance and contact, section, ray, at (with the recipe line), layout faults |
+| Reviewing | `review/` | Against a reference picture (`cut.rs`, `aim.rs`, `compare.rs`, `matching.rs`), the gate before done (`model.rs`, `verdict.rs`), briefs (`brief.rs`), what an edit moved (`snap.rs`), parts measured (`measure.rs`) (see Reviewing) |
 | Textures | `tex/`, `star_tex.rs` | `texture()` and `tex.*`: UVs, baking, painting by code, repeating tiles, their checks and pictures (see Textures) |
 | Pictures | `view.rs` | A 2x2 sheet (front, side, top, three-quarter) coloured by material, wear, dirt or part; before/after compare |
 | Renders | `render/` | Finished pictures: a CPU path tracer over relay-mesh's BVH, its cleaning filter, tone curves, sprite sheets (see Renders) |
 | Daemon | `daemon.rs`, `service.rs` | One per user at `$XDG_RUNTIME_DIR/relay-art.sock`, JSON lines; started by the first call in a process group of its own, outside the calling chat's, gone after 10 idle minutes or once a new build is installed over it; every path confined to the request's worktree, and in a Relay session to its write roots |
-| Faces | `main.rs`, `mcp.rs`, `plugins/art` | `relay-art <call>` and `relay art <call>`; `relay art-mcp` (the Art plugin's MCP server) with art_spec, art_build, art_check, art_query, art_where, art_view, art_diff, art_export, art_rig, art_film, art_convert, art_render |
+| Faces | `main.rs`, `mcp.rs`, `plugins/art` | `relay-art <call>` and `relay art <call>`; `relay art-mcp` (the Art plugin's MCP server) with art_spec, art_build, art_check, art_query, art_where, art_view, art_diff, art_export, art_rig, art_film, art_convert, art_render, art_match, art_review, art_brief, art_snap |
 
 relay-art is its own Cargo workspace: Starlark turns on serde_json's `arbitrary_precision`, which
 changed how relay-bus, relay-chat and relay-arbiter read numbers when it was unified with them (it
@@ -46,6 +47,10 @@ relay-art rig art/guard.star '{"clip": "Walk"}'     # a clip measured: feet, joi
 relay-art film art/guard.star '{"clip": "Walk", "views": ["front", "side"]}'   # a strip of its frames
 relay-art convert art/in/run.fbx art/in/run.glb     # any figure as a .glb
 relay-art render art/home.star '{"of": "SM_Tap", "light": "studio", "floor": "shadow"}'  # a finished picture
+relay-art match art/guard.star '{"reference": "refs/guard.png"}'   # what is not like the picture
+relay-art review art/guard.star                     # every check, one verdict, one sheet
+relay-art brief art/guard.star '{"asset": "SK_Guard", "set": {"must": ["halo behind the head"]}}'
+relay-art snap art/guard.star                       # what moved since the last time
 relay-art stop
 ```
 
@@ -558,6 +563,45 @@ f.add(solid.tube(ponytail, .03), "Hair", at="head+0,.08,.12", swing=True)      #
   its thickness: a coat over a skirt that both swing. Put the inner one on first.
 - Clips added in the engine do not have it. A clip that puts a leg out at the side of a tight skirt
   can still bring it through: `poke` says so.
+
+## Reviewing
+
+An agent that judges its own work by eye calls it good too early. `relay-art spec review` lists the
+calls; the loop is a brief, the build, the match, the review, the export. How they work:
+
+- **The cut.** `cut.rs` takes the reference's alpha when it has one. Otherwise it learns the ground's
+  colours from the borders and the subject's from the middle, smooths the answer along edges, and
+  keeps what cannot be walked to from the border without crossing one. What is shut in but has the ground's colour right by it is seen through: the
+  inside of a halo, the crook of an arm. `box`, `polygon` or `mask` say it outright.
+- **The camera.** `aim.rs` draws the model's silhouette small, all round, and refines the best few over
+  turn, tilt, roll, lens and place, with what is inside the outline deciding between two that fit alike.
+  Arms count little until the outline agrees, since a painting seldom holds them as the model does.
+  The same build, reference and question get the same camera again, so scores can be compared.
+- **The differences.** `compare.rs` walks outward from my outline to theirs and gives each step to the
+  part and body region drawn there, in cm at that depth. What only one of the two has is said as a
+  thing, not as ten edges. Colours are compared in Oklab by region as shares of named colours, detail
+  as energy in three bands, light as the lightness and its spread.
+- **The review.** `model.rs` draws the model from 14 sides with an id per triangle, and asks what a player
+  can see: a back face, two parts in one place, a triangle whose shading does not fit it. A plate that has
+  the robe above it in one place and beneath it in another is `buried`. Parts are measured against each
+  other over every clip, by winding number (`relay-mesh`'s `Winding`), not by the nearest triangle's
+  normal. Findings come one row per check, worst first, at most ten.
+- **The brief.** `art.brief.json` at the worktree's root, kept in git. A must-have is met only with a proof that
+  is in the build and can be seen, or by a region of the match that scores enough; `drop` wants a reason and
+  stays listed. An unmet brief is the check `brief`, so `art_export` refuses and `accept` works as for any other.
+- **Snapshots.** `.relay-art/snap/` keeps the last eight as numbers and small pictures, not meshes.
+  `against="HEAD"` builds the recipe as git has it; a file it loads is read as it is now.
+
+Files under `.relay-art/`: `match/<asset>.png`, `review/<recipe>.png`, `snap/`.
+
+What to know:
+
+- Sizes from a match are good to a cm or two on a person, and only where the outline shows them. A pose
+  that differs is said in `unsure`: a clip and time nearer to it, or landmarks, do more than any threshold.
+- Painted light is not the tool's: `light` and `colour` of the same model on a painted ground score about 78 to 93.
+- `platform` limits are one thing's fair share on that machine, not a rule of any store.
+- Not done: how plainly a tile repeats (the recipe does not know which tile the engine puts on a wall),
+  mirrored text whose material is not named for it (text, label, logo), faces and hands judged by likeness.
 
 ## Godot
 

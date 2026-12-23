@@ -6,11 +6,13 @@ description: Writing and fixing relay-art Starlark recipes (.star) for game art 
 # Art recipes
 
 You write art as a recipe and the tool builds it; you never see a viewport. Read `art_spec` once
-(under 1,500 tokens) for props and rooms, and the topic for more: `solids` (cuts, bevels, bends, models
+(under 1,500 tokens) for props and rooms, and the topic for more: `review` (matching a picture, the gate before done), `solids` (cuts, bevels, bends, models
 from files, LODs, broken pieces), `sculpt` (any prop seen close), `figures` (anything with bones) and `clips` (moving it).
 
 ## The loop
 
+0. A picture to match, or a list of what it must have? `art_brief(recipe, asset, set={"reference": .., "must": [..], "size": ..,
+   "tris": .., "clips": [..]})` first: it holds `art_export` to it.
 1. Write or edit the recipe. Metres, +Z up, one `Asset("SM_Name")` per mesh, ending in `.done()`.
 2. `art_build(recipe)`. Each asset is one line; a failure names the check, the fix and the recipe
    line of the part to blame. Fix those first. Unknown options are errors that name the right one.
@@ -19,7 +21,11 @@ from files, LODs, broken pieces), `sculpt` (any prop seen close), `figures` (any
    that float, cross or leave the room. `art_where(point)` says which line made a surface.
 4. Look once with `art_view` (about 790 tokens at 768 px): `overlay="parts"` shows which call made
    what, `"wear"` and `"dirt"` show the vertex colour channels the materials use.
-5. `art_export(recipe, dir)` when the build has no failures. Mend what `fails` says: skin through a robe is what a
+5. With a reference: `art_match(recipe, reference=..)`. Read `unsure` first (a wrong cut or view makes every number wrong), mend the first
+   two or three of `shape`, then `colour` and `detail`, and match again: `since` says what got better or worse. Never judge likeness by eye alone.
+6. `art_review(recipe)`: every check, at most ten findings with their fixes, one sheet. Look at the sheet. `stops` means not done.
+   Then prove the brief: `art_brief(recipe, met={"halo": {"part": "halo"}})`. After a later edit `art_snap` says what else moved.
+7. `art_export(recipe, dir)` when the build has no failures and the brief is met. Mend what `fails` says: skin through a robe is what a
    player sees. One that may stay is named: `accept=[{"check": "poke", "of": "Robe", "why": "only his back is seen"}]`.
    The film's answer repeats it, and so does your report. In an Unreal project `ue_model {art: recipe, into: "/Game/..."}` exports
    and brings all of it into the game, the first time and after every change; an import script of your own loses clips and placed actors.
@@ -101,7 +107,7 @@ Read `art_spec("cloth")` first. Blankets, tablecloths, curtains, pillows and clo
 - `seg` 12 to 16 on what is thinner than a finger, 24 to 32 in a room, 48 and more on what is round and seen close.
 - A thing that rests on another should be "touching", not "near": check with clearance.
 - A figure's findings are real until you know why not: a jump clip never stands, a carried prop may touch.
-- Never report an asset done until `art_build` passes it and its layout has no floating findings.
+- Never report an asset done until `art_review` says it is, and say in the report what `art_match` still finds.
 
 ## Textures
 

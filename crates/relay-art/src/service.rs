@@ -79,7 +79,7 @@ fn s<'a>(req: &'a Value, k: &str) -> Option<&'a str> {
     req.get(k).and_then(Value::as_str)
 }
 
-fn names(req: &Value, k: &str) -> Vec<String> {
+pub(crate) fn names(req: &Value, k: &str) -> Vec<String> {
     req.get(k).and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default()
 }
 
@@ -221,7 +221,7 @@ impl Service {
         Service { engine, started: Instant::now(), scenes: Default::default(), layout: Default::default(), figures: Default::default(), measured: Default::default(), told: Default::default() }
     }
 
-    fn config(root: &Path) -> Result<Config, Value> {
+    pub(crate) fn config(root: &Path) -> Result<Config, Value> {
         let p = root.join("art.toml");
         match std::fs::read_to_string(&p) {
             Ok(t) => Config::parse(&t).map_err(fail),
@@ -290,7 +290,11 @@ impl Service {
                         "film" => self.op_film(&root, req),
                         "convert" => self.op_convert(&root, req),
                         "render" => self.op_render(&root, req),
-                        other => Err(fail(format!("no call named {other:?}; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, stats"))),
+                        "match" => self.op_match(&root, req),
+                        "review" => self.op_review(&root, req),
+                        "brief" => self.op_brief(&root, req),
+                        "snap" => self.op_snap(&root, req),
+                        other => Err(fail(format!("no call named {other:?}; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, match, review, brief, snap, stats"))),
                     }
                 }
             },
@@ -404,7 +408,7 @@ impl Service {
     }
 
     /// What is said of a figure, measured once.
-    fn measured(&self, m: &Made) -> Value {
+    pub(crate) fn measured(&self, m: &Made) -> Value {
         if let Some((_, v)) = self.measured.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == m.key) {
             return v.clone();
         }
@@ -538,7 +542,10 @@ impl Service {
             *self.layout.lock().unwrap_or_else(|e| e.into_inner()) = Some((memo, v.clone()));
             return Ok(v);
         }
-        Err(fail("q is one of bbox, clearance, section, ray, at, layout"))
+        if let Some(a) = self.measure(root, rel, q) {
+            return a;
+        }
+        Err(fail(format!("q is one of bbox, clearance, section, ray, at, layout, and of parts: {}", crate::review::measure::QUESTIONS)))
     }
 
     fn op_where(&self, root: &Path, req: &Value) -> Answer {
@@ -643,6 +650,7 @@ impl Service {
         }).collect();
         let bodies = self.bodies(root, &recipe, &names(req, "assets"))?;
         faults.extend(bodies.iter().flat_map(|m| accept::figure_faults(&self.measured(m))));
+        faults.extend(self.brief_faults(root, rel, &names(req, "assets"))?);
         let sifted = accept::sift(faults, &accepted);
         if !sifted.left.is_empty() {
             return Err(sifted.refusal(force));
@@ -828,6 +836,11 @@ impl Service {
 
     fn op_diff(&self, root: &Path, req: &Value) -> Answer {
         let (a, b) = (s(req, "a").ok_or_else(|| fail("diff needs a and b"))?, s(req, "b").ok_or_else(|| fail("diff needs a and b"))?);
+        // One recipe against its last snapshot, or as git has it.
+        if a == "HEAD" || a == "snap" || b == "HEAD" || b == "snap" {
+            let (rel, with) = if a == "HEAD" || a == "snap" { (b, a) } else { (a, b) };
+            return self.since(root, rel, if with == "snap" { "last" } else { with }, &[]);
+        }
         let (_, oa, _) = self.build(root, a, &[])?;
         let (_, ob, _) = self.build(root, b, &[])?;
         let mut rows = Vec::new();

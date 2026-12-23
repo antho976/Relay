@@ -41,6 +41,8 @@ ufbx = "0.11"
 manifold-rust = "0.19"
 # Pictures in: the JPEG textures files come with (docs/ART.md, "Renders").
 zune-jpeg = "0.5"
+# And the WebP that sketches and references come as.
+image-webp = "0.2"
 # Fewer triangles that keep the points they keep whole: weights, UVs and face shapes stay true.
 meshopt = "0.7"
 # Tangents to the byte as Unreal, Godot and glTF expect them: a normal map is read in the space it was baked in.
