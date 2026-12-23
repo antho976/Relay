@@ -422,19 +422,23 @@ impl Over for Shoe {
     /// Out from the leg, and in front up along the instep, where a hem lies on a shoe.
     fn cleared(&self, p: V3) -> V3 {
         let k = self.foot.k;
-        let Some(d) = self.below(p).filter(|d| *d > -0.03 * k) else { return p };
+        let Some(d) = self.below(p).filter(|d| *d > -0.08 * k) else { return p };
         let q = self.foot.local(p);
-        let clear = 0.0068 * k;
-        let f = self.last.f(q);
-        if f > clear + 0.004 * k { return p }
         let c = self.foot.axis(q[2]);
         let r = unit([q[0] - c[0], q[1] - c[1], 0.]);
+        // In front the tongue stands up under it, and comes nearer as the shin goes forward over the foot.
+        let front = r[1].max(0.).powi(2);
+        let reach = (0.03 + 0.05 * front) * k;
+        if d < -reach { return p }
+        let clear = (0.0068 + 0.005 * front) * k;
+        let f = self.last.f(q);
+        if f > clear + 0.004 * k { return p }
         let way = unit([r[0], r[1], 0.9 * r[1].max(0.)]);
         let (mut a, mut b) = (0., 0.08 * k);
         for _ in 0..12 { let m = (a + b) / 2.; if self.last.f(add(q, mul(way, m))) > clear { b = m } else { a = m } }
         // It comes in from nothing where the cloth is nearly clear by itself.
         let soft = if f > clear { 0.25 * k * (1. - (f - clear) / (0.004 * k)).powi(2) * 0.004 } else { 0.001 * k };
-        self.foot.world(add(q, mul(way, (b + soft) * ease((d + 0.03 * k) / (0.03 * k)))))
+        self.foot.world(add(q, mul(way, (b + soft) * ease((d + reach) / ((0.03 + 0.03 * front) * k)))))
     }
 
     /// Where there is cloth as high on the leg, and further

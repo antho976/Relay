@@ -59,7 +59,8 @@ relay-art stop
 ```
 
 `relay-art spec solids`, `spec sculpt`, `spec figures`, `spec clips` and `spec physics` are the whole recipe API of each, with an
-example a test builds. What follows is how they work and what to expect of them.
+example a test builds. `crates/relay-art/recipes/saint.star` is a whole character to copy from: body, suit, plates, ornament, cloth that
+swings, a clip and its picture. What follows is how they work and what to expect of them.
 
 `--local` runs a call in the CLI's own process instead of the daemon; `--pretty` spreads the JSON
 out. Recipes go in git; `.relay-art/` (pictures) and exported files do not.
@@ -67,7 +68,7 @@ out. Recipes go in git; `.relay-art/` (pictures) and exported files do not.
 What keeps a call safe to make:
 
 - **Names.** An asset, figure or tile the recipe does not have is an error that lists those it has;
-  it never answers ok with nothing built.
+  it never answers ok with nothing built. A word that is not there is answered with where the call really is (`words.rs`).
 - **Exports.** `manifest.json` lists everything the folder holds from that recipe: exporting some
   assets updates their entries and keeps the rest, and a whole export removes the files of assets
   the recipe no longer makes (named in `removed`).
@@ -335,7 +336,7 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   `then()`, which steps a foot that must stand elsewhere. They work on any clip, brought-in ones too, and move its events along.
 - **A set for a game** (`rig/set.rs`, `locomotion()`): idle, walk and run each eight ways, starts, stops, turns and the three parts of
   a jump, all in step. `manifest.json` has `blend_spaces`: each clip's speed and direction. Clips carry `events` (footsteps, hits, cues) that the Unreal
-  importer makes sync markers and curves of; that part was checked against the engine's headers and has not been run in an editor.
+  importer makes sync markers and curves of. `real_import.py` in relay-cli holds that to a real Unreal editor (5.9), run by hand.
 - **Checks** (`art_build`, `art_rig`): feet that slide while they stand, sink or never stand; joints that
   jump a frame, stretch, or bend backwards; hands inside the body; a loop that does not meet; a
   reach that fell short; hands, knees and the rest in a surface, over it or sliding on it while they rest (`touch`). They measure the skin, and allow for a body's size. And what one would see
@@ -622,7 +623,7 @@ render("Saint", of=["SK_Saint", "SM_Censer"], mood="saint", smoke="SM_Censer")
   grid of 48 to 96 places across, made free of pressure by multigrid, with its whirls kept up, and one to
   two million points carried by it, so that a thread stays a thread. Fire gives light. From a name it leaves the top of
   that thing, a chain it hangs by left aside; from a bone it follows it. A cloud is made once in a process and kept.
-- **Motes** near the eye are large and soft, as a lens has them. **Halo** is a thin ring that gives light.
+- **Motes** are as large as the lens would have them where the picture looks, whatever else stands far behind; near the eye they are large and soft. **Halo** is a thin ring that gives light.
   **Rays** is a beam cut by a pattern, which any spot can have (`gobo`).
 - **What a test holds it to:** white smoke in white light cannot be seen (0.01 of 255 off in the mean),
   air that is not there changes no pixel, and the same ask is the same bytes on any number of threads.
@@ -719,8 +720,8 @@ f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")  # over them
 `cloth.hang(h, along=[places], on=f)` hangs cloth from a line of places on a Figure (`cloth/hang.rs`); `cloth.cape`, `cloth.tabard` and
 `cloth.veil` are lines of it ready made. `cloth.scarf(on=f)` is a ring sewn shut, started as a stack of folds just off the skin and let fall. The line is brought out of the last thing there is that way, never into the gap between skin and
 armour, and drawn taut. Each thread starts as far out as the outermost thing at its height, never goes back in under what it fell over, and comes
-to a ledge at a slant; what is wider than its line starts in folds. So the fall begins clear of a body in plates, belts and collars. A body with
-plates is one skin to all cloth that falls on it (`wear::wrapped`): there is no getting between two plates.
+to a ledge at a slant; what is wider than its line starts in folds. So the fall begins clear of a body in plates, belts and collars. A body
+is one skin to all cloth that falls on it (`wear::wrapped`): there is no getting between two plates, or between a head and the neck it is set in.
 
 A cloth's own pattern is its layout: both sides and the hem go to the texture as they were cut (`cloth::panels`), so a cape is two pieces of the
 picture and not two hundred, the weave runs straight, and `tex.engrave` borders its hem and goes on across a garment's seams. A piece that was laid
@@ -754,6 +755,8 @@ f.add(solid.tube(ponytail, .03), "Hair", at="head+0,.08,.12", swing=True)      #
 - **For a game that would rather move it itself** the manifest lists `swing` for each figure: the chains, the bone each hangs
   from and its `radius`, and `body`: capsules for the trunk and legs, in metres at rest. Any
   spring-bone or cloth-bone solver takes these; the clips' own keys on those bones are then not played.
+- **Kept.** Each clip of each thing that swings is kept in the daemon by its own cloth, what is under it, the poses and the wind: an edit
+  elsewhere, or of another clip, does not work it out again. Parts put on the body out of its reach are no part of what is under it.
 - **Layers.** What swings lies on what swung before it as that swung, its outer side 1 cm out past
   its thickness: a coat over a skirt that both swing. Put the inner one on first.
 - Clips added in the engine do not have it. A clip that puts a leg out at the side of a tight skirt
@@ -831,7 +834,7 @@ give it that material in the scene. Pictures beside a model want `green="godot"`
 `scripts/perf/art-bench.fish` builds in release and writes one JSON line per step to
 `docs/perf/art-runs/<date>-<host>.jsonl`: the kernel at 1M triangles, every Home asset step by
 step (assemble, weld, normals, AO, collision, glTF), the cache (cold, warm, one edit), and warm
-calls through the daemon's socket (median and p95 of 50). First readings: `docs/perf/ART-2026-12-20.md`; the dev upgrade and the new parts (`art-features`): `docs/perf/ART-2026-12-21.md`.
+calls through the daemon's socket (median and p95 of 50). First readings: `docs/perf/ART-2026-12-20.md`; what each edit of a dressed character costs: `docs/perf/ART-EDITS-2026-12-23.md`; the dev upgrade and the new parts (`art-features`): `docs/perf/ART-2026-12-21.md`.
 
 Leads for tuning, largest first (after the fourth round, `docs/perf/ART-2026-12-21.md`):
 

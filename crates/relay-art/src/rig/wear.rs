@@ -14,7 +14,7 @@ pub struct Under<'a> {
 }
 
 /// The bones a name means, with how much of their length: `upperarm` is both upper arms, `spine`
-/// the whole back, `thigh_l:0.4` the first 0.4 of one thigh.
+/// the whole back, `thigh_l:0.4` the first 0.4 of one thigh. `spine_*` is `spine`.
 pub fn bones(f: &Figure, names: &[String]) -> Result<Vec<Option<f32>>, String> {
     let mut out = vec![None; f.joints.len()];
     for n in names {
@@ -22,6 +22,7 @@ pub fn bones(f: &Figure, names: &[String]) -> Result<Vec<Option<f32>>, String> {
             Some((a, b)) => (a, b.parse::<f32>().ok().filter(|x| (0. ..=1.).contains(x)).ok_or_else(|| format!("{n:?}: after the : goes how much of the bone, 0 to 1"))?),
             None => (n.as_str(), f32::INFINITY),
         };
+        let name = name.trim_end_matches('*').trim_end_matches(['_', '.', '-']);
         let mut hit = false;
         for (j, o) in f.joints.iter().zip(&mut out) {
             if j.name == name || j.name.strip_prefix(name).is_some_and(|r| r.starts_with(['_', '.', '-'])) {
