@@ -17,7 +17,7 @@
 //!
 //! `--root DIR` (default: the current folder) is the worktree every path is inside. `--local`
 //! runs the call in this process instead of the daemon. Answers are one line of JSON; `--pretty`
-//! spreads them out.
+//! spreads them out. It exits 1 when the call failed, or a model it built failed a check.
 
 use relay_art::daemon::{self, Client, Options};
 use relay_art::service::Service;
@@ -26,7 +26,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 fn usage() -> ExitCode {
-    eprintln!("{}", include_str!("main.rs").lines().skip(2).take(16).map(|l| l.trim_start_matches("//!").trim_start_matches(' ')).collect::<Vec<_>>().join("\n"));
+    eprintln!("{}", include_str!("main.rs").lines().skip(2).take_while(|l| l.starts_with("//!")).map(|l| l.trim_start_matches("//!").trim_start_matches(' ')).collect::<Vec<_>>().join("\n"));
     ExitCode::from(2)
 }
 
@@ -174,5 +174,6 @@ fn main() -> ExitCode {
     } else {
         println!("{answer}");
     }
-    if answer["ok"] == true { ExitCode::SUCCESS } else { ExitCode::from(1) }
+    // A build in which a model failed its checks answers, and is still no build to go on with.
+    if answer["ok"] == true && answer["failed"].as_u64().unwrap_or(0) == 0 { ExitCode::SUCCESS } else { ExitCode::from(1) }
 }

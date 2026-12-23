@@ -45,6 +45,7 @@ mod starlib;
 pub mod threads;
 pub mod video;
 pub mod view;
+mod words;
 pub mod world;
 
 pub use recipe::{Recipe, RecipeError, Span};
@@ -154,7 +155,10 @@ fn error(file: &str, e: starlark::Error) -> RecipeError {
     });
     let message = e.without_diagnostic().to_string();
     let message = message.lines().next().unwrap_or("").trim().to_string();
-    let fix = message.split("did you mean ").nth(1).map(|s| format!("use {}", s.trim_end_matches('?')));
+    // The language's own guess is of the nearest letters: `bolt` for `ball`.
+    let (instead, there) = words::instead(&message);
+    let message = if instead.is_some() || !there.is_empty() { format!("{}{there}", message.split(", did you mean ").next().unwrap_or("")) } else { message };
+    let fix = instead.or_else(|| message.split("did you mean ").nth(1).map(|s| format!("use {}", s.trim_end_matches('?'))));
     // A number cannot be taught to give up a field; the other way round is the same.
     let fix = fix.or_else(|| (message.contains("`-`") && message.ends_with("and `field`")).then(|| "write -field + number (or field.invert() for 1 - field)".to_string()));
     RecipeError { at: at.unwrap_or(Span { file: file.to_string(), line: 0, col: 0 }), message, fix }

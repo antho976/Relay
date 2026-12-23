@@ -99,6 +99,10 @@ fn queries_measure_instead_of_looking() {
     let c = query::clearance(&through, &table, 0.01);
     assert_eq!(c.kind, "intersecting");
     assert!(c.b_line.is_some() || c.a_line.is_some());
+    // Stood on a surface that is not perfectly flat, by a hair in it: that is touching.
+    let hair = Item::new("hair", &get("SM_Bottle"), ra("SM_Bottle"), &Xf::translate([0.2, 0., 0.7497]), None);
+    let c = query::clearance(&hair, &table, 0.01);
+    assert!(c.kind == "touching" && c.deep.is_some_and(|d| (d - 0.0003).abs() < 1e-4), "{c:?}");
     let s = query::section(&table, 0.5);
     assert_eq!(s.min.unwrap(), [-0.47, -0.27]);
     let items = [table, above];

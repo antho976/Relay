@@ -83,6 +83,16 @@ impl Round {
         Round { views, px, any, all }
     }
 
+    /// What is behind glass, or cloth one sees through, is seen: a flame in its lantern.
+    fn through(&mut self, b: &Body, s: &Stand) {
+        let (mats, slot) = (b.materials(), s.mesh.u32s("mat").unwrap_or(&[]));
+        let clear: Vec<bool> = mats.iter().map(|m| m.glass > 0. || m.alpha < 0.99 || m.holes != crate::render::material::Holes::None).collect();
+        let solid = |t: u32| !slot.get(t as usize).is_some_and(|m| clear.get(*m as usize) == Some(&true));
+        if !clear.contains(&true) { return }
+        let more: Vec<Seen> = self.views.par_iter().map(|(c, _)| see::seen(s, c, [PX, PX], Some(&solid), None)).collect();
+        more.iter().flat_map(|v| &v.tri).filter(|t| **t != NONE).for_each(|t| self.any[*t as usize] = true);
+    }
+
     fn share(&self, b: &Body, part: usize) -> f32 {
         b.parts[part].tris.iter().map(|t| self.px[*t as usize]).sum::<u32>() as f32 / self.all.max(1) as f32
     }
@@ -91,7 +101,8 @@ impl Round {
 /// All that is found of one body; `lods` its sparser versions, the nearest first.
 pub fn look(b: &Body, lods: &[Mesh], platform: Option<&Platform>) -> Result<(Vec<Found>, Value), String> {
     let st = b.stand(None)?;
-    let round = Round::of(&st);
+    let mut round = Round::of(&st);
+    round.through(b, &st);
     let jobs: Vec<Box<dyn Fn() -> Vec<Found> + Sync + Send + '_>> = vec![
         Box::new(|| behind(b, &st, &round)),
         Box::new(|| fights(b, &st, &round)),

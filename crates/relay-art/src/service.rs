@@ -115,12 +115,18 @@ fn line(o: &Outcome, c: &AssetCheck) -> Value {
     v
 }
 
-/// What is said of a model's pictures; of its other sets each by its material.
+/// What is said of a model's pictures; of its other sets each by its material. What an agent acts on:
+/// the rest is looked at by the checks, which speak up themselves.
 fn told(m: &crate::tex::Maps) -> Value {
-    let mut v = serde_json::to_value(&m.said).unwrap_or_default();
+    let brief = |m: &crate::tex::Maps| {
+        let mut v = serde_json::to_value(&m.said).unwrap_or_default();
+        if let Some(o) = v.as_object_mut() { o.retain(|k, _| !matches!(k.as_str(), "pieces" | "stretch" | "cage" | "mean" | "dark" | "light" | "uv_ms" | "bake_ms" | "paint_ms")) }
+        v
+    };
+    let mut v = brief(m);
     if !m.others.is_empty() {
         v["material"] = json!(m.material);
-        v["sets"] = m.others.iter().map(|x| (x.material.clone(), serde_json::to_value(&x.said).unwrap_or_default())).collect::<serde_json::Map<_, _>>().into();
+        v["sets"] = m.others.iter().map(|x| (x.material.clone(), brief(x))).collect::<serde_json::Map<_, _>>().into();
         v["memory_mb_all"] = json!(round2(m.all().map(|x| x.said.memory_mb as f64).sum()));
     }
     v
@@ -164,6 +170,9 @@ impl Drop for Staged {
         }
     }
 }
+
+/// The lists of a manifest, and what names an entry of each; what is put somewhere has no name.
+const LISTS: [(&str, &str); 4] = [("assets", "asset"), ("figures", "figure"), ("landscapes", "landscape"), ("placed", "")];
 
 /// Every file a manifest says its export made.
 fn made_files(m: &Value) -> Vec<String> {
@@ -840,31 +849,43 @@ impl Service {
         if !level.placed.is_empty() {
             manifest["placed"] = json!(level.placed.iter().map(|p| json!({"asset": p.mesh, "at": p.at, "rot": p.rot, "kind": p.kind, "props": p.props})).collect::<Vec<_>>());
         }
-        // What this folder held from the last export of the same recipe: a partial export keeps the
-        // entries it did not make, and a whole one removes the files the last one made and this did not.
-        let before: Option<Value> = std::fs::read(target.join("manifest.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).filter(|m| m["recipe"] == rel);
+        // What this folder held: what other recipes put there stays, each saying whose it is; of this one a
+        // partial export keeps the entries it did not make, and a whole one removes the files it made last
+        // time and not now.
         let mut removed = Vec::new();
-        if let Some(before) = &before {
+        if let Some(mut before) = std::fs::read(target.join("manifest.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).filter(|m| m["for"] == manifest["for"] || m["recipe"] == rel) {
+            let whose = before["recipe"].as_str().unwrap_or("").to_string();
+            let own = |e: &Value| e["recipe"].as_str().unwrap_or(&whose) == rel;
+            let shared = whose != rel || LISTS.iter().any(|l| before[l.0].as_array().into_iter().flatten().any(|e| !own(e)));
+            let mine = |e: &mut Value| if shared && e["recipe"].is_null() { e["recipe"] = json!(rel) };
+            for (list, key) in LISTS {
+                let mut fresh: Vec<Value> = manifest[list].as_array().cloned().unwrap_or_default();
+                fresh.iter_mut().for_each(mine);
+                let mut kept: Vec<Value> = before[list].as_array().into_iter().flatten().filter(|e| if own(e) { !key.is_empty() && !only.is_empty() } else { true }).filter(|e| key.is_empty() || !fresh.iter().any(|n| n[key] == e[key])).cloned().collect();
+                kept.iter_mut().filter(|e| e["recipe"].is_null() && whose != rel).for_each(|e| e["recipe"] = json!(whose));
+                kept.extend(fresh);
+                if !kept.is_empty() { manifest[list] = json!(kept) }
+            }
+            let mut fresh = manifest["textures"].as_object().cloned().unwrap_or_default();
+            fresh.values_mut().for_each(mine);
+            for (name, t) in before["textures"].as_object().into_iter().flatten().filter(|(_, t)| !own(t) || !only.is_empty()) {
+                if !fresh.contains_key(name) {
+                    let mut t = t.clone();
+                    if t["recipe"].is_null() && whose != rel { t["recipe"] = json!(whose) }
+                    fresh.insert(name.clone(), t);
+                }
+            }
+            if !fresh.is_empty() { manifest["textures"] = Value::Object(fresh) }
             if only.is_empty() {
+                for (list, _) in LISTS {
+                    if let Some(l) = before[list].as_array_mut() { l.retain(own) }
+                }
+                if let Some(t) = before["textures"].as_object_mut() { t.retain(|_, t| own(t)) }
                 let now = made_files(&manifest);
-                for f in made_files(before) {
+                for f in made_files(&before) {
                     if !now.contains(&f) && plain_file(&f) && std::fs::remove_file(target.join(&f)).is_ok() {
                         removed.push(f);
                     }
-                }
-            } else {
-                for (list, key) in [("assets", "asset"), ("figures", "figure"), ("landscapes", "landscape")] {
-                    let fresh: Vec<Value> = manifest[list].as_array().cloned().unwrap_or_default();
-                    let mut kept: Vec<Value> = before[list].as_array().into_iter().flatten().filter(|e| !fresh.iter().any(|n| n[key] == e[key])).cloned().collect();
-                    kept.extend(fresh);
-                    if !kept.is_empty() {
-                        manifest[list] = json!(kept);
-                    }
-                }
-                if let Some(old) = before["textures"].as_object() {
-                    let mut all = old.clone();
-                    all.extend(manifest["textures"].as_object().cloned().unwrap_or_default());
-                    manifest["textures"] = Value::Object(all);
                 }
             }
         }
@@ -909,7 +930,7 @@ impl Service {
         let name = match name {
             Some(n) if all.contains(&n) => n,
             None if all.len() == 1 => all[0],
-            _ if all.is_empty() => return Err(fail(format!("{rel} makes no Figure; view shows its assets"))),
+            _ if all.is_empty() => return Err(fail(format!("{rel} makes no Figure to convert; export writes its assets as .glb files, and render takes them by name"))),
             _ => return Err(fail(format!("name one with figure: {}", all.join(", ")))),
         };
         Ok(self.bodies(root, &recipe, &[name.to_string()])?.remove(0).figure)

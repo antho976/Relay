@@ -242,7 +242,7 @@ fn round_again(c: &crate::rig::Clip) -> bool {
     })
 }
 
-fn round(x: f32, by: f32) -> f64 {
+pub(super) fn round(x: f32, by: f32) -> f64 {
     (x as f64 * by as f64).round() / by as f64
 }
 
@@ -624,7 +624,7 @@ impl Said {
         }
         let shade = sides(&self.shade);
         if matches!(ask.floor, Floor::Shadow(_)) && !shade.is_empty() && ask.back == Back::Clear {
-            find.push(format!("the shadow is cut by the {} of the picture: a smaller camera fill leaves room for it", shade.join(" and ")));
+            find.push(format!("the shadow runs out of the picture at the {}: seen only where this is laid over something else, and then: a light from higher up, a smaller camera fill, or a floor of its own (floor={{\"shadow\": 0.8, \"mat\": \"#3b2a1c\"}})", shade.join(" and ")));
         }
         if !self.done && self.noise > ask.noise * 1.5 {
             find.push(format!("it is noisy still ({:.3} where {} was asked, worst at pixel {:?}): more {}", self.noise, ask.noise, self.worst.1, if self.late { "seconds" } else { "samples" }));

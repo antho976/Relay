@@ -260,17 +260,17 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
         super::star_cloth::hang(&b, along, Some([0., 1., 0.]), [0., 1.25 * k, 0.6], "wool", eval)
     }
 
-    /// A straight piece down the front (or the back) from the waist or the chest.
+    /// A straight piece down the front (or the back) from the waist or the chest, `top`. (`from` says it too, but is a word of the language.)
     fn tabard<'v>(#[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<SolidValue> {
-        const N: &[&str] = with_common!("h", "w", "from", "back", "flare", "face");
+        const N: &[&str] = with_common!("h", "w", "top", "back", "flare", "face", "from");
         let b = bind("cloth.tabard", N, 1, &args.items, &kwargs)?;
         let k = tall(&b, eval)?;
         let y = if b.bool("back", false)? { 1. } else { -1. };
         let w = above(b.f64("w", 0.32 * k)?, "cloth.tabard() `w`")? * 0.46 / k;
-        let (bone, z, h) = match b.string("from", "waist")?.as_str() {
+        let (bone, z, h) = match b.string("top", &b.string("from", "waist")?)?.as_str() {
             "waist" => ("pelvis", 0.03, 0.8),
             "chest" => ("spine_05", 0.02, 1.15),
-            o => anyhow::bail!("cloth.tabard() `from` is \"waist\" or \"chest\", not {o:?}"),
+            o => anyhow::bail!("cloth.tabard() `top` is \"waist\" or \"chest\", not {o:?}"),
         };
         let along = [-1., -0.5, 0., 0.5, 1.].iter().map(|x| by(bone, [x * w, y * 0.06, z], k)).collect();
         super::star_cloth::hang(&b, along, Some([0., y, 0.]), [0.32 * k, h * k, 0.], "linen", eval)

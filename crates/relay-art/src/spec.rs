@@ -254,6 +254,7 @@ c.face("blink", [(0, 0), (.1, 1), (.2, 0)])
 Blows, idles, jumps, falls, gestures, faces, hands that take things, polish (overlap, arcs, hit-stop) are one line each: art_spec("acting").
 c.walk(speed, cycles=1, stand, lift, bob, sway, twist, swing, lean, narrow, crouch=0, legs={foot: when}, travel=False)
   walk or run on two or four legs at metres a second: the rest suits the body. Feet are planned first and never slide.
+  A man's walk has lift=.05 (metres a foot rises) bob=.02 sway=.025 (metres), twist=5 swing=20 lean=2 (degrees); a run .2 .045 .012, 8 38 9.
   On the spot for a game that moves the body at that speed; travel=True goes over the ground.
   turn=60: round a curve, degrees to its left in the whole clip, leaning into it; the game turns it by turn_rate too.
   path=[(0, -2), (2, -4)]: over the ground through these points. start="Idle", stop="Idle": from and to how that clip begins (True: just standing); a start ends where the plain walk begins.
@@ -363,6 +364,7 @@ A human() body: f.texture(tex.body(f, skin="#c68a6b", eyes="#5d6b3f", hair="#3a2
   teeth where that body has them, more pixels on the head and eyes. It wears plain shorts and a top of colour `under`; top=False:
   a grown one's shorts alone. Any "#hex" skin does; 2048 for a face seen close.
 Coats: tex.layer(color, rough, metal, height, mask, fill=0, glow, multiply=False, alpha)   alpha: 0 cuts a hole
+  glow is a colour too; in patches, hot coals: tex.layer(glow="#ff6a1a", mask=n("cells", .03, seed=2).step(.5, .8)), or a tex.ramp
   color "#hex" or tex.ramp(field, [colours]); the rest numbers or fields; height is metres (grain .00003, plank gap -.002);
   mask 0 to 1; fill=1 buries the height under it. What is not named stays as it was.
 Fields (numbers over the surface; + - * and tex.min/tex.max join them, field.invert() is 1 - field):
@@ -413,7 +415,8 @@ or on the spot: art_render(path="art/home.star" | "x.glb" | "x.fbx", of=..., any
 What a call says goes over what the recipe's render says. Same ask, same bytes; unchanged ones are not drawn again.
 
 of        "SM_X", a figure, a file, or a list of them or of {"of","at","rot","scale","clip","time","mats","seen","figure"}.
-          Left out: all that put(..) placed, or the only asset. seen=False: lights and shadows but no picture of it.
+          From other recipes too, the hero in her room: of=["art/room.star", {"of": "art/hero.star", "figure": "SK_Hero", "clip": "Idle", "time": 1.2, "at": (0, -1, 0)}]
+          (a recipe alone: all it placed). rot in degrees. Left out: all that put(..) placed, or the only asset. seen=False: lights and shadows but no picture of it.
 mats      {"MatName" | "*": what}. what: "#hex", a stuff by name ("Gold", "FrostedGlass", "RedPlastic", "Walnut"), or
           {like, color, rough, metal, coat, coat_rough, glass, ior, depth, thin, emit, power, soft, shine, alpha, sheer, sheen, wear, dirt,
           color_map, normal_map, orm_map, emit_map, tile, uvscale}. Not said: read from the file, or guessed from the name (notes say so).
@@ -456,7 +459,7 @@ cloth.curtain(w, h, span=w/2, folds=N)   w of cloth gathered into span along x, 
 cloth.pillow(w, h, fill=.8, pucker=.1)   cloth.cushion(w, d, h, r=.05, fill=1.12, pucker=.03)   pucker: seams drawn in
 cloth.wear(kind, on=f)         shirt tshirt jacket coat vest dress trousers shorts skirt cowl. On a Figure or a solid.
     cowl: over the shoulders and arms as one, down to sleeve= along the arm; with hood="up" a hood and its cape
-cloth.cape(h, on=f)   cloth.tabard(h, on=f, w=.32, from="waist"|"chest", back=False)   cloth.veil(h, on=f)   over whatever is worn
+cloth.cape(h, on=f)   cloth.tabard(h, on=f, w=.32, top="waist"|"chest", back=False)   cloth.veil(h, on=f)   over whatever is worn
 cloth.scarf(h=.42, on=f, w=, folds=5)   a ring of cloth bunched up round the neck; round="spine_02", h=.2 is a sash; w: metres round it
 cloth.hang(h, along=["upperarm_l+0,.03,.05", "neck_01+0,.09,0", ..], on=f, w=, flare=0, face=)   any other: a sash, a loincloth, a banner.
     along: places its top goes through, brought out of the body if they are in it. w: more than the line stands in folds.

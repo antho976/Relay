@@ -78,6 +78,10 @@ pub struct Contact {
     pub kind: &'static str,
     /// The smallest gap in metres; 0 when they cross.
     pub distance: f32,
+    /// How far one goes into the other where they cross, in metres: a foot that stands on a rough floor
+    /// goes into it by a hair. Left out where two bars cross without an end of either in the other.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deep: Option<f32>,
     /// Where they come closest or cross.
     pub at: V3,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -111,10 +115,20 @@ fn crossing(a: &Item, b: &Item) -> Option<(V3, u32, u32)> {
     })
 }
 
+/// How far the corners of `a` that are in `b` are from its outside, at most.
+fn deepest(a: &Item, b: &Item) -> Option<f32> {
+    let (lo, hi) = b.bounds();
+    let within: Vec<V3> = a.world.positions.iter().filter(|p| (0..3).all(|k| p[k] >= lo[k] && p[k] <= hi[k])).copied().collect();
+    if within.is_empty() { return None }
+    let whole = relay_mesh::Winding::of(&b.world);
+    within.par_iter().filter(|p| whole.inside(**p)).filter_map(|p| b.bvh.nearest(*p, 1e3)).map(|n| n.0).max_by(f32::total_cmp)
+}
+
 /// The gap between two things, or where they cross.
 pub fn clearance(a: &Item, b: &Item, near: f32) -> Contact {
     if let Some((at, ta, tb)) = crossing(a, b).or_else(|| crossing(b, a).map(|(p, tb, ta)| (p, ta, tb))) {
-        return Contact { kind: "intersecting", distance: 0., at: r4v(at), a_line: a.line_of(ta), b_line: b.line_of(tb) };
+        let deep = deepest(a, b).into_iter().chain(deepest(b, a)).reduce(f32::max);
+        return Contact { kind: if deep.is_some_and(|d| d <= TOUCH) { "touching" } else { "intersecting" }, distance: 0., deep: deep.map(|d| (d * 1e5).round() / 1e5), at: r4v(at), a_line: a.line_of(ta), b_line: b.line_of(tb) };
     }
     let reach = near.max(TOUCH) * 4. + 1.;
     let closest = |x: &Item, y: &Item| -> Option<(f32, V3, u32, u32)> {
@@ -140,11 +154,11 @@ pub fn clearance(a: &Item, b: &Item, near: f32) -> Contact {
         let (alo, ahi) = a.bounds();
         let (blo, bhi) = b.bounds();
         let gap = (0..3).map(|k| (blo[k] - ahi[k]).max(alo[k] - bhi[k]).max(0.).powi(2)).sum::<f32>().sqrt();
-        return Contact { kind: "apart", distance: r4(gap), at: [0.; 3], a_line: None, b_line: None };
+        return Contact { kind: "apart", distance: r4(gap), deep: None, at: [0.; 3], a_line: None, b_line: None };
     };
     let kind = if d <= TOUCH { "touching" } else if d <= near { "near" } else { "apart" };
     let (a_line, b_line) = if a_side { (None, b.line_of(tri)) } else { (a.line_of(tri), None) };
-    Contact { kind, distance: r4(d), at: r4v(q), a_line, b_line }
+    Contact { kind, distance: r4(d), deep: None, at: r4v(q), a_line, b_line }
 }
 
 /// A horizontal slice: how many edges the plane makes, their length and their extent.

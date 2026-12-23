@@ -384,6 +384,12 @@ const COLORS: &[(&str, &str)] = &[
 ];
 
 /// `#rgb` or `#rrggbb`, as linear light.
+/// A colour of light as one writes it.
+pub fn to_hex(c: V3) -> String {
+    let b = c.map(|x| { let x = x.clamp(0., 1.); (if x <= 0.0031308 { x * 12.92 } else { 1.055 * x.powf(1. / 2.4) - 0.055 } * 255.).round() as u8 });
+    format!("#{:02x}{:02x}{:02x}", b[0], b[1], b[2])
+}
+
 pub fn hex(s: &str) -> Option<V3> {
     let h = s.strip_prefix('#')?;
     let h: String = if h.len() == 3 { h.chars().flat_map(|c| [c, c]).collect() } else { h.to_string() };

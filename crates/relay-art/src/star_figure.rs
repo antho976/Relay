@@ -763,7 +763,7 @@ fn clip_methods(builder: &mut MethodsBuilder) {
         if way != 0. && (!path.is_empty() || start.is_some() || stop.is_some() || b.get("turn").is_some()) {
             anyhow::bail!("walk() goes another `way` in a loop alone: leave out `path`, `turn`, `start` and `stop`");
         }
-        let w = Walk { way, style, stance, turn: b.f64("turn", 0.)?, path, start, stop, speed: above(b.f64("speed", 1.)?, "walk() `speed`")?, cycles: b.uint("cycles", least, least)?, legs: pairs(&b, "legs", |v| num(v, "walk() `legs`"))?, stand: auto("stand")?, lift: auto("lift")?, bob: auto("bob")?, sway: auto("sway")?, twist: auto("twist")?, swing: auto("swing")?, lean: auto("lean")?, narrow: b.f64("narrow", 0.75)?, crouch: b.f64("crouch", 0.)?, travel: b.bool("travel", false)? };
+        let w = Walk { way, style, stance, turn: b.f64("turn", 0.)?, path, start, stop, speed: above(b.f64("speed", 1.)?, "walk() `speed`")?, cycles: b.uint("cycles", least, least)?, legs: pairs(&b, "legs", |v| num(v, "walk() `legs`"))?, stand: auto("stand")?, lift: auto("lift")?.map(|l| if (0. ..=0.6).contains(&l) { Ok(l) } else { Err(anyhow::anyhow!("walk() `lift` is how many metres a foot rises, .05 in a walk and .2 in a run, not {l}")) }).transpose()?, bob: auto("bob")?, sway: auto("sway")?, twist: auto("twist")?, swing: auto("swing")?, lean: auto("lean")?, narrow: b.f64("narrow", 0.75)?, crouch: b.f64("crouch", 0.)?, travel: b.bool("travel", false)? };
         if w.stand.is_some_and(|s| !(0.1..=0.95).contains(&s)) {
             anyhow::bail!("walk() `stand` is the share of the cycle a foot is down, 0.1 to 0.95");
         }

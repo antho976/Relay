@@ -211,7 +211,25 @@ impl Service {
         reader.small.set(ask.draft);
 
         // What is in it.
-        let mut things: Vec<(ThingAsk, Xf)> = ask.of.iter().map(|t| (t.clone(), Xf::IDENTITY)).collect();
+        let mut things: Vec<(ThingAsk, Xf)> = Vec::new();
+        for t in &ask.of {
+            if !t.of.ends_with(".star") || t.figure.is_some() {
+                things.push((t.clone(), Xf::IDENTITY));
+                continue;
+            }
+            // Another recipe whole: all it puts somewhere, or the one thing it makes.
+            let (_, text) = Self::read_recipe(root, &t.of)?;
+            let other = self.engine.recipe(&t.of, &text).map_err(|e| json!({"ok": false, "error": e}))?;
+            let level = self.level(root, &other)?;
+            let one = |name: &str| ThingAsk { figure: Some(name.to_string()), ..t.clone() };
+            if !level.placed.is_empty() {
+                things.extend(level.placed.iter().map(|p| (one(&p.mesh), Xf::at_rot(p.at, p.rot))));
+                continue;
+            }
+            let all: Vec<&str> = other.assets.iter().filter(|a| a.done.is_some()).map(|a| a.name.as_str()).chain(other.figures.iter().map(|f| f.name.as_str())).collect();
+            let [n] = all[..] else { return Err(fail(format!("{} puts nothing anywhere: say which of it, {{\"of\": {:?}, \"figure\": {:?}}}; it makes {}", t.of, t.of, all.first().unwrap_or(&"SM_X"), all.join(", ")))) };
+            things.push((one(n), Xf::IDENTITY));
+        }
         if things.is_empty() {
             let one = |of: &str| ThingAsk::plain(of);
             let level = recipe.as_deref().map(|r| self.level(root, r)).transpose()?;
@@ -253,11 +271,13 @@ impl Service {
         if let Some(i) = used.iter().position(|u| !u) {
             return Err(fail(no_mat(&ask.mats[i].0, given.iter().flat_map(|g| &g.mats).map(|m| m.name.as_str()))));
         }
-        let mut guessed: Vec<&str> = given.iter().flat_map(|g| &g.mats).filter(|m| m.guessed).map(|m| m.name.as_str()).collect();
-        guessed.sort_unstable();
-        guessed.dedup();
+        let mut guessed: Vec<(&Material, &str)> = given.iter().flat_map(|g| g.mats.iter().map(|m| (m, g.ask.figure.as_deref().unwrap_or(&g.ask.of)))).filter(|m| m.0.guessed).collect();
+        guessed.sort_by(|a, b| a.0.name.cmp(&b.0.name));
+        guessed.dedup_by(|a, b| a.0.name == b.0.name);
         if !guessed.is_empty() {
-            notes.push(format!("the look of {} was guessed from the name; mats={{\"{}\": {{\"color\": \"#c0c0c0\", \"rough\": 0.3, \"metal\": 1}}}} says it", guessed.join(", "), guessed[0]));
+            let said = |m: &Material| if m.glass > 0. { "{\"glass\": 1}".to_string() } else { format!("{{\"color\": \"{}\", \"rough\": {}, \"metal\": {}}}", super::material::to_hex(m.color), super::draw::round(m.rough, 100.), super::draw::round(m.metal, 100.)) };
+            let rest = if guessed.len() > 3 { format!(" and {} more", guessed.len() - 3) } else { String::new() };
+            notes.push(format!("not painted, so drawn as their names sound: {}{rest}. As these are now: mats={{{}}}", guessed.iter().take(3).map(|(m, of)| format!("{} of {of}", m.name)).collect::<Vec<_>>().join(", "), guessed.iter().take(3).map(|(m, _)| format!("{:?}: {}", m.name, said(m))).collect::<Vec<_>>().join(", ")));
         }
         let world = match &ask.env {
             None => None,

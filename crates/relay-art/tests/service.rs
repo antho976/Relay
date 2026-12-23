@@ -242,3 +242,73 @@ fn a_build_says_first_what_fails_and_once_where_bodies_are_explained() {
     let a = call(&s, &root, json!({"op": "build", "recipe": "art/home.star", "assets": ["SM_Tap"]}));
     assert!(a["ok"] == true && a["skill"].is_null(), "nothing moves there: {a}");
 }
+
+#[test]
+fn two_recipes_share_an_export_folder() {
+    let root = worktree("shared");
+    let s = Service::new(Default::default());
+    let box_of = |name: &str| format!("a = Asset('{name}')\na.box((.2, .2, .2), at=(0, 0, .1), mat='Wood')\na.done()\n");
+    std::fs::write(root.join("art/one.star"), box_of("SM_One") + &box_of("SM_Old")).unwrap();
+    std::fs::write(root.join("art/two.star"), box_of("SM_Two")).unwrap();
+    let export = |r: &str| { let a = call(&s, &root, json!({"op": "export", "recipe": r, "dir": "out"})); assert_eq!(a["ok"], true, "{a}"); a };
+    let listed = || -> Vec<(String, String)> {
+        let m: Value = serde_json::from_slice(&std::fs::read(root.join("out/manifest.json")).unwrap()).unwrap();
+        let mut l: Vec<_> = m["assets"].as_array().unwrap().iter().map(|a| (a["asset"].as_str().unwrap().to_string(), a["recipe"].as_str().or(m["recipe"].as_str()).unwrap().to_string())).collect();
+        l.sort();
+        l
+    };
+    let (one, two) = ("art/one.star".to_string(), "art/two.star".to_string());
+    export("art/one.star");
+    export("art/two.star");
+    assert_eq!(listed(), [("SM_Old".into(), one.clone()), ("SM_One".into(), one.clone()), ("SM_Two".into(), two.clone())]);
+    // Each takes away what it no longer makes, and nothing of the other's.
+    std::fs::write(root.join("art/one.star"), box_of("SM_One")).unwrap();
+    assert_eq!(export("art/one.star")["removed"], json!(["SM_Old.glb"]));
+    assert_eq!(listed(), [("SM_One".into(), one), ("SM_Two".into(), two)]);
+    assert!(root.join("out/SM_Two.glb").exists());
+}
+
+#[test]
+fn a_picture_takes_things_from_other_recipes() {
+    let root = worktree("across");
+    let s = Service::new(Default::default());
+    std::fs::write(root.join("art/room.star"), "t = Asset('SM_Table')\nt.box((1, .6, .05), at=(0, 0, .7), mat='Leather')\nt.done()\nput(t, (0, 0, 0))\nput(t, (2, 0, 0))\n").unwrap();
+    std::fs::write(root.join("art/cup.star"), "c = Asset('SM_Cup')\nc.add(solid.cyl(.04, .1, at=(0, 0, .05)), 'Gold')\nc.done()\n").unwrap();
+    let render = |of: Value| call(&s, &root, json!({"op": "render", "path": "art/cup.star", "of": of, "size": 64, "samples": 4}));
+    let a = render(json!(["art/room.star", {"of": "art/cup.star", "figure": "SM_Cup", "at": [0, 0, 0.725]}]));
+    assert_eq!(a["ok"], true, "{a}");
+    let tris = |of: Value| render(of)["tris"].as_u64().unwrap();
+    assert_eq!(a["tris"], json!(2 * tris(json!({"of": "art/room.star", "figure": "SM_Table"})) + tris(json!("SM_Cup"))), "both tables and the cup: {a}");
+    // What a name was taken to mean is said as it was drawn.
+    assert!(a["notes"].to_string().contains("Leather of SM_Table") && !a["notes"].to_string().contains("#c0c0c0"), "{a}");
+}
+
+#[test]
+fn a_wrong_word_is_answered_with_the_right_ones() {
+    let root = worktree("words");
+    let s = Service::new(Default::default());
+    let error = |line: &str| {
+        std::fs::write(root.join("art/w.star"), format!("f = Figure('SK_A')\nf.human(tris=6000)\n{line}\n")).unwrap();
+        call(&s, &root, json!({"op": "build", "recipe": "art/w.star"}))["error"].clone()
+    };
+    // Not nearly another word: no wrong advice, all it takes instead.
+    let e = error("cloth.tabard(.5, on=f, ease=.01)");
+    assert!(e["fix"].is_null() && e["message"].as_str().unwrap().contains("it takes h, w, top"), "{e}");
+    let e = error("cloth.tabard(.5, on=f, fabirc='silk')");
+    assert_eq!(e["fix"], "use `fabric`", "{e}");
+    for (line, says) in [("tex.layer(glow=tex.noise('fbm', .01))", "mask=<that field>"), ("tex.layer(glow=['#ff7a1a', tex.noise('fbm', .01)])", "tex.ramp(field")] {
+        let e = error(line);
+        assert!(e["message"].as_str().unwrap().contains(says), "{e}");
+    }
+    // A call that is somewhere else: where.
+    for (line, fix) in [
+        ("a = Asset('SM_A')\na.ball(.1)", "a.add(solid.ball(..), \"Steel\")"), ("a = Asset('SM_A')\na.cylinder(.1)", "solid.cyl(..)"), ("f.walk(1.4)", "f.clip(\"Name\").walk(..)"),
+        ("f.cape(1)", "cloth.cape(..)"), ("f.clip('A', 1).plate('helm', 'Steel')", "f.plate(..)"), ("ball(.1)", "use `solid.ball`"), ("f.gripp('hand_r')", "use `grip`"),
+    ] {
+        let e = error(line);
+        assert!(e["fix"].as_str().is_some_and(|f| f.contains(fix)), "{line}: {e}");
+    }
+    assert!(error("f.zzzzzz()")["message"].as_str().unwrap().contains("; it has "));
+    // The same place said both ways.
+    assert!(error("f.add(cloth.tabard(.3, on=f, top='chest'), 'Wool')\nf.done()").is_null());
+}

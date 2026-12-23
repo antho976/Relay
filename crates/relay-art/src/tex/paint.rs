@@ -404,7 +404,8 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
     }
     if !fine.is_empty() {
         let more = if side < 4096 { format!("size={}", side * 2) } else { "dense={...}".to_string() };
-        notes.push(format!("finer than two pixels ({:.2} mm each) and so not to be seen: {}; larger, or {more}", px * 1e3, fine.join(", ")));
+        let rest = if fine.len() > 3 { format!(" and {} more", fine.len() - 3) } else { String::new() };
+        notes.push(format!("finer than two pixels ({:.2} mm each) and so not to be seen: {}{rest}; larger, or {more}", px * 1e3, fine[..fine.len().min(3)].join(", ")));
     }
 
     // Heights.

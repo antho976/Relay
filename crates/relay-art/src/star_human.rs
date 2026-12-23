@@ -45,6 +45,8 @@ pub fn human<'v>(b: &Bound<'v>) -> anyhow::Result<HumanRecipe> {
         for (k, v) in d.iter() {
             let k = k.unpack_str().unwrap_or("");
             let i = FACE.iter().position(|f| *f == k).ok_or_else(|| match nearest(k, &FACE) {
+                // `nose` begins four of them, none more likely than another.
+                _ if k.len() > 2 && FACE.iter().filter(|f| f.starts_with(k)).count() > 1 => anyhow::anyhow!("human() `face` has no slider {k:?}; did you mean one of {}?", FACE.iter().filter(|f| f.starts_with(k)).copied().collect::<Vec<_>>().join(", ")),
                 Some(n) => anyhow::anyhow!("human() `face` has no slider {k:?}; did you mean {n:?}?"),
                 None => anyhow::anyhow!("human() `face` has no slider {k:?}; there are {}", FACE.join(", ")),
             })?;

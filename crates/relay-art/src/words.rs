@@ -1,0 +1,69 @@
+//! A word a recipe uses that is not there, and where the thing it wanted is: `a.cyl(..)` for
+//! `a.add(solid.cyl(..), mat)`. An agent that is told so writes the next line right; one that is told
+//! "no attribute" reads the whole guide again.
+
+use crate::starlib::nearest;
+use starlark::docs::{DocItem, DocType};
+use std::collections::BTreeMap;
+use std::sync::OnceLock;
+
+/// What others call it.
+const ALSO: &[(&str, &str)] = &[
+    ("cylinder", "cyl"), ("sphere", "ball"), ("cube", "box"), ("plane", "rect"), ("pipe", "tube"), ("extrude", "sheet"), ("revolve", "lathe"), ("union", "join"), ("subtract", "cut"),
+    ("difference", "cut"), ("intersect", "keep"), ("material", "texture"), ("paint", "texture"), ("anim", "clip"), ("animation", "clip"), ("animate", "clip"), ("armour", "armor"), ("clothes", "wear"), ("finish", "done"),
+];
+
+struct Words {
+    /// `solid`, `tex`, `cloth`, ..: what each has.
+    spaces: BTreeMap<String, Vec<String>>,
+    /// `Asset`, `Figure`, `clip`, ..: the calls on each.
+    kinds: BTreeMap<&'static str, Vec<String>>,
+}
+
+fn words() -> &'static Words {
+    static ALL: OnceLock<Words> = OnceLock::new();
+    ALL.get_or_init(|| {
+        let spaces = crate::globals().documentation().members.into_iter().filter_map(|(n, d)| match d { DocItem::Module(m) => Some((n, m.members.keys().cloned().collect())), _ => None }).collect();
+        let of = |t: DocType| t.members.keys().cloned().collect();
+        let kinds = [
+            ("Asset", of(DocType::from_starlark_value::<crate::starlib::AssetHandle>())), ("Figure", of(DocType::from_starlark_value::<crate::star_figure::FigureHandle>())),
+            ("clip", of(DocType::from_starlark_value::<crate::star_figure::ClipHandle>())), ("solid", of(DocType::from_starlark_value::<crate::star_solid::SolidValue>())),
+            ("Sim", of(DocType::from_starlark_value::<crate::star_physics::SimHandle>())),
+        ].into_iter().collect();
+        Words { spaces, kinds }
+    })
+}
+
+/// What to write instead, when `message` says a name is not there; and what there is, to add to it.
+pub fn instead(message: &str) -> (Option<String>, String) {
+    let mut in_ticks = message.split('`').skip(1).step_by(2);
+    let (of, name) = if message.contains("has no attribute") { (in_ticks.next().unwrap_or(""), in_ticks.next()) } else if message.starts_with("Variable `") { ("", in_ticks.next()) } else { return (None, String::new()) };
+    let Some(name) = name else { return (None, String::new()) };
+    let all = words();
+    let has = |l: Option<&Vec<String>>, w: &str| l.is_some_and(|l| l.iter().any(|x| x == w));
+    let own = all.kinds.get(of);
+    let also = ALSO.iter().find(|a| a.0 == name).map(|a| a.1);
+    for w in std::iter::once(name).chain(also) {
+        if has(own, w) { return (Some(format!("use `{w}`")), String::new()) }
+        let takes = match of { "Asset" => Some(("a", "")), "Figure" => Some(("f", ", at=\"hand_r\"")), _ => None };
+        if let Some((a, more)) = takes {
+            if let Some(space) = ["solid", "cloth"].into_iter().find(|s| has(all.spaces.get(*s), w)) {
+                return (Some(format!("{space}.{w}(..) makes it, and {a}.add({space}.{w}(..), \"Steel\"{more}) puts it on")), String::new());
+            }
+        }
+        let on = match of {
+            "Figure" if has(all.kinds.get("clip"), w) => Some(format!("on a clip: f.clip(\"Name\").{w}(..)")),
+            "clip" if has(all.kinds.get("Figure"), w) => Some(format!("on the figure, not on its clip: f.{w}(..)")),
+            "Asset" | "Figure" if has(all.kinds.get("solid"), w) => Some(format!("on a solid, before it is put on: solid.box(..).{w}(..)")),
+            "solid" if has(all.kinds.get("Asset"), w) => Some(format!("on the asset it is put on: a.add(solid, \"Mat\"), then a.{w}(..)")),
+            _ => None,
+        };
+        if on.is_some() { return (on, String::new()) }
+        if let Some((space, _)) = all.spaces.iter().find(|s| s.1.iter().any(|x| x == w)) {
+            return (Some(format!("use `{space}.{w}`")), String::new());
+        }
+    }
+    let Some(own) = own else { return (None, String::new()) };
+    let names: Vec<&str> = own.iter().map(String::as_str).collect();
+    (nearest(name, &names).map(|n| format!("use `{n}`")), format!("; it has {}", names.join(", ")))
+}

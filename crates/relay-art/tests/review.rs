@@ -311,3 +311,15 @@ fn odd_input_is_an_error_that_says_what_to_give_and_never_a_panic() {
         assert!(a["ok"] == false && message(&a).len() > 15, "{a}");
     }
 }
+
+#[test]
+fn a_flame_behind_glass_is_seen() {
+    let lamp = |glass: &str| format!("l = Asset('SM_Lantern')\nl.box((.12, .12, .02), at=(0, 0, .01), mat='Iron')\nl.box((.1, .1, .16), at=(0, 0, .1), mat='{glass}')\nl.add(solid.ball(.03, at=(0, 0, .1)), 'Flame')\nl.done()\n");
+    let root = worktree("lantern", &[("clear.star", &lamp("Glass")), ("shut.star", &lamp("Iron"))]);
+    let s = Service::new(Default::default());
+    let of = |r: &str| call(&s, &root, json!({"op": "review", "path": r}));
+    let a = of("art/clear.star");
+    assert!(found(&a, "never_seen").is_none(), "{a}");
+    let a = of("art/shut.star");
+    assert!(found(&a, "never_seen").is_some(), "{a}");
+}

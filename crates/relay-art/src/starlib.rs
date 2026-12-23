@@ -140,23 +140,31 @@ pub(crate) struct Bound<'v> {
 }
 
 fn distance(a: &str, b: &str) -> usize {
-    let b: Vec<char> = b.chars().collect();
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let mut before = vec![0; b.len() + 1];
     let mut row: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.chars().enumerate() {
-        let mut prev = row[0];
-        row[0] = i + 1;
+    for i in 0..a.len() {
+        let mut next = vec![i + 1; b.len() + 1];
         for j in 0..b.len() {
-            let cur = row[j + 1];
-            row[j + 1] = (prev + usize::from(ca != b[j])).min(row[j] + 1).min(row[j + 1] + 1);
-            prev = cur;
+            next[j + 1] = (row[j] + usize::from(a[i] != b[j])).min(next[j] + 1).min(row[j + 1] + 1);
+            // Two letters the wrong way round are one slip.
+            if i > 0 && j > 0 && a[i] == b[j - 1] && a[i - 1] == b[j] { next[j + 1] = next[j + 1].min(before[j - 1] + 1) }
         }
+        (before, row) = (row, next);
     }
     row[b.len()]
 }
 
-/// The valid name nearest `name`, if any is close.
+/// The valid name nearest `name`, if any is close: a slip in a short word, two or more in a long one,
+/// or the one word begun or gone on from (`metallic` for `metal`). `ease` is not nearly `face`.
 pub fn nearest<'a>(name: &str, names: &[&'a str]) -> Option<&'a str> {
-    names.iter().map(|n| (distance(name, n), *n)).filter(|(d, n)| *d <= 2.max(n.len() / 3)).min().map(|(_, n)| n)
+    let (low, all) = (name.to_lowercase(), names.iter().map(|n| (n.to_lowercase(), *n)));
+    all.filter_map(|(l, n)| {
+        let short = l.chars().count().min(low.chars().count());
+        let begun = short >= 3 && (low.starts_with(&l) || l.starts_with(&low));
+        let d = distance(&low, &l);
+        (d <= ((short + 1) / 3).max(1) || begun).then_some((if begun { d.min(2) } else { d }, distance(name, n), n))
+    }).min().map(|(_, _, n)| n)
 }
 
 /// Matches positional arguments to `names` in order and keywords by name; `required` first
@@ -174,7 +182,7 @@ pub(crate) fn bind<'v>(fname: &'static str, names: &'static [&'static str], requ
             Some(i) if vals[i].is_some() => anyhow::bail!("{fname}() got `{k}` twice"),
             Some(i) => vals[i] = Some(*v),
             None => match nearest(k, names) {
-                Some(n) => anyhow::bail!("{fname}() has no option `{k}`; did you mean `{n}`?"),
+                Some(n) => anyhow::bail!("{fname}() has no option `{k}`; it takes {}; did you mean `{n}`?", names.join(", ")),
                 None => anyhow::bail!("{fname}() has no option `{k}`; it takes {}", names.join(", ")),
             },
         }

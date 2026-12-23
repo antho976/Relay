@@ -217,7 +217,11 @@ fn color<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Rgb> {
     if what.contains("glow") && (v.unpack_i32().is_some() || v.downcast_ref::<starlark::values::float::StarlarkFloat>().is_some()) {
         anyhow::bail!("{what} is the colour it shines in, such as \"#ffcc88\", not {v}. How strongly it does is said once for the material: material(\"Lamp\", glow=\"#ffcc88\", power=3)");
     }
-    let c = vecn::<3>(v, heap, what)?;
+    let shape = format!("{what} is a colour: \"#8a6b4f\", three numbers from 0 to 1, or tex.ramp(field, [(0, \"#3a2a1e\"), (1, \"#c9a26b\")]) for one that goes with a field");
+    if v.downcast_ref::<FieldValue>().is_some() {
+        anyhow::bail!("{shape}. Where a layer lies is its mask: tex.layer({}=\"#ff7a1a\", mask=<that field>)", if what.contains("glow") { "glow" } else { "color" });
+    }
+    let c = vecn::<3>(v, heap, what).map_err(|_| anyhow::anyhow!("{shape}, not `{v}`"))?;
     if c.iter().any(|x| !(0. ..=1.).contains(x)) {
         anyhow::bail!("{what} should be \"#8a6b4f\" or three numbers from 0 to 1, not `{v}`");
     }
