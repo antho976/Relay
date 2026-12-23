@@ -26,7 +26,7 @@ Every tool call is a turn of yours the person waits on. Spend them on the work, 
 - **Change and look in one call:** `"render": true` on the apply answers with design.render's
   picture and issues of what it changed (`since_rev`: its `prev_rev`), or pass render's options
   (`{"max_side": 900}`, `{"nodes": ["login"]}`, `{"frames": 6}`). Boxes come only when you give
-  `boxes_limit`. No desktop app: the edits still apply and the answer says why there is no picture.
+  `boxes_limit`. If the picture fails, the edits still apply and the answer says why.
 - **Many layers, one edit:** `{"op": "update_many", "where": {"fill": "#FF3B30"}, "set": {"fill":
   "$danger"}}` changes every node design.find would find with those filters (`page`, `inside`,
   `kind`, `name`, `text`, `match`, `fill`, `stroke`, `color`, `any_color`, `font`), and `"ids": […]`

@@ -39,7 +39,7 @@ pub(crate) fn extend_tool(tool: &mut Value) {
     let Some(schema) = tool.get_mut("inputSchema") else { return };
     if let Some(props) = schema["properties"].as_object_mut() {
         props.insert("render".into(), json!({
-            "description": "Also picture what the list changed, in this same call: design.render's picture and issues of the outermost nodes it added, changed or moved (since_rev: its prev_rev), or of the nodes or page named here. true, or design.render's options; boxes only when boxes_limit is given. Needs the desktop app: without one the edits still apply and the answer says why there is no picture.",
+            "description": "Also picture what the list changed, in this same call: design.render's picture and issues of the outermost nodes it added, changed or moved (since_rev: its prev_rev), or of the nodes or page named here. true, or design.render's options; boxes only when boxes_limit is given. If the picture fails, the edits still apply and the answer says why.",
             "anyOf": [{"type": "boolean"}, options],
         }));
         props.insert("fix".into(), json!({

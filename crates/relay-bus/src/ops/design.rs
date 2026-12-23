@@ -713,7 +713,7 @@ result!(#[schemars(rename = "DesignRenderIssue")] RenderIssue {
 result!(#[schemars(rename = "DesignRenderTimings")] RenderTimings { pub read: f64, pub layout: f64, pub paint: f64, pub encode: f64 });
 
 op!(Render, "design.render", RenderIn => RenderOut,
-    OpMeta::query(Scope::Project, 12, "See a design: a PNG of a page or some of its nodes (shown to you as an image), at rest, at a time of its motion or as a contact sheet of frames, and every node's laid-out box in page px, hugged text measured, with layout issues; drawn by Relay's desktop app, which must be open")
+    OpMeta::query(Scope::Project, 12, "See a design: a PNG of a page or some of its nodes (shown to you as an image), at rest, at a time of its motion or as a contact sheet of frames, and every node's laid-out box in page px, hugged text measured, with layout issues; the engine draws it, so nothing has to be open")
         .doors(Doors::SocketOnly));
 
 payload!(#[schemars(rename = "DesignThumbIn")] ThumbIn {

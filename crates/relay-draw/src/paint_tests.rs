@@ -297,3 +297,122 @@ fn a_model_in_a_clip_is_seen_at_the_time_pictured() {
     // Past its end it begins again; a clip the file does not have leaves it standing.
     assert_eq!((red("Open", Some(2000.1)), red("None such", Some(2000.))), (lies, lies));
 }
+
+/// `nodes` on a white page of 100 × 100, drawn at 1×.
+fn drawn(nodes: Value) -> Drawn {
+    let mut all = vec![json!({"id": "page-1", "kind": "page", "fill": "#FFFFFF"})];
+    for mut node in nodes.as_array().unwrap().clone() {
+        if node.get("parent").is_none() {
+            node["parent"] = json!("page-1");
+        }
+        all.push(node);
+    }
+    draw(&page(Value::Array(all)), Rect::new(0., 0., 100., 100.), 1.)
+}
+
+#[test]
+fn a_gradient_border_and_a_gradient_line_run_from_one_colour_to_the_other() {
+    let run = json!({"kind": "linear", "angle": 90, "stops": [{"at": 0, "color": "#FF0000"}, {"at": 1, "color": "#0000FF"}]});
+    let d = drawn(json!([
+        {"id": "r", "kind": "rect", "x": 10, "y": 10, "w": 80, "h": 30, "fill": "#FFFFFF", "stroke_gradient": run, "stroke_width": 6},
+        {"id": "l", "kind": "line", "x": 10, "y": 60, "points": [[0, 0], [80, 0]], "stroke_gradient": run, "stroke_width": 8},
+    ]));
+    for y in [25, 60] {
+        let (left, right) = (px(&d, 12, y), px(&d, 87, y));
+        assert!(left[0] > 200 && left[2] < 60 && right[2] > 200 && right[0] < 60, "{y}: {left:?} {right:?}");
+    }
+    assert_eq!(px(&d, 50, 25), [255; 4], "the border leaves the middle");
+}
+
+#[test]
+fn an_icon_and_a_picture_are_mirrored_and_a_picture_has_its_border() {
+    let dir = std::env::temp_dir().join(format!("relay-draw-flip-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    image::RgbaImage::from_fn(20, 20, |x, _| image::Rgba(if x < 10 { [255, 0, 0, 255] } else { [0, 0, 255, 255] })).save(dir.join("p.png")).unwrap();
+    std::fs::write(dir.join("v.svg"), r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 1"><rect width="1" height="1" fill="#00FF00"/><image width="2" height="1" href="p.png"/></svg>"##).unwrap();
+    let p = page(json!([
+        {"id": "page-1", "kind": "page", "fill": "#FFFFFF"},
+        {"id": "a", "kind": "image", "parent": "page-1", "x": 0, "y": 0, "w": 40, "h": 40, "src": "p.png", "stroke": "#000000", "stroke_width": 4},
+        {"id": "b", "kind": "image", "parent": "page-1", "x": 50, "y": 0, "w": 40, "h": 40, "src": "p.png", "flip_x": true},
+        {"id": "v", "kind": "image", "parent": "page-1", "x": 0, "y": 50, "w": 40, "h": 20, "src": "v.svg"},
+        {"id": "i", "kind": "icon", "parent": "page-1", "x": 50, "y": 50, "w": 40, "h": 40, "icon_path": "M2 12h6", "stroke": "#000000", "flip_x": true},
+    ]));
+    let shot = Shot { scene: &p.scene, placed: &p.placed, fonts: &p.fonts, page: "page-1", area: Rect::new(0., 0., 100., 100.), scale: 1., assets: &dir, poses: None, at_ms: None };
+    let d = picture(&shot, (100, 100)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!((px(&d, 10, 20), px(&d, 30, 20)), ([255, 0, 0, 255], [0, 0, 255, 255]));
+    assert_eq!(px(&d, 1, 20), [0, 0, 0, 255], "its border");
+    assert_eq!((px(&d, 60, 20), px(&d, 80, 20)), ([0, 0, 255, 255], [255, 0, 0, 255]), "mirrored");
+    assert_eq!((px(&d, 10, 60), px(&d, 30, 60), d.placeholders), ([0, 255, 0, 255], [255; 4], 0), "an SVG, without the file it names");
+    assert_eq!((dark_in(&d, Rect::new(50., 50., 20., 40.)), dark_in(&d, Rect::new(75., 65., 15., 10.)) > 10), (0, true), "the icon's stroke is on its other side");
+}
+
+#[test]
+fn a_blur_softens_and_a_blend_mixes_with_what_is_under_it() {
+    let d = drawn(json!([
+        {"id": "s", "kind": "rect", "x": 20, "y": 20, "w": 20, "h": 20, "fill": "#000000", "blur": 10},
+        {"id": "u", "kind": "rect", "x": 50, "y": 50, "w": 30, "h": 30, "fill": "#00FFFF"},
+        {"id": "m", "kind": "rect", "x": 60, "y": 60, "w": 30, "h": 30, "fill": "#FFFF00", "blend": "multiply"},
+    ]));
+    let edge = px(&d, 20, 30)[0];
+    assert!((90..165).contains(&edge) && px(&d, 15, 30)[0] < 255 && px(&d, 30, 30)[0] < 40, "half way at its edge: {edge}");
+    assert_eq!((px(&d, 70, 70), px(&d, 85, 85), px(&d, 55, 55)), ([0, 255, 0, 255], [255, 255, 0, 255], [0, 255, 255, 255]));
+}
+
+#[test]
+fn glass_blurs_what_its_parent_drew_before_it_and_nothing_outside_it() {
+    let d = drawn(json!([
+        {"id": "u", "kind": "rect", "x": 0, "y": 0, "w": 50, "h": 100, "fill": "#000000"},
+        {"id": "g", "kind": "frame", "x": 20, "y": 20, "w": 60, "h": 40, "fill": "#FFFFFF00", "backdrop_blur": 16},
+    ]));
+    assert!((90..165).contains(&px(&d, 50, 40)[0]), "{:?}", px(&d, 50, 40));
+    assert_eq!((px(&d, 48, 80)[0], px(&d, 52, 80)[0]), (0, 255), "sharp under it");
+}
+
+#[test]
+fn an_inner_shadow_darkens_inside_the_edge_and_a_see_through_box_hides_its_own_shadow() {
+    let d = drawn(json!([
+        {"id": "i", "kind": "rect", "x": 10, "y": 10, "w": 30, "h": 30, "fill": "#FFFFFF", "shadow": {"y": 4, "blur": 4, "color": "#000000", "inset": true}},
+        {"id": "o", "kind": "rect", "x": 60, "y": 10, "w": 30, "h": 30, "fill": "#FFFFFF00", "shadow": {"y": 10, "color": "#000000"}},
+    ]));
+    assert!(px(&d, 25, 11)[0] < 60 && px(&d, 25, 30)[0] > 250 && px(&d, 25, 8)[0] == 255);
+    assert_eq!((px(&d, 75, 30)[0], px(&d, 75, 45)[0]), (255, 0));
+}
+
+#[test]
+fn a_border_on_one_side_keeps_to_the_rounded_corners() {
+    let d = drawn(json!([{"id": "r", "kind": "rect", "x": 10, "y": 10, "w": 80, "h": 80, "fill": "#FFFFFF", "radius": 30, "stroke": "#000000", "stroke_widths": [0, 0, 0, 8]}]));
+    assert_eq!((px(&d, 12, 50)[0], px(&d, 12, 12)[0], px(&d, 12, 88)[0], px(&d, 88, 50)[0]), (0, 255, 255, 255));
+}
+
+#[test]
+fn an_icon_and_a_ring_cast_shadows_and_a_faded_frame_fades_as_one() {
+    let d = drawn(json!([
+        {"id": "i", "kind": "icon", "x": 10, "y": 10, "w": 24, "h": 24, "icon_path": "M2 12h20", "stroke": "#FFFFFF", "shadow": {"y": 8, "color": "#000000"}},
+        {"id": "e", "kind": "ellipse", "x": 50, "y": 10, "w": 30, "h": 30, "fill": "#FFFFFF", "arc": {"start": 0, "sweep": 360, "inner": 0.6}, "shadow": {"y": 40, "color": "#000000"}},
+        {"id": "f", "kind": "frame", "x": 0, "y": 60, "w": 40, "h": 40, "fill": "#000000", "opacity": 0.5},
+        {"id": "k", "kind": "rect", "parent": "f", "x": 10, "y": 10, "w": 20, "h": 20, "fill": "#FFFFFF"},
+    ]));
+    assert_eq!(px(&d, 22, 30)[0], 0, "under the icon");
+    assert_eq!((px(&d, 52, 65)[0], px(&d, 65, 65)[0]), (0, 255), "the ring's, with its hole");
+    assert_eq!(px(&d, 20, 80)[0], 255, "white over black, then half of it: no black shows through");
+    assert!((120..136).contains(&px(&d, 5, 65)[0]));
+}
+
+#[test]
+fn a_raised_run_sits_higher_and_a_weight_that_is_not_here_is_said() {
+    let top = |rise: f64| {
+        let d = drawn(json!([{"id": "t", "kind": "text", "x": 10, "y": 30, "text": "x", "font_size": 20, "color": "#000000", "runs": [{"start": 0, "end": 1, "rise": rise}]}]));
+        (0..100).find(|y| dark_in(&d, Rect::new(0., f64::from(*y), 100., 1.)) > 0).unwrap()
+    };
+    assert_eq!(top(0.) - top(10.), 10);
+    let p = page(json!([{"id": "page-1", "kind": "page"}, {"id": "t", "kind": "text", "parent": "page-1", "text": "Light", "font_weight": 300}, {"id": "u", "kind": "text", "parent": "page-1", "text": "Bold", "font_weight": 700}]));
+    assert_eq!(p.fonts.short(), ["Geist is not here at weight 300, only at 400, 500, 600 and 700: drawn at 400"]);
+}
+
+/// A line's own end is wider than the tip of its head.
+#[test]
+fn a_thick_line_ends_under_its_arrowhead() {
+    let d = drawn(json!([{"id": "l", "kind": "line", "x": 10, "y": 50, "points": [[0, 0], [80, 0]], "stroke": "#000000", "stroke_width": 10, "arrow_end": true}]));
+    assert_eq!((dark_in(&d, Rect::new(91., 0., 9., 100.)), px(&d, 87, 45)[0], px(&d, 40, 50)[0]), (0, 255, 0));
+}

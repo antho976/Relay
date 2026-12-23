@@ -457,10 +457,11 @@ a time, on a blocking thread, and nothing held between two. So `design.render` h
 with no window open, on a headless engine and for the phone; an app that offers is newer and is
 asked first, and `design.fonts` answers those three families until one does. Short of an app's
 picture: a picture of some nodes shows the page's area they cover with whatever else stands
-there, and `blur`, `blend`, `backdrop_blur` and inset shadows are not drawn. Motion is pictured
-as an app does it (`at_ms`, and `frames` as a contact sheet laid out by
-`relay_client::design::sheet`, each mover posed by the painter), short of a mover's blur and
-of a trimmed line's dashes and arrowheads. An engine built without it (the
+there, and words inside an SVG picture are not drawn. `blur`, `blend`, `backdrop_blur` and inner
+shadows are drawn as the canvas draws them, an SVG with `resvg` (which reads no file the SVG
+names) and an emoji from the machine's fonts; a letter no font here has and a weight the bundled
+faces lack are said in `warnings`. Motion is pictured as an app does it (`at_ms`, and `frames` as
+a contact sheet laid out by `relay_client::design::sheet`, each mover posed by the painter). An engine built without it (the
 tests' own, and the v4 smoke run through `RELAY_NO_OWN_RENDERER`) answers
 `design.render.no_renderer` as before.
 

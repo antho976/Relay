@@ -244,8 +244,7 @@ MCP tools are generated from the same registry, with each node field documented 
   `design.render`'s `at_ms` and `frames` picture it as it moves. This window (v4) and the phone show
   the frame without the object.
 - **Render** (`design.render`) is how an agent sees. Relay's desktop app draws when one is open;
-  when none is, the engine draws itself, short of a blur, a blend and an inset
-  shadow (`crates/relay-draw`; BUS.md §6.2): the agent gets a PNG of a page, or of some of
+  when none is, the engine draws itself (`crates/relay-draw`; BUS.md §6.2): the agent gets a PNG of a page, or of some of
   its nodes, at rest, at a moment of their motion (`at_ms`) or as a contact sheet of 2 to 24
   labelled frames (`frames`), shown to it as an image where its harness takes MCP images; and, with
   or without the picture, every visible node's laid-out box in page px with hugged text measured in
@@ -258,8 +257,7 @@ MCP tools are generated from the same registry, with each node field documented 
 - **Few calls.** An agent's turns are what a person waits on, so the agent's tools save them. A
   `design.apply` from the MCP tool may carry `render` (true, or render's options): the server
   applies the list, then renders `since_rev` its `prev_rev`, and answers both in one tool result
-  (boxes only when asked; without the desktop app the edits stand and the answer says why there is
-  no picture). `update_many` and `delete_many` change or delete every node their `ids` name and
+  (boxes only when asked; if the picture fails the edits stand and the answer says why). `update_many` and `delete_many` change or delete every node their `ids` name and
   their `where` finds (design.find's filters, matched against the design before the list); the
   engine runs them as an edit a node, so each keeps every rule of `update` and `delete`, under the
   edit's own index, and the reply's `matched` counts them. A list the engine refuses is kept by

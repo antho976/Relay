@@ -136,6 +136,31 @@ pub(crate) fn picture(path: &Path) -> Option<Arc<Pixmap>> {
     pic
 }
 
+/// Most bytes of an SVG file read, and most held of what they were read into.
+const VECTOR_FILE: u64 = 4 << 20;
+const VECTOR_BYTES: usize = 32 << 20;
+type Vectors = Kept<(PathBuf, Stamp), Option<Arc<resvg::usvg::Tree>>>;
+static VECTORS: Mutex<Vectors> = Mutex::new(Kept::new(VECTOR_BYTES, vector_cost));
+
+/// An SVG's cost: [`ENTRY`], its path and about what its tree takes, some times its file's length.
+fn vector_cost((path, (_, long)): &(PathBuf, Stamp), tree: &Option<Arc<resvg::usvg::Tree>>) -> usize {
+    ENTRY + path.as_os_str().len() + if tree.is_some() { (*long as usize).saturating_mul(8) } else { 0 }
+}
+
+/// The SVG at `path` read; `None` when it is not there, too long or not read. It names no file of
+/// this machine: only pictures inside it are shown.
+pub(crate) fn vector(path: &Path) -> Option<Arc<resvg::usvg::Tree>> {
+    let key = (path.to_path_buf(), stamp(path)?);
+    if let Some(tree) = lock(&VECTORS).get(&key) {
+        return tree;
+    }
+    let mut resolvers = resvg::usvg::Resolvers::default();
+    resolvers.image_href.resolve_string = Box::new(|_, _, _| None);
+    let tree = std::fs::read(path).ok().filter(|_| key.1.1 <= VECTOR_FILE).and_then(|bytes| resvg::usvg::Tree::from_data(&bytes, &Default::default(), &resolvers).ok()).map(Arc::new);
+    lock(&VECTORS).put(key, tree.clone());
+    tree
+}
+
 fn decode(path: &Path) -> Option<Pixmap> {
     let rgba = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()?.to_rgba8();
     let (w, h) = rgba.dimensions();
@@ -195,7 +220,7 @@ pub(crate) fn kit_back(mut kit: Kit, machine: bool) {
 
 /// Whether anything is kept for the next render.
 pub fn holds() -> bool {
-    !lock(&PICTURES).held.is_empty() || !lock(&MODELS).held.is_empty() || lock(&FONTS).iter().any(|kits| !kits.is_empty())
+    !lock(&PICTURES).held.is_empty() || !lock(&VECTORS).held.is_empty() || !lock(&MODELS).held.is_empty() || lock(&FONTS).iter().any(|kits| !kits.is_empty())
 }
 
 /// Lets go of all that is kept: the fonts and what they shaped, the pictures and the models.
@@ -203,8 +228,8 @@ pub fn holds() -> bool {
 pub fn let_go() {
     // Dropped with no lock held: a machine's fonts are many maps to give back.
     let fonts = std::mem::take(&mut *lock(&FONTS));
-    let (pictures, models) = (lock(&PICTURES).take(), lock(&MODELS).take());
-    drop((fonts, pictures, models));
+    let (pictures, vectors, models) = (lock(&PICTURES).take(), lock(&VECTORS).take(), lock(&MODELS).take());
+    drop((fonts, pictures, vectors, models));
 }
 
 #[cfg(test)]

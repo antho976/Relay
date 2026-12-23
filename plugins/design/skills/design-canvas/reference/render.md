@@ -36,8 +36,7 @@ a warning names the other pages).
   layout, so words sliding up inside a hugging frame have not outgrown it). `motion_checks: "end"`
   checks only where the motion ends, as it holds; `"off"` leaves the still's issues alone.
   `frames: 12, png: false` checks a motion without a picture.
-- Relay's desktop app draws it when one is open; otherwise the engine draws it itself, motion too, without blur, blend or inset
-  shadows. **`design.render.no_renderer`** means neither can: carry on without sizes (never
+- Relay's desktop app draws it when one is open; otherwise the engine draws it itself, every effect and motion too. **`design.render.no_renderer`** means neither can: carry on without sizes (never
   guess them) and say you could not look. The other refusals say what to do: `busy` (try again in a few seconds), `timeout` and
   `renderer_gone` (once more, then say so), `args` (an option out of range). An open board shows a
   note that you looked. `base_rev` refuses a picture of a design that moved on (`design.stale`).
