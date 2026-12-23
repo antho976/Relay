@@ -117,8 +117,8 @@ struct Pair {
     v: u32,
     t: u32,
     side: f32,
-    /// How far all the cloth will have gone, counted from the start, before these two can touch: until
-    /// then they are not looked at. 0: at once.
+    /// How far the two will have gone together, each counted from the start, before they can touch:
+    /// until then they are not looked at. 0: at once.
     safe: f32,
 }
 
@@ -169,8 +169,10 @@ struct Close {
     most: f64,
     /// Where each point was when it last was.
     at: Vec<V>,
-    /// The points next to each triangle in the cloth: bending keeps those apart.
-    round: Vec<Vec<u32>>,
+    /// The points next to each triangle in the cloth, one triangle's after another's, and where each
+    /// begins: bending keeps those apart.
+    round: Vec<u32>,
+    round_at: Vec<u32>,
     /// By triangle, then by point.
     pairs: Vec<Pair>,
     from: Vec<u32>,
@@ -184,9 +186,17 @@ impl Close {
                 near[t[k] as usize].extend([t[(k + 1) % 3], t[(k + 2) % 3]]);
             }
         }
-        let round = tris.iter().map(|t| { let mut r: Vec<u32> = t.iter().flat_map(|v| near[*v as usize].iter().copied()).collect(); r.sort_unstable(); r.dedup(); r }).collect();
+        let (mut round, mut round_at, mut r) = (Vec::with_capacity(tris.len() * 12), vec![0u32], Vec::new());
+        for t in tris {
+            r.clear();
+            t.iter().for_each(|v| r.extend_from_slice(&near[*v as usize]));
+            r.sort_unstable();
+            r.dedup();
+            round.extend_from_slice(&r);
+            round_at.push(round.len() as u32);
+        }
         // A pair is found at `reach`; it and the triangle may each have moved twice `most` since.
-        Close { reach: apart + step * 0.8, cell: step * 3.4 + apart, most: step * 0.2, at: Vec::new(), round, pairs: Vec::new(), from: vec![0; tris.len() + 1] }
+        Close { reach: apart + step * 0.8, cell: (step * 3.4 + apart) / 2., most: step * 0.2, at: Vec::new(), round, round_at, pairs: Vec::new(), from: vec![0; tris.len() + 1] }
     }
 
     fn keep_up(&mut self, at: &[V], tris: &[[u32; 3]]) {
@@ -199,78 +209,74 @@ impl Close {
         if first {
             self.at = at.to_vec();
         }
-        let (n, reach, cell) = (at.len(), self.reach, self.cell);
-        let most = (2 * n).next_power_of_two();
-        let key = |c: [i32; 3]| (c[0].wrapping_mul(73_856_093) ^ c[1].wrapping_mul(19_349_663) ^ c[2].wrapping_mul(83_492_791)) as usize & (most - 1);
+        let (n, reach) = (at.len(), self.reach);
         // Counted from below everything, so cutting the fraction off rounds one way.
-        let low: V = at.iter().fold([f64::MAX; 3], |l, p| std::array::from_fn(|k| l[k].min(p[k]))).map(|x| x - reach - cell);
-        let of = |p: V| -> [i32; 3] { std::array::from_fn(|k| ((p[k] - low[k]) / cell) as i32) };
-        let places: Vec<[i32; 3]> = at.iter().map(|p| of(*p)).collect();
-        let mut start = vec![0u32; most + 1];
-        let mut hot = vec![false; most];
-        for (p, m) in places.iter().zip(&moved) {
-            let k = key(*p);
-            start[k + 1] += 1;
-            hot[k] |= *m;
-        }
-        (0..most).for_each(|i| start[i + 1] += start[i]);
+        let (lo, hi) = at.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |(l, h), p| (std::array::from_fn(|k| l[k].min(p[k])), std::array::from_fn(|k| h[k].max(p[k]))));
+        // Cells side by side, no more of them than some for each point however far apart the points are.
+        let cell = self.cell.max(((0..3).map(|k| hi[k] - lo[k] + self.cell).product::<f64>() / (n as f64 * 24. + 4096.)).cbrt());
+        let size: [usize; 3] = std::array::from_fn(|k| ((hi[k] - lo[k]) / cell) as usize + 1);
+        let of = |p: V| -> [usize; 3] { std::array::from_fn(|k| (((p[k] - lo[k]).max(0.) / cell) as usize).min(size[k] - 1)) };
+        let key = |c: [usize; 3]| (c[0] * size[1] + c[1]) * size[2] + c[2];
+        let places: Vec<u32> = at.iter().map(|p| key(of(*p)) as u32).collect();
+        let mut start = vec![0u32; size[0] * size[1] * size[2] + 1];
+        places.iter().for_each(|k| start[*k as usize + 1] += 1);
+        (1..start.len()).for_each(|i| start[i] += start[i - 1]);
         let mut put = start.clone();
+        // In the order of their cells: those one above another lie in one run.
         let mut held = vec![0u32; n];
-        for (v, p) in places.iter().enumerate() {
-            let k = key(*p);
-            held[put[k] as usize] = v as u32;
-            put[k] += 1;
+        let mut near: [Vec<f32>; 3] = std::array::from_fn(|_| vec![0.; n]);
+        for (v, k) in places.iter().enumerate() {
+            let i = put[*k as usize] as usize;
+            held[i] = v as u32;
+            (0..3).for_each(|k| near[k][i] = (at[v][k] - lo[k]) as f32);
+            put[*k as usize] += 1;
         }
-        let (old, from, round) = (&self.pairs, &self.from, &self.round);
-        let one = |t: usize, out: &mut Vec<Pair>| -> u32 {
+        // How many of those before each have moved.
+        let mut hot = vec![0u32; n + 1];
+        (0..n).for_each(|i| hot[i + 1] = hot[i] + moved[held[i] as usize] as u32);
+        let (old, from, round, round_at) = (&self.pairs, &self.from, &self.round, &self.round_at);
+        let one = |t: usize, out: &mut Vec<Pair>, found: &mut Vec<u32>| -> u32 {
             let f = tris[t];
             let [a, b, c] = f.map(|v| at[v as usize]);
-            let lo: V = std::array::from_fn(|k| a[k].min(b[k]).min(c[k]) - reach);
-            let hi: V = std::array::from_fn(|k| a[k].max(b[k]).max(c[k]) + reach);
-            let (l, h) = (of(lo), of(hi));
+            let (l, h) = (of(std::array::from_fn(|k| a[k].min(b[k]).min(c[k]) - reach)), of(std::array::from_fn(|k| a[k].max(b[k]).max(c[k]) + reach)));
             let before = &old[from[t] as usize..from[t + 1] as usize];
-            let mut cells = [0usize; 64];
-            let mut many = 0;
-            let mut again = f.iter().any(|v| moved[*v as usize]);
-            let mut whole = true;
-            for x in l[0]..=h[0] {
-                for y in l[1]..=h[1] {
-                    for z in l[2]..=h[2] {
-                        let k = key([x, y, z]);
-                        again |= hot[k];
-                        if many < 64 { cells[many] = k; many += 1 } else { whole = false }
-                    }
-                }
-            }
-            if !again {
+            let runs = || (l[0]..=h[0]).flat_map(|x| (l[1]..=h[1]).map(move |y| (x, y))).map(|(x, y)| (start[key([x, y, l[2]])] as usize, start[key([x, y, h[2]]) + 1] as usize));
+            if !f.iter().any(|v| moved[*v as usize]) && runs().all(|(i, j)| hot[i] == hot[j]) {
                 out.extend_from_slice(before);
                 return before.len() as u32;
             }
-            let begin = out.len();
-            let mut look = |k: usize| for &v in &held[start[k] as usize..start[k + 1] as usize] {
-                let p = at[v as usize];
-                if p[0] < lo[0] || p[0] > hi[0] || p[1] < lo[1] || p[1] > hi[1] || p[2] < lo[2] || p[2] > hi[2] || round[t].binary_search(&v).is_ok() {
-                    continue;
+            let round = &round[round_at[t] as usize..round_at[t + 1] as usize];
+            found.clear();
+            // Most are neither in the ball round it nor in the slab along it, which is told for many at once.
+            let mid = mul(add(add(a, b), c), 1. / 3.);
+            let ball = [a, b, c].iter().map(|p| len(sub(*p, mid))).fold(0., f64::max) + reach;
+            let up = unit(cross(sub(b, a), sub(c, a)));
+            let (o, up, ball, slab) = (narrow(sub(mid, lo)), narrow(up), (ball * ball) as f32 * 1.0001, reach as f32 * 1.0001);
+            const WIDE: usize = 32;
+            for (i, j) in runs() {
+                for i in (i..j).step_by(WIDE) {
+                    let m = WIDE.min(j - i);
+                    let (x, y, z) = (&near[0][i..i + m], &near[1][i..i + m], &near[2][i..i + m]);
+                    let mut may = [false; WIDE];
+                    for k in 0..m {
+                        let (x, y, z) = (x[k] - o[0], y[k] - o[1], z[k] - o[2]);
+                        may[k] = (x * x + y * y + z * z <= ball) & ((x * up[0] + y * up[1] + z * up[2]).abs() <= slab);
+                    }
+                    for v in (0..m).filter(|k| may[*k]).map(|k| held[i + k]) {
+                        if !round.iter().fold(false, |s, r| s | (*r == v)) { found.push(v) }
+                    }
                 }
-                let w = weights(p, a, b, c);
-                let d = sub(p, add(add(mul(a, w[0]), mul(b, w[1])), mul(c, w[2])));
-                if dot(d, d) < reach * reach {
-                    let was = before.binary_search_by(|o| o.v.cmp(&v)).ok().map(|i| before[i]);
-                    out.push(was.unwrap_or_else(|| Pair { v, t: t as u32, side: if dot(d, cross(sub(b, a), sub(c, a))) < 0. { -1. } else { 1. }, safe: 0. }));
-                }
-            };
-            if whole {
-                // Two cells may share a key: what is under it is looked at once.
-                cells[..many].sort_unstable();
-                (0..many).filter(|i| *i == 0 || cells[*i] != cells[*i - 1]).for_each(|i| look(cells[i]));
-            } else {
-                // Only a triangle torn far too long has so many.
-                (0..most).for_each(&mut look);
             }
-            out[begin..].sort_unstable_by_key(|p| p.v);
-            (out.len() - begin) as u32
+            found.sort_unstable();
+            // What was known of those found before is kept.
+            let mut old = before.iter().peekable();
+            for v in found.iter() {
+                while old.next_if(|o| o.v < *v).is_some() {}
+                out.push(old.next_if(|o| o.v == *v).copied().unwrap_or_else(|| Pair { v: *v, t: t as u32, side: if dot(sub(at[*v as usize], a), cross(sub(b, a), sub(c, a))) < 0. { -1. } else { 1. }, safe: 0. }));
+            }
+            found.len() as u32
         };
-        let parts: Vec<(Vec<Pair>, Vec<u32>)> = (0..tris.len()).into_par_iter().with_min_len(1024).fold(|| (Vec::new(), Vec::new()), |(mut o, mut n), t| { let k = one(t, &mut o); n.push(k); (o, n) }).collect();
+        let parts: Vec<(Vec<Pair>, Vec<u32>, Vec<u32>)> = (0..tris.len()).into_par_iter().with_min_len(1024).fold(|| (Vec::new(), Vec::new(), Vec::new()), |(mut o, mut n, mut f), t| { let k = one(t, &mut o, &mut f); n.push(k); (o, n, f) }).collect();
         let mut from = Vec::with_capacity(tris.len() + 1);
         from.push(0u32);
         parts.iter().flat_map(|p| &p.1).for_each(|n| from.push(from[from.len() - 1] + n));
@@ -317,7 +323,9 @@ pub fn fall(b: &mut Body, r: &Rules) -> Result<Fell, String> {
     let mut was = x.clone();
     let mut near: Vec<Near> = vec![Near::NEW; n * r.walls.len()];
     let mut mid: Vec<Near> = vec![Near::NEW; b.ties.len() * r.walls.len() * 3];
-    let (mut gone, mut last, mut touch) = (0f64, x.clone(), Vec::<u32>::new());
+    // How far each point has gone since the start, step by step, and the furthest of each triangle's in each step.
+    let (mut went, mut swept, mut last, mut touch) = (vec![0f32; n], vec![0f32; b.tris.len()], x.clone(), Vec::<u32>::new());
+    let mut by = vec![0f32; n];
     let mut close = (r.apart > 0.).then(|| Close::new(n, &b.tris, r.apart, b.step));
     // Never further in a step than half its distance to what it lies on: nothing is jumped through.
     let fastest = 0.45 * r.gap.min(if r.apart > 0. { r.apart } else { r.gap }) / dt;
@@ -453,10 +461,9 @@ pub fn fall(b: &mut Body, r: &Rules) -> Result<Fell, String> {
         // ---- the cloth on itself
         if let Some(close) = &mut close {
             close.keep_up(&x, &b.tris);
-            // The most any point went since this was last asked, added up.
-            gone += x.iter().zip(&last).map(|(a, b)| { let d = sub(*a, *b); dot(d, d) }).fold(0f64, f64::max).sqrt();
+            for (i, by) in by.iter_mut().enumerate() { *by = len(sub(x[i], last[i])) as f32 * 1.000_001; went[i] += *by }
+            for (t, s) in b.tris.iter().zip(&mut swept) { *s += by[t[0] as usize].max(by[t[1] as usize]).max(by[t[2] as usize]) }
             last.clone_from(&x);
-            let now = gone as f32;
             // Which of them touch, all at once; then those are pushed apart one after another, always in
             // one order, so it comes out the same on any number of threads.
             let met = |p: &Pair, x: &[V]| {
@@ -472,16 +479,19 @@ pub fn fall(b: &mut Body, r: &Rules) -> Result<Fell, String> {
             touch.clear();
             touch.par_extend(close.pairs.par_chunks_mut(MANY).enumerate().flat_map_iter(|(from, pairs)| {
                 let mut out = Vec::new();
-                for (k, p) in pairs.iter_mut().enumerate().filter(|(_, p)| p.safe <= now) {
+                for (k, p) in pairs.iter_mut().enumerate() {
+                    let now = went[p.v as usize] + swept[p.t as usize];
+                    if now < p.safe { continue }
+
                     let (.., g, _, l, _, side) = met(p, &x);
                     if !(g[0] > 0. && g[1] > 0. && g[2] > 0.) || p.safe > 0. {
                         // Past the triangle's edge, the point may go round to its other side; and two that
                         // could not touch since they were last looked at cannot have gone through each other.
                         p.side = side;
                     }
-                    // Each of the two may come half the way; and a step's own pushes are allowed for.
-                    let room = if side == p.side { (l - r.apart * 1.5) * 0.5 } else { 0. };
-                    p.safe = if room > 0. { (gone + room) as f32 } else { 0. };
+                    // Until they have gone the way between them; a hair less, for what the sums lose.
+                    let room = if side == p.side { (l - r.apart) as f32 - 2e-5 } else { 0. };
+                    p.safe = if room > 0. { now + room } else { 0. };
                     if side != p.side || l < r.apart { out.push((from * MANY + k) as u32) }
                 }
                 out

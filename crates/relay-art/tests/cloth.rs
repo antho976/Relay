@@ -488,3 +488,18 @@ fn a_cut_said_is_instead_of_that_one_only() {
     let (o, _) = wear(doll, "step = .006, ease = .004, cuts = [('cuff', 'lowerarm_l', (.7, 0, -.7)), ('cuff', 'lowerarm_r', (-.7, 0, -.7))]");
     assert!(o.iter().all(|o| (0.08..0.125).contains(o)) && (o[0] - o[1]).abs() < 0.01, "a doll's sleeves go {o:?} out");
 }
+
+#[test]
+fn a_scarf_does_not_fall_again_for_a_change_out_of_its_reach() {
+    let e = Engine::default();
+    let scarf = |chest: f64, shin: f64| {
+        let src = format!("f = Figure('SK_Man')\nf.human(tris = 9000)\nf.wear('Vest', ['spine', 'clavicle'], out = {chest})\nf.wear('Socks', ['calf', 'foot', 'ball'], out = {shin})\nf.add(cloth.scarf(on = f, h = .3, step = .014), 'Wool')\nf.done()\n");
+        let r = e.recipe("t.star", &src).unwrap_or_else(|e| panic!("{e}"));
+        let fall = r.figures[0].parts.iter().find_map(|p| relay_art::cloth::fall_of(&p.part.shape)).expect("a scarf");
+        relay_art::cloth::fallen(fall, &Default::default()).unwrap_or_else(|e| panic!("{e}"))
+    };
+    let first = scarf(0.004, 0.004);
+    assert!(first.said.settled && first.said.inside_mm < 1., "{:?}", first.said);
+    assert!(Arc::ptr_eq(&first, &scarf(0.004, 0.009)), "thicker socks are nothing to a scarf");
+    assert!(!Arc::ptr_eq(&first, &scarf(0.009, 0.004)), "a thicker vest is");
+}

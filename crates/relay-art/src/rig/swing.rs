@@ -326,7 +326,7 @@ fn wall(under: &Figure, f: &Figure, all: bool, cloth: &[(V3, f32)]) -> Figure {
     if under.mesh.u32s("plate").is_some_and(|p| p.iter().any(|p| *p > 0)) {
         let tris: Vec<[u32; 3]> = under.mesh.tris().collect();
         let shown = under.with_faces(|t| seen.contains(&tris[t]));
-        if let Ok(m) = crate::cloth::wear::wrapped(&shown.mesh.triangulate(), 0.) {
+        if let Ok(m) = crate::cloth::wear::wrapped(&shown.mesh.triangulate(), 0., None) {
             let everyone: Vec<Option<u16>> = (0..f.joints.len() as u16).map(Some).collect();
             let skin = super::grow::copied(&m.positions, &shown, &everyone).into_iter().map(|w| super::hang_on(w, 4)).collect();
             return wall(&Figure { mesh: m, skin, joints: under.joints.clone(), ..Default::default() }, f, all, cloth);

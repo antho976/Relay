@@ -737,7 +737,8 @@ f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")  # over them
   that comes apart is an error that says when and where.
 - **Kept.** By the cloth's own options, what it lies on and the files those are read from, in memory and in
   `~/.cache/relay-art/cloth`. Another material, place in the asset, thickness or triangle count does
-  not let it fall again.
+  not let it fall again. What hangs on a body is kept by what is in its reach as well: no further from its line, or its ring,
+  than it is long. Another pair of boots lets no scarf fall again.
 
 ### Cloth hung on a body
 

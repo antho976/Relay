@@ -243,10 +243,10 @@ pub fn arm_bones(f: &Figure, names: &[String]) -> Vec<bool> {
 }
 
 /// The body as it is before this garment, when it is a figure.
-pub fn figure(s: &Shape, files: &Files) -> Result<Option<Figure>, String> {
+pub fn figure(s: &Shape, files: &Files) -> Result<Option<std::sync::Arc<Figure>>, String> {
     match s {
         Shape::Solid(s) => match s.as_ref() {
-            Solid::Body(r) => crate::rig::make::body(r, files).map(Some).map_err(|e| e.message),
+            Solid::Body(r) => crate::rig::make::stood(r, files).map(Some).map_err(|e| e.message),
             _ => Ok(None),
         },
         _ => Ok(None),
@@ -380,7 +380,7 @@ pub fn on(w: &Wear, files: &Files) -> Result<Mesh, String> {
 
 pub fn shell(w: &Wear, files: &Files, wall: &Wall, step: f64, gap: f64) -> Result<Pattern, String> {
     let body = figure(&w.on, files)?;
-    let mut plan = plan(w, body.as_ref())?;
+    let mut plan = plan(w, body.as_deref())?;
     // An arm with no hand on it, or a leg with no foot, may end before its cuff would: the cuff is there.
     for (i, l) in &plan.limbs {
         let c = &mut plan.cuts[*i];
@@ -593,8 +593,9 @@ pub fn hull(mut p: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
 
 /// The outermost surface where `far` (by the grid's row and the place) goes above zero, points
 /// `step` apart in the box. Outside is what can be reached from the box's sides: what is measured
-/// from may be open, or many bodies that go through each other.
-fn outer(lo: V, hi: V, step: f64, far: &(dyn Fn(usize, V) -> f64 + Sync)) -> Result<(Vec<V>, Vec<[u32; 4]>), String> {
+/// from may be open, or many bodies that go through each other. `cut`: some of it goes on past the
+/// sides, so only their corners are sure to be outside.
+fn outer(lo: V, hi: V, step: f64, cut: bool, far: &(dyn Fn(usize, V) -> f64 + Sync)) -> Result<(Vec<V>, Vec<[u32; 4]>), String> {
     let n: [usize; 3] = std::array::from_fn(|k| ((hi[k] - lo[k]) / step).ceil() as usize + 1);
     if n.iter().product::<usize>() > 12_000_000 {
         return Err(format!("a step of {step} m is too small for a garment on something {:.1} m tall", hi[2] - lo[2]));
@@ -606,7 +607,8 @@ fn outer(lo: V, hi: V, step: f64, far: &(dyn Fn(usize, V) -> f64 + Sync)) -> Res
     for z in 0..n[2] {
         for y in 0..n[1] {
             for x in 0..n[0] {
-                if x == 0 || y == 0 || x == n[0] - 1 || y == n[1] - 1 {
+                let (side, end) = (x == 0 || x == n[0] - 1, y == 0 || y == n[1] - 1);
+                if if cut { side && end && grid[ix(x, y, z)] > 0. } else { side || end } {
                     out[ix(x, y, z)] = true;
                     todo.push(ix(x, y, z));
                 }
@@ -632,7 +634,9 @@ fn outer(lo: V, hi: V, step: f64, far: &(dyn Fn(usize, V) -> f64 + Sync)) -> Res
 /// What a body is to the cloth on it: one skin round all of it, however many pieces it is made of
 /// and wherever they cross. Cloth cannot tell which side of two crossing sheets it is on. It goes
 /// across what is narrower than twice `over`: the pocket behind a plate's edge, which cloth does not go down.
-pub fn wrapped(m: &Mesh, over: f64) -> Result<Mesh, String> {
+///
+/// `within`: only what is in that box, of a body that goes on past its sides.
+pub fn wrapped(m: &Mesh, over: f64, within: Option<[V; 2]>) -> Result<Mesh, String> {
     const CELL: f64 = 0.008;
     let wall = Wall::new(m);
     let (lo, hi) = wall.bounds();
@@ -641,7 +645,14 @@ pub fn wrapped(m: &Mesh, over: f64) -> Result<Mesh, String> {
     // Something very large is wrapped more coarsely.
     let cell = CELL.max((0..3).map(|k| (hi[k] - lo[k]) as f64 + 2. * far).product::<f64>().cbrt() / 210.);
     let (off, far) = (off.max(cell * 0.8), far.max(cell * 3.3));
-    let (at, quads) = outer(wide(lo).map(|x| x - far - cell), wide(hi).map(|x| x + far + cell), cell, &|_, p| wall.look(p, far as f32).map_or(far, |l| l.0.abs()) - off)?;
+    let (mut from, mut to, mut cut) = (wide(lo).map(|x| x - far - cell), wide(hi).map(|x| x + far + cell), false);
+    if let Some([a, b]) = within {
+        for k in 0..3 {
+            if a[k] > from[k] { (from[k], cut) = (a[k], true) }
+            if b[k] < to[k] { (to[k], cut) = (b[k], true) }
+        }
+    }
+    let (at, quads) = outer(from, to, cell, cut, &|_, p| wall.look(p, far as f32).map_or(far, |l| l.0.abs()) - off)?;
     // Back to the skin, but not onto it: a thin plate keeps two sides a cloth can tell apart.
     let at = at.into_par_iter().map(|p| wall.look(p, far as f32 * 2.).map_or(p, |(_, q, _)| add(q, mul(unit(sub(p, q)), 0.0025)))).map(narrow).collect::<Vec<_>>();
     Ok(Mesh::from_faces(at, &quads.iter().map(|q| q.as_slice()).collect::<Vec<_>>()).triangulate())
@@ -684,7 +695,7 @@ fn round(wall: &Wall, plan: &Plan, w: &Wear, ease: f64, step: f64) -> Result<She
             rounds[z] = have.clone();
         }
     }
-    let (at, quads) = outer(lo, hi, step, &|z, p| {
+    let (at, quads) = outer(lo, hi, step, false, &|z, p| {
         let d = wall.look(p, reach as f32).map_or(reach, |l| l.0.abs()) - room(p);
         if rounds[z].len() < 3 { return d }
         let top = plan.skirt.as_ref().map_or(0., |s| s.0);

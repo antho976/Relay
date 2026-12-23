@@ -192,7 +192,7 @@ pub fn work(s: &Solid, files: &Files) -> Made {
             let panel = crate::ornament::Panel::outline(&loops).ok_or("the outline has no inside")?;
             crate::ornament::open::made(&o.design, &panel, o.t as f32, o.tris as usize, |m, n| Ok(fewer(m, n, 0.)?.weld(1e-7)))
         }
-        Solid::Body(f) => Ok(plain(&crate::rig::make::body(f, files).map_err(|e| e.message)?.mesh)),
+        Solid::Body(f) => Ok(plain(&crate::rig::make::stood(f, files).map_err(|e| e.message)?.mesh)),
         Solid::Model(o) => crate::model::work(o, files),
     }
 }

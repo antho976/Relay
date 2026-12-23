@@ -114,6 +114,28 @@ pub fn bare(f: &Figure, sockets: &[String]) -> Vec<bool> {
     f.joints.iter().map(|j| sockets.contains(&j.name) || j.name.starts_with("ik_") || (j.parent.is_none() && f.joints.len() > 1 && ["root", "armature"].contains(&j.name.to_lowercase().as_str()))).collect()
 }
 
+/// [`body`], from what is kept when the same was made a moment ago: what falls on a figure, hangs from it or is
+/// placed by it each asks for it as it was then.
+pub fn stood(r: &FigureRecipe, files: &Files) -> Result<Arc<Figure>, RecipeError> {
+    type Held = Vec<([u8; 32], Arc<Figure>)>;
+    static HELD: std::sync::Mutex<Held> = std::sync::Mutex::new(Vec::new());
+    let mut h = blake3::Hasher::new();
+    h.update(serde_json::to_string(r).expect("figure").as_bytes());
+    let mut read = Vec::new();
+    r.base.iter().map(|b| b.path.as_str()).chain(r.weights.as_deref()).for_each(|p| read.push(p));
+    r.parts.iter().for_each(|p| crate::solid::files_of(&p.part.shape, &mut read));
+    read.iter().for_each(|p| { h.update(&files.get(*p).map_or([0; 32], |(k, _)| *k)); });
+    let key = *h.finalize().as_bytes();
+    let held = || HELD.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(f) = { let mut h = held(); h.iter().position(|(k, _)| *k == key).map(|i| { let e = h.remove(i); h.push(e.clone()); e.1 }) } { return Ok(f) }
+    // Made without holding the others up; two at once make it twice, which harms nothing.
+    let f = Arc::new(body(r, files)?);
+    let mut h = held();
+    if h.len() >= 6 { h.remove(0); }
+    h.push((key, f.clone()));
+    Ok(f)
+}
+
 pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
     let mut falls: Vec<&crate::recipe::Fall> = Vec::new();
     for f in r.parts.iter().filter_map(|w| crate::cloth::fall_of(&w.part.shape)) { if !falls.contains(&f) { falls.push(f) } }

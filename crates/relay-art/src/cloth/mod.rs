@@ -12,6 +12,7 @@ pub mod trim;
 pub mod wear;
 
 use crate::cache::Key;
+use crate::rig::Figure;
 use crate::recipe::{Cloth, Cut, Fabric, Fall, Pin, Shape};
 use crate::shapes::shape_mesh;
 use crate::solid::{files_of, Files};
@@ -26,11 +27,11 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 /// Bumped when the simulation would come out another way: what is on disk is then not used. Assets
 /// made with it are kept by `cache::ENGINE_VERSION`, which goes up with it.
-const VERSION: &str = "cloth 17";
+const VERSION: &str = "cloth 18";
 /// Half as wide a pocket behind the edge of a plate cloth lies across.
 const POCKET: f64 = 0.018;
 /// How many fallen cloths stay in memory.
-const KEPT: usize = 48;
+const KEPT: usize = 64;
 
 /// Each with how thick it is.
 pub const FABRICS: &[(&str, Fabric, f64)] = &[
@@ -133,7 +134,17 @@ pub fn ahead(falls: &[&Fall], files: &Files) {
 
 /// The cloth at rest, from what is kept when nothing it depends on changed.
 pub fn fallen(f: &Fall, files: &Files) -> Result<Arc<Fallen>, String> {
-    let key = key(f, files);
+    // On threads of its own, waited for by a plain join. Two parts of an asset may want one cloth
+    // (a pillow and its piping), and a pool's thread that waits for another pool takes up other
+    // work meanwhile: were that the second part, it would wait for itself for ever.
+    kept(key(f, files), || {
+        let n = crate::threads::allowed().min(6);
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(n).build().map_err(|e| format!("no threads for the cloth: {e}"))?;
+        std::thread::scope(|s| s.spawn(|| pool.install(|| drop(f, files))).join()).unwrap_or_else(|e| std::panic::resume_unwind(e))
+    })
+}
+
+fn kept(key: Key, make: impl FnOnce() -> Result<Arc<Fallen>, String>) -> Result<Arc<Fallen>, String> {
     let slot = {
         let mut h = held().lock().unwrap_or_else(|e| e.into_inner());
         h.1 += 1;
@@ -153,21 +164,16 @@ pub fn fallen(f: &Fall, files: &Files) -> Result<Arc<Fallen>, String> {
         if let Some(c) = file.as_ref().and_then(|p| std::fs::read(p).ok()).and_then(|b| read(&b)) {
             return Ok(Arc::new(c));
         }
-        // On threads of its own, waited for by a plain join. Two parts of an asset may want one cloth
-        // (a pillow and its piping), and a pool's thread that waits for another pool takes up other
-        // work meanwhile: were that the second part, it would wait for itself for ever.
-        let n = crate::threads::allowed().min(4);
-        let pool = rayon::ThreadPoolBuilder::new().num_threads(n).build().map_err(|e| format!("no threads for the cloth: {e}"))?;
-        let made = std::thread::scope(|s| s.spawn(|| pool.install(|| drop(f, files))).join()).unwrap_or_else(|e| std::panic::resume_unwind(e))?;
+        let made = make()?;
         if let Some(p) = file {
             let _ = crate::service::write_atomic(&p, &write(&made));
         }
-        Ok(Arc::new(made))
+        Ok(made)
     }).clone()
 }
 
 /// The pattern cut and laid.
-fn cut(f: &Fall, files: &Files, walls: &[Wall]) -> Result<Pattern, String> {
+fn cut(f: &Fall, files: &Files, body: Option<&Figure>, walls: &[Wall]) -> Result<Pattern, String> {
     let mut p = match &f.cut {
         Cut::Rect { w, h, lay } => {
             let (mut p, _) = pattern::rect(*w, *h, f.step);
@@ -187,10 +193,8 @@ fn cut(f: &Fall, files: &Files, walls: &[Wall]) -> Result<Pattern, String> {
         Cut::Cushion { w, d, h, r, fill, pucker } => pattern::cushion(*w, *d, *h, *r, f.step, *fill, *pucker)?,
         Cut::Curtain { w, h, span, folds } => pattern::curtain(*w, *h, *span, *folds, f.step, f.seed),
         Cut::Wear(w) => wear::shell(w, files, &walls[walls.len() - 1], f.step, f.gap)?,
-        Cut::Hang(_) | Cut::Scarf(_) => {
-            let body = f.on.first().map(|s| wear::figure(s, files)).transpose()?.flatten();
-            match &f.cut { Cut::Hang(h) => hang::hung(h, body.as_ref(), walls, f.step, f.gap + 0.002)?, Cut::Scarf(s) => hang::round(s, body.as_ref(), walls, f.step, f.gap + 0.002, f.seed)?, _ => unreachable!() }
-        }
+        Cut::Hang(h) => hang::hung(h, body, walls, f.step, f.gap + 0.002)?,
+        Cut::Scarf(s) => hang::round(s, body, walls, f.step, f.gap + 0.002, f.seed)?,
     };
     if f.rumple > 0. {
         p.rumple(f.rumple, f.seed);
@@ -306,7 +310,7 @@ fn coarse(f: &Fall, files: &Files, walls: &[Wall], fine: &Pattern) -> Option<Vec
             add(mul(add(mul(at(i, j), 1. - u), mul(at(i + 1, j), u)), 1. - v), mul(add(mul(at(i, j + 1), 1. - u), mul(at(i + 1, j + 1), u)), v))
         }).collect();
     }
-    let p = if worn { thinner(fine, &f.cut) } else { cut(&g, files, walls).ok()? };
+    let p = if worn { thinner(fine, &f.cut) } else { cut(&g, files, None, walls).ok()? };
     if p.at.len() < 200 { return None }
     let mut b = p.body(&f.fabric, g.step, 1.);
     let mut r = rules(&g, walls);
@@ -350,25 +354,76 @@ fn thinner(p: &Pattern, cut: &Cut) -> Pattern {
     o
 }
 
-fn drop(f: &Fall, files: &Files) -> Result<Fallen, String> {
-    // A body is several skins, one in the other where the head comes out of the neck, and armour many thin
-    // plates over each other, which cloth could get between: one skin round all of it.
-    let body = |s: &Shape| match s { Shape::Solid(s) => match &**s { crate::recipe::Solid::Body(b) => Some(!b.plates.is_empty()), _ => None }, _ => None };
-    let mut on: Vec<Mesh> = f.on.iter().map(|s| { let m = shape_mesh(s, files)?; body(s).map_or(Ok(m.clone()), |plates| wear::wrapped(&m, if plates { POCKET } else { 0. })) }).collect::<Result<_, _>>()?;
+/// Where a cloth hung on a body can get to: no further from the line it hangs from, or the ring it lies in, than it is
+/// long. Nothing outside of that is anything to it.
+fn reach(f: &Fall, body: &Figure) -> Result<Option<[V; 2]>, String> {
+    if f.at.is_some_and(|x| x != relay_mesh::math::Xf::translate([0.; 3])) { return Ok(None) }
+    let g = crate::rig::globals(&body.joints, &body.rest());
+    let at = |s: &String| crate::rig::plate::place(body, &g, s).map(wide);
+    let (places, side, down, up) = match &f.cut {
+        Cut::Hang(h) => (h.along.iter().map(at).collect::<Result<Vec<_>, _>>()?, 0.45 + h.h * if f.wind == [0.; 3] { 0.5 } else { 1.1 } + h.w.max(1.) * h.flare / 2., 0.35 + h.h * 1.1, 0.25 + if f.wind[2] > 0. { h.h } else { 0. }),
+        Cut::Scarf(s) => (vec![at(&s.at)?], 0.1 + s.w.max(0.8) * 0.3 + s.h * 0.6, 0.15 + s.h, 0.3),
+        _ => return Ok(None),
+    };
+    let (lo, hi) = places.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |(l, h), p| (std::array::from_fn(|k| l[k].min(p[k])), std::array::from_fn(|k| h[k].max(p[k]))));
+    Ok(Some([[lo[0] - side, lo[1] - side, lo[2] - down], [hi[0] + side, hi[1] + side, hi[2] + up]]))
+}
+
+/// The triangles of `m` in a box and a little round it.
+fn part_in(m: &Mesh, [lo, hi]: [V; 2]) -> Mesh {
+    const ROUND: f64 = 0.1;
+    let m = &m.triangulate();
+    m.select_faces(|t| {
+        let p: Vec<V> = m.face_verts(t).iter().map(|v| wide(m.positions[*v as usize])).collect();
+        (0..3).all(|k| p.iter().any(|p| p[k] > lo[k] - ROUND) && p.iter().any(|p| p[k] < hi[k] + ROUND))
+    })
+}
+
+fn drop(f: &Fall, files: &Files) -> Result<Arc<Fallen>, String> {
+    let body = match f.cut { Cut::Hang(_) | Cut::Scarf(_) => f.on.first().map(|s| wear::figure(s, files)).transpose()?.flatten(), _ => None };
+    let all = f.on.iter().map(|s| shape_mesh(s, files)).collect::<Result<Vec<_>, _>>()?;
+    let Some((body, within)) = body.as_ref().map(|b| reach(f, b).map(|r| r.map(|r| (b, r)))).transpose()?.flatten() else { return land(f, files, body.as_deref(), &all, None).map(Arc::new) };
+    // What a change elsewhere on the body leaves as it was, it need not fall for again: kept by what is in its reach.
+    let on: Vec<Mesh> = all.iter().map(|m| part_in(m, within)).collect();
+    let mut h = blake3::Hasher::new();
+    h.update(VERSION.as_bytes()).update(b"near").update(serde_json::to_string(&Fall { on: Vec::new(), ..f.clone() }).expect("cloth").as_bytes());
+    for j in &body.joints {
+        h.update(j.name.as_bytes()).update(&(j.parent.map_or(0, |p| p as u64 + 1)).to_le_bytes());
+        j.rest.t.iter().chain(&j.rest.r).chain(&j.rest.s).for_each(|x| { h.update(&x.to_le_bytes()); });
+    }
+    for (s, m) in f.on.iter().zip(&on) {
+        h.update(&[armoured(s).map_or(0, |a| 1 + a as u8)]).update(&(m.faces() as u64).to_le_bytes());
+        m.tris().flatten().for_each(|v| m.positions[v as usize].iter().for_each(|x| { h.update(&x.to_le_bytes()); }));
+    }
+    let near = kept(*h.finalize().as_bytes(), || land(f, files, Some(body), &on, Some(within)).map(Arc::new))?;
+    // One that slipped off and went on falling meets what is below.
+    let out = near.pattern.at.iter().any(|p| (0..3).any(|k| p[k] < within[0][k] || p[k] > within[1][k]));
+    if out { land(f, files, Some(body), &all, None).map(Arc::new) } else { Ok(near) }
+}
+
+/// Whether a figure wears plates; none for what is no figure.
+fn armoured(s: &Shape) -> Option<bool> {
+    match s { Shape::Solid(s) => match &**s { crate::recipe::Solid::Body(b) => Some(!b.plates.is_empty()), _ => None }, _ => None }
+}
+
+fn land(f: &Fall, files: &Files, body: Option<&Figure>, on: &[Mesh], within: Option<[V; 2]>) -> Result<Fallen, String> {
     // What it lies on may be cloth that had to fall first: that is not its own time.
     let t = std::time::Instant::now();
+    // A body is several skins, one in the other where the head comes out of the neck, and armour many thin
+    // plates over each other, which cloth could get between: one skin round all of it.
+    let mut on: Vec<Mesh> = f.on.iter().zip(on).map(|(s, m)| armoured(s).map_or(Ok(m.clone()), |plates| wear::wrapped(m, if plates { POCKET } else { 0. }, within))).collect::<Result<_, _>>()?;
     let mut ends = Vec::new();
     if let Cut::Wear(w) = &f.cut {
         let (body, open) = wear::ended(wear::on(w, files)?);
         if body.faces() == 0 {
             return Err("what it is worn on has no skin".into());
         }
-        on.push(wear::wrapped(&body, 0.)?);
+        on.push(wear::wrapped(&body, 0., None)?);
         ends = open;
     }
     let mut walls: Vec<Wall> = on.iter().map(Wall::new).collect();
     if let Some(w) = walls.last_mut() { w.ends = ends }
-    let mut p = cut(f, files, &walls)?;
+    let mut p = cut(f, files, body, &walls)?;
     if p.at.len() > 60_000 {
         return Err(format!("{} points is more than cloth is worked with (60,000): use a larger step than {} m", p.at.len(), f.step));
     }
@@ -454,12 +509,20 @@ fn spot(x: &[V], t: &[u32; 3], g: &[f64; 3]) -> V {
 fn out_of(b: &mut Body, walls: &[Wall], floor: Option<f64>, gap: f64, least: f64) {
     use rayon::prelude::*;
     let n = b.at.len();
+    // How much further each triangle may move before any of it can be too near: until then it is not looked at.
+    const FAR: f64 = 0.06;
+    let mut clear = vec![0f64; b.tris.len()];
     for _ in 0..10 {
         let x = &b.at;
-        let near: Vec<(u32, [f64; 3], V)> = b.tris.par_iter().enumerate().with_min_len(256).flat_map_iter(|(i, t)| {
+        let near: Vec<(u32, [f64; 3], V)> = b.tris.par_iter().zip(&mut clear).enumerate().with_min_len(256).flat_map_iter(|(i, (t, clear))| {
             let mut out = Vec::new();
+            if *clear > 0. { return out }
+            let mid = spot(x, t, &LOOKED[9]);
+            let wide = t.iter().map(|v| len(sub(x[*v as usize], mid))).fold(0., f64::max);
+            *clear = walls.iter().map(|w| w.look(mid, FAR as f32).map_or(FAR, |l| l.0)).fold(FAR, f64::min) - wide - least;
+            if *clear > 0. { return out }
             for (g, w) in LOOKED.iter().flat_map(|g| walls.iter().map(move |w| (g, w))) {
-                if let Some((d, _, n)) = w.look(spot(x, t, g), 0.06).filter(|l| l.0 < least) {
+                if let Some((d, _, n)) = w.look(spot(x, t, g), FAR as f32).filter(|l| l.0 < least) {
                     out.push((i as u32, *g, mul(n, least - d)));
                 }
             }
@@ -490,6 +553,7 @@ fn out_of(b: &mut Body, walls: &[Wall], floor: Option<f64>, gap: f64, least: f64
         for i in (0..n).filter(|i| !b.held[*i]) {
             b.at[i] = add(b.at[i], mul(by[i], 1.5));
         }
+        for (t, clear) in b.tris.iter().zip(&mut clear) { *clear -= t.iter().map(|v| len(by[*v as usize])).fold(0., f64::max) * 1.5 }
     }
     let held = &b.held;
     b.at.par_iter_mut().enumerate().with_min_len(256).filter(|(i, _)| !held[*i]).for_each(|(_, p)| {
