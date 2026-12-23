@@ -8,6 +8,8 @@ use super::field::{Field, Kind, Pattern};
 use super::paint::{between, light};
 use super::{Layer, Mat, Paint, Rgb};
 
+mod wild;
+
 /// What every ready material may be told. `None` is its own way.
 #[derive(Debug, Clone)]
 pub struct Look {
@@ -42,13 +44,14 @@ impl Default for Look {
     }
 }
 
-pub const NAMES: [&str; 29] = [
+pub const NAMES: [&str; 37] = [
     "stone", "limestone", "sandstone", "granite", "marble", "slate", "concrete", "plaster", "brick", "wood", "steel", "iron", "brass", "bronze", "copper", "gold", "paint", "leather", "cloth",
     "clay", "ceramic", "wax", "bone", "plastic", "rubber", "skin", "hair", "rust", "earth",
+    "bark", "leaf", "grass", "moss", "snow", "crystal", "rope", "land",
 ];
 
 /// What `kind=` may be, by material.
-pub const KINDS: [(&str, &[&str]); 2] = [("stone", &["limestone", "sandstone", "granite", "marble", "slate", "concrete"]), ("wood", &["oak", "pine", "walnut", "ash", "mahogany", "weathered"])];
+pub const KINDS: [(&str, &[&str]); 5] = [("bark", &["oak", "birch", "pine", "palm", "dead"]), ("leaf", &["summer", "spring", "autumn", "dry", "needle", "willow"]), ("land", &["temperate", "alpine", "desert", "coast", "volcanic"]), ("stone", &["limestone", "sandstone", "granite", "marble", "slate", "concrete"]), ("wood", &["oak", "pine", "walnut", "ash", "mahogany", "weathered"])];
 
 pub fn hex(c: &str) -> Option<Rgb> {
     let c = c.strip_prefix('#')?;
@@ -812,7 +815,7 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
                 stain([0.4, 0.38, 0.36], Field::Cavity(0.02) * 0.8),
             ]
         }
-        _ => return None,
+        _ => wild::made(name, l)?,
     };
     Some(Mat { layers })
 }
@@ -847,7 +850,7 @@ mod tests {
             assert!((0.06..=0.98).contains(&rough), "{n}: {rough}");
             let is = ["steel", "iron", "brass", "bronze", "copper", "gold"].contains(&n);
             assert!(if is { metal > 0.7 } else { metal < 0.12 }, "{n}: metal {metal}");
-            if !["hair", "skin"].contains(&n) {
+            if !["hair", "skin", "snow"].contains(&n) {
                 assert!(varied / tone > 0.035 && unlike > 0.008, "{n}: one flat colour ({varied} round {tone}) or shine ({unlike})");
             }
         }

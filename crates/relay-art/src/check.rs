@@ -271,7 +271,7 @@ pub fn looks(m: &relay_mesh::Mesh) -> Vec<Look> {
 }
 
 /// What gives a prop away close to: corners on what should be round, and sides nobody touched.
-fn unfinished(m: &relay_mesh::Mesh, sculpted: bool) -> Vec<Look> {
+fn unfinished(m: &relay_mesh::Mesh, sculpted: bool, own: &[bool]) -> Vec<Look> {
     let mut out = Vec::new();
     let Some(n) = m.v3s("normal") else { return out };
     let (lo, hi) = m.bounds().unwrap_or_default();
@@ -283,6 +283,7 @@ fn unfinished(m: &relay_mesh::Mesh, sculpted: bool) -> Vec<Look> {
     let e = relay_mesh::Edges::new(m);
     let ways: Vec<[f32; 3]> = (0..m.faces()).map(|f| m.face_normal(f)).collect();
     let area: Vec<f32> = (0..m.faces()).map(|f| m.face_area(f)).collect();
+    let part = m.u32s("part");
     // An edge the light runs over as if it were round, whose corner stands out by more than half a
     // millimetre: at arm's length that is most of a pixel.
     let (mut long, mut worst, mut at) = (0f32, 0f32, None);
@@ -304,7 +305,8 @@ fn unfinished(m: &relay_mesh::Mesh, sculpted: bool) -> Vec<Look> {
         }
         let c = e.corners_of(i);
         let smooth = relay_mesh::math::dot(n[c[0] as usize], ways[a as usize]) < 0.9995;
-        if sculpted || !smooth || !(0.26..1.).contains(&turn) {
+        // What a generator made has as many sides as it gives it.
+        if sculpted || !smooth || !(0.26..1.).contains(&turn) || part.is_some_and(|p| own.get(p[a as usize] as usize) == Some(&true)) {
             continue;
         }
         let [p, q] = e.verts[i].map(|v| m.positions[v as usize]);
@@ -365,7 +367,10 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
         }
         let mut per: Vec<(f64, f64)> = vec![(0., 0.); f.mats.len().max(1)];
         let mats = m.u32s("mat");
+        // A leaf holds the whole of its picture, however small it is.
+        let wind = m.f32s(crate::model::WIND);
         for t in 0..m.faces() {
+            if wind.is_some() && (0..3).all(|k| uv[t * 3 + k].iter().all(|x| (0. ..=1.).contains(x))) { continue }
             let [a, b, c] = [uv[t * 3], uv[t * 3 + 1], uv[t * 3 + 2]];
             let uv_area = (((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) as f64).abs() / 2.;
             let s = mats.map_or(0, |x| x[t]) as usize;
@@ -411,7 +416,9 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
     }
     // Size and pivot.
     let size: [f32; 3] = std::array::from_fn(|k| r.bbox_max[k] - r.bbox_min[k]);
-    for k in 0..3 {
+    // Land is as large as it is, and a tree as tall.
+    let grown = m.layer(&format!("{}high", crate::sculpt::net::MARK)).is_some() || (m.layer(crate::model::WIND).is_some() && size[2] < 120.);
+    for k in (0..3).filter(|_| !grown) {
         if size[k] < rules.size_min[k] || size[k] > rules.size_max[k] {
             push("size", Severity::Error, format!("{} is {} m on {}, class {} allows {} to {}", f.name, round(size[k]), ["x", "y", "z"][k], rules.name, rules.size_min[k], rules.size_max[k]), "check the units: recipes are in metres".into(), None);
             break;
@@ -462,8 +469,9 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
     let sculpted = crate::sculpt::net::marked(m);
     let close = rules.close.unwrap_or(sculpted || f.maps.is_some());
     // Not of a broken piece or a file from elsewhere, which no line of a recipe can mend.
-    if rules.close != Some(false) && recipe.is_some() {
-        for l in unfinished(m, sculpted).into_iter().filter(|l| close || l.check == "coarse") {
+    if let (true, Some(r)) = (rules.close != Some(false), recipe) {
+        let own: Vec<bool> = r.parts.iter().map(|p| crate::model::own_sides(&p.shape)).collect();
+        for l in unfinished(m, sculpted, &own).into_iter().filter(|l| close || l.check == "coarse") {
             push(l.check, Severity::Warning, l.message, l.fix.into(), l.face.and_then(part_span));
         }
         if close && f.maps.is_none() && f.worn.is_empty() {

@@ -14,6 +14,7 @@ pub mod gltf;
 pub mod hull;
 pub mod mcp;
 pub mod ornament;
+pub mod model;
 pub mod query;
 pub mod recipe;
 pub mod render;
@@ -25,14 +26,17 @@ pub mod solid;
 pub mod spec;
 pub mod tex;
 mod star_cloth;
+mod star_model;
 mod star_solid;
 mod star_figure;
 mod star_plate;
 mod star_human;
 mod star_tex;
+mod star_world;
 mod starlib;
 pub mod threads;
 pub mod view;
+pub mod world;
 
 pub use recipe::{Recipe, RecipeError, Span};
 pub use starlib::{bend_path, nearest, rr_points, seed_of};
@@ -60,7 +64,9 @@ fn globals() -> starlark::environment::Globals {
         .with(star_figure::figures)
         .with_namespace("math", starlib::math)
         .with_namespace("vec", starlib::vec)
-        .with_namespace("solid", star_solid::solid)
+        .with_namespace("solid", |b| { star_solid::solid(b); star_model::solids(b) })
+        .with_namespace("path", star_model::paths)
+        .with_namespace("world", star_world::worlds)
         .with_namespace("tex", star_tex::tex)
         .with_namespace("cloth", star_cloth::cloth_calls)
         .build()

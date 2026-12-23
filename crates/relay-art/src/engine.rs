@@ -489,9 +489,29 @@ impl Engine {
             }
         };
         let mut lods = Vec::new();
-        for share in &done.lods {
-            let mesh = crate::solid::fewer(&finished.mesh, ((finished.mesh.faces() as f64 * share) as usize).max(4), 0.).map_err(wrong)?;
+        let faces = finished.mesh.faces();
+        let auto = done.lods == [0.];
+        // What grows is grown again with less on it; the rest has triangles taken away.
+        let grown: Vec<bool> = asset.parts.iter().map(|p| finished.maps.is_none() && crate::model::at_level(&p.shape, 1).is_some()).collect();
+        let levels = if !auto { done.lods.clone() } else if grown.contains(&true) { [0.4, 0.15, 0.045].iter().copied().filter(|s| s * faces as f64 >= 40.).collect() } else { crate::model::order::chain(faces) };
+        for (i, share) in levels.iter().enumerate() {
+            let mesh = if grown.contains(&true) {
+                let level = if auto { i as u8 + 1 } else { [0.4, 0.15, 0.045].iter().position(|s| *share >= s * 0.7).unwrap_or(2) as u8 + 1 };
+                let made: Vec<Mesh> = asset.parts.par_iter().enumerate().map(|(i, p)| {
+                    let [s, n] = slot_of(&mats, p);
+                    let one = |shape: &crate::recipe::Shape| part_mesh(&crate::recipe::Part { shape: shape.clone(), ..p.clone() }, &asset.name, i as u32, s, n, files);
+                    match crate::model::at_level(&p.shape, level).filter(|_| grown[i]) {
+                        Some(far) => one(&far),
+                        None => crate::solid::fewer(&parts[i], ((parts[i].faces() as f64 * share) as usize).max(4), 0.),
+                    }
+                }).collect::<Result<_, _>>().map_err(wrong)?;
+                finish(&asset.name, Assembled { mesh: join(&made.iter().collect::<Vec<_>>()), mats: mats.clone() }, &Done { collide: Collide::No, ..done.clone() }, &[]).mesh
+            } else {
+                crate::solid::fewer(&finished.mesh, ((faces as f64 * share) as usize).max(4), 0.).map_err(wrong)?
+            };
             let mesh = if finished.maps.is_some() { untinted(mesh) } else { mesh };
+            // One that saves next to nothing is one more file to load.
+            if auto && lods.last().map_or(faces, |l: &(usize, Vec<u8>)| l.0) * 4 < mesh.faces() * 5 { continue }
             // The nearest one's pictures serve them all: only their material's name is here.
             let far = Finished { mesh, collision: Vec::new(), maps: None, ..finished.clone() };
             lods.push((far.mesh.faces(), crate::gltf::write_glb(&far)));

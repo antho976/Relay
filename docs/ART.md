@@ -12,6 +12,8 @@ relay-solid, the drawing the v5 window already uses.
 | Shapes | `shapes.rs` | Each call as kit.py builds it: rounded boxes with Blender's bevel triangle count, sheets with holes and rounded rims, lathe, tube (parallel transport, turned corners), loft; kit.py's UVs and wear |
 | Sculpting | `sculpt/` | Props seen close: worn, chipped, snapped, dripping, pitted, cracked, any field pushed, at a million triangles; marks; thinned and baked by `done()` |
 | Solids | `solid.rs`, `star_solid.rs` | Shapes worked on before they join an asset: cut, join, keep, bevel, thicken, smooth, fewer, dense, bend, twist, taper, rough; models read from `.glb`/`.fbx`; `done(lods=, shatter=)` |
+| Modelling | `star_model.rs`, `model/` | More to do with a solid: `place.rs` (copies in rows, rings and along paths, scattering, rivets), `curve.rs` (paths, sweeps, rope, braid, chain, springs, threads), `form.rs` (lattice, bending along a path, wrapping, panels, grooves, greebles, melting), `order.rs` (mirror with weld, remeshing, mending, fitting, trim UVs, LOD shares, convex pieces, simple collision), `text.rs` (letters, runes, SVG paths) |
+| Generators | `star_world.rs`, `world/` | One call, one thing: `rock.rs`, `land.rs` (terrain and its landscape files), `tree.rs`, `plant.rs`, `kit.rs` (walls, arches, columns, stairs, roofs, floors, fences), `prop.rs` (barrels to ladders) |
 | Figures | `star_figure.rs`, `rig/` | Bodies on bones: `skeleton.rs` (templates), `grow.rs` (one skin over muscles), `wear.rs` (clothes cut from the skin), `human/` (people ready made: `body.rs`, `head.rs`, `hair.rs`, `field.rs` and `skin.rs` for the mesh, `hang.rs` for the weights), `helpers.rs` (twist and half bones), `make.rs` (weights, things held, face shapes), `act.rs` and `feet.rs` (clips), `moved.rs` (a clip on another body), `check.rs` and `motion.rs` (what is wrong), `film.rs` (strips), `glb.rs`, `fbx.rs` |
 | Cloth | `star_cloth.rs`, `cloth/` | `pattern.rs` (cloth cut and laid), `wear.rs` (garments round a body), `solve.rs` (the solver), `hit.rs` (what it lies on), `mod.rs` (one fall and its report, kept by content; thickness, hems, UVs, piping) |
 | Finishing | `finish.rs`, `hull.rs` | `done()`: weld 1e-6, sharp edges, weighted normals (weight 60, keep sharp), AO from kit.py's 14 rays on all cores with no vertex cap, one linear colour (R wear, G dirt, B part), UCX_ hulls thinned at 4.5%, hull() boxes, or for `"mesh"` its own shape in convex pieces (a hull for each nearly convex part, boxes on its corners' lines, or past 65 of them on its flat faces' planes, for the rest: a room's doorways and windows stay open and its walls' faces are the boxes' faces) |
@@ -93,6 +95,29 @@ is one cached part, built again when any step of it changes. Cuts are made on cl
 and faces a cut made can have their own material (`inside=`). `bevel` works after any cut, on the
 edges that point outward. `done(shatter=shatter(8))` gives the whole asset and its pieces, which
 fit together, as `SM_X_S00` and on; `done(lods=[.5])` gives `SM_X_LOD1.glb`.
+
+## Modelling and generators
+
+`art_spec("modelling")` and `art_spec("generators")` are their whole APIs; `recipes/modelling.star` and `recipes/world.star` use them.
+What a maintainer needs beside those:
+
+- **One hook each.** A modelling call is `Solid::Model(Op)`, worked in `model::work`; a generator is `Op::Grown(world::Grown)`. Both are
+  parts like any other: cached by content, cut, bent, scattered and mirrored after.
+- **A kit** is what a generator of several materials returns: a solid for each, under its material's name. Each part is the whole
+  generator run again with the others left out, from the same seed, so parts agree with no state between them.
+- **Far away.** `done(lods="auto")` thins a mesh by triangles for its size on the screen, but grows a generator again with its `level`
+  one higher: fewer, larger leaves, stones without their bevels, then the wall without its stones. Draws that place things come from one
+  row of dice (`Works::d`) and draws that shape them from another (`Works::cut`), so a stone left out moves no other.
+- **Grids and edges.** `blend`, `offset` and `remesh(voxel=)` go through the sculptor's grid. Where only one body is near, points are
+  put back where the planes of its true faces meet (`form::keened`), so a melted box keeps its edges.
+- **Land.** Heights are noise raised by kind, then worn by water (what drains through each place cuts it), by gullies that follow the
+  slope and by slopes sliding to rest, from a coarse grid to the full one. It is meshed by halving triangles where the error allows, which
+  leaves no seams. `name=` writes 16-bit heights and four masks with the scale and place Unreal's Landscape import asks for; the default
+  1,009 places a side is a size it takes.
+- **Wind** is a point layer (`model::WIND`) that ends in the vertex colour's alpha: 0 where it is rooted, 1 on everything no wind
+  moves in assets that have none. Collision is made only of what does not sway.
+- **Letters** are Literata and Geist, cut down to the letters used, under the SIL Open Font License (`assets/fonts`); the elder runes are drawn
+  from their strokes.
 
 ## Sculpting
 

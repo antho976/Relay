@@ -33,7 +33,7 @@ impl std::fmt::Display for SolidValue {
 #[starlark_value(type = "solid")]
 impl<'v> StarlarkValue<'v> for SolidValue {
     fn get_methods() -> Option<&'static Methods> {
-        static RES: MethodsStatic = MethodsStatic::new("solid_methods", solid_methods);
+        static RES: MethodsStatic = MethodsStatic::new("solid_methods", |b| { solid_methods(b); crate::star_model::methods(b) });
         Some(RES.methods())
     }
 }
@@ -84,17 +84,17 @@ fn grain(b: &Bound) -> anyhow::Result<Option<u8>> {
     b.get("grain").map(|_| axis(b, "grain", "x")).transpose()
 }
 
-fn seed(b: &Bound) -> anyhow::Result<u32> {
+pub(crate) fn seed(b: &Bound) -> anyhow::Result<u32> {
     Ok(b.uint("seed", 1, 0)? % 1_000_000)
 }
 
-fn share(b: &Bound, name: &str, usual: f64) -> anyhow::Result<f64> {
+pub(crate) fn share(b: &Bound, name: &str, usual: f64) -> anyhow::Result<f64> {
     let v = b.f64(name, usual)?;
     if (0. ..=1.).contains(&v) { Ok(v) } else { anyhow::bail!("{} is from 0 to 1, not {v}", b.what(name)) }
 }
 
 /// A field for a solid's skin, which has no picture yet and so no painted height.
-fn on_skin(v: Value, what: &str) -> anyhow::Result<Field> {
+pub(crate) fn on_skin(v: Value, what: &str) -> anyhow::Result<Field> {
     let f = crate::star_tex::field(v, what)?;
     let mut no = false;
     f.each(&mut |x| no |= matches!(x, Field::Raised { .. } | Field::Sunk { .. }));
@@ -217,9 +217,13 @@ fn solid_methods(builder: &mut MethodsBuilder) {
         Ok(step(Solid::Cloth(c)))
     }
 
-    /// Its mirror image across an axis, through the origin.
+    /// Its mirror image across an axis, through the origin; `weld`: with the half on its `keep` side as one body.
     fn mirror<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>) -> anyhow::Result<SolidValue> {
-        let b = bind("mirror", &["axis"], 0, &args.items, &kwargs)?;
+        let b = bind("mirror", &["axis", "weld", "keep"], 0, &args.items, &kwargs)?;
+        if b.bool("weld", false)? {
+            let keep = if crate::star_model::one_of(&b, "keep", "+", &["+", "-"])? == "+" { 1 } else { -1 };
+            return Ok(step(Solid::Model(Box::new(crate::model::Op::Halves { of: shape_of(this, "mirror")?, axis: axis(&b, "axis", "x")?, keep }))));
+        }
         let mut s = [1.; 3];
         s[axis(&b, "axis", "x")? as usize] = -1.;
         Ok(step(Solid::Moved { of: shape_of(this, "mirror")?, xf: Xf::scale(s) }))

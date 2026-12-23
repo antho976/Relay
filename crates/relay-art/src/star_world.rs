@@ -1,0 +1,349 @@
+//! `world.*` in a recipe (`crate::world`).
+
+use crate::model::{solid as made, Op};
+use crate::star_model::one_of;
+use crate::star_solid::{seed, share, SolidValue};
+use crate::starlib::*;
+use crate::recipe::Shape;
+use crate::world::{kit as pieces, land, plant, prop, rock, tree, Grown, Kind};
+use allocative::Allocative;
+use starlark::environment::{GlobalsBuilder, Methods, MethodsBuilder, MethodsStatic};
+use starlark::eval::Evaluator;
+use starlark::values::tuple::UnpackTuple;
+use starlark::values::{Heap, NoSerialize, ProvidesStaticType, StarlarkPagablePanic, StarlarkValue, Value, ValueLike};
+use starlark::{starlark_module, starlark_simple_value};
+use starlark_derive::starlark_value;
+use starlark_map::small_map::SmallMap;
+
+type Args<'v> = UnpackTuple<Value<'v>>;
+type Kw<'v> = SmallMap<String, Value<'v>>;
+
+/// What is of more than one stuff: solids, each with the name of its material. `a.add(it)` adds them all.
+#[derive(Debug, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
+pub struct KitValue {
+    #[allocative(skip)]
+    pub parts: Vec<(&'static str, Shape)>,
+}
+starlark_simple_value!(KitValue);
+
+impl std::fmt::Display for KitValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "kit({})", self.names())
+    }
+}
+
+impl KitValue {
+    pub fn names(&self) -> String {
+        self.parts.iter().map(|p| p.0).collect::<Vec<_>>().join(", ")
+    }
+}
+
+#[starlark_value(type = "kit")]
+impl<'v> StarlarkValue<'v> for KitValue {
+    fn get_methods() -> Option<&'static Methods> {
+        static RES: MethodsStatic = MethodsStatic::new("kit_methods", kit_methods);
+        Some(RES.methods())
+    }
+}
+
+#[starlark_module]
+fn kit_methods(builder: &mut MethodsBuilder) {
+    /// The part of it that is of one material, as a solid.
+    fn solid<'v>(this: Value<'v>, #[starlark(require = pos)] mat: &str) -> anyhow::Result<SolidValue> {
+        let k = this.downcast_ref::<KitValue>().ok_or_else(|| anyhow::anyhow!("not a kit"))?;
+        k.parts.iter().find(|p| p.0 == mat).map(|p| SolidValue { shape: p.1.clone() }).ok_or_else(|| anyhow::anyhow!("solid(): it has no {mat:?}; it is of {}", k.names()))
+    }
+
+    /// The names of its materials.
+    fn mats<'v>(this: Value<'v>) -> anyhow::Result<Vec<String>> {
+        Ok(this.downcast_ref::<KitValue>().ok_or_else(|| anyhow::anyhow!("not a kit"))?.parts.iter().map(|p| p.0.to_string()).collect())
+    }
+}
+
+/// `a.add(kit, at=, rot=, mats={"Bark": "OakBark"})`: each part of it in its material. False if it is no kit.
+pub fn added<'v>(this: Value<'v>, args: &[Value<'v>], kwargs: &Kw<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<bool> {
+    let Some(first) = args.first().copied().or_else(|| kwargs.get("shape").copied()) else { return Ok(false) };
+    let Some(k) = first.downcast_ref::<KitValue>() else { return Ok(false) };
+    let b = bind("add", &["shape", "mats", "at", "rot", "m", "wear_all", "offset", "uvscale"], 1, args, kwargs)?;
+    let xf = b.place(eval.heap())?;
+    let mut names: Vec<String> = k.parts.iter().map(|p| p.0.to_string()).collect();
+    if let Some(v) = b.get("mats") {
+        let d = starlark::values::dict::DictRef::from_value(v).ok_or_else(|| anyhow::anyhow!("add() `mats` of a kit should be a dict from its own names ({}) to yours, not {v}", k.names()))?;
+        for (from, to) in d.iter() {
+            let (from, to) = (from.unpack_str().unwrap_or_default(), to.unpack_str().ok_or_else(|| anyhow::anyhow!("add() `mats`: a material's name is text"))?);
+            let i = k.parts.iter().position(|p| p.0 == from).ok_or_else(|| anyhow::anyhow!("add() `mats`: it has no {from:?}; it is of {}", k.names()))?;
+            names[i] = to.to_string();
+        }
+    }
+    for ((_, shape), mat) in k.parts.iter().zip(names) {
+        add_part(this, &b, shape.clone(), mat, xf, crate::model::uv_of(shape), eval)?;
+    }
+    Ok(true)
+}
+
+fn shape(what: Kind, part: u8) -> Shape {
+    made(Op::Grown(Grown { what, part, level: 0 }))
+}
+
+fn one(what: Kind) -> SolidValue {
+    SolidValue { shape: shape(what, 0) }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn building(what: &str, kind: String, size: [f64; 3], open: Vec<[f64; 4]>, round: bool, end: bool, n: u32, b: &Bound) -> anyhow::Result<KitValue> {
+    if size.iter().any(|x| !(0.01..=200.).contains(x)) { anyhow::bail!("{}(): each piece is 0.01 to 200 metres a side, not {size:?}", b.fname) }
+    let k = pieces::Kit { what: what.into(), kind, size, seed: seed(b)? as u64, age: share(b, "age", 0.15)?, n, open, round, end, gable: if what == "wall" { b.f64("gable", 0.)? } else { 0. } };
+    let names = pieces::mats(&k.what, &k.kind);
+    Ok(kit(Kind::Kit(k), names))
+}
+
+/// Its parts in order, each of the material named.
+fn kit(what: Kind, names: &[&'static str]) -> KitValue {
+    KitValue { parts: names.iter().enumerate().map(|(i, n)| (*n, shape(what.clone(), i as u8))).collect() }
+}
+
+fn above(b: &Bound, name: &str, usual: f64) -> anyhow::Result<f64> {
+    let v = b.f64(name, usual)?;
+    if v > 0. && v.is_finite() { Ok(v) } else { anyhow::bail!("{} should be above zero, is {v}", b.what(name)) }
+}
+
+fn whole(b: &Bound, name: &str, usual: u32, from: u32, to: u32) -> anyhow::Result<u32> {
+    let v = b.f64(name, usual as f64)?;
+    if v.fract() == 0. && (from as f64..=to as f64).contains(&v) { Ok(v as u32) } else { anyhow::bail!("{} is a whole number from {from} to {to}, not {v}", b.what(name)) }
+}
+
+/// Its longest side, or all three.
+fn size<'v>(b: &Bound<'v>, usual: [f64; 3], heap: Heap<'v>) -> anyhow::Result<[f64; 3]> {
+    let v = match b.get("size") { None => usual, Some(v) => match num(v, "") { Ok(n) => { let m = usual.iter().fold(0f64, |a, b| a.max(*b)); usual.map(|x| x / m * n) } Err(_) => vecn::<3>(v, heap, &b.what("size"))? } };
+    if v.iter().any(|x| !x.is_finite() || !(1e-3..=2000.).contains(x)) { anyhow::bail!("{} is in metres, 0.001 to 2000, not {v:?}", b.what("size")) }
+    Ok(v)
+}
+
+#[starlark_module]
+pub fn worlds(builder: &mut GlobalsBuilder) {
+    /// A stone standing on z = 0: `size` its longest side or (x, y, z); kind boulder, crag, layered, slab, pebble or cliff.
+    fn rock<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, heap: Heap<'v>) -> anyhow::Result<SolidValue> {
+        let b = bind("world.rock", &["size", "kind", "seed", "rough", "fine"], 0, &args.items, &kwargs)?;
+        let kind = one_of(&b, "kind", "crag", &rock::KINDS)?;
+        let seed = seed(&b)? as u64;
+        let mut d = crate::model::Dice::new(seed, 0x51E);
+        let wall = kind == "cliff";
+        let usual = match kind.as_str() { "slab" => [1., d.from(0.6, 0.85), d.from(0.2, 0.3)], "layered" => [1., d.from(0.6, 0.9), d.from(0.4, 0.62)], "cliff" => [8., 3., 6.], "pebble" => [0.08, 0.06, 0.035], _ => [1., d.from(0.68, 0.95), d.from(0.55, 0.85)] };
+        Ok(one(Kind::Rock(rock::Rock { size: size(&b, usual, heap)?, kind, seed, rough: share(&b, "rough", 0.5)?, fine: b.uint("fine", if wall { 220 } else { 150 }, 12)?.min(400) })))
+    }
+
+    /// Land about the origin, `size` metres a side and `height` from its lowest place to its highest, cut by its own rivers.
+    /// `plan`: fn(u, v) or rows of numbers, 0 to 1 over it, where it should be high. `pads`: [(x, y, r), ..] made level to build on.
+    /// `name`: written for Unreal's Landscape too, as 16-bit heights and a mask for each kind of ground.
+    fn terrain<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<SolidValue> {
+        let b = bind("world.terrain", &["size", "height", "kind", "seed", "res", "erode", "plan", "pads", "tris", "name"], 0, &args.items, &kwargs)?;
+        let heap = eval.heap();
+        let kind = one_of(&b, "kind", "mountains", &land::KINDS)?;
+        let size = above(&b, "size", 1000.)?;
+        let high = above(&b, "height", size * match kind.as_str() { "mountains" => 0.34, "hills" => 0.09, "valley" => 0.24, "canyon" => 0.17, "island" => 0.16, "volcano" => 0.30, _ => 0.05 })?;
+        if !(1. ..=50_000.).contains(&size) || high > size * 4. { anyhow::bail!("{} is metres a side, 1 to 50000, and `height` no more than four times it; got {size} and {high}", b.what("size")) }
+        // A size Unreal's Landscape takes as it is, when it is written for one.
+        let res = whole(&b, "res", if b.get("name").is_some() { 1009 } else { 1025 }, 33, 4097)?;
+        let plan = match b.get("plan") {
+            None => None,
+            Some(v) if v.get_type() == "function" => {
+                const N: u32 = 65;
+                let mut to = Vec::with_capacity((N * N) as usize);
+                for i in 0..N * N {
+                    let (x, y) = ((i % N) as f64 / (N - 1) as f64, (i / N) as f64 / (N - 1) as f64);
+                    let z = eval.eval_function(v, &[heap.alloc(x), heap.alloc(y)], &[]).map_err(|e| anyhow::anyhow!("world.terrain() `plan`: {}", e.without_diagnostic()))?;
+                    to.push(num(z, "world.terrain() `plan(u, v)`")?);
+                }
+                Some((N, to))
+            }
+            Some(v) => {
+                let rows: Vec<Vec<f64>> = list(v, heap, &b.what("plan"))?.into_iter().map(|r| list(r, heap, &b.what("plan"))?.into_iter().map(|x| num(x, &b.what("plan"))).collect()).collect::<anyhow::Result<_>>()?;
+                let n = rows.len();
+                if n < 2 || rows.iter().any(|r| r.len() != n) { anyhow::bail!("{} should be fn(u, v) or as many rows as each has numbers, at least 2", b.what("plan")) }
+                Some((n as u32, rows.concat()))
+            }
+        };
+        let plan = plan.map(|(n, v)| {
+            if v.iter().any(|x| !x.is_finite()) { anyhow::bail!("{} gave a number that is none", b.what("plan")) }
+            Ok((n, v.into_iter().map(|x| x.clamp(0., 1.) as f32).collect()))
+        }).transpose()?;
+        let mut pads = Vec::new();
+        for p in b.get("pads").map_or(Ok(Vec::new()), |v| list(v, heap, &b.what("pads")))? {
+            let p: Vec<f64> = list(p, heap, &b.what("pads"))?.into_iter().map(|x| num(x, &b.what("pads"))).collect::<anyhow::Result<_>>()?;
+            if !(3..=4).contains(&p.len()) || p.iter().any(|x| !x.is_finite()) || p[2] <= 0. { anyhow::bail!("{} are (x, y, how far round), each in metres, with how far it runs out as a fourth", b.what("pads")) }
+            pads.push([p[0], p[1], p[2], p.get(3).copied().unwrap_or(p[2] * 0.8).max(0.)]);
+        }
+        let tris = whole(&b, "tris", 60_000, 200, 1_000_000)?;
+        let l = land::Land { size, high, kind, seed: seed(&b)? as u64, res, erode: b.f64("erode", 1.)?.clamp(0., 4.), plan, pads, tris };
+        if let Some(name) = b.get("name").map(|_| b.string("name", "")).transpose()? {
+            if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') { anyhow::bail!("{} is letters, numbers and _, not {name:?}", b.what("name")) }
+            let mut r = store(eval)?.recipe.borrow_mut();
+            if r.lands.iter().any(|x| x.0 == name && x.1 != l) { anyhow::bail!("{}: there is another land named {name:?}", b.what("name")) }
+            if !r.lands.iter().any(|x| x.0 == name) { r.lands.push((name, l.clone())) }
+        }
+        Ok(one(Kind::Land(l)))
+    }
+
+    /// A tree standing at the origin, of "Bark" and "Leaves": oak, birch, maple, poplar, willow, pine, spruce, palm, dead or bush.
+    /// `leaves`: how many, times its own. `lean`: (x, y) metres at its top.
+    fn tree<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, heap: Heap<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("world.tree", &["kind", "height", "width", "seed", "leaves", "lean"], 0, &args.items, &kwargs)?;
+        let kind = one_of(&b, "kind", "oak", &tree::KINDS)?;
+        let (h, w) = match kind.as_str() { "oak" => (11., 1.08), "birch" => (13., 0.46), "maple" => (12., 0.82), "poplar" => (18., 0.22), "willow" => (9.5, 1.05), "pine" => (17., 0.42), "spruce" => (18., 0.36), "palm" => (9., 0.62), "dead" => (8., 0.75), _ => (1.4, 1.25) };
+        let high = above(&b, "height", h)?;
+        let wide = above(&b, "width", high * w)?;
+        if !(0.1..=120.).contains(&high) || wide > high * 4. { anyhow::bail!("{} is metres, 0.1 to 120, and `width` no more than four times it; got {high} and {wide}", b.what("height")) }
+        let leaves = b.f64("leaves", 1.)?;
+        if !(0. ..=6.).contains(&leaves) { anyhow::bail!("{} is times its own, 0 to 6, not {leaves}", b.what("leaves")) }
+        let lean = b.get("lean").map_or(Ok([0.; 2]), |v| vecn::<2>(v, heap, &b.what("lean")))?;
+        if lean.iter().any(|x| !x.is_finite() || x.abs() > high * 2.) { anyhow::bail!("{} is (x, y) metres at its top, no more than twice its height", b.what("lean")) }
+        let bare = kind == "dead" || leaves == 0.;
+        let t = Kind::Tree(tree::Tree { kind, high, wide, seed: seed(&b)? as u64, leaves, lean });
+        Ok(kit(t, if bare { &["Bark"] } else { &["Bark", "Leaves"] }))
+    }
+
+    /// A tuft of grass or reeds, a fern, roots, a stump, a troop of mushrooms or a cluster of crystals, standing at the origin.
+    /// `n`: how many blades, fronds, roots, caps or crystals.
+    fn plant<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("world.plant", &["kind", "height", "width", "n", "seed"], 0, &args.items, &kwargs)?;
+        const K: [&str; 7] = ["grass", "reed", "fern", "roots", "stump", "mushroom", "crystal"];
+        let kind = one_of(&b, "kind", "grass", &K)?;
+        let (h, w, n, names): (f64, f64, u32, &[&'static str]) = match kind.as_str() {
+            "grass" => (0.35, 1.0, 90, &["Grass"]),
+            "reed" => (1.5, 0.35, 60, &["Grass"]),
+            "fern" => (0.6, 2.2, 13, &["Leaves"]),
+            "roots" => (0.6, 7., 7, &["Bark"]),
+            "stump" => (0.6, 4., 6, &["Bark"]),
+            "mushroom" => (0.12, 1.6, 5, &["MushroomCap", "MushroomStem"]),
+            _ => (0.5, 1.1, 14, &["Crystal"]),
+        };
+        let high = above(&b, "height", h)?;
+        let wide = above(&b, "width", high * w)?;
+        if !(0.005..=50.).contains(&high) || wide > high * 60. { anyhow::bail!("{} is metres, 0.005 to 50; got {high}, {wide} wide", b.what("height")) }
+        let n = b.uint("n", n, 1)?.min(if matches!(kind.as_str(), "grass" | "reed") { 5000 } else { 80 });
+        Ok(kit(Kind::Plant(plant::Plant { kind, high, wide, n, seed: seed(&b)? as u64, on: None, at: None }), names))
+    }
+
+    /// Ivy that climbs the solid `on` from `at`, `height` metres of it: "Bark" and "Leaves".
+    fn ivy<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, heap: Heap<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("world.ivy", &["on", "height", "width", "n", "seed", "at"], 1, &args.items, &kwargs)?;
+        let on = crate::star_solid::shape_of(b.get("on").unwrap_or(Value::new_none()), &b.what("on"))?;
+        let high = above(&b, "height", 2.)?;
+        if !(0.02..=60.).contains(&high) { anyhow::bail!("{} is metres, 0.02 to 60, not {high}", b.what("height")) }
+        let wide = above(&b, "width", high)?;
+        let at = b.get("at").map(|v| vecn::<3>(v, heap, &b.what("at"))).transpose()?;
+        let p = plant::Plant { kind: "ivy".into(), high, wide, n: b.uint("n", 9, 1)?.min(40), seed: seed(&b)? as u64, on: Some(on), at };
+        Ok(kit(Kind::Plant(p), &["Bark", "Leaves"]))
+    }
+
+    /// A straight wall from x = 0, `length` long and `height` high, its middle on y = 0: ashlar, rubble, brick, timber, planks or plaster.
+    /// `door` / `window`: True, or (x of its middle, width, height), a window's sill height a fourth, or a list of them. `arch`: round over them.
+    /// `gable`: how high its middle stands over its corners, under a roof.
+    fn wall<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, heap: Heap<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("world.wall", &["kind", "length", "height", "thick", "door", "window", "arch", "gable", "age", "seed"], 0, &args.items, &kwargs)?;
+        let kind = one_of(&b, "kind", "ashlar", &pieces::WALLS)?;
+        let (l, h) = (above(&b, "length", 4.)?, above(&b, "height", 3.)?);
+        let thick = above(&b, "thick", match kind.as_str() { "timber" => 0.18, "planks" => 0.07, "brick" => 0.24, "plaster" => 0.25, _ => 0.45 })?;
+        let round = b.bool("arch", false)?;
+        let mut open = Vec::new();
+        for (name, usual) in [("door", [l / 2., (l * 0.5).min(1.1), (h * 0.8).min(2.1), 0.]), ("window", [l / 2., (l * 0.4).min(0.9), (h * 0.45).min(1.2), (h * 0.34).min(1.)])] {
+            let Some(v) = b.get(name) else { continue };
+            if let Some(yes) = v.unpack_bool() { if yes { open.push(usual) } continue }
+            let all = list(v, heap, &b.what(name))?;
+            let many = all.first().is_some_and(|f| num(*f, "").is_err());
+            for o in if many { all } else { vec![v] } {
+                let o: Vec<f64> = list(o, heap, &b.what(name))?.into_iter().map(|x| num(x, &b.what(name))).collect::<anyhow::Result<_>>()?;
+                if o.is_empty() || o.len() > 4 || o.iter().any(|x| !x.is_finite()) { anyhow::bail!("{} is True, or (x of its middle, width, height{}), or a list of them", b.what(name), if name == "window" { ", sill height" } else { "" }) }
+                open.push(std::array::from_fn(|i| o.get(i).copied().unwrap_or(usual[i])));
+            }
+        }
+        for [x, w, oh, z] in &open {
+            if *w < 0.05 || *oh < 0.05 || *z < 0. || x - w / 2. < 0.05 || x + w / 2. > l - 0.05 || z + oh > h - 0.05 { anyhow::bail!("world.wall(): an opening {w} wide and {oh} high at x = {x}, {z} up, does not fit in a wall {l} by {h}") }
+        }
+        let gable = b.f64("gable", 0.)?;
+        if !(0. ..=100.).contains(&gable) { anyhow::bail!("{} is how high its gable stands over its corners, not {gable}", b.what("gable")) }
+        building("wall", kind, [l, thick, h + gable], open, round, true, 0, &b)
+    }
+
+    /// An arch that stands by itself from x = 0: `width` over all, `height` to its top.
+    fn arch<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("world.arch", &["width", "height", "thick", "age", "seed"], 0, &args.items, &kwargs)?;
+        let w = above(&b, "width", 3.)?;
+        building("arch", "stone".into(), [w, above(&b, "thick", w * 0.22)?, above(&b, "height", w * 1.2)?], Vec::new(), true, true, 0, &b)
+    }
+
+    /// A column about z: doric, tuscan, square or twisted. `width`: of its foot. `flutes`: how many hollows run up it.
+    fn column<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("world.column", &["kind", "height", "width", "flutes", "age", "seed"], 0, &args.items, &kwargs)?;
+        let kind = one_of(&b, "kind", "doric", &pieces::COLUMNS)?;
+        let h = above(&b, "height", 4.)?;
+        let w = above(&b, "width", h * if kind == "square" { 0.16 } else { 0.21 })?;
+        building("column", kind, [w, w, h], Vec::new(), false, true, b.uint("flutes", 0, 0)?.min(64), &b)
+    }
+
+    /// Stairs up along +y, from x = 0, `width` wide: stone, wood, or spiral about z. `steps`: how many; left out, 17.5 cm each.
+    fn stairs<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("world.stairs", &["kind", "height", "width", "run", "steps", "age", "seed"], 0, &args.items, &kwargs)?;
+        let kind = one_of(&b, "kind", "stone", &pieces::STAIRS)?;
+        let h = above(&b, "height", 1.4)?;
+        let w = above(&b, "width", if kind == "spiral" { 2.2 } else { 1.6 })?;
+        let run = if kind == "spiral" { w } else { above(&b, "run", h * 1.6)? };
+        building("stairs", kind, [w, run, h], Vec::new(), false, true, b.uint("steps", 0, 0)?.min(400), &b)
+    }
+
+    /// A roof with two sides from x = 0, its ridge along x over y = 0, `span` from wall to wall, its eaves past them: slate, shingle or clay.
+    fn roof<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("world.roof", &["kind", "length", "span", "height", "age", "seed"], 0, &args.items, &kwargs)?;
+        let kind = one_of(&b, "kind", "slate", &pieces::ROOFS)?;
+        let span = above(&b, "span", 4.)?;
+        building("roof", kind.clone(), [above(&b, "length", 4.)?, span, above(&b, "height", span * if kind == "clay" { 0.28 } else { 0.46 })?], Vec::new(), false, true, 0, &b)
+    }
+
+    /// A floor from the origin along +x and +y, `thick` high: flagstone, cobble or planks.
+    fn floor<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("world.floor", &["kind", "length", "width", "thick", "age", "seed"], 0, &args.items, &kwargs)?;
+        let kind = one_of(&b, "kind", "flagstone", &pieces::FLOORS)?;
+        let l = above(&b, "length", 4.)?;
+        let t = above(&b, "thick", if kind == "planks" { 0.03 } else { 0.08 })?;
+        building("floor", kind, [l, above(&b, "width", l)?, t], Vec::new(), false, true, 0, &b)
+    }
+
+    /// A fence from x = 0: picket, rail or iron. `end`: False leaves off its last post, for the next piece's first.
+    fn fence<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("world.fence", &["kind", "length", "height", "thick", "rails", "end", "age", "seed"], 0, &args.items, &kwargs)?;
+        let kind = one_of(&b, "kind", "picket", &pieces::FENCES)?;
+        let h = above(&b, "height", match kind.as_str() { "iron" => 1.6, "rail" => 1.2, _ => 1.05 })?;
+        let t = above(&b, "thick", match kind.as_str() { "iron" => 0.05, "rail" => 0.17, _ => 0.11 })?;
+        building("fence", kind, [above(&b, "length", 4.)?, t, h], Vec::new(), false, b.bool("end", true)?, b.uint("rails", 0, 0)?.min(8), &b)
+    }
+
+    /// A thing that stands at the origin: barrel, crate, chest, bucket, book, bottle, pot or ladder; every seed another of its family.
+    /// `style`: a bottle's wine, potion, flask or jug; a pot's jar, amphora, bowl, vase or urn. `size`: its longest side, or (x, y, z).
+    fn prop<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, heap: Heap<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("world.prop", &["kind", "size", "style", "age", "seed"], 1, &args.items, &kwargs)?;
+        let what = one_of(&b, "kind", "crate", &prop::ALL)?;
+        let kind = match what.as_str() { "bottle" => one_of(&b, "style", "wine", &prop::BOTTLES)?, "pot" => one_of(&b, "style", "jar", &prop::POTS)?, _ if b.get("style").is_some() => anyhow::bail!("{} is for a bottle or a pot; a {what} has none", b.what("style")), _ => String::new() };
+        let seed = seed(&b)? as u64;
+        // Its family: as large as such things are, and each a little otherwise.
+        let mut d = crate::model::Dice::new(seed, 0xFA);
+        let v = |d: &mut crate::model::Dice, x: f64| d.about(x, 0.08);
+        let usual = match (what.as_str(), kind.as_str()) {
+            ("barrel", _) => { let r = v(&mut d, 0.60); [r, r, v(&mut d, 0.88)] }
+            ("crate", _) => [v(&mut d, 0.75), v(&mut d, 0.6), v(&mut d, 0.55)],
+            ("chest", _) => [v(&mut d, 0.85), v(&mut d, 0.5), v(&mut d, 0.55)],
+            ("bucket", _) => { let r = v(&mut d, 0.30); [r, r, v(&mut d, 0.34)] }
+            ("book", _) => [v(&mut d, 0.16), v(&mut d, 0.235), d.from(0.022, 0.055)],
+            ("ladder", _) => [v(&mut d, 0.45), 0.06, v(&mut d, 2.6)],
+            (_, "wine") => { let r = v(&mut d, 0.076); [r, r, v(&mut d, 0.30)] }
+            (_, "potion" | "flask") => { let r = v(&mut d, 0.10); [r, r, v(&mut d, 0.17)] }
+            (_, "jug") => { let r = v(&mut d, 0.17); [r, r, v(&mut d, 0.26)] }
+            (_, "amphora") => { let r = v(&mut d, 0.34); [r, r, v(&mut d, 0.75)] }
+            (_, "bowl") => { let r = v(&mut d, 0.26); [r, r, v(&mut d, 0.11)] }
+            (_, "vase" | "urn") => { let r = v(&mut d, 0.24); [r, r, v(&mut d, 0.42)] }
+            _ => { let r = v(&mut d, 0.30); [r, r, v(&mut d, 0.34)] }
+        };
+        let s = prop::Prop { size: size(&b, usual, heap)?, seed, age: share(&b, "age", 0.2)?, what, kind };
+        let names = prop::mats(&s.what);
+        Ok(kit(Kind::Prop(s), names))
+    }
+}

@@ -60,6 +60,9 @@ pub fn finish(name: &str, asm: Assembled, done: &Done, boxes: &[HullBox]) -> Fin
     // Thinned from a sculpted body ([`crate::sculpt::net::thin`]): smooth all over.
     let soft: Vec<bool> = mesh.f32s("soft").map(|s| s.iter().map(|x| *x > 0.5).collect()).unwrap_or_default();
     let is_soft = |f: usize| soft.get(f).copied().unwrap_or(false);
+    // A crystal's sides, each flat however little it turns from the next.
+    let hard: Vec<bool> = mesh.f32s("soft").map(|s| s.iter().map(|x| *x < -0.5).collect()).unwrap_or_default();
+    let is_hard = |f: usize| hard.get(f).copied().unwrap_or(false);
     // Corners joined across smooth edges, so each fan of corners shares one normal.
     let mut parent: Vec<u32> = (0..mesh.corners() as u32).collect();
     fn root(p: &mut [u32], mut x: u32) -> u32 {
@@ -86,7 +89,7 @@ pub fn finish(name: &str, asm: Assembled, done: &Done, boxes: &[HullBox]) -> Fin
         let (c0, c1) = (cs[0] as usize, cs[1] as usize);
         let (f0, f1) = (edges.corner_face[c0] as usize, edges.corner_face[c1] as usize);
         let (n0, n1) = (unit(face_n[f0]), unit(face_n[f1]));
-        if dot(n0, n1) < cos_sharp && !(is_soft(f0) && is_soft(f1)) {
+        if dot(n0, n1) < cos_sharp && !(is_soft(f0) && is_soft(f1)) || dot(n0, n1) < 0.998 && (is_hard(f0) || is_hard(f1)) {
             continue;
         }
         if dot(n0, n1) > 0.999_999 && f0 != f1 {
@@ -134,7 +137,14 @@ pub fn finish(name: &str, asm: Assembled, done: &Done, boxes: &[HullBox]) -> Fin
         fan_normal[r as usize] = unit(sum);
         i = j;
     }
-    let corner_normal: Vec<V3> = fans.iter().map(|&r| fan_normal[r as usize]).collect();
+    let mut corner_normal: Vec<V3> = fans.iter().map(|&r| fan_normal[r as usize]).collect();
+    // What came with its own (the skin it was thinned from, a leaf's round crown) keeps them where it is soft.
+    if let Some(own) = mesh.layer("normal").filter(|l| l.domain == Domain::Point).and(mesh.v3s("normal")) {
+        corner_normal.iter_mut().enumerate().for_each(|(c, n)| {
+            let o = own[mesh.corner_verts[c] as usize];
+            if is_soft(edges.corner_face[c] as usize) && dot(o, o) > 0.5 { *n = o }
+        });
+    }
     // Vertex normals for the occlusion rays: every face at the vertex, by area.
     let mut vn = vec![[0f32; 3]; mesh.vertices()];
     for (f, n) in face_n.iter().enumerate() {
@@ -154,22 +164,32 @@ pub fn finish(name: &str, asm: Assembled, done: &Done, boxes: &[HullBox]) -> Fin
     let wear = tri.f32s("wear").map(<[f32]>::to_vec).unwrap_or_else(|| vec![0.; tri.faces()]);
     let rand = tri.f32s("rand").map(<[f32]>::to_vec).unwrap_or_else(|| vec![0.; tri.faces()]);
     let q = |x: f32| (x.clamp(0., 1.) * 255. + 0.5) as u8;
+    // How much wind moves it is in A, which is full on what no wind moves.
+    let wind = tri.f32s(crate::model::WIND);
     let color: Vec<[u8; 4]> = (0..tri.corners()).map(|c| {
         let f = c / 3;
         let v = tri.corner_verts[c] as usize;
-        [q(wear[f]), q((dirt[v] * 1.5).min(1.)), q(rand[f]), 255]
+        [q(wear[f]), q((dirt[v] * 1.5).min(1.)), q(rand[f]), wind.map_or(255, |w| q(w[v]))]
     }).collect();
     let mut tri = tri;
     tri.layers.retain(|l| l.name != "soft");
     tri.set_layer("color", Domain::Corner, Data::Rgba8(Arc::new(color)));
     let t = Instant::now();
+    // Leaves and twigs, which sway, stop nobody: only what stands still does.
+    let still = tri.f32s(crate::model::WIND).filter(|_| !matches!(done.collide, Collide::No | Collide::Boxes)).map(|w| tri.select_faces(|f| (0..3).all(|k| w[tri.corner_verts[f * 3 + k] as usize] < 0.12)));
+    let high = |m: &Mesh| m.bounds().map_or(0., |(a, b)| b[2] - a[2]);
+    let bare = still.as_ref().is_some_and(|s| s.faces() < 8 || high(s) < high(&tri) * 0.08);
+    let body = still.as_ref().unwrap_or(&tri);
     let collision = match done.collide {
+        _ if bare => Vec::new(),
         // The model itself, in convex pieces: an engine that reads only UCX_ hulls (Unreal's
         // import, Godot's) would otherwise wrap it whole in one block.
-        Collide::Mesh => crate::hull::pieces(&tri),
+        Collide::Mesh => crate::hull::pieces(body),
         Collide::Boxes => boxes.iter().map(box_mesh).collect(),
         Collide::No => Vec::new(),
-        Collide::Hull => match game_hull(&tri.positions) {
+        Collide::Box | Collide::Ball | Collide::Capsule => crate::model::order::round(body, match done.collide { Collide::Box => "box", Collide::Ball => "ball", _ => "capsule" }).into_iter().collect(),
+        Collide::Convex(n) => crate::model::order::convex(body, n as usize),
+        Collide::Hull => match game_hull(&body.positions) {
             Some((c, t)) => vec![Mesh::from_triangles(c, &t)],
             None => {
                 notes.push(format!("{name} is flat, so it has no convex hull: use collide=\"boxes\" or \"mesh\""));

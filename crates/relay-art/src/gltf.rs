@@ -432,5 +432,7 @@ pub fn import(bytes: &[u8], name: &str) -> Result<Finished, String> {
 
 /// A material by its name alone; the game gives it its look.
 pub fn plain_material(name: &str) -> Value {
+    // A leaf is one sheet, seen from both its sides.
+    if ["leaves", "leaf", "grass", "fern", "reed"].iter().any(|w| name.to_lowercase().contains(w)) { return json!({"name": name, "doubleSided": true}) }
     json!({"name": name})
 }

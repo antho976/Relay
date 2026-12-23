@@ -47,6 +47,8 @@ meshopt = "0.7"
 bevy_mikktspace = "1"
 # A flat cloth outline cut into even triangles.
 delaunator = "1"
+# Letters as solids: a font's outlines and nothing else, in one small crate with no others under it.
+ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 rayon = "1"

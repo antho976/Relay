@@ -139,7 +139,7 @@ pub fn work(s: &Solid, files: &Files) -> Made {
             let tools = with.iter().map(|w| shape_mesh(w, files)).collect::<Result<Vec<_>, _>>()?;
             let first = shop.body(&own, false, "the solid")?;
             let op = match how.as_str() { "cut" => OpType::Subtract, "keep" => OpType::Intersect, _ => OpType::Add };
-            let others = tools.iter().map(|w| shop.body(w, how != "join", "what it is worked with")).collect::<Result<Vec<_>, _>>()?;
+            let others = tools.iter().zip(with).map(|(w, s)| shop.body(w, how != "join", "what it is worked with").map(|b| if copied(s) { one(b) } else { b })).collect::<Result<Vec<_>, _>>()?;
             let out = if how == "keep" {
                 others.iter().fold(first, |a, b| a.boolean(b, op))
             } else {
@@ -193,7 +193,20 @@ pub fn work(s: &Solid, files: &Files) -> Made {
             crate::ornament::open::made(&o.design, &panel, o.t as f32, o.tris as usize, |m, n| Ok(fewer(m, n, 0.)?.weld(1e-7)))
         }
         Solid::Body(f) => Ok(plain(&crate::rig::make::body(f, files).map_err(|e| e.message)?.mesh)),
+        Solid::Model(o) => crate::model::work(o, files),
     }
+}
+
+/// Whether a shape is copies that may lie in one another.
+fn copied(s: &Shape) -> bool {
+    let Shape::Solid(s) = s else { return false };
+    match s.as_ref() { Solid::Moved { of, .. } => copied(of), Solid::Model(_) => true, _ => false }
+}
+
+/// Bodies that lie in one another as one.
+fn one(b: Manifold) -> Manifold {
+    let parts = b.decompose();
+    if parts.len() < 2 { b } else { Manifold::batch_boolean(&parts, OpType::Add) }
 }
 
 /// What was made of a mesh, no point of it farther from it than `by` or so, with the marks that were on it.
@@ -508,7 +521,7 @@ fn round_off(m: &Mesh, sharp: f64) -> Mesh {
 }
 
 /// Every triangle split in four until none has an edge longer than `edge`.
-fn dense(m: Mesh, edge: f32) -> Made {
+pub(crate) fn dense(m: Mesh, edge: f32) -> Made {
     let mut t = plain(&m);
     loop {
         let long = t.tris().map(|v| (0..3).map(|k| len(sub(t.positions[v[k] as usize], t.positions[v[(k + 1) % 3] as usize]))).fold(0., f32::max)).fold(0., f32::max);
@@ -788,5 +801,6 @@ pub fn files_of<'a>(s: &'a Shape, out: &mut Vec<&'a str>) {
             f.base.iter().map(|b| b.path.as_str()).chain(f.weights.as_deref()).for_each(|p| if !out.contains(&p) { out.push(p) });
             f.parts.iter().for_each(|p| files_of(&p.part.shape, out));
         }
+        Solid::Model(o) => crate::model::each(o, &mut |s| files_of(s, out)),
     }
 }

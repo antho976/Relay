@@ -309,7 +309,7 @@ pub(crate) fn add_part(this: Value, b: &Bound, shape: Shape, mat: String, xf: Xf
     } else {
         uv_default
     };
-    let inside = if b.fname == "add" { b.get("inside").map(|_| b.string("inside", "")).transpose()? } else { None };
+    let inside = if b.fname == "add" && b.names.contains(&"inside") { b.get("inside").map(|_| b.string("inside", "")).transpose()? } else { None };
     let part = Part {
         shape,
         mat,
@@ -564,10 +564,11 @@ fn asset_methods(builder: &mut MethodsBuilder) {
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
         const N: &[&str] = &["shape", "mat", "at", "rot", "m", "inside", "grain", "uv", "wear_all", "offset", "uvscale"];
+        if crate::star_world::added(this, &args.items, &kwargs, eval)? { return Ok(this) }
         let b = bind("add", N, 2, &args.items, &kwargs)?;
         let shape = crate::star_solid::shape_of(b.get("shape").unwrap_or(Value::new_none()), "add() `shape`")?;
         let xf = b.place(eval.heap())?;
-        let uv = crate::cloth::uv_of(&shape);
+        let uv = crate::model::uv_of(&shape);
         add_part(this, &b, shape, b.string("mat", "")?, xf, uv, eval)?;
         Ok(this)
     }
@@ -660,16 +661,22 @@ fn asset_methods(builder: &mut MethodsBuilder) {
         #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
-        const N: &[&str] = &["collide", "ao", "sharp", "lods", "shatter", "tris"];
+        const N: &[&str] = &["collide", "ao", "sharp", "lods", "shatter", "tris", "hulls"];
         let b = bind("done", N, 0, &args.items, &kwargs)?;
         let collide = match b.string("collide", "hull")?.as_str() {
             "hull" => Collide::Hull,
             "boxes" => Collide::Boxes,
             "mesh" => Collide::Mesh,
-            other => anyhow::bail!("done() `collide` should be \"hull\", \"boxes\" or \"mesh\", not {other:?}"),
+            "box" => Collide::Box,
+            "ball" | "sphere" => Collide::Ball,
+            "capsule" => Collide::Capsule,
+            "convex" => Collide::Convex(b.uint("hulls", 8, 1)?.min(64) as u8),
+            "none" => Collide::No,
+            other => anyhow::bail!("done() `collide` should be \"hull\" (one round it all), \"convex\" (up to hulls=8 that follow it), \"box\", \"ball\", \"capsule\", \"boxes\" (your own hull() boxes), \"mesh\" or \"none\", not {other:?}"),
         };
         let heap = eval.heap();
-        let lods = b.get("lods").map_or(Ok(Vec::new()), |v| list(v, heap, "done() `lods`"))?;
+        let auto = b.get("lods").is_some_and(|v| v.unpack_str() == Some("auto"));
+        let lods = b.get("lods").filter(|_| !auto).map_or(Ok(Vec::new()), |v| list(v, heap, "done() `lods`, shares of the triangles such as [.5, .2] or \"auto\","))?;
         let shatter = match b.get("shatter") {
             None => None,
             Some(v) => Some(v.downcast_ref::<crate::star_solid::ShatterValue>().ok_or_else(|| anyhow::anyhow!("done() `shatter` should be made by shatter(n, ...)"))?.0.clone()),
@@ -678,6 +685,8 @@ fn asset_methods(builder: &mut MethodsBuilder) {
         if d.lods.iter().any(|l| *l <= 0. || *l >= 1.) {
             anyhow::bail!("done() `lods` are shares of the triangles, such as [.5, .2]");
         }
+        // How many triangles there are to share out is known when it is built: 0 stands for that.
+        let d = if auto { Done { lods: vec![0.], ..d } } else { d };
         let s = store(eval)?;
         let h = this.downcast_ref::<AssetHandle>().ok_or_else(|| anyhow::anyhow!("not an Asset"))?;
         let span = here(eval, &s.file);

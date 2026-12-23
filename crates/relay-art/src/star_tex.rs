@@ -607,9 +607,9 @@ pub fn tex(builder: &mut GlobalsBuilder) {
         Ok(FieldValue(Field::Part))
     }
 
-    /// What the shape was marked with where it was worked, 0 to 1: "broken", "edge", "low" (pits, cracks, tool marks), "run" (melted). 0 where it has no such mark.
+    /// What the shape was marked with where it was worked, 0 to 1: "broken", "edge", "low" (pits, cracks, tool marks), "run" (melted); on land "rock", "soil", "flow" (water) and "high". 0 where it has no such mark.
     fn mark(name: &str) -> anyhow::Result<FieldValue> {
-        const ALL: [&str; 4] = ["broken", "edge", "low", "run"];
+        const ALL: [&str; 9] = ["broken", "edge", "low", "run", "rock", "soil", "flow", "high", "wind"];
         if !ALL.contains(&name) {
             anyhow::bail!("mark() is one of {}, not {name:?}", ALL.join(", "));
         }
@@ -658,7 +658,7 @@ pub fn tex(builder: &mut GlobalsBuilder) {
 
     /// A ready material by name, one of `mats::NAMES`.
     fn like<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, heap: Heap<'v>) -> anyhow::Result<MatValue> {
-        let b = bind("like", &["name", "kind", "color", "wear", "dirt", "age", "moss", "damp", "rough", "scale", "seed", "rust", "heat", "weave", "under"], 1, &args.items, &kwargs)?;
+        let b = bind("like", &["name", "kind", "color", "wear", "dirt", "age", "moss", "damp", "rough", "scale", "seed", "rust", "heat", "weave", "under", "snow"], 1, &args.items, &kwargs)?;
         let share = |n: &str, d: f64| b.f64(n, d).and_then(|v| if (0. ..=1.).contains(&v) { Ok(v) } else { anyhow::bail!("{} is from 0 to 1, not {v}", b.what(n)) });
         let weave = b.string("weave", "plain")?;
         if !["plain", "twill", "denim", "knit"].contains(&weave.as_str()) {
@@ -679,7 +679,8 @@ pub fn tex(builder: &mut GlobalsBuilder) {
             wear: share("wear", 0.4)?,
             dirt: share("dirt", 0.4)?,
             age: share("age", 0.4)?,
-            moss: maybe("moss")?,
+            // On land it is snow that lies on top: 0 none, 1 down to its foot.
+            moss: maybe(if name == "land" { "snow" } else { "moss" })?,
             damp: share("damp", 0.)?,
             heat: share("heat", 0.)?,
             rough: b.get("rough").map(|_| share("rough", 0.5)).transpose()?,

@@ -67,16 +67,27 @@ pub fn is_fine(s: &Shape) -> bool {
     let Shape::Solid(s) = s else { return false };
     match &**s {
         Solid::Sculpt(_) => true,
+        Solid::Model(o) => matches!(&**o, crate::model::Op::Grown(g) if g.fine()),
         Solid::Mix { of, with, .. } => is_fine(of) || with.iter().any(is_fine),
         Solid::Moved { of, .. } | Solid::Bevel { of, .. } | Solid::Thicken { of, .. } | Solid::Smooth { of, .. } | Solid::Dense { of, .. } | Solid::Warp { of, .. } | Solid::Rough { of, .. } => is_fine(of),
         _ => false,
     }
 }
 
+/// How many triangles a stone wants which nobody asked a number of.
+fn usual(s: &Shape) -> Option<u32> {
+    let Shape::Solid(s) = s else { return None };
+    match &**s {
+        Solid::Model(o) => match &**o { crate::model::Op::Grown(g) => g.tris(), _ => None },
+        Solid::Moved { of, .. } => usual(of),
+        _ => None,
+    }
+}
+
 /// The fine body a shape is made of, with how many triangles `fewer()` asks of it (none: as many as suit it).
 pub fn fine(s: &Shape) -> Option<(Shape, Option<u32>)> {
     if is_fine(s) {
-        return Some((s.clone(), None));
+        return Some((s.clone(), usual(s)));
     }
     let Shape::Solid(s) = s else { return None };
     match &**s {
@@ -445,7 +456,7 @@ fn dressed(mut m: Mesh, of: &Mesh) -> Mesh {
 }
 
 /// Fields of the paint worked out at a net's points.
-fn numbers(net: &Net, normals: &[V3], fields: &[&Field], cell: f32) -> Vec<Vec<f32>> {
+pub(crate) fn numbers(net: &Net, normals: &[V3], fields: &[&Field], cell: f32) -> Vec<Vec<f32>> {
     let mut named: Vec<&Field> = Vec::new();
     fields.iter().for_each(|f| f.each(&mut |x| if !named.contains(&x) { named.push(x) }));
     let body = net.clone().mesh();
