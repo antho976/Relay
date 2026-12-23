@@ -35,6 +35,17 @@ fn outline(name: &str) -> Option<&'static str> {
         "file-ts" => "M5 5 h14 M12 5 v15",
         "file-video" => "M3 6 h18 v12 H3 z M10 9.5 v5 l4.5 -2.5 z",
         "file-web" => "M9 6 l-6 6 l6 6 M15 6 l6 6 l-6 6",
+        // The design's strip and its list of layers: a corner's radius, how solid a layer is, and
+        // what each kind of layer is.
+        "corner" => "M4 20 V12 a8 8 0 0 1 8 -8 h8",
+        "opacity" => "M12 3 a9 9 0 1 0 0 18 a9 9 0 0 0 0 -18 z M12 3 v18 M12 8 h7.5 M12 12 h9 M12 16 h7.5",
+        "shape-frame" => "M7 3 v18 M17 3 v18 M3 7 h18 M3 17 h18",
+        "shape-group" => "M3 8 V3 h5 M16 3 h5 v5 M21 16 v5 h-5 M8 21 H3 v-5",
+        "shape-rect" => "M4 5 h16 v14 H4 z",
+        "shape-ellipse" => "M12 4 a8 8 0 1 0 0 16 a8 8 0 0 0 0 -16 z",
+        "shape-line" => "M5 19 L19 5",
+        "shape-text" => "M5 7 V4 h14 v3 M12 4 v16 M9 20 h6",
+        "shape-polygon" => "M12 4 l9 16 H3 z",
         // Sound off: the speaker of `volume` with a cross where its waves were.
         "volume-x" => "M11 5 6 9H2v6h4l5 4z M16 9 l6 6 M22 9 l-6 6",
         // A chat's pull request (the side list): open, merged, closed, and its branch deleted.

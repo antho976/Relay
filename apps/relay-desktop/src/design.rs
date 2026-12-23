@@ -6,11 +6,18 @@
 //! (`design.changed`), only while the tab is in view. It opens on the first artboard, and goes to
 //! the one the chat's agent last drew on when that is out of view. Drag moves the page, the wheel
 //! scrolls it (zooms with Ctrl), `+` and `-` and their keys at the top right zoom, `0` and the
-//! zoom between them show the whole page, a double click or a click on an artboard's name shows
-//! that artboard. The key after them puts the design in a window of its own, full screen ([`Own`]);
-//! Esc there, or closing it, brings it back to the panel. A click picks the layer under it, a second click the one that holds it; what is typed in the field under the canvas is said
-//! to the chat (`chat.write` with `about`): the chat shows the words under the layer's name, and
-//! the agent is told which layer by its id.
+//! zoom between them show the whole page, a double click (on what is no text) or a click on an
+//! artboard's name shows that artboard. The key after them puts the design in a window of its own, full screen ([`Own`]);
+//! Esc there, or closing it, brings it back to the panel. A click picks the layer under it, a second
+//! click the one that holds it, and Shift adds a layer or takes it away; what is typed in the field
+//! under the canvas is said to the chat (`chat.write` with `about`): the chat shows the words under
+//! the layer's name, and the agent is told which layers by their ids.
+//!
+//! The person edits the page too. What a press takes hold of, what a drag shows and how an edit is
+//! sent and undone are in `design/edit.rs`, what a drag comes to in `design/moves.rs`, what is drawn
+//! over the page for it in `design/marks.rs`; a text written in place in `design/words.rs`, the
+//! numbers of what is picked in `design/strip.rs`, the tree of layers in `design/layers.rs`, a
+//! page's motion in `design/moving.rs`, and naming and deleting designs in `design/shelf.rs`.
 //!
 //! A frame with a 3D model (`solids.rs`) is turned by dragging it, seen in depth or flat with the
 //! two keys over it (`3` and `2` from the keyboard, the arrows turn it), and a second click on it
@@ -19,8 +26,16 @@
 //! While the chat's agent writes a `design.draw` call, what it has written so far is drawn
 //! (`relay_bus::design::draft`): the edits its markup stands for, run on a copy of the page,
 //! every time more of it arrives. The call's answer, and the page read again, take its place.
+mod edit;
+mod layers;
+mod marks;
+mod moves;
+mod moving;
+mod shelf;
+mod strip;
+mod words;
+
 use crate::canvas::{Fonts, Paint, Picture};
-use crate::changes::ago;
 use crate::chat::model_name;
 use crate::icons::icon;
 use crate::link::Link;
@@ -29,8 +44,8 @@ use crate::terminal::corner;
 use crate::solids::{Job, Playing, Solids, said};
 use crate::theme::*;
 use gpui::{
-    AnyWindowHandle, App, Bounds, Context, Div, Entity, FocusHandle, Focusable, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
-    RenderImage, ScrollEvent, SharedString, Subscription, WeakEntity, Window, anchored, canvas, deferred, div, font, outline, prelude::*, px, relative, rgb, size,
+    AnyWindowHandle, App, Bounds, Context, Div, Entity, FocusHandle, Focusable, Hsla, KeyBinding, KeyDownEvent, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
+    RenderImage, ScrollEvent, SharedString, Subscription, WeakEntity, Window, anchored, canvas, deferred, div, font, prelude::*, px, relative, rgb, size,
 };
 use gpui_component::input::{InputEvent, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement as _;
@@ -47,6 +62,13 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
+
+/// The canvas's keys that the kit's Root would take for itself.
+const CONTEXT: &str = "Design";
+gpui::actions!(design, [Next, Before]);
+
+/// A page and where its layers stand.
+type Drawn = (Rc<Scene>, Rc<Placed>);
 
 /// Room left round what is fitted to the tab.
 const MARGIN: f64 = 40.;
@@ -130,6 +152,38 @@ fn named(scene: &Scene, placed: &Placed, page: &str, board: &str, zoom: f64) -> 
     scene.children(page).iter().all(|other| other == board || !placed.rect(other).is_some_and(|other| other.intersects(&name))).then_some(name)
 }
 
+/// What the chat and its agent are told of the layers a message is about: the chat shows the words
+/// under their names, and the agent is told which they are by their ids. `part` is the part picked
+/// of the one layer's 3D model.
+fn about(title: &str, id: i64, nodes: &[&Node], part: Option<&str>) -> Option<Value> {
+    let (first, more) = nodes.split_first()?;
+    let part = part.filter(|_| first.model.is_some() && more.is_empty());
+    // The engine takes a label of at most 120 characters and 2000 told: a design and a layer
+    // may each be named in 200, and a model's part in any number. Cut, they still name them.
+    let cut = |words: String, most: usize| if words.chars().count() <= most { words } else { format!("{}\u{2026}", words.chars().take(most - 1).collect::<String>()) };
+    let named = |node: &&Node| format!("{} ({} \"{}\")", node.id, node_caption(node).to_lowercase(), cut(display_name(node), 60));
+    let also = if more.is_empty() { String::new() } else { format!(" and {} more", more.len()) };
+    // As many as fit are named, and the rest counted.
+    let mut layers = String::new();
+    let mut left = nodes.len();
+    for node in nodes {
+        let name = named(node);
+        if layers.chars().count() + name.chars().count() > 1400 {
+            break;
+        }
+        layers.push_str(if layers.is_empty() { "" } else { ", " });
+        layers.push_str(&name);
+        left -= 1;
+    }
+    let rest = if left > 0 { format!(" and {left} more") } else { String::new() };
+    let (picked, noun, them) = if more.is_empty() { ("a layer".to_string(), "layer", "it") } else { (format!("{} layers", nodes.len()), "layers", "them") };
+    Some(json!({
+        "label": cut(format!("{title} \u{b7} {}{also}{}", display_name(first), part.map(|part| format!(" \u{b7} {part}")).unwrap_or_default()), 120),
+        "told": cut(format!("The person wrote this on the design canvas, with {picked} picked: design \"{title}\" (design_id {id}), {noun} {layers}{rest}{}. Read {them} with design.read and change {them} with design.draw.",
+            part.map(|part| format!(", the part \"{part}\" of its 3D model")).unwrap_or_default()), 2000),
+    }))
+}
+
 /// What the canvas brings into view when it next paints.
 #[derive(Clone)]
 enum Fit {
@@ -170,7 +224,8 @@ struct Shown {
     /// The page it was before the last change read, and where its nodes stood: what a change
     /// did not touch stands there still.
     was: Option<(Rc<Scene>, Rc<Placed>)>,
-    selected: Option<String>,
+    /// The layers picked, in the order they were.
+    selected: Vec<String>,
     pictures: Rc<HashMap<String, Picture>>,
     /// The parts the design keeps, each name with its markup: a drawing may place them.
     parts: BTreeMap<String, String>,
@@ -229,6 +284,12 @@ pub struct Design {
     field: Option<(Entity<TextareaState>, Subscription)>,
     /// The window it was last drawn in: the field and the fonts are that window's.
     drawn_in: Option<AnyWindowHandle>,
+    /// The person's own edits: what a press holds, what waits to be sent, what can be undone.
+    hand: edit::Hand,
+    /// What was named and deleted in the list of designs.
+    shelf: shelf::Shelf,
+    /// How high what stands at the canvas's foot is, for a picked layer.
+    foot: Rc<Cell<Pixels>>,
 }
 
 /// The designs that are in windows of their own, by their chat's session.
@@ -350,6 +411,7 @@ pub fn give_back() {
 
 impl Drop for Design {
     fn drop(&mut self) {
+        self.send_rest();
         self.shown = None;
         give_back();
     }
@@ -379,11 +441,12 @@ impl Design {
                 std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/geist-latin-700-normal.ttf").as_slice()),
                 std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/sora-latin-600-normal.ttf").as_slice()),
             ]);
+            cx.bind_keys([KeyBinding::new("tab", Next, Some(CONTEXT)), KeyBinding::new("shift-tab", Before, Some(CONTEXT))]);
         });
         let mut design = Design {
             link, chat: chat.clone(), list: Vec::new(), of: None, projects: Vec::new(), choosing: false, shown: None, picking: false, error: None, reading: false, reads: 0, stale: false, fonts: None,
             camera: Rc::new(Cell::new(Camera::default())), fit: Rc::new(Cell::new(None)), drew: None, goes: None, draft: None, writes: false, spot: Rc::new(Cell::new(None)), press: None, focus: cx.focus_handle(), field: None, drawn_in: None,
-            solids: Rc::default(), turning: None, hovered: None, part: None, clips: None, scrubs: None, slider: Rc::default(), waits: false,
+            solids: Rc::default(), turning: None, hovered: None, part: None, clips: None, scrubs: None, slider: Rc::default(), waits: false, hand: edit::Hand::default(), shelf: shelf::Shelf::default(), foot: Rc::new(Cell::new(px(44.))),
         };
         match open {
             Some((id, layer)) => design.go(id, layer, cx),
@@ -401,7 +464,10 @@ impl Design {
     /// The engine said a design of this project changed or went. One this chat's agent changed
     /// is the one to show.
     pub fn changed(&mut self, payload: &Value, cx: &mut Context<Self>) {
-        self.stale = true;
+        // An edit made here is told of too: the page shows it already.
+        if self.heard(payload) {
+            self.stale = true;
+        }
         if payload["updated_by"].as_str() == Some(self.chat.session.as_str()) && payload["deleted_at"].is_null() && let Some(id) = payload["id"].as_i64() {
             if let Some(layer) = payload["touched"].as_array().and_then(|touched| touched.iter().find_map(Value::as_str)) {
                 self.drew = Some(layer.to_string());
@@ -447,7 +513,9 @@ impl Design {
         let drawn = drew.clone();
         let had: HashSet<String> = self.shown.as_ref().map(|shown| shown.pictures.keys().cloned().collect()).unwrap_or_default();
         // The page on the canvas, when it is the one to read again: only what changed on it is.
-        let held = self.shown.as_ref().filter(|shown| shown.id != UNMADE && wanted.as_ref().is_some_and(|(id, page)| *id == shown.id && page.as_ref().is_none_or(|page| *page == shown.page)))
+        // One with an edit the engine refused is read whole.
+        let (serial, on) = (self.hand.serial, self.shown.as_ref().map(|shown| (shown.id, shown.page.clone())));
+        let held = self.shown.as_ref().filter(|shown| !self.hand.whole && shown.id != UNMADE && wanted.as_ref().is_some_and(|(id, page)| *id == shown.id && page.as_ref().is_none_or(|page| *page == shown.page)))
             .map(|shown| (shown.page.clone(), shown.rev, (*shown.scene).clone()));
         cx.spawn(async move |this, cx| {
             let read = cx.background_executor().spawn(async move {
@@ -491,6 +559,21 @@ impl Design {
                     return cx.background_executor().spawn(async { give_back() }).detach();
                 }
                 design.reading = false;
+                // The person's hand is on the page, or was since this read began: what it says is
+                // older than what they see. It is read again when the hand is off.
+                if design.holds() || design.hand.serial != serial {
+                    let same = matches!(&read, Ok((_, Some(opened))) if on.as_ref().is_some_and(|(id, page)| *id == opened.got.design.id && *page == opened.page));
+                    if same {
+                        (design.stale, design.drew) = (true, design.drew.take().or(drew));
+                        if let Ok(((rows, _), _)) = read {
+                            design.list = rows;
+                        }
+                        if goes {
+                            design.picking = false;
+                        }
+                        return cx.notify();
+                    }
+                }
                 // The page as the engine has it takes the drawing's place; one still being
                 // written is drawn on it again when more of it arrives.
                 design.draft = None;
@@ -538,7 +621,13 @@ impl Design {
                                 }
                                 let was = before.as_ref().filter(|_| whole.is_none()).and_then(|shown| Some((shown.scene.clone(), shown.placed.clone()?)));
                                 let kept = before.as_ref().map(|shown| shown.pages.clone()).unwrap_or_default();
-                                let selected = before.and_then(|shown| shown.selected).filter(|id| scene.node(id).is_some());
+                                let mut selected = before.map(|shown| shown.selected).unwrap_or_default();
+                                selected.retain(|id| scene.node(id).is_some());
+                                if on.as_ref().is_none_or(|on| on.0 != id) {
+                                    design.hand.renew();
+                                }
+                                design.hand.landed += 1;
+                                design.hand.whole = false;
                                 design.shown = Some(Shown {
                                     id, title: got.design.title, pages: whole.unwrap_or(kept), page, rev: got.design.rev, scene: Rc::new(scene), placed: None, was, selected,
                                     pictures: Rc::new(pictures), parts: got.parts,
@@ -607,7 +696,7 @@ impl Design {
                 let page: Vec<Node> = serde_json::from_value(json!([{"id": "page-1", "kind": "page"}])).unwrap_or_default();
                 self.shown = Some(Shown {
                     id: UNMADE, title: "New design".to_string(), pages: vec![("page-1".to_string(), "Page 1".to_string())], page: "page-1".to_string(),
-                    rev: 0, scene: Rc::new(Scene::new(page)), placed: None, was: None, selected: None, pictures: Rc::new(HashMap::new()), parts: BTreeMap::new(),
+                    rev: 0, scene: Rc::new(Scene::new(page)), placed: None, was: None, selected: Vec::new(), pictures: Rc::new(HashMap::new()), parts: BTreeMap::new(),
                 });
                 self.picking = false;
                 self.draft = None;
@@ -660,6 +749,15 @@ impl Design {
         }
     }
 
+    /// Tab and Shift Tab: the layer beside, when the canvas has the keyboard; the window's otherwise.
+    fn beside(&mut self, by: i64, window: &mut Window, cx: &mut Context<Self>) {
+        if self.focus.is_focused(window) && self.editable() && !self.hand.drags() {
+            self.act(edit::Act::Beside(by), window, cx);
+        } else {
+            cx.propagate();
+        }
+    }
+
     /// The whole page in view.
     fn fit(&mut self, cx: &mut Context<Self>) {
         self.fit.set(Some(Fit::Page));
@@ -676,11 +774,12 @@ impl Design {
     }
 
     /// The page as the canvas draws it: the drawing under way, once it is placed, else the page.
-    fn drawn(&self) -> Option<(Rc<Scene>, Rc<Placed>)> {
+    fn drawn(&self) -> Option<Drawn> {
         let shown = self.shown.as_ref()?;
         match &self.draft {
             Some(Drafted { scene, placed: Some(placed), .. }) => Some((scene.clone(), placed.clone())),
-            _ => Some((shown.scene.clone(), shown.placed.clone()?)),
+            // An edit under way is drawn as it will be left.
+            _ => self.hand.preview.clone().map_or_else(|| Some((shown.scene.clone(), shown.placed.clone()?)), Some),
         }
     }
 
@@ -693,36 +792,46 @@ impl Design {
     }
 
     /// A click at `at`: the deepest layer under it, or with that one picked already, the one
-    /// that holds it.
-    fn pick(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
-        let (Some(under), Some((scene, placed))) = (self.under(at), self.drawn()) else { return };
-        let (Some(spot), Some(shown)) = (self.spot.get(), self.shown.as_mut()) else { return };
+    /// that holds it. With Shift it is picked as well as the others, or no more.
+    fn pick(&mut self, at: Point<Pixels>, shift: bool, cx: &mut Context<Self>) {
+        self.settle(cx);
+        if self.hand.motion.stop() {
+            return cx.notify();
+        }
+        let (Some(under), Some((scene, placed)), Some((_, (x, y)))) = (self.under(at), self.drawn(), self.point(at)) else { return };
+        let Some(shown) = self.shown.as_mut() else { return };
         let camera = self.camera.get();
-        let (x, y) = camera.to_page(f64::from(f32::from(at.x - spot.origin.x)), f64::from(f32::from(at.y - spot.origin.y)));
         // A click on an artboard's name shows that artboard.
         let named = scene.children(&shown.page).iter().find(|id| {
             scene.node(id).is_some_and(|node| node.kind == NodeKind::Frame) && named(&scene, &placed, &shown.page, id, camera.zoom).is_some_and(|name| name.contains(x, y))
         });
-        if let Some(board) = named {
-            self.fit.set(Some(Fit::Node(board.clone())));
-            shown.selected = Some(board.clone());
-            self.part = None;
+        let had = self.part.take();
+        self.hand.hover = None;
+        if shift {
+            if let Some(id) = named.or(under.last()) {
+                shown.selected = moves::toggled(&scene, std::mem::take(&mut shown.selected), id);
+            }
             return cx.notify();
         }
+        if let Some(board) = named {
+            self.fit.set(Some(Fit::Node(board.clone())));
+            shown.selected = vec![board.clone()];
+            return cx.notify();
+        }
+        let one = if let [id] = shown.selected.as_slice() { Some(id.clone()) } else { None };
         // A click on a model that is picked already picks the part under it.
-        let had = self.part.take();
-        if let Some(id) = under.last().filter(|id| shown.selected.as_ref() == Some(*id)) && let Some(model) = scene.node(id).and_then(|node| node.model.as_deref()) && let Some(r) = placed.rect(id) {
+        if let Some(id) = under.last().filter(|id| one.as_ref() == Some(*id)) && let Some(model) = scene.node(id).and_then(|node| node.model.as_deref()) && let Some(r) = placed.rect(id) {
             let size = [r.w * camera.zoom, r.h * camera.zoom].map(|side| side as f32);
             self.part = self.solids.borrow().part(id, model, size, [((x - r.x) / r.w) as f32, ((y - r.y) / r.h) as f32]).filter(|part| had.as_ref() != Some(part));
             if self.part.is_some() {
                 return cx.notify();
             }
         }
-        let held = shown.selected.as_ref().and_then(|picked| under.iter().position(|id| id == picked));
+        let held = one.and_then(|picked| under.iter().position(|id| *id == picked));
         shown.selected = match held {
             Some(at) if at > 0 => under.get(at - 1).cloned(),
             _ => under.last().cloned(),
-        };
+        }.into_iter().collect();
         cx.notify();
     }
 
@@ -738,9 +847,14 @@ impl Design {
         self.shown.as_ref()?.scene.node(id)?.model.as_deref()
     }
 
+    /// The layer picked, when it is one.
+    fn single(&self) -> Option<String> {
+        if let [id] = self.picked() { Some(id.clone()) } else { None }
+    }
+
     /// The model the keys are for: the picked one, else the one under the pointer.
     fn held(&self) -> Option<String> {
-        self.shown.as_ref().and_then(|shown| shown.selected.clone()).filter(|id| self.model(id).is_some()).or_else(|| self.hovered.clone())
+        self.single().filter(|id| self.model(id).is_some()).or_else(|| self.hovered.clone())
     }
 
     /// Shows a model in depth or flat.
@@ -817,17 +931,8 @@ impl Design {
     fn tell(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (Some((field, _)), Some(shown)) = (&self.field, &self.shown) else { return };
         let words = field.read(cx).value().trim().to_string();
-        let Some(node) = shown.selected.as_ref().and_then(|id| shown.scene.node(id)).filter(|_| !words.is_empty()) else { return };
-        // The chat shows the words under the layer's name; the agent is told which layer by its id.
-        let part = self.part.as_ref().filter(|_| node.model.is_some());
-        // The engine takes a label of at most 120 characters and 2000 told: a design and a layer
-        // may each be named in 200, and a model's part in any number. Cut, they still name them.
-        let cut = |words: String, most: usize| if words.chars().count() <= most { words } else { format!("{}\u{2026}", words.chars().take(most - 1).collect::<String>()) };
-        let about = json!({
-            "label": cut(format!("{} \u{b7} {}{}", shown.title, display_name(node), part.map(|part| format!(" \u{b7} {part}")).unwrap_or_default()), 120),
-            "told": cut(format!("The person wrote this on the design canvas, with a layer picked: design \"{}\" (design_id {}), layer {} ({} \"{}\"){}. Read it with design.read and change it with design.draw.",
-                shown.title, shown.id, node.id, node_caption(node).to_lowercase(), display_name(node), part.map(|part| format!(", the part \"{part}\" of its 3D model")).unwrap_or_default()), 2000),
-        });
+        let nodes: Vec<&Node> = shown.selected.iter().filter_map(|id| shown.scene.node(id)).collect();
+        let Some(about) = about(&shown.title, shown.id, &nodes, self.part.as_deref()).filter(|_| !words.is_empty()) else { return };
         field.update(cx, |field, cx| field.set_value("", window, cx));
         let (link, session, said) = (self.link.clone(), self.chat.session.clone(), words.clone());
         cx.spawn_in(window, async move |this, cx| {
@@ -890,20 +995,13 @@ impl Design {
         let mut list = div().w_full().flex().flex_col().child(div().w_full().flex().items_center().gap(px(8.))
             .child(div().flex_1().child(heading("Designs", self.list.len().to_string())))
             .children((self.projects.len() > 1).then(|| self.project_key(cx))));
-        if self.list.is_empty() && !self.reading {
+        list = list.children(self.deleted(cx));
+        if self.list.is_empty() && !self.reading && self.shelf.is_empty() {
             list = list.child(quiet(if self.of.is_some() { "No design in this project yet." } else { "No design in this project yet. Ask for one in the chat and it is drawn here." }));
         }
         for (at, row) in self.list.iter().enumerate() {
             let Some(id) = row["id"].as_i64() else { continue };
-            let open = self.shown.as_ref().is_some_and(|shown| shown.id == id);
-            let layers = row["nodes"].as_i64().unwrap_or(0) - row["pages"].as_i64().unwrap_or(0);
-            list = list.child(div().id(("design", at)).w_full().h(px(30.)).px(px(8.)).mx(px(-8.)).flex().items_center().gap(px(8.)).rounded(px(8.)).cursor_pointer()
-                .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in)
-                .when(open, |row| row.bg(rgb(SELECTED))).hover(|row| row.bg(rgb(HOVER)))
-                .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).child(SharedString::from(row["title"].as_str().unwrap_or_default().to_string())))
-                .child(div().flex_none().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3))
-                    .child(format!("{layers} {} \u{b7} {}", if layers == 1 { "layer" } else { "layers" }, ago(row["updated_at"].as_str().unwrap_or_default()))))
-                .on_click(cx.listener(move |design, _, _, cx| design.read(Some((id, None)), cx))));
+            list = list.child(self.design_row(at, id, row, cx));
         }
         div().size_full().px(px(14.)).overflow_y_scrollbar().child(list)
     }
@@ -981,7 +1079,7 @@ pub fn over(id: impl Into<gpui::ElementId>, label: impl Into<SharedString>, on: 
 impl Render for Design {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Read again only while somebody looks.
-        if self.stale && !self.reading {
+        if self.stale && !self.reading && !self.holds() {
             self.read(None, cx);
         }
         if let Some(refused) = &self.error && self.shown.is_none() {
@@ -999,6 +1097,9 @@ impl Render for Design {
         let here = window.window_handle();
         let typed = if self.drawn_in != Some(here) {
             self.drawn_in = Some(here);
+            self.finish(true, window, cx);
+            self.settle(cx);
+            self.hand.strip.renew();
             self.fonts = None;
             self.field.take().map(|(field, _)| field.read(cx).value().to_string()).filter(|typed| !typed.is_empty())
         } else {
@@ -1031,8 +1132,15 @@ impl Render for Design {
         let page_placed = shown.placed.clone().expect("placed above");
         let (scene, placed) = match &mut self.draft {
             Some(drawn) => (drawn.scene.clone(), drawn.placed.get_or_insert_with(|| Rc::new(timed("draft place", || place_again(&drawn.scene, &shown.page, &*fonts, &shown.scene, &page_placed)))).clone()),
-            None => (shown.scene.clone(), page_placed),
+            // An edit under way is drawn as it will be left.
+            None => self.hand.preview.clone().unwrap_or_else(|| (shown.scene.clone(), page_placed)),
         };
+        // Its motion under way, the page is drawn as it stands at this moment.
+        let (scene, placed) = self.posed(&(scene.clone(), placed.clone()), cx).unwrap_or((scene, placed));
+        self.write_strip(window, cx);
+        self.list_layers();
+        let play = self.play_key(cx);
+        let Some(shown) = self.shown.as_ref() else { return div().into_any_element() };
         let camera = self.camera.get();
         let boards = scene.children(&shown.page).iter().filter(|id| scene.node(id).is_some_and(|node| node.kind == NodeKind::Frame)).count();
         let layers = scene.len().saturating_sub(1);
@@ -1042,7 +1150,8 @@ impl Render for Design {
         let agent = self.chat.model.as_deref().map_or("The agent".to_string(), model_name);
         let drawing = (self.writes || self.draft.is_some()).then(|| format!("{agent} is drawing"));
 
-        let (page, pictures, selected) = (shown.page.clone(), shown.pictures.clone(), shown.selected.clone());
+        let (page, pictures, picked) = (shown.page.clone(), shown.pictures.clone(), shown.selected.clone());
+        let selected = if let [id] = picked.as_slice() { Some(id.clone()) } else { None };
         let (solids, part, this) = (self.solids.clone(), self.part.clone(), cx.weak_entity());
         // The keys of the model that is picked or under the pointer, at its top right corner.
         let held = selected.clone().filter(|id| scene.node(id).is_some_and(|node| node.model.is_some())).or_else(|| self.hovered.clone());
@@ -1059,7 +1168,7 @@ impl Render for Design {
             // The play bar along its foot, over the field that tells the agent about a picked layer.
             let tall = f64::from(f32::from(spot.size.height));
             let (from, until) = (left.max(0.), right.min(wide));
-            let foot = (tall - foot).max(if shown.selected.is_some() { 64. } else { 0. });
+            let foot = (tall - foot).max(if picked.is_empty() { 0. } else { f64::from(f32::from(self.foot.get())) + 20. });
             let bar = self.solids.borrow().playing(&id, model).filter(|_| deep && until - from >= 150.).map(|now| (now, px(from as f32 + 8.), px((until - from) as f32 - 16.), px(foot as f32 + 8.)));
             Some((id, deep, px((wide - right).max(0.) as f32 + 8.), px(top.max(0.) as f32 + 8.), bar))
         });
@@ -1068,7 +1177,8 @@ impl Render for Design {
         let page_ground = crate::canvas::ink(&ground, 1.);
         // What the tab writes on the page is read against the page's own colour, which is the design's.
         let light = relay_bus::design::parse_color(&ground).is_some_and(|[r, g, b, _]| 0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b) > 140.);
-        let (caption, picked): (Hsla, Hsla) = if light { (Hsla::from(rgb(GROUND)).opacity(0.62), rgb(GROUND).into()) } else { (rgb(INK3).into(), rgb(INK).into()) };
+        let caption = if light { Hsla::from(rgb(GROUND)).opacity(0.62) } else { rgb(INK3).into() };
+        let marks = self.marks(&(scene.clone(), placed.clone()));
         let middle = self.camera.clone();
         let drawn = canvas(
             // A canvas that changes size (a window of its own, full screen, the panel made wider)
@@ -1129,14 +1239,7 @@ impl Render for Design {
                         let line = window.text_system().shape_line(name, px(11.), &[run], None);
                         let _ = line.paint(on_screen.origin, px(14.), gpui::TextAlign::Left, None, window, cx);
                     }
-                    // The picked layer, outlined where it is drawn.
-                    if let Some(r) = selected.as_deref().and_then(|id| shapes::shown_rect(&scene, &placed, id)) {
-                        let around = paint.bounds(&r).dilate(px(2.));
-                        let mut edge = outline(around, picked, gpui::BorderStyle::Solid);
-                        edge.border_widths = gpui::Edges::all(px(1.5));
-                        edge.corner_radii = gpui::Corners::all(px(3.));
-                        window.paint_quad(edge);
-                    }
+                    marks.paint(camera, bounds.origin, window);
                 });
             },
         ).size_full();
@@ -1144,10 +1247,12 @@ impl Render for Design {
         let title = shown.title.clone();
         let pages: Vec<(String, String)> = if shown.pages.len() > 1 { shown.pages.clone() } else { Vec::new() };
         let (id, here) = (shown.id, shown.page.clone());
-        let mut top = div().w_full().h(px(36.)).flex_none().px(px(8.)).flex().items_center().gap(px(2.))
+        let mut top = div().w_full().h(px(36.)).flex_none().px(px(8.)).flex().items_center().gap(px(2.)).child(self.layers_key(cx))
             .child(over("designs", title, false).child(div().ml(px(4.)).child(icon("chevron-down", 12, INK3)))
                 .tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("Every design of this project").build(window, cx)).on_click(cx.listener(|design, _, _, cx| {
-                design.picking = true;
+                // Read again, for the times of what changed since.
+                (design.picking, design.stale) = (true, true);
+                design.hand.motion.stop();
                 cx.notify();
             })));
         for (at, (page, name)) in pages.into_iter().enumerate() {
@@ -1160,6 +1265,7 @@ impl Render for Design {
             // In a narrow room (beside another tab on a page) what it counts gives way first, so
             // the zoom keys stay.
             .child(div().min_w_0().truncate().mr(px(6.)).font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(status))
+            .children(play)
             // Zoom out, the whole page, zoom in; then the design on the whole screen.
             .child(corner("out", "minus", "Zoom out (-)").on_click(cx.listener(|design, _, _, cx| design.zoom(-1, cx))))
             .child(over("fit", format!("{:.0}%", camera.zoom * 100.), false).w(px(52.)).justify_center().font_family(MONO).text_size(px(11.5))
@@ -1167,33 +1273,70 @@ impl Render for Design {
             .child(corner("in", "plus", "Zoom in (+)").on_click(cx.listener(|design, _, _, cx| design.zoom(1, cx))))
             .children((!own).then(|| corner("full", "maximize", "Full screen").on_click(cx.listener(|design, _, _, cx| Own::open(cx.entity(), &design.chat, cx)))));
 
-        let said = shown.selected.as_ref().and_then(|id| shown.scene.node(id)).map(|node| {
+        let said = shown.selected.first().and_then(|id| shown.scene.node(id)).map(|node| {
             let agent = self.chat.model.as_deref().map_or("the agent".to_string(), model_name);
-            let part = self.part.as_ref().filter(|_| node.model.is_some()).map(|part| format!("{part} of ")).unwrap_or_default();
-            (format!("Tell {agent} what to change in {part}{}", display_name(node)), !field.read(cx).value().is_empty())
+            let part = self.part.as_ref().filter(|_| node.model.is_some() && picked.len() == 1).map(|part| format!("{part} of ")).unwrap_or_default();
+            let what = if picked.len() > 1 { format!("these {} layers", picked.len()) } else { display_name(node) };
+            (format!("Tell {agent} what to change in {part}{what}"), !field.read(cx).value().is_empty())
         });
-        let refused = self.error.clone();
+        let refused = self.hand.said.clone().or_else(|| self.error.clone());
+        let (strip, layers, foot) = (self.strip(window, cx), self.layers(cx), self.foot.clone());
+        let (words, menu) = (self.words(cx), self.hand.menu.as_ref().map(|(at, menu, _)| (*at, menu.clone())));
+        let way = self.hand.over.map(|(handle, turn)| handle.cursor(turn));
         let (keys, bar) = match keys {
             Some((id, deep, right, top, bar)) => (Some((id.clone(), deep, right, top)), bar.map(|(now, left, wide, foot)| self.bar(id, now, wide, cx).left(left).bottom(foot))),
             None => (None, None),
         };
-        div().size_full().flex().flex_col().child(top).child(div().id("design").w_full().flex_1().min_h_0().relative().track_focus(&self.focus)
+        div().size_full().flex().flex_col().child(top).child(div().w_full().flex_1().min_h_0().flex().children(layers).child(div().id("design").h_full().flex_1().min_w_0().relative().track_focus(&self.focus).key_context(CONTEXT)
+            .on_action(cx.listener(|design, _: &Next, window, cx| design.beside(1, window, cx)))
+            .on_action(cx.listener(|design, _: &Before, window, cx| design.beside(-1, window, cx)))
             .on_mouse_down(MouseButton::Left, cx.listener(|design, event: &MouseDownEvent, window, cx| {
+                // A press outside a text being written keeps it, and what the arrows moved is sent.
+                design.finish(true, window, cx);
+                design.settle(cx);
+                design.hand.said = None;
                 design.press = Some((event.position, false));
-                design.turning = design.model_at(event.position);
-                // A second click in place shows the artboard under it.
-                if event.click_count == 2 && let Some(under) = design.under(event.position).and_then(|under| under.into_iter().next()) {
-                    design.fit.set(Some(Fit::Node(under)));
-                    design.press = None;
-                }
+                // The canvas would take the keyboard for itself after this, from a field opened here.
                 window.focus(&design.focus, cx);
+                window.prevent_default();
+                let grabbed = design.grab(event.position, event.modifiers.shift, event.modifiers.alt);
+                design.turning = if design.pulls() { None } else { design.model_at(event.position) };
+                // A second click in place writes in the text under it, or shows the artboard.
+                if event.click_count == 2 && !event.modifiers.shift && let (Some(under), Some((scene, _))) = (design.under(event.position), design.page()) && !under.is_empty() {
+                    design.press = None;
+                    design.let_grip();
+                    match words::under(&scene, &under).filter(|_| design.editable()) {
+                        Some(id) => design.write_in(id, window, cx),
+                        None => design.fit.set(Some(Fit::Node(under[0].clone()))),
+                    }
+                } else if !grabbed {
+                    design.let_grip();
+                }
                 cx.notify();
+            }))
+            // The page is moved with the middle button wherever the press is, over what is picked too.
+            .on_mouse_down(MouseButton::Middle, cx.listener(|design, event: &MouseDownEvent, _, _| {
+                design.press = Some((event.position, false));
+                design.turning = None;
+                design.let_grip();
+            }))
+            .on_mouse_down(MouseButton::Right, cx.listener(|design, event: &MouseDownEvent, window, cx| {
+                window.prevent_default();
+                if !design.hand.drags() {
+                    design.offer(event.position, window, cx);
+                }
             }))
             .on_mouse_move(cx.listener(|design, event: &MouseMoveEvent, _, cx| {
                 if design.scrubs.is_some() {
                     return if event.pressed_button == Some(MouseButton::Left) { design.scrub(event.position, cx) } else { design.let_go(cx) };
                 }
-                let Some((from, moved)) = design.press.as_mut().filter(|_| event.pressed_button == Some(MouseButton::Left)) else {
+                let Some((from, moved)) = design.press.as_mut().filter(|_| matches!(event.pressed_button, Some(MouseButton::Left | MouseButton::Middle))) else {
+                    // The button was let go where the canvas could not hear it.
+                    if design.hand.drags() {
+                        design.press = None;
+                        design.drop_it(cx);
+                    }
+                    design.point_at(event.position, cx);
                     let over = design.model_at(event.position);
                     if over != design.hovered && design.clips.is_none() {
                         design.hovered = over;
@@ -1204,24 +1347,44 @@ impl Render for Design {
                 let by = event.position - *from;
                 if *moved || f32::from(by.x).hypot(f32::from(by.y)) > 3. {
                     (*from, *moved) = (event.position, true);
-                    // A drag on a model seen in depth turns it; anywhere else it moves the page.
+                    // A drag on a model seen in depth turns it; one on what is picked moves or sizes
+                    // it; anywhere else it moves the page.
                     if let Some(id) = design.turning.clone() && let Some(model) = design.model(&id) && matches!(design.solids.borrow().sight(&id, model), relay_solid::Sight::Solid(_)) {
                         return design.turn(&id, [f32::from(by.x), f32::from(by.y)], cx);
+                    }
+                    if design.gripped() {
+                        return design.haul(event.position, event.modifiers.shift, event.modifiers.alt, cx);
                     }
                     let mut camera = design.camera.get();
                     camera.pan(f64::from(f32::from(by.x)), f64::from(f32::from(by.y)));
                     design.camera.set(camera);
+                    design.hand.hover = None;
                     design.moved();
                     cx.notify();
                 }
             }))
+            .on_modifiers_changed(cx.listener(|design, event: &ModifiersChangedEvent, _, cx| design.keyed(event.modifiers.shift, event.modifiers.alt, cx)))
+            .on_hover(cx.listener(|design, over: &bool, _, cx| if !*over && !design.hand.drags() && (design.hand.hover.take().is_some() | design.hand.over.take().is_some()) {
+                cx.notify();
+            }))
             .on_mouse_up(MouseButton::Left, cx.listener(|design, event: &MouseUpEvent, _, cx| {
                 design.turning = None;
                 design.let_go(cx);
-                if let Some((_, false)) = design.press.take() {
-                    design.pick(event.position, cx);
+                match design.press.take() {
+                    Some((_, false)) => {
+                        design.let_grip();
+                        design.pick(event.position, event.modifiers.shift, cx);
+                    }
+                    _ if design.hand.drags() => design.drop_it(cx),
+                    _ => design.let_grip(),
                 }
             }))
+            // Let go outside the canvas, a drag is kept as it stands.
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|design, _, _, cx| if design.hand.drags() {
+                design.press = None;
+                design.drop_it(cx);
+            }))
+            .on_mouse_up(MouseButton::Middle, cx.listener(|design, _, _, _| design.press = None))
             .on_scroll(cx.listener(|design, event: &ScrollEvent, window, cx| {
                 let Some(spot) = design.spot.get() else { return };
                 let by = event.delta.pixel_delta(window.line_height());
@@ -1238,16 +1401,17 @@ impl Render for Design {
             }))
             .on_key_down(cx.listener(|design, event: &KeyDownEvent, window, cx| match event.keystroke.key.as_str() {
                 // A key typed in the field under the canvas is a word of it.
-                key if key != "escape" && design.field.as_ref().is_some_and(|(field, _)| field.focus_handle(cx).is_focused(window)) => {}
+                key if key != "escape" && (design.field.as_ref().is_some_and(|(field, _)| field.focus_handle(cx).is_focused(window)) || design.hand.strip.is_typed_in(window, cx)) => {}
+                // The canvas's own keys: an edit, or a step through the layers.
+                _ if design.focus.is_focused(window) && design.pressed(&event.keystroke, window, cx) => cx.stop_propagation(),
                 "=" | "+" => design.zoom(1, cx),
                 "-" => design.zoom(-1, cx),
                 "0" => design.fit(cx),
                 // A key of the canvas that has the focus is pressed by it instead.
-                "space" if design.focus.is_focused(window) => {
-                    if let Some(id) = design.held() && let Some(runs) = design.runs(&id) {
-                        design.play(&id, None, !runs, cx);
-                    }
-                }
+                "space" if design.focus.is_focused(window) => match design.held().and_then(|id| Some((design.runs(&id)?, id))) {
+                    Some((runs, id)) => design.play(&id, None, !runs, cx),
+                    None => design.play_page(window, cx),
+                },
                 key @ ("2" | "3") => {
                     if let Some(id) = design.held() {
                         design.depth(&id, key == "3", cx);
@@ -1262,20 +1426,22 @@ impl Render for Design {
                 }
                 // Esc lets go of the picked layer; with none, a window of its own closes.
                 "escape" => {
-                    let picked = design.shown.as_ref().is_some_and(|shown| shown.selected.is_some()) || design.part.is_some();
+                    if design.hand.motion.stop() {
+                        return cx.notify();
+                    }
+                    let picked = !design.picked().is_empty() || design.part.is_some();
                     if !picked && Apart::window(&design.chat.session, cx) == Some(window.window_handle()) {
                         return window.remove_window();
                     }
-                    design.part = None;
-                    if let Some(shown) = design.shown.as_mut() {
-                        shown.selected = None;
-                    }
-                    cx.notify();
+                    design.hand.said = None;
+                    design.choose(Vec::new(), cx);
                 }
                 _ => {}
             }))
             .when(turns, |canvas| canvas.cursor(gpui::CursorStyle::OpenHand))
+            .when_some(way, |canvas, way| canvas.cursor(way))
             .child(div().absolute().inset_0().child(drawn))
+            .children(words)
             .children(keys.map(|(id, deep, right, top)| {
                 let (three, two) = (id.clone(), id);
                 div().absolute().top(top).right(right).flex().gap(px(2.)).p(px(2.)).rounded(px(9.)).bg(rgb(CARD)).border_1().border_color(edge2())
@@ -1284,12 +1450,22 @@ impl Render for Design {
                     .child(over("flat", "2D", !deep).tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("Front, side and top, with sizes").build(window, cx)).on_click(cx.listener(move |design, _, _, cx| design.depth(&two, false, cx))))
             }))
             .children(bar)
-            .children(refused.map(|refused| div().absolute().top(px(12.)).left(px(16.)).right(px(16.)).child(quiet(refused))))
+            // Over a design of any colour, so on a card of its own.
+            .children(refused.map(|refused| div().absolute().top(px(12.)).left(px(16.)).right(px(16.)).flex().child(div().px(px(10.)).py(px(6.)).rounded(px(9.)).bg(rgb(CARD)).border_1().border_color(edge2())
+                .text_size(px(12.5)).text_color(rgb(INK2)).child(SharedString::from(refused)))))
             .children(said.map(|(hint, ready)| {
-                div().absolute().bottom(px(16.)).left(px(16.)).right(px(16.)).flex().justify_center()
+                // The strip of what is picked stands over the field; how high the two are, the bar that
+                // plays a model stands over.
+                div().absolute().bottom(px(16.)).left(px(16.)).right(px(16.)).flex().flex_col().items_center().gap(px(8.))
+                    .child(canvas(move |bounds, _, _| foot.set(bounds.size.height), |_, _, _, _| {}).absolute().size_full())
+                    .children(strip)
                     // A press in the field is not one on the page.
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(div().w_full().max_w(px(620.)).min_h(px(44.)).rounded(px(12.)).bg(rgb(CARD)).border_1().border_color(edge2()).pl(px(6.)).pr(px(8.)).py(px(4.))
+                    .child(div().on_mouse_down(MouseButton::Left, cx.listener(|design, _, window, cx| {
+                        design.finish(true, window, cx);
+                        design.settle(cx);
+                        cx.stop_propagation();
+                    }))
+                    .w_full().max_w(px(620.)).min_h(px(44.)).rounded(px(12.)).bg(rgb(CARD)).border_1().border_color(edge2()).pl(px(6.)).pr(px(8.)).py(px(4.))
                         .flex().items_center().gap(px(8.))
                         .child(div().flex_1().min_w_0().relative().text_size(px(14.))
                             .when(!ready, |field| field.child(div().absolute().left(px(8.)).top_0().bottom_0().flex().items_center().truncate().text_color(rgb(INK3)).child(SharedString::from(hint))))
@@ -1297,7 +1473,8 @@ impl Render for Design {
                         .child(div().id("tell").size(px(28.)).flex().flex_none().items_center().justify_center().rounded(px(8.)).bg(rgb(INK)).cursor_pointer().tab_index(0).focus_visible(ring)
                             .hover(|key| key.bg(rgb(0xFFFFFF))).child(icon("arrow-up", 16, GROUND))
                             .on_click(cx.listener(|design, _, window, cx| design.tell(window, cx)))))
-            })))
+            }))
+            .children(menu.map(|(at, menu)| deferred(anchored().position(at).snap_to_window_with_margin(px(8.)).child(menu)).with_priority(gpui_base::POPUP_PRIORITY)))))
             .into_any_element()
     }
 }
@@ -1359,5 +1536,24 @@ mod tests {
         assert_eq!(named(&scene, &placed, "page-1", "home", 0.5).unwrap().y, -2. * NAME_ROOM);
         assert_eq!(named(&scene, &placed, "page-1", "next", 1.), None, "the design's own heading is there");
         assert_eq!(named(&scene, &placed, "page-1", "home", 0.1), None, "40 px wide on screen");
+    }
+
+    #[test]
+    fn the_agent_is_told_every_layer_picked_or_how_many_more_there_are() {
+        let (scene, _) = page(json!([
+            {"id": "page-1", "kind": "page"},
+            {"id": "title", "kind": "text", "parent": "page-1", "text": "Plan"},
+            {"id": "card", "kind": "rect", "parent": "page-1", "name": "Card", "w": 80, "h": 40},
+        ]));
+        let nodes = [scene.node("title").unwrap(), scene.node("card").unwrap()];
+        let one = about("Trips", 4, &nodes[..1], None).unwrap();
+        assert_eq!(one["label"], "Trips \u{b7} Plan");
+        assert!(one["told"].as_str().is_some_and(|told| told.contains("with a layer picked") && told.contains("title (text \"Plan\")")));
+        let both = about("Trips", 4, &nodes, None).unwrap();
+        assert_eq!(both["label"], "Trips \u{b7} Plan and 1 more");
+        assert!(both["told"].as_str().is_some_and(|told| told.contains("2 layers picked") && told.contains("card (rectangle \"Card\")")));
+        let many = vec![nodes[1]; 200];
+        assert!(about("Trips", 4, &many, None).unwrap()["told"].as_str().is_some_and(|told| told.chars().count() <= 2000 && told.contains(" more. Read them")));
+        assert!(about("Trips", 4, &[], None).is_none());
     }
 }

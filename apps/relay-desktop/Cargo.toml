@@ -22,6 +22,9 @@ relay-bus = { path = "../../crates/relay-bus" }
 relay-client = { path = "../../crates/relay-client" }
 # A design's 3D models, drawn on the processor: the toolkit gives an app no 3D of its own.
 relay-solid = { path = "../../crates/relay-solid" }
+# The layers of a design the toolkit's painter has no way to paint, drawn by the renderer that
+# answers `design.render` (src/canvas/pictured.rs).
+relay-draw = { path = "../../crates/relay-draw" }
 gpui = "=0.3.0"
 gpui_platform = { version = "0.3", features = ["font-kit", "wayland", "x11"] }
 # The languages a diff or a file is coloured in: what Relay's own projects are written in.
@@ -47,6 +50,10 @@ libc = "0.2"
 # A design's pictures, decoded for the canvas: the version GPUI already brings.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 base64 = "0.23"
+# An icon's outline read from SVG path data, and where a line of words may break: the versions
+# relay-draw brings, whose reading and breaks they are.
+kurbo = "0.13"
+unicode-linebreak = "0.1.5"
 # The Phone tab's H.264 decoder: libavcodec's types and version, the library opened at run time
 # (src/mirror/avcodec.rs). The headers are the build's only need of FFmpeg.
 ffmpeg-sys-next = { version = "=9.1.1", default-features = false, features = ["avcodec"] }
@@ -85,4 +92,13 @@ opt-level = 3
 [profile.release.package.relay-solid]
 opt-level = 3
 [profile.dev.package.relay-solid]
+opt-level = 3
+# The same for a layer drawn as a picture, at each step of a zoom.
+[profile.release.package.relay-draw]
+opt-level = 3
+[profile.release.package.tiny-skia]
+opt-level = 3
+[profile.dev.package.relay-draw]
+opt-level = 3
+[profile.dev.package.tiny-skia]
 opt-level = 3
