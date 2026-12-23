@@ -16,6 +16,7 @@ pub mod mcp;
 pub mod query;
 pub mod recipe;
 pub mod render;
+pub mod review;
 pub mod rig;
 pub mod sculpt;
 pub mod service;

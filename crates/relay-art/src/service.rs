@@ -79,7 +79,7 @@ fn s<'a>(req: &'a Value, k: &str) -> Option<&'a str> {
     req.get(k).and_then(Value::as_str)
 }
 
-fn names(req: &Value, k: &str) -> Vec<String> {
+pub(crate) fn names(req: &Value, k: &str) -> Vec<String> {
     req.get(k).and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default()
 }
 
@@ -218,7 +218,7 @@ impl Service {
         Service { engine, started: Instant::now(), scenes: Default::default(), layout: Default::default(), figures: Default::default(), measured: Default::default(), told: Default::default() }
     }
 
-    fn config(root: &Path) -> Result<Config, Value> {
+    pub(crate) fn config(root: &Path) -> Result<Config, Value> {
         let p = root.join("art.toml");
         match std::fs::read_to_string(&p) {
             Ok(t) => Config::parse(&t).map_err(fail),
@@ -287,7 +287,8 @@ impl Service {
                         "film" => self.op_film(&root, req),
                         "convert" => self.op_convert(&root, req),
                         "render" => self.op_render(&root, req),
-                        other => Err(fail(format!("no call named {other:?}; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, stats"))),
+                        "match" => self.op_match(&root, req),
+                        other => Err(fail(format!("no call named {other:?}; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, match, stats"))),
                     }
                 }
             },
@@ -401,7 +402,7 @@ impl Service {
     }
 
     /// What is said of a figure, measured once.
-    fn measured(&self, m: &Made) -> Value {
+    pub(crate) fn measured(&self, m: &Made) -> Value {
         if let Some((_, v)) = self.measured.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == m.key) {
             return v.clone();
         }
@@ -535,7 +536,10 @@ impl Service {
             *self.layout.lock().unwrap_or_else(|e| e.into_inner()) = Some((memo, v.clone()));
             return Ok(v);
         }
-        Err(fail("q is one of bbox, clearance, section, ray, at, layout"))
+        if let Some(a) = self.measure(root, rel, q) {
+            return a;
+        }
+        Err(fail(format!("q is one of bbox, clearance, section, ray, at, layout, and of parts: {}", crate::review::measure::QUESTIONS)))
     }
 
     fn op_where(&self, root: &Path, req: &Value) -> Answer {

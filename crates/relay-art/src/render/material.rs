@@ -37,8 +37,16 @@ impl Picture {
             let (wide, high) = d.dimensions().ok_or("a JPEG of no size")?;
             return Ok(Picture { wide, high, rgba });
         }
+        if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+            let mut d = image_webp::WebPDecoder::new(std::io::Cursor::new(bytes)).map_err(|e| format!("a broken WebP: {e}"))?;
+            let (wide, high) = d.dimensions();
+            let mut buf = vec![0; d.output_buffer_size().ok_or("a WebP too large")?];
+            d.read_image(&mut buf).map_err(|e| format!("a broken WebP: {e}"))?;
+            let rgba = if d.has_alpha() { buf } else { buf.as_chunks::<3>().0.iter().flat_map(|c| [c[0], c[1], c[2], 255]).collect() };
+            return Ok(Picture { wide: wide as usize, high: high as usize, rgba });
+        }
         if !bytes.starts_with(b"\x89PNG") {
-            return Err("a picture that is no PNG or JPEG".into());
+            return Err("a picture that is no PNG, JPEG or WebP".into());
         }
         let mut d = png::Decoder::new(std::io::Cursor::new(bytes));
         d.set_transformations(png::Transformations::normalize_to_color8());
@@ -53,6 +61,11 @@ impl Picture {
             _ => buf.iter().flat_map(|g| [*g, *g, *g, 255]).collect(),
         };
         Ok(Picture { wide: info.width as usize, high: info.height as usize, rgba })
+    }
+
+    /// How wide and high it is, and its pixels.
+    pub fn whole(&self) -> (usize, usize, &[u8]) {
+        (self.wide, self.high, &self.rgba)
     }
 
     /// Between the four nearest points, repeated past the edges. `v` counts up, as in recipes.
@@ -95,6 +108,12 @@ pub struct Laid {
 }
 
 impl Laid {
+    /// Its picture's width and height.
+    pub fn size(&self) -> (usize, usize) {
+        let (w, h, _) = self.of.whole();
+        (w, h)
+    }
+
     pub fn plain(of: Arc<Picture>, scale: f32) -> Laid {
         Laid { of, by: [[scale, 0., 0.], [0., scale, 0.]] }
     }
