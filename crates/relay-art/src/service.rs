@@ -354,6 +354,7 @@ impl Service {
         let a = self.engine.cache.assets.lock().unwrap_or_else(|e| e.into_inner());
         json!({
             "uptime_s": self.started.elapsed().as_secs(),
+            "memory_mb": crate::daemon::resident() >> 20,
             "parts": {"entries": p.len(), "bytes": p.held(), "hits": p.hits, "misses": p.misses},
             "assets": {"entries": a.len(), "bytes": a.held(), "hits": a.hits, "misses": a.misses},
             "threads": crate::threads::allowed(),

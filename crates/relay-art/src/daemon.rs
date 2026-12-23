@@ -71,6 +71,22 @@ impl Default for Options {
     }
 }
 
+/// Memory that was freed but is still this program's, to the machine. The C library keeps it, in a heap for each thread: a character
+/// painted at 4096 px left 8 GB with a daemon whose caches held 120 MB.
+pub fn give_back() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        extern "C" { fn malloc_trim(pad: usize) -> i32; }
+        // SAFETY: takes no pointer, and may be called at any time from any thread.
+        unsafe { malloc_trim(0) };
+    }
+}
+
+/// What this program has in the machine's memory, in bytes; 0 where that is not known.
+pub fn resident() -> u64 {
+    std::fs::read_to_string("/proc/self/statm").ok().and_then(|s| s.split(' ').nth(1)?.parse::<u64>().ok()).unwrap_or(0) * 4096
+}
+
 /// Serves until idle for `idle`, or until a `shutdown` call.
 pub fn serve(opts: Options) -> std::io::Result<()> {
     if opts.socket.exists() {
@@ -105,12 +121,19 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
         // The program as it was when this daemon started, to see it replaced.
         let program = std::env::current_exe().ok().map(|p| p.to_string_lossy().trim_end_matches(" (deleted)").to_string()).map(PathBuf::from);
         let stamp = program.as_deref().and_then(program_stamp);
+        let mut given = 0;
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_secs(2).min(idle));
             if stamp.is_some() && program.as_deref().and_then(program_stamp) != stamp {
                 STALE.store(true, Ordering::Relaxed);
             }
             let quiet = started.elapsed().as_secs().saturating_sub(last.load(Ordering::Relaxed));
+            // Done for now: what the last calls used goes back to the machine, once.
+            let at = last.load(Ordering::Relaxed);
+            if busy.load(Ordering::Relaxed) == 0 && quiet >= 3 && at != given {
+                give_back();
+                given = at;
+            }
             if busy.load(Ordering::Relaxed) == 0 && (quiet >= idle.as_secs() || stale()) {
                 let _ = std::fs::remove_file(&socket);
                 std::process::exit(0);
@@ -202,6 +225,19 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    fn what_was_freed_goes_back_to_the_machine() {
+        // Small enough to come from the heap, with every hundredth still in use, as after a build.
+        let mut all: Vec<Option<Vec<u8>>> = (0..6000).map(|_| Some(vec![1u8; 60_000])).collect();
+        let full = resident();
+        all.iter_mut().enumerate().filter(|(i, _)| i % 100 != 99).for_each(|(_, v)| *v = None);
+        give_back();
+        let left = resident();
+        assert!(full - left.min(full) > 250 << 20, "{} MB, then {} MB", full >> 20, left >> 20);
+        assert_eq!(all.iter().flatten().count(), 60);
+    }
 
     /// The daemon leads a process group of its own and carries no chat's Relay identity, so
     /// Relay ending that chat's group, or reaping by its session, leaves it serving the others.
