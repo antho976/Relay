@@ -29,7 +29,7 @@ impl Draw {
         let said = |name: &str, value: Value| json!({"extensions": {name: value}});
         Draw { stuffs: vec![
             one("Veil", [0.86, 0.83, 0.76, 0.38], json!({"alphaMode": "BLEND", "doubleSided": true, "extensions": {"KHR_materials_diffuse_transmission": {"diffuseTransmissionFactor": 0.45}}}), json!({"sheer": 0.62})),
-            one("Glass", [1.; 4], json!({"extensions": {"KHR_materials_transmission": {"transmissionFactor": 1.}, "KHR_materials_ior": {"ior": 1.33}, "KHR_materials_volume": {"attenuationDistance": 1.5, "attenuationColor": [0.55, 0.8, 0.82]}}}), json!({})),
+            one("Glass", [1.; 4], json!({"extensions": {"KHR_materials_transmission": {"transmissionFactor": 1.}, "KHR_materials_ior": {"ior": 1.33}, "KHR_materials_volume": {"thicknessFactor": 0.01, "attenuationDistance": 1.5, "attenuationColor": [0.55, 0.8, 0.82]}}}), json!({})),
             one("Wax", [0.82, 0.72, 0.52, 1.], json!({}), json!({"soft": 0.014, "under": [0.82, 0.72, 0.52]})),
             one("Lacquer", [0.5, 0., 0., 1.], said("KHR_materials_clearcoat", json!({"clearcoatFactor": 1., "clearcoatRoughnessFactor": 0.03})), json!({})),
             one("Velvet", [0.3, 0., 0.1, 1.], said("KHR_materials_sheen", json!({"sheenColorFactor": [0.6, 0.4, 0.4]})), json!({})),
@@ -262,6 +262,14 @@ f.clip("Creep", loop=True).walk(1, crouch=.25)
 f.clip("Idle", loop=True).idle(4)
 "#;
 
+/// Somebody whose shoes stand their feet up.
+const HEELS: &str = r#"f = Figure("SK_Heels")
+f.human(masc=0, tris=12000)
+f.shoes("pump", "RedLeather")
+f.done()
+f.clip("Walk", loop=True).walk(1.2)
+"#;
+
 /// A valley: small, and as steep as they come.
 const VALE: &str = r#"a = Asset("SM_Vale")
 a.add(world.terrain(400, 80, "mountains", seed=SEED, res=253, tris=4000, name="Vale"), "Land")
@@ -273,7 +281,7 @@ fn real_steps(dir: &Path) -> bool {
     let at = dir.join("real");
     std::fs::create_dir_all(&at).unwrap();
     let vale = |seed: &str| VALE.replace("SEED", seed);
-    for (name, recipe, args) in [("shod", SHOD.to_string(), json!({})), ("vale", vale("3"), json!({"landscape": true})), ("other_vale", vale("4").replace("80", "60"), json!({"landscape": true}))] {
+    for (name, recipe, args) in [("shod", SHOD.to_string(), json!({})), ("heels", HEELS.to_string(), json!({})), ("vale", vale("3"), json!({"landscape": true})), ("other_vale", vale("4").replace("80", "60"), json!({"landscape": true}))] {
         std::fs::write(at.join(format!("{name}.star")), recipe).unwrap();
         let words = ["--local", "--root", &at.display().to_string(), "export", &format!("{name}.star"), name].map(str::to_string);
         let Ok(output) = crate::art_command(&words).output() else { return false };
@@ -321,6 +329,22 @@ fn a_file_says_what_the_game_has_to_have_of_it() {
     let lamp = facts(&dir.path().join("SM_Lamp.glb"), &[]).unwrap();
     let ways: Vec<_> = lamp["materials"].as_array().unwrap().iter().map(|m| m["special"]["kind"].as_str().unwrap_or("")).collect();
     assert_eq!((ways, &lamp["materials"][6]["glows"]), (vec!["Sheer", "Glass", "Skin", "Coat", "Cloth", "Leaf", ""], &json!([6., 1.5, 0.])));
+    // How deep a glass is comes from what is made of it: a box of 1 by 0.5 by 2 m lies between a pane and a ball, its
+    // tint as deep. One that says no thickness is a sheet, and bends nothing.
+    let glass = |more: Value| {
+        let mut pane = Draw { slots: vec!["Glass"; Draw::door().slots.len()], ..Draw::lamp() };
+        for (key, value) in more.as_object().unwrap() { pane.stuffs[1]["extensions"]["KHR_materials_volume"][key] = value.clone(); }
+        std::fs::write(dir.path().join("SM_Pane.glb"), pane.glb()).unwrap();
+        let said = facts(&dir.path().join("SM_Pane.glb"), &[]).unwrap();
+        said["materials"].as_array().unwrap().iter().find(|m| m["name"] == "Glass").unwrap()["special"].clone()
+    };
+    let (deep, sheet) = (glass(json!({})), glass(json!({"thicknessFactor": 0.})));
+    let near = |value: &Value, want: f64| assert!((value.as_f64().unwrap() - want).abs() < 0.01 * want.abs().max(1.), "{value} is not {want}");
+    near(&deep["Thick"], 68.05);
+    near(&deep["Round"], 0.691);
+    near(&deep["Tint"][0], 0.55f64.powf(0.6805 / 1.5));
+    assert_eq!((&sheet["Thick"], &sheet["Round"], &sheet["Tint"]), (&json!(0.), &json!(0.), &json!([1., 1., 1.])));
+    assert_eq!((&lamp["materials"][0]["special"]["Front"], &lamp["materials"][5]["special"]["Front"], &lamp["materials"][4]["special"]["Sheen"]), (&json!(0.6625), &json!(1.), &json!([0.6, 0.4, 0.4])));
     std::fs::write(&file, Draw { half: 0.31, ..Draw::man(&[]) }.glb()).unwrap();
     assert_ne!(facts(&file, &[]).unwrap()["part"], said["part"]);
 

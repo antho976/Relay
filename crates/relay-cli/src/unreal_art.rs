@@ -90,6 +90,33 @@ impl Glb {
         }).collect()).collect()
     }
 
+    /// How deep what is of one material is to look through, in cm: a ball its width, a pane how thick it is; and how
+    /// much of a ball it is, 0 to 1. By how much it holds and how much face it has; None for what holds nothing, as a sheet.
+    fn deep(&self, material: usize, stand: &[M4]) -> Option<(f64, f64)> {
+        let (mut corners, mut faces) = (Vec::<[f64; 3]>::new(), Vec::<usize>::new());
+        for (at, node) in self.list("nodes").iter().enumerate().filter(|(_, node)| !node["mesh"].is_null() && !self.hull(node)) {
+            for part in self.at("meshes", &node["mesh"])["primitives"].as_array().into_iter().flatten().filter(|part| part["material"].as_u64() == Some(material as u64)) {
+                let (from, rows) = (corners.len(), self.rows(&part["attributes"]["POSITION"])?);
+                corners.extend(rows.iter().map(|p| std::array::from_fn::<f64, 3, _>(|n| if node["skin"].is_null() { (0..3).map(|k| stand[at][n][k] * p[k]).sum::<f64>() + stand[at][n][3] } else { p[n] })));
+                // `rows` reads whole numbers as parts of one.
+                let whole = match self.at("accessors", &part["indices"])["componentType"].as_u64() { Some(5121) => 255., Some(5123) => 65535., _ => 1. };
+                match self.rows(&part["indices"]) { Some(order) => faces.extend(order.iter().map(|n| from + (n[0] * whole).round() as usize)), None => faces.extend(from..corners.len()) }
+            }
+        }
+        let mid: [f64; 3] = std::array::from_fn(|n| corners.iter().map(|p| p[n]).sum::<f64>() / corners.len().max(1) as f64);
+        let (mut holds, mut face) = (0., 0.);
+        for three in faces.as_chunks::<3>().0 {
+            let [a, b, c]: [[f64; 3]; 3] = std::array::from_fn(|n| corners.get(three[n]).map_or([0.; 3], |p| std::array::from_fn(|k| p[k] - mid[k])));
+            let (u, v): ([f64; 3], [f64; 3]) = (std::array::from_fn(|k| b[k] - a[k]), std::array::from_fn(|k| c[k] - a[k]));
+            let over: [f64; 3] = std::array::from_fn(|k| u[(k + 1) % 3] * v[(k + 2) % 3] - u[(k + 2) % 3] * v[(k + 1) % 3]);
+            face += over.iter().map(|x| x * x).sum::<f64>().sqrt() / 2.;
+            holds += (0..3).map(|k| a[k] * over[k]).sum::<f64>() / 6.;
+        }
+        // 1 for a ball, near 0 for a pane: a ball is three times as wide as its inside over its face says, a pane once.
+        let ball = (std::f64::consts::PI.cbrt() * (6. * holds.abs()).powf(2. / 3.) / face.max(1e-12)).min(1.);
+        Some((holds.abs() / face.max(1e-12) * (2. + 4. * ball) * 100., ball)).filter(|(deep, _)| *deep > 0.01)
+    }
+
     /// Every node's own place, as the file has it at rest.
     fn rest(&self) -> Vec<Own> {
         fn read<const N: usize>(value: &Value, or: [f64; N]) -> [f64; N] { std::array::from_fn(|n| value[n].as_f64().unwrap_or(or[n])) }
@@ -211,28 +238,34 @@ impl Glb {
 }
 
 /// What a material is that no picture and no colour says: which of Unreal's ways of shading it needs,
-/// and the numbers of it. None for a plain one.
-fn special(material: &Value) -> Option<Value> {
+/// and the numbers of it. None for a plain one. `deep` is how thick what is of it is, in cm, and how round.
+fn special(material: &Value, deep: impl FnOnce() -> Option<(f64, f64)>) -> Option<Value> {
     let (more, own) = (&material["extensions"], &material["extras"]["relay"]);
     let number = |value: &Value, or: f64| (value.as_f64().unwrap_or(or) * 1e4).round() / 1e4;
     let color = |value: &Value, or: f64| -> Vec<f64> { (0..3).map(|n| number(&value[n], or)).collect() };
     let (glass, coat, sheen) = (&more["KHR_materials_transmission"], &more["KHR_materials_clearcoat"], &more["KHR_materials_sheen"]);
     let (through, soft, seen) = (number(&more["KHR_materials_diffuse_transmission"]["diffuseTransmissionFactor"], 0.), number(&own["soft"], 0.), material["alphaMode"].as_str().unwrap_or("OPAQUE"));
     Some(if number(&glass["transmissionFactor"], 0.) > 0. {
-        // Glass coloured by its depth has its colour there, and is clear at its face.
-        let deep = &more["KHR_materials_volume"];
-        let tint = if deep["attenuationDistance"].is_number() { &deep["attenuationColor"] } else { &material["pbrMetallicRoughness"]["baseColorFactor"] };
-        json!({"kind": "Glass", "Transmission": number(&glass["transmissionFactor"], 0.), "IOR": number(&more["KHR_materials_ior"]["ior"], 1.5), "Tint": color(tint, 1.)})
+        // Only one with a depth bends what is behind it. How deep it says is a word for all: the thing itself has it.
+        let inside = &more["KHR_materials_volume"];
+        let said = number(&inside["thicknessFactor"], 0.) * 100.;
+        let (thick, ball) = if said > 0. { deep().unwrap_or((said, 0.)) } else { (0., 0.) };
+        // Glass coloured by its depth: that colour after so far, more of it further in.
+        let far = inside["attenuationDistance"].as_f64().map_or(0., |far| thick / 100. / far.max(1e-6));
+        let tint: Vec<f64> = color(&inside["attenuationColor"], 1.).iter().map(|depth| number(&json!(depth.powf(far)), 0.)).collect();
+        json!({"kind": "Glass", "Transmission": number(&glass["transmissionFactor"], 0.), "IOR": number(&more["KHR_materials_ior"]["ior"], 1.5), "Thick": round(thick), "Round": round(ball), "Tint": tint})
     } else if seen == "BLEND" {
-        json!({"kind": "Sheer", "Through": through})
+        // What this side throws back is the rest. But the engine lets lamps through from the far side and not the
+        // sky: a quarter of `through` more here makes up for it, between too dark by day and too bright by a lamp.
+        json!({"kind": "Sheer", "Through": through, "Front": number(&json!(1. - 0.75 * through), 1.), "Sheen": color(&sheen["sheenColorFactor"], 0.)})
     } else if through > 0. || soft > 0. && seen == "MASK" {
-        json!({"kind": "Leaf", "Through": if through > 0. { through } else { 0.5 }})
+        json!({"kind": "Leaf", "Through": if through > 0. { through } else { 0.5 }, "Front": number(&json!(1. - through), 1.)})
     } else if soft > 0. {
         json!({"kind": "Skin", "scatter_cm": number(&json!(soft * 100.), 0.), "under": color(if own["under"].is_array() { &own["under"] } else { &material["pbrMetallicRoughness"]["baseColorFactor"] }, 1.)})
     } else if number(&coat["clearcoatFactor"], 0.) > 0. {
         json!({"kind": "Coat", "Coat": number(&coat["clearcoatFactor"], 0.), "CoatRoughness": number(&coat["clearcoatRoughnessFactor"], 0.)})
     } else if color(&sheen["sheenColorFactor"], 0.).iter().any(|c| *c > 0.) {
-        json!({"kind": "Cloth", "Sheen": color(&sheen["sheenColorFactor"], 0.), "Cloth": 1.})
+        json!({"kind": "Cloth", "Sheen": color(&sheen["sheenColorFactor"], 0.)})
     } else {
         return None;
     })
@@ -328,7 +361,7 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
 
     let mut used: BTreeMap<String, &str> = BTreeMap::new();
     let mut materials = Vec::new();
-    for material in glb.list("materials") {
+    for (at, material) in glb.list("materials").iter().enumerate() {
         let (surface, more) = (&material["pbrMetallicRoughness"], &material["extensions"]);
         let color = glb.picture(&surface["baseColorTexture"]);
         let (normal, orm, ao, glow) = (glb.picture(&material["normalTexture"]), glb.picture(&surface["metallicRoughnessTexture"]), glb.picture(&material["occlusionTexture"]), glb.picture(&material["emissiveTexture"]));
@@ -345,7 +378,7 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
             "pictures": {"color": color, "normal": normal, "orm": orm, "glow": glow}, "dark": ao.is_some() && ao == orm,
             "two_sided": material["doubleSided"] == true, "alpha": material["alphaMode"].as_str().unwrap_or("OPAQUE"), "cutoff": number(&material["alphaCutoff"], 0.5),
         });
-        if let Some(special) = special(material) { one["special"] = special; }
+        if let Some(special) = special(material, || glb.deep(at, &stand)) { one["special"] = special; }
         materials.push(one);
     }
     let pictures: Vec<Value> = used.iter().map(|(picture, as_what)| json!({"name": picture, "role": as_what, "part": parts.get(picture)})).collect();

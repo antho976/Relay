@@ -29,6 +29,7 @@ def skeletal_actor(label, mesh, anim, location, yaw):
     actor.set_folder_path(PREFIX)
     comp = actor.get_editor_property("skeletal_mesh_component")
     call_first(comp, ("set_skeletal_mesh_asset", "set_skeletal_mesh"), mesh)
+    comp.set_editor_property("sort_triangles", True)  # a veil that lies over itself, near folds over far ones
     if anim is not None:
         comp.set_animation_mode(unreal.AnimationMode.ANIMATION_SINGLE_NODE)
         comp.set_animation(anim)

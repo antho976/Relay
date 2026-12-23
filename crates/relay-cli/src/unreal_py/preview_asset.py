@@ -18,7 +18,9 @@ else:
         (getattr(comp, "set_skeletal_mesh_asset", None) or comp.set_skeletal_mesh)(asset)
     else:
         actor = spawn_helper(unreal.StaticMeshActor, unreal.Vector(*base), unreal.Rotator())
-        actor.get_editor_property("static_mesh_component").set_static_mesh(asset)
+        comp = actor.get_editor_property("static_mesh_component")
+        comp.set_static_mesh(asset)
+    comp.set_editor_property("sort_triangles", True)  # a veil that lies over itself, near folds over far ones
     actor.set_actor_label(PREFIX + " Asset")
     actor.set_folder_path(PREFIX)
     b = asset.get_bounds()

@@ -127,10 +127,21 @@ def tests():
     # Veil, glass, wax, lacquer, velvet, leaf and ember: each has a parent that compiles and is shaded so.
     lamp = run("lamp")
     check(lamp["ok"] and not lamp.get("wrong"), "materials that are more than a surface compile: %s" % lamp.get("wrong"))
-    for slot, model in (("Veil", "MSM_TWO_SIDED_FOLIAGE"), ("Glass", "MSM_THIN_TRANSLUCENT"), ("Wax", "MSM_SUBSURFACE_PROFILE"), ("Lacquer", "MSM_CLEAR_COAT"), ("Velvet", "MSM_CLOTH"), ("Leaf", "MSM_TWO_SIDED_FOLIAGE")):
+    for slot, model in (("Veil", "MSM_TWO_SIDED_FOLIAGE"), ("Glass", "MSM_THIN_TRANSLUCENT"), ("Wax", "MSM_SUBSURFACE_PROFILE"), ("Lacquer", "MSM_CLEAR_COAT"), ("Velvet", "MSM_DEFAULT_LIT"), ("Leaf", "MSM_TWO_SIDED_FOLIAGE")):
         parent = unreal.load_asset("/Game/Lamp/MI_" + slot).get_editor_property("parent")
         check(parent.get_editor_property("shading_model") == getattr(unreal.MaterialShadingModel, model), "%s is of %s" % (slot, model))
     check(unreal.load_asset("/Game/Lamp/MI_Wax").get_editor_property("subsurface_profile") is not None and "new" not in run("lamp"), "wax has its profile, and the same file again changes nothing")
+    # A parent of an older make, as after a restart: drawn anew where it stands, unless somebody changed it.
+    ours, lib = lambda way: unreal.load_asset("/Game/Relay/M_Art_" + way), unreal.EditorAssetLibrary
+    for way in ("Glass", "Leaf"):
+        lib.set_metadata_tag(ours(way), "RelayDrawn", "1 " + str(lib.get_metadata_tag(ours(way), "RelayDrawn")).split(" ")[1])
+        if way == "Leaf":
+            next(e for e in unreal.MaterialEditingLibrary.get_material_expressions(ours(way)) if isinstance(e, unreal.MaterialExpressionScalarParameter) and str(e.get_editor_property("parameter_name")) == "Through").set_editor_property("default_value", 0.9)
+        lib.save_loaded_asset(ours(way), False)
+        read_again(ours(way))
+    older = run("lamp")
+    check(older["ok"] and not older.get("wrong") and older.get("renewed") == ["M_Art_Glass"] and "M_Art_Leaf is of an older make and was changed in Unreal" in " ".join(older.get("notes", [])), "a parent of an older make is drawn anew, one that somebody changed stays: %s %s" % (older.get("renewed"), older.get("notes")))
+    check(unreal.load_asset("/Game/Lamp/MI_Glass").get_editor_property("parent") == ours("Glass") and "renewed" not in run("lamp"), "what is made of it goes along, and that is once")
 
     # Sparser versions, a socket, the shapes of a face and sixty bones of cloth: in, and again in another size.
     gate = run("gate")
@@ -267,6 +278,8 @@ def shod():
     read_again(unreal.load_asset("/Game/Real/SK_Shod").get_editor_property("physics_asset"))
     again = run("shod")
     check(again["ok"] and "SK_Shod_PhysicsAsset" in again["unchanged"] and again["saved"] == 0, "and after a restart it is still the file's")
+    heels = run("heels")
+    check(heels["ok"] and not heels.get("wrong"), "somebody in high heels comes in: %s" % heels.get("wrong"))
 
 
 class Moving(object):
@@ -289,6 +302,13 @@ class Moving(object):
                 data.set_editor_property(key, value)
             one.set_editor_property("animation_data", data)
             one.set_editor_property("visibility_based_anim_tick_option", unreal.VisibilityBasedAnimTickOption.ALWAYS_TICK_POSE_AND_REFRESH_BONES)
+        heels = actors.spawn_actor_from_object(unreal.load_asset("/Game/Real/SK_Heels"), unreal.Vector(750, 1000, 0)).skeletal_mesh_component
+        heels.set_editor_property("animation_mode", unreal.AnimationMode.ANIMATION_SINGLE_NODE)
+        data = heels.get_editor_property("animation_data")
+        for key, value in (("anim_to_play", unreal.load_asset("/Game/Real/A_Heels_Walk")), ("saved_play_rate", 0.0)):
+            data.set_editor_property(key, value)
+        heels.set_editor_property("animation_data", data)
+        heels.set_editor_property("visibility_based_anim_tick_option", unreal.VisibilityBasedAnimTickOption.ALWAYS_TICK_POSE_AND_REFRESH_BONES)
         for n, (pitch, roll, yaw) in enumerate(self.DROPS):
             one = actors.spawn_actor_from_object(mesh, unreal.Vector(n * 400 - 800, 0, 60), unreal.Rotator(roll=roll, pitch=pitch, yaw=yaw))
             one.set_actor_label("Dropped%d" % n)
@@ -302,7 +322,7 @@ class Moving(object):
         for n in range(by.get_constraint_count(asset)):
             self.frames[str(by.get_constraint_bone_names(asset, n)[0])] = [words["from_ue"](by.get_constraint_ref_frame(asset, n, frame))[1] for frame in (F.FRAME1, F.FRAME2)]
         self.ticks, self.sample, self.wait, self.last, self.playing = 0, 0, 0, None, None
-        self.soles, self.falls, self.past, self.knees = {}, {}, {}, []
+        self.soles, self.feet, self.falls, self.past, self.knees = {}, {}, {}, {}, []
         unreal.EditorPythonScripting.set_keep_python_script_alive(True)
         self.hook = unreal.register_slate_post_tick_callback(self.tick)
         self.levels.editor_play_simulate()
@@ -363,6 +383,7 @@ class Moving(object):
         for clip, one in self.playing:
             shape = unreal.GeometryScript_SceneUtils.copy_mesh_from_component(one, unreal.DynamicMesh(), unreal.GeometryScriptCopyMeshFromComponentOptions(), False)[0]
             self.soles.setdefault(clip.get_name(), []).append(round(unreal.GeometryScript_MeshQueries.get_mesh_bounding_box(shape).min.z, 2))
+            self.feet.setdefault(clip.get_name(), []).append([self.bone(one, name)[0] for name in ("foot_l", "ball_l")])
         self.sample += 1
 
     def bone(self, one, name):
@@ -398,7 +419,13 @@ class Moving(object):
     def verdict(self):
         told["lowest_cm"] = dict((clip, [min(rows), max(rows)]) for clip, rows in sorted(self.soles.items()))
         # Running, both feet leave the ground for a while: there the lowest is what counts, elsewhere every moment.
-        check(len(self.soles) == 4 and all(len(rows) == self.SAMPLES and min(rows) > -1.2 and (min(rows) if clip.endswith("Run") else max(rows)) < 1.2 for clip, rows in self.soles.items()), "boots stand on the floor in every clip, lowest and highest in cm: %s" % told["lowest_cm"])
+        # The ankle over the ball while the shoe is flat on the floor, and that the clip was played at all.
+        flat = dict((clip, min(rows, key=lambda row: row[0][2])) for clip, rows in self.feet.items())
+        up = dict((clip, round(foot[2] - ball[2], 1)) for clip, (foot, ball) in flat.items())
+        went = dict((clip, round(max(row[0][1] for row in rows) - min(row[0][1] for row in rows))) for clip, rows in self.feet.items())
+        told["heels"] = {"ankle_over_ball_cm": up, "foot_goes_cm": went}
+        check(up["A_Heels_Walk"] > up["A_Shod_Walk"] + 4 and went["A_Heels_Walk"] > 30 and max(map(abs, self.soles["A_Heels_Walk"])) < 0.3, "high heels stand the foot up and tread the floor all through the walk: %s %s" % (told["heels"], told["lowest_cm"]["A_Heels_Walk"]))
+        check(len(self.soles) == 5 and all(len(rows) == self.SAMPLES and min(rows) > -1.2 and (min(rows) if clip.endswith("Run") else max(rows)) < 1.2 for clip, rows in self.soles.items()), "boots stand on the floor in every clip, lowest and highest in cm: %s" % told["lowest_cm"])
         check(abs(told["kg_as_it_falls"] - sum(body["mass_kg"] for body in self.said["bodies"])) < 0.2, "the figure weighs what its file says: %s kg" % told["kg_as_it_falls"])
         lies = [round(rows[-1][2]) for rows in self.falls.values()]
         moved = [round(max(words["length"](words["sub"](row[1], rows[-1][1])) for row in rows if row[0] > self.SECONDS - 2), 2) for rows in self.falls.values()]

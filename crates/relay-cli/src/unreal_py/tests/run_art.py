@@ -128,7 +128,7 @@ class Material(Asset):
     def __init__(self):
         Asset.__init__(self, used_with_skeletal_mesh=False, used_with_morph_targets=False, used_with_instanced_static_meshes=False, used_with_nanite=False,
                        blend_mode="BLEND_OPAQUE", shading_model="MSM_DEFAULT_LIT", two_sided=False, translucency_lighting_mode=None, translucency_pass=None, refraction_method=None)
-        self.pins, self.use_material_attributes = {}, False
+        self.pins, self.nodes, self.use_material_attributes = {}, [], False
 
 
 class MaterialInstanceConstant(Asset):
@@ -156,6 +156,40 @@ class MovieSceneSkeletalAnimationTrack(Obj):
 
 class World(Asset):
     pass
+
+
+class Expression(Obj):
+    """A node of a material's graph, of a class that has these properties and no others."""
+    def get_class(self):
+        return Obj(get_name=lambda: self.__dict__["cls"].name)
+
+    def get_editor_property(self, key):
+        value = Obj.get_editor_property(self, key)
+        return Obj(**value.__dict__) if type(value) is Obj else value  # a struct comes as a new one each time
+
+
+class GraphNode(tuple):
+    name = ""
+
+
+def nodes(**all_):
+    out = {}
+    for name, have in all_.items():
+        out[name] = GraphNode(have)
+        out[name].name = name
+    return out
+
+
+def add_node(m, cls, x, y):
+    e = Expression(**dict.fromkeys(cls))
+    e.__dict__.update(cls=cls, of=m, at=(x, y))
+    m.nodes.append(e)
+    return e
+
+
+def clear_nodes(m):
+    del m.nodes[:]
+    m.pins.clear()
 
 
 KINDS = dict((c.__name__, c) for c in (StaticMesh, SkeletalMesh, Skeleton, AnimSequence, PhysicsAsset, Texture2D, Material, MaterialInstanceConstant, SubsurfaceProfile))
@@ -622,29 +656,33 @@ fake.__dict__.update(
     LevelEditorSubsystem="level", StaticMeshEditorSubsystem="meshes", EditorActorSubsystem="actors", UnrealEditorSubsystem="editor", get_editor_subsystem=SUBSYSTEMS.__getitem__,
     MaterialFactoryNew=Obj, MaterialInstanceConstantFactoryNew=Obj, LinearColor=lambda r, g, b, a=1.0: Obj(r=r, g=g, b=b, a=a),
     MaterialShadingModel=names("MSM_DEFAULT_LIT", "MSM_TWO_SIDED_FOLIAGE", "MSM_THIN_TRANSLUCENT", "MSM_SUBSURFACE_PROFILE", "MSM_CLEAR_COAT", "MSM_CLOTH"), TranslucencyLightingMode=names("TLM_SURFACE_PER_PIXEL_LIGHTING"),
-    MaterialTranslucencyPass=names("MTP_BEFORE_DOF"), RefractionMode=names("RM_INDEX_OF_REFRACTION"), SubsurfaceProfileFactory=Obj,
+    MaterialTranslucencyPass=names("MTP_BEFORE_DOF", "MTP_AFTER_DOF"), RefractionMode=names("RM_2D_OFFSET"), CustomInput=lambda: Obj(input_name=None), CustomMaterialOutputType=names("CMOT_FLOAT2"), SubsurfaceProfileFactory=Obj,
     MaterialSamplerType=names("SAMPLERTYPE_COLOR", "SAMPLERTYPE_NORMAL", "SAMPLERTYPE_MASKS"), BlendMode=names("BLEND_OPAQUE", "BLEND_MASKED", "BLEND_TRANSLUCENT"),
     TextureCompressionSettings=names("TC_DEFAULT", "TC_NORMALMAP", "TC_MASKS"), NaniteFallbackTarget=names("PERCENT_TRIANGLES"),
     AnimPoseSpaces=names("LOCAL"), AnimPoseEvaluationOptions=lambda: Obj(should_retarget=False, optional_skeletal_mesh=None),
     AnimPoseExtensions=Obj(get_anim_pose_at_time=lambda clip, t, options: Pose(clip, t), get_bone_names=lambda pose: list(pose.local), get_bone_pose=lambda pose, bone, space: moved(pose.local[bone])),
     MaterialEditingLibrary=Obj(
-        create_material_expression=lambda m, cls, x, y: Obj(**dict.fromkeys(cls), of=m), connect_material_expressions=lambda a, pin, b, onto: b.__dict__.setdefault("fed", {}).__setitem__(onto, a) or True, connect_material_property=lambda e, pin, onto: e.of.pins.__setitem__(onto, (e, pin)) or True,
+        create_material_expression=add_node, delete_all_material_expressions=clear_nodes, get_material_expressions=lambda m: list(m.nodes), get_material_expression_node_position=lambda e: e.at, connect_material_expressions=lambda a, pin, b, onto: b.__dict__.setdefault("fed", {}).__setitem__(onto, a) or True, connect_material_property=lambda e, pin, onto: e.of.pins.__setitem__(onto, (e, pin)) or True,
         get_material_property_input_node=lambda m, onto: m.pins.get(onto, (None, ""))[0], get_material_property_input_node_output_name=lambda m, onto: m.pins[onto][1], recompile_material=lambda m: None,
         set_material_instance_parent=lambda mi, parent: setattr(mi, "parent", parent), update_material_instance=lambda mi: None,
         set_material_instance_vector_parameter_value=set_value, set_material_instance_scalar_parameter_value=set_value, set_material_instance_texture_parameter_value=set_value,
         get_material_instance_vector_parameter_value=lambda mi, name: mi.values[name], get_material_instance_scalar_parameter_value=lambda mi, name: mi.values[name], get_material_instance_texture_parameter_value=lambda mi, name: mi.values.get(name),
         get_texture_parameter_names=lambda m: ["Albedo Texture", "Normal"], get_vector_parameter_names=lambda m: ["Tint"], get_scalar_parameter_names=lambda m: ["Roughness Amount"]),
-    MaterialExpressionTextureCoordinate=(), MaterialExpressionMultiply=(), MaterialExpressionScalarParameter=("parameter_name", "default_value"), MaterialExpressionVectorParameter=("parameter_name", "default_value"),
-    MaterialExpressionTextureSampleParameter2D=("parameter_name", "texture", "sampler_type"), MaterialExpressionLinearInterpolate=("const_a", "const_b", "const_alpha"),
+    **nodes(MaterialExpressionTextureCoordinate=(), MaterialExpressionMultiply=("const_a", "const_b"), MaterialExpressionDivide=("const_a", "const_b"), MaterialExpressionMax=("const_a", "const_b"), MaterialExpressionPower=("const_exponent",),
+            MaterialExpressionScalarParameter=("parameter_name", "default_value"), MaterialExpressionVectorParameter=("parameter_name", "default_value"), MaterialExpressionTextureSampleParameter2D=("parameter_name", "texture", "sampler_type"),
+            MaterialExpressionLinearInterpolate=("const_a", "const_b", "const_alpha"), MaterialExpressionCustom=("code", "inputs", "output_type", "description"), MaterialExpressionSceneDepth=(), MaterialExpressionLandscapeLayerBlend=("layers",),
+            MaterialExpressionConstant=("r",), MaterialExpressionMakeMaterialAttributes=(), MaterialExpressionFresnel=("exponent", "base_reflect_fraction"), MaterialExpressionOneMinus=(), MaterialExpressionThinTranslucentMaterialOutput=()),
     load_module=lambda name: None, Vector=newer.Vector, Quat=newer.Quat, Rotator=newer.Rotator, Transform=newer.Transform, IntPoint=newer.IntPoint, ScopedEditorTransaction=newer.ScopedEditorTransaction,
     AggCollisionShape=newer.AggCollisionShape, ConstraintFrame=newer.ConstraintFrame, AngularConstraintMotion=newer.AngularConstraintMotion, LinearConstraintMotion=newer.LinearConstraintMotion, ConstraintInstanceBlueprintLibrary=newer.ConstraintInstanceBlueprintLibrary,
     LandscapeTargetLayerBlendMethod=names("NONE", "FINAL_WEIGHT_BLENDING"), LandscapeLayerBlendType=names("LB_WEIGHT_BLEND", "LB_ALPHA_BLEND"), LayerBlendInput=lambda: Obj(layer_name=None, blend_type=None, preview_weight=0., const_layer_input=None),
-    MaterialExpressionLandscapeLayerBlend=("layers",), MaterialExpressionConstant=("r",), MaterialExpressionMakeMaterialAttributes=(), MaterialExpressionFresnel=("exponent",), MaterialExpressionOneMinus=(), MaterialExpressionThinTranslucentMaterialOutput=(),
 )
 MANAGER = Manager()
 sys.modules["unreal"] = fake
 for path in ("/Engine/EngineResources/WhiteSquareTexture", "/Engine/EngineMaterials/FlatNormal", "/Engine/EngineMaterials/DefaultDiffuse_TC_Masks"):
     keep(path, Texture2D())
+
+
+near = lambda a, b: all(abs(x - y) < 0.02 for x, y in zip(a, b))
 
 
 def run(step, **more):
@@ -797,14 +835,28 @@ for version in (8, 9):
     check(lamp["ok"] and "wrong" not in lamp and [short(ours(slot).parent.path) for slot in ("Veil", "Glass", "Wax", "Lacquer", "Velvet", "Leaf", "Ember")] == ["M_Art_Sheer", "M_Art_Glass", "M_Art_Skin", "M_Art_Coat", "M_Art_Cloth", "M_Art_Leaf", "M_Art"], lamp)
     veil, pane = world["/Game/Relay/M_Art_Sheer"], world["/Game/Relay/M_Art_Glass"]
     check((veil.blend_mode, veil.translucency_lighting_mode, veil.two_sided, pane.shading_model) == ("BLEND_TRANSLUCENT", "TLM_SURFACE_PER_PIXEL_LIGHTING", True, "MSM_THIN_TRANSLUCENT") and "MP_REFRACTION" in pane.pins and "MP_SUBSURFACE_COLOR" in veil.pins, "how the light is worked out")
-    check(ours("Ember").values["Emissive"].r == 6.0 and ours("Veil").values["Color"].a == 0.38 and ours("Glass").values["IOR"] == 1.33 and ours("Glass").values["Tint"].g == 0.8 and ours("Lacquer").values["CoatRoughness"] == 0.03, "the numbers")
+    # Glass keeps what it mirrors after the lens and bends by its own thickness; cloth has its shine, which the engine's cloth model has not.
+    check((pane.translucency_pass, veil.translucency_pass, pane.refraction_method, world["/Game/Relay/M_Art_Cloth"].shading_model) == ("MTP_AFTER_DOF", "MTP_BEFORE_DOF", "RM_2D_OFFSET", "MSM_DEFAULT_LIT") and sorted(pane.pins["MP_REFRACTION"][0].fed) == ["Behind", "IOR", "Round", "Thick"], "a glass's own way")
+    check(ours("Ember").values["Emissive"].r == 6.0 and ours("Veil").values["Color"].a == 0.38 and ours("Glass").values["IOR"] == 1.33 and ours("Glass").values["Tint"].g < 1.0 and ours("Glass").values["Thick"] > 1.0 and [ours("Leaf").values[k] for k in ("Through", "Front")] == [0.5, 1.0] and ours("Lacquer").values["CoatRoughness"] == 0.03, "the numbers")
     # 5.8 has no name for the pins of a coat: there they go in with all the others, as one bundle.
     coat = world["/Game/Relay/M_Art_Coat"].pins
     bundle = coat.get("MP_MATERIAL_ATTRIBUTES", (None,))[0]
     check("MP_CUSTOM_DATA1" in coat if version >= 9 else sorted(bundle.fed) == ["AmbientOcclusion", "BaseColor", "ClearCoat", "ClearCoatRoughness", "EmissiveColor", "Metallic", "Normal", "Opacity", "OpacityMask", "Roughness"], "a coat's own pins: %s" % sorted(coat))
     wax = ours("Wax")
-    check(wax.override_subsurface_profile and wax.subsurface_profile is world["/Game/Lamp/SSP_Wax"] and wax.subsurface_profile.settings.mean_free_path_distance == 1.4, "how far light wanders in it")
+    check(wax.override_subsurface_profile and wax.subsurface_profile is world["/Game/Lamp/SSP_Wax"] and near([wax.subsurface_profile.settings.mean_free_path_distance, wax.subsurface_profile.settings.world_unit_scale], [1.119, 0.1]), "how far light wanders in it: %s" % wax.subsurface_profile.settings.__dict__)
     check(world["/Game/Lamp/SM_Lamp"].nanite_settings.enabled is False and "new" not in run("lamp") and saved == [], "and again changes nothing")
+    # A parent of an older make is drawn anew where it stands; one that somebody changed, or that does not say, stays.
+    drawn = lambda way: tags["/Game/Relay/M_Art_" + way]["RelayDrawn"].split(" ")
+    tags[pane.path]["RelayDrawn"], tags[veil.path]["RelayDrawn"] = "1 " + drawn("Glass")[1], "1 of another drawing"
+    del tags["/Game/Relay/M_Art_Leaf"]["RelayDrawn"]
+    was, leaf_was = (dict(veil.pins), len(veil.nodes)), len(world["/Game/Relay/M_Art_Leaf"].nodes)
+    older = run("lamp")
+    check(older["ok"] and older["renewed"] == ["M_Art_Glass"] and drawn("Glass")[0] == "2" and world[pane.path] is pane and ours("Glass").parent is pane and "MP_REFRACTION" in pane.pins and saved == [pane.path], older)
+    check((dict(veil.pins), len(veil.nodes)) == was and len(world["/Game/Relay/M_Art_Leaf"].nodes) == leaf_was and sum("is of an older make" in note for note in older["notes"]) == 2, older)
+    # Without its parent an instance is made anew; a profile that somebody turned keeps what they gave it.
+    wax.parent, wax.subsurface_profile.settings.mean_free_path_distance = None, 3.0
+    alone = run("lamp")
+    check(alone["renewed"] == ["MI_Wax"] and short(wax.parent.path) == "M_Art_Skin" and wax.subsurface_profile.settings.mean_free_path_distance == 3.0 and "SSP_Wax" in " ".join(alone["kept"]), alone)
     # A veil that is said to be glass later, and one that is only a colour again.
     other = run("other_lamp")
     check(other["ok"] and short(ours("Veil").parent.path) == "M_Art_Glass" and short(ours("Glass").parent.path) == "M_Art", other)
@@ -839,7 +891,6 @@ check(old["ok"] and "keeps the bodies the engine guessed" in " ".join(old["notes
 begin(9)
 doll = run("doll")
 flesh, by = world["/Game/Doll/SK_Doll_PhysicsAsset"], SUBSYSTEMS["bodies"]
-near = lambda a, b: all(abs(x - y) < 0.02 for x, y in zip(a, b))
 xyz = lambda v: (v.x, v.y, v.z)
 check(doll["ok"] and doll["checked"]["SK_Doll_PhysicsAsset"] == {"bodies": 3, "joints": 2, "kg": 39.0}, doll)
 box, spine = by.get_box_properties(flesh, 0, 0), by.get_capsule_properties(flesh, by.find_body_index(flesh, "spine_01"), 0)

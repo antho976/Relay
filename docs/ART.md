@@ -588,11 +588,11 @@ and every option. It is said once (`tex/stuff.rs`) and read by all that draws or
 
 | Said | In the `.glb` | In Unreal (`ue_model {art}`) | In Godot 4.7 (the `.tres` beside the model) |
 | --- | --- | --- | --- |
-| `sheer` | alpha, BLEND, two-sided, `diffuse_transmission` | `M_Art_Sheer`: translucent, lit at each pixel, two-sided foliage | alpha (over half dense: also in the depth picture and in shadow), two-sided, backlight |
-| `glass` | `transmission`, `volume`, `ior` | `M_Art_Glass`: thin translucent, its tint, refraction | alpha and refraction by `ior`; its colour is laid on so that white behind it has it |
-| `soft` | `extras.relay` (`soft`, `under`) | `M_Art_Skin` and a profile `SSP_<name>` | subsurface scattering, skin mode for what is red under it, light through what is thin; a leaf gets backlight |
+| `sheer` | alpha, BLEND, two-sided, `diffuse_transmission` | `M_Art_Sheer`: translucent, lit at each pixel, two-sided foliage, denser from the side as the eye here has it | alpha (over half dense: also in the depth picture and in shadow), two-sided, backlight |
+| `glass` | `transmission`, `volume`, `ior` | `M_Art_Glass`: thin translucent, its tint by its depth, and what is behind it bent by how thick and how round the mesh is | alpha and refraction by `ior`; its colour is laid on so that white behind it has it |
+| `soft` | `extras.relay` (`soft`, `under`) | `M_Art_Skin` and a profile `SSP_<name>` in true size | subsurface scattering, skin mode for what is red under it, light through what is thin; a leaf gets backlight |
 | `coat` | `clearcoat` | `M_Art_Coat`: clear coat | clear coat |
-| `sheen` | `sheen` | `M_Art_Cloth`: cloth | a small shader, `relay_art_cloth.gdshader`; with `sheer`, `soft` or a coat a faint rim |
+| `sheen` | `sheen` | `M_Art_Cloth`: a plain surface with the sheen laid over its colour, not the engine's cloth, which has no shine | a small shader, `relay_art_cloth.gdshader`; with `sheer`, `soft` or a coat a faint rim |
 | `cut` and `tex.layer(alpha=)` | MASK, two-sided, alpha in the colour picture | `M_Art_Leaf`: masked, two-sided foliage | alpha scissor, two-sided |
 | `glow`, `power` | emissive and `emissive_strength` | the strength on the instance | emission and its energy |
 
@@ -605,7 +605,36 @@ and every option. It is said once (`tex/stuff.rs`) and read by all that draws or
 - Unreal draws no Nanite mesh with a translucent part, so the import leaves it off for a mesh that has one: make a lantern's glass
   an asset of its own.
 - **Run in real editors**, 5.9.0 and 5.8.2, without a window: all of these parents compile, are of the shading model meant, and the same
-  file again changes nothing (`lamp` in `real_import.py`). How they look there beside the eye's own picture was not compared.
+  file again changes nothing (`lamp` in `real_import.py`).
+
+**Beside the eye's own picture** (5.9.0 with Substrate and Lumen, the same lamps and sky in both, linear light at the middle of a ball, red):
+
+| | relay-art | Unreal before | Unreal now |
+| --- | --- | --- | --- |
+| Velvet | .252 | .305 | .251 |
+| Silk, and its highlight | .577, .812 | .528, .657 | .574, .809 |
+| Cloth, its highlight | .970 | .725 | .954 |
+| Glass, water | bent stripes | the whole screen, small, in the ball | bent stripes |
+| Veil, gauze, all of the piece, by day before a wall | .596, .667 | .610, .682 | .501, .549 |
+| Veil on a figure, all of it and all colours, by lamps | .492 | .83 | .61 |
+| Leaf (green), at a fold | .157 | .145, yellow-grey | .098, green |
+
+Gold, lacquer, varnish, wool, white and what glows have .92 to 1.0 of it over the whole ball (a plain mirror .91), and a figure of 330,000 triangles in five sets of pictures has its gold, engraving, suit
+and folds as here. What still differs there:
+
+- **A veil is a middle between two wrongs.** The engine lets the light of lamps through from its far side and none of the sky's: with the shares as they are
+  here it is right by a lamp and has .57 of what it should under a sky alone. So its near side gets a little more than its share, and it is a fifth too dark
+  by day and 1.1 to 1.2 times too bright by lamps.
+- **A veil that lies over itself** shows its far folds over its near ones until *Sort Triangles* is ticked on the component in the level. No mesh can say
+  that, so the import has a note for it; the plugin's own previews tick it.
+- **Glass bends only what is on the screen**, once in and once out: no glass seen in glass, the rim of a ball is ragged, and frosted glass is even
+  where here it is still a little streaked. A gem has no lights inside.
+- **Rect lights do not light glass or veils** unless the project sets `r.Translucent.UsesRectLights=1` (DefaultEngine.ini, off by default).
+- **Skin, wax, marble and pearl have .6 of it there, and there they are right**; leaves too have .6, most likely for the same reason. The eye here counts a lamp's matte light twice on what is `soft`:
+  a ball that sends back .69 of all light gives .88 under one lamp where .49 is due.
+
+`M_Art_Sheer`, `_Glass`, `_Leaf` and `_Cloth` say which drawing they are. The import draws one of an older make anew where it stands; one that somebody
+changed, or that is older than the word, stays, with a note.
 
 ### In Unreal
 
@@ -628,6 +657,10 @@ materials, 5.9 (5.8.2 gives Python no way to either, and the import says so) get
   nothing changed. No grass, trees, or paint from `tex.like("land")`: those are the mesh's.
 - **Shoes and gloves** need nothing of their own there. The engine's own skinned man in boots and gloves, 24 moments a clip: his lowest
   point is 0 to 1 mm under the floor walking, creeping and standing, and 5.5 mm at most running, between flights of 43 mm.
+  A woman in pumps walks there as here: her lowest point stays within 0.6 mm of the floor, her ankle 11.9 cm over the ball of the foot while the shoe is flat.
+- **How long it takes.** The figure of 330,000 triangles with 15 pictures of its own, a clip and its ragdoll: 8 to 20 s the first time on a busy machine,
+  0.1 s when nothing changed. The first glass, veil or skin in a project also waits for the engine's shaders, some minutes at worst.
+- **What has only a name** in the file (`RedLeather` with no `material(..)`) is plain white there, though here it is drawn as the leather. The import says so.
 
 ## Renders
 
