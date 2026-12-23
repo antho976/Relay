@@ -690,7 +690,7 @@ fn collar(s: &Sheet, w: f32, hood: Option<f32>) -> Result<Mesh, String> {
     }
     let mut m = Mesh::from_triangles(grid.into_iter().flatten().collect(), &tris);
     m.set_layer("uv", Domain::Corner, Data::V2(Arc::new(uv)));
-    let mut o = super::thick(&m, t, &[]);
+    let mut o = super::thick(&m, t, &[], false);
     // Neither side of it is over the body: it is no part of what hides skin or lets it through.
     let faces = o.faces();
     o.set_layer("worn", Domain::Face, Data::U32(Arc::new(vec![1; faces])));

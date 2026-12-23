@@ -4,7 +4,7 @@
 
 use crate::cloth::FABRICS;
 use crate::cloth::wear::{EDGES, KINDS};
-use crate::recipe::{Cloth, Cut, CutOff, Fall, Pin, Shape, Solid, Trim, Wear};
+use crate::recipe::{Cloth, Cut, CutOff, Fall, Hang, Pin, Shape, Solid, Trim, Wear};
 use crate::star_figure::{body_of, spot};
 use crate::star_solid::{shape_of, SolidValue};
 use crate::starlib::*;
@@ -90,7 +90,7 @@ fn cloth<'v>(b: &Bound<'v>, cut: Cut, step: f64, usual: &str, time: f64, eval: &
     let closed = matches!(cut, Cut::Pillow { .. } | Cut::Cushion { .. });
     let placed = b.get("at").is_some() || b.get("rot").is_some() || b.get("m").is_some();
     // A turn with no place is a turn over what is under it, which is not known yet: it is where it says.
-    let at = if placed || matches!(cut, Cut::Rect { lay: Some(_), .. } | Cut::Curtain { .. } | Cut::Wear(_)) { Some(b.place(heap)?) } else { None };
+    let at = if placed || matches!(cut, Cut::Rect { lay: Some(_), .. } | Cut::Curtain { .. } | Cut::Wear(_) | Cut::Hang(_)) { Some(b.place(heap)?) } else { None };
     let mut on = under(b, eval)?;
     let cut = match cut {
         Cut::Wear(w) => {
@@ -105,7 +105,12 @@ fn cloth<'v>(b: &Bound<'v>, cut: Cut, step: f64, usual: &str, time: f64, eval: &
         c => c,
     };
     let floor = b.get("floor").map(|v| num(v, &b.what("floor"))).transpose()?;
-    let pin = pins(b, heap)?;
+    let mut pin = pins(b, heap)?;
+    if let Cut::Hang(_) = cut {
+        if on.is_empty() { anyhow::bail!("say who it hangs on: on=f, a Figure") }
+        if placed { anyhow::bail!("it hangs where along= says: it takes no at, rot or m") }
+        if pin.is_empty() { pin.push(Pin::Line("top".into())) }
+    }
     // A cushion with nothing under it is blown up where it is.
     let floats = closed && on.is_empty() && floor.is_none() && pin.is_empty();
     let wind = b.v3("wind", [0.; 3], heap)?;
@@ -155,6 +160,26 @@ fn drawn<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<Vec<(String, Vec<[
     }
     out.sort_by(|a, b| a.0.cmp(&b.0));
     Ok(out)
+}
+
+/// Cloth hung on a body from a line of places; `w` 0 as wide as that.
+fn hang<'v>(b: &Bound<'v>, along: Vec<String>, face: Option<[f64; 3]>, [w, h, flare]: [f64; 3], fabric: &str, eval: &Evaluator<'v, '_, '_>) -> anyhow::Result<SolidValue> {
+    if along.len() < 2 { anyhow::bail!("{} is two places or more on the body, from one end of its top to the other: [\"upperarm_l+0,.05,.05\", \"neck_01+0,.1,0\", \"upperarm_r+0,.05,.05\"]", b.what("along")) }
+    let h = above(b.f64("h", h)?, &b.what("h"))?;
+    let w = fault(&b.what("w"), b.f64("w", w)?, 0., 20.)?;
+    let flare = fault(&b.what("flare"), b.f64("flare", flare)?, -0.9, 3.)?;
+    let face = b.get("face").map(|v| vecn::<3>(v, eval.heap(), &b.what("face"))).transpose()?.or(face);
+    cloth(b, Cut::Hang(Box::new(Hang { w, h, along, face, flare })), step_for(if w > 0. { w } else { 0.7 } * h * (1. + flare / 2.), 4500.), fabric, 2.5, eval)
+}
+
+/// How large the body a cloth is for is, against one 1.8 m tall.
+fn tall<'v>(b: &Bound<'v>, eval: &Evaluator<'v, '_, '_>) -> anyhow::Result<f64> {
+    Ok(match under(b, eval)?.first() { Some(Shape::Solid(s)) => match &**s { Solid::Body(r) => crate::star_plate::size(r), _ => 1. }, _ => 1. })
+}
+
+/// A place by a bone, its offset times `k`.
+fn by(bone: &str, off: [f64; 3], k: f64) -> String {
+    format!("{bone}+{:.4},{:.4},{:.4}", off[0] * k, off[1] * k, off[2] * k)
 }
 
 fn step_for(area: f64, n: f64) -> f64 {
@@ -212,6 +237,48 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
         }
         let folds = b.uint("folds", ((w / 0.18).round() as u32).max(2), 1)?;
         cloth(&b, Cut::Curtain { w, h, span, folds }, step_for(w * h, 8000.), "cotton", 3., eval)
+    }
+
+    /// Cloth hung on a Figure from a line of places on it, `along`; it falls down whatever is worn there, `h` metres.
+    fn hang<'v>(#[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<SolidValue> {
+        const N: &[&str] = with_common!("h", "along", "w", "flare", "face");
+        let b = bind("cloth.hang", N, 1, &args.items, &kwargs)?;
+        let along = match b.get("along") { None => Vec::new(), Some(v) => list(v, eval.heap(), "cloth.hang() `along`")?.into_iter().map(|x| x.unpack_str().map(str::to_string).ok_or_else(|| anyhow::anyhow!("cloth.hang() `along` is places on bones: \"head+0,.05,.1\""))).collect::<anyhow::Result<_>>()? };
+        super::star_cloth::hang(&b, along, None, [0., 0.6, 0.], "linen", eval)
+    }
+
+    /// A cape from shoulder to shoulder round the back of the neck.
+    fn cape<'v>(#[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<SolidValue> {
+        const N: &[&str] = with_common!("h", "w", "flare", "face");
+        let b = bind("cloth.cape", N, 1, &args.items, &kwargs)?;
+        let k = tall(&b, eval)?;
+        let along = vec![by("upperarm_l", [0.01, 0., 0.05], k), by("clavicle_l:0.5", [0., 0.03, 0.05], k), by("neck_01", [0., 0.08, 0.02], k), by("clavicle_r:0.5", [0., 0.03, 0.05], k), by("upperarm_r", [-0.01, 0., 0.05], k)];
+        super::star_cloth::hang(&b, along, Some([0., 1., 0.]), [0., 1.25 * k, 0.6], "wool", eval)
+    }
+
+    /// A straight piece down the front (or the back) from the waist or the chest.
+    fn tabard<'v>(#[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<SolidValue> {
+        const N: &[&str] = with_common!("h", "w", "from", "back", "flare", "face");
+        let b = bind("cloth.tabard", N, 1, &args.items, &kwargs)?;
+        let k = tall(&b, eval)?;
+        let y = if b.bool("back", false)? { 1. } else { -1. };
+        let w = above(b.f64("w", 0.32 * k)?, "cloth.tabard() `w`")? * 0.46 / k;
+        let (bone, z, h) = match b.string("from", "waist")?.as_str() {
+            "waist" => ("pelvis", 0.03, 0.8),
+            "chest" => ("spine_05", 0.02, 1.15),
+            o => anyhow::bail!("cloth.tabard() `from` is \"waist\" or \"chest\", not {o:?}"),
+        };
+        let along = [-1., -0.5, 0., 0.5, 1.].iter().map(|x| by(bone, [x * w, y * 0.06, z], k)).collect();
+        super::star_cloth::hang(&b, along, Some([0., y, 0.]), [0.32 * k, h * k, 0.], "linen", eval)
+    }
+
+    /// Thin cloth over the crown from ear to ear, down the back of the head.
+    fn veil<'v>(#[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<SolidValue> {
+        const N: &[&str] = with_common!("h", "w", "flare", "face");
+        let b = bind("cloth.veil", N, 1, &args.items, &kwargs)?;
+        let k = tall(&b, eval)?;
+        let along = [(0.1, 0.02), (0.085, 0.11), (0.045, 0.165), (0., 0.18), (-0.045, 0.165), (-0.085, 0.11), (-0.1, 0.02)].iter().map(|(x, z)| by("head", [*x, -0.01, *z], k)).collect();
+        super::star_cloth::hang(&b, along, Some([0., 1., 0.]), [0., 0.75 * k, 0.1], "silk", eval)
     }
 
     /// Two sheets sewn all round and blown up: `fill` 1 is as tight as they go.

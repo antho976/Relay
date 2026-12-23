@@ -4,7 +4,7 @@
 use super::bake::Model;
 use super::field::{Laid, Scene};
 use crate::cache::{Key, Lru};
-use crate::ornament::{draw, ink::Drawn, motif, Design, Panel, LAID};
+use crate::ornament::{draw, ink::Drawn, motif, Design, Panel, LAID, SEWN};
 use relay_mesh::math::{dot, sub, V3};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -57,12 +57,13 @@ fn kept() -> &'static Mutex<Lru<Drawn>> {
 }
 
 /// Drawn, or as it was drawn before on the same panel.
-pub fn made(d: &Design, cell: f32, tris: &[[[f32; 2]; 3]], ring: bool, make: impl FnOnce() -> Option<Drawn>) -> Option<Arc<Drawn>> {
+pub fn made(d: &Design, cell: f32, tris: &[[[f32; 2]; 3]], ring: bool, seams: &[[[f32; 2]; 2]], make: impl FnOnce() -> Option<Drawn>) -> Option<Arc<Drawn>> {
     let mut h = blake3::Hasher::new();
     h.update(serde_json::to_string(d).ok()?.as_bytes());
     h.update(&cell.to_le_bytes());
     h.update(&[u8::from(ring)]);
-    tris.iter().flatten().flatten().for_each(|x| { h.update(&x.to_le_bytes()); });
+    tris.iter().flatten().flatten().chain(seams.iter().flatten().flatten()).for_each(|x| { h.update(&x.to_le_bytes()); });
+    h.update(&seams.len().to_le_bytes());
     let key: Key = h.finalize().into();
     if let Some(d) = kept().lock().unwrap_or_else(|e| e.into_inner()).get(&key) { return Some(d) }
     let out = Arc::new(make()?);
@@ -83,12 +84,12 @@ pub fn placed(s: &Set, px: f32, lines: &[Laid], stands: impl FnOnce(&P3, &P3, &O
         Place::Panels => Found::default(),
         Place::At { at, up, dir, size, round } => {
             let [w, h] = size.map(|x| x as f32);
-            let one = made(d, c, &[[[w, h], [f32::from(*round), 0.], [0.; 2]]], false, || Some(draw(d, &if *round { Panel::round(w, h) } else { Panel::rect(w, h) }, c)));
+            let one = made(d, c, &[[[w, h], [f32::from(*round), 0.], [0.; 2]]], false, &[], || Some(draw(d, &if *round { Panel::round(w, h) } else { Panel::rect(w, h) }, c)));
             Found { at: stands(at, up, dir), one, ..Default::default() }
         }
         Place::Along(points) => {
             let Some(l) = lines.iter().find(|l| l.is(points)).map(Laid::long).filter(|l| *l > d.wide as f32) else { return Found::default() };
-            Found { one: made(d, c, &[[[l, 0.]; 3]], true, || Some(strip(d, l, c))), ..Default::default() }
+            Found { one: made(d, c, &[[[l, 0.]; 3]], true, &[], || Some(strip(d, l, c))), ..Default::default() }
         }
     }
 }
@@ -119,6 +120,8 @@ pub struct Sheets {
     pub at: Vec<[f32; 2]>,
     /// Those that go all the way round something.
     ring: std::collections::BTreeSet<u32>,
+    /// Edges at which one goes on in another it is sewn to.
+    seams: BTreeMap<u32, Vec<[[f32; 2]; 2]>>,
 }
 
 impl Sheets {
@@ -129,7 +132,7 @@ impl Sheets {
         let on: Vec<bool> = layout.piece.iter().map(|p| *p != u32::MAX).collect();
         let strips = mesh.v3s(crate::ornament::STRIP);
         let on: Vec<bool> = on.iter().enumerate().map(|(f, on)| *on && strips.is_none_or(|s| s[f * 3][2] < 0.5)).collect();
-        let mut out = Sheets { id: vec![u32::MAX; n], at: layout.flat.clone(), ring: Default::default() };
+        let mut out = Sheets { id: vec![u32::MAX; n], at: layout.flat.clone(), ring: Default::default(), seams: Default::default() };
         let part = mesh.u32s("part");
         let mut next = 0u32;
         if let Some(s) = strips {
@@ -154,6 +157,15 @@ impl Sheets {
         }
         // Faces that lie in one plane.
         let twin = super::uv::twins(mesh, &on);
+        if let Some(s) = strips {
+            for f in (0..n).filter(|f| on[*f] && s[f * 3][2] < -0.5 && (s[f * 3][2].abs().fract() - SEWN).abs() < 0.1) {
+                for k in 0..3 {
+                    let t = twin[f * 3 + k];
+                    if t == u32::MAX || out.id[t as usize / 3] == out.id[f] || out.id[t as usize / 3] == u32::MAX { continue }
+                    out.seams.entry(out.id[f]).or_default().push([out.at[f * 3 + k], out.at[f * 3 + (k + 1) % 3]]);
+                }
+            }
+        }
         let way: Vec<V3> = (0..n).map(|f| mesh.face_normal(f)).collect();
         for f in 0..n {
             if !on[f] || out.id[f] != u32::MAX { continue }
@@ -205,10 +217,11 @@ pub fn panels(s: &Set, mesh: &relay_mesh::Mesh, sheets: &Sheets, uses: &[bool], 
     let all: Vec<_> = of.into_iter().collect();
     let panels = all.into_par_iter().filter_map(|(id, tris)| {
         let ring = sheets.ring.contains(&id);
+        let seams = sheets.seams.get(&id).map_or(&[][..], |s| s);
         // A strip no wider than a few lines (a cloth's thickness, a bevel) has nothing on it.
         let (lo, hi) = tris.iter().flatten().fold(([f32::MAX; 2], [f32::MIN; 2]), |(l, h), p| ([l[0].min(p[0]), l[1].min(p[1])], [h[0].max(p[0]), h[1].max(p[1])]));
         if (hi[0] - lo[0]).min(hi[1] - lo[1]) < least { return None }
-        let d = made(&s.design, c, &tris, ring, || Panel::new(&tris, ring).filter(|p| p.heart().1 > least / 2.).map(|p| draw(&s.design, &p, c)))?;
+        let d = made(&s.design, c, &tris, ring, seams, || Panel::sewn(&tris, ring, seams).filter(|p| p.heart().1 > least / 2.).map(|p| draw(&s.design, &p, c)))?;
         Some((id, d))
     }).collect();
     Found { panels, ..Default::default() }

@@ -19,6 +19,8 @@ pub const LAID: [&str; 3] = ["mark:lay.u", "mark:lay.v", "mark:lay.n"];
 /// The same by corner: metres across, metres up, and a number: above nothing for a strip that is laid
 /// out as it says and has nothing drawn on it (a wire, a rim), below for a panel an ornament fits.
 pub const STRIP: &str = "strip";
+/// What is more on the number of a panel sewn to others: only where it is sewn to none has it an edge.
+pub const SEWN: f32 = 0.25;
 
 /// What to draw on a panel.
 #[derive(Debug, Clone, PartialEq, Serialize)]

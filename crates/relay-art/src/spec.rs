@@ -190,7 +190,7 @@ art_export writes SK_Guard.glb with bones, weights, clips and face shapes. art_c
 /// Moving bodies and things.
 /// Plates, and the ornament on them or on anything.
 const ARMOUR: &str = r##"Plates that fit the body they are made on, and ornament that fits what it is drawn on. Order matters: body, then
-what is worn under, then armour, then cloth over it (cloth.wear("skirt", on=f) falls on the plates).
+what is worn under, then armour, then cloth over it (cloth.tabard(.8, on=f) falls on the plates).
 ```
 f = Figure("SK_Knight")
 f.human(height=1.8)
@@ -429,11 +429,16 @@ subject {covers %, box, brightness, white % burnt out, black %}. A picture that 
 
 /// Cloth that falls, and clothes.
 const CLOTH: &str = r#"cloth.* lets cloth fall and gives a solid: a.add(cloth, mat), or f.add(cloth, mat) on a Figure.
-cloth.rect(w, h, lay=None)     lay: lambda u, v: (x, y, z), where it starts; flat above what it falls on when left out
+cloth.rect(w, h, lay=None)     lay: lambda u, v: (x, y, z), where the place u metres along and v metres up it starts; flat above what it falls on when left out
 cloth.sheet(outer, holes)      any 2D outline
 cloth.curtain(w, h, span=w/2, folds=N)   w of cloth gathered into span along x, hung from the origin down h
 cloth.pillow(w, h, fill=.8, pucker=.1)   cloth.cushion(w, d, h, r=.05, fill=1.12, pucker=.03)   pucker: seams drawn in
-cloth.wear(kind, on=f)         shirt tshirt jacket coat vest dress trousers shorts skirt. On a Figure or a solid.
+cloth.wear(kind, on=f)         shirt tshirt jacket coat vest dress trousers shorts skirt cowl. On a Figure or a solid.
+    cowl: over the shoulders and arms as one, down to sleeve= along the arm; with hood="up" a hood and its cape
+cloth.cape(h, on=f)   cloth.tabard(h, on=f, w=.32, from="waist"|"chest", back=False)   cloth.veil(h, on=f)   over whatever is worn
+cloth.hang(h, along=["upperarm_l+0,.03,.05", "neck_01+0,.09,0", ..], on=f, w=, flare=0, face=)   any other: a sash, a loincloth, a banner.
+    along: places its top goes through, brought out of the body if they are in it. w: more than the line stands in folds.
+    face=(x, y, z): the side of the line it falls to. flare: how much wider at its foot, a share. pin="ends" holds the two corners alone.
   sleeve leg neck: how far along each it goes, 0 to 1   skirt: one tube round both legs, wider by this a metre down   open: gap of an open front, m
   ease: room round the body, m   wide long: slack round and along (1.1 = 10%)   hold: edges that stay ("neck", "waist")
   cuts=[("hem", (0, 0, .15), (0, 0, -1)), ("neck", at, way)]   where it ends, instead of a kind; at: a point or "bone+x,y,z"
@@ -458,7 +463,7 @@ Lines of a rect: bottom right top left. UVs are the flat cloth in metres. sharp=
 Clothes go on inside out: a later one lies on those before it. They get the body's weights; skin under them is left out
 (hide=False keeps it). Bevel what cloth lies on (2 cm for a blanket): it cannot fold round a sharp edge finer than step.
 f.add(garment or hair or strap, mat, at, bone, swing=True)   swings in every clip, on bones put in for it, and plays in any engine:
-  skirt dress coat and long hems from the hips down; cloth.rect(..., pin="top") as a cape; a solid from its bone out.
+  skirt dress coat and long hems from the hips down; cape tabard veil hang from their top; a solid from its bone out.
   swing=0..2: how freely   bones=N: at most (usual 32)   Build line `swing`: bones, off_mm (skin from cloth: mean, worst), loop_mm.
   What swings lies on what swung before it: add the inner one first (a skirt, then the coat over it).
   A clip that kneels, sits or stands among scene() things lays it over the knees and on the floor (up to 60 bones, on_limbs_mm:

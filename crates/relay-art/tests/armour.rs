@@ -95,7 +95,7 @@ fn an_elbow_through_a_plate_is_said() {
 
 #[test]
 fn cloth_lies_over_armour() {
-    let f = made(&format!("{MAN}f.armor(['breastplate', 'backplate', 'belt'], 'Steel')\nf.add(cloth.wear('skirt', on=f), 'Wool')\nf.done()"));
+    let f = made(&format!("{MAN}f.armor(['breastplate', 'backplate', 'belt'], 'Steel')\nf.add(cloth.wear('cowl', on=f, hood='up'), 'Wool')\nf.done()"));
     let tree = Bvh::new(plate(&f, "breastplate", true).into_iter().map(|t| { let v = f.mesh.face_verts(t); [0, 1, 2].map(|k| f.mesh.positions[v[k] as usize]) }).collect());
     let k = f.parts.iter().position(|p| p == "Wool").unwrap() as u32;
     let wool: Vec<V3> = (0..f.mesh.faces()).filter(|t| f.mesh.u32s("part").unwrap()[*t] == k).map(|t| middle(&f, t)).collect();
@@ -113,4 +113,40 @@ fn what_is_wrong_is_said() {
     assert!(fault(&format!("{MAN}f.plate('Odd', 'Steel', along=['hand_l'], over='hand_l')")).contains("hold="));
     assert!(fault(&format!("{MAN}f.plate('Odd', 'Steel', along=['hnad_l'], over='hand_l', hold='hand_l')\nf.done()")).contains("hand_l"));
     assert!(fault("f = Figure('SK')\nf.skeleton('biped')\nf.plate('greave_l', 'Steel')\nf.done()").contains("needs a body"));
+}
+
+/// The points of a part and how far each is outside of the plates and the skin; under 0 inside.
+fn off(f: &Figure, mat: &str) -> Vec<(V3, f32)> {
+    let k = f.parts.iter().position(|p| p == mat).unwrap() as u32;
+    let part = f.mesh.u32s("part").unwrap();
+    let rest: Vec<[V3; 3]> = (0..f.mesh.faces()).filter(|t| part[*t] != k).map(|t| { let v = f.mesh.face_verts(t); [0, 1, 2].map(|c| f.mesh.positions[v[c] as usize]) }).collect();
+    let (tree, whole) = (Bvh::new(rest.clone()), relay_mesh::Winding::new(rest));
+    (0..f.mesh.faces()).filter(|t| part[*t] == k).step_by(7).map(|t| { let p = middle(f, t); let d = tree.nearest(p, 1.).map_or(1., |x| x.0); (p, if whole.inside(p) { -d } else { d }) }).collect()
+}
+
+#[test]
+fn cloth_hangs_over_all_that_is_worn() {
+    for (call, bone, lo, hi) in [("cloth.cape(1.1, on=f)", "spine_05", 1.05, 1.6), ("cloth.tabard(.7, on=f)", "pelvis", 0.6, 0.9), ("cloth.hang(.6, along=['pelvis+.12,.1,.03', 'pelvis+-.12,.1,.03'], on=f, w=.4)", "pelvis", 0.5, 0.75)] {
+        let f = made(&format!("{MAN}f.armor(['full'], 'Steel')\nf.add({call}, 'Wool', bone='{bone}')\nf.done()"));
+        let at = off(&f, "Wool");
+        let deep = at.iter().map(|p| p.1).fold(f32::MAX, f32::min);
+        assert!(deep > -0.004, "{call}: {deep} deep");
+        let (z0, z1) = at.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p.0[2]), b.max(p.0[2])));
+        assert!((lo..hi).contains(&(z1 - z0)), "{call}: {} m tall", z1 - z0);
+        // Its right side is out: the first half of its faces look away from the body's middle.
+        let side = if call.contains("tabard") { -1. } else { 1. };
+        let k = f.parts.iter().position(|p| p == "Wool").unwrap() as u32;
+        let own: Vec<usize> = (0..f.mesh.faces()).filter(|t| f.mesh.u32s("part").unwrap()[*t] == k).collect();
+        let out = own[..own.len() / 3].iter().map(|t| f.mesh.face_normal(*t)[1] * side * f.mesh.face_area(*t)).sum::<f32>();
+        assert!(out > 0., "{call} is inside out");
+        assert!(at.iter().any(|p| p.0[1] * side > 0.05), "{call} is on the wrong side");
+    }
+    assert!(fault(&format!("{MAN}f.add(cloth.hang(.6, along=['pelvis'], on=f), 'Wool')")).contains("two places"));
+}
+
+#[test]
+fn a_cloth_is_laid_out_as_it_was_cut() {
+    let (_, o, _) = Engine::default().build("t.star", "a = Asset('T')\na.add(cloth.rect(.6, .4, on=[solid.ball(.12, at=(0, 0, .3))], floor=0, time=1), 'M')\na.texture({'M': tex.mat(tex.layer(color='#eeeeee')).add(tex.engrave(border=['line'], size=.08, line=.004))}, size=512)\na.done()", &[]).unwrap();
+    let said = &o[0].built.finished.maps.as_ref().unwrap().said;
+    assert!(said.pieces <= 6, "{said:?}");
 }

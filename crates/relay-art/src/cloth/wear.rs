@@ -28,9 +28,11 @@ pub struct Kind {
     pub open: Option<f64>,
     /// It starts at the waist.
     pub low: bool,
+    /// It lies over the shoulders and arms as one, down to the height `sleeve` along the arm is at.
+    pub over: bool,
 }
 
-const TOP: Kind = Kind { name: "shirt", fabric: "cotton", sleeve: 0.97, leg: 0.06, neck: 0.1, ease: 0.008, wide: 1.13, long: 1.08, skirt: None, open: None, low: false };
+const TOP: Kind = Kind { name: "shirt", fabric: "cotton", sleeve: 0.97, leg: 0.06, neck: 0.1, ease: 0.008, wide: 1.13, long: 1.08, skirt: None, open: None, low: false, over: false };
 
 pub const KINDS: &[Kind] = &[
     TOP,
@@ -42,6 +44,7 @@ pub const KINDS: &[Kind] = &[
     Kind { name: "trousers", fabric: "denim", leg: 0.96, ease: 0.009, wide: 1.1, long: 1.05, low: true, ..TOP },
     Kind { name: "shorts", leg: 0.42, ease: 0.012, wide: 1.12, long: 1., low: true, ..TOP },
     Kind { name: "skirt", leg: 0.45, skirt: Some(0.35), wide: 1.05, long: 1., low: true, ..TOP },
+    Kind { name: "cowl", fabric: "wool", sleeve: 0.45, ease: 0.02, wide: 1.06, long: 1.02, over: true, ..TOP },
 ];
 
 /// The edges a garment may have; `front` where it is open.
@@ -160,6 +163,8 @@ fn plan(w: &Wear, body: Option<&Figure>) -> Result<Plan, String> {
                 let arm = [bone(&format!("upperarm_{s}"))?, bone(&format!("lowerarm_{s}"))?, bone(&format!("hand_{s}"))?];
                 let out = [(arm[0][0] - neck[0]).signum(), 0., 0.];
                 let seam = Ring { name: SHOULDER, at: arm[0], way: out, past: arm[1] };
+                // Of arms held out level a cut across the body would leave them whole.
+                if k.over && unit(sub(arm[1], arm[0]))[2] < -0.3 { continue }
                 if w.sleeve > 0.02 {
                     let (at, way) = along(&arm, w.sleeve);
                     p.limbs.push((p.cuts.len(), arm));
@@ -186,6 +191,10 @@ fn plan(w: &Wear, body: Option<&Figure>) -> Result<Plan, String> {
                 p.limbs.push((p.cuts.len(), *l));
                 p.cuts.push(Ring { name: "cuff", at, way, past: [0.; 3] });
             }
+        } else if k.over {
+            let arm = |s: &str| -> Result<f64, String> { Ok(along(&[bone(&format!("upperarm_{s}"))?, bone(&format!("lowerarm_{s}"))?, bone(&format!("hand_{s}"))?], w.sleeve).0[2]) };
+            let z = arm("l")?.max(arm("r")?).min(bone("upperarm_l")?[2] - 0.05);
+            p.cuts.push(Ring { name: "hem", at: [middle[0], middle[1], z], way: mul(up, -1.), past: [0.; 3] });
         } else {
             let (a, _) = along(&legs[0], w.leg);
             p.cuts.push(Ring { name: "hem", at: [middle[0], middle[1], a[2]], way: mul(up, -1.), past: [0.; 3] });

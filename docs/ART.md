@@ -489,6 +489,18 @@ f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")  # over them
   `~/.cache/relay-art/cloth`. Another material, place in the asset, thickness or triangle count does
   not let it fall again.
 
+### Cloth hung on a body
+
+`cloth.hang(h, along=[places], on=f)` hangs cloth from a line of places on a Figure (`cloth/hang.rs`); `cloth.cape`, `cloth.tabard` and
+`cloth.veil` are lines of it ready made. The line is brought out of the last thing there is that way, never into the gap between skin and
+armour, and drawn taut. Each thread starts as far out as the outermost thing at its height, never goes back in under what it fell over, and comes
+to a ledge at a slant; what is wider than its line starts in folds. So the fall begins clear of a body in plates, belts and collars. A body with
+plates is one skin to all cloth that falls on it (`wear::wrapped`): there is no getting between two plates.
+
+A cloth's own pattern is its layout: both sides and the hem go to the texture as they were cut (`cloth::panels`), so a cape is two pieces of the
+picture and not two hundred, the weave runs straight, and `tex.engrave` borders its hem and goes on across a garment's seams. A piece that was laid
+flat by force and lies over itself is unrolled anew as any other surface is.
+
 ### Cloth that swings
 
 ```python

@@ -226,6 +226,21 @@ pub enum Cut {
     Cushion { w: f64, d: f64, h: f64, r: f64, fill: f64, pucker: f64 },
     Curtain { w: f64, h: f64, span: f64, folds: u32 },
     Wear(Box<Wear>),
+    Hang(Box<Hang>),
+}
+
+/// Cloth hung from a line of places on a body, the first of what it falls on.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Hang {
+    /// 0: as wide as its line and a little.
+    pub w: f64,
+    pub h: f64,
+    /// "bone", "bone:0.4", "bone+x,y,z", from its one end to the other.
+    pub along: Vec<String>,
+    /// Which side of its line it falls to, when not away from the body's middle.
+    pub face: Option<[f64; 3]>,
+    /// How much wider it is at its foot, a share.
+    pub flare: f64,
 }
 
 /// A garment made from the body it is worn on: a shell round it, cut off where it ends, taken

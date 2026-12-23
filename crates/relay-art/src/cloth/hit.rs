@@ -19,6 +19,8 @@ pub struct Wall {
     normals: Vec<[V3; 7]>,
     /// Open sheets have no inside: a point stays on the side it is on.
     pub closed: bool,
+    /// Whether a place is in it by all of it, made when it is first asked: see [`Wall::look`].
+    whole: std::sync::OnceLock<relay_mesh::Winding>,
     /// Where the body it is ends open, as at a neck with no head on it: the edges there.
     pub ends: Vec<Vec<V>>,
 }
@@ -86,7 +88,7 @@ impl Wall {
             let of = |a: u32, b: u32| or(edge[&[a.min(b), a.max(b)]].0, n);
             [n, of(t[0], t[1]), of(t[1], t[2]), of(t[2], t[0]), up(t[0]), up(t[1]), up(t[2])]
         }).collect();
-        Wall { tree: Bvh::of(&m), normals, closed: open * 10 < edge.len(), ends: Vec::new() }
+        Wall { tree: Bvh::of(&m), normals, closed: open * 10 < edge.len(), whole: Default::default(), ends: Vec::new() }
     }
 
     /// The corners of its triangles.
@@ -98,6 +100,11 @@ impl Wall {
         self.tree.bounds()
     }
 
+    /// What a line from `p` meets first: how far on, and the face's normal there.
+    pub fn ray(&self, p: V, d: V, max: f64) -> Option<(f64, V)> {
+        self.tree.ray(narrow(p), narrow(d), max as f32).map(|h| (h.t as f64, wide(self.normals[h.tri as usize][0])))
+    }
+
     /// The nearest place to `p`: how far, below zero inside, where, and the way out from there.
     pub fn look(&self, p: V, max: f32) -> Option<(f64, V, V)> {
         let (_, q, t) = self.tree.nearest(narrow(p), max)?;
@@ -105,7 +112,9 @@ impl Wall {
         let d = sub(p, q);
         let l = len(d);
         let n = wide(self.normals[t as usize][self.feature(narrow(q), t as usize)]);
-        let inside = self.closed && dot(d, n) < 0.;
+        // By the nearest face alone a place beside a hole, as in the skin left out under armour, may be told
+        // it is deep inside where there is only air: that far in, all of it must go round the place.
+        let inside = self.closed && dot(d, n) < 0. && (l < 0.02 || self.whole.get_or_init(|| relay_mesh::Winding::new(self.tree.triangles().to_vec())).inside(narrow(p)));
         let way = if l > 1e-6 { mul(d, if inside { -1. } else { 1. } / l) } else { n };
         Some((if inside { -l } else { l }, q, way))
     }

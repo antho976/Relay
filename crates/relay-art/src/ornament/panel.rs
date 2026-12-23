@@ -20,6 +20,11 @@ pub struct Panel {
 impl Panel {
     /// From its triangles in metres.
     pub fn new(tris: &[[P; 3]], ring: bool) -> Option<Panel> {
+        Panel::sewn(tris, ring, &[])
+    }
+
+    /// One whose edges at `seams` go on in another: no border follows them, and what fills it is cut there.
+    pub fn sewn(tris: &[[P; 3]], ring: bool, seams: &[[P; 2]]) -> Option<Panel> {
         let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
         for p in tris.iter().flatten() {
             if !p.iter().all(|x| x.is_finite()) { return None }
@@ -41,7 +46,9 @@ impl Panel {
         }
         // Up one of a ring's two ends, not across from one to the other.
         let seam = |a: P, b: P| ring && [lo[0], hi[0]].iter().any(|x| (a[0] - x).abs() < size[0] * 2e-3 && (b[0] - x).abs() < size[0] * 2e-3);
-        let mut rim: Vec<(P, P)> = edges.into_values().filter(|e| e.2 == 1 && !seam(e.0, e.1)).map(|e| (e.0, e.1)).collect();
+        let sewn: std::collections::HashSet<_> = seams.iter().map(|[a, b]| { let (i, j) = (key(*a), key(*b)); (i.min(j), i.max(j)) }).collect();
+        let mut rim: Vec<(P, P)> = edges.iter().filter(|(k, e)| e.2 == 1 && !sewn.contains(k) && !seam(e.0, e.1)).map(|(_, e)| (e.0, e.1)).collect();
+        let hems = rim.len();
         // Past its seam a ring goes on with its other end.
         let more = |f: &mut dyn FnMut(f32)| if ring { f(-size[0]); f(size[0]) };
         let own = rim.clone();
@@ -65,6 +72,14 @@ impl Panel {
                     if side(g[0], g[1]) >= -1e-4 && side(g[1], g[2]) >= -1e-4 && side(g[2], g[0]) >= -1e-4 { on[y * n[0] + x] = true }
                 }
             }
+        }
+        if hems > 0 && !sewn.is_empty() {
+            // Past a seam it goes on as far as that is the nearest of its edges.
+            let mut all = rim.clone();
+            all.extend(edges.iter().filter(|(k, e)| e.2 == 1 && sewn.contains(k)).map(|(_, e)| (e.0, e.1)));
+            let hem = rim.len();
+            let near = Panel::nearest(lo, hi, cell, n, &all);
+            on.iter_mut().zip(&near).for_each(|(on, x)| *on |= x.1 != u32::MAX && x.1 as usize >= hem);
         }
         Some(Panel::edged(lo, hi, cell, n, &rim, on, ring))
     }
@@ -91,11 +106,9 @@ impl Panel {
         Some(Panel::edged(lo, hi, cell, n, &rim, on, false))
     }
 
-    /// From its edge's pieces and which places are on it.
-    fn edged(lo: P, hi: P, cell: f32, n: [usize; 2], rim: &[(P, P)], on: Vec<bool>, ring: bool) -> Panel {
-        let size = sub(hi, lo);
+    /// The nearest of these pieces of edge to each place, and how far it is: handed on from place to place.
+    fn nearest(lo: P, hi: P, cell: f32, n: [usize; 2], rim: &[(P, P)]) -> Vec<(f32, u32)> {
         let from = sub(lo, [cell * 2.; 2]);
-        // The nearest piece of the edge to each place, handed on from place to place.
         let away = |p: P, s: u32| { let (a, b) = rim[s as usize]; let e = sub(b, a); let t = (dot(sub(p, a), e) / dot(e, e).max(1e-14)).clamp(0., 1.); len(sub(p, add(a, mul(e, t)))) };
         let mut near = vec![(f32::MAX, u32::MAX); n[0] * n[1]];
         let place = |x: usize, y: usize| add(from, [x as f32 * cell, y as f32 * cell]);
@@ -130,6 +143,15 @@ impl Panel {
                 }
             }
         }
+        near
+    }
+
+    /// From its edge's pieces and which places are on it.
+    fn edged(lo: P, hi: P, cell: f32, n: [usize; 2], rim: &[(P, P)], on: Vec<bool>, ring: bool) -> Panel {
+        let size = sub(hi, lo);
+        let from = sub(lo, [cell * 2.; 2]);
+        let place = |x: usize, y: usize| add(from, [x as f32 * cell, y as f32 * cell]);
+        let near = Panel::nearest(lo, hi, cell, n, rim);
         let deep: Vec<f32> = near.iter().zip(&on).map(|(d, on)| if *on { d.0.min(size[0] + size[1]) } else { -d.0.min(size[0] + size[1]) }).collect();
         let mut out = Panel { lo, hi, cell, n, deep, ring, even: false };
         // Turned over, does it still lie on itself?

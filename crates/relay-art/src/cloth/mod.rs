@@ -3,6 +3,7 @@
 //! `cloth.*` becomes; what fell is kept by everything it depended on, in memory and on disk, so
 //! the simulation runs once however often the recipe is built.
 
+pub mod hang;
 pub mod hit;
 pub mod pattern;
 pub mod solve;
@@ -175,6 +176,7 @@ fn cut(f: &Fall, files: &Files, walls: &[Wall]) -> Result<Pattern, String> {
         Cut::Cushion { w, d, h, r, fill, pucker } => pattern::cushion(*w, *d, *h, *r, f.step, *fill, *pucker)?,
         Cut::Curtain { w, h, span, folds } => pattern::curtain(*w, *h, *span, *folds, f.step, f.seed),
         Cut::Wear(w) => wear::shell(w, files, &walls[walls.len() - 1], f.step, f.gap)?,
+        Cut::Hang(h) => hang::hung(h, f.on.first().map(|s| wear::figure(s, files)).transpose()?.flatten().as_ref(), walls, f.step, f.gap + 0.002)?,
     };
     if f.rumple > 0. {
         p.rumple(f.rumple, f.seed);
@@ -249,7 +251,9 @@ fn names(p: &Pattern) -> String {
 
 fn drop(f: &Fall, files: &Files) -> Result<Fallen, String> {
     let t = std::time::Instant::now();
-    let mut on: Vec<Mesh> = f.on.iter().map(|s| shape_mesh(s, files)).collect::<Result<_, _>>()?;
+    // Armour is many thin plates over each other, which cloth could get between: one skin round all of it.
+    let plated = |s: &Shape| matches!(s, Shape::Solid(s) if matches!(&**s, crate::recipe::Solid::Body(b) if !b.plates.is_empty()));
+    let mut on: Vec<Mesh> = f.on.iter().map(|s| { let m = shape_mesh(s, files)?; if plated(s) { wear::wrapped(&m) } else { Ok(m) } }).collect::<Result<_, _>>()?;
     let mut ends = Vec::new();
     if let Cut::Wear(w) = &f.cut {
         let (body, open) = wear::ended(wear::on(w, files)?);
@@ -433,7 +437,7 @@ pub fn make(c: &Cloth, files: &Files) -> Result<Mesh, String> {
         return trim::extra(e, c.trim.as_deref(), &laid(c, p, &m, &|v| half(c.t as f32, &border, v))?, files);
     }
     if c.t > 0. && p.air.is_none() {
-        let mut o = thick(&m, c.t as f32, &border);
+        let mut o = thick(&m, c.t as f32, &border, matches!(c.fall.cut, Cut::Wear(_)));
         if matches!(c.fall.cut, Cut::Wear(_)) {
             // Which side of it a face is on, for what is worn over and under it.
             let (n, front) = (o.faces(), m.faces());
@@ -507,7 +511,7 @@ fn from_border(m: &Mesh, hem: f32) -> Vec<f32> {
 }
 
 /// Both sides of a sheet, `t` apart, twice that where it is folded over, and its rim.
-fn thick(m: &Mesh, t: f32, border: &[f32]) -> Mesh {
+fn thick(m: &Mesh, t: f32, border: &[f32], sewn: bool) -> Mesh {
     use relay_mesh::math::{add, mul};
     let n = crate::rig::smooth_normals(m);
     let half = |v: usize| half(t, border, v);
@@ -538,11 +542,109 @@ fn thick(m: &Mesh, t: f32, border: &[f32]) -> Mesh {
         }
     }
     let faces = tris.len();
+    let strips = panels(m, &uv, sewn, &tris[back..], &|v| half(v) * 2.);
     let mut o = Mesh::from_triangles(at, &tris);
+    if let Some(s) = strips { o.set_layer(crate::ornament::STRIP, Domain::Corner, Data::V3(Arc::new(s))) }
     o.set_layer("uv", Domain::Corner, Data::V2(Arc::new(u)));
     o.set_layer("wear", Domain::Face, Data::F32(Arc::new((0..faces).map(|f| if f >= back { 1. } else { 0. }).collect())));
     o.set_layer("inner", Domain::Face, Data::F32(Arc::new((0..faces).map(|f| if f >= front && f < back { 1. } else { 0. }).collect())));
     o
+}
+
+/// How a cloth's two sides and its rim lie flat, for its paint and its ornament: see
+/// [`crate::ornament::STRIP`]. Each piece as it was cut; `sewn` ones have edges that are no hems.
+/// None of a piece that lies over itself.
+fn panels(m: &Mesh, uv: &[[f32; 2]], sewn: bool, rim: &[[u32; 3]], thick: &dyn Fn(usize) -> f32) -> Option<Vec<[f32; 3]>> {
+    let n = m.faces();
+    if n == 0 || uv.len() != n * 3 { return None }
+    // Faces of one piece have an edge at the same place on it.
+    let mut whose: Vec<u32> = (0..n as u32).collect();
+    fn root(w: &mut [u32], mut i: u32) -> u32 { while w[i as usize] != i { w[i as usize] = w[w[i as usize] as usize]; i = w[i as usize] } i }
+    let mut edge: std::collections::HashMap<[u32; 2], (u32, [[f32; 2]; 2])> = std::collections::HashMap::with_capacity(n * 2);
+    let v = &m.corner_verts;
+    for c in 0..n * 3 {
+        let d = c / 3 * 3 + (c + 1) % 3;
+        let (a, b) = if v[c] < v[d] { (c, d) } else { (d, c) };
+        let own = [uv[a], uv[b]];
+        match edge.entry([v[a], v[b]]) {
+            std::collections::hash_map::Entry::Vacant(e) => { e.insert((c as u32 / 3, own)); }
+            std::collections::hash_map::Entry::Occupied(e) => {
+                let (f, o) = *e.get();
+                if (0..2).all(|k| (0..2).all(|x| (o[k][x] - own[k][x]).abs() < 1e-5)) {
+                    let (p, q) = (root(&mut whose, f), root(&mut whose, c as u32 / 3));
+                    whose[p.max(q) as usize] = p.min(q);
+                }
+            }
+        }
+    }
+    let mut number: std::collections::BTreeMap<u32, u32> = Default::default();
+    let of: Vec<u32> = (0..n as u32).map(|f| { let r = root(&mut whose, f); let next = number.len() as u32; *number.entry(r).or_insert(next) }).collect();
+    let pieces = number.len();
+    let mut tris: Vec<Vec<[[f32; 2]; 3]>> = vec![Vec::new(); pieces];
+    (0..n).for_each(|f| tris[of[f] as usize].push([uv[f * 3], uv[f * 3 + 1], uv[f * 3 + 2]]));
+    let flat: Vec<bool> = tris.iter().map(|t| lies_flat(t)).collect();
+    if !flat.contains(&true) { return None }
+    // The share after a panel's number says that what it is sewn to goes on with it.
+    let mark = if sewn { crate::ornament::SEWN } else { 0. };
+    let mut out = Vec::with_capacity((n * 2 + rim.len()) * 3);
+    for f in 0..n {
+        let k = if flat[of[f] as usize] { -(of[f] as f32 + 1. + mark) } else { 0. };
+        (0..3).for_each(|c| { let u = uv[f * 3 + c]; out.push([u[0], u[1], k]) });
+    }
+    for f in 0..n {
+        let k = if flat[of[f] as usize] { -((of[f] as usize + pieces) as f32 + 1. + mark) } else { 0. };
+        [0, 2, 1].iter().for_each(|c| { let u = uv[f * 3 + c]; out.push([u[0], u[1], k]) });
+    }
+    // The rim, two faces a step: round each edge in lengths of a metre at most.
+    let count = m.vertices() as u32;
+    let mut next: std::collections::BTreeMap<u32, (u32, usize)> = Default::default();
+    rim.iter().step_by(2).enumerate().for_each(|(i, t)| { next.insert(t[1], (t[0], i)); });
+    let mut lay = vec![[0f32; 3]; rim.len() * 3];
+    let mut strip = 1f32;
+    while let Some(first) = { let ends: std::collections::HashSet<u32> = next.values().map(|x| x.0).collect(); next.keys().find(|k| !ends.contains(k)).or(next.keys().next()).copied() } {
+        let (mut a, mut s) = (first, 0f32);
+        while let Some((b, i)) = next.remove(&a) {
+            let l = relay_mesh::math::len(relay_mesh::math::sub(m.positions[b as usize], m.positions[a as usize]));
+            for (k, t) in rim[i * 2..i * 2 + 2].iter().enumerate() {
+                for (c, v) in t.iter().enumerate() {
+                    lay[(i * 2 + k) * 3 + c] = [if v % count == b { s + l } else { s }, if *v < count { thick(a as usize) } else { 0. }, strip];
+                }
+            }
+            s += l;
+            a = b;
+            if s > 1. { (s, strip) = (0., strip + 1.) }
+        }
+        strip += 1.;
+    }
+    out.extend(lay);
+    Some(out)
+}
+
+/// Whether a flat piece covers no place twice, but for a hair: garments laid flat by force may.
+fn lies_flat(tris: &[[[f32; 2]; 3]]) -> bool {
+    let area = |t: &[[f32; 2]; 3]| ((t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[1][1] - t[0][1]) * (t[2][0] - t[0][0])) / 2.;
+    let (all, up): (f32, f32) = tris.iter().map(area).fold((0., 0.), |(a, u), x| (a + x.abs(), u + x));
+    if all <= 0. || up.abs() < all * 0.99 { return false }
+    let (lo, hi) = tris.iter().flatten().fold(([f32::MAX; 2], [f32::MIN; 2]), |(l, h), p| ([l[0].min(p[0]), l[1].min(p[1])], [h[0].max(p[0]), h[1].max(p[1])]));
+    let cell = (all.sqrt() / 220.).max(1e-5);
+    let n = [0, 1].map(|k| ((hi[k] - lo[k]) / cell) as usize + 1);
+    if n[0] * n[1] > 4_000_000 { return false }
+    let mut seen = vec![0u8; n[0] * n[1]];
+    for t in tris {
+        let whole = area(t) * 2.;
+        if whole.abs() < 1e-14 { continue }
+        let g = |k: usize| { let (a, b) = t.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p[k]), b.max(p[k]))); (((a - lo[k]) / cell - 0.5).ceil().max(0.) as usize, ((b - lo[k]) / cell - 0.5).floor().max(-1.) as isize) };
+        let ((x0, x1), (y0, y1)) = (g(0), g(1));
+        for y in y0 as isize..=y1.min(n[1] as isize - 1) {
+            for x in x0 as isize..=x1.min(n[0] as isize - 1) {
+                let p = [lo[0] + (x as f32 + 0.5) * cell, lo[1] + (y as f32 + 0.5) * cell];
+                let side = |a: [f32; 2], b: [f32; 2]| ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) / whole;
+                if side(t[0], t[1]) > 0. && side(t[1], t[2]) > 0. && side(t[2], t[0]) > 0. { let s = &mut seen[y as usize * n[0] + x as usize]; *s = s.saturating_add(1) }
+            }
+        }
+    }
+    let (once, twice) = seen.iter().fold((0usize, 0usize), |(a, b), s| (a + usize::from(*s > 0), b + usize::from(*s > 1)));
+    twice * 200 < once
 }
 
 /// A round cord along each of a cloth's lines of that name; "hem" of a rectangle is its four sides.
