@@ -269,3 +269,15 @@ fn odd_things_are_errors_that_say_what_to_do_or_work() {
         for c in &f.clips { assert!(c.frames.iter().flatten().all(|t| t.t.iter().chain(&t.r).all(|x| x.is_finite())), "{h} {}", c.name) }
     }
 }
+
+/// Square metres of silk out behind her weigh nothing: she does not fall over for a veil.
+#[test]
+fn a_veil_in_the_wind_does_not_pull_her_over() {
+    let said = |more: &str| {
+        let f = one(&format!("f = Figure(\"SK_A\")\nf.human(tris=6000)\n{more}f.done()\nf.clip(\"Stand\", loop=True).idle(3)\n"));
+        measure(&f, &f.clips[0]).findings.into_iter().filter(|x| x.check == "balance").map(|x| x.message).collect::<Vec<_>>()
+    };
+    let sheet = |t: f64| format!("f.add(solid.box((2, {t}, 1.6), at=(0, .9, .9)), \"Veil\", bone=\"spine_05\")\n");
+    assert!(said(&sheet(0.0015)).is_empty(), "{:?}", said(&sheet(0.0015)));
+    assert!(!said(&sheet(0.3)).is_empty(), "and a wall on her back does pull her over");
+}

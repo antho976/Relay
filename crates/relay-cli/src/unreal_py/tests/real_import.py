@@ -122,7 +122,7 @@ def tests():
     wider = run("wider_door")
     check(wider["ok"] and wider.get("renewed", [])[:1] == ["SM_Door"] and wider["checked"]["SM_Door"]["collision"] == 1, "and again, in its new size")
 
-    # Veil, glass, wax, lacquer, velvet, leaf and ember: each has a parent that compiles and is shaded so. Not run yet.
+    # Veil, glass, wax, lacquer, velvet, leaf and ember: each has a parent that compiles and is shaded so.
     lamp = run("lamp")
     check(lamp["ok"] and not lamp.get("wrong"), "materials that are more than a surface compile: %s" % lamp.get("wrong"))
     for slot, model in (("Veil", "MSM_TWO_SIDED_FOLIAGE"), ("Glass", "MSM_THIN_TRANSLUCENT"), ("Wax", "MSM_SUBSURFACE_PROFILE"), ("Lacquer", "MSM_CLEAR_COAT"), ("Velvet", "MSM_CLOTH"), ("Leaf", "MSM_TWO_SIDED_FOLIAGE")):
@@ -139,6 +139,12 @@ def tests():
     check(robe["ok"] and robe["checked"]["SK_Robe"]["bones"] == 64 and robe["checked"]["SK_Robe"]["faces"] == 2 and robe["checked"]["A_Robe_Take"]["faces"] == 2, "shapes, a socket and the bones of cloth come, and the clips move the shapes: %s" % robe.get("wrong"))
     other = run("other_robe")
     check(other["ok"] and other["checked"]["SK_Robe"]["faces"] == 3 and other["checked"]["A_Robe_Take"]["faces"] == 3, "and one more shape the second time: %s" % other.get("wrong"))
+    # What happens in a clip, once however often it came: a foot that lands, and a blow for a tenth of a second.
+    lib, take = unreal.AnimationLibrary, unreal.load_asset("/Game/Robe/A_Robe_Take")
+    marks = [(str(m.get_editor_property("marker_name")), round(m.get_editor_property("time"), 2)) for m in lib.get_animation_sync_markers(take)]
+    keys = [(round(t, 2), v) for t, v in zip(*lib.get_float_keys(take, "hit"))]
+    check(marks == [("foot_l", 0.4)], "a foot that lands is a sync marker: %s" % marks)
+    check(keys == [(0.0, 0.0), (0.5, 0.0), (0.5, 1.0), (0.6, 1.0), (0.6, 0.0)], "a blow is a curve that is 1 while it lasts: %s" % keys)
     told["robe_lods"] = unreal.get_editor_subsystem(unreal.SkeletalMeshEditorSubsystem).get_lod_count(unreal.load_asset("/Game/Robe/SK_Robe"))
     check(told["robe_lods"] == 2, "a body has its sparser version")
 

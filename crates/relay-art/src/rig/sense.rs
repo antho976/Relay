@@ -62,9 +62,12 @@ fn masses(f: &Figure, rest: &[Trs]) -> Vec<(f32, V3)> {
     if f.mesh.faces() == 0 || f.skin.len() != f.mesh.vertices() {
         return rest.iter().map(|_| (1., [0.; 3])).collect();
     }
+    // Cloth and thin plate are none of it, a finger is.
+    let (thick, scale) = (thickness(f), scale_of(rest));
+    let mat = f.mesh.u32s("mat");
     for t in 0..f.mesh.faces() {
         let v = f.mesh.face_verts(t);
-        let a = f.mesh.face_area(t) / 3.;
+        let a = f.mesh.face_area(t) / 3. * mat.and_then(|m| thick.get(m[t] as usize)).map_or(1., |t| ((t / scale - 0.003) / 0.007).clamp(0., 1.));
         for &k in v {
             let (j, p) = (f.skin[k as usize][0].0 as usize, f.mesh.positions[k as usize]);
             sum[j].0 += a;
@@ -75,6 +78,24 @@ fn masses(f: &Figure, rest: &[Trs]) -> Vec<(f32, V3)> {
         let at = if *m > 0. { p.map(|x| x / m) } else { rest[j].t };
         (*m, invert(&rest[j].xf()).point(at))
     }).collect()
+}
+
+/// How thick what is of each material is, all told: what it holds inside by its surface. A man is some
+/// centimetres, a cape under two millimetres: square metres of silk, and next to no weight.
+fn thickness(f: &Figure) -> Vec<f32> {
+    let Some(mat) = f.mesh.u32s("mat") else { return Vec::new() };
+    // From a place in it, so that what is open somewhere comes out nearly right.
+    let mut sum = vec![(0f32, 0f32, None::<V3>); f.mats.len()];
+    for (t, m) in mat.iter().enumerate() {
+        let Some(s) = sum.get_mut(*m as usize) else { continue };
+        let v = f.mesh.face_verts(t);
+        let [a, b, c] = [0, 1, 2].map(|k| f.mesh.positions[v[k] as usize]);
+        let o = *s.2.get_or_insert(a);
+        s.0 += dot(sub(a, o), cross(sub(b, o), sub(c, o))) / 6.;
+        s.1 += f.mesh.face_area(t);
+    }
+    // What is open for the most part (a card, a skin with nothing in it) says nothing of itself.
+    sum.iter().map(|(v, a, _)| if *a > 0. && *v > 0. { 2. * v / a } else { 1. }).collect()
 }
 
 fn centre(mass: &[(f32, V3)], g: &[Trs]) -> V3 {

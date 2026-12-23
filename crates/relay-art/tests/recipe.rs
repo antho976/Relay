@@ -77,6 +77,21 @@ fn unfinished_assets_warn() {
     assert!(r.warnings[0].message.contains("never done()"));
 }
 
+/// The examples the guide names are read by agents as what is right, so not one may have gone stale.
+#[test]
+fn every_example_reads_without_a_warning() {
+    let mut n = 0;
+    for e in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/recipes")).unwrap() {
+        let p = e.unwrap().path();
+        if p.extension().is_some_and(|x| x == "star") {
+            let r = relay_art::eval(p.file_name().unwrap().to_str().unwrap(), &std::fs::read_to_string(&p).unwrap()).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+            assert!(r.warnings.is_empty() && r.assets.len() + r.figures.len() > 0, "{}: {:?}", p.display(), r.warnings);
+            n += 1;
+        }
+    }
+    assert!(n >= 8, "{n}");
+}
+
 const HOME: &str = include_str!("../recipes/home.star");
 
 #[test]

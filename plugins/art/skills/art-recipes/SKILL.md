@@ -16,10 +16,14 @@ You write art as a recipe and the tool builds it; you never see a viewport, the 
 | a person or creature; armour, seams, gems, fine gold work, things mounted on a body | `figures`, `armour` |
 | clothes, capes, veils, scarves, sashes, curtains | `cloth` |
 | things that fall, heap up, hang, swing or break; chains; a ragdoll | `physics` |
-| moving it | `clips` |
+| moving it: walks, keys, taking over motion | `clips` |
+| blows, idles, jumps, falls, gestures, faces, a hand that holds or takes something | `acting` |
 | paint, wear, inlay, engraving; glass, veil, glow, skin | `textures`, `materials` |
 | a finished picture; smoke, haze, embers, halo, mood; flipbooks for the game | `render`, `atmosphere` |
 | like a picture, and the gate before done | `review` |
+
+Whole characters, rooms and props to copy from are in `crates/relay-art/recipes/` where the tool's source is at hand (`saint.star`: a concept
+picture made into a character, with her clip and her picture).
 
 Before you model something by hand, look whether a call makes it: guessing offsets, placing links one by one or drawing trim as geometry
 is nearly always a call you have not read about yet.

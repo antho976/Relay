@@ -489,7 +489,12 @@ pub fn sized(t: &Texture, m: &Mesh) -> Texture {
 fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t: &Texture, shade: f64, kept: &Kept) -> Result<Laid, String> {
     let start = Instant::now();
     let names = detail.as_ref().map_or(&f.mats, |h| &h.names).clone();
-    let mat_of = |n: &str| t.mats.iter().find(|m| m.0 == n).map(|m| &m.1);
+    // What this picture is of: no rays and no patterns for the paint of what is in another set. A
+    // detailed model may show any of its own through.
+    let mut here = vec![detail.is_some(); names.len()];
+    on.iter().zip(slot).filter(|x| *x.0).for_each(|(_, s)| if let Some(h) = here.get_mut(*s as usize) { *h = true });
+    let painted: Vec<&(String, Mat)> = t.mats.iter().filter(|(n, _)| names.iter().zip(&here).any(|(x, h)| *h && x == n)).collect();
+    let mat_of = |n: &str| painted.iter().find(|m| m.0 == n).map(|m| &m.1);
     let mut h = blake3::Hasher::new();
     h.update(serde_json::to_string(&(&t.size, &t.margin, &t.cage, &t.dense, &t.keep, &names)).unwrap_or_default().as_bytes());
     h.update(&on.iter().map(|b| *b as u8).collect::<Vec<_>>());
@@ -527,7 +532,7 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
     // What the paint asks of the shape, and how much sky each place sees, for the red of ORM.
     let shade = Field::Ao(shade);
     let mut wanted = vec![shade.clone()];
-    let layers = t.mats.iter().filter(|(n, _)| names.contains(n)).flat_map(|m| &m.1.layers).chain(&t.over);
+    let layers = painted.iter().flat_map(|m| &m.1.layers).chain(&t.over);
     for l in layers {
         for x in l.fields() {
             x.each(&mut |x| if matches!(x, Field::Ao(_) | Field::Edge(_) | Field::Cavity(_) | Field::Thin(_)) && !wanted.contains(x) { wanted.push(x.clone()) });
@@ -547,7 +552,7 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
     let mut worked: Vec<(field::Pattern, Arc<field::Worked>)> = Vec::new();
     {
         let mut noise = kept.1.lock().unwrap_or_else(|e| e.into_inner());
-        for l in t.mats.iter().filter(|(n, _)| names.contains(n)).flat_map(|m| &m.1.layers).chain(&t.over) {
+        for l in painted.iter().flat_map(|m| &m.1.layers).chain(&t.over) {
             for x in l.fields() {
                 x.each(&mut |x| {
                     if let Field::Noise(p) = x {

@@ -99,7 +99,22 @@ pub fn check(f: &Figure) -> Vec<Finding> {
     let size = f.mesh.bounds().map_or(1., |(a, b)| len(sub(b, a)));
     let mut far = 0;
     let mut first = None;
-    for (v, h) in f.skin.iter().enumerate() {
+    // A cape hung from one bone was hung so: what is all of one bone is no skin that went astray.
+    let mut whole = vec![None; f.skin.len()];
+    if let Some(mat) = f.mesh.u32s("mat") {
+        let mut one: Vec<Option<Option<u16>>> = vec![None; f.mats.len()];
+        for (t, m) in f.mesh.corner_verts.as_chunks::<3>().0.iter().zip(mat) {
+            for v in t {
+                let h = &f.skin[*v as usize];
+                let bone = h.iter().find(|(_, w)| *w > 0.99).map(|(j, _)| *j);
+                if let Some(o) = one.get_mut(*m as usize) { *o = Some(match *o { None => bone, Some(b) => b.filter(|b| Some(*b) == bone) }) }
+            }
+        }
+        for (t, m) in f.mesh.corner_verts.as_chunks::<3>().0.iter().zip(mat) {
+            t.iter().for_each(|v| whole[*v as usize] = one.get(*m as usize).copied().flatten().flatten());
+        }
+    }
+    for (v, h) in f.skin.iter().enumerate().filter(|(v, _)| whole[*v].is_none()) {
         let p = f.mesh.positions[v];
         let held = h.iter().filter(|(_, w)| *w > 0.2).map(|(j, _)| near_bone(f, &g, *j as usize, p)).fold(f32::MAX, f32::min);
         // Far alone is no fault (the top of a head): some other bone must be much the nearer.
