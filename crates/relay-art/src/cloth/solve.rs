@@ -97,6 +97,8 @@ pub struct Rules<'a> {
     pub air: f64,
     /// The longest it may take, in the cloth's seconds.
     pub time: f64,
+    /// Where in that it starts: past 0 for one that has already fallen, laid out as it lay.
+    pub from: f64,
     /// Steps a second.
     pub rate: f64,
 }
@@ -119,7 +121,7 @@ struct Pair {
 
 /// The nearest point of a triangle as weights of its corners.
 #[inline]
-fn weights(p: V, a: V, b: V, c: V) -> [f64; 3] {
+pub fn weights(p: V, a: V, b: V, c: V) -> [f64; 3] {
     let (ab, ac, ap) = (sub(b, a), sub(c, a), sub(p, a));
     let (d1, d2) = (dot(ab, ap), dot(ac, ap));
     if d1 <= 0. && d2 <= 0. {
@@ -313,7 +315,9 @@ pub fn fall(b: &mut Body, r: &Rules) -> Result<Fell, String> {
     // Never further in a step than half its distance to what it lies on: nothing is jumped through.
     let fastest = 0.45 * r.gap.min(if r.apart > 0. { r.apart } else { r.gap }) / dt;
     let per = (r.rate / 30.).ceil() as usize;
-    let most = (r.time * r.rate).ceil() as usize;
+    let most = ((r.time - r.from) * r.rate).ceil() as usize;
+    // One laid out as it lay finds its lengths first: what is off by a hair would throw it.
+    let still = if r.from > 0. { (0.02 * r.rate) as usize } else { 0 };
     let (tie_a, bend_a): (Vec<f64>, Vec<f64>) = (b.ties.iter().map(|t| 1. / (t.k * dt * dt)).collect(), b.bends.iter().map(|t| 1. / (t.k * dt * dt)).collect());
     let bend_w: Vec<f64> = b.bends.iter().map(|t| (0..4).map(|k| t.w[k] * t.w[k] * w[t.v[k] as usize]).sum()).collect();
     let mut out = Fell::default();
@@ -331,9 +335,9 @@ pub fn fall(b: &mut Body, r: &Rules) -> Result<Fell, String> {
         }
     };
     for step in 0..most {
-        let t = step as f64 * dt;
+        let t = r.from + step as f64 * dt;
         // Calmer toward the end: what is wanted is how it lies, not how it swings.
-        let late = ((t / r.time - 0.5) / 0.4).clamp(0., 1.);
+        let late = if r.from > 0. { (t - r.from) / 0.6 } else { (t / r.time - 0.5) / 0.4 }.clamp(0., 1.);
         let slow = (-(r.air + 7. * late) * dt).exp();
         // ---- on its way
         if r.wind != [0.; 3] && step % 4 == 0 {
@@ -483,12 +487,13 @@ pub fn fall(b: &mut Body, r: &Rules) -> Result<Fell, String> {
         // ---- on what it lies on, last, so nothing pushes it back in
         let k = r.walls.len();
         if k > 0 {
-            // Halfway along each tie; and at its quarters where it goes over a sharp edge.
+            // Halfway along each tie, half of them a step; and at its quarters where it goes over a sharp edge.
             type Hits = [Option<(f64, V)>; 3];
             let at = &near;
             let edge = |i: usize, own: &mut [Near]| -> Hits {
                 let [p, q] = b.ties[i].v.map(|v| v as usize);
                 let mut out: Hits = [None; 3];
+                if i % 2 != step % 2 { return out }
                 for (j, wall) in r.walls.iter().enumerate() {
                     let bent = matches!((at[p * k + j].way(), at[q * k + j].way()), (Some(m), Some(n)) if dot(m, n) < 0.8);
                     for (s, share) in [0.5, 0.25, 0.75].into_iter().enumerate().take(if bent { 3 } else { 1 }) {
@@ -508,7 +513,7 @@ pub fn fall(b: &mut Body, r: &Rules) -> Result<Fell, String> {
                             let i = i as usize;
                             if w[i] > 0. {
                                 // Each point has about six ties that may all say so.
-                                push(&mut x[i], was[i], deep, way, 0.35 * g / (g * g + (1. - g) * (1. - g)) * 0.7);
+                                push(&mut x[i], was[i], deep, way, 0.35 * g / (g * g + (1. - g) * (1. - g)));
                             }
                         }
                     }
@@ -534,7 +539,7 @@ pub fn fall(b: &mut Body, r: &Rules) -> Result<Fell, String> {
         }
         // ---- how fast that was
         for i in 0..n {
-            v[i] = mul(sub(x[i], was[i]), 1. / dt);
+            v[i] = if step < still { [0.; 3] } else { mul(sub(x[i], was[i]), 1. / dt) };
         }
         // Small shivers die out: ends of a thread come to move alike.
         if step % 3 == 0 {

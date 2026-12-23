@@ -479,18 +479,23 @@ pub fn shell(w: &Wear, files: &Files, wall: &Wall, step: f64, gap: f64) -> Resul
         }
         x += hi[0] - lo[0] + 0.03;
     }
-    let sides = flat.iter().zip(&s.tris).map(|(f, t)| std::array::from_fn(|k| {
-        let j = (k + 1) % 3;
-        // Where a piece could not be laid flat without crushing it, near what it is on the body.
-        let (l, own) = (((f[k][0] - f[j][0]) * w.wide).hypot((f[k][1] - f[j][1]) * w.long), len(sub(s.at[t[k] as usize], s.at[t[j] as usize])));
-        l.clamp(own * 0.75, own * 1.5).max(step * 0.15)
-    })).collect();
+    let sides = sides(&s.at, &s.tris, &flat, w, step * 0.15);
     let mut p = Pattern { at: s.at, tris: s.tris, flat, sides: Some(sides), woven: true, lines: edges, arms, ..Default::default() };
     for h in &w.hold {
         let l: Vec<u32> = p.lines.iter().filter(|l| l.0 == h.as_str()).flat_map(|l| l.1.clone()).collect();
         p.held.extend(l);
     }
     Ok(p)
+}
+
+/// How long each side of a garment's triangles is cut.
+pub fn sides(at: &[V], tris: &[[u32; 3]], flat: &[[[f64; 2]; 3]], w: &Wear, least: f64) -> Vec<[f64; 3]> {
+    flat.iter().zip(tris).map(|(f, t)| std::array::from_fn(|k| {
+        let j = (k + 1) % 3;
+        // Where a piece could not be laid flat without crushing it, near what it is on the body.
+        let (l, own) = (((f[k][0] - f[j][0]) * w.wide).hypot((f[k][1] - f[j][1]) * w.long), len(sub(at[t[k] as usize], at[t[j] as usize])));
+        l.clamp(own * 0.75, own * 1.5).max(least)
+    })).collect()
 }
 
 /// The pieces a garment may be drawn as.

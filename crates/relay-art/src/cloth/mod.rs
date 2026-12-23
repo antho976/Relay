@@ -26,7 +26,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 /// Bumped when the simulation would come out another way: what is on disk is then not used. Assets
 /// made with it are kept by `cache::ENGINE_VERSION`, which goes up with it.
-const VERSION: &str = "cloth 4";
+const VERSION: &str = "cloth 8";
 /// How many fallen cloths stay in memory.
 const KEPT: usize = 48;
 
@@ -249,6 +249,90 @@ fn names(p: &Pattern) -> String {
     n.join(", ")
 }
 
+fn rules<'a>(f: &Fall, walls: &'a [Wall]) -> Rules<'a> {
+    Rules { walls, floor: f.floor, gap: f.gap, least: f.least, apart: if f.layers { (f.gap * 1.3).min(f.step * 0.6) } else { 0. }, friction: f.friction, gravity: 9.81 * f.gravity, wind: f.wind, air: f.fabric.air, time: f.time, from: 0., rate: (24. / f.step).clamp(1000., 3000.) * if matches!(f.cut, Cut::Wear(_)) { 1.5 } else { 1. } }
+}
+
+/// Only its end, with a little longer to come to rest: for a cloth that has fallen as a coarser one.
+fn settle(r: &mut Rules) {
+    r.from = (r.time - 1.).max(r.time * 0.5);
+    r.time = r.from + 2.;
+}
+
+/// Where each point of a cloth comes to lie by a fall of the same cloth of half as many threads each
+/// way, an eighth of the work: it does the falling, the fine one only what is too small for it. None
+/// where it is not worth it or does not come out.
+fn coarse(f: &Fall, files: &Files, walls: &[Wall], fine: &Pattern) -> Option<Vec<V>> {
+    if fine.at.len() < 2500 || fine.air.is_some() { return None }
+    let mut g = f.clone();
+    g.step = f.step * 2.;
+    // By its place on the flat cloth; a garment's pieces lie elsewhere there, so by where it is worn.
+    let worn = matches!(f.cut, Cut::Wear(_) | Cut::Hang(_));
+    let flat = |p: &Pattern| -> Vec<V> {
+        if worn { return p.at.clone() }
+        let mut at = vec![[0.; 3]; p.at.len()];
+        p.tris.iter().zip(&p.flat).for_each(|(t, f)| (0..3).for_each(|k| at[t[k] as usize] = [f[k][0], f[k][1], 0.]));
+        at
+    };
+    let own = flat(fine);
+    if let Cut::Rect { w, h, lay: Some(l) } = &mut g.cut {
+        let (few, _) = pattern::rect(*w, *h, g.step);
+        let (from, [nx, ny]) = pattern::rect(*w, *h, f.step);
+        if from.at.len() != l.len() { return None }
+        // The place on the fine grid's lay, between its points.
+        let (w, h) = (*w, *h);
+        *l = few.at.iter().map(|q| {
+            let (x, y) = (q[0] / w * nx as f64, q[1] / h * ny as f64);
+            let (i, j) = ((x as usize).min(nx - 1), (y as usize).min(ny - 1));
+            let (u, v) = (x - i as f64, y - j as f64);
+            let at = |i: usize, j: usize| l[j * (nx + 1) + i];
+            add(mul(add(mul(at(i, j), 1. - u), mul(at(i + 1, j), u)), 1. - v), mul(add(mul(at(i, j + 1), 1. - u), mul(at(i + 1, j + 1), u)), v))
+        }).collect();
+    }
+    let p = if worn { thinner(fine, &f.cut) } else { cut(&g, files, walls).ok()? };
+    if p.at.len() < 200 { return None }
+    let mut b = p.body(&f.fabric, g.step, 1.);
+    let mut r = rules(&g, walls);
+    // With room between its layers for what the fine one has there.
+    r.apart = if f.layers { g.step * 0.3 } else { 0. };
+    if let Some(at) = coarse(&g, files, walls, &p) {
+        b.at.iter_mut().zip(&b.held).zip(at).filter(|((_, held), _)| !**held).for_each(|((p, _), q)| *p = q);
+        out_of(&mut b, walls, f.floor, f.gap, f.least);
+        settle(&mut r);
+    }
+    let was = flat(&p);
+    fall(&mut b, &r).ok()?;
+    // What passes through itself would go on doing so.
+    if crossings(&b.at, &b.tris, g.step) > p.tris.len() / 200 { return None }
+    let tree = relay_mesh::bvh::Bvh::new(p.tris.iter().map(|t| t.map(|v| narrow(was[v as usize]))).collect());
+    use rayon::prelude::*;
+    own.par_iter().with_min_len(256).map(|q| {
+        let (_, _, t) = tree.nearest(narrow(*q), 1.)?;
+        let t = p.tris[t as usize];
+        let g = weights(*q, was[t[0] as usize], was[t[1] as usize], was[t[2] as usize]);
+        Some((0..3).fold([0.; 3], |s, k| add(s, mul(b.at[t[k] as usize], g[k]))))
+    }).collect()
+}
+
+/// A cloth of a quarter of the points, all of them points of `p` where they start.
+fn thinner(p: &Pattern, cut: &Cut) -> Pattern {
+    let mut seen: std::collections::HashMap<(u32, [u64; 2]), u32> = Default::default();
+    let mut from: Vec<(u32, [f64; 2])> = Vec::new();
+    let index: Vec<u32> = p.tris.iter().zip(&p.flat).flat_map(|(t, f)| [0, 1, 2].map(|k| (t[k], f[k]))).map(|(v, f)| *seen.entry((v, f.map(f64::to_bits))).or_insert_with(|| { from.push((v, f)); from.len() as u32 - 1 })).collect();
+    let at: Vec<[f32; 3]> = from.iter().map(|(v, _)| narrow(p.at[*v as usize])).collect();
+    let kept = meshopt::simplify_decoder(&index, &at, index.len() / 4 / 3 * 3, f32::MAX, meshopt::SimplifyOptions::ErrorAbsolute | meshopt::SimplifyOptions::Regularize, None);
+    let mut to = vec![u32::MAX; p.at.len()];
+    let mut o = Pattern { woven: p.woven, ..Default::default() };
+    for t in kept.as_chunks::<3>().0 {
+        o.tris.push(t.map(|i| { let v = from[i as usize].0 as usize; if to[v] == u32::MAX { to[v] = o.at.len() as u32; o.at.push(p.at[v]) } to[v] }));
+        o.flat.push(t.map(|i| from[i as usize].1));
+    }
+    o.held = p.held.iter().map(|v| to[*v as usize]).filter(|v| *v != u32::MAX).collect();
+    o.held.sort_unstable();
+    if let Cut::Wear(w) = cut { o.sides = Some(wear::sides(&o.at, &o.tris, &o.flat, w, 0.002)) }
+    o
+}
+
 fn drop(f: &Fall, files: &Files) -> Result<Fallen, String> {
     let t = std::time::Instant::now();
     // Armour is many thin plates over each other, which cloth could get between: one skin round all of it.
@@ -275,7 +359,12 @@ fn drop(f: &Fall, files: &Files) -> Result<Fallen, String> {
         return Err(format!("the cloth starts {:.1} cm inside what it falls on, at ({:.3}, {:.3}, {:.3}): start it higher, or leave `at` out", -d * 100., q[0], q[1], q[2]));
     }
     let mut b = p.body(&f.fabric, f.step, 1.);
-    let rules = Rules { walls: &walls, floor: f.floor, gap: f.gap, least: f.least, apart: if f.layers { (f.gap * 1.3).min(f.step * 0.6) } else { 0. }, friction: f.friction, gravity: 9.81 * f.gravity, wind: f.wind, air: f.fabric.air, time: f.time, rate: (24. / f.step).clamp(1000., 3000.) * if matches!(f.cut, Cut::Wear(_)) { 1.5 } else { 1. } };
+    let mut rules = rules(f, &walls);
+    if let Some(at) = coarse(f, files, &walls, &p) {
+        b.at.iter_mut().zip(&b.held).zip(at).filter(|((_, held), _)| !**held).for_each(|((p, _), q)| *p = q);
+        out_of(&mut b, &walls, f.floor, f.gap, f.least);
+        settle(&mut rules);
+    }
     let fell = fall(&mut b, &rules)?;
     // ---- a last touch: shivers of a grid's width ironed out, then clear of everything
     let free: Vec<bool> = b.at.iter().map(|q| walls.iter().all(|w| w.look(*q, 0.03).is_none_or(|l| l.0 > f.gap * 2.)) && f.floor.is_none_or(|z| q[2] - z > f.gap * 2.)).collect();
