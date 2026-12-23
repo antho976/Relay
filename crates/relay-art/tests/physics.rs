@@ -500,7 +500,7 @@ fn odd_words_are_answered_and_nothing_panics() {
     for (code, says) in [
         ("physics.pile('SM_No')\n".to_string(), "SM_No"),
         (format!("{a}physics.pile(a, n=0)\n"), "n"),
-        (format!("{a}physics.drop(a, at=(float('nan'), 0, 0))\n"), "is no place"),
+        (format!("{a}physics.drop(a, at=(float('nan'), 0, 0))\n"), "is not a number"),
         (format!("{a}physics.scatter(a, on='SM_B')\n"), "not placed"),
         (format!("{a}physics.drop(a, made_of='cheeze')\n"), "cheeze"),
         (format!("{a}physics.drop(a, mass=-1)\n"), "kilograms"),

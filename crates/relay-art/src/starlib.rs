@@ -192,6 +192,7 @@ pub fn num(v: Value, what: &str) -> anyhow::Result<f64> {
         return Ok(i as f64);
     }
     if let Some(f) = v.downcast_ref::<StarlarkFloat>() {
+        if f.0.is_nan() { anyhow::bail!("{what} is not a number (nan)") }
         return Ok(f.0);
     }
     if let Some(b) = v.unpack_bool() {
@@ -235,6 +236,8 @@ impl<'v> Bound<'v> {
         let i = self.names.iter().position(|n| *n == name).expect("known option");
         self.vals[i].filter(|v| !v.is_none())
     }
+
+    pub(crate) fn takes(&self, name: &str) -> bool { self.names.contains(&name) }
 
     pub(crate) fn what(&self, name: &str) -> String {
         format!("{}() `{}`", self.fname, name)

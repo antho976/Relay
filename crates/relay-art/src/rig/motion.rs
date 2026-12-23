@@ -373,7 +373,7 @@ fn measured(f: &Figure, c: &Clip) -> Motion {
     }
 
     for m in &c.notes {
-        let (check, fix) = if m.starts_with(super::clean::POOR_LOOP) { ("loop", "look at its end in art_film") } else { ("reach", "lean or move the body toward it, or bring the place nearer") };
+        let (check, fix) = if m.starts_with(super::clean::POOR_LOOP) { ("loop", "look at its end in art_film") } else if m.starts_with(super::polish::OUT_OF_STEP) { ("step", "blend two loops whose feet land in the same order, once each: a walk with a run, both cycles=1") } else { ("reach", "lean or move the body toward it, or bring the place nearer") };
         say(check, Warning, m.clone(), fix);
     }
 
@@ -383,7 +383,9 @@ fn measured(f: &Figure, c: &Clip) -> Motion {
 
     // ---- the feet
     let mut feet_out = Vec::new();
-    let ground = ground(f, c, &rest, &frames, false);
+    let mut ground = ground(f, c, &rest, &frames, false);
+    // A body that rolls or falls stands on nothing.
+    for t in &mut ground.feet { t.step.iter_mut().enumerate().filter(|(i, _)| c.is_tossed(*i) || c.is_tossed(i + 1)).for_each(|(_, s)| *s = None) }
     let (base, walks, travel) = (ground.way, ground.walks, ground.travel);
     let by = [base[0], base[1]];
     for t in &ground.feet {
@@ -427,7 +429,7 @@ fn measured(f: &Figure, c: &Clip) -> Motion {
         }
         feet_out.push(Foot { bone: f.joints[foot].name.clone(), planted, slide_cm: round(worst * 100., 10.) });
     }
-    if !feet_out.is_empty() && n > 2 && !any_down.iter().any(|d| *d) {
+    if !feet_out.is_empty() && n > 2 && !any_down.iter().any(|d| *d) && !(0..n).all(|i| c.is_tossed(i)) {
         say("ground", Warning, "no foot ever stands on the floor".into(), "right for a jump or a swim; otherwise the body is too high");
     }
 
@@ -435,13 +437,17 @@ fn measured(f: &Figure, c: &Clip) -> Motion {
     let swings = super::swing::added(f);
     let mut move_of = vec![0f32; f.joints.len()];
     let mut jumps: Vec<(f32, String, usize)> = Vec::new();
+    // A blow's own whip is over in a frame or two.
+    let blow = |i: usize| c.events.iter().any(|e| e.name == "hit" && ((i as f32 + 0.5) / c.fps - e.t).abs() < 0.11);
     for (j, joint) in f.joints.iter().enumerate() {
+        let arm = ["hand_", "lowerarm_"].iter().any(|n| joint.name.starts_with(n));
         let steps: Vec<f32> = (1..n).map(|i| degrees(qmul(inv(c.frames[i - 1][j].r), c.frames[i][j].r))).collect();
         move_of[j] = steps.iter().sum::<f32>() / c.length().max(1e-3);
         for i in 0..steps.len() {
             // A loop's last frame leads to its first: what moves fast through the seam does not jump there.
             let m = steps.len() as i64;
             let round = [-2, -1, 1, 2].iter().map(|k| i as i64 + k).filter_map(|k| if c.looped { steps.get(k.rem_euclid(m) as usize) } else { usize::try_from(k).ok().and_then(|k| steps.get(k)) }).copied().fold(0f32, f32::max);
+            if arm && steps[i] < 115. && blow(i) { continue }
             if !swings[j] && steps[i] * c.fps / 30. > 12. && steps[i] > round * 3.5 + 2. {
                 jumps.push((steps[i], joint.name.clone(), i + 1));
             }
@@ -547,7 +553,7 @@ fn measured(f: &Figure, c: &Clip) -> Motion {
 
 /// How much of all round a point a skin covers, 1 inside a closed one and 0 outside: right for one
 /// with holes too (its winding number).
-fn around(tris: &[[V3; 3]], p: V3) -> f32 {
+pub(crate) fn around(tris: &[[V3; 3]], p: V3) -> f32 {
     let whole: f32 = tris.par_iter().with_min_len(2048).map(|t| {
         let [a, b, c] = t.map(|q| sub(q, p));
         let (x, y, z) = (len(a), len(b), len(c));

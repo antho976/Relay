@@ -363,14 +363,19 @@ impl Engine {
             Ok((c, false))
         };
         let alone = |c: &ClipRecipe| !c.acts.iter().any(|(a, _)| !needs(a).is_empty());
-        let first: Vec<Option<(Arc<Clip>, bool)>> = (0..r.clips.len()).into_par_iter().map(|i| if alone(&r.clips[i]) { make(i, &[]).map(Some) } else { Ok(None) }).collect::<Result<_, _>>()?;
-        let mut done: Vec<Clip> = Vec::with_capacity(r.clips.len());
-        for (i, c) in first.into_iter().enumerate() {
-            let (c, hit) = match c { Some(c) => c, None => make(i, &done)? };
-            cached &= hit;
-            done.push((*c).clone());
+        let mut all: Vec<Option<(Arc<Clip>, bool)>> = (0..r.clips.len()).into_par_iter().map(|i| if alone(&r.clips[i]) { make(i, &[]).map(Some) } else { Ok(None) }).collect::<Result<_, _>>()?;
+        // Those that start from others once those are there, as many at once as can be.
+        while all.iter().any(Option::is_none) {
+            let done: Vec<Clip> = all.iter().flatten().map(|c| (*c.0).clone()).collect();
+            let there = |i: usize| r.clips[i].acts.iter().flat_map(|(a, _)| needs(a)).all(|n| r.clips[..i].iter().position(|c| c.name == n).is_none_or(|k| all[k].is_some()));
+            let next: Vec<usize> = (0..all.len()).filter(|i| all[*i].is_none() && there(*i)).collect();
+            let made: Vec<_> = next.par_iter().map(|i| make(*i, &done[..all[..*i].iter().flatten().count()])).collect::<Result<_, _>>()?;
+            for (i, c) in next.into_iter().zip(made) { all[i] = Some(c) }
         }
+        cached &= all.iter().flatten().all(|c| c.1);
+        let done: Vec<Clip> = all.into_iter().flatten().map(|c| (*c.0).clone()).collect();
         let mut figure = body.figure.clone();
+        figure.blend = r.blend.clone();
         for c in done {
             // One named as the body's own takes its place.
             figure.clips.retain(|o| o.name != c.name);
@@ -702,6 +707,8 @@ fn needs(a: &Act) -> Vec<&str> {
         Act::Walk(w) => w.start.iter().chain(&w.stop).map(String::as_str).filter(|n| !n.is_empty()).collect(),
         Act::Turn { stand, .. } if !stand.is_empty() => vec![stand],
         Act::Go(g) if !g.start.is_empty() => vec![&g.start],
+        Act::Play(p) if !p.start.is_empty() => vec![&p.start],
+        Act::Polish(p) => p.needs(),
         _ => Vec::new(),
     }
 }

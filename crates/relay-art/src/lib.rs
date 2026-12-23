@@ -33,6 +33,7 @@ pub mod tex;
 mod star_cloth;
 mod star_model;
 mod star_solid;
+mod star_act;
 mod star_figure;
 mod star_plate;
 mod star_human;

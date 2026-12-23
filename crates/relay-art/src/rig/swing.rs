@@ -59,6 +59,20 @@ pub struct Sway {
     pub wall: Figure,
 }
 
+impl Sway {
+    /// It moved with what holds it, when that is one of `with`: a chain brought into a hand.
+    pub fn goes(&mut self, by: &Trs, with: &[bool]) {
+        let on = |j: u16| with.get(j as usize).copied().unwrap_or(false);
+        match &mut self.kind {
+            Kind::Rope { nodes, holder, .. } if on(*holder) => nodes.iter_mut().for_each(|p| *p = by.point(*p)),
+            Kind::Sheet { sheet, whole, .. } if sheet.skin.iter().all(|h| on(h[0].0)) => {
+                for m in [&mut sheet.mesh, whole] { m.positions = std::sync::Arc::new(m.positions.iter().map(|p| by.point(*p)).collect()) }
+            }
+            _ => {}
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum Kind {
     Sheet {

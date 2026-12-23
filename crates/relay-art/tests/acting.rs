@@ -1,0 +1,271 @@
+//! Hands that hold what they are told to, and bodies that act: what a game and an animator would hold them to.
+
+use relay_art::check::Severity;
+use relay_art::engine::Engine;
+use relay_art::rig::acting::{BLOCKS, DODGES, FALLS, GESTURES, STRIKES};
+use relay_art::rig::motion::measure;
+use relay_art::rig::{globals, Clip, Figure};
+use relay_mesh::bvh::Bvh;
+use relay_mesh::math::{cross, dot, len, sub, unit, V3};
+use std::sync::Arc;
+
+const SWORD: &str = r#"
+f = Figure("SK_A")
+f.human(masc=.8, muscle=.6, tris=6000)
+f.socket("grip_r", "hand_r")
+f.add(solid.cyl(.014, .2).join(solid.box((.03, .2, .03), at=(0, 0, .1))).join(solid.box((.02, .05, .85), at=(0, 0, .52))), "Steel", at="grip_r")
+f.grip("hand_r")
+f.done()
+"#;
+const BARE: &str = "f = Figure('SK_A')\nf.human(masc=.8, tris=6000)\nf.done()\n";
+
+fn figures(text: &str) -> Vec<Arc<Figure>> {
+    let e = Engine::default();
+    let r = e.recipe("t.star", text).unwrap_or_else(|e| panic!("{e}"));
+    e.figures(None, &r, &[]).unwrap_or_else(|e| panic!("{e}")).into_iter().map(|m| m.figure).collect()
+}
+fn one(text: &str) -> Arc<Figure> { figures(text).remove(0) }
+fn fault(text: &str) -> String {
+    let e = Engine::default();
+    e.recipe("t.star", text).and_then(|r| e.figures(None, &r, &[])).err().unwrap_or_else(|| panic!("should fail: {text}")).to_string()
+}
+fn clip<'a>(f: &'a Figure, name: &str) -> &'a Clip { f.clips.iter().find(|c| c.name == name).unwrap() }
+fn bone(f: &Figure, name: &str) -> usize { f.joints.iter().position(|j| j.name == name).unwrap() }
+fn at(f: &Figure, c: &Clip, t: f32, name: &str) -> V3 { globals(&f.joints, &c.at(t))[bone(f, name)].t }
+fn hit(c: &Clip) -> f32 { let e = c.events.iter().find(|e| e.name == "hit").unwrap(); e.t + 0.03 }
+
+/// The surface of what hangs on a bone, in a pose.
+fn thing(f: &Figure, pose: &[relay_art::rig::math::Trs], on: &str) -> Bvh {
+    let (p, j) = (f.posed(pose, &[]), bone(f, on) as u16);
+    let tris = f.mesh.corner_verts.chunks(3).filter(|c| c.iter().all(|v| f.skin[*v as usize][0].0 as usize == j as usize)).map(|c| [0, 1, 2].map(|i| p[c[i] as usize])).collect();
+    Bvh::new(tris)
+}
+
+/// How near the skin of each finger comes to a thing, and how deep any of it goes in.
+fn fingers(f: &Figure, pose: &[relay_art::rig::math::Trs], side: &str, on: &str) -> (Vec<f32>, f32) {
+    let (p, b) = (f.posed(pose, &[]), thing(f, pose, on));
+    let mut deep = 0f32;
+    let near = ["thumb", "index", "middle", "ring", "pinky"].iter().map(|n| {
+        let of = |j: usize| { let x = &f.joints[j].name; x.starts_with(n) && x.ends_with(side) };
+        p.iter().zip(&f.skin).filter(|(_, h)| of(h[0].0 as usize) && h[0].1 > 0.6).filter_map(|(p, _)| {
+            let (d, at, t) = b.nearest(*p, 0.2)?;
+            let [x, y, z] = b.triangles()[t as usize];
+            let out = unit(cross(sub(y, x), sub(z, x)));
+            let way = sub(*p, at);
+            // Inside, straight under a face and not off an edge.
+            if dot(way, out) < -0.9 * d { deep = deep.max(d) }
+            Some(d)
+        }).fold(1f32, f32::min)
+    }).collect();
+    (near, deep)
+}
+
+#[test]
+fn a_hand_closes_on_what_it_holds_and_keeps_it() {
+    let f = one(&format!("{SWORD}f.clip('Idle', loop=True).idle(2)\nf.clip('Walk', loop=True).walk(1.4)\nf.clip('Cut').strike('slash')\n"));
+    let c = clip(&f, "Idle");
+    let (near, deep) = fingers(&f, &c.frames[0], "_r", "grip_r");
+    assert!(near.iter().all(|d| *d < 0.003), "a finger floats: {near:?}");
+    assert!(deep < 0.0025, "a finger is {deep} m in it");
+    // The same hold in every clip, and it goes with the hand.
+    let hold = |c: &Clip, i: usize| { let g = globals(&f.joints, &c.frames[i]); g[bone(&f, "grip_r")].from(&g[bone(&f, "hand_r")]).t };
+    let was = hold(c, 0);
+    for c in &f.clips { for i in 0..c.frames.len() { assert!(len(sub(hold(c, i), was)) < 1e-4, "{} {i}", c.name) } }
+}
+
+#[test]
+fn a_cup_is_taken_carried_and_put_down() {
+    let f = one(&format!(r#"{BARE}
+c = f.clip("Cup")
+c.scene({{"table": solid.box((1.1, .5, .04), at=(0, -.62, .78)), "cup": solid.cyl(.036, .1, at=(-.14, -.55, .85))}})
+c.grip("hand_r", "cup", start=.8, end=2.4, to=[(1.5, (-.05, -.42, 1.2)), (2.2, (.05, -.55, .85))])
+"#));
+    let c = clip(&f, "Cup");
+    assert!(measure(&f, c).findings.is_empty(), "{:?}", measure(&f, c).findings);
+    let hand = |t: f32| at(&f, c, t, "hand_r");
+    // It rises with the cup, and is well away again at the end.
+    assert!(hand(1.5)[2] > hand(0.85)[2] + 0.25 && len(sub(hand(c.length()), hand(2.2))) > 0.1);
+    let away = |name: &str| c.events.iter().any(|e| e.name == name);
+    assert!(away("hold_cup"), "{:?}", c.events);
+}
+
+#[test]
+fn two_hands_stay_on_one_sword() {
+    let f = one(r#"
+f = Figure("SK_A")
+f.human(masc=.8, muscle=.6, tris=6000)
+f.socket("grip_r", "hand_r")
+f.add(solid.cyl(.015, .34).join(solid.box((.02, .05, 1.0), at=(0, 0, .68))), "Steel", at="grip_r")
+f.grip("hand_r")
+f.grip("hand_l", "grip_r")
+f.done()
+f.clip("Idle", loop=True).idle(2)
+f.clip("Cut").strike("slash")
+"#);
+    for c in &f.clips {
+        for i in (0..c.frames.len()).step_by(6) {
+            let (near, _) = fingers(&f, &c.frames[i], "_l", "grip_r");
+            assert!(near.iter().filter(|d| **d < 0.012).count() >= 4, "{} {i}: {near:?}", c.name);
+        }
+    }
+}
+
+#[test]
+fn a_blow_hits_the_place_it_is_told() {
+    let places: [V3; 5] = [[0., -1.2, 1.2], [0., -1.8, 1.5], [0.3, -1.4, 1.0], [-0.3, -1.5, 1.3], [0., -1.5, 0.7]];
+    let mut text = String::from(SWORD);
+    let kinds = ["slash", "backhand", "overhead", "thrust", "rising"];
+    for k in kinds { for (i, p) in places.iter().enumerate() { text += &format!("f.clip('{k}{i}').strike('{k}', at=({}, {}, {}))\n", p[0], p[1], p[2]) } }
+    let f = one(&text);
+    for k in kinds { for (i, p) in places.iter().enumerate() {
+        let c = clip(&f, &format!("{k}{i}"));
+        let (from, to) = (((hit(c) - 0.07) * c.fps) as usize, ((hit(c) + 0.07) * c.fps) as usize);
+        // Between frames too: a blade goes a hand's breadth in one.
+        let near = (from * 4..to * 4).map(|q| thing(&f, &c.at(q as f32 / 4. / c.fps), "grip_r").nearest(*p, 2.).unwrap().0).fold(9f32, f32::min);
+        assert!(near < 0.065, "{k} at {p:?} passes {near} m from it");
+        let bad: Vec<_> = measure(&f, c).findings.into_iter().filter(|x| x.severity == Severity::Error).collect();
+        assert!(bad.is_empty(), "{k} at {p:?}: {bad:?}");
+    } }
+}
+
+#[test]
+fn every_act_is_clean() {
+    let mut text = String::from(BARE);
+    let mut n = 0;
+    for (call, kinds) in [("strike", &STRIKES[..]), ("block", &BLOCKS), ("dodge", &DODGES), ("fall", &FALLS), ("gesture", &GESTURES)] {
+        for k in kinds { text += &format!("f.clip('{call}_{k}').{call}('{k}')\n"); n += 1 }
+    }
+    let f = one(&text);
+    assert_eq!(f.clips.len(), n);
+    let mut warned = Vec::new();
+    for c in &f.clips {
+        let found = measure(&f, c).findings;
+        assert!(found.iter().all(|x| x.severity != Severity::Error), "{}: {found:?}", c.name);
+        warned.extend(found.into_iter().map(|x| format!("{}: {}", c.name, x.message)));
+    }
+    assert!(warned.len() <= 2, "{warned:?}");
+}
+
+#[test]
+fn an_idle_loops_and_no_two_are_alike() {
+    let text = format!("{BARE}f.clip('A', loop=True).idle(4, seed=1)\nf.clip('B', loop=True).idle(4, seed=2)\nf.clip('C', loop=True).idle(4, seed=1)\n");
+    let f = one(&text);
+    let (a, b, c) = (clip(&f, "A"), clip(&f, "B"), clip(&f, "C"));
+    let off = |x: &Clip, i: usize, y: &Clip, j: usize| globals(&f.joints, &x.frames[i]).iter().zip(&globals(&f.joints, &y.frames[j])).map(|(a, b)| len(sub(a.t, b.t))).fold(0f32, f32::max);
+    assert!(off(a, 0, a, a.frames.len() - 1) < 1e-3);
+    assert_eq!(a.frames, c.frames);
+    assert!((0..a.frames.len()).map(|i| off(a, i, b, i)).fold(0f32, f32::max) > 0.01);
+    // It is alive: no two frames in a row are the same, and its feet are.
+    assert!((1..a.frames.len()).all(|i| off(a, i - 1, a, i) > 1e-6));
+    // On one thread as on many.
+    let alone = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap().install(|| one(&text));
+    assert!(alone.clips.iter().zip(&f.clips).all(|(a, b)| a.frames == b.frames));
+}
+
+#[test]
+fn a_jump_falls_as_things_fall() {
+    let f = one(&format!("{BARE}f.clip('Jump').jump(high=.6)\n"));
+    let c = clip(&f, "Jump");
+    let when = |n: &str| c.events.iter().find(|e| e.name == n).unwrap().t;
+    let (up, down) = (when("takeoff"), when("land"));
+    assert!(((down - up) as f64 - 2. * (2f64 * 0.6 / 9.81).sqrt()).abs() < 0.03, "{up} {down}");
+    let z = |t: f32| at(&f, c, t, "pelvis")[2];
+    let (t, h) = ((up + down) / 2., 0.12);
+    let pull = (z(t - h) - 2. * z(t) + z(t + h)) / (h * h);
+    assert!((-13. ..-7.).contains(&pull), "{pull}");
+}
+
+#[test]
+fn a_set_is_in_step_and_says_how_fast_each_goes() {
+    let f = one(&format!("{BARE}f.locomotion(walk=1.4, run=4, ways=4)\n"));
+    let (_, at) = &f.blend[0];
+    let names: Vec<&str> = f.clips.iter().map(|c| c.name.as_str()).collect();
+    assert!(["Idle", "Walk", "Run", "Walk_L", "Run_B", "Walk_Start", "Run_Stop", "Turn_L90", "Jump_Start", "Jump_Loop", "Jump_Land"].iter().all(|n| names.contains(n)), "{names:?}");
+    for s in at.iter().filter(|s| s.speed > 0.) {
+        let c = clip(&f, &s.clip);
+        let steps = relay_art::rig::watch::events(&f, c);
+        let first = steps.iter().filter(|e| e.name == "footstep").min_by(|a, b| a.t.total_cmp(&b.t)).unwrap();
+        assert!(first.t < 0.05 && first.bone.as_deref() == Some("foot_l"), "{}: {first:?}", s.clip);
+        let own = measure(&f, c).ground_speed.unwrap_or_else(|| panic!("{} goes nowhere", s.clip));
+        assert!((own - s.speed as f32).abs() < 0.12 * own, "{} {own} {}", s.clip, s.speed);
+    }
+    for c in &f.clips { let bad = measure(&f, c).findings; assert!(bad.is_empty(), "{}: {bad:?}", c.name) }
+}
+
+#[test]
+fn what_an_eye_would_see_is_said() {
+    let f = one(&format!(r#"{BARE}
+f.clip("Guard", loop=True).idle(2)
+f.clip("Good").strike("punch")
+f.clip("Bad", .6).keys("upperarm_r", [(0, (0, 0, 0)), (.25, (0, 0, 0)), (.33, (-80, 0, 0)), (.6, (-80, 0, 0))])
+f.clip("Walk", loop=True).walk(1.4)
+f.clip("Run", loop=True).walk(4)
+f.clip("Jog", loop=True).blend("Walk", "Run", .5)
+f.clip("Stop").strike("punch").beat(stop=.1)
+f.clip("Led").strike("slash").then("Guard")
+"#));
+    let says = |n: &str| measure(&f, clip(&f, n)).findings.iter().map(|x| x.check).collect::<Vec<_>>();
+    for n in ["Good", "Jog", "Stop", "Led"] { assert!(says(n).is_empty(), "{n}: {:?}", says(n)) }
+    let bad = says("Bad");
+    assert!(bad.iter().any(|c| ["anticipation", "weight", "line"].contains(c)), "{bad:?}");
+    // A stop at the hit makes it longer by as much, and the hit is where it was.
+    let (a, b) = (clip(&f, "Good"), clip(&f, "Stop"));
+    assert!((b.length() - a.length() - 0.092).abs() < 0.05 && (hit(a) - hit(b)).abs() < 0.03);
+}
+
+/// A blade goes through a leg between its two ends, where it has no corner.
+#[test]
+fn a_blade_through_a_leg_is_said() {
+    let f = one(&format!("{SWORD}f.clip('Through', 1).keys('hand_r', [(0, (0, 0, 100)), (1, (0, 0, 100))])\nf.clip('Off', 1).keys('hand_r', [(0, (0, 0, 0)), (1, (0, 0, 0))])\n"));
+    let says = |n: &str| measure(&f, clip(&f, n)).findings.iter().filter(|x| x.check == "held").map(|x| x.message.clone()).collect::<Vec<_>>();
+    assert!(says("Through").iter().any(|m| m.contains("thigh")), "{:?}", says("Through"));
+    assert!(says("Off").is_empty(), "{:?}", says("Off"));
+}
+
+#[test]
+fn a_wolf_bites_and_a_person_does_not() {
+    let wolf = r#"
+f = Figure("SK_Wolf")
+f.skeleton("quadruped", tail=4)
+f.cap("pelvis", "spine_02", .10, .12)
+f.cap("spine_02", "neck_01", .13, .09)
+f.cap("neck_01", "head", .075, .065)
+f.egg("head+0,-.06,0", (.06, .12, .06))
+f.cap("foreleg_upper_l", "foreleg_lower_l", .05, .035, both=True)
+f.cap("foreleg_lower_l", "forefoot_l", .035, .025, both=True)
+f.cap("forefoot_l", "foretoe_l", .028, .026, both=True)
+f.cap("thigh_l", "calf_l", .07, .04, both=True)
+f.cap("calf_l", "foot_l", .04, .025, both=True)
+f.cap("foot_l", "ball_l", .028, .026, both=True)
+f.grow(cell=.02, tris=3000)
+f.done()
+"#;
+    let f = one(&format!("{wolf}f.clip('Idle', loop=True).idle(3)\nf.clip('Bite').strike('bite')\nf.clip('Gallop', loop=True).walk(8)\nf.clip('Howl').gesture('howl')\n"));
+    for c in &f.clips { let bad: Vec<_> = measure(&f, c).findings.into_iter().filter(|x| x.severity == Severity::Error).collect(); assert!(bad.is_empty(), "{}: {bad:?}", c.name) }
+    assert!(fault(&format!("{wolf}f.clip('A').strike('thrust')\n")).contains("two legs"));
+    assert!(fault(&format!("{BARE}f.clip('A').strike('bite')\n")).contains("four legs"));
+}
+
+#[test]
+fn odd_things_are_errors_that_say_what_to_do_or_work() {
+    for (text, says) in [
+        (format!("{BARE}f.clip('A').strike('slosh')\n"), "slash"),
+        (format!("{BARE}f.clip('A').gesture('wav')\n"), "wave"),
+        (format!("{BARE}f.clip('A').strike('slash', at=(0, float('nan'), 1))\n"), ""),
+        (format!("{BARE}f.clip('A').jump(high=float('nan'))\n"), ""),
+        (format!("{BARE}f.clip('A').idle(-3)\n"), ""),
+        (format!("{BARE}f.clip('A').grip('hand_r', 'cup', start=1)\n"), "cup"),
+        (format!("{BARE}f.clip('A').blend('B', 'C', .5)\n"), "B"),
+        ("f = Figure('SK_A')\nf.human(tris=6000)\nf.grip('hand_r')\nf.done()\n".into(), "hand_r"),
+        ("f = Figure('SK_A')\nf.human(tris=6000)\nf.hand('hand_r', 'fits')\nf.done()\n".into(), "fist"),
+        ("f = Figure('SK_X')\nf.bone('root')\nf.clip('A').idle(2)\n".into(), "thigh_l"),
+    ] {
+        let e = fault(&text);
+        assert!(e.contains(says) && !e.contains("fault in relay-art"), "{e}\nwanted: {says}");
+    }
+    // Far off, underfoot, hardly any time, a mouse and a giant.
+    for h in ["1.7", ".35", "9"] {
+        let f = one(&format!("f = Figure('SK_A')\nf.human(height={h}, tris=4000)\nf.done()\nf.clip('A').strike('punch', at=(0, -500, 1))\nf.clip('B').strike('slash', at=(0, 0, 0))\nf.clip('C').strike('kick', at=(0, -.01, 90))\nf.clip('D').idle(.05)\nf.clip('E').jump(high=.001)\nf.clip('F').dodge('roll', far=0)\nf.clip('G').hurt('left', power=9)\n"));
+        for c in &f.clips { assert!(c.frames.iter().flatten().all(|t| t.t.iter().chain(&t.r).all(|x| x.is_finite())), "{h} {}", c.name) }
+    }
+}

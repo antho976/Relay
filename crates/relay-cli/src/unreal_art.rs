@@ -308,7 +308,7 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
             Some(json!({"t": at, "at": looked.iter().map(|joint| cm([posed[*joint][0][3], posed[*joint][1][3], posed[*joint][2][3]]).map(round)).collect::<Vec<_>>()}))
         }).collect();
         let part = parts.get(&sane(&if all.len() == 1 { format!("{stem}_Anim") } else { format!("{stem}{said}") }));
-        clips.push(json!({"name": sane(said), "asset": clip_asset(&name, said), "engine": sane(&format!("{stem}{said}")), "seconds": end, "poses": poses, "faces": glb.faces(clip, &morphs), "part": part}));
+        clips.push(json!({"name": sane(said), "asset": clip_asset(&name, said), "engine": sane(&format!("{stem}{said}")), "seconds": end, "poses": poses, "faces": glb.faces(clip, &morphs), "events": clip["extras"]["events"].as_array().cloned().unwrap_or_default(), "part": part}));
     }
 
     let mut used: BTreeMap<String, &str> = BTreeMap::new();

@@ -805,12 +805,17 @@ impl Service {
                     // For the game's sounds and sparks: what struck what, when, where and how hard.
                     if !c.physics.hits.is_empty() { v["hits"] = json!(c.physics.hits); }
                     if !c.physics.broke.is_empty() { v["broke"] = json!(c.physics.broke.iter().map(|b| json!({"what": b.0, "t": b.1, "into": b.2})).collect::<Vec<_>>()); }
+                    let told = crate::rig::watch::events(f, c);
+                    if !told.is_empty() { v["events"] = json!(told); }
                     v
                 }).collect::<Vec<_>>()});
                 if !m.lods.is_empty() {
                     v["lods"] = json!(m.lods.iter().enumerate().map(|(i, l)| json!({"file": format!("{}_LOD{}.glb", f.name, i + 1), "tris": l.mesh.faces()})).collect::<Vec<_>>());
                 }
                 needed(&mut v, &m.stuffs, &f.mats, godot);
+                if !f.blend.is_empty() {
+                    v["blend_spaces"] = json!(f.blend.iter().map(|(name, all)| json!({"name": format!("{name}Locomotion"), "axes": {"direction": [-180, 180], "speed": [0, all.iter().map(|s| s.speed).fold(0., f64::max)]}, "units": "degrees to its right, metres a second", "sync": "all in step: a left foot lands at the start of each", "samples": all})).collect::<Vec<_>>());
+                }
                 // The clips move them already; this is for a game that would rather move them itself.
                 if !f.chains.is_empty() {
                     v["swing"] = json!({"chains": f.chains, "body": crate::rig::swing::limbs(f)});

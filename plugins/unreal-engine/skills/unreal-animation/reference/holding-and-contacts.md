@@ -50,7 +50,7 @@ Item->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotInc
 ```
 `KeepRelative` and `KeepWorld` keep the offset the thing happened to have: the usual reason why it sits a little wrong after being picked up. The offset belongs into the socket. Move from holster to hand by the same call at a notify, when the hand is there.
 
-**Fingers:** `scripts/grasp.py` closes them on the real skin and gives the transform for the socket (`guns-first-person.md`, "Grips").
+**Fingers:** `scripts/grasp.py` closes them on the real skin and gives the transform for the socket (`guns-first-person.md`, "Grips"). A figure made with relay-art needs neither: `f.grip("hand_r")` in its recipe closes the hand at the source, in every clip, and `art_rig` gives the attach transform.
 
 **Two hands:** the main hand carries, the other follows by IK to `OffHand` each frame, after all blends. Without IK it fits only in the one clip it was made for.
 

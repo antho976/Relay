@@ -485,8 +485,36 @@ pub struct FigureRecipe {
     pub hung: Vec<crate::physics::hang::Hung>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub stuffs: Vec<crate::tex::stuff::Stuff>,
+    /// What its eyes are made of, when they have bones of their own (`eyes()`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub eyes: Option<String>,
+    /// What its hands hold, and how they are held (`grip()`, `hand()`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub holds: Vec<HoldRecipe>,
     #[serde(skip)]
     pub clips: Vec<ClipRecipe>,
+    /// Where the clips of a set lie in a blend space (`locomotion()`): the manifest's.
+    #[serde(skip)]
+    pub blend: Vec<(String, Vec<crate::rig::set::Sample>)>,
+    #[serde(skip)]
+    pub span: Span,
+}
+
+/// A hand closed on something, or in a pose of its own, in every clip.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct HoldRecipe {
+    pub hand: String,
+    /// A bone it hangs on, or its material; what hangs on the hand when left out.
+    pub what: Option<String>,
+    /// Where on it, from that bone, in its axes; and the way its handle goes.
+    pub at: Option<[f64; 3]>,
+    pub axis: Option<[f64; 3]>,
+    pub kind: Option<crate::rig::grip::Kind>,
+    pub roll: f64,
+    pub flip: bool,
+    /// It is brought into the palm; else it stays where it is.
+    pub seat: bool,
+    pub pose: Option<String>,
     #[serde(skip)]
     pub span: Span,
 }
@@ -705,6 +733,14 @@ pub enum Act {
     Plant { bones: Vec<String>, start: f64, end: Option<f64>, fade: f64 },
     /// Down on a knee, a seat, the floor, and up again.
     Go(crate::rig::go::Go),
+    /// An idle, a blow, a leap, a wave: those that follow each other are one performance.
+    Play(Box<crate::rig::acting::Play>),
+    /// What it is so far made livelier, retimed, or led into another.
+    Polish(Box<crate::rig::polish::Polish>),
+    /// A feeling, a text said, blinks, or eyes on something.
+    Face2(Box<crate::rig::face::Face>),
+    /// A hand that takes something, or is in a pose for a while.
+    Grab(Box<crate::rig::grab::Grab>),
     /// Hands, knees, elbows, seat and feet put on what they rest on, and kept there. No parts: every rest found.
     Touch { parts: Vec<String>, start: f64, end: Option<f64>, fade: Option<f64> },
     /// What stands round the body through the whole clip, by name, and how high the floor is.
@@ -769,7 +805,25 @@ pub struct Walk {
     /// The clip it starts from standing as, and the one it stops as: empty for just standing.
     pub start: Option<String>,
     pub stop: Option<String>,
+    /// Degrees to its left that it goes, its chest still ahead.
+    #[serde(skip_serializing_if = "ahead")]
+    pub way: f64,
+    /// A manner: "sneak", "limp", "tired", "heavy", "proud", "scared".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub style: Option<String>,
+    /// How it holds its chest and arms meanwhile: one of `stance()`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stance: Option<String>,
 }
+
+impl Walk {
+    /// A plain loop at a speed.
+    pub fn at(speed: f64) -> Walk {
+        Walk { speed, cycles: 1, legs: Vec::new(), stand: None, lift: None, bob: None, sway: None, twist: None, swing: None, lean: None, narrow: 0.75, crouch: 0., travel: false, turn: 0., path: Vec::new(), start: None, stop: None, way: 0., style: None, stance: None }
+    }
+}
+
+fn ahead(way: &f64) -> bool { *way == 0. }
 
 /// Where a mesh goes in a level (kit.py's `put`).
 #[derive(Debug, Clone, PartialEq, Serialize)]

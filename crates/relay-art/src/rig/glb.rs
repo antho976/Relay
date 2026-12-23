@@ -361,7 +361,10 @@ pub fn read(bytes: &[u8], name: &str) -> Result<Figure, String> {
             raw.nodes[k].joint = true;
         }
     }
-    raw.figure(name)
+    let told: Vec<(&str, Vec<super::acting::Event>)> = list("animations").iter().filter_map(|a| Some((a["name"].as_str()?, serde_json::from_value(a["extras"]["events"].clone()).ok()?))).collect();
+    let mut f = raw.figure(name)?;
+    for (clip, told) in told { if let Some(c) = f.clips.iter_mut().find(|c| c.name == clip) { c.events = told } }
+    Ok(f)
 }
 
 /// The figure as a `.glb`: one skinned mesh, its bones, every clip. The same figure gives the
@@ -595,6 +598,9 @@ fn clip(f: &Figure, c: &Clip, first: usize, has_mesh: bool, buf: &mut Buf) -> Va
         // Not to be told from its keys any more.
         v["extras"] = json!({"fps": c.fps});
     }
+    // Feet that land, blows that hit, cues: with the clip itself, for whoever brings it into a game.
+    let told = super::watch::events(f, c);
+    if !told.is_empty() { v["extras"]["events"] = json!(told); }
     v
 }
 

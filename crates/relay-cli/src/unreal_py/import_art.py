@@ -985,7 +985,36 @@ def model(facts, had):
         at = clips.get(clip["name"])
         if at and asset_exists(at) and short(at) not in [f.split(":")[0] for f in answer["failed"]]:
             check_clip(load(at), clip, facts, mesh)
+            if clip.get("events") and (short(at) in fresh_names or short(at) in answer["renewed"]):
+                tell(load(at), clip["events"])
     return None
+
+
+def tell(clip, events):
+    """What the file says happens in a clip, where the game finds it: a foot that lands is a sync marker of its
+    bone's name, and all else (hit, a cue) a curve of its name that is 1 while it lasts, a moment for a frame."""
+    lib, track, curves = unreal.AnimationLibrary, "Relay", {}
+    try:
+        if lib.is_valid_anim_notify_track_name(clip, track):
+            lib.remove_animation_sync_markers_by_track(clip, track)
+        else:
+            lib.add_animation_notify_track(clip, track)
+        for event in events:
+            if event["name"] == "footstep":
+                lib.add_animation_sync_marker(clip, event.get("bone") or "footstep", event["t"], track)
+            else:
+                curves.setdefault(event["name"], []).append((event["t"], event["t"] + max(event.get("long") or 0.0, 0.034)))
+        for name, spans in curves.items():
+            if lib.does_curve_exist(clip, name, unreal.RawCurveTrackTypes.RCT_FLOAT):
+                lib.remove_curve(clip, name)
+            lib.add_curve(clip, name, unreal.RawCurveTrackTypes.RCT_FLOAT)
+            keys = [(0.0, 0.0)] if spans[0][0] > 0.002 else []
+            for a, z in spans:
+                keys += [(max(a - 0.001, 0.0), 0.0), (a, 1.0), (z, 1.0), (z + 0.001, 0.0)]
+            lib.add_float_curve_keys(clip, name, [t for t, _ in keys], [much for _, much in keys])
+        checked[clip.get_name()]["events"] = len(events)
+    except Exception as why:
+        say("notes", "%s: its events (%s) could not be put on it: %s" % (clip.get_name(), ", ".join(sorted(set(e["name"] for e in events))), why))
 
 
 def whole_shadow(mesh, facts):

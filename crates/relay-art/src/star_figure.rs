@@ -42,7 +42,7 @@ impl std::fmt::Display for FigureHandle {
 #[starlark_value(type = "Figure")]
 impl<'v> StarlarkValue<'v> for FigureHandle {
     fn get_methods() -> Option<&'static Methods> {
-        static RES: MethodsStatic = MethodsStatic::new("figure_methods", figure_methods);
+        static RES: MethodsStatic = MethodsStatic::new("figure_methods", |b| { figure_methods(b); crate::star_act::figure_acts(b) });
         Some(RES.methods())
     }
 
@@ -69,7 +69,7 @@ impl std::fmt::Display for ClipHandle {
 #[starlark_value(type = "clip")]
 impl<'v> StarlarkValue<'v> for ClipHandle {
     fn get_methods() -> Option<&'static Methods> {
-        static RES: MethodsStatic = MethodsStatic::new("clip_methods", clip_methods);
+        static RES: MethodsStatic = MethodsStatic::new("clip_methods", |b| { clip_methods(b); crate::star_act::clip_acts(b) });
         Some(RES.methods())
     }
 
@@ -79,7 +79,7 @@ impl<'v> StarlarkValue<'v> for ClipHandle {
 }
 
 /// Changes the figure a call is made on.
-fn on<R>(this: Value, eval: &Evaluator, f: impl FnOnce(&mut FigureRecipe, Span) -> anyhow::Result<R>) -> anyhow::Result<R> {
+pub(crate) fn on<R>(this: Value, eval: &Evaluator, f: impl FnOnce(&mut FigureRecipe, Span) -> anyhow::Result<R>) -> anyhow::Result<R> {
     let h = this.downcast_ref::<FigureHandle>().ok_or_else(|| anyhow::anyhow!("not a Figure"))?;
     let s = store(eval)?;
     let at = here(eval, &s.file);
@@ -97,7 +97,7 @@ fn key(this: Value, eval: &Evaluator, bone: String, keys: Vec<KeyAt>, add: bool,
 }
 
 /// Notes one more thing done to a clip.
-fn act(this: Value, eval: &Evaluator, a: Act) -> anyhow::Result<()> {
+pub(crate) fn act(this: Value, eval: &Evaluator, a: Act) -> anyhow::Result<()> {
     let h = this.downcast_ref::<ClipHandle>().ok_or_else(|| anyhow::anyhow!("not a clip"))?;
     let s = store(eval)?;
     let at = here(eval, &s.file);
@@ -744,7 +744,7 @@ fn clip_methods(builder: &mut MethodsBuilder) {
 
     /// A walk or a run at `speed`, on two legs, four, or those in `legs` ({foot: when in the cycle it lands}). On the spot unless `travel`. `turn`: round a curve, degrees to its left in the whole clip. `path`: over the ground through these points. `start`, `stop`: from and to standing (True, or the clip it stands as). What is left out suits the body and the speed.
     fn walk<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        const N: &[&str] = &["speed", "cycles", "legs", "stand", "lift", "bob", "sway", "twist", "swing", "lean", "narrow", "crouch", "travel", "turn", "path", "start", "stop"];
+        const N: &[&str] = &["speed", "cycles", "legs", "stand", "lift", "bob", "sway", "twist", "swing", "lean", "narrow", "crouch", "travel", "turn", "path", "start", "stop", "way", "style", "stance"];
         let b = bind("walk", N, 1, &args.items, &kwargs)?;
         let auto = |n: &str| b.get(n).map(|_| b.f64(n, 0.)).transpose();
         let heap = eval.heap();
@@ -759,7 +759,11 @@ fn clip_methods(builder: &mut MethodsBuilder) {
         if b.get("path").is_some() && (b.get("cycles").is_some() || b.get("turn").is_some()) {
             anyhow::bail!("walk() along a `path` takes the cycles and turns it needs: leave out `cycles` and `turn`");
         }
-        let w = Walk { turn: b.f64("turn", 0.)?, path, start, stop, speed: above(b.f64("speed", 1.)?, "walk() `speed`")?, cycles: b.uint("cycles", least, least)?, legs: pairs(&b, "legs", |v| num(v, "walk() `legs`"))?, stand: auto("stand")?, lift: auto("lift")?, bob: auto("bob")?, sway: auto("sway")?, twist: auto("twist")?, swing: auto("swing")?, lean: auto("lean")?, narrow: b.f64("narrow", 0.75)?, crouch: b.f64("crouch", 0.)?, travel: b.bool("travel", false)? };
+        let (way, style, stance) = crate::star_act::manner(&b)?;
+        if way != 0. && (!path.is_empty() || start.is_some() || stop.is_some() || b.get("turn").is_some()) {
+            anyhow::bail!("walk() goes another `way` in a loop alone: leave out `path`, `turn`, `start` and `stop`");
+        }
+        let w = Walk { way, style, stance, turn: b.f64("turn", 0.)?, path, start, stop, speed: above(b.f64("speed", 1.)?, "walk() `speed`")?, cycles: b.uint("cycles", least, least)?, legs: pairs(&b, "legs", |v| num(v, "walk() `legs`"))?, stand: auto("stand")?, lift: auto("lift")?, bob: auto("bob")?, sway: auto("sway")?, twist: auto("twist")?, swing: auto("swing")?, lean: auto("lean")?, narrow: b.f64("narrow", 0.75)?, crouch: b.f64("crouch", 0.)?, travel: b.bool("travel", false)? };
         if w.stand.is_some_and(|s| !(0.1..=0.95).contains(&s)) {
             anyhow::bail!("walk() `stand` is the share of the cycle a foot is down, 0.1 to 0.95");
         }

@@ -495,7 +495,9 @@ pub fn wrong(f: &Figure, c: &Clip, say: &mut super::sense::Say) {
     let Ok(j) = Joints::new(f, &parts) else { return };
     if parts.is_empty() || c.frames.len() < 3 { return }
     let lies = lie(&j, f, c, &parts, &c.stage, false);
-    let runs = stays(&lies, &parts, &c.stage, j.size, c.fps, 0.5, c.looped);
+    let mut runs = stays(&lies, &parts, &c.stage, j.size, c.fps, 0.5, c.looped);
+    // What rolls or falls slides by intent.
+    runs.retain(|s| !(s.from..=s.to).any(|i| c.is_tossed(i)));
     let mut told = told(&lies, &runs, &c.stage, j.size);
     // How high it is while it comes down and gets up says nothing: only the time between counts.
     let edge = (c.fps * 0.2 * j.size.sqrt()).round() as usize;
@@ -510,15 +512,17 @@ pub fn wrong(f: &Figure, c: &Clip, say: &mut super::sense::Say) {
     let fix = "touch() puts what rests on its surface and keeps it there";
     for (k, part) in parts.iter().enumerate() {
         let foot = |on: usize| part.kind == Kind::Foot && on == 0;
+        // What a hand has hold of it is in by a hair, and runs along as it comes and goes.
+        let busy = |on: usize, i: usize| part.kind == Kind::Hand && !c.props.is_empty() && super::grab::busy(c, &part.skin.iter().map(|s| s.1[0].0 as usize).chain(part.skin.iter().filter_map(|s| f.joints[s.1[0].0 as usize].parent)).collect::<Vec<_>>(), on, i as f32 / c.fps);
         // The deepest it ever is, resting or not.
-        let deep = lies.iter().enumerate().filter_map(|(i, l)| Some((i, l.low[k].filter(|l| !foot(l.1))?))).min_by(|a, b| a.1.0.total_cmp(&b.1.0));
+        let deep = lies.iter().enumerate().filter_map(|(i, l)| Some((i, l.low[k].filter(|l| !foot(l.1) && !busy(l.1, i))?))).min_by(|a, b| a.1.0.total_cmp(&b.1.0));
         if let Some((i, l)) = deep.filter(|d| d.1.0 < -0.012 * big) {
             // Of a hand, the finger.
             let bone = &f.joints[part.skin[l.2].1[0].0 as usize].name;
             let which = if part.kind == Kind::Hand && !bone.starts_with("hand") { format!("{} ({bone})", part.name) } else { part.name.clone() };
             say("touch", if l.0 < -0.03 * big { Error } else { Warning }, format!("{which} is {:.1} cm into {} at {} s", cm(-l.0), c.stage.name(l.1), time(i)), fix);
         }
-        let own = || runs.iter().zip(&told).filter(|(s, _)| s.part == k && !foot(s.on));
+        let own = || runs.iter().zip(&told).filter(|(s, _)| s.part == k && !foot(s.on) && !busy(s.on, (s.from + s.to) / 2));
         if let Some((s, t)) = own().max_by(|a, b| a.1.slid.total_cmp(&b.1.slid)).filter(|x| x.1.slid > if matches!(part.kind, Kind::Elbow | Kind::Back | Kind::Seat) { 60. } else { 30. } * big) {
             say("touch", if t.slid > 80. * big { Error } else { Warning }, format!("{} slides {:.1} cm on {} while it rests, from {} s", part.name, t.slid / 10., c.stage.name(s.on), time(s.from)), fix);
         }

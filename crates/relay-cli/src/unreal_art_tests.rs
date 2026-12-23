@@ -101,6 +101,7 @@ impl Draw {
                 let output = row(&floats(&places), times.len(), 5126, "VEC3", &mut views, json!({}));
                 let mut moves = json!({"name": clip, "channels": [{"sampler": 0, "target": {"node": hand + 1, "path": "translation"}}], "samplers": [{"input": input, "output": output, "interpolation": "LINEAR"}]});
                 if !self.faces.is_empty() {
+                    moves["extras"] = json!({"events": [{"name": "footstep", "t": 0.4, "bone": "foot_l"}, {"name": "hit", "t": 0.5, "long": 0.1, "bone": "hand_r"}]});
                     let much: Vec<f32> = times.iter().flat_map(|t| vec![t / long; self.faces.len()]).collect();
                     let much = row(&floats(&much), much.len(), 5126, "SCALAR", &mut views, json!({}));
                     moves["samplers"].as_array_mut().unwrap().push(json!({"input": input, "output": much, "interpolation": "LINEAR"}));

@@ -196,7 +196,7 @@ pub fn figure(fr: &FigureRecipe, s: &Sim, own: &dyn Fn(&AssetRecipe) -> Result<A
     let mut w = World::default();
     (w.floor, w.water, w.wind, w.dt) = (s.floor, s.water, s.wind, 1. / (fps * every as f64));
     let mut grounds: Vec<(String, &'static str)> = Vec::new();
-    let mut stage = crate::rig::stage::Stage { floor: s.floor.map(|z| z as f32), things: Vec::new() };
+    let mut stage = crate::rig::stage::Stage { floor: s.floor.map(|z| z as f32), things: Vec::new(), loose: Vec::new() };
     type Held = (usize, Arc<Built>, Arc<Thing>);
     let mut things: Vec<Option<Held>> = Vec::new();
     let mut notes: Vec<String> = Vec::new();

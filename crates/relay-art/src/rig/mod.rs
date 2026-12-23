@@ -14,10 +14,17 @@ pub mod fbx;
 pub mod feet;
 pub mod film;
 pub mod fit;
+pub mod face;
+pub mod gaits;
 pub mod glb;
 pub mod go;
+pub mod acting;
+pub mod grab;
+pub mod grip;
 pub mod grow;
+pub mod hand;
 pub mod helpers;
+pub mod holds;
 pub mod human;
 pub mod make;
 pub mod mend;
@@ -25,6 +32,7 @@ pub mod math;
 pub mod moved;
 pub mod plate;
 pub mod parts;
+pub mod set;
 pub mod settle;
 pub mod stage;
 pub mod touch;
@@ -32,10 +40,12 @@ pub mod motion;
 pub mod mount;
 pub mod sense;
 pub mod poke;
+pub mod polish;
 pub mod range;
 pub mod skeleton;
 pub mod turning;
 pub mod swing;
+pub mod watch;
 pub mod wear;
 pub mod whole;
 
@@ -86,11 +96,31 @@ pub struct Clip {
     pub stage: stage::Stage,
     /// When bodies with weight move it instead of keys, and what struck what.
     pub physics: crate::physics::bake::Baked,
+    /// How much each hand does something of the clip's own and lets go what the figure has it hold: a side, a frame.
+    pub free: Vec<(usize, Vec<f32>)>,
+    /// What of note happens in it, and when: feet that land, blows, cues.
+    pub events: Vec<acting::Event>,
+    /// Seconds from and to in which it is not on its feet by intent: it rolls, or falls.
+    pub tossed: Vec<[f32; 2]>,
+    /// What its hands take, and where that is each frame (`grip()`).
+    pub props: Vec<grab::Prop>,
 }
 
 impl Clip {
     pub fn length(&self) -> f32 {
         self.frames.len().saturating_sub(1) as f32 / self.fps
+    }
+
+    /// Whether it rolls or falls at a frame.
+    pub fn is_tossed(&self, i: usize) -> bool {
+        let t = i as f32 / self.fps;
+        self.tossed.iter().any(|w| (w[0]..=w[1]).contains(&t))
+    }
+
+    /// Whether it leans on something it pushes or pulls at a frame.
+    pub fn leans(&self, i: usize) -> bool {
+        let t = i as f32 / self.fps;
+        self.events.iter().any(|e| matches!(e.name.as_str(), "push" | "pull") && (e.t - 0.3..=e.t + e.long.unwrap_or(0.) + 0.3).contains(&t))
     }
 
     /// The pose at a time, held past either end.
@@ -142,6 +172,10 @@ pub struct Figure {
     pub sways: Vec<swing::Sway>,
     pub chains: Vec<swing::Chain>,
     pub swung: Vec<swing::Said>,
+    /// What its hands hold in every clip (`grip()`), those that go along with another's last.
+    pub holds: Vec<std::sync::Arc<holds::Hold>>,
+    /// Where the clips of each `locomotion()` lie in a blend space.
+    pub blend: Vec<(String, Vec<set::Sample>)>,
 }
 
 /// Every joint in the figure's own space.
