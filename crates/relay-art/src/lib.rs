@@ -13,6 +13,7 @@ pub mod finish;
 pub mod gltf;
 pub mod hull;
 pub mod mcp;
+pub mod physics;
 pub mod query;
 pub mod recipe;
 pub mod render;
