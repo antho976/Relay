@@ -534,7 +534,7 @@ impl Net {
 
 /// Whether anything was sculpted or marked on a mesh.
 pub fn marked(m: &Mesh) -> bool {
-    m.layers.iter().any(|l| l.name.starts_with(MARK))
+    m.layers.iter().any(|l| l.name.starts_with(MARK) && l.name != crate::model::WIND)
 }
 
 /// Gives `to` the marks of the nearest places of `from`; none farther off than `near`, a share of its size.

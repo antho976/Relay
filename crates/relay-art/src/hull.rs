@@ -66,9 +66,13 @@ pub fn convex_hull(points: &[V3]) -> Option<(Vec<V3>, Vec<[u32; 3]>)> {
         return None;
     }
     let mut faces: Vec<Face> = Vec::new();
-    let add = |faces: &mut Vec<Face>, v: [u32; 3]| {
+    // Each face's plane by itself, one gone never seen: all of them are looked through for every point.
+    let mut planes: Vec<[f64; 4]> = Vec::new();
+    let mut gone = 0;
+    let mut add = |faces: &mut Vec<Face>, v: [u32; 3]| {
         let (n, d) = plane(&pts, v);
         faces.push(Face { v, n, d, alive: true });
+        planes.push([n[0], n[1], n[2], d]);
     };
     let (a, b, c, d) = (i0 as u32, i1 as u32, i2 as u32, i3 as u32);
     if h > 0. {
@@ -83,9 +87,14 @@ pub fn convex_hull(points: &[V3]) -> Option<(Vec<V3>, Vec<[u32; 3]>)> {
     }
     // Cull with the extremes' polytope: build it first, then test the rest against it.
     let mut order: Vec<u32> = ext.iter().copied().filter(|&i| ![a, b, c, d].contains(&i)).collect();
-    let grow = |faces: &mut Vec<Face>, i: u32| {
+    let mut grow = |faces: &mut Vec<Face>, i: u32| {
         let p = pts[i as usize];
-        let visible: Vec<usize> = (0..faces.len()).filter(|&f| faces[f].alive && dot(faces[f].n, p) - faces[f].d > eps).collect();
+        let mut visible: Vec<usize> = Vec::new();
+        for (at, eight) in planes.chunks(8).enumerate() {
+            let mut any = false;
+            for f in eight { any |= f[0] * p[0] + f[1] * p[1] + f[2] * p[2] - f[3] > eps }
+            if any { visible.extend((0..eight.len()).map(|k| at * 8 + k).filter(|&f| faces[f].alive && dot(faces[f].n, p) - faces[f].d > eps)) }
+        }
         if visible.is_empty() {
             return;
         }
@@ -96,15 +105,20 @@ pub fn convex_hull(points: &[V3]) -> Option<(Vec<V3>, Vec<[u32; 3]>)> {
                 edges.insert((v[k], v[(k + 1) % 3]));
             }
             faces[f].alive = false;
+            planes[f][3] = f64::INFINITY;
         }
+        gone += visible.len();
         let mut horizon: Vec<(u32, u32)> = edges.iter().copied().filter(|&(x, y)| !edges.contains(&(y, x))).collect();
         horizon.sort_unstable();
         for (x, y) in horizon {
             let (n, d) = plane(&pts, [x, y, i]);
             faces.push(Face { v: [x, y, i], n, d, alive: true });
+            planes.push([n[0], n[1], n[2], d]);
         }
-        if faces.len() > 4096 && faces.iter().filter(|f| !f.alive).count() * 2 > faces.len() {
+        if faces.len() > 64 && gone * 4 > faces.len() {
             faces.retain(|f| f.alive);
+            planes.retain(|p| p[3] < f64::INFINITY);
+            gone = 0;
         }
     };
     for &i in &order {

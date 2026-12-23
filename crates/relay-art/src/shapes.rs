@@ -489,6 +489,11 @@ pub fn placed(mut m: Mesh, part: &Part, asset: &str, index: u32, slot: u32, inne
     }
     m.set_layer("part", Domain::Face, Data::U32(Arc::new(vec![index; faces])));
     m.set_layer("rand", Domain::Face, Data::F32(Arc::new(vec![rand; faces])));
+    // Leaves have each a number of their own.
+    if let Some(own) = m.f32s("phase").map(<[f32]>::to_vec) {
+        m.set_layer("rand", Domain::Face, Data::F32(Arc::new(own)));
+        m.layers.retain(|l| l.name != "phase");
+    }
     m.set_layer("mat", Domain::Face, Data::U32(Arc::new(m.f32s("inner").map_or_else(|| vec![slot; faces], |i| i.iter().map(|x| if *x > 0.5 { inner } else { slot }).collect()))));
     m.layers.retain(|l| l.name != "inner");
     m.transform(&part.xf);

@@ -168,11 +168,14 @@ impl Drop for Staged {
 /// Every file a manifest says its export made.
 fn made_files(m: &Value) -> Vec<String> {
     let mut out = Vec::new();
-    for list in ["assets", "figures"] {
+    for list in ["assets", "figures", "landscapes"] {
         for e in m[list].as_array().into_iter().flatten() {
             out.extend(e["file"].as_str().map(str::to_string));
             out.extend(e["lods"].as_array().into_iter().flatten().filter_map(|l| l["file"].as_str().map(str::to_string)));
         }
+    }
+    for l in m["landscapes"].as_array().into_iter().flatten() {
+        out.extend(l["masks"].as_object().into_iter().flat_map(|o| o.values()).filter_map(|f| f.as_str().map(str::to_string)));
     }
     for t in m["textures"].as_object().into_iter().flat_map(|o| o.values()) {
         out.extend(t["files"].as_array().into_iter().flatten().filter_map(|f| f.as_str().map(str::to_string)));
@@ -688,6 +691,16 @@ impl Service {
             }
             pictured.insert(stem.clone(), json!({"files": all, "size": m.size, "material": m.material, "green": m.green}));
         }
+        let mut lands = Vec::new();
+        for (name, land) in recipe.lands.iter().filter(|l| only.is_empty() || only.contains(&l.0)) {
+            let (files, said) = crate::world::land::written(name, land).map_err(|e| fail(format!("{name}: {e}")))?;
+            for (file, bytes) in files {
+                let tmp = target.join(format!(".{file}.tmp"));
+                std::fs::write(&tmp, &bytes).map_err(|e| fail(format!("{}: {e}", tmp.display())))?;
+                staged.0.push((tmp, target.join(&file)));
+            }
+            lands.push(said);
+        }
         let source_hash = blake3::hash(Self::read_recipe(root, rel)?.1.as_bytes()).to_hex().to_string();
         let mut manifest = json!({
             "recipe": rel,
@@ -735,6 +748,9 @@ impl Service {
         if !pictured.is_empty() {
             manifest["textures"] = json!(pictured);
         }
+        if !lands.is_empty() {
+            manifest["landscapes"] = json!(lands);
+        }
         // What this folder held from the last export of the same recipe: a partial export keeps the
         // entries it did not make, and a whole one removes the files the last one made and this did not.
         let before: Option<Value> = std::fs::read(target.join("manifest.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).filter(|m| m["recipe"] == rel);
@@ -748,7 +764,7 @@ impl Service {
                     }
                 }
             } else {
-                for (list, key) in [("assets", "asset"), ("figures", "figure")] {
+                for (list, key) in [("assets", "asset"), ("figures", "figure"), ("landscapes", "landscape")] {
                     let fresh: Vec<Value> = manifest[list].as_array().cloned().unwrap_or_default();
                     let mut kept: Vec<Value> = before[list].as_array().into_iter().flatten().filter(|e| !fresh.iter().any(|n| n[key] == e[key])).cloned().collect();
                     kept.extend(fresh);
@@ -769,6 +785,9 @@ impl Service {
         write_atomic(&target.join("manifest.json"), serde_json::to_string_pretty(&manifest).unwrap_or_default().as_bytes()).map_err(|e| fail(e.to_string()))?;
         let pictures = (!pictured.is_empty()).then(|| pictured.values().flat_map(|p| p["files"].as_array().cloned().unwrap_or_default()).collect::<Vec<_>>());
         let mut v = json!({"dir": dir, "written": out.len() + bodies.len(), "pictures": pictures, "assets": out.iter().map(|o| &o.name).chain(bodies.iter().map(|m| &m.figure.name)).collect::<Vec<_>>()});
+        if !lands.is_empty() {
+            v["landscapes"] = json!(lands);
+        }
         if !removed.is_empty() {
             v["removed"] = json!(removed);
         }

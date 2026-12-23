@@ -37,14 +37,15 @@ art_render(path, ...)        a finished picture (icon, sprite sheet, promo) with
 Loop: write recipe -> art_build -> fix failures by their recipe line -> art_query for fit and contact ->
 one art_view to look -> art_export. Errors give file:line:col and the fix; unknown options are errors.
 Topics, each read before that kind of work: art_spec("textures") painted maps in the .glb with a.texture(...);
-art_spec("solids") cuts, bevels, bends, models from files, fewer triangles, broken pieces; art_spec("sculpt") any prop seen
+art_spec("solids") cuts, bevels, bends, models from files, fewer triangles, broken pieces; art_spec("modelling") rope, chain,
+sweeps, copies, bolts, gears, text; art_spec("generators") rocks, land, trees, walls, roofs, barrels; art_spec("sculpt") any prop seen
 close: worn, chipped, cracked, dripping, baked down to a light mesh; art_spec("figures")
 characters and anything with bones; art_spec("cloth") blankets, curtains, pillows, clothes that fall into folds;
 art_spec("clips") animation, and looking at it; art_spec("render") finished pictures; art_spec("checks"), art_spec("layout"), art_spec("perf").
 "#;
 
 /// Every topic, for the tools' own texts.
-pub const TOPICS: &str = "core, solids, sculpt, figures, cloth, clips, textures, render, checks, layout or perf";
+pub const TOPICS: &str = "core, solids, modelling, generators, sculpt, figures, cloth, clips, textures, render, checks, layout or perf";
 
 /// Shapes worked on after they are made.
 const SOLIDS: &str = r#"A solid is a shape to work on before it joins an asset with a.add(solid, mat). Every call gives a new solid.
@@ -59,10 +60,11 @@ Work: .cut(b, ...) .join(b, ...) .keep(b, ...)   out of it, one body with it, on
   .fewer(tris=N) or .fewer(error=metres)     .dense(edge)   split, so that a bend or rough has points to move
   .bend(90, axis="x", start, end)   along x, up in z     .twist(deg, axis="z")   .taper(k, axis="z")
   .rough(amount, size, seed=1)   lumps, for what is seen from afar     .move(at, rot, scale)   .mirror("x")
+More: copies, sweeps, rope, chain, bolts, gears, text, panels, melting, wrapping, remeshing, mending: art_spec("modelling")
   .weather("stone") .worn() .chips() .snap() .drips() .push(field) ...   sculpting: art_spec("sculpt")
 a.add(solid, mat, at, rot, inside="Pine")   inside: the material of the faces a cut made.
 a.ply(w, d, t, mat, bend=lambda x, y: z, k=.3)   pressed plywood with its plies at the edge.
-a.done(lods=[.5, .2])   sparser versions, written as SM_X_LOD1.glb ...
+a.done(lods="auto")   sparser versions, written as SM_X_LOD1.glb ...; lods=[.5, .2] says how sparse
 a.done(shatter=shatter(8, seed=1, along=None, mat="Fracture"))   also broken into 8 pieces that fit together.
 ```
 a = Asset("SM_Crate")
@@ -297,6 +299,7 @@ Ready, and good as they are: start here, no scan and no Blender needed.
 tex.like(name, color="#8a6b4f", kind, wear=.4, dirt=.4, age=.4, moss, damp=0, rough, scale=1, seed=1, rust, heat=0, weave)
   steel iron brass bronze copper gold rust paint(under="steel") wood leather cloth clay ceramic wax bone plastic rubber
   limestone sandstone granite marble slate concrete plaster brick earth skin hair   (stone is limestone)
+  bark leaf grass moss snow crystal rope land: for what art_spec("generators") grows
   Kinds: wood oak|pine|walnut|ash|mahogany|weathered; weave plain|twill|denim|knit. brick is a wall's: use it in a tex.tile.
   Each has tone, shine and height from the block down to the grain, and finds by itself what is rubbed (wear), hidden (dirt),
   old (age: stains, streaks, patina, cracks) and what the shape was marked with (tex.mark). moss 0 to 1 on stone, rust on
@@ -321,7 +324,7 @@ Fields (numbers over the surface; + - * and tex.min/tex.max join them, field.inv
   tex.edge(w) worn edges  tex.cavity(w) corners  tex.ao(reach)  tex.thin(reach)
   tex.raised(wide, by) tex.sunk(wide, by): by the height painted so far
   tex.axis("x"|"y"|"z"|"u"|"v") metres  tex.facing((0,0,1))  tex.toward(a, b) 0 to 1  tex.ball(at, r)  tex.room(a, b)
-  tex.line(points, "off"|"side"|"along") metres from a line laid on the surface  tex.stitch(points)  tex.part()  tex.mark("broken"|"edge"|"low"|"run")
+  tex.line(points, "off"|"side"|"along") metres from a line laid on the surface  tex.stitch(points)  tex.part()  tex.mark("broken"|"edge"|"low"|"run"; on land "rock"|"soil"|"flow"|"high"; "wind")
   tex.stamp(at, size, shape, up, ring=0): 1 inside a disc square diamond triangle hexagon star gear cross shield
     heart arrow chevron bolt, or your own outline
   .step(a, b) 0 at a, 1 at b (a may be larger)  .curve([(x, y), ...])  .wave(period)  .pow(n)  .invert()  .clamp(a, b)
@@ -432,6 +435,8 @@ pub fn topic(name: &str) -> Option<&'static str> {
     Some(match name {
         "" | "core" => CORE,
         "solids" | "solid" => SOLIDS,
+        "modelling" | "modeling" | "model" => crate::model::MODELLING,
+        "generators" | "generator" | "world" => crate::world::GENERATORS,
         "sculpt" | "sculpting" => SCULPT,
         "figures" | "figure" => FIGURES,
         "clips" | "clip" => CLIPS,

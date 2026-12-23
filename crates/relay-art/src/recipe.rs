@@ -80,6 +80,8 @@ pub enum Solid {
     Cloth(Box<Cloth>),
     /// A figure as far as the recipe had made it: what its clothes go on.
     Body(Box<FigureRecipe>),
+    /// Copies, sweeps, rope, cages, panels and all else [`crate::model`] makes.
+    Model(Box<crate::model::Op>),
 }
 
 /// Sculpting on a solid: what is done to its surface, in order, at points about `fine` apart.
@@ -359,6 +361,12 @@ pub enum Collide {
     Hull,
     Boxes,
     Mesh,
+    /// One simple body round it all, which costs a game least.
+    Box,
+    Ball,
+    Capsule,
+    /// No more than so many convex pieces, cut where that follows it best.
+    Convex(u8),
     /// None at all: what is finished on the way to something else, such as a figure's body.
     No,
 }
@@ -678,6 +686,9 @@ pub struct Recipe {
     /// Pictures that repeat (`tex.tile`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tiles: Vec<crate::tex::Tile>,
+    /// Land that is written for an engine's own terrain too (`world.terrain(name=)`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lands: Vec<(String, crate::world::land::Land)>,
     /// Pictures it asks for (`render`), drawn only when asked for by name.
     pub renders: Vec<RenderRecipe>,
     /// Files the recipe reads (`solid.file`), with where it first says so.

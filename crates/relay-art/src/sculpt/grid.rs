@@ -37,7 +37,7 @@ fn lo_of(lo: &V3, k: usize, i: usize, cell: f32) -> f32 {
 }
 
 /// Two bodies run together over about `k`.
-fn melt(a: f32, b: f32, k: f32) -> f32 {
+pub fn melt(a: f32, b: f32, k: f32) -> f32 {
     let h = (k - (a - b).abs()).max(0.) / k;
     a.min(b) - h * h * k * 0.25
 }
@@ -51,6 +51,16 @@ impl Grid {
         // Never on the lines things are drawn on, so that a flat side falls between two places.
         let lo: V3 = std::array::from_fn(|k| lo[k] - pad[k] - cell * [0.137, 0.211, 0.173][k]);
         let n: [usize; 3] = std::array::from_fn(|k| ((hi[k] + pad[k] - lo[k]) / cell).ceil() as usize + 1);
+        Grid::laid(net, cell, lo, n, band)
+    }
+
+    /// A body told by its numbers.
+    pub fn filled(n: [usize; 3], lo: V3, cell: f32, d: Vec<f32>) -> Grid {
+        Grid { n, lo, cell, d, marks: Vec::new() }
+    }
+
+    /// The same on a grid given, so that several bodies can lie on one.
+    pub fn laid(net: &Net, cell: f32, lo: V3, n: [usize; 3], band: f32) -> Result<Grid, String> {
         let tree = Bvh::new(net.tris.par_iter().map(|t| t.map(|v| net.p[v as usize])).collect());
         let wide = tree.wide();
         let (nx, ny, nz) = (n[0], n[1], n[2]);

@@ -27,6 +27,7 @@ fn finished_assets_have_colours_normals_and_collision() {
             // Its own shape in convex pieces, each closed, for an engine that reads only hulls.
             relay_art::recipe::Collide::Mesh => assert!(!f.collision.is_empty() && f.collision.iter().all(|c| c.report().closed), "{name}"),
             relay_art::recipe::Collide::No => assert!(f.collision.is_empty()),
+            _ => assert!(!f.collision.is_empty(), "{name}"),
         }
         if a.done.as_ref().unwrap().ao > 0. {
             assert!(c.iter().any(|c| c[1] > 0), "{name}: some dirt");
