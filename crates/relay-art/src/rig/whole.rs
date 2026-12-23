@@ -512,7 +512,8 @@ pub fn help(f: &Figure, c: &mut Clip, arms: &[Want], held: &[Hold]) -> Result<He
     let mut all: Vec<Option<(Help, Before)>> = Vec::with_capacity(n);
     for (i, pose) in c.frames.iter().enumerate() {
         let by: Vec<f32> = comes.iter().map(|b| b[i]).collect();
-        if by.iter().all(|b| *b <= 0.) {
+        // One less a hair is one again: what is hardly there is not there.
+        if by.iter().all(|b| *b <= 1e-5) {
             all.push(None);
             fresh.fill(true);
             continue;

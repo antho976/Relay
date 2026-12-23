@@ -24,13 +24,13 @@ pub struct Seen<'a> {
 }
 
 impl Seen<'_> {
-    fn time(&self, i: usize) -> f32 {
+    pub fn time(&self, i: usize) -> f32 {
         (i as f32 / self.c.fps * 100.).round() / 100.
     }
-    fn scale(&self) -> f32 {
+    pub fn scale(&self) -> f32 {
         scale_of(self.rest)
     }
-    fn name(&self, j: usize) -> &str {
+    pub fn name(&self, j: usize) -> &str {
         &self.f.joints[j].name
     }
 }
@@ -44,7 +44,12 @@ pub fn all(s: &Seen, say: &mut Say) {
     balance(s, &middle, say);
     blow(s, &middle, say);
     lifeless(s, say);
-    held(s, say);
+    // The fingers of a grip() are on what they hold by their skin already: it is the rest of the body that is asked,
+    // and by points all over the thing: a blade goes through a leg between its ends.
+    let mut told = false;
+    held(s, &mut |check, how, said, fix| if !super::watch::gripped(s, &said) { told = true; say(check, how, said, fix) });
+    if !told { super::watch::through(s, say) }
+    super::watch::all(s, say);
     expected(s, say);
 }
 
@@ -139,6 +144,7 @@ fn balance(s: &Seen, middle: &[V3], say: &mut Say) {
     // Knees, hands or a seat that carry it do so as feet do.
     let more = super::touch::carriers(s.f, s.c, near);
     let off: Vec<Option<(f32, [f32; 2])>> = s.frames.iter().zip(middle).enumerate().map(|(i, (g, m))| {
+        if s.c.is_tossed(i) || s.c.leans(i) { return None }
         let down: Vec<Vec<[f32; 2]>> = sole.iter().map(|one| one.iter().map(|(j, p)| g[*j].point(*p)).filter(|p| p[2] < floor + near).map(|p| [p[0], p[1]]).collect()).collect();
         if let Some(more) = more.get(i).filter(|m| !m.is_empty()) {
             return Some(outside(&[down.concat(), more.clone()].concat(), [m[0], m[1]]));
@@ -186,10 +192,13 @@ fn blow(s: &Seen, middle: &[V3], say: &mut Say) {
         let n = s.name(j).to_lowercase();
         ["hand", "foot", "fist"].iter().any(|k| n.contains(k)) && !["ik", "twist", "socket", "attach", "finger", "toe"].iter().any(|k| n.contains(k)) && s.f.joints[j].parent.is_some_and(|p| { let n = s.name(p).to_lowercase(); !n.contains("hand") && !n.contains("foot") })
     }).collect();
+    // An act that knows when it hits is asked of that alone.
+    let hits: Option<Vec<f32>> = (!s.c.events.is_empty() || !s.c.tossed.is_empty()).then(|| s.c.events.iter().filter(|e| matches!(e.name.as_str(), "hit" | "release")).map(|e| e.t).collect());
     let hips = (0..s.f.joints.len()).find(|&k| { let n = s.name(k).to_lowercase(); n.contains("pelvis") || n.contains("hips") });
     let mut top: Option<(f32, usize, usize, V3)> = None;
     for &j in &ends {
         for i in 1..s.frames.len() {
+            if hits.as_ref().is_some_and(|h| !h.iter().any(|t| (t - s.time(i)).abs() < 0.15)) { continue }
             let d = sub(s.frames[i][j].t, s.frames[i - 1][j].t);
             let v = len(d) * s.c.fps;
             // A blow goes out from the body; a wave goes across it.

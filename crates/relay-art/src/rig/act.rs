@@ -51,6 +51,44 @@ pub fn clip(f: &Figure, r: &ClipRecipe, done: &[Clip], files: &Files) -> Result<
             c = Some(own);
             continue;
         }
+        if let Act::Play(_) = act {
+            if nth > 0 && matches!(r.acts[nth - 1].0, Act::Play(_)) { continue }
+            let plays: Vec<_> = r.acts[nth..].iter().map_while(|a| match &a.0 { Act::Play(p) => Some((**p).clone()), _ => None }).collect();
+            let fresh = !r.acts[..nth].iter().any(|a| !matches!(a.0, Act::Scene { .. } | Act::Expect(_)));
+            let long = c.is_some();
+            let first = match &c {
+                Some(c) if !fresh => Some(c.frames[c.frames.len() - 1].clone()),
+                _ if plays[0].start.is_empty() => None,
+                _ => Some(stood(f, &on_the_spot(90.), &plays[0].start, done).map_err(say)?),
+            };
+            let mut own = c.take().unwrap_or_else(|| Clip { frames: vec![f.rest()], ..still(f, r, 1. / r.fps) });
+            own.stage = stage.clone();
+            super::acting::play(f, &mut own, &plays, fresh, long, first).map_err(say)?;
+            stage = own.stage.clone();
+            c = Some(own);
+            continue;
+        }
+        if let Act::Grab(_) = act {
+            // A hand that takes something where nothing else is told: the rest of it stands and breathes.
+            if !r.acts[..nth].iter().any(|a| !matches!(a.0, Act::Scene { .. } | Act::Expect(_))) {
+                let long = c.is_some();
+                let mut own = c.take().unwrap_or_else(|| Clip { frames: vec![f.rest()], ..still(f, r, 1. / r.fps) });
+                own.stage = stage.clone();
+                let seconds = if long { own.length() as f64 } else { super::grab::needs(&r.acts) };
+                let was = own.clone();
+                let idle = super::acting::Play { seconds: Some(seconds), ..Default::default() };
+                c = Some(match super::acting::play(f, &mut own, &[idle], true, long, None) { Ok(()) => own, Err(_) if long => was, Err(_) => Clip { stage: stage.clone(), ..still(f, r, seconds) } });
+            }
+        }
+        if let Act::Polish(p) = act {
+            if p.how == super::polish::How::Blend {
+                if c.is_some() { return Err(say("blend() makes the whole clip: give the clip no length, and let nothing come before".into())) }
+                let of = |n: &str| earlier(f, done, n).map_err(say);
+                let made = super::polish::blend(f, of(&p.names[0])?, of(&p.names[1])?, p.much as f32, r.fps as f32, r.looped).map_err(say)?;
+                c = Some(Clip { name: r.name.clone(), ..made });
+                continue;
+            }
+        }
         if let (None, Act::Walk(w)) = (&c, act) {
             c = Some(still(f, r, if w.path.is_empty() { stride(f, w).map_err(say)? / w.speed * turning::beats(w) } else { along_path(f, w).map_err(say)?.1 }));
         }
@@ -60,9 +98,12 @@ pub fn clip(f: &Figure, r: &ClipRecipe, done: &[Clip], files: &Files) -> Result<
         let c = c.as_mut().ok_or_else(|| say("say how long the clip is, clip(name, seconds), or start it with use()".into()))?;
         c.stage = stage.clone();
         work(f, c, nth, &r.acts, done).map_err(say)?;
+        stage.loose = std::mem::take(&mut c.stage.loose);
     }
     let mut c = c.unwrap_or_else(|| still(f, r, 1.));
+    c.props.retain(|p| p.thing.is_none_or(|k| stage.things.get(k).is_some_and(|t| t.name == p.name)));
     c.stage = stage;
+    super::holds::drive(f, &mut c, r.acts.iter().any(|a| matches!(a.0, Act::Play(_))), r.acts.iter().any(|a| matches!(a.0, Act::Walk(_) | Act::Turn { .. } | Act::Go(_))));
     super::helpers::drive(f, &mut c);
     for p in c.frames.iter_mut().flatten() {
         p.r = norm(p.r);
@@ -584,21 +625,32 @@ fn work(f: &Figure, c: &mut Clip, nth: usize, acts: &[(Act, NoSpan)], done: &[Cl
         Act::Clean(how) => clean::clean(f, c, how)?,
         Act::Spring { bone: b, stiff, damp, heavy } => spring(f, c, bone(f, b)?, *stiff as f32, *damp as f32, *heavy as f32),
         Act::Loop { blend } => meet(c, *blend),
-        Act::Speed { by } => again(c, whole / by, |t| t * by),
+        Act::Speed { by } => super::polish::again(c, whole / by, |t| t * by),
         Act::Trim { start, end } => {
             if *end <= *start || *end > whole + 1e-3 {
                 return Err(format!("trim() is from {start} to {end}, the clip {whole:.2} s long"));
             }
-            again(c, end - start, |t| t + start);
+            super::polish::again(c, end - start, |t| t + start);
         }
         Act::Expect(e) => c.expects.push(e.clone()),
+        Act::Face2(a) => super::face::act(f, c, a)?,
+        Act::Grab(g) => super::grab::grab(f, c, g)?,
+        Act::Polish(p) => super::polish::apply(f, c, p, &|n| earlier(f, done, n).cloned())?,
         // Both done before any step is.
-        Act::Scene { .. } | Act::Go(_) => {}
+        Act::Scene { .. } | Act::Go(_) | Act::Play(_) => {}
         Act::Reverse => {
             c.frames.reverse();
             c.morphs.reverse();
+            c.free.iter_mut().for_each(|x| x.1.reverse());
+            c.props.iter_mut().for_each(|p| p.at.reverse());
+            // A foot that lands leaves, backwards; what else happens does so from its end.
+            let z = c.length();
+            c.events.retain(|e| e.name != "footstep");
+            c.events.iter_mut().for_each(|e| e.t = (z - e.t - e.long.unwrap_or(0.)).max(0.));
+            c.tossed.iter_mut().for_each(|w| *w = [(z - w[1]).max(0.), z - w[0]]);
         }
         Act::Mirror => {
+            if !c.props.is_empty() { return Err("mirror() comes before grip(): what stands in the scene is not mirrored".into()) }
             let twin: Vec<usize> = (0..f.joints.len()).map(|j| motion::other_side(f, j)).collect();
             for p in &mut c.frames {
                 let g = globals(&f.joints, p);
@@ -609,6 +661,8 @@ fn work(f: &Figure, c: &mut Clip, nth: usize, acts: &[(Act, NoSpan)], done: &[Cl
                 }).collect();
                 *p = locals(&f.joints, &m);
             }
+            c.free.iter_mut().for_each(|x| x.0 = 1 - x.0);
+            for e in &mut c.events { if let Some(j) = e.bone.as_ref().and_then(|b| f.joint(b)) { e.bone = Some(f.joints[twin[j]].name.clone()) } }
         }
         Act::RootMotion { turn } => {
             way_to_root(f, c)?;
@@ -678,16 +732,6 @@ fn way_to_root(f: &Figure, c: &mut Clip) -> Result<(), String> {
 }
 
 /// The clip read again at other times.
-fn again(c: &mut Clip, seconds: f64, at: impl Fn(f64) -> f64) {
-    let n = ((seconds * c.fps as f64).round() as usize).max(1) + 1;
-    let step = seconds / (n - 1) as f64;
-    let old = c.clone();
-    c.frames = (0..n).map(|i| old.at(at(i as f64 * step) as f32)).collect();
-    if !old.morphs.is_empty() {
-        c.morphs = (0..n).map(|i| old.morphs[((at(i as f64 * step) * c.fps as f64).round() as usize).min(old.morphs.len() - 1)].clone()).collect();
-    }
-}
-
 /// Bones that follow late and swing past: a tail, an ear, a strap. Each tip is a weight on a
 /// spring to where the clip has it.
 fn spring(f: &Figure, c: &mut Clip, top: usize, stiff: f32, damp: f32, heavy: f32) {
@@ -758,7 +802,7 @@ fn stood(f: &Figure, w: &Walk, name: &str, done: &[Clip]) -> Result<Vec<Trs>, St
 
 /// A walk that goes nowhere, in as many cycles as a turn takes: a foot turns at most a quarter and a little at a time.
 fn on_the_spot(by: f64) -> Walk {
-    Walk { speed: 0., cycles: (by.abs() / 100.).ceil().max(1.) as u32, legs: Vec::new(), stand: None, lift: None, bob: None, sway: None, twist: None, swing: None, lean: None, narrow: 1., crouch: 0.015, travel: true, turn: by, path: Vec::new(), start: Some(String::new()), stop: Some(String::new()) }
+    Walk { speed: 0., cycles: (by.abs() / 100.).ceil().max(1.) as u32, legs: Vec::new(), stand: None, lift: None, bob: None, sway: None, twist: None, swing: None, lean: None, narrow: 1., crouch: 0.015, travel: true, turn: by, path: Vec::new(), start: Some(String::new()), stop: Some(String::new()), way: 0., style: None, stance: None }
 }
 
 /// The walk of a path, in as many cycles as suit its length and the body, and how long it takes.
@@ -791,17 +835,29 @@ fn gait(f: &Figure, w: &Walk) -> Result<(Beats, bool, f64), String> {
     let long = (len(sub(rest[up].t, rest[mid].t)) + len(sub(rest[mid].t, rest[legs[0].0].t))) as f64;
     // Where walking animals break into a run: half their legs' own speed squared.
     let quick = w.stand.map_or(w.speed * w.speed / (9.81 * long) > 0.5, |s| s < 0.5);
+    super::gaits::beats(w, &mut legs);
     if let (true, Some(a), Some(b)) = (w.legs.is_empty(), f.joint("forefoot_l"), f.joint("forefoot_r")) {
         // A walk goes hind, fore, on one side and then the other; a trot in pairs across.
         legs.extend([(a, if quick { 0.5 } else { 0.25 }), (b, if quick { 0. } else { 0.75 })]);
+        if gallops(w, long) {
+            // Hind, hind, a stretch through the air, fore, fore, and gathered under it.
+            legs[1].1 = 0.11;
+            (legs[2].1, legs[3].1) = (0.5, 0.61);
+        }
     }
     Ok((legs, quick, long))
 }
 
+/// Whether a body on four legs is so fast that it leaps along.
+fn gallops(w: &Walk, long: f64) -> bool { w.legs.is_empty() && w.stand.is_none() && w.speed * w.speed / (9.81 * long) > 2.6 }
+
 /// How far a cycle goes: what animals of any size do at that speed (Alexander's rule).
 fn stride(f: &Figure, w: &Walk) -> Result<f64, String> {
     let (_, _, long) = gait(f, w)?;
-    Ok(2.3 * long * (w.speed * w.speed / (9.81 * long)).powf(0.3))
+    // Sideways and back steps are shorter; so are those of one that hides or hurts.
+    let way = super::gaits::Way::new(w.way);
+    let short = (1. - 0.24 * (way.feet as f64).to_radians().sin().abs()) * if way.back { 0.86 } else { 1. } * match w.style.as_deref() { Some("limp" | "scared") => 0.8, Some("sneak" | "tired") => 0.9, _ => 1. };
+    Ok(2.3 * long * (w.speed * w.speed / (9.81 * long)).powf(0.3) * short)
 }
 
 /// One leg of a walk.
@@ -833,6 +889,8 @@ pub(crate) struct Steps {
     /// How far a foot is tipped as it lands and as it leaves, in degrees, heel up above zero.
     pub strike: f64,
     pub push: f64,
+    pub way: super::gaits::Way,
+    pub gallop: bool,
 }
 
 pub(crate) fn ease(x: f64) -> f64 {
@@ -842,9 +900,12 @@ pub(crate) fn ease(x: f64) -> f64 {
 impl Steps {
     pub fn new(f: &Figure, rest: &[Trs], w: &Walk, cycle: f64) -> Result<Steps, String> {
         let (legs, run, long) = gait(f, w)?;
+        let suited = super::gaits::suits(w, long);
+        let w = &suited;
         let person = legs.len() == 2;
         let or = |x: Option<f64>, slow: f64, fast: f64| x.unwrap_or(if run { fast } else { slow });
-        let stand = or(w.stand, if person { 0.62 } else { 0.66 }, if person { 0.36 } else { 0.45 });
+        let gallop = !person && gallops(w, long);
+        let stand = or(w.stand, if person { 0.62 } else { 0.66 }, if person { 0.36 } else if gallop { 0.27f64.min(0.92 * long / stride(f, w)?) } else { 0.45 });
         let (lift, bob, sway) = (or(w.lift, 0.05 * long, 0.2 * long), or(w.bob, 0.022 * long, 0.045 * long), or(w.sway, 0.025 * long, 0.012 * long));
         let legs: Vec<Leg> = legs.into_iter().map(|(j, phase)| {
             let (up, mid) = limb(f, j).ok_or_else(|| format!("{} needs two bones above it", f.joints[j].name))?;
@@ -853,7 +914,11 @@ impl Steps {
             Ok(Leg { limb: [up, mid, j], toe, phase, home: [a[0] * w.narrow as f32, a[1], 0.], sole: feet::Sole::new(f, rest, j, toe), long: len(sub(rest[up].t, rest[mid].t)) + len(sub(rest[mid].t, rest[j].t)), hip: rest[up].t })
         }).collect::<Result<_, String>>()?;
         let (strike, push) = if person { (-(12. + 6. * w.speed).min(24.), (24. + 14. * w.speed).min(52.)) } else { (0., 20.) };
-        Ok(Steps { legs, person, run, long, stand, lift, bob, sway, speed: w.speed, cycle, step: w.speed * cycle * stand, strike, push })
+        let way = super::gaits::Way::new(w.way);
+        // Sideways a foot is put down nearly flat, and what sneaks comes down on its toes.
+        let flat = 1. - 0.65 * (way.feet as f64).to_radians().sin().abs();
+        let (strike, push) = match w.style.as_deref() { Some("sneak") => (5., 26.), Some("tired" | "scared") => (strike * 0.5, push * 0.7), Some("heavy") => (strike * 0.6, push * 0.8), _ => (strike * flat, push * flat) };
+        Ok(Steps { legs, person, run, long, stand, lift, bob, sway, speed: w.speed, cycle, step: w.speed * cycle * stand, strike, push, way, gallop })
     }
 
     /// How far a foot that stands is tipped, `p` of the way through: on the heel, flat, then up over the ball.
@@ -870,8 +935,14 @@ impl Steps {
     /// Where an ankle is, how far the foot is tipped, and its toes with it, at a moment of its own cycle.
     fn foot(&self, l: &Leg, at: f64) -> (V3, f64, f64, bool) {
         let s = self.stand;
+        let at = self.way.when(at, s);
         // The foot rolls over its own sole, so what touches the ground goes back just as fast as it does.
-        let on = |tip: f64, y: f64| -> V3 { let [back, up] = l.sole.roll(tip); [l.home[0], l.home[1] + back + y as f32, up] };
+        let on = |tip: f64, y: f64| -> V3 {
+            let [back, up] = l.sole.roll(tip);
+            if self.way.is_ahead() { return [l.home[0], l.home[1] + back + y as f32, up] }
+            let [x, y] = self.way.place(l.home, y as f32, back);
+            [x, y, up]
+        };
         if at < s {
             let p = at / s;
             let tip = self.tip(p, self.strike, self.push);
@@ -884,7 +955,8 @@ impl Steps {
             let x = p as f32;
             let (x2, x3) = (x * x, x * x * x);
             let mut q: V3 = std::array::from_fn(|k| (2. * x3 - 3. * x2 + 1.) * a[k] + (3. * x2 - 2. * x3) * b[k]);
-            q[1] += (x3 - 2. * x2 + x) * v + (x3 - x2) * v;
+            let v = (x3 - 2. * x2 + x) * v + (x3 - x2) * v;
+            if self.way.is_ahead() { q[1] += v } else { let a = self.way.feet.to_radians(); q[0] -= v * a.sin(); q[1] += v * a.cos() }
             // It comes down on the ground, not along it: a foot low over the floor for long looks dragged.
             let (tip, with) = self.swung(p, self.strike, self.push);
             q[2] = l.sole.clear(tip, with) + (self.lift as f32) * 4.55 * x.powf(1.2) * (1. - x);
@@ -899,6 +971,9 @@ pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
     let rest = globals(&f.joints, &f.rest());
     let cycle = c.length() as f64 / w.cycles as f64;
     let steps = Steps::new(f, &rest, w, cycle)?;
+    let suited = super::gaits::suits(w, steps.long);
+    let w = &suited;
+    let manner = (steps.person && (w.style.is_some() || w.stance.is_some() || !steps.way.is_ahead())).then(|| super::gaits::Body::of(f, w)).transpose()?;
     let Steps { person, run, stand, bob, sway, step, ref legs, .. } = steps;
     let or = |x: Option<f64>, slow: f64, fast: f64| x.unwrap_or(if run { fast } else { slow });
     let (twist, swing, lean) = (or(w.twist, 5., 8.), or(w.swing, 20., 38.), or(w.lean, 2., 9.));
@@ -911,6 +986,7 @@ pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
     let give = |p: &mut [Trs], j: usize, q: Q| p[j].r = norm(qmul(f.joints[j].rest.r, qmul(inv(rest[j].r), qmul(q, rest[j].r))));
     let deg = |a: f64, v: V3| axis(v, (a as f32).to_radians());
     let (mut sink, mut worst) = (0f32, 0f32);
+    let last = (c.frames.len() - 1) as f64;
     // Twice: once to see how low the body must be for its feet to reach, once to do it.
     for pass in 0..2 {
         for i in 0..c.frames.len() {
@@ -919,28 +995,38 @@ pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
             let beat = TAU * at;
             // Lowest just after a foot lands, highest as it passes under; a runner's lowest is there.
             let rise = if person { -bob * (2. * beat - TAU * if run { stand } else { 0.12 }).cos() } else { -bob * (2. * beat).cos() * 0.5 };
+            let rise = if steps.gallop { bob * 0.7 * (2. * (beat - TAU * 0.43)).cos() } else { rise };
             let side_on = if person { sway * (beat - TAU * (stand / 2. - 0.25)).sin() } else { sway * beat.sin() * 0.5 };
             let d = [side_on as f32, 0., rise as f32 - sink];
             p[body].t = add(f.joints[body].rest.t, turn(inv(up), d));
             let yaw = -twist * beat.cos();
             let roll = if person { twist * 0.4 * (beat - TAU * (stand / 2. - 0.25)).sin() } else { 0. };
-            give(p, body, qmul(deg(yaw, [0., 0., 1.]), qmul(deg(roll, [0., 1., 0.]), deg(lean * 0.3, [1., 0., 0.]))));
+            let (more, dip) = manner.as_ref().map_or(([0.; 3], 0.), |m| m.hips(w, at, steps.long));
+            if manner.is_some() { p[body].t = add(f.joints[body].rest.t, turn(inv(up), add(turn(axis([0., 0., 1.], (more[2] as f32).to_radians()), [d[0], 0., 0.]), [0., 0., d[2] - dip as f32]))) }
+            give(p, body, qmul(deg(yaw + more[2], [0., 0., 1.]), qmul(deg(roll + more[1], [0., 1., 0.]), deg(lean * 0.3, [1., 0., 0.]))));
+            // At a gallop the back bows as the legs gather and stretches as they part, and all of it rocks.
+            let (bow, rock) = if steps.gallop { (17. * (beat - TAU * 0.95).cos(), 5. * (beat - TAU * 0.4).sin()) } else { (0., 0.) };
+            if steps.gallop { give(p, body, qmul(deg(yaw * 0.3, [0., 0., 1.]), deg(rock - bow * 0.4, [1., 0., 0.]))) }
             let n = spine.len().max(1) as f64;
             for (k, &j) in spine.iter().enumerate() {
                 // The chest turns against the hips, and the head keeps ahead.
                 let back = if person { yaw * -1.9 } else { yaw * -2. * (k as f64 + 1.) / n / (n + 1.) * n };
-                let sag = if person { lean * 0.7 } else { bob * 40. * (2. * beat + PI * k as f64 / n).cos() };
+                let sag = if person { lean * 0.7 } else if steps.gallop { bow } else { bob * 40. * (2. * beat + PI * k as f64 / n).cos() };
                 give(p, j, qmul(deg(back / n, [0., 0., 1.]), qmul(deg(-roll * 1.2 / n, [0., 1., 0.]), deg(sag / n, [1., 0., 0.]))));
             }
             if let Some(j) = find("head") {
                 let turned = if person { yaw * 0.9 } else { 0. };
-                let nod = if person { -lean * 0.6 - bob * 60. * (2. * beat - 1.2).cos() } else { bob * 60. * (2. * beat).cos() };
+                let nod = if person { -lean * 0.6 - bob * 60. * (2. * beat - 1.2).cos() } else if steps.gallop { -0.6 * (bow * 0.6 + rock) } else { bob * 60. * (2. * beat).cos() };
                 give(p, j, qmul(deg(turned, [0., 0., 1.]), deg(nod, [1., 0., 0.])));
             }
             for &(j, side) in arms.iter().filter(|_| person && swing > 0.) {
                 let Some(el) = (0..f.joints.len()).filter(|&k| f.joints[k].parent == Some(j)).max_by(|a, b| len(f.joints[*a].rest.t).total_cmp(&len(f.joints[*b].rest.t))) else { continue };
                 // Hung at its side, then swung against its leg: a little late, and more ahead than behind.
-                let down = between(sub(rest[el].t, rest[j].t), [0.16 * side as f32, 0.02, -1.]);
+                // One that carries a blade keeps it down, off its leg, and swings less.
+                let armed = f.holds.iter().find(|h| h.hand.side == usize::from(side < 0.) && h.on.as_ref().is_some_and(|o| !o.follows && o.grip.shape.long > 0.2 * h.hand.k));
+                let swing = if armed.is_some() { swing * 0.45 } else { swing };
+                if let Some(h) = armed.filter(|_| !run) { give(p, h.hand.joint, qmul(deg(14. * side, [0., 0., 1.]), deg(38., [1., 0., 0.]))) }
+                let down = between(sub(rest[el].t, rest[j].t), [if armed.is_some() { 0.42 + 0.007 * (steps.way.hips * side as f32).max(0.) } else { 0.16 } * side as f32, 0.02, -1.]);
                 let s = side * (beat - 0.25).cos();
                 let fold = if run { 72. } else { 9. + 0.35 * swing };
                 give(p, j, qmul(deg(swing * s + if run { 12. } else { -2. }, [1., 0., 0.]), down));
@@ -951,6 +1037,7 @@ pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
                     give(p, cl, deg(swing * 0.12 * -s * side, [0., 0., 1.]));
                 }
             }
+            if let Some(m) = &manner { m.lay(f, p, w, at, i as f64 / last) }
             let g = globals(&f.joints, p);
             for l in legs {
                 let (to, tip, with, down) = steps.foot(l, (at - l.phase).rem_euclid(1.));
@@ -966,22 +1053,31 @@ pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
                     worst = worst.max(over);
                     continue;
                 }
-                bend(f, p, l.limb, to, Some(add(l.hip, [0., if knee_back(l.limb, &rest) { 9. } else { -9. }, 0.])), 1., 0.);
-                let q = deg(tip, [1., 0., 0.]);
+                let toes = steps.way.toe_turn();
+                let knee = turn(toes, [0., if knee_back(l.limb, &rest) { 9. } else { -9. }, 0.]);
+                bend(f, p, l.limb, to, Some(add(l.hip, knee)), 1., 0.);
+                let q = qmul(toes, deg(tip, [1., 0., 0.]));
                 turned_to(f, p, l.limb[2], qmul(q, rest[l.limb[2]].r), 1.);
                 if let Some(t) = l.toe {
                     // The toes stay flat as the heel comes up, and catch up in the air.
-                    turned_to(f, p, t, qmul(deg(if tip > 0. { tip * with } else { tip }, [1., 0., 0.]), rest[t].r), 1.);
+                    turned_to(f, p, t, qmul(toes, qmul(deg(if tip > 0. { tip * with } else { tip }, [1., 0., 0.]), rest[t].r)), 1.);
                 }
             }
             if pass == 1 && w.travel {
                 let d = -(w.speed * i as f64 / c.fps as f64) as f32;
-                p[0].t[1] = f.joints[0].rest.t[1] + d;
+                let a = (w.way as f32).to_radians();
+                if w.way != 0. { p[0].t[0] = f.joints[0].rest.t[0] - d * a.sin() }
+                p[0].t[1] = f.joints[0].rest.t[1] + if w.way == 0. { d } else { d * a.cos() };
             }
         }
         if pass == 0 {
             sink = worst + w.crouch as f32;
         }
+    }
+    // A blade in its hand stays off its legs.
+    if person && f.holds.iter().any(|h| h.on.as_ref().is_some_and(|o| !o.follows)) {
+        let two = f.holds.iter().any(|h| h.on.as_ref().is_some_and(|o| o.follows));
+        super::acting::clear::hands(f, &mut c.frames[..], c.fps, c.looped, [two; 2], |_, _| 1.);
     }
     Ok(())
 }

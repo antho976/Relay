@@ -110,11 +110,11 @@ b = f.clip('Back')
 b.go('lie', back=True, hold=.3)
 ");
     for c in ["Sit", "High", "Lie", "Crawl"] { assert!(errors(&f, c).is_empty(), "{c}: {:?}", errors(&f, c)) }
-    // On the bench, not in it: the lowest of the seat over it is its top.
+    // On the bench, not in it: the lowest of the seat over it is its top, but for what a seat gives.
     let c = f.clip("Sit").unwrap();
     let at = f.posed(&c.frames[(1.7 * c.fps) as usize], &[]);
     let seat = on(&f, &["pelvis", "thigh_l", "thigh_r"]).iter().map(|v| at[*v]).filter(|p| p[0].abs() < 0.5 && p[1] > 0.26 && p[1] < 0.64).map(|p| p[2]).fold(f32::MAX, f32::min);
-    assert!((seat - 0.45).abs() < 0.004, "{seat}");
+    assert!((seat - 0.45).abs() < 0.006, "{seat}");
     assert_eq!(c.stage.things.len(), 1);
     assert_eq!(f.clip("High").unwrap().stage.things.len(), 1);
     // What it stands among is in no file.

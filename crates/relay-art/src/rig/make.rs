@@ -496,6 +496,8 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         }
         f.morphs.push(Morph { name: s.name.clone(), moves });
     }
+    if let Some(m) = &r.eyes { super::face::add_eyes(&mut f, m).map_err(|e| fault(&r.span, e))? }
+    super::holds::add_to(&mut f, &r.holds)?;
     // Last, so nothing above need know of them.
     if let Some(t) = &r.twist {
         super::helpers::add(&mut f, t).map_err(|e| fault(&t.span, e))?;

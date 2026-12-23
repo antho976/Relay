@@ -40,11 +40,11 @@ Topics, each read before that kind of work: art_spec("textures") painted maps in
 art_spec("solids") cuts, bevels, bends, models from files, fewer triangles, broken pieces; art_spec("sculpt") any prop seen
 close: worn, chipped, cracked, dripping, baked down to a light mesh; art_spec("figures")
 characters and anything with bones; art_spec("cloth") blankets, curtains, pillows, clothes that fall into folds;
-art_spec("clips") animation, and looking at it; art_spec("render") finished pictures; art_spec("checks"), art_spec("layout"), art_spec("perf").
+art_spec("clips") animation, and looking at it; art_spec("acting") hands that grip, fights, idles, faces, walk sets; art_spec("render") finished pictures; art_spec("checks"), art_spec("layout"), art_spec("perf").
 "#;
 
 /// Every topic, for the tools' own texts.
-pub const TOPICS: &str = "core, solids, sculpt, figures, cloth, clips, textures, render, checks, layout or perf";
+pub const TOPICS: &str = "core, solids, sculpt, figures, cloth, clips, acting, textures, render, checks, layout or perf";
 
 /// Shapes worked on after they are made.
 const SOLIDS: &str = r#"A solid is a shape to work on before it joins an asset with a.add(solid, mat). Every call gives a new solid.
@@ -198,6 +198,7 @@ c.key(t, bone, rot, at, ease="smooth", add=False, both=False)     both: mirrored
 c.keys(bone, [(t, rot), (t, rot, "stop")], add, both)     c.pose(t, {bone: rot, ...}, ease, add, both)
   ease: smooth through, stop (settles), linear, hold, in, out. add=True puts it on top of what the clip does.
 c.face("blink", [(0, 0), (.1, 1), (.2, 0)])
+Blows, idles, jumps, falls, gestures, faces, hands that take things, polish (overlap, arcs, hit-stop) are one line each: art_spec("acting").
 c.walk(speed, cycles=1, stand, lift, bob, sway, twist, swing, lean, narrow, crouch=0, legs={foot: when}, travel=False)
   walk or run on two or four legs at metres a second: the rest suits the body. Feet are planned first and never slide.
   On the spot for a game that moves the body at that speed; travel=True goes over the ground.
@@ -435,6 +436,7 @@ pub fn topic(name: &str) -> Option<&'static str> {
         "sculpt" | "sculpting" => SCULPT,
         "figures" | "figure" => FIGURES,
         "clips" | "clip" => CLIPS,
+        "acting" | "act" => crate::rig::acting::told::ACTING,
         "checks" => r#"Checks come from art.toml at the worktree root (all optional):
 [defaults]
 budget = 120000       # triangles; 300000 is fine with Nanite

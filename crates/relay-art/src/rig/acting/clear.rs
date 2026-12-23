@@ -1,0 +1,181 @@
+//! Hands kept out of the body: where an arm's way would take a hand into the trunk, a thigh or the
+//! head, the hand goes round it, eased in and out, so one that means to rest there rests on the skin.
+
+use super::super::act::{bend, limb, turned_to};
+use super::super::math::Trs;
+use super::super::moved::plain;
+use super::super::{globals, motion, Clip, Figure};
+use rayon::prelude::*;
+use relay_mesh::bvh::Bvh;
+use relay_mesh::math::{add, cross, dot, len, mul, sub, unit, V3};
+
+/// A point of a face: its corners, and how much of each.
+type Dot = ([u32; 3], [f32; 3]);
+
+/// Shoulder, elbow and hand; points of the hand's skin and of what it holds; the line of that; which side.
+type Armed = ([usize; 3], Vec<Dot>, Vec<V3>, usize);
+
+fn put(at: &[V3], d: &Dot) -> V3 { (0..3).fold([0.; 3], |s, k| add(s, mul(at[d.0[k] as usize], d.1[k]))) }
+
+/// Points spread over what hangs at a hand and is not of it: a box has corners only, and goes in by its sides too.
+fn spread(f: &Figure, owner: &[usize], mine: impl Fn(usize) -> bool) -> Vec<Dot> {
+    let faces: Vec<[u32; 3]> = f.mesh.tris().filter(|t| t.iter().all(|v| owner.get(*v as usize).is_some_and(|o| mine(*o)))).collect();
+    let at = |v: u32| f.mesh.positions[v as usize];
+    let area = |t: &[u32; 3]| len(cross(sub(at(t[1]), at(t[0])), sub(at(t[2]), at(t[0])))) / 2.;
+    let step = (faces.iter().map(area).sum::<f32>() / 90.).sqrt().max(1e-5);
+    let mut out: Vec<Dot> = Vec::new();
+    for t in &faces {
+        let n = ((0..3).map(|k| len(sub(at(t[(k + 1) % 3]), at(t[k])))).fold(0., f32::max) / step).ceil().clamp(1., 24.) as usize;
+        for i in 0..=n { for k in 0..=n - i { let (a, b) = (i as f32 / n as f32, k as f32 / n as f32); out.push((*t, [a, b, 1. - a - b])) } }
+    }
+    let every = out.len().div_ceil(160).max(1);
+    out.into_iter().step_by(every).collect()
+}
+
+/// Which of some points is deepest in a skin: how far, the nearest way out, itself, and by which face.
+fn deepest(tree: &Bvh, of: impl Iterator<Item = V3>, scale: f32) -> Option<(f32, V3, V3, u32)> {
+    let mut deep: Vec<(f32, V3, V3, u32)> = of.filter_map(|p| {
+        let (d, q, k) = tree.nearest(p, 0.2 * scale)?;
+        // By its nearest face first: only what may be inside is asked the slow way.
+        let [a, b, c] = tree.triangles()[k as usize];
+        (d > 0.006 * scale && dot(sub(q, p), cross(sub(b, a), sub(c, a))) > 0.).then_some((d, q, p, k))
+    }).collect();
+    deep.sort_by(|a, b| b.0.total_cmp(&a.0));
+    deep.into_iter().find(|d| motion::around(tree.triangles(), d.2) > 0.5)
+}
+
+/// What hangs at a hand, looked at against all of the body but that arm: how deep it goes at most, when, and into which bone.
+pub fn sunk(f: &Figure, frames: &[Vec<Trs>], hand: usize) -> Option<(f32, usize, usize)> {
+    let owner: Vec<usize> = f.skin.iter().map(|h| h[0].0 as usize).collect();
+    let (up, _) = limb(f, hand)?;
+    let digit = |j: usize| j == hand || { let n = plain(&f.joints[j].name); ["thumb", "index", "middle", "ring", "pinky"].iter().any(|k| n.starts_with(k)) };
+    let hangs = |j: usize| motion::under(f, j, hand) && !digit(j);
+    let body = |j: usize| !motion::under(f, j, up) && !digit(j) && !plain(&f.joints[j].name).starts_with("hand");
+    let faces: Vec<[u32; 3]> = f.mesh.tris().filter(|t| t.iter().all(|v| owner.get(*v as usize).is_some_and(|o| body(*o)))).collect();
+    let pts = spread(f, &owner, hangs);
+    if faces.len() < 50 || pts.is_empty() { return None }
+    let scale = motion::scale_of(&globals(&f.joints, &f.rest()));
+    let step = frames.len().div_ceil(16).max(1);
+    let all: Vec<Option<(f32, usize, usize)>> = (0..frames.len()).into_par_iter().step_by(step).map(|i| {
+        let at = f.posed(&frames[i], &[]);
+        let tree = Bvh::new(faces.iter().map(|t| t.map(|v| at[v as usize])).collect());
+        deepest(&tree, pts.iter().map(|d| put(&at, d)), scale).map(|(d, .., k)| (d, i, owner[faces[k as usize][0] as usize]))
+    }).collect();
+    all.into_iter().flatten().max_by(|a, b| a.0.total_cmp(&b.0)).filter(|x| x.0 > 0.01 * scale)
+}
+
+/// Of `frames`; `busy` hands are left as they are, the others moved by `much` of a side at a frame. What a hand holds, a blade or a staff, is kept out too.
+pub fn hands(f: &Figure, frames: &mut [Vec<Trs>], fps: f32, looped: bool, busy: [bool; 2], much: impl Fn(usize, usize) -> f32 + Sync) {
+    let names: Vec<String> = f.joints.iter().map(|j| plain(&j.name).to_string()).collect();
+    let trunk: Vec<bool> = names.iter().map(|n| ["pelvis", "spine", "neck", "head", "thigh", "calf"].iter().any(|k| n.starts_with(k))).collect();
+    let owner: Vec<usize> = f.skin.iter().map(|h| h[0].0 as usize).collect();
+    let faces: Vec<[u32; 3]> = f.mesh.tris().filter(|t| t.iter().all(|v| owner.get(*v as usize).is_some_and(|o| trunk[*o]))).collect();
+    if faces.len() < 50 || frames.len() < 2 { return }
+    let scale = motion::scale_of(&globals(&f.joints, &f.rest()));
+    let rest = globals(&f.joints, &f.rest());
+    let arms: Vec<Armed> = [("hand_l", busy[0], 0), ("hand_r", busy[1], 1)].iter().filter(|h| !h.1).filter_map(|h| {
+        let j = names.iter().position(|n| n == h.0)?;
+        let (up, mid) = limb(f, j)?;
+        let held = f.holds.iter().find(|h| h.hand.joint == j).and_then(|h| h.on.as_ref());
+        // All down its middle, from past the hand.
+        let long = held.map_or(Vec::new(), |o| {
+            let s = &o.grip.shape;
+            (1..=28).flat_map(|i| { let x = i as f32 / 28.; [s.ends[0] * x, -s.ends[1] * x] }).filter(|x| x.abs() > 0.05 * scale).map(|x| Trs::HERE.from(&rest[j]).point(add(s.at, mul(s.ways[0], x)))).collect()
+        });
+        // Its own skin, and what it holds.
+        let digit = |o: usize| o == j || ["thumb", "index", "middle", "ring", "pinky"].iter().any(|k| names[o].starts_with(k));
+        let own: Vec<u32> = (0..owner.len()).filter(|v| motion::under(f, owner[*v], j) && digit(owner[*v])).map(|v| v as u32).collect();
+        let step = own.len().div_ceil(48).max(1);
+        let mut pts: Vec<Dot> = own.into_iter().step_by(step).map(|v| ([v; 3], [1., 0., 0.])).collect();
+        pts.extend(spread(f, &owner, |o| motion::under(f, o, j) && !digit(o)));
+        Some(([up, mid, j], pts, long, h.2))
+    }).collect();
+    if arms.is_empty() { return }
+    let n = frames.len();
+    let r = ((0.16 * scale.sqrt() * fps).round() as i64).max(1);
+    let mut look: Vec<bool> = (0..n).map(|i| i % 2 == 0 || i + 1 == n).collect();
+    for _ in 0..5 {
+        // How far each is in, and the nearest way out.
+        let need: Vec<Vec<V3>> = frames.par_iter().zip(&look).enumerate().map(|(i, (p, look))| {
+            if !look { return vec![[0.; 3]; arms.len()] }
+            let at = f.posed(p, &[]);
+            let tree = Bvh::new(faces.iter().map(|t| t.map(|v| at[v as usize])).collect());
+            let g = if arms.iter().any(|a| !a.2.is_empty()) { globals(&f.joints, p) } else { Vec::new() };
+            arms.iter().map(|(line, pts, long, k)| {
+                if much(*k, i) <= 0. { return [0.; 3] }
+                let all = pts.iter().map(|d| put(&at, d)).chain(long.iter().map(|p| g[line[2]].point(*p)));
+                deepest(&tree, all, scale).map_or([0.; 3], |(d, q, p, _)| mul(unit(sub(q, p)), d))
+            }).collect()
+        }).collect();
+        if need.iter().flatten().all(|v| len(*v) == 0.) { break }
+        let index = |i: i64| if looped { i.rem_euclid(n as i64 - 1) as usize } else { i.clamp(0, n as i64 - 1) as usize };
+        let mut next = vec![false; n];
+        for (a, (line, .., side)) in arms.iter().enumerate() {
+            // As much as it needs at the most near a time, eased, along the ways out about it.
+            let most: Vec<f32> = (0..n as i64).map(|i| (-r..=r).map(|j| len(need[index(i + j)][a])).fold(0., f32::max)).collect();
+            let by: Vec<V3> = (0..n as i64).map(|i| {
+                let (mut way, mut far, mut all) = ([0f32; 3], 0f32, 0f32);
+                for j in -2 * r..=2 * r {
+                    let w = (2 * r + 1 - j.abs()) as f32;
+                    let k = index(i + j);
+                    way = add(way, mul(need[k][a], w));
+                    if j.abs() <= r { let w = (r + 1 - j.abs()) as f32; far += most[k] * w; all += w }
+                }
+                if len(way) < 1e-7 { return [0.; 3] }
+                let way = unit(way);
+                // Where its own way out is another, a little more of it.
+                let own = need[index(i)][a];
+                let k = if len(own) > 0. { 1. / dot(way, unit(own)).clamp(0.6, 1.) } else { 1. };
+                mul(way, far / all * k * much(*side, i as usize))
+            }).collect();
+            for (i, p) in frames.iter_mut().enumerate().filter(|(i, _)| len(by[*i]) > 2e-4) {
+                let j = line[2];
+                let g = globals(&f.joints, p)[j];
+                bend(f, p, *line, add(g.t, by[i]), None, 1., 0.);
+                turned_to(f, p, j, g.r, 1.);
+                next[i] = true;
+            }
+        }
+        look = next.iter().enumerate().map(|(i, n)| *n && look[i]).collect();
+    }
+}
+
+/// A hand that comes to a thing or leaves it goes over what that stands on, not through it. `on`: how much it may be moved, a frame.
+pub fn over(f: &Figure, c: &mut Clip, line: [usize; 3], but: Option<usize>, on: impl Fn(usize) -> f32) {
+    let n = c.frames.len();
+    let size = motion::scale_of(&globals(&f.joints, &f.rest()));
+    let bones: Vec<usize> = (0..f.joints.len()).filter(|j| motion::under(f, *j, line[2])).collect();
+    let round = 0.011 * size;
+    let up: Vec<V3> = (0..n).map(|i| {
+        if on(i) <= 0. { return [0.; 3] }
+        let g = globals(&f.joints, &c.frames[i]);
+        let mut most = [0f32; 3];
+        for j in &bones {
+            // The bone and the tip past it.
+            let q = f.joints[*j].parent.map_or(g[*j].t, |k| g[k].t);
+            for p in [g[*j].t, add(g[*j].t, mul(sub(g[*j].t, q), if bones.iter().any(|k| f.joints[*k].parent == Some(*j)) { 0. } else { 0.7 }))] {
+                for of in (0..=c.stage.things.len()).filter(|k| but.is_none_or(|b| b + 1 != *k)) {
+                    if let Some(o) = c.stage.from(of, p, round) {
+                        // Out of a table by its top, however thin that is.
+                        if let Some(z) = c.stage.under(of, add(p, [0., 0., 0.12 * size])).filter(|z| *z + round > p[2]) { if z + round - p[2] > len(most) { most = [0., 0., z + round - p[2]] } continue }
+                        let d = round - o.far; if d > len(most) { most = mul(o.out, d.min(0.12 * size)) } }
+                }
+            }
+        }
+        most
+    }).collect();
+    if up.iter().all(|v| len(*v) == 0.) { return }
+    let r = ((0.1 * size.sqrt() * c.fps).round() as i64).max(1);
+    let at = |i: i64| i.clamp(0, n as i64 - 1) as usize;
+    let most: Vec<f32> = (0..n as i64).map(|i| (-r..=r).map(|j| len(up[at(i + j)])).fold(0., f32::max)).collect();
+    for i in 0..n {
+        let (mut way, mut far, mut all) = ([0f32; 3], 0f32, 0f32);
+        for j in -r..=r { let (w, k) = ((r + 1 - j.abs()) as f32, at(i as i64 + j)); way = add(way, mul(up[k], w)); far += most[k] * w; all += w }
+        let much = on(i);
+        if len(way) < 1e-7 || much <= 0. { continue }
+        let p = &mut c.frames[i];
+        let g = globals(&f.joints, p)[line[2]];
+        bend(f, p, line, add(g.t, mul(unit(way), far / all * much)), None, 1., 0.);
+        turned_to(f, p, line[2], g.r, 1.);
+    }
+}

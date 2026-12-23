@@ -717,10 +717,15 @@ impl Service {
                     let m = crate::rig::motion::measure(f, c);
                     if let Some(g) = m.ground_speed { v["ground_speed"] = json!(g); }
                     if let Some(g) = m.turn_rate { v["turn_rate"] = json!(g); }
+                    let told = crate::rig::watch::events(f, c);
+                    if !told.is_empty() { v["events"] = json!(told); }
                     v
                 }).collect::<Vec<_>>()});
                 if !m.lods.is_empty() {
                     v["lods"] = json!(m.lods.iter().enumerate().map(|(i, l)| json!({"file": format!("{}_LOD{}.glb", f.name, i + 1), "tris": l.mesh.faces()})).collect::<Vec<_>>());
+                }
+                if !f.blend.is_empty() {
+                    v["blend_spaces"] = json!(f.blend.iter().map(|(name, all)| json!({"name": format!("{name}Locomotion"), "axes": {"direction": [-180, 180], "speed": [0, all.iter().map(|s| s.speed).fold(0., f64::max)]}, "units": "degrees to its right, metres a second", "sync": "all in step: a left foot lands at the start of each", "samples": all})).collect::<Vec<_>>());
                 }
                 // The clips move them already; this is for a game that would rather move them itself.
                 if !f.chains.is_empty() {

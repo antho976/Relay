@@ -25,6 +25,7 @@ pub mod spec;
 pub mod tex;
 mod star_cloth;
 mod star_solid;
+mod star_act;
 mod star_figure;
 mod star_human;
 mod star_tex;

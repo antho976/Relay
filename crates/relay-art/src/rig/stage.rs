@@ -20,11 +20,13 @@ pub struct Stage {
     /// How high the floor is; none where there is none.
     pub floor: Option<f32>,
     pub things: Vec<Arc<Thing>>,
+    /// Those that are carried about (from 1): what is touched there may be gone.
+    pub loose: Vec<usize>,
 }
 
 impl Default for Stage {
     fn default() -> Stage {
-        Stage { floor: Some(0.), things: Vec::new() }
+        Stage { floor: Some(0.), things: Vec::new(), loose: Vec::new() }
     }
 }
 
@@ -52,6 +54,8 @@ pub struct Off {
 impl Stage {
     pub fn put(&mut self, name: String, mesh: Mesh) {
         let Some((lo, hi)) = mesh.bounds() else { return };
+        // Its walls, rays and pictures are all of triangles; a box comes with four corners a face.
+        let mesh = mesh.triangulate();
         self.things.push(Arc::new(Thing { name, wall: Wall::new(&mesh), mesh: Arc::new(mesh), lo, hi }));
     }
 
@@ -65,6 +69,7 @@ impl Stage {
             let far = p[2] - self.floor?;
             return (far <= most).then_some(Off { far, out: [0., 0., 1.], of });
         }
+        if self.loose.contains(&of) { return None }
         let t = self.things.get(of - 1)?;
         if (0..3).any(|k| p[k] < t.lo[k] - most || p[k] > t.hi[k] + most) {
             return None;

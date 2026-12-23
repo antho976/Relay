@@ -224,13 +224,33 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   stated error (linear keys, written to the `.glb` only where they say something). `art_rig` gives the
   numbers before and after in `did`. What it cannot know it leaves: a body that sways slowly over its feet
   may have meant to, and a foot that goes more than 15 cm while low is taken for a slide that is meant.
+- **Hands that hold** (`rig/grip.rs`, `grip()`; `rig/grab.rs` for a clip's own): the thing's surface where the hand is to have
+  it is cut into points, and their spread says how thick it is, which way it goes and whether a hand goes round it. From that
+  comes the kind of grip (power, pistol, hook, pinch, tripod, ball, flat; a word forces one). The thing is laid in the palm until
+  skin and surface touch, each finger bends joint by joint until its own skin does, and the thumb is found by least squares, its pad
+  across from the fingers. `did` has the gap of each finger in millimetres and the attach transform for the game. One at rest
+  holds in every clip, the second hand on the same thing too. In a clip the hand goes there, has it, puts it down or hands it over.
+- **Acting** (`rig/acting/`, `idle()`, `strike()`, `block()`, `dodge()`, `jump()`, `hurt()`, `fall()`, `gesture()`): an act is a
+  handful of key poses in the body's own terms (hips in lengths of its leg, arms by where the hand is from the shoulder), each part of the body
+  arriving a little before or after the next, hips first and hands last. A blow is wound up the other way; one told `at=` a place is solved to
+  hit it, and what the arm lacks the feet step. A jump's way in the air is what gravity makes it. The time of all goes with the root of
+  size. Blows in a row lead into each other. The hands and what they hold are kept out of the body afterwards.
+- **Faces** (`rig/face.rs`): expressions over time, a line of text or its sounds as mouth shapes, eyes that lead the head, and blinks that come by themselves.
+- **Polish** (`rig/polish.rs`): `overlap()`, `arcs()`, `exaggerate()`, `alive()`, `beat()`, `ease()`, `copy()`, `blend()` with the feet in step and
+  `then()`, which steps a foot that must stand elsewhere. They work on any clip, brought-in ones too, and move its events along.
+- **A set for a game** (`rig/set.rs`, `locomotion()`): idle, walk and run each eight ways, starts, stops, turns and the three parts of
+  a jump, all in step. `manifest.json` has `blend_spaces`: each clip's speed and direction. Clips carry `events` (footsteps, hits, cues) that the Unreal
+  importer makes sync markers and curves of; that part was checked against the engine's headers and has not been run in an editor.
 - **Checks** (`art_build`, `art_rig`): feet that slide while they stand, sink or never stand; joints that
   jump a frame, stretch, or bend backwards; hands inside the body; a loop that does not meet; a
   reach that fell short; hands, knees and the rest in a surface, over it or sliding on it while they rest (`touch`). They measure the skin, and allow for a body's size. And what one would see
   watching (`rig/sense.rs`): weight held 6 cm or more outside the feet, knees and hands that bear it (`balance`),
   a blow from the arms or legs over 6 m/s with the hips still (`weight`), a clip of 1.5 s or more
   that never moves or a walk whose spine holds still (`lifeless`), something held in a hand going
-  into the body (`held`, at 16 times), and what the recipe asked with `c.expect()` (`expect`). Each
+  into the body (`held`, at 16 times), and what the recipe asked with `c.expect()` (`expect`).
+  `rig/watch.rs` adds what an animator would say: a blow out of nothing (`anticipation`), all of it stopping in one frame (`settle`), a hand that
+  turns a corner (`arc`), both arms the same (`twins`), a blow on a body like a post (`line`), a blow that misses its place (`reach`), and two walks
+  blended out of step (`step`). `art_rig` with `timing` says in a dozen lines when each part starts, peaks and stops. Each
   is one finding at most, with its time and how far. Arms that move as one piece are not said:
   `reach()` and `walk()` make them so. Models are told of a part that floats clear of the rest
   (`floats`). Sides that mirror but for one place are not: the Home kit's own were all meant, and

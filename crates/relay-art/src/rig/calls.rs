@@ -114,6 +114,9 @@ impl Service {
                 let t = motion::track(&f, c, &bones, &times, &gaps).map_err(fail)?;
                 v["track"] = t;
             }
+            let told = super::watch::events(&f, c);
+            if !told.is_empty() { v["events"] = json!(told); }
+            if req.get("timing") == Some(&json!(true)) { v["timing"] = json!(super::watch::timing(&f, c)); }
             // The answer came: `ok` of the call is not the clip's.
             v["clip_ok"] = v["ok"].take();
             v["ok"] = json!(true);
@@ -147,6 +150,8 @@ impl Service {
         if !f.morphs.is_empty() {
             v["face_shapes"] = json!(f.morphs.iter().map(|m| &m.name).collect::<Vec<_>>());
         }
+        let holds = super::holds::said(f);
+        if !holds.is_empty() { v["holds"] = json!(holds); }
         if tree || f.joints.len() <= 90 {
             // Each bone with what it hangs on said once: `spine_01 (pelvis)`.
             let g = super::globals(&f.joints, &f.rest());
@@ -166,9 +171,18 @@ impl Service {
             views = if still { vec!["front".into(), "side".into(), "35".into()] } else { vec!["side".into(), "front".into()] };
         }
         let views = views.iter().map(|v| film::sight(v).ok_or_else(|| fail(format!("{v}: a view is front, side, top, back, solid, or degrees to turn it")))).collect::<Result<Vec<_>, _>>()?;
+        // A bone, or a bone and how much of what is round it.
+        let near = match req.get("near") {
+            None | Some(Value::Null) => None,
+            Some(v) => {
+                let (n, r) = match v { Value::Array(a) => (a.first().and_then(Value::as_str), a.get(1).and_then(Value::as_f64)), v => (v.as_str(), None) };
+                let n = n.ok_or_else(|| fail("near is a bone, or [bone, metres]: \"hand_r\", [\"head\", 0.25]"))?;
+                Some((f.joint(n).ok_or_else(|| fail(format!("no bone named {n}")))?, r.map_or(0., |r| r.clamp(0.01, 100.)) as f32))
+            }
+        };
         let mut times = numbers(req.get("times"));
         let Some(end) = clip.map(|c| c.length()) else {
-            let sheet = film::strip(&f, None, &film::Ask { paint, views, cell: req.get("size").and_then(Value::as_u64).unwrap_or(480).clamp(64, 1400) as u32, times: vec![0.], trails: Vec::new(), follow: false, only: None });
+            let sheet = film::strip(&f, None, &film::Ask { paint, views, cell: req.get("size").and_then(Value::as_u64).unwrap_or(480).clamp(64, 1400) as u32, times: vec![0.], trails: Vec::new(), tips: Vec::new(), onion: false, follow: false, only: None, near });
             return self.shown(root, &f.name, "rest", &sheet, req);
         };
         if times.is_empty() {
@@ -177,15 +191,19 @@ impl Service {
             times = (0..n).map(|i| if n == 1 { a } else { a + (b - a) * i as f32 / (n - 1) as f32 }).collect();
         }
         times.truncate(32);
-        let trails = names(req.get("trails")).iter().map(|b| f.joint(b).ok_or_else(|| fail(format!("no bone named {b}")))).collect::<Result<Vec<_>, _>>()?;
+        // "hand_r.tip" is the hand and the far end of what it holds.
+        let asked = names(req.get("trails"));
+        let trails = asked.iter().map(|b| { let b = b.trim_end_matches(".tip"); f.joint(b).ok_or_else(|| fail(format!("no bone named {b}"))) }).collect::<Result<Vec<_>, _>>()?;
+        let tips = asked.iter().zip(&trails).map(|(b, j)| b.ends_with(".tip").then(|| super::watch::tip(&f, *j)).flatten()).collect();
+        let onion = req.get("onion") == Some(&json!(true));
         let asked = req.get("size").and_then(Value::as_u64).unwrap_or(260).clamp(64, 1024) as u32;
         if views.len() > 6 {
             return Err(fail(format!("{} views; a strip shows at most 6", views.len())));
         }
         // At most about 8 million pixels in all, so a strip stays a picture a model can read.
-        let fits = ((FILM_PIXELS / (times.len() * views.len()).max(1) as f64).sqrt() as u32).saturating_sub(2).max(64);
+        let fits = ((FILM_PIXELS / (if onion { 1 } else { times.len() } * views.len()).max(1) as f64).sqrt() as u32).saturating_sub(2).max(64);
         let cell = asked.min(fits);
-        let sheet = film::strip(&f, clip, &film::Ask { paint, views, cell, times, trails, follow: req.get("follow") == Some(&json!(true)), only: None });
+        let sheet = film::strip(&f, clip, &film::Ask { paint, views, cell, times, trails, tips, onion, follow: req.get("follow") == Some(&json!(true)), only: None, near });
         let mut v = self.shown(root, &f.name, clip.map_or("rest", |c| &c.name), &sheet, req)?;
         if cell < asked {
             v["size"] = json!(cell);

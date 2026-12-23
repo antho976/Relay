@@ -36,6 +36,7 @@ fn some(names: &[String]) -> String {
 
 pub fn check(f: &Figure) -> Vec<Finding> {
     let mut out = Vec::new();
+    super::holds::check(f, &mut out);
     let mut say = |check: &'static str, severity: Severity, message: String, fix: &str| out.push(Finding { check, severity, message, fix: fix.into(), of: Vec::new(), at: None });
     use Severity::{Error, Warning};
     let g = globals(&f.joints, &f.rest());

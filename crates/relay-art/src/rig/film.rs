@@ -31,6 +31,12 @@ pub struct Ask<'a> {
     /// Keep the body in the middle where it travels.
     pub follow: bool,
     pub only: Option<&'a [usize]>,
+    /// The far end of what each trail's bone holds, from the bone that carries it: its way is drawn as a band.
+    pub tips: Vec<Option<(usize, V3)>>,
+    /// All the times in one picture, the last solid and those before it fainter the older they are.
+    pub onion: bool,
+    /// Close up: only what is so near a bone, in metres, the bone in the middle.
+    pub near: Option<(usize, f32)>,
 }
 
 /// The view named, or three-quarter from `turn` degrees.
@@ -41,7 +47,11 @@ pub fn sight(name: &str) -> Option<Sight> {
         "top" => Sight::Top,
         "solid" | "three-quarter" => Sight::Solid(Camera { turn: 35., tilt: 15. }),
         "back" => Sight::Solid(Camera { turn: 180., tilt: 10. }),
-        t => Sight::Solid(Camera { turn: t.parse().ok()?, tilt: 15. }),
+        // How far round, and how high: "60/-30" from below.
+        t => match t.split_once('/') {
+            Some((a, b)) => Sight::Solid(Camera { turn: a.trim().parse().ok()?, tilt: b.trim().parse::<f32>().ok()?.clamp(-89., 89.) }),
+            None => Sight::Solid(Camera { turn: t.parse().ok()?, tilt: 15. }),
+        },
     })
 }
 
@@ -107,11 +117,56 @@ impl Drawn {
     }
 }
 
+impl Drawn {
+    /// The body once for each moment, the last as it is and the others fainter the older they are; what stands round it once.
+    fn over(self, shots: &[Moment], own: usize) -> Drawn {
+        let n = shots.len();
+        let mut out = Drawn { of: self.of.clone(), color: Vec::new(), tris: Vec::new() };
+        for i in 0..n {
+            let base = (i * own) as u32;
+            // Older ones sink into the ground of the picture, and go blue.
+            let k = if i + 1 == n { 1. } else { 0.30 + 0.38 * i as f32 / (n - 1) as f32 };
+            out.color.extend(self.color[..own].iter().map(|c| { let far = [70f32, 92., 132.]; std::array::from_fn(|j| if j == 3 { 255 } else { (c[j] as f32 * k + far[j] * (1. - k)) as u8 }) }));
+            out.tris.extend(self.tris.iter().filter(|t| t.iter().all(|v| (*v as usize) < own)).map(|t| t.map(|v| v + base)));
+        }
+        let shift = ((n - 1) * own) as u32;
+        out.color.extend(&self.color[own..]);
+        out.tris.extend(self.tris.iter().filter(|t| t.iter().any(|v| (*v as usize) >= own)).map(|t| t.map(|v| v + shift)));
+        out
+    }
+}
+
+/// Every moment's corners after each other, and what stands round the body after them all; the rest is the last's.
+fn laid(shots: Vec<Moment>, own: usize) -> Moment {
+    let (mut at, mut faces) = (Vec::new(), Vec::new());
+    for s in &shots { at.extend(&s.0[..own]); faces.extend(&s.1[..own]) }
+    let last = shots.into_iter().next_back().expect("a moment");
+    at.extend(&last.0[own..]);
+    faces.extend(&last.1[own..]);
+    (at, faces, last.2, last.3)
+}
+
 /// A corner's place, its way out and its colour.
 type Corner = (V3, V3, [u8; 4]);
 
+/// The middle of what a bone and those on it carry, from that bone, and how far round that is, a little to spare.
+fn room(f: &Figure, j: usize) -> (V3, f32) {
+    let rest = globals(&f.joints, &f.rest());
+    // Of a hand that holds something, the hand: a sword would have it far off.
+    let held = |k: usize| f.holds.iter().filter_map(|h| h.on.as_ref()).any(|o| o.joint != j && super::motion::under(f, o.joint, j) && super::motion::under(f, k, o.joint));
+    let holds = f.holds.iter().any(|h| h.hand.joint == j && h.on.is_some());
+    let own: Vec<V3> = f.skin.iter().zip(f.mesh.positions.iter()).filter(|(h, _)| super::motion::under(f, h[0].0 as usize, j) && !held(h[0].0 as usize)).map(|(_, p)| *p).collect();
+    let (mut lo, mut hi) = (rest[j].t, rest[j].t);
+    if let Some(p) = own.first() { (lo, hi) = (*p, *p) }
+    for p in &own { for k in 0..3 { lo[k] = lo[k].min(p[k]); hi[k] = hi[k].max(p[k]) } }
+    let r = (0..3).map(|k| hi[k] - lo[k]).fold(0f32, f32::max) * if holds { 0.75 } else { 0.56 };
+    // One that carries the whole body, or nothing, is looked at from as near as a hand is.
+    let size = super::motion::scale_of(&rest);
+    (super::math::Trs::HERE.from(&rest[j]).point(relay_mesh::math::lerp(lo, hi, 0.5)), if own.is_empty() { 0.14 * size } else { r.max(0.02 * size) })
+}
+
 /// What stands round the body in a clip, flat and grey: its corners, one for all that look one way there, and its triangles.
-fn around(stage: &super::stage::Stage) -> (Vec<Corner>, Vec<[u32; 3]>) {
+fn around(stage: &super::stage::Stage, of: &mut Vec<usize>) -> (Vec<Corner>, Vec<[u32; 3]>) {
     use relay_mesh::math::{cross, sub, unit};
     let (mut corners, mut tris): (Vec<Corner>, Vec<[u32; 3]>) = Default::default();
     for (k, t) in stage.things.iter().enumerate() {
@@ -122,6 +177,7 @@ fn around(stage: &super::stage::Stage) -> (Vec<Corner>, Vec<[u32; 3]>) {
             let n = unit(cross(sub(p[1], p[0]), sub(p[2], p[0])));
             tris.push(p.map(|p| *seen.entry((p.map(f32::to_bits), n.map(|x| (x * 50.).round() as i32))).or_insert_with(|| {
                 corners.push((p, n, [c, c + 4, c + 10, 255]));
+                of.push(k);
                 corners.len() as u32 - 1
             })));
         }
@@ -173,30 +229,85 @@ fn stamp(s: &mut Sheet, x: u32, y: u32, text: &str) {
 /// Points, their normals, the bones, and how far the body has gone.
 type Moment = (Vec<V3>, Vec<V3>, Vec<super::math::Trs>, V3);
 
+/// The way of a hand and of what it holds through a clip: a band between the two, or a thread, solid enough to see from anywhere.
+fn band(a: &[V3], b: Option<&[V3]>, wide: f32, color: [u8; 4]) -> (Vec<Corner>, Vec<[u32; 3]>) {
+    use relay_mesh::math::{add, cross, mul, sub, unit};
+    let (mut corners, mut tris): (Vec<Corner>, Vec<[u32; 3]>) = Default::default();
+    let pale = |k: f32| -> [u8; 4] { std::array::from_fn(|i| if i == 3 { 255 } else { (color[i] as f32 * k + 58. * (1. - k)) as u8 }) };
+    let n = a.len().saturating_sub(1).max(1) as f32;
+    for i in 1..a.len() {
+        let (p, q) = (a[i - 1], a[i]);
+        let c = pale(0.45 + 0.55 * i as f32 / n);
+        let mut quad = |v: [V3; 4], c: [u8; 4]| {
+            let w = unit(cross(sub(v[1], v[0]), sub(v[3], v[0])));
+            for side in [1f32, -1.] {
+                let k = corners.len() as u32;
+                corners.extend(v.map(|p| (p, mul(w, side), c)));
+                tris.extend(if side > 0. { [[k, k + 1, k + 2], [k, k + 2, k + 3]] } else { [[k + 2, k + 1, k], [k + 3, k + 2, k]] });
+            }
+        };
+        if let Some(b) = b { quad([p, q, b[i], b[i - 1]], pale(0.25 + 0.35 * i as f32 / n)); }
+        for (p, q) in std::iter::once((p, q)).chain(b.map(|b| (b[i - 1], b[i]))) {
+            let along = unit(sub(q, p));
+            // Where it stands still a piece of nothing, so that each frame has as many.
+            let x = unit(cross(along, if along[2].abs() < 0.9 { [0., 0., 1.] } else { [1., 0., 0.] }));
+            let y = cross(along, x);
+            for w in [x, y] { let w = mul(w, wide); quad([sub(p, w), sub(q, w), add(q, w), add(p, w)], c) }
+        }
+    }
+    (corners, tris)
+}
+
 /// The strip: a column a time, a row a view.
 pub fn strip(f: &Figure, clip: Option<&Clip>, ask: &Ask) -> Sheet {
     let mut drawn = Drawn::new(f, ask.paint);
-    let round = clip.map(|c| around(&c.stage)).unwrap_or_default();
+    let mut thing: Vec<usize> = Vec::new();
+    let mut round = clip.map(|c| around(&c.stage, &mut thing)).unwrap_or_default();
+    let mut swept: Vec<usize> = Vec::new();
+    // Trails as things in the picture, where a line laid on it would not say how far away they are.
+    let solid = ask.views.iter().any(|v| matches!(v, Sight::Solid(_)));
+    if let Some(c) = clip.filter(|_| ask.near.is_none() && !ask.follow && (solid || ask.tips.iter().any(Option::is_some))) {
+        let g: Vec<_> = c.frames.iter().map(|p| globals(&f.joints, p)).collect();
+        for (k, &j) in ask.trails.iter().enumerate() {
+            let c = palette(k as u64 * 5 + 11).map(|x| (x * 255.) as u8);
+            let a: Vec<V3> = g.iter().map(|g| g[j].t).collect();
+            let b: Option<Vec<V3>> = ask.tips.get(k).copied().flatten().map(|(t, p)| g.iter().map(|g| g[t].point(p)).collect());
+            let size = super::motion::scale_of(&globals(&f.joints, &f.rest()));
+            let (corners, tris) = band(&a, b.as_deref(), 0.004 * size, [c[0], c[1], c[2], 255]);
+            let first = round.0.len() as u32;
+            round.0.extend(corners);
+            // Which frame each piece of it is of: a strip shows only what was swept just before.
+            let each = tris.len() / (a.len() - 1).max(1);
+            swept.extend((0..tris.len()).map(|i| i / each.max(1) + 1));
+            round.1.extend(tris.into_iter().map(|t| t.map(|v| v + first)));
+        }
+    }
     let own = drawn.of.len() as u32;
     drawn.color.extend(round.0.iter().map(|r| r.2));
     drawn.tris.extend(round.1.iter().map(|t| t.map(|v| v + own)));
-    let rest = f.rest();
+    let rest = super::holds::standing(f);
     let pose = |t: f32| clip.map_or_else(|| rest.clone(), |c| c.at(t));
     let amounts = |t: f32| clip.filter(|c| !c.morphs.is_empty()).map(|c| c.morphs[((t * c.fps).round() as usize).min(c.morphs.len() - 1)].clone()).unwrap_or_default();
     // Where the body is, from the bone that carries it.
     let body = f.joints.iter().position(|j| { let n = j.name.to_lowercase(); n.contains("pelvis") || n.contains("hips") }).unwrap_or(0);
     let start = globals(&f.joints, &pose(0.))[body].t;
-    let away = |g: &[super::math::Trs]| if ask.follow { [g[body].t[0] - start[0], g[body].t[1] - start[1], 0.] } else { [0.; 3] };
+    let (near, middle) = match ask.near { Some((j, r)) => { let (m, own) = room(f, j); (Some((j, if r > 0. { r } else { own })), m) } None => (None, [0.; 3]) };
+    let away = |g: &[super::math::Trs]| if let Some((j, _)) = near { g[j].point(middle) } else if ask.follow { [g[body].t[0] - start[0], g[body].t[1] - start[1], 0.] } else { [0.; 3] };
     let shots: Vec<Moment> = ask.times.iter().map(|&t| {
         let p = pose(t);
         let m = f.posed_mesh(&p, &amounts(t));
         let g = globals(&f.joints, &p);
         let off = away(&g);
         let n = m.v3s("normal");
-        let at = drawn.of.iter().map(|(v, _)| m.positions[*v as usize]).chain(round.0.iter().map(|r| r.0)).map(|p| up(relay_mesh::math::sub(p, off))).collect();
-        let faces = drawn.of.iter().map(|(_, c)| n.map_or([0., 0., 1.], |n| n[*c as usize])).chain(round.0.iter().map(|r| r.1)).map(up).collect();
+        // What a hand carries is where it has it then.
+        let gone = clip.map_or(Vec::new(), |c| super::grab::moved(c, t));
+        let to = |i: usize| thing.get(i).and_then(|k| gone.iter().find(|g| g.0 == *k)).map(|g| g.1);
+        let at = drawn.of.iter().map(|(v, _)| m.positions[*v as usize]).chain(round.0.iter().enumerate().map(|(i, r)| to(i).map_or(r.0, |g| g.point(r.0)))).map(|p| up(relay_mesh::math::sub(p, off))).collect();
+        let faces = drawn.of.iter().map(|(_, c)| n.map_or([0., 0., 1.], |n| n[*c as usize])).chain(round.0.iter().enumerate().map(|(i, r)| to(i).map_or(r.1, |g| super::math::turn(g.r, r.1)))).map(up).collect();
         (at, faces, g, off)
     }).collect();
+    let shots = if ask.onion && shots.len() > 1 { drawn = drawn.over(&shots, own as usize); vec![laid(shots, own as usize)] } else { shots };
+    let count = shots.len();
     let trails: Vec<Vec<V3>> = ask.trails.iter().map(|&j| clip.map_or(Vec::new(), |c| c.frames.iter().map(|p| { let g = globals(&f.joints, p); up(relay_mesh::math::sub(g[j].t, away(&g))) }).collect())).collect();
     // One room for them all, the floor in it.
     let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
@@ -208,8 +319,9 @@ pub fn strip(f: &Figure, clip: Option<&Clip>, ask: &Ask) -> Sheet {
         }
     }
     trails.iter().flatten().for_each(&mut grow);
+    if let Some((_, r)) = near { (lo, hi) = ([-r; 3], [r; 3]) }
     let tall = (hi[1] - lo[1]).max(0.01);
-    if lo[1] > 0. && lo[1] < tall {
+    if ask.near.is_none() && lo[1] > 0. && lo[1] < tall {
         lo[1] = 0.;
     }
     if lo[0] > hi[0] {
@@ -225,10 +337,10 @@ pub fn strip(f: &Figure, clip: Option<&Clip>, ask: &Ask) -> Sheet {
     let sizes: Vec<(u32, u32)> = ask.views.iter().map(|v| shape(*v)).collect();
     let wide = sizes.iter().map(|s| s.0).max().unwrap_or(64);
     // A long strip breaks into rows: nothing past what a model is shown at full size.
-    let across = ((1536 / (wide + 2)).max(1) as usize).min(ask.times.len().max(1));
-    let rows = ask.times.len().div_ceil(across).max(1);
+    let across = ((1536 / (wide + 2)).max(1) as usize).min(count.max(1));
+    let rows = count.div_ceil(across).max(1);
     // One moment alone has its views side by side.
-    let beside = ask.times.len() == 1;
+    let beside = count == 1;
     let deep: u32 = if beside { sizes.iter().map(|s| s.1 + 2).max().unwrap_or(64) } else { sizes.iter().map(|s| s.1 + 2).sum() };
     let across = if beside { ask.views.len() } else { across };
     let (width, height) = (across as u32 * (wide + 2), rows as u32 * deep);
@@ -236,7 +348,11 @@ pub fn strip(f: &Figure, clip: Option<&Clip>, ask: &Ask) -> Sheet {
     for (i, (at, faces, g, off)) in shots.into_iter().enumerate() {
         let (mut cx, ry) = ((i % across) as u32 * (wide + 2), (i / across) as u32 * deep);
         let empty = at.is_empty();
-        let file = if empty { relay_solid::File::plain(vec![lo, hi, lo], &[[0., 1., 0.]; 3], vec![[0; 4]; 3], vec![[0, 1, 2]]) } else { relay_solid::File::plain(at, &faces, drawn.color.clone(), drawn.tris.clone()) };
+        // Close up, what is further off would only stand in the way.
+        let bands = drawn.tris.len() - swept.len();
+        let now = |k: usize| -> bool { let Some(c) = clip else { return true }; ask.onion || k < bands || { let t = swept[k - bands] as f32 / c.fps; t <= ask.times[i] + 0.5 / c.fps && t > ask.times[i] - 0.4 } };
+        let tris = near.map_or_else(|| drawn.tris.iter().enumerate().filter(|(k, _)| now(*k)).map(|(_, t)| *t).collect(), |(_, r)| drawn.tris.iter().filter(|t| { let p = t.map(|v| at[v as usize]); (0..3).all(|k| p.iter().any(|q| q[k] < r) && p.iter().any(|q| q[k] > -r)) }).copied().collect());
+        let file = if empty { relay_solid::File::plain(vec![lo, hi, lo], &[[0., 1., 0.]; 3], vec![[0; 4]; 3], vec![[0, 1, 2]]) } else { relay_solid::File::plain(at, &faces, drawn.color.clone(), tris) };
         let mesh = relay_solid::Mesh::new(&Default::default(), Some(file)).framed(lo, hi);
         let mut y = ry;
         for (&v, &(_, h)) in ask.views.iter().zip(&sizes) {
@@ -251,7 +367,7 @@ pub fn strip(f: &Figure, clip: Option<&Clip>, ask: &Ask) -> Sheet {
                     let (u, w) = match v { Sight::Side => (hi[2] - q[2], hi[1] - q[1]), Sight::Top => (q[0] - lo[0], q[2] - lo[2]), _ => (q[0] - lo[0], hi[1] - q[1]) };
                     [cx as f32 + p.drawn[0] + u / p.across.max(1e-9) * p.drawn[2], y as f32 + p.drawn[1] + w / p.up.max(1e-9) * p.drawn[3]]
                 };
-                if v != Sight::Top {
+                if v != Sight::Top && ask.near.is_none() {
                     let f = put([lo[0], 0., lo[2]])[1];
                     line(&mut s, area, [cx as f32, f], [(cx + wide) as f32, f], [120, 126, 136], 1.);
                 }
@@ -280,7 +396,7 @@ pub fn strip(f: &Figure, clip: Option<&Clip>, ask: &Ask) -> Sheet {
             if beside { cx += wide + 2 } else { y += h + 2 }
         }
         if clip.is_some() {
-            stamp(&mut s, if beside { 4 } else { cx + 4 }, ry + 4, &format!("{:.2}s", ask.times[i]));
+            stamp(&mut s, if beside { 4 } else { cx + 4 }, ry + 4, &format!("{:.2}s", if ask.onion { ask.times.last().copied().unwrap_or(0.) } else { ask.times[i] }));
         }
     }
     s
