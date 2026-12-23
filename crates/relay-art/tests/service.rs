@@ -85,7 +85,7 @@ fn diff_names_what_changed() {
 #[test]
 fn mcp_lists_its_tools_and_maps_calls() {
     let t = relay_art::mcp::tools();
-    assert_eq!(t.len(), 13);
+    assert_eq!(t.len(), 16);
     let r = relay_art::mcp::request("art_query", &json!({"recipe": "a.star", "q": {"bbox": "SM_X"}}), "/w").unwrap();
     assert_eq!((r["op"].as_str(), r["root"].as_str()), (Some("query"), Some("/w")));
     assert!(relay_art::mcp::request("blender_render", &json!({}), "/w").is_none());

@@ -4,7 +4,7 @@
   "version": "0.2.0",
   "category": "3D content",
   "summary": "Game art as code without starting Blender: props, rooms, characters and animation as Starlark recipes, built, checked, measured and exported for Unreal by one resident relay-art.",
-  "description": "Turn it on for a project whose 3D props, rooms or characters are written as code. Agents get the art-recipes skill, this plugin's rules in their brief, and the `art` MCP server: art_build (cached, one line per asset), art_check, art_query (bounds, gaps, contact, slices, rays, layout faults), art_where (which recipe line made a surface), art_view (a 2x2 picture sheet), art_diff, art_export (.glb with UCX_ collision for UE5, painted textures inside), art_rig (a character and its clips measured), art_film (a strip of a clip), art_convert (.fbx to .glb) and art_render (finished pictures: icons, sprites, promo art). Everything runs in a daemon on this machine; nothing leaves it.",
+  "description": "Turn it on for a project whose 3D props, rooms or characters are written as code. Agents get the art-recipes skill, this plugin's rules in their brief, and the `art` MCP server: art_build (cached, one line per asset), art_check, art_query (bounds, gaps, contact, slices, rays, layout faults), art_where (which recipe line made a surface), art_view (a 2x2 picture sheet), art_diff, art_export (.glb with UCX_ collision for UE5, painted textures inside), art_rig (a character and its clips measured), art_film (a strip of a clip), art_convert (.fbx to .glb), art_render (finished pictures: icons, sprites, promo art), art_match (your model beside a reference picture), art_review (what a player would see wrong), art_brief (what a piece must be before it may be exported) and art_snap (what an edit changed). Everything runs in a daemon on this machine; nothing leaves it.",
   "instructions": "instructions.md",
   "docs": [
     "README.md"
@@ -33,7 +33,11 @@
         "art_rig",
         "art_film",
         "art_convert",
-        "art_render"
+        "art_render",
+        "art_match",
+        "art_review",
+        "art_brief",
+        "art_snap"
       ]
     }
   ]

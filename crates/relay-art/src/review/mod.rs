@@ -2,11 +2,16 @@
 
 pub mod aim;
 pub mod body;
+pub mod brief;
 pub mod compare;
 pub mod cut;
 pub mod matching;
 pub mod measure;
+pub mod model;
 pub mod see;
+pub mod snap;
+pub mod topic;
+pub mod verdict;
 
 use crate::rig::calls::is_figure_file;
 use crate::service::{fail, Service};

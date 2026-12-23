@@ -12,6 +12,10 @@ Characters and anything with bones are recipes too: a body grown over muscles on
 from a file, clothes, weights, sockets, walks, keyed and layered clips, reaching, and clips moved from
 another body. Every clip is measured for sliding feet, jumps and hands inside the body.
 
-The `art` MCP server is `relay art-mcp`; the same calls are `relay-art build|check|query|where|view|diff|export|rig|film|convert|render`
+Work is judged by the tool too: `match` compares a model with a reference picture (where the outline differs in cm,
+colours, detail, light), `review` runs every check there is and answers one verdict with one sheet, `brief`
+keeps what a piece must be and holds the export to it, `snap` says what an edit moved.
+
+The `art` MCP server is `relay art-mcp`; the same calls are `relay-art build|check|query|where|view|diff|export|rig|film|convert|render|match|review|brief|snap`
 on the command line. Both talk to one daemon per user (`$XDG_RUNTIME_DIR/relay-art.sock`), started
 by the first call and gone after ten idle minutes. Design and measurements: `docs/ART.md`.

@@ -73,6 +73,17 @@ pub(super) fn outers(f: &Figure) -> Vec<Outer> {
     // A painted figure has one material for all: the body's own are kept beside it.
     let named = f.mesh.u32s("named").filter(|_| !f.named.is_empty());
     let of = |t: usize| (part.map_or(0, |p| p[t]), named.map_or(mats[t], |n| n[t] | NAMED));
+    // What one bone holds, a plate or a buckle: how much of it there is, by its part.
+    let mut stiff: std::collections::HashMap<u32, (Option<u16>, f32)> = std::collections::HashMap::new();
+    if let Some(p) = part {
+        for t in (0..tris.len()).filter(|t| worn[*t] == 0) {
+            let bone = f.skin[tris[t][0] as usize][0].0;
+            let held = tris[t].iter().all(|v| f.skin[*v as usize][0].0 == bone && f.skin[*v as usize][0].1 > 0.999);
+            let [a, b, c] = tris[t].map(|v| at[v as usize]);
+            let e = stiff.entry(p[t]).or_insert((Some(bone), 0.));
+            *e = (e.0.filter(|b| held && *b == bone), e.1 + len(cross(sub(b, a), sub(c, a))) / 2.);
+        }
+    }
     (1..=most).filter_map(|k| {
         // The outer side has an even number, the lining and the rim an odd one.
         let all: Vec<usize> = (0..tris.len()).filter(|t| worn[*t] == k * 2).collect();
@@ -88,7 +99,7 @@ pub(super) fn outers(f: &Figure) -> Vec<Outer> {
         let ends = (!ends.is_empty()).then(|| Bvh::new(ends));
         let rim = own.par_iter().map(|t| t.iter().any(|v| edge[*v as usize]) || ends.as_ref().is_some_and(|e| e.nearest(mul(t.iter().fold([0.; 3], |s, v| add(s, at[*v as usize])), 1. / 3.), 0.03 * k0).is_some())).collect();
         let tree = Bvh::new(own.iter().map(|t| t.map(|v| at[v as usize])).collect());
-        let covered = (0..tris.len()).into_par_iter().with_min_len(512).filter_map(|t| {
+        let mut covered: Vec<Covered> = (0..tris.len()).into_par_iter().with_min_len(512).filter_map(|t| {
             // What is under it: the body and what was put on before, its outer side only.
             // A cape or a ponytail hangs over it whatever the order they were added in.
             if worn[t] / 2 >= k || worn[t] % 2 == 1 || (worn[t] == 0 && swing.is_some_and(|s| s[t] > 0)) { return None }
@@ -103,6 +114,11 @@ pub(super) fn outers(f: &Figure) -> Vec<Outer> {
             if dot(out, cross(sub(b, a), sub(c, a))) <= 0. { return None }
             Some(Covered { v, area: len(n) / 2., mat: of(t), over: add(p, mul(out, h.t)), arm: v.iter().any(|v| arms[f.skin[*v as usize][0].0 as usize]) })
         }).collect();
+        // A plate that lies on the garment with its edge let into it is worn over it, not under: more
+        // of it coming out is nothing that came through.
+        let mut under: std::collections::HashMap<u32, f32> = std::collections::HashMap::new();
+        covered.iter().for_each(|c| *under.entry(c.mat.0).or_default() += c.area);
+        covered.retain(|c| stiff.get(&c.mat.0).is_none_or(|(bone, all)| bone.is_none() || under[&c.mat.0] > all * 0.35));
         Some(Outer { worn: k, tris: own, rim, mat: of(first), swings, covered })
     }).filter(|o| !o.covered.is_empty()).collect()
 }

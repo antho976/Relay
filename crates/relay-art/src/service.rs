@@ -288,7 +288,10 @@ impl Service {
                         "convert" => self.op_convert(&root, req),
                         "render" => self.op_render(&root, req),
                         "match" => self.op_match(&root, req),
-                        other => Err(fail(format!("no call named {other:?}; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, match, stats"))),
+                        "review" => self.op_review(&root, req),
+                        "brief" => self.op_brief(&root, req),
+                        "snap" => self.op_snap(&root, req),
+                        other => Err(fail(format!("no call named {other:?}; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, match, review, brief, snap, stats"))),
                     }
                 }
             },
@@ -644,6 +647,7 @@ impl Service {
         }).collect();
         let bodies = self.bodies(root, &recipe, &names(req, "assets"))?;
         faults.extend(bodies.iter().flat_map(|m| accept::figure_faults(&self.measured(m))));
+        faults.extend(self.brief_faults(root, rel, &names(req, "assets"))?);
         let sifted = accept::sift(faults, &accepted);
         if !sifted.left.is_empty() {
             return Err(sifted.refusal(force));
@@ -813,6 +817,11 @@ impl Service {
 
     fn op_diff(&self, root: &Path, req: &Value) -> Answer {
         let (a, b) = (s(req, "a").ok_or_else(|| fail("diff needs a and b"))?, s(req, "b").ok_or_else(|| fail("diff needs a and b"))?);
+        // One recipe against its last snapshot, or as git has it.
+        if a == "HEAD" || a == "snap" || b == "HEAD" || b == "snap" {
+            let (rel, with) = if a == "HEAD" || a == "snap" { (b, a) } else { (a, b) };
+            return self.since(root, rel, if with == "snap" { "last" } else { with }, &[]);
+        }
         let (_, oa, _) = self.build(root, a, &[])?;
         let (_, ob, _) = self.build(root, b, &[])?;
         let mut rows = Vec::new();
