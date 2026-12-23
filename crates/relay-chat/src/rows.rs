@@ -187,6 +187,9 @@ fn short(path: &str, root: &str) -> String {
     }
 }
 
+/// The tool of the Art plugin that puts a model in the panel's Viewport (docs/ART.md, "Showing it").
+pub const SHOWS: &str = "mcp__art__art_show";
+
 pub(crate) fn kind(name: &str) -> What {
     match name {
         "Read" | "NotebookRead" => What::Read,
@@ -200,6 +203,7 @@ pub(crate) fn kind(name: &str) -> What {
         "relay.load" => What::Load,
         "relay.checkout" => What::Checkout,
         "design.draw" | "mcp__relay__design_draw" => What::Draw,
+        SHOWS => What::Aside,
         _ => match name.strip_prefix("mcp__relay__") {
             Some("money_tx_add" | "money_tx_update" | "money_tx_restore" | "money_invest_add") => What::Change,
             Some(tool) if tool == "data" || tool.starts_with("money_") || tool.starts_with("gym_") => What::Data,
@@ -286,7 +290,7 @@ fn call_label(name: &str, summary: &str, state: CallState, helper: Option<&Helpe
         What::Plan => ("Planning", "Planned"),
         What::Aside => match name.rsplit("__").next() {
             Some("ask") => ("Asking you:", "Asked you:"),
-            Some("show") => ("Showing you", "Showed you"),
+            Some("show" | "art_show") => ("Showing you", "Showed you"),
             Some("guardrail") => ("Asking the guardrails", "Asked the guardrails"),
             _ => ("Waiting on", "Waited on"),
         },
@@ -1078,6 +1082,10 @@ mod tests {
         assert_eq!(label("show", json!({"change": "src/wire.rs"}), CallState::Done), "Showed you the changes to src/wire.rs");
         assert_eq!(label("show", json!({"file": "docs/V5.md"}), CallState::Running), "Showing you docs/V5.md");
         assert_eq!(label("show", json!({"design": 12, "layer": "login"}), CallState::Done), "Showed you a design");
+        let shown = |input: serde_json::Value| call_label(SHOWS, &crate::summary(SHOWS, &input), CallState::Done, None, "/w");
+        assert_eq!(shown(json!({"path": "art/saint.star", "of": "saint", "title": "The saint"})), "Showed you The saint in the Viewport");
+        assert_eq!(shown(json!({"path": "art/saint.star", "of": ["SM_Tap", "SM_Sink"]})), "Showed you SM_Tap in the Viewport");
+        assert_eq!(shown(json!({"path": "art/saint.star"})), "Showed you saint in the Viewport");
         assert_eq!(label("plan", json!({"steps": [{"text": "Read"}, {"text": "Fix"}]}), CallState::Done), "Planned 2 steps");
         assert_eq!(label("who", json!({}), CallState::Done), "Looked up who else works here");
         assert_eq!(label("ask", json!({"question": "Keep the old key?", "options": ["Yes", "No"]}), CallState::Done), "Asked you: Keep the old key?");

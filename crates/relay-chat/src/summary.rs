@@ -21,6 +21,12 @@ pub fn summary(name: &str, input: &Value) -> String {
         "WebSearch" | "ToolSearch" => text("query"),
         "Skill" => text("skill"),
         "TodoWrite" => return input["todos"].as_array().map(|t| format!("{} steps", t.len())).unwrap_or_default(),
+        // A model shown is named as the Viewport names it: by its title, else what it is of, else its file.
+        crate::rows::SHOWS => {
+            let first = text("of").or_else(|| input["of"].as_array()?.first()?.as_str());
+            let file = || std::path::Path::new(text("path")?).file_stem()?.to_str();
+            return text("title").or(first).or_else(file).map(|named| format!("{named} in the Viewport")).unwrap_or_default();
+        }
         // A drawing is named by its design, else by what its first tag is called: never by its markup.
         "design.draw" | "mcp__relay__design_draw" => return text("title").map(str::to_string).or_else(|| named(text("markup")?)).unwrap_or_default(),
         _ => None,

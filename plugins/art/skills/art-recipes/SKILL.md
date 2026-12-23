@@ -5,7 +5,7 @@ description: Writing and fixing relay-art Starlark recipes (.star) for game art 
 
 # Art recipes
 
-You write art as a recipe and the tool builds it; you never see a viewport. Read `art_spec` once
+You write art as a recipe and the tool builds it; you never see a viewport, the person does (`art_show`). Read `art_spec` once
 (under 1,500 tokens) for props and rooms, and the topic for more: `solids` (cuts, bevels, bends, models
 from files, LODs, broken pieces), `sculpt` (any prop seen close), `figures` (anything with bones) and `clips` (moving it).
 
@@ -19,7 +19,9 @@ from files, LODs, broken pieces), `sculpt` (any prop seen close), `figures` (any
    that float, cross or leave the room. `art_where(point)` says which line made a surface.
 4. Look once with `art_view` (about 790 tokens at 768 px): `overlay="parts"` shows which call made
    what, `"wear"` and `"dirt"` show the vertex colour channels the materials use.
-5. `art_export(recipe, dir)` when the build has no failures. Mend what `fails` says: skin through a robe is what a
+5. `art_show(path, of=, note=)` once there is something to see: it is in the person's Viewport tab from then on, and every build
+   refreshes it. Show again for another thing or a real step (`before=true` holds it against the last). It gives you no picture.
+6. `art_export(recipe, dir)` when the build has no failures. Mend what `fails` says: skin through a robe is what a
    player sees. One that may stay is named: `accept=[{"check": "poke", "of": "Robe", "why": "only his back is seen"}]`.
    The film's answer repeats it, and so does your report. In an Unreal project `ue_model {art: recipe, into: "/Game/..."}` exports
    and brings all of it into the game, the first time and after every change; an import script of your own loses clips and placed actors.

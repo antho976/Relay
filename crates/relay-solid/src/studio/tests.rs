@@ -118,7 +118,21 @@ fn a_part_is_found_under_a_point_hidden_and_followed() {
     assert!(studio.pick(&model, &view, 300, 200, 210., 100.).is_none());
     let gone = studio.quick(&model, &view, 300, 200);
     assert!(color(&white, 0.7, 0.5)[0] > 150 && color(&gone, 0.7, 0.5)[0] < 80);
+    assert!(!gone.pins[0].unwrap().seen, "what it is on is hidden");
     assert_eq!(model.part_of(model.spot_of(2).unwrap()), Some(2));
+}
+
+#[test]
+fn a_studio_draws_one_model_after_another_as_a_new_one_would() {
+    let lone = read(&file(json!({"asset": {"version": "2.0"}, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}], "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}]}), &[("VEC3", &cube(0.)[..18])]));
+    let (pair, mut used, mut new) = (read(&boxes()), Studio::new(), Studio::new());
+    let small = front(&lone, &mut used, 90, 60);
+    used.quick(&lone, &small, 90, 60);
+    let view = front(&pair, &mut used, 90, 60);
+    for studio in [&mut used, &mut new] { studio.refine(&pair, &view, 90, 60); }
+    assert_eq!(used.picture(&pair).unwrap().pixels, new.picture(&pair).unwrap().pixels);
+    assert_eq!(used.quick(&pair, &view, 90, 60).pixels, new.quick(&pair, &view, 90, 60).pixels);
+    used.quick(&lone, &small, 90, 60);
 }
 
 #[test]

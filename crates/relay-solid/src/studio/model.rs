@@ -25,6 +25,9 @@ pub struct Part {
     /// Where it was made, for whoever is told of it: "line 14". Empty when the file does not say.
     pub from: String,
     pub material: String,
+    /// Where what it is a part of was put, when several stand side by side: a point less this is
+    /// one of that model's own.
+    pub put: V3,
     pub triangles: usize,
     /// Its room as it stands.
     pub low: V3,
@@ -287,7 +290,7 @@ impl Model {
                     if parts.len() >= usize::from(NONE) - 1 {
                         return (parts.len() - 1) as u16;
                     }
-                    parts.push(Part { name, from: text(&one["from"]), material: material_name.clone(), triangles: 0, low: [f32::MAX; 3], high: [f32::MIN; 3] });
+                    parts.push(Part { name, from: text(&one["from"]), material: material_name.clone(), put: file::floats(&one["at"]).unwrap_or([0.; 3]), triangles: 0, low: [f32::MAX; 3], high: [f32::MIN; 3] });
                     (parts.len() - 1) as u16
                 });
                 part.extend(std::iter::repeat_n(index, count));
@@ -342,7 +345,7 @@ impl Model {
     /// An `.stl`: one part, no picture.
     fn plain(file: file::File) -> Result<Model, String> {
         let count = file.corners.len();
-        let part = Part { name: file.pieces.first().map(|piece| piece.name.clone()).unwrap_or_default(), from: String::new(), material: String::new(), triangles: 0, low: [f32::MAX; 3], high: [f32::MIN; 3] };
+        let part = Part { name: file.pieces.first().map(|piece| piece.name.clone()).unwrap_or_default(), from: String::new(), material: String::new(), put: [0.; 3], triangles: 0, low: [f32::MAX; 3], high: [f32::MIN; 3] };
         let uv = vec![[0.; 2]; file.at.len()];
         Model::whole(Read { at: file.at, facing: file.facing, faces: file.corners, uv, along: Vec::new(), shade: Vec::new(), part: vec![0; count], look: vec![0; count], looks: vec![read_look(&Value::Null, None, &mut |_| None)], pictures: Vec::new(), parts: vec![part], rig: None, shapes: Vec::new(), blends: Vec::new(), names: Vec::new() })
     }
@@ -415,6 +418,54 @@ impl Model {
         self.joints.iter().map(|joint| joint.name.as_str())
     }
 
+    /// The middle of what a bone carries as the file stands, where an eye off `toward` it sees that:
+    /// a hand's is on the hilt or the thumb before its palm. Where the bone is, when it carries nothing.
+    pub fn bone(&self, name: &str, toward: V3) -> Option<V3> {
+        let bone = self.joints.iter().find(|joint| joint.name == name)?.bone;
+        let rig = self.rig.as_ref()?;
+        let (mut on, mut start) = (vec![false; self.at.len()], 0);
+        for (hangs, end) in &rig.runs {
+            for (i, on) in on.iter_mut().enumerate().take(*end).skip(start) {
+                *on = match hangs {
+                    Hangs::Bone(one) => usize::from(*one) == bone,
+                    Hangs::Skin(skin, first) => {
+                        let (joints, weights) = (rig.joints[first + i - start], rig.weights[first + i - start]);
+                        joints.into_iter().zip(weights).any(|(joint, weight)| weight > 0.5 && rig.skins[usize::from(*skin)].joints.get(usize::from(joint)).is_some_and(|one| usize::from(*one) == bone))
+                    }
+                };
+            }
+            start = *end;
+        }
+        // By area, not by corners: a small round knob has more of them than the door it is on.
+        let (mut sum, mut room) = ([0f32; 3], 0f32);
+        let carried = || self.faces[..self.person].iter().filter(|face| face.iter().all(|i| on[*i as usize])).map(|face| face.map(|i| self.at[i as usize]));
+        for [a, b, c] in carried() {
+            let across = cross(sub(b, a), sub(c, a));
+            let area = dot(across, across).sqrt();
+            if area.is_finite() {
+                (sum, room) = (add(sum, mul(add(add(a, b), c), area / 3.)), room + area);
+            }
+        }
+        if room <= 0. {
+            return rig.pose(&Clip::still(), 0.).bones.get(bone).map(|bone| bone.by);
+        }
+        // The middle of a head is in it, nearest to its teeth: out from there to what is seen.
+        let middle = mul(sum, 1. / room);
+        let met = |[a, b, c]: [V3; 3]| {
+            let (ab, ac, off) = (sub(b, a), sub(c, a), sub(middle, a));
+            let across = cross(toward, ac);
+            let det = dot(ab, across);
+            let down = cross(off, ab);
+            let (u, v, far) = (dot(off, across) / det, dot(toward, down) / det, dot(ac, down) / det);
+            (det.abs() > 1e-14 && u >= 0. && v >= 0. && u + v <= 1. && far > 0.).then_some(far)
+        };
+        let own = carried().filter_map(met).fold(0., f32::max);
+        // What stands well before it is another thing.
+        let most = own + (room * 0.5).sqrt() * 0.5;
+        let far = self.faces[..self.person].iter().filter_map(|face| met(face.map(|i| self.at[i as usize]))).filter(|far| *far <= most).fold(own, f32::max);
+        Some(add(middle, mul(toward, far)))
+    }
+
     /// What it holds in memory.
     pub fn bytes(&self) -> usize {
         self.at.len() * 24 + self.along.len() * 16 + self.uv.len() * 8 + self.shade.len() * 4 + self.faces.len() * 20
@@ -423,8 +474,13 @@ impl Model {
 
     /// The nearest place on it to `point`, as it stands.
     pub fn spot(&self, point: V3) -> Option<Spot> {
+        self.spot_on(point, None)
+    }
+
+    /// The nearest place to `point` on all of it, or on one part.
+    fn spot_on(&self, point: V3, part: Option<usize>) -> Option<Spot> {
         let mut best: Option<(f32, Spot)> = None;
-        for (i, face) in self.faces[..self.person].iter().enumerate() {
+        for (i, face) in self.faces[..self.person].iter().enumerate().filter(|(i, _)| part.is_none_or(|part| usize::from(self.part[*i]) == part)) {
             let [a, b, c] = face.map(|i| self.at[i as usize]);
             let by = nearest(point, a, b, c);
             let off = sub(add(add(mul(a, by[0]), mul(b, by[1])), mul(c, by[2])), point);
@@ -438,8 +494,8 @@ impl Model {
 
     /// The middle of a part, on its surface.
     pub fn spot_of(&self, part: usize) -> Option<Spot> {
-        let part = self.parts.get(part).filter(|part| part.triangles > 0)?;
-        self.spot(mul(add(part.low, part.high), 0.5))
+        let of = self.parts.get(part).filter(|part| part.triangles > 0)?;
+        self.spot_on(mul(add(of.low, of.high), 0.5), Some(part))
     }
 
     pub fn part_of(&self, spot: Spot) -> Option<usize> {

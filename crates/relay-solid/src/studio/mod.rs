@@ -23,7 +23,10 @@ mod tests;
 pub use frame::{Backdrop, Eye, Hit, Mode, Pin, Seen, Studio, View, ENOUGH};
 pub use model::{Decode, Model, Numbers, Part, Spot};
 
-/// The steps of the grid under a model of this size, in metres.
-pub fn grid_step(size: f32) -> f32 {
-    marks::step(size)
+/// The steps of the grid under a model, in metres: the same whatever its clips do, and a person's
+/// when one stands beside it.
+pub fn grid_step(model: &Model, person: bool) -> f32 {
+    let (low, high) = model.bounds();
+    let across = crate::sub(high, low);
+    marks::step((crate::dot(across, across).sqrt() * 0.8).max(if person { 1.5 } else { 0. }))
 }

@@ -164,7 +164,7 @@ fn strip_of(scene: &Scene, bench: &mut Bench, row: usize, sum: &mut [[f32; 4]], 
             if any && px >= 0. && py >= 0. && px < wide as f32 && py < high as f32 {
                 let place = py as usize * WIDE + px as usize;
                 let hid = (0..4).filter(|s| bench.tile.deep[*s][place] > deep + (deep.abs() * 0.012).max(1e-4)).count();
-                scene.seen[i].store(hid < 3, Ordering::Relaxed);
+                scene.seen[i].fetch_and(hid < 3, Ordering::Relaxed);
             }
         }
         for y in 0..high {
@@ -441,7 +441,7 @@ impl Scene<'_> {
         let mut color = toned(add(add(mul(under, hides), over), glow));
         if Some(face.part) == self.view.picked {
             let accent = self.view.accent.map(|n| light(f32::from(n) / 255.));
-            color = std::array::from_fn(|k| color[k] + (accent[k] * hides - color[k]) * 0.14);
+            color = std::array::from_fn(|k| color[k] + (accent[k] * hides - color[k]) * 0.07);
         }
         let mirrors = over[1].min(0.9);
         Sent { color, hides: hides + (1. - hides) * mirrors * 0.8, glow }

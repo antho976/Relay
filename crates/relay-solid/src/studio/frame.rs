@@ -334,6 +334,15 @@ impl Studio {
         (*id == model.id).then(|| self.told(model, view, *wide as usize, *high as usize, self.passes))
     }
 
+    /// Makes ready what the first quick picture needs, so that it is as fast as the next: worth
+    /// calling once a view is drawn and nobody waits.
+    pub fn ready(&mut self, model: &Model, view: &View) {
+        if self.opened.as_ref().is_none_or(|(id, hidden)| (*id, hidden) != (model.id, &view.hidden)) {
+            self.stand(model, view);
+            self.opens(model, view);
+        }
+    }
+
     /// What it holds in memory between two pictures.
     pub fn bytes(&self) -> usize {
         self.sum.capacity() * 16 + self.spill.capacity() * 12 + self.corners.capacity() * 16 + self.stand.at.capacity() * 36 + self.key.deep.capacity() * 4
@@ -513,14 +522,14 @@ impl Studio {
             let v = aim.seen(on(&self.stand.at, *model.faces.get(spot.face as usize)?, spot.by));
             (aim.flat || v[2] > aim.near).then(|| aim.place(v))
         }).collect();
-        let seen: Vec<AtomicBool> = places.iter().map(|_| AtomicBool::new(true)).collect();
+        let seen: Vec<AtomicBool> = view.pins.iter().map(|spot| AtomicBool::new(!model.part.get(spot.face as usize).is_some_and(|part| hides(view, *part)))).collect();
         let (edge, centre, lit) = view.backdrop.tones();
         let scene = Scene {
             model, view, aim: &aim, studio, turned, key, wide, high, across,
-            stand: &self.stand, corners: &self.corners, bins: &self.bins, lamp: &self.key, sky: if round.is_some() { &self.sky } else { &[] }, open: &self.open, ground: &self.lit,
+            stand: &self.stand, corners: &self.corners, bins: &self.bins, lamp: &self.key, sky: if round.is_some() { &self.sky } else { &[] }, open: if round.is_some() { &[] } else { &self.open }, ground: &self.lit,
             step: reach / self.key.side as f32 * 2., sky_step: reach / SKY_SIDE as f32 * 2.,
             floor: (view.floor || view.grid) && aim.eye[1] > floor + reach * 1e-3 && aim.toward[1] > -0.02,
-            floor_at: floor, middle: [middle[0], middle[2]], reach, lines: marks::step(reach * 1.6), edge, centre, lit,
+            floor_at: floor, middle: [middle[0], middle[2]], reach, lines: super::grid_step(model, view.person), edge, centre, lit,
             first: round.is_none_or(|round| round == 0), turn: round.unwrap_or(0), pins: &places, seen: &seen,
         };
         let mut spill = self.spill.chunks_mut((spill_wide * HIGH / SPILL).max(1));

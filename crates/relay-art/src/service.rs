@@ -287,13 +287,17 @@ impl Service {
                         "film" => self.op_film(&root, req),
                         "convert" => self.op_convert(&root, req),
                         "render" => self.op_render(&root, req),
-                        other => Err(fail(format!("no call named {other:?}; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, stats"))),
+                        "show" => self.op_show(&root, req),
+                        other => Err(fail(format!("no call named {other:?}; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, show, stats"))),
                     }
                 }
             },
         };
         let mut out = match answer {
             Ok(mut v) => {
+                if let ("build" | "export" | "convert", Some(root)) = (op, s(req, "root")) {
+                    self.shown_again(Path::new(root), req, &mut v);
+                }
                 if v.get("ok").is_none() {
                     v["ok"] = json!(true);
                 }

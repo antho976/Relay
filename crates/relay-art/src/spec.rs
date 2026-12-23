@@ -44,7 +44,7 @@ art_spec("clips") animation, and looking at it; art_spec("render") finished pict
 "#;
 
 /// Every topic, for the tools' own texts.
-pub const TOPICS: &str = "core, solids, sculpt, figures, cloth, clips, textures, render, checks, layout or perf";
+pub const TOPICS: &str = "core, solids, sculpt, figures, cloth, clips, textures, render, show, checks, layout or perf";
 
 /// Shapes worked on after they are made.
 const SOLIDS: &str = r#"A solid is a shape to work on before it joins an asset with a.add(solid, mat). Every call gives a new solid.
@@ -434,6 +434,7 @@ pub fn topic(name: &str) -> Option<&'static str> {
         "solids" | "solid" => SOLIDS,
         "sculpt" | "sculpting" => SCULPT,
         "figures" | "figure" => FIGURES,
+        "show" | "viewport" => crate::show::SHOW,
         "clips" | "clip" => CLIPS,
         "checks" => r#"Checks come from art.toml at the worktree root (all optional):
 [defaults]
