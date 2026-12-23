@@ -163,6 +163,54 @@ pub fn posed_still(scene: &Scene, placed: &Placed, clocks: &Clocks, t_ms: f64) -
     pose_still(scene, placed, clocks, t_ms, |_| true)
 }
 
+/// [`posed_still`] for a window that draws the page as it plays, with what only a picture shows
+/// too: each mover's blur and gradient angle, and a line or path drawn as far as its trim. A
+/// connector, whose points are the route's, shows whole.
+pub fn posed_picture(scene: &Scene, placed: &Placed, clocks: &Clocks, t_ms: f64) -> (Scene, Placed) {
+    let (mut posed, moved) = posed_still(scene, placed, clocks, t_ms);
+    let mut poses = HashMap::new();
+    clocks.poses(scene, t_ms, &mut poses);
+    for (id, pose) in &poses {
+        let Some(n) = posed.node_mut(id) else { continue };
+        if pose.blur.is_some() {
+            n.blur = pose.blur;
+        }
+        if let (Some(angle), Some(gradient)) = (pose.angle, n.gradient.as_mut()) {
+            gradient.angle = Some(angle);
+        }
+        let Some(trim) = pose.trim.filter(|trim| *trim < 1.0) else { continue };
+        let closed = n.closed == Some(true);
+        let Some(points) = n.points.as_mut().filter(|points| points.len() > 1) else { continue };
+        if closed {
+            points.push(points[0]);
+        }
+        cut_line(points, trim);
+        (n.closed, n.arrow_end) = (None, None);
+        if points.len() < 2 {
+            n.hidden = Some(true);
+        }
+    }
+    (posed, moved)
+}
+
+/// Leaves the first `share` (0 to 1) of the way along `points`.
+fn cut_line(points: &mut Vec<[f64; 2]>, share: f64) {
+    let long = |w: &[[f64; 2]]| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+    let mut left = points.windows(2).map(long).sum::<f64>() * share.max(0.0);
+    if left <= 0.0 {
+        return points.truncate(1);
+    }
+    for i in 1..points.len() {
+        let piece = long(&points[i - 1..=i]);
+        if piece >= left {
+            let (from, to, part) = (points[i - 1], points[i], left / piece);
+            points[i] = [from[0] + (to[0] - from[0]) * part, from[1] + (to[1] - from[1]) * part];
+            return points.truncate(i + 1);
+        }
+        left -= piece;
+    }
+}
+
 /// [`posed_still`] as motion's checks read it (`boxes::motion_issues`): a mover whose clock still
 /// runs keeps its resting opacity, since a fade passes through faint on its way and a person reads
 /// the words where it settles. A mover whose clock has stopped (it does not loop and `t_ms` is at
@@ -439,6 +487,34 @@ mod tests {
             node(json!({"id": "d", "parent": "h", "kind": "rect", "w": 10, "h": 10, "motion": moving(9000)})),
             node(json!({"id": "s", "parent": "p", "kind": "rect", "w": 10, "h": 10})),
         ])
+    }
+
+    /// A window that plays a page shows what the engine's pictures do: a line as far as it is
+    /// drawn, a blur and a gradient on their way.
+    #[test]
+    fn a_page_as_it_plays_has_its_blur_its_angle_and_half_a_line() {
+        let keys = |from: Value, to: Value| {
+            let (mut from, mut to) = (from, to);
+            (from["at_ms"], to["at_ms"]) = (json!(0), json!(1000));
+            json!({"ease": "linear", "keys": [from, to]})
+        };
+        let scene = Scene::new(vec![
+            node(json!({"id": "p", "kind": "page"})),
+            node(json!({"id": "soft", "kind": "rect", "parent": "p", "w": 10, "h": 10, "motion": keys(json!({"blur": 0}), json!({"blur": 8}))})),
+            node(json!({"id": "sweep", "kind": "rect", "parent": "p", "w": 10, "h": 10, "motion": keys(json!({"angle": 0}), json!({"angle": 180})),
+                "gradient": {"kind": "linear", "stops": [{"at": 0, "color": "#000000"}, {"at": 1, "color": "#FFFFFF"}]}})),
+            node(json!({"id": "wire", "kind": "line", "parent": "p", "points": [[0, 0], [30, 0], [30, 50]], "arrow_end": true, "motion": keys(json!({"trim": 0}), json!({"trim": 1}))})),
+        ]);
+        let placed = Placed::default();
+        let clocks = Clocks::new(&scene, "p");
+        let at = |ms: f64| posed_picture(&scene, &placed, &clocks, ms).0;
+        let half = at(500.0);
+        assert_eq!(half.node("soft").unwrap().blur, Some(4.0));
+        assert_eq!(half.node("sweep").unwrap().gradient.as_ref().unwrap().angle, Some(90.0));
+        let wire = half.node("wire").unwrap();
+        assert_eq!((wire.points.clone().unwrap(), wire.arrow_end), (vec![[0.0, 0.0], [30.0, 0.0], [30.0, 10.0]], None));
+        assert!(at(0.0).node("wire").unwrap().is_hidden(), "nothing of it is drawn yet");
+        assert_eq!(at(1000.0).node("wire").unwrap().arrow_end, Some(true), "whole again, with its head");
     }
 
     #[test]

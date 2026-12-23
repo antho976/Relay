@@ -2,6 +2,30 @@
 
 Every kind of node and every field it takes, as `design.apply` names them. In `design.draw`'s markup the tag is the kind and each field an attribute of the same name (`font_size` may be written `size`, `radius` `r`, `padding` `pad`, `font_weight` `weight`, `stroke_width` `sw`); a value that is a list or an object is written as the markup's short form where it has one (`shadow="0 4 16 #0000001F"`, `gradient="linear 135 #4C9DFF #A178FF"`, `arc="0 252 0.82 round"`, `points="0,0 40,0"`) and as JSON in single quotes otherwise (`runs='[…]'`).
 
+## A web page's tags in markup
+
+`design.draw` writes these out as the nodes above; what comes back from `design.read` is those nodes. What
+a tag says that is not its own (a size, a fill, `r`) is said of its outermost node, and with an `id`
+the nodes inside are `<id>.1`, `<id>.2`…, so the same tag sent again changes them.
+
+| Tag | Draws |
+| --- | --- |
+| `h1` `h2` `h3` `h4` | a text of 32/700, 24/700, 20/600, 16/600 |
+| `button`; `chip`, `tag`, `badge` | a row that hugs its words and centres them, padded `10 16`; `4 10`. Give it `fill` and `r` |
+| `div`, `card`, `section`, `container`, `panel`, `view` | a frame; a column when it says no `layout` and none of its children has an `x`, `y`, pin or `absolute` |
+| `<input type=text placeholder= value= icon= accent=>`, also `password`, `<textarea>`, `<select>` | a bordered field as wide as its column, 44 high (a textarea 96), with a chevron on a select (its `value`, else its first `<option>`) |
+| `<input type=checkbox checked label="…">`, `radio`, `switch`, or `<checkbox>`, `<radio>`, `<switch>` | the mark and its label in a row; `accent` colours it when on |
+| `<slider min= max= value= w=240 accent=>` | a track filled to the value, with its knob |
+| `<hr>` (`vertical`) | a 1 px line across, or down |
+| `<ul>`, `<ol start=>` of `<li>` | a column of rows, a bullet or number and the words |
+| `<table>` of `<tr>` of `<th>`, `<td>` (`pad` the cells' padding) | rows whose cells share the width evenly, a hairline between rows; give a cell a `w` for a narrow column, in every row |
+| `<code>`, `<pre>` | words in Geist Mono, 13 px |
+| `<svg viewBox>` of path, circle, ellipse, line, rect, polyline, polygon, `g` | a frame of paths fitted to its `w` and `h`; no `transform`, gradient or text in it |
+| `parallelogram`, `trapezoid`, `database`, `document`, `cloud`, `heart`, `speech` (`bubble`), `block-arrow` | the shape with its words in the middle, `w` and `h` in px (160 by 96 unless you say); `fill`, `stroke` and `shadow` are the outline's |
+| `<path d="M10 10 L50 10Z">` | the outline as a path's `points`; several outlines are one shape, holes kept |
+
+A part of the design named `input` or `table` comes before the tag.
+
 ## Nodes
 
 Every node has `kind` and (except pages) `parent`. **`x`/`y` are relative to the parent's top-left**,
@@ -24,20 +48,10 @@ by default (`#1E1D1B`, the canvas colour): put light screens in a frame (white b
 | `icon` | interface icons in mockups | `icon` (a name below, or one saved to Relay's set), `stroke` (its colour), `w h` (24 is the native size, which an icon added without one gets) |
 
 Icons are outline icons on a 24-unit grid, drawn at the smaller of `w` and `h`, stroke 2 px unless
-set. Relay's own: home, search, settings, user, users, bell, mail, heart, star, plus, minus, x, check, chevron-left, chevron-right, chevron-up, chevron-down, arrow-left, arrow-right, arrow-up,
-arrow-down, menu, more-horizontal, more-vertical, trash, edit, copy, download, upload, share, link,
-lock, unlock, eye, eye-off, calendar, clock, camera, image, file, folder, shopping-cart,
-credit-card, globe, map-pin, phone, message, send, filter, sliders, grid, list, play, pause,
-refresh, log-out, bookmark, info, alert, help, sun, moon, wifi, battery, terminal, code, zap, cloud,
-git-branch, bar-chart, wallet, bank, receipt, tag, coins, banknote, dollar-sign, percent,
-calculator, trending-up, trending-down, pie-chart, line-chart, shopping-bag, gift, utensils, coffee,
-car, bus, plane, fuel, briefcase, book, graduation-cap, music, film, tv, gamepad, dumbbell,
-activity, pill, shirt, scissors, wrench, lightbulb, droplet, flame, leaf, umbrella, thermometer,
-inbox, archive, layers, external-link, paperclip, at-sign, hash, smile, thumbs-up, flag, award,
-target, shield, key, mic, video, headphones, smartphone, laptop, printer, map, navigation, compass,
-package, truck, store, database, server, cpu, rotate-ccw, repeat, shuffle, skip-forward, skip-back,
-volume, maximize, minimize, plus-circle, check-circle, x-circle, log-in, user-plus, sparkles, timer,
-history, panel-left, columns, note, puzzle, pen-tool.
+set. Relay's own are some two hundred, named as most icon sets name them (`home`, `chevron-right`,
+`shopping-cart`, `bell-off`, `qr-code`). **`design.icon.list {query}` finds them by name and by what
+they mean**, best first: "delete" finds `trash`, "offline" `wifi-off`, "money" the wallet, coins and
+banknote. With no `query` it names them all.
 
 **When none fits, save one to Relay's set instead of reusing a near miss** (one icon for three
 different things reads as one thing). `design.icon.list {query?}` names Relay's own and every saved
@@ -79,7 +93,8 @@ that scrolls under it, in the same frame. A `rect`, `ellipse` or `polygon` with 
 shows it centred inside: a labelled box for a diagram.
 
 **Colours** are `#RGB`, `#RRGGBB` or `#RRGGBBAA` (`#00000000` is transparent), or a `$name` the
-design names (see Reuse). Defaults: a frame is white, a rect, ellipse or polygon `#D9D9D9`, a
+design names (see Reuse). Markup also reads CSS's and stores them as hex: `rgb()`, `rgba()`,
+`hsl()`, `oklch()`, `oklab()`, colour names, `transparent`, `#RGBA`. An edit list does not. Defaults: a frame is white, a rect, ellipse or polygon `#D9D9D9`, a
 sticky `#FFE58A`; a border or outline is 1 px and drawn only when you set `stroke`, a line, path or
 icon 2 px; text is 16 px, weight 400, **dark on a light ground and light on a dark one** unless you
 set `color`.

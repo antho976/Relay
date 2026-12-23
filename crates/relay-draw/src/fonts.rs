@@ -287,6 +287,11 @@ impl Fonts {
         for run in buffer.layout_runs().take(most) {
             let mut builders: Vec<(usize, tiny_skia::PathBuilder)> = Vec::new();
             let mut pictures = Vec::new();
+            // The blank a line was wrapped at belongs to neither line. The last line before a cut is
+            // shaped with it at its start: what follows moves back over it.
+            let blank = |g: &&cosmic_text::LayoutGlyph| run.text.get(g.start..g.end).is_some_and(|said| !said.is_empty() && said.trim().is_empty());
+            let wrapped = !run.rtl && run.glyphs.first().is_some_and(|g| g.start > 0);
+            let lead: f32 = if wrapped { run.glyphs.iter().take_while(blank).map(|g| g.w).sum() } else { 0. };
             for glyph in run.glyphs {
                 let rise = rises.get(glyph.metadata).copied().unwrap_or(0.);
                 let said = run.text.get(glyph.start..glyph.end).unwrap_or("");
@@ -294,7 +299,7 @@ impl Fonts {
                     self.short.borrow_mut().insert(format!("no font on this machine has {said:?}: it is drawn as an empty box"));
                 }
                 let key = CacheKey::new(glyph.font_id, glyph.glyph_id, glyph.font_size, (0., 0.), glyph.font_weight, glyph.cache_key_flags).0;
-                let (gx, gy) = (glyph.x + glyph.font_size * glyph.x_offset, run.line_y + glyph.y - glyph.font_size * glyph.y_offset - rise);
+                let (gx, gy) = (glyph.x - lead + glyph.font_size * glyph.x_offset, run.line_y + glyph.y - glyph.font_size * glyph.y_offset - rise);
                 let Some(commands) = cache.get_outline_commands(system, key).filter(|c| !c.is_empty()) else {
                     if !said.trim().is_empty() {
                         pictures.push(Glyph { font: glyph.font_id, id: glyph.glyph_id, size: glyph.font_size, weight: glyph.font_weight, x: gx, y: gy });
@@ -324,8 +329,8 @@ impl Fonts {
             for span in run.decorations {
                 let glyphs = run.glyphs.get(span.glyph_range.clone()).unwrap_or(&[]);
                 let Some(first) = glyphs.first() else { continue };
-                let x0 = glyphs.iter().map(|g| g.x).fold(f32::INFINITY, f32::min);
-                let x1 = glyphs.iter().map(|g| g.x + g.w).fold(f32::NEG_INFINITY, f32::max);
+                let x0 = glyphs.iter().map(|g| g.x).fold(f32::INFINITY, f32::min) - lead;
+                let x1 = glyphs.iter().map(|g| g.x + g.w).fold(f32::NEG_INFINITY, f32::max) - lead;
                 let (deco, fs) = (&span.data, span.font_size);
                 let line_y = run.line_y - rises.get(first.metadata).copied().unwrap_or(0.);
                 let thick = (fs / 14.).max(1.);
@@ -337,7 +342,7 @@ impl Fonts {
                 }
             }
             let paths = builders.into_iter().filter_map(|(m, pb)| pb.finish().map(|p| (m, p))).collect();
-            lines.push(Line { w: run.line_w, paths, pictures, marks });
+            lines.push(Line { w: run.line_w - lead, paths, pictures, marks });
         }
         Some(Shaped { lines, colors })
     }

@@ -1,6 +1,6 @@
 # Layout: auto layout, pins, absolute children, scrolling
 
-How a frame lays out what it holds, and how a child that is free in its frame follows it. In markup `<row>` and `<col>` are frames with `layout`, and `w=fill`, `w=hug`, `h=fill`, `h=hug` are the sizings.
+How a frame lays out what it holds, and how a child that is free in its frame follows it. In markup `<row>` and `<col>` are frames with `layout`, and `w=fill`, `w=hug`, `h=fill`, `h=hug` are the sizings. `w=50%` is that share of what the frame around it leaves inside its padding, worked out once, as the markup is read: it needs a frame whose own size is given (or fills one that has), else it becomes `fill` with a warning.
 
 ## Auto layout: let screens lay themselves out
 
@@ -8,7 +8,8 @@ You cannot measure text, so never stack things by guessing `y` values. Put them 
 `layout: "column"` (or `"row"`) and let the frame place them:
 
 - `gap` between children, `padding` as `[all]`, `[vertical, horizontal]` or `[top, right, bottom, left]`.
-- `justify` along the direction: `start` (default), `center`, `end`, `space_between`.
+- `justify` along the direction: `start` (default), `center`, `end`, `space_between`. There is no
+  `space_around` or `space_evenly`: markup reads them as `space_between` and warns; add `padding`.
 - `items` across it: `start` (default), `center`, `end`, `stretch`.
 - On a child: `w_sizing` / `h_sizing` of `fixed` (its `w`/`h`), `hug` (shrink to content: text's
   words, a laid-out frame's children; only a text, a sticky or a frame hugs) or `fill` (take the

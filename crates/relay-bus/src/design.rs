@@ -19,9 +19,11 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::marker::PhantomData;
 
+mod css;
 mod expect;
 mod fields;
 mod hints;
+mod icon_words;
 pub mod chart;
 pub mod draft;
 pub mod markup;
@@ -33,6 +35,7 @@ mod pins;
 mod read;
 mod solids;
 mod style;
+mod widgets;
 
 pub use expect::{Conflict, ConflictReason, Expect};
 pub use fields::{field_kinds, fit_written, plain_label, strip_controls, takes, Kinds, FIELDS};
@@ -43,6 +46,7 @@ pub use hints::{
 pub use motion::{Ease, Key, Motion, Pose, Timeline};
 pub use pins::{follow_axis, page_point, Pin};
 pub use read::{read_node, read_nodes, read_nodes_opt, write_node, write_nodes, write_nodes_opt};
+pub use icon_words::icons_for;
 pub use style::{
     color_ref, copy_id, copy_id_renamed, renamed, read_styles, read_styles_opt, write_styles, write_styles_opt, Removed, Style, StyleError, Styles,
     MAX_STYLES, STYLE_FIELDS,
@@ -199,6 +203,13 @@ pub const ICONS: &[&str] = &[
     "rotate-ccw", "repeat", "shuffle", "skip-forward", "skip-back", "volume", "maximize",
     "minimize", "plus-circle", "check-circle", "x-circle", "log-in", "user-plus", "sparkles",
     "timer", "history", "panel-left", "columns", "note", "puzzle", "pen-tool",
+    // Pointers, text, devices, places and the switched-off ones (2026-12-23).
+    "arrow-up-right", "arrow-down-left", "chevrons-up-down", "sort", "move", "circle", "square",
+    "bold", "italic", "underline", "align-left", "align-center", "align-right", "clipboard", "save",
+    "power", "loader", "bell-off", "mic-off", "video-off", "volume-off", "wifi-off", "bluetooth",
+    "monitor", "tablet", "watch", "bed", "building", "bike", "train", "ticket", "trophy", "crown",
+    "rocket", "bug", "rain", "snowflake", "wind", "mountain", "palette", "crop", "scan", "qr-code",
+    "split", "infinity", "hourglass", "bot", "message-square", "reply", "pin",
 ];
 
 /// How a connector runs between its ends.
@@ -2019,8 +2030,8 @@ impl Node {
     }
 
     /// The colours and the style this node names, each with the field a refusal names: `fill`,
-    /// `stroke`, `color`, `shadow`, `shadows`, `gradient`, `stroke_gradient`, `runs` (the `$`
-    /// left off a colour's name) or `style`.
+    /// `stroke`, `color`, `shadow`, `shadows`, `gradient`, `stroke_gradient`, `runs`, `model`,
+    /// `motion` (the `$` left off a colour's name) or `style`.
     pub fn names(&self) -> Vec<(&'static str, &str)> {
         let mut out = Vec::new();
         for (field, c) in [("fill", &self.fill), ("stroke", &self.stroke), ("color", &self.color)] {
@@ -2034,6 +2045,8 @@ impl Node {
         }
         out.extend(self.runs.iter().flatten().filter_map(|r| r.color.as_deref().and_then(color_ref)).map(|name| ("runs", name)));
         out.extend(self.model.iter().flat_map(|model| model.color_names()).map(|name| ("model", name)));
+        out.extend(self.motion.iter().flat_map(|m| &m.keys).flat_map(|k| [&k.fill, &k.stroke, &k.color])
+            .filter_map(|c| c.as_deref().and_then(color_ref)).map(|name| ("motion", name)));
         out.extend(self.style.as_deref().map(|style| ("style", style)));
         out
     }
@@ -2214,7 +2227,7 @@ mod tests {
         // A type error names its key (W16).
         let text = json!({"x": "12"}).as_object().unwrap().clone();
         let patched = r.patched(&text).unwrap();
-        assert_eq!(Node::check_update(&r, &text, &patched).unwrap_err(), "x: invalid type: string \"12\", expected f64");
+        assert_eq!(Node::check_update(&r, &text, &patched).unwrap_err(), "x: \"12\" is text; write the number alone, without quotes: 12");
     }
 
     /// B122: the weights the schema documents are the ones that validate.
@@ -2280,7 +2293,7 @@ mod tests {
             assert!(serde_json::from_value::<Node>(body.clone()).is_err(), "{body}");
             let node = Node::read(body).unwrap();
             let why = node.check_new().unwrap_err();
-            assert!(why.starts_with(&format!("{field}: invalid type: sequence, expected an object")), "{why}");
+            assert!(why.starts_with(field) && why.contains(": give an object: {") && why.ends_with("}, not a list"), "{why}");
         }
         // An object still reads, and null is none.
         let node: Node = serde_json::from_value(json!({"kind": "ellipse", "parent": "p", "arc": {"sweep": 90},

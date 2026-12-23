@@ -74,10 +74,10 @@ fn what_is_off_is_told_by_its_line_and_nothing_of_a_refused_markup_stays() {
     let (e, _root) = project();
     let design = ok(&e, "design.draw", json!({"project_id": 1, "markup": LOGIN}))["design_id"].as_i64().unwrap();
     let before = nodes(&e, design);
-    // A value the field does not take: design.apply's own refusal, by line.
-    let bad = refused(call(&e, "design.draw", json!({"design_id": design, "markup": "<frame id=a w=10 h=10>\n  <rect w=4 h=4 fill=red/>\n</frame>"})));
+    // What only design.apply can tell is its own refusal, by line.
+    let bad = refused(call(&e, "design.draw", json!({"design_id": design, "markup": "<frame id=a w=10 h=10>\n  <icon icon=qzxv size=16/>\n</frame>"})));
     assert_eq!(bad.code, "design.node_invalid");
-    assert!(bad.message.starts_with("line 2: add \"rect-") && bad.message.contains("fill"), "{}", bad.message);
+    assert!(bad.message.starts_with("line 2: add \"icon-") && bad.message.contains("icon"), "{}", bad.message);
     assert_eq!(bad.details.unwrap()["line"], 2);
     // A tag that is no node.
     let unknown = refused(call(&e, "design.draw", json!({"design_id": design, "markup": "<frame id=b w=10 h=10/>\n<marquee/>"})));
@@ -90,6 +90,11 @@ fn what_is_off_is_told_by_its_line_and_nothing_of_a_refused_markup_stays() {
     let warned: Vec<String> = serde_json::from_value(loose["warnings"].clone()).unwrap();
     assert_eq!(warned.len(), 4, "{warned:?}");
     assert_eq!((node(&e, design, "c")["w"].clone(), node(&e, design, "ellipse-4")["parent"].clone()), (json!(10.0), json!("c")));
+    // So is a value a field cannot hold: it alone is left out, and a web colour is read.
+    let kept = ok(&e, "design.draw", json!({"design_id": design, "markup": "<frame id=d w=10 h=10 fill=red>\n  <rect id=d1 w=4 h=4 fill=reddish/>\n</frame>"}));
+    assert_eq!(kept["warnings"].as_array().map(Vec::len), Some(1), "{}", kept["warnings"]);
+    assert!(kept["warnings"][0].as_str().unwrap().starts_with("line 2 <rect>: fill: \"reddish\""), "{}", kept["warnings"]);
+    assert_eq!((node(&e, design, "d")["fill"].clone(), node(&e, design, "d1")["w"].clone()), (json!("#FF0000"), json!(4.0)));
 }
 
 #[test]

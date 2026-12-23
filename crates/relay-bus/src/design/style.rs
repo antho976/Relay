@@ -21,6 +21,7 @@
 use super::fields::{casts_outer_only, fit_shadow};
 use super::hints::bad_value;
 use super::model::Model;
+use super::motion::{Key, Motion, MIN_MOTION_MS};
 use super::{
     field_hint, field_kinds, nearest, obj_opt, obj_vec_opt, parse_color, plain_label, takes, valid_id, Blend,
     Gradient, Node, NodeKind, NodeOp, Shadow, StrokeCap, StrokeJoin, TextAlign, TextCase, TextRun, MAX_COORD, MAX_ID,
@@ -538,7 +539,8 @@ enum Fix {
     /// The colour itself written in.
     Write(String),
     /// What holds it taken out: a field, one shadow of a list, one gradient stop (the gradient
-    /// with fewer than 2 left), or a run's colour (the run when it keeps no style of its own).
+    /// with fewer than 2 left), a run's colour (the run when it keeps no style of its own), or a
+    /// motion key's (the key when it sets nothing else, the motion when it no longer moves).
     Drop,
 }
 
@@ -550,6 +552,7 @@ struct Slots<'a> {
     gradients: [(&'static str, &'a mut Option<Gradient>); 2],
     runs: Option<&'a mut Option<Vec<TextRun>>>,
     model: Option<&'a mut Model>,
+    motion: Option<&'a mut Option<Motion>>,
 }
 
 fn node_slots(n: &mut Node) -> Slots<'_> {
@@ -560,6 +563,7 @@ fn node_slots(n: &mut Node) -> Slots<'_> {
         gradients: [("gradient", &mut n.gradient), ("stroke_gradient", &mut n.stroke_gradient)],
         runs: Some(&mut n.runs),
         model: n.model.as_deref_mut(),
+        motion: Some(&mut n.motion),
     }
 }
 
@@ -571,6 +575,7 @@ fn style_slots(s: &mut Style) -> Slots<'_> {
         gradients: [("gradient", &mut s.gradient), ("stroke_gradient", &mut s.stroke_gradient)],
         runs: None,
         model: None,
+        motion: None,
     }
 }
 
@@ -682,6 +687,29 @@ fn fix_colors(slots: Slots, fix: &mut dyn FnMut(&str) -> Fix) -> Vec<&'static st
         });
         if touched {
             changed.push("model");
+        }
+    }
+    if let Some(slot) = slots.motion {
+        if let Some(motion) = slot.as_mut() {
+            let mut touched = false;
+            motion.keys.retain_mut(|key| {
+                for colour in [&mut key.fill, &mut key.stroke, &mut key.color] {
+                    let Some(name) = colour.as_deref().and_then(color_ref) else { continue };
+                    match fix(name) {
+                        Fix::Keep => continue,
+                        Fix::Write(value) => *colour = Some(value),
+                        Fix::Drop => *colour = None,
+                    }
+                    touched = true;
+                }
+                *key != Key { ease: key.ease, ..Key::at(key.at_ms) }
+            });
+            if touched {
+                changed.push("motion");
+                if motion.keys.len() < 2 || motion.last_ms() < MIN_MOTION_MS {
+                    *slot = None;
+                }
+            }
         }
     }
     changed
@@ -1243,11 +1271,11 @@ mod tests {
         assert!(refuse(json!({"w": 1})).starts_with("w: not a style field; set it on each node (a style holds fill, gradient,"));
         assert_eq!(refuse(json!({"radus": 1})), "radus: not a style field; did you mean \"radius\"?");
         assert_eq!(refuse(json!({"background": "#fff"})), "background: not a style field; use fill");
-        assert!(refuse(json!({"font_size": "big"})).starts_with("font_size: invalid type: string \"big\""));
+        assert!(refuse(json!({"font_size": "big"})).starts_with("font_size: give a number from 1 to 1000, such as 16, not \"big\""));
         assert_eq!(refuse(json!({"font_size": 2000})), "font_size: 2000 is outside 1 to 1000");
         assert_eq!(refuse(json!({"font_weight": 70000})), "font_weight: 70000 is outside 1 to 1000");
         assert!(refuse(json!({"blend": "multiplyy"})).ends_with("did you mean \"multiply\"?"));
-        assert!(refuse(json!({"shadow": [0, 4, 8, 0, "#000"]})).starts_with("shadow: invalid type: sequence"));
+        assert!(refuse(json!({"shadow": [0, 4, 8, 0, "#000"]})).ends_with("spread, color, inset}, not a list"));
         assert!(refuse(json!({"radius": 2, "gradient": {"stops": []}})).starts_with("gradient: give 2 to 8 stops"));
     }
 
@@ -1421,6 +1449,39 @@ mod tests {
         let stale = node(json!({"parent": "p", "kind": "image", "src": "0123456789abcdef.png", "w": 4, "h": 4, "fill": "$a"}));
         let detach = Styles::detach(&stale, "a", &Removed::Color("#123456".into())).unwrap();
         assert_eq!(Value::Object(detach), json!({"fill": "#123456"}));
+    }
+
+    /// A motion's keys name the design's colours: an unknown one is refused by name, a pose is
+    /// taken of the colour itself, a deleted one is written into the keys that named it, and a
+    /// lenient re-add loses only what a missing one set.
+    #[test]
+    fn a_motion_key_names_a_colour() {
+        let styles = Styles { colors: BTreeMap::from([("accent".into(), "#2060C0".into())]), styles: BTreeMap::new() };
+        let moving = |keys: Value| node(json!({"parent": "p", "kind": "rect", "motion": {"ease": "linear", "keys": keys}}));
+        let n = moving(json!([{"at_ms": 0, "fill": "#000000", "dy": 8}, {"at_ms": 400, "fill": "$accent"}]));
+        assert_eq!((n.validate(), styles.check(&n), n.names()), (Ok(()), Ok(()), vec![("motion", "accent")]));
+        let drawn = styles.resolve(&n);
+        assert_eq!(drawn.motion.as_ref().unwrap().pose(400.0).fill, Some([0x20, 0x60, 0xC0, 255]));
+        assert_eq!(drawn.motion.as_ref().unwrap().pose(200.0).fill, Some([0x10, 0x30, 0x60, 255]));
+
+        let typo = moving(json!([{"at_ms": 0, "stroke": "$acent"}, {"at_ms": 400, "stroke": "#FFF"}]));
+        let why = styles.check(&typo).unwrap_err();
+        assert_eq!((why.code, why.why.as_str()), ("style_not_found", "motion: the design has no colour $acent; did you mean $accent?"));
+
+        let detach = Styles::detach(&n, "accent", &Removed::Color("#2060C0".into())).unwrap();
+        assert_eq!(detach.keys().map(String::as_str).collect::<Vec<_>>(), ["motion"]);
+        let kept = n.patched(&detach).unwrap();
+        assert_eq!(kept.motion.as_ref().unwrap().keys[1].fill.as_deref(), Some("#2060C0"));
+        assert_eq!((kept.names(), &kept.motion), (vec![], &drawn.motion), "it moves as it did");
+
+        // Missing: the key goes when it set nothing else, the motion when one key is left.
+        let mut three = moving(json!([{"at_ms": 0, "dy": 8, "fill": "$gone"}, {"at_ms": 200, "fill": "$gone"}, {"at_ms": 400, "dy": 0}]));
+        assert_eq!(styles.forget_missing(&mut three), ["motion"]);
+        let left = &three.motion.as_ref().unwrap().keys;
+        assert_eq!((left.len(), left[0].dy, left[0].fill.as_deref(), left[1].at_ms), (2, Some(8.0), None, 400.0));
+        let mut one = moving(json!([{"at_ms": 0, "fill": "$gone"}, {"at_ms": 400, "fill": "#FFF"}]));
+        styles.forget_missing(&mut one);
+        assert_eq!(one.motion, None);
     }
 
     /// Bus-styles: a lenient re-add loses only what names something missing.

@@ -12,8 +12,10 @@
 //! on needs the tree, and is the client's (`relay_client::design::motion`).
 
 use super::{color_ref, obj_vec, parse_color, Arc, Gradient, GradientKind, Node, NodeKind, MAX_COORD};
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use schemars::{json_schema, JsonSchema, Schema, SchemaGenerator};
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::borrow::Cow;
 
 /// Most keys one motion holds.
 pub const MAX_KEYS: usize = 64;
@@ -28,25 +30,130 @@ pub const MAX_SCALE: f64 = 100.0;
 /// How far outside its box a motion's `origin` may sit, in box widths and heights.
 pub const MAX_ORIGIN: f64 = 10.0;
 
-/// How a move speeds up and slows down between two keys, as CSS names them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-#[schemars(rename = "DesignEase")]
+/// How a move speeds up and slows down between two keys. Written as a string: a name CSS gives,
+/// a curve of its own (`"cubic-bezier(0.2, 0, 0, 1)"`) or a spring (`"spring"`,
+/// `"spring(0.5)"`), so a build that knows fewer reads the node and sets its motion aside.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Ease {
     Linear,
-    /// CSS `ease`, cubic-bezier(0.25, 0.1, 0.25, 1): the default.
-    #[serde(rename = "ease")]
     Standard,
-    /// cubic-bezier(0.42, 0, 1, 1): departures.
     EaseIn,
-    /// cubic-bezier(0, 0, 0.58, 1): arrivals.
     EaseOut,
-    /// cubic-bezier(0.42, 0, 0.58, 1).
     EaseInOut,
-    /// cubic-bezier(0.34, 1.56, 0.64, 1): goes a little past and settles; pops and bounces.
     Overshoot,
-    /// Holds the key's values until the next key, then jumps: blinks, frame by frame.
     Hold,
+    /// A cubic-bezier's `[x1, y1, x2, y2]` in thousandths, the x's 0 to 1 and the y's within ±4.
+    Cubic([i16; 4]),
+    /// A spring let go at the key and at rest by the next; its bounce in hundredths, 0 (none) to
+    /// 80.
+    Spring(u8),
+}
+
+/// The bounce of a plain `"spring"`, in hundredths: 5% past its end, once.
+const SPRING: u8 = 30;
+/// The bounciest spring, in hundredths.
+const MAX_BOUNCE: u8 = 80;
+/// How far above or below its ends a cubic-bezier's control point may sit.
+const MAX_CURVE_Y: f64 = 4.0;
+
+/// The eases that are a name, each as it is written and what it is.
+const EASES: [(&str, Ease, &str); 8] = [
+    ("linear", Ease::Linear, "Even speed: spinners, marquees."),
+    ("ease", Ease::Standard, "CSS `ease`, cubic-bezier(0.25, 0.1, 0.25, 1): the default."),
+    ("ease_in", Ease::EaseIn, "cubic-bezier(0.42, 0, 1, 1): departures."),
+    ("ease_out", Ease::EaseOut, "cubic-bezier(0, 0, 0.58, 1): arrivals."),
+    ("ease_in_out", Ease::EaseInOut, "cubic-bezier(0.42, 0, 0.58, 1)."),
+    ("overshoot", Ease::Overshoot, "cubic-bezier(0.34, 1.56, 0.64, 1): goes a little past and settles; pops and bounces."),
+    ("hold", Ease::Hold, "Holds the key's values until the next key, then jumps: blinks, frame by frame."),
+    ("spring", Ease::Spring(SPRING), "A spring that settles by the next key, swinging a little past: spring(0.3)."),
+];
+
+impl Ease {
+    /// The ease `text` writes. `None` when it is no ease at all; `Err` for a curve or a spring
+    /// whose numbers are wrong.
+    fn read(text: &str) -> Option<Result<Ease, String>> {
+        if let Some((_, ease, _)) = EASES.iter().find(|(name, ..)| *name == text) {
+            return Some(Ok(*ease));
+        }
+        let (name, numbers) = text.trim().strip_suffix(')')?.split_once('(')?;
+        let numbers: Option<Vec<f64>> = numbers.split(',').map(|n| n.trim().parse().ok().filter(|n: &f64| n.is_finite())).collect();
+        let numbers = numbers.unwrap_or_default();
+        Some(match name.trim() {
+            "cubic-bezier" | "cubic_bezier" => match numbers[..] {
+                [x1, y1, x2, y2] if [x1, x2].iter().all(|x| (0.0..=1.0).contains(x)) && [y1, y2].iter().all(|y| y.abs() <= MAX_CURVE_Y) => {
+                    Ok(Ease::Cubic([x1, y1, x2, y2].map(|n| (n * 1000.0).round() as i16)))
+                }
+                _ => Err(format!("{text:?}: write \"cubic-bezier(x1, y1, x2, y2)\" with x1 and x2 from 0 to 1 and y1 and y2 within ±{MAX_CURVE_Y}, such as \"cubic-bezier(0.2, 0, 0, 1)\"")),
+            },
+            "spring" => match numbers[..] {
+                [bounce] if (0.0..=f64::from(MAX_BOUNCE) / 100.0).contains(&bounce) => Ok(Ease::Spring((bounce * 100.0).round() as u8)),
+                _ => Err(format!("{text:?}: write \"spring\", or \"spring(b)\" with its bounce b from 0 (none) to {}", f64::from(MAX_BOUNCE) / 100.0)),
+            },
+            _ => return None,
+        })
+    }
+}
+
+impl std::fmt::Display for Ease {
+    /// As it is written in a motion.
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        if let Some((name, ..)) = EASES.iter().find(|(_, ease, _)| ease == self) {
+            return f.write_str(name);
+        }
+        match self {
+            Ease::Cubic(points) => {
+                let [x1, y1, x2, y2] = points.map(|n| f64::from(n) / 1000.0);
+                write!(f, "cubic-bezier({x1}, {y1}, {x2}, {y2})")
+            }
+            Ease::Spring(bounce) => write!(f, "spring({})", f64::from(*bounce) / 100.0),
+            _ => Ok(()),
+        }
+    }
+}
+
+impl Serialize for Ease {
+    fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        to.collect_str(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for Ease {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Ease, D::Error> {
+        const NAMES: [&str; EASES.len()] = {
+            let mut names = [""; EASES.len()];
+            let mut i = 0;
+            while i < names.len() {
+                names[i] = EASES[i].0;
+                i += 1;
+            }
+            names
+        };
+        let text = String::deserialize(from)?;
+        match Ease::read(&text) {
+            Some(ease) => ease.map_err(D::Error::custom),
+            None => Err(D::Error::unknown_variant(&text, &NAMES)),
+        }
+    }
+}
+
+impl JsonSchema for Ease {
+    fn schema_name() -> Cow<'static, str> {
+        "DesignEase".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        let mut one_of: Vec<serde_json::Value> =
+            EASES.iter().map(|(name, _, what)| serde_json::json!({"type": "string", "const": name, "description": what})).collect();
+        one_of.push(serde_json::json!({
+            "type": "string",
+            "pattern": "^(cubic-bezier|spring)\\(.+\\)$",
+            "description": "A curve of its own, as CSS writes it (\"cubic-bezier(0.2, 0, 0, 1)\", the x's 0 to 1), or a spring by its bounce, 0 to 0.8 (\"spring(0.5)\").",
+        }));
+        json_schema!({
+            "oneOf": one_of,
+            "description": "How a move speeds up and slows down between two keys: a name CSS gives, a cubic-bezier or a spring.",
+        })
+    }
 }
 
 /// One moment of a node's motion: how it looks `at_ms` into its timeline. A key names only what
@@ -90,14 +197,14 @@ pub struct Key {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 0, max = 1))]
     pub opacity: Option<f64>,
-    /// Shown instead of its fill and gradient: `#RGB`, `#RRGGBB` or `#RRGGBBAA` (a key takes no
-    /// `$name` colour).
+    /// Shown instead of its fill and gradient: `#RGB`, `#RRGGBB`, `#RRGGBBAA` or a
+    /// `$name` the design names.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fill: Option<String>,
-    /// Shown instead of its stroke colour: `#RGB`, `#RRGGBB` or `#RRGGBBAA`.
+    /// Shown instead of its stroke colour, as `fill` is written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stroke: Option<String>,
-    /// Shown instead of its text colour: `#RGB`, `#RRGGBB` or `#RRGGBBAA`.
+    /// Shown instead of its text colour, as `fill` is written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
     /// Layer blur in px, 0 to 200, instead of its own.
@@ -183,9 +290,10 @@ pub struct Pose {
 const PROPERTIES: &str = "dx, dy, rotate, scale, scale_x, scale_y, opacity, fill, stroke, color, blur, sweep, angle, trim";
 
 /// A motion's values, for a `kind` node: 2 to 64 keys in time order within 0 to 600000 ms, the
-/// last at 50 ms or later, each setting something within its range, colours literal, `sweep` only
+/// last at 50 ms or later, each setting something within its range, `sweep` only
 /// on an ellipse and `trim` only on a line or path, and an origin within ±10. Messages start with
-/// the field (`motion.keys[1].at_ms: …`). Whether a kind moves at all (not a page) is a written
+/// the field (`motion.keys[1].at_ms: …`). A `$name` colour is the design's to know
+/// (`Styles::check`), and `Styles::resolve` writes its colour in before a pose is taken. Whether a kind moves at all (not a page) is a written
 /// rule, in the fields table.
 pub fn check(kind: NodeKind, m: &Motion) -> Result<(), String> {
     let n = m.keys.len();
@@ -238,10 +346,9 @@ fn check_key(kind: NodeKind, i: usize, key: &Key) -> Result<(), String> {
     }
     for (field, colour) in colours {
         match colour.as_deref() {
-            Some(c) if color_ref(c).is_some() => {
-                return Err(format!("motion.keys[{i}].{field}: {c:?}: a key takes a colour itself (#RGB, #RRGGBB or #RRGGBBAA), not a $name"))
+            Some(c) if parse_color(c).is_none() && color_ref(c).is_none() => {
+                return Err(format!("motion.keys[{i}].{field}: {c:?} is not #RGB, #RRGGBB, #RRGGBBAA or a $name of the design"))
             }
-            Some(c) if parse_color(c).is_none() => return Err(format!("motion.keys[{i}].{field}: {c:?} is not #RGB, #RRGGBB or #RRGGBBAA")),
             _ => {}
         }
     }
@@ -274,7 +381,7 @@ const EASE_EPSILON: f64 = 1e-7;
 
 impl Ease {
     /// Its cubic-bezier's control points `[x1, y1, x2, y2]`, as CSS gives them; `None` for `hold`,
-    /// which steps.
+    /// which steps, and a spring.
     fn bezier(self) -> Option<[f64; 4]> {
         match self {
             Ease::Linear => Some([0.0, 0.0, 1.0, 1.0]),
@@ -283,22 +390,38 @@ impl Ease {
             Ease::EaseOut => Some([0.0, 0.0, 0.58, 1.0]),
             Ease::EaseInOut => Some([0.42, 0.0, 0.58, 1.0]),
             Ease::Overshoot => Some([0.34, 1.56, 0.64, 1.0]),
-            Ease::Hold => None,
+            Ease::Cubic(points) => Some(points.map(|n| f64::from(n) / 1000.0)),
+            Ease::Hold | Ease::Spring(_) => None,
         }
     }
 
-    /// How far a move has gone (0 to 1, and past 1 for a while under `overshoot`) once `u` of its
+    /// How far a move has gone (0 to 1, and past 1 for a while under `overshoot` or a spring) once `u` of its
     /// time has passed (0 to 1, clamped): the cubic-bezier solved along time by Newton's method,
     /// with bisection where that stalls, to 1e-7. Every ease gives 0 at 0 and 1 at 1; `hold` stays
     /// at 0 until the end.
     pub fn apply(self, u: f64) -> f64 {
         let u = if u.is_nan() { 0.0 } else { u.clamp(0.0, 1.0) };
         match self.bezier() {
-            None => if u >= 1.0 { 1.0 } else { 0.0 },
+            None => match self {
+                Ease::Spring(bounce) if u < 1.0 => spring(f64::from(bounce) / 100.0, u) / spring(f64::from(bounce) / 100.0, 1.0),
+                _ => if u >= 1.0 { 1.0 } else { 0.0 },
+            },
             Some(_) if self == Ease::Linear || u == 0.0 || u == 1.0 => u,
             Some([x1, y1, x2, y2]) => bezier(y1, y2, solve(x1, x2, u)),
         }
     }
+}
+
+/// Where a spring let go at 0 and drawn to 1 is once `u` of its time has passed: damped by 1 less
+/// its `bounce` (critically at 0) and stiff enough that a thousandth of its swing is left at 1.
+fn spring(bounce: f64, u: f64) -> f64 {
+    let decay = 1000f64.ln();
+    if bounce <= 0.0 {
+        return 1.0 - (-decay * u).exp() * (1.0 + decay * u);
+    }
+    let damping = 1.0 - bounce;
+    let swing = decay / damping * (1.0 - damping * damping).sqrt();
+    1.0 - (-decay * u).exp() * ((swing * u).cos() + decay / swing * (swing * u).sin())
 }
 
 /// One coordinate, at `s` (0 to 1), of a cubic-bezier from 0 to 1 whose control points have the
@@ -595,9 +718,23 @@ mod tests {
         assert!(node("page", json!({"timeline": {}})).is_ok(), "a page keeps time too");
         // Every ease reads by its CSS name.
         for (name, ease) in [("linear", Ease::Linear), ("ease", Ease::Standard), ("ease_in", Ease::EaseIn), ("ease_out", Ease::EaseOut),
-            ("ease_in_out", Ease::EaseInOut), ("overshoot", Ease::Overshoot), ("hold", Ease::Hold)] {
+            ("ease_in_out", Ease::EaseInOut), ("overshoot", Ease::Overshoot), ("hold", Ease::Hold), ("spring", Ease::Spring(30)),
+            ("spring(0.5)", Ease::Spring(50)), ("spring(0)", Ease::Spring(0)), ("cubic-bezier(0.2, 0, 0, 1)", Ease::Cubic([200, 0, 0, 1000])),
+            ("cubic-bezier(0.68, -0.6, 0.32, 1.6)", Ease::Cubic([680, -600, 320, 1600]))] {
             assert_eq!(serde_json::from_value::<Ease>(json!(name)).unwrap(), ease);
             assert_eq!(serde_json::to_value(ease).unwrap(), name);
+        }
+        for (written, name) in [("cubic_bezier(.2,0,0,1)", "cubic-bezier(0.2, 0, 0, 1)"), ("spring( 0.30 )", "spring")] {
+            assert_eq!(serde_json::from_value::<Ease>(json!(written)).unwrap().to_string(), name);
+        }
+        for (bad, why) in [
+            ("cubic-bezier(2, 0, 0, 1)", "\"cubic-bezier(2, 0, 0, 1)\": write \"cubic-bezier(x1, y1, x2, y2)\" with x1 and x2 from 0 to 1"),
+            ("cubic-bezier(0, 1)", "\"cubic-bezier(0, 1)\": write \"cubic-bezier(x1, y1, x2, y2)\""),
+            ("spring(2)", "\"spring(2)\": write \"spring\", or \"spring(b)\" with its bounce b from 0 (none) to 0.8"),
+            ("steps(4)", "unknown variant `steps(4)`, expected one of `linear`, `ease`, `ease_in`"),
+        ] {
+            let said = serde_json::from_value::<Ease>(json!(bad)).unwrap_err().to_string();
+            assert!(said.starts_with(why), "{said}");
         }
     }
 
@@ -615,9 +752,9 @@ mod tests {
             ("rect", keys(json!([{"at_ms": 0, "opacity": 0}, {"at_ms": 700000, "opacity": 1}])), "motion.keys[1].at_ms: 700000 is outside 0 to 600000"),
             ("rect", keys(json!([{"at_ms": 0}, {"at_ms": 500, "opacity": 1}])), &format!("motion.keys[0]: name something to animate ({PROPERTIES})")),
             ("rect", keys(json!([{"at_ms": 0, "opacity": 1.5}, {"at_ms": 500, "opacity": 1}])), "motion.keys[0].opacity: 1.5 is outside 0 to 1"),
-            ("rect", keys(json!([{"at_ms": 0, "fill": "red"}, {"at_ms": 500, "fill": "#fff"}])), "motion.keys[0].fill: \"red\" is not #RGB, #RRGGBB or #RRGGBBAA"),
-            ("rect", keys(json!([{"at_ms": 0, "fill": "$accent"}, {"at_ms": 500, "fill": "#fff"}])),
-                "motion.keys[0].fill: \"$accent\": a key takes a colour itself (#RGB, #RRGGBB or #RRGGBBAA), not a $name"),
+            ("rect", keys(json!([{"at_ms": 0, "fill": "red"}, {"at_ms": 500, "fill": "#fff"}])), "motion.keys[0].fill: \"red\" is not #RGB, #RRGGBB, #RRGGBBAA or a $name of the design"),
+            ("rect", keys(json!([{"at_ms": 0, "fill": "$no such"}, {"at_ms": 500, "fill": "#fff"}])),
+                "motion.keys[0].fill: \"$no such\" is not #RGB, #RRGGBB, #RRGGBBAA or a $name of the design"),
             ("rect", keys(json!([{"at_ms": 0, "dx": 2e6}, {"at_ms": 500, "dx": 0}])), "motion.keys[0].dx: 2000000 is outside -1000000 to 1000000"),
             ("rect", keys(json!([{"at_ms": 0, "rotate": 4000}, {"at_ms": 500, "rotate": 0}])), "motion.keys[0].rotate: 4000 is outside -3600 to 3600"),
             ("rect", keys(json!([{"at_ms": 0, "scale": -1}, {"at_ms": 500, "scale": 1}])), "motion.keys[0].scale: -1 is outside 0 to 100"),
@@ -758,6 +895,23 @@ mod tests {
             assert_eq!((r, b), (255, 0), "{t}: red stays red, blue stays out");
         }
         assert_eq!(pop.pose(60.0).fill.unwrap()[3], 255, "alpha clamps at 1 while it overshoots");
+    }
+
+    /// A spring starts at rest, ends on its mark, goes past it more the bouncier it is (not at all
+    /// at 0), and a curve of its own is the CSS one of its numbers.
+    #[test]
+    fn springs_settle_and_curves_are_css() {
+        let peak = |bounce: u8| (0..=1000).map(|i| Ease::Spring(bounce).apply(f64::from(i) / 1000.0)).fold(0.0, f64::max);
+        for bounce in 0..=MAX_BOUNCE {
+            let ease = Ease::Spring(bounce);
+            assert_eq!((ease.apply(0.0), ease.apply(1.0)), (0.0, 1.0));
+            assert!(ease.apply(0.01) < 0.12 && (ease.apply(0.999) - 1.0).abs() < 0.005, "{bounce}: no jump at either end");
+        }
+        assert!(peak(0) <= 1.0 && (1.04..1.06).contains(&peak(30)) && (1.15..1.18).contains(&peak(50)) && peak(80) < 1.6);
+        for u in [0.1, 0.25, 0.5, 0.75, 0.9] {
+            assert!(near(Ease::Cubic([250, 100, 250, 1000]).apply(u), Ease::Standard.apply(u)));
+        }
+        assert!((Ease::Cubic([680, -600, 320, 1600]).apply(0.1)) < 0.0, "a curve may pull back first");
     }
 
     /// Every ease meets 0 at the start and 1 at the end, the CSS curves give CSS's values, all but

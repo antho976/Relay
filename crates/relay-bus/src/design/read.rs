@@ -241,7 +241,7 @@ mod tests {
         assert_eq!((both.w, both.extra.get("width")), (10.0, Some(&json!(320))));
         assert_eq!(both.check_new().unwrap_err(), "w: give w or width, not both");
         let unread = Node::read(json!({"kind": "frame", "parent": "p", "width": "wide"})).unwrap();
-        assert!(unread.check_new().unwrap_err().starts_with("width: invalid type"), "{:?}", unread.check_new());
+        assert!(unread.check_new().unwrap_err().starts_with("width: give a number"), "{:?}", unread.check_new());
     }
 
     #[test]

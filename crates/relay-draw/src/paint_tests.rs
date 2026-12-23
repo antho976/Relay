@@ -117,6 +117,19 @@ fn a_text_cut_at_its_last_line_ends_in_an_ellipsis() {
     assert_eq!(dark_in(&d, Rect::new(10., 28., 130., 12.)), 0, "words that fit are not cut");
 }
 
+/// The blank a cut text's last line was wrapped at is not drawn at its start.
+#[test]
+fn a_cut_texts_last_line_starts_where_the_others_do() {
+    let p = page(json!([
+        {"id": "page-1", "kind": "page", "fill": "#FFFFFF"},
+        {"id": "t", "kind": "text", "parent": "page-1", "x": 10, "y": 10, "w": 100, "text": "HHHH HHHH HHHH", "font_size": 24, "line_height": 1.5, "color": "#000000", "max_lines": 2},
+    ]));
+    let d = draw(&p, Rect::new(0., 0., 200., 100.), 1.);
+    let stem = |y: f64| dark_in(&d, Rect::new(10., y, 6., 36.));
+    assert!(stem(10.) > 20, "the first line's first stem: {}", stem(10.));
+    assert_eq!(stem(10.), stem(46.));
+}
+
 /// A mover is drawn where its pose puts it, with what it holds, in the looks the pose gives;
 /// a line is drawn as far as its trim.
 #[test]

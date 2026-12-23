@@ -1,14 +1,16 @@
 //! What an agent's `design.apply` does in one call at the MCP door, beyond the op itself: picture
 //! what the list changed (`render`), so a change and a look at it are one tool call, not two; and
 //! send a list the engine refused again with only its corrections (`fix`, `drop`), so one bad
-//! edit of a hundred costs that edit, not the hundred again. Both are this server's, for the
+//! edit of a hundred costs that edit, not the hundred again. And which screens a picture shows too
+//! small to read, to be pictured again one by one ([`Closer`]). All are this server's, for the
 //! session it serves: the engine's `design.apply` and `design.render` are unchanged.
 
 use relay_bus::ops::design::{
-    MotionChecks, RENDER_BOXES_MAX, RENDER_FRAMES_MAX, RENDER_FRAMES_MIN, RENDER_NODES_MAX, RENDER_SCALE_MAX, RENDER_SCALE_MIN, RENDER_SIDE_MAX,
+    MotionChecks, RENDER_BOXES_MAX, RENDER_FRAMES_MAX, RENDER_FRAMES_MIN, RENDER_NODES_MAX, RENDER_SCALE_MAX, RENDER_SCALE_MIN, RENDER_SIDE_DEFAULT, RENDER_SIDE_MAX,
     RENDER_SIDE_MIN, RENDER_TIMEOUT_MAX_MS, RENDER_TIMEOUT_MIN_MS,
 };
 use serde_json::{json, Map, Value};
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, PoisonError};
 
 /// The last list the engine refused, by design, as it was sent: what `fix` and `drop` correct.
@@ -236,6 +238,74 @@ pub(crate) fn render_payload(mut options: Map<String, Value>, applied: &Value) -
     Value::Object(options)
 }
 
+/// Below this many picture pixels a page px, a picture's words cannot be read: 13 px text is
+/// under 8.
+const READABLE: f64 = 0.6;
+/// Most screens pictured again on their own after one picture that shows them too small.
+pub(crate) const CLOSER_MAX: usize = 6;
+
+/// A picture that came out too small to read its words, and what it was asked of.
+pub(crate) struct Closer<'a> {
+    asked: &'a Value,
+    pub page: &'a Value,
+    pub scale: f64,
+}
+
+impl<'a> Closer<'a> {
+    /// `None` for a picture that reads, a contact sheet, or no picture.
+    pub(crate) fn of(asked: &'a Value, shown: &'a Value) -> Option<Closer<'a>> {
+        let scale = shown["scale"].as_f64().filter(|scale| *scale < READABLE)?;
+        (shown.pointer("/png/path").is_some_and(Value::is_string) && asked["frames"].is_null()).then_some(Closer { asked, page: &shown["page"], scale })
+    }
+
+    /// Whether the caller set the size: their choice stands, and the screens are only named.
+    pub(crate) fn sized(&self) -> bool {
+        !self.asked["scale"].is_null() || !self.asked["max_side"].is_null()
+    }
+
+    /// The screens of the page it shows that read larger on their own: the frames straight on it
+    /// that are not hidden, in the design's order, each as its id and its name. `nodes` are the
+    /// page's; `changed` the ids a `since_rev` picture was of.
+    pub(crate) fn screens(&self, nodes: &[Value], changed: Option<&[Value]>) -> Vec<(String, Option<String>)> {
+        let page = self.page.as_str().unwrap_or_default();
+        let parents: HashMap<&str, &str> = nodes.iter().filter_map(|n| Some((n["id"].as_str()?, n["parent"].as_str()?))).collect();
+        // What the picture was of, each as the layer straight on the page it is in; the whole
+        // page when it names none, or when the page itself changed.
+        let asked = self.asked["nodes"].as_array().map(Vec::as_slice).or(changed).unwrap_or_default();
+        let ids = || asked.iter().filter_map(Value::as_str);
+        let of: HashSet<&str> = ids().filter_map(|id| {
+            std::iter::successors(Some(id), |id| parents.get(id).copied()).take(nodes.len() + 1).find(|id| parents.get(id) == Some(&page))
+        }).collect();
+        let whole = of.is_empty() || ids().any(|id| id == page);
+        nodes.iter()
+            .filter(|n| n["parent"] == *self.page && n["kind"] == "frame" && n["hidden"] != true)
+            .filter(|n| whole || n["id"].as_str().is_some_and(|id| of.contains(id)))
+            .filter(|n| {
+                let side = n["w"].as_f64().unwrap_or(0.0).max(n["h"].as_f64().unwrap_or(0.0));
+                side <= 0.0 || (f64::from(RENDER_SIDE_DEFAULT) / side).min(1.0) > self.scale * 1.25
+            })
+            .filter_map(|n| Some((n["id"].as_str()?.to_string(), n["name"].as_str().map(str::to_string))))
+            .collect()
+    }
+
+    /// The design.render payload of one of its screens.
+    pub(crate) fn one(&self, id: &str) -> Value {
+        let mut ask = json!({"design_id": self.asked["design_id"], "nodes": [id], "boxes_limit": 0});
+        if !self.asked["at_ms"].is_null() {
+            ask["at_ms"] = self.asked["at_ms"].clone();
+        }
+        ask
+    }
+
+    /// The line that names `screens` no picture of their own came for; `None` when there are none.
+    pub(crate) fn rest(&self, screens: &[(String, Option<String>)]) -> Option<String> {
+        let names: Vec<String> = screens.iter().take(RENDER_NODES_MAX).map(|(id, _)| json!(id).to_string()).collect();
+        (!names.is_empty()).then(|| format!(
+            "At scale {:.2} small words cannot be read. For a readable picture, call design.render with \"nodes\" of one of: {}.",
+            self.scale, names.join(", ")))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -274,6 +344,44 @@ mod tests {
         assert_eq!(render_payload(Map::new(), &applied), json!({"design_id": 3, "since_rev": 8, "boxes_limit": 0}));
         let named = json!({"nodes": ["card"], "boxes_limit": 50}).as_object().unwrap().clone();
         assert_eq!(render_payload(named, &applied), json!({"design_id": 3, "nodes": ["card"], "boxes_limit": 50}));
+    }
+
+    /// A page of several screens is pictured too small to read: which of them are pictured again.
+    #[test]
+    fn a_small_picture_names_its_screens() {
+        let shown = json!({"page": "p", "scale": 0.31, "png": {"path": "/x.png"}});
+        let frame = |id: &str, parent: &str, w: u32, h: u32| json!({"id": id, "parent": parent, "kind": "frame", "name": id.to_uppercase(), "w": w, "h": h});
+        let mut nodes = vec![json!({"id": "p", "kind": "page"})];
+        nodes.extend(["a", "b", "c"].map(|id| frame(id, "p", 1440, 900)));
+        nodes.push(frame("long", "p", 1440, 6000));
+        nodes.push(json!({"id": "note", "parent": "p", "kind": "sticky", "w": 200, "h": 200}));
+        nodes.push(json!({"id": "gone", "parent": "p", "kind": "frame", "hidden": true}));
+        nodes.extend([frame("card", "b", 300, 200), frame("row", "card", 300, 40)]);
+        let ids = |asked: Value, changed: Option<Value>| -> Vec<String> {
+            let changed = changed.as_ref().and_then(Value::as_array).map(Vec::as_slice);
+            Closer::of(&asked, &shown).unwrap().screens(&nodes, changed).into_iter().map(|(id, _)| id).collect()
+        };
+        assert_eq!(ids(json!({"design_id": 1}), None), ["a", "b", "c"], "one too long to read larger alone, a note and a hidden one are not");
+        assert_eq!(ids(json!({"design_id": 1, "nodes": ["c", "row"]}), None), ["b", "c"]);
+        assert_eq!(ids(json!({"design_id": 1, "since_rev": 3}), Some(json!(["card", "a"]))), ["a", "b"]);
+        assert_eq!(ids(json!({"design_id": 1, "since_rev": 3}), Some(json!(["p", "a"]))), ["a", "b", "c"], "the page is new");
+        assert_eq!(ids(json!({"design_id": 1, "since_rev": 3}), Some(json!([]))), ["a", "b", "c"], "only a colour changed");
+
+        let asked = json!({"design_id": 1, "at_ms": 400});
+        let closer = Closer::of(&asked, &shown).unwrap();
+        assert_eq!(closer.one("a"), json!({"design_id": 1, "nodes": ["a"], "boxes_limit": 0, "at_ms": 400}));
+        assert!(!closer.sized() && Closer::of(&json!({"max_side": 900}), &shown).unwrap().sized());
+        assert_eq!(closer.rest(&[("a".into(), None), ("b".into(), None)]).unwrap(),
+            "At scale 0.31 small words cannot be read. For a readable picture, call design.render with \"nodes\" of one of: \"a\", \"b\".");
+        assert_eq!(closer.rest(&[]), None);
+
+        for (asked, shown) in [
+            (json!({}), json!({"page": "p", "scale": 0.8, "png": {"path": "/x.png"}})),
+            (json!({"png": false}), json!({"page": "p", "scale": 0.3, "png": null})),
+            (json!({"frames": 6}), shown.clone()),
+        ] {
+            assert!(Closer::of(&asked, &shown).is_none(), "{asked}");
+        }
     }
 
     #[test]

@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 pub const MAX_CHART_LABELS: usize = 100;
 pub const MAX_CHART_SERIES: usize = 8;
 pub const MAX_CHART_LABEL: usize = 64;
+/// Most lines across a chart at a value (`marks`).
+pub const MAX_CHART_MARKS: usize = 8;
 
 /// What a chart draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -21,12 +23,21 @@ pub enum ChartKind {
     Area,
     Donut,
     Pie,
+    /// A web: a spoke per label, an outline per series.
+    Radar,
+    /// A square per value, a row per series, the stronger its colour the higher.
+    Heatmap,
 }
 
 impl ChartKind {
     /// Whether it has axes: a bar, line or area chart.
     pub fn has_axes(self) -> bool {
         matches!(self, ChartKind::Bar | ChartKind::Line | ChartKind::Area)
+    }
+
+    /// Whether it is a ring of slices, each a label's share of the first series: a donut or pie.
+    pub fn is_ring(self) -> bool {
+        matches!(self, ChartKind::Donut | ChartKind::Pie)
     }
 }
 
@@ -39,9 +50,13 @@ pub struct Series {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     #[schemars(length(max = MAX_CHART_LABEL))]
     pub name: String,
-    /// One per label.
+    /// One per label; `null` where there is none: a line breaks there, a bar is left out.
     #[schemars(length(min = 1, max = MAX_CHART_LABELS))]
-    pub values: Vec<f64>,
+    pub values: Vec<Option<f64>>,
+    /// In a bar, line or area chart, how this series is drawn when not as the chart is: a
+    /// `line` over bars.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<ChartKind>,
     /// Default: the palette's next.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
@@ -50,6 +65,21 @@ pub struct Series {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = MAX_CHART_LABELS))]
     pub colors: Option<Vec<Option<String>>>,
+}
+
+/// A line across a chart at a value: a target, a limit, an average.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "DesignChartMark")]
+pub struct Mark {
+    pub value: f64,
+    /// Words at its end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = MAX_CHART_LABEL))]
+    pub label: Option<String>,
+    /// Default: the labels' colour, or a grey.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
 }
 
 /// A chart a frame draws: `{"kind": "bar", "labels": ["Jan", "Feb"], "series": [{"name": "Spent", "values": [420, 380]}], "prefix": "$"}`.
@@ -65,7 +95,7 @@ pub struct Chart {
     #[serde(deserialize_with = "obj_vec")]
     #[schemars(length(min = 1, max = MAX_CHART_SERIES))]
     pub series: Vec<Series>,
-    /// Bars stacked, not side by side.
+    /// Bars stacked, not side by side; areas one on another.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stacked: Option<bool>,
     /// Bars across, labels down the left.
@@ -113,6 +143,17 @@ pub struct Chart {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(max = MAX_CHART_LABEL))]
     pub center: Option<String>,
+    /// Lines across at a value (a target, a limit), at most 8; dashed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1, max = MAX_CHART_MARKS))]
+    pub marks: Option<Vec<Mark>>,
+    /// What the labels are, written under them, and what the values are, over the axis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = MAX_CHART_LABEL))]
+    pub x_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = MAX_CHART_LABEL))]
+    pub y_title: Option<String>,
     /// The room between bars (default 0.3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(max = 0.9))]
@@ -152,8 +193,13 @@ impl Chart {
             if s.values.len() != n {
                 return Err(format!("chart.series[{i}].values: {} of them, one per label ({n})", s.values.len()));
             }
-            if s.values.iter().any(|v| !v.is_finite() || v.abs() > 1e15) {
-                return Err(format!("chart.series[{i}].values: every value a number within ±1e15"));
+            if s.values.iter().flatten().any(|v| !v.is_finite() || v.abs() > 1e15) {
+                return Err(format!("chart.series[{i}].values: every value a number within ±1e15, or null"));
+            }
+            if let Some(kind) = s.kind {
+                if !(self.kind.has_axes() && kind.has_axes()) || self.horizontal == Some(true) {
+                    return Err(format!("chart.series[{i}].kind: bar, line or area, in an upright chart of one of those"));
+                }
             }
             if s.name.chars().count() > MAX_CHART_LABEL {
                 return Err(format!("chart.series[{i}].name: at most {MAX_CHART_LABEL} characters"));
@@ -172,11 +218,43 @@ impl Chart {
                 }
             }
         }
-        if !self.kind.has_axes() {
-            if self.series[0].values.iter().any(|v| *v < 0.0) {
+        if self.kind == ChartKind::Radar {
+            if n < 3 {
+                return Err("chart.labels: a radar needs at least 3, a spoke each".into());
+            }
+            if self.series.iter().flat_map(|s| &s.values).flatten().any(|v| *v < 0.0) {
+                return Err("chart.series: a radar takes no value below 0".into());
+            }
+        }
+        if let Some(marks) = &self.marks {
+            if !self.kind.has_axes() {
+                return Err("chart.marks: only a bar, line or area chart has an axis to mark".into());
+            }
+            if !(1..=MAX_CHART_MARKS).contains(&marks.len()) {
+                return Err(format!("chart.marks: 1 to {MAX_CHART_MARKS} of them; null for none"));
+            }
+            for (i, mark) in marks.iter().enumerate() {
+                if !mark.value.is_finite() || mark.value.abs() > 1e15 {
+                    return Err(format!("chart.marks[{i}].value: a number within ±1e15"));
+                }
+                if mark.label.as_ref().is_some_and(|l| l.chars().count() > MAX_CHART_LABEL) {
+                    return Err(format!("chart.marks[{i}].label: at most {MAX_CHART_LABEL} characters"));
+                }
+                if let Some(c) = &mark.color {
+                    color(&format!("chart.marks[{i}].color"), c)?;
+                }
+            }
+        }
+        for (field, title) in [("x_title", &self.x_title), ("y_title", &self.y_title)] {
+            if title.as_ref().is_some_and(|t| t.chars().count() > MAX_CHART_LABEL) {
+                return Err(format!("chart.{field}: at most {MAX_CHART_LABEL} characters"));
+            }
+        }
+        if self.kind.is_ring() {
+            if self.series[0].values.iter().flatten().any(|v| *v < 0.0) {
                 return Err("chart.series[0].values: a donut or pie takes no value below 0".into());
             }
-            if self.series[0].values.iter().all(|v| *v == 0.0) {
+            if self.series[0].values.iter().flatten().all(|v| *v == 0.0) {
                 return Err("chart.series[0].values: a donut or pie needs a value above 0".into());
             }
         }
@@ -230,6 +308,11 @@ impl Chart {
             }
         }
         Ok(())
+    }
+
+    /// How series `j` is drawn: as it says, else as the chart.
+    pub fn series_kind(&self, j: usize) -> ChartKind {
+        self.series.get(j).and_then(|s| s.kind).unwrap_or(self.kind)
     }
 
     /// Series `i`'s colour: its own, else the palette's, round again past its end.

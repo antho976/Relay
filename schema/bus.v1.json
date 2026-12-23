@@ -7680,7 +7680,7 @@
       }
     },
     "design.icon.list": {
-      "summary": "The icons an icon node can name: Relay's own and those saved to its set (design.icon.save), found by name or keyword",
+      "summary": "The icons an icon node can name: Relay's own and those saved to its set (design.icon.save), found by name, by what they mean (query \"delete\" finds trash) or by keyword",
       "kind": "query",
       "audit": "never",
       "undo": "none",
@@ -7752,7 +7752,7 @@
       }
     },
     "design.render": {
-      "summary": "See a design: a PNG of a page or some of its nodes (shown to you as an image), at rest, at a time of its motion or as a contact sheet of frames, and every node's laid-out box in page px, hugged text measured, with layout issues; drawn by Relay's desktop app, which must be open",
+      "summary": "See a design: a PNG of a page or some of its nodes (shown to you as an image), at rest, at a time of its motion or as a contact sheet of frames, and every node's laid-out box in page px, hugged text measured, with layout issues; the engine draws it, so nothing has to be open",
       "kind": "query",
       "audit": "never",
       "undo": "none",
@@ -33722,7 +33722,57 @@
                 "columns",
                 "note",
                 "puzzle",
-                "pen-tool"
+                "pen-tool",
+                "arrow-up-right",
+                "arrow-down-left",
+                "chevrons-up-down",
+                "sort",
+                "move",
+                "circle",
+                "square",
+                "bold",
+                "italic",
+                "underline",
+                "align-left",
+                "align-center",
+                "align-right",
+                "clipboard",
+                "save",
+                "power",
+                "loader",
+                "bell-off",
+                "mic-off",
+                "video-off",
+                "volume-off",
+                "wifi-off",
+                "bluetooth",
+                "monitor",
+                "tablet",
+                "watch",
+                "bed",
+                "building",
+                "bike",
+                "train",
+                "ticket",
+                "trophy",
+                "crown",
+                "rocket",
+                "bug",
+                "rain",
+                "snowflake",
+                "wind",
+                "mountain",
+                "palette",
+                "crop",
+                "scan",
+                "qr-code",
+                "split",
+                "infinity",
+                "hourglass",
+                "bot",
+                "message-square",
+                "reply",
+                "pin"
               ]
             },
             {
@@ -34762,7 +34812,7 @@
             "boolean",
             "null"
           ],
-          "description": "Bars stacked, not side by side."
+          "description": "Bars stacked, not side by side; areas one on another."
         },
         "horizontal": {
           "type": [
@@ -34873,6 +34923,33 @@
           "description": "Words in a donut's hole.",
           "maxLength": 64
         },
+        "marks": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/DesignChartMark"
+          },
+          "description": "Lines across at a value (a target, a limit), at most 8; dashed.",
+          "minItems": 1,
+          "maxItems": 8
+        },
+        "x_title": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What the labels are, written under them, and what the values are, over the axis.",
+          "maxLength": 64
+        },
+        "y_title": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 64
+        },
         "gap": {
           "type": [
             "number",
@@ -34925,13 +35002,27 @@
       "description": "A chart a frame draws: `{\"kind\": \"bar\", \"labels\": [\"Jan\", \"Feb\"], \"series\": [{\"name\": \"Spent\", \"values\": [420, 380]}], \"prefix\": \"$\"}`."
     },
     "DesignChartKind": {
-      "type": "string",
-      "enum": [
-        "bar",
-        "line",
-        "area",
-        "donut",
-        "pie"
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "bar",
+            "line",
+            "area",
+            "donut",
+            "pie"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "radar",
+          "description": "A web: a spoke per label, an outline per series."
+        },
+        {
+          "type": "string",
+          "const": "heatmap",
+          "description": "A square per value, a row per series, the stronger its colour the higher."
+        }
       ],
       "description": "What a chart draws."
     },
@@ -34947,12 +35038,26 @@
         "values": {
           "type": "array",
           "items": {
-            "type": "number",
+            "type": [
+              "number",
+              "null"
+            ],
             "format": "double"
           },
-          "description": "One per label.",
+          "description": "One per label; `null` where there is none: a line breaks there, a bar is left out.",
           "minItems": 1,
           "maxItems": 100
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DesignChartKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "In a bar, line or area chart, how this series is drawn when not as the chart is: a\n`line` over bars."
         },
         "color": {
           "type": [
@@ -34981,6 +35086,35 @@
         "values"
       ],
       "description": "One series of a chart: a value per label."
+    },
+    "DesignChartMark": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": "number",
+          "format": "double"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Words at its end.",
+          "maxLength": 64
+        },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Default: the labels' colour, or a grey."
+        }
+      },
+      "required": [
+        "value"
+      ],
+      "description": "A line across a chart at a value: a target, a limit, an average."
     },
     "DesignModel": {
       "type": "object",
@@ -35419,21 +35553,21 @@
             "string",
             "null"
           ],
-          "description": "Shown instead of its fill and gradient: `#RGB`, `#RRGGBB` or `#RRGGBBAA` (a key takes no\n`$name` colour)."
+          "description": "Shown instead of its fill and gradient: `#RGB`, `#RRGGBB`, `#RRGGBBAA` or a\n`$name` the design names."
         },
         "stroke": {
           "type": [
             "string",
             "null"
           ],
-          "description": "Shown instead of its stroke colour: `#RGB`, `#RRGGBB` or `#RRGGBBAA`."
+          "description": "Shown instead of its stroke colour, as `fill` is written."
         },
         "color": {
           "type": [
             "string",
             "null"
           ],
-          "description": "Shown instead of its text colour: `#RGB`, `#RRGGBB` or `#RRGGBBAA`."
+          "description": "Shown instead of its text colour, as `fill` is written."
         },
         "blur": {
           "type": [
@@ -35485,9 +35619,8 @@
       "oneOf": [
         {
           "type": "string",
-          "enum": [
-            "linear"
-          ]
+          "const": "linear",
+          "description": "Even speed: spinners, marquees."
         },
         {
           "type": "string",
@@ -35518,9 +35651,19 @@
           "type": "string",
           "const": "hold",
           "description": "Holds the key's values until the next key, then jumps: blinks, frame by frame."
+        },
+        {
+          "type": "string",
+          "const": "spring",
+          "description": "A spring that settles by the next key, swinging a little past: spring(0.3)."
+        },
+        {
+          "type": "string",
+          "pattern": "^(cubic-bezier|spring)\\(.+\\)$",
+          "description": "A curve of its own, as CSS writes it (\"cubic-bezier(0.2, 0, 0, 1)\", the x's 0 to 1), or a spring by its bounce, 0 to 0.8 (\"spring(0.5)\")."
         }
       ],
-      "description": "How a move speeds up and slows down between two keys, as CSS names them."
+      "description": "How a move speeds up and slows down between two keys: a name CSS gives, a cubic-bezier or a spring."
     },
     "DesignTimeline": {
       "type": "object",
@@ -36962,7 +37105,7 @@
       "properties": {
         "code": {
           "type": "string",
-          "description": "overflow, overlap, text_overlap, clipped or contrast."
+          "description": "overflow, overlap, text_overlap, words_cut, clipped, contrast, unseen, filler, crossing,\nsmall_text, small_target or out_of_line, worst first."
         },
         "ids": {
           "type": "array",
@@ -37550,7 +37693,7 @@
             "string",
             "null"
           ],
-          "description": "Only icons whose name or a keyword holds these words, any case.",
+          "description": "Only icons these words name or mean, best first, any case.",
           "minLength": 1
         }
       }

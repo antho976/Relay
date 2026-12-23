@@ -287,7 +287,7 @@ fn written_rules_hold_a_strict_list() {
         r#"ops[0] update "r": shadow.blur: 201 is outside 0 to 200"#);
     // TM-16: a nested object written as an array.
     assert!(refusal(json!([{"op": "update", "id": "r", "set": {"shadow": [0, 2, 6, 0, "#000"]}}]))
-        .starts_with(r#"ops[0] update "r": shadow: invalid type: sequence, expected an object"#));
+        .starts_with(r#"ops[0] update "r": shadow: give an object: {x, y,"#));
     // B99: a line turns by its points.
     assert!(refusal(json!([{"op": "update", "id": "ln", "set": {"rotation": 30}}])).starts_with(r#"ops[0] update "ln": rotation: a page does not turn, and a line turns by its points"#));
     assert_eq!(rev(&e, id), at, "nothing applied");

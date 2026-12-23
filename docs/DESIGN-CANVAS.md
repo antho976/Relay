@@ -29,7 +29,7 @@ the project's terminals draw and revise designs alongside you.
   its sizes (phone, tablet, laptop, desktop, slide, social post, watch: placed beside the page's
   content), shapes (R rectangle, O ellipse, Shift R triangle, diamond, hexagon, Shift S star, L line,
   Shift L arrow), Text (T), Sticky (S), Pen (P) / Vector pen (B) / Highlighter (Shift P) /
-  Eraser (E), Icon (K: a searchable set of 155 interface icons, then the ones saved to Relay's icon set) and the image key (a file, or a stock
+  Eraser (E), Icon (K: a searchable set of 210 interface icons, found by name, then the ones saved to Relay's icon set) and the image key (a file, or a stock
   photo: see Pictures).
 - **Vector pen** (B): click to place points (Shift: 45° steps), click the first point to close the
   shape, click the last again, press Enter or Esc to leave it open; Backspace takes the last point
@@ -164,7 +164,8 @@ A layer moves when the design **plays**. The inspector's **Motion** section adds
 Slide up, Slide in, Pop, Pulse, Spin, Blink; Draw on for a line or path; Fill ring for an ellipse),
 replaces or removes it, and edits its keys: each is a time and what it sets (move across or down,
 turn, scale, opacity, blur, sweep, gradient angle, drawn part, fill, stroke, text colour), with an
-ease, the point it turns about and whether its keys loop. A frame's **Timeline** sets the clock
+ease, the point it turns about and whether its keys loop. An agent can also give a curve of its own
+(`cubic-bezier(0.2, 0, 0, 1)`) or a spring (`spring(0.5)`), and a key's colour may be a `$name`. A frame's **Timeline** sets the clock
 its layers play on: its length (else as long as its latest key) and whether it loops. Motion is offsets
 and looks over the layer's own, so it never changes layout, and the layer at rest is what is stored.
 
@@ -191,6 +192,13 @@ and looks over the layer's own, so it never changes layout, and the layer at res
 Agents reach designs through the `design.*` ops (BUS.md §10.18), which every builder may call; their
 MCP tools are generated from the same registry, with each node field documented in the schema.
 
+- `design.draw` is what an agent draws with: a design as markup, one call a screen, answered with
+  a picture and what is wrong in it; `design.read` answers a design as the same markup. It reads what
+  agents write from habit: a web page's tags (`<input>`, `<table>`, `<ul>`, `<svg>`…) are written out
+  as nodes (`design/widgets.rs`), CSS's colours as hex (`design/css.rs`), and a value no field can
+  hold costs that value and a warning, not the drawing.
+- `design.icon.list` finds an icon by what it means ("delete" finds the bin: `design/icon_words.rs`),
+  and `design.icon.save` adds one to Relay's set.
 - `design.create` starts a design (an agent's is tied to its own terminal), `design.get` reads one
   (by page, by node, or only what changed since a rev), `design.apply` changes it: a list of `add` /
   `update` / `move` / `delete` / `copy` edits, and `color` / `style` / `delete_style`, run in order,
@@ -248,8 +256,10 @@ MCP tools are generated from the same registry, with each node field documented 
   its nodes, at rest, at a moment of their motion (`at_ms`) or as a contact sheet of 2 to 24
   labelled frames (`frames`), shown to it as an image where its harness takes MCP images; and, with
   or without the picture, every visible node's laid-out box in page px with hugged text measured in
-  the fonts of the machine that drew it, and the problems found: `overflow` (a child past its frame's
-  padding), `overlap`, `text_overlap`, `clipped` and `contrast`. It reads the design afresh and draws
+  the fonts of the machine that drew it, and the problems found: how boxes lie (`overflow`,
+  `overlap`, `text_overlap`, `words_cut`, `clipped`), what cannot be read or seen (`contrast`,
+  `unseen`, `small_text`), and what is left undone (`filler`, `crossing`, `small_target`,
+  `out_of_line`), each saying what to do. It reads the design afresh and draws
   with a painter of its own, never a board's. Every open board showing that design says **"<agent>
   looked at this design"** in a toast once it has drawn; your own renders carry no name and say
   nothing. `since_rev` pictures what changed after a rev: the outermost nodes written since, on
@@ -257,7 +267,9 @@ MCP tools are generated from the same registry, with each node field documented 
 - **Few calls.** An agent's turns are what a person waits on, so the agent's tools save them. A
   `design.apply` from the MCP tool may carry `render` (true, or render's options): the server
   applies the list, then renders `since_rev` its `prev_rev`, and answers both in one tool result
-  (boxes only when asked; if the picture fails the edits stand and the answer says why). `update_many` and `delete_many` change or delete every node their `ids` name and
+  (boxes only when asked; if the picture fails the edits stand and the answer says why). A picture
+  of several screens too small to read their words (under scale 0.6) is followed by one of each
+  screen, up to 6, and the names of the rest (`relay-cli`'s `design_calls::Closer`). `update_many` and `delete_many` change or delete every node their `ids` name and
   their `where` finds (design.find's filters, matched against the design before the list); the
   engine runs them as an edit a node, so each keeps every rule of `update` and `delete`, under the
   edit's own index, and the reply's `matched` counts them. A list the engine refuses is kept by
@@ -291,6 +303,7 @@ Designs outlive the build that wrote them, and the engine and the clients read a
 | Part | Where |
 | --- | --- |
 | Node model, edits, validation (shared by engine and client); the fields each kind uses, the rules on what a caller writes, reading a node whole, expectations, pins, motion, named colours and styles | `crates/relay-bus/src/design.rs`, `crates/relay-bus/src/design/` (`fields`, `read`, `expect`, `pins`, `motion`, `style`, `hints`) |
+| Markup: read, turned into edits and written back; parts; a web page's tags and colours; icons by meaning | `crates/relay-bus/src/design/` (`markup`, `draft`, `parts`, `widgets`, `css`, `icon_words`) |
 | Ops and their payloads | `crates/relay-bus/src/ops/design.rs`, `crates/relay-bus/src/ops/picture.rs` |
 | Storage and handlers (migration v28: `designs`, `design_nodes`; v30: revs, styles, removals) | `crates/relay-core/src/handlers/design/` (`mod`, `apply`, `get`, `find`, `assets`, `expect`, `pins`, `revs`, `styles`, `render`) |
 | `design.render`: the lease, the waits, the answer's checks and files | `crates/relay-core/src/design_render.rs`, the socket door in `socket.rs` |
@@ -327,7 +340,9 @@ Designs outlive the build that wrote them, and the engine and the clients read a
 | Styles and named colours: new, update, reset, detach, name | `crates/relay-client/src/design/styles.rs` |
 | Polygons, arcs, smooth lines, rotation, connectors, shadows | `crates/relay-client/src/design/shapes.rs` |
 | What a node paints: its bounds | `crates/relay-client/src/design/bounds.rs` |
-| What `design.render` answers: boxes, the area and scale, the issues | `crates/relay-client/src/design/boxes.rs` |
+| What `design.render` answers: boxes, the area and scale, the issues; those only a design at rest has | `crates/relay-client/src/design/boxes.rs`, `boxes/still.rs` |
+| A chart's parts, drawn from its data | `crates/relay-client/src/design/chart.rs` |
+| The engine's own renderer | `crates/relay-draw` |
 | Colours as painted: defaults, the ground under text, contrast | `crates/relay-client/src/design/color.rs` |
 | Motion: clocks, poses, bounds, presets and frame times | `crates/relay-client/src/design/motion.rs` |
 | Animated PNG assembly | `crates/relay-client/src/design/apng.rs` |

@@ -15,8 +15,9 @@
 //! and stopping cleanly where a text still being written stops; [`edits`] turns the tags into
 //! `design.apply`'s edits, so one set of rules holds for both ways of writing a design.
 
-use super::hints::{field_hint, value_hint, KIND_HINTS};
-use super::{field_kinds, solids, takes, NodeKind, MAX_DEPTH};
+use super::hints::{bad_value, field_hint, field_of as named_first, value_hint, KIND_HINTS};
+use super::read::probe;
+use super::{canonical_key, css, field_kinds, solids, takes, widgets, Node, NodeKind, MAX_DEPTH};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -123,7 +124,12 @@ pub fn read(src: &str, partial: bool) -> Read {
             None => (inner, false),
         };
         let (tag, attrs) = attrs_of(inner);
-        let alone = alone || tag == "br";
+        // A web page's void tags end where they start, unless a close of theirs comes before the next.
+        let closes = |tag: &str| {
+            let after = &src[at..];
+            after.find(&format!("</{tag}>")).is_some_and(|end| after.find(&format!("<{tag}")).is_none_or(|next| end < next))
+        };
+        let alone = alone || tag == "br" || (widgets::void(&tag) && !closes(&tag));
         // The stack holds its root besides the open tags.
         if stack.len() > MAX_NESTING {
             if !std::mem::replace(&mut deep, true) {
@@ -354,6 +360,13 @@ pub(super) fn kind_of(tag: &str) -> Option<(NodeKind, &'static [(&'static str, &
         "hexagon" => &[("sides", "6")],
         "star" => &[("star", "0.4")],
         "arrow" => &[("arrow_end", "true")],
+        "h1" => &[("font_size", "32"), ("font_weight", "700"), ("line_height", "1.2")],
+        "h2" => &[("font_size", "24"), ("font_weight", "700"), ("line_height", "1.25")],
+        "h3" => &[("font_size", "20"), ("font_weight", "600")],
+        "h4" => &[("font_size", "16"), ("font_weight", "600")],
+        // What it says is in its middle, as a page's button has it.
+        "button" => &[("layout", "row"), ("items", "center"), ("justify", "center"), ("padding", "10 16")],
+        "chip" | "tag" | "badge" => &[("layout", "row"), ("items", "center"), ("justify", "center"), ("padding", "4 10")],
         _ => &[],
     };
     let named = NodeKind::ALL.into_iter().find(|kind| kind.name() == tag);
@@ -468,14 +481,27 @@ fn value_of(field: &str, raw: &str) -> Value {
         return Value::String(raw.to_string());
     }
     let raw = raw.trim();
+    if matches!(field, "fill" | "stroke" | "color") {
+        return Value::String(css::color(raw).unwrap_or_else(|| raw.to_string()));
+    }
+    let painted;
+    let raw = if matches!(field, "shadow" | "gradient" | "stroke_gradient") && !raw.starts_with(['{', '[']) {
+        painted = css::colors(raw);
+        painted.as_str()
+    } else {
+        raw
+    };
     let text = || Value::String(raw.to_string());
-    if matches!(field, "id" | "fill" | "stroke" | "color" | "font" | "src" | "icon" | "icon_path" | "from" | "to" | "style" | "instance_of") {
+    if matches!(field, "id" | "font" | "src" | "icon" | "icon_path" | "from" | "to" | "style" | "instance_of") {
         return text();
     }
     if raw.starts_with(['{', '[']) {
         // JSX's braces around a value come off: chart={{…}}.
         let inner = raw.strip_prefix('{').and_then(|rest| rest.strip_suffix('}')).filter(|inner| inner.trim_start().starts_with(['{', '[']));
-        return serde_json::from_str(inner.unwrap_or(raw)).unwrap_or_else(|_| text());
+        return serde_json::from_str(inner.unwrap_or(raw)).map_or_else(|_| text(), |mut value| {
+            css::colors_in(&mut value);
+            value
+        });
     }
     let words: Vec<&str> = raw.split_whitespace().collect();
     match field {
@@ -514,9 +540,12 @@ fn value_of(field: &str, raw: &str) -> Value {
         // A kind, an angle if any, then the colours, spread evenly.
         "gradient" | "stroke_gradient" => {
             let Some((kind, rest)) = words.split_first() else { return text() };
+            // `linear, red, blue` and `linear red blue` are the same, and a stop's place is even.
+            let rest: Vec<&str> = rest.iter().map(|word| word.trim_end_matches(',')).filter(|word| !word.ends_with('%') && *word != "to").collect();
+            let kind = &kind.trim_end_matches(',');
             let (angle, colors) = match rest.split_first() {
                 Some((first, more)) if number(first.trim_end_matches("deg")).is_some() => (number(first.trim_end_matches("deg")), more),
-                _ => (None, rest),
+                _ => (None, &rest[..]),
             };
             if colors.len() < 2 {
                 return text();
@@ -609,6 +638,7 @@ fn words_of(el: &El, warnings: &mut Vec<String>) -> (String, Vec<Value>) {
                         "i" | "em" => drop(look.insert("italic".into(), json!(true))),
                         "u" => drop(look.insert("underline".into(), json!(true))),
                         "s" | "strike" | "del" => drop(look.insert("strike".into(), json!(true))),
+                        "code" => drop(look.insert("font".into(), json!("Geist Mono"))),
                         "span" => {}
                         other => warnings.push(format!("line {}: <{other}> inside words is read as its words alone", inner.line)),
                     }
@@ -646,12 +676,13 @@ struct Writer<'a> {
 /// the tag says is set, and what is inside it is read the same way, so a markup sent twice
 /// draws once. Any other tag adds a node, with the id it gives or one from `fresh`. `<del>`,
 /// `<move>`, `<copy>`, `<color>` and `<style>` are the edits of those names. `Err` names the
-/// line of a tag that is no kind of node; everything else that is off is a warning, and
-/// design.apply's own rules judge the values.
+/// line of an outermost tag that is no kind of node. Everything else that is off is a warning:
+/// an unknown tag inside a drawing is read as a frame or a text, or left out, and a value its
+/// field cannot hold is left out. What only the whole design can tell design.apply judges.
 pub fn edits<'a>(els: &[El], page: &str, known: &'a dyn Fn(&str) -> Option<NodeKind>, fresh: &'a mut dyn FnMut(NodeKind) -> String) -> Result<Edits, String> {
     let mut writer = Writer { known, fresh, added: HashMap::new(), out: Edits::default() };
     for el in els {
-        if let Some(id) = writer.el(el, page, NodeKind::Page, false, &Map::new())? {
+        if let Some(id) = writer.el(el, page, (NodeKind::Page, false, [None; 2]), &Map::new())? {
             writer.out.outer.push(id);
         }
     }
@@ -659,6 +690,43 @@ pub fn edits<'a>(els: &[El], page: &str, known: &'a dyn Fn(&str) -> Option<NodeK
 }
 
 impl Writer<'_> {
+    /// Takes out of `fields` each value its field cannot hold, said as a warning: one of them
+    /// would refuse the whole drawing. What a node lacks is left for design.apply to say, and an
+    /// icon's name too, which may be one saved.
+    fn judge(&mut self, el: &El, kind: NodeKind, stored: bool, fields: &mut Map<String, Value>) {
+        for round in 0..64 {
+            let mut node = fields.clone();
+            node.retain(|field, value| !value.is_null() && field != "icon" && field != "style");
+            node.insert("kind".into(), json!(kind.name()));
+            if kind != NodeKind::Page {
+                node.insert("parent".into(), json!("p"));
+            }
+            if kind == NodeKind::Icon && !node.contains_key("icon_path") {
+                node.insert("icon".into(), json!(super::ICONS[0]));
+            }
+            let found = Node::read(Value::Object(node.clone())).and_then(|read| {
+                // Read whole, or with what did not read put aside: that is told in its own words.
+                match read.extra.iter().find(|(field, _)| fields.contains_key(*field)) {
+                    Some((field, value)) => Err(match probe(kind, field, value) {
+                        Err(why) => bad_value(field, value, &why),
+                        Ok(()) => return Ok(()),
+                    }),
+                    None => read.validate().and_then(|()| read.check_new()),
+                }
+            });
+            let Err(why) = found else { return };
+            let Some(field) = named_first(&why).map(|path| canonical_key(path.split(['.', '[']).next().unwrap_or(path)).to_string()) else { return };
+            // The model's tags are judged by design.apply, which knows what the design's has.
+            if field == "model" || field == "parent" || (stored && matches!(field.as_str(), "runs" | "max_lines")) {
+                return;
+            }
+            if fields.remove(&field).is_none() || round == 63 {
+                return;
+            }
+            self.warn(el, format!("{why}; it was left out"));
+        }
+    }
+
     fn push(&mut self, line: u32, op: Value) {
         self.out.ops.push(op);
         self.out.lines.push(line);
@@ -671,16 +739,18 @@ impl Writer<'_> {
     /// One tag's edits, and what is inside it; the id of the node it is, when it is one.
     /// `across`: the tag sits in a column that does not say where its children stand across it
     /// ([`stretches`]).
-    fn el(&mut self, el: &El, parent: &str, parent_kind: NodeKind, across: bool, inherited: &Map<String, Value>) -> Result<Option<String>, String> {
+    /// `room` is what the frame it sits in leaves inside, across and down, where that is known: a
+    /// size in percent is that much of it.
+    fn el(&mut self, el: &El, parent: &str, (parent_kind, across, room): (NodeKind, bool, [Option<f64>; 2]), inherited: &Map<String, Value>) -> Result<Option<String>, String> {
         let attr = |name: &str| el.attrs.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str());
         match el.tag.as_str() {
             // <color ink=#141414 card=#171717/>, or name and value.
             "color" | "colors" => {
                 match (attr("name"), attr("value")) {
-                    (Some(name), Some(value)) => self.push(el.line, json!({"op": "color", "name": name, "value": value})),
+                    (Some(name), Some(value)) => self.push(el.line, json!({"op": "color", "name": name, "value": css::color(value).unwrap_or_else(|| value.to_string())})),
                     _ => {
                         for (name, value) in &el.attrs {
-                            self.push(el.line, json!({"op": "color", "name": name, "value": value}));
+                            self.push(el.line, json!({"op": "color", "name": name, "value": css::color(value).unwrap_or_else(|| value.clone())}));
                         }
                     }
                 }
@@ -722,6 +792,19 @@ impl Writer<'_> {
             _ => {}
         }
         let Some((tagged, preset)) = kind_of(&el.tag) else {
+            // Inside a drawing one tag that is nothing costs its own node, not the drawing.
+            if parent_kind != NodeKind::Page {
+                let nodes = el.parts.iter().any(|part| matches!(part, Part::El(_)));
+                let words = !nodes && el.parts.iter().any(|part| matches!(part, Part::Text(text) if !text.trim().is_empty()));
+                let read = if nodes { "frame" } else { "text" };
+                if !nodes && !words {
+                    self.warn(el, "is no kind of node and holds nothing, and was left out; draw it with frame, rect, ellipse, polygon, path, line, icon or text");
+                    return Ok(None);
+                }
+                self.warn(el, format!("is no kind of node, and was read as a {read}"));
+                let read = El { tag: read.into(), ..el.clone() };
+                return self.el(&read, parent, (parent_kind, across, room), inherited);
+            }
             return Err(format!("line {}: <{}> is no kind of node. The kinds are frame (also row, col), group, rect, ellipse, line, text, sticky, path, image, polygon, icon and page", el.line, el.tag));
         };
         let id = attr("id").map(str::to_string);
@@ -746,12 +829,22 @@ impl Writer<'_> {
             inked |= kind == NodeKind::Text && key == "fill";
             let sized = raw.ends_with('%') || number(&raw).is_none();
             let (field, value) = match key.as_str() {
-                "id" => continue,
+                "id" | "aspect" | "aspect_ratio" | "ratio" => continue,
                 "row" | "col" | "column" | "wrap" if raw == "true" => ("layout", json!(if key == "col" { "column" } else { key.as_str() })),
                 "bold" => ("font_weight", json!(700)),
                 "visible" => ("hidden", json!(raw == "false")),
                 "w" | "width" | "h" | "height" if sized => {
                     let field = if key.starts_with('w') { "w_sizing" } else { "h_sizing" };
+                    if let Some(share) = raw.strip_suffix('%').and_then(number).filter(|share| *share > 0. && *share != 100.) {
+                        match room[usize::from(field == "h_sizing")] {
+                            Some(room) => fields.insert(field[..1].into(), num((room * share / 100.).round())),
+                            None => {
+                                self.warn(el, format!("{raw} of a frame with no {} of its own is not known here: it was made to fill what is left", if field == "w_sizing" { "width" } else { "height" }));
+                                fields.insert(field.into(), json!("fill"))
+                            }
+                        };
+                        continue;
+                    }
                     (field, json!(if raw == "100%" { "fill" } else { value_hint(field, &raw).unwrap_or(&raw) }))
                 }
                 "size" if kind == NodeKind::Icon => {
@@ -779,6 +872,19 @@ impl Writer<'_> {
                 fields.insert("color".into(), ink);
             }
         }
+        // A shape of so many wide by so many high, given one of them.
+        if let Some(ratio) = el.attrs.iter().find(|(key, _)| matches!(snake(key).as_str(), "aspect" | "aspect_ratio" | "ratio")).and_then(|(_, raw)| ratio(raw)) {
+            let size = |field: &str| fields.get(field).and_then(Value::as_f64);
+            match (size("w"), size("h")) {
+                (Some(w), None) => drop(fields.insert("h".into(), num((w / ratio).round()))),
+                (None, Some(h)) => drop(fields.insert("w".into(), num((h * ratio).round()))),
+                (Some(_), Some(_)) => {}
+                (None, None) => self.warn(el, "aspect needs a w or an h in px to go by, and was left out"),
+            }
+        }
+        if raw_around(el) {
+            self.warn(el, "justify has no space_around or space_evenly: space_between was used, which leaves none at the ends; add padding for that");
+        }
         let id = id.unwrap_or_else(|| (self.fresh)(kind));
         let within = stored.is_none() && kind == NodeKind::Frame && stretches(fields.get("layout").and_then(Value::as_str), fields.contains_key("items"));
         let mut inside: Vec<&Part> = Vec::new();
@@ -800,6 +906,18 @@ impl Writer<'_> {
         } else if el.parts.iter().any(|part| matches!(part, Part::El(_))) {
             self.warn(el, format!("a {} holds nothing; what is inside it was left out", kind.name()));
         }
+        self.judge(el, kind, stored.is_some(), &mut fields);
+        let inner = [("w", "w_sizing", 0, across), ("h", "h_sizing", 1, false)].map(|(size, sizing, at, fills)| {
+            let pad: Vec<f64> = fields.get("padding").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_f64).collect();
+            let edges = match pad[..] {
+                [all] => 2. * all,
+                [down, side] => 2. * if at == 0 { side } else { down },
+                [top, right, bottom, left] => if at == 0 { left + right } else { top + bottom },
+                _ => 0.,
+            };
+            let filled = fields.get(sizing).map_or(fills && within, |sizing| sizing == "fill" && (fills || at == 1 && parent_kind == NodeKind::Page));
+            fields.get(size).and_then(Value::as_f64).or(room[at].filter(|_| filled)).map(|size| (size - edges).max(0.))
+        });
         if stored.is_some() {
             if !fields.is_empty() {
                 self.push(el.line, json!({"op": "update", "id": id, "set": fields}));
@@ -827,8 +945,10 @@ impl Writer<'_> {
                 if fields.get("layout").is_some_and(|layout| layout != "none") {
                     for (size, sizing) in [("w", "w_sizing"), ("h", "h_sizing")] {
                         if !fields.contains_key(size) && !fields.contains_key(sizing) {
-                            // As a block in a page is: a stack in a column is as wide as it.
-                            fields.insert(sizing.into(), json!(if across && size == "w" { "fill" } else { "hug" }));
+                            // As a block in a page is: a stack in a column is as wide as it. A
+                            // button or a chip is as wide as its words.
+                            let block = !matches!(el.tag.as_str(), "button" | "chip" | "tag" | "badge");
+                            fields.insert(sizing.into(), json!(if across && block && size == "w" { "fill" } else { "hug" }));
                         }
                     }
                 }
@@ -848,18 +968,29 @@ impl Writer<'_> {
         }
         for part in inside {
             match part {
-                Part::El(child) => drop(self.el(child, &id, kind, within, &passed)?),
+                Part::El(child) => drop(self.el(child, &id, (kind, within, inner), &passed)?),
                 // Words straight in a frame are a text in it: <row …>Continue</row>.
                 Part::Text(text) => {
                     let said = El { tag: "text".into(), attrs: Vec::new(), parts: vec![Part::Text(text.clone())], line: el.line, open: false };
                     if !text.trim().is_empty() {
-                        self.el(&said, &id, kind, within, &passed)?;
+                        self.el(&said, &id, (kind, within, inner), &passed)?;
                     }
                 }
             }
         }
         Ok(Some(id))
     }
+}
+
+/// `16/9`, `16:9` or `1.78`: how many times as wide as high.
+fn ratio(raw: &str) -> Option<f64> {
+    let (wide, high) = raw.split_once(['/', ':']).unwrap_or((raw, "1"));
+    Some(number(wide)? / number(high)?).filter(|ratio| ratio.is_finite() && (0.01..=100.).contains(ratio))
+}
+
+/// Whether a tag asks for a way of spreading its children out that a frame has not.
+fn raw_around(el: &El) -> bool {
+    el.attrs.iter().any(|(key, value)| field(key) == "justify" && matches!(snake(value).as_str(), "space_around" | "space_evenly" | "around" | "evenly"))
 }
 
 /// A value as an attribute's: bare where a tag can be read without quotes around it.
@@ -1300,6 +1431,108 @@ mod tests {
         assert!(markup.contains("<col id=form>") && markup.contains("<row id=field h=52/>") && markup.contains("<col id=chip w=hug/>") && markup.contains("<col id=side/>") && markup.contains("<col id=card/>"), "{markup}");
     }
 
+    /// The node with `id` that `src` draws.
+    fn made<'a>(edits: &'a Edits, id: &str) -> &'a Value {
+        edits.ops.iter().map(|op| &op["node"]).find(|node| node["id"] == id).unwrap_or_else(|| panic!("no {id}: {:?}", edits.ops))
+    }
+
+    fn placed(src: &str) -> Edits {
+        let whole = read(src, false);
+        let out = super::super::parts::place(whole.els, &|_| None).unwrap();
+        let mut n = 0;
+        let mut edits = edits(&out.els, "page-1", &|_| None, &mut |kind| {
+            n += 1;
+            format!("{}-{n}", kind.name())
+        }).unwrap();
+        edits.warnings.splice(0..0, out.warnings);
+        edits
+    }
+
+    #[test]
+    fn a_value_no_field_can_hold_costs_that_value_and_not_the_drawing() {
+        let edits = drawn("<col id=a w=300 radius=big opacity=5 fill=reddish pad=12><text id=t size=14 weight=heavyish>Hi</text></col>");
+        let a = made(&edits, "a");
+        assert!(["radius", "opacity", "fill"].iter().all(|field| a.get(field).is_none()) && a["w"] == 300 && a["padding"] == json!([12]), "{a}");
+        assert_eq!(made(&edits, "t")["text"], "Hi");
+        let warned = edits.warnings.join("\n");
+        assert_eq!(edits.warnings.len(), 4, "{warned}");
+        assert!(["radius", "opacity", "fill", "font_weight"].iter().all(|field| warned.contains(field)) && warned.contains("it was left out"), "{warned}");
+    }
+
+    #[test]
+    fn a_share_of_a_frame_is_that_much_of_what_it_leaves_inside() {
+        let edits = drawn("<row id=bar w=420 h=100 pad=10 justify=space-around><rect id=half w=50% h=25%/><rect id=all w=100%/></row><row id=free><rect id=lost w=30%/></row>");
+        assert_eq!((&made(&edits, "half")["w"], &made(&edits, "half")["h"]), (&json!(200), &json!(20)));
+        assert_eq!(made(&edits, "all")["w_sizing"], "fill");
+        assert_eq!(made(&edits, "lost")["w_sizing"], "fill");
+        assert_eq!(made(&edits, "bar")["justify"], "space_between");
+        let warned = edits.warnings.join("\n");
+        assert!(warned.contains("space_between was used") && warned.contains("30% of a frame with no width"), "{warned}");
+        assert_eq!(edits.warnings.len(), 2, "{warned}");
+    }
+
+    #[test]
+    fn a_web_pages_tags_and_colours_are_drawn_with_ids_that_follow_from_theirs() {
+        let edits = placed(r#"<col id=form w=320 fill="rgba(0,0,0,.5)">
+  <h1 id=big>Sign up</h1>
+  <input id=mail placeholder="Email">
+  <input id=ok type=checkbox checked label="Keep me in">
+  <hr>
+  <ul id=list><li>One</li><li>Two <b>bold</b></li></ul>
+  <table id=t><tr><th>Name</th><th>Sum</th></tr><tr><td>Ann</td><td>4</td></tr></table>
+  <svg id=art w=48 viewBox="0 0 24 24"><circle cx=12 cy=12 r=10 fill=red /></svg>
+</col>"#);
+        assert_eq!(edits.warnings, Vec::<String>::new());
+        assert_eq!(made(&edits, "form")["fill"], "#00000080");
+        assert_eq!((&made(&edits, "big")["font_size"], &made(&edits, "big")["font_weight"]), (&json!(32), &json!(700)));
+        assert_eq!((&made(&edits, "mail")["layout"], &made(&edits, "mail.1")["text"]), (&json!("row"), &json!("Email")));
+        assert!(edits.ops.iter().any(|op| op["node"]["icon"] == "check") && edits.ops.iter().any(|op| op["node"]["text"] == "Keep me in"));
+        for words in ["One", "Two bold", "Name", "Ann", "4"] {
+            assert!(edits.ops.iter().any(|op| op["node"]["text"] == words), "{words}: {:?}", edits.ops);
+        }
+        let shape = edits.ops.iter().map(|op| &op["node"]).find(|node| node["parent"] == "art").unwrap();
+        assert_eq!((&shape["kind"], &shape["fill"], &shape["x"], &shape["y"]), (&json!("path"), &json!("#FF0000"), &json!(4), &json!(4)));
+        let ids: std::collections::BTreeSet<_> = edits.ops.iter().map(|op| op["node"]["id"].to_string()).collect();
+        assert_eq!(ids.len(), edits.ops.len());
+    }
+
+    #[test]
+    fn a_button_in_a_column_is_as_wide_as_its_words() {
+        let edits = placed("<col id=c w=400 h=300><button id=go>Go</button><chip id=new>New</chip><row id=bar>x</row><button id=wide w=fill>Wide</button><button id=set w=120>Set</button></col>");
+        let sizing = |id: &str| made(&edits, id).get("w_sizing").cloned();
+        assert_eq!((sizing("go"), sizing("new"), sizing("bar"), sizing("wide"), sizing("set")), (Some(json!("hug")), Some(json!("hug")), Some(json!("fill")), Some(json!("fill")), None));
+        assert_eq!(made(&edits, "set")["w"], 120);
+    }
+
+    #[test]
+    fn a_flowcharts_shapes_hold_their_words_and_a_ratio_gives_the_other_side() {
+        let edits = placed("<database id=db w=120 h=90 fill=#fff stroke=#111>Users</database><cloud id=net w=200 h=100/><speech id=say>Hi</speech><image id=pic w=320 aspect=16/9 src=a.png/>");
+        assert_eq!(edits.warnings, Vec::<String>::new());
+        let db = made(&edits, "db");
+        assert_eq!((&db["w"], &db["h"], &db["layout"], db.get("stroke")), (&json!(120), &json!(90), &json!("row"), None));
+        let body = made(&edits, "db.1");
+        assert_eq!((&body["kind"], &body["fill"], &body["stroke"], &body["absolute"], &body["x"], &body["y"]), (&json!("path"), &json!("#fff"), &json!("#111"), &json!(true), &json!(0), &json!(0)));
+        assert!(made(&edits, "db.2").get("fill").is_none(), "its lip is a line over it");
+        assert_eq!(made(&edits, "db.3")["text"], "Users");
+        for id in ["net.1", "say.1"] {
+            let far = |at: usize| made(&edits, id)["points"].as_array().unwrap().iter().map(|p| p[at].as_f64().unwrap()).fold(0., f64::max);
+            assert_eq!((far(0), far(1)), if id == "net.1" { (200., 100.) } else { (160., 96.) }, "{id}");
+        }
+        assert_eq!(made(&edits, "pic")["h"], 180);
+    }
+
+    #[test]
+    fn path_data_is_drawn_and_a_hole_in_it_stays_one() {
+        let edits = placed(r##"<path id=tri d="M10 10 L50 10 L30 40 Z" fill=#fff/><path id=ring d="M0 0H40V40H0ZM10 10V30H30V10Z" fill=#fff/><path id=bad d="oops" fill=#fff/>"##);
+        let tri = made(&edits, "tri");
+        assert_eq!((&tri["x"], &tri["y"], &tri["points"], &tri["closed"]), (&json!(10), &json!(10), &json!([[0, 0], [40, 0], [40, 0], [20, 30]]), &json!(true)));
+        // One outline that goes round both squares, so what is between them alone is filled.
+        let ring = made(&edits, "ring");
+        assert_eq!((&ring["kind"], ring["points"].as_array().map(Vec::len)), (&json!("path"), Some(22)), "{ring}");
+        assert_eq!((&ring["stroke"], &tri["stroke"]), (&json!("#00000000"), &json!("#00000000")), "what says no stroke has none, as in a page");
+        assert!(edits.warnings.len() == 1 && edits.warnings[0].contains("<path>: d:"), "{:?}", edits.warnings);
+    }
+
     #[test]
     fn a_design_written_as_markup_reads_back_as_the_same_nodes() {
         let nodes = vec![
@@ -1308,8 +1541,8 @@ mod tests {
             json!({"id": "title", "parent": "shot", "kind": "text", "text": "8.4 km <today>\nA & B", "font_size": 30, "font_weight": 700, "runs": [{"start": 4, "end": 6, "color": "#8C877F", "font_size": 14}]}),
             json!({"id": "odd", "parent": "shot", "kind": "text", "text": " two  blanks ", "w_sizing": "fill"}),
             json!({"id": "card", "parent": "shot", "kind": "frame", "layout": "row", "w_sizing": "fill", "h_sizing": "hug", "fill": "#00000000", "radius": 12,
-                "shadow": {"x": 0, "y": 4, "blur": 16, "color": "#0000001F"}, "shadows": [{"blur": 4, "color": "#4AF0FFCC"}], "clip": false, "justify": "space_between"}),
-            json!({"id": "white", "parent": "card", "kind": "frame", "w": 40, "h": 40}),
+                "shadow": {"x": 0, "y": 4, "blur": 16, "color": "#0000001F"}, "clip": false, "justify": "space_between"}),
+            json!({"id": "white", "parent": "card", "kind": "frame", "w": 40, "h": 40, "shadows": [{"blur": 4, "color": "#4AF0FFCC"}]}),
             json!({"id": "ring", "parent": "card", "kind": "ellipse", "w": 24, "h": 24, "arc": {"start": 0, "sweep": 252, "inner": 0.82, "cap": "round"},
                 "gradient": {"kind": "conic", "angle": 350, "stops": [{"at": 0, "color": "#4C9DFF"}, {"at": 0.5, "color": "#fff"}, {"at": 1, "color": "#A178FF"}]}}),
             json!({"id": "plot", "parent": "card", "kind": "frame", "w": 200, "h": 120, "fill": "$card", "chart": {"kind": "bar", "labels": ["Jan", "it's"], "series": [{"name": "Spent", "values": [420, 380]}]}}),
@@ -1321,8 +1554,8 @@ mod tests {
  <col id=shot name='Log in · "iPhone"' x=80 y=40 w=390 h=844 gap=16 pad="72 24 32 24">
   <text id=title size=30 weight=700>8.4 <span color=#8C877F size=14>km</span> &lt;today&gt;<br/>A &amp; B</text>
   <text id=odd w=fill text=" two  blanks "/>
-  <row id=card r=12 shadow="0 4 16 #0000001F" shadows='[{"blur":4,"color":"#4AF0FFCC"}]' clip=false justify=space_between>
-   <frame id=white w=40 h=40 fill=#FFFFFF/>
+  <row id=card r=12 shadow="0 4 16 #0000001F" clip=false justify=space_between>
+   <frame id=white w=40 h=40 fill=#FFFFFF shadows='[{"blur":4,"color":"#4AF0FFCC"}]'/>
    <ellipse id=ring w=24 h=24 arc="0 252 0.82 round" gradient="conic 350 #4C9DFF #fff #A178FF"/>
    <frame id=plot w=200 h=120 fill=$card chart='{"kind":"bar","labels":["Jan","it&#39;s"],"series":[{"name":"Spent","values":[420,380]}]}'/>
   </row>

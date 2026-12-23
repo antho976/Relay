@@ -545,7 +545,7 @@ op!(IconSave, "design.icon.save", IconSaveIn => IconSaveOut,
         .undo(Undo::Inverse));
 
 payload!(#[schemars(rename = "DesignIconListIn")] IconListIn {
-    /// Only icons whose name or a keyword holds these words, any case.
+    /// Only icons these words name or mean, best first, any case.
     #[schemars(length(min = 1))]
     pub query: Option<String>,
 });
@@ -556,7 +556,7 @@ result!(#[schemars(rename = "DesignIconListOut")] IconListOut {
     pub saved: Vec<SavedIcon>,
 });
 op!(IconList, "design.icon.list", IconListIn => IconListOut,
-    OpMeta::query(Scope::Global, 12, "The icons an icon node can name: Relay's own and those saved to its set (design.icon.save), found by name or keyword"));
+    OpMeta::query(Scope::Global, 12, "The icons an icon node can name: Relay's own and those saved to its set (design.icon.save), found by name, by what they mean (query \"delete\" finds trash) or by keyword"));
 
 payload!(#[schemars(rename = "DesignIconDeleteIn")] IconDeleteIn {
     pub name: String,
@@ -700,7 +700,8 @@ result!(#[schemars(rename = "DesignRenderBoxes")] RenderBoxes {
     pub hidden: u32,
 });
 result!(#[schemars(rename = "DesignRenderIssue")] RenderIssue {
-    /// overflow, overlap, text_overlap, clipped or contrast.
+    /// overflow, overlap, text_overlap, words_cut, clipped, contrast, unseen, filler, crossing,
+    /// small_text, small_target or out_of_line, worst first.
     pub code: String,
     pub ids: Vec<String>,
     pub message: String,

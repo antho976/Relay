@@ -59,12 +59,12 @@ fn each_refusal_names_its_edit_and_field() {
         (with(&[json!({"op": "add", "node": {"id": "x", "parent": "card", "kind": "rect", "fil": "#fff"}})]),
             "ops[2] add \"x\": fil: not a node field; did you mean \"fill\"?", 2, Some("x"), Some("fil")),
         (with(&[json!({"op": "update", "id": "card", "set": {"padding": 16}})]),
-            "ops[2] update \"card\": padding: invalid type: integer `16`, expected a sequence; give a list: [all], [vertical, horizontal] or [top, right, bottom, left]",
+            "ops[2] update \"card\": padding: give a list: [all], [vertical, horizontal] or [top, right, bottom, left], not 16",
             2, Some("card"), Some("padding")),
         (with(&[json!({"op": "update", "id": "card", "set": {"fill": "red"}})]),
             "ops[2] update \"card\": fill: \"red\" is not #RGB, #RRGGBB, #RRGGBBAA or a $name colour", 2, Some("card"), Some("fill")),
         (with(&[json!({"op": "update", "id": "title", "set": {"x": "12"}})]),
-            "ops[2] update \"title\": x: invalid type: string \"12\", expected f64", 2, Some("title"), Some("x")),
+            "ops[2] update \"title\": x: \"12\" is text; write the number alone, without quotes: 12", 2, Some("title"), Some("x")),
         (with(&[json!({"op": "update", "id": "card", "set": {"background": "#fff"}})]),
             "ops[2] update \"card\": background: not a node field; use fill", 2, Some("card"), Some("background")),
         (with(&[json!({"op": "add", "node": {"id": "col", "parent": "card", "kind": "frame", "layout": "vertical"}})]),
@@ -117,7 +117,7 @@ fn an_edit_that_does_not_read_is_named_before_the_list_runs() {
             "ops[0] update \"card\": fill: a node field goes in set: {\"set\": {\"fill\": …}}",
             json!({"op": 0, "index": 0, "id": "card", "field": "fill"})),
         (json!([{"op": "move", "id": "card", "index": -1}]),
-            "ops[0] move \"card\": index: invalid value: integer `-1`, expected u32; 0 is the bottom of the parent's children",
+            "ops[0] move \"card\": index: give a whole number, 0 for the bottom of the parent's children, not -1",
             json!({"op": 0, "index": 0, "id": "card", "field": "index"})),
     ];
     for (ops, message, details) in cases {
