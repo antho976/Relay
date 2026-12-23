@@ -515,12 +515,51 @@ fn a_cord_goes_along_a_line_drawn_on_the_cloth() {
     let mat = m.mesh.u32s("mat").unwrap();
     let of = |k: bool| -> Vec<[f32; 3]> { (0..m.mesh.faces()).filter(|t| (mat[*t] == gold) == k).flat_map(|t| m.mesh.face_verts(t).iter().map(|v| m.mesh.positions[*v as usize])).collect() };
     let (cord, cloth) = (of(true), of(false));
-    let far = |p: &[f32; 3]| cloth.iter().map(|q| (0..3).map(|k| (p[k] - q[k]).powi(2)).sum::<f32>()).fold(f32::MAX, f32::min).sqrt();
+    // To its triangles, for where it is flat they are far larger than the cord is thick.
+    let part = |t: &[[f32; 3]], u: f32, v: f32| -> [f32; 3] { std::array::from_fn(|k| t[0][k] * (1. - u - v) + t[1][k] * u + t[2][k] * v) };
+    let over: Vec<[f32; 3]> = cloth.chunks(3).flat_map(|t| (0..=24).flat_map(move |i| (0..=24 - i).map(move |j| part(t, i as f32 / 24., j as f32 / 24.)))).collect();
+    let far = |p: &[f32; 3]| over.iter().map(|q| (0..3).map(|k| (p[k] - q[k]).powi(2)).sum::<f32>()).fold(f32::MAX, f32::min).sqrt();
     assert!(cord.len() > 300);
-    assert!(cord.iter().all(|p| far(p) < 0.03), "it lies on the cloth");
+    let most = cord.iter().map(far).fold(0., f32::max);
+    assert!(most < 0.014, "it lies on the cloth, not {:.1} mm off", most * 1e3);
     // Over the box in the middle, down its sides at both ends.
     let high = |x: bool| cord.iter().filter(|p| if x { p[0].abs() < 0.05 } else { p[0].abs() > 0.15 }).map(|p| p[2]).fold(f32::MIN, f32::max);
     assert!(high(true) > 0.29, "{}", high(true));
     let bad = e.build("t.star", &src("[(2, 2), (3, 3)]"), &[]).err().expect("beside the cloth").to_string();
     assert!(bad.contains("beside the cloth"), "{bad}");
+}
+
+/// A sheet cut to an outline has an uneven grid: hung by its top it is no more stretched than one woven square.
+#[test]
+fn a_sheet_that_only_hangs_is_not_called_stretched() {
+    let said = |c: &str| alone(c).cloth[0].1.clone();
+    let sheet = said("cloth.sheet([(-.2, 0), (.2, 0), (.2, 1), (-.2, 1)], pin='top', step=.03, lay=lambda u, v: (u, 0, v))");
+    assert!(sheet.stretch < 3. && sheet.findings.is_empty(), "{} % {:?}", sheet.stretch, sheet.findings);
+    // What is held too far apart still is.
+    let pulled = said("cloth.sheet([(-.2, 0), (.2, 0), (.2, 1), (-.2, 1)], pin=['top'] + [(-.2 + i * .04, 0) for i in range(11)], step=.03, lay=lambda u, v: (u, 0, v * 1.1))");
+    assert!(pulled.stretch > 6. && pulled.stretch < 30. && !pulled.findings.is_empty(), "all of it gives, and no one row tears: {} %", pulled.stretch);
+}
+
+/// Only what is in its reach is looked at, but a wall as wide as a hall is still a solid, and not a sheet with a hole in it.
+#[test]
+fn hung_cloth_stays_out_of_a_solid_far_larger_than_it() {
+    let make = |wall: &str, more: &str| {
+        let e = Engine::default();
+        let r = e.recipe("t.star", &format!("f = Figure('SK_A')\nf.human(tris=6000)\nf.add(cloth.cape(1.2, on=[f, solid.box({wall})]{more}), 'Wool', bone='auto')\nf.done()\n")).unwrap_or_else(|e| panic!("{e}"));
+        e.figures(None, &r, &[]).map(|f| f[0].figure.clone()).map_err(|e| e.to_string())
+    };
+    // Hung in it, that is said of a large one as of a small one.
+    for wall in ["(1.2, .5, .5), at=(0, .55, .25)", "(6, 3, .5), at=(0, 1.8, .25)"] { assert!(make(wall, "").is_err_and(|e| e.contains("inside what it falls on")), "{wall}") }
+    // Blown against a wall it lies on that.
+    let f = make("(6, .6, 4), at=(0, .85, 1.5)", ", wind=(0, 9, 0)").unwrap();
+    let wool = f.mats.iter().position(|m| m == "Wool").unwrap() as u32;
+    let mat = f.mesh.u32s("mat").unwrap();
+    let far = (0..f.mesh.faces()).filter(|t| mat[*t] == wool).flat_map(|t| f.mesh.face_verts(t).iter().map(|v| f.mesh.positions[*v as usize][1]).collect::<Vec<_>>()).fold(f32::MIN, f32::max);
+    assert!((0.5..0.553).contains(&far), "it reaches {far}, and the wall is at 0.55");
+}
+
+#[test]
+fn a_cord_over_a_hole_is_said() {
+    let bad = |line: &str| fault(&format!("cloth.sheet([(-.3, 0), (.3, 0), (.3, .6), (-.3, .6)], [[(-.1, .2), (.1, .2), (.1, .4), (-.1, .4)]], pin='top', step=.03, lay=lambda u, v: (u, 0, v)).cord({line}, .004)"));
+    assert!(bad("[(-.25, .3), (.25, .3)]").contains("draw it in pieces"), "{}", bad("[(-.25, .3), (.25, .3)]"));
 }

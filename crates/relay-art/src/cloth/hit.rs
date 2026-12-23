@@ -21,6 +21,8 @@ pub struct Wall {
     pub closed: bool,
     /// Whether a place is in it by all of it, made when it is first asked: see [`Wall::look`].
     whole: std::sync::OnceLock<relay_mesh::Winding>,
+    /// All of it, when what is looked for the nearest of is only the part in reach.
+    all: Option<Vec<[V3; 3]>>,
     /// Where the body it is ends open, as at a neck with no head on it: the edges there.
     pub ends: Vec<Vec<V>>,
 }
@@ -43,6 +45,14 @@ impl Near {
     pub fn way(&self) -> Option<V> {
         self.plane.map(|p| p.1)
     }
+}
+
+/// Whether a solid has an inside: closed, but for a tenth of its edges at most.
+pub fn shut(m: &Mesh) -> bool {
+    let m = m.weld(1e-6).triangulate();
+    let mut edge: std::collections::HashMap<[u32; 2], u32> = std::collections::HashMap::with_capacity(m.faces() * 3 / 2);
+    for t in m.tris() { for k in 0..3 { let (a, b) = (t[k], t[(k + 1) % 3]); *edge.entry([a.min(b), a.max(b)]).or_default() += 1 } }
+    edge.values().filter(|n| **n == 1).count() * 10 < edge.len()
 }
 
 impl Wall {
@@ -88,7 +98,15 @@ impl Wall {
             let of = |a: u32, b: u32| or(edge[&[a.min(b), a.max(b)]].0, n);
             [n, of(t[0], t[1]), of(t[1], t[2]), of(t[2], t[0]), up(t[0]), up(t[1]), up(t[2])]
         }).collect();
-        Wall { tree: Bvh::of(&m), normals, closed: open * 10 < edge.len(), whole: Default::default(), ends: Vec::new() }
+        Wall { tree: Bvh::of(&m), normals, closed: open * 10 < edge.len(), whole: Default::default(), all: None, ends: Vec::new() }
+    }
+
+    /// The part `near` of `m` that is in reach. What has an inside still has it, though its far side is left out.
+    pub fn part(near: &Mesh, m: &Mesh) -> Wall {
+        let mut w = Wall::new(near);
+        w.closed = shut(m);
+        if w.closed { let t = m.weld(1e-6).triangulate(); w.all = Some(t.tris().map(|t2| t2.map(|v| t.positions[v as usize])).collect()) }
+        w
     }
 
     /// The corners of its triangles.
@@ -114,7 +132,7 @@ impl Wall {
         let n = wide(self.normals[t as usize][self.feature(narrow(q), t as usize)]);
         // By the nearest face alone a place beside a hole, as in the skin left out under armour, may be told
         // it is deep inside where there is only air: that far in, all of it must go round the place.
-        let inside = self.closed && dot(d, n) < 0. && (l < 0.02 || crate::threads::once(&self.whole, || relay_mesh::Winding::new(self.tree.triangles().to_vec())).inside(narrow(p)));
+        let inside = self.closed && dot(d, n) < 0. && (l < 0.02 || crate::threads::once(&self.whole, || relay_mesh::Winding::new(self.all.clone().unwrap_or_else(|| self.tree.triangles().to_vec()))).inside(narrow(p)));
         let way = if l > 1e-6 { mul(d, if inside { -1. } else { 1. } / l) } else { n };
         Some((if inside { -l } else { l }, q, way))
     }

@@ -241,8 +241,8 @@ f.plate("Cuff_l", "White", trim="Gold", along=["lowerarm_l:.80", "lowerarm_l:.99
 
 # ---- what is put on: cowl, caps, ornaments
 HOOD = [("-.104,-.02,.02", ".104,-.02,.02"), ("-.106,.02,.09", ".106,.02,.09"), ("-.088,.07,.14", ".088,.07,.14"), ("-.050,.118,.17", ".050,.118,.17")]
-f.add(cloth.hang(.20, along=["head+" + a for a, b in HOOD] + ["head+0,.132,.18"] + ["head+" + b for a, b in HOOD[::-1]], on=f, w=.54, flare=-.1, fabric="silk", step=.010), "Cowl", bone="neck_01")
-f.add(cloth.scarf(.26, on=f, w=.98, folds=3, fabric="silk", step=.008, round="neck_01+0,.005,-.03"), "Cowl", bone="spine_05")
+f.add(cloth.hang(.20, along=["head+" + a for a, b in HOOD] + ["head+0,.132,.18"] + ["head+" + b for a, b in HOOD[::-1]], on=f, w=.54, flare=-.1, fabric="satin", step=.010, tris=24000), "Cowl", bone="neck_01")
+f.add(cloth.scarf(.26, on=f, w=1.0, folds=3, fabric="satin", step=.007, tris=44000, round="neck_01+0,.005,-.03"), "Cowl", bone="spine_05")
 dome, rims, lining = cap()
 f.add(lining, "White", at="upperarm_l+.020,-.006,-.012", bone="clavicle_l", both=True)
 f.add(dome, "Plate", at="upperarm_l+.020,-.006,-.012", bone="clavicle_l", both=True)

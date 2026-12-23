@@ -634,7 +634,7 @@ pub fn fewer_sewn(m: &Mesh, tris: usize) -> Made {
     thinned(m, tris, 0., false)
 }
 
-/// A sheet that lies flat by its `uv`, thinned as it lies there by how far that moves it in the room: none of its
+/// A sheet that lies flat by its `uv`, thinned as it lies there by how far that moves and tilts it in the room: none of its
 /// triangles is turned over on the flat, as one across a tight fold would be. Where it is sewn it keeps every point.
 pub fn fewer_flat(m: &Mesh, tris: usize) -> Made {
     let t = m.triangulate();
@@ -646,8 +646,11 @@ pub fn fewer_flat(m: &Mesh, tris: usize) -> Made {
     from.iter().for_each(|c| on[t.corner_verts[*c as usize] as usize] += 1);
     let sewn: Vec<bool> = from.iter().map(|c| on[t.corner_verts[*c as usize] as usize] > 1).collect();
     let flat: Vec<V3> = from.iter().map(|c| { let [u, v] = uv[*c as usize]; [u, v, 0.] }).collect();
-    let at: Vec<f32> = from.iter().flat_map(|c| t.positions[t.corner_verts[*c as usize] as usize]).collect();
-    let kept = meshopt::simplify_with_attributes_and_locks_decoder(&index, &flat, &at, &[1.; 3], 3 * std::mem::size_of::<f32>(), &sewn, (tris * 3).min(index.len()), f32::MAX, meshopt::SimplifyOptions::ErrorAbsolute, None);
+    // How it is turned counts as well as where it is: along a fold a shine shows a tilt long before a move of the same size.
+    const TILT: f32 = 0.006;
+    let n = crate::rig::smooth_normals(&t);
+    let at: Vec<f32> = from.iter().flat_map(|c| { let v = t.corner_verts[*c as usize] as usize; let (p, n) = (t.positions[v], n[v]); [p[0], p[1], p[2], n[0], n[1], n[2]] }).collect();
+    let kept = meshopt::simplify_with_attributes_and_locks_decoder(&index, &flat, &at, &[1., 1., 1., TILT, TILT, TILT], 6 * std::mem::size_of::<f32>(), &sewn, (tris * 3).min(index.len()), f32::MAX, meshopt::SimplifyOptions::ErrorAbsolute, None);
     if kept.is_empty() { return Err("nothing is left after taking triangles away".into()) }
     Ok(pick(&t, &from, &kept))
 }

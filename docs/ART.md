@@ -782,6 +782,8 @@ a.add(cloth.rect(1.7, 1.5, fabric="wool", rumple=1.2, at=(.05, -.25, .47), on=[b
 p = cloth.pillow(.46, .46)
 a.add(p, "Linen"); a.add(p.cord("seam", .0035), "Piping")
 a.add(cloth.curtain(1.55, 2.44, span=.7), "Curtain")            # hangs from the origin
+c = cloth.sheet([(-.2, 0), (.2, 0), (.2, 1), (-.2, 1)], lay=lambda u, v: (u * .6, .02 * math.sin(u * 40), v), pin="top")
+a.add(c, "Silk"); a.add(c.cord([(-.1, .1), (0, .5), (-.1, .9)], .002), "Gold")   # cut to an outline; a cord along a line drawn on it
 f.add(cloth.wear("trousers", on=f), "Denim")                    # on a Figure, with weights
 f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")  # over them
 ```
@@ -790,6 +792,9 @@ f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")  # over them
   small steps a second, one pass each (XPBD, "small steps"). It lies on any solid, figure or read
   model, on a floor, and on itself. It slows down in the second half of its `time`, for what is
   wanted is how it lies. The same recipe gives the same bytes on any number of threads.
+- **Folds and trim.** `lay=` says where each place of the sheet starts: narrower than it is cut, or in waves, it
+  falls into folds there. `c.cord(line, r)` puts a cord along its hem, a seam, or any line drawn on it in the
+  metres it was cut in, wherever the cloth fell. On a figure a cord hangs from what its cloth hangs from, and sways with it.
 - **Garments** need no pattern. A shell is laid round the body, cut at the neck, waist, cuffs and
   hem, parted at the shoulders and sides into pieces, each piece flattened, and then falls with those
   lengths times `wide` and `long`: that slack is where its folds come from. Its body is one outer
@@ -820,9 +825,13 @@ f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")  # over them
   garment, if not that one.
 - **What comes out.** A closed sheet of the fabric's thickness with a turned hem, smooth, its UVs the
   flat cloth in metres, thinned to `tris`. Garments are thinned to 14,000 triangles unless told.
+- **Faired.** What is narrower than about four points of the grid is the grid and not a fold: foil-like crumples, teeth along
+  the edge of a larger fold. That goes once a sheet has fallen (Taubin's two steps, weighed by the flat cloth, so nothing slides
+  along it and what lies flat stays), and its layers are kept on their own sides while it does. Garments are left as sewn.
+  `fabric="satin"` is the one for long sleek folds; a stiffer one than its grid can bend (`stiff=`) goes through itself instead.
 - **Rounded off.** Cloth falls in triangles about as wide as its narrowest folds. The sheet it leaves is cut in four
   and moved onto the smooth surface it is near (Loop's rule; the border onto the smooth line round it), then thinned to
-  as many triangles as it fell with, which go where it bends. Folds shade round, but for one so tight that a triangle
+  as many triangles as it fell with, which go where it bends or tilts, for a shine shows a tilt first; `tris=` keeps more. Folds shade round, but for one so tight that a triangle
   would be lit as if it faced away. Garments keep the shape they were sewn in.
 - **Numbers.** Each build line has `cloth`: points, seconds until still, stretch %, how far inside
   something (mm), places where it passes through itself. More than 2 mm inside fails the check;

@@ -288,6 +288,44 @@ impl Close {
     }
 }
 
+/// The layers of a cloth that has fallen, each on the side of the others it came to lie on, for whoever moves it a little after.
+pub struct Layers { close: Close, apart: f64 }
+
+impl Layers {
+    pub fn new(at: &[V], tris: &[[u32; 3]], apart: f64, step: f64) -> Layers {
+        let mut close = Close::new(at.len(), tris, apart, step);
+        close.keep_up(at, tris);
+        Layers { close, apart }
+    }
+
+    /// Moves what has come too near, or through, back to its own side. How many did.
+    pub fn part(&mut self, x: &mut [V], tris: &[[u32; 3]], held: &[bool]) -> usize {
+        self.close.keep_up(x, tris);
+        let mut n = 0;
+        for p in &mut self.close.pairs {
+            let (i, f) = (p.v as usize, tris[p.t as usize].map(|v| v as usize));
+            let [a, q, c] = f.map(|v| x[v]);
+            let g = weights(x[i], a, q, c);
+            let d = sub(x[i], add(add(mul(a, g[0]), mul(q, g[1])), mul(c, g[2])));
+            let (l, up) = (len(d), cross(sub(q, a), sub(c, a)));
+            let side = if dot(d, up) < 0. { -1f32 } else { 1. };
+            let over = g[0] > 0. && g[1] > 0. && g[2] > 0.;
+            if !over { p.side = side }
+            let through = side != p.side;
+            if !through && l >= self.apart { continue }
+            let (way, deep) = if through { (mul(unit(up), p.side as f64), self.apart + l) } else if l > 1e-9 { (mul(d, 1. / l), self.apart - l) } else { (mul(unit(up), p.side as f64), self.apart) };
+            let w = |v: usize| if held[v] { 0. } else { 1. };
+            let s = w(i) + (0..3).map(|j| g[j] * g[j] * w(f[j])).sum::<f64>();
+            if s == 0. { continue }
+            n += 1;
+            let k = deep * 0.5 / s;
+            x[i] = add(x[i], mul(way, k * w(i)));
+            for j in 0..3 { x[f[j]] = sub(x[f[j]], mul(way, k * g[j] * w(f[j]))) }
+        }
+        n
+    }
+}
+
 /// The same in groups of which no two touch one point.
 fn grouped<T>(of: Vec<T>, n: usize, points: impl Fn(&T) -> &[u32]) -> Vec<T> {
     let mut used = vec![0u64; n];

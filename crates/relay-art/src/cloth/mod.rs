@@ -39,6 +39,7 @@ pub const FABRICS: &[(&str, Fabric, f64)] = &[
     ("linen", Fabric { weight: 0.24, stretch: 4000., shear: 90., bend: 4e-5, air: 1.2 }, 0.002),
     ("wool", Fabric { weight: 0.38, stretch: 1500., shear: 60., bend: 9e-5, air: 1.2 }, 0.0045),
     ("silk", Fabric { weight: 0.08, stretch: 2500., shear: 25., bend: 2.5e-6, air: 1.8 }, 0.0008),
+    ("satin", Fabric { weight: 0.17, stretch: 3500., shear: 45., bend: 6e-6, air: 1.3 }, 0.0012),
     ("denim", Fabric { weight: 0.42, stretch: 6000., shear: 250., bend: 1.6e-4, air: 1. }, 0.0024),
     ("canvas", Fabric { weight: 0.5, stretch: 8000., shear: 400., bend: 4e-4, air: 1. }, 0.0026),
     ("leather", Fabric { weight: 0.85, stretch: 7000., shear: 900., bend: 1.1e-3, air: 0.8 }, 0.003),
@@ -395,10 +396,13 @@ fn part_in(m: &Mesh, [lo, hi]: [V; 2]) -> Mesh {
     })
 }
 
+/// Whether some of `all` was left out of `part`, its triangles in a box.
+fn less(part: &Mesh, all: &Mesh) -> bool { part.faces() < all.corners() - 2 * all.faces() }
+
 fn drop(f: &Fall, files: &Files) -> Result<Arc<Fallen>, String> {
     let body = match f.cut { Cut::Hang(_) | Cut::Scarf(_) => f.on.first().map(|s| wear::figure(s, files)).transpose()?.flatten(), _ => None };
     let all = f.on.iter().map(|s| shape_mesh(s, files)).collect::<Result<Vec<_>, _>>()?;
-    let Some((body, within)) = body.as_ref().map(|b| reach(f, b).map(|r| r.map(|r| (b, r)))).transpose()?.flatten() else { return land(f, files, body.as_deref(), &all, None).map(Arc::new) };
+    let Some((body, within)) = body.as_ref().map(|b| reach(f, b).map(|r| r.map(|r| (b, r)))).transpose()?.flatten() else { return land(f, files, body.as_deref(), &all, &all, None).map(Arc::new) };
     // What a change elsewhere on the body leaves as it was, it need not fall for again: kept by what is in its reach.
     let on: Vec<Mesh> = all.iter().map(|m| part_in(m, within)).collect();
     let mut h = blake3::Hasher::new();
@@ -407,14 +411,16 @@ fn drop(f: &Fall, files: &Files) -> Result<Arc<Fallen>, String> {
         h.update(j.name.as_bytes()).update(&(j.parent.map_or(0, |p| p as u64 + 1)).to_le_bytes());
         j.rest.t.iter().chain(&j.rest.r).chain(&j.rest.s).for_each(|x| { h.update(&x.to_le_bytes()); });
     }
-    for (s, m) in f.on.iter().zip(&on) {
+    for ((s, m), w) in f.on.iter().zip(&on).zip(&all) {
         h.update(&[armoured(s).map_or(0, |a| 1 + a as u8)]).update(&(m.faces() as u64).to_le_bytes());
+        // Cut off at its reach it looks the same open as shut, and has an inside or not.
+        if less(m, w) { h.update(&[hit::shut(w) as u8]); }
         m.tris().flatten().for_each(|v| m.positions[v as usize].iter().for_each(|x| { h.update(&x.to_le_bytes()); }));
     }
-    let near = kept(*h.finalize().as_bytes(), || land(f, files, Some(body), &on, Some(within)).map(Arc::new))?;
+    let near = kept(*h.finalize().as_bytes(), || land(f, files, Some(body), &all, &on, Some(within)).map(Arc::new))?;
     // One that slipped off and went on falling meets what is below.
     let out = near.pattern.at.iter().any(|p| (0..3).any(|k| p[k] < within[0][k] || p[k] > within[1][k]));
-    if out { land(f, files, Some(body), &all, None).map(Arc::new) } else { Ok(near) }
+    if out { land(f, files, Some(body), &all, &all, None).map(Arc::new) } else { Ok(near) }
 }
 
 /// Whether a figure wears plates; none for what is no figure.
@@ -422,7 +428,8 @@ fn armoured(s: &Shape) -> Option<bool> {
     match s { Shape::Solid(s) => match &**s { crate::recipe::Solid::Body(b) => Some(!b.plates.is_empty()), _ => None }, _ => None }
 }
 
-fn land(f: &Fall, files: &Files, body: Option<&Figure>, on: &[Mesh], within: Option<[V; 2]>) -> Result<Fallen, String> {
+/// `all`: what it falls on, whole; `on`: what of that is in its reach, `within`.
+fn land(f: &Fall, files: &Files, body: Option<&Figure>, all: &[Mesh], on: &[Mesh], within: Option<[V; 2]>) -> Result<Fallen, String> {
     // What it lies on may be cloth that had to fall first: that is not its own time.
     let t = std::time::Instant::now();
     // A body is several skins, one in the other where the head comes out of the neck, and armour many thin
@@ -437,7 +444,10 @@ fn land(f: &Fall, files: &Files, body: Option<&Figure>, on: &[Mesh], within: Opt
         on.push(wear::wrapped(&body, 0., None)?);
         ends = open;
     }
-    let mut walls: Vec<Wall> = on.iter().map(Wall::new).collect();
+    let mut walls: Vec<Wall> = on.iter().enumerate().map(|(i, m)| match (all.get(i), f.on.get(i)) {
+        (Some(w), Some(s)) if within.is_some() && armoured(s).is_none() && less(m, w) => Wall::part(m, w),
+        _ => Wall::new(m),
+    }).collect();
     if let Some(w) = walls.last_mut() { w.ends = ends }
     let mut p = cut(f, files, body, &walls)?;
     if p.at.len() > 60_000 {
@@ -456,14 +466,25 @@ fn land(f: &Fall, files: &Files, body: Option<&Figure>, on: &[Mesh], within: Opt
         settle(&mut rules);
     }
     let fell = fall(&mut b, &rules)?;
-    // ---- a last touch: shivers of a grid's width ironed out, then clear of everything
-    let free: Vec<bool> = b.at.iter().map(|q| walls.iter().all(|w| w.look(*q, 0.03).is_none_or(|l| l.0 > f.gap * 2.)) && f.floor.is_none_or(|z| q[2] - z > f.gap * 2.)).collect();
-    b.at = even(&b, 0.35, &free);
-    out_of(&mut b, &walls, f.floor, f.gap - 0.0005, f.least - 0.0003);
-    let x = std::mem::take(&mut b.at);
-    let mut long: Vec<f64> = b.ties.iter().filter(|t| t.k >= f.fabric.stretch * if p.woven { 0.8 } else { 0.4 }).map(|t| len(sub(x[t.v[0] as usize], x[t.v[1] as usize])) / t.rest - 1.).collect();
+    // How far its threads are pulled, before the last touch: that slides the points of an uneven grid along the cloth.
+    let mut long: Vec<f64> = b.ties.iter().filter(|t| t.k >= f.fabric.stretch * if p.woven { 0.8 } else { 0.4 }).map(|t| len(sub(b.at[t.v[0] as usize], b.at[t.v[1] as usize])) / t.rest - 1.).collect();
     long.sort_unstable_by(f64::total_cmp);
     let stretch = long.get(long.len() * 19 / 20).copied().unwrap_or(0.) * 100.;
+    // ---- a last touch: creases too narrow for its grid faired out, then clear of everything
+    if p.air.is_some() || matches!(f.cut, Cut::Wear(_)) {
+        let free: Vec<bool> = b.at.iter().map(|q| walls.iter().all(|w| w.look(*q, 0.03).is_none_or(|l| l.0 > f.gap * 2.)) && f.floor.is_none_or(|z| q[2] - z > f.gap * 2.)).collect();
+        b.at = even(&b, 0.35, &free);
+    } else {
+        let mut layers = (rules.apart > 0.).then(|| Layers::new(&b.at, &b.tris, rules.apart, f.step));
+        fair(&mut b.at, &p, &b.held, FAIR, layers.as_mut());
+        // What lies on a body is moved off it and what lies on that off that, by turns.
+        for _ in 0..4 {
+            out_of(&mut b, &walls, f.floor, f.gap - 0.0005, f.least - 0.0003);
+            if layers.as_mut().is_none_or(|l| l.part(&mut b.at, &b.tris, &b.held) == 0) { break }
+        }
+    }
+    out_of(&mut b, &walls, f.floor, f.gap - 0.0005, f.least - 0.0003);
+    let x = std::mem::take(&mut b.at);
     use rayon::prelude::*;
     let skin = |q: V| walls.iter().filter_map(|w| w.look(q, 0.1)).map(|l| l.0).chain(f.floor.map(|z| q[2] - z)).fold(f64::MAX, f64::min);
     let (inside, deep) = b.tris.par_iter().with_min_len(256).map(|t| LOOKED.iter().map(|g| spot(&x, t, g)).chain(t.iter().map(|v| x[*v as usize])).map(|q| (-skin(q), q)).fold((0., [0.; 3]), |a, b| if b.0 > a.0 { b } else { a })).reduce(|| (0., [0.; 3]), |a, b| if b.0 > a.0 { b } else { a });
@@ -493,6 +514,65 @@ fn land(f: &Fall, files: &Files, body: Option<&Figure>, on: &[Mesh], within: Opt
 /// Cloth already fine enough is not mended by more points, which only take longer.
 fn by_step(f: &Fall) -> String {
     if f.step > 0.006 { format!("use a smaller step than {}", f.step) } else { "lay it higher or with more room".into() }
+}
+
+/// How often `fair` goes over a cloth: what is four of its points wide goes, what is eight wide stays.
+const FAIR: usize = 8;
+
+/// A fold narrower than about four points of its grid is not one: it is the grid that shows, as a crumple or as teeth along a
+/// larger fold. Those go, and wider ones stay as deep as they are (Taubin's two steps, one in and one a little further out). Points are
+/// weighed by the flat cloth, so one that lies flat does not move at all, however uneven its grid, and none slides along it.
+fn fair(at: &mut [V], p: &Pattern, held: &[bool], times: usize, mut layers: Option<&mut Layers>) {
+    use rayon::prelude::*;
+    let n = at.len();
+    let mut round: Vec<Vec<(u32, f64)>> = vec![Vec::new(); n];
+    // How much cloth there is round each point, in radians.
+    let mut about = vec![0f64; n];
+    // The border by itself, along its own line: there is nothing on its other side to weigh it against.
+    let mut edges: std::collections::HashMap<[u32; 2], (u32, f64)> = Default::default();
+    for (t, v) in p.tris.iter().enumerate() {
+        let s = p.sides(t);
+        let h = (s[0] + s[1] + s[2]) / 2.;
+        let area = (h * (h - s[0]) * (h - s[1]) * (h - s[2])).max(1e-18).sqrt();
+        for k in 0..3 {
+            let (a, b) = (v[k], v[(k + 1) % 3]);
+            // The cotangent of the corner across from it.
+            let cot = (s[(k + 1) % 3].powi(2) + s[(k + 2) % 3].powi(2) - s[k].powi(2)) / (4. * area);
+            about[v[(k + 2) % 3] as usize] += 1f64.atan2(cot);
+            let e = edges.entry([a.min(b), a.max(b)]).or_insert((0, s[k]));
+            e.0 += 1;
+            for (a, b) in [(a, b), (b, a)] {
+                match round[a as usize].iter_mut().find(|r| r.0 == b) { Some(r) => r.1 += cot, None => round[a as usize].push((b, cot)) }
+            }
+        }
+    }
+    let mut rim: Vec<Vec<(u32, f64)>> = vec![Vec::new(); n];
+    for ([a, b], (_, l)) in edges.iter().filter(|e| e.1.0 == 1) {
+        rim[*a as usize].push((*b, 1. / l.max(1e-9)));
+        rim[*b as usize].push((*a, 1. / l.max(1e-9)));
+    }
+    let to: Vec<Vec<(u32, f64)>> = (0..n).map(|i| {
+        let mut r = if rim[i].is_empty() { std::mem::take(&mut round[i]) } else { rim[i].clone() };
+        r.sort_unstable_by_key(|r| r.0);
+        r.iter_mut().for_each(|r| r.1 = r.1.max(0.));
+        let all: f64 = r.iter().map(|r| r.1).sum();
+        // A corner of the border, where the cloth is much less or more than half way round it, stays one.
+        let corner = !rim[i].is_empty() && (r.len() != 2 || (about[i] - std::f64::consts::PI).abs() > 0.6);
+        if held[i] || all < 1e-9 || corner { return Vec::new() }
+        r.iter_mut().for_each(|r| r.1 /= all);
+        r
+    }).collect();
+    let mut from = at.to_vec();
+    for by in [0.5, -0.53].into_iter().cycle().take(times * 2) {
+        at.par_iter_mut().enumerate().with_min_len(512).for_each(|(i, q)| {
+            if to[i].is_empty() { return }
+            let mid = to[i].iter().fold([0.; 3], |s, (v, w)| add(s, mul(from[*v as usize], *w)));
+            *q = add(from[i], mul(sub(mid, from[i]), by));
+        });
+        // Each layer is smoothed by itself: those that lie on each other go on doing so.
+        if let Some(l) = layers.as_mut().filter(|_| by < 0.) { l.part(at, &p.tris, held); }
+        from.copy_from_slice(at);
+    }
 }
 
 /// Each point that is `free` moved toward the middle of those round it.
@@ -662,7 +742,8 @@ fn sheet(c: &Cloth, p: &Pattern) -> Result<(Mesh, Vec<f32>), String> {
     let mut most = c.tris as usize;
     if !matches!(c.fall.cut, Cut::Wear(_)) && p.air.is_none() {
         let sides = if c.t > 0. { 2 } else { 1 };
-        most = if most == 0 { m.faces() * sides } else { most.min(m.faces() * sides) };
+        // Asked for more, it has them: up to four times as many are there to keep.
+        if most == 0 { most = m.faces() * sides }
         m = rounded(&m);
     }
     // How far each point is from the border, for the hem.
@@ -930,7 +1011,7 @@ fn drawn(p: &Pattern, line: &[[f64; 2]], r: f64) -> Result<Mesh, String> {
     }
     // The triangle it is in, looked for from the one before it on: a line stays near where it was.
     let mut last = 0;
-    let pts: Vec<[f64; 3]> = on.iter().filter_map(|q| {
+    let found: Vec<Option<[f64; 3]>> = on.iter().map(|q| {
         let n = p.tris.len();
         let (t, w) = (0..n).map(|k| (last + k) % n).find_map(|t| {
             let [a, b, c] = p.flat[t];
@@ -942,6 +1023,12 @@ fn drawn(p: &Pattern, line: &[[f64; 2]], r: f64) -> Result<Mesh, String> {
         last = t;
         Some((0..3).fold([0.; 3], |s, k| add(s, mul(p.at[p.tris[t][k] as usize], w[k]))))
     }).collect();
+    // Past the cloth at its ends it is cut off; over a hole it would hang in the air.
+    let (from, to) = (found.iter().position(Option::is_some).unwrap_or(0), found.iter().rposition(Option::is_some).map_or(0, |i| i + 1));
+    if let Some(k) = (from..to).find(|k| found[*k].is_none()) {
+        return Err(format!("cord(): the line leaves the cloth at ({:.2}, {:.2}), over a hole or past its edge, and comes back: draw it in pieces, a cord for each", on[k][0], on[k][1]));
+    }
+    let pts: Vec<[f64; 3]> = found[from..to].iter().flatten().copied().collect();
     if pts.len() < 2 {
         let (lo, hi) = p.flat.iter().flatten().fold(([f64::MAX; 2], [f64::MIN; 2]), |(l, h), q| ([0, 1].map(|k| l[k].min(q[k])), [0, 1].map(|k| h[k].max(q[k]))));
         return Err(format!("cord(): the line is beside the cloth, which as it was cut goes from ({:.2}, {:.2}) to ({:.2}, {:.2})", lo[0], lo[1], hi[0], hi[1]));

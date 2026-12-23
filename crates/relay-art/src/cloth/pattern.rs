@@ -33,7 +33,7 @@ fn side(a: [f64; 2], b: [f64; 2]) -> f64 {
 type Sides = Vec<(usize, usize)>;
 
 impl Pattern {
-    fn sides(&self, t: usize) -> [f64; 3] {
+    pub fn sides(&self, t: usize) -> [f64; 3] {
         match &self.sides {
             Some(s) => s[t],
             None => { let f = self.flat[t]; [side(f[0], f[1]), side(f[1], f[2]), side(f[2], f[0])] }
@@ -101,9 +101,15 @@ impl Pattern {
         if self.sides.is_none() && self.air.is_none() && !self.held.is_empty() {
             let mut flat = vec![[0f64; 2]; n];
             self.tris.iter().zip(&self.flat).for_each(|(t, f)| (0..3).for_each(|k| flat[t[k] as usize] = f[k]));
+            // Held further apart than it was cut, all of it gives that much. Tethers as long as it was cut would leave the whole of the pull to one row half way.
+            let some: Vec<usize> = self.held.iter().step_by(self.held.len().div_ceil(160)).chain(self.held.last()).map(|h| *h as usize).collect();
+            let far = some.iter().enumerate().flat_map(|(i, a)| some[i + 1..].iter().map(move |b| (*a, *b))).filter_map(|(a, b)| {
+                let d = side(flat[a], flat[b]);
+                (d > step * 4.).then(|| len(sub(self.at[a], self.at[b])) / d)
+            }).fold(1f64, f64::max);
             for v in (0..n).filter(|v| !held[*v]) {
                 if let Some((h, d)) = self.held.iter().map(|h| (*h, side(flat[v], flat[*h as usize]))).min_by(|a, b| a.1.total_cmp(&b.1)) {
-                    tethers.push((v as u32, h, d * 1.004));
+                    tethers.push((v as u32, h, d * 1.004 * far));
                 }
             }
         }
