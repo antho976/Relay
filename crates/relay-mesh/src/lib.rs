@@ -18,7 +18,9 @@ mod mesh;
 mod report;
 pub mod tri;
 mod weld;
+mod winding;
 
 pub use edges::{EdgeKind, Edges};
 pub use mesh::{Data, Domain, Layer, Mesh};
 pub use report::Report;
+pub use winding::Winding;
