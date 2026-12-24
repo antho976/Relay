@@ -196,13 +196,13 @@ pub fn trail(n: &Now) -> Glow {
             let bright = (0.12 + 0.88 * u(1).powi(3)) * (0.1 + 0.9 * v.powf(1.7));
             let wide = blade * size / threads as f32 * (0.55 + 0.9 * u(2));
             let mut was: Option<(V3, V3)> = None;
-            for i in 0..=FINE {
+            for (i, cut) in cut.iter().enumerate() {
                 let x = i as f32 / FINE as f32;
                 let (p, q) = (at(&near, x), at(&far, x));
                 // It curls in on itself a little as it ages.
                 let w = 1. - (1. - v) * size.min(1.) - 0.06 * x * x * u(3) * a.wild;
                 let place = add(p, mul(sub(q, p), w));
-                let k = 0.75 * cut[i] * there * bright * (1. - x / long).max(0.).powf(1.5) * (0.75 + 0.25 * (TAU * (x * 3. * (1. + u(4)) + u(5))).sin());
+                let k = 0.75 * cut * there * bright * (1. - x / long).max(0.).powf(1.5) * (0.75 + 0.25 * (TAU * (x * 3. * (1. + u(4)) + u(5))).sin());
                 let c = mul(heat(&a.ramp, 0.95 * (1. - x / long).max(0.) * (0.45 + 0.55 * v) + 0.1), 1.05 * k);
                 if let Some((o, oc)) = was { out.push(Line { at: [o, place], r: [wide; 2], c: [oc, c], dot: false, hides: 0. }) }
                 was = Some((place, c));
@@ -210,9 +210,9 @@ pub fn trail(n: &Now) -> Glow {
         }
         // The edge it was drawn with, and the blade's own.
         let mut was: Option<(V3, V3)> = None;
-        for i in 0..=FINE {
+        for (i, cut) in cut.iter().enumerate() {
             let x = i as f32 / FINE as f32;
-            let (p, c) = (at(&far, x), mul(a.ramp[0], 5.5 * cut[i] * there * (1. - x / end).max(0.).powf(1.8)));
+            let (p, c) = (at(&far, x), mul(a.ramp[0], 5.5 * cut * there * (1. - x / end).max(0.).powf(1.8)));
             if let Some((o, oc)) = was {
                 out.push(Line { at: [o, p], r: [blade * 0.0045 * (1.3 - x); 2], c: [oc, c], dot: false, hides: 0. });
                 out.push(Line { at: [o, p], r: [blade * 0.03; 2], c: [mul(a.ramp[1], 0.16 * lum(oc)), mul(a.ramp[1], 0.16 * lum(c))], dot: false, hides: 0. });
