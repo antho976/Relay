@@ -53,7 +53,7 @@ pub fn pistol(g: &Gun, b: &mut Bench) -> Mounts {
     // ---- the frame
     let rings = b.grip_rings([47., -15.], 17.5, 101., [25.5, 14.2], 3.0);
     let grip = b.loft(&rings, [0., 0.]);
-    let top = b.mill(&[[-1., -10.9, 1.], [l - 3., -10.9, 1.], [l - 3., -21., 3.], [l - 9., -26., 3.], [120., -26., 4.], [112., -29., 4.], [80., -29., 4.], [66., -34., 6.], [22., -44., 3.], [17., -31., 16.], [2., -19.5, 14.], [-10., -17., 2.5], [-13.5, -13., 2.]], &[], [-11.6, 11.6], 1.6);
+    let top = b.mill(&[[-10., -10.9, 1.8], [l - 3., -10.9, 1.], [l - 3., -21., 3.], [l - 9., -26., 3.], [120., -26., 4.], [112., -29., 4.], [80., -29., 4.], [66., -34., 6.], [22., -44., 3.], [17., -31., 16.], [3., -20.5, 16.], [-12.6, -16.6, 2.4]], &[], [-11.6, 11.6], 1.6);
     let mut tools: Vec<_> = Vec::new();
     // A rail for a light under the nose, short: a groove each side and slots across.
     for s in [-1., 1.] { tools.push(b.mill(&[[126., -21.6, 0.6], [l + 2., -21.6, 0.], [l + 2., -18.4, 0.], [126., -18.4, 0.6]], &[], if s > 0. { [9., 14.] } else { [-14., -9.] }, 0.)) }
@@ -94,7 +94,7 @@ pub fn pistol(g: &Gun, b: &mut Bench) -> Mounts {
     let head = [foot.at[0] + s * 94., foot.at[2] + c * 94.];
     let m = |d: f64| ring([head[0] - s * d, head[1] - c * d], 17.8, 9.1, 5., -17.5);
     let rings: Vec<Ring> = [0., 6., long * 0.5, long - 8., long - 1.].map(m).to_vec();
-    b.magazine(g, "gun", &rings, [4.6, 29.], [6.5, 5.4, 2.6], "Steel", true);
+    b.magazine("gun", &rings, [4.6, 29.], [6.5, 5.4, 2.6], "Steel", true);
     // ---- its places
     let grip = [30., 0., -62.];
     b.point("grip_r", "gun", grip);
@@ -147,7 +147,7 @@ pub fn revolver(g: &Gun, b: &mut Bench) -> Mounts {
     b.rubbed("gun", "Steel", 0.4, leaf);
     // ---- what swings out, and turns
     b.joint("crane", "gun", [48., 3.5, -33.]);
-    let arm = b.mill(&[[45.4, -8., 2.], [50.6, -8., 2.], [50.6, -39.4, 2.5], [45.4, -39.4, 2.5]], &[], [-6.6, 6.6], 0.8);
+    let arm = b.mill(&[[45.2, -8., 1.6], [50.8, -8., 1.6], [50.8, -39.4, 1.6], [45.2, -39.4, 1.6]], &[], [-6.6, 6.6], 0.8);
     b.rubbed("crane", "Steel", 0.3, arm);
     let push = b.turned(&[[0., 40.], [3.1, 40.], [3.1, rod - 12.], [2.4, rod - 11.5], [2.4, rod - 10.5], [3.5, rod - 10.], [3.5, rod - 1.], [2.6, rod], [0., rod]], [0., 0., AXIS], To::Ahead);
     b.rubbed("crane", "Bright", 0.6, push);

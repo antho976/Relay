@@ -68,24 +68,24 @@ impl Bench {
         let (a, e) = (mid - 98. * k, mid + if large { 150. } else { 96. });
         let at = [0., 0., up];
         let tube = [[0., a + 5.], [15.4 * k, a + 5.], [15.8 * k, a + 0.8], [16.4 * k, a], [18.4 * k, a + 0.6], [18.6 * k, a + 8.], [17.6 * k, a + 10.], [17.6 * k, a + 32.], [18.2 * k, a + 34.], [18.2 * k, a + 46.], [r + 1., a + 56.], [r, a + 58.], [r, mid - 21. * k], [r + 2.4, mid - 19. * k], [r + 2.4, mid + 19. * k], [r, mid + 21. * k], [r, e - 62.], [bell - 1.4, e - 34.], [bell, e - 30.], [bell, e - 7.], [bell + 0.9, e - 6.], [bell + 0.9, e - 0.8], [bell, e], [bell - 2.4, e], [bell - 3., e - 10.], [0., e - 10.]];
-        let body = self.turned(&tube, at, To::Ahead);
+        let body = self.turned_by(&tube, at, To::Ahead, self.sides(bell).min(if self.fine.seg > 1 { 72 } else { 30 }));
+        self.rubbed(bone, "Steel", 0.35, body);
         // The ring one turns to come closer, ridged.
-        let n = if self.fine.seg > 1 { 24 } else { 14 };
-        let grip = (0..n).map(|i| swung(self.block([a + 35.6, -0.9 * k, up + 17.5 * k], [a + 44.4, 0.9 * k, up + 21. * k], 0.), at, 0, 360. / n as f64 * i as f64)).collect();
-        self.rubbed(bone, "Steel", 0.35, cut(body, grip));
+        let grip = shift(self.knurl([0.; 3], To::Ahead, 19.2 * k, 9.6, if self.fine.seg > 1 { 36 } else { 18 }, 1.1), [a + 35.2, 0., up]);
+        self.rubbed(bone, "Steel", 0.5, grip);
         let back = self.turned(&[[0., a + 2.6], [8. * k, a + 3.], [15.5 * k, a + 4.6], [15.5 * k, a + 5.6], [0., a + 5.6]], at, To::Ahead);
         self.add(bone, "Glass", back);
         let front = self.turned(&[[0., e - 10.4], [bell - 2.9, e - 10.4], [bell - 2.9, e - 8.], [bell * 0.5, e - 5.6], [0., e - 5.]], at, To::Ahead);
         self.add(bone, "Glass", front);
         // Drums above and on the right, with their caps; one on the left for the depth.
         for (to, h) in [(To::Up, 17.), (To::Right, 15.), (To::Left, 11.)] {
-            let d = [[0., 0.], [9.6 * k, 0.], [9.6 * k, r + 3.4], [8.8 * k, r + 4.], [8.8 * k, r + 5.], [9.4 * k, r + 5.4], [9.4 * k, r + h - 1.], [8.4 * k, r + h], [0., r + h]];
-            let drum = self.turned(&d, [mid, 0., up], to);
-            let m = if self.fine.seg > 1 { 20 } else { 10 };
-            let axis = if to == To::Up { 2 } else { 1 };
-            let nick = match to { To::Up => self.block([mid - 0.7, 8.7 * k, up + r + 7.], [mid + 0.7, 12. * k, up + r + h + 1.], 0.), To::Left => self.block([mid - 0.7, r + 7., up + 8.7 * k], [mid + 0.7, r + h + 1., up + 12. * k], 0.), _ => self.block([mid - 0.7, -r - h - 1., up + 8.7 * k], [mid + 0.7, -r - 7., up + 12. * k], 0.) };
-            let cuts = (0..m).map(|i| swung(nick.clone(), [mid, 0., up], axis, 360. / m as f64 * i as f64)).collect();
-            self.rubbed(bone, "Steel", 0.5, cut(drum, cuts));
+            let base = self.turned(&[[0., 0.], [9.6 * k, 0.], [9.6 * k, r + 3.4], [8.8 * k, r + 4.], [8.8 * k, r + 5.6], [0., r + 5.6]], [mid, 0., up], to);
+            self.rubbed(bone, "Steel", 0.4, base);
+            let out = |d: f64| match to { To::Up => [mid, 0., up + d], To::Right => [mid, -d, up], _ => [mid, d, up] };
+            let teeth = self.knurl(out(r + 5.2), to, 9.6 * k, h - 6.6, if self.fine.seg > 1 { 28 } else { 16 }, 0.8);
+            self.rubbed(bone, "Steel", 0.5, teeth);
+            let cap = self.turned(&[[0., 0.], [8.9 * k, 0.], [8.2 * k, 1.2], [0., 1.2]], out(r + h - 1.6), to);
+            self.rubbed(bone, "Steel", 0.5, cap);
         }
         for s in [-1., 1.] { self.clamp(bone, mid + s * room.max(30.), z, up, r) }
         self.point("aim", bone, [a - 60., 0., up]);
@@ -96,7 +96,7 @@ impl Bench {
         let o = r + 3.4;
         let w = 8.;
         let band = [[-o, up, 3.], [-o * 0.72, up + o * 0.72, 5.], [0., up + o, 6.], [o * 0.72, up + o * 0.72, 5.], [o, up, 3.], [o * 0.8, up - o * 0.7, 5.], [10.6, z + 5., 2.], [12.6, z + 2., 1.], [12.6, z - 4.6, 1.], [9.4, z - 6.4, 1.], [9.4, z + 0.2, 0.], [-9.4, z + 0.2, 0.], [-9.4, z - 6.4, 1.], [-12.6, z - 4.6, 1.], [-12.6, z + 2., 1.], [-10.6, z + 5., 2.], [-o * 0.8, up - o * 0.7, 5.]];
-        let hold = cut(self.drawn(&band, &[], [x - w, x + w], 0.8), vec![self.turned(&[[0., x - 20.], [r - 0.05, x - 20.], [r - 0.05, x + 20.], [0., x + 20.]], [0., 0., up], To::Ahead)]);
+        let hold = self.drawn(&band, &[], [x - w, x + w], 0.8);
         let ears = [1., -1.].iter().map(|s| self.block([x - w, s * r, up - 3.6], [x + w, s * (o + 5.), up + 3.6], 0.8)).collect();
         let split = [1., -1.].iter().map(|s| self.block([x - 20., s * (r - 0.2), up - 0.4], [x + 20., s * 60., up + 0.4], 0.)).collect();
         let bore = self.turned(&[[0., x - 20.], [r - 0.05, x - 20.], [r - 0.05, x + 20.], [0., x + 20.]], [0., 0., up], To::Ahead);
@@ -143,9 +143,9 @@ impl Bench {
         let o = (r * 1.75).clamp(14., 20.);
         let (a, e) = (x - 9., x + long);
         let can = self.turned(&[[0., a], [r + 2.2, a], [r + 3., a + 0.8], [r + 3., a + 5.], [o - 1.2, a + 7.], [o, a + 8.2], [o, a + 34.], [o - 0.9, a + 34.8], [o - 0.9, a + 37.2], [o, a + 38.], [o, e - 9.], [o - 0.9, e - 8.2], [o - 0.9, e - 6.8], [o, e - 6.], [o, e - 1.6], [o - 1.6, e], [7.4, e], [6., e - 1.6], [6., e - 26.], [0., e - 26.]], [0., 0., z], To::Ahead);
-        let n = if self.fine.seg > 1 { 28 } else { 16 };
-        let nick = self.block([a + 12., -1., z + o - 0.8], [a + 30., 1., z + o + 3.], 0.);
-        self.rubbed(bone, "Steel", 0.35, cut(can, (0..n).map(|i| swung(nick.clone(), [0., 0., z], 0, 360. / n as f64 * i as f64)).collect()));
+        self.rubbed(bone, "Steel", 0.35, can);
+        let teeth = self.knurl([a + 11., 0., z], To::Ahead, o + 0.7, 20., if self.fine.seg > 1 { 40 } else { 22 }, 0.9);
+        self.rubbed(bone, "Steel", 0.5, teeth);
         let dark = self.turned(&[[0., e - 26.4], [5.95, e - 26.4], [5.95, e - 25.6], [0., e - 25.6]], [0., 0., z], To::Ahead);
         self.add(bone, "Dark", dark);
         e
@@ -159,13 +159,14 @@ impl Bench {
         let slot = self.drawn(&[[-10.7, z + 0.6, 0.], [10.7, z + 0.6, 0.], [10.7, z + 9., 0.], [-10.7, z + 9., 0.]], &[], [x - 60., x + 60.], 0.);
         self.rubbed(bone, "Polymer", 0.5, cut(shoe, vec![slot]));
         let k = [ring([x, z - 8.], 14.4, 12.4, 2.4, 0.), ring([x + 1., z - 22.], 13., 12.6, 2.3, 0.), ring([x + 1.4, z - 46.], 14.8, 14., 2.3, 0.), ring([x + 1., z - 68.], 14., 13.2, 2.3, 0.), ring([x, z - 80.], 15., 14., 2.3, 0.)];
-        let rings = through(&k, 3);
+        // Grooved right round, six times, for the fingers.
+        let smooth = through(&k, 6);
+        let at = |d: f64| -> Ring { let i = smooth.iter().position(|r| r.at[2] <= d).unwrap_or(smooth.len() - 1).max(1); let (p, q) = (smooth[i - 1], smooth[i]); let t = (p.at[2] - d) / (p.at[2] - q.at[2]); let m = |a: f64, b: f64| a + (b - a) * t; Ring { at: [m(p.at[0], q.at[0]), 0., d], long: m(p.long, q.long), wide: m(p.wide, q.wide), square: m(p.square, q.square), lean: 0., egg: 0. } };
+        let mut rings = vec![k[0], at(z - 15.), at(z - 22.)];
+        for i in 0..6 { let d = z - 24. - i as f64 * 8.4; rings.extend([at(d), at(d - 0.5).out(-1.1), at(d - 1.9).out(-1.1), at(d - 2.4)]) }
+        rings.push(k[4]);
         let body = self.loft(&rings, [0., 3.]);
-        let cuts = (0..6).map(|i| { let d = z - 24. - i as f64 * 8.4; let r = 13.4; self.loft(&[ring([x + 1.2, d], r + 3., r + 2., 2.3, 0.), ring([x + 1.2, d - 2.4], r + 3., r + 2., 2.3, 0.)], [0., 0.]) }).collect::<Vec<Shape>>();
-        // Grooves right round: what is cut is a shell, the core stays.
-        let core = self.loft(&rings.iter().map(|r| r.out(-1.1)).collect::<Vec<_>>(), [0., 0.]);
-        let cuts = cuts.into_iter().map(|c| cut(c, vec![core.clone()])).collect();
-        self.rubbed(bone, if g.grip == "wood" { "Wood" } else { "Rubber" }, 0.8, cut(body, cuts));
+        self.rubbed(bone, if g.grip == "wood" { "Wood" } else { "Rubber" }, 0.8, body);
         self.points.retain(|p| p.name != "grip_l");
         self.point("grip_l", bone, [x + 1., 0., z - 46.]);
     }
@@ -178,9 +179,11 @@ impl Bench {
         let a = c[0] - long * 0.5;
         let e = c[0] + long * 0.5;
         let o = [0., c[1], c[2]];
-        let body = self.turned(&[[0., a], [r - 2.2, a], [r - 1.2, a + 1.], [r - 1.2, a + 9.], [r, a + 10.], [r, e - 22.], [r + 3.4, e - 14.], [r + 3.4, e - 1.2], [r + 2.4, e], [r + 1.2, e], [r * 0.5, e - 9.], [0., e - 9.]], o, To::Ahead);
-        let mut t: Vec<Shape> = (0..3).map(|i| self.turned(&[[r - 0.8, a + 15. + i as f64 * 4.], [r + 4., a + 15. + i as f64 * 4.], [r + 4., a + 17. + i as f64 * 4.], [r - 0.8, a + 17. + i as f64 * 4.], [r - 0.8, a + 15. + i as f64 * 4.]], o, To::Ahead)).collect();
-        t.extend((0..8).map(|i| swung(self.block([e - 9., c[1] - 1.6, c[2] + r + 2.4], [e + 1., c[1] + 1.6, c[2] + r + 6.], 0.), o, 0, i as f64 * 45.)));
+        let mut prof = vec![[0., a], [r - 2.2, a], [r - 1.2, a + 1.], [r - 1.2, a + 9.], [r, a + 10.]];
+        for i in 0..3 { let x = a + 15. + i as f64 * 5.; prof.extend([[r, x], [r - 0.9, x + 0.4], [r - 0.9, x + 1.8], [r, x + 2.2]]) }
+        prof.extend([[r, e - 22.], [r + 3.4, e - 14.], [r + 3.4, e - 1.2], [r + 2.4, e], [r + 1.2, e], [r * 0.5, e - 9.], [0., e - 9.]]);
+        let body = self.turned(&prof, o, To::Ahead);
+        let t = (0..6).map(|i| swung(self.block([e - 9., c[1] - 2., c[2] + r + 2.4], [e + 1., c[1] + 2., c[2] + r + 6.], 0.), o, 0, i as f64 * 60.)).collect();
         self.rubbed(bone, "Steel", 0.4, cut(body, t));
         let glass = self.turned(&[[0., e - 3.4], [r + 1.6, e - 3.4], [r + 1.6, e - 2.2], [r * 0.6, e - 1.4], [0., e - 1.1]], o, To::Ahead);
         self.add(bone, "Glass", glass);

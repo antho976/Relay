@@ -21,7 +21,7 @@ impl Fine {
         match detail {
             "low" => Fine { off: 0.22, seg: 1, loft: 14, turn: 34. },
             "high" => Fine { off: 0.022, seg: 3, loft: 48, turn: 10. },
-            _ => Fine { off: 0.075, seg: 1, loft: 24, turn: 20. },
+            _ => Fine { off: 0.09, seg: 1, loft: 24, turn: 20. },
         }
     }
 }
@@ -148,8 +148,8 @@ impl Bench {
             let open = dot(u, v).clamp(-1., 1.).acos();
             if b[2] <= 0. || !(0.02..PI - 0.02).contains(&open) { out.push([b[0], b[1]]); continue }
             let stands = ((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) > 0.) == (area > 0.);
-            let least = if stands != hole { bev * 1.08 } else { 0. };
-            let back = (b[2].max(least * 1.02) / (open / 2.).tan()).min(lu * 0.499).min(lv * 0.499);
+            let least = if stands != hole { bev * 1.3 } else { 0. };
+            let back = (b[2].max(least * 1.02) / (open / 2.).tan()).min(lu * 0.47).min(lv * 0.47);
             let r = back * (open / 2.).tan();
             if r < least { out.push([b[0], b[1]]); continue }
             let m = { let m = [u[0] + v[0], u[1] + v[1]]; let k = m[0].hypot(m[1]); [m[0] / k, m[1] / k] };
@@ -217,6 +217,12 @@ impl Bench {
 
     /// A round bar, its ends eased.
     pub fn rod(&self, at: Q, to: To, r: f64, long: f64, ease: f64) -> Shape { self.turned(&[[0., 0.], [r - ease, 0.], [r, ease], [r, long - ease], [r - ease, long], [0., long]], at, to) }
+
+    /// A round thing with teeth for the fingers: `n` of them, `deep`.
+    pub fn knurl(&self, at: Q, to: To, r: f64, long: f64, n: usize, deep: f64) -> Shape {
+        let l: Vec<P> = (0..n * 4).map(|i| { let (s, c) = ((i / 4) as f64 * TAU / n as f64 + [0., 0.18, 0.5, 0.68][i % 4] * TAU / n as f64).sin_cos(); let r = (if i % 4 < 2 { r } else { r - deep }) * MM; [r * c, r * s] }).collect();
+        moved(Shape::Sheet { outer: l, holes: Vec::new(), t: long * MM, bev: 0., seg: 1 }, Xf::translate(at.map(|x| x * MM)).then_after(&to.turn()))
+    }
 
     /// The same with sides: a key, a nut, a ground bar.
     pub fn prism(&self, at: Q, to: To, r: f64, long: f64, sides: u32) -> Shape { self.turned_by(&[[0., 0.], [r, 0.], [r, long], [0., long]], at, to, sides) }

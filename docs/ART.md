@@ -466,6 +466,16 @@ along lines, with every corner of it laid out flat as it is drawn, so ornament a
 - **What a belt carries** (`carry.rs`). A pouch, a flask and a quiver have loops that go over the belt, and hang from it as a scabbard does.
 - **Gauges** (`gauge.rs`). A dial's lines, numbers and name, a knob's skirt and white line, a switch's plate: `scale=(from, to, every)` is all one says.
   The print stands clear of the knob, whose size it is laid out by.
+- **Guns** (`gun*.rs`, `star_gun.rs`; `relay-art spec guns` is the whole API). Eight kinds for games: how they look outside and how they visibly
+  move, no brands and nothing inside. Each is put together on a bench in millimetres (`gun_bench.rs`): milled from an outline with holes, drawn along
+  the barrel, turned, or skinned over rings, then eased and cut, every solid shut. The corners of an outline are laid out so that easing never turns one
+  inside out. `gun_parts.rs` has what several share (barrel, rail, screws, trigger, grip scales, magazine, sights), `gun_short.rs` and `gun_long.rs` the
+  kinds, `gun_fit.rs` what goes on them and where. What a word changes is a number there, not another model.
+- **A gun that moves** is `figure.gun(..)`: each moving part has a bone where it turns or slides, hands, muzzle, ejection port and mounts are sockets,
+  and `gun_act.rs` keys Fire, Reload and Inspect on those bones, by where the parts really go. The magazine leaves along its own well, the revolver's
+  cylinder turns by one chamber, the hammer falls as the trigger ends its way. Fire and Reload leave the root still, for a hand to move.
+- **How a gun is painted** (`gun_paint.rs`): its finish is one coat over steel, gone at the edges by its wear; what the hand holds (point layer
+  `mark:held`) has its grip painted in: stipple on polymer, diamonds on rubber and wood. Glass, the dot and what glows stay materials of their own.
 - **Said when it is left out** (`loose.rs`): `unfastened` is a sheet of metal that lies on something larger with no nail, rivet, screw or small part near.
 - **Where it wears.** What a hand holds, a chape that drags and the lip of a hasp say so in a point layer (`mark:use`), which the ready materials wear
   first; an edge in the shelter of something else wears last.

@@ -98,8 +98,10 @@ pub fn make(g: &Gun, mat: &str) -> Result<Mesh, String> {
     let made = mine.par_iter().map(|p| {
         let mut m = shape_mesh(&p.shape, &Default::default()).map_err(|e| format!("a {} part of a {}: {e}", p.mat, g.kind))?.weld(1e-7).triangulate();
         m.transform(&to);
-        if p.used > 0. { let n = m.vertices(); m.set_layer(super::loft::USED, Domain::Point, Data::F32(Arc::new(vec![p.used; n]))) }
-        if p.used >= 0.8 && p.mat == g.hand() { let n = m.vertices(); m.set_layer(&format!("mark:{HELD}"), Domain::Point, Data::F32(Arc::new(vec![1.; n]))) }
+        let n = m.vertices();
+        let held = p.used >= 0.8 && p.mat == g.hand();
+        // On every piece, since joined ones keep only what all have.
+        for (name, v) in [(super::loft::USED.to_string(), p.used), (format!("mark:{HELD}"), f32::from(u8::from(held)))] { m.set_layer(&name, Domain::Point, Data::F32(Arc::new(vec![v; n]))) }
         m.layers.retain(|l| l.name != "inner");
         Ok(m)
     }).collect::<Result<Vec<Mesh>, String>>()?;

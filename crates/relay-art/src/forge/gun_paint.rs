@@ -1,9 +1,10 @@
 //! How a gun is painted: its steel by its finish, what the hand holds with a grip to it, all worn at the edges.
 
 use super::gun::{Gun, HELD};
-use crate::tex::field::{Field, Kind};
-use crate::tex::mats::{hex, made, Look, Rgb};
-use crate::tex::{Layer, Mat, Paint, Texture};
+use super::gun_bench::place;
+use crate::tex::field::{Field, Kind, Pattern};
+use crate::tex::mats::{hex, made, Look};
+use crate::tex::{Layer, Mat, Paint, Rgb, Texture};
 
 fn h(c: &str) -> Rgb { hex(c).unwrap_or([0.5; 3]) }
 
@@ -14,61 +15,140 @@ fn diamonds(step: f64) -> Field {
     line(0.62).step(0.10, 0.60) * line(-0.62).step(0.10, 0.60)
 }
 
+/// Lighter or darker by so many times.
+fn by(c: Rgb, k: f64) -> Rgb { c.map(|x| (x * k).min(1.)) }
+
+/// What all coats of one gun share: how used it is, and noise of its own seed.
+struct Hand { wear: f64, seed: u32 }
+
+impl Hand {
+    fn cloud(&self, size: f64, k: u32) -> Field { Field::Noise(Pattern { octaves: 4, rough: 0.6, seed: self.seed.wrapping_mul(7919).wrapping_add(k), ..Pattern::new(Kind::Fbm, size) }) }
+
+    /// Where it rubs on hands, cloth and its own holster: thin along edges, broken up, more where it is handled; none in shelter.
+    fn edges(&self, wide: f64) -> Field {
+        let w = self.wear;
+        let edge = Field::Edge(wide) * (Field::Ao(0.02).step(0.35, 0.80) * 0.6 + Field::Num(0.4)) * (Field::mark("use") * 0.55 + Field::Num(0.62));
+        (edge + (self.cloud(0.018, 1) + Field::Num(-0.5)) * (0.35 + 0.5 * w) + (self.cloud(0.0035, 2) + Field::Num(-0.5)) * 0.30).step(0.66 - 0.60 * w, 0.90 - 0.60 * w) * (0.25 + 3. * w).min(1.)
+    }
+
+    /// Long thin scratches, a few.
+    fn scratches(&self, k: u32) -> Field {
+        Field::Noise(Pattern { share: 0.10 + 0.30 * self.wear, seed: self.seed.wrapping_add(k), ..Pattern::new(Kind::Scratches, 0.030) }).step(0.35, 0.9) * (0.15 + 0.55 * self.wear)
+    }
+
+    /// Old oil and dust where nothing wipes it off.
+    fn grime(&self) -> Layer {
+        let w = self.wear;
+        let mask = (Field::Cavity(0.0035) * 0.9 + Field::Ao(0.02).turned().step(0.35, 1.) * 0.5 + (self.cloud(0.012, 3) + Field::Num(-0.5)) * 0.5).step(0.25, 0.95) * (0.18 + 0.55 * w);
+        Layer { color: Some(Paint::One(h("#2b2620"))), rough: Some(Field::Num(0.78)), metal: Some(Field::Num(0.)), mask: Some(mask), ..Layer::default() }
+    }
+
+    /// One even coat, its tone and shine moving a little over it.
+    fn coat(&self, c: Rgb, rough: f64, metal: f64, k: u32) -> Layer {
+        Layer { color: Some(Paint::Ramp(self.cloud(0.055, k), vec![by(c, 0.86), c, by(c, 1.13)])), rough: Some((self.cloud(0.020, k + 1) + Field::Num(-0.5)) * 0.16 + Field::Num(rough)), metal: Some(Field::Num(metal)), ..Layer::default() }
+    }
+
+    /// A dyed or painted steel: its coat, gone to bright metal along the edges, scratched.
+    fn finish(&self, c: Rgb, rough: f64, metal: f64, bare: Rgb) -> Vec<Layer> {
+        let handled = Field::mark("use").step(0.25, 0.9) * self.cloud(0.022, 11).step(0.30, 0.75) * (0.15 + 0.5 * self.wear);
+        vec![
+            self.coat(c, rough, metal, 10),
+            // Hands polish it before they take it off.
+            Layer { color: Some(Paint::One(by(c, 1.7))), rough: Some(Field::Num((rough - 0.14).max(0.22))), metal: Some(Field::Num(metal.max(0.4))), mask: Some(handled), ..Layer::default() },
+            Layer { color: Some(Paint::One(bare)), rough: Some(Field::Num(0.36)), metal: Some(Field::Num(1.)), mask: Some(self.edges(0.0014).max(self.scratches(12) * 0.7)), ..Layer::default() },
+            self.grime(),
+        ]
+    }
+
+    /// Bare metal: ground along the gun, scuffed where it is used.
+    fn bright(&self, c: Rgb, rough: f64) -> Vec<Layer> {
+        let ground = Field::Noise(Pattern { stretch: [1., 26., 1.], octaves: 2, seed: self.seed.wrapping_add(20), ..Pattern::new(Kind::Fbm, 0.0012) });
+        let mut coat = self.coat(c, rough, 1., 21);
+        coat.rough = coat.rough.map(|r| r + (ground + Field::Num(-0.5)) * 0.14);
+        vec![
+            coat,
+            Layer { color: Some(Paint::One(by(c, 0.62))), rough: Some(Field::Num(rough + 0.22)), metal: Some(Field::Num(1.)), mask: Some((self.cloud(0.016, 23).step(0.62 - 0.22 * self.wear, 0.80 - 0.22 * self.wear)).max(self.scratches(24)) * (0.25 + 0.55 * self.wear)), ..Layer::default() },
+            self.grime(),
+        ]
+    }
+
+    /// Moulded: a fine even grain, polished where it is carried.
+    fn moulded(&self, c: Rgb, rough: f64) -> Vec<Layer> {
+        let mut coat = self.coat(c, rough, 0., 30);
+        coat.height = Some(Field::Noise(Pattern { octaves: 2, seed: 31, ..Pattern::new(Kind::Fbm, 0.0013) }) * 3.5e-5);
+        vec![
+            coat,
+            Layer { color: Some(Paint::One(by(c, 1.55))), rough: Some(Field::Num(rough - 0.16)), mask: Some(self.edges(0.0016) * 0.75), fill: 0.6, ..Layer::default() },
+            self.grime(),
+        ]
+    }
+}
+
+/// The panels cut into a long wooden stock, on both sides where the hands go: 1 in one, 0 off it.
+fn panels(g: &Gun) -> Option<Field> {
+    let (b, from) = g.bench();
+    let at = |n: &str| b.points.iter().find(|p| p.name == n).map(|p| place(p.at, from));
+    let side = Field::Facing([1., 0., 0.]).max(Field::Facing([-1., 0., 0.])).step(0.50, 0.62);
+    // How far along it from a hand's place, how low and how high.
+    let one = |c: [f64; 3], long: f64, z: [f64; 2]| Field::Room([-0.1, c[1] - long, c[2] + z[0]], [0.1, c[1] + long, c[2] + z[1]]).step(0.0002, -0.0002) * side.clone();
+    let fore = at("grip_l").filter(|_| matches!(g.kind.as_str(), "shotgun" | "sniper" | "rifle")).map(|c| one(c, 0.046, if g.kind == "shotgun" { [0.005, 0.0185] } else { [0.006, 0.026] }));
+    let wrist = at("grip_r").filter(|_| g.kind == "shotgun" && g.stock == "classic").map(|c| one(c, 0.026, [-0.010, 0.012]));
+    match (fore, wrist) { (Some(a), Some(b)) => Some(a.max(b)), (a, b) => a.or(b) }
+}
+
 /// The coats of each material the pictures hold. Glass and what is lit have none: they stay materials of their own.
 pub fn paint(g: &Gun, has: &[&str]) -> Vec<(String, Mat)> {
     let w = g.wear;
-    let look = |c: &str, seed: u32| Look { color: Some(h(c)), wear: w, dirt: 0.12 + 0.55 * w, age: 0.10 + 0.55 * w, seed: g.seed.wrapping_add(seed), rust: Some(0.10 * w), ..Look::default() };
-    let coats = |name: &str, l: Look| made(name, &l).unwrap_or_default().layers;
-    // What the finish is on steel, on bare parts, and on what is moulded.
+    let o = Hand { wear: w, seed: g.seed };
+    let ready = |name: &str, l: Look| made(name, &l).unwrap_or_default().layers;
+    let look = |seed: u32| Look { wear: w, dirt: 0.10 + 0.4 * w, age: 0.10 + 0.4 * w, seed: g.seed.wrapping_add(seed), rust: Some(0.), ..Look::default() };
+    // What the finish is on steel (its tone, shine and how much of a metal it looks), on bare parts, and on what is moulded.
     let (steel, bare, poly) = match g.finish.as_str() {
-        "blued" => ("steel:#1b222d:0.27", "#a9abad", "#26282b"),
-        "steel" => ("steel:#a4a6a8:0.30", "#c2c3c4", "#26282b"),
-        "tan" => ("paint:#8a734f:0.58", "#85878a", "#7c6646"),
-        "olive" => ("paint:#4c5138:0.60", "#85878a", "#454a33"),
-        "white" => ("paint:#34383e:0.42", "#b9bbbd", "#d3d5d4"),
-        "gold" => ("gold:#e0ac4c:0.22", "#d9d3c4", "#1d1e20"),
-        _ => ("paint:#25272a:0.50", "#8d8f92", "#2a2c2f"),
+        "blued" => (("#2c3750", 0.25, 0.92), "#a4a6a9", "#36393d"),
+        "steel" => (("#a2a4a6", 0.30, 1.), "#bcbdbe", "#36393d"),
+        "tan" => (("#8d7752", 0.60, 0.), "#85878a", "#7d6849"),
+        "olive" => (("#4b5039", 0.60, 0.), "#85878a", "#43482f"),
+        "white" => (("#40454c", 0.42, 0.5), "#b9bbbd", "#cfd1d0"),
+        "gold" => (("#dda64a", 0.24, 1.), "#d6d0c2", "#2a2c2f"),
+        _ => (("#3a3d41", 0.42, 0.55), "#a0a2a5", "#383b3f"),
     };
     let held = Field::mark(HELD);
-    let (tone, rest) = steel.split_once(':').unwrap_or(("steel", "#808080:0.3"));
-    let (color, rough) = rest.split_once(':').unwrap_or((rest, "0.3"));
     let mut out: Vec<(String, Mat)> = Vec::new();
     for m in has {
         let layers = match *m {
-            "Steel" => {
-                let mut v = coats(tone, Look { rough: rough.parse().ok(), ..look(color, 1) });
-                // Blue goes grey, then bright, where it is carried.
-                if tone == "steel" && g.finish == "blued" { v.push(Layer { color: Some(Paint::One(h("#8f9396"))), rough: Some(Field::Num(0.30)), mask: Some((Field::Edge(0.0022) * (0.35 + 0.8 * w) + (Field::noise(Kind::Fbm, 0.014, g.seed + 40) + Field::Num(-0.5)) * 0.9).step(0.34, 0.62) * (0.5 + 0.5 * w).min(1.)), ..Layer::default() }) }
-                v
-            }
-            "Bright" => coats("steel", Look { rough: Some(0.28), wear: 0.3 + 0.4 * w, dirt: 0.2 + 0.3 * w, ..look(bare, 2) }),
+            "Steel" if steel.2 == 1. => o.bright(h(steel.0), steel.1),
+            "Steel" => o.finish(h(steel.0), steel.1, steel.2, h("#9c9da0")),
+            "Bright" => o.bright(h(bare), 0.30),
             "Polymer" => {
-                let mut v = coats("plastic", Look { rough: Some(0.52), ..look(poly, 3) });
+                let mut v = o.moulded(h(poly), 0.54);
                 // Stippled where it is held: small points close together.
-                v.push(Layer { rough: Some(Field::Num(0.68)), height: Some((Field::Num(1.) - Field::noise(Kind::Cells, 0.0019, g.seed + 5)).step(0.25, 0.85) * 2.6e-4), mask: Some(held.clone()), ..Layer::default() });
+                let points = (Field::Num(1.) - Field::Noise(Pattern { share: 1., ..Pattern::new(Kind::Cells, 0.0021) })).step(0.15, 0.80);
+                v.insert(1, Layer { rough: Some(Field::Num(0.66)), height: Some(points * 3.2e-4), mask: Some(held.clone()), ..Layer::default() });
                 v
             }
             "Rubber" => {
-                let mut v = coats("rubber", Look { rough: Some(0.80), ..look("#1c1d1e", 4) });
-                v.push(Layer { height: Some(diamonds(0.0030) * 3.4e-4), mask: Some(held.clone()), ..Layer::default() });
+                let mut v = o.moulded(h("#292a2c"), 0.72);
+                v.insert(1, Layer { height: Some(diamonds(0.0030) * 4.0e-4), mask: Some(held.clone()), ..Layer::default() });
                 v
             }
             "Wood" => {
-                let mut v = coats("wood", Look { kind: Some("walnut".into()), color: None, rough: Some(0.40), scale: 0.62, ..look("#6a4226", 6) });
-                v.push(Layer { height: Some(diamonds(0.0021) * 3.0e-4), mask: Some(held.clone()), ..Layer::default() });
-                v.push(Layer { color: Some(Paint::One(h("#2a170c"))), rough: Some(Field::Num(0.7)), mask: Some(held.clone() * diamonds(0.0021).step(0.5, 0.05) * 0.75), ..Layer::default() });
+                let mut v = ready("wood", Look { kind: Some("walnut".into()), rough: Some(0.38), scale: 0.62, wear: 0.6 * w, ..look(6) });
+                let (cut, held) = (diamonds(0.0021), match panels(g) { Some(p) => held.clone().max(p), None => held.clone() });
+                v.push(Layer { color: Some(Paint::One(h("#2c190d"))), rough: Some(Field::Num(0.62)), mask: Some(held.clone() * cut.clone().step(0.55, 0.05) * 0.8), ..Layer::default() });
+                v.push(Layer { height: Some(cut * 3.2e-4), mask: Some(held.clone()), ..Layer::default() });
                 v
             }
             "Ivory" => {
-                let mut v = coats("bone", Look { rough: Some(0.32), ..look("#dccfb2", 7) });
-                v.push(Layer { height: Some(diamonds(0.0032) * 1.6e-4), mask: Some(held.clone() * 0.5), ..Layer::default() });
+                let c = h("#dccfb0");
+                let mut v = vec![Layer { color: Some(Paint::Ramp(Field::Noise(Pattern { octaves: 3, stretch: [1., 1., 7.], seed: g.seed + 50, ..Pattern::new(Kind::Fbm, 0.006) }), vec![by(c, 0.84), c, by(c, 1.08)])), ..o.coat(c, 0.32, 0., 51) }];
+                v.push(Layer { color: Some(Paint::One(h("#7a5a30"))), multiply: false, mask: Some((Field::Cavity(0.003) + Field::Ao(0.02).turned().step(0.3, 1.) * 0.6).step(0.1, 1.) * (0.25 + 0.4 * w)), ..Layer::default() });
                 v
             }
-            "Brass" => coats("brass", Look { rough: Some(0.28), ..look("#c79a4e", 8) }),
-            "Mark" => coats("plastic", Look { rough: Some(0.45), wear: 0.2 * w, dirt: 0.1, ..look("#ecebe4", 9) }),
-            "Dark" => coats("iron", Look { rough: Some(0.8), color: Some(h("#0b0b0c")), wear: 0., rust: Some(0.), ..look("#0b0b0c", 10) }),
-            "Shell" => coats("plastic", Look { rough: Some(0.42), wear: 0.3 * w, ..look("#a3281e", 11) }),
-            "Strap" => coats("cloth", Look { weave: "twill".into(), scale: 1.4, ..look("#5a533a", 12) }),
+            "Brass" => o.bright(h("#c4974c"), 0.28),
+            "Mark" => vec![o.coat(h("#e9e8e0"), 0.5, 0., 60)],
+            "Dark" => vec![Layer { color: Some(Paint::One(h("#08080a"))), rough: Some(Field::Num(0.85)), metal: Some(Field::Num(0.)), ..Layer::default() }],
+            "Shell" => vec![o.coat(h("#9c241b"), 0.42, 0., 61), o.grime()],
+            "Strap" => ready("cloth", Look { color: Some(h("#5a533a")), weave: "twill".into(), scale: 1.4, ..look(12) }),
             _ => continue,
         };
         out.push((m.to_string(), Mat { layers }));

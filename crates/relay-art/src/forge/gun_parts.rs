@@ -45,9 +45,10 @@ impl Bench {
         let dark = self.turned(&[[0., to - deep - 0.4], [bore * 0.99, to - deep - 0.4], [bore * 0.99, to - deep + 0.3], [0., to - deep + 0.3]], at, To::Ahead);
         self.add(bone, "Dark", dark);
         if look == "ribbed" {
-            let n = ((to - from) * 0.42 / 6.5) as usize;
+            let n = (((to - from) * 0.42 / 6.5) as usize).min(15);
+            let step = (to - from) * 0.5 / n.max(1) as f64;
             for i in 0..n {
-                let x = from + (to - from) * 0.12 + i as f64 * 6.5;
+                let x = from + (to - from) * 0.12 + i as f64 * step;
                 let s = self.turned(&[[r * 0.9, x], [r * 1.42, x + 0.5], [r * 1.42, x + 2.2], [r * 0.9, x + 2.7], [r * 0.9, x]], at, To::Ahead);
                 self.add(bone, "Steel", s);
             }
@@ -134,7 +135,7 @@ impl Bench {
     /// A magazine as it is seen when it is out: its body with pressed ribs, a foot, and the first rounds between its lips.
     /// `path`: rings from the mouth down; it goes with the joint "magazine", which leaves along it.
     #[allow(clippy::too_many_arguments)]
-    pub fn magazine(&mut self, g: &Gun, parent: &'static str, rings: &[Ring], round: P, foot: Q, mat: &'static str, ribs: bool) {
+    pub fn magazine(&mut self, parent: &'static str, rings: &[Ring], round: P, foot: Q, mat: &'static str, ribs: bool) {
         let top = rings[0];
         self.joint("magazine", parent, top.at);
         let body = self.loft(rings, [0., 0.]);

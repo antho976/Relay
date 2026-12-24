@@ -141,7 +141,8 @@ pub fn clips(g: &Gun, bench: &Bench, which: &[String], span: &Span) -> Vec<ClipR
     which.iter().map(|w| {
         let mut r = Reel { acts: Vec::new(), long: 0., bench };
         let name = match w.as_str() { "fire" => { fire(g, &mut r); "Fire" } "reload" => { reload(g, &mut r); "Reload" } _ => { inspect(g, &mut r); "Inspect" } };
-        // Fast things want more frames than a walk does.
-        ClipRecipe { name: name.into(), seconds: Some(r.long), fps: if w == "inspect" { 30. } else { 60. }, looped: false, acts: r.acts, span: span.clone() }
+        // Fast things want more frames than a walk does; a clip is whole frames long.
+        let fps = if w == "inspect" { 30. } else { 60. };
+        ClipRecipe { name: name.into(), seconds: Some((r.long * fps - 1e-6).ceil() / fps), fps, looped: false, acts: r.acts, span: span.clone() }
     }).collect()
 }
