@@ -170,6 +170,21 @@ fn a_neck_has_no_fold_at_its_seam() {
     }
 }
 
+/// The lips lie round the teeth's arch, and a woman's cheek has no hollow unless she is lean.
+#[test]
+fn lips_are_an_arch_and_her_cheek_is_full() {
+    let b = bust::base();
+    let of = |masc: f32, lean: f32| bust::head(b, &bust::Like { face: &|_| 0., masc, old: 0., young: 0., heavy: 0., lean }).on;
+    for masc in [0., 1.] {
+        let on = of(masc, 0.);
+        let back = on[b.point("Lc5")][1] - on[b.point("Lc0")][1];
+        assert!((0.7..1.2).contains(&back), "the corners of the mouth lie {back} cm behind its middle");
+    }
+    let cheek = |on: &[V3]| on[b.point("Ei11")][0] - on[b.point("Ei11")][1];
+    let (she, he, thin) = (cheek(&of(0., 0.)), cheek(&of(1., 0.)), cheek(&of(0., 1.)));
+    assert!(she > he + 0.5 && she > thin + 0.5, "her cheek {she}, his {he}, lean {thin}");
+}
+
 /// Lips, brows and lids are painted where they are on whoever's face it is.
 #[test]
 fn a_face_is_painted_where_its_parts_are() {
