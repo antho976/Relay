@@ -404,7 +404,17 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
         tiled("hair", Layer { color: Some(Paint::Ramp(fine.clone().step(0.2, 0.8), vec![g.map(|x| x * 0.42), g, to(g.map(|x| (x * 1.5).min(1.)), [0.8, 0.7, 0.55], 0.04)])), rough: Some(fine.clone() * -0.12 + Field::Num(0.62)), metal: Some(Field::Num(0.)), height: Some(fine * 3e-4), ..Default::default() }),
         Layer { color: one([0.45, 0.42, 0.40]), multiply: true, mask: Some(Field::Cavity(0.02) * 0.8), ..Default::default() },
     ];
-    Ok([("Skin", trunk), ("Head", head), ("Mouth", wet), ("Eye", eye), ("Teeth", teeth), ("Hair", hair)].into_iter().map(|(n, layers)| (n.to_string(), Mat { layers })).collect())
+    // A tusk is yellow, brown where it comes out between the lips, and scratched along.
+    let tusk = crate::rig::human::brute::of(&r.kind).map(|_| {
+        let c = h("#cdb98c");
+        let long = Field::Noise(Pattern { stretch: [1., 1., 7.], octaves: 4, seed: k.seed + 64, ..Pattern::new(Kind::Fbm, 0.010) });
+        let root = near(both([f.mouth[0][0] * 0.68, f.mouth[1][1], f.mouth[1][2]]), 2.6 * cm);
+        ("Tusk", vec![
+            Layer { color: Some(Paint::Ramp(long.clone(), vec![c.map(|x| x * 0.55), c, to(c, [1.; 3], 0.25)])), rough: Some(long.clone() * 0.2 + Field::Num(0.24)), metal: Some(Field::Num(0.)), height: Some(long.clone() * 3e-4), ..Default::default() },
+            Layer { color: one([0.42, 0.27, 0.15]), multiply: true, mask: Some((root + (long - Field::Num(0.5)) * 0.4).step(0.35, 0.95) * 0.85), ..Default::default() },
+        ])
+    });
+    Ok([("Skin", trunk), ("Head", head), ("Mouth", wet), ("Eye", eye), ("Teeth", teeth), ("Hair", hair)].into_iter().chain(tusk).map(|(n, layers)| (n.to_string(), Mat { layers })).collect())
 }
 
 /// More pixels where one looks: for the materials [`body`] paints.

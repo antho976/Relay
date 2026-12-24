@@ -4,6 +4,7 @@
 //! of, `skin.rs` how that becomes triangles.
 
 pub mod body;
+pub mod brute;
 pub mod build;
 pub mod bust;
 pub mod cage;
@@ -489,6 +490,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     aside(upper, "Teeth", false, Some(0.), None);
     aside(lower, "Teeth", false, Some(1.), None);
     aside(tongue, "Mouth", false, Some(0.85), None);
+    if let Some(t) = cast.as_ref().and_then(|c| brute::tusk(h, c, cm)) { aside(t, "Tusk", true, Some(1.), None) }
     // The brows of a head from the cage are drawn on it, hair by hair; one made of the field wears them.
     let (brow, lash, with) = match &cast {
         Some(c) => {

@@ -149,7 +149,7 @@ A place is a point, a bone's name, or a bone and how far from it along the model
 
 A person ready made, skeleton and skin, in place of skeleton() and muscles; then dress, paint and move it:
 f.human(kind="human", height, masc=.5, muscle=.5, weight=.5, age=30, legs, arms, shoulders, hips, head, neck, hands, feet,
-  face="", seed=0, tris=40000, brows=True)     kind: human child elf dwarf goblin giant toon, each with its own usual
+  face="", seed=0, tris=40000, brows=True)     kind: human child elf dwarf goblin orc ogre troll giant toon, each with its own usual
   masc muscle weight 0 to 1 (0 a woman's frame, 1 a man's), age in years, legs to feet shares of the usual.
   face: a few words, "old, very gaunt, broken nose": young middle-aged old, soft round gaunt rugged delicate stern tired,
   square jaw, weak chin, high cheekbones, heavy brow, big hooked snub flat nose, hooded deep-set wide-set eyes, full thin lips,

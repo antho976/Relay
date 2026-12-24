@@ -26,14 +26,14 @@ pub fn blocked(h: &HumanRecipe) -> Head {
     // Weight past the usual hangs on it, laid by `fat`.
     let cheeks = h.fat.iter().filter(|f| matches!(f.at.as_str(), "cheeks" | "all")).map(|f| f.much).fold((h.weight - 1.).max(0.), f64::max) as f32;
     let heavy = (h.weight.min(1.) as f32 - 0.5) * 2. + 0.6 * cheeks.min(1.);
-    head(base(), &Like { face: &|n| h.face(n), masc: h.masc as f32, old: h.old(), young: h.young(), heavy: heavy.max(0.), lean: (-heavy).max(0.) })
+    super::brute::pressed(h, head(base(), &Like { face: &|n| h.face(n), masc: h.masc as f32, old: h.old(), young: h.young(), heavy: heavy.max(0.), lean: (-heavy).max(0.) }))
 }
 
 /// Where a head's middle is on its body, and the length of its centimetre.
 pub fn place(h: &HumanRecipe, b: &Bones) -> (V3, f32) {
     // The template's head stands on its bone at the chin's height.
     let head = b.at("head");
-    let cm = (h.height as f32 - head[2]) / 23.2;
+    let cm = super::brute::cm(h, b).unwrap_or((h.height as f32 - head[2]) / 23.2);
     ([0., head[1] + 1.4 * cm, head[2] + 11.7 * cm], cm)
 }
 
