@@ -11,8 +11,9 @@
 //!
 //! - **What a material does with light:** its numbers in `Mat` (load.rs, base.wgsl), read in `made_of` (stuff.wgsl) into
 //!   `Surface`, and answered for in `shares`, `answer` and `bounce` (surface.wgsl), each the twin of one in surface.rs.
-//! - **A kind of thing to meet that is no triangle** (strands of hair, a sprite): boxes in a tree of their own, as `goes.rs`
-//!   grows them, met in `met` and `unblocked` (walk.wgsl) by a mask of their own, and a `Point` made of it in `meet`.
+//! - **A kind of thing to meet that is no triangle:** boxes in a tree of their own under a mask of their own, as `hair.rs` grows
+//!   them for strands. hair.wgsl finds the nearest of them and what they leave of a light, and says how one is lit; `step`
+//!   (walk.wgsl) asks it where a way meets one, and a light is aimed for in the one place all of them are.
 //! - **Many of one thing:** they are so already. A mesh lies on the card once, by what is in it, and each place it is put
 //!   in is an `Inst` and a place in the tree over all.
 //! - **What hangs in the air:** `air.rs` lays it down, `softly` and `along` (air.wgsl) go through it, and mist.wgsl finds the
@@ -29,6 +30,8 @@ mod card;
 #[cfg(feature = "gpu")]
 mod goes;
 #[cfg(feature = "gpu")]
+mod hair;
+#[cfg(feature = "gpu")]
 mod load;
 #[cfg(feature = "gpu")]
 mod pipes;
@@ -38,6 +41,7 @@ mod shoot;
 mod store;
 
 use super::eye::Eye;
+use super::hair::Comb;
 use super::light::{Light, World};
 use super::mood::{Hangs, Mote};
 use super::relief::Relief;
@@ -57,6 +61,7 @@ pub struct Job<'a> {
     /// What never gets so many metres from its middle place stands still.
     pub least: f32,
     pub air: &'a Air,
+    pub hair: Option<&'a Comb>,
     pub lights: &'a [Light],
     pub world: &'a Arc<World>,
     pub catch: Option<Catch>,

@@ -16,8 +16,10 @@ fn motes(@builtin(global_invocation_id) id: vec3u) {
     let seed = bitcast<u32>(way.w);
     r = sampler_at(which, 77u, seed, 0u);
     let m = met(from_.xyz, way.xyz, FAR, EYES, 0u);
+    var hidden = m.ok && m.t < at.w;
+    if HAIRY && !hidden { let h = hair_first(from_.xyz, way.xyz, m.t); hidden = h.ok && h.t < at.w; }
     var o = vec4f(0., 0., 0., -1.);
-    if !(m.ok && m.t < at.w) {
+    if !hidden {
         o.w = air_lets(from_.xyz, way.xyz, at.w);
         if to.w != 0. { o = vec4f(floating(at.xyz, vec4f(to.xyz, 1.), 0.72, hash(which ^ seed), 6u), o.w); }
     }
@@ -43,11 +45,22 @@ fn relief(@builtin(global_invocation_id) id: vec3u) {
         if has(MOVES) { timed(); }
         let q = eye_ray((vec2f(at) + 0.5 + tent(two())) / vec2f(S.size));
         let m = met(q.o, q.d, FAR, EYES, 0u);
-        if !m.ok || (insts[m.inst].id.w & SUBJECT) == 0u { continue; }
-        t = eye_way(q);
-        meet(m, breadth(m.t));
-        n += vec3f(dot(p.ns, S.right), dot(p.ns, S.up), dot(p.ns, S.back));
-        near_ += 1. - clamp((dot(S.at - (q.o + q.d * m.t), S.back) - first) / deep, 0., 1.);
+        var far = m.t;
+        var faces_ = vec3f(0.);
+        var strand: Meets;
+        if HAIRY { strand = hair_first(q.o, q.d, m.t); }
+        if HAIRY && strand.ok {
+            far = strand.t;
+            _ = strand_at(strand, q.o + q.d * far, q.d);
+            faces_ = hs.b;
+        } else {
+            if !m.ok || (insts[m.inst].id.w & SUBJECT) == 0u { continue; }
+            t = eye_way(q);
+            meet(m, breadth(m.t));
+            faces_ = p.ns;
+        }
+        n += vec3f(dot(faces_, S.right), dot(faces_, S.up), dot(faces_, S.back));
+        near_ += 1. - clamp((dot(S.at - (q.o + q.d * far), S.back) - first) / deep, 0., 1.);
         on += 1.;
     }
     let to = (C.first + id.x) * 2u;

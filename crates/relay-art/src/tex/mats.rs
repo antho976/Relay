@@ -44,8 +44,8 @@ impl Default for Look {
     }
 }
 
-pub const NAMES: [&str; 52] = [
-    "stone", "limestone", "sandstone", "granite", "marble", "slate", "concrete", "plaster", "brick", "wood", "steel", "iron", "brass", "bronze", "copper", "gold", "paint", "leather", "cloth", "silk", "satin",
+pub const NAMES: [&str; 53] = [
+    "stone", "limestone", "sandstone", "granite", "marble", "slate", "concrete", "plaster", "brick", "wood", "steel", "iron", "brass", "bronze", "copper", "gold", "mail", "paint", "leather", "cloth", "silk", "satin",
     "clay", "ceramic", "porcelain", "lacquer", "wax", "bone", "plastic", "rubber", "skin", "hair", "rust", "earth",
     "bark", "leaf", "grass", "moss", "snow", "crystal", "rope", "land",
     "flesh", "fang", "horn", "eyeball",
@@ -237,7 +237,7 @@ impl Of<'_> {
 /// How much water a stuff takes in: 0 for metal and glaze, 1 for earth.
 fn soaks(name: &str) -> f64 {
     match name {
-        "steel" | "iron" | "brass" | "bronze" | "copper" | "gold" | "porcelain" | "ceramic" | "lacquer" | "plastic" | "crystal" | "wax" => 0.,
+        "steel" | "iron" | "brass" | "bronze" | "copper" | "gold" | "mail" | "porcelain" | "ceramic" | "lacquer" | "plastic" | "crystal" | "wax" => 0.,
         "paint" | "rubber" | "leaf" | "skin" | "hair" | "marble" => 0.25,
         "leather" | "granite" | "slate" | "bone" | "rust" => 0.7,
         _ => 1.,
@@ -572,6 +572,20 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
     let mut layers = match name {
         "flesh" | "fang" | "horn" | "eyeball" => crate::rig::graft::paint::coats(name, l.color, l.rough, dirt, l.seed)?,
         "steel" => { let mut v = metal(&o, "brushed", own("#b7b9bb"), 0.3, h("#4a4642"), 0.); v.extend(rust(&o, l.rust.unwrap_or(0.12 * age))); v }
+        // Riveted rings, four through each: the fine tile has them one by one, the picture only how they lie.
+        "mail" => {
+            let c = own("#8d9095");
+            let r = o.rough(0.40);
+            let rows = o.fine(Pattern { stretch: [1., 0.8, 1.], ..Pattern::new(Kind::Knit, 0.0072 * l.scale) });
+            vec![
+                o.on("mail", Layer { color: Some(Paint::Ramp(sum(vec![(o.cloud(0.12, 0.62, 0.3, 2), 0.6), (o.cloud(0.012, 0.7, 0., 8), 0.4)]), vec![shade(c, 0.62, 0.), shade(c, 0.85, 0.), c, shade(c, 1.12, 0.)])), rough: Some(sum(vec![(o.cloud(0.09, 0.6, 0.3, 3), 0.22)]) + Field::Num(r - 0.11)), metal: Some(Field::Num(1.)), height: Some(rows.clone() * 7e-4 + o.cloud(0.06, 0.5, 0.3, 9) * 9e-4), ..Default::default() }),
+                stain([0.30, 0.30, 0.31], rows.step(0.5, 0.1) * 0.8),
+                // Oil and old rust where nothing rubs them off, bright where it hangs and slides.
+                Layer { color: one(h("#4a3222")), rough: Some(Field::Num(r + 0.3)), metal: Some(Field::Num(0.55)), mask: Some((o.cloud(0.05, 0.66, 0.5, 11) + Field::Cavity(0.02) * 0.4).step(0.74 - 0.3 * l.rust.unwrap_or(0.4 * age), 1.02 - 0.3 * l.rust.unwrap_or(0.4 * age)) * 0.6), ..Default::default() },
+                Layer { color: one(shade(c, 1.35, 0.)), rough: Some(Field::Num((r - 0.08).max(0.18))), mask: Some(o.worn(0.012, 0.03) * 0.7), ..Default::default() },
+                Layer { color: one(h("#1f1a15")), rough: Some(Field::Num(0.8)), metal: Some(Field::Num(0.3)), mask: Some(o.hidden(0.03) * 0.7), ..Default::default() },
+            ]
+        }
         "brass" => { let mut v = metal(&o, "polished", own("#d2a95c"), 0.3, h("#6b4f26"), 0.25 + 0.3 * age); v.extend(verdigris(&o, l.rust.unwrap_or(0.18 * age))); v }
         "bronze" => { let mut v = metal(&o, "cast", own("#a87a4a"), 0.36, h("#3d2c1c"), 0.5 + 0.4 * age); v.extend(verdigris(&o, l.rust.unwrap_or(0.7 * age))); v }
         "gold" => {

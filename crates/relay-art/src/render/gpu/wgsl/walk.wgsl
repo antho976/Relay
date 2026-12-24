@@ -186,6 +186,9 @@ const THROUGH = 16u;
 /// Lights were aimed for where it comes from, by odds that knew which way that place faces, or not.
 const LAST = 32u;
 const LAST_N = 64u;
+/// It comes from a hair, and what others leave of it is still to be told; and what it finds is little.
+const COMBED = 128u;
+const SHORT = 256u;
 
 struct Way {
     o: vec3f, d: vec3f, keep: vec3f,
@@ -199,6 +202,8 @@ struct Way {
     gone: f32,
     /// How much of what it says of the way a surface faces counts: cloth and what is behind it share a pixel.
     tells: f32,
+    /// What each hair on its way leaves of it, as a power.
+    combed: vec3f,
 }
 
 /// What a sample found: all of it adds up, whatever number of ways it went.
@@ -216,6 +221,7 @@ const WALK = 1u;
 const WANDER = 2u;
 const SHADE = 3u;
 const FALL = 4u;
+const COMB = 5u;
 
 var<private> t: Way;
 var<private> out: Seen;
@@ -223,6 +229,9 @@ var<private> out: Seen;
 var<private> what: u32;
 
 fn is(flag: u32) -> bool { return (t.flags & flag) != 0u; }
+/// The most one find may bring that is not the eye's own. What a dark hair gets by way of something bright beside it is
+/// little: one path in many with much of it is a speck.
+fn limit() -> f32 { if HAIRY && is(SHORT) { return S.clamp_ * 0.1; } return S.clamp_; }
 
 fn eye_way(q: Ray) -> Way {
     var w: Way;
@@ -251,7 +260,7 @@ fn put_off(w: Way, s: Sampler) {
 fn take_up() {
     laters -= 1u;
     let w = later[laters];
-    t = Way(w.o, w.d, w.keep, w.inside, w.flags, vec3f(0.), vec3f(0.), 0., 0., 0., 0., w.veil, w.depth, w.bounced, w.splits, w.gone, w.tells);
+    t = Way(w.o, w.d, w.keep, w.inside, w.flags, vec3f(0.), vec3f(0.), 0., 0., 0., 0., w.veil, w.depth, w.bounced, w.splits, w.gone, w.tells, vec3f(0.));
     r.seed = w.seed;
     r.pair = w.pair;
     what = WALK;
@@ -434,7 +443,7 @@ fn weigh_last() { weigh_lights(t.last_p, vec4f(t.last_n, select(0., 1., is(LAST_
 
 fn lit(l0: vec3f) {
     let l = t.keep * l0;
-    out.light += select(l, dimmed(l, S.clamp_), t.bounced > 1u || (t.bounced == 1u && is(THROUGH)));
+    out.light += select(l, dimmed(l, limit()), t.bounced > 1u || (t.bounced == 1u && is(THROUGH)));
 }
 
 /// Each lamp met on the way before `far`.
@@ -480,6 +489,10 @@ var<private> under_mat: u32;
 var<private> under_step: u32;
 /// Which of the shadow floor's lights is looked for.
 var<private> shade_of: u32;
+/// Of a strand: which of its lights is looked for, how many are aimed for, and whether what they bring has its limit.
+var<private> comb_turn: u32;
+var<private> comb_aims: u32;
+var<private> comb_dims: bool;
 /// Matte places a scout tells of.
 struct Place { at: vec3f, n: vec3f, lift: vec3f, inside: vec2u }
 var<private> places: array<Place, 4>;
@@ -541,6 +554,7 @@ const END = 0u;
 const ON = 1u;
 const EVENLY = 2u;
 const LOOK = 3u;
+const COMBS = 4u;
 
 fn step() {
     var o = t.o;
@@ -584,13 +598,46 @@ fn step() {
         // Glass takes its colour from how far light went in it.
         let in_ = innermost(t.inside);
         if in_ != 0u && hit.ok { t.keep *= exp(-mats[in_ - 1u].absorb * gone); }
-        let floor_ = has(CATCH) && d.z < 0. && o.z > S.catch_z && (S.catch_z - o.z) / d.z < gone;
+        var floor_ = has(CATCH) && d.z < 0. && o.z > S.catch_z && (S.catch_z - o.z) / d.z < gone;
         if floor_ { gone = (S.catch_z - o.z) / d.z; }
+        // Hair before all that. What comes from a hair goes past the others, with what they leave of it.
+        var strand: Meets;
+        if HAIRY {
+            if is(COMBED) {
+                t.keep *= exp(hair_many(o, d, gone, one(), 0.) * t.combed);
+                t.flags &= ~COMBED;
+            } else {
+                strand = hair_first(o, d, gone);
+                if strand.ok { gone = strand.t; floor_ = false; }
+            }
+        }
         t.apart += t.parting * min(gone, 1e30);
         t.gone += min(gone, 1e30);
         if AIRY && has(AIR_READY) && in_ == 0u { air_met(gone); }
         lamps_met(gone);
-        if floor_ {
+        if HAIRY && strand.ok {
+            let l = strand_at(strand, o + d * gone, d);
+            p.at = hs.at;
+            comb_dims = t.bounced > 0u;
+            if is(FIRST) { out.subject = 1.; t.flags &= ~FIRST; }
+            var c = l.color * t.keep;
+            if most(l.glow) > 0. {
+                let g = t.keep * l.glow;
+                out.light += select(g, dimmed(g, limit()), comb_dims);
+                if is(EYE) {
+                    out.glow += g / max(most(l.glow), 1.);
+                    c = min(c + t.keep * min(l.glow, vec3f(1.)), vec3f(1.));
+                }
+            }
+            if !is(TOLD) {
+                t.flags |= TOLD;
+                out.color += c;
+                out.normal += hs.b * t.tells;
+            }
+            comb_turn = 0u;
+            comb_aims = select(1u, 2u, is(EYE));
+            what = COMB;
+        } else if floor_ {
             let at = o + d * gone;
             if is(EYE) || (is(PAST) && !has(SEE_WORLD)) {
                 flat_at(at, vec3f(0., 0., 1.), at, vec3f(1.));
@@ -621,6 +668,9 @@ fn step() {
                     weigh_last();
                     w = share(odds[count() + glows()] * world_chance(d));
                 } else { w = share(0.); }
+            } else if HAIRY && t.last_pdf <= 0. {
+                // A hair has it already.
+                w = 0.;
             }
             lit(see_world(d) * w);
             return;
@@ -774,6 +824,9 @@ fn step() {
     // The light on the shadow floor, as it is and with nothing on it: two lights, and an even world.
     if what == SHADE { after = LOOK; aims = true; aim_n = vec4f(p.ng, 1.); }
     if after == EVENLY { sh = shares(s, max(v.z, 1e-4)); aim_n = vec4f(p.ng, 1.); }
+    // A strand's: one or two aimed for, and a world that is the same all round, which is aimed for by none.
+    var all_round = false;
+    if HAIRY && what == COMB { after = COMBS; aims = true; dims = comb_dims; all_round = comb_turn >= comb_aims; }
 
     // ---- one light aimed for, whoever asks
     var from_ = vec3f(0.);
@@ -782,14 +835,22 @@ fn step() {
     var much = vec3f(0.);
     var sole = 1.;
     if aims {
-        weigh_lights(p.at, aim_n);
+        if !all_round { weigh_lights(p.at, aim_n); }
         if after == LOOK && shade_of == 2u {
             way = cosine(two());
             reaches = FAR;
             much = vec3f(2. * lum(S.world_even) * PI);
+        } else if HAIRY && all_round {
+            way = ball(two());
+            let side = two();
+            reaches = FAR;
+            much = strand_answer(way, hair_many(p.at, way, FAR, side.x, hs.wide), side.y) * S.world_even * (4. * PI);
+            from_ = p.at + way * (2. * hs.wide);
         } else {
             let pick = one();
             let u = two();
+            var side = vec2f(0.);
+            if HAIRY && after == COMBS { side = two(); }
             let a = aim_at(p.at, pick, u);
             if a.ok {
                 way = a.way;
@@ -797,6 +858,10 @@ fn step() {
                 if after == LOOK {
                     // What is lit by its own glow is no shadow: only lamps and the world count.
                     if !a.on && way.z > 0. { much = vec3f(lum(a.glow) * way.z / a.pdf); }
+                } else if HAIRY && after == COMBS {
+                    let q = strand_answer(way, hair_many(p.at, way, reaches, side.x, hs.wide), side.y);
+                    if most(q) > 1e-6 { much = q * a.glow * (select(1., 0.5, is(EYE)) / a.pdf); }
+                    from_ = p.at + way * (2. * hs.wide);
                 } else {
                     let l = near(way);
                     let slant_ = dot(way, p.ng);
@@ -815,12 +880,13 @@ fn step() {
         if after == LOOK { from_ = off(p.at, p.ng); }
         if most(much) > 0. {
             var lets = unblocked(from_, way, reaches, has(CAUSTICS) && after != LOOK);
-            if AIRY && most(lets.left) > 0. && has(HAZE) { lets.left *= air_lets(from_, way, reaches); }
+            if HAIRY && after != COMBS && most(lets.left) > 0. { lets.left *= hair_shade(from_, way, reaches); }
+            if AIRY && most(lets.left) > 0. && has(HAZE) && !all_round { lets.left *= air_lets(select(from_, p.at, after == COMBS), way, reaches); }
             if after == LOOK {
                 out.shade += vec2f(much.x * lum(lets.left), much.x) * lum(t.keep);
             } else {
                 let l = t.keep * much * lets.left * select(sole, 1., lets.glass);
-                out.light += select(l, dimmed(l, S.clamp_), dims);
+                out.light += select(l, dimmed(l, limit()), dims);
             }
         }
     }
@@ -832,6 +898,26 @@ fn step() {
             behind();
             what = REST;
         }
+        return;
+    }
+    if HAIRY && after == COMBS {
+        comb_turn += 1u;
+        if comb_turn < comb_aims || (comb_turn == comb_aims && has(EVEN) && most(S.world_even) > 0.) { return; }
+        if comb_dims { what = REST; return; }
+        let pick = one();
+        let u = two();
+        let b = strand_bounce(pick, vec3f(u, one()));
+        t.keep *= b.keep;
+        t.flags = (t.flags & ~(EYE | PAST | THROUGH | LAST_N)) | LAST | COMBED | SHORT;
+        t.last_p = p.at;
+        t.last_pdf = 0.;
+        t.combed = goes_on(hs.kind, hs.dark) - 1.;
+        t.bounced += 1u;
+        t.least = max(t.least, 0.25);
+        t.parting = 1.;
+        t.o = p.at + b.way * (2.5 * hs.wide);
+        t.d = b.way;
+        what = select(REST, WALK, most(t.keep) > 1e-3);
         return;
     }
     if after == EVENLY {

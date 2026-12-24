@@ -1,6 +1,7 @@
 //! What an effect is asked for with, in a recipe (`effect("Orb", "orb", ..)`) and in a render's `effects`.
 
 use super::flame::{climbs, Like, LIKES, TORN};
+use super::{flying, water};
 use crate::render::ask::{color, Opts};
 use crate::render::mood::{spot, Spot};
 use relay_mesh::math::{add, len, V3};
@@ -19,9 +20,31 @@ pub enum Kind {
     Aura,
     Shield,
     Flame,
+    Leaves,
+    Petals,
+    Feathers,
+    Ash,
+    Snow,
+    Rain,
+    Dust,
+    Splash,
+    Water,
 }
 
-pub const KINDS: &[(&str, Kind)] = &[("orb", Kind::Orb), ("beam", Kind::Beam), ("lightning", Kind::Lightning), ("stream", Kind::Stream), ("ring", Kind::Ring), ("trail", Kind::Trail), ("aura", Kind::Aura), ("shield", Kind::Shield), ("flame", Kind::Flame)];
+impl Kind {
+    /// What the wind carries, all through the picture.
+    pub fn flies(self) -> bool {
+        matches!(self, Kind::Leaves | Kind::Petals | Kind::Feathers | Kind::Ash | Kind::Snow | Kind::Rain | Kind::Dust)
+    }
+
+    /// It is made of faces that are lit, and no light itself.
+    pub fn solid(self) -> bool {
+        matches!(self, Kind::Splash | Kind::Water) || self.flies() && !flying::small(self)
+    }
+}
+
+pub const KINDS: &[(&str, Kind)] = &[("orb", Kind::Orb), ("beam", Kind::Beam), ("lightning", Kind::Lightning), ("stream", Kind::Stream), ("ring", Kind::Ring), ("trail", Kind::Trail), ("aura", Kind::Aura), ("shield", Kind::Shield), ("flame", Kind::Flame),
+    ("leaves", Kind::Leaves), ("petals", Kind::Petals), ("feathers", Kind::Feathers), ("ash", Kind::Ash), ("snow", Kind::Snow), ("rain", Kind::Rain), ("dust", Kind::Dust), ("splash", Kind::Splash), ("water", Kind::Water)];
 
 /// Colours by what they are of: of the core, of most of it, and of its edge and what is faint.
 pub const COLORS: &[(&str, [V3; 3])] = &[
@@ -90,8 +113,9 @@ pub struct FxAsk {
     pub like: Like,
     pub wide: f32,
     pub smoke: f32,
-    /// The air it is in, metres a second.
+    /// The air it is in, metres a second; `told` when it was said and is not the usual.
     pub wind: V3,
+    pub told: bool,
     /// Its colours are those of fire, whose foot is blue.
     pub fiery: bool,
 }
@@ -110,6 +134,9 @@ fn own(kind: Kind) -> &'static [&'static str] {
         Kind::Aura => &["on", "wisps", "rise"],
         Kind::Shield => &["at", "off", "cells", "rings"],
         Kind::Flame => &["at", "off", "like", "wide", "wind", "smoke"],
+        Kind::Leaves | Kind::Petals | Kind::Feathers | Kind::Ash | Kind::Snow | Kind::Rain | Kind::Dust => &["at", "off", "many", "wide", "wind"],
+        Kind::Splash => &["at", "off", "rings"],
+        Kind::Water => &["at", "off", "to", "path", "twist", "bend"],
     }
 }
 
@@ -142,8 +169,13 @@ impl FxAsk {
         let like = picked("flame", o.text("like")?.unwrap_or("candle"), &makes).map_err(|e| format!("{what} `like`: {e}"))?;
         let fiery = kind == Kind::Flame && o.get("color").is_none_or(|c| c == "fire");
         let ramp = match o.get("color") {
+            // What is a thing and no light has the colours of things.
+            None if kind.flies() => picked("colour", flying::shade(kind), flying::SHADES)?,
+            Some(Value::String(s)) if kind.flies() && !s.starts_with('#') => picked("colour", s, flying::SHADES).map_err(|e| format!("{what} `color`: {e}; or \"#rrggbb\""))?,
+            Some(c) if kind.flies() => { let c = color(c, &format!("{what} `color`"))?; [c, c.map(|x| x * 0.6), c.map(|x| x + (1. - x) * 0.25)] }
+            None if kind.solid() => [[1.; 3], [0.72, 0.92, 0.95], [1.; 3]],
             _ if fiery && like.churn > 0. => TORN,
-            None => COLORS[match kind { Kind::Orb => 1, Kind::Beam | Kind::Ring => 6, Kind::Lightning => 5, Kind::Stream => 3, Kind::Trail => 11, Kind::Aura => 2, Kind::Shield => 3, Kind::Flame => 0 }].1,
+            None => COLORS[match kind { Kind::Orb => 1, Kind::Beam | Kind::Ring => 6, Kind::Lightning => 5, Kind::Stream => 3, Kind::Trail => 11, Kind::Aura => 2, Kind::Shield => 3, _ => 0 }].1,
             Some(Value::String(s)) if !s.starts_with('#') => picked("colour", s, COLORS).map_err(|e| format!("{what} `color`: {e}; or \"#rrggbb\""))?,
             Some(c) => of_one(color(c, &format!("{what} `color`"))?),
         };
@@ -161,7 +193,7 @@ impl FxAsk {
             return Err(format!("{what} has a `path`, which says where it begins and ends: leave out `at` and `to`"));
         }
         let (at, to) = (place("at")?.map(moved), place("to")?);
-        if at.is_some() && to.is_none() && matches!(kind, Kind::Beam | Kind::Lightning | Kind::Stream | Kind::Trail) {
+        if at.is_some() && to.is_none() && matches!(kind, Kind::Beam | Kind::Lightning | Kind::Stream | Kind::Trail | Kind::Water) {
             return Err(format!("{what} goes from `at` to `to`: say `to` too, a place or a name"));
         }
         if o.get("on").is_some() && at.is_some() {
@@ -177,16 +209,16 @@ impl FxAsk {
         if len(wind) > 60. {
             return Err(format!("{what} `wind` is metres a second, [x, y, z]: 1 is a breeze, 10 a storm, 60 the most, not {}", len(wind).round()));
         }
-        let size = o.part("size", match kind { Kind::Orb => 0.24, Kind::Beam => 0.16, Kind::Lightning => 0.04, Kind::Stream => 0.3, Kind::Ring => 1.6, Kind::Trail => 1., Kind::Aura => 0.12, Kind::Shield => 2.4, Kind::Flame => like.size }, 1e-3, 1e3)?;
+        let size = o.part("size", match kind { Kind::Orb => 0.24, Kind::Beam => 0.16, Kind::Lightning => 0.04, Kind::Stream => 0.3, Kind::Ring => 1.6, Kind::Trail => 1., Kind::Aura => 0.12, Kind::Shield => 2.4, Kind::Flame => like.size, Kind::Splash => 0.5, Kind::Water => 0.07, k => flying::usual(k) }, if flying::small(kind) { 1e-4 } else { 1e-3 }, 1e3)?;
         Ok(FxAsk {
             name: name.into(), kind, at, to, path, on: o.text("on")?.map(str::to_string),
             size,
             ramp, wild, off, glow: o.part("glow", 1., 0., 50.)?, light: o.part("light", 1., 0., 50.)?, speed: o.part("speed", 1., 0., 10.)? * fast,
-            round: o.part("loop", 4., 0.5, 30.)?, seed: o.part("seed", 1., 0., 1e6)? as u32, time: o.part("time", 0., 0., 600.)?,
+            round: o.part("loop", if kind.flies() { 8. } else if kind == Kind::Splash { water::lasts(size) } else { 4. }, 0.5, 30.)?, seed: o.part("seed", 1., 0., 1e6)? as u32, time: o.part("time", 0., 0., 600.)?,
             many: times("many", 10.)?, sparks: times("sparks", 10.)? * off, wisps: times("wisps", 10.)? * off, rings: o.part("rings", 3., 0., 12.)? as u32,
             twist: o.part("twist", 1., -20., 20.)?, bend: o.part("bend", 0., -10., 10.)?, strike: o.flag("strike", true)?, source: o.flag("source", true)?, rate: o.part("rate", 2., 0.1, 20.)?,
             facing, runes: times("runes", 4.)?, points: o.part("points", 6., 0., 12.)? as u32, seconds: if kind == Kind::Flame { climbs(size) * 1.7 } else { o.part("seconds", 0.25, 0.02, 3.)? }, rise: times("rise", 5.)?, cells: times("cells", 5.)?,
-            like, wide: o.part("wide", 1., 0.2, 4.)?, smoke: o.part("smoke", 0., 0., 4.)?, wind, fiery,
+            like, wide: if kind.flies() { o.part("wide", 2.5, 0.05, 200.)? } else { o.part("wide", 1., 0.2, 4.)? }, smoke: o.part("smoke", 0., 0., 4.)?, wind, told: o.get("wind").is_some(), fiery,
         })
     }
 

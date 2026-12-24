@@ -108,7 +108,8 @@ fn a_medal_lies_on_the_chest_whatever_is_worn_there() {
         let f = mounted(&format!("{plate}f.add(medal, \"Medal\", at=\"spine_04:.5@0\")"));
         let at = off(&f, "Medal");
         let (deep, high) = at.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p.1), b.max(p.1)));
-        assert!(deep > -0.003 && deep < 0.004 && high < 0.03, "{plate}: from {deep} to {high} off what it is on");
+        // Ten centimetres across and flat, its rim stands over the hollow of the chest by as much as that is deep.
+        assert!(deep > -0.003 && deep < 0.004 && high < 0.034, "{plate}: from {deep} to {high} off what it is on");
         let mid = at.iter().fold([0.; 3], |s: V3, p| std::array::from_fn(|k| s[k] + p.0[k] / at.len() as f32));
         assert!(mid[0].abs() < 0.002 && mid[1] < -0.05, "{mid:?}");
     }

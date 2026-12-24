@@ -305,9 +305,13 @@ impl Lobes {
 /// `thin`: hair with few others behind it, a brow or a beard, has to be as dark by itself.
 fn darkness(c: V3, uneven: f32, thin: f32) -> V3 {
     let c = mul(c, 0.5 + 0.5 * lum(c));
-    let b = uneven;
-    let k = 5.969 - 0.215 * b + 2.532 * b * b - 10.73 * b.powi(3) + 5.574 * b.powi(4) + 0.245 * b.powi(5);
-    c.map(|c| (c.clamp(0.002, 0.985).ln() / k).powi(2) * mix(1., 2.8, thin))
+    let k = darkens(uneven, thin);
+    c.map(|c| (c.clamp(0.002, 0.985).ln() / k).powi(2))
+}
+
+/// What that is reckoned by for hair like it: the card has it in its list.
+fn darkens(b: f32, thin: f32) -> f32 {
+    (5.969 - 0.215 * b + 2.532 * b * b - 10.73 * b.powi(3) + 5.574 * b.powi(4) + 0.245 * b.powi(5)) / mix(1., 2.8, thin).sqrt()
 }
 
 impl Kind {
@@ -456,7 +460,11 @@ fn opened(at: &[[f32; 4]], n: [usize; 3], cell: f32) -> Vec<f32> {
 /// How much of its width a strand has a share of the way along it.
 fn tapered(u: f32) -> f32 { 1. - 0.75 * ease((u - 0.55) / 0.45) }
 
-struct Part {
+/// One straight piece of a strand.
+#[derive(Clone, Copy)]
+#[cfg_attr(feature = "gpu", derive(bytemuck::Pod, bytemuck::Zeroable))]
+#[repr(C)]
+pub(super) struct Part {
     a: V3,
     b: V3,
     r: f32,
@@ -465,8 +473,27 @@ struct Part {
     span: f32,
 }
 
-impl Hair {
-    pub fn new(tresses: &[Tress], exact: bool) -> Option<Hair> {
+/// Hair in its parts, and how dense it lies: all but the tree the processor needs to find a part by. The graphics card
+/// grows its own ([`super::gpu`]).
+pub struct Comb {
+    parts: Vec<Part>,
+    own: Vec<Own>,
+    kinds: Vec<Kind>,
+    grid: Grid,
+}
+
+/// How dense hair is, as it lies in its lists.
+#[cfg(feature = "gpu")]
+pub(super) struct Dense<'a> {
+    pub lo: V3,
+    pub cell: f32,
+    pub n: [usize; 3],
+    pub at: &'a [[f32; 4]],
+    pub open: &'a [f32],
+}
+
+impl Comb {
+    pub fn new(tresses: &[Tress]) -> Option<Comb> {
         let all: usize = tresses.iter().map(|t| t.strands.wide.len()).sum();
         if all == 0 { return None }
         let mut own = Vec::with_capacity(all);
@@ -507,9 +534,40 @@ impl Hair {
             kinds.push(Kind::new(l, t.thin));
         }
         parts.retain(|p| p.a.iter().chain(&p.b).all(|x| x.is_finite()) && p.a != p.b);
-        let grid = Grid::of(tresses);
-        let (nodes, packs) = tree(&mut parts);
-        Some(Hair { nodes, packs, own, kinds, grid, exact })
+        Some(Comb { parts, own, kinds, grid: Grid::of(tresses) })
+    }
+
+    /// With a tree to find each part by.
+    pub fn grown(mut self, exact: bool) -> Hair {
+        let (nodes, packs) = tree(&mut self.parts);
+        Hair { nodes, packs, own: self.own, kinds: self.kinds, grid: self.grid, exact }
+    }
+
+    /// As the shader reads it (gpu/wgsl/hair.wgsl): its parts, two words a strand, twenty-four numbers and a table a kind, and
+    /// how dense it is.
+    #[cfg(feature = "gpu")]
+    #[allow(clippy::type_complexity)]
+    pub(super) fn lists(&self) -> (&[Part], Vec<[u32; 2]>, Vec<([f32; 24], Vec<[f32; 4]>)>, Dense<'_>) {
+        let own = self.own.par_iter().map(|o| { let (streak, gray, bright) = o.tint.parts(); [o.groom as u32 | (streak as u32) << 16 | (gray as u32) << 17, bright.to_bits()] }).collect();
+        let kinds = self.kinds.iter().map(|k| {
+            let l = &k.look;
+            let has = l.root.is_some() as u32 | (l.tip.is_some() as u32) << 1 | (l.streak.is_some() as u32) << 2 | (l.glow.is_some() as u32) << 3;
+            let (root, tip, streak, glow) = (l.root.unwrap_or_default(), l.tip.unwrap_or_default(), l.streak.map_or([0.; 3], |s| s.0), l.glow.unwrap_or_default());
+            let mut out = [0f32; 24];
+            for (at, c, x) in [(0, l.color, has as f32), (4, root, 1. - 0.55 * l.wet), (8, tip, k.lobes.s), (12, streak, darkens(k.lobes.round, k.thin)), (16, glow.0, glow.1)] {
+                out[at..at + 3].copy_from_slice(&c);
+                out[at + 3] = x;
+            }
+            out[20..].copy_from_slice(&k.lobes.v);
+            (out, k.table.iter().map(|s| [s.on, s.back, s.on_wide, s.back_wide]).collect())
+        }).collect();
+        (&self.parts, own, kinds, Dense { lo: self.grid.lo, cell: self.grid.cell, n: self.grid.n, at: &self.grid.at, open: &self.grid.open })
+    }
+}
+
+impl Hair {
+    pub fn new(tresses: &[Tress], exact: bool) -> Option<Hair> {
+        Some(Comb::new(tresses)?.grown(exact))
     }
 
     pub fn bytes(&self) -> usize {

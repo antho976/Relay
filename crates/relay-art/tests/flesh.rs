@@ -202,7 +202,8 @@ fn blood_and_dirt_lie_where_they_are_put() {
     // The dead are grey all over, and mud lies on the feet alone.
     assert!(apart(&of("f.stain('dead', much=1)\n")[0], &bare[0]) > 0.2);
     let mud = apart(&of("f.stain('mud')\n")[0], &bare[0]);
-    assert!(mud > 0.005 && mud < 0.12, "{mud}");
+    // Feet are laid out twice as fine as the rest, so they have a good part of the picture.
+    assert!(mud > 0.05 && mud < 0.32, "{mud}");
     let e = |t: &str| fault(&format!("{body}{t}\nf.texture(tex.body(f), size=256)"));
     assert!(e("f.stain('blod', at='chest')").contains("did you mean \"blood\""));
     assert!(e("f.stain('blood')").contains("needs a place"));

@@ -16,3 +16,18 @@ fn goes_boxes(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups)
     rooms[C.most + i * 2u] = vec4f(lo, hi.x);
     rooms[C.most + i * 2u + 1u] = vec4f(hi.yz, 0., 0.);
 }
+
+/// A box round each part of the hair, `first` in all and those from `mode` on, two places each as above.
+@compute @workgroup_size(64)
+fn hair_boxes(@builtin(global_invocation_id) id: vec3u) {
+    let i = C.mode + id.x;
+    if i >= C.first { return; }
+    let at = hair_at(0u) + i * HAIR_PART;
+    let a = f3(at);
+    let b = f3(at + 3u);
+    let more = f(at + 6u) * 1.01 + most(max(abs(a), abs(b))) * 4e-7;
+    let lo = min(a, b) - more;
+    let hi = max(a, b) + more;
+    rooms[i * 2u] = vec4f(lo, hi.x);
+    rooms[i * 2u + 1u] = vec4f(hi.yz, 0., 0.);
+}

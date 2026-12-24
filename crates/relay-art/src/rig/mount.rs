@@ -6,7 +6,7 @@ use super::math::Trs;
 use super::Figure;
 use crate::recipe::{BoneRecipe, Span, Spot};
 use relay_mesh::bvh::Bvh;
-use relay_mesh::math::{add, cross, dot, mul, sub, unit, Xf, V3};
+use relay_mesh::math::{add, cross, dot, len, mul, sub, unit, Xf, V3};
 use relay_mesh::Mesh;
 
 /// Farther apart than this, on the way out, is another thing: an arm before the chest.
@@ -45,6 +45,7 @@ pub fn point(bones: &[BoneRecipe], on: &Bvh, s: &str) -> Result<(V3, V3), String
 }
 
 /// The ground under a thing laid on a surface: a frame, and how far it rises over that.
+#[derive(Clone)]
 pub struct Ground {
     /// Right, up and out.
     ways: [V3; 3],
@@ -55,6 +56,14 @@ pub struct Ground {
 }
 
 impl Ground {
+    /// Where something hangs down from a place: its x along what it hangs from, its y in, its z straight up.
+    pub fn plumb((at, out): (V3, V3), sink: f32) -> Ground {
+        let y = unit([-out[0], -out[1], 0.]);
+        let y = if len(y) < 0.5 { [0., 1., 0.] } else { y };
+        let z = [0., 0., 1.];
+        Ground { ways: [cross(y, z), y, z], at: add(at, mul(y, sink)), half: [1.; 2], high: Vec::new(), lift: 0. }
+    }
+
     /// `half`: how far the thing reaches each way from its middle.
     pub fn new(on: &Bvh, (at, out): (V3, V3), half: [f32; 2], bend: bool, sink: f32) -> Ground {
         let frame = |z: V3| {
@@ -119,6 +128,9 @@ impl Ground {
         let at = add(self.at, mul(self.ways[2], self.lift + if self.high.is_empty() { 0. } else { self.over([0., 0.]).0 }));
         Xf([0, 1, 2].map(|r| [x[r], y[r], z[r], at[r] as f64]))
     }
+
+    /// The way its x goes.
+    pub fn along(&self) -> V3 { self.ways[0] }
 
     /// How high the ground is so far right and up, and how it slopes.
     fn over(&self, p: [f32; 2]) -> (f32, [f32; 2]) {

@@ -22,12 +22,15 @@ pub struct Line {
     pub r: [f32; 2],
     pub c: [V3; 2],
     pub dot: bool,
+    /// How much of what is behind it its middle hides. One that hides something is no light but a thing in it: its
+    /// `c` is how much of the light there it gives back ([`Glows::lit`]).
+    pub hides: f32,
 }
 
 impl Line {
     fn mix(&self, b: &Line, t: f32) -> Line {
         let m = |a: V3, b: V3| std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t);
-        Line { at: [m(self.at[0], b.at[0]), m(self.at[1], b.at[1])], r: [self.r[0] + (b.r[0] - self.r[0]) * t, self.r[1] + (b.r[1] - self.r[1]) * t], c: [m(self.c[0], b.c[0]), m(self.c[1], b.c[1])], dot: self.dot }
+        Line { at: [m(self.at[0], b.at[0]), m(self.at[1], b.at[1])], r: [self.r[0] + (b.r[0] - self.r[0]) * t, self.r[1] + (b.r[1] - self.r[1]) * t], c: [m(self.c[0], b.c[0]), m(self.c[1], b.c[1])], dot: self.dot, hides: self.hides + (b.hides - self.hides) * t }
     }
 }
 
@@ -118,9 +121,9 @@ const ROOT_PI: f32 = 1.772_453_9;
 /// How far from its middle a line is looked for, in its radius.
 const REACH: f32 = 2.7;
 
-/// What a ray sees of a line, and how far off that is.
+/// What a ray sees of a line, how far off that is, and how much of what is behind it it hides.
 #[inline]
-fn stroke(l: &Line, o: V3, d: V3, far: f32) -> Option<(V3, f32)> {
+fn stroke(l: &Line, o: V3, d: V3, far: f32) -> Option<(V3, f32, f32)> {
     let (va, vb) = (sub(l.at[0], o), sub(l.at[1], o));
     let (za, zb) = (dot(va, d), dot(vb, d));
     let (pa, e) = (sub(va, mul(d, za)), sub(sub(vb, va), mul(d, zb - za)));
@@ -150,7 +153,7 @@ fn stroke(l: &Line, o: V3, d: V3, far: f32) -> Option<(V3, f32)> {
     };
     // Soft where it goes into something, and right before the eye.
     let k = k * step(-r, r, far - z) * step(0., 6. * r, z);
-    (k > 1e-5).then(|| (std::array::from_fn(|i| (l.c[0][i] + (l.c[1][i] - l.c[0][i]) * sc) * k), z))
+    (k > 1e-5).then(|| (std::array::from_fn(|i| (l.c[0][i] + (l.c[1][i] - l.c[0][i]) * sc) * k), z, (l.hides * k).min(1.)))
 }
 
 /// A box in a tree of boxes: two more, the first right after it, or `many` lines from `from` on.
@@ -344,6 +347,7 @@ impl Glows {
                 let k = if l.dot { (r / wide) * (r / wide) } else { r / wide };
                 l.r[e] = wide;
                 l.c[e] = mul(l.c[e], k);
+                l.hides *= k.sqrt();
             }
             if l.dot {
                 l.at = [sub(l.at[0], mul(by[0], 0.5)), add(l.at[1], mul(by[1], 0.5))];
@@ -373,6 +377,17 @@ impl Glows {
 
     pub fn is_empty(&self) -> bool {
         self.many == 0 && self.balls.is_empty() && self.mists.is_empty()
+    }
+
+    /// Lights what is a thing and no light, each by what gets to it half way through the picture.
+    pub fn lit(&mut self, light: impl Fn(V3) -> V3 + Sync) {
+        let mid = self.moments / 2 * self.many;
+        let some: Vec<(usize, V3)> = (0..self.many).into_par_iter().filter(|i| self.lines[mid + i].hides > 0.).map(|i| { let l = &self.lines[mid + i]; (i, light(mul(add(l.at[0], l.at[1]), 0.5))) }).collect();
+        for (i, l) in some {
+            for k in 0..self.moments {
+                self.lines[k * self.many + i].c.iter_mut().for_each(|c| (0..3).for_each(|j| c[j] *= l[j]));
+            }
+        }
     }
 
     pub fn moves(&self) -> bool {
@@ -435,9 +450,10 @@ impl Glows {
             let a = &self.lines[k * self.many + i as usize];
             let now;
             let l = if self.moments > 1 { now = a.mix(&self.lines[(k + 1) * self.many + i as usize], t); &now } else { a };
-            if let Some((c, z)) = stroke(l, po, pd, pfar) {
+            if let Some((c, z, h)) = stroke(l, po, pd, pfar) {
                 let k = seen(z) * hides.iter().take(self.balls.len()).filter(|h| z > h.0).map(|h| h.1).product::<f32>();
-                light = add(light, mul(c, k));
+                light = add(mul(light, 1. - h), mul(c, k));
+                lets *= 1. - h;
             }
         });
         (light, lets)
