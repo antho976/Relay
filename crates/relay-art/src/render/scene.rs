@@ -369,11 +369,16 @@ pub(super) fn unpacked(p: u32) -> V3 {
 
 /// Whether the triangles of one material close round an inside: each edge met once each way.
 fn closed(tris: &[[V3; 3]], faces: &[Face], mat: u32) -> bool {
+    let reach = tris.iter().flatten().flatten().fold(0f32, |a, x| a.max(x.abs()));
+    closes(tris.iter().zip(faces).filter(|(_, f)| f.mat == mat).map(|(t, _)| *t), reach)
+}
+
+/// The same of triangles alone; `reach`: how far off nought any is.
+pub(super) fn closes(tris: impl Iterator<Item = [V3; 3]>, reach: f32) -> bool {
     let mut points: HashMap<[i64; 3], u32> = HashMap::new();
     let mut edges: HashMap<(u32, u32), i32> = HashMap::new();
-    let reach = tris.iter().flatten().flatten().fold(0f32, |a, x| a.max(x.abs())).max(1e-9);
-    let step = reach as f64 * 1e-6;
-    for (t, _) in tris.iter().zip(faces).filter(|(_, f)| f.mat == mat) {
+    let step = reach.max(1e-9) as f64 * 1e-6;
+    for t in tris {
         let id = t.map(|p| {
             let k = p.map(|x| (x as f64 / step).round() as i64);
             let next = points.len() as u32;

@@ -114,6 +114,12 @@ impl Laid {
         (w, h)
     }
 
+    /// Its picture, and the two rows it is laid by.
+    #[cfg(feature = "gpu")]
+    pub(super) fn parts(&self) -> (&Arc<Picture>, &[[f32; 3]; 2]) {
+        (&self.of, &self.by)
+    }
+
     pub fn plain(of: Arc<Picture>, scale: f32) -> Laid {
         Laid { of, by: [[scale, 0., 0.], [0., scale, 0.]] }
     }

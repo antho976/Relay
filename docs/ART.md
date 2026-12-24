@@ -766,6 +766,24 @@ made of 32 straight pieces at most: what goes all the way round in one frame, 50
 Not done: hair, displacement, lamps seen through `caustics=False` glass as bright patterns, and an
 alpha of its own for each colour.
 
+### On the graphics card
+
+Where there is a graphics card that follows rays by itself (Vulkan's ray query: NVIDIA from the 20 series on, AMD from
+the RX 6000), it draws the picture and the processor is left alone (`src/render/gpu/`, wgpu; no window, no display). It is
+the same picture: the shader is the processor's tracer over again, with the same numbers drawn in the same order, and a test
+holds the two to each other for each material and light. `drawn_by` in the answer says who drew it.
+
+- **What the card cannot draw, or not now, the processor draws whole,** and `drawn_by` says why: `processor: it has haze, fog or
+  smoke`. So for no card, one without ray query, too little free memory, one that was lost, and what the shader does not know
+  yet: haze, fog, smoke and fire, motion blur, motes, `relief`.
+- **`gpu=False`** (or `RELAY_ART_GPU=0` for the whole program) leaves it alone: to compare, or while a game needs it.
+- **It keeps out of the way:** work goes out in pieces of about 5 ms, so the desktop has its turn between them; a picture takes no
+  more than 60% of the memory that is free; a picture larger than that is drawn in bands; after 20 s without a picture all of
+  its memory is given back. The card is opened by the first picture, not when the program starts.
+- **What does not change stays on it:** meshes and textures are known by what is in them, so a second picture of a model
+  sends nothing but the camera and the lights.
+- **Built without it** (`--no-default-features`), relay-art has the processor alone and none of wgpu.
+
 ## Atmosphere
 
 A picture of a place has air in it. `relay-art spec atmosphere` lists all of this; each is an option of

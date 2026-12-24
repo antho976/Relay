@@ -12,6 +12,7 @@ pub mod draw;
 pub mod exr;
 pub mod eye;
 pub mod flame;
+pub mod gpu;
 pub mod hair;
 pub mod light;
 pub mod material;
