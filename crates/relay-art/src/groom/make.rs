@@ -154,7 +154,6 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     // Cut at one line; with layers asked for its ends are at many.
     let blunt = s.cut < 50. && s.layers < 0.2;
     let drawn = matches!(s.comb, Comb::Knot(_) | Comb::Back | Comb::Rows) || s.is_scalp() && !blunt && s.long > 12. && !ropes;
-    if s.is_scalp() { eprintln!("ZZZ {} ears {:?} knot {} float {}", r.kind, head.ears, matches!(s.comb, Comb::Knot(_) | Comb::Back), r.float) }
     let mut roots: Vec<Root> = own.par_iter().enumerate().map(|(i, x)| {
         let g = sides[i];
         let i = i as u32;

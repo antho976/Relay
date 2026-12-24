@@ -107,7 +107,8 @@ impl Head {
             let was = h.bones()?.iter().find(|b| b.0 == "head").map_or([0.; 3], |b| b.2);
             let lift = j.map_or([0.; 3], |j| sub(g[j].t, was));
             let (at, usual) = (add(face.at, lift), Usually::new(bare));
-            let ears = usual.as_ref().and_then(|u| u.ears(at, face.cm));
+            // The skin that is worn on has no marks of a face on it: then those of the body as it is seen.
+            let ears = usual.as_ref().and_then(|u| u.ears(at, face.cm)).or_else(|| Usually::new(f)?.ears(at, face.cm));
             return Ok(Head { at, cm: [face.cm; 3], size: face.cm, face: Some((face, lift)), usual, ears, brows: h.masc as f32 * (1. - 0.7 * h.young()) });
         }
         let j = j.ok_or("no bone named head: hair needs one, or on= a material it grows on, or lines=")?;

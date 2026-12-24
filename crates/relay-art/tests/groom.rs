@@ -396,7 +396,6 @@ fn hair_drawn_back_goes_over_the_ears() {
         // Where on the ear a place is, 0 to 1: out of the head, back, up.
         let on = |p: &V3| -> V3 { std::array::from_fn(|k| (((if k == 0 { p[0].abs() } else { p[k] }) - lo[k]) / (hi[k] - lo[k]) * 100.).round() / 100.) };
         let some: Vec<[V3; 2]> = through.iter().step_by((through.len() / 6).max(1)).map(|p| [on(&p[0]), on(p.iter().find(|p| within(p)).unwrap())]).collect();
-        for (k, p) in s.at.chunks_exact(s.n).enumerate().filter(|(_, p)| p.iter().any(within)).take(8) { let r = &g.roots[s.which[k] as usize]; eprintln!("ZZZ {:?} long {} loose {} by {:?} goes {}", r.at, r.long, r.loose, r.by, p.windows(2).map(|w| ((0..3).map(|c| (w[1][c] - w[0][c]).powi(2)).sum::<f32>()).sqrt()).sum::<f32>()) }
         assert!((through.len() as f32) < 0.004 * s.which.len() as f32, "{cut}: {} of {} hairs go through an ear, some of them from and at {some:?}", through.len(), s.which.len());
     }
 }
