@@ -65,7 +65,7 @@ impl Shop {
         if b.status() != manifold_rust::types::Error::NoError || b.is_empty() {
             let r = t.report();
             return Err(match r.first_leak {
-                Some(p) if r.open_edges > 0 => format!("{what} is not closed ({} open edges, the first at {:.3?}), so it cannot be cut or joined; cap it, or give a sheet a thickness with thicken()", r.open_edges, p),
+                Some(p) if r.open_edges > 0 => format!("{what} is not closed ({} open edges, the first at {:.3?}), so it cannot be cut or joined: a lathe closes by beginning and ending at radius 0 (a ring by ending on its first point again), a sheet with thicken(), what else has holes with mend()", r.open_edges, p),
                 _ => format!("{what} cannot be used as a solid ({:?})", b.status()),
             });
         }

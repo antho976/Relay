@@ -1,18 +1,17 @@
 //! What an agent reads before it has a body act: `art_spec("acting")`.
 
-pub const ACTING: &str = r#"Hands that hold, and a body that acts. One line each, sized to the body and its weight, with wind-up, weight shift, follow-through
-and settle in it. Acts written one after another on a clip are one performance; a clip needs no length. All of it goes on from what is
-there (after a walk that stops), and c.reach(), c.layer(), c.keys(add=True) still lie on top.
+pub const ACTING: &str = r#"Hands that hold, and a body that acts. One line each, sized to the body and its weight, wind-up and settle in it. Acts written one
+after another on a clip are one performance; a clip needs no length. c.reach(), c.layer(), c.keys(add=True) still lie on top.
 
 HANDS   f.grip("hand_r")     closed on what hangs at that hand (f.add(sword, "Steel", at="grip_r")) in EVERY clip: its handle brought into
-    the palm, each finger bent until its skin is on the surface. f.grip("hand_l", "grip_r"): the other hand on the same thing, and it stays
-    on it through every blow. Found by size and shape: power, pistol, hook, pinch, tripod, ball, flat; kind= forces one.
+    the palm, each finger bent until it touches. f.grip("hand_l", "grip_r"): the other hand on the same thing, through every blow.
+    Found by size and shape: power, pistol, hook, pinch, tripod, ball, flat; kind= forces one.
     at=(x, y, z), axis=(0, 0, 1): where on it, which way its handle goes (socket's axes). roll=, flip=True, seat=False (leave it there)
   f.hand("hand_l", "fist", both=True)     a hand that holds nothing: relaxed open fist point claw flat salute hip thumb_up pray cup spread
   c.scene({"cup": solid}) then c.grip("hand_r", "cup", start=.8, end=2.3, to=[(1.5, (x, y, z)), (2.2, (x, y, z), (rx, ry, rz))])
     goes there, has it at start, puts its MIDDLE at each place of `to`, lets go at end; the body leans or crouches as it must.
     No `to`: the hand stays on it (rail, handle). carry=True: it goes where the arm goes. A second c.grip() by the other hand that
-    starts before the first ends is a hand-over. art_rig's `did` has skin_off_mm a finger and on_the_bone, the attach transform for the game
+    starts before the first ends is a hand-over. art_rig's `did` has on_the_bone, the attach transform for the game
   c.hand("hand_r", "point", start, end)     fingers alone, for a while
 ACTS   all take seconds= hold= power= stance= style= seed= start="Idle" (how that clip begins)
   c.idle(6)     breath, weight shifts, small looks; loops; another each seed      c.stance("crossed")   how it stands from here on
@@ -43,8 +42,7 @@ POLISH   on the clip so far, or start=, end=, fade=, bones=[..]; on brought-in a
     A loop on its spot (idle, guard) is only led into: the clip ends as that one begins and the game goes on with it. whole=True plays it through
 A SET   f.locomotion(walk=1.4, run=4, ways=8, stance=, style=, name="Sword_", root=False)     Idle, Walk and Run and _FL _L _BL _B _BR _R _FR
   in step, _Start _Stop, Turn_L90 .. R180, Jump_Start _Loop _Land; manifest.json `blend_spaces` has each one's speed and direction
-IN THE GAME   manifest.json and the .glb have each clip's `events`: footstep (with its bone), hit, takeoff, land, hold_<thing>, your cues;
-  the Unreal importer makes feet sync markers and the rest curves that are 1 while they last
+IN THE GAME   manifest.json and the .glb have each clip's `events`: footstep (with its bone), hit, takeoff, land, hold_<thing>, your cues
 JUDGE   art_build's findings first: anticipation, settle, arc, twins, line, weight, balance, held, jump, slide, expect. Then
   art_rig(path, figure, clip, timing=True)     a dozen lines: when each part starts, peaks, stops
   art_film(path, figure, clip, views=["40", "side"])     onion=True: keys over each other; trails=["grip_r.tip"]: a blade's swoosh;

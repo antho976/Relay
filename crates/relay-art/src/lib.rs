@@ -3,6 +3,7 @@
 //! geometry), and [`build`] makes each asset's mesh natively on `relay-mesh`.
 
 pub mod accept;
+mod asked;
 pub mod build;
 pub mod cache;
 pub mod check;
@@ -19,6 +20,7 @@ pub mod godot;
 pub mod groom;
 pub mod hull;
 pub mod mcp;
+pub mod now;
 pub mod ornament;
 pub mod model;
 pub mod physics;
@@ -62,10 +64,12 @@ mod star_place;
 mod star_cover;
 mod star_tex;
 mod star_world;
+mod start;
 mod starlib;
 pub mod threads;
 pub mod video;
 pub mod view;
+mod unread;
 mod words;
 pub mod world;
 
@@ -107,9 +111,10 @@ fn globals() -> starlark::environment::Globals {
 
 /// Runs a recipe's text. `file` is the name its errors and spans use.
 pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
-    let ast = AstModule::parse(file, source.to_owned(), &dialect()).map_err(|e| error(file, e))?;
+    let ast = AstModule::parse(file, source.to_owned(), &dialect()).map_err(|e| { let mut e = error(file, e); e.fix = words::python(source, &e.at).or(e.fix); e })?;
     let store = starlib::Store { file: file.to_string(), ..Default::default() };
     let globals = globals();
+    unread::forget();
     let result = Module::with_temp_heap(|module| {
         let mut ev = Evaluator::new(&module);
         // A runaway loop stops rather than holding the daemon.
@@ -118,6 +123,11 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
         ev.extra = Some(&store);
         ev.eval_module(ast, &globals).map(|_| ())
     });
+    // Stopped by an option with no say, or done with one in its last line.
+    let stopped = result.as_ref().is_err_and(|e| e.without_diagnostic().to_string().starts_with(STOPPED));
+    if result.is_ok() || stopped {
+        if let Some(e) = unread::error(file, source, store.ran.borrow_mut().make_contiguous()) { return Err(e) }
+    }
     result.map_err(|e| error(file, e))?;
     let mut recipe = store.recipe.into_inner();
     place::near::grow(&mut recipe);
@@ -201,6 +211,9 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
     Ok(recipe)
 }
 
+/// What a recipe stopped by an option that has no say is stopped with.
+const STOPPED: &str = "an option with no say";
+
 /// The most statements a recipe runs, and the longest it may take, before it is stopped: a loop
 /// that never ends would otherwise hold a daemon thread, and the agent's call, for good.
 /// `RELAY_ART_EVAL_STEPS` and `RELAY_ART_EVAL_SECS` change them.
@@ -224,7 +237,15 @@ impl Limit {
 }
 
 impl<'e> starlark::eval::BeforeStmtFuncDyn<'e> for Limit {
-    fn call<'v>(&mut self, _span: starlark::codemap::FileSpanRef, _continued: bool, _eval: &mut Evaluator<'v, '_, 'e>) -> starlark::Result<()> {
+    fn call<'v>(&mut self, span: starlark::codemap::FileSpanRef, _continued: bool, eval: &mut Evaluator<'v, '_, 'e>) -> starlark::Result<()> {
+        if unread::any() {
+            return Err(starlark::Error::new_other(anyhow::anyhow!("{STOPPED}")));
+        }
+        if let Ok(s) = starlib::store(eval) {
+            let mut ran = s.ran.borrow_mut();
+            if ran.len() == unread::BACK { ran.pop_front(); }
+            ran.push_back((span.span.begin().get() as usize, span.span.end().get() as usize));
+        }
         self.steps += 1;
         if self.steps > self.most {
             return Err(starlark::Error::new_other(anyhow::anyhow!("the recipe ran {} statements without finishing; a loop is too long or never ends (RELAY_ART_EVAL_STEPS raises the limit)", self.most)));

@@ -40,15 +40,16 @@ broke 14 of their tests). CI: `.github/workflows/relay-art.yml`.
 cargo install --path crates/relay-art --locked     # puts relay-art on PATH; `relay art` finds it there
 cd <your worktree>
 relay-art spec                                     # the recipe API, for an agent to read once
+relay-art spec start                               # a first person and a first prop, whole: read this one first
 relay-art build art/home.star                      # one line per asset: ok, tris, cached, ms
 relay-art query art/home.star '{"clearance": ["SM_Tap", "SM_Kitchen"]}'
 relay-art where art/home.star 2.02 0.3 0.95        # which recipe line made the nearest surface
 relay-art view art/home.star SM_Tap --overlay parts  # writes .relay-art/views/SM_Tap.parts.png
 relay-art export art/home.star Content/Art/Home     # .glb files + manifest.json, all or nothing
-relay-art rig art/guard.star '{"clip": "Walk"}'     # a clip measured: feet, joints, loop, ground speed
-relay-art film art/guard.star '{"clip": "Walk", "views": ["front", "side"]}'   # a strip of its frames
+relay-art rig art/guard.star clip=Walk              # a clip measured: feet, joints, loop, ground speed
+relay-art film art/guard.star clip=Walk 'views=["front", "side"]'   # a strip of its frames; or all of it as one JSON object
 relay-art convert art/in/run.fbx art/in/run.glb     # any figure as a .glb
-relay-art render art/home.star '{"of": "SM_Tap", "light": "studio", "floor": "shadow"}'  # a finished picture
+relay-art render art/home.star of=SM_Tap light=studio floor=shadow  # a finished picture
 relay-art match art/guard.star '{"reference": "refs/guard.png"}'   # what is not like the picture
 relay-art review art/guard.star                     # every check, one verdict, one sheet
 relay-art brief art/guard.star '{"asset": "SK_Guard", "set": {"must": ["halo behind the head"]}}'
@@ -69,6 +70,16 @@ What keeps a call safe to make:
 
 - **Names.** An asset, figure or tile the recipe does not have is an error that lists those it has;
   it never answers ok with nothing built. A word that is not there is answered with where the call really is (`words.rs`).
+- **Options.** One that was given and that the call never looked at is an error at its place in the recipe, with what to write instead
+  (`unread.rs`: `starlib::Bound` marks what is read, the next statement stops on what was not); so is a key of a call that nothing
+  reads (`asked.rs`, by what the tool's own schema lists). What Python has and Starlark has not (`**`, `while`, `raise=` as a name) is
+  answered with what to write (`words.rs`).
+- **Early.** What the recipe's text can tell is said before anything is built: a name a picture asks for that is not there
+  (`render/early.rs`), an open lathe that is cut, and, from the bare body alone, a clip shorter than its moves (`act::soon`). A thing
+  worn that is larger both ways than its body, or a lattice that pulls further than what it pulls is long, is refused as metres mistaken.
+- **Long ones.** After four seconds a call says what it is at, on stderr or as the MCP's `notifications/progress` (`now.rs`): the body,
+  its paint, a clip, a picture. One ended from outside (a memory limit, a kill) is told of with what it was at and what it held, by the
+  client that waited for it or, with `--local`, by the next call.
 - **Exports.** `manifest.json` lists everything the folder holds from that recipe: exporting some
   assets updates their entries and keeps the rest, and a whole export removes the files of assets
   the recipe no longer makes (named in `removed`).
@@ -97,6 +108,11 @@ Memory: besides the parts and assets it keeps (`cache.rs`), the daemon keeps the
 bakes (300 MB) and the noise their paintings worked out (384 MB, `RELAY_ART_NOISE_MB` to change
 it), so a recipe edit that keeps a painted model's shape (a colour, a roughness, a layer's mix)
 repaints without working its noise out again.
+
+Disk (`~/.cache/relay-art`, 2 GB, `RELAY_ART_DISK_MB`): what fell (`cloth/`), each set of painted pictures (`maps/`, `tex/shelf.rs`) and what
+was measured of a figure (`said/`), so that a call with `--local`, or a daemon started anew, makes the body and its clips again and
+paints only the set whose stuff changed. The keys hold the program itself: another build reads none of it. What was not asked for
+longest goes first; it is trimmed as it is written, by a call with no daemon too.
 
 ## Solids
 
@@ -211,6 +227,8 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   crease, so folds close when the body bends and are not torn; the belly rides on the thighs, a slit
   keeps the legs apart, and upper arms stand off a wide trunk in every clip (`rig/girth.rs`). It is of
   `human()` alone, and the same on both sides.
+  Head and body stay on each other whatever hangs there: the check `neck` (`rig/neck.rs`) is an error when their rims are over
+  a millimetre apart, or when skin is drawn to the seam in edges eight times as long as the net's usual ones.
 - **Hands and feet** (`human/hand.rs`, `human/foot.rs`) are built from their bones out: a finger is three
   lengths with joints wider than what is between them, a pad under each and a web to the next; a foot falls
   in one line down five rays into toes that stand apart. Nails are laid by the skin marks, a plate in a fold
@@ -931,6 +949,11 @@ To look at one place, `crop=[left, top, wide, high]` draws that part alone, `zoo
 vignette it has in the whole picture (glow from what shines outside it is missing); a part of a 780 by 1310 picture of a whole character takes
 under 3 s. `beside="refs/hero.png"` shows the same part of a reference at its left, which is how likeness is checked one detail at a time.
 
+`camera=[{"name": "whole", ..}, {"name": "face", "on": "head"}]` takes a picture from each, `<name>.face.png`, of one scene built once. A
+sheet's `times` are the seconds of its frames, or `"moments"`: the start and end of the clip, what its acts and feet say of note, then the poses
+least like those already there (`watch::moments`). What `scene()` stands round a figure in its clip is drawn too, in grey, unless the
+thing itself is in the picture at that place (`render/around.rs`); `"scene": False` beside `of` leaves it out.
+
 Pictures land in `.relay-art/renders/` (or `out`), a copy of at most 768 px over grey in
 `.relay-art/views/`. The answer has the noise left, how much of the picture the subject covers, how
 much of it is burnt out or black, and `findings` that say what to change, so an agent can tell from
@@ -1476,6 +1499,28 @@ What to know:
 - `platform` limits are one thing's fair share on that machine, not a rule of any store.
 - Not done: how plainly a tile repeats (the recipe does not know which tile the engine puts on a wall),
   mirrored text whose material is not named for it (text, label, logo), faces and hands judged by likeness.
+
+## What a camera sees broken
+
+`rig/broken.rs` looks at a body standing and in every clip, sixteen poses evenly apart and the four where most joints are bent
+furthest, from ten sides, a face's number a 4 mm pixel. Counted is what those pictures show, in square centimetres on a person:
+
+- **torn**: faces drawn out over four times their length that stand up from their neighbours or go to bones of both sides (a hand's
+  shards, a web between two legs; what is drawn out and lies smooth is let be), six or more blades side by side of faces that were
+  level (a crease the other way, skin on skin at an elbow, is as it should be; a tuft of fur is as long as all of it, not as one
+  of its faces), and the wrong side of
+  a closed piece, which is a hole. A cape or a lock of hair shows its back at rest and is let be. Seams that only lay edge on edge and
+  parted, and weights on the other limb, are measured and need no picture. A garment drawn out over three times its length
+  (`rig/tear.rs`) is told of under the same word, once: the worse of the two stands.
+- **shows**: a face that a garment or plate lies over at rest, well in from its edge, seen in the middle of that garment and as near as
+  it: what lies deeper is seen past an edge, as through a slit. The lames of one plate count as one. A plate that slides out over
+  another with its own edge in sight is no hole in it. A `poke` of the same two is then left out.
+- **loose**: a piece in sight with nothing within a centimetre, or what is named a strap or belt and ends in the air: an error with
+  both ends, a warning with one.
+
+From 5 cm2 on it is an error, which a person sees at two metres; from 2 a warning. What is seen only from above counts 0.4, only from below
+0.08: nobody who stands looks up a skirt. Each says where, at what second, from which side, why, and what to change. A figure of 150,000 triangles takes about 0.1 s and 0.5 s a clip,
+kept with what else is measured of it. Not seen: two sheets that cross without either showing, and what is wrong at rest and stays the same size.
 
 ## Godot
 
