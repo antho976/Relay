@@ -1,6 +1,7 @@
 //! One groom made on a figure as it stands: roots spread, guides combed, strands told which they go by.
 
-use super::comb::{round, Combing, Guide, ROW};
+use super::coat::Coat;
+use super::comb::{round, Combing, Guide, ROW, WISP};
 use super::head::{Head, Near, Seed, Skin};
 use super::land::{is_hairy, Land};
 use super::style::Comb;
@@ -11,10 +12,12 @@ use rayon::prelude::*;
 use relay_mesh::math::{add, len, mul, sub, V3};
 
 /// `bare`: its skin whole, with what clothes hide.
-pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::rig::human::build::HumanRecipe>) -> Result<Groom, String> {
+pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::rig::human::build::HumanRecipe>, beast: Option<&crate::rig::beast::build::BeastRecipe>) -> Result<Groom, String> {
+    let coat = Coat::of(r, beast, f)?;
     let names = if f.named.is_empty() { &f.mats } else { &f.named };
     let slots = f.mesh.u32s("named").or_else(|| f.mesh.u32s("mat")).unwrap_or_default();
     let head = match Head::of(f, bare, human) {
+        _ if coat.is_some() => Head::none([0.; 3], coat.as_ref().map_or(0.01, Coat::cm)),
         Ok(h) => h,
         Err(_) if r.on.is_some() || !r.lines.is_empty() => {
             let (lo, hi) = f.mesh.bounds().unwrap_or(([0.; 3], [1.; 3]));
@@ -24,9 +27,14 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     };
     let cm = head.size;
     let s = r.style(cm);
+    let s = coat.as_ref().map_or(s, |c| c.style(s));
     let first: Vec<V3> = r.lines.iter().map(|l| l[0]).collect();
     // ---- where it grows
-    let skin = if let Some(on) = &r.on {
+    let skin = if let Some(c) = &coat {
+        let mat = bare.mesh.u32s("mat").unwrap_or_default();
+        let furry: Vec<bool> = bare.mats.iter().map(|m| matches!(m.as_str(), "Skin" | "Head")).collect();
+        Skin::new(bare, |t| mat.get(t).is_some_and(|m| furry.get(*m as usize) == Some(&true)), |p| c.much(p))
+    } else if let Some(on) = &r.on {
         let k = names.iter().position(|n| n == on).ok_or_else(|| format!("on={on:?}: it has no such material; it has {}", names.join(", ")))? as u32;
         Skin::new(f, |t| slots.get(t) == Some(&k), |_| 1.)
     } else {
@@ -63,7 +71,7 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     let tried: Vec<(V3, V3)> = seeds.iter().step_by((seeds.len() / 300).max(1)).map(|s| (s.at, s.up)).collect();
     let land = Land::new(f, bare, if s.is_scalp() { &tried } else { &[] }, cm);
     let combing = Combing::new(r, s, &head, &land);
-    let mut guides = combing.all(&seeds);
+    let mut guides = coat.as_ref().map_or_else(|| combing.all(&seeds), |c| c.all(&combing, &seeds));
     if !r.lines.is_empty() { drawn(r, &seeds, &mut guides, &combing) }
     let n = s.points;
     // ---- strands, and the locks they are of
@@ -88,7 +96,7 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     };
     // A strand goes by the guides on its own side; which that is, the nearest one says where the place itself does not.
     let of = |p: V3| -> Option<u32> {
-        if s.is_scalp() || lash { let g = combing.group(head.l(p)); let near = near.nearest::<1>(p, &at, |i| groups[i as usize] % 10 == g % 10 || matches!(s.comb, Comb::Rows) && groups[i as usize] == g); near.first().map(|x| groups[x.1 as usize]) } else { None }
+        if s.is_scalp() || lash { let g = combing.group(head.l(p)); let near = near.nearest::<1>(p, &at, |i| if matches!(s.comb, Comb::Rows) { groups[i as usize] == g } else { groups[i as usize] % 10 == g % 10 }); near.first().map(|x| groups[x.1 as usize]) } else { None }
     };
     let count = |per: f32| ((s.locks[0] as f32 * per) as f64 * if s.is_scalp() { (area / full).min(1.3) } else { 1. }) as usize;
     let large = if s.locks[0] == 0 { ((area / ((s.long * 0.45 * cm) as f64).powi(2)) as usize).clamp(4, 60_000) } else { count(1.).max(1) };
@@ -98,15 +106,23 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
         seeds.par_iter().map(|x| led(x.at, of(x.at))).collect()
     };
     let (mut big, mut little) = if ropes { (Vec::new(), Vec::new()) } else { (centres(large, 3), centres(small, 4)) };
-    let nearest = |to: &[Root], from: &[V3]| -> Vec<u32> {
+    if !ropes && !lash && !matches!(s.comb, Comb::Rows) {
+        for (p, g) in at.iter().zip(&groups).filter(|g| *g.1 >= WISP) {
+            let own = led(*p, Some(*g));
+            big.push(own);
+            little.push(own);
+        }
+    }
+    // Of what grows where one hangs in the face, less than half goes with it.
+    let own_of = |i: usize, p: V3| of(p).map(|g| if g >= WISP && !matches!(s.comb, Comb::Rows) && luck(r.seed, i as u32, 66) > 0.45 { g % WISP } else { g });
+    let nearest = |to: &[Root], from: &[(V3, Option<u32>)]| -> Vec<u32> {
         let pos: Vec<V3> = to.iter().map(|x| x.at).collect();
         let mut near = Near::new(((area / to.len().max(1) as f64).sqrt() as f32).max(1e-5) * 1.2);
         pos.iter().enumerate().for_each(|(i, p)| near.put(*p, i as u32));
         // Locks are not of straight-sided plots.
         let wobble = |p: V3| add(p, mul(super::drift(mul(p, 1. / (0.9 * cm)), r.seed + 31), 0.25 * near_cell(area, to.len())));
         let side: Vec<u32> = to.iter().map(|x| groups[x.by[0] as usize]).collect();
-        from.par_iter().map(|p| {
-            let g = of(*p);
+        from.par_iter().map(|(p, g)| {
             let q = wobble(*p);
             let a = near.nearest::<1>(q, &pos, |i| g.is_none_or(|g| side[i as usize] == g));
             a.first().or(near.nearest::<1>(q, &pos, |_| true).first()).map_or(0, |x| x.1)
@@ -114,14 +130,15 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     };
     if !ropes {
         big.iter_mut().enumerate().for_each(|(i, x)| x.lock = [i as u32; 2]);
-        let l = nearest(&big, &little.iter().map(|x| x.at).collect::<Vec<_>>());
+        let l = nearest(&big, &little.iter().map(|x| (x.at, Some(groups[x.by[0] as usize]))).collect::<Vec<_>>());
         little.iter_mut().zip(l).enumerate().for_each(|(i, (x, l))| x.lock = [l, i as u32]);
     }
-    let of_small = if ropes { Vec::new() } else { nearest(&little, &own.iter().map(|x| x.at).collect::<Vec<_>>()) };
+    let sides: Vec<Option<u32>> = own.par_iter().enumerate().map(|(i, x)| own_of(i, x.at)).collect();
+    let of_small = if ropes { Vec::new() } else { nearest(&little, &own.iter().zip(&sides).map(|(x, g)| (x.at, *g)).collect::<Vec<_>>()) };
     let blunt = s.cut < 50.;
     let mut roots: Vec<Root> = own.par_iter().enumerate().map(|(i, x)| {
+        let g = sides[i];
         let i = i as u32;
-        let g = of(x.at);
         let mut o = if ropes && s.plait == 0. {
             // All of a rope goes by one guide.
             let few = near.nearest::<1>(x.at, &at, |_| true);
@@ -130,7 +147,10 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
         } else { led(x.at, g) };
         if !ropes { o.lock = [little[of_small[i as usize] as usize].lock[0], of_small[i as usize]] }
         o.loose = luck(r.seed, i, 60) < s.fly;
-        o.long = 1. - s.layers * luck(r.seed, i, 61).powf(1.6);
+        // A lock is about as long as its hairs, and they thin out toward its point.
+        let lock = if ropes { luck(r.seed, i, 61) } else { luck(r.seed, o.lock[1], 64) };
+        o.long = 1. - s.layers * (0.55 * lock.powf(1.4) + 0.45 * luck(r.seed, i, 61).powf(1.6));
+        if !blunt && !ropes { o.long *= 1. - 0.42 * s.spike * luck(r.seed, i, 65).powf(1.3) }
         if o.loose && !blunt { o.long *= 0.55 + 0.45 * luck(r.seed, i, 62) }
         // Thinner at the edge of where it grows.
         o.wide = (1. + 0.22 * chance(r.seed, i, 63)).max(0.4) * (0.55 + 0.45 * ease(x.much * 1.2));
@@ -145,12 +165,14 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     let hang: Vec<Hang> = guides.par_iter().zip(&seeds).flat_map_iter(|(g, seed)| {
         let own = if lash { hang_on(bones.first().map(|b| vec![(b.0, 1.)]).unwrap_or_default(), 4) } else { skin.hang(seed) };
         let scalp = s.is_scalp();
+        if let Some(c) = &coat { return g.at.iter().map(|p| c.hang(*p, seed.at, own)).collect::<Vec<_>>() }
         g.at.iter().map(|p| if scalp && !bones.is_empty() { hung(*p, &bones) } else { own }).collect::<Vec<_>>()
     }).collect();
     let mut g = Groom {
         kind: r.kind.clone(), mat: r.mat.clone(), style: s, look: r.look.clone(), seed: r.seed, cm, n,
         tie: guides.iter().map(|g| [g.tie, g.row, g.at.windows(2).map(|w| len(sub(w[1], w[0]))).sum()]).collect(),
         guides: Vec::with_capacity(guides.len() * n), ground: Vec::with_capacity(guides.len() * n), roof: Vec::with_capacity(guides.len() * n), hang, roots, locks: [big, little],
+        side: groups, cap: (s.is_scalp() && r.on.is_none()).then(|| std::sync::Arc::new(skin.cap(head.at))), tris: r.tris, varied: coat.is_some(), tones: Vec::new(),
     };
     for x in guides { g.guides.extend(x.at); g.ground.extend(x.ground); g.roof.extend(x.roof) }
     if blunt { g.trim(head.p([0., 0., s.cut])[2], 0.10 * cm) }

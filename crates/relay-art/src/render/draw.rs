@@ -165,7 +165,7 @@ fn hair(given: &[Given], clips: &[Option<&crate::rig::Clip>], cell: &Cell, eye: 
             made.push((s, groom, lock));
         }
     }
-    let tresses: Vec<Tress> = made.iter().map(|(s, g, lock)| Tress { strands: s, look: &g.look, seed: g.seed, lock }).collect();
+    let tresses: Vec<Tress> = made.iter().map(|(s, g, lock)| Tress { strands: s, look: &g.look, tones: &g.tones, seed: g.seed, lock }).collect();
     Hair::new(&tresses, exact)
 }
 
@@ -560,9 +560,6 @@ pub(super) fn round(x: f32, by: f32) -> f64 {
     (x as f64 * by as f64).round() / by as f64
 }
 
-/// The graphics card knows nothing of the fine tiles over pictures: where a point of the picture is less than so many metres, they show.
-const NEAR: f32 = 0.001;
-
 /// Draws it. `world` is what the ask's own surroundings are, read; `floor` what a solid floor is made of.
 pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floor: Option<Material>) -> Result<Drawn, String> {
     let start = Instant::now();
@@ -672,6 +669,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
             camera.fit(whole, some.iter().copied(), mid, r)
         }
     };
+    let eye = if matches!(ask.floor, Floor::None) { eye } else { eye.over(ask.floor_z.unwrap_or(lo[2]), r * 0.02) };
     // With things in the air the lens is open enough for near ones to be soft, unless it is told how open.
     let eye = match fx.iter().filter(|a| a.kind.flies()).map(|a| crate::fx::flying::lens(a, &eye, whole[0])).reduce(f32::max) {
         Some(lens) if ask.camera.fstop.is_none() && !eye.flat => Eye { lens, ..eye },
@@ -679,8 +677,6 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
     };
     // How far off along the view it begins and ends, for its depth.
     let span = points.iter().map(|p| dot(sub(eye.at, *p), eye.back)).fold([f32::MAX, f32::MIN], |a, z| [a[0].min(z), a[1].max(z)]);
-    // The corners of all of it say how near the eye comes.
-    let corners: [V3; 8] = std::array::from_fn(|i| std::array::from_fn(|k| if i >> k & 1 == 1 { points.iter().map(|p| p[k]).fold(f32::MIN, f32::max) } else { points.iter().map(|p| p[k]).fold(f32::MAX, f32::min) }));
     drop(points);
     let tall = hi[2] - lo[2];
     // A quick look has its air found coarsely.
@@ -771,10 +767,12 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
                 Err("it has a sky".into())
             } else if given.iter().any(|g| g.mats.iter().any(|m| m.cover.is_some() || m.water.is_some() || m.other.is_some())) {
                 Err("it has covers, water or leaves".into())
-            } else if given.iter().any(|g| g.mats.iter().any(|m| m.grain.is_some())) && corners.iter().any(|p| eye.pixel(*p, ask.size[0]) < NEAR) {
-                Err("it is near enough to see the grain of what it is made of".into())
             } else if given.iter().any(|g| !g.many.is_empty()) {
                 Err("it has things in many copies".into())
+            } else if !solids.is_empty() {
+                Err("it has effects of solid things".into())
+            } else if open > 0. && !ask.mood.motes.is_empty() {
+                Err("it has motes blurred by the shutter".into())
             } else {
                 let asks: Vec<mood::Hangs> = ask.mood.motes.iter().flat_map(|m| m.asks(ask.size.map(|s| s as usize), all, ask.part, r, c.time, open)).collect();
                 gpu::film(&gpu::Job { moments: &moments, least, air: &air, lights: &lights, world: &world, catch, eye, shot: &shot, pool: (!ask.exact).then_some((mid, r)), glow: ask.glow, motes: &asks, relief: ask.relief.map(|_| span), most: None })

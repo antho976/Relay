@@ -281,7 +281,9 @@ fn what_floats_is_blurred_too() {
     assert!(!said["notes"].to_string().contains("nothing goes about"), "{said}");
     // Embers are streaks, as bright in all.
     let motes = |shutter: f32| {
-        let (_, b) = t.draw(json!({"of": [{"of": "SM_Arm", "at": [0, 0, 9]}], "camera": {"from": [0, -4, 0.7], "to": [0, 0, 0.7]}, "motes": {"kind": "embers", "size": 2, "many": 40}, "light": "none", "lights": [], "background": "#000000", "bloom": 0, "shutter": shutter, "samples": 4, "size": 256}));
+        let (said, b) = t.draw(json!({"of": [{"of": "SM_Arm", "at": [0, 0, 9]}], "camera": {"from": [0, -4, 0.7], "to": [0, 0, 0.7]}, "motes": {"kind": "embers", "size": 2, "many": 40}, "light": "none", "lights": [], "background": "#000000", "bloom": 0, "shutter": shutter, "samples": 4, "size": 256}));
+        // The card has none that go about, and says so.
+        assert_eq!(said["drawn_by"].as_str().unwrap().contains("motes blurred"), shutter > 0., "{said}");
         let mut r = png::Decoder::new(std::io::Cursor::new(&b[..])).read_info().unwrap();
         let mut p = vec![0; r.output_buffer_size().unwrap()];
         r.next_frame(&mut p).unwrap();

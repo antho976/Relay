@@ -28,6 +28,7 @@ pub mod grow;
 pub mod hand;
 pub mod helpers;
 pub mod holds;
+pub mod beast;
 pub mod human;
 pub mod make;
 pub mod mend;
@@ -244,12 +245,27 @@ pub struct Figure {
     pub fine: Vec<(u32, u32, std::sync::Arc<Mesh>)>,
     /// Its hair, as strands (`groom()`).
     pub grooms: Vec<std::sync::Arc<crate::groom::Groom>>,
+    /// The materials of the strips that stand for them in a game: their faces are left out where strands are drawn.
+    pub hairy: Vec<String>,
     /// Its skin whole, with what clothes hide of it, for hair to grow from: with its weights and materials alone.
     pub bare: Option<std::sync::Arc<Figure>>,
     /// The number of the first garment's part (`wear()`); the rest follow it, then the panels.
     pub dress: u32,
     /// How wide its flesh is, for arms to hang beside (`fat()`).
     pub girth: Option<std::sync::Arc<girth::Girth>>,
+}
+
+/// Marks a body's hands and feet on its mesh as what is looked at closest: more of the pictures goes to them.
+pub fn close(f: &Figure, m: &mut Mesh) {
+    let near: Vec<bool> = f.joints.iter().map(|j| {
+        let n = moved::plain(&j.name);
+        ["hand", "foot", "ball"].iter().chain(&hand::DIGITS).any(|w| n.strip_prefix(w).is_some_and(|r| r.starts_with('_')))
+    }).collect();
+    if !near.contains(&true) || f.skin.len() != m.vertices() { return }
+    let part = m.u32s("part").unwrap_or_default();
+    let held: Vec<bool> = f.skin.iter().map(|w| w.iter().map(|(j, w)| if near[*j as usize] { *w } else { 0. }).sum::<f32>() > 0.5).collect();
+    let on = (0..m.faces()).map(|t| u32::from(part.get(t).is_none_or(|p| *p == 0) && m.face_verts(t).iter().all(|v| held[*v as usize]))).collect();
+    m.set_layer(crate::tex::uv::CLOSE, relay_mesh::Domain::Face, relay_mesh::Data::U32(std::sync::Arc::new(on)));
 }
 
 /// Every joint in the figure's own space.

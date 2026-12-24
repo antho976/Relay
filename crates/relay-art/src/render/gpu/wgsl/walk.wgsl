@@ -195,6 +195,8 @@ struct Way {
     last_p: vec3f, last_n: vec3f, last_pdf: f32,
     least: f32, apart: f32, parting: f32, veil: f32,
     depth: u32, bounced: u32, splits: u32,
+    /// How far it has come from the eye.
+    gone: f32,
     /// How much of what it says of the way a surface faces counts: cloth and what is behind it share a pixel.
     tells: f32,
 }
@@ -205,7 +207,8 @@ struct Seen {
     color: vec3f, veil: f32,
     normal: vec3f, subject: f32,
     glow: vec3f, shade: vec2f,
-    air: vec3f,
+    /// And how dull it is: its roughness.
+    air: vec3f, dull: f32,
 }
 
 const REST = 0u;
@@ -234,21 +237,21 @@ fn eye_way(q: Ray) -> Way {
 }
 
 /// One left for later. Where a path parts no light has been aimed for, and nothing has blurred it.
-struct Later { o: vec3f, seed: u32, d: vec3f, pair: u32, keep: vec3f, flags: u32, inside: vec2u, veil: f32, tells: f32, depth: u32, bounced: u32, splits: u32, pad: u32 }
+struct Later { o: vec3f, seed: u32, d: vec3f, pair: u32, keep: vec3f, flags: u32, inside: vec2u, veil: f32, tells: f32, depth: u32, bounced: u32, splits: u32, gone: f32 }
 const ROOM = 8u;
 var<private> later: array<Later, 8>;
 var<private> laters: u32;
 
 fn put_off(w: Way, s: Sampler) {
     if laters >= ROOM { atomicAdd(&counts[DROPPED], 1u); return; }
-    later[laters] = Later(w.o, s.seed, w.d, s.pair, w.keep, w.flags, w.inside, w.veil, w.tells, w.depth, w.bounced, w.splits, 0u);
+    later[laters] = Later(w.o, s.seed, w.d, s.pair, w.keep, w.flags, w.inside, w.veil, w.tells, w.depth, w.bounced, w.splits, w.gone);
     laters += 1u;
 }
 
 fn take_up() {
     laters -= 1u;
     let w = later[laters];
-    t = Way(w.o, w.d, w.keep, w.inside, w.flags, vec3f(0.), vec3f(0.), 0., 0., 0., 0., w.veil, w.depth, w.bounced, w.splits, w.tells);
+    t = Way(w.o, w.d, w.keep, w.inside, w.flags, vec3f(0.), vec3f(0.), 0., 0., 0., 0., w.veil, w.depth, w.bounced, w.splits, w.gone, w.tells);
     r.seed = w.seed;
     r.pair = w.pair;
     what = WALK;
@@ -309,7 +312,11 @@ fn flat_at(at: vec3f, n: vec3f, lift: vec3f, color: vec3f) {
     s = matte(color);
 }
 
-fn meet(m: Met) {
+/// How wide a point of the picture is so many metres on.
+fn breadth(on: f32) -> f32 { return S.pixel.x + S.pixel.y * on; }
+
+/// `broad`: how many metres across is what is seen of it at once, looked at straight.
+fn meet(m: Met, broad: f32) {
     let geo = insts[m.inst].id.x;
     let k = corners_of(m.inst, m.face);
     let tri = tri_now(m.inst, m.face);
@@ -335,7 +342,8 @@ fn meet(m: Met) {
         let c = geos[geo].color;
         vertex = unpack4x8unorm(heap[c + k.x]).xyz * w + unpack4x8unorm(heap[c + k.y]).xyz * m.u + unpack4x8unorm(heap[c + k.z]).xyz * m.v;
     }
-    let got = made_of(m.mat, uv, vertex, ior, t.least);
+    // Looked at aslant more of it is seen at once, one way; the many rays of a pixel see to half of that.
+    let got = made_of(m.mat, uv, vertex, ior, t.least, 0.6 * broad / sqrt(max(abs(dot(face, t.d)), 0.05)));
     s = got.s;
     p.emit = emits(m.mat, uv);
 
@@ -579,6 +587,7 @@ fn step() {
         let floor_ = has(CATCH) && d.z < 0. && o.z > S.catch_z && (S.catch_z - o.z) / d.z < gone;
         if floor_ { gone = (S.catch_z - o.z) / d.z; }
         t.apart += t.parting * min(gone, 1e30);
+        t.gone += min(gone, 1e30);
         if AIRY && has(AIR_READY) && in_ == 0u { air_met(gone); }
         lamps_met(gone);
         if floor_ {
@@ -616,7 +625,7 @@ fn step() {
             lit(see_world(d) * w);
             return;
         } else {
-            meet(hit);
+            meet(hit, breadth(t.gone) + t.apart);
             let flags = insts[hit.inst].id.w;
             if is(FIRST) { out.subject = select(0., 1., (flags & SUBJECT) != 0u); t.flags &= ~FIRST; }
             // How much of what the eye meets here is this.
@@ -660,6 +669,7 @@ fn step() {
                 if most(p.emit) > 0. { c = min(p.emit, vec3f(1.)); }
                 out.color += t.keep * c;
                 out.normal += p.ns * t.tells;
+                out.dull += sqrt(s.alpha) * t.tells;
             }
             sh = shares(s, max(v.z, 1e-4));
             let soft = mats[p.mat].soft;

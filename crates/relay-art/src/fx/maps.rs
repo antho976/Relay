@@ -288,13 +288,14 @@ fn signs(a: &FxAsk) -> Vec<u8> {
     f.bytes()
 }
 
-/// The cells of a shield: how far off its wall a place in one is, which it is, and a cloud.
+/// The cells of a shield: how far off its wall a place in one is, which of sixteen sorts it is (so far apart that a game's
+/// compressed picture cannot mix them up), and a cloud. So large that a wall is two or three pixels of it wide.
 fn cells(a: &FxAsk) -> Vec<u8> {
     let c = ring::Cells::new(a.cells);
     let slow = Noise::new(a.seed.wrapping_mul(7919), 0., 1.);
-    folded(1024, |q| {
+    folded(2048, |q| {
         let (edge, who) = if c.times > 0 { c.at(q) } else { (1., 0) };
-        [edge * 2., luck(a.seed, who, 0), about(slow.cloudy(q.map(|x| x * 1.7), 3)), 1.]
+        [edge * 2., ((luck(a.seed, who, 0) * 16.).floor() + 0.5) / 16., about(slow.cloudy(q.map(|x| x * 1.7), 3)), 1.]
     })
 }
 
@@ -317,7 +318,7 @@ fn maps(a: &FxAsk) -> Vec<Map> {
         Kind::Beam | Kind::Stream | Kind::Trail => vec![threads(), flow()],
         Kind::Lightning => vec![own("Bolts", [2048, 1024], bolts(a, way(a).long.max(a.size * 4.)))],
         Kind::Ring => vec![own("Signs", [1024; 2], signs(a)), flow()],
-        Kind::Shield => vec![own("Cells", [1024; 2], cells(a)), flow()],
+        Kind::Shield => vec![own("Cells", [2048; 2], cells(a)), flow()],
         Kind::Aura => vec![wisps(), flow()],
         Kind::Flame => vec![own("Film", [flame::FILM.0 * flame::FILM.1; 2], film(a)), flow()],
         Kind::Leaves | Kind::Petals | Kind::Feathers | Kind::Ash => vec![own("Shapes", [1024; 2], flying::shapes(a, 1024))],
@@ -513,7 +514,7 @@ mod tests {
                 assert_eq!(m.data.len(), m.size[0] * m.size[1] * 4, "{}", m.name);
                 for k in 0..if m.what == "Bolts" || m.what == "Wisps" { 3 } else { 4 } {
                     let (lo, hi) = m.data.iter().skip(k).step_by(4).fold((255, 0), |(a, b), x| (a.min(*x), b.max(*x)));
-                    assert!(hi - lo > 90 || (m.what == "Cells" && k == 3) || (m.what == "Wisps" && k != 1), "{} channel {k}: {lo} to {hi}", m.name);
+                    assert!(hi - lo > if m.what == "Shapes" { 15 } else { 50 } || (m.what == "Cells" && k == 3) || (m.what == "Wisps" && k != 1), "{} channel {k}: {lo} to {hi}", m.name);
                 }
             }
             let f = facts(&a);

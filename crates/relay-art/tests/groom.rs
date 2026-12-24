@@ -128,3 +128,42 @@ fn faults_say_what_to_do() {
     let e = on("for i in range(3): f.add(solid.box((2, 2, 2)), \"Coat\", at=(0, 0, 1 + i), bone=\"head\")\nf.groom(\"fur\", on=\"Coat\", length=.01, thick=4)");
     assert!(e.contains("more than a figure is given") || e.contains("too large a skin"), "{e}");
 }
+
+/// The faces of one material, as the corners of each.
+fn of_mat(f: &Figure, m: &str) -> Vec<[V3; 3]> {
+    let k = f.mats.iter().position(|n| n == m).unwrap_or_else(|| panic!("no {m} in {:?}", f.mats)) as u32;
+    let mats = f.mesh.u32s("mat").unwrap();
+    f.mesh.tris().zip(mats).filter(|(_, n)| **n == k).map(|(t, _)| t.map(|v| f.mesh.positions[v as usize])).collect()
+}
+
+#[test]
+fn a_game_has_it_as_strips_that_lie_where_the_strands_do() {
+    let e = Engine::default();
+    let text = "f = Figure(\"H\")\nf.human(tris=9000, brows=False)\nf.groom(\"long\", \"#6b4a2c\", thick=.4, length=.35, tris=9000)\nf.done(lods=[.4])\n";
+    let made = || { let r = e.recipe("t.star", text).unwrap(); e.figures(None, &r, &[]).unwrap().remove(0) };
+    let m = made();
+    let (f, low) = (&m.figure, &m.lods[0]);
+    let strips = of_mat(f, "M_H_Hair");
+    // The cap besides.
+    assert!((5_000..13_000).contains(&strips.len()), "{}", strips.len());
+    let few = of_mat(low, "M_H_Hair").len();
+    assert!(few * 10 < strips.len() * 7, "{few} of {}", strips.len());
+    assert_eq!(f.skin.len(), f.mesh.vertices());
+    let s = all(&f.grooms[0], 60);
+    let near = relay_mesh::bvh::Bvh::new(strips.clone());
+    let far = s.at.iter().filter(|p| near.nearest(**p, 0.012).is_none()).count();
+    assert!(far * 20 < s.at.len(), "{far} of {} points of strands are more than a cm off every strip", s.at.len());
+    // In the file: cut out, seen from both sides, no metal, with its pictures, and said to be hair.
+    let glb = relay_art::rig::glb::write(f);
+    let n = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+    let j: serde_json::Value = serde_json::from_slice(&glb[20..20 + n]).unwrap();
+    let hair = j["materials"].as_array().unwrap().iter().find(|m| m["name"] == "M_H_Hair").unwrap();
+    assert_eq!((hair["alphaMode"].as_str(), hair["doubleSided"].as_bool(), hair["pbrMetallicRoughness"]["metallicFactor"].as_f64()), (Some("MASK"), Some(true), Some(0.)), "{hair}");
+    assert!(hair["extras"]["relay"]["hair"].is_object() && hair["pbrMetallicRoughness"]["baseColorTexture"].is_object(), "{hair}");
+    // Where strands are drawn, these are left out.
+    assert_eq!(f.in_strands().mesh.faces() + strips.len(), f.mesh.faces());
+    // The same each time.
+    let e = Engine::default();
+    let r = e.recipe("t.star", text).unwrap();
+    assert_eq!(relay_art::rig::glb::write(&e.figures(None, &r, &[]).unwrap()[0].figure), glb);
+}

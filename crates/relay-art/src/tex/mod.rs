@@ -12,6 +12,7 @@ pub mod check;
 pub mod courses;
 pub mod field;
 pub mod grain;
+pub mod hide;
 pub mod mats;
 pub mod noise;
 pub mod orn;
@@ -19,6 +20,7 @@ pub mod pack;
 pub mod paint;
 pub mod shot;
 pub mod skin;
+pub mod tone;
 pub mod uv;
 pub mod water;
 pub mod way;
@@ -150,6 +152,9 @@ pub struct Texture {
     pub margin: u32,
     /// The game's mesh is made without bevels and lumps, which are baked into the normal map.
     pub light: bool,
+    /// It was said not to be: the muscles of `human()` are then as fine as its triangles.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub plain: bool,
     /// More to bake from: laid over whatever they touch, not in the game's mesh.
     pub high: Vec<Part>,
     pub cage: Option<f64>,
@@ -391,7 +396,7 @@ fn hash_mesh(h: &mut blake3::Hasher, m: &Mesh) {
     bytes(h, m.v3s("normal").into_iter().flatten().flatten().map(|x| x.to_le_bytes()));
     bytes(h, m.v2s("uv").into_iter().flatten().flatten().map(|x| x.to_le_bytes()));
     bytes(h, m.v3s(crate::ornament::STRIP).into_iter().flatten().flatten().map(|x| x.to_le_bytes()));
-    for l in ["mat", "part"] {
+    for l in ["mat", "part", uv::CLOSE] {
         bytes(h, m.u32s(l).into_iter().flatten().map(|x| x.to_le_bytes()));
         h.update(&[7]);
     }

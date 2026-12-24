@@ -2,7 +2,7 @@
 //! usual is what a person of that kind has, and the bones that follow from them.
 
 use crate::rig::skeleton::{template, Bone, Build};
-use relay_mesh::math::{add, mul, sub, unit, V3};
+use relay_mesh::math::{sub, V3};
 use serde::Serialize;
 
 /// Every slider of a face: 0 is the kind's usual, -1 and 1 as far as it stays believable.
@@ -74,7 +74,7 @@ pub struct Hair {
 impl HumanRecipe {
     /// A kind's usual body.
     pub fn of(kind: &str) -> Option<HumanRecipe> {
-        let mut h = HumanRecipe { kind: kind.into(), height: 1.75, masc: 0.5, muscle: 0.5, weight: 0.5, age: 30., legs: 1., arms: 1., shoulders: 1., hips: 1., head: 1., neck: 1., hands: 1., feet: 1., tris: 24_000, face: vec![0.; FACE.len()], brows: true, bare_brow: false, bare_lid: false, hair: None, shapes: Vec::new(), fat: Vec::new(), without: Vec::new() };
+        let mut h = HumanRecipe { kind: kind.into(), height: 1.75, masc: 0.5, muscle: 0.5, weight: 0.5, age: 30., legs: 1., arms: 1., shoulders: 1., hips: 1., head: 1., neck: 1., hands: 1., feet: 1., tris: 40_000, face: vec![0.; FACE.len()], brows: true, bare_brow: false, bare_lid: false, hair: None, shapes: Vec::new(), fat: Vec::new(), without: Vec::new() };
         let mut face = |v: &[(&str, f64)]| v.iter().for_each(|(n, x)| if let Some(i) = FACE.iter().position(|f| f == n) { h.face[i] = *x });
         match kind {
             "human" => {}
@@ -157,25 +157,14 @@ impl HumanRecipe {
             let Some(h) = find(&b, &format!("hand_{side}")) else { continue };
             let Some(e) = find(&b, &format!("lowerarm_{side}")) else { continue };
             let (wrist, elbow) = (b[h].2, b[e].2);
-            let long = unit(sub(wrist, elbow));
-            // Out of the back of the hand.
-            let up = unit([s * std::f32::consts::FRAC_1_SQRT_2, 0., std::f32::consts::FRAC_1_SQRT_2]);
-            let up = unit(sub(up, mul(long, relay_mesh::math::dot(up, long))));
-            let k = self.hands as f32;
-            for f in ["thumb", "index", "middle", "ring", "pinky"] {
-                let ix: Vec<usize> = (1..=3).filter_map(|i| find(&b, &format!("{f}_0{i}_{side}"))).collect();
-                if ix.len() < 3 { continue }
-                let at: Vec<V3> = ix.iter().map(|i| b[*i].2).collect();
-                b[ix[0]].2 = add(wrist, mul(sub(at[0], wrist), k));
-                // Fingers rest a little curled, each bone more than the last.
-                let curl: [f32; 2] = if f == "thumb" { [0., 0.1] } else { [0.14, 0.40] };
-                let mut p = b[ix[0]].2;
-                for i in 1..3 {
-                    let d = sub(at[i], at[i - 1]);
-                    let l = relay_mesh::math::len(d) * k;
-                    let d = add(unit(d), mul(up, -curl[i - 1]));
-                    p = add(p, mul(unit(d), l));
-                    b[ix[i]].2 = p;
+            let left = |v: V3| [v[0] * s, v[1], v[2]];
+            // How far its middle knuckle is says how large a hand it is.
+            let Some(m) = find(&b, &format!("middle_01_{side}")) else { continue };
+            let k = relay_mesh::math::len(sub(b[m].2, wrist)) / 0.0855 * self.hands as f32;
+            let at = super::hand::joints(left(wrist), left(elbow), k);
+            for (f, at) in super::hand::NAMES.iter().zip(at) {
+                for (i, p) in at.into_iter().enumerate() {
+                    if let Some(x) = find(&b, &format!("{f}_0{}_{side}", i + 1)) { b[x].2 = left(p) }
                 }
             }
         }
