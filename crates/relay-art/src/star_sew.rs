@@ -3,10 +3,11 @@
 
 use crate::cloth::sew::{FOLDS, HEMS};
 use crate::cloth::FABRICS;
-use crate::recipe::{Cloth, Cut, Edging, Extra, Fall, Row, Sewing, Shape, Solid};
+use crate::recipe::{Cloth, Cut, Edging, Extra, Fall, FigureRecipe, Girth, Part, Row, Sewing, Shape, Solid, Span, Uv, Worn};
 use crate::star_figure::{body_of, on};
 use crate::star_solid::SolidValue;
 use crate::starlib::*;
+use relay_mesh::math::Xf;
 use starlark::environment::GlobalsBuilder;
 use starlark::eval::Evaluator;
 use starlark::starlark_module;
@@ -127,6 +128,35 @@ pub fn sewn<'v>(b: &Bound<'v>, along: Vec<String>, edge: Option<Shape>, to: Opti
     let fall = Fall { cut: Cut::Sewn(Box::new(s)), fabric: *fabric, step: 0.01, at: None, on: shapes, floor, pin: Vec::new(), slack: 0., rumple: 0., seed: b.uint("seed", 1, 0)? as u64, friction: 0., gravity: 1., wind: [0.; 3], time: 0., gap: t / 2. + 0.0012, least: t / 2., layers: true };
     let c = Cloth { fall, t, hem: within(b, "hem", 0., 0., 0.1)?, tris, cord: None, extra: None, trim: None, fine: None, under: None };
     Ok(SolidValue { shape: Shape::Solid(Box::new(Solid::Cloth(Box::new(c)))) })
+}
+
+/// A strap: `f.strap(..)`. The stuffs it is of, each a part.
+pub const STRAP: &[&str] = &["along", "mat", "metal", "thread", "w", "thick", "buckle", "turn", "sewn"];
+
+pub fn strap(b: &Bound, along: Vec<String>, f: &FigureRecipe, body: Option<Shape>, span: &Span) -> anyhow::Result<Vec<Worn>> {
+    let body = body.ok_or_else(|| anyhow::anyhow!("{} has no body yet for a strap to go round", f.name))?;
+    let rings = if f.base.is_none() { crate::cloth::sew::named(f, &along)? } else { Vec::new() };
+    let w = within(b, "w", 0.028, 0.006, 0.12)?;
+    let thick = within(b, "thick", (w * 0.1).clamp(0.0012, 0.003), 0.0005, 0.01)?;
+    if b.get("turn").is_some() && !rings.is_empty() && rings.iter().all(|r| !r.1) { anyhow::bail!("{} is where round a limb its buckle is: a strap from place to place has it near its first", b.what("turn")) }
+    // On a limb to its outer side, else in front.
+    let side = along.len() == 1 && ["arm", "thigh", "calf", "leg", "hand", "wrist", "ankle", "knee", "elbow"].iter().any(|l| along[0].contains(l));
+    let turn = within(b, "turn", if side { 55. } else { 0. }, -180., 180.)?;
+    let buckle = b.bool("buckle", true)?.then_some(turn);
+    let sewn = b.bool("sewn", true)?;
+    let mat = b.string("mat", "")?;
+    if mat.is_empty() { anyhow::bail!("strap() needs `mat`, the name of what it is of") }
+    let s = Sewing { along, edge: None, to: None, h: w, head: 0., band: 0., full: 1., wide: 0., sewn: 0., flare: 0., free: false, stand: 0., bulge: 0., up: false, points: 0, deep: 0., hem: "straight".into(), tiers: 1, lap: 0., train: 0., slant: 0., out: 0., uneven: 0., folds: "flat".into() };
+    let (_, fabric, _) = FABRICS.iter().find(|f| f.0 == "leather").expect("a fabric");
+    let t = 0.001;
+    let fall = Fall { cut: Cut::Sewn(Box::new(s)), fabric: *fabric, step: 0.01, at: None, on: vec![body], floor: None, pin: Vec::new(), slack: 0., rumple: 0., seed: 0, friction: 0., gravity: 1., wind: [0.; 3], time: 0., gap: t / 2. + 0.0008, least: t / 2., layers: true };
+    let c = Cloth { fall, t, hem: 0., tris: 0, cord: None, extra: None, trim: None, fine: None, under: None };
+    let thread = b.string("thread", "Thread")?;
+    let all = [(mat, true), (b.string("metal", "Metal")?, buckle.is_some() || rings.iter().any(|r| !r.1)), (thread, sewn)];
+    Ok(all.into_iter().enumerate().filter(|(_, x)| x.1).map(|(i, (mat, _))| {
+        let c = Cloth { extra: Some(Extra::Strap(Girth { part: i as u8, w, thick, buckle, sewn })), ..c.clone() };
+        Worn { part: Part { shape: Shape::Solid(Box::new(Solid::Cloth(Box::new(c)))), mat, inside: None, xf: Xf::at_rot([0.; 3], [0.; 3]), grain: 0, uv: Uv::Kept, uvscale: 1., wear_all: 0., offset: false, span: span.clone() }, on: None, bone: None, hide: false, swing: None, bend: false, sink: 0., with: i > 0, rides: false, plumb: None }
+    }).collect())
 }
 
 /// What goes on a cloth of another material than it, worked out on it as it lies.

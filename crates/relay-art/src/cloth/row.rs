@@ -5,11 +5,12 @@
 
 use super::pattern::Pattern;
 use super::trim::Patch;
-use crate::recipe::{Edging, Row};
+use crate::forge::{join, loft::Skin};
+use crate::recipe::{Edging, Girth, Row};
 use crate::shapes::shape_mesh;
 use crate::solid::Files;
 use relay_mesh::math::{add, cross, dot, mul, sub, unit, V3};
-use relay_mesh::Mesh;
+use relay_mesh::{Data, Domain, Mesh};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -312,6 +313,63 @@ pub fn edging(e: &Edging, on: &On) -> Result<Mesh, String> {
         match &mut out { Some(a) => a.append(&m), None => out = Some(m) }
     }
     out.ok_or_else(|| format!("there is no cloth above its {} for a ribbon {} m wide", e.along, e.w))
+}
+
+/// A strap along the middle of a flat strip, with its buckle, keeper, holes and stitches: one of its stuffs.
+pub fn strap(g: &Girth, on: &On) -> Result<Mesh, String> {
+    let flat = Flat::new(on);
+    let mut all: [Skin; 3] = Default::default();
+    for r in runs(on.pattern, "hem")? {
+        // Its line on the inner side of the strip, and the way out.
+        let n = ((r.long() / 0.004) as usize).clamp(24, 900);
+        let mut lift: Vec<f32> = Vec::new();
+        let mut line: Vec<(V3, V3)> = (0..=n).filter_map(|i| {
+            let (p, into) = r.on(r.long() * i as f64 / n as f64);
+            let q = plus(p, into, g.w / 2.);
+            let (at, out, half) = flat.place(flat.find(q)?, q);
+            let mid = sub(at, mul(out, half));
+            // Over the edge of a band it is as high as the strip is anywhere across it.
+            let high = [0.06, 0.2, 0.35, 0.65, 0.8, 0.94].iter().filter_map(|x| { let q = plus(p, into, g.w * x); let (at, o, half) = flat.place(flat.find(q)?, q); Some(dot(sub(sub(at, mul(o, half)), mid), out)) }).fold(0f32, f32::max);
+            lift.push(high.min(0.012));
+            Some((mid, out))
+        }).collect();
+        if line.len() < n / 2 { return Err("there is no place for a strap along it".into()) }
+        // The highest near by, evened out: it goes up to it and down again.
+        let most: Vec<f32> = (0..lift.len()).map(|i| lift[i.saturating_sub(3)..(i + 4).min(lift.len())].iter().copied().fold(0., f32::max)).collect();
+        for (i, l) in line.iter_mut().enumerate() { let near = &most[i.saturating_sub(3)..(i + 4).min(most.len())]; l.0 = add(l.0, mul(l.1, near.iter().sum::<f32>() / near.len() as f32)) }
+        let mut at = 0.4;
+        if r.closed {
+            line.pop();
+            let m = line.len();
+            let mid = mul(line.iter().fold([0.; 3], |s, p| add(s, p.0)), 1. / m as f32);
+            // The buckle on a limb a little to its outer side; the two ends meet across from it.
+            let turn = g.buckle.unwrap_or(0.) as f32 * if mid[0] < -0.03 { -1. } else { 1. };
+            let (s, c) = turn.to_radians().sin_cos();
+            let far = |p: &V3| { let d = sub(*p, mid); d[0] * s - d[1] * c };
+            let k = (0..m).max_by(|a, b| far(&line[*a].0).total_cmp(&far(&line[*b].0)).then(b.cmp(a))).unwrap_or(0);
+            line.rotate_left((k + m / 2) % m);
+            line.push(line[0]);
+            at = 0.5;
+        }
+        // Drawn tight it lies straight over what is uneven under it: out over a hollow, never in; and turns no more sharply than leather does.
+        for _ in 0..14 {
+            let was = line.clone();
+            for i in 1..line.len() - 1 {
+                line[i].1 = unit(add(add(was[i - 1].1, was[i].1), was[i + 1].1));
+                let to = dot(sub(mul(add(was[i - 1].0, was[i + 1].0), 0.5), was[i].0), was[i].1);
+                line[i].0 = add(was[i].0, mul(was[i].1, to.max(0.)));
+            }
+        }
+        let (p, up): (Vec<V3>, Vec<V3>) = line.into_iter().unzip();
+        let [hide, metal, thread] = &mut all;
+        join::strap(&join::Strap { line: &p, up: &up, wide: g.w as f32, thick: g.thick as f32, buckle: g.buckle.map(|_| at), rivets: !r.closed, sewn: g.sewn }, hide, metal, thread);
+    }
+    let one = std::mem::take(&mut all[g.part as usize % 3]);
+    if one.is_empty() { return Err("the strap is too short for its width".into()) }
+    let mut m = one.mesh();
+    let n = m.faces();
+    m.set_layer("worn", Domain::Face, Data::U32(Arc::new(vec![1; n])));
+    Ok(m)
 }
 
 /// Outlines by name, from -1 to 1, for what is sewn on: those of `tex.stamp`, and these.

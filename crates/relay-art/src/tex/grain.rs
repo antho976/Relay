@@ -28,7 +28,7 @@ use std::sync::OnceLock;
 pub const SIDE: usize = 512;
 /// Said in every file that uses the tiles. A tile keeps its number for ever; new ones go to the end. One
 /// more when any of them is drawn otherwise: a game with the older ones is given the new.
-pub const LIBRARY: u32 = 2;
+pub const LIBRARY: u32 = 3;
 /// A pixel wider than this, in metres, sees nothing of any tile.
 pub const LOST: f32 = 0.006;
 
@@ -56,7 +56,7 @@ const fn t(name: &'static str, size: [f32; 2], run: Run, draw: fn(&mut Plot)) ->
 }
 
 /// All there are. The number of one is its place here and one more.
-pub const TILES: [Tile; 50] = [
+pub const TILES: [Tile; 51] = [
     t("oak", [110., 50.], Run::Part, tiles::oak),
     t("finewood", [80., 40.], Run::Part, tiles::fine_wood),
     t("pine", [120., 50.], Run::Part, tiles::pine),
@@ -107,6 +107,7 @@ pub const TILES: [Tile; 50] = [
     t("dirt", [50., 50.], Run::Any, tiles::dirt),
     t("mail", [43.2, 41.6], Run::Piece, tiles::mail),
     t("matted", [20., 20.], Run::Any, tiles::matted),
+    t("sprayed", [60., 60.], Run::Any, tiles::sprayed),
 ];
 
 /// The number of a tile by its name; "none" is 0.

@@ -167,7 +167,7 @@ impl Lines<'_> {
         // ---- the brow
         for (i, up) in [1.25f32, 2.15, 3.0, 3.8].into_iter().enumerate() {
             let i = i as u32;
-            let l: Vec<[f32; 3]> = (-5..=5).map(|k| { let x = k as f32 * (0.86 - 0.05 * i as f32) + 0.5 * j(i + 10); [x, -8.8 + 0.13 * x * x, 2.0 + up + 0.35 * (x.abs() / 2.6).min(1.6).sin() - 0.02 * x * x + 0.16 * j(k as u32 + 40 + i * 13)] }).collect();
+            let l: Vec<[f32; 3]> = (-5..=5).map(|k| { let x = k as f32 * (0.86 - 0.05 * i as f32) + 0.5 * j(i + 10); [x, -8.8 + 0.13 * x * x, 2.0 + up + 0.35 * (x.abs() / 2.6).min(1.6).sin() - 0.02 * x * x + 0.16 * j((k + 40) as u32 + i * 13)] }).collect();
             self.put(out, Line::Crease, lay(&l, 1.), 0.8 + 0.7 * o, 0.05 + 1.0 * from(0.05 + 0.03 * i as f32));
         }
         for side in [1f32, -1.] {

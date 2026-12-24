@@ -20,7 +20,8 @@ world.terrain(size, height, kind="mountains", seed, erode=1, plan, pads=[(x, y, 
   dunes, cut by its own rivers. streams= pools= lake= paths= falls and terraces: art_spec("water"). pads: level places to build on. plan: lambda u, v: 0 to 1, or rows, where it should be high.
   name="Vale": export also writes Vale_Height.png (16 bits) and masks Rock Soil Flow Grass for Unreal's Landscape, whose scale and
   place are in the answer; ue_model {art, landscape: true} makes it one. Paint the mesh with tex.like("land", kind="temperate"|"alpine"|"desert"|"coast"|"volcanic", snow=0)
-world.tree(kind="oak", height, width, seed, leaves=1, lean)   oak birch maple poplar willow pine spruce palm dead bush: Bark, Leaves
+world.tree(kind="oak", height, width, seed, leaves=1, lean, tris)   oak birch maple poplar willow pine spruce palm dead bush: Bark, Leaves
+  tris= at most: 110000 by itself; as many as it grows (100,000 to 700,000, for Nanite) over 20 m or with a tex.cover() on it
   umbrella (twisted trunk, one flat dome of needles) cloud (pads of needles) giant (bare forks, 300 m). Any of them otherwise:
   crown= round umbrella cone layers column weeping spread   leaf= oval maple narrow needles none   clear=0..1 bare trunk, of its height
   twist= turns it winds   roots=0..1.5 how far they run over the ground   gnarl= thick= times its own
@@ -67,6 +68,7 @@ pub mod gothic;
 pub mod house;
 pub mod kit;
 pub mod land;
+mod last;
 pub mod massif;
 pub mod meadow;
 pub mod paving;
@@ -74,6 +76,7 @@ pub mod plant;
 pub mod prop;
 pub mod rock;
 pub mod ruin;
+mod sparse;
 pub mod tree;
 pub mod water;
 pub mod yard;
@@ -171,6 +174,35 @@ pub fn grown(s: &crate::recipe::Shape) -> Option<&Grown> {
         crate::recipe::Solid::Moved { of, .. } => grown(of),
         _ => None,
     }
+}
+
+/// The same made coarser by so many steps, where only its large shape counts.
+pub fn coarser(s: &crate::recipe::Shape, by: u8) -> crate::recipe::Shape {
+    use crate::{model::Op, recipe::{Shape, Solid}};
+    let Shape::Solid(o) = s else { return s.clone() };
+    match &**o {
+        Solid::Model(m) => match &**m { Op::Grown(g) => Shape::Solid(Box::new(Solid::Model(Op::Grown(Grown { level: g.level + by, ..g.clone() }).into()))), _ => s.clone() },
+        Solid::Moved { of, xf } => Shape::Solid(Box::new(Solid::Moved { of: coarser(of, by), xf: *xf })),
+        _ => s.clone(),
+    }
+}
+
+/// A tree of which nobody said how many triangles it may have, with no more than any asset may: one that stands alone, not in a
+/// place or under a cover, where Nanite draws it as it is.
+pub fn modest(s: &crate::recipe::Shape) -> Option<crate::recipe::Shape> {
+    use crate::{model::Op, recipe::{Shape, Solid}};
+    let Shape::Solid(o) = s else { return None };
+    Some(match &**o {
+        Solid::Model(m) => match &**m {
+            Op::Grown(g) => match &g.what {
+                Kind::Tree(t) if t.tris.is_none() => Shape::Solid(Box::new(Solid::Model(Op::Grown(Grown { what: Kind::Tree(tree::Tree { tris: Some(tree::MODEST), ..t.clone() }), ..g.clone() }).into()))),
+                _ => return None,
+            },
+            _ => return None,
+        },
+        Solid::Moved { of, xf } => Shape::Solid(Box::new(Solid::Moved { of: modest(of)?, xf: *xf })),
+        _ => return None,
+    })
 }
 
 /// How far what lies near darkens it, in metres, where a few centimetres would not show: rock as large as a hill.

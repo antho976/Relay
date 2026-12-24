@@ -80,6 +80,25 @@ fn near(at: &[V3], marked: &[bool], far: f32) -> Vec<bool> {
     }).collect()
 }
 
+/// Where a garment ends, by its outer side: its hems, not the edge of a pocket, a band or a fly that is sewn on it, past which its cloth goes on.
+pub(super) fn ends(at: &[V3], own: &[[u32; 3]], k: f32) -> Vec<[u32; 2]> {
+    let mut sides: Vec<([u32; 2], u32)> = own.iter().enumerate().flat_map(|(n, t)| (0..3).map(move |i| { let (a, b) = (t[i], t[(i + 1) % 3]); ([a.min(b), a.max(b)], n as u32) })).collect();
+    sides.sort_unstable();
+    let once: Vec<([u32; 2], u32)> = sides.chunk_by(|a, b| a.0 == b.0).filter(|c| c.len() == 1).map(|c| c[0]).collect();
+    if once.is_empty() { return Vec::new() }
+    let face = |t: usize| own[t].map(|v| at[v as usize]);
+    let way = |[a, b, c]: [V3; 3]| unit(cross(sub(b, a), sub(c, a)));
+    let tree = Bvh::new((0..own.len()).map(face).collect());
+    once.into_par_iter().with_min_len(256).filter(|(e, t)| {
+        let (f, n) = (face(*t as usize), way(face(*t as usize)));
+        let [a, b] = e.map(|v| at[v as usize]);
+        let mid = mul(add(a, b), 0.5);
+        let out = { let o = unit(cross(sub(b, a), n)); let c = mul(add(add(f[0], f[1]), f[2]), 1. / 3.); if dot(o, sub(mid, c)) < 0. { mul(o, -1.) } else { o } };
+        let from = add(mid, add(mul(out, 0.004 * k), mul(n, 0.004 * k)));
+        !tree.ray(from, mul(n, -1.), 0.013 * k).is_some_and(|h| dot(way(face(h.tri as usize)), n) > 0.3)
+    }).map(|x| x.0).collect()
+}
+
 /// Each of these faces once, in order, with its points' area.
 fn tally(all: &[u32], px: f32) -> Vec<(u32, f32)> { all.chunk_by(|a, b| a == b).map(|c| (c[0], c.len() as f32 * px * px)).collect() }
 
@@ -96,14 +115,10 @@ impl Worn {
         swings[0] = false;
         // ---- its edges
         let at = &f.mesh.positions;
-        let mut ends: Vec<([u32; 2], u32)> = tris.iter().zip(&of).filter(|x| *x.1 > 0).flat_map(|(t, g)| (0..3).map(move |i| { let (a, b) = (t[i], t[(i + 1) % 3]); ([a.min(b), a.max(b)], *g) })).collect();
-        ends.sort_unstable();
         let mut edge = vec![false; at.len()];
-        let mut i = 0;
-        while i < ends.len() {
-            let n = ends[i..].iter().take_while(|e| **e == ends[i]).count();
-            if n == 1 { ends[i].0.iter().for_each(|v| edge[*v as usize] = true) }
-            i += n;
+        for g in 1..=most as u32 {
+            let own: Vec<[u32; 3]> = tris.iter().zip(&of).filter(|x| *x.1 == g).map(|x| *x.0).collect();
+            ends(at, &own, k).iter().flatten().for_each(|v| edge[*v as usize] = true);
         }
         // The lip of a boot is many small faces wide.
         let lip = near(at, &edge, LIP * k);
@@ -176,7 +191,7 @@ impl Worn {
         for t in 0..self.tris.len() {
             let (g, own) = (self.of[t] as usize, self.own[t]);
             draw(t, &mut |i, z, away| {
-                if away && own { back[g..].iter_mut().filter(|b| z < b[i]).for_each(|b| b[i] = z) }
+                if away && own { back[g.saturating_sub(1)..].iter_mut().filter(|b| z < b[i]).for_each(|b| b[i] = z) }
                 if g > 0 && !away && z < cloth[g - 1][i] { cloth[g - 1][i] = z }
                 if (z, t as u32) < front[i] { front[i] = (z, t as u32) }
             });
@@ -184,12 +199,15 @@ impl Worn {
         // ---- what is in front of the cloth that was over it
         let face = |t: u32| self.tris[t as usize].map(|v| at[v as usize]);
         let level = |t: u32| { let [a, b, c] = face(t); dot(unit(cross(sub(b, a), sub(c, a))), *way).abs() };
+        // The outside of a garment as one looks at it: of one sheet, at whose inner side one looks up a hem, one sees the back.
+        let outside = |t: u32, g: u32| t != NONE && self.of[t as usize] == g && !self.rim[t as usize] && { let [a, b, c] = face(t); dot(cross(sub(b, a), sub(c, a)), *way) < 0. };
         let deep: Vec<f32> = front.iter().enumerate().map(|(i, (z, t))| {
             if *t == NONE { return 0. }
             let g = self.under[*t as usize] as usize;
             if g == 0 { return 0. }
             let d = cloth[g - 1][i] - z;
-            // With the far side of the leg between them, as a shin before the toe of its own shoe, it is not through it.
+            // With the far side of the leg between them, as a shin before the toe of its own shoe, it is not through it; nor with that of
+            // the garment, when one looks in at its hem.
             if back[g - 1][i] > *z && back[g - 1][i] < cloth[g - 1][i] { return 0. }
             // Below nothing: through it by so little that it does not show, and yet no place where it shows of its own right.
             if d > THIN && d < FAR * self.k { d * level(*t).max(0.05) } else if d > 0. && d <= THIN { -1. } else { 0. }
@@ -221,12 +239,13 @@ impl Worn {
                     let t = front[j].1;
                     if t != NONE && self.under[t as usize] == g { if !done[j] { done[j] = true; todo.push(j) } continue }
                     round += 1;
-                    if t != NONE && self.of[t as usize] == g && !self.rim[t as usize] && (front[j].0 - front[i].0).abs() < 0.03 * self.k { met += 1 }
+                    if outside(t, g) && (front[j].0 - front[i].0).abs() < 0.03 * self.k { met += 1 }
                 }
             }
             if met * 2 > round { all.iter().for_each(|i| island[*i] = true) }
         }
         done.fill(false);
+        let mut trees: std::collections::HashMap<u32, Bvh> = Default::default();
         let mut legal = vec![false; w * h];
         for i in 0..w * h {
             if front[i].1 == NONE { continue }
@@ -248,7 +267,7 @@ impl Worn {
                     round += 1;
                     if t != NONE && deep[j] < 0. && self.under[t as usize] == g { met += 1; continue }
                     // Where it comes out the cloth behind it goes on beside it; past a hem it does not.
-                    if t != NONE && self.of[t as usize] == g && !self.rim[t as usize] && (front[j].0 - cloth[g as usize - 1][i]).abs() < 0.015 * self.k { met += 1 }
+                    if outside(t, g) && (front[j].0 - cloth[g as usize - 1][i]).abs() < 0.015 * self.k { met += 1 }
                 }
             }
             let depth = all.iter().map(|i| deep[*i]).fold(0., f32::max);
@@ -260,6 +279,14 @@ impl Worn {
             let mut faces: Vec<u32> = all.iter().map(|i| front[*i].1).collect();
             faces.sort_unstable();
             let faces = tally(&faces, px);
+            // An ankle that one sees by looking up a hem has its cloth over it all the same.
+            let tree = &trees.entry(g).or_insert_with(|| { let own: Vec<usize> = (0..self.tris.len()).filter(|t| self.of[*t] == g).collect(); Bvh::new(own.iter().map(|t| face(*t as u32)).collect()) });
+            let within = |t: u32| {
+                let [a, b, c] = face(t);
+                let n = unit(cross(sub(b, a), sub(c, a)));
+                tree.ray(add(mul(add(add(a, b), c), 1. / 3.), mul(n, 5e-4)), n, DEEP * self.k).is_some_and(|h| { let [a, b, c] = tree.triangles()[h.tri as usize]; dot(n, cross(sub(b, a), sub(c, a))) > 0. })
+            };
+            if faces.iter().filter(|f| within(f.0)).map(|f| f.1).sum::<f32>() * 2. > faces.iter().map(|f| f.1).sum::<f32>() { continue }
             out.through.push(Patch { garment: g, deep: depth, area: all.len() as f32 * px * px, faces, worst: front[worst].1 });
         }
         let mut shown: Vec<u32> = front.iter().zip(&legal).filter(|x| *x.1).map(|x| x.0.1).collect();

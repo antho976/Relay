@@ -298,14 +298,8 @@ fn dunes(l: &Land, n: usize) -> Vec<f32> {
 
 /// The land as it was last raised: its model, its heights and what stands on it all ask for it.
 pub fn map(l: &Land) -> Result<Arc<Map>, String> {
-    static LAST: std::sync::Mutex<Vec<(Vec<u8>, Arc<Map>)>> = std::sync::Mutex::new(Vec::new());
-    let key = serde_json::to_vec(&Land { tris: 0, ..l.clone() }).map_err(|e| e.to_string())?;
-    let had = |v: &Vec<(Vec<u8>, Arc<Map>)>| v.iter().find(|x| x.0 == key).map(|x| x.1.clone());
-    if let Some(m) = had(&LAST.lock().unwrap_or_else(|e| e.into_inner())) { return Ok(m) }
-    let m = Arc::new(raise(l)?);
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    if had(&last).is_none() { last.insert(0, (key, m.clone())); last.truncate(2) }
-    Ok(m)
+    static LAST: super::last::Last<Map> = super::last::Last::new(2);
+    LAST.get(&Land { tris: 0, ..l.clone() }, || raise(l))
 }
 
 impl Map {

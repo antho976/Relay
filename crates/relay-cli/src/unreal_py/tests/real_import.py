@@ -210,13 +210,16 @@ def dolls():
     again = run("doll")
     check(again["ok"] and "SK_Doll_PhysicsAsset" in again["unchanged"] and again["saved"] == 0, "the same file again changes nothing")
     by.set_body_mass_override(asset, at("pelvis"), 33.0)
+    scale = lambda bone: round(by.get_body_inertia_tensor_scale(asset, at(bone)).x, 2)
+    check([scale(n) for n in names()] == [3.0] * 3, "and bodies the solver can hold: %s" % [scale(n) for n in names()])
+    by.set_body_inertia_tensor_scale(asset, at("spine_01"), unreal.Vector(1.5, 1.5, 1.5))
     held, limited = asset.get_constraint_by_bone_names("hand_r", "spine_01"), unreal.AngularConstraintMotion.ACM_LIMITED
     unreal.ConstraintInstanceBlueprintLibrary.set_angular_limits(held, limited, 9.0, limited, 9.0, limited, 9.0)
     del held
     kept = run("doll")
     check(kept["ok"] and kept.get("kept") == ["SK_Doll_PhysicsAsset: hand_r's joint, pelvis, changed in Unreal. all: true puts the figure's own back"], "a body and a joint changed by hand stay: %s" % kept.get("kept"))
     heavier = run("heavier_doll")
-    check(heavier["ok"] and (kg("pelvis"), kg("spine_01")) == (33.0, 25.0) and joints()["hand_r"] == (9.0, 9.0, 9.0), "and stay when the figure changes elsewhere")
+    check(heavier["ok"] and (kg("pelvis"), kg("spine_01"), scale("spine_01")) == (33.0, 25.0, 1.5) and joints()["hand_r"] == (9.0, 9.0, 9.0), "and stay when the figure changes elsewhere")
     check(run("armless_doll")["ok"] and names() == ["pelvis", "spine_01"] and list(joints()) == ["spine_01"], "a body the figure has no more goes, with its joint")
     whole = run("doll", all=True)
     check(whole["ok"] and kg("pelvis") == 20.0 and joints()["hand_r"] == (3.0, 74.0, 10.0) and "kept" not in run("doll"), "all: true puts the figure's own back")
@@ -292,10 +295,13 @@ def shod():
 
 
 class Moving(object):
-    """Four of them play their clips, and five are dropped: a level that runs, frame by frame, without a window.
+    """Five of them play their clips, and eighteen are dropped: a level that runs, frame by frame, without a window.
     Python goes on between the frames, and the editor stays open for as long."""
     SAMPLES, SECONDS = 24, 15.0
-    DROPS = ((0, 8, 0), (25, 0, 30), (-60, 10, 0), (0, -80, 45), (5, 5, 0))
+    # Pitch, roll and yaw, and how high its feet are. One that starts on its head has to start higher.
+    DROPS = ((0, 8, 0, 60), (25, 0, 30, 60), (-60, 10, 0, 60), (0, -80, 45, 60), (5, 5, 0, 60), (0, 80, 0, 60), (-10, 0, 0, 60), (12, 0, 90, 60),
+             (85, 0, 0, 60), (-85, 0, 20, 60), (40, 40, 0, 60), (-40, -40, 70, 60), (0, 150, 0, 230), (60, 0, 0, 120), (-20, -20, 135, 160), (3, -3, 60, 250),
+             (-68, 10, 0, 60), (-52, -20, 0, 60))
 
     def __init__(self):
         self.levels = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
@@ -318,10 +324,12 @@ class Moving(object):
             data.set_editor_property(key, value)
         heels.set_editor_property("animation_data", data)
         heels.set_editor_property("visibility_based_anim_tick_option", unreal.VisibilityBasedAnimTickOption.ALWAYS_TICK_POSE_AND_REFRESH_BONES)
-        for n, (pitch, roll, yaw) in enumerate(self.DROPS):
-            one = actors.spawn_actor_from_object(mesh, unreal.Vector(n * 400 - 800, 0, 60), unreal.Rotator(roll=roll, pitch=pitch, yaw=yaw))
+        for n, (pitch, roll, yaw, high) in enumerate(self.DROPS):
+            one = actors.spawn_actor_from_object(mesh, unreal.Vector(n % 5 * 400 - 800, n // 5 * -400, high), unreal.Rotator(roll=roll, pitch=pitch, yaw=yaw))
             one.set_actor_label("Dropped%d" % n)
             one.skeletal_mesh_component.set_collision_profile_name("Ragdoll")
+            # Out of the camera's sight its bones would stand still while its bodies fall.
+            one.skeletal_mesh_component.set_editor_property("visibility_based_anim_tick_option", unreal.VisibilityBasedAnimTickOption.ALWAYS_TICK_POSE_AND_REFRESH_BONES)
         self.levels.save_current_level()
         with open(os.path.join(STEPS, "shod", "plan.json")) as plan:
             self.said = json.load(plan)["models"][0]["ragdoll"]
@@ -331,7 +339,7 @@ class Moving(object):
         for n in range(by.get_constraint_count(asset)):
             self.frames[str(by.get_constraint_bone_names(asset, n)[0])] = [words["from_ue"](by.get_constraint_ref_frame(asset, n, frame))[1] for frame in (F.FRAME1, F.FRAME2)]
         self.ticks, self.sample, self.wait, self.last, self.playing = 0, 0, 0, None, None
-        self.soles, self.feet, self.falls, self.past, self.knees = {}, {}, {}, {}, []
+        self.soles, self.feet, self.falls, self.ends, self.past, self.knees = {}, {}, {}, {}, {}, []
         unreal.EditorPythonScripting.set_keep_python_script_alive(True)
         self.hook = unreal.register_slate_post_tick_callback(self.tick)
         self.levels.editor_play_simulate()
@@ -411,6 +419,7 @@ class Moving(object):
         for n, one in enumerate(self.fallen):
             at = dict((body["bone"], self.bone(one, body["bone"])) for body in self.said["bodies"])
             self.falls.setdefault(n, []).append((t, at["pelvis"][0], max(place[2] for place, _, _ in at.values())))
+            self.ends.setdefault(n, []).append((t, [at[name + side][0] for name in ("hand_", "foot_") for side in "lr"]))
             for side in "lr":
                 shin = words["normalize"](sub(at["foot_" + side][0], at["calf_" + side][0]))
                 self.knees.append(math.degrees(math.asin(max(-1.0, min(1.0, sum(x * y for x, y in zip(shin, words["qrot"](at["thigh_" + side][1], self.ahead[n][side]))))))))
@@ -423,7 +432,7 @@ class Moving(object):
                 swing = qmul(q, back(twist))
                 turns = (2 * math.atan2(twist[0], twist[3]), 4 * math.atan2(swing[1], 1 + swing[3]), 4 * math.atan2(swing[2], 1 + swing[3]))
                 past = max(abs(math.degrees(turn)) - (joint[way][1] - joint[way][0]) / 2 for way, turn in zip(("twist", "bend", "side"), turns))
-                self.past.setdefault(joint["bone"], []).append((t, past))
+                self.past.setdefault(joint["bone"], []).append((t, past, n))
 
     def verdict(self):
         told["lowest_cm"] = dict((clip, [min(rows), max(rows)]) for clip, rows in sorted(self.soles.items()))
@@ -438,12 +447,22 @@ class Moving(object):
         check(abs(told["kg_as_it_falls"] - sum(body["mass_kg"] for body in self.said["bodies"])) < 0.2, "the figure weighs what its file says: %s kg" % told["kg_as_it_falls"])
         lies = [round(rows[-1][2]) for rows in self.falls.values()]
         moved = [round(max(words["length"](words["sub"](row[1], rows[-1][1])) for row in rows if row[0] > self.SECONDS - 2), 2) for rows in self.falls.values()]
-        told["fallen"] = {"highest_joint_cm": lies, "pelvis_moved_in_the_last_2_s_cm": moved}
-        check(len(lies) == len(self.DROPS) and max(lies) < 60 and min(rows[-1][1][2] for rows in self.falls.values()) > 0 and max(moved) < 1.0, "dropped, it falls, lies on the floor and lies still: %s" % told["fallen"])
-        rest = dict((bone, max(past for t, past in rows if t > self.SECONDS - 2)) for bone, rows in self.past.items())
-        every = [past for rows in self.past.values() for _, past in rows]
+        late = lambda rows: [row[1] for row in rows if row[0] > self.SECONDS - 2]
+        thrown = [round(max(words["length"](words["sub"](a, b)) for ends in late(rows) for a, b in zip(ends, rows[-1][1])), 2) for rows in self.ends.values()]
+        told["fallen"] = {"highest_joint_cm": lies, "pelvis_moved_in_the_last_2_s_cm": moved, "a_hand_or_foot_cm": thrown}
+        check(len(lies) == len(self.DROPS) and max(lies) < 60 and min(rows[-1][1][2] for rows in self.falls.values()) > 0 and max(moved) < 1.0 and max(thrown) < 3.0, "dropped, it falls, lies on the floor and lies still: %s" % told["fallen"])
+        rest = dict((bone, max(past for t, past, _ in rows if t > self.SECONDS - 2)) for bone, rows in self.past.items())
+        every = [past for rows in self.past.values() for _, past, _ in rows]
         told["past_its_limit_deg"] = {"at_rest": round(max(rest.values()), 1), "in_the_blow": round(max(every), 1), "share_over_2": round(sum(past > 2 for past in every) / float(len(every)), 4), "farthest_at_rest": dict((bone, round(rest[bone], 1)) for bone in sorted(rest, key=rest.get)[-3:])}
+        each = [[(t, past) for rows in self.past.values() for t, past, of in rows if of == n] for n in range(len(self.DROPS))]
+        told["each_fall"] = [[drop, round(max(past for t, past in rows if t > self.SECONDS - 2), 1), round(sum(past > 2 for _, past in rows) / float(len(rows)), 4)] for drop, rows in zip(self.DROPS, each)]
         check(told["past_its_limit_deg"]["at_rest"] < 3 and told["past_its_limit_deg"]["share_over_2"] < 0.02, "no joint rests past its limits, and few pass them in the blow: %s" % told["past_its_limit_deg"])
+        # One fall in which an arm hangs loose is lost among eighteen, so each is held to it too.
+        loose = [fall for fall in told["each_fall"] if fall[1] >= 3 or fall[2] >= 0.03]
+        check(not loose, "nor in any one fall: %s" % loose)
+        speed = lambda a, b: max(words["length"](words["sub"](q, p)) for p, q in zip(a[1], b[1])) / 100 / (b[0] - a[0])
+        told["fastest_hand_or_foot_m_s"] = [round(max(speed(a, b) for a, b in zip(rows, rows[1:]) if b[0] > a[0]), 1) for rows in self.ends.values()]
+        check(max(told["fastest_hand_or_foot_m_s"]) < 8, "no hand or foot is thrown about, and what falls from a figure's height goes 7 m/s: %s" % told["fastest_hand_or_foot_m_s"])
         told["shin_ahead_of_the_thigh_deg"] = [round(min(self.knees)), round(max(self.knees))]
         check(max(self.knees) < 15 and min(self.knees) < -30, "knees bend backwards and not forwards: %s" % told["shin_ahead_of_the_thigh_deg"])
 
