@@ -31,7 +31,7 @@ const RISE: f64 = 1.25;
 const RUN: u32 = 16;
 /// Bytes a pixel of a band takes: its samples, what it wants, where it is listed, and all the cleaning works in; and a
 /// spare place for more runs of one.
-const SUM: u64 = 128;
+pub(super) const SUM: u64 = 128;
 const PIXEL: u64 = SUM + 4 + 12 + 16 * 8;
 const SPARE: u64 = SUM + 4 + 24;
 
@@ -420,7 +420,13 @@ fn drawn(card: &mut Card, job: &Job, on_card: &mut super::load::Loaded, mut s: S
                     run.follow(Pipe::Parted, own, 1, [begin, own, 0], None)?;
                     (many, list) = (run.counted()?[3], 0);
                 }
+                let mut turns = 0;
                 while many > 0 && !late {
+                    // Each turn brings each of them a sample at least, and none wants more than a run of them.
+                    turns += 1;
+                    if turns > 2 * RUN {
+                        return Err("its samples come to no end".into());
+                    }
                     run.uncount();
                     late = !run.pass(many, list, until.filter(|_| !first))?;
                     (many, list) = (run.counted()?[3], (list == 0) as u32);
@@ -472,6 +478,9 @@ fn drawn(card: &mut Card, job: &Job, on_card: &mut super::load::Loaded, mut s: S
         for (i, t) in bytemuck::cast_slice::<u8, [u32; 4]>(tiles).iter().enumerate() {
             all = [all[0] + t[0] as f64, all[1] + f32::from_bits(t[1]) as f64];
             top = top.max(t[3]);
+            if t[3] > s.samples {
+                return Err("more samples came than were asked for".into());
+            }
             let e = f32::from_bits(t[2]);
             if e > worst.0 {
                 worst = (e, [i as u32 % across * TILE, from + i as u32 / across * TILE]);

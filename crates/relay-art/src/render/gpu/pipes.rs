@@ -241,6 +241,12 @@ mod tests {
             let source = of.parts().concat();
             let module = wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{of:?}: {}", e.emit_to_string(&source)));
             Validator::new(ValidationFlags::all(), Capabilities::all()).validate(&module).unwrap_or_else(|e| panic!("{of:?}: {}", e.emit_to_string(&source)));
+            // A place among the sums is as large as is put aside for it: a vec3u at its end once made it larger, and the last
+            // places lay outside the list.
+            if let Some((_, t)) = module.types.iter().find(|t| t.1.name.as_deref() == Some("Sum")) {
+                let wgpu::naga::TypeInner::Struct { span, .. } = t.inner else { panic!("a sum of many things") };
+                assert_eq!(span as u64, super::super::shoot::SUM, "{of:?}");
+            }
         }
     }
 }
