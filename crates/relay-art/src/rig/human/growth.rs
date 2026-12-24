@@ -66,15 +66,19 @@ impl Ground {
     }
 }
 
-/// The brow's line, from beside the nose outward: which loops round the socket it lies between.
-pub const BROW: [(usize, f32); 5] = [(1, 0.44), (2, 0.58), (4, 0.68), (6, 1.06), (7, 1.50)];
+/// The brow's line, from beside the nose outward: which loops round the socket it lies between, and how far from the lower
+/// to the upper. A man's lies on the bone's edge, level; a woman's a finger over it, arched, highest past the pupil.
+pub fn brow_lies(masc: f32) -> [(usize, f32); 5] {
+    [(1, 0.50, 0.44), (2, 0.95, 0.58), (4, 1.25, 0.68), (6, 1.85, 1.06), (7, 1.85, 1.50)].map(|(k, her, his)| (k, her + (his - her) * masc.clamp(0., 1.)))
+}
 
-fn brow_line() -> &'static [V3] {
-    static LINE: OnceLock<Vec<V3>> = OnceLock::new();
-    crate::threads::once(&LINE, || {
+/// It on the usual head, hers and his.
+fn brow_line(his: bool) -> &'static [V3] {
+    static LINE: [OnceLock<Vec<V3>>; 2] = [const { OnceLock::new() }; 2];
+    crate::threads::once(&LINE[usize::from(his)], || {
         let b = base();
         let g = ground();
-        let p: Vec<V3> = BROW.iter().map(|(k, t)| lerp(b.on[b.point(&format!("Ef{k}"))], b.on[b.point(&format!("Eg{k}"))], *t)).collect();
+        let p: Vec<V3> = brow_lies(f32::from(u8::from(his))).iter().map(|(k, t)| lerp(b.on[b.point(&format!("Ef{k}"))], b.on[b.point(&format!("Eg{k}"))], *t)).collect();
         // Smooth through its five places.
         (0..=32).map(|i| {
             let x = i as f32 / 8.;
@@ -88,11 +92,14 @@ fn brow_line() -> &'static [V3] {
 }
 
 /// A place along the brow, 0 at the nose to 1.
-pub fn brow_at(t: f32) -> V3 {
-    let l = brow_line();
-    let x = t.clamp(0., 1.) * (l.len() - 1) as f32;
-    let k = (x as usize).min(l.len() - 2);
-    lerp(l[k], l[k + 1], x - k as f32)
+pub fn brow_at(t: f32, masc: f32) -> V3 {
+    let [her, his] = [false, true].map(|h| {
+        let l = brow_line(h);
+        let x = t.clamp(0., 1.) * (l.len() - 1) as f32;
+        let k = (x as usize).min(l.len() - 2);
+        lerp(l[k], l[k + 1], x - k as f32)
+    });
+    lerp(her, his, masc.clamp(0., 1.))
 }
 
 /// Half as wide as the brow is there: blunt at the nose, thin at its end.
@@ -103,14 +110,18 @@ pub fn brow_wide(t: f32, masc: f32) -> f32 {
 /// How thick the brow grows at a place, 0 to 1.
 pub fn brow(q: V3, masc: f32) -> f32 {
     if q[1] > -5. || q[2] < 0.4 || q[2] > 4. { return 0. }
-    let l = brow_line();
+    let (her, his, m) = (brow_line(false), brow_line(true), masc.clamp(0., 1.));
+    let l = |i: usize| lerp(her[i], his[i], m);
     let q = [q[0].abs(), q[1], q[2]];
     let (mut best, mut at) = (f32::MAX, 0.);
-    for (i, w) in l.windows(2).enumerate() {
+    let mut from = l(0);
+    for i in 0..her.len() - 1 {
+        let w = [from, l(i + 1)];
+        from = w[1];
         let (d, v) = (sub(w[1], w[0]), sub(q, w[0]));
         let t = (dot(v, d) / dot(d, d)).clamp(0., 1.);
         let off = len(sub(v, mul(d, t)));
-        if off < best { best = off; at = (i as f32 + t) / (l.len() - 1) as f32 }
+        if off < best { best = off; at = (i as f32 + t) / (her.len() - 1) as f32 }
     }
     ease((1.15 - best / brow_wide(at, masc)) / 0.5)
 }
@@ -136,11 +147,11 @@ pub fn beard(q: V3, lip: f32, ear: f32) -> f32 {
     const TOP: [(f32, f32); 8] = [(0., -5.15), (1.2, -5.1), (2.1, -5.3), (3.2, -5.7), (4.3, -4.7), (5.3, -3.2), (6.2, -1.2), (6.8, 0.6)];
     let k = TOP.windows(2).find(|w| x < w[1].0).unwrap_or(&TOP[6..]);
     let top = k[0].1 + (k[1].1 - k[0].1) * ((x - k[0].0) / (k[1].0 - k[0].0)).clamp(0., 1.);
-    let low = -13.3 + (q[1] + 6.).max(0.) * 0.42;
+    let low = -13.7 + (q[1] + 6.).max(0.) * 0.42;
     let up = ease((top - q[2]) / 1.1 + 0.15);
     // Bare beside the tuft under the lower lip, thin beside the mouth's corners.
     let bare = |at: V3, r: f32, much: f32| 1. - much * ease(1.2 - len(sub([x, q[1], q[2]], at)) / r);
-    up * ease((q[2] - low) / 1.6) * ease((-0.4 - q[1]) / 0.9) * ease((lip - 1.12) / 0.3) * (1. - ease(ear / 0.2)) * bare([1.15, -9.6, -8.6], 0.8, 0.75) * bare([3.2, -8.3, -7.3], 0.7, 0.5) * bare([0., -10., -5.6], 0.3, 0.5)
+    up * ease((q[2] - low) / 1.6) * ease((-0.4 - q[1]) / 0.9) * ease((lip - 1.12) / 0.3) * (1. - ease(ear / 0.2)) * bare([1.15, -9.6, -8.6], 0.8, 0.75) * bare([3.4, -8.8, -7.3], 0.7, 0.5) * bare([0., -10., -5.6], 0.3, 0.5)
 }
 
 /// Which way a hair at a place lies, about: to be laid flat on the skin there.
@@ -153,7 +164,7 @@ pub fn way(q: V3, scalp: bool) -> V3 {
     }
     let x = q[0].abs();
     // Down and outward beside the nose, down and back on the cheek, forward and up under the jaw.
-    let under = ease((-10.6 - q[2]) / 1.4);
+    let under = ease((-11.1 - q[2]) / 1.4);
     let down = unit([0.45 * side * ease((2.4 - x) / 2.), 0.5 * ease((x - 3.) / 2.), -1.]);
     unit(lerp(down, [0.25 * side, -0.8, 0.35], under * 0.8))
 }
@@ -248,7 +259,11 @@ mod tests {
     #[test]
     fn hair_grows_where_it_does() {
         // On the brow, not under it; on a jaw, not on a cheek bone, a lip or an ear; on the crown, not the forehead.
-        assert!(brow(brow_at(0.4), 1.) > 0.9 && brow([3.2, -8.5, 0.4], 1.) == 0. && brow([0., -9., 6.], 1.) == 0.);
+        // Hers lies higher, most of all past the pupil.
+        let up = [0.1, 0.5, 0.75].map(|t| brow_at(t, 0.)[2] - brow_at(t, 1.)[2]);
+        assert!(up[0] > 0. && up[1] > 0.25 && up[2] > up[0] + 0.2, "{up:?}");
+        for m in [0., 0.5, 1.] { assert!(brow(brow_at(0.4, m), m) > 0.9, "{m}") }
+        assert!(brow([3.2, -8.5, 0.4], 1.) == 0. && brow([0., -9., 6.], 1.) == 0.);
         assert!(beard([4., -6.5, -8.5], 3., 0.) > 0.8 && beard([4.5, -7.6, -2.5], 3., 0.) < 0.02 && beard([0.5, -10.3, -7.], 0.6, 0.) == 0. && beard([4., -6.5, -8.5], 3., 1.) == 0.);
         assert!(scalp([0., 2., 11.], 0.) > 0.95 && scalp([0., -9., 5.], 0.) == 0. && scalp([7., 1., 3.], 1.) == 0.);
         // Alike on both sides.

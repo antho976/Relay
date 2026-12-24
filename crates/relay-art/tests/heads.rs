@@ -143,6 +143,22 @@ fn ten_seeds_are_ten_skulls() {
     }
 }
 
+/// Whoever it is, the skin between nose and upper lip is as high as people's: a long face has its length in the chin, a short nose
+/// takes the mouth up with it.
+#[test]
+fn a_lip_is_never_an_apes() {
+    let b = bust::base();
+    for seed in 1..=60 {
+        let mut h = HumanRecipe::of("human").unwrap();
+        relay_art::rig::human::words::someone(&mut h, seed);
+        for (masc, mm) in [(1., 10.), (0., 9.45)] {
+            let on = bust::head(b, &bust::Like { face: &|n| h.face(n), masc, old: 0., young: 0., heavy: 0., lean: 0. }).on;
+            let high = (on[b.point("Q0")][2] - on[b.point("Ld0")][2]) * mm;
+            assert!((10.0..19.0).contains(&high), "seed {seed}, masc {masc}: {high} mm");
+        }
+    }
+}
+
 /// The skin runs on from head to body: beside their seam no triangle is folded over the next or drawn out to a splinter.
 #[test]
 fn a_neck_has_no_fold_at_its_seam() {
@@ -156,6 +172,11 @@ fn a_neck_has_no_fold_at_its_seam() {
         let (of_head, of_skin) = (of(head), of(skin));
         let rim: Vec<V3> = of_head.intersection(&of_skin).map(|k| k.map(f32::from_bits)).collect();
         assert!(rim.len() > 20, "{who}: {} points on the seam", rim.len());
+        // None of the head's own edges along it is long beside the rest.
+        let on = |v: u32| of_head.contains(&key(v)) && of_skin.contains(&key(v));
+        let mut along: Vec<f32> = all.iter().filter(|x| x.1 == head).flat_map(|x| (0..3).map(move |k| (x.0[k], x.0[(k + 1) % 3]))).filter(|e| on(e.0) && on(e.1)).map(|e| len(sub(p[e.0 as usize], p[e.1 as usize]))).collect();
+        along.sort_by(f32::total_cmp);
+        assert!(along[along.len() - 1] < 3.2 * along[along.len() / 2], "{who}, {tris}: an edge of {} on the seam, where they are {}", along[along.len() - 1], along[along.len() / 2]);
         let near = |v: u32| rim.iter().any(|r| len(sub(*r, p[v as usize])) < 0.012);
         let mut sides: HashMap<[[u32; 3]; 2], Vec<V3>> = HashMap::new();
         for (t, _) in all.iter().filter(|x| x.0.iter().any(|v| near(*v))) {
@@ -183,6 +204,43 @@ fn lips_are_an_arch_and_her_cheek_is_full() {
     let cheek = |on: &[V3]| on[b.point("Ei11")][0] - on[b.point("Ei11")][1];
     let (she, he, thin) = (cheek(&of(0., 0.)), cheek(&of(1., 0.)), cheek(&of(0., 1.)));
     assert!(she > he + 0.5 && she > thin + 0.5, "her cheek {she}, his {he}, lean {thin}");
+}
+
+/// What tells a man's head from a woman's is measured, in mm on people 1.75 m and 1.65 m tall, against what is published for grown people.
+#[test]
+fn a_man_and_a_woman_are_measured_apart() {
+    let b = bust::base();
+    let of = |masc: f32| bust::head(b, &bust::Like { face: &|_| 0., masc, old: 0., young: 0., heavy: 0., lean: 0. }).on;
+    let (he, she) = (of(1.), of(0.));
+    let at = |on: &[V3], n: &str| on[b.point(n)];
+    type Read<'a> = &'a dyn Fn(&[V3]) -> f32;
+    let tall = |on: &[V3], a: &str, z: &str| at(on, a)[2] - at(on, z)[2];
+    let far = |on: &[V3], i: usize| ["H", "T"].map(|r| at(on, &format!("{r}{i}"))[2]);
+    let list: [(&str, Read, f32, f32, f32); 6] = [
+        ("mouth, wide", &|on| 2. * at(on, "Lc5")[0], 54., 50., 2.),
+        ("jaw, wide at its corner", &|on| 2. * at(on, "Jb8")[0], 114., 101., 3.),
+        ("red of both lips", &|on| tall(on, "Ld1", "Ld10"), 17.5, 18.5, 2.),
+        ("eye, open", &|on| tall(on, "Eb4", "Eb12"), 10., 11., 0.6),
+        ("ear, high", &|on| (0..16).flat_map(|i| far(on, i)).fold(f32::MIN, f32::max) - (0..16).flat_map(|i| far(on, i)).fold(f32::MAX, f32::min), 63., 59., 2.),
+        ("nose, foot under the eye", &|on| -at(on, "Q0")[2], 49., 46., 3.),
+    ];
+    for (what, read, his, hers, by) in list {
+        let (m, f) = (10. * read(&he), 9.45 * read(&she));
+        assert!((m - his).abs() < by && (f - hers).abs() < by, "{what}: his {m:.1} for {his}, hers {f:.1} for {hers}");
+    }
+}
+
+/// From a metre off an ear shows its rolled rim, the groove, the fold that forks round a hollow, the bowl, the flap and the notch under it.
+#[test]
+fn an_ear_has_its_parts() {
+    let b = bust::base();
+    // How far out from the ear's own plane.
+    let out = |n: &str| { let p = b.on[b.point(n)]; p[0] - 7.05 - 0.38 * (p[1] + 1.) };
+    for (what, high, low, by) in [("the rim over the groove", "T6", "U6", 0.4), ("the fold over the groove", "W6", "U6", 0.3), ("the fold over the bowl", "W6", "X6", 0.8), ("the fork's upper leg over the hollow", "U3", "U2", 0.15),
+        ("its lower leg over the hollow", "W2", "U2", 0.2), ("the flap over the canal", "U14", "X14", 1.), ("what faces the flap over the notch", "W10", "W12", 0.35), ("the rim's root over the bowl", "X0", "X2", 0.3)] {
+        let is = out(high) - out(low);
+        assert!(is > by, "{what} by {is} cm");
+    }
 }
 
 /// Lips, brows and lids are painted where they are on whoever's face it is.
