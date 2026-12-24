@@ -242,6 +242,8 @@ pub struct Figure {
     pub fine: Vec<(u32, u32, std::sync::Arc<Mesh>)>,
     /// Its hair, as strands (`groom()`).
     pub grooms: Vec<std::sync::Arc<crate::groom::Groom>>,
+    /// The materials of the strips that stand for them in a game: their faces are left out where strands are drawn.
+    pub hairy: Vec<String>,
     /// Its skin whole, with what clothes hide of it, for hair to grow from: with its weights and materials alone.
     pub bare: Option<std::sync::Arc<Figure>>,
     /// The number of the first garment's part (`wear()`); the rest follow it, then the panels.

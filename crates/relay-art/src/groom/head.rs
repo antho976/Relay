@@ -141,6 +141,23 @@ impl<'a> Skin<'a> {
         Skin { from, tris, much, up, sum: sums }
     }
 
+    /// The skin itself, for a cap over it.
+    pub fn cap(&self, mid: V3) -> super::cards::Cap {
+        let mut to = std::collections::HashMap::new();
+        let mut c = super::cards::Cap { mid, ..Default::default() };
+        for (t, much) in self.tris.iter().zip(&self.much) {
+            let own = std::array::from_fn(|k| *to.entry(t[k]).or_insert_with(|| {
+                c.at.push(self.from.mesh.positions[t[k] as usize]);
+                c.up.push(self.up[t[k] as usize]);
+                c.much.push(much[k]);
+                c.hang.push(self.from.skin[t[k] as usize]);
+                c.at.len() as u32 - 1
+            }));
+            c.tris.push(own);
+        }
+        c
+    }
+
     /// Square metres, counted by how much grows there.
     pub fn area(&self) -> f64 { self.sum.last().copied().unwrap_or(0.) }
 

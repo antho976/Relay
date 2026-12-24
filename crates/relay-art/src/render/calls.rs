@@ -102,9 +102,10 @@ impl Reader<'_> {
         if recipe.figures.iter().any(|f| f.name == name) {
             let m = self.service.bodies(self.root, &recipe, &[name.to_string()])?.remove(0);
             self.seen.borrow_mut().update(&m.key);
-            return match &m.figure.maps {
-                Some(maps) => Figure::read(&crate::rig::glb::write(&Figure { maps: Some(within(maps)), ..(*m.figure).clone() }), name).map(|f| Arc::new(Figure { grooms: m.figure.grooms.clone(), ..f })).map_err(fail),
-                None => Ok(m.figure),
+            let (own, grooms) = if t.cards { ((*m.figure).clone(), Vec::new()) } else { (m.figure.in_strands(), m.figure.grooms.clone()) };
+            return match &own.maps {
+                Some(maps) => Figure::read(&crate::rig::glb::write(&Figure { maps: Some(within(maps)), ..own.clone() }), name).map(|f| Arc::new(Figure { grooms, ..f })).map_err(fail),
+                None => Ok(Arc::new(Figure { grooms, ..own })),
             };
         }
         let Some(o) = out.iter().find(|o| o.name == name) else {

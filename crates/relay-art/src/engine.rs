@@ -88,6 +88,7 @@ pub struct Engine {
     levels: Mutex<Vec<(Key, Arc<crate::physics::place::Level>)>>,
     hanged: Mutex<Vec<(Key, Arc<crate::physics::hang::Hanged>)>>,
     grooms: Mutex<Vec<(Key, Arc<crate::groom::Groom>)>>,
+    cards: Mutex<Vec<(Key, Arc<Vec<crate::groom::cards::Cards>>)>>,
 }
 
 /// A figure with no clips of the recipe's, and its sparser versions.
@@ -123,7 +124,7 @@ impl Default for Engine {
 
 impl Engine {
     pub fn new(cache: Cache) -> Engine {
-        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), swings: Default::default(), mended: Mutex::new(Vec::new()), baked: Default::default(), tiles: Mutex::new(Vec::new()), levels: Mutex::new(Vec::new()), hanged: Mutex::new(Vec::new()), grooms: Mutex::new(Vec::new()) }
+        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), swings: Default::default(), mended: Mutex::new(Vec::new()), baked: Default::default(), tiles: Mutex::new(Vec::new()), levels: Mutex::new(Vec::new()), hanged: Mutex::new(Vec::new()), grooms: Mutex::new(Vec::new()), cards: Mutex::new(Vec::new()) }
     }
 
     /// A recipe's text evaluated, or the recipe kept from the last time the same text was asked.
@@ -464,6 +465,19 @@ impl Engine {
             };
             keys.push(key);
             figure.grooms.push(grown);
+        }
+        if !figure.grooms.is_empty() {
+            // For a game: strips of it, on every version of the model.
+            let shares = r.done.as_ref().map(|d| d.lods.clone()).unwrap_or_default();
+            let key = hash(&serde_json::json!(["cards", shares]), &[], &keys[keys.len() - figure.grooms.len()..]);
+            let kept = self.cards.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, c)| c.clone());
+            cached &= kept.is_some();
+            let cards = kept.unwrap_or_else(|| {
+                let c = Arc::new(crate::groom::cards::all(&r.name, &figure.grooms, &shares));
+                keep(&self.cards, key, c.clone(), BODIES_KEPT);
+                c
+            });
+            cards.iter().for_each(|c| c.onto(&mut figure, &mut lods));
         }
         let worn = crate::tex::stuff::worn(&r.name, r.texture.as_ref(), &r.stuffs);
         std::iter::once(&mut figure).chain(&mut lods).for_each(|f| looked(f, &worn));
