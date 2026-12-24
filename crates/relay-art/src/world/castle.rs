@@ -348,7 +348,8 @@ struct Ground { rock: Option<Wide>, high: f64, shift: D2, cells: Vec<(f64, D2)>,
 impl Ground {
     fn of(on: &Option<Shape>) -> Result<Ground, String> {
         let Some(s) = on else { return Ok(Ground { rock: None, high: 0., shift: [0.; 2], cells: Vec::new(), cell: 1. }) };
-        let m = crate::model::thinned(s, &Default::default(), 120_000)?.weld(1e-6).triangulate();
+        // Its walls go down into it by metres: the large shape is enough, and sooner there.
+        let m = crate::model::thinned(&super::coarser(s, 2), &Default::default(), 120_000)?.weld(1e-6).triangulate();
         let (lo, hi) = m.bounds().ok_or("world.castle(on=) is of nothing")?;
         let mut g = Ground { rock: Some(Bvh::of(&m).wide()), high: hi[2] as f64, shift: [0.; 2], cells: Vec::new(), cell: 1. };
         // How high it is over its whole plan, the highest first.
@@ -547,16 +548,8 @@ fn aqueduct(b: &mut Builder, c: &Castle) {
 
 /// A piece of it, each fewer sided the farther off.
 pub fn castle_part(c: &Castle, part: u8, level: u8) -> Result<Mesh, String> {
-    type Had = Vec<(Vec<u8>, std::sync::Arc<Vec<Mesh>>)>;
-    static LAST: std::sync::Mutex<Had> = std::sync::Mutex::new(Vec::new());
-    let key = serde_json::to_vec(&(c, level)).map_err(|e| e.to_string())?;
-    if let Some(m) = LAST.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|x| x.0 == key) { return Ok(m.1[part as usize].clone()) }
-    let made = std::sync::Arc::new(whole(c, level)?);
-    let out = made[part as usize].clone();
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    last.insert(0, (key, made));
-    last.truncate(4);
-    Ok(out)
+    static LAST: super::last::Last<Vec<Mesh>> = super::last::Last::new(4);
+    Ok(LAST.get(&(c, level), || whole(c, level))?[part as usize].clone())
 }
 
 fn whole(c: &Castle, level: u8) -> Result<Vec<Mesh>, String> {
