@@ -56,6 +56,7 @@ mod star_place;
 mod star_cover;
 mod star_tex;
 mod star_world;
+mod start;
 mod starlib;
 pub mod threads;
 pub mod video;

@@ -16,7 +16,7 @@ pub mod world;
 /// `art_spec("physics")`.
 pub const SPEC: &str = r##"Things that weigh what they are made of. Mass comes from volume and material name (steel, gold, oak, stone,
 brick, glass, wax, cloth, flesh, ..; WroughtIron and OakPlanks are understood); say made_of="oak" or mass=3.2 when it is not.
-Same recipe, same result, always. Metres, kilograms, seconds, newtons; +Z up.
+Metres, kilograms, seconds, newtons; +Z up.
 
 PLACED BY WEIGHT, into the level beside put(); what comes out touches and does not float:
   physics.drop(asset, at=(x,y,z), rot=, push=(m/s))        let go of there, left where it comes to rest
@@ -54,23 +54,14 @@ ASKED: art_query {"physics": "SM_X"}: mass, what of, how many degrees tip it ove
 crate = Asset("SM_Box")
 crate.box((.4, .4, .4), at=(0, 0, .2), mat="PinePlanks", bev=.004)
 crate.done(shatter=shatter(9))
-lamp = Asset("SM_Lamp")
-lamp.box((.12, .12, .2), mat="WroughtIron", bev=.004)
-lamp.done()
-for i in range(3):
-    put(crate, (0, 0, .4 * i))
-physics.settle(crate)
-physics.scatter(lamp, n=3, at=(2, 0, 0), wide=1)
+physics.pile(crate, n=3, at=(2, 0, 0))
 s = physics.sim("Box_Falls")
 s.add(crate, at=(0, 0, 2), rot=(20, 10, 0), breaks=4)
 f = Figure("SK_Guard")
 f.human(tris=4000)
 f.done()
-f.chain("hand_l", holds=lamp, long=.25)
-w = f.clip("Walk", loop=True)
-w.walk(speed=1.4)
-d = f.clip("Death")
-d.use(clip="Walk")
-d.ragdoll(start=.5, push=(.4, 2, 0))
+f.chain("hand_l", holds=crate, long=.25)
+f.clip("Walk", loop=True).walk(speed=1.4)
+f.clip("Death").use(clip="Walk").ragdoll(start=.5, push=(.4, 2, 0))
 ```
 Look: art_film(recipe, "SK_Guard", "Death"). Weak: one body a bone, so no cloth or flesh gives; a chain does not wrap round a limb well."##;

@@ -317,7 +317,7 @@ fn what_is_wrong_is_said_with_what_would_be_right() {
 fn the_examples_an_agent_reads_build() {
     let s = Service::new(Default::default());
     let root = Room::new("spec");
-    for topic in ["solids", "sculpt", "figures", "armour", "clips", "acting", "physics"] {
+    for topic in ["start", "solids", "sculpt", "figures", "armour", "clips", "acting", "physics"] {
         let text = relay_art::spec::topic(topic).unwrap();
         assert!(text.contains("```"), "{topic} has no example");
         for code in text.split("```").skip(1).step_by(2) {

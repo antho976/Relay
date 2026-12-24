@@ -40,15 +40,16 @@ broke 14 of their tests). CI: `.github/workflows/relay-art.yml`.
 cargo install --path crates/relay-art --locked     # puts relay-art on PATH; `relay art` finds it there
 cd <your worktree>
 relay-art spec                                     # the recipe API, for an agent to read once
+relay-art spec start                               # a first person and a first prop, whole: read this one first
 relay-art build art/home.star                      # one line per asset: ok, tris, cached, ms
 relay-art query art/home.star '{"clearance": ["SM_Tap", "SM_Kitchen"]}'
 relay-art where art/home.star 2.02 0.3 0.95        # which recipe line made the nearest surface
 relay-art view art/home.star SM_Tap --overlay parts  # writes .relay-art/views/SM_Tap.parts.png
 relay-art export art/home.star Content/Art/Home     # .glb files + manifest.json, all or nothing
-relay-art rig art/guard.star '{"clip": "Walk"}'     # a clip measured: feet, joints, loop, ground speed
-relay-art film art/guard.star '{"clip": "Walk", "views": ["front", "side"]}'   # a strip of its frames
+relay-art rig art/guard.star clip=Walk              # a clip measured: feet, joints, loop, ground speed
+relay-art film art/guard.star clip=Walk 'views=["front", "side"]'   # a strip of its frames; or all of it as one JSON object
 relay-art convert art/in/run.fbx art/in/run.glb     # any figure as a .glb
-relay-art render art/home.star '{"of": "SM_Tap", "light": "studio", "floor": "shadow"}'  # a finished picture
+relay-art render art/home.star of=SM_Tap light=studio floor=shadow  # a finished picture
 relay-art match art/guard.star '{"reference": "refs/guard.png"}'   # what is not like the picture
 relay-art review art/guard.star                     # every check, one verdict, one sheet
 relay-art brief art/guard.star '{"asset": "SK_Guard", "set": {"must": ["halo behind the head"]}}'

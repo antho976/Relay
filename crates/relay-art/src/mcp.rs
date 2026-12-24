@@ -19,7 +19,7 @@ pub fn tools() -> Vec<Value> {
     let figure = json!({"type": "string", "description": "Which figure of a recipe; not needed when there is one"});
     let numbers = json!({"type": "array", "items": {"type": "number"}});
     vec![
-        tool("art_spec", &format!("The recipe API and these tools, under 1,500 tokens. Read once before writing a recipe; read solids, figures or clips before that kind of work. topic: {}.", crate::spec::TOPICS), json!({"topic": {"type": "string"}}), &[]),
+        tool("art_spec", &format!("The recipe API and these tools, under 1,500 tokens: read once before writing a recipe. New to it: topic start, a person and a prop whole. Each topic before that kind of work; core says what each costs. topic: {}.", crate::spec::TOPICS), json!({"topic": {"type": "string"}}), &[]),
         tool("art_build", "Builds a recipe's assets and figures through the cache and checks them: one line per asset or clip (ok, tris, cached, ms), failures with the recipe line and the fix.", json!({"recipe": recipe, "assets": assets}), &["recipe"]),
         tool("art_check", "Game checks on a recipe or on any .glb in the worktree.", json!({"path": {"type": "string"}}), &["path"]),
         tool("art_query", "Numbers instead of pictures. q is one of {\"bbox\": asset}, {\"clearance\": [a, b]}, {\"section\": [asset, z]}, {\"ray\": {\"from\": [x,y,z], \"dir\": [x,y,z]}}, {\"at\": [x,y,z]}, {\"layout\": true}, {\"physics\": asset} (mass, tipping; true: does the level hold); and of parts and bodies {\"parts\": asset}, {\"sizes\": figure}, {\"fit\": [a, b]}, {\"sweep\": [a, b], \"clip\"}, {\"sym\": asset}, {\"see\": part, \"turn\"} (art_spec topic review).", json!({"recipe": recipe, "q": {"type": "object"}}), &["recipe", "q"]),
