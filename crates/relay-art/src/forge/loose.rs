@@ -29,7 +29,7 @@ fn metal(name: &str) -> bool {
 pub fn loose(m: &Mesh, parts: &[Part]) -> Vec<Look> {
     let Some(of) = m.u32s("part") else { return Vec::new() };
     let mut faces: Vec<Vec<usize>> = vec![Vec::new(); parts.len()];
-    for (f, o) in of.iter().enumerate().take(m.faces()) { if let Some(l) = faces.get_mut(*o as usize) { l.push(f) } }
+    for (f, p) in of.iter().enumerate().take(m.faces()) { if let Some(l) = faces.get_mut(*p as usize) { l.push(f) } }
     let corners = |f: usize| -> [V3; 3] { let v = m.face_verts(f); [0, 1, 2].map(|k| m.positions[v[k] as usize]) };
     struct One { lo: V3, hi: V3, long: f32, thick: f32 }
     let all: Vec<Option<One>> = faces.iter().map(|l| {

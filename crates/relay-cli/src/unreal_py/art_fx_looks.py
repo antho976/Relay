@@ -1,0 +1,488 @@
+# How a recipe's effects (relay-art's `effect("Orb", "orb")`) look in the game: one material for each thing they are
+# made of, under /Game/Relay, drawn here node by node. What burns in them is the render's own arithmetic, over the
+# pictures the export brings beside them (T_FX_*). Runs before art_fx.py and import_art.py and uses the latter's words.
+#
+# Every one takes its colours from the particle, so that one material does for all effects: Particle Color is what most
+# of it is (its alpha how much of it is there now), Dynamic Parameter 0 the core and how bright, 1 the edge and a number
+# by chance, 2 what the kind needs. They are unlit and give their light through the eye's own exposure: a glow of 1
+# looks the same in a cave and at noon.
+
+FX = "/Game/Relay/"
+FX_WIRED = "9"  # raised when how the nodes below are put together changes; the code in them is counted by itself
+
+# Before the code of each: colours by heat, as fx/glow.rs `heat`; a way folded onto a square, as fx/noise.rs `Skin`.
+FX_WORDS = """struct FFx {
+  float3 C, M, E;
+  float S(float a, float b, float x) { float t = saturate((x - a) / (b - a)); return t * t * (3 - 2 * t); }
+  float3 Heat(float h) {
+    h = clamp(h, 0, 2.5);
+    float a = S(0.05, 0.5, h), b = S(0.55, 1.05, h), low = h * 0.9;
+    float3 c = E * low + (M * (0.35 + h * 1.35) - E * low) * a * min(h * 2, 1);
+    return c + (C * 3.2 * h * h - c) * b;
+  }
+  float Lit(float x) { return x * x * 4; }
+  float3 Lit3(float3 x) { return x * x * 4; }
+  float Of(float x) { return (x - 0.5) / 0.35; }
+  float2 Fold(float3 d) {
+    d /= max(abs(d.x) + abs(d.y) + abs(d.z), 1e-6);
+    float2 p = d.z >= 0 ? d.xy : (1 - abs(d.yx)) * float2(d.x >= 0 ? 1 : -1, d.y >= 0 ? 1 : -1);
+    return p * 0.5 + 0.5;
+  }
+  float3 Turn(float3 q, float a, int k) {
+    float s, c; sincos(a, s, c);
+    return k == 0 ? float3(q.x * c - q.y * s, q.x * s + q.y * c, q.z) : k == 1 ? float3(q.x, q.y * c - q.z * s, q.y * s + q.z * c) : float3(q.x * c + q.z * s, q.y, q.z * c - q.x * s);
+  }
+};
+FFx X; X.C = Core.rgb; X.M = Main.rgb; X.E = Edge.rgb;
+float Glow = Core.a * Main.a, Luck = Edge.a;
+"""
+
+# A ball looked at by the ray through this pixel. P: from its middle; Eye: from its middle to the eye; More: its radius
+# in cm, how wild, how fast, its rims.
+FX_ORB = """float3 W = normalize(Eye), p = P / More.x, side = p - dot(p, W) * W;
+float off = length(side), px = max(fwidth(off), 1e-4), wild = More.y, t = Clock * More.z;
+float lod = log2(max(px * 260, 1)), deep = sqrt(saturate(1 - off * off)), hides = 0;
+float3 sum = 0;
+static const float3 Size = float3(0.97, 0.84, 0.6), Front = float3(0.85, 0.7, 0.7), Spin = float3(1, -1, 1.6);
+[loop] for (int i = 0; i < 4; i++) {
+  int k = i == 3 ? 0 : i; bool back = i == 3;
+  float s = Size[k];
+  if (off >= s) continue;
+  float z = sqrt(s * s - off * off) * (back ? -1 : 1);
+  float on = (back ? 0.3 : Front[k]) * (1 - hides) * saturate((Behind - (Ahead - z * More.x)) / (0.05 * More.x) + 1);
+  if (on <= 0) continue;
+  float3 q = X.Turn((side + W * z) / s, t * 0.9 * Spin[k] + k * 2.1 + Luck * 6.28, k);
+  // It boils: pushed on by the air, and before it is drawn out too far another like it has taken its place.
+  float3 air = float3(Texture2DSampleLevel(Flow, FlowSampler, q.xy * 0.16 + t * 0.021, 0).rg, Texture2DSampleLevel(Flow, FlowSampler, q.zx * 0.16 - t * 0.017, 0).r) - 0.5;
+  float a = frac(t * 0.4 + k * 0.37), b = frac(a + 0.5), w = abs(2 * a - 1);
+  float4 one = Texture2DSampleLevel(Skin, SkinSampler, X.Fold(normalize(q + air * (a - 0.5) * 1.1 * wild)), lod);
+  float4 two = Texture2DSampleLevel(Skin, SkinSampler, X.Fold(normalize(q.yzx + air.yzx * (b - 0.5) * 1.1 * wild)), lod);
+  float4 v = lerp(one, two, X.S(0.25, 0.75, w));
+  float cloud = X.Of(v.r), pit = saturate(v.g * 1.25), net = X.Lit(v.b) * 1.25, hot = X.Of(v.a) * 1.2;
+  float base = X.S(-0.8, 1.05, cloud * 1.15 + 0.75 * deep - 0.42);
+  float h = (0.08 + base * 0.5 + net * (0.05 + 0.26 * base)) * (1 - pit * (1 - 0.4 * base * base));
+  sum += X.Heat(h) * on;
+  hot += (deep * deep - 1) * 2.6 + 0.06 * k;
+  sum += (X.M * 0.8 + X.C * 0.4) * on * X.S(0.15, 0.2, hot) * (1 - 0.7 * pit) + X.C * on * X.S(0.3, 0.36, hot) * (1 - 0.8 * pit) * 9;
+  hides = 1 - (1 - hides) * (1 - (back ? 0.4 : 0.8) * X.S(0.1, 0.55, h));
+}
+float there = saturate((Behind - Ahead) / (0.1 * More.x) + 0.5);
+float3 q = side / max(off, 1e-3);
+float2 flat = (UV - 0.5) * 4.4;
+// Its rims: hoops just off each other, ragged and not whole.
+[loop] for (int j = 0; j < min(int(More.w), 4); j++) {
+  float2 o = float2(j * 0.293 + Luck, t * 0.012);
+  float rough = X.Of(Texture2DSampleLevel(Flow, FlowSampler, q.xz * (0.07 + 0.012 * j) + q.yy * 0.03 + o, 1).r) * (0.012 + 0.05 * j) + X.Of(Texture2DSampleLevel(Flow, FlowSampler, q.zx * 0.31 + q.yy * 0.13 - o, 1).g) * (0.006 + 0.012 * j);
+  float at = 0.985 + 0.032 * j + rough * min(wild, 1.4), thin = j ? 0.005 : 0.0075, wide = max(thin, px * 0.7);
+  float lit = X.S(j ? -0.05 : -0.6, 0.5, X.Of(Texture2DSampleLevel(Flow, FlowSampler, q.xz * 0.1 + q.yy * 0.04 + o * 1.7, 2).b * 1.4 - 0.25)) * (j ? 1 : 0.6) + (j ? 0 : 0.4);
+  float d = (off - at) / wide;
+  sum += (X.Heat(0.66) * exp(-d * d) * thin / wide * 1.7 + (j == 0 && off < at ? X.M * exp((off - at) / 0.045) * 0.28 : 0)) * lit * there / (1 + 0.5 * j);
+}
+// What the air round it catches, uneven as smoke is.
+if (off > 0.9) {
+  float c = X.Of(Texture2DSampleLevel(Flow, FlowSampler, flat * 0.13 + float2(Luck, t * 0.03), 0).r);
+  sum += X.E * exp(-(off - 0.95) / 0.33) * (1 - X.S(1.5, 2.15, off)) * X.S(0.9, 1, off) * (0.14 + 0.3 * X.S(-0.2, 0.9, c)) * there;
+}
+return float4(sum * Glow, saturate(hides * 0.95) * saturate(Main.a));"""
+
+# A ball of cells. More: radius, how wild, how fast, how much strikes it by itself. Hit: from where it was struck last
+# (its way out from the middle), and how many seconds ago.
+FX_SHIELD = """float3 W = normalize(Eye), p = P / More.x, side = p - dot(p, W) * W;
+float off = length(side), px = max(fwidth(off), 1e-4), t = Clock * More.z;
+float3 sum = 0;
+if (off < 1) {
+  float z = sqrt(1 - off * off), rim = pow(1 - z, 3), lod = log2(max(px * 260, 1));
+  [loop] for (int back = 0; back < 2; back++) {
+    float gap = Behind - (Ahead + (back ? z : -z) * More.x), on = saturate(gap / (0.01 * More.x) + 1) * (back ? 0.45 : 1);
+    if (on <= 0) continue;
+    float3 q = side + W * (back ? -z : z);
+    float4 v = Texture2DSampleLevel(Cells, CellsSampler, X.Fold(q), lod);
+    float edge = v.r * 0.5, thin = max(0.05, px * 5), cloud = X.Of(Texture2DSampleLevel(Flow, FlowSampler, q.xy * 0.1 + q.zz * 0.04 - float2(0, t * 0.012), 1).r), c = X.S(-0.7, 0.9, cloud);
+    float line_ = (exp(-pow(edge / thin, 2)) * 0.05 / thin + 0.16 * exp(-pow(edge / 0.22, 2))) * v.a;
+    // Which of sixteen sorts a cell is, whatever the compression made of it; it lights up in its own time.
+    float sort = floor(Texture2DSampleLevel(Cells, CellsSampler, X.Fold(q), 0).g * 16), cell = X.S(0.8, 0.97, 0.5 + 0.5 * sin(6.2832 * (frac(sort * 0.618) + t * (0.1 + 0.2 * frac(sort * 0.381))))) * v.a;
+    float hit = 0;
+    [loop] for (int i = 0; i < min(int(More.w), 4) + 1; i++) {
+      // The first is what the game says; the rest come by themselves.
+      float age = i ? frac(t * 0.42 + i * 0.317) : Hit.w / 1.1, n = floor(t * 0.42 + i * 0.317) + i * 7.3 + Luck * 31;
+      float3 h = i ? normalize(frac(sin(float3(n * 12.99, n * 78.23, n * 37.7)) * 43758.5) * 2 - 1 + W * 0.6 + float3(0, 0, 0.4)) : Hit.xyz;
+      if (age < 0 || age >= 1 || dot(h, h) < 0.5) continue;
+      float far = acos(clamp(dot(q, normalize(h)), -1, 1)), front = 0.12 + 1.5 * pow(age, 0.7), k = pow(1 - age, 2) * (i ? 1 : 1.8);
+      hit += k * (exp(-pow((far - front) / 0.06, 2)) + 0.45 * exp(-pow((far - front * 0.8) / 0.12, 2)) + 1.3 * exp(-far * far / 0.02 / (0.3 + age)) * pow(1 - age, 2));
+    }
+    float along = min(1 / max(z, 0.22), 2.5);
+    sum += X.M * on * (0.006 + 0.045 * c * c + 0.12 * cell * (0.3 + c)) * along + X.Heat(0.55) * on * line_ * (0.05 + 0.5 * c * c + 0.9 * rim + 0.4 * cell) * 0.9
+         + X.Heat(0.5) * on * rim * (0.55 + 0.6 * c) + X.Heat(0.8) * on * hit * (0.18 + 1.3 * line_)
+         + X.Heat(0.85) * (back ? 0.7 : 1.5) * exp(-pow(gap / (0.012 * More.x), 2));
+  }
+}
+float there = saturate((Behind - Ahead) / (0.1 * More.x) + 0.5), wide = max(0.0035, px * 0.7);
+sum += (X.Heat(0.85) * 1.5 * exp(-pow((off - 0.998) / wide, 2)) * 0.0035 / wide + X.M * 0.22 * exp(-abs(off - 0.998) / 0.025) * (1 - X.S(1.04, 1.1, off))) * there;
+return float4(sum * Glow, 0);"""
+
+# Along a ribbon UV.x from its start to its end, UV.y across. More: how many times as long as wide, how wild, how fast,
+# how many threads. The ribbon is Wide times as wide as the thing.
+FX_BEAM = """float s = UV.x, y0 = (UV.y * 2 - 1) * 2.4, slim = More.x, wild = More.y, t = Clock * More.z, px = max(fwidth(y0), 1e-4);
+float ends_ = X.S(0, 0.12, s) * X.S(0, 0.12, 1 - s), tip = X.S(0, 0.03, s) * X.S(0, 0.03, 1 - s), thins = 1 - 0.45 * s;
+float shake = 1 + 0.12 * wild * X.Of(Texture2DSampleLevel(Flow, FlowSampler, float2(t * 0.9 + Luck, 0.3), 0).a);
+float wave = (0.8 + 0.2 * X.Of(Texture2DSampleLevel(Flow, FlowSampler, float2(s * slim * 0.02 - t * 0.11, Luck), 1).r)) * shake;
+float y = y0 - X.Of(Texture2DSampleLevel(Flow, FlowSampler, float2(s * slim * 0.014 + Luck, t * 0.05), 1).r) * 0.14 * ends_ * wild;
+#define LINE(w) (exp(-pow(y / max(w, px * 0.6), 2)) * w / max(w, px * 0.6))
+float3 sum = X.E * 0.26 * wave * thins * exp(-pow(y / 1.5, 2)) * (1 - X.S(1.9, 2.4, abs(y0))) + X.M * 0.34 * wave * thins * LINE(0.42);
+sum += X.Heat(0.85) * 1.4 * wave * thins * LINE(0.16) + X.C * 7 * wave * thins * LINE(0.06);
+// Threads that wind round it, two sheaves that go at their own speeds, and wide veils; the picture is 4 long to 1 across.
+float2 g = float2(s * slim / 5.2, y / (0.5 + 0.75 * ends_ + 0.05) / 2.3 + 0.5);
+float jig = X.Of(Texture2DSampleLevel(Flow, FlowSampler, float2(s * slim * 0.09, t * 0.13 + Luck), 1).g) * 0.03 * wild;
+float a = X.Lit(Texture2DSample(Threads, ThreadsSampler, g * float2(1, 1) + float2(-t * 0.55, jig)).r), b = X.Lit(Texture2DSample(Threads, ThreadsSampler, float2(g.x * 0.73, 1 - g.y) + float2(-t * 0.38 + 0.37, jig)).g);
+float veil = X.Lit(Texture2DSample(Threads, ThreadsSampler, float2(g.x * 0.31 - t * 0.1, y0 / 4.4 + 0.5)).b);
+float in_ = step(abs(g.y - 0.5), 0.5) * tip;
+sum += (X.Heat(0.42 + 0.35 * a) * a + X.Heat(0.42 + 0.35 * b) * b) * 1.5 * More.w * shake * in_ + X.Heat(0.36) * veil * 0.75 * More.w * tip * thins * (1 - X.S(1.9, 2.4, abs(y0)));
+return float4(sum * Glow * saturate((Behind - Ahead) / 12), 0);"""
+
+FX_STREAM = """float s = UV.x, y0 = (UV.y * 2 - 1) * 2.0, slim = More.x, wild = More.y, t = Clock * More.z;
+float wide = (0.35 + 0.65 * X.S(0, 0.3, s)) * (1 - 0.45 * X.S(0.7, 1, s)), e = X.S(0, 0.1, s) * X.S(0, 0.12, 1 - s), hot = exp(-s * 3.2);
+float sway = X.Of(Texture2DSampleLevel(Flow, FlowSampler, float2(s * slim * 0.028 - t * 0.03, Luck), 1).r) * 0.3 * wild;
+float y = y0 / wide - sway * 0.8, px = max(fwidth(y), 1e-4);
+float3 sum = X.E * 0.24 * e * exp(-pow(y / 0.95, 2));
+// Its body: soft strands that go over and under each other, hot where it begins.
+[loop] for (int i = 0; i < 4; i++) {
+  float at = 0.34 * cos(i * 1.7 + s * slim * (0.5 + 0.13 * i) + X.Of(Texture2DSampleLevel(Flow, FlowSampler, float2(s * slim * 0.03 + i * 0.23, t * 0.03), 1).g));
+  float run = X.S(-0.55, 0.6, X.Of(Texture2DSampleLevel(Flow, FlowSampler, float2(s * slim * 0.032 - t * 0.12, i * 0.31 + Luck), 1).r));
+  float w = 0.13, thin = max(0.036, px * 0.7);
+  sum += (X.Heat(0.32 + 0.4 * hot + 0.2 * run) * (0.2 + 0.4 * run + 0.5 * hot) * exp(-pow((y - at) / w, 2)) + X.Heat(0.7 + 0.3 * hot) * (0.25 + 1.1 * run + 1.6 * hot) * exp(-pow((y - at * 0.8) / thin, 2)) * 0.036 / thin) * X.S(0, 0.02, s) * X.S(0, 0.12, 1 - s);
+}
+float2 g = float2(s * slim / 5.2, y / 2.5 + 0.5);
+float a = X.Lit(Texture2DSample(Threads, ThreadsSampler, g + float2(-t * 0.23, 0)).r), b = X.Lit(Texture2DSample(Threads, ThreadsSampler, float2(g.x * 0.8 - t * 0.33 + 0.4, 1 - g.y)).g), c = X.Lit(Texture2DSample(Threads, ThreadsSampler, float2(g.x * 0.55 - t * 0.17 + 0.7, (g.y - 0.5) * 0.7 + 0.5)).r);
+float in_ = step(abs(g.y - 0.5), 0.5);
+sum += (X.Heat(0.3 + 0.4 * a) * a + X.Heat(0.3 + 0.4 * b) * b + X.Heat(0.25 + 0.3 * c) * c * 0.7) * 1.25 * More.w * in_ * e;
+return float4(sum * Glow * saturate((Behind - Ahead) / 12), 0);"""
+
+# UV.y from the hand to the point; More.x: how long ago it was drawn, 0 to 1; More.y: whether it moves at all.
+FX_TRAIL = """float x = saturate(More.x), v = saturate(UV.y + 0.06 * x * x);
+float2 far = float2(0.21 + 0.03 * Luck, v);
+float stroke = X.Lit(Texture2DSample(Threads, ThreadsSampler, float2(x * 0.7, v)).a) * (0.1 + 0.9 * pow(v, 1.7)), long_ = 0.45 + 0.55 * max(Texture2DSample(Threads, ThreadsSampler, float2(0.37, v)).a, v * v);
+float left = saturate(1 - x / long_), px = max(fwidth(UV.y), 1e-4);
+float3 sum = X.Heat(0.95 * left * (0.45 + 0.55 * v) + 0.1) * 1.6 * stroke * pow(left, 1.5);
+float lit = pow(1 - x, 2.2), thin = max(0.0045 * (1.3 - x), px * 0.7), d = (1 - UV.y - 0.02);
+sum += X.C * 5.5 * lit * exp(-pow(d / thin, 2)) * 0.0045 / thin * 1.3 + X.M * 0.9 * lit * exp(-pow(d / 0.03, 2));
+return float4(sum * Glow * More.y * X.S(0, 0.015, UV.y) * saturate((Behind - Ahead) / 6), 0);"""
+
+# One of the four bolts of the picture, or its other side: More.x says which.
+FX_BOLT = """float n = floor(More.x * 15.99), k = fmod(n, 4);
+float2 q = float2(UV.y, UV.x); q.y = n >= 8 ? 1 - q.y : q.y; q = clamp(q, 0.002, 0.998);
+float3 c = X.Lit3(Texture2DSample(Bolts, BoltsSampler, (q + float2(fmod(k, 2), floor(k / 2))) * 0.5).rgb);
+return float4((X.C * c.r * 2.2 + X.M * c.g + X.E * c.b) * Glow * saturate((Behind - Ahead) / 12), 0);"""
+
+# Seen from its front, UV (0, 0) its upper left. More: how wild, how fast.
+FX_RING = """float2 p = (UV - 0.5) * 2.12; float r = length(p), t = Clock * More.y, wild = More.x, turn = 0.38 * t, ang = atan2(p.y, p.x) / 6.28318;
+#define SWEEP(way) (0.45 + 0.75 * exp(-3.2 * frac(ang + t * (way))) + 0.2 * wild * X.Of(Texture2DSampleLevel(Flow, FlowSampler, p * 0.09 + t * 0.011, 1).r))
+float one = SWEEP(0.25), two = SWEEP(-0.2);
+float s, c; sincos(turn, s, c);
+float2 a = mul(float2x2(c, -s, s, c), p) / 2.12 + 0.5, b = mul(float2x2(c, s, -s, c), p) / 2.12 + 0.5;
+float runes = X.Lit(Texture2DSample(Signs, SignsSampler, a).r), star = X.Lit(Texture2DSample(Signs, SignsSampler, b).g), hoops = X.Lit(Texture2DSample(Signs, SignsSampler, UV).b), marks = X.Lit(Texture2DSample(Signs, SignsSampler, b).a);
+float gutter = X.S(-0.1, 0.6, X.Of(Texture2DSampleLevel(Flow, FlowSampler, (a - 0.5) * 0.4 + 0.07 * t, 1).g));
+runes *= 0.45 + 0.75 * gutter + 0.35 * one; star *= 0.55 + 0.6 * X.S(0.2, 1, sin(6.28318 * (r * 1.3 - t * 0.5))); hoops *= lerp(one, two, 0.4); marks *= two;
+float all = runes + star * 0.9 + hoops * 1.3 + marks;
+float3 sum = X.M * all * 1.15 + X.C * X.S(0.5, 1.6, all) * all * 0.9 + X.M * (0.42 * one * exp(-pow((r - 0.97) / 0.075, 2)) + 0.16 * two * exp(-pow((r - 0.8) / 0.16, 2)));
+return float4(sum * Glow * (1 - X.S(1.03, 1.06, r)) * saturate((Behind - Ahead) / 2 + 0.2), 0);"""
+
+# What stands on a ring: UV.x round it, UV.y up. More: how wild, how fast.
+FX_CURTAIN = """float t = Clock * More.y, u = UV.x, up = 1 - UV.y;
+float high = (0.3 + 0.7 * X.S(-0.4, 0.8, X.Of(Texture2DSampleLevel(Flow, FlowSampler, float2(u, t * 0.07), 1).r))) , k = saturate(1 - up / high);
+float rays = 0.35 + 0.65 * X.S(-0.3, 0.9, X.Of(Texture2DSampleLevel(Flow, FlowSampler, float2(u * 3 + t * 0.02, t * 0.05 + up * 0.03), 0).a));
+return float4(X.M * 0.75 * rays * k * k * Glow * (0.45 + 0.75 * exp(-3.2 * frac(u + t * 0.25))) * saturate((Behind - Ahead) / 5), 0);"""
+
+# Somewhere too bright to look at, with rays, and a long streak across the lens. More: how fast, how much of the streak.
+FX_STAR = """float2 p = (UV - 0.5) * 2; float r = length(p), t = Clock * More.x, a = atan2(p.y, p.x) / 6.28318;
+float edge = 1 - X.S(0.75, 1, r);
+float3 sum = X.E * 0.8 * exp(-pow(r / 0.42, 2)) + X.M * 1.2 * exp(-pow(r / 0.19, 2)) + X.C * 8 * exp(-pow(r / 0.075, 2));
+float n = X.Of(Texture2DSampleLevel(Flow, FlowSampler, float2(a, 0.13 + t * 0.06 + Luck), 0).a), long_ = 0.2 + 0.5 * X.S(-0.2, 0.9, X.Of(Texture2DSampleLevel(Flow, FlowSampler, float2(a, 0.61 - t * 0.05 + Luck), 1).r));
+sum += X.Heat(0.75) * 1.5 * pow(saturate(0.5 + 0.6 * n), 4) * exp(-pow(r / long_, 2) * 2.2) * X.S(0.02, 0.1, r);
+sum += X.Heat(0.6) * 1.1 * More.y * exp(-pow(p.y / max(0.012, fwidth(p.y)), 2)) * exp(-abs(p.x) * 2.8);
+return float4(sum * Glow * edge * saturate((Behind - Ahead) / 12 + 0.25), 0);"""
+
+# One of the eight wisps, its foot at the lower edge: it comes from there, and goes out from there. More.x: how old, 0 to 1.
+FX_WISP = """float n = floor(Luck * 15.99), age = More.x;
+float2 q = float2(n >= 8 ? 1 - UV.x : UV.x, UV.y);
+q += (Texture2DSampleLevel(Flow, FlowSampler, q * 0.12 + float2(Luck, Clock * 0.05), 1).rg - 0.5) * 0.12 * (1 - q.y);
+q = clamp(q, 0.004, 0.996);
+float3 c = X.Lit3(Texture2DSample(Wisps, WispsSampler, (q + float2(fmod(n, 4), floor(fmod(n, 8) / 4))) / float2(4, 2)).rgb);
+float up = 1 - UV.y, on = X.S(up - 0.35, up, age * 1.9 - 0.1) * X.S(up + 0.7, up - 0.1, age * 1.9 - 0.75);
+return float4((X.C * c.r + X.M * c.g + X.E * c.b) * 1.2 * on * Glow * saturate((Behind - Ahead) / 6 + 0.3), 0);"""
+
+FX_SPARK = """float r = length(UV - 0.5) * 2;
+return float4(lerp(X.M, X.C, 0.55 * exp(-r * r * 9)) * 3 * exp(-r * r * 5) * (1 - X.S(0.8, 1, r)) * Glow, 0);"""
+
+# The film of a flame, its foot at More.z of the card's height. More: how far through its film it is, how much wider the
+# card is than a picture of it, and whether its foot is blue as fire's is. Lean: how far aside its tip is, in cm.
+FX_FLAME = """float v = 1 - UV.y, up = saturate((v - More.z) / (1 - More.z));
+// What of the world one step across the card is: so the lean is seen as it is from here.
+float2 du = float2(ddx(UV.x), ddy(UV.x)), dv = float2(ddx(UV.y), ddy(UV.y));
+float3 across = (ddx(P) * dv.y - ddy(P) * dv.x) / max(abs(du.x * dv.y - du.y * dv.x), 1e-9) * sign(du.x * dv.y - du.y * dv.x);
+float x = (UV.x - 0.5 - dot(Lean.xyz, across) / max(dot(across, across), 1e-6) * pow(up, 1.3)) * More.y + 0.5;
+if (x <= 0 || x >= 1) return 0;
+float at = frac(More.x) * 64, one = floor(at), two = fmod(one + 1, 64);
+float2 q = clamp(float2(x, UV.y), 0.006, 0.994);
+float4 a = Texture2DSample(Film, FilmSampler, (q + float2(fmod(one, 8), floor(one / 8))) / 8), b = Texture2DSample(Film, FilmSampler, (q + float2(fmod(two, 8), floor(two / 8))) / 8);
+float4 k = lerp(a * a, b * b, at - one) * float4(4, 2.5, 0.5, 0.8);  // the film_full of its facts
+float3 blue = More.w > 0.5 ? float3(0.05, 0.2, 1) : X.E * 1.3;
+float soft = saturate((Behind - Ahead) / max(length(across) * 0.03, 0.2));
+return float4((X.C * k.r + X.M * k.g + X.E * k.b + blue * k.a) * Glow * soft, (1 - exp(-0.35 * (k.r * 0.3 + k.g + k.b))) * soft);"""
+
+# A puff of its smoke, dark, and lit from below by what it comes from. More: how old, how much of it, how high it began.
+FX_SMOKE = """float2 p = (UV - 0.5) * 2; float r = length(p), age = More.x;
+float2 o = float2(Luck * 7.3, Luck * 3.1);
+float n = X.Of(Texture2DSample(Flow, FlowSampler, UV * 0.16 + o + float2(0, Clock * 0.03)).r), m = X.Of(Texture2DSample(Flow, FlowSampler, UV * 0.31 - o + float2(Clock * 0.02, 0)).g);
+float a = saturate(1 - X.S(0.25, 1, r + 0.3 * n + 0.16 * m)) * X.S(0, 0.2, age) * pow(1 - age, 1.3) * saturate(More.y * 0.5) * saturate((Behind - Ahead) / 10);
+return float4((0.11 + X.M * 0.3 * pow(1 - age, 6)) * a, a);"""
+
+# Over the skin and clothes of a body, as the Overlay Material of the mesh: flame that climbs what faces aside.
+FX_AURA = """float t = Clock * Speed, rim = 1 - saturate(abs(dot(Normal, normalize(Eye))));
+float3 q = P / Thick, w = pow(abs(Normal), 3); w /= w.x + w.y + w.z;
+#define AIR(o, k) (Texture2DSample(Flow, FlowSampler, float2(q.x + q.y * 0.3, -q.z * 0.42) * (o) + float2(0, t * (k))) * w.y + Texture2DSample(Flow, FlowSampler, float2(q.y - q.x * 0.3, -q.z * 0.42) * (o) + float2(0.37, t * (k))) * (w.x + w.z))
+float4 a = AIR(0.045, 0.2), b = AIR(0.021, 0.11);
+float tongue = saturate(a.b), cloud = X.Of(b.r);
+float k = X.S(0.25, 1.05, rim + 0.4 * tongue + 0.18 * cloud - 0.12);
+float3 sum = X.Heat(k * (0.22 + 1.1 * pow(tongue, 3)) * 1.1) * k + X.M * 0.35 * pow(rim, 4) + X.C * 0.9 * X.S(0.85, 1, rim) * X.S(0, 0.6, cloud + tongue);
+return float4(sum * Core.a, 0);"""
+
+# name: what it is drawn on, the pictures it reads, and its code. "over" covers what is behind; the rest only adds.
+# What is a thing and no light: the code says its colour and how much of it there is, and the game lights it.
+FX_LEAF = """float n = floor(Luck * 15.99); float4 T = Texture2DSample(Shapes, ShapesSampler, (float2(fmod(n, 4), floor(n / 4)) + saturate(UV)) * 0.25);
+return float4(T.rgb * T.rgb * lerp(0.75, 1.25, frac(Luck * 7.31)) * Main.rgb, T.a * Main.a);"""
+
+# More: how wide it is, cm. One thinner than a picture point would be lost between them: it is drawn as wide as FX_SEEN of
+# them, and fainter by the root of that, which an eye takes for as much.
+FX_FLECK = """float r = length(UV - 0.5) * 2, near = saturate((Ahead - 12) / 60), thin = saturate(More.x / (FX_SEEN * Ahead * 2 / (ResolvedView.ViewToClip[0][0] * ResolvedView.ViewSizeAndInvSize.x)));
+return float4(lerp(Main.rgb, Edge.rgb, frac(Luck * 7.31)), X.S(0, 0.55, 1 - r) * Main.a * near * sqrt(thin) * saturate((Behind - Ahead) / 8));""".replace("FX_SEEN", "2.4")
+FX_WIDER = """float3 way = dot(Goes, Goes) > 0.25 ? normalize(Goes) : 0; float along = dot(P, way); bool streak = Long > 0.5;
+float3 out_ = streak ? P - way * along : P; float half_ = streak ? length(out_) : length(P) * 0.7071;
+float least = 0.5 * FX_SEEN * length(Eye) * 2 / (ResolvedView.ViewToClip[0][0] * ResolvedView.ViewSizeAndInvSize.x);
+return out_ * (max(least / max(half_, 1e-4), 1) - 1);""".replace("FX_SEEN", "2.4")
+
+# Water: the way its surface faces in the world, as long as light goes far through it there, and whether there is any. A
+# card has the two ways across it from how the picture's coordinates and the place change from pixel to pixel.
+FX_WET = """float3 Out = normalize(Eye), Place = P - Eye;
+// From the eye and not from the particle, which goes along with a ribbon. The way it runs is the same in both flats of a
+// piece, which the way its coordinate grows is not: that would show each flat.
+float2 dx = ddx(UV), dy = ddy(UV); float3 px_ = ddx(Place), py_ = ddy(Place), Along = normalize((px_ * dy.y - py_ * dx.y) * (dx.x * dy.y - dy.x * dx.y < 0 ? -1 : 1)), Up = normalize(cross(Out, Along));
+Up *= dot(Up, px_ * dx.y + py_ * dy.y) > 0 ? -1 : 1;
+"""
+# The card is 2.6 times as wide as the ribbon, for its waves: the render's own, by how many times its half width each is long.
+FX_FLOW = FX_WET + """float s = UV.x, slim = More.x, far = s * slim, t = Clock * More.z * 1.83, turn = 6.2832 * (far / 34 - t * 0.14) + Luck;
+float4 at = 6.2832 * (far / float4(26, 13, 7.3, 4.1) - t) + float4(1, 2.7, 4.1, 5.9) * (Luck + 1), much = float4(0.30, 0.20, 0.11, 0.05) * More.y;
+float full = pow(max(saturate(far / 9) * saturate((1 - s) * slim / 5), 1e-4), 0.45), flat = length(float2(cos(turn) * 1.25, sin(turn) * 0.72));
+float wide = full * flat * max(1 + dot(sin(at), much), 0.25), leans = full * flat * dot(cos(at) * 6.2832 / float4(26, 13, 7.3, 4.1), much);
+float x = ((1 - UV.y * 2) * 2.6 - 0.45 * More.y * full * sin(6.2832 * (far / 31 - t * 0.14) + Luck * 9)) / max(wide, 0.02), in_ = saturate((1 - abs(x)) / max(fwidth(x), 0.001) + 0.5);
+float round_ = sqrt(saturate(1 - x * x)), th = asin(clamp(x, -1, 1));
+float2 skin = float2(cos(at.y * 1.0 + th * 2 + 1.7), cos(at.z + th * 3)) * float2(0.35, 0.25) * More.y;
+return float4(normalize(Up * (x + (skin.x + skin.y) * round_) + Along * (-leans * (0.4 + abs(x)) + (skin.x - skin.y) * 0.5 * round_) + Out * max(round_, 0.05)) * clamp(round_ * flat * full, 0.05, 1.3), in_);"""
+FX_DROP = FX_WET + """float2 p = float2(UV.x * 2 - 1, 1 - UV.y * 2); float r = dot(p, p), deep = sqrt(saturate(1 - r));
+return float4(normalize(Along * p.x + Up * p.y + Out * max(deep, 0.05)) * max(deep * 0.6, 0.05), saturate((1 - r) / max(fwidth(r), 0.001)) * Main.a);"""
+FX_CROWN = FX_WET + """float at = saturate(More.x) * 63, k = floor(at), b = frac(at); float2 c = saturate(UV);
+float4 A = Texture2DSample(Film, FilmSampler, (float2(fmod(k, 8), floor(k / 8)) + c) / 8), B = Texture2DSample(Film, FilmSampler, (float2(fmod(min(k + 1, 63), 8), floor(min(k + 1, 63) / 8)) + c) / 8), T = lerp(A, B, b);
+float2 n = T.rg * 2 - 1;
+return float4(normalize(Along * n.x + Up * n.y + Out * sqrt(max(1 - dot(n, n), 0.04))) * max(T.b, 0.05), T.a * Main.a);"""
+FX_RIPPLE = FX_WET + """float2 p = float2(UV.x * 2 - 1, 1 - UV.y * 2); float r = length(p), x = (r - 0.8) / 0.16, high = saturate(1 - x * x);
+return float4(normalize(float3(0, 0, 1) + (Along * p.x + Up * p.y) / max(r, 0.01) * x * high * 1.6 * Main.a) * max(high * 0.25, 0.05), high * saturate(Main.a * 1.5));"""
+
+FX_LOOKS = {"Leaf": ("sprite lit leaf", ["Shapes"], FX_LEAF), "Fleck": ("sprite lit fleck", [], FX_FLECK),
+            "Flow": ("ribbon lit wet", ["Flow"], FX_FLOW), "Drop": ("sprite lit wet", [], FX_DROP), "Crown": ("sprite lit wet", ["Film"], FX_CROWN), "Ripple": ("sprite lit wet", [], FX_RIPPLE),
+            "Orb": ("sprite over through", ["Skin", "Flow"], FX_ORB), "Shield": ("sprite through hit", ["Cells", "Flow"], FX_SHIELD), "Beam": ("ribbon", ["Threads", "Flow"], FX_BEAM), "Stream": ("ribbon", ["Threads", "Flow"], FX_STREAM),
+            "Trail": ("ribbon", ["Threads"], FX_TRAIL), "Bolt": ("sprite", ["Bolts"], FX_BOLT), "Ring": ("sprite", ["Signs", "Flow"], FX_RING), "Curtain": ("ribbon", ["Flow"], FX_CURTAIN), "Star": ("sprite", ["Flow"], FX_STAR),
+            "Wisp": ("sprite", ["Wisps", "Flow"], FX_WISP), "Spark": ("sprite", [], FX_SPARK), "Flame": ("sprite over lean", ["Film"], FX_FLAME), "Smoke": ("sprite over", ["Flow"], FX_SMOKE),
+            "Aura": ("mesh", ["Flow"], FX_AURA)}
+
+
+# How far off a look of water takes what is behind it, in the height of its card.
+FX_LENS = {"Flow": 0.3, "Drop": 0.8, "Crown": 0.08, "Ripple": 0.05}
+
+
+def fx_mark(look):
+    """What a look is drawn from, as a word: another one after a change here, so that a game with the older gets it."""
+    return hashlib.md5(repr((FX_WIRED, FX_WORDS, FX_LOOKS[look])).encode()).hexdigest()[:12]
+
+
+def fx_lit(m, look, on, new, link, rgb, alpha, given, raw):
+    """What the game lights: a leaf that light comes through, a fleck of snow, or water, which is all shine and what is behind it."""
+    P = unreal.MaterialProperty
+    number = lambda name, value, y: new(unreal.MaterialExpressionScalarParameter, -200, y, parameter_name=name, default_value=value)
+    def said(called, code, y, kind=unreal.CustomMaterialOutputType.CMOT_FLOAT3, **into):
+        e = new(unreal.MaterialExpressionCustom, -100, y, code=code, output_type=kind, description=called)
+        pins = [unreal.CustomInput() for _ in into]
+        [pin.set_editor_property("input_name", key) for pin, key in zip(pins, into)]
+        e.set_editor_property("inputs", pins)
+        [link(*(node if isinstance(node, tuple) else (node, "")), e, key) for key, node in into.items()]
+        return e
+
+    if "wet" not in on:
+        edit.connect_material_property(rgb, "", P.MP_BASE_COLOR)
+        edit.connect_material_property(number("Roughness", 0.6, 450), "", P.MP_ROUGHNESS)
+        if "leaf" not in on:
+            edit.connect_material_property(alpha, "", P.MP_OPACITY)
+            edit.connect_material_property(said("Wider", FX_WIDER, 700, P=given["P"], Eye=given["Eye"], Goes=new(unreal.MaterialExpressionParticleDirection, -450, 800), Long=(raw["More"], "MoreG")), "", P.MP_WORLD_POSITION_OFFSET)
+            return
+        edit.connect_material_property(alpha, "", P.MP_OPACITY_MASK)
+        through = new(unreal.MaterialExpressionMultiply, 0, 550)
+        link(rgb, "", through, "A")
+        link(number("Through", 0.7, 550), "", through, "B")
+        edit.connect_material_property(through, "", P.MP_SUBSURFACE_COLOR)
+        return
+    # Clear all through: what is behind it comes in its colour, deeper where light goes further, and it shines on that. What
+    # is behind is bent here, for the engine's own way (its refraction) pulls thin things to pieces.
+    tint = new(unreal.MaterialExpressionParticleColor, -450, 700)
+
+    edit.connect_material_property(said("Faces", "return normalize(N);", 0, N=rgb), "", P.MP_NORMAL)
+    edit.connect_material_property(number("Milky", 0.04, 600), "", P.MP_BASE_COLOR)
+    edit.connect_material_property(number("Roughness", 0.12, 450), "", P.MP_ROUGHNESS)
+    edit.connect_material_property(number("Shine", 1.0, 520), "", P.MP_SPECULAR)
+    edit.connect_material_property(alpha, "", P.MP_OPACITY)
+    # As a drop does: upside down, from as far off as it is large.
+    lens = said("Lens", """float3 side = mul(float4(normalize(N), 0), ResolvedView.TranslatedWorldToView).xyz;
+float high = 1 / max(length(float2(ddx(UV.y), ddy(UV.y))), 1e-5);
+return float2(-side.x, side.y) * high * Much * ResolvedView.ViewSizeAndInvSize.zw;""", 1050, unreal.CustomMaterialOutputType.CMOT_FLOAT2, N=rgb, UV=given["UV"], Much=number("Lens", FX_LENS[look], 1100))
+    behind = new(unreal.MaterialExpressionSceneColor, 100, 1050, input_mode=unreal.MaterialSceneAttributeInputMode.OFFSET_FRACTION)
+    link(lens, "", behind, "")
+    edit.connect_material_property(said("Through", """float side = 1 - abs(dot(normalize(N), normalize(Eye)));
+return Behind * pow(clamp(Tint, 0.004, 0.995), length(N) * Deep) * (1 - 0.5 * side * side);""", 700, N=rgb, Eye=given["Eye"], Tint=tint, Behind=behind, Deep=number("Deep", 1.0, 800)), "", P.MP_EMISSIVE_COLOR)
+
+
+def fx_look(look, pictures):
+    """M_FX_<look>: made, or drawn anew where it stands when it is of an older make and nobody changed it."""
+    on, reads, code = FX_LOOKS[look]
+    name = "M_FX_" + look
+    path = FX + name
+    m = load(path, "material") if asset_exists(path) else None
+    if path in looked_over:
+        return m
+    looked_over.add(path)
+    if m is not None:
+        drawn = tag(m, "RelayDrawn").split(" ")
+        if drawn[0] == fx_mark(look) and not (ARGS.get("all") and drawn[1:] != [drawing(m)]):
+            answer["unchanged"].append(name)
+            return m
+        if (len(drawn) < 2 or drawn[1] != drawing(m)) and not ARGS.get("all"):
+            say("notes", "%s is of an older make and was changed in Unreal, so it stays: all: true draws it anew" % name)
+            return m
+        edit.delete_all_material_expressions(m)
+        answer["renewed"].append(name)
+    else:
+        m = tools.create_asset(name, FX.rstrip("/"), unreal.Material, unreal.MaterialFactoryNew())
+        tag(m, "RelayBorn", os.urandom(6).hex())  # what wore one of this name that is gone is to wear this one
+        say("new", name)
+    P = unreal.MaterialProperty
+    mesh, lit = on == "mesh", "lit" in on
+    for key, value in (("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE if "leaf" in on else unreal.MaterialShadingModel.MSM_DEFAULT_LIT if lit else unreal.MaterialShadingModel.MSM_UNLIT),
+                       ("blend_mode", unreal.BlendMode.BLEND_MASKED if "leaf" in on else unreal.BlendMode.BLEND_TRANSLUCENT if lit else unreal.BlendMode.BLEND_ALPHA_COMPOSITE if "over" in on else unreal.BlendMode.BLEND_ADDITIVE),
+                       ("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING if "wet" in on else unreal.TranslucencyLightingMode.TLM_VOLUMETRIC_NON_DIRECTIONAL),
+                       ("tangent_space_normal", "wet" not in on), ("two_sided", not mesh),
+                       ("disable_depth_test", "through" in on), ("enable_responsive_aa", "fleck" in on), ("used_with_niagara_sprites", not mesh), ("used_with_niagara_ribbons", "ribbon" in on), ("used_with_skeletal_mesh", mesh), ("used_with_static_lighting", False)):
+        if has(m, key):
+            m.set_editor_property(key, value)
+
+    def new(cls, x, y, **have):
+        e = edit.create_material_expression(m, cls, x, y)
+        for key, value in have.items():
+            e.set_editor_property(key, value)
+        return e
+
+    def link(a, pin, b, onto):
+        if not edit.connect_material_expressions(a, pin, b, onto):
+            say("wrong", "%s: nothing of %s goes into a pin %s of %s in this engine" % (name, a.get_class().get_name(), onto or "at all", b.get_class().get_name()))
+
+    def less(a, b, y):
+        e = new(unreal.MaterialExpressionSubtract, -900, y)
+        link(a, "", e, "A")
+        link(b, "", e, "B")
+        return e
+
+    into_, raw, y = [], {}, -900
+    burn = new(unreal.MaterialExpressionCustom, -450, 0, code=FX_WORDS + code, output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT4, description=name)
+
+    def give(called, node, pin=""):
+        into_.append((called, node, pin))
+
+    if mesh:
+        # On a body there is no particle: its colours are the material's own, for an instance to set.
+        for called, value in (("Core", (1, 0.95, 0.8, 1)), ("Main", (1, 0.66, 0.2, 1)), ("Edge", (0.85, 0.26, 0.03, 1))):
+            c = new(unreal.MaterialExpressionVectorParameter, -900, y, parameter_name={"Main": "Color"}.get(called, called), default_value=unreal.LinearColor(*value))
+            all_ = new(unreal.MaterialExpressionAppendVector, -650, y)
+            link(c, "", all_, "A")
+            link(new(unreal.MaterialExpressionScalarParameter, -900, y + 90, parameter_name="Glow", default_value=1.0) if called == "Core" else new(unreal.MaterialExpressionConstant, -900, y + 90, r=1.0), "", all_, "B")
+            give(called, all_)
+            y += 200
+        for called, value in (("Thick", 12.0), ("Speed", 1.0)):
+            give(called, new(unreal.MaterialExpressionScalarParameter, -900, y, parameter_name=called, default_value=value))
+            y += 100
+        middle = new(unreal.MaterialExpressionObjectPositionWS, -1100, y)
+        give("Normal", new(unreal.MaterialExpressionPixelNormalWS, -900, y))
+    else:
+        for called, node in (("Main", unreal.MaterialExpressionParticleColor), ("Core", 0), ("Edge", 1), ("More", 2)):
+            if node is unreal.MaterialExpressionParticleColor:
+                node = new(node, -900, y)
+            else:
+                node = new(unreal.MaterialExpressionDynamicParameter, -900, y, parameter_index=node, param_names=["%sR" % called, "%sG" % called, "%sB" % called, "%sA" % called])
+            # Their first pin is three numbers or one, by the engine's version; four are put together here.
+            rgb, all_ = new(unreal.MaterialExpressionAppendVector, -700, y), new(unreal.MaterialExpressionAppendVector, -600, y)
+            if called == "Main":
+                link(node, "", all_, "A")
+                link(node, "A", all_, "B")
+            else:
+                raw[called] = node
+                link(node, "%sR" % called, rgb, "A")
+                link(node, "%sG" % called, rgb, "B")
+                two = new(unreal.MaterialExpressionAppendVector, -650, y + 80)
+                link(rgb, "", two, "A")
+                link(node, "%sB" % called, two, "B")
+                link(two, "", all_, "A")
+                link(node, "%sA" % called, all_, "B")
+            give(called, all_)
+            y += 220
+        middle = new(unreal.MaterialExpressionParticlePositionWS, -1100, y)
+        give("UV", new(unreal.MaterialExpressionTextureCoordinate, -900, y + 80))
+        if "leaf" not in on:  # what is cut out hides what is behind it, and may not ask how far that is
+            give("Behind", new(unreal.MaterialExpressionSceneDepth, -900, y + 160))
+        give("Ahead", new(unreal.MaterialExpressionPixelDepth, -900, y + 240))
+    if mesh or "through" in on or "lean" in on or "wet" in on or "fleck" in on:
+        give("P", less(new(unreal.MaterialExpressionWorldPosition, -1100, y + 320), middle, y + 320))
+        give("Eye", less(new(unreal.MaterialExpressionCameraPositionWS, -1100, y + 400), middle, y + 400))
+    if "hit" in on or "lean" in on:
+        d = new(unreal.MaterialExpressionDynamicParameter, -900, y + 480, parameter_index=3, param_names=["HitX", "HitY", "HitZ", "HitAge"])
+        a, b, c = [new(unreal.MaterialExpressionAppendVector, -700 + 60 * i, y + 480) for i in range(3)]
+        link(d, "HitX", a, "A"), link(d, "HitY", a, "B"), link(a, "", b, "A"), link(d, "HitZ", b, "B"), link(b, "", c, "A"), link(d, "HitAge", c, "B")
+        give("Hit" if "hit" in on else "Lean", c)
+    give("Clock", new(unreal.MaterialExpressionTime, -900, y + 560))
+    for i, called in enumerate(reads):
+        # The instance of an effect that has its own names it; what is the same for all stands in here.
+        t = new(unreal.MaterialExpressionTextureObjectParameter, -900, y + 640 + 120 * i, parameter_name=called, sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+        t.set_editor_property("texture", pictures[called])
+        give(called, t)
+    pins = []
+    for called, _, _ in into_:
+        pin = unreal.CustomInput()
+        pin.set_editor_property("input_name", called)
+        pins.append(pin)
+    burn.set_editor_property("inputs", pins)
+    for called, node, pin in into_:
+        link(node, pin, burn, called)
+    rgb, alpha = new(unreal.MaterialExpressionComponentMask, -200, 0, r=True, g=True, b=True, a=False), new(unreal.MaterialExpressionComponentMask, -200, 150, r=False, g=False, b=False, a=True)
+    link(burn, "", rgb, "")
+    link(burn, "", alpha, "")
+    if lit:
+        fx_lit(m, look, on, new, link, rgb, alpha, {called: node for called, node, _ in into_}, raw)
+    # As bright to look at whatever the light; SameInAnyLight 0 gives its light as it is, in the engine's own measure.
+    eye, much = new(unreal.MaterialExpressionEyeAdaptationInverse, -50, 0), new(unreal.MaterialExpressionScalarParameter, -200, 300, parameter_name="SameInAnyLight", default_value=1.0)
+    link(rgb, "", eye, "LightValueInput")
+    link(much, "", eye, "AlphaInput")
+    if lit:
+        [edit.delete_material_expression(m, e) for e in (eye, much)]
+    else:
+        edit.connect_material_property(eye, "", P.MP_EMISSIVE_COLOR)
+    if "over" in on:
+        edit.connect_material_property(alpha, "", P.MP_OPACITY)
+    bad = edit.recompile_material(m)
+    if bad:
+        say("wrong", "%s does not compile: %s" % (name, "; ".join(str(b) for b in bad)[:600]))
+    tag(m, "RelayDrawn", "%s %s" % (fx_mark(look), drawing(m)))
+    touch(m)
+    return m

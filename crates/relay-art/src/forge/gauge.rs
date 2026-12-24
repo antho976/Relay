@@ -79,8 +79,8 @@ impl Scale {
         let n = self.many();
         let all = n * self.minor.max(1) as usize;
         for i in 0..=all {
-            let great = i % self.minor.max(1) as usize == 0;
-            let half = self.minor.is_multiple_of(2) && self.minor > 2 && i % (self.minor as usize / 2) == 0;
+            let great = i.is_multiple_of(self.minor.max(1) as usize);
+            let half = self.minor.is_multiple_of(2) && self.minor > 2 && i.is_multiple_of(self.minor as usize / 2);
             let a = self.at(self.from + (self.to - self.from) * i as f64 / all as f64);
             let (s, c) = a.sin_cos();
             let from = if great { r0 } else if half { r0 + (r1 - r0) * 0.28 } else { r0 + (r1 - r0) * 0.45 };
@@ -114,7 +114,7 @@ fn fluted(w: &Way, r: f32, h: f32, n: usize, cut: f32, sharp: bool) -> Vec<V3> {
 
 impl Gauge {
     pub fn mats(&self) -> &'static [&'static str] {
-        match self { Gauge::Dial { .. } => &["Case", "Face", "Ink", "Needle", "Glass"], Gauge::Knob { .. } => &["Knob", "White"], Gauge::Switch { .. } => &["Steel", "White"] }
+        match self { Gauge::Dial { .. } => &["Case", "Face", "Ink", "Needle", "Glass"], Gauge::Knob { .. } => &["Knob", "White"], Gauge::Switch { name, .. } => if name.is_empty() { &["Steel"] } else { &["Steel", "White"] } }
     }
 
     pub fn parts(&self) -> Vec<Skin> {

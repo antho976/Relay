@@ -116,11 +116,11 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
     let up = sub(head, neck);
     let nk = len(up);
     let thick = (0.040 + 0.020 * masc) * (0.8 + 0.2 * h.head.min(1.4) as f32) * (1. + (mus - 0.5) * 0.3 * masc + 0.12 * fat - 0.14 * young) * s;
-    let neck_rings = [(-0.05 * s, 1.28), (0., 1.10), (nk * 0.5, 0.98), (nk, 0.98), (nk + 0.05 * s, 0.98)].map(|(at, k)| ring(at, [thick * k, thick * k, thick * k * 1.02, thick * k * 1.04], [0.; 2], 2.));
-    // Its top is under the skull's back, well behind the chin.
+    let neck_rings = [(-0.17 * s, 0.55), (-0.11 * s, 0.94), (-0.05 * s, 1.20), (0., 1.10), (nk * 0.5, 0.98), (nk, 0.98), (nk + 0.05 * s, 0.98)].map(|(at, k)| ring(at, [thick * k, thick * k, thick * k * 1.02, thick * k * 1.04], [0.; 2], 2.));
+    // Its top is under the skull's back, well behind the chin, and it runs out down the upper back without a step.
     let ahead = add(up, [0., 0.020 * s, 0.]);
     // It runs up, so what is outward for it is -x: its front is then toward -y.
-    let n = Limb::new(from(neck, 0., -0.006, 0.), ahead, [-1., 0., 0.], &neck_rings, [0.02 * s, 0.03 * s]);
+    let n = Limb::new(from(neck, 0., -0.006, 0.), ahead, [-1., 0., 0.], &neck_rings, [0.04 * s, 0.03 * s]);
     m.put(Shape::Limb(Box::new(n)), What::Join(0.045 * s), false);
 
     // ---- shoulders: the slope of the neck, the collar bones, the shoulder blades
@@ -128,7 +128,7 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
     let trap = 0.021 + 0.016 * mus * (0.5 + masc * 0.5);
     m.bar(from(neck, 0.018, 0.022, 0.030), from(arm, -0.018, 0.006, 0.014), trap * s, 0.034 * s, 0.06 * s, true);
     m.egg(add(lerp(neck, arm, 0.55), v(0., 0.012, 0.022)), v(0.060, 0.034, 0.030), [0., 14., 0.], 0.05 * s, true);
-    m.bar(from(neck, 0.03, 0.035, -0.045), from(arm, -0.03, 0.02, -0.02), 0.042 * s, 0.036 * s, 0.05 * s, true);
+    m.bar(from(neck, 0.036, 0.022, -0.055), from(arm, -0.03, 0.02, -0.02), 0.046 * s, 0.036 * s, 0.08 * s, true);
 
     // ---- seat and hips
     let thigh = b.at("thigh_l");
@@ -252,13 +252,11 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
     if masc > 0.4 {
         m.raise(add(lerp(neck, head, 0.62), v(0., -0.062, 0.)), v(0.014, 0.03, 0.017), [0.; 3], 0.007 * (masc - 0.3) * (1. - 0.6 * heavy) * (1. - young), false);
     }
-    // The back: a groove down the spine, a blade's bulk, the broad back's.
-    m.ridge(&[front(0., 0.12, 0.10), front(0., 0.20, 0.105), front(0., 0.42, 0.085), [0., pelvis[1] + 0.09 * s, pelvis[2] - 0.0 * s]], 0.030 * s, -0.0046 * (0.5 + 0.5 * cut), false);
+    // The back: a blade's bulk, the broad back's.
     m.raise(front(0.088, 0.125, 0.100), v(0.062, 0.06, 0.080), [0., 14., 0.], 0.007 * (0.6 + 0.4 * cut) * (1. - 0.6 * heavy), true);
     m.raise(front(0.125, 0.20, 0.045), v(0.060, 0.085, 0.120), [0., -10., 0.], 0.010 * cut * (0.3 + 0.7 * mus), true);
-    // The cleft of the seat, and the fold under it.
+    // The cleft of the seat.
     m.ridge(&[[0., pelvis[1] + 0.115 * s, pelvis[2] - 0.035 * s], [0., pelvis[1] + 0.105 * s, pelvis[2] - 0.115 * s]], 0.024 * s, -0.020, false);
-    m.ridge(&[[0.035 * s, pelvis[1] + 0.09 * s, thigh[2] - 0.108 * s], [0.125 * s * hip, pelvis[1] + 0.075 * s, thigh[2] - 0.098 * s]], 0.022 * s, -0.0055, true);
     // The elbow's point and its two sides, a little of each on any arm.
     m.part = Part::Arm;
     let knob = (1. - 0.75 * heavy) * (1. - 0.4 * young) * (1. + 0.5 * lean);

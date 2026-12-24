@@ -58,9 +58,12 @@ impl Strand {
         // Past either end it is gone within its own width.
         let n = self.knots.len();
         let past = if t <= 0. && i == 0 || t >= 1. && i + 2 == n { let d = unit(sub(b.at, a.at)); (dot(v, d) / mix(a.wide, b.wide)).abs().min(1.) } else { 0. };
-        // Of the skin it lies under, not that of the limb's other side.
-        let up = dot(v, unit(lerp(a.out, b.out, t)));
-        let here = (1. + up / (0.8 * mix(a.deep, b.deep))).clamp(0., 1.);
+        // Of the skin it lies under, no lower than that curves away within its width, nor far over it: the other leg
+        // is right over this one's inner side.
+        let (up, wide) = (dot(v, unit(lerp(a.out, b.out, t))), mix(a.wide, b.wide));
+        let low = (-up / (wide * (0.55 + 0.5 * wide / mix(a.deep, b.deep))) - 0.6) / 0.8;
+        let over = (up / (1.2 * wide + 2. * mix(a.high, b.high).abs()) - 0.6) / 0.8;
+        let here = 1. - low.max(over).clamp(0., 1.);
         mix(a.high, b.high) * (1. - u * u).powf(self.soft) * here * (2. - here) * (1. - past * past).powf(1.5)
     }
 

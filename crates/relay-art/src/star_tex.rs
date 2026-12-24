@@ -337,7 +337,7 @@ pub(crate) fn design<'v>(b: &Bound<'v>, heap: Heap<'v>, usual: Design) -> anyhow
     for n in &border { known(n, &b.what("border"), &motif::BANDS)?; }
     let line = above(b.f64("line", usual.line)?, &b.what("line"))?;
     // In ranks, unless what goes where is said.
-    let ranked = one_of(b, "family", usual.family.as_deref(), &crate::ornament::rank::names())?;
+    let ranked = if b.knows("family") { one_of(b, "family", usual.family.as_deref(), &crate::ornament::rank::names())? } else { None };
     if ranked.is_some() && b.get("family").is_some() && b.get("fill").or(b.get("centre")).is_some_and(|v| !v.is_none()) { anyhow::bail!("{} says what each panel gets by its size: leave out fill= and centre=, or family=", b.what("family")) }
     let family = ranked.filter(|_| b.get("fill").is_none() && b.get("centre").is_none());
     let d = Design {
@@ -657,8 +657,8 @@ pub fn tex(builder: &mut GlobalsBuilder) {
         let line = of.design.line;
         const HOW: [&str; 5] = ["etched", "raised", "cut", "inlaid", "pierced"];
         // rise= and sunk= say how it is done too.
-        let usual = if b.bool("sunk", false)? { "cut" } else if b.get("rise").is_some() { "raised" } else { "etched" };
-        let how = one_of(&b, "how", Some(usual), &HOW)?.expect("etched when nothing is said");
+        let usual = if b.bool("sunk", false)? { "cut" } else if b.get("rise").is_some() || of.design.family.is_none() { "raised" } else { "etched" };
+        let how = one_of(&b, "how", Some(usual), &HOW)?.expect("one of them when nothing is said");
         let sunk = how == "cut";
         let raise = if how == "inlaid" { 0. } else { above(b.f64("rise", line * match how.as_str() { "etched" => 0.10, "cut" => 0.32, _ => 0.4 })?, "engrave() `rise`")? };
         let deep = above(b.f64("deep", (line * 0.16).clamp(0.00015, 0.0008))?, "engrave() `deep`")?;

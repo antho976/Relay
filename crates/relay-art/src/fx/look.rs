@@ -12,7 +12,7 @@ const LAYERS: f32 = 6.;
 /// More particles at once than this are slow whatever their size.
 const MANY: f32 = 5000.;
 /// As many flakes as the import makes of one effect (`art_fx.py`).
-const FLAKES: f32 = 4000.;
+const FLAKES: f32 = 5000.;
 
 /// What a game draws of it: how many particles there are at once, and how many times over a pixel of it is drawn on
 /// the whole. By how many of each sort the import makes (`art_fx.py`), and how large.
@@ -129,10 +129,14 @@ mod tests {
         // As they are, none is; and each has something to draw.
         for (kind, _) in super::super::ask::KINDS {
             let v = match *kind { "beam" | "lightning" | "stream" | "trail" | "water" => json!({"kind": kind, "at": [0, 0, 2], "to": [0, 0, 0]}), _ => json!({"kind": kind}) };
-            assert!(of(v.clone()).is_empty() || *kind == "rain", "{kind}: {:?}", of(v));
+            assert!(of(v.clone()).is_empty(), "{kind}: {:?}", of(v));
         }
         assert_eq!(of(json!({"kind": "orb", "wisps": 4})), ["fx_overdraw"]);
-        assert_eq!(of(json!({"kind": "leaves", "many": 40})), ["fx_many"]);
-        assert_eq!(of(json!({"kind": "aura", "sparks": 60})), ["fx_many"]);
+        // As many as may be asked for is too much of all that fly but the two that are few.
+        for kind in ["petals", "ash", "snow", "rain", "dust", "leaves", "feathers"] {
+            let few = ["leaves", "feathers"].contains(&kind);
+            assert_eq!(of(json!({"kind": kind, "many": 10})), if few { vec![] } else { vec!["fx_many"] }, "{kind}");
+        }
+        assert_eq!(of(json!({"kind": "stream", "at": [0, 0, 2], "to": [0, 0, 0], "sparks": 10, "speed": 0.2})), ["fx_many"]);
     }
 }

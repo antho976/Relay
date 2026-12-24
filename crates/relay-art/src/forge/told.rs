@@ -21,7 +21,7 @@ forge.dial(r, name, scale=(0, 100, 10), reads=63)   strokes and numbers behind g
 forge.knob(kind, r, name, scale=(0, 10, 1), reads=3)   fluted knurled pointer wing; its scale and name printed on the panel, clear of it (Knob White)
 forge.switch(name, up=True)   a toggle (Steel White)      dials, knobs and switches look to -Y from a panel at y=0
 forge.fasten(a, b, kind)   the fasteners that hold solid a on solid b, both already where they are: one in each corner of a's face, a little in
-  from its edge, the rest evenly between; one row down a narrow band; none where it would hold nothing.
+  from its edge, the rest evenly between; one row down a narrow band; where a only crosses b (laths, a fence), there; none where it would hold nothing.
   kind= rivets nails screws bolts roses studs stitches, or weld: a bead all along where a stands on b or comes out of it
   every= m apart   r= a head's radius   inset= m in from the edge   at=[(x,y,z), ..] only there. An error says how far apart they are if they do not touch.
 ```
