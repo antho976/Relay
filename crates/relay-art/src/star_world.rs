@@ -262,9 +262,9 @@ fn lines<'v>(b: &Bound<'v>, name: &str, extra: &[&str], heap: Heap<'v>) -> anyho
 /// Streams, pools, a lake and paths of a land that has a height each `step` metres: none is by itself too narrow for it.
 fn marks<'v>(b: &Bound<'v>, heap: Heap<'v>, step: f64) -> anyhow::Result<Marks> {
     let of = |m: &std::collections::BTreeMap<String, f64>, k: &str, usual: f64, lo: f64, hi: f64| -> anyhow::Result<f64> { let v = m.get(k).copied().unwrap_or(usual); if (lo..=hi).contains(&v) { Ok(v) } else { anyhow::bail!("world.terrain(): {k:?} is {lo} to {hi}, not {v}") } };
-    let streams = lines(b, "streams", &["width", "depth", "falls"], heap)?.into_iter().map(|(at, m)| {
+    let streams = lines(b, "streams", &["width", "depth", "falls", "stones"], heap)?.into_iter().map(|(at, m)| {
         let width = of(&m, "width", 5f64.max(step * 3.), 0.1, 2000.)?;
-        Ok(Stream { at, width, depth: of(&m, "depth", (width * 0.12).clamp(0.15, 3.), 0.01, 200.)?, falls: m.get("falls").map(|_| of(&m, "falls", 0., 0., 400.).map(|f| f as u32)).transpose()? })
+        Ok(Stream { at, width, depth: of(&m, "depth", (width * 0.12).clamp(0.15, 3.), 0.01, 200.)?, falls: m.get("falls").map(|_| of(&m, "falls", 0., 0., 400.).map(|f| f as u32)).transpose()?, stones: of(&m, "stones", 1., 0., 3.)? })
     }).collect::<anyhow::Result<_>>()?;
     let paths: Vec<Path> = lines(b, "paths", &["width"], heap)?.into_iter().map(|(at, m)| Ok(Path { at, width: of(&m, "width", 2.5f64.max(step * 2.6), 0.1, 500.)? })).collect::<anyhow::Result<_>>()?;
     if let Some(p) = paths.iter().find(|p| p.at.len() < 2) { anyhow::bail!("world.terrain() `paths`: one goes through two places or more, [(x, y), (x, y)]; {:?} is one place", p.at[0]) }
@@ -358,7 +358,9 @@ pub fn worlds(builder: &mut GlobalsBuilder) {
         let on = crate::star_solid::shape_of(b.get("land").unwrap_or(Value::new_none()), &b.what("land"))?;
         let Some(Grown { what: Kind::Land(l), .. }) = crate::world::grown(&on) else { anyhow::bail!("{} is what world.terrain() gave, before it is in an asset", b.what("land")) };
         if !l.marks.wet() { anyhow::bail!("world.water(): that land has none; world.terrain(streams=[(x, y)], pools=[(x, y, r)] or lake=z) makes some") }
-        Ok(kit(Kind::Water(Box::new(Water::Of(l.clone()))), &["Water"]))
+        let w = Water::Of(l.clone());
+        let names = w.mats();
+        Ok(kit(Kind::Water(Box::new(w)), names))
     }
 
     /// A fall of water from `height` down to 0, thrown to -y; or down a rock `on` as it is, from `top` (a share of its height) on the

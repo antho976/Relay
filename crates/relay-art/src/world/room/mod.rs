@@ -113,14 +113,6 @@ type Made = Arc<OnceLock<Vec<Mutex<Option<Mesh>>>>>;
 static LAST: Mutex<Vec<(String, u8, Made)>> = Mutex::new(Vec::new());
 const KEPT: usize = 12;
 
-/// Runs `f` on threads of its own. Others wait for what it makes, and one of the shared threads that waits inside its own
-/// work may be given a part of the same piece to make, which would then wait for itself.
-fn aside<T: Send>(f: impl FnOnce() -> T + Send) -> T {
-    static POOL: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
-    let pool = POOL.get_or_init(|| rayon::ThreadPoolBuilder::new().num_threads(2).build().ok());
-    std::thread::scope(|s| match s.spawn(|| match pool { Some(p) => p.install(f), None => f() }).join() { Ok(v) => v, Err(e) => std::panic::resume_unwind(e) })
-}
-
 pub fn make(p: &Piece, part: u8, level: u8) -> Result<Mesh, String> {
     let key = serde_json::to_string(p).map_err(|e| e.to_string())?;
     let made = {
@@ -130,11 +122,12 @@ pub fn make(p: &Piece, part: u8, level: u8) -> Result<Mesh, String> {
             None => { if l.len() >= KEPT { l.remove(0); } let m = Made::default(); l.push((key, level, m.clone())); m }
         }
     };
-    let all = made.get_or_init(|| aside(|| {
+    // On threads of its own: others wait for what it makes, and may be in the middle of their own work on the shared ones.
+    let all = crate::threads::once(&made, || {
         let mut s = build(p, level);
         let have: Vec<u8> = s.names().iter().map(|n| n.0).collect();
         (0..shop::MOST as u8).map(|i| Mutex::new(have.contains(&i).then(|| s.w.lent(i as usize)))).collect()
-    }));
+    });
     // Each is asked for once; when it is again, it is made again.
     let one = all.get(part as usize).and_then(|m| m.lock().unwrap_or_else(|e| e.into_inner()).take());
     match one { Some(m) => Ok(m), None => { let s = build(p, level); if s.names().iter().any(|n| n.0 == part) { Ok(s.mesh(part)) } else { Ok(Mesh::from_triangles(Vec::new(), &[])) } } }

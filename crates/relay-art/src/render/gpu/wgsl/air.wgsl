@@ -311,7 +311,7 @@ fn along(o: vec3f, d: vec3f, far: f32, who: u32, u: f32) -> Along {
             }
         }
         first = 1.;
-        go = max(min(go, end - x), 1e-7);
+        go = max(min(go, end - x), max(1e-7, x * 2.4e-7));
         let p_ = o + d * (x + go * 0.5);
         x += go;
         var stops = 0.;

@@ -133,10 +133,11 @@ fn told(m: &crate::tex::Maps) -> Value {
 }
 
 /// What is said of a painted figure's pictures, beside what is said of the figure.
-fn painted(v: &mut Value, m: &Made, rules: &crate::check::Rules) {
+fn painted(v: &mut Value, m: &Made, recipe: &Recipe, rules: &crate::check::Rules) {
     if let Some(x) = &m.figure.painted() {
         v["texture"] = told(x);
-        let found = crate::tex::check::check(x, rules, false);
+        let text = recipe.figures.iter().find(|f| f.name == m.figure.name).and_then(|f| serde_json::to_string(f).ok()).unwrap_or_default();
+        let found = crate::tex::check::check(x, rules, false, &|n| m.stuffs.iter().any(|t| t.name == n) || !text.contains(&format!("\"{n}\"")));
         if !found.is_empty() {
             v["texture_findings"] = json!(found);
         }
@@ -283,7 +284,7 @@ impl Service {
     pub fn handle(&self, req: &Value) -> Value {
         let run = || match s(req, "op") {
             // Nothing to spread over threads: answered here, without the hop onto a pool.
-            Some("ping" | "spec" | "stats") => self.answer(req),
+            Some("ping" | "spec" | "stats" | "now") => self.answer(req),
             _ => crate::threads::run(|| self.answer(req)),
         };
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).unwrap_or_else(|p| {
@@ -303,6 +304,7 @@ impl Service {
         let answer = match op {
             "spec" => Ok(json!({"text": crate::spec::topic(s(req, "topic").unwrap_or("")).map_or_else(|| format!("no such topic; ask for {}", crate::spec::TOPICS), str::to_string)})),
             "stats" => Ok(self.stats()),
+            "now" => Ok(json!({"now": crate::now::said(s(req, "recipe"))})),
             #[cfg(test)]
             "panic" => panic!("asked to"),
             "ping" => Ok(json!({"pong": true, "pid": std::process::id(), "version": env!("CARGO_PKG_VERSION"), "engine": crate::cache::ENGINE_VERSION, "stale": crate::daemon::stale()})),
@@ -312,7 +314,7 @@ impl Service {
                 Some(r) if !within_write_roots(Path::new(r), req) => Err(fail(format!("{r} is outside the write roots this session may change; relay-art reads and writes only inside them"))),
                 Some(r) => {
                     let root = PathBuf::from(r);
-                    match op {
+                    if let Some(e) = crate::asked::wrong(op, req) { Err(e) } else { match op {
                         "build" => self.op_build(&root, req),
                         "check" => self.op_check(&root, req),
                         "query" => self.op_query(&root, req),
@@ -333,7 +335,7 @@ impl Service {
                         "snap" => self.op_snap(&root, req),
                         "show" => self.op_show(&root, req),
                         other => Err(fail(format!("no call named {other:?}; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, effect, match, trace, review, brief, snap, show, grain, stats"))),
-                    }
+                    } }
                 }
             },
         };
@@ -379,7 +381,7 @@ impl Service {
             // The tree is for `rig`: here it would be said again at each build.
             v.as_object_mut().map(|o| o.remove("tree"));
             (v["cached"], v["ms"]) = (json!(m.cached), json!(round2(m.ms)));
-            painted(&mut v, m, cfg.rules_for(&m.figure.name));
+            painted(&mut v, m, &recipe, cfg.rules_for(&m.figure.name));
             v
         }).collect();
         let failed = lines.iter().filter(|l| l["ok"] == false).count() + bodies.iter().filter(|b| !sound(b)).count();
@@ -413,7 +415,7 @@ impl Service {
         let tiles: Vec<Value> = recipe.tiles.par_iter().filter(|t| only.is_empty() || only.contains(&t.name)).map(|t| {
             let (m, cached) = self.engine.tile(t);
             let mut v = json!({"tile": t.name, "metres": t.metres, "cached": cached, "size": m.size, "px_per_m": m.said.px_per_m, "mean": m.said.mean, "memory_mb": m.said.memory_mb, "paint_ms": m.said.paint_ms});
-            let found = crate::tex::check::check(&m, cfg.rules_for(&t.name), true);
+            let found = crate::tex::check::check(&m, cfg.rules_for(&t.name), true, &|_| false);
             if !found.is_empty() { v["findings"] = json!(found); }
             if !m.said.notes.is_empty() { v["notes"] = json!(m.said.notes); }
             v
@@ -473,6 +475,10 @@ impl Service {
         if let Some((_, v)) = self.measured.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == m.key) {
             return v.clone();
         }
+        if let Some(v) = crate::tex::shelf::said(&m.key) {
+            return self.keep_measured(m.key, v);
+        }
+        let _now = crate::now::doing("", format!("{}: its checks and its clips measured", m.figure.name));
         let mut v = self.said(&m.figure, false);
         if !m.lods.is_empty() {
             v["lods"] = json!(m.lods.iter().map(|l| l.mesh.faces()).collect::<Vec<_>>());
@@ -489,8 +495,13 @@ impl Service {
         if !m.figure.notes.is_empty() {
             v["notes"] = json!(m.figure.notes);
         }
+        crate::tex::shelf::keep_said(&m.key, &v);
+        self.keep_measured(m.key, v)
+    }
+
+    fn keep_measured(&self, key: crate::cache::Key, v: Value) -> Value {
         let mut kept = self.measured.lock().unwrap_or_else(|e| e.into_inner());
-        kept.insert(0, (m.key, v.clone()));
+        kept.insert(0, (key, v.clone()));
         kept.truncate(32);
         v
     }

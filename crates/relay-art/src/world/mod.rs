@@ -17,7 +17,7 @@ world.rock(200, "tower")   as large as a hill, a number its height: tower pillar
   hollow={"face": 0, "floor": 0, "width": 14, "height": 24, "depth": 12} a room to build in, face degrees round from -y; a list for several.
   It goes on under z = 0, to stand on a slope. 160,000 triangles, for Nanite: done(tris=) says other. Paint it with tex.cover(): art_spec("covers")
 world.terrain(size, height, kind="mountains", seed, erode=1, plan, pads=[(x, y, r)], name)   mountains hills valley canyon island volcano
-  dunes, cut by its own rivers. streams= pools= lake= paths= falls and terraces: art_spec("water"). pads: level places to build on. plan: lambda u, v: 0 to 1, or rows, where it should be high.
+  dunes, cut by its own rivers. A valley and a canyon run along x: an eye at (-300, 0) that looks to (300, 0) sees down them. streams= pools= lake= paths= falls and terraces: art_spec("water"). pads: level places to build on. plan: lambda u, v: 0 to 1, or rows, where it should be high.
   name="Vale": export also writes Vale_Height.png (16 bits) and masks Rock Soil Flow Grass for Unreal's Landscape, whose scale and
   place are in the answer; ue_model {art, landscape: true} makes it one. Paint the mesh with tex.like("land", kind="temperate"|"alpine"|"desert"|"coast"|"volcanic", snow=0)
 world.tree(kind="oak", height, width, seed, leaves=1, lean, tris)   oak birch maple poplar willow pine spruce palm dead bush: Bark, Leaves
@@ -69,6 +69,7 @@ pub mod house;
 pub mod kit;
 pub mod land;
 mod last;
+mod leaf;
 pub mod massif;
 pub mod meadow;
 pub mod paving;
@@ -78,6 +79,7 @@ pub mod rock;
 pub mod room;
 pub mod ruin;
 mod sparse;
+pub mod spill;
 pub mod tree;
 pub mod water;
 pub mod yard;
@@ -137,7 +139,8 @@ pub fn leafy(s: &crate::recipe::Shape) -> Option<&'static str> {
     match &**s {
         crate::recipe::Solid::Model(o) => match &**o {
             crate::model::Op::Grown(Grown { what: Kind::Tree(t), part: 1, .. }) => Some(if t.needles() { "needles" } else { "foliage" }),
-            crate::model::Op::Grown(Grown { what: Kind::Plant(p), part, .. }) if matches!(p.kind.as_str(), "grass" | "reed" | "fern" | "moss") || p.kind == "meadow" && *part == 0 || matches!(p.kind.as_str(), "flowers" | "litter") && *part == 0 || matches!(p.kind.as_str(), "ivy" | "vines") && *part == 1 => Some("foliage"),
+            crate::model::Op::Grown(Grown { what: Kind::Plant(p), part, .. }) if matches!(p.kind.as_str(), "grass" | "reed" | "moss") || p.kind == "meadow" && *part == 0 || p.kind == "flowers" && *part == 0 || p.kind == "vines" && *part == 1 => Some("foliage"),
+            crate::model::Op::Grown(Grown { what: Kind::Plant(p), part, .. }) if p.kind == "fern" || p.kind == "ivy" && *part == 1 || p.kind == "litter" && *part == 0 => Some(if p.kind == "litter" { "fallen" } else if p.kind == "ivy" { "ivy" } else { "fern" }),
             crate::model::Op::Grown(Grown { what: Kind::Plant(p), part: 1, .. }) if p.kind == "flowers" => Some("petals"),
             crate::model::Op::Grown(Grown { what: Kind::Plant(p), part: 1, .. }) if p.kind == "meadow" => Some("straw"),
             crate::model::Op::Grown(Grown { what: Kind::Prop(p), .. }) if p.what == "sack" => Some("hemp"),
@@ -158,9 +161,34 @@ pub fn watery(s: &crate::recipe::Shape) -> Option<bool> {
     grown(s).and_then(|g| match &g.what { Kind::Water(w) => w.stuff(g.part).map(|k| k == "falls"), _ => None })
 }
 
-/// Whether a part is as large as the outdoors is.
+/// The cover a stone is of that came with water, where a recipe says nothing.
+pub fn stony(s: &crate::recipe::Shape) -> Option<&'static str> {
+    grown(s).and_then(|g| match &g.what {
+        Kind::Water(w) if w.mats().get(g.part as usize) == Some(&"Stone") => Some(if matches!(**w, water::Water::Of(_)) { "river rock" } else { "travertine" }),
+        _ => None,
+    })
+}
+
+/// The ready cover of a part of a place that nobody painted: the bark of its trees, the stone and the carving of what was built.
+pub fn bare(s: &crate::recipe::Shape, mat: &str) -> Option<&'static str> {
+    Some(match (&grown(s)?.what, mat) {
+        (Kind::Tree(t), "Bark") if !matches!(t.kind.as_str(), "birch" | "palm") => if t.kind == "dead" { "dark bark" } else { "bark" },
+        (Kind::Ruin(_), "Carved" | "Stone") => "mossy ruin",
+        (Kind::Gothic(_) | Kind::Castle(_), "Carved") => "carved",
+        (Kind::Gothic(_) | Kind::Castle(_), "Stone") => "masonry",
+        (Kind::Massif(_), "Stone" | "Rock") => "cliff",
+        _ => return None,
+    })
+}
+
+/// Whether a part is as large as the outdoors is, or a building: Nanite draws it as it is.
 pub fn large(s: &crate::recipe::Shape) -> bool {
-    grown(s).is_some_and(|g| matches!(g.what, Kind::Land(_) | Kind::Water(_) | Kind::Massif(_)) || matches!(&g.what, Kind::Tree(t) if t.high > 20.) || matches!(&g.what, Kind::Gothic(k) if k.size[2] > 20.) || matches!(&g.what, Kind::Castle(k) if k.size[2].max(k.size[0]) > 20.) || matches!(&g.what, Kind::Ruin(r) if r.of.iter().any(large)))
+    grown(s).is_some_and(|g| matches!(g.what, Kind::Land(_) | Kind::Water(_) | Kind::Massif(_) | Kind::House(_) | Kind::Gothic(_)) || matches!(&g.what, Kind::Tree(t) if t.high > 20.) || matches!(&g.what, Kind::Castle(k) if k.size[2].max(k.size[0]) > 20.) || matches!(&g.what, Kind::Ruin(r) if r.of.iter().any(large)))
+}
+
+/// Whether one may go into it or through it: a hull round it all would shut its doors.
+pub fn open(s: &crate::recipe::Shape) -> bool {
+    grown(s).is_some_and(|g| matches!(g.what, Kind::House(_) | Kind::Gothic(_) | Kind::Castle(_) | Kind::Ruin(_)))
 }
 
 /// How high a rock was asked to be.

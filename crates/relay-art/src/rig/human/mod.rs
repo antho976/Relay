@@ -204,7 +204,8 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
         if caged {
             m.pieces.retain(|p| !matches!(p.shape, Shape::Cast(_)));
             // Low, so that there is a neck for its chins and rolls, and up at the sides, clear of its shoulders.
-            at_neck = cut(up_neck(0.42), true, 0.);
+            // One whose head hangs before its shoulders keeps the slanting parting it has.
+            if brute.is_none() { at_neck = cut(up_neck(0.42), true, 0.) }
             cast = Some(cast::cast(h, &b, &Field::new(m.pieces.clone()), &at_neck, &fat::heavy(h)));
         }
     }
@@ -264,7 +265,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let side = unit(sub(side, mul(long, dot(side, long))));
     let ahead = relay_mesh::math::cross(long, side);
     // As far under the floor as the feet go: great ones melt deeper than a person's. By whole cells, so that his are as they were.
-    let under = -0.01 * s - ((-0.01 * s - lo[2]) / nc).ceil().clamp(0., 60.) * nc;
+    let under = -0.01 * s - ((-0.01 * s - lo[2]) / nc + 3.).ceil().clamp(0., 60.) * nc;
     let rooms = [
         room([0., lo[1], foot_z - 4. * cell], [hi[0], hi[1], if headed { (neck_z + 0.16 * s).min(hi[2]) } else { hi[2] + 2. * cell }], cell),
         room([0., if fat { lo[1] } else { hlo[1] - 2. * hc }, neck_z - 4. * hc - drop], [hhi[0].max(0.) + 3. * hc, hhi[1] + 2. * hc, hhi[2] + 3. * hc], hc),
@@ -339,7 +340,11 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     for d in hand::digits(h, &b) { spots.push((add(d.at[3], mul(unit(sub(d.at[2], d.at[3])), 0.005 * k)), 0.006 * k, 0.0034 * k)) }
     let toes = foot::Frame::new(h, &b, s);
     for (i, t) in toes.toes().enumerate() {
-        for p in &t[1..] { spots.push((*p, 0.013 * toes.k(), if i == 0 { 0.0052 } else { 0.0040 } * toes.k())) }
+        for p in &t[1..] { spots.push((*p, 0.013 * toes.k(), if i == 0 { if h.tris > 60_000 { 0.0044 } else { 0.0052 } } else { 0.0040 } * toes.k())) }
+    }
+    // The two sides of the ball, which are its outline from above; and in a body made to be baked, the cords on its back.
+    for (p, r, size, fine) in [([-0.040, -0.094, 0.018], 0.014, 0.0068, false), ([0.042, -0.068, 0.014], 0.012, 0.0068, false), ([0.001, 0.074, 0.026], 0.018, 0.0105, false), ([0.002, -0.052, 0.045], 0.045, 0.0055, true), ([0.001, 0.080, 0.028], 0.022, 0.0075, true)] {
+        if !fine || h.tris > 60_000 { spots.push((toes.at(p), r * toes.k(), size * toes.k())) }
     }
     let ends: Vec<[V3; 4]> = toes.toes().collect();
     for w in ends.windows(2) {

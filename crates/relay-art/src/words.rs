@@ -67,3 +67,22 @@ pub fn instead(message: &str) -> (Option<String>, String) {
     let names: Vec<&str> = own.iter().map(String::as_str).collect();
     (nearest(name, &names).map(|n| format!("use `{n}`")), format!("; it has {}", names.join(", ")))
 }
+
+/// What Python has and a recipe has not, where its text could not be read: what to write instead.
+pub fn python(source: &str, at: &crate::recipe::Span) -> Option<String> {
+    let line = source.lines().nth((at.line as usize).checked_sub(1)?)?;
+    let from = line.char_indices().nth((at.col as usize).saturating_sub(1)).map_or(line.len(), |c| c.0);
+    let here = &line[from..];
+    if here.starts_with("**") || line[..from].ends_with('*') && here.starts_with('*') { return Some("a power is math.pow(a, b); for a square, x * x".into()) }
+    let word: String = here.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+    Some(match word.as_str() {
+        "while" => "there is no while: for i in range(n), with break".into(),
+        "try" | "except" | "raise" | "assert" if !here[word.len()..].trim_start().starts_with('=') => "there are no exceptions: fail(\"why\") stops a recipe".into(),
+        "import" | "from" => "nothing is imported: solid, tex, cloth, physics, math and the rest are there, and a recipe is one file".into(),
+        "class" => "there are no classes: struct(a=1, b=2), or a def that gives one".into(),
+        "is" => "is None is == None".into(),
+        "global" | "nonlocal" => "a def cannot change a name outside it: give the value back, or change a list".into(),
+        "raise" | "with" | "as" | "del" | "yield" | "async" | "await" | "finally" => format!("`{word}` is a word of the language and cannot name an option: `relay-art spec` names it otherwise"),
+        _ => return None,
+    })
+}

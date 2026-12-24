@@ -170,7 +170,7 @@ fn a_robot_that_stands_still_is_an_asset_with_its_hull() {
 fn the_topic_names_every_word_and_is_in_the_list() {
     let s = relay_art::spec::topic("robots").unwrap();
     for w in KINDS.iter().chain(&ACTS).copied().chain(mech::paint::COATS.iter().map(|c| c.0)).chain(mech::paint::GLOWS.iter().map(|c| c.0)) { assert!(s.contains(w), "{w}") }
-    assert!(relay_art::spec::TOPICS.contains("robots") && relay_art::spec::CORE.contains("robots"));
+    assert!(relay_art::spec::TOPICS.contains("robots") && relay_art::spec::topic("core").unwrap().contains("robots ("));
 }
 
 /// How far a point is from a triangle.

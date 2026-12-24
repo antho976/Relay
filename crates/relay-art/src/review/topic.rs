@@ -22,13 +22,13 @@ art_trace(path, figure?, reference="refs/knight.png", joints={"head": [x, y], "u
   Copies a design off the picture: lines you draw on it come back as places on the body, to give as they are to f.line, f.cord, f.panel,
   f.wear(pulls=) and at=. "!" is a corner. clip= time= the pose the picture is in. joints: four or more, the camera is found from them (off_px: how well);
   camera=(from an answer) keeps it for the next. on=["Suit"]: only what lies on that. from="upperarm_l": `points` too, metres from
-  that joint, to cut a solid's outline. Trace on the body with its suit and helmet, before what hangs over them. Look at the picture it gives.
+  that joint, to cut a solid's outline. Trace on the body with its suit and helmet, before what hangs over them.
   Then one detail at a time beside the reference: art_render(name=.., crop=[left, top, wide, high], zoom=3, beside="refs/knight.png").
 art_review(path, asset?, platform?="mobile"|"switch"|"console"|"pc", accept?)
   Every check there is, and: back_faces z_fight shading texel_uneven one_shine flat_paint never_seen buried (a plate half under its robe) real_size pivot_off lod_outline
   through and comes_off (parts against each other over the clips) melts one_tone (at game size) mirrored platform. At most ten findings,
   worst first: part, what is seen, the fix, `also` where else. stops: it is not done with that. One sheet: all sides, close where it is
-  worst (numbered as the findings), and as small as in the game. LOOK at the sheet: no check knows what you meant.
+  worst (numbered as the findings), and as small as in the game. LOOK at it: no check knows what you meant.
 art_brief(path, asset, set={"reference": "refs/x.png", "must": ["halo ring behind the head", "gold trim on the robe"],
           "size": [w, d, h], "tris": 60000, "clips": ["Walk"], "score": {"all": 70, "shape": 80}})   kept in art.brief.json, in git
   met={"halo": {"part": "halo"}}     a proof that is there and can be seen: part, material, bone, clip, or region (of the match: colour 60, detail 50)
@@ -43,12 +43,11 @@ Measuring parts and bodies, art_query(path, q); parts by name (as added), materi
   {"see": "belt", "turn": 30, "tilt": 10}   whether and how much of it is seen from there, and what is before it
 ```
 f = Figure("SK_Guard")
-f.human(height=1.8, tris=8000)
-plate = solid.ball((.085, .1, .075), seg=24).cut(solid.box((.4, .4, .2), at=(0, 0, -.115)))
-f.add(plate, "Gold", at="upperarm_l+.02,0,.03", bone="upperarm_l", both=True)
-halo = solid.cyl(.2, .012, rot=(90, 0, 0), seg=48).cut(solid.cyl(.17, .1, rot=(90, 0, 0), seg=48))
+f.human(tris=8000)
+f.add(solid.ball(.08), "Gold", at="upperarm_l+.02,0,.03", bone="upperarm_l", both=True)
+halo = solid.cyl(.2, .012, rot=(90, 0, 0)).cut(solid.cyl(.17, .1, rot=(90, 0, 0)))
 f.add(halo, "Gold", at="head+0,.13,.12", bone="head")
 f.done()
 ```
-then art_brief("art/guard.star", "SK_Guard", set={"must": ["halo behind the head", "a plate on each shoulder"]}); art_review;
-art_brief("art/guard.star", met={"halo": {"part": "halo"}, "plate": {"part": "plate"}}); art_export."##;
+then art_brief("art/guard.star", "SK_Guard", set={"must": ["halo behind the head"]}); art_review;
+art_brief("art/guard.star", met={"halo": {"part": "halo"}}); art_export."##;

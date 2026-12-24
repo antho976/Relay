@@ -121,7 +121,7 @@ fn part(g: &Gun, mat: &str, span: &Span) -> Part {
 pub(crate) fn painted<'v>(args: &Args<'v>, kwargs: &Kw<'v>, heap: Heap<'v>) -> Option<anyhow::Result<Value<'v>>> {
     let g = gun_of(args.items.first().or_else(|| kwargs.get("gun")).copied()?)?;
     let paint = || gun_paint::paint(&g, &of(&g)).into_iter().map(|(n, m)| (n, MatValue(m))).collect::<Vec<_>>();
-    Some(bind("paint", &["gun"], 1, &args.items, kwargs).map(|_| heap.alloc(AllocDict(paint()))))
+    Some(bind("paint", &["gun"], 1, &args.items, kwargs).map(|b| { b.get("gun"); heap.alloc(AllocDict(paint())) }))
 }
 
 const AO: f64 = 0.04;
