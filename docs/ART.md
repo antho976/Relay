@@ -1127,7 +1127,7 @@ bones it is put on, moves by the picture's clock and is as it was after `loop` s
   eddy; what smokes as it goes leaves its smoke behind it, in a still too (0.8 s before it are worked out). `shutter` draws out
   smoke and motes along their way; haze stands still, and only what the camera does blurs it.
 
-Times at 900 x 900 with the PC busy, all of the render: beam 1.4 s, lightning 2.5, stream 2, orb 3.5, shield 2.4, ring 4.3; an aura on a figure 4 to 9. At 600 x 800, alone: candle 1.2 s, lantern 1.5, torch, campfire and brazier 5 to 6. Leaves, petals, feathers alone 0.5 to 1 s, in a scene 2 to 3.5, blown with a shutter 4.7; a splash 1.5 to 5, a ribbon of water 1 to 3.
+Times at 900 x 900 with the PC busy, all of the render: beam 1.4 s, lightning 2.5, stream 2, orb 3.5, shield 2.4, ring 4.3; an aura on a figure 4 to 9. At 600 x 800, alone: candle 1.2 s, lantern 1.5, torch, campfire and brazier 5 to 6. Leaves, petals, feathers alone 0.5 to 1 s, in a scene 2 to 3.5, blown with a shutter 4.7; a splash 1.5 to 5, a ribbon of water 1 to 3. An explosion works its cloud out first: 20 to 30 s for a picture, and about a minute for its film when it is exported, each once.
 Weak: only an orb and a flame hide what is behind them (of the rest light is added), smoke does not catch their light by its shape, and a stream does not go round what stands in its way.
 
 **What `art_export` brings of them** (`fx/maps.rs`): no film of an orb or a beam but small tiling pictures of what they are made of, by the

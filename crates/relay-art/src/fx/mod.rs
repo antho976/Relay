@@ -173,7 +173,7 @@ impl Now<'_> {
         g.mists.iter_mut().for_each(|m| m.glow *= k);
         g.fires.iter_mut().for_each(|f| f.1 = f.1.map(|x| x * k));
         // What is too bright to look at is shown no brighter than white; what it lights knows how bright it is.
-        (g.cast, g.open) = (self.ask.light * match self.ask.kind { Kind::Orb => 6., Kind::Flame => self.ask.like.casts, Kind::Explosion => 20., _ => 2. }, self.open);
+        (g.cast, g.open) = (self.ask.light * match self.ask.kind { Kind::Orb => 6., Kind::Flame => self.ask.like.casts, Kind::Explosion => 18., _ => 2. }, self.open);
         g
     }
 }

@@ -244,7 +244,7 @@ float4 A = Texture2DSample(Film, FilmSampler, (float2(fmod(k, 8), floor(k / 8)) 
 float3 fire = (X.C * T.g * T.g + X.M * T.b * T.b) * 2.5 * Glow;
 """
 FX_BLAST = FX_BOOM + """float glows = 1 - exp(-1.2 * max(fire.r, max(fire.g, fire.b)));
-return float4(float3(0.17, 0.15, 0.14) * 4.2 * T.r, max(T.a, glows) * X.S(0, 1, (Behind - Ahead) / More.z));"""
+return float4(float3(0.17, 0.15, 0.14) * 3.0 * T.r, max(T.a, glows) * X.S(0, 1, (Behind - Ahead) / More.z));"""
 FX_BLAST_FIRE = FX_BOOM + "return fire;"
 # Smoke or dust that something draws behind it or throws up: a soft card, torn at its edge, that the game lights. More: how
 # old it is.

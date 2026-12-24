@@ -399,7 +399,8 @@ fn lights(a: &FxAsk) -> f32 {
     };
     let ask = FxAsk { light: 1., wind: [0.; 3], bend: 0., time: 0., off: 0., ..a.clone() };
     let eye = straight();
-    // An explosion by its flash.
+    // An explosion by its flash, less what its own smoke keeps of that here: a game's lamp shines through smoke.
+    let through = if a.kind == Kind::Explosion { 0.4 } else { 1. };
     let flash = [blast::when(&ask, 0.04) / ask.round];
     let times: &[f32] = if a.kind == Kind::Lightning { &[1e-3] } else if a.kind == Kind::Explosion { &flash } else { &[0.13, 0.41, 0.67, 0.89] };
     times.iter().map(|t| {
@@ -410,7 +411,7 @@ fn lights(a: &FxAsk) -> f32 {
         }
         let g = n.made().lights();
         0.2126 * g[0] + 0.7152 * g[1] + 0.0722 * g[2]
-    }).sum::<f32>() / times.len() as f32
+    }).sum::<f32>() * through / times.len() as f32
 }
 
 /// What it was asked for, for a game's own particles: metres, seconds and light, Z up.

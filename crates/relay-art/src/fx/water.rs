@@ -617,10 +617,12 @@ mod tests {
         assert!(much(0) < 0.05 && much(14) > 0.08 && much(63) < 0.01, "{} {} {}", much(0), much(14), much(63));
         // None is cut off at a picture's side, or runs into the next.
         for c in 0..many * many { for i in 0..one { for (x, y) in [(0, i), (one - 1, i), (i, 0), (i, one - 1)] { assert_eq!(at(c, x, y)[3], 0, "picture {c} at {x} {y}") } } }
-        // Its right side looks to the right.
-        let (mut l, mut r) = ([0f32; 2], [0f32; 2]);
-        for i in 0..one * one { let (x, y) = (i % one, i / one); let p = at(14, x, y); if p[3] > 127 { let s = if x < one / 3 { &mut l } else if x > one * 2 / 3 { &mut r } else { continue }; s[0] += p[0] as f32; s[1] += 1. } }
-        assert!(l[0] / l[1] < 110. && r[0] / r[1] > 145., "{} {}", l[0] / l[1], r[0] / r[1]);
+        // Its right side looks to the right: at its foot, where it is a wall. Higher up its inside is seen, and threads are round.
+        let there: Vec<[usize; 2]> = (0..one * one).map(|i| [i % one, i / one]).filter(|[x, y]| at(8, *x, *y)[3] > 127).collect();
+        let [(x0, x1), (y0, y1)] = [0, 1].map(|k| (there.iter().map(|p| p[k]).min().unwrap(), there.iter().map(|p| p[k]).max().unwrap()));
+        let side = |on: fn(f32) -> bool| { let s: Vec<f32> = there.iter().filter(|p| p[1] * 20 > y1 * 11 + y0 * 9 && on((p[0] - x0) as f32 / (x1 - x0) as f32)).map(|p| at(8, p[0], p[1])[0] as f32).collect(); s.iter().sum::<f32>() / s.len() as f32 };
+        let (l, r) = (side(|x| x < 0.3), side(|x| x > 0.7));
+        assert!(l < 100. && r > 155., "{l} {r}");
     }
 
     #[test]

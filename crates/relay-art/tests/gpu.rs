@@ -363,6 +363,8 @@ fn effects_are_the_same() {
         ("rain, and an orb in it", vec![(fx(serde_json::json!({"kind": "rain"})), stands(&[[0.; 3]]), Vec::new()), orb()], haze, glossy.clone(), None, true, false),
         ("dust that goes", vec![(fx(serde_json::json!({"kind": "dust", "glow": 12, "many": 3})), goes(&[[0.; 3]], [0.; 3]), Vec::new())], no_air, glossy.clone(), None, true, false),
         ("behind glass", vec![orb(), beam()], no_air, Material { glass: 1., rough: 0., color: [1.; 3], ..Default::default() }, None, true, false),
+        ("an explosion's sparks, arms and dust", vec![(fx(serde_json::json!({"kind": "explosion", "size": 1.6})), stands(&[[-0.9, -0.5, -0.9]]), Vec::new())], no_air, glossy.clone(), None, true, false),
+        ("a splash", vec![(fx(serde_json::json!({"kind": "splash", "size": 1.2})), stands(&[[-0.9, -0.5, -0.9]]), Vec::new())], no_air, glossy.clone(), None, true, false),
         ("effects on nothing", vec![orb(), beam()], no_air, glossy, None, false, false),
     ] {
         let mats = [[Material { color: [0.7; 3], rough: 0.8, ..Default::default() }.ready()], [m.ready()]];

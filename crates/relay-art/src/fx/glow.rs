@@ -604,7 +604,8 @@ impl Glow {
     /// Places in it, and what each gives every way.
     fn gives(&self) -> Vec<(V3, V3)> {
         let mut some: Vec<(V3, V3)> = Vec::new();
-        for l in self.lines.get(self.lines.len() / 2).into_iter().flatten() {
+        // What hides is a thing and gives nothing.
+        for l in self.lines.get(self.lines.len() / 2).into_iter().flatten().filter(|l| l.hides <= 0.) {
             let long = len(sub(l.at[1], l.at[0]));
             let r = (l.r[0] + l.r[1]) / 2.;
             let c = mul(add(l.c[0], l.c[1]), 0.5);

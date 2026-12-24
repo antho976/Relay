@@ -123,15 +123,16 @@ pub fn blast(n: &Now) -> Glow {
         if k == n.here.len() / 2 {
             // What burns is in the cloud, which shows it; what is near is lit from the cloud's outside.
             let burns = step(0., 0.05, t) * (1. - step(0.35, 1.05, t));
-            let (r, up) = (0.18 + 0.26 * (1. - (-4. * t).exp()), 0.24 * t);
+            // Just out of it, or its own smoke would hide what they give.
+            let (r, up) = (0.32 + 0.23 * (1. - (-12. * t).exp()), 0.24 * t);
             let c = mul({ let f = fire(a); std::array::from_fn(|i| (f[0][i] + f[1][i]) * 0.5) }, 0.45 * a.size * a.size * burns * a.smoke.min(1.) / 18.);
             g.fires = (0..18).map(|i| {
                 let z = 1. - 1.55 * (i as f32 + 0.5) / 18.;
                 let (s, co) = (i as f32 * 2.399_963).sin_cos();
-                let q = (1. - z * z).sqrt();
-                let mut p = put([r * q * co, r * q * s, r * z + up]);
-                p[2] = p[2].max(foot[2] + 0.04 * a.size);
-                (p, c)
+                // Those that would be in the ground stand on it, as far out as the cloud goes there.
+                let z = (r * z).max(0.04 - OVER - up);
+                let q = (r * r - z * z).max(0.).sqrt();
+                (put([q * co, q * s, z + up]), c)
             }).collect();
         }
         g.lines.push(out);
