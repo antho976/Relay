@@ -239,7 +239,7 @@ fn above(v: f64, what: &str) -> anyhow::Result<f64> {
     if v > 0. { Ok(v) } else { anyhow::bail!("{what} should be above zero, is {v}") }
 }
 
-const KINDS: [(&str, Kind); 21] = [
+const KINDS: [(&str, Kind); 22] = [
     ("smooth", Kind::Smooth), ("fbm", Kind::Fbm), ("ridge", Kind::Ridge), ("cells", Kind::Cells), ("cracks", Kind::Cracks), ("spots", Kind::Spots), ("fibres", Kind::Fibres), ("wood", Kind::Wood),
     ("scratches", Kind::Scratches), ("weave", Kind::Weave), ("warp", Kind::Warp), ("knit", Kind::Knit), ("bricks", Kind::Bricks), ("brick", Kind::Brick), ("grain", Kind::Fibres),
     ("grit", Kind::Grit), ("crystals", Kind::Crystals), ("facets", Kind::Facets), ("rings", Kind::Rings), ("knots", Kind::Knots), ("end", Kind::End), ("veins", Kind::Veins),
