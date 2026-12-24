@@ -564,6 +564,15 @@ impl Engine {
             } else if person {
                 if let Some(h) = &mut whole.human { h.tris = h.tris.max(FINE) }
             }
+            if r.human.is_some() {
+                // Fine and plain triangles under a garment's edge do not end at the same place: what is left of the
+                // plain skin there would find none of the fine. So of the fine one nothing is taken away.
+                whole.clothes.iter_mut().for_each(|c| c.hide = false);
+                whole.plates.iter_mut().for_each(|p| p.hide = false);
+                whole.parts.iter_mut().for_each(|p| p.hide = false);
+                whole.shoes.iter_mut().for_each(|s| s.hide = false);
+                whole.gloves.iter_mut().for_each(|g| g.hide = false);
+            }
             // The fine one is kept too: its paint is changed more often than it is.
             let key = *blake3::Hasher::new().update(b"fine").update(&[u8::from(t.light)]).update(&body_key).finalize().as_bytes();
             let kept = self.bodies.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, b)| b.clone());
