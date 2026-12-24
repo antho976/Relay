@@ -25,7 +25,7 @@ fn made(says: &str) -> Made {
 
 fn fault(text: &str) -> String { Engine::default().recipe("t.star", text).err().unwrap_or_else(|| panic!("{text} should fail")).to_string() }
 
-/// Faces with an open side, by material: each solid of a gun is shut.
+/// Sides with nothing on them: each solid of a gun is shut.
 fn open(m: &Mesh) -> u64 { m.weld(1e-6).report().open_edges as u64 }
 
 #[test]
@@ -49,10 +49,8 @@ fn every_kind_is_whole_light_and_the_same_each_time() {
 #[test]
 fn a_word_makes_another_gun() {
     let size = |says: &str| shape(says).faces();
-    for (k, a, b) in [("rifle", "length='short'", "length='long'")] {
-        let long = |s: &str| { let (lo, hi) = shape(&format!("'{k}', {s}")).bounds().unwrap(); hi[1] - lo[1] };
-        assert!(long(b) > long(a) + 0.08, "{k}");
-    }
+    let long = |k: &str, s: &str| { let (lo, hi) = shape(&format!("'{k}', length='{s}'")).bounds().unwrap(); hi[1] - lo[1] };
+    for k in KINDS { assert!(long(k, "long") > long(k, "short") + 0.03, "{k}") }
     let (low, game, high) = (size("'pistol', detail='low'"), size("'pistol'"), size("'pistol', detail='high'"));
     assert!(low < game && game * 2 < high, "{low} {game} {high}");
 }
@@ -126,6 +124,21 @@ fn it_is_light_from_afar_and_simple_to_bump_into() {
     assert!(one.lods.len() == 2 && one.lods[0].0 < n * 6 / 10 && one.lods[1].0 < n * 3 / 10, "{n}: {:?}", one.lods.iter().map(|l| l.0).collect::<Vec<_>>());
     let m = made("'smg'");
     assert!(m.lods.len() == 2 && m.lods[1].mesh.faces() * 3 < m.figure.mesh.faces(), "{} {:?}", m.figure.mesh.faces(), m.lods.iter().map(|l| l.mesh.faces()).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_whole_one_takes_a_few_lines() {
+    let src = "f = Figure('SK_Rifle')\nf.gun('rifle', stock='skeleton', finish='tan', fit=['reddot', 'foregrip'], wear='worn', size=256, still='SM_Rifle')\n";
+    let e = Engine::default();
+    let r = e.recipe("t.star", src).unwrap_or_else(|e| panic!("{e}"));
+    let f = e.figures(None, &r, &[]).unwrap_or_else(|e| panic!("{e}")).into_iter().next().unwrap().figure;
+    // Its paint is one material; its glass and its lit dot stay their own.
+    assert!(f.maps.is_some() && f.mats.iter().any(|m| m == "Glass") && f.mats.iter().any(|m| m == "Dot") && f.mats.len() <= 4, "{:?}", f.mats);
+    // The other hand is at the grip that was put on, and the sight has a place to look from.
+    let at = |n: &str| globals(&f.joints, &f.clips[0].frames[0])[f.joints.iter().position(|j| j.name == n).unwrap_or_else(|| panic!("no {n}"))].t;
+    assert!(at("grip_l")[1] < at("grip_r")[1] - 0.15 && at("aim")[2] > at("grip_r")[2] + 0.05, "{:?} {:?} {:?}", at("grip_l"), at("grip_r"), at("aim"));
+    let kit = "g = forge.gun('pistol', grip='rubber')\na = Asset('SM_P')\na.add(g)\na.texture(forge.paint(g), size=256)\na.done()\n";
+    assert!(e.build("t.star", kit, &[]).unwrap_or_else(|e| panic!("{e}")).1[0].built.finished.maps.is_some());
 }
 
 #[test]

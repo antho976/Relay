@@ -106,7 +106,7 @@ impl Bench {
 
     /// The bow round a trigger: outline and hole, from the side.
     pub fn guard(&mut self, bone: &'static str, mat: &'static str, outer: &[Q], hole: &[Q], half: f64) {
-        let g = self.mill(outer, &[hole.to_vec()], [-half, half], (half * 0.42).min(1.7));
+        let g = self.mill(outer, &[hole.to_vec()], [-half, half], (half * 0.42).min(1.5));
         self.rubbed(bone, mat, 0.25, g);
     }
 

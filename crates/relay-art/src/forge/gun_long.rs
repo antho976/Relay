@@ -168,8 +168,8 @@ pub fn rifle(g: &Gun, b: &mut Bench) -> Mounts {
     b.add("gun", "Steel", cut(lid, vec![b.mill(&rect(108., -18., 154., -11., 1.5), &[], [-20., -16.8], 0.)]));
     let hinge = b.rod([99., -16.4, -7.6], To::Ahead, 1.5, 64., 0.3);
     b.add("gun", "Bright", hinge);
-    let help = b.turned(&[[0., 0.], [6.4, 0.], [6.4, 13.], [5.2, 14.4], [0., 14.4]], [62., -12., 4.], To::Back);
-    b.rubbed("gun", "Steel", 0.6, swung(help, [62., -12., 4.], 2, -24.));
+    let help = b.turned(&[[0., 0.], [6.4, 0.], [6.4, 13.], [5.2, 14.4], [0., 14.4]], [62., -14.6, 3.4], To::Back);
+    b.rubbed("gun", "Steel", 0.6, swung(help, [62., -14.6, 3.4], 2, -20.));
     // ---- the bolt, seen through the port, with its handle on the left
     b.joint("bolt", "gun", [130., 0., 0.]);
     let bolt = b.turned(&[[0., 98.], [11.6, 98.], [12.4, 99.], [12.4, 164.], [0., 164.]], [0., 0., 1.], To::Ahead);
