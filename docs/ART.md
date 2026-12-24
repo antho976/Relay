@@ -522,10 +522,12 @@ along lines, with every corner of it laid out flat as it is drawn, so ornament a
 - **Hung things** (`charm.rs`: `forge.tassel`, `forge.medallion`) hang plumb from the belt as a scabbard does, or sit at the side of a hat.
 - **What a belt carries** (`carry.rs`). A pouch, a flask and a quiver have loops that go over the belt, and hang from it as a scabbard does.
   With a plate `belt` on, they hang from that and not at the bone's height (`mount.rs`, `Ground::at_belt`), and lean out until they are clear of the
-  tassets under them (`Ground::clear`); more than 60 mm of that is an error that names the plate.
+  tassets under them, and stand off until what is over the belt is clear of the trunk (`Ground::clear`); more than 60 mm of that is an error that names the plate.
 - **Gauges** (`gauge.rs`). A dial's lines, numbers and name, a knob's skirt and white line, a switch's plate: `scale=(from, to, every)` is all one says.
-  The print stands clear of the knob, whose size it is laid out by.
+  The print stands clear of the knob, whose size it is laid out by; the name is over it, or far enough below that the knob does not hide it from above.
 - **Said when it is left out** (`loose.rs`): `unfastened` is a sheet of metal that lies on something larger with no nail, rivet, screw or small part near.
+- **Cut and chipped.** `tex.engrave(how="cut")` with no `metal=` is grooves in the metal's own colour, bright at the lips the graver left and black where the
+  wax stays; `metal="gold"` lays gold in them. Paint on steel and iron goes in torn chips, with a rim of red primer and bright metal inside.
 - **Where it wears.** What a hand holds, a chape that drags and the lip of a hasp say so in a point layer (`mark:use`), which the ready materials wear
   first; an edge in the shelter of something else wears last. Blows dent what is a sheet, an armour's plates and a helmet (`mark:beaten`),
   and no blade; dirt keeps to the few millimetres round a rivet's head and along a rolled edge, where no cloth gets at it. `a.used(at, r=)` says the same of any asset, a point or a line, and is read a
@@ -538,6 +540,7 @@ along lines, with every corner of it laid out flat as it is drawn, so ornament a
 - **The edge of mail** (`rig/rings.rs`): `f.wear` in a stuff named mail hangs a row of real rings in each hem, 54 triangles a ring; the woven ones are in
   the fine tile. Under a whole suit of plates no hem is seen, so there it is only done when asked (`rings=True`).
 - **What a picture says**: the notes of a render name an empty grip, an end that stops in the air and metal that nothing holds, as the build does.
+- **A lamp's glass** (`lamp.rs`): `forge.chimney` is blown, a wall with a bead at each lip, and stands in a gallery whose springs lean on it.
 - **Boards** (`wood.rs`). `forge.boards` and `forge.chest` are put together from boards, each a part of the asset by itself: the wood's grain is laid along
   the longest way of a part, so it runs along each board and its end grain shows only where that was sawn. Corners are worn unevenly; a broken
   board ends in splinters on both sides of the gap (`mark:broken`: pale, dry, all fibres). The walls of a chest pass each other's ends row by row.

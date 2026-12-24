@@ -272,11 +272,8 @@ fn nearest(m: &Map, line: &Line, reach: f32) -> Vec<(u32, f32, f32)> {
     out
 }
 
-/// The water's height at each step, its level stretches, its falls, and where it begins and ends.
-type Levels = (Vec<f32>, Vec<(f32, f32)>, Vec<Leap>, [f32; 2]);
-
 /// How high the water is down its course: level stretches with falls between them.
-fn stepped(z: &[f32], step: f32, width: f32, falls: Option<u32>, seed: u32) -> Levels {
+fn stepped(z: &[f32], step: f32, width: f32, falls: Option<u32>, seed: u32) -> (Vec<f32>, Vec<(f32, f32)>, Vec<Leap>, [f32; 2]) {
     let n = z.len();
     let long = step * (n - 1) as f32;
     let drop = z[0] - z[n - 1];
