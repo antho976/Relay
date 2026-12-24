@@ -505,17 +505,18 @@ pub fn ceiling(s: &mut Shop, p: &Piece) {
             s.block("Wood", [0.002, -0.11, -0.37], [w - 0.002, 0.11, -0.165], &Cut { bevel: 0.012, ..c });
             s.block("Iron", [-0.045, -0.118, -0.378], [0.045, 0.118, -0.160], &Cut { bevel: 0.002, rough: 0., bulge: 0., grain: 0, knock: 0. });
             for z in [-0.31, -0.22] { for x in [-0.024, 0.024] { s.stud("Iron", [x, 0.118, z], [0., 1., 0.], 0.009, 0.006); s.stud("Iron", [x, -0.118, z], [0., -1., 0.], 0.009, 0.006) } }
-            s.board("Dark", [0., 0., 0.03], [w, d, t]);
+            s.board("Dark", [-0.2, -0.2, 0.03], [w + 0.2, d + 0.2, t]);
         }
         "stone" => {
-            s.board("Mortar", [-0.06, -0.06, 0.024 + 0.0004 * f64::from(sd % 5)], [w + 0.06, d + 0.06, t]);
+            // It lies on the walls, so that no light comes in over them.
+            s.board("Mortar", [-0.2, -0.2, 0.024 + 0.0004 * f64::from(sd % 5)], [w + 0.2, d + 0.2, t]);
             let c = s.cut;
             let n = (d / 0.5).round().max(1.) as usize;
             for i in 0..n { let (a, b) = (d * i as f64 / n as f64, d * (i + 1) as f64 / n as f64); let mut x = 0.; while x < w - 1e-6 { let mut e = x + s.w.d.from(0.6, 1.1); if w - e < 0.35 { e = w } let q = s.w.d.from(-0.01, 0.012); s.block("Rock", [x + 0.004, a + 0.004, q], [e - 0.004, b - 0.004, 0.06], &c); x = e } }
         }
         "tile" => {
             // Panels hung in a grid of metal, one of them a lamp.
-            s.board("Dark", [0., 0., 0.10], [w, d, t.max(0.12)]);
+            s.board("Dark", [-0.2, -0.2, 0.10], [w + 0.2, d + 0.2, t.max(0.12)]);
             let (nx, ny) = ((w / 0.5).round() as usize, (d / 0.5).round() as usize);
             let (ux, uy) = (w / nx as f64, d / ny as f64);
             for i in 0..nx { s.board("Skirt", [i as f64 * ux - 0.012, 0., -0.004], [i as f64 * ux + 0.012, d, 0.004]) }
@@ -529,7 +530,7 @@ pub fn ceiling(s: &mut Shop, p: &Piece) {
             } }
         }
         "deck" => {
-            s.board("Dark", [0., 0., 0.05], [w, d, t]);
+            s.board("Dark", [-0.2, -0.2, 0.05], [w + 0.2, d + 0.2, t]);
             let o = cut8(w - 0.016, d / 2. - 0.17, 0.05);
             for (y, _) in [(d * 0.25 - 0.045, 0), (d * 0.75 + 0.045, 1)] { s.on(at([w / 2., y, 0.]), |s| s.plate("Panel", &o, 0., 0.045, 0.0, 0.004)) }
             // A trough of light down its middle, pipes beside it.
@@ -541,7 +542,7 @@ pub fn ceiling(s: &mut Shop, p: &Piece) {
             for y in [0.10, 0.155] { let r = 0.018; s.bar("Steel", &[[0., y, -0.024], [w / 2., y, -0.024], [w, y, -0.024]], r, 12); for i in 0..2 { let x = w * (i as f64 + 0.5) / 2.; s.board("Dark", [x - 0.012, y - 0.026, -0.030], [x + 0.012, y + 0.026, 0.004]) } }
         }
         _ => {
-            s.board("Dark", [0., 0., 0.10], [w, d, t.max(0.12)]);
+            s.board("Dark", [-0.2, -0.2, 0.10], [w + 0.2, d + 0.2, t.max(0.12)]);
             if p.style == "worn" {
                 let age = p.age;
                 let on = move |x: f64, y: f64| { let e = x.min(w - x).min(y).min(d - y); 0.50 - 0.22 * age - (n2(x, y, 0.55, 51 + sd) + n2(x, y, 0.16, 52 + sd) * 0.45 + n2(x, y, 0.06, 53 + sd) * 0.2) + ((0.14 - e) * 3.).max(0.) };

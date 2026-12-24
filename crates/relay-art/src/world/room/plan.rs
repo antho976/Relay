@@ -56,6 +56,19 @@ impl Plan {
         self.put(name, p, &at, size)
     }
 
+    /// A passage outside the east wall, behind its hole `k`, with a light in it: what is seen through bars.
+    fn passage(&mut self, k: usize) {
+        let (w, d, h) = (self.w + THICK, self.d, self.h);
+        for (i, j) in [k.wrapping_sub(1), k, k + 1].into_iter().filter(|j| *j < 9).enumerate() {
+            let y = d - 2. * (j + 1) as f64;
+            for (name, at) in [(format!("Wall{}", i % 3 + 1), [w + 2., y + 2., 0., -90.]), (format!("Floor{}", i % 3 + 1), [w, y, 0., 0.]), (format!("Ceiling{}", i % 2 + 1), [w, y, h, 0.])] {
+                if let Some(it) = self.items.iter_mut().find(|i| i.name == name) { it.at.push(at) }
+            }
+        }
+        let lamp = self.piece("lamp", "wall");
+        self.put("Sconce", lamp, &[[w + 2., d - 2. * k as f64 - 0.35, 1.62, -90.]], 1024);
+    }
+
     /// Walls round it, a floor and a ceiling. `holes`: the side, which 2 m of it, and the door or window there.
     fn shell(&mut self, made: [&str; 3], holes: &[(Side, usize, &str)], tint: Option<Rgb>) {
         let mut solid: Vec<[f64; 4]> = Vec::new();
@@ -147,7 +160,7 @@ fn cam(from: D3, to: D3, lens: f64) -> Value { json!({"camera": {"from": from, "
 pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
     let [w, d] = size;
     let night = json!({"top": "#0b1424", "horizon": "#1f3350", "ground": "#0a0c10", "power": 0.6});
-    let day = json!({"top": "#7fa6d8", "horizon": "#dfe9f2", "ground": "#8a8a80", "power": 1.6});
+    let day = json!({"top": "#7fa6d8", "horizon": "#dfe9f2", "ground": "#8a8a80", "power": 3.2});
     match kind {
         "tavern" => {
             let mut p = Plan::new("medieval", size, seed);
@@ -248,6 +261,7 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
         "cell" => {
             let mut p = Plan::new("medieval", size, seed);
             p.shell(["stone", "flagstone", "stone"], &[(Side::N, 0, "barred"), (Side::E, 1, "bars")], None);
+            p.passage(1);
             let bed = Piece { fill: 1., ..p.piece("bed", "pallet") };
             let bd = bed.size[0] / 2.;
             p.put("Pallet", bed, &[[bd + 0.06, d - 1.15, 0., 0.]], 2048);

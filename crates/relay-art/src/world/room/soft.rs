@@ -67,7 +67,8 @@ pub fn covers(p: &Piece) -> Vec<(&'static str, Shape)> {
     let [w0, d0, _] = p.size;
     let rail = |w: f64, d: f64, z0: f64, z1: f64| Shape::Solid(Box::new(Solid::Moved { of: Shape::Box { size: [w, d, z1 - z0], bev: 0.006, seg: 2 }, xf: Xf::translate([0., 0., (z0 + z1) / 2.]) }));
     match (p.kind.as_str(), p.style.as_str()) {
-        ("bunk" | "pallet", _) => {}
+        ("bunk", _) => {}
+        ("pallet", _) => on.push(rail(w0 + 0.034, d0 + 0.02, 0., 0.150)),
         (_, "medieval") => on.push(rail(w0 - 0.036, d0 - 0.18, 0.24, 0.424)),
         (_, "modern") => on.push(rail(w0 + 0.004, d0 - 0.05, 0.165, 0.297)),
         (_, "worn") => on.push(rail(w0 - 0.050, d0 - 0.06, 0.33, 0.376)),
