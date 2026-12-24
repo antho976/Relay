@@ -254,6 +254,11 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   `motion.rs` is what such a body does by itself in every gait and act: shoulder blades that ride with the forelegs, wrists and hocks that
   fold in the swing, a neck that nods, a tail that follows, ears that go back at a gallop, wings that lie shut along the flanks and spread
   for a roar or a leap; and `fly()` on its own wings. A hoofed animal's back bends less in the gallop than a dog's.
+- **Bone that grows out of skin.** `crust()` strews plates in space and brings them down onto the skin
+  (`src/rig/graft/crust.rs`), so a body of few triangles and the fine one its pictures are made of have the
+  same. The skin itself is made finer there and moved out; each plate hangs on the bone that has most of it
+  and stays stiff, the cracks take up the bend. What is bone and what is sore skin is painted on the skin's
+  own material from marks the mesh carries, so the edge is sharp at any count of triangles.
 - **Joints that keep their shape.** `twist()` adds helper bones under the limbs (`lowerarm_twist_01_l`,
   `calf_half_l`), hands them part of the skin and writes their motion into every clip, so a game needs
   no rig code for them. A pose a game makes itself (its own IK, a ragdoll) does not move them; there
