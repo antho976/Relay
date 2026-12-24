@@ -1049,6 +1049,7 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
 - **Trees from words** (`world/tree.rs`). Every kind is the same growth (places that want light, each joined to the nearest wood)
   with other numbers; `crown=` says where those places are and `leaf=` what hangs on them. A flat crown gets a few great limbs first, or
   it would be a broom. A trunk that winds is drawn as strands and has three rings where others have one.
+  A broad crown's leaves stand in clumps (`Wood::clumps`), each lit as a dome of its own, with sky between them; a taller tree has more leaves, hardly larger ones.
 - **Leaves** nobody painted are `foliage`, `needles` or `petals` (`tex/stuff.rs`): each lies between two colours by the B of its
   vertex colour, and light comes through (`KHR_materials_diffuse_transmission`, two-sided foliage in Unreal).
 - **Water** (`world/course.rs`, `world/water.rs`, `tex/water.rs`, `render/water.rs`). A land's streams, pools and paths are laid into its
@@ -1072,9 +1073,13 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
   run down (`root=`) into the rock it is put `on=`, an aqueduct is piers and rows of arches with one end broken. They take the same `Stone`, `Carved` and `Slate` covers.
 - **What took long is kept on disk** (`shelf.rs`): a part's mesh or a cover's tile that took more than a quarter of a second, by its key
   and the build of the program that made it, under the cache's cap. A large place opens again in seconds after a restart.
-- **Beds** (`world/bed.rs`): flowers, moss, fallen leaves and a fallen trunk that lie, vines and dead roots that come over an edge along x.
+- **Beds** (`world/bed.rs`): flowers, moss, fallen leaves, a fallen trunk and a broken one that stands (`snag`), vines and dead roots that come over an edge along x.
+  A `meadow` (`world/meadow.rs`) is blades, flat leaves and dry stalks in one tuft, two materials.
+- **A mount** (`massif.rs`, `Body::steps`) goes up in buttresses, each with ledges at heights of its own and gullies between, so that a castle put `on=` it runs down
+  into it and trees strewn `on=` it with `slope=(0, 34)` find where to stand.
 - **Town houses** (`world/house.rs`): walls floor by floor, a roof, doors and shutters are `kit.rs` pieces moved into place; sashes, jetties, lamps and
-  chimney pots are its own. **Rows** (`Place::Row`) put things edge to edge by how wide each is at a man's height, and are `put()`s from there on.
+  chimney pots are its own. Behind a window is a room (`Room`, a lamp in it when lit) and the glass is a pane with `depth=0`, so its light falls on the street.
+  What stands before a wall is `world/yard.rs`: `world.goods()` heaps the props of `world/prop.rs` so that none is in another. **Rows** (`Place::Row`) put things edge to edge by how wide each is at a man's height, and are `put()`s from there on.
 - **By what was strewn.** `on=`, `near=` and `off=` of a strewing may name copies too (`Many`): each is drawn as one and then a place on it, and what is
   near is found by squares of the map. Things that stand are held by their own triangles and a turn, once for all of one asset.
 - **What the ground hides** (`place::behind`): a thing that was put and that the eye does not see for the land is said, with the `up=` that sees it.
@@ -1082,6 +1087,11 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
   strewn stands in the eye or round it (`CLEAR`).
 - **Rain** (`Cover::rain`, set for all by `p.rain`): wet by how a surface faces, then water in what lies deep in the stuff, then puddles by a noise. The same lines are
   in `render/cover.rs`, `gpu/wgsl/cover.wgsl` and `unreal_py/art_grown.py`. What is no cover is only darker and smoother, in renders; in Unreal it stays dry.
+- **Many lamps** (`render/lamps.rs`): what glows is taken apart where it lies apart, each lantern and window a lamp of its own, on copies too (131,072 at most). A place
+  looks at 14 branches of a tree over them, the near ones opened, and goes down the one it picked by how much each side gives there; the way back up says how likely a
+  lamp met by a bounce was. A street of 200 lamps has no specks at the samples a day has. The graphics card aims by material and hands a picture with more than 8 lamps on copies to the processor.
+- **How light a place is shown** (`render/meter.rs`): measured on a picture 96 wide of the whole view, whatever part or size is drawn, and gone .42 of the way to a
+  day's at a low sun and .78 at a high one (`"meter": 0..1`, 0 off; `"exposure"` goes on top). The answer says it as `metered`, in stops. A film keeps what its first picture found.
 - **Local exposure** (`render/local.rs`): means of light among what is near in the picture and in brightness, brought toward the middle grey. On under a sky, as
   Unreal has it on.
 - A tile named `T_Bark` lies on the material `Bark` in a render when nothing else is said of it, as it does in a game.

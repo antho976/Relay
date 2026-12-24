@@ -562,6 +562,7 @@ crop      [left, top, wide, high], pixels of size or shares of it: that part alo
 floor     "shadow" (only what falls on it) | colour or mat (paper curving up behind) | {shadow:0..1, mat, curve, z}
 background "clear" (default, real alpha, glass too) | colour | "env"
 tone      neutral (colours as given) | agx (film) | aces (the usual under a sky=) | plain (Blender's Standard: strong gold and pink). exposure=stops, bloom=.3
+          under a sky= the eye opens in a wood and closes on snow, by day more than at dusk (meter=0..1, 0 off; `metered` in the answer), and exposure= goes on top
 mood haze fog smoke rays motes halo vignette grade: art_spec("atmosphere"). mood="saint" is a whole look in one word.
 effects   orb beam lightning stream ring trail aura shield flame (candle lantern torch campfire brazier), lit into the picture: effects=[{"kind": "orb", "at": "hand_r"}]: art_spec("effects")
 shutter   .5: blurred by what goes about while the lens is open, half a frame of 1/24 s here (.5 is film's, up to 4). What goes:
