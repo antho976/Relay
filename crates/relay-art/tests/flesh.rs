@@ -183,3 +183,30 @@ fn a_man_can_have_claws_horns_and_no_head() {
     assert_eq!(parts.len(), 21);
     assert!(f.joint("hand_l").is_some() && f.joint("neck_01").is_none());
 }
+
+#[test]
+fn blood_and_dirt_lie_where_they_are_put() {
+    let body = "f = Figure('SK_A')\nf.human(tris=6000)\n";
+    let of = |more: &str| pictures(&made(&format!("{body}{more}f.texture(tex.body(f), size=512)\n"))[0]);
+    let bare = of("");
+    let spatter = "f.stain('blood', at='chest', much=1)\n";
+    let blood = of(spatter);
+    assert_eq!(blood, of(spatter), "the same recipe, the same bytes");
+    let red = |p: &[[u8; 3]]| p.iter().filter(|c| c[0] > 60 && c[1] < c[0] / 4 && c[2] < c[0] / 4).count();
+    assert!(red(&blood[0]) > red(&bare[0]) + 60, "{} {}", red(&blood[0]), red(&bare[0]));
+    let share = apart(&blood[0], &bare[0]);
+    assert!(share < 0.06, "it stays on the chest: {share}");
+    // More is more, and any colour goes.
+    assert!(apart(&of("f.stain('soaked', at='chest', much=.9)\n")[0], &bare[0]) > share);
+    assert!(red(&of("f.stain('blood', at='chest', much=1, color='#3a7a22')\n")[0]) < red(&bare[0]) + 40);
+    // The dead are grey all over, and mud lies on the feet alone.
+    assert!(apart(&of("f.stain('dead', much=1)\n")[0], &bare[0]) > 0.3);
+    let mud = apart(&of("f.stain('mud')\n")[0], &bare[0]);
+    assert!(mud > 0.005 && mud < 0.12, "{mud}");
+    let e = |t: &str| fault(&format!("{body}{t}\nf.texture(tex.body(f), size=256)"));
+    assert!(e("f.stain('blod', at='chest')").contains("did you mean \"blood\""));
+    assert!(e("f.stain('blood')").contains("needs a place"));
+    assert!(e("f.stain('blood', at='chset')").contains("did you mean \"chest\""));
+    assert!(e("f.stain('blood', at='chest', size=900)").contains("0.2 to 8"));
+    assert!(e("f.stain('wet', color='#aa0000')").contains("no color of its own"));
+}

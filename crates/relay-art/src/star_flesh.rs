@@ -105,6 +105,36 @@ pub(crate) fn skin<'v>(f: &mut FigureRecipe, b: &Bound<'v>, heap: Heap<'v>, span
     Ok(())
 }
 
+/// `f.stain(...)`.
+pub(crate) fn stain<'v>(f: &mut FigureRecipe, b: &Bound<'v>, heap: Heap<'v>, span: crate::recipe::Span) -> anyhow::Result<()> {
+    use crate::hide::{places::WORDS, stain::{usual_place, StainRecipe, KINDS}};
+    let kind = b.string("kind", "")?;
+    if !KINDS.contains(&kind.as_str()) {
+        match nearest(&kind, &KINDS) {
+            Some(n) => anyhow::bail!("stain() has no kind {kind:?}; did you mean {n:?}?"),
+            None => anyhow::bail!("stain() has no kind {kind:?}; there are {}. Any other liquid is one of them with color=", KINDS.join(", ")),
+        }
+    }
+    let at = names(b, "at", usual_place(&kind), heap)?;
+    if at.is_empty() || at.iter().any(String::is_empty) { anyhow::bail!("stain({kind:?}) needs a place: at=\"chest\", a list of words, or \"spine_04:.5@20\" with reach= in metres") }
+    for a in &at {
+        if !WORDS.contains(&a.as_str()) && !a.contains([':', '@', '+']) && !f.bones.iter().any(|b| b.name == *a) && (f.human.is_some() || !f.bones.is_empty()) {
+            match nearest(a, &WORDS) {
+                Some(n) => anyhow::bail!("stain() has no place {a:?}; did you mean {n:?}?"),
+                None => anyhow::bail!("stain() has no place {a:?}; there are {}, and any place on a bone, \"spine_03:.5@70\"", WORDS.join(", ")),
+            }
+        }
+    }
+    let reach = b.get("reach").map(|_| b.f64("reach", 0.)).transpose()?;
+    if let Some(r) = reach.filter(|r| !(*r > 1e-3 && *r <= 5.)) { anyhow::bail!("stain() `reach` is in metres round the place, up to 5, not {r}") }
+    let size = b.f64("size", 1.)?;
+    if !(0.2..=8.).contains(&size) { anyhow::bail!("stain() `size` is how large its drops are beside the usual, 0.2 to 8, not {size}") }
+    let color = match b.get("color") { Some(v) => Some(crate::star_tex::color(v, heap, "stain() `color`")?), None => None };
+    if color.is_some() && matches!(kind.as_str(), "wet" | "sweat" | "dead") { anyhow::bail!("stain({kind:?}) has no color of its own; \"soaked\" with color= is a coloured liquid") }
+    f.stains.push(StainRecipe { much: share(b, "much", 0.5, 1.)?, dry: share(b, "dry", if kind == "mud" { 0.6 } else { 0.35 }, 1.)?, turn: b.get("turn").map(|_| b.f64("turn", 0.)).transpose()?, both: b.bool("both", false)?, seed: b.uint("seed", 1, 0)?, on: if b.get("on").is_some() { names(b, "on", "", heap)? } else { Vec::new() }, kind, at, reach, color, size, span });
+    Ok(())
+}
+
 /// A place for what is put on or into a skin: on a bone, so far along it and so far round.
 fn placed(f: &FigureRecipe, b: &Bound) -> anyhow::Result<String> {
     let at = b.string("at", "")?;

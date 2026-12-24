@@ -43,8 +43,9 @@ pub enum Line {
     Thread,
     /// Raised along its whole length, like a cord under the skin.
     Cord,
-    /// Something wet or dry that lies on it.
+    /// Something wet or dry that ran down it, and that was wiped over it.
     Run,
+    Streak,
     /// Drawn on it, with nothing to feel.
     Ink,
 }
@@ -264,7 +265,7 @@ impl Bit {
     /// How far from its middle line it changes anything.
     fn reach(&self) -> f32 {
         let w = self.wide[0].max(self.wide[1]).max(1.5e-4);
-        w * match self.line { Line::Crease => 4.2, Line::Fold => 3.4, Line::Vein | Line::Cord => 1.7, Line::Scar => 2.2, Line::Cut => 5., Line::Thread | Line::Run | Line::Ink => 1.3 }
+        w * match self.line { Line::Crease => 4.2, Line::Fold => 3.4, Line::Vein | Line::Cord => 1.7, Line::Scar => 2.2, Line::Cut => 5., Line::Thread | Line::Run | Line::Streak | Line::Ink => 1.3 }
     }
 }
 
@@ -319,12 +320,24 @@ fn draw((x, faint, b, t): (f32, f32, &Bit, f32), out: &mut [f32; SAYS]) {
             say(Is::Tall, deep * up * ply);
             say(Is::Ink, ease((1.1 - x) / 0.25) * faint);
         }
-        Line::Run | Line::Ink => {
-            let end = ((b.long - along) / wide.max(1e-6)).min(1.);
-            let on = ease((1.05 - x) / 0.3) * faint;
-            say(Is::Tall, deep * (1. - x * x).max(0.).sqrt() * (0.6 + 0.4 * end));
-            say(Is::Ink, on);
+        Line::Run => {
+            let x = x + 0.14 * wave(along / wide / 2.2, b.seed);
+            let t = along / b.long.max(1e-6);
+            say(Is::Tall, deep * (1. - x * x).max(0.).sqrt());
+            // Thin where most of it has gone by.
+            say(Is::Ink, ease((1.05 - x) / 0.3) * faint * (0.72 + 0.28 * wave(along / wide / 5., b.seed + 3).abs().max(t)));
+            say(Is::Red, (1. - x * x).max(0.) * (0.35 + 0.5 * t) * faint);
+            say(Is::Dark, (1. - ((x - 0.86) / 0.2).powi(2)).max(0.) * faint);
         }
+        Line::Streak => {
+            // It breaks up as it runs out: `deep` says how much of it is left.
+            let left = deep.clamp(0., 1.) + 0.42 * wave(along / wide / 3., b.seed) + 0.25 * wave(along / wide / 0.9, b.seed + 1);
+            let on = ease((1.05 - x) / 0.6) * ease((left - 0.16) / 0.45) * faint;
+            say(Is::Tall, 4e-5 * on);
+            say(Is::Ink, on * (0.35 + 0.6 * deep.clamp(0., 1.)));
+            say(Is::Red, on * deep.clamp(0., 1.) * 0.5);
+        }
+        Line::Ink => say(Is::Ink, ease((1.05 - x) / 0.3) * faint),
     }
 }
 
@@ -405,6 +418,9 @@ impl Dot {
                 let q = q / edge(turn, self.seed, 0.1 + 0.25 * chance(self.seed, 7));
                 say(Is::Tall, self.tall * dome(q).sqrt());
                 say(Is::Ink, ease((1.06 - q) / 0.2));
+                // Large ones stand thick in the middle, and what dries gathers at the rim.
+                say(Is::Red, dome(q) * (0.25 + 0.75 * ease(self.r / 0.0045)));
+                say(Is::Dark, (1. - ((q - 0.88) / 0.16).powi(2)).max(0.) * ease(self.r / 0.0012));
             }
         }
     }

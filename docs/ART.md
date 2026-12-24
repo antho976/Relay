@@ -202,6 +202,10 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   time as a height and a tint when the figure is painted. So they cost no triangle, an edit of one makes
   no body again, and without `texture()` there is nothing to see. Finer than a pixel they fade and do
   not shimmer.
+- **Blood, wet and dirt.** `stain()` lays drops, blots, runs, smears, mud, grime, dust, sweat or the
+  greys of the dead over whatever is outermost at a place, skin or cloth (`src/hide/stain.rs`). Drops
+  fly one way or out from the middle, each run is walked down over the surface to a bead, dried ones go
+  brown and flake at the rim. Coats of the picture, so no triangle and no second material.
 - **Mouths, eyes and horns anywhere.** `maw()`, `eye()` and `horn()` work on the finished skin of any
   figure (`src/rig/graft/`): it is made finer there, cut along a line, and the lip, gums and throat are
   sewn on ring by ring, so skin and throat are one closed surface with one set of weights. A maw is as

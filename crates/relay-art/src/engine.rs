@@ -338,7 +338,7 @@ impl Engine {
                 let mut reads = Vec::new();
                 t.high.iter().for_each(|p| crate::solid::files_of(&p.shape, &mut reads));
                 let find = |key: &Key| self.bodies.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| k == key).map(|(_, b)| b.clone());
-                let skins = if r.hides.is_empty() { None } else { Some(&r.hides) };
+                let skins = if r.hides.is_empty() && r.stains.is_empty() { None } else { Some((&r.hides, &r.stains)) };
                 let of = |t: &crate::tex::Texture| hash(&match skins { Some(h) => serde_json::json!([crate::cache::texture_text(t), h]), None => serde_json::json!(crate::cache::texture_text(t)) }, &reads, &[body_key]);
                 let mut key = of(t);
                 let mut kept = find(&key);
@@ -553,6 +553,25 @@ impl Engine {
         // What grew on it or was cut into it has paint of its own, if the recipe gives it none.
         let more = crate::rig::graft::painted(r, t);
         let t = more.as_ref().unwrap_or(t);
+        // Then what lies on all of it, in the recipe's order.
+        let mut lain = None;
+        for h in &r.stains {
+            let (mesh, mats) = high.as_ref().map_or((&figure.mesh, &figure.mats), |h| (&h.0, &h.1));
+            let key = *blake3::Hasher::new().update(serde_json::json!(["stain", h, skins, t.light]).to_string().as_bytes()).update(&body_key).finalize().as_bytes();
+            let kept = self.hides.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, m)| m.clone());
+            let m = match kept {
+                Some(m) => m,
+                None => {
+                    let slot = mesh.u32s("mat").unwrap_or_default();
+                    let is = |i: usize| slot.get(i).and_then(|s| mats.get(*s as usize)).is_some_and(|m| crate::hide::stain::on_it(h, m, &skins));
+                    let m = Arc::new(crate::hide::stain::made(&figure, mesh, hangs.as_deref().unwrap_or(&figure.skin), r.human.as_deref(), h, key, is).map_err(|(at, message)| RecipeError { at, message, fix: None })?);
+                    keep(&self.hides, key, m.clone(), BODIES_KEPT);
+                    m
+                }
+            };
+            lain = Some(crate::hide::stain::filled(lain.as_ref().unwrap_or(t), h, m, &skins));
+        }
+        let t = lain.as_ref().unwrap_or(t);
         let mut f = of(&figure);
         crate::tex::apply(&mut f, high, own, t, r.done.as_ref().map_or(0.1, |d| if d.ao > 0. { d.ao } else { 0.1 }), &self.baked).map_err(wrong)?;
         let was = std::mem::take(&mut figure.look.materials);
