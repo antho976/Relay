@@ -498,17 +498,17 @@ fn files_are_sorted_and_what_cannot_come_is_said() {
     for name in ["Flow", "Wisps", "Skin"] { std::fs::write(own.join(format!("T_FX_{name}.png")), Draw::man(&[]).png(1)).unwrap(); }
     let made = |name: &str, kind: &str, of: &[&str]| json!({"effect": name, "kind": kind, "size_m": 0.24, "pictures": of.iter().map(|one| (one.to_string(), json!(format!("T_FX_{one}.png")))).collect::<serde_json::Map<_, _>>()});
     std::fs::write(own.join("manifest.json"), json!({"effects": [made("Orb", "orb", &["Skin", "Wisps", "Flow"]), made("Flame", "aura", &["Wisps", "Flow"])]}).to_string()).unwrap();
-    let all = written(&own, &[]).unwrap();
+    let all = written(&own, &[], false).unwrap();
     assert_eq!(all.len(), 3);
     let two = plan(&all, "/Game/A", &json!({})).unwrap();
     assert_eq!((two["pictures"].as_array().unwrap().len(), two["effects"].as_array().unwrap().len()), (0, 2));
-    let one = plan(&written(&own, &["Orb".into()]).unwrap(), "/Game/A", &json!({"assets": ["Orb"]})).unwrap();
+    let one = plan(&written(&own, &["Orb".into()], false).unwrap(), "/Game/A", &json!({"assets": ["Orb"]})).unwrap();
     assert_eq!((one["effects"].as_array().unwrap().len(), &one["effects"][0]["effect"], &one["effects"][0]["pictures"]["Skin"]), (1, &json!("Orb"), &json!(own.join("T_FX_Skin.png"))));
     // One that has no picture at all comes when it is asked for, or all are, and not with a picture that lies beside it.
     std::fs::write(own.join("manifest.json"), json!({"effects": [made("Orb", "orb", &["Skin"]), made("Snow", "snow", &[])]}).to_string()).unwrap();
     let names = |files: &[PathBuf], args: Value| plan(files, "/Game/A", &args).unwrap()["effects"].as_array().unwrap().iter().map(|one| one["effect"].as_str().unwrap().to_string()).collect::<Vec<_>>();
-    assert_eq!(names(&written(&own, &[]).unwrap(), json!({})), ["Orb", "Snow"]);
-    assert_eq!(names(&written(&own, &["Snow".into()]).unwrap(), json!({"assets": ["Snow"]})), ["Snow"]);
+    assert_eq!(names(&written(&own, &[], false).unwrap(), json!({})), ["Orb", "Snow"]);
+    assert_eq!(names(&written(&own, &["Snow".into()], false).unwrap(), json!({"assets": ["Snow"]})), ["Snow"]);
     assert_eq!(names(&[own.join("T_FX_Skin.png")], json!({})), ["Orb"]);
     // A figure's ragdoll comes from the manifest beside its file, and a file alone has none.
     let doll = steps_at.join("dolls/SK_Doll.glb");

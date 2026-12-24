@@ -543,7 +543,7 @@ def our_parent(way=""):
     or one of art_grown.py's."""
     path = PARENT + ("_" + way if way else "")
     folder, name = path.rsplit("/", 1)
-    make = DRAWN.get(way, "") + ("g%d" % ARGS["grain"]["library"] if way not in ("Sheer", "Glass") and grain_library() is not None else "")
+    make = DRAWN.get(way, "") + ("g%d" % ARGS["grain"]["library"] if way not in ("Sheer", "Glass") and way not in GROWS and grain_library() is not None else "")
     m = load(path, "material") if asset_exists(path) else None
     if m is not None:
         drawn = tag(m, "RelayDrawn").split(" ")
@@ -580,7 +580,7 @@ def our_parent(way=""):
 
     if way in GROWS:
         GROWS[way](Graph(m, name, new, link))
-        return compiled(m, name, way)
+        return compiled(m, name, way, make)
     uv = new(unreal.MaterialExpressionTextureCoordinate, -1500, 0)
     tiled = new(unreal.MaterialExpressionMultiply, -1300, 0)
     link(uv, "", tiled, "A")
@@ -637,10 +637,10 @@ def our_parent(way=""):
     matte = special_ways(m, way, new, number, link, product, face)
     if matte is not face:
         edit.connect_material_property(matte, "", P.MP_BASE_COLOR)
-    return compiled(m, name, way)
+    return compiled(m, name, way, make)
 
 
-def compiled(m, name, way):
+def compiled(m, name, way, make):
     # Else a body, a mesh drawn many times over or a Nanite one shows the engine's checker.
     for use in ("used_with_skeletal_mesh", "used_with_morph_targets", "used_with_instanced_static_meshes", "used_with_nanite"):
         m.set_editor_property(use, True)
