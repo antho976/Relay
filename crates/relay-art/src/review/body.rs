@@ -109,11 +109,11 @@ impl Body {
         kept(named(&key, text), || {
             let mesh = f.mesh.clone();
             let slot = mesh.u32s("mat").map(<[u32]>::to_vec).unwrap_or_else(|| vec![0; mesh.faces()]);
-            let of = r.filter(|r| f.parts.len() >= r.parts.len() + r.clothes.len() && r.base.is_none()).and_then(|r| mesh.u32s("part").filter(|p| p.len() == mesh.faces()).map(|p| (r, p.to_vec())));
+            let of = r.filter(|r| f.parts.len() >= r.parts.len() + r.clothes.len() + f.hairy.len() && r.base.is_none()).and_then(|r| mesh.u32s("part").filter(|p| p.len() == mesh.faces()).map(|p| (r, p.to_vec())));
             let (mut part, mut parts) = match of {
                 Some((r, part)) => {
                     let n = f.parts.len().max(part.iter().max().map_or(0, |x| *x as usize + 1));
-                    let first = f.parts.len() - r.parts.len();
+                    let first = f.parts.len() - f.hairy.len() - r.parts.len();
                     let worn = f.dress as usize;
                     let parts = (0..n).map(|i| {
                         let mat = f.parts.get(i).cloned().unwrap_or_default();
@@ -196,7 +196,7 @@ impl Body {
 
     /// Whether its recipe painted it: then its colour layer is no colour.
     pub fn painted(&self) -> bool {
-        match &self.file { File::Asset(b) => b.finished.maps.is_some() || !b.finished.worn.is_empty(), File::Figure(f) => f.maps.is_some() }
+        match &self.file { File::Asset(b) => b.finished.maps.is_some() || !b.finished.worn.is_empty(), File::Figure(f) => f.painted().is_some() }
     }
 
     pub fn height(&self) -> f32 {

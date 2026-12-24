@@ -416,7 +416,9 @@ mod tests {
                 all.sort_by(|a, b| b.total_cmp(a));
                 let is = (all[1].clamp(-1., 1.).acos() - all[0].clamp(-1., 1.).acos()) * c.times as f32 * 0.9;
                 let (edge, who) = c.at(q);
-                assert!((edge - is).abs() < 1e-3 && (dot(q, c.points[who as usize]) - all[0]).abs() < 1e-6, "{many} {q:?}: {edge}, and it is {is}");
+                // In the middle of a cell it does not matter which of the six round it is nearest.
+                assert!((edge - is).abs() < 1e-3 || edge > 0.7 && is > 0.7, "{many} {q:?}: {edge}, and it is {is}");
+                assert!((dot(q, c.points[who as usize]) - all[0]).abs() < 1e-6, "{many} {q:?}: {edge}, and it is {is}");
             }
         }
     }

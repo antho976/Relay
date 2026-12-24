@@ -182,9 +182,9 @@ pub fn flat(name: &str) -> Option<Art> {
         "spiral" => {
             for k in 0..3 {
                 let a = k as f64 / 3. * TAU + PI / 2.;
-                let c = at([0.; 2], 0.235, a);
-                v.push(stroke(&curve(110, |t| at(c, 0.018 + 0.192 * t, a + PI - 2.15 * TAU * (1. - t))), |t| 0.012 + 0.013 * t));
-                v.push(blade(at([0.; 2], 0.02, a + 0.6), at([0.; 2], 0.30, a + 1.05), -0.25, 0.022));
+                let c = at([0.; 2], 0.294, a);
+                v.push(stroke(&curve(110, |t| at(c, 0.022 + 0.240 * t, a + PI - 2.15 * TAU * (1. - t))), |t| 0.015 + 0.016 * t));
+                v.push(blade(at([0.; 2], 0.025, a + 0.6), at([0.; 2], 0.375, a + 1.05), -0.25, 0.027));
             }
         }
         "wings" => {

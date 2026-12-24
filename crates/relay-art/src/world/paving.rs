@@ -52,7 +52,7 @@ fn stone(w: &mut Works, part: usize, of: &[D2], high: f64, thick: f64, bevel: f6
     let k = &mut w.parts[part];
     let from = k.tris.len();
     k.rings(&rings, &us, &vs, false);
-    if rings.len() == 3 { k.wear[from + 2 * n..].fill(1.); }
+    if rings.len() == 3 { k.wear[from + 2 * n..].fill(1.) }
     k.cap(&rings[0], of, false);
     k.cap(&rings[rings.len() - 1], if rings.len() == 3 { &inset } else { of }, true);
     right(k, from);

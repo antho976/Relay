@@ -20,6 +20,7 @@ pub mod pack;
 pub mod paint;
 pub mod shot;
 pub mod skin;
+pub mod visage;
 pub mod tone;
 pub mod uv;
 pub mod water;
@@ -96,6 +97,13 @@ fn nought(x: &f64) -> bool {
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Mat {
     pub layers: Vec<Layer>,
+}
+
+impl Mat {
+    /// What colour it is, more or less: that of its first coat.
+    pub fn tone(&self) -> Option<Rgb> {
+        self.layers.iter().find_map(|l| l.color.as_ref()).map(|c| match c { Paint::One(c) => *c, Paint::Ramp(_, c) => c[c.len() / 2] })
+    }
 }
 
 /// Which way green points in the normal map written as a file: down for Unreal, up for Godot.

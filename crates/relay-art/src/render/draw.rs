@@ -5,7 +5,7 @@ use super::ask::{Ask, Back, Floor, ThingAsk};
 use super::crowd::Twin;
 use super::eye::Eye;
 use super::gpu;
-use super::hair::{Hair, Tress};
+use super::hair::{Comb, Tress};
 use super::light::World;
 use super::material::{to_srgb, Material};
 use super::relief::Relief;
@@ -28,8 +28,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Something to draw, read and made of what it is made of.
+#[derive(Clone)]
 pub struct Given {
     pub figure: Arc<Figure>,
+    /// The same with its hair by the strand, for a picture near enough to show one: `figure` has the strips of a game.
+    pub combed: Option<Arc<Figure>>,
     pub mats: Vec<Material>,
     pub ask: ThingAsk,
     /// Where a recipe puts it, before the ask's own place.
@@ -121,8 +124,17 @@ impl Given {
         if self.figure.grooms.is_empty() {
             return Vec::new();
         }
-        let moves = clip.map(|c| self.figure.moves(&self.pose(Some(c), cell).0));
-        self.figure.grooms.iter().map(|g| (&**g, g.posed(moves.as_deref(), g.points()))).collect()
+        let (moves, amounts) = clip.map(|c| self.pose(Some(c), cell)).map_or((None, Vec::new()), |(p, a)| (Some(self.figure.moves(&p)), a));
+        self.figure.grooms.iter().map(|g| (&**g, g.posed_with(moves.as_deref(), &amounts, g.points()))).collect()
+    }
+
+    /// Whether a picture is so near that it shows its hair by the strand: a pixel of it is no wider than a small lock.
+    fn shows_hair(&self, clip: Option<&crate::rig::Clip>, cell: &Cell, eye: &Eye, across: u32) -> bool {
+        let Some(f) = &self.combed else { return false };
+        let xf = self.place(cell);
+        let size = xf.determinant().abs().cbrt() as f32;
+        let own = Given { figure: f.clone(), combed: None, ..self.clone() };
+        own.guides(clip, cell).iter().any(|(g, posed)| posed.points().iter().step_by(23).any(|p| eye.pixel(xf.point(*p), across) < HAIR_SHOWS * size * g.cm / 0.01))
     }
 
     /// Whether it goes about by itself, as a whole.
@@ -143,7 +155,7 @@ impl Given {
 
 /// All the hair of a picture, as fine as a pixel shows: where strands are far thinner than that, fewer and thicker ones
 /// that cover as much, so that they do not glitter and cost less.
-fn hair(given: &[Given], clips: &[Option<&crate::rig::Clip>], cell: &Cell, eye: &Eye, across: u32, exact: bool) -> Option<Hair> {
+fn hair(given: &[Given], clips: &[Option<&crate::rig::Clip>], cell: &Cell, eye: &Eye, across: u32, exact: bool) -> Option<Comb> {
     let mut made: Vec<(crate::groom::Strands, &crate::groom::Groom, Vec<u32>)> = Vec::new();
     for (g, clip) in given.iter().zip(clips).filter(|(g, _)| g.ask.seen) {
         let xf = g.place(cell);
@@ -165,9 +177,12 @@ fn hair(given: &[Given], clips: &[Option<&crate::rig::Clip>], cell: &Cell, eye: 
             made.push((s, groom, lock));
         }
     }
-    let tresses: Vec<Tress> = made.iter().map(|(s, g, lock)| Tress { strands: s, look: &g.look, tones: &g.tones, seed: g.seed, lock }).collect();
-    Hair::new(&tresses, exact)
+    let tresses: Vec<Tress> = made.iter().map(|(s, g, lock)| Tress { strands: s, look: &g.look, tones: &g.tones, seed: g.seed, lock, thin: 1. - crate::groom::ease((g.style.long - 2.) / 18.) }).collect();
+    Comb::new(&tresses)
 }
+
+/// Metres of a pixel from which on the strips of a game show all there is to see of hair.
+const HAIR_SHOWS: f32 = 0.0012;
 
 /// How much of a pixel a strand is to be half as thick as, at least.
 const FINEST: f32 = 0.2;
@@ -670,6 +685,10 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
         }
     };
     let eye = if matches!(ask.floor, Floor::None) { eye } else { eye.over(ask.floor_z.unwrap_or(lo[2]), r * 0.02) };
+    // Hair is drawn by the strand where that shows, and else as a game has it, which costs far less.
+    let near: Vec<bool> = given.iter().zip(&clips).map(|(g, clip)| g.combed.is_some() && (ask.exact || cells.iter().any(|c| g.shows_hair(*clip, c, &goes.as_ref().map_or_else(|| eye.clone(), |g| eye.gone(g, c.time)), ask.size[0])))).collect();
+    let combed: Vec<Given> = if near.contains(&true) { given.iter().zip(&near).map(|(g, near)| match &g.combed { Some(f) if *near => Given { figure: f.clone(), combed: None, ..g.clone() }, _ => g.clone() }).collect() } else { Vec::new() };
+    let (given, clips) = if combed.is_empty() { (given, clips) } else { (&combed[..], combed.iter().map(|g| g.clip(ask)).collect::<Result<Vec<_>, _>>()?) };
     // With things in the air the lens is open enough for near ones to be soft, unless it is told how open.
     let eye = match fx.iter().filter(|a| a.kind.flies()).map(|a| crate::fx::flying::lens(a, &eye, whole[0])).reduce(f32::max) {
         Some(lens) if ask.camera.fstop.is_none() && !eye.flat => Eye { lens, ..eye },
@@ -758,15 +777,20 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
             let least = 0.05 * eye.pixel(add(eye.at, mul(eye.back, -span[0].max(1e-6))), ask.size[0]);
             let moments: Vec<&[Thing]> = moments.iter().map(|m| &m[..]).collect();
             let shot = Shot { size: ask.size, samples: ask.samples, noise: ask.noise, until: Some(until), seed: ask.seed, rules, exposure, clean: ask.denoise };
+            let combed = if strands > 0 { hair(given, &clips, c, eye, ask.size[0], ask.exact) } else { None };
             // The card draws it where it can; where not, the processor all of it.
             let by_card = if !ask.gpu { Err(String::new()) } else if glows.is_some() {
                 Err("it has effects".into())
-            } else if strands > 0 {
-                Err("it has hair as strands".into())
+            } else if strands > 0 && ask.exact {
+                Err("each of its hairs is to be met".into())
             } else if weather.is_some() {
                 Err("it has a sky".into())
-            } else if given.iter().any(|g| g.mats.iter().any(|m| m.cover.is_some() || m.water.is_some() || m.other.is_some())) {
-                Err("it has covers, water or leaves".into())
+            } else if given.iter().any(|g| g.mats.iter().any(|m| m.cover.is_some())) {
+                Err("it has covers".into())
+            } else if given.iter().any(|g| g.mats.iter().any(|m| m.water.is_some())) {
+                Err("it has water".into())
+            } else if given.iter().any(|g| g.mats.iter().any(|m| m.other.is_some())) {
+                Err("it has leaves of two colours".into())
             } else if given.iter().any(|g| !g.many.is_empty()) {
                 Err("it has things in many copies".into())
             } else if !solids.is_empty() {
@@ -775,7 +799,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
                 Err("it has motes blurred by the shutter".into())
             } else {
                 let asks: Vec<mood::Hangs> = ask.mood.motes.iter().flat_map(|m| m.asks(ask.size.map(|s| s as usize), all, ask.part, r, c.time, open)).collect();
-                gpu::film(&gpu::Job { moments: &moments, least, air: &air, lights: &lights, world: &world, catch, eye, shot: &shot, pool: (!ask.exact).then_some((mid, r)), glow: ask.glow, motes: &asks, relief: ask.relief.map(|_| span), most: None })
+                gpu::film(&gpu::Job { moments: &moments, least, air: &air, hair: combed.as_ref(), lights: &lights, world: &world, catch, eye, shot: &shot, pool: (!ask.exact).then_some((mid, r)), glow: ask.glow, motes: &asks, relief: ask.relief.map(|_| span), most: None })
                     .map(|d| (asks.iter().zip(&d.motes).filter_map(|(a, m)| Some(((a.which, a.seed), (*m)?))).collect::<HashMap<_, _>>(), d))
             };
             let (mut film, bytes, relief, by, mut told, moves, sees) = match by_card {
@@ -783,12 +807,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
                 Err(why) => {
                     let mut scene = Scene::over(&moments, least, lights, world.clone(), catch);
                     scene.glows = glows;
-                    if strands > 0 {
-                        scene.hair = hair(given, &clips, c, eye, ask.size[0], ask.exact).map(Box::new);
-                        if open > 0. && scene.moves() {
-                            scene.notes.push("shutter: hair as strands is not blurred, it is drawn as it is half way through".into());
-                        }
-                    }
+                    scene.hair = combed.map(|h| Box::new(h.grown(ask.exact)));
                     if !air.is_empty() {
                         scene.air = Some(Box::new(air));
                         scene.light_air(eye, ask.size, &rules, ask.seed);
@@ -810,6 +829,9 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
                     (film, scene.bytes(), relief, Some(why), std::mem::take(&mut scene.notes), scene.moves(), Sees::Scene(Box::new(scene)))
                 }
             };
+            if open > 0. && moves && strands > 0 {
+                told.push("shutter: hair as strands is not blurred, it is drawn as it is half way through".into());
+            }
             if open > 0. && !moves && eye.goes.is_none() && ask.mood.smoke.is_empty() && ask.mood.motes.is_empty() {
                 told.push("shutter: nothing goes about in the picture, so nothing is blurred: say a clip and its time, a thing's `speed` or `spin`, or the camera's".into());
             }

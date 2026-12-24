@@ -303,7 +303,7 @@ struct Even {
 /// Parts put on the body (those with a number in its `loose` layer) are left out when they are further
 /// off than the cloth goes, whole: a gem on a chest is nothing to a panel at the hips, and one moved
 /// there would have it swing all over again. `cloth`: its points, and how far each may go.
-fn wall(under: &Figure, f: &Figure, all: bool, cloth: &[(V3, f32)]) -> Figure {
+pub(crate) fn wall(under: &Figure, f: &Figure, all: bool, cloth: &[(V3, f32)]) -> Figure {
     let far = |of: &[u32]| -> Option<Figure> {
         let tris: Vec<[u32; 3]> = under.mesh.tris().collect();
         let mut near = vec![false; of.iter().max().map_or(0, |m| *m as usize + 1)];
@@ -548,6 +548,11 @@ pub fn hung(name: &str, swing: Swing, fabric: Fabric, p: &crate::cloth::Sewn, w:
     let skin = kept.iter().map(|v| hang(w[*v as usize].clone())).collect();
     let reach: Vec<(V3, f32)> = pts.iter().copied().zip(free.iter().copied()).collect();
     Ok(Sway { name: name.into(), swing, kind: Kind::Sheet { fabric, sheet: Box::new(Figure { mesh: Mesh::from_triangles(pts, &tris), skin, ..Default::default() }), whole, thick: p.t, with, free, place, round: false, open: true, size: [long, if len(across) < 0.02 { 0. } else { broad.1 - broad.0 }], folded: is }, wall: wall(under, f, false, &reach) })
+}
+
+/// A line of bones through points given, how thick what goes by it is at each, over a wall made for all of its kind.
+pub(crate) fn line_of(name: &str, swing: Swing, nodes: Vec<V3>, thick: Vec<f32>, holder: u16, wall: Figure) -> Sway {
+    Sway { name: name.into(), swing, kind: Kind::Rope { nodes, thick, holder }, wall }
 }
 
 /// Anything else that hangs from a bone: its middle, from where it is nearest to that bone or `from`.

@@ -16,7 +16,9 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     let coat = Coat::of(r, beast, f)?;
     let names = if f.named.is_empty() { &f.mats } else { &f.named };
     let slots = f.mesh.u32s("named").or_else(|| f.mesh.u32s("mat")).unwrap_or_default();
-    let head = match Head::of(f, bare, human) {
+    let none = human.is_some_and(|h| !h.has("head"));
+    if none && coat.is_none() && r.on.is_none() && r.lines.is_empty() { return Err(format!("{} grows on a head, and this body is made without one", r.kind)) }
+    let head = match if none { Err(String::new()) } else { Head::of(f, bare, human) } {
         _ if coat.is_some() => Head::none([0.; 3], coat.as_ref().map_or(0.01, Coat::cm)),
         Ok(h) => h,
         Err(_) if r.on.is_some() || !r.lines.is_empty() => {
@@ -46,6 +48,8 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
         }
         Skin::new(bare, may, |p| {
             let mut much = if s.is_scalp() { if r.lines.is_empty() || head.face().is_some() { head.scalp(p) } else { 1. } } else if matches!(s.comb, Comb::Lash) { 0. } else { head.grows(&r.kind, p) };
+            // A crest, no more than a hand wide.
+            if s.comb == Comb::Up { much *= 1. - ease((head.l(p)[0].abs() - 1.7) / 0.7) }
             if s.comb == Comb::Rows { much *= 1. - ease((between_rows(head.l(p)) - 0.62) / 0.2) }
             if !r.places.is_empty() { much *= r.places.iter().map(|n| head.place(n, p)).fold(0., f32::max) }
             if !first.is_empty() {
@@ -168,11 +172,32 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
         if let Some(c) = &coat { return g.at.iter().map(|p| c.hang(*p, seed.at, own)).collect::<Vec<_>>() }
         g.at.iter().map(|p| if scalp && !bones.is_empty() { hung(*p, &bones) } else { own }).collect::<Vec<_>>()
     }).collect();
+    // ---- and the face shapes it goes along with
+    let mut stir: Vec<(u32, Vec<V3>)> = Vec::new();
+    if !s.is_scalp() && r.on.is_none() && !f.morphs.is_empty() {
+        let low = head.p([0., 0., -14.])[2];
+        let near: Vec<(u32, V3)> = f.mesh.positions.iter().enumerate().filter(|(_, p)| p[2] > low).map(|(i, p)| (i as u32, *p)).collect();
+        let on: Vec<u32> = at.par_iter().map(|p| near.iter().fold((f32::MAX, 0), |a, (i, q)| { let d = sub(*p, *q); let d = relay_mesh::math::dot(d, d); if d < a.0 { (d, *i) } else { a } }).1).collect();
+        for (k, m) in f.morphs.iter().enumerate() {
+            let to: std::collections::HashMap<u32, V3> = m.moves.iter().copied().collect();
+            let own: Vec<V3> = on.iter().map(|v| to.get(v).copied().unwrap_or([0.; 3])).collect();
+            if own.iter().any(|d| *d != [0.; 3]) { stir.push((k as u32, own)) }
+        }
+    }
+    // ---- and from where on it hangs free of the head
+    let swing = r.swing.filter(|_| s.is_scalp() && r.on.is_none() && !bones.is_empty() && s.lift < 0.9 && !matches!(s.comb, Comb::Up | Comb::Knot(super::style::Knot::Bun)));
+    let free: Vec<f32> = guides.iter().map(|g| {
+        if swing.is_none() { return 1. }
+        let on = |p: V3| { let l = head.l(p); l[2] > -3.5 && (l[0] / 7.4).powi(2) + (l[1] / 9.7).powi(2) + (l[2] / 11.8).powi(2) < (1.16 + 0.07 * s.high).powi(2) };
+        let k = g.at.iter().rposition(|p| on(*p)).unwrap_or(0);
+        (k as f32 / (n - 1) as f32).max(if g.tie < 1. { g.tie } else { 0. }).min(1.)
+    }).collect();
     let mut g = Groom {
         kind: r.kind.clone(), mat: r.mat.clone(), style: s, look: r.look.clone(), seed: r.seed, cm, n,
         tie: guides.iter().map(|g| [g.tie, g.row, g.at.windows(2).map(|w| len(sub(w[1], w[0]))).sum()]).collect(),
         guides: Vec::with_capacity(guides.len() * n), ground: Vec::with_capacity(guides.len() * n), roof: Vec::with_capacity(guides.len() * n), hang, roots, locks: [big, little],
-        side: groups, cap: (s.is_scalp() && r.on.is_none()).then(|| std::sync::Arc::new(skin.cap(head.at))), tris: r.tris, varied: coat.is_some(), tones: Vec::new(),
+        side: groups, cap: (s.is_scalp() && r.on.is_none()).then(|| std::sync::Arc::new(skin.cap(head.at))), tris: r.tris, stir, free, swing, wind: r.wind.map(|x| x as f32), float: r.float,
+        varied: coat.is_some(), tones: Vec::new(),
     };
     for x in guides { g.guides.extend(x.at); g.ground.extend(x.ground); g.roof.extend(x.roof) }
     if blunt { g.trim(head.p([0., 0., s.cut])[2], 0.10 * cm) }

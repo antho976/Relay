@@ -132,6 +132,6 @@ mod tests {
         }
         assert_eq!(of(json!({"kind": "orb", "wisps": 4})), ["fx_overdraw"]);
         assert_eq!(of(json!({"kind": "rain", "many": 3})), ["fx_many"]);
-        assert_eq!(of(json!({"kind": "aura", "sparks": 60})), ["fx_many"]);
+        assert_eq!(of(json!({"kind": "stream", "at": [0, 0, 2], "to": [0, 0, 0], "sparks": 10, "speed": 0.2})), ["fx_many"]);
     }
 }

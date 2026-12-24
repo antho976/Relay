@@ -26,12 +26,15 @@ struct Setup {
     goes_lo: vec3f, steps: u32,
     goes_hi: vec3f, movers: u32,
     /// How wide a point of the picture is at the eye, and how much wider for each metre on.
-    pixel: vec2f, pad: vec2u,
+    /// Where the lists of its hair are said (hair.wgsl).
+    pixel: vec2f, hair: u32, pad: u32,
 }
 
-/// Whether there is air in the picture, and whether things go about in it: one without has a shader without.
+/// Whether there is air in the picture, whether things go about in it and whether there is hair: one without has a shader
+/// without.
 override AIRY: bool = true;
 override GOING: bool = true;
+override HAIRY: bool = true;
 
 const CAUSTICS = 1u;
 const SEE_WORLD = 2u;
