@@ -100,14 +100,23 @@ pub fn which(all: &[(u32, f32)]) -> Vec<Is> {
 }
 
 /// What a panel gets that is `share` of the greatest one of its stuff, and as deep as `room` of the deepest. No border on a lame between
-/// others, no medallion on two panels of a piece: where every plate has one, none is looked at. A fill that was asked for goes on all.
+/// others, no medallion on two panels of a piece: where every plate has one, none is looked at. A fill that was asked for goes on all,
+/// but on a blade keeps to the field by its guard: from end to end it is a ribbon, and no steel is seen.
 pub fn of(d: &Design, panel: &Panel, share: f32, room: f32, is: Is) -> Option<Design> {
     let ranks = d.family.is_some();
     let mut o = if ranks { ranked(d, panel, share, room) } else { d.clone() };
     if is != Is::Main { (o.centre, o.field) = (None, None); if ranks { o.fill = None } }
     if is == Is::Lame && !d.every { (o.border, o.spine) = (Vec::new(), None) }
+    let (_, deep) = panel.heart();
+    if !ranks && !d.every && d.field.is_none() && d.fill.as_deref().is_some_and(|f| f != "plain") && tapers(panel).is_some() && deep > d.line as f32 * 5. {
+        if d.border == ["line"] { o.border = Vec::new() }
+        o.field = Some(by_the_guard(deep, d.line as f32));
+    }
     (!o.border.is_empty() || o.fill.is_some() || o.centre.is_some() || o.spine.is_some()).then_some(o)
 }
+
+/// A blade's field: how far in from its edges, and over how much of its length.
+fn by_the_guard(deep: f32, line: f32) -> (String, f64, f64) { ("blade".into(), f64::from((deep * 0.24).max(line * 2.5)), 0.36) }
 
 fn ranked(d: &Design, panel: &Panel, share: f32, room: f32) -> Design {
     let Some(f) = d.family.as_deref().and_then(family) else { return d.clone() };
@@ -123,7 +132,7 @@ fn ranked(d: &Design, panel: &Panel, share: f32, room: f32) -> Design {
     if !own && tapers(panel).is_some() && deep > line * 5. {
         // A blade has its work by the guard, and is plain steel from there on.
         o.border = Vec::new();
-        o.field = Some(("blade".into(), f64::from((deep * 0.24).max(line * 2.5)), 0.36));
+        o.field = Some(by_the_guard(deep, line));
         o.fill = Some(f.fill.into());
         o.centre = Some(f.centre.into());
         o.size = f64::from(deep * 1.5).max(o.line * 8.);

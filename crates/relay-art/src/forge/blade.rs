@@ -210,28 +210,42 @@ impl Sword {
                 steel.turned([0., 0., -deep], [0., 0., 1.], [1., 0., 0.], &[[0., 0.], [w * 0.86, 0.], [w * 0.94, 0.0012], [w * 0.95, deep - 0.0014], [w * 0.88, deep], [0., deep]], 48, 0.62, Edge::Plain);
             }
             g => {
-                // A bar with flat faces and chamfered corners, thick at the blade and thinner to its ends.
-                let n = 65;
+                // A forged bar: a block at the blade, from there a ridge along each face between two hollows, a filed bead where it
+                // leaves the block, and ends that are rounded over. No face of it is flat, so none of it lights up all at once.
                 let flared = g == "flared";
-                let rings: Vec<Vec<V3>> = (0..n).map(|i| {
-                    let x = i as f32 / (n - 1) as f32 * 2. - 1.;
-                    let k = x.abs();
+                let round = if flared { 0.0042f32 } else { 0.0012 };
+                let body = q - round;
+                let beads: Vec<f32> = [Some((w + 0.0075).min(body * 0.6)), flared.then_some(body - (body * 0.2).min(0.017))].into_iter().flatten().collect();
+                let mut from: Vec<f32> = (0..=(body / 0.0032).ceil() as usize).map(|i| i as f32 / (body / 0.0032).ceil()).map(|k| k * body).collect();
+                beads.iter().for_each(|b| from.extend((-9..=9).map(|i| b + i as f32 * 0.0005)));
+                from.retain(|d| (0.0..=body).contains(d));
+                from.sort_unstable_by(f32::total_cmp);
+                from.dedup_by(|a, b| (*a - *b).abs() < 0.00022);
+                // Half of it, from the middle to beyond its end: how far along, how far past the body, and how much of its section is left.
+                let mut half: Vec<(f32, f32, f32)> = from.iter().map(|d| (*d, 0., 1.)).collect();
+                half.extend((1..=7).map(|i| { let a = PI / 2. * i as f32 / 7.4; (body, round * a.sin(), a.cos().powf(if flared { 0.62 } else { 0.4 })) }));
+                let ring = |s: f32, (d, past, left): (f32, f32, f32)| -> Vec<V3> {
+                    let k = (d / q).min(1.);
                     // Both run into the bar with no kink the light would show.
-                    let mid = (1. - (k * q / (w * 1.9 + 0.006)).min(1.).powi(2)).powi(3);
+                    let mid = (1. - (d / (w * 1.9 + 0.006)).min(1.).powi(2)).powi(3);
                     let end = if flared { k.powi(5) } else { 0. };
-                    let up = 0.0044 + 0.0034 * mid + 0.0052 * end + 0.0010 * (1. - k);
-                    let out = (0.0045 + 0.0011 * (1. - k)) * (1. - 0.32 * end) + (t + 0.0062 - 0.0056) * mid.max(0.);
-                    let c = [x * q, 0., -deep / 2. + lean * k * k * k];
-                    let c = add(c, [0., 0., 0.]);
-                    // It leans, and so does its section.
-                    let a = (3. * lean * k * k / q).atan() * x.signum();
-                    let ch = (up.min(out)) * 0.36;
-                    [[-out, -up + ch], [-out + ch, -up], [out - ch, -up], [out, -up + ch], [out, up - ch], [out - ch, up], [-out + ch, up], [-out, up - ch]].iter().map(|[y, z]| [c[0] - z * a.sin(), c[1] + y, c[2] + z * a.cos()]).collect()
-                }).collect();
+                    let bead: f32 = beads.iter().map(|b| { let u = (d - b).abs(); (-(u / 0.0011).powi(2)).exp() - 0.55 * (-((u - 0.0023) / 0.0009).powi(2)).exp() }).sum::<f32>() * 0.0008;
+                    let up = (0.0044 + 0.0034 * mid + 0.0056 * end + 0.0010 * (1. - k) + bead) * left;
+                    let out = ((0.0050 + 0.0011 * (1. - k)) * (1. - 0.22 * end) + (t + 0.0006) * mid + bead) * left;
+                    let turn = (3. * lean * k * k / q).atan();
+                    let c = [s * (d + past * turn.cos()), 0., -deep / 2. + lean * k * k * k + past * turn.sin()];
+                    let a = turn * s;
+                    // From its edge to its ridge; at the block, where the blade goes in, and at its very end it is nearly square.
+                    let side: Vec<[f32; 2]> = [[0.36, 0.76, 1.], [0.70, 0.93, 0.82], [0.725, 0.965, 0.62], [0.775, 0.985, 0.40], [0.865, 0.997, 0.19], [0.985, 1., 0.035]].iter().map(|[y, block, z]| [(y + (block - y) * mid.max((1. - left) * 1.3).min(1.)) * out, z * up]).collect();
+                    let quarter = |y: f32, z: f32, back: bool| -> Vec<[f32; 2]> { let mut v: Vec<[f32; 2]> = side.iter().map(|p| [p[0] * y, p[1] * z]).collect(); if back { v.reverse() } v };
+                    [quarter(1., -1., false), quarter(1., 1., true), quarter(-1., 1., false), quarter(-1., -1., true)].concat().iter().map(|[y, z]| [c[0] - z * a.sin(), y + c[1], c[2] + z * a.cos()]).collect()
+                };
+                let rings: Vec<Vec<V3>> = half.iter().skip(1).rev().map(|h| ring(-1., *h)).chain(half.iter().map(|h| ring(1., *h))).collect();
+                let n = rings.len();
                 steel.rings(&rings, true, false, Edge::Plain);
                 steel.cap(&rings[0], [-1., 0., 0.], Edge::Plain);
                 steel.cap(&rings[n - 1], [1., 0., 0.], Edge::Plain);
-                // Its ends: a ball on a collar, or a filed face.
+                // Its ends: a ball on a collar, or no more than that.
                 if !flared {
                     for s in [-1f32, 1.] {
                         let a = (3. * lean / q).atan() * s;

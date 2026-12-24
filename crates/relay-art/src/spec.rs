@@ -337,7 +337,7 @@ tex.engrave(family="acanthus", how="etched", metal="gold")   layers for .add() o
   how: etched (its ground sunk and matted, deep=.0003; the drawing stands level with the plate) raised cut (grooves, dark in the bottom)
     inlaid (flush) pierced (through: the material is a mask)
 tex.engrave(fill="filigree", border=[], centre=None, size=.08, line=.002, wide=.014, gap, round, high=.5, seed, raise=.0006, rough, shade, glow)
-  the same on every panel: what is said here goes over all of it
+  the same on every panel: what is said here goes over all of it, but on a blade it keeps to the field by the guard (every=True: end to end)
   fill: filigree vine scales lattice rays knot damask flutes plain    centre: sun rose cross star lily eye moon knot
   border, outside in: line beads rope key wave vine knot leaves chevron lozenge arches runes dots
   at=(x, y, z), across=.1   one medallion there    along=[points], wide=   a band along a line
@@ -710,7 +710,7 @@ Failures: budget, materials, name, uv, texel, color, degenerate, flipped, inside
 [defaults] for texture(): texels = [150, 40000]  # pixels a metre
 texture_max = 4096    # pixels a side
 texture_mb = 90       # on the graphics card, one asset
-close = true          # seen from arm's length (what is painted or sculpted is, unless false): coarse, untouched, unbaked, unfastened
+close = true          # seen from arm's length (what is painted or sculpted is, unless false): coarse, untouched, unbaked, unfastened, loose_end
 A failing check stops art_export. One that must stay so: accept=[{"check": "poke", "of": "Robe", "why": "only his back is seen, in the dark"}].
 of: the model, clip, garment or bone, when that check fails in several places. ue_film repeats what was accepted of the bodies it films.
 Texture findings: uv_overlap, uv_outside, uv_stretch, unpainted, texels, texture_size, texture_memory, black, white, bake_miss."#,

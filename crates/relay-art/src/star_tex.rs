@@ -673,9 +673,10 @@ pub fn tex(builder: &mut GlobalsBuilder) {
             // The ground round it is eaten away, matted with a punch and dark: what is drawn is left standing at the plate's own height.
             let ground = is(orn::Is::Ground) * is(orn::Is::Mask).turned();
             if how == "pierced" { return Ok(LayerValue(vec![Layer { alpha: Some(ground.clone().turned()), ..Default::default() }, Layer { color: Some(Paint::One(tone)), rough: Some(Field::Num(rough)), metal: Some(Field::Num(metal)), height: Some(is(orn::Is::Crest) * raise), mask: Some(is(orn::Is::Mask)), fill: 0., ..Default::default() }])) }
-            let black = [0.030, 0.027, 0.024];
+            // Steel blackened by the acid, whatever the drawing is gilt with: that in its colour too would be one brown ribbon.
+            let black = [0.020, 0.019, 0.019];
             out.push(Layer {
-                color: Some(Paint::Ramp(Field::noise(Kind::Fbm, line * 5., 47), vec![black, tone.map(|x| x * 0.16)])),
+                color: Some(Paint::Ramp(Field::noise(Kind::Fbm, line * 5., 47), vec![black, [0.062, 0.058, 0.054]])),
                 rough: Some(Field::Num(0.62)), metal: Some(Field::Num(metal * 0.55)), height: Some(Field::Num(-deep)), mask: Some(ground), fill: 0.,
                 grain: Some((crate::tex::grain::number("matted").expect("a tile"), 1.)), ..Default::default()
             });
@@ -690,7 +691,8 @@ pub fn tex(builder: &mut GlobalsBuilder) {
             rough: Some(crest.clone().step(0.2, 0.9) * (-0.12) + grain * 0.12 + Field::Num(rough + 0.04)),
             metal: Some(Field::Num(metal)),
             height: Some(crest * if sunk { -raise } else { raise }),
-            mask: Some(is(orn::Is::Mask)),
+            // Leaf of gold is thin: here and there it is rubbed through to what it was laid on.
+            mask: Some(if how == "etched" { is(orn::Is::Mask) * Field::noise(Kind::Fbm, line * 26., 53).step(0.26, 0.36) } else { is(orn::Is::Mask) }),
             fill: 0.,
             glow: b.get("glow").map(|v| color(v, heap, "engrave() `glow`").map(Paint::One)).transpose()?,
             ..Default::default()

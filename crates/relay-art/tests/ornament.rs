@@ -114,3 +114,20 @@ fn what_cannot_be_drawn_is_said() {
     let e = fault("a = Asset(\"P\")\na.add(solid.openwork(2, .01, line=.0004), \"M\")\na.done(\"mesh\")");
     assert!(e.contains("too fine"), "{e}");
 }
+
+/// A pattern named for a blade stays by its guard and runs out to a point: from end to end it is a ribbon, and no steel is seen.
+#[test]
+fn a_fill_on_a_blade_stays_by_the_guard() {
+    use relay_art::ornament::rank::{of, Is};
+    use relay_art::ornament::{draw, Design, Panel};
+    let l = [[0.0225f32, 0.], [0.014, 0.78], [0., 0.85], [-0.014, 0.78], [-0.0225, 0.]].to_vec();
+    let p = Panel::outline(&[l]).unwrap();
+    let d = Design { fill: Some("vine".into()), border: vec!["line".into()], line: 0.0011, size: 0.045, ..Default::default() };
+    let inked = |d: &Design, a: f32, b: f32| {
+        let drawn = draw(&of(d, &p, 1., 1., Is::Main).unwrap(), &p, 0.0003);
+        (0..4000).filter(|i| drawn.off([(i % 40) as f32 / 39. * 0.02 - 0.01, a + (b - a) * (i / 40) as f32 / 99.]) < 0.).count() as f32 / 4000.
+    };
+    assert!(inked(&d, 0.03, 0.2) > 0.1 && inked(&d, 0.4, 0.75) == 0., "{} by the guard, {} above", inked(&d, 0.03, 0.2), inked(&d, 0.4, 0.75));
+    let all = Design { every: true, ..d };
+    assert!(inked(&all, 0.4, 0.75) > 0.05, "all of it when that is asked for");
+}
