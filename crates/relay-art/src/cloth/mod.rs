@@ -220,7 +220,7 @@ fn cut(f: &Fall, files: &Files, body: Option<&Figure>, walls: &[Wall]) -> Result
         Cut::Pillow { w, h, fill, pucker } => pattern::pillow(*w, *h, f.step, *fill, *pucker),
         Cut::Cushion { w, d, h, r, fill, pucker } => pattern::cushion(*w, *d, *h, *r, f.step, *fill, *pucker)?,
         Cut::Curtain { w, h, span, folds } => pattern::curtain(*w, *h, *span, *folds, f.step, f.seed),
-        Cut::Wear(w) => wear::shell(w, files, &walls[walls.len() - 1], f.step, f.gap)?,
+        Cut::Wear(w) => wear::shell(w, files, &walls[walls.len() - 1], f.step, f.gap, f.seed as u32)?,
         Cut::Hang(h) => hang::hung(h, body, walls, f.step, f.gap + 0.002)?,
         Cut::Scarf(s) => hang::round(s, body, walls, f.step, f.gap + 0.002, f.seed)?,
         Cut::Sewn(_) => return Err("cloth sewn in folds does not fall".into()),

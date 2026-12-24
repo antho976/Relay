@@ -174,7 +174,10 @@ impl Hide {
         let q = mul(p, 1. / self.size);
         // In an ear it stands up from the root and across the hollow, off the skin; round its edge it is a fringe.
         let ear = if matches!(self.plan.foot, Foot::Paw { .. }) { self.head.in_ear(q) } else { 0. };
-        Hair { way: self.way(q, n), long: self.long(p), thick: (self.thick(q) + 0.011 * ear * self.plan.fur.min(1.)) * self.size }
+        // As high over the skin as the coat was meant to be, which the skin lies deeper in. No hair of a paw's owner lies flat on it.
+        let high = 2. * self.thick(q) - self.plan.stuffed(q, self.head.of_place(q)) + 0.011 * ear * self.plan.fur.min(1.);
+        let least = if matches!(self.plan.foot, Foot::Paw { .. }) { 0.0034 * self.plan.fur.min(1.) } else { 0. };
+        Hair { way: self.way(q, n), long: self.long(p), thick: high.max(least) * self.size }
     }
 
     /// Which way a hair goes from a place in heights whose skin faces `n`.
@@ -237,7 +240,10 @@ impl Hide {
         // Down from the nose to the lip runs its cleft.
         let cleft = if t[1] > nt - 0.03 && t[2] < nu && t[2] > head.lips_at(t[1]) { ease((0.012 - t[0].abs()) / 0.006) } else { 0. };
         let nose = if nosed { ease((1.06 - e) / 0.10).max(cleft) } else { 0. };
-        let lips = if t[1] > head.corner() - 0.05 { ease(1. - ((t[2] - head.lips_at(t[1].clamp(head.corner(), 1.))).abs() - if nosed { 0.002 + 0.006 * ease((head.corner() + 0.20 - t[1]) / 0.20) } else { 0.008 }) / if nosed { 0.007 } else { 0.016 }) * ease((t[1] - head.corner() + 0.05) / 0.05) } else { 0. };
+        // The black of the lips: more of it on a dog's lower one than on the upper, and most by the corner.
+        let line = head.lips_at(t[1].clamp(head.corner(), 1.));
+        let own = if nosed { (if t[2] < line { 0.0065 } else { 0.0015 }) + 0.009 * ease((head.corner() + 0.16 - t[1]) / 0.16) } else { 0.008 };
+        let lips = if t[1] > head.corner() - 0.05 { ease(1. - ((t[2] - line).abs() - own) / if nosed { 0.007 } else { 0.016 }) * ease((t[1] - head.corner() + 0.05) / 0.05) } else { 0. };
         [nose, lips]
     }
 

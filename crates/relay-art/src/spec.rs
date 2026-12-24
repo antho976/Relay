@@ -593,7 +593,7 @@ cloth.rect(w, h, lay=None)     lay: lambda u, v: (x, y, z), where the place u me
 cloth.sheet(outer, holes, lay=None)   any 2D outline: a drape cut to a neckline, a pennant. lay narrower than it is cut: folds
 cloth.curtain(w, h, span=w/2, folds=N)   w of cloth gathered into span along x, hung from the origin down h
 cloth.pillow(w, h, fill=.8, pucker=.1)   cloth.cushion(w, d, h, r=.05, fill=1.12, pucker=.03)   pucker: seams drawn in
-cloth.wear(kind, on=f)         shirt tshirt jacket coat vest dress trousers shorts skirt cowl. On a Figure or a solid.
+cloth.wear(kind, on=f)         shirt tshirt jacket coat vest dress trousers shorts skirt kilt cowl. On a Figure or a solid.
     cowl: over the shoulders and arms as one, down to sleeve= along the arm; with hood="up" a hood and its cape
 cloth.cape(h, on=f)   cloth.tabard(h, on=f, w=.32, top="waist"|"chest", back=False)   cloth.veil(h, on=f)   over whatever is worn
 cloth.scarf(h=.42, on=f, w=, folds=5)   a ring of cloth bunched up round the neck; round="spine_02", h=.2 is a sash; w: metres round it
@@ -604,6 +604,7 @@ cloth.hang(h, along=["upperarm_l+0,.03,.05", "neck_01+0,.09,0", ..], on=f, w=, f
       this a metre down (dress .3, skirt .35, coat .12)   open: gap of an open front, m
   fit="regular"|tight slim loose baggy   how it is cut; ease (room round the body, m), wide, long (slack, 1.1 = 10%) come with it
   folds=1   cloth to spare where arms and legs bend, for folds at elbow, armpit, knee, hem; 0 new and pressed, 2 rumpled
+  torn=.5   hem and cuffs in rags, 0 to 1 (seed= other rags)
   hold: edges that stay ("neck", "waist")
   cuts=[("hem", (0, 0, .15), (0, 0, -1)), ("neck", at, way)]   where it ends, instead of a kind; at: a point or "bone+x,y,z"
     with a kind, each is instead of the kind's own there (a cuff: that of the arm it is on); the others stay

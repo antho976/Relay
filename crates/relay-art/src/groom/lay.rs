@@ -65,8 +65,9 @@ pub fn strips(g: &Groom, p: &Posed, tris: usize) -> Vec<Strip> {
     let ground: Vec<V3> = g.locks[1].iter().map(|r| { let q = p.ground[r.by[0] as usize * n]; unit([q[0], q[1], q[2]]) }).collect();
     let mean = long.iter().sum::<f32>() / all as f32;
     let starts = Near::of((0..all as u32).map(|i| spot(i, IN)), (0.5 * mean).max(1e-4));
-    let every = g.roots.len().div_ceil(LOOKED);
-    let seeds: Vec<(V3, u32)> = g.roots.iter().step_by(every).filter(|r| !r.loose).map(|r| (r.at, r.lock[1])).collect();
+    // Of those in locks: where most of a coat is loose wool, every so many of all of them would leave places nobody looks at.
+    let every = g.roots.iter().filter(|r| !r.loose).count().div_ceil(LOOKED).max(1);
+    let seeds: Vec<(V3, u32)> = g.roots.iter().filter(|r| !r.loose).step_by(every).map(|r| (r.at, r.lock[1])).collect();
     let mut order: Vec<u32> = (0..seeds.len() as u32).collect();
     order.sort_by(|a, b| luck(g.seed, *a, 120).total_cmp(&luck(g.seed, *b, 120)).then(a.cmp(b)));
     let mut first = vec![u32::MAX; all + 1];
@@ -198,7 +199,8 @@ pub fn strips(g: &Groom, p: &Posed, tris: usize) -> Vec<Strip> {
     for k in 0..60 {
         if out.len() <= many { break }
         wide *= 1.15;
-        if k > 5 { slim *= 0.8 }
+        // A little at first: often it is only a few too many.
+        if k > 5 { slim *= 1. - 0.04 * (k - 5).min(5) as f32 }
         out = lay(wide, slim);
     }
     out

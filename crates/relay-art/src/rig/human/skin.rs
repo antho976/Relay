@@ -208,11 +208,13 @@ impl Skin {
         all
     }
 
-    /// Closes all its rims near a plane but the longest: what a fold of flesh leaves open where the plane cuts it.
+    /// Closes all its rims near a plane but the longest: what a fold of flesh leaves open where the plane cuts it. On half a
+    /// body the one that is kept goes from the middle to the middle, and none that closes on itself does, however long.
     pub fn cap_loose(&mut self, s: &(dyn Fn(V3) -> f32 + Sync), near: f32) {
         let mut all = self.loops(s, near);
         let long = |l: &Vec<u32>| l.windows(2).map(|w| len(sub(self.at[w[0] as usize], self.at[w[1] as usize]))).sum::<f32>();
-        let Some(most) = (0..all.len()).max_by(|a, b| long(&all[*a]).total_cmp(&long(&all[*b]))) else { return };
+        let shut = |l: &Vec<u32>| l[0] == l[l.len() - 1];
+        let Some(most) = (0..all.len()).max_by(|a, b| (!shut(&all[*a])).cmp(&!shut(&all[*b])).then(long(&all[*a]).total_cmp(&long(&all[*b])))) else { return };
         all.swap_remove(most);
         for l in all {
             let shut = l[0] == l[l.len() - 1];

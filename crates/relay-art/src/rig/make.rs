@@ -274,6 +274,19 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         if grown.dropped > 0 {
             f.notes.push(format!("{} loose bits of skin were left out; shapes that should touch do not", grown.dropped));
         }
+        // A shape thinner than the grid is a gap in the skin, or not there at all.
+        if let Some((k, _)) = grown.lost.iter().find(|x| x.1 >= 1.) {
+            let more = grown.lost.iter().filter(|x| x.1 >= 1.).count() - 1;
+            let need = grown.lost.iter().map(|x| lumps[x.0].form.thin()).fold(f32::MAX, f32::min) * 1.3;
+            return Err(RecipeError { at: r.lumps[*k].span.clone(), message: format!("the shape on {} is {:.1} mm thick, too thin for a skin whose points are {:.1} mm apart: none of it is there{}", f.joints[lumps[*k].bone as usize].name, 2e3 * lumps[*k].form.thin(), 1e3 * cell, if more > 0 { format!(", nor of {more} others") } else { String::new() }),
+                fix: Some(format!("grow({:.4}), or make it thicker", need.max(0.0005))) });
+        }
+        if !grown.lost.is_empty() {
+            let mut names: Vec<&str> = grown.lost.iter().map(|x| f.joints[lumps[x.0].bone as usize].name.as_str()).collect();
+            names.dedup();
+            let need = grown.lost.iter().map(|x| lumps[x.0].form.thin()).fold(f32::MAX, f32::min) * 1.3;
+            f.notes.push(format!("the skin has gaps where shapes are thinner than its points are apart, on {}: grow({need:.4})", names.join(", ")));
+        }
         let mut m = grown.mesh;
         if gr.tris > 0 {
             m = crate::solid::fewer(&m, gr.tris as usize, 0.).map_err(|e| fault(at, e))?;
