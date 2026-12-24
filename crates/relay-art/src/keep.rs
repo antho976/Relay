@@ -4,8 +4,9 @@
 //! after a call whatever was used longest ago, in whichever store, is let go of until the program holds no more than its
 //! limit ([`within`]). How much that is is asked of the C library and not added up, so nothing is left out of the sum.
 //!
-//! What an edit starts from is never let go of for the limit's sake: all that the last few calls that made something used
-//! stays, up to a larger limit, as a valley of 700,000 triangles has to.
+//! What an edit starts from is never let go of for the limit's sake, however large it is: all that was used since work on
+//! one of the last two recipes began and since the last few calls that made something ([`Calls`]). A valley of 700,000
+//! triangles, or two characters worked on in turn, stay as they are.
 
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, Weak};
@@ -50,41 +51,47 @@ pub fn live() -> Option<usize> {
     None
 }
 
-/// The calls that made something last: what was used since the first of them stays.
+/// So many of the last calls that made something have all they used kept.
 const CALLS: usize = 4;
 
-/// Where the calls that made something began.
+/// What is in hand: the recipes worked on last and the calls that made something last, each with the use it began at.
 #[derive(Default)]
-pub struct Calls { from: Vec<u64>, made: u64 }
+pub struct Calls { on: Vec<(String, u64)>, from: Vec<u64>, made: u64 }
 
 impl Calls {
-    /// After a call that began at use `from`: from which use on things are in hand.
-    pub fn after(&mut self, from: u64) -> u64 {
+    /// After a call about `on` that began at use `from`: from which use on things are in hand.
+    pub fn after(&mut self, on: &str, from: u64) -> u64 {
+        if !on.is_empty() && !self.on.iter().any(|x| x.0 == on) {
+            self.on.push((on.to_string(), from));
+            if self.on.len() > 2 { self.on.remove(0); }
+        } else if self.on.first().is_some_and(|x| x.0 == on) {
+            self.on.reverse();
+        }
         let made = MADE.load(Relaxed);
         if made != self.made {
             self.made = made;
             self.from.push(from);
             if self.from.len() > CALLS { self.from.remove(0); }
         }
-        self.from.iter().copied().min().unwrap_or(0)
+        let recipes = self.on.iter().map(|x| x.1).min().unwrap_or(0);
+        recipes.max(self.from.iter().copied().min().unwrap_or(0))
     }
 }
 
 /// The number the next use will have.
 pub fn next() -> u64 { USES.load(Relaxed) + 1 }
 
-/// Lets go of what was used longest ago until no more than `most` bytes are taken; what was used from `hand` on only
-/// where more than `all` are. Answers how many things went.
-pub fn within(most: usize, all: usize, hand: u64) -> usize {
+/// Lets go of what was used longest ago until no more than `most` bytes are taken, but of nothing that was used from
+/// `hand` on. Answers how many things went.
+pub fn within(most: usize, hand: u64) -> usize {
     let stores: Vec<Arc<dyn Store>> = STORES.lock().unwrap_or_else(|e| e.into_inner()).iter().filter_map(Weak::upgrade).collect();
-    down(&stores, &live, most, all, hand)
+    down(&stores, &live, most, hand)
 }
 
-fn down(stores: &[Arc<dyn Store>], live: &dyn Fn() -> Option<usize>, most: usize, all: usize, hand: u64) -> usize {
+fn down(stores: &[Arc<dyn Store>], live: &dyn Fn() -> Option<usize>, most: usize, hand: u64) -> usize {
     let mut gone = 0;
-    while let Some(now) = live().filter(|n| *n > most) {
-        let Some((at, s)) = stores.iter().filter_map(|s| Some((s.oldest()?, s))).min_by_key(|x| x.0) else { break };
-        if at >= hand && now <= all { break }
+    while live().is_some_and(|n| n > most) {
+        let Some((_, s)) = stores.iter().filter_map(|s| Some((s.oldest().filter(|at| *at < hand)?, s))).min_by_key(|x| x.0) else { break };
         s.drop_oldest();
         gone += 1;
     }
@@ -123,17 +130,15 @@ mod tests {
         let (a, b) = (Few::of(&live, &[(1, 1), (4, 4), (6, 6)]), Few::of(&live, &[(2, 2), (3, 3), (5, 5)]));
         let stores: Vec<Arc<dyn Store>> = vec![a.clone(), b.clone()];
         let now = { let l = live.clone(); move || Some(l.load(Relaxed)) };
-        assert_eq!(down(&stores, &now, 60, 60, 100), 0, "it is no more than the limit");
-        assert_eq!(down(&stores, &now, 35, 35, 100), 3);
+        assert_eq!(down(&stores, &now, 60, 100), 0, "it is no more than the limit");
+        assert_eq!(down(&stores, &now, 35, 100), 3);
         assert_eq!((a.has(), b.has()), (vec![4, 6], vec![5]));
-        // What is in hand stays, up to the larger limit, and then goes too.
-        assert_eq!(down(&stores, &now, 5, 30, 5), 1);
+        // What is in hand stays, however little there may be.
+        assert_eq!(down(&stores, &now, 5, 5), 1);
         assert_eq!((a.has(), b.has()), (vec![6], vec![5]));
-        assert_eq!(down(&stores, &now, 5, 15, 5), 1);
-        assert_eq!((a.has(), b.has()), (vec![6], vec![]));
         // Nothing left to let go of: it ends. And where the C library does not say how much there is, nothing goes.
-        assert_eq!(down(&stores, &|| Some(99), 5, 15, 5), 1);
-        assert_eq!(down(&stores, &|| None, 0, 0, 0), 0);
+        assert_eq!(down(&stores, &|| None, 0, 100), 0);
+        assert_eq!(down(&stores, &|| Some(99), 5, 100), 2);
     }
 
     #[test]
@@ -146,14 +151,17 @@ mod tests {
             return;
         }
         let mut c = Calls::default();
-        made();
-        assert_eq!(c.after(10), 10);
+        let mut call = |on: &str, from: u64, makes: bool| { if makes { made() } c.after(on, from) };
+        assert_eq!(call("a", 10, true), 10);
         // Ten calls that made nothing: still the first is what an edit starts from.
-        for i in 0..10 { assert_eq!(c.after(20 + i), 10) }
-        for (i, first) in [(1, 10), (2, 10), (3, 10), (4, 101), (5, 102)] {
-            made();
-            assert_eq!(c.after(100 + i), first);
-        }
+        for i in 0..10 { assert_eq!(call("a", 20 + i, false), 10) }
+        // Two recipes in turn both stay; a third takes the place of the one that was longest away.
+        assert_eq!(call("b", 40, true), 10);
+        assert_eq!(call("a", 50, false), 10);
+        assert_eq!(call("c", 60, true), 10);
+        assert_eq!(call("d", 70, false), 60);
+        // What earlier edits of the one recipe made goes, however long it is worked on.
+        for (i, first) in [60, 60, 60, 101, 102, 103].into_iter().enumerate() { assert_eq!(call("d", 101 + i as u64, true), first) }
         // And it counts what the C library has given out, large and small.
         let was = live().unwrap();
         let some: Vec<Vec<u8>> = (0..1000).map(|_| vec![1; 50_000]).chain([vec![1; 50 << 20]]).collect();

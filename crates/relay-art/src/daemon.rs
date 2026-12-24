@@ -61,8 +61,9 @@ fn detached(command: &mut std::process::Command) {
 pub struct Options {
     pub socket: PathBuf,
     pub idle: Duration,
-    /// The most that may stay in memory between calls, and the most where the last few calls need more.
+    /// The most that stays in memory between calls, all together, but for what is worked on (`keep.rs`).
     pub keep_bytes: usize,
+    /// The most that parts and assets take of it: what is worked on may be large.
     pub cache_bytes: usize,
     pub disk_cache: bool,
 }
@@ -161,6 +162,7 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
                 }
                 busy.fetch_add(1, Ordering::Relaxed);
                 let from = crate::keep::next();
+                let mut on = String::new();
                 let answer = match serde_json::from_str::<Value>(&line) {
                     Err(e) => fail(format!("not JSON: {e}")),
                     Ok(req) if req["op"] == "shutdown" => {
@@ -169,16 +171,20 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
                         let _ = std::fs::remove_file(&socket);
                         std::process::exit(0);
                     }
-                    Ok(req) => service.handle(&req),
+                    Ok(req) => {
+                        // What it is about: a recipe or a file, in its worktree.
+                        if let Some(of) = req["recipe"].as_str().or(req["path"].as_str()) { on = format!("{}/{of}", req["root"].as_str().unwrap_or("")) }
+                        service.handle(&req)
+                    }
                 };
                 let others = busy.fetch_sub(1, Ordering::Relaxed) > 1;
                 last.store(started.elapsed().as_secs(), Ordering::Relaxed);
                 let gone = writeln!(write, "{answer}").and_then(|_| write.flush()).is_err();
                 drop(answer);
                 // With the answer out nobody waits for this. What other calls are at work with counts too, so while there
-                // are any only the larger limit holds.
-                let hand = calls.lock().unwrap_or_else(|e| e.into_inner()).after(from);
-                crate::keep::within(if others { all } else { most }, all, hand);
+                // are any the limit is a larger one.
+                let hand = calls.lock().unwrap_or_else(|e| e.into_inner()).after(&on, from);
+                crate::keep::within(if others { all } else { most }, hand);
                 if gone {
                     break;
                 }

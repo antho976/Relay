@@ -98,6 +98,14 @@ bakes (300 MB) and the noise their paintings worked out (384 MB, `RELAY_ART_NOIS
 it), so a recipe edit that keeps a painted model's shape (a colour, a roughness, a layer's mix)
 repaints without working its noise out again.
 
+All of it together is held to 1 GB (`keep.rs`). Each store is an `Lru` with a cap of its own, and every use of anything in any
+of them is counted by one count; after a call, with its answer already out, what was used longest ago goes, from whichever store,
+until the program holds no more. How much it holds is asked of the C library (`mallinfo2`), not added up from what each store says
+of itself. What the last four calls that made something used is never let go of for that limit's sake, only for a second one, an
+eighth of the machine's memory (`shelf::room`, 1 to 8 GB): a place of 700,000 triangles is edited as fast as a chair. Looking again
+makes nothing, so it pushes nothing out. A new kind of thing to keep between calls belongs in an `Lru` (`engine.rs`, `Kept`), never
+in a list that goes by how many it has.
+
 ## Solids
 
 A solid is a shape that is still being worked on: `solid.box(..).cut(..).bevel(..)`. The whole chain
