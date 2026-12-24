@@ -216,6 +216,12 @@ impl Cache {
 /// The disk folder's default cap: `RELAY_ART_DISK_MB` changes it.
 pub const DISK_MB: u64 = 2048;
 
+/// What a file is called while it is written has this in it: two calls may write the same one at the same time.
+pub fn unlike() -> String {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    format!("{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+}
+
 /// Keeps the disk folder within `cap` bytes, the files written longest ago removed first, and
 /// removes the finished `.glb` files earlier versions left at its top (they were never read
 /// back). Answers how many files went and how many bytes they held.

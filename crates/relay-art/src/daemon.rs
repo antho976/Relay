@@ -194,6 +194,8 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
                         service.handle(&req)
                     }
                 };
+                // Cut short with the daemon: told nothing, it asks the next one by itself.
+                if crate::jobs::over() { break }
                 let others = busy.fetch_sub(1, Ordering::Relaxed) > 1;
                 last.store(started.elapsed().as_secs(), Ordering::Relaxed);
                 let gone = writeln!(write, "{answer}").and_then(|_| write.flush()).is_err();

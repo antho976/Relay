@@ -769,7 +769,7 @@ impl Service {
         // Files that failed to be moved in are removed again, however the export ends.
         let mut staged = Staged(Vec::new());
         let mut stage = |name: &str, bytes: &[u8]| {
-            let tmp = target.join(format!(".{name}.tmp"));
+            let tmp = target.join(format!(".{name}.{}.tmp", crate::cache::unlike()));
             std::fs::write(&tmp, bytes).map_err(|e| fail(format!("{}: {e}", tmp.display())))?;
             staged.0.push((tmp, target.join(name)));
             Ok::<_, Value>(())
@@ -1113,7 +1113,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d)?;
     }
-    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    let tmp = path.with_extension(format!("tmp{}", crate::cache::unlike()));
     std::fs::write(&tmp, bytes)?;
     std::fs::rename(&tmp, path)
 }

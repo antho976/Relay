@@ -378,7 +378,7 @@ fn written_in(a: &FxAsk, kept: Option<&Path>) -> (Value, Vec<(String, Vec<u8>)>)
     let keep = |end: &str, bytes: &[u8]| -> std::io::Result<()> {
         let (Some(dir), Some(to)) = (&dir, file(end)) else { return Ok(()) };
         std::fs::create_dir_all(dir)?;
-        let part = dir.join(format!(".{}-{end}.{}", &key[..40], std::process::id()));
+        let part = dir.join(format!(".{}-{end}.{}", &key[..40], crate::cache::unlike()));
         std::fs::write(&part, bytes)?;
         std::fs::rename(&part, to)
     };

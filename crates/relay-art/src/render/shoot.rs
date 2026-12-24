@@ -125,6 +125,8 @@ pub fn tent(u: f32) -> f32 {
 
 /// Samples every pixel gets before anything is made of them.
 const FIRST: u32 = 16;
+/// Of those so many however late it is: with fewer it is no picture.
+const EVER: u32 = 4;
 /// The same where anything goes by while the lens is open and a pixel is not all one surface; and how much it
 /// counts there that what is clear of the pixel is itself found by luck.
 const BLUR: u32 = 32;
@@ -147,12 +149,19 @@ const MARGIN: usize = 90;
 impl Tile {
     /// Every pixel gets the samples it still wants, a while at a time; then what each wants is guessed anew.
     fn more(&mut self, scene: &Scene, eye: &Eye, shot: &Shot, most: u32) {
+        self.take(scene, eye, shot, most);
+        self.guess(scene, eye, shot, most);
+    }
+
+    /// Every pixel gets the samples it still wants, up to so many.
+    fn take(&mut self, scene: &Scene, eye: &Eye, shot: &Shot, upto: u32) {
         let ([w, h], moves) = (shot.size.map(|s| s as f32), scene.moves() || eye.goes.is_some());
         for (i, s) in self.px.iter_mut().enumerate() {
             let (x, y) = ((self.x + i % self.wide) as u32, (self.y + i / self.wide) as u32);
-            if s.n >= s.want { continue }
+            let want = s.want.min(upto);
+            if s.n >= want { continue }
             let (from, mut of) = (Instant::now(), 0);
-            for k in s.n..s.want {
+            for k in s.n..want {
                 let mut r = Sampler::new(x, y, shot.seed, k);
                 if moves {
                     r = r.timed();
@@ -165,10 +174,15 @@ impl Tile {
                 of = got.of;
                 s.add(got, shot.exposure);
             }
-            s.n = s.want;
+            s.n = want;
             let went = from.elapsed().as_secs_f64();
             match self.spent.iter_mut().find(|x| x.0 == of) { Some(x) => x.1 += went, None => self.spent.push((of, went)) }
         }
+    }
+
+    /// What each pixel wants now.
+    fn guess(&mut self, scene: &Scene, eye: &Eye, shot: &Shot, most: u32) {
+        let moves = scene.moves() || eye.goes.is_some();
         // One pixel's own guess at its noise is itself noisy: those round it have their say.
         let high = self.px.len() / self.wide;
         let own: Vec<f32> = self.px.iter().map(|s| (s.error(shot.exposure) + if moves { THIN * s.thin().sqrt() } else { 0. }).powi(2) * s.n as f32 / if shot.clean && s.plain() { PLAIN * PLAIN } else { 1. }).collect();
@@ -392,9 +406,12 @@ impl Film {
             let (wide, high) = (TILE.min(w - x), TILE.min(rows - y));
             Tile { x, y: top + y, wide, px: vec![Sum { want: most.min(FIRST), ..Default::default() }; wide * high], error: 1., spent: Vec::new() }
         }).collect();
-        let mut first = true;
+        let out_of_time = || until.is_some_and(|u| Instant::now() >= u);
+        tiles.par_iter_mut().with_max_len(1).for_each(|t| {
+            crate::jobs::go_on();
+            t.take(scene, eye, shot, EVER);
+        });
         while tiles.iter().any(|t| t.error > 0.) {
-            let out_of_time = || !first && until.is_some_and(|u| Instant::now() >= u);
             tiles.par_iter_mut().with_max_len(1).for_each(|t| {
                 if t.error > 0. && !out_of_time() {
                     crate::jobs::go_on();
@@ -405,7 +422,6 @@ impl Film {
                 self.late |= tiles.iter().any(|t| t.error > 0.);
                 break;
             }
-            first = false;
         }
         let (n, old) = (rows * w, self.light.len());
         self.size[1] += rows;
