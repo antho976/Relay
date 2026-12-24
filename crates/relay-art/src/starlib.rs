@@ -686,6 +686,7 @@ fn asset_methods(builder: &mut MethodsBuilder) {
     ) -> anyhow::Result<Value<'v>> {
         const N: &[&str] = &["collide", "ao", "sharp", "lods", "shatter", "tris", "hulls"];
         let b = bind("done", N, 0, &args.items, &kwargs)?;
+        let told = b.get("collide").is_some();
         let collide = match b.string("collide", "hull")?.as_str() {
             "hull" => Collide::Hull,
             "boxes" => Collide::Boxes,
@@ -715,6 +716,9 @@ fn asset_methods(builder: &mut MethodsBuilder) {
         let span = here(eval, &s.file);
         let mut r = s.recipe.borrow_mut();
         let asset = &mut r.assets[h.index];
+        // A building nothing is said of is one that can be walked into.
+        let collide = if !told && asset.parts.iter().any(|p| crate::world::open(&p.shape)) { Collide::Mesh } else { collide };
+        let d = Done { collide, ..d };
         if asset.done.is_some() {
             anyhow::bail!("{} is already done()", asset.name);
         }

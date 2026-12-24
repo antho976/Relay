@@ -848,7 +848,11 @@ impl Engine {
             self.cache.assets.lock().unwrap_or_else(|e| e.into_inner()).put(key, b.clone(), b.bytes());
             return Ok(Outcome { name: asset.name.clone(), built: b, cached: true, parts_built: 0, parts_cached: asset.parts.len(), ms: ms(t), at: None });
         }
-        let fine: Vec<Option<(crate::recipe::Shape, Option<u32>)>> = asset.parts.iter().map(|p| crate::sculpt::fine(&p.shape)).collect();
+        let fine: Vec<Option<(crate::recipe::Shape, Option<u32>)>> = asset.parts.iter().map(|p| {
+            let (of, tris) = crate::sculpt::fine(&p.shape)?;
+            // What a stone has by itself gives way to what done() says.
+            Some((of, tris.filter(|_| asset.done.as_ref().is_none_or(|d| d.tris.is_none()) || crate::sculpt::said(&p.shape))))
+        }).collect();
         let mut parts: Vec<Option<Arc<Mesh>>> = {
             let mut lru = self.cache.parts.lock().unwrap_or_else(|e| e.into_inner());
             keys.iter().map(|k| lru.get(k)).collect()
