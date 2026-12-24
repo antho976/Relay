@@ -117,7 +117,7 @@ fn cabin(b: &mut Rig) {
     let holes = [w.part([0.045, 0.075], [0.485, 0.93], 0.05), w.part([0.515, 0.075], [0.955, 0.93], 0.05)];
     b.on(c, M::Paint).panel(&at, &w.whole(), &holes, &lay);
     for h in &holes { glaze(b, c, &at, h, 0.022, 0.2) }
-    super::truck::wipers(b, c, &at, &[(w.w * 0.12, 0.60), (w.w * 0.60, 0.60)], w.h * 0.10, 0.62);
+    super::truck::wipers(b, c, &at, &[(w.w * 0.46, 0.36), (w.w * 0.93, 0.36)], w.h * 0.10, 0.50);
     let back = Wall::new([p(0, 2, 1.), p(0, 2, -1.), p(2, 2, -1.), p(2, 2, 1.)]);
     let at = |q: Q| back.at(q);
     let win = back.part([0.14, 0.60], [0.86, 0.90], 0.06);
