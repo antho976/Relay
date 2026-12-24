@@ -3,6 +3,7 @@
 use super::air::{hang, Hanging};
 use super::card::Card;
 use super::goes::{goes, Goer, Going};
+use super::hair::{combed, Combed};
 use super::{shoot::Job, store::Store};
 use crate::render::light::{Gobo, Group, Light, Lit, Shape, World, MOST};
 use crate::render::material::{Holes, Laid, Material};
@@ -66,7 +67,8 @@ pub(super) struct Setup {
     pub goes_hi: V3,
     pub movers: u32,
     pub pixel: [f32; 2],
-    pub pad: [u32; 2],
+    pub hair: u32,
+    pub pad: u32,
 }
 
 /// Bits of [`Setup::flags`].
@@ -168,6 +170,7 @@ pub(super) struct Loaded {
     pub lamps: wgpu::Buffer,
     pub air: Hanging,
     pub going: Going,
+    pub hair: Option<Combed>,
     /// What stands still, as the tree over all has it: more comes to it once what goes about has its trees.
     pub still: usize,
     pub notes: Vec<String>,
@@ -484,7 +487,15 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
     for (p, s) in plans.iter().zip(&sizes) {
         store.plant(p.key, p.faces as u64, || device.create_blas(&wgpu::CreateBlasDescriptor { label: None, flags: F::PREFER_FAST_TRACE, update_mode: U::Build }, wgpu::BlasGeometrySizeDescriptors::Triangles { descriptors: s.clone() }))?;
     }
-    let mut tlas = device.create_tlas(&wgpu::CreateTlasDescriptor { label: None, flags: F::PREFER_FAST_TRACE, update_mode: U::Build, max_instances: (trees.len() + going.all.len() * going.steps as usize).max(1) as u32 });
+    let hair = job.hair.map(|h| combed(store, gpu, h, &mut s)).transpose()?;
+    // Hair is the last of all.
+    let last = trees.len() + going.all.len() * going.steps as usize;
+    let mut tlas = device.create_tlas(&wgpu::CreateTlasDescriptor { label: None, flags: F::PREFER_FAST_TRACE, update_mode: U::Build, max_instances: (last + 1) as u32 });
+    if let Some(h) = hair.as_ref().filter(|h| h.grown) {
+        if let Some(slot) = tlas.get_mut_single(last) {
+            *slot = Some(h.instance(store));
+        }
+    }
     for (i, (k, of, mask)) in trees.iter().enumerate() {
         let rows: [f32; 12] = std::array::from_fn(|n| insts[*of as usize].rows[n / 4][n % 4]);
         if let Some(slot) = tlas.get_mut_single(i) {
@@ -518,5 +529,5 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
     let mats = card.filled("mats", bytemuck::cast_slice(&mats));
     let lamps = card.filled("lamps", bytemuck::cast_slice(&lamps));
     card.well()?;
-    Ok(Loaded { setup: s, tlas, insts, geos, mats, lamps, air, going, still: trees.len(), notes })
+    Ok(Loaded { setup: s, tlas, insts, geos, mats, lamps, air, going, hair, still: trees.len(), notes })
 }

@@ -6,8 +6,8 @@ use serde_json::Value;
 
 /// What each call reads beside what its tool says of it.
 const MORE: [(&str, &[&str]); 12] = [
-    ("build", &[]), ("check", &["recipe", "assets"]), ("query", &[]), ("where", &["max"]), ("view", &["inline"]), ("export", &["force"]),
-    ("diff", &["size"]), ("rig", &[]), ("film", &[]), ("convert", &[]), ("match", &["figure", "inline", "recipe", "mine_says"]), ("review", &["figure", "inline", "recipe"]),
+    ("build", &[]), ("check", &["recipe", "assets"]), ("query", &[]), ("where", &["max"]), ("view", &["inline", "fresh"]), ("export", &["force"]),
+    ("diff", &["size"]), ("rig", &[]), ("film", &["fresh"]), ("convert", &[]), ("match", &["figure", "inline", "recipe", "mine_says"]), ("review", &["figure", "inline", "recipe"]),
 ];
 
 /// What another call has, or another word for it: what to do instead.

@@ -121,10 +121,15 @@ A place is a point, a bone's name, or a bone and how far from it along the model
 
 A person ready made, skeleton and skin; then dress, paint and move it:
 f.human(kind="human", height, masc=.5, muscle=.5, weight=.5, age=30, legs, arms, shoulders, hips, head, neck, hands, feet,
-  face={}, tris=40000, brows=True)     kind: human child elf dwarf goblin giant toon, each with its own usual
+  face="", seed=0, tris=40000, brows=True)     kind: human child elf dwarf goblin giant toon, each with its own usual
   masc muscle weight 0 to 1 (0 a woman's frame, 1 a man's), age in years, legs to feet shares of the usual.
-  face: sliders -1 to 1: skull forehead brow eye_size eye_open eye_wide eye_tilt eye_deep lids nose_long nose_wide nose_bridge
+  face: a few words, "old, very gaunt, broken nose": young middle-aged old, soft round gaunt rugged delicate stern tired,
+  square jaw, weak chin, high cheekbones, heavy brow, big hooked snub flat nose, hooded deep-set wide-set eyes, full thin lips,
+  african east asian south asian middle eastern european polynesian native american. slightly, rather, very before any.
+  seed=1, 2, 3 ...: somebody else each time, words and sliders on top.
+  Or sliders -1 to 1, {"words": "old", "nose_long": .3}: skull forehead brow eye_size eye_open eye_wide eye_tilt eye_deep lids nose_long nose_wide nose_bridge
   nose_tip cheekbones cheeks mouth_wide lips mouth_out jaw_wide jaw_long chin ears ears_out ears_point
+  eye_fold (no crease in the lid) nose_bend uneven (0 as people are, -1 both sides alike)
   Materials Skin (body) Head Eye Teeth Mouth Hair; tex.body(f) paints them all, art_spec("textures").
   cap() and egg() melt more into it (both=True, or at x = 0): horns, a tail, a hump.
   weight goes on past 1 to 2: flesh that hangs. f.fat(at="all", much=1, sag=.5, folds, wide, drop) lays it where you say, in rolls with
@@ -234,22 +239,30 @@ what is worn under, then armour, then cloth over it (cloth.tabard(.8, on=f) fall
 ```
 f = Figure("SK_Knight")
 f.human(height=1.8)
-f.wear("Suit", ["spine", "pelvis", "clavicle", "upperarm", "lowerarm", "hand", "thigh", "calf", "foot", "ball", "neck"], out=.004)
-f.armor(["full", "helm"], "Plate", trim="Gold", without="fingers")
-f.texture(tex.body(f) | {"Suit": tex.like("leather"), "Gold": tex.like("gold"),
+f.wear("Mail", ["spine", "pelvis", "clavicle", "upperarm", "lowerarm", "neck", "thigh", "calf"], out=.004)
+f.armor("full", "Plate", trim="Gold")
+f.helmet("armet", "Plate", trim="Gold")
+f.texture(tex.body(f) | {"Mail": tex.like("mail"), "Strap": tex.like("leather"), "Gold": tex.like("gold"),
   "Plate": tex.like("steel").add(tex.engrave(border=["line", "beads"], size=.08, line=.0035))}, size=2048)
 f.done()
 ```
-f.armor(pieces, mat, trim=mat, without=, thick, rim, out, stiff, keel, flutes, flute, rivets, fine, hide)   sets: full torso arms
-  legs light. Pieces: gorget breastplate backplate plackart faulds belt tasset rerebrace vambrace couter pauldron gauntlet
-  fingers cuisse greave poleyn sabaton helm mask; _l or _r is one side. Trim is the rolled rims and rivets.
+f.armor(pieces, mat, trim=mat, strap="Strap", without=, thick, rim, out, stiff, keel, flutes, flute, rivets, head, border, step, roped, cusp,
+  straps, under, fine, hide)   sets: full torso arms legs light. Pieces: gorget breastplate backplate plackart faulds belt tasset rerebrace
+  vambrace couter pauldron gauntlet fingers cuisse greave poleyn sabaton helm mask; _l or _r is one side. Trim: rolled edges, rivets, buckles.
+  Lames slide on bones of their own; faulds and tassets hang and lift off the thigh, in every clip. Leather straps with buckles close
+  what is open (straps=False: none). Bare hands and feet get leather gloves and shoes under gauntlets and sabatons (under=False: not).
+f.helmet(kind, mat, trim=, open=0, border, roped, rivets, thick, rim)   on this head: armet (bevor, visor) bascinet (pointed, snouted visor)
+  sallet (tail, half visor) barbute (one piece, open in a T) great. open=40: visor up; c.key(t, "visor", (-40, 0, 0)) turns it in a clip.
 f.plate("breastplate", mat, trim=, keel=.02, ...)   one piece with any word said again
 f.plate("Guard_l", mat, along=["lowerarm_l", "hand_l"], over="lowerarm_l", hold="lowerarm_l", both=True, ...)   one of your own:
   along: places its line runs through, inside the limb, upper end first: "bone", "bone:0.4" (that far along it), "bone+x,y,z".
     One place alone is the middle of a ball (a helm), up= its pole. over: bones whose skin it goes over. above: plates under it.
   hold: a bone, {bone: share}, or (first lame's, last lame's). Lames never bend; each hangs by its own share.
   face=(x, y, z) the way its middle looks   arc=180 degrees round (360 meets itself)   reach=(0, 1) shares of the line it covers,
-    past 0 or 1 too; on a ball degrees from the pole   out=.008 off the skin   thick=.0022   rim=.003 (0 for none)
+    past 0 or 1 too; on a ball degrees from the pole   out=.008 off the skin   thick=.0022   rim=.003 rolled edge (0 for none)
+  border=.01 a band along its edges beaten down by step=.0012 (ornament keeps to it)   roped=.35 its rolled edge twisted
+  cusp=.005 a point in the middle of each lame's edge   wing=(taller, broader, out) its outer side fans, as at a knee
+  hang=True on straps from its upper edge: plumb, and up as far as the leg under it needs   straps=2 close its open side   head="rose" rivets
   outline, middle to side: top=[..] metres higher, low=[..] lower; upper end to lower: wide=[..] shares of arc; round=.012 corners
   stiff=.6 (0 follows the skin, 1 spans every hollow)   keel=.01 ridge   flutes=7, flute=.003   flare=(upper, lower)   bulge
   lames=4, lap=.25   rivets=3   holes=[(across -1..1, down 0..1, half, half)]   fine=.018 triangles' sides   hide=True skin under it

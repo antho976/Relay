@@ -68,7 +68,7 @@ pub(super) fn signs(n: &Now, k: usize, still: bool) -> (Vec<Line>, [usize; 5]) {
             let g = TAU * i as f32 / n as f32;
             let jig = if rough > 0. && !still { rough * fast.at([g.cos() * 5., g.sin() * 5., rad * 9.]) } else { 0. };
             let (p, c) = (put(rad + jig, g, 0.), hot(h, k * sweep(g, way)));
-            if let Some((o, oc)) = was { out.push(Line { at: [o, p], r: [thin * r; 2], c: [oc, c], dot: false }) }
+            if let Some((o, oc)) = was { out.push(Line { at: [o, p], r: [thin * r; 2], c: [oc, c], dot: false, hides: 0. }) }
             was = Some((p, c));
         }
     };
@@ -77,7 +77,7 @@ pub(super) fn signs(n: &Now, k: usize, still: bool) -> (Vec<Line>, [usize; 5]) {
     for i in 0..64 {
         let g = |i: i32| TAU * i as f32 / 64.;
         for (rad, wide, k) in [(0.97, 0.075, 0.42), (0.8, 0.16, 0.16)] {
-            out.push(Line { at: [put(rad, g(i), 0.), put(rad, g(i + 1), 0.)], r: [wide * r; 2], c: [mul(a.ramp[1], k * sweep(g(i), one)), mul(a.ramp[1], k * sweep(g(i + 1), one))], dot: false });
+            out.push(Line { at: [put(rad, g(i), 0.), put(rad, g(i + 1), 0.)], r: [wide * r; 2], c: [mul(a.ramp[1], k * sweep(g(i), one)), mul(a.ramp[1], k * sweep(g(i + 1), one))], dot: false, hides: 0. });
         }
     }
     parts[0] = out.len();
@@ -97,7 +97,7 @@ pub(super) fn signs(n: &Now, k: usize, still: bool) -> (Vec<Line>, [usize; 5]) {
             for s in rune(hash(seed ^ i.wrapping_mul(0x51d7))) {
                 // Written with their feet to the middle.
                 let p = |q: [f32; 2]| put(0.883 + q[1] * 0.045, g0 - q[0] * (0.034f32).min(1.2 / many as f32) / 0.883, 0.);
-                out.push(Line { at: [p(s[0]), p(s[1])], r: [0.0042 * r; 2], c: [hot(0.8, 1.3 * lit); 2], dot: false });
+                out.push(Line { at: [p(s[0]), p(s[1])], r: [0.0042 * r; 2], c: [hot(0.8, 1.3 * lit); 2], dot: false, hides: 0. });
             }
         }
     }
@@ -111,7 +111,7 @@ pub(super) fn signs(n: &Now, k: usize, still: bool) -> (Vec<Line>, [usize; 5]) {
             for j in 0..many {
                 let g = TAU * j as f32 / many as f32 - turn(1.6 / i as f32);
                 let high = if j % 6 == 0 { 0.055 } else { 0.022 };
-                out.push(Line { at: [put(rad, g, 0.), put(rad + high, g, 0.)], r: [0.0024 * r; 2], c: [hot(0.65, 0.9 * sweep(g, two)); 2], dot: false });
+                out.push(Line { at: [put(rad, g, 0.), put(rad + high, g, 0.)], r: [0.0024 * r; 2], c: [hot(0.65, 0.9 * sweep(g, two)); 2], dot: false, hides: 0. });
             }
         }
     }
@@ -128,14 +128,14 @@ pub(super) fn signs(n: &Now, k: usize, still: bool) -> (Vec<Line>, [usize; 5]) {
             for j in 0..FINE {
                 let at = |j: usize| add(p, mul(sub(q, p), j as f32 / FINE as f32));
                 let lit = |j: usize| if still { 1. } else { 0.55 + 0.6 * step(0.2, 1., (TAU * (j as f32 / FINE as f32 - t * n.times(0.5) + i as f32 * 0.37)).sin()) };
-                out.push(Line { at: [at(j), at(j + 1)], r: [0.0038 * r; 2], c: [hot(0.75, 1.05 * lit(j)), hot(0.75, 1.05 * lit(j + 1))], dot: false });
+                out.push(Line { at: [at(j), at(j + 1)], r: [0.0038 * r; 2], c: [hot(0.75, 1.05 * lit(j)), hot(0.75, 1.05 * lit(j + 1))], dot: false, hides: 0. });
             }
             let small = 0.055;
             for j in 0..20 {
                 let h = |j: i32| { let (s, c) = (TAU * j as f32 / 20.).sin_cos(); add(p, add(mul(x, s * small * r), mul(y, c * small * r))) };
-                out.push(Line { at: [h(j), h(j + 1)], r: [0.0036 * r; 2], c: [hot(0.8, 1.2); 2], dot: false });
+                out.push(Line { at: [h(j), h(j + 1)], r: [0.0036 * r; 2], c: [hot(0.8, 1.2); 2], dot: false, hides: 0. });
             }
-            out.push(Line { at: [p; 2], r: [0.019 * r; 2], c: [hot(1., 1.3); 2], dot: true });
+            out.push(Line { at: [p; 2], r: [0.019 * r; 2], c: [hot(1., 1.3); 2], dot: true, hides: 0. });
         }
     }
     parts[4] = out.len();
@@ -146,7 +146,7 @@ pub(super) fn signs(n: &Now, k: usize, still: bool) -> (Vec<Line>, [usize; 5]) {
         let high = (0.1 + 0.34 * step(-0.4, 0.8, fast.at([g.cos() * 2.4, g.sin() * 2.4, t * 0.])) * (0.4 + 0.6 * u(1))) * a.wild.sqrt();
         let c = mul(a.ramp[1], 0.2 * (0.5 + 0.5 * u(2)) * sweep(g, one));
         for (h0, h1, k0, k1) in [(0., 0.35, 1., 0.6), (0.35, 1., 0.6, 0.)] {
-            out.push(Line { at: [put(0.99, g, h0 * high), put(0.99, g, h1 * high)], r: [0.02 * r, 0.028 * r], c: [mul(c, k0), mul(c, k1)], dot: false });
+            out.push(Line { at: [put(0.99, g, h0 * high), put(0.99, g, h1 * high)], r: [0.02 * r, 0.028 * r], c: [mul(c, k0), mul(c, k1)], dot: false, hides: 0. });
         }
     }
     for i in 0..(130. * a.sparks) as u32 {
@@ -157,7 +157,7 @@ pub(super) fn signs(n: &Now, k: usize, still: bool) -> (Vec<Line>, [usize; 5]) {
         let rad = if i % 4 == 0 { 0.95 * u(3).sqrt() } else { 0.9 + 0.12 * u(3) };
         let k = step(0., 0.1, age) * step(1., 0.4, age) * (0.4 + 0.6 * (0.5 + 0.5 * (TAU * (age * 5. + u(5))).sin()));
         let p = put(rad + 0.05 * fast.at([i as f32, age * 3., 0.]), g, (0.12 + 0.75 * u(4)) * age);
-        out.push(Line { at: [p, add(p, mul(up, 0.012 * r * u(7)))], r: [r * (0.0025 + 0.007 * u(6).powi(3)); 2], c: [hot(0.9, 2.4 * k), hot(0.7, 1.4 * k)], dot: true });
+        out.push(Line { at: [p, add(p, mul(up, 0.012 * r * u(7)))], r: [r * (0.0025 + 0.007 * u(6).powi(3)); 2], c: [hot(0.9, 2.4 * k), hot(0.7, 1.4 * k)], dot: true, hides: 0. });
     }
     (out, parts)
 }
@@ -196,7 +196,7 @@ pub fn trail(n: &Now) -> Glow {
                 let place = add(p, mul(sub(q, p), w));
                 let k = 0.75 * there * bright * (1. - x / long).max(0.).powf(1.5) * (0.75 + 0.25 * (TAU * (x * 3. * (1. + u(4)) + u(5))).sin());
                 let c = mul(heat(&a.ramp, 0.95 * (1. - x / long).max(0.) * (0.45 + 0.55 * v) + 0.1), 1.05 * k);
-                if let Some((o, oc)) = was { out.push(Line { at: [o, place], r: [wide; 2], c: [oc, c], dot: false }) }
+                if let Some((o, oc)) = was { out.push(Line { at: [o, place], r: [wide; 2], c: [oc, c], dot: false, hides: 0. }) }
                 was = Some((place, c));
             }
         }
@@ -206,12 +206,12 @@ pub fn trail(n: &Now) -> Glow {
             let x = i as f32 / FINE as f32;
             let (p, c) = (at(&far, x), mul(a.ramp[0], 5.5 * there * (1. - x).powf(2.2)));
             if let Some((o, oc)) = was {
-                out.push(Line { at: [o, p], r: [blade * 0.0045 * (1.3 - x); 2], c: [oc, c], dot: false });
-                out.push(Line { at: [o, p], r: [blade * 0.03; 2], c: [mul(a.ramp[1], 0.16 * lum(oc)), mul(a.ramp[1], 0.16 * lum(c))], dot: false });
+                out.push(Line { at: [o, p], r: [blade * 0.0045 * (1.3 - x); 2], c: [oc, c], dot: false, hides: 0. });
+                out.push(Line { at: [o, p], r: [blade * 0.03; 2], c: [mul(a.ramp[1], 0.16 * lum(oc)), mul(a.ramp[1], 0.16 * lum(c))], dot: false, hides: 0. });
             }
             was = Some((p, c));
         }
-        out.push(Line { at: [near[0], far[0]], r: [blade * 0.03; 2], c: [mul(a.ramp[1], 0.35 * there), mul(a.ramp[1], 0.9 * there)], dot: false });
+        out.push(Line { at: [near[0], far[0]], r: [blade * 0.03; 2], c: [mul(a.ramp[1], 0.35 * there), mul(a.ramp[1], 0.9 * there)], dot: false, hides: 0. });
         for i in 0..(70. * a.sparks) as u32 {
             let u = |k: u32| luck(seed ^ 0x5b, i, k);
             let x = u(0).powf(1.4);
@@ -220,7 +220,7 @@ pub fn trail(n: &Now) -> Glow {
             let on = sub(at(&far, (x - 0.02).max(0.)), at(&far, (x + 0.02).min(1.)));
             let p = add(add(p, mul(sub(q, p), v)), mul(way(seed, i, 2), blade * 0.12 * x * u(5)));
             let k = there * (1. - x).powf(1.2) * u(6);
-            out.push(Line { at: [p, sub(p, mul(on, 0.5 * u(7)))], r: [blade * (0.002 + 0.004 * u(8)); 2], c: [mul(heat(&a.ramp, 0.9), 2.4 * k), mul(heat(&a.ramp, 0.6), k)], dot: true });
+            out.push(Line { at: [p, sub(p, mul(on, 0.5 * u(7)))], r: [blade * (0.002 + 0.004 * u(8)); 2], c: [mul(heat(&a.ramp, 0.9), 2.4 * k), mul(heat(&a.ramp, 0.6), k)], dot: true, hides: 0. });
         }
         g.lines.push(out);
     }
@@ -368,7 +368,7 @@ pub fn shield(n: &Now) -> Glow {
             let (s, _) = square(d);
             let p = add(mid, mul(add(mul(unit(add(d, mul(s, 0.5 * age))), 1.01 + 0.06 * age * u(6)), [0., 0., 0.12 * age]), r));
             let k = step(0., 0.15, age) * step(1., 0.5, age);
-            lines.push(Line { at: [p; 2], r: [r * (0.0015 + 0.003 * u(5).powi(2)); 2], c: [mul(heat(&a.ramp, 0.85), 1.8 * k); 2], dot: true });
+            lines.push(Line { at: [p; 2], r: [r * (0.0015 + 0.003 * u(5).powi(2)); 2], c: [mul(heat(&a.ramp, 0.85), 1.8 * k); 2], dot: true, hides: 0. });
         }
         g.lines.push(lines);
     }

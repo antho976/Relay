@@ -213,7 +213,8 @@ pub(crate) fn bind<'v>(fname: &'static str, names: &'static [&'static str], requ
             anyhow::bail!("{fname}() needs `{n}`");
         }
     }
-    Ok(Bound { fname, names, vals, read: Default::default() })
+    // What a call cannot be without is no option of it: some look at it before it is bound.
+    Ok(Bound { fname, names, vals, read: std::cell::Cell::new((1 << required) - 1) })
 }
 
 pub fn num(v: Value, what: &str) -> anyhow::Result<f64> {

@@ -169,6 +169,9 @@ impl Service {
 
     pub(crate) fn op_film(&self, root: &Path, req: &Value) -> Answer {
         let rel = s(req, "path").ok_or_else(|| fail("film needs path: a .glb, an .fbx or a recipe"))?;
+        if let Some(fx) = self.effect_named(root, rel, s(req, "figure").or(s(req, "asset")))? {
+            return self.effect_look(root, rel, &fx, req, true);
+        }
         let f = self.figure(root, rel, s(req, "figure"))?;
         let still = s(req, "clip").is_none() && (f.clips.is_empty() || req.get("rest") == Some(&json!(true)));
         let clip = if still { None } else { Some(f.need(s(req, "clip")).map_err(fail)?) };

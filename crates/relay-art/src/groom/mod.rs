@@ -123,6 +123,13 @@ impl Tint {
     pub fn of(self, own: Option<V3>) -> Tint { Tint { own, ..self } }
 }
 
+impl Tint {
+    /// Whether it is of a streak, whether it is white, and how bright it is.
+    pub fn parts(self) -> (bool, bool, f32) {
+        (self.streak, self.gray, self.bright)
+    }
+}
+
 impl Look {
     pub fn tint(&self, seed: u32, strand: u32, lock: u32) -> Tint {
         let v = self.vary * (0.75 * chance(seed, strand, 80) + 0.75 * chance(seed, lock, 81));

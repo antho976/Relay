@@ -148,6 +148,7 @@ pub fn clip(f: &Figure, r: &ClipRecipe, done: &[Clip], files: &Files) -> Result<
     super::holds::drive(f, &mut c, r.acts.iter().any(|a| matches!(a.0, Act::Play(_))), r.acts.iter().any(|a| matches!(a.0, Act::Walk(_) | Act::Turn { .. } | Act::Go(_) | Act::Roam(_))));
     super::girth::clear(f, &mut c);
     super::helpers::drive(f, &mut c);
+    super::harness::drive(f, &mut c);
     for p in c.frames.iter_mut().flatten() {
         p.r = norm(p.r);
     }

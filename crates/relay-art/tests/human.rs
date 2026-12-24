@@ -71,9 +71,14 @@ fn limbs_keep_their_shape() {
     for (name, bone, to, way, by, reach) in BENDS {
         let [a, b, c] = [&plain, &one, &two].map(|f| kept(f, &bent(f, bone, to, way, by), bone, reach));
         println!("{name:16} {a:.3} {b:.3} {c:.3}");
-        // Of what was lost at least a quarter is back, and nothing swells.
-        assert!(1. - b < (1. - a).max(0.) * 0.75 + 0.01 && c > b - 0.005 && b < 1.05, "{name}: {a:.3}, {b:.3}, {c:.3}");
+        // Of what was lost at least a quarter is back, and nothing swells. What a second bone in the forearm gives back is
+        // further up it than this looks: here it may be a little behind one alone.
+        assert!(1. - b < (1. - a).max(0.) * 0.75 + 0.01 && c > b - 0.02 && b < 1.05, "{name}: {a:.3}, {b:.3}, {c:.3}");
     }
+    // All the way up the forearm two are the better.
+    let [b, c] = [&one, &two].map(|f| kept(f, &bent(f, "hand_l", "middle_01_l", None, 160.), "hand_l", 0.22));
+    println!("palm turned 160, all of the forearm: {b:.3} {c:.3}");
+    assert!(c > b, "{b:.3}, {c:.3}");
     // At rest they change nothing, and none hangs on more than four bones.
     let still = one.posed(&one.rest(), &[]);
     assert!(still.iter().zip(one.mesh.positions.iter()).all(|(a, b)| len(sub(*a, *b)) < 1e-5));

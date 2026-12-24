@@ -821,6 +821,14 @@ pub struct PanelRecipe {
     pub span: Span,
 }
 
+/// The straps of a plate: of what, how many on one that is not a ready piece, and whether nothing on the other side of the body takes them.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Strapped {
+    pub mat: String,
+    pub many: u32,
+    pub alone: bool,
+}
+
 /// A plate of armour: a stiff sheet stood round a line through some bones, over the skin of others.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PlateRecipe {
@@ -865,6 +873,24 @@ pub struct PlateRecipe {
     /// The bones its first lame hangs on and those its last does, with their shares.
     pub hold: [Vec<(String, f64)>; 2],
     pub rivets: u32,
+    /// What their heads are: dome, flat or rose.
+    pub head: String,
+    /// A band this broad along its edges, beaten down by `step`; how deep the twist of its rolled edge is,
+    /// a share of the roll; and how far a small point stands down from the middle of each lame.
+    pub border: f64,
+    pub step: f64,
+    pub roped: f64,
+    pub cusp: f64,
+    /// A fan of plate at the side that looks away from the body: how much taller, how much farther round, how far out.
+    pub wing: [f64; 3],
+    /// It hangs from its upper edge, each lame from the one above, and gives way to the leg under it.
+    pub hang: bool,
+    /// A helmet's plate is drawn as a helmet, not round a line: its kind, which plate of it, and how far it is open, degrees.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub helm: Option<(String, String, f64)>,
+    /// Straps that close what is open of it, with buckles of `trim`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub straps: Option<Strapped>,
     /// Middle across (-1 to 1) and down (0 to 1), and half sizes in the same.
     pub holes: Vec<[f64; 4]>,
     /// About how long its triangles' sides are.
@@ -892,6 +918,11 @@ pub struct Worn {
     /// Mounted on the surface it is bent to it, and `sink` metres in.
     pub bend: bool,
     pub sink: f64,
+    /// One more part of the same thing as the one before it, and mounted where that is.
+    pub with: bool,
+    /// It hangs plumb from its place and turns there, on a bone of this name put in for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plumb: Option<String>,
 }
 
 /// How far something worn swings: 1 as its cloth does, less as if it were stiffer; and the most

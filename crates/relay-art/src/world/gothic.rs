@@ -530,7 +530,7 @@ fn portal(w: &mut Works, g: &Gothic, fine: usize) {
         d.w.slab(2, &[disc], y0 + deep * 0.075, y0 + deep * 0.085, &id);
     }
     // Courses across the wall.
-    { let z = wall * 0.985; d.mould(&[[-out, z], [out, z]], false, 0., high * 0.010, high * 0.022) }
+    d.mould(&[[-out, wall * 0.985], [out, wall * 0.985]], false, 0., high * 0.010, high * 0.022);
     if g.gable {
         let foot = a.spring + (a.top(across) - a.spring) * 0.42;
         let half = span * 1.02;

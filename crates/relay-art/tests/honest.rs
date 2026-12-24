@@ -202,7 +202,7 @@ fn holes_of_a_visor_are_cut_or_refused() {
     };
     assert!(longest(&f) < 2.5 * longest(&whole), "{} beside {}", longest(&f), longest(&whole));
     let e = fault(&of("[(-.02, .6, .03, .03), (.02, .6, .03, .03)]"));
-    assert!(e.contains("nearer to each other") && e.contains("fine="), "{e}");
+    assert!(e.contains("run into each other") && e.contains("one larger hole"), "{e}");
 }
 
 #[test]
