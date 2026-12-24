@@ -42,7 +42,7 @@ impl std::fmt::Display for FigureHandle {
 #[starlark_value(type = "Figure")]
 impl<'v> StarlarkValue<'v> for FigureHandle {
     fn get_methods() -> Option<&'static Methods> {
-        static RES: MethodsStatic = MethodsStatic::new("figure_methods", |b| { figure_methods(b); crate::star_act::figure_acts(b); crate::star_gun::figure_guns(b) });
+        static RES: MethodsStatic = MethodsStatic::new("figure_methods", |b| { figure_methods(b); crate::star_act::figure_acts(b); crate::star_gun::figure_guns(b); crate::star_mech::figure_robots(b) });
         Some(RES.methods())
     }
 
@@ -69,7 +69,7 @@ impl std::fmt::Display for ClipHandle {
 #[starlark_value(type = "clip")]
 impl<'v> StarlarkValue<'v> for ClipHandle {
     fn get_methods() -> Option<&'static Methods> {
-        static RES: MethodsStatic = MethodsStatic::new("clip_methods", |b| { clip_methods(b); crate::star_act::clip_acts(b); crate::star_roam::clip_roams(b) });
+        static RES: MethodsStatic = MethodsStatic::new("clip_methods", |b| { clip_methods(b); crate::star_act::clip_acts(b); crate::star_roam::clip_roams(b); crate::star_mech::clip_robots(b) });
         Some(RES.methods())
     }
 
@@ -84,6 +84,12 @@ pub(crate) fn on<R>(this: Value, eval: &Evaluator, f: impl FnOnce(&mut FigureRec
     let s = store(eval)?;
     let at = here(eval, &s.file);
     f(&mut s.recipe.borrow_mut().figures[h.index], at)
+}
+
+/// Changes the figure whose clip a call is made on, told which clip it is.
+pub(crate) fn on_clip<R>(this: Value, eval: &Evaluator, f: impl FnOnce(&mut FigureRecipe, usize) -> anyhow::Result<R>) -> anyhow::Result<R> {
+    let h = this.downcast_ref::<ClipHandle>().ok_or_else(|| anyhow::anyhow!("not a clip"))?;
+    f(&mut store(eval)?.recipe.borrow_mut().figures[h.figure], h.index)
 }
 
 /// Keys of a bone, and when `both` the same mirrored on its other side.
