@@ -753,6 +753,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         crate::shapes::lay_box_uv(&mut m, 0, 1., (0., 0.));
         Some((k, slot, Arc::new(m)))
     }).collect();
+    super::graft::add_to(&mut f, r)?;
     // ---- face shapes
     for s in &r.faces {
         let mut moves = Vec::new();
@@ -772,6 +773,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         }
         f.morphs.push(Morph { name: s.name.clone(), moves });
     }
+    if r.human.as_ref().is_some_and(|h| h.weight > 1. || !h.fat.is_empty()) { f.girth = super::girth::Girth::of(&f).map(Arc::new) }
     if let Some(m) = &r.eyes { super::face::add_eyes(&mut f, m).map_err(|e| fault(&r.span, e))? }
     super::holds::add_to(&mut f, &r.holds)?;
     // Last, so nothing above need know of them.

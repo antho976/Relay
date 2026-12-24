@@ -72,7 +72,7 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
     let s = scale(b);
     let (masc, mus, old, young) = (h.masc as f32, h.muscle as f32, h.old(), h.young());
     // From lean to heavy about the usual.
-    let (fat, lean) = (((h.weight as f32) - 0.5) * 2., ((0.5 - h.weight as f32) * 2.).max(0.));
+    let (fat, lean) = (((h.weight.min(1.) as f32) - 0.5) * 2., ((0.5 - h.weight.min(1.) as f32) * 2.).max(0.));
     let heavy = fat.max(0.);
     // How far muscles stand out: more on a man, less under fat, on a child and with age.
     let cut = ((0.35 + 1.3 * mus) * (0.75 + 0.5 * masc) * (1. - 0.55 * heavy) * (1. - 0.75 * young) * (1. - 0.35 * old)).max(0.05);
@@ -137,7 +137,7 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
     m.egg([thigh[0] * 0.86, pelvis[1] + 0.040 * s, thigh[2] - 0.012 * s], v(0.084 * seat * hip, 0.074 * seat, 0.092 * seat), [12., 0., 0.], 0.045 * s, true);
 
     // ---- chest
-    let breast = fem.powi(2) * (1. - young) * (0.75 + 0.45 * h.weight as f32) * 1.3;
+    let breast = fem.powi(2) * (1. - young) * (0.75 + 0.45 * h.weight.min(1.) as f32) * 1.3;
     let chest_z = neck[2] - (0.155 + 0.02 * old * fem) * s;
     let chest_y = b.at("spine_03")[1] - 0.095 * s * (1. + (bulk - 1.) * 0.5) * (0.4 + 0.6 * tw(1.));
     if breast > 0.15 {

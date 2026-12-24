@@ -362,6 +362,7 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
     // What the shape was marked with, off the mesh the pictures are made from.
     let marks: Vec<&String> = { let mut all = Vec::new(); coats.iter().flat_map(|l| l.fields()).chain(&ask.shade).for_each(|f| f.each(&mut |x| if let Field::Mark(n) = x { if !all.contains(&n) { all.push(n) } })); all };
     scene.marks = marks.iter().filter_map(|n| match body.layer(&format!("mark:{n}")).filter(|l| l.domain == Domain::Point).map(|l| &l.data) { Some(Data::F32(v)) => Some((n.to_string(), v.to_vec())), _ => None }).collect();
+    let skinned = { let mut any = false; coats.iter().flat_map(|l| l.fields()).for_each(|f| f.each(&mut |x| any |= matches!(x, Field::Hide { of: Some(_), .. }))); any };
     let mut notes = Vec::new();
     // Which faces wear a line: those whose material's coats ask for it.
     let worn = |w: &Way| {
@@ -409,7 +410,7 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
     }
 
     // Heights.
-    let ctx = Ctx { ask, metres, marked: !scene.marks.is_empty(), sheets };
+    let ctx = Ctx { ask, metres, marked: !scene.marks.is_empty() || skinned, sheets };
     let tall = coats.iter().any(|l| l.height.is_some());
     let mut height = if tall { vec![0f32; side * side] } else { Vec::new() };
     if tall {

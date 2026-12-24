@@ -207,7 +207,9 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     let red = c[0] > c[1] * 1.15;
     let blood = if red { to([c[0] * 0.92, c[1] * 0.42, c[2] * 0.42], c, 0.12) } else { [c[0] * 0.95, c[1] * 0.55, c[2] * 0.6] };
     let tint = |mask: Field, by: f64| Layer { color: one(blood), mask: Some(mask * by), ..Default::default() };
-    let skin = made("skin", &Look { color: Some(c), wear: 0.25, dirt: 0.12, rough: Some(k.rough), seed: k.seed, ..Look::default() }).ok_or("no skin")?.layers;
+    let mut skin = made("skin", &Look { color: Some(c), wear: 0.25, dirt: 0.12, rough: Some(k.rough), seed: k.seed, ..Look::default() }).ok_or("no skin")?.layers;
+    // What its age and `skin()` put on it, known once its body is made.
+    skin.extend(crate::hide::coats::coats(k.seed));
 
     // ---- the body: redder where bone and blood are near, nails
     let joints = |names: &[&str], off: V3| -> Vec<V3> { names.iter().flat_map(|n| both(add(b.at(n), mul(off, crate::rig::human::body::scale(&b))))).collect() };
@@ -221,18 +223,20 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     trunk.push(tint(near(joints(&["ball_l"], [0., -0.04, 0.]), 0.06 * hand), 0.25));
     trunk.push(Layer { color: one(to(to(c, [0.85, 0.6, 0.52], 0.4), blood, 0.12)), rough: Some(Field::Num(0.28)), mask: Some(near(tips.into_iter().flat_map(both).collect(), 0.0088 * hand).step(0.18, 0.4)), ..Default::default() });
 
-    // ---- what it wears under whatever is put on it
-    let worn = Under::new(&b, k.top);
-    let [waist, wide] = worn.band();
-    let on = Field::Under { of: Box::new(worn) };
-    let edge = 0.012 * hand;
-    let u = k.under;
-    trunk.push(Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.05, 81), vec![u.map(|x| x * 0.88), u])), rough: Some(Field::Num(0.85)), metal: Some(Field::Num(0.)), height: Some(Field::Num(1.2e-3)), mask: Some(on.clone().step(0., 0.0015)), fill: 1., ..Default::default() });
-    // Its hems and its waistband.
-    let hem = on.clone().step(0., 0.001) * on.clone().step(edge + 0.001, edge);
-    let band = Field::Axis(2).step(waist - wide, waist - wide + 0.001) * Field::Axis(2).step(waist + 0.001, waist) * on.step(0., 0.001);
-    for mask in [hem, band] {
-        trunk.push(Layer { color: one(u.map(|x| x * 0.6)), mask: Some(mask), ..Default::default() });
+    // ---- what it wears under whatever is put on it; legs under something else are no body to dress
+    if r.without.iter().all(|w| w != "trunk") {
+        let worn = Under::new(&b, k.top);
+        let [waist, wide] = worn.band();
+        let on = Field::Under { of: Box::new(worn) };
+        let edge = 0.012 * hand;
+        let u = k.under;
+        trunk.push(Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.05, 81), vec![u.map(|x| x * 0.88), u])), rough: Some(Field::Num(0.85)), metal: Some(Field::Num(0.)), height: Some(Field::Num(1.2e-3)), mask: Some(on.clone().step(0., 0.0015)), fill: 1., ..Default::default() });
+        // Its hems and its waistband.
+        let hem = on.clone().step(0., 0.001) * on.clone().step(edge + 0.001, edge);
+        let band = Field::Axis(2).step(waist - wide, waist - wide + 0.001) * Field::Axis(2).step(waist + 0.001, waist) * on.step(0., 0.001);
+        for mask in [hem, band] {
+            trunk.push(Layer { color: one(u.map(|x| x * 0.6)), mask: Some(mask), ..Default::default() });
+        }
     }
 
     // ---- the head

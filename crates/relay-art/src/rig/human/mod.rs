@@ -5,11 +5,13 @@
 
 pub mod body;
 pub mod build;
+pub mod fat;
 pub mod field;
 pub mod figure;
 pub mod hair;
 pub mod hang;
 pub mod head;
+pub mod roll;
 pub mod skin;
 
 use body::{Bones, Make};
@@ -82,6 +84,8 @@ struct Sizes {
     s: f32,
     /// A middle, how far round it, and the size there; larger further off.
     spots: Vec<(V3, f32, f32)>,
+    /// It has rolls of flesh, with creases between them.
+    folds: bool,
 }
 
 impl Sizes {
@@ -93,7 +97,8 @@ impl Sizes {
         }
         // Fingers and what the recipe added are thinner than their place says.
         let thin = f.from_part(q, |x| matches!(x, Part::Own(_)));
-        h.min(0.010 * self.s + 0.3 * thin.max(0.))
+        let h = h.min(0.010 * self.s + 0.3 * thin.max(0.));
+        if self.folds { h.min(0.0075 * self.s + 0.30 * f.crease(q)) } else { h }
     }
 }
 
@@ -128,10 +133,25 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let mut names: Vec<String> = bones.iter().map(|b| b.0.clone()).collect();
     let mut m = Make { pieces: body::pieces(h, &b), part: Part::Head };
     let face = head::pieces(h, &b, &mut m);
+    m.pieces = fat::lay(h, &b, &face, m.pieces);
+    let (headed, armed) = (h.has("head"), h.has("arms"));
+    if !headed || !armed {
+        m.pieces.retain(|p| !(!headed && p.part == Part::Head || !armed && matches!(p.part, Part::Arm | Part::Finger(_))));
+        // What it ends in is smooth, whether something is put there or not.
+        m.part = Part::Trunk;
+        let end = |m: &mut Make, z: f32, wide: f32| m.put(Shape::Lump(crate::rig::grow::Form::Egg { at: [0., b.at("neck_01")[1], z + 0.5 * s], r: [wide * s, wide * s, 0.5 * s], turn: crate::rig::grow::rows([0.; 3]) }), What::Take(0.05 * s), false);
+        if h.without.iter().any(|w| w == "trunk") { end(&mut m, b.at("pelvis")[2] + 0.07 * s, 0.6) } else if !headed { end(&mut m, b.at("neck_01")[2] + 0.015 * s, 0.13) }
+    }
     // The legs stand apart however heavy they are.
     let thigh = b.at("thigh_l");
     m.part = Part::Leg;
     m.put(Shape::Lump(crate::rig::grow::Form::Egg { at: [0., thigh[1], thigh[2] - 0.40 * s], r: [0.006 * s, 0.25 * s, 0.31 * s], turn: crate::rig::grow::rows([0.; 3]) }), What::Take(0.012 * s), false);
+    if h.weight > 1. || !h.fat.is_empty() {
+        // Fat ones all the way down: a slit from the fork to the feet.
+        let ring = |at: f32| field::Ring { at, r: [0.007 * s, 0.007 * s, 0.22 * s, 0.22 * s], off: [0.; 2], square: 2. };
+        let fork = thigh[2] - 0.075 * s;
+        m.put(Shape::Limb(Box::new(field::Limb::new([0., thigh[1], fork], [0., 0., -1.], [1., 0., 0.], &[ring(0.), ring(fork)], [0.004 * s; 2]))), What::Take(0.008 * s), false);
+    }
     let mut stuff: Vec<(usize, String)> = Vec::new();
     for x in more {
         let bone = names.iter().position(|n| *n == x.bone).unwrap_or_else(|| { names.push(x.bone.clone()); names.len() - 1 });
@@ -165,22 +185,27 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let std = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
     let room = |lo: V3, hi: V3, cell: f32| Room { at: [-2. * cell, lo[1], lo[2]], axes: std, size: [hi[0] + 2. * cell, hi[1] - lo[1], hi[2] - lo[2]], cell };
     let (hlo, hhi) = f.round(|p| p == Part::Head || matches!(p, Part::Own(_)));
+    let fat = h.weight > 1. || !h.fat.is_empty();
+    let drop = if fat { 0.14 * s } else { 0. };
     let (hc, fc, nc) = (0.155 * cm, 0.0021 * k, 0.0024 * k.max(s * 0.7));
     let side = [0., -1., 0.];
     let side = unit(sub(side, mul(long, dot(side, long))));
     let ahead = relay_mesh::math::cross(long, side);
     let rooms = [
-        room([0., lo[1], foot_z - 4. * cell], [hi[0], hi[1], (neck_z + 0.16 * s).min(hi[2])], cell),
-        room([0., hlo[1] - 2. * hc, neck_z - 4. * hc], [hhi[0].max(0.) + 3. * hc, hhi[1] + 2. * hc, hhi[2] + 3. * hc], hc),
+        room([0., lo[1], foot_z - 4. * cell], [hi[0], hi[1], if headed { (neck_z + 0.16 * s).min(hi[2]) } else { hi[2] + 2. * cell }], cell),
+        room([0., if fat { lo[1] } else { hlo[1] - 2. * hc }, neck_z - 4. * hc - drop], [hhi[0].max(0.) + 3. * hc, hhi[1] + 2. * hc, hhi[2] + 3. * hc], hc),
         Room { at: add(hand_at, add(mul(long, -4. * fc), add(mul(side, -0.075 * k), mul(ahead, -0.05 * k)))), axes: [long, side, ahead], size: [0.25 * k, 0.17 * k, 0.12 * k], cell: fc },
         room([0., ankle[1] - 0.26 * s * h.feet as f32, -0.01 * s], [ankle[0] + 0.12 * s * h.feet as f32, ankle[1] + 0.16 * s * h.feet as f32, foot_z + 4. * nc], nc),
     ];
     use rayon::prelude::*;
-    let mut skins: Vec<Skin> = rooms.par_iter().map(|r| Skin::of(&f, r)).collect();
+    let there = [true, headed, armed, true];
+    let mut skins: Vec<Skin> = rooms.par_iter().zip(there).map(|(r, t)| if t { Skin::of(&f, r) } else { Skin::default() }).collect();
     let arm = |p: V3| f.from_part(p, |x| matches!(x, Part::Arm | Part::Finger(_))) < f.from_part(p, |x| !matches!(x, Part::Arm | Part::Finger(_)));
     // It rises away from the neck, so that a neck's slope down to the shoulder is the body's however thick it is.
     let slope_from = 0.05 * s;
-    let at_neck = |p: V3| p[2] - neck_z - 1.1 * (p[0].abs() - slope_from).max(0.);
+    let throat = b.at("neck_01")[1] - 0.045 * s;
+    // And it falls in front of a fat one, under all its chins.
+    let at_neck = |p: V3| p[2] - neck_z - 1.1 * (p[0].abs() - slope_from).max(0.) + if fat { (1.5 * (throat - p[1])).clamp(0., drop) } else { 0. };
     let at_hand = |p: V3| dot(sub(p, hand_at), long);
     let at_foot = |p: V3| foot_z - p[2];
     let (body_cut, others) = skins.split_at_mut(1);
@@ -188,13 +213,13 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let [top, hand, foot] = others else { return Err("a part of the body was not made".into()) };
     rayon::join(|| {
         body.keep(&|p| p[0], cell * 0.3);
-        body.keep(&|p| -at_neck(p) - cell * 0.6, cell * 0.25);
+        if headed { body.keep(&|p| -at_neck(p) - cell * 0.6, cell * 0.25) }
         body.keep(&|p| -at_foot(p) - cell * 0.5, cell * 0.25);
         // The plane at the wrist cuts the arm alone, not the leg it would pass.
-        body.keep(&|p| if arm(p) { -at_hand(p) - cell * 0.5 } else { s }, cell * 0.25);
+        if armed { body.keep(&|p| if arm(p) { -at_hand(p) - cell * 0.5 } else { s }, cell * 0.25) }
         largest(body, b.at("pelvis"));
     }, || {
-        [(top, 0), (hand, 1), (foot, 2)].into_par_iter().for_each(|(x, i)| match i {
+        [(top, 0), (hand, 1), (foot, 2)].into_par_iter().filter(|(_, i)| there[i + 1]).for_each(|(x, i)| match i {
             0 => {
                 x.keep(&|p| p[0], hc * 0.3);
                 x.keep(&|p| at_neck(p) - hc * 0.6, hc * 0.25);
@@ -213,8 +238,8 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     });
     let mut skin = std::mem::take(body);
     let [top, hand, foot] = others else { return Err("a part of the body was not made".into()) };
-    skin.sew(top, &at_neck, cell * 1.5).map_err(|e| format!("neck: {e}"))?;
-    skin.sew(hand, &at_hand, cell * 1.5).map_err(|e| format!("wrist: {e}"))?;
+    if headed { skin.sew(top, &at_neck, cell * 1.5).map_err(|e| format!("neck: {e}"))? }
+    if armed { skin.sew(hand, &at_hand, cell * 1.5).map_err(|e| format!("wrist: {e}"))? }
     skin.sew(foot, &at_foot, cell * 1.5).map_err(|e| format!("ankle: {e}"))?;
     // ---- even triangles, as many as were asked for
     let e = face.eye;
@@ -240,7 +265,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
             spots.push((b.at(&format!("{n}_0{i}_l")), 0.016 * k, 0.0056 * k));
         }
     }
-    let sizes = Sizes { s, spots };
+    let sizes = Sizes { s, spots, folds: f.pieces.iter().any(|p| matches!(p.what, What::Hang)) };
     // Eyes, teeth and lashes have their own triangles, whatever the skin is asked for.
     let aside = 1500.;
     let want = (h.tris as f32 - aside).max(2500.) / 2.;
@@ -248,10 +273,10 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let size = |p: V3| sizes.at(&f, p) * by;
     skin.even(&f, &size, 9);
     // Head and body part along edges.
-    skin.score(&|p| if p[0] < 0.13 * s { at_neck(p) } else { f32::NAN }, 0.35 * size([0., 0., neck_z]));
+    if headed { skin.score(&|p| if p[0] < 0.13 * s { at_neck(p) } else { f32::NAN }, 0.35 * size([0., 0., neck_z])); }
     // The sole lies on the floor.
     skin.at.iter_mut().for_each(|p| if p[2] < 0.0015 * s { p[2] = p[2].max(0.) });
-    let marks = head::open(&mut skin, &face);
+    let marks = if headed { head::open(&mut skin, &face) } else { let n = skin.at.len(); head::Marks { lip: vec![0; n], lid: vec![None; n], inside: vec![None; n], wet: vec![false; skin.tris.len()] } };
     // ---- what it hangs on, how it faces, and what moves it
     let up: Vec<V3> = skin.at.par_iter().map(|p| unit(f.slope(*p, 0.0006 * s))).collect();
     let mut marks = marks;
@@ -277,7 +302,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
         if let Some((d, mat)) = own.filter(|(d, _)| *d < 0.004 * s) {
             if d < f.from_part(p, |x| !matches!(x, Part::Own(_))).abs() { return mat.clone() }
         }
-        if at_neck(p) > 0. { "Head".into() } else { "Skin".into() }
+        if headed && at_neck(p) > 0. { "Head".into() } else { "Skin".into() }
     }).collect();
     let moves = |at: &[V3], lip: &dyn Fn(usize) -> i8, inside: &dyn Fn(usize) -> Option<f32>, lid: &dyn Fn(usize) -> Option<V3>| -> Vec<(String, Vec<V3>)> {
         h.shapes.iter().map(|n| (n.clone(), at.iter().enumerate().map(|(v, p)| head::moved(&face, n, *p, lip(v), inside(v), lid(v))).collect())).collect()
@@ -302,6 +327,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
             let still = mat == "Eye" || down.is_some() && n != "jaw_open";
             (n, if still { vec![[0.; 3]; l] } else { m }) }).collect(), up: vec![[0.; 3]; s.at.len()], at: s.at, tris: s.tris });
     };
+    if !headed { return Ok(kept(out, h)) }
     aside(head::eye(&face), "Eye", true, None, None);
     let (upper, lower, tongue) = head::teeth(&face);
     aside(upper, "Teeth", false, Some(0.), None);
@@ -322,7 +348,29 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
             out.parts.push(Group { mats: vec![x.mat.clone(); s.tris.len()], hang, moves: own, up: vec![[0.; 3]; s.at.len()], at: s.at, tris: s.tris });
         }
     }
-    Ok(out)
+    Ok(kept(out, h))
+}
+
+/// A body whose skin hangs on the bones it has: what a bone it is made without held, the next one toward its middle holds.
+fn kept(mut out: Human, h: &HumanRecipe) -> Human {
+    if h.without.is_empty() { return out }
+    let Ok(bones) = h.bones() else { return out };
+    let to: Vec<u16> = (0..out.names.len()).map(|mut i| {
+        while let Some((name, Some(up), _)) = bones.get(i).filter(|b| !h.keeps(&b.0)).map(|b| (&b.0, b.1.as_ref(), b.2)) {
+            let Some(k) = out.names.iter().position(|n| n == up).filter(|k| *k != i && name != up) else { break };
+            i = k;
+        }
+        i as u16
+    }).collect();
+    for hang in out.parts.iter_mut().flat_map(|g| &mut g.hang) {
+        let mut own: Vec<(u16, f32)> = Vec::with_capacity(hang.len());
+        for (b, w) in hang.iter() { let b = to[*b as usize]; match own.iter_mut().find(|x| x.0 == b) { Some(x) => x.1 += w, None => own.push((b, *w)) } }
+        *hang = own;
+    }
+    // Names it has no bone for are of none of its points; the first stands in for them.
+    let first = out.names[0].clone();
+    out.names.iter_mut().for_each(|n| if !h.keeps(n) { *n = first.clone() });
+    out
 }
 
 /// The mirror of a thing that is on one side alone.

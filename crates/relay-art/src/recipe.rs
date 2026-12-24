@@ -495,6 +495,12 @@ pub struct FigureRecipe {
     pub done: Option<Finish>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub texture: Option<crate::tex::Texture>,
+    /// What its skin has: lines, pores, scars (`skin()`); painted, so its body does not ask.
+    #[serde(skip)]
+    pub hides: Vec<crate::hide::HideRecipe>,
+    /// What is cut into its skin or grows out of it (`maw()`, `eye()`, `horn()`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub grafts: Vec<crate::rig::graft::Graft>,
     /// Things simulated (`physics.sim()`): its bones are what moves in it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sim: Option<Box<crate::physics::bake::Sim>>,

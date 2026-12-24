@@ -115,6 +115,8 @@ pub enum Field {
     Stitch { points: Way, long: f64, gap: f64, wide: f64, off: f64 },
     /// Something of a face that was made by `human()`.
     Face { of: Box<crate::rig::human::head::Face>, is: super::skin::FaceIs },
+    /// What a figure's skin has at a place (`hide::Marks`), once it is made; nothing before.
+    Hide { of: Option<std::sync::Arc<crate::hide::marks::Marks>>, is: crate::hide::marks::Is },
     /// Metres in from the edge of the underwear of a body made by `human()`, less than 0 off it.
     Under { of: Box<super::skin::Under> },
     /// 1 at any of these points, falling to 0 at `r` metres.
@@ -306,6 +308,9 @@ pub struct Scene {
     pub tile: Option<f32>,
 }
 
+/// What some marks say at each place of a batch, by which marks they are.
+type Hidden = (*const crate::hide::marks::Marks, Vec<[f32; crate::hide::marks::SAYS]>);
+
 /// Some places of the surface next to each other, of one material.
 #[derive(Default)]
 pub struct Batch {
@@ -327,6 +332,8 @@ pub struct Batch {
     had: std::cell::RefCell<Vec<(Pattern, Vec<f32>)>>,
     /// And how far off each line they are: a seam's puckers, thread and shade all ask.
     lines: std::cell::RefCell<Vec<Option<Vec<[f32; 3]>>>>,
+    /// And what the skin has at each: all its coats ask.
+    hide: std::cell::RefCell<Vec<Hidden>>,
 }
 
 impl Batch {
@@ -341,6 +348,7 @@ impl Batch {
         self.at.clear();
         self.had.get_mut().clear();
         self.lines.get_mut().clear();
+        self.hide.get_mut().clear();
     }
 }
 
@@ -547,6 +555,25 @@ impl Field {
                 (0..n).for_each(|i| out[i] = len(std::array::from_fn(|k| (b.p[i][k] - at[k]) / r[k])));
             }
             Field::Face { of, is } => (0..n).for_each(|i| out[i] = is.at(of, b.p[i])),
+            Field::Hide { of, is } => {
+                use crate::hide::marks::{Is, SAYS};
+                let Some(m) = of else { out.fill(0.); return };
+                if matches!(is, Is::Pore | Is::Grain) {
+                    let k = usize::from(*is == Is::Grain);
+                    let get = |v: u32| m.skin.get(v as usize).map_or(0., |x| x[k]);
+                    out.iter_mut().zip(&b.of).for_each(|(o, (v, w))| *o = (0..3).map(|j| get(v[j]) * w[j]).sum());
+                    return;
+                }
+                let mut had = b.hide.borrow_mut();
+                let at = std::sync::Arc::as_ptr(m);
+                let i = had.iter().position(|h| h.0 == at).unwrap_or_else(|| {
+                    let mut v = vec![[0f32; SAYS]; n];
+                    m.run(&b.p, &b.n, b.px, &mut v);
+                    had.push((at, v));
+                    had.len() - 1
+                });
+                out.iter_mut().zip(&had[i].1).for_each(|(o, v)| *o = v[*is as usize]);
+            }
             Field::Under { of } => (0..n).for_each(|i| out[i] = of.at(b.p[i])),
             Field::Near { points, r } => {
                 let by = 1. / (*r * *r) as f32;
