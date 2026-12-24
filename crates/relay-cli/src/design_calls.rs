@@ -445,7 +445,8 @@ mod tests {
         assert!(ops["description"].as_str().unwrap().ends_with(EDIT_FIELDS_ELSEWHERE));
         assert!(ops["items"]["oneOf"].as_array().unwrap().iter().all(|edit| edit["description"].is_string()), "each edit still says what it does");
         assert!(tool["inputSchema"]["properties"]["render"]["description"].is_string());
-        assert!(tool["inputSchema"]["$defs"]["DesignLayout"].to_string().contains("grid"), "a short list of values stays");
+        assert!(tool["inputSchema"].to_string().contains(r#""space_evenly""#), "a short list of values stays");
+        assert!(!tool["inputSchema"].to_string().contains(r#""chevron-down""#), "the icons' names go");
         // A field named `description` is a field, not prose.
         let mut schema = json!({"properties": {"description": {"type": "string", "description": "prose"}}, "description": "prose"});
         without_descriptions(&mut schema);
