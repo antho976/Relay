@@ -87,7 +87,7 @@ fn what_is_strewn_goes_on_and_by_what_was_strewn() {
     assert!(off.iter().skip(100).all(|t| least(at(t)) > 1.0 + 1.0 / 1.6), "off all");
     let src = format!("{LAND}b = block('SM_B', 2, 2, 1)\np = world.place(a)\np.strew(a, n = 5, on = [b])\n");
     let (r, ..) = e.build("t.star", &src, &[]).unwrap();
-    let why = e.level(None, &r).err().expect("nothing is there to lie on").to_string();
+    let why = e.level(None, &r).expect_err("nothing is there to lie on").to_string();
     assert!(why.contains("SM_B, which is not there yet") && why.contains("strew() it first"), "{why}");
 }
 
