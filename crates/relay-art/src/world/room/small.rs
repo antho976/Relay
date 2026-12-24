@@ -5,7 +5,7 @@ use super::shop::{at, disc, rr, turned, Shop};
 use super::Piece;
 use crate::world::kit::Cut;
 use relay_mesh::math::D3;
-use std::f64::consts::TAU;
+use std::f64::consts::{PI, TAU};
 
 pub const KINDS: [&str; 14] = ["banner", "curtain", "supper", "papers", "glassware", "bottles", "barrel", "bucket", "plant", "picture", "chains", "tank", "monitor", "straw"];
 
@@ -41,6 +41,56 @@ pub fn pot(s: &mut Shop, mat: &'static str, p: D3, out: &[[f64; 2]], wall: f64, 
 fn mug(s: &mut Shop, mat: &'static str, p: D3, r: f64, h: f64, yaw: f64) {
     pot(s, mat, p, &[[r * 0.92, 0.], [r, h * 0.05], [r * 0.97, h * 0.4], [r * 0.95, h * 0.85], [r, h]], 0.0045, 26);
     s.on(turned(p, [0., 0., yaw]), |s| s.limb(mat, &[[r * 0.95, 0., h * 0.80], [r * 1.35, 0., h * 0.80], [r * 1.60, 0., h * 0.55], [r * 1.38, 0., h * 0.26], [r * 0.95, 0., h * 0.20]], &[[0.013, 0.007]; 3], 0.9, [0., 1., 0.]));
+}
+
+/// A loaf that lies with its middle at `p`: `a` half its length, `r` how high its back is, cut across before it was baked.
+pub fn loaf(s: &mut Shop, p: D3, a: f64, r: f64, yaw: f64) {
+    s.on(turned(p, [0., 0., yaw]), |s| {
+        let line: Vec<D3> = (0..=14).map(|i| { let t = 2. * i as f64 / 14. - 1.; [a * (t * 1.3).sin() / 1.3f64.sin(), 0., r * 0.62] }).collect();
+        let seg = s.seg(28);
+        let lines: Vec<Vec<D3>> = line.iter().enumerate().map(|(i, q)| {
+            let u = (q[0] / a).clamp(-0.999, 0.999);
+            let w = r * (1. - u.abs().powf(2.6)).powf(0.5).max(0.05);
+            let lump = 1. + 0.035 * (i as f64 * 1.7 + yaw).sin();
+            (0..seg).map(|k| { let g = TAU * k as f64 / seg as f64; let z = w * g.sin(); [q[0], w * 1.18 * lump * g.cos(), r * 0.55 + if z < 0. { z * 0.55 } else { z * lump }] }).collect()
+        }).collect();
+        s.shell("Crust", &lines);
+        if s.level() == 0 { for u in [-0.42, 0., 0.42] { let c: Vec<D3> = (0..=8).map(|i| { let v = 2. * i as f64 / 8. - 1.; let g = PI / 2. + v * 0.75; let x = a * (u + 0.10 * v); let w = r * (1. - (x / a).abs().powf(2.6)).powf(0.5); [x, w * 1.18 * g.cos(), r * 0.55 + w * g.sin()] }).collect(); s.taper("Paper", &c, &|t| 0.0042 * (1. - (2. * t - 1.).powi(2)).max(0.05).sqrt(), 8) } }
+    });
+}
+
+/// What stands on the worktop of a kitchen: over a unit `w` wide, its top at `z`; `k` says which of them it is.
+pub fn dress(s: &mut Shop, style: &str, k: usize, w: f64, z: f64) {
+    let x = w / 2.;
+    match (style, k % 2) {
+        ("medieval", 0) => {
+            s.on(turned([-x * 0.28, -0.06, z], [0., 0., 9.]), |s| { s.soft_box("Trim", [-0.17, -0.115, 0.], [0.17, 0.115, 0.020], 0.012, 0.004); s.limb("Steel", &[[0.02, -0.075, 0.0225], [0.13, -0.080, 0.0225]], &[[0.026, 0.0018], [0.010, 0.0012]], 0.1, [0., 0., 1.]); s.limb("Wood", &[[-0.075, -0.070, 0.029], [0.022, -0.075, 0.029]], &[[0.019, 0.014]; 2], 0.8, [0., 0., 1.]) });
+            loaf(s, [-x * 0.28, -0.03, z + 0.020], 0.115, 0.055, 24.);
+            pot(s, "Clay", [x * 0.62, 0.12, z], &[[0.050, 0.], [0.056, 0.006], [0.082, 0.060], [0.088, 0.110], [0.070, 0.175], [0.052, 0.200], [0.056, 0.222]], 0.006, 32);
+            pot(s, "Pewter", [x * 0.18, 0.17, z], &[[0.040, 0.], [0.042, 0.004], [0.038, 0.050], [0.036, 0.100], [0.040, 0.106]], 0.0035, 28);
+        }
+        ("medieval", _) => {
+            for (i, r) in [0.115, 0.108, 0.098].into_iter().enumerate() { pot(s, "Clay", [-x * 0.35, 0.05, z + 0.020 * i as f64], &[[r * 0.4, 0.], [r * 0.45, 0.005], [r * 0.85, r * 0.42], [r, r * 0.66]], 0.0055, 32) }
+            pot(s, "Clay", [x * 0.45, 0.10, z], &[[0.048, 0.], [0.052, 0.005], [0.070, 0.090], [0.060, 0.170], [0.040, 0.215], [0.046, 0.240]], 0.0055, 32);
+        }
+        ("modern", 0) => {
+            s.on(turned([-x * 0.35, 0.255, z + 0.003], [-9., 0., 0.]), |s| { s.soft_box("Trim", [-0.14, -0.009, 0.], [0.14, 0.009, 0.40], 0.006, 0.003) });
+            pot(s, "Ceramic", [x * 0.30, 0.08, z], &[[0.050, 0.], [0.058, 0.004], [0.110, 0.045], [0.128, 0.082]], 0.005, 40);
+        }
+        ("modern", _) => {
+            pot(s, "Ceramic", [x * 0.45, 0.13, z], &[[0.040, 0.], [0.046, 0.004], [0.066, 0.080], [0.050, 0.170], [0.026, 0.215], [0.030, 0.235]], 0.0045, 36);
+            mug(s, "Ceramic", [-x * 0.20, -0.02, z], 0.040, 0.092, 30.);
+        }
+        ("worn", 0) => for (i, (r, h)) in [(0.062, 0.175), (0.054, 0.145), (0.046, 0.115)].into_iter().enumerate() {
+            let u = -x * 0.45 + 0.135 * i as f64;
+            s.on(at([u, 0.17, z]), |s| { s.turned("Enamel", &[[0., 0.], [r - 0.002, 0.], [r, 0.003], [r, h], [0., h]], 32); s.turned("Tin", &[[r + 0.0022, h - 0.016], [r + 0.0022, h + 0.003], [r - 0.004, h + 0.008], [0.012, h + 0.012], [0.008, h + 0.020], [0.012, h + 0.028], [0., h + 0.031]], 32) });
+        },
+        ("worn", _) => { mug(s, "Enamel", [-x * 0.3, 0.02, z], 0.041, 0.080, 200.); loaf(s, [x * 0.35, 0.06, z], 0.10, 0.050, -20.) }
+        _ => {
+            s.on(at([-x * 0.35 + 0.3 * x * (k % 2) as f64, 0.14, z]), |s| { s.turned("Panel", &[[0., 0.], [0.058, 0.], [0.060, 0.004], [0.060, 0.030]], 32); s.turned("Glow", &[[0.056, 0.030], [0.056, 0.036]], 32); s.turned("Dark", &[[0.060, 0.036], [0.060, 0.150], [0.052, 0.166], [0.030, 0.172], [0., 0.172]], 32) });
+            mug(s, "Panel", [x * 0.42, 0.0, z], 0.036, 0.085, 20.);
+        }
+    }
 }
 
 /// A barrel or a tub of staves, `r` at its ends and `mid` where it is widest.
@@ -145,7 +195,7 @@ pub fn things(s: &mut Shop, p: &Piece) {
                 s.on(at([x, y, 0.]), |s| s.turned(dish, &[[r * 0.55, 0.], [r * 0.60, 0.004], [r * 0.95, 0.017], [r, 0.020], [r * 0.985, 0.0225], [r * 0.90, 0.0195], [r * 0.62, 0.0085], [0., 0.007]], 36));
                 let turn = s.w.d.from(0., 360.);
                 // Bread, broken, and a bowl on every second plate.
-                if k % 2 == 0 { let t = s.w.d.from(-60., 60.); s.on(turned([x - 0.01, y, 0.042], [0., 0., t]), |s| s.pad("Crust", [-0.068, -0.045, -0.032], [0.068, 0.045, 0.030], &super::shop::Pad { r: 0.030, crown: 0.012, bulge: 0.008, folds: 0.004, ..Default::default() })) } else { pot(s, if old { "Clay" } else { "Ceramic" }, [x, y, 0.009], &[[0.035, 0.], [0.038, 0.006], [0.062, 0.026], [0.074, 0.050]], 0.005, 28); s.on(at([x, y, 0.045]), |s| s.plate("Broth", &disc(0.066, 24), 0., 0.002, 0., 0.)) }
+                if k % 2 == 0 { let t = s.w.d.from(-60., 60.); loaf(s, [x - 0.01, y, 0.014], 0.075, 0.040, t) } else { pot(s, if old { "Clay" } else { "Ceramic" }, [x, y, 0.009], &[[0.035, 0.], [0.038, 0.006], [0.062, 0.026], [0.074, 0.050]], 0.005, 28); s.on(at([x, y, 0.045]), |s| s.plate("Broth", &disc(0.066, 24), 0., 0.002, 0., 0.)) }
                 let side = if k % 2 == 0 { 1. } else { -1. };
                 mug(s, if old { "Clay" } else { "Ceramic" }, [x + side * 0.165, y + side * 0.05, 0.], 0.040, 0.105, turn);
                 // A spoon.

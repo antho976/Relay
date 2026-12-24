@@ -126,7 +126,7 @@ impl Plan {
         let a = self.by(s, 2. * k as f64 + 1., -0.045);
         let b = self.by(s, 2. * k as f64 + 1., 2.);
         let z = (z0 + z1) / 2.;
-        self.lights.push(json!({"area": [a[0], a[1], z], "to": [b[0], b[1], z - 0.7], "size": [w, z1 - z0], "power": power, "color": color}));
+        self.lights.push(json!({"area": [a[0], a[1], z], "to": [b[0], b[1], z - 0.7], "size": [w, z1 - z0], "power": power, "color": color, "seen": false}));
     }
 
     fn done(self, renders: Vec<(&str, Value)>, all: Value) -> Whole {
