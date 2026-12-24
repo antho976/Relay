@@ -707,14 +707,29 @@ fn detailed(name: &str, parts: &[Arc<Mesh>], mats: &[String], t: &crate::tex::Te
     Ok((out, mats))
 }
 
-/// How many triangles each sculpted part is thinned to: more for a larger skin, and never all for one.
+/// How many triangles each sculpted part is thinned to: more for a larger skin, more for one that needs
+/// them to keep its shape (a keyhole in a plate, a ring), and never all for one.
 fn shares(parts: &[Arc<Mesh>], fine: &[Option<(crate::recipe::Shape, Option<u32>)>], most: Option<u32>) -> Vec<u32> {
     let areas: Vec<f64> = parts.par_iter().zip(fine).map(|(p, f)| if f.is_some() { crate::sculpt::net::Net::bare(p).area() as f64 } else { 0. }).collect();
     let all: f64 = areas.iter().sum();
-    let sum: f64 = areas.iter().map(|a| a.powf(0.6)).sum();
+    let sum: f64 = areas.iter().map(|a| a.powf(0.6)).sum::<f64>().max(1e-12);
     // Forty thousand hold a prop's outline close up; what is larger than a man gets more.
     let most = most.map_or(40_000. * (all / 2.2).powf(0.4).clamp(1., 3.), f64::from);
-    areas.iter().zip(fine).map(|(a, f)| f.as_ref().and_then(|f| f.1).unwrap_or(((most * a.powf(0.6) / sum.max(1e-12)) as u32).max((most / 200.).clamp(60., 400.) as u32))).collect()
+    // What each takes to keep within a hair, a wider one, and so on: a hair of the whole's size and of its
+    // own, as a small thing is looked at from nearer.
+    let size = |p: &Mesh| p.bounds().map_or(0., |(lo, hi)| relay_mesh::math::len(relay_mesh::math::sub(hi, lo)));
+    let whole = parts.iter().map(|p| size(p)).fold(0., f32::max);
+    let needs: Vec<[usize; 6]> = parts.par_iter().zip(fine).map(|(p, f)| if f.is_some() && fine.len() > 1 { crate::sculpt::net::needs(p, (whole * size(p)).sqrt() * 1.5e-4) } else { [0; 6] }).collect();
+    // As wide a hair for all as two thirds of the triangles reach for; the last third goes by size.
+    let at = |n: &[usize; 6], wide: f64| { let k = (wide as usize).min(4); n[k] as f64 + (n[k + 1] as f64 - n[k] as f64) * (wide - k as f64) };
+    let (mut lo, mut hi) = (0., 5.);
+    for _ in 0..12 {
+        let mid = (lo + hi) / 2.;
+        if needs.iter().map(|n| at(n, mid)).sum::<f64>() > most * 0.65 { lo = mid } else { hi = mid }
+    }
+    let need = needs.iter().map(|n| at(n, hi)).sum::<f64>();
+    let share = |a: f64, n: &[usize; 6]| if need > 0. { 0.35 * a.powf(0.6) / sum + 0.65 * at(n, hi) / need } else { a.powf(0.6) / sum };
+    areas.iter().zip(&needs).zip(fine).map(|((a, n), f)| f.as_ref().and_then(|f| f.1).unwrap_or(((most * share(*a, n)) as u32).max((most / 200.).clamp(60., 400.) as u32))).collect()
 }
 
 /// The clips of the same figure that an act takes from.

@@ -498,6 +498,27 @@ pub fn knit(p: [f32; 2]) -> f32 {
     across.max(0.).sqrt() * along.max(0.).sqrt()
 }
 
+/// Sheets of another stone through this one, as far apart as a cell: 1 in the middle of the nearest,
+/// 0 half way to the next. `push`: how far they were folded here; `thick`: noise that swells them and lets them end.
+/// Two lots lie a fifth of a right angle apart, so one runs into the other as veins do.
+#[inline]
+pub fn veins(p: V3, push: f32, thick: f32, seed: u32, tile: bool) -> f32 {
+    let turn = unit(hash(3, 1, 4, seed)) * std::f32::consts::TAU;
+    let (s, c) = turn.sin_cos();
+    let mut most = 0f32;
+    for (k, lean) in [(0i32, 0.62f32), (1, 0.98)] {
+        // Slanting, never level nor upright.
+        let d = [c * lean.sin(), s * lean.sin(), lean.cos()];
+        // On a tile they go up by one a cell along both sides, which comes out even, and none is unlike the rest.
+        let t = if tile { p[0] + p[1] * (1 - 2 * k) as f32 } else { (p[0] * d[0] + p[1] * d[1] + p[2] * d[2]) * if k == 0 { 1. } else { 0.8 } } + push + k as f32 * 0.37;
+        let (sheet, x) = floor(t + 0.5);
+        let own = if tile { 0.5 } else { unit(hash(sheet, k, 9, seed)) };
+        let full = smooth_to((thick * if k == 0 { 0.35 } else { -0.35 } + own * 0.9 + 0.25 - k as f32 * 0.12) / 0.7);
+        most = most.max((1. - (x - 0.5).abs() * 2. / (0.25 + 0.75 * full).max(0.05)).max(0.) * full.sqrt());
+    }
+    most
+}
+
 /// A wall of bricks, planks or tiles: how far inside one a place is (in cells' heights, 0 in the
 /// joint's middle), and a number of its own. `shift`: how far every other row is moved along.
 #[inline]

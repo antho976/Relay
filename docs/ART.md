@@ -556,6 +556,22 @@ has the first set in `texture`, the others in `texture.sets`.
 The layout and the baked data are kept in memory by content (300 MB at most), so a new colour only paints
 (the 2K chest: 0.55 to 0.68 s in place of 1.2 to 1.5 s).
 
+### What a stuff does by itself
+
+A pattern alone reads as a pattern. Four things in the paint are there so that a stuff behaves as it does:
+
+- **Courses** (`courses.rs`). `bricks` and `brick` lie in level rows by the asset's own height, so parts of a wall go on into each other. A
+  box turns its corners half a brick on, with whole or half bricks at each; something round about an upright axis (a tower, a well, a dome) gets a
+  whole number of bricks a ring, as wide as the ring asks. Which it is, is told from the way its sides face. A flat top is laid in rows, or in rings on a round part. On a
+  `tex.tile` they lie as before.
+- **Veins** (`noise::veins`). Slanting sheets that wander, swell and end, two lots of them a fifth of a right angle apart, so that one
+  runs into the other. Ridged noise, which marble had before, closes into loops.
+- **Level coats** (`tex.layer(level=.014)`). The painted height under such a coat is brought to the mean of what is so far round it, by its mask, and no
+  shade is left in the hollows it fills. `damp=` uses it for water on any ready material: a soak that darkens what takes water in, a film that gathers in
+  hollows, where rain lies and in runs down the sides, and drops between.
+- **Threads follow the part**, not the way a piece was packed: the fine tile of cloth, leather and brushed metal runs along the part's long way on
+  every piece, and along another of its ways on a cap that the long one comes out of.
+
 ### The last millimetre
 
 A painted set has 1,000 to 4,000 pixels a metre, so from 0.3 m a pixel of it is as wide as three of the screen's: smooth paint, whatever is

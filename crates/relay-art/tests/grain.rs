@@ -123,8 +123,8 @@ fn grain_runs_along_the_wood_on_every_piece() {
         let on = (0..m.faces()).filter(|f| part[*f] == p).flat_map(|f| m.face_verts(f)).map(|v| dot(m.positions[*v as usize], way)).fold((f32::MAX, f32::MIN), |a, x| (a.0.min(x), a.1.max(x)));
         on.1 - on.0
     };
-    for f in 0..m.faces() {
-        let (p, n) = (part[f], m.face_normal(f));
+    for (f, p) in part.iter().copied().enumerate() {
+        let n = m.face_normal(f);
         if m.face_area(f) > 2e-4 && long.get(&p).is_none_or(|l| far(p, n) > far(p, *l)) { long.insert(p, n); }
     }
     let mut seen = 0;
@@ -180,7 +180,7 @@ fn cleaning_leaves_the_fine_lines_of_metal() {
     let d = Room::new("grain-clean");
     std::fs::write(d.join("t.star"), OAK.replace("GRAIN", "").replace("tex.like('wood', kind='oak')", "tex.like('steel', rust=0, dirt=0, age=0)")).unwrap();
     let s = Service::new(Engine::default());
-    let mut look = |more: Value| {
+    let look = |more: Value| {
         let px: Vec<f32> = drawn(&s, &d, [0.05, -0.2, 0.14], 50, more).iter().map(|p| p.iter().map(|x| *x as f32).sum::<f32>() / 3.).collect();
         // What a pixel is beside the four round it.
         (1..119).flat_map(|y| (1..159).map(move |x| y * 160 + x)).map(|i| px[i] - (px[i - 1] + px[i + 1] + px[i - 160] + px[i + 160]) / 4.).collect::<Vec<f32>>()
