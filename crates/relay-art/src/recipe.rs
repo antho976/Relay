@@ -1070,7 +1070,7 @@ pub enum Act {
     Touch { parts: Vec<String>, start: f64, end: Option<f64>, fade: Option<f64> },
     /// What stands round the body through the whole clip, by name, and how high the floor is.
     Scene { things: Vec<(String, Shape)>, floor: Option<f64> },
-    Walk(Walk),
+    Walk(Box<Walk>),
     /// A clip of a file, or of this figure when there is no path.
     Use { path: Option<String>, clip: Option<String>, feet: bool, map: Vec<(String, String)> },
     Layer { clip: String, bones: Vec<String>, weight: f64, start: f64, fade: f64, add: bool },
@@ -1133,7 +1133,7 @@ pub struct Walk {
     /// Degrees to its left that it goes, its chest still ahead.
     #[serde(skip_serializing_if = "ahead")]
     pub way: f64,
-    /// A manner: "sneak", "limp", "tired", "heavy", "proud", "scared".
+    /// A manner, one of [`crate::rig::manner::STYLES`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,
     /// How it holds its chest and arms meanwhile: one of `stance()`.
@@ -1145,12 +1145,15 @@ pub struct Walk {
     /// It goes over what the scene holds: these things of it, or all when none is named.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub over: Option<Vec<String>>,
+    /// Kilograms of what it carries: before it, on its shoulder or on its back, as its stance has them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub load: Option<f64>,
 }
 
 impl Walk {
     /// A plain loop at a speed.
     pub fn at(speed: f64) -> Walk {
-        Walk { speed, cycles: 1, legs: Vec::new(), stand: None, lift: None, bob: None, sway: None, twist: None, swing: None, lean: None, narrow: 0.75, crouch: 0., travel: false, turn: 0., path: Vec::new(), start: None, stop: None, way: 0., style: None, stance: None, slope: [0.; 2], over: None }
+        Walk { speed, cycles: 1, legs: Vec::new(), stand: None, lift: None, bob: None, sway: None, twist: None, swing: None, lean: None, narrow: 0.75, crouch: 0., travel: false, turn: 0., path: Vec::new(), start: None, stop: None, way: 0., style: None, stance: None, slope: [0.; 2], over: None, load: None }
     }
 }
 

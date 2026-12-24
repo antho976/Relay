@@ -250,26 +250,11 @@ fn nearer(f: &Figure, h: &Hold, rest: &[Trs], pose: &mut [Trs]) {
     }
 }
 
-/// Hands a body was made with straight fingers for, and that no one gave a pose, hang as hands do while it walks.
-fn easy(f: &Figure, c: &mut Clip, rest: &[Trs]) {
-    for (side, name) in ["hand_l", "hand_r"].iter().enumerate() {
-        if f.holds.iter().any(|h| h.hand.side == side) { continue }
-        let Ok(h) = Hand::of(f, name, &[]) else { continue };
-        if !h.has_fingers() || !h.straight() { continue }
-        // Fingers the clip moves are its own.
-        let local = f.rest();
-        let own: Vec<usize> = (0..f.joints.len()).filter(|j| *j != h.joint && super::motion::under(f, *j, h.joint)).collect();
-        if c.frames.iter().any(|p| own.iter().any(|j| p[*j].r.iter().zip(local[*j].r).any(|(a, b)| (a - b).abs() > 1e-4))) { continue }
-        let Some(d) = ready("relaxed") else { continue };
-        c.frames.iter_mut().for_each(|p| h.onto(f, rest, p, &d, |_| 1.));
-    }
-}
-
 /// Every hold of the figure on every frame of a clip, less where the clip itself has a hand do something else.
-/// `acted`: the clip knows what is held; `walks`: it is on its way somewhere.
-pub fn drive(f: &Figure, c: &mut Clip, acted: bool, walks: bool) {
+/// `acted`: the clip knows what is held; `fist`: how far shut a hand is that does nothing.
+pub fn drive(f: &Figure, c: &mut Clip, acted: bool, fist: f32) {
     let rest = globals(&f.joints, &f.rest());
-    if walks && !acted { easy(f, c, &rest) }
+    super::loose::lay(f, c, &rest, fist, true);
     if f.holds.is_empty() { return }
     let fps = c.fps;
     let mut short: Option<(f32, f32, String)> = None;

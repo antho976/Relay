@@ -142,8 +142,8 @@ fn a_blow_hits_the_place_it_is_told() {
     for k in kinds { for (i, p) in places.iter().enumerate() {
         let c = clip(&f, &format!("{k}{i}"));
         let (from, to) = (((hit(c) - 0.07) * c.fps) as usize, ((hit(c) + 0.07) * c.fps) as usize);
-        // Between frames too: a blade goes a hand's breadth in one.
-        let near = (from * 4..to * 4).map(|q| thing(&f, &c.at(q as f32 / 4. / c.fps), "grip_r").nearest(*p, 2.).unwrap().0).fold(9f32, f32::min);
+        // Between frames too: the point of a blade goes half a metre in one.
+        let near = (from * 12..to * 12).map(|q| thing(&f, &c.at(q as f32 / 12. / c.fps), "grip_r").nearest(*p, 2.).unwrap().0).fold(9f32, f32::min);
         assert!(near < 0.065, "{k} at {p:?} passes {near} m from it");
         let bad: Vec<_> = measure(&f, c).findings.into_iter().filter(|x| x.severity == Severity::Error).collect();
         assert!(bad.is_empty(), "{k} at {p:?}: {bad:?}");
@@ -375,4 +375,60 @@ fn a_plate_on_the_hand_is_not_what_it_holds() {
     let name = |f: &relay_art::rig::Figure| f.holds[0].on.as_ref().unwrap().name.clone();
     assert_eq!(name(&bare), name(&worn));
     assert_eq!(name(&worn), "grip_r");
+}
+
+#[test]
+fn who_pushes_or_pulls_heaves_with_all_its_weight_while_its_hands_stay() {
+    let f = one(&format!("{BARE}f.clip('push').gesture('push', hold=2)\nf.clip('pull').gesture('pull', hold=2)\n"));
+    for n in ["push", "pull"] {
+        let c = clip(&f, n);
+        let e = c.events.iter().find(|e| e.name == n).unwrap();
+        let (a, b) = (((e.t + 0.1) * c.fps) as usize, ((e.t + 1.9) * c.fps) as usize);
+        let of = |j: &str| -> Vec<V3> { let j = f.joints.iter().position(|x| x.name == j).unwrap(); c.frames[a..b].iter().map(|p| globals(&f.joints, p)[j].t).collect() };
+        for h in ["hand_l", "hand_r"] {
+            let at = of(h);
+            let far = at.iter().map(|p| len(sub(*p, at[0]))).fold(0f32, f32::max);
+            assert!(far < 0.035, "{n}: {h} goes {far} m while it has hold");
+        }
+        let y: Vec<f32> = of("spine_05").iter().map(|p| p[1]).collect();
+        let wide = y.iter().copied().fold(f32::MIN, f32::max) - y.iter().copied().fold(f32::MAX, f32::min);
+        assert!(wide > 0.05, "{n}: its chest goes {wide} m, that is no heave");
+        let turns = y.windows(3).filter(|w| (w[1] - w[0]) * (w[2] - w[1]) < 0.).count();
+        assert!(turns >= 4, "{n}: it heaves {turns} times half");
+    }
+}
+
+#[test]
+fn a_crate_is_lifted_by_the_legs_with_both_hands_and_carried_on() {
+    let f = one(&format!("{BARE}f.clip('Lift').gesture('lift')\nf.clip('Carry').walk(1.1, stance='carry', kg=15, start='Lift')\nf.clip('Down').gesture('set_down', start='Lift')\n"));
+    let c = clip(&f, "Lift");
+    let grab: Vec<_> = c.events.iter().filter(|e| e.name == "grab").collect();
+    assert_eq!(grab.len(), 2, "one for each hand");
+    let wide = |c: &Clip, t: f32| len(sub(at(&f, c, t, "hand_l"), at(&f, c, t, "hand_r")));
+    let (t0, end) = (grab[0].t + 0.03, c.length());
+    let own = wide(c, t0);
+    let mut high = at(&f, c, t0, "hand_l")[2];
+    assert!(high < 0.35, "it takes hold {high} m up, not on the floor");
+    let mut t = t0;
+    while t < end {
+        let (w, h) = (wide(c, t), at(&f, c, t, "hand_l")[2]);
+        assert!((w - own).abs() < 0.035, "its hands are {w} m apart at {t} s, and were {own}: no crate gives so");
+        assert!(h > high - 0.03, "the crate sinks again at {t} s: {h} after {high}");
+        high = high.max(h);
+        t += 1. / 30.;
+    }
+    assert!(high > 0.8, "carried at {high} m");
+    // Halfway up in time the hips have done more of their way than the chest has turned: legs first.
+    let share = |of: &dyn Fn(f32) -> f32, t: f32| (of(t) - of(t0)) / (of(end) - of(t0));
+    let hips = |t: f32| at(&f, c, t, "pelvis")[2];
+    let bent = |t: f32| { let v = sub(at(&f, c, t, "neck_01"), at(&f, c, t, "pelvis")); (-v[1]).atan2(v[2]) };
+    let mid = t0 + 0.42 * (end - t0);
+    assert!(share(&hips, mid) > share(&bent, mid) - 0.05, "its back lifts before its legs: {} of the hips, {} of the back", share(&hips, mid), share(&bent, mid));
+    for n in ["Lift", "Carry", "Down"] {
+        let bad: Vec<_> = measure(&f, clip(&f, n)).findings.into_iter().filter(|x| ["jump", "slide", "ground", "balance"].contains(&x.check)).collect();
+        assert!(bad.is_empty(), "{n}: {bad:?}");
+    }
+    let d = clip(&f, "Down");
+    let let_go = d.events.iter().find(|e| e.name == "release").unwrap().t;
+    assert!(at(&f, d, let_go, "hand_l")[2] < 0.35);
 }

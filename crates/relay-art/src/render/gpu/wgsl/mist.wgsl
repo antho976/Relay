@@ -215,7 +215,7 @@ const COPY = 4u;
 /// Places evened out: `first` and `round` are from where and to where in `rooms`, `most` how many, `mode` what is done
 /// (0: a place where nothing hangs takes light from those beside it, or the edges of a cloud would be dark; 1 to 3: each
 /// with those beside it along one way, what luck there was in it goes; 4: as they are) and, from its fourth bit on,
-/// whose room it is: works of the coarse rooms, then the net, then each cloud's own.
+/// whose room it is: works of the coarse rooms, then the net, then each cloud's own; 255 the net of a wide view (far.wgsl).
 @compute @workgroup_size(64)
 fn mist_even(@builtin(global_invocation_id) id: vec3u) {
     let i = id.x;
@@ -227,7 +227,7 @@ fn mist_even(@builtin(global_invocation_id) id: vec3u) {
     if op != COPY && !(op == 0u && old.w > 0.) {
         var n = air.net_n;
         let whose = C.mode >> 4u;
-        if whose < 9u { n = work_room(whose).n; } else if whose > 9u { n = air.cloud[whose - 10u].eye.n; }
+        if whose == 255u { n = far_n() + vec3u(0u, 0u, 1u); } else if whose < 9u { n = work_room(whose).n; } else if whose > 9u { n = air.cloud[whose - 10u].eye.n; }
         let q = vec3u(i % n.x, i / n.x % n.y, i / (n.x * n.y));
         let by = vec3u(1u, n.x, n.x * n.y);
         if op == 0u {
