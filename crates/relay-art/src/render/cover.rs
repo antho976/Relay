@@ -310,6 +310,8 @@ impl Cover {
             let k = (rain * 1.6).min(1.) * step(-0.55, 0.45, n[2] + 0.25 * a);
             color = mul(color, 1. - 0.52 * k * rough.clamp(0.2, 1.));
             rough += (0.24 - rough) * 0.70 * k;
+            // The film on it lies smoother than what it is on.
+            lean = mul(lean, 1. - 0.45 * k);
             let level = step(0.90, 0.985, n[2]);
             if level > 0. {
                 // It stands in the joints first, then in the hollows, then wide.

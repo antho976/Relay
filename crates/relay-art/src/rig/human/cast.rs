@@ -204,11 +204,27 @@ pub fn cast(h: &HumanRecipe, b: &Bones, body: &Field, cut: Cut, fleshy: bool) ->
     };
     let is = c.nets.smooth(&c.of.iter().map(part).collect::<Vec<_>>());
     let mut fine = c.nets.smooth(&c.nets.through(&on, 6));
+    // How far the rim still is from the plane, by its way round the neck: the rows over it move with it, and keep apart.
+    let round = |q: &V3| q[0].atan2(at[1] + 1.2 * cm - q[1]);
+    let mut rim: Vec<(f32, f32)> = fine.iter().zip(&is).filter(|(_, k)| k[1] > 0.999).map(|(q, _)| (round(q), cut(*q))).collect();
+    rim.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    let above = |q: &V3| -> f32 {
+        let a = round(q);
+        let i = rim.partition_point(|x| x.0 < a);
+        match (i.checked_sub(1).and_then(|i| rim.get(i)), rim.get(i)) {
+            (Some(l), Some(r)) => l.1 + (r.1 - l.1) * ((a - l.0) / (r.0 - l.0).max(1e-6)),
+            (Some(x), None) | (None, Some(x)) => x.1,
+            _ => 0.,
+        }
+    };
     // The neck's cords and what else the body has there, finer than the cage could say it.
     fine.par_iter_mut().zip(&is).filter(|(_, k)| k[1] > 0.02).for_each(|(q, k)| {
-        let mut to = lerp(*q, on_neck(*q), ease(k[1] / 0.7));
-        let last = ease((k[1] - 0.8) / 0.2);
-        if last > 0. { to = lerp(to, leaves(b, body, cut, to, cm), last) }
+        let mut to = *q;
+        to[2] -= above(q) * ease((k[1] - 0.4) / 0.6);
+        // What it lies on is found at its own height, so that a sloping shoulder brings no row down on the next.
+        let on = on_neck(to);
+        to = lerp(to, [on[0], on[1], to[2]], ease(k[1] / 0.7));
+        if k[1] > 0.999 { to = leaves(b, body, cut, to, cm) }
         *q = [if q[0] == 0. { 0. } else { to[0].max(1e-5) }, to[1], to[2]];
     });
     let all = c.nets.tris(&fine, &|_| super::bust::LEVELS);
@@ -493,6 +509,15 @@ impl Top {
 
     pub fn count(&self) -> usize {
         self.skin.tris.len()
+    }
+
+    /// How far apart the points of its rim are.
+    pub fn apart(&self, cut: Cut) -> f32 {
+        let mut rim: Vec<V3> = self.skin.at.iter().filter(|p| cut(**p).abs() < 1e-5).copied().collect();
+        if rim.len() < 3 { return 0. }
+        let mid = rim.iter().map(|p| p[1]).sum::<f32>() / rim.len() as f32;
+        rim.sort_by(|a, b| a[0].atan2(mid - a[1]).total_cmp(&b[0].atan2(mid - b[1])));
+        rim.windows(2).map(|w| len(sub(w[1], w[0]))).sum::<f32>() / (rim.len() - 1) as f32
     }
 
     /// The body's half skin sewn to its rim, without the head itself. Gives where its points are, which are to stay.

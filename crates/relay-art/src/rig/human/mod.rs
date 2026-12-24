@@ -107,10 +107,13 @@ struct Sizes {
     spots: Vec<(V3, f32, f32)>,
     /// It has rolls of flesh, with creases between them.
     folds: bool,
+    /// How far apart the points of the head's rim are, which the skin's next to it begin with.
+    rim: f32,
 }
 
 impl Sizes {
-    fn at(&self, f: &Field, p: V3) -> f32 {
+    /// `off`: how far from the head's rim.
+    fn at(&self, f: &Field, p: V3, off: f32) -> f32 {
         let q = [p[0].abs(), p[1], p[2]];
         let mut h = self.most * self.s;
         for (at, r, size) in &self.spots {
@@ -119,6 +122,7 @@ impl Sizes {
         // Fingers and what the recipe added are thinner than their place says.
         let thin = f.from_part(q, |x| matches!(x, Part::Own(_)));
         let h = h.min(0.010 * self.s + 0.3 * thin.max(0.));
+        let h = if self.rim > 0. { h.min(1.2 * self.rim + 0.4 * off) } else { h };
         if self.folds { h.min(0.0060 * self.s + 0.30 * f.crease(q)) } else { h }
     }
 }
@@ -348,7 +352,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     for x in spots.iter_mut().filter(|x| x.0[2] < ankle[2] + 0.03 * s || h.has("arms") && x.0[0] > wrist[0] - 0.04 * s) { x.2 *= far }
     // One of very many is made to be baked: the muscles of its back are to be in it, and its fingers have enough.
     let baked = ((h.tris as f32 - 60_000.) / 140_000.).clamp(0., 1.);
-    let sizes = Sizes { s, most: 0.021 - 0.0135 * baked, spots, folds: f.pieces.iter().any(|p| matches!(p.what, What::Hang)) };
+    let mut sizes = Sizes { s, most: 0.021 - 0.0135 * baked, spots, folds: f.pieces.iter().any(|p| matches!(p.what, What::Hang)), rim: 0. };
     // Eyes, teeth and lashes have their own triangles, fewer in a small figure, and the skin has what they leave.
     let fine = plenty(h.tris);
     let (eye, (upper, lower, tongue)) = (head::eye(&face, fine), head::teeth(&face, fine));
@@ -367,9 +371,10 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let share = 0.29 + 0.05 * ((h.tris as f32 - 6e3) / 6e3).clamp(0., 1.) + 0.07 * ((h.tris as f32 - 12e3) / 12e3).clamp(0., 1.);
     let top = cast.as_ref().map(|c| cast::Top::of(c, (want * share).min(3600. + 0.11 * want + 0.2 * (want - 20e3).max(0.)).max(480.) as usize));
     let want = top.as_ref().map_or(want, |t| (want - t.count() as f32).max(want * 0.5));
+    sizes.rim = top.as_ref().map_or(0., |t| t.apart(&at_neck));
     // Evened out it has some more than its area says.
-    let by = (1.08 * skin.count(&|p| sizes.at(&f, p)) / want).sqrt();
-    let size = |p: V3| sizes.at(&f, p) * by;
+    let by = (1.08 * skin.count(&|p| sizes.at(&f, p, at_neck(p).abs())) / want).sqrt();
+    let size = |p: V3| sizes.at(&f, p, at_neck(p).abs()) * by;
     let stay = match &top { Some(t) => t.sew(&mut skin, &at_neck, cell * 1.8).map_err(|e| format!("neck: {e}"))?, None => Default::default() };
     skin.even(bare, &size, 9, &stay);
     // Head and body part along edges.
