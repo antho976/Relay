@@ -101,7 +101,10 @@ impl Skin {
         self.pts.extend(pts);
         for t in tris {
             let [a, b, c] = t.map(|v| pts[v as usize]);
-            let t = if dot(cross(sub(b, a), sub(c, a)), up) < 0. { [t[0], t[2], t[1]] } else { *t };
+            let area = dot(cross(sub(b, a), sub(c, a)), up);
+            // A sliver of a letter is no face.
+            if area.abs() < 3e-10 { continue }
+            let t = if area < 0. { [t[0], t[2], t[1]] } else { *t };
             self.tri(t.map(|v| first + v), t.map(|v| [on[v as usize][0], on[v as usize][1], number]), Edge::Plain);
         }
     }
