@@ -2,6 +2,7 @@
 //! the picture, and others strewn over it by rule (how steep, how high, near what, in clumps), each held
 //! as a few numbers. The recipe only says it (`star_place`); worked out here once its parts are built.
 
+pub mod near;
 pub mod out;
 
 use crate::engine::Built;
@@ -21,6 +22,8 @@ use std::sync::Arc;
 pub const SPEC: &str = r##"A place: a ground, an eye that looks at it, things put on it and others strewn over it by rule. It is the recipe's level.
 p = world.place(land, eye=(0, -90), look=(20, 300), up=2, lens=28)   land: an asset (world.terrain in it), left where it lies
   eye look: (x, y) on the ground, up metres over it; or (x, y, z). lens mm. No eye: only a map
+  by itself: short grass, stones and fallen leaves before the eye on a land with turf, blocks and moss at a ruin's foot, the bark of trees and the
+  stone, mortar and plaster of what is built where you painted none. wild=0 no grass, stones or street things, 2 twice as many
   a ledge with a view: raise the land there with plan= and lay it level, world.terrain(.., pads=[(x, y, 20)]), the eye on it; what the ground hides is said
 p.put(tower, at=(30, 320))         stands on the ground there, on its lowest side; sink= metres into it, yaw= or rot=
 p.put(slab, x=.8, far=14)          where it is in the picture: x 0 left to 1 right, far metres from the eye
@@ -28,6 +31,7 @@ p.put(slab, x=.8, far=14)          where it is in the picture: x 0 left to 1 rig
   same=tower: exactly where that stands, turned as it is (falls down it)
   into=tower: in the room cut into it by world.rock(200, "tower", hollow=door), looking out ((tower, 1): its second)      p.put(water): a land's own water lies where the land does
 p.row([a, b, c], [(0, 0), (4, 40), (0, 80)], wide=7)   side by side along a line, fronts to it from both sides, `wide` apart: a street
+  rows of world.house() have a kerb, gutters, a pavement, ropes, goods by the walls and houses across the far end by themselves (wild=0: none)
   gap= between two, or every= metres from one to the next   side="left"|"right"|"both"   wide=0: on the line itself: a fence, a wall, lamps
 p.rain(.8)                         it has rained: all covers wet (.4), water in joints and hollows (.7), puddles that mirror (1); drops in the air: art_spec("effects") rain
 p.mist((x, y), r=12, much=.6)      mist that hangs there; falls have their own spray
@@ -41,7 +45,8 @@ p.sky("cumulus", sun=(40, 25), air="valley")   its sky, light and air: art_spec(
 render("valley", size=(1920, 1080))   sees the place by its eye under its sky, unless it says of=, camera= or light=
 render("oak", camera={"on": "SM_Oak", "near": 9, "tilt": 4, "lens": 32})   {"from": (x, y), "to": (x, y), "up": 1.7} stands on the ground; never under it
 Strewn things are copies: a hundred thousand cost a picture and an engine little more than one. Grass by per_m2 with far= and thin=.
-The answer of a build says how many came of each. art_export writes it all (copies, sky, sun, fog); ue_model {art, place: "/Game/Maps/Vale"} makes a level of it."##;
+The answer of a build says how many came of each. art_export writes it all (copies, sky, sun, fog); ue_model {art, place: "/Game/Maps/Vale"} makes a level of it.
+Whole places to start from, in crates/relay-art/recipes: valley dusk dawn street brook wood (.star)."##;
 
 /// Where a place is looked at from.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -251,6 +256,9 @@ pub struct Place {
     /// Its sky, as a picture is asked for it.
     #[serde(skip)]
     pub sky: Option<Value>,
+    /// How much grows and lies before the eye by itself.
+    #[serde(skip)]
+    pub wild: f64,
     /// How much it has rained there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rain: Option<f64>,
@@ -567,7 +575,8 @@ pub fn lay(place: &Place, recipe: &Recipe, built: &dyn Fn(&str) -> Option<Arc<Bu
                 if s.n.is_some_and(|w| (n as f64) < w as f64 * 0.98) || n == 0 {
                     said["note"] = json!(format!("{}:{}: {n} of {} found room: a wider slope=, height= or near=, less keep=, or clump= nearer 0", s.span.file, s.span.line, s.n.map_or("any".into(), |n| n.to_string())));
                 }
-                out.said.push(said);
+                // What came by itself is no fault of any line.
+                if !s.things[0].0.starts_with(near::NAME) { out.said.push(said) }
                 for ((name, _), twins) in s.things.iter().zip(got) {
                     if twins.is_empty() { continue }
                     match out.strewn.iter_mut().find(|x| x.mesh == *name) {
@@ -579,26 +588,61 @@ pub fn lay(place: &Place, recipe: &Recipe, built: &dyn Fn(&str) -> Option<Arc<Bu
         }
     }
     if let (Some(e), Some((from, ..))) = (&place.eye, out.eye) {
+        let (mut hid, mut all) = (false, Vec::new());
         for (i, b) in named {
             let p = &out.placed[i];
-            if let Some(note) = behind(e, from, &there[0], p, &b) { out.said.push(json!({"put": p.mesh, "note": note})) }
+            let some = upper(e, p, &b);
+            if let Some(note) = behind(e, from, &there[0], p, &some) { out.said.push(json!({"put": p.mesh, "note": note})); hid = true }
+            if some.len() >= 12 { all.push(some) }
+        }
+        // Up is one way to see them; a few steps aside is most often the better one.
+        if let Some([x, y]) = hid.then(|| aside(e, from, &there[0], &all)).flatten() {
+            out.said.push(json!({"put": place.land, "note": format!("{}:{}: eye=({x}, {y}) sees all that was put, from as high over the ground there", place.span.file, place.span.line)}));
         }
     }
     Ok(out)
 }
 
-/// Says when the ground hides a thing that was put into the picture, and from how high it would be seen.
-fn behind(e: &Eye, from: [f64; 3], land: &Stood, p: &Placed, b: &Built) -> Option<String> {
+/// Points of a thing's upper half that are in the picture: a foot in a dip is nothing to speak of.
+fn upper(e: &Eye, p: &Placed, b: &Built) -> Vec<V3> {
     let points = &b.finished.mesh.positions;
     let xf = Xf::at_rot(p.at, p.rot);
-    // Its upper half: a foot in a dip is nothing to speak of.
     let half = (b.report.bbox_min[2] + b.report.bbox_max[2]) / 2.;
     let some: Vec<V3> = points.iter().step_by(points.len().div_ceil(600).max(1)).filter(|q| q[2] >= half).map(|q| xf.point(*q)).filter(|q| e.sees([q[0] as f64, q[1] as f64]).is_some()).take(160).collect();
+    some
+}
+
+/// What share of some points is seen from a place over the land.
+fn shows(land: &Stood, o: [f64; 3], some: &[V3]) -> f64 {
+    let o = o.map(|x| x as f32);
+    some.iter().filter(|q| { let d = sub(**q, o); let l = len(d); land.first(o, mul(d, 1. / l), l * 0.995).is_none() }).count() as f64 / some.len().max(1) as f64
+}
+
+/// The nearest place to stand from which all that was put is seen over the ground, looking the same way.
+fn aside(e: &Eye, from: [f64; 3], land: &Stood, all: &[Vec<V3>]) -> Option<[f64; 2]> {
+    let far = (e.look[0] - e.at[0]).hypot(e.look[1] - e.at[1]);
+    let up = from[2] - land.top(e.at[0], e.at[1])?.0 as f64;
+    let (f, s) = e.ways();
+    for r in [0.02, 0.04, 0.07, 0.11, 0.16, 0.22].map(|k| k * far) {
+        // To the sides first, then back, then on.
+        for a in [90f64, -90., 45., -45., 135., -135., 180., 0.] {
+            let (sn, cs) = a.to_radians().sin_cos();
+            let at = [0, 1].map(|k| (e.at[k] + r * (cs * f[k] + sn * s[k])).round());
+            let Some(z) = land.top(at[0], at[1]).map(|t| t.0 as f64 + up) else { continue };
+            // Not with its nose to a slope either.
+            let ahead = [at[0] + f[0], at[1] + f[1]].map(|x| x as f32);
+            let level = unit([ahead[0] - at[0] as f32, ahead[1] - at[1] as f32, 0.05]);
+            if land.first([at[0] as f32, at[1] as f32, z as f32], level, (far * 0.12) as f32).is_some() { continue }
+            if all.iter().all(|q| shows(land, [at[0], at[1], z], q) > 0.5) { return Some(at) }
+        }
+    }
+    None
+}
+
+/// Says when the ground hides a thing that was put into the picture, and from how high it would be seen.
+fn behind(e: &Eye, from: [f64; 3], land: &Stood, p: &Placed, some: &[V3]) -> Option<String> {
     if some.len() < 12 { return None }
-    let shows = |up: f64| {
-        let o = [from[0] as f32, from[1] as f32, (from[2] + up) as f32];
-        some.iter().filter(|q| { let d = sub(**q, o); let l = len(d); land.first(o, mul(d, 1. / l), l * 0.995).is_none() }).count() as f64 / some.len() as f64
-    };
+    let shows = |up: f64| shows(land, [from[0], from[1], from[2] + up], some);
     let now = shows(0.);
     if now > 0.12 { return None }
     let more = [2., 4., 7., 11., 16., 24., 35., 50., 80., 120.].into_iter().find(|u| shows(*u) > 0.6);
@@ -726,6 +770,8 @@ fn strew(s: &Strew, place: &Place, there: &[Stood], copies: &HashMap<&str, Many>
     let stands = eye.map_or(0., |e| e.z.unwrap_or_else(|| there[0].top(e.at[0], e.at[1]).map_or(0., |t| t.0 as f64) + e.up));
     // Triangles that may bear any, and how much ground they are.
     let (flat, steep) = (s.slope[0].to_radians().cos() as f32, s.slope[1].to_radians().cos() as f32);
+    // Near things that were put: only the ground round those counts, so that a few square metres of a wide land are found.
+    let round: Vec<Vec<(V3, f32)>> = near.iter().filter(|x| x.1.is_none() && x.2.is_none()).map(|(some, _, _, d)| some.iter().map(|t| (t.xf.point(t.own.ball.0), t.own.ball.1 * scale(&t.xf) as f32 + *d as f32)).collect()).collect();
     let mut tris: Vec<(usize, u32)> = Vec::new();
     let mut sums: Vec<f64> = Vec::new();
     let mut sum = 0f64;
@@ -739,6 +785,11 @@ fn strew(s: &Strew, place: &Place, there: &[Stood], copies: &HashMap<&str, Many>
             if up > flat + 1e-5 || up < steep - 1e-5 { return None }
             if let Some([lo, hi]) = s.height {
                 if t.iter().all(|p| (p[2] as f64) < lo) || t.iter().all(|p| p[2] as f64 > hi) { return None }
+            }
+            if !round.is_empty() {
+                let mid = mul(add(add(t[0], t[1]), t[2]), 1. / 3.);
+                let r = t.iter().map(|p| len(sub(*p, mid))).fold(0f32, f32::max);
+                if !round.iter().all(|some| some.iter().any(|(c, reach)| len(sub(mid, *c)) < reach + r)) { return None }
             }
             if let (Some([_, far]), Some(e)) = (s.far, eye) {
                 let mid = mul(add(add(t[0], t[1]), t[2]), 1. / 3.);

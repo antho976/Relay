@@ -169,7 +169,7 @@ fn face<'v>(this: Value<'v>, eval: &Evaluator<'v, '_, '_>, b: &Bound<'v>, how: F
 
 #[starlark_module]
 pub fn clip_acts(builder: &mut MethodsBuilder) {
-    /// How it stands from here on: "relaxed", "attention", "sword", "two_handed", "shield", "fists", "aim", "hips", "crossed", "carry", "crouch". `style`: "sneak", "limp", "tired", "heavy", "proud", "scared".
+    /// How it stands from here on: "relaxed", "attention", "sword", "two_handed", "shield", "fists", "aim", "hips", "crossed", "carry", "crouch", "bow", "shoulder". `style`: "sneak", "limp", "tired", "heavy", "proud", "scared", "drunk", "old", "elegant", "wounded", "cocky", "wary", "angry", "happy", "sad", "pushing", "wading", "balancing".
     fn stance<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         let b = bind("stance", &["name", "seconds", "hold", "style", "start"], 1, &args.items, &kwargs)?;
         let name = b.string("name", "")?;
@@ -333,14 +333,12 @@ pub fn clip_acts(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
-    /// An earlier clip after this one: put down where this one ends and facing as it does, led over in `fade` seconds; a foot that must stand elsewhere steps there. Of one that goes round only its end is put on, up to where the game has it begin again; `long`: so many seconds of it.
+    /// An earlier clip after this one: put down where this one ends and facing as it does, led over in `fade` seconds; a foot that must stand elsewhere steps there. One that loops on its spot, an idle or a guard, is only led into, and this clip ends as that one begins, for the game to go on with it: `whole=True` plays it through.
     fn then<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = bind("then", &["clip", "fade", "long"], 1, &args.items, &kwargs)?;
-        let (name, fade) = (b.string("clip", "")?, b.f64("fade", 0.3)?);
+        let b = bind("then", &["clip", "fade", "whole"], 1, &args.items, &kwargs)?;
+        let (name, fade, whole) = (b.string("clip", "")?, b.f64("fade", 0.3)?, b.bool("whole", false)?);
         if !(0. ..=10.).contains(&fade) { anyhow::bail!("then() `fade` is 0 to 10 seconds") }
-        let long = b.f64("long", 0.)?;
-        if b.get("long").is_some() && !(0.05..=600.).contains(&long) { anyhow::bail!("then() `long` is how many seconds of it are put on, 0.05 to 600, not {long}") }
-        act(this, eval, Act::Polish(Box::new(Polish { how: How::Then, names: vec![name], fade, seconds: long, ..Polish::default() })))?;
+        act(this, eval, Act::Polish(Box::new(Polish { how: How::Then, names: vec![name], fade, much: if whole { 1. } else { 0. }, ..Polish::default() })))?;
         Ok(this)
     }
 

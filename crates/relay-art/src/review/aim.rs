@@ -361,6 +361,15 @@ pub fn aim(b: &Body, s: &Stand, shape: &Shape, cut: &Cut, px: &[[u8; 4]], pins: 
     };
     // Held as the reference is, its arms say where the camera is as well as the rest does.
     t.strict = shared(&a) > 0.86;
+    // How steep it is looked at and from how near trade with each other while the outline hardly changes: one search ends
+    // anywhere along that valley, as a grain of the picture has it. So from several places along it, and the best of them.
+    let deeps: Vec<f32> = if hint.lens.is_some() { vec![a.deep] } else { [0.06, 0.12, 0.2, 0.32].iter().copied().chain([a.deep]).collect() };
+    let along: Vec<Aim> = deeps.iter().flat_map(|deep| [-8., 0., 8.].map(|d| Aim { deep: *deep, tilt: (a.tilt + d).clamp(-89., 89.), ..a })).collect();
+    let mut ends: Vec<(f32, Aim)> = along.par_iter().map(|a| t.refine(&fine, *a, 110, 0.35)).collect();
+    ends.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (mut pts2, mut buf2) = (Vec::new(), Vec::new());
+    let stays = t.cost(&fine, &a, &mut pts2, &mut buf2);
+    let a = if ends[0].0 < stays - 0.002 { ends[0].1 } else { a };
     let (_, a) = t.refine(&best, a, 90, 0.12);
     let meets = shared(&a);
     // Turned on a lathe it is the same from every side: then it is seen from the front.

@@ -91,7 +91,7 @@ pub struct Digit {
 
 pub fn digits(h: &HumanRecipe, b: &Bones) -> [Digit; 5] {
     let f = Frame::new(b);
-    let slim = (0.885 + 0.115 * h.masc as f32) * (0.95 + 0.05 * h.muscle as f32 + 0.05 * (h.weight.min(1.4) as f32 - 0.5)) * (1. + 0.07 * h.young());
+    let slim = (0.885 + 0.115 * h.masc as f32) * (0.95 + 0.05 * h.muscle as f32 + 0.05 * (h.weight.min(1.4) as f32 - 0.5)) * (1. + 0.07 * h.young()) * if super::brute::of(&h.kind).is_some() { 1.15 } else { 1. };
     std::array::from_fn(|i| {
         let j: [V3; 3] = std::array::from_fn(|n| b.at(&format!("{}_0{}_l", NAMES[i], n + 1)));
         let d = unit(add(unit(sub(j[2], j[1])), mul(f.up, if i == 0 { 0. } else { -0.10 })));

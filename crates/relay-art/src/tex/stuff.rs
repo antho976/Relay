@@ -75,7 +75,7 @@ material("Veil", like="veil")              # a ready one; anything said besides 
 material("Rune", glow="#ff9a30", power=8)  # power: 1 is white paper in full light, 6 to 20 shines in a dark hall
 like      cloth: veil gauze (seen through) silk satin velvet wool (a sheen) lace leaf (cut by the picture's alpha)
           clear: glass frosted water ice gem   light in it: skin wax marble jade pearl   coat: lacquer varnish   light: ember neon lamp
-leaves: foliage needles petals straw (light comes through them; each leaf its own shade)   through 0..1   other= the shade some of them have
+leaves: foliage ivy fern fallen needles petals straw (light comes through them; each leaf its own shade)   through 0..1   other= the shade some of them have
   a crown is deeper and redder than its one leaf, most of all against a low sun: gold is "#ffe27a", not "#ffcf3f"
 plain, for a part with no picture of its own: steel iron brass leather linen hemp bakelite enamel ink wood feather
 sheer     0..1 seen through straight on, less from the side; light behind it shows in it. For cloth, never for glass.
@@ -105,7 +105,7 @@ material("Lace", like="lace")
 "##;
 
 /// Ready ones: what `like=` may be.
-pub const KINDS: &[&str] = &["veil", "gauze", "silk", "satin", "velvet", "wool", "lace", "leaf", "foliage", "needles", "petals", "straw", "hemp", "glass", "frosted", "water", "ice", "gem", "skin", "wax", "marble", "jade", "lacquer", "varnish", "pearl", "ember", "neon", "lamp", "steel", "iron", "brass", "leather", "linen", "bakelite", "enamel", "ink", "wood", "feather"];
+pub const KINDS: &[&str] = &["veil", "gauze", "silk", "satin", "velvet", "wool", "lace", "leaf", "foliage", "ivy", "fern", "fallen", "needles", "petals", "straw", "hemp", "glass", "frosted", "water", "ice", "gem", "skin", "wax", "marble", "jade", "lacquer", "varnish", "pearl", "ember", "neon", "lamp", "steel", "iron", "brass", "leather", "linen", "bakelite", "enamel", "ink", "wood", "feather"];
 
 impl Stuff {
     pub fn like(kind: &str) -> Option<Stuff> {
@@ -121,6 +121,10 @@ impl Stuff {
             "lace" => Stuff { rough: Some(0.8), cut: Some(0.5), ..s },
             "leaf" => Stuff { rough: Some(0.55), cut: Some(0.5), soft: 0.001, ..s },
             "foliage" => Stuff { color: c(0.150, 0.218, 0.028), other: c(0.240, 0.265, 0.038), rough: Some(0.5), through: 0.55, ..s },
+            // Old leaves dark and with a shine, young ones light.
+            "ivy" => Stuff { color: c(0.040, 0.088, 0.024), other: c(0.120, 0.190, 0.040), rough: Some(0.38), through: 0.40, ..s },
+            "fern" => Stuff { color: c(0.085, 0.160, 0.024), other: c(0.185, 0.255, 0.040), rough: Some(0.5), through: 0.60, ..s },
+            "fallen" => Stuff { color: c(0.150, 0.066, 0.024), other: c(0.330, 0.170, 0.052), rough: Some(0.72), through: 0.25, ..s },
             "needles" => Stuff { color: c(0.062, 0.112, 0.032), other: c(0.120, 0.158, 0.038), rough: Some(0.55), through: 0.30, ..s },
             "petals" => Stuff { color: c(0.10, 0.16, 0.62), other: c(0.24, 0.28, 0.80), rough: Some(0.6), through: 0.40, ..s },
             "straw" => Stuff { color: c(0.360, 0.262, 0.110), other: c(0.520, 0.410, 0.215), rough: Some(0.7), through: 0.35, ..s },

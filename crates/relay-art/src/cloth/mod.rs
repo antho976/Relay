@@ -171,11 +171,16 @@ fn kept(key: Key, make: impl FnOnce() -> Result<Arc<Fallen>, String>) -> Result<
     slot.get_or_init(|| {
         let file = DISK.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|d| d.join(format!("{}.cloth", crate::cache::hex(&key))));
         if let Some(c) = file.as_ref().and_then(|p| std::fs::read(p).ok()).and_then(|b| read(&b)) {
+            file.iter().for_each(|p| crate::cache::used(p));
             return Ok(Arc::new(c));
         }
         let made = make()?;
+        // As it is read back, to the last digit, or a recipe's bytes would tell whether its cloth fell just now.
+        // What is kept by its reach was read back already, and is one cloth and not two.
+        let b = write(&made);
+        let made = if Arc::strong_count(&made) > 1 { made } else { read(&b).map_or(made, Arc::new) };
         if let Some(p) = file {
-            let _ = crate::service::write_atomic(&p, &write(&made));
+            if crate::service::write_atomic(&p, &b).is_ok() { crate::cache::wrote(p.parent().and_then(|d| d.parent()).unwrap_or(&p), b.len() as u64) }
         }
         Ok(made)
     }).clone()
@@ -553,7 +558,7 @@ fn land(f: &Fall, files: &Files, body: Option<&Figure>, all: &[Mesh], on: &[Mesh
 
 /// Cloth already fine enough is not mended by more points, which only take longer.
 fn by_step(f: &Fall) -> String {
-    if f.step > 0.006 { format!("use a smaller step than {}", f.step) } else { "lay it higher or with more room".into() }
+    if f.step > 0.006 { format!("step={} (how far its threads are apart; now {})", (f.step * 700.).round() / 1e3, f.step) } else { "lay it higher or with more room".into() }
 }
 
 /// How often `fair` goes over a cloth: what is four of its points wide goes, what is eight wide stays.
@@ -1303,6 +1308,17 @@ pub fn worn(s: &Shape) -> bool {
             crate::recipe::Solid::Moved { of, .. } | crate::recipe::Solid::Smooth { of, .. } | crate::recipe::Solid::Fewer { of, .. } => worn(of),
             _ => false,
         },
+        _ => false,
+    }
+}
+
+/// Whether it is a garment that hangs from the hips round both legs: a skirt, a dress, a coat.
+pub fn hangs(s: &Shape) -> bool {
+    use crate::recipe::Solid::{Cloth, Fewer, Moved, Smooth};
+    let Shape::Solid(s) = s else { return false };
+    match s.as_ref() {
+        Cloth(c) => c.cord.is_none() && c.extra.is_none() && matches!(&c.fall.cut, Cut::Wear(w) if w.skirt.is_some()),
+        Moved { of, .. } | Smooth { of, .. } | Fewer { of, .. } => hangs(of),
         _ => false,
     }
 }

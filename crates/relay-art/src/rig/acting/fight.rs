@@ -2,6 +2,8 @@
 //! mark and settled back; a leap is as long in the air as the ground's pull says.
 
 use super::super::math::{axis, inv, turn};
+use super::blows::{self, Blow};
+use super::scores;
 use super::doll::*;
 use super::{quick, toward, Play, Show};
 use crate::recipe::{Ease, Spot};
@@ -40,138 +42,9 @@ fn least(mut x: [f32; 5], lo: &[f32; 5], hi: &[f32; 5], cost: impl Fn(&[f32; 5],
 }
 
 /// The hips well ahead of the hand.
-const WHIP: Lag = Lag { hips: -0.075, pelvis: -0.06, chest: -0.032, head: -0.02, shoulder: -0.02, arm: [0., 0.], wrist: [0.03, 0.012] };
 const WIND: Lag = Lag { hips: -0.05, pelvis: -0.03, chest: 0., head: 0., shoulder: 0., arm: [0.02, 0.015], wrist: [0.04, 0.035] };
 
-struct Blow {
-    wind: Set,
-    /// On the way, how far along in time.
-    mid: Option<(Set, f64)>,
-    hit: Set,
-    past: Set,
-    /// Seconds to wind up, to strike, to go past, to come back.
-    long: [f64; 4],
-    /// How far the front foot goes ahead, in legs.
-    lunge: f32,
-    /// The back heel comes up and turns.
-    drive: bool,
-}
-
 impl Show<'_> {
-    fn blow(&self, kind: &str) -> Blow {
-        let g = self.stance.set;
-        let (mut w, mut h) = (g, g);
-        let mut p;
-        let two = self.d.two.is_some();
-        // Two hands on it: nearer the body, or the second does not reach.
-        let near = |a: [f32; 4]| if two { [a[0] * if a[0] > 0. { 0.55 } else { 0.8 } - 6., a[1], a[2] * 0.82, a[3]] } else { a };
-        let mut mid = None;
-        let (mut long, mut lunge, mut drive) = ([0.30, 0.13, 0.13, 0.52], 0.2, true);
-        match kind {
-            "backhand" => {
-                w.hips = [-0.02, 0.05, -0.10]; w.pelvis = [6., -8., 0.]; w.chest = [4., 34., 4.]; w.head = [4., -2., -2.];
-                w.arm[1] = near([-62., 14., 0.52, 46.]); w.aim(1, [0.55, 0.72, 0.42], [0.5, -0.6, 0.6]);
-                w.arm[0] = [36., -30., 0.55, 20.];
-                let mut m = w.mix(&g, 0.4);
-                m.chest = [6., 16., 2.]; m.arm[0] = [70., -38., 0.62, 20.]; m.arm[1] = near([-34., 6., 0.80, 40.]); m.aim(1, [0.97, -0.2, 0.12], [-0.1, -0.97, -0.1]);
-                mid = Some((m, 0.5));
-                h.hips = [0., -0.09, -0.12]; h.pelvis = [8., -26., 0.]; h.chest = [8., -12., -3.]; h.head = [4., 0., 0.];
-                h.arm[1] = near([4., -16., 0.92, 20.]); h.aim(1, [0.42, -0.86, 0.28], [-0.88, -0.36, -0.26]);
-                h.arm[0] = [60., -36., 0.62, 20.];
-                p = h; p.pelvis = [8., -42., 0.]; p.chest = [6., -32., -4.]; p.arm[1] = near([64., -14., 0.90, 14.]); p.aim(1, [-0.62, -0.74, 0.2], [-0.72, 0.62, -0.28]); p.arm[0] = [84., -40., 0.7, 16.];
-            }
-            "overhead" => {
-                w.hips = [-0.01, 0.07, -0.045]; w.pelvis = [-4., -28., 0.]; w.chest = [-13., -10., -4.]; w.head = [-2., 2., 0.];
-                w.shoulder[1] = [16., -2.]; w.arm[1] = if two { [8., 50., 0.66, 30.] } else { [26., 66., 0.62, 30.] }; w.aim(1, [0.06, 0.88, 0.40], [0., -0.4, 0.9]);
-                w.arm[0] = [14., 8., 0.80, 20.];
-                let mut m = w; m.chest = [-4., 0., 0.]; m.arm[1] = near([8., 48., 0.86, 26.]); m.aim(1, [0., -0.1, 1.], [0., -1., -0.1]);
-                mid = Some((m, 0.45));
-                h.hips = [0., -0.12, -0.17]; h.pelvis = [14., -6., 0.]; h.chest = [20., 8., 2.]; h.head = [6., 0., 0.];
-                h.arm[1] = near([-4., -20., 0.90, 16.]); h.aim(1, [0., -0.88, 0.48], [0., -0.48, -0.88]); h.arm[0] = [52., -40., 0.60, 24.];
-                p = h; p.hips = [0., -0.13, -0.22]; p.pelvis = [18., 0., 0.]; p.chest = [27., 12., 3.]; p.head = [10., 0., 0.]; p.arm[1] = near([-12., -56., 0.86, 10.]); p.aim(1, [0.06, -0.97, -0.22], [0., 0.22, -0.97]); p.arm[0] = [92., -40., 0.72, 16.];
-                long = [0.36, 0.13, 0.12, 0.60];
-            }
-            "thrust" => {
-                w.hips = [-0.02, 0.10, -0.13]; w.pelvis = [6., -50., 0.]; w.chest = [5., -20., 0.]; w.head = [6., 2., 0.];
-                w.shoulder[1] = [2., -8.]; w.arm[1] = if two { [22., -40., 0.62, 24.] } else { [104., -44., 0.52, 14.] }; w.aim(1, [0.10, -0.98, 0.14], [0., -0.14, -0.98]); w.arm[0] = [2., -10., 0.86, 14.];
-                h.hips = [0.01, -0.20, -0.18]; h.pelvis = [11., 4., 0.]; h.chest = [9., 24., 2.]; h.head = [5., 0., 0.]; h.shoulder[1] = [2., 16.];
-                h.arm[1] = near([-6., -33., 0.93, 24.]); h.aim(1, [0., -1., 0.12], [0., -0.12, -1.]); h.arm[0] = [112., -34., 0.80, 8.];
-                p = h; p.hips = [0.01, -0.22, -0.19]; p.chest = [11., 27., 2.];
-                (long, lunge) = ([0.30, 0.12, 0.11, 0.55], 0.36);
-            }
-            "rising" => {
-                w.hips = [-0.02, 0.06, -0.17]; w.pelvis = [14., -48., 0.]; w.chest = [17., -20., -8.]; w.head = [2., 6., 0.];
-                w.arm[1] = near([84., -56., 0.88, 10.]); w.aim(1, [-0.66, 0.60, -0.46], [-0.1, -0.6, -0.8]); w.arm[0] = [16., -20., 0.7, 18.];
-                let mut m = w; m.chest = [13., 0., -4.]; m.arm[1] = near([50., -44., 0.92, 8.]); m.aim(1, [-0.84, -0.08, -0.54], [0.1, -0.98, 0.1]);
-                mid = Some((m, 0.5));
-                h.hips = [0., -0.08, -0.09]; h.pelvis = [6., -4., 0.]; h.chest = [4., 14., 3.]; h.arm[1] = near([4., -8., 0.92, 16.]); h.aim(1, [-0.42, -0.84, -0.34], [0.35, -0.5, 0.8]); h.arm[0] = [60., -40., 0.62, 20.];
-                p = h; p.hips = [0.01, -0.08, -0.03]; p.pelvis = [0., 14., 0.]; p.chest = [-9., 24., 6.]; p.head = [0., 0., 0.]; p.shoulder[1] = [12., 4.]; p.arm[1] = near([-14., 48., 0.86, 22.]); p.aim(1, [0.30, -0.42, 0.86], [0.55, 0.8, 0.2]); p.arm[0] = [92., -46., 0.74, 14.];
-            }
-            "jab" => {
-                w.hips = [-0.01, 0.025, -0.065]; w.chest = [10., 2., 0.]; w.arm[0] = [2., -2., 0.54, 4.];
-                h.hips = [0., -0.07, -0.075]; h.pelvis = [6., -40., 0.]; h.chest = [11., -18., 0.]; h.shoulder[0] = [10., 18.]; h.arm[0] = [-7., 3., 0.975, 6.]; h.wrist[0] = [0., 0., 86.]; h.arm[1] = [-8., 0., 0.50, 4.];
-                p = h; p.arm[0][2] = 0.96; p.hips[1] = -0.085; p.chest[1] = -21.; p.head[0] += 2.;
-                (long, lunge, drive) = ([0.11, 0.09, 0.03, 0.26], 0.10, false);
-            }
-            "punch" => {
-                w.hips = [-0.02, 0.05, -0.085]; w.pelvis = [5., -40., 0.]; w.chest = [9., -14., 0.]; w.arm[1] = [2., 2., 0.36, 8.];
-                h.hips = [0.015, -0.12, -0.10]; h.pelvis = [8., 8., 0.]; h.chest = [13., 26., 3.]; h.head = [8., 0., 0.]; h.shoulder[1] = [10., 18.]; h.arm[1] = [-7., 3., 0.975, 8.]; h.wrist[1] = [0., 0., 88.]; h.arm[0] = [-10., 4., 0.46, 0.];
-                p = h; p.chest = [15., 31., 4.]; p.hips = [0.02, -0.13, -0.105]; p.arm[1][0] = -11.;
-                (long, lunge) = ([0.19, 0.10, 0.06, 0.38], 0.12);
-            }
-            "hook" => {
-                w.hips = [0.03, 0.01, -0.09]; w.pelvis = [6., -12., 2.]; w.chest = [10., 14., 4.]; w.shoulder[0] = [6., -4.]; w.arm[0] = [46., -4., 0.58, 66.]; w.wrist[0] = [0., 0., 60.];
-                h.hips = [-0.02, -0.05, -0.08]; h.pelvis = [5., -52., 0.]; h.chest = [8., -18., 0.]; h.shoulder[0] = [10., 14.]; h.arm[0] = [-8., 4., 0.66, 84.]; h.wrist[0] = [0., 0., 74.]; h.arm[1] = [2., -8., 0.56, 8.];
-                p = h; p.pelvis = [5., -60., 0.]; p.chest = [8., -28., 0.]; p.arm[0] = [-36., 4., 0.60, 84.];
-                (long, lunge, drive) = ([0.20, 0.11, 0.08, 0.36], 0., false);
-            }
-            "uppercut" => {
-                w.hips = [-0.03, 0.03, -0.20]; w.pelvis = [12., -40., -3.]; w.chest = [16., -14., -9.]; w.arm[1] = [22., -46., 0.52, 6.]; w.wrist[1] = [6., 0., -40.];
-                h.hips = [0.01, -0.09, -0.045]; h.pelvis = [2., 4., 0.]; h.chest = [0., 22., 4.]; h.head = [4., 0., 0.]; h.shoulder[1] = [14., 14.]; h.arm[1] = [-6., 20., 0.68, 0.]; h.wrist[1] = [14., 0., -86.]; h.arm[0] = [-9., 4., 0.46, 2.];
-                p = h; p.chest = [-6., 28., 6.]; p.arm[1] = [-12., 44., 0.66, 6.]; p.hips[2] = -0.025;
-                (long, lunge) = ([0.24, 0.12, 0.09, 0.40], 0.06);
-            }
-            "knee" => {
-                w.hips = [0.03, 0.05, -0.08]; w.pelvis = [8., -30., 0.]; w.chest = [10., 0., 0.]; w.arm = [[2., 14., 0.86, 10.], [-2., 14., 0.86, 10.]];
-                h.hips = [0.07, -0.16, -0.01]; h.pelvis = [-16., 2., 0.]; h.chest = [16., 4., 0.]; h.arm = [[6., -34., 0.66, 14.], [2., -34., 0.66, 14.]]; h.head = [10., 0., 0.];
-                p = h; p.hips[1] = -0.20; p.chest[0] = 21.; p.head[0] = 14.;
-                (long, lunge, drive) = ([0.24, 0.14, 0.05, 0.42], 0., false);
-            }
-            "kick" => {
-                w.hips = [0.075, 0.0, -0.035]; w.pelvis = [-4., -12., 0.]; w.chest = [8., 4., 0.];
-                h.hips = [0.075, -0.10, -0.02]; h.pelvis = [-20., 2., 0.]; h.chest = [6., 0., 0.]; h.head = [6., 0., 0.]; h.arm = [[4., -4., 0.56, 6.], [40., -40., 0.64, 14.]];
-                p = h; p.hips[1] = -0.12;
-                (long, lunge, drive) = ([0.26, 0.11, 0.07, 0.50], 0., false);
-            }
-            "roundhouse" => {
-                w.hips = [0.08, 0.0, -0.04]; w.pelvis = [0., 0., 4.]; w.chest = [6., -14., 4.]; w.arm = [[-2., 0., 0.58, 6.], [10., 4., 0.48, 8.]];
-                h.hips = [0.10, -0.05, -0.03]; h.pelvis = [-10., 62., 24.]; h.chest = [2., -18., 8.]; h.head = [4., 0., 6.]; h.arm = [[4., -4., 0.60, 8.], [74., -42., 0.80, 10.]];
-                p = h; p.pelvis = [-8., 84., 20.];
-                (long, lunge, drive) = ([0.30, 0.13, 0.10, 0.56], 0., false);
-            }
-            "bash" => {
-                w.hips = [-0.02, 0.08, -0.13]; w.pelvis = [6., -46., 0.]; w.chest = [8., -10., 0.]; w.arm[0] = [16., -20., 0.42, 54.];
-                h.hips = [0., -0.20, -0.14]; h.pelvis = [16., -30., 0.]; h.chest = [10., -4., 0.]; h.shoulder[0] = [4., 16.]; h.arm[0] = [-2., -2., 0.70, 62.]; h.wrist[0] = [0., 0., 50.];
-                p = h; p.hips[1] = -0.22;
-                (long, lunge) = ([0.26, 0.13, 0.08, 0.50], 0.34);
-            }
-            // From high on its right down to its left.
-            _ => {
-                w.hips = [-0.02, 0.07, -0.09]; w.pelvis = [2., -50., -2.]; w.chest = [-3., -24., -7.]; w.head = [3., 5., 3.];
-                w.shoulder[1] = [12., -8.]; w.arm[1] = near([82., 36., 0.60, 34.]); w.aim(1, [-0.20, 0.80, 0.56], [-0.40, -0.45, 0.80]);
-                w.arm[0] = [6., -10., 0.80, 14.];
-                let mut m = w.mix(&g, 0.5);
-                m.chest = [4., -6., -2.]; m.arm[1] = near([46., 14., 0.84, 30.]); m.aim(1, [-0.72, 0.30, 0.62], [0.0, -0.90, 0.35]);
-                mid = Some((m, 0.5));
-                h.hips = [0.01, -0.10, -0.13]; h.pelvis = [9., 2., 3.]; h.chest = [10., 14., 5.]; h.head = [5., 0., 0.];
-                h.arm[1] = near([4., -16., 0.92, 18.]); h.aim(1, [-0.42, -0.80, 0.42], [0.72, -0.60, -0.36]); h.arm[0] = [48., -38., 0.62, 22.];
-                p = h; p.hips = [0.02, -0.12, -0.14]; p.pelvis = [11., 14., 3.]; p.chest = [14., 28., 6.]; p.head = [7., 2., 0.];
-                p.arm[1] = near([-46., -40., 0.80, 26.]); p.aim(1, [0.72, -0.60, -0.34], [0.55, 0.78, -0.28]); p.arm[0] = [88., -44., 0.70, 18.];
-            }
-        }
-        Blow { wind: w, mid, hit: h, past: p, long, lunge, drive }
-    }
-
     /// The point of a hand, or of what it holds, that hits: from the hand's bone at rest.
     fn edge(&self, kk: usize, kind: &str) -> V3 {
         let h = &self.d.hands[kk];
@@ -225,7 +98,7 @@ impl Show<'_> {
         if foot { self.after = None }
         let target = p.at.as_ref().map(|a| self.place(a, "strike() `at`")).transpose()?;
         if let (Some(t), false) = (target, chained) { let yaw = toward(self.base.at, t); let long = self.s(0.45); self.face(yaw, long) }
-        let mut b = self.blow(kind);
+        let mut b = blows::of(kind, &self.stance.set, self.d.two.is_some());
         // Its blade's way as it is told, before that is the wrist's.
         let told = b.hit.aim[k];
         for k in 0..2 { self.d.ease(k, &mut b.hit) }
@@ -244,40 +117,49 @@ impl Show<'_> {
         // So little is the hips' alone.
         let far = (0..2).map(|k| { let (a, b) = (self.spot[k], to(self.spot[k])); (a[0] - b[0]).hypot(a[1] - b[1]) / self.d.leg }).fold(0f32, f32::max);
         let far = if far < 0.10 { 0. } else { far };
-        if far > 0. { b.long[0] = (b.long[0] + 0.10 + 0.26 * far as f64).max(0.36 + 0.24 * far as f64); b.long[3] += 0.30 * far as f64 }
+        if far > 0. { b.long[0] = (b.long[0] + 0.10 + 0.26 * far as f64).max(0.36 + 0.24 * far as f64); b.long[4] += 0.30 * far as f64 }
         // Gone further than a step, it stays there.
         let start = if far > 0.45 { (self.base, [to(self.spot[0]), to(self.spot[1])]) } else { start };
         self.start = Some(start);
         // The blow itself was first; what is before and after it is near to that.
         for k in 0..2 {
             self.d.ease_like(k, &mut b.past, &b.hit);
-            if let Some((m, _)) = &mut b.mid { self.d.ease_like(k, m, &b.hit) }
-            let next = b.mid.as_ref().map_or(b.hit, |m| m.0);
-            self.d.ease_like(k, &mut b.wind, &next);
+            self.d.ease_like(k, &mut b.over, &b.past);
+            let mut near = b.over;
+            for (m, _) in &mut b.backs { self.d.ease_like(k, m, &near); near = *m }
+            let mut near = b.hit;
+            for (m, _) in b.mids.iter_mut().rev() { self.d.ease_like(k, m, &near); near = *m }
+            self.d.ease_like(k, &mut b.wind, &near);
+            let mut near = g;
+            for (m, _) in &mut b.ups { self.d.ease_like(k, m, &near); near = *m }
+            self.d.ease_like(k, &mut b.top, &b.wind);
         }
         // A harder blow is wound up further, and longer.
-        b.wind = g.mix(&b.wind, 0.72 + 0.28 * force);
-        let usual: f64 = b.long.iter().sum::<f64>() + 0.05;
+        (b.wind, b.top) = (g.mix(&b.wind, 0.72 + 0.28 * force), g.mix(&b.top, 0.72 + 0.28 * force));
+        // How long it hangs at the top of it.
+        let hang = 0.2 * b.long[0];
+        let usual: f64 = b.long.iter().sum::<f64>() + hang;
         let pace = p.seconds.map_or(self.d.slow, |s| s / usual);
         let l = b.long.map(|x| x * pace);
         let t0 = self.now;
         let wound = t0 + l[0];
-        let hit = wound + 0.05 * pace + l[1];
+        let off = wound + hang * pace;
+        let hit = off + l[1];
         let past = hit + l[2];
         let lag = |l: &Lag| { let k = pace; Lag { hips: l.hips * k, pelvis: l.pelvis * k, chest: l.chest * k, head: l.head * k, shoulder: l.shoulder * k, arm: l.arm.map(|x| x * k), wrist: l.wrist.map(|x| x * k) } };
         let lunge = b.lunge;
+        // A cut is cracked like a whip, the hand after the arm; a point is held on its line from the start.
+        let whip = if kind == "thrust" { Lag { arm: [WHIP.arm[0] * 0.4, WHIP.arm[1]], wrist: [0.; 2], ..WHIP } } else { WHIP };
+        for (m, at) in &b.ups { self.key(t0 + l[0] * at, m, &lag(&WIND), Ease::Smooth) }
         self.key(wound, &b.wind, &lag(&WIND), Ease::Smooth);
-        // Not still at the top of it: a little further, slower.
-        let mut more = g.mix(&b.wind, 1.05);
-        more.aim = b.wind.aim;
-        self.key(wound + 0.05 * pace, &more, &lag(&WHIP), Ease::Smooth);
-        if let Some((m, at)) = &b.mid { self.key(wound + 0.05 * pace + l[1] * at, m, &lag(&Lag { arm: [0.; 2], ..WHIP }), Ease::Smooth) }
-        self.key(hit, &b.hit, &lag(&WHIP), Ease::Smooth);
+        // Not still at the top of it: the hand a little further, the hips gone already.
+        self.key(off, &b.top, &lag(&whip), Ease::Smooth);
+        for (m, at) in &b.mids { self.key(off + l[1] * at, m, &lag(&Lag { arm: [0.; 2], ..whip }), Ease::Smooth) }
+        self.key(hit, &b.hit, &lag(&whip), Ease::Smooth);
         self.key(past, &b.past, &lag(&Lag { hips: -0.02, pelvis: -0.02, chest: 0., head: 0., shoulder: 0., arm: [0.02, 0.01], wrist: [0.04, 0.02] }), Ease::Smooth);
-        let mut settled = b.past.mix(&g, 0.12);
-        settled.aim = b.past.aim;
-        self.now = past + 0.05 * pace;
-        self.key(self.now, &settled, &TOGETHER, Ease::Smooth);
+        // Held, and still on its way: a body that is stopped dead is a statue.
+        self.now = past + l[3];
+        self.key(self.now, &b.over, &lag(&Lag { hips: 0.02, pelvis: 0.03, chest: 0.02, head: 0.04, shoulder: 0., arm: [0.03, 0.], wrist: [0.05, 0.03] }), Ease::Smooth);
         // Its feet.
         let (lead, rear) = (self.side(0), self.side(1));
         let up = wound - t0;
@@ -295,12 +177,12 @@ impl Show<'_> {
             if lunge > 0.03 || small && far > 0. {
                 let s = if small { to(self.spot[lead]) } else { self.spot[lead] };
                 let a = self.base.point(sub(self.base.own([s[0], s[1], 0.]), [0., lunge * self.d.leg, 0.]));
-                self.step(lead, wound - 0.06 * pace, hit - 0.015 * pace, [a[0], a[1], s[2]], 0.07);
+                self.step(lead, wound - 0.10 * pace, hit - 0.015 * pace, [a[0], a[1], s[2]], 0.09);
             }
             if b.drive {
                 let yaw = self.spot[rear][2];
-                self.plant(rear, wound);
-                self.pivot(rear, hit + 0.02, yaw + (self.base.yaw - yaw) * 0.42, 24., Ease::Smooth);
+                self.plant(rear, off - 0.02 * pace);
+                self.pivot(rear, hit + 0.02, yaw + (self.base.yaw - yaw) * 0.46, 26. + 26. * lunge, Ease::Smooth);
                 self.plant(rear, past);
             }
             if kind == "roundhouse" { self.plant(lead, t0) }
@@ -309,8 +191,8 @@ impl Show<'_> {
         let bone = if foot { self.d.legs[kk][2] } else { self.d.arms[kk].map_or(0, |a| a[2]) };
         self.event("hit", hit - 0.03, Some(0.03 + l[2] * 0.4), Some(bone));
         self.puff(t0, self.now, 0.25 + 0.2 * force);
-        let back = l[3];
-        self.after = Some(Box::new(move |s: &mut Show| s.recover(back, start.0, start.1, foot)));
+        let (back, backs) = (l[4], b.backs);
+        self.after = Some(Box::new(move |s: &mut Show| s.recover(back, start.0, start.1, foot, &backs)));
         Ok(())
     }
 
@@ -324,7 +206,7 @@ impl Show<'_> {
     }
 
     /// Back to its guard, a little past it and settled.
-    fn recover(&mut self, long: f64, to: Base, home: [[f32; 3]; 2], foot: bool) {
+    fn recover(&mut self, long: f64, to: Base, home: [[f32; 3]; 2], foot: bool, backs: &[(Set, f64)]) {
         let t = self.now;
         let g = self.stance.set;
         let last = self.set;
@@ -337,7 +219,9 @@ impl Show<'_> {
         let long = if both { long.max(self.s(0.74)) } else { long };
         let was = self.base;
         self.base = Base { at: lerp(was.at, to.at, 0.5), yaw: was.yaw + (to.yaw - was.yaw) * 0.5 };
-        self.key(t + long * 0.42, &half, &Lag { arm: [0.03, 0.04], wrist: [0.05, 0.05], ..EASILY }, Ease::Smooth);
+        let slack = Lag { arm: [0.03, 0.04], wrist: [0.05, 0.05], ..EASILY };
+        if backs.is_empty() { self.key(t + long * 0.42, &half, &slack, Ease::Smooth) }
+        for (m, at) in backs { self.key(t + long * at, m, &slack, Ease::Smooth) }
         self.base = to;
         self.key(t + long * 0.8, &over, &EASILY, Ease::Smooth);
         self.key(t + long * 1.1, &g, &EASILY, Ease::Stop);
@@ -371,12 +255,13 @@ impl Show<'_> {
         let j = self.d.arms[kk].map_or(0, |a| a[2]);
         let way = self.way(target);
         // Where it hits when nothing is told.
+        let (lunge, drive) = (b.lunge, b.drive);
         let mine = |s: &Self, set: &Set| -> (V3, V3) {
             let mut foot = [0, 1].map(|i| { let v = s.spot[i]; let d = sub(s.base.at, home.at); [v[0] + d[0], v[1] + d[1], 0., 0., 0., v[2], 0.] });
             let (lead, rear) = (s.side(0), s.side(1));
-            let on = turn(s.base.q(), [0., -b.lunge * leg, 0.]);
+            let on = turn(s.base.q(), [0., -lunge * leg, 0.]);
             foot[lead][0] += on[0]; foot[lead][1] += on[1];
-            if b.drive { foot[rear][3] = 24. }
+            if drive { foot[rear][3] = 24. }
             let mut own = s.own(set);
             own.hips[2] -= s.d.short(&own, &s.base, &foot, [0.; 2]) / leg;
             let hand = super::super::globals(&s.d.f.joints, &s.d.pose(&own, &s.base, &foot, 0.))[j];
@@ -392,7 +277,7 @@ impl Show<'_> {
         let yaw = if yaw.abs() < 3. { 0. } else { yaw };
         self.base.yaw += yaw;
         let look = if self.other { yaw } else { -yaw };
-        for s in [&mut b.wind, &mut b.hit, &mut b.past].into_iter().chain(b.mid.as_mut().map(|m| &mut m.0)) { s.head[1] += look }
+        for s in b.all() { s.head[1] += look }
         let was = b.hit;
         // The arm's way and reach, how far ahead, and how far down: from how the blow is told, as little as brings it there.
         let first = [was.arm[k][0] / 60., was.arm[k][1] / 60., was.arm[k][2], 0., 0.];
@@ -409,7 +294,7 @@ impl Show<'_> {
         for _ in 0..4 {
             self.base.at = add(home.at, mul(way, x[3] * leg));
             if told[4] > 0. {
-                let tilt = (up(self, &now, target) - level) * if kind == "thrust" { 1. } else { 0.8 };
+                let tilt = (up(self, &now, target) - level) * if kind == "thrust" { 0.45 } else { 0.8 };
                 let q = super::super::math::norm(super::super::math::qmul(axis([1., 0., 0.], -tilt), [told[0], told[1], told[2], told[3]]));
                 now.aim[k] = [q[0], q[1], q[2], q[3], told[4]];
                 self.d.ease_like(k, &mut now, &was);
@@ -439,8 +324,23 @@ impl Show<'_> {
         }
         b.hit = hit;
         // What comes before and after goes with it.
-        b.past.hips[2] -= 0.15 * dip; b.past.chest[0] += 26. * dip; b.past.pelvis[0] += 9. * dip;
-        for i in 0..2 { b.past.arm[k][i] += (b.hit.arm[k][i] - was.arm[k][i]) * 0.6; if let Some((m, _)) = &mut b.mid { m.arm[k][i] += (b.hit.arm[k][i] - was.arm[k][i]) * 0.5 } }
+        for s in [&mut b.past, &mut b.over] {
+            s.hips[2] -= 0.15 * dip; s.chest[0] += 26. * dip; s.pelvis[0] += 9. * dip;
+            // A point goes on along its line; an edge comes down out of it.
+            for i in 0..2 { s.arm[k][i] += (hit.arm[k][i] - was.arm[k][i]) * if kind == "thrust" { 1. } else { 0.6 } }
+            if kind == "thrust" { s.aim[k] = hit.aim[k] }
+        }
+        for (m, at) in &mut b.mids { for i in 0..2 { m.arm[k][i] += (hit.arm[k][i] - was.arm[k][i]) * *at as f32 } }
+        if kind == "thrust" && told[4] > 0. {
+            // A point goes home along its own line, and does not swing in to it.
+            let stood = self.base;
+            self.base = Base { at: add(home.at, mul(way, far)), yaw: home.yaw + yaw };
+            let (hand, on) = mine(self, &b.hit);
+            let back = mul(unit(on), 0.46 * self.d.arm);
+            for s in [&mut b.wind, &mut b.top] { s.aim[k] = b.hit.aim[k] }
+            for (m, at) in &mut b.mids { m.aim[k] = b.hit.aim[k]; self.hand_at(k, m, sub(hand, mul(back, 2. * (1. - *at as f32)))); }
+            self.base = stood;
+        }
         (mul(way, far), yaw)
     }
 
@@ -482,13 +382,19 @@ impl Show<'_> {
             let m = lerp([s[0], s[1], 0.], [down[0], down[1], 0.], 0.06);
             let v = self.d.air(kk, [m[0], m[1], ankle + 0.25 * d_leg], 34., s[2] + (yaw - s[2]) * 0.3, 0.7);
             self.s.step(kk, t[0] + 0.10 * pace + (t[1] - t[0]) * 0.34, v, Ease::Smooth);
+        } else {
+            // From where it stands it comes up before it goes on: one that goes as it rises drags its toes.
+            // Its ankle is over its toes by then: taken back over where the heel stood it would pull them along the floor.
+            let ahead = turn(axis([0., 0., 1.], s[2].to_radians()), [0., -0.08 * d_leg, 0.]);
+            let v = self.d.air(kk, [s[0] + ahead[0], s[1] + ahead[1], ankle + 0.12 * d_leg], 40., s[2], 0.8);
+            self.s.step(kk, t[0] + 0.10 * pace + (t[1] - t[0]) * 0.20, v, Ease::Smooth);
         }
         let s = down;
         self.spot[kk] = down;
         let (cham, out, back) = match kind {
             "knee" => ((0.08, 0.10, 0.30), (0.05, 0.30, 0.50), (0.08, 0.06, 0.34)),
-            "roundhouse" => ((0.42, 0.02, 0.46), (0.0, 0.86, 0.86), (-0.02, 0.36, 0.60)),
-            _ => ((0.08, 0.24, 0.52), (0.0, 1.02, 0.90), (0.06, 0.30, 0.52)),
+            "roundhouse" => ((0.42, 0.02, 0.50), (0.0, 0.98, 0.96), (-0.02, 0.36, 0.60)),
+            _ => ((0.08, 0.24, 0.56), (0.0, 1.13, 0.93), (0.06, 0.30, 0.52)),
         };
         let p = at(&b, cham.0, cham.1, cham.2);
         let v = self.d.air(kk, p, if kind == "kick" { -12. } else { 26. }, yaw + if kind == "roundhouse" { -40. * -sg } else { 0. }, 1.);
@@ -527,11 +433,16 @@ impl Show<'_> {
     pub fn block(&mut self, p: &Play) {
         let g = self.stance.set;
         let armed = self.d.armed(self.side(1));
-        let kind = match p.kind.as_str() { "" if self.stance.name == "shield" => "shield", "" if armed => "high", "" => "arms", k if !armed && k != "shield" => { let _ = k; "arms" } k => k };
+        let kind = match p.kind.as_str() { "" if self.stance.name == "shield" => "shield", "" if armed => "high", "" => "arms", k => k };
         let mut b = g;
         b.hips = [g.hips[0], g.hips[1] + 0.03, g.hips[2] - 0.05];
         b.chest[0] += 5.;
         match kind {
+            // With bare arms: over the brow, a forearm out against it, both down before the belly.
+            "high" if !armed => { b.shoulder[1] = [14., 4.]; b.arm[1] = [-26., 50., 0.56, 62.]; b.wrist[1] = [0., 0., 40.]; b.arm[0] = [-8., 16., 0.42, 8.]; b.head[0] += 12.; b.chest[1] += 8.; b.chest[2] -= 5.; b.hips[2] -= 0.03 }
+            "right" if !armed => { b.shoulder[1] = [8., 6.]; b.arm[1] = [32., 14., 0.56, 4.]; b.wrist[1] = [0., 0., -30.]; b.chest[1] -= 20.; b.pelvis[1] -= 8.; b.head[1] -= 4.; b.arm[0] = [-6., 12., 0.42, 8.] }
+            "left" if !armed => { b.shoulder[0] = [8., 8.]; b.arm[0] = [32., 14., 0.56, 4.]; b.wrist[0] = [0., 0., -30.]; b.chest[1] += 20.; b.pelvis[1] += 8.; b.head[1] += 4.; b.arm[1] = [-6., 12., 0.42, 8.] }
+            "low" if !armed => { b.hips[2] -= 0.07; b.hips[1] += 0.03; b.pelvis[0] += 10.; b.chest[0] += 13.; b.shoulder = [[0., 14.]; 2]; b.arm = [[-24., -52., 0.70, 26.], [-20., -40., 0.66, 30.]]; b.wrist = [[-10., 0., 20.]; 2]; b.head[0] += 6. }
             "high" => { b.shoulder[1] = [12., 6.]; b.arm[1] = [30., 34., 0.66, 40.]; b.aim(1, [0.96, -0.24, 0.10], [0., -0.4, 0.92]); b.head[0] += 6.; b.arm[0] = [-4., -2., 0.62, 14.]; b.chest[2] -= 4. }
             "right" => { b.arm[1] = [30., -14., 0.72, 26.]; b.aim(1, [0.10, -0.30, 0.95], [-0.92, -0.38, 0.]); b.chest[1] -= 14.; b.arm[0] = [6., -14., 0.6, 14.] }
             "left" => { b.arm[1] = [-34., -14., 0.62, 30.]; b.aim(1, [-0.06, -0.30, 0.95], [0.92, -0.38, 0.]); b.chest[1] += 18.; b.arm[0] = [60., -36., 0.6, 18.] }
@@ -539,6 +450,9 @@ impl Show<'_> {
             "shield" => { b.hips[2] -= 0.04; b.shoulder[0] = [12., 10.]; b.arm[0] = [-4., 12., 0.50, 58.]; b.wrist[0] = [0., 0., 44.]; b.head[0] += 10.; b.chest[0] += 5. }
             _ => { b.shoulder = [[12., 8.]; 2]; b.arm = [[-6., 30., 0.40, 4.], [-10., 30., 0.40, 4.]]; b.wrist = [[-6., 0., -20.]; 2]; b.head[0] += 14.; b.chest[0] += 7. }
         }
+        // What comes from a side is met by a body put against it, and drives it to the other.
+        let side = match kind { "right" => -1f32, "left" => 1., _ => 0. };
+        b.hips[0] += 0.03 * side;
         for k in 0..2 { self.d.ease(k, &mut b) }
         let pace = self.d.slow * p.seconds.map_or(1., |s| s / self.d.slow / 0.85).max(0.2);
         let t = self.now;
@@ -553,6 +467,8 @@ impl Show<'_> {
         let f = p.power.clamp(0., 2.) as f32;
         let mut hit = b;
         hit.hips[1] += 0.045 * f; hit.hips[2] -= 0.03 * f; hit.chest[0] -= 5. * f; hit.head[0] += 4. * f;
+        if side != 0. { hit.hips[0] -= 0.065 * side * f; hit.hips[1] -= 0.03 * f; hit.chest[1] -= 9. * side * f; hit.chest[2] += 6. * side * f; hit.head[2] -= 5. * side * f; let k = usize::from(side < 0.); hit.arm[k][0] -= 9. * f }
+        if kind == "high" { hit.hips[2] -= 0.02 * f; hit.shoulder[1][0] -= 7. * f; hit.head[0] += 5. * f; hit.arm[1][1] -= 6. * f }
         for k in 0..2 { hit.arm[k][2] *= 1. - 0.10 * f; hit.arm[k][1] -= 4. * f }
         self.key(struck, &b, &TOGETHER, Ease::Smooth);
         self.key(struck + 0.07 * pace, &hit, &Lag { hips: 0.04, pelvis: 0.03, chest: 0.01, head: 0.03, shoulder: 0., arm: [0.; 2], wrist: [0.01; 2] }, Ease::Smooth);
@@ -580,17 +496,19 @@ impl Show<'_> {
         let m = if self.other { -1. } else { 1. };
         let (side, ahead) = (u[0] * m, -u[1]);
         if kind == "duck" || kind == "slip" {
-            let pace = p.seconds.map_or(self.d.slow, |s| s / 0.8);
+            let pace = p.seconds.map_or(self.d.slow, |s| s / if kind == "duck" { 1. } else { 0.8 });
+            // It can only be dropped as fast as it falls.
+            let low = if kind == "duck" { 0.12 } else { 0. };
             let mut b = g;
             if kind == "duck" { b.hips = [g.hips[0], g.hips[1] + 0.09, -0.40]; b.pelvis[0] += 22.; b.chest[0] += 22.; b.head[0] = 2.; for a in &mut b.arm { a[1] += 8. } }
             else { b.hips = [g.hips[0] + 0.07 * side, g.hips[1] - 0.05 * ahead, g.hips[2] - 0.07]; b.pelvis[2] += 7. * side; b.pelvis[0] += 8. * ahead; b.chest[2] += 17. * side; b.chest[0] += 16. * ahead; b.chest[1] += 12. * side; b.head[2] = 8. * side; }
             self.key(t + 0.06 * pace, &g.before(&b, 0.08), &TOGETHER, Ease::Smooth);
-            self.key(t + 0.24 * pace, &b, &Lag { hips: -0.05, pelvis: -0.03, head: 0.01, ..TOGETHER }, Ease::Smooth);
-            self.key(t + 0.36 * pace + p.hold, &g.mix(&b, 0.96), &TOGETHER, Ease::Smooth);
-            self.key(t + 0.66 * pace + p.hold, &b.mix(&g, 1.05), &EASILY, Ease::Smooth);
-            self.now = t + 0.82 * pace + p.hold;
+            self.key(t + (0.24 + low) * pace, &b, &Lag { hips: -0.02, pelvis: -0.03, head: 0.01, arm: [0.03, 0.05], ..TOGETHER }, Ease::Smooth);
+            self.key(t + (0.38 + low) * pace + p.hold, &g.mix(&b, 0.97), &TOGETHER, Ease::Smooth);
+            self.key(t + (0.66 + 1.4 * low) * pace + p.hold, &b.mix(&g, 1.05), &EASILY, Ease::Smooth);
+            self.now = t + (0.82 + 1.5 * low) * pace + p.hold;
             self.key(self.now, &g, &EASILY, Ease::Stop);
-            self.event("safe", t + 0.16 * pace, Some(0.24 * pace + p.hold), None);
+            self.event("safe", t + (0.16 + 0.8 * low) * pace, Some((0.24 + 0.3 * low) * pace + p.hold), None);
             self.puff(t, self.now, 0.15);
             return;
         }
@@ -657,7 +575,9 @@ impl Show<'_> {
         // Down into it.
         let mut w = g;
         w.hips = [0., 0.05, -0.20]; w.pelvis = [22., 0., 0.]; w.chest = [18., 0., 0.]; w.head = [6., 0., 0.];
-        w.arm = [[16., -44., 0.62, 10.]; 2]; w.aim = g.aim;
+        w.aim = g.aim;
+        // The hands on their way down to the floor from wherever they were, drawn in a little.
+        for (k, a) in w.arm.iter_mut().enumerate() { let was = g.arm[k]; *a = [(was[0] + 12.) / 2., (was[1] - 46.) / 2., 0.62, 12.] }
         self.key(at(0.16), &w, &TOGETHER, Ease::Smooth);
         let ball = |lean: f32, chest: f32, z: f32| { let mut s = g; s.hips = [0., 0., z]; s.pelvis = [lean, 0., 0.]; s.chest = [chest, 0., 0.]; s.head = [48., 0., 0.]; s.shoulder = [[2., 14.]; 2]; s.arm = [[-10., -44., 0.60, 12.]; 2]; s.wrist = [[0.; 3]; 2]; for a in &mut s.aim { a[4] = 0. } s };
         let low = -1. + 0.40;
@@ -740,7 +660,7 @@ impl Show<'_> {
         a.hips = [0., 0., 0.];
         a.pelvis = [6., 0., 0.]; a.chest = [2., 4., 0.]; a.head = [4., 0., 0.];
         a.shoulder = [[8., 2.], [8., 2.]];
-        if !self.armed() { a.arm = [[52., 6., 0.80, 22.], [58., -4., 0.78, 26.]]; a.wrist = [[-8., 0., 20.]; 2] } else { a.arm[0] = [56., 2., 0.80, 22.]; a.arm[1][0] += 20.; a.arm[1][1] += 26. }
+        if !self.armed() { a.arm = [[70., -16., 0.72, 24.], [56., 4., 0.78, 26.]]; a.wrist = [[-8., 0., 20.]; 2] } else { a.arm[0] = [56., 2., 0.80, 22.]; a.arm[1][0] += 20.; a.arm[1][1] += 26. }
         a
     }
 
@@ -759,7 +679,10 @@ impl Show<'_> {
         let pace = self.d.slow;
         let deep = (0.20 + 0.12 * (high as f32 / leg)).min(0.36);
         let (part, whole) = (p.kind.as_str(), p.kind.is_empty());
+        // The further it goes, the less its two sides do the same.
+        let odd = (0.25 + ahead.abs() * 0.5).min(1.);
         let mut off = t;
+        let mut left = None;
         let ankle = [0, 1].map(|k| self.d.rest[self.d.legs[k][2]].t[2]);
         if whole || part == "start" {
             // Down, arms back; then all of it straight, heels last.
@@ -767,21 +690,24 @@ impl Show<'_> {
             w.hips = [0., 0.05, -deep]; w.pelvis = [22. + 8. * ahead.min(1.), 0., 0.]; w.chest = [20., 0., 0.]; w.head = [-2., 0., 0.];
             // A blade that hangs from a hand is kept down.
             let still = self.armed();
-            if !still { w.arm[1] = [146., -46., 0.92, 4.] } else { w.arm[1][1] -= 8. }
-            w.arm[0] = [146., -46., 0.92, 4.];
+            if !still { w.arm[1] = [138., -52., 0.90, 6.] } else { w.arm[1][1] -= 8. }
+            w.arm[0] = [148., -44., 0.93, 4.];
+            w.pelvis[1] = -5. - 6. * odd; w.chest[1] = 7. + 5. * odd; w.chest[2] = -2.;
             w.shoulder = [[-2., -6.]; 2];
             self.key(t + 0.30 * pace, &w, &Lag { hips: 0., pelvis: -0.02, chest: 0., head: 0., shoulder: 0.02, arm: [0.03, 0.04], wrist: [0.07; 2] }, Ease::Smooth);
             off = t + 0.50 * pace;
             let mut o = g;
             o.hips = [0., -0.04 - 0.10 * ahead.min(1.), 0.075]; o.pelvis = [2. + 8. * ahead.min(1.), 0., 0.]; o.chest = [-6., 0., 0.]; o.head = [-4., 0., 0.]; o.shoulder = [[12., 6.]; 2];
-            if !still { o.arm[1] = [18., 34., 0.88, 14.] } else { o.arm[1][1] += 34.; o.arm[1][2] = 0.8 }
-            o.arm[0] = [18., 34., 0.88, 14.];
+            if !still { o.arm[1] = [24., 24. - 16. * odd, 0.86, 18.] } else { o.arm[1][1] += 34.; o.arm[1][2] = 0.8 }
+            o.arm[0] = [16., 38., 0.89, 13.];
+            o.pelvis[1] = -3.; o.chest[1] = -5. - 5. * odd; o.chest[2] = 2.;
             self.key(off, &o, &Lag { hips: 0., pelvis: -0.01, chest: -0.01, head: 0., shoulder: 0., arm: [-0.02, -0.01], wrist: [0.02; 2] }, Ease::Smooth);
             for k in 0..2 {
                 let s = self.spot[k];
                 self.plant(k, t + 0.33 * pace);
                 self.s.step(k, off, [s[0], s[1], 0., 56., 0.15, s[2], 0.], Ease::Smooth);
             }
+            left = Some(o);
             self.event("takeoff", off, None, None);
         }
         if part == "land" { for k in 0..2 { self.s.foot[k].clear() } }
@@ -809,7 +735,8 @@ impl Show<'_> {
             let s = x * air;
             let z = if in_place { 0. } else { (v * s - pull * s * s / 2.) as f32 };
             let e = quick((x / 0.28).min(1.) as f32) * quick(((1. - x) / 0.30).min(1.) as f32);
-            let mut b = top;
+            // Its arms go on from how it left.
+            let mut b = left.as_ref().map_or(top, |o| o.mix(&top, quick((x / 0.36) as f32)));
             // Straight as it leaves and as it comes down.
             b.pelvis[0] = 3. + 5. * e;
             b.hips = [0., 0., 0.05 * (1. - e) + z / leg - 0.02 * e];
@@ -820,8 +747,8 @@ impl Show<'_> {
             self.key(tt, &b, &TOGETHER, Ease::Smooth);
             for k in 0..2 {
                 // Hung under it, drawn up a little at the top.
-                let tuck = 0.02 + (0.10 + 0.05 * (high as f32 / leg).min(1.5)) * e + 0.03 * e * [1., -1.][k];
-                if i < n || part == "start" { let v = self.hung(k, self.base.at, z + self.d.leg * b.hips[2] - z, tuck, ankle[k], stand); let mut v = v; v[2] += z; if part != "land" && i < 4 { let x = [0.25, 0.6, 0.9][i - 1]; v[6] *= x; v[4] = 0.15 + (v[4] - 0.15) * x } self.s.step(k, tt, v, Ease::Smooth) }
+                let tuck = 0.02 + (0.10 + 0.05 * (high as f32 / leg).min(1.5)) * e + (0.03 + 0.05 * odd) * e * [1., -1.][k];
+                if i < n || part == "start" { let v = self.hung(k, self.base.at, self.d.leg * b.hips[2] - z, tuck, ankle[k], stand); let mut v = v; v[2] += z; if part != "land" && i < 4 { let x = [0.25, 0.6, 0.9][i - 1]; v[6] *= x; v[4] = 0.15 + (v[4] - 0.15) * x } self.s.step(k, tt, v, Ease::Smooth) }
             }
         }
         // One of its parts stays where it is, for a game that moves the body: its feet are nowhere meanwhile.
@@ -830,7 +757,7 @@ impl Show<'_> {
         let down = t1 + span;
         self.base.at = add(from, mul(u, far));
         for k in 0..2 {
-            let late = 0.012 * k as f64;
+            let late = (0.012 + 0.035 * f64::from(odd)) * k as f64;
             let v = if part == "land" { self.stood(k, self.stance.feet[if self.other { 1 - k } else { k }]) } else { let s = self.spot[k]; let m = mul(u, far); [s[0] + m[0], s[1] + m[1], s[2]] };
             self.spot[k] = v;
             self.s.step(k, down + late, [v[0], v[1], 0., 20., 0., v[2], 0.], Ease::Smooth);
@@ -840,11 +767,14 @@ impl Show<'_> {
         for k in 0..2 { self.event("footstep", down, None, Some(self.d.legs[k][2])) }
         // What it fell is taken up by legs and back.
         let mut l = g;
-        l.hips = [0., 0.04, -(deep * 0.9 + 0.03)]; l.pelvis = [20., 0., 0.]; l.chest = [18., 0., 0.]; l.head = [2., 0., 0.];
+        l.hips = [0., 0.04, -(deep * 0.9 + 0.03)]; l.pelvis = [20., 0., 0.]; l.chest = [18., 4. + 3. * odd, 0.]; l.pelvis[1] = -4. * odd; l.head = [2., 0., 0.];
         l.arm[0] = [34., -48., 0.86, 14.]; if !self.stance.aims[1] { l.arm[1] = [38., -50., 0.86, 14.] } else { l.arm[1][1] -= 10. }
         self.key(down + 0.17 * pace, &l, &Lag { hips: 0., pelvis: 0.02, chest: 0.03, head: 0.05, shoulder: 0.03, arm: [0.03, 0.04], wrist: [0.07; 2] }, Ease::Smooth);
-        self.key(down + 0.46 * pace, &l.mix(&g, 1.05), &EASILY, Ease::Smooth);
-        self.now = down + 0.66 * pace;
+        // Up again as weight comes up, slower the further it fell; a little past how it stands, and back.
+        let after = pace * (1. + 0.18 * (high / f64::from(leg)).min(1.5));
+        self.key(down + 0.36 * after, &l.mix(&g, 0.50), &EASILY, Ease::Smooth);
+        self.key(down + 0.62 * after, &l.mix(&g, 1.09), &EASILY, Ease::Smooth);
+        self.now = down + 0.96 * after;
         self.key(self.now, &g, &EASILY, Ease::Stop);
         for k in 0..2 { self.plant(k, self.now) }
         self.puff(t, self.now, 0.2);
@@ -873,52 +803,59 @@ impl Show<'_> {
         // The way it is thrown: to its left, and ahead.
         let (side, ahead) = (u[0] * m, -u[1]);
         let much = f.min(1.45);
-        let pace = p.seconds.map_or(self.d.slow, |s| s / (0.75 + 0.25 * f as f64));
+        let pace = p.seconds.map_or(self.d.slow, |s| s / if f < 0.7 { 0.86 } else { 1.18 });
         let at = |x: f64| t + x * pace;
         let head = p.kind == "head";
-        let mut a = g;
-        a.hips = [g.hips[0] + 0.03 * side * much, g.hips[1] - 0.03 * ahead * much, g.hips[2] - 0.02 * much];
-        a.pelvis[0] += 7. * ahead * much; a.pelvis[2] += 6. * side * much;
-        a.chest[0] += if head { 9. } else { 25. } * ahead * much; a.chest[2] += if head { 8. } else { 20. } * side * much; a.chest[1] += 13. * much * if way == 0. { 1. } else { -side };
-        a.head = if head { [34. * ahead * much, 24. * much, 20. * side * much] } else { [-13. * ahead * much, 0., -9. * side * much] };
-        for k in 0..2 { a.shoulder[k][0] += 9. * much; if !self.stance.aims[k] || k == 0 { a.arm[k] = [g.arm[k][0] + 16. * much, g.arm[k][1] + 24. * much, (g.arm[k][2] * 0.9).max(0.55), 18.] } else { a.arm[k][1] -= 8. * much; a.arm[k][0] += 18. * much } }
+        // From the front, from behind it, or from its sides: how much of each.
+        let parts = [("hit_front", (-ahead).max(0.) * much), ("hit_back", ahead.max(0.) * much), ("hit_side", side * much)];
+        let free = [0, 1].map(|k| !self.stance.aims[k] || k == 0);
+        let posed = scores::blend(&g, if head { "_head" } else { "" }, &parts, free);
+        let [mut a, b, c] = posed;
+        if way == 0. { a.chest[1] += 9. * much }
         self.key(at(0.), &g, &TOGETHER, Ease::Smooth);
-        self.key(at(0.125), &a, &Lag { hips: 0.05, pelvis: 0.03, chest: 0., head: if head { -0.03 } else { 0.0 }, shoulder: 0.01, arm: [0.05, 0.06], wrist: [0.09; 2] }, Ease::Smooth);
+        self.key(at(0.095), &a, &Lag { hips: 0.03, pelvis: 0.015, chest: 0., head: if head { -0.03 } else { 0.02 }, shoulder: 0., arm: [0.02, 0.03], wrist: [0.05; 2] }, Ease::Smooth);
         self.event("hurt", t, None, None);
-        let mut b = a;
-        b.head = [16. * ahead * much, a.head[1] * 0.4, 13. * side * much];
-        b.chest[0] = g.chest[0] + 10. * ahead * much; b.chest[2] = g.chest[2] + 8. * side * much; b.hips[2] -= 0.04 * much;
+        // The place that is struck goes at once and the head and the arms are still where they were; then all of it is thrown, and they whip after it.
         // Thrown off its feet's place it steps after itself.
         let steps = if f < 0.7 { 0 } else if f < 1.7 { 1 } else { 2 };
-        let far = p.far.map_or(0.30 * f, |x| x as f32 / self.d.leg) * if steps == 0 { 0. } else { 1. };
+        let far = p.far.map_or(0.32 * f, |x| x as f32 / self.d.leg) * if steps == 0 { 0. } else { 1. };
         let from = self.base.at;
         let to = add(from, mul(turn(self.base.q(), u), far * self.d.leg));
-        self.base.at = lerp(from, to, if steps == 0 { 0. } else { 0.55 });
-        self.key(at(0.26), &b, &Lag { hips: 0., pelvis: 0.02, chest: 0.02, head: 0.05, shoulder: 0.03, arm: [0.08, 0.09], wrist: [0.12; 2] }, Ease::Smooth);
+        self.base.at = lerp(from, to, if steps == 0 { 0. } else { 0.62 });
+        self.key(at(0.27), &b, &Lag { hips: 0., pelvis: 0.02, chest: 0.02, head: 0.05, shoulder: 0.03, arm: [0.04, 0.06], wrist: [0.10; 2] }, Ease::Smooth);
         self.base.at = to;
-        let mut end = 0.60;
+        let mut end = 0.62;
+        let mut last = b;
         if steps > 0 {
             let st = self.stance.feet;
             let spots = [0, 1].map(|k| self.stood(self.side(k), st[k]));
             let along_ = |k: usize| { let s = self.spot[self.side(k)]; dot(sub([s[0], s[1], 0.], from), turn(self.base.q(), u)) };
             let first = usize::from(along_(1) > along_(0));
             for (i, k) in [first, 1 - first].into_iter().enumerate() {
-                let a = 0.09 + 0.22 * i as f64;
+                let a = 0.10 + 0.25 * i as f64;
                 let kk = self.side(k);
-                self.step(kk, at(a), at(a + 0.21), spots[k], 0.06);
+                self.step(kk, at(a), at(a + 0.23), spots[k], 0.06);
             }
-            let mut c = b.mix(&g, 0.45);
-            c.hips = [g.hips[0] + 0.05 * side, g.hips[1] - 0.07 * ahead, g.hips[2] - 0.08];
-            c.chest[0] = g.chest[0] + 9.;
-            self.key(at(0.52), &c, &EASILY, Ease::Smooth);
-            end = 0.86;
+            // It catches itself: low, bent over its feet, the arms still coming down.
+            self.key(at(0.56), &c, &Lag { head: 0.05, arm: [0.05, 0.08], wrist: [0.12; 2], ..EASILY }, Ease::Smooth);
+            end = 0.94;
+            last = c;
         }
-        self.key(at(end), &b.mix(&g, 1.05), &EASILY, Ease::Smooth);
+        self.key(at(end), &last.mix(&g, 1.06), &EASILY, Ease::Smooth);
+        for k in 0..2 { self.fingers(k, at(0.10), "open", 0.8 * much.min(1.)); self.fingers(k, at(0.40), "claw", 0.6) }
+        self.close(at(end));
         self.now = at(end + 0.24);
         self.key(self.now, &g, &EASILY, Ease::Stop);
         for k in 0..2 { self.plant(k, self.now) }
         self.puff(t, self.now, 0.2 * f);
         let _ = unit;
+    }
+
+    /// Nothing of its own moves it from here on, nor does it breathe once it lies.
+    fn gone(&mut self, from: f64, lies: f64) {
+        self.tossed.push([from + 0.08 * self.d.slow, 1e6]);
+        self.drift.extend([(from + 0.1 * self.d.slow, [0.2], Ease::Smooth), (lies, [0.], Ease::Hold)]);
+        self.breath.push((lies, [0.], Ease::Hold));
     }
 
     /// Down, and it stays there.
@@ -931,6 +868,16 @@ impl Show<'_> {
         let at = |x: f64| t + x * pace;
         let mid = self.d.mid[2];
         let low = |x: f32| -(mid - x * leg) / leg;
+        if let Some(s) = scores::of(&format!("fall_{kind}")) {
+            for a in &mut self.stance.set.aim { a[4] = 0. }
+            let (end, last) = self.score(s, pace, 0., 1, 1.);
+            self.stance.set = g;
+            self.now = at(s.long).max(end).max(t + p.seconds.unwrap_or(0.)) + p.hold;
+            self.key(self.now, &last, &TOGETHER, Ease::Stop);
+            for k in 0..2 { self.plant(k, self.now) }
+            self.gone(t, at(1.1));
+            return;
+        }
         let base = self.base;
         let ankle = [0, 1].map(|k| self.d.rest[self.d.legs[k][2]].t[2]);
         let loose = |s: &mut Set| for a in &mut s.aim { a[4] = 0. };
@@ -941,111 +888,54 @@ impl Show<'_> {
             s.s.step(k, t + x * pace, v, Ease::Smooth);
         };
         let mut a = g;
-        match kind {
-            "front" | "knees" => {
-                // The knees go first.
-                a.hips = [0.01, -0.03, -0.10]; a.pelvis = [-4., g.pelvis[1] * 0.6, 0.]; a.chest = [18., 6., 2.]; a.head = [14., 0., 0.];
-                self.key(at(0.16), &a, &lag, Ease::Smooth);
-                // On its knees the hips are a thigh from them, whatever their height.
-                let (thigh, shin) = (self.d.thigh / leg, 1. - self.d.thigh / leg);
-                let on = |h: f32| -> [f32; 2] { [-0.03 + (thigh * thigh - (h - 0.055) * (h - 0.055)).max(0.).sqrt(), low(h)] };
-                let behind = -(shin * 0.985 - 0.03);
-                let mut b = a;
-                loose(&mut b);
-                { let [y, z] = on(thigh * 0.985 + 0.055); b.hips = [0.02, y, z]; } b.pelvis = [4., -4., 3.]; b.chest = [14., 4., 4.]; b.head = [30., 0., 4.]; b.arm = [[22., -62., 0.86, 8.], [26., -66., 0.9, 6.]];
-                self.key(at(0.50), &b, &lag, Ease::Smooth);
-                for (i, k) in [1usize, 0].into_iter().enumerate() {
-                    let kk = self.side(k);
-                    self.plant(kk, at(0.14 + 0.05 * i as f64));
-                    let s = self.spot[kk];
-                    self.s.step(kk, at(0.34 + 0.05 * i as f64), [s[0], s[1], 0., 48., 0., s[2], 0.], Ease::Smooth);
-                    foot(self, kk, 0.54 + 0.05 * i as f64, 1.2, behind, 0.0, 66., 0., 0.);
-                }
-                let mut c = b;
-                { let [y, z] = on(thigh * 0.90 + 0.055); c.hips = [0.02, y, z]; } c.chest = [20., 6., 5.]; c.head = [40., 4., 6.];
-                self.key(at(0.66), &c, &lag, Ease::Smooth);
-                self.event("land", at(0.50), None, None);
-                if kind == "knees" {
-                    // Back onto its heels, and over on its side.
-                    let mut d = c;
-                    { let [y, z] = on(0.30); d.hips = [0.04, y, z]; } d.pelvis = [24., -4., 5.]; d.chest = [34., 4., 9.]; d.head = [60., 6., 12.]; d.arm = [[20., -62., 0.9, 6.], [18., -62., 0.9, 6.]];
-                    self.key(at(1.05), &d, &lag, Ease::Smooth);
-                    for k in 0..2 { foot(self, k, 1.0, 1.3, behind, 0.0, 68., 6., 0.) }
-                    d.chest[0] += 5.; d.head[0] += 6.;
-                    self.key(at(1.35), &d, &lag, Ease::Stop);
-                    self.now = at(1.6).max(t + p.seconds.unwrap_or(0.)) + p.hold;
-                    self.key(self.now, &d, &TOGETHER, Ease::Stop);
-                    self.drift.extend([(at(0.1), [0.3], Ease::Smooth), (at(1.3), [0.15], Ease::Smooth)]);
-                } else {
-                    let mut d = c;
-                    d.hips = [0.01, -0.34, low(0.26)]; d.pelvis = [52., 0., 2.]; d.chest = [10., 4., 2.]; d.head = [30., 20., 0.]; d.shoulder = [[10., 10.]; 2]; d.arm = [[26., -46., 0.74, 30.], [30., -40., 0.80, 30.]]; d.wrist = [[-50., 0., 60.]; 2];
-                    self.key(at(0.90), &d, &Lag { arm: [-0.03, -0.02], wrist: [0., 0.], ..lag }, Ease::Smooth);
-                    let mut e = d;
-                    e.hips = [0.01, -0.52, low(0.10)]; e.pelvis = [86., 0., 1.]; e.chest = [2., 2., 1.]; e.head = [78., 58., 0.]; e.arm = [[64., 2., 0.60, 60.], [52., 0., 0.72, 60.]]; e.wrist = [[-10., 0., 70.]; 2];
-                    self.key(at(1.08), &e, &Lag { head: 0.03, ..lag }, Ease::Smooth);
-                    // A little up off the floor, and still.
-                    let mut r = e; r.pelvis[0] = 84.; r.hips[2] += 0.015; r.chest[0] = -2.;
-                    self.key(at(1.18), &r, &TOGETHER, Ease::Smooth);
-                    self.key(at(1.32), &e, &TOGETHER, Ease::Stop);
-                    for k in 0..2 { foot(self, k, 0.92, 1.3, behind, 0.0, 66., 6., 0.); foot(self, k, 1.16 + 0.05 * k as f64, 1.5, -0.45, 0.02, 44., 14., 1.); }
-                    self.event("land", at(1.08), None, None);
-                    self.now = at(1.75).max(t + p.seconds.unwrap_or(0.)) + p.hold;
-                    self.key(self.now, &e, &TOGETHER, Ease::Stop);
-                    self.drift.extend([(at(0.1), [0.2], Ease::Smooth), (at(1.0), [0.], Ease::Hold)]);
-                    self.breath.push((at(1.), [0.], Ease::Hold));
-                }
-            }
-            _ => {
-                let side = if kind == "side" { if p.side == Some(1) { -1. } else { 1. } } else { 0f32 };
-                // Thrown back, arms after it, then the seat, the back, the head.
-                a.hips = [0.04 * side, 0.07, -0.05]; a.pelvis = [-8., 0., 7. * side]; a.chest = [-14., 5., 9. * side]; a.head = [-6., 0., 6. * side]; a.arm = [[34., 6., 0.80, 16.], [40., -4., 0.80, 16.]]; a.shoulder = [[9., 6.]; 2];
-                loose(&mut a);
-                self.key(at(0.20), &a, &lag, Ease::Smooth);
-                let mut b = a;
-                b.hips = [0.16 * side, 0.36, low(0.56)]; b.pelvis = [-22., 0., 18. * side]; b.chest = [16., 4., 4. * side]; b.head = [10., 0., 10. * side]; b.arm = [[30., -4., 0.86, 10.], [44., -20., 0.86, 14.]];
-                self.key(at(0.46), &b, &lag, Ease::Smooth);
-                let mut c = b;
-                c.hips = [0.30 * side, 0.62, low(0.17)]; c.pelvis = [-46., 0., 30. * side]; c.chest = [20., 2., 0.]; c.head = [6., 0., 12. * side]; c.arm = [[66., -10., 0.88, 12.], [78., -24., 0.88, 16.]];
-                self.key(at(0.64), &c, &lag, Ease::Smooth);
-                let mut d = c;
-                let (lean, tip) = if side == 0. { (-87., 0.) } else { (-58., 66. * side) };
-                d.hips = [0.34 * side, 0.68, low(0.09)]; d.pelvis = [lean, 0., tip]; d.chest = [2., 0., 0.]; d.head = [-70., 12., 10. * side]; d.arm = [[82., 4., 0.88, 10.], [70., 30., 0.80, 10.]]; d.shoulder = [[6., -4.]; 2];
-                self.key(at(0.84), &d, &Lag { head: 0.05, ..lag }, Ease::Smooth);
-                let mut r = d;
-                r.pelvis[0] += 3.; r.chest[0] = 6.; r.head = [-78., 16., 0.]; r.hips[2] += 0.012;
-                self.key(at(0.96), &r, &TOGETHER, Ease::Smooth);
-                let mut e = d;
-                e.head = [-82., 30., 0.]; e.arm = [[84., -3., 0.90, 6.], [62., 8., 0.84, 4.]]; e.wrist = [[14., 0., -40.], [18., 0., -30.]];
-                if side != 0. {
-                    // The upper arm over the chest onto the floor before it, the lower out from under it.
-                    let (under, over) = if side > 0. { (0, 1) } else { (1, 0) };
-                    e.arm[over][3] = 20.; e.arm[under][3] = 10.;
-                    self.hand_at(over, &mut e, base.point([0.62 * leg * side, 0.92 * leg, 0.05 * self.d.size]));
-                    self.hand_at(under, &mut e, base.point([0.60 * leg * side, 1.45 * leg, 0.04 * self.d.size]));
-                }
-                self.key(at(1.14), &e, &Lag { arm: [0.; 2], wrist: [0.08; 2], ..TOGETHER }, Ease::Stop);
-                for (i, kk) in [self.side(1), self.side(0)].into_iter().enumerate() {
-                    self.plant(kk, at(0.16 + 0.12 * i as f64));
-                    if i == 0 {
-                        // One foot tries to catch it.
-                        foot(self, kk, 0.28, 1.2, -0.30, 0.05, 10., 6., 0.2);
-                        foot(self, kk, 0.38, 1.2, -0.38, 0., 12., 6., 0.);
-                        foot(self, kk, 0.56, 1.2, -0.34, 0., -4., 8., 0.);
-                    } else {
-                        foot(self, kk, 0.46, 1.1, 0.24, 0.10, -14., 8., 0.4);
-                    }
-                    foot(self, kk, 0.74 + 0.03 * i as f64, 1.3, 0.12 + 0.04 * i as f32, 0.16 - 0.06 * i as f32, 10., 12., 0.8);
-                    foot(self, kk, 0.96 + 0.08 * i as f64, 1.5, 0.22, 0.012, 28., 30., 1.);
-                }
-                self.event("land", at(0.66), None, None);
-                self.lying.extend([(at(0.50), [0.], Ease::Smooth), (at(0.68), [1.], Ease::Hold)]);
-                self.now = at(1.75).max(t + p.seconds.unwrap_or(0.)) + p.hold;
-                self.key(self.now, &e, &TOGETHER, Ease::Stop);
-                self.drift.extend([(at(0.1), [0.2], Ease::Smooth), (at(0.9), [0.], Ease::Hold)]);
-                self.breath.push((at(1.), [0.], Ease::Hold));
-            }
+        let side = if kind == "side" { if p.side == Some(1) { -1. } else { 1. } } else { 0f32 };
+        // Thrown back, arms after it, then the seat, the back, the head.
+        a.hips = [0.04 * side, 0.07, -0.05]; a.pelvis = [-8., 0., 7. * side]; a.chest = [-14., 5., 9. * side]; a.head = [-6., 0., 6. * side]; a.arm = [[34., 6., 0.80, 16.], [40., -4., 0.80, 16.]]; a.shoulder = [[9., 6.]; 2];
+        loose(&mut a);
+        self.key(at(0.20), &a, &lag, Ease::Smooth);
+        let mut b = a;
+        b.hips = [0.16 * side, 0.36, low(0.56)]; b.pelvis = [-22., 0., 18. * side]; b.chest = [16., 4., 4. * side]; b.head = [10., 0., 10. * side]; b.arm = [[30., -4., 0.86, 10.], [44., -20., 0.86, 14.]];
+        self.key(at(0.46), &b, &lag, Ease::Smooth);
+        let mut c = b;
+        c.hips = [0.30 * side, 0.62, low(0.17)]; c.pelvis = [-46., 0., 30. * side]; c.chest = [20., 2., 0.]; c.head = [6., 0., 12. * side]; c.arm = [[66., -10., 0.88, 12.], [78., -24., 0.88, 16.]];
+        self.key(at(0.64), &c, &lag, Ease::Smooth);
+        let mut d = c;
+        let (lean, tip) = if side == 0. { (-87., 0.) } else { (-58., 66. * side) };
+        d.hips = [0.34 * side, 0.68, low(0.09)]; d.pelvis = [lean, 0., tip]; d.chest = [2., 0., 0.]; d.head = [-70., 12., 10. * side]; d.arm = [[82., 4., 0.88, 10.], [70., 30., 0.80, 10.]]; d.shoulder = [[6., -4.]; 2];
+        self.key(at(0.84), &d, &Lag { head: 0.05, ..lag }, Ease::Smooth);
+        let mut r = d;
+        r.pelvis[0] += 3.; r.chest[0] = 6.; r.head = [-78., 16., 0.]; r.hips[2] += 0.012;
+        self.key(at(0.96), &r, &TOGETHER, Ease::Smooth);
+        let mut e = d;
+        e.head = [-82., 30., 0.]; e.arm = [[84., -3., 0.90, 6.], [62., 8., 0.84, 4.]]; e.wrist = [[14., 0., -40.], [18., 0., -30.]];
+        if side != 0. {
+            // The upper arm falls over the chest onto the floor before it, the lower stays where it was flung.
+            let (under, over) = if side > 0. { (0, 1) } else { (1, 0) };
+            e.arm[over][3] = 20.; e.arm[under][3] = 10.;
+            self.hand_at(over, &mut e, base.point([0.92 * leg * side, 0.80 * leg, 0.075 * self.d.size]));
+            self.hand_at(under, &mut e, base.point([1.38 * leg * side, 1.14 * leg, 0.05 * self.d.size]));
+            (e.wrist[over], e.wrist[under]) = ([-22., 0., -20.], [-8., 0., -30.]);
         }
-        if ["front", "knees"].contains(&kind) { let v = self.lying.last().map_or(0., |l| l.1[0]); if v < 0.5 { self.lying.extend([(at(0.42), [0.], Ease::Smooth), (at(0.58), [1.], Ease::Hold)]) } }
+        self.key(at(1.14), &e, &Lag { arm: [0.; 2], wrist: [0.08; 2], ..TOGETHER }, Ease::Stop);
+        for (i, kk) in [self.side(1), self.side(0)].into_iter().enumerate() {
+            self.plant(kk, at(0.16 + 0.12 * i as f64));
+            if i == 0 {
+                // One foot tries to catch it.
+                foot(self, kk, 0.28, 1.2, -0.30, 0.05, 10., 6., 0.2);
+                foot(self, kk, 0.38, 1.2, -0.38, 0., 12., 6., 0.);
+                foot(self, kk, 0.56, 1.2, -0.34, 0., -4., 8., 0.);
+            } else {
+                foot(self, kk, 0.46, 1.1, 0.24, 0.10, -14., 8., 0.4);
+            }
+            foot(self, kk, 0.74 + 0.03 * i as f64, 1.3, 0.12 + 0.04 * i as f32, 0.16 - 0.06 * i as f32, 10., 12., 0.8);
+            foot(self, kk, 0.96 + 0.08 * i as f64, 1.5, 0.22, 0.012, 28., 30., 1.);
+        }
+        self.event("land", at(0.66), None, None);
+        self.lying.extend([(at(0.50), [0.], Ease::Smooth), (at(0.68), [1.], Ease::Hold)]);
+        self.now = at(1.75).max(t + p.seconds.unwrap_or(0.)) + p.hold;
+        self.key(self.now, &e, &TOGETHER, Ease::Stop);
+        self.drift.extend([(at(0.1), [0.2], Ease::Smooth), (at(0.9), [0.], Ease::Hold)]);
+        self.breath.push((at(1.), [0.], Ease::Hold));
         self.tossed.push([at(0.08), 1e6]);
         for k in 0..2 { self.fingers(k, at(0.2), "spread", 1.); self.fingers(k, at(1.3), "relaxed", 1.); self.plant(k, self.now) }
     }
@@ -1076,11 +966,10 @@ man("Two", True)
             let f = &made.figure;
             let d = Doll::new(f).unwrap();
             let st = stance::of(if d.two.is_some() { "two_handed" } else { "sword" }, &d, "");
-            let show = Show { up: 0., hill: None, s: Score::default(), now: 0., base: Base { at: [0.; 3], yaw: 0. }, set: st.set, stance: st, other: false, events: Vec::new(), notes: Vec::new(), did: Vec::new(), breath: Vec::new(), drift: Vec::new(), lying: Vec::new(), after: None, start: None, blows: Vec::new(), dice: Dice::new(1), style: String::new(), spot: [[0.; 3]; 2], looped: false, tossed: Vec::new(), d };
+            let show = Show { up: 0., hill: None, s: Score::default(), now: 0., base: Base { at: [0.; 3], yaw: 0. }, set: st.set, stance: st, other: false, events: Vec::new(), notes: Vec::new(), did: Vec::new(), breath: Vec::new(), drift: Vec::new(), lying: Vec::new(), after: None, start: None, blows: Vec::new(), dice: Dice::new(1), style: String::new(), spot: [[0.; 3]; 2], held: Vec::new(), looped: false, tossed: Vec::new(), along: None, d };
             for n in ["slash", "backhand", "overhead", "thrust", "rising"] {
-                let b = show.blow(n);
-                for (w, s) in [("wind", Some(b.wind)), ("mid", b.mid.map(|m| m.0)), ("hit", Some(b.hit)), ("past", Some(b.past))] {
-                    let Some(s) = s else { continue };
+                let mut b = blows::of(n, &show.stance.set, show.d.two.is_some());
+                for (w, s) in b.all().map(|s| *s).enumerate() {
                     let Some((wrist, elbow, off)) = show.d.fit(1, &s, true, None) else { continue };
                     if off > 40. { bad.push(format!("{} {n} {w}: off {off:.0} arm {:?} wrist {wrist:?} elbow {elbow}", f.name, s.arm[1])) }
                 }

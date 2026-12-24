@@ -5,7 +5,6 @@
 use crate::recipe::{FigureRecipe, Recipe, RecipeError};
 use crate::solid::Files;
 use serde_json::{json, Value};
-use starlark::codemap::Span;
 use starlark::syntax::AstModule;
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -56,9 +55,8 @@ pub(crate) fn read(file: &str, text: &str) -> (Vec<RecipeError>, Option<String>)
     let from = Instant::now();
     let (mut left, mut out, mut gone) = (text.to_string(), Vec::<RecipeError>::new(), Gone::default());
     for _ in 0..READINGS {
-        let Err(e) = crate::run(file, &left) else { return (out, Some(left)) };
-        let at = statement(file, &left, &e);
-        let e = crate::error(file, e);
+        let (e, at) = match crate::run(file, &left) { Ok(_) => return (out, Some(left)), Err(stop) => *stop };
+        let at = at.and_then(|at| statement(file, &left, at));
         // One that never ends is not run again.
         let endless = e.message.contains("without finishing");
         let own = at.clone().map_or("", |r| &left[r]);
@@ -73,15 +71,12 @@ pub(crate) fn read(file: &str, text: &str) -> (Vec<RecipeError>, Option<String>)
     (out, None)
 }
 
-/// The statement of the recipe itself, no part of another, in which an error came up: where it is in the text.
-fn statement(file: &str, text: &str, e: &starlark::Error) -> Option<Range<usize>> {
+/// The statement of the recipe itself, no part of another, that a place in the text is in.
+fn statement(file: &str, text: &str, at: usize) -> Option<Range<usize>> {
     let ast = AstModule::parse(file, text.to_owned(), &crate::dialect()).ok()?;
-    let at: Span = e.call_stack().frames.first().and_then(|f| f.location.as_ref()).or(e.span())?.span;
-    let of = |s: Span| s.begin().get() as usize..s.end().get() as usize;
-    let at = of(at);
     let mut end = 0;
     // An outer one comes before those in it.
-    ast.stmt_locations().into_iter().map(|s| of(s.span)).filter(|s| { let outer = s.start >= end; if outer { end = s.end } outer }).find(|s| s.contains(&at.start))
+    ast.stmt_locations().into_iter().map(|s| s.span.begin().get() as usize..s.span.end().get() as usize).filter(|s| { let outer = s.start >= end; if outer { end = s.end } outer }).find(|s| s.contains(&at))
 }
 
 /// What went with the statements that were left out.

@@ -108,7 +108,11 @@ const MARKS: [&str; 4] = ["broken", "edge", "low", "run"];
 
 /// What goes on a garment of another material than it: worked out on it, and worn as it is.
 fn beside(this: Value, what: &str, extra: Extra) -> anyhow::Result<SolidValue> {
-    let only = || anyhow::anyhow!("{what}() is for a garment, cloth.wear(..), before anything else is done to it");
+    let only = || anyhow::anyhow!("{what}() is for a garment, cloth.wear(..), before anything else is done to it; {}", match what {
+        "belt" => "over anything else a belt is a strap round the waist, solid.loft of a flat section along solid.catmull([.., closed]), or the garment under it with its own .belt()",
+        "buttons" | "zip" => "on other cloth they are small solids set in a row, a.add(solid.lathe(..), \"Horn\", at=..)",
+        _ => "on another strap it is solid.buckle(w)",
+    });
     let Shape::Solid(s) = shape_of(this, what)? else { return Err(only()) };
     let Solid::Cloth(mut c) = *s else { return Err(only()) };
     if !matches!(c.fall.cut, crate::recipe::Cut::Wear(_)) { return Err(only()) }
@@ -139,7 +143,25 @@ fn mixed<'v>(this: Value<'v>, how: &str, with: &[Value<'v>]) -> anyhow::Result<S
     if with.is_empty() {
         anyhow::bail!("{how}() needs another solid");
     }
-    Ok(step(Solid::Mix { of: shape_of(this, how)?, how: how.into(), with: with.iter().map(|w| shape_of(*w, &format!("what {how}() takes"))).collect::<anyhow::Result<_>>()? }))
+    let whole = |v: Value<'v>, what: &str| -> anyhow::Result<Shape> {
+        let s = shape_of(v, what)?;
+        if let Some([r, z]) = left_open(&s) { anyhow::bail!("{what} is a lathe left open at ({r}, {z}), so {how}() cannot tell its inside: begin and end its profile on the axis, (0, z), or for a ring end it on its first point again") }
+        Ok(s)
+    };
+    Ok(step(Solid::Mix { of: whole(this, &format!("what {how}() is asked of"))?, how: how.into(), with: with.iter().map(|w| whole(*w, &format!("what {how}() takes"))).collect::<anyhow::Result<_>>()? }))
+}
+
+/// Where a lathe's profile stops off the axis, and does not come round to where it began.
+fn left_open(s: &Shape) -> Option<[f64; 2]> {
+    match s {
+        Shape::Lathe { prof, .. } => {
+            let (a, b) = (prof.first()?, prof.last()?);
+            let ring = (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-9;
+            [a, b].into_iter().find(|p| !ring && p[0].abs() > 1e-6).copied()
+        }
+        Shape::Solid(s) => match &**s { Solid::Moved { of, .. } | Solid::Warp { of, .. } => left_open(of), _ => None },
+        _ => None,
+    }
 }
 
 fn warped<'v>(this: Value<'v>, how: &'static str, first: f64, args: &[Value<'v>], kwargs: &SmallMap<String, Value<'v>>) -> anyhow::Result<SolidValue> {

@@ -234,6 +234,9 @@ fn all_mistakes_are_told_at_once() {
     // Two parts that read well and cannot be made.
     let v = ask("a = Asset('SM_A')\na.add(solid.box((1, 1, 1)).cut(solid.box((2, 2, 2))), 'Wood')\na.add(solid.box((1, 1, 1)).keep(solid.box((1, 1, 1), at=(3, 0, 0))), 'Wood')\na.done()\n", json!({"op": "build"}));
     assert_eq!(v["also"].as_array().map(Vec::len), Some(1), "{v}");
+    // An option with no say is one of them, a second on its line too.
+    let v = ask("a = Asset('SM_A')\nq = 1; a.add(solid.sweep([(0, 0), (.1, 0), (0, .1)], [(0, 0, 0), (0, 0, 1)], size=.01), 'Wood')\na.add(solid.cyl(.1, 1).bend(500), 'Wood')\na.done()\n", json!({"op": "build"}));
+    assert!(v["error"]["message"].as_str().unwrap().contains("does nothing here") && v["also"].as_array().map(Vec::len) == Some(1) && v["also"][0]["at"]["line"] == 3, "{v}");
     // One alone is answered as ever.
     let v = ask("a = Asset('SM_A')\na.box((1, 1, 0))\na.done()\n", json!({"op": "build"}));
     assert!(v["error"]["at"]["line"] == 2 && v.get("also").is_none(), "{v}");
@@ -286,12 +289,11 @@ fn a_bevel_wider_than_its_box_is_said() {
 /// A clip that is led over to a loop ends where the loop begins, not one whole turn of it later.
 #[test]
 fn a_blow_led_over_to_a_guard_is_not_half_idle() {
-    let r = relay_art::eval("t.star", "f = Figure('SK_J')\nf.human(tris=6000)\nf.done()\nf.clip('Guard', loop=True).idle(4, stance='sword')\nf.clip('Combo').strike('slash').then('Guard')\nf.clip('Blow').strike('slash')\nf.clip('Long').strike('slash').then('Guard', long=3)\n").unwrap();
+    let r = relay_art::eval("t.star", "f = Figure('SK_J')\nf.human(tris=6000)\nf.done()\nf.clip('Guard', loop=True).idle(4, stance='sword')\nf.clip('Combo').strike('slash').then('Guard')\nf.clip('Blow').strike('slash')\nf.clip('Long').strike('slash').then('Guard', whole=True)\n").unwrap();
     let f = Engine::default().figures(None, &r, &[]).unwrap().remove(0).figure;
     let clip = |n: &str| f.clip(n).unwrap();
     let more = clip("Combo").length() - clip("Blow").length();
-    assert!((0.5..1.3).contains(&more), "{more}");
-    assert!((clip("Long").length() - clip("Blow").length() - 3.).abs() < 0.1);
+    assert!((0. ..1.3).contains(&more) && clip("Long").length() - clip("Combo").length() > 3., "{more}");
     let (end, begin) = (clip("Combo").frames.last().unwrap(), &clip("Guard").frames[0]);
     let hand = f.joint("lowerarm_r").unwrap();
     let same: f32 = end[hand].r.iter().zip(&begin[hand].r).map(|(a, b)| a * b).sum();

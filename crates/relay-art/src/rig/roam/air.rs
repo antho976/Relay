@@ -209,7 +209,7 @@ fn rise(s: &Scene, r: &Roam, land: bool) -> Result<Made, String> {
     let ball = |k: usize, tip: f32| {
         let h = foot(k);
         let [by, up] = d.soles[k].roll(f64::from(tip));
-        super::super::math::Trs { t: relay_mesh::math::add(h.t, [0., by, up - d.soles[k].roll(0.)[1]]), r: super::super::math::norm(super::super::math::qmul(h.r, super::body::deg(super::body::LEFT, tip))), s: [1.; 3] }
+        super::super::math::Trs { t: relay_mesh::math::add(h.t, super::super::math::turn(h.r, [0., by, up - d.soles[k].roll(0.)[1]])), r: super::super::math::norm(super::super::math::qmul(h.r, super::body::deg(super::body::LEFT, tip))), s: [1.; 3] }
     };
     let (end, off);
     let say = |name: &str, t: f64, k: Option<usize>| Event { name: name.into(), t: t as f32, long: None, bone: k.map(|k| d.f.joints[d.legs[k][2]].name.clone()) };
