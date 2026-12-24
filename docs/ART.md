@@ -948,6 +948,12 @@ made of 32 straight pieces at most: what goes all the way round in one frame, 50
 Not done: displacement, lamps seen through `caustics=False` glass as bright patterns, and an
 alpha of its own for each colour.
 
+### What an edit makes again
+
+What a figure is made of is put in last (`src/rig/names.rs`): a trim that is `Gold` and was `Brass` makes no point, clip or hair
+anew. A name that something else in the recipe asks after (`f.grip("Sword", ...)`) or that a texture paints is part of the shape as
+before.
+
 ### On the graphics card
 
 Where there is a graphics card that follows rays by itself (Vulkan's ray query: NVIDIA from the 20 series on, AMD from
@@ -965,7 +971,7 @@ holds the two to each other for each material and light. `drawn_by` in the answe
   more than 60% of the memory that is free; a picture larger than that is drawn in bands; after 20 s without a picture all of
   its memory is given back. The card is opened by the first picture, not when the program starts.
 - **What does not change stays on it:** meshes and textures are known by what is in them, so a second picture of a model
-  sends nothing but the camera and the lights, and a thing strewn in a hundred thousand copies lies there once. The processor keeps its side too: the last two figures as they were put together, and
+  sends nothing but the camera and the lights, and a thing strewn in a hundred thousand copies lies there once. The processor keeps its side too: the last three figures as they were put together, and
   the models it read for a picture (`render/keep.rs`, 768 MB at most, gone after 90 s without one).
 - **Its shaders are made once a machine:** the driver takes seconds for them the first time after an update of relay-art or of the
   driver; then they are read from `~/.cache/relay-art/gpu/`.

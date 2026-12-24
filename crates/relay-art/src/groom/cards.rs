@@ -5,7 +5,7 @@
 use super::sheet::{Room, Sheet, Spot};
 use super::style::Comb;
 use super::{ease, luck, mix, Groom, Posed, Strands};
-use crate::rig::{hang_on, Figure, Hang};
+use crate::rig::{hang_on, Figure, Hang, Morph};
 use crate::tex::{Green, Maps, Out, Said};
 use rayon::prelude::*;
 use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
@@ -847,9 +847,27 @@ pub fn all(figure: &str, grooms: &[Arc<Groom>], lods: &[f64]) -> Vec<Cards> {
     }).filter(|c| !c.lods[0].tris.is_empty()).collect()
 }
 
+/// A mesh as it was before strips of hair were put at the end of it. Kept, it lies in the same place from one picture to
+/// the next, and the graphics card has it already.
+#[derive(Debug, Clone)]
+pub struct Bald { mesh: Mesh, with: Arc<Vec<V3>> }
+
+impl Bald {
+    /// What `mesh` was, before `with` came of it.
+    pub fn new(mesh: Mesh, with: &Mesh) -> Bald { Bald { mesh, with: with.positions.clone() } }
+
+    /// It, if `now` is still what came of it.
+    pub fn of(&self, now: &Mesh) -> Option<&Mesh> { Arc::ptr_eq(&self.with, &now.positions).then_some(&self.mesh) }
+}
+
 impl Figure {
     /// Without what stands for its strands in a game.
     pub fn in_strands(&self) -> Figure {
+        if let Some(m) = self.bald.as_ref().and_then(|b| b.of(&self.mesh)) {
+            let n = m.vertices();
+            let morphs = self.morphs.iter().map(|m| Morph { name: m.name.clone(), moves: m.moves.iter().copied().filter(|(v, _)| (*v as usize) < n).collect() }).collect();
+            return Figure { mesh: m.clone(), skin: self.skin[..n].to_vec(), morphs, maps: self.painted(), bald: None, ..self.clone() };
+        }
         let off: Vec<bool> = self.mats.iter().map(|m| self.hairy.contains(m)).collect();
         let Some(mat) = self.mesh.u32s("mat").filter(|_| off.contains(&true)) else { return self.clone() };
         let mut f = self.with_faces(|t| !off[mat[t] as usize]);

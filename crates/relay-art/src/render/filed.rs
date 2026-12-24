@@ -2,6 +2,7 @@
 //! but a file of a whole knight takes seconds to write and to read, and all that comes back changed is what its materials
 //! are. So one small face of each goes that way, and the rest stays as it lies.
 
+use crate::groom::cards::Bald;
 use crate::rig::{glb, hang, smooth_normals, Clip, Figure, Joint};
 use crate::tex::Maps;
 use relay_mesh::math::{dot, unit, V3};
@@ -26,12 +27,25 @@ pub fn filed(f: &Figure, maps: Arc<Maps>, name: &str) -> Result<Figure, String> 
     let read = Figure::read(&glb::write(&small), name)?;
     // Whose points keep their colour: a painted face has it in its pictures.
     let keeps: Vec<bool> = (0..slots as usize).map(|s| read.mesh.rgba8s("color").is_some_and(|c| c.get(s * 3).is_some_and(|c| *c == [0; 4]))).collect();
-    let mut mesh = f.mesh.clone();
+    let mesh = drawn(&f.mesh, &keeps);
+    // What lies under its strands by itself, with the arrays it has.
+    let bald = f.bald.as_ref().and_then(|b| b.of(&f.mesh)).map(|m| Arc::new(Bald::new(drawn(m, &keeps), &mesh)));
+    Ok(Figure {
+        name: name.into(), joints: f.joints.clone(), skin: f.skin.clone(), mesh, morphs: f.morphs.clone(), mats: read.mats, look: read.look,
+        // A file does not say which of its clips go round, nor what is round the body in them.
+        clips: f.clips.iter().filter(|c| !c.frames.is_empty()).map(|c| Clip { name: c.name.clone(), fps: c.fps, frames: c.frames.clone(), morphs: c.morphs.clone(), events: c.events.clone(), ..Default::default() }).collect(),
+        hairy: f.hairy.clone(), bald, pitch: f.pitch.clamp(0., 90.), high: f.high, ..Default::default()
+    })
+}
+
+/// A mesh with what a file has of it: `keeps` says of which materials the points keep their colour.
+fn drawn(of: &Mesh, keeps: &[bool]) -> Mesh {
+    let mut mesh = of.clone();
     mesh.layers.retain(|l| KEPT.contains(&l.name.as_str()));
-    let of = f.mesh.u32s("mat");
-    let slot = |t: usize| of.map_or(0, |m| m[t] as usize);
+    let mat = of.u32s("mat");
+    let slot = |t: usize| mat.map_or(0, |m| m[t] as usize);
     let n = mesh.corners();
-    match color {
+    match of.rgba8s("color") {
         Some(_) if !keeps.contains(&true) => mesh.layers.retain(|l| l.name != "color"),
         Some(c) if (0..mesh.faces()).any(|t| !keeps[slot(t)]) => {
             let c = (0..n).map(|k| if keeps[slot(k / 3)] { c[k] } else { [255; 4] }).collect();
@@ -39,7 +53,7 @@ pub fn filed(f: &Figure, maps: Arc<Maps>, name: &str) -> Result<Figure, String> 
         }
         _ => {}
     }
-    if of.is_none() { mesh.set_layer("mat", Domain::Face, Data::U32(Arc::new(vec![0; n / 3]))) }
+    if mat.is_none() { mesh.set_layer("mat", Domain::Face, Data::U32(Arc::new(vec![0; n / 3]))) }
     if mesh.v2s("uv").is_none() { mesh.set_layer("uv", Domain::Corner, Data::V2(Arc::new(vec![[0.; 2]; n]))) }
     // A normal is one long, and where there is none it is that of the faces round it.
     let normal = match mesh.v3s("normal") {
@@ -54,20 +68,17 @@ pub fn filed(f: &Figure, maps: Arc<Maps>, name: &str) -> Result<Figure, String> 
         Some(_) => None,
     };
     if let Some(x) = normal { mesh.set_layer("normal", Domain::Corner, Data::V3(Arc::new(x))) }
-    Ok(Figure {
-        name: name.into(), joints: f.joints.clone(), skin: f.skin.clone(), mesh, morphs: f.morphs.clone(), mats: read.mats, look: read.look,
-        // A file does not say which of its clips go round, nor what is round the body in them.
-        clips: f.clips.iter().filter(|c| !c.frames.is_empty()).map(|c| Clip { name: c.name.clone(), fps: c.fps, frames: c.frames.clone(), morphs: c.morphs.clone(), events: c.events.clone(), ..Default::default() }).collect(),
-        hairy: f.hairy.clone(), pitch: f.pitch.clamp(0., 90.), high: f.high, ..Default::default()
-    })
+    mesh
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    type Face = ([V3; 3], u32, [V3; 3], [[f32; 2]; 3], [[u8; 4]; 3]);
+
     /// What is said of each face, in the order a file has them: by their materials.
-    fn faces(f: &Figure) -> Vec<([V3; 3], u32, [V3; 3], [[f32; 2]; 3], [[u8; 4]; 3])> {
+    fn faces(f: &Figure) -> Vec<Face> {
         let m = &f.mesh;
         let (mat, n, uv, c) = (m.u32s("mat").unwrap(), m.v3s("normal").unwrap(), m.v2s("uv").unwrap(), m.rgba8s("color"));
         let mut all: Vec<_> = (0..m.faces()).map(|t| {
@@ -96,5 +107,9 @@ mod tests {
             let far = |x: &[f32], y: &[f32]| x.iter().zip(y).map(|(x, y)| (x - y).abs()).fold(0f32, f32::max);
             assert!((0..3).all(|k| far(&a.2[k], &b.2[k]) < 1e-5 && far(&a.3[k], &b.3[k]) < 1e-6), "{a:?}\n{b:?}");
         }
+        // Under its strands it is what is left without the strips, where it lay before they were put on it.
+        let (kept, cut) = (short.in_strands(), Figure { bald: None, ..short.clone() }.in_strands());
+        assert!(Arc::ptr_eq(&kept.mesh.positions, &e.figures(None, &r, &[]).unwrap()[0].figure.in_strands().mesh.positions));
+        assert_eq!((faces(&kept), &kept.skin, &kept.morphs), (faces(&cut), &cut.skin, &cut.morphs));
     }
 }
