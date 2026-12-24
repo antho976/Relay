@@ -802,6 +802,12 @@ fn told(h: &Hand, t: &Thing, kind: Kind, held: &Held, d: &Digits) -> [Option<[f3
 }
 
 impl Grip {
+    /// How far off the nearest finger is when none of them touches it: then nothing is held. A flat hand lies on it by its palm.
+    pub fn missed(&self, k: f32) -> Option<f32> {
+        if self.kind == Kind::Flat { return None }
+        self.off.iter().flatten().map(|o| if o[1] > 0. { 0. } else { o[0] }).reduce(f32::min).filter(|o| *o > 0.006 * k.max(0.6))
+    }
+
     /// What is wrong with it, short: which digits are off the thing or in it.
     pub fn wrong(&self, k: f32) -> Option<String> {
         let mm = |x: f32| format!("{:.1}", x * 1000.);

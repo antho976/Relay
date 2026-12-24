@@ -313,6 +313,31 @@ fn a_veil_in_the_wind_does_not_pull_her_over() {
     assert!(!said(&sheet(0.3)).is_empty(), "and a wall on her back does pull her over");
 }
 
+/// The lames of a gauntlet's fingers have bones under the hand, as a socket is: the sword is held and not they, and a thing that no
+/// finger reaches is refused.
+#[test]
+fn a_gauntlet_closes_on_the_sword_and_not_on_itself() {
+    let of = |at: &str| {
+        let e = Engine::default();
+        let src = format!("f = Figure('SK_A')\nf.human(tris=6000)\nf.armor(['gauntlet', 'fingers'], 'Steel')\nf.socket('grip_r', 'hand_r')\nf.add(solid.cyl(.014, .5), 'Hilt', at='grip_r')\nf.grip('hand_r'{at})\nf.done()\n");
+        let r = e.recipe("t.star", &src).unwrap_or_else(|e| panic!("{e}"));
+        e.figures(None, &r, &[]).unwrap_or_else(|e| panic!("{e}")).into_iter().next().unwrap().figure
+    };
+    let wrong = |f: &Figure| { let mut out = Vec::new(); relay_art::rig::holds::check(f, &mut out); out };
+    let f = of("");
+    let on = f.holds[0].on.as_ref().unwrap();
+    assert_eq!(on.name, "grip_r");
+    assert!(on.grip.missed(1.).is_none() && wrong(&f).is_empty(), "{:?}", wrong(&f).iter().map(|w| &w.message).collect::<Vec<_>>());
+    // Its glove touches the hilt, and it lies in the hand as the figure is made.
+    let of_mat = |m: &str| { let k = f.mats.iter().position(|x| x == m).unwrap() as u32; let mats = f.mesh.u32s("mat").unwrap(); (0..f.mesh.faces()).filter(|t| mats[*t] == k).flat_map(|t| f.mesh.face_verts(t).iter().map(|v| f.mesh.positions[*v as usize]).collect::<Vec<_>>()).collect::<Vec<_>>() };
+    let hilt = of_mat("Hilt");
+    let wrist = globals(&f.joints, &f.rest())[bone(&f, "hand_r")].t;
+    assert!(hilt.iter().any(|p| len(sub(*p, wrist)) < 0.13), "it is beside the hand");
+    let far = of(", at=(0, 0, .6)");
+    let said = wrong(&far);
+    assert!(said.iter().any(|w| w.message.contains("holds nothing") && matches!(w.severity, relay_art::check::Severity::Error)), "{:?}", said.iter().map(|w| &w.message).collect::<Vec<_>>());
+}
+
 /// A plate on the glove is worn, not held: the hand closes on what is at its socket.
 #[test]
 fn a_plate_on_the_hand_is_not_what_it_holds() {
