@@ -219,7 +219,7 @@ pub fn stairs(s: &Scene, r: &Roam) -> Result<Made, String> {
                     if from[1] > b && y < b { h.over[2] += (bend[2] - from[2] - (to[2] - from[2]) * (from[1] - b) / (from[1] - y)).max(0.) * 1.15 }
                 }
                 last = line(y);
-                p.holds[k].push(super::body::Hold { bent: 1., fingers: Some((held.shut, held.open)), bar: Some((way, 0.095 * size)), over: [0., 0., 0.045 * size], near: 0.48 * d.slow, ..super::body::Hold::new(when(i) + hold_from, z, held.at.at(line(y)), [0.22 * SIGN[k], 1., -0.30]) });
+                p.holds[k].push(super::body::Hold { bent: 1., fingers: Some((held.shut, held.open)), bar: Some((way, 0.12 * size)), over: [0., 0., 0.045 * size], near: 0.48 * d.slow, ..super::body::Hold::new(when(i) + hold_from, z, held.at.at(line(y)), [0.22 * SIGN[k], 1., -0.30]) });
             }
         }
         made.things.push(("rail".into(), bar));

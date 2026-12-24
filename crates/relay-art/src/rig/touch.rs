@@ -133,6 +133,17 @@ fn stays(lies: &[Lie], parts: &[Part], stage: &Stage, size: f32, fps: f32, loose
                 runs[0] = (a, b + n - 1);
             }
         }
+        // A foot that steps back to a riser goes up beside that, off what it stood on, and comes down again: by a face like that
+        // alone it does not stand, but where it has had no other, as one that climbs.
+        if part.kind == Kind::Foot {
+            let up = |i: &usize| lies[wrap(*i, n)].low[k].is_some_and(|l| l.3[2] > 0.5);
+            let stands = |i: &usize| up(i) || lies[wrap(*i, n)].at[k].iter().filter_map(|p| stage.off(*p, 0.016 * size)).any(|o| o.out[2] > 0.5);
+            runs = runs.into_iter().flat_map(|(a, b)| {
+                if !(a..=b).any(|i| up(&i)) { return vec![(a, b)] }
+                let on: Vec<usize> = (a..=b).filter(stands).collect();
+                on.chunk_by(|x, y| x + 1 == *y).map(|c| (c[0], c[c.len() - 1])).collect()
+            }).collect();
+        }
         for (a, b) in runs.into_iter().filter(|(a, b)| b - a + 1 >= least) {
             // What it is on: what it is nearest to most of the time.
             let mut votes = vec![0usize; stage.things.len() + 1];
