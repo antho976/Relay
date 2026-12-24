@@ -248,6 +248,19 @@ impl Wrap {
             v = (v + dv / most).clamp(0., h as f64);
             if du.abs() + dv.abs() < 1e-9 { break }
         }
+        // Asked for a place just past its edge it is the nearest one on it, not one far along.
+        let far = |u: f64, v: f64| { let p = self.net.at(u, v); off(p) + if on(p) { 0. } else { 100. } };
+        if off(self.net.at(u, v)) > 1e-4 {
+            let newton = (u, v);
+            (u, v) = (best.1, best.2);
+            let (mut d, mut step) = (best.0, 0.25);
+            while step > 1e-5 {
+                let near = [[1., 0.], [-1., 0.], [0., 1.], [0., -1.], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]].map(|k: Q| [(u + k[0] * step).clamp(0., w as f64), (v + k[1] * step).clamp(0., h as f64)]);
+                let Some(q) = near.into_iter().min_by(|a, b| far(a[0], a[1]).total_cmp(&far(b[0], b[1]))).filter(|q| far(q[0], q[1]) < d) else { step /= 2.; continue };
+                (u, v, d) = (q[0], q[1], far(q[0], q[1]));
+            }
+            if far(newton.0, newton.1) < d { (u, v) = newton }
+        }
         [self.col(u), self.row(v)]
     }
     /// An outline drawn from the left side: (y, z), closed.
