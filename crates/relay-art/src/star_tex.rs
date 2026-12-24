@@ -881,7 +881,7 @@ pub(crate) fn stuff_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut Ev
     s.glow = paint("glow")?.or(paint("emit")?).or(s.glow);
     s.sheen_color = paint("sheen_color")?.or(s.sheen_color);
     // One colour said of leaves: the others are its own, a little lighter and yellower.
-    s.other = paint("other")?.or(if b.get("color").is_some() && s.other.is_some() { s.color.map(|c| if c[0] > 0.62 && c[2] < c[0] * 0.5 { [c[0] * 0.80, c[1] * 0.70, c[2] * 0.55] } else { [c[0] * 1.45 + 0.012, c[1] * 1.18 + 0.006, c[2] * 1.02].map(|x| x.min(0.95)) }) } else { s.other });
+    s.other = paint("other")?.or(if b.get("color").is_some() && s.other.is_some() { s.color.map(|c| if c[0] > 0.62 && c[2] < c[0] * 0.5 { [c[0] * 0.92, c[1] * 0.88, c[2] * 0.70] } else { [c[0] * 1.45 + 0.012, c[1] * 1.18 + 0.006, c[2] * 1.02].map(|x| x.min(0.95)) }) } else { s.other });
     for (k, hi, to) in [("rough", 1., &mut s.rough), ("metal", 1., &mut s.metal), ("power", 1e4, &mut s.power), ("coat_rough", 1., &mut s.coat_rough), ("cut", 1., &mut s.cut)] {
         *to = part(k, 0., hi)?.or(*to);
     }

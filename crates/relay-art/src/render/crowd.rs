@@ -28,6 +28,8 @@ impl Twin {
 struct Kind {
     tree: Wide,
     first: u32,
+    /// Which it was of those given.
+    of: u32,
 }
 
 /// One of them put: from its own space to the world and from the world to its own.
@@ -123,14 +125,14 @@ impl Crowd {
 
     fn with(of: Vec<Many>, more: usize) -> Crowd {
         let (mut kinds, mut put, mut boxes) = (Vec::new(), Vec::new(), Vec::new());
-        for (tris, first, places) in of {
+        for (of, (tris, first, places)) in of.into_iter().enumerate() {
             let tree = Bvh::new(tris.to_vec()).wide();
             let Some(whole) = tree.bounds() else { continue };
             let mut parts = vec![(0, whole)];
             for _ in 0..2 { parts = parts.into_iter().flat_map(|p: (u32, (V3, V3))| tree.under(p.0).map_or_else(|| vec![p], |u| u.collect())).collect() }
             let parts: Vec<(V3, V3)> = parts.into_iter().map(|p| p.1).collect();
             let kind = kinds.len() as u32;
-            kinds.push(Kind { tree, first });
+            kinds.push(Kind { tree, first, of: of as u32 });
             let made: Vec<(Put, (V3, V3))> = places.into_par_iter().filter_map(|(xf, tint)| {
                 let to = |x: &Xf| std::array::from_fn(|r| std::array::from_fn(|c| x.0[r][c] as f32));
                 let (out, back): ([[f32; 4]; 3], _) = (to(&xf), to(&back(&xf)?));
@@ -205,6 +207,11 @@ impl Crowd {
     #[inline]
     pub fn tint(&self, of: u32) -> [u8; 4] {
         self.put[of as usize].tint
+    }
+
+    /// Of each of them, which thing it is and where.
+    pub fn places(&self) -> impl Iterator<Item = (u32, &[[f32; 4]; 3])> {
+        self.put.iter().map(|p| (self.kinds[p.kind as usize].of, &p.out))
     }
 
     pub fn bytes(&self) -> usize {
