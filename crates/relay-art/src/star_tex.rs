@@ -210,7 +210,7 @@ fn ready(name: &str, l: &mats::Look) -> anyhow::Result<Vec<Layer>> {
     })
 }
 
-fn color<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Rgb> {
+pub(crate) fn color<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Rgb> {
     if let Some(s) = v.unpack_str() {
         return mats::hex(s).ok_or_else(|| anyhow::anyhow!("{what} should be a colour such as \"#8a6b4f\", not {s:?}"));
     }

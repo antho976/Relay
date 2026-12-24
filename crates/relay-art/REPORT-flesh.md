@@ -14,6 +14,9 @@ machine with a half-optimised build, `convert` of the whole figure unless it say
 3. **Bodies that are not men.** `f.human(without="trunk")`, `f.maw("spine_03:.35@0")`, `f.eye(...)`,
    `f.horn(...)`. Two legs, an egg and a maw of thirty teeth: 10 s with pictures at 1024.
 
+4. **Blood, wet and dirt.** `f.stain("blood", at="chest", much=.6)`: 11 kinds, any place, any material.
+   Each call adds up to a second at 2048.
+
 ## Weaker than the target
 
 - Pores hardly show, and lines on the face look drawn on (the face is now `art-head`'s).
