@@ -429,7 +429,7 @@ impl Service {
             v["effects"] = json!(effects);
         }
         if (!recipe.falls.is_empty() || recipe.place.is_some()) && only.is_empty() {
-            let (place, physics): (Vec<Value>, Vec<Value>) = self.level(root, &recipe)?.said.iter().cloned().partition(|s| s.get("strew").is_some());
+            let (place, physics): (Vec<Value>, Vec<Value>) = self.level(root, &recipe)?.said.iter().cloned().partition(|s| s.get("strew").is_some() || s.get("put").is_some());
             if !recipe.falls.is_empty() { v["physics"] = json!(physics) }
             if !place.is_empty() { v["place"] = json!(place) }
         }
