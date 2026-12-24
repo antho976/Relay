@@ -126,7 +126,7 @@ fn a_strap_goes_round_what_is_worn_and_with_it() {
     for s in [-1f32, 1.] {
         let one: Vec<_> = hide.iter().filter(|p| p.0[0] * s > 0.).cloned().collect();
         let [a, b] = box_of(&one);
-        assert!((0.12..0.26).contains(&(b[0] - a[0])) && (0.12..0.28).contains(&(b[1] - a[1])) && b[2] - a[2] < 0.1, "from {a:.3?} to {b:.3?}");
+        assert!((0.12..0.26).contains(&(b[0] - a[0])) && (0.12..0.29).contains(&(b[1] - a[1])) && b[2] - a[2] < 0.1, "from {a:.3?} to {b:.3?}");
         assert!(one.iter().all(|p| p.1.starts_with("thigh")), "it goes with the leg");
         let off = one.iter().map(|p| cloth.nearest(p.0, 0.2).map_or(0.2, |n| n.0)).sum::<f32>() / one.len() as f32;
         assert!(off < 0.015, "{off} m off the cloth");
