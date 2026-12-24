@@ -584,6 +584,8 @@ drawn on it. Games lay a second, repeating picture over the first for that, and 
   runs and how dense the pixels are (byte by byte in `Laid`, which reads it). Every coat of a ready material brings its tile, so rust over iron has rust's grain, a rubbed edge is
   polished, and dirt is dull. The way is one for a whole UV piece, from the long way of its part, so grain does not shear and planks run along themselves
   however they were packed; ends sawn across get `endgrain`.
+  Every piece begins its tiles anew: where a smooth side had to be cut, the long lines of wood and brushed metal fade out over one pixel of this
+  picture, and what is painted goes on beneath; pores, cells and threads hide the cut by themselves.
 - **It fades** where a pixel is wider than 3 mm and is gone at 6 mm: some 3 to 6 m off at 1080p.
 - `grain=False` (or 0 to 3) on `a.texture`, and `tex.layer(grain="oak")` for a coat of one's own. Weaves, knit, pebbles and pores that a tile draws are not
   painted as well; with `grain=False` they are, as before.
