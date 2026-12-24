@@ -571,6 +571,7 @@ impl Piece {
     /// `span`: which part of the picture's width it shows.
     /// `lead`: what share of the picture lies before the middle of the roots on it, and how long that was. The roots on it come to
     /// lie where those of the strip are: else a parting is a row of steps, and hair grows out of the brow.
+    #[allow(clippy::too_many_arguments)]
     fn strip(&mut self, g: &Groom, l: &Lock, spot: &Spot, span: [f32; 2], lead: [f32; 2], off: f32, most: usize) {
         let flip = span[0] > span[1];
         let n = l.line.len();
