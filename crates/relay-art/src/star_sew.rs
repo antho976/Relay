@@ -114,9 +114,8 @@ pub fn sewn<'v>(b: &Bound<'v>, along: Vec<String>, edge: Option<Shape>, to: Opti
         folds,
     };
     if s.up && s.train != 0. { anyhow::bail!("what goes up from its line has no train") }
-    let kinds: Vec<&str> = FABRICS.iter().map(|f| f.0).collect();
-    let name = word(b, "fabric", u.fabric, &kinds)?;
-    let (_, fabric, t) = FABRICS.iter().find(|f| f.0 == name).expect("a fabric");
+    let name = b.string("fabric", u.fabric)?;
+    let (_, fabric, t) = crate::tex::words::fabric(&name).ok_or_else(|| anyhow::anyhow!("{}", crate::tex::words::no_fabric(&name, &format!("{}: ", b.what("fabric")))))?;
     let t = within(b, "t", *t, 0., 0.02)?;
     let shapes = match s.edge.as_ref().and_then(crate::cloth::fall_of) {
         None => vec![worn(b, &s.along, s.to.as_ref(), eval)?],

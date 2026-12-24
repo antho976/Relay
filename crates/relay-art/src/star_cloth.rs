@@ -2,7 +2,7 @@
 //! in an asset with `a.add(cloth, mat)`. As everywhere, only what was asked is noted here;
 //! [`crate::cloth`] lets it fall.
 
-use crate::cloth::FABRICS;
+use crate::tex::words;
 use crate::cloth::wear::{EDGES, KINDS};
 use crate::recipe::{Cloth, Cut, CutOff, Fall, Hang, Pin, Shape, Solid, Trim, Wear};
 use crate::star_figure::{body_of, spot};
@@ -69,13 +69,7 @@ fn pins<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<Vec<Pin>> {
 fn cloth<'v>(b: &Bound<'v>, cut: Cut, step: f64, usual: &str, time: f64, eval: &Evaluator<'v, '_, '_>) -> anyhow::Result<SolidValue> {
     let heap = eval.heap();
     let name = b.string("fabric", usual)?;
-    let names: Vec<&str> = FABRICS.iter().map(|f| f.0).collect();
-    let Some((_, fabric, t)) = FABRICS.iter().find(|f| f.0 == name) else {
-        match nearest(&name, &names) {
-            Some(n) => anyhow::bail!("no fabric named {name:?}; did you mean {n}?"),
-            None => anyhow::bail!("no fabric named {name:?}; there is {}, each made stiffer or heavier with stiff= and heavy=", names.join(", ")),
-        }
-    };
+    let Some((_, fabric, t)) = words::fabric(&name) else { anyhow::bail!("{}", words::no_fabric(&name, "")) };
     let mut fabric = *fabric;
     let stiff = above(b.f64("stiff", 1.)?, &b.what("stiff"))?;
     // Wrinkles at the seams make a pillow, and those at the elbows a sleeve: what is blown up or worn is of the softer kinds.

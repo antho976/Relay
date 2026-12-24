@@ -186,8 +186,7 @@ impl Scene {
                 let mine = |f: &&Face| f.mat == k as u32;
                 if m.glass > 0. && !m.thin && m.water.is_none() && !closed(&tris[start..], &faces[start..], k as u32) {
                     notes.push(format!("{} is glass on a surface that does not close, so it is drawn as a thin pane; close it, or say thin=True", m.name));
-                    m.thin = true;
-                    m.table = None;
+                    m.as_pane();
                     continue;
                 }
                 if m.needs_uv() && uv.is_none() && faces[start..].iter().any(|f| mine(&f)) {
@@ -395,18 +394,27 @@ pub(super) fn unpacked(p: u32) -> V3 {
     unit(if z >= 0. { [x, y, z] } else { [(1. - y.abs()) * 1f32.copysign(x), (1. - x.abs()) * 1f32.copysign(y), z] })
 }
 
-/// Whether the triangles of one material close round an inside: each edge met once each way.
+/// Whether the triangles of one material close round an inside.
 fn closed(tris: &[[V3; 3]], faces: &[Face], mat: u32) -> bool {
     let reach = tris.iter().flatten().flatten().fold(0f32, |a, x| a.max(x.abs()));
-    closes(tris.iter().zip(faces).filter(|(_, f)| f.mat == mat).map(|(t, _)| *t), reach)
+    closes(tris.iter().zip(faces).map(|(t, f)| (f.mat == mat, *t)), reach)
 }
 
-/// The same of triangles alone; `reach`: how far off nought any is.
-pub(super) fn closes(tris: impl Iterator<Item = [V3; 3]>, reach: f32) -> bool {
+/// The same of all the triangles of a thing, each with whether it is of the material: every edge is met once each way.
+/// What is set in it closes it as well, eyes in a slime, as long as it goes most of the way round by itself: a pane in
+/// a wall does not. `reach`: how far off nought any is.
+pub(super) fn closes(tris: impl Iterator<Item = (bool, [V3; 3])>, reach: f32) -> bool {
     let mut points: HashMap<[i64; 3], u32> = HashMap::new();
-    let mut edges: HashMap<(u32, u32), i32> = HashMap::new();
+    // Of each edge: whether the material has it, its own turns and everything's.
+    let mut edges: HashMap<(u32, u32), (bool, i32, i32)> = HashMap::new();
+    let (mut way, mut area) = ([0f64; 3], 0f64);
     let step = reach.max(1e-9) as f64 * 1e-6;
-    for t in tris {
+    for (own, t) in tris {
+        if own {
+            let n = cross(sub(t[1], t[0]), sub(t[2], t[0]));
+            (0..3).for_each(|k| way[k] += n[k] as f64);
+            area += len(n) as f64;
+        }
         let id = t.map(|p| {
             let k = p.map(|x| (x as f64 / step).round() as i64);
             let next = points.len() as u32;
@@ -415,17 +423,48 @@ pub(super) fn closes(tris: impl Iterator<Item = [V3; 3]>, reach: f32) -> bool {
         for i in 0..3 {
             let (a, b) = (id[i], id[(i + 1) % 3]);
             if a != b {
-                *edges.entry((a.min(b), a.max(b))).or_insert(0) += if a < b { 1 } else { -1 };
+                let (e, turn) = (edges.entry((a.min(b), a.max(b))).or_default(), if a < b { 1 } else { -1 });
+                *e = (e.0 || own, e.1 + if own { turn } else { 0 }, e.2 + turn);
             }
         }
     }
     // A hair of a crack where points just missed each other is no opening.
-    edges.values().filter(|n| **n != 0).count() * 200 <= edges.len()
+    let of: Vec<_> = edges.values().filter(|e| e.0).collect();
+    let few = |open: usize| open * 200 <= of.len();
+    let round = way.iter().map(|x| x * x).sum::<f64>().sqrt() <= area * 0.15;
+    few(of.iter().filter(|e| e.1 != 0).count()) || round && few(of.iter().filter(|e| e.1 != 0 && e.2 != 0).count())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slime_with_eyes_set_in_it_is_full_and_a_pane_in_a_wall_is_not() {
+        // A box, some of its sides of glass: `glass(side)`.
+        let bx = |glass: &dyn Fn(usize) -> bool| -> Vec<(bool, [V3; 3])> {
+            let p = |i: usize| [(i & 1) as f32, (i >> 1 & 1) as f32, (i >> 2) as f32];
+            let sides = [[0, 4, 6, 2], [1, 3, 7, 5], [0, 1, 5, 4], [2, 6, 7, 3], [0, 2, 3, 1], [4, 5, 7, 6]];
+            sides.iter().enumerate().flat_map(|(s, q)| [[q[0], q[1], q[2]], [q[0], q[2], q[3]]].map(|t| (glass(s), t.map(p)))).collect()
+        };
+        let whole = bx(&|_| true);
+        assert!(closes(whole.iter().copied(), 1.));
+        assert!(!closes(whole[2..].iter().copied(), 1.), "a side is missing");
+        assert!(!closes(bx(&|s| s == 0).into_iter(), 1.), "one side of glass is a pane");
+        // One small corner of a side is of something else.
+        let mut eye = whole.clone();
+        let (a, b, c) = (eye[0].1[0], eye[0].1[1], eye[0].1[2]);
+        let m = std::array::from_fn(|k| a[k] + (b[k] - a[k]) * 0.1);
+        eye.splice(0..1, [(false, [a, m, c]), (true, [m, b, c])]);
+        let n = [m, a];
+        assert!(!closes(eye.iter().copied().filter(|t| t.0), 1.), "{n:?} is open by itself");
+        // Its neighbour still has the long edge, so that one is cut as well.
+        let at = eye.iter().position(|t| t.1.contains(&a) && t.1.contains(&b)).expect("the side beside it");
+        let t = eye[at].1;
+        let i = (0..3).find(|i| t[*i] == b && t[(i + 1) % 3] == a).expect("the same edge the other way");
+        eye.splice(at..=at, [(true, [b, m, t[(i + 2) % 3]]), (true, [m, a, t[(i + 2) % 3]])]);
+        assert!(closes(eye.iter().copied(), 1.), "what is set in it closes it");
+    }
 
     #[test]
     fn a_way_is_the_same_out_of_its_square() {

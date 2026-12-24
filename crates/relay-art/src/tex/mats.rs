@@ -9,6 +9,7 @@ use super::paint::{between, light};
 use super::sewn::{self, Work};
 use super::{Layer, Mat, Paint, Rgb};
 
+mod more;
 mod wild;
 
 mod cloth;
@@ -51,20 +52,23 @@ pub struct Look {
     pub weave: String,
     /// What shows where paint is gone: another material's name.
     pub under: String,
+    /// Wood: how wide the boards are that a wide thing is joined of, in metres; 0 for one of a piece.
+    pub boards: Option<f64>,
 }
 
 impl Default for Look {
     fn default() -> Look {
-        Look { kind: None, color: None, wear: 0.4, dirt: 0.4, age: 0.4, moss: None, damp: 0., rough: None, scale: 1., seed: 1, rust: None, heat: 0., weave: "plain".into(), under: "steel".into() }
+        Look { kind: None, color: None, wear: 0.4, dirt: 0.4, age: 0.4, moss: None, damp: 0., rough: None, scale: 1., seed: 1, rust: None, heat: 0., boards: None, weave: "plain".into(), under: "steel".into() }
     }
 }
 
-pub const NAMES: [&str; 56] = [
+pub const NAMES: [&str; 60] = [
     "stone", "limestone", "sandstone", "granite", "marble", "slate", "concrete", "plaster", "brick", "wood", "steel", "iron", "brass", "bronze", "copper", "gold", "mail", "paint", "leather", "cloth", "silk", "satin",
     "clay", "ceramic", "porcelain", "lacquer", "wax", "bone", "plastic", "rubber", "skin", "hair", "rust", "earth",
     "bark", "leaf", "grass", "moss", "snow", "crystal", "rope", "land",
     "flesh", "fang", "horn", "eyeball",
     "crag", "turf", "scree", "sand", "mud", "snowfield", "masonry", "dripstone", "litter", "cobbles",
+    "paper", "glass", "bread", "lava",
 ];
 
 /// What `kind=` may be, by material.
@@ -371,6 +375,11 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
     let o = Of(l);
     let own = |c: &str| l.color.unwrap_or_else(|| h(c));
     let (wear, dirt, age) = (l.wear.clamp(0., 1.), l.dirt.clamp(0., 1.), l.age.clamp(0., 1.));
+    if let Some(mut layers) = more::made(name, &o) {
+        if matches!(name, "glass" | "lava") { layers[0].like = Some(name.into()) }
+        if l.damp > 0. && name != "glass" { layers.extend(o.wet(0.8)) }
+        return Some(Mat { layers });
+    }
     let mut layers = match name {
         "flesh" | "fang" | "horn" | "eyeball" => crate::rig::graft::paint::coats(name, l.color, l.rough, dirt, l.seed)?,
         "steel" => steel(&o, kind_of(&o, "steel").unwrap_or("polished")),

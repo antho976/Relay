@@ -9,7 +9,7 @@ use crate::tex::field::{Field, How, Kind, LineIs, Pattern};
 use crate::ornament::Design;
 use crate::tex::orn;
 use crate::tex::way::{On, Way};
-use crate::tex::{mats, paint::light, Green, Layer, Mat, Out, Paint, Rgb, Set, Texture, Tile};
+use crate::tex::{mats, paint::light, words, Green, Layer, Mat, Out, Paint, Rgb, Set, Texture, Tile};
 use allocative::Allocative;
 use relay_mesh::math::Xf;
 use starlark::any::ProvidesStaticType;
@@ -202,17 +202,15 @@ fn mat_methods(builder: &mut MethodsBuilder) {
 }
 
 fn ready(name: &str, l: &mats::Look) -> anyhow::Result<Vec<Layer>> {
-    mats::made(name, l).map(|m| m.layers).ok_or_else(|| match nearest(name, &mats::NAMES) {
-        // Not a picture, but how light goes through it or lies on it.
-        _ if crate::tex::stuff::KINDS.contains(&name) => anyhow::anyhow!("{name:?} is not painted: material(\"<its material>\", like={name:?}) makes it so (art_spec materials); a pattern on it is tex.like() of another, or none"),
+    words::paint(name, l).map(|m| m.layers).ok_or_else(|| match nearest(name, &words::all()) {
         Some(n) => anyhow::anyhow!("no ready material {name:?}; did you mean {n:?}?"),
-        None => anyhow::anyhow!("no ready material {name:?}; there are {}", mats::NAMES.join(", ")),
+        None => anyhow::anyhow!("no ready material {name:?}; there are {}", words::all().join(", ")),
     })
 }
 
 pub(crate) fn color<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Rgb> {
     if let Some(s) = v.unpack_str() {
-        return mats::hex(s).ok_or_else(|| anyhow::anyhow!("{what} should be a colour such as \"#8a6b4f\", not {s:?}"));
+        return mats::hex(s).or_else(|| crate::render::material::named(s)).ok_or_else(|| anyhow::anyhow!("{what} should be a colour such as \"#8a6b4f\" or a word such as \"brown\", not {s:?}"));
     }
     if what.contains("glow") && (v.unpack_i32().is_some() || v.downcast_ref::<starlark::values::float::StarlarkFloat>().is_some()) {
         anyhow::bail!("{what} is the colour it shines in, such as \"#ffcc88\", not {v}. How strongly it does is said once for the material: material(\"Lamp\", glow=\"#ffcc88\", power=3)");
@@ -460,6 +458,7 @@ pub fn tex(builder: &mut GlobalsBuilder) {
             wide: b.f64("wide", if matches!(kind, Kind::Rings | Kind::Knots) { 0.4 } else { size * 0.02 })?.max(1e-6),
             shift: b.f64("shift", 0.5)?,
             fine: false,
+            boards: 0.,
         })))
     }
 
@@ -733,7 +732,7 @@ pub fn tex(builder: &mut GlobalsBuilder) {
         let b = bind("layer", &["color", "rough", "metal", "height", "mask", "fill", "glow", "multiply", "alpha", "grain", "level"], 0, &args.items, &kwargs)?;
         let f = |n: &str| b.get(n).map(|v| field(v, &b.what(n))).transpose();
         let paint = |n: &str| b.get(n).map(|v| colors(v, heap, &b.what(n))).transpose();
-        let l = Layer { color: paint("color")?, rough: f("rough")?, metal: f("metal")?, height: f("height")?, mask: f("mask")?, fill: b.f64("fill", 0.)?.clamp(0., 1.), glow: paint("glow")?, multiply: b.bool("multiply", false)?, alpha: f("alpha")?, grain: b.get("grain").map(|v| grain_of(v, heap)).transpose()?, level: b.f64("level", 0.)?.clamp(0., 1.) };
+        let l = Layer { color: paint("color")?, rough: f("rough")?, metal: f("metal")?, height: f("height")?, mask: f("mask")?, fill: b.f64("fill", 0.)?.clamp(0., 1.), glow: paint("glow")?, multiply: b.bool("multiply", false)?, alpha: f("alpha")?, grain: b.get("grain").map(|v| grain_of(v, heap)).transpose()?, level: b.f64("level", 0.)?.clamp(0., 1.), like: None };
         if l.color.is_none() && l.rough.is_none() && l.metal.is_none() && l.height.is_none() && l.glow.is_none() && l.alpha.is_none() && l.grain.is_none() && l.fill == 0. && l.level == 0. {
             anyhow::bail!("layer() says nothing: give it color, rough, metal, height, glow, alpha or grain");
         }
@@ -753,9 +752,9 @@ pub fn tex(builder: &mut GlobalsBuilder) {
 
     /// A ready material by name, one of `mats::NAMES`.
     fn like<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, heap: Heap<'v>) -> anyhow::Result<MatValue> {
-        let b = bind("like", &["name", "kind", "color", "wear", "dirt", "age", "moss", "damp", "rough", "scale", "seed", "rust", "heat", "weave", "under", "snow"], 1, &args.items, &kwargs)?;
+        let b = bind("like", &["name", "kind", "color", "wear", "dirt", "age", "moss", "damp", "rough", "scale", "seed", "rust", "heat", "weave", "under", "snow", "boards"], 1, &args.items, &kwargs)?;
         let share = |n: &str, d: f64| b.f64(n, d).and_then(|v| if (0. ..=1.).contains(&v) { Ok(v) } else { anyhow::bail!("{} is from 0 to 1, not {v}", b.what(n)) });
-        let weave = b.string("weave", "plain")?;
+        let weave = match b.string("weave", "plain")?.to_lowercase() { w if matches!(w.as_str(), "linen" | "cloth" | "fabric") => "plain".into(), w => w };
         if !mats::WEAVES.contains(&weave.as_str()) {
             anyhow::bail!("like() `weave` is one of {}, not {weave:?}", mats::WEAVES.join(", "));
         }
@@ -784,6 +783,7 @@ pub fn tex(builder: &mut GlobalsBuilder) {
             rust: maybe("rust")?,
             weave,
             under: b.string("under", "steel")?,
+            boards: b.get("boards").map(|_| b.f64("boards", 0.).and_then(|w| if w == 0. || (0.02..=2.).contains(&w) { Ok(w) } else { anyhow::bail!("like() `boards` is how wide the boards are in metres, .02 to 2, or 0 for wood of one piece, not {w}") })).transpose()?,
         };
         ready(&l.under, &mats::Look::default())?;
         Ok(MatValue(Mat { layers: ready(&name, &l)? }))
@@ -854,7 +854,7 @@ pub fn tex(builder: &mut GlobalsBuilder) {
 
 /// `material("Veil", like="veil", sheer=.6)`, read.
 pub(crate) fn stuff_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<crate::tex::stuff::Stuff> {
-    use crate::tex::stuff::{Stuff, KINDS};
+    use crate::tex::stuff::Stuff;
     let b = bind("material", &["name", "like", "color", "rough", "metal", "glow", "power", "sheer", "glass", "ior", "depth", "soft", "coat", "coat_rough", "sheen", "sheen_color", "cut", "two_sided", "emit", "through", "other"], 1, args, kwargs)?;
     let heap = eval.heap();
     let name = b.string("name", "")?;
@@ -865,9 +865,9 @@ pub(crate) fn stuff_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut Ev
         None => Stuff::default(),
         Some(_) => {
             let k = b.string("like", "")?;
-            Stuff::like(&k.to_lowercase()).ok_or_else(|| match nearest(&k, KINDS) {
+            words::stuff(&k).ok_or_else(|| match nearest(&k, &words::all()) {
                 Some(n) => anyhow::anyhow!("no material() is like {k:?}; did you mean {n:?}?"),
-                None => anyhow::anyhow!("no material() is like {k:?}; there are {}. A metal, wood or cloth to paint is tex.like(...)", KINDS.join(", ")),
+                None => anyhow::anyhow!("no material() is like {k:?}; there are {}", words::all().join(", ")),
             })?
         }
     };
@@ -907,6 +907,7 @@ fn grain_of<'v>(v: Value<'v>, heap: Heap<'v>) -> anyhow::Result<(u8, f64)> {
     let (name, large) = match pair[..] { [n, k] => (n, num(k, "layer() `grain` size")?), _ => (v, 1.) };
     let name = name.unpack_str().ok_or_else(|| anyhow::anyhow!("layer() `grain` is the name of a fine tile, \"none\", or (name, times its size), not {}", v.get_type()))?;
     if !(0.25..=4.).contains(&large) { anyhow::bail!("layer() `grain` size is .25 to 4 times its own, not {large}") }
+    if let Some(n) = words::tile(&name.to_lowercase()) { return Ok((n, large)) }
     let name = known(name, "layer() `grain`", &crate::tex::grain::names())?;
     Ok((crate::tex::grain::number(&name).expect("known"), large))
 }
