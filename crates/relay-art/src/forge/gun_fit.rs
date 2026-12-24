@@ -79,7 +79,7 @@ impl Bench {
         self.add(bone, "Glass", front);
         // Drums above and on the right, with their caps; one on the left for the depth.
         for (to, h) in [(To::Up, 17.), (To::Right, 15.), (To::Left, 11.)] {
-            let base = self.turned(&[[0., 0.], [9.6 * k, 0.], [9.6 * k, r + 3.4], [8.8 * k, r + 4.], [8.8 * k, r + 5.6], [0., r + 5.6]], [mid, 0., up], to);
+            let base = self.turned(&[[0., 3.], [9.6 * k, 3.], [9.6 * k, r + 3.4], [8.8 * k, r + 4.], [8.8 * k, r + 5.6], [0., r + 5.6]], [mid, 0., up], to);
             self.rubbed(bone, "Gear", 0.4, base);
             let out = |d: f64| match to { To::Up => [mid, 0., up + d], To::Right => [mid, -d, up], _ => [mid, d, up] };
             let teeth = self.knurl(out(r + 5.2), to, 9.6 * k, h - 6.6, if self.fine.seg > 1 { 28 } else { 16 }, 0.8);
@@ -167,8 +167,8 @@ impl Bench {
         rings.push(k[4]);
         let body = self.loft(&rings, [0., 3.]);
         self.rubbed(bone, if g.grip == "wood" { "Wood" } else { "Rubber" }, 0.8, body);
-        self.points.retain(|p| p.name != "grip_l");
-        self.point("grip_l", bone, [x + 1., 0., z - 46.]);
+        self.points.retain(|p| p.name != "grip_off");
+        self.point("grip_off", bone, [x + 1., 0., z - 46.]);
     }
 
     /// A light in a clamp: on the side, or under a pistol's nose.

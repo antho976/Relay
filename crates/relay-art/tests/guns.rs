@@ -99,7 +99,7 @@ fn its_parts_move_on_their_own_bones() {
     for (k, parts) in want {
         let f = moves(&format!("'{k}'"));
         let at = |n: &str| f.joints.iter().position(|j| j.name == n).unwrap_or_else(|| panic!("{k} has no {n}"));
-        for n in ["gun", "grip_r", "grip_l", "muzzle", "eject"] { at(n); }
+        for n in ["gun", "grip_main", "grip_off", "muzzle", "eject"] { at(n); }
         assert_eq!(f.clips.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Fire", "Reload", "Inspect"], "{k}");
         // Each has skin of its own.
         for n in *parts { let j = at(n) as u16; assert!(f.skin.iter().any(|h| h[0].0 == j && h[0].1 > 0.99), "{k}: nothing hangs on {n}") }
@@ -136,7 +136,7 @@ fn a_whole_one_takes_a_few_lines() {
     assert!(f.maps.is_some() && f.mats.iter().any(|m| m == "Glass") && f.mats.iter().any(|m| m == "Dot") && f.mats.len() <= 4, "{:?}", f.mats);
     // The other hand is at the grip that was put on, and the sight has a place to look from.
     let at = |n: &str| globals(&f.joints, &f.clips[0].frames[0])[f.joints.iter().position(|j| j.name == n).unwrap_or_else(|| panic!("no {n}"))].t;
-    assert!(at("grip_l")[1] < at("grip_r")[1] - 0.15 && at("aim")[2] > at("grip_r")[2] + 0.05, "{:?} {:?} {:?}", at("grip_l"), at("grip_r"), at("aim"));
+    assert!(at("grip_off")[1] < at("grip_main")[1] - 0.15 && at("aim")[2] > at("grip_main")[2] + 0.05, "{:?} {:?} {:?}", at("grip_off"), at("grip_main"), at("aim"));
     let kit = "g = forge.gun('pistol', grip='rubber')\na = Asset('SM_P')\na.add(g)\na.texture(forge.paint(g), size=256)\na.done()\n";
     assert!(e.build("t.star", kit, &[]).unwrap_or_else(|e| panic!("{e}")).1[0].built.finished.maps.is_some());
 }

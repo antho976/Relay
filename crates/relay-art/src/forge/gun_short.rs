@@ -11,7 +11,7 @@ pub fn pistol(g: &Gun, b: &mut Bench) -> Mounts {
     let hand = g.grip != "polymer";
     // A frame of steel with scales, or all of one moulding.
     let frame = if hand { "Steel" } else { "Polymer" };
-    b.joint("slide", "gun", [0.; 3]);
+    b.joint("slide", "gun", [92., 0., 4.]);
     // ---- the slide
     let side = [[-12.8, -10.6, 0.7], [12.8, -10.6, 0.7], [12.8, 5.2, 1.5], [9.9, 11.6, 2.], [7.4, 13.6, 1.5], [-7.4, 13.6, 1.5], [-9.9, 11.6, 2.], [-12.8, 5.2, 1.5]];
     let whole = b.drawn(&side, &[], [0., l], 0.9);
@@ -97,8 +97,8 @@ pub fn pistol(g: &Gun, b: &mut Bench) -> Mounts {
     b.magazine("gun", &rings, [4.6, 29.], [6.5, 5.4, 2.6], "Steel", true);
     // ---- its places
     let grip = [30., 0., -62.];
-    b.point("grip_r", "gun", grip);
-    b.point("grip_l", "gun", [38., 12., -66.]);
+    b.point("grip_main", "gun", grip);
+    b.point("grip_off", "gun", [38., 12., -66.]);
     b.point("muzzle", "barrel", [l + 2.6, 0., 0.]);
     b.point("eject", "gun", [110., -13., 8.]);
     b.bump([-10., -13., -28.], [l, 13., 14.], 0.);
@@ -188,8 +188,8 @@ pub fn revolver(g: &Gun, b: &mut Bench) -> Mounts {
     b.rubbed("hammer", "Steel", 0.8, cut(h, (0..4).map(|i| swung(b.block([-26. + i as f64 * 2.2, -6., 14.6], [-25. + i as f64 * 2.2, 6., 20.], 0.), [-24., 0., 15.], 1, 26.)).collect()));
     // ---- its places
     let hold = [-31., 0., -64.];
-    b.point("grip_r", "gun", hold);
-    b.point("grip_l", "gun", [-24., 14., -70.]);
+    b.point("grip_main", "gun", hold);
+    b.point("grip_off", "gun", [-24., 14., -70.]);
     b.point("muzzle", "gun", [l, 0., 0.]);
     b.point("eject", "cylinder", [0., 0., AXIS]);
     b.bump([-30., -20., -40.], [54., 20., 12.], 0.);
@@ -279,8 +279,8 @@ pub fn flintlock(g: &Gun, b: &mut Bench) -> Mounts {
     b.rubbed("gun", "Brass", 0.4, back);
     for (x, t) in [(-6., 15.), (27., 70.)] { b.screw("gun", [x, 14.6, -9.8], To::Left, 2.8, false, t) }
     let hold = [-60., 0., -40.];
-    b.point("grip_r", "gun", hold);
-    b.point("grip_l", "gun", [40., 10., -16.]);
+    b.point("grip_main", "gun", hold);
+    b.point("grip_off", "gun", [40., 10., -16.]);
     b.point("muzzle", "gun", [l, 0., 0.]);
     b.point("eject", "gun", [31., r - 6., 2.]);
     b.bump([-10., -22., -22.], [l, 14., 12.], 0.);

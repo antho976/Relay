@@ -88,7 +88,7 @@ impl Hand {
 /// A long round panel on each side of a grip, a hand's place round the middle of it.
 fn place_of(g: &Gun) -> Option<Field> {
     let (b, from) = g.bench();
-    let c = b.points.iter().find(|p| p.name == "grip_r").map(|p| place(p.at, from))?;
+    let c = b.points.iter().find(|p| p.name == "grip_main").map(|p| place(p.at, from))?;
     // Down the grip as it leans, on its two sides.
     let points = [-1.2, -0.6, 0., 0.6, 1.2].iter().flat_map(|k| [1., -1.].map(|s| [c[0] + s * 0.0155, c[1] + 0.0052 * k, c[2] - 0.0165 * k])).collect();
     Some(Field::Near { points, r: 0.019 }.step(0.30, 0.34))
@@ -101,8 +101,8 @@ fn panels(g: &Gun) -> Option<Field> {
     let side = Field::Facing([1., 0., 0.]).max(Field::Facing([-1., 0., 0.])).step(0.50, 0.62);
     // How far along it from a hand's place, how low and how high.
     let one = |c: [f64; 3], long: f64, z: [f64; 2]| Field::Room([-0.1, c[1] - long, c[2] + z[0]], [0.1, c[1] + long, c[2] + z[1]]).step(0.0002, -0.0002) * side.clone();
-    let fore = at("grip_l").filter(|_| matches!(g.kind.as_str(), "shotgun" | "sniper" | "rifle")).map(|c| one(c, 0.046, if g.kind == "shotgun" { [0.005, 0.0185] } else { [0.006, 0.026] }));
-    let wrist = at("grip_r").filter(|_| g.kind == "shotgun" && g.stock == "classic").map(|c| one(c, 0.026, [-0.010, 0.012]));
+    let fore = at("grip_off").filter(|_| matches!(g.kind.as_str(), "shotgun" | "sniper" | "rifle")).map(|c| one(c, 0.046, if g.kind == "shotgun" { [0.005, 0.0185] } else { [0.006, 0.026] }));
+    let wrist = at("grip_main").filter(|_| g.kind == "shotgun" && g.stock == "classic").map(|c| one(c, 0.026, [-0.010, 0.012]));
     match (fore, wrist) { (Some(a), Some(b)) => Some(a.max(b)), (a, b) => a.or(b) }
 }
 
