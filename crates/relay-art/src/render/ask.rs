@@ -664,6 +664,8 @@ impl Ask {
         };
         // Out of doors shade is light too: a film's hard shadows are opened a little, unless a look was asked for.
         if sky.is_some() && o.get("tone").is_none() && mood.grade.is_none() { mood.grade = Some(super::mood::Grade::OPEN) }
+        // Whatever the colours: ground against a sky is seen as an eye that gets used to it sees it.
+        if let (true, Some(g)) = (sky.is_some() && o.get("grade").is_none_or(|g| g.get("local").is_none()), &mut mood.grade) { g.local = super::mood::Grade::OPEN.local }
         let sizes = match o.get("sizes") {
             None => Vec::new(),
             Some(v) => v.as_array().and_then(|a| a.iter().map(|x| x.as_u64().filter(|x| (8..=8192).contains(x)).map(|x| x as u32)).collect::<Option<Vec<_>>>()).ok_or_else(|| format!("sizes is a list of pixels across, not {v}"))?,

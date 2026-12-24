@@ -836,6 +836,9 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
             if ask.bloom > 0. {
                 film.bloom(ask.bloom, exposure, ask.whole[0].max(ask.whole[1]));
             }
+            if let Some(g) = ask.mood.grade.as_ref().filter(|g| g.local > 0.) {
+                super::local::even(&mut film, g.local, exposure, ask.whole[0].max(ask.whole[1]));
+            }
             let mut print = film.print(ask.tone, exposure, if let Back::Color(c) = ask.back { Some(c) } else { None }, shadow);
             if ask.mood.grade.is_some() || ask.mood.vignette > 0. {
                 mood::finish(&mut print, ask.mood.grade.as_ref(), ask.mood.vignette, ask.whole, ask.part);
