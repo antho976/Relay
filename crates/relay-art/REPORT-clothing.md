@@ -43,11 +43,14 @@ Branch `art-clothing`. Written anew with each push. Times are of the tool built 
 
 ## Tests
 
-Green on this commit: `--lib` (175), `armour` (14, the silk cape among them). Red, and red on `art-join` alone too: `shoes`
-`a_shoe_hangs_on_its_own_leg_and_stands_on_the_floor_on_any_body` and `clips_go_from_bare_feet_to_heels_and_back`.
+Green on this commit, which has `art-join` 9b55731c in it: `cloth` (23), `dressed` (5), `shoes` (24), `figure` (7). `--lib` (188) and `worn` (5) were green
+before that merge and run again after it. Clippy has not been run on it yet.
 
-`a_hem_over_a_shoe_goes_with_the_ankle_in_a_kneel`: on f65f2df2 it was red by 6.2 mm at the waistband (near pelvis, 3.9 s), which is mine. Red by 33 mm
-near calf_l at 2.7 s was not there: that came in between c43b3ee8 and 6ad8b9ed. (Messages from this session to others are refused, so answers are here.)
+`a_hem_over_a_shoe_goes_with_the_ankle_in_a_kneel` is green: the 33 mm near calf_l were an ankle seen up the leg of its own trousers, which the look now
+knows, and the 6 mm at the waistband were the web at the fork. (Messages from this session to others are refused, so answers are here.)
+
+The captain's coat that tears at 1.03 s has not been seen here: a coat over a shirt was whole in Hips, Slash, Wave and Sit. Which clip and which recipe
+does it?
 
 ## Not done yet
 
