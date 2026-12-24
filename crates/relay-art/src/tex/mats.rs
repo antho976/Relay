@@ -424,9 +424,12 @@ fn metal(o: &Of, worked: &str, c: Rgb, rough: f64, tarnish: Rgb, by: f64) -> Vec
     let lines = if worked == "brushed" { 1. } else { 0.3 };
     let r = o.rough(rough);
     let dull = o.cloud(0.24, 0.62, 0.35, 7) * 0.8 + Field::Cavity(0.014) * 0.5 + Field::mark("low") * 0.3 + Field::Ao(0.05).turned() * 0.45 + (o.cloud(0.010, 0.74, 0.2, 13) + Field::Num(-0.5)) * 0.35 + Field::Edge(0.006) * (-0.35 * wear);
+    // Drawn over with a brush it is a little lighter and darker from line to line.
+    let far = if worked == "brushed" { 1.8 } else { 1. };
+    let tone = |by: f64| shade(c, 1. + by * far, 0.);
     let mut v = vec![
         o.on(worked, Layer {
-            color: Some(Paint::Ramp(sum(vec![(o.cloud(0.16, 0.6, 0.3, 2), 0.7), (ground.clone(), 0.3 * lines), (o.cloud(0.006, 0.7, 0., 8), 0.3)]), vec![shade(c, 0.86, 0.), shade(c, 0.95, 0.), c, shade(c, 1.04, 0.), shade(c, 1.08, 0.)])),
+            color: Some(Paint::Ramp(sum(vec![(o.cloud(0.16, 0.6, 0.3, 2), 0.7), (ground.clone(), 0.3 * lines), (o.cloud(0.006, 0.7, 0., 8), 0.3)]), vec![tone(-0.14), tone(-0.05), c, tone(0.04), tone(0.08)])),
             rough: Some(sum(vec![(ground.clone(), 0.09 * lines), (o.cloud(0.14, 0.58, 0.3, 3), 0.18), (o.cloud(0.011, 0.7, 0.3, 18), 0.05)]) + Field::Num(r - 0.5)),
             metal: Some(Field::Num(1.)),
             height: Some(ground * (1.6e-5 * lines) + o.cloud(0.05, 0.5, 0., 9) * 8e-5),
