@@ -202,6 +202,9 @@ impl Pipes {
         let mut made = self.made.lock().unwrap_or_else(|e| e.into_inner());
         let new: Vec<(Pipe, With)> = all.iter().map(|p| (*p, Pipes::alike(*p, with))).filter(|k| !made.contains_key(k)).collect();
         let new: Vec<_> = std::thread::scope(|s| new.iter().map(|k| (*k, s.spawn(|| self.make(k.0, k.1)))).collect::<Vec<_>>().into_iter().filter_map(|(k, t)| Some((k, t.join().ok()?))).collect());
+        if !new.is_empty() {
+            super::card::close_at_end();
+        }
         made.extend(new);
     }
 

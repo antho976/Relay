@@ -323,7 +323,8 @@ impl Cast {
     }
 
     /// Fewer than the cage itself has: points fall away where they are missed least. What is open stays as it is, for the
-    /// body, the eyes and the lashes meet it there, and so does the line where the mouth's inside begins.
+    /// body, the eyes and the lashes meet it there, and so does the line where the mouth's inside begins. And so does what
+    /// is round the brows: hair asks the skin's points whether it grows there.
     fn fewer(&self, all: Vec<([u32; 3], bool)>, want: usize) -> Vec<([u32; 3], bool)> {
         let mut of: Vec<u32> = all.iter().flat_map(|t| t.0).collect();
         of.sort_unstable();
@@ -339,6 +340,7 @@ impl Cast {
             let mid = self.at[*a as usize][0] == 0. && self.at[*b as usize][0] == 0.;
             if n[0] + n[1] == 1 && !mid || n[0] > 0 && n[1] > 0 { [a, b].into_iter().for_each(|v| stay[to(*v)] = true) }
         }
+        for (t, _) in all.iter().filter(|t| t.0.iter().any(|v| super::growth::brow(self.still[*v as usize], 1.) > 0.)) { t.iter().for_each(|v| stay[to(*v)] = true) }
         let at: Vec<V3> = of.iter().map(|v| self.at[*v as usize]).collect();
         let up: Vec<f32> = of.iter().flat_map(|v| self.up[*v as usize]).collect();
         let bags = all.iter().filter(|t| t.1).count();
