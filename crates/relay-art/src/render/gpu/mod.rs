@@ -106,8 +106,11 @@ pub struct Done {
 /// Draws it on the card; or says why that cannot be, and then nothing is lost but a moment.
 #[cfg(feature = "gpu")]
 pub fn film(job: &Job) -> Result<Done, String> {
+    // Time spent on another picture's turn is none of this one's.
+    let from = std::time::Instant::now();
     let mut card = card::hold()?;
-    let done = shoot::film(&mut card, job);
+    let shot = Shot { until: job.shot.until.map(|u| u + from.elapsed()), ..job.shot.clone() };
+    let done = shoot::film(&mut card, &Job { shot: &shot, ..*job });
     if card.well().is_err() {
         card.lost();
     } else {

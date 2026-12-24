@@ -201,6 +201,7 @@ impl Ctx<'_> {
         let slots = |m: u32| a.layers.get(m as usize).and_then(|l| l.as_ref());
         let mut b = Batch::default();
         let mut coats: Vec<&Layer> = Vec::new();
+        crate::jobs::go_on();
         let (mut from, mut last) = (0, (NONE, NONE));
         for x in 0..=side {
             let face = if x < side { a.faces[y * side + x] } else { NONE };

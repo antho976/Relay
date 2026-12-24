@@ -372,6 +372,7 @@ impl Engine {
 
     /// The same, `names` put in when it is done; none when they do not go in.
     pub(crate) fn figure_of(&self, recipe: &Recipe, r: &FigureRecipe, names: &crate::rig::names::Names, stuffs: &[Stuff], files: &Files, want: &Want) -> Result<Option<Made>, RecipeError> {
+        let _now = crate::jobs::doing(|| format!("makes figure {}", r.name));
         let hash = |what: &serde_json::Value, reads: &[&str], more: &[Key]| -> Key {
             let mut h = blake3::Hasher::new();
             h.update(crate::cache::ENGINE_VERSION.as_bytes()).update(what.to_string().as_bytes());
@@ -916,6 +917,7 @@ impl Engine {
         };
         let missing: Vec<usize> = (0..parts.len()).filter(|&i| parts[i].is_none()).collect();
         let made: Vec<(usize, Arc<Mesh>)> = missing.par_iter().map(|&i| {
+            let _now = crate::jobs::doing(|| format!("makes part {} of {}", i + 1, asset.name));
             let p = &asset.parts[i];
             let [s, n] = slot_of(&mats, p);
             // What took long the last time lies on disk.

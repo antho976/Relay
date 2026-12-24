@@ -1,7 +1,7 @@
 //! `relay-art mcp`: the art_* tools over MCP's stdio JSON-RPC, each one call to the daemon
 //! with the server's worktree as root. art_view, art_film and art_render return the picture itself as an image.
 
-use crate::daemon::Client;
+use crate::daemon::{Client, SILENT};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
@@ -91,13 +91,23 @@ pub fn serve(root: PathBuf) -> std::io::Result<()> {
                         if client.is_none() {
                             client = Client::connect().ok();
                         }
-                        let answer = client.as_mut().map(|c| c.call(req.clone())).unwrap_or_else(|| Err(std::io::Error::other("relay-art daemon not reachable")));
+                        // A client that asked to be told how it goes is told what a silent call waits for.
+                        let token = msg.pointer("/params/_meta/progressToken").cloned();
+                        let mut told = 0;
+                        let mut say = |s: &str| {
+                            eprintln!("relay-art: {s}");
+                            told += 1;
+                            if let Some(t) = &token {
+                                let _ = writeln!(out, "{}", json!({"jsonrpc": "2.0", "method": "notifications/progress", "params": {"progressToken": t, "progress": told, "message": s}})).and_then(|_| out.flush());
+                            }
+                        };
+                        let answer = client.as_mut().map(|c| c.call_or_say(req.clone(), SILENT, &mut say)).unwrap_or_else(|| Err(std::io::Error::other("relay-art daemon not reachable")));
                         let answer = match answer {
                             Ok(a) => a,
                             Err(_) => {
                                 // One reconnect: the daemon may have stopped when idle.
                                 client = Client::connect().ok();
-                                match client.as_mut().map(|c| c.call(req)) {
+                                match client.as_mut().map(|c| c.call_or_say(req, SILENT, &mut say)) {
                                     Some(Ok(a)) => a,
                                     _ => json!({"ok": false, "error": {"message": "relay-art daemon not reachable"}}),
                                 }

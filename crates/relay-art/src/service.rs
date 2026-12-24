@@ -283,12 +283,14 @@ impl Service {
     /// A fault inside a call (a panic) is answered as an error that says so, instead of closing
     /// the connection: the agent learns what broke, and the daemon goes on serving.
     pub fn handle(&self, req: &Value) -> Value {
+        let _job = (!matches!(s(req, "op"), Some("ping" | "spec" | "stats"))).then(|| crate::jobs::begin(crate::jobs::called(req)));
         let run = || match s(req, "op") {
             // Nothing to spread over threads: answered here, without the hop onto a pool.
             Some("ping" | "spec" | "stats") => self.answer(req),
             _ => crate::threads::run(|| self.answer(req)),
         };
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).unwrap_or_else(|p| {
+            if p.is::<crate::jobs::Gone>() { return fail("ended: nobody waited for it any more") }
             let why = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_else(|| "no message".into());
             let mut v = fail(format!("relay-art failed inside this call ({why}). This is a fault in relay-art, not in the recipe; the same call will fail the same way"));
             v["panic"] = json!(true);
@@ -364,6 +366,7 @@ impl Service {
         json!({
             "uptime_s": self.started.elapsed().as_secs(),
             "memory_mb": crate::daemon::resident() >> 20,
+            "calls": crate::jobs::all(),
             "parts": {"entries": p.len(), "bytes": p.held(), "hits": p.hits, "misses": p.misses},
             "assets": {"entries": a.len(), "bytes": a.held(), "hits": a.hits, "misses": a.misses},
             "threads": crate::threads::allowed(),

@@ -548,6 +548,7 @@ pub fn sized(t: &Texture, m: &Mesh) -> Texture {
 
 /// The faces `on` of a model laid out, baked and painted on one picture of the size `t` says.
 fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t: &Texture, shade: f64, kept: &Kept) -> Result<Laid, String> {
+    let _now = crate::jobs::doing(|| format!("paints {} at {} px", f.name, t.size));
     let start = Instant::now();
     let names = detail.as_ref().map_or(&f.mats, |h| &h.names).clone();
     // What this picture is of: no rays and no patterns for the paint of what is in another set. A

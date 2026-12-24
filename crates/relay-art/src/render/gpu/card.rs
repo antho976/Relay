@@ -134,9 +134,25 @@ fn sweep() {
     }
 }
 
+/// Its lock, as soon as no other picture has it: asked for again and again, so that a call that waits here for nobody ends.
+fn taken() -> MutexGuard<'static, Slot> {
+    use std::sync::TryLockError::{Poisoned, WouldBlock};
+    let mut said = None;
+    loop {
+        match SLOT.try_lock() {
+            Ok(s) => return s,
+            Err(Poisoned(e)) => return e.into_inner(),
+            Err(WouldBlock) => {}
+        }
+        crate::jobs::go_on();
+        said.get_or_insert_with(|| crate::jobs::doing(|| "waits for the graphics card, which draws another picture".into()));
+        std::thread::sleep(Duration::from_millis(3));
+    }
+}
+
 /// The card, waited for while another picture has it; or why there is none.
 pub(super) fn hold() -> Result<Hold, String> {
-    let mut s = SLOT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut s = taken();
     if let Slot::New = &*s {
         *s = match Card::open() {
             Ok(c) => Slot::Open(Box::new(c), Instant::now()),

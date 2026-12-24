@@ -163,6 +163,7 @@ impl Run<'_> {
     }
 
     fn counted(&mut self) -> Result<[u32; 8], String> {
+        if crate::jobs::left() { return Err("nobody waits for it any more".into()) }
         let c = self.counts.clone();
         let got = self.card.read("read counts", &[(&c, 0, 32)])?;
         // What was sent before is done with it, all of it together.
@@ -234,7 +235,7 @@ pub(super) fn film(card: &mut Card, job: &Job) -> Result<Done, String> {
     let had = card.bytes();
     let done = match tried(card, job) {
         // What was kept from other pictures may be what there was no room beside.
-        Err(_) if had > 0 && card.well().is_ok() => {
+        Err(_) if had > 0 && card.well().is_ok() && !crate::jobs::left() => {
             card.free();
             tried(card, job)
         }

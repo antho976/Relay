@@ -83,6 +83,11 @@ What keeps a call safe to make:
   copy; `art_film` draws its frames smaller rather than make a strip over 8 million pixels.
 - **Versions.** `ping` answers the build's `version` and `engine`. A daemon whose program file is
   replaced (a new `cargo install`) stops once no call is running, and the next call starts the new one.
+- **Calls that end** (`jobs.rs`). A call whose client went away ends at the next part, step, tile or sample it comes to, and what
+  is finished by then is kept. One that comes to none for 10 s takes a daemon with it that works for nobody else. `stop` ends the
+  daemon at once and says which calls it `left`; those that still wait ask a new one by themselves. A call with no answer for 60 s
+  says on stderr what it does or waits for, and what is at work beside it (over MCP as progress); `stats` lists it as `calls`.
+  What goes on for long asks `jobs::go_on()` now and then, and what others may wait for says so with `jobs::doing(..)`.
 - **Write roots.** `relay art` and `relay art-mcp` pass a Relay session's write roots
   (`RELAY_ART_WRITE_ROOTS`); a call on a worktree outside them is refused, as the Blender plugin's
   sandbox refuses writes there.
@@ -91,7 +96,9 @@ Threads: a request uses every thread the machine has, unless `RELAY_ART_THREADS`
 (`set -x RELAY_ART_THREADS 4`), or the process's cgroup has a CPU quota. The daemon is started by
 an agent, so it sits in that agent's scope under `relay-agents.slice`, which gaming mode caps:
 while a game runs, a build uses the cap's threads (2 by default) instead of all of them taking
-turns (`threads.rs`). `relay-art stats` shows the width a request would get now.
+turns (`threads.rs`). `relay-art stats` shows the width a request would get now. Two requests never share a
+pool: a thread that waits for the rest of what it split takes up whatever else its pool has to do, and were that another request
+which waits for what the first one holds, both would wait for ever.
 
 Memory: besides the parts and assets it keeps (`cache.rs`), the daemon keeps the last few texture
 bakes (300 MB) and the noise their paintings worked out (384 MB, `RELAY_ART_NOISE_MB` to change

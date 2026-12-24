@@ -134,9 +134,10 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
                 give_back();
                 given = at;
             }
-            if busy.load(Ordering::Relaxed) == 0 && (quiet >= idle.as_secs() || stale()) {
+            // Or it works for nobody, and does not come to where it would see that.
+            if busy.load(Ordering::Relaxed) == 0 && (quiet >= idle.as_secs() || stale()) || crate::jobs::stuck() {
                 let _ = std::fs::remove_file(&socket);
-                std::process::exit(0);
+                crate::jobs::quit();
             }
         });
     }
@@ -146,6 +147,7 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
         last.store(started.elapsed().as_secs(), Ordering::Relaxed);
         std::thread::spawn(move || {
             let Ok(write) = stream.try_clone() else { return };
+            crate::jobs::listen(&write);
             let mut write = std::io::BufWriter::new(write);
             for line in BufReader::new(stream).lines() {
                 let Ok(line) = line else { break };
@@ -156,10 +158,11 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
                 let answer = match serde_json::from_str::<Value>(&line) {
                     Err(e) => fail(format!("not JSON: {e}")),
                     Ok(req) if req["op"] == "shutdown" => {
-                        let _ = writeln!(write, "{}", json!({"ok": true, "stopping": true, "id": req.get("id")}));
-                        let _ = write.flush();
+                        // Nobody finds it any more, and then it ends, whatever is still being made.
                         let _ = std::fs::remove_file(&socket);
-                        std::process::exit(0);
+                        let _ = writeln!(write, "{}", json!({"ok": true, "stopping": true, "left": crate::jobs::all(), "id": req.get("id")}));
+                        let _ = write.flush();
+                        crate::jobs::quit();
                     }
                     Ok(req) => service.handle(&req),
                 };
@@ -173,6 +176,9 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
     }
     Ok(())
 }
+
+/// How long a call is silent before it says what it waits for, and between one such word and the next.
+pub const SILENT: Duration = Duration::from_secs(60);
 
 /// A connection to the daemon, starting one when none answers.
 pub struct Client {
@@ -208,17 +214,50 @@ impl Client {
         }
     }
 
-    pub fn call(&mut self, mut req: Value) -> std::io::Result<Value> {
+    pub fn call(&mut self, req: Value) -> std::io::Result<Value> { self.call_or_say(req, SILENT, &mut |s| eprintln!("relay-art: {s}")) }
+
+    /// Calls, and says what it waits for after every so long without an answer.
+    pub fn call_or_say(&mut self, mut req: Value, silent: Duration, say: &mut dyn FnMut(&str)) -> std::io::Result<Value> {
+        let (own, begun) = (crate::jobs::called(&req), Instant::now());
         req["id"] = json!(self.next);
         self.next += 1;
         let s = self.stream.get_mut();
         writeln!(s, "{req}")?;
         s.flush()?;
-        let mut line = String::new();
-        if self.stream.read_line(&mut line)? == 0 {
-            return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "relay-art closed the connection"));
+        s.set_read_timeout(Some(silent))?;
+        let mut line = Vec::new();
+        // What came before the time was over stays in `line`.
+        while line.last() != Some(&b'\n') {
+            match self.stream.read_until(b'\n', &mut line) {
+                Ok(_) if line.last() == Some(&b'\n') => {}
+                Ok(_) => return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "relay-art closed the connection")),
+                Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
+                    let long = begun.elapsed().as_secs();
+                    match Self::asked() {
+                        Some(all) => say(&crate::jobs::silent(&own, long, &all)),
+                        None => say(&format!("{own}: no answer yet after {long} s, and the daemon answers nothing else either")),
+                    }
+                }
+                Err(e) => return Err(e),
+            }
         }
-        serde_json::from_str(&line).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+        serde_json::from_slice(&line).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+    }
+
+    /// What the daemon is at, by a connection of its own.
+    fn asked() -> Option<Value> {
+        let mut s = UnixStream::connect(socket_path()).ok()?;
+        s.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
+        writeln!(s, "{}", json!({"op": "stats"})).ok()?;
+        let mut line = String::new();
+        BufReader::new(s).read_line(&mut line).ok()?;
+        serde_json::from_str::<Value>(&line).ok()?.get_mut("calls").map(Value::take)
+    }
+
+    /// Waits until the daemon has ended; whether it has.
+    pub fn ended(&mut self) -> bool {
+        let _ = self.stream.get_mut().set_read_timeout(Some(Duration::from_secs(5)));
+        matches!(self.stream.read_until(b'\n', &mut Vec::new()), Ok(0))
     }
 }
 

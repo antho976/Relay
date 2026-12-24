@@ -161,7 +161,11 @@ fn main() -> ExitCode {
     } else {
         // A daemon that stopped between the connect and the call (idle, or replaced by a new build)
         // is started again once.
-        let once = || Client::connect().and_then(|mut c| c.call(req.clone()));
+        let once = || Client::connect().and_then(|mut c| {
+            let mut a = c.call(req.clone())?;
+            if req["op"] == "shutdown" { a["ended"] = json!(c.ended()) }
+            Ok(a)
+        });
         match once().or_else(|_| once()) {
             Ok(a) => a,
             Err(e) => {

@@ -382,6 +382,7 @@ impl Film {
             let out_of_time = || !first && until.is_some_and(|u| Instant::now() >= u);
             tiles.par_iter_mut().with_max_len(1).for_each(|t| {
                 if t.error > 0. && !out_of_time() {
+                    crate::jobs::go_on();
                     t.more(scene, eye, shot, most);
                 }
             });

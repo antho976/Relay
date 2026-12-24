@@ -790,6 +790,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
             let combed = if strands > 0 { hair(given, &clips, c, eye, ask.size[0], ask.exact) } else { None };
             let plate = weather.as_ref().map(|w| w.plate(eye, ask.size));
             let fair = if ask.draft { 0.5 } else { 1. };
+            let _now = crate::jobs::doing(|| "draws a picture".into());
             // The card draws it where it can; where not, the processor all of it.
             let by_card = if !ask.gpu { Err(String::new()) } else if strands > 0 && ask.exact {
                 Err("each of its hairs is to be met".into())

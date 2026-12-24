@@ -19,6 +19,7 @@ pub mod godot;
 pub mod groom;
 pub mod hollows;
 pub mod hull;
+pub mod jobs;
 pub mod mcp;
 pub mod ornament;
 pub mod model;
