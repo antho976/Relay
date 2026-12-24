@@ -76,7 +76,11 @@ impl Wall {
                 t.iter().for_each(|v| round[*v as usize] = relay_mesh::math::add(round[*v as usize], *n));
             }
         }
-        let sliver: Vec<bool> = tris.iter().zip(&face).zip(&thin).map(|((t, n), thin)| *thin && relay_mesh::math::dot(*n, t.iter().fold([0.; 3], |s, v| relay_mesh::math::add(s, round[*v as usize]))) < 0.).collect();
+        // Clearly against them: along a smooth handle all its faces are slivers and those round them its ends, square to them.
+        let sliver: Vec<bool> = tris.iter().zip(&face).zip(&thin).map(|((t, n), thin)| {
+            let by = t.iter().fold([0.; 3], |s, v| relay_mesh::math::add(s, round[*v as usize]));
+            *thin && relay_mesh::math::dot(*n, by) < -0.1 * relay_mesh::math::len(by)
+        }).collect();
         for ((t, n), thin) in tris.iter().zip(&face).zip(&sliver) {
             for k in 0..3 {
                 let [a, b, c] = [t[k], t[(k + 1) % 3], t[(k + 2) % 3]];
