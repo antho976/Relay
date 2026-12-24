@@ -183,7 +183,7 @@ impl Of<'_> {
             M::Glow => vec![one(c("#0b1a28"), 0.12, 0., num(1.))],
         };
         // Mud does not stay on what a wiper goes over or what is within.
-        let takes = match m { M::Cabin | M::Seat => if self.state == State::Clean { 0.2 } else { 0.35 }, M::Glass => 0.55, M::Glow => 0.3, M::Sail => 0.0, M::Rope => 0.5, _ => 1. };
+        let takes = match m { M::Cabin | M::Seat => if self.state == State::Clean { 0. } else { 0.35 }, M::Glass => 0.55, M::Glow => 0.3, M::Sail => 0.0, M::Rope => 0.5, _ => 1. };
         if takes > 0. { self.weather(&mut v, takes) }
         v
     }
@@ -192,11 +192,14 @@ impl Of<'_> {
     fn sail(&self) -> Vec<Layer> {
         let s = self.seed;
         let base = c(["#d8ccb0", "#c2b28f", "#9f9072"][self.n()]);
+        let aft = Field::Facing([0., 1., 0.]).max(Field::Facing([0., -1., 0.])).step(0.55, 0.75);
         let across = |axis: u8, period: f64| Field::Wave { of: Box::new(Field::Axis(axis)), period };
         let mut v = vec![
             Layer { color: Some(Paint::Ramp(cloud(1.6, 0.62, 0.4, s + 61) * 0.6 + cloud(0.12, 0.7, 0.2, s + 62) * 0.4, vec![shade(base, 0.82, 0.05), base, shade(base, 1.10, 0.03)])), rough: Some(num(0.92)), metal: Some(num(0.)), height: Some(cloud(0.02, 0.6, 0., s + 63) * 4e-4), grain: crate::tex::grain::number("linen").map(|n| (n, 2.)), ..Layer::default() },
             // Seams: two cloths thick, so darker, with the stitches' shade beside.
-            stain(c("#a8977a"), across(0, 0.62).step(0.955, 0.985) * 0.75),
+            // Those of a sail set along the ship run the other way about.
+            stain(c("#a8977a"), across(0, 0.62).step(0.955, 0.985) * aft.clone() * 0.75),
+            stain(c("#a8977a"), across(1, 0.62).step(0.955, 0.985) * (num(1.) + aft * -1.) * 0.75),
             stain(c("#c9bb9e"), across(2, 3.1).step(0.985, 0.995) * 0.6),
         ];
         v.push(stain(c("#8d7c5c"), runs(0.35, s + 64).step(0.52, 0.85) * self.pick([0.25, 0.65, 0.85])));

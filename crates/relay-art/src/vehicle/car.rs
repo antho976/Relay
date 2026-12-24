@@ -216,7 +216,9 @@ fn pillars(b: &mut Rig, s: &dyn Fn(Q) -> P, cage: &[Q], open: [&Vec<Q>; 2], l: &
     }
     o.push(end);
     o.extend(&cage[2..]);
-    b.on("chassis", M::Paint).panel(s, &dedup(o), &[], l);
+    let o = dedup(o);
+    b.on("chassis", M::Paint).panel(s, &o, &[], l);
+    b.on("chassis", M::Cabin).panel(s, &o, &[], &Lay { gap: 0.003, r: 0., deep: 0., out: 0.030, flip: true, back: false, ..*l });
     let rim: Vec<Vec<P>> = open.iter().map(|o| walked(o, 0.03).into_iter().map(s).collect()).collect();
     // The post between the doors, from the sill to the roof, behind both.
     let y = rim[1].iter().map(|p| p[1]).fold(f64::MAX, f64::min);
@@ -378,6 +380,7 @@ pub fn hatchback(b: &mut Rig) {
     let roof: Vec<Q> = dedup(rim.iter().copied().chain(rim.iter().rev().filter(|q| q[0] > 0.01).map(|q| [-q[0], q[1]])).collect());
     let l = Lay { deep: 0.03, back: true, ..b.lay(0.13) };
     b.on(c, M::Paint).panel(&|q| body.top(q), &roof, &[], &l);
+    b.on(c, M::Cabin).panel(&|q| body.top(q), &roof, &[], &Lay { gap: 0.02, r: 0., deep: 0., out: 0.034, flip: true, back: false, ..l });
     let (sa, st) = (body.glass.col(2.60), body.glass.col(2.48));
     let (b0, b1) = (body.glass.row(0.05), body.glass.row(4.33));
     let screen = round(&[(-sa, b0, 0.03), (sa, b0, 0.03), (st, b1, 0.05), (-st, b1, 0.05)], 4);
@@ -463,7 +466,7 @@ pub fn cabin(b: &mut Rig, r: &Room) {
     let w = r.wide;
     // Floor, tunnel, bulkhead.
     let s = b.on(c, M::Cabin);
-    s.block(&Frame::HERE, [-w - 0.08, r.front + 0.12, r.floor - 0.03], [w + 0.08, r.back, r.floor], 0.005);
+    s.block(&Frame::HERE, [-w - 0.11, r.front + 0.12, r.floor - 0.03], [w + 0.11, r.back, r.floor], 0.005);
     s.block(&Frame::HERE, [-w - 0.02, r.front - 0.04, r.floor], [w + 0.02, r.front + 0.13, r.dash - 0.08], 0.02);
     s.block(&Frame::HERE, [-0.13, r.front + 0.2, r.floor], [0.13, r.front + 1.45, r.floor + 0.20], 0.03);
     // The dash: one long moulding, its hood over the dials, a screen, vents.
