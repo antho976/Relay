@@ -174,6 +174,8 @@ pub fn bare(s: &crate::recipe::Shape, mat: &str) -> Option<&'static str> {
         (Kind::Ruin(_), "Carved" | "Stone") => "mossy ruin",
         (Kind::Gothic(_) | Kind::Castle(_), "Carved") => "carved",
         (Kind::Gothic(_) | Kind::Castle(_), "Stone") => "masonry",
+        (Kind::Kit(_) | Kind::House(_), "Mortar" | "Stone") => "paving stone",
+        (Kind::Kit(_) | Kind::House(_), "Plaster") => "old plaster",
         (Kind::Massif(_), "Stone" | "Rock") => "cliff",
         _ => return None,
     })
