@@ -52,7 +52,7 @@ pub fn live() -> Option<usize> {
 }
 
 /// So many of the last calls that made something have all they used kept.
-const CALLS: usize = 4;
+const CALLS: usize = 3;
 /// So many calls back what each was the last to use is told apart.
 const BEGAN: usize = 256;
 /// So many recipes back one is known to have been worked on before.
@@ -184,7 +184,7 @@ mod tests {
         assert_eq!(call("c", 60, true), 60);
         assert_eq!(call("d", 70, false), 70);
         // What earlier edits of the one recipe made goes, however long it is worked on.
-        for (i, first) in [70, 70, 70, 101, 102, 103].into_iter().enumerate() { assert_eq!(call("d", 101 + i as u64, true), first) }
+        for (i, first) in [70, 70, 101, 102, 103, 104].into_iter().enumerate() { assert_eq!(call("d", 101 + i as u64, true), first) }
         assert_eq!(c.steps(100), [10, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 50, 55, 60, 70, 100]);
         let mut call = |on: &str, from: u64, makes: bool| { if makes { made() } c.after(on, from) };
         // One that was left too long ago is a new one.
