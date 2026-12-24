@@ -527,7 +527,8 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                     for q in r.parts[i..].iter().enumerate().take_while(|(k, q)| *k == 0 || q.with && q.plumb == w.plumb).map(|x| x.1) {
                         kit.extend_from_slice(&crate::shapes::part_mesh(&q.part, &r.name, 0, own, inner, files).map_err(say)?.positions);
                     }
-                    super::mount::Ground::plumb(at, w.sink as f32).clear(on, &kit).map_err(|(t, deep)| {
+                    let belt = plates.iter().find(|(k, _)| r.plates[*k].name == "belt").map_or(&[][..], |(_, m)| &m.outer[..]);
+                    super::mount::Ground::plumb(at, w.sink as f32).at_belt(belt, w.sink as f32).clear(on, &kit).map_err(|(t, deep)| {
                         // Which mesh of the ground that triangle is of.
                         let mut left = t;
                         let k = std::iter::once(&f.mesh).chain(&meshes).position(|m| { let n = m.triangulate().faces(); let own = left < n; left = left.saturating_sub(n); own });

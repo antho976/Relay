@@ -79,6 +79,21 @@ impl Ground {
         Ground { ways: [cross(y, z), y, z], at: add(at, mul(y, sink)), half: [1.; 2], high: Vec::new(), lift: 0. }
     }
 
+    /// The same, brought up or down to the middle of the belt that is worn there, if one is within a hand's breadth.
+    pub fn at_belt(mut self, belt: &[[V3; 3]], sink: f32) -> Ground {
+        const NEAR: f32 = 0.10;
+        const FROM: f32 = 0.25;
+        if belt.is_empty() { return self }
+        let out = mul(self.ways[1], -1.);
+        let on = Bvh::new(belt.to_vec());
+        let hits: Vec<V3> = (-40..=40).filter_map(|k| {
+            let o = add(add(self.at, mul(out, FROM)), [0., 0., NEAR * k as f32 / 40.]);
+            on.ray(o, mul(out, -1.), FROM + 0.1).map(|h| sub(o, mul(out, h.t)))
+        }).collect();
+        if let Some(p) = hits.get(hits.len() / 2) { self.at = sub(*p, mul(out, sink)) }
+        self
+    }
+
     /// The same, swung out about the line it hangs from until all of `kit`, in its own axes, is clear of what is worn below: it is hung at a
     /// belt, and plates stand out further down. By the ground, the place and the kit alone. An error: the triangle it is not clear of,
     /// and how far it would have to stand off there.
