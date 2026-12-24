@@ -358,6 +358,19 @@ pub const HINGE: V3 = [5.6, -0.6, -1.8];
 /// `name` is without its side.
 pub fn feel(b: &Base, h: &Head, name: &str) -> Vec<V3> {
     let pull = |q: V3, at: V3, r: V3, by: V3| Pull { at, r, by }.on(q);
+    // How little skin there is from the jaw's edge to the neck to give when it goes down, by how far out from the
+    // middle: 0 on a person, 1 where a heavy jaw lies on the neck.
+    let short: Vec<[f32; 2]> = if name != "jaw_open" { Vec::new() } else {
+        (0..10).map(|n| {
+            let (d, g) = (b.point(&format!("Jd{n}")), b.point(&format!("Jg{n}")));
+            [b.on[d][0], 1. - ease((len(sub(h.on[d], h.on[g])) / len(sub(b.on[d], b.on[g])) - 0.15) / 0.6)]
+        }).collect()
+    };
+    let short = |x: f32| {
+        let k = short.iter().position(|s| s[0] > x).unwrap_or(short.len() - 1).max(1);
+        let (a, b) = (short[k - 1], short[k]);
+        a[1] + (b[1] - a[1]) * ((x - a[0]) / (b[0] - a[0])).clamp(0., 1.)
+    };
     b.on.iter().zip(&b.of).zip(&h.on).map(|((q, of), p)| {
         let q = *q;
         let mut d = [0f32; 3];
@@ -409,6 +422,7 @@ pub fn feel(b: &Base, h: &Head, name: &str) -> Vec<V3> {
                 w *= 1. - ease((q[1] - HINGE[1] + 1.6) / 3.2);
                 // The floor of the mouth gives from the chin back to the throat, not all in the crease there: a short neck has that in a finger's breadth.
                 w *= 1. - 0.45 * ease((q[1] + 7.8) / 3.2) * ease((-10.4 - q[2]) / 2.);
+                w *= 1. - 0.65 * short(q[0].abs()) * ease((q[1] + 9.) / 3.) * ease((-8. - q[2]) / 2.);
                 let hinge = add(HINGE, sub(h.eye.at, EYE));
                 let v = sub(*p, hinge);
                 let (s, c) = (JAW * w).sin_cos();

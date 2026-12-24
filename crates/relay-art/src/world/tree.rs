@@ -90,18 +90,20 @@ struct Habit {
     /// Turns its trunk winds through, and how far its roots run, as a share of its height.
     twist: f64,
     roots: f64,
+    /// How many clumps its leaves stand in, with light between them; 0: spread through its crown.
+    clumps: usize,
 }
 
 fn kind_of(kind: &str) -> Habit {
-    let oak = Habit { clear: 0.20, leader: 0.36, belly: 0.40, full: 0.5, thick: 0.040, pipe: 2.15, rises: 0.10, tall: 1., gnarl: 0.34, points: 1700, stems: 1, leaf: Leaf::Oval, size: 0.23, count: 27000., each: 11, shoot: 0.05, hangs: 0.15, crown: Crown::Round, twist: 0., roots: 0. };
+    let oak = Habit { clear: 0.20, leader: 0.36, belly: 0.40, full: 0.5, thick: 0.040, pipe: 2.15, rises: 0.10, tall: 1., gnarl: 0.34, points: 2300, stems: 1, leaf: Leaf::Oval, size: 0.23, count: 66000., each: 12, shoot: 0.05, hangs: 0.15, crown: Crown::Round, twist: 0., roots: 0., clumps: 46 };
     match kind {
-        "birch" => Habit { clear: 0.20, leader: 0.93, belly: 0.30, full: 0.62, thick: 0.015, pipe: 2.1, rises: 0.25, tall: 1.5, gnarl: 0.16, points: 1100, size: 0.125, count: 17000., each: 13, shoot: 0.062, hangs: 0.9, ..oak },
-        "maple" => Habit { clear: 0.17, leader: 0.5, belly: 0.38, full: 0.45, thick: 0.030, rises: 0.22, tall: 1.25, gnarl: 0.18, points: 1700, size: 0.24, count: 24000., ..oak },
-        "poplar" => Habit { clear: 0.07, leader: 0.95, belly: 0.35, full: 0.5, thick: 0.016, rises: 0.3, tall: 2.9, gnarl: 0.10, points: 1500, size: 0.155, count: 17000., each: 11, shoot: 0.032, hangs: -0.25, ..oak },
-        "willow" => Habit { clear: 0.18, leader: 0.4, belly: 0.55, full: 0.45, thick: 0.045, rises: 0.25, gnarl: 0.24, points: 900, leaf: Leaf::Narrow, size: 0.19, count: 30000., each: 30, shoot: 0.42, hangs: 7., ..oak },
-        "pine" => Habit { clear: 0.46, leader: 0.88, belly: 0.55, full: 0.42, thick: 0.020, rises: 0.12, tall: 0.8, gnarl: 0.36, points: 620, leaf: Leaf::Tuft, size: 0.27, count: 3300., each: 3, shoot: 0.024, hangs: -0.3, ..oak },
-        "dead" => Habit { clear: 0.22, leader: 0.6, thick: 0.034, rises: 0.16, tall: 1.2, gnarl: 0.55, points: 900, leaf: Leaf::None, count: 0., ..oak },
-        "bush" => Habit { clear: 0.02, leader: 0.12, belly: 0.40, full: 0.45, thick: 0.014, pipe: 2.3, rises: 0.3, tall: 1.3, gnarl: 0.3, points: 600, stems: 6, size: 0.078, count: 9000., each: 9, shoot: 0.10, hangs: 0.1, ..oak },
+        "birch" => Habit { clear: 0.20, leader: 0.93, belly: 0.30, full: 0.62, thick: 0.015, pipe: 2.1, rises: 0.25, tall: 1.5, gnarl: 0.16, points: 1500, size: 0.125, count: 52000., each: 14, shoot: 0.062, hangs: 0.9, clumps: 38, ..oak },
+        "maple" => Habit { clear: 0.17, leader: 0.5, belly: 0.38, full: 0.45, thick: 0.030, rises: 0.22, tall: 1.25, gnarl: 0.18, points: 2300, size: 0.24, count: 60000., clumps: 54, ..oak },
+        "poplar" => Habit { clear: 0.07, leader: 0.95, belly: 0.35, full: 0.5, thick: 0.016, rises: 0.3, tall: 2.9, gnarl: 0.10, points: 1900, size: 0.155, count: 46000., each: 11, shoot: 0.032, hangs: -0.25, clumps: 64, ..oak },
+        "willow" => Habit { clear: 0.18, leader: 0.4, belly: 0.55, full: 0.45, thick: 0.045, rises: 0.25, gnarl: 0.24, points: 900, leaf: Leaf::Narrow, size: 0.19, count: 30000., each: 30, shoot: 0.42, hangs: 7., clumps: 0, ..oak },
+        "pine" => Habit { clear: 0.46, leader: 0.88, belly: 0.55, full: 0.42, thick: 0.020, rises: 0.12, tall: 0.8, gnarl: 0.36, points: 900, leaf: Leaf::Tuft, size: 0.27, count: 6200., each: 3, shoot: 0.024, hangs: -0.3, clumps: 22, ..oak },
+        "dead" => Habit { clear: 0.22, leader: 0.6, thick: 0.034, rises: 0.16, tall: 1.2, gnarl: 0.55, points: 900, leaf: Leaf::None, count: 0., clumps: 0, ..oak },
+        "bush" => Habit { clear: 0.02, leader: 0.12, belly: 0.40, full: 0.45, thick: 0.014, pipe: 2.3, rises: 0.3, tall: 1.3, gnarl: 0.3, points: 600, stems: 6, size: 0.078, count: 9000., each: 9, shoot: 0.10, hangs: 0.1, clumps: 0, ..oak },
         // A twisted trunk that forks low, and one flat dome of needles on top of all its limbs.
         "umbrella" => Habit { clear: 0.72, leader: 0.30, belly: 0.10, full: 0.5, thick: 0.036, pipe: 2.2, rises: 0.05, gnarl: 0.8, points: 2600, leaf: Leaf::Tuft, size: 0.25, count: 22000., each: 4, shoot: 0.022, hangs: -0.3, crown: Crown::Umbrella, twist: 1.2, roots: 0.22, ..oak },
         "cloud" => Habit { clear: 0.22, leader: 0.80, thick: 0.030, rises: 0.02, gnarl: 0.8, points: 1300, leaf: Leaf::Tuft, size: 0.21, count: 9000., each: 4, shoot: 0.018, hangs: -0.3, crown: Crown::Layers, twist: 0.7, roots: 0.12, ..oak },
@@ -140,6 +142,8 @@ struct Wood {
     from: Vec<u32>,
     /// Tips each one carries.
     carries: Vec<f64>,
+    /// Where its leaves stand together, how far each reaches and a number of its own.
+    clumps: Vec<(D3, f64, f64)>,
 }
 
 impl Wood {
@@ -181,8 +185,35 @@ fn wood(s: &Tree, h: &Habit) -> Wood {
             ([a.cos() * out + c[0], a.sin() * out + c[1], z], wide * (0.44 - 0.12 * t) * d.from(0.85, 1.15))
         }).collect()
     };
-    for _ in 0..h.points * 40 {
-        if pull.len() >= h.points { break }
+    // What a broad crown is made of: clumps of leaves near its skin, none too close to another, so light falls in between them.
+    let mut clumps: Vec<(D3, f64, f64)> = Vec::new();
+    if h.crown == Crown::Round && h.clumps > 0 {
+        let r = wide * (3.0 / h.clumps as f64).sqrt();
+        for turn in 0..h.clumps * 120 {
+            if clumps.len() >= h.clumps { break }
+            let p = [d.from(-1.3, 1.3) * wide, d.from(-1.3, 1.3) * wide, d.from(base, high)];
+            let (c, own, much) = (lean(p[2]), d.next(), d.next());
+            let p = [p[0] + c[0], p[1] + c[1], p[2]];
+            let out = within(p);
+            let own_r = r * (0.66 + 0.80 * much * much);
+            // Its skin first, then what room is left inside it.
+            if out > 1. - own_r * 0.45 / wide || out < if turn < h.clumps * 70 { 0.62 } else { 0.25 } { continue }
+            if clumps.iter().all(|(q, l, _)| long([(p[0] - q[0]), p[1] - q[1], (p[2] - q[2]) * 1.35]) > (own_r + l) * 0.72) { clumps.push((p, own_r, own)) }
+        }
+        // Each a low dome: most of its places lie on top of it, some round its rim, none under it.
+        let all: f64 = clumps.iter().map(|c| c.1 * c.1).sum();
+        for (c, r, _) in &clumps {
+            for _ in 0..(h.points as f64 * r * r / all.max(1e-9)).ceil() as usize {
+                let (a, z) = (d.from(0., TAU), d.from(-0.22, 1.));
+                let (flat, r) = ((1. - z * z).max(0.).sqrt(), r * d.from(0.62, 1.));
+                let p = [c[0] + a.cos() * flat * r, c[1] + a.sin() * flat * r, c[2] + z * r * 0.66];
+                if p[2] > base * 0.8 { pull.push(p) }
+            }
+        }
+    }
+    let points = if clumps.is_empty() { h.points } else { 0 };
+    for _ in 0..points * 40 {
+        if pull.len() >= points { break }
         match h.crown {
             Crown::Umbrella | Crown::Spread => {
                 // Nearly all of them right under the dome's skin: what carries it is bare below.
@@ -209,7 +240,7 @@ fn wood(s: &Tree, h: &Habit) -> Wood {
         // More of them near the light.
         if r < 1. && d.next() < 0.25 + 0.75 * r * r { pull.push(p) }
     }
-    let mut w = Wood { p: Vec::new(), from: Vec::new(), carries: Vec::new() };
+    let mut w = Wood { p: Vec::new(), from: Vec::new(), carries: Vec::new(), clumps };
     for i in 0..h.stems {
         // Up through the bare part, wandering.
         let (a, out) = (TAU * i as f64 / h.stems as f64 + d.from(-0.4, 0.4), if h.stems > 1 { wide * 0.10 } else { 0. });
@@ -299,6 +330,7 @@ fn wood(s: &Tree, h: &Habit) -> Wood {
         }
     }
     w.p.iter_mut().for_each(|p| p[2] *= h.tall);
+    w.clumps.iter_mut().for_each(|c| c.0[2] *= h.tall);
     w.carries = vec![0.; w.p.len()];
     for i in (0..w.p.len()).rev() {
         if kids[i].is_empty() { w.carries[i] = 1. }
@@ -349,9 +381,11 @@ fn roots(s: &Tree, h: &Habit) -> Vec<Limb> {
     let foot = s.high * h.thick;
     let n = 7 + (s.seed % 3) as usize;
     let turn = d.from(0., TAU);
+    // Asked for more they run farther, but never as far as the tree is high.
+    let reach = s.high * h.roots / (1. + 1.6 * h.roots);
     for i in 0..n {
         let a = turn + TAU * i as f64 / n as f64 + d.from(-0.3, 0.3);
-        let (long_, thick) = (s.high * h.roots * d.from(0.6, 1.25), foot * d.from(0.30, 0.46));
+        let (long_, thick) = (reach * d.from(0.6, 1.25), foot * d.from(0.30, 0.46));
         let mut grow = |from: D3, a: f64, long_: f64, thick: f64, d: &mut Dice| -> Vec<(D3, f64)> {
             let steps = 14;
             let (mut p, mut a, mut l) = (from, a, Limb { p: Vec::new(), r: Vec::new(), trunk: false });
@@ -364,7 +398,9 @@ fn roots(s: &Tree, h: &Habit) -> Vec<Limb> {
                 a += 0.34 * h.gnarl.min(1.2) * (t * 9. + w1).sin();
                 p = plus(p, [a.cos() * long_ / steps as f64, a.sin() * long_ / steps as f64, 0.]);
                 // Half out of the ground, now more and now less; its end goes in.
-                p[2] = (from[2] * (1. - t * 2.5).max(0.).powi(2)).max(0.) + r * (0.35 + 0.8 * (t * 13. + w2).sin()) - thick * 1.6 * t.powi(3);
+                p[2] = (from[2] * (1. - t * 2.5).max(0.).powi(2)).max(0.) + r * (0.35 + 0.8 * (t * 13. + w2).sin()) - thick * 1.6 * t.powi(3)
+                    // And always a little down: on a slope a level one would stand out into the air.
+                    - long_ * 0.17 * t.powf(1.5);
             }
             let kept = l.p.iter().copied().zip(l.r.iter().copied()).collect();
             out.push(l);
@@ -383,6 +419,21 @@ fn roots(s: &Tree, h: &Habit) -> Vec<Limb> {
 /// How much wind moves a place of the wood: nothing at the foot, all of it at a twig's end.
 fn swayed(s: &Tree, p: D3, r: f64, foot: f64) -> f32 {
     ((p[2] / s.high).clamp(0., 1.).powf(1.3) * (1. - (r / foot).min(1.).sqrt() * 0.9)) as f32
+}
+
+/// How deep the clefts in the bark of a kind are.
+fn cleft(kind: &str) -> f64 {
+    match kind { "oak" | "willow" | "dead" => 1., "poplar" | "pine" => 0.8, "maple" => 0.45, _ => 0. }
+}
+
+/// Old bark at a place round a stem and along it, 1 and more on its ribs, down to 0 in the clefts: long ribs that part and
+/// meet again, high all over but along lines, and each its own height.
+pub fn ribs([x, y]: [f64; 2], along: f64, r: f64, seed: u32) -> f64 {
+    let (wide, tall) = (0.085 + 0.05 * r.min(1.), 0.62);
+    let q = [(x / wide) as f32, (y / wide) as f32, (along / tall) as f32];
+    let n = |k: f32, x: u32| noise::smooth([q[0] * k, q[1] * k, q[2] * k], seed ^ x, [0; 3]) as f64;
+    let rib = 1. - (1. - (n(1., 21).abs() * 4.2).min(1.)).powi(2) * 0.75 - (1. - (n(2.1, 22).abs() * 3.4).min(1.)).powi(2) * 0.30;
+    rib - 0.8 + 0.5 * n(0.6, 23)
 }
 
 /// The wood as a skin, in fewer sides and shorter of twigs the farther it is seen from.
@@ -429,12 +480,24 @@ fn bark(s: &Tree, limbs: &[Limb], foot: f64, flare: f64, twist: f64, level: u8, 
                 (p, r) = (q, s);
             }
         }
+        // A thick stem near the ground is seen from an arm's length: its bark is ribs with deep clefts between them.
+        let split = if level > 0 || r[0] < 0.17 || p[0][2] > 5. || twist > 0. { 0. } else { cleft(&s.kind) * (0.010 + 0.028 * r[0].min(1.)) };
+        if split > 0. {
+            let (mut q, mut t) = (vec![p[0]], vec![r[0]]);
+            for i in 1..p.len() {
+                let l = long(minus(p[i], p[i - 1]));
+                let step = (0.075 + 0.035 * (p[i][2] - 2.5).max(0.)).min(1.5);
+                let n = (l / step).ceil().clamp(1., 400.) as usize;
+                for j in 1..=n { let f = j as f64 / n as f64; q.push(plus(times(p[i - 1], 1. - f), times(p[i], f))); t.push(r[i - 1] + (r[i] - r[i - 1]) * f) }
+            }
+            (p, r) = (q, t);
+        }
         let line = crate::model::curve::frames(&p, false, None);
         if line.len() != p.len() || p.len() < 2 { continue }
         let seg = (((4. + if l.trunk { 24. } else { 12. } * (r[0] / foot).sqrt()) * fold).round() as usize).clamp(3, 28);
         // What winds round itself is made of strands, and shows them.
         let wound = twist > 0. && level < 2 && r[0] > foot * 0.30;
-        let seg = if wound && level == 0 { seg.max(30) } else { seg };
+        let seg = if wound && level == 0 { seg.max(30) } else if split > 0. { ((TAU * r[0] / 0.030).round() as usize).clamp(seg, 220) } else { seg };
         let mut vs = vec![0f32];
         let around = TAU * r[0];
         for j in 1..=seg { vs.push((around * j as f64 / seg as f64) as f32) }
@@ -455,6 +518,9 @@ fn bark(s: &Tree, limbs: &[Limb], foot: f64, flare: f64, twist: f64, level: u8, 
                 r *= 1. + flare * ((-z * 0.9).exp() * (0.15 + 1.5 * lobe) + (-z * 0.28).exp() * 0.22 * (0.4 + lobe)) + 0.09 * noise::smooth([(a.cos() * 1.6) as f32, (a.sin() * 1.6) as f32, z as f32 * 0.35], s.seed as u32 ^ 5, [0; 3]) as f64;
             }
             let (sn, cs) = a.sin_cos();
+            if split > 0. {
+                r += split * ribs([cs * r, sn * r], f.run, r, s.seed as u32) * (r / 0.2).min(1.);
+            }
             small(plus(f.at, plus(times(f.x, cs * r), times(f.y, sn * r))))
         }).collect()).collect();
         k.rings(&rings, &us, &vs, false);
@@ -562,8 +628,20 @@ fn leaves(s: &Tree, h: &Habit, w: &Wood, level: u8) -> Leaves {
     }
     if spots.is_empty() { return out }
     let base = s.high * h.clear;
-    let scale = (s.high / if s.kind == "bush" { 1.4 } else { 9. }).powf(0.45);
-    let shoots = (h.count * s.leaves / h.each as f64).max(1.) as usize;
+    let broad = !w.clumps.is_empty();
+    // A tall tree has more leaves, not leaves like plates; past what a model should hold they grow to fill it all the same.
+    let (scale, more) = if broad && s.high > 9. { let l = (s.high / 9.).powf(0.22); (l, (s.high / 14.).powf(1.55)) } else { ((s.high / if s.kind == "bush" { 1.4 } else { 9. }).powf(0.45), if broad { 0.5 } else { 1. }) };
+    let most = 3.2_f64;
+    let (scale, more) = if more > most { (scale * (more / most).sqrt(), most) } else { (scale, more) };
+    let shoots = (h.count * more * s.leaves / h.each as f64).max(1.) as usize;
+    // The clump each spot stands in; one far from all of them stays bare, and one sees between them.
+    let mine: Vec<Option<(D3, f64, f64)>> = spots.iter().map(|(i, _)| w.clumps.iter().map(|c| { let e = minus(w.p[*i], c.0); (long([e[0], e[1], e[2] / h.tall.max(1.).sqrt()]) / c.1, *c) }).min_by(|a, b| a.0.total_cmp(&b.0)).filter(|c| c.0 < 1.45).map(|c| c.1)).collect();
+    if broad {
+        let mut k = 0;
+        spots.retain(|_| { k += 1; mine[k - 1].is_some() });
+    }
+    let mine: Vec<(D3, f64, f64)> = mine.into_iter().flatten().collect();
+    if spots.is_empty() { return out }
     for q in 0..shoots {
         // Every spot in turn, so that none is bare while another is full; the same ones from afar, less of them.
         let (i, end) = spots[(q * 7919) % spots.len()];
@@ -572,12 +650,16 @@ fn leaves(s: &Tree, h: &Habit, w: &Wood, level: u8) -> Leaves {
         // A flat crown is lit as one dome, from its middle far below.
         let axis: D3 = match h.crown { Crown::Umbrella => [s.lean[0], s.lean[1], base - s.wide * 0.35], Crown::Layers => [p[0] * 0.7, p[1] * 0.7, p[2] - s.wide * 0.16], _ => [s.lean[0] * 0.5, s.lean[1] * 0.5, base + (p[2] - base) * 0.55] };
         let out_way = way(minus(p, axis));
+        // One of a clump is lit as a part of its dome, which is a part of the crown.
+        let clump = mine.get((q * 7919) % spots.len());
+        let out_way = clump.map_or(out_way, |c| way(plus(times(way(minus(p, [c.0[0], c.0[1], c.0[2] - c.1 * 0.45])), 0.8), times(out_way, 0.45))));
         let any = way([d.from(-1., 1.), d.from(-1., 1.), d.from(-0.7, 1.)]);
         let mut dir = way(plus(plus(times(own, 0.5 + end), times(out_way, 0.45)), plus(times(any, 1.15 - end * 0.7), [0., 0., 0.12])));
         let shoot = s.high * h.shoot * d.from(0.6, 1.15);
         let start = plus(p, times(any, s.high * 0.004));
         let keep = d.next() < share;
         let phase = d.next() as f32;
+        let phase = clump.map_or(phase, |c| c.2 as f32 * 0.55 + phase * 0.45);
         let sway = 0.35 + 0.4 * (p[2] / s.high).clamp(0., 1.) as f32;
         // Down the shoot, which hangs as it goes.
         let n = h.each;

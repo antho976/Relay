@@ -45,12 +45,12 @@ impl Default for Look {
     }
 }
 
-pub const NAMES: [&str; 54] = [
+pub const NAMES: [&str; 56] = [
     "stone", "limestone", "sandstone", "granite", "marble", "slate", "concrete", "plaster", "brick", "wood", "steel", "iron", "brass", "bronze", "copper", "gold", "mail", "paint", "leather", "cloth", "silk", "satin",
     "clay", "ceramic", "porcelain", "lacquer", "wax", "bone", "plastic", "rubber", "skin", "hair", "rust", "earth",
     "bark", "leaf", "grass", "moss", "snow", "crystal", "rope", "land",
     "flesh", "fang", "horn", "eyeball",
-    "crag", "turf", "scree", "sand", "mud", "snowfield", "masonry", "dripstone",
+    "crag", "turf", "scree", "sand", "mud", "snowfield", "masonry", "dripstone", "litter", "cobbles",
 ];
 
 /// What `kind=` may be, by material.
@@ -789,12 +789,15 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
             let pores = o.fine(o.pattern(Kind::Cracks, 0.0013, 101)).step(0.03, 0.4);
             // The dead skin on top is thin, grey and yellow; the blood under it is red, and nearer in some places.
             let top = shade(c, 1.0, 0.16);
+            // What it wanders to was seen on fair skin; on a darker one each is as much darker.
+            let as_dark = ((0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 0.34).min(1.);
+            let tone = |s: &str| h(s).map(|x| x * as_dark);
             let blood = sum(vec![(o.fbm(0.05, 102), 0.7), (o.cloud(0.011, 0.62, 0.3, 108), 0.45), (o.cloud(0.0024, 0.6, 0., 110), 0.25)]);
             // Oil comes up in patches; between them it is dry.
             let oil = sum(vec![(o.fbm(0.06, 103), 0.8), (o.cloud(0.014, 0.62, 0.2, 111), 0.5)]);
             vec![
                 o.on("skin", Layer {
-                    color: Some(Paint::Ramp(blood, vec![to(top, h("#8f3527"), 0.42), to(top, h("#a34a38"), 0.17), top, to(top, h("#d9bb8c"), 0.16), to(top, h("#e6cfae"), 0.32)])),
+                    color: Some(Paint::Ramp(blood, vec![to(top, tone("#8f3527"), 0.42), to(top, tone("#a34a38"), 0.17), top, to(top, tone("#d9bb8c"), 0.16), to(top, tone("#e6cfae"), 0.32)])),
                     rough: Some(between(oil.clone().step(0.68, 0.34), r - 0.17, r + 0.10) + (o.cloud(0.0034, 0.68, 0., 109) + Field::Num(-0.5)) * 0.22),
                     metal: Some(Field::Num(0.)),
                     height: Some(pores.clone() * 9e-5 + o.fbm(0.012, 104) * 1.6e-4 + o.cloud(0.0036, 0.6, 0.2, 112) * 9e-5),
@@ -802,9 +805,9 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
                 }),
                 stain([0.82, 0.66, 0.6], pores.step(0.5, 0.) * 0.4),
                 // Blood nearer the skin where it is thin, and in its folds.
-                Layer { color: one(to(top, h("#a03c2e"), 0.45)), mask: Some((Field::Thin(0.02) * 0.45 + Field::Cavity(0.02) * 0.4).step(0., 1.2)), ..Default::default() },
+                Layer { color: one(to(top, tone("#a03c2e"), 0.45)), mask: Some((Field::Thin(0.02) * 0.45 + Field::Cavity(0.02) * 0.4).step(0., 1.2)), ..Default::default() },
                 // Threads of it, and small red places.
-                Layer { color: one(to(top, h("#9c3a33"), 0.5)), mask: Some(o.grit(0.0032, 0.35, 113).step(0.40, 0.20) * o.cloud(0.03, 0.55, 0.3, 105).step(0.46, 0.70) * 0.34), ..Default::default() },
+                Layer { color: one(to(top, tone("#9c3a33"), 0.5)), mask: Some(o.grit(0.0032, 0.35, 113).step(0.40, 0.20) * o.cloud(0.03, 0.55, 0.3, 105).step(0.46, 0.70) * 0.34), ..Default::default() },
                 // Freckles and what the sun left: of every size, most of them faint.
                 Layer { color: one(to(c, h("#5a3019"), 0.55)), mask: Some(Field::Noise(Pattern { share: 0.20, warp: 0.35, seed: l.seed + 106, ..Pattern::new(Kind::Spots, 0.006) }).step(0., 0.9) * o.cloud(0.05, 0.6, 0.3, 107).step(0.40, 0.75) * (0.55 * wear)), ..Default::default() },
                 stain(h("#8f6a58"), o.grime(0.02) * 0.7),

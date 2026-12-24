@@ -195,6 +195,34 @@ pub fn draw(ask: &Ask) -> Result<Made, String> {
     Ok(Made { pictures, told, preview: png(&data, wide), film })
 }
 
+/// For a game's own shader, square pictures `one` wide at those steps of the air, `cols` beside each other: how much light
+/// gets to it, its own light hot and warm (the root of twice each), and how much of it is there. `on`: how much of it is
+/// left in a picture.
+pub(crate) fn numbers(ask: &Ask, steps: &[usize], cols: usize, one: usize, on: impl Fn(usize) -> f32) -> Vec<u8> {
+    let (win, _) = window(ask);
+    let side = cols * one;
+    let mut out = vec![0u8; side * steps.len().div_ceil(cols) * one * 4];
+    // A game shows it larger than it is: places finer than two of its pixels are not seen.
+    ask.plume((one * 2).div_ceil(3)).blow(steps, &[], |i, cloud, _| {
+        for (j, p) in look(&cloud, ask, on(i), win, [one; 2]).iter().enumerate() {
+            let t = 1. / p.there.max(1e-3);
+            let [r, up, back, l, down, front] = p.six.map(|s| s * t);
+            // Mostly from above, and from no side more than from the other: the game says where its light is.
+            let light = if p.there < 1e-3 { 0.6 } else { up * 0.40 + front * 0.19 + (r + l) * 0.15 + down * 0.06 + back * 0.05 };
+            let at = ((i / cols * one + j / one) * side + i % cols * one + j % one) * 4;
+            let four = [light, (p.fire[0] * 2.).sqrt(), (p.fire[1] * 2.).sqrt(), p.there];
+            out[at..at + 4].copy_from_slice(&four.map(|x| (x.clamp(0., 1.) * 255. + 0.5) as u8));
+        }
+    });
+    out
+}
+
+/// How wide a square picture of a kind is, how high, and how far it goes under its source, in the air's own measure.
+pub(crate) fn card(ask: &Ask) -> [f32; 3] {
+    let (win, _) = window(ask);
+    [win.size[0], win.size[1], -win.lo[1]]
+}
+
 /// All that a kind is seen in, and the shape of its frames: one wide to so many high, or the other way.
 fn window(ask: &Ask) -> (Window, [usize; 2]) {
     let [side, up, down] = super::usual(&ask.kind).fills;

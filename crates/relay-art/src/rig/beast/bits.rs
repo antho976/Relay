@@ -1,5 +1,7 @@
 //! What is hard on a beast and has no skin: teeth, claws, horns. Each is a tube along a line, thin at its end.
 
+use super::head::Head;
+use crate::rig::human::field::Field;
 use crate::rig::human::skin::Skin;
 use relay_mesh::math::{add, cross, dot, mul, sub, unit, V3};
 
@@ -37,6 +39,32 @@ pub fn spike(at: V3, way: V3, bend: V3, long: f32, r: [f32; 2], rows: usize, sid
     let line: Vec<V3> = (0..=rows).map(|i| { let t = i as f32 / rows as f32; add(at, add(mul(way, long * t), mul(bend, long * t * t))) }).collect();
     let r: Vec<[f32; 2]> = (0..=rows).map(|i| { let t = i as f32 / rows as f32; let k = (1. - t.powf(1.6)).max(0.04); [r[0] * k, r[1] * k] }).collect();
     tube(&line, &r, bend, sides)
+}
+
+/// The whiskers of the left side: four rows of stiff hairs in the pad of the upper lip, the hindmost the
+/// longest, out and back and hanging a little; and for each point the place its hair stands in.
+pub fn whiskers(f: &Field, h: &Head, seed: u32, rows: usize) -> (Skin, Vec<V3>) {
+    let (mut s, mut roots) = (Skin::default(), Vec::new());
+    let (l, whole) = (h.long, h.of.whisk * h.long);
+    if whole <= 0. { return (s, roots) }
+    let (from, to) = (h.corner() + (h.front() - h.corner()) * 0.52, h.front() - 0.075);
+    for row in 0..4 {
+        // Short ones are few.
+        for k in 0..if h.of.whisk < 0.3 { 3 } else { 5 - row / 2 } {
+            let own = |i: u32| crate::hide::marks::chance(seed ^ 0x3157, (row * 8 + k) as u32 * 4 + i);
+            let on = (k as f32 + 0.35 * (row % 2) as f32) / if h.of.whisk < 0.3 { 2.4 } else { 4. };
+            let t = from + (to - from) * on.min(1.);
+            let u = h.lips_at(t) + (0.034 + 0.026 * row as f32) * (1. - 0.25 * on);
+            let at = f.onto(h.p(h.side(t, u), t, u), 0.003, 0.05);
+            let long = whole * (1. - 0.52 * on) * (0.80 + 0.35 * own(0)) * if row == 0 || row == 3 { 0.72 } else { 1. };
+            let way = unit(h.way(1., -0.34 - 0.30 * own(1), 0.10 * (row as f32 - 1.5) - 0.06 + 0.10 * (own(2) - 0.5)));
+            let bend = h.way(0.02, -0.16, -0.12 - 0.12 * own(3));
+            let one = spike(sub(at, mul(way, 0.012 * l)), way, bend, long + 0.012 * l, [0.0021 * l; 2], rows, 3);
+            roots.extend(vec![at; one.at.len()]);
+            join(&mut s, one);
+        }
+    }
+    (s, roots)
 }
 
 pub fn join(to: &mut Skin, s: Skin) {

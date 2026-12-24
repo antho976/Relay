@@ -269,7 +269,7 @@ impl Scene {
         self.hair.as_ref().and_then(|h| h.first(o, d, 0., far.unwrap_or(f32::MAX))).map(|m| m.t).or(far)
     }
 
-    /// What of a light gets from `o` along `d`, and whether glass was on the way.
+    /// What of a light gets from `o` along `d`, and whether glass was on the way that a path would not go straight through.
     pub(super) fn open(&self, o: V3, d: V3, far: f32, caustics: bool, when: f32) -> (V3, bool) {
         let (mut left, glass) = self.unblocked(o, d, far, caustics, when);
         if let Some(h) = self.hair.as_ref().filter(|_| most(left) > 0.) {
@@ -296,7 +296,7 @@ impl Scene {
             let mat = &self.mats[f.mat as usize];
             let mut lets = [0.; 3];
             if mat.glass > 0. && !caustics {
-                glass = true;
+                glass |= !mat.pane();
                 let [a, b, c] = self.corners_of(m, when);
                 let c = dot(unit(cross(sub(b, a), sub(c, a))), d);
                 let once = fresnel(c, mat.ior);
@@ -950,8 +950,8 @@ impl Scene {
             if p.front { t.inside.put(p.mat) } else { t.inside.take(p.mat) }
         }
         if b.glass && clear {
-            // Still the same look, or the same aim, gone on through it.
-            t.through = t.last.is_some();
+            // Still the same look, or the same aim, gone on through it. Past a flat pane that finds what aiming does, and they share it.
+            if on || !self.mats[p.mat as usize].pane() { t.through = t.last.is_some() }
             t.eye &= !on;
         } else {
             (t.eye, t.through) = (false, false);

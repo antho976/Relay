@@ -8,7 +8,7 @@ use crate::star_tex::color;
 use crate::starlib::*;
 use starlark::values::Heap;
 
-pub const NAMES: &[&str] = &["kind", "height", "bulk", "muscle", "age", "legs", "neck", "head", "muzzle", "ears", "tail", "claws", "fur", "horns", "wings", "tris", "seed"];
+pub const NAMES: &[&str] = &["kind", "height", "bulk", "muscle", "age", "legs", "neck", "head", "muzzle", "ears", "tail", "claws", "fur", "hair", "horns", "wings", "tris", "seed"];
 
 /// What the call says over its kind's usual.
 pub fn beast<'v>(b: &Bound<'v>) -> anyhow::Result<BeastRecipe> {
@@ -40,6 +40,11 @@ pub fn beast<'v>(b: &Bound<'v>) -> anyhow::Result<BeastRecipe> {
         anyhow::bail!("beast() `tris` is 6000 at least: a mouth, two eyes and four feet need them. For fewer, done(lods=[.3]) thins the whole");
     }
     r.seed = b.uint("seed", 1, 0)?;
+    r.solid = match b.string("hair", "strands")?.as_str() {
+        "strands" => false,
+        "solid" => true,
+        w => anyhow::bail!("beast() `hair` is \"strands\", grown as it is painted, or \"solid\", locks of mesh as a drawn game has, not {w:?}"),
+    };
     Ok(r)
 }
 

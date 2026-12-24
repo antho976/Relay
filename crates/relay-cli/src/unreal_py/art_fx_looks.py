@@ -227,14 +227,31 @@ float4 a = Texture2DSample(Film, FilmSampler, (q + float2(fmod(one, 8), floor(on
 float4 k = lerp(a * a, b * b, at - one) * float4(4, 2.5, 0.5, 0.8);  // the film_full of its facts
 float3 blue = More.w > 0.5 ? float3(0.05, 0.2, 1) : X.E * 1.3;
 float soft = saturate((Behind - Ahead) / max(length(across) * 0.03, 0.2));
-return float4((X.C * k.r + X.M * k.g + X.E * k.b + blue * k.a) * Glow * soft, (1 - exp(-0.35 * (k.r * 0.3 + k.g + k.b))) * soft);"""
+return float4((X.C * k.r + X.M * k.g + X.E * k.b + blue * k.a) * Glow * soft, (1 - exp(-0.8 * (k.r * 0.3 + k.g + k.b))) * soft);"""
 
 # A puff of its smoke, dark, and lit from below by what it comes from. More: how old, how much of it, how high it began.
 FX_SMOKE = """float2 p = (UV - 0.5) * 2; float r = length(p), age = More.x;
 float2 o = float2(Luck * 7.3, Luck * 3.1);
 float n = X.Of(Texture2DSample(Flow, FlowSampler, UV * 0.16 + o + float2(0, Clock * 0.03)).r), m = X.Of(Texture2DSample(Flow, FlowSampler, UV * 0.31 - o + float2(Clock * 0.02, 0)).g);
-float a = saturate(1 - X.S(0.25, 1, r + 0.3 * n + 0.16 * m)) * X.S(0, 0.2, age) * pow(1 - age, 1.3) * saturate(More.y * 0.5) * saturate((Behind - Ahead) / 10);
+float a = saturate(1 - X.S(0.25, 1, r + 0.3 * n + 0.16 * m)) * X.S(0, 0.2, age) * pow(1 - age, 1.3) * saturate(More.y * 0.5) * saturate((Behind - Ahead) / 10) * saturate((1 - r) * 4);
 return float4((0.11 + X.M * 0.3 * pow(1 - age, 6)) * a, a);"""
+
+# The cloud of an explosion, a film of 64 pictures that go by quickly at first: how lit it is, its own light hot and warm,
+# and how much of it is there. The game lights its smoke, and what burns in it gives its own light. More: how far along it
+# is, the power its pictures go by, and within how many cm of the ground it goes, which would cut it on a line.
+FX_BOOM = """float at = pow(saturate(More.x), 1 / More.y) * 63, k = floor(at); float2 c = clamp(UV, 0.004, 0.996);
+float4 A = Texture2DSample(Film, FilmSampler, (float2(fmod(k, 8), floor(k / 8)) + c) / 8), B = Texture2DSample(Film, FilmSampler, (float2(fmod(min(k + 1, 63), 8), floor(min(k + 1, 63) / 8)) + c) / 8), T = lerp(A, B, at - k);
+float3 fire = (X.C * T.g * T.g + X.M * T.b * T.b) * 2.5 * Glow;
+"""
+FX_BLAST = FX_BOOM + """float glows = 1 - exp(-1.2 * max(fire.r, max(fire.g, fire.b)));
+return float4(float3(0.17, 0.15, 0.14) * 3.0 * T.r, max(T.a, glows) * X.S(0, 1, (Behind - Ahead) / More.z));"""
+FX_BLAST_FIRE = FX_BOOM + "return fire;"
+# Smoke or dust that something draws behind it or throws up: a soft card, torn at its edge, that the game lights. More: how
+# old it is.
+FX_PUFF = """float2 p = (UV - 0.5) * 2, o = float2(Luck * 7.3, Luck * 3.1); float r = length(p);
+float n = X.Of(Texture2DSample(Flow, FlowSampler, UV * 0.13 + o).r), m = X.Of(Texture2DSample(Flow, FlowSampler, UV * 0.29 - o + float2(Clock * 0.02, 0)).g);
+float a = saturate(1 - X.S(0.2, 1, r + (0.28 * n + 0.16 * m) * (0.4 + More.x)));
+return float4(Main.rgb * (0.75 + 0.35 * saturate(0.5 - p.y * 0.5 + 0.3 * n)), a * Main.a * saturate((Behind - Ahead) / 10) * saturate((1 - r) * 4));"""
 
 # Over the skin and clothes of a body, as the Overlay Material of the mesh: flame that climbs what faces aside.
 FX_AURA = """float t = Clock * Speed, rim = 1 - saturate(abs(dot(Normal, normalize(Eye))));
@@ -291,7 +308,7 @@ FX_LOOKS = {"Leaf": ("sprite lit leaf", ["Shapes"], FX_LEAF), "Fleck": ("sprite 
             "Orb": ("sprite over through", ["Skin", "Flow"], FX_ORB), "Shield": ("sprite through hit", ["Cells", "Flow"], FX_SHIELD), "Beam": ("ribbon", ["Threads", "Flow"], FX_BEAM), "Stream": ("ribbon", ["Threads", "Flow"], FX_STREAM),
             "Trail": ("ribbon", ["Threads"], FX_TRAIL), "Bolt": ("sprite", ["Bolts"], FX_BOLT), "Ring": ("sprite", ["Signs", "Flow"], FX_RING), "Curtain": ("ribbon", ["Flow"], FX_CURTAIN), "Star": ("sprite", ["Flow"], FX_STAR),
             "Wisp": ("sprite", ["Wisps", "Flow"], FX_WISP), "Spark": ("sprite", [], FX_SPARK), "Flame": ("sprite over lean", ["Film"], FX_FLAME), "Smoke": ("sprite over", ["Flow"], FX_SMOKE),
-            "Aura": ("mesh", ["Flow"], FX_AURA)}
+            "Aura": ("mesh", ["Flow"], FX_AURA), "Blast": ("sprite lit burns", ["Film"], FX_BLAST, FX_BLAST_FIRE), "Puff": ("sprite lit puff", ["Flow"], FX_PUFF)}
 
 
 # How far off a look of water takes what is behind it, in the height of its card.
@@ -317,6 +334,16 @@ def fx_lit(m, look, on, new, link, rgb, alpha, given, raw):
 
     if "wet" not in on:
         edit.connect_material_property(rgb, "", P.MP_BASE_COLOR)
+        if "burns" in on or "puff" in on:
+            edit.connect_material_property(number("Roughness", 1.0, 450), "", P.MP_ROUGHNESS)
+            edit.connect_material_property(alpha, "", P.MP_OPACITY)
+            if "burns" in on:
+                # As bright to look at whatever the light, as all that glows here.
+                eye = new(unreal.MaterialExpressionEyeAdaptationInverse, 100, 700)
+                link(said("Burns", FX_WORDS + FX_LOOKS[look][3], 700, **given), "", eye, "LightValueInput")
+                link(number("SameInAnyLight", 1.0, 850), "", eye, "AlphaInput")
+                edit.connect_material_property(eye, "", P.MP_EMISSIVE_COLOR)
+            return
         edit.connect_material_property(number("Roughness", 0.6, 450), "", P.MP_ROUGHNESS)
         if "leaf" not in on:
             edit.connect_material_property(alpha, "", P.MP_OPACITY)
@@ -349,7 +376,7 @@ return Behind * pow(clamp(Tint, 0.004, 0.995), length(N) * Deep) * (1 - 0.5 * si
 
 def fx_look(look, pictures):
     """M_FX_<look>: made, or drawn anew where it stands when it is of an older make and nobody changed it."""
-    on, reads, code = FX_LOOKS[look]
+    on, reads, code = FX_LOOKS[look][:3]
     name = "M_FX_" + look
     path = FX + name
     m = load(path, "material") if asset_exists(path) else None

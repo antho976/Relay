@@ -499,7 +499,7 @@ impl Engine {
         for g in &crate::groom::all_of(r) {
             // On a beast it is of the colour its paint has where it grows, unless the call says another.
             let paint = r.beast.as_deref().filter(|_| !g.look.said && g.on.is_none()).and_then(|b| {
-                let name = if g.kind == "mane" { "Hair" } else { "Skin" };
+                let name = if g.kind == "mane" { "Hair" } else { "Head" };
                 let own = r.texture.as_ref().and_then(|t| t.mats.iter().find(|m| m.0 == name).map(|m| m.1.clone()));
                 own.or_else(|| crate::tex::hide::body(b, &Default::default()).ok()?.into_iter().find(|m| m.0 == name).map(|m| m.1))
             });
