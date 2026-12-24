@@ -8,7 +8,7 @@
 //! `sound.credits_a_day`.
 use std::sync::Arc;
 
-use gpui::{AnyElement, Context, Div, FontWeight, SharedString, Window, div, prelude::*, px, rgb};
+use gpui::{AnyElement, Context, Div, FontWeight, ScrollHandle, SharedString, Window, div, prelude::*, px, rgb};
 use gpui_component::Sizable as _;
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement as _;
@@ -18,7 +18,6 @@ use serde_json::{Value, json};
 use crate::chat::key;
 use crate::icons::icon;
 use crate::link::{Link, Refused};
-use crate::kits::{switch_bar, switch_tab};
 use crate::shell::EFFORTS;
 use crate::theme::*;
 
@@ -40,13 +39,14 @@ pub fn asks_of(stored: &Value) -> usize {
 #[derive(Clone, Copy, PartialEq)]
 enum Menu {
     Model,
+    Effort,
     Place,
     Threads,
     Idle,
     Asks,
 }
 
-/// The pages of Settings, one at a time behind a switch.
+/// The sections of Settings, one after another down the page.
 #[derive(Clone, Copy, PartialEq)]
 enum Section {
     Look,
@@ -73,7 +73,11 @@ pub struct Settings {
     /// Claude Code as `provider.list` knows it.
     claude: Value,
     menu: Option<Menu>,
-    section: Section,
+    /// The sections are one page: where it is scrolled to, and the section a press on its name
+    /// went to, which stays the one marked until the page is scrolled by hand (the last ones
+    /// cannot reach the top).
+    scroll: ScrollHandle,
+    went: Option<Section>,
     error: Option<String>,
     /// `error` is a read's that failed: the next read that succeeds takes it away. A refused
     /// setting's reason stays through the read its refusal starts.
@@ -182,17 +186,35 @@ pub fn place_of(v5: &Value) -> &'static str {
     if v5["new"]["worktree"] == "primary" { "primary" } else { "new" }
 }
 
+/// A part of a section, named.
 fn label(text: &'static str) -> Div {
-    div().pt(px(20.)).pb(px(4.)).text_size(px(12.)).text_color(rgb(INK3)).child(text)
+    div().pt(px(18.)).pb(px(2.)).text_size(px(13.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(INK2)).child(text)
 }
 
-/// One setting: what it is, a line about it when it needs one, and its control at the right.
+/// One setting: what it is and a line about it when it needs one, in a narrow column, and its
+/// control right beside them. The column is as wide on every row, so the controls line up.
 fn row(title: impl Into<SharedString>, note: Option<String>, control: impl IntoElement) -> Div {
-    div().w_full().min_h(px(44.)).py(px(8.)).flex().items_center().gap(px(24.))
-        .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.))
-            .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).child(title.into()))
-            .children(note.map(|note| div().text_size(px(12.)).text_color(rgb(INK3)).child(SharedString::from(note)))))
+    div().w_full().min_h(px(66.)).py(px(10.)).flex().items_center().gap(px(40.))
+        .child(div().w(px(310.)).flex_shrink(1.).min_w(px(150.)).flex().flex_col().gap(px(2.))
+            .child(div().text_size(px(14.5)).line_height(px(21.)).font_weight(FontWeight::MEDIUM).child(title.into()))
+            .children(note.map(|note| div().text_size(px(13.)).line_height(px(19.)).text_color(rgb(INK2)).child(SharedString::from(note)))))
         .child(div().flex_none().child(control))
+}
+
+/// A key that stands by itself on the page: on a ground of its own, so it reads as one.
+fn pressable(key: gpui::Stateful<Div>) -> gpui::Stateful<Div> {
+    key.h(px(34.)).px(px(12.)).text_size(px(14.)).text_color(rgb(INK)).bg(rgb(CARD))
+}
+
+/// A field on the page, `wide` across, on the ground the keys have.
+fn boxed(state: &gpui::Entity<InputState>, wide: f32) -> Div {
+    div().w(px(wide)).h(px(34.)).px(px(4.)).flex().items_center().rounded(px(8.)).bg(rgb(CARD)).text_size(px(14.))
+        .child(Input::new(state).appearance(false).context_menu(crate::fields::menu(state)))
+}
+
+/// What an accent is called.
+fn called(hex: u32) -> &'static str {
+    ACCENTS.iter().position(|accent| *accent == hex).map_or("", |at| ["Orange", "Yellow", "Green", "Blue", "Purple", "White"][at])
 }
 
 impl Settings {
@@ -211,7 +233,7 @@ impl Settings {
                 settings.store_credits(window, cx);
             }
         });
-        let mut settings = Settings { link, v5: Value::Null, threads: 2, asks: Value::Null, models: Value::Null, claude: Value::Null, menu: None, section: Section::Look, error: None, read_failed: false, reading: false, stale: false, name, _named: named, read_once: false,
+        let mut settings = Settings { link, v5: Value::Null, threads: 2, asks: Value::Null, models: Value::Null, claude: Value::Null, menu: None, scroll: ScrollHandle::new(), went: None, error: None, read_failed: false, reading: false, stale: false, name, _named: named, read_once: false,
             projects: Vec::new(), kept: Vec::new(), removed: Vec::new(), projects_stale: true, sure: None,
             workspaces: Vec::new(), workspace: None, address, cloning: false,
             eleven: Value::Null, sound_stale: true, secret, replacing: false, saving: false, credits, _credited: credited };
@@ -339,6 +361,7 @@ impl Settings {
                             settings.workspace = workspaces.first().map(|(id, _)| *id);
                         }
                         (settings.projects, settings.kept, settings.removed, settings.workspaces) = (projects, kept, removed, workspaces);
+                        settings.go();
                     }
                     Err(refused) => settings.error = Some(refused.words()),
                 }
@@ -414,33 +437,31 @@ impl Settings {
     fn projects_section(&self, cx: &mut Context<Self>) -> Div {
         let home = std::env::var("HOME").ok();
         let sure = |key: &str| self.sure.as_ref().filter(|(at, _)| at == key).map(|(_, says)| says.clone());
-        let mut section = div().w_full().flex().flex_col().child(label("Projects"));
+        let mut section = div().w_full().flex().flex_col();
         // A repository from its address, into a workspace: what v4's Clone did.
         if !self.workspaces.is_empty() {
             let named = self.workspaces.iter().find(|(id, _)| Some(*id) == self.workspace).map_or(String::new(), |(_, name)| name.clone());
-            let mut field = div().w_full().flex().items_center().gap(px(8.)).child(div().flex_1().min_w_0().child(Input::new(&self.address)));
+            let clone = if self.cloning { pressable(key("clone", "Cloning…")) } else { pressable(key("clone", "Clone")).on_click(cx.listener(|settings, _, window, cx| settings.clone_repository(window, cx))) };
+            let field = div().flex().items_center().gap(px(8.)).child(boxed(&self.address, 250.)).child(clone);
+            section = section.child(row("Clone a repository", Some(format!("Into {named}, as a new project. Paste its address.")), field));
             if self.workspaces.len() > 1 {
-                let picks: Vec<(i64, String)> = self.workspaces.clone();
-                let mut keys = div().flex().flex_none().gap(px(4.));
-                for (at, (id, name)) in picks.into_iter().enumerate() {
+                let mut keys = div().flex().flex_wrap().gap(px(4.));
+                for (at, (id, name)) in self.workspaces.clone().into_iter().enumerate() {
                     let on = Some(id) == self.workspace;
-                    let pick = key(("into", at), name).when(on, |key| key.bg(rgb(crate::theme::SELECTED)));
-                    keys = keys.child(pick.on_click(cx.listener(move |settings, _, _, cx| {
+                    keys = keys.child(pressable(key(("into", at), name)).when(on, |key| key.bg(rgb(SELECTED))).on_click(cx.listener(move |settings, _, _, cx| {
                         settings.workspace = Some(id);
                         cx.notify();
                     })));
                 }
-                field = field.child(keys);
+                section = section.child(row("Workspace", Some("Where a cloned repository goes".into()), keys));
             }
-            let clone = if self.cloning { key("clone", "Cloning…") } else { key("clone", "Clone").on_click(cx.listener(|settings, _, window, cx| settings.clone_repository(window, cx))) };
-            section = section.child(row("Clone a repository", Some(format!("Into {named}, as a new project. Paste its address.")), clone)).child(field);
         }
         for (at, (id, name, path)) in self.projects.iter().enumerate() {
             let id = *id;
             let asked = sure(&format!("remove:{id}"));
             let control = match asked {
-                None => key(("remove", at), "Remove").on_click(cx.listener(move |settings, _, window, cx| settings.ask_remove(id, window, cx))),
-                Some(_) => key(("remove", at), "Remove it").on_click(cx.listener(move |settings, _, window, cx| settings.project_op("project.remove", json!({"project_id": id, "force": true}), window, cx))),
+                None => pressable(key(("remove", at), "Remove")).on_click(cx.listener(move |settings, _, window, cx| settings.ask_remove(id, window, cx))),
+                Some(_) => pressable(key(("remove", at), "Remove it")).on_click(cx.listener(move |settings, _, window, cx| settings.project_op("project.remove", json!({"project_id": id, "force": true}), window, cx))),
             };
             section = section.child(row(name.clone(), Some(asked.unwrap_or_else(|| folder(path, home.as_deref()))), control));
         }
@@ -454,12 +475,12 @@ impl Settings {
             let control = match sure(&key_of) {
                 None => {
                     let says = if dirty { "Its changes not committed are lost with it. Press again to remove it." } else { "Press again to remove it; its branch stays." }.to_string();
-                    key(("kept", at), "Remove").on_click(cx.listener(move |settings, _, _, cx| {
+                    pressable(key(("kept", at), "Remove")).on_click(cx.listener(move |settings, _, _, cx| {
                         settings.sure = Some((key_of.clone(), says.clone()));
                         cx.notify();
                     }))
                 }
-                Some(_) => key(("kept", at), "Remove it").on_click(cx.listener(move |settings, _, window, cx| {
+                Some(_) => pressable(key(("kept", at), "Remove it")).on_click(cx.listener(move |settings, _, window, cx| {
                     settings.project_op("worktree.remove", json!({"project_id": project, "path": path, "discard_changes": dirty}), window, cx)
                 })),
             };
@@ -471,7 +492,7 @@ impl Settings {
         }
         for (at, removed) in self.removed.iter().enumerate() {
             let (backup, id) = (removed.backup.clone(), removed.project_id);
-            let control = key(("restore", at), "Bring back").on_click(cx.listener(move |settings, _, window, cx| {
+            let control = pressable(key(("restore", at), "Bring back")).on_click(cx.listener(move |settings, _, window, cx| {
                 settings.project_op("project.restore", json!({"backup_path": backup, "project_id": id}), window, cx)
             }));
             section = section.child(row(removed.name.clone(), Some(format!("{}, removed {}", folder(&removed.path, home.as_deref()), removed.when.get(..10).unwrap_or(&removed.when))), control));
@@ -562,8 +583,10 @@ impl Settings {
         self.v5["tell"][key].as_bool().unwrap_or(true)
     }
 
-    fn switch(&self, id: &'static str, path: &'static str, on: bool, cx: &mut Context<Self>) -> Switch {
-        Switch::new(id).small().checked(on).on_click(cx.listener(move |settings, on: &bool, window, cx| settings.set(path, json!(*on), window, cx)))
+    /// A switch, and beside it which way it is.
+    fn switch(&self, id: &'static str, path: &'static str, on: bool, cx: &mut Context<Self>) -> Div {
+        div().h(px(34.)).flex().items_center().gap(px(12.)).child(Switch::new(id).large().checked(on).on_click(cx.listener(move |settings, on: &bool, window, cx| settings.set(path, json!(*on), window, cx))))
+            .child(div().text_size(px(14.)).font_weight(FontWeight::MEDIUM).text_color(rgb(if on { INK } else { INK2 })).child(if on { "On" } else { "Off" }))
     }
 
     /// A key that says what is chosen and opens the choices under it.
@@ -578,7 +601,7 @@ impl Settings {
                 .children(choices);
             crate::theme::dropped("choices", card)
         });
-        div().child(crate::theme::drops(key(id, chosen).child(icon("chevron-down", 12, INK3)), open, cx.listener(move |settings, open: &bool, _, cx| {
+        div().child(crate::theme::drops(pressable(key(id, chosen)).child(icon("chevron-down", 13, INK2)), open, cx.listener(move |settings, open: &bool, _, cx| {
             settings.menu = if *open { None } else { Some(which) };
             cx.notify();
         }))).children(card)
@@ -592,30 +615,40 @@ impl Settings {
             .into_any_element()
     }
 
+    /// The same for a list of the model or the effort, as under a chat's field.
+    fn offered(&self, id: &'static str, which: Menu, label: String, offers: Vec<crate::chat::Offer>, on: Option<usize>, cx: &mut Context<Self>) -> Div {
+        let path = if which == Menu::Model { "v5.new.model" } else { "v5.new.effort" };
+        let rows = offers.into_iter().enumerate().map(|(at, offer)| {
+            crate::chat::offer_row((id, at), &offer, on == Some(at)).w(px(250.)).on_click(cx.listener(move |settings, _, window, cx| settings.set(path, json!(offer.sent), window, cx))).into_any_element()
+        }).collect();
+        self.chooser(id, which, label, rows, cx)
+    }
+
     fn look(&self, cx: &mut Context<Self>) -> Div {
         let (accent, text) = (accent_of(&self.v5), text_of(&self.v5));
-        let mut swatches = div().flex().items_center().gap(px(4.));
+        let mut swatches = div().ml(px(-6.)).flex().items_center().gap(px(2.));
         for (at, hex) in ACCENTS.into_iter().enumerate() {
             // The one chosen wears a ring, so it reads without telling the colours apart.
-            swatches = swatches.child(div().id(("accent", at)).size(px(28.)).flex().items_center().justify_center().rounded_full().cursor_pointer()
+            swatches = swatches.child(div().id(("accent", at)).size(px(34.)).flex().items_center().justify_center().rounded_full().cursor_pointer()
                 .border_2().border_color(if hex == accent { rgb(INK2) } else { clear() }).tab_index(0).focus_visible(ring_in)
-                .child(div().size(px(16.)).rounded_full().bg(rgb(hex)))
+                .child(div().size(px(22.)).rounded_full().bg(rgb(hex)))
                 .on_click(cx.listener(move |settings, _, window, cx| settings.set("v5.look.accent", json!(format!("#{hex:06X}")), window, cx))));
         }
+        let swatches = swatches.child(div().ml(px(8.)).text_size(px(14.)).text_color(rgb(INK2)).child(called(accent)));
         let mut sizes = div().p(px(3.)).rounded(px(10.)).bg(rgb(CARD)).flex().items_center().gap(px(2.));
         for (at, name) in ["Small", "Normal", "Large"].into_iter().enumerate() {
             let on = at == text;
-            sizes = sizes.child(div().id(("size", at)).h(px(28.)).px(px(12.)).flex().items_center().rounded(px(7.)).text_size(px(13.)).cursor_pointer()
+            sizes = sizes.child(div().id(("size", at)).h(px(30.)).px(px(16.)).flex().items_center().rounded(px(7.)).text_size(px(14.)).cursor_pointer()
                 .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in)
-                .text_color(rgb(if on { INK } else { INK2 })).when(on, |seg| seg.bg(rgb(SELECTED)).font_weight(FontWeight::MEDIUM)).when(!on, |seg| seg.hover(|s| s.text_color(rgb(INK))))
+                .text_color(rgb(if on { INK } else { INK2 })).when(on, |seg| seg.bg(rgb(SELECTED)).font_weight(FontWeight::MEDIUM)).hover(|s| s.text_color(rgb(INK)))
                 .child(name)
                 .on_click(cx.listener(move |settings, _, window, cx| settings.set("v5.look.text", json!(SIZES[at]), window, cx))));
         }
         let (named, picture) = me_of(&self.v5);
         let pictured = picture.is_some();
         let picture_keys = div().flex().items_center().gap(px(8.))
-            .child(avatar(&named, picture.as_deref(), 32.))
-            .child(key("picture", if pictured { "Change" } else { "Choose a picture" }).on_click(cx.listener(|_, _, window, cx| {
+            .child(avatar(&named, picture.as_deref(), 40.))
+            .child(pressable(key("picture", if pictured { "Change" } else { "Choose a picture" })).on_click(cx.listener(|_, _, window, cx| {
                 let asked = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Choose".into()) });
                 cx.spawn_in(window, async move |this, cx| {
                     if let Ok(Ok(Some(paths))) = asked.await
@@ -627,43 +660,29 @@ impl Settings {
             })))
             .children(pictured.then(|| key("unpicture", "Remove").on_click(cx.listener(|settings, _, window, cx| settings.set("v5.me.picture", Value::Null, window, cx)))));
         div().w_full().flex().flex_col()
-            .child(row("Your name", Some("Shown at the foot of the side list.".into()),
-                div().w(px(220.)).h(px(32.)).px(px(4.)).flex().items_center().rounded(px(8.)).bg(rgb(CARD)).text_size(px(13.))
-                    .child(Input::new(&self.name).appearance(false).context_menu(crate::fields::menu(&self.name)))))
-            .child(row("Picture", Some("Your initial, until you choose one.".into()), picture_keys))
-            .child(row("Accent", Some("Marks what needs you, and nothing else.".into()), swatches))
-            .child(row("Text size", Some("Chats, files and the terminal.".into()), sizes))
+            .child(row("Your name", Some("Shown at the foot of the side list".into()),
+                boxed(&self.name, 280.)))
+            .child(row("Picture", Some("Your initial shows until you choose one".into()), picture_keys))
+            .child(row("Accent", Some("Marks what needs you, and nothing else".into()), swatches))
+            .child(row("Text size", Some("Chats, files and the terminal".into()), sizes))
     }
 
     fn tell(&self, cx: &mut Context<Self>) -> Div {
         div().w_full().flex().flex_col()
-            .child(row("A chat needs me", Some("A permission, a question or a choice.".into()), self.switch("needs", "v5.tell.needs", self.on("needs"), cx)))
-            .child(row("A chat is done", Some("Its turn is over. Nothing is said while this window is in front.".into()), self.switch("done", "v5.tell.done", self.on("done"), cx)))
-            .child(row("While I play", Some("Hold everything until the game closes, then say it once.".into()), self.switch("hold", "v5.tell.hold", self.on("hold"), cx)))
+            .child(row("When a chat needs you", Some("It has a question or cannot go on".into()), self.switch("needs", "v5.tell.needs", self.on("needs"), cx)))
+            .child(row("When a chat is done", Some("It finished what you asked, and this window is not in front".into()), self.switch("done", "v5.tell.done", self.on("done"), cx)))
+            .child(row("Hold while a game is open", Some("You are told once the game closes".into()), self.switch("hold", "v5.tell.hold", self.on("hold"), cx)))
     }
 
     fn new_chats(&self, cx: &mut Context<Self>) -> Div {
         // A stored model Claude Code no longer offers is the person's default.
-        let (model, effort) = (crate::chat::chosen(self.v5["new"]["model"].as_str()), picked(EFFORTS, &self.v5["new"]["effort"]));
-        let mine = crate::chat::default_model();
-        let named = |name: String, sent: &Option<String>| match (sent, &mine) {
-            (None, Some(mine)) => format!("{name} ({mine})"),
-            _ => name,
-        };
-        let choices = crate::chat::choices();
-        let name = choices.iter().find(|(_, sent)| *sent == model).map_or_else(|| choices[0].0.clone(), |(name, sent)| named(name.clone(), sent));
-        let chosen = match EFFORTS[effort] {
-            (_, None) => name,
-            (effort, _) if model.is_none() && mine.is_none() => format!("{effort} effort"),
-            (effort, _) => format!("{} \u{b7} {effort}", model.as_deref().map_or_else(|| mine.clone().unwrap_or_default(), crate::chat::model_name)),
-        };
-        let takes = crate::chat::efforts_for(model.as_deref());
-        let mut models: Vec<AnyElement> = choices.into_iter().enumerate().map(|(at, (name, sent))| {
-            let on = sent == model;
-            self.choice(("model", at), named(name, &sent), on, "v5.new.model", json!(sent), cx)
-        }).collect();
-        models.push(div().px(px(10.)).pt(px(10.)).pb(px(4.)).text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(INK3)).child("Effort").into_any_element());
-        models.extend(EFFORTS.iter().enumerate().filter(|(_, one)| takes.contains(one)).map(|(at, (name, sent))| self.choice(("effort", at), *name, at == effort, "v5.new.effort", json!(sent), cx)));
+        let (model, effort) = (crate::chat::chosen(self.v5["new"]["model"].as_str()), EFFORTS[picked(EFFORTS, &self.v5["new"]["effort"])].1);
+        let (models, efforts) = (crate::chat::models_offered(), crate::chat::efforts_offered(model.as_deref()));
+        let (on, on_effort) = (crate::chat::offer_on(&models, model.as_deref(), crate::chat::model_name), crate::chat::offer_on(&efforts, effort, crate::chat::effort_name));
+        let named = model.as_deref().map(crate::chat::model_name).or_else(crate::chat::default_model).unwrap_or_else(|| "Default model".into());
+        let runs_on = div().flex().items_center().gap(px(8.))
+            .child(self.offered("model", Menu::Model, named, models, on, cx))
+            .child(self.offered("effort", Menu::Effort, crate::chat::effort_label(effort), efforts, on_effort, cx));
 
         let place = place_of(&self.v5);
         let places = PLACES.iter().enumerate().map(|(at, (name, sent))| self.choice(("place", at), *name, *sent == place, "v5.new.worktree", json!(sent), cx)).collect();
@@ -682,10 +701,10 @@ impl Settings {
         });
 
         div().w_full().flex().flex_col()
-            .child(row("Model", None, self.chooser("model", Menu::Model, chosen, models, cx)))
-            .child(row("Where code work happens", Some("A worktree keeps each chat's changes apart.".into()), self.chooser("place", Menu::Place, place_name.to_string(), places, cx)))
+            .child(row("Model and effort", Some("What a new chat starts with".into()), runs_on))
+            .child(row("Where code work happens", Some("A worktree keeps each chat's changes apart".into()), self.chooser("place", Menu::Place, place_name.to_string(), places, cx)))
             .children(asks)
-            .child(row("Agents use while I play", Some(format!("Of {all} processor threads.")), self.chooser("threads", Menu::Threads, said(self.threads), threads, cx)))
+            .child(row("While a game is open, agents use", Some(format!("Of this PC's {all} processor threads")), self.chooser("threads", Menu::Threads, said(self.threads), threads, cx)))
     }
 }
 
@@ -767,7 +786,7 @@ impl Settings {
             .children(self.models["server_error"].as_str().map(|error| div().py(px(4.)).text_size(px(12.)).text_color(rgb(HELD)).child(SharedString::from(error.to_string()))));
         for (at, model) in models.iter().enumerate().filter(|(_, model)| model["present"] == true) {
             let loaded = running.is_some() && running == model["id"].as_str();
-            let control = div().when(loaded, |control| control.child(key(("unload", at), "Unload").on_click(cx.listener(|settings, _, window, cx| settings.unload(window, cx)))));
+            let control = div().when(loaded, |control| control.child(pressable(key(("unload", at), "Unload")).on_click(cx.listener(|settings, _, window, cx| settings.unload(window, cx)))));
             section = section.child(row(model["name"].as_str().unwrap_or_default().to_string(), Some(model_note(model, running, ready)), control));
         }
         if models.iter().any(|model| model["present"] == true) {
@@ -827,8 +846,6 @@ impl Settings {
     /// Sound: the ElevenLabs key, saved, replaced and removed but never shown, and what agents may
     /// spend with it a day.
     fn sound(&self, cx: &mut Context<Self>) -> Div {
-        let boxed = |state: &gpui::Entity<InputState>, wide: f32| div().w(px(wide)).h(px(32.)).px(px(4.)).flex().items_center().rounded(px(8.)).bg(rgb(CARD)).text_size(px(13.))
-            .child(Input::new(state).appearance(false).context_menu(crate::fields::menu(state)));
         let section = div().w_full().flex().flex_col();
         // Asked, and not answered yet: what is saved is not known.
         if !self.eleven.is_object() {
@@ -839,7 +856,7 @@ impl Settings {
         let mut keys = div().flex().items_center().gap(px(8.));
         if !saved || self.replacing {
             let word = if self.saving { "Checking" } else { "Save" };
-            keys = keys.child(boxed(&self.secret, 220.)).child(key("eleven-save", word).on_click(cx.listener(|settings, _, window, cx| settings.save_secret(window, cx))));
+            keys = keys.child(boxed(&self.secret, 220.)).child(pressable(key("eleven-save", word)).on_click(cx.listener(|settings, _, window, cx| settings.save_secret(window, cx))));
             if saved {
                 keys = keys.child(key("eleven-keep", "Cancel").on_click(cx.listener(|settings, _, window, cx| {
                     settings.drop_secret(window, cx);
@@ -847,7 +864,7 @@ impl Settings {
                 })));
             }
         } else {
-            keys = keys.child(key("eleven-replace", "Replace").on_click(cx.listener(|settings, _, _, cx| {
+            keys = keys.child(pressable(key("eleven-replace", "Replace")).on_click(cx.listener(|settings, _, _, cx| {
                 (settings.replacing, settings.sure) = (true, None);
                 cx.notify();
             })));
@@ -864,6 +881,21 @@ impl Settings {
             .children(saved.then(|| row("Credits a day", Some(day_note(&self.eleven)), boxed(&self.credits, 120.))))
     }
 
+    /// Every section the engine answers for, in the order they stand on the page.
+    fn sections(&self) -> Vec<(Section, &'static str)> {
+        [(Section::Look, "Look"), (Section::Told, "Being told"), (Section::New, "New chats"), (Section::Answers, "Models"), (Section::Sound, "Sound"), (Section::Projects, "Projects")]
+            .into_iter().filter(|(which, _)| *which != Section::Answers || self.has_answers()).collect()
+    }
+
+    /// Scrolls to the section a press went to: again when a section that was read since made the
+    /// page longer, which is when one near its end can reach the top. Look is where the page
+    /// begins, its name over it.
+    fn go(&self) {
+        if let Some(at) = self.went.and_then(|went| self.sections().iter().position(|(which, _)| *which == went)) {
+            self.scroll.scroll_to_top_of_item(if at == 0 { 0 } else { at + 1 });
+        }
+    }
+
     /// Claude Code and the models of this PC are there to set only when the engine says so.
     fn has_answers(&self) -> bool {
         self.claude.is_object() || self.models["models"].is_array()
@@ -875,44 +907,67 @@ impl Render for Settings {
         if self.stale {
             self.read(window, cx);
         }
-        if self.section == Section::Projects && self.projects_stale {
+        let sections = self.sections();
+        // The one at the top of the view, and those in view at all: as the page was last laid out.
+        let view = self.scroll.bounds();
+        let laid: Vec<_> = (0..sections.len()).map(|at| self.scroll.bounds_for_item(at + 1)).collect();
+        let offset = self.scroll.offset().y;
+        let top = laid.iter().rposition(|bounds| bounds.is_some_and(|bounds| bounds.top() + offset <= view.top() + px(120.))).unwrap_or(0);
+        let here = self.went.filter(|went| sections.iter().any(|(which, _)| which == went)).unwrap_or(sections[top].0);
+        let seen = |which: Section| sections.iter().zip(&laid).any(|((one, _), bounds)| *one == which && bounds.is_some_and(|bounds| bounds.top() + offset < view.bottom() && bounds.bottom() + offset > view.top()));
+        // Read once they are looked at: ElevenLabs answers the one, a folder's every worktree the other.
+        if self.projects_stale && seen(Section::Projects) {
             self.read_projects(window, cx);
         }
-        if self.section == Section::Sound && self.sound_stale {
+        if self.sound_stale && seen(Section::Sound) {
             self.read_sound(window, cx);
         }
-        let answers = self.has_answers();
-        let section = if self.section == Section::Answers && !answers { Section::Look } else { self.section };
-        let mut bar = switch_bar();
-        for (at, (which, name)) in [(Section::Look, "Look"), (Section::Told, "Being told"), (Section::New, "New chats"), (Section::Answers, "Models"), (Section::Sound, "Sound"), (Section::Projects, "Projects")].into_iter().enumerate() {
-            if which == Section::Answers && !answers {
-                continue;
-            }
-            bar = bar.child(switch_tab(("section", at), name, which == section).on_click(cx.listener(move |settings, _, window, cx| {
-                if settings.section == Section::Sound {
-                    settings.drop_secret(window, cx);
-                }
-                (settings.section, settings.menu) = (which, None);
-                // What the plan has left is asked for each time it is looked at.
-                settings.sound_stale = which == Section::Sound;
-                cx.notify();
-            })));
+        let names = div().w(px(168.)).flex_none().pt(px(88.)).flex().flex_col().gap(px(2.)).children(sections.iter().enumerate().map(|(at, (which, name))| {
+            let (which, on) = (*which, *which == here);
+            div().id(("section", at)).h(px(36.)).px(px(12.)).flex().items_center().rounded(px(8.)).cursor_pointer()
+                .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in)
+                .text_size(px(14.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(if on { INK } else { INK2 }))
+                .when(on, |key| key.bg(rgb(SELECTED))).hover(move |s| s.bg(rgb(if on { SELECTED } else { HOVER })).text_color(rgb(INK)))
+                .child(*name)
+                .on_click(cx.listener(move |settings, _, _, cx| {
+                    (settings.went, settings.menu) = (Some(which), None);
+                    settings.go();
+                    cx.notify();
+                }))
+        }));
+        let bodies: Vec<AnyElement> = sections.iter().enumerate().map(|(at, (which, name))| {
+            let body = match which {
+                Section::Look => self.look(cx),
+                Section::Told => self.tell(cx),
+                Section::New => self.new_chats(cx),
+                Section::Answers => self.answers(cx),
+                Section::Sound => self.sound(cx),
+                Section::Projects => self.projects_section(cx),
+            };
+            div().w_full().flex_none().pt(px(if at == 0 { 20. } else { 30. })).pb(px(24.)).when(at > 0, |section| section.border_t_1().border_color(edge()))
+                .child(div().pb(px(6.)).text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).child(*name))
+                .child(body).into_any_element()
+        }).collect();
+        // The first is laid out before anything can be said to be in view: draw once more, then.
+        if laid.first().is_none_or(Option::is_none) {
+            cx.on_next_frame(window, |_, _, cx| cx.notify());
         }
-        let head = div().w_full().flex().items_center().gap(px(12.))
-            .child(div().flex_1().text_size(px(22.)).font_weight(FontWeight::SEMIBOLD).child("Settings"))
-            .child(bar);
-        let body = match section {
-            Section::Look => self.look(cx),
-            Section::Told => self.tell(cx),
-            Section::New => self.new_chats(cx),
-            Section::Answers => self.answers(cx),
-            Section::Sound => self.sound(cx),
-            Section::Projects => self.projects_section(cx),
-        };
-        div().id("settings").size_full().overflow_y_scrollbar().p(px(36.)).flex().flex_col().gap(px(24.))
-            .child(head)
-            .children(self.error.clone().map(|error| div().w_full().text_size(px(12.5)).text_color(rgb(HELD)).child(SharedString::from(error))))
-            .child(body)
+        let page = div().id("settings").size_full().overflow_y_scroll().track_scroll(&self.scroll).pt(px(16.)).pb(px(60.)).pr(px(24.)).flex().flex_col()
+            .on_scroll(cx.listener(|settings, _, _, cx| {
+                settings.went = None;
+                cx.notify();
+            }))
+            .child(div().flex_none().text_size(px(26.)).line_height(px(36.)).font_weight(FontWeight::SEMIBOLD).child("Settings")
+                .children(self.error.clone().map(|error| div().pt(px(6.)).text_size(px(13.)).line_height(px(19.)).font_weight(FontWeight::NORMAL).text_color(rgb(HELD)).child(SharedString::from(error)))))
+            .children(bodies);
+        // The list of sections gives way first where there is no room for both.
+        let wide = view.size.width == px(0.) || f32::from(window.viewport_size().width) >= 1080.;
+        div().size_full().flex().justify_center().gap(px(40.)).px(px(24.))
+            .children(wide.then_some(names))
+            .child(div().relative().flex_1().max_w(px(720.)).h_full().min_w_0()
+                // Taken hold of, the scrollbar moves the page by hand too.
+                .capture_any_mouse_down(cx.listener(|settings, event: &gpui::MouseDownEvent, _, _| if event.position.x > settings.scroll.bounds().right() - px(16.) { settings.went = None }))
+                .child(page).vertical_scrollbar(&self.scroll))
     }
 }
 

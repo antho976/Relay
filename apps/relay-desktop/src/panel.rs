@@ -25,13 +25,6 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-/// A section's name, with what it comes to at the right.
-pub fn heading(label: &'static str, right: impl Into<SharedString>) -> Div {
-    div().w_full().h(px(34.)).pt(px(8.)).flex().items_center().gap(px(8.)).text_size(px(12.)).text_color(rgb(INK3))
-        .child(div().flex_1().child(label))
-        .child(div().flex_none().font_family(MONO).text_size(px(11.5)).child(right.into()))
-}
-
 /// A section's name in small uppercase, in the muted ink, and what it comes to after it as
 /// typed: `caps("This chat", " · 14 m")`.
 pub fn caps(label: &str, rest: &str) -> Div {
@@ -142,6 +135,8 @@ pub struct Panel {
     /// The chat works in a folder of the person's: one with no folder has no changes, files or
     /// terminal to show.
     folder: bool,
+    /// Its strip ends at the window's corner, and leaves the window's own keys their room.
+    pub corner: bool,
     /// What is in view: a tab alone, or one of the person's pages.
     shown: Key,
     /// What the person chose, or the chat's agent asked for: what the next chat's panel opens
@@ -188,7 +183,7 @@ impl Panel {
             cx.observe_global::<Laid>(|panel, cx| panel.laid(cx)),
         ];
         let mut panel = Panel {
-            link, chat, project, folder, shown: key, chosen: key, settled: false, guessed: false, draws: None, work: None, moved: false,
+            link, chat, project, folder, corner: false, shown: key, chosen: key, settled: false, guessed: false, draws: None, work: None, moved: false,
             design: None, changes: None, agents: None, files: None, terminal: None, phone: None, menu: None, naming: None, resized: false, width: Rc::default(), _heard: heard,
         };
         // A key this chat can have none of (a page gone, Files in a chat with no folder) is Agents here.
@@ -749,10 +744,12 @@ impl Panel {
         let kept = layout(cx).clone();
         let keys = kept.strip(|tab| self.has(tab), self.shown);
         let terminal = kept.tabs(self.shown).contains(&Tab::Terminal) && self.terminal.is_some();
-        // Keys not in view are their icons alone when the room for the keys does not take them
-        // all; when even those do not fit, the keys scroll.
-        let wanted: f32 = keys.iter().map(|key| key_width(&kept, *key, window)).sum::<f32>() + 2. * keys.len().saturating_sub(1) as f32;
-        let small = self.width.get() > 0. && wanted > self.width.get();
+        // When the room for the keys does not take them all whole, they are their names alone:
+        // a name says more than an icon. When it takes not even those, the keys not in view are
+        // their icons alone, and at last the keys scroll.
+        let wanted = |drawn: Drawn| keys.iter().map(|key| key_width(&kept, *key, drawn, window)).sum::<f32>() + 2. * keys.len().saturating_sub(1) as f32;
+        let room = self.width.get();
+        let drawn = if room <= 0. || wanted(Drawn::Whole) <= room { Drawn::Whole } else if wanted(Drawn::Names) <= room { Drawn::Names } else { Drawn::Icons };
         let (measured, me) = (self.width.clone(), cx.entity().downgrade());
         let mut row = div().id("keys").relative().flex_1().min_w_0().h_full().flex().items_center().gap(px(2.)).overflow_x_scroll()
             .child(canvas(move |bounds, _, cx| {
@@ -767,6 +764,7 @@ impl Panel {
             let open = self.menu == Some(Menu::On(key));
             if let (Key::Page(id), Some((_, field, _))) = (key, self.naming.as_ref().filter(|naming| Key::Page(naming.0) == key)) {
                 row = row.child(div().id(("naming", id)).w(px(180.)).h(px(28.)).px(px(4.)).flex().flex_none().items_center().rounded(px(8.)).bg(rgb(SELECTED)).text_size(px(13.))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .capture_key_down(cx.listener(|panel, event: &gpui::KeyDownEvent, _, cx| {
                         if event.keystroke.key == "escape" {
                             panel.naming = None;
@@ -777,7 +775,7 @@ impl Panel {
                     .child(Input::new(field).appearance(false).context_menu(crate::fields::menu(field))));
                 continue;
             }
-            let mut pressed = key_of(&kept, key, on, small && !on, open)
+            let mut pressed = key_of(&kept, key, on, if on && drawn == Drawn::Icons { Drawn::Whole } else { drawn }, open)
                 .on_click(cx.listener(move |panel, _, window, cx| {
                     panel.menu = None;
                     panel.show(key, cx);
@@ -796,13 +794,15 @@ impl Panel {
             if let Key::Tab(tab) = key {
                 pressed = pressed.on_drag(Moved(tab), |moved, _, _, cx| cx.new(|_| moved.clone()));
             }
-            row = row.child(div().relative().flex_none().child(pressed)
+            row = row.child(div().relative().flex_none().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(pressed)
                 .children(open.then(|| div().absolute().top_full().left_0().child(dropped(("on-key", key_id(key)), self.card(key, false, cx))))));
         }
-        let mut strip = div().id("strip").w_full().h(px(44.)).flex_none().flex().items_center().gap(px(2.)).px(px(8.)).group("strip").child(row);
+        // The strip moves the window by its empty room: each key on it keeps its press, or the
+        // desktop takes the pointer before the key hears the release.
+        let mut strip = crate::shell::moves(div().id("strip")).w_full().h(px(crate::shell::BAR)).flex_none().flex().items_center().gap(px(2.)).pl(px(10.)).pr(px(if self.corner { crate::shell::CORNER } else { 8. })).group("strip").child(row);
         // A terminal can have a window of its own: the key for it ends the strip.
         if terminal {
-            strip = strip.child(corner("apart", "external-link", "Open the terminal in its own window").on_click(cx.listener(|panel, _, _, cx| {
+            strip = strip.child(corner("apart", "external-link", "Open the terminal in its own window").on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).on_click(cx.listener(|panel, _, _, cx| {
                 if let Some(terminal) = panel.terminal.take() {
                     Own::open(terminal, &panel.chat, cx);
                     cx.notify();
@@ -820,7 +820,7 @@ impl Panel {
                 cx.notify();
             }));
         let more = if open || self.menu.is_some() { more } else { more.invisible().group_hover("strip", |key| key.visible()) };
-        strip.child(div().relative().flex_none().child(more)
+        strip.child(div().relative().flex_none().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(more)
             .children(open.then(|| div().absolute().top_full().right_0().child(dropped("together", self.card(self.shown, true, cx))))))
     }
 
@@ -921,22 +921,31 @@ fn line(at: usize, stacked: bool) -> Stateful<Div> {
         .child(div().bg(edge()).group_hover("line", |seen| seen.bg(edge2())).when(stacked, |seen| seen.w_full().h(px(1.))).when(!stacked, |seen| seen.h_full().w(px(1.))))
 }
 
+/// How much of a key of the strip is drawn, as the room allows.
+#[derive(Clone, Copy, PartialEq)]
+enum Drawn {
+    Whole,
+    Names,
+    Icons,
+}
+
 /// How wide a key is drawn with its name (`key_of`), measured in the window's font: to know
 /// whether the strip takes them all.
-fn key_width(layout: &Layout, key: Key, window: &Window) -> f32 {
+fn key_width(layout: &Layout, key: Key, drawn: Drawn, window: &Window) -> f32 {
     let icons = layout.tabs(key).len().clamp(1, 3) as f32;
     let glyphs = 16. * icons + 2. * (icons - 1.);
     let mut font = gpui::font(SANS);
     font.weight = FontWeight::MEDIUM;
     let label = layout.label(key);
     let run = TextRun { len: label.len(), font, color: rgb(INK).into(), background_color: None, underline: None, strikethrough: None };
-    22. + glyphs + 7. + f32::from(window.text_system().shape_line(SharedString::from(label), px(13.), &[run], None).width).min(220.)
+    22. + if drawn == Drawn::Names { 0. } else { glyphs + 7. } + f32::from(window.text_system().shape_line(SharedString::from(label), px(13.), &[run], None).width).min(220.)
 }
 
 /// A key of the strip: a tab's icon and name, or a page's tabs' icons and its name, on a ground
-/// when it is in view. Small, a key is its icons alone, named under the pointer unless its list
+/// when it is in view. As its icons alone, a key is named under the pointer unless its list
 /// is open (`open`), which would hide the list's head.
-fn key_of(layout: &Layout, key: Key, on: bool, small: bool, open: bool) -> Stateful<Div> {
+fn key_of(layout: &Layout, key: Key, on: bool, drawn: Drawn, open: bool) -> Stateful<Div> {
+    let small = drawn == Drawn::Icons;
     let label = layout.label(key);
     let ink = if on { INK } else { INK3 };
     let glyphs = div().flex().flex_none().items_center().gap(px(2.)).children(layout.tabs(key).into_iter().take(3).map(|tab| icon(tab.glyph(), 16, ink)));
@@ -948,8 +957,8 @@ fn key_of(layout: &Layout, key: Key, on: bool, small: bool, open: bool) -> State
         .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in)
         .text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(rgb(if on { INK } else { INK2 }))
         .when(on, |key| key.bg(rgb(SELECTED)))
-        .when(!on, |key| key.hover(|s| s.bg(rgb(HOVER)).text_color(rgb(INK))))
-        .child(glyphs)
+        .hover(move |s| s.bg(rgb(if on { SELECTED } else { HOVER })).text_color(rgb(INK)))
+        .when(drawn != Drawn::Names, |key| key.child(glyphs))
         .when(!small, |key| key.child(div().max_w(px(220.)).truncate().child(SharedString::from(label.clone()))))
         .when(small && !open, |key| key.tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(label.clone()).build(window, cx)))
 }

@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory(prefix="relay launcher ") as directory:
     # and XDG_DATA_HOME points into the fixture, so the user's own launcher is never touched.
     (root / "scripts").mkdir()
     (root / "scripts/install-native-desktop.py").write_text(
-        "import sys\nwith open('desktop-installs', 'a') as f:\n    f.write(sys.argv[1] + '\\n')\n")
+        "import sys\nwith open('desktop-installs', 'a') as f:\n    f.write('+'.join(sys.argv[1:]) + '\\n')\n")
     binaries = root / "target/debug"
     binaries.mkdir(parents=True)
     fake_bin = root / "bin"
@@ -74,7 +74,8 @@ esac
     assert failure.returncode == 1 and "fixture-start-failure" in failure.stderr
     assert (root / "windows").read_text() == windows, "must not open after failure"
 
-    # `--v5`: the same engine, reused, and v5's window in place of v4's; no desktop entry.
+    # `--v5`: the same engine, reused, and v5's window in place of v4's, with a desktop
+    # entry of its own.
     (root / "ready").touch()
     starts = (root / "starts").read_text()
     installs_before = (root / "desktop-installs").read_text() if (root / "desktop-installs").exists() else ""
@@ -82,9 +83,10 @@ esac
     assert (root / "windows").read_text().endswith("v5 dev\n")
     assert (root / "starts").read_text() == starts, "--v5 must reuse the running engine"
     after = (root / "desktop-installs").read_text() if (root / "desktop-installs").exists() else ""
-    assert after == installs_before, "--v5 must not repoint v4's desktop entry"
+    assert after == installs_before + "dev+--v5\n", "--v5 keeps its own desktop entry current, and never v4's"
     assert launch("--v5", "test").returncode == 0
     assert (root / "windows").read_text().endswith("v5 test\n")
+    assert (root / "desktop-installs").read_text() == after, "only the dev instance may repoint the desktop entry"
     assert launch("--v5", "--v5").returncode == 2
     assert launch("--v5", RELAY_SESSION="agent").returncode == 2, "an agent may not open a window"
     windows = (root / "windows").read_text()

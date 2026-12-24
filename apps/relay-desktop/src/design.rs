@@ -20,19 +20,18 @@
 //! (`relay_bus::design::draft`): the edits its markup stands for, run on a copy of the page,
 //! every time more of it arrives. The call's answer, and the page read again, take its place.
 use crate::canvas::{Fonts, Paint, Picture};
-use crate::changes::ago;
 use crate::chat::model_name;
 use crate::icons::icon;
 use crate::link::Link;
-use crate::panel::{heading, quiet};
+use crate::panel::quiet;
 use crate::terminal::corner;
 use crate::solids::{Job, Playing, Solids, said};
 use crate::theme::*;
 use gpui::{
-    AnyWindowHandle, App, Bounds, Context, Div, Entity, FocusHandle, Focusable, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
-    RenderImage, ScrollEvent, SharedString, Subscription, WeakEntity, Window, anchored, canvas, deferred, div, font, outline, prelude::*, px, relative, rgb, size,
+    AnyWindowHandle, App, Bounds, Context, Div, Entity, FocusHandle, Focusable, FontWeight, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
+    RenderImage, ScrollEvent, SharedString, Subscription, WeakEntity, Window, anchored, canvas, deferred, div, font, img, outline, prelude::*, px, relative, rgb, size,
 };
-use gpui_component::input::{InputEvent, Textarea, TextareaState};
+use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement as _;
 use relay_bus::design::{Node, NodeKind, Styles, draft};
 use relay_bus::ops::chat::ChatView;
@@ -178,6 +177,33 @@ struct Shown {
 
 /// The id of a design that is not made yet: the page a first drawing is shown on.
 const UNMADE: i64 = 0;
+/// A design's small picture in the list, and how many designs are listed before the older ones.
+const THUMB: (f32, f32) = (92., 52.);
+const NEWEST: usize = 14;
+
+/// The designs apart by the app each is of: its title's first word, when that names one of the
+/// project's `apps` ("Avex app icon" and `apps/avex`; "Relay v5: one page" and `relay-desktop`).
+/// The apps in the order their newest design stands, the rest under "Other", last. Each with
+/// where its titles are in `titles`.
+fn by_app(titles: &[&str], apps: &[String]) -> Vec<(String, Vec<usize>)> {
+    let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
+    let mut rest = Vec::new();
+    for (at, title) in titles.iter().enumerate() {
+        let word: String = title.trim_start().chars().take_while(|c| c.is_alphanumeric()).collect();
+        let names = |app: &String| app.split(['-', '_', '.']).next().is_some_and(|first| first.eq_ignore_ascii_case(&word));
+        if word.is_empty() || !apps.iter().any(names) {
+            rest.push(at);
+        } else if let Some((_, rows)) = groups.iter_mut().find(|(name, _)| name.eq_ignore_ascii_case(&word)) {
+            rows.push(at);
+        } else {
+            groups.push((word, vec![at]));
+        }
+    }
+    if !rest.is_empty() {
+        groups.push(("Other".into(), rest));
+    }
+    groups
+}
 
 pub struct Design {
     link: Arc<Link>,
@@ -189,6 +215,15 @@ pub struct Design {
     of: Option<i64>,
     projects: Vec<(i64, String)>,
     choosing: bool,
+    /// The folders of the listed project's `apps/`, once read: what tells its designs apart.
+    apps: Option<(i64, Vec<String>)>,
+    /// What is searched for in the list, with the window its field was made in; whether the older
+    /// designs are listed; and each design's small picture with the revision it is of, none where
+    /// the engine drew nothing, while some are made.
+    search: Option<(AnyWindowHandle, Entity<InputState>, Subscription)>,
+    older: bool,
+    thumbs: HashMap<i64, (i64, Option<Arc<RenderImage>>)>,
+    picturing: bool,
     shown: Option<Shown>,
     /// The list is asked for though a design is open.
     picking: bool,
@@ -381,10 +416,16 @@ impl Design {
             ]);
         });
         let mut design = Design {
-            link, chat: chat.clone(), list: Vec::new(), of: None, projects: Vec::new(), choosing: false, shown: None, picking: false, error: None, reading: false, reads: 0, stale: false, fonts: None,
+            link, chat: chat.clone(), list: Vec::new(), of: None, projects: Vec::new(), choosing: false, apps: None, search: None, older: false, thumbs: HashMap::new(), picturing: false, shown: None, picking: false, error: None, reading: false, reads: 0, stale: false, fonts: None,
             camera: Rc::new(Cell::new(Camera::default())), fit: Rc::new(Cell::new(None)), drew: None, goes: None, draft: None, writes: false, spot: Rc::new(Cell::new(None)), press: None, focus: cx.focus_handle(), field: None, drawn_in: None,
             solids: Rc::default(), turning: None, hovered: None, part: None, clips: None, scrubs: None, slider: Rc::default(), waits: false,
         };
+        // The small pictures' textures go with the tab.
+        cx.on_release(|design, cx| {
+            for picture in design.thumbs.drain().filter_map(|(_, (_, picture))| picture) {
+                cx.drop_image(picture, None);
+            }
+        }).detach();
         match open {
             Some((id, layer)) => design.go(id, layer, cx),
             None => design.read(None, cx),
@@ -439,6 +480,7 @@ impl Design {
         let chosen = open.as_ref().is_some_and(|(_, page)| page.is_some());
         let (link, project, session) = (self.link.clone(), self.of.unwrap_or(self.chat.project_id), self.chat.session.clone());
         let named = self.projects.is_empty();
+        let unread = self.apps.as_ref().is_none_or(|(of, _)| *of != project);
         // Only a read that goes somewhere closes the list of designs: one that reads the shown
         // design again, as another changed, leaves it open under the pointer.
         let goes = open.is_some() || self.goes.is_some();
@@ -460,7 +502,11 @@ impl Design {
                 } else {
                     Vec::new()
                 };
-                let rows = (rows, projects);
+                // The apps a project of many keeps, once: a project with no such folder has none.
+                let apps = unread.then(|| link.call("file.tree", json!({"project_id": project, "path": "apps", "depth": 1})).ok()
+                    .and_then(|tree| tree["entries"].as_array().cloned()).unwrap_or_default().iter()
+                    .filter(|entry| entry["kind"] == "dir").filter_map(|entry| entry["name"].as_str().map(str::to_string)).collect::<Vec<_>>());
+                let rows = (rows, projects, apps);
                 let wanted = wanted.or_else(|| rows.0.iter().find(|row| row["session"].as_str() == Some(session.as_str())).and_then(|row| Some((row["id"].as_i64()?, None))));
                 let Some((id, page)) = wanted.filter(|(id, _)| rows.0.iter().any(|row| row["id"].as_i64() == Some(*id))) else {
                     return Ok((rows, None));
@@ -497,11 +543,14 @@ impl Design {
                 (design.turning, design.hovered) = (None, None);
                 match read {
                     Err(refused) => design.error = Some(crate::link::Refused::words(&refused)),
-                    Ok(((rows, projects), opened)) => {
+                    Ok(((rows, projects, apps), opened)) => {
                         design.error = None;
                         design.list = rows;
                         if !projects.is_empty() {
                             design.projects = projects;
+                        }
+                        if let Some(apps) = apps {
+                            design.apps = Some((project, apps));
                         }
                         match opened {
                             Some(Opened { got, whole, page, scene, pictures: read, assets }) => {
@@ -851,9 +900,9 @@ impl Design {
         let of = self.of.unwrap_or(mine);
         let name = |id: i64| self.projects.iter().find(|project| project.0 == id).map(|project| project.1.clone()).unwrap_or_else(|| "This project".into());
         let open = self.choosing;
-        let key = crate::theme::drops(div().id("design-of").h(px(26.)).px(px(8.)).flex().items_center().gap(px(6.)).rounded(px(7.)).text_size(px(12.)).text_color(rgb(INK2)).cursor_pointer()
+        let key = crate::theme::drops(div().id("design-of").h(px(34.)).px(px(8.)).flex().items_center().gap(px(7.)).rounded(px(8.)).text_size(px(14.)).font_weight(FontWeight::MEDIUM).text_color(rgb(INK)).cursor_pointer()
             .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in).hover(|s| s.bg(rgb(HOVER)).text_color(rgb(INK)))
-            .child(icon("folder", 13, INK3)).child(SharedString::from(if of == mine { format!("{} (this chat)", name(mine)) } else { name(of) })).child(icon("chevron-down", 12, INK3)),
+            .child(icon("folder", 15, INK2)).child(div().max_w(px(180.)).truncate().child(SharedString::from(name(of)))).child(icon("chevron-down", 12, INK3)),
             open, cx.listener(|design, open: &bool, _, cx| {
                 design.choosing = !*open;
                 cx.notify();
@@ -885,27 +934,110 @@ impl Design {
         div().relative().flex_none().child(key).children(menu)
     }
 
-    /// The project's designs, to open one; another project's, to look at them.
-    fn listed(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let mut list = div().w_full().flex().flex_col().child(div().w_full().flex().items_center().gap(px(8.))
-            .child(div().flex_1().child(heading("Designs", self.list.len().to_string())))
-            .children((self.projects.len() > 1).then(|| self.project_key(cx))));
+    /// The project's designs, to open one; another project's, to look at them: newest first,
+    /// apart by the app each is of when the project holds several, the oldest a press away.
+    fn listed(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let here = window.window_handle();
+        if self.search.as_ref().is_none_or(|(made_in, ..)| *made_in != here) {
+            let field = cx.new(|cx| InputState::new(window, cx).placeholder("Search designs"));
+            let typed = cx.subscribe(&field, |_, _, event: &InputEvent, cx| if matches!(event, InputEvent::Change) { cx.notify() });
+            self.search = Some((here, field, typed));
+        }
+        let Some(field) = self.search.as_ref().map(|(_, field, _)| field.clone()) else { return div() };
+        let typed = field.read(cx).value().trim().to_lowercase();
+        let found: Vec<&Value> = self.list.iter().filter(|row| typed.is_empty() || row["title"].as_str().unwrap_or_default().to_lowercase().contains(&typed)).collect();
+        let few = if self.older || !typed.is_empty() || found.len() < NEWEST + 2 { found.len() } else { NEWEST };
+        let left = found.len() - few;
+        let none = &Vec::new();
+        let apps = self.apps.as_ref().map_or(none, |(_, apps)| apps);
+        let titles: Vec<&str> = found[..few].iter().map(|row| row["title"].as_str().unwrap_or_default()).collect();
+        let groups = by_app(&titles, apps);
+        let head = div().w_full().flex().items_center().gap(px(10.)).pb(px(12.)).px(px(24.))
+            .child(div().flex_1().min_w_0().h(px(36.)).pl(px(10.)).flex().items_center().rounded(px(8.)).bg(rgb(CARD)).text_size(px(14.)).child(icon("search", 16, INK2))
+                .child(div().flex_1().min_w_0().child(Input::new(&field).appearance(false).context_menu(crate::fields::menu(&field)))))
+            .children((self.projects.len() > 1).then(|| self.project_key(cx)));
+        let mut list = div().w_full().flex().flex_col().gap(px(12.));
         if self.list.is_empty() && !self.reading {
             list = list.child(quiet(if self.of.is_some() { "No design in this project yet." } else { "No design in this project yet. Ask for one in the chat and it is drawn here." }));
+        } else if found.is_empty() && !self.reading {
+            list = list.child(quiet("No design has that in its name."));
         }
-        for (at, row) in self.list.iter().enumerate() {
-            let Some(id) = row["id"].as_i64() else { continue };
-            let open = self.shown.as_ref().is_some_and(|shown| shown.id == id);
-            let layers = row["nodes"].as_i64().unwrap_or(0) - row["pages"].as_i64().unwrap_or(0);
-            list = list.child(div().id(("design", at)).w_full().h(px(30.)).px(px(8.)).mx(px(-8.)).flex().items_center().gap(px(8.)).rounded(px(8.)).cursor_pointer()
-                .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in)
-                .when(open, |row| row.bg(rgb(SELECTED))).hover(|row| row.bg(rgb(HOVER)))
-                .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).child(SharedString::from(row["title"].as_str().unwrap_or_default().to_string())))
-                .child(div().flex_none().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3))
-                    .child(format!("{layers} {} \u{b7} {}", if layers == 1 { "layer" } else { "layers" }, ago(row["updated_at"].as_str().unwrap_or_default()))))
-                .on_click(cx.listener(move |design, _, _, cx| design.read(Some((id, None)), cx))));
+        let apart = groups.len() > 1;
+        for (name, rows) in groups {
+            // Under its app's name when the two have no room side by side.
+            let mut column = div().flex_grow(1.).flex_shrink(1.).flex_basis(px(330.)).min_w_0().flex().flex_col();
+            for at in rows {
+                let row = found[at];
+                let Some(id) = row["id"].as_i64() else { continue };
+                let open = self.shown.as_ref().is_some_and(|shown| shown.id == id);
+                let picture = self.thumbs.get(&id).and_then(|(_, picture)| picture.clone());
+                column = column.child(div().id(("design", id as u64)).w_full().h(px(62.)).px(px(6.)).flex().items_center().gap(px(14.)).rounded(px(8.)).cursor_pointer()
+                    .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in)
+                    .when(open, |row| row.bg(rgb(SELECTED))).when(!open, |row| row.hover(|row| row.bg(rgb(HOVER))))
+                    .child(div().w(px(THUMB.0)).h(px(THUMB.1)).flex_none().rounded(px(6.)).overflow_hidden().bg(rgb(CARD)).border_1().border_color(edge2()).flex().items_center().justify_center()
+                        .children(picture.map(|picture| img(gpui::ImageSource::Render(picture)).size_full().object_fit(gpui::ObjectFit::Cover))))
+                    .child(div().flex_1().min_w_0().line_clamp(2).text_ellipsis().text_size(px(14.5)).line_height(px(20.)).font_weight(FontWeight::MEDIUM).child(SharedString::from(row["title"].as_str().unwrap_or_default().to_string())))
+                    .child(div().flex_none().pr(px(4.)).text_size(px(13.5)).text_color(rgb(INK2)).child(relay_chat::millis(row["updated_at"].as_str().unwrap_or_default()).map(|ms| crate::meters::when(ms / 1000)).unwrap_or_default()))
+                    .on_click(cx.listener(move |design, _, _, cx| design.read(Some((id, None)), cx))));
+            }
+            list = list.child(div().w_full().flex().flex_wrap().items_start()
+                .children(apart.then(|| div().w(px(76.)).flex_none().h(px(62.)).pr(px(8.)).flex().items_center().text_size(px(14.5)).font_weight(FontWeight::SEMIBOLD).child(div().truncate().child(SharedString::from(name)))))
+                .child(column));
         }
-        div().size_full().px(px(14.)).overflow_y_scrollbar().child(list)
+        let older = (left > 0).then(|| div().id("older-designs").h(px(36.)).mt(px(6.)).px(px(6.)).when(apart, |key| key.ml(px(76.))).flex().items_center().gap(px(6.)).rounded(px(8.)).cursor_pointer()
+            .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in).text_size(px(14.)).text_color(rgb(INK2)).hover(|key| key.text_color(rgb(INK)))
+            .child(SharedString::from(format!("{left} older designs"))).child(icon("chevron-down", 14, INK2))
+            .on_click(cx.listener(|design, _, _, cx| {
+                design.older = true;
+                cx.notify();
+            })));
+        let wanted: Vec<(i64, i64)> = found[..few].iter().filter_map(|row| Some((row["id"].as_i64()?, row["rev"].as_i64()?))).filter(|(id, rev)| self.thumbs.get(id).is_none_or(|(held, _)| held != rev)).collect();
+        self.pictured(wanted, window, cx);
+        div().size_full().flex().flex_col().pt(px(14.))
+            .child(head)
+            .child(div().id("designs").flex_1().min_h_0().w_full().overflow_y_scrollbar().child(div().w_full().px(px(24.)).pb(px(20.)).flex().flex_col().items_start().child(list).children(older)))
+    }
+
+    /// Has the engine draw the small picture of each design in `wanted` (its id and revision), a
+    /// few at once and off the window's thread. One it draws nothing of is not asked again until
+    /// it changes.
+    fn pictured(&mut self, wanted: Vec<(i64, i64)>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.picturing || wanted.is_empty() {
+            return;
+        }
+        self.picturing = true;
+        let (queue, (made, pictures)) = (Arc::new(std::sync::Mutex::new(wanted.into_iter())), async_channel::unbounded());
+        for _ in 0..3 {
+            let (link, queue, made) = (self.link.clone(), queue.clone(), made.clone());
+            cx.background_executor().spawn(async move {
+                loop {
+                    let Some((id, rev)) = queue.lock().unwrap().next() else { return };
+                    // At twice its size, for a sharp screen.
+                    let picture = crate::cards::still(&link, id, None, (THUMB.0 as u32 * 2, THUMB.1 as u32 * 2)).ok();
+                    if made.send((id, rev, picture)).await.is_err() {
+                        return;
+                    }
+                }
+            }).detach();
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            while let Ok((id, rev, picture)) = pictures.recv().await {
+                let here = this.update_in(cx, |design, window, cx| {
+                    if let Some((_, Some(old))) = design.thumbs.insert(id, (rev, picture)) {
+                        let _ = window.drop_image(old);
+                    }
+                    cx.notify();
+                });
+                if here.is_err() {
+                    return;
+                }
+            }
+            // What changed, or was unfolded, while these were made is asked for by the next draw.
+            this.update(cx, |design, cx| {
+                design.picturing = false;
+                cx.notify();
+            }).ok();
+        }).detach();
     }
 }
 
@@ -993,7 +1125,7 @@ impl Render for Design {
         }
         crate::times::shown(if self.picking || self.shown.is_none() { "designs" } else { "design" }, "");
         if self.picking || self.shown.is_none() {
-            return self.listed(cx).into_any_element();
+            return self.listed(window, cx).into_any_element();
         }
         // Moved to another window: the field and the fonts are made again for it, with what was typed.
         let here = window.window_handle();
@@ -1312,6 +1444,17 @@ mod tests {
         fn measure(&self, _: &Node, _: Option<f64>) -> (f64, f64) {
             (80., 20.)
         }
+    }
+
+    #[test]
+    fn designs_stand_apart_by_the_app_their_title_names() {
+        let apps: Vec<String> = ["avex", "relay-desktop", "relay-code", "leaf"].map(String::from).into();
+        let titles = ["Avex watch face", "Relay v5: one page", "Video review", "avex: icons", "Leaflet", "", "Leaf, nav bar"];
+        let got = by_app(&titles, &apps);
+        let got: Vec<(&str, &[usize])> = got.iter().map(|(name, rows)| (name.as_str(), rows.as_slice())).collect();
+        assert_eq!(got, [("Avex", &[0, 3][..]), ("Relay", &[1]), ("Leaf", &[6]), ("Other", &[2, 4, 5])]);
+        // A project of one app has nothing to tell apart.
+        assert_eq!(by_app(&titles[..2], &[]), [("Other".to_string(), vec![0, 1])]);
     }
 
     fn page(nodes: Value) -> (Scene, Placed) {

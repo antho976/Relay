@@ -33,7 +33,7 @@ ROOT = HERE.parents[2]
 OUT = ROOT / "target" / "desktop-stage"
 STAGE = [sys.executable, str(HERE / "stage.py")]
 # The window is 1600 by 1000: the first project's first two chats (under "Chats", which holds the stage's chat with no folder), the card's Allow key, the scrollbar.
-FIRST, SECOND, ALLOW, BAR_X = (120, 302), (120, 336), (630, 804), 1584
+FIRST, SECOND, ALLOW, BAR_X = (100, 332), (100, 369), (652, 811), 1592
 # The clip's card at the foot of the second chat: its play key at rest, then its bar's once played.
 PLAY, PAUSE = (787, 664), (587, 771)
 CLIP = sys.argv[sys.argv.index("--clip") + 1] if "--clip" in sys.argv else None
@@ -82,7 +82,7 @@ def thumb():
     time.sleep(0.3)
     stage("shot", OUT / "bars.png")
     image = Image.open(OUT / "bars.png")
-    lit = [y for y in range(45, 990) if sum(image.getpixel((BAR_X, y))) > 120]
+    lit = [y for y in range(52, 990) if sum(image.getpixel((BAR_X, y))) > 120]
     return lit[0], lit[-1]
 
 

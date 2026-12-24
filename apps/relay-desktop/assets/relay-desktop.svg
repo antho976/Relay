@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <title>Relay v5</title>
+  <!-- You (white) and the agent (blue), and where the two meet. The agent's two colours, and the
+       overlap's with them, are all there is to change for another set: grey #8E8E8E on #3A3A3A,
+       orange #E07A55 on #7C3A22. -->
+  <rect width="128" height="128" rx="29" fill="#121212"/>
+  <rect x="1" y="1" width="126" height="126" rx="28" fill="none" stroke="#3A3A3A" stroke-width="1.4"/>
+  <path d="M38 24H66a16 16 0 0 1 16 16V62a16 16 0 0 1 -16 16H22V40a16 16 0 0 1 16 -16z" fill="#F4F4F4"/>
+  <path d="M62 50H90a16 16 0 0 1 16 16V104H62a16 16 0 0 1 -16 -16V66a16 16 0 0 1 16 -16z" fill="#5AA2F5"/>
+  <path d="M62 50H82V62a16 16 0 0 1 -16 16H46V66a16 16 0 0 1 16 -16z" fill="#1F4E86"/>
+</svg>

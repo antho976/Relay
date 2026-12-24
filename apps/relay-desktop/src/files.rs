@@ -475,7 +475,7 @@ impl Files {
                 .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in)
                 .text_size(px(12.5)).text_color(rgb(if on { INK } else { INK2 }))
                 .when(on, |key| key.bg(rgb(SELECTED)))
-                .when(!on, |key| key.hover(|s| s.text_color(rgb(INK))))
+                .hover(|s| s.text_color(rgb(INK)))
                 .child(icon(glyph, 14, color))
                 .child(SharedString::from(name))
                 .child(div().id(("close", at)).size(px(18.)).flex().flex_none().items_center().justify_center().rounded(px(5.)).hover(|s| s.bg(rgb(HOVER)))

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Relay v5
+Comment=Local workspace for coding agents
+Exec=relay-desktop
+Icon=relay-desktop
+Categories=Development;IDE;
+Terminal=false
+StartupWMClass=relay-desktop

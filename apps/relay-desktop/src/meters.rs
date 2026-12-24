@@ -1,6 +1,6 @@
 //! What Relay holds and what Claude's plan has left, under the side list: one line, a view of its
 //! own. Its left half is what the window, the engine and the agents take of the machine, and opens
-//! what each takes; its ring on the right is the plan's usage, and opens the 5-hour and weekly
+//! what each takes; what is used of the plan stands at the right, and opens the 5-hour and weekly
 //! limits. It reads every 15 s while the window is in front, and not at all behind another.
 use crate::link::Link;
 use crate::panel::{caps, quiet, rule};
@@ -80,6 +80,32 @@ pub fn memory(mb: f64) -> String {
 /// The local time of `secs` since the epoch: the hour within a day of now, the day and hour within
 /// a week, else the date.
 pub fn clock(secs: i64) -> String {
+    let (hour, day, date) = moment(secs);
+    match away(secs) {
+        0..72_000 => hour,
+        72_000..518_400 => format!("{day} {hour}"),
+        _ => date,
+    }
+}
+
+/// The same in as few words as say it, for a list: "14:05" within a day, "Mon" within a week,
+/// "Dec 4" beyond.
+pub fn when(secs: i64) -> String {
+    let (hour, day, date) = moment(secs);
+    match away(secs) {
+        0..72_000 => hour,
+        72_000..518_400 => day,
+        _ => date,
+    }
+}
+
+/// Seconds between `secs` and now.
+fn away(secs: i64) -> i64 {
+    (secs - std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |now| now.as_secs() as i64)).abs()
+}
+
+/// `secs` since the epoch in local time: "14:05", "Mon", "Dec 4".
+fn moment(secs: i64) -> (String, String, String) {
     let time = secs as libc::time_t;
     // SAFETY: `localtime_r` reads `time` and writes the broken-down time into `tm`, which is ours.
     let tm = unsafe {
@@ -87,14 +113,10 @@ pub fn clock(secs: i64) -> String {
         libc::localtime_r(&time, &mut tm);
         tm
     };
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |now| now.as_secs() as i64);
     let hour = format!("{:02}:{:02}", tm.tm_hour, tm.tm_min);
     let day = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][tm.tm_wday.rem_euclid(7) as usize];
-    match (secs - now).abs() {
-        0..72_000 => hour,
-        72_000..518_400 => format!("{day} {hour}"),
-        _ => format!("{} {}", ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][tm.tm_mon.rem_euclid(12) as usize], tm.tm_mday),
-    }
+    let date = format!("{} {}", ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][tm.tm_mon.rem_euclid(12) as usize], tm.tm_mday);
+    (hour, day.to_string(), date)
 }
 
 /// One reading: its name at the left, its figure at the right.
@@ -284,7 +306,7 @@ impl Render for Meters {
         }
         let parts = self.parts();
         let (mb, cpu) = parts.iter().fold((0., 0.), |(mb, cpu), part| (mb + part.1, cpu + part.2));
-        let said = format!("Relay {} \u{b7} {cpu:.0}% CPU", memory(mb));
+        let said = format!("{}, {cpu:.0}% CPU", memory(mb));
         // The tightest of the plan's windows is the ring's: of those that stop every model, as one
         // model's own full is no reason to wait.
         let tightest = self.windows().into_iter().filter(|(label, ..)| [HOURS, WEEK].contains(label)).map(|(_, used, _, _)| used).fold(None, |most: Option<f64>, used| Some(most.map_or(used, |most| most.max(used))));
@@ -297,16 +319,16 @@ impl Render for Meters {
             .child(rises(id, body.occlude().font_family(SANS).rounded(px(12.)).bg(rgb(CARD)).border_1().border_color(edge2()).on_mouse_down_out(close)));
         let holds = drops(div().id("holds").flex_1().min_w_0().h(px(26.)).px(px(6.)).flex().items_center().gap(px(8.)).rounded(px(7.)).cursor_pointer()
             .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in).hover(|s| s.bg(rgb(HOVER)))
-            .child(crate::icons::icon("activity", 12, INK3))
             .child(div().min_w_0().truncate().child(SharedString::from(said))),
             open == Some(Card::Holds), cx.listener(|meters, was: &bool, _, cx| meters.toggle(Card::Holds, *was, cx)));
         let usage = drops(div().id("usage").h(px(26.)).px(px(6.)).flex().flex_none().items_center().gap(px(6.)).rounded(px(7.)).cursor_pointer()
             .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in).hover(|s| s.bg(rgb(HOVER)))
             .tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("Plan usage limits").build(window, cx))
-            .child(ring(tightest.unwrap_or(0.) / 100., 14., share_color(tightest.unwrap_or(0.) / 100.)))
-            .children(tightest.map(|used| SharedString::from(format!("{used:.0}%")))),
+            // In the ink of the rest until it is near its end.
+            .when(tightest.is_some_and(|used| used >= 80.), |key| key.text_color(rgb(share_color(tightest.unwrap_or(0.) / 100.))))
+            .child(SharedString::from(tightest.map_or_else(|| "Plan usage".to_string(), |used| format!("{used:.0}% of plan used")))),
             open == Some(Card::Usage), cx.listener(|meters, was: &bool, _, cx| meters.toggle(Card::Usage, *was, cx)));
-        div().relative().w_full().h(px(28.)).px(px(4.)).flex().items_center().gap(px(2.)).font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3))
+        div().relative().w_full().h(px(28.)).flex().items_center().gap(px(2.)).text_size(px(13.)).text_color(rgb(INK2))
             .child(holds).child(usage)
             .children(match open {
                 Some(Card::Holds) => Some(card(self.holds_card(), "holds-card")),

@@ -176,13 +176,18 @@ pub fn drops<E: StatefulInteractiveElement>(key: E, open: bool, toggle: impl Fn(
 /// fading in as it settles 4 px down into its place, and then holds still. `id` is the list's
 /// own, so one opened in another's place arrives too.
 pub fn dropped(id: impl Into<ElementId>, card: impl IntoElement) -> Deferred {
-    arrives(id, card, false)
+    arrives(id, card, None)
 }
 
 /// [`dropped`] for a key at the foot of the window: the list rises from it, its bottom right
 /// corner where it is placed.
 pub fn rises(id: impl Into<ElementId>, card: impl IntoElement) -> Deferred {
-    arrives(id, card, true)
+    arrives(id, card, Some(gpui::Anchor::BottomRight))
+}
+
+/// [`rises`] for a key at the left of its row: the list's bottom left corner is where it is placed.
+pub fn rises_right(id: impl Into<ElementId>, card: impl IntoElement) -> Deferred {
+    arrives(id, card, Some(gpui::Anchor::BottomLeft))
 }
 
 /// What takes another's place (a panel tab, a page of Changes): it fades in over 100 ms, mostly
@@ -241,12 +246,15 @@ pub fn named(kind: &'static str, what: &str) -> ElementId {
     ElementId::NamedInteger(kind.into(), hasher.finish())
 }
 
-fn arrives(id: impl Into<ElementId>, card: impl IntoElement, up: bool) -> Deferred {
+fn arrives(id: impl Into<ElementId>, card: impl IntoElement, up: Option<gpui::Anchor>) -> Deferred {
     // Over its place at first, by 4 px: under it when it rises.
     let arriving = div().child(card).with_animation(id, lasting(120), move |card, t| {
         let by = px(-4. * (1. - t));
-        if up { card.opacity(t).mb(by) } else { card.opacity(t).mt(by) }
+        if up.is_some() { card.opacity(t).mb(by) } else { card.opacity(t).mt(by) }
     });
-    let anchored = if up { anchored().anchor(gpui::Anchor::BottomRight) } else { anchored() };
+    let anchored = match up {
+        Some(corner) => anchored().anchor(corner),
+        None => anchored(),
+    };
     deferred(anchored.snap_to_window().child(arriving)).with_priority(1)
 }
