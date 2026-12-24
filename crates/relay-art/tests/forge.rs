@@ -60,6 +60,47 @@ fn lames_move_with_the_body_and_the_visor_turns() {
     assert!(!without.mats.iter().any(|m| m == "Strap"), "{:?}", without.mats);
 }
 
+/// With pictures to hold its fine shape a suit comes out in few triangles: as large as it was, moving as it did.
+#[test]
+fn a_suit_is_light_unless_all_of_it_is_asked_for() {
+    let suit = |done: &str| worn(&format!("f.armor(['breastplate', 'gorget', 'faulds', 'tasset', 'fingers'], 'Steel', trim='Gold')\nf.add(forge.scabbard('longsword'), at='pelvis@95')\n\
+        f.texture({{m: tex.like('steel') for m in ['Steel', 'Gold', 'Strap', 'Brass', 'Blade', 'Scabbard', 'Grip', 'Wire', 'Thread']}}, size=256)\nf.done({done})\nf.clip('Walk', loop=True).walk(1.3)"));
+    let (light, full) = (suit(""), suit("full=True"));
+    let of = |f: &Figure, n: &str| { let k = f.parts.iter().position(|p| p == n).unwrap_or_else(|| panic!("no {n} in {:?}", f.parts)) as u32; let part = f.mesh.u32s("part").unwrap(); (0..f.mesh.faces()).filter(|t| part[*t] == k).collect::<Vec<_>>() };
+    let ends = |f: &Figure, n: &str| of(f, n).iter().flat_map(|t| f.mesh.face_verts(*t).to_vec()).map(|v| f.mesh.positions[v as usize]).fold(([f32::MAX; 3], [f32::MIN; 3]), |(l, h), p| (std::array::from_fn(|k| l[k].min(p[k])), std::array::from_fn(|k| h[k].max(p[k]))));
+    for n in ["breastplate", "gorget", "faulds", "tasset_l", "fingers_l_index_1", "Scabbard"] {
+        let (few, all) = (of(&light, n).len(), of(&full, n).len());
+        assert!(few * 4 < all, "{n}: {few} of {all} triangles left");
+        let ((a, b), (c, d)) = (ends(&light, n), ends(&full, n));
+        assert!((0..3).all(|k| (a[k] - c[k]).abs() < 0.0015 && (b[k] - d[k]).abs() < 0.0015), "{n} goes from {a:?} to {b:?}, not {c:?} to {d:?}");
+    }
+    // The wire round the grip lies on it, and is in the grip's pictures.
+    assert!(of(&light, "Wire").is_empty() && !of(&full, "Wire").is_empty());
+    assert!(light.maps.as_ref().unwrap().said.missed.is_some_and(|m| m < 0.02), "{:?}", light.maps.as_ref().unwrap().said.missed);
+    for (a, b) in light.clips[0].frames.iter().zip(&full.clips[0].frames).step_by(5) {
+        let (a, b) = (globals(&light.joints, a), globals(&full.joints, b));
+        for j in 0..light.joints.len() { assert!(len(sub(a[j].t, b[j].t)) < 0.006, "{} is {} m from where it was", light.joints[j].name, len(sub(a[j].t, b[j].t))) }
+    }
+    let again = suit("");
+    assert!(again.mesh.positions == light.mesh.positions && again.maps.as_ref().unwrap().files.iter().zip(&light.maps.as_ref().unwrap().files).all(|(a, b)| a.1 == b.1), "the same bytes each time");
+}
+
+#[test]
+fn a_prop_with_pictures_is_light_too() {
+    let sword = |done: &str| {
+        let src = format!("a = Asset('SM_X')\na.add(forge.scabbard(forge.sword('longsword')))\na.texture({{m: tex.like('steel') for m in ['Steel', 'Brass', 'Blade', 'Scabbard', 'Strap', 'Grip', 'Wire', 'Thread']}}, size=256)\na.done({done})\n");
+        Engine::default().build("t.star", &src, &[]).unwrap_or_else(|e| panic!("{e}")).1.remove(0)
+    };
+    let (light, full) = (sword("ao=0"), sword("ao=0, full=True"));
+    let (few, all) = (light.built.finished.mesh.faces(), full.built.finished.mesh.faces());
+    assert!(few < 12_000 && few * 5 < all, "{few} of {all} triangles");
+    let ends = |m: &Mesh| m.bounds().unwrap();
+    let ((a, b), (c, d)) = (ends(&light.built.finished.mesh), ends(&full.built.finished.mesh));
+    assert!((0..3).all(|k| (a[k] - c[k]).abs() < 0.0015 && (b[k] - d[k]).abs() < 0.0015), "{a:?} to {b:?}, not {c:?} to {d:?}");
+    let said = &light.built.finished.maps.as_ref().unwrap().said;
+    assert!(said.missed.is_some_and(|m| m < 0.02), "{:?} of its pictures found nothing", said.missed);
+}
+
 #[test]
 fn a_blade_is_ground_to_an_edge_and_a_point() {
     let m = thing("a.add(forge.sword('arming'))");

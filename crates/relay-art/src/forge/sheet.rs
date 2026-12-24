@@ -99,6 +99,17 @@ fn inside(l: &[At], p: At) -> bool {
     in_
 }
 
+/// The same for a light sheet: as far out as the whole one, by one point between the two sides, or two for a bead that shows.
+fn plain(thick: f32, roll: f32, n: usize) -> Vec<[f32; 2]> {
+    if roll <= thick * 0.75 { return match n { 2 => profile(thick, roll, n), _ => vec![[0., 0.], [thick * 0.30, -thick * 0.2], [thick * 0.30, -thick * 0.8], [0., -thick]] } }
+    let up = roll - thick;
+    let out = (roll * roll - up * up).max(0.).sqrt();
+    match n { 2 => vec![[0., 0.], [out + roll, up], [0., -thick]], _ => vec![[0., 0.], [out + roll * 0.72, up + roll * 0.72], [out + roll * 0.72, up - roll * 0.72], [0., -thick]] }
+}
+
+/// How large a bead of a light sheet has two edges to its outline, metres.
+const BEAD: f32 = 0.0022;
+
 /// The flat outline of an edge from the outer side (0, 0) to the inner (0, -thick): out from the sheet, and up from it.
 fn profile(thick: f32, roll: f32, n: usize) -> Vec<[f32; 2]> {
     if roll <= thick * 0.75 {
@@ -175,7 +186,7 @@ impl Sheet<'_> {
         let mut n = vec![[0f32; 3]; at.len()];
         for t in &faces { let d = cross(sub(at[t[1]], at[t[0]]), sub(at[t[2]], at[t[0]])); t.iter().for_each(|v| n[*v] = add(n[*v], d)) }
         let n: Vec<V3> = n.into_iter().map(unit).collect();
-        let lays = self.lays(&at, lay, mid);
+        let lays = self.lays(&at, lay, mid, &faces, &place);
         let halves = lays.len();
         let half_of = |t: &[usize; 3]| usize::from(halves == 2 && t.iter().map(|v| place[*v][0]).sum::<f32>() > 0.);
         let mut b = Bench { pts: at.clone(), ..Default::default() };
@@ -315,9 +326,10 @@ impl Sheet<'_> {
     }
 
     /// Where each point is on its picture: one lay, or two halves of what goes far round a ball.
-    fn lays(&self, at: &[V3], flat: Vec<[f32; 2]>, mid: usize) -> Vec<Vec<[f32; 2]>> {
+    fn lays(&self, at: &[V3], flat: Vec<[f32; 2]>, mid: usize, faces: &[[usize; 3]], place: &[At]) -> Vec<Vec<[f32; 2]>> {
         let Some((o, pole)) = self.ball else { return vec![flat] };
         let (w, halves) = (self.across.len(), if self.two { 2 } else { 1 });
+        let half_of = |t: &[usize; 3]| usize::from(halves == 2 && t.iter().map(|v| place[*v][0]).sum::<f32>() > 0.);
         // Round a ball, about the middle of each half: nothing is far from it, so little is drawn out.
         (0..halves).map(|c| {
             let of = |k: usize| halves == 1 || (k % w <= mid) == (c == 0);
@@ -325,13 +337,17 @@ impl Sheet<'_> {
             let (way, far) = (unit(sum), far / n.max(1.));
             let up = unit(sub(pole, mul(way, dot(pole, way))));
             let right = cross(up, way);
-            at.iter().map(|p| {
+            let lay: Vec<[f32; 2]> = at.iter().map(|p| {
                 let d = unit(sub(*p, o));
                 let (x, y) = (dot(d, right), dot(d, up));
                 let a = x.hypot(y).atan2(dot(d, way));
                 let l = x.hypot(y).max(1e-6);
                 [x / l * a * far, y / l * a * far]
-            }).collect()
+            }).collect();
+            // A leaf that stands off the ball lies over the rest there: laid out as a sheet would be instead, from how far along it each
+            // point is, or an ornament's border runs along the fold.
+            let own: Vec<[u32; 3]> = faces.iter().filter(|t| half_of(t) == c).map(|t| t.map(|v| v as u32)).collect();
+            if crate::tex::uv::folds(&own, &lay) { crate::tex::uv::eased(at, &own, &flat).unwrap_or(lay) } else { lay }
         }).collect()
     }
 
@@ -341,7 +357,8 @@ impl Sheet<'_> {
         let k = l.len();
         let most = much.iter().copied().fold(0., f32::max);
         let rolled = most > self.thick * 0.75;
-        let sides = if self.plain { if rolled { 4 } else { 2 } } else if !rolled { 4 } else if self.roped > 0. { 8 } else if most < 0.0012 { 5 } else if most < 0.0021 { 6 } else if most < 0.0032 { 8 } else { 10 };
+        let sides = if self.plain { if rolled && most > BEAD { 3 } else { 2 } } else if !rolled { 4 } else if self.roped > 0. { 8 } else if most < 0.0012 { 5 } else if most < 0.0021 { 6 } else if most < 0.0032 { 8 } else { 10 };
+        let profile = if self.plain { plain } else { profile };
         // A twist is only as good as there are rings to hold it.
         let step = if self.roped > 0. && rolled && !self.plain { most * 0.8 } else { f32::MAX };
         let way: Vec<V3> = (0..k).map(|i| unit(sub(at[l[(i + 1) % k]], at[l[(i + k - 1) % k]]))).collect();
@@ -519,6 +536,7 @@ impl Bench {
         o.set_layer("mat", Domain::Face, Data::U32(Arc::new(self.mats)));
         o.set_layer("worn", Domain::Face, Data::U32(Arc::new(self.inner)));
         for l in ["wear", "rand"] { o.set_layer(l, Domain::Face, Data::F32(Arc::new(vec![0.; faces]))) }
+        o.set_layer(crate::tex::bake::LEAF, Domain::Face, Data::U32(Arc::new(vec![number.round() as u32; faces])));
         if let Some(w) = self.ways.filter(|w| w.len() == points) {
             o.set_layer("normal", Domain::Point, Data::V3(Arc::new(w)));
             o.set_layer("soft", Domain::Face, Data::F32(Arc::new(vec![1.; faces])));

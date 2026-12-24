@@ -4,11 +4,20 @@
 
 use super::sheet::{At, Sheet};
 use crate::recipe::{FigureRecipe, Shape};
-use relay_mesh::math::{add, dot, len, mul, sub, V3};
+use relay_mesh::math::{add, cross, dot, len, mul, sub, V3};
 use relay_mesh::Mesh;
 
-/// How far the few triangles may lie from the whole, metres: what a bow of that size hides in a normal map.
+/// How far the few triangles of a small thing may lie from the whole, metres: what a bow of that size hides in a normal map.
 pub const OFF: f32 = 0.0005;
+
+/// The part of what is laid on others and is in their pictures alone.
+pub const LAID: u32 = u32::MAX;
+
+/// How small a rivet's head is that a picture shows as well as triangles would, metres.
+pub const STUD: f32 = 0.003;
+
+/// How far a sheet's may, by how large it is: a breastplate by a millimetre, a finger's scale by less than half of one.
+pub fn off(across: f32, down: f32) -> f32 { ((across * down).max(0.).sqrt() * 0.01).clamp(0.0004, 0.001) }
 
 /// Whether a figure is made so: one with pictures to bake into, unless it asks for all of it.
 pub fn wanted(r: &FigureRecipe) -> bool { r.texture.is_some() && !r.done.as_ref().is_some_and(|d| d.full) }
@@ -19,6 +28,63 @@ pub fn is(s: &Shape) -> bool { super::of(s).is_some() }
 /// The same mesh by as few triangles as stay within `off`. Points stay points it had, with all they wear.
 pub fn fewer(m: &Mesh, off: f32) -> Mesh {
     match crate::solid::fewer(m, 0, off) { Ok(l) if l.faces() > 0 => l.compact(), _ => m.clone() }
+}
+
+/// A sheet of metal by as few as stay within `off`; its inner side, which lies on what wears it, by fewer still, though never through.
+pub fn sheet(m: &Mesh, off: f32, thick: f32) -> Mesh {
+    let m = fewer(m, off * 0.5);
+    let Some(inner) = m.u32s("worn").map(<[u32]>::to_vec) else { return m };
+    crate::solid::fewer_of(&m, &|f| inner[f] == 1, off + thick * 0.6).unwrap_or(m)
+}
+
+/// Which faces of some parts are of small things that lie on the rest of them: a stitch, the wire round a grip, a tack. Those are as
+/// good in the pictures of what they lie on, and a picture's triangles are free. `whole` and `light`: each part's two makes.
+/// `may`: which parts such things may be of. Told for each face of either make.
+pub fn laid(whole: &[&Mesh], light: &[&Mesh], may: &[bool]) -> Vec<[Vec<bool>; 2]> {
+    /// How high such a thing may stand, and how much each of its light make's triangles would cover.
+    const HIGH: f32 = 0.0022;
+    const WORTH: f32 = 1e-5;
+    // Each part's pieces, told by the places they have: a light make has no place the whole one has not.
+    struct Piece { may: bool, area: f32, light: usize, pts: Vec<V3> }
+    let key = |p: V3| p.map(|x| (x + 0.).to_bits());
+    let mut all: Vec<Piece> = Vec::new();
+    let mut of: Vec<[Vec<usize>; 2]> = Vec::new();
+    for ((w, l), may) in whole.iter().zip(light).zip(may) {
+        let mut ids: std::collections::HashMap<[u32; 3], u32> = std::collections::HashMap::new();
+        let at: Vec<u32> = w.positions.iter().map(|p| { let n = ids.len() as u32; *ids.entry(key(*p)).or_insert(n) }).collect();
+        let mut up: Vec<u32> = (0..ids.len() as u32).collect();
+        fn root(up: &mut [u32], mut a: u32) -> u32 { while up[a as usize] != a { up[a as usize] = up[up[a as usize] as usize]; a = up[a as usize] } a }
+        for f in 0..w.faces() {
+            let v = w.face_verts(f);
+            for k in 1..v.len() { let (a, b) = (root(&mut up, at[v[0] as usize]), root(&mut up, at[v[k] as usize])); if a != b { up[a.max(b) as usize] = a.min(b) } }
+        }
+        let first = all.len();
+        let mut named: Vec<usize> = vec![usize::MAX; up.len()];
+        let mut piece = |up: &mut Vec<u32>, all: &mut Vec<Piece>, a: u32| -> usize {
+            let r = root(up, a) as usize;
+            if named[r] == usize::MAX { named[r] = all.len(); all.push(Piece { may: *may, area: 0., light: 0, pts: Vec::new() }) }
+            named[r]
+        };
+        let mine: Vec<usize> = (0..w.faces()).map(|f| {
+            let v = w.face_verts(f);
+            let i = piece(&mut up, &mut all, at[v[0] as usize]);
+            for k in 1..v.len() - 1 {
+                let [a, b, c] = [v[0], v[k], v[k + 1]].map(|v| w.positions[v as usize]);
+                all[i].area += len(cross(sub(b, a), sub(c, a))) / 2.;
+            }
+            i
+        }).collect();
+        let theirs: Vec<usize> = (0..l.faces()).map(|f| ids.get(&key(l.positions[l.face_verts(f)[0] as usize])).map_or(first, |a| piece(&mut up, &mut all, *a))).collect();
+        theirs.iter().for_each(|i| all[*i].light += 1);
+        for (p, a) in w.positions.iter().zip(&at) { let i = piece(&mut up, &mut all, *a); all[i].pts.push(*p) }
+        of.push([mine, theirs]);
+    }
+    let small: Vec<bool> = all.iter().map(|p| p.may && p.light > 0 && p.area < WORTH * p.light as f32).collect();
+    // What the rest is, and whether all of a small thing lies close on that.
+    let tris: Vec<[V3; 3]> = whole.iter().zip(&of).flat_map(|(w, [mine, _])| (0..w.faces()).filter(|f| !small[mine[*f]]).flat_map(|f| { let v = w.face_verts(f); (1..v.len() - 1).map(|k| [v[0], v[k], v[k + 1]].map(|v| w.positions[v as usize])).collect::<Vec<_>>() }).collect::<Vec<_>>()).collect();
+    let rest = relay_mesh::bvh::Bvh::new(tris);
+    let gone: Vec<bool> = { use rayon::prelude::*; all.par_iter().zip(&small).map(|(p, s)| *s && p.pts.iter().all(|q| rest.nearest(*q, HIGH).is_some())).collect() };
+    of.into_iter().map(|two| two.map(|l| l.into_iter().map(|i| gone[i]).collect())).collect()
 }
 
 /// How far a point is from a line between two.
@@ -55,7 +121,7 @@ impl<'a> Sheet<'a> {
         let half = |l: &Vec<At>| if l.len() > 9 { l.iter().step_by(2).copied().collect() } else { l.clone() };
         Sheet {
             surface, across: columns.iter().map(|i| self.across[*i]).collect(), down: rows.iter().map(|j| self.down[*j]).collect(),
-            holes: self.holes.iter().map(half).collect(), rivets: self.rivets.clone(), plain: true, ..*self
+            holes: self.holes.iter().map(half).collect(), rivets: self.rivets.iter().copied().filter(|r| r.1 >= STUD).collect(), plain: true, ..*self
         }
     }
 }

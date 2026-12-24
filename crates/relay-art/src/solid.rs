@@ -655,9 +655,23 @@ pub fn fewer_flat(m: &Mesh, tris: usize) -> Made {
     Ok(pick(&t, &from, &kept))
 }
 
-fn thinned(m: &Mesh, tris: usize, error: f32, loose: bool) -> Made {
+/// Those of its triangles that `which` names thinned within `error` metres; the rest stay, and so does every point they share with these.
+pub fn fewer_of(m: &Mesh, which: &dyn Fn(usize) -> bool, error: f32) -> Made {
     let t = m.triangulate();
-    // A corner's own point: its place and all it wears.
+    let (from, index) = own_points(&t);
+    let mut held = vec![false; t.vertices()];
+    (0..t.faces()).filter(|f| !which(*f)).for_each(|f| t.face_verts(f).iter().for_each(|v| held[*v as usize] = true));
+    let locks: Vec<bool> = from.iter().map(|c| held[t.corner_verts[*c as usize] as usize]).collect();
+    let at: Vec<V3> = from.iter().map(|c| t.positions[t.corner_verts[*c as usize] as usize]).collect();
+    let side = |yes: bool| -> Vec<u32> { (0..t.faces()).filter(|f| which(*f) == yes).flat_map(|f| [0, 1, 2].map(|k| index[f * 3 + k])).collect() };
+    let mut kept = side(false);
+    kept.extend(meshopt::simplify_with_locks_decoder(&side(true), &at, &locks, 0, error, meshopt::SimplifyOptions::ErrorAbsolute, None));
+    if kept.is_empty() { return Err("nothing is left after taking triangles away".into()) }
+    Ok(pick(&t, &from, &kept))
+}
+
+/// A corner's own point, by its place and all it wears: the corner each was first met at, and each corner's.
+fn own_points(t: &Mesh) -> (Vec<u32>, Vec<u32>) {
     let mut seen: HashMap<Vec<u32>, u32> = HashMap::new();
     let mut from: Vec<u32> = Vec::new();
     let index: Vec<u32> = (0..t.corners()).map(|c| {
@@ -679,6 +693,12 @@ fn thinned(m: &Mesh, tris: usize, error: f32, loose: bool) -> Made {
             from.len() as u32 - 1
         })
     }).collect();
+    (from, index)
+}
+
+fn thinned(m: &Mesh, tris: usize, error: f32, loose: bool) -> Made {
+    let t = m.triangulate();
+    let (from, index) = own_points(&t);
     let at: Vec<V3> = from.iter().map(|c| t.positions[t.corner_verts[*c as usize] as usize]).collect();
     let mut opts = meshopt::SimplifyOptions::ErrorAbsolute;
     if loose {

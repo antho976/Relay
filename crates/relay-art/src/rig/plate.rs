@@ -587,9 +587,8 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
         mesh.append(&one.mesh);
         if few {
             let bare = |s: f32, v: f32| shape(s, v, true);
-            // A thin one is a small one, and what lies over what a hair apart.
-            let off = lighter::OFF.min(thick * 0.3);
-            light.append(&lighter::fewer(&sheet.light(&bare, off).work(&mut laid, &mut Vec::new())?.mesh, off * 0.5));
+            let off = lighter::off(across, down).min(thick * 0.6);
+            light.append(&lighter::sheet(&sheet.light(&bare, off).work(&mut laid, &mut Vec::new())?.mesh, off, thick));
         }
     }
     // ---- what it hangs on

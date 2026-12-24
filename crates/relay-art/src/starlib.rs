@@ -684,7 +684,7 @@ fn asset_methods(builder: &mut MethodsBuilder) {
         #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
-        const N: &[&str] = &["collide", "ao", "sharp", "lods", "shatter", "tris", "hulls"];
+        const N: &[&str] = &["collide", "ao", "sharp", "lods", "shatter", "tris", "hulls", "full"];
         let b = bind("done", N, 0, &args.items, &kwargs)?;
         let collide = match b.string("collide", "hull")?.as_str() {
             "hull" => Collide::Hull,
@@ -704,7 +704,7 @@ fn asset_methods(builder: &mut MethodsBuilder) {
             None => None,
             Some(v) => Some(v.downcast_ref::<crate::star_solid::ShatterValue>().ok_or_else(|| anyhow::anyhow!("done() `shatter` should be made by shatter(n, ...)"))?.0.clone()),
         };
-        let d = Done { collide, ao: b.f64("ao", 0.10)?.max(0.), sharp: b.f64("sharp", 50.)?, lods: lods.into_iter().map(|v| num(v, "done() `lods`")).collect::<anyhow::Result<_>>()?, shatter, tris: b.get("tris").map(|v| num(v, "done() `tris`").and_then(|n| if (100. ..=2e6).contains(&n) { Ok(n as u32) } else { anyhow::bail!("done() `tris` is from 100 to 2,000,000, not {n}") })).transpose()? };
+        let d = Done { collide, ao: b.f64("ao", 0.10)?.max(0.), sharp: b.f64("sharp", 50.)?, lods: lods.into_iter().map(|v| num(v, "done() `lods`")).collect::<anyhow::Result<_>>()?, shatter, tris: b.get("tris").map(|v| num(v, "done() `tris`").and_then(|n| if (100. ..=2e6).contains(&n) { Ok(n as u32) } else { anyhow::bail!("done() `tris` is from 100 to 2,000,000, not {n}") })).transpose()?, full: b.bool("full", false)? };
         if d.lods.iter().any(|l| *l <= 0. || *l >= 1.) {
             anyhow::bail!("done() `lods` are shares of the triangles, such as [.5, .2]");
         }

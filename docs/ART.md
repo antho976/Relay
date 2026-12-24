@@ -413,6 +413,11 @@ f.plate("Guard_l", "Plate", along=["lowerarm_l", "hand_l"], over="lowerarm_l", h
   hang: in every frame of every clip they fall plumb, then lift until they are clear of the thigh under them, with some weight to it. All of this is
   written into the clips as they are made, so a game needs nothing but the bones. Skin and clothes well under a plate are left out. What still comes through in a clip is the finding `poke`, with the plate's name: each covered point is put where it is to
   its plate now and asked of the plate as it was made, so a suit of 60 plates costs one tree and not one for each pose.
+- **How many triangles** (`forge/light.rs`). A figure with a `texture()` has every sheet and kit made twice. The whole make, with its border's step,
+  roped edges and rivets, is only what the pictures are baked from; the figure gets the same sheet by the rows and columns its shape needs, thinned to
+  within a millimetre for a breastplate and less than half of one for a finger's scale, its inner side coarser still. Rivets under 3 mm, stitches and
+  the wire round a grip lie so close on something else that they are in its pictures alone. Its points face as the whole make does there.
+  `f.done(full=True)`, or no `texture()`, keeps every triangle.
 - **Order.** Clothes added before a plate are under it; cloth that falls on the figure afterwards lies on the plates.
 - **What closes it.** What is open at its side gets leather straps with a buckle, a keeper and rivets at both ends (`rig/strap.rs`): each is drawn
   taut round the plates and the limb, as the hull of what rays find there. Bare hands and feet get gloves and shoes under gauntlets and sabatons.

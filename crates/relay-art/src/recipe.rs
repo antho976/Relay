@@ -469,6 +469,9 @@ pub struct Done {
     /// About how many triangles what was sculpted is thinned to.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tris: Option<u32>,
+    /// Every triangle of what is forged, also where pictures could hold its fine shape.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub full: bool,
 }
 
 /// An asset broken in pieces, each an asset of its own (`<name>_S00`).

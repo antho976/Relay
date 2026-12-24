@@ -74,7 +74,7 @@ use starlark::syntax::{AstModule, Dialect};
 /// Builds and finishes one asset of a recipe: parts, join, `done()`. An asset with no `done()`
 /// is finished with kit.py's defaults.
 pub fn build_asset(asset: &recipe::AssetRecipe) -> finish::Finished {
-    let done = asset.done.clone().unwrap_or(recipe::Done { collide: recipe::Collide::Hull, ao: 0.10, sharp: 50., lods: Vec::new(), shatter: None, tris: None });
+    let done = asset.done.clone().unwrap_or(recipe::Done { collide: recipe::Collide::Hull, ao: 0.10, sharp: 50., lods: Vec::new(), shatter: None, tris: None, full: false });
     finish::finish(&asset.name, build::assemble(asset).expect("a recipe that builds"), &done, &asset.hulls)
 }
 
