@@ -59,11 +59,13 @@ pub(super) fn metal(o: &Of, m: &Kept) -> Vec<Layer> {
         let spots = o.cloud(0.0024, 0.8, 0.4, 14);
         let swarm = (o.cloud(0.05, 0.72, 0.3, 15) + low() * 0.25).step(0.81 - 0.16 * age, 0.90 - 0.16 * age) * ((0.7 + age) * m.pits).min(1.);
         v.push(Layer { color: one([0.030, 0.021, 0.016]), mask: Some(spots.clone().step(0.55, 0.62) * swarm.clone()), multiply: true, ..Default::default() });
-        v.push(Layer { color: one(h("#2c201a")), rough: Some(Field::Num(0.88)), metal: Some(Field::Num(0.)), height: Some(Field::Num(-6e-5)), mask: Some(spots.step(0.62, 0.68) * swarm.step(0.5, 0.8)), ..Default::default() });
+        v.push(Layer { color: one(h("#2c201a")), rough: Some(Field::Num(0.88)), metal: Some(Field::Num(0.)), height: Some(Field::Num(-4e-5)), mask: Some(spots.step(0.62, 0.70) * swarm.step(0.5, 0.8)), ..Default::default() });
     }
     if wear > 0. {
-        v.push(Layer { color: one(shade(c, 1.10, 0.05)), rough: Some(Field::Num(r + 0.08)), metal: Some(Field::Num(1.)), height: Some(Field::Num(-3e-5)), mask: Some(o.scratches(0.085, 0.0007, 0.10 + 0.6 * wear, 21).step(0., 0.7) * 0.9), ..Default::default() });
-        v.push(Layer { color: one(shade(c, 1.06, 0.05)), rough: Some(Field::Num(r + 0.10)), height: Some(Field::Num(-1.5e-5)), mask: Some(o.scratches(0.022, 0.0003, 0.15 + 0.7 * wear, 22) * 0.8), ..Default::default() });
+        // Scratches come together where it was knocked, a few deep and most faint; strewn evenly they are a pattern.
+        let struck = o.cloud(0.05, 0.66, 0.3, 29).step(0.36, 0.80);
+        v.push(Layer { color: one(shade(c, 1.10, 0.05)), rough: Some(Field::Num(r + 0.08)), metal: Some(Field::Num(1.)), height: Some(Field::Num(-3e-5)), mask: Some(o.scratches(0.085, 0.0007, 0.10 + 0.6 * wear, 21).step(0., 0.7) * struck.clone() * 0.9), ..Default::default() });
+        v.push(Layer { color: one(shade(c, 1.06, 0.05)), rough: Some(Field::Num(r + 0.10)), height: Some(Field::Num(-1.5e-5)), mask: Some(o.scratches(0.022, 0.0003, 0.15 + 0.7 * wear, 22) * (struck * 0.6 + Field::Num(0.2))), ..Default::default() });
         v.push(o.on("polished", coat(shade(c, 1.07, 0.02), (r - 0.13).max(0.12), 1., o.worn(0.0035, 0.012) * 0.9)));
     }
     // Oil and soot that stay where no rag gets.

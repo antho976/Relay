@@ -511,36 +511,40 @@ pub fn strokes(place: impl Fn(usize) -> (V3, V3), layers: &[f32], seed: u32, wra
     let mut all = vec![0f32; out.len()];
     // Places wait here until eight can be worked out side by side; each one's sum is made in its own order whatever its neighbours are.
     let (mut at, mut of, mut had) = ([[0f32; LANES]; 3], [(0usize, 0f32); LANES], 0);
+    // The middles of the cells round the one a place is in, how each is rubbed and where its own streaks begin: neighbours in a picture are nearly always in the same.
+    const ROUND: usize = 27;
+    let (mut home, mut mid, mut rub) = (None, [[0f32; ROUND]; 3], [([0f32; 3], 0f32); ROUND]);
     for i in 0..out.len() {
         let (p, n) = place(i);
         let ((xi, x), (yi, y), (zi, z)) = (floor(p[0]), floor(p[1]), floor(p[2]));
-        // How near a cell's middle can be at all, along one axis: it lies in the middle eight tenths of its cell.
-        let near = |x: f32| [-1f32, 0., 1.].map(|i| { let d = (i + 0.1 - x).max(x - i - 0.9).max(0.); d * d });
-        let (dx, dy, dz) = (near(x), near(y), near(z));
-        for cell in 0..27 {
-            let (i0, j0, k0) = (cell % 3, cell / 3 % 3, cell / 9);
-            if dx[i0] + dy[j0] + dz[k0] >= 1. {
-                continue;
+        if home != Some([xi, yi, zi]) {
+            home = Some([xi, yi, zi]);
+            for cell in 0..ROUND {
+                let o = [cell % 3, cell / 3 % 3, cell / 9].map(|k| k as i32 - 1);
+                let h = hash(round(xi + o[0], wrap[0]), round(yi + o[1], wrap[1]), round(zi + o[2], wrap[2]), seed);
+                let part = |h: u32, s: usize| (h >> (s * 10) & 1023) as f32 / 1023.;
+                (0..3).for_each(|k| mid[k][cell] = o[k] as f32 + 0.1 + 0.8 * part(h, k));
+                let g = mix(h ^ 0x3b);
+                rub[cell] = ([0, 1, 2].map(|k| part(g, k) - 0.5), (g & 0xff) as f32 * 1.37);
             }
-            let (a, b, c) = (i0 as i32 - 1, j0 as i32 - 1, k0 as i32 - 1);
-            let h = hash(round(xi + a, wrap[0]), round(yi + b, wrap[1]), round(zi + c, wrap[2]), seed);
-            let part = |h: u32, s: u32| (h >> s & 1023) as f32 / 1023.;
-            let q = [x - a as f32 - 0.1 - 0.8 * part(h, 0), y - b as f32 - 0.1 - 0.8 * part(h, 10), z - c as f32 - 0.1 - 0.8 * part(h, 20)];
-            let w = 1. - (q[0] * q[0] + q[1] * q[1] + q[2] * q[2]);
-            if w <= 0. {
-                continue;
-            }
+        }
+        let mut near = [0f32; ROUND];
+        for (c, w) in near.iter_mut().enumerate() {
+            let (a, b, c) = (x - mid[0][c], y - mid[1][c], z - mid[2][c]);
+            *w = 1. - (a * a + b * b + c * c);
+        }
+        for (cell, w) in near.iter().enumerate().filter(|(_, w)| **w > 0.) {
+            let q = [x - mid[0][cell], y - mid[1][cell], z - mid[2][cell]];
             let w = w * w;
             all[i] += w * w;
-            let g = mix(h ^ 0x3b);
-            let way = [part(g, 0) - 0.5, part(g, 10) - 0.5, part(g, 20) - 0.5];
+            let (way, own) = rub[cell];
             let t = [n[1] * way[2] - n[2] * way[1], n[2] * way[0] - n[0] * way[2], n[0] * way[1] - n[1] * way[0]];
             let l = (t[0] * t[0] + t[1] * t[1] + t[2] * t[2]).sqrt().max(1e-3);
             let t = t.map(|x| x / l);
             let s = [n[1] * t[2] - n[2] * t[1], n[2] * t[0] - n[0] * t[2], n[0] * t[1] - n[1] * t[0]];
             let on = |a: V3| q[0] * a[0] + q[1] * a[1] + q[2] * a[2];
             // Each fineness on a sheet of its own.
-            let (u, v, own) = (on(t), on(s), (g & 0xff) as f32 * 1.37);
+            let (u, v) = (on(t), on(s));
             let mut f = STREAKS;
             for (o, layer) in layers.iter().enumerate() {
                 (at[0][had], at[1][had], at[2][had], of[had]) = (u * f * 0.09 + own, v * f + own, o as f32 * 7.3 + 0.4 + own, (i, w * layer));

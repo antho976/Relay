@@ -35,7 +35,8 @@ pub(super) fn cloth(o: &Of) -> Vec<Layer> {
     let mut v = vec![
         o.on(tile, Layer {
             color: Some(Paint::Ramp(tone.clone(), tones(second))),
-            rough: Some(fuzz.clone() * 0.08 + Field::Num(r - 0.04)),
+            // Pressed and handled smoother here than there.
+            rough: Some(fuzz.clone() * 0.08 + dye.clone() * 0.09 + o.cloud(0.035, 0.5, 0.3, 91) * 0.08 + Field::Num(r - 0.125)),
             metal: Some(Field::Num(0.)),
             height: Some(weave.clone() * deep + thread.clone() * 3.4e-4 + fuzz.clone() * (1.6e-4 * (1. + nap)) + o.cloud(0.035, 0.5, 0.3, 91) * 5e-4),
             ..Default::default()

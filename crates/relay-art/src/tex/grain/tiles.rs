@@ -120,7 +120,7 @@ pub fn polished(p: &mut Plot) {
     let nicks = p.pits(90, [0.12 * MM, 0.45 * MM], 4);
     let soft = p.cloud([2.2 * MM, 2.2 * MM], 3, 0.55, 0.3, 5);
     put!(p, |i| -0.0055 * MM * hair[i] - 0.002 * MM * fine[i] - 0.030 * MM * nicks[i] + 0.0042 * MM * soft[i],
-        0.022 * hair[i] - 0.22 * nicks[i] + 0.008 * haze[i], 0.07 * hair[i] + 0.035 * fine[i] + 0.12 * nicks[i] + 0.022 * haze[i]);
+        0.022 * hair[i] - 0.22 * nicks[i] + 0.008 * haze[i], 0.05 * hair[i] + 0.025 * fine[i] + 0.12 * nicks[i] + 0.009 * haze[i]);
 }
 
 pub fn forged(p: &mut Plot) {
@@ -145,13 +145,14 @@ pub fn cast(p: &mut Plot) {
 }
 
 pub fn tarnish(p: &mut Plot) {
-    // Old brass and bronze: a film gone in specks and small stains, hairlines bright through it.
+    // Old brass and bronze: a film gone in specks and small stains, hairlines bright through it. Its cloud hardly touches the
+    // shine: off a highlight a metal is as bright as its roughness to the fourth, and a faint cloud there is camouflage.
     let film = p.cloud([2.6 * MM, 2.6 * MM], 6, 0.72, 0.25, 1);
     let specks = p.pits(2600, [0.07 * MM, 0.30 * MM], 2);
     let hair = hairs(p, 700, 10., 3);
     let soft = p.cloud([1.7 * MM, 1.7 * MM], 3, 0.55, 0.3, 5);
     put!(p, |i| 0.0065 * MM * soft[i] - 0.014 * MM * specks[i] - 0.006 * MM * hair[i],
-        0.036 * film[i] - 0.26 * specks[i] + 0.12 * hair[i], -0.045 * film[i] + 0.17 * specks[i] - 0.06 * hair[i]);
+        0.030 * film[i] - 0.26 * specks[i] + 0.10 * hair[i], -0.010 * film[i] + 0.15 * specks[i] - 0.03 * hair[i]);
 }
 
 pub fn rust(p: &mut Plot) {
