@@ -167,7 +167,7 @@ f.human(kind="human", height, masc=.5, muscle=.5, weight=.5, age=30, legs, arms,
   creases under them: belly waist chest back chins jowls neck hump shoulders arms forearms seat hips thighs knees ankles cheeks brow,
   a list of them, or one lobe at "spine_04:.5@140" (wide and drop in metres). much 0 to 2, folds: how many rolls. Its arms keep off it in clips.
 f.skin(age=62)     what a skin has on it, painted by texture(): human() has pores, lines and veins of its age unasked; pores wrinkles
-  veins (1 is usual) turn them. More, one a call: f.skin("warts", at="back", much=.5). Many over a place: freckles moles spots warts pits
+  veins (1 is usual) turn them. More: f.skin("warts", at="back", much=.5), or a list of kinds. Many over a place: freckles moles spots warts pits
   boils sores bumps blotches pale bruises wrinkles veins sag stretchmarks cords pores. One at a place: scar cut stitches (long=.07,
   turn=degrees from across), drawn (skin pulled tight round a hole size= wide). size, reach, long in metres. at: a word (hands knees brow
   cheeks neck back belly ... all) or "bone:share@degrees" with reach=. Any body does: on a file's, on=["its skin material"].

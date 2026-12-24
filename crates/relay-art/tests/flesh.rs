@@ -290,3 +290,32 @@ fn a_head_and_its_body_meet_whatever_hangs_there() {
         assert!(wrong(&f).is_none(), "{who} {fat}: {:?}", wrong(&f));
     }
 }
+
+/// The two creatures a few lines make, as `recipes/flesh.star` has them: they stand and walk, and nothing is found wrong with them.
+#[test]
+fn a_drowned_glutton_and_a_mouth_on_legs_walk_and_pass_the_checks() {
+    use relay_art::rig::{check::check, motion::measure};
+    // As they are but for their pictures, which take a minute.
+    let text: String = include_str!("../recipes/flesh.star").lines().filter(|l| !l.contains(".texture(")).map(|l| format!("{l}\n")).collect();
+    let all = made(&text);
+    assert_eq!(all.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["SK_Glutton", "SK_Gnash"]);
+    for f in &all {
+        let bad: Vec<String> = check(f).into_iter().chain(f.clips.iter().flat_map(|c| measure(f, c).findings)).map(|x| format!("{}: {}", x.check, x.message)).collect();
+        assert!(bad.is_empty() && f.clips.len() == 2, "{}: {bad:?}", f.name);
+    }
+    // No head, no arms, and thirty teeth round one mouth.
+    assert!(all[1].joint("head").is_none() && all[1].joint("hand_l").is_none() && all[1].joint("ball_l").is_some());
+}
+
+#[test]
+fn a_named_place_gets_its_mark_and_kinds_may_be_a_list() {
+    let of = |x: &str| pictures(&made(&format!("f = Figure('SK_A')\nf.human(tris=6000)\n{x}f.done()\nf.texture(tex.body(f), size=512)\n"))[0]);
+    let bare = of("");
+    // So few to a square metre that a place as small as a palm would mostly have none.
+    let bruise = apart(&of("f.skin('bruises', at='thigh_l:.5@0', reach=.05)\n")[0], &bare[0]);
+    assert!(bruise > 0.0002, "{bruise}");
+    let (list, each) = (of("f.skin(['warts', 'moles'], at='back', much=1)\n"), of("f.skin('warts', at='back', much=1)\nf.skin('moles', at='back', much=1)\n"));
+    assert!(list == each, "a list is so many calls");
+    let there = apart(&list[1], &bare[1]);
+    assert!(there > 0.0001, "{there}");
+}
