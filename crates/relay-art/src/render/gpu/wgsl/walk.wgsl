@@ -309,7 +309,8 @@ struct Point {
     ng: vec3f, mat: u32,
     ns: vec3f, inst: u32,
     a: vec3f, face: u32,
-    b: vec3f, pad: u32,
+    /// `soft`: how far light wanders under it, in metres.
+    b: vec3f, soft: f32,
     lift: vec3f, emit: vec3f,
     /// The way its smooth side faces before a picture bends it; the flat one's of what is flat, clear, thin, or met from within;
     /// `wide` is nothing for those, and the longest side of the flat of all others.
@@ -327,7 +328,7 @@ fn start(way: vec3f) -> vec3f { return off(p.at, select(-p.ng, p.ng, dot(way, p.
 /// A matte place that faces `n`.
 fn flat_at(at: vec3f, n: vec3f, lift: vec3f, color: vec3f) {
     let e = frame(n);
-    p = Point(at, true, n, 0u, n, 0u, e.a, 0u, e.b, 0u, lift, vec3f(0.), n, 0.);
+    p = Point(at, true, n, 0u, n, 0u, e.a, 0u, e.b, 0., lift, vec3f(0.), n, 0.);
     s = matte(color);
 }
 
@@ -360,6 +361,7 @@ fn meet(m: Met, broad: f32) {
     // Looked at aslant more of it is seen at once, one way; the many rays of a pixel see to half of that.
     var got = made_of(m.mat, uv, marks.xyz, ior, t.least, 0.6 * broad / sqrt(max(abs(dot(face, t.d)), 0.05)));
     s = got.s;
+    p.soft = got.soft;
     if insts[m.inst].twin.x != NONE { s.color *= unpack4x8unorm(insts[m.inst].twin.x).xyz; }
     if mats[m.mat].water != NONE {
         let top = water_top(mats[m.mat].water, uv, marks.xyz, broad * 0.6);
@@ -525,6 +527,10 @@ var<private> under_keep: vec3f;
 var<private> under_color: vec3f;
 var<private> under_back: vec3f;
 var<private> under_mat: u32;
+var<private> under_soft: f32;
+/// Where it went in, and how far a picture bends the surface there.
+var<private> under_from: vec3f;
+var<private> under_lean: vec3f;
 var<private> under_step: u32;
 /// Which of the shadow floor's lights is looked for.
 var<private> shade_of: u32;
@@ -615,7 +621,7 @@ fn step() {
     if what == WANDER {
         // One colour chooses how far; the others are weighed against it.
         let c = under_color;
-        reach = mats[under_mat].soft * (0.25 + 0.75 * c) / (1.9 - c + 3.5 * (c - 0.8) * (c - 0.8));
+        reach = under_soft * (0.25 + 0.75 * c) / (1.9 - c + 3.5 * (c - 0.8) * (c - 0.8));
         let u = two();
         var pick = one() * (under_keep.x + under_keep.y + under_keep.z);
         pick_k = 2u;
@@ -807,7 +813,7 @@ fn step() {
                 out.dull += sqrt(s.alpha) * t.tells;
             }
             sh = shares(s, max(v.z, 1e-4));
-            let soft = mats[p.mat].soft;
+            let soft = p.soft;
             // What falls on its matte part is known already, from others that came here: only its shine goes on.
             if !is(EYE) && p.front && soft <= 0. && mats[p.mat].over <= 0. && most(sh.matte) > 0. {
                 let l = known();
@@ -900,6 +906,9 @@ fn step() {
         }
         if dot(n, d) < 0. { n = -n; }
         let at = tri.a + (tri.b - tri.a) * hit.u + (tri.c - tri.a) * hit.v;
+        // The lines of a face and a palm are in its picture: near where it went in it comes out leaning as they do there.
+        let leant = unit(n + under_lean * exp(-length(at - under_from) / under_soft));
+        if dot(leant, n) > 0.1 { n = leant; }
         // Its colour is in what it gives back; what comes out has it from the way it went.
         t.keep *= under_back * under_keep;
         t.flags &= ~PAST;
@@ -1040,6 +1049,9 @@ fn step() {
                 under_back = under_part / often / max(s.color, vec3f(1e-4));
                 under_keep = vec3f(1.);
                 under_mat = p.mat;
+                under_soft = p.soft;
+                under_from = p.at;
+                under_lean = p.ns - p.nv;
                 under_step = 0u;
                 t.d = wide(-cosine(two()));
                 t.o = off(p.at, -p.ng);

@@ -4,7 +4,7 @@
 use super::*;
 
 /// `like(weave=)`: how it was made.
-pub const WEAVES: [&str; 6] = ["plain", "twill", "denim", "knit", "wool", "canvas"];
+pub const WEAVES: [&str; 9] = ["plain", "twill", "denim", "knit", "wool", "canvas", "cotton", "felt", "velvet"];
 
 pub(super) fn cloth(o: &Of) -> Vec<Layer> {
     let l = o.0;
@@ -21,6 +21,10 @@ pub(super) fn cloth(o: &Of) -> Vec<Layer> {
         "wool" => ("wool", two(0.0023, 2, 3.0e-4, shade(c, 0.86, 0.)), 1.4, 1.),
         "canvas" => ("canvas", two(0.0023, 1, 3.2e-4, shade(c, 0.9, 0.)), 1.5, 0.),
         "knit" => ("knit", (o.fine(Pattern { stretch: [1., 0.8, 1.], ..Pattern::new(Kind::Knit, 0.0042 * l.scale) }), Field::Num(1.), 9e-4, c), 1.6, 1.),
+        "cotton" => ("cotton", two(0.0009, 1, 1.4e-4, shade(c, 0.94, 0.)), 0.8, 0.),
+        // Neither shows a thread: hairs pressed together, and hairs that stand.
+        "felt" => ("felt", (Field::Num(0.8), Field::Num(1.), 0., c), 1.2, 1.),
+        "velvet" => ("velvet", (Field::Num(0.8), Field::Num(1.), 0., c), 0.6, 0.),
         _ => ("linen", two(0.0011, 1, 1.8e-4, shade(c, 0.88, 0.)), 1., 0.),
     };
     // How it is sewn: denim in two rows of its yellow thread, heavy cloth with a heavier one.
@@ -53,6 +57,8 @@ pub(super) fn cloth(o: &Of) -> Vec<Layer> {
         // Dye and grease lie deeper where nothing rubs.
         Layer { color: one(shade(c, 0.38, 0.05)), mask: Some((low.clone() * 1.1 + off(&thread, -0.9) + off(&dye, 0.4)).step(0.38, 1.05) * (0.24 + 0.45 * age.max(dirt))), ..Default::default() },
     ];
+    // Velvet is dark where its pile leans to the eye, in broad strokes left by whatever passed over it.
+    if tile == "velvet" { v.push(stain([0.42, 0.38, 0.42], (o.cloud(0.11, 0.55, 0.6, 98) + o.cloud(0.03, 0.6, 0.4, 99) * 0.3).step(0.55, 0.85) * 0.75)) }
     if wear > 0. {
         let fade = out + off(&thread, 1.7) + off(&o.cloud(0.045, 0.62, 0.3, 94), 1.5);
         v.push(Layer { color: one(to(shade(c, 1.30, 0.12), h("#b0a48e"), 0.05)), rough: Some(Field::Num(r + 0.04)), mask: Some(fade.step(0.50 - 0.30 * wear, 1.30 - 0.30 * wear) * ((0.15 + 0.75 * wear) * (wear * 4.).min(1.))), ..Default::default() });

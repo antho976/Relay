@@ -458,13 +458,16 @@ a.texture(mats, size=2048, light=False, over=[], high=[], grain=1, ...)   # befo
   of their own, M_<Asset>_Head: a face sharper than the body. One more draw each.
 
 Ready, and good as they are: start here.
-tex.like(name, color="#8a6b4f", kind, wear=.4, dirt=.4, age=.4, moss, damp=0, rough, scale=1, seed=1, rust, heat=0, weave)
+tex.like(name, color="#8a6b4f" (or "brown"), kind, wear=.4, dirt=.4, age=.4, moss, damp=0, rough, scale=1, seed=1, rust, heat=0, weave, boards)
   steel iron brass bronze copper gold rust paint(under="steel") wood leather cloth silk satin clay ceramic porcelain lacquer wax bone plastic rubber
   limestone sandstone granite marble slate concrete plaster brick earth skin hair   (stone is limestone)
-  bark leaf grass moss snow crystal rope land: for what art_spec("generators") grows
+  bark leaf grass moss snow crystal rope land: for what art_spec("generators") grows   paper glass bread lava
+  wool linen cotton denim canvas felt velvet knit suede chrome silver tin terracotta shingle asphalt cork soil too: the word for a
+  stuff is the same here, in material(like=), fabric=, grain= and weave=
   Kinds: wood oak|pine|walnut|ash|mahogany|weathered (the first five are names too: "oak"); steel polished|plate (hammered all over;
-  armour is by itself)|brushed|black; weave plain|twill|denim|knit|wool|canvas. brick lies in level rows round
-  corners, towers and domes, 7.5 cm a row (scale=.5 on something small).
+  armour is by itself)|brushed|black; weave plain|twill|denim|knit|wool|canvas|cotton|felt|velvet. brick lies in level rows round
+  corners, towers and domes, 7.5 cm a row (scale=.5 on something small). wood runs along each piece, end grain only where one is
+  sawn off, and a wide flat piece is of boards .16 m wide or as its grooves have them: boards=.1, 0 for one piece.
   Each has tone, shine and height from the block down to the grain, and finds by itself what is rubbed (wear), hidden (dirt),
   old (age: stains, streaks, patina, cracks) and what the shape was marked with (tex.mark). moss 0 to 1 on stone; damp 0 to 1 on
   anything: darker where it soaks in, level shining water in the hollows, runs and drops (glass and paint only get the water); rust on
@@ -562,7 +565,7 @@ camera    fitted to the subject. {turn=30, tilt=15, lens=85 mm, fill=.86, roll, 
 size      1024 | [w, h].   sizes=[256,64]: smaller copies of the same picture.   bits=16.   out="a/b.png"
 crop      [left, top, wide, high], pixels of size or shares of it: that part alone, zoom=3 times as fine, in a fraction of the time. Saved as
           <name>.crop.png. beside="refs/hero.png": the same part of a reference shown at its left. To check one detail at a time.
-floor     "shadow" (only what falls on it) | colour or mat (paper curving up behind) | {shadow:0..1, color or mat, curve, z}
+floor     "shadow" (only what falls on it) | colour or mat (paper curving up behind; a tile lies flat, a plain sheet of its tone behind it) | {shadow:0..1, color or mat, curve, z}
 background "clear" (default, real alpha, glass too) | colour | "env"
 tone      neutral (colours as given) | agx (film) | aces (the usual under a sky=) | plain (Blender's Standard: strong gold and pink). exposure=stops, bloom=.3
           under a sky= the eye opens in a wood and closes on snow, by day more than at dusk (meter=0..1, 0 off; `metered` in the answer), and exposure= goes on top
@@ -615,7 +618,7 @@ cloth.hang(h, along=["upperarm_l+0,.03,.05", "neck_01+0,.09,0", ..], on=f, w=, f
   hood="up"|"down"   pockets="chest" or [chest hip front back cargo]   flaps=True on them   lapels=True on an open front   fly yoke loops=True
   pieces={"front": [(x, y), ..], "back", "sleeve", "hood"}   a piece's shape drawn, m, as it lies flat: up the body, down the arm
 c.buttons(n=6, r=.0075)  c.belt(w=.036, t=.0035)  c.buckle(w=.036)  c.zip(w=.006)   of a garment c, added beside it; they move and swing with it
-All take: fabric=cotton linen wool silk satin (smooth, heavy folds) denim canvas leather, stiff=1 heavy=1 (times that), t (thickness),
+All take: fabric=cotton linen wool silk satin (smooth, heavy folds) denim twill knit velvet felt gauze canvas suede leather, stiff=1 heavy=1 (times that), t (thickness),
   on=[solids, figures] floor=0   what it falls on      at rot   where it starts; over the middle of `on` when left out
   pin="top"|"corners"|(x, y) on the flat cloth|(x, y, z)|[several]   slack=.1   sag between pins
   rumple=0..3 seed   laid untidily, a rect or sheet cut flat (no lay)   friction   wind=(x, y, z) m/s   gravity=1   time=4   layers=False   may pass through itself

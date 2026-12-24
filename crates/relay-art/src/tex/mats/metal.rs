@@ -56,10 +56,11 @@ pub(super) fn metal(o: &Of, m: &Kept) -> Vec<Layer> {
     ];
     if m.pits > 0. {
         // Eaten into it, in swarms. It is dark a little wider than it is dull: half metal and half dirt would shine brighter than either.
+        // Swarms first: where there is none the spots are not worked out.
         let spots = o.cloud(0.0024, 0.8, 0.4, 14);
         let swarm = (o.cloud(0.05, 0.72, 0.3, 15) + low() * 0.25).step(0.81 - 0.16 * age, 0.90 - 0.16 * age) * ((0.7 + age) * m.pits).min(1.);
-        v.push(Layer { color: one([0.030, 0.021, 0.016]), mask: Some(spots.clone().step(0.55, 0.62) * swarm.clone()), multiply: true, ..Default::default() });
-        v.push(Layer { color: one(h("#2c201a")), rough: Some(Field::Num(0.88)), metal: Some(Field::Num(0.)), height: Some(Field::Num(-4e-5)), mask: Some(spots.step(0.62, 0.70) * swarm.step(0.5, 0.8)), ..Default::default() });
+        v.push(Layer { color: one([0.030, 0.021, 0.016]), mask: Some(swarm.clone() * spots.clone().step(0.55, 0.62)), multiply: true, ..Default::default() });
+        v.push(Layer { color: one(h("#2c201a")), rough: Some(Field::Num(0.88)), metal: Some(Field::Num(0.)), height: Some(Field::Num(-4e-5)), mask: Some(swarm.step(0.5, 0.8) * spots.step(0.62, 0.70)), ..Default::default() });
     }
     if wear > 0. {
         // Scratches come together where it was knocked, a few deep and most faint; strewn evenly they are a pattern.

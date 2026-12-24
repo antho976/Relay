@@ -234,6 +234,17 @@ pub struct Fine {
     pub lean: [f32; 2],
     pub tone: f32,
     pub rough: f32,
+    /// The two tiles that lie there, how much of the second, and how near it is seen.
+    is: [u8; 2],
+    over: f32,
+    near: f32,
+}
+
+impl Fine {
+    /// How much of a place is of one tile, 0 to 1: less from so far off that no tile is seen.
+    pub fn share(&self, of: u8) -> f32 {
+        self.near * ((1. - self.over) * f32::from(self.is[0] == of) + self.over * f32::from(self.is[1] == of))
+    }
 }
 
 /// The tiles as they lie on one set.
@@ -274,7 +285,8 @@ impl Laid {
     /// whole of what a renderer needs: the game's material does the same (`import_art.py`, GRAIN).
     pub fn at(&self, uv: [f32; 2], wide: f32) -> Option<Fine> {
         // Fades where a pixel holds more than a tile can show.
-        let much = self.strength * ((LOST - wide) / (LOST * 0.5)).clamp(0., 1.);
+        let seen = ((LOST - wide) / (LOST * 0.5)).clamp(0., 1.);
+        let much = self.strength * seen;
         if much <= 0. { return None }
         let n = self.side as f32;
         let (x, y) = ((uv[0] - uv[0].floor()) * n, (uv[1] - uv[1].floor()) * n);
@@ -302,7 +314,7 @@ impl Laid {
         let b = if over > 0.004 { of(two) } else { [0.; 4] };
         let g: [f32; 4] = std::array::from_fn(|k| (a[k] + (b[k] - a[k]) * over) * much);
         // Back into the picture's frame; its rows go down, and green goes up.
-        Some(Fine { lean: [g[0] * c - g[1] * s, -(g[0] * s + g[1] * c)], tone: 1. + 2. * g[2], rough: g[3] })
+        Some(Fine { lean: [g[0] * c - g[1] * s, -(g[0] * s + g[1] * c)], tone: 1. + 2. * g[2], rough: g[3], is: [one, two], over, near: seen })
     }
 }
 
@@ -348,7 +360,7 @@ pub struct Runs {
 }
 
 /// `density`: the whole set's pixels a metre; `metres`: metres a pixel on each face.
-pub fn runs(m: &Mesh, layout: &super::uv::Layout, frames: &[Frame], density: f32, metres: &[f32]) -> Runs {
+pub fn runs(m: &Mesh, layout: &super::uv::Layout, frames: &[Frame], planks: &super::planks::Planks, density: f32, metres: &[f32]) -> Runs {
     let count = layout.piece.iter().filter(|p| **p != NONE).max().map_or(0, |p| *p as usize + 1);
     let part = m.u32s("part");
     let (mut turn, mut close) = (vec![[[0f64; 2]; 3]; count], vec![(0f64, 0f64); count]);
@@ -367,6 +379,13 @@ pub fn runs(m: &Mesh, layout: &super::uv::Layout, frames: &[Frame], density: f32
         let (e, g): (V3, V3) = (std::array::from_fn(|i| v[1][i] - v[0][i]), std::array::from_fn(|i| v[2][i] - v[0][i]));
         let n = relay_mesh::math::unit(relay_mesh::math::cross(e, g));
         end[f] = dot(n, axes[0]).abs() > 0.8;
+        // Wood says itself which way it runs on each side, and where it was sawn across.
+        let mut axes = axes;
+        if let Some(p) = planks.get(f as u32) {
+            axes = p.axes;
+            if p.along(n) == axes[1] { axes = [axes[1], axes[2], axes[0]] }
+            end[f] = p.cut && dot(n, axes[0]).abs() > 0.8;
+        }
         // Where the axis, laid flat on the face, goes in the picture: its shares of two sides there.
         let (d, h) = ([uv[1][0] - uv[0][0], uv[1][1] - uv[0][1]], [uv[2][0] - uv[0][0], uv[2][1] - uv[0][1]]);
         for (axis, turn) in axes.iter().zip(&mut turn[k]) {

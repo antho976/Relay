@@ -18,7 +18,7 @@ use crate::rig::human::build::HumanRecipe;
 use crate::rig::{Figure, Hang};
 use ground::{Foot, Ground};
 use lines::Lines;
-use marks::{chance, ease, flat, mix, on, smooth, Dot, Line, Marks, Spot, Stroke};
+use marks::{chance, ease, flat, mix, on, smooth, Dot, Here, Line, Marks, Spot, Stroke};
 use places::{of_face, Where, WORDS};
 use rayon::prelude::*;
 use relay_mesh::math::{add, cross, dot, len, mul, sub, unit, V3};
@@ -200,7 +200,8 @@ pub fn made(f: &Figure, mesh: &Mesh, hangs: &[Hang], human: Option<&HumanRecipe>
         for (i, at) in found.iter().enumerate() { w.put(h, kind, at, h.seed.wrapping_add(i as u32 * 101), &found).map_err(wrong)? }
     }
     let Work { strokes, dots, pores, .. } = w;
-    Ok(Marks::new(key, &strokes, dots).with(&g, pores))
+    let brute = human.is_some_and(|h| crate::rig::human::brute::of(&h.kind).is_some());
+    Ok(Marks::new(key, &strokes, dots).with(&g, pores, if brute { 1. } else { 0.28 }, age.map_or(0.3, lined)))
 }
 
 /// Where the face of a figure is, if it has one.
@@ -493,11 +494,40 @@ fn usual(g: &Ground, f: &Foot) -> [f32; 2] {
 }
 
 impl Marks {
-    /// With what each point of the mesh has of pores and of grain.
-    fn with(mut self, g: &Ground, pores: Vec<f32>) -> Marks {
-        self.skin = g.mesh.positions.par_iter().zip(&pores).map(|(p, k)| g.near(*p, 1e-4).map_or([0.; 2], |f| { let [a, b] = usual(g, &f); [a * k, b * (0.4 + 0.6 * k.min(1.5))] })).collect();
+    /// With what the skin is at each point of the mesh. `thick`: 1 for a beast's or an ogre's hide, little for a person's skin.
+    fn with(mut self, g: &Ground, pores: Vec<f32>, thick: f32, old: f32) -> Marks {
+        self.s = g.s;
+        self.skin = g.each(Here::default(), |f| {
+            let [a, b] = usual(g, f);
+            let ([worn, fair, flush, wet], bends) = zones(g, f);
+            // Skin that is much bent lies in folds, and thick skin everywhere but where it is soft.
+            let folded = thick * (0.25 + 0.55 * worn + 0.45 * bends - 0.35 * fair) + (1. - thick) * 0.30 * bends * (0.3 + 0.7 * old);
+            let netted = thick * (0.55 + 0.45 * worn) + (1. - thick) * (0.10 + 0.35 * bends + 0.25 * old);
+            let way = g.on_face(f.at, f.up).map_or_else(|| g.across(f), |x| x.0);
+            Here { is: [a, b, worn * thick, fair * thick, flush * thick, wet, folded.clamp(0., 1.), netted.clamp(0., 1.)], way }
+        });
+        self.skin.iter_mut().zip(pores).for_each(|(h, k)| { h.is[0] *= k; h.is[1] *= 0.4 + 0.6 * k.min(1.5) });
         self
     }
+}
+
+/// The zones a skin has with nothing said: worn, fair, red with blood, wet; and how much it bends there.
+fn zones(g: &Ground, f: &Foot) -> ([f32; 4], f32) {
+    let hang = g.hang(f);
+    let w = |n: &str| places::word(g, n, f, &hang);
+    let side = if f.at[0] < 0. { -1. } else { 1. };
+    // The outside of an arm looks away from the body, up and back; of a leg away and ahead.
+    let (arms, legs) = (w("arms"), w("legs"));
+    let arm = ease(0.45 + 0.75 * (0.65 * f.up[2] + 0.55 * f.up[0] * side + 0.45 * f.up[1]));
+    let leg = ease(0.45 + 0.75 * (0.75 * f.up[0] * side - 0.35 * f.up[1]));
+    let most = |l: &[f32]| l.iter().copied().fold(0f32, f32::max);
+    let (elbows, knees, knuckles, lips, nose) = (w("elbows"), w("knees"), w("knuckles"), w("lips"), w("nose"));
+    let bends = most(&[w("joints"), elbows, knees, knuckles, w("neck") * 0.7]);
+    let worn = most(&[w("back"), w("shoulders"), w("nape"), 0.8 * w("scalp"), 0.7 * w("brow"), elbows, knees, knuckles, 0.75 * arms * arm, 0.6 * legs * leg, 0.6 * w("hands"), 0.6 * w("feet")]);
+    let fair = most(&[w("belly"), 0.6 * w("chest"), w("palms"), w("soles"), 0.75 * arms * (1. - arm), 0.55 * legs * (1. - leg), 0.5 * w("neck") * (1. - w("nape"))]);
+    let flush = most(&[0.8 * elbows, 0.8 * knees, knuckles, 0.8 * w("toes"), w("ears"), 0.9 * nose, 0.6 * w("cheeks"), lips, 0.7 * w("eyes"), 0.35 * w("belly")]);
+    let wet = most(&[lips * lips, 0.7 * nose * nose, 0.6 * w("eyes").powi(3), 0.35 * w("brow"), 0.25 * w("nape"), 0.2 * w("chest")]);
+    ([worn.min(1.), fair.min(1.), flush.min(1.), wet.min(1.)], bends.min(1.))
 }
 
 /// Whether a place on the skin is nearer one side of something than its radius: for the sides of a hole.

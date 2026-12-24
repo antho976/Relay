@@ -44,7 +44,7 @@ world.goods(width=2.4, height=1.6, seed)   barrels, crates, sacks, jars put down
 world.prop(kind, size, style, age, seed)   barrel crate chest bucket book ladder sack cart; bottle style wine potion flask jug;
   pot style jar amphora bowl vase urn
 
-Materials come named for what they are: Bark Leaves Grass Stone Mortar Brick Plaster Wood Beams Slate Clay Iron Glass Cork Leather Paper. Paint
+Materials come named for what they are: Bark Leaves Grass Stone Mortar Brick Plaster Wood Beams Shingle Slate Clay Iron Glass Cork Leather Paper (a lit house: Lamp Room Curtain). Paint
 small things with a.texture; for walls, trees and grass make tiles once: tex.tile("T_Bark", tex.like("bark", kind="oak")).
 Leaves and grass lie along their picture, one leaf a metre: tex.tile("T_Leaves", tex.like("leaf"), size=256, metres=1).
 done(lods="auto") grows it again with less on it for far away: a tree keeps its shape. collide="hull" leaves leaves out.

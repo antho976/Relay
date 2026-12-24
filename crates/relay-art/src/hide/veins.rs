@@ -1,7 +1,7 @@
 //! Veins: small trees that wander over the skin toward the body's middle, as they do on a hand.
 
 use super::ground::{Foot, Ground};
-use super::marks::{chance, flat, smooth, Line, Stroke};
+use super::marks::{chance, ease, flat, smooth, wave, Line, Stroke};
 use super::places::{back_of_hand, Where};
 use relay_mesh::math::{add, cross, dot, mul, sub, unit, V3};
 
@@ -29,13 +29,15 @@ impl Tree {
         for k in 0..n {
             let own = |j: u32| chance(self.seed, 16 + k * 4 + j) - 0.5;
             // Toward where the limb goes, never straight.
-            turn = turn * 0.55 + own(0) * 0.62;
+            turn = turn * 0.55 + own(0) * 0.50;
             let home = self.home(g, &at, d);
-            d = unit(add(mul(add(mul(d, turn.cos()), mul(cross(at.up, d), turn.sin())), 0.80), add(mul(home, 0.10), mul(flat(self.way, at.up), 0.10))));
+            d = unit(add(mul(add(mul(d, turn.cos()), mul(cross(at.up, d), turn.sin())), 0.74), add(mul(home, 0.17), mul(flat(self.way, at.up), 0.09))));
             let Some(next) = g.step(&at, d, step) else { break };
             d = flat(d, next.up);
             at = next;
             line.push(at.at);
+            // Never round into itself.
+            if line.len() > 9 && line[..line.len() - 9].iter().any(|p| { let v = sub(*p, at.at); dot(v, v) < (0.006 * g.s).powi(2) }) { break }
             // Where it meets another it runs into it.
             if k > 3 && out[..self.before].iter().any(|s| s.line == Line::Vein && s.at.iter().any(|p| { let v = sub(*p, at.at); dot(v, v) < (0.0042 * g.s).powi(2) })) { break }
             if wait > 0 { wait -= 1 } else if self.forks > 0 && k + 4 < n {
@@ -47,7 +49,11 @@ impl Tree {
         }
         if line.len() < 4 { return }
         let line = smooth(&line, 2);
-        out.push(Stroke::new(Line::Vein, line, self.wide, self.deep, self.seed));
+        let mut s = Stroke::new(Line::Vein, line, self.wide, self.deep, self.seed);
+        // It lies nearer the skin here than there, and goes under it for a while.
+        let n = s.deep.len();
+        for (k, d) in s.deep.iter_mut().enumerate() { *d *= ease(0.62 + 0.75 * wave(k as f32 * 24. / n.max(24) as f32 / 4.5 + 7., self.seed ^ 0x2f)) }
+        out.push(s);
     }
 
     /// Up the limb, toward the body, if that is somewhat the way it goes already.
@@ -78,7 +84,7 @@ pub fn usual(g: &Ground, much: f32, seed: u32, out: &mut Vec<Stroke>) {
                     let (sn, c) = (deg + 30. * chance(seed, 40 + i as u32)).to_radians().sin_cos();
                     let way = add(mul(side, c), mul(cross(b.axis, side), sn));
                     let Some(f) = g.out(super::ground::along(b, 0.86), way, 0.1 * g.s) else { continue };
-                    Tree { way: mul(b.axis, -1.), long: 0.24 * g.s, wide: (1.8 + 0.7 * much) * mm, deep: (0.05 + 0.9 * much) * mm, seed: seed + 100 + i as u32 * 17, forks: 2, before: out.len() }.grow(g, f, out);
+                    Tree { way: mul(b.axis, -1.), long: 0.30 * g.s, wide: (1.8 + 0.7 * much) * mm, deep: (0.05 + 0.9 * much) * mm, seed: seed + 100 + i as u32 * 17, forks: 3, before: out.len() }.grow(g, f, out);
                 }
             }
         }
@@ -104,7 +110,7 @@ pub fn usual(g: &Ground, much: f32, seed: u32, out: &mut Vec<Stroke>) {
 /// Some at a place, as many as it has room for.
 pub fn at(g: &Ground, at: &Where, much: f32, long: Option<f32>, wide: Option<f32>, seed: u32, out: &mut Vec<Stroke>) {
     let mm = 1e-3 * g.s;
-    let long = long.unwrap_or(match at { Where::Round { r, .. } => r * 1.3, _ => 0.15 * g.s });
+    let long = long.unwrap_or(match at { Where::Round { r, .. } => r * 1.3, _ => 0.22 * g.s });
     let wide = wide.map_or((1.3 + 0.7 * much) * mm, |w| w / 2.);
     let mut from: Vec<Foot> = Vec::new();
     // Spread out, so that they branch over the place rather than tangle in it.
@@ -125,7 +131,7 @@ pub fn at(g: &Ground, at: &Where, much: f32, long: Option<f32>, wide: Option<f32
     for (i, f) in from.into_iter().enumerate() {
         let seed = seed.wrapping_mul(17).wrapping_add(i as u32 * 31);
         let a = g.across(&f);
-        let turn = (chance(seed, 3) - 0.5) * 1.2;
+        let turn = (chance(seed, 3) - 0.5) * 0.8;
         let up = cross(f.up, a);
         let way = add(mul(up, turn.cos()), mul(a, turn.sin()));
         Tree { way, long: long * (0.7 + 0.6 * chance(seed, 4)), wide, deep: (0.15 + 1.1 * much) * mm * (wide / (1.6 * mm)).min(3.), seed, forks: 3, before: out.len() }.grow(g, f, out);

@@ -18,6 +18,7 @@ pub mod noise;
 pub mod orn;
 pub mod pack;
 pub mod paint;
+pub mod planks;
 pub mod shot;
 pub mod sewn;
 pub mod shelf;
@@ -27,6 +28,7 @@ pub mod tone;
 pub mod uv;
 pub mod water;
 pub mod way;
+pub mod words;
 
 use crate::cache::Key;
 use crate::finish::Finished;
@@ -73,6 +75,9 @@ pub struct Layer {
     /// The fine tile that is its last millimetre ([`grain::number`]), and how many times its true size.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub grain: Option<(u8, f64)>,
+    /// What the material is besides its paint, for one that is hardly a paint: glass, velvet ([`stuff::KINDS`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub like: Option<String>,
 }
 
 impl Layer {

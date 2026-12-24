@@ -671,10 +671,8 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         let much = b.f64("folds", 0.)?;
         if !(0. ..=3.).contains(&much) { anyhow::bail!("wear() `folds` is how much cloth there is to spare: 0 none, 1 a tailored jacket, 2 loose, 3 at most") }
         let creases = if much > 0. {
-            use crate::cloth::FABRICS;
             let name = b.string("fabric", "cotton")?;
-            let names: Vec<&str> = FABRICS.iter().map(|f| f.0).collect();
-            let bend = FABRICS.iter().find(|f| f.0 == name).ok_or_else(|| anyhow::anyhow!("wear() `fabric` {name:?}{}; there are {}", nearest(&name, &names).map(|n| format!(": did you mean {n:?}?")).unwrap_or_default(), names.join(", ")))?.1.bend;
+            let bend = crate::tex::words::fabric(&name).ok_or_else(|| anyhow::anyhow!("{}", crate::tex::words::no_fabric(&name, "wear() `fabric`: ")))?.1.bend;
             // What bends less readily creases more broadly.
             let wide = b.f64("crease", (0.022 * (bend / 1.5e-5f64).powf(0.15) * 1e4).round() / 1e4)?;
             if !(0.006..=0.12).contains(&wide) { anyhow::bail!("wear() `crease` is how broad a crease is, in metres: 0.006 to 0.12") }
