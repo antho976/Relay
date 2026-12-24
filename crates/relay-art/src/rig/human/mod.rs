@@ -266,7 +266,8 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
         room([0., lo[1], foot_z - 4. * cell], [hi[0], hi[1], if headed { (neck_z + 0.16 * s).min(hi[2]) } else { hi[2] + 2. * cell }], cell),
         room([0., if fat { lo[1] } else { hlo[1] - 2. * hc }, neck_z - 4. * hc - drop], [hhi[0].max(0.) + 3. * hc, hhi[1] + 2. * hc, hhi[2] + 3. * hc], hc),
         Room { at: add(hand_at, add(mul(long, -4. * fc), add(mul(side, -0.075 * k), mul(ahead, -0.05 * k)))), axes: [long, side, ahead], size: [0.25 * k, 0.17 * k, 0.12 * k], cell: fc },
-        room([0., ankle[1] - 0.26 * s * h.feet as f32, -0.01 * s], [ankle[0] + 0.12 * s * h.feet as f32, ankle[1] + 0.16 * s * h.feet as f32, foot_z + 4. * nc], nc),
+        // As deep as the foot goes: a large one on a short leg reaches under where it will stand.
+        room([0., ankle[1] - 0.26 * s * h.feet as f32, (lo[2] - 3. * nc).min(-0.01 * s)], [ankle[0] + 0.12 * s * h.feet as f32, ankle[1] + 0.16 * s * h.feet as f32, foot_z + 4. * nc], nc),
     ];
     use rayon::prelude::*;
     let there = [true, headed && !caged, armed, true];
@@ -336,7 +337,11 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     for d in hand::digits(h, &b) { spots.push((add(d.at[3], mul(unit(sub(d.at[2], d.at[3])), 0.005 * k)), 0.006 * k, 0.0034 * k)) }
     let toes = foot::Frame::new(h, &b, s);
     for (i, t) in toes.toes().enumerate() {
-        for p in &t[1..] { spots.push((*p, 0.013 * toes.k(), if i == 0 { 0.0052 } else { 0.0040 } * toes.k())) }
+        for p in &t[1..] { spots.push((*p, 0.013 * toes.k(), if i == 0 { if h.tris > 60_000 { 0.0044 } else { 0.0052 } } else { 0.0040 } * toes.k())) }
+    }
+    // The two sides of the ball, which are its outline from above; and in a body made to be baked, the cords on its back.
+    for (p, r, size, fine) in [([-0.040, -0.094, 0.018], 0.014, 0.0068, false), ([0.042, -0.068, 0.014], 0.012, 0.0068, false), ([0.001, 0.074, 0.026], 0.018, 0.0105, false), ([0.002, -0.052, 0.045], 0.045, 0.0055, true), ([0.001, 0.080, 0.028], 0.022, 0.0075, true)] {
+        if !fine || h.tris > 60_000 { spots.push((toes.at(p), r * toes.k(), size * toes.k())) }
     }
     let ends: Vec<[V3; 4]> = toes.toes().collect();
     for w in ends.windows(2) {

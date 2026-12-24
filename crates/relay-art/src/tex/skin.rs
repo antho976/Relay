@@ -263,6 +263,9 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     let tiled = |tile: &str, l: Layer| Layer { grain: super::grain::number(tile).map(|n| (n, 1.)), ..l };
     let tint = |mask: Field, by: f64| Layer { color: one(blood), mask: Some(mask * by), ..Default::default() };
     let mut skin = made("skin", &Look { color: Some(c), wear: 0.25, dirt: if crate::rig::human::brute::of(&r.kind).is_some() { 0.45 } else { 0.12 }, rough: Some(k.rough), seed: k.seed, ..Look::default() }).ok_or("no skin")?.layers;
+    // Nor is there any of its grain on a nail.
+    let bare = Field::Num(1.) - Field::Hide { of: None, is: crate::hide::marks::Is::Nail };
+    for l in skin.iter_mut() { if let Some(h) = l.height.take() { l.height = Some(h * bare.clone()) } }
     // What its age and `skin()` put on it, known once its body is made.
     skin.extend(crate::hide::coats::coats(k.seed));
 
@@ -271,9 +274,14 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     let knuckles: Vec<V3> = ["thumb", "index", "middle", "ring", "pinky"].iter().flat_map(|n| (1..=3).flat_map(|i| both(b.at(&format!("{n}_0{i}_l")))).collect::<Vec<_>>()).collect();
     let hand = len(sub(b.at("middle_01_l"), b.at("hand_l"))) as f64 / 0.0855;
     let mut trunk = skin.clone();
-    trunk.push(tint(near(knuckles, 0.017 * hand), 0.34));
+    trunk.push(tint(near(knuckles.clone(), 0.017 * hand), 0.34));
     trunk.push(tint(near(joints(&["lowerarm_l"], [0.01, 0.03, 0.01]), 0.05 * hand), 0.30));
     trunk.push(tint(near(joints(&["calf_l"], [0., -0.045, 0.]), 0.07 * hand), 0.22));
+    // No skin is of one colour: blood lies nearer in some places, others are sallow, most of all on hands and feet.
+    let low = { let z = b.at("neck_01")[2] as f64; Field::Axis(2).step(z + 0.02 * hand, z - 0.10 * hand) };
+    let limbs = near([joints(&["foot_l", "ball_l", "hand_l"], [0.; 3]), knuckles.clone()].concat(), 0.11 * hand) * 0.6 + Field::Num(0.4);
+    trunk.push(tint(n(Kind::Fbm, 0.012, 85).step(0.46, 0.80) * low.clone() * limbs.clone(), 0.30));
+    trunk.push(Layer { color: one(if red { to([c[0] * 1.10, c[1] * 1.13, c[2] * 0.98], c, 0.1) } else { c.map(|x| x * 1.1) }), mask: Some(n(Kind::Fbm, 0.019, 86).step(0.50, 0.82) * low * limbs * 0.55), ..Default::default() });
     // Hands and feet are worked and stood on: tips, mounds and the lines of a palm, toes, heel and the foot's edge.
     let ends: Vec<V3> = crate::rig::human::hand::digits(r, &b).iter().flat_map(|d| both(d.at[3])).collect();
     trunk.push(tint(near(ends, 0.022 * hand), 0.22));
