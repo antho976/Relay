@@ -603,32 +603,38 @@ fn told(w: &Whole, c: Option<&Clip>) -> Vec<Finding> {
 pub fn all(f: &Figure) -> (Vec<Finding>, Vec<Vec<Finding>>) {
     // Things let go are no body, and what is not seen is not looked at.
     if f.mesh.faces() == 0 || f.joints.is_empty() || f.clips.iter().any(|c| c.physics.whole()) { return (Vec::new(), vec![Vec::new(); f.clips.len()]) }
+    // Strips of hair are open sheets in the air, and are looked at as hair.
+    let f = &*f.unhaired();
     let w = Whole::new(f);
     (told(&w, None), f.clips.par_iter().map(|c| told(&w, Some(c))).collect())
 }
 
 /// What is found is put with what else was: of one thing through another the worse word stands, not both.
 pub fn with(own: &mut Vec<Finding>, found: Vec<Finding>) {
+    let mut new = Vec::new();
     for f in found {
-        if f.check == "shows" {
-            let same = |o: &Finding| o.check == "poke" && o.of.len() > 1 && f.of.len() > 1 && o.of[..2] == f.of[..2];
+        if f.check == "shows" || f.check == "torn" {
+            // A garment that is drawn out is measured there too: `super::tear`.
+            let same = |o: &Finding| if f.check == "torn" { o.check == "torn" && !o.of.is_empty() && o.of.first() == f.of.first() } else { o.check == "poke" && o.of.len() > 1 && f.of.len() > 1 && o.of[..2] == f.of[..2] };
             if own.iter().any(|o| same(o) && o.severity == Severity::Error) { continue }
             own.retain(|o| !same(o));
         }
-        own.push(f);
+        new.push(f);
     }
+    own.extend(new);
     crate::accept::sort(own);
 }
 
 /// What is broken in one clip alone.
 pub fn one(f: &Figure, c: &Clip) -> Vec<Finding> {
     if f.mesh.faces() == 0 || c.physics.whole() { return Vec::new() }
-    told(&Whole::new(f), Some(c))
+    told(&Whole::new(&f.unhaired()), Some(c))
 }
 
 /// What a person would see broken in one pose, as a picture's answer says it.
 pub fn posed(f: &Figure, c: Option<&Clip>, time: f32) -> Vec<String> {
     if f.mesh.faces() == 0 || f.joints.len() < 2 || c.is_some_and(|c| c.physics.whole() || c.frames.is_empty()) { return Vec::new() }
+    let f = &*f.unhaired();
     let w = Whole::new(f);
     let i = c.map_or(0, |c| ((time * c.fps).round().max(0.) as usize).min(c.frames.len() - 1));
     let mut all = seen(&w, &c.map_or_else(|| f.mesh.positions.to_vec(), |c| f.posed(&c.frames[i], c.morphs.get(i).map_or(&[], Vec::as_slice))), i);

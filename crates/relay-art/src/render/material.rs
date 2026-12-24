@@ -63,6 +63,14 @@ impl Picture {
         Ok(Picture { wide: info.width as usize, high: info.height as usize, rgba })
     }
 
+    /// Darker where the red of another as large is, by so much of it.
+    fn deeper(&self, by: &Picture, much: f32) -> Picture {
+        let own: [f32; 256] = std::array::from_fn(|r| (1. - much + much * r as f32 / 255.).powf(1. / 2.2));
+        let mut rgba = self.rgba.clone();
+        if by.rgba.len() == rgba.len() { rgba.as_chunks_mut::<4>().0.iter_mut().zip(by.rgba.as_chunks::<4>().0).for_each(|(c, d)| (0..3).for_each(|k| c[k] = (c[k] as f32 * own[d[0] as usize]).round() as u8)) }
+        Picture { wide: self.wide, high: self.high, rgba }
+    }
+
     /// How wide and high it is, and its pixels.
     pub fn whole(&self) -> (usize, usize, &[u8]) {
         (self.wide, self.high, &self.rgba)
@@ -412,6 +420,11 @@ pub fn of_look(look: &Look, names: &[String], notes: &mut Vec<String>) -> Vec<Ma
         o.over = n(&x["KHR_materials_diffuse_transmission"]["diffuseTransmissionFactor"], 0.).clamp(0., 1.);
         o.sheen = three(&x["KHR_materials_sheen"]["sheenColorFactor"], [0.; 3]).map(|c| c.clamp(0., 1.));
         o.soft = n(&m["extras"]["relay"]["soft"], 0.).max(0.);
+        if m["extras"]["relay"]["hair"].is_object() {
+            // As the game's own hair is lit: darker where it lies deep, and light comes through it.
+            if let (Some(c), Some(d)) = (&o.color_map, &o.orm_map) { o.color_map = Some(Laid { of: Arc::new(c.of.deeper(&d.of, 0.6)), by: c.by }) }
+            o.over = 0.25;
+        }
         if m["extras"]["relay"]["other"].is_array() { o.other = Some(three(&m["extras"]["relay"]["other"], [1.; 3])) }
         out.push(o);
     }

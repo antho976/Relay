@@ -521,12 +521,24 @@ fn measured(f: &Figure, c: &Clip) -> Motion {
 
     // ---- hands and feet inside the body
     let mut pokes = Vec::new();
+    let mut tears = Vec::new();
     if f.mesh.faces() > 0 && n > 0 {
         inside(f, c, scale, &mut say, &time);
         pokes = super::poke::pokes(f, c);
-        pokes.retain(|p| p.cm2 >= 1.5 * scale * scale && p.mm >= 2.5 * scale.min(1.));
+        pokes.retain(|p| p.mm >= 2. * scale.min(1.));
         for p in &pokes {
-            say("poke", if p.cm2 > 25. * scale * scale { Error } else { Warning }, format!("{} comes through {} by {} mm at {} s, {} cm2 of it, near {} at ({:.2}, {:.2}, {:.2})", p.through, p.garment, p.mm, p.time, p.cm2, p.bone, p.at[0], p.at[1], p.at[2]), "give the outer one more room (ease=), or a clip that bends the body less there");
+            say("poke", if p.cm2 > 3. * scale * scale && p.mm >= 3. { Error } else { Warning }, format!("{} comes through {} by {} mm at {} s, one sees {} cm2 of it, near {} at ({:.2}, {:.2}, {:.2})", p.through, p.garment, p.mm, p.time, p.cm2, p.bone, p.at[0], p.at[1], p.at[2]), "give the outer one more room (ease=), or a clip that bends the body less there");
+        }
+    }
+
+    // ---- cloth that comes apart
+    if f.mesh.faces() > 0 && n > 0 {
+        tears = super::tear::tears(f, c);
+        tears.retain(|t| t.cm2 >= 1.5 * scale * scale);
+        for t in &tears {
+            // In a fist a glove folds in on itself, and what it shows between the fingers is no hole.
+            let small = ["thumb", "index", "middle", "ring", "pinky", "hand", "ball"].iter().any(|s| super::moved::plain(&t.bone).starts_with(s));
+            say("torn", if t.cm2 > if small { 25. } else { 6. } * scale * scale { Error } else { Warning }, format!("{} is torn by {} mm at {} s, one sees {} cm2 of it, near {} at ({:.2}, {:.2}, {:.2})", t.garment, t.mm, t.time, t.cm2, t.bone, t.at[0], t.at[1], t.at[2]), "more triangles there (tris=), more room (ease=), or a clip that bends the body less there");
         }
     }
 
@@ -551,6 +563,7 @@ fn measured(f: &Figure, c: &Clip) -> Motion {
     };
     let still: Vec<String> = (1..f.joints.len()).filter(|&j| move_of[j] < 1.5 && carries[j] >= 2 && !f.joints[j].name.contains("ik")).map(|j| f.joints[j].name.clone()).take(12).collect();
     out.iter_mut().filter(|f| f.check == "poke").zip(pokes).for_each(|(f, p)| f.of = vec![p.garment, p.through, p.bone]);
+    out.iter_mut().filter(|f| f.check == "torn").zip(tears).for_each(|(f, t)| f.of = vec![t.garment, t.bone]);
     crate::accept::sort(&mut out);
     let ok = !out.iter().any(|f| f.severity == Error);
     Motion {

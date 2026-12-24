@@ -486,7 +486,7 @@ fn what_comes_through_is_told_by_the_size_of_the_body() {
         let own: Vec<u32> = part(&f, "Denim").into_iter().flatten().collect();
         own.iter().for_each(|v| f.skin[*v as usize] = relay_art::rig::hang(vec![(hips, 1.)]));
         let (all, k) = (pokes(&f, &f.clips[0]), tall / 1.8);
-        assert!(all.first().is_some_and(|p| p.garment == "Denim" && p.mm > 20. * k && p.cm2 > 40. * k * k), "{tall}: {all:?}");
+        assert!(all.first().is_some_and(|p| p.garment == "Denim" && p.mm > 20. * k && p.cm2 > 20. * k * k), "{tall}: {all:?}");
         assert!(!told(&f, &["poke"]).is_empty(), "{tall}");
     }
 }

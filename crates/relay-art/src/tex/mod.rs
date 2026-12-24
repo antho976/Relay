@@ -19,6 +19,7 @@ pub mod orn;
 pub mod pack;
 pub mod paint;
 pub mod shot;
+pub mod sewn;
 pub mod shelf;
 pub mod skin;
 pub mod visage;

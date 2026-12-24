@@ -215,6 +215,8 @@ struct Seen {
     glow: vec3f, shade: vec2f,
     /// And how dull it is: its roughness.
     air: vec3f, dull: f32,
+    /// Of hair the way it goes in the picture, twice as far round (eye.rs, `Eye::along`).
+    hair: vec2f,
 }
 
 const REST = 0u;
@@ -708,6 +710,7 @@ fn step() {
                 t.flags |= TOLD;
                 out.color += c;
                 out.normal += hs.b * t.tells;
+                out.hair += eye_along(hs.a, d) * t.tells;
             }
             comb_turn = 0u;
             comb_aims = select(1u, 2u, is(EYE));

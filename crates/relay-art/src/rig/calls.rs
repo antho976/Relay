@@ -103,7 +103,7 @@ impl Service {
         let f = self.figure(root, rel, s(req, "figure"))?;
         if let Some(c) = s(req, "clip") {
             let c = f.need(Some(c)).map_err(fail)?;
-            let mut m = motion::measure(&f, c);
+            let mut m = motion::measure(&f.unhaired(), c);
             super::broken::with(&mut m.findings, super::broken::one(&f, c));
             m.ok = !m.findings.iter().any(|f| f.severity == crate::check::Severity::Error);
             let mut v = serde_json::to_value(&m).unwrap_or_default();
@@ -134,8 +134,10 @@ impl Service {
         let mut findings = super::check::check(f);
         let (still, moving) = super::broken::all(f);
         super::broken::with(&mut findings, still);
+        // Strips of hair are open sheets beside the body: no hand is in it for being behind one.
+        let own = f.unhaired();
         let clips: Vec<Value> = f.clips.par_iter().zip(moving).map(|(c, seen)| {
-            let mut m = motion::measure(f, c);
+            let mut m = motion::measure(&own, c);
             super::broken::with(&mut m.findings, seen);
             m.ok = !m.findings.iter().any(|f| f.severity == crate::check::Severity::Error);
             let mut v = json!({"clip": m.clip, "seconds": m.seconds, "fps": m.fps, "ok": m.ok});
