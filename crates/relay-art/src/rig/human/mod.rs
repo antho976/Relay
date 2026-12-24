@@ -318,8 +318,8 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     aside(tongue, "Mouth", false, Some(0.85), None);
     let (brow, lash, with) = head::brow_and_lash(&face, &f, h.masc as f32, &rim);
     if h.brows {
-        aside(brow, "Hair", true, None, None);
-        aside(lash, "Hair", true, None, Some(with));
+        if !h.bare_brow { aside(brow, "Hair", true, None, None) }
+        if !h.bare_lid { aside(lash, "Hair", true, None, Some(with)) }
     }
     if let Some(x) = &h.hair {
         let on = ["head", "neck_02", "neck_01", "spine_05"];

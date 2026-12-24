@@ -467,12 +467,15 @@ pub fn over(said: &Value, painted: Value) -> Value {
     }
     let mut out = said.clone();
     let there = &said["pbrMetallicRoughness"]["baseColorFactor"][3];
+    // Hair is no metal, and says in that channel which hair is which.
+    let hair = said["extras"]["relay"]["hair"].is_object();
     for (k, v) in painted.as_object().into_iter().flatten() {
         out[k] = v.clone();
     }
     if there.as_f64().is_some_and(|a| a < 1.) {
         out["pbrMetallicRoughness"]["baseColorFactor"] = json!([1., 1., 1., there]);
     }
+    if hair { out["pbrMetallicRoughness"]["metallicFactor"] = json!(0.) }
     out
 }
 
