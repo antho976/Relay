@@ -1225,6 +1225,12 @@ bones it is put on, moves by the picture's clock and is as it was after `loop` s
   wick, bright body, a tip that dims. A torch's, a campfire's and a brazier's are tongues bent and torn by two sizes of
   rising eddies, kept in boxes. What burns at a height left the wick a little before, so its axis goes by where the wick
   was then: carried, it trails, with no word said. Model no flame out of a glowing solid: it has an edge.
+- **What a wood fire does to what is near** (`fx/bed.rs`) comes with the word `campfire`, `brazier` or `torch`: it is painted on what a ray
+  meets round the fire's foot, so logs of any material are charred and glow in cracks, stones beside it are black with soot, and a bed of coals
+  lies under it, looked for by the ray in a table of heights. `coals=0` leaves all that away, for a recipe that models its own. A flame in a
+  hand and a wick have none. In Unreal the coals and the
+  soot round them are a decal on the ground (`M_FX_Coals`); what stands in the fire is not charred there.
+- **Film makes fire pale**: `tone="agx"` turns yellow to cream, so under it a fire's own colours are redder (`Now::film`).
 - **In the air** (`fx/flying.rs`). They fill the world and not the picture: so many to a cube of it, the same cube over
   and over, and the camera only chooses which are made. So a leaf is where it should be in the next picture of a film, each goes
   whole cubes and whole turns in a loop, and it ends as it began. Each kind sinks as fast as the real thing (a leaf 1 m/s, a

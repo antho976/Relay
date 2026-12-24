@@ -349,18 +349,22 @@ pub fn shield(n: &Now) -> Glow {
     // What has no edge is read off a table; the walls between the cells are worked out where they are looked at, sharp from anywhere.
     let skin = Arc::new(Skin::of(0.5 / px, |q| {
         let cloud = slow.cloudy([q[0] * 1.7, q[1] * 1.7, q[2] * 1.7 - rise], 3);
-        let mut hit = 0f32;
+        let (mut hit, mut hurt) = (0f32, 0f32);
+        // Slow bands that go round it and up.
+        let flow = slow.cloudy([q[0] * 0.9 + 5.1, q[1] * 0.9, q[2] * 2.1 - rise * 2.], 2);
         for (h, age) in &hits {
             let far = dot(q, *h).clamp(-1., 1.).acos();
             let front = 0.12 + 1.5 * age.powf(0.7);
             let k = (1. - age).powi(2);
+            hurt += (1. - age).powi(2) * (-(far / (0.22 + 0.34 * age.sqrt())).powi(2)).exp();
             hit += k * ((-((far - front) / 0.06).powi(2)).exp() + 0.45 * (-((far - front * 0.8) / 0.12).powi(2)).exp() + 1.3 * (-far * far / 0.02 / (0.3 + age)).exp() * (1. - age) * (1. - age));
         }
-        [cloud, hit, 0., 0.]
+        [cloud, hit, flow, hurt.min(1.)]
     }));
     let told = (times > 0).then(|| Arc::new(Told { side: NEAR, near: cells.near.clone(), cells: cells.points.iter().zip(&own).map(|(p, o)| [p[0], p[1], p[2], *o]).collect() }));
     // Of what an orb has its `wild` is how wide a wall is, its `rims` how many cells there are along a side.
-    let made_of = Own { shield: true, ramp, px, wild: thin, rise: 0., rims: times, by: 1., skins: vec![skin.clone()], noises: Vec::new(), fire: None, cells: told, licks: [0.; 2] };
+    let made_of = Own { shield: true, ramp, px, wild: thin, rise: 0., rims: times, by: 1., skins: vec![skin.clone()], noises: Vec::new(), fire: None, cells: told, licks: [0.; 2], bed: false };
+    // All but clear where one looks straight through it: its pattern is seen at its rim and where it is struck.
     let paint = move |p: &Pass| -> [f32; 4] {
         let mut out = [0f32; 3];
         let put = |out: &mut V3, c: V3, k: f32| (0..3).for_each(|i| out[i] += c[i] * k);
@@ -368,28 +372,39 @@ pub fn shield(n: &Now) -> Glow {
             let cos = (1. - p.off * p.off).max(0.).sqrt();
             let rim = (1. - cos).powi(3);
             for (back, t) in ts.into_iter().enumerate() {
-                let on = p.shows(t, 0.004) * [1., 0.45][back];
+                // It thins out before what it goes into, so that it ends nowhere in a line.
+                let on = p.shows(t, 0.004) * [1., 0.4][back];
                 if on <= 0. { continue }
+                let deep = if p.far < 1e20 { p.far - t } else { 4. };
+                let ends = 0.2 + 0.8 * step(0., 0.16, deep);
                 let q = p.at(t);
-                let [cloud, hit, ..] = skin.at(q);
+                let [cloud, hit, flow, struck] = skin.at(q);
                 let (line, cell) = if times > 0 {
                     let (edge, who) = cells.at(q);
-                    ((-(edge / thin).powi(2)).exp() * 0.05 / thin + 0.16 * (-(edge / 0.22).powi(2)).exp(), own[who as usize])
+                    ((-(edge / thin).powi(2)).exp() * 0.05 / thin + 0.2 * (-(edge / 0.2).powi(2)).exp(), own[who as usize])
                 } else { (0., 0.) };
-                let c = step(-0.7, 0.9, cloud);
-                let along = 1. / cos.max(0.22);
-                put(&mut out, ramp[1], on * (0.006 + 0.045 * c * c + 0.12 * cell * (0.3 + c)) * along.min(2.5));
-                put(&mut out, heat(&ramp, 0.55), on * line * (0.05 + 0.5 * c * c + 0.9 * rim + 0.4 * cell) * 0.9);
-                put(&mut out, heat(&ramp, 0.5), on * rim * (0.55 + 0.6 * c));
-                put(&mut out, heat(&ramp, 0.8), on * hit * (0.18 + 1.3 * line));
-                // Where it goes into what stands there.
-                if p.far < f32::MAX { put(&mut out, heat(&ramp, 0.85), 1.5 * [1., 0.5][back] * (-((p.far - t) / 0.012).powi(2)).exp()) }
+                let (c, flow) = (step(-0.7, 0.9, cloud), step(0.05, 0.6, flow));
+                // How much of its pattern is seen here.
+                let show = (step(0.35, 0.95, 1. - cos) * (0.3 + 0.7 * c) + 0.03 * flow * c + struck * struck * (0.3 + 0.7 * c)).min(1.2) * ends;
+                let along = (1. / cos.max(0.22)).min(2.5);
+                put(&mut out, ramp[1], on * (0.003 + 0.022 * c * flow + (0.03 + 0.1 * cell) * show * (0.3 + c)) * along);
+                put(&mut out, heat(&ramp, 0.55), on * line * show * (0.55 + 0.7 * rim + 0.35 * cell));
+                put(&mut out, heat(&ramp, 0.5), on * rim * ends * (0.2 + 0.75 * c * c));
+                put(&mut out, heat(&ramp, 0.8), on * hit * (0.2 + 1.3 * line));
+                // Where it goes into what stands there it is brighter, in shreds.
+                if deep < 3. {
+                    put(&mut out, heat(&ramp, 0.7), [1., 0.4][back] * (0.9 * (-(deep / 0.016).powi(2)).exp() * c * c + 0.16 * (-(deep / 0.07).powi(2)).exp() * (0.3 + c)));
+                }
+            }
+            // Its edge, there more and there less.
+            if p.near > 0. && p.far > p.near && p.off > 0.9 {
+                let wide = 0.0035f32.max(px * 0.6);
+                let c = step(-0.6, 0.7, skin.at(p.at(p.near))[0]);
+                put(&mut out, heat(&ramp, 0.75), 0.8 * c * c * (-((p.off - 0.998) / wide).powi(2)).exp() * 0.0035 / wide);
             }
         }
         if p.near > 0. && p.far > p.near && (p.off - 1.).abs() < 0.1 {
-            let wide = 0.0035f32.max(px * 0.6);
-            put(&mut out, heat(&ramp, 0.85), 1.5 * (-((p.off - 0.998) / wide).powi(2)).exp() * 0.0035 / wide);
-            put(&mut out, ramp[1], 0.22 * (-(p.off - 0.998).abs() / 0.025).exp());
+            put(&mut out, ramp[1], 0.12 * (-(p.off - 0.998).abs() / 0.02).exp());
         }
         [out[0], out[1], out[2], 0.]
     };

@@ -114,6 +114,8 @@ pub struct FxAsk {
     pub like: Like,
     pub wide: f32,
     pub smoke: f32,
+    /// Whether a fire of wood lies on coals and chars what stands in it: not at 0.
+    pub coals: f32,
     /// How much it blows off the ground, of an explosion.
     pub dust: f32,
     /// The air it is in, metres a second; `told` when it was said and is not the usual.
@@ -136,7 +138,7 @@ fn own(kind: Kind) -> &'static [&'static str] {
         Kind::Trail => &["on", "at", "off", "to", "many", "seconds"],
         Kind::Aura => &["on", "wisps", "rise"],
         Kind::Shield => &["at", "off", "cells", "rings"],
-        Kind::Flame => &["at", "off", "like", "wide", "wind", "smoke"],
+        Kind::Flame => &["at", "off", "like", "wide", "wind", "smoke", "coals"],
         Kind::Leaves | Kind::Petals | Kind::Feathers | Kind::Ash | Kind::Snow | Kind::Rain | Kind::Dust => &["at", "off", "many", "wide", "wind"],
         Kind::Splash => &["at", "off", "rings"],
         Kind::Water => &["at", "off", "to", "path", "twist", "bend"],
@@ -223,7 +225,7 @@ impl FxAsk {
             many: times("many", 10.)?, sparks: times("sparks", 10.)? * off, wisps: times("wisps", 10.)? * off, rings: o.part("rings", 3., 0., 12.)? as u32,
             twist: o.part("twist", 1., -20., 20.)?, bend: o.part("bend", 0., -10., 10.)?, strike: o.flag("strike", true)?, source: o.flag("source", true)?, rate: o.part("rate", 2., 0.1, 20.)?,
             facing, runes: times("runes", 4.)?, points: o.part("points", 6., 0., 12.)? as u32, seconds: if kind == Kind::Flame { climbs(size) * 1.7 } else { o.part("seconds", 0.25, 0.02, 3.)? }, rise: times("rise", 5.)?, cells: times("cells", 5.)?,
-            like, wide: if kind.flies() { o.part("wide", 2.5, 0.05, 200.)? } else { o.part("wide", 1., 0.2, 4.)? }, smoke: o.part("smoke", (kind == Kind::Explosion) as u32 as f32, 0., 4.)?, dust: times("dust", 4.)?, wind, told: o.get("wind").is_some(), fiery,
+            like, wide: if kind.flies() { o.part("wide", 2.5, 0.05, 200.)? } else { o.part("wide", 1., 0.2, 4.)? }, coals: o.part("coals", 1., 0., 1.)?, smoke: o.part("smoke", (kind == Kind::Explosion) as u32 as f32, 0., 4.)?, dust: times("dust", 4.)?, wind, told: o.get("wind").is_some(), fiery,
         })
     }
 

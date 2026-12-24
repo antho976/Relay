@@ -164,7 +164,7 @@ impl Plume {
         Some(match kind {
             // A thread that stands straight, then sways, then folds.
             "incense" => wisp,
-            "smoke" => Plume { n: [64, 64, 128], from: 5., tall: 0.7, rim: 0.1, rise: 0.035, curl: 0.034, stir: 0.60, stirs: 7., calm: -4., gust: 0.12, stray: 0.08, thins: [50., 70.], points: 2_200_000, full: 200, ..wisp },
+            "smoke" => Plume { n: [64, 64, 128], from: 5., tall: 0.7, rim: 0.1, rise: 0.035, curl: 0.034, stir: 0.60, stirs: 7., calm: -4., gust: 0.12, stray: 0.03, thins: [50., 70.], points: 2_200_000, full: 200, ..wisp },
             "steam" => Plume { n: [64, 64, 96], from: 6., tall: 0.5, rim: 0.1, rise: 0.024, curl: 0.030, cool: 0.02, stir: 0.32, stirs: 6., calm: -5., gust: 0.05, stray: 0.09, thins: [45., 40.], points: 1_600_000, full: 160, ..wisp },
             "chimney" => Plume { n: [80, 64, 128], from: 5.5, tall: 0.4, rim: 0.1, rise: 0.055, curl: 0.035, stir: 0.30, stirs: 6., calm: 0., gust: 0.05, stray: 0.05, thins: [200., 200.], points: 2_600_000, full: 190, ..wisp },
             "dust" => Plume { n: [96, 80, 56], from: 7., tall: 0.4, rim: 0.2, heat: 0.7, rise: 0.02, curl: 0.05, cool: 0.03, drag: 0.03, stir: 0.55, stirs: 6., calm: -8., gust: 0.10, gusts: 14., stray: 0.09, thins: [26., 26.], points: 1_800_000, burst: 10, blast: 0.95, full: 90, tongues: 0.9, open: false, ..wisp },

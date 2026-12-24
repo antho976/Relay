@@ -139,7 +139,7 @@ fn straight() -> Eye {
 }
 
 fn now<'a>(ask: &'a FxAsk, eye: &'a Eye, at: Vec<V3>, time: f32) -> Now<'a> {
-    Now { ask, time, open: 0., here: vec![Here { at, past: Vec::new(), bare: false }], body: Vec::new(), eye, across: 1024, exposure: 1. }
+    Now { ask, time, open: 0., here: vec![Here { at, past: Vec::new(), bare: false }], body: Vec::new(), eye, across: 1024, exposure: 1., film: false }
 }
 
 /// A square folded round a ball (an octahedron laid flat), each place on it by `each`.
@@ -251,7 +251,8 @@ fn flow() -> Map {
     }).clone()
 }
 
-/// Four bolts, two and two, each from its left end to its right: core, main and edge.
+/// Four bolts, two and two, each from its left end to its right: core, main and edge, that three times as bright as it is,
+/// for it is faint and would have few of the picture's steps.
 fn bolts(a: &FxAsk, long: f32) -> Vec<u8> {
     let [w, h] = [1024usize, 512usize];
     let eye = straight();
@@ -260,7 +261,7 @@ fn bolts(a: &FxAsk, long: f32) -> Vec<u8> {
         let made = beam::lightning(&now(&own, &eye, vec![[0.; 3], [long, 0., 0.]], 1e-4));
         let mut f = Flat::new([w, h]);
         let scale = w as f32 / long;
-        f.lines(&made.lines[0], scale, |p| [p[0] * scale, h as f32 / 2. + p[2] * scale], |c| [c[0], c[1], c[2], 0.]);
+        f.lines(&made.lines[0], scale, |p| [p[0] * scale, h as f32 / 2. + p[2] * scale], |c| [c[0], c[1], c[2] * 3., 0.]);
         f
     }).collect();
     let mut data = vec![0; 2 * w * 2 * h * 4];
@@ -460,6 +461,9 @@ fn facts(a: &FxAsk) -> Value {
             out["film_full"] = json!(FILM_FULL.map(r));
             out["card"] = json!(flame::card(&a.like, a.wide).map(r));
             out["climbs_s"] = json!(r(flame::climbs(a.size)));
+            // How far out its coals and its soot go, in its height, and how far under its place they lie; 0: it has none.
+            out["coals"] = json!(if a.coals > 0. && super::bed::heaped(&a.like) == Some(true) { r(super::bed::round(&a.like, a.wide)) } else { r(0.) });
+            out["sunk"] = json!(r(a.like.sunk));
         }
         Kind::Splash => out.as_object_mut().into_iter().zip(water::told(a).as_object()).for_each(|(o, t)| o.extend(t.clone())),
         Kind::Explosion => out.as_object_mut().into_iter().zip(blast::told(a).as_object()).for_each(|(o, t)| o.extend(t.clone())),

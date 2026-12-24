@@ -43,7 +43,7 @@ pub(super) fn shine(store: &mut Store, card: Card, g: &Glows) -> Result<Shining,
     for (b, by) in p.balls {
         let o = b.own.as_ref().ok_or("it has an effect the shader has no paint for")?;
         let mut words = bits(&[b.at[0], b.at[1], b.at[2], b.r, by[0], by[1], by[2], b.reach]);
-        words.push(match &o.fire { Some(f) => 2 + f.smoke as u32, None => o.shield as u32 });
+        words.push(match &o.fire { Some(f) => 2 + f.smoke as u32, None if o.bed => 4, None => o.shield as u32 });
         words.extend(match &o.fire {
             Some(f) => {
                 let (wide, n, v) = f.boxes.as_ref().map_or((0., [0; 3], &[][..]), |b| (b.wide, b.n, &b.v[..]));

@@ -6,6 +6,7 @@
 //! What burns at some height left the wick a little earlier: its axis goes by where the wick was then, so a flame that
 //! is carried trails behind and one in wind leans.
 
+use super::bed::bed;
 use super::glow::{heat, Ball, Glow, Line, Own, Pass};
 use super::noise::{luck, step, Noise};
 use super::Now;
@@ -42,7 +43,7 @@ pub const LIKES: &[Like] = &[
     Like { name: "candle", size: 0.035, base: 0., slim: 0.145, tongues: 1, churn: 0., blue: 0.4, flicker: 0.05, embers: 0., sunk: 0.17, casts: 40., gives: 2.1 },
     Like { name: "lantern", size: 0.045, base: 0., slim: 0.2, tongues: 1, churn: 0., blue: 0.4, flicker: 0.04, embers: 0., sunk: 0.15, casts: 40., gives: 2.1 },
     Like { name: "torch", size: 0.56, base: 0.13, slim: 0.125, tongues: 12, churn: 1., blue: 0.1, flicker: 0.16, embers: 0.35, sunk: 0.24, casts: 33., gives: 2.2 },
-    Like { name: "campfire", size: 0.75, base: 0.3, slim: 0.115, tongues: 22, churn: 1., blue: 0.05, flicker: 0.14, embers: 1., sunk: 0.1, casts: 32., gives: 1.8 },
+    Like { name: "campfire", size: 0.75, base: 0.3, slim: 0.115, tongues: 22, churn: 1., blue: 0.05, flicker: 0.14, embers: 1., sunk: 0.05, casts: 32., gives: 1.8 },
     Like { name: "brazier", size: 0.5, base: 0.42, slim: 0.13, tongues: 26, churn: 1., blue: 0.05, flicker: 0.12, embers: 0.7, sunk: 0.1, casts: 32., gives: 1.8 },
 ];
 
@@ -148,7 +149,7 @@ pub struct Fire {
 
 /// What the card is told of one: all but the fire is an orb's.
 fn told(ramp: [V3; 3], fire: Fire) -> Option<Own> {
-    Some(Own { shield: false, ramp, px: 0., wild: 0., rise: 0., rims: 0, by: 1., skins: Vec::new(), noises: Vec::new(), fire: Some(fire), cells: None, licks: [0.; 2] })
+    Some(Own { shield: false, ramp, px: 0., wild: 0., rise: 0., rims: 0, by: 1., skins: Vec::new(), noises: Vec::new(), fire: Some(fire), cells: None, licks: [0.; 2], bed: false })
 }
 
 impl Boxes {
@@ -288,10 +289,12 @@ fn burns(ramp: &[V3; 3], blue: V3, much_blue: f32, [d, u, thread]: Deep, torn: b
         let full = step(0., 0.5, d);
         let hot = 0.18 + full * (0.3 + 0.5 * thread) * (0.25 + 0.75 * up) + 0.1 * sheet;
         let k = (0.35 * sheet + full * (0.08 + 1.6 * thread * thread)) * (0.4 + 0.6 * up) * step(-0.02, 0.16, u) * (1. - 0.5 * foot * full);
-        let c = heat(ramp, hot);
-        (0..3).for_each(|i| out[i] = c[i] * k);
+        // Its heart, low and in the middle: so hot that it is nearly white, and little is seen through it.
+        let heart = step(0.4, 1., d + 0.45 * (thread - 0.4)) * (1. - step(0.12, 0.62, u)) * step(0., 0.12, u);
+        let c = heat(ramp, hot + 0.4 * heart);
+        (0..3).for_each(|i| out[i] = c[i] * (k + 0.5 * heart));
         // Full of soot: before a wall that it lights itself it keeps its colour.
-        2.2 * k
+        2.8 * k + 1.5 * heart
     } else {
         let s = (1. - d).max(0.);
         let in_ = (1. - s * s).max(0.);
@@ -319,8 +322,9 @@ fn shape(n: &Now) -> (Axis, Option<Arc<Boxes>>) {
 /// What of it burns, its foot blue as `blue`, and where its foot is.
 fn burning(n: &Now, (axis, boxes): &(Axis, Option<Arc<Boxes>>), blue: V3) -> (Ball, V3) {
     let a = n.ask;
-    let (h, like, ramp) = (a.size, a.like, a.ramp);
+    let (h, like) = (a.size, a.like);
     let is_torn = like.churn > 0.;
+    let ramp = seen(n);
     let foot = sub(n.mid().at[0], [0., 0., h * if n.mid().bare { 0.05 } else { like.sunk }]);
     // All of it, in its own height from its foot.
     let r = like.slim * a.wide;
@@ -378,6 +382,11 @@ fn burning(n: &Now, (axis, boxes): &(Axis, Option<Arc<Boxes>>), blue: V3) -> (Ba
     (Ball { at: add(foot, mul(mid, h)), speed: n.speed(0), r: round * h, reach: 1., paint: Arc::new(paint), own: made_of, glows }, foot)
 }
 
+/// Its colours as they have to be to look right on what it is shown on.
+fn seen(n: &Now) -> [V3; 3] {
+    if n.film && n.ask.fiery && n.ask.like.churn > 0. { [[1., 0.42, 0.05], [1., 0.15, 0.], [0.8, 0.012, 0.]] } else { n.ask.ramp }
+}
+
 pub fn flame(n: &Now) -> Glow {
     let a = n.ask;
     let shape = shape(n);
@@ -385,6 +394,10 @@ pub fn flame(n: &Now) -> Glow {
     // What it lights it lights as if it were many times as bright as it is shown, and whiter: a screen has no more. Logs in
     // it are not lit so, and are seen dark before it.
     let mut g = Glow { balls: vec![ball], white: if !a.fiery { 0.1 } else if a.like.churn > 0. { 0.17 } else { 0.3 }, soft: a.size * 0.28, ..Default::default() };
+    // What is farther off is painted first.
+    if let Some(b) = bed(n, foot, seen(n)) {
+        g.balls.insert(0, b);
+    }
     if a.smoke > 0. {
         g.balls.push(smoke(n, &shape.0, foot));
     }
@@ -532,7 +545,7 @@ pub fn film(ask: &super::FxAsk, eye: &crate::render::eye::Eye, light: impl Fn(us
     let dim = super::FxAsk { ramp: [[0.; 3]; 3], ..ask.clone() };
     for i in 0..side * side {
         let time = ask.round * i as f32 / (side * side) as f32;
-        let now = |ask| Now { ask, time, open: 0., here: vec![super::Here { at: vec![[0.; 3]], past: Vec::new(), bare: false }], body: Vec::new(), eye: &eye, across: px as u32 / 2, exposure: 1. };
+        let now = |ask| Now { ask, time, open: 0., here: vec![super::Here { at: vec![[0.; 3]], past: Vec::new(), bare: false }], body: Vec::new(), eye: &eye, across: px as u32 / 2, exposure: 1., film: false };
         let shape = shape(&now(ask));
         let (ball, foot) = burning(&now(ask), &shape, [0.; 3]);
         let (blue, _) = burning(&now(&dim), &shape, [1., 0., 0.]);

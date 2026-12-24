@@ -260,7 +260,7 @@ mod tests {
         let at = |size: f32, t: f32| {
             let a = FxAsk::read(&json!({"kind": "explosion", "size": size}), "").unwrap();
             // The clock begins where a still shows it best.
-            let n = Now { ask: &a, time: t - PRIME * slow(&a) + a.round, open: 0., here: vec![Here { at: vec![[0.; 3]], past: Vec::new(), bare: false }], body: Vec::new(), eye: &eye, across: 800, exposure: 1. };
+            let n = Now { ask: &a, time: t - PRIME * slow(&a) + a.round, open: 0., here: vec![Here { at: vec![[0.; 3]], past: Vec::new(), bare: false }], body: Vec::new(), eye: &eye, across: 800, exposure: 1., film: false };
             blast(&n).lines.remove(0)
         };
         let seen = |l: &[Line]| l.iter().filter(|l| l.hides > 0.02 || l.c[0][0] > 0.02 && l.hides == 0.).count();

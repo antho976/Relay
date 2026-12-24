@@ -90,7 +90,7 @@ pub fn made(n: &Now) -> Glow {
     let rims = a.rings;
     let own = slow.clone();
     let licks = [phase * n.times(0.9), wild.sqrt() * a.wisps.min(1.6).sqrt()];
-    let made_of = Own { shield: false, ramp, px, wild, rise, rims, by: 1., skins: skins.to_vec(), noises: vec![slow.clone(), fast.clone()], fire: None, cells: None, licks };
+    let made_of = Own { shield: false, ramp, px, wild, rise, rims, by: 1., skins: skins.to_vec(), noises: vec![slow.clone(), fast.clone()], fire: None, cells: None, licks, bed: false };
     let paint = move |p: &Pass| -> [f32; 4] {
         let mut out = [0f32; 3];
         let put = |out: &mut V3, c: V3, k: f32| (0..3).for_each(|i| out[i] += c[i] * k);
