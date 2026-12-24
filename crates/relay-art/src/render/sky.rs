@@ -107,7 +107,7 @@ fn air(s: &str) -> AirAsk {
     match s {
         "soft" => AirAsk { far: 3200., ..k },
         "misty" => AirAsk { far: 700., mist: 60., thick: 420., ..k },
-        "valley" => AirAsk { far: 2600., mist: 26., thick: 520., uneven: 0.8, ..k },
+        "valley" => AirAsk { far: 1500., mist: 26., thick: 300., uneven: 0.8, ..k },
         "sea" => AirAsk { far: 3600., mist: 30., thick: 14., flat: 1., uneven: 0.5, ..k },
         _ => k,
     }
@@ -586,7 +586,7 @@ impl Weather {
             } }
         }
         let layer = (k.layer > 0. && ask.clouds > 0.).then(|| Layer { high: ask.high.unwrap_or(k.high), thick: k.thick * ask.size.sqrt(), much: much(k.layer), wide: 1700. * ask.size, wind: [s, c], seed: [luck(4) * 9., luck(5) * 9., luck(6) * 9.] });
-        let mut w = Weather { ask: ask.clone(), way, sun: [0.; 3], shade: [0.; 3], air, on_clouds: [0.; 3], heaps, layer, veil: much(k.veil), low: if moon { 0. } else { 1. - crate::sculpt::grid::smoothstep(2., 16., ask.sun[1]) }, by: [1.; 3], clear: Vec::new(), moon };
+        let mut w = Weather { ask: ask.clone(), way, sun: [0.; 3], shade: [0.; 3], air, on_clouds: [0.; 3], heaps, layer, veil: k.veil * (ask.clouds * 2.).min(1.), low: if moon { 0. } else { 1. - crate::sculpt::grid::smoothstep(2., 16., ask.sun[1]) }, by: [1.; 3], clear: Vec::new(), moon };
         // As bright as an eye that is used to it finds it: a dusk is darker than noon, but not a thousand times.
         let seen = Vec::from_iter((0..CW * CH).into_par_iter().map(|i| w.air.once(GROUND + EYE, w.spot((i % CW) as f32 / (CW - 1) as f32, (i / CW) as f32 / (CH - 1) as f32), way, false).0).collect::<Vec<_>>());
         w.clear = seen;
@@ -601,7 +601,7 @@ impl Weather {
         let sky = mul(all, PI / sum);
         let sun = w.air.through(EYE, way[2]);
         let whole = lum(add(sky, mul(sun, way[2].max(0.02))));
-        let mut by = (4.1 / whole.max(1e-6)) * (whole / 0.75).min(1.).powf(0.95);
+        let mut by = (8.2 / whole.max(1e-6)) * (whole / 0.75).min(1.).powf(0.95);
         if moon { by *= 0.055 }
         by *= ask.power;
         let warm = ask.warm;
@@ -809,13 +809,16 @@ impl Weather {
             let (a, b) = ((x * s + y * c) / 26_000. + self.ask.seed as f32 * 0.37, (y * s - x * c) / 7_000.);
             let g = grain();
             let w = g.at([a * 0.5, b * 0.35, 0.17]);
-            let (a, b) = (a + (w[0] - 0.5) * 0.25, b + (w[1] - 0.5) * 0.30 + (w[0] - 0.5) * 0.35);
+            let (a, b) = (a + (w[0] - 0.5) * 0.12, b + (w[1] - 0.5) * 0.10 + (w[0] - 0.5) * 0.26);
             let at = |k: f32, long: f32, z: f32| g.at([a * k, b * k * long, z])[0];
             // Where it is at all, and the threads it is made of.
             let n = at(0.5, 0.6, 0.6) * 0.62 + at(1.1, 1.2, 0.2) * 0.38;
-            let thread = at(1.7, 2.6, 0.4) * 0.45 + at(3.1, 3.9, 0.8) * 0.33 + at(7.3, 5.1, 0.1) * 0.22;
-            let k = ((n - 0.60 + self.veil * 0.30) * 3.4).clamp(0., 1.) * ((thread - 0.30) * 2.6).clamp(0., 1.);
-            let k = k * 0.62 * (d[2] * 9.).min(1.);
+            // The finest only overhead: far off they are thinner than a point of the picture.
+            let near = (d[2] * 3.).min(1.);
+            let thread = at(1.3, 3.1, 0.4) * 0.42 + at(2.3, 5.2, 0.8) * 0.34 + (at(4.1, 5.0, 0.1) * near + 0.5 * (1. - near)) * 0.24;
+            let soft = |x: f32| { let x = x.clamp(0., 1.); x * x * (3. - 2. * x) };
+            let k = soft((n - 0.60 + self.veil * 0.30) * 2.9) * soft((thread - 0.33) * 2.9);
+            let k = k * 0.55 * (d[2] * 9.).min(1.);
             let lit = self.sent(cos, 0.4, 0.2, 1.);
             let clear = (-t * 0.000_012 * (0.5 + self.air.dust * 0.5)).exp();
             let lit: V3 = each(|c| lit[c] * clear + l[c] * (1. - clear));

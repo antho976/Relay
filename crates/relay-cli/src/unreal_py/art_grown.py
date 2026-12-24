@@ -36,26 +36,35 @@ GRAIN = """struct FLaid
 
 COVER = GRAIN + """    float3 P, X, Y, W;
     // One tile from one side, small and 7.3 times as large: the large one hides that the small one repeats.
-    void Side(Texture2D C, Texture2D N, Texture2D O, SamplerState S, float2 At, float2 DX, float2 DY, float Much, float K, float Off, float Wide, float3 Mean, inout float3 Color, inout float2 RO, inout float2 Lean)
+    void Side(Texture2D C, Texture2D N, Texture2D O, SamplerState S, float2 At, float2 DX, float2 DY, float Much, float K, float Off, float Wide, float Soft, float3 Mean, inout float3 Color, inout float2 RO, inout float2 Lean)
     {
         float2 A = At * K + float2(Off, Off * 1.7), B = At * K / 7.3 + float2(Wide, Wide * 1.7);
         A.y = -A.y; B.y = -B.y;
         DX *= K; DY *= K;
-        float3 Large = Texture2DSampleGrad(C, S, B, DX / 7.3, DY / 7.3).rgb;
+        // A blade of grass seven times as long is a stick: of what grows the large reading has the tufts alone.
+        float Fine = max(max(length(DX), length(DY)) / 7.3, 1e-6);
+        float2 GX = DX / 7.3 * max(Soft / Fine, 1.0), GY = DY / 7.3 * max(Soft / Fine, 1.0);
+        float3 Large = Texture2DSampleGrad(C, S, B, GX, GY).rgb;
         Color += Much * Texture2DSampleGrad(C, S, A, DX, DY).rgb * (0.45 + 0.55 * clamp(Large / max(Mean, 0.01), 0.2, 2.5));
-        float2 NA = Texture2DSampleGrad(N, S, A, DX, DY).rg, NB = Texture2DSampleGrad(N, S, B, DX / 7.3, DY / 7.3).rg;
+        float2 NA = Texture2DSampleGrad(N, S, A, DX, DY).rg, NB = Texture2DSampleGrad(N, S, B, GX, GY).rg;
         Lean += Much * (float2(NA.x * 2.0 - 1.004, 0.996 - NA.y * 2.0) + 0.8 * float2(NB.x * 2.0 - 1.004, 0.996 - NB.y * 2.0));
         float2 OA = Texture2DSampleGrad(O, S, A, DX, DY).rg;
-        RO += Much * float2(OA.g, OA.r * 0.55 + Texture2DSampleGrad(O, S, B, DX / 7.3, DY / 7.3).r * 0.45);
+        RO += Much * float2(OA.g, OA.r * 0.55 + Texture2DSampleGrad(O, S, B, GX, GY).r * 0.45);
+    }
+    // What grows, gone over to straw or to deep green.
+    float3 Aged(float3 C, float Much, float Age)
+    {
+        float3 Straw = lerp(C, C.g * float3(1.42, 1.12, 0.42), Step(-0.02, 0.42, Age) * Much);
+        return lerp(Straw, Straw * float3(0.42, 0.66, 0.62), Step(0.05, 0.50, -Age) * Much * 0.75);
     }
     // Colour, roughness and openness, and how it leans.
-    void Tile(Texture2D C, Texture2D N, Texture2D O, SamplerState S, float Metres, float3 Mean, out float3 Color, out float2 RO, out float3 Lean)
+    void Tile(Texture2D C, Texture2D N, Texture2D O, SamplerState S, float Metres, float Dry, float3 Mean, out float3 Color, out float2 RO, out float3 Lean)
     {
-        float K = 1.0 / max(Metres, 0.01);
+        float K = 1.0 / max(Metres, 0.01), Soft = Dry > 0 ? 1.0 / 64.0 : 0.0;
         Color = 0; RO = 0; Lean = 0;
-        BRANCH if (W.x > 0) { Side(C, N, O, S, P.yz, X.yz, Y.yz, W.x, K, 0.0, 0.5, Mean, Color, RO, Lean.yz); }
-        BRANCH if (W.y > 0) { Side(C, N, O, S, P.xz, X.xz, Y.xz, W.y, K, 0.31, 0.67, Mean, Color, RO, Lean.xz); }
-        BRANCH if (W.z > 0) { Side(C, N, O, S, P.xy, X.xy, Y.xy, W.z, K, 0.62, 0.84, Mean, Color, RO, Lean.xy); }
+        BRANCH if (W.x > 0) { Side(C, N, O, S, P.yz, X.yz, Y.yz, W.x, K, 0.0, 0.5, Soft, Mean, Color, RO, Lean.yz); }
+        BRANCH if (W.y > 0) { Side(C, N, O, S, P.xz, X.xz, Y.xz, W.y, K, 0.31, 0.67, Soft, Mean, Color, RO, Lean.xz); }
+        BRANCH if (W.z > 0) { Side(C, N, O, S, P.xy, X.xy, Y.xy, W.z, K, 0.62, 0.84, Soft, Mean, Color, RO, Lean.xy); }
     }
 };
 FLaid R;
@@ -83,9 +92,14 @@ BRANCH if (Along > 0.5)
 }
 else
 {
-    R.Tile(BaseBC, BaseN, BaseORM, S, BaseMetres, BaseMean, Color, RO, Lean);
+    R.Tile(BaseBC, BaseN, BaseORM, S, BaseMetres, BaseDry, BaseMean, Color, RO, Lean);
 }
-float Rough0 = RO.x;
+float Rough0 = RO.x, Age = 0;
+BRANCH if (BaseDry + Over1Dry + Over2Dry + Over3Dry > 0)
+{
+    Age = 0.45 * R.Smooth(P / (Wide * 47.0), Dice + 4u) + 0.40 * D + 0.28 * B + 0.10 * A;
+    Color = R.Aged(Color, BaseDry, Age);
+}
 BRANCH if (Bands > 0)
 {
     float Q = P.z / max(Band, 0.01) + A * 0.10 + B * 0.45;
@@ -139,7 +153,8 @@ OVER = """BRANCH if (#Metres > 0)
         BRANCH if (T > 0.004)
         {
             float3 C2, L2; float2 RO2;
-            R.Tile(#BC, #N, #ORM, S, #Metres, #Mean, C2, RO2, L2);
+            R.Tile(#BC, #N, #ORM, S, #Metres, #Dry, #Mean, C2, RO2, L2);
+            C2 = R.Aged(C2, #Dry, Age);
             Color = lerp(Color, C2 * max(1.0 + Uneven * (0.15 * A + 0.30 * B + 0.25 * D), 0.2) * (0.70 + 0.30 * RO2.y), T);
             Rough0 = lerp(Rough0, RO2.x, T);
             Lean = lerp(Lean, L2, T);
@@ -163,7 +178,7 @@ Way = normalize(N + Lean) * float3(1, -1, 1);
 return clamp(Color, 0.002, 0.92) * Tint * Copy;"""
 
 COATS = ("Base", "Over1", "Over2", "Over3")
-A_COAT = (("Metres", 0.0), ("From", 0.0), ("To", 1.0), ("Share", 1.0), ("Patch", 6.0), ("Ragged", 0.5), ("Low", 0.0), ("Bed", 0.0), ("Path", 0.0), ("Below", 0.0), ("Above", 0.0))
+A_COAT = (("Metres", 0.0), ("Dry", 0.0), ("From", 0.0), ("To", 1.0), ("Share", 1.0), ("Patch", 6.0), ("Ragged", 0.5), ("Low", 0.0), ("Bed", 0.0), ("Path", 0.0), ("Below", 0.0), ("Above", 0.0))
 A_COVER = (("Along", 0.0), ("Bands", 0.0), ("Band", 6.0), ("Streaks", 0.3), ("Uneven", 0.5), ("Wear", 0.4), ("Dirt", 0.6), ("Wet", 0.0), ("WetOn", 0.0), ("Seed", 1.0))
 
 
@@ -328,8 +343,8 @@ def grow_cover(g):
     for at, coat in enumerate(COATS):
         for name, kind_ in (("BC", "color"), ("N", "normal"), ("ORM", "orm")):
             pins[coat + name] = g.picture(coat + name, kind_)
-        for name, value in A_COAT[:1] if at == 0 else A_COAT:
-            pins[coat + name] = g.number(coat + name, 2.0 if at == 0 else value)
+        for name, value in A_COAT[:2] if at == 0 else A_COAT:
+            pins[coat + name] = g.number(coat + name, 2.0 if at == 0 and name == "Metres" else value)
         pins[coat + "Mean"] = g.color(coat + "Mean", (0.3, 0.3, 0.3))
     for name, value in A_COVER:
         pins[name] = g.number(name, value)

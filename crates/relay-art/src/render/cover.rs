@@ -104,8 +104,29 @@ fn mix(a: V3, b: V3, t: f32) -> V3 {
     std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t)
 }
 
+fn dryness(age: f32) -> [f32; 2] {
+    [step(-0.02, 0.42, age), step(0.05, 0.50, -age)]
+}
+
+/// How dry and how lush a cover's turf is at a place, for what is strewn there to be the same.
+pub fn dry_at(of: &said::Cover, p: V3) -> [f32; 2] {
+    let wide = of.coats[0].metres as f32;
+    let wave = |times: f32, k: u32| noise::smooth(mul(p, 1. / (wide * times)), of.seed.wrapping_add(k), [0; 3]);
+    dryness(0.45 * wave(47., 4) + 0.40 * wave(17., 3) + 0.28 * wave(4.1, 2) + 0.10 * wave(0.9, 1)).map(|x| x * of.coats[0].dry as f32)
+}
+
+/// What grows, gone over to straw or to deep green.
+fn aged(color: V3, much: f32, age: f32) -> V3 {
+    if much <= 0. { return color }
+    let [dry, lush] = dryness(age).map(|x| x * much);
+    let straw = mix(color, [color[1] * 1.42, color[1] * 1.12, color[1] * 0.42], dry);
+    mix(straw, [straw[0] * 0.42, straw[1] * 0.66, straw[2] * 0.62], lush * 0.75)
+}
+
 /// How much larger the second reading of a tile is: it hides that the first repeats, and is what is seen from far.
 const LARGER: f32 = 7.3;
+/// The least part of a tile the large reading of what grows tells apart.
+const SOFT: f32 = 1. / 64.;
 
 impl Cover {
     pub fn new(of: &said::Cover, tiles: Vec<Arc<Tile>>) -> Cover {
@@ -121,10 +142,12 @@ impl Cover {
     #[inline]
     fn sides(&self, i: usize, p: V3, w: V3, foot: f32) -> (V3, f32, f32, V3) {
         let k = 1. / self.of.coats[i].metres as f32;
+        // A blade of grass seven times as long is a stick: of what grows the large reading has the tufts alone.
+        let least = if self.of.coats[i].dry > 0. { SOFT } else { 0. };
         let (mut color, mut rough, mut open, mut lean) = ([0f32; 3], 0f32, 0f32, [0f32; 3]);
         for (side, (a, b)) in [(1, 2), (0, 2), (0, 1)].into_iter().enumerate().filter(|s| w[s.0] > 0.) {
             let mut read = |scale: f32, off: f32, own: f32, by: f32| {
-                let t = self.tiles[i].at(p[a] * k * scale + off, p[b] * k * scale + off * 1.7, foot * k * scale);
+                let t = self.tiles[i].at(p[a] * k * scale + off, p[b] * k * scale + off * 1.7, (foot * k * scale).max(if scale < 1. { least } else { 0. }));
                 let g = w[side] * by;
                 lean[a] += t[3] * g * own;
                 lean[b] += t[4] * g * own;
@@ -174,6 +197,9 @@ impl Cover {
         let mean = |i: usize| { let m = c.coats[i].mean; ([m[0] as f32, m[1] as f32, m[2] as f32], m[3] as f32, self.open[i], [0f32; 3]) };
         let read = |i: usize| if far { mean(i) } else { self.sides(i, p, w, foot) };
         let (mut color, mut rough, open, mut lean) = match own { Some((uv, ways)) if !far => self.along(uv, ways, foot), _ => read(0) };
+        // Where it is dry and where it is lush, in patches of ten metres and of a hundred.
+        let age = if c.coats.iter().any(|k| k.dry > 0.) { 0.45 * wave(self.wide * 47., 4) + 0.40 * d + 0.28 * b + 0.10 * a } else { 0. };
+        color = aged(color, c.coats[0].dry as f32, age);
         // Beds, each its own shade, bent a little.
         if c.bands > 0. {
             let q = p[2] / c.band as f32 + a * 0.10 + b * 0.45;
@@ -231,6 +257,7 @@ impl Cover {
             t = if far { t } else { step(0.30, 0.70, t + (0.5 - ((open - 0.55) / 0.45).clamp(0., 1.)) * 0.55 * (1. - (2. * t - 1.).abs())) };
             if t <= 0.004 { continue }
             let (mut o, r, own, l) = read(i);
+            o = aged(o, k.dry as f32, age);
             o = mul(o, (1. + c.uneven as f32 * (0.15 * a + 0.30 * b + 0.25 * d)).max(0.2) * (0.70 + 0.30 * own));
             color = mix(color, o, t);
             rough += (r - rough) * t;
