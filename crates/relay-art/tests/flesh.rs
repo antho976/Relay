@@ -300,7 +300,8 @@ fn a_drowned_glutton_and_a_mouth_on_legs_walk_and_pass_the_checks() {
     let all = made(&text);
     assert_eq!(all.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["SK_Glutton", "SK_Gnash"]);
     for f in &all {
-        let bad: Vec<String> = check(f).into_iter().chain(f.clips.iter().flat_map(|c| measure(f, c).findings)).map(|x| format!("{}: {}", x.check, x.message)).collect();
+        // How they look, too: no roll at a nape turns its back. That they have no paint here is known.
+        let bad: Vec<String> = check(f).into_iter().chain(f.clips.iter().flat_map(|c| measure(f, c).findings)).chain(relay_art::rig::broken::all(f).0).filter(|x| x.check != "skin").map(|x| format!("{}: {}", x.check, x.message)).collect();
         assert!(bad.is_empty() && f.clips.len() == 2, "{}: {bad:?}", f.name);
     }
     // No head, no arms, and thirty teeth round one mouth.
@@ -318,4 +319,7 @@ fn a_named_place_gets_its_mark_and_kinds_may_be_a_list() {
     assert!(list == each, "a list is so many calls");
     let there = apart(&list[1], &bare[1]);
     assert!(there > 0.0001, "{there}");
+    // With no paint nothing of it is there, which is said.
+    let said = |x: &str| relay_art::rig::check::check(&made(&format!("f = Figure('SK_A')\nf.human(tris=6000)\n{x}f.done()\n"))[0]).iter().filter(|f| f.check == "skin").count();
+    assert_eq!([said(""), said("f.stain('mud', at='feet')\n")], [0, 1]);
 }

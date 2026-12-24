@@ -226,12 +226,12 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   they fit any build. A place on a roll takes its weights from where the roll hangs, eased in from the
   crease, so folds close when the body bends and are not torn; the belly rides on the thighs, a slit
   keeps the legs apart, and upper arms stand off a wide trunk in every clip (`rig/girth.rs`). It is of
-  `human()` alone, and the same on both sides.
+  `human()` alone, and the same on both sides. Under a belly that hangs `tex.body`'s shorts go below it.
   Head and body stay on each other whatever hangs there: the check `neck` (`rig/neck.rs`) is an error when their rims are over
   a millimetre apart, or when skin is drawn to the seam in edges eight times as long as the net's usual ones.
 - **Hands and feet** (`human/hand.rs`, `human/foot.rs`) are built from their bones out: a finger is three
   lengths with joints wider than what is between them, a pad under each and a web to the next; a foot falls
-  in one line down five rays into toes that stand apart. Nails are laid by the skin marks, a plate in a fold
+  in one line down five rays into toes that stand apart, by the mean measures of men's and women's (a test holds them). Nails are laid by the skin marks, a plate in a fold
   (`hide/marks.rs`). The bones say what holds each point (`hand::Holds`), evened out over the mesh, so a web
   stretches in a fist. Both have twice the pixels a metre of the rest (`uv::CLOSER`), and a body asked for
   under 22,000 triangles spends fewer on them.
@@ -247,7 +247,7 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   (`src/hide/`). They are found on the finished mesh, by its bones and, on a head, its face: a crease is
   walked over the surface across the limb or round the feature it belongs to, and drawn a pixel at a
   time as a height and a tint when the figure is painted. So they cost no triangle, an edit of one makes
-  no body again, and without `texture()` there is nothing to see. Finer than a pixel they fade and do
+  no body again, and without `texture()` there is nothing to see (the check `skin` says so). Finer than a pixel they fade and do
   not shimmer.
 - **Blood, wet and dirt.** `stain()` lays drops, blots, runs, smears, mud, grime, dust, sweat or the
   greys of the dead over whatever is outermost at a place, skin or cloth (`src/hide/stain.rs`). Drops
@@ -258,7 +258,8 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   sewn on ring by ring, so skin and throat are one closed surface with one set of weights. A maw is as
   large as the body faces out for, and rays keep its throat inside. Each tooth, horn and eyeball goes with
   one place of the skin, so it never bends. `human(without=)` leaves out head, arms or trunk with their
-  bones. A clip that needs what is not there (a hand to wave) says so.
+  bones. A clip that needs what is not there (a hand to wave) says so. `recipes/flesh.star` has two creatures
+  whole: a drowned glutton, and a belly with a mouth on an old man's legs.
 - **Hair is strands** (below), but where a recipe says `solid=True` or the kind is toon: there each lock is a piece of mesh.
 - **Beasts ready made.** `f.beast("wolf")`, `"dog"`, `"cat"`, `"lion"`, `"horse"`, `"deer"`, `"boar"`, `"bear"`, `"rat"`, `"dragon"`, and on two legs
   `"raptor"` and `"wyvern"` (`rig/beast/`), is the same for beasts: bones, skin over an

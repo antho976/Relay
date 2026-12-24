@@ -86,6 +86,9 @@ const SMALL: [Small; 11] = [
     small("bruises", Spot::Bruise, 9., [25., 75.], 0.),
 ];
 
+/// What a figure is told of that has marks and no paint.
+pub const UNPAINTED: &str = "skin(), stain() and ink() are painted by texture(), and it has none: nothing of them is there";
+
 /// Everything `skin()` can put on a skin.
 pub const KINDS: [&str; 21] = [
     "pores", "wrinkles", "veins", "sag", "drawn", "scar", "cut", "stitches", "stretchmarks", "cords", "freckles", "moles", "spots", "warts", "pits", "boils", "sores", "bumps", "blotches", "pale", "bruises",

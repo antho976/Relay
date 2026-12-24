@@ -412,6 +412,12 @@ impl Engine {
                     }
                 }
             }
+            // What lies on a skin is painted: with no paint nothing of it is there, and nothing else would say so.
+            (None, _) if !(r.hides.is_empty() && r.stains.is_empty() && r.inks.is_empty()) => {
+                let mut b = Body { figure: body.figure.clone(), lods: body.lods.clone() };
+                b.figure.notes.push(crate::hide::UNPAINTED.into());
+                Arc::new(b)
+            }
             _ => body,
         };
         // In its shoes it stands higher: only now, for all that was fitted and painted was so barefoot.
