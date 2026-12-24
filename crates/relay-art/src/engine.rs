@@ -422,7 +422,9 @@ impl Engine {
             if let Some((_, c)) = self.clips.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == keys[i]) {
                 return Ok((c.clone(), true));
             }
-            let c = Arc::new(crate::rig::act::clip(&body.figure, &r.clips[i], done, files)?);
+            let mut c = crate::rig::act::clip(&body.figure, &r.clips[i], done, files)?;
+            crate::mech::rams(&body.figure, &mut c);
+            let c = Arc::new(c);
             keep(&self.clips, keys[i], c.clone(), CLIPS_KEPT);
             Ok((c, false))
         };

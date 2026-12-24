@@ -1,0 +1,168 @@
+//! A small flier: a hull between four ducted fans that tilt, an eye in a gimbal under its nose, legs that fold.
+
+use super::kit::*;
+use super::kit::Stuff::*;
+use relay_mesh::math::{add, mul, unit, V3};
+
+const AHEAD: V3 = [0., -1., 0.];
+const UP: V3 = [0., 0., 1.];
+const OUT: V3 = [1., 0., 0.];
+
+/// The middle of its hull over the floor as it stands.
+pub const HIGH: f32 = 0.215;
+
+pub fn build(m: &mut Works, number: &str) {
+    m.bone("root", "", [0.; 3]);
+    m.bone("body", "root", [0., 0., HIGH]);
+    m.bone("gimbal", "body", [0., -0.205, HIGH - 0.052]);
+    m.bone("eye", "gimbal", [0., -0.205, HIGH - 0.092]);
+    m.bone("gun", "body", [0., 0.010, HIGH - 0.072]);
+    m.bone("barrel", "gun", [0., -0.060, HIGH - 0.098]);
+    m.both(|m| {
+        for (n, y) in [("front", -0.205), ("rear", 0.215)] {
+            m.bone(&format!("duct_{n}_*"), "body", [0.170, y * 0.86, HIGH + 0.012]);
+            m.bone(&format!("rotor_{n}_*"), &format!("duct_{n}_*"), [0.300, y, HIGH + 0.020]);
+            m.bone(&format!("gear_{n}_*"), "body", [0.074, y * 0.52, HIGH - 0.052]);
+        }
+        m.bone("aerial_*", "body", [0.046, 0.190, HIGH + 0.050]);
+    });
+    hull(m, number);
+    eye(m);
+    gun(m);
+    m.both(|m| for n in ["front", "rear"] { duct(m, n); gear(m, n) });
+}
+
+fn hull(m: &mut Works, number: &str) {
+    m.on("body");
+    let f = Fr::face([0., 0.265, HIGH], AHEAD, UP);
+    let s = |w, t, b, c| sect(w, t, b, c, 4);
+    m.of_stuff(Frame).shell(&f, &[(0., s(0.050, 0.026, 0.030, 0.022)), (0.05, s(0.082, 0.040, 0.044, 0.03)), (0.24, s(0.096, 0.046, 0.050, 0.035)), (0.42, s(0.082, 0.038, 0.046, 0.03)), (0.52, s(0.048, 0.018, 0.034, 0.018))], 0.006);
+    // The upper shell in three, and the light at its seams.
+    let top = |k: &[(f32, f32, f32)]| -> Vec<(f32, Vec<P2>)> { k.iter().map(|(z, w, t)| (*z, sect(*w, *t, -0.004, 0.042f32.min(w * 0.5), 5))).collect() };
+    m.of_stuff(Armor).lined(&f, &top(&[(0.250, 0.108, 0.062), (0.330, 0.108, 0.060), (0.420, 0.096, 0.050), (0.490, 0.074, 0.034), (0.535, 0.050, 0.018)]), 0.005, &[0.300, 0.445], 0.0035);
+    m.of_stuff(Trim).shell(&f, &top(&[(0.165, 0.106, 0.060), (0.205, 0.107, 0.0605), (0.240, 0.107, 0.0605)]), 0.004);
+    m.of_stuff(Armor).lined(&f, &top(&[(-0.006, 0.060, 0.034), (0.040, 0.090, 0.050), (0.090, 0.102, 0.058), (0.155, 0.106, 0.0615)]), 0.005, &[0.070], 0.0035);
+    m.of_stuff(Glow).shell(&f, &top(&[(0.156, 0.1025, 0.0575), (0.164, 0.1025, 0.0575)]), 0.0006);
+    m.of_stuff(Glow).shell(&f, &top(&[(0.241, 0.1040, 0.0580), (0.249, 0.1040, 0.0580)]), 0.0006);
+    // A battery that slides out behind, with its handle; what cools it.
+    let b = Fr::face([0., 0.262, HIGH - 0.004], unit([0., 1., 0.]), UP);
+    m.of_stuff(Trim).panel(&b, &cut(0.078, 0.036, 0.008), 0.022, 0.003, 0.006, -0.002);
+    m.of_stuff(Steel).tube(&crate::forge::loft::curve(&[b.p([-0.026, 0., 0.020]), b.p([-0.022, 0., 0.036]), b.p([0.022, 0., 0.036]), b.p([0.026, 0., 0.020])], 4), |_| 0.0032, 8);
+    let v = Fr::face([0., 0.150, HIGH + 0.0585], UP, AHEAD);
+    m.of_stuff(Frame).louvres(&v, 0.082, 0.056, 6, 0.010);
+    let t = Fr::face([0., -0.055, HIGH + 0.0605], unit([0., -0.02, 1.]), AHEAD);
+    m.of_stuff(Trim).panel(&t.go([0., -0.010, -0.003]), &corners(0.076, 0.084, [0.012, 0.022, 0.022, 0.012]), 0.007, 0.002, 0.007, -0.0015);
+    m.letters(&t.go([0., -0.012, 0.0025]), number, 0.034);
+    // Belly.
+    m.of_stuff(Armor).panel(&Fr::face([0., 0.150, HIGH - 0.043], [0., 0., -1.], AHEAD), &cut(0.110, 0.150, 0.026), 0.012, 0.003, 0.010, 0.001);
+    m.of_stuff(Frame).block(&Fr::at([0., -0.180, HIGH - 0.038]), [0.080, 0.086, 0.022], 0.008);
+    m.both(|m| {
+        m.on("body");
+        let q = Fr::face([0.1015, 0.020, HIGH - 0.018], unit([1., 0., -0.35]), UP);
+        m.of_stuff(Armor).panel(&q, &corners(0.150, 0.036, [0.012, 0.008, 0.008, 0.012]), 0.009, 0.0025, 0.007, 0.001);
+        m.bolts(&q.go([0., 0., 0.009]), &[[-0.060, 0.], [0.060, 0.]], 0.0028);
+        m.stripes(&q.go([0., 0., 0.0095]), 0.060, 0.012, 5);
+        // Lamps at its nose.
+        let l = Fr::face([0.052, -0.246, HIGH + 0.004], unit([0.45, -1., 0.1]), UP);
+        m.of_stuff(Frame).steps(&l, &cut(0.034, 0.016, 0.005), &[[0.001, 0.], [0., 0.001], [0., 0.008], [0.002, 0.010], [0.003, 0.006]]);
+        m.of_stuff(Glow).plate(&l.go([0., 0., 0.006]), &cut(0.027, 0.0095, 0.003), 0.002, 0.0006);
+        // Aerials that lie back.
+        let a = m.of("aerial_*");
+        m.on("aerial_*").of_stuff(Frame).block(&Fr::at(a), [0.012, 0.022, 0.014], 0.003);
+        m.of_stuff(Steel).tube(&[a, add(a, [0.010, 0.060, 0.090])], |t| 0.0024 - 0.0010 * t, 6);
+        m.of_stuff(Rubber).drum(&Fr::face(add(a, [0.010, 0.060, 0.090]), unit([0.010, 0.060, 0.090]), OUT), 0.0034, 0.010, 0.001);
+    });
+}
+
+fn eye(m: &mut Works) {
+    let (g, e) = (m.of("gimbal"), m.of("eye"));
+    m.on("gimbal").of_stuff(Frame).turned(&Fr::at(add(g, [0., 0., -0.010])), &[[0.030, 0.], [0.036, 0.004], [0.036, 0.016], [0.032, 0.020]]);
+    // A fork, and the ball in it.
+    for s in [-1f32, 1.] {
+        let f = Fr::face([s * 0.040, e[1], e[2] + 0.018], [s, 0., 0.], UP);
+        m.of_stuff(Armor).plate(&f, &[[-0.016, -0.030], [0.016, -0.030], [0.020, -0.010], [0.018, 0.026], [-0.018, 0.026], [-0.020, -0.010]], 0.008, 0.002);
+        m.of_stuff(Steel).drum(&f.go([0., -0.018, 0.006]), 0.009, 0.005, 0.001);
+    }
+    m.of_stuff(Frame).block(&Fr::at(add(g, [0., 0., -0.010])), [0.086, 0.030, 0.010], 0.003);
+    m.on("eye").of_stuff(Armor);
+    let f = Fr::face(e, AHEAD, UP);
+    let n = 10;
+    let ball: Vec<P2> = (0..=n).map(|i| { let a = (-82. + 118. * i as f32 / n as f32).to_radians(); [0.0370 * a.cos(), 0.0370 * a.sin()] }).collect();
+    m.turned(&f, &ball);
+    m.of_stuff(Trim).turned(&f, &[[0.0372, -0.006], [0.0385, -0.004], [0.0385, 0.004], [0.0372, 0.006]]);
+    m.lens(&f.go([0., 0., 0.030]), 0.0215, 0.016);
+    m.both(|m| { m.on("eye"); m.lens(&Fr::face(f.p([0.0230, 0.0200, 0.0230]), f.v(unit([0.42, 0.42, 1.])), UP), 0.0052, 0.006) });
+}
+
+fn gun(m: &mut Works) {
+    let (g, b) = (m.of("gun"), m.of("barrel"));
+    m.on("gun").of_stuff(Frame).turned(&Fr::at(add(g, [0., 0., -0.002])), &[[0.020, 0.], [0.026, 0.003], [0.026, 0.022], [0.024, 0.026]]);
+    let f = Fr::face([0., 0.060, b[2]], AHEAD, UP);
+    m.of_stuff(Trim).lined(&f, &[(0., sect(0.016, 0.018, 0.018, 0.006, 2)), (0.020, sect(0.020, 0.022, 0.020, 0.007, 2)), (0.100, sect(0.020, 0.022, 0.020, 0.007, 2)), (0.122, sect(0.014, 0.014, 0.014, 0.005, 2))], 0.003, &[0.034, 0.084], 0.003);
+    m.of_stuff(Frame).block(&f.go([0.024, 0., 0.058]), [0.012, 0.022, 0.038], 0.003);
+    m.cable(&[[0.030, 0.010, b[2]], [0.044, 0.030, b[2] + 0.014], [0.034, 0.050, HIGH - 0.050]], 0.0040);
+    m.on("barrel").of_stuff(Steel).turned(&Fr::face([0., b[1] + 0.012, b[2]], AHEAD, UP), &[[0.0085, 0.], [0.0085, 0.060], [0.0075, 0.062], [0.0075, 0.092], [0.0115, 0.094], [0.0115, 0.116], [0.0105, 0.118], [0.0055, 0.118], [0.0055, 0.104]]);
+}
+
+fn duct(m: &mut Works, n: &str) {
+    let (d, r) = (m.of(&format!("duct_{n}_*")), m.of(&format!("rotor_{n}_*")));
+    let out = unit([r[0] - d[0], r[1] - d[1], 0.]);
+    m.on("body").of_stuff(Frame);
+    // Out from the hull to where it tilts.
+    let from = [0.070, d[1] * 0.92, HIGH + 0.006];
+    m.shell(&Fr::along(from, d, UP), &[(0., sect(0.024, 0.014, 0.016, 0.006, 2)), (0.050, sect(0.020, 0.012, 0.013, 0.005, 2)), (0.098, sect(0.015, 0.011, 0.012, 0.005, 2))], 0.003);
+    m.on(&format!("duct_{n}_*")).of_stuff(Steel).drum(&Fr::face(add(d, mul(out, -0.018)), out, UP), 0.0145, 0.040, 0.002);
+    let (rin, rout) = (0.1080, 0.1215);
+    let c = Fr::at([r[0], r[1], r[2] - 0.028]);
+    let k = m.seg(rout);
+    // A lipped ring, darker inside.
+    let wall = |m: &mut Works, s: Stuff, p: &[P2]| { let rings: Vec<Vec<V3>> = p.iter().map(|[r, z]| ring(*r, k).into_iter().map(|[x, y]| c.p([x, y, *z])).collect()).collect(); m.of_stuff(s).rings(&rings, [false, false]) };
+    wall(m, Armor, &[[rin + 0.003, -0.002], [rout - 0.004, -0.002], [rout, 0.002], [rout, 0.012], [rout - 0.0015, 0.0135], [rout - 0.0015, 0.0165], [rout, 0.018], [rout + 0.001, 0.044], [rout - 0.001, 0.051], [rout - 0.006, 0.055], [rin + 0.004, 0.055], [rin + 0.001, 0.052]]);
+    wall(m, Dark, &[[rin + 0.001, 0.052], [rin, 0.044], [rin, 0.004], [rin + 0.003, -0.002]]);
+    m.of_stuff(Trim).plate(&Fr::face(add([r[0], r[1], r[2] - 0.002], mul(out, -rout + 0.004)), mul(out, -1.), UP), &corners(0.062, 0.040, [0.010, 0.006, 0.006, 0.010]), 0.012, 0.003);
+    // Vanes that hold the motor, and a guard over the top.
+    m.of_stuff(Frame);
+    for i in 0..5 {
+        let a = (i as f32 / 5.) * std::f32::consts::TAU + 0.3;
+        let w = [a.cos(), a.sin(), 0.];
+        let g = Fr::along(c.p([w[0] * 0.018, w[1] * 0.018, 0.012]), c.p([w[0] * (rin + 0.004), w[1] * (rin + 0.004), 0.012]), UP);
+        m.shell(&g, &[(0., sect(0.0022, 0.012, 0.009, 0.001, 1)), (rin - 0.016, sect(0.0022, 0.010, 0.006, 0.001, 1))], 0.0006);
+    }
+    m.drum(&c.go([0., 0., 0.000]), 0.023, 0.026, 0.003);
+    m.of_stuff(Glow).plate(&Fr::face(add([r[0], r[1], r[2] + 0.004], mul(out, rout - 0.001)), out, UP), &cut(0.036, 0.007, 0.002), 0.0030, 0.0008);
+    m.on(&format!("rotor_{n}_*"));
+    let h = Fr::at([r[0], r[1], r[2] + 0.001]);
+    m.of_stuff(Trim).turned(&h, &[[0.020, 0.], [0.0215, 0.002], [0.0215, 0.012], [0.017, 0.019], [0.008, 0.023], [0., 0.024]]);
+    let blades = 5;
+    // Blades that twist as they go out; the other way round on every second one.
+    let turn = if (n == "front") == m.right() { 1. } else { -1. };
+    m.of_stuff(Steel);
+    for i in 0..blades {
+        let a = i as f32 / blades as f32 * std::f32::consts::TAU;
+        let q = h.turn(2, a.to_degrees());
+        let rings: Vec<Vec<V3>> = (0..=5).map(|j| {
+            let t = j as f32 / 5.;
+            let r = 0.016 + (rin - 0.0025 - 0.016) * t;
+            let w = 0.0125 * (1. + 0.75 * (t * 3.1).sin()) * (1. - 0.22 * t);
+            let tilt = (40. - 25. * t).to_radians() * turn;
+            let (s, c) = tilt.sin_cos();
+            [[-1f32, 0.], [0., -0.04], [1., 0.], [0., 0.13]].iter().map(|[x, y]| { let (x, y) = (x * w, y * w); q.p([r, x * c - y * s + 0.004 * t * turn, 0.008 + x * s + y * c]) }).collect()
+        }).collect();
+        m.rings(&rings, [true, true]);
+    }
+}
+
+fn gear(m: &mut Works, n: &str) {
+    let g = m.of(&format!("gear_{n}_*"));
+    let y = if n == "front" { -1f32 } else { 1. };
+    m.on(&format!("gear_{n}_*"));
+    m.of_stuff(Frame).hub(&Fr::face(g, [0., 1., 0.], UP), 0.013, 0.026);
+    let foot = [g[0] + 0.062, g[1] + y * 0.030, 0.0];
+    let k = mid(g, foot, 0.55);
+    let k = [k[0] + 0.014, k[1], k[2] + 0.004];
+    m.of_stuff(Armor).shell(&Fr::along(g, k, AHEAD), &[(0.008, sect(0.007, 0.010, 0.010, 0.003, 2)), (0.040, sect(0.0085, 0.012, 0.012, 0.003, 2)), (0.082, sect(0.006, 0.008, 0.008, 0.002, 2))], 0.0015);
+    m.rub = 0.5;
+    m.of_stuff(Steel).tube(&[k, add(foot, [0., 0., 0.012])], |_| 0.0048, 8);
+    m.rub = 0.;
+    m.of_stuff(Rubber).steps(&Fr::at(foot), &sect(0.011, 0.020, 0.020, 0.008, 2), &[[0.003, 0.], [0., 0.003], [0., 0.009], [0.004, 0.015]]);
+}
