@@ -474,6 +474,17 @@ pub fn paint(p: &mut Plot) {
         0.016 * brush[i] + 0.010 * haze[i] + 0.05 * hair[i], 0.025 * haze[i] + 0.09 * hair[i] - 0.015 * brush[i]);
 }
 
+pub fn sprayed(p: &mut Plot) {
+    // Blown on: it drew together in shallow dimples as it dried, the last of the mist dry on top, dust caught in it.
+    let peel = p.cloud([1.7 * MM, 1.7 * MM], 2, 0.4, 0.2, 1);
+    let mist = p.cloud([0.24 * MM, 0.24 * MM], 2, 0.6, 0., 2);
+    let dust = p.pits(110, [0.10 * MM, 0.26 * MM], 3);
+    let hair = hairs(p, 240, 9., 4);
+    let haze = p.cloud([3.4 * MM, 3.4 * MM], 5, 0.68, 0.5, 5);
+    put!(p, |i| 0.0095 * MM * peel[i] + 0.0022 * MM * mist[i] + 0.03 * MM * dust[i] - 0.004 * MM * hair[i],
+        0.008 * haze[i] + 0.006 * mist[i] + 0.05 * hair[i], 0.025 * haze[i] + 0.02 * mist[i] + 0.09 * hair[i]);
+}
+
 pub fn plastic(p: &mut Plot) {
     // The mould's own grain, etched, and what a year of hands left on it.
     let etch = p.cloud([0.42 * MM, 0.42 * MM], 3, 0.6, 0.3, 1);

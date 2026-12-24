@@ -626,7 +626,9 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
             let gone = (Field::Edge(0.005 + 0.008 * wear).max(Field::mark("edge") * 0.9) + rag + Field::Num(0.02)).max(chips * (cut + 0.12)).max(Field::mark("broken") * 1.2);
             let r = o.rough(0.42);
             v.push(o.on("plaster", Layer { color: one(to(shade(c, 0.9, 0.7), h("#8b7f74"), 0.6)), rough: Some(Field::Num(0.8)), metal: Some(Field::Num(0.)), height: Some(Field::Num(6e-5)), mask: Some(gone.clone().step(cut + 0.055, cut + 0.035)), fill: 0.6, ..Default::default() }));
-            v.push(o.on("paint", Layer {
+            // Metal and plastic are sprayed; wood and walls get a brush, whose hairs show.
+            let sprayed = matches!(l.under.as_str(), "paint" | "steel" | "iron" | "rust" | "brass" | "bronze" | "copper" | "gold" | "plastic");
+            v.push(o.on(if sprayed { "sprayed" } else { "paint" }, Layer {
                 color: Some(Paint::Ramp(sum(vec![(o.cloud(0.28, 0.6, 0.15, 54), 0.7), (o.cloud(0.02, 0.68, 0.2, 59), 0.35)]), vec![shade(c, 0.86, 0.03), shade(c, 0.95, 0.01), c, shade(c, 1.05, 0.03), shade(c, 1.12, 0.08)])),
                 rough: Some(sum(vec![(o.cloud(0.05, 0.65, 0.4, 55), 0.26), (o.cloud(0.004, 0.6, 0., 60), 0.10)]) + Field::Num(r - 0.5)),
                 metal: Some(Field::Num(0.)),
