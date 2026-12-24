@@ -60,16 +60,17 @@ impl Chimney {
         l.extend(bead(r1, high, false));
         l.extend(side.iter().rev().filter(|p| p[1] > t * 2.4 && p[1] < high - t * 2.4).map(|p| [p[0] - t, p[1]]));
         l.extend(bead(r0, 0., true).into_iter().rev().map(|p| [2. * (r0 - t / 2.) - p[0], p[1]]).collect::<Vec<_>>().into_iter().rev());
-        glass.hoop(&ring(r0, 0.), up, &l.iter().map(|p| [p[0] - r0, p[1]]).collect::<Vec<_>>(), Edge::Smooth);
+        // Drawn about half its height, so that the first of it, low on its outer side, tells which way is out.
+        glass.hoop(&ring(r0, high / 2.), up, &l.iter().map(|p| [p[0] - r0, p[1] - high / 2.]).collect::<Vec<_>>(), Edge::Smooth);
         // The gallery: a cup with a rolled edge, a hair wider than the lip it holds.
         let (w, h, g) = (0.0009f32.max(t * 0.45), (high * 0.05).clamp(0.005, 0.014), 0.0006);
-        let cup = |r: f32, z: f32, up_: f32| -> Vec<[f32; 2]> {
+        let cup = |r: f32, up_: f32| -> Vec<[f32; 2]> {
             let (a, b) = (r - t * 3.2, r + g);
-            [[a, -w], [b, -w], [b + w * 0.7, -w * 0.7], [b + w, 0.], [b + w, h - w], [b + w * 1.9, h - w * 0.2], [b + w * 2.1, h + w * 0.7], [b + w * 1.5, h + w * 1.5], [b + w * 0.5, h + w * 1.4], [b, h + w * 0.6], [b, w * 0.3], [b - w * 0.3, 0.], [a, 0.]].iter().map(|[x, y]| [x - r, z + y * up_]).collect()
+            [[a, -w], [b, -w], [b + w * 0.7, -w * 0.7], [b + w, 0.], [b + w, h - w], [b + w * 1.9, h - w * 0.2], [b + w * 2.1, h + w * 0.7], [b + w * 1.5, h + w * 1.5], [b + w * 0.5, h + w * 1.4], [b, h + w * 0.6], [b, w * 0.3], [b - w * 0.3, 0.], [a, 0.]].iter().map(|[x, y]| [x - r, y * up_]).collect()
         };
-        let mut hoop = |r: f32, l: Vec<[f32; 2]>| brass.hoop(&ring(r, 0.), up, &l, Edge::Plain);
-        hoop(r0, cup(r0, -0.0002, 1.));
-        if self.cap { hoop(r1, cup(r1, high + 0.0002, -1.).into_iter().rev().collect()) }
+        let mut hoop = |r: f32, z: f32, l: Vec<[f32; 2]>| brass.hoop(&ring(r, z), up, &l, Edge::Plain);
+        hoop(r0, -0.0002, cup(r0, 1.));
+        if self.cap { hoop(r1, high + 0.0002, cup(r1, -1.)) }
         // Leaves of spring brass, riveted outside the cup: each leans on the glass and turns out again at its tip.
         let at = |z: f32| -> f32 { let k = side.partition_point(|p| p[1] <= z).clamp(1, side.len() - 1); let (a, b) = (side[k - 1], side[k]); a[0] + (b[0] - a[0]) * ((z - a[1]) / (b[1] - a[1]).max(1e-6)).clamp(0., 1.) };
         let leaf = w * 0.7;
