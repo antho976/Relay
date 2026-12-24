@@ -76,6 +76,9 @@ struct Mat {
     pics: vec4u,
     /// Where its fine tiles are said (grain.wgsl), and how many times these go over one of its UVs.
     table: u32, table_ior: f32, grain: u32, grain_by: f32,
+    /// The other colour of its leaves; and where a cover on it is said, and water (cover.wgsl).
+    other: vec3f, cover: u32,
+    water: u32, pad0: u32, pad1: u32, pad2: u32,
 }
 const HOLES_CUT = 1u;
 const HOLES_BLEND = 2u;
@@ -84,6 +87,9 @@ const THIN = 4u;
 const TINT = 8u;
 const WEAR = 16u;
 const DIRT = 32u;
+const OTHER = 64u;
+/// Water that falls: how much of it is there goes by what the mesh says.
+const FALLS = 128u;
 
 @group(0) @binding(0) var<storage, read> S: Setup;
 @group(0) @binding(1) var tlas: acceleration_structure;

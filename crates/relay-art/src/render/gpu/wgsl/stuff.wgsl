@@ -99,6 +99,20 @@ fn there_from(m: u32, uv: vec2f, slant: f32) -> f32 {
     return 1. - pow(1. - a, 1. / max(abs(slant), 0.08));
 }
 
+/// What the mesh is painted at a point met: wear, dirt, and what else it says; nothing, and all of it there, where it is not.
+fn marks_at(m: Met) -> vec4f {
+    let c = geos[insts[m.inst].id.x].color;
+    if c == NONE { return vec4f(0., 0., 0., 1.); }
+    let k = corners_of(m.inst, m.face);
+    return unpack4x8unorm(heap[c + k.x]) * (1. - m.u - m.v) + unpack4x8unorm(heap[c + k.y]) * m.u + unpack4x8unorm(heap[c + k.z]) * m.v;
+}
+
+/// The same where water falls: what the mesh's colour says and how much a look covers count too.
+fn there_on(m: Met, uv: vec2f, foot: f32, slant: f32) -> f32 {
+    if (mats[m.mat].flags & FALLS) != 0u { return fall_there(mats[m.mat].water, uv, marks_at(m).xyz, foot); }
+    return there_from(m.mat, uv, slant);
+}
+
 /// The cosine between a way and the way a triangle faces.
 fn slant(inst: u32, face: u32, d: vec3f) -> f32 {
     let t = tri_now(inst, face);
@@ -157,6 +171,7 @@ fn made_of(i: u32, uv: vec2f, vertex: vec3f, ior: f32, least0: f32, wide: f32) -
     var o: Read;
     var color = m.color;
     if m.pics.x != NONE { color *= pic(m.pics.x, uv, true).xyz; }
+    if (m.flags & OTHER) != 0u { color *= 1. + (m.other / max(m.color, vec3f(1e-3)) - 1.) * vertex.z; }
     var rough = m.rough;
     var metal = m.metal;
     if m.pics.y != NONE {

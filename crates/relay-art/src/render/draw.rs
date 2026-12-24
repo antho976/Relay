@@ -703,8 +703,6 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
                 Err("each of its hairs is to be met".into())
             } else if weather.is_some() {
                 Err("it has a sky".into())
-            } else if given.iter().any(|g| g.mats.iter().any(|m| m.cover.is_some() || m.water.is_some() || m.other.is_some())) {
-                Err("it has covers, water or leaves".into())
             } else {
                 let asks: Vec<mood::Hangs> = ask.mood.motes.iter().flat_map(|m| m.asks(ask.size.map(|s| s as usize), all, ask.part, r, c.time)).collect();
                 gpu::film(&gpu::Job { moments: &moments, least, air: &air, hair: combed.as_ref(), lights: &lights, world: &world, catch, eye, shot: &shot, pool: (!ask.exact).then_some((mid, r)), glow: ask.glow, motes: &asks, relief: ask.relief.map(|_| span), most: None })

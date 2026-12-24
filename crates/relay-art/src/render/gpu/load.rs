@@ -2,6 +2,7 @@
 
 use super::air::{hang, Hanging};
 use super::card::Card;
+use super::cover;
 use super::goes::{goes, Goer, Going};
 use super::hair::{combed, Combed};
 use super::{shoot::Job, store::Store};
@@ -141,6 +142,10 @@ struct Mat {
     table_ior: f32,
     grain: u32,
     grain_by: f32,
+    other: V3,
+    cover: u32,
+    water: u32,
+    pad: [u32; 3],
 }
 
 #[repr(C)]
@@ -282,7 +287,7 @@ fn named(job: &Job) {
             let Material {
                 name: _, color: _, color_map: _, alpha: _, holes: _, metal: _, rough: _, orm_map: _, normal_map: _, emit: _, emit_map: _, coat: _, coat_rough: _, glass: _, ior: _, shine: _,
                 thin: _, absorb: _, soft: _, over: _, sheen: _, wear: _, dirt: _, tint: _, guessed: _, table: _,
-                grain: _, other: _, cover: _, water: _, // the last three: refused in draw.rs
+                grain: _, other: _, cover: _, water: _,
             } = m;
         }
     }
@@ -345,7 +350,7 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
         let size = |c: &[V3; 3]| len(cross(sub(c[1], c[0]), sub(c[2], c[0])));
         let mut thin = Vec::new();
         for (k, o) in own.iter().enumerate() {
-            if o.glass > 0. && !o.thin {
+            if o.glass > 0. && !o.thin && o.water.is_none() {
                 // Whether it closes is found once for a shape in a place.
                 let at = xf.0.iter().flatten().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
                 let k_ = key(&[b"closes", &pos.1, &vert.1, &mat.map_or([0; 32], |m| m.1), &(k as u32).to_le_bytes(), &(many as u32).to_le_bytes(), &at]);
@@ -391,12 +396,14 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
                 None => (NONE, 0.),
             };
             let (grain, grain_by) = match &o.grain { Some((g, by)) => (fine(store, gpu, g, &mut tiles)?, *by), None => (NONE, 0.) };
+            let cover = o.cover.as_ref().map_or(Ok(NONE), |c| cover::cover(store, gpu, c))?;
+            let water = o.water.as_ref().map_or(Ok(NONE), |w| cover::water(store, gpu, w))?;
             let bit = |on: bool, b: u32| if on { b } else { 0 };
             mats.push(Mat {
                 color: o.color, alpha: o.alpha, emit: o.emit, metal: o.metal, absorb: o.absorb, rough: o.rough, sheen: o.sheen, soft: o.soft,
                 wear: o.wear.unwrap_or_default(), coat: o.coat, dirt: o.dirt.unwrap_or_default(), coat_rough: o.coat_rough, glass: o.glass, ior: o.ior, shine: o.shine, over: o.over,
-                flags: match o.holes { Holes::None => 0, Holes::Cut(_) => 1, Holes::Blend => 2 } | bit(o.thin, 4) | bit(o.tint, 8) | bit(o.wear.is_some(), 16) | bit(o.dirt.is_some(), 32),
-                cut: if let Holes::Cut(at) = o.holes { at } else { 0. }, bumpy: o.normal_map.as_ref().map_or(0., |n| n.1), group: NONE, pics, table, table_ior, grain, grain_by,
+                flags: match o.holes { Holes::None => 0, Holes::Cut(_) => 1, Holes::Blend => 2 } | bit(o.thin, 4) | bit(o.tint, 8) | bit(o.wear.is_some(), 16) | bit(o.dirt.is_some(), 32) | bit(o.other.is_some(), 64) | bit(o.water.as_ref().is_some_and(|w| w.falls), 128),
+                cut: if let Holes::Cut(at) = o.holes { at } else { 0. }, bumpy: o.normal_map.as_ref().map_or(0., |n| n.1), group: NONE, pics, table, table_ior, grain, grain_by, other: o.other.unwrap_or_default(), cover, water, pad: [0; 3],
             });
         }
         // Faces that rays have to ask about lie in a part of the tree of their own: the rest cost no questions.

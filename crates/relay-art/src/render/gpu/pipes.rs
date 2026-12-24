@@ -28,8 +28,8 @@ enum Of {
 impl Of {
     fn parts(self) -> &'static [&'static str] {
         match self {
-            Of::Paths => &["enable wgpu_ray_query;\n", part!("base"), part!("surface"), part!("grain"), part!("stuff"), part!("lights"), part!("hair"), part!("air"), part!("pool"), part!("walk"), part!("paths")],
-            Of::Before => &["enable wgpu_ray_query;\n", part!("base"), part!("surface"), part!("grain"), part!("stuff"), part!("lights"), part!("hair"), part!("air"), part!("pool"), part!("walk"), part!("paths"), part!("mist"), part!("goes"), part!("asks")],
+            Of::Paths => &["enable wgpu_ray_query;\n", part!("base"), part!("surface"), part!("grain"), part!("cover"), part!("stuff"), part!("lights"), part!("hair"), part!("air"), part!("pool"), part!("walk"), part!("paths")],
+            Of::Before => &["enable wgpu_ray_query;\n", part!("base"), part!("surface"), part!("grain"), part!("cover"), part!("stuff"), part!("lights"), part!("hair"), part!("air"), part!("pool"), part!("walk"), part!("paths"), part!("mist"), part!("goes"), part!("asks")],
             Of::Tiles => &["enable wgpu_ray_query;\n", part!("base"), part!("tiles")],
             Of::Clean => &["enable wgpu_ray_query;\n", part!("base"), part!("clean")],
         }

@@ -2,6 +2,7 @@
 //! light. Both follow the same paths by the same numbers, so they part only where a last digit sends one elsewhere.
 //! Without a card that follows rays there is nothing to hold, and each test says so and passes.
 
+use relay_art::render::cover::{Cover, Tile};
 use relay_art::render::crowd::Twin;
 use relay_art::render::eye::{Eye, View};
 use relay_art::groom::{Look, Strands};
@@ -18,6 +19,7 @@ use relay_art::render::trace::Rules;
 use relay_art::fluid::Cloud;
 use relay_art::tex::grain;
 use relay_art::render::volume::{Air, Haze, Layer, Puff};
+use relay_art::render::water::Water;
 use relay_mesh::math::{Xf, V3};
 use relay_mesh::{Data, Domain, Mesh};
 use std::sync::Arc;
@@ -300,6 +302,71 @@ fn hair_is_the_same() {
         let (a, b) = beside(Set { moments: vec![things], air, lights: vec![soft_box()], world, catch: None, eye, shot, pool: true }, Also { hair: Some(locks(&look)) });
         let [mean, each, rest] = apart(what, &a, &b);
         assert!(mean < 0.003 && each < 0.03 && rest < 0.004, "{what}");
+    }
+}
+
+/// What lies by how a surface faces, along its UVs or not, wet and streaked; leaves of two colours; and water: a pool, one
+/// full of chalk, white where it breaks, and a fall.
+#[test]
+fn covers_leaves_and_water_are_the_same() {
+    use relay_art::tex::{cover, water};
+    if none() {
+        return;
+    }
+    let square = |f: &dyn Fn(f32, f32) -> [f32; 4]| {
+        let mut png = Vec::new();
+        let px: Vec<u8> = (0..64 * 64).flat_map(|i| f((i % 64) as f32 / 64., (i / 64) as f32 / 64.).map(|x| (x.clamp(0., 1.) * 255.) as u8)).collect();
+        let mut e = png::Encoder::new(&mut png, 64, 64);
+        e.set_color(png::ColorType::Rgba);
+        e.write_header().unwrap().write_image_data(&px).unwrap();
+        Picture::read(&png).unwrap()
+    };
+    const ROUND: f32 = std::f32::consts::TAU;
+    let tile = |c: V3, k: f32, holes: bool| Arc::new(Tile::with(
+        &square(&|u, v| { let w = 0.7 + 0.3 * (u * ROUND * k).sin() * (v * ROUND * 3.).cos(); [c[0] * w, c[1] * w, c[2], 0.5 + 0.5 * (u * ROUND * 4.).sin() * (v * ROUND * k).cos()] }),
+        Some(&square(&|u, v| [0.5 + 0.2 * (u * ROUND * k).cos(), 0.5 + 0.2 * (v * ROUND * 5.).sin(), 1., 1.])),
+        Some(&square(&|u, v| [0.5 + 0.5 * (v * ROUND * k).sin(), 0.5 + 0.4 * (u * ROUND * 2.).cos(), 0., 1.])), holes));
+    let (stone, moss, mud) = (tile([0.6, 0.55, 0.5], 7., false), tile([0.3, 0.45, 0.2], 11., false), tile([0.4, 0.3, 0.2], 3., false));
+    let laid = |along: bool| {
+        let coats = vec![
+            cover::Coat { mean: [0.2, 0.17, 0.14, 0.6], ..cover::coat(0.7, [0., 1.]) },
+            cover::Coat { mean: [0.05, 0.12, 0.03, 0.8], share: 0.7, patch: 0.5, low: 0.6, bed: 1., ..cover::coat(0.4, [0.3, 0.7]) },
+            cover::Coat { mean: [0.1, 0.06, 0.03, 0.9], height: Some([-0.2, -0.7]), path: 1., ..cover::coat(0.5, [-1., -0.9]) },
+        ];
+        let of = cover::Cover { name: "c".into(), coats, along, bands: 0.5, band: 0.4, streaks: 0.6, stain: [0.05, 0.04, 0.03], uneven: 0.5, wear: 0.6, dirt: 0.7, wet: Some(-0.6), seed: 3, span: Default::default() };
+        Material { cover: Some(Cover::new(&of, vec![stone.clone(), moss.clone(), mud.clone()])), rough: 0.8, ..Default::default() }
+    };
+    let (ripples, foam, threads) = (tile([0.5; 3], 5., false), tile([0.9; 3], 3., false), tile([0.8, 0.9, 0.9], 9., true));
+    let of = |murk: f64, falls: bool| water::Water { murk, metres: [0.8, 0.5], ..water::plain("w", falls, Default::default()) };
+    let pool = |murk: f64| Material { glass: 1., rough: 0.02, ior: 1.33, absorb: [1.2, 0.4, 0.5], water: Some(Water::new(&of(murk, false), ripples.clone(), foam.clone())), ..Default::default() };
+    let fall = Material { rough: 0.6, over: 0.5, holes: Holes::Blend, color: [0.8, 0.9, 0.9], water: Some(Water::new(&of(0., true), ripples.clone(), threads)), ..Default::default() };
+    // Marks as a land has them, its water and its paths in blue and a low alpha.
+    let land = |mut m: Mesh, a: u8| {
+        let marks: Vec<[u8; 4]> = (0..m.corner_verts.len()).map(|i| [(i * 37 % 200) as u8, (i * 53 % 230) as u8, (i * 91 % 256) as u8, if a < 140 { (i * 29 % 128) as u8 } else { 255 }]).collect();
+        m.set_layer("color", Domain::Corner, Data::Rgba8(Arc::new(marks)));
+        m
+    };
+    let (paper, b, marked) = (slab(6., -1.), ball([0.; 3], 1.), land(ball([0.; 3], 1.), 0));
+    let foamy = land(ball([0.; 3], 1.), 255);
+    for (what, m, mesh, clean) in [
+        ("a cover", laid(false), &b, false), ("a cover, cleaned", laid(false), &b, true), ("a cover on a land", laid(false), &marked, false), ("a cover along its UVs", laid(true), &b, false),
+        ("leaves", Material { color: [0.2, 0.5, 0.1], other: Some([0.6, 0.4, 0.05]), over: 0.5, ..Default::default() }, &foamy, false),
+        ("water", pool(0.), &b, false), ("water that breaks", pool(0.), &foamy, false), ("milky water", pool(0.6), &foamy, false), ("a fall", fall, &foamy, false),
+    ] {
+        let mats = [[Material { color: [0.7; 3], rough: 0.8, ..Default::default() }.ready()], [m.ready()], [Material { metal: 1., rough: 0., color: [0.9; 3], ..Default::default() }.ready()]];
+        let things = vec![
+            Thing { mesh: &paper, mats: &mats[0], xf: Xf::IDENTITY, seen: true, subject: false, many: &[] },
+            Thing { mesh, mats: &mats[1], xf: Xf::rotate(2, 40.).then_after(&Xf::scale([1., 0.8, 0.9])), seen: true, subject: true, many: &[] },
+            Thing { mesh: &b, mats: &mats[2], xf: Xf::translate([1.3, 0.6, -0.4]).then_after(&Xf::scale([0.6; 3])), seen: true, subject: true, many: &[] },
+        ];
+        let eye = View { tilt: 20., ..Default::default() }.fit([120, 90], b.positions.iter().map(|p| p.map(|x| x * 1.2)), [0.; 3], 1.3);
+        // Whether a ray meets foam or clear water is left to the last digits of where it does, which two machines do not share:
+        // what water shows is the same on the whole, and pixel for pixel to the noise.
+        let wet = what.contains("water");
+        let shot = Shot { clean, ..shot([120, 90], if wet { 256 } else { 64 }) };
+        let (a, b) = both(Set { moments: vec![things], air: no_air, lights: vec![soft_box()], world: sky(), catch: None, eye, shot, pool: true });
+        let [mean, each, rest] = apart(what, &a, &b);
+        assert!(mean < if wet { 0.003 } else { 0.001 } && each < if wet { 0.03 } else { 0.005 } && rest < 0.004, "{what}");
     }
 }
 
