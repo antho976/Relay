@@ -444,6 +444,8 @@ pub struct Ask {
     pub out: Option<String>,
     /// Haze, smoke, embers and the rest of a place.
     pub mood: super::mood::Mood,
+    /// What glows with a shape of its own: an orb, a beam (docs/ART.md, "Effects").
+    pub effects: Vec<crate::fx::Said>,
     /// A quick look: small, few samples, the air found coarsely.
     pub draft: bool,
     /// How much of a picture's time the lens is open: what moves meanwhile is blurred. 0: a moment.
@@ -452,7 +454,7 @@ pub struct Ask {
 
 const TOP: &[&str] = &["sky", 
     "of", "mats", "light", "lights", "env", "camera", "size", "sizes", "crop", "zoom", "beside", "floor", "background", "exposure", "tone", "bloom", "samples", "noise", "seconds", "seed", "denoise", "caustics", "depth", "exact", "glow", "relief", "bits", "sheet", "video", "out",
-    "mood", "haze", "fog", "smoke", "motes", "halo", "rays", "vignette", "grade", "draft", "shutter",
+    "mood", "haze", "fog", "smoke", "motes", "halo", "rays", "vignette", "grade", "draft", "shutter", "effects",
 ];
 
 fn mats(v: Option<&Value>, what: &str) -> Res<Vec<(String, MatAsk)>> {
@@ -717,7 +719,7 @@ impl Ask {
                     _ => return Err(format!("relief is True (green up, as Godot and Unity have it) or \"unreal\" (green down), not {v}")),
                 },
             },
-            deep: match o.num("bits", 8.)? { 8. => false, 16. => true, b => return Err(format!("bits is 8 or 16, not {b}")) }, sheet, video, out, mood, draft,
+            deep: match o.num("bits", 8.)? { 8. => false, 16. => true, b => return Err(format!("bits is 8 or 16, not {b}")) }, sheet, video, out, mood, draft, effects: crate::fx::FxAsk::all(o.get("effects"))?,
             shutter: match o.get("shutter") { Some(Value::Bool(b)) => *b as u32 as f32 * 0.5, _ => o.part("shutter", 0., 0., 4.)? },
         })
     }

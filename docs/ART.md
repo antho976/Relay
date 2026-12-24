@@ -832,6 +832,33 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
 - **Rock as large as a hill** (`world/massif.rs`) is a distance on a grid like a sculpted body, so it overhangs: ribs between upright
   joints, each with a top of its own, tall blocks, chips, beds, and what fell at its foot. Places far from its skin are not worked out,
   which is most of them. `tex/noise.rs`'s `facets` is chipped stone: flat faces that break off at an edge.
+## Effects
+
+`relay-art spec effects` lists it all. An effect with a shape is one line of a recipe, or said on the spot in a render:
+
+```python
+effect("Orb", "orb", color="blood")
+render("Priest", of={"of": "SK_Priest", "clip": "Offer"}, effects="Orb")                       # over the higher hand
+render("Duel", of=["SK_A", "SK_B"], effects=[{"kind": "beam", "at": "hand_r", "to": [2, 0, 1]}])
+```
+
+Eight kinds: `orb beam lightning stream ring trail aura shield`. Each stands where it makes sense when it is told nothing, follows the
+bones it is put on, moves by the picture's clock and is as it was after `loop` seconds (4), to the byte.
+
+- **Worked out, not sampled** (`fx/glow.rs`). All of them are strokes, balls and glowing mist whose light along a ray has a formula: a stroke is what a
+  bell-shaped brush leaves that was drawn along it, cut so that the pieces of a bent line that meet are one line with no knots. So they
+  bring a picture no noise, are kept out of the cleaning filter, and nothing in them is thinner than a pixel or twinkles for it. Rays that bounce find them too: they are seen in
+  mirrors, metal and glass.
+- **They light what is near** through a few boxes each that hold how much of it burns where; paths aim for those as they do for fire. A test holds that red
+  light falls on a grey floor, more with `light=3` and none with `light=0`.
+- **Bright in any light.** `glow=1` is measured in what the picture's exposure makes of it, so an orb looks the same by day and by night.
+- **The lens.** They are drawn out by `shutter` along the way they and what they are on go, and are soft where the lens is not sharp, with as much light in all.
+- **A trail** finds the two ends of what is made of a material (`on="Steel"`) and looks back along the clip by itself, for as long as `seconds` says.
+- **An aura** is flame round where the posed body is: how far each place is from the skin, nearer upward, times folds of noise that rise.
+- **Alone**, `render(of="Orb")` fits the picture to it, a film of it is one loop, and the answer says when it is too bright to read.
+
+Times at 900 x 900 with the PC busy, all of the render: beam 1.4 s, lightning 2.5, stream 2, orb 3.5, shield 2.4, ring 4.3; an aura on a figure 4 to 9.
+Weak: they do not hide what is behind them (light is added), smoke does not catch their light by its shape, and a stream does not go round what stands in its way.
 
 ## Showing it
 

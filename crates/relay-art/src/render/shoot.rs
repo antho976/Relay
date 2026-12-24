@@ -139,8 +139,10 @@ impl Tile {
                     r = r.timed();
                 }
                 let [a, b] = r.two();
-                let (o, d) = eye.ray_at((x as f32 + 0.5 + tent(a)) / w, (y as f32 + 0.5 + tent(b)) / h, r.when, || r.two());
-                s.add(scene.path(o, d, &shot.rules, &mut r), shot.exposure);
+                let (px, py) = ((x as f32 + 0.5 + tent(a)) / w, (y as f32 + 0.5 + tent(b)) / h);
+                let (o, d) = eye.ray_at(px, py, r.when, || r.two());
+                let got = if scene.glows.is_some() && eye.lens > 0. { scene.path_by(o, d, eye.ray_at(px, py, r.when, || [0.; 2]), &shot.rules, &mut r) } else { scene.path(o, d, &shot.rules, &mut r) };
+                s.add(got, shot.exposure);
             }
             s.n = s.want;
         }

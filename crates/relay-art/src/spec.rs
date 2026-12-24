@@ -46,7 +46,7 @@ art_spec("clips") animation, and looking at it; art_spec("acting") hands that gr
 "#;
 
 /// Every topic, for the tools' own texts.
-pub const TOPICS: &str = "core, solids, modelling, generators, sculpt, figures, armour, cloth, sewing, physics, clips, acting, moving, textures, materials, covers, places, sky, render, atmosphere, show, review, checks, layout or perf";
+pub const TOPICS: &str = "core, solids, modelling, generators, sculpt, figures, armour, cloth, sewing, physics, clips, acting, moving, textures, materials, covers, places, sky, render, atmosphere, effects, show, review, checks, layout or perf";
 
 /// Shapes worked on after they are made.
 const SOLIDS: &str = r#"A solid is a shape to work on before it joins an asset with a.add(solid, mat). Every call gives a new solid.
@@ -484,6 +484,7 @@ floor     "shadow" (only what falls on it) | colour or mat (paper curving up beh
 background "clear" (default, real alpha, glass too) | colour | "env"
 tone      neutral (colours as given) | agx (film) | aces | plain (Blender's Standard: strong gold and pink). exposure=stops, bloom=.3
 mood haze fog smoke rays motes halo vignette grade: art_spec("atmosphere"). mood="saint" is a whole look in one word.
+effects   orb beam lightning stream ring trail aura shield, lit into the picture: effects=[{"kind": "orb", "at": "hand_r"}]: art_spec("effects")
 shutter   .5: blurred by what goes about while the lens is open, half a frame of 1/24 s here (.5 is film's, up to 4). What goes:
           a figure in its clip at its time; a thing with "speed": [x,y,z] m/s or "spin": [x,y,z] deg/s; a camera with "spin" deg/s
           round what it looks at, "pan": [right, up] deg/s or "speed". Shadows, mirrors and clear edges blur with it. blur_px in the answer.
@@ -627,7 +628,8 @@ Measure before you look: a bottle on a table is touching; 2 cm above it is near 
         "covers" | "cover" => crate::tex::cover::SPEC,
         "places" | "place" | "scene" | "scenery" => crate::place::SPEC,
         "sky" | "skies" | "air" | "clouds" => crate::render::sky::SPEC,
-        "atmosphere" | "effects" | "effect" => crate::render::mood::SPEC,
+        "atmosphere" | "smoke" | "fire" => crate::render::mood::SPEC,
+        "effects" | "effect" | "orb" | "beam" | "lightning" => crate::fx::SPEC,
         "perf" => r#"Everything is cached by content: a changed number rebuilds one part of one asset. Moving lines or adding
 comments rebuilds nothing. Big costs: AO (ao=0 to skip, or smaller ao reach), many lathe/tube segments, and
 pictures (each 768x768 sheet is about 790 tokens). Prefer art_query and the build's numbers to pictures."#,

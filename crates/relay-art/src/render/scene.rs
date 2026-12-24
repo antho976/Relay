@@ -103,6 +103,8 @@ pub struct Scene {
     pub fine: f32,
     /// Hair as strands, where any is.
     pub hair: Option<Box<super::hair::Hair>>,
+    /// Orbs, beams and other light with a shape.
+    pub glows: Option<Box<crate::fx::Glows>>,
 }
 
 /// A triangle that goes about: where it is in the list, and its corners and their ways at each moment.
@@ -233,12 +235,12 @@ impl Scene {
         let crowd = Crowd::new(kinds.iter().map(|(r, t)| (&tris[r.start - going.len()..r.end - going.len()], (r.start - going.len()) as u32, t.many.iter().map(|c| (t.xf.then_after(&c.place()), c.tint)).collect())).collect());
         let asks = faces.iter().any(|f| !f.seen) || mats.iter().any(|m| m.holes != Holes::None || m.glass > 0.);
         let tree = Bvh::new(tris[..first].to_vec()).wide();
-        Scene { tree, goes, crowd, tris, faces, mats, lights: Lights { list, groups, world }, catch, asks, notes, pool: None, air: None, plate: None, wide: None, fine: 1e-3, hair: None }
+        Scene { tree, goes, crowd, tris, faces, mats, lights: Lights { list, groups, world }, catch, asks, notes, pool: None, air: None, plate: None, wide: None, fine: 1e-3, hair: None, glows: None }
     }
 
     /// Whether anything goes about while the picture is taken: each path then has a moment of its own.
     pub fn moves(&self) -> bool {
-        self.goes.is_some()
+        self.goes.is_some() || self.glows.as_ref().is_some_and(|g| g.moves())
     }
 
     /// Where a triangle is at a moment, 0 to 1 through the time the picture takes.
@@ -317,7 +319,7 @@ impl Scene {
     }
 
     pub fn bytes(&self) -> usize {
-        self.tree.bytes() + self.crowd.bytes() + self.goes.as_ref().map_or(0, |g| g.tree.bytes() + g.normals.len() * 12) + self.tris.len() * 36 + self.faces.len() * std::mem::size_of::<Face>() + self.pool.as_ref().map_or(0, |p| p.bytes()) + self.air.as_ref().map_or(0, |a| a.bytes()) + self.plate.as_ref().map_or(0, |p| p.bytes()) + self.wide.as_ref().map_or(0, |w| w.bytes()) + self.hair.as_ref().map_or(0, |h| h.bytes())
+        self.tree.bytes() + self.crowd.bytes() + self.goes.as_ref().map_or(0, |g| g.tree.bytes() + g.normals.len() * 12) + self.tris.len() * 36 + self.faces.len() * std::mem::size_of::<Face>() + self.pool.as_ref().map_or(0, |p| p.bytes()) + self.air.as_ref().map_or(0, |a| a.bytes()) + self.plate.as_ref().map_or(0, |p| p.bytes()) + self.wide.as_ref().map_or(0, |w| w.bytes()) + self.hair.as_ref().map_or(0, |h| h.bytes()) + self.glows.as_ref().map_or(0, |g| g.bytes())
     }
 }
 

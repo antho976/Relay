@@ -2,6 +2,7 @@
 //! a recipe's assets and figures or of files. The same picture asked for again is not drawn again.
 
 use super::ask::{Ask, Floor, MatAsk, Sources, ThingAsk, Tiled, WorldAsk};
+use crate::fx::{FxAsk, Said};
 use super::draw::{draw, Given};
 use super::light::World;
 use super::material::{of_look, Material, Picture};
@@ -145,6 +146,19 @@ impl Reader<'_> {
     }
 }
 
+/// An effect of a recipe by its name.
+fn fx_of(recipe: Option<&crate::recipe::Recipe>, rel: &str, name: &str) -> Result<FxAsk, String> {
+    let all: Vec<&str> = recipe.iter().flat_map(|r| &r.effects).map(|e| e.name.as_str()).collect();
+    let Some(e) = recipe.iter().flat_map(|r| &r.effects).find(|e| e.name == name) else {
+        return Err(match crate::starlib::nearest(name, &all) {
+            Some(n) => format!("{rel} has no effect {name:?}; did you mean {n:?}?"),
+            None if all.is_empty() => format!("{rel} has no effects; effect({name:?}, \"orb\", at=\"hand_r\") makes one"),
+            None => format!("{rel} has no effect {name:?}; it has {}", all.join(", ")),
+        });
+    };
+    FxAsk::read(&Value::Object(e.ask.clone()), name)
+}
+
 /// What a model was painted with, in its file whatever the recipe says of the game's.
 pub(crate) fn within(m: &Maps) -> Arc<Maps> {
     Arc::new(Maps { out: Out::Glb, others: m.others.iter().map(|m| within(m)).collect(), ..m.clone() })
@@ -275,7 +289,12 @@ impl Service {
         let mut things: Vec<(ThingAsk, Xf)> = Vec::new();
         // And what of it is there in many copies.
         let mut crowds: Vec<(ThingAsk, Arc<Vec<super::crowd::Twin>>)> = Vec::new();
+        let mut fx = ask.effects.iter().map(|e| match e { Said::Here(a) => Ok((**a).clone()), Said::Named(n) => fx_of(recipe.as_deref(), rel, n) }).collect::<Result<Vec<_>, _>>().map_err(fail)?;
         for t in &ask.of {
+            if recipe.iter().flat_map(|r| &r.effects).any(|e| e.name == t.of) {
+                fx.push(fx_of(recipe.as_deref(), rel, &t.of).map_err(fail)?);
+                continue;
+            }
             if !t.of.ends_with(".star") || t.figure.is_some() {
                 things.push((t.clone(), Xf::IDENTITY));
                 continue;
@@ -294,7 +313,7 @@ impl Service {
             let [n] = all[..] else { return Err(fail(format!("{} puts nothing anywhere: say which of it, {{\"of\": {:?}, \"figure\": {:?}}}; it makes {}", t.of, t.of, all.first().unwrap_or(&"SM_X"), all.join(", ")))) };
             things.push((one(n), Xf::IDENTITY));
         }
-        if things.is_empty() {
+        if things.is_empty() && !(fx.len() > ask.effects.len()) {
             let one = |of: &str| ThingAsk::plain(of);
             let level = recipe.as_deref().map(|r| self.level(root, r)).transpose()?;
             match &recipe {
@@ -315,7 +334,7 @@ impl Service {
                 }
             }
         }
-        let first = things[0].0.of.clone();
+        let first = things.first().map_or_else(|| ask.of[0].of.clone(), |t| t.0.of.clone());
         type Dressed = (Arc<Figure>, Vec<Material>);
         let mut read: HashMap<(String, Option<String>), Dressed> = HashMap::new();
         let mut notes: Vec<String> = Vec::new();
@@ -381,6 +400,9 @@ impl Service {
         let kept = format!(".relay-art/renders/{name}.last.json");
         let key = {
             let mut h = reader.seen.borrow().clone();
+            if !fx.is_empty() {
+                h.update(format!("{}|{fx:?}", crate::fx::MADE_BY).as_bytes());
+            }
             h.update(format!("{DRAWN_BY}|{out}|{ask:?}|{:?}", given.iter().map(|g| (&g.ask, g.put.0)).collect::<Vec<_>>()).as_bytes());
             given.iter().for_each(|g| h_twins(&mut h, &g.many));
             crate::cache::hex(h.finalize().as_bytes())
@@ -391,7 +413,7 @@ impl Service {
             }
         }
 
-        let d = draw(&given, &ask, world, floor).map_err(fail)?;
+        let d = draw(&given, &fx, &ask, world, floor).map_err(fail)?;
         if let Some(film) = &ask.video {
             return self.filmed(root, &d, film, &ask, (&name, &out, &kept, &key), notes);
         }
