@@ -44,7 +44,7 @@ fn gold(f: &Figure) -> Vec<V3> {
 
 const BODY: &str = r##"
 f = Figure("SK_T")
-f.human()
+f.human(brows=False)
 f.wear("Suit", ["spine", "pelvis", "clavicle", "upperarm", "lowerarm", "thigh", "calf", "neck"], out=.004)
 "##;
 

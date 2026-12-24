@@ -85,7 +85,9 @@ impl FaceIs {
                 let chin = f.cm_of(f.chin)[2];
                 let low = chin - 1.4 + (l[1] + 6.).max(0.) * 0.35;
                 let front = ease((-0.7 - l[1]) / 1.0);
-                ease((top - l[2]) / 0.7 + 0.2) * ease((l[2] - low) / 1.2) * front * (1. - FaceIs::Lips.at(f, p)) * ease((f.on_lips(q).abs() - 1.) / 0.35 + f32::from(l[0] > c[0]))
+                // Up the cheek it grows ever thinner; what is under the nose has an edge.
+                let wide = along(l[0], &[(0., 0.6), (c[0], 0.7), (c[0] + 1.4, 2.6), (6.4, 1.8)]);
+                ease((top - l[2]) / wide + 0.14 / wide) * ease((l[2] - low) / 1.2) * front * (1. - FaceIs::Lips.at(f, p)) * ease((f.on_lips(q).abs() - 1.) / 0.35 + 5. * ((l[0] - c[0]) / 0.3).clamp(0., 1.))
             }
             FaceIs::Scalp => ease(f.above_hairline(q) / 0.9 + 0.35) * ease((f.cm_of(f.ear)[0] + 0.95 - l[0]) / 0.3 + if l[2] > 2.4 * f.ear_size || (l[1] - 1.6).abs() > 2.8 { 9. } else { 0. }),
             FaceIs::Teeth => {
@@ -98,6 +100,34 @@ impl FaceIs {
             }
         }
     }
+}
+
+/// Hairs of a beard a day or a few old, each `long` metres as it lies and as thick as one is: how much of a pixel
+/// `px` metres wide they hide at a place that faces `n`. Where the beard is thinner there are fewer, not paler ones.
+pub fn stubble(f: &Face, much: f32, long: f32, seed: u32, p: V3, n: V3, px: f32) -> f32 {
+    let here = FaceIs::Beard.at(f, p);
+    if here <= 0. { return 0. }
+    let s = f.cm / 0.01;
+    let cell = 1.15e-3 * s;
+    let down = [p[0] * 1.2 / f.cm * 0.05, 0.12, -1.];
+    let down = relay_mesh::math::unit(sub(down, mul(n, dot(down, n))));
+    let at = p.map(|x| (x / cell).floor() as i32);
+    let mut most = 0f32;
+    for k in 0..27 {
+        let c = [at[0] + k % 3 - 1, at[1] + k / 3 % 3 - 1, at[2] + k / 9 - 1];
+        let i = (c[0] as u32).wrapping_mul(73_856_093) ^ (c[1] as u32).wrapping_mul(19_349_663) ^ (c[2] as u32).wrapping_mul(83_492_791);
+        let r = |k: u32| crate::groom::luck(seed, i, k);
+        let d = sub(p, [0, 1, 2].map(|a| (c[a] as f32 + r(a as u32)) * cell));
+        // One of each cell the skin goes through.
+        let off = dot(d, n);
+        if off.abs() > 0.5 * cell || r(3) > here * much { continue }
+        let way = relay_mesh::math::unit(add(down, mul(relay_mesh::math::cross(down, n), 0.7 * (r(4) - 0.5))));
+        let long = long * s * (0.5 + r(5));
+        let q = sub(sub(d, mul(n, off)), mul(way, dot(d, way).clamp(0., long)));
+        let half = 0.06e-3 * s;
+        most = most.max(((half - len(q)) / px + 0.5).clamp(0., 1.) * (2. * half / px).min(1.));
+    }
+    most
 }
 
 /// Plain shorts, and a top without sleeves, by the bones they lie over (the left ones).
@@ -259,8 +289,10 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     let hairs = |size: f64, st: [f64; 3], s: u32| Field::Noise(Pattern { stretch: st, octaves: 3, seed: k.seed + s, ..Pattern::new(Kind::Fbm, size) });
     if k.stubble > 0. {
         let beard = is(FaceIs::Beard);
-        head.push(Layer { color: one(to([0.52, 0.50, 0.52], [1.; 3], (0.15 - light).clamp(0., 0.15) * 3.)), multiply: true, mask: Some(beard.clone() * (0.75 * k.stubble)), ..Default::default() });
-        head.push(Layer { color: one(k.hair), rough: Some(Field::Num(0.6)), height: Some(Field::Num(1e-4)), mask: Some(beard * hairs(0.0021, [1., 1., 1.6], 41).step(0.62 - 0.2 * k.stubble, 0.74 - 0.12 * k.stubble) * (0.35 + 0.6 * k.stubble)), ..Default::default() });
+        // The shade of what is still under the skin, and each hair that is out of it.
+        let shade = to([0.45, 0.48, 0.55], [1.; 3], (0.15 - light).clamp(0., 0.15) * 3.);
+        head.push(Layer { color: one(shade), multiply: true, mask: Some(beard * (n(Kind::Fbm, 0.012, 41) * 0.5 + Field::Num(0.6)) * (0.75 * k.stubble)), ..Default::default() });
+        head.push(Layer { color: one(k.hair.map(|x| x * 0.6)), rough: Some(Field::Num(0.5)), height: Some(Field::Num(1e-4)), mask: Some(Field::Hairs { of: Box::new(f.clone()), much: 0.35 + 0.65 * k.stubble, long: 0.0005 + 0.0011 * k.stubble, seed: k.seed.wrapping_mul(97).wrapping_add(42) }), ..Default::default() });
     }
     if k.scalp > 0. {
         let on = is(FaceIs::Scalp);

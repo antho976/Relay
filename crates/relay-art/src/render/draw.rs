@@ -105,8 +105,8 @@ impl Given {
         if self.figure.grooms.is_empty() {
             return Vec::new();
         }
-        let moves = clip.map(|c| self.figure.moves(&self.pose(Some(c), cell).0));
-        self.figure.grooms.iter().map(|g| (&**g, g.posed(moves.as_deref(), g.points()))).collect()
+        let (moves, amounts) = clip.map(|c| self.pose(Some(c), cell)).map_or((None, Vec::new()), |(p, a)| (Some(self.figure.moves(&p)), a));
+        self.figure.grooms.iter().map(|g| (&**g, g.posed_with(moves.as_deref(), &amounts, g.points()))).collect()
     }
 
     /// Whether it goes about by itself, as a whole.
@@ -149,7 +149,7 @@ fn hair(given: &[Given], clips: &[Option<&crate::rig::Clip>], cell: &Cell, eye: 
             made.push((s, groom, lock));
         }
     }
-    let tresses: Vec<Tress> = made.iter().map(|(s, g, lock)| Tress { strands: s, look: &g.look, seed: g.seed, lock }).collect();
+    let tresses: Vec<Tress> = made.iter().map(|(s, g, lock)| Tress { strands: s, look: &g.look, seed: g.seed, lock, thin: 1. - crate::groom::ease((g.style.long - 2.) / 18.) }).collect();
     Hair::new(&tresses, exact)
 }
 

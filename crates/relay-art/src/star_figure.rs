@@ -137,14 +137,21 @@ pub fn spot<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Spot
     }
 }
 
+/// Hair grown on a figure: of which kind, its colour if the recipe said one, and whether it is a head's.
+pub type Grown = (String, Option<relay_mesh::math::V3>, bool);
+
 /// The body human() made for a figure: what its paint is measured from. And what hair it was given as strands: of
 /// which kind, its colour, and whether that is a head's.
-#[allow(clippy::type_complexity)]
-pub fn human_of(v: Value, eval: &Evaluator) -> anyhow::Result<(crate::rig::human::build::HumanRecipe, Vec<(String, relay_mesh::math::V3, bool)>)> {
+pub fn human_of(v: Value, eval: &Evaluator) -> anyhow::Result<(crate::rig::human::build::HumanRecipe, Vec<Grown>)> {
     on(v, eval, |f, _| match &f.human {
-        Some(h) => Ok(((**h).clone(), f.grooms.iter().map(|g| (g.kind.clone(), g.look.color, g.style.is_scalp())).collect())),
+        Some(h) => Ok(((**h).clone(), f.grooms.iter().map(|g| (g.kind.clone(), g.said.then_some(g.look.color), g.style.is_scalp())).collect())),
         None => anyhow::bail!("body() paints a body that human() made: call it after {}.human(...). For another skin there is tex.like(\"skin\")", f.name),
     })
+}
+
+/// What the paint of a body says of its hair; the first that is made is what it is painted with.
+pub fn hairs(v: Value, eval: &Evaluator, brows: Option<[f64; 3]>, stubble: f64) -> anyhow::Result<()> {
+    on(v, eval, |f, _| { f.hairs.get_or_insert((brows, stubble)); Ok(()) })
 }
 
 /// A figure as far as it is made, as something its clothes can lie on; none when `v` is no figure.
@@ -172,6 +179,7 @@ pub fn body_of(v: Value, eval: &Evaluator) -> anyhow::Result<Option<Shape>> {
     // Cloth lies on the body, not on its hair.
     r.human.iter_mut().for_each(|h| (h.hair, h.shapes, h.bare_brow, h.bare_lid) = (None, Vec::new(), false, false));
     r.grooms.clear();
+    r.hairs = None;
     r.twist = None;
     r.bones.retain(|b| !b.socket || r.parts.iter().any(|p| matches!(&p.on, Some(Spot::On(s)) if s.split('+').next() == Some(b.name.as_str()))));
     Ok(Some(Shape::Solid(Box::new(Solid::Body(Box::new(r))))))
@@ -296,24 +304,34 @@ fn figure_methods(builder: &mut MethodsBuilder) {
     /// A body made whole, skeleton and skin: "human", "child", "elf", "dwarf", "goblin", "giant" or "toon". The rest of its build are shares or 0 to 1; `face` has sliders, 0 the usual. What cap() and egg() add melts into it.
     fn human<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         const N: &[&str] = &["kind", "height", "masc", "muscle", "weight", "age", "legs", "arms", "shoulders", "hips", "head", "neck", "hands", "feet", "face", "tris", "brows"];
-        let h = crate::star_human::human(&bind("human", N, 0, &args.items, &kwargs)?)?;
+        let mut h = crate::star_human::human(&bind("human", N, 0, &args.items, &kwargs)?)?;
         on(this, eval, |f, span| {
             if f.base.is_some() || !f.bones.is_empty() || !f.lumps.is_empty() {
                 anyhow::bail!("human() comes first: it makes the skeleton and the skin, and {} already has some", f.name);
             }
             f.bones = crate::star_human::bones(&h, &span)?;
+            // Brows and lashes are single hairs, but on a toon.
+            (h.bare_brow, h.bare_lid) = (h.kind != "toon", h.kind != "toon");
             f.human = Some(Box::new(h));
             Ok(())
         })?;
         Ok(this)
     }
 
-    /// Hair on a human() body: a style, `long` and `thick` times its usual, and a `beard` from 0 to 1.
+    /// Hair on a human() body, as strands: a style, `long` and `thick` times its usual, a `beard` from 0 to 1, and all else groom() takes. `solid=True` makes it of thick locks instead, few triangles and one plain mesh, as a "toon" has it anyway.
     fn hair<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let x = crate::star_human::hair(&bind("hair", &["style", "mat", "long", "thick", "beard", "seed", "tris"], 1, &args.items, &kwargs)?)?;
-        on(this, eval, |f, _| match &mut f.human {
-            Some(h) => { h.hair = Some(x); Ok(()) }
-            None => anyhow::bail!("hair() grows on a human() body; on another, add() a solid"),
+        let b = bind("hair", crate::star_groom::OF_HAIR, 1, &args.items, &kwargs)?;
+        let heap = eval.heap();
+        on(this, eval, |f, span| {
+            let Some(h) = &mut f.human else { anyhow::bail!("hair() grows on a human() body; on another, groom() with lines=, or add() a solid") };
+            let solid = b.bool("solid", h.kind == "toon")?;
+            f.grooms.retain(|g| !g.hair);
+            h.hair = if solid { Some(crate::star_human::hair(&b)?) } else { None };
+            let own = |k: &str| f.grooms.iter().any(|g| g.kind == k);
+            let plain = solid || h.kind == "toon";
+            (h.bare_brow, h.bare_lid) = (!plain || own("brows"), !plain || own("lashes"));
+            if !solid { f.grooms.extend(crate::star_groom::hair(&b, heap, span)?) }
+            Ok(())
         })?;
         Ok(this)
     }
@@ -323,8 +341,8 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         let b = bind("groom", crate::star_groom::N, 0, &args.items, &kwargs)?;
         let heap = eval.heap();
         on(this, eval, |f, span| {
-            let g = crate::star_groom::groom(&b, heap, span)?;
-            if f.human.as_ref().is_some_and(|h| h.hair.is_some()) && g.style.is_scalp() && g.on.is_none() { anyhow::bail!("{} has hair() already, thick locks as solid mesh: groom() is instead of it", f.name) }
+            let g = crate::star_groom::groom(&b, heap, span, None)?;
+            if f.human.as_ref().is_some_and(|h| h.hair.is_some()) && g.style.is_scalp() && g.on.is_none() { anyhow::bail!("{} has hair(solid=True) already, thick locks as plain mesh: groom() is instead of it", f.name) }
             if let Some(h) = &mut f.human { h.bare_brow |= g.kind == "brows"; h.bare_lid |= g.kind == "lashes"; }
             f.grooms.push(g);
             Ok(())

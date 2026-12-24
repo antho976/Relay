@@ -115,6 +115,8 @@ pub enum Field {
     Stitch { points: Way, long: f64, gap: f64, wide: f64, off: f64 },
     /// Something of a face that was made by `human()`.
     Face { of: Box<crate::rig::human::head::Face>, is: super::skin::FaceIs },
+    /// Stubble on such a face, each hair for itself: how much of a pixel is hair.
+    Hairs { of: Box<crate::rig::human::head::Face>, much: f64, long: f64, seed: u32 },
     /// Metres in from the edge of the underwear of a body made by `human()`, less than 0 off it.
     Under { of: Box<super::skin::Under> },
     /// 1 at any of these points, falling to 0 at `r` metres.
@@ -547,6 +549,7 @@ impl Field {
                 (0..n).for_each(|i| out[i] = len(std::array::from_fn(|k| (b.p[i][k] - at[k]) / r[k])));
             }
             Field::Face { of, is } => (0..n).for_each(|i| out[i] = is.at(of, b.p[i])),
+            Field::Hairs { of, much, long, seed } => (0..n).for_each(|i| out[i] = super::skin::stubble(of, *much as f32, *long as f32, *seed, b.p[i], b.n[i], b.px)),
             Field::Under { of } => (0..n).for_each(|i| out[i] = of.at(b.p[i])),
             Field::Near { points, r } => {
                 let by = 1. / (*r * *r) as f32;

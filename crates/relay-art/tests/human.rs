@@ -162,7 +162,7 @@ fn a_body_is_painted_where_it_is() {
 #[test]
 fn a_painted_body_wears_shorts_and_a_top() {
     for kind in ["human", "child", "dwarf", "goblin", "giant"] {
-        let f = made(&format!("f = Figure('SK_U')\nf.human('{kind}', tris=8000)\nf.texture(tex.body(f, under='#10e010', eyes='#502010'), size=512)\n")).remove(0);
+        let f = made(&format!("f = Figure('SK_U')\nf.human('{kind}', tris=8000)\nf.texture(tex.body(f, under='#10e010', eyes='#502010'), size=512)\n")).remove(0).in_strands();
         let uv = f.mesh.v2s("uv").unwrap();
         let (side, png) = pixels(f.maps.as_ref().unwrap().get(Kind::Color).unwrap()).unwrap();
         let g = globals(&f.joints, &f.rest());
