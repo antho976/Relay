@@ -49,6 +49,8 @@ pub struct Seen {
     /// Light the air sends the eye itself, and how much of what is clear gets through it.
     pub air: V3,
     pub veil: f32,
+    /// What the eye met first: its material's place in the scene and one more; 0 is nothing.
+    pub of: u32,
 }
 
 #[inline]
@@ -662,6 +664,7 @@ impl Scene {
             t.depth = depth + 1;
             let (o, d) = (t.o, t.d);
             let hit = self.hit(o, d, t.eye, r);
+            if depth == 0 && t.eye { out.of = hit.map_or(0, |h| self.faces[h.tri as usize].mat + 1) }
             let far = hit.map_or(f32::MAX, |h| h.t);
             if let Some((color, per, m)) = t.inside.last().and_then(|m| { let m = &self.mats[m as usize]; m.water.as_ref().and_then(|w| w.murk).map(|(c, p)| (c, p, m)) }) {
                 let go = -(1. - r.one()).max(1e-7).ln() / per;

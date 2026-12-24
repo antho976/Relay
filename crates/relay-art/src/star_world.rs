@@ -401,8 +401,9 @@ pub fn worlds(builder: &mut GlobalsBuilder) {
     /// `leaves`: how many, times its own. `lean`: (x, y) metres at its top. The rest goes over what its kind has:
     /// `crown` round umbrella cone layers column weeping spread, `leaf` oval maple narrow needles none, `clear` how much of its height
     /// is bare trunk, `twist` turns its trunk winds, `roots` how far they run over the ground, a share of its height, `gnarl` and `thick` times its own.
+    /// `tris`: how many triangles it has at most.
     fn tree<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, heap: Heap<'v>) -> anyhow::Result<KitValue> {
-        let b = bind("world.tree", &["kind", "height", "width", "seed", "leaves", "lean", "crown", "leaf", "clear", "twist", "roots", "gnarl", "thick", "heart"], 0, &args.items, &kwargs)?;
+        let b = bind("world.tree", &["kind", "height", "width", "seed", "leaves", "lean", "crown", "leaf", "clear", "twist", "roots", "gnarl", "thick", "heart", "tris"], 0, &args.items, &kwargs)?;
         let kind = one_of(&b, "kind", "oak", &tree::KINDS)?;
         let (h, w) = match kind.as_str() { "oak" => (11., 1.08), "birch" => (13., 0.46), "maple" => (12., 0.82), "poplar" => (18., 0.22), "willow" => (9.5, 1.05), "pine" => (17., 0.42), "spruce" => (18., 0.36), "palm" => (9., 0.62), "dead" => (8., 0.75), "umbrella" => (14., 1.35), "cloud" => (9., 0.95), "giant" => (300., 1.5), _ => (1.4, 1.25) };
         let high = above(&b, "height", h)?;
@@ -420,7 +421,8 @@ pub fn worlds(builder: &mut GlobalsBuilder) {
             clear: maybe("clear", 0., 0.9)?, twist: maybe("twist", 0., 6.)?, roots: maybe("roots", 0., 1.5)?, gnarl: maybe("gnarl", 0., 4.)?, thick: maybe("thick", 0.2, 6.)?, heart: maybe("heart", 0., 1.)?.filter(|h| *h > 0.),
         };
         let bare = leaves == 0. || own.leaf.as_ref().map_or(["dead", "giant"].contains(&kind.as_str()), |l| l == "none");
-        let t = Kind::Tree(tree::Tree { kind, high, wide, seed: seed(&b)? as u64, leaves, lean, own });
+        let tris = b.get("tris").map(|_| whole(&b, "tris", tree::MODEST, 3000, 3_000_000)).transpose()?;
+        let t = Kind::Tree(tree::Tree { kind, high, wide, seed: seed(&b)? as u64, leaves, lean, own, tris });
         let split = matches!(&t, Kind::Tree(t) if t.own.heart.is_some());
         let mut all: Vec<(String, Shape)> = vec![("Bark".into(), shape(t.clone(), 0))];
         if !bare { all.push(("Leaves".into(), shape(t.clone(), 1))) }

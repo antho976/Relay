@@ -384,7 +384,7 @@ impl Cluster {
         let has = self.gem != "none" && self.kind != "crescent";
         let boss: Vec<[f32; 2]> = [[1.75f32, -0.1], [1.7, 0.2], [1.45, 0.46], [1.1, 0.6]].into_iter().chain((!has).then_some([[0.7, 0.72], [0.3, 0.8], [0., 0.82]]).into_iter().flatten()).map(|p| p.map(|x| x * r)).collect();
         if self.kind != "crescent" && self.kind != "star" { metal.turned([0., 0., 0.], [0., 0., 1.], [1., 0., 0.], &boss, n, 1.12, Edge::Plain) }
-        if has { gem(&self.gem, r * 1.02, [0., 0., r * if self.kind == "star" { 0.5 } else { 0.5 }], &mut metal, &mut stone, self.fine as f32) }
+        if has { gem(&self.gem, r * 1.02, [0., 0., r * 0.5], &mut metal, &mut stone, self.fine as f32) }
         [metal, stone]
     }
 

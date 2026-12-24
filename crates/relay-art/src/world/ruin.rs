@@ -12,7 +12,7 @@ use rayon::prelude::*;
 use relay_mesh::math::{Xf, D3, V3};
 use relay_mesh::{Data, Domain, Mesh};
 use serde::Serialize;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Ruin {
@@ -37,20 +37,8 @@ pub struct Ruin {
 
 /// What was broken last, all its parts at once: each of them is asked for on its own.
 pub fn ruin(r: &Ruin, part: u8, level: u8) -> Result<Mesh, String> {
-    type Had = Vec<(Vec<u8>, Arc<Vec<Mesh>>)>;
-    static LAST: Mutex<Had> = Mutex::new(Vec::new());
-    let key = serde_json::to_vec(&(r, level)).map_err(|e| e.to_string())?;
-    let had = LAST.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|x| x.0 == key).map(|x| x.1.clone());
-    let all = match had {
-        Some(v) => v,
-        None => {
-            let v = Arc::new(broken(r, level)?);
-            let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-            last.insert(0, (key, v.clone()));
-            last.truncate(6);
-            v
-        }
-    };
+    static LAST: super::last::Last<Vec<Mesh>> = super::last::Last::new(6);
+    let all = LAST.get(&(r, level), || broken(r, level))?;
     if all.iter().all(|m| m.faces() == 0) { return Err("nothing is left of it; let less be gone".into()) }
     Ok(all[part as usize].clone())
 }

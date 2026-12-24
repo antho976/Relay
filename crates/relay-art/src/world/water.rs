@@ -223,16 +223,8 @@ struct Fell {
 
 /// Where a fall lands and is thrown up. What was asked last is kept: a place asks each time it is laid.
 pub fn feet(f: &Falls) -> Result<Vec<(V3, f32, f32)>, String> {
-    type Had = Vec<(Vec<u8>, Vec<(V3, f32, f32)>)>;
-    static LAST: std::sync::Mutex<Had> = std::sync::Mutex::new(Vec::new());
-    let key = serde_json::to_vec(f).map_err(|e| e.to_string())?;
-    let had = LAST.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|x| x.0 == key).map(|x| x.1.clone());
-    if let Some(v) = had { return Ok(v) }
-    let v = fall(f)?.feet;
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    last.insert(0, (key, v.clone()));
-    last.truncate(64);
-    Ok(v)
+    static LAST: super::last::Last<Vec<(V3, f32, f32)>> = super::last::Last::new(64);
+    LAST.get(f, || fall(f).map(|f| f.feet)).map(|v| v.to_vec())
 }
 
 fn fall(f: &Falls) -> Result<Fell, String> {
