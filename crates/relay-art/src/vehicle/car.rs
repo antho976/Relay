@@ -423,8 +423,8 @@ pub fn hatchback(b: &mut Rig) {
         // Hollows over the wheels.
         for (y, x) in [(yf, 0.872), (yr, 0.878)] { liner(b, y, HATCH_R, r + 0.012, [0.50, x]) }
     });
-    plate(b, "tailgate", body.hull([whole, body.side.row(4.35)]), way(&hull, [whole, body.side.row(4.35)]));
-    plate(b, c, mad(body.hull([0., row(0.485)]), [0., -1., 0.], 0.004), way(&hull, [0., row(0.485)]));
+    plate(b, "tailgate", body.hull([whole, body.side.row(4.35)]), way(&hull, [whole, body.side.row(4.35)]), 1.);
+    plate(b, c, mad(body.hull([0., row(0.485)]), [0., -1., 0.], 0.004), way(&hull, [0., row(0.485)]), 1.);
     // ---- under it, in it, and what it rolls on
     cabin(b, &Room { front: -0.92, wide: 0.70, floor: 0.27, dash: 0.905, seats: vec![(0.36, -0.02, true), (0.36, 0.84, false)], bench: true, back: 1.55, drive: 0.36 });
     under(b, 0.21, &[-2.0, 2.0], 0.62);
@@ -436,8 +436,9 @@ pub fn hatchback(b: &mut Rig) {
 fn b_lay(step: f64, l: Lay) -> Lay { Lay { step: step * l.step / 0.075, ..l } }
 
 /// A number plate with nothing on it, in its frame.
-pub fn plate(b: &mut Rig, bone: &str, at: P, out: P) {
+pub fn plate(b: &mut Rig, bone: &str, at: P, out: P, k: f64) {
     let f = Frame::along(at, out, cross([0., 0., 1.], out));
+    let f = Frame { x: mul(f.x, k), y: mul(f.y, k), z: mul(f.z, k), ..f };
     b.on(bone, M::Trim).block(&f, [-0.265, -0.062, -0.01], [0.265, 0.062, 0.006], 0.004);
     b.on(bone, M::Plate).block(&f, [-0.255, -0.052, 0.004], [0.255, 0.052, 0.0085], 0.001);
     // Its letters stand up a little, as pressed ones do: rows of five, three wide.
@@ -472,8 +473,13 @@ pub fn cabin(b: &mut Rig, r: &Room) {
     let rings: Vec<Vec<P>> = xs.iter().zip(ks).map(|(x, k)| o(k).iter().map(|q| [-*x, y + q[0], q[1]]).collect()).collect();
     s.loft(&rings, true, [true; 2]);
     s.block(&Frame::at([0., y + 0.40, r.dash + 0.02]).turn(0, -12.), [-0.135, -0.012, -0.075], [0.135, 0.008, 0.075], 0.008);
-    b.on(c, M::Glow).block(&Frame::at([0., y + 0.40, r.dash + 0.02]).turn(0, -12.), [-0.122, 0.004, -0.064], [0.122, 0.0095, 0.064], 0.001);
-    b.on(c, M::Glow).block(&Frame::at([r.drive, y + 0.375, r.dash - 0.035]).turn(0, -18.), [-0.12, 0., -0.045], [0.12, 0.014, 0.045], 0.002);
+    // Towards who drives: their right is -x.
+    let to_me = |f: Frame, out: f64| Frame { o: f.of([0., out, 0.]), x: mul(f.x, -1.), y: f.z, z: f.y };
+    screen(b, c, &to_me(Frame::at([0., y + 0.40, r.dash + 0.02]).turn(0, -12.), 0.0085), 0.124, 0.066);
+    let clocks = to_me(Frame::at([r.drive, y + 0.375, r.dash - 0.035]).turn(0, -18.), 0.);
+    b.on(c, M::Trim).block(&clocks, [-0.135, -0.050, -0.01], [0.135, 0.050, 0.010], 0.004);
+    for (x, says) in [(-0.080, 0.12), (0.080, 0.)] { dial(b, c, &clocks.move_([x, 0., 0.010]), 0.046, says) }
+    screen(b, c, &clocks.move_([0., 0., 0.010]), 0.028, 0.040);
     for x in [-w * 0.86, -0.17, 0.17, w * 0.86] {
         let f = Frame::at([x, y + 0.405, r.dash - 0.11]).turn(0, -8.);
         b.on(c, M::Metal).block(&f, [-0.055, 0., -0.032], [0.055, 0.010, 0.032], 0.003);
@@ -651,7 +657,7 @@ pub fn pickup(b: &mut Rig) {
     b.pair(|b| { let p = bs([0.69, 0.59]); bowl(b, c, &Frame::along(add(p, [0., 0.022, 0.]), [0.1, -1., 0.], [1., 0., 0.]), 0.045, M::Lamp); b.on(c, M::Steel).swept(&(0..=8).map(|i| { let a = std::f64::consts::PI * i as f64 / 8.; [0.47, -2.655 - 0.055 * a.sin(), 0.485 + 0.03 * a.cos()] }).collect::<Vec<_>>(), &|_| disc(0., 0., 0.011, 8), [1., 0., 0.], false) });
     let s = b.on(c, M::Trim);
     s.swept(&(0..=12).map(|i| { let q = [mix(-be, be, i as f64 / 12.), 0.445]; add(bs(q), [0., 0.02, 0.]) }).collect::<Vec<_>>(), &|_| vec![[-0.05, 0.02], [-0.04, -0.04], [0.03, -0.055], [0.05, 0.02]], [0., 0., 1.], false);
-    plate(b, c, add(bs([0., 0.668]), [0., -0.004, 0.]), [0., -1., 0.]);
+    plate(b, c, add(bs([0., 0.668]), [0., -0.004, 0.]), [0., -1., 0.], 1.);
     // ---- wings, doors, sills
     let df = [[-1.060, sill], [-1.045, 0.60], [-1.020, 0.85], [-1.005, 1.02]];
     let dm = [[0.095, sill], [0.100, 0.70], [0.100, 1.00], [0.098, 1.08]];
@@ -753,7 +759,7 @@ pub fn pickup(b: &mut Rig) {
     b.on(c, M::Trim).block(&Frame::at([0., y + 0.055, 0.612]).turn(0, -36.), [-0.42, -0.05, -0.004], [0.42, 0.05, 0.010], 0.004);
     b.on(c, M::Steel).block(&Frame::at([0., y + 0.10, 0.43]), [-0.045, -0.30, -0.045], [0.045, 0.06, 0.03], 0.01);
     b.on(c, M::Metal).turned(&Frame::at([0., y + 0.135, 0.46]), &[[0.022, -0.02], [0.013, 0.], [0.013, 0.02], [0.024, 0.035], [0.024, 0.055], [0.012, 0.068]], 16);
-    plate(b, c, [0., y + 0.122, 0.515], [0., 1., 0.05]);
+    plate(b, c, [0., y + 0.122, 0.515], [0., 1., 0.05], 1.);
     mouth(b, c, &Frame::along([-0.62, y + 0.05, 0.40], [-0.2, 1., -0.1], [1., 0., 0.]), 0.036, 0.20);
     // ---- in it, under it
     cabin(b, &Room { front: -1.03, wide: 0.76, floor: 0.50, dash: 1.115, seats: vec![(0.40, -0.10, true), (0.40, 0.66, false)], bench: true, back: 1.05, drive: 0.40 });

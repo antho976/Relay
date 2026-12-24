@@ -220,6 +220,40 @@ pub fn seat(b: &mut Rig, bone: &str, f: &Frame, w: f64, bucket: bool) {
     t.block(&back.move_([0., 0.055, 0.]), [-w * 0.31, 0., -0.27], [w * 0.31, 0.03, 0.27], 0.02);
 }
 
+/// The face of a clock, seen from where its frame's z points, x to its right: marks round it, a needle, a small counter that is lit.
+pub fn dial(b: &mut Rig, bone: &str, f: &Frame, r: f64, says: f64) {
+    let n = b.sides(28, 8);
+    b.on(bone, M::Trim).turned(f, &[[r, 0.], [r * 0.97, 0.0012], [0., 0.0014]], n);
+    let ray = |a: f64| { let (s, c) = a.to_radians().sin_cos(); Frame { x: add(mul(f.x, c), mul(f.y, s)), y: sub(mul(f.y, c), mul(f.x, s)), ..*f } };
+    for i in 0..21 {
+        let long = if i % 2 == 0 { 0.22 } else { 0.11 };
+        let m = if i > 17 { M::Red } else { M::Plate };
+        b.on(bone, m).block(&ray(222. - 13.2 * i as f64), [r * (0.91 - long), -r * 0.016, 0.0010], [r * 0.91, r * 0.016, 0.0021], 0.);
+    }
+    b.on(bone, M::Red).block(&ray(222. - 264. * says), [-r * 0.14, -r * 0.022, 0.0025], [r * 0.80, r * 0.022, 0.0036], 0.);
+    b.on(bone, M::Cabin).turned(f, &[[r * 0.11, 0.001], [r * 0.10, 0.0050], [0., 0.0054]], 12);
+    b.on(bone, M::Glow).block(f, [-r * 0.24, -r * 0.62, 0.0008], [r * 0.24, -r * 0.44, 0.0019], 0.);
+}
+
+/// A screen, half as wide and high as said: a dark pane, and on it lit lines, a ring, bars, a row of keys.
+pub fn screen(b: &mut Rig, bone: &str, f: &Frame, w: f64, h: f64) {
+    b.on(bone, M::Trim).block(f, [-w, -h, -0.004], [w, h, 0.0022], 0.0015);
+    let (u, up) = (w.min(h), 0.0032);
+    let s = b.on(bone, M::Glow);
+    let mut bar = |x: f64, y: f64, x1: f64, y1: f64| s.block(f, [x, y, 0.0015], [x1, y1, up], 0.);
+    let t = u * 0.035;
+    bar(-w * 0.90, h * 0.70, w * 0.90, h * 0.70 + t);
+    bar(-w * 0.90, h * 0.79, -w * 0.50, h * 0.88);
+    bar(w * 0.66, h * 0.79, w * 0.90, h * 0.88);
+    for i in 0..5 { let x = w * (-0.84 + 0.36 * i as f64); bar(x, -h * 0.90, x + w * 0.24, -h * 0.78) }
+    // Bars at one side, a list at the other when it is a wide one.
+    for i in 0..6 { let x = w * 0.42 + w * 0.085 * i as f64; bar(x, -h * 0.58, x + w * 0.05, -h * 0.58 + h * [0.35, 0.62, 0.50, 0.95, 0.74, 0.44][i]) }
+    if w > h * 1.3 { for i in 0..4 { let y = h * (0.42 - 0.26 * i as f64); bar(-w * 0.90, y, -w * [0.52, 0.60, 0.46, 0.64][i], y + h * 0.09) } }
+    let o = f.of([w * if w > h * 1.3 { 0. } else { -0.30 }, h * 0.04, 0.]);
+    let ring = Frame { o, ..*f };
+    for (r, a, e) in [(0.50, -30., 250.), (0.36, 60., 330.)] { s.part_turned(&ring, &[[u * r, 0.0015], [u * r, up], [u * (r - 0.05), up]], 20, a, e) }
+}
+
 /// A steering wheel on a bone of its own that it turns about: its face looks along a frame's z.
 pub fn steering(b: &mut Rig, bone: &str, f: &Frame, r: f64) {
     let (n, k) = (b.sides(30, 6), b.sides(8, 2));

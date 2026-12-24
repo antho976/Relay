@@ -114,8 +114,8 @@ pub fn motorbike(b: &mut Rig) {
     guard(b.on(c, M::Trim), [REAR[1], REAR[2]], 0.352, 0.092, -78., 18., 0.0);
     let f = Frame::along([0., 0.985, 0.62], [0., 1., 0.32], [1., 0., 0.]);
     b.on(c, M::Trim).swept(&[[0., 0.78, 0.835], [0., 0.90, 0.735], [0., 0.965, 0.62]], &|_| boxed(-0.035, -0.006, 0.035, 0.006, 0.004), [0., 0.6, 0.6], false);
-    b.on(c, M::Lamp).block(&f, [-0.09, -0.07, 0.], [0.09, 0.07, 0.005], 0.001);
-    b.on(c, M::Trim).block(&f, [-0.095, -0.075, -0.006], [0.095, 0.075, 0.003], 0.002);
+    b.on(c, M::Trim).block(&f, [-0.107, -0.040, -0.006], [0.107, 0.040, 0.004], 0.002);
+    super::car::plate(b, c, f.of([0., 0., 0.004]), f.z, 0.40);
     b.pair(|b| for (bone, at, z) in [(c, [0.045, 0.86, 0.775], 1.), ("fork", [0.075, -0.575, 0.865], -1.)] {
         b.on(bone, M::Trim).rod(at, add(at, [0.070, 0., 0.]), 0.006, 8);
         let f = Frame { o: add(at, [0.090, 0., 0.]), x: [1., 0., 0.], y: [0., 0., 1.], z: [0., z, 0.] };
@@ -277,7 +277,9 @@ fn front(b: &mut Rig, head: P, rake: P) {
     for (x, r) in [(-0.048, 0.040), (0.048, 0.040)] {
         let g = Frame::along(add(mad(top, ahead, 0.085), [x, 0., 0.045]), [0., 0.45, 0.9], [1., 0., 0.]);
         b.on("fork", M::Metal).turned(&g, &[[r * 0.6, -0.045], [r * 0.95, -0.035], [r, 0.], [r * 1.05, 0.004], [r * 1.05, 0.012], [r * 0.95, 0.015]], 24);
-        b.on("fork", M::Glow).turned(&g, &[[r * 0.94, 0.0148], [r * 0.94, 0.0152], [0., 0.0154]], 24);
+        // Read from behind, so up is ahead.
+        let right = unit(cross([0., -1., 0.], g.z));
+        dial(b, "fork", &Frame { o: g.of([0., 0., 0.0152]), x: right, y: cross(g.z, right), z: g.z }, r * 0.95, if x > 0. { 0.16 } else { 0. });
     }
     // Bars, grips, levers, mirrors.
     let mid = mad(top, rake, -0.050);

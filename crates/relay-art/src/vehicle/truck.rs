@@ -100,7 +100,14 @@ pub fn lorry(b: &mut Rig) {
     });
     // Its roof, and a deflector on it that leads the air over the box.
     b.on("cab", M::Paint).panel(&skin, &mirrored(&[[0., top], [k.w.col(3.), top], [end, top], [end, k.w.high() - 0.004], [0., k.w.high() - 0.004]]), &[], &Lay { step: l.step * 1.3, ..l });
+    // The brow between the screen and the roof.
+    let brow = k.nose(sx, z1)[0] + 0.02;
+    b.on("cab", M::Paint).panel(&skin, &[[-brow, dh], [brow, dh], [brow, top], [-brow, top]], &[], &l);
     b.on("cab", M::Paint).slab(&Frame { o: [0., BACK, 0.], x: [-1., 0., 0.], y: [0., 0., 1.], z: [0., 1., 0.] }, &round(&[(-HALF + 0.01, 0.64, 0.02), (HALF - 0.01, 0.64, 0.02), (HALF - 0.04, 2.70, 0.10), (0.7, 2.885, 0.3), (-0.7, 2.885, 0.3), (-HALF + 0.04, 2.70, 0.10)], 3), -0.03, 0.006, 0.006);
+    // A hatch before it, with a seal under its lid.
+    let lid = Frame::at([0., NOSE + 0.84, 2.900]).turn(0, 2.);
+    b.on("cab", M::Rubber).block(&lid, [-0.335, -0.185, -0.03], [0.335, 0.185, 0.012], 0.010);
+    b.on("cab", M::Paint).block(&lid, [-0.35, -0.20, 0.012], [0.35, 0.20, 0.036], 0.011);
     let wind = |u: f64, v: f64| { let x = (2. * u - 1.) * (0.96 - 0.05 * v); let bow = 1. - (2. * u - 1.).powi(6); [x, NOSE + 0.95 + 0.82 * v.powf(0.75) - 0.06 * bow, 2.86 + 0.56 * v.powf(1.25) * (0.80 + 0.20 * bow)] };
     b.on("cab", M::Paint).grid(&wind, 16, 8, true);
     for s in [-1., 1.] { let mut f = Shell::default(); let o: Vec<Q> = (0..=8).map(|i| { let p = wind(1., i as f64 / 8.); [p[1], p[2]] }).chain([[NOSE + 1.77, 2.86]]).collect(); f.slab(&Frame { o: [0.915, 0., 0.], x: [0., 1., 0.], y: [0., 0., 1.], z: [1., 0., 0.] }, &o, 0., 0.03, 0.008); b.on("cab", M::Paint).add(&f.put(&Frame::HERE, [s, 1., 1.])) }
@@ -117,7 +124,7 @@ pub fn lorry(b: &mut Rig) {
     let side_end = k.side(NOSE + 0.585, 1.2)[0];
     b.on(c, M::Paint).panel(&s, &round(&[(-side_end, 0.36, 0.03), (side_end, 0.36, 0.03), (side_end, 0.93, 0.02), (-side_end, 0.93, 0.02)], 3), &[h0.clone(), h1.clone(), step.clone()], &Lay { deep: 0.05, r: 0.008, ..l });
     b.on(c, M::Trim).panel(&s, &step, &[], &Lay { gap: 0., r: 0., deep: 0., out: -0.05, ..l });
-    plate(b, c, add(s([0., 0.68]), [0., -0.004, 0.]), [0., -1., 0.]);
+    plate(b, c, add(s([0., 0.68]), [0., -0.004, 0.]), [0., -1., 0.], 1.);
     b.pair(|b| {
         b.on(c, M::Trim).panel(&s, &h0, &[], &Lay { gap: 0., r: 0., deep: 0., out: -0.085, ..l });
         for (x, r) in [(0.775, 0.072), (0.955, 0.060)] { let p = s([x, 0.655]); let n = unit(add(way(&s, [x, 0.655]), [0., -0.8, 0.])); bowl(b, c, &Frame::along(mad(p, n, -0.035), n, [1., 0., 0.]), r, M::Lamp) }
@@ -169,7 +176,7 @@ pub fn lorry(b: &mut Rig) {
     });
     b.on(c, M::Steel).block(&Frame::HERE, [-1.15, 3.66, 0.44], [1.15, 3.76, 0.56], 0.015);
     for x in [-0.7, 0.7] { b.on(c, M::Steel).block(&Frame::HERE, [x - 0.03, 3.60, 0.50], [x + 0.03, 3.67, 0.90], 0.006) }
-    plate(b, c, [0., 3.775, 0.80], [0., 1., 0.]);
+    plate(b, c, [0., 3.775, 0.80], [0., 1., 0.], 1.);
     // Exhaust behind the cab.
     b.on(c, M::Metal).turned(&Frame::at([-1.02, BACK + 0.17, 0.95]), &[[0.05, -0.3], [0.05, 0.], [0.095, 0.03], [0.10, 0.06], [0.10, 1.05], [0.095, 1.08], [0.055, 1.12], [0.055, 1.80]], 20);
     mouth(b, c, &Frame::along([-1.02, BACK + 0.17, 2.90], [0., 0.35, 1.], [1., 0., 0.]), 0.056, 0.18);
@@ -216,7 +223,11 @@ fn inside(b: &mut Rig) {
     let o = round(&[(0.10, 1.66, 0.02), (0.42, 1.68, 0.06), (0.56, 1.60, 0.05), (0.48, 1.42, 0.05), (0.34, 1.20, 0.05), (0.10, 1.18, 0.02)], 3);
     s.loft(&[-1.09, -0.86, 0.86, 1.09].iter().map(|x| o.iter().map(|q| [-*x, NOSE + q[0] + if f64::abs(*x) > 1. { -0.02 } else { 0. }, q[1]]).collect()).collect::<Vec<_>>(), true, [true; 2]);
     s.block(&Frame::at([0.52, NOSE + 0.47, 1.73]).turn(0, -12.), [-0.23, -0.05, -0.04], [0.23, 0.05, 0.06], 0.03);
-    b.on("cab", M::Glow).block(&Frame::at([0.52, NOSE + 0.525, 1.735]).turn(0, -12.), [-0.19, -0.01, -0.035], [0.19, 0.004, 0.045], 0.002);
+    let g = Frame::at([0.52, NOSE + 0.525, 1.735]).turn(0, -12.);
+    let g = Frame { x: mul(g.x, -1.), y: g.z, z: g.y, ..g };
+    b.on("cab", M::Trim).block(&g, [-0.20, -0.040, -0.01], [0.20, 0.052, 0.002], 0.004);
+    for (x, says) in [(-0.135, 0.), (0.135, 0.3)] { dial(b, "cab", &g.move_([x, 0.005, 0.002]), 0.043, says) }
+    screen(b, "cab", &g.move_([0., 0.005, 0.003]), 0.078, 0.040);
     let f = Frame::along([0.52, NOSE + 0.72, 1.60], [0., 0.50, 0.86], [1., 0., 0.]);
     b.bone("steering", "cab", f.o, f.z);
     b.on("cab", M::Cabin).turned(&f, &[[0.05, -0.36], [0.05, -0.05], [0.04, -0.035]], 12);
