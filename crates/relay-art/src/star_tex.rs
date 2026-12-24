@@ -777,8 +777,15 @@ pub fn tex(builder: &mut GlobalsBuilder) {
 
     /// All that a human() body is painted with, by material: `f.texture(tex.body(f, skin="#c68a6b") | {"Shirt": ...})`. Lips, cheeks, brows, lids and nails lie where the body has them.
     fn body<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = bind("body", &["on", "skin", "eyes", "hair", "lips", "brows", "blush", "stubble", "freckles", "scalp", "rough", "seed", "under", "top"], 1, &args.items, &kwargs)?;
+        let b = bind("body", &["on", "skin", "eyes", "hair", "lips", "brows", "blush", "stubble", "freckles", "scalp", "rough", "seed", "under", "top", "coat", "pattern", "nose", "mane", "horn", "marks"], 1, &args.items, &kwargs)?;
         let heap = eval.heap();
+        if let Some(r) = crate::star_figure::beast_of(b.get("on").expect("required"), eval)? {
+            let made = crate::tex::hide::body(&r, &crate::star_beast::looks(&b, &r, heap)?).map_err(|e| anyhow::anyhow!(e))?;
+            return Ok(heap.alloc(starlark::values::dict::AllocDict(made.into_iter().map(|(n, m)| (n, MatValue(m))).collect::<Vec<_>>())));
+        }
+        if let Some(n) = ["coat", "pattern", "nose", "mane", "horn", "marks"].iter().find(|n| b.get(n).is_some()) {
+            anyhow::bail!("body() `{n}` is a beast's; a person has skin, eyes, hair, lips, brows, blush, stubble, freckles");
+        }
         let (r, grown) = crate::star_figure::human_of(b.get("on").expect("required"), eval)?;
         // Strands bring their own colour: the skin under them has only a shade of it.
         let of = |is: &dyn Fn(&crate::star_figure::Grown) -> bool| grown.iter().filter(|g| is(g)).find_map(|g| g.1).map(|c| c.map(f64::from));
@@ -910,7 +917,10 @@ pub(crate) fn texture_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut 
     if b.get("dense").is_none() {
         // A face is looked at closest: what tex.body() painted has more pixels there by itself.
         let face = |m: &Mat| m.layers.iter().flat_map(|l| l.fields()).any(|f| { let mut is = false; f.each(&mut |x| is |= matches!(x, Field::Face { .. })); is });
-        if mats.iter().any(|m| face(&m.1)) {
+        let hide = |m: &Mat| m.layers.iter().flat_map(|l| l.fields()).any(|f| { let mut is = false; f.each(&mut |x| is |= matches!(x, Field::Pelt { .. })); is });
+        if mats.iter().any(|m| hide(&m.1)) {
+            dense = crate::tex::hide::DENSE.iter().filter(|d| mats.iter().any(|m| m.0 == d.0)).map(|d| (d.0.to_string(), d.1)).collect();
+        } else if mats.iter().any(|m| face(&m.1)) {
             dense = crate::tex::skin::DENSE.iter().filter(|d| mats.iter().any(|m| m.0 == d.0)).map(|d| (d.0.to_string(), d.1)).collect();
         }
     }
@@ -945,6 +955,7 @@ pub(crate) fn texture_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut 
         margin,
         sets,
         light: b.bool("light", false)?,
+        plain: !b.bool("light", true)?,
         high,
         cage: b.get("cage").map(|_| above(b.f64("cage", 0.)?, "texture() `cage`")).transpose()?,
         over,

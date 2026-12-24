@@ -141,7 +141,7 @@ impl Style {
 
 /// The names a head's hair may be asked for by, then what else grows.
 pub const HAIR: [&str; 22] = ["buzz", "crop", "short", "tousled", "swept", "slick", "curly", "afro", "bob", "shoulder", "ringlets", "long", "wavy", "wet", "bun", "ponytail", "pigtails", "braid", "braids", "dreads", "cornrows", "mohawk"];
-pub const OTHER: [&str; 7] = ["brows", "lashes", "beard", "moustache", "goatee", "stubble", "fur"];
+pub const OTHER: [&str; 8] = ["brows", "lashes", "beard", "moustache", "goatee", "stubble", "fur", "mane"];
 
 /// The usual of a kind.
 pub fn of(kind: &str) -> Option<Style> {
@@ -181,7 +181,7 @@ pub fn of(kind: &str) -> Option<Style> {
         "beard" => Style { long: 4., stiff: 2.2, lift: 0.4, high: 1.5, wave: [0.14, 2.6], clump: [0.5, 0.55], from: 0.15, loose: 0.2, frizz: 0.06, fly: 0.05, stray: 0.5, layers: 0.45, strands: 22_000, wide: 50., locks: [260, 6], points: 16, apart: 0.6, ..fur },
         "moustache" | "goatee" => Style { long: 2., strands: 5_000, locks: [80, 6], points: 10, apart: 0.35, wide: 50., ..fur },
         "stubble" => Style { long: 0.22, lift: 0.7, stiff: 9., high: 0.1, wave: [0., 5.], clump: [0., 0.], loose: 0., frizz: 0., fly: 0., layers: 0.5, strands: 16_000, wide: 45., locks: [60, 6], points: 4, apart: 0.8, ..fur },
-        "fur" => fur,
+        "fur" | "mane" => fur,
         _ => return None,
     })
 }

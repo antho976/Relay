@@ -6,7 +6,7 @@
 //!
 //! Results live in memory under a byte cap, oldest use dropped first. The disk folder
 //! (`~/.cache/relay-art`) keeps only what is slow to make again and is read back: cloth that fell
-//! (`cloth/`). It is held under a byte cap of its own ([`trim_disk`]).
+//! (`cloth/`) and what effects take to a game (`fx/`). It is held under a byte cap of its own ([`trim_disk`]).
 
 use crate::recipe::{AssetRecipe, Part};
 use std::collections::HashMap;
@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 /// Bumped whenever a change to the engine would change any output: old cache entries then miss.
-pub const ENGINE_VERSION: &str = "relay-art 22";
+pub const ENGINE_VERSION: &str = "relay-art 23";
 
 pub type Key = [u8; 32];
 

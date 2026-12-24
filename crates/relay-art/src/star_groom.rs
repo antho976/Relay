@@ -53,7 +53,7 @@ pub fn hair<'v>(b: &Bound<'v>, heap: Heap<'v>, span: Span) -> anyhow::Result<Vec
     if !(0.2..=3.).contains(&long) { anyhow::bail!("hair() `long` is times the usual, .2 to 3, not {long}; length= is in metres") }
     let mut out = Vec::new();
     if style != "bald" {
-        let mut g = groom(b, heap, span.clone(), Some(&style))?;
+        let mut g = groom(b, heap, span.clone(), Some(&style), false)?;
         g.style.long *= long as f32;
         // A blunt cut ends lower by as much, counted from the brow.
         if g.style.cut < 50. { g.style.cut = 2. + (g.style.cut - 2.) * long as f32 }
@@ -64,15 +64,15 @@ pub fn hair<'v>(b: &Bound<'v>, heap: Heap<'v>, span: Span) -> anyhow::Result<Vec
         let mut g = GroomRecipe { mat: b.string("mat", "Hair")?, seed: b.uint("seed", 1, 0)?, span, ..GroomRecipe::usual("beard").expect("a kind there is") };
         g.style.long = 0.4 + 4.2 * beard.powf(1.3);
         g.style.strands = (g.style.strands as f32 * (0.45 + 0.55 * beard)) as u32;
-        if let Some(v) = b.get("color") { (g.look.color, g.said) = (color(v, heap, "hair() `color`")?, true) }
+        if let Some(v) = b.get("color") { (g.look.color, g.look.said) = (color(v, heap, "hair() `color`")?, true) }
         out.push(g);
     }
     out.iter_mut().for_each(|g| g.hair = true);
     Ok(out)
 }
 
-/// `known`: its kind, where the call has no word for it.
-pub fn groom<'v>(b: &Bound<'v>, heap: Heap<'v>, span: Span, known: Option<&str>) -> anyhow::Result<GroomRecipe> {
+/// `known`: its kind, where the call has no word for it. `furred`: it is asked of a beast, which has fur of its own.
+pub fn groom<'v>(b: &Bound<'v>, heap: Heap<'v>, span: Span, known: Option<&str>, furred: bool) -> anyhow::Result<GroomRecipe> {
     let kind = match known { Some(k) => k.to_string(), None => b.string("kind", if b.get("lines").is_some() { "long" } else { "" })? };
     let all: Vec<&str> = HAIR.iter().chain(&OTHER).copied().collect();
     let mut s: Style = of(&kind).ok_or_else(|| match nearest(&kind, &all) {
@@ -133,7 +133,7 @@ pub fn groom<'v>(b: &Bound<'v>, heap: Heap<'v>, span: Span, known: Option<&str>)
         (s.high, s.frizz, s.fly, s.cling) = (s.high * (1. - 0.65 * w), s.frizz * (1. - 0.8 * w), s.fly * (1. - 0.6 * w), s.cling.max(0.9 * w));
         s.wave[0] *= 1. - 0.5 * w;
     }
-    if let Some(v) = b.get("color") { look.color = color(v, heap, "groom() `color`")? }
+    if let Some(v) = b.get("color") { (look.color, look.said) = (color(v, heap, "groom() `color`")?, true) }
     look.tip = b.get("tip").map(|v| color(v, heap, "groom() `tip`")).transpose()?;
     look.root = b.get("root").map(|v| color(v, heap, "groom() `root`")).transpose()?;
     look.streak = with(b, "streaks", 0.2, (0., 1.), heap)?;
@@ -152,12 +152,12 @@ pub fn groom<'v>(b: &Bound<'v>, heap: Heap<'v>, span: Span, known: Option<&str>)
     };
     if b.get("lines").is_some() && (lines.is_empty() || lines.iter().any(|l| l.len() < 2)) { anyhow::bail!("groom() `lines` is a list of lines, each of two points and more from the root on: [[(0, -.1, 1.7), (.05, -.12, 1.5)]]") }
     let on = if known.is_some() { None } else { b.get("on").map(|_| b.string("on", "")).transpose()? };
-    if s.strands == 0 && on.is_none() { anyhow::bail!("groom(\"fur\") needs on= the material it grows on: on=\"Collar\"") }
+    if s.strands == 0 && on.is_none() && !furred { anyhow::bail!("groom(\"fur\") needs on= the material it grows on: on=\"Collar\"") }
     let reach = within("reach", 0.001, 1., "how far round a drawn line hair goes by it, metres")?.unwrap_or(0.025) as f64;
     let wind = b.v3("wind", [0.; 3], heap)?;
     if wind.iter().map(|x| x * x).sum::<f64>().sqrt() > 60. { anyhow::bail!("groom() `wind` is metres a second, (3, 0, 0) a breeze and 15 a gale: {wind:?} is more than any") }
     let amount = match b.get("swing").map(|v| v.unpack_bool()) { None | Some(Some(true)) => 1., Some(Some(false)) => 0., Some(None) => within("swing", 0., 2., "True or how much it swings in clips")?.unwrap_or(1.) as f64 };
     let swing = (amount > 0.).then_some(crate::recipe::Swing { amount, bones: b.uint("bones", 0, 0)?.min(64) });
     let way = if known.is_some() { [0.; 3] } else { b.v3("way", [0.; 3], heap)? };
-    Ok(GroomRecipe { mat: b.string("mat", if kind == "fur" { "Fur" } else { "Hair" })?, kind, style: s, metres, look, on, places, lines, reach, way, wind, float: b.bool("float", false)?, swing, seed: b.uint("seed", 1, 0)?, tris: within("tris", 50., 200_000., "triangles of its strips in a game")?.map(|t| t as u32), said: b.get("color").is_some(), hair: false, span })
+    Ok(GroomRecipe { mat: b.string("mat", if OTHER.contains(&kind.as_str()) { match kind.as_str() { "brows" => "Brows", "lashes" => "Lashes", "fur" => "Fur", "mane" => "Mane", _ => "Beard" } } else { "Hair" })?, kind, style: s, metres, look, on, places, lines, reach, way, wind, float: b.bool("float", false)?, swing, seed: b.uint("seed", 1, 0)?, tris: within("tris", 50., 200_000., "triangles of its strips in a game")?.map(|t| t as u32), hair: false, span })
 }

@@ -331,6 +331,12 @@ pub fn settle(r: &mut Recipe, all: Vec<Stuff>) -> Result<(), (Span, String)> {
         let hung: Vec<&String> = f.hung.iter().map(|h| &h.mat).collect();
         let text = serde_json::to_string(f).unwrap_or_default() + &serde_json::to_string(&hung).unwrap_or_default();
         f.stuffs = give(&text, &mut f.texture)?;
+        // A wing's skin is thin: light behind it shows in it, unless something else is said of it.
+        if f.beast.as_ref().is_some_and(|b| b.winged()) && !f.stuffs.iter().any(|s| s.name == "Membrane") {
+            let web = Stuff { name: "Membrane".into(), rough: Some(0.55), ..Stuff::like("leaf").unwrap_or_default() };
+            // In a set with others, as told, it is as they are.
+            if f.texture.as_mut().is_none_or(|t| fit(t, &web).is_ok()) { f.stuffs.push(web) }
+        }
         // A chain hangs apart and is not in the pictures: it is of the gold the rest of her gold is painted as.
         for m in hung {
             if !f.stuffs.iter().any(|s| s.name == *m) {

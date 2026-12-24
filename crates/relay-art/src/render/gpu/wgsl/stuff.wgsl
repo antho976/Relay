@@ -150,8 +150,9 @@ fn emits(m: u32, uv: vec2f) -> vec3f {
 
 struct Read { s: Surface, bump: vec3f, bumped: bool }
 
-/// `ior` is ahead over behind, for glass; `least0` the roughness (squared) it is taken to have at least.
-fn made_of(i: u32, uv: vec2f, vertex: vec3f, ior: f32, least0: f32) -> Read {
+/// `ior` is ahead over behind, for glass; `least0` the roughness (squared) it is taken to have at least; `wide` how many
+/// metres of it are seen at once.
+fn made_of(i: u32, uv: vec2f, vertex: vec3f, ior: f32, least0: f32, wide: f32) -> Read {
     let m = mats[i];
     var o: Read;
     var color = m.color;
@@ -171,9 +172,21 @@ fn made_of(i: u32, uv: vec2f, vertex: vec3f, ior: f32, least0: f32) -> Read {
             metal *= 1. - vertex.y;
         }
     }
+    var fine: Fine;
+    if m.grain != NONE { fine = grain_at(m.grain, vec2f(uv.x, 1. - uv.y) * m.grain_by, wide); }
+    if fine.ok {
+        color *= fine.tone;
+        rough = max(rough + fine.rough, 0.03);
+    }
     if m.pics.z != NONE {
         let c = pic(m.pics.z, uv, false).xyz * 2. - 1.;
         o.bump = unit(vec3f(c.xy * m.bumpy, max(c.z, 0.05)));
+        o.bumped = true;
+    }
+    if fine.ok {
+        // Both slopes one after the other.
+        let b = select(vec3f(0., 0., 1.), o.bump, o.bumped);
+        o.bump = unit(vec3f(b.xy + fine.lean, b.z * sqrt(max(1. - dot(fine.lean, fine.lean), 0.05))));
         o.bumped = true;
     }
     let k = (m.ior - 1.) / (m.ior + 1.);

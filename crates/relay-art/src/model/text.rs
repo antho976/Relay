@@ -5,7 +5,7 @@ use crate::recipe::Shape;
 use manifold_rust::cross_section::CrossSection;
 use manifold_rust::linalg::Vec2;
 
-type P = [f64; 2];
+pub type P = [f64; 2];
 
 pub const FONTS: [&str; 3] = ["serif", "sans", "runes"];
 const SERIF: &[u8] = include_bytes!("../../assets/fonts/serif.ttf");

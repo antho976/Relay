@@ -4,6 +4,7 @@
 
 use super::super::grow::Form;
 use super::roll::Roll;
+use super::strand::Strand;
 use rayon::prelude::*;
 use relay_mesh::math::{add, dot, len, mul, sub, unit, V3};
 
@@ -34,6 +35,19 @@ pub struct Limb {
 
 const STEPS: usize = 40;
 
+/// A smooth curve through `n` values that never swings past them, `t` lying between the `k`th and the next.
+pub fn smooth(n: usize, at: &dyn Fn(usize) -> f32, of: &dyn Fn(usize) -> f32, k: usize, t: f32) -> f32 {
+    let h = (at(k + 1) - at(k)).max(1e-6);
+    let slope = |i: usize| -> f32 {
+        if i == 0 || i + 1 == n { return 0. }
+        let (s, u) = ((of(i) - of(i - 1)) / (at(i) - at(i - 1)).max(1e-6), (of(i + 1) - of(i)) / (at(i + 1) - at(i)).max(1e-6));
+        if s * u <= 0. { 0. } else { 2. * s * u / (s + u) }
+    };
+    let x = ((t - at(k)) / h).clamp(0., 1.);
+    let (x2, x3) = (x * x, x * x * x);
+    (2. * x3 - 3. * x2 + 1.) * of(k) + (x3 - 2. * x2 + x) * h * slope(k) + (3. * x2 - 2. * x3) * of(k + 1) + (x3 - x2) * h * slope(k + 1)
+}
+
 impl Limb {
     /// `out` need not be square to the line. Rings are at metres along it, in order.
     pub fn new(a: V3, dir: V3, out: V3, rings: &[Ring], ends: [f32; 2]) -> Limb {
@@ -41,21 +55,7 @@ impl Limb {
         let out = unit(sub(out, mul(dir, dot(out, dir))));
         let front = relay_mesh::math::cross(dir, out);
         let (from, to) = (rings[0].at, rings[rings.len() - 1].at);
-        let get = |k: usize, t: f32, of: &dyn Fn(&Ring) -> f32| -> f32 {
-            // A smooth curve through the rings that never swings past them.
-            let n = rings.len();
-            let (p, q) = (&rings[k], &rings[k + 1]);
-            let h = (q.at - p.at).max(1e-6);
-            let slope = |i: usize| -> f32 {
-                if i == 0 || i + 1 == n { return 0. }
-                let (a, b, c) = (&rings[i - 1], &rings[i], &rings[i + 1]);
-                let (s, u) = ((of(b) - of(a)) / (b.at - a.at).max(1e-6), (of(c) - of(b)) / (c.at - b.at).max(1e-6));
-                if s * u <= 0. { 0. } else { 2. * s * u / (s + u) }
-            };
-            let x = ((t - p.at) / h).clamp(0., 1.);
-            let (x2, x3) = (x * x, x * x * x);
-            (2. * x3 - 3. * x2 + 1.) * of(p) + (x3 - 2. * x2 + x) * h * slope(k) + (3. * x2 - 2. * x3) * of(q) + (x3 - x2) * h * slope(k + 1)
-        };
+        let get = |k: usize, t: f32, of: &dyn Fn(&Ring) -> f32| smooth(rings.len(), &|i| rings[i].at, &|i| of(&rings[i]), k, t);
         let table: Vec<_> = (0..=STEPS).map(|i| {
             let t = from + (to - from) * i as f32 / STEPS as f32;
             let k = rings.windows(2).position(|w| t <= w[1].at).unwrap_or(rings.len() - 2);
@@ -78,13 +78,7 @@ impl Limb {
         let ru = if u > 0. { mix(a.0[0], b.0[0]) } else { mix(a.0[1], b.0[1]) }.max(1e-4);
         let rv = if v > 0. { mix(a.0[2], b.0[2]) } else { mix(a.0[3], b.0[3]) }.max(1e-4);
         let end = if along < self.from { self.ends[0] } else { self.ends[1] }.max(1e-4);
-        let (p, q, w) = (u / ru, v / rv, (along - t) / end);
-        let n = mix(a.2, b.2);
-        let flat = if (n - 2.).abs() < 0.01 { p * p + q * q } else { (p.abs().powf(n) + q.abs().powf(n)).powf(2. / n) };
-        let k0 = (flat + w * w).sqrt();
-        // Its steepness there: that of an egg of the same half sizes.
-        let k1 = ((p / ru).powi(2) + (q / rv).powi(2) + (w / end).powi(2)).sqrt();
-        if k1 < 1e-4 { -ru.min(rv) } else { k0 * (k0 - 1.) / k1 }
+        round_off(u / ru, v / rv, (along - t) / end, [ru, rv, end], mix(a.2, b.2))
     }
 
     fn bounds(&self) -> (V3, V3) {
@@ -93,11 +87,136 @@ impl Limb {
     }
 }
 
+/// How wide a [`Path`] is at one of its places: outward, inward, over and under its line, and how square.
+#[derive(Debug, Clone, Copy)]
+pub struct Node {
+    pub at: V3,
+    pub r: [f32; 4],
+    pub square: f32,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Knot {
+    at: V3,
+    along: V3,
+    out: V3,
+    over: V3,
+    r: [f32; 4],
+    square: f32,
+}
+
+/// An outline along a curve: a trunk, a neck, a leg through its joints, a tail.
+#[derive(Debug, Clone)]
+pub struct Path {
+    knots: Vec<Knot>,
+    ends: [f32; 2],
+    most: f32,
+}
+
+/// Knots from one place of a path to the next.
+const KNOTS: usize = 6;
+
+impl Path {
+    /// `over`: which way is up from its line, anywhere along it; what is outward is then toward +x.
+    pub fn new(nodes: &[Node], over: V3, ends: [f32; 2]) -> Path {
+        let n = nodes.len();
+        let mut far = vec![0f32; n];
+        for i in 1..n { far[i] = far[i - 1] + len(sub(nodes[i].at, nodes[i - 1].at)).max(1e-5) }
+        let place = |i: i64| -> V3 {
+            // One more at each end, as far on as the last two are apart.
+            if i < 0 { sub(mul(nodes[0].at, 2.), nodes[1].at) } else if i as usize >= n { sub(mul(nodes[n - 1].at, 2.), nodes[n - 2].at) } else { nodes[i as usize].at }
+        };
+        let mut knots: Vec<Knot> = Vec::with_capacity((n - 1) * KNOTS + 1);
+        for i in 0..n - 1 {
+            let (a, b, c, d) = (place(i as i64 - 1), place(i as i64), place(i as i64 + 1), place(i as i64 + 2));
+            let h = far[i + 1] - far[i];
+            // Its slopes by how far apart its neighbours are, so that uneven steps make no loops.
+            let (h0, h2) = (len(sub(b, a)).max(1e-5), len(sub(d, c)).max(1e-5));
+            let m = |p: V3, q: V3, r: V3, u: f32, v: f32| -> V3 { std::array::from_fn(|k| ((q[k] - p[k]) / u * v + (r[k] - q[k]) / v * u) / (u + v)) };
+            let (m0, m1) = (m(a, b, c, h0, h), m(b, c, d, h, h2));
+            for s in 0..if i + 2 == n { KNOTS + 1 } else { KNOTS } {
+                let x = s as f32 / KNOTS as f32;
+                let (x2, x3) = (x * x, x * x * x);
+                let at: V3 = std::array::from_fn(|k| (2. * x3 - 3. * x2 + 1.) * b[k] + (x3 - 2. * x2 + x) * h * m0[k] + (3. * x2 - 2. * x3) * c[k] + (x3 - x2) * h * m1[k]);
+                let of = |f: &dyn Fn(&Node) -> f32| smooth(n, &|i| far[i], &|i| f(&nodes[i]), i, far[i] + x * h);
+                knots.push(Knot { at, along: [0.; 3], out: [0.; 3], over: [0.; 3], r: std::array::from_fn(|k| of(&|n| n.r[k])), square: of(&|n| n.square) });
+            }
+        }
+        let last = knots.len() - 1;
+        for i in 0..=last {
+            let along = unit(sub(knots[(i + 1).min(last)].at, knots[i.saturating_sub(1)].at));
+            let up = unit(sub(over, mul(along, dot(over, along))));
+            let out = relay_mesh::math::cross(along, up);
+            let k = &mut knots[i];
+            (k.along, k.over, k.out) = (along, up, if out[0] < 0. { mul(out, -1.) } else { out });
+        }
+        let most = knots.iter().map(|k| k.r.iter().copied().fold(0., f32::max)).fold(0., f32::max).max(ends[0]).max(ends[1]);
+        Path { knots, ends, most }
+    }
+
+    /// The place along it nearest to a point: which knot, how far to the next, and how far off.
+    fn nearest(&self, p: V3) -> (usize, f32, f32) {
+        let mut best = (0, 0., f32::MAX);
+        for (i, w) in self.knots.windows(2).enumerate() {
+            let (d, e) = (sub(w[1].at, w[0].at), sub(p, w[0].at));
+            let t = (dot(e, d) / dot(d, d).max(1e-12)).clamp(0., 1.);
+            let o = sub(e, mul(d, t));
+            let far = dot(o, o);
+            if far < best.2 { best = (i, t, far) }
+        }
+        best
+    }
+
+    /// How far along it the nearest place is, from 0 to 1, by its knots.
+    pub fn along(&self, p: V3) -> f32 {
+        let (i, t, _) = self.nearest(p);
+        (i as f32 + t) / (self.knots.len() - 1) as f32
+    }
+
+    fn far(&self, p: V3) -> f32 {
+        let (i, t, _) = self.nearest(p);
+        let (a, b) = (&self.knots[i], &self.knots[i + 1]);
+        let mix = |x: f32, y: f32| x + (y - x) * t;
+        let of = |f: &dyn Fn(&Knot) -> V3| -> V3 { let (x, y) = (f(a), f(b)); std::array::from_fn(|k| mix(x[k], y[k])) };
+        let d = sub(p, of(&|k| k.at));
+        let (u, v) = (dot(d, of(&|k| k.out)), dot(d, of(&|k| k.over)));
+        let ru = if u > 0. { mix(a.r[0], b.r[0]) } else { mix(a.r[1], b.r[1]) }.max(1e-4);
+        let rv = if v > 0. { mix(a.r[2], b.r[2]) } else { mix(a.r[3], b.r[3]) }.max(1e-4);
+        let (first, last) = (i == 0 && t <= 0., i + 2 == self.knots.len() && t >= 1.);
+        let end = if first { self.ends[0] } else { self.ends[1] }.max(1e-4);
+        let w = if first || last { dot(d, of(&|k| k.along)) / end } else { 0. };
+        round_off(u / ru, v / rv, w, [ru, rv, end], mix(a.square, b.square))
+    }
+
+    fn bounds(&self) -> (V3, V3) {
+        self.knots.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), k| {
+            let r = k.r.iter().copied().fold(0., f32::max).max(self.ends[0].min(self.most));
+            (std::array::from_fn(|i| lo[i].min(k.at[i] - r)), std::array::from_fn(|i| hi[i].max(k.at[i] + r)))
+        })
+    }
+
+    fn over(&self, turn: &dyn Fn(V3) -> V3) -> Path {
+        Path { knots: self.knots.iter().map(|k| Knot { at: turn(k.at), along: turn(k.along), out: turn(k.out), over: turn(k.over), ..*k }).collect(), ends: self.ends, most: self.most }
+    }
+}
+
+/// How far a point is from an outline of half sizes `r`, told by its shares of them, about.
+fn round_off(p: f32, q: f32, w: f32, r: [f32; 3], n: f32) -> f32 {
+    let flat = if (n - 2.).abs() < 0.01 { p * p + q * q } else { (p.abs().powf(n) + q.abs().powf(n)).powf(2. / n) };
+    let k0 = (flat + w * w).sqrt();
+    // Its steepness there: that of an egg of the same half sizes.
+    let k1 = ((p / r[0]).powi(2) + (q / r[1]).powi(2) + (w / r[2]).powi(2)).sqrt();
+    if k1 < 1e-4 { -r[0].min(r[1]) } else { k0 * (k0 - 1.) / k1 }
+}
+
 #[derive(Debug, Clone)]
 pub enum Shape {
     Lump(Form),
     Limb(Box<Limb>),
     Roll(Box<Roll>),
+    Path(Box<Path>),
+    /// A muscle that lies on what is there: to be raised.
+    Strand(Box<Strand>),
 }
 
 #[derive(Debug, Clone)]
@@ -136,6 +255,10 @@ pub enum Part {
     Finger(u8),
     /// Something the recipe added: it hangs on this bone.
     Own(u16),
+    /// What a beast has and a person has not: its tail, an ear, a wing's arm.
+    Tail,
+    Ear,
+    Wing,
 }
 
 #[derive(Debug, Clone)]
@@ -153,6 +276,8 @@ impl Piece {
             Shape::Lump(f) => f.bounds(),
             Shape::Limb(l) => l.bounds(),
             Shape::Roll(r) => r.bounds(),
+            Shape::Path(l) => l.bounds(),
+            Shape::Strand(r) => r.bounds(),
         };
         let m = match (&what, &shape) { (What::Join(m) | What::Take(m), _) => *m, (What::Hang, Shape::Roll(r)) => r.above.max(r.under), _ => 0. };
         Piece { shape, what, part, lo: a.map(|x| x - m), hi: b.map(|x| x + m) }
@@ -163,8 +288,13 @@ impl Piece {
             Shape::Lump(f) => f.far(p),
             Shape::Limb(l) => l.far(p),
             Shape::Roll(r) => r.on(p).far,
+            Shape::Path(l) => l.far(p),
+            Shape::Strand(_) => 1.,
         }
     }
+
+    /// Whether it lies on the right alone.
+    pub fn left_out(&self) -> bool { self.lo[0] + self.hi[0] < 0. }
 
     /// Whether it is flesh, not a dent or a fold in some.
     fn solid(&self) -> bool {
@@ -179,6 +309,8 @@ impl Piece {
             Shape::Lump(Form::Egg { at, r, turn }) => Shape::Lump(Form::Egg { at: m(*at), r: *r, turn: turn.map(m) }),
             Shape::Limb(l) => Shape::Limb(Box::new(Limb { a: m(l.a), dir: m(l.dir), out: m(l.out), front: m(l.front), ..(**l).clone() })),
             Shape::Roll(r) => Shape::Roll(Box::new(r.across())),
+            Shape::Path(l) => Shape::Path(Box::new(l.over(&m))),
+            Shape::Strand(r) => Shape::Strand(Box::new(r.across())),
         };
         let what = match &self.what { What::Press(h) => { let h = h.0.clone(); What::Press(Press(std::sync::Arc::new(move |p| h([-p[0], p[1], p[2]])))) } w => w.clone() };
         Piece { shape, what, part: self.part, lo: [-self.hi[0], self.lo[1], self.lo[2]], hi: [-self.lo[0], self.hi[1], self.hi[2]] }
@@ -239,8 +371,13 @@ impl Field {
 
     /// How far a place is from the skin, about; below zero inside. Far from it, only far.
     pub fn at(&self, p: V3) -> f32 {
+        self.of(p, self.close(p))
+    }
+
+    /// The same of some pieces only.
+    fn of(&self, p: V3, close: &[u16]) -> f32 {
         let mut d = 1f32;
-        for i in self.close(p) {
+        for (n, i) in close.iter().enumerate() {
             let q = &self.pieces[*i as usize];
             d = match &q.what {
                 What::Join(k) => melt(d, q.far(p), *k),
@@ -248,10 +385,22 @@ impl Field {
                 What::Hang => {
                     let Shape::Roll(r) = &q.shape else { continue };
                     let on = r.on(p);
-                    melt(d, on.far, r.melt(on.up))
+                    let mut k = r.melt(on.up);
+                    // Between two walls that face each other nothing is seen, and a slit narrower than the skin's
+                    // triangles has them go through each other: there it is flesh. A crease that opens stays a line.
+                    let wide = if q.part == Part::Head { 0.5 } else { 1. } * self.block;
+                    let gap = d + on.far;
+                    if gap < wide * 1.2 && d > -0.15 * wide && on.far > -0.15 * wide {
+                        // Felt over some way: a jump in what it says would be a step in the skin.
+                        let e = 0.26 * wide;
+                        let facing = ((d - self.of(add(p, mul(on.out, e)), &close[..n])) / e).clamp(0., 1.);
+                        k = k.max(0.62 * wide * facing * (1. - gap.max(0.) / (1.2 * wide)));
+                    }
+                    melt(d, on.far, k)
                 }
                 What::Press(h) => if (0..3).all(|k| p[k] > q.lo[k] && p[k] < q.hi[k]) { d - h.0(p) } else { d },
                 What::Raise(h) => {
+                    if let Shape::Strand(r) = &q.shape { d -= h * r.at(p); continue }
                     let Shape::Lump(Form::Egg { at, r, turn }) = &q.shape else { continue };
                     let v = sub(p, *at);
                     let s: f32 = (0..3).map(|k| (dot(turn[k], v) / r[k]).powi(2)).sum();
@@ -330,6 +479,18 @@ impl Field {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_path_is_as_wide_as_its_nodes_round_a_bend() {
+        let node = |at: V3, over: f32| Node { at, r: [0.05, 0.05, over, 0.06], square: 2. };
+        let l = Path::new(&[node([0., 0.4, 0.], 0.1), node([0., 0., 0.], 0.1), node([0., -0.3, 0.3], 0.1)], [0., 0., 1.], [0.05; 2]);
+        for (p, want) in [([0., 0.3, 0.1], 0.), ([0., 0.3, -0.06], 0.), ([0.05, 0.3, 0.], 0.), ([0.09, 0.3, 0.], 0.04), ([0., 0.45, 0.], 0.)] {
+            assert!((l.far(p) - want).abs() < 0.012, "{p:?} {}", l.far(p));
+        }
+        assert!(l.far([0., -0.15, 0.13]) < -0.03 && l.along([0., 0.4, 0.]) < 0.01 && l.along([0., -0.3, 0.3]) > 0.99);
+        let p = Piece::new(Shape::Path(Box::new(l)), What::Join(0.01), Part::Trunk);
+        assert!((p.across().far([-0.05, 0.3, 0.])).abs() < 0.006);
+    }
 
     #[test]
     fn a_limb_is_as_wide_as_its_rings() {

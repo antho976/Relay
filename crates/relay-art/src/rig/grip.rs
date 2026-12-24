@@ -265,7 +265,7 @@ pub fn grip(h: &Hand, t: &Thing, ask: &Ask) -> Grip {
     }
     let kind = ask.kind.unwrap_or_else(|| suits(&s, k));
     let kind = if kind != Kind::Flat && s.half[2] > 0.075 * k { Kind::Flat } else { kind };
-    let (mut held, open) = lie(h, t, &s, kind, ask);
+    let (mut held, mut open) = lie(h, t, &s, kind, ask);
     if ask.seat {
         let q = axis(turn(held.r, s.ways[0]), ask.roll.to_radians());
         let c = held.point(s.at);
@@ -274,8 +274,39 @@ pub fn grip(h: &Hand, t: &Thing, ask: &Ask) -> Grip {
         if matches!(kind, Kind::Power | Kind::Pistol | Kind::Hook | Kind::Ball | Kind::Flat) { held = press(h, t, held, kind) }
     }
     let digits = close(h, t, &s, kind, &held, &open, ask);
+    if matches!(kind, Kind::Power | Kind::Pistol | Kind::Hook) { aside(h, t, &held, &mut open, &digits) }
     let off = told(h, t, kind, &held, &digits);
     Grip { kind, digits, open, held, shape: s, off }
+}
+
+/// The open thumb put out of the way of a handle that comes into the palm, and of its own way round it.
+fn aside(h: &Hand, t: &Thing, held: &Held, open: &mut Digits, shut: &Digits) {
+    let Some(f) = &h.digits[0] else { return };
+    let all: Vec<usize> = f.skin.iter().skip(1).flatten().copied().collect();
+    if all.is_empty() { return }
+    let few: Vec<usize> = all.iter().copied().step_by(all.len() / 48 + 1).collect();
+    let need = 0.004 * h.k;
+    // How near it comes to the thing on its way in, and then as it closes.
+    let near = |own: [f32; 5]| -> f32 {
+        let mut d = *open;
+        d[0] = own;
+        let m = h.moves(&d);
+        let gap = |m: &[Trs; 16], out: f32| { let back = Trs::HERE.from(&Trs { t: add(held.t, mul(h.palm, out)), ..*held }); few.iter().filter_map(|v| t.far(back.point(h.point(*v, m)), need * 2.)).fold(need, f32::min) };
+        let way = [0., 0.01, 0.02, 0.035, 0.055].iter().map(|x| gap(&m, x * h.k)).fold(need, f32::min);
+        way.min([0.3, 0.6].iter().map(|x| gap(&h.moves(&super::hand::mix(&d, shut, *x)), 0.)).fold(need, f32::min))
+    };
+    let was = open[0];
+    let (mut best, mut own) = (near(was), was);
+    for a in [40., 25., 10., -5., -12.] {
+        for b in [-27., -18., -9., 0.] {
+            if best >= need { break }
+            let mut d = was;
+            (d[0], d[1]) = (a, b);
+            let n = near(d);
+            if n > best + 1e-5 { (best, own) = (n, d) }
+        }
+    }
+    open[0] = own;
 }
 
 /// The thing brought out of the palm, or down on it, until they just touch.
@@ -495,7 +526,7 @@ fn bend(seen: &Seen, of: &[usize], d: &mut Digits, kind: Kind, palm: &Side, more
     let rate: [f32; 3] = match kind { Kind::Hook => [0.35, 1.2, 0.8], Kind::Flat => [1., 0.7, 0.5], Kind::Ball => [0.9, 1., 0.7], _ => [1., 1.15, 0.7] };
     let most = |k: usize| if kind == Kind::Hook && k == 0 { 48. } else { MOST[i][OF[k]] };
     // What of it a bend of joint `k` moves, and how near that is to anything it may not go into.
-    let near = |d: &Digits, from: usize| -> [f32; 3] {
+    let free_of = |d: &Digits, from: usize| -> [f32; 3] {
         let m = h.moves(d);
         std::array::from_fn(|k| {
             if k < from || k >= n { return 1. }
@@ -508,9 +539,13 @@ fn bend(seen: &Seen, of: &[usize], d: &mut Digits, kind: Kind, palm: &Side, more
     };
     let step = 4f32;
     let mut free = 0;
-    let was = near(d, 0);
+    let was = free_of(d, 0);
+    // Skin by the knuckle that lies in it a little however the finger goes, where it lies in the palm, is let be.
+    let open = { let mut o = *d; for k in 0..n { set(&mut o, OF[k], LEAST[i][OF[k]]) } free_of(&o, 0) };
+    let lies: [f32; 3] = std::array::from_fn(|k| if open[k] < -GIVES && was[k] < -GIVES { -was[k].max(-0.003 * h.k) } else { 0. });
+    let near = |d: &Digits, from: usize| -> [f32; 3] { let x = free_of(d, from); std::array::from_fn(|k| x[k] + lies[k]) };
     // In it already: open until it is out.
-    if was.iter().any(|x| *x < -GIVES) {
+    if near(d, 0).iter().any(|x| *x < -GIVES) {
         for _ in 0..24 {
             for k in 0..n { let x = (d[i][OF[k]] - step * rate[k]).max(LEAST[i][OF[k]]); set(d, OF[k], x) }
             if near(d, 0).iter().all(|x| *x > -GIVES) || (0..n).all(|k| d[i][OF[k]] <= LEAST[i][OF[k]]) { break }
@@ -601,7 +636,7 @@ fn thumb(seen: &Seen, s: &Shape, kind: Kind, held: &Held, r: f32, d: &mut Digits
             // Over the front of the handle, by the first finger; a thin one it closes over the fingers.
             let front = unit(sub(h.palm, mul(along, dot(h.palm, along))));
             let to = unit(add(mul(front, 0.92), mul(h.ahead, if r < 0.012 * k { 0.25 } else { -0.2 })));
-            (add(c, add(mul(to, r + f.thick * 0.5), mul(along, 0.24 * h.wide))), mul(to, -1.), 0.35)
+            (add(c, add(mul(to, r + f.thick * 0.5), mul(along, 0.24 * h.wide))), mul(to, -1.), 0.7)
         }
     };
     let cost = |x: &[f32; 5], led: bool, out: &mut Vec<f32>| {
@@ -634,7 +669,7 @@ fn thumb(seen: &Seen, s: &Shape, kind: Kind, held: &Held, r: f32, d: &mut Digits
         (0..3).for_each(|c| out.push(off[c] * 60. * pull / k));
         if let Some((_, feels)) = h.tip(0, &m) { out.push((1. - dot(feels, looks)) * 1.1 * pull) }
         // As easily as a thumb goes.
-        for (c, easy) in [(0, 46f32), (1, 30.), (2, 34.), (3, 40.), (4, 46.)] {
+        for (c, easy) in [(0, 46f32), (1, 30.), (2, 34.), (3, 34.), (4, 24.)] {
             let from = [30., 4., 14., 14., 16.][c];
             out.push((x[c] - from) / easy * 0.32);
             out.push((LEAST[0][c] - x[c]).max(0.) * 0.6);

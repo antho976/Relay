@@ -138,7 +138,7 @@ impl Given {
     }
 
     /// Whether it goes about by itself, as a whole.
-    fn goes(&self) -> bool {
+    pub(super) fn goes(&self) -> bool {
         self.ask.speed != [0.; 3] || self.ask.spin != [0.; 3]
     }
 
@@ -177,7 +177,7 @@ fn hair(given: &[Given], clips: &[Option<&crate::rig::Clip>], cell: &Cell, eye: 
             made.push((s, groom, lock));
         }
     }
-    let tresses: Vec<Tress> = made.iter().map(|(s, g, lock)| Tress { strands: s, look: &g.look, seed: g.seed, lock, thin: 1. - crate::groom::ease((g.style.long - 2.) / 18.) }).collect();
+    let tresses: Vec<Tress> = made.iter().map(|(s, g, lock)| Tress { strands: s, look: &g.look, tones: &g.tones, seed: g.seed, lock, thin: 1. - crate::groom::ease((g.style.long - 2.) / 18.) }).collect();
     Hair::new(&tresses, exact)
 }
 
@@ -489,6 +489,7 @@ fn find(name: &str, given: &[Given], clips: &[Option<&crate::rig::Clip>], cell: 
         }
         all.push(&g.figure.name);
         all.extend(g.mats.iter().map(|m| m.name.as_str()));
+        all.extend(g.figure.named.iter().map(String::as_str).filter(|n| !g.mats.iter().any(|m| m.name == *n)));
         all.extend(g.figure.joints.iter().map(|j| j.name.as_str()));
     }
     Err(match crate::starlib::nearest(name, &all) {
@@ -527,9 +528,6 @@ fn halo_place(h: &mood::HaloAsk, given: &[Given], clips: &[Option<&crate::rig::C
 pub(super) fn round(x: f32, by: f32) -> f64 {
     (x as f64 * by as f64).round() / by as f64
 }
-
-/// The graphics card knows nothing of the fine tiles over pictures: where a point of the picture is less than so many metres, they show.
-const NEAR: f32 = 0.001;
 
 /// Draws it. `world` is what the ask's own surroundings are, read; `floor` what a solid floor is made of.
 pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floor: Option<Material>) -> Result<Drawn, String> {
@@ -638,8 +636,6 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
     let (given, clips) = if combed.is_empty() { (given, clips) } else { (&combed[..], combed.iter().map(|g| g.clip(ask)).collect::<Result<Vec<_>, _>>()?) };
     // How far off along the view it begins and ends, for its depth.
     let span = points.iter().map(|p| dot(sub(eye.at, *p), eye.back)).fold([f32::MAX, f32::MIN], |a, z| [a[0].min(z), a[1].max(z)]);
-    // The corners of all of it say how near the eye comes.
-    let corners: [V3; 8] = std::array::from_fn(|i| std::array::from_fn(|k| if i >> k & 1 == 1 { points.iter().map(|p| p[k]).fold(f32::MIN, f32::max) } else { points.iter().map(|p| p[k]).fold(f32::MAX, f32::min) }));
     drop(points);
     let tall = hi[2] - lo[2];
     // A quick look has its air found coarsely.
@@ -728,8 +724,6 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
                 Err("it has a sky".into())
             } else if given.iter().any(|g| g.mats.iter().any(|m| m.cover.is_some() || m.water.is_some() || m.other.is_some())) {
                 Err("it has covers, water or leaves".into())
-            } else if given.iter().any(|g| g.mats.iter().any(|m| m.grain.is_some())) && corners.iter().any(|p| eye.pixel(*p, ask.size[0]) < NEAR) {
-                Err("it is near enough to see the grain of what it is made of".into())
             } else if given.iter().any(|g| !g.many.is_empty()) {
                 Err("it has things in many copies".into())
             } else {

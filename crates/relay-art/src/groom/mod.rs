@@ -7,6 +7,7 @@
 //! hundred thousand strands by moving a thousand guides. All luck is from a strand's own number.
 
 pub mod cards;
+pub mod coat;
 pub mod comb;
 pub mod head;
 pub mod land;
@@ -53,9 +54,6 @@ pub struct GroomRecipe {
     /// Triangles its game version is given, where that was said.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tris: Option<u32>,
-    /// Its colour was said; else it has that of the hair the body is painted with.
-    #[serde(skip)]
-    pub said: bool,
     /// Asked for by `hair()`: another call of it takes its place.
     #[serde(skip)]
     pub hair: bool,
@@ -84,7 +82,7 @@ impl GroomRecipe {
     pub fn usual(kind: &str) -> Option<GroomRecipe> {
         Some(GroomRecipe {
             kind: kind.into(), mat: if kind == "fur" { "Fur" } else { "Hair" }.into(), style: style::of(kind)?, metres: [None; 4], look: Look::default(), on: None, places: Vec::new(), lines: Vec::new(), reach: 0.025, way: [0.; 3], wind: [0.; 3],
-            float: false, swing: Some(crate::recipe::Swing { amount: 1., bones: 0 }), seed: 1, tris: None, said: false, hair: false, span: Default::default(),
+            float: false, swing: Some(crate::recipe::Swing { amount: 1., bones: 0 }), seed: 1, tris: None, hair: false, span: Default::default(),
         })
     }
 }
@@ -109,9 +107,10 @@ pub fn all_of(r: &crate::recipe::FigureRecipe) -> Vec<GroomRecipe> {
     }
     let to = |c: [f64; 3]| c.map(|x| x as f32);
     let painted = |m: &str| r.texture.as_ref().and_then(|t| t.mats.iter().find(|x| x.0 == m)).and_then(|m| m.1.tone()).map(to);
-    let own = all.iter().find(|g| g.said && g.style.is_scalp()).map(|g| g.look.color);
-    for g in all.iter_mut().filter(|g| !g.said) {
-        let hair = painted(&g.mat).or(own);
+    let own = all.iter().find(|g| g.look.said && g.style.is_scalp()).map(|g| g.look.color);
+    for g in all.iter_mut().filter(|g| !g.look.said) {
+        // Fur on a collar is of the collar's colour.
+        let hair = painted(&g.mat).or_else(|| match &g.on { Some(on) => painted(on), None => painted("Hair").or(own) });
         let c = match g.kind.as_str() {
             "lashes" => None,
             // A little darker than fair hair.
@@ -128,6 +127,8 @@ pub fn all_of(r: &crate::recipe::FigureRecipe) -> Vec<GroomRecipe> {
 pub struct Look {
     /// As it is seen in a white light, linear.
     pub color: V3,
+    /// The call said it; else it is of the colour the paint has for hair, or on a beast the paint it grows on.
+    pub said: bool,
     /// At the root and the tip, where another.
     pub root: Option<V3>,
     pub tip: Option<V3>,
@@ -169,7 +170,7 @@ impl GroomRecipe {
 
 impl Default for Look {
     fn default() -> Look {
-        Look { color: [0.042, 0.0194, 0.0091], root: None, tip: None, streak: None, gray: 0., glow: None, wet: 0., shine: 1., vary: 0.25 }
+        Look { color: [0.042, 0.0194, 0.0091], said: false, root: None, tip: None, streak: None, gray: 0., glow: None, wet: 0., shine: 1., vary: 0.25 }
     }
 }
 
@@ -179,22 +180,26 @@ pub struct Tint {
     streak: bool,
     gray: bool,
     bright: f32,
+    /// Its own colour, where that is not its groom's.
+    pub own: Option<V3>,
 }
 
 impl Tint {
     pub fn streaked(&self) -> bool { self.streak }
+
+    pub fn of(self, own: Option<V3>) -> Tint { Tint { own, ..self } }
 }
 
 impl Look {
     pub fn tint(&self, seed: u32, strand: u32, lock: u32) -> Tint {
         let v = self.vary * (0.75 * chance(seed, strand, 80) + 0.75 * chance(seed, lock, 81));
-        Tint { streak: self.streak.is_some_and(|s| luck(seed, lock, 82) < s.1), gray: luck(seed, strand, 83) < self.gray, bright: v.exp() }
+        Tint { streak: self.streak.is_some_and(|s| luck(seed, lock, 82) < s.1), gray: luck(seed, strand, 83) < self.gray, bright: v.exp(), own: None }
     }
 
     /// A strand's colour a share of the way from root to tip, and the light it gives itself.
     pub fn at(&self, own: Tint, u: f32) -> (V3, V3) {
         let blend = |a: V3, b: V3, t: f32| std::array::from_fn(|k| mix(a[k], b[k], t));
-        let mut c = self.color;
+        let mut c = own.own.unwrap_or(self.color);
         if let Some(r) = self.root { c = blend(r, c, ease((u - 0.04) / 0.42)) }
         if let Some(t) = self.tip { c = blend(c, t, ease((u - 0.30) / 0.62)) }
         if let Some((s, _)) = self.streak.filter(|_| own.streak) { c = blend(c, s, 0.25 + 0.75 * ease(u / 0.3)) }
@@ -258,6 +263,10 @@ pub struct Groom {
     pub swing: Option<crate::recipe::Swing>,
     pub wind: V3,
     pub float: bool,
+    /// Its guides are not all as long: what is shorter waves and strays the less.
+    pub varied: bool,
+    /// Each strand's own colour, linear; none where all are of the look's.
+    pub tones: Vec<V3>,
 }
 
 /// Strands as lines of as many points each, one after another.
@@ -417,6 +426,19 @@ impl Groom {
         })
     }
 
+    /// What a strand has of its colour that others have not.
+    pub fn tint(&self, i: u32) -> Tint { self.look.tint(self.seed, i, self.roots[i as usize].lock[1]).of(self.tones.get(i as usize).copied()) }
+
+    /// How strands of a root's place go: those of short fur stray no further than they are long.
+    fn own(&self, r: &Root) -> Style {
+        let mut s = self.style;
+        if self.varied {
+            let k = (self.tie[r.by[0] as usize][2] / (s.long * self.cm)).min(1.);
+            for x in [&mut s.wave[0], &mut s.curl[0], &mut s.loose, &mut s.frizz, &mut s.stray] { *x *= k }
+        }
+        s
+    }
+
     /// The middles of both sizes of lock: as their guides lead them, and as they then lie.
     /// How far round its curl a small lock is, of the middle of the band.
     fn behind(&self, i: u32) -> f32 { std::f32::consts::TAU * self.style.band * (luck(self.seed, i, 16) - 0.5) }
@@ -426,6 +448,7 @@ impl Groom {
         let share = |i: usize| i as f32 / (p.n - 1) as f32;
         let long = s.long * self.cm;
         let one = |r: &Root, i: usize| -> Lock {
+            let s = &self.own(r);
             let off = self.off(p, r);
             let raw: Vec<V3> = (0..p.n).map(|k| self.led(p, r, &off, share(k))).collect();
             let i = i as u32;
@@ -492,7 +515,8 @@ impl Groom {
 
     /// One strand's points onto the end of `out`.
     fn strand(&self, p: &Posed, locks: &Lines, i: u32, out: &mut Vec<V3>) {
-        let (r, s, cm) = (&self.roots[i as usize], &self.style, self.cm);
+        let r = &self.roots[i as usize];
+        let (s, cm) = (&self.own(r), self.cm);
         let off = self.off(p, r);
         let of = r.lock[1] as usize * p.n;
         let at = |v: &[V3], u: f32| {
@@ -581,6 +605,19 @@ struct Lock {
     raw: Vec<V3>,
     lie: Vec<V3>,
     coil: Vec<[V3; 3]>,
+}
+
+impl Groom {
+    /// With each strand of the colour a paint has where it grows.
+    pub fn painted(mut self, paint: Option<&crate::tex::Mat>, f: &Figure) -> Groom {
+        self.tones = Vec::new();
+        let Some(mat) = paint else { return self };
+        let places: Vec<(V3, V3)> = self.roots.iter().map(|r| { let u = self.ground[r.by[0] as usize * self.n]; (r.at, [u[0], u[1], u[2]]) }).collect();
+        self.tones = crate::tex::tone::at(mat, &f.mesh, 0, &places);
+        let n = self.tones.len().max(1) as f32;
+        self.look.color = std::array::from_fn(|k| self.tones.iter().map(|t| t[k]).sum::<f32>() / n);
+        self
+    }
 }
 
 /// The middles of the small locks, by their guides alone and as they lie.

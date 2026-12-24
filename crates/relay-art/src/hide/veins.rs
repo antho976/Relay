@@ -14,6 +14,8 @@ struct Tree {
     seed: u32,
     /// How often it may still fork.
     forks: u32,
+    /// How many strokes there were before its tree began: those it runs into.
+    before: usize,
 }
 
 impl Tree {
@@ -27,18 +29,20 @@ impl Tree {
         for k in 0..n {
             let own = |j: u32| chance(self.seed, 16 + k * 4 + j) - 0.5;
             // Toward where the limb goes, never straight.
-            turn = turn * 0.72 + own(0) * 0.62;
+            turn = turn * 0.55 + own(0) * 0.62;
             let home = self.home(g, &at, d);
-            d = unit(add(mul(add(mul(d, turn.cos()), mul(cross(at.up, d), turn.sin())), 0.86), mul(home, 0.14)));
+            d = unit(add(mul(add(mul(d, turn.cos()), mul(cross(at.up, d), turn.sin())), 0.80), add(mul(home, 0.10), mul(flat(self.way, at.up), 0.10))));
             let Some(next) = g.step(&at, d, step) else { break };
             d = flat(d, next.up);
             at = next;
             line.push(at.at);
+            // Where it meets another it runs into it.
+            if k > 3 && out[..self.before].iter().any(|s| s.line == Line::Vein && s.at.iter().any(|p| { let v = sub(*p, at.at); dot(v, v) < (0.0042 * g.s).powi(2) })) { break }
             if wait > 0 { wait -= 1 } else if self.forks > 0 && k + 4 < n {
                 wait = 6 + (chance(self.seed, 900 + k) * 9.) as u32;
                 let side = (if own(1) > 0. { 1. } else { -1. }) * (0.55 + 0.5 * (own(2) + 0.5));
                 let way = add(mul(d, side.cos()), mul(cross(at.up, d), side.sin()));
-                Tree { way, long: self.long * (0.30 + 0.35 * (own(3) + 0.5)), wide: self.wide * 0.72, deep: self.deep * 0.72, seed: self.seed.wrapping_mul(33).wrapping_add(k + 1), forks: self.forks - 1 }.grow(g, at, out);
+                Tree { way, long: self.long * (0.30 + 0.35 * (own(3) + 0.5)), wide: self.wide * 0.72, deep: self.deep * 0.72, seed: self.seed.wrapping_mul(33).wrapping_add(k + 1), forks: self.forks - 1, before: self.before }.grow(g, at, out);
             }
         }
         if line.len() < 4 { return }
@@ -66,7 +70,7 @@ pub fn usual(g: &Ground, much: f32, seed: u32, out: &mut Vec<Stroke>) {
                 let (Some(a), Some(b)) = (get(a), get(b)) else { continue };
                 let from = mul(add(a, b), 0.5);
                 let Some(f) = g.out(from, back, 0.05 * g.s) else { continue };
-                Tree { way: sub(h, from), long: (0.13 + 0.10 * chance(seed, i as u32)) * g.s, wide: (1.25 + 0.5 * much) * mm, deep: (0.12 + 0.95 * much) * mm, seed: seed + i as u32 * 13, forks: 2 }.grow(g, f, out);
+                Tree { way: sub(h, from), long: (0.13 + 0.10 * chance(seed, i as u32)) * g.s, wide: (1.7 + 0.5 * much) * mm, deep: (0.10 + 0.95 * much) * mm, seed: seed + i as u32 * 13, forks: 2, before: out.len() }.grow(g, f, out);
             }
             if let Some(b) = g.bone(&format!("lowerarm_{s}")) {
                 for (i, deg) in [10f32, 75., 160.].into_iter().enumerate() {
@@ -74,7 +78,7 @@ pub fn usual(g: &Ground, much: f32, seed: u32, out: &mut Vec<Stroke>) {
                     let (sn, c) = (deg + 30. * chance(seed, 40 + i as u32)).to_radians().sin_cos();
                     let way = add(mul(side, c), mul(cross(b.axis, side), sn));
                     let Some(f) = g.out(super::ground::along(b, 0.86), way, 0.1 * g.s) else { continue };
-                    Tree { way: mul(b.axis, -1.), long: 0.24 * g.s, wide: (1.4 + 0.7 * much) * mm, deep: (0.05 + 0.9 * much) * mm, seed: seed + 100 + i as u32 * 17, forks: 2 }.grow(g, f, out);
+                    Tree { way: mul(b.axis, -1.), long: 0.24 * g.s, wide: (1.8 + 0.7 * much) * mm, deep: (0.05 + 0.9 * much) * mm, seed: seed + 100 + i as u32 * 17, forks: 2, before: out.len() }.grow(g, f, out);
                 }
             }
         }
@@ -82,7 +86,7 @@ pub fn usual(g: &Ground, much: f32, seed: u32, out: &mut Vec<Stroke>) {
             for i in 0..3u32 {
                 let from = add(ball, [(i as f32 - 1.) * 0.02 * g.s, 0.01, 0.]);
                 let Some(f) = g.out(from, [0., 0., 1.], 0.12 * g.s) else { continue };
-                Tree { way: sub(foot, ball), long: 0.16 * g.s, wide: (1.3 + 0.5 * much) * mm, deep: (0.08 + 0.85 * much) * mm, seed: seed + 300 + i * 19, forks: 2 }.grow(g, f, out);
+                Tree { way: sub(foot, ball), long: 0.16 * g.s, wide: (1.3 + 0.5 * much) * mm, deep: (0.08 + 0.85 * much) * mm, seed: seed + 300 + i * 19, forks: 2, before: out.len() }.grow(g, f, out);
             }
         }
         if much > 0.45 {
@@ -91,7 +95,7 @@ pub fn usual(g: &Ground, much: f32, seed: u32, out: &mut Vec<Stroke>) {
                 let front = flat([0., -1., 0.], b.axis);
                 let (sn, c) = deg.to_radians().sin_cos();
                 let Some(f) = g.out(super::ground::along(b, t), add(mul(front, c), mul(cross(b.axis, front), sn)), 0.2 * g.s) else { continue };
-                Tree { way: mul(b.axis, -1.), long: 0.2 * g.s, wide: 2. * mm, deep: 0.9 * (much - 0.3) * mm, seed: seed + 500 + i as u32 * 23, forks: 3 }.grow(g, f, out);
+                Tree { way: mul(b.axis, -1.), long: 0.2 * g.s, wide: 2. * mm, deep: 0.9 * (much - 0.3) * mm, seed: seed + 500 + i as u32 * 23, forks: 3, before: out.len() }.grow(g, f, out);
             }
         }
     }
@@ -124,6 +128,6 @@ pub fn at(g: &Ground, at: &Where, much: f32, long: Option<f32>, wide: Option<f32
         let turn = (chance(seed, 3) - 0.5) * 1.2;
         let up = cross(f.up, a);
         let way = add(mul(up, turn.cos()), mul(a, turn.sin()));
-        Tree { way, long: long * (0.7 + 0.6 * chance(seed, 4)), wide, deep: (0.15 + 1.1 * much) * mm * (wide / (1.6 * mm)).min(3.), seed, forks: 3 }.grow(g, f, out);
+        Tree { way, long: long * (0.7 + 0.6 * chance(seed, 4)), wide, deep: (0.15 + 1.1 * much) * mm * (wide / (1.6 * mm)).min(3.), seed, forks: 3, before: out.len() }.grow(g, f, out);
     }
 }
