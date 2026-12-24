@@ -141,12 +141,12 @@ fn a_whole_picture_is_the_same() {
     ];
     let at = |at: [f64; 3], turn: f64, size: [f64; 3]| Xf::translate(at).then_after(&Xf::rotate(0, turn)).then_after(&Xf::rotate(2, turn * 1.7)).then_after(&Xf::scale(size));
     let things = || vec![
-        Thing { mesh: &paper, mats: &mats[0], xf: Xf::IDENTITY, seen: true, subject: false },
-        Thing { mesh: &b, mats: &mats[1], xf: at([-0.9, 0.2, -0.2], 30., [0.8, 0.6, 0.7]), seen: true, subject: true },
-        Thing { mesh: &b, mats: &mats[2], xf: at([0.9, -0.5, -0.4], 0., [0.6; 3]), seen: true, subject: true },
-        Thing { mesh: &b, mats: &mats[3], xf: at([0.2, -1.1, -0.8], 10., [0.2, 0.2, 0.1]), seen: true, subject: true },
-        Thing { mesh: &b, mats: &mats[4], xf: at([0.4, 0.8, -0.3], 20., [-0.7, 0.7, 0.7]), seen: true, subject: true },
-        Thing { mesh: &hidden, mats: &mats[0], xf: Xf::IDENTITY, seen: false, subject: false },
+        Thing { mesh: &paper, mats: &mats[0], xf: Xf::IDENTITY, seen: true, subject: false, many: &[] },
+        Thing { mesh: &b, mats: &mats[1], xf: at([-0.9, 0.2, -0.2], 30., [0.8, 0.6, 0.7]), seen: true, subject: true, many: &[] },
+        Thing { mesh: &b, mats: &mats[2], xf: at([0.9, -0.5, -0.4], 0., [0.6; 3]), seen: true, subject: true, many: &[] },
+        Thing { mesh: &b, mats: &mats[3], xf: at([0.2, -1.1, -0.8], 10., [0.2, 0.2, 0.1]), seen: true, subject: true, many: &[] },
+        Thing { mesh: &b, mats: &mats[4], xf: at([0.4, 0.8, -0.3], 20., [-0.7, 0.7, 0.7]), seen: true, subject: true, many: &[] },
+        Thing { mesh: &hidden, mats: &mats[0], xf: Xf::IDENTITY, seen: false, subject: false, many: &[] },
     ];
     let eye = View { tilt: 20., fstop: Some(2.), ..Default::default() }.fit([200, 150], b.positions.iter().map(|p| [p[0] * 1.6, p[1] * 1.6, p[2]]), [0.; 3], 1.6);
     for (what, clean, clear, part) in [("noisy", false, false, [0., 0., 1., 1.]), ("clean", true, false, [0., 0., 1., 1.]), ("on nothing", true, true, [0., 0., 1., 1.]), ("a part", true, false, [0.4, 0.3, 0.9, 0.8])] {
@@ -171,7 +171,7 @@ fn the_same_picture_is_the_same_whatever_came_before() {
     let world = Arc::new(sky());
     let air = Air::new(None, Vec::new(), 1.);
     let draw = |k: usize, size: [u32; 2], clean: bool| {
-        let things = [Thing { mesh: &paper, mats: &mats[0], xf: Xf::IDENTITY, seen: true, subject: false }, Thing { mesh: &b, mats: &mats[k], xf: Xf::IDENTITY, seen: true, subject: true }];
+        let things = [Thing { mesh: &paper, mats: &mats[0], xf: Xf::IDENTITY, seen: true, subject: false, many: &[] }, Thing { mesh: &b, mats: &mats[k], xf: Xf::IDENTITY, seen: true, subject: true, many: &[] }];
         let eye = View { tilt: 20., ..Default::default() }.fit(size, b.positions.iter().copied(), [0.; 3], 1.);
         let shot = Shot { clean, noise: 0.02, ..shot(size, 128) };
         gpu::film(&gpu::Job { moments: &[&things], least: 0., air: &air, lights: &[soft_box()], world: &world, catch: None, eye: &eye, shot: &shot, pool: Some(([0.; 3], 1.5)), glow: k == 2 }).unwrap_or_else(|e| panic!("{e}")).film
@@ -226,7 +226,7 @@ fn each_surface_is_the_same() {
     ] {
         let (paper, b) = (slab(6., -1.), ball([0.; 3], 1.));
         let mats = [[Material { color: [0.7; 3], rough: 0.8, ..Default::default() }.ready()], [m.ready()]];
-        let things = vec![Thing { mesh: &paper, mats: &mats[0], xf: Xf::IDENTITY, seen: true, subject: false }, Thing { mesh: &b, mats: &mats[1], xf: Xf::IDENTITY, seen: true, subject: true }];
+        let things = vec![Thing { mesh: &paper, mats: &mats[0], xf: Xf::IDENTITY, seen: true, subject: false, many: &[] }, Thing { mesh: &b, mats: &mats[1], xf: Xf::IDENTITY, seen: true, subject: true, many: &[] }];
         let eye = View { tilt: 20., fstop: None, ..Default::default() }.fit([64, 64], b.positions.iter().copied(), [0.; 3], 1.);
         let (a, b) = both(Set { things, lights: vec![soft_box()], world: sky(), catch: None, eye, shot: shot([64, 64], 64), pool: false });
         let [mean, each, rest] = apart(what, &a, &b);
@@ -263,9 +263,9 @@ fn each_light_is_the_same() {
         for (floor, name) in [(true, what.to_string()), (false, format!("{what}, shadow"))] {
             let (paper, b) = (slab(6., -1.), ball([0.; 3], 1.));
             let mats = [[Material { color: [0.7; 3], rough: 0.8, ..Default::default() }.ready()], [Material { color: [0.2, 0.5, 0.8], rough: 0.3, ..Default::default() }.ready()]];
-            let mut things = vec![Thing { mesh: &b, mats: &mats[1], xf: Xf::IDENTITY, seen: true, subject: true }];
+            let mut things = vec![Thing { mesh: &b, mats: &mats[1], xf: Xf::IDENTITY, seen: true, subject: true, many: &[] }];
             if floor {
-                things.push(Thing { mesh: &paper, mats: &mats[0], xf: Xf::IDENTITY, seen: true, subject: false });
+                things.push(Thing { mesh: &paper, mats: &mats[0], xf: Xf::IDENTITY, seen: true, subject: false, many: &[] });
             }
             let eye = View { tilt: 25., ..Default::default() }.fit([64, 64], b.positions.iter().copied(), [0.; 3], 1.);
             let mut shot = shot([64, 64], 64);
