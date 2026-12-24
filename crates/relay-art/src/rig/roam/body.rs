@@ -52,6 +52,8 @@ pub struct Hold {
     pub over: V3,
     /// Off to which side it leaves for its own swing, where that is not where it came from.
     pub off: Option<V3>,
+    /// The side it comes in from out of its own swing, where that is not `over`.
+    pub come: Option<V3>,
     /// On its way to the next it goes round its own joint as told, and not straight there.
     pub loose: bool,
     /// The next is a rung or a top: off this one first, up past the next by so much, then in over it and down.
@@ -67,7 +69,7 @@ pub struct Hold {
 }
 
 impl Hold {
-    pub fn new(from: f64, to: f64, at: Trs, out: V3) -> Hold { Hold { from, to, at, out, bent: 0., over: [0.; 3], off: None, loose: false, past: 0., near: NEAR, fingers: None, free: 0., bar: None } }
+    pub fn new(from: f64, to: f64, at: Trs, out: V3) -> Hold { Hold { from, to, at, out, bent: 0., over: [0.; 3], off: None, come: None, loose: false, past: 0., near: NEAR, fingers: None, free: 0., bar: None } }
 }
 
 /// One stand of a foot that rolls over its sole: where its flat ankle is over the ground, that ground's height with it.
@@ -251,8 +253,9 @@ impl Part {
         let next = all.get(k.map_or(0, |k| k + 1));
         // Out of its own swing it comes in to a hold from the side that `over` says, and leaves it to that side.
         let by = |h: &Hold, much: f64| (much > 0.).then(|| (Hold { at: Trs { t: add(h.at.t, mul(h.over, 1. - much as f32)), ..h.at }, ..*h }, much as f32));
+        let onto = |h: &Hold, much: f64| by(&Hold { over: h.come.unwrap_or(h.over), ..*h }, much);
         let left = |h: &Hold, much: f64| by(&Hold { over: h.off.unwrap_or(h.over), ..*h }, much);
-        let Some(a) = k.map(|k| all[k]) else { return next.and_then(|n| by(n, ease(1. - (n.from - t) / n.near))) };
+        let Some(a) = k.map(|k| all[k]) else { return next.and_then(|n| onto(n, ease(1. - (n.from - t) / n.near))) };
         if t <= a.to { return Some((a, 1.)) }
         let Some(b) = next else { return left(&a, 1. - ease((t - a.to) / a.near)) };
         let x = (t - a.to) / (b.from - a.to).max(1e-6);
@@ -260,7 +263,7 @@ impl Part {
             // Off it, round its own joint, and onto the next.
             let near = |n: f64| n.min((b.from - a.to) * 0.5);
             let (off, on) = (1. - ease((t - a.to) / near(a.near)), ease(1. - (b.from - t) / near(b.near)));
-            return if off > on { left(&a, off) } else { by(b, on) };
+            return if off > on { left(&a, off) } else { onto(b, on) };
         }
         let y = ease(x) as f32;
         let arc = (std::f64::consts::PI * x).sin() as f32;
@@ -273,7 +276,7 @@ impl Part {
         let at = Trs { t: t_, r: slerp(a.at.r, b.at.r, y), s: [1.; 3] };
         // Toes hang.
         let bent = a.bent + (b.bent - a.bent) * y;
-        Some((Hold { from: a.to, to: b.from, at, out: unit(lerp(a.out, b.out, y)), bent, over: [0.; 3], off: None, loose: false, past: 0., near: NEAR, fingers: None, free: ease(x.min(1. - x) / 0.35) as f32, bar: None }, 1.))
+        Some((Hold { from: a.to, to: b.from, at, out: unit(lerp(a.out, b.out, y)), bent, over: [0.; 3], off: None, come: None, loose: false, past: 0., near: NEAR, fingers: None, free: ease(x.min(1. - x) / 0.35) as f32, bar: None }, 1.))
     }
 
     /// All stands of a foot, those before and after of one that goes round too.
