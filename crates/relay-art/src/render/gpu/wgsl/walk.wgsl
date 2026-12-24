@@ -11,6 +11,8 @@ const OWN = 2u;
 
 const MASK_ALL = 1u;
 const MASK_SEEN = 2u;
+const MASK_GOES = 4u;
+const MASK_GOES_SEEN = 8u;
 const NO_OPAQUE = 2u;
 const FIRST_IS_ENOUGH = 4u;
 
@@ -20,89 +22,158 @@ const OFTEN = 8.;
 
 // ------------------------------------------------------------------ rays
 
-fn asked(inst: u32, geo_part: u32, prim: u32, bary: vec2f, id_mat: ptr<function, u32>, id_face: ptr<function, u32>) -> vec2f {
+/// The triangle a query is at, as all else here calls it.
+fn asked(inst: u32, geo_part: u32, prim: u32, far: f32, bary: vec2f) -> Met {
     let g = insts[inst].id.x;
     let face = face_of(g, geo_part, prim);
-    *id_face = face;
-    *id_mat = mat_of(inst, g, face);
-    return select(bary, bary.yx, (insts[inst].id.w & FLIPPED) != 0u);
+    let b = select(bary, bary.yx, (insts[inst].id.w & FLIPPED) != 0u);
+    return Met(true, far, b.x, b.y, inst, face, mat_of(inst, g, face));
+}
+
+/// Whether a ray stops at a triangle it meets.
+fn stops(m: Met, d: vec3f, kind: u32, only: u32, pick: f32) -> bool {
+    if kind == OWN { return m.mat == only; }
+    if (mats[m.mat].flags & HOLES) == 0u { return true; }
+    var s = 1.;
+    if mats[m.mat].over > 0. { s = slant(m.inst, m.face, d); }
+    let a = there_from(m.mat, uv_at(m), s);
+    // The eye sees thin cloth and what is behind it: nothing is left to chance.
+    if kind == EYES && mats[m.mat].over > 0. { return a > 0.; }
+    // Its own chance for each face, so two sheets of leaves do not fail together.
+    return a >= 1. || a > fract(pick + part(tri_id(m.inst, m.face) * 0x9e3779b9u));
+}
+
+/// Where a ray meets a triangle (its way, and the two shares of the place on it); nought or less where it does not.
+fn cut(k: Tri, o: vec3f, d: vec3f) -> vec3f {
+    let e1 = k.b - k.a;
+    let e2 = k.c - k.a;
+    let q = cross(d, e2);
+    let det = dot(e1, q);
+    if det == 0. { return vec3f(-1.); }
+    let s = (o - k.a) / det;
+    let u = dot(s, q);
+    let c = cross(s, e1);
+    let v = dot(d, c);
+    if !(u >= 0. && v >= 0. && u + v <= 1.) { return vec3f(-1.); }
+    return vec3f(dot(e2, c), u, v);
+}
+
+// What goes about has a tree for each part of its time, of boxes that hold each triangle all through that part. They lie
+// side by side, `goes_wide` apart, each in a place of its own; a ray is followed through that of its own moment alone,
+// from where it goes into the box of all that goes about to where it leaves it, and so meets none of the others.
+struct Aside { shift: vec3f, from_: f32, to: f32 }
+fn aside_of(o: vec3f, d: vec3f, far: f32) -> Aside {
+    let s = boxed(S.goes_lo, S.goes_hi, o, d, far);
+    return Aside(vec3f(S.goes_wide * (moment_now().x + 1.), 0., 0.), s.x, s.y);
 }
 
 fn met(o: vec3f, d: vec3f, far: f32, kind: u32, only: u32) -> Met {
     var pick = 0.;
     if kind != OWN && has(ASKS) { pick = one(); }
-    var q: ray_query;
-    rayQueryInitialize(&q, tlas, RayDesc(select(0u, NO_OPAQUE, kind == OWN), select(MASK_ALL, MASK_SEEN, kind == EYES), 0., min(far, 1e30), o, d));
-    while rayQueryProceed(&q) {
-        let c = rayQueryGetCandidateIntersection(&q);
-        if c.kind != RAY_QUERY_INTERSECTION_TRIANGLE { continue; }
-        var mat: u32;
-        var face: u32;
-        let b = asked(c.instance_index, c.geometry_index, c.primitive_index, c.barycentrics, &mat, &face);
-        if kind == OWN {
-            if mat == only { rayQueryConfirmIntersection(&q); }
-            continue;
+    var best = Met(false, FAR, 0., 0., 0u, 0u, 0u);
+    {
+        var q: ray_query;
+        rayQueryInitialize(&q, tlas, RayDesc(select(0u, NO_OPAQUE, kind == OWN), select(MASK_ALL, MASK_SEEN, kind == EYES), 0., min(far, 1e30), o, d));
+        while rayQueryProceed(&q) {
+            let c = rayQueryGetCandidateIntersection(&q);
+            if c.kind != RAY_QUERY_INTERSECTION_TRIANGLE { continue; }
+            if stops(asked(c.instance_custom_data, c.geometry_index, c.primitive_index, c.t, c.barycentrics), d, kind, only, pick) { rayQueryConfirmIntersection(&q); }
         }
-        if (mats[mat].flags & HOLES) == 0u { rayQueryConfirmIntersection(&q); continue; }
-        let m = Met(true, c.t, b.x, b.y, c.instance_index, face, mat);
-        var s = 1.;
-        if mats[mat].over > 0. { s = slant(m.inst, face, d); }
-        let a = there_from(mat, uv_at(m), s);
-        // The eye sees thin cloth and what is behind it: nothing is left to chance.
-        if kind == EYES && mats[mat].over > 0. {
-            if a > 0. { rayQueryConfirmIntersection(&q); }
-            continue;
-        }
-        // Its own chance for each face, so two sheets of leaves do not fail together.
-        if a >= 1. || a > fract(pick + part(tri_id(m.inst, face) * 0x9e3779b9u)) { rayQueryConfirmIntersection(&q); }
+        let c = rayQueryGetCommittedIntersection(&q);
+        if c.kind != RAY_QUERY_INTERSECTION_NONE { best = asked(c.instance_custom_data, c.geometry_index, c.primitive_index, c.t, c.barycentrics); }
     }
-    let c = rayQueryGetCommittedIntersection(&q);
-    if c.kind == RAY_QUERY_INTERSECTION_NONE { return Met(false, FAR, 0., 0., 0u, 0u, 0u); }
-    var mat: u32;
-    var face: u32;
-    let b = asked(c.instance_index, c.geometry_index, c.primitive_index, c.barycentrics, &mat, &face);
-    return Met(true, c.t, b.x, b.y, c.instance_index, face, mat);
+    if GOING && has(TRIS_GO) {
+        let by = aside_of(o, d, min(best.t, far));
+        if by.to > by.from_ {
+            var q: ray_query;
+            rayQueryInitialize(&q, tlas, RayDesc(0u, select(MASK_GOES, MASK_GOES_SEEN, kind == EYES), by.from_, by.to, o + by.shift, d));
+            while rayQueryProceed(&q) {
+                let c = rayQueryGetCandidateIntersection(&q);
+                if c.kind != RAY_QUERY_INTERSECTION_AABB { continue; }
+                let at = cut(tri_now(c.instance_custom_data, c.primitive_index), o, d);
+                if !(at.x > 0. && at.x < best.t && at.x <= far) { continue; }
+                let m = Met(true, at.x, at.y, at.z, c.instance_custom_data, c.primitive_index, mat_of(c.instance_custom_data, insts[c.instance_custom_data].id.x, c.primitive_index));
+                if stops(m, d, kind, only, pick) {
+                    best = m;
+                    rayQueryGenerateIntersection(&q, clamp(at.x, by.from_, by.to));
+                }
+            }
+        }
+    }
+    return best;
 }
 
 struct Open { left: vec3f, glass: bool }
 
+var<private> open: Open;
+/// What glass on the way takes, by how far light goes in it.
+var<private> in_glass: vec3f;
+
+/// A light's way through a triangle it meets; false when nothing of it is left.
+fn passes(m: Met, d: vec3f, caustics: bool) -> bool {
+    let mat = m.mat;
+    if mats[mat].glass <= 0. && (mats[mat].flags & HOLES) == 0u { open.left = vec3f(0.); return false; }
+    let uv = uv_at(m);
+    let lets_through = mats[mat].glass > 0. && !caustics;
+    var lets = vec3f(0.);
+    var s = 1.;
+    if lets_through || mats[mat].over > 0. { s = slant(m.inst, m.face, d); }
+    if lets_through {
+        open.glass = true;
+        var once = fresnel(s, mats[mat].ior);
+        var color = mats[mat].color;
+        if mats[mat].pics.x != NONE { color = clamp(color * pic(mats[mat].pics.x, uv, true).xyz, vec3f(0.), vec3f(1.)); }
+        if (mats[mat].flags & THIN) != 0u { once = 2. * once / (1. + once); } else {
+            color = sqrt(color);
+            in_glass += mats[mat].absorb * select(m.t, -m.t, s < 0.);
+        }
+        lets = color * ((1. - once) * mats[mat].glass);
+    }
+    let a = there_from(mat, uv, s);
+    open.left *= 1. - a + a * lets;
+    return most(open.left) > 1e-4;
+}
+
 /// What of a light gets from `o` along `d`, and whether glass was on the way.
 fn unblocked(o: vec3f, d: vec3f, far: f32, caustics: bool) -> Open {
     if has(CATCH) && d.z < 0. && o.z > S.catch_z && (o.z - S.catch_z) / -d.z < far { return Open(vec3f(0.), false); }
-    var left = vec3f(1.);
-    var in_glass = vec3f(0.);
-    var glass = false;
-    var q: ray_query;
-    rayQueryInitialize(&q, tlas, RayDesc(FIRST_IS_ENOUGH, MASK_ALL, 0., min(far, 1e30), o, d));
-    while rayQueryProceed(&q) {
-        let c = rayQueryGetCandidateIntersection(&q);
-        if c.kind != RAY_QUERY_INTERSECTION_TRIANGLE { continue; }
-        var mat: u32;
-        var face: u32;
-        let b = asked(c.instance_index, c.geometry_index, c.primitive_index, c.barycentrics, &mat, &face);
-        let uv = uv_at(Met(true, c.t, b.x, b.y, c.instance_index, face, mat));
-        let lets_through = mats[mat].glass > 0. && !caustics;
-        var lets = vec3f(0.);
-        var s = 1.;
-        if lets_through || mats[mat].over > 0. { s = slant(c.instance_index, face, d); }
-        if lets_through {
-            glass = true;
-            let thin = (mats[mat].flags & THIN) != 0u;
-            var once = fresnel(s, mats[mat].ior);
-            var color = mats[mat].color;
-            if mats[mat].pics.x != NONE { color = clamp(color * pic(mats[mat].pics.x, uv, true).xyz, vec3f(0.), vec3f(1.)); }
-            if thin { once = 2. * once / (1. + once); } else {
-                color = sqrt(color);
-                in_glass += mats[mat].absorb * select(c.t, -c.t, s < 0.);
+    open = Open(vec3f(1.), false);
+    in_glass = vec3f(0.);
+    var stopped = false;
+    {
+        var q: ray_query;
+        rayQueryInitialize(&q, tlas, RayDesc(FIRST_IS_ENOUGH, MASK_ALL, 0., min(far, 1e30), o, d));
+        while rayQueryProceed(&q) {
+            let c = rayQueryGetCandidateIntersection(&q);
+            if c.kind != RAY_QUERY_INTERSECTION_TRIANGLE { continue; }
+            if !passes(asked(c.instance_custom_data, c.geometry_index, c.primitive_index, c.t, c.barycentrics), d, caustics) {
+                stopped = true;
+                rayQueryTerminate(&q);
+                break;
             }
-            lets = color * ((1. - once) * mats[mat].glass);
         }
-        let a = there_from(mat, uv, s);
-        left *= 1. - a + a * lets;
-        if most(left) <= 1e-4 { rayQueryConfirmIntersection(&q); rayQueryTerminate(&q); break; }
+        if !stopped { stopped = rayQueryGetCommittedIntersection(&q).kind != RAY_QUERY_INTERSECTION_NONE; }
     }
-    if most(left) <= 1e-4 || rayQueryGetCommittedIntersection(&q).kind != RAY_QUERY_INTERSECTION_NONE { return Open(vec3f(0.), glass); }
-    return Open(left * exp(-max(in_glass, vec3f(0.))), glass);
+    if GOING && has(TRIS_GO) && !stopped {
+        let by = aside_of(o, d, far);
+        if by.to > by.from_ {
+            var q: ray_query;
+            rayQueryInitialize(&q, tlas, RayDesc(FIRST_IS_ENOUGH, MASK_GOES, by.from_, by.to, o + by.shift, d));
+            while rayQueryProceed(&q) {
+                let c = rayQueryGetCandidateIntersection(&q);
+                if c.kind != RAY_QUERY_INTERSECTION_AABB { continue; }
+                let at = cut(tri_now(c.instance_custom_data, c.primitive_index), o, d);
+                if !(at.x > 0. && at.x <= far) { continue; }
+                if !passes(Met(true, at.x, at.y, at.z, c.instance_custom_data, c.primitive_index, mat_of(c.instance_custom_data, insts[c.instance_custom_data].id.x, c.primitive_index)), d, caustics) {
+                    stopped = true;
+                    rayQueryTerminate(&q);
+                    break;
+                }
+            }
+        }
+    }
+    if stopped { return Open(vec3f(0.), open.glass); }
+    return Open(open.left * exp(-max(in_glass, vec3f(0.))), open.glass);
 }
 
 // ------------------------------------------------------------------ a path on its way
@@ -309,13 +380,23 @@ fn meet(m: Met) {
     }
 }
 
-/// The ways its corners face, in the world.
+/// The ways its corners face, in the world, at the path's moment.
 fn ways_now(inst: u32, face: u32, k: vec3u) -> Tri {
-    let at = geos[insts[inst].id.x].normal;
+    if !GOING || (insts[inst].id.w >> 8u) == 0u { return ways_by(inst, insts[inst].m0.xyz, insts[inst].m1.xyz, insts[inst].m2.xyz, geos[insts[inst].id.x].normal, k); }
+    let m = moment_now();
+    return between(ways_then(inst, k, u32(m.x)), ways_then(inst, k, u32(m.x) + 1u), m.y);
+}
+
+fn ways_then(inst: u32, k: vec3u, moment: u32) -> Tri {
+    let at = moment_of(insts[inst].id.w >> 8u, moment);
+    let w = ways_by(inst, heap3(at), heap3(at + 4u), heap3(at + 8u), heap[at + 13u], k);
+    let c = tri_then(inst, k, moment);
+    let n = unit(cross(c.b - c.a, c.c - c.a));
+    return Tri(select(n, w.a, dot(w.a, n) > 0.02), select(n, w.b, dot(w.b, n) > 0.02), select(n, w.c, dot(w.c, n) > 0.02));
+}
+
+fn ways_by(inst: u32, r0: vec3f, r1: vec3f, r2: vec3f, at: u32, k: vec3u) -> Tri {
     // What turns a way is its place's inverse the other way round; how long that is does not matter, only its side.
-    let r0 = insts[inst].m0.xyz;
-    let r1 = insts[inst].m1.xyz;
-    let r2 = insts[inst].m2.xyz;
     let q = select(1., -1., (insts[inst].id.w & FLIPPED) != 0u);
     let c0 = cross(r1, r2) * q;
     let c1 = cross(r2, r0) * q;
@@ -498,7 +579,7 @@ fn step() {
         let floor_ = has(CATCH) && d.z < 0. && o.z > S.catch_z && (S.catch_z - o.z) / d.z < gone;
         if floor_ { gone = (S.catch_z - o.z) / d.z; }
         t.apart += t.parting * min(gone, 1e30);
-        if has(AIR_READY) && in_ == 0u { air_met(gone); }
+        if AIRY && has(AIR_READY) && in_ == 0u { air_met(gone); }
         lamps_met(gone);
         if floor_ {
             let at = o + d * gone;
@@ -723,12 +804,12 @@ fn step() {
         }
         if after == LOOK { from_ = off(p.at, p.ng); }
         if most(much) > 0. {
-            var open = unblocked(from_, way, reaches, has(CAUSTICS) && after != LOOK);
-            if most(open.left) > 0. && has(HAZE) { open.left *= air_lets(from_, way, reaches); }
+            var lets = unblocked(from_, way, reaches, has(CAUSTICS) && after != LOOK);
+            if AIRY && most(lets.left) > 0. && has(HAZE) { lets.left *= air_lets(from_, way, reaches); }
             if after == LOOK {
-                out.shade += vec2f(much.x * lum(open.left), much.x) * lum(t.keep);
+                out.shade += vec2f(much.x * lum(lets.left), much.x) * lum(t.keep);
             } else {
-                let l = t.keep * much * open.left * select(sole, 1., open.glass);
+                let l = t.keep * much * lets.left * select(sole, 1., lets.glass);
                 out.light += select(l, dimmed(l, S.clamp_), dims);
             }
         }

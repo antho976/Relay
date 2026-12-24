@@ -30,7 +30,7 @@ pub struct Shot {
 }
 
 /// What the paths brought, a pixel each, before it is cleaned.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Film {
     pub size: [usize; 2],
     pub light: Vec<V3>,

@@ -19,6 +19,7 @@ use rayon::prelude::*;
 use relay_mesh::math::{add, dot, len, mul, sub, unit, Xf, V3};
 use relay_mesh::{Data, Domain, Mesh};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -561,15 +562,13 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
             let moments: Vec<&[Thing]> = moments.iter().map(|m| &m[..]).collect();
             let shot = Shot { size: ask.size, samples: ask.samples, noise: ask.noise, until: Some(until), seed: ask.seed, rules, exposure, clean: ask.denoise };
             // The card draws it where it can; where not, the processor all of it.
-            let by_card = if !ask.gpu { Err(String::new()) } else if !ask.mood.motes.is_empty() {
-                Err("it has motes".into())
-            } else if ask.relief.is_some() {
-                Err("it has a relief".into())
-            } else {
-                gpu::film(&gpu::Job { moments: &moments, least, air: &air, lights: &lights, world: &world, catch, eye, shot: &shot, pool: (!ask.exact).then_some((mid, r)), glow: ask.glow })
+            let by_card = if !ask.gpu { Err(String::new()) } else {
+                let asks: Vec<mood::Hangs> = ask.mood.motes.iter().flat_map(|m| m.asks(ask.size.map(|s| s as usize), all, ask.part, r, c.time)).collect();
+                gpu::film(&gpu::Job { moments: &moments, least, air: &air, lights: &lights, world: &world, catch, eye, shot: &shot, pool: (!ask.exact).then_some((mid, r)), glow: ask.glow, motes: &asks, relief: ask.relief.map(|_| span) })
+                    .map(|d| (asks.iter().zip(&d.motes).filter_map(|(a, m)| Some(((a.which, a.seed), (*m)?))).collect::<HashMap<_, _>>(), d))
             };
-            let (mut film, bytes, relief, by, mut told, moves, scene) = match by_card {
-                Ok(d) => (d.film, d.bytes, None, None, d.notes, d.moves, None),
+            let (mut film, bytes, relief, by, mut told, moves, sees) = match by_card {
+                Ok((motes, d)) => (d.film, d.bytes, d.relief, None, d.notes, d.moves, Sees::Known(motes)),
                 Err(why) => {
                     let mut scene = Scene::over(&moments, least, lights, world.clone(), catch);
                     if !air.is_empty() {
@@ -581,7 +580,7 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
                     }
                     let film = develop(&scene, eye, &shot, ask.glow);
                     let relief = ask.relief.map(|_| Relief::of(&scene, eye, ask.size, ask.seed, span));
-                    (film, scene.bytes(), relief, Some(why), std::mem::take(&mut scene.notes), scene.moves(), Some(scene))
+                    (film, scene.bytes(), relief, Some(why), std::mem::take(&mut scene.notes), scene.moves(), Sees::Scene(Box::new(scene)))
                 }
             };
             if open > 0. && !moves && eye.goes.is_none() {
@@ -592,11 +591,11 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
                 let on = ring.as_ref().map_or_else(|| add(mid, mul(eye.up, r * 0.3)), |r| r.2);
                 b.under(&mut film, all.see(on), ask.whole, ask.part);
             }
-            if let Some(mut scene) = scene {
-                for m in &ask.mood.motes {
-                    m.over(&mut film, &scene, all, ask.part, r, c.time);
-                }
-                scene.done();
+            for m in &ask.mood.motes {
+                m.over(&mut film, &|m| sees.mote(m), all, ask.part, r, c.time);
+            }
+            if let Sees::Scene(mut s) = sees {
+                s.done();
             }
             if ask.bloom > 0. {
                 film.bloom(ask.bloom, exposure, ask.whole[0].max(ask.whole[1]));
@@ -685,6 +684,21 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
         }
     }
     Ok(Drawn { print: sheet, glow: glows, relief: reliefs, sheet: Some(v), film: Vec::new(), report })
+}
+
+/// What can tell in what light a mote hangs: the scene, or what the card said of each.
+enum Sees {
+    Scene(Box<Scene>),
+    Known(HashMap<(u32, u32), mood::Mote>),
+}
+
+impl Sees {
+    fn mote(&self, m: &mood::Hangs) -> Option<mood::Mote> {
+        match self {
+            Sees::Scene(s) => s.mote(m),
+            Sees::Known(all) => all.get(&(m.which, m.seed)).copied(),
+        }
+    }
 }
 
 /// Who drew it, and where that was not the card though it was let to, why.

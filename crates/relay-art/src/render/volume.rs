@@ -824,3 +824,43 @@ impl Scene {
         air.ready = true;
     }
 }
+
+/// A room without its light: how many places each way, where it begins, and how many of them a metre has.
+#[cfg(feature = "gpu")]
+pub(super) type Places = ([usize; 3], V3, V3);
+
+/// A cloud where it hangs, before any light is found, as the graphics card takes it ([`super::gpu`]).
+#[cfg(feature = "gpu")]
+pub(super) struct Bare<'a> {
+    pub puff: &'a Puff,
+    pub soft: (&'a [f32], [usize; 3]),
+    pub ends: [V3; 2],
+    pub step: f32,
+    /// Its fine room, and its two coarse ones.
+    pub eye: Places,
+    pub coarse: Places,
+    pub fire: Option<(usize, &'a Flame)>,
+}
+
+#[cfg(feature = "gpu")]
+impl Air {
+    pub(super) fn haze(&self) -> Option<(&Haze, Places)> {
+        self.haze.as_ref().map(|h| (h, (self.lamps.n, self.lamps.lo, self.lamps.per)))
+    }
+
+    pub(super) fn clouds(&self) -> impl ExactSizeIterator<Item = Bare<'_>> {
+        let places = |r: &Room| (r.n, r.lo, r.per);
+        self.hung.iter().map(move |h| Bare { puff: &h.puff, soft: (&h.soft, h.soft_n), ends: [h.lo, h.hi], step: h.step, eye: places(&h.eye), coarse: places(&h.lamps), fire: h.fire.as_ref().map(|(i, f)| (*i, &**f)) })
+    }
+
+    /// The whirls its billows are of, and how fine it is worked out.
+    pub(super) fn stir(&self) -> (&[[f32; 4]], f32) {
+        (self.stir.cells(), self.fine)
+    }
+
+    /// How many times over its light is thrown on.
+    pub(super) fn rounds(&self) -> usize {
+        let haze = self.haze.as_ref().map_or(0., |h| -h.lets(sub(h.mid, [h.reach, 0., 0.]), [1., 0., 0.], f32::MAX).max(1e-9).ln());
+        (3. + 2. * self.hung.iter().fold(haze, |a, h| a.max(h.puff.thick * h.puff.cloud.step * h.puff.size * 40.))).min(28.) as usize
+    }
+}
