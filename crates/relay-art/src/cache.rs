@@ -86,16 +86,6 @@ struct Held<V> {
     held: usize,
 }
 
-impl<V> Held<V> {
-    /// Takes out what was used longest ago.
-    fn oldest(&mut self) -> Option<Arc<V>> {
-        let oldest = *self.map.iter().min_by_key(|(_, e)| e.used)?.0;
-        let e = self.map.remove(&oldest)?;
-        self.held -= e.bytes;
-        Some(e.value)
-    }
-}
-
 /// A map that forgets what was used longest ago once it holds more than `cap` bytes. It is one of the stores that
 /// [`crate::keep`] holds within one limit together.
 pub struct Lru<V> {
@@ -114,10 +104,15 @@ impl<V: Send + Sync> crate::keep::Store for Mutex<Held<V>> {
         open(self).map.values().map(|e| e.used).min()
     }
 
-    fn drop_oldest(&self) {
+    fn drop_before(&self, at: u64) -> usize {
         // Freed once the store is open to others again.
-        let gone = open(self).oldest();
-        drop(gone);
+        let gone: Vec<Entry<V>> = {
+            let mut h = open(self);
+            let gone: Vec<Entry<V>> = h.map.extract_if(|_, e| e.used < at).map(|x| x.1).collect();
+            h.held -= gone.iter().map(|e| e.bytes).sum::<usize>();
+            gone
+        };
+        gone.len()
     }
 }
 
@@ -151,7 +146,10 @@ impl<V: Send + Sync + 'static> Lru<V> {
         }
         h.held += bytes;
         while h.held > self.cap && h.map.len() > 1 {
-            h.oldest();
+            let oldest = *h.map.iter().min_by_key(|(_, e)| e.used).map(|(k, _)| k).expect("non-empty");
+            if let Some(e) = h.map.remove(&oldest) {
+                h.held -= e.bytes;
+            }
         }
     }
 

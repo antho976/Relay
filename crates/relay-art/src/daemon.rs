@@ -125,7 +125,7 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
         let program = std::env::current_exe().ok().map(|p| p.to_string_lossy().trim_end_matches(" (deleted)").to_string()).map(PathBuf::from);
         let stamp = program.as_deref().and_then(program_stamp);
         let mut given = 0;
-        let mut left = 0;
+        let mut late = 0;
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_secs(2).min(idle));
             if stamp.is_some() && program.as_deref().and_then(program_stamp) != stamp {
@@ -134,11 +134,11 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
             let quiet = started.elapsed().as_secs().saturating_sub(last.load(Ordering::Relaxed));
             // Done for now: what the last calls used goes back to the machine, once.
             let at = last.load(Ordering::Relaxed);
-            // And again when more was let go of with no call: what pictures are made of goes 90 s after the last one.
-            let live = crate::keep::live().unwrap_or(0);
-            if busy.load(Ordering::Relaxed) == 0 && quiet >= 3 && (at != given || live + (32 << 20) < left) {
+            // And once more after what pictures are made of went too, 90 s after the last one (`render/keep.rs`).
+            if busy.load(Ordering::Relaxed) == 0 && (quiet >= 3 && at != given || quiet >= 100 && at != late) {
                 give_back();
-                (given, left) = (at, live);
+                given = at;
+                if quiet >= 100 { late = at }
             }
             if busy.load(Ordering::Relaxed) == 0 && (quiet >= idle.as_secs() || stale()) {
                 let _ = std::fs::remove_file(&socket);
@@ -147,10 +147,20 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
         });
     }
     let calls = Arc::new(std::sync::Mutex::new(crate::keep::Calls::default()));
-    let (most, all) = (opts.keep_bytes, opts.cache_bytes.max(opts.keep_bytes));
+    // What is let go of after a call goes on a thread of its own, so that nobody waits for it. What calls are at
+    // work with counts too, so while others are at work the limit is a larger one.
+    let (done, after) = std::sync::mpsc::channel::<(bool, Vec<u64>)>();
+    {
+        let (most, all) = (opts.keep_bytes, opts.cache_bytes.max(opts.keep_bytes));
+        std::thread::spawn(move || while let Ok(mut last) = after.recv() {
+            while let Ok(next) = after.try_recv() { last = next }
+            let (others, steps) = last;
+            crate::keep::within(if others { all } else { most }, &steps);
+        });
+    }
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
-        let (service, last, busy, socket, calls) = (service.clone(), last.clone(), busy.clone(), opts.socket.clone(), calls.clone());
+        let (service, last, busy, socket, calls, done) = (service.clone(), last.clone(), busy.clone(), opts.socket.clone(), calls.clone(), done.clone());
         last.store(started.elapsed().as_secs(), Ordering::Relaxed);
         std::thread::spawn(move || {
             let Ok(write) = stream.try_clone() else { return };
@@ -181,10 +191,10 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
                 last.store(started.elapsed().as_secs(), Ordering::Relaxed);
                 let gone = writeln!(write, "{answer}").and_then(|_| write.flush()).is_err();
                 drop(answer);
-                // With the answer out nobody waits for this. What other calls are at work with counts too, so while there
-                // are any the limit is a larger one.
-                let hand = calls.lock().unwrap_or_else(|e| e.into_inner()).after(&on, from);
-                crate::keep::within(if others { all } else { most }, hand);
+                let mut calls = calls.lock().unwrap_or_else(|e| e.into_inner());
+                let hand = calls.after(&on, from);
+                let _ = done.send((others, calls.steps(hand)));
+                drop(calls);
                 if gone {
                     break;
                 }
