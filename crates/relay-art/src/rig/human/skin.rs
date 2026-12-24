@@ -228,9 +228,20 @@ impl Skin {
     /// Joins `o` to it: the rims that both have near a plane are sewn to each other, each to the one
     /// it lies along. `s`: how far from that plane a point is; `near`: how near the rims are.
     pub fn sew(&mut self, o: &Skin, s: &(dyn Fn(V3) -> f32 + Sync), near: f32) -> Result<(), String> {
-        let (mine, mut theirs) = (self.loops(s, near), o.loops(s, near));
-        if mine.is_empty() || mine.len() != theirs.len() {
-            return Err(if mine.is_empty() || theirs.is_empty() { "two parts of the body do not meet".into() } else { "two parts of the body meet in rims that do not match".into() });
+        let (mut mine, mut theirs) = (self.loops(s, near), o.loops(s, near));
+        if mine.is_empty() || theirs.is_empty() { return Err("two parts of the body do not meet".into()) }
+        let ring = |l: &[Vec<u32>]| l[0][0] == l[0][l[0].len() - 1];
+        let mut plain;
+        let mut o = o;
+        if mine.len() != theirs.len() || mine.len() == 1 && ring(&mine) != ring(&theirs) {
+            // A fold that only grazes the plane has a rim in one of the two and none in the other: each is closed by itself, and
+            // the long ones, which go round the whole limb, are sewn.
+            plain = o.clone();
+            self.cap_loose(s, near);
+            plain.cap_loose(s, near);
+            o = &plain;
+            (mine, theirs) = (self.loops(s, near), o.loops(s, near));
+            if mine.len() != 1 || theirs.len() != 1 { return Err("two parts of the body meet in rims that do not match".into()) }
         }
         let base = self.at.len() as u32;
         self.at.extend(&o.at);
