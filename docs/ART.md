@@ -492,6 +492,27 @@ along lines, with every corner of it laid out flat as it is drawn, so ornament a
 - **Where it wears.** What a hand holds, a chape that drags and the lip of a hasp say so in a point layer (`mark:use`), which the ready materials wear
   first; an edge in the shelter of something else wears last.
 
+## Weapons
+
+Beside the swords, `forge.axe`, `mace`, `hammer`, `spear`, `halberd`, `dagger`, `bow`, `arrow`, `crossbow`, `staff` and `shield` (`src/forge/arms/`,
+`star_arms.rs`; `relay-art spec weapons` is the whole API) make 54 kinds of weapon, each a kit in one call, each plain, fine or ornate (`dress=`).
+Nine lines make one that is ready for a game: the call, an asset, `texture(forge.paint(kit))` and `done(lods=[.4, .12])`.
+
+- **How they are drawn** (`body.rs`). A head is a plate between two outlines: its thickness falls to a ground bevel of its own material (`Edge`) and
+  ends a few tenths of a millimetre thick; sides that cut nothing are eased. Hafts, limbs and shafts are sections along a line. Every corner is laid
+  out flat as it is drawn, as a sword's is, and what a panel has room for says so, which is where `engrave=` goes.
+- **Dress** changes what is on it, never what it is: iron, bare wood and hammer marks; then collars, langets and brass; then gold let into the steel,
+  a carved haft, pearls and stones. Outline, reach and grip stay, so one set of clips and hit shapes does for all three.
+- **Paint** (`forge.paint`) is a dict for `texture()` by the weapon's kind and dress, so another stuff goes over any one of them with `|`. Wear starts at the
+  edges; what a hand holds is polished; a shield's boards each have a tone of their own under its device. Its stones are no picture but a stuff light goes through.
+- **Where hands go.** The strong hand is always at the origin. `forge.grips` gives that and every other place by name (the other hand, nock, rest, tip,
+  strike, muzzle), and `forge.rig` makes a socket of each.
+- **What moves** is a part with its pivot where it turns: a bow's three bones a limb and the two halves of its string, a crossbow's limbs, nut, trigger and
+  windlass, an arrow, a stone in a crescent. `forge.moving(kit, name)` is one of them alone, its pivot at the origin; `forge.rig(f, kit)` is all of it on a
+  figure with its clips. A string keeps its length: the turn of the limbs is solved for each key so that its halves meet at the nock.
+- **How heavy.** Plain ones are 1,000 to 20,000 triangles, ornate ones up to 40,000; `detail=` takes that up or down before anything is drawn, and
+  `lods=` after.
+
 ## Animation
 
 A clip is a list of things done in order, each on what is there so far. Turns are degrees from rest

@@ -116,6 +116,14 @@ fn part(g: &Gun, mat: &str, span: &Span) -> Part {
     Part { uv: crate::model::uv_of(&shape), shape, mat: mat.to_string(), inside: None, xf: Xf::IDENTITY, grain: 0, uvscale: 1., wear_all: 0., offset: false, span: span.clone() }
 }
 
+/// The painted materials of a gun by its finish, wear and seed: what `forge.paint` (star_arms.rs) answers when it is given
+/// one. None when it is given anything else.
+pub(crate) fn painted<'v>(args: &Args<'v>, kwargs: &Kw<'v>, heap: Heap<'v>) -> Option<anyhow::Result<Value<'v>>> {
+    let g = gun_of(args.items.first().or_else(|| kwargs.get("gun")).copied()?)?;
+    let paint = || gun_paint::paint(&g, &of(&g)).into_iter().map(|(n, m)| (n, MatValue(m))).collect::<Vec<_>>();
+    Some(bind("paint", &["gun"], 1, &args.items, kwargs).map(|_| heap.alloc(AllocDict(paint()))))
+}
+
 const AO: f64 = 0.04;
 const SHARP: f64 = 50.;
 
@@ -125,13 +133,6 @@ pub fn guns(builder: &mut GlobalsBuilder) {
     fn gun<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<KitValue> {
         let g = read(&bind("gun", N, 0, &args.items, &kwargs)?, eval.heap())?;
         Ok(kit(Thing::Gun(Box::new(g))))
-    }
-
-    /// The painted materials of a gun by its finish, wear and seed, for a.texture(forge.paint(g)). Its glass and lights need none.
-    fn paint<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = bind("paint", &["gun"], 1, &args.items, &kwargs)?;
-        let g = b.get("gun").and_then(gun_of).ok_or_else(|| anyhow::anyhow!("paint() is for a gun: forge.paint(forge.gun(\"pistol\"))"))?;
-        Ok(eval.heap().alloc(AllocDict(gun_paint::paint(&g, &of(&g)).into_iter().map(|(n, m)| (n, MatValue(m))).collect::<Vec<_>>())))
     }
 }
 
