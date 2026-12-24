@@ -1,11 +1,11 @@
 //! One groom made on a figure as it stands: roots spread, guides combed, strands told which they go by.
 
 use super::coat::Coat;
-use super::comb::{round, Combing, Guide, ROW, WISP};
+use super::comb::{parted, round, Combing, Guide, ROW, WISP};
 use super::head::{Head, Near, Seed, Skin};
 use super::land::{is_hairy, Land};
 use super::style::Comb;
-use super::{chance, ease, luck, Groom, GroomRecipe, Root, Stir, MOST};
+use super::{chance, ease, luck, mix, Groom, GroomRecipe, Root, Stir, MOST};
 use crate::rig::moved::plain;
 use crate::rig::{globals, hang_on, Figure, Hang};
 use rayon::prelude::*;
@@ -48,6 +48,12 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
         }
         Skin::new(bare, may, |p| {
             let mut much = if s.is_scalp() { if r.lines.is_empty() || head.face().is_some() { head.scalp(p) } else { 1. } } else if matches!(s.comb, Comb::Lash) { 0. } else { head.grows(&r.kind, p) };
+            // Closer along a parting and behind the hairline, where one looks into it.
+            if s.comb == Comb::Part && r.lines.is_empty() && much > 0. {
+                let l = head.l(p);
+                let open = ease((1.9 - (l[0] - parted(&s, l)).abs()) / 0.8) * ease((6. - l[1]) / 2.) * ease((l[2] - 5.) / 2.);
+                much *= mix(0.7, 1., open.max(ease((2.6 - head.above(p)) / 1.) * ease((-2. - l[1]) / 2.)));
+            }
             // A crest, no more than a hand wide.
             if s.comb == Comb::Up { much *= 1. - ease((head.l(p)[0].abs() - 1.7) / 0.7) }
             if s.comb == Comb::Rows { much *= 1. - ease((between_rows(head.l(p)) - 0.62) / 0.2) }
@@ -143,7 +149,7 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     let sides: Vec<Option<u32>> = own.par_iter().enumerate().map(|(i, x)| own_of(i, x.at)).collect();
     let of_small = if ropes { Vec::new() } else { nearest(&little, &own.iter().zip(&sides).map(|(x, g)| (x.at, *g)).collect::<Vec<_>>()) };
     let blunt = s.cut < 50.;
-    let drawn = s.is_scalp() && matches!(s.comb, Comb::Knot(_) | Comb::Back | Comb::Rows);
+    let drawn = matches!(s.comb, Comb::Knot(_) | Comb::Back | Comb::Rows) || s.is_scalp() && !blunt && s.long > 12. && !ropes;
     let mut roots: Vec<Root> = own.par_iter().enumerate().map(|(i, x)| {
         let g = sides[i];
         let i = i as u32;
@@ -162,11 +168,12 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
         if o.loose && !blunt { o.long *= 0.55 + 0.45 * luck(r.seed, i, 62) }
         // One that hangs in the face by itself ends in a few hairs, not in a brush.
         if g.is_some_and(|g| g >= WISP) && !matches!(s.comb, Comb::Rows) { o.long *= 1. - 0.6 * luck(r.seed, i, 67) }
-        // Thinner at the edge of where it grows; and where the rest is drawn back, some there are too short to go with it.
-        let inner = ease(x.much * 1.2);
+        // Thinner at the edge of where it grows, and of what is long some there is too short to go with the rest.
+        let inner = ease(x.much * 1.45);
         o.wide = (1. + 0.22 * chance(r.seed, i, 63)).max(0.4) * (0.55 + 0.45 * inner);
-        if drawn && luck(r.seed, i, 68) < 0.55 * (1. - inner) {
-            (o.long, o.loose) = ((1.2 + 3. * luck(r.seed, i, 69)) / s.long.max(8.), true);
+        if drawn && luck(r.seed, i, 68) < 0.6 * (1. - inner) {
+            let most = if matches!(s.comb, Comb::Part) { 1.1 } else { 2.4 };
+            (o.long, o.loose) = ((0.5 + most * luck(r.seed, i, 69)) / s.long.max(8.), true);
             o.wide *= 0.75;
         }
         o

@@ -31,8 +31,8 @@ pub(super) fn combed(store: &mut Store, card: (&wgpu::Device, &wgpu::Queue), hai
     let mut words: Vec<u32> = Vec::new();
     for (k, table) in &kinds {
         let at = store.list(card.0, card.1, bytemuck::cast_slice(table))?.0;
-        words.extend(k.iter().map(|x| x.to_bits()));
-        words.extend([at, 0, 0, 0]);
+        words.extend(k[..24].iter().map(|x| x.to_bits()));
+        words.extend([at, k[24].to_bits(), 0, 0]);
     }
     for (i, k) in kinds.iter().enumerate() {
         words[i * 28 + 3] = k.0[3] as u32;

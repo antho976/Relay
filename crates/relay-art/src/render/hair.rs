@@ -114,11 +114,14 @@ pub struct Lobes {
     s: f32,
     round: f32,
     tilt: [[f32; 2]; 3],
+    /// How much of what a smooth hair would throw off its outside this one does: its scales let the rest in.
+    glance: f32,
 }
 
 const IOR: f32 = 1.55;
 /// How much of a colour's strength one hair has of what a head of them is to have.
 const STAIN: f32 = 0.84;
+const GLANCE: f32 = 0.5;
 const DARKS: usize = 40;
 const SLANTS: usize = 12;
 
@@ -184,7 +187,7 @@ impl Lobes {
         let mut tilt = [[0f32; 2]; 3];
         tilt[0] = [2f32.to_radians().sin(), 2f32.to_radians().cos()];
         for i in 1..3 { let [a, b] = tilt[i - 1]; tilt[i] = [2. * b * a, b * b - a * a] }
-        Lobes { v: [v0, 0.25 * v0, 4. * v0, 4. * v0], s: s.max(0.01), round: 1., tilt }
+        Lobes { v: [v0, 0.25 * v0, 4. * v0, 4. * v0], s: s.max(0.01), round: 1., tilt, glance: 1. }
     }
 
     /// Of the light a hair met at `h` gives: how much by its outside, through it, and back round its inside, and the rest.
@@ -197,10 +200,11 @@ impl Lobes {
         let cos_gt = (1. - sin_gt * sin_gt).max(0.).sqrt();
         let go: V3 = dark.map(|d| (-d * 2. * cos_gt / cos_t.max(1e-4)).exp());
         let f = fresnel(cos_o * cos_g);
-        let a1 = go.map(|t| (1. - f) * (1. - f) * t);
+        let off = f * self.glance;
+        let a1 = go.map(|t| (1. - off) * (1. - f) * t);
         let a2: V3 = std::array::from_fn(|k| a1[k] * go[k] * f);
         let rest: V3 = std::array::from_fn(|k| a2[k] * f * go[k] / (1. - go[k] * f).max(1e-4));
-        ([[f; 3], a1, a2, rest], h.clamp(-1., 1.).asin(), sin_gt.asin())
+        ([[off; 3], a1, a2, rest], h.clamp(-1., 1.).asin(), sin_gt.asin())
     }
 
     /// The slant light comes out at for each part, by its scales.
@@ -309,7 +313,7 @@ impl Lobes {
 /// mean, and not mustard in its shade, one hair has a little less of it.
 fn darkness(c: V3, uneven: f32, thin: f32) -> V3 {
     let l = lum(c).max(1e-6);
-    let c = mul(c.map(|x| (x.max(0.) / l).powf(STAIN) * l), 0.5 + 0.5 * l);
+    let c = mul(c.map(|x| (x.max(0.) / l).powf(STAIN) * l), 0.6 + 0.4 * l);
     let k = darkens(uneven, thin);
     c.map(|c| (c.clamp(0.002, 0.985).ln() / k).powi(2))
 }
@@ -330,6 +334,8 @@ impl Kind {
         let uneven = (0.32 * (1. - 0.45 * look.wet)).clamp(0.12, 0.6);
         let mut lobes = Lobes::new(rough, uneven);
         lobes.round = uneven;
+        // As much as all of it, and light brown hair is grey wherever it is lit.
+        lobes.glance = mix(GLANCE * look.shine, 1., look.wet).clamp(0., 1.);
         Kind { table: lobes.table(), lobes, look: look.clone(), thin }
     }
 
@@ -552,22 +558,23 @@ impl Comb {
         Hair { nodes, packs, own: self.own, kinds: self.kinds, grid: self.grid, exact }
     }
 
-    /// As the shader reads it (gpu/wgsl/hair.wgsl): its parts, two words a strand, twenty-four numbers and a table a kind, and
+    /// As the shader reads it (gpu/wgsl/hair.wgsl): its parts, two words a strand, twenty-five numbers and a table a kind, and
     /// how dense it is.
     #[cfg(feature = "gpu")]
     #[allow(clippy::type_complexity)]
-    pub(super) fn lists(&self) -> (&[Part], Vec<[u32; 2]>, Vec<([f32; 24], Vec<[f32; 4]>)>, Dense<'_>) {
+    pub(super) fn lists(&self) -> (&[Part], Vec<[u32; 2]>, Vec<([f32; 25], Vec<[f32; 4]>)>, Dense<'_>) {
         let own = self.own.par_iter().map(|o| { let (streak, gray, bright) = o.tint.parts(); [o.groom as u32 | (streak as u32) << 16 | (gray as u32) << 17, bright.to_bits()] }).collect();
         let kinds = self.kinds.iter().map(|k| {
             let l = &k.look;
             let has = l.root.is_some() as u32 | (l.tip.is_some() as u32) << 1 | (l.streak.is_some() as u32) << 2 | (l.glow.is_some() as u32) << 3;
             let (root, tip, streak, glow) = (l.root.unwrap_or_default(), l.tip.unwrap_or_default(), l.streak.map_or([0.; 3], |s| s.0), l.glow.unwrap_or_default());
-            let mut out = [0f32; 24];
+            let mut out = [0f32; 25];
             for (at, c, x) in [(0, l.color, has as f32), (4, root, 1. - 0.55 * l.wet), (8, tip, k.lobes.s), (12, streak, darkens(k.lobes.round, k.thin)), (16, glow.0, glow.1)] {
                 out[at..at + 3].copy_from_slice(&c);
                 out[at + 3] = x;
             }
-            out[20..].copy_from_slice(&k.lobes.v);
+            out[20..24].copy_from_slice(&k.lobes.v);
+            out[24] = k.lobes.glance;
             (out, k.table.iter().map(|s| [s.on, s.back, s.on_wide, s.back_wide]).collect())
         }).collect();
         (&self.parts, own, kinds, Dense { lo: self.grid.lo, cell: self.grid.cell, n: self.grid.n, at: &self.grid.at, open: &self.grid.open })

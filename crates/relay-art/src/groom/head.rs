@@ -51,6 +51,15 @@ impl Usually {
         Some(Usual { at: [x[0].abs(), x[1], x[2]], lip: x[3], lid: x[4], ear: x[5] })
     }
 
+    /// The box round what is ear on both sides, its places by `at` and `cm`, their sideways way without its sign.
+    fn ears(&self, at: V3, cm: f32) -> Option<(V3, V3)> {
+        let own = self.tree.triangles().iter().zip(&self.of).filter(|(_, m)| m.iter().all(|m| m[5] > 0.5)).flat_map(|(t, _)| t.iter());
+        own.map(|p| { let l = mul(sub(*p, at), 1. / cm); [l[0].abs(), l[1], l[2]] }).fold(None, |b, l| {
+            let (lo, hi): (V3, V3) = b.unwrap_or((l, l));
+            Some((std::array::from_fn(|k| lo[k].min(l[k])), std::array::from_fn(|k| hi[k].max(l[k]))))
+        })
+    }
+
     /// Where the lashes stand on one lid of the eye at `eye`, from its inner corner to the outer: the front of its rim.
     fn rim(&self, eye: V3, low: bool, reach: f32) -> Vec<V3> {
         const FRONT: f32 = 0.33;
@@ -82,6 +91,8 @@ pub struct Head {
     /// The face human() made, and how far it has been lifted since.
     face: Option<(Face, V3)>,
     usual: Option<Usually>,
+    /// The box round its ears, in its centimetres, both as if on the left.
+    pub ears: Option<(V3, V3)>,
     /// How much of a man's brows it has.
     pub brows: f32,
 }
@@ -95,7 +106,9 @@ impl Head {
             let face = crate::rig::human::face(h)?;
             let was = h.bones()?.iter().find(|b| b.0 == "head").map_or([0.; 3], |b| b.2);
             let lift = j.map_or([0.; 3], |j| sub(g[j].t, was));
-            return Ok(Head { at: add(face.at, lift), cm: [face.cm; 3], size: face.cm, face: Some((face, lift)), usual: Usually::new(bare), brows: h.masc as f32 * (1. - 0.7 * h.young()) });
+            let (at, usual) = (add(face.at, lift), Usually::new(bare));
+            let ears = usual.as_ref().and_then(|u| u.ears(at, face.cm));
+            return Ok(Head { at, cm: [face.cm; 3], size: face.cm, face: Some((face, lift)), usual, ears, brows: h.masc as f32 * (1. - 0.7 * h.young()) });
         }
         let j = j.ok_or("no bone named head: hair needs one, or on= a material it grows on, or lines=")?;
         let own: Vec<V3> = bare.mesh.positions.iter().zip(&bare.skin).filter(|(_, h)| h.iter().filter(|x| x.0 as usize == j).map(|x| x.1).sum::<f32>() > 0.6).map(|(p, _)| *p).collect();
@@ -108,11 +121,11 @@ impl Head {
         let span = |k: usize| { let mut v: Vec<f32> = ring.iter().map(|p| p[k]).collect(); v.sort_by(f32::total_cmp); if v.is_empty() { (foot[k] - 8. * up, foot[k] + 8. * up) } else { (v[0], v[v.len() - 1]) } };
         let ((x0, x1), (y0, y1)) = (span(0), span(1));
         let cm = [((x1 - x0) / 14.8).clamp(0.5 * up, 2. * up), ((y1 - y0) / 19.4).clamp(0.5 * up, 2. * up), up];
-        Ok(Head { at: [(x0 + x1) / 2., y0 + 9.3 * cm[1], foot[2] + 11.7 * up], cm, size: (cm[0] * cm[1] * cm[2]).cbrt(), face: None, usual: None, brows: 0.5 })
+        Ok(Head { at: [(x0 + x1) / 2., y0 + 9.3 * cm[1], foot[2] + 11.7 * up], cm, size: (cm[0] * cm[1] * cm[2]).cbrt(), face: None, usual: None, ears: None, brows: 0.5 })
     }
 
     /// A stand-in for what has no head: `size` is the length of its centimetre.
-    pub fn none(at: V3, size: f32) -> Head { Head { at, cm: [size; 3], size, face: None, usual: None, brows: 0.5 } }
+    pub fn none(at: V3, size: f32) -> Head { Head { at, cm: [size; 3], size, face: None, usual: None, ears: None, brows: 0.5 } }
 
     pub fn l(&self, p: V3) -> V3 { std::array::from_fn(|k| (p[k] - self.at[k]) / self.cm[k]) }
 
@@ -125,7 +138,13 @@ impl Head {
 
     /// 1 where the hair of a head grows, less at its edge, 0 beyond.
     pub fn scalp(&self, p: V3) -> f32 {
-        if self.usual.is_some() { return self.usual(p).map_or(0., |u| growth::scalp(u.at, u.ear)) }
+        if self.usual.is_some() {
+            // Its edge is no drawn line.
+            return self.usual(p).map_or(0., |u| {
+                let off = 0.4 * super::drift(mul(u.at, 0.7), 51)[0] + 0.25 * super::drift(mul(u.at, 2.1), 52)[0];
+                growth::scalp([u.at[0], u.at[1], u.at[2] + off], u.ear)
+            });
+        }
         if let Some((f, up)) = &self.face { return FaceIs::Scalp.at(f, sub(p, *up)) }
         let l = self.l(p);
         let ear = (l[0].abs() - 7.9) / 0.4;

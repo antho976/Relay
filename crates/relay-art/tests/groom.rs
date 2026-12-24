@@ -303,3 +303,19 @@ fn hair_that_hangs_in_the_face_ends_in_few() {
     let (lo, hi) = long.iter().fold((f32::MAX, 0f32), |a, x| (a.0.min(*x), a.1.max(*x)));
     assert!(lo < 0.55 * hi, "{lo} {hi}");
 }
+
+/// Long hair falls down the back, and a part of it before each shoulder; its parting is no groove.
+#[test]
+fn long_hair_falls_behind_and_before_the_shoulders() {
+    for cut in ["long", "wavy"] {
+        let f = head(&format!("f.hair(\"{cut}\")"));
+        let g = f.grooms.iter().find(|g| g.kind == cut).unwrap();
+        let s = g.strands(&g.posed(None, g.points()), 40);
+        let neck = f.rest()[f.joints.iter().position(|j| j.name.ends_with("head")).unwrap()].t[1];
+        let ends: Vec<V3> = s.at.chunks_exact(s.n).filter(|p| p[0][2] - p[s.n - 1][2] > 0.25).map(|p| p[s.n - 1]).collect();
+        let share = |on: &dyn Fn(&V3) -> bool| ends.iter().filter(|p| on(p)).count() as f32 / ends.len() as f32;
+        let back = share(&|p| p[1] > neck);
+        let (left, right) = (share(&|p| p[1] < neck && p[0] > 0.), share(&|p| p[1] < neck && p[0] < 0.));
+        assert!((0.5..0.9).contains(&back) && left > 0.05 && right > 0.05, "{cut}: {back} behind, {left} and {right} before");
+    }
+}

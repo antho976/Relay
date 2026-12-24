@@ -102,7 +102,7 @@ const STAIN = 0.84;
 fn darkness(kind: u32, c: vec3f) -> vec3f {
     let l = max(lum(c), 1e-6);
     let own = pow(max(c, vec3f(0.)) / l, vec3f(STAIN)) * l;
-    let d = log(clamp(own * (0.5 + 0.5 * l), vec3f(0.002), vec3f(0.985))) / f(kind + 15u);
+    let d = log(clamp(own * (0.6 + 0.4 * l), vec3f(0.002), vec3f(0.985))) / f(kind + 15u);
     return d * d;
 }
 
@@ -278,9 +278,10 @@ fn lobes(cos_o: f32, sin_o: f32) -> Lobes {
     let cos_gt = sqrt(max(1. - sin_gt * sin_gt, 0.));
     let go = exp(-hs.dark * 2. * cos_gt / max(cos_t, 1e-4));
     let f_ = hair_fresnel(cos_o * cos_g);
-    let a1 = go * ((1. - f_) * (1. - f_));
+    let off = f_ * f(hs.kind + 25u);
+    let a1 = go * ((1. - off) * (1. - f_));
     let a2 = a1 * go * f_;
-    return Lobes(array<vec3f, 4>(vec3f(f_), a1, a2, a2 * f_ * go / max(1. - go * f_, vec3f(1e-4))), asin(clamp(hs.h, -1., 1.)), asin(sin_gt));
+    return Lobes(array<vec3f, 4>(vec3f(off), a1, a2, a2 * f_ * go / max(1. - go * f_, vec3f(1e-4))), asin(clamp(hs.h, -1., 1.)), asin(sin_gt));
 }
 
 /// The slant light comes out at for each part, by its scales: they stand off by two degrees, toward the tip.
