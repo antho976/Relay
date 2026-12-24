@@ -139,11 +139,12 @@ const MAT: &[&str] = &["like", "color", "rough", "metal", "coat", "coat_rough", 
 pub struct Sources<'a> {
     /// One of the worktree, by its path.
     pub picture: &'a dyn Fn(&str) -> Res<Arc<Picture>>,
-    /// A tile of the recipe, by its name: its pictures in the order of [`MatAsk::maps`], and its side in metres.
+    /// A tile of the recipe, by its name: its pictures in the order of [`MatAsk::maps`], its side in metres,
+    /// and the fine tiles over it.
     pub tile: &'a dyn Fn(&str) -> Res<Tiled>,
 }
 
-pub type Tiled = ([Option<Arc<Picture>>; 4], f32);
+pub type Tiled = ([Option<Arc<Picture>>; 4], f32, Option<Arc<crate::tex::grain::Laid>>);
 
 impl MatAsk {
     fn read(v: &Value, what: &str) -> Res<MatAsk> {
@@ -230,12 +231,13 @@ impl MatAsk {
         let scale = self.uvscale.unwrap_or(1.);
         if let Some(t) = &self.tile {
             // What is said goes over it: a colour or a roughness of one's own, on its bumps.
-            let ([color, normal, orm, emit], metres) = (from.tile)(t)?;
+            let ([color, normal, orm, emit], metres, grain) = (from.tile)(t)?;
             let lay = |p: Option<Arc<Picture>>| p.map(|p| Laid::plain(p, scale / metres.max(1e-6)));
             if !new_look {
                 (o.color_map, o.color) = (lay(color), [1.; 3]);
             }
             o.normal_map = lay(normal).map(|l| (l, 1.));
+            o.grain = grain.map(|g| (g, scale / metres.max(1e-6)));
             if self.rough.is_none() && self.metal.is_none() && self.like.is_none() {
                 (o.orm_map, o.rough, o.metal) = (lay(orm), 1., 1.);
             }

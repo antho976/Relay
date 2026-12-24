@@ -4,6 +4,7 @@
 
 use super::bake::{High, Model, Under, NONE};
 use super::field::{Batch, Field, Frame, How, Pattern, Probes, Scene, Small, Worked};
+use super::grain::{self, Mark};
 use super::orn::{self, Place};
 use super::way::{Ground, Laid, Way};
 use super::{Kind, Layer, Paint, Rgb};
@@ -35,6 +36,8 @@ pub struct Ask<'a> {
     pub worked: Vec<(Pattern, Arc<Worked>)>,
     /// The normal map in 16 bits a channel.
     pub deep: bool,
+    /// With the fine tiles' picture: the whole set's pixels a metre.
+    pub grain: Option<f32>,
 }
 
 pub struct Done {
@@ -483,16 +486,28 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
         // Rows go down, green goes up.
         [one(near(-1, 0), near(1, 0)), one(near(0, 1), near(0, -1))]
     };
+    // Which fine tile the coats leave where: looked at in every other pixel of every other row.
+    let grain = ask.grain.filter(|_| coats.iter().any(|l| l.grain.is_some_and(|g| g.0 > 0)));
     let rows = color.par_chunks_mut(side * 3).zip(normal.par_chunks_mut(side * 3 * deep)).zip(orm.par_chunks_mut(side * 3)).zip(glow.par_chunks_mut(if glows { side * 3 } else { 1 })).zip(there.par_chunks_mut(if clear { side } else { 1 }));
-    let sums: Vec<[f64; 4]> = rows.enumerate().map_init(|| (Vec::new(), Vec::new(), Vec::new()), |(m, v, c), (y, ((((color, normal), orm), glow), there))| {
+    let sums: Vec<([f64; 4], Vec<Mark>)> = rows.enumerate().map_init(|| (Vec::new(), Vec::new(), Vec::new()), |(m, v, c), (y, ((((color, normal), orm), glow), there))| {
         let mut sum = [0f64; 4];
+        let mut marks = if grain.is_some() && grain::looked(y) { vec![Mark::default(); side / 2] } else { Vec::new() };
         ctx.row(y, |b, coats, from| {
             let n = b.p.len();
+            // How much of each tile is still to be seen: a coat hides what was under it.
+            let mut lies: Vec<(u8, Vec<f32>)> = if marks.is_empty() { Vec::new() } else { vec![(0, vec![1.; n])] };
             let (mut col, mut rough, mut metal, mut lit) = (vec![[0.21f32; 3]; n], vec![0.6f32; n], vec![0f32; n], vec![[0f32; 3]; n]);
             let mut on = vec![1f32; if clear { n } else { 0 }];
             for l in coats {
-                if l.color.is_none() && l.rough.is_none() && l.metal.is_none() && l.glow.is_none() && l.alpha.is_none() || !cover(l, b, &scene, m) {
+                if l.color.is_none() && l.rough.is_none() && l.metal.is_none() && l.glow.is_none() && l.alpha.is_none() && (l.grain.is_none() || lies.is_empty()) || !cover(l, b, &scene, m) {
                     continue;
+                }
+                if let Some((tile, _)) = l.grain.filter(|_| !lies.is_empty()) {
+                    lies.iter_mut().for_each(|(_, w)| w.iter_mut().zip(m.iter()).for_each(|(w, m)| *w *= 1. - m));
+                    match lies.iter_mut().find(|l| l.0 == tile) {
+                        Some((_, w)) => w.iter_mut().zip(m.iter()).for_each(|(w, m)| *w += m),
+                        None => lies.push((tile, m.clone())),
+                    }
                 }
                 if let Some(p) = &l.color {
                     colour(p, b, &scene, v, c);
@@ -515,6 +530,11 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
                     for ((o, c), m) in lit.iter_mut().zip(c.iter()).zip(m.iter()) {
                         *o = std::array::from_fn(|k| o[k] + (c[k] - o[k]) * m);
                     }
+                }
+            }
+            if !lies.is_empty() {
+                for i in (0..n).filter(|i| grain::looked(from + i)) {
+                    marks[(from + i) / 2] = Mark::of(lies.iter().map(|(t, w)| (*t, w[i])));
                 }
             }
             match &ask.shade { Some(f) => run(f, b, &scene, v), None => { v.clear(); v.resize(n, 1.) } }
@@ -549,9 +569,18 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
                 }
             }
         });
-        sum
+        (sum, marks)
     }).collect();
-    let sum = sums.iter().fold([0f64; 4], |a, b| std::array::from_fn(|k| a[k] + b[k]));
+    let sum = sums.iter().fold([0f64; 4], |a, b| std::array::from_fn(|k| a[k] + b.0[k]));
+    let fine_tiles = grain.map(|density| {
+        let marks: Vec<Mark> = sums.into_iter().flat_map(|s| s.1).collect();
+        let runs = grain::runs(mesh, layout, &frames(mesh), density, &ctx.metres);
+        // Of the light mesh; the detailed one's materials go by the same numbers.
+        let slot = mesh.u32s("mat");
+        let large: Vec<f32> = ask.layers.iter().map(|l| l.iter().flatten().find_map(|l| l.grain).map_or(1., |g| g.1 as f32)).collect();
+        let of = |f: u32| { let k = slot.map_or(0, |s| s[f as usize] as usize); (k, large.get(k).copied().unwrap_or(1.)) };
+        grain::compose(&marks, ask.faces, side, &runs, &layout.piece, of, ask.margin, ask.tile.is_some())
+    });
     let all = sum[0].max(1.);
 
     // Between the pieces: the nearest one's colour, so that smaller copies do not bleed.
@@ -585,12 +614,13 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
     if let Some((_, Small { side, v })) = scene.probes.iter().find(|(f, _)| matches!(f, Field::Edge(_))) {
         files.push((Kind::Edge, Arc::new(gray(v, *side, &|_| true, 0., 1.))));
     }
+    files.extend(fine_tiles.map(|g| (Kind::Grain, Arc::new(g))));
     let share = |x: f64| (x / all) as f32;
     Done { files, probes: scene.probes, mean: share(sum[1]), dark: share(sum[2]), light: share(sum[3]), notes }
 }
 
 /// For each pixel, the nearest that is painted within `margin`, or none.
-fn spread(faces: &[u32], side: usize, margin: usize) -> Vec<u32> {
+pub(super) fn spread(faces: &[u32], side: usize, margin: usize) -> Vec<u32> {
     let mut at: Vec<u32> = faces.par_iter().enumerate().map(|(i, f)| if *f == NONE { NONE } else { i as u32 }).collect();
     let mut had = at.clone();
     for step in 0..margin.saturating_sub(1) {

@@ -263,7 +263,7 @@ fn named(job: &Job) {
             let Material {
                 name: _, color: _, color_map: _, alpha: _, holes: _, metal: _, rough: _, orm_map: _, normal_map: _, emit: _, emit_map: _, coat: _, coat_rough: _, glass: _, ior: _, shine: _,
                 thin: _, absorb: _, soft: _, over: _, sheen: _, wear: _, dirt: _, tint: _, guessed: _, table: _,
-                other: _, cover: _, water: _, // refused in draw.rs
+                other: _, cover: _, water: _, grain: _, // refused in draw.rs
             } = m;
         }
     }

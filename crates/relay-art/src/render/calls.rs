@@ -24,7 +24,7 @@ use std::sync::Arc;
 type Answer = Result<Value, Value>;
 
 /// Said to the key of a picture, so one drawn by another version is drawn again.
-const DRAWN_BY: &str = "render 3";
+const DRAWN_BY: &str = "render 4";
 /// The longer side of what an agent is shown, in pixels: about 800 tokens.
 const SHOWN: usize = 768;
 
@@ -85,7 +85,8 @@ impl Reader<'_> {
                 }
             });
         }
-        Ok((out, t.metres as f32))
+        let grain = m.grain.zip(m.get(Kind::Grain)).and_then(|([metres, strength], b)| crate::tex::grain::Laid::new(b, metres, strength)).map(Arc::new);
+        Ok((out, t.metres as f32, grain))
     }
 
     /// A tile as a cover or water reads it: small ones of it for what is far off.
@@ -118,10 +119,11 @@ impl Reader<'_> {
             let Some(c) = recipe.covers.iter().find(|c| c.name == m.name) else {
                 // A tile called T_Bark is what Bark is of, here as in a game.
                 if let Some(t) = recipe.tiles.iter().find(|t| t.name.strip_prefix("T_") == Some(&m.name)).filter(|_| m.color_map.is_none() && m.glass <= 0.) {
-                    let ([color, normal, orm, _], metres) = self.tile(Some(recipe), &t.name)?;
+                    let ([color, normal, orm, _], metres, grain) = self.tile(Some(recipe), &t.name)?;
                     let lay = |p: Option<Arc<Picture>>| p.map(|p| super::material::Laid::plain(p, 1. / metres.max(1e-6)));
                     (m.color_map, m.normal_map, m.orm_map) = (lay(color), lay(normal).map(|l| (l, 1.)), lay(orm));
                     (m.color, m.rough, m.metal, m.guessed) = ([1.; 3], 1., 1., false);
+                    m.grain = grain.map(|g| (g, 1. / metres.max(1e-6)));
                 }
                 continue
             };

@@ -99,12 +99,12 @@ pub struct Scene {
     /// The sky as the eye has it, and the air of a wide view.
     pub plate: Option<super::sky::Plate>,
     pub wide: Option<super::far::Far>,
-    /// How wide a point of the picture is, a metre off.
-    pub fine: f32,
     /// Hair as strands, where any is.
     pub hair: Option<Box<super::hair::Hair>>,
     /// Orbs, beams and other light with a shape.
     pub glows: Option<Box<crate::fx::Glows>>,
+    /// How wide a pixel is at the eye, and how much wider a metre on, in metres; 0 is not known.
+    pub pixel: [f32; 2],
 }
 
 /// A triangle that goes about: where it is in the list, and its corners and their ways at each moment.
@@ -235,7 +235,7 @@ impl Scene {
         let crowd = Crowd::new(kinds.iter().map(|(r, t)| (&tris[r.start - going.len()..r.end - going.len()], (r.start - going.len()) as u32, t.many.iter().map(|c| (t.xf.then_after(&c.place()), c.tint)).collect())).collect());
         let asks = faces.iter().any(|f| !f.seen) || mats.iter().any(|m| m.holes != Holes::None || m.glass > 0.);
         let tree = Bvh::new(tris[..first].to_vec()).wide();
-        Scene { tree, goes, crowd, tris, faces, mats, lights: Lights { list, groups, world }, catch, asks, notes, pool: None, air: None, plate: None, wide: None, fine: 1e-3, hair: None, glows: None }
+        Scene { tree, goes, crowd, tris, faces, mats, lights: Lights { list, groups, world }, catch, asks, notes, pool: None, air: None, plate: None, wide: None, pixel: [0.; 2], hair: None, glows: None }
     }
 
     /// Whether anything goes about while the picture is taken: each path then has a moment of its own.
