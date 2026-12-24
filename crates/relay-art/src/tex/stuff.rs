@@ -122,8 +122,8 @@ impl Stuff {
             "leaf" => Stuff { rough: Some(0.55), cut: Some(0.5), soft: 0.001, ..s },
             "foliage" => Stuff { color: c(0.150, 0.218, 0.028), other: c(0.240, 0.265, 0.038), rough: Some(0.5), through: 0.55, ..s },
             // Old leaves dark and with a shine, young ones light.
-            "ivy" => Stuff { color: c(0.040, 0.088, 0.024), other: c(0.120, 0.190, 0.040), rough: Some(0.38), through: 0.40, ..s },
-            "fern" => Stuff { color: c(0.085, 0.160, 0.024), other: c(0.185, 0.255, 0.040), rough: Some(0.5), through: 0.60, ..s },
+            "ivy" => Stuff { color: c(0.040, 0.088, 0.024), other: c(0.120, 0.190, 0.040), rough: Some(0.48), through: 0.40, ..s },
+            "fern" => Stuff { color: c(0.085, 0.160, 0.024), other: c(0.185, 0.255, 0.040), rough: Some(0.78), through: 0.60, ..s },
             "fallen" => Stuff { color: c(0.150, 0.066, 0.024), other: c(0.330, 0.170, 0.052), rough: Some(0.72), through: 0.25, ..s },
             "needles" => Stuff { color: c(0.062, 0.112, 0.032), other: c(0.120, 0.158, 0.038), rough: Some(0.55), through: 0.30, ..s },
             "petals" => Stuff { color: c(0.10, 0.16, 0.62), other: c(0.24, 0.28, 0.80), rough: Some(0.6), through: 0.40, ..s },

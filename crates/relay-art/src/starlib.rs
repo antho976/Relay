@@ -764,7 +764,7 @@ fn asset_methods(builder: &mut MethodsBuilder) {
             let fix = match (grown, tree) {
                 (true, true) => "world.tree(.., tris=N) grows it with so many, or done(lods=\"auto\") again with less on it for far away",
                 (true, false) => "done(lods=\"auto\") makes sparser ones for far away; of a kit, kit.solid(\"Wood\").fewer(tris=N) thins one part",
-                _ => "use .fewer(tris=) on a solid, or sculpt one (art_spec(\"solids\"))",
+                _ => "say it to world.terrain(tris=) itself, use .fewer(tris=) on a solid, or sculpt one (art_spec(\"solids\"))",
             };
             r.warnings.push(Warning { at: span, message: format!("{} has nothing sculpted for done(tris=) to thin", h.name), fix: fix.into() });
         }

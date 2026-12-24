@@ -15,12 +15,12 @@ pub(super) fn sack(w: &mut Works, s: &Prop) {
     let seed = s.seed as u32;
     let n = |p: [f64; 3], k: u32| noise::smooth(p.map(|v| v as f32), seed ^ k, [0; 3]) as f64;
     let lean = [w.d.from(-0.10, 0.10) * h, w.d.from(-0.10, 0.10) * h];
-    let tie = 0.80;
+    let tie = 0.88;
     // Out from its middle at a share of its height: a belly, a neck drawn together, and the cloth that stands over the string.
-    let prof = |t: f64| if t < tie { let u = t / tie; (1. - (2. * u - 0.62).abs().powf(2.6) * 0.42).max(0.) * (1. - (u - 0.55).max(0.) / 0.45 * 0.62) } else { 0.20 + (t - tie) / (1. - tie) * 0.26 };
+    let prof = |t: f64| if t < tie { let u = t / tie; (1. - (2. * u - 0.62).abs().powf(2.6) * 0.30).max(0.) * (1. - ((u - 0.70).max(0.) / 0.30).powi(2) * 0.72) } else { 0.20 + (t - tie) / (1. - tie) * 0.12 };
     let mut line: Vec<[f64; 2]> = vec![[0., 0.012 * h]];
     line.extend((0..=rows).map(|j| { let t = j as f64 / rows as f64; [prof(t).max(0.05), t * h] }));
-    line.push([0., h * 0.90]);
+    line.push([0., h * 0.95]);
     let map = move |p: D3| {
         let t = (p[2] / h).clamp(0., 1.);
         [p[0] * x / 2. + lean[0] * t * t, p[1] * y / 2. + lean[1] * t * t, p[2]]

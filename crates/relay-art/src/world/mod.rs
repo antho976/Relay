@@ -186,6 +186,18 @@ pub fn large(s: &crate::recipe::Shape) -> bool {
     grown(s).is_some_and(|g| matches!(g.what, Kind::Land(_) | Kind::Water(_) | Kind::Massif(_) | Kind::House(_) | Kind::Gothic(_)) || matches!(&g.what, Kind::Tree(t) if t.high > 20.) || matches!(&g.what, Kind::Castle(k) if k.size[2].max(k.size[0]) > 20.) || matches!(&g.what, Kind::Ruin(r) if r.of.iter().any(large)))
 }
 
+/// Whether it is goods, whose cloth and rope are measured by the tool.
+pub fn goods(s: &crate::recipe::Shape) -> bool {
+    whole(s) && match s {
+        crate::recipe::Shape::Solid(s) => match &**s {
+            crate::recipe::Solid::Model(o) => match &**o { crate::model::Op::Grown(g) => matches!(g.what, Kind::Prop(_)), crate::model::Op::Copies { of, .. } => of.iter().all(goods), _ => false },
+            crate::recipe::Solid::Moved { of, .. } => goods(of),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
 /// Whether one may go into it or through it: a hull round it all would shut its doors.
 pub fn open(s: &crate::recipe::Shape) -> bool {
     grown(s).is_some_and(|g| matches!(g.what, Kind::House(_) | Kind::Gothic(_) | Kind::Castle(_) | Kind::Ruin(_)))
@@ -203,6 +215,16 @@ pub fn grown(s: &crate::recipe::Shape) -> Option<&Grown> {
         crate::recipe::Solid::Model(o) => match &**o { crate::model::Op::Grown(g) => Some(g), _ => None },
         crate::recipe::Solid::Moved { of, .. } => grown(of),
         _ => None,
+    }
+}
+
+/// Whether the tool made all of it, a house of many pieces too.
+pub fn whole(s: &crate::recipe::Shape) -> bool {
+    let crate::recipe::Shape::Solid(s) = s else { return false };
+    match &**s {
+        crate::recipe::Solid::Model(o) => match &**o { crate::model::Op::Grown(_) => true, crate::model::Op::Copies { of, .. } => of.iter().all(whole), _ => false },
+        crate::recipe::Solid::Moved { of, .. } => whole(of),
+        _ => false,
     }
 }
 
