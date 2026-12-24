@@ -59,6 +59,8 @@ impl Thing {
         let d = self.wall.look(p.map(f64::from), most)?.0 as f32;
         // Off the edge of a sliver the side is a matter of rounding: what is said to be deep is asked again.
         if d < -0.0015 && !self.holds(p) { return Some(-d) }
+        // And so is what is said to be clear of it, where it could be in it: a fingertip went into a handle by such an edge.
+        if d > 0.0015 && self.wall.closed && (0..3).all(|k| p[k] > self.lo[k] && p[k] < self.hi[k]) && self.holds(p) { return Some(-d) }
         Some(d)
     }
 
@@ -190,7 +192,8 @@ pub fn shape(t: &Thing, near: V3, k: f32, told: Option<V3>) -> Shape {
     let mut half = ends.map(|e| ((e[1] - e[0]) / 2.).max(1e-4));
     // Only the skin of something large was seen: it goes on inside, past any hand.
     if !whole && [1f32, -1.].iter().any(|s| t.far(add(at, mul(ways[2], s * (half[2] + 0.03 * k))), 0.01 * k).is_none_or(|d| d < 0.) && t.far(add(at, mul(ways[2], s * (half[2] + 0.03 * k))), 1.).is_some_and(|d| d < 0.)) { half[2] = half[2].max(0.1 * k) }
-    let all = extent(t.dots.iter().copied(), at, ways[0]);
+    // To its very ends: a blade of a few points by a finely wound handle is long all the same.
+    let all = t.dots.iter().map(|q| dot(sub(*q, at), ways[0])).fold([f32::MAX, f32::MIN], |e, d| [e[0].min(d), e[1].max(d)]);
     Shape { at, ways, half, whole, long: (all[1] - all[0]) / 2., ends: [-all[0], all[1]] }
 }
 

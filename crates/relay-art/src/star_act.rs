@@ -169,7 +169,7 @@ fn face<'v>(this: Value<'v>, eval: &Evaluator<'v, '_, '_>, b: &Bound<'v>, how: F
 
 #[starlark_module]
 pub fn clip_acts(builder: &mut MethodsBuilder) {
-    /// How it stands from here on: "relaxed", "attention", "sword", "two_handed", "shield", "fists", "aim", "hips", "crossed", "carry", "crouch". `style`: "sneak", "limp", "tired", "heavy", "proud", "scared".
+    /// How it stands from here on: "relaxed", "attention", "sword", "two_handed", "shield", "fists", "aim", "hips", "crossed", "carry", "crouch", "bow", "shoulder". `style`: "sneak", "limp", "tired", "heavy", "proud", "scared", "drunk", "old", "elegant", "wounded", "cocky", "wary", "angry", "happy", "sad", "pushing", "wading", "balancing".
     fn stance<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         let b = bind("stance", &["name", "seconds", "hold", "style", "start"], 1, &args.items, &kwargs)?;
         let name = b.string("name", "")?;
@@ -198,12 +198,13 @@ pub fn clip_acts(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
-    /// A blow, wound up, struck and settled; one after another is a combo. `kind`: "slash", "backhand", "overhead", "thrust", "rising", "jab", "punch", "hook", "uppercut", "kick", "roundhouse", "knee", "bash"; on four legs "bite", "pounce", "claw". `at`: what it hits; `hand`: with which; `power`: 0.3 to 2.
+    /// A blow, wound up, struck and settled; one after another is a combo. `kind`: "slash", "backhand", "overhead", "thrust", "rising", "jab", "punch", "hook", "uppercut", "kick", "roundhouse", "knee", "bash"; on four legs "bite", "pounce", "claw". `at`: what it hits; `far` and `high`: how a pounce goes, in metres; `hand`: with which; `power`: 0.3 to 2.
     fn strike<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = bind("strike", with!("kind", "at", "hand"), 0, &args.items, &kwargs)?;
+        let b = bind("strike", with!("kind", "at", "hand", "far", "high"), 0, &args.items, &kwargs)?;
         let kind = b.string("kind", "slash")?;
         word(&kind, &[&STRIKES[..], &beast::STRIKES].concat(), "strike() `kind`")?;
-        let p = Play { kind, at: b.get("at").map(|v| spot(v, eval.heap(), "strike() `at`")).transpose()?, side: side(&b, "hand")?, ..play(&b, What::Strike)? };
+        if kind != "pounce" { if let Some(n) = ["far", "high"].iter().find(|n| b.get(n).is_some()) { anyhow::bail!("strike() `{n}` is of a \"pounce\", in metres; {kind:?} has at= what it hits") } }
+        let p = Play { kind, at: b.get("at").map(|v| spot(v, eval.heap(), "strike() `at`")).transpose()?, side: side(&b, "hand")?, far: length(&b, "far")?, high: length(&b, "high")?, ..play(&b, What::Strike)? };
         act(this, eval, Act::Play(Box::new(p)))?;
         Ok(this)
     }
@@ -332,12 +333,12 @@ pub fn clip_acts(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
-    /// An earlier clip after this one: put down where this one ends and facing as it does, led over in `fade` seconds; a foot that must stand elsewhere steps there.
+    /// An earlier clip after this one: put down where this one ends and facing as it does, led over in `fade` seconds; a foot that must stand elsewhere steps there. One that loops on its spot, an idle or a guard, is only led into, and this clip ends as that one begins, for the game to go on with it: `whole=True` plays it through.
     fn then<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = bind("then", &["clip", "fade"], 1, &args.items, &kwargs)?;
-        let (name, fade) = (b.string("clip", "")?, b.f64("fade", 0.3)?);
+        let b = bind("then", &["clip", "fade", "whole"], 1, &args.items, &kwargs)?;
+        let (name, fade, whole) = (b.string("clip", "")?, b.f64("fade", 0.3)?, b.bool("whole", false)?);
         if !(0. ..=10.).contains(&fade) { anyhow::bail!("then() `fade` is 0 to 10 seconds") }
-        act(this, eval, Act::Polish(Box::new(Polish { how: How::Then, names: vec![name], fade, ..Polish::default() })))?;
+        act(this, eval, Act::Polish(Box::new(Polish { how: How::Then, names: vec![name], fade, much: if whole { 1. } else { 0. }, ..Polish::default() })))?;
         Ok(this)
     }
 

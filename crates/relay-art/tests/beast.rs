@@ -1,11 +1,11 @@
-//! Beasts made whole: closed, rigged and alive in every gait and act there is for four legs, painted
+//! Beasts made whole: closed, rigged and alive in every gait and act there is for them, painted
 //! where they are, and sensible when asked for what they are not.
 
 use relay_art::engine::Engine;
 use relay_art::rig::beast::{head::SHAPES, kinds::KINDS};
 use relay_art::rig::{check::check, globals, Figure};
 use relay_art::tex::{paint::pixels, Kind};
-use relay_mesh::math::{len, sub, V3};
+use relay_mesh::math::{add, len, mul, sub, V3};
 use std::sync::Arc;
 
 fn made(text: &str) -> Vec<Arc<Figure>> {
@@ -86,9 +86,12 @@ fn every_kind_moves() {
         let f = made(&format!("f = Figure('SK_A')\nf.beast('{kind}', tris=7000)\nf.clip('Walk', loop=True).walk({:.2})\nf.clip('Trot', loop=True).walk({:.2})\nf.clip('Gallop', loop=True).walk({:.2})\nf.clip('Idle', 3).idle()\nf.clip('Bite').strike('bite')\nf.clip('Roar').gesture('roar')\nf.clip('Die').fall()\n", 1.1 * s, 2.9 * s, 7.5 * s)).remove(0);
         let found = check(&f);
         assert!(found.is_empty(), "{kind}: {found:?}");
-        let blade = f.joint("scapula_l").unwrap();
+        // What rides over its stride: a blade, or on two legs the tail that balances it.
+        let four = f.joint("forefoot_l").is_some();
+        let blade = f.joint(if four { "scapula_l" } else { "tail_03" }).unwrap();
+        assert!(four || !f.joints.iter().any(|j| j.name.starts_with("scapula")));
         let turn = |c: &str| { let c = f.clip(c).unwrap(); let r = f.rest()[blade].r; c.frames.iter().map(|p| 1. - p[blade].r.iter().zip(r).map(|(a, b)| a * b).sum::<f32>().abs()).fold(0f32, f32::max) };
-        assert!(turn("Walk") > 1e-3 && turn("Gallop") >= turn("Walk"), "{kind}: the blades ride {} {}", turn("Walk"), turn("Gallop"));
+        assert!(turn("Walk") > if four { 1e-3 } else { 1e-4 } && (!four || turn("Gallop") >= turn("Walk")), "{kind}: the blades ride {} {}", turn("Walk"), turn("Gallop"));
         if k.wing.is_some() {
             // Of its wings alone: its tail swings.
             let on: Vec<usize> = (0..f.joints.len()).filter(|j| f.joints[*j].name.starts_with("wing_")).collect();
@@ -101,8 +104,29 @@ fn every_kind_moves() {
     }
 }
 
+/// On two legs it stands on its toes, is over its feet as it stands on one, and comes down on both from a leap.
+#[test]
+fn two_legs_and_a_tail_balance() {
+    let f = made("f = Figure('SK_A')\nf.beast('raptor', tris=7000)\nf.clip('Walk', loop=True).walk(1.2)\nf.clip('Claw').strike('claw')\nf.clip('Pounce').strike('pounce', far=2.5)\n").remove(0);
+    let at = |p: &[relay_art::rig::math::Trs], n: &str| globals(&f.joints, p)[f.joint(n).unwrap()].t;
+    assert!(at(&f.rest(), "foot_l")[2] > 0.25 && at(&f.rest(), "hand_l")[2] > 0.4);
+    // The hips go to the side of the foot that bears them.
+    let side = |up: &str, on: &str, clip: &str| f.clip(clip).unwrap().frames.iter().filter(|p| at(p, up)[2] - at(p, on)[2] > 0.10).map(|p| at(p, "pelvis")[0]).fold([0f32; 2], |a, x| [a[0] + x, a[1] + 1.]);
+    let (l, r) = (side("foot_r", "foot_l", "Walk"), side("foot_l", "foot_r", "Walk"));
+    assert!(l[1] > 2. && r[1] > 2. && l[0] / l[1] > r[0] / r[1] + 0.01, "{l:?} {r:?}");
+    let c = side("foot_r", "foot_l", "Claw");
+    assert!(c[1] > 3. && c[0] / c[1] > 0.04, "{c:?}");
+    let last = f.clip("Pounce").unwrap().frames.last().unwrap();
+    assert!((at(last, "pelvis")[1] - at(&f.rest(), "pelvis")[1] + 2.5).abs() < 0.05);
+    // A person with a tail is a person.
+    assert!(!relay_art::rig::acting::beast::is(&made("f = Figure('SK_A')\nf.human()\n")[0]) && relay_art::rig::acting::beast::is(&f));
+}
+
 #[test]
 fn what_has_wings_flies() {
+    let w = made("f = Figure('SK_A')\nf.beast('wyvern', tris=7000)\nf.clip('Flap', loop=True).fly('flap')\nf.clip('Up').fly('take_off', high=4)\nf.clip('Down').fly('land', high=4)\n");
+    let found = check(&w[0]);
+    assert!(found.is_empty() && w[0].joint("hand_l").is_none(), "{found:?}");
     let f = made("f = Figure('SK_A')\nf.beast('dragon', tris=7000)\nf.clip('Flap', loop=True).fly('flap')\nf.clip('Hover', loop=True).fly('hover')\nf.clip('Glide', loop=True).fly('glide', bank=20)\nf.clip('Up').fly('take_off', high=4)\nf.clip('Down').fly('land', high=4)\n").remove(0);
     let found = check(&f);
     assert!(found.is_empty(), "{found:?}");
@@ -132,8 +156,9 @@ fn sliders_do_what_they_say() {
     assert!(bare.joint("wing_01_l").is_none());
     let (w, shorn) = (one("wolf", ""), one("wolf", ", fur=0"));
     assert!(has(&w, "Fur") && !has(&shorn, "Fur"));
-    // At both ends of every slider it is still whole.
-    for (kind, ends) in [("wolf", "bulk=0, muscle=1, legs=1.5, neck=1.6, head=.6, muzzle=1.5, ears=2, tail=2, fur=2"), ("bear", "bulk=1, muscle=0, age=0, legs=.6, neck=.6, head=1.6, muzzle=.6, ears=.4, tail=.3"), ("dragon", "bulk=1, age=1, legs=.6, neck=1.6, muzzle=1.5, horns=2.5, wings=2, tail=2, claws=2.5"), ("horse", "bulk=1, age=0, legs=1.5, neck=.6, head=1.6, ears=2, tail=.3")] {
+    assert!(has(&one("cat", ""), "Whisker") && !has(&d, "Whisker"));
+    // At both ends of every slider it is still whole, a fat throat that runs into a short jaw too.
+    for (kind, ends) in [("bear", "bulk=1, muzzle=.6"), ("wolf", "bulk=0, muscle=1, legs=1.5, neck=1.6, head=.6, muzzle=1.5, ears=2, tail=2, fur=2"), ("bear", "bulk=1, muscle=0, age=0, legs=.6, neck=.6, head=1.6, muzzle=.6, ears=.4, tail=.3"), ("dragon", "bulk=1, age=1, legs=.6, neck=1.6, muzzle=1.5, horns=2.5, wings=2, tail=2, claws=2.5"), ("horse", "bulk=1, age=0, legs=1.5, neck=.6, head=1.6, ears=2, tail=.3")] {
         let f = one(kind, &format!(", {ends}"));
         let found = check(&f);
         assert!(found.is_empty(), "{kind} {ends}: {found:?}");
@@ -167,6 +192,36 @@ fn a_beast_is_painted_where_it_is() {
     assert!(green > 40, "{green} pixels of its eyes");
 }
 
+/// A coat's pattern is where it is in a picture of any size: only how fine it is drawn goes with that.
+#[test]
+fn a_pattern_does_not_go_by_the_pictures_size() {
+    // How light the skin is, box by box of a thirtieth of its height along its flanks.
+    let seen = |size: usize| -> std::collections::BTreeMap<[i32; 3], f32> {
+        let f = made(&format!("f = Figure('SK_A')\nf.beast('wolf', tris=8000, hair='solid')\nf.texture(tex.body(f), size={size})\n")).remove(0);
+        let uv = f.mesh.v2s("uv").unwrap();
+        let mat = f.mesh.u32s("mat").unwrap();
+        let (side, png) = pixels(f.maps.as_ref().unwrap().get(Kind::Color).unwrap()).unwrap();
+        let mut sums: std::collections::BTreeMap<[i32; 3], [f32; 2]> = Default::default();
+        for t in (0..f.mesh.faces()).filter(|t| mat[*t] == mat[0]) {
+            let v = f.mesh.face_verts(t);
+            for (a, b) in (0..6).flat_map(|i| (0..6 - i).map(move |j| ((i as f32 + 0.33) / 6., (j as f32 + 0.33) / 6.))) {
+                let w = [a, b, 1. - a - b];
+                let p = (0..3).fold([0.; 3], |s, k| add(s, mul(f.mesh.positions[v[k] as usize], w[k])));
+                if p[2] < 0.42 || p[1] < -0.30 || p[1] > 0.32 || p[0].abs() > 0.2 { continue }
+                let c: [usize; 2] = std::array::from_fn(|k| { let x = (0..3).map(|i| uv[t * 3 + i][k] * w[i]).sum::<f32>(); ((if k == 1 { 1. - x } else { x } * side as f32) as usize).min(side - 1) });
+                let e = sums.entry(p.map(|x| (x / 0.027).floor() as i32)).or_default();
+                *e = [e[0] + png[c[1] * side + c[0]][..3].iter().map(|x| *x as f32 / 765.).sum::<f32>(), e[1] + 1.];
+            }
+        }
+        sums.into_iter().filter(|x| x.1[1] > 60.).map(|(k, x)| (k, x[0] / x[1])).collect()
+    };
+    let (small, large) = (seen(256), seen(1024));
+    let off: Vec<f32> = small.iter().filter_map(|(k, a)| large.get(k).map(|b| (a - b).abs() / b.max(0.02))).collect();
+    let mean = off.iter().sum::<f32>() / off.len() as f32;
+    println!("{} boxes of the coat, {mean:.3} apart", off.len());
+    assert!(off.len() > 60 && mean < 0.12, "{} boxes, {mean} apart", off.len());
+}
+
 #[test]
 fn fur_grows_as_strands_where_the_coat_is() {
     let of = |what: &str| made(&format!("f = Figure('SK_A')\n{what}\nf.done()\n")).remove(0);
@@ -192,6 +247,198 @@ fn fur_grows_as_strands_where_the_coat_is() {
     assert!(h.grooms[0].hang.iter().any(|x| x.iter().any(|w| w.0 == tail && w.1 > 0.5)), "a tail's hair that stays behind");
     assert!(fault("f = Figure('SK_A')\nf.beast('dragon')\nf.groom('fur')\nf.done()\n").contains("scales, no fur"));
     assert!(fault("f = Figure('SK_A')\nf.beast('bear')\nf.groom('mane')\nf.done()\n").contains("no mane"));
+}
+
+/// A game's fur is strips cut along the hair, each many times as long as wide, that leave none of the long coat bare
+/// and are no more than was asked for.
+#[test]
+fn a_game_has_its_coat_in_thin_strips() {
+    let f = made("f = Figure('SK_A')\nf.beast('wolf', tris=9000)\nf.texture(tex.body(f), size=64)\nf.groom('fur', tris=24000)\nf.done()\n").remove(0);
+    let slot = f.mats.iter().position(|m| m == "M_A_Fur").unwrap() as u32;
+    let mat = f.mesh.u32s("mat").unwrap();
+    let mut on: Vec<u32> = (0..f.mesh.faces()).filter(|t| mat[*t] == slot).flat_map(|t| f.mesh.face_verts(t).to_vec()).collect();
+    let tris = on.len() / 3;
+    assert!((12_000..=24_000).contains(&tris), "{tris}");
+    on.sort_unstable();
+    on.dedup();
+    // Six rows of two corners to a strip, one strip's after the other's.
+    let at = |v: u32| f.mesh.positions[v as usize];
+    let strips: Vec<&[u32]> = on.chunks(12).collect();
+    assert_eq!((on.len() % 12, strips.len() * 10), (0, tris));
+    let mids = |s: &[u32]| -> Vec<V3> { s.chunks(2).map(|v| mul(add(at(v[0]), at(v[1])), 0.5)).collect() };
+    let mut thin: Vec<f32> = strips.iter().map(|s| {
+        let long: f32 = mids(s).windows(2).map(|w| len(sub(w[1], w[0]))).sum();
+        long / s.chunks(2).map(|v| len(sub(at(v[0]), at(v[1])))).fold(1e-6, f32::max)
+    }).collect();
+    thin.sort_by(f32::total_cmp);
+    println!("{} strips, {tris} triangles, {:.1} {:.1} {:.1} times as long as wide", strips.len(), thin[thin.len() / 20], thin[thin.len() / 2], thin[thin.len() * 19 / 20]);
+    assert!(thin[thin.len() / 20] > 7. && thin[thin.len() / 2] < 16., "{} {}", thin[thin.len() / 20], thin[thin.len() / 2]);
+    // Asked for far too few of them it keeps to that, with broad ones.
+    let few = made("f = Figure('SK_A')\nf.beast('wolf', tris=6000)\nf.texture(tex.body(f), size=64)\nf.groom('fur', thick=.2, tris=600)\nf.done()\n").remove(0);
+    let slot_few = few.mats.iter().position(|m| m == "M_A_Fur").unwrap() as u32;
+    let many = few.mesh.u32s("mat").unwrap().iter().filter(|m| **m == slot_few).count();
+    assert!((50..=600).contains(&many), "{many}");
+    // Where a hair of the long coat grows one lies over it: what is seen through them all is no skin.
+    let g = f.grooms.iter().find(|g| g.kind == "fur").unwrap();
+    let long = |r: &relay_art::groom::Root| -> f32 { r.w.iter().zip(r.by).map(|(w, k)| w * g.tie[k as usize][2]).sum() };
+    let near = relay_mesh::bvh::Bvh::new((0..f.mesh.faces()).filter(|t| mat[*t] == slot).map(|t| { let v = f.mesh.face_verts(t); [at(v[0]), at(v[1]), at(v[2])] }).collect());
+    let of: Vec<_> = g.roots.iter().step_by(37).filter(|r| long(r) > 3. * g.cm).collect();
+    // Out from the root, or from no more than half a finger's breadth beside it, no further than the coat is deep.
+    let bare = of.iter().filter(|r| {
+        let up = g.ground[r.by[0] as usize * g.n];
+        let up = relay_mesh::math::unit([up[0], up[1], up[2]]);
+        let side = relay_mesh::math::unit(relay_mesh::math::cross(up, [0.31, 0.88, 0.36]));
+        let across = relay_mesh::math::cross(up, side);
+        let from = |a: f32, b: f32| add(r.at, add(mul(side, a * 0.4 * g.cm), mul(across, b * 0.4 * g.cm)));
+        ![(0., 0.), (1., 0.), (-1., 0.), (0., 1.), (0., -1.)].iter().any(|(a, b)| near.ray(from(*a, *b), up, long(r)).is_some())
+    }).count();
+    println!("{bare} of {} hairs with no strip over them", of.len());
+    assert!(of.len() > 500 && bare * 50 < of.len(), "{bare} of {}", of.len());
+}
+
+/// Its coat grows unasked once it is painted, and goes where its skin goes: with its bones, with the
+/// shapes of its face, and on a figure read back from its file, whose bones are in another order.
+#[test]
+fn its_coat_goes_with_it() {
+    let f = made("f = Figure('SK_A')\nf.beast('wolf', tris=9000)\nf.face('ears_back')\nf.clip('Walk', loop=True).walk(1.1)\nf.texture(tex.body(f), size=256)\nf.groom('fur', thick=.1)\nf.done()\n").remove(0);
+    let g = &f.grooms[0];
+    let c = f.clips.iter().find(|c| c.name == "Walk").unwrap();
+    let pose = &c.frames[c.frames.len() / 3];
+    let read = Figure::read(&relay_art::rig::glb::write(&f), "SK_A").unwrap_or_else(|e| panic!("{e}"));
+    let read = relay_art::groom::kept(read, &f, f.grooms.clone());
+    let told = &read.grooms[0];
+    let by_name: Vec<_> = read.joints.iter().map(|j| pose[f.joints.iter().position(|k| k.name == j.name).unwrap()]).collect();
+    let (own, back) = (g.posed(Some(&f.moves(pose)), g.n), told.posed(Some(&read.moves(&by_name)), g.n));
+    let off = own.points().iter().zip(back.points()).map(|(a, b)| len(sub(*a, *b))).fold(0f32, f32::max);
+    assert!(off < 0.002, "its fur is {off} m beside it once read back");
+    let skin = relay_mesh::bvh::Bvh::of(&f.in_strands().posed_mesh(pose, &[]));
+    let far = own.points().chunks(g.n).map(|p| skin.nearest(p[0], 1.).map_or(1., |h| len(sub(h.1, p[0])))).fold(0f32, f32::max);
+    assert!(far < 0.012, "a hair's root is {far} m off its skin");
+    // Its ears laid back take their fur along, as strands and as strips.
+    let (still, laid) = (g.posed(None, g.n), g.posed_with(None, &[1.], g.n));
+    let most = still.points().iter().zip(laid.points()).map(|(a, b)| len(sub(*a, *b))).fold(0f32, f32::max);
+    assert!(most > 0.03, "{most}");
+    let slot = f.mats.iter().position(|m| f.hairy.contains(m)).unwrap() as u32;
+    let mat = f.mesh.u32s("mat").unwrap();
+    let strips: std::collections::HashSet<u32> = (0..f.mesh.faces()).filter(|t| mat[*t] == slot).flat_map(|t| f.mesh.face_verts(t).to_vec()).collect();
+    assert!(f.morphs[0].moves.iter().any(|(v, d)| strips.contains(v) && len(*d) > 0.03), "strips that stay where the ear was");
+    // Long hair at the edge of a sole lies on the floor, not in it.
+    let bear = made("f = Figure('SK_A')\nf.beast('bear', tris=9000)\nf.clip('Idle', 1).idle()\nf.texture(tex.body(f), size=64)\nf.done()\n").remove(0);
+    assert!(check(&bear).is_empty(), "{:?}", check(&bear));
+    // Painted, it has it unasked; as locks of mesh where that is said.
+    let of = |x: &str| made(&format!("f = Figure('SK_A')\n{x}\nf.done()\n")).remove(0);
+    assert!(of("f.beast('rat', tris=6000)\nf.texture(tex.body(f), size=64)").grooms.iter().any(|g| g.kind == "fur"));
+    assert!(of("f.beast('horse', tris=6000)\nf.texture(tex.body(f), size=64)").grooms.iter().any(|g| g.kind == "mane"));
+    assert!(of("f.beast('dragon', tris=6000)\nf.texture(tex.body(f), size=64)").grooms.is_empty());
+    assert!(of("f.beast('wolf', tris=6000, hair='solid')\nf.texture(tex.body(f), size=64)").grooms.is_empty());
+}
+
+/// The opening between the lids is cut along the way an eye looks: what of the head stands before it would be cut too.
+#[test]
+fn an_eye_looks_past_its_own_nose() {
+    use relay_art::rig::beast::{build::BeastRecipe, coat::Hide};
+    for k in KINDS {
+        let h = Hide::new(&BeastRecipe::of(k.name).unwrap()).unwrap();
+        let f = made(&format!("f = Figure('SK_A')\nf.beast('{}', tris=12000)\nf.done()\n", k.name)).remove(0);
+        let mat = f.mesh.u32s("mat").unwrap();
+        let skin = |t: usize| matches!(f.mats[mat[t] as usize].as_str(), "Head" | "Skin");
+        let ball = h.head.ball();
+        let far = (0..f.mesh.faces()).filter(|t| skin(*t)).flat_map(|t| f.mesh.face_verts(t).to_vec()).map(|v| f.mesh.positions[v as usize].map(|x| x / h.size))
+            .filter(|p| h.head.in_eye(*p).abs() < 0.1 * ball).map(|p| h.head.at_eye(p)[2] / ball).fold(0f32, f32::max);
+        assert!((0.3..1.9).contains(&far), "{}: its lids are cut {far} balls deep", k.name);
+    }
+}
+
+/// An ear is not cut out of tin: long hair goes out over its edge, and none long enough for a strip lies in its hollow.
+#[test]
+fn hair_grows_over_an_ears_edge() {
+    use relay_art::rig::beast::{build::BeastRecipe, coat::Hide};
+    for kind in ["wolf", "lion"] {
+        let h = Hide::new(&BeastRecipe::of(kind).unwrap()).unwrap();
+        let f = made(&format!("f = Figure('SK_A')\nf.beast('{kind}', tris=40000)\nf.done()\n")).remove(0);
+        let (mut edge, mut hollow) = (0, 0);
+        for p in f.mesh.positions.iter() {
+            let q = p.map(|x| x / h.size);
+            let ((rim, out), [_, _, face]) = (h.head.ear_rim(q), h.head.ear_axes());
+            let long = h.long(*p) / h.size;
+            if rim > 0.95 {
+                edge += 1;
+                let way = h.way(q, [0., 0., 1.]);
+                assert!(long > 0.031 && (0..3).map(|k| way[k] * out[k]).sum::<f32>() > 0.8, "{kind}: {long} long at its ear's edge, {way:?} not {out:?}");
+            } else if rim < 0.05 && h.head.in_ear(q) > 0.5 && h.head.ear_deep(q) > 0.5 {
+                hollow += 1;
+                assert!(long < 0.030, "{kind}: {long} long in its ear, which opens to {face:?}");
+            }
+        }
+        assert!(edge > 10 && hollow > 10, "{kind}: {edge} {hollow}");
+    }
+}
+
+/// Locks of solid mesh are seen from one side only in a game: that side is the outer one.
+#[test]
+fn locks_of_mesh_face_out() {
+    use relay_mesh::math::{cross, dot};
+    let f = made("f = Figure('SK_A')\nf.beast('wolf', tris=12000)\nf.done()\n").remove(0);
+    let mat = f.mesh.u32s("mat").unwrap();
+    let is = |m: &str| f.mats.iter().position(|x| x == m).unwrap() as u32;
+    let (fur, skin) = (is("Fur"), is("Skin"));
+    let face = |t: usize| { let v = f.mesh.face_verts(t); [0, 1, 2].map(|k| f.mesh.positions[v[k] as usize]) };
+    let out = |t: usize| { let [a, b, c] = face(t); cross(sub(b, a), sub(c, a)) };
+    let on: Vec<usize> = (0..f.mesh.faces()).filter(|t| mat[*t] == skin).collect();
+    let near = relay_mesh::bvh::Bvh::new(on.iter().map(|t| face(*t)).collect());
+    let (mut with, mut against) = (0., 0.);
+    for t in (0..f.mesh.faces()).filter(|t| mat[*t] == fur) {
+        let [a, b, c] = face(t);
+        let Some(h) = near.nearest(mul(add(add(a, b), c), 1. / 3.), 0.05) else { continue };
+        let (n, m) = (out(t), out(on[h.2 as usize]));
+        if dot(n, m) > 0. { with += len(n) } else { against += len(n) }
+    }
+    assert!(with > 20. * against, "{with} of its locks face out and {against} in");
+}
+
+/// Where its short hair is only in the picture there is more of the picture, and less where long hair lies over the skin.
+#[test]
+fn what_is_seen_has_more_of_the_picture() {
+    use relay_art::rig::beast::{build::BeastRecipe, coat::Hide};
+    let f = made("f = Figure('SK_A')\nf.beast('wolf', tris=12000)\nf.texture(tex.body(f), size=256)\nf.done()\n").remove(0);
+    let h = Hide::new(&BeastRecipe::of("wolf").unwrap()).unwrap();
+    let uv = f.mesh.v2s("uv").unwrap();
+    let mat = f.mesh.u32s("mat").unwrap();
+    let slot = f.mats.iter().position(|m| m == "M_A").unwrap() as u32;
+    // Metres of the model to the whole width of the picture, by the median of the faces there.
+    let wide = |is: &dyn Fn(V3) -> bool| -> f32 {
+        let mut all: Vec<f32> = (0..f.mesh.faces()).filter(|t| mat[*t] == slot && f.mesh.face_verts(*t).iter().all(|v| is(f.mesh.positions[*v as usize]))).map(|t| {
+            let u = [0, 1, 2].map(|k| uv[t * 3 + k]);
+            let flat = ((u[1][0] - u[0][0]) * (u[2][1] - u[0][1]) - (u[1][1] - u[0][1]) * (u[2][0] - u[0][0])).abs() / 2.;
+            (f.mesh.face_area(t) / flat.max(1e-12)).sqrt()
+        }).collect();
+        all.sort_by(f32::total_cmp);
+        assert!(all.len() > 100, "{}", all.len());
+        all[all.len() / 2]
+    };
+    let under = wide(&|p| h.long(p) > 0.05 * h.size && p[1] > -0.2 * h.size && p[2] > 0.6 * h.size);
+    let leg = wide(&|p| h.long(p) < 0.04 * h.size && p[2] > 0.15 * h.size && p[2] < 0.45 * h.size);
+    println!("{under} under long hair, {leg} on a leg");
+    assert!(under > 2.2 * leg, "{under} {leg}");
+}
+
+/// Shares that are known of the real ones: how long a lion's tail is, how high a wolf's elbow, and what they weigh.
+#[test]
+fn its_measures_are_a_real_ones() {
+    let long = |f: &Figure, a: &str| -> f32 {
+        let g = globals(&f.joints, &f.rest());
+        let mut on: Vec<usize> = (0..f.joints.len()).filter(|j| f.joints[*j].name.starts_with(a)).collect();
+        on.sort_by(|a, b| f.joints[*a].name.cmp(&f.joints[*b].name));
+        on.windows(2).map(|w| len(sub(g[w[1]].t, g[w[0]].t))).sum()
+    };
+    let one = |kind: &str| made(&format!("f = Figure('SK_A')\nf.beast('{kind}', tris=12000)\nf.done()\n")).remove(0);
+    let kg = |f: &Figure| relay_art::physics::flesh::said(f).unwrap().bodies.iter().map(|b| b.mass_kg).sum::<f64>();
+    let (lion, wolf, horse) = (one("lion"), one("wolf"), one("horse"));
+    let tail = long(&lion, "tail") / 1.1;
+    assert!((0.50..0.82).contains(&tail), "a lion's tail of {tail} of its height");
+    let of = [kg(&wolf), kg(&lion), kg(&horse)];
+    println!("tail {tail:.2}, wolf, lion and horse {of:.0?} kg");
+    assert!((30. ..80.).contains(&of[0]) && (130. ..260.).contains(&of[1]) && (350. ..750.).contains(&of[2]), "{of:?} kg");
 }
 
 #[test]

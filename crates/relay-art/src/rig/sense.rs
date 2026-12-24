@@ -158,13 +158,10 @@ fn outside(pts: &[[f32; 2]], p: [f32; 2]) -> (f32, [f32; 2]) {
     best
 }
 
-/// Its weight over what holds it up: where the body's middle falls on the floor against the soles
-/// on it, held for a while. A walk or a run is left out: its weight is meant to fall.
-fn balance(s: &Seen, middle: &[V3], say: &mut Say) {
+/// How far the body's middle is past what carries it, frame by frame, and which way; none where that says nothing: in the
+/// air, borne by something, or on one foot of two.
+fn past(s: &Seen, middle: &[V3]) -> Vec<Option<(f32, [f32; 2])>> {
     let legs = feet(s.f);
-    if s.walks || legs.is_empty() {
-        return;
-    }
     let scale = s.scale();
     let near = 0.02 * scale.max(0.5);
     let level = super::roam::ground::Height::of(s.c.roam.under, &s.c.stage);
@@ -172,18 +169,44 @@ fn balance(s: &Seen, middle: &[V3], say: &mut Say) {
     let floor = sole.iter().flatten().map(|(j, p)| s.rest[*j].point(*p)[2]).fold(f32::MAX, f32::min).min(0.);
     // Knees, hands or a seat that carry it do so as feet do.
     let more = super::touch::carriers(s.f, s.c, near);
+    // And the belly of a beast that lies on it.
+    let belly: Vec<(usize, V3)> = if super::acting::beast::is(s.f) {
+        let on = |j: usize| { let n = super::moved::plain(&s.f.joints[j].name); n == "pelvis" || n.starts_with("spine") };
+        let all: Vec<_> = s.f.skin.iter().zip(s.f.mesh.positions.iter()).map(|(h, p)| (h[0].0 as usize, *p)).filter(|x| on(x.0)).collect();
+        all.iter().step_by((all.len() / 400).max(1)).map(|(j, p)| (*j, invert(&s.rest[*j].xf()).point(*p))).collect()
+    } else { Vec::new() };
     let soon = (0.12 * scale.max(1.).sqrt() * s.c.fps).round() as usize;
-    let off: Vec<Option<(f32, [f32; 2])>> = s.frames.iter().zip(middle).enumerate().map(|(i, (g, m))| {
+    s.frames.iter().zip(middle).enumerate().map(|(i, (g, m))| {
         if s.c.is_tossed(i) || s.c.leans(i) || s.c.borne(i).is_some() { return None }
         let down: Vec<Vec<[f32; 2]>> = sole.iter().map(|one| one.iter().map(|(j, p)| g[*j].point(*p)).filter(|p| level.flat(*p)[2] < floor + near).map(|p| [p[0], p[1]]).collect()).collect();
-        if let Some(own) = more.get(i).filter(|m| !m.is_empty()) {
+        let lies: Vec<[f32; 2]> = belly.iter().map(|(j, p)| g[*j].point(*p)).filter(|p| level.flat(*p)[2] < floor + 2. * near).map(|p| [p[0], p[1]]).collect();
+        let own = [more.get(i).cloned().unwrap_or_default(), lies].concat();
+        if !own.is_empty() {
             // A body lets itself fall the last of the way onto a hand or a knee: what is down in a moment has it already.
-            let next = more.get((i + soon).min(more.len() - 1)).cloned().unwrap_or_default();
-            return Some(outside(&[down.concat(), own.clone(), next].concat(), [m[0], m[1]]));
+            let next = more.get((i + soon).min(more.len().saturating_sub(1))).cloned().unwrap_or_default();
+            return Some(outside(&[down.concat(), own, next].concat(), [m[0], m[1]]));
         }
         // Only with every foot down: on one, a body that steps is meant to be falling to the next.
         down.iter().all(|d| !d.is_empty()).then(|| outside(&down.concat(), [m[0], m[1]]))
-    }).collect();
+    }).collect()
+}
+
+/// The same of a clip that is being made.
+pub(super) fn leans(f: &Figure, c: &Clip, rest: &[Trs]) -> Vec<Option<(f32, [f32; 2])>> {
+    let mass = masses(f, rest);
+    let frames: Vec<Vec<Trs>> = c.frames.iter().map(|p| super::globals(&f.joints, p)).collect();
+    let middle: Vec<V3> = frames.iter().map(|g| centre(&mass, g)).collect();
+    past(&Seen { f, c, rest, frames: &frames, walks: false }, &middle)
+}
+
+/// Its weight over what holds it up: where the body's middle falls on the floor against the soles
+/// on it, held for a while. A walk or a run is left out: its weight is meant to fall.
+fn balance(s: &Seen, middle: &[V3], say: &mut Say) {
+    if s.walks || feet(s.f).is_empty() {
+        return;
+    }
+    let scale = s.scale();
+    let off = past(s, middle);
     // The longest run of frames past the line, and the worst in it.
     // What is large falls as slowly as it moves.
     let (line, hold) = (0.06 * scale, (0.3 * scale.max(1.).sqrt() * s.c.fps).ceil() as usize);

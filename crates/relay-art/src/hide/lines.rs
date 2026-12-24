@@ -5,6 +5,7 @@
 use super::ground::{along, of, Foot, Ground};
 use super::marks::{chance, ease, flat, on, smooth, Line, Stroke};
 use super::places::{at_joint, back_of_hand, word, Where};
+use crate::rig::human::roll::lumps;
 use rayon::prelude::*;
 use relay_mesh::math::{add, cross, dot, mul, sub, unit, V3};
 
@@ -150,7 +151,7 @@ impl Lines<'_> {
         // ---- the brow
         for (i, up) in [1.25f32, 2.15, 3.0, 3.8].into_iter().enumerate() {
             let i = i as u32;
-            let l: Vec<[f32; 3]> = (-5..=5).map(|k| { let x = k as f32 * (0.86 - 0.05 * i as f32) + 0.5 * j(i + 10); [x, -8.8 + 0.13 * x * x, 2.0 + up + 0.35 * (x.abs() / 2.6).min(1.6).sin() - 0.02 * x * x + 0.16 * j(k as u32 + 40 + i * 13)] }).collect();
+            let l: Vec<[f32; 3]> = (-5..=5).map(|k| { let x = k as f32 * (0.86 - 0.05 * i as f32) + 0.5 * j(i + 10); [x, -8.8 + 0.13 * x * x, 2.0 + up + 0.35 * (x.abs() / 2.6).min(1.6).sin() - 0.02 * x * x + 0.16 * j((k + 40) as u32 + i * 13)] }).collect();
             self.put(out, Line::Crease, lay(&l, 1.), 0.8 + 0.7 * o, 0.05 + 1.0 * from(0.05 + 0.03 * i as f32));
         }
         for side in [1f32, -1.] {
@@ -233,31 +234,41 @@ impl Lines<'_> {
         // How far apart, how long, wide and deep in millimetres, and how far aslant. On a face they are closer and shorter.
         let small = if face { [0.85, 8., 0.20, 0.075] } else { [1.35, 15., 0.32, 0.125] };
         let soft = if face { [2.6, 13., 0.75, 0.17] } else { [4.2, 32., 1.15, 0.30] };
-        self.lattice(out, face, small, 0, 1.);
-        if self.old > 0.25 { self.lattice(out, face, soft, 1, ((self.old - 0.25) / 0.6).min(1.)) }
+        let known = self.g.each(([0.; 3], 0.), |f| self.drawn(f, face).unwrap_or(([0.; 3], 0.)));
+        self.lattice(out, face, &known, small, 0, 1.);
+        if self.old > 0.25 { self.lattice(out, face, &known, soft, 1, ((self.old - 0.25) / 0.6).min(1.)) }
     }
 
-    fn lattice(&self, out: &mut Vec<Stroke>, face: bool, size: [f32; 4], round: u32, by: f32) {
+    fn lattice(&self, out: &mut Vec<Stroke>, face: bool, known: &[(V3, f32)], size: [f32; 4], round: u32, by: f32) {
         let g = self.g;
         let k = if face { g.face.as_ref().map_or(1., |f| f.cm / 0.0078) } else { g.s };
         let [apart, long, wide, deep] = size.map(|x| x * MM * k);
         let n = (g.area() / (apart * long)).min(400_000.) as u32;
         let seed = self.seed.wrapping_mul(97) ^ if face { 0x5eed } else { 0x0b0d } ^ (round * 0x3301);
+        // A thing that crosses the skin either way has no sign: they are added up as the first of them runs.
+        let drawn = |f: &Foot| -> Option<(V3, f32)> {
+            let of = g.between(f).map(|(v, k)| (known[v].0, known[v].1 * k));
+            let strong: f32 = of.iter().map(|x| x.1).sum();
+            if strong < 1e-3 { return None }
+            let first = of.iter().max_by(|a, b| a.1.total_cmp(&b.1))?.0;
+            Some((flat(of.iter().fold([0.; 3], |s, (d, k)| add(s, mul(*d, if dot(*d, first) < 0. { -*k } else { *k }))), f.up), strong))
+        };
         let made: Vec<Stroke> = (0..n).into_par_iter().filter_map(|i| {
             let f = g.any(seed, i);
             let own = |k: u32| chance(seed ^ 0xa5a5, i * 8 + k);
-            let (way, strong) = self.drawn(&f, face)?;
-            let strong = strong * self.much * by;
+            let (way, strong) = drawn(&f)?;
+            // Some patches of a skin are drawn finer than others, or it would look combed.
+            let strong = strong * self.much * by * (1. + 0.75 * lumps(mul(f.at, 1. / (0.034 * k)), seed)).max(0.1);
             if own(0) > strong * 2.6 { return None }
             // Two ways at once, so that they cross in long narrow diamonds.
-            let turn = (if own(1) < 0.5 { 1. } else { -1. } * (5. + 13. * own(2))).to_radians();
+            let turn = (if own(1) < 0.5 { 1. } else { -1. } * (5. + if face { 13. } else { 27. } * own(2) * own(6).max(0.35))).to_radians();
             let long = long * (0.55 + 0.9 * own(3));
             let steps = if round == 0 { 3 } else { 5 };
             let walk = |back: f32| -> Vec<V3> {
                 let (mut at, mut last) = (f, mul(way, back));
                 let mut l = Vec::new();
                 for _ in 0..steps {
-                    let Some((d, _)) = self.drawn(&at, face) else { break };
+                    let Some((d, _)) = drawn(&at) else { break };
                     let d = if dot(d, last) < 0. { mul(d, -1.) } else { d };
                     let go = add(mul(d, turn.cos()), mul(cross(at.up, d), turn.sin()));
                     let Some(next) = g.step(&at, go, long / 2. / steps as f32) else { break };

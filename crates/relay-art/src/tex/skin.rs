@@ -162,6 +162,8 @@ pub struct Under {
     limb: [V3; 4],
     /// How large the body is beside a grown one.
     s: f32,
+    /// How much thicker its hips are than its hands: so much farther from its own bones is skin still theirs.
+    thick: f32,
     top: bool,
 }
 
@@ -172,9 +174,10 @@ fn off(p: V3, a: V3, b: V3) -> f32 {
 }
 
 impl Under {
-    fn new(b: &Bones, top: bool) -> Under {
+    fn new(b: &Bones, weight: f64, top: bool) -> Under {
         let arm = b.at("upperarm_l");
-        Under { hip: b.at("thigh_l"), knee: b.at("calf_l"), waist: b.at("spine_01")[2].max(b.at("pelvis")[2]), neck: b.at("neck_01"), arm, limb: [add(arm, mul(sub(b.at("lowerarm_l"), arm), 0.33)), b.at("lowerarm_l"), b.at("hand_l"), b.at("middle_03_l")], s: crate::rig::human::body::scale(b), top }
+        let s = crate::rig::human::body::scale(b);
+        Under { hip: b.at("thigh_l"), knee: b.at("calf_l"), waist: b.at("spine_01")[2].max(b.at("pelvis")[2]), neck: b.at("neck_01"), arm, limb: [add(arm, mul(sub(b.at("lowerarm_l"), arm), 0.33)), b.at("lowerarm_l"), b.at("hand_l"), b.at("middle_03_l")], s, thick: s * (0.02 + 0.075 * weight as f32), top }
     }
 
     pub fn at(&self, p: V3) -> f32 {
@@ -184,7 +187,7 @@ impl Under {
         // A hand hangs beside the hips and is not of them.
         let arm = self.limb.windows(2).map(|w| off(q, w[0], w[1])).fold(f32::MAX, f32::min);
         let own = off(q, self.hip, self.knee).min(off(q, [0., self.hip[1], self.hip[2]], [0., self.hip[1], self.neck[2]]));
-        if arm < own {
+        if arm < own - self.thick {
             return -1.;
         }
         let hem = len(leg) * 0.34 - dot(sub(q, self.hip), leg) / len(leg);
@@ -259,7 +262,18 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     let blood = if red { to([c[0] * 0.92, c[1] * 0.42, c[2] * 0.42], c, 0.12) } else { [c[0] * 0.95, c[1] * 0.55, c[2] * 0.6] };
     let tiled = |tile: &str, l: Layer| Layer { grain: super::grain::number(tile).map(|n| (n, 1.)), ..l };
     let tint = |mask: Field, by: f64| Layer { color: one(blood), mask: Some(mask * by), ..Default::default() };
-    let mut skin = made("skin", &Look { color: Some(c), wear: 0.25, dirt: 0.12, rough: Some(k.rough), seed: k.seed, ..Look::default() }).ok_or("no skin")?.layers;
+    // A brute's hide is dry: patches of oil on a skin so dark would shine as if it were wet clay.
+    let hide = crate::rig::human::brute::of(&r.kind).is_some();
+    let mut skin = made("skin", &Look { color: Some(c), wear: 0.25, dirt: if hide { 0.45 } else { 0.12 }, rough: Some((k.rough + if hide { 0.14 } else { 0. }).min(1.)), seed: k.seed, ..Look::default() }).ok_or("no skin")?.layers;
+    if hide {
+        // A thick hide is no even coat of paint: patches the sun and the dirt have darkened, dark folds, bare worn places between.
+        let uneven = n(Kind::Fbm, 0.16, 91).step(0.34, 0.66) * 0.62 + n(Kind::Fbm, 0.035, 92).step(0.30, 0.70) * 0.38;
+        skin.push(Layer { color: one(to(c.map(|x| x * 0.46), blood, 0.10)), mask: Some(uneven.clone().step(0.52, 1.) * 0.62), ..Default::default() });
+        skin.push(Layer { color: one(to(c.map(|x| (x * 1.28).min(1.)), blood, 0.10)), mask: Some(uneven.step(0.42, 0.) * 0.55), ..Default::default() });
+        skin.push(Layer { color: one(to(c.map(|x| x * 0.30), blood, 0.22)), mask: Some(Field::Cavity(0.02).step(0.10, 0.75) * 0.72), ..Default::default() });
+    }
+    // Its blood shows where bone lies under the skin, the more on a hide that is worn there.
+    let ruddy = if hide { 1.7 } else { 1. };
     // What its age and `skin()` put on it, known once its body is made.
     skin.extend(crate::hide::coats::coats(k.seed));
 
@@ -268,9 +282,9 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     let knuckles: Vec<V3> = ["thumb", "index", "middle", "ring", "pinky"].iter().flat_map(|n| (1..=3).flat_map(|i| both(b.at(&format!("{n}_0{i}_l")))).collect::<Vec<_>>()).collect();
     let hand = len(sub(b.at("middle_01_l"), b.at("hand_l"))) as f64 / 0.0855;
     let mut trunk = skin.clone();
-    trunk.push(tint(near(knuckles, 0.017 * hand), 0.34));
-    trunk.push(tint(near(joints(&["lowerarm_l"], [0.01, 0.03, 0.01]), 0.05 * hand), 0.30));
-    trunk.push(tint(near(joints(&["calf_l"], [0., -0.045, 0.]), 0.07 * hand), 0.22));
+    trunk.push(tint(near(knuckles, 0.017 * hand), 0.34 * ruddy));
+    trunk.push(tint(near(joints(&["lowerarm_l"], [0.01, 0.03, 0.01]), 0.05 * hand), 0.30 * ruddy));
+    trunk.push(tint(near(joints(&["calf_l"], [0., -0.045, 0.]), 0.07 * hand), 0.22 * ruddy));
     // Hands and feet are worked and stood on: tips, mounds and the lines of a palm, toes, heel and the foot's edge.
     let ends: Vec<V3> = crate::rig::human::hand::digits(r, &b).iter().flat_map(|d| both(d.at[3])).collect();
     trunk.push(tint(near(ends, 0.022 * hand), 0.22));
@@ -283,18 +297,20 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     // Nails: the bed seen through them, paler at the root and white past it.
     let nail = |is: crate::hide::marks::Is| Field::Hide { of: None, is };
     use crate::hide::marks::Is::{Nail, Quick};
-    let bed = to(to(c, [0.80, 0.50, 0.44], 0.45), blood, 0.22);
+    let brute = crate::rig::human::brute::of(&r.kind).is_some();
+    let bed = if brute { [0.115, 0.080, 0.045] } else { to(to(c, [0.80, 0.50, 0.44], 0.45), blood, 0.22) };
     trunk.push(tiled("none", Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.004, 82), vec![bed.map(|x| x * 0.92), bed.map(|x| x * 1.06)])), rough: Some(Field::Num(0.27)), mask: Some(nail(Nail) * 0.92), ..Default::default() }));
-    trunk.push(tiled("none", Layer { color: one([0.70, 0.62, 0.50]), rough: Some(Field::Num(0.38)), mask: Some(nail(Quick) * 0.85), ..Default::default() }));
+    trunk.push(tiled("none", Layer { color: one(if brute { [0.20, 0.155, 0.095] } else { [0.70, 0.62, 0.50] }), rough: Some(Field::Num(0.38)), mask: Some(nail(Quick) * 0.85), ..Default::default() }));
 
     // ---- what it wears under whatever is put on it; legs under something else are no body to dress
     if r.without.iter().all(|w| w != "trunk") {
-        let worn = Under::new(&b, k.top);
+        let worn = Under::new(&b, r.weight, k.top);
         let [waist, wide] = worn.band();
         let on = Field::Under { of: Box::new(worn) };
         let edge = 0.012 * hand;
         let u = k.under;
-        trunk.push(tiled("cotton", Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.05, 81), vec![u.map(|x| x * 0.88), u])), rough: Some(Field::Num(0.85)), metal: Some(Field::Num(0.)), height: Some(Field::Num(1.2e-3)), mask: Some(on.clone().step(0., 0.0015)), fill: 1., ..Default::default() }));
+        let (of, rough) = if brute { ("leather", 0.62) } else { ("cotton", 0.85) };
+        trunk.push(tiled(of, Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.05, 81), vec![u.map(|x| x * if brute { 0.62 } else { 0.88 }), u])), rough: Some(Field::Num(rough)), metal: Some(Field::Num(0.)), height: Some(Field::Num(1.2e-3)), mask: Some(on.clone().step(0., 0.0015)), fill: 1., ..Default::default() }));
         // Its hems and its waistband.
         let hem = on.clone().step(0., 0.001) * on.clone().step(edge + 0.001, edge);
         let band = Field::Axis(2).step(waist - wide, waist - wide + 0.001) * Field::Axis(2).step(waist + 0.001, waist) * on.step(0., 0.001);
@@ -394,7 +410,7 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
         Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.006, 61), vec![ivory.map(|x| x * 0.82), ivory])), rough: Some(Field::Num(0.24)), metal: Some(Field::Num(0.)), height: Some(is(FaceIs::Teeth).step(0., 0.35) * 4e-4), ..Default::default() },
         Layer { color: one([0.30, 0.18, 0.13]), multiply: true, mask: Some(is(FaceIs::Teeth).step(0.16, 0.) * 0.85), ..Default::default() },
     ];
-    let wet = vec![Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.008, 62), vec![h("#5a1f1f"), h("#8a3a36")])), rough: Some(Field::Num(0.28)), metal: Some(Field::Num(0.)), height: Some(n(Kind::Fbm, 0.003, 63) * 2e-4), ..Default::default() }];
+    let wet = vec![Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.008, 62), if brute { vec![h("#8a3833"), h("#c2675b")] } else { vec![h("#5a1f1f"), h("#8a3a36")] })), rough: Some(Field::Num(0.28)), metal: Some(Field::Num(0.)), height: Some(n(Kind::Fbm, 0.003, 63) * 2e-4), ..Default::default() }];
     let wet = if caged { let mut wet = wet; wet.push(Layer { color: one(if red { [0.72, 0.38, 0.35] } else { blood }), rough: Some(Field::Num(0.18)), mask: Some(near(both(f.eye), 2.2 * cm).step(0., 0.02)), ..Default::default() }); wet } else { wet };
     // Each lock is a part of its own, so its strands run the way it lies.
     let strands = |size: f64, s: u32| Field::Noise(Pattern { stretch: [36., 1., 1.], octaves: 2, seed: k.seed + s, ..Pattern::new(Kind::Fibres, size) });
@@ -404,7 +420,17 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
         tiled("hair", Layer { color: Some(Paint::Ramp(fine.clone().step(0.2, 0.8), vec![g.map(|x| x * 0.42), g, to(g.map(|x| (x * 1.5).min(1.)), [0.8, 0.7, 0.55], 0.04)])), rough: Some(fine.clone() * -0.12 + Field::Num(0.62)), metal: Some(Field::Num(0.)), height: Some(fine * 3e-4), ..Default::default() }),
         Layer { color: one([0.45, 0.42, 0.40]), multiply: true, mask: Some(Field::Cavity(0.02) * 0.8), ..Default::default() },
     ];
-    Ok([("Skin", trunk), ("Head", head), ("Mouth", wet), ("Eye", eye), ("Teeth", teeth), ("Hair", hair)].into_iter().map(|(n, layers)| (n.to_string(), Mat { layers })).collect())
+    // A tusk is yellow, brown where it comes out between the lips, and scratched along.
+    let tusk = crate::rig::human::brute::of(&r.kind).map(|_| {
+        let c = h("#cdb98c");
+        let long = Field::Noise(Pattern { stretch: [1., 1., 7.], octaves: 4, seed: k.seed + 64, ..Pattern::new(Kind::Fbm, 0.010) });
+        let root = near(both([f.mouth[0][0] * 0.68, f.mouth[1][1], f.mouth[1][2]]), 2.6 * cm);
+        ("Tusk", vec![
+            Layer { color: Some(Paint::Ramp(long.clone(), vec![c.map(|x| x * 0.55), c, to(c, [1.; 3], 0.25)])), rough: Some(long.clone() * 0.2 + Field::Num(0.24)), metal: Some(Field::Num(0.)), height: Some(long.clone() * 3e-4), ..Default::default() },
+            Layer { color: one([0.42, 0.27, 0.15]), multiply: true, mask: Some((root + (long - Field::Num(0.5)) * 0.4).step(0.35, 0.95) * 0.85), ..Default::default() },
+        ])
+    });
+    Ok([("Skin", trunk), ("Head", head), ("Mouth", wet), ("Eye", eye), ("Teeth", teeth), ("Hair", hair)].into_iter().chain(tusk).map(|(n, layers)| (n.to_string(), Mat { layers })).collect())
 }
 
 /// More pixels where one looks: for the materials [`body`] paints.

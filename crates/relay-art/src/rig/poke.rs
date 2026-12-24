@@ -105,15 +105,12 @@ pub(super) fn outers(f: &Figure) -> Vec<Outer> {
         let all: Vec<usize> = (0..tris.len()).filter(|t| worn[*t] == k * 2).collect();
         let own: Vec<[u32; 3]> = all.iter().map(|t| tris[*t]).collect();
         let first = *all.first()?;
-        let mut sides: std::collections::HashMap<[u32; 2], u32> = std::collections::HashMap::new();
-        own.iter().for_each(|t| (0..3).for_each(|i| *sides.entry([t[i].min(t[(i + 1) % 3]), t[i].max(t[(i + 1) % 3])]).or_default() += 1));
+        let sides = super::look::ends(at, &own, k0);
         let mut edge = vec![false; at.len()];
-        sides.iter().filter(|(_, n)| **n == 1).for_each(|(e, _)| e.iter().for_each(|v| edge[*v as usize] = true));
+        sides.iter().flatten().for_each(|v| edge[*v as usize] = true);
         let swings = swing.is_some_and(|s| s[first] > 0);
         // What swings is open where its edges part: a leg that has stepped out past one is not through it.
-        let mut ends: Vec<([u32; 2], [V3; 3])> = sides.iter().filter(|(_, n)| **n == 1).map(|(e, _)| { let [a, b] = e.map(|v| at[v as usize]); (*e, [a, b, b]) }).collect();
-        ends.sort_unstable_by_key(|e| e.0);
-        let ends = (!ends.is_empty()).then(|| Bvh::new(ends.into_iter().map(|e| e.1).collect()));
+        let ends = (!sides.is_empty()).then(|| Bvh::new(sides.iter().map(|e| { let [a, b] = e.map(|v| at[v as usize]); [a, b, b] }).collect()));
         let rim = own.par_iter().map(|t| t.iter().any(|v| edge[*v as usize]) || ends.as_ref().filter(|_| swings).is_some_and(|e| e.nearest(mul(t.iter().fold([0.; 3], |s, v| add(s, at[*v as usize])), 1. / 3.), 0.03 * k0).is_some())).collect();
         let tree = Bvh::new(own.iter().map(|t| t.map(|v| at[v as usize])).collect());
         let mut covered: Vec<Covered> = (0..tris.len()).into_par_iter().with_min_len(512).filter_map(|t| {

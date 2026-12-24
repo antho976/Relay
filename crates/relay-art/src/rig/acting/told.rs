@@ -22,11 +22,15 @@ ACTS   all take seconds= hold= power= stance= style= seed= start="Idle" (how tha
   c.block("high")  high right left low arms shield     c.dodge("roll", way="left", far=2)  hop step roll duck slip
   c.jump(high=.5, far=2)     real gravity; part="start" | "loop" | "land"     c.hurt("left", power=1)  below .7 a flinch, 2 thrown back; kind="head"
   c.fall("back")  back front side knees
-  c.gesture("wave")     wave point bow nod shake shrug cheer clap beckon salute pray talk think laugh cast throw pick place push pull drink
-    stretch taunt shoot reload. at=, hand=, count=, hold=
-  Stances: relaxed attention sword two_handed shield fists aim hips crossed carry crouch.  Styles: sneak limp tired heavy proud scared
+  c.gesture("wave")     wave point bow nod shake shrug cheer clap beckon salute pray talk think laugh cast throw pick place lift set_down push pull drink
+    stretch taunt shoot reload loose (an arrow, stance="bow"). at=, hand=, count=, hold=
+    "lift": something wide off the floor with both hands (power= how heavy, 1 a full crate), ends in stance="carry"; c.walk(stance="carry", kg=) goes on
+    with it; "set_down" begins there. at= its middle. Events grab and release, one a hand
+  Stances: relaxed attention sword two_handed shield fists aim hips crossed carry crouch bow shoulder (a sack or a body over it).  Styles, for a stand, a walk, a run, any act:
+    sneak limp tired heavy proud scared drunk old elegant wounded cocky wary angry happy sad
+    and of work: pushing (hands on what is before it at its chest) wading (thigh-deep) balancing (along a beam, one foot before the other)
   c.walk(1.4, way="left", style="tired", stance="sword")     way: front_left left back_left back .. or degrees: feet that way, face ahead
-  On four legs: idle look hurt fall, strike("bite" | "pounce" | "claw"), gesture("howl" | "roar" | "sit" | "lie" | "shake_off" | "sniff");
+  On four legs: idle look hurt fall, strike("bite" | "claw"), strike("pounce", far=, high=), gesture("howl" | "roar" | "sit" | "lie" | "shake_off" | "sniff");
     walk() trots, and gallops above about 1.6 * sqrt(9.81 * leg) m/s
 FACE   f.eyes()  before done(): eye bones, and all face shapes on a human(). Then acts blink, wince and look by themselves
   c.express("anger", start, end, much=1)     joy smile smirk sad anger fear surprise disgust pain effort doubt tired
@@ -36,6 +40,7 @@ POLISH   on the clip so far, or start=, end=, fade=, bones=[..]; on brought-in a
   c.beat(stop=.07)     hit-stop at its hit       c.ease("in", 0, .4)   slow start in the same time    c.cue("whoosh", .3)   told to the game
   c.copy("Guard", at=0, bones=["spine_01"], start, end)     a pose of an earlier clip (a pose library is a clip, or a file's by use())
   f.clip("Jog", loop=True).blend("Walk", "Run", .5)     feet in step       c.then("Idle")   led over; a foot that must stand elsewhere steps
+    A loop on its spot (idle, guard) is only led into: the clip ends as that one begins and the game goes on with it. whole=True plays it through
 A SET   f.locomotion(walk=1.4, run=4, ways=8, stance=, style=, name="Sword_", root=False)     Idle, Walk and Run and _FL _L _BL _B _BR _R _FR
   in step, _Start _Stop, Turn_L90 .. R180, Jump_Start _Loop _Land; manifest.json `blend_spaces` has each one's speed and direction
 IN THE GAME   manifest.json and the .glb have each clip's `events`: footstep (with its bone), hit, takeoff, land, hold_<thing>, your cues;

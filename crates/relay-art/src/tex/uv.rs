@@ -637,7 +637,8 @@ fn pull(own: &[[f64; 2]; 3], u: &[[f64; 2]; 3]) -> f32 {
     big.max(1. / small.max(1e-6)) as f32
 }
 
-/// Whether a flat piece lies over itself: its rim crosses its own rim somewhere.
+/// Whether a flat piece lies over itself: its rim crosses its own rim somewhere. The two sides of a cut lie on one
+/// another, and which is over which there is a matter of rounding: a crossing goes past the line by more than that.
 fn laps(piece: &Piece, point: &[u32], at: &[[f64; 2]]) -> bool {
     let rim: Vec<(u32, u32)> = (0..piece.twin.len() as u32).filter(|c| piece.twin[*c as usize] == NONE).map(|c| (point[c as usize], point[next(c) as usize])).collect();
     if rim.len() < 4 {
@@ -654,7 +655,13 @@ fn laps(piece: &Piece, point: &[u32], at: &[[f64; 2]]) -> bool {
     }
     let cell = (long / rim.len() as f64 * 1.5).max((hi[0] - lo[0]).max(hi[1] - lo[1]) / 256.).max(1e-9);
     let mut grid: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
-    let turn = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    let hair = (hi[0] - lo[0]).max(hi[1] - lo[1]) * 2e-5;
+    // How far c lies to the left of the line from a to b, and 0 when no more than a hair.
+    let turn = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| {
+        let (x, y) = (b[0] - a[0], b[1] - a[1]);
+        let far = (x * (c[1] - a[1]) - y * (c[0] - a[0])) / x.hypot(y).max(1e-30);
+        if far.abs() > hair { far } else { 0. }
+    };
     for (i, e) in rim.iter().enumerate() {
         let (a, b) = ends(e);
         let on = |x: f64, k: usize| ((x - lo[k]) / cell) as i32;
@@ -865,9 +872,10 @@ fn known(m: &Mesh, on: &[bool], twin: &[u32], taken: &mut [bool]) -> Vec<Flat> {
     out
 }
 
-/// The faces looked at closest, a body's hands and feet: a layer of the mesh, and how many times finer they are laid.
+/// How closely a face is looked at: a layer of the mesh. [`FINER`] says how many times finer each is laid: as all else is; a
+/// body's hands and feet; skin that long hair lies over; a beast's legs, whose hair is in the picture alone.
 pub const CLOSE: &str = "close";
-const CLOSER: f32 = 2.;
+pub const FINER: [f32; 4] = [1., 2., 0.5, 1.5];
 
 /// Lays the faces `on` out in one square. `dense`: how many times finer each face is laid.
 pub fn unwrap(m: &Mesh, on: &[bool], ask: Ask, dense: &[f32]) -> Layout {
@@ -880,7 +888,7 @@ pub fn unwrap(m: &Mesh, on: &[bool], ask: Ask, dense: &[f32]) -> Layout {
     flats.extend(known);
     let close = m.u32s(CLOSE);
     // A piece is of one material, and its faces all as fine.
-    let times = |f: &Flat| dense.get(f.piece.faces[0] as usize).copied().unwrap_or(1.) * if close.is_some_and(|c| c[f.piece.faces[0] as usize] > 0) { CLOSER } else { 1. };
+    let times = |f: &Flat| dense.get(f.piece.faces[0] as usize).copied().unwrap_or(1.) * close.map_or(1., |c| FINER[(c[f.piece.faces[0] as usize] as usize).min(3)]);
     let mut packed;
     let mut tries = 0;
     loop {

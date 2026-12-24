@@ -4,6 +4,7 @@
 use super::marks::{chance, ease, flat, on};
 use crate::rig::human::head::Face;
 use crate::rig::{globals, Figure};
+use rayon::prelude::*;
 use relay_mesh::bvh::Bvh;
 use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
 use relay_mesh::Mesh;
@@ -112,6 +113,19 @@ impl<'a> Ground<'a> {
         Foot { at, up: unit((0..3).fold([0.; 3], |s, i| add(s, mul(self.normals[c[i]], k[i])))), face }
     }
 
+    /// Something of every point of the skin, worked out once: places between them have it of their corners.
+    pub fn each<T: Send + Sync + Clone>(&self, none: T, f: impl Fn(&Foot) -> T + Sync) -> Vec<T> {
+        let mut on = vec![u32::MAX; self.mesh.positions.len()];
+        for (i, f) in self.faces.iter().enumerate() { for v in self.corners(*f) { if on[v] == u32::MAX { on[v] = i as u32 } } }
+        on.into_par_iter().enumerate().map(|(v, i)| if i == u32::MAX { none.clone() } else { f(&self.foot(i, self.mesh.positions[v])) }).collect()
+    }
+
+    /// Of which points a place is, and how much of each.
+    pub fn between(&self, f: &Foot) -> [(usize, f32); 3] {
+        let (c, k) = (self.corners(f.face), self.shares(f.face, f.at));
+        std::array::from_fn(|i| (c[i], k[i]))
+    }
+
     /// The skin's nearest place, no farther than `most`.
     pub fn near(&self, p: V3, most: f32) -> Option<Foot> {
         self.tree.nearest(p, most).map(|(_, at, t)| self.foot(t, at))
@@ -133,7 +147,8 @@ impl<'a> Ground<'a> {
     }
 
     /// The middle of a hole in the skin that a way out of the body goes through, by its edge all round.
-    pub fn hole(&self, from: V3, way: V3) -> Option<Foot> {
+    /// And how far that is off its middle.
+    pub fn hole(&self, from: V3, way: V3) -> Option<(Foot, f32)> {
         let a = unit(cross(way, if way[2].abs() < 0.9 { [0., 0., 1.] } else { [1., 0., 0.] }));
         let b = cross(way, a);
         let edge: Vec<Foot> = (0..24).filter_map(|k| {
@@ -144,7 +159,8 @@ impl<'a> Ground<'a> {
         if edge.len() < 14 { return None }
         let k = 1. / edge.len() as f32;
         let at = edge.iter().fold([0.; 3], |s, f| add(s, mul(f.at, k)));
-        Some(Foot { at, up: unit(edge.iter().fold(way, |s, f| add(s, mul(f.up, k)))), face: edge[0].face })
+        let wide = edge.iter().map(|f| len(sub(f.at, at))).sum::<f32>() * k;
+        Some((Foot { at, up: unit(edge.iter().fold(way, |s, f| add(s, mul(f.up, k)))), face: edge[0].face }, wide))
     }
 
     /// A step over the skin; none where it ends or turns a corner.

@@ -12,7 +12,7 @@ pub const FACE: [&str; 29] = [
     "face_wide", "profile",
 ];
 
-pub const KINDS: [&str; 7] = ["human", "child", "elf", "dwarf", "goblin", "giant", "toon"];
+pub const KINDS: [&str; 10] = ["human", "child", "elf", "dwarf", "goblin", "orc", "ogre", "troll", "giant", "toon"];
 
 /// The rest of its sliders, with what each may be.
 pub const BODY: [(&str, f64, f64); 11] = [
@@ -98,6 +98,19 @@ impl HumanRecipe {
                 face(&[("brow", 1.), ("eye_size", -0.5), ("eye_deep", 0.7), ("jaw_wide", 1.), ("jaw_long", 0.3), ("chin", 0.7), ("nose_wide", 0.9), ("nose_tip", -0.2), ("mouth_wide", 0.5), ("lips", -0.2), ("forehead", -0.8), ("skull", -0.4), ("ears", -0.2), ("cheekbones", 0.6)]);
                 (h.height, h.weight, h.muscle, h.neck, h.legs, h.masc, h.head, h.shoulders, h.hips, h.hands, h.feet, h.arms) = (3.4, 0.72, 0.9, 0.6, 0.88, 1., 1.0, 1.34, 1.3, 1.25, 1.2, 1.12);
             }
+            // These three are pressed further by `brute.rs`.
+            "orc" => {
+                face(&[("brow", 1.), ("eye_size", -0.6), ("eye_deep", 0.8), ("eye_open", -0.2), ("eye_tilt", 0.5), ("jaw_wide", 1.), ("chin", 0.8), ("nose_wide", 1.), ("nose_long", -0.5), ("nose_bridge", -1.), ("nose_tip", 0.6), ("mouth_wide", 0.9), ("lips", 0.2), ("forehead", -1.), ("ears", 0.3), ("ears_out", 0.5), ("ears_point", 0.9), ("cheekbones", 1.), ("cheeks", -0.1)]);
+                (h.height, h.weight, h.muscle, h.neck, h.legs, h.masc, h.head, h.shoulders, h.hips, h.hands, h.feet, h.arms, h.age) = (1.98, 0.7, 0.95, 0.50, 0.74, 1., 1.14, 1.46, 1.20, 1.52, 1.36, 1.16, 38.);
+            }
+            "ogre" => {
+                face(&[("brow", 0.9), ("eye_size", -0.7), ("eye_deep", 0.8), ("eye_open", -0.2), ("lids", 0.3), ("eye_tilt", 0.5), ("jaw_wide", 1.), ("chin", 0.3), ("nose_wide", 1.), ("nose_long", -0.3), ("nose_bridge", -1.), ("nose_tip", 0.5), ("mouth_wide", 1.), ("lips", 0.3), ("forehead", -1.), ("ears", -0.5), ("ears_out", 0.4), ("cheekbones", 0.3), ("cheeks", 0.6)]);
+                (h.height, h.weight, h.muscle, h.neck, h.legs, h.masc, h.head, h.shoulders, h.hips, h.hands, h.feet, h.arms, h.age) = (2.7, 0.9, 0.85, 0.62, 0.68, 1., 0.98, 1.52, 1.46, 1.62, 1.50, 1.12, 48.);
+            }
+            "troll" => {
+                face(&[("brow", 1.), ("eye_size", -0.4), ("eye_deep", 1.), ("jaw_wide", 0.2), ("jaw_long", 0.8), ("chin", 1.), ("nose_wide", 0.5), ("nose_long", 1.), ("nose_bridge", 1.), ("nose_tip", -1.), ("mouth_wide", 1.), ("lips", -0.5), ("forehead", -1.), ("ears", 1.), ("ears_out", 0.8), ("ears_point", 1.), ("cheekbones", 1.), ("cheeks", -1.)]);
+                (h.height, h.weight, h.muscle, h.neck, h.legs, h.masc, h.head, h.shoulders, h.hips, h.hands, h.feet, h.arms, h.age) = (3.0, 0.3, 0.8, 0.95, 0.80, 1., 1.02, 1.24, 1.05, 1.60, 1.50, 1.22, 58.);
+            }
             // Large head and eyes, small nose: a stylised game's friendly people.
             "toon" => {
                 face(&[("eye_size", 1.), ("eye_open", 0.6), ("nose_long", -0.6), ("nose_wide", -0.3), ("nose_bridge", -0.6), ("nose_tip", 0.6), ("jaw_wide", -0.3), ("jaw_long", -0.4), ("cheeks", 0.4), ("brow", -0.6), ("skull", 0.4), ("eye_deep", -0.5)]);
@@ -105,6 +118,8 @@ impl HumanRecipe {
             }
             _ => return None,
         }
+        // Hair hides none of the brow they are known by.
+        if super::brute::of(kind).is_some() { h.brows = false }
         Some(h)
     }
 
@@ -155,6 +170,7 @@ impl HumanRecipe {
             // Legs run in toward the feet, as they do under a pelvis.
             j.2[0] *= w * match j.0.as_bytes()[0] { b't' => 1., b'c' => 0.92, _ => 0.84 };
         }
+        super::brute::bones(self, &mut b);
         let find = |b: &[Bone], n: &str| b.iter().position(|j| j.0 == n);
         for (side, s) in [("l", 1f32), ("r", -1.)] {
             let Some(h) = find(&b, &format!("hand_{side}")) else { continue };

@@ -32,8 +32,8 @@ pub fn coats(kind: &str, color: Option<Rgb>, rough: Option<f64>, dirt: f64, seed
                 Layer { rough: Some(num(0.05)), mask: Some(n(Kind::Fbm, 0.017, 8).step(0.52, 0.62) * along().step(0.6, 0.3) * 0.8), ..Default::default() },
                 tint([0.30, 0.10, 0.12], Field::Cavity(0.02) * 0.8),
                 // Down into the dark.
-                tint([0.34, 0.16, 0.18], along().step(0.10, 0.55)),
-                Layer { rough: Some(num(0.9)), ..tint([0.05, 0.03, 0.04], along().step(0.40, 0.90)) },
+                tint([0.55, 0.34, 0.38], along().step(0.18, 0.70)),
+                Layer { rough: Some(num(0.9)), ..tint([0.05, 0.03, 0.04], along().step(0.58, 1.)) },
             ]
         }
         "fang" => {

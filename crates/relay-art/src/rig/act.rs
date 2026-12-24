@@ -80,6 +80,13 @@ pub fn clip(f: &Figure, r: &ClipRecipe, done: &[Clip], files: &Files) -> Result<
             own.stage = stage.clone();
             let (from, root) = (own.frames.len().saturating_sub(1), own.frames.last().map(|p| p[0]));
             super::acting::play(f, &mut own, &plays, fresh, long, first).map_err(say)?;
+            // One that lies in the end lies on the floor with all that rests on it.
+            if plays.last().is_some_and(|p| p.what == super::acting::What::Fall) {
+                let end = own.length();
+                let land = own.events.iter().rev().find(|e| e.name == "land").map_or(0., |e| e.t).max(from as f32 / own.fps);
+                let size = motion::scale_of(&globals(&f.joints, &f.rest())).sqrt();
+                let _ = touch::touch(f, &mut own, &touch::Touch { parts: &[], start: (land + 0.30 * size).min(end), end, fade: 0.25 * size, held: Vec::new() });
+            }
             // Up on something its root is up there with it, and stays.
             if let (true, Some(_), Some(root)) = (!fresh, own.roam.stands, root) {
                 for p in &mut own.frames[from..] {
@@ -129,7 +136,8 @@ pub fn clip(f: &Figure, r: &ClipRecipe, done: &[Clip], files: &Files) -> Result<
     let mut c = c.unwrap_or_else(|| still(f, r, 1.));
     c.props.retain(|p| p.thing.is_none_or(|k| stage.things.get(k).is_some_and(|t| t.name == p.name)));
     c.stage = stage;
-    super::holds::drive(f, &mut c, r.acts.iter().any(|a| matches!(a.0, Act::Play(_))), r.acts.iter().any(|a| matches!(a.0, Act::Walk(_) | Act::Turn { .. } | Act::Go(_) | Act::Roam(_))));
+    let fist = r.acts.iter().find_map(|a| match &a.0 { Act::Walk(w) => gait(f, w).ok().map(|(_, run, long)| super::stride::fist(w, run, long)), _ => None }).unwrap_or(0.);
+    super::holds::drive(f, &mut c, r.acts.iter().any(|a| matches!(a.0, Act::Play(_))), fist);
     super::girth::clear(f, &mut c);
     super::helpers::drive(f, &mut c);
     super::harness::drive(f, &mut c);
@@ -628,7 +636,7 @@ fn work(f: &Figure, c: &mut Clip, nth: usize, acts: &[(Act, NoSpan)], done: &[Cl
             touch::touch(f, c, &touch::Touch { parts, start: *start as f32, end: end.unwrap_or(whole) as f32, fade: fade.map_or(0.25 * size.sqrt(), |x| x as f32), held })?;
         }
         Act::Walk(w) if turning::Plan::needed(w) => {
-            let w = &if w.path.is_empty() { w.clone() } else { along_path(f, w)?.0 };
+            let w = &if w.path.is_empty() { (**w).clone() } else { along_path(f, w)?.0 };
             let stand = |s: &Option<String>| s.as_ref().map(|n| stood(f, w, n, done)).transpose();
             if w.over.is_some() && c.looped { return Err("walk(over=…) goes over what stands there once: clip(…) without loop=True, and `cycles` as far as it goes".into()) }
             if c.looped && w.slope != [0.; 2] && (w.turn != 0. || !w.path.is_empty()) { return Err("walk(slope=…) in a loop goes straight on: the ground does not turn with the body, so each round would begin on another slope. clip(…) without loop=True, or leave out `turn` and `path`; slope=(0, 15) goes along it".into()) }
@@ -853,7 +861,7 @@ fn stood(f: &Figure, w: &Walk, name: &str, done: &[Clip]) -> Result<Vec<Trs>, St
 
 /// A walk that goes nowhere, in as many cycles as a turn takes: a foot turns at most a quarter and a little at a time.
 fn on_the_spot(by: f64) -> Walk {
-    Walk { speed: 0., cycles: (by.abs() / 100.).ceil().max(1.) as u32, legs: Vec::new(), stand: None, lift: None, bob: None, sway: None, twist: None, swing: None, lean: None, narrow: 1., crouch: 0.015, travel: true, turn: by, path: Vec::new(), start: Some(String::new()), stop: Some(String::new()), way: 0., style: None, stance: None, slope: [0.; 2], over: None }
+    Walk { speed: 0., cycles: (by.abs() / 100.).ceil().max(1.) as u32, legs: Vec::new(), stand: None, lift: None, bob: None, sway: None, twist: None, swing: None, lean: None, narrow: 1., crouch: 0.015, travel: true, load: None, turn: by, path: Vec::new(), start: Some(String::new()), stop: Some(String::new()), way: 0., style: None, stance: None, slope: [0.; 2], over: None }
 }
 
 /// The walk of a path, in as many cycles as suit its length and the body, and how long it takes.
@@ -887,6 +895,10 @@ fn gait(f: &Figure, w: &Walk) -> Result<(Beats, bool, f64), String> {
     // Where walking animals break into a run: half their legs' own speed squared.
     let quick = w.stand.map_or(w.speed * w.speed / (9.81 * long) > 0.5, |s| s < 0.5);
     super::gaits::beats(w, &mut legs);
+    if w.legs.is_empty() && super::acting::beast::two(f) {
+        let long = rest[up].t[2] as f64;
+        return Ok((legs, w.stand.map_or(w.speed * w.speed / (9.81 * long) > 0.5, |s| s < 0.5), long));
+    }
     if let (true, Some(a), Some(b)) = (w.legs.is_empty(), f.joint("forefoot_l"), f.joint("forefoot_r")) {
         // On its toes, how long it strides goes by how high its hips are, long feet and all.
         let long = rest[up].t[2] as f64;
@@ -908,13 +920,18 @@ fn gallops(w: &Walk, long: f64) -> bool { w.legs.is_empty() && w.stand.is_none()
 
 /// How far a cycle goes: what animals of any size do at that speed (Alexander's rule).
 fn stride(f: &Figure, w: &Walk) -> Result<f64, String> {
-    let (_, _, long) = gait(f, w)?;
+    let (legs, run, long) = gait(f, w)?;
     // Sideways and back steps are shorter; so are those of one that hides or hurts.
     let way = super::gaits::Way::new(w.way);
-    let short = (1. - 0.24 * (way.feet as f64).to_radians().sin().abs()) * if way.back { 0.86 } else { 1. } * match w.style.as_deref() { Some("limp" | "scared") => 0.8, Some("sneak" | "tired") => 0.9, _ => 1. };
+    let own = super::manner::Manner::by(w, long).long;
+    // Small steps get no quicker than legs go: the faster, the longer they are after all.
+    let own = if own < 1. && legs.len() == 2 { let plain = super::stride::stride(super::stride::pace(w.speed, long), run); own.max((0.80 * w.speed * (long / 0.9).sqrt() / (long * plain)).min(1.)) } else { own };
+    let short = (1. - 0.24 * (way.feet as f64).to_radians().sin().abs()) * if way.back { 0.86 } else { 1. } * own;
     // And of one in high heels, by a fifth in heels of ten centimetres.
     let short = short * (1. - 0.21 * f.heels()).max(0.6);
-    Ok(2.3 * long * (w.speed * w.speed / (9.81 * long)).powf(0.3) * short * super::roam::ground::shorter(w))
+    let short = short * super::roam::ground::shorter(w);
+    if legs.len() == 2 { return Ok(long * super::stride::stride(super::stride::pace(w.speed, long), run) * short) }
+    Ok(2.3 * long * (w.speed * w.speed / (9.81 * long)).powf(0.3) * short)
 }
 
 /// One leg of a walk.
@@ -931,7 +948,13 @@ pub(crate) struct Leg {
     /// hock, and how far that leans back as it lands and ahead as it leaves, in degrees.
     pub digit: Option<(V3, [f64; 2])>,
     pub long: f32,
+    /// Of that, its upper bone.
+    pub thigh: f32,
     pub hip: V3,
+    /// Turned out by so much, to its left, in radians.
+    pub toes: f32,
+    /// How it goes through the air where a person walks ahead.
+    pub air: Option<super::stride::Air>,
 }
 
 /// How a walk goes, all of it said: what the recipe left out suits the body and the speed.
@@ -955,33 +978,47 @@ pub(crate) struct Steps {
     pub gallop: bool,
     /// When in its stand its heel comes up, and how the ground under it is turned.
     pub heel: f64,
+    /// How it does after that: evenly eased at 0; else by this power of the way, quicker and quicker until it is off.
+    pub off: f64,
     pub tilt: Q,
+    /// How far behind its hips the middle of a stand is, as a share of `step`.
+    pub behind: f64,
 }
 
 pub(crate) fn ease(x: f64) -> f64 {
     x * x * (3. - 2. * x)
 }
 
+impl Leg {
+    /// How far to its own side a foot in the air goes by the one that stands, where they are put down too near one line for it to go straight.
+    pub(crate) fn round(&self, long: f64, p: f64) -> f32 {
+        let short = (0.125 * long as f32 - 2. * self.home[0].abs()).max(0.);
+        short * self.hip[0].signum() * ((std::f64::consts::PI * p).sin().powi(2)) as f32
+    }
+}
+
 impl Steps {
     pub fn new(f: &Figure, rest: &[Trs], w: &Walk, cycle: f64) -> Result<Steps, String> {
         let (legs, run, long) = gait(f, w)?;
-        let suited = super::roam::ground::suits(super::gaits::suits(w, long, f.heels()), w, long);
+        let two = legs.len() == 2;
+        let person = two && !super::acting::beast::two(f);
+        let manner = super::manner::Manner::by(w, long);
+        let suited = super::roam::ground::suits(super::gaits::suits(w, long, f.heels(), person), w, long, person);
         let w = &suited;
-        let person = legs.len() == 2;
         let or = |x: Option<f64>, slow: f64, fast: f64| x.unwrap_or(if run { fast } else { slow });
-        let gallop = !person && gallops(w, long);
-        let stand = or(w.stand, if person { 0.62 } else { 0.66 }, if person { 0.36 } else if gallop { 0.27 } else { 0.45 });
+        let gallop = !two && gallops(w, long);
+        let stand = or(w.stand, if two { 0.62 } else { 0.66 }, if two { 0.36 } else if gallop { 0.27 } else { 0.45 });
         let (lift, bob, sway) = (or(w.lift, 0.05 * long, 0.2 * long), or(w.bob, 0.022 * long, 0.045 * long), or(w.sway, 0.025 * long, 0.012 * long));
         let mut legs: Vec<Leg> = legs.into_iter().map(|(j, phase)| {
             let (up, mid) = limb(f, j).ok_or_else(|| format!("{} needs two bones above it", f.joints[j].name))?;
             let a = rest[j].t;
             let toe = (0..f.joints.len()).find(|&k| f.joints[k].parent == Some(j) && rest[k].t[2] < a[2]);
             let fore = moved::plain(&f.joints[j].name).starts_with("forefoot");
-            let fold = if person { 0. } else if gallop { if fore { 84. } else { 58. } } else if run { if fore { 74. } else { 44. } } else if fore { 46. } else { 22. };
+            let fold = if person { 0. } else if two { if run { 44. } else { 26. } } else if gallop { if fore { 84. } else { 58. } } else if run { if fore { 74. } else { 44. } } else if fore { 46. } else { 22. };
             // Only where toes have a skin of their own to stand on: else it rolls over the foot's end.
             let soled = |t: usize| f.skin.is_empty() || f.skin.iter().any(|h| h[0].0 as usize == t && h[0].1 > 0.5);
             let digit = toe.filter(|t| !person && soled(*t)).map(|t| sub(rest[t].t, a)).filter(|d| -d[2] > d[1].abs()).map(|d| (d, [0.; 2]));
-            Ok(Leg { limb: [up, mid, j], toe, phase, fold, digit, home: [a[0] * w.narrow as f32, a[1], 0.], sole: feet::Sole::new(f, rest, j, toe), long: len(sub(rest[up].t, rest[mid].t)) + len(sub(rest[mid].t, rest[j].t)), hip: rest[up].t })
+            Ok(Leg { limb: [up, mid, j], toe, phase, fold, digit, home: [a[0] * w.narrow as f32, a[1], 0.], sole: feet::Sole::new(f, rest, j, toe), thigh: len(sub(rest[up].t, rest[mid].t)), long: len(sub(rest[up].t, rest[mid].t)) + len(sub(rest[mid].t, rest[j].t)), hip: rest[up].t, toes: if person { (manner.toes as f32).to_radians() * a[0].signum() } else { 0. }, air: None })
         }).collect::<Result<_, String>>()?;
         // No longer on the ground than its legs reach without its body coming down: a blade that rides, and a foot
         // that leans with the leg, help them.
@@ -1004,23 +1041,39 @@ impl Steps {
                 *lean = [-(0.30 * half).min(0.42).asin().to_degrees().min(most), (0.55 * half).min(0.70).asin().to_degrees().min(most)];
             }
         }
-        let (strike, push) = if person { (-(12. + 6. * w.speed).min(24.), (24. + 14. * w.speed).min(52.)) } else { (0., 20.) };
+        let p = super::stride::pace(w.speed, long);
+        let (strike, push) = if person { super::stride::tips(p, run) } else { (0., 20.) };
         let way = super::gaits::Way::new(w.way);
         // Sideways a foot is put down nearly flat, and what sneaks comes down on its toes.
         let flat = 1. - 0.65 * (way.feet as f64).to_radians().sin().abs();
-        let (strike, push) = match w.style.as_deref() { Some("sneak") => (5., 26.), Some("tired" | "scared") => (strike * 0.5, push * 0.7), Some("heavy") => (strike * 0.6, push * 0.8), _ => (strike * flat, push * flat) };
+        let (strike, push) = if person { (manner.lands.filter(|_| !run).unwrap_or(strike * manner.strike) * flat, push * manner.push * flat) } else { (strike, push) };
         let g = super::roam::ground::grade(w);
         let (strike, push) = if person { super::roam::ground::tips(g * if way.back { -1. } else { 1. }, strike, push) } else { (strike, push) };
         let worn = |t: f64| legs.first().map_or(t, |l: &Leg| l.sole.worn(t));
-        let (strike, push) = (worn(strike), worn(push));
+        // A foot that stands on a high heel is up already: less is left for it to go.
+        let (strike, push) = (worn(strike), worn(push) * (1. - 0.3 * f.heels().min(1.)));
+        let ahead = person && way.is_ahead();
         // Up a steep hill an ankle is soon bent as far as it goes, and the heel comes up.
-        let heel = 0.62 - 0.012 * (g - 6.).clamp(0., 24.);
-        Ok(Steps { heel, tilt: super::roam::ground::tilt(w.slope.map(|x| x as f32)), legs, person, run, long, stand, lift, bob, sway, speed: w.speed, cycle, step, strike, push, way, gallop })
+        let heel = if person && run { 0.55 - 0.2 * super::stride::fast(p) } else if ahead { 0.665 } else { 0.62 } - 0.012 * (g - 6.).clamp(0., 24.);
+        // How much higher than plain it lifts its feet.
+        let high = lift / (if run { 0.2 } else { 0.05 } * long);
+        let mut airs = Vec::new();
+        // What it leans against or drags leaves its feet behind it, at a run no further than its legs go.
+        let own = super::stride::behind(p, run);
+        // In high heels a foot is put down nearer: there an ankle turned down already has the leg behind it to follow.
+        let behind = (own + manner.behind + if run { 0. } else { 0.05 * f.heels().min(1.) }).min((0.85 * long / step.max(1e-6) - 0.5).max(own));
+        let steps = Steps { behind: if ahead { behind } else { 0. }, heel, off: if !ahead { 0. } else if run { 1.6 } else { 1.63 }, tilt: super::roam::ground::tilt(w.slope.map(|x| x as f32)), legs, person, run, long, stand, lift, bob, sway, speed: w.speed, cycle, step, strike, push, way, gallop };
+        if ahead { airs.extend(steps.legs.iter().map(|l| super::stride::Air::new(&steps, l, high))) }
+        let mut steps = steps;
+        steps.legs.iter_mut().zip(airs).for_each(|(l, a)| l.air = Some(a));
+        Ok(steps)
     }
 
     /// How far a foot that stands is tipped, `p` of the way through: on the heel, flat, then up over the ball.
     pub fn tip(&self, p: f64, strike: f64, push: f64) -> f64 {
-        if p < 0.16 { strike * (1. - ease(p / 0.16)) } else if p > self.heel { push * ease((p - self.heel) / (1. - self.heel)) } else { 0. }
+        // Short legs step quick, and an ankle takes its tenth of a second to let the toes down all the same.
+        let down = (0.11 / (self.cycle * self.stand)).clamp(0.16, 0.34);
+        if p < down { strike * (1. - ease(p / down)) } else if p > self.heel { { let x = (p - self.heel) / (1. - self.heel); push * if self.off > 0. { x.powf(self.off) } else { ease(x) } } } else { 0. }
     }
 
     /// The same of one in the air, and how far its toes are tipped with it: they hang on as it
@@ -1039,14 +1092,19 @@ impl Steps {
         let about = |d: V3, tip: f64| { let q = turn(axis([1., 0., 0.], (tip as f32).to_radians()), d); [d[1] - q[1], l.sole.roll(0.)[1] + d[2] - q[2]] };
         let on = |tip: f64, y: f64| -> V3 {
             let [back, up] = l.digit.map_or_else(|| l.sole.roll(tip), |d| about(d.0, tip));
-            if self.way.is_ahead() { return [l.home[0], l.home[1] + back + y as f32, up] }
+            if self.way.is_ahead() { return [l.home[0] - back * l.toes.sin(), l.home[1] + back * l.toes.cos() + y as f32, up] }
             let [x, y] = self.way.place(l.home, y as f32, back);
             [x, y, up]
         };
         if at < s {
             let p = at / s;
             let tip = if l.digit.is_none() { self.tip(p, strike, push) } else if p < 0.5 { strike * (1. - 2. * p).powf(1.25) } else { push * (2. * p - 1.).powf(1.25) };
-            (on(tip, self.step * (p - 0.5)), tip, 0., true)
+            (on(tip, self.step * (p - 0.5 + self.behind)), tip, 0., true)
+        } else if let Some(a) = &l.air {
+            let p = (at - s) / (1. - s);
+            let [y, z, tip, with] = a.on_the_spot(p);
+            let (from, to) = (on(self.push, 0.)[0], on(self.strike, 0.)[0]);
+            ([from + (to - from) * ease(p) as f32 + l.round(self.long, p), y, z], tip as f64, with as f64, false)
         } else {
             let p = (at - s) / (1. - s);
             let (a, b) = (on(push, self.step / 2.), on(strike, -self.step / 2.));
@@ -1078,10 +1136,14 @@ pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
     let rest = globals(&f.joints, &f.rest());
     let cycle = c.length() as f64 / w.cycles as f64;
     let steps = Steps::new(f, &rest, w, cycle)?;
-    let suited = super::roam::ground::suits(super::gaits::suits(w, steps.long, f.heels()), w, steps.long);
+    // A body whose bones are a person's goes as one; two legs under anything else, simply.
+    let one = if steps.person { super::stride::Stride::new(f, w, &steps) } else { None };
+    let first = steps.legs.iter().find(|l| l.home[0] >= 0.).map_or(0., |l| l.phase);
+    let suited = super::roam::ground::suits(super::gaits::suits(w, steps.long, f.heels(), steps.person), w, steps.long, one.is_some());
     let w = &suited;
-    let manner = (steps.person && (w.style.is_some() || w.stance.is_some() || !steps.way.is_ahead())).then(|| super::gaits::Body::of(f, w)).transpose()?;
+    let manner = (one.is_none() && steps.person && (w.style.is_some() || w.stance.is_some() || !steps.way.is_ahead())).then(|| super::gaits::Body::of(f, w)).transpose()?;
     let Steps { person, run, stand, bob, sway, step, ref legs, .. } = steps;
+    let two = legs.len() == 2;
     let or = |x: Option<f64>, slow: f64, fast: f64| x.unwrap_or(if run { fast } else { slow });
     let (twist, swing, lean) = (or(w.twist, 5., 8.), or(w.swing, 20., 38.), or(w.lean, 2., 9.));
     let body = f.joints.iter().position(|j| moved::plain(&j.name) == "pelvis").ok_or("walk() needs a pelvis")?;
@@ -1102,20 +1164,22 @@ pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
         for i in 0..c.frames.len() {
             let at = (i as f64 / (c.frames.len() - 1) as f64 * w.cycles as f64).fract();
             let p = &mut c.frames[i];
+            // Bent into a hill its hips are behind its feet by as much as its head is ahead of them.
+            let behind = if w.slope != [0.; 2] { (0.0016 * hill.max(0.) * steps.long) as f32 } else { 0. };
+            if let Some(one) = &one { one.lay(p, (at - first).rem_euclid(1.), i as f64 / last, sink, behind) } else {
             let beat = TAU * at;
             // Lowest just after a foot lands, highest as it passes under; a runner's lowest is there.
-            let rise = if person { -bob * (2. * beat - TAU * if run { stand } else { 0.12 }).cos() } else { -bob * (2. * beat).cos() * 0.5 };
+            let rise = if two { -bob * (2. * beat - TAU * if run { stand } else { 0.12 }).cos() } else { -bob * (2. * beat).cos() * 0.5 };
             let rise = if steps.gallop { bob * 0.7 * (2. * (beat - TAU * 0.43)).cos() } else { rise };
-            let side_on = if person { sway * (beat - TAU * (stand / 2. - 0.25)).sin() } else { sway * beat.sin() * 0.5 };
+            let side_on = if two { sway * (beat - TAU * (stand / 2. - 0.25)).sin() } else { sway * beat.sin() * 0.5 };
             let d = [side_on as f32, 0., rise as f32 - sink];
             p[body].t = add(f.joints[body].rest.t, turn(inv(up), d));
             let yaw = -twist * beat.cos();
-            let roll = if person { twist * 0.4 * (beat - TAU * (stand / 2. - 0.25)).sin() } else { 0. };
+            let roll = if two { twist * 0.4 * (beat - TAU * (stand / 2. - 0.25)).sin() } else { 0. };
             let (more, dip) = manner.as_ref().map_or(([0.; 3], 0.), |m| m.hips(w, at, steps.long));
             if manner.is_some() { p[body].t = add(f.joints[body].rest.t, turn(inv(up), add(turn(axis([0., 0., 1.], (more[2] as f32).to_radians()), [d[0], 0., 0.]), [0., 0., d[2] - dip as f32]))) }
             give(p, body, qmul(deg(yaw + more[2], [0., 0., 1.]), qmul(deg(roll + more[1], [0., 1., 0.]), deg(lean * 0.3, [1., 0., 0.]))));
-            // Bent into a hill its hips are behind its feet by as much as its head is ahead of them.
-            if w.slope != [0.; 2] { p[body].t = add(p[body].t, turn(inv(up), [0., (0.0016 * hill.max(0.) * steps.long) as f32, 0.])) }
+            p[body].t = add(p[body].t, turn(inv(up), [0., behind, 0.]));
             // At a gallop the back bows as the legs gather and stretches as they part, and all of it rocks.
             let supple = if gear.as_ref().is_some_and(|g| g.stiff) { 0.38 } else { 1. };
             let (bow, rock) = if steps.gallop { (17. * supple * (beat - TAU * 0.95).cos(), 5. * (beat - TAU * 0.4).sin()) } else { (0., 0.) };
@@ -1123,7 +1187,7 @@ pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
             let n = spine.len().max(1) as f64;
             for (k, &j) in spine.iter().enumerate() {
                 // The chest turns against the hips, and the head keeps ahead.
-                let back = if person { yaw * -1.9 } else { yaw * -2. * (k as f64 + 1.) / n / (n + 1.) * n };
+                let back = if person { yaw * -1.9 } else if two { yaw * -1.1 } else { yaw * -2. * (k as f64 + 1.) / n / (n + 1.) * n };
                 let sag = if person { lean * 0.7 } else if steps.gallop { bow } else { bob * 40. * (2. * beat + PI * k as f64 / n).cos() };
                 give(p, j, qmul(deg(back / n, [0., 0., 1.]), qmul(deg(-roll * 1.2 / n, [0., 1., 0.]), deg(sag / n, [1., 0., 0.]))));
             }
@@ -1160,7 +1224,8 @@ pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
                 }
                 g.ride(f, p, to);
             }
-            // On four legs all of it is as the hill is.
+            }
+            // A beast is all as the hill is.
             if !person && w.slope != [0.; 2] { let g = globals(&f.joints, p); let to = Trs { t: turn(steps.tilt, g[body].t), r: norm(qmul(steps.tilt, g[body].r)), s: g[body].s }; p[body] = f.joints[body].parent.map_or(to, |u| to.from(&g[u])) }
             let g = globals(&f.joints, p);
             for l in legs {
@@ -1171,7 +1236,8 @@ pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
                     // One of four legs that is in the air reaches as far as it does, and no body comes down for it.
                     if !person && !down { continue }
                     let hip = g[l.limb[0]].t;
-                    let far = l.long * if down { 0.985 } else { 0.998 };
+                    // A walk goes over a leg that is all but straight; a run lands on a bent one.
+                    let far = l.long * if down && (one.is_none() || run || !steps.way.is_ahead()) { 0.985 } else { 0.9975 };
                     let flat = (hip[0] - to[0]).hypot(hip[1] - to[1]);
                     if flat >= far {
                         return Err(format!("steps of {:.2} m are too long for legs of {:.2} m: walk slower, or in more cycles", step, l.long));
@@ -1180,16 +1246,31 @@ pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
                     worst = worst.max(over);
                     continue;
                 }
-                let toes = steps.way.toe_turn();
+                let toes = if l.toes == 0. { steps.way.toe_turn() } else { qmul(steps.way.toe_turn(), axis([0., 0., 1.], l.toes)) };
+                // One on two legs that passes under its hip is let down below it, less tipped if it must:
+                // pushed away from the hip it would leap from behind it to ahead.
+                let (to, tip) = if !two || person || down { (to, tip) } else {
+                    let (hip, least) = (g[l.limb[0]].t, (0.62 * l.long).min(0.84 * len(sub(l.hip, rest[l.limb[2]].t))));
+                    let flat = (to[0] - hip[0]).hypot(to[1] - hip[1]);
+                    let most = hip[2] - (least * least - flat * flat).max(0.).sqrt();
+                    let mut t = tip;
+                    while t > 0. && l.sole.clear(t, with) > most { t = (t - 3.).max(0.) }
+                    ([to[0], to[1], to[2].min(most.max(l.sole.clear(t, with)))], t)
+                };
                 // Nor does it fold up past what its flesh lets it: a stifle never comes over the back.
-                let to = if person || down { to } else {
+                let to = if two || down { to } else {
                     let (hip, d) = (g[l.limb[0]].t, sub(to, g[l.limb[0]].t));
                     // One that stands bent folds from there, and what it is let out by never puts it in the floor.
                     let (far, least) = (len(d).max(1e-4), (0.66 * l.long).min(0.82 * len(sub(l.hip, rest[l.limb[2]].t))));
-                    let on = add(hip, mul(d, if far < least { least - (least - far) * 0.25 } else { far.min(0.985 * l.long) } / far));
+                    // What trails is drawn in a little before it is straight: a straight knee folds all at once.
+                    let p = ((at - l.phase).rem_euclid(1.) - stand) / (1. - stand);
+                    let (most, soft) = (0.985 * l.long, 0.14 * l.long * (6. * p.min(1. - p)).clamp(0.01, 1.) as f32);
+                    let near = most - soft;
+                    let long = if far > near { near + soft * (1. - (-(far - near) / soft).exp()) } else { far };
+                    let on = add(hip, mul(d, if far < least { least - (least - far) * 0.25 } else { long } / far));
                     if w.slope == [0.; 2] { [on[0], on[1], on[2].max(to[2].min(l.sole.clear(tip, with) + 0.02 * l.long))] } else { on }
                 };
-                let knee = turn(toes, [0., if knee_back(l.limb, &rest) { 9. } else { -9. }, 0.]);
+                let knee = turn(toes, [0., if knee_back(l.limb, &rest) { 9. } else { -9. }, if two && !person { -3.5 } else { 0. }]);
                 bend(f, p, l.limb, to, Some(add(l.hip, knee)), 1., 0.);
                 let toes = if w.slope == [0.; 2] { toes } else { qmul(steps.tilt, toes) };
                 let q = qmul(toes, deg(tip, [1., 0., 0.]));
@@ -1215,10 +1296,10 @@ pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
         let (a, far) = ((w.way as f32).to_radians(), w.speed as f32 * c.length());
         c.roam = super::roam::Roamed { under: Some(super::roam::ground::Under::Slope(w.slope.map(|x| x as f32))), goes: if w.travel { [0.; 3] } else { turn(steps.tilt, [far * a.sin(), -far * a.cos(), 0.]) }, stands: c.frames.last().filter(|_| w.travel && !c.looped).map(|p| p[0].t[2]), ..Default::default() };
     }
-    // A blade in its hand stays off its legs.
-    if person && f.holds.iter().any(|h| h.on.as_ref().is_some_and(|o| !o.follows)) {
+    // Hands, and a blade in one, stay off its legs and its belly, however wide it is.
+    if one.is_some() || person && f.holds.iter().any(|h| h.on.as_ref().is_some_and(|o| !o.follows)) {
         let two = f.holds.iter().any(|h| h.on.as_ref().is_some_and(|o| o.follows));
-        super::acting::clear::hands(f, &mut c.frames[..], c.fps, c.looped, [two; 2], |_, _| 1.);
+        super::acting::clear::swinging(f, &mut c.frames[..], c.fps, c.looped, [two; 2], |_, _| 1.);
     }
     Ok(())
 }

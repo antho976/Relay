@@ -502,7 +502,7 @@ impl Engine {
         for g in &crate::groom::all_of(r) {
             // On a beast it is of the colour its paint has where it grows, unless the call says another.
             let paint = r.beast.as_deref().filter(|_| !g.look.said && g.on.is_none()).and_then(|b| {
-                let name = if g.kind == "mane" { "Hair" } else { "Skin" };
+                let name = if g.kind == "mane" { "Hair" } else { "Head" };
                 let own = r.texture.as_ref().and_then(|t| t.mats.iter().find(|m| m.0 == name).map(|m| m.1.clone()));
                 own.or_else(|| crate::tex::hide::body(b, &Default::default()).ok()?.into_iter().find(|m| m.0 == name).map(|m| m.1))
             });
@@ -705,7 +705,8 @@ impl Engine {
         }
         let t = lain.as_ref().unwrap_or(t);
         let mut f = of(&figure);
-        crate::rig::close(&figure, &mut f.mesh);
+        let coat = r.beast.as_ref().filter(|b| b.strands && b.furred()).and_then(|b| crate::rig::beast::coat::Hide::new(b).ok());
+        crate::rig::close(&figure, &mut f.mesh, coat.as_ref());
         crate::tex::apply(&mut f, high, own, t, r.done.as_ref().map_or(0.1, |d| if d.ao > 0. { d.ao } else { 0.1 }), &self.baked).map_err(wrong)?;
         f.mesh.layers.retain(|l| l.name != crate::tex::uv::CLOSE);
         let was = std::mem::take(&mut figure.look.materials);

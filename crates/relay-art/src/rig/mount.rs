@@ -11,6 +11,8 @@ use relay_mesh::Mesh;
 
 /// Farther apart than this, on the way out, is another thing: an arm before the chest.
 const WORN: f32 = 0.08;
+/// And a skirt that stands off it is met up to so far.
+const LOOSE: f32 = 0.35;
 /// So many places a side is the ground under it looked at.
 const GRID: usize = 25;
 
@@ -25,23 +27,42 @@ pub fn bones(f: &Figure, g: &[Trs]) -> Vec<BoneRecipe> {
 }
 
 /// Where the surface is at a place such as `spine_04:.5@20`, and the way out of it.
-pub fn point(bones: &[BoneRecipe], on: &Bvh, s: &str) -> Result<(V3, V3), String> {
-    let [a, b, c, x, y, z] = crate::star_lines::look(bones, s).map_err(|e| e.to_string())?.map(|x| x as f32);
-    let (o, d) = ([a, b, c], unit([x, y, z]));
+pub fn point(bones: &[BoneRecipe], on: &Bvh, s: &str) -> Result<(V3, V3), String> { point_on(bones, on, s, &|_, _| false) }
+
+/// The same, where `far` tells of a face, met at a place, whether it is of what is worn there however far off the body it stands: a skirt.
+pub fn point_on(bones: &[BoneRecipe], on: &Bvh, s: &str, far: &dyn Fn(usize, V3) -> bool) -> Result<(V3, V3), String> {
+    let look = |s: &str| crate::star_lines::look(bones, s).map(|l| { let l = l.map(|x| x as f32); ([l[0], l[1], l[2]], unit([l[3], l[4], l[5]])) }).map_err(|e| e.to_string());
+    let (o, d) = look(s)?;
+    if let Some(at) = met(on, o, d, far) { return Ok((at, d)) }
+    // Past the end of the bone and of the body with it: round that end, as far on as is asked or, farther than it goes, at its very tip.
+    if let Some((share, rest)) = s.split_once(':').and_then(|(_, r)| r.split_once('@')).and_then(|(a, r)| Some((a.trim().parse::<f32>().ok().filter(|a| !(0. ..=1.).contains(a))?, r))) {
+        let (from, _) = look(&format!("{}:{}@{rest}", s.split(':').next().unwrap_or(s), if share < 0. { 0 } else { 1 }))?;
+        let (past, way) = (len(sub(o, from)), unit(sub(o, from)));
+        let near = (1..=18).filter_map(|k| {
+            let a = (k as f32 * 5.).to_radians();
+            let d = unit(add(mul(d, a.cos()), mul(way, a.sin())));
+            met(on, from, d, far).map(|at| ((dot(sub(at, from), way) - past).abs(), at, d))
+        }).min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, at, d)) = near { return Ok((at, d)) }
+    }
+    Err(format!("there is nothing to mount it on at {s:?}: the body has no skin that way"))
+}
+
+/// The outermost of what is worn on the way out from a point.
+fn met(on: &Bvh, o: V3, d: V3, far: &dyn Fn(usize, V3) -> bool) -> Option<V3> {
     // A ray right along where two triangles meet can slip between them: then one a hair beside it is asked.
     let side = unit(if d[2].abs() < 0.9 { cross(d, [0., 0., 1.]) } else { cross(d, [1., 0., 0.]) });
-    let met = [0f32, 3e-4, -7e-4].iter().find_map(|by| {
+    [0f32, 3e-4, -7e-4].iter().find_map(|by| {
         let o = add(o, mul(add(side, cross(d, side)), *by));
         let (mut from, mut met) = (0f32, None::<f32>);
-        while let Some(h) = on.ray(add(o, mul(d, from)), d, met.map_or(0.6, |t| (WORN - (from - t)).max(0.))) {
+        while let Some(h) = on.ray(add(o, mul(d, from)), d, met.map_or(0.6, |t| (LOOSE - (from - t)).max(0.))) {
             let [p, q, r] = on.triangles()[h.tri as usize];
             from += h.t + 1e-5;
+            if met.is_some_and(|t| from - t > WORN) && !far(h.tri as usize, add(o, mul(d, from))) { break }
             if dot(cross(sub(q, p), sub(r, p)), d) > 0. { met = Some(from) }
         }
         met
-    });
-    let at = met.map(|t| add(o, mul(d, t))).ok_or_else(|| format!("there is nothing to mount it on at {s:?}: the body has no skin that way"))?;
-    Ok((at, d))
+    }).map(|t| add(o, mul(d, t)))
 }
 
 /// The ground under a thing laid on a surface: a frame, and how far it rises over that.
@@ -129,6 +150,9 @@ impl Ground {
         Xf([0, 1, 2].map(|r| [x[r], y[r], z[r], at[r] as f64]))
     }
 
+    /// The place on the ground under its middle.
+    pub fn seat(&self) -> V3 { add(self.at, mul(self.ways[2], if self.high.is_empty() { 0. } else { self.over([0., 0.]).0 })) }
+
     /// The way its x goes.
     pub fn along(&self) -> V3 { self.ways[0] }
 
@@ -155,8 +179,10 @@ impl Ground {
     }
 }
 
-/// How far a thing in its own axes reaches from its middle, and how thick it is: metres right, up, and out.
-pub fn half(m: &Mesh) -> [f32; 2] {
-    m.positions.iter().fold([0.; 2], |s: [f32; 2], p| [s[0].max(p[0].abs()), s[1].max(p[1].abs())])
+/// How far a thing in its own axes reaches from its middle, metres right and up: of one that is not bent only what it
+/// rests on, not the blades that sweep out over that.
+pub fn half(m: &Mesh, bend: bool) -> [f32; 2] {
+    let low = if bend { f32::MAX } else { m.positions.iter().map(|p| p[2]).fold(f32::MAX, f32::min) + 0.012 };
+    m.positions.iter().filter(|p| p[2] <= low).fold([0.; 2], |s: [f32; 2], p| [s[0].max(p[0].abs()), s[1].max(p[1].abs())])
 }
 

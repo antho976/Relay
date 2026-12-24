@@ -178,11 +178,11 @@ mod tests {
         let sum: f32 = worth[..cut.1].iter().sum();
         let mut all = 0.;
         let mut near = 0.;
-        for i in 0..lamps.len() {
+        for (i, lamp) in lamps.iter().enumerate() {
             let Some((k, by)) = t.up(i, &cut, p, n) else { panic!("{i} is under nothing it looks at") };
             let c = worth[k] / sum * by;
             all += c;
-            if len(sub(lamps[i].0, p)) < 9. { near += c }
+            if len(sub(lamp.0, p)) < 9. { near += c }
         }
         assert!((all - 1.).abs() < 1e-3, "all of it goes somewhere: {all}");
         assert!(near > 0.45, "most of it to those near: {near}");

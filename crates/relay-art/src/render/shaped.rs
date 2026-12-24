@@ -6,7 +6,7 @@ use super::light::Light;
 use super::mood::Spot;
 use crate::fx::flying::Solid;
 use crate::fx::{FxAsk, Glows, Here, Kind, Now};
-use relay_mesh::math::{add, len, mul, sub, V3};
+use relay_mesh::math::{add, dot, len, mul, sub, V3};
 
 /// What of the picture effects go by when they are not told where to be.
 #[derive(Clone, Copy)]
@@ -51,7 +51,7 @@ fn places(a: &FxAsk, given: &[Given], clips: Clips, cell: &Cell, all: &Round) ->
         // On a wick, when there is one; else on top.
         Kind::Flame if all.things => vec![given.iter().flat_map(|g| g.mats.iter().map(|m| m.name.as_str()).chain(g.figure.named.iter().map(String::as_str))).find(|n| n.to_lowercase().contains("wick")).and_then(|n| placed(&Spot::Of(n.into(), [0.; 3]), given, clips, cell).ok()).map_or(top, |p| p.0)],
         Kind::Flame => vec![[0.; 3]],
-        Kind::Splash => vec![if all.things { [mid[0], mid[1], all.lo[2]] } else { [0.; 3] }],
+        Kind::Splash | Kind::Explosion => vec![if all.things { [mid[0], mid[1], all.lo[2]] } else { [0.; 3] }],
         // Winds up round what is there.
         Kind::Water => {
             let (foot, r) = if all.things { ([mid[0], mid[1], all.lo[2]], (all.hi[0] - all.lo[0]).max(all.hi[1] - all.lo[1]).max(tall * 0.35) * 0.62) } else { ([0.; 3], 0.45) };
@@ -104,6 +104,11 @@ pub(super) fn reach(a: &FxAsk, h: &Here, alone: bool) -> Vec<V3> {
         Kind::Beam | Kind::Lightning | Kind::Stream if !alone => return Vec::new(),
         _ => a.size,
     };
+    if a.kind == Kind::Explosion {
+        // From something that blows up the picture steps back; alone it has all of its cloud in it.
+        let (r, z) = (a.size * 0.5, a.size * if alone { 1.15 } else { 0.8 });
+        return h.at.iter().flat_map(|p| [[r, 0., 0.], [-r, 0., 0.], [0., r, 0.], [0., -r, 0.], [0., 0., z]].map(|o| add(*p, o))).collect();
+    }
     if a.kind == Kind::Splash {
         let r = a.size * 0.8;
         return h.at.iter().flat_map(|p| [[r, 0., 0.], [-r, 0., 0.], [0., r, 0.], [0., -r, 0.], [0., 0., a.size * 0.72]].map(|o| add(*p, o))).collect();
@@ -114,6 +119,13 @@ pub(super) fn reach(a: &FxAsk, h: &Here, alone: bool) -> Vec<V3> {
         return h.at.iter().flat_map(|p| [[r, 0., 0.], [-r, 0., 0.], [0., r, 0.], [0., -r, 0.], [0., 0., z], [0., 0., -0.1 * a.size]].map(|o| add(*p, o))).collect();
     }
     h.at.iter().chain(h.past.iter().flatten()).flat_map(|p| (0..6).map(move |k| { let mut q = *p; q[k / 2] += if k % 2 == 0 { r } else { -r }; q })).collect()
+}
+
+/// Whether the eye sees some of it: a place of it, or one on its way.
+pub(super) fn in_view(a: &FxAsk, h: &Here, eye: &Eye) -> bool {
+    let seen = |p: V3| dot(sub(p, eye.at), eye.back) < 0. && eye.see(p).iter().all(|x| (0. ..=1.).contains(x));
+    let near = |p: V3| [0., 0.3, 0.6].iter().any(|z| seen(add(p, [0., 0., z * a.size])));
+    !a.kind.flies() && (h.at.iter().any(|p| near(*p)) || h.at.windows(2).any(|w| (1..16).any(|i| seen(add(w[0], mul(sub(w[1], w[0]), i as f32 / 16.))))))
 }
 
 /// Points all over what an aura is on, no farther apart than `least`.
@@ -151,7 +163,8 @@ pub(super) fn solids(fx: &[FxAsk], given: &[Given], clips: Clips, cell: &Cell, a
 /// All of them as light in the air, for one picture.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn glows(fx: &[FxAsk], given: &[Given], clips: Clips, cell: &Cell, all: &Round, open: f32, eye: &Eye, across: u32, whole: (&Eye, u32), exposure: f32, lights: &mut Vec<Light>) -> Result<Option<Box<Glows>>, String> {
-    let fx: Vec<FxAsk> = fx.iter().filter(|a| !a.kind.solid()).cloned().collect();
+    // A splash is both: water, and what of it is torn so finely that it is white.
+    let fx: Vec<FxAsk> = fx.iter().filter(|a| !a.kind.solid() || a.kind == Kind::Splash && (a.sparks > 0. || a.rings > 0)).cloned().collect();
     if fx.is_empty() {
         return Ok(None);
     }

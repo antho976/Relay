@@ -253,7 +253,8 @@ def declared(code):
 # off what is behind it is.
 looks = {"hashlib": __import__("hashlib"), "unreal": unreal}
 exec(compile(open(os.path.join(SRC, "art_fx_looks.py")).read(), "art_fx_looks.py", "exec"), looks)
-for look, (on, reads, code) in looks["FX_LOOKS"].items():
+for look, (on, reads, code, own) in [(look, (list(of) + [""])[:4]) for look, of in looks["FX_LOOKS"].items()]:
+    check(bool(own) == ("burns" in on), "M_FX_%s: what burns in it is said by itself" % look)
     names = list(declared(code))
     given = set("X Glow Luck Core Main Edge More UV Behind Ahead P Eye Clock Hit Lean Normal".split()) | set(reads)
     check(not given & set(names) and (on == "mesh" or names), "M_FX_%s says anew what %s is" % (look, given & set(names)))
