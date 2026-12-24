@@ -58,12 +58,12 @@ impl Default for Look {
     }
 }
 
-pub const NAMES: [&str; 53] = [
+pub const NAMES: [&str; 54] = [
     "stone", "limestone", "sandstone", "granite", "marble", "slate", "concrete", "plaster", "brick", "wood", "steel", "iron", "brass", "bronze", "copper", "gold", "mail", "paint", "leather", "cloth", "silk", "satin",
     "clay", "ceramic", "porcelain", "lacquer", "wax", "bone", "plastic", "rubber", "skin", "hair", "rust", "earth",
     "bark", "leaf", "grass", "moss", "snow", "crystal", "rope", "land",
     "flesh", "fang", "horn", "eyeball",
-    "crag", "turf", "scree", "sand", "mud", "snowfield", "masonry",
+    "crag", "turf", "scree", "sand", "mud", "snowfield", "masonry", "dripstone",
 ];
 
 /// What `kind=` may be, by material.

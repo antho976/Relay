@@ -2,6 +2,8 @@
 //! the picture, and others strewn over it by rule (how steep, how high, near what, in clumps), each held
 //! as a few numbers. The recipe only says it (`star_place`); worked out here once its parts are built.
 
+pub mod out;
+
 use crate::engine::Built;
 use crate::recipe::{Placed, Recipe, RecipeError, Span};
 use crate::render::crowd::Twin;
@@ -22,17 +24,19 @@ p = world.place(land, eye=(0, -90), look=(20, 300), up=2, lens=28)   land: an as
 p.put(tower, at=(30, 320))         stands on the ground there, on its lowest side; sink= metres into it, yaw= or rot=
 p.put(slab, x=.8, far=14)          where it is in the picture: x 0 left to 1 right, far metres from the eye
   z= an exact height   on=asset: stands on that   lean=0..1 with the ground's slope   more names (as put()): kind=, props
-  same=tower: exactly where that stands, turned as it is (falls down it)      p.put(water): a land's own water lies where the land does
+  same=tower: exactly where that stands, turned as it is (falls down it)
+  into=tower: in the room cut into it by world.rock(200, "tower", hollow=door), looking out ((tower, 1): its second)      p.put(water): a land's own water lies where the land does
 p.mist((x, y), r=12, much=.6)      mist that hangs there; falls have their own spray
 p.strew({pine: 3, bush: 1}, n=900) over the ground: an asset, a list, or shares. n= how many, or per_m2=
   slope=(0, 35) degrees   height=(5, 60) metres   near={tower: 20} or ("water", 3) within so many metres   off= the same, kept out of
   clump=0..1 in groups, patch= how wide in metres   keep= metres between two   scale=(.8, 1.2)   tilt=0..1 with the ground   sink=
-  far=(0, 60) only what the eye sees, so far off   thin=20 past so many metres fewer and larger   on=[asset] grows on those too
+  far=(0, 60) only what the eye sees, so far off   thin=20 past so many metres fewer and larger; from the eye of the picture   on=[asset] grows on those too
   tint=.15 how much one differs from the next   tumble=True lies any way up   seed=
 p.sky("cumulus", sun=(40, 25), air="valley")   its sky, light and air: art_spec("sky")
 render("valley", size=(1920, 1080))   sees the place by its eye under its sky, unless it says of=, camera= or light=
+render("oak", camera={"on": "SM_Oak", "near": 9, "tilt": 4, "lens": 32})   {"from": (x, y), "to": (x, y), "up": 1.7} stands on the ground; never under it
 Strewn things are copies: a hundred thousand cost a picture and an engine little more than one. Grass by per_m2 with far= and thin=.
-The answer of a build says how many came of each."##;
+The answer of a build says how many came of each. art_export writes it all (copies, sky, sun, fog); ue_model {art, place: "/Game/Maps/Vale"} makes a level of it."##;
 
 /// Where a place is looked at from.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -92,6 +96,8 @@ pub enum High {
     At(f64),
     /// Where another thing was put, turned as it is.
     Same(String),
+    /// In a hollow that was cut into a rock, its back to the hollow's.
+    Into { of: String, nth: usize, sink: f64 },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -157,6 +163,9 @@ pub struct Mist {
 pub struct Place {
     pub land: String,
     pub eye: Option<Eye>,
+    /// Another eye that a picture of it has: what is strewn by distance is counted from there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seen: Option<Eye>,
     /// Its sky, as a picture is asked for it.
     #[serde(skip)]
     pub sky: Option<Value>,
@@ -287,6 +296,24 @@ pub fn lay(place: &Place, recipe: &Recipe, built: &dyn Fn(&str) -> Option<Arc<Bu
                         (p.at, rot) = ([p.at[0] + o.at[0], p.at[1] + o.at[1]], std::array::from_fn(|k| rot[k] + o.rot[k]));
                         o.at[2]
                     }
+                    High::Into { of, nth, sink } => {
+                        let Some(o) = out.placed.iter().rfind(|o| o.mesh == *of) else { return Err(bad(&p.span, format!("put() of {} into={of}, which is not there yet", p.mesh), "put() that first")) };
+                        let rooms: Vec<(Xf, [f64; 5])> = grown(recipe, of).into_iter().flat_map(|(own, k)| match k { crate::world::Kind::Massif(m) => m.hollows.iter().map(|h| (own, *h)).collect(), _ => Vec::new() }).collect();
+                        let Some((own, [face, floor, _, high, deep])) = rooms.get(*nth) else { return Err(bad(&p.span, format!("{of} has {} hollows, so nothing goes into its {}", rooms.len(), nth + 1), "cut it one: world.rock(200, \"tower\", hollow=the door), or {\"width\": 12, \"height\": 20, \"depth\": 10}")) };
+                        let xf = Xf::at_rot(o.at, o.rot).then_after(own);
+                        let a = (face - 90.).to_radians();
+                        let mid = xf.point([0., 0., (floor + high * 0.4) as f32]);
+                        let way = unit(sub(xf.point([a.cos() as f32, a.sin() as f32, (floor + high * 0.4) as f32]), mid));
+                        // Its back is where a way in from outside ends.
+                        const OUT: f32 = 6000.;
+                        let rock = there.iter().rfind(|s| s.mesh == *of).ok_or_else(|| bad(&p.span, format!("{of} is not there"), "put() it first"))?;
+                        let back = rock.tree.ray(add(mid, mul(way, OUT)), mul(way, -1.), OUT).map_or(0., |h| OUT - h.t) as f64;
+                        // Its deepest place stands a step before that, clear of what the rock does there, and it looks out.
+                        let out_by = back + (b.report.bbox_max[1] as f64).min(*deep) + deep * 0.12;
+                        p.at = [mid[0] as f64 + way[0] as f64 * out_by + p.at[0], mid[1] as f64 + way[1] as f64 * out_by + p.at[1]];
+                        rot[2] += o.rot[2] + face;
+                        o.at[2] + floor - sink
+                    }
                     High::On { sink, on } => {
                         let floor: Vec<&Stood> = there.iter().filter(|s| if on.is_empty() { s.mesh == place.land } else { on.contains(&s.mesh) }).collect();
                         if floor.is_empty() {
@@ -332,7 +359,9 @@ pub fn lay(place: &Place, recipe: &Recipe, built: &dyn Fn(&str) -> Option<Arc<Bu
             Item::Strew(s) => {
                 let sizes = s.things.iter().map(|(n, _)| need(n, &s.span).map(|b| { let (a, z) = (b.report.bbox_min, b.report.bbox_max); ((z[0] - a[0]).max(z[1] - a[1]), z[2] - a[2]) })).collect::<Result<Vec<_>, _>>()?;
                 let left = MOST - all;
-                let got = strew(s, place, &there, waters.as_ref(), &sizes, left).map_err(|(message, fix)| bad(&s.span, message, &fix))?;
+                let turf = turf(recipe, place).filter(|_| s.on.is_empty());
+                let lawn: Vec<bool> = s.things.iter().map(|(n, _)| recipe.assets.iter().find(|a| a.name == *n).is_some_and(|a| a.parts.iter().any(|p| matches!(crate::world::grown(&p.shape), Some(crate::world::Grown { what: crate::world::Kind::Plant(k), .. }) if matches!(k.kind.as_str(), "grass" | "reed" | "moss" | "fern"))))).collect();
+                let got = strew(s, place, &there, waters.as_ref(), &sizes, (turf, &lawn), left).map_err(|(message, fix)| bad(&s.span, message, &fix))?;
                 let n: usize = got.iter().map(Vec::len).sum();
                 all += n;
                 let mut said = json!({"strew": s.things.iter().map(|t| t.0.as_str()).collect::<Vec<_>>().join(", "), "n": n});
@@ -372,6 +401,12 @@ struct Waters {
 
 fn grown(recipe: &Recipe, asset: &str) -> Vec<(Xf, crate::world::Kind)> {
     recipe.assets.iter().find(|a| a.name == asset).map(|a| a.parts.iter().filter_map(|p| crate::world::grown(&p.shape).map(|g| (p.xf, g.what.clone()))).collect()).unwrap_or_default()
+}
+
+/// The cover the land of a place has, where it is of what goes dry.
+pub fn turf<'a>(recipe: &'a Recipe, place: &Place) -> Option<&'a crate::tex::cover::Cover> {
+    let land = recipe.assets.iter().find(|a| a.name == place.land)?;
+    recipe.covers.iter().find(|c| land.parts.iter().any(|p| p.mat == c.name)).filter(|c| c.coats[0].dry > 0.)
 }
 
 fn waters(recipe: &Recipe, land: &str) -> Option<Waters> {
@@ -414,7 +449,8 @@ type Wrong = (String, String);
 /// What is kept off or near to: things that stand, or "water" and "path", and how far.
 type Near<'a> = (Vec<&'a Stood>, Option<String>, f64);
 
-fn strew(s: &Strew, place: &Place, there: &[Stood], waters: Option<&Waters>, sizes: &[(f32, f32)], left: usize) -> Result<Vec<Vec<Twin>>, Wrong> {
+#[allow(clippy::too_many_arguments)]
+fn strew(s: &Strew, place: &Place, there: &[Stood], waters: Option<&Waters>, sizes: &[(f32, f32)], (turf, lawn): (Option<&crate::tex::cover::Cover>, &[bool]), left: usize) -> Result<Vec<Vec<Twin>>, Wrong> {
     let on: Vec<&Stood> = there.iter().filter(|t| t.mesh == place.land && s.on.is_empty() || s.on.contains(&t.mesh)).collect();
     if let Some(n) = s.on.iter().find(|n| !there.iter().any(|t| t.mesh == **n)) {
         return Err((format!("strew() on {n}, which is not there yet"), "put() it first: on= is an asset put before this".into()));
@@ -435,6 +471,7 @@ fn strew(s: &Strew, place: &Place, there: &[Stood], waters: Option<&Waters>, siz
     if s.far.is_some() && place.eye.is_none() {
         return Err(("strew() far= is how far from the eye, and the place has none".into(), "world.place(land, eye=(x, y), look=(x, y))".into()));
     }
+    let eye = place.seen.as_ref().or(place.eye.as_ref());
     // Triangles that may bear any, and how much ground they are.
     let (flat, steep) = (s.slope[0].to_radians().cos() as f32, s.slope[1].to_radians().cos() as f32);
     let mut tris: Vec<(usize, u32)> = Vec::new();
@@ -450,7 +487,7 @@ fn strew(s: &Strew, place: &Place, there: &[Stood], waters: Option<&Waters>, siz
             if let Some([lo, hi]) = s.height {
                 if t.iter().all(|p| (p[2] as f64) < lo) || t.iter().all(|p| p[2] as f64 > hi) { return None }
             }
-            if let (Some([_, far]), Some(e)) = (s.far, &place.eye) {
+            if let (Some([_, far]), Some(e)) = (s.far, eye) {
                 let mid = mul(add(add(t[0], t[1]), t[2]), 1. / 3.);
                 let r = t.iter().map(|p| len(sub(*p, mid))).fold(0f32, f32::max) as f64;
                 let d = (mid[0] as f64 - e.at[0]).hypot(mid[1] as f64 - e.at[1]);
@@ -498,18 +535,19 @@ fn strew(s: &Strew, place: &Place, there: &[Stood], waters: Option<&Waters>, siz
         }
         let mut grow = 1f32;
         if let Some([from, to]) = s.far {
-            let d = place.eye.as_ref()?.sees([p[0] as f64, p[1] as f64])?;
+            let d = eye?.sees([p[0] as f64, p[1] as f64])?;
             if d < from || d > to { return None }
             // It ends by thinning out.
             if to > from && luck(i, 12, s.seed) as f64 > (to - d) / ((to - from) * 0.25) { return None }
         }
-        if let (Some(t), Some(e)) = (s.thin, &place.eye) {
+        if let (Some(t), Some(e)) = (s.thin, eye) {
             let d = (p[0] as f64 - e.at[0]).hypot(p[1] as f64 - e.at[1]);
             let k = (t / d.max(t)).powi(2).max(0.02) as f32;
             if luck(i, 3, s.seed) > k { return None }
             grow = k.powf(-0.35).min(3.);
         }
-        let there_is = if clump > 0. { smoothstep(-0.15 + 0.35 * clump, 0.15 + 0.35 * clump, field(p, 5)) } else { 1. };
+        // In clumps, and those thick in one part of the land and thin in another.
+        let there_is = if clump > 0. { smoothstep(-0.15 + 0.35 * clump, 0.15 + 0.35 * clump, field(p, 5) + 0.75 * noise::smooth(mul(p, 1. / (patch * 7.)), s.seed ^ 6, [0; 3])) } else { 1. };
         if luck(i, 4, s.seed) > 1. - clump + clump * there_is { return None }
         for (some, word, d) in &near {
             let ok = match word { Some(w) => waters.and_then(|x| x.off(w, p)).is_some_and(|o| o <= *d), None => some.iter().any(|t| within(t, p, *d as f32)) };
@@ -549,7 +587,13 @@ fn strew(s: &Strew, place: &Place, there: &[Stood], waters: Option<&Waters>, siz
             r = times(leaned(way, 1.), r);
         }
         let v = s.tint as f32;
-        let (light, warm) = (1. - v * luck(i, 8, s.seed), v * 0.6 * (luck(i, 9, s.seed) - 0.5));
+        let (mut light, mut warm) = (1. - v * luck(i, 8, s.seed), v * 0.6 * (luck(i, 9, s.seed) - 0.5));
+        // Grass is straw where the turf under it is.
+        if let Some(c) = turf.filter(|_| lawn[kind]) {
+            let [dry, lush] = crate::render::cover::dry_at(c, p);
+            light *= 1. - 0.26 * dry - 0.34 * lush;
+            warm += 0.34 * dry - 0.22 * lush;
+        }
         let tint = [light * (1. + warm), light, light * (1. - warm)].map(|x| (x.clamp(0., 1.) * 255.).round() as u8);
         let at = if s.sink != 0. { add(p, mul([0., 0., -1.], s.sink as f32 * size)) } else { p };
         Some((kind, Twin { xf: rows(r, at, size), tint: [tint[0], tint[1], tint[2], 255] }, size))

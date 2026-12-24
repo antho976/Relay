@@ -261,7 +261,12 @@ pub fn read(bytes: &[u8], name: &str) -> Result<Figure, String> {
                 return Err("a face of a point it has not".into());
             }
             let opt = |k: &str| -> Result<Option<(Vec<f32>, usize)>, String> { if at[k].is_null() { Ok(None) } else { f.floats(&at[k]).map(Some) } };
-            let (nrm, tex, col) = (opt("NORMAL")?, opt("TEXCOORD_0")?, match opt("COLOR_0")? { None => opt(crate::tex::stuff::MARKS)?, c => c });
+            let marks = || -> Result<Option<(Vec<f32>, usize)>, String> {
+                let own = prim["material"].as_u64().is_some_and(|m| f.doc["materials"][m as usize]["extras"]["relay"]["marks"] == true);
+                let [Some((a, 2)), Some((b, 2))] = [opt(crate::tex::stuff::MARKS[0])?, opt(crate::tex::stuff::MARKS[1])?] else { return Ok(None) };
+                Ok(own.then(|| (a.chunks(2).zip(b.chunks(2)).flat_map(|(a, b)| [a[0], a[1], b[0], b[1]]).collect(), 4)))
+            };
+            let (nrm, tex, col) = (opt("NORMAL")?, opt("TEXCOORD_0")?, match opt("COLOR_0")? { None => marks()?, c => c });
             let mut out = RawMesh { node: k, ..Default::default() };
             if let Some((joints, _)) = skin {
                 let mut of = vec![Vec::new(); pos.len()];
@@ -517,7 +522,7 @@ pub fn write_with(f: &Figure, skinned: bool) -> Vec<u8> {
     doc["nodes"] = json!(nodes);
     if !meshes.is_empty() {
         doc["meshes"] = json!(meshes);
-        crate::tex::stuff::uncoloured(&mut doc);
+        crate::tex::stuff::uncoloured(&mut doc, &mut buf.accessors, &mut buf.views);
         crate::tex::stuff::listed(&mut doc);
     }
     pack(doc, buf)

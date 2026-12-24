@@ -162,8 +162,10 @@ impl Card {
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         };
         let all = pollster::block_on(wgpu::Instance::new(desc).enumerate_adapters(wgpu::Backends::VULKAN));
-        // One that shares the processor's memory and its heat is no help to it.
-        let mut real: Vec<wgpu::Adapter> = all.into_iter().filter(|a| a.get_info().device_type == wgpu::DeviceType::DiscreteGpu).collect();
+        // One that shares the processor's memory and its heat is no help to it; "any" takes a driver that is all
+        // processor too, so that the tests hold the shaders where there is no card.
+        let any = std::env::var("RELAY_ART_GPU").is_ok_and(|v| v == "any");
+        let mut real: Vec<wgpu::Adapter> = all.into_iter().filter(|a| any || a.get_info().device_type == wgpu::DeviceType::DiscreteGpu).collect();
         if real.is_empty() {
             return Err("there is no graphics card".into());
         }

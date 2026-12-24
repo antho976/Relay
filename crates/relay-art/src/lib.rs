@@ -31,6 +31,7 @@ pub mod rig;
 mod round;
 pub mod sculpt;
 pub mod service;
+pub mod shelf;
 pub mod shapes;
 pub mod show;
 pub mod solid;
