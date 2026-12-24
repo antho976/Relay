@@ -58,8 +58,16 @@ impl Body {
         let mut lid: Vec<Vec<P>> = rows.iter().map(|r| r[..c].to_vec()).collect();
         for t in [0.48, 0.76, 1.] { lid.push((0..c).map(|i| bonnet(i, t)).collect()) }
         let front = Wrap::new(Net::new(lid, [true, false]), c as f64 - 1., v);
+        // The glass stands on the skin's own upper edge, wherever that is.
         let g = p.foot.len();
-        let bow = |i: usize, t: f64| { let (a, b) = (p.foot[i], p.roof[i]); let q = lerp(a, b, t); let o = unit([(b[1] - a[1]).abs().min(1.) * 0. + q[0], (q[1] - 0.4) * 0.5, 0.]); mad(q, o, 4. * t * (1. - t) * 0.018) };
+        let edge: Vec<P> = (0..=(n - 1) * 8).map(|i| side.net.at(i as f64 / 8., (m - 1) as f64)).collect();
+        let foot: Vec<P> = p.foot.iter().enumerate().map(|(i, q)| {
+            let k = ease(2.0, 3.6, i as f64);
+            let near = (0..edge.len() - 1).map(|j| { let (a, b) = (edge[j], edge[j + 1]); let d = sub(b, a); let t = ((dot(sub(*q, a), [d[0], d[1], 0.])) / (d[0] * d[0] + d[1] * d[1]).max(1e-9)).clamp(0., 1.); lerp(a, b, t) }).min_by(|a, b| (a[0] - q[0]).hypot(a[1] - q[1]).total_cmp(&(b[0] - q[0]).hypot(b[1] - q[1]))).expect("an edge");
+            let inn = unit([near[0], (near[1] - 0.5) * 0.4, 0.]);
+            lerp(*q, add(mad(near, inn, -0.016), [0., 0., -0.004]), k)
+        }).collect();
+        let bow = |i: usize, t: f64| { let (a, b) = (foot[i], p.roof[i]); let q = lerp(a, b, t); let o = unit([q[0], (q[1] - 0.4) * 0.5, 0.]); mad(q, o, 4. * t * (1. - t) * 0.018) };
         let mut rows: Vec<Vec<P>> = [0., 0.34, 0.70, 0.93].iter().map(|t| (0..g).map(|i| bow(i, *t)).collect()).collect();
         rows.push(p.roof.clone());
         for (t, up) in [(0.10, 0.018), (0.45, 0.036), (1., 0.042)] { rows.push((0..g).map(|i| { let (a, b) = (p.roof[i], p.ridge[i]); let q = lerp(a, b, t); [q[0], q[1], if t == 1. { b[2] } else { q[2].max(a[2] + up * 0.6) }] }).collect()) }
@@ -101,8 +109,6 @@ impl Body {
     pub fn top(&self, q: Q) -> P { let s = self.glass.seen([0, 1], [q[0].abs(), q[1]], &|p| p[2] > 1.2); let p = self.glass.at(s); [p[0] * if q[0] < 0. { -1. } else { 1. }, p[1], p[2]] }
 }
 
-/// A line drawn from the side, over the skin.
-fn from_side(b: &Body, l: &[Q], step: f64) -> Vec<Q> { walked(l, step).into_iter().map(|q| b.side(q[0], q[1])).collect() }
 
 /// Glass in an opening, with the black seal round it.
 pub fn glaze(b: &mut Rig, bone: &str, s: &dyn Fn(Q) -> P, hole: &[Q], seal: f64, step: f64) {
@@ -175,6 +181,27 @@ fn headlamp(b: &mut Rig, bone: &str, s: &dyn Fn(Q) -> P, hole: &[Q], eyes: &[(Q,
     let line: Vec<P> = bright.iter().map(|q| mad(s(*q), way(s, *q), -0.022)).collect();
     b.on(bone, M::Lamp).swept(&line, &|_| boxed(-0.006, -0.006, 0.006, 0.006, 0.003), [0., 0., 1.], false);
     b.on(bone, M::Glass).panel(s, hole, &[], &Lay { gap: 0.002, r: 0.002, deep: 0.004, out: 0.001, ..l });
+}
+
+/// A door: its skin, the frame round its glass, the glass, a handle over a hollow at a height between two places.
+#[allow(clippy::too_many_arguments)]
+fn door(b: &mut Rig, body: &Body, n: &str, skin: &[Q], frame: &[Q], win: &[Q], y: [f64; 2], z: f64, l: &Lay, lf: &Lay) {
+    let (hull, house) = (|q: Q| body.hull(q), |q: Q| body.house(q));
+    b.on(n, M::Paint).panel(&hull, skin, &[], l);
+    b.on(n, M::Trim).panel(&house, frame, std::slice::from_ref(&win.to_vec()), lf);
+    glaze(b, n, &house, win, 0.012, 0.16);
+    let (p, q) = (body.side(y[0] - 0.075, z), body.side(y[1], z + 0.003));
+    let at = |t: f64, o: f64| { let q = [mix(p[0], q[0], t), mix(p[1], q[1], t)]; mad(hull(q), way(&hull, q), o) };
+    b.on(n, M::Trim).panel(&hull, &boxed(p[0] - 0.012, p[1] - 0.017, q[0] + 0.012, q[1] + 0.013, 0.012), &[], &Lay { gap: 0., r: 0.001, deep: 0.001, out: 0.0012, back: false, ..*l });
+    b.on(n, M::Paint).swept(&[at(0., 0.002), at(0.04, 0.022), at(0.14, 0.030), at(0.5, 0.034), at(0.86, 0.030), at(0.96, 0.022), at(1., 0.002)], &|_| boxed(-0.0085, -0.012, 0.0085, 0.012, 0.006), [0., 0., 1.], false);
+}
+
+/// A dark hollow over a wheel, to the left.
+fn liner(b: &mut Rig, y: f64, z: f64, r: f64, x: [f64; 2]) {
+    let s = b.on("chassis", M::Trim);
+    let l: Vec<Q> = arc(y, z, r, -12., 192., 18);
+    s.loft(&[l.iter().map(|q| [x[0], q[0], q[1]]).collect(), l.iter().map(|q| [x[1], q[0], q[1]]).collect()], false, [false; 2]);
+    s.slab(&Frame { o: [x[0] - 0.01, 0., 0.], x: [0., 1., 0.], y: [0., 0., 1.], z: [1., 0., 0.] }, &l, 0., 0.012, 0.);
 }
 
 /// Where a door's skin, its line drawn from the side, meets a height of the skin.
@@ -283,19 +310,17 @@ pub fn hatchback(b: &mut Rig) {
         b.on(c, M::Trim).panel(&hull, &sill_, &[], &panel);
         b.on(c, M::Paint).panel(&hull, &quarter, &[tl.clone(), disc(cap[0], cap[1], 0.075, 20)], &panel);
         b.on(c, M::Paint).panel(&hull, &disc(cap[0], cap[1], 0.075, 20), &[], &Lay { step: 0.03 * 1., ..panel });
-        b.on(c, M::Red).panel(&hull, &tl, &[], &Lay { gap: 0.001, out: -0.001, deep: 0.03, ..panel });
+        // A dark lens, a ring of light in it and a small lamp within that.
+        b.on(c, M::Trim).panel(&hull, &tl, &[], &Lay { gap: 0.001, out: -0.004, deep: 0.03, ..panel });
+        let (ring, core) = (drawn_in(&hull, &tl, 0.012), drawn_in(&hull, &tl, 0.034));
+        let lit = Lay { gap: 0., r: 0.002, deep: 0.004, out: 0.001, step: b.step(0.02), ..panel };
+        b.on(c, M::Red).panel(&hull, &ring, std::slice::from_ref(&core), &lit);
+        b.on(c, M::Amber).panel(&hull, &drawn_in(&hull, &core, 0.010), &[], &lit);
         b.on(c, M::Paint).panel(&house, &cage, &[ff.clone(), rf.clone()], &b_lay(0.09, panel));
         b.bone("door_front_l", c, [0.86, -0.89, 0.60], [0., 0., 1.]);
         b.bone("door_rear_l", c, [0.86, 0.13, 0.60], [0., 0., 1.]);
         for (n, skin, frame, win, y) in [("door_front_l", &front_door, &ff, &wf, [-0.02, 0.040]), ("door_rear_l", &rear_door, &rf, &wr, [0.84, 0.905])] {
-            b.on(n, M::Paint).panel(&hull, skin, &[], &doors);
-            b.on(n, M::Trim).panel(&house, frame, std::slice::from_ref(win), &lay_f);
-            glaze(b, n, &house, win, 0.012, 0.16);
-            // Its handle, over a hollow.
-            let (p, q) = (body.side(y[0] - 0.075, 0.808), body.side(y[1], 0.812));
-            let at = |t: f64, o: f64| { let q = [mix(p[0], q[0], t), mix(p[1], q[1], t)]; mad(hull(q), way(&hull, q), o) };
-            b.on(n, M::Trim).panel(&hull, &boxed(p[0] - 0.012, p[1] - 0.017, q[0] + 0.012, q[1] + 0.013, 0.012), &[], &Lay { gap: 0., r: 0.001, deep: 0.001, out: 0.0012, ..panel });
-            b.on(n, M::Paint).swept(&[at(0., 0.002), at(0.04, 0.022), at(0.14, 0.030), at(0.5, 0.034), at(0.86, 0.030), at(0.96, 0.022), at(1., 0.002)], &|_| boxed(-0.0085, -0.012, 0.0085, 0.012, 0.006), [0., 0., 1.], false);
+            door(b, &body, n, skin, frame, win, y, 0.810, &doors, &lay_f);
         }
         mirror(b, "door_front_l", house(g(-0.60, 0.985)), 1.05, M::Paint);
     });
@@ -318,10 +343,12 @@ pub fn hatchback(b: &mut Rig) {
     glaze(b, "tailgate", &house, &win, 0.014, 0.16);
     let t = [[gate[0], bump_r[bump_r.len() - 1][1]], [gate[1], body.side.row(6.)], [gate[2], belt]];
     let lower = dedup([vec![t[0], [whole, t[0][1]]], round_back(&t)[..].iter().rev().copied().collect::<Vec<_>>(), back(&t)[..].to_vec()].concat());
-    let bar = [body.side.row(5.55), body.side.row(6.9)];
+    let bar = [body.side.row(5.75), body.side.row(6.75)];
     let strip = boxed(gate[1] + 0.012, bar[0], 2. * whole - gate[1] - 0.012, bar[1], 0.01);
     b.on("tailgate", M::Paint).panel(&hull, &lower, std::slice::from_ref(&strip), &doors);
-    b.on("tailgate", M::Red).panel(&hull, &strip, &[], &Lay { gap: 0.001, deep: 0.02, out: -0.001, ..panel });
+    b.on("tailgate", M::Trim).panel(&hull, &strip, &[], &Lay { gap: 0.001, deep: 0.02, out: -0.004, ..panel });
+    let mid = (bar[0] + bar[1]) / 2.;
+    b.on("tailgate", M::Red).panel(&hull, &boxed(strip[0][0].min(gate[1] + 0.02), mid - 0.009, 2. * whole - gate[1] - 0.02, mid + 0.009, 0.004), &[], &Lay { gap: 0., r: 0.002, deep: 0.004, out: 0.001, ..panel });
     // A lip over its glass.
     let n = b.sides(14, 2);
     let sp: Vec<P> = (0..=n).map(|i| { let q = [mix(body.glass.col(9.7), 2. * hw - body.glass.col(9.7), i as f64 / n as f64), body.glass.row(4.30)]; add(house(q), [0., 0.045, 0.006]) }).collect();
@@ -345,12 +372,7 @@ pub fn hatchback(b: &mut Rig) {
         b.on(c, M::Red).panel(&hull, &boxed_at(&q, 0.075, 0.016), &[], &Lay { gap: 0., out: 0.003, deep: 0.006, ..panel });
         mouth(b, c, &Frame::along([0.50, 2.115, 0.315], [0., 1., -0.06], [1., 0., 0.]), 0.036, 0.16);
         // Hollows over the wheels.
-        for (y, a, z) in [(yf, r + 0.012, [0.50, 0.872]), (yr, r + 0.012, [0.50, 0.878])] {
-            let s = b.on(c, M::Trim);
-            let l: Vec<Q> = arc(y, HATCH_R, a, -12., 192., 18);
-            s.loft(&[l.iter().map(|q| [z[0], q[0], q[1]]).collect(), l.iter().map(|q| [z[1], q[0], q[1]]).collect()], false, [false; 2]);
-            s.slab(&Frame { o: [z[0] - 0.01, 0., 0.], x: [0., 1., 0.], y: [0., 0., 1.], z: [1., 0., 0.] }, &l, 0., 0.012, 0.);
-        }
+        for (y, x) in [(yf, 0.872), (yr, 0.878)] { liner(b, y, HATCH_R, r + 0.012, [0.50, x]) }
     });
     plate(b, "tailgate", body.hull([whole, body.side.row(4.35)]), way(&hull, [whole, body.side.row(4.35)]));
     plate(b, c, mad(body.hull([0., row(0.485)]), [0., -1., 0.], 0.004), way(&hull, [0., row(0.485)]));
@@ -453,4 +475,229 @@ pub fn dedup(o: Vec<Q>) -> Vec<Q> {
     for q in o { if out.last().is_none_or(|l| (l[0] - q[0]).hypot(l[1] - q[1]) > 2e-3) { out.push(q) } }
     while out.len() > 3 && { let (a, b) = (out[0], out[out.len() - 1]); (a[0] - b[0]).hypot(a[1] - b[1]) < 2e-3 } { out.pop(); }
     out
+}
+
+const TALL_R: f64 = 0.395;
+
+fn hauler() -> Plan {
+    let plan = vec![[0., -2.62], [0.44, -2.612], [0.76, -2.575], [0.895, -2.46], [0.938, -2.20], [0.945, -1.70], [0.94, -1.25], [0.94, -0.80], [0.94, -0.10], [0.94, 0.60], [0.94, 1.10], [0.945, 1.50], [0.94, 2.00], [0.938, 2.45], [0.915, 2.66], [0.50, 2.69], [0., 2.692]];
+    let nose = vec![[0.09, 0.44], [0.02, 0.48], [0.004, 0.56], [0., 0.66], [0.012, 0.75], [0.018, 0.86], [0.024, 0.97], [0.045, 1.045], [0.095, 1.095], [0.185, 1.12]];
+    let wing = vec![[0.09, 0.40], [0.03, 0.44], [0.015, 0.54], [0.012, 0.66], [0.002, 0.80], [0., 0.92], [0.004, 1.00], [0.022, 1.06], [0.062, 1.105], [0.125, 1.128]];
+    let door = vec![[0.10, 0.36], [0.03, 0.40], [0.014, 0.49], [0.040, 0.60], [0.026, 0.76], [0.002, 0.925], [0.0, 0.985], [0.014, 1.035], [0.040, 1.08], [0.070, 1.112]];
+    let bed = vec![[0.10, 0.42], [0.03, 0.46], [0.014, 0.55], [0.034, 0.65], [0.022, 0.79], [0.002, 0.93], [0.0, 1.00], [0.006, 1.06], [0.016, 1.11], [0.030, 1.145]];
+    let tail = vec![[0.10, 0.46], [0.03, 0.50], [0.01, 0.58], [0.010, 0.67], [0.010, 0.79], [0.004, 0.93], [0.004, 1.00], [0.006, 1.06], [0.014, 1.11], [0.028, 1.145]];
+    let cowl = vec![[0., -1.185, 1.185], [0.22, -1.18, 1.185], [0.42, -1.155, 1.183], [0.57, -1.11, 1.18], [0.67, -1.06, 1.175], [0.74, -1.00, 1.168], [0.785, -0.94, 1.155], [0.81, -0.86, 1.14], [0.83, -0.45, 1.12]];
+    let foot = vec![[0., -1.16, 1.180], [0.38, -1.135, 1.178], [0.66, -1.045, 1.170], [0.79, -0.90, 1.150], [0.845, -0.60, 1.120], [0.852, -0.15, 1.115], [0.852, 0.30, 1.115], [0.850, 0.68, 1.118], [0.840, 0.93, 1.122], [0.80, 1.055, 1.125], [0.60, 1.085, 1.130], [0.30, 1.090, 1.130], [0., 1.090, 1.130]];
+    let roof = vec![[0., -0.47, 1.745], [0.30, -0.455, 1.742], [0.52, -0.41, 1.734], [0.615, -0.30, 1.724], [0.648, -0.10, 1.728], [0.655, 0.15, 1.734], [0.655, 0.42, 1.734], [0.648, 0.66, 1.728], [0.628, 0.83, 1.718], [0.575, 0.935, 1.708], [0.44, 0.985, 1.706], [0.22, 1.00, 1.707], [0., 1.00, 1.707]];
+    let ridge = [-0.26, -0.24, -0.18, -0.08, 0.04, 0.18, 0.34, 0.50, 0.62, 0.72, 0.78, 0.81, 0.82].iter().map(|y| [0., *y, 1.800 - 0.05 * ((y - 0.25) / 0.6f64).powi(2)]).collect();
+    Plan { plan, cut: [nose, wing, door, bed, tail], at: [2, 5, 8, 11, 14], cowl, foot, roof, ridge, wheels: [[-1.70, TALL_R], [1.52, TALL_R]], r: TALL_R * 1.17 }
+}
+
+pub fn pickup(b: &mut Rig) {
+    let p = hauler();
+    let body = Body::new(&p);
+    let (hull, house) = (|q: Q| body.hull(q), |q: Q| body.house(q));
+    let (yf, yr, r) = (p.wheels[0][0], p.wheels[1][0], p.r);
+    let c = "chassis";
+    b.bone(c, "root", [0., 0., 0.60], [0., 0., 1.]);
+    let panel = b.lay(0.085);
+    let (low, sill, belt) = (0.44, 0.455, body.side.row(9.));
+    let whole = body.side.long();
+    let e = Edge { body: &body, step: 0.11 };
+    let up = |mut l: Vec<Q>| { let q = l[l.len() - 1]; l.push([q[0], belt]); l };
+    let back = |l: &[Q]| l.iter().rev().copied().collect::<Vec<Q>>();
+    let flip = |l: &[Q]| l.iter().rev().map(|q| [-q[0], q[1]]).collect::<Vec<Q>>();
+    let round_back = |l: &[Q]| l.iter().rev().map(|q| [2. * whole - q[0], q[1]]).collect::<Vec<Q>>();
+    let row = |z: f64| body.nose(0.3, z)[1];
+    let hood = [[0.735, -2.33], [0.765, -2.10], [0.780, -1.80], [0.790, -1.45], [0.795, -1.05]];
+    let nose = [[0., -2.462], [0.36, -2.455], [0.62, -2.415]];
+    let lid_front: Vec<Q> = nose.iter().chain(&hood[..1]).map(|q| body.over(q[0], q[1])).collect();
+    let lid_side: Vec<Q> = hood.iter().map(|q| body.over(q[0], q[1])).collect();
+    let (fa, ra) = (arch(yf, TALL_R, r, low), arch(yr, TALL_R, r, low));
+    let cut = |a: &[Q], from: f64, to: f64| -> Vec<Q> { a.iter().filter(|q| q[0] > from && q[0] < to).map(|q| body.side(q[0], q[1])).collect() };
+    let at_arch = |y: f64, s: f64, z: f64| [y + s * (r * r - (z - TALL_R).powi(2)).sqrt(), z];
+    let split_f = at_arch(yf, -1., 0.70);
+    let behind_lamp = e.along(&[[-2.315, 1.05], [-2.310, 0.90], [-2.295, 0.72], split_f]);
+    // ---- bonnet with a raised middle
+    b.bone("bonnet", c, [0., -1.08, 1.16], [1., 0., 0.]);
+    let mut o: Vec<Q> = nose[1..].iter().chain(&hood).copied().collect();
+    let half = o.clone();
+    o.extend([[0.56, -1.135], [0.28, -1.185], [0., -1.195], [-0.28, -1.185], [-0.56, -1.135]]);
+    o.extend(half.iter().rev().map(|q| [-q[0], q[1]]));
+    o.push(nose[0]);
+    let lid = |q: Q| { let p = body.lid(q); [p[0], p[1], p[2] + 0.022 * ease(0.60, 0.50, q[0].abs()) * ease(-2.46, -2.30, q[1])] };
+    b.on("bonnet", M::Paint).panel(&lid, &o, &[], &Lay { deep: 0.024, back: true, ..b_lay(0.06, panel) });
+    // ---- its face: an upright grille in a bright frame between square lamps, over a steel bumper
+    let g0 = row(0.735);
+    let grille = round(&[(-0.565, row(0.765), 0.03), (0.565, row(0.765), 0.03), (0.585, row(1.025), 0.03), (-0.585, row(1.025), 0.03)], 3);
+    let ln = |x: f64, z: f64| body.nose(x, z);
+    let lamp = round(&[(ln(0.635, 0.80)[0], ln(0.635, 0.80)[1], 0.015), (body.side(-2.365, 0.80)[0], body.side(-2.365, 0.80)[1], 0.02), (body.side(-2.365, 1.005)[0], body.side(-2.365, 1.005)[1], 0.02), (ln(0.635, 1.005)[0], ln(0.635, 1.005)[1], 0.015)], 3);
+    let mut o = vec![[0., g0]];
+    o.push([behind_lamp[behind_lamp.len() - 1][0] - 0.02, g0]);
+    o.extend(back(&behind_lamp)[1..].iter().filter(|q| q[1] > g0 + 0.02));
+    o.extend(back(&lid_front));
+    let o = dedup([o[1..].to_vec(), flip(&o[1..o.len() - 1])].concat());
+    b.on(c, M::Paint).panel(&hull, &o, &[grille.clone(), lamp.clone(), flip(&lamp)], &panel);
+    let well = Lay { gap: 0., r: 0., deep: 0., out: -0.075, ..panel };
+    b.on(c, M::Trim).panel(&hull, &grille, &[], &well);
+    let inner = drawn_in(&hull, &grille, 0.040);
+    b.on(c, M::Metal).panel(&hull, &grille, std::slice::from_ref(&inner), &Lay { gap: 0.001, out: 0.010, r: 0.006, deep: 0.03, ..panel });
+    bars(b, c, &hull, [-0.55, 0.55], &[row(0.835), row(0.895), row(0.955)], 0.012, 0.024, M::Metal);
+    for x in [-0.36, -0.12, 0.12, 0.36] { let q = [x, row(0.895)]; b.on(c, M::Trim).block(&Frame::at(mad(hull(q), [0., 1., 0.], 0.045)), [-0.012, -0.02, -0.12], [0.012, 0.02, 0.12], 0.003) }
+    let bright: Vec<Q> = vec![ln(0.665, 0.985), ln(0.74, 0.985), body.side(-2.41, 0.985), body.side(-2.385, 0.985), body.side(-2.385, 0.83)];
+    b.pair(|b| headlamp(b, c, &hull, &lamp, &[(ln(0.705, 0.895), 0.050), (ln(0.812, 0.895), 0.042)], &bright));
+    // Bumper: a pressed beam standing before the skin.
+    let bs = |q: Q| { let s = [q[0], row(0.58)]; let p = hull(s); let n = way(&hull, s); let n = unit([n[0], n[1], 0.]); let o = 0.045 + 0.028 * ease(0.46, 0.52, q[1]) * ease(0.735, 0.68, q[1]); let p = mad(p, n, o); [p[0], p[1], q[1]] };
+    let be = body.side(-2.16, 0.60)[0];
+    let hole = round(&[(-0.36, 0.505, 0.02), (0.36, 0.505, 0.02), (0.40, 0.605, 0.02), (-0.40, 0.605, 0.02)], 3);
+    let fog = round(&[(0.60, 0.53, 0.02), (0.78, 0.53, 0.02), (0.78, 0.65, 0.02), (0.60, 0.65, 0.02)], 3);
+    b.on(c, M::Metal).panel(&bs, &round(&[(-be, 0.46, 0.03), (be, 0.46, 0.03), (be, 0.735, 0.03), (-be, 0.735, 0.03)], 4), &[hole.clone(), fog.clone(), flip(&fog)], &Lay { r: 0.006, deep: 0.05, gap: 0., ..panel });
+    for h in [&hole, &fog, &flip(&fog)] { b.on(c, M::Trim).panel(&bs, h, &[], &Lay { out: -0.045, ..well }) }
+    for z in [0.53, 0.555, 0.58] { b.on(c, M::Trim).swept(&(0..=10).map(|i| add(bs([mix(-0.38, 0.38, i as f64 / 10.), z]), [0., 0.022, 0.])).collect::<Vec<_>>(), &|_| boxed(-0.010, -0.005, 0.010, 0.005, 0.002), [0., 0., 1.], false) }
+    b.pair(|b| { let p = bs([0.69, 0.59]); bowl(b, c, &Frame::along(add(p, [0., 0.022, 0.]), [0.1, -1., 0.], [1., 0., 0.]), 0.045, M::Lamp); b.on(c, M::Steel).swept(&(0..=8).map(|i| { let a = std::f64::consts::PI * i as f64 / 8.; [0.47, -2.655 - 0.055 * a.sin(), 0.485 + 0.03 * a.cos()] }).collect::<Vec<_>>(), &|_| disc(0., 0., 0.011, 8), [1., 0., 0.], false) });
+    let s = b.on(c, M::Trim);
+    s.swept(&(0..=12).map(|i| { let q = [mix(-be, be, i as f64 / 12.), 0.445]; add(bs(q), [0., 0.02, 0.]) }).collect::<Vec<_>>(), &|_| vec![[-0.05, 0.02], [-0.04, -0.04], [0.03, -0.055], [0.05, 0.02]], [0., 0., 1.], false);
+    plate(b, c, add(bs([0., 0.668]), [0., -0.004, 0.]), [0., -1., 0.]);
+    // ---- wings, doors, sills
+    let df = [[-1.060, sill], [-1.045, 0.60], [-1.020, 0.85], [-1.005, 1.02]];
+    let dm = [[0.095, sill], [0.100, 0.70], [0.100, 1.00], [0.098, 1.08]];
+    let dr = [[0.985, sill], [0.985, 0.62], [0.985, 0.90], [0.980, 1.08]];
+    let (fl, ml, rl) = (up(e.along(&df)), up(e.along(&dm)), up(e.along(&dr)));
+    let mut wing = back(&lid_side);
+    wing.extend(&behind_lamp);
+    wing.extend(cut(&fa, split_f[0], 9.));
+    wing.push(body.side(-1.07, low));
+    wing.extend(&fl);
+    let wing = dedup(wing);
+    let step = body.side.row(0.3);
+    let sill_ = dedup([vec![[body.side(-1.07, low)[0], step], [body.side(1.03, low)[0], step]], vec![body.side(1.03, sill)], back(&e.along(&[[-1.065, sill], [0., sill], [1.03, sill]]))].concat());
+    let front_door = dedup([fl.clone(), back(&ml), back(&e.along(&[df[0], [-0.4, sill], dm[0]]))[1..].to_vec()].concat());
+    let rear_door = dedup([ml.clone(), back(&rl), back(&e.along(&[dm[0], [0.5, sill], dr[0]]))[1..].to_vec()].concat());
+    // The cab's last hand's breadth, then the bed's side.
+    let corner = [body.side(1.050, sill), body.side(1.050, 0.8), body.side(1.050, 1.05)];
+    let post_ = dedup([rl.clone(), vec![[corner[2][0], belt]], back(&corner)].concat());
+    let gate = body.tail(0.805, 0.8)[0];
+    let bed_front = [body.side(1.105, 0.47), body.side(1.105, 0.8), body.side(1.105, 1.05)];
+    let bed = dedup([vec![bed_front[0]], back(&[]), cut(&ra, -9., 9.).iter().rev().copied().collect::<Vec<_>>()].concat());
+    let bed: Vec<Q> = { let mut o = vec![[bed_front[0][0], body.side(1.105, 0.47)[1]]]; o.extend(cut(&ra, -9., 9.)); let foot = body.side(2.30, 0.60); o.push(foot); o.push([gate, foot[1]]); o.push([gate, belt]); o.push([bed_front[2][0], belt]); o.extend(back(&bed_front[1..2])); let _ = bed; dedup(o) };
+    let tl = round(&[(body.side(2.585, 0.80)[0], body.side(2.585, 0.80)[1], 0.02), (gate - 0.018, body.side(2.585, 0.80)[1], 0.02), (gate - 0.018, body.side(2.585, 1.07)[1], 0.02), (body.side(2.585, 1.07)[0], body.side(2.585, 1.07)[1], 0.02)], 3);
+    let cap = body.side(1.52, 0.985);
+    let doors = Lay { deep: 0.034, back: true, ..panel };
+    let g = |y: f64, z: f64| body.pane(y, z);
+    let g1 = body.glass.row(0.02);
+    let post = |y: f64| [g(y, 1.15)[0], g1];
+    let ff: Vec<Q> = dedup(vec![post(-0.855), g(-0.72, 1.255), g(-0.52, 1.440), g(-0.33, 1.620), g(-0.20, 1.692), g(-0.02, 1.706), g(0.092, 1.708), g(0.098, 1.40), post(0.100)]);
+    let rf: Vec<Q> = dedup(vec![post(0.100), g(0.098, 1.40), g(0.092, 1.708), g(0.45, 1.708), g(0.66, 1.700), g(0.735, 1.655), g(0.80, 1.45), post(0.900)]);
+    let lay_f = Lay { deep: 0.024, back: true, ..b.lay(0.10) };
+    let (wf, wr) = (drawn_in(&house, &ff, 0.036), drawn_in(&house, &rf, 0.036));
+    let col9 = body.glass.col(9.75);
+    let cage = dedup([vec![[body.glass.col(2.62), g1], [col9, g1]], (0..=10).map(|i| [mix(col9, body.glass.col(2.50), i as f64 / 10.), body.glass.row(4.35)]).collect()].concat());
+    let over = |y: f64, a: f64, z: f64, w: f64| -> Vec<Q> { arc(y, TALL_R, r + w, a, z, 22).into_iter().chain(arc(y, TALL_R, r + 0.001, z, a, 22)).map(|q| body.side(q[0], q[1])).collect() };
+    let ang = |z: f64| (180. / std::f64::consts::PI) * ((z - TALL_R) / r).asin();
+    b.pair(|b| {
+        b.on(c, M::Paint).panel(&hull, &wing, &[], &panel);
+        b.on(c, M::Trim).panel(&hull, &boxed_at(&body.side(-1.165, 0.93), 0.05, 0.022), &[], &Lay { gap: 0., out: 0.006, deep: 0.008, ..panel });
+        b.on(c, M::Trim).panel(&hull, &sill_, &[], &panel);
+        b.on(c, M::Paint).panel(&hull, &post_, &[], &panel);
+        b.on(c, M::Paint).panel(&hull, &bed, &[tl.clone(), disc(cap[0], cap[1], 0.080, 20)], &panel);
+        b.on(c, M::Trim).panel(&hull, &disc(cap[0], cap[1], 0.080, 20), &[], &panel);
+        lampset(b, &hull, &tl, &panel);
+        for (y, a, z) in [(yf, 180. - ang(0.52), ang(low + 0.01)), (yr, 180. - ang(low + 0.02), ang(0.56))] {
+            b.on(c, M::Trim).panel(&hull, &over(y, a, z, 0.062), &[], &Lay { gap: 0., r: 0.006, deep: 0.022, out: 0.016, ..b_lay(0.05, panel) });
+            let o = over(y, a, z, 0.034);
+            for i in [3usize, 8, 14, 19] { let q = o[i]; b.on(c, M::Steel).stud(mad(hull(q), way(&hull, q), 0.0155), way(&hull, q), 0.0075, 6) }
+        }
+        b.on(c, M::Paint).panel(&house, &cage, &[ff.clone(), rf.clone()], &b_lay(0.09, panel));
+        b.bone("door_front_l", c, [0.90, -1.03, 0.80], [0., 0., 1.]);
+        b.bone("door_rear_l", c, [0.90, 0.12, 0.80], [0., 0., 1.]);
+        for (n, skin, frame, win, y) in [("door_front_l", &front_door, &ff, &wf, [-0.03, 0.030]), ("door_rear_l", &rear_door, &rf, &wr, [0.845, 0.905])] { door(b, &body, n, skin, frame, win, y, 0.985, &doors, &lay_f) }
+        mirror(b, "door_front_l", house(g(-0.70, 1.20)), 1.35, M::Trim);
+        // A bar to step on.
+        b.on(c, M::Steel).tube(&curve(&[[0.80, -1.02, 0.42], [0.965, -0.90, 0.385], [0.975, -0.60, 0.38], [0.975, 0.55, 0.38], [0.965, 0.90, 0.385], [0.80, 1.00, 0.42]], 5), &|_| 0.036, 12);
+        for y in [-0.45, 0.42] { b.on(c, M::Rubber).block(&Frame::at([0.975, y, 0.417]), [-0.032, -0.20, -0.004], [0.032, 0.20, 0.004], 0.002) }
+        liner(b, yf, TALL_R, r + 0.012, [0.52, 0.905]);
+        liner(b, yr, TALL_R, r + 0.012, [0.56, 0.905]);
+    });
+    // ---- roof, glass
+    let rim: Vec<Q> = (0..=36).map(|i| { let p = house([body.glass.col(i as f64 / 3.), body.glass.row(4.35)]); [p[0], p[1]] }).collect();
+    let roof: Vec<Q> = dedup(rim.iter().copied().chain(rim.iter().rev().filter(|q| q[0] > 0.01).map(|q| [-q[0], q[1]])).collect());
+    // Pressed ribs run along it.
+    let top = |q: Q| { let p = body.top(q); let w = |x: f64| ease(0.028, 0.014, (q[0].abs() - x).abs()); [p[0], p[1], p[2] - 0.007 * (w(0.14) + w(0.36)) * ease(-0.20, -0.08, q[1]) * ease(0.78, 0.66, q[1])] };
+    let l = Lay { deep: 0.03, back: true, ..b.lay(0.055) };
+    b.on(c, M::Paint).panel(&top, &roof, &[], &l);
+    let (sa, st, b0, b1) = (body.glass.col(2.60), body.glass.col(2.48), body.glass.row(0.05), body.glass.row(4.33));
+    glaze(b, c, &house, &round(&[(-sa, b0, 0.03), (sa, b0, 0.03), (st, b1, 0.05), (-st, b1, 0.05)], 4), 0.030, 0.15);
+    super::truck::wipers(b, c, &house, &[(-0.02, 0.36), (0.62, 0.36)], b0 + 0.012, 0.50);
+    let hw = body.glass.long();
+    let rear = [[col9, g1], [2. * hw - col9, g1], [2. * hw - col9, b1], [col9, b1]];
+    let win = round(&[(col9 + 0.05, body.glass.row(0.35), 0.05), (2. * hw - col9 - 0.05, body.glass.row(0.35), 0.05), (2. * hw - col9 - 0.03, body.glass.row(3.7), 0.05), (col9 + 0.03, body.glass.row(3.7), 0.05)], 4);
+    let l = Lay { deep: 0.02, ..b.lay(0.12) };
+    b.on(c, M::Paint).panel(&house, &rear, std::slice::from_ref(&win), &l);
+    glaze(b, c, &house, &win, 0.018, 0.16);
+    b.on(c, M::Paint).block(&Frame::HERE, [-0.86, 1.045, 0.50], [0.86, 1.075, 1.125], 0.01);
+    b.on(c, M::Red).block(&Frame::at(house([hw, body.glass.row(4.0)])), [-0.13, -0.01, -0.012], [0.13, 0.016, 0.012], 0.005);
+    haul_bed(b, &body, [1.115, 2.655], gate);
+    // ---- tailgate and the bumper under it
+    b.bone("tailgate", c, [0., 2.62, 0.64], [1., 0., 0.]);
+    let zt = body.tail(0.4, 0.63)[1];
+    let t = [[gate, zt], [gate, belt]];
+    let skin = dedup([t.to_vec(), round_back(&t)].concat());
+    let skin = vec![skin[0], [2. * whole - gate, zt], [2. * whole - gate, belt], [gate, belt]];
+    let pull = [whole, body.tail(0., 1.03)[1]];
+    let hand = boxed_at(&pull, 0.13, 0.030);
+    let press = |q: Q| { let p = hull(q); let (x, z) = ((q[0] - whole).abs(), p[2]); let k = ease(0.70, 0.67, x) * ease(0.70, 0.73, z) * ease(0.955, 0.925, z); [p[0], p[1] - 0.012 * k, p[2]] };
+    b.on("tailgate", M::Paint).panel(&press, &skin, std::slice::from_ref(&hand), &Lay { deep: 0.055, back: true, ..b_lay(0.05, panel) });
+    b.on("tailgate", M::Trim).panel(&hull, &hand, &[], &Lay { gap: 0., out: -0.03, deep: 0., r: 0., ..panel });
+    b.on("tailgate", M::Trim).block(&Frame::at(add(hull(pull), [0., 0.004, 0.008])), [-0.105, -0.012, -0.012], [0.105, 0.010, 0.018], 0.006);
+    let y = hull([whole, body.side.row(3.)])[1];
+    b.on(c, M::Metal).slab(&Frame { o: [0.; 3], x: [0., 1., 0.], y: [0., 0., 1.], z: [1., 0., 0.] }, &round(&[(y - 0.10, 0.44, 0.02), (y + 0.10, 0.45, 0.03), (y + 0.12, 0.56, 0.02), (y + 0.02, 0.625, 0.01), (y - 0.10, 0.625, 0.01)], 3), -0.86, 0.86, 0.02);
+    b.on(c, M::Trim).block(&Frame::at([0., y + 0.055, 0.612]).turn(0, -36.), [-0.42, -0.05, -0.004], [0.42, 0.05, 0.010], 0.004);
+    b.on(c, M::Steel).block(&Frame::at([0., y + 0.10, 0.43]), [-0.045, -0.30, -0.045], [0.045, 0.06, 0.03], 0.01);
+    b.on(c, M::Metal).turned(&Frame::at([0., y + 0.135, 0.46]), &[[0.022, -0.02], [0.013, 0.], [0.013, 0.02], [0.024, 0.035], [0.024, 0.055], [0.012, 0.068]], 16);
+    plate(b, c, [0., y + 0.122, 0.515], [0., 1., 0.05]);
+    mouth(b, c, &Frame::along([-0.62, y + 0.05, 0.40], [-0.2, 1., -0.1], [1., 0., 0.]), 0.036, 0.20);
+    // ---- in it, under it
+    cabin(b, &Room { front: -1.03, wide: 0.76, floor: 0.50, dash: 1.115, seats: vec![(0.40, -0.10, true), (0.40, 0.66, false)], bench: true, back: 1.05, drive: 0.40 });
+    under(b, 0.40, &[-2.4, 2.55], 0.60);
+    let w = Wheel { r: TALL_R, wide: 0.265, rim: 0.222, tread: Tread::Rough, kind: Rim::Steel, disc: 0.160 };
+    axles(b, &w, 0.800, [yf, yr]);
+    b.on(c, M::Steel).rod([-0.75, yr, TALL_R], [0.75, yr, TALL_R], 0.045, 14);
+    b.on(c, M::Steel).turned(&Frame { o: [0.10, yr, TALL_R], x: [1., 0., 0.], y: [0., 0., 1.], z: [0., -1., 0.] }, &[[0.05, -0.17], [0.13, -0.13], [0.16, -0.04], [0.16, 0.04], [0.09, 0.13], [0.05, 0.22]], 16);
+}
+
+/// A tall lamp at the back in three parts, let into an opening.
+fn lampset(b: &mut Rig, s: &dyn Fn(Q) -> P, o: &[Q], l: &Lay) {
+    let c = "chassis";
+    let (lo, hi) = o.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(l, h), q| ([l[0].min(q[0]), l[1].min(q[1])], [h[0].max(q[0]), h[1].max(q[1])]));
+    b.on(c, M::Trim).panel(s, o, &[], &Lay { gap: 0., r: 0., deep: 0., out: -0.03, ..*l });
+    for (a, z, m) in [(0.02, 0.36, M::Red), (0.38, 0.62, M::Amber), (0.64, 0.98, M::Red)] {
+        let (y0, y1) = (mix(lo[1], hi[1], a), mix(lo[1], hi[1], z));
+        b.on(c, m).panel(s, &boxed(lo[0] + 0.004, y0, hi[0] - 0.004, y1, 0.012), &[], &Lay { gap: 0., r: 0.004, deep: 0.03, out: 0.004, step: l.step * 0.7, ..*l });
+    }
+}
+
+/// The bed: a ribbed floor, inner walls with the wheels' boxes, rails on top with hooks.
+fn haul_bed(b: &mut Rig, body: &Body, y: [f64; 2], gate: f64) {
+    let c = "chassis";
+    let x = 0.800;
+    let z = 0.655;
+    let n = 13;
+    let w = 2. * x / n as f64;
+    let mut l: Vec<Q> = vec![];
+    for i in 0..n { let a = -x + w * i as f64; l.extend([[a, z], [a + w * 0.14, z + 0.013], [a + w * 0.60, z + 0.013], [a + w * 0.74, z]]) }
+    l.push([x, z]);
+    b.on(c, M::Trim).loft(&[y[0] + 0.03, y[1] - 0.05].map(|y| l.iter().rev().map(|q| [q[0], y, q[1]]).collect::<Vec<P>>()), false, [false; 2]);
+    b.on(c, M::Trim).block(&Frame::HERE, [-x, y[0], z - 0.02], [x, y[0] + 0.03, 1.12], 0.008);
+    b.on(c, M::Steel).block(&Frame::HERE, [-x, y[0] + 0.02, z - 0.05], [x, y[1] - 0.06, z - 0.005], 0.004);
+    b.pair(|b| {
+        b.on(c, M::Trim).block(&Frame::HERE, [x - 0.012, y[0] + 0.02, z - 0.02], [x + 0.012, y[1] - 0.045, 1.125], 0.004);
+        for i in 0..3 { let zz = 0.78 + 0.11 * i as f64; b.on(c, M::Trim).block(&Frame::HERE, [x - 0.022, y[0] + 0.06, zz], [x - 0.008, y[1] - 0.09, zz + 0.045], 0.007) }
+        b.on(c, M::Trim).slab(&Frame { o: [0.58, 0., 0.], x: [0., 1., 0.], y: [0., 0., 1.], z: [1., 0., 0.] }, &round(&[(1.12, z, 0.), (1.92, z, 0.), (1.84, 0.90, 0.07), (1.20, 0.90, 0.07)], 4), 0., x - 0.58, 0.012);
+        // A cap along the top: from the skin's edge in over the wall.
+        let s0 = body.side(y[0] + 0.005, 1.08)[0];
+        let m = 14;
+        let rings: Vec<Vec<P>> = (0..=m).map(|i| { let q = [mix(s0, gate - 0.012, i as f64 / m as f64), body.side.row(9.)]; let p = body.hull(q); vec![[p[0] + 0.004, p[1], p[2] - 0.016], [p[0] + 0.006, p[1], p[2] + 0.004], [p[0] - 0.012, p[1], p[2] + 0.018], [x - 0.012, p[1].min(y[1]), p[2] + 0.018], [x - 0.026, p[1].min(y[1]), p[2] + 0.004], [x - 0.026, p[1].min(y[1]), p[2] - 0.035]] }).collect();
+        b.on(c, M::Trim).loft(&rings, true, [true; 2]);
+        for t in [y[0] + 0.25, 1.52, y[1] - 0.25] { b.on(c, M::Steel).tube(&curve(&[[x - 0.02, t - 0.05, 0.98], [x - 0.05, t - 0.04, 0.985], [x - 0.05, t + 0.04, 0.985], [x - 0.02, t + 0.05, 0.98]], 3), &|_| 0.0055, 6) }
+    });
 }
