@@ -131,7 +131,6 @@ pub fn strips(g: &Groom, p: &Posed, tris: usize) -> Vec<Strip> {
             for k in 1..raw.len() { gone[k] = gone[k - 1] + len(sub(raw[k], raw[k - 1])) }
             let all = gone[raw.len() - 1];
             if all < 1e-5 { continue }
-            let half = 0.5 * w.min(all / least);
             let own = luck(g.seed, *i, 121);
             let mut s = Strip { line: Vec::new(), side: Vec::new(), up: Vec::new(), wide: Vec::new(), of: Vec::new(), hairs: Vec::new(), tone: [0.; 3], rows: 2 };
             let mut k = 0;
@@ -141,6 +140,11 @@ pub fn strips(g: &Groom, p: &Posed, tris: usize) -> Vec<Strip> {
                 let t = ((v * all - gone[k]) / (gone[k + 1] - gone[k]).max(1e-9)).clamp(0., 1.);
                 s.line.push(lerp(raw[k], raw[k + 1], t));
                 s.of.push(of[if t < 0.5 { k } else { k + 1 }]);
+            }
+            // As it is bent in the end, which is shorter than the way through the strands.
+            let half = 0.5 * w.min(s.line.windows(2).map(|p| len(sub(p[1], p[0]))).sum::<f32>() / least);
+            for j in 0..=PIECES {
+                let v = j as f32 / PIECES as f32;
                 s.wide.push(half * mix(0.72, 1., ease(v / 0.2)) * mix(1., 0.42, ease((v - 0.55) / 0.45)));
             }
             for j in 0..=PIECES {
