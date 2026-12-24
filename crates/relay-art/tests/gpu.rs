@@ -296,7 +296,7 @@ fn locks(look: &Look) -> Comb {
         s.which.push(i);
     }
     let lock: Vec<u32> = (0..many).map(|i| i % 40).collect();
-    Comb::new(&[Tress { strands: &s, look, seed: 4, lock: &lock }]).unwrap()
+    Comb::new(&[Tress { strands: &s, look, tones: &[], seed: 4, lock: &lock, thin: 0.5 }]).unwrap()
 }
 
 /// Strands on a head: dark and fair, with all that a strand may have of its own, under each kind of light and in haze.
@@ -307,7 +307,7 @@ fn hair_is_the_same() {
     }
     let (paper, b) = (slab(0.6, -0.25), ball([0.; 3], 0.1));
     let mats = [[Material { color: [0.7; 3], rough: 0.8, ..Default::default() }.ready()], [Material { soft: 0.004, color: [0.9, 0.6, 0.5], rough: 0.4, ..Default::default() }.ready()], [Material { metal: 1., rough: 0., color: [0.9; 3], ..Default::default() }.ready()]];
-    let fair = Look { color: [0.5, 0.33, 0.16], root: Some([0.1, 0.06, 0.03]), tip: Some([0.8, 0.7, 0.5]), streak: Some(([0.6, 0.1, 0.1], 0.3)), gray: 0.2, glow: Some(([0.2, 0.5, 1.], 0.5)), wet: 0.3, shine: 1.4, vary: 0.5 };
+    let fair = Look { color: [0.5, 0.33, 0.16], said: true, root: Some([0.1, 0.06, 0.03]), tip: Some([0.8, 0.7, 0.5]), streak: Some(([0.6, 0.1, 0.1], 0.3)), gray: 0.2, glow: Some(([0.2, 0.5, 1.], 0.5)), wet: 0.3, shine: 1.4, vary: 0.5 };
     let thin = || Air::new(Some(Haze { mid: [0.; 3], reach: 0.6, ahead: 0.5, layers: vec![Layer { thick: 1., color: [0.9; 3], far: None, low: None, uneven: 0., billows: 1., seed: 1 }], turns: ([0.; 3], [0., 1., 0.], 0.3) }), Vec::new(), 0.4);
     for (what, look, world, air, of, clean) in [
         ("dark hair", Look::default(), sky(), no_air as fn() -> Air, 1, false), ("fair hair", fair.clone(), sky(), no_air, 1, false), ("hair under an even sky", fair.clone(), World::even([0.7, 0.8, 1.]), no_air, 1, false),
@@ -331,8 +331,8 @@ fn effects_are_the_same() {
     }
     let (paper, b) = (slab(6., -1.), ball([0.; 3], 0.6));
     let fx = |v: serde_json::Value| FxAsk::read(&v, "").unwrap();
-    let stands = |at: &[V3]| vec![Here { at: at.to_vec(), past: Vec::new() }];
-    let goes = |at: &[V3], by: V3| (0..17).map(|k| Here { at: at.iter().map(|p| std::array::from_fn(|i| p[i] + by[i] * (k as f32 / 16. - 0.5))).collect(), past: Vec::new() }).collect::<Vec<_>>();
+    let stands = |at: &[V3]| vec![Here { at: at.to_vec(), past: Vec::new(), bare: false }];
+    let goes = |at: &[V3], by: V3| (0..17).map(|k| Here { at: at.iter().map(|p| std::array::from_fn(|i| p[i] + by[i] * (k as f32 / 16. - 0.5))).collect(), past: Vec::new(), bare: false }).collect::<Vec<_>>();
     let near = [-0.9, -0.5, 0.1];
     let orb = || (fx(serde_json::json!({"kind": "orb", "size": 0.7, "color": "blood"})), stands(&[near]), Vec::new());
     let beam = || (fx(serde_json::json!({"kind": "beam", "size": 0.12, "color": "arcane"})), stands(&[[-1.2, -0.4, 0.9], [1.1, -0.5, -0.9]]), Vec::new());

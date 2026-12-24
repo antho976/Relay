@@ -7,13 +7,11 @@
 
 use super::math::Trs;
 use super::Figure;
-use crate::ornament::STRIP;
+use crate::forge::sheet as forge;
 use crate::recipe::PlateRecipe;
 use relay_mesh::bvh::Bvh;
 use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
-use relay_mesh::{Data, Domain, Mesh};
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use relay_mesh::Mesh;
 
 /// Points of the field a plate's shape is read from: round it, and along it.
 const ROUND: usize = 72;
@@ -30,6 +28,8 @@ pub struct Made {
     pub outer: Vec<[V3; 3]>,
     /// How far what is under it comes out through it, metres, and where.
     pub through: (f32, V3),
+    /// Each lame's own lines, for one that hangs.
+    pub frames: Vec<super::harness::Frame>,
 }
 
 /// Where a place such as `clavicle_l:0.5+0,0,.02` is: a bone, how far along it, and how far from there. With degrees
@@ -216,6 +216,28 @@ fn eased(r: &mut Vec<f32>, n: usize, low: Option<&[f32]>) {
     }
 }
 
+/// How far out a skin drawn tight round these places is at each of them: no place of it lies inside a line between two others.
+/// `a`: the angles they are at, rising.
+fn tight(a: &[f32], r: &[f32]) -> Vec<f32> {
+    let at = |i: usize, r: f32| [a[i].cos() * r, a[i].sin() * r];
+    let mut hull: Vec<(usize, [f32; 2])> = Vec::new();
+    for (i, r) in r.iter().enumerate() {
+        let p = at(i, *r);
+        while let [.., (_, a), (_, b)] = hull[..] {
+            if (b[0] - a[0]) * (p[1] - b[1]) - (b[1] - a[1]) * (p[0] - b[0]) > 0. { break }
+            hull.pop();
+        }
+        hull.push((i, p));
+    }
+    (0..r.len()).map(|i| {
+        let k = hull.partition_point(|h| h.0 <= i).clamp(1, hull.len() - 1);
+        let (a, b, d) = (hull[k - 1].1, hull[k].1, at(i, 1.));
+        let e = [b[0] - a[0], b[1] - a[1]];
+        let x = d[0] * e[1] - d[1] * e[0];
+        if x.abs() < 1e-6 { r[i] } else { ((a[0] * e[1] - a[1] * e[0]) / x).clamp(r[i], r[i] * 1.6) }
+    }).collect()
+}
+
 /// `x` eased from 0 to 1.
 fn ease(x: f32) -> f32 {
     let x = x.clamp(0., 1.);
@@ -241,6 +263,7 @@ fn read(l: &[f64], x: f32) -> f32 {
 
 /// Makes one plate over a body. `mat` and `trim`: the slots of its materials.
 pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[V3; 3]], mat: u32, trim: u32) -> Result<Made, String> {
+    if let Some(h) = &p.helm { return helmet(p, h, f, g, under, mat, trim) }
     let axis = match &p.along[..] {
         [one] => Axis::Ball { at: place(f, g, one)?, up: unit(p.up.map(|x| x as f32)) },
         all => Axis::line(&all.iter().map(|s| place(f, g, s)).collect::<Result<Vec<_>, _>>()?),
@@ -254,7 +277,7 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
     let face = unit(p.face.map(|x| x as f32));
     let long = match &axis { Axis::Line { far, .. } => far[far.len() - 1], Axis::Ball { .. } => 0.1 };
     // Its ends go past its span where its edge does.
-    let past = |l: &[f64]| l.iter().fold(0f64, |m, x| m.max(x.abs())) as f32 / long;
+    let past = |l: &[f64]| (l.iter().fold(0f64, |m, x| m.max(x.abs())) + p.wing[0]) as f32 / long;
     let span = [from - past(&p.top) - 0.02, to + past(&p.low) + 0.02];
     let span = if ball { [span[0].max(0.), span[1].min(std::f32::consts::PI)] } else { span };
     // ---- the skin it goes over
@@ -317,8 +340,34 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
         }
     }
     let skin = whole.clone();
-    // Taut over what is there: as stiff as asked.
+    // A sheet is beaten hollow, never dented: round the limb no part of it lies in. What hangs is straight down its length too.
     let mut r = whole;
+    let k = ((p.stiff as f32 - 0.35) / 0.35).clamp(0., 1.);
+    if k > 0. {
+        for row in r.chunks_mut(ROUND) {
+            let a = |i: i32| (i as f32 / (ROUND - 1) as f32 * 2. - 1.) * half;
+            let new = if closed {
+                // Round and round, so that it has no beginning.
+                let n = ROUND as i32 - 1;
+                let l = tight(&(-n / 2..n + n / 2).map(a).collect::<Vec<_>>(), &(-n / 2..n + n / 2).map(|i| row[i.rem_euclid(n) as usize]).collect::<Vec<_>>());
+                (0..=n).map(|i| l[((i % n) + n / 2) as usize]).collect()
+            } else { tight(&(0..ROUND as i32).map(a).collect::<Vec<_>>(), row) };
+            row.iter_mut().zip(new).for_each(|(r, n)| *r += (n - *r) * k);
+        }
+        if p.hang {
+            let on = |j: usize| { let t = span[0] + (span[1] - span[0]) * step(j, LONG); t >= from - 0.03 && t <= to + 0.03 };
+            for i in 0..ROUND {
+                let mut hull: Vec<(f32, f32)> = Vec::new();
+                for j in (0..LONG).filter(|j| on(*j)) {
+                    let q = (j as f32, r[j * ROUND + i]);
+                    while let [.., a, b] = hull[..] { if (b.1 - a.1) * (q.0 - b.0) > (q.1 - b.1) * (b.0 - a.0) { break } hull.pop(); }
+                    hull.push(q);
+                }
+                for w in hull.windows(2) { for j in w[0].0 as usize..=w[1].0 as usize { let x = (j as f32 - w[0].0) / (w[1].0 - w[0].0); let y = &mut r[j * ROUND + i]; *y = y.max(w[0].1 + (w[1].1 - w[0].1) * x) } }
+            }
+        }
+    }
+    // Taut over what is there: as stiff as asked.
     eased(&mut r, 2, None);
     let low = r.clone();
     eased(&mut r, (p.stiff.clamp(0., 1.).powi(2) * 500.) as usize, Some(&low));
@@ -347,43 +396,93 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
     let mut mesh = Mesh::default();
     let mut rim = Vec::new();
     let mut outer = Vec::new();
+    let mut frames = Vec::new();
     let mut through = (0f32, [0.; 3]);
     let mut strip = 0f32;
+    // A band along its edges, beaten down by so much.
+    let (band, sunk) = (p.border as f32, p.step as f32);
+    const SLOPE: f32 = 0.0016;
+    let [tall, reach, stand] = p.wing.map(|x| x as f32);
+    // The side of it that looks away from the body has the wing.
+    let away = match &axis { Axis::Line { .. } if tall > 0. => { let o = |a: f32| { let (o, d) = axis.ray(face, a, (from + to) / 2.); let v = add(o, d); v[0].abs() }; if o(1.2) >= o(-1.2) { 1. } else { -1. } } _ => 0. };
     for l in 0..lames {
         // Each reaches in under the one above it.
         let (v0, v1) = ((l as f32 - if l > 0 { p.lap as f32 } else { 0. }) / lames as f32, (l + 1) as f32 / lames as f32);
+        let last = l + 1 == lames;
+        let size = match &axis { Axis::Line { .. } => (to - from) * (v1 - v0) * long, Axis::Ball { .. } => (to - from) * (v1 - v0) * mean };
+        // What keeps to its edge keeps its breadth, whatever the width there: a border, corners.
+        let keep = |d0: f32, w0: f32, w: f32| -> f32 { let k = (band + SLOPE * 2.).min(w0 * 0.45).min(w * 0.45); if d0 <= k { d0 } else { k + (d0 - k) * (w - k) / (w0 - k).max(1e-6) } };
+        let half0 = half * mean;
+        // One with a wing is waisted between its cop and that, and each half of it keeps its border.
+        let fan = |s: f32| if away != 0. { ease((s * away - 0.34) / 0.58) } else { 0. };
+        // The plane that leaf lies in: how far out its middle is, how that changes down it, and where that is.
+        let at_leaf = away * (0.60 * half).min(1.25);
+        let leaf = if away == 0. { [0f32; 3] } else {
+            let (mid, d) = (from + (to - from) * (v0 + v1) / 2., (to - from) * (v1 - v0) * 0.42);
+            let r = [-1f32, -0.5, 0., 0.5, 1.].map(|k| field.at(at_leaf, mid + d * k));
+            let slope = (2. * (r[4] - r[0]) + r[3] - r[1]) / (5. * d);
+            let c = r.iter().sum::<f32>() / 5.;
+            // Clear of all of them.
+            [c + r.iter().zip([-1f32, -0.5, 0., 0.5, 1.]).map(|(r, k)| r - c - slope * d * k).fold(0., f32::max), slope, mid]
+        };
+        let tall_at = |s: f32| if away != 0. { size * (1. - 0.22 * ease(s.abs() / 0.62)) + 2. * tall * fan(s) } else { size };
         let surface = |s: f32, v: f32| -> (V3, f32) {
+            let high = tall_at(s);
+            let v = if away != 0. { let d = v * size; (if v < 0.5 { keep(d, size / 2., high / 2.) } else { high - keep(size - d, size / 2., high / 2.) }) / high } else { v };
             let whole = v0 + (v1 - v0) * v;
             let wide = if p.wide.is_empty() { 1. } else { read(&p.wide, whole) };
             let t0 = from + (to - from) * whole;
             // Its corners rounded off.
-            let size = match &axis { Axis::Line { .. } => (to - from) * (v1 - v0) * long, Axis::Ball { .. } => (to - from) * (v1 - v0) * mean };
-            let c = (p.round as f32).min(size * 0.5).max(1e-6);
+            let wing = fan(s);
+            let wide = wide + (1. - wide).max(0.) * wing;
+            let c = if s * away > 0. { (high * 0.46).max(p.round as f32) } else { (p.round as f32).min(high * 0.5) }.max(1e-6);
             let near = |d: f32| if d < c { let x = 1. - d / c; c * (1. - (1. - x * x).max(0.).sqrt()) } else { 0. };
-            let cut = if ball && from <= 1e-3 && l == 0 { near((1. - v) * size) } else { near(v * size) + near((1. - v) * size) };
-            let shut = if closed { bead * 0.96 / mean.max(0.01) / if ball { t0.sin().max(0.3) } else { 1. } } else { 0. };
-            let a = s * ((half - shut) * wide - cut / mean.max(0.02)).max(half * 0.05);
-            let (from, to) = edges.along(a);
+            let cut = if ball && from <= 1e-3 && l == 0 { near((1. - v) * size) } else { near(v * high) + near((1. - v) * high) + if s * away > 0. { tall * 0.30 * (-((v - 0.5) / 0.16).powi(2)).exp() } else { 0. } };
+            let shut = if closed { bead * 1.9 / mean.max(0.01) / if ball { t0.sin().max(0.3) } else { 1. } } else { 0. };
+            let most = ((half - shut) * wide - cut / mean.max(0.02)).max(half * 0.05);
+            // How far in from its side, metres, and round it.
+            let side = keep((1. - s.abs()) * half0, half0, most * mean);
+            let a = s.signum() * (most - side / mean).max(0.);
+            let a = a + away * wing * reach / mean.max(0.02);
+            let (from, to) = edges.along(a.clamp(-half, half));
             // The ends of the whole follow their outline; the joints between lames the mean of the two.
             let (top, low) = (read(&p.top, s.abs()) / if ball { mean } else { long }, read(&p.low, s.abs()) / if ball { mean } else { long });
-            let t = from + (to - from) * whole - top * (1. - whole) + low * whole;
-            let a = a * edges.round(a, t);
+            // A small point in the middle of each lame's lower edge, as a file leaves it.
+            let cusp = if p.cusp > 0. { p.cusp as f32 * (1. - s.abs() * half0 / 0.035).max(0.).powf(1.5) / if ball { mean } else { long } * v * if last { 0. } else { 1. } } else { 0. };
+            let fan = (v - 0.5) * (high - size) / long;
+            let t = from + (to - from) * whole - top * (1. - whole) + low * whole + cusp + fan;
+            let a = if wing > 0. { a } else { a * edges.round(a, t) };
             let (o, d) = axis.ray(face, a, t);
-            let mut r = field.at(a, t);
+            let inner = a.clamp(-half, half);
+            let mut r = field.at(inner, t);
             // Where the skin slopes, straight out is not as far off it.
             let e = 0.01;
-            let (da, dt) = ((field.at(a + e, t) - field.at(a - e, t)) / (2. * e) / r.max(0.01), (field.at(a, t + e) - field.at(a, t - e)) / (2. * e) / if ball { r.max(0.01) } else { long });
+            let (da, dt) = ((field.at(inner + e, t) - field.at(inner - e, t)) / (2. * e) / r.max(0.01), (field.at(inner, t + e) - field.at(inner, t - e)) / (2. * e) / if ball { r.max(0.01) } else { long });
             r += (out + thick) * (1. + da * da + dt * dt).sqrt().min(2.2) + if p.flutes > 0 { p.flute as f32 } else { 0. };
             // Out at its lower edge, over the next one.
             if lames > 1 { r += v * thick * 1.8 }
             // Its ends turned out.
-            let edge = 0.3f32;
-            r += p.flare[0] as f32 * (1. - whole / edge).max(0.).powi(2) + p.flare[1] as f32 * ((whole - 1. + edge) / edge).max(0.).powi(2);
+            // Over a length that lets it: a cuff opens as a bell does, not as a dish.
+            let open = |by: f64, x: f32| -> f32 { let e = (by.abs() as f32 * 3.4 / long).clamp(0.3, 1.); by as f32 * (1. - x / e).max(0.).powi(2) };
+            r += open(p.flare[0], whole) + open(p.flare[1], 1. - whole);
             // A swell, fullest in its middle.
             r += p.bulge as f32 * (std::f32::consts::PI * whole.clamp(0., 1.)).sin().max(0.).powf(1.4) * (1. - 0.7 * ease(s.abs()));
             // A ridge down its middle, and flutes that spread from its lower end.
-            r += p.keel as f32 * (1. - s.abs() / 0.4).max(0.) * ease(whole * 5.).min(1.);
+            r += p.keel as f32 * (1. - s.abs() / 0.5).max(0.).powf(1.35) * ease(whole * 5.).min(1.);
             if p.flutes > 0 { r += p.flute as f32 * ((s * p.flutes as f32 * std::f32::consts::PI).cos().abs().powf(0.6) - 1.) * ease(whole * 4.) * ease((1. - s.abs()) * 6.) }
+            if wing > 0. {
+                // It leaves the limb as a flat leaf of its own, whatever the limb does under it, stands off it, and has a crease that
+                // runs out to where its two lobes meet.
+                let swell = p.bulge as f32 * 0.5 * (std::f32::consts::PI * v).sin().max(0.);
+                let on = (leaf[0] + leaf[1] * (t - leaf[2]) + out + thick + swell) / (a - at_leaf).abs().min(0.95).cos();
+                r += (on - r) * ease((s * away - 0.30) / 0.36) + stand * wing - tall * 0.20 * wing * (1. - (v - 0.5).abs() / 0.5).max(0.).powf(1.6);
+            }
+            if band > 0. {
+                let mut d = side;
+                if l == 0 && !(ball && from <= 1e-3) { d = d.min(v * high) }
+                if last || lames > 1 { d = d.min((1. - v) * high) }
+                r -= sunk * (1. - ease((d - band) / SLOPE));
+            }
             (add(o, mul(d, r)), t)
         };
         // As fine as its size asks for, a point down its middle.
@@ -391,31 +490,62 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
         let across = far((0..=24).map(|i| surface(i as f32 / 12. - 1., 0.5).0).collect());
         let down = far((0..=12).map(|i| surface(0., i as f32 / 12.).0).collect());
         let fine = p.fine as f32;
-        let nu = (((across / fine).ceil() as usize).max(p.flutes as usize * 6).clamp(4, 120)).next_multiple_of(2);
-        let nv = ((down / fine).ceil() as usize).clamp(if lames > 1 { 2 } else { 3 }, 120);
         let pole = ball && from <= 1e-3 && l == 0;
-        // Closer together at the ends, where its corners are.
-        let place = |k: usize, n: usize| { let x = k as f32 / n as f32; if lames > 1 { x } else { x * 0.6 + 0.4 * (1. - (std::f32::consts::PI * x).cos()) / 2. } };
-        let (w, h) = (nu + 1, nv + 1);
-        let at: Vec<(V3, f32)> = (0..w * h).map(|k| surface(place(k % w, nu) * 2. - 1., place(k / w, nv))).collect();
-        if at.iter().any(|p| p.0.iter().any(|x| !x.is_finite())) { return Err("its shape cannot be worked out: check along=, face= and reach=".into()) }
+        // Closer together at the ends, where its corners are, and with a line at each side of a border's step.
+        let c = (p.round as f32).min(size * 0.5);
+        let corner = [0.04, 0.11, 0.21, 0.34, 0.5, 0.72, 1.].map(|k| k * c);
+        let steps = if band > 0. { vec![band, band + SLOPE * 0.5, band + SLOPE] } else { Vec::new() };
+        let sides = |long: f32, ends: [bool; 2]| -> Vec<f32> {
+            let mut m = Vec::new();
+            for x in steps.iter().chain(&corner) {
+                if ends[0] { m.push(*x) }
+                if ends[1] { m.push(long - x) }
+            }
+            if away != 0. { m.push(long / 2.) }
+            m
+        };
+        let v = forge::steps(size, fine.max(down / 120.), &sides(size, [!pole, true]));
+        let halfway = forge::steps(half0, fine.max(across / 160.).min(half0 / (p.flutes.max(1) as f32 * 3.)) * (half0 / (across / 2.).max(1e-4)).min(1.2), &steps.iter().map(|x| half0 - x).collect::<Vec<_>>());
+        let s: Vec<f32> = halfway.iter().rev().map(|x| -x).chain(halfway.iter().skip(1).copied()).collect();
         // What is through it: on out from there one comes out of the skin, by a face that looks the same way.
-        for (p, t) in &at {
-            let d = unit(sub(*p, axis.ray(face, 0., *t).0));
-            let Some(h) = tree.ray(*p, d, 0.05) else { continue };
+        for y in &v { for x in s.iter().step_by(2) {
+            let (p, t) = surface(*x, *y);
+            if p.iter().any(|x| !x.is_finite()) { return Err("its shape cannot be worked out: check along=, face= and reach=".into()) }
+            let d = unit(sub(p, axis.ray(face, 0., t).0));
+            let Some(h) = tree.ray(p, d, 0.05) else { continue };
             let [a, b, c] = tree.triangles()[h.tri as usize];
-            if h.t > through.0 && dot(cross(sub(b, a), sub(c, a)), d) > 0. { through = (h.t, *p) }
+            if h.t > through.0 && dot(cross(sub(b, a), sub(c, a)), d) > 0. { through = (h.t, p) }
+        } }
+        // ---- holes, and rivets along its upper edge, or down the sides of lames that slide
+        let holes = if l == 0 && lames == 1 { p.holes.iter().map(|h| h.map(|x| x as f32)).map(|[x, y, a, b]| forge::round([x, y], a, b, ((a * half0).max(b * size) / 0.0016).clamp(12., 48.) as usize)).collect() } else { Vec::new() };
+        let mut rivets = Vec::new();
+        if p.rivets > 0 {
+            let r = (bead * 1.15).clamp(0.0018, 0.0045).min(size * 0.12);
+            let many = p.rivets as usize;
+            let inset = if band > 0. { band * 0.5 } else { (bead * 2. + r * 2.).min(size * 0.3) };
+            let y = if l == 0 { inset / size } else { (p.lap as f32 / (1. + p.lap as f32) + inset / size).min(0.6) };
+            let head = rivet(&p.head);
+            for i in 0..many {
+                let x = if many > 1 { i as f32 / (many - 1) as f32 * 2. - 1. } else { 0. };
+                rivets.push(([x * (1. - (inset + r * 0.5) * 1.6 / half0), y], r, head));
+            }
         }
-        let (at, t) = at.into_iter().unzip();
         let first = l == 0;
-        let ball = match &axis { Axis::Ball { at, up } => Some((*at, *up)), Axis::Line { .. } => None };
-        let sheet = Sheet { at, t, w, h, ball, two: p.arc > 200., turn: ball.is_none(), ends: [first, l + 1 == lames], lap: if first { 0. } else { p.lap as f32 / (1. + p.lap as f32) } };
-        // ---- holes
-        let holes: Vec<[f32; 4]> = if l == 0 && lames == 1 { p.holes.iter().map(|h| h.map(|x| x as f32)).collect() } else { Vec::new() };
-        let (sheet, gone) = sheet.cut(&holes, &surface, &|k| (place(k % w, nu) * 2. - 1., place(k / w, nv)));
-        let one = sheet.solid(&gone, thick, bead, pole, l as f32 + 1., &mut strip, mat, trim, p, &mut rim);
-        outer.extend(one.1);
-        mesh.append(&one.0);
+        // ---- what it turns about when it hangs
+        let on = |s: f32, v: f32| surface(s, v).0;
+        frames.push(super::harness::Frame {
+            top: [on(-0.8, 0.02), on(0.8, 0.02)], sides: [on(-0.96, 0.35), on(0.96, 0.35)], low: on(0., 1.),
+            inner: (0..45).map(|i| { let (s, v) = ((i % 9) as f32 / 4. - 1., (i / 9) as f32 / 4.); let (q, t) = surface(s * 0.97, v * 0.97 + 0.015); sub(q, mul(unit(sub(q, axis.ray(face, 0., t).0)), thick)) }).collect(),
+            rows: (0..9).map(|i| { let v = i as f32 / 8.; let (m, t) = surface(0., v); [axis.ray(face, 0., t).0, on(-0.93, v), m, on(0.93, v)] }).collect(),
+        });
+        let ball_at = match &axis { Axis::Ball { at, up } => Some((*at, *up)), Axis::Line { .. } => None };
+        let sheet = forge::Sheet {
+            surface: &surface, across: s, down: v, holes, ball: ball_at, two: p.arc > 200., turn: ball_at.is_none(), pole, ends: [first, last], lap: if first { 0. } else { p.lap as f32 / (1. + p.lap as f32) },
+            thick, roll: bead, inner: bead * 0.5, roped: p.roped as f32, number: l as f32 + 1., mat, trim, rivets,
+        };
+        let one = sheet.work(&mut strip, &mut rim)?;
+        outer.extend(one.outer);
+        mesh.append(&one.mesh);
     }
     // ---- what it hangs on
     let hold = |of: &[(String, f64)]| -> Result<Vec<(u16, f32)>, String> { of.iter().map(|(b, w)| Ok((super::make::bone(f, b)? as u16, *w as f32))).collect() };
@@ -428,257 +558,35 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
         }
         w
     }).collect();
-    Ok(Made { mesh, lames: table, rim, outer, through })
+    Ok(Made { mesh, lames: table, rim, outer, through, frames })
 }
 
-/// The outer side of a lame: rows of points.
-struct Sheet {
-    at: Vec<V3>,
-    /// How far along its line each is.
-    t: Vec<f32>,
-    w: usize,
-    h: usize,
-    /// The middle and the pole of the ball it is on; and whether it goes so far round it that its
-    /// ornament is laid in two halves.
-    ball: Option<(V3, V3)>,
-    two: bool,
-    /// Its rows run the other way round what it stands round.
-    turn: bool,
-    /// Whether its upper and lower edges are the plate's own, and how much of it lies under the one above.
-    ends: [bool; 2],
-    lap: f32,
+pub use forge::HANG;
+
+/// A plate of a helmet, fitted to the head that wears it.
+fn helmet(p: &PlateRecipe, (kind, plate, open): &(String, String, f64), f: &Figure, g: &[Trs], under: &[&Figure], mat: u32, trim: u32) -> Result<Made, String> {
+    use crate::forge::helm;
+    let head = super::make::bone(f, "head")?;
+    let on: Vec<usize> = (0..f.joints.len()).filter(|j| { let mut at = Some(*j); while let Some(k) = at { if k == head { return true } at = f.joints[k].parent } false }).collect();
+    let u = under.first().ok_or("a helmet needs a head")?;
+    let pts: Vec<V3> = u.skin.iter().zip(u.mesh.positions.iter()).filter(|(h, _)| on.contains(&(h[0].0 as usize)) && h[0].1 > 0.5).map(|x| *x.1).collect();
+    let skull = helm::Skull::of(&pts, g[head].t)?;
+    let ask = helm::Ask {
+        kind, plate, open: *open as f32, thick: p.thick as f32, roll: p.rim as f32, roped: p.roped as f32, border: p.border as f32, step: p.step as f32, rivets: p.rivets,
+        head: rivet(&p.head), fine: p.fine as f32, mat, trim,
+    };
+    let made = helm::make(&ask, &skull)?;
+    // What comes through it, a brow or a chin that is far from the usual.
+    let tree = Bvh::new(made.outer.clone());
+    let through = pts.iter().filter_map(|q| {
+        let d = sub(*q, skull.at);
+        let h = tree.ray(skull.at, unit(d), len(d))?;
+        Some((len(d) - h.t, *q))
+    }).fold((0f32, [0.; 3]), |a, b| if b.0 > a.0 { b } else { a });
+    Ok(Made { mesh: made.mesh, lames: vec![vec![(head as u16, 1.)]], rim: made.rim, outer: made.outer, through, frames: vec![made.frame] })
 }
 
-impl Sheet {
-    /// Holes (middle across -1 to 1 and down 0 to 1, half sizes in the same) cut out of it, the
-    /// points round each moved onto its edge; which cells are gone.
-    fn cut(mut self, holes: &[[f32; 4]], surface: &dyn Fn(f32, f32) -> (V3, f32), place: &dyn Fn(usize) -> (f32, f32)) -> (Sheet, Vec<bool>) {
-        let (w, h) = (self.w, self.h);
-        let mut gone = vec![false; w * h];
-        for [x, y, a, b] in holes {
-            let off = |s: f32, v: f32| (((s - x) / a).powi(2) + ((v - y) / b).powi(2)).sqrt();
-            for j in 0..h - 1 {
-                for i in 0..w - 1 {
-                    let (p, q) = (place(j * w + i), place((j + 1) * w + i + 1));
-                    if off((p.0 + q.0) / 2., (p.1 + q.1) / 2.) < 1. { gone[j * w + i] = true }
-                }
-            }
-            for k in 0..w * h {
-                let (i, j) = (k % w, k / w);
-                let cells = [(i, j), (i.wrapping_sub(1), j), (i, j.wrapping_sub(1)), (i.wrapping_sub(1), j.wrapping_sub(1))].map(|(i, j)| (i < w - 1 && j < h - 1).then(|| gone[j * w + i]));
-                if cells.contains(&Some(true)) && cells.contains(&Some(false)) {
-                    let (s, v) = place(k);
-                    let d = off(s, v).max(1e-3);
-                    (self.at[k], self.t[k]) = surface(x + (s - x) / d, y + (v - y) / d);
-                }
-            }
-        }
-        (self, gone)
-    }
-
-    /// Given thickness, an inner side, and a rolled rim along every edge.
-    #[allow(clippy::too_many_arguments)]
-    fn solid(&self, gone: &[bool], thick: f32, bead: f32, pole: bool, number: f32, strip: &mut f32, mat: u32, trim: u32, p: &PlateRecipe, rim: &mut Vec<V3>) -> (Mesh, Vec<[V3; 3]>) {
-        let (w, h) = (self.w, self.h);
-        let at = &self.at;
-        // Which points are one: at the pole all of the first row are.
-        let own = |k: usize| if pole && k < w { 0 } else { k };
-        let mut faces: Vec<[usize; 3]> = Vec::new();
-        for j in 0..h - 1 {
-            for i in 0..w - 1 {
-                if gone[j * w + i] { continue }
-                let [a, b, c, d] = [j * w + i, j * w + i + 1, (j + 1) * w + i, (j + 1) * w + i + 1].map(own);
-                // Cut across the way it bends least.
-                let across = len(sub(at[a], at[d])) <= len(sub(at[b], at[c]));
-                let two = if across { [[a, c, d], [a, d, b]] } else { [[a, c, b], [b, c, d]] };
-                faces.extend(two.into_iter().filter(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2]).map(|t| if self.turn { [t[0], t[2], t[1]] } else { t }));
-            }
-        }
-        let mut n = vec![[0f32; 3]; w * h];
-        for t in &faces { let d = cross(sub(at[t[1]], at[t[0]]), sub(at[t[2]], at[t[0]])); t.iter().for_each(|v| n[*v] = add(n[*v], d)) }
-        let n: Vec<V3> = n.into_iter().map(unit).collect();
-        // How far across and down each point is on the plate, as it would lie flat.
-        let mid = w / 2;
-        let down = (1..h).map(|j| len(sub(at[j * w + mid], at[(j - 1) * w + mid]))).sum::<f32>();
-        let per = down / (self.t[(h - 1) * w + mid] - self.t[mid]).abs().max(1e-6);
-        let mut lay = vec![[0f32; 2]; w * h];
-        for j in 0..h {
-            for (step, side) in [(1i32, 1f32), (-1, -1.)] {
-                let (mut x, mut i) = (0., mid as i32);
-                while (0..w as i32).contains(&i) {
-                    let k = j * w + i as usize;
-                    if i != mid as i32 {
-                        let was = (k as i32 - step) as usize;
-                        // The part of the way that is not along the line.
-                        x += (len(sub(at[k], at[was])).powi(2) - ((self.t[k] - self.t[was]) * per).powi(2)).max(0.).sqrt();
-                    }
-                    lay[k] = [x * if self.turn { -side } else { side }, -self.t[k] * per];
-                    i += step;
-                }
-            }
-        }
-        // Round a ball, about the middle of each half: nothing is far from it, so little is drawn out.
-        let halves = if self.two && self.ball.is_some() { 2 } else { 1 };
-        let lays: Vec<Vec<[f32; 2]>> = match self.ball {
-            None => vec![lay.clone()],
-            Some((o, pole)) => (0..halves).map(|c| {
-                let of = |k: usize| halves == 1 || (k % w <= mid) == (c == 0);
-                let (sum, far, n) = (0..w * h).filter(|k| of(*k)).fold(([0f32; 3], 0f32, 0f32), |(s, r, n), k| { let d = sub(at[k], o); (add(s, unit(d)), r + len(d), n + 1.) });
-                let (way, far) = (unit(sum), far / n.max(1.));
-                let up = unit(sub(pole, mul(way, dot(pole, way))));
-                let right = cross(up, way);
-                (0..w * h).map(|k| {
-                    let d = unit(sub(at[k], o));
-                    let (x, y) = (dot(d, right), dot(d, up));
-                    let a = x.hypot(y).atan2(dot(d, way));
-                    let l = x.hypot(y).max(1e-6);
-                    [x / l * a * far, y / l * a * far]
-                }).collect()
-            }).collect(),
-        };
-        // Which half a face is of: the one its middle column is in.
-        let m0 = w * h;
-        let half_of = |t: &[u32]| usize::from(halves == 2 && t.iter().map(|v| *v as usize % m0 % w).sum::<usize>() > mid * 3);
-        let mut pts: Vec<V3> = at.clone();
-        let m = pts.len();
-        pts.extend(at.iter().zip(&n).map(|(p, n)| sub(*p, mul(*n, thick))));
-        let mut tris: Vec<[u32; 3]> = faces.iter().map(|t| t.map(|v| v as u32)).collect();
-        let front = tris.len();
-        let outer = faces.iter().map(|t| t.map(|v| at[v])).collect();
-        tris.extend(faces.iter().map(|t| [t[0], t[2], t[1]].map(|v| (v + m) as u32)));
-        // Its edges, in order round it.
-        let mut half: HashSet<(usize, usize)> = HashSet::new();
-        for t in &faces { (0..3).for_each(|k| { half.insert((t[k], t[(k + 1) % 3])); }) }
-        let mut next: HashMap<usize, Vec<usize>> = HashMap::new();
-        let mut open: Vec<(usize, usize)> = half.iter().filter(|(a, b)| !half.contains(&(*b, *a))).copied().collect();
-        open.sort_unstable();
-        for (a, b) in &open { tris.push([*a, a + m, *b].map(|v| v as u32)); tris.push([*b, a + m, b + m].map(|v| v as u32)); next.entry(*a).or_default().push(*b) }
-        let shell = tris.len();
-        let mut mats = vec![mat; shell];
-        let mut inner = vec![0u32; front];
-        inner.resize(shell, 1);
-        // The inner side and the edge are laid out by themselves, half as fine: hardly any of it is seen.
-        *strip += 1.;
-        let mut say: Vec<V3> = Vec::new();
-        // Below nothing, a plate's number: an ornament is drawn on it.
-        for t in &tris[..front] { let c = half_of(t); for v in t { let q = lays[c][if pole && (*v as usize) < w { 0 } else { *v as usize }]; say.push([q[0], q[1], -((number - 1.) * halves as f32 + c as f32 + 1.)]) } }
-        for t in &tris[front..front * 2] { let c = half_of(t); for v in t { let q = lays[c][*v as usize - m]; say.push([q[0] * 0.5, q[1] * 0.5, *strip + c as f32]) } }
-        *strip += (halves - 1) as f32;
-        *strip += 1.;
-        let mut past = 0.;
-        for (a, b) in &open {
-            let l = len(sub(at[*b], at[*a]));
-            let q = |v: u32| { let v = v as usize; let on = v % m; [past + if on == *b { l } else { 0. }, if v < m { thick } else { 0. }, *strip] };
-            for t in [[*a, a + m, *b], [*b, a + m, b + m]] { t.iter().for_each(|v| say.push(q(*v as u32))) }
-            past += l + thick;
-        }
-        // ---- the rolled rim
-        let mut left: HashSet<usize> = next.keys().copied().collect();
-        let mut loops: Vec<Vec<usize>> = Vec::new();
-        for (a, _) in &open {
-            if !left.contains(a) { continue }
-            let mut l = vec![*a];
-            left.remove(a);
-            let mut on = *a;
-            while let Some(b) = next.get(&on).and_then(|n| n.iter().find(|b| left.contains(b))) { left.remove(b); l.push(*b); on = *b }
-            if l.len() > 3 { loops.push(l) }
-        }
-        let mut hang = vec![number; pts.len()];
-        for l in &loops {
-            let c: Vec<V3> = l.iter().map(|v| sub(at[*v], mul(n[*v], thick * 0.5))).collect();
-            // What lies under the lame above has no bead to come through it, and no edge to be seen.
-            let hid = |v: usize| self.lap > 0. && ((v / w) as f32 / (h - 1) as f32) < self.lap * 1.1;
-            rim.extend(l.iter().zip(&c).filter(|(v, _)| { let (i, j) = (**v % w, **v / w); !(hid(**v) || i > 0 && i < w - 1 && (j == h - 1 && !self.ends[1] || j == 0 && !self.ends[0])) }).map(|x| *x.1));
-            if bead <= 0. { continue }
-            const SIDES: usize = 6;
-            let k = c.len();
-            *strip += 1.;
-            let mut far = 0.;
-            let round = std::f32::consts::TAU * bead / SIDES as f32;
-            let first = pts.len();
-            for (i, v) in l.iter().enumerate() {
-                let way = unit(sub(c[(i + 1) % k], c[(i + k - 1) % k]));
-                let up = unit(sub(n[*v], mul(way, dot(n[*v], way))));
-                let side = cross(way, up);
-                for s in 0..SIDES {
-                    let a = (s as f32 + 0.5) / SIDES as f32 * std::f32::consts::TAU;
-                    let bead = if hid(*v) { thick * 0.45 } else { bead };
-                    pts.push(add(c[i], add(mul(up, a.cos() * bead), mul(side, a.sin() * bead))));
-                }
-            }
-            for i in 0..k {
-                let j = (i + 1) % k;
-                let long = len(sub(c[j], c[i]));
-                for s in 0..SIDES {
-                    let e = (s + 1) % SIDES;
-                    let [a, b, d, f] = [(i, s), (j, s), (i, e), (j, e)].map(|(i, s)| (first + i * SIDES + s) as u32);
-                    let q = |i: usize, s: usize| [far + i as f32 * long, s as f32 * round, *strip];
-                    tris.push([a, b, f]);
-                    say.extend([q(0, s), q(1, s), q(1, s + 1)]);
-                    tris.push([a, f, d]);
-                    say.extend([q(0, s), q(1, s + 1), q(0, s + 1)]);
-                }
-                far += long;
-                // A long one is laid out in several strips.
-                if far > 0.35 && i + 1 < k { *strip += 1.; far = 0. }
-            }
-        }
-        // ---- rivets, along the upper edge and down the sides
-        if p.rivets > 0 && w > 6 {
-            let r = (bead * 1.5).max(0.0022);
-            let many = p.rivets as usize;
-            let row = lay.iter().skip((h / 2) * w).take(w).map(|q| q[0]).fold(0., f32::max);
-            for i in 0..many {
-                let s = if many > 1 { i as f32 / (many - 1) as f32 * 2. - 1. } else { 0. };
-                let inset = (bead * 2. + r * 1.6).min(row * 0.4);
-                // In from the edge: which two rows and columns it lies between.
-                let j = (1..h - 1).find(|j| lay[mid][1] - lay[j * w + mid][1] >= inset + if self.ends[0] { 0. } else { down * self.lap }).unwrap_or(1);
-                let want = s * (lay[j * w + w - 1][0] - inset * 1.2);
-                let i = (1..w - 1).min_by(|a, b| (lay[j * w + a][0] - want).abs().total_cmp(&(lay[j * w + b][0] - want).abs())).unwrap_or(mid);
-                let k = j * w + i;
-                if gone[k] || gone[k - 1] { continue }
-                *strip += 1.;
-                let up = n[k];
-                let side = unit(sub(at[k + 1], at[k - 1]));
-                let (side, fore) = { let s = unit(sub(side, mul(up, dot(side, up)))); (s, cross(up, s)) };
-                let first = pts.len() as u32;
-                const N: usize = 8;
-                for (up_by, wide) in [(-0.2f32, 1f32), (0.45, 0.85), (0.8, 0.45)] {
-                    for a in 0..N { let a = a as f32 / N as f32 * std::f32::consts::TAU; pts.push(add(at[k], add(mul(up, r * up_by), add(mul(side, a.cos() * wide * r), mul(fore, a.sin() * wide * r))))) }
-                }
-                pts.push(add(at[k], mul(up, r * 0.88)));
-                let top = first + 3 * N as u32;
-                let q = |v: u32| { let v = (v - first) as usize; if v == 3 * N { return [0., 0., *strip] } let (a, wide) = ((v % N) as f32 / N as f32 * std::f32::consts::TAU, [1.5, 0.95, 0.45][v / N]); [a.cos() * wide * r, a.sin() * wide * r, *strip] };
-                for a in 0..N as u32 {
-                    let b = (a + 1) % N as u32;
-                    for ring in 0..2u32 {
-                        let o = first + ring * N as u32;
-                        for t in [[o + a, o + b, o + N as u32 + b], [o + a, o + N as u32 + b, o + N as u32 + a]] { tris.push(t); say.extend(t.map(q)) }
-                    }
-                    let o = first + 2 * N as u32;
-                    let t = [o + a, o + b, top];
-                    tris.push(t);
-                    say.extend(t.map(q));
-                }
-            }
-        }
-        mats.resize(tris.len(), trim);
-        inner.resize(tris.len(), 0);
-        hang.resize(pts.len(), number);
-        let mut o = Mesh::from_triangles(pts, &tris);
-        let faces = tris.len();
-        o.set_layer(HANG, Domain::Point, Data::F32(Arc::new(hang)));
-        o.set_layer(STRIP, Domain::Corner, Data::V3(Arc::new(say)));
-        o.set_layer("mat", Domain::Face, Data::U32(Arc::new(mats)));
-        o.set_layer("worn", Domain::Face, Data::U32(Arc::new(inner)));
-        for l in ["wear", "rand"] { o.set_layer(l, Domain::Face, Data::F32(Arc::new(vec![0.; faces]))) }
-        // The first row of a pole is one point: the rest of it is used by nothing.
-        (o.compact(), outer)
-    }
-}
-
-/// Which lame each point of a plate is of, from 1.
-pub const HANG: &str = "mark:lame";
+fn rivet(name: &str) -> forge::Head { match name { "rose" => forge::Head::Rose, "flat" => forge::Head::Flat, _ => forge::Head::Dome } }
 
 /// What each point of a plate hangs on, by its lame.
 pub fn held(of: &[f32], lames: &[Vec<(u16, f32)>]) -> Vec<Vec<(u16, f32)>> {

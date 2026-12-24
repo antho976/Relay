@@ -6,11 +6,15 @@
 //! for ([`Groom::strands`]), from the guides as they stand in a pose, so a clip moves a head of a
 //! hundred thousand strands by moving a thousand guides. All luck is from a strand's own number.
 
+pub mod cards;
+pub mod coat;
 pub mod comb;
 pub mod head;
 pub mod land;
 pub mod make;
+pub mod sheet;
 pub mod style;
+pub mod sway;
 
 use crate::rig::{Figure, Hang};
 use rayon::prelude::*;
@@ -44,9 +48,78 @@ pub struct GroomRecipe {
     pub wind: [f64; 3],
     /// As under water: no weight, slow turns.
     pub float: bool,
+    /// How far what hangs of it swings in clips, and on how many bones.
+    pub swing: Option<crate::recipe::Swing>,
     pub seed: u32,
+    /// Triangles its game version is given, where that was said.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tris: Option<u32>,
+    /// Asked for by `hair()`: another call of it takes its place.
+    #[serde(skip)]
+    pub hair: bool,
     #[serde(skip)]
     pub span: crate::recipe::Span,
+}
+
+/// A figure read back from its file, with the hair no file has: bones and face shapes may stand in another order there.
+pub fn kept(mut f: Figure, was: &Figure, grooms: Vec<std::sync::Arc<Groom>>) -> Figure {
+    let bone: Vec<Option<u16>> = was.joints.iter().map(|j| f.joints.iter().position(|o| o.name == j.name).map(|k| k as u16)).collect();
+    let shape: Vec<Option<u32>> = was.morphs.iter().map(|m| f.morphs.iter().position(|o| o.name == m.name).map(|k| k as u32)).collect();
+    let same = bone.iter().enumerate().all(|(i, k)| *k == Some(i as u16)) && shape.iter().enumerate().all(|(i, k)| *k == Some(i as u32));
+    f.grooms = if same { grooms } else {
+        grooms.into_iter().map(|g| {
+            let mut g = (*g).clone();
+            g.hang.iter_mut().flatten().filter(|w| w.1 > 0.).for_each(|w| w.0 = bone[w.0 as usize].unwrap_or(0));
+            g.stir = g.stir.into_iter().filter_map(|(k, d)| Some((shape[k as usize]?, d))).collect();
+            std::sync::Arc::new(g)
+        }).collect()
+    };
+    f
+}
+
+impl GroomRecipe {
+    /// Its kind as it usually is.
+    pub fn usual(kind: &str) -> Option<GroomRecipe> {
+        Some(GroomRecipe {
+            kind: kind.into(), mat: if kind == "fur" { "Fur" } else { "Hair" }.into(), style: style::of(kind)?, metres: [None; 4], look: Look::default(), on: None, places: Vec::new(), lines: Vec::new(), reach: 0.025, way: [0.; 3], wind: [0.; 3],
+            float: false, swing: Some(crate::recipe::Swing { amount: 1., bones: 0 }), seed: 1, tris: None, hair: false, span: Default::default(),
+        })
+    }
+}
+
+/// All the hair of a figure: what was asked for, the brows, lashes and stubble its body has anyway, each in the colour
+/// its paint has for hair where none was said.
+pub fn all_of(r: &crate::recipe::FigureRecipe) -> Vec<GroomRecipe> {
+    let mut all = r.grooms.clone();
+    let has = |k: &str| r.grooms.iter().any(|g| g.kind == k);
+    let more = |k: &str| GroomRecipe { span: r.span.clone(), ..GroomRecipe::usual(k).expect("a kind there is") };
+    let headed = r.human.as_deref().is_none_or(|h| h.has("head"));
+    if let Some(h) = r.human.as_deref().filter(|h| h.brows && headed) {
+        if h.bare_brow && !has("brows") { all.push(more("brows")) }
+        if h.bare_lid && !has("lashes") { all.push(more("lashes")) }
+    }
+    let (brows, stubble) = r.hairs.unwrap_or((None, 0.));
+    if stubble > 0. && headed && !has("stubble") {
+        let mut g = more("stubble");
+        g.style.strands = (g.style.strands as f64 * (0.35 + 0.65 * stubble)) as u32;
+        g.style.long *= 0.6 + 0.6 * stubble as f32;
+        all.push(g);
+    }
+    let to = |c: [f64; 3]| c.map(|x| x as f32);
+    let painted = |m: &str| r.texture.as_ref().and_then(|t| t.mats.iter().find(|x| x.0 == m)).and_then(|m| m.1.tone()).map(to);
+    let own = all.iter().find(|g| g.look.said && g.style.is_scalp()).map(|g| g.look.color);
+    for g in all.iter_mut().filter(|g| !g.look.said) {
+        // Fur on a collar is of the collar's colour.
+        let hair = painted(&g.mat).or_else(|| match &g.on { Some(on) => painted(on), None => painted("Hair").or(own) });
+        let c = match g.kind.as_str() {
+            "lashes" => None,
+            // A little darker than fair hair.
+            "brows" => brows.map(to).or(hair.map(|c| { let l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; mul(c, 1. - 0.5 * ease(l / 0.3)) })),
+            _ => hair,
+        };
+        if let Some(c) = c { g.look.color = c }
+    }
+    all
 }
 
 /// What it looks like, apart from its shape: changing it grows nothing anew.
@@ -54,6 +127,8 @@ pub struct GroomRecipe {
 pub struct Look {
     /// As it is seen in a white light, linear.
     pub color: V3,
+    /// The call said it; else it is of the colour the paint has for hair, or on a beast the paint it grows on.
+    pub said: bool,
     /// At the root and the tip, where another.
     pub root: Option<V3>,
     pub tip: Option<V3>,
@@ -95,7 +170,7 @@ impl GroomRecipe {
 
 impl Default for Look {
     fn default() -> Look {
-        Look { color: [0.042, 0.0194, 0.0091], root: None, tip: None, streak: None, gray: 0., glow: None, wet: 0., shine: 1., vary: 0.25 }
+        Look { color: [0.042, 0.0194, 0.0091], said: false, root: None, tip: None, streak: None, gray: 0., glow: None, wet: 0., shine: 1., vary: 0.25 }
     }
 }
 
@@ -105,6 +180,14 @@ pub struct Tint {
     streak: bool,
     gray: bool,
     bright: f32,
+    /// Its own colour, where that is not its groom's.
+    pub own: Option<V3>,
+}
+
+impl Tint {
+    pub fn streaked(&self) -> bool { self.streak }
+
+    pub fn of(self, own: Option<V3>) -> Tint { Tint { own, ..self } }
 }
 
 impl Tint {
@@ -117,13 +200,13 @@ impl Tint {
 impl Look {
     pub fn tint(&self, seed: u32, strand: u32, lock: u32) -> Tint {
         let v = self.vary * (0.75 * chance(seed, strand, 80) + 0.75 * chance(seed, lock, 81));
-        Tint { streak: self.streak.is_some_and(|s| luck(seed, lock, 82) < s.1), gray: luck(seed, strand, 83) < self.gray, bright: v.exp() }
+        Tint { streak: self.streak.is_some_and(|s| luck(seed, lock, 82) < s.1), gray: luck(seed, strand, 83) < self.gray, bright: v.exp(), own: None }
     }
 
     /// A strand's colour a share of the way from root to tip, and the light it gives itself.
     pub fn at(&self, own: Tint, u: f32) -> (V3, V3) {
         let blend = |a: V3, b: V3, t: f32| std::array::from_fn(|k| mix(a[k], b[k], t));
-        let mut c = self.color;
+        let mut c = own.own.unwrap_or(self.color);
         if let Some(r) = self.root { c = blend(r, c, ease((u - 0.04) / 0.42)) }
         if let Some(t) = self.tip { c = blend(c, t, ease((u - 0.30) / 0.62)) }
         if let Some((s, _)) = self.streak.filter(|_| own.streak) { c = blend(c, s, 0.25 + 0.75 * ease(u / 0.3)) }
@@ -174,6 +257,23 @@ pub struct Groom {
     /// The share of each guide's length at which it is drawn together, and how far along its row it starts, metres; and
     /// how long it is.
     pub tie: Vec<[f32; 3]>,
+    /// The group each guide is of: a side of the parting, a row, a tail.
+    pub side: Vec<u32>,
+    /// The skin a head's hair grows from.
+    pub cap: Option<std::sync::Arc<cards::Cap>>,
+    /// How far each guide goes with each of the figure's face shapes, by the shape's place among them: lashes with a lid.
+    pub stir: Vec<(u32, Vec<V3>)>,
+    pub tris: Option<u32>,
+    /// The share of each guide's length from which on it hangs free of the head, 1 where none does; how it swings then,
+    /// and what plays with it.
+    pub free: Vec<f32>,
+    pub swing: Option<crate::recipe::Swing>,
+    pub wind: V3,
+    pub float: bool,
+    /// Its guides are not all as long: what is shorter waves and strays the less.
+    pub varied: bool,
+    /// Each strand's own colour, linear; none where all are of the look's.
+    pub tones: Vec<V3>,
 }
 
 /// Strands as lines of as many points each, one after another.
@@ -239,12 +339,17 @@ pub fn drift(p: V3, seed: u32) -> V3 {
 
 impl Groom {
     /// The guides at rest, or as the bones' moves carry them, with as many points as a strand is to have.
-    pub fn posed(&self, moves: Option<&[relay_mesh::math::Xf]>, points: usize) -> Posed {
+    pub fn posed(&self, moves: Option<&[relay_mesh::math::Xf]>, points: usize) -> Posed { self.posed_with(moves, &[], points) }
+
+    /// The same with its face in so much of each of its shapes.
+    pub fn posed_with(&self, moves: Option<&[relay_mesh::math::Xf]>, amounts: &[f32], points: usize) -> Posed {
         let (n, many) = (self.n, self.guides.len() / self.n.max(1));
         let one = |g: usize| {
             let own = g * n..(g + 1) * n;
             let (mut at, mut ground) = (self.guides[own.clone()].to_vec(), self.ground[own.clone()].to_vec());
             let mut turn = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
+            let by = self.stir.iter().filter_map(|(m, d)| amounts.get(*m as usize).filter(|a| **a != 0.).map(|a| mul(d[g], *a))).fold([0.; 3], add);
+            if by != [0.; 3] { at.iter_mut().for_each(|p| *p = add(*p, by)) }
             if let Some(by) = moves {
                 for (k, h) in self.hang[own.clone()].iter().enumerate() {
                     let m = crate::rig::blend(by, h);
@@ -286,9 +391,12 @@ impl Groom {
 
     /// Every `of`-th strand from the first on, in a pose. The same whichever of them are asked for.
     pub fn strands(&self, p: &Posed, of: usize) -> Strands {
-        let of = of.max(1);
+        self.some(p, &(0..self.roots.len() as u32).step_by(of.max(1)).collect::<Vec<_>>())
+    }
+
+    /// Those strands, in a pose.
+    pub fn some(&self, p: &Posed, picked: &[u32]) -> Strands {
         let locks = if self.locks[1].is_empty() { Lines { raw: Vec::new(), lie: Vec::new() } } else { self.lines(p) };
-        let picked: Vec<u32> = (0..self.roots.len() as u32).step_by(of).collect();
         let made: Vec<Vec<V3>> = picked.par_chunks(256).map(|c| {
             let mut out = Vec::with_capacity(c.len() * p.n);
             for i in c { self.strand(p, &locks, *i, &mut out) }
@@ -297,7 +405,7 @@ impl Groom {
         let mut at = Vec::with_capacity(picked.len() * p.n);
         made.into_iter().for_each(|m| at.extend(m));
         let wide = picked.iter().map(|i| self.roots[*i as usize].wide * self.style.wide * 1e-6).collect();
-        Strands { n: p.n, at, wide, which: picked }
+        Strands { n: p.n, at, wide, which: picked.to_vec() }
     }
 
     /// A root's line by its guides alone, at a share of their length.
@@ -325,19 +433,37 @@ impl Groom {
         })
     }
 
+    /// What a strand has of its colour that others have not.
+    pub fn tint(&self, i: u32) -> Tint { self.look.tint(self.seed, i, self.roots[i as usize].lock[1]).of(self.tones.get(i as usize).copied()) }
+
+    /// How strands of a root's place go: those of short fur stray no further than they are long.
+    fn own(&self, r: &Root) -> Style {
+        let mut s = self.style;
+        if self.varied {
+            let k = (self.tie[r.by[0] as usize][2] / (s.long * self.cm)).min(1.);
+            for x in [&mut s.wave[0], &mut s.curl[0], &mut s.loose, &mut s.frizz, &mut s.stray] { *x *= k }
+        }
+        s
+    }
+
     /// The middles of both sizes of lock: as their guides lead them, and as they then lie.
+    /// How far round its curl a small lock is, of the middle of the band.
+    fn behind(&self, i: u32) -> f32 { std::f32::consts::TAU * self.style.band * (luck(self.seed, i, 16) - 0.5) }
+
     fn lines(&self, p: &Posed) -> Lines {
         let s = &self.style;
         let share = |i: usize| i as f32 / (p.n - 1) as f32;
         let long = s.long * self.cm;
-        let one = |r: &Root, i: usize| -> (Vec<V3>, Vec<V3>) {
+        let one = |r: &Root, i: usize| -> Lock {
+            let s = &self.own(r);
             let off = self.off(p, r);
             let raw: Vec<V3> = (0..p.n).map(|k| self.led(p, r, &off, share(k))).collect();
             let i = i as u32;
             let g = r.by[0] as usize * p.n;
             let mut across = unit(cross(sub(raw[1], raw[0]), { let u = p.ground[g]; [u[0], u[1], u[2]] }));
             if len(across) < 0.5 { across = [1., 0., 0.] }
-            let mut out = raw.clone();
+            let (mut out, mut coil) = (raw.clone(), Vec::with_capacity(p.n));
+            coil.push([[0.; 3]; 3]);
             // Neighbours wave alike, more or less.
             let near = drift(mul(r.at, 1. / (2.6 * self.cm)), self.seed + 5);
             let phase = std::f32::consts::TAU * (near[0] * (1. - s.untidy * 0.6) + luck(self.seed, i, 11) * s.untidy);
@@ -363,22 +489,30 @@ impl Groom {
                 }
                 if s.curl[0] > 0. {
                     let a = hand * std::f32::consts::TAU * gone / (s.curl[1] * self.cm * own) + phase;
-                    let wide = s.curl[0] * curled * own * (1. + 0.15 * u);
-                    put(wide * a.cos(), wide * a.sin());
+                    let wide = s.curl[0] * self.cm * curled * own * (1. + 0.15 * u) * (1. + 0.22 * (0.45 * a + 9. * phase).sin());
+                    coil.push([mul(across, wide), mul(up, wide), [a, 0., 0.]]);
                 }
                 put(s.loose * side * ease(u * 1.6), s.loose * stand * ease(u * 2.2));
                 out[k] = add(out[k], d);
             }
-            (raw, out)
+            Lock { raw, lie: out, coil }
         };
-        let mut large: (Vec<V3>, Vec<V3>) = Default::default();
-        let made: Vec<_> = self.locks[0].par_iter().enumerate().with_min_len(16).map(|(i, r)| one(r, i)).collect();
-        for (a, b) in made { large.0.extend(a); large.1.extend(b) }
-        let made: Vec<(Vec<V3>, Vec<V3>)> = self.locks[1].par_iter().with_min_len(64).map(|r| {
+        let large: Vec<Lock> = self.locks[0].par_iter().enumerate().with_min_len(16).map(|(i, r)| one(r, i)).collect();
+        let made: Vec<(Vec<V3>, Vec<V3>)> = self.locks[1].par_iter().enumerate().with_min_len(64).map(|(i, r)| {
             let off = self.off(p, r);
-            let of = r.lock[0] as usize * p.n;
+            let of = &large[r.lock[0] as usize];
             let raw: Vec<V3> = (0..p.n).map(|k| self.led(p, r, &off, share(k))).collect();
-            let lie = (0..p.n).map(|k| add(large.1[of + k], mul(sub(raw[k], large.0[of + k]), 1. - s.gathered(0, share(k))))).collect();
+            // A curl is a band wound up: what is of it goes round behind one another, not all on one line.
+            let (behind, wide) = (self.behind(i as u32), 1. - 0.16 * luck(self.seed, i as u32, 17));
+            let lie = (0..p.n).map(|k| {
+                let q = add(of.lie[k], mul(sub(raw[k], of.raw[k]), 1. - s.gathered(0, share(k))));
+                if s.curl[0] <= 0. { return q }
+                // One that hangs in the face is only bent.
+                let wide = if self.side[r.by[0] as usize] >= comb::WISP { 0.4 * wide } else { wide };
+                let [x, y, a] = of.coil[k];
+                let a = a[0] + behind;
+                add(q, mul(add(mul(x, a.cos()), mul(y, a.sin())), wide))
+            }).collect();
             (raw, lie)
         }).collect();
         let mut small: (Vec<V3>, Vec<V3>) = Default::default();
@@ -388,7 +522,8 @@ impl Groom {
 
     /// One strand's points onto the end of `out`.
     fn strand(&self, p: &Posed, locks: &Lines, i: u32, out: &mut Vec<V3>) {
-        let (r, s, cm) = (&self.roots[i as usize], &self.style, self.cm);
+        let r = &self.roots[i as usize];
+        let (s, cm) = (&self.own(r), self.cm);
         let off = self.off(p, r);
         let of = r.lock[1] as usize * p.n;
         let at = |v: &[V3], u: f32| {
@@ -469,6 +604,26 @@ impl Groom {
         out.extend((0..p.n).map(|k| place(k as f32 / (p.n - 1) as f32 * end)));
         // Its root stays where it grows.
         out[first] = self.led(p, r, &off, 0.);
+    }
+}
+
+/// A large lock's middle: by its guides alone, as it lies but for its curl, and that curl: across, up, and how far round.
+struct Lock {
+    raw: Vec<V3>,
+    lie: Vec<V3>,
+    coil: Vec<[V3; 3]>,
+}
+
+impl Groom {
+    /// With each strand of the colour a paint has where it grows.
+    pub fn painted(mut self, paint: Option<&crate::tex::Mat>, f: &Figure) -> Groom {
+        self.tones = Vec::new();
+        let Some(mat) = paint else { return self };
+        let places: Vec<(V3, V3)> = self.roots.iter().map(|r| { let u = self.ground[r.by[0] as usize * self.n]; (r.at, [u[0], u[1], u[2]]) }).collect();
+        self.tones = crate::tex::tone::at(mat, &f.mesh, 0, &places);
+        let n = self.tones.len().max(1) as f32;
+        self.look.color = std::array::from_fn(|k| self.tones.iter().map(|t| t[k]).sum::<f32>() / n);
+        self
     }
 }
 

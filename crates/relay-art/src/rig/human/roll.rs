@@ -32,12 +32,14 @@ pub struct On {
     pub lift: V3,
     /// How thick its tip is there.
     pub r: f32,
+    /// The way out of it.
+    pub out: V3,
 }
 
-fn segment(p: V3, a: V3, b: V3) -> (f32, f32) {
+fn segment(p: V3, a: V3, b: V3) -> (V3, f32) {
     let d = sub(b, a);
     let t = (dot(sub(p, a), d) / dot(d, d).max(1e-12)).clamp(0., 1.);
-    (len(sub(p, add(a, mul(d, t)))), t)
+    (sub(p, add(a, mul(d, t))), t)
 }
 
 impl Roll {
@@ -45,20 +47,74 @@ impl Roll {
         let n = self.cuts.len();
         let mid = |c: &Cut| lerp(c.a, c.b, 0.6);
         // The nearest of all its lengths: one alone would leave a step where two are as near.
-        let mut best = On { far: f32::MAX, up: 0., lift: [0.; 3], r: 0. };
+        let mut near = [(f32::MAX, 0f32); 24];
+        let mut best = On { far: f32::MAX, up: 0., lift: [0.; 3], r: 0., out: [0.; 3] };
+        let mut tried: Vec<(f32, f32)> = Vec::with_capacity(n);
         for i in 0..if self.closed { n } else { n - 1 } {
             let (c, e) = (&self.cuts[i], &self.cuts[(i + 1) % n]);
             let (d, t) = segment(p, mid(c), mid(e));
             let half = 0.6 * len(sub(c.a, c.b)).max(len(sub(e.a, e.b))) + c.ra.max(c.rb).max(e.ra).max(e.rb);
-            if d - half > best.far { continue }
+            if len(d) - half > best.far { continue }
             let mix = |x: f32, y: f32| x + (y - x) * t;
             let (a, b, ra, rb) = (lerp(c.a, e.a, t), lerp(c.b, e.b, t), mix(c.ra, e.ra), mix(c.rb, e.rb));
             let (d, k) = segment(p, a, b);
             // Fuller toward its tip than a straight cone: what hangs is a drop.
-            let far = d - (ra + (rb - ra) * k * (1.6 - 0.6 * k));
-            if far < best.far { best = On { far, up: 1. - k, lift: sub(a, b), r: rb } }
+            let far = len(d) - (ra + (rb - ra) * k * (1.6 - 0.6 * k));
+            if let Some(x) = near.get_mut(i) { *x = (far, 1. - k) }
+            if far < best.far { best = On { far, up: 1. - k, lift: sub(a, b), r: rb, out: d } }
+            tried.push((far, i as f32 + t));
         }
+        // It bends at every cut: what is nearest is looked for once more on a line drawn round through them, or each
+        // cut would show on the skin as a rib.
+        let (first, wide) = (best.far, 0.12 * best.r);
+        best.far = f32::MAX;
+        let mut look = |u: f32| -> f32 {
+            let c = self.round(u);
+            let (d, k) = segment(p, c.a, c.b);
+            let far = len(d) - (c.ra + (c.rb - c.ra) * k * (1.6 - 0.6 * k));
+            if far < best.far { best = On { far, up: 1. - k, lift: sub(c.a, c.b), r: c.rb, out: d } }
+            far
+        };
+        let mut last = f32::MIN;
+        for (_, u) in tried.into_iter().filter(|x| x.0 < first + wide) {
+            if u - last < 0.3 { continue }
+            last = u;
+            // Down to the least of it: twice to where a bow through three places has its lowest.
+            let mut u = u;
+            for h in [0.4f32, 0.12] {
+                let (a, b, c) = (look(u - h), look(u), look(u + h));
+                let bow = a + c - 2. * b;
+                u += if bow > 1e-9 { (0.5 * (a - c) / bow).clamp(-1.2, 1.2) * h } else if a < c { -h } else { h };
+            }
+            look(u);
+        }
+        best.out = unit(best.out);
+        // How far up it is goes over from one length to the next, for how softly it melts depends on it.
+        let wide = 0.35 * best.r + 1e-6;
+        let (up, all) = near.iter().filter(|x| x.0 < best.far + wide).fold((0f32, 0f32), |s, x| { let w = (1. - (x.0 - best.far) / wide).powi(2); (s.0 + x.1 * w, s.1 + w) });
+        if all > 0. { best.up = up / all }
         best
+    }
+
+    /// The cut at a place between them, on a smooth line that keeps near each and never has a corner.
+    fn round(&self, u: f32) -> Cut {
+        let n = self.cuts.len() as i64;
+        let u = if self.closed { u } else { u.clamp(0., (n - 1) as f32) };
+        let i = (u + 0.5).floor() as i64;
+        let x = u - i as f32;
+        let get = |j: i64| -> Cut {
+            let at = |j: i64| self.cuts[if self.closed { j.rem_euclid(n) } else { j.clamp(0, n - 1) } as usize];
+            if self.closed || (0..n).contains(&j) || n < 2 { return at(j) }
+            // Past an end as far on as the last was from it, which keeps the end where it is.
+            let (e, i) = if j < 0 { (at(0), at(1)) } else { (at(n - 1), at(n - 2)) };
+            let on = |x: V3, y: V3| sub(mul(x, 2.), y);
+            Cut { a: on(e.a, i.a), b: on(e.b, i.b), ra: (2. * e.ra - i.ra).max(0.), rb: (2. * e.rb - i.rb).max(0.) }
+        };
+        let (p, q, r) = (get(i - 1), get(i), get(i + 1));
+        let (a, c) = (0.5 * (0.5 - x) * (0.5 - x), 0.5 * (0.5 + x) * (0.5 + x));
+        let f = |f: &dyn Fn(&Cut) -> f32| f(&p) * a + f(&q) * (1. - a - c) + f(&r) * c;
+        let v = |g: &dyn Fn(&Cut) -> V3| -> V3 { std::array::from_fn(|k| f(&|x| g(x)[k])) };
+        Cut { a: v(&|c| c.a), b: v(&|c| c.b), ra: f(&|c| c.ra), rb: f(&|c| c.rb) }
     }
 
     pub fn bounds(&self) -> (V3, V3) {

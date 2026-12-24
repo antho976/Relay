@@ -371,12 +371,14 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
         }
         let trim = Trim { collar: width("collar", 0.055, 0.2)?, hood: hood == "down", cuffs: width("cuffs", 0.05, 0.3)?, band: width("band", 0.04, 0.3)?, placket: width("placket", 0.032, 0.15)?, pockets, flaps: b.bool("flaps", false)?, lapels: width("lapels", 0.08, 0.2)?, under: false };
         let some = |n: &str, usual: Option<f64>| -> anyhow::Result<Option<f64>> { Ok(match b.get(n) { None => usual, Some(_) => Some(fault(&b.what(n), b.f64(n, 0.)?, 0., 1.)?).filter(|x| *x > 0.) }) };
+        // As far off and as coarse as on a person, cloth on a body under two thirds as tall would lie from its shin onto its foot.
+        let small = (tall(&b, eval)? * 1.5).min(1.);
         let w = Wear {
             on: Shape::Solid(Box::new(Solid::File { path: String::new(), only: None })),
             sleeve: fault("cloth.wear() `sleeve`", b.f64("sleeve", k.sleeve)?, 0., 1.)?,
             leg: fault("cloth.wear() `leg`", b.f64("leg", k.leg)?, -0.3, 1.)?,
             neck: fault("cloth.wear() `neck`", b.f64("neck", k.neck)?, -1., 1.)?,
-            ease: fault("cloth.wear() `ease`", b.f64("ease", k.ease)?, 0., 0.2)?,
+            ease: fault("cloth.wear() `ease`", b.f64("ease", k.ease * small)?, 0., 0.2)?,
             wide: fault("cloth.wear() `wide`", b.f64("wide", k.wide)?, 0.7, 2.)?,
             long: fault("cloth.wear() `long`", b.f64("long", k.long)?, 0.7, 2.)?,
             skirt: some("skirt", k.skirt.filter(|_| known.is_some()))?,
@@ -391,7 +393,7 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
             anyhow::bail!("lapels fold back from an open front: give the {} open= as well", if w.kind.is_empty() { "garment" } else { w.kind.as_str() });
         }
         // A jacket's folds are larger than a shirt's, and a coat has twice the cloth.
-        let step = if w.skirt.is_some() { 0.016 } else if w.open.is_some() { 0.014 } else { 0.012 };
+        let step = small * if w.skirt.is_some() { 0.016 } else if w.open.is_some() { 0.014 } else { 0.012 };
         let made = cloth(&b, Cut::Wear(Box::new(w)), step, k.fabric, 2., eval)?;
         if trim == Trim::default() { return Ok(made) }
         let Shape::Solid(s) = made.shape else { return Ok(made) };

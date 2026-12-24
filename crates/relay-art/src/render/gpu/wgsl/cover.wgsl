@@ -116,8 +116,8 @@ fn coat_along(at: u32, uv: vec2f, t: vec3f, b: vec3f, foot: f32) -> Coat {
 struct Own { ok: bool, uv: vec2f, t: vec3f, b: vec3f }
 
 /// What lies at `p` facing `n`; `marks`: how worn and how dirty the mesh is there, how wet a land is and how much of a
-/// path; `foot`: how many metres one look at it covers; `far`: only its colours on the whole, for light that comes by.
-fn lies_at(c: u32, p: vec3f, n: vec3f, marks: vec4f, foot: f32, far: bool, own: Own) -> Lies {
+/// path; `piece`: the number of its piece; `foot`: how many metres one look at it covers; `far`: only its colours on the whole, for light that comes by.
+fn lies_at(c: u32, p: vec3f, n: vec3f, marks: vec4f, piece: f32, foot: f32, far: bool, own: Own) -> Lies {
     let seed = heap[c];
     let coats = heap[c + 1u];
     let wide_ = f(c + 3u);
@@ -148,7 +148,9 @@ fn lies_at(c: u32, p: vec3f, n: vec3f, marks: vec4f, foot: f32, far: bool, own: 
         color *= vec3f(k * (1. + warm), k, k * (1. - warm));
     }
     let uneven = f(c + 7u);
-    color *= max(1. + uneven * (0.18 * a + 0.38 * b + 0.42 * d), 0.15);
+    // Each stone of a building is of its own shade.
+    let shade_ = select(piece - 0.5, 0., marks.z + marks.w > 0.);
+    color *= max(1. + uneven * (0.18 * a + 0.38 * b + 0.42 * d + 0.9 * shade_), 0.15);
     // What water left: long marks down what is steep, in some places and not in others.
     let streaks = f(c + 6u);
     if streaks > 0. {
@@ -183,9 +185,11 @@ fn lies_at(c: u32, p: vec3f, n: vec3f, marks: vec4f, foot: f32, far: bool, own: 
         let share_ = f(k + 7u);
         if share_ < 1. {
             let patch_ = f(k + 8u);
-            let q = smooth_noise(p / patch_, seed + 31u + i) + 0.5 * smooth_noise(p * (3.1 / patch_), seed + 41u + i);
+            let q = smooth_noise(p / patch_, seed + 31u + i) + 0.5 * smooth_noise(p * (3.1 / patch_), seed + 41u + i)
+                // Its edge is as ragged as what grows.
+                + 0.42 * smooth_noise(p * (9.7 / patch_), seed + 51u + i) + 0.30 * smooth_noise(p * (29. / patch_), seed + 61u + i);
             let cut_ = (0.5 - share_) * 1.3;
-            t *= eased(cut_ - 0.14, cut_ + 0.14, q);
+            t *= eased(cut_ - 0.30, cut_ + 0.30, q);
         }
         for (var j = 0u; j < 2u; j++) {
             let much = f(k + 11u + j);

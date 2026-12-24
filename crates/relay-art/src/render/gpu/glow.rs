@@ -14,6 +14,10 @@ pub(super) struct Shining {
 
 pub(super) fn shine(store: &mut Store, card: Card, g: &Glows) -> Result<Shining, String> {
     let p = g.parts();
+    // What is lit and no light is lit by the whole scene first.
+    if p.lines.iter().any(|l| l.hides > 0.) {
+        return Err("it has flecks in the air that are lit".into());
+    }
     let mut own = |words: &[u32]| if words.is_empty() { Ok(0) } else { store.own(card.0, card.1, words) };
     let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<u32>>();
     let mut lines = Vec::with_capacity(p.lines.len() * 16);
@@ -29,7 +33,7 @@ pub(super) fn shine(store: &mut Store, card: Card, g: &Glows) -> Result<Shining,
     let nodes: Vec<u32> = p.nodes.iter().flat_map(|(lo, hi, from, many)| lo.iter().chain(hi).map(|x| x.to_bits()).chain([*from, *many]).collect::<Vec<_>>()).collect();
     let mut balls = Vec::new();
     for (b, by) in p.balls {
-        let o = &b.own;
+        let o = b.own.as_ref().ok_or("it has a flame with a shape of its own")?;
         let mut words = bits(&[b.at[0], b.at[1], b.at[2], b.r, by[0], by[1], by[2], b.reach]);
         words.push(o.shield as u32);
         words.extend(bits(&[o.px, o.wild, o.rise]));

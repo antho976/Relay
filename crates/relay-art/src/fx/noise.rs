@@ -177,7 +177,11 @@ impl Skin {
 
     /// So fine that a ball `wide` pixels from its middle to its edge shows no steps.
     pub fn of(wide: f32, each: impl Fn(V3) -> [f32; 4] + Sync) -> Skin {
-        let n = (wide * 3.2).clamp(24., 860.) as usize;
+        Skin::sized((wide * 3.2).clamp(24., 860.) as usize, each)
+    }
+
+    /// So many places a side.
+    pub fn sized(n: usize, each: impl Fn(V3) -> [f32; 4] + Sync) -> Skin {
         let v = (0..n * n).into_par_iter().with_min_len(256).map(|i| {
             let [x, y] = [i % n, i / n].map(|k| k as f32 / (n - 1) as f32 * 2. - 1.);
             let z = 1. - x.abs() - y.abs();
@@ -185,6 +189,10 @@ impl Skin {
             each(unit([x, y, z]))
         }).collect();
         Skin { n, v }
+    }
+
+    pub fn values(&self) -> &[[f32; 4]] {
+        &self.v
     }
 
     #[inline]

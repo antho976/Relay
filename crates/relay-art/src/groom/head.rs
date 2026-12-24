@@ -75,10 +75,21 @@ impl Head {
         let mouth = f.cm_of(f.mouth[0]);
         match kind {
             "brows" => FaceIs::Brow.at(f, p),
-            "moustache" => FaceIs::Beard.at(f, p) * ease((l[2] - mouth[2]) / 0.3 + 0.5) * ease((mouth[0] + 1. - l[0]) / 0.5),
+            "moustache" => FaceIs::Beard.at(f, p) * (0.35 + 0.65 * ease(l[0] / 0.7)) * ease((l[2] - mouth[2]) / 0.3 + 0.5) * ease((mouth[0] + 1. - l[0]) / 0.5),
             "goatee" => FaceIs::Beard.at(f, p) * ease((mouth[0] + 0.7 - l[0]) / 0.6),
-            _ => FaceIs::Beard.at(f, p),
+            // Under the nose there is a bare groove.
+            _ => FaceIs::Beard.at(f, p) * if l[2] > mouth[2] { 0.35 + 0.65 * ease(l[0] / 0.7) } else { 1. },
         }
+    }
+
+    /// Over the mouth: how far above the edge of the upper lip a place is, its own centimetres.
+    pub fn over_lip(&self, p: V3) -> Option<f32> {
+        let (f, up) = self.face.as_ref()?;
+        let p = sub(p, *up);
+        let l = f.cm_of([p[0].abs(), p[1], p[2]]);
+        let end = f.cm_of(f.mouth[0]);
+        let line = f.cm_of([0., 0., f.lips_at((p[0].abs()).min(f.mouth[0][0]))])[2];
+        (l[2] > line && l[0] < end[0] + 1.1 && l[1] < end[1] + 1.5).then_some(l[2] - line - 0.45)
     }
 
     /// Whether a place is in one of the named parts of the head, with a soft edge.
@@ -139,6 +150,23 @@ impl<'a> Skin<'a> {
             sum
         }).collect();
         Skin { from, tris, much, up, sum: sums }
+    }
+
+    /// The skin itself, for a cap over it.
+    pub fn cap(&self, mid: V3) -> super::cards::Cap {
+        let mut to = std::collections::HashMap::new();
+        let mut c = super::cards::Cap { mid, ..Default::default() };
+        for (t, much) in self.tris.iter().zip(&self.much) {
+            let own = std::array::from_fn(|k| *to.entry(t[k]).or_insert_with(|| {
+                c.at.push(self.from.mesh.positions[t[k] as usize]);
+                c.up.push(self.up[t[k] as usize]);
+                c.much.push(much[k]);
+                c.hang.push(self.from.skin[t[k] as usize]);
+                c.at.len() as u32 - 1
+            }));
+            c.tris.push(own);
+        }
+        c
     }
 
     /// Square metres, counted by how much grows there.

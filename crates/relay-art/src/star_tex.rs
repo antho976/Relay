@@ -336,8 +336,13 @@ pub(crate) fn design<'v>(b: &Bound<'v>, heap: Heap<'v>, usual: Design) -> anyhow
     };
     for n in &border { known(n, &b.what("border"), &motif::BANDS)?; }
     let line = above(b.f64("line", usual.line)?, &b.what("line"))?;
+    // In ranks, unless what goes where is said.
+    let ranked = if b.knows("family") { one_of(b, "family", usual.family.as_deref(), &crate::ornament::rank::names())? } else { None };
+    if ranked.is_some() && b.get("family").is_some() && b.get("fill").or(b.get("centre")).is_some_and(|v| !v.is_none()) { anyhow::bail!("{} says what each panel gets by its size: leave out fill= and centre=, or family=", b.what("family")) }
+    let family = ranked.filter(|_| b.get("fill").is_none() && b.get("centre").is_none());
     let d = Design {
-        fill: one_of(b, "fill", usual.fill.as_deref(), &motif::FILLS)?.filter(|f| f != "plain"),
+        fill: one_of(b, "fill", usual.fill.as_deref().filter(|_| family.is_none()), &motif::FILLS)?.filter(|f| f != "plain"),
+        family,
         border, line,
         centre: one_of(b, "centre", usual.centre.as_deref(), &motif::ROUNDS)?,
         size: above(b.f64("size", usual.size.max(line * 12.))?, &b.what("size"))?,
@@ -346,6 +351,7 @@ pub(crate) fn design<'v>(b: &Bound<'v>, heap: Heap<'v>, usual: Design) -> anyhow
         round: b.f64("round", 0.)?.max(0.),
         high: b.f64("high", -1.)?,
         seed: b.uint("seed", 1, 0)?,
+        ..usual
     };
     if d.size < line * 6. { anyhow::bail!("{} is the largest curl or the repeat, in metres: at least six times line= ({line}), not {}", b.what("size"), d.size) }
     Ok(d)
@@ -383,7 +389,7 @@ fn set<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<orn::Set> {
         }
     };
     let along = matches!(place, orn::Place::Along(_));
-    let usual = Design { border: if along { vec!["line".into(), "vine".into()] } else { vec!["line".into()] }, ..Default::default() };
+    let usual = Design { family: (place == orn::Place::Panels).then(|| "acanthus".into()), border: if along { vec!["line".into(), "vine".into()] } else { vec!["line".into()] }, ..Default::default() };
     let design = design(b, heap, usual)?;
     if along && b.get("fill").or(b.get("centre")).is_some_and(|v| !v.is_none()) { anyhow::bail!("along= a line there are only bands: border= and wide=, no fill= or centre=") }
     Ok(orn::Set { design, place })
@@ -628,39 +634,58 @@ pub fn tex(builder: &mut GlobalsBuilder) {
         Ok(FieldValue(Field::Stamp { at: b.v3("at", [0.; 3], heap)?, up: b.v3("up", [0., 0., 1.], heap)?, dir, size, loops, ring: b.f64("ring", 0.)?.max(0.), soft: b.f64("soft", 0.)?.max(0.), deep: b.f64("deep", size[0].max(size[1]))?.abs() }))
     }
 
-    /// Bands, a medallion and filigree fitted to each panel of what it is painted on, to one `at=` a place, or a band `along=` a line: 1 on a line ("mask"), how high it stands ("crest"), or metres off it ("off").
+    /// Bands, a medallion and filigree fitted to each panel of what it is painted on, to one `at=` a place, or a band `along=` a line: 1 on a line ("mask"), how high it stands ("crest"), metres off it ("off"), or 1 where the ground is cut down round it ("ground").
     fn ornament<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, heap: Heap<'v>) -> anyhow::Result<FieldValue> {
-        const N: &[&str] = &["fill", "border", "centre", "line", "size", "wide", "gap", "round", "high", "seed", "at", "across", "up", "dir", "along", "what"];
+        const N: &[&str] = &["fill", "border", "centre", "line", "size", "wide", "gap", "round", "high", "seed", "at", "across", "up", "dir", "along", "what", "family"];
         let b = bind("ornament", N, 0, &args.items, &kwargs)?;
         let is = match b.string("what", "mask")?.as_str() {
             "mask" => orn::Is::Mask,
             "crest" => orn::Is::Crest,
             "off" => orn::Is::Off,
-            o => anyhow::bail!("ornament() `what` is \"mask\", \"crest\" or \"off\", not {o:?}"),
+            "ground" => orn::Is::Ground,
+            o => anyhow::bail!("ornament() `what` is \"mask\", \"crest\", \"off\" or \"ground\", not {o:?}"),
         };
         Ok(FieldValue(Field::Ornament { of: Box::new(set(&b, heap)?), is }))
     }
 
-    /// The same ornament as layers: raised metal on what is under it, or cut in with sunk=True.
+    /// The same ornament as layers. `how`: "etched" (its bands and field sunk and matted, what is drawn left at the plate's own height), "raised" on what is under it, "cut" in as grooves, "inlaid" flush, or "pierced" through. With no fill= and centre= it goes by rank: a `family` of motifs, the great panels with a field and a medallion, long ones with a band, small ones a border, and plain metal between.
     fn engrave<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, heap: Heap<'v>) -> anyhow::Result<LayerValue> {
-        const N: &[&str] = &["fill", "border", "centre", "line", "size", "wide", "gap", "round", "high", "seed", "at", "across", "up", "dir", "along", "metal", "raise", "sunk", "rough", "shade", "glow"];
+        const N: &[&str] = &["fill", "border", "centre", "line", "size", "wide", "gap", "round", "high", "seed", "at", "across", "up", "dir", "along", "metal", "raise", "sunk", "rough", "shade", "glow", "family", "how", "deep"];
         let b = bind("engrave", N, 0, &args.items, &kwargs)?;
         let of = Box::new(set(&b, heap)?);
         let is = |is| Field::Ornament { of: of.clone(), is };
         let line = of.design.line;
-        let sunk = b.bool("sunk", false)?;
-        let raise = above(b.f64("raise", line * 0.4)?, "engrave() `raise`")?;
-        let shade = b.f64("shade", 0.55)?.clamp(0., 1.);
+        const HOW: [&str; 5] = ["etched", "raised", "cut", "inlaid", "pierced"];
+        // raise= and sunk= say how it is done too.
+        let usual = if b.bool("sunk", false)? { "cut" } else if b.get("raise").is_some() || of.design.family.is_none() { "raised" } else { "etched" };
+        let how = one_of(&b, "how", Some(usual), &HOW)?.expect("one of them when nothing is said");
+        let sunk = how == "cut";
+        let raise = if how == "inlaid" { 0. } else { above(b.f64("raise", line * match how.as_str() { "etched" => 0.10, "cut" => 0.32, _ => 0.4 })?, "engrave() `raise`")? };
+        let deep = above(b.f64("deep", (line * 0.16).clamp(0.00015, 0.0008))?, "engrave() `deep`")?;
+        let shade = b.f64("shade", match how.as_str() { "raised" => 0.55, "etched" => 0.35, _ => 0.25 })?.clamp(0., 1.);
         let (tone, metal, rough) = metal(&b, "engrave", Some("gold"), heap)?;
         let tone = tone.expect("gold when nothing is said");
         let rough = b.f64("rough", rough)?.clamp(0.02, 1.);
         let dark = tone.map(|x| x * 0.42);
+        let mut out = Vec::new();
+        if how == "etched" || how == "pierced" {
+            // The ground round it is eaten away, matted with a punch and dark: what is drawn is left standing at the plate's own height.
+            let ground = is(orn::Is::Ground) * is(orn::Is::Mask).turned();
+            if how == "pierced" { return Ok(LayerValue(vec![Layer { alpha: Some(ground.clone().turned()), ..Default::default() }, Layer { color: Some(Paint::One(tone)), rough: Some(Field::Num(rough)), metal: Some(Field::Num(metal)), height: Some(is(orn::Is::Crest) * raise), mask: Some(is(orn::Is::Mask)), fill: 0., ..Default::default() }])) }
+            let black = [0.030, 0.027, 0.024];
+            out.push(Layer {
+                color: Some(Paint::Ramp(Field::noise(Kind::Fbm, line * 5., 47), vec![black, tone.map(|x| x * 0.16)])),
+                rough: Some(Field::Num(0.62)), metal: Some(Field::Num(metal * 0.55)), height: Some(Field::Num(-deep)), mask: Some(ground), fill: 0.,
+                grain: Some((crate::tex::grain::number("matted").expect("a tile"), 1.)), ..Default::default()
+            });
+        }
         // What is beside a line lies in its shade, and in old wax.
-        let mut out = vec![Layer { color: Some(Paint::One([1. - shade; 3])), mask: Some(is(orn::Is::Off).step(line * 0.9, -line * 0.1)), multiply: true, ..Default::default() }];
+        out.push(Layer { color: Some(Paint::One([1. - shade; 3])), mask: Some(is(orn::Is::Off).step(line * 0.9, -line * 0.1)), multiply: true, ..Default::default() });
         let crest = is(orn::Is::Crest);
         let grain = Field::noise(Kind::Fbm, line * 6., 31);
         out.push(Layer {
-            color: Some(Paint::Ramp(crest.clone().step(0., 0.75), vec![dark, tone])),
+            // In a groove the light is at its lips and the dirt at its bottom.
+            color: Some(if sunk { Paint::Ramp(crest.clone().step(0.15, 0.95), vec![tone, tone.map(|x| x * 0.80), dark.map(|x| x * 0.35)]) } else { Paint::Ramp(crest.clone().step(0., if how == "raised" { 0.75 } else { 0.35 }), vec![dark, tone]) }),
             rough: Some(crest.clone().step(0.2, 0.9) * (-0.12) + grain * 0.12 + Field::Num(rough + 0.04)),
             metal: Some(Field::Num(metal)),
             height: Some(crest * if sunk { -raise } else { raise }),
@@ -777,11 +802,18 @@ pub fn tex(builder: &mut GlobalsBuilder) {
 
     /// All that a human() body is painted with, by material: `f.texture(tex.body(f, skin="#c68a6b") | {"Shirt": ...})`. Lips, cheeks, brows, lids and nails lie where the body has them.
     fn body<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = bind("body", &["on", "skin", "eyes", "hair", "lips", "brows", "blush", "stubble", "freckles", "scalp", "rough", "seed", "under", "top"], 1, &args.items, &kwargs)?;
+        let b = bind("body", &["on", "skin", "eyes", "hair", "lips", "brows", "blush", "stubble", "freckles", "scalp", "rough", "seed", "under", "top", "coat", "pattern", "nose", "mane", "horn", "marks"], 1, &args.items, &kwargs)?;
         let heap = eval.heap();
+        if let Some(r) = crate::star_figure::beast_of(b.get("on").expect("required"), eval)? {
+            let made = crate::tex::hide::body(&r, &crate::star_beast::looks(&b, &r, heap)?).map_err(|e| anyhow::anyhow!(e))?;
+            return Ok(heap.alloc(starlark::values::dict::AllocDict(made.into_iter().map(|(n, m)| (n, MatValue(m))).collect::<Vec<_>>())));
+        }
+        if let Some(n) = ["coat", "pattern", "nose", "mane", "horn", "marks"].iter().find(|n| b.get(n).is_some()) {
+            anyhow::bail!("body() `{n}` is a beast's; a person has skin, eyes, hair, lips, brows, blush, stubble, freckles");
+        }
         let (r, grown) = crate::star_figure::human_of(b.get("on").expect("required"), eval)?;
         // Strands bring their own colour: the skin under them has only a shade of it.
-        let of = |is: &dyn Fn(&(String, relay_mesh::math::V3, bool)) -> bool| grown.iter().find(|g| is(g)).map(|g| g.1.map(f64::from));
+        let of = |is: &dyn Fn(&crate::star_figure::Grown) -> bool| grown.iter().filter(|g| is(g)).find_map(|g| g.1).map(|c| c.map(f64::from));
         let (strands, browed) = (of(&|g| g.2), of(&|g| g.0 == "brows"));
         let share = |n: &str, d: f64| b.f64(n, d).and_then(|v| if (0. ..=1.).contains(&v) { Ok(v) } else { anyhow::bail!("{} is from 0 to 1, not {v}", b.what(n)) });
         let col = |n: &str| b.get(n).map(|v| color(v, heap, &format!("body() `{n}`"))).transpose();
@@ -791,9 +823,10 @@ pub fn tex(builder: &mut GlobalsBuilder) {
             anyhow::bail!("body() `top` is always there on a body younger than 18: leave it out");
         }
         let k = crate::tex::skin::Looks {
-            skin: own("skin", "#c68a6b")?, eyes: own("eyes", "#5d6b3f")?, hair: col("hair")?.or(strands).map_or_else(|| mats::hex("#3a2618").ok_or_else(|| anyhow::anyhow!("a colour")), Ok)?, lips: col("lips")?, brows: col("brows")?.or(browed), fine_brows: browed.is_some(),
-            blush: share("blush", 0.5)?, stubble: share("stubble", 0.)?, freckles: share("freckles", 0.)?, scalp: share("scalp", if r.hair.is_some() { 0.9 } else if strands.is_some() { 0.45 } else { 0. })?, rough: share("rough", 0.5)?, under: own("under", "#6b7078")?, top, seed: b.uint("seed", 1, 0)?,
+            skin: own("skin", "#c68a6b")?, eyes: own("eyes", "#5d6b3f")?, hair: col("hair")?.or(strands).map_or_else(|| mats::hex("#3a2618").ok_or_else(|| anyhow::anyhow!("a colour")), Ok)?, lips: col("lips")?, brows: col("brows")?.or(browed), fine_brows: r.brows && r.bare_brow,
+            blush: share("blush", 0.5)?, stubble: share("stubble", if grown.iter().any(|g| g.0 == "stubble") { 0.6 } else { 0. })?, freckles: share("freckles", 0.)?, scalp: share("scalp", if r.hair.is_some() { 0.9 } else if grown.iter().any(|g| g.2) { 0.45 } else { 0. })?, rough: share("rough", 0.5)?, under: own("under", "#6b7078")?, top, seed: b.uint("seed", 1, 0)?,
         };
+        crate::star_figure::hairs(b.get("on").expect("required"), eval, k.brows, if grown.iter().any(|g| g.0 == "stubble") { 0. } else { k.stubble })?;
         let made = crate::tex::skin::body(&r, &k).map_err(|e| anyhow::anyhow!(e))?;
         Ok(heap.alloc(starlark::values::dict::AllocDict(made.into_iter().map(|(n, m)| (n, MatValue(m))).collect::<Vec<_>>())))
     }
@@ -908,8 +941,11 @@ pub(crate) fn texture_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut 
     let sets = b.get("sets").map_or(Ok(Vec::new()), |v| sets_of(v, heap, &mats, size, margin))?;
     if b.get("dense").is_none() {
         // A face is looked at closest: what tex.body() painted has more pixels there by itself.
-        let face = |m: &Mat| m.layers.iter().flat_map(|l| l.fields()).any(|f| { let mut is = false; f.each(&mut |x| is |= matches!(x, Field::Face { .. })); is });
-        if mats.iter().any(|m| face(&m.1)) {
+        let face = |m: &Mat| m.layers.iter().flat_map(|l| l.fields()).any(|f| { let mut is = false; f.each(&mut |x| is |= matches!(x, Field::Face { .. } | Field::Visage(_))); is });
+        let hide = |m: &Mat| m.layers.iter().flat_map(|l| l.fields()).any(|f| { let mut is = false; f.each(&mut |x| is |= matches!(x, Field::Pelt { .. })); is });
+        if mats.iter().any(|m| hide(&m.1)) {
+            dense = crate::tex::hide::DENSE.iter().filter(|d| mats.iter().any(|m| m.0 == d.0)).map(|d| (d.0.to_string(), d.1)).collect();
+        } else if mats.iter().any(|m| face(&m.1)) {
             dense = crate::tex::skin::DENSE.iter().filter(|d| mats.iter().any(|m| m.0 == d.0)).map(|d| (d.0.to_string(), d.1)).collect();
         }
     }
@@ -944,6 +980,7 @@ pub(crate) fn texture_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut 
         margin,
         sets,
         light: b.bool("light", false)?,
+        plain: !b.bool("light", true)?,
         high,
         cage: b.get("cage").map(|_| above(b.f64("cage", 0.)?, "texture() `cage`")).transpose()?,
         over,

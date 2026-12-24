@@ -1,0 +1,204 @@
+//! The straps that close armour: round the open back of a cuisse, under an arm, from a breastplate to its backplate
+//! over the shoulder and at the side, down from a fauld to the tassets it carries. Each is drawn taut over what is
+//! there, skin, cloth and plate, and is part of the plate it is riveted to.
+
+use super::harness::Frame;
+use super::plate::Made;
+use crate::forge::{join, loft::Skin, sheet::HANG};
+use crate::recipe::PlateRecipe;
+use relay_mesh::bvh::Bvh;
+use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
+use relay_mesh::{Data, Domain, Mesh};
+use std::sync::Arc;
+
+/// How far from a strap's middle what it lies on is looked for.
+const FAR: f32 = 0.45;
+
+/// One strap: from where to where round what, and what it hangs on.
+struct Way {
+    /// It lies in the plane through `mid` across `along`, from the one place to the other.
+    mid: V3,
+    along: V3,
+    ends: [V3; 2],
+    /// Whether it goes the way round that does not pass this place.
+    not: Option<V3>,
+    wide: f32,
+    buckle: Option<f32>,
+    /// Lames of its own plate its two halves go with, or of another plate.
+    hang: [On; 2],
+    /// Where along it the second begins.
+    split: f32,
+    /// How much farther out than its ends it may go.
+    room: f32,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum On { Own(usize), Other(usize, usize) }
+
+/// Straps made: their mesh, with each point's lame, and the lames of other plates those past its own are.
+pub struct Straps { pub mesh: Mesh, pub other: Vec<(usize, usize)> }
+
+/// A line drawn tight over what is there, and the way out all along it.
+fn taut(tris: &[[V3; 3]], w: &Way) -> Option<(Vec<V3>, Vec<V3>)> {
+    let n = unit(w.along);
+    let flat = |p: V3| { let d = sub(p, w.mid); sub(d, mul(n, dot(d, n))) };
+    // Of this limb alone: a chest beside an arm, the other thigh, are none of what it goes round.
+    let far = (w.ends.iter().map(|e| len(flat(*e))).fold(0., f32::max) * w.room + 0.02).min(FAR);
+    let near: Vec<[V3; 3]> = tris.iter().filter(|t| t.iter().all(|p| dot(sub(*p, w.mid), n).abs() < w.wide * 1.5 + 0.02 && len(flat(*p)) < far)).copied().collect();
+    if near.is_empty() { return None }
+    let tree = Bvh::new(near);
+    let e1 = unit(flat(w.ends[0]));
+    let mut e2 = cross(n, e1);
+    let turn = |p: V3, e2: V3| -> f32 { let d = flat(p); let a = dot(d, e2).atan2(dot(d, e1)); if a < 0. { a + std::f32::consts::TAU } else { a } };
+    let mut whole = turn(w.ends[1], e2);
+    let long = match w.not { Some(m) => { let a = turn(m, e2); a < whole } None => whole > std::f32::consts::PI };
+    if long { e2 = mul(e2, -1.); whole = std::f32::consts::TAU - whole }
+    let steps = ((whole / 0.035).ceil() as usize).clamp(10, 180);
+    let row = |off: f32| -> Option<Vec<f32>> {
+        let c = add(w.mid, mul(n, off));
+        let got: Vec<Option<f32>> = (0..=steps).map(|i| {
+            let (s, o) = (whole * i as f32 / steps as f32).sin_cos();
+            let d = add(mul(e1, o), mul(e2, s));
+            tree.ray(add(c, mul(d, far)), mul(d, -1.), far).map(|h| far - h.t)
+        }).collect();
+        // Tight: no place of it is inside a line between two others.
+        let at = |i: usize, r: f32| { let (s, o) = (whole * i as f32 / steps as f32).sin_cos(); [o * r, s * r] };
+        let mut hull: Vec<(usize, [f32; 2])> = Vec::new();
+        for (i, r) in got.iter().enumerate() {
+            let Some(r) = r else { continue };
+            let p = at(i, *r);
+            while hull.len() > 1 {
+                let (a, b) = (hull[hull.len() - 2].1, hull[hull.len() - 1].1);
+                if (b[0] - a[0]) * (p[1] - b[1]) - (b[1] - a[1]) * (p[0] - b[0]) > 0. { break }
+                hull.pop();
+            }
+            hull.push((i, p));
+        }
+        if hull.len() < 2 { return None }
+        // Read again all along.
+        Some((0..=steps).map(|i| {
+            let k = hull.partition_point(|h| h.0 <= i).clamp(1, hull.len() - 1);
+            let (a, b) = (hull[k - 1].1, hull[k].1);
+            let d = at(i, 1.);
+            let e = [b[0] - a[0], b[1] - a[1]];
+            let x = d[0] * e[1] - d[1] * e[0];
+            if x.abs() < 1e-6 { a[0].hypot(a[1]) } else { ((a[0] * e[1] - a[1] * e[0]) / x).clamp(0., FAR) }
+        }).collect())
+    };
+    let h = w.wide * 0.46;
+    let rows = [-1f32, -0.5, 0., 0.5, 1.].map(|k| (h * k, row(h * k)));
+    let [a, b] = [0usize, 4].map(|k| rows[k].1.clone());
+    let (a, b) = (a?, b?);
+    let at = |i: usize, r: f32, off: f32| { let (s, o) = (whole * i as f32 / steps as f32).sin_cos(); add(add(w.mid, mul(n, off)), mul(add(mul(e1, o), mul(e2, s)), r)) };
+    let ease = |v: Vec<f32>| -> Vec<f32> { let mut v = v; for _ in 0..3 { let was = v.clone(); for i in 1..v.len() - 1 { v[i] = was[i].max((was[i - 1] + 2. * was[i] + was[i + 1]) / 4.) } } v };
+    // It lies tilted as the ground under its two edges is, and over all there is between them.
+    let mid = ease((0..=steps).map(|i| { let tilt = (b[i] - a[i]) / (2. * h); rows.iter().filter_map(|(o, r)| Some(r.as_ref()?[i] - tilt * o)).fold(0., f32::max) }).collect());
+    let line: Vec<V3> = (0..=steps).map(|i| at(i, mid[i], 0.)).collect();
+    let up = (0..=steps).map(|i| {
+        let along = sub(line[(i + 1).min(steps)], line[i.saturating_sub(1)]);
+        let over = sub(at(i, mid[i] + (b[i] - a[i]) / 2., h), at(i, mid[i] - (b[i] - a[i]) / 2., -h));
+        let u = unit(cross(along, over));
+        if dot(u, sub(line[i], w.mid)) < 0. { mul(u, -1.) } else { u }
+    }).collect();
+    Some((line, up))
+}
+
+/// One of a frame's rows, as far down it as asked: its axis, its left edge, its middle and its right edge.
+fn row(f: &Frame, v: f32) -> [V3; 4] {
+    let x = v.clamp(0., 1.) * (f.rows.len() - 1) as f32;
+    let i = (x as usize).min(f.rows.len() - 2);
+    std::array::from_fn(|k| lerp(f.rows[i][k], f.rows[i + 1][k], x - i as f32))
+}
+
+fn ways(p: &PlateRecipe, made: &Made, plates: &[(&str, &Made)], k: f32) -> Vec<Way> {
+    let wide = |w: f32| w * k;
+    let of = |n: &str| plates.iter().position(|x| x.0 == n);
+    // Across its open side, `v` down it.
+    let round = |lame: usize, v: f32, w: f32| -> Way {
+        let f = &made.frames[lame];
+        let ([c, l, m, r], [a, ..], [b, ..]) = (row(f, v), row(f, v - 0.12), row(f, v + 0.12));
+        Way { mid: c, along: sub(b, a), ends: [l, r], not: Some(m), wide: wide(w), buckle: Some(0.24), hang: [On::Own(lame); 2], split: 1., room: 1.35 }
+    };
+    let base = p.name.strip_suffix("_l").or(p.name.strip_suffix("_r")).unwrap_or(&p.name);
+    let last = made.frames.len() - 1;
+    match base {
+        "backplate" if of("breastplate").is_some() => {
+            let front = &plates[of("breastplate").unwrap_or(0)].1.frames[0];
+            let back = &made.frames[0];
+            let mut out = Vec::new();
+            for s in [1usize, 3] {
+                // At its side, under the arm: the left edge of the one is at the right of the other.
+                let (a, b) = (row(front, 0.70), row(back, 0.70));
+                let (e, q) = (a[s], b[4 - s]);
+                let on = |x: V3, m: V3, t: f32| lerp(x, m, t);
+                out.push(Way { mid: mul(add(a[0], b[0]), 0.5), along: [0., 0., 1.], ends: [on(e, a[2], 0.16), on(q, b[2], 0.16)], not: None, wide: wide(0.022), buckle: Some(0.4), hang: [On::Own(0); 2], split: 1., room: 1.35 });
+                // Over its shoulder; a gorget lies over them there.
+                if of("gorget").is_some() { continue }
+                let (a, b) = (row(front, 0.07), row(back, 0.05));
+                let (e, q) = (lerp(a[2], a[s], 0.86), lerp(b[2], b[4 - s], 0.86));
+                let mid = add(mul(add(e, q), 0.5), [0., 0., -0.05 * k]);
+                out.push(Way { mid, along: cross(sub(e, mid), sub(q, mid)), ends: [e, q], not: None, wide: wide(0.026), buckle: Some(0.3), hang: [On::Own(0); 2], split: 1., room: 2.2 });
+            }
+            out
+        }
+        "breastplate" => if p.straps.as_ref().is_some_and(|s| s.alone) { vec![round(0, 0.5, 0.026), round(0, 0.78, 0.026)] } else { Vec::new() },
+        "cuisse" => vec![round(0, 0.24, 0.022), round(0, 0.72, 0.022)],
+        "greave" => vec![round(0, 0.2, 0.015), round(0, 0.68, 0.015)],
+        "vambrace" => vec![round(0, 0.24, 0.012), round(0, 0.72, 0.012)],
+        "rerebrace" => vec![round(0, 0.5, 0.013)],
+        "pauldron" => vec![round(last, 0.55, 0.018)],
+        "tasset" => {
+            // Two, down from the last of the faulds over its own upper edge.
+            let Some((on, f)) = ["faulds", "belt"].iter().find_map(|n| of(n)).map(|i| (i, plates[i].1)) else { return Vec::new() };
+            let [c, l, m, r] = row(&made.frames[0], 0.06);
+            [l, r].iter().map(|e| {
+                let at = lerp(m, *e, 0.5);
+                let out = { let d = sub(at, c); unit([d[0], d[1], 0.]) };
+                let mid = sub(at, mul(out, 0.22));
+                let up = |h: f32| add(at, [0., 0., h * k]);
+                Way { mid, along: cross(out, [0., 0., 1.]), ends: [up(0.036), up(-0.032)], not: None, wide: wide(0.019), buckle: Some(0.42), hang: [On::Other(on, f.frames.len() - 1), On::Own(0)], split: 0.55, room: 1.35 }
+            }).collect()
+        }
+        _ if p.lames <= 1 => { let n = p.straps.as_ref().map_or(0, |s| s.many) as usize; (0..n).map(|i| round(0, (i as f32 + 0.6) / (n as f32 + 0.2), 0.02)).collect() }
+        _ => { let n = (p.straps.as_ref().map_or(0, |s| s.many) as usize).min(made.frames.len()); (0..n).map(|i| round(i * last / n.max(2).saturating_sub(1), 0.55, 0.018)).collect() }
+    }
+}
+
+/// The straps of one plate. `under`: the skin and cloth it goes over; `mats`: the slots of leather and of the buckles.
+pub fn make(p: &PlateRecipe, made: &Made, plates: &[(&str, &Made)], under: Vec<[V3; 3]>, k: f32, mats: [u32; 2]) -> Option<Straps> {
+    let ways = ways(p, made, plates, k);
+    if ways.is_empty() { return None }
+    let mut tris = under;
+    tris.extend(made.outer.iter());
+    // What it is buckled to, and what it lies on.
+    for (n, m) in plates { if p.above.iter().any(|a| a == n) || p.name == "backplate" && *n == "breastplate" || p.name.starts_with("tasset") && n.starts_with("fauld") { tris.extend(m.outer.iter()) } }
+    let own = made.frames.len();
+    let mut other: Vec<(usize, usize)> = Vec::new();
+    let mut mesh = Mesh::default();
+    for w in &ways {
+        let Some((line, up)) = taut(&tris, w) else { continue };
+        let (mut hide, mut metal, mut thread) = (Skin::default(), Skin::default(), Skin::default());
+        join::strap(&join::Strap { line: &line, up: &up, wide: w.wide, thick: (0.0024 * k).min(w.wide * 0.14), buckle: w.buckle, rivets: true, sewn: false }, &mut hide, &mut metal, &mut thread);
+        let mut number = |on: On| -> f32 { match on { On::Own(l) => l as f32 + 1., On::Other(a, l) => { let i = other.iter().position(|o| *o == (a, l)).unwrap_or_else(|| { other.push((a, l)); other.len() - 1 }); (own + i) as f32 + 1. } } };
+        let hang = w.hang.map(&mut number);
+        // Which half a point is of, by where along the strap it is nearest.
+        let far: Vec<f32> = std::iter::once(0.).chain(line.windows(2).scan(0f32, |a, w| { *a += len(sub(w[1], w[0])); Some(*a) })).collect();
+        let whole = far[far.len() - 1].max(1e-6);
+        for (skin, mat) in [(hide, mats[0]), (metal, mats[1])] {
+            if skin.is_empty() { continue }
+            let mut m = skin.mesh();
+            let faces = m.faces();
+            let on: Vec<f32> = m.positions.iter().map(|q| {
+                if hang[0] == hang[1] { return hang[0] }
+                let i = (0..line.len()).min_by(|a, b| len(sub(line[*a], *q)).total_cmp(&len(sub(line[*b], *q)))).unwrap_or(0);
+                hang[usize::from(far[i] / whole > w.split)]
+            }).collect();
+            m.set_layer(HANG, Domain::Point, Data::F32(Arc::new(on)));
+            m.set_layer("mat", Domain::Face, Data::U32(Arc::new(vec![mat; faces])));
+            m.set_layer("worn", Domain::Face, Data::U32(Arc::new(vec![0; faces])));
+            m.set_layer("rand", Domain::Face, Data::F32(Arc::new(vec![0.; faces])));
+            if mesh.faces() == 0 { mesh = m } else { mesh.append(&m) }
+        }
+    }
+    (mesh.faces() > 0).then_some(Straps { mesh, other })
+}

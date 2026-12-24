@@ -7,10 +7,12 @@ pub mod ink;
 pub mod motif;
 pub mod open;
 pub mod panel;
+pub mod rank;
 pub mod vine;
 
 use ink::*;
 pub use panel::Panel;
+use rayon::prelude::*;
 use serde::Serialize;
 
 /// The layers of a mesh whose points know where on their panel they are: metres across, metres up,
@@ -40,11 +42,20 @@ pub struct Design {
     pub round: f64,
     pub high: f64,
     pub seed: u32,
+    /// Of [`rank::FAMILIES`]: each panel gets what its size calls for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub family: Option<String>,
+    /// Its fill and its middle are kept in a field of this shape, so wide and high from its middle, and the rest is plain.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub field: Option<(String, f64, f64)>,
+    /// A band down the middle of it, and how wide.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spine: Option<(String, f64)>,
 }
 
 impl Default for Design {
     fn default() -> Design {
-        Design { fill: Some("filigree".into()), border: vec!["line".into()], centre: None, line: 0.0016, size: 0.05, wide: 0.012, gap: 0.004, round: 0., high: -1., seed: 1 }
+        Design { fill: Some("filigree".into()), border: vec!["line".into()], centre: None, line: 0.0016, size: 0.05, wide: 0.012, gap: 0.004, round: 0., high: -1., seed: 1, family: None, field: None, spine: None }
     }
 }
 
@@ -65,6 +76,8 @@ fn lines(d: &Design, panel: &Panel, cell: f32) -> (Drawn, Option<Vec<Stroke>>) {
     let mut strokes: Vec<Stroke> = Vec::new();
     // ---- along the edge
     let mut rim = d.gap as f32;
+    let first = rim;
+    let bands = d.border.iter().any(|b| b != "line");
     for (k, kind) in d.border.iter().enumerate() {
         let wide = if kind == "line" { half * 2. } else { d.wide as f32 };
         // As far in as there is a line to follow.
@@ -74,6 +87,7 @@ fn lines(d: &Design, panel: &Panel, cell: f32) -> (Drawn, Option<Vec<Stroke>>) {
         rim += wide + gap;
     }
     if d.border.is_empty() { rim = d.gap as f32 }
+    let last = rim - gap;
     // ---- in the middle
     let (mut heart, deep) = panel.heart();
     if d.high >= 0. {
@@ -92,24 +106,61 @@ fn lines(d: &Design, panel: &Panel, cell: f32) -> (Drawn, Option<Vec<Stroke>>) {
         }
     }
     let free = (round > 0.).then_some((heart, round + gap));
+    // ---- a band down its middle, from border to border
+    if let Some((kind, wide)) = &d.spine {
+        let wide = *wide as f32;
+        let x = panel.mid();
+        let n = 240;
+        let at = |i: usize| [x, panel.lo[1] + size[1] * i as f32 / n as f32];
+        let inside: Vec<usize> = (0..=n).filter(|i| panel.deep(at(*i)) > rim + gap).collect();
+        if let (Some(a), Some(b)) = (inside.first(), inside.last()) {
+            let (a, b) = (at(*a), at(*b));
+            for s in [-1f32, 1.] { strokes.extend(motif::band("line", &[[x + s * (wide / 2. - half), a[1]], [x + s * (wide / 2. - half), b[1]]], false, half * 2., half, d.seed)) }
+            strokes.extend(motif::band(kind, &[a, b], false, wide - half * 7., half, d.seed.wrapping_add(7)));
+        }
+    }
+    // ---- what it is all kept in
+    let kept = d.field.as_ref().and_then(|(kind, w, h)| {
+        let l = rank::field(kind, heart, *w as f32, *h as f32);
+        let p = Panel::outline(std::slice::from_ref(&l))?;
+        let mut shut = l;
+        shut.push(shut[0]);
+        strokes.push(Stroke::even(shut, half * 1.25));
+        Some(p)
+    });
+    // Where the ground is cut down: the bands, the field, or all of it.
+    let spine = d.spine.as_ref().map(|s| s.1 as f32 / 2.);
+    let (w, lo, c) = (out.n[0], out.lo, out.cell);
+    let full = d.field.is_none() && d.fill.as_deref().is_some_and(|f| f != "plain");
+    out.ground.par_iter_mut().enumerate().for_each(|(i, g)| {
+        let p = add(lo, [(i % w) as f32 * c, (i / w) as f32 * c]);
+        let deep = panel.deep(p);
+        let mut v = -reach;
+        if full { v = v.max(deep - first) } else if bands { v = v.max((deep - first).min(last - deep)) }
+        if let Some(s) = spine { v = v.max((s - (p[0] - panel.mid()).abs()).min(deep - last)) }
+        if let Some(k) = &kept { v = v.max(k.deep(p)) } else if round > 0. { v = v.max(round - len(sub(p, heart))) }
+        *g = v.clamp(-reach, reach);
+    });
+    // What grows, grows in the field if there is one.
+    let (room, inner) = match &kept { Some(p) => (p, half * 1.25 + gap), None => (panel, rim) };
     match d.fill.as_deref() {
         None | Some("plain") => out.draw(&strokes, half, gap),
         Some(k @ ("filigree" | "vine")) => {
             let most = (d.size as f32 / 2.).max(half * 5.);
-            let g = vine::Grow { half: if k == "vine" { half * 0.8 } else { half }, gap, most: if k == "vine" { most * 0.7 } else { most }, rim, leaves: k == "filigree", free, seed: d.seed };
-            let grown = vine::vines(panel, &g);
+            let g = vine::Grow { half: if k == "vine" { half * 0.8 } else { half }, gap, most: if k == "vine" { most * 0.7 } else { most }, rim: inner, leaves: k == "filigree", free, seed: d.seed };
+            let grown = vine::vines(room, &g);
             out.draw(&grown, half, gap);
             out.draw(&strokes, half, gap);
             strokes.splice(0..0, grown);
-            strokes.extend(vine::filled(&mut out, panel, &g));
+            strokes.extend(vine::filled(&mut out, room, &g));
         }
         Some(k) => {
-            out.draw(&motif::over(k, panel, (d.size as f32).max(half * 8.), half, heart), half, gap);
+            out.draw(&motif::over(k, room, (d.size as f32).max(half * 8.), half, heart), half, gap);
             // Only within the bands, and clear of the medallion.
             let (w, lo, c) = (out.n[0], out.lo, out.cell);
             for (i, (off, crest)) in out.off.iter_mut().zip(&mut out.crest).enumerate() {
                 let p = add(lo, [(i % w) as f32 * c, (i / w) as f32 * c]);
-                let mut over = rim - panel.deep(p);
+                let mut over = inner - room.deep(p);
                 if let Some((h, r)) = free { over = over.max(r - len(sub(p, h))) }
                 if over > *off {
                     *off = over.min(reach);
