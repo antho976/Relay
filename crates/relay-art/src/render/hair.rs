@@ -6,11 +6,12 @@
 //! how dense the hair is, and how light spreads and is stained by as many is known beforehand. With `exact` each
 //! hair is met; a test holds the one to the other.
 
-use super::material::Material;
+use super::material::{Material, Strips};
 use super::scene::{packed, unpacked};
 use crate::groom::{ease, mix, Look, Strands, Tint};
 use rayon::prelude::*;
-use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
+use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, Xf, V3};
+use relay_mesh::Mesh;
 use std::f32::consts::{PI, TAU};
 
 /// A strand's parts each in one of four lanes: where they begin and end, how thick, and which they are.
@@ -56,6 +57,21 @@ struct Own {
     tint: Tint,
 }
 
+/// A thing of a picture that has strips of hair on it ([`super::material::Strips`]): they say how dense it is, as strands do.
+pub struct Sheaf<'a> {
+    pub mesh: &'a Mesh,
+    pub xf: Xf,
+    pub mats: &'a [Material],
+}
+
+/// The hair a strip shows where a ray met it: of which kind, its colour, and the light it gives itself.
+#[derive(Debug, Clone, Copy)]
+pub struct Shown {
+    pub kind: u32,
+    pub color: V3,
+    pub glow: V3,
+}
+
 /// What a groom's strands are like.
 pub struct Kind {
     look: Look,
@@ -70,6 +86,7 @@ pub struct Hair {
     packs: Vec<Pack>,
     own: Vec<Own>,
     kinds: Vec<Kind>,
+    named: Vec<Strips>,
     grid: Grid,
     /// Each ray meets each hair: slow, and to check against.
     pub exact: bool,
@@ -352,17 +369,34 @@ impl Kind {
 }
 
 impl Grid {
-    fn of(tresses: &[Tress]) -> Grid {
+    fn of(tresses: &[Tress], sheaves: &[Sheaf]) -> Grid {
         let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
-        for t in tresses { for p in &t.strands.at { for k in 0..3 { lo[k] = lo[k].min(p[k]); hi[k] = hi[k].max(p[k]) } } }
+        let mut about = |p: &V3| for k in 0..3 { lo[k] = lo[k].min(p[k]); hi[k] = hi[k].max(p[k]) };
+        for t in tresses { t.strands.at.iter().for_each(&mut about) }
+        let strips: Vec<Vec<([V3; 3], [[f32; 2]; 3], &Material, f32)>> = sheaves.iter().map(Sheaf::strips).collect();
+        for (t, ..) in strips.iter().flatten() { t.iter().for_each(&mut about) }
         let size = sub(hi, lo).map(|x| x.max(1e-5));
         // Fine enough for a lock to shade the next, and no more than some millions of cells.
         let long = size[0].max(size[1]).max(size[2]);
-        let cell = (long / 400.).max((size[0] * size[1] * size[2] / 2.5e6).cbrt());
+        // What strips say is no finer than they are.
+        let (parts, room) = if tresses.is_empty() { (200., 6e5) } else { (400., 2.5e6) };
+        let cell = (long / parts).max((size[0] * size[1] * size[2] / room).cbrt());
         // Room at its edges, as each part is shared out among the cells round it.
         let lo = lo.map(|x| x - cell);
         let n = size.map(|s| (s / cell).ceil() as usize + 3);
         let mut at = vec![[0f32; 4]; n[0] * n[1] * n[2]];
+        // So much shade, thrown by what goes a way, at a place: shared out among the cells round it.
+        let mut put = |q: V3, shade: f32, way: V3| {
+            let x: V3 = std::array::from_fn(|k| ((q[k] - lo[k]) / cell - 0.5).clamp(0., (n[k] - 2) as f32));
+            let b = x.map(|x| x as usize);
+            for o in 0..8 {
+                let o = [o & 1, o >> 1 & 1, o >> 2];
+                let w: f32 = (0..3).map(|k| { let f = x[k] - b[k] as f32; if o[k] == 1 { f } else { 1. - f } }).product::<f32>() * shade;
+                let c = &mut at[((b[2] + o[2]) * n[1] + b[1] + o[1]) * n[0] + b[0] + o[0]];
+                c[0] += w;
+                (0..3).for_each(|k| c[k + 1] += w * way[k]);
+            }
+        };
         for t in tresses {
             for (s, w) in t.strands.at.chunks_exact(t.strands.n).zip(&t.strands.wide) {
                 for (i, p) in s.windows(2).enumerate() {
@@ -373,17 +407,22 @@ impl Grid {
                     let shade = 2. * w * tapered((i as f32 + 0.5) / (t.strands.n - 1) as f32) * l / many;
                     for k in 0..many as usize {
                         let q = add(p[0], mul(d, (k as f32 + 0.5) / many));
-                        let x: V3 = std::array::from_fn(|k| ((q[k] - lo[k]) / cell - 0.5).clamp(0., (n[k] - 2) as f32));
-                        let b = x.map(|x| x as usize);
-                        for o in 0..8 {
-                            let o = [o & 1, o >> 1 & 1, o >> 2];
-                            let w: f32 = (0..3).map(|k| { let f = x[k] - b[k] as f32; if o[k] == 1 { f } else { 1. - f } }).product::<f32>() * shade;
-                            let c = &mut at[((b[2] + o[2]) * n[1] + b[1] + o[1]) * n[0] + b[0] + o[0]];
-                            c[0] += w;
-                            (0..3).for_each(|k| c[k + 1] += w * d[k] / l);
-                        }
+                        put(q, shade, mul(d, 1. / l));
                     }
                 }
+            }
+        }
+        for (t, uv, m, dense) in strips.iter().flatten() {
+            let (e, g) = (sub(t[1], t[0]), sub(t[2], t[0]));
+            let area = len(cross(e, g)) / 2.;
+            let Some([across, down]) = runs(t, uv) else { continue };
+            let many = (area / (0.4 * cell * cell)).ceil().clamp(1., 64.);
+            for k in 0..many as u32 {
+                // Evenly over it, by the two shares that fill a plane best.
+                let (mut u, mut v) = ((0.5 + 0.754_877_7 * k as f32).fract(), (0.5 + 0.569_840_3 * k as f32).fract());
+                if u + v > 1. { (u, v) = (1. - u, 1. - v) }
+                let w: [f32; 2] = std::array::from_fn(|i| uv[0][i] * (1. - u - v) + uv[1][i] * u + uv[2][i] * v);
+                put(add(t[0], add(mul(e, u), mul(g, v))), area / many * dense * m.there(w), m.runs(w, across, down));
             }
         }
         let room = cell * cell * cell;
@@ -473,7 +512,7 @@ fn opened(at: &[[f32; 4]], n: [usize; 3], cell: f32) -> Vec<f32> {
 }
 
 /// How much of its width a strand has a share of the way along it.
-fn tapered(u: f32) -> f32 { 1. - 0.75 * ease((u - 0.55) / 0.45) }
+pub(crate) fn tapered(u: f32) -> f32 { 1. - 0.75 * ease((u - 0.55) / 0.45) }
 
 /// One straight piece of a strand.
 #[derive(Clone, Copy)]
@@ -494,6 +533,8 @@ pub struct Comb {
     parts: Vec<Part>,
     own: Vec<Own>,
     kinds: Vec<Kind>,
+    /// The strips the last of the kinds are of.
+    named: Vec<Strips>,
     grid: Grid,
 }
 
@@ -508,9 +549,11 @@ pub(super) struct Dense<'a> {
 }
 
 impl Comb {
-    pub fn new(tresses: &[Tress]) -> Option<Comb> {
+    pub fn new(tresses: &[Tress], sheaves: &[Sheaf]) -> Option<Comb> {
         let all: usize = tresses.iter().map(|t| t.strands.wide.len()).sum();
-        if all == 0 { return None }
+        let mut named: Vec<Strips> = Vec::new();
+        for s in sheaves.iter().flat_map(|s| s.mats).filter_map(|m| m.strips) { if !named.contains(&s) { named.push(s) } }
+        if all == 0 && named.is_empty() { return None }
         let mut own = Vec::with_capacity(all);
         let mut parts: Vec<Part> = Vec::new();
         let mut kinds = Vec::new();
@@ -549,13 +592,17 @@ impl Comb {
             kinds.push(Kind::new(l, t.thin));
         }
         parts.retain(|p| p.a.iter().chain(&p.b).all(|x| x.is_finite()) && p.a != p.b);
-        Some(Comb { parts, own, kinds, grid: Grid::of(tresses) })
+        kinds.extend(named.iter().map(|s| Kind::new(&Look { shine: s.shine, wet: s.wet, ..Default::default() }, s.thin)));
+        Some(Comb { parts, own, kinds, named, grid: Grid::of(tresses, sheaves) })
     }
+
+    /// Tells each material that is strips of hair which kind of this hair it is.
+    pub fn name<'a>(&self, mats: impl Iterator<Item = &'a mut Material>) { named(&self.named, self.kinds.len(), mats) }
 
     /// With a tree to find each part by.
     pub fn grown(mut self, exact: bool) -> Hair {
         let (nodes, packs) = tree(&mut self.parts);
-        Hair { nodes, packs, own: self.own, kinds: self.kinds, grid: self.grid, exact }
+        Hair { nodes, packs, own: self.own, kinds: self.kinds, named: self.named, grid: self.grid, exact }
     }
 
     /// As the shader reads it (gpu/wgsl/hair.wgsl): its parts, two words a strand, twenty-five numbers and a table a kind, and
@@ -583,8 +630,11 @@ impl Comb {
 
 impl Hair {
     pub fn new(tresses: &[Tress], exact: bool) -> Option<Hair> {
-        Some(Comb::new(tresses)?.grown(exact))
+        Some(Comb::new(tresses, &[])?.grown(exact))
     }
+
+    /// As [`Comb::name`].
+    pub fn name<'a>(&self, mats: impl Iterator<Item = &'a mut Material>) { named(&self.named, self.kinds.len(), mats) }
 
     pub fn bytes(&self) -> usize {
         self.nodes.len() * size_of::<Node>() + self.packs.len() * size_of::<Pack>() + self.own.len() * size_of::<Own>() + self.grid.at.len() * 20
@@ -667,6 +717,8 @@ impl Hair {
     /// What is left of light that goes to a place that is no hair: each strand on its way keeps some and stains it.
     pub fn shade(&self, o: V3, d: V3, far: f32) -> V3 {
         let mut left = [1f32; 3];
+        // Strips are in the way themselves.
+        if self.packs.is_empty() { return left }
         // Where no one strand's shadow shows any more, how many there are is enough; and most ways meet none.
         if !self.exact {
             let n = self.grid.through(o, d, far, 0.5);
@@ -705,6 +757,13 @@ impl Hair {
         let own = &self.own[m.strand as usize];
         let kind = &self.kinds[own.groom as usize];
         let (color, glow) = kind.look.at(own.tint, m.along);
+        self.lies(kind, color, glow, m, at, d)
+    }
+
+    /// The same of a hair painted on a strip.
+    pub fn shown(&self, s: &Shown, m: &Meets, at: V3, d: V3) -> Strand<'_> { self.lies(&self.kinds[s.kind as usize], s.color.map(|c| c.clamp(0.003, 0.95)), s.glow, m, at, d) }
+
+    fn lies<'a>(&'a self, kind: &'a Kind, color: V3, glow: V3, m: &Meets, at: V3, d: V3) -> Strand<'a> {
         let o = mul(d, -1.);
         // Its own way, a side of it toward the eye, and the other.
         let side = unit(sub(o, mul(m.way, dot(o, m.way))));
@@ -778,6 +837,34 @@ impl Strand<'_> {
 
     /// What each hair on a way leaves of the light, as a power.
     pub fn leaves(&self) -> V3 { self.dark.map(|d| self.kind.at(d, 0.2).on - 1.) }
+}
+
+fn named<'a>(of: &[Strips], kinds: usize, mats: impl Iterator<Item = &'a mut Material>) {
+    for s in mats.filter_map(|m| m.strips.as_mut()) { s.kind = of.iter().position(|o| *o == Strips { kind: None, ..*s }).map(|k| (kinds - of.len() + k) as u32) }
+}
+
+/// The two ways of a triangle's picture along it, across and down: a lock is drawn on its picture from its root down.
+pub fn runs(t: &[V3; 3], uv: &[[f32; 2]; 3]) -> Option<[V3; 2]> {
+    let (e, g) = (sub(t[1], t[0]), sub(t[2], t[0]));
+    let (a, b) = ([uv[1][0] - uv[0][0], uv[1][1] - uv[0][1]], [uv[2][0] - uv[0][0], uv[2][1] - uv[0][1]]);
+    let det = a[0] * b[1] - b[0] * a[1];
+    if det.abs() <= 1e-20 { return None }
+    let s = det.signum();
+    Some([unit(std::array::from_fn(|k| (e[k] * b[1] - g[k] * a[1]) * s)), unit(std::array::from_fn(|k| (e[k] * b[0] - g[k] * a[0]) * s))])
+}
+
+impl Sheaf<'_> {
+    /// Its strips where they are: each corner's place and that in the picture, their material and how dense that is.
+    #[allow(clippy::type_complexity)]
+    fn strips(&self) -> Vec<([V3; 3], [[f32; 2]; 3], &Material, f32)> {
+        let m = self.mesh;
+        let (Some(uv), Some(mat)) = (m.v2s("uv"), Some(m.u32s("mat"))) else { return Vec::new() };
+        (0..m.corners() / 3).filter_map(|f| {
+            let of = self.mats.get(mat.map_or(0, |x| x[f] as usize))?;
+            let s = of.strips?;
+            Some((std::array::from_fn(|k| self.xf.point(m.positions[m.corner_verts[f * 3 + k] as usize])), std::array::from_fn(|k| uv[f * 3 + k]), of, s.dense))
+        }).collect()
+    }
 }
 
 /// A material for what stands for hair where no strand is drawn.

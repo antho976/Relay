@@ -7,6 +7,7 @@
 
 use super::flame::Flame;
 use super::sample::{ball, disc};
+use super::lamps::{Cut, Tree};
 use super::surface::{cone, frame};
 use relay_mesh::math::{add, cross, dot, len, mul, sub, unit, V3};
 use std::f32::consts::{PI, TAU};
@@ -520,11 +521,14 @@ pub struct Lit {
 /// The glowing triangles of one material on one thing, aimed for together, each by its size.
 pub struct Group {
     pub glow: V3,
-    pub tris: Vec<Lit>,
-    sums: Vec<f32>,
+    pub tris: std::sync::Arc<Vec<Lit>>,
+    sums: std::sync::Arc<Vec<f32>>,
     pub area: f32,
     mid: V3,
     reach: f32,
+    /// How large its triangles are, as a share of `area`, and where they are when it is on one of many: from the thing's own space.
+    size: f32,
+    at: Option<[[f32; 4]; 3]>,
 }
 
 impl Group {
@@ -538,7 +542,15 @@ impl Group {
         }).collect();
         let mid = mul(mid, 1. / area.max(1e-20));
         let reach = tris.iter().flat_map(|t| t.corners).map(|c| len(sub(c, mid))).fold(0., f32::max);
-        Group { glow, tris, sums, area, mid, reach }
+        Group { glow, tris: tris.into(), sums: std::sync::Arc::new(sums), area, mid, reach, size: 1., at: None }
+    }
+
+    /// The same on one of many that stands so.
+    pub fn put(&self, at: [[f32; 4]; 3]) -> Group {
+        let point = |p: V3| -> V3 { std::array::from_fn(|r| at[r][0] * p[0] + at[r][1] * p[1] + at[r][2] * p[2] + at[r][3]) };
+        let [a, b, c]: [V3; 3] = std::array::from_fn(|k| std::array::from_fn(|r| at[r][k]));
+        let much = dot(a, cross(b, c)).abs().cbrt();
+        Group { glow: self.glow, tris: self.tris.clone(), sums: self.sums.clone(), area: self.area * much * much, mid: point(self.mid), reach: self.reach * much, size: 1. / (much * much).max(1e-20), at: Some(at) }
     }
 
     /// Its glowing triangles go about: as far as any corner `at` gives for one ever gets, it may light what is there.
@@ -549,21 +561,12 @@ impl Group {
     /// The running sums of its triangles' sizes, its middle, and how far it reaches.
     #[cfg(feature = "gpu")]
     pub(super) fn parts(&self) -> (&[f32], V3, f32) {
-        (&self.sums, self.mid, self.reach)
+        (&self.sums[..], self.mid, self.reach)
     }
 
     /// How much light it gives altogether.
     pub fn power(&self) -> f32 {
         lum(self.glow) * self.area
-    }
-
-    fn worth(&self, p: V3, n: Option<V3>) -> f32 {
-        let to = sub(self.mid, p);
-        if n.is_some_and(|n| dot(to, n) < -self.reach) {
-            return 0.;
-        }
-        // A quarter of it is seen from any side, more or less.
-        self.power() * 0.25 / (dot(to, to) + self.reach * self.reach * 0.25).max(1e-12)
     }
 }
 
@@ -571,10 +574,26 @@ pub struct Lights {
     pub list: Vec<Light>,
     pub groups: Vec<Group>,
     pub world: std::sync::Arc<World>,
+    tree: Tree,
+    /// Of each of the copies, where its lamps begin in `of`, and which of `groups` each is.
+    first: Vec<u32>,
+    of: Vec<u32>,
 }
 
-/// The chance of each light being aimed for from one place: `list`, then `groups`, then the world.
-pub type Odds = [f32; MOST];
+/// The chance of each light being aimed for from one place: `list`, then what it looks at of the lamps, then the world.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Odds {
+    of: [f32; MOST],
+    cut: Cut,
+    n: Option<V3>,
+    /// How many times it is aimed from there.
+    pub aims: u32,
+}
+
+impl std::ops::Index<usize> for Odds {
+    type Output = f32;
+    fn index(&self, i: usize) -> &f32 { &self.of[i] }
+}
 
 /// A light aimed for: the triangle it is on, when it is a surface that glows.
 pub struct Found {
@@ -583,31 +602,51 @@ pub struct Found {
 }
 
 impl Lights {
-    pub fn count(&self) -> usize {
-        self.list.len() + self.groups.len() + 1
+    /// `twins`: of each of the copies, which lamps are its own, as places in `groups`; past the room there is none are.
+    pub fn new(list: Vec<Light>, groups: Vec<Group>, world: std::sync::Arc<World>, first: Vec<u32>, of: Vec<u32>) -> Lights {
+        let tree = Tree::new(&groups.iter().map(|g| (g.mid, g.reach, g.power())).collect::<Vec<_>>());
+        Lights { list, groups, world, tree, first, of }
     }
 
+    /// Which lamp a face is of: its own number, or on one of many that number among those of its thing.
+    #[inline]
+    pub fn lamp(&self, group: u32, copy: u32) -> u32 {
+        if copy == u32::MAX || group == u32::MAX { return group }
+        match self.first.get(copy as usize) { Some(f) if *f != u32::MAX => self.of[(*f + group) as usize], _ => u32::MAX }
+    }
+
+    pub fn bytes(&self) -> usize { self.tree.bytes() + self.groups.len() * std::mem::size_of::<Group>() + (self.first.len() + self.of.len()) * 4 }
+
+    /// Whether there are so many lamps that a place cannot look at each.
+    pub fn many(&self) -> bool { self.groups.len() + self.list.len() + 1 > MOST }
+
     pub fn odds(&self, p: V3, n: Option<V3>) -> Odds {
-        let mut o = [0.; MOST];
-        let count = self.count();
-        for (o, l) in o.iter_mut().zip(&self.list) {
+        let mut o = Odds { of: [0.; MOST], cut: ([u32::MAX; MOST], 0), n, aims: 1 };
+        let lamps = self.list.len();
+        for (o, l) in o.of.iter_mut().zip(&self.list) {
             *o = l.worth(p, n);
         }
-        for (o, g) in o[self.list.len()..].iter_mut().zip(&self.groups) {
-            *o = g.worth(p, n);
+        let room = MOST - lamps - 1;
+        if self.groups.len() <= room {
+            for (i, o) in o.of[lamps..].iter_mut().take(self.groups.len()).enumerate() { *o = self.tree.worth(i, p, n) }
+            (0..self.groups.len()).for_each(|i| o.cut.0[i] = i as u32);
+            o.cut.1 = self.groups.len();
+        } else {
+            o.cut = self.tree.cut(p, n, &mut o.of[lamps..MOST - 1]);
         }
+        let count = lamps + o.cut.1 + 1;
         // An even world is found as well by any way light goes on as by aiming for it.
-        o[count - 1] = if self.world.even.is_some() { 0. } else { self.world.mean * PI };
-        let sum: f32 = o[..count].iter().sum();
+        o.of[count - 1] = if self.world.even.is_some() { 0. } else { self.world.mean * PI };
+        let sum: f32 = o.of[..count].iter().sum();
         if sum > 0. {
             // None that could give anything is left to chance alone.
             let floor = sum * 0.02;
             let mut all = 0.;
-            for x in o[..count].iter_mut().filter(|x| **x > 0.) {
+            for x in o.of[..count].iter_mut().filter(|x| **x > 0.) {
                 *x = x.max(floor);
                 all += *x;
             }
-            o[..count].iter_mut().for_each(|x| *x /= all);
+            o.of[..count].iter_mut().for_each(|x| *x /= all);
         }
         o
     }
@@ -619,9 +658,9 @@ impl Lights {
     /// The same, `now` saying where a glowing triangle is that goes about, and how large it was over how large it is.
     #[inline]
     pub(super) fn aim_at(&self, p: V3, odds: &Odds, mut pick: f32, u: [f32; 2], now: impl Fn(&Lit) -> Option<([V3; 3], f32)>) -> Option<Found> {
-        let count = self.count();
+        let count = self.list.len() + odds.cut.1 + 1;
         let mut i = count;
-        for (k, o) in odds[..count].iter().enumerate() {
+        for (k, o) in odds.of[..count].iter().enumerate() {
             if *o > 0. {
                 i = k;
                 if pick < *o {
@@ -644,16 +683,20 @@ impl Lights {
             a.pdf *= by;
             return Some(Found { aim: a, on: None });
         }
-        let gi = i - self.list.len();
+        let (gi, down) = self.tree.down(odds.cut.0[i - self.list.len()], p, odds.n, (pick / by).clamp(0., 0.999_999));
+        let by = by * down;
         let g = &self.groups[gi];
         // The triangle and the place on it from the same pair, by what is left of the first number.
-        let x = u[0] * g.area;
+        let x = u[0] * g.area * g.size;
         let k = g.sums.partition_point(|s| *s <= x).min(g.tris.len() - 1);
         let t = &g.tris[k];
         let left = ((x - (g.sums[k] - t.area)) / t.area.max(1e-20)).clamp(0., 0.99999);
         let r = left.sqrt();
         let (b, c) = (r * (1. - u[1]), r * u[1]);
-        let ([p0, p1, p2], less) = now(t).unwrap_or((t.corners, 1.));
+        let ([p0, p1, p2], less) = match &g.at {
+            Some(m) => (t.corners.map(|p| std::array::from_fn(|r| m[r][0] * p[0] + m[r][1] * p[1] + m[r][2] * p[2] + m[r][3])), 1.),
+            None => now(t).unwrap_or((t.corners, 1.)),
+        };
         let q = add(p0, add(mul(sub(p1, p0), b), mul(sub(p2, p0), c)));
         let to = sub(q, p);
         let d2 = dot(to, to);
@@ -663,13 +706,14 @@ impl Lights {
         (cos > 1e-5).then(|| Found { aim: Aim { way, far, glow: g.glow, pdf: by * d2 / (cos * g.area) * less, sole: false, deep: 0. }, on: Some((gi, t.tri, [b, c])) })
     }
 
-    /// The chance of having been aimed at triangle of group `g`, met `far` along a way slanted `cos` to it.
-    pub fn group_chance(&self, odds: &Odds, g: usize, far: f32, cos: f32) -> f32 {
-        odds[self.list.len() + g] * far * far / (cos.abs() * self.groups[g].area).max(1e-12)
+    /// The chance of having been aimed from `p` at a triangle of lamp `g`, met `far` along a way slanted `cos` to it.
+    pub fn group_chance(&self, odds: &Odds, p: V3, g: usize, far: f32, cos: f32) -> f32 {
+        let Some((k, by)) = self.tree.up(g, &odds.cut, p, odds.n) else { return 0. };
+        odds.of[self.list.len() + k] * by * far * far / (cos.abs() * self.groups[g].area).max(1e-12)
     }
 
     pub fn world_chance(&self, odds: &Odds, way: V3) -> f32 {
-        odds[self.count() - 1] * self.world.chance(way)
+        odds.of[self.list.len() + odds.cut.1] * self.world.chance(way)
     }
 
     /// Each lamp met on the way before `far`: its light, and the chance of having aimed for it there.
@@ -692,7 +736,7 @@ mod tests {
     use crate::render::sample::Sampler;
 
     fn all(list: Vec<Light>, groups: Vec<Group>, world: World) -> Lights {
-        Lights { list, groups, world: world.into() }
+        Lights::new(list, groups, world.into(), Vec::new(), Vec::new())
     }
 
     /// The light on a flat place at `p` facing up, by aiming, and by looking every way evenly.

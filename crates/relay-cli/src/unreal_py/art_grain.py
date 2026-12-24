@@ -43,6 +43,7 @@ def grain_library():
 
 
 tiles_here = []  # what this run found or made, once
+tiles_new = []  # whether it had to make them from nothing: a master that stood on others has lost them
 
 
 def bring_grain():
@@ -71,6 +72,8 @@ def bring_grain():
     tag(array, "RelayGrain", str(said["library"]))
     touch(array)
     say("renewed" if have else "new", short(GRAIN))
+    if not have:
+        tiles_new.append(True)
     return array
 
 

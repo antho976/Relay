@@ -198,6 +198,22 @@ pub struct Material {
     pub cover: Option<super::cover::Cover>,
     /// Water: its ripples, its foam, what it sends back from within.
     pub water: Option<super::water::Water>,
+    /// Strips that stand for hair: light meets them as it does the hairs that are painted on them.
+    pub strips: Option<Strips>,
+}
+
+/// What a groom's strips say of the hair they stand for, beside their pictures.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Strips {
+    /// How much hair there is behind a piece of strip, over what is painted on it.
+    pub dense: f32,
+    pub shine: f32,
+    pub wet: f32,
+    /// As [`super::hair::Tress`] has it.
+    pub thin: f32,
+    /// Which of the kinds of a picture's hair it is ([`super::hair::Comb::name`]); none where nothing tells how dense it lies, as
+    /// on what is there many times: then it is lit as thin cloth is.
+    pub kind: Option<u32>,
 }
 
 impl Default for Material {
@@ -205,7 +221,7 @@ impl Default for Material {
         Material {
             name: String::new(), color: [0.6; 3], color_map: None, alpha: 1., holes: Holes::None, metal: 0., rough: 0.5, orm_map: None, normal_map: None, grain: None,
             emit: [0.; 3], emit_map: None, coat: 0., coat_rough: 0.04, glass: 0., ior: 1.5, shine: 1., thin: false, absorb: [0.; 3], soft: 0., over: 0., sheen: [0.; 3],
-            other: None, wear: None, dirt: None, tint: false, guessed: false, table: None, cover: None, water: None,
+            other: None, wear: None, dirt: None, tint: false, guessed: false, table: None, cover: None, water: None, strips: None,
         }
     }
 }
@@ -219,6 +235,14 @@ pub struct Read {
 }
 
 impl Material {
+    /// Which way the hair goes that a strip shows at a place of its picture, laid as [`super::hair::runs`] says: how far across
+    /// is the third channel's.
+    pub fn runs(&self, uv: [f32; 2], across: V3, down: V3) -> V3 {
+        let x = self.orm_map.as_ref().map_or(0., |m| m.at(uv, false)[2] * 2. - 1.).clamp(-1., 1.);
+        let y = (1. - x * x).sqrt();
+        std::array::from_fn(|k| across[k] * x + down[k] * y)
+    }
+
     /// The pictures laid on it.
     pub(super) fn pictures(&self) -> impl Iterator<Item = &Arc<Picture>> {
         [self.color_map.as_ref(), self.orm_map.as_ref(), self.normal_map.as_ref().map(|n| &n.0), self.emit_map.as_ref()].into_iter().flatten().map(Laid::picture)
@@ -327,6 +351,11 @@ impl Material {
         }
     }
 
+    /// Clear and flat: what is seen through it is where it is, so a light may be aimed for and found through it alike.
+    pub fn pane(&self) -> bool {
+        self.thin && self.glass >= 1. && self.rough * self.rough < super::surface::MIRROR && self.coat <= 0. && self.orm_map.is_none() && self.normal_map.is_none()
+    }
+
     /// Its light on average, for how often it is aimed for.
     pub fn mean_emit(&self) -> V3 {
         let m = self.emit_map.as_ref().map_or([1.; 3], |m| m.of.mean());
@@ -420,10 +449,14 @@ pub fn of_look(look: &Look, names: &[String], notes: &mut Vec<String>) -> Vec<Ma
         o.over = n(&x["KHR_materials_diffuse_transmission"]["diffuseTransmissionFactor"], 0.).clamp(0., 1.);
         o.sheen = three(&x["KHR_materials_sheen"]["sheenColorFactor"], [0.; 3]).map(|c| c.clamp(0., 1.));
         o.soft = n(&m["extras"]["relay"]["soft"], 0.).max(0.);
-        if m["extras"]["relay"]["hair"].is_object() {
-            // As the game's own hair is lit: darker where it lies deep, and light comes through it.
-            if let (Some(c), Some(d)) = (&o.color_map, &o.orm_map) { o.color_map = Some(Laid { of: Arc::new(c.of.deeper(&d.of, 0.6)), by: c.by }) }
+        let h = &m["extras"]["relay"]["hair"];
+        if h.is_object() {
+            // What lies deep in a lock is darker, more than the hair before it on the way of the light makes it.
+            if let (Some(c), Some(d)) = (&o.color_map, &o.orm_map) { o.color_map = Some(Laid { of: Arc::new(c.of.deeper(&d.of, 0.3)), by: c.by }) }
             o.over = 0.25;
+            o.strips = Some(Strips { dense: n(&h["dense"], 1.5).clamp(0., 50.), shine: n(&h["shine"], 1.), wet: n(&h["wet"], 0.), thin: n(&h["thin"], 0.), kind: None });
+            // It has no edge to cut at: of finer hairs than a pixel so much is there as they cover.
+            o.holes = Holes::Blend;
         }
         if m["extras"]["relay"]["other"].is_array() { o.other = Some(three(&m["extras"]["relay"]["other"], [1.; 3])) }
         out.push(o);

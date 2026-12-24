@@ -393,7 +393,7 @@ impl Ground {
         };
         if z < self.high * 0.4 {
             let across = 2. * (self.cells.iter().filter(|c| c.0 >= self.high * 0.5).count() as f64 * self.cell / PI).sqrt();
-            return Err(format!("world.castle(on=): the rock is {across:.0} metres across half way up it, and a castle {wide:.0} wide needs {:.0}: a smaller height= or width=, or a broader rock: \"butte\", \"plateau\", \"pillar\"", (wide * deep(wide) * 0.30 * 4. / PI).sqrt()));
+            return Err(format!("world.castle(on=): the rock is {across:.0} metres across half way up it, and a castle {wide:.0} wide needs {:.0}: a smaller height= or width=, or a broader rock: \"mount\", \"butte\", \"plateau\", \"pillar\"", (wide * deep(wide) * 0.30 * 4. / PI).sqrt()));
         }
         let on: Vec<D2> = self.cells.iter().filter(|c| c.0 >= z).map(|c| c.1).collect();
         self.shift = [0, 1].map(|k| on.iter().map(|p| p[k]).sum::<f64>() / on.len().max(1) as f64);

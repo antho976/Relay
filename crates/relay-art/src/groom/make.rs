@@ -89,7 +89,10 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     let ropes = s.rope > 0. && !matches!(s.comb, Comb::Knot(_));
     let own = if lash { fan(&seeds, many, r.seed) } else { skin.scatter(many, r.seed.wrapping_add(2)) };
     let at: Vec<V3> = seeds.iter().map(|s| s.at).collect();
-    let groups: Vec<u32> = guides.iter().map(|g| g.group).collect();
+    // Hair of the lower jaw goes by the lower jaw's, however close the lips lie.
+    let jaw = f.joints.iter().position(|j| plain(&j.name) == "jaw").filter(|_| coat.is_some()).map(|j| j as u16);
+    let below = |s: &Seed| -> Option<u32> { jaw.map(|j| skin.hang(s).iter().any(|x| x.0 == j && x.1 > 0.5) as u32) };
+    let groups: Vec<u32> = guides.par_iter().zip(&seeds).map(|(g, s)| below(s).unwrap_or(g.group)).collect();
     let mut near = Near::new(s.apart * cm * 1.6);
     at.iter().enumerate().for_each(|(i, p)| near.put(*p, i as u32));
     if at.is_empty() { return Err(format!("no room for {} there", r.kind)) }
@@ -116,7 +119,7 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     let small = (large * s.locks[1].max(1) as usize).min(150_000);
     let centres = |many: usize, salt: u32| -> Vec<Root> {
         let seeds = if lash { fan(&seeds, many, salt) } else { skin.scatter(many, r.seed.wrapping_add(salt)) };
-        seeds.par_iter().map(|x| led(x.at, of(x.at))).collect()
+        seeds.par_iter().map(|x| led(x.at, below(x).or_else(|| of(x.at)))).collect()
     };
     let (mut big, mut little) = if ropes { (Vec::new(), Vec::new()) } else { (centres(large, 3), centres(small, 4)) };
     if !ropes && !lash && !matches!(s.comb, Comb::Rows) {
@@ -146,9 +149,10 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
         let l = nearest(&big, &little.iter().map(|x| (x.at, Some(groups[x.by[0] as usize]))).collect::<Vec<_>>());
         little.iter_mut().zip(l).enumerate().for_each(|(i, (x, l))| x.lock = [l, i as u32]);
     }
-    let sides: Vec<Option<u32>> = own.par_iter().enumerate().map(|(i, x)| own_of(i, x.at)).collect();
+    let sides: Vec<Option<u32>> = own.par_iter().enumerate().map(|(i, x)| below(x).or_else(|| own_of(i, x.at))).collect();
     let of_small = if ropes { Vec::new() } else { nearest(&little, &own.iter().zip(&sides).map(|(x, g)| (x.at, *g)).collect::<Vec<_>>()) };
-    let blunt = s.cut < 50.;
+    // Cut at one line; with layers asked for its ends are at many.
+    let blunt = s.cut < 50. && s.layers < 0.2;
     let drawn = matches!(s.comb, Comb::Knot(_) | Comb::Back | Comb::Rows) || s.is_scalp() && !blunt && s.long > 12. && !ropes;
     let mut roots: Vec<Root> = own.par_iter().enumerate().map(|(i, x)| {
         let g = sides[i];
@@ -167,7 +171,10 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
         if !blunt && !ropes { o.long *= 1. - 0.42 * s.spike * luck(r.seed, i, 65).powf(1.3) }
         if o.loose && !blunt { o.long *= 0.55 + 0.45 * luck(r.seed, i, 62) }
         // One that hangs in the face by itself ends in a few hairs, not in a brush.
-        if g.is_some_and(|g| g >= WISP) && !matches!(s.comb, Comb::Rows) { o.long *= 1. - 0.6 * luck(r.seed, i, 67) }
+        if g.is_some_and(|g| g >= WISP) && !matches!(s.comb, Comb::Rows) {
+            o.long *= 1. - 0.6 * luck(r.seed, i, 67);
+            if luck(r.seed, i, 70) < 0.7 { (o.long, o.loose) = ((1. + 2. * luck(r.seed, i, 69)) / s.long.max(8.), true) }
+        }
         // Thinner at the edge of where it grows, and of what is long some there is too short to go with the rest.
         let inner = ease(x.much * 1.45);
         o.wide = (1. + 0.22 * chance(r.seed, i, 63)).max(0.4) * (0.55 + 0.45 * inner);
@@ -175,6 +182,13 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
             let most = if matches!(s.comb, Comb::Part) { 1.1 } else { 2.4 };
             (o.long, o.loose) = ((0.5 + most * luck(r.seed, i, 69)) / s.long.max(8.), true);
             o.wide *= 0.75;
+        }
+        // What grows before an ear, under its top, is too short to be drawn back over it: else it goes through its hollow.
+        if let Some((lo, hi)) = head.ears.filter(|_| matches!(s.comb, Comb::Knot(_) | Comb::Back) && !r.float) {
+            let l = head.l(x.at);
+            if l[2] < hi[2] + 0.3 && l[0].abs() > lo[0] - 1.5 && (lo[1] - 2.2..mix(lo[1], hi[1], 0.6)).contains(&l[1]) {
+                (o.long, o.loose) = ((0.4 + 0.9 * luck(r.seed, i, 69)) / s.long.max(8.), true);
+            }
         }
         o
     }).collect();
@@ -192,7 +206,9 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     }).collect();
     // ---- and the face shapes it goes along with
     let mut stir: Vec<(u32, Vec<Stir>)> = Vec::new();
-    if !s.is_scalp() && r.on.is_none() && !f.morphs.is_empty() {
+    if coat.is_some() {
+        stir = super::shifts(f, &at).into_iter().enumerate().filter(|(_, d)| d.iter().any(|d| *d != [0.; 3])).map(|(k, d)| (k as u32, d.into_iter().map(|go| Stir { go, turn: [0.; 3] }).collect())).collect();
+    } else if !s.is_scalp() && r.on.is_none() && !f.morphs.is_empty() {
         let low = head.p([0., 0., -14.])[2];
         let near: Vec<(u32, V3)> = f.mesh.positions.iter().enumerate().filter(|(_, p)| p[2] > low).map(|(i, p)| (i as u32, *p)).collect();
         let on: Vec<u32> = at.par_iter().map(|p| near.iter().fold((f32::MAX, 0), |a, (i, q)| { let d = sub(*p, *q); let d = dot(d, d); if d < a.0 { (d, *i) } else { a } }).1).collect();

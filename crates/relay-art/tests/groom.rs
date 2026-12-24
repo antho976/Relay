@@ -188,6 +188,37 @@ fn hair_by_its_old_name_is_strands_in_the_colour_of_the_paint() {
     assert!(f.grooms.is_empty() && !of_mat(&f, "Hair").is_empty(), "{:?} {:?}", kinds(&f), f.mats);
 }
 
+/// The colour hair() says is the hair's, whatever paints the body and in whichever order, and the paint's too.
+#[test]
+fn a_colour_said_of_it_is_what_it_has() {
+    let e = Engine::default();
+    let made = |text: &str| e.recipe("t.star", &format!("f = Figure(\"H\")\nf.human(tris=9000)\n{text}\nf.done()\n")).unwrap_or_else(|e| panic!("{text}: {e}")).figures[0].clone();
+    let hex = |h: &str| relay_art::tex::mats::hex(h).unwrap().map(|x| x as f32);
+    for (word, is) in [("white", "#dedbd5"), ("#ffffff", "#ffffff"), ("ginger", "#97532c"), ("platinum", "#ddd0b6"), ("auburn", "#5b2c1e"), ("red", "#7f3a1f"), ("blue", "#33538c")] {
+        for text in [format!("f.hair(\"long\", \"{word}\")\nf.texture(tex.body(f))"), format!("f.texture(tex.body(f))\nf.hair(\"long\", \"{word}\")"), format!("f.hair(\"long\", \"{word}\", beard=.5)")] {
+            let r = made(&text);
+            let all = relay_art::groom::all_of(&r);
+            for g in all.iter().filter(|g| ["long", "beard"].contains(&g.kind.as_str())) { assert_eq!((g.look.color, g.mat.as_str()), (hex(is), "Hair"), "{text}: {}", g.kind) }
+        }
+        // What paints it has the same: a scalp between white hairs is no brown one's, and thick locks are nothing but paint.
+        for solid in ["", ", solid=True"] {
+            let r = made(&format!("f.hair(\"short\", \"{word}\"{solid})\nf.texture(tex.body(f))"));
+            let tone = r.texture.as_ref().unwrap().mats.iter().find(|m| m.0 == "Hair").unwrap().1.tone().unwrap().map(|x| x as f32);
+            assert!(tone.iter().zip(hex(is)).all(|(a, b)| (a - b).abs() < 0.35 * b.max(0.05)), "{word}{solid}: {tone:?} for {:?}", hex(is));
+        }
+    }
+    // Dark hair with much white in it, not grey hair.
+    let r = made("f.hair(\"short\", \"salt and pepper\")\nf.texture(tex.body(f))");
+    assert!(r.grooms[0].look.gray > 0.3 && r.grooms[0].look.color[1] < 0.08, "{:?}", r.grooms[0].look);
+    // A material's name is no colour, as it was before.
+    assert_eq!(made("f.hair(\"short\", \"Hair\")").grooms[0].mat, "Hair");
+    assert_eq!(made("f.hair(\"short\", \"Fell\")").grooms[0].mat, "Fell");
+    let e = fault("f = Figure(\"H\")\nf.human(tris=9000)\nf.hair(\"short\", \"gingre\")\nf.done()\n");
+    assert!(e.contains("t.star:3") && e.contains("ginger"), "{e}");
+    let e = fault("f = Figure(\"H\")\nf.human(tris=9000)\nf.texture(tex.body(f))\nf.hair(\"short\", \"red\", solid=True)\nf.done()\n");
+    assert!(e.contains("before texture()"), "{e}");
+}
+
 #[test]
 fn what_hangs_of_it_swings_in_clips_and_stays_out_of_the_body() {
     let of = |x: &str| head(&format!("f.hair({x}, thick=.2)\nf.clip(\"Run\", loop=True).walk(4)"));
@@ -317,5 +348,22 @@ fn long_hair_falls_behind_and_before_the_shoulders() {
         let back = share(&|p| p[1] > neck);
         let (left, right) = (share(&|p| p[1] < neck && p[0] > 0.), share(&|p| p[1] < neck && p[0] < 0.));
         assert!((0.5..0.9).contains(&back) && left > 0.05 && right > 0.05, "{cut}: {back} behind, {left} and {right} before");
+    }
+}
+
+/// What is drawn back goes over an ear, not through it: none of it is seen in its hollow.
+#[test]
+fn hair_drawn_back_goes_over_the_ears() {
+    for cut in ["braid", "ponytail", "slick"] {
+        let f = head(&format!("f.hair(\"{cut}\", wisps=0)"));
+        let mark = |k: &str| f.mesh.f32s(&format!("mark:face.{k}")).unwrap();
+        let (z, ear) = (mark("z"), mark("ear"));
+        let own = (0..f.mesh.positions.len()).filter(|i| z[*i] > -19. && ear[*i] > 0.5).map(|i| f.mesh.positions[i]);
+        let (lo, hi) = own.fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi): (V3, V3), p| { let p = [p[0].abs(), p[1], p[2]]; (std::array::from_fn(|k| lo[k].min(p[k])), std::array::from_fn(|k: usize| hi[k].max(p[k]))) });
+        let g = f.grooms.iter().find(|g| g.kind == cut).unwrap();
+        let s = g.strands(&g.posed(None, g.points()), 10);
+        let within = |p: &V3| p[0].abs() > lo[0] && (lo[1] + 0.006..hi[1] - 0.006).contains(&p[1]) && (lo[2]..hi[2] - 0.008).contains(&p[2]);
+        let through = s.at.chunks_exact(s.n).filter(|p| p.iter().any(within)).count();
+        assert!((through as f32) < 0.004 * s.which.len() as f32, "{cut}: {through} of {} hairs go through an ear", s.which.len());
     }
 }

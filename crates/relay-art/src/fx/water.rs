@@ -125,66 +125,101 @@ fn prime(size: f32) -> f32 {
     g.up / G * 0.86
 }
 
+/// The fingers a crown breaks into: where round it each is, how wide and how strong.
+struct Finger {
+    at: f32,
+    wide: f32,
+    much: f32,
+}
+
+/// How a crown is thrown, all round it: nothing is thrown straight up, so it is higher on one side and torn in places.
+struct Crown {
+    size: f32,
+    up: f32,
+    out: f32,
+    feeds: f32,
+    fingers: Vec<Finger>,
+    /// Where it is torn: where round it, how wide, how deep.
+    tears: Vec<[f32; 3]>,
+    noise: Noise,
+}
+
+/// How far round from one place to another, at most half of all.
+fn round(a: f32, b: f32) -> f32 {
+    (a - b + 0.5).rem_euclid(1.) - 0.5
+}
+
+impl Crown {
+    fn new(size: f32, g: &Goes, seed: u32) -> Crown {
+        let noise = Noise::new(seed ^ 0x6372, 0., 1.);
+        let u = |k: u32, i: usize| luck(seed, k, i as u32);
+        let many = 19 + (luck(seed, 1, 1) * 8.) as usize;
+        let fingers = (0..many).map(|i| Finger { at: (i as f32 + 0.5 + (u(2, i) - 0.5) * 0.9) / many as f32, wide: (0.22 + 0.30 * u(4, i)) / many as f32, much: 0.25 + 0.85 * u(3, i).powf(1.3) }).collect();
+        let tears = (0..6).map(|i| [u(6, i), 0.006 + 0.018 * u(7, i), 0.25 + 0.55 * u(8, i)]).collect();
+        Crown { size, up: g.up, out: g.out, feeds: g.feeds, fingers, tears, noise }
+    }
+
+    /// Where round it goes what left the water so far (0 to 1) before `now`'s last, `age` ago: how far out, and how high.
+    fn place(&self, x: f32, e: f32, age: f32, more: f32) -> [f32; 2] {
+        let (sn, c) = (TAU * x).sin_cos();
+        let wob = self.noise.at([c * 1.1 + 3., sn * 1.1 + 5., 7.]);
+        let fine = self.noise.at([c * 4.2 + 3., sn * 4.2 + 9., 2.]);
+        let k = e / self.feeds;
+        let slow = (1. - k * 0.86).max(0.);
+        let up = self.up * slow.powf(0.75) * (1. + 0.30 * wob + 0.10 * fine) * more;
+        let out = self.out * (0.80 + 0.62 * slow) * (1. + 0.22 * wob + 0.12 * fine) * more;
+        let flies = 2. * self.up / G;
+        let r = self.size * 0.17 * (0.55 + 0.75 * k.sqrt()) + out * age + 0.14 * self.size * (age / flies).powi(2);
+        [r, up * age - G * age * age / 2.]
+    }
+
+    /// How much of its height is a sheet there, when it is so old (0 to 1), and how much of a finger it is.
+    fn sheet(&self, x: f32, aged: f32) -> (f32, f32) {
+        let (sn, c) = (TAU * x).sin_cos();
+        let f = self.fingers.iter().map(|f| f.much * (-(round(x, f.at) / f.wide).powi(2)).exp()).fold(0f32, f32::max);
+        // Torn from its rim down, more and more; the rim draws back between its fingers, and at last they are all there is.
+        let torn = self.tears.iter().map(|[at, wide, deep]| deep * (-(round(x, *at) / (wide * (0.6 + 1.6 * aged))).powi(2)).exp()).fold(0f32, f32::max) * step(0.12, 0.5, aged);
+        let rough = 0.13 * self.noise.at([c * 2.3 + 1., sn * 2.3 + 2., 11.]) + 0.07 * self.noise.at([c * 9. + 1., sn * 9. + 2., 13.]);
+        let whole = 0.80 + rough - 0.80 * step(0.34, 0.98, aged);
+        ((whole + 0.20 * f * (1. - aged) - torn).clamp(0.03, 1.), f)
+    }
+}
+
 fn crown(s: &mut Skin, foot: V3, size: f32, [t, mid]: [f32; 2], g: &Goes, seed: u32) {
-    const ROUND: usize = 168;
-    const HIGH: usize = 18;
+    const ROUND: usize = 288;
+    const HIGH: usize = 26;
     let flies = 2. * g.up / G;
     if mid <= 0.02 * flies || mid >= flies * 1.02 { return }
     let t = t.max(1e-4);
-    let noise = Noise::new(seed ^ 0x6372, 0., 1.);
-    let fingers = 13 + (luck(seed, 1, 1) * 7.) as i32;
-    let turn = TAU * luck(seed, 1, 2);
-    let shift: Vec<f32> = (0..fingers).map(|i| (luck(seed, 2, i as u32) - 0.5) * 0.75).collect();
-    let height: Vec<f32> = (0..fingers).map(|i| 0.55 + 0.6 * luck(seed, 3, i as u32)).collect();
-    // How near the middle of a finger a place round it is, and how large that finger.
-    let finger = |th: f32| -> f32 {
-        let x = (th / TAU).rem_euclid(1.) * fingers as f32;
-        let i = x as i32;
-        (-1..=1).map(|d| { let k = (i + d).rem_euclid(fingers) as usize; let off = x - (i + d) as f32 - 0.5 - shift[k]; height[k] * (-(off * off) * 9.).exp() }).fold(0f32, f32::max)
-    };
-    let a = size * 0.17;
     let aged = t / flies;
-    // The rim draws back between its fingers, and at last they are all there is.
-    let back = 0.10 + 0.95 * step(0.35, 0.98, aged);
-    let born = |k: f32| -> f32 { let last = t.min(g.feeds); last * (1. - k) };
-    let place = |th: f32, k: f32| -> (V3, V3) {
-        let e = born(k);
-        let age = t - e;
-        let (c, sn) = (th.cos(), th.sin());
-        let wob = noise.at([c * 1.6 + 3., sn * 1.6 + 5., 7.]);
-        let fine = noise.at([c * 5. + 3., sn * 5. + 9., 2. + k * 2.]);
-        let slow = (1. - (e / g.feeds) * 0.86).max(0.);
-        let up = g.up * slow.powf(0.75) * (1. + 0.12 * wob);
-        let out = g.out * (0.75 + 0.5 * slow) * (1. + 0.16 * wob);
-        let r = a * (0.55 + 0.75 * (e / g.feeds).sqrt()) + out * age * (1. + 0.05 * fine) + 0.10 * size * (age / flies).powi(2);
-        let z = up * age - G * age * age / 2.;
-        ([r, z, 0.], [out, up - G * age, 0.])
-    };
+    let w = Crown::new(size, g, seed);
+    let last = t.min(g.feeds);
+    // The k-th part of what has left the water so far, the first of it highest.
+    let place = |x: f32, k: f32| -> [f32; 2] { let e = last * (1. - k); w.place(x, e, t - e, 1.) };
     let mut inner: Vec<Vec<V3>> = Vec::new();
     let mut outer: Vec<Vec<V3>> = Vec::new();
+    let tops: Vec<(f32, f32)> = (0..ROUND).map(|j| w.sheet(j as f32 / ROUND as f32, aged)).collect();
     for i in 0..=HIGH {
         let k = i as f32 / HIGH as f32;
         let (mut a, mut b) = (Vec::with_capacity(ROUND), Vec::with_capacity(ROUND));
-        for j in 0..ROUND {
-            let th = TAU * j as f32 / ROUND as f32;
-            let f = finger(th + turn);
-            let top = (1. - back * (1. - f.min(1.))).clamp(0.02, 1.);
+        for (j, (top, f)) in tops.iter().enumerate() {
+            let x = j as f32 / ROUND as f32;
             let q = k * top;
-            let (p, _) = place(th, q);
-            let (p1, _) = place(th, (q + 0.02).min(1.));
-            let (p0, _) = place(th, (q - 0.02).max(0.));
+            let (p, p1, p0) = (place(x, q), place(x, (q + 0.02).min(1.)), place(x, (q - 0.02).max(0.)));
             let along = [p1[0] - p0[0], p1[1] - p0[1]];
             let l = along[0].hypot(along[1]).max(1e-9);
             let side = [along[1] / l, -along[0] / l];
+            let (sn, c) = (TAU * x).sin_cos();
+            // Small waves all over it, that go up with it: light is bent another way at each, and it is no pane of glass.
+            let rides = q * 3.2 - aged * 2.;
+            let waves = w.noise.at([c * 5.5, sn * 5.5, rides * 2.2 + 20.]) * 0.65 + w.noise.at([c * 13., sn * 13., rides * 5. + 40.]) * 0.35;
             // Thick where it leaves the water, a film above, a bead along its rim, and more of it in the fingers.
             let rim = (-((1. - k) * HIGH as f32 / 1.6).powi(2)).exp();
-            let wide = size * (0.0045 + 0.016 * (1. - q).powi(4) + rim * (0.004 + 0.0085 * f) + 0.0035 * f * q) * (1. - 0.45 * step(0.5, 1., aged));
-            // Fingers lean out, and draw together toward their ends.
-            let lean = size * 0.05 * f * q * q;
+            let wide = size * (0.0035 + 0.018 * (1. - q).powi(5) + rim * (0.0035 + 0.006 * f) + 0.003 * f * q) * (1. + 0.55 * waves) * (1. - 0.45 * step(0.5, 1., aged));
+            let off = size * 0.020 * waves * step(0.02, 0.3, q);
             let end = if i == HIGH { 0.25 } else { 1. };
-            let (c, sn) = (th.cos(), th.sin());
             let z = p[1].max(-0.004 * size);
-            let put = |o: f32| -> V3 { let r = p[0] + lean + side[0] * wide * o * end; add(foot, [r * c, r * sn, z + side[1] * wide * o * end]) };
+            let put = |o: f32| -> V3 { let o = off + wide * o * end; let r = p[0] + side[0] * o; add(foot, [r * c, r * sn, z + side[1] * o]) };
             a.push(put(-1.));
             b.push(put(1.));
         }
@@ -194,6 +229,121 @@ fn crown(s: &mut Skin, foot: V3, size: f32, [t, mid]: [f32; 2], g: &Goes, seed: 
     // Up its outside and down its inside: round about it is a ring.
     let rows: Vec<Vec<V3>> = outer.into_iter().chain(inner.into_iter().rev()).collect();
     s.ring(&rows);
+    threads(s, foot, &w, [t, mid], g, seed);
+}
+
+/// What the fingers draw out to: threads that lean out, knot, and break into drops one after another.
+fn threads(s: &mut Skin, foot: V3, w: &Crown, [t, mid]: [f32; 2], g: &Goes, seed: u32) {
+    const LONG: usize = 22;
+    const THICK: usize = 9;
+    let (size, flies) = (w.size, 2. * g.up / G);
+    let last = t.min(g.feeds);
+    for (i, f) in w.fingers.iter().enumerate() {
+        let u = |k: u32| luck(seed ^ 0x7468, i as u32, k);
+        // By the picture's middle, so that it has the same faces at each of its moments.
+        if mid < 0.07 * flies || mid > flies * (0.55 + 0.3 * f.much) || f.much < 0.34 { continue }
+        let from = (w.sheet(f.at, t / flies).0 - 0.05).max(0.);
+        let turn = (u(1) - 0.5) * 0.03;
+        let quick = 1. + 0.16 * f.much * u(2);
+        // Past its first water it goes on as far as that was thrown harder.
+        let at = |q: f32| -> V3 {
+            let far = ((q - from) / (1.25 - from)).clamp(0., 1.);
+            let e = last * (1. - q.min(1.));
+            let more = 1. + (quick - 1.) * far + 0.24 * f.much * (q - 1.).max(0.);
+            let [r, z] = w.place(f.at + turn * far, e, t - e, more);
+            let (sn, c) = (TAU * (f.at + turn * far)).sin_cos();
+            add(foot, [r * c, r * sn, z])
+        };
+        let ends = 0.92 + 0.30 * f.much;
+        let r0 = size * (0.0050 + 0.0055 * f.much) * (0.75 + 0.5 * u(3));
+        let q = |k: f32| from + (ends - from) * k;
+        if at(q(1.))[2] < foot[2] { continue }
+        let beat = 2.2 + 2.6 * u(4);
+        let rows: Vec<Vec<V3>> = (0..=LONG).map(|j| {
+            let k = j as f32 / LONG as f32;
+            let (p, a, b) = (at(q(k)), at(q((k + 0.02).min(1.))), at(q((k - 0.02).max(0.))));
+            let d = sub(a, b);
+            let up = if dot(d, d) > 1e-14 { unit(d) } else { [0., 0., 1.] };
+            let side = unit(cross(up, if up[2].abs() < 0.9 { [0., 0., 1.] } else { [1., 0., 0.] }));
+            let other = cross(up, side);
+            // Knots that grow along it, thin between, and a drop at its end.
+            let knots = 1. + (0.75 * k) * (TAU * (k * beat + u(5))).sin();
+            let head = (1. - ((k - 0.93) / 0.07).powi(2)).max(0.).sqrt() * 1.5;
+            let r = r0 * ((1. - 0.62 * k) * knots * step(1., 0.90, k)).max(head).max(0.05);
+            (0..THICK).map(|j| { let (sn, c) = (TAU * j as f32 / THICK as f32).sin_cos(); add(p, mul(add(mul(side, c), mul(other, sn)), r)) }).collect()
+        }).collect();
+        s.tube(&rows);
+        // And those that have broken off ahead of it, smaller and farther apart.
+        let mut ahead = ends + 0.05;
+        for j in 0..(1. + 4.5 * f.much * u(6)) as u32 {
+            let v = |k: u32| luck(seed ^ 0x6f66, i as u32 * 16 + j, k);
+            let (p, b) = (at(ahead), at(ahead - 0.03));
+            let r = r0 * (1.35 - 0.2 * j as f32).max(0.5) * (0.6 + 0.7 * v(1));
+            let p = add(p, mul([v(2) - 0.5, v(3) - 0.5, v(4) - 0.5], size * 0.02));
+            if p[2] > foot[2] { s.drop(p, r, mul(sub(p, b), 9.), true) }
+            ahead += 0.05 + 0.07 * v(5);
+        }
+    }
+}
+
+/// Water so finely torn that it is white: spray off the rim, a mist round the foot, and foam that lies on the water.
+/// Each is lit as what is there is ([`super::Glows::lit`]).
+pub fn spray(n: &Now) -> Vec<Vec<super::Line>> {
+    let a = n.ask;
+    let size = a.size;
+    let g = Goes::of(size);
+    let k = a.speed.max(1e-3);
+    let mid = (n.phase() * a.round + prime(size)) % a.round * k;
+    let (w, flies, seed) = (Crown::new(size, &g, a.seed), 2. * g.up / G, a.seed ^ 0x7370_7279);
+    (0..n.here.len()).map(|m| {
+        let (t, foot) = ((mid + n.off(m) * k).max(1e-4), n.here[m].at[0]);
+        let mut out = Vec::new();
+        let mut put = |p: V3, r: f32, white: f32, hides: f32| {
+            let there = p[2] > -r && hides > 0.;
+            // What hides little gives little back.
+            let white = white * hides;
+            out.push(super::Line { at: [add(foot, p); 2], r: [r; 2], c: [[white, white, white * 1.01]; 2], dot: true, hides: if there { hides.min(0.95) } else { 0. } });
+            if !there { if let Some(l) = out.last_mut() { l.c = [[0.; 3]; 2] } }
+        };
+        for i in 0..(1500. * a.sparks) as u32 {
+            let u = |k: u32| luck(seed, i, k);
+            // Most of it comes off the fingers.
+            let f = &w.fingers[(u(1) * w.fingers.len() as f32) as usize % w.fingers.len()];
+            let x = if u(2) < 0.75 { f.at + (u(3) + u(4) - 1.) * 0.05 } else { u(3) };
+            let e = g.feeds * 0.55 * u(5) * u(5);
+            if mid <= e { put([0., 0., -1.], size * 1e-3, 0., 0.); continue }
+            let age = t - e;
+            let more = 0.55 + 0.72 * u(6).sqrt() + 0.12 * f.much;
+            let [r, z] = w.place(x, e, age, more);
+            let (sn, c) = (TAU * x).sin_cos();
+            let off = mul([u(7) - 0.5, u(8) - 0.5, u(9) - 0.5], size * 0.05 + size * 0.10 * age / flies);
+            put(add([r * c, r * sn, z], off), size * (0.0010 + 0.0030 * u(10).powi(4)), 1.3, 0.8);
+        }
+        // Mist: large, soft and hardly there.
+        for i in 0..(46. * a.sparks) as u32 {
+            let u = |k: u32| luck(seed ^ 0x6d69, i, k);
+            let e = flies * 0.30 * u(1);
+            let age = (t - e).max(0.);
+            let (sn, c) = (TAU * u(2)).sin_cos();
+            let r = size * (0.16 + 0.10 * u(3)) + g.out * (0.5 + 0.6 * u(4)) * age;
+            let there = step(0., 0.12, age / flies) * (1. - age / flies * 0.95).max(0.);
+            put([r * c, r * sn, size * 0.03 + size * 0.26 * u(5) * (age / flies * 3.).min(1.)], size * (0.05 + 0.05 * u(6)) * (0.7 + age / flies), 1.0, if mid > e { 0.10 * there } else { 0. });
+        }
+        // Foam in rags round where it fell in, which runs out with the rings and dies.
+        if a.rings > 0 {
+            for i in 0..900u32 {
+                let u = |k: u32| luck(seed ^ 0x666f, i, k);
+                let x = u(1);
+                let (sn, c) = (TAU * x).sin_cos();
+                let rag = w.noise.at([c * 3. + 30., sn * 3. + 30., 3.]) + 0.7 * w.noise.at([c * 9. + 30., sn * 9. + 30., 5.]);
+                let front = 0.19 + 0.30 * (1. - (-1.7 * t / flies).exp());
+                let r = size * (front + (u(2) - 0.62) * (0.07 + 0.16 * t / flies) + 0.035 * rag);
+                let there = step(-0.25, 0.35, rag + 0.5 * (u(3) - 0.5)) * step(0.02, 0.15, t / flies) * step(lasts(size), lasts(size) * 0.4, mid);
+                put([r * c, r * sn, size * 0.003], size * (0.0022 + 0.0052 * u(4) * u(4)), 1.2, 0.72 * there * (0.4 + 0.6 * u(5)));
+            }
+        }
+        out
+    }).collect()
 }
 
 fn jet(s: &mut Skin, foot: V3, size: f32, [t, mid]: [f32; 2], g: &Goes, seed: u32) {
@@ -467,10 +617,12 @@ mod tests {
         assert!(much(0) < 0.05 && much(14) > 0.08 && much(63) < 0.01, "{} {} {}", much(0), much(14), much(63));
         // None is cut off at a picture's side, or runs into the next.
         for c in 0..many * many { for i in 0..one { for (x, y) in [(0, i), (one - 1, i), (i, 0), (i, one - 1)] { assert_eq!(at(c, x, y)[3], 0, "picture {c} at {x} {y}") } } }
-        // Its right side looks to the right.
-        let (mut l, mut r) = ([0f32; 2], [0f32; 2]);
-        for i in 0..one * one { let (x, y) = (i % one, i / one); let p = at(14, x, y); if p[3] > 127 { let s = if x < one / 3 { &mut l } else if x > one * 2 / 3 { &mut r } else { continue }; s[0] += p[0] as f32; s[1] += 1. } }
-        assert!(l[0] / l[1] < 110. && r[0] / r[1] > 145., "{} {}", l[0] / l[1], r[0] / r[1]);
+        // Its right side looks to the right: at its foot, where it is a wall. Higher up its inside is seen, and threads are round.
+        let there: Vec<[usize; 2]> = (0..one * one).map(|i| [i % one, i / one]).filter(|[x, y]| at(8, *x, *y)[3] > 127).collect();
+        let [(x0, x1), (y0, y1)] = [0, 1].map(|k| (there.iter().map(|p| p[k]).min().unwrap(), there.iter().map(|p| p[k]).max().unwrap()));
+        let side = |on: fn(f32) -> bool| { let s: Vec<f32> = there.iter().filter(|p| p[1] * 20 > y1 * 11 + y0 * 9 && on((p[0] - x0) as f32 / (x1 - x0) as f32)).map(|p| at(8, p[0], p[1])[0] as f32).collect(); s.iter().sum::<f32>() / s.len() as f32 };
+        let (l, r) = (side(|x| x < 0.3), side(|x| x > 0.7));
+        assert!(l < 100. && r > 155., "{l} {r}");
     }
 
     #[test]

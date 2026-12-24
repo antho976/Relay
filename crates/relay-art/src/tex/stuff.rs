@@ -75,10 +75,10 @@ material("Veil", like="veil")              # a ready one; anything said besides 
 material("Rune", glow="#ff9a30", power=8)  # power: 1 is white paper in full light, 6 to 20 shines in a dark hall
 like      cloth: veil gauze (seen through) silk satin velvet wool (a sheen) lace leaf (cut by the picture's alpha)
           clear: glass frosted water ice gem   light in it: skin wax marble jade pearl   coat: lacquer varnish   light: ember neon lamp
-leaves: foliage needles petals (light comes through them; each leaf its own shade)   through 0..1   other= the shade some of them have
-plain, for a part with no picture of its own: steel iron brass leather linen bakelite enamel ink wood feather
+leaves: foliage needles petals straw (light comes through them; each leaf its own shade)   through 0..1   other= the shade some of them have
+plain, for a part with no picture of its own: steel iron brass leather linen hemp bakelite enamel ink wood feather
 sheer     0..1 seen through straight on, less from the side; light behind it shows in it. For cloth, never for glass.
-glass     1, with ior and depth (metres till it has its colour)      soft   metres light wanders under it: skin .004, wax .014
+glass     1, with ior and depth (metres till it has its colour; 0: a pane, flat and thin)      soft   metres light wanders under it: skin .004, wax .014
 sheen     0..1 bright at its edge, sheen_color     coat 0..1, coat_rough     cut .5: gone where alpha is less
 color rough metal   for what texture() does not paint (else its pictures count)     two_sided   on for sheer and cut
 Painted too: keep it in texture(mats=). One that is sheer, glass, soft, coated, sheened or cut gets a set of its own by itself.
@@ -104,7 +104,7 @@ material("Lace", like="lace")
 "##;
 
 /// Ready ones: what `like=` may be.
-pub const KINDS: &[&str] = &["veil", "gauze", "silk", "satin", "velvet", "wool", "lace", "leaf", "foliage", "needles", "petals", "glass", "frosted", "water", "ice", "gem", "skin", "wax", "marble", "jade", "lacquer", "varnish", "pearl", "ember", "neon", "lamp", "steel", "iron", "brass", "leather", "linen", "bakelite", "enamel", "ink", "wood", "feather"];
+pub const KINDS: &[&str] = &["veil", "gauze", "silk", "satin", "velvet", "wool", "lace", "leaf", "foliage", "needles", "petals", "straw", "hemp", "glass", "frosted", "water", "ice", "gem", "skin", "wax", "marble", "jade", "lacquer", "varnish", "pearl", "ember", "neon", "lamp", "steel", "iron", "brass", "leather", "linen", "bakelite", "enamel", "ink", "wood", "feather"];
 
 impl Stuff {
     pub fn like(kind: &str) -> Option<Stuff> {
@@ -122,6 +122,8 @@ impl Stuff {
             "foliage" => Stuff { color: c(0.150, 0.218, 0.028), other: c(0.240, 0.265, 0.038), rough: Some(0.5), through: 0.55, ..s },
             "needles" => Stuff { color: c(0.062, 0.112, 0.032), other: c(0.120, 0.158, 0.038), rough: Some(0.55), through: 0.30, ..s },
             "petals" => Stuff { color: c(0.10, 0.16, 0.62), other: c(0.24, 0.28, 0.80), rough: Some(0.6), through: 0.40, ..s },
+            "straw" => Stuff { color: c(0.360, 0.262, 0.110), other: c(0.520, 0.410, 0.215), rough: Some(0.7), through: 0.35, ..s },
+            "hemp" => Stuff { color: c(0.235, 0.165, 0.085), rough: Some(0.95), sheen: 0.2, ..s },
             "glass" => Stuff { color: c(1., 1., 1.), rough: Some(0.), glass: 1., ior: Some(1.5), ..s },
             "frosted" => Stuff { color: c(1., 1., 1.), rough: Some(0.4), glass: 1., ior: Some(1.5), ..s },
             "water" => Stuff { color: c(0.55, 0.80, 0.82), rough: Some(0.), glass: 1., ior: Some(1.33), depth: Some(1.5), ..s },
@@ -187,7 +189,7 @@ impl Stuff {
             // What is not said is what the name says, as in a picture of it.
             let (c, rough, metal) = self.guess();
             // Glass that has its colour by depth is clear at its face.
-            let [cr, cg, cb] = three(if self.glass > 0. && self.depth.is_some() { [1.; 3] } else { c });
+            let [cr, cg, cb] = three(if self.glass > 0. && self.depth.is_some_and(|d| d > 0.) { [1.; 3] } else { c });
             m["pbrMetallicRoughness"] = json!({
                 "baseColorFactor": [cr, cg, cb, there],
                 "metallicFactor": r(metal),
@@ -219,7 +221,9 @@ impl Stuff {
         }
         if self.glass > 0. {
             ext.insert("KHR_materials_transmission".into(), json!({"transmissionFactor": r(self.glass)}));
-            if let Some(d) = self.depth {
+            // Of no depth it is a pane: light goes straight through.
+            if self.depth == Some(0.) {
+            } else if let Some(d) = self.depth {
                 ext.insert("KHR_materials_volume".into(), json!({"thicknessFactor": r(d.min(0.05)), "attenuationDistance": r(d), "attenuationColor": three(self.color.unwrap_or([1.; 3]))}));
             } else {
                 ext.insert("KHR_materials_volume".into(), json!({"thicknessFactor": 0.01}));

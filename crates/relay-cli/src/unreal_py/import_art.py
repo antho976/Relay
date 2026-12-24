@@ -493,7 +493,7 @@ SLOTS = {"color": "BaseColorMap", "normal": "NormalMap", "orm": "ORMMap", "glow"
 
 
 looked_over = set()  # the parents of ours that this run has held against DRAWN
-DRAWN = {"": "2", "Sheer": "2", "Glass": "2", "Leaf": "3", "Skin": "2", "Coat": "2", "Cloth": "3", "Hair": "1", "Cover": "2", "Plant": "1", "Water": "1", "Falls": "1", "Sky": "1"}  # raised when a graph changes, so that a game with an older one gets the new
+DRAWN = {"": "2", "Sheer": "2", "Glass": "2", "Leaf": "3", "Skin": "2", "Coat": "2", "Cloth": "3", "Hair": "3", "Cover": "3", "Plant": "1", "Water": "1", "Falls": "1", "Sky": "1"}  # raised when a graph changes, so that a game with an older one gets the new
 # What the first ones look like that nobody touched, from before they said which they are: plain, Skin, Coat, Leaf and
 # Cloth, as every version up to aae45cd94 drew them in 5.9.
 FIRST = {"b78f7309cbc012798fc3921196867ee3", "62f4e77df1035767755fd72f7ae70948", "bb4c1975c46e0fe340842ca53569ad60", "404018abf880d8020e7c3db484e6469a", "c7f6c5071cf2332a1d4e993df062ae72"}
@@ -547,7 +547,8 @@ def our_parent(way=""):
     m = load(path, "material") if asset_exists(path) else None
     if m is not None:
         drawn = tag(m, "RelayDrawn").split(" ")
-        if make in (drawn[0], drawn[0].split("g")[0]) or way not in DRAWN or path in looked_over:
+        lost = bool(tiles_new) and "g" in drawn[0]  # its tiles were deleted: it does not compile until it has the new ones
+        if make in (drawn[0], drawn[0].split("g")[0]) and not lost or way not in DRAWN or path in looked_over:
             return m
         looked_over.add(path)
         stands = drawing(m)
@@ -747,15 +748,36 @@ def special_ways(m, way, new, number, link, product, face, orm):
         # pins as other things: the normal is which way a hair runs, to its root, and metal is how light strays in it.
         m.set_editor_property("two_sided", True)
         m.set_editor_property("shading_model", M.MSM_HAIR)
-        # Which hair it is, in the third channel, tips it to and fro: so the shine breaks up from hair to hair.
-        half = new(unreal.MaterialExpressionSubtract, -700, 1700, const_b=0.5)
-        link(orm, "B", half, "A")
+        # A hair is finer than a pixel: so many pixels of a hundred as hairs cover, others in each frame, and what smooths
+        # the frames makes thin hair of it. A hard edge would make ribbons with holes.
+        m.set_editor_property("dither_opacity_mask", True)
+        m.set_editor_property("opacity_mask_clip_value", 0.5)
+        full = new(unreal.MaterialExpressionSaturate, -250, -450)
+        link(product(edit.get_material_property_input_node(m, P.MP_OPACITY_MASK), "", number("Density", 1.3, -300), "", -450), "", full, "")
+        edit.connect_material_property(full, "", P.MP_OPACITY_MASK)
+        # Which hair it is, told by how much rougher it is than the rest, tips it to and fro: so the shine breaks up from hair to hair.
+        half = new(unreal.MaterialExpressionSubtract, -700, 1700, const_b=2.5)
+        link(product(orm, "G", number("Apart", 4.2, 1750), "", 1750), "", half, "A")
         tipped = product(half, "", number("Uneven", 0.7, 1850), "", 1700)
+        # The third channel is how far across the picture it runs on its way down: round and round where there is a curl on it.
+        twice = new(unreal.MaterialExpressionMultiply, -1300, 1550, const_b=-2.0)
+        link(orm, "B", twice, "A")
+        across = new(unreal.MaterialExpressionAdd, -1150, 1550, const_b=1.0)
+        link(twice, "", across, "A")
+        rest = new(unreal.MaterialExpressionOneMinus, -950, 1600)
+        link(product(across, "", across, "", 1600), "", rest, "")
+        down = new(unreal.MaterialExpressionSquareRoot, -800, 1600)
+        link(rest, "", down, "")
+        up = new(unreal.MaterialExpressionMultiply, -650, 1600, const_b=-1.0)
+        link(down, "", up, "A")
+        flat = new(unreal.MaterialExpressionAppendVector, -500, 1600)
+        link(across, "", flat, "A")
+        link(up, "", flat, "B")
         runs = new(unreal.MaterialExpressionAppendVector, -300, 1700)
-        link(new(unreal.MaterialExpressionConstant2Vector, -500, 1600, r=0.0, g=-1.0), "", runs, "A")
+        link(flat, "", runs, "A")
         link(tipped, "", runs, "B")
         edit.connect_material_property(runs, "", P.MP_NORMAL)
-        edit.connect_material_property(number("Strays", 0.35, 2000), "", P.MP_METALLIC)
+        edit.connect_material_property(number("Strays", 0.6, 2000), "", P.MP_METALLIC)
         edit.connect_material_property(number("Shine", 0.5, 2150), "", P.MP_SPECULAR)
         rough = product(new(unreal.MaterialExpressionScalarParameter, -900, 2300, parameter_name="Spread", default_value=0.6), "", edit.get_material_property_input_node(m, P.MP_ROUGHNESS), "", 2300)
         edit.connect_material_property(rough, "", P.MP_ROUGHNESS)
@@ -763,7 +785,10 @@ def special_ways(m, way, new, number, link, product, face, orm):
         deep = new(unreal.MaterialExpressionLinearInterpolate, -300, 2600, const_a=1.0)
         link(orm, "R", deep, "B")
         link(number("Deep", 0.6, 2600), "", deep, "Alpha")
-        edit.connect_material_property(product(face, "", deep, "", 2600), "", P.MP_BASE_COLOR)
+        # And no two hairs are of quite one colour.
+        vary = new(unreal.MaterialExpressionAdd, -300, 2750, const_b=1.0)
+        link(product(half, "", number("Vary", 0.5, 2750), "", 2750), "", vary, "A")
+        edit.connect_material_property(product(product(face, "", deep, "", 2600), "", vary, "", 2700), "", P.MP_BASE_COLOR)
         custom_pins(m, new, link, number("Through", 0.6, 2450))
     return face
 
@@ -915,29 +940,18 @@ def instance(material, folder, body, path=None):
     over = mi.get_editor_property("base_property_overrides")
     blend = {"MASK": unreal.BlendMode.BLEND_MASKED, "BLEND": unreal.BlendMode.BLEND_TRANSLUCENT}.get(material["alpha"])
     for key, value in (("override_blend_mode", blend is not None), ("blend_mode", blend or unreal.BlendMode.BLEND_OPAQUE), ("override_two_sided", material["two_sided"]), ("two_sided", material["two_sided"]),
-                       ("override_opacity_mask_clip_value", material["alpha"] == "MASK"), ("opacity_mask_clip_value", material["cutoff"])):
+                       # Hair has no edge to cut at: its own material thins it.
+                       ("override_opacity_mask_clip_value", material["alpha"] == "MASK" and (material.get("special") or {}).get("kind") != "Hair"), ("opacity_mask_clip_value", material["cutoff"])):
         over.set_editor_property(key, value)
     mi.set_editor_property("base_property_overrides", over)
     if named is None and (material.get("special") or {}).get("kind") == "Skin":
         profile_for(mi, material["special"])
-    if (material.get("special") or {}).get("kind") == "Hair":
-        thick_from_afar(looks(material, folder)[1].get(SLOTS["color"]), material["cutoff"])
     edit.update_material_instance(mi)
     tag(mi, "RelaySays", said)
     tag(mi, "RelayOf", body)
     tag(mi, "RelayLooks", json.dumps(shown_by(mi, {"numbers": values, "maps": maps})))
     touch(mi)
     return mi
-
-
-def thick_from_afar(path, cutoff):
-    """Its smaller copies as full of hair as the picture is: else a strip thins out and is gone a few metres away."""
-    t = load(path) if path and asset_exists(path) else None
-    if t is None or t.get_editor_property("do_scale_mips_for_alpha_coverage"):
-        return
-    t.set_editor_property("do_scale_mips_for_alpha_coverage", True)
-    t.set_editor_property("alpha_coverage_thresholds", unreal.Vector4(0.0, 0.0, 0.0, cutoff))
-    touch(t)
 
 
 def shown_by(mi, looks):

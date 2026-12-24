@@ -1,5 +1,5 @@
 //! The picture hair cards share: hairs drawn as lines on it, each pixel with its colour, how much is there, how much
-//! light gets to it, whose hair it is and which way it leans.
+//! light gets to it, whose hair it is, which way it leans and which way it goes.
 
 use super::mix;
 use crate::tex::Kind;
@@ -21,8 +21,10 @@ pub struct Sheet {
     pub size: (usize, usize),
     color: Vec<V3>,
     there: Vec<f32>,
-    /// Light, hair, roughness, and the way out to the side.
-    more: Vec<[f32; 4]>,
+    /// Light, hair, roughness, the way out to the side, and how far across the picture it goes on its way down.
+    more: Vec<[f32; 5]>,
+    /// How long a pixel is over how wide, on the strip it is laid on.
+    pub long: f32,
     /// The light it gives itself; empty where none does.
     glow: Vec<V3>,
 }
@@ -74,14 +76,14 @@ impl Room {
 impl Sheet {
     pub fn new(size: (usize, usize)) -> Sheet {
         let n = size.0 * size.1;
-        Sheet { size, color: vec![[0.; 3]; n], there: vec![0.; n], more: vec![[1., 0.5, 0.5, 0.]; n], glow: Vec::new() }
+        Sheet { size, color: vec![[0.; 3]; n], there: vec![0.; n], more: vec![[1., 0.5, 0.5, 0., 0.]; n], long: 1., glow: Vec::new() }
     }
 
     /// Full of one colour before any hair is drawn.
     pub fn ground(&mut self, color: V3, light: f32) {
         self.color.fill(color);
         self.there.fill(1.);
-        self.more.fill([light, 0.5, 0.6, 0.]);
+        self.more.fill([light, 0.5, 0.6, 0., 0.]);
     }
 
     /// A piece of hair from `a` to `b`, `half` as wide as it is, over what is there; `much`: how much of what is behind it hides.
@@ -95,6 +97,8 @@ impl Sheet {
         let slope = if long > 1e-6 { (b[o] - a[o]) / long } else { 0. };
         // Wider along a row where it runs aslant.
         let half = half * (1. + slope * slope).sqrt();
+        // Which way it goes, whichever end is the first: a rod has none.
+        let run = { let (x, y) = (d[0], d[1] * self.long); let l = x.hypot(y).max(1e-9); if y < 0. || (y == 0. && x < 0.) { -x / l } else { x / l } };
         if self.glow.is_empty() && ink.glow != [0.; 3] { self.glow = vec![[0.; 3]; self.color.len()] }
         for i in (a[k].floor() as i32).max(0)..=(b[k].floor() as i32).min(size[k] - 1) {
             // The share of this row it is in: pieces that meet within one do not count twice.
@@ -112,8 +116,9 @@ impl Sheet {
                 (0..3).for_each(|x| self.color[at][x] = mix(self.color[at][x], ink.color[x], c));
                 if !self.glow.is_empty() { (0..3).for_each(|x| self.glow[at][x] = mix(self.glow[at][x], ink.glow[x], c)) }
                 let m = &mut self.more[at];
-                let lean = if down { ink.lean + 0.5 * (off / half.max(0.5)).clamp(-1., 1.) } else { ink.lean };
-                *m = [mix(m[0], ink.light, c), mix(m[1], ink.id, c), mix(m[2], ink.rough, c), mix(m[3], lean, c)];
+                // Each is round: from side to side it shines as a rod does, in a band across them all.
+                let lean = if down { ink.lean + 0.8 * (off / half.max(0.5)).clamp(-1., 1.) } else { ink.lean };
+                *m = [mix(m[0], ink.light, c), mix(m[1], ink.id, c), mix(m[2], ink.rough, c), mix(m[3], lean, c), mix(m[4], run, c)];
             }
         }
     }
@@ -121,18 +126,18 @@ impl Sheet {
     /// The colour of hair beside each gap, in it: what a smaller copy of the picture mixes in is hair too.
     pub fn fill(&mut self) {
         let (w, h) = self.size;
-        let mut all = ([0f32; 3], [0f32; 4], 0f32);
+        let mut all = ([0f32; 3], [0f32; 5], 0f32);
         let mut rows = Vec::with_capacity(h);
         for y in 0..h {
-            let mut r = ([0f32; 3], [0f32; 4], 0f32);
+            let mut r = ([0f32; 3], [0f32; 5], 0f32);
             for i in y * w..(y + 1) * w {
                 let t = self.there[i];
                 (0..3).for_each(|k| r.0[k] += self.color[i][k] * t);
-                (0..4).for_each(|k| r.1[k] += self.more[i][k] * t);
+                (0..5).for_each(|k| r.1[k] += self.more[i][k] * t);
                 r.2 += t;
             }
             (0..3).for_each(|k| all.0[k] += r.0[k]);
-            (0..4).for_each(|k| all.1[k] += r.1[k]);
+            (0..5).for_each(|k| all.1[k] += r.1[k]);
             all.2 += r.2;
             rows.push(r);
         }
@@ -142,11 +147,11 @@ impl Sheet {
             let t = (r.2 / (0.05 * w as f32)).min(1.);
             let of = |a: f32, b: f32| mix(b / all.2, if r.2 > 0. { a / r.2 } else { 0. }, t);
             let c: V3 = std::array::from_fn(|k| of(r.0[k], all.0[k]));
-            let m: [f32; 4] = std::array::from_fn(|k| if k == 3 { 0. } else { of(r.1[k], all.1[k]) });
+            let m: [f32; 5] = std::array::from_fn(|k| if k == 3 { 0. } else { of(r.1[k], all.1[k]) });
             for i in y * w..(y + 1) * w {
                 let s = self.there[i].min(1.);
                 (0..3).for_each(|k| self.color[i][k] = mix(c[k], self.color[i][k], s));
-                (0..4).for_each(|k| self.more[i][k] = mix(m[k], self.more[i][k], s));
+                (0..5).for_each(|k| self.more[i][k] = mix(m[k], self.more[i][k], s));
             }
         }
     }
@@ -165,7 +170,13 @@ impl Sheet {
         }
     }
 
-    /// Colour with its holes; the way out; and light, roughness and whose hair it is.
+    /// How much of the picture is hidden there, by its place in it as a mesh says that.
+    pub fn covers(&self, uv: [f32; 2]) -> f32 {
+        let (w, h) = self.size;
+        self.there[(((1. - uv[1]) * h as f32) as usize).min(h - 1) * w + ((uv[0] * w as f32) as usize).min(w - 1)]
+    }
+
+    /// Colour with its holes; the way out; and light, roughness, which is every hair's own, and which way it goes across.
     pub fn pictures(&self) -> Vec<(Kind, Arc<Vec<u8>>)> {
         use rayon::prelude::*;
         let side = self.size.0;
@@ -178,7 +189,7 @@ impl Sheet {
                     (Kind::Color, Arc::new(crate::tex::paint::png(&px, side, png::ColorType::Rgba)))
                 }
                 1 => {
-                    let px: Vec<u8> = (0..n).flat_map(|i| { let x = (self.more[i][3] * 0.8).clamp(-0.85, 0.85); unit([x, 0., (1. - x * x).sqrt()]).map(|x| b(x * 0.5 + 0.5)) }).collect();
+                    let px: Vec<u8> = (0..n).flat_map(|i| { let x = (self.more[i][3] * 0.8).clamp(-0.9, 0.9); unit([x, 0., (1. - x * x).sqrt()]).map(|x| b(x * 0.5 + 0.5)) }).collect();
                     (Kind::Normal, Arc::new(crate::tex::paint::png(&px, side, png::ColorType::Rgb)))
                 }
                 3 => {
@@ -187,7 +198,7 @@ impl Sheet {
                     (Kind::Glow, Arc::new(crate::tex::paint::png(&px, side, png::ColorType::Rgb)))
                 }
                 _ => {
-                    let px: Vec<u8> = (0..n).flat_map(|i| { let m = self.more[i]; [b(m[0]), b(m[2]), b(m[1])] }).collect();
+                    let px: Vec<u8> = (0..n).flat_map(|i| { let m = self.more[i]; [b(m[0]), b(m[2] * (0.8 + 0.4 * m[1])), b(m[4] * 0.5 + 0.5)] }).collect();
                     (Kind::Orm, Arc::new(crate::tex::paint::png(&px, side, png::ColorType::Rgb)))
                 }
             }

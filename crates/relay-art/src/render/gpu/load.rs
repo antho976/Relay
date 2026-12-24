@@ -150,7 +150,8 @@ struct Mat {
     other: V3,
     cover: u32,
     water: u32,
-    pad: [u32; 3],
+    strips: u32,
+    pad: [u32; 2],
 }
 
 #[repr(C)]
@@ -294,7 +295,7 @@ fn named(job: &Job) {
             let Material {
                 name: _, color: _, color_map: _, alpha: _, holes: _, metal: _, rough: _, orm_map: _, normal_map: _, emit: _, emit_map: _, coat: _, coat_rough: _, glass: _, ior: _, shine: _,
                 thin: _, absorb: _, soft: _, over: _, sheen: _, wear: _, dirt: _, tint: _, guessed: _, table: _,
-                grain: _, other: _, cover: _, water: _,
+                grain: _, other: _, cover: _, water: _, strips: _,
             } = m;
         }
     }
@@ -333,9 +334,9 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
     let mut going = Going::new(job.moments.len());
     let mut tiles = 0u64;
     // What is there many times comes after all that is there once, as in [`crate::render::scene`]: its own triangles are where
-    // they are in the thing itself, and nothing of it is a light or goes about.
+    // they are in the thing itself, and a few lamps on it are left to luck, and nothing of it goes about.
     let mid = job.moments[job.moments.len() / 2];
-    let mut twins = 0u32;
+    let (mut twins, mut lamps) = (0u32, 0);
     for (i, t) in [true, false].iter().flat_map(|once| mid.iter().enumerate().filter(move |t| t.1.many.is_empty() == *once)) {
         let once = t.many.is_empty();
         let xf = if once { t.xf } else { Xf::IDENTITY };
@@ -380,6 +381,14 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
                 notes.push(format!("{} has a picture and its mesh no UVs: one point of it colours all", o.name));
             }
             let glow = o.mean_emit();
+            if !once && glow.iter().any(|g| *g > 0.) {
+                // The processor aims for each lamp of each of them ([`crate::render::lamps`]); here they would be met by luck, and leave specks.
+                let lit = (0..faces).filter(|f| of(*f) == k).map(corners).map(|c| Lit { tri: 0, corners: c, area: size(&c) / 2. }).filter(|l| l.area > 0.).collect();
+                lamps += crate::render::lamps::apart(lit, 256).len() * t.many.len();
+                if lamps > 8 {
+                    return Err(format!("it has {lamps} lamps and more on things that are there many times"));
+                }
+            }
             if once && glow.iter().any(|g| *g > 0.) {
                 let (lit, at): (Vec<Lit>, Vec<[u32; 2]>) = (0..faces).filter(|f| of(*f) == k).map(|f| (f, corners(f))).filter(|(_, c)| size(c) > 0.).enumerate().map(|(i, (f, c))| (Lit { tri: i as u32, corners: c, area: size(&c) / 2. }, [insts.len() as u32, f as u32])).unzip();
                 if !lit.is_empty() {
@@ -395,6 +404,7 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
             // Nothing painted: no stain, no wear.
             own.iter_mut().for_each(|m| (m.tint, m.wear, m.dirt) = (false, None, None));
         }
+        if let Some(h) = job.hair.filter(|_| once) { h.name(own.iter_mut()) }
         for o in &own {
             let mut laid = |l: Option<&Laid>| l.map_or(Ok(NONE), |l| pic(store, gpu, l));
             let pics = [laid(o.color_map.as_ref())?, laid(o.orm_map.as_ref())?, laid(o.normal_map.as_ref().map(|n| &n.0))?, laid(o.emit_map.as_ref())?];
@@ -409,8 +419,8 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
             mats.push(Mat {
                 color: o.color, alpha: o.alpha, emit: o.emit, metal: o.metal, absorb: o.absorb, rough: o.rough, sheen: o.sheen, soft: o.soft,
                 wear: o.wear.unwrap_or_default(), coat: o.coat, dirt: o.dirt.unwrap_or_default(), coat_rough: o.coat_rough, glass: o.glass, ior: o.ior, shine: o.shine, over: o.over,
-                flags: match o.holes { Holes::None => 0, Holes::Cut(_) => 1, Holes::Blend => 2 } | bit(o.thin, 4) | bit(o.tint, 8) | bit(o.wear.is_some(), 16) | bit(o.dirt.is_some(), 32) | bit(o.other.is_some(), 64) | bit(o.water.as_ref().is_some_and(|w| w.falls), 128),
-                cut: if let Holes::Cut(at) = o.holes { at } else { 0. }, bumpy: o.normal_map.as_ref().map_or(0., |n| n.1), group: NONE, pics, table, table_ior, grain, grain_by, other: o.other.unwrap_or_default(), cover, water, pad: [0; 3],
+                flags: match o.holes { Holes::None => 0, Holes::Cut(_) => 1, Holes::Blend => 2 } | bit(o.thin, 4) | bit(o.tint, 8) | bit(o.wear.is_some(), 16) | bit(o.dirt.is_some(), 32) | bit(o.other.is_some(), 64) | bit(o.water.as_ref().is_some_and(|w| w.falls), 128) | bit(o.pane(), 256),
+                cut: if let Holes::Cut(at) = o.holes { at } else { 0. }, bumpy: o.normal_map.as_ref().map_or(0., |n| n.1), group: NONE, pics, table, table_ior, grain, grain_by, other: o.other.unwrap_or_default(), cover, water, strips: o.strips.and_then(|s| s.kind).unwrap_or(NONE), pad: [0; 2],
             });
         }
         // Faces that rays have to ask about lie in a part of the tree of their own: the rest cost no questions.
@@ -482,7 +492,7 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
         s.flags |= on::ASKS;
     }
 
-    // The brightest are aimed for one by one; past the room there is, a path finds the rest itself.
+    // What glows is aimed for by its material, the brightest first; past the room there is, a path finds the rest itself.
     let mut groups: Vec<(usize, Group, Vec<[u32; 2]>)> = glows.into_iter().map(|(k, g, l, at, far)| {
         let mut g = Group::new(g, l);
         if !far.is_empty() {
@@ -532,7 +542,7 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
     // Hair is the last of all.
     let last = trees.len() + going.all.len() * going.steps as usize;
     let mut tlas = device.create_tlas(&wgpu::CreateTlasDescriptor { label: None, flags: F::PREFER_FAST_TRACE, update_mode: U::Build, max_instances: (last + 1) as u32 });
-    if let Some(h) = hair.as_ref().filter(|h| h.grown) {
+    if let Some(h) = hair.as_ref().filter(|h| h.grown && !h.none()) {
         if let Some(slot) = tlas.get_mut_single(last) {
             *slot = Some(h.instance(store));
         }

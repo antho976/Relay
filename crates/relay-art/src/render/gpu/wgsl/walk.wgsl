@@ -32,14 +32,19 @@ fn asked(inst: u32, geo_part: u32, prim: u32, far: f32, bary: vec2f) -> Met {
 }
 
 /// Whether a ray stops at a triangle it meets.
+/// Strips of hair let by what comes from a hair: how much there is on its way is reckoned.
+var<private> past_hair: bool;
+
 fn stops(m: Met, d: vec3f, kind: u32, only: u32, pick: f32) -> bool {
     if kind == OWN { return m.mat == only; }
     if (mats[m.mat].flags & HOLES) == 0u { return true; }
+    let hair = HAIRY && mats[m.mat].strips != NONE;
+    if hair && past_hair { return false; }
     var s = 1.;
     if mats[m.mat].over > 0. { s = slant(m.inst, m.face, d); }
     let a = there_on(m, uv_at(m), breadth(m.t), s);
     // The eye sees thin cloth and what is behind it: nothing is left to chance.
-    if kind == EYES && mats[m.mat].over > 0. { return a > 0.; }
+    if kind == EYES && mats[m.mat].over > 0. && !hair { return a > 0.; }
     // Its own chance for each face, so two sheets of leaves do not fail together.
     return a >= 1. || a > fract(pick + part(tri_id(m.inst, m.face) * 0x9e3779b9u));
 }
@@ -114,13 +119,14 @@ var<private> in_glass: vec3f;
 fn passes(m: Met, d: vec3f, caustics: bool) -> bool {
     let mat = m.mat;
     if mats[mat].glass <= 0. && (mats[mat].flags & HOLES) == 0u { open.left = vec3f(0.); return false; }
+    if HAIRY && past_hair && mats[mat].strips != NONE { return true; }
     let uv = uv_at(m);
     let lets_through = mats[mat].glass > 0. && !caustics;
     var lets = vec3f(0.);
     var s = 1.;
     if lets_through || mats[mat].over > 0. { s = slant(m.inst, m.face, d); }
     if lets_through {
-        open.glass = true;
+        if (mats[mat].flags & PANE) == 0u { open.glass = true; }
         var once = fresnel(s, mats[mat].ior);
         var color = mats[mat].color;
         if mats[mat].pics.x != NONE { color = clamp(color * pic(mats[mat].pics.x, uv, true).xyz, vec3f(0.), vec3f(1.)); }
@@ -567,7 +573,8 @@ fn sent(b: Bounce, aims: bool, clear: bool) {
     }
     if b.glass && clear {
         // Still the same look, or the same aim, gone on through it.
-        t.flags = select(t.flags & ~THROUGH, t.flags | THROUGH, is(LAST));
+        // Past a flat pane that finds what aiming does, and they share it.
+        if on || (mats[p.mat].flags & PANE) == 0u { t.flags = select(t.flags & ~THROUGH, t.flags | THROUGH, is(LAST)); }
         if on { t.flags &= ~EYE; }
     } else {
         t.flags &= ~(EYE | THROUGH | LAST | LAST_N);
@@ -585,6 +592,67 @@ fn sent(b: Bounce, aims: bool, clear: bool) {
     }
     t.o = start(way);
     t.d = way;
+}
+
+/// The hair a strip shows where it was met: it goes the way it is painted, round as the strip is, and which part of its width
+/// was met no picture is fine enough to say.
+fn strip_at(m: Met, d: vec3f) -> Shade {
+    let geo = insts[m.inst].id.x;
+    let k = corners_of(m.inst, m.face);
+    let tri = tri_now(m.inst, m.face);
+    let e1 = tri.b - tri.a;
+    let e2 = tri.c - tri.a;
+    let uvs = uvs_of(geo, k);
+    let w = 1. - m.u - m.v;
+    let uv = uvs.a * w + uvs.b * m.u + uvs.c * m.v;
+    let got = made_of(m.mat, uv, vec3f(1.), 1.5, 0., FAR);
+    let face = unit(cross(e1, e2));
+    var n = face;
+    if geos[geo].normal != NONE {
+        let q = ways_now(m.inst, m.face, k);
+        n = unit(select(face, q.a, dot(q.a, face) > 0.02) * w + select(face, q.b, dot(q.b, face) > 0.02) * m.u + select(face, q.c, dot(q.c, face) > 0.02) * m.v);
+    }
+    let d1 = uvs.b - uvs.a;
+    let d2 = uvs.c - uvs.a;
+    let det = d1.x * d2.y - d2.x * d1.y;
+    var way = vec3f(0., 0., -1.);
+    if abs(det) > 1e-20 {
+        // Its picture's way across, and down it from the root on.
+        let a = unit((e1 * d2.y - e2 * d1.y) * sign(det));
+        let b = unit((e1 * d2.x - e2 * d1.x) * sign(det));
+        var x = 0.;
+        if mats[m.mat].pics.y != NONE { x = clamp(pic(mats[m.mat].pics.y, uv, false).z * 2. - 1., -1., 1.); }
+        way = a * x + b * sqrt(1. - x * x);
+    }
+    way = unit(way - n * dot(way, n));
+    lies(hair_at(2u) + mats[m.mat].strips * KIND, clamp(got.s.color, vec3f(0.003), vec3f(0.95)), way, clamp(one() * 2. - 1., -0.999, 0.999), PAINTED, tri.a + e1 * m.u + e2 * m.v, d);
+    return Shade(got.s.color, emits(m.mat, uv));
+}
+/// How thick a hair is that is painted on a strip, metres.
+const PAINTED = 45e-6;
+
+/// A hair met, `hs`: what it shows by itself, before its light is aimed for.
+fn comb(l: Shade, d: vec3f) {
+    p.at = hs.at;
+    comb_dims = t.bounced > 0u;
+    var c = l.color * t.keep;
+    if most(l.glow) > 0. {
+        let g = t.keep * l.glow;
+        out.light += select(g, dimmed(g, limit()), comb_dims);
+        if is(EYE) {
+            out.glow += g / max(most(l.glow), 1.);
+            c = min(c + t.keep * min(l.glow, vec3f(1.)), vec3f(1.));
+        }
+    }
+    if !is(TOLD) {
+        t.flags |= TOLD;
+        out.color += c;
+        out.normal += hs.b * t.tells;
+        out.hair += eye_along(hs.a, d) * t.tells;
+    }
+    comb_turn = 0u;
+    comb_aims = select(1u, 2u, is(EYE));
+    what = COMB;
 }
 
 /// What a step does once its light has been aimed for.
@@ -617,6 +685,7 @@ fn step() {
         kind = OWN;
     }
     var hit = Met(false, FAR, 0., 0., 0u, 0u, 0u);
+    if HAIRY { past_hair = what == WALK && is(COMBED); }
     if what <= WANDER { hit = met(o, d, far, kind, under_mat); }
 
     // What is aimed for from, and what comes after.
@@ -693,28 +762,8 @@ fn step() {
             dims = true;
             after = EVENLY;
         } else if HAIRY && strand.ok {
-            let l = strand_at(strand, o + d * gone, d);
-            p.at = hs.at;
-            comb_dims = t.bounced > 0u;
             if is(FIRST) { out.subject = 1.; t.flags &= ~FIRST; }
-            var c = l.color * t.keep;
-            if most(l.glow) > 0. {
-                let g = t.keep * l.glow;
-                out.light += select(g, dimmed(g, limit()), comb_dims);
-                if is(EYE) {
-                    out.glow += g / max(most(l.glow), 1.);
-                    c = min(c + t.keep * min(l.glow, vec3f(1.)), vec3f(1.));
-                }
-            }
-            if !is(TOLD) {
-                t.flags |= TOLD;
-                out.color += c;
-                out.normal += hs.b * t.tells;
-                out.hair += eye_along(hs.a, d) * t.tells;
-            }
-            comb_turn = 0u;
-            comb_aims = select(1u, 2u, is(EYE));
-            what = COMB;
+            comb(strand_at(strand, o + d * gone, d), d);
         } else if floor_ {
             let at = o + d * gone;
             if is(EYE) || (is(PAST) && !has(SEE_WORLD)) {
@@ -752,6 +801,10 @@ fn step() {
             }
             lit(see_world(d) * w);
             return;
+        } else if HAIRY && mats[hit.mat].strips != NONE {
+            // A strip of hair is lit as the hair it shows.
+            if is(FIRST) { out.subject = select(0., 1., (insts[hit.inst].id.w & SUBJECT) != 0u); t.flags &= ~FIRST; }
+            comb(strip_at(hit, d), d);
         } else {
             meet(hit, breadth(t.gone) + t.apart);
             let flags = insts[hit.inst].id.w;
@@ -958,6 +1011,7 @@ fn step() {
         }
         if after == LOOK { from_ = off(p.at, p.ng); }
         if most(much) > 0. {
+            if HAIRY { past_hair = after == COMBS; }
             var lets = unblocked(from_, way, reaches, has(CAUSTICS) && after != LOOK);
             if HAIRY && after != COMBS && most(lets.left) > 0. { lets.left *= hair_shade(from_, way, reaches); }
             if AIRY && most(lets.left) > 0. && has(HAZE) && !all_round { lets.left *= air_lets(select(from_, p.at, after == COMBS), way, reaches); }

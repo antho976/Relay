@@ -106,6 +106,25 @@ fn step(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3. - 2. * t)
 }
 
+fn smooth_at(p: V3, wide: f32, seed: u32, k: u32) -> f32 {
+    noise::smooth(mul(p, 1. / wide), seed.wrapping_add(k), [0; 3])
+}
+
+/// The rings that drops make on water that stands, one in each square: which way its face leans there.
+fn ringed(p: V3, seed: u32) -> V3 {
+    const CELL: f32 = 0.17;
+    let at = [(p[0] / CELL).floor(), (p[1] / CELL).floor()];
+    // A number of each square's own, by the noise that all who draw this have.
+    let own = |k: f32| { let x = noise::smooth([at[0] * 0.731 + k, at[1] * 0.617 - k, 0.5], seed.wrapping_add(73), [0; 3]) * 19.7; x - x.floor() };
+    let age = own(0.);
+    let mid = [(at[0] + 0.35 + 0.3 * own(3.1)) * CELL, (at[1] + 0.35 + 0.3 * own(7.7)) * CELL];
+    let d = [p[0] - mid[0], p[1] - mid[1]];
+    let r = d[0].hypot(d[1]).max(1e-4);
+    let off = (r - age * 0.055) / 0.0075;
+    let high = 0.34 * (1. - age) * (-off * off * 0.5).exp() * (off * 2.2).sin();
+    [d[0] / r * high, d[1] / r * high, 0.]
+}
+
 fn mix(a: V3, b: V3, t: f32) -> V3 {
     std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t)
 }
@@ -285,7 +304,29 @@ impl Cover {
             color = mul(color, 1. - 0.45 * k);
             rough += (0.30 - rough) * 0.75 * k;
         }
+        let mut least = 0.12;
+        if let Some(rain) = c.rain.map(|r| r as f32).filter(|r| *r > 0.) {
+            // What faces the sky is wet through, and a wall down which it runs nearly so; what is rough drinks and darkens.
+            let k = (rain * 1.6).min(1.) * step(-0.55, 0.45, n[2] + 0.25 * a);
+            color = mul(color, 1. - 0.52 * k * rough.clamp(0.2, 1.));
+            rough += (0.24 - rough) * 0.70 * k;
+            // The film on it lies smoother than what it is on.
+            lean = mul(lean, 1. - 0.45 * k);
+            let level = step(0.90, 0.985, n[2]);
+            if level > 0. {
+                // It stands in the joints first, then in the hollows, then wide.
+                let pool = 0.80 * smooth_at(p, 2.7, seed, 71) + 0.35 * smooth_at(p, 0.75, seed, 72);
+                let deep = 0.5 - ((open - 0.55) / 0.45).clamp(0., 1.);
+                let water = step(0., 0.13, pool + 0.62 * deep + 0.5 * marks[1] + 1.5 * (rain - 0.86)) * level;
+                if water > 0. {
+                    color = mul(color, 1. - 0.45 * water);
+                    rough += (0.035 - rough) * water;
+                    lean = mix(lean, ringed(p, seed), water);
+                    least = 0.12 - 0.09 * water;
+                }
+            }
+        }
         let ns = if far { n } else { unit(add(n, lean)) };
-        Lies { color: color.map(|x| x.clamp(0.002, 0.92)), rough: rough.clamp(0.12, 1.), ns }
+        Lies { color: color.map(|x| x.clamp(0.002, 0.92)), rough: rough.clamp(least, 1.), ns }
     }
 }

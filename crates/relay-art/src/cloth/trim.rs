@@ -710,7 +710,7 @@ pub fn extra(e: &Extra, trim: Option<&Trim>, l: &Laid, files: &Files) -> Result<
         Extra::Zip { w } => zip(&s, *w as f32),
         Extra::Belt { w, t } => belt(&s, &Body::of(l.wear, files)?, *w as f32, *t as f32, over),
         Extra::Buckle { w } => buckle(&s, &Body::of(l.wear, files)?, *w as f32, over),
-        Extra::Row(_) | Extra::Ribbon(_) => Err("this goes on by the cloth's own flat pattern".into()),
+        Extra::Row(_) | Extra::Ribbon(_) | Extra::Strap(_) => Err("this goes on by the cloth's own flat pattern".into()),
     }
 }
 

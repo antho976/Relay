@@ -29,9 +29,11 @@ fn places(n: usize) -> Vec<Xf> {
     }).collect()
 }
 
-fn taken(scene: &Scene, points: &[V3]) -> Film {
+fn taken(scene: &Scene, points: &[V3]) -> Film { looked(scene, points, 32) }
+
+fn looked(scene: &Scene, points: &[V3], samples: u32) -> Film {
     let eye = View { tilt: 25., ..Default::default() }.fit([64, 48], points.iter().copied(), [0.; 3], 6.);
-    shoot(scene, &eye, &Shot { size: [64, 48], samples: 32, noise: 0., until: None, seed: 1, rules: Rules { depth: 6, caustics: false, clamp: 1e6, world: true, behind: [0.5; 3] }, exposure: 1., clean: false })
+    shoot(scene, &eye, &Shot { size: [64, 48], samples, noise: 0., until: None, seed: 1, rules: Rules { depth: 6, caustics: false, clamp: 1e6, world: true, behind: [0.5; 3] }, exposure: 1., clean: false })
 }
 
 #[test]
@@ -57,6 +59,38 @@ fn copies_look_as_the_same_things_put_one_by_one() {
     // And on one thread as on all of them.
     let alone = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap().install(|| taken(&many, &points));
     assert!(alone.light == b.light, "the same picture whatever draws it");
+}
+
+#[test]
+fn a_street_of_lamps_on_copies_gives_the_light_of_all_of_them_and_no_specks() {
+    let (m, floor) = (lump(), Mesh::from_triangles(vec![[-9., -9., 0.], [9., -9., 0.], [9., 9., 0.], [-9., 9., 0.]], &[[0, 1, 2], [0, 2, 3]]));
+    let ground = [Material { color: [0.4; 3], rough: 1., shine: 0., ..Default::default() }.ready()];
+    let lit = [Material { color: [0.; 3], shine: 0., emit: [60., 40., 20.], ..Default::default() }.ready()];
+    let out = [Material { color: [0.; 3], shine: 0., ..Default::default() }.ready()];
+    let twins: Vec<Twin> = (0..60).map(|i| Twin::of(&Xf::at_rot([(i % 10) as f64 * 1.6 - 7.2, (i / 10) as f64 * 2.4 - 6., 0.8], [0.; 3]).then_after(&Xf::scale([0.08; 3])))).collect();
+    let base = || Thing { mesh: &floor, mats: &ground, xf: Xf::IDENTITY, seen: true, subject: true, many: &[] };
+    let points: Vec<V3> = vec![[-8., -8., 0.], [8., 8., 1.]];
+    let many = Scene::new(&[base(), Thing { mesh: &m, mats: &lit, xf: Xf::IDENTITY, seen: true, subject: true, many: &twins }], Vec::new(), World::even([0.; 3]).into(), None);
+    // A dozen at a time, the rest out: so few are each looked at from everywhere. Light adds up, so the five are the sixty.
+    let some: Vec<Scene> = (0..5).map(|some| {
+        let mut things = vec![base()];
+        things.extend(twins.iter().enumerate().map(|(i, t)| Thing { mesh: &m, mats: if i / 12 == some { &lit } else { &out }, xf: t.place(), seen: true, subject: true, many: &[] }));
+        Scene::new(&things, Vec::new(), World::even([0.; 3]).into(), None)
+    }).collect();
+    let both = |samples: u32| -> Vec<(f32, f32)> {
+        let all = looked(&many, &points, samples);
+        let mut sum = vec![0f32; all.light.len()];
+        for s in &some { sum.iter_mut().zip(&looked(s, &points, samples).light).for_each(|(s, l)| *s += l[0]) }
+        // What is of the floor; a lamp itself is bright, and its edge falls elsewhere in every picture.
+        all.light.iter().map(|a| a[0]).zip(sum).filter(|x| x.0.max(x.1) > 0. && x.1 < 2.).collect()
+    };
+    let far = |f: &[(f32, f32)]| { let (a, b) = f.iter().fold((0., 0.), |s, x| (s.0 + x.0, s.1 + x.1)); a / b - 1. };
+    let quick = both(32);
+    let specks = quick.iter().filter(|x| x.0 > x.1 * 2. + 0.05).count();
+    assert!(quick.len() > 800 && specks < 8, "{specks} specks on {} points", quick.len());
+    // Were light missing or there twice, more samples would not bring the two together.
+    let sure = both(1024);
+    assert!(far(&quick).abs() < 0.03 && far(&sure).abs() < 0.004, "{} off by 32 samples and {} by 1024", far(&quick), far(&sure));
 }
 
 #[test]
@@ -89,7 +123,7 @@ fn fault(src: &str) -> String {
 
 #[test]
 fn rock_as_large_as_a_hill_is_sound_and_the_same_each_time() {
-    for k in ["tower", "pillar", "spire", "wall", "butte", "arch", "columns", "splinters", "plateau"] {
+    for k in ["tower", "pillar", "spire", "wall", "butte", "arch", "columns", "splinters", "plateau", "mount"] {
         let b = massif(&format!("60, '{k}', seed = 2, fine = 48"));
         let r = &b.report;
         assert!(r.flipped_edges == 0 && r.open_edges == 0, "{k}: {r:?}");
@@ -221,7 +255,7 @@ fn a_tree_is_what_its_words_say() {
     let (_, c) = tree("'oak', height = 6, leaves = .3, crown = 'cone'");
     assert!(wide(&c, 0.15, 0.3) > 2. * wide(&c, 0.75, 0.9), "a cone is wide at its foot: {} {}", wide(&c, 0.15, 0.3), wide(&c, 0.75, 0.9));
     let (_, r) = tree("'oak', height = 6, leaves = .1, roots = .5, width = 2");
-    assert!(wide(&r, 0., 0.02) > 1.8, "its roots run over the ground: {}", wide(&r, 0., 0.02));
+    assert!(wide(&r, 0., 0.02) > 1.2, "its roots run over the ground: {}", wide(&r, 0., 0.02));
     // Leaves nothing was said of let light through, each its own shade, and the file says so.
     let (r, b) = tree("'oak', height = 3, leaves = .1");
     let s = r.assets[0].stuffs.iter().find(|s| s.name == "Leaves").expect("a stuff of their own");

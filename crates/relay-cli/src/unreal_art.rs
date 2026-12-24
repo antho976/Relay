@@ -258,7 +258,7 @@ fn special(material: &Value, deep: impl FnOnce() -> Option<(f64, f64)>, sways: i
     Some(if own["hair"].is_object() {
         // Wet hair throws more back and lets less through.
         let (wet, shine) = (number(&own["hair"]["wet"], 0.), number(&own["hair"]["shine"], 1.));
-        json!({"kind": "Hair", "Shine": number(&json!((0.5 * shine + 0.3 * wet).clamp(0., 1.)), 0.5), "Through": number(&json!(0.6 - 0.35 * wet), 0.6)})
+        json!({"kind": "Hair", "Shine": number(&json!((0.5 * shine + 0.3 * wet).clamp(0., 1.)), 0.5), "Through": number(&json!(0.6 - 0.35 * wet), 0.6), "Apart": number(&json!(2.5 / number(&own["hair"]["rough"], 0.6).max(0.05)), 4.2)})
     } else if number(&glass["transmissionFactor"], 0.) > 0. {
         // Only one with a depth bends what is behind it. How deep it says is a word for all: the thing itself has it.
         let inside = &more["KHR_materials_volume"];

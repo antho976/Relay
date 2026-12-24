@@ -284,7 +284,7 @@ impl<'a> Combing<'a> {
         let tied = knot && !wisp && self.head.place("top", seed.at) + s.tied > 0.5 + 0.5 * (1. - s.tied);
         let mut most = 0;
         // Off a parting it stands up at once, and falls from there.
-        let rises = if s.comb == Comb::Part { 2.6 } else { 4.5 };
+        let rises = if s.comb == Comb::Part { 3.4 } else { 4.5 };
         if knot { long = 60. * cm }
         if wisp {
             group += WISP * (i + 1);

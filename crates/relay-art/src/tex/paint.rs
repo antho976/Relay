@@ -389,7 +389,7 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
         let uses: Vec<bool> = ask.layers.iter().map(|l| l.as_ref().is_some_and(|l| l.iter().any(|l| { let mut any = false; asked(l, &mut |o, k| any |= k == r && o == of); any }))).collect();
         let slot = body.u32s("mat");
         let tris: Vec<[u32; 3]> = (0..body.faces()).filter(|f| slot.is_none_or(|s| uses.get(s[*f] as usize).copied().unwrap_or(false))).flat_map(|f| { let v = body.face_verts(f); (1..v.len().max(2) - 1).map(|k| [v[0], v[k], v[k + 1]]).collect::<Vec<_>>() }).collect();
-        scene.strewn.push((of.clone(), r, of.strew(r, &body.positions, &tris)));
+        if r == super::hide::NAP { scene.naps.push((of.clone(), of.nap(&body.positions, &tris, px))) } else { scene.strewn.push((of.clone(), r, of.strew(r, &body.positions, &tris))) }
     }
     let mut notes = Vec::new();
     // Which faces wear a line: those whose material's coats ask for it.

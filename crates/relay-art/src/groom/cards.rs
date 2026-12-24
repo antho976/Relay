@@ -49,12 +49,31 @@ pub struct Cards {
 }
 
 /// Different pictures of a lock; and of fur that is not all of one colour.
-const TILES: usize = 15;
+const TILES: usize = 21;
 const TONED: usize = 32;
 /// Fur shorter than this, in its centimetres, is the skin's own picture in a game: strips of it are only where it is longer.
-const TALL: f32 = 1.5;
+const TALL: f32 = 2.8;
+
+/// How wide a strip of fur is so far along, beside a plain one.
+fn point(v: f32) -> f32 { mix(0.80, 1.1, ease(v / 0.12)) * mix(1., 0.80, ease((v - 0.5) / 0.5)) }
+
+/// Small locks drawn on a strip of fur, each with a point of its own: one point to a strip is a feather.
+const POINTS: usize = 5;
+
+/// Where a hair that grows so far across a strip of fur ends, as a share of the strip, and the middle of the lock it goes to.
+fn pointed(seed: u32, mid: u32, root: f32) -> (f32, f32) {
+    let k = (((root * 0.5 + 0.5) * POINTS as f32) as usize).min(POINTS - 1) as u32;
+    let own = |i: u32| luck(seed, mid * POINTS as u32 + k, i);
+    (0.58 + 0.42 * own(96), (k as f32 + 0.5 + 0.5 * (own(97) - 0.5)) / POINTS as f32 * 2. - 1. + 0.25 * (own(98) - 0.5))
+}
+
+/// What the hairs of a strip are: of the mass, some that go beside it, or short fine ones where it begins. Under the mass
+/// lie a few wide full ones, so that between its strips one sees hair and not what is behind the head.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Of { Mass, Under, Loose, Short }
 
 /// Hairs that go on one strip.
+#[derive(Clone)]
 struct Lock {
     line: Vec<V3>,
     side: Vec<V3>,
@@ -68,9 +87,22 @@ struct Lock {
     mid: u32,
     /// The colour of its hairs, where each has its own.
     tone: V3,
-    /// Of a few hairs that go beside the rest.
-    fly: bool,
+    of: Of,
+    /// Out of the head, across the way it goes: what light is reckoned by, for a flat strip stands for round hair.
+    out: Vec<V3>,
+    /// What share of it lies before the middle of its roots: they do not all begin at one line.
+    lead: f32,
 }
+
+impl Lock {
+    fn mean(&self) -> f32 { self.wide.iter().sum::<f32>() / self.wide.len() as f32 }
+
+    /// By what a picture suits it: hairs drawn for a strip twice as wide would be twice as thick on it.
+    fn like(&self) -> V3 { [self.mean().max(1e-6).ln(), 0.7 * self.dense.max(1e-6).ln(), if self.streak { 6. } else { 0. }] }
+}
+
+/// Pictures of one kind of strip: the first of them, and what each was drawn for.
+struct Set { of: Of, first: usize, like: Vec<V3> }
 
 /// Hairs woven or twisted to one rope.
 struct Rope {
@@ -124,8 +156,13 @@ impl Groom {
 
     fn roped(&self) -> bool { self.style.rope > 0. }
 
-    /// How often a curl goes round.
-    fn turns(&self) -> f32 {
+    /// Curls too close for a strip to follow: it goes along the middle of them, and they are on its picture.
+    fn baked(&self) -> bool { self.style.curl[0] > 0. && self.style.curl[1] < 3. }
+
+    /// How often a strip goes round with its curl.
+    fn turns(&self) -> f32 { if self.baked() { 0. } else { self.spins() } }
+
+    fn spins(&self) -> f32 {
         let s = &self.style;
         if s.curl[0] > 0. { s.long * (1. - s.curls) / s.curl[1] } else { 0. }
     }
@@ -152,6 +189,15 @@ impl Groom {
         }
     }
 
+    fn of(&self, r: &super::Root) -> Of {
+        let s = &self.style;
+        // What hangs in the face is a few hairs by themselves.
+        if s.is_scalp() && !matches!(s.comb, Comb::Rows) && self.side[r.by[0] as usize] >= super::comb::WISP { return Of::Loose }
+        if !r.loose { Of::Mass } else if !s.is_scalp() || r.long * s.long > f32::min(4., 0.5 * s.long) { Of::Loose } else { Of::Short }
+    }
+
+    fn has(&self, r: &super::Root, kind: Of) -> bool { let own = self.of(r); own == kind || kind == Of::Under && own == Of::Mass }
+
     /// The same for a coat all over a body: thousands of locks alike, each put with those that grow beside it.
     fn beside(&self, many: usize) -> Vec<u32> {
         let all = &self.locks[1];
@@ -171,16 +217,23 @@ impl Groom {
         of
     }
 
-    /// Which strips hairs go on: small locks that start, go and end near each other.
-    fn sorted(&self, p: &Posed, many: usize) -> Vec<u32> {
+    /// Which strips hairs of one kind go on: small locks that start, go and end near each other. `u32::MAX`: it has none of it.
+    fn sorted(&self, p: &Posed, many: usize, kind: Of) -> Vec<u32> {
         let locks = self.lines(p);
         let n = p.n;
         let all = self.locks[1].len();
+        let mut on: Vec<u32> = (0..all as u32).collect();
+        if kind != Of::Mass {
+            let mut has = vec![false; all];
+            self.roots.iter().filter(|r| self.has(r, kind)).for_each(|r| has[r.lock[1] as usize] = true);
+            on.retain(|i| has[*i as usize]);
+            if on.is_empty() { return vec![u32::MAX; all] }
+        }
         // Each brow has its own, and each lid.
         let apart = matches!(self.style.comb, Comb::Brow | Comb::Lash);
-        let many = many.max(if apart { 8 } else { 1 }).min(all.max(1));
+        let many = many.max(if apart { 8 } else { 1 }).min(on.len().max(1));
         if self.varied && all > 5_000 { return self.beside(many) }
-        if (self.style.curl[0] > 0. || self.waves() > 0.) && self.locks[0].len() * 3 <= many * 2 {
+        if kind == Of::Mass && (self.style.curl[0] > 0. || self.waves() > 0.) && self.locks[0].len() * 3 <= many * 2 {
             // What goes its own way round and round has strips of its own: of a curl one behind the other, else side by side.
             let mut own: Vec<Vec<u32>> = vec![Vec::new(); self.locks[0].len()];
             self.locks[1].iter().enumerate().for_each(|(i, r)| own[r.lock[0] as usize].push(i as u32));
@@ -191,7 +244,7 @@ impl Groom {
                 // Along what it is widest.
                 let mut long = [1., 0.7, 0.4];
                 for _ in 0..8 { long = unit(l.iter().fold([1e-9; 3], |a, i| { let d = sub(spot(*i, 0.6), mid); add(a, mul(d, dot(d, long))) })) }
-                let key = |i: u32| if self.style.curl[0] > 0. { self.behind(i) } else { dot(sub(spot(i, 0.6), mid), long) };
+                let key = |i: u32| if self.style.curl[0] > 0. && !self.baked() { self.behind(i) } else { dot(sub(spot(i, 0.6), mid), long) };
                 l.sort_by(|a, b| key(*a).total_cmp(&key(*b)).then(a.cmp(b)));
                 let some = (many * l.len() / all).clamp(1, l.len());
                 l.iter().enumerate().for_each(|(k, i)| of[*i as usize] = (next + k * some / l.len()) as u32);
@@ -200,10 +253,12 @@ impl Groom {
             return of;
         }
         let spots = [(0., 1.), (0.3, 1.), (0.6, 1.), (1., 0.7)];
-        let what: Vec<[f32; 12]> = (0..all).map(|i| {
+        let reach = if kind == Of::Short { (4. / self.style.long).min(1.) } else { 1. };
+        let what: Vec<[f32; 12]> = on.iter().map(|i| {
+            let i = *i as usize;
             let mut o = [0.; 12];
             for (k, (u, w)) in spots.iter().enumerate() {
-                let q = locks.lie[i * n + (u * (n - 1) as f32) as usize];
+                let q = locks.lie[i * n + (u * reach * (n - 1) as f32).ceil() as usize];
                 (0..3).for_each(|c| o[k * 3 + c] = q[c] / self.cm * w);
             }
             if apart { o[0] += 100. * self.side[self.locks[1][i].by[0] as usize] as f32 }
@@ -213,7 +268,7 @@ impl Groom {
         // Every so many of them to begin with, as they are strewn evenly over the skin; and then each time the one
         // farthest from all there are, so that a few hairs that go their own way have a strip of their own.
         let even = (many / 2).max(1);
-        let mut mids: Vec<[f32; 12]> = (0..even).map(|k| what[k * all / even]).collect();
+        let mut mids: Vec<[f32; 12]> = (0..even).map(|k| what[k * on.len() / even]).collect();
         let mut near: Vec<f32> = what.par_iter().map(|w| mids.iter().map(|m| far(w, m)).fold(f32::MAX, f32::min)).collect();
         while mids.len() < many {
             let next = near.iter().enumerate().fold((0f32, 0), |a, (i, d)| if *d > a.0 { (*d, i) } else { a }).1;
@@ -221,7 +276,7 @@ impl Groom {
             near.par_iter_mut().zip(&what).for_each(|(d, w)| *d = d.min(far(w, &m)));
             mids.push(m);
         }
-        let mut of = vec![0u32; all];
+        let mut of = vec![0u32; on.len()];
         for _ in 0..6 {
             of = what.par_iter().map(|w| mids.iter().enumerate().map(|(k, m)| (far(w, m), k as u32)).fold((f32::MAX, 0), |a, b| if b.0 < a.0 { b } else { a }).1).collect();
             let mut sum = vec![([0f32; 12], 0f32); many];
@@ -232,22 +287,24 @@ impl Groom {
             }
             mids.iter_mut().zip(&sum).filter(|(_, s)| s.1 > 0.).for_each(|(m, s)| *m = s.0.map(|x| x / s.1));
         }
-        of
+        let mut out = vec![u32::MAX; all];
+        on.iter().zip(of).for_each(|(i, k)| out[*i as usize] = k);
+        out
     }
 
-    /// The strips a sample of its hairs lies on; `fly`: of those that go beside their lock, or of the others.
-    fn laid(&self, p: &Posed, few: &Strands, of: &[u32], many: usize, fly: bool) -> Vec<Lock> {
+    /// The strips a sample of its hairs of one kind lies on.
+    fn laid(&self, p: &Posed, few: &Strands, of: &[u32], many: usize, kind: Of) -> Vec<Lock> {
         // So many places along a strip are looked at before it is made of as few as will do.
-        let steps = (28 + (14. * self.turns() + 7. * self.waves()) as usize).min(few.n * 2);
+        let steps = (28 + (14. * self.spins() + 7. * self.waves()) as usize).min(few.n * 2);
         let mut own: Vec<Vec<u32>> = vec![Vec::new(); many];
         for (k, i) in few.which.iter().enumerate() {
             let r = &self.roots[*i as usize];
-            if r.loose == fly { own[of[r.lock[1] as usize] as usize].push(k as u32) }
+            if self.has(r, kind) { own[of[r.lock[1] as usize] as usize].push(k as u32) }
         }
         let mut count = vec![0u32; many];
-        self.roots.iter().filter(|r| r.loose == fly).for_each(|r| count[of[r.lock[1] as usize] as usize] += 1);
+        self.roots.iter().filter(|r| self.has(r, kind)).for_each(|r| count[of[r.lock[1] as usize] as usize] += 1);
         let mut mid = vec![(u32::MAX, 0u32); many];
-        of.iter().enumerate().for_each(|(i, k)| { let m = &mut mid[*k as usize]; if m.0 == u32::MAX { m.0 = i as u32 } m.1 += 1 });
+        of.iter().enumerate().filter(|x| *x.1 != u32::MAX).for_each(|(i, k)| { let m = &mut mid[*k as usize]; if m.0 == u32::MAX { m.0 = i as u32 } m.1 += 1 });
         let head = self.cap.as_ref().map(|c| c.mid);
         let ends: Vec<f32> = few.which.iter().map(|i| self.end(*i)).collect();
         own.par_iter().enumerate().filter(|(_, o)| o.len() > 2).map(|(k, own)| {
@@ -263,6 +320,17 @@ impl Groom {
                 mul(s, 1. / f32::max(n, 1.))
             }).collect();
             round_all(&mut line);
+            if self.baked() {
+                // The middle of one whole turn at each place, and as much of one as there is near its ends.
+                let turn = (self.style.curl[1] / (end * self.style.long) * (steps - 1) as f32 / 2.).round().max(1.) as usize;
+                for _ in 0..2 {
+                    let was = line.clone();
+                    for j in 0..steps {
+                        let r = turn.min(j).min(steps - 1 - j);
+                        line[j] = mul(was[j - r..=j + r].iter().fold([0.; 3], |a, p| add(a, *p)), 1. / (2 * r + 1) as f32);
+                    }
+                }
+            }
             let ways: Vec<V3> = (0..steps).map(|j| unit(sub(line[(j + 1).min(steps - 1)], line[j.max(1) - 1]))).collect();
             // Out of the head, and below it out from its middle line.
             let out = |j: usize| -> V3 {
@@ -299,17 +367,53 @@ impl Groom {
                 side.push(now);
                 was = now;
             }
-            let least = 0.10 * self.cm;
+            // One that turns over at each wave shows its edge there: it goes by the waves, not with them.
+            for _ in 0..if self.waves() > 0. { 6 } else { 1 } {
+                for j in 1..steps - 1 { let s = add(mul(side[j], 2.), add(side[j - 1], side[j + 1])); side[j] = unit(flat(s, ways[j])) }
+            }
+            let least = if kind == Of::Mass { 0.10 } else { 0.06 } * self.cm;
             let mut wide: Vec<f32> = (0..steps).map(|j| {
                 let (s, n) = there[j].iter().fold((0f32, 0f32), |a, q| (a.0 + dot(sub(*q, line[j]), side[j]).powi(2), a.1 + 1.));
                 (2.0 * (s / n.max(1.)).sqrt()).max(least)
             }).collect();
             for _ in 0..2 { for j in 1..steps - 1 { wide[j] = 0.5 * wide[j] + 0.25 * (wide[j - 1] + wide[j + 1]) } }
-            let up = (0..steps).map(|j| { let n = cross(side[j], ways[j]); if dot(n, out(j)) < 0. { mul(n, -1.) } else { n } }).collect();
+            if self.baked() { wide.iter_mut().for_each(|w| *w *= 1.2) }
+            let mut up: Vec<V3> = (0..steps).map(|j| { let n = cross(side[j], ways[j]); if dot(n, out(j)) < 0. { mul(n, -1.) } else { n } }).collect();
+            if self.varied {
+                for (j, w) in wide.iter_mut().enumerate().take(steps) { *w *= point(j as f32 / (steps - 1) as f32) }
+                // Lit as the skin under it is, or every lock is a tile of a roof.
+                for u in up.iter_mut().take(steps) { *u = unit(add(mul(*u, 0.22), mul(out(0), 0.78))) }
+            }
+            let mut round: Vec<V3> = if self.varied { up.clone() } else { (0..steps).map(|j| unit(add(flat(out(j), ways[j]), mul(up[j], 0.35)))).collect() };
+            // The under layer lies closer to the head, as far as there is room.
+            let deeper: Vec<V3> = if kind != Of::Under { Vec::new() } else { (0..steps).map(|j| {
+                let i = ((u(j) * (p.n - 1) as f32) as usize).min(p.n - 1);
+                mul(out(j), -(0.45 * p.ground[self.locks[1][mid[k].0 as usize].by[0] as usize * p.n + i][3]).clamp(0., 0.6 * self.cm))
+            }).collect() };
+            // Its hairs begin here and there, not all where their middle does: it reaches back to the first of them.
+            let mut lead = 0.;
+            let before = line.len();
+            if !matches!(self.style.comb, Comb::Brow | Comb::Lash) && !self.varied {
+                let along = unit(flat(ways[0], out(0)));
+                let mut back: Vec<f32> = own.iter().map(|i| dot(sub(line[0], hair(*i)[0]), along)).collect();
+                back.sort_by(f32::total_cmp);
+                let step = line.windows(2).map(|w| len(sub(w[1], w[0]))).sum::<f32>() / (steps - 1) as f32;
+                let more = ((back[back.len() * 9 / 10].clamp(0., 1.6 * self.cm) / step.max(1e-6)).round() as usize).min(steps / 3);
+                if more > 0 {
+                    let first = line[0];
+                    line.splice(0..0, (0..more).map(|k| sub(first, mul(along, step * (more - k) as f32))));
+                    for v in [&mut side, &mut up, &mut round] { let x = v[0]; v.splice(0..0, std::iter::repeat_n(x, more)); }
+                    let x = wide[0];
+                    wide.splice(0..0, std::iter::repeat_n(x, more));
+                    lead = more as f32 / (steps + more - 1) as f32;
+                }
+            }
+            let more = line.len() - before;
+            deeper.iter().enumerate().for_each(|(j, d)| line[more + j] = add(line[more + j], *d));
             let streak = own.iter().filter(|i| self.tint(few.which[**i as usize]).streaked()).count() * 2 > own.len();
-            let mean = wide.iter().sum::<f32>() / steps as f32;
+            let mean = wide.iter().sum::<f32>() / wide.len() as f32;
             let tone = if self.tones.is_empty() { [0.; 3] } else { mul(own.iter().fold([0.; 3], |a, i| add(a, self.tones[few.which[*i as usize] as usize])), 1. / own.len() as f32) };
-            Lock { line, side, up, wide, end, streak, tone, fly, dense: count[k] as f32 / mean, mid: mid[k].0 }
+            Lock { line, side, up, out: round, lead, wide, end, streak, tone, of: kind, dense: count[k] as f32 / mean, mid: mid[k].0 }
         }).collect()
     }
 
@@ -436,7 +540,9 @@ fn fewest<const K: usize>(at: &dyn Fn(usize) -> [V3; K], n: usize, off: f32, mos
 impl Piece {
     fn quad(&mut self, a: u32, b: u32, c: u32, d: u32) { self.tris.extend([[a, b, c], [a, c, d]]) }
 
-    fn strip(&mut self, g: &Groom, l: &Lock, spot: &Spot, flip: bool, off: f32, most: usize) {
+    /// `span`: which part of the picture's width it shows.
+    fn strip(&mut self, g: &Groom, l: &Lock, spot: &Spot, span: [f32; 2], off: f32, most: usize) {
+        let flip = span[0] > span[1];
         let n = l.line.len();
         let [lo, hi] = g.own_side(&g.locks[1][l.mid as usize]);
         let edge = |j: usize| [sub(l.line[j], mul(l.side[j], l.wide[j])), add(l.line[j], mul(l.side[j], l.wide[j]))].map(|p| [p[0].clamp(lo, hi), p[1], p[2]]);
@@ -444,14 +550,14 @@ impl Piece {
         let from = self.at.len() as u32;
         for j in &on {
             let v = *j as f32 / (n - 1) as f32;
-            let hang = g.hold(&g.locks[1][l.mid as usize], v * l.end);
+            let hang = g.hold(&g.locks[1][l.mid as usize], ((v - l.lead) / (1. - l.lead)).max(0.) * l.end);
             for (k, p) in edge(*j).into_iter().enumerate() {
-                let x = if (k == 0) != flip { 0. } else { 1. };
-                self.at.push(p);
+                // A coat's strip that lies along the edge of a foot goes no lower than the floor the beast stands on.
+                self.at.push(if g.varied { [p[0], p[1], p[2].max(0.08 * g.cm)] } else { p });
                 // Round, as the lock is that it stands for.
-                self.up.push(unit(add(l.up[*j], mul(l.side[*j], if k == 0 { -0.45 } else { 0.45 }))));
+                self.up.push(unit(add(l.out[*j], mul(l.side[*j], if k == 0 { -1. } else { 1. } * if g.varied { 0.45 } else { 0.3 }))));
                 self.side.push(if flip { mul(l.side[*j], -1.) } else { l.side[*j] });
-                self.uv.push(spot.uv(x, v));
+                self.uv.push(spot.uv(span[k], v));
                 self.hang.push(hang);
             }
         }
@@ -582,10 +688,10 @@ fn budget(g: &Groom) -> usize {
         "lashes" => 600,
         "moustache" => 1_200,
         "goatee" => 2_000,
-        "beard" => 6_000,
-        "fur" => 14_000,
+        "beard" => 8_000,
+        "fur" => 30_000,
         "buzz" => 3_000,
-        _ if s.curl[0] > 0. && s.long > 20. => 34_000,
+        _ if (s.curl[0] > 0. || s.wave[0] >= 0.4) && s.long > 20. => 40_000,
         _ if s.long > 20. => 30_000,
         _ => 16_000,
     }
@@ -599,9 +705,9 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
     let shares: Vec<f64> = std::iter::once(1.).chain(lods.iter().copied()).collect();
     let tall: Vec<Option<Groom>> = grooms.iter().map(|g| g.varied.then(|| g.tall(TALL))).collect();
     let grooms: Vec<&Groom> = grooms.iter().zip(&tall).map(|(g, t)| t.as_ref().unwrap_or(g)).collect();
-    struct Made { lods: Vec<Vec<Lock>>, ropes: Vec<Vec<Rope>>, sheets: Vec<Sheet>, places: Vec<(usize, usize)>, tones: Vec<V3>, fly: usize, rope_first: usize, cap: Option<usize> }
+    struct Made { lods: Vec<Vec<Lock>>, ropes: Vec<Vec<Rope>>, sheets: Vec<Sheet>, places: Vec<(usize, usize)>, sets: Vec<Set>, tones: Vec<V3>, rope_first: usize, cap: Option<usize> }
     let made: Vec<Made> = grooms.par_iter().map(|g| {
-        let mut out = Made { lods: Vec::new(), ropes: Vec::new(), sheets: Vec::new(), places: Vec::new(), tones: Vec::new(), fly: 0, rope_first: 0, cap: None };
+        let mut out = Made { lods: Vec::new(), ropes: Vec::new(), sheets: Vec::new(), places: Vec::new(), sets: Vec::new(), tones: Vec::new(), rope_first: 0, cap: None };
         let s = &g.style;
         let p = g.posed(None, g.points());
         let scalp = s.is_scalp() && g.cap.is_some();
@@ -611,45 +717,45 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
             let segs = (s.long / 3.2 + 8. * g.turns() + 3. * g.waves()).clamp(if g.varied { 3. } else { 2. }, 60.);
             let all = g.tris.unwrap_or(budget(g) as u32) as f64;
             let count = |share: f64| ((all * share / (2. * segs as f64)) as usize).clamp(8, g.locks[1].len().max(8)).min(g.locks[1].len());
-            // Some of its strips are of the hairs that go beside the rest: without them its outline is that of a wig.
-            let beside: Vec<u32> = if scalp { (0..g.roots.len() as u32).filter(|i| { let r = &g.roots[*i as usize]; r.loose && r.long * s.long > 4. }).collect() } else { Vec::new() };
-            let first = count(1.);
-            let flies = |x: f64| (beside.len() / 6).min((count(x) as f64 * 0.16) as usize);
-            let few = g.strands(&p, (g.roots.len() / (first * 26)).max(1));
-            let sorts: Vec<(usize, Vec<u32>)> = shares.iter().map(|x| { let of = g.sorted(&p, count(*x)); (of.iter().max().map_or(0, |m| *m as usize + 1), of) }).collect();
-            out.lods = sorts.iter().map(|(n, of)| g.laid(&p, &few, of, *n, false)).collect();
-            let stray = g.some(&p, &beside.iter().copied().step_by((beside.len() / (flies(1.) * 9).max(1)).max(1)).collect::<Vec<_>>());
-            for (x, l) in shares.iter().zip(&mut out.lods).filter(|x| flies(*x.0) > 0) {
-                l.extend(g.laid(&p, &stray, &g.sorted(&p, flies(*x)), flies(*x), true));
-            }
-            // ---- pictures of some of them, from the sparsest to the densest
-            let size = if scalp { (192, 1024) } else if s.long > 1.2 { (64, 256) } else { (64, 128) };
-            let locks = &out.lods[0];
-            let mut order: Vec<usize> = (0..locks.len()).filter(|i| !locks[*i].fly).collect();
-            order.sort_by(|a, b| locks[*a].streak.cmp(&locks[*b].streak).then(locks[*a].dense.total_cmp(&locks[*b].dense)).then(a.cmp(b)));
-            let plain = order.iter().filter(|i| !locks[**i].streak).count();
-            let tiles = if scalp { TILES } else if !g.tones.is_empty() { TONED } else { 8 }.min(order.len());
-            let picked: Vec<usize> = if !g.tones.is_empty() { by_tone(&order.iter().map(|i| (*i, locks[*i].tone)).collect::<Vec<_>>(), tiles) } else if plain == 0 || plain == order.len() || tiles < 8 { (0..tiles).map(|t| order[(2 * t + 1) * order.len() / (2 * tiles)]).collect() } else {
-                let (a, b) = (tiles * 3 / 4, tiles / 4);
-                (0..a).map(|t| order[(2 * t + 1) * plain / (2 * a)]).chain((0..b).map(|t| order[plain + (2 * t + 1) * (order.len() - plain) / (2 * b)])).collect()
+            // Of the hairs that go beside the rest, and of the short ones it begins with, are some strips too: without them
+            // its outline and its edge on the skin are those of a wig.
+            let few = |of: Of, each: usize| -> Strands {
+                let all: Vec<u32> = (0..g.roots.len() as u32).filter(|i| g.has(&g.roots[*i as usize], of)).collect();
+                g.some(&p, &all.iter().copied().step_by((all.len() / each.max(1)).max(1)).collect::<Vec<_>>())
             };
-            out.tones = picked.iter().map(|k| locks[*k].tone).collect();
-            let of = &sorts[0].1;
-            let mut whole: Vec<Vec<u32>> = vec![Vec::new(); sorts[0].0];
-            for (i, r) in g.roots.iter().enumerate() { if !r.loose { whole[of[r.lock[1] as usize] as usize].push(i as u32) } }
-            out.sheets = picked.par_iter().map(|k| {
-                let l = &locks[*k];
-                let own = &whole[of[l.mid as usize] as usize];
-                let s = g.some(&p, own);
-                tile(g, l, &s, size)
-            }).collect();
-            let odd: Vec<&Lock> = locks.iter().filter(|l| l.fly).collect();
-            out.fly = odd.len().min(3);
-            let of = if odd.is_empty() { Vec::new() } else { g.sorted(&p, flies(1.)) };
-            for t in 0..out.fly {
-                let l = odd[(2 * t + 1) * odd.len() / (2 * out.fly)];
-                let own: Vec<u32> = stray.which.iter().copied().filter(|i| of[g.roots[*i as usize].lock[1] as usize] == of[l.mid as usize]).collect();
-                out.sheets.push(tile(g, l, &g.some(&p, &own), size));
+            let count = |x: f64| if g.baked() { (count(x) / 2).max(1) } else { count(x) };
+            let first = count(1.);
+            let kinds = if scalp { vec![(Of::Mass, 1., 26), (Of::Under, 0.2 as f64, 40), (Of::Loose, 0.35 as f64, 10), (Of::Short, 0.5 as f64, 14)] } else { vec![(Of::Mass, 1., 26)] };
+            out.lods = shares.iter().map(|_| Vec::new()).collect();
+            for (kind, part, each) in kinds {
+                let some = few(kind, (first as f64 * part) as usize * each);
+                let hairs = g.roots.iter().filter(|r| g.has(r, kind)).count();
+                let many = |x: f64| if kind == Of::Mass { count(x) } else { (hairs / 6).min((count(x) as f64 * part) as usize) };
+                if many(1.) == 0 { continue }
+                let sorts: Vec<(usize, Vec<u32>)> = shares.iter().map(|x| { let of = g.sorted(&p, many(*x).max(1), kind); (of.iter().filter(|m| **m != u32::MAX).max().map_or(0, |m| *m as usize + 1), of) }).collect();
+                let mut made: Vec<Vec<Lock>> = sorts.iter().map(|(n, of)| g.laid(&p, &some, of, *n, kind)).collect();
+                if kind == Of::Mass && g.baked() {
+                    // A curl is round: a second strip through each, across the first.
+                    for l in &mut made {
+                        let across: Vec<Lock> = l.iter().map(|l| Lock { side: l.up.clone(), up: l.side.iter().map(|s| mul(*s, -1.)).collect(), ..l.clone() }).collect();
+                        l.extend(across);
+                    }
+                }
+                // ---- pictures of some of them
+                let size = if scalp { (128, if s.long > 14. { 1024 } else { 512 }) } else if g.varied || matches!(g.kind.as_str(), "beard" | "moustache" | "goatee") { (128, 256) } else if s.long > 1.2 { (64, 256) } else { (64, 128) };
+                let locks = &made[0];
+                if !locks.is_empty() {
+                    let tiles = if kind != Of::Mass { 3 } else if scalp { TILES - if g.roped() { 4 } else { 0 } } else if !g.tones.is_empty() { TONED } else { 8 }.min(locks.len());
+                    let toned = !g.tones.is_empty() && kind == Of::Mass;
+                    let picked = if toned { by_tone(&locks.iter().enumerate().map(|(i, l)| (i, l.tone)).collect::<Vec<_>>(), tiles) } else { spread(&locks.iter().map(Lock::like).collect::<Vec<_>>(), tiles) };
+                    if toned { out.tones = picked.iter().map(|k| locks[*k].tone).collect() }
+                    out.sets.push(Set { of: kind, first: out.sheets.len(), like: picked.iter().map(|k| locks[*k].like()).collect() });
+                    let of = &sorts[0].1;
+                    let mut whole: Vec<Vec<u32>> = vec![Vec::new(); sorts[0].0];
+                    for (i, r) in g.roots.iter().enumerate() { if g.has(r, kind) { whole[of[r.lock[1] as usize] as usize].push(i as u32) } }
+                    out.sheets.extend(picked.par_iter().map(|k| tile(g, &locks[*k], &g.some(&p, &whole[of[locks[*k].mid as usize] as usize]), size)).collect::<Vec<_>>());
+                }
+                out.lods.iter_mut().zip(made).for_each(|(a, b)| a.extend(b));
             }
         }
         // ---- ropes
@@ -679,7 +785,7 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
     let files = whole.pictures();
     let maps = Maps { size: side as u32, material: mat.into(), green: Green::Unreal, out: Out::Glb, files, grain: None, said: Said { size: side as u32, pieces: sizes.len(), ..Default::default() }, others: Vec::new() };
     // ---- the mesh of each version
-    let lods = shares.iter().enumerate().map(|(lod, share)| {
+    let lods: Vec<Piece> = shares.iter().enumerate().map(|(lod, share)| {
         let mut piece = Piece::default();
         let mut first = 0;
         for (g, m) in grooms.iter().zip(&made) {
@@ -689,16 +795,22 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
             let plain = if matches!(g.kind.as_str(), "brows" | "lashes") { g.tris.map_or(1., |t| (budget(g) as f32 / t.max(1) as f32).max(1.)) } else { 1. };
             let off = 0.09 * g.cm * coarse * plain * if g.style.is_scalp() || g.varied { 1. } else { 0.35 };
             if let Some(locks) = m.lods.get(lod) {
-                let tiles = m.rope_first.max(if m.ropes.is_empty() { m.sheets.len() - m.cap.is_some() as usize } else { 0 }) - m.fly;
-                let streaks = locks.iter().any(|l| l.streak) && locks.iter().any(|l| !l.streak) && tiles >= 8;
-                let mut order: Vec<usize> = (0..locks.len()).filter(|i| !locks[*i].fly).collect();
-                order.sort_by(|a, b| locks[*a].dense.total_cmp(&locks[*b].dense).then(a.cmp(b)));
-                let mut rank = vec![0; locks.len()];
-                order.iter().enumerate().for_each(|(r, i)| rank[*i] = r);
                 for (i, l) in locks.iter().enumerate() {
-                    let (from, many) = if !streaks { (0, tiles) } else if l.streak { (tiles * 3 / 4, tiles / 4) } else { (0, tiles * 3 / 4) };
-                    let i32s = if l.fly { tiles + (luck(g.seed, i as u32, 91) * m.fly as f32) as usize % m.fly } else if !g.tones.is_empty() { like(l.tone, &m.tones, luck(g.seed, i as u32, 91)) } else { (rank[i] as f32 / order.len() as f32 * many as f32 + 1.6 * (luck(g.seed, i as u32, 91) - 0.5)).clamp(0., many as f32 - 1.) as usize };
-                    piece.strip(g, l, spot(if l.fly { i32s } else { from + i32s }), luck(g.seed, i as u32, 92) < 0.5, off, if g.varied && g.kind == "fur" { 4 } else if plain > 1. { ((12. / plain) as usize).max(3) } else if lod == 0 { 12 + (14. * g.turns() + 5. * g.waves()) as usize } else { 8 + (8. * g.turns()) as usize });
+                    let i = i as u32;
+                    let Some(set) = m.sets.iter().find(|s| s.of == l.of) else { continue };
+                    let k = if !m.tones.is_empty() { like(l.tone, &m.tones, luck(g.seed, i, 91)) } else { suits(l.like(), &set.like, luck(g.seed, i, 91)) };
+                    // Of a picture drawn for a wider one it has a part, not all of it squeezed.
+                    let part = if g.style.is_scalp() { (l.like()[0] - set.like[k][0]).exp().clamp(0.4, 1.) } else { 1. };
+                    let from = (1. - part) * luck(g.seed, i, 94);
+                    let span = if luck(g.seed, i, 92) < 0.5 { [from + part, from] } else { [from, from + part] };
+                    let most = match l.of {
+                        Of::Short => 4,
+                        _ if g.varied && g.kind == "fur" => 4,
+                        _ if plain > 1. => ((12. / plain) as usize).max(3),
+                        _ if lod == 0 => 12 + (14. * g.turns() + 5. * g.waves()) as usize,
+                        _ => 8 + (8. * g.turns()) as usize,
+                    };
+                    piece.strip(g, l, spot(set.first + k), span, off, most);
                 }
             }
             for ropes in &m.ropes {
@@ -716,9 +828,23 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
         }
         piece
     }).collect();
-    let look = &grooms.iter().find(|g| g.style.is_scalp()).unwrap_or(&grooms[0]).look;
+    // How much hair there is over what its strips show of it: what is before a hair on the way of the light is reckoned by that.
+    let hairs: f32 = grooms.iter().map(|g| {
+        let few = (g.roots.len() / 4000).max(1);
+        let s = g.strands(&g.posed(None, g.points()), few);
+        let last = (s.n - 1).max(1) as f32;
+        s.at.chunks_exact(s.n).zip(&s.wide).map(|(h, w)| h.windows(2).enumerate().map(|(i, p)| 2. * w * crate::render::hair::tapered((i as f32 + 0.5) / last) * len(sub(p[1], p[0]))).sum::<f32>()).sum::<f32>() * few as f32
+    }).sum();
+    let shown: f32 = lods[0].tris.iter().map(|t| {
+        let [a, b, c] = t.map(|v| lods[0].at[v as usize]);
+        let uv = t.map(|v| lods[0].uv[v as usize]);
+        let there = [[1. / 3.; 3], [0.6, 0.2, 0.2], [0.2, 0.6, 0.2], [0.2, 0.2, 0.6]].iter().map(|w| whole.covers([0, 1].map(|k| (0..3).map(|i| uv[i][k] * w[i]).sum()))).sum::<f32>() / 4.;
+        len(cross(sub(b, a), sub(c, a))) / 2. * there
+    }).sum();
+    let first = grooms.iter().find(|g| g.style.is_scalp()).unwrap_or(&grooms[0]);
+    let look = &first.look;
     let r = |x: f32| (x as f64 * 1e3).round() / 1e3;
-    let mut said = serde_json::json!({"name": mat, "alphaMode": "MASK", "alphaCutoff": 0.36, "doubleSided": true, "extras": {"relay": {"hair": {"wet": r(look.wet), "shine": r(look.shine)}}}});
+    let mut said = serde_json::json!({"name": mat, "alphaMode": "MASK", "alphaCutoff": 0.36, "doubleSided": true, "extras": {"relay": {"hair": {"wet": r(look.wet), "shine": r(look.shine), "dense": r(hairs / shown.max(1e-9)), "thin": r(first.thin()), "rough": r(rough(first))}}}});
     if let Some(p) = whole.power() {
         said["emissiveFactor"] = serde_json::json!([1., 1., 1.]);
         said["extensions"] = serde_json::json!({"KHR_materials_emissive_strength": {"emissiveStrength": r(p)}});
@@ -745,6 +871,27 @@ fn by_tone(of: &[(usize, V3)], many: usize) -> Vec<usize> {
     mids.iter().map(|m| of.iter().fold((f32::MAX, 0), |a, x| { let d = apart(x.1, *m); if d < a.0 { (d, x.0) } else { a } }).1).collect()
 }
 
+/// So many of some points that between them stand for all.
+fn spread(of: &[V3], many: usize) -> Vec<usize> {
+    let far = |a: V3, b: V3| { let d = sub(a, b); dot(d, d) };
+    let near = |x: V3, m: &mut dyn Iterator<Item = V3>| m.enumerate().fold((f32::MAX, 0), |a, (i, q)| { let d = far(x, q); if d < a.0 { (d, i) } else { a } }).1;
+    let mut mids: Vec<V3> = (0..many).map(|k| of[k * of.len() / many]).collect();
+    for _ in 0..12 {
+        let mut sum = vec![([0f32; 3], 0f32); many];
+        for x in of { let k = near(*x, &mut mids.iter().copied()); sum[k] = (add(sum[k].0, *x), sum[k].1 + 1.) }
+        mids.iter_mut().zip(&sum).filter(|(_, s)| s.1 > 0.).for_each(|(m, s)| *m = mul(s.0, 1. / s.1));
+    }
+    mids.iter().map(|m| near(*m, &mut of.iter().copied())).collect()
+}
+
+/// Which picture suits a strip: by luck one of the few that do best, so that no two beside each other are the same.
+fn suits(l: V3, of: &[V3], luck: f32) -> usize {
+    let mut d: Vec<(f32, usize)> = of.iter().enumerate().map(|(i, t)| (len(sub(l, *t)), i)).collect();
+    d.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let some = d.iter().take(4).filter(|x| x.0 < d[0].0 + 0.35).count().max(1);
+    d[(luck * some as f32) as usize % some].1
+}
+
 /// Which of some colours is most like one; now and then, by luck, the one next to it, so that no two locks beside each other are the same.
 fn like(c: V3, of: &[V3], luck: f32) -> usize {
     let mut two = [(f32::MAX, 0); 2];
@@ -760,11 +907,18 @@ fn tile(g: &Groom, l: &Lock, s: &Strands, size: (usize, usize)) -> Sheet {
     let mut out = Sheet::new(size);
     let (w, h) = (size.0 as f32, size.1 as f32);
     let rows = l.line.len();
+    // Where on the strip each hair begins; from there it goes on to the strip's end as the strip does.
+    let first = ((l.lead * (rows - 1) as f32).round() as usize).min(rows - 2);
+    let whole = l.line.windows(2).map(|w| len(sub(w[1], w[0]))).sum::<f32>();
+    let along = unit(sub(l.line[1], l.line[0]));
+    let begins: Vec<f32> = (0..s.which.len()).map(|k| if l.lead > 0. { (l.lead + dot(sub(s.at[k * s.n], l.line[first]), along) / whole).clamp(0., 0.5) } else { 0. }).collect();
+    let v_of = |k: usize, u: f32| begins[k] + (1. - begins[k]) * u / l.end;
+    let u_of = |k: usize, v: f32| (v - begins[k]) / (1. - begins[k]) * l.end;
     let depth: Vec<(f32, usize)> = {
         let mut d: Vec<(f32, usize)> = (0..s.which.len()).map(|k| {
             let end = g.end(s.which[k]);
             let q = at(&s.at[k * s.n..(k + 1) * s.n], g.whole(s.which[k]), end * 0.5);
-            let j = ((end * 0.5 / l.end).min(1.) * (rows - 1) as f32) as usize;
+            let j = (v_of(k, end * 0.5).min(1.) * (rows - 1) as f32) as usize;
             (dot(sub(q, l.line[j]), l.up[j]), k)
         }).collect();
         d.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
@@ -773,7 +927,7 @@ fn tile(g: &Groom, l: &Lock, s: &Strands, size: (usize, usize)) -> Sheet {
     // Seen from out of its strip a lock is straight and as wide as the strip, whatever way both of them go: else what lies
     // beside another strip than its own would go to and fro on it.
     let across = |k: usize, u: f32| {
-        let x = (u / l.end).min(1.) * (rows - 1) as f32;
+        let x = v_of(k, u).clamp(0., 1.) * (rows - 1) as f32;
         let m = (x as usize).min(rows - 2);
         let t = x - m as f32;
         let q = curve(&s.at[k * s.n..(k + 1) * s.n], g.whole(s.which[k]), u);
@@ -782,44 +936,101 @@ fn tile(g: &Groom, l: &Lock, s: &Strands, size: (usize, usize)) -> Sheet {
     const ROWS: usize = 40;
     let mut lies = [[0f32, 1.]; ROWS + 1];
     for r in 0..=ROWS {
-        let u = l.end * r as f32 / ROWS as f32;
-        let on: Vec<f32> = (0..s.which.len()).filter(|k| g.end(s.which[*k]) >= u).map(|k| across(k, u).clamp(-3., 3.)).collect();
+        // The curls of one, and the way a coat lies, are its picture.
+        if g.baked() || g.varied { continue }
+        let v = r as f32 / ROWS as f32;
+        let on: Vec<f32> = (0..s.which.len()).filter(|k| (0. ..=g.end(s.which[*k])).contains(&u_of(*k, v))).map(|k| across(k, u_of(k, v)).clamp(-3., 3.)).collect();
         if on.len() < 3 { if r > 0 { lies[r] = lies[r - 1] } continue }
         let mid = on.iter().sum::<f32>() / on.len() as f32;
         lies[r] = [mid, (2. * (on.iter().map(|x| (x - mid).powi(2)).sum::<f32>() / on.len() as f32).sqrt()).max(0.25)];
     }
     let lies = |v: f32| { let x = v.clamp(0., 1.) * ROWS as f32; let i = (x as usize).min(ROWS - 1); let t = ease(x - i as f32); [0, 1].map(|c| mix(lies[i][c], lies[i + 1][c], t)) };
-    let (low, high) = (depth.first().map_or(0., |d| d.0), depth.last().map_or(1., |d| d.0));
-    let mean = l.wide.iter().sum::<f32>() / rows as f32;
-    for (z, k) in &depth {
+    // A strip is no even sheet but tufts with gaps between them, each round and one before the other: that is what is seen of
+    // hair from a metre away, where one hair is finer than a pixel.
+    let fine = !matches!(g.style.comb, Comb::Brow | Comb::Lash) && !g.varied;
+    let mass = l.of == Of::Mass && fine && !g.baked();
+    let mut tufts: std::collections::BTreeMap<u32, Vec<usize>> = Default::default();
+    depth.iter().for_each(|(_, k)| tufts.entry(g.roots[s.which[*k] as usize].lock[1]).or_default().push(*k));
+    struct Tuft { mid: [f32; ROWS + 1], half: f32, out: f32 }
+    let out_of: Vec<f32> = { let mut o = vec![0.; s.which.len()]; depth.iter().for_each(|(z, k)| o[*k] = *z); o };
+    let mut of = vec![0usize; s.which.len()];
+    let made: Vec<Tuft> = tufts.values().enumerate().map(|(t, own)| {
+        own.iter().for_each(|k| of[*k] = t);
+        let (mut mid, mut wide, mut n) = ([0f32; ROWS + 1], 0f32, 0f32);
+        for r in 0..=ROWS {
+            let v = r as f32 / ROWS as f32;
+            let [a, b] = lies(v);
+            let on: Vec<f32> = own.iter().filter(|k| (0. ..=g.end(s.which[**k])).contains(&u_of(**k, v))).map(|k| (across(*k, u_of(*k, v)) - a) / b).filter(|x| x.abs() < 2.).collect();
+            if on.is_empty() { mid[r] = mid[r.max(1) - 1]; continue }
+            mid[r] = on.iter().sum::<f32>() / on.len() as f32;
+            on.iter().for_each(|x| (wide, n) = (wide + (x - mid[r]).powi(2), n + 1.));
+        }
+        Tuft { mid, half: (2. * (wide / n.max(1.)).sqrt()).max(0.05), out: own.iter().map(|k| out_of[*k]).sum::<f32>() / own.len() as f32 }
+    }).collect();
+    let mut order: Vec<usize> = depth.iter().map(|d| d.1).collect();
+    if mass { order.sort_by(|a, b| { let z = |k: usize| mix(made[of[k]].out, out_of[k], 0.3); z(*a).total_cmp(&z(*b)).then(a.cmp(b)) }) }
+    let span = |v: &mut dyn Iterator<Item = f32>| v.fold((f32::MAX, f32::MIN), |a, x| (a.0.min(x), a.1.max(x)));
+    let share = |x: f32, (low, high): (f32, f32)| ((x - low) / (high - low).max(1e-9)).clamp(0., 1.);
+    let (all, each) = (span(&mut out_of.iter().copied()), span(&mut made.iter().map(|t| t.out)));
+    let mean = l.mean();
+    out.long = whole / h / (2. * mean / (0.94 * w));
+    // How far out of its strip a hair is at a place, in the strip's half widths.
+    let out_at = |k: usize, u: f32| {
+        let m = ((v_of(k, u).clamp(0., 1.) * (rows - 1) as f32) as usize).min(rows - 1);
+        dot(sub(curve(&s.at[k * s.n..(k + 1) * s.n], g.whole(s.which[k]), u), l.line[m]), l.up[m]) / l.wide[m]
+    };
+    let mut parts: Vec<(f32, [f32; 2], [f32; 2], f32, f32, super::sheet::Ink)> = Vec::new();
+    for k in &order {
         let i = s.which[*k];
         let end = g.end(i);
         let tint = g.tint(i);
-        let deep = ((z - low) / (high - low).max(1e-9)).clamp(0., 1.);
+        let tuft = &made[of[*k]];
+        let deep = if mass && made.len() > 2 { 0.6 * share(tuft.out, each) + 0.4 * share(out_of[*k], all) } else { share(out_of[*k], all) };
         // A hair is finer than the picture is: as wide as it can show, and there as much as it covers.
-        let real = 1.9 * s.wide[*k] / mean * w / 2.;
-        let (half, there) = (real.max(0.6), (real / 0.6).clamp(0.6, 1.));
+        let real = if fine { 0.85 } else { 1.9 } * if l.of == Of::Under { 2.4 } else { 1. } * s.wide[*k] / mean * w / 2.;
+        let least = if g.varied { 1.1 } else { 0.6 };
+        let own = g.varied.then(|| pointed(g.seed, l.mid, across(*k, 0.12 * end).clamp(-1., 1.)));
+        let (half, there) = (real.max(least), (real / least).clamp(if fine { 0.3 } else { 0.6 }, 1.));
+        let lock = g.roots[i as usize].lock[1];
+        let id = (0.5 + 0.8 * (luck(g.seed, lock, 93) - 0.5) + 0.6 * (luck(g.seed, i, 93) - 0.5)).clamp(0., 1.);
         let steps = s.n * 4;
         let mut was: Option<[f32; 2]> = None;
         for j in 0..=steps {
             let u = end * j as f32 / steps as f32;
-            let v = u / l.end;
+            let v = v_of(*k, u);
             if v > 1. { break }
             let [mid, broad] = lies(v);
-            let off = (across(*k, u) - mid) / broad;
+            let mut off = (across(*k, u) - mid) / broad;
+            let mut about = 0.;
+            if mass && made.len() > 2 {
+                let x = v * ROWS as f32;
+                let r = (x as usize).min(ROWS - 1);
+                let m = mix(tuft.mid[r], tuft.mid[r + 1], x - r as f32);
+                about = ((off - m) / tuft.half).clamp(-1.5, 1.5);
+                off = mix(off, m, mix(0.15, 0.5, v));
+            }
+            let (off, v) = match own { Some((e, mid)) => (mix(off, mid, 0.86 * ease(v * 1.05)), v * e * mix(0.84, 1., luck(g.seed, i, 99))), None => (off, v) };
             let now = [(0.5 + 0.47 * off) * w, v * h];
             if let Some(a) = was {
                 let (color, glow) = g.look.at(tint, u);
                 let thin = 1. - 0.45 * ease((u / end - 0.75) / 0.25);
-                // Deep in the lock, and at its roots, little light gets.
-                let light = mix(0.42, 1., deep.powf(0.7)) * mix(0.62, 1., ease(v * 6.)) * mix(0.6, 1., luck(g.seed, i, 95));
-                let color = mul(color, mix(1., light, 0.5));
-                out.line(a, now, half * thin, there, &super::sheet::Ink { color, glow, light, id: luck(g.seed, i, 93), rough: rough(g), lean: 0.35 * off });
+                // Deep in the lock, at the edge of its tuft and at its roots little light gets.
+                // Of a curl what comes to the front is lit, and what goes round behind it is not.
+                let deep = if g.baked() { ease(0.5 + 0.55 * out_at(*k, u)) } else { deep };
+                let light = mix(0.35, 1., deep.powf(0.7)) * (1. - 0.45 * (about * about).min(1.)) * mix(0.62, 1., ease((v - begins[*k]) * 6.)) * mix(0.7, 1., luck(g.seed, i, 95));
+                // A coat is lit as its skin is.
+                let light = if g.varied { mix(0.74, 1., deep.powf(0.7)) * mix(0.80, 1., ease(v * 6.)) * mix(0.72, 1., luck(g.seed, i, 95)) } else { light };
+                let light = match l.of { Of::Mass => light, Of::Under => light * 0.65, _ => mix(light, 1., 0.6) };
+                let color = mul(color, mix(1., light, 0.3));
+                let ink = super::sheet::Ink { color, glow, light, id, rough: rough(g), lean: 0.35 * off + 0.35 * about };
+                if g.baked() { parts.push((deep, a, now, half * thin, there, ink)) } else { out.line(a, now, half * thin, there, &ink) }
             }
             was = Some(now);
             if off.abs() > 1.03 { was = None }
         }
     }
+    parts.sort_by(|a, b| a.0.total_cmp(&b.0));
+    parts.iter().for_each(|(_, a, b, half, there, ink)| out.line(*a, *b, *half, *there, ink));
     out.fill();
     out
 }
@@ -832,6 +1043,7 @@ fn unrolled(g: &Groom, r: &Rope, s: &Strands, size: (usize, usize)) -> Sheet {
     let (w, h) = (size.0 as f32, size.1 as f32);
     let sides = r.round[0].len();
     let n = r.line.len();
+    out.long = r.line.windows(2).map(|w| len(sub(w[1], w[0]))).sum::<f32>() / h / (std::f32::consts::TAU * r.round.iter().flatten().sum::<f32>() / (n * sides) as f32 / w).max(1e-9);
     let surface = |a: f32, v: f32| {
         let (x, y) = (v * (n - 1) as f32, a.rem_euclid(1.) * sides as f32);
         let (i, k) = ((x as usize).min(n - 2), y as usize % sides);
@@ -867,10 +1079,12 @@ fn unrolled(g: &Groom, r: &Rope, s: &Strands, size: (usize, usize)) -> Sheet {
 
 /// The roots of all of it, laid flat round the crown.
 fn capped(g: &Groom, c: &Cap, p: &Posed) -> Sheet {
-    let mut out = Sheet::new((1024, 1024));
+    // Under long hair it is seen at the roots alone.
+    let k = if g.style.long > 14. { 512. } else { 1024. };
+    let mut out = Sheet::new((k as usize, k as usize));
     let s = g.strands(p, (g.roots.len() / 60_000).max(1));
     let far = if g.style.long < 1.5 { 9. } else { 3.6 } * g.cm;
-    let k = 1024.;
+    let full = if g.style.long < 4. { 0.62 } else { 0.4 };
     for (i, h) in s.which.iter().zip(s.at.chunks_exact(s.n)) {
         let tint = g.tint(*i);
         let mut gone = 0.;
@@ -880,7 +1094,7 @@ fn capped(g: &Groom, c: &Cap, p: &Posed) -> Sheet {
             let now = flat_of(c, h[j]).map(|x| x * k);
             let u = j as f32 / (s.n - 1) as f32;
             let light = mix(0.5, 0.85, luck(g.seed, *i, 94));
-            out.line(was, now, 0.55, 0.62 * (1. - 0.6 * ease(gone / far)), &super::sheet::Ink { color: g.look.at(tint, u * 0.6).0, glow: [0.; 3], light, id: luck(g.seed, *i, 93), rough: rough(g) * 1.3, lean: 0. });
+            out.line(was, now, 0.55, full * (1. - 0.6 * ease(gone / far)), &super::sheet::Ink { color: g.look.at(tint, u * 0.6).0, glow: [0.; 3], light, id: luck(g.seed, *i, 93), rough: rough(g) * 1.3, lean: 0. });
             was = now;
             if gone > far { break }
         }

@@ -17,12 +17,14 @@ type D2 = [f64; 2];
 pub const SPEC: &str = r##"Carved stone of any size, each a kit: a.add(it, mats={"Stone": "Wall"}). Fronts look to -y, middles are on x = 0, feet on z = 0.
 world.portal(height=12, width, depth, orders=5, petals=12, wall=0, gable=True, piers=True, ring=True, open=False, point=1)   Stone, Carved, Light
   steps with shafts, capitals and leaves going in; a rose over two doors; gable, crockets, piers, pinnacles. orders: how many steps.
-  material("Light", glow="#8fdcff", power=5) shines through the rose. wall= metres of plain wall to each side: into a rock's hollow.
+  "Light" shines through the rose, warm; material("Light", glow="#8fdcff", power=5) says other. wall= metres of plain wall to each side: into a rock's hollow.
 world.window(height=5, width, lights=4, depth, wall=0, point=1)   tracery: Stone, Carved, Glass   ring=True, lights=1: a rose fills it
 world.tower(height=30, width, sides=8, roof="spire"|"crown"|"battlements"|"flat", storeys, lit=0)   Stone, Carved, Slate, Glass
 world.castle(height=110, width, length, towers=28, roof=, on=rock, lit=0)   a whole one, its gate to -y. on=: built down the flanks of that rock
 world.aqueduct(length=120, height, arches, tiers, point=.5)   along x; root= metres its piers go on under the ground (towers and castles too)
   lit=.3: that share of the windows is "Light". Towers and castles are 20,000 to 400,000 triangles, for Nanite.
+world.house(kind="timber"|"stone"|"brick"|"plaster", width=5.6, depth=8, storeys=3, height=2.7, roof="slate"|"shingle"|"clay", front="gable"|"eaves", ridge, jetty,
+  lit=0, shop=False, age=.2)   a town house, every seed another: Plaster Beams Stone Mortar Brick Slate Wood (doors, shutters) Glass Lamp Iron Clay
 world.pier("pier"|"pinnacle", height, width)   Carved (a pinnacle: Stone too)
 world.temple(height=8, width, length, columns=3, lights=4, roof=False)   steps, arches on piers, a back wall with a door of tracery
 world.paving(length=10, width, kind="rings"|"squares"|"flags", drains=1, slab=1.1, line, age=.35)   Stone, Inlay, Mortar, Drain; its top on z = 0

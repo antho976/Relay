@@ -3,7 +3,7 @@
 use crate::groom::head::PLACES;
 use crate::groom::style::{of, Comb, Knot, Style, HAIR, OTHER};
 use crate::groom::{GroomRecipe, Look};
-use crate::recipe::Span;
+use crate::recipe::{FigureRecipe, Span};
 use crate::starlib::*;
 use relay_mesh::math::V3;
 use starlark::values::{Heap, Value};
@@ -15,7 +15,7 @@ pub const N: &[&str] = &[
 
 /// What `hair()` takes: a style and shares of its usual, and all else of [`N`].
 pub const OF_HAIR: &[&str] = &[
-    "style", "mat", "long", "thick", "beard", "seed", "tris", "solid", "color", "tip", "root", "streaks", "gray", "glow", "wet", "shine", "vary", "length", "high", "part", "back", "wave", "curl", "clump", "frizz", "layers", "cut", "fringe", "wisps", "stand",
+    "style", "color", "mat", "long", "thick", "beard", "seed", "tris", "solid", "tip", "root", "streaks", "gray", "glow", "wet", "shine", "vary", "length", "high", "part", "back", "wave", "curl", "clump", "frizz", "layers", "cut", "fringe", "wisps", "stand",
     "knot", "tied", "under", "where", "lines", "reach", "wind", "float", "swing", "bones",
 ];
 
@@ -33,6 +33,24 @@ pub(crate) fn tone<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Resu
 
 fn color<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<V3> {
     tone(v, heap, what).map(|c| c.map(|x| x as f32))
+}
+
+/// hair()'s second word was the name of its material once, and one that can only be that is so still: `f.hair("short", "Hair")`.
+pub fn named<'v>(b: &mut Bound<'v>) {
+    let old = |s: &str| !s.starts_with('#') && crate::groom::words::color(s).is_err() && (s.eq_ignore_ascii_case("hair") || s.starts_with(char::is_uppercase));
+    if b.get("mat").is_none() && b.get("color").and_then(|v| v.unpack_str()).is_some_and(old) { b.moved("color", "mat") }
+}
+
+/// The colour a call of hair() says.
+pub fn said<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<Option<[f64; 3]>> { b.get("color").map(|v| tone(v, heap, "hair() `color`")).transpose() }
+
+/// `grayed`: how many of it are white is said.
+fn hued<'v>(look: &mut Look, v: Value<'v>, heap: Heap<'v>, what: &str, grayed: bool) -> anyhow::Result<()> {
+    (look.color, look.said) = (color(v, heap, what)?, true);
+    if let Some((dark, white)) = v.unpack_str().and_then(crate::groom::words::mixed).filter(|_| !grayed) {
+        (look.color, look.gray) = (crate::tex::mats::hex(dark).unwrap_or_default().map(|x| x as f32), white);
+    }
+    Ok(())
 }
 
 /// A colour alone, or with a number beside it.
@@ -72,7 +90,7 @@ pub fn hair<'v>(b: &Bound<'v>, heap: Heap<'v>, span: Span) -> anyhow::Result<Vec
         let mut g = GroomRecipe { mat: b.string("mat", "Hair")?, seed: b.uint("seed", 1, 0)?, span, ..GroomRecipe::usual("beard").expect("a kind there is") };
         g.style.long = 0.4 + 4.2 * beard.powf(1.3);
         g.style.strands = (g.style.strands as f32 * (0.45 + 0.55 * beard)) as u32;
-        if let Some(v) = b.get("color") { (g.look.color, g.look.said) = (color(v, heap, "hair() `color`")?, true) }
+        if let Some(v) = b.get("color") { hued(&mut g.look, v, heap, "hair() `color`", false)? }
         out.push(g);
     }
     out.iter_mut().for_each(|g| g.hair = true);
@@ -107,6 +125,8 @@ pub fn groom<'v>(b: &Bound<'v>, heap: Heap<'v>, span: Span, known: Option<&str>,
     if let Some(c) = share("curl")? { s.curl = if c > 0. { [1.35 - 1.07 * c, 4.6 - 3.6 * c] } else { [0., 3.] }; if c > 0. { s.untidy = s.untidy.max(0.8) } }
     if let Some(c) = share("clump")? { s.clump = [c * 0.95, (0.3 + 0.7 * c) * c.min(0.2) * 5.] }
     if let Some(f) = share("frizz")? { (s.frizz, s.fly, s.stray) = (0.28 * f, 0.16 * f, s.stray.max(0.5 + f)) }
+    // Out of a close curl a hair strays less than the curl is wide, or there is none to be seen.
+    if s.curl[0] > 0. { s.frizz = s.frizz.min(0.22 * s.curl[0]) }
     if let Some(x) = share("layers")? { s.layers = x * 0.8 }
     if let Some(x) = share("wisps")? { s.wisps = x * 0.4 }
     if let Some(x) = share("stand")? { s.stand = x }
@@ -141,7 +161,7 @@ pub fn groom<'v>(b: &Bound<'v>, heap: Heap<'v>, span: Span, known: Option<&str>,
         (s.high, s.frizz, s.fly, s.cling) = (s.high * (1. - 0.65 * w), s.frizz * (1. - 0.8 * w), s.fly * (1. - 0.6 * w), s.cling.max(0.9 * w));
         s.wave[0] *= 1. - 0.5 * w;
     }
-    if let Some(v) = b.get("color") { (look.color, look.said) = (color(v, heap, "groom() `color`")?, true) }
+    if let Some(v) = b.get("color") { hued(&mut look, v, heap, "groom() `color`", b.get("gray").is_some())? }
     look.tip = b.get("tip").map(|v| color(v, heap, "groom() `tip`")).transpose()?;
     look.root = b.get("root").map(|v| color(v, heap, "groom() `root`")).transpose()?;
     look.streak = with(b, "streaks", 0.2, (0., 1.), heap)?;
@@ -167,5 +187,23 @@ pub fn groom<'v>(b: &Bound<'v>, heap: Heap<'v>, span: Span, known: Option<&str>,
     let amount = match b.get("swing").map(|v| v.unpack_bool()) { None | Some(Some(true)) => 1., Some(Some(false)) => 0., Some(None) => within("swing", 0., 2., "True or how much it swings in clips")?.unwrap_or(1.) as f64 };
     let swing = (amount > 0.).then_some(crate::recipe::Swing { amount, bones: b.uint("bones", 0, 0)?.min(64) });
     let way = if known.is_some() { [0.; 3] } else { b.v3("way", [0.; 3], heap)? };
-    Ok(GroomRecipe { mat: b.string("mat", if OTHER.contains(&kind.as_str()) { match kind.as_str() { "brows" => "Brows", "lashes" => "Lashes", "fur" => "Fur", "mane" => "Mane", _ => "Beard" } } else { "Hair" })?, kind, style: s, metres, look, on, places, lines, reach, way, wind, float: b.bool("float", false)?, swing, seed: b.uint("seed", 1, 0)?, tris: within("tris", 50., 200_000., "triangles of its strips in a game")?.map(|t| t as u32), hair: false, span })
+    Ok(GroomRecipe { mat: b.string("mat", if OTHER.contains(&kind.as_str()) { match kind.as_str() { "brows" => "Brows", "lashes" => "Lashes", "fur" => "Fur", "mane" => "Mane", _ => "Beard" } } else { "Hair" })?, kind, style: s, metres, look, on, places, lines, reach, way, wind, float: b.bool("float", false)?, swing, seed: b.uint("seed", 1, 0)?, tris: within("tris", 50., 200_000., "triangles of its strips in a game")?.map(|t| t as u32), hair: false, usual: false, span })
+}
+
+/// The coat of a beast as strands, in place of its locks of solid mesh, and its mane with it unless that is asked for by itself.
+pub fn coat(f: &mut FigureRecipe, g: GroomRecipe) {
+    let Some(b) = &mut f.beast else { return };
+    b.strands = true;
+    f.grooms.retain(|x| !(x.usual && (x.kind == g.kind || g.kind == "fur")));
+    if g.kind == "fur" && b.has_mane() && !f.grooms.iter().any(|x| x.kind == "mane") {
+        f.grooms.push(GroomRecipe { kind: "mane".into(), mat: "Mane".into(), metres: [None; 4], ..g.clone() });
+    } else if g.kind == "mane" { f.grooms.retain(|x| x.kind != "mane") }
+    f.grooms.push(g);
+}
+
+/// The same, unasked, of one that is painted.
+pub fn usual(f: &mut FigureRecipe) {
+    if !f.beast.as_ref().is_some_and(|b| !b.strands && b.furred()) { return }
+    let Some(g) = GroomRecipe::usual("fur") else { return };
+    coat(f, GroomRecipe { look: Look { shine: 1., vary: 0.25, ..Look::default() }, usual: true, ..g });
 }
