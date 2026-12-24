@@ -223,16 +223,8 @@ struct Fell {
 
 /// Where a fall lands and is thrown up. What was asked last is kept: a place asks each time it is laid.
 pub fn feet(f: &Falls) -> Result<Vec<(V3, f32, f32)>, String> {
-    type Had = Vec<(Vec<u8>, Vec<(V3, f32, f32)>)>;
-    static LAST: std::sync::Mutex<Had> = std::sync::Mutex::new(Vec::new());
-    let key = serde_json::to_vec(f).map_err(|e| e.to_string())?;
-    let had = LAST.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|x| x.0 == key).map(|x| x.1.clone());
-    if let Some(v) = had { return Ok(v) }
-    let v = fall(f)?.feet;
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    last.insert(0, (key, v.clone()));
-    last.truncate(64);
-    Ok(v)
+    static LAST: super::last::Last<Vec<(V3, f32, f32)>> = super::last::Last::new(64);
+    LAST.get(f, || fall(f).map(|f| f.feet)).map(|v| v.to_vec())
 }
 
 fn fall(f: &Falls) -> Result<Fell, String> {
@@ -403,7 +395,7 @@ struct Dish { at: D3, r: f64, wild: f32 }
 impl Dish {
     fn out(&self, a: f64) -> f64 {
         let (y, x) = a.sin_cos();
-        self.r * (1. + 0.10 * noise::smooth([x as f32 * 1.2 + self.wild, y as f32 * 1.2, 0.2], 71, [0; 3]) as f64 + 0.045 * noise::smooth([x as f32 * 3.6 + self.wild, y as f32 * 3.6, 0.8], 72, [0; 3]) as f64)
+        self.r * (1. + 0.15 * noise::smooth([x as f32 * 1.2 + self.wild, y as f32 * 1.2, 0.2], 71, [0; 3]) as f64 + 0.06 * noise::smooth([x as f32 * 3.6 + self.wild, y as f32 * 3.6, 0.8], 72, [0; 3]) as f64)
     }
 }
 
@@ -442,7 +434,7 @@ fn terraces(t: &Terraces, part: u8, level: u8) -> Result<Mesh, String> {
     if part == 0 {
         // The ground they grew on, down to under the land at its rim.
         let (nx, ny) = (((56. / less) as usize).max(10), ((48. / less) as usize).max(10));
-        let reach = t.size * 1.5;
+        let reach = t.size * 1.1;
         let first = s.p.len() as u32;
         for i in 0..ny { for j in 0..nx {
             let (u, v) = (j as f64 / (nx - 1) as f64, i as f64 / (ny - 1) as f64);
@@ -450,7 +442,7 @@ fn terraces(t: &Terraces, part: u8, level: u8) -> Result<Mesh, String> {
             // Under the pools it is a little lower than they are, and away from them it goes down into the land.
             let off = all.iter().map(|o| (o.at[0] - x).hypot(o.at[1] - y) - o.r).fold(f64::MAX, f64::min).max(0.) / t.size;
             let w = noise::smooth([(x / t.size * 1.1) as f32, (y / t.size * 1.1) as f32, 0.4], t.seed as u32, [0; 3]) as f64;
-            let z = slope * y.clamp(-reach, t.run) + t.size * 0.07 * w * (1. + 3. * off) - t.size * (0.10 * off + 0.55 * off * off) - 0.02 * t.size;
+            let z = slope * y.clamp(-reach, t.run) + t.size * 0.07 * w * (1. + 3. * off) - t.size * (0.45 * off + 1.9 * off * off) - 0.02 * t.size;
             // No pool has it stand in its water.
             let cell = (t.wide + 2. * reach) / nx as f64 * 0.8;
             let z = all.iter().filter(|o| (o.at[0] - x).hypot(o.at[1] - y) < o.r + cell).fold(z, |z, o| z.min(o.at[2] - o.r * 0.36));
@@ -460,15 +452,15 @@ fn terraces(t: &Terraces, part: u8, level: u8) -> Result<Mesh, String> {
         wear.extend(std::iter::repeat_n(0f32, s.tris.len()));
     }
     for (k, o) in all.iter().enumerate() {
-        let seg = ((56. / less) as usize).max(12);
+        let seg = ((72. / less) as usize).max(12);
         let lip = (o.r * 0.055).clamp(0.02, 0.35);
         let deep = o.r * 0.30;
         match part {
             0 => {
-                // Its foot is under the ground behind and in front of it.
+                // A pad that grew outward at its brim, hollow under it; its foot is under the ground behind and in front of it.
                 let foot = -(slope * o.r * 2.2 + o.r * 0.35 + 0.2);
                 let shape: [(f64, f64); 13] = [
-                    (0.86, foot), (0.90, foot * 0.55), (0.935, foot * 0.26), (0.955, -lip * 3.4), (0.985, -lip * 1.6), (1.02, -lip * 0.55), (1.032, 0.), (1.012, lip * 0.30), (0.985, lip * 0.22),
+                    (0.80, foot), (0.80, foot * 0.62), (0.84, foot * 0.36), (0.93, foot * 0.18 - lip * 2.2), (1.045, -lip * 2.4), (1.075, -lip * 1.0), (1.05, -lip * 0.1), (1.012, lip * 0.30), (0.985, lip * 0.22),
                     (0.955, -lip * 0.5), (0.90, -deep * 0.40), (0.62, -deep * 0.9), (0.0, -deep),
                 ];
                 let first = s.p.len() as u32;
@@ -477,7 +469,7 @@ fn terraces(t: &Terraces, part: u8, level: u8) -> Result<Mesh, String> {
                         let a = TAU * j as f64 / seg as f64;
                         let (y, x) = a.sin_cos();
                         // Water left flutes down its side and a wavy brim.
-                        let flute = if i < 6 { 0.030 * (noise::smooth([(x * 9.) as f32 + o.wild, (y * 9.) as f32, *z as f32 * 0.4], 73, [0; 3]) as f64) * (1. - i as f64 / 6.).max(0.35) } else { 0. };
+                        let flute = if i < 6 { 0.11 * (noise::smooth([(x * 12.) as f32 + o.wild, (y * 12.) as f32, *z as f32 * 0.4], 73, [0; 3]) as f64) * (1. - i as f64 / 6.).max(0.35) } else { 0. };
                         let r = o.out(a) * (f + flute);
                         let brim = if (4..10).contains(&i) { lip * 0.5 * noise::smooth([(x * 2.5) as f32 + o.wild, (y * 2.5) as f32, 0.5], 74, [0; 3]) as f64 } else { 0. };
                         s.put(small([o.at[0] + x * r, o.at[1] + y * r, o.at[2] + z + brim]), [(a * o.r) as f32, (*z + f * o.r) as f32], 0., 0.);
@@ -510,7 +502,7 @@ fn terraces(t: &Terraces, part: u8, level: u8) -> Result<Mesh, String> {
                             let x = j as f64 / (across - 1) as f64 * 2. - 1.;
                             let e = a + half * x * (1. - 0.35 * u);
                             let (y, c) = e.sin_cos();
-                            let r = o.out(e) * (0.985 + 0.06 * (u * 5.).min(1.) - 0.02 * u);
+                            let r = o.out(e) * (0.985 + 0.105 * (u * 5.).min(1.) - 0.02 * u);
                             let z = o.at[2] + lip * 0.2 - down * (u - 0.06).max(0.) * (0.4 + 0.6 * u);
                             let there = (1. - x.abs().powi(3)) * (0.85 - 0.45 * u);
                             s.put(small([o.at[0] + c * r, o.at[1] + y * r, z]), [(x * half * o.r + q as f64 * 1.7 + k as f64) as f32, (u * down * 1.4 + k as f64 * 0.7) as f32], there as f32, 0.5);

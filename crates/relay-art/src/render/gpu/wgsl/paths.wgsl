@@ -9,7 +9,7 @@ struct Sum {
     air: vec3f, veil: f32,
     clear: f32, subject: f32, shade: vec2f,
     shades: vec3f, n: u32,
-    dull: f32, rest: array<u32, 3>,
+    dull: f32, rest: u32, hair: vec2f,
 }
 @group(1) @binding(0) var<storage, read_write> sums: array<Sum>;
 @group(1) @binding(1) var<storage, read_write> wants: array<u32>;
@@ -47,6 +47,7 @@ fn add(sum: ptr<function, Sum>) {
     (*sum).subject += out.subject;
     (*sum).shade += out.shade;
     (*sum).dull += out.dull;
+    (*sum).hair += out.hair;
     (*sum).shades += vec3f(out.shade.x * out.shade.x, out.shade.x * out.shade.y, out.shade.y * out.shade.y);
 }
 
@@ -97,6 +98,7 @@ fn fill(block: vec2u, k: u32) {
     let u = two();
     t = eye_way(eye_ray((vec2f(at) + u) / vec2f(S.size)));
     t.splits = 0u;
+    pinned = false;
     out = nothing();
     scouts = true;
     told = 0u;
@@ -197,6 +199,7 @@ fn joined(@builtin(global_invocation_id) id: vec3u) {
         sum.shade += s.shade;
         sum.shades += s.shades;
         sum.dull += s.dull;
+        sum.hair += s.hair;
         sum.n += s.n - (had + j * RUN);
     }
     sums[px] = sum;

@@ -320,6 +320,7 @@ fn tools() -> Vec<Value> {
                 "materials":{"type":"object","additionalProperties":{"type":"string"},"description":"art: a slot of the file -> the project's material for it"},
                 "nanite":{"type":"boolean","description":"art: for new static meshes; default from 10,000 triangles"},
                 "landscape":{"type":["boolean","string"],"description":"art: land a recipe wrote for one (terrain(name=)) also as a real Landscape in the open level, or renewed there; or the project's material for it. 5.9"},
+                "place":{"type":["boolean","string"],"description":"art, a recipe with a world.place(): stand it up, its copies as instances, its sky, sun, fog, water and a camera. \"/Game/Maps/Vale\": in a level of its own, made or opened, and saved. true: in the open level, which is left unsaved and keeps its own sun and sky"},
                 "all":{"type":"boolean","description":"art: renew what did not change too, and put the file's own back where a person changed a ragdoll's bodies or a Landscape's lowest layer"},
                 "save_anyway":{"type":"boolean","description":"art: save although a check found something wrong. Only after you looked"},
                 "into":{"type":"string","description":"design, art: the folder, /Game/Props or /Game/UI. Needed the first time"},

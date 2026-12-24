@@ -203,6 +203,18 @@ pub fn teeth(h: &Head, g: &Gums) -> (Skin, Skin, Skin) {
             }
             return s;
         }
+        if h.of.ear_size[0] <= 0. {
+            // One with scales: a row of points that lean back, long and short by turns, the longest a quarter of the way in.
+            let many = 15;
+            for i in 0..many {
+                let t = 0.030 + 0.840 * (i as f32 + if low { 0.5 } else { 0. }) / many as f32;
+                let k = (0.42 + 0.58 * (1. - ((t - 0.21) / if t < 0.21 { 0.24 } else { 0.95 }).powi(2)).max(0.)) * [1., 0.62, 0.86][i % 3] * if low { 0.80 } else { 1. };
+                let along = unit(sub(at(of, t + 0.02), at(of, t - 0.02)));
+                let long = fang * k;
+                join(&mut s, spike(root(t), unit(add(down, mul(along, -0.10))), mul(along, 0.30), long + 0.018 * l, [0.0050 * l + 0.055 * long, 0.0066 * l + 0.105 * long], 4, 6));
+            }
+            return s;
+        }
         // Three small ones, the fang, then the cheek's: blades, the largest two thirds of the way back.
         for (t, k) in [(0.025, 0.24), (0.075, 0.26), (0.125, 0.34)] {
             join(&mut s, spike(root(t), down, mul(h.ahead, 0.10), fang * k + 0.018 * l, [0.0085 * l, 0.0075 * l], 3, 6));
@@ -214,10 +226,13 @@ pub fn teeth(h: &Head, g: &Gums) -> (Skin, Skin, Skin) {
             let k = [0.22, 0.30, 0.38, 0.48, 0.30][i];
             let (a, b) = (at(of, t - 0.03), at(of, t + 0.03));
             let along = unit(sub(b, a));
-            let line = [root(t), add(root(t), mul(down, 0.018 * l + fang * k * 0.55)), add(root(t), mul(down, 0.018 * l + fang * k))];
-            // Long along the jaw and thin across it.
-            let r = [[0.0095 * l, 0.021 * l], [0.0075 * l, 0.017 * l], [0.0015 * l, 0.003 * l]];
-            join(&mut s, tube(&line, &r, along, 6));
+            // Long along the jaw and thin across it, each beside the next: a high point, a low one ahead of it and one behind.
+            for (off, high, wide) in [(0., 1., 0.024), (-0.020, 0.52, 0.014), (0.024, 0.62, 0.016)] {
+                let foot = add(root(t), mul(along, off * l));
+                let line = [foot, add(foot, mul(down, 0.018 * l + fang * k * high * 0.45)), add(foot, mul(down, 0.018 * l + fang * k * high))];
+                let r = [[0.0095 * l, wide * l], [0.0075 * l, wide * 0.72 * l], [0.0012 * l, 0.0022 * l]];
+                join(&mut s, tube(&line, &r, along, 6));
+            }
         }
         s
     };
@@ -226,14 +241,15 @@ pub fn teeth(h: &Head, g: &Gums) -> (Skin, Skin, Skin) {
     let line: Vec<V3> = (0..=n).map(|i| {
         let t = corner - 0.06 + (front - 0.115 - corner + 0.06) * i as f32 / n as f32;
         let m = h.lips_at(t);
-        h.p(0., t, m - (m - h.outline(t)[1]) * 0.36)
+        // Low at its root, over the teeth's feet in its middle, its tip down again.
+        h.p(0., t, m - (m - h.outline(t)[1]) * (0.34 - 0.13 * (std::f32::consts::PI * (i as f32 / n as f32)).sin()))
     }).collect();
     let half = |t: f32| h.outline(t)[2];
     let r: Vec<[f32; 2]> = (0..=n).map(|i| {
         let x = i as f32 / n as f32;
         let t = corner - 0.06 + (front - 0.055 - corner) * x;
-        let w = (half(t) * 0.52).min(0.052) * (1. - x.powi(6)).max(0.15) * (0.75 + 0.25 * ease(x * 4.));
-        [w * l, 0.016 * l * (1. - 0.35 * x) * (1. - x.powi(8)).max(0.2)]
+        let w = (half(t) * 0.58).min(0.060) * (1. - x.powi(6)).max(0.15) * (0.75 + 0.25 * ease(x * 4.));
+        [w * l, 0.019 * l * (1. - 0.45 * x) * (1. - x.powi(8)).max(0.2)]
     }).collect();
     (set(&g.up, false), set(&g.low, true), tube(&line, &r, h.up, 10))
 }

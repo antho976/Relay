@@ -116,7 +116,9 @@ colour or place, and for all that is no head of hair. Tens of thousands of stran
 near enough draws the strands; one from afar, a .glb and Unreal have strips cut from them, with a baked picture, a cap under them and lods.
 Cuts: buzz crop short tousled swept slick curly afro bob shoulder ringlets long wavy wet bun ponytail pigtails braid braids
   dreads cornrows mohawk (bald). Others, by groom(): brows lashes beard moustache goatee stubble fur (fur wants on="Collar").
-Colour: color, tip, root "#hex"; streaks=("#hex", .2) that share of locks; gray 0 to 1; glow=("#hex", 1); vary=.25; wet, shine.
+Colour: color, tip, root: "#hex", or a word, truer than a colour picked from a photo, which has the lamp's in it: black, dark brown,
+  brown, chestnut, light brown, dark blonde, blonde, light blonde, platinum, strawberry, ginger, red, auburn, dark grey, grey, silver,
+  white, salt and pepper (tex.body(hair=, brows=) too). streaks=("#hex", .2) that share of locks; gray 0 to 1; glow=("#hex", 1); vary=.25; wet, shine.
   With no color it has that of tex.body(f, hair=...); brows and beard follow. tex.body(f, stubble=.5) grows stubble too.
 Shape, over what the cut has: length metres, thick times; part -1 right to 1 left; back, wave, curl, clump, frizz, layers, wisps
   (locks in the face), stand (the front up), fringe, under (ends turned in) 0 to 1; cut="ear|jaw|chin|neck|shoulder|chest" or
@@ -129,7 +131,7 @@ swing=0..2, bones=N: what hangs swings in every clip, on bones of its own, and w
 In a game: tris=N for its strips (long 24000, short 16000, beard 5000, brows 600), done(lods=[.4, .15]) thins them. render of
   {"of": "SK_X", "cards": true} shows that version from near, too. Stubble there is paint only.
 f.hair("short", solid=True): thick locks as a plain mesh, some hundred triangles; a toon has that.
-f.hair("ringlets", "#a5743c", root="#6e4722")
+f.hair("ringlets", "dark blonde", root="brown")
 f.hair("long", "#2f7f8c", length=.9, tip="#7ff0f0", glow=("#40e0ff", .3), wind=(4, 2, 0))
 f.groom("cornrows", "#2c1a10", where="left"); f.groom("wavy", "#8a5a34", where=["right", "top"], tip="#d8b98a")
 f.groom("fur", "#6b5a48", on="Collar", length=.03)"##;
@@ -149,15 +151,16 @@ A place is a point, a bone's name, or a bone and how far from it along the model
 
 A person ready made, skeleton and skin, in place of skeleton() and muscles; then dress, paint and move it:
 f.human(kind="human", height, masc=.5, muscle=.5, weight=.5, age=30, legs, arms, shoulders, hips, head, neck, hands, feet,
-  face="", seed=0, tris=40000, brows=True)     kind: human child elf dwarf goblin giant toon, each with its own usual
+  face="", seed=0, tris=40000, brows=True)     kind: human child elf dwarf goblin orc ogre troll giant toon, each with its own usual
   masc muscle weight 0 to 1 (0 a woman's frame, 1 a man's), age in years, legs to feet shares of the usual.
+  tris is all of it with eyes, teeth, brows and lashes, 4000 at least; the hair of its head has its own.
   face: a few words, "old, very gaunt, broken nose": young middle-aged old, soft round gaunt rugged delicate stern tired,
   square jaw, weak chin, high cheekbones, heavy brow, big hooked snub flat nose, hooded deep-set wide-set eyes, full thin lips,
   african east asian south asian middle eastern european polynesian native american. slightly, rather, very before any.
   seed=1, 2, 3 ...: somebody else each time, words and sliders on top.
   Or sliders -1 to 1, {"words": "old", "nose_long": .3}: skull forehead brow eye_size eye_open eye_wide eye_tilt eye_deep lids nose_long nose_wide nose_bridge
   nose_tip cheekbones cheeks mouth_wide lips mouth_out jaw_wide jaw_long chin ears ears_out ears_point
-  eye_fold (no crease in the lid) nose_bend uneven (0 as people are, -1 both sides alike)
+  eye_fold (no crease in the lid) nose_bend face_wide profile (1 comes forward in the middle, -1 at brow and chin) uneven (0 as people are, -1 both sides alike)
   Materials Skin (body) Head Eye Teeth Mouth Hair; tex.body(f) paints them all, art_spec("textures").
   cap() and egg() melt more into it (both=True, or at x = 0): horns, a tail, a hump.
   weight goes on past 1 to 2: flesh that hangs. f.fat(at="all", much=1, sag=.5, folds, wide, drop) lays it where you say, in rolls with
@@ -177,21 +180,24 @@ f.ink("skull", at="spine_05:.4@25", size=.13)     a drawing laid on the skin at 
   its features, no at=: half eyes stripes tears hand brow bone. turn= degrees as a clock's hand, color, much, worn=.25 (0 fresh 1 old),
   glow=, both=True, on="Shirt" on that instead. Fine lines want size=4096
 Bodies that are no men: f.human(without=["head", "arms"]), or without="trunk": legs alone, spine_01 to 03 kept to hold what cap() and egg()
-  put on them. On any skin, sewn into it or rising from it, painted by themselves (or name the material in texture(): Flesh Fang Eyeball Horn):
+  put on them. On any skin, sewn into it or rising from it, painted by themselves (or name the material in texture(): Flesh Fang Eyeball Horn Bone):
   f.maw("spine_03:.35@0", teeth=26)   a mouth cut there with lip, gums, throat; as wide high deep as fits, or metres; a slit by high=,
     turn=90 stands it up; long bend uneven missing rows=1 are its teeth, tongue=metres, drawn=.6 how creased the skin round it is
   f.eye("spine_03:.9@70", size=.05, open=.75, sunk=.35, both=False)     with lids
-  f.horn("head:.6@40", "horn", long, thick, bend=75, turn=0, lean, both=True)     horn spike claw tusk thorn; bend 300 is a ring; turn: where
-    it curves to, 0 up 180 down; to="spine_05:.5@180", many=9 a row; at="hands" or "feet" one on every finger or toe
+  f.horn("temples", "horn", long, thick, bend=75, turn=0, lean, both=True)     horn spike claw tusk thorn; at brow temples crown (a pair), hands or feet (one
+    on every finger or toe), or a place; bend 300 is a ring; turn: where it curves to, 0 up 180 down; to="spine_05:.5@180", many=9 a row
+  f.crust(["shoulders", "forearms", "brow"], much=.5, spikes=.3)     cracked bone growing out of the skin and running out into it, each plate stiff
+    as it bends; places as skin()'s, reach=.1 round one on a bone. "plates", "scutes" (small, close) or "knobs"; size across one, thick, long
+    (the longest spike), color. From size=2048 on it is seen as it should
 f.hair("short", "#4a3020", beard=.6)     thousands of strands, and light strips of them for a game: art_spec("hair") has 22 cuts,
   curls, wind, brows, lashes, beards, stubble, fur. Every person has brows and lashes.
-f.beast(kind, height, bulk=.5, muscle=.5, age=.4, legs, neck, head, muzzle, ears, tail, claws, fur, horns, wings, tris=36000, seed=1)
-  an animal or a monster ready made, in place of skeleton() and muscles: wolf dog cat (a great one) horse deer boar bear dragon. height: at the withers, in metres.
+f.beast(kind, height, bulk=.5, muscle=.5, age=.4, legs, neck, head, muzzle, ears, tail, claws, fur, horns, wings, hair="strands", tris=36000, seed=1)
+  an animal or a monster ready made, in place of skeleton() and muscles: wolf dog cat (a great one) lion horse deer boar bear rat dragon; on two legs raptor wyvern. height: at the withers, in metres.
   bulk muscle age 0 to 1 (age 0 a young one); the rest shares of the kind's usual, 0 leaves out claws, fur, horns, wings.
-  Bones as the quadruped's, with ear_l; a dragon's wing_01_l wing_02_l and fingers wing_a1_l .. wing_d2_l. Every gait and act for four legs
-  works on it; wings lie folded in them. Materials Skin Head Mouth Eye Teeth, and what it has of Claw Hoof Horn Membrane Fur (long coat) Hair
-  (mane, tail); tex.body(f) paints them all. f.groom("fur") after it grows the whole coat as strands in place of those locks, mane and tail with it,
-  coloured as its paint (length=, thick=, tris= of its strips in a game); f.groom("mane") a horse's mane and tail alone. f.face("snarl"): blink jaw_open snarl ears_back sniff, blink_l. cap() and egg() melt more into it.
+  Bones as the quadruped's, with ear_l; a dragon's wing_01_l wing_02_l and fingers wing_a1_l .. wing_d2_l. Every gait of walk() works
+  on it, and idle look strike("bite", "pounce", "claw") hurt fall gesture("roar", "howl", "sit", "lie", "sniff", "shake_off"); wings lie folded in them. Materials Skin Head Mouth Eye Teeth, and what it has of Claw Hoof Horn Membrane Whisker Fur (long coat) Hair
+  (mane, tail); tex.body(f) paints them all, and once painted its coat grows as strands coloured
+  as the paint, strips of them in a game where it is long, in the skin's own picture where it is short: f.groom("fur", length=, thick=, tris=) says how; f.groom("mane") the mane and tail alone. hair="solid" keeps locks of mesh. f.face("snarl"): blink jaw_open snarl ears_back sniff, blink_l. cap() and egg() melt more into it.
 f.face("smile")     ready on it, no pulls: blink smile frown jaw_open pucker brow_up brow_down squint sneer; blink_l smile_r ...
 f.twist(count=1, bend=True)     on any body with arms or legs: bones that keep them in shape, moved by the others in each clip.
   count in every forearm, upper arm and thigh share out its roll (lowerarm_twist_01_l); bend adds one at each elbow, knee,
@@ -225,6 +231,9 @@ f.add(solid, mat, at, rot, bone, both)     worn or held. at="grip_r": it rides t
 f.wear(mat, bones, out=.008, soft=2, hide=True)     clothes cut from the body's own skin with its weights. "upperarm" is
   both sides, "spine" the whole back, "calf:0.75" the first three quarters. For bodies of one skin, not dressed imports.
   Quick and close as skin; for folds and looser cut, and on any body: f.add(cloth.wear("shirt", on=f), mat), art_spec("cloth")
+f.hat(kind, mat, trim=, tall, brim, band, tilt, lean, swags=0, beads=, points, gems, gem=, front=, sides=, mats=)   made on this head: toque fez top brimmed
+  witch beret beanie cap boater, of metal crown circlet. trim: its band, cords and edges; swags=6: strings of beads round it; front= and sides= kits:
+  f.hat("toque", "Satin", trim="Red", beads="Gold", swags=6, front=forge.ornament("crest", size=.12), sides=forge.tassel(), mats={"Metal": "Bronze"})
 f.shoes(kind, mat, trim, high, sole, heel, shape, platform, toe, long, loose, slouch, cuff, laces, straps, cap, lugs, stitch, mats={}, tuck, lift, hide, fine)
   a pair made on its own feet, sole and all: ankle riding combat shoe turnshoe sandal, and high-heeled pump bootie dress_boot
   thigh_boot wedge heeled_sandal (narrow straps over the toes and round the ankle, the foot bare; straps=2: over the toes alone;
@@ -317,6 +326,13 @@ f.cord(mat, lines, wide=.005, high=, both=)   raised piping: f.seams(..), f.line
   f.panel("Bodice", "White", ["spine_04@0!", "spine_03:.5@50", "spine_01@52", "pelvis:-.9@0!", "spine_01@-52", "spine_03:.5@-50"],
     trim="Gold", layers=2)
 Each lies on what was put on before it: after wear(), before what hangs over it. on="Helm": on that solid (held by a bone), not the body.
+
+tex.suit(f, light="#e4dccb", dark="#232327", light_on="usual", thorns=1, ribs=1, studs=1, fade=0, edge=.0012, trim=, like="rubber", wear=.3, seed)
+  a close suit of two tones: light pieces cut into the dark by flowing lines with thorns, the same on both sides, on any human(); painted and in relief.
+  f.wear("Suit", ["neck_01:.6", "spine", "pelvis", "clavicle", "upperarm", "lowerarm", "thigh", "calf:.92"], out=.0015); f.texture(tex.body(f) | {"Suit": tex.suit(f)}, size=4096)
+  light_on: "usual" (chest back forearms legs) "all", names of these, shoulders knees shins thighs hips, or closed lines f.line([..]) of your own
+  ribs= studs= beside the cut, 0 to 2   fade=.05: metres over which the light goes out before hand and foot   trim: a metal cord in the cut
+  like: rubber knit leather scales metal
 
 Ornament. It finds each panel by itself (a plate, a cloth's piece, a flat face), mirrors it left to right, borders it.
 tex.engrave(family="acanthus", how="etched", metal="gold")   layers for .add() on any material. In ranks: the greatest panels get a field with a
@@ -458,7 +474,8 @@ tex.like(name, color="#8a6b4f", kind, wear=.4, dirt=.4, age=.4, moss, damp=0, ro
   steel iron brass bronze copper gold rust paint(under="steel") wood leather cloth silk satin clay ceramic porcelain lacquer wax bone plastic rubber
   limestone sandstone granite marble slate concrete plaster brick earth skin hair   (stone is limestone)
   bark leaf grass moss snow crystal rope land: for what art_spec("generators") grows
-  Kinds: wood oak|pine|walnut|ash|mahogany|weathered; weave plain|twill|denim|knit. brick lies in level rows round
+  Kinds: wood oak|pine|walnut|ash|mahogany|weathered (the first five are names too: "oak"); steel polished|plate (hammered all over;
+  armour is by itself)|brushed|black; weave plain|twill|denim|knit|wool|canvas. brick lies in level rows round
   corners, towers and domes, 7.5 cm a row (scale=.5 on something small).
   Each has tone, shine and height from the block down to the grain, and finds by itself what is rubbed (wear), hidden (dirt),
   old (age: stains, streaks, patina, cracks) and what the shape was marked with (tex.mark). moss 0 to 1 on stone; damp 0 to 1 on
@@ -472,16 +489,16 @@ A human() body: f.texture(tex.body(f, skin="#c68a6b", eyes="#5d6b3f", hair="#3a2
   a grown one's shorts alone. Any "#hex" skin does; 2048 for a face seen close.
 A beast(): f.texture(tex.body(f, coat="bay", pattern, eyes, nose, mane, horn, marks=["blaze", "socks"], rough, seed=1), size=2048).
   coat: wolf grey black white tan; horse bay chestnut black grey palomino dun white; bear brown black grizzled white; dog fawn black brindle brown
-  white; cat lion tiger leopard panther snow; boar brown black red; deer red grey spotted white; dragon red green black
-  blue gold white; or a "#hex" the rest is made from. pattern: plain stripes spots rosettes dapples patches brindle. marks: star blaze socks
+  white; cat tawny tiger leopard panther snow; lion tawny white; boar brown black red; deer red grey spotted white; dragon wyvern red green black
+  blue gold white; rat brown black grey white; raptor green sand grey red; or a "#hex" the rest is made from. pattern: plain stripes spots rosettes dapples patches brindle. marks: star blaze socks
   mask ridge. Hair lies the way it grows, scales are small round the joints; light shows through a wing (material("Membrane", ..) says otherwise).
 Close up: each ready material lays a fine tile of its own over its pictures (scratches, pores, threads in true size, along the
   grain, each coat its own), here and in Unreal, gone from some 5 m off. So a thing seen at arm's length needs no more than some
   1000 to 2000 pixels a metre. grain= on a.texture: 0 or False none, up to 3 stronger. A coat of yours leaves the one under it, or names its own:
   tex.layer(grain="brushed" | ("oak", 1.5), larger | "none"). They are
-  oak finewood pine weathered endgrain bark brushed polished forged cast tarnish rust verdigris leather suede
+  oak finewood pine weathered endgrain bark brushed polished matted forged cast tarnish rust verdigris mail leather suede
   linen cotton canvas twill denim wool felt satin velvet knit rope hair skin bone leaf moss limestone sandstone
-  granite marble slate concrete plaster brick earth clay snow paint plastic rubber wax glaze dirt
+  granite marble slate concrete plaster brick earth clay snow paint (brushed on) sprayed (blown on) plastic rubber wax glaze dirt
 Coats: tex.layer(color, rough, metal, height, mask, fill=0, glow, multiply=False, alpha, grain, level=0)   alpha: 0 cuts a hole
   glow is a colour too; in patches, hot coals: tex.layer(glow="#ff6a1a", mask=n("cells", .03, seed=2).step(.5, .8)), or a tex.ramp
   color "#hex" or tex.ramp(field, [colours]); the rest numbers or fields; height is metres (grain .00003, plank gap -.002);
@@ -490,7 +507,7 @@ Coats: tex.layer(color, rough, metal, height, mask, fill=0, glow, multiply=False
 Fields (numbers over the surface; + - * and tex.min/tex.max join them, field.invert() is 1 - field):
   tex.noise(kind, size, rough, warp=0, stretch=1, octaves, seed=1, share=.5)  0 to 1, size in metres of its largest feature
     smooth fbm ridge cells cracks spots grit crystals veins | fibres wood rings knots (run along each part's grain) end (its sawn
-    ends) | scratches weave warp knit |
+    ends) | strokes (rubbed by hand, one way and then another) | scratches weave warp knit |
     bricks (metres in from the joint; level rows round the part; stretch = length, shift = row offset, -1 random) brick (a number for each); veins are 1 in
     their middle: .step(.9, .98) is a thin line, warp= folds them
     rough=.5 cloud, .65 to .8 stone, rust, dirt: with it (or warp= .2 to .8, bent and folded) fbm and ridge go down to the
@@ -499,7 +516,7 @@ Fields (numbers over the surface; + - * and tex.min/tex.max join them, field.inv
   tex.edge(w) worn edges  tex.cavity(w) corners  tex.ao(reach)  tex.thin(reach)
   tex.raised(wide, by) tex.sunk(wide, by): by the height painted so far
   tex.axis("x"|"y"|"z"|"u"|"v") metres  tex.facing((0,0,1))  tex.toward(a, b) 0 to 1  tex.ball(at, r)  tex.room(a, b)
-  tex.line(points, "off"|"side"|"along") metres from a line laid on the surface  tex.stitch(points)  tex.part()  tex.mark("broken"|"edge"|"low"|"run"; on land "rock"|"soil"|"flow"|"high"; "wind")
+  tex.line(points, "off"|"side"|"along") metres from a line laid on the surface  tex.stitch(points)  tex.part()  tex.mark("broken"|"edge"|"low"|"run"|"use"|"beaten"; on land "rock"|"soil"|"flow"|"high"; "wind")
   tex.stamp(at, size, shape, up, ring=0): 1 inside a disc square diamond triangle hexagon star gear cross shield
     heart arrow chevron bolt, or your own outline
   .step(a, b) 0 at a, 1 at b (a may be larger)  .curve([(x, y), ...])  .wave(period)  .pow(n)  .invert()  .clamp(a, b)
@@ -559,13 +576,14 @@ crop      [left, top, wide, high], pixels of size or shares of it: that part alo
           <name>.crop.png. beside="refs/hero.png": the same part of a reference shown at its left. To check one detail at a time.
 floor     "shadow" (only what falls on it) | colour or mat (paper curving up behind) | {shadow:0..1, mat, curve, z}
 background "clear" (default, real alpha, glass too) | colour | "env"
-tone      neutral (colours as given) | agx (film) | aces | plain (Blender's Standard: strong gold and pink). exposure=stops, bloom=.3
+tone      neutral (colours as given) | agx (film) | aces (the usual under a sky=) | plain (Blender's Standard: strong gold and pink). exposure=stops, bloom=.3
+          under a sky= the eye opens in a wood and closes on snow, by day more than at dusk (meter=0..1, 0 off; `metered` in the answer), and exposure= goes on top
 mood haze fog smoke rays motes halo vignette grade: art_spec("atmosphere"). mood="saint" is a whole look in one word.
 effects   orb beam lightning stream ring trail aura shield flame (candle lantern torch campfire brazier), lit into the picture: effects=[{"kind": "orb", "at": "hand_r"}]: art_spec("effects")
 shutter   .5: blurred by what goes about while the lens is open, half a frame of 1/24 s here (.5 is film's, up to 4). What goes:
           a figure in its clip at its time; a thing with "speed": [x,y,z] m/s or "spin": [x,y,z] deg/s; a camera with "spin" deg/s
           round what it looks at, "pan": [right, up] deg/s or "speed". Shadows, mirrors and clear edges blur with it. blur_px in the answer.
-draft     True: a look in a second, 512 px, before the real one.
+draft     True: a look in a second (a whole place in some), 512 px, before the real one. `time` in a slow one's answer says what it went on.
 video     True | {seconds, fps=24, turn=360, clip}: an .mp4 (out="x.webm" for that) that goes round it or plays its clip, and a strip to look at.
 sheet     {"turns": 8 | [degrees], "frames": 8, "clip": "Walk", "cols", "gap"}: a grid, a row a turn, all at one scale, with a
           .json of each frame's x, y, turn, time and the pivot. size is one cell's. Turntable: {"turns": 24}, one row with "cols": 24.
@@ -594,12 +612,16 @@ cloth.hang(h, along=["upperarm_l+0,.03,.05", "neck_01+0,.09,0", ..], on=f, w=, f
     along: places its top goes through, "pelvis:.1@-46" too, brought out of the body if they are in it. w: more than the line stands in folds.
     face=(x, y, z): the side of the line it falls to. flare: how much wider at its foot, a share. pin="ends" holds the two corners alone.
   sleeve leg neck: how far along each it goes, 0 to 1   skirt: one tube round both legs, wider by this a metre down   open: gap of an open front, m
-  ease: room round the body, m   wide long: slack round and along (1.1 = 10%)   hold: edges that stay ("neck", "waist")
+  fit="regular"|tight slim loose baggy   how it is cut; ease (room round the body, m), wide, long (slack, 1.1 = 10%) come with it
+  folds=1   cloth to spare where arms and legs bend, for folds at elbow, armpit, knee, hem; 0 new and pressed, 2 rumpled
+  hold: edges that stay ("neck", "waist")
   cuts=[("hem", (0, 0, .15), (0, 0, -1)), ("neck", at, way)]   where it ends, instead of a kind; at: a point or "bone+x,y,z"
     with a kind, each is instead of the kind's own there (a cuff: that of the arm it is on); the others stay
   a body with no head has its neckline at the foot of the neck, or where it ends: open, capped, or with no neck bone
+  sewn on by itself: shirt collar cuffs placket; jacket collar cuffs band placket; coat collar lapels cuffs flapped pockets; trousers, shorts
+    band, front and back pockets, fly, yoke, belt loops. One of them =False leaves it out, plain=True all but what is said
   collar cuffs band placket=True, or how wide, m: folded over, turned back, round the waist, down the front
-  hood="up"|"down"   pockets="chest" or [chest hip back cargo]   flaps=True on them   lapels=True on an open front
+  hood="up"|"down"   pockets="chest" or [chest hip front back cargo]   flaps=True on them   lapels=True on an open front   fly yoke loops=True
   pieces={"front": [(x, y), ..], "back", "sleeve", "hood"}   a piece's shape drawn, m, as it lies flat: up the body, down the arm
 c.buttons(n=6, r=.0075)  c.belt(w=.036, t=.0035)  c.buckle(w=.036)  c.zip(w=.006)   of a garment c, added beside it; they move and swing with it
 All take: fabric=cotton linen wool silk satin (smooth, heavy folds) denim canvas leather, stiff=1 heavy=1 (times that), t (thickness),
@@ -613,9 +635,9 @@ Lines of a rect: bottom right top left. UVs are the flat cloth in metres. sharp=
   bed = solid.box((1.2, 2, .42), at=(0, 0, .25), bev=.05, seg=4)
   a.add(cloth.rect(1.7, 1.5, fabric="wool", rumple=1.2, at=(0, -.25, .47), on=[bed], floor=0), "Wool")
   a.add(cloth.rect(1.6, 1.2, fabric="canvas", pin="corners", slack=.08, at=(0, 0, 2)), "Tarp")
-  f.add(cloth.wear("trousers", on=f), "Denim"); f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")
-  s = cloth.wear("shirt", on=f, collar=True, placket=True, pockets="chest"); f.add(s, "Linen"); f.add(s.buttons(), "Horn")
-Clothes go on inside out: a later one lies on those before it. They get the body's weights; skin under them is left out
+  s = cloth.wear("shirt", on=f, pockets="chest"); f.add(s, "Linen"); f.add(s.buttons(), "Horn")
+  t = cloth.wear("trousers", on=f); f.add(t, "Denim"); f.add(t.belt(), "Leather"); f.add(t.buckle(), "Brass")   # shirt in the trousers, belt in its loops
+Clothes go on inside out, shoes first: a later one lies on those before it and presses them flat; what comes out from under it falls loose. They get the body's weights; skin under them is left out
 (hide=False keeps it). Bevel what cloth lies on (2 cm for a blanket): it cannot fold round a sharp edge finer than step.
 f.add(garment or hair or strap, mat, at, bone, swing=True)   swings in every clip, on bones put in for it, and plays in any engine:
   skirt dress coat and long hems from the hips down; cape tabard veil hang from their top; a solid from its bone out.
@@ -625,6 +647,9 @@ f.add(garment or hair or strap, mat, at, bone, swing=True)   swings in every cli
   A clip that kneels, sits or stands among scene() things lays it over the knees and on the floor (up to 60 bones, on_limbs_mm:
   how near where a limb would show), and clothes that a deep pose still comes through get shapes of their own, fold_01 ..,
   morph targets that the clip plays by itself: leave them to it.
+  With clips, what never shows under clothes is cut away: add them all before judging a build; hide=False on a garment keeps what is under it.
+The clip checks look from ten sides, in cm2 one sees: "poke", what comes through a garment: more ease= or fit= on the outer one;
+"torn", cloth drawn out to three times its length, mostly under an arm or at the fork: looser fit=, more tris=.
 The build line's `cloth` says stretch %, inside_mm, crossings and settled. It falls once; other changes reuse it."#;
 
 /// Cloth sewn in folds, and what is sewn on.
@@ -633,8 +658,12 @@ cloth.skirt(h=.45, on=f)              pleated, from the waist under a band; alon
 cloth.frill(along, h=.05, on=f)       a ruffle on a line of the body: "neck" "wrist" "waist" "thigh:.4" (one on each side), or places ["neck_01@0", "spine_01@0"]
 garment.frill("cuff", h=.05)          the same on an edge of a cloth.wear or cloth.skirt: neck cuff hem waist front
 cloth.puff(on=f, to="upperarm:.62")   a puffed sleeve from the armhole to there, gathered at both ends; bulge= how far it stands off, m
-cloth.drape(along, h=.8, on=f, tiers=3)   light cloth hung from a line, its hems cut in points, one tier over the next
+cloth.drape(along, h=.8, on=f, tiers=3)   light cloth hung from a line, its hems cut in points, one tier over the next; to see
+    through it: material("Veil", like="veil", sheer=.55) and leave Veil out of texture()
 cloth.band(along, h=.03, on=f)        a flat strip: a waistband, a strap across the chest ["clavicle_l:.5@0", "spine_03@0", "spine_01@-80"]
+f.strap(along, mat, w=.028, metal="Metal", thread="Thread", buckle=True, turn=, thick=, sewn=True)   a strap drawn tight over all that is worn there, with its
+    buckle, holes, keeper, free end and stitches: "thigh:.3" (both legs) "upperarm_l:.5" "neck" "waist", or places it goes through. turn: degrees from
+    the front to its outer side the buckle is. buckle=False: a choker (along "throat"), a garter. On it: f.add(forge.pouch(), at="thigh_l:.3@90")
 All take:
   folds   gathered knife box inverted accordion flounce (flat at its seam, wavy at its hem) draped flat
   full=2  cloth to its line's length   wide=  one fold, m   sewn=  how far down pleats are stitched shut   uneven=0..1

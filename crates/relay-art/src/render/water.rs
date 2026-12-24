@@ -1,6 +1,6 @@
 //! How water is seen ([`crate::tex::water`]): its top leans with ripples that go down its UVs, is white
 //! where the mesh says it breaks, and sends some light back from within. The same is in the Unreal
-//! material the importer builds (`unreal_py/art_water.py`).
+//! material the importer builds (`unreal_py/art_grown.py`).
 
 use super::cover::Tile;
 use crate::sculpt::grid::smoothstep;
@@ -37,6 +37,12 @@ impl Water {
         let own: V3 = std::array::from_fn(|k| (of.color[k] as f32).powf(0.7) * 0.85);
         let murk = (of.murk > 0. && !of.falls).then_some((own, (of.murk * 1.1 / of.clear) as f32));
         Water { falls: of.falls, ripples, white, ripple: of.ripple as f32, foam: of.foam as f32, metres: of.metres.map(|m| m as f32), murk }
+    }
+
+    /// Its ripples and its foam, how much of each, and how many metres they go across.
+    #[cfg(feature = "gpu")]
+    pub(super) fn parts(&self) -> (&Arc<Tile>, &Arc<Tile>, [f32; 4]) {
+        (&self.ripples, &self.white, [self.ripple, self.foam, self.metres[0], self.metres[1]])
     }
 
     /// How much of a fall is there, `marks` red saying how much of it there should be.

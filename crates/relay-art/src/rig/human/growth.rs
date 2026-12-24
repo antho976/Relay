@@ -14,7 +14,7 @@ pub struct Ground { tris: Vec<([V3; 3], V3)>, over: Vec<[V3; 3]>, tree: relay_me
 
 pub fn ground() -> &'static Ground {
     static GROUND: OnceLock<Ground> = OnceLock::new();
-    GROUND.get_or_init(|| {
+    crate::threads::once(&GROUND, || {
         let b = base();
         let own: Vec<[u32; 3]> = b.nets.tris(&b.still, &|_| 2).into_iter().filter(|(_, f)| !b.nets.0[0].faces[*f as usize].iter().any(|v| matches!(b.of[*v as usize], Of::Bag(..)))).map(|t| t.0).collect();
         let at = |t: &[u32; 3]| t.map(|v| b.still[v as usize]);
@@ -71,7 +71,7 @@ pub const BROW: [(usize, f32); 5] = [(1, 0.44), (2, 0.58), (4, 0.68), (6, 1.06),
 
 fn brow_line() -> &'static [V3] {
     static LINE: OnceLock<Vec<V3>> = OnceLock::new();
-    LINE.get_or_init(|| {
+    crate::threads::once(&LINE, || {
         let b = base();
         let g = ground();
         let p: Vec<V3> = BROW.iter().map(|(k, t)| lerp(b.on[b.point(&format!("Ef{k}"))], b.on[b.point(&format!("Eg{k}"))], *t)).collect();
@@ -161,15 +161,17 @@ pub fn way(q: V3, scalp: bool) -> V3 {
 /// Lashes along the rims of a left eye's lids, tapering and drawn together in twos and threes:
 /// `up` and `low` go from the inner corner to the outer, `mid` is the ball's middle. Gives also
 /// the place on the lid each point goes with.
-pub fn lashes(up: &[V3], low: &[V3], mid: V3, cm: f32, masc: f32, seed: u32) -> (Skin, Vec<V3>) {
+pub fn lashes(up: &[V3], low: &[V3], mid: V3, cm: f32, masc: f32, seed: u32, fine: f32) -> (Skin, Vec<V3>) {
     let die = |i: usize, k: i32| share(hash(i as i32, k, 11, seed)) * 2. - 1.;
     let (mut s, mut with) = (Skin::default(), Vec::new());
-    for (rim, many, long, below) in [(up, 42usize, 0.74 - 0.20 * masc, false), (low, 20, 0.36 - 0.10 * masc, true)] {
+    // Fewer are thicker, so that the line they make is as dark.
+    let stout = 1.9 - 0.9 * fine;
+    for (rim, many, long, below) in [(up, 14 + (28. * fine) as usize, 0.74 - 0.20 * masc, false), (low, (20. * fine) as usize, 0.36 - 0.10 * masc, true)] {
         let on = |t: f32| { let x = t.clamp(0., 1.) * (rim.len() - 1) as f32; let k = (x as usize).min(rim.len() - 2); lerp(rim[k], rim[k + 1], x - k as f32) };
         let salt = if below { 500 } else { 0 };
         for i in 0..many {
             let i0 = i + salt;
-            let t = 0.10 + 0.87 * (i as f32 + 0.35 * die(i0, 0)) / (many - 1) as f32;
+            let t = 0.10 + 0.87 * (i as f32 + 0.35 * die(i0, 0)) / (many.max(2) - 1) as f32;
             let root = on(t);
             // Neighbours' tips lean to each other.
             let bunch = (i / 3) as f32 * 3. + 1.;
@@ -185,7 +187,7 @@ pub fn lashes(up: &[V3], low: &[V3], mid: V3, cm: f32, masc: f32, seed: u32) -> 
                 [p[0], p[1], p[2] + rise * l * x * x * if below { 0.18 } else { 0.70 }]
             };
             let at = [add(root, mul(o, -0.02 * cm)), bend(0.45), bend(1.)];
-            let thick = cm * if below { 0.0085 } else { 0.0125 };
+            let thick = cm * stout * if below { 0.0085 } else { 0.0125 };
             let first = s.at.len() as u32;
             for (k, r) in [(0usize, 1.), (1, 0.75)] {
                 let d = unit(sub(at[k + 1], at[k]));
@@ -214,11 +216,11 @@ pub fn lashes(up: &[V3], low: &[V3], mid: V3, cm: f32, masc: f32, seed: u32) -> 
 }
 
 /// The small pink flesh in the inner corner of the left eye.
-pub fn caruncle(corner: V3, mid: V3, cm: f32) -> Skin {
+pub fn caruncle(corner: V3, mid: V3, cm: f32, fine: f32) -> Skin {
     let mut s = Skin::default();
     let o = unit(sub(corner, mid));
     let at = add(corner, add(mul(o, -0.07 * cm), [0.09 * cm, 0., -0.01 * cm]));
-    let (n, m) = (5u32, 8u32);
+    let (n, m) = if fine < 0.5 { (3u32, 5u32) } else { (5, 8) };
     for i in 0..=n {
         let a = i as f32 / n as f32 * std::f32::consts::PI;
         for j in 0..m {

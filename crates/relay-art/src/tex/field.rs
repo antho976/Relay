@@ -26,6 +26,8 @@ pub enum Kind {
     Fibres,
     Wood,
     Scratches,
+    /// Rubbed by hand: streaks one way for a hand's breadth (`size`), then another.
+    Strokes,
     Weave,
     /// 1 where the thread that runs up is on top.
     Warp,
@@ -33,6 +35,9 @@ pub enum Kind {
     /// Bricks, planks, tiles: how far in from the joint in metres, and a number for each.
     Bricks,
     Brick,
+    /// Leaves that lie over one another: how high, 0 where there is none; and a number for each.
+    Leaves,
+    Leaf,
     /// Grains of many sizes and tones: 0.5 where there is none, less in a dark one, more in a light.
     Grit,
     /// Crystals grown together: a tone for each.
@@ -139,6 +144,8 @@ pub enum Field {
     Stamp { at: P3, up: P3, dir: Option<P3>, size: [f64; 2], loops: Vec<Vec<[f64; 2]>>, ring: f64, soft: f64, deep: f64 },
     /// Bands, medallions and filigree fitted to what they are on.
     Ornament { of: Box<super::orn::Set>, is: super::orn::Is },
+    /// Seams, hems and their thread, told by the cloth itself ([`super::sewn`]).
+    Sewn { kind: super::sewn::Kind, is: super::sewn::Is },
     /// A number for each part, 0 to 1.
     Part,
     /// What the shape was marked with where it was worked (`broken`, `edge`, `low`, `run`): the
@@ -329,8 +336,12 @@ pub struct Scene {
     pub stamps: Vec<(Field, V3, [V3; 3])>,
     /// Ornament drawn for this model.
     pub sets: Vec<(super::orn::Set, super::orn::Found)>,
+    /// Where its cloth was sewn, when a coat asks.
+    pub seams: Option<super::sewn::Seams>,
     /// A beast's locks and scales, by which of the two it is.
     pub strewn: Vec<(super::hide::Beast, u8, crate::rig::beast::strewn::Strewn)>,
+    /// And its short hair, baked.
+    pub naps: Vec<(super::hide::Beast, crate::rig::beast::nap::Nap)>,
     /// The shape's marks: each point's number, by name.
     pub marks: Vec<(String, Vec<f32>)>,
     /// Painted height over what is round it, by how wide that is.
@@ -359,6 +370,10 @@ pub struct Batch {
     pub of: Vec<([u32; 3], V3)>,
     /// The flat piece each place is on and where on it ([`super::orn::Sheets`]); empty when nothing asks.
     pub lay: Vec<(u32, [f32; 2])>,
+    /// The piece of cloth each place is on and where on it; empty when nothing asks.
+    pub sewn: Vec<(u32, [f32; 2])>,
+    /// How near each is to a seam, a hem and an edge.
+    seamed: std::cell::OnceCell<Vec<super::sewn::Near>>,
     /// Which pixel.
     pub at: Vec<u32>,
     /// Patterns already worked out here.
@@ -380,6 +395,8 @@ impl Batch {
         self.part.clear();
         self.of.clear();
         self.lay.clear();
+        self.sewn.clear();
+        self.seamed.take();
         self.at.clear();
         self.had.get_mut().clear();
         self.lines.get_mut().clear();
@@ -410,6 +427,7 @@ impl Pattern {
         match self.kind {
             Kind::Bricks | Kind::Brick => self.size,
             Kind::Scratches => self.wide,
+            Kind::Strokes => self.size / noise::STREAKS as f64,
             Kind::End => f64::MAX,
             _ => self.size,
         }
@@ -527,6 +545,22 @@ impl Pattern {
                 let wide = (self.wide as f32).max(b.px * 1.2);
                 let dim = (self.wide as f32 / wide).sqrt();
                 (0..n).for_each(|i| out[i] = dim * noise::scratches([b.flat[i][0] * by[0], b.flat[i][1] * by[1]], wide * by[0], self.share as f32, seed, wrap));
+            }
+            Kind::Strokes => {
+                // Each finer lot fades out as the pixels get too large for it.
+                let (mut layers, mut by, mut wide) = ([0f32; 6], 1f32, size / noise::STREAKS);
+                for l in layers.iter_mut().take(if self.octaves == 0 { 6 } else { self.octaves as usize }) {
+                    *l = by * shown(wide);
+                    (by, wide) = (by * self.rough as f32, wide / 2.1);
+                }
+                let used = layers.iter().take_while(|x| **x > 0.).count();
+                let whole = layers.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-6);
+                noise::strokes(|i| (place(i), b.n[i]), &layers[..used], seed, wrap, out);
+                out.iter_mut().for_each(|x| *x = even(*x / whole * 3.2 * layers[0]));
+            }
+            Kind::Leaves | Kind::Leaf => {
+                let tone = self.kind == Kind::Leaf;
+                (0..n).for_each(|i| { let (h, id) = noise::fallen([b.flat[i][0] * by[0], b.flat[i][1] * by[1]], self.wide as f32, self.share as f32, seed, wrap); out[i] = if tone { id } else { h } });
             }
             Kind::Weave | Kind::Warp => {
                 let (k, over) = (shown(size), self.octaves.max(1) as i32);
@@ -693,6 +727,10 @@ impl Field {
                 }
             },
             Field::Ornament { of, is } => super::orn::run(of, *is, b, s, out),
+            Field::Sewn { kind, is } => match &s.seams {
+                Some(all) if !b.sewn.is_empty() => super::sewn::run(*kind, *is, b, b.seamed.get_or_init(|| all.of(b)), out),
+                _ => super::sewn::none(*is, out),
+            },
             Field::Part => (0..n).for_each(|i| out[i] = noise::unit(noise::hash(b.part[i] as i32, 3, 7, s.frames.get(b.part[i] as usize).map_or(0, |f| f.seed)))),
             Field::Mark(name) => {
                 out.fill(0.);
@@ -785,7 +823,7 @@ mod tests {
         let b = Batch { px: 0.001, p: (0..n).map(place).collect(), n: vec![[0., 0., 1.]; n], flat: (0..n).map(|i| [place(i)[0], place(i)[1]]).collect(), part: vec![0; n], at: (0..n as u32).collect(), ..Default::default() };
         for tile in [None, Some(1.)] {
             let s = Scene { tile, frames: vec![Frame { at: [0.; 3], axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], seed: 5 }], ..Default::default() };
-            for kind in [Kind::Smooth, Kind::Fbm, Kind::Ridge, Kind::Cells, Kind::Cracks, Kind::Spots, Kind::Grit, Kind::Crystals, Kind::Facets, Kind::Fibres, Kind::Wood, Kind::Rings, Kind::Knots, Kind::Scratches] {
+            for kind in [Kind::Smooth, Kind::Fbm, Kind::Ridge, Kind::Cells, Kind::Cracks, Kind::Spots, Kind::Grit, Kind::Crystals, Kind::Facets, Kind::Fibres, Kind::Wood, Kind::Rings, Kind::Knots, Kind::Scratches, Kind::Strokes] {
                 for (octaves, rough, warp) in [(5, 0.5, 0.), (0, 0.7, 0.5)] {
                     let p = Pattern { octaves, rough, warp, wide: 0.4, ..Pattern::new(kind, 0.05) };
                     let (mut plain, mut wide) = (vec![0.; n], vec![0.; n]);

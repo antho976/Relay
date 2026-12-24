@@ -13,6 +13,7 @@ const MASK_ALL = 1u;
 const MASK_SEEN = 2u;
 const MASK_GOES = 4u;
 const MASK_GOES_SEEN = 8u;
+const SOLID = 1u;
 const NO_OPAQUE = 2u;
 const FIRST_IS_ENOUGH = 4u;
 
@@ -36,7 +37,7 @@ fn stops(m: Met, d: vec3f, kind: u32, only: u32, pick: f32) -> bool {
     if (mats[m.mat].flags & HOLES) == 0u { return true; }
     var s = 1.;
     if mats[m.mat].over > 0. { s = slant(m.inst, m.face, d); }
-    let a = there_from(m.mat, uv_at(m), s);
+    let a = there_on(m, uv_at(m), breadth(m.t), s);
     // The eye sees thin cloth and what is behind it: nothing is left to chance.
     if kind == EYES && mats[m.mat].over > 0. { return a > 0.; }
     // Its own chance for each face, so two sheets of leaves do not fail together.
@@ -119,7 +120,7 @@ fn passes(m: Met, d: vec3f, caustics: bool) -> bool {
     var s = 1.;
     if lets_through || mats[mat].over > 0. { s = slant(m.inst, m.face, d); }
     if lets_through {
-        open.glass = true;
+        if (mats[mat].flags & PANE) == 0u { open.glass = true; }
         var once = fresnel(s, mats[mat].ior);
         var color = mats[mat].color;
         if mats[mat].pics.x != NONE { color = clamp(color * pic(mats[mat].pics.x, uv, true).xyz, vec3f(0.), vec3f(1.)); }
@@ -129,7 +130,7 @@ fn passes(m: Met, d: vec3f, caustics: bool) -> bool {
         }
         lets = color * ((1. - once) * mats[mat].glass);
     }
-    let a = there_from(mat, uv, s);
+    let a = there_on(m, uv, 0.02, s);
     open.left *= 1. - a + a * lets;
     return most(open.left) > 1e-4;
 }
@@ -214,6 +215,8 @@ struct Seen {
     glow: vec3f, shade: vec2f,
     /// And how dull it is: its roughness.
     air: vec3f, dull: f32,
+    /// Of hair the way it goes in the picture, twice as far round (eye.rs, `Eye::along`).
+    hair: vec2f,
 }
 
 const REST = 0u;
@@ -349,14 +352,24 @@ fn meet(m: Met, broad: f32) {
     }
     let uvs = uvs_of(geo, k);
     let uv = uvs.a * w + uvs.b * m.u + uvs.c * m.v;
-    var vertex = vec3f(0.);
-    if geos[geo].color != NONE {
-        let c = geos[geo].color;
-        vertex = unpack4x8unorm(heap[c + k.x]).xyz * w + unpack4x8unorm(heap[c + k.y]).xyz * m.u + unpack4x8unorm(heap[c + k.z]).xyz * m.v;
-    }
+    let marks = marks_at(m);
     // Looked at aslant more of it is seen at once, one way; the many rays of a pixel see to half of that.
-    let got = made_of(m.mat, uv, vertex, ior, t.least, 0.6 * broad / sqrt(max(abs(dot(face, t.d)), 0.05)));
+    var got = made_of(m.mat, uv, marks.xyz, ior, t.least, 0.6 * broad / sqrt(max(abs(dot(face, t.d)), 0.05)));
     s = got.s;
+    if insts[m.inst].twin.x != NONE { s.color *= unpack4x8unorm(insts[m.inst].twin.x).xyz; }
+    if mats[m.mat].water != NONE {
+        let top = water_top(mats[m.mat].water, uv, marks.xyz, broad * 0.6);
+        got.bump = unit(vec3f(top.lean, 1.));
+        got.bumped = true;
+        // Some of it is white and the rest clear: which, where a ray meets it, is left to where that is.
+        let falls = (mats[m.mat].flags & FALLS) != 0u;
+        let at = bitcast<vec3u>(p.at);
+        if falls || part((at.x ^ ((at.y << 11u) | (at.y >> 21u)) ^ ((at.z << 19u) | (at.z >> 13u))) * 0x9e3779b9u) < top.white {
+            s = matte(top.color);
+            s.over = select(0., 0.5, falls);
+            s.alpha = max(0.5, t.least);
+        }
+    }
     p.emit = emits(m.mat, uv);
 
     // One that faces the other way than its triangle is a broken file's: the triangle's is taken.
@@ -375,20 +388,33 @@ fn meet(m: Met, broad: f32) {
     let round = !flat_ && p.front && s.glass <= 0. && s.over <= 0.;
     p.nv = select(face * side, ns, round);
     p.wide = select(0., max(length(e1), max(length(e2), length(e2 - e1))), round);
-    if got.bumped {
-        // The way the picture's u goes along the surface, square to its normal.
-        let d1 = uvs.b - uvs.a;
-        let d2 = uvs.c - uvs.a;
-        let det = d1.x * d2.y - d2.x * d1.y;
-        if abs(det) > 1e-20 {
-            let q = sign(det);
-            let along = (e1 * d2.y - e2 * d1.y) * q;
-            let a = unit(along - ns * dot(along, ns));
-            ns = unit(a * got.bump.x + cross(ns, a) * (q * got.bump.y) + ns * got.bump.z);
-        }
+    // The way the picture's u goes along the surface.
+    let d1 = uvs.b - uvs.a;
+    let d2 = uvs.c - uvs.a;
+    let det = d1.x * d2.y - d2.x * d1.y;
+    let along = (e1 * d2.y - e2 * d1.y) * sign(det);
+    if got.bumped && abs(det) > 1e-20 {
+        let a = unit(along - ns * dot(along, ns));
+        ns = unit(a * got.bump.x + cross(ns, a) * (sign(det) * got.bump.y) + ns * got.bump.z);
     }
     p.ng = face * side;
     ns *= side;
+    if mats[m.mat].cover != NONE {
+        let c = mats[m.mat].cover;
+        var own: Own;
+        if heap[c + 2u] != 0u && abs(det) > 1e-20 {
+            let a = unit(along - ns * dot(along, ns));
+            own = Own(true, uv, a, cross(ns, a) * sign(det));
+        }
+        // A land with water or paths says so in its B and A; anything else has a full A.
+        var land = vec2f(0.);
+        if geos[geo].color != NONE && all((vec3u(heap[geos[geo].color + k.x], heap[geos[geo].color + k.y], heap[geos[geo].color + k.z]) >> vec3u(24u)) < vec3u(140u)) { land = vec2f(marks.z, min(marks.w * 2., 1.)); }
+        let l = lies_at(c, p.at, ns, vec4f(marks.xy, land), marks.z, broad, t.bounced > 0u, own);
+        s.color = l.color;
+        if insts[m.inst].twin.x != NONE { s.color *= unpack4x8unorm(insts[m.inst].twin.x).xyz; }
+        s.alpha = max(l.rough * l.rough, t.least);
+        ns = l.ns;
+    }
     // Near an edge the smooth side can face away from the eye, which sees it all the same.
     let c = -dot(ns, t.d);
     if c < 0.01 { ns = unit(ns - t.d * (0.01 - c)); }
@@ -479,7 +505,7 @@ fn lamps_met(far: f32) {
 
 /// The eye's ray that met nothing: what is behind shows, stained by any glass on the way.
 fn behind() {
-    if has(SEE_WORLD) { out.light += t.keep * see_world(t.d); } else {
+    if has(SEE_WORLD) { out.light += t.keep * see_behind(t.d); } else {
         let least = min(t.keep.x, min(t.keep.y, t.keep.z));
         out.clear += least / max(t.veil, 1e-4);
         out.veil += least;
@@ -541,7 +567,10 @@ fn sent(b: Bounce, aims: bool, clear: bool) {
     }
     if b.glass && clear {
         // Still the same look, or the same aim, gone on through it.
-        t.flags = select(t.flags & ~THROUGH, t.flags | THROUGH, is(LAST));
+        // Past a flat pane that finds what aiming does, and they share it. In one sum, with no branch on what is read of the
+        // material: one driver (lavapipe) goes wrong there, and light through every glass was counted twice.
+        let bends = on || (mats[p.mat].flags & PANE) == 0u;
+        t.flags = (t.flags & ~THROUGH) | select(0u, THROUGH, is(LAST) && (bends || is(THROUGH)));
         if on { t.flags &= ~EYE; }
     } else {
         t.flags &= ~(EYE | THROUGH | LAST | LAST_N);
@@ -607,14 +636,34 @@ fn step() {
 
     if what == WALK {
         var gone = hit.t;
-        // Glass takes its colour from how far light went in it.
         let in_ = innermost(t.inside);
-        if in_ != 0u && hit.ok { t.keep *= exp(-mats[in_ - 1u].absorb * gone); }
-        var floor_ = has(CATCH) && d.z < 0. && o.z > S.catch_z && (S.catch_z - o.z) / d.z < gone;
+        var murky = false;
+        if in_ != 0u && mats[in_ - 1u].water != NONE {
+            let per = f(mats[in_ - 1u].water + 10u);
+            if per > 0. {
+                let go = -log(max(1. - one(), 1e-7)) / per;
+                if go < gone {
+                    // Met by what is in the water: as a matte thing that lies there, open to above.
+                    murky = true;
+                    gone = go;
+                    t.keep *= exp(-mats[in_ - 1u].absorb * go) * f3(mats[in_ - 1u].water + 7u);
+                    flat_at(o + d * go, vec3f(0., 0., 1.), o + d * go, vec3f(1.));
+                    if !is(TOLD) {
+                        t.flags |= TOLD;
+                        out.color += t.keep;
+                        out.normal += p.ns * t.tells;
+                    }
+                    t.flags &= ~PAST;
+                }
+            }
+        }
+        // Glass takes its colour from how far light went in it.
+        if in_ != 0u && hit.ok && !murky { t.keep *= exp(-mats[in_ - 1u].absorb * gone); }
+        var floor_ = !murky && has(CATCH) && d.z < 0. && o.z > S.catch_z && (S.catch_z - o.z) / d.z < gone;
         if floor_ { gone = (S.catch_z - o.z) / d.z; }
         // Hair before all that. What comes from a hair goes past the others, with what they leave of it.
         var strand: Meets;
-        if HAIRY {
+        if HAIRY && !murky {
             if is(COMBED) {
                 t.keep *= exp(hair_many(o, d, gone, one(), 0.) * t.combed);
                 t.flags &= ~COMBED;
@@ -623,11 +672,30 @@ fn step() {
                 if strand.ok { gone = strand.t; floor_ = false; }
             }
         }
-        t.apart += t.parting * min(gone, 1e30);
-        t.gone += min(gone, 1e30);
+        if !murky {
+            t.apart += t.parting * min(gone, 1e30);
+            t.gone += min(gone, 1e30);
+        }
+        if WIDE && S.far != NONE && is(EYE) && in_ == 0u {
+            let w = far_along(o, d, gone);
+            out.air += t.keep * w.xyz;
+            t.keep *= w.w;
+            t.veil *= w.w;
+        }
+        var hides = 1.;
+        if GLOWS && in_ == 0u { hides = glow_met(o, d, gone); }
         if AIRY && has(AIR_READY) && in_ == 0u { air_met(gone); }
-        lamps_met(gone);
-        if HAIRY && strand.ok {
+        if GLOWS {
+            t.keep *= hides;
+            t.veil *= hides;
+        }
+        if !murky { lamps_met(gone); }
+        if murky {
+            v = near(-d);
+            aims = true;
+            dims = true;
+            after = EVENLY;
+        } else if HAIRY && strand.ok {
             let l = strand_at(strand, o + d * gone, d);
             p.at = hs.at;
             comb_dims = t.bounced > 0u;
@@ -645,6 +713,7 @@ fn step() {
                 t.flags |= TOLD;
                 out.color += c;
                 out.normal += hs.b * t.tells;
+                out.hair += eye_along(hs.a, d) * t.tells;
             }
             comb_turn = 0u;
             comb_aims = select(1u, 2u, is(EYE));
@@ -693,7 +762,7 @@ fn step() {
             // How much of what the eye meets here is this.
             var shows = 1.;
             if is(EYE) && mats[p.mat].over > 0. {
-                let a = there_from(p.mat, uv_at(hit), dot(p.ng, d));
+                let a = there_on(hit, uv_at(hit), breadth(hit.t), dot(p.ng, d));
                 if a < 1. {
                     var past = t;
                     past.o = start(d);
@@ -884,7 +953,7 @@ fn step() {
                         // What a picture turns to it goes out with the thing's own last light, not at a line.
                         much = q.f * a.glow * (min(2. * slant_ / l.z, 1.) / a.pdf);
                         // What a path finds past glass is not counted, so this has no other to share with.
-                        if !(a.sole || (a.deep > 0. && !has(AIR_READY))) { sole = weigh(a.pdf, select(q.pdf, q.pdf / a.deep, a.deep > 0.)); }
+                        if !(a.sole || (a.deep > 0. && !GLOWS && !has(AIR_READY))) { sole = weigh(a.pdf, select(q.pdf, q.pdf / a.deep, a.deep > 0.)); }
                         from_ = select(off(p.at, -p.ng), off(p.lift + p.ng * (p.wide * max(-dot(way, p.ng), 0.)), p.ng), slant_ > 0.);
                     }
                 }

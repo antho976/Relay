@@ -1,5 +1,5 @@
 //! A cover (`crate::tex::cover`) on a surface: what lies at a place of the world, by how it faces.
-//! The same arithmetic is in the Unreal material the importer builds (`unreal_py/art_cover.py`): a
+//! The same arithmetic is in the Unreal material the importer builds (`unreal_py/art_grown.py`): a
 //! change to one is a change to the other.
 
 use super::material::{to_linear, Picture};
@@ -17,6 +17,12 @@ pub struct Tile {
 }
 
 impl Tile {
+    /// It and each half as large, the largest first: its side, and its points.
+    #[cfg(feature = "gpu")]
+    pub(super) fn levels(&self) -> &[(usize, Vec<[u8; 8]>)] {
+        &self.levels
+    }
+
     pub fn new(color: &Picture, normal: Option<&Picture>, orm: Option<&Picture>) -> Tile {
         Tile::with(color, normal, orm, false)
     }
@@ -100,12 +106,52 @@ fn step(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3. - 2. * t)
 }
 
+fn smooth_at(p: V3, wide: f32, seed: u32, k: u32) -> f32 {
+    noise::smooth(mul(p, 1. / wide), seed.wrapping_add(k), [0; 3])
+}
+
+/// The rings that drops make on water that stands, one in each square: which way its face leans there.
+fn ringed(p: V3, seed: u32) -> V3 {
+    const CELL: f32 = 0.17;
+    let at = [(p[0] / CELL).floor(), (p[1] / CELL).floor()];
+    // A number of each square's own, by the noise that all who draw this have.
+    let own = |k: f32| { let x = noise::smooth([at[0] * 0.731 + k, at[1] * 0.617 - k, 0.5], seed.wrapping_add(73), [0; 3]) * 19.7; x - x.floor() };
+    let age = own(0.);
+    let mid = [(at[0] + 0.35 + 0.3 * own(3.1)) * CELL, (at[1] + 0.35 + 0.3 * own(7.7)) * CELL];
+    let d = [p[0] - mid[0], p[1] - mid[1]];
+    let r = d[0].hypot(d[1]).max(1e-4);
+    let off = (r - age * 0.055) / 0.0075;
+    let high = 0.34 * (1. - age) * (-off * off * 0.5).exp() * (off * 2.2).sin();
+    [d[0] / r * high, d[1] / r * high, 0.]
+}
+
 fn mix(a: V3, b: V3, t: f32) -> V3 {
     std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t)
 }
 
+fn dryness(age: f32) -> [f32; 2] {
+    [step(-0.02, 0.42, age), step(0.05, 0.50, -age)]
+}
+
+/// How dry and how lush a cover's turf is at a place, for what is strewn there to be the same.
+pub fn dry_at(of: &said::Cover, p: V3) -> [f32; 2] {
+    let wide = of.coats[0].metres as f32;
+    let wave = |times: f32, k: u32| noise::smooth(mul(p, 1. / (wide * times)), of.seed.wrapping_add(k), [0; 3]);
+    dryness(0.45 * wave(47., 4) + 0.40 * wave(17., 3) + 0.28 * wave(4.1, 2) + 0.10 * wave(0.9, 1)).map(|x| x * of.coats[0].dry as f32)
+}
+
+/// What grows, gone over to straw or to deep green.
+fn aged(color: V3, much: f32, age: f32) -> V3 {
+    if much <= 0. { return color }
+    let [dry, lush] = dryness(age).map(|x| x * much);
+    let straw = mix(color, [color[1] * 1.42, color[1] * 1.12, color[1] * 0.42], dry);
+    mix(straw, [straw[0] * 0.42, straw[1] * 0.66, straw[2] * 0.62], lush * 0.75)
+}
+
 /// How much larger the second reading of a tile is: it hides that the first repeats, and is what is seen from far.
 const LARGER: f32 = 7.3;
+/// The least part of a tile the large reading of what grows tells apart.
+const SOFT: f32 = 1. / 64.;
 
 impl Cover {
     pub fn new(of: &said::Cover, tiles: Vec<Arc<Tile>>) -> Cover {
@@ -121,10 +167,12 @@ impl Cover {
     #[inline]
     fn sides(&self, i: usize, p: V3, w: V3, foot: f32) -> (V3, f32, f32, V3) {
         let k = 1. / self.of.coats[i].metres as f32;
+        // A blade of grass seven times as long is a stick: of what grows the large reading has the tufts alone.
+        let least = if self.of.coats[i].dry > 0. { SOFT } else { 0. };
         let (mut color, mut rough, mut open, mut lean) = ([0f32; 3], 0f32, 0f32, [0f32; 3]);
         for (side, (a, b)) in [(1, 2), (0, 2), (0, 1)].into_iter().enumerate().filter(|s| w[s.0] > 0.) {
             let mut read = |scale: f32, off: f32, own: f32, by: f32| {
-                let t = self.tiles[i].at(p[a] * k * scale + off, p[b] * k * scale + off * 1.7, foot * k * scale);
+                let t = self.tiles[i].at(p[a] * k * scale + off, p[b] * k * scale + off * 1.7, (foot * k * scale).max(if scale < 1. { least } else { 0. }));
                 let g = w[side] * by;
                 lean[a] += t[3] * g * own;
                 lean[b] += t[4] * g * own;
@@ -154,6 +202,12 @@ impl Cover {
         (color, near[5], near[6], add(mul(t, near[3]), mul(b, near[4])))
     }
 
+    /// What it is of, its tiles, how open each lies, and how wide the first is.
+    #[cfg(feature = "gpu")]
+    pub(super) fn parts(&self) -> (&said::Cover, &[Arc<Tile>], &[f32], f32) {
+        (&self.of, &self.tiles, &self.open, self.wide)
+    }
+
     pub fn follows(&self) -> bool {
         self.of.along
     }
@@ -174,6 +228,11 @@ impl Cover {
         let mean = |i: usize| { let m = c.coats[i].mean; ([m[0] as f32, m[1] as f32, m[2] as f32], m[3] as f32, self.open[i], [0f32; 3]) };
         let read = |i: usize| if far { mean(i) } else { self.sides(i, p, w, foot) };
         let (mut color, mut rough, open, mut lean) = match own { Some((uv, ways)) if !far => self.along(uv, ways, foot), _ => read(0) };
+        // Less of the sky's light gets down into a cleft than onto a ridge: without it bark in the shade is one flat brown.
+        color = mul(color, 0.30 + 0.82 * open);
+        // Where it is dry and where it is lush, in patches of ten metres and of a hundred.
+        let age = if c.coats.iter().any(|k| k.dry > 0.) { 0.45 * wave(self.wide * 47., 4) + 0.40 * d + 0.28 * b + 0.10 * a } else { 0. };
+        color = aged(color, c.coats[0].dry as f32, age);
         // Beds, each its own shade, bent a little.
         if c.bands > 0. {
             let q = p[2] / c.band as f32 + a * 0.10 + b * 0.45;
@@ -231,6 +290,7 @@ impl Cover {
             t = if far { t } else { step(0.30, 0.70, t + (0.5 - ((open - 0.55) / 0.45).clamp(0., 1.)) * 0.55 * (1. - (2. * t - 1.).abs())) };
             if t <= 0.004 { continue }
             let (mut o, r, own, l) = read(i);
+            o = aged(o, k.dry as f32, age);
             o = mul(o, (1. + c.uneven as f32 * (0.15 * a + 0.30 * b + 0.25 * d)).max(0.2) * (0.70 + 0.30 * own));
             color = mix(color, o, t);
             rough += (r - rough) * t;
@@ -246,7 +306,29 @@ impl Cover {
             color = mul(color, 1. - 0.45 * k);
             rough += (0.30 - rough) * 0.75 * k;
         }
+        let mut least = 0.12;
+        if let Some(rain) = c.rain.map(|r| r as f32).filter(|r| *r > 0.) {
+            // What faces the sky is wet through, and a wall down which it runs nearly so; what is rough drinks and darkens.
+            let k = (rain * 1.6).min(1.) * step(-0.55, 0.45, n[2] + 0.25 * a);
+            color = mul(color, 1. - 0.52 * k * rough.clamp(0.2, 1.));
+            rough += (0.24 - rough) * 0.70 * k;
+            // The film on it lies smoother than what it is on.
+            lean = mul(lean, 1. - 0.45 * k);
+            let level = step(0.90, 0.985, n[2]);
+            if level > 0. {
+                // It stands in the joints first, then in the hollows, then wide.
+                let pool = 0.80 * smooth_at(p, 2.7, seed, 71) + 0.35 * smooth_at(p, 0.75, seed, 72);
+                let deep = 0.5 - ((open - 0.55) / 0.45).clamp(0., 1.);
+                let water = step(0., 0.13, pool + 0.62 * deep + 0.5 * marks[1] + 1.5 * (rain - 0.86)) * level;
+                if water > 0. {
+                    color = mul(color, 1. - 0.45 * water);
+                    rough += (0.035 - rough) * water;
+                    lean = mix(lean, ringed(p, seed), water);
+                    least = 0.12 - 0.09 * water;
+                }
+            }
+        }
         let ns = if far { n } else { unit(add(n, lean)) };
-        Lies { color: color.map(|x| x.clamp(0.002, 0.92)), rough: rough.clamp(0.12, 1.), ns }
+        Lies { color: color.map(|x| x.clamp(0.002, 0.92)), rough: rough.clamp(least, 1.), ns }
     }
 }

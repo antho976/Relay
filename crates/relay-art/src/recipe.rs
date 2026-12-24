@@ -161,6 +161,9 @@ pub struct Cloth {
     /// Its triangles below a height are no longer than so much, for what folds as it swings.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fine: Option<[f64; 2]>,
+    /// Where its points lie under what is worn over it, when that is not where they fell. A figure says it as it is dressed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub under: Option<std::sync::Arc<Vec<[f32; 3]>>>,
 }
 
 /// What is sewn on a garment: how wide, in metres, 0 for none ([`crate::cloth::trim`]).
@@ -180,6 +183,13 @@ pub struct Trim {
     /// Lapels folded back from an open front, this wide at the top.
     #[serde(skip_serializing_if = "none")]
     pub lapels: f64,
+    /// Of trousers: the flap over the zip, a seam across the back, and loops for a belt.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub fly: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub yoke: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub loops: bool,
     /// Something else is to lie on it: its edges are ramps and not steps.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub under: bool,
@@ -198,6 +208,19 @@ pub enum Extra {
     Row(Box<Row>),
     /// A ribbon along an edge.
     Ribbon(Edging),
+    /// A strap down its middle, instead of the cloth itself.
+    Strap(Girth),
+}
+
+/// One stuff of a strap: 0 what it is of, 1 its buckle and rivets, 2 its thread.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Girth {
+    pub part: u8,
+    pub w: f64,
+    pub thick: f64,
+    /// Where round it its buckle is, degrees from the front to its left; none has none.
+    pub buckle: Option<f64>,
+    pub sewn: bool,
 }
 
 /// A row of flat shapes or of solids along an edge of a cloth.
@@ -374,7 +397,15 @@ pub struct Wear {
     /// each lies flat, up the body or down the arm. The cloth of that piece takes the drawn shape.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub pieces: Vec<(String, Vec<[f64; 2]>)>,
+    /// How it hangs from the body where it is widest; None: cut to the body's own shape.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fit: Option<crate::cloth::fit::Fit>,
+    /// How much of the creases that wearing it leaves; 0 none.
+    #[serde(skip_serializing_if = "is_none")]
+    pub folds: f64,
 }
+
+fn is_none(x: &f64) -> bool { *x == 0. }
 
 /// Where a garment ends: cut round where a plane meets it nearest `at`, all past it left out.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -886,6 +917,8 @@ pub struct PlateRecipe {
     pub cusp: f64,
     /// A fan of plate at the side that looks away from the body: how much taller, how much farther round, how far out.
     pub wing: [f64; 3],
+    /// Out at its upper and its lower end as a ball is, metres: what slides under a cop round a joint keeps close to it.
+    pub dome: [f64; 2],
     /// It hangs from its upper edge, each lame from the one above, and gives way to the leg under it.
     pub hang: bool,
     /// A helmet's plate is drawn as a helmet, not round a line: its kind, which plate of it, and how far it is open, degrees.
@@ -923,6 +956,9 @@ pub struct Worn {
     pub sink: f64,
     /// One more part of the same thing as the one before it, and mounted where that is.
     pub with: bool,
+    /// No bone was named for what is mounted: it goes with what it sits on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub rides: bool,
     /// It hangs plumb from its place and turns there, on a bone of this name put in for it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plumb: Option<String>,

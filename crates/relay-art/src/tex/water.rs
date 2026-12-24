@@ -1,6 +1,6 @@
 //! What water looks like: how far one sees into it and what colour it goes there, its ripples, and the
 //! white of it where it breaks. Three pictures that repeat serve all water, moved along its UVs; the tracer
-//! ([`crate::render::water`]) and the material the importer builds in Unreal (`unreal_py/art_water.py`)
+//! ([`crate::render::water`]) and the material the importer builds in Unreal (`unreal_py/art_grown.py`)
 //! both read them the same way: a change to one is a change to the other.
 
 use super::field::{Field, Kind, Pattern};

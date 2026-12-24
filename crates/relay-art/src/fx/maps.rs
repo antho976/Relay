@@ -6,7 +6,7 @@ use super::ask::{Facing, FxAsk, Kind};
 use super::curve::Curve;
 use super::glow::Line;
 use super::noise::{luck, step, Noise, Skin};
-use super::{beam, flame, flying, orb, ring, water, Here, Now};
+use super::{beam, blast, flame, flying, orb, ring, water, Here, Now};
 use crate::render::eye::Eye;
 use crate::render::mood::Spot;
 use rayon::prelude::*;
@@ -42,10 +42,6 @@ fn byte(x: f32) -> u8 {
 
 fn light(x: f32) -> f32 {
     (x.max(0.) / FULL).sqrt()
-}
-
-fn light8(x: f32) -> u8 {
-    byte(light(x))
 }
 
 /// Something about nothing, -1.4 to 1.4.
@@ -155,7 +151,7 @@ fn folded(n: usize, each: impl Fn(V3) -> [f32; 4] + Sync) -> Vec<u8> {
 /// The skin of a burning ball: how thick its fire is, its pits, the net between them, and where it is hottest.
 fn skin() -> Map {
     static MADE: OnceLock<Map> = OnceLock::new();
-    MADE.get_or_init(|| {
+    crate::threads::once_wide(&MADE, || {
         let (slow, fast) = (Noise::new(7919, 0., 1.), Noise::new(7919 ^ 0x5a5a, 0., 2.));
         let data = folded(1024, |q| {
             let [cloud, pit, net, hot] = orb::boil(&slow, &fast, [q[0] + 3., q[1], q[2]], 3., 1., 2. / 700.);
@@ -168,7 +164,7 @@ fn skin() -> Map {
 /// Eight wisps, each from the middle of its foot upward: core, main, edge, and how far along it a place is.
 fn wisps() -> Map {
     static MADE: OnceLock<Map> = OnceLock::new();
-    MADE.get_or_init(|| {
+    crate::threads::once_wide(&MADE, || {
         const N: usize = 256;
         let a = plain(Kind::Orb);
         let noise = Noise::new(7919, 0., 1.);
@@ -202,7 +198,7 @@ fn wisps() -> Map {
 /// of a brush.
 fn threads() -> Map {
     static MADE: OnceLock<Map> = OnceLock::new();
-    MADE.get_or_init(|| {
+    crate::threads::once_wide(&MADE, || {
         let [w, h] = [1024usize, 256usize];
         let noise = Noise::new(31, 0., 1.);
         let mut f = Flat::new([w, h]);
@@ -244,7 +240,7 @@ fn threads() -> Map {
 /// Air, that meets itself on every side: two clouds, folds, and a finer grain.
 fn flow() -> Map {
     static MADE: OnceLock<Map> = OnceLock::new();
-    MADE.get_or_init(|| {
+    crate::threads::once_wide(&MADE, || {
         const N: usize = 512;
         let (a, b) = (Noise::new(5, 0., 1.), Noise::new(6, 0., 1.));
         let data = (0..N * N).into_par_iter().with_min_len(1024).flat_map_iter(|i| {
@@ -288,13 +284,14 @@ fn signs(a: &FxAsk) -> Vec<u8> {
     f.bytes()
 }
 
-/// The cells of a shield: how far off its wall a place in one is, which it is, and a cloud.
+/// The cells of a shield: how far off its wall a place in one is, which of sixteen sorts it is (so far apart that a game's
+/// compressed picture cannot mix them up), a cloud, and whether there are cells at all. So large that a wall is two or three pixels of it wide.
 fn cells(a: &FxAsk) -> Vec<u8> {
     let c = ring::Cells::new(a.cells);
     let slow = Noise::new(a.seed.wrapping_mul(7919), 0., 1.);
-    folded(1024, |q| {
+    folded(2048, |q| {
         let (edge, who) = if c.times > 0 { c.at(q) } else { (1., 0) };
-        [edge * 2., luck(a.seed, who, 0), about(slow.cloudy(q.map(|x| x * 1.7), 3)), 1.]
+        [edge * 2., ((luck(a.seed, who, 0) * 16.).floor() + 0.5) / 16., about(slow.cloudy(q.map(|x| x * 1.7), 3)), if c.times > 0 { 1. } else { 0. }]
     })
 }
 
@@ -303,10 +300,14 @@ fn film_s(a: &FxAsk) -> f32 {
     (flame::FILM.0 * flame::FILM.0) as f32 / if a.like.churn > 0. { 30. } else { 16. }
 }
 
+/// The most a flame's film holds of its core, main and edge colours and of how blue it is. There is far less of the last
+/// three than of the first: with one measure for all, the edge had 60 of the 255 steps a picture has.
+const FILM_FULL: [f32; 4] = [FULL, 2.5, 0.5, 0.8];
+
 /// A flame that goes on and on, upright in still air: the game leans it.
 fn film(a: &FxAsk) -> Vec<u8> {
     let ask = FxAsk { ramp: PURE, wind: [0.; 3], round: film_s(a), speed: 1., time: 0., ..a.clone() };
-    flame::film(&ask, &straight(), light8)
+    flame::film(&ask, &straight(), |k, x| byte((x.max(0.) / FILM_FULL[k]).sqrt()))
 }
 
 /// The pictures an effect needs. Those that are the same for all have the same name and bytes in every recipe.
@@ -317,11 +318,12 @@ fn maps(a: &FxAsk) -> Vec<Map> {
         Kind::Beam | Kind::Stream | Kind::Trail => vec![threads(), flow()],
         Kind::Lightning => vec![own("Bolts", [2048, 1024], bolts(a, way(a).long.max(a.size * 4.)))],
         Kind::Ring => vec![own("Signs", [1024; 2], signs(a)), flow()],
-        Kind::Shield => vec![own("Cells", [1024; 2], cells(a)), flow()],
+        Kind::Shield => vec![own("Cells", [2048; 2], cells(a)), flow()],
         Kind::Aura => vec![wisps(), flow()],
         Kind::Flame => vec![own("Film", [flame::FILM.0 * flame::FILM.1; 2], film(a)), flow()],
         Kind::Leaves | Kind::Petals | Kind::Feathers | Kind::Ash => vec![own("Shapes", [1024; 2], flying::shapes(a, 1024))],
         Kind::Splash => vec![own("Film", [water::FILM.0 * water::FILM.1; 2], water::film(a))],
+        Kind::Explosion => vec![own("Film", [blast::FILM.0 * blast::FILM.1; 2], blast::film(a)), flow()],
         Kind::Water => vec![flow()],
         // A round fleck needs no picture.
         _ => Vec::new(),
@@ -397,7 +399,10 @@ fn lights(a: &FxAsk) -> f32 {
     };
     let ask = FxAsk { light: 1., wind: [0.; 3], bend: 0., time: 0., off: 0., ..a.clone() };
     let eye = straight();
-    let times: &[f32] = if a.kind == Kind::Lightning { &[1e-3] } else { &[0.13, 0.41, 0.67, 0.89] };
+    // An explosion by its flash, less what its own smoke keeps of that here: a game's lamp shines through smoke.
+    let through = if a.kind == Kind::Explosion { 0.4 } else { 1. };
+    let flash = [blast::when(&ask, 0.04) / ask.round];
+    let times: &[f32] = if a.kind == Kind::Lightning { &[1e-3] } else if a.kind == Kind::Explosion { &flash } else { &[0.13, 0.41, 0.67, 0.89] };
     times.iter().map(|t| {
         let mut n = now(&ask, &eye, at.clone(), t * ask.round);
         if a.kind == Kind::Trail {
@@ -406,7 +411,7 @@ fn lights(a: &FxAsk) -> f32 {
         }
         let g = n.made().lights();
         0.2126 * g[0] + 0.7152 * g[1] + 0.0722 * g[2]
-    }).sum::<f32>() / times.len() as f32
+    }).sum::<f32>() * through / times.len() as f32
 }
 
 /// What it was asked for, for a game's own particles: metres, seconds and light, Z up.
@@ -449,10 +454,12 @@ fn facts(a: &FxAsk) -> Value {
             out["wind"] = v(a.wind);
             out["fiery"] = json!(a.fiery);
             out["film"] = json!([flame::FILM.0, film_s(a)]);
+            out["film_full"] = json!(FILM_FULL.map(r));
             out["card"] = json!(flame::card(&a.like, a.wide).map(r));
             out["climbs_s"] = json!(r(flame::climbs(a.size)));
         }
         Kind::Splash => out.as_object_mut().into_iter().zip(water::told(a).as_object()).for_each(|(o, t)| o.extend(t.clone())),
+        Kind::Explosion => out.as_object_mut().into_iter().zip(blast::told(a).as_object()).for_each(|(o, t)| o.extend(t.clone())),
         k if k.flies() => {
             out["flies"] = flying::told(a);
             if a.at.is_some() { out["wide_m"] = json!(r(a.wide)) }
@@ -511,7 +518,9 @@ mod tests {
             assert_eq!(made.is_empty(), ["snow", "rain", "dust"].contains(kind), "{kind}");
             for m in &made {
                 assert_eq!(m.data.len(), m.size[0] * m.size[1] * 4, "{}", m.name);
-                for k in 0..if m.what == "Bolts" || m.what == "Wisps" { 3 } else { 4 } {
+                // What a picture holds goes over most of its 255 steps, or they are wasted. But a leaf's colours are what
+                // they are, so of those only its shape is asked; a shield's last number is not used, nor two of a wisp's.
+                for k in if m.what == "Shapes" { 3..4 } else if m.what == "Bolts" || m.what == "Wisps" { 0..3 } else { 0..4 } {
                     let (lo, hi) = m.data.iter().skip(k).step_by(4).fold((255, 0), |(a, b), x| (a.min(*x), b.max(*x)));
                     assert!(hi - lo > 90 || (m.what == "Cells" && k == 3) || (m.what == "Wisps" && k != 1), "{} channel {k}: {lo} to {hi}", m.name);
                 }

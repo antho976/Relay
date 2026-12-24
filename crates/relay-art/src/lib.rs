@@ -28,8 +28,10 @@ pub mod recipe;
 pub mod render;
 pub mod review;
 pub mod rig;
+mod round;
 pub mod sculpt;
 pub mod service;
+pub mod shelf;
 pub mod shapes;
 pub mod show;
 pub mod solid;
@@ -48,6 +50,9 @@ mod star_fitted;
 pub mod hide;
 mod star_flesh;
 mod star_forge;
+mod star_hat;
+mod star_horned;
+mod star_suit;
 mod star_beast;
 mod star_groom;
 mod star_human;
@@ -93,10 +98,10 @@ fn globals() -> starlark::environment::Globals {
         .with_namespace("solid", |b| { star_solid::solid(b); star_model::solids(b) })
         .with_namespace("path", star_model::paths)
         .with_namespace("world", |b| { star_world::worlds(b); star_place::places(b) })
-        .with_namespace("tex", |b| { star_tex::tex(b); star_cover::covers(b) })
+        .with_namespace("tex", |b| { star_tex::tex(b); star_cover::covers(b); star_suit::suits(b) })
         .with_namespace("cloth", |b: &mut GlobalsBuilder| { star_cloth::cloth_calls(b); star_sew::sew_calls(b) })
         .with_namespace("physics", star_physics::physics)
-        .with_namespace("forge", star_forge::forges)
+        .with_namespace("forge", |b| { star_forge::forges(b); star_horned::horned(b) })
         .build()
 }
 
@@ -117,6 +122,8 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
     let mut recipe = store.recipe.into_inner();
     // A file that lays no cover has it as one plain colour.
     let mut stuffs = store.stuffs.into_inner();
+    // Rain on a place is on all that is laid there.
+    if let Some(rain) = recipe.place.as_ref().and_then(|p| p.rain) { recipe.covers.iter_mut().for_each(|c| c.rain = c.rain.or(Some(rain))) }
     for c in &recipe.covers {
         if stuffs.iter().any(|s| s.name == c.name) { continue }
         let (color, rough) = c.plain();
@@ -137,6 +144,23 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
             stuffs.extend(tex::stuff::Stuff::like(like).map(|s| tex::stuff::Stuff { name: p.mat.clone(), span: p.span.clone(), ..s }));
         }
     }
+    // The rooms behind a house's lit windows: a lamp as bright as one is, which lights the room, the
+    // curtains light comes through and the street before it; where a dim one was asked for, the walls glow a little themselves.
+    if let Some(at) = recipe.assets.iter().find(|a| a.parts.iter().any(|p| p.mat == "Room") && a.parts.iter().any(|p| p.mat == "Curtain")).map(|a| a.span.clone()) {
+        let plain = |name: &str| tex::stuff::Stuff { name: name.into(), span: at.clone(), ..Default::default() };
+        if !stuffs.iter().any(|s| s.name == "Glass") { stuffs.push(tex::stuff::Stuff { color: Some([0.90, 0.96, 0.93]), rough: Some(0.), glass: 1., ior: Some(1.5), depth: Some(0.), ..plain("Glass") }) }
+        if !stuffs.iter().any(|s| s.name == "Lamp") { stuffs.push(tex::stuff::Stuff { glow: Some([1., 0.50, 0.17]), power: Some(260.), ..plain("Lamp") }) }
+        let (glow, power) = stuffs.iter().find(|s| s.name == "Lamp").map(|s| (s.glow.or(s.color).unwrap_or([1.; 3]), s.power.unwrap_or(1.))).expect("said above");
+        if !stuffs.iter().any(|s| s.name == "Room") { stuffs.push(tex::stuff::Stuff { color: Some([0.15, 0.10, 0.065]), rough: Some(0.9), metal: Some(0.), glow: Some([glow[0], glow[1] * 0.80, glow[2] * 0.62]), power: Some(if power < 30. { power * 0.10 } else { 0.06 }), ..plain("Room") }) }
+        if !stuffs.iter().any(|s| s.name == "Curtain") { stuffs.push(tex::stuff::Stuff { color: Some([0.44, 0.27, 0.14]), rough: Some(0.9), metal: Some(0.), through: 0.55, ..plain("Curtain") }) }
+    }
+    // Lit windows of a tower, a castle or a portal, seen from afar, glow themselves; so does the gold in a split trunk.
+    for (name, glow, power) in [("Light", [1., 0.62, 0.30], 5.), ("Heart", [1., 0.50, 0.10], 9.)] {
+        if stuffs.iter().any(|s| s.name == name) { continue }
+        let Some(p) = recipe.assets.iter().flat_map(|a| &a.parts).find(|p| p.mat == name && world::shines(&p.shape)) else { continue };
+        let gold = (name == "Heart").then_some(1.);
+        stuffs.push(tex::stuff::Stuff { name: name.into(), span: p.span.clone(), glow: Some(glow), power: Some(power), color: gold.map(|_| [0.95, 0.62, 0.20]), metal: gold, rough: gold.map(|_| 0.32), ..Default::default() });
+    }
     // So is what a scabbard or the straps of armour are of.
     for f in &recipe.figures {
         let told = |n: &str| f.texture.as_ref().is_some_and(|t| t.mats.iter().any(|m| m.0 == n));
@@ -148,6 +172,9 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
     }
     let covered: Vec<String> = recipe.covers.iter().map(|c| c.name.clone()).collect();
     for a in &mut recipe.assets { a.scenic = a.parts.iter().any(|p| covered.contains(&p.mat) || world::large(&p.shape)) }
+    for a in recipe.assets.iter_mut().filter(|a| !a.scenic) {
+        for p in &mut a.parts { if let Some(s) = world::modest(&p.shape) { p.shape = s } }
+    }
     tex::stuff::settle(&mut recipe, stuffs).map_err(|(at, message)| RecipeError { at, message, fix: None })?;
     for a in &recipe.assets {
         if a.done.is_none() {

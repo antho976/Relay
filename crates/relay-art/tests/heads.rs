@@ -5,7 +5,7 @@ use relay_art::engine::Engine;
 use relay_art::rig::human::{build::HumanRecipe, bust, face};
 use relay_art::rig::Figure;
 use relay_art::tex::{paint::pixels, visage::LAYERS, Kind};
-use relay_mesh::math::{add, len, mul, sub, V3};
+use relay_mesh::math::{add, cross, dot, len, mul, sub, V3};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -101,6 +101,90 @@ fn sliders_do_what_they_say() {
     assert!(more("chin", &|f| -f.chin[1]) > 0.5);
 }
 
+/// A slider moves its own part and folds nothing: big eyes leave the brow where its bone is.
+#[test]
+fn a_slider_moves_its_own_part() {
+    let b = bust::base();
+    let of = |n: &'static str, v: f32| { let f = move |x: &str| if x == n { v } else { 0. }; bust::head(b, &bust::Like { face: &f, masc: 0.5, old: 0., young: 0., heavy: 0., lean: 0. }).on };
+    let brow = b.point("Eg3");
+    let out = |n: &'static str| of(n, -1.)[brow][1] - of(n, 1.)[brow][1];
+    assert!(out("brow") > 0.5, "the brow stands out by {}", out("brow"));
+    assert!(out("eye_size").abs() < 0.2, "big eyes push the brow out by {}", out("eye_size"));
+    let net = b.nets.0.last().unwrap();
+    let normal = |p: &[V3], f: &[u32]| (1..f.len() - 1).fold([0f32; 3], |s, k| add(s, cross(sub(p[f[k] as usize], p[f[0] as usize]), sub(p[f[k + 1] as usize], p[f[0] as usize]))));
+    let fine = |on: &[V3]| b.nets.smooth(&b.nets.through(on, 12));
+    let usual = fine(&of("", 0.));
+    for n in ["eye_size", "eye_open", "eye_wide", "eye_tilt", "eye_deep", "brow", "forehead", "face_wide", "profile", "nose_bridge", "cheekbones"] {
+        for v in [-1., 1.] {
+            let p = fine(&of(n, v));
+            // Outside the lids' own edges, which turn in behind the ball.
+            let turned = net.faces.iter().filter(|f| b.over[f[0] as usize][1] > 1.2 && dot(normal(&usual, f), normal(&p, f)) < 0.).count();
+            assert!(turned == 0, "{n} {v} turns {turned} faces inside out");
+        }
+    }
+}
+
+/// Ten seeds are ten skulls, not one in other paint: their widths and profiles lie as far apart as people's do.
+#[test]
+fn ten_seeds_are_ten_skulls() {
+    let b = bust::base();
+    let all: Vec<[f32; 5]> = (1..=10).map(|seed| {
+        let mut h = HumanRecipe::of("human").unwrap();
+        relay_art::rig::human::words::someone(&mut h, seed);
+        let on = bust::head(b, &bust::Like { face: &|n| h.face(n), masc: 0.5, old: 0., young: 0., heavy: 0., lean: 0. }).on;
+        let p = |n: &str| on[b.names.iter().position(|x| x == n).unwrap_or_else(|| panic!("no point {n}"))];
+        // Half the width at the cheekbones and at the jaw's corner, nose, chin and the eyes' distance.
+        [p("Ei9")[0], p("Jc8")[0], -p("N7m")[1], -p("Jb3")[1], p("Ed8")[0]]
+    }).collect();
+    for k in 0..5 {
+        let (lo, hi) = all.iter().fold((f32::MAX, f32::MIN), |(l, h), x| (l.min(x[k]), h.max(x[k])));
+        let apart = (hi - lo) / ((hi + lo) / 2.);
+        assert!((0.04..0.35).contains(&apart), "reading {k} is {apart} apart: {lo} to {hi}");
+    }
+}
+
+/// The skin runs on from head to body: beside their seam no triangle is folded over the next or drawn out to a splinter.
+#[test]
+fn a_neck_has_no_fold_at_its_seam() {
+    for (who, tris) in [("masc=1, muscle=.6", 60000), ("masc=0", 60000), ("masc=1", 12000)] {
+        let f = made(&format!("f = Figure('SK_A')\nf.human({who}, tris={tris}, brows=False)"));
+        let (head, skin) = (mat(&f, "Head"), mat(&f, "Skin"));
+        let p = &f.mesh.positions;
+        let key = |v: u32| p[v as usize].map(|x| (x + 0.).to_bits());
+        let all: Vec<([u32; 3], u32)> = f.mesh.tris().zip(f.mesh.u32s("mat").unwrap()).map(|(t, m)| (t, *m)).filter(|x| x.1 == head || x.1 == skin).collect();
+        let of = |m: u32| all.iter().filter(|x| x.1 == m).flat_map(|x| x.0.map(key)).collect::<std::collections::HashSet<_>>();
+        let (of_head, of_skin) = (of(head), of(skin));
+        let rim: Vec<V3> = of_head.intersection(&of_skin).map(|k| k.map(f32::from_bits)).collect();
+        assert!(rim.len() > 20, "{who}: {} points on the seam", rim.len());
+        let near = |v: u32| rim.iter().any(|r| len(sub(*r, p[v as usize])) < 0.012);
+        let mut sides: HashMap<[[u32; 3]; 2], Vec<V3>> = HashMap::new();
+        for (t, _) in all.iter().filter(|x| x.0.iter().any(|v| near(*v))) {
+            let q = t.map(|v| p[v as usize]);
+            let n = cross(sub(q[1], q[0]), sub(q[2], q[0]));
+            let long = (0..3).map(|k| len(sub(q[(k + 1) % 3], q[k]))).fold(0f32, f32::max);
+            assert!(long * long < 40. * len(n), "{who}, {tris}: a splinter at {:?}", q[0]);
+            for k in 0..3 { let mut e = [key(t[k]), key(t[(k + 1) % 3])]; e.sort_unstable(); sides.entry(e).or_default().push(mul(n, 1. / len(n))) }
+        }
+        let folded = sides.values().filter(|n| n.len() == 2 && dot(n[0], n[1]) < 0.3).count();
+        assert!(folded == 0, "{who}, {tris}: {folded} edges beside the seam are folded");
+    }
+}
+
+/// The lips lie round the teeth's arch, and a woman's cheek has no hollow unless she is lean.
+#[test]
+fn lips_are_an_arch_and_her_cheek_is_full() {
+    let b = bust::base();
+    let of = |masc: f32, lean: f32| bust::head(b, &bust::Like { face: &|_| 0., masc, old: 0., young: 0., heavy: 0., lean }).on;
+    for masc in [0., 1.] {
+        let on = of(masc, 0.);
+        let back = on[b.point("Lc5")][1] - on[b.point("Lc0")][1];
+        assert!((0.7..1.2).contains(&back), "the corners of the mouth lie {back} cm behind its middle");
+    }
+    let cheek = |on: &[V3]| on[b.point("Ei11")][0] - on[b.point("Ei11")][1];
+    let (she, he, thin) = (cheek(&of(0., 0.)), cheek(&of(1., 0.)), cheek(&of(0., 1.)));
+    assert!(she > he + 0.5 && she > thin + 0.5, "her cheek {she}, his {he}, lean {thin}");
+}
+
 /// Lips, brows and lids are painted where they are on whoever's face it is.
 #[test]
 fn a_face_is_painted_where_its_parts_are() {
@@ -125,7 +209,9 @@ fn a_face_is_painted_where_its_parts_are() {
     let cheek = mean(&|q| (q[0].abs() - 4.5).abs() < 1.2 && (q[2] + 4.5).abs() < 1.2 && q[1] < -5.);
     let brow = mean(&|q| (q[0].abs() - 3.).abs() < 0.9 && (q[2] - 1.95).abs() < 0.16 && q[1] < -7.);
     assert!(lip[0] - lip[1] > cheek[0] - cheek[1] + 0.1, "lips {lip:?}, cheek {cheek:?}");
-    assert!(brow[0] < cheek[0] * 0.75, "brow {brow:?}, cheek {cheek:?}");
+    // The skin is shaded under a brow, and its hairs are strands of their own, rooted there.
+    assert!(brow[0] < cheek[0] * 0.97, "brow {brow:?}, cheek {cheek:?}");
+    assert!(f.grooms.iter().any(|g| g.kind == "brows" && g.roots.len() > 100), "it has brows");
 }
 
 /// The same recipe is the same head, to the last bit.
@@ -178,4 +264,31 @@ fn a_face_by_words_and_by_number() {
     let said = wrong("face='gaunnt'");
     assert!(said.contains("did you mean \"gaunt\"") && said.contains("t.star:2"), "{said}");
     assert!(wrong("face=3").contains("a few words"));
+}
+
+/// A lash stands on its own lid, as a hair and in the strips of a game, in a large figure and in a small one.
+#[test]
+fn lashes_stay_at_their_own_eye() {
+    for (kind, tris) in [("human", 40000), ("human", 6000), ("dwarf", 12000), ("child", 9000)] {
+        let f = made(&format!("f = Figure('SK_A')\nf.human('{kind}', tris={tris}, masc=1)\nf.done()\n"));
+        let g = f.grooms.iter().find(|g| g.kind == "lashes").expect("it has lashes");
+        let s = g.strands(&g.posed(None, g.points()), 1);
+        assert!(s.which.len() > 300, "{kind} {tris}: {}", s.which.len());
+        let out = s.at.chunks_exact(s.n).map(|p| p.iter().map(|q| len(sub(*q, p[0]))).fold(0f32, f32::max) / g.cm).fold(0f32, f32::max);
+        assert!(out < 1.6, "{kind} {tris}: a lash goes {out} cm from where it grows");
+        assert!(s.at.chunks_exact(s.n).all(|p| p.iter().all(|q| (q[0] > 0.) == (p[0][0] > 0.))), "{kind} {tris}: a lash goes over to the other eye");
+        // Its strips and those of its brows.
+        let hair = f.mats.iter().position(|m| m.starts_with("M_") && m.ends_with("_Hair")).expect("strips") as u32;
+        let of = f.mesh.u32s("mat").unwrap();
+        let strips: Vec<[V3; 3]> = f.mesh.tris().enumerate().filter(|(t, _)| of[*t] == hair).map(|(_, v)| v.map(|v| f.mesh.positions[v as usize])).collect();
+        assert!(strips.len() > 100, "{kind} {tris}: {}", strips.len());
+        let long = strips.iter().map(|t| (0..3).map(|k| len(sub(t[k], t[(k + 1) % 3]))).fold(0f32, f32::max) / g.cm).fold(0f32, f32::max);
+        assert!(long < 2., "{kind} {tris}: a strip of brow or lash is {long} cm long");
+        assert!(strips.iter().all(|t| t.iter().all(|p| p[0] > 0.) || t.iter().all(|p| p[0] < 0.)), "{kind} {tris}: a strip goes over the nose");
+        // A brow is a band, not spots over the forehead.
+        let b = f.grooms.iter().find(|g| g.kind == "brows").expect("it has brows");
+        let (lo, hi) = b.roots.iter().fold((f32::MAX, f32::MIN), |(l, h), r| (l.min(r.at[2]), h.max(r.at[2])));
+        eprintln!("{kind} {tris}: brow {:.2} cm high, longest strip {long:.2}", (hi - lo) / b.cm);
+        assert!(hi - lo < 4. * b.cm, "{kind} {tris}: its brows are strewn over {} cm", (hi - lo) / b.cm);
+    }
 }

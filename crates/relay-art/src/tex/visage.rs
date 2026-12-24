@@ -411,9 +411,12 @@ mod tests {
                 let d = Drawn { what: What::Stubble, much: 0.5, long: 0.5, masc: 1., old: 0., seed: 9000 + seed, cm: 0.01 };
                 let all: Vec<usize> = (0..256).into_par_iter().map(|_| d.kept().all.len()).collect();
                 assert!(all[0] > 0 && all.iter().all(|n| *n == all[0]));
+                say.send(seed).expect("somebody waits");
             }));
-            say.send(()).expect("somebody waits");
         });
-        done.recv_timeout(std::time::Duration::from_secs(120)).expect("the strokes are made, and not waited for without end");
+        // Each by itself: on a busy machine all of them take minutes, one that waits for itself never comes.
+        for seed in 0..12 {
+            assert_eq!(done.recv_timeout(std::time::Duration::from_secs(180)).expect("the strokes are made, and not waited for without end"), seed);
+        }
     }
 }

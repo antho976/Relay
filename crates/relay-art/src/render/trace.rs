@@ -42,11 +42,15 @@ pub struct Seen {
     pub normal: V3,
     /// And how dull it is: its roughness.
     pub dull: f32,
+    /// Of a hair the way it goes, as long as it shows there.
+    pub hair: V3,
     /// Light the surface itself gives, no brighter than white.
     pub glow: V3,
     /// Light the air sends the eye itself, and how much of what is clear gets through it.
     pub air: V3,
     pub veil: f32,
+    /// What the eye met first: its material's place in the scene and one more; 0 is nothing.
+    pub of: u32,
 }
 
 #[inline]
@@ -267,7 +271,7 @@ impl Scene {
         self.hair.as_ref().and_then(|h| h.first(o, d, 0., far.unwrap_or(f32::MAX))).map(|m| m.t).or(far)
     }
 
-    /// What of a light gets from `o` along `d`, and whether glass was on the way.
+    /// What of a light gets from `o` along `d`, and whether glass was on the way that a path would not go straight through.
     pub(super) fn open(&self, o: V3, d: V3, far: f32, caustics: bool, when: f32) -> (V3, bool) {
         let (mut left, glass) = self.unblocked(o, d, far, caustics, when);
         if let Some(h) = self.hair.as_ref().filter(|_| most(left) > 0.) {
@@ -294,7 +298,7 @@ impl Scene {
             let mat = &self.mats[f.mat as usize];
             let mut lets = [0.; 3];
             if mat.glass > 0. && !caustics {
-                glass = true;
+                glass |= !mat.pane();
                 let [a, b, c] = self.corners_of(m, when);
                 let c = dot(unit(cross(sub(b, a), sub(c, a))), d);
                 let once = fresnel(c, mat.ior);
@@ -447,7 +451,7 @@ impl Scene {
             }
             let first = !t.told;
             if first {
-                (t.told, out.color, out.normal) = (true, by(t.keep, s.color), s.facing());
+                (t.told, out.color, out.normal, out.hair) = (true, by(t.keep, s.color), s.facing(), m.way);
             }
             let far_on = t.bounced > 0;
             let put = |out: &mut Seen, l: V3| out.light = add(out.light, if far_on { dimmed(l, rules.clamp) } else { l });
@@ -509,6 +513,12 @@ impl Scene {
 
     /// Light aimed for from a point: what of it goes on towards the eye.
     fn aimed(&self, p: &Point, v: V3, odds: &Odds, rules: &Rules, r: &mut Sampler) -> V3 {
+        let n = odds.aims;
+        let all = (0..n).fold([0.; 3], |l, _| add(l, self.aimed_once(p, v, odds, rules, r)));
+        if n > 1 { mul(all, 1. / n as f32) } else { all }
+    }
+
+    fn aimed_once(&self, p: &Point, v: V3, odds: &Odds, rules: &Rules, r: &mut Sampler) -> V3 {
         let (pick, u) = (r.one(), r.two());
         let Some(f) = self.aim(p.at, odds, pick, u, r.when) else { return [0.; 3] };
         let way = f.aim.way;
@@ -538,7 +548,7 @@ impl Scene {
         // What a path finds past glass is not counted, so this has no other to share with.
         // Nor does one find a fire while the air is still being worked out.
         let sole = f.aim.sole || f.aim.deep > 0. && self.glows.is_none() && self.air.as_ref().is_none_or(|a| !a.ready());
-        let k = if glass || sole { 1. } else { weigh(f.aim.pdf, f.aim.against(chance)) } / f.aim.pdf;
+        let k = if glass || sole { 1. } else { weigh(f.aim.pdf * odds.aims as f32, f.aim.against(chance)) } / f.aim.pdf;
         by(by(answer, glow), mul(open, k))
     }
 
@@ -618,6 +628,7 @@ impl Scene {
             (out.light, out.air, out.color, out.glow) = (add(out.light, s.light), add(out.air, s.air), add(out.color, s.color), add(out.glow, s.glow));
             out.normal = add(mul(out.normal, a), mul(s.normal, 1. - a));
             out.dull = out.dull * a + s.dull * (1. - a);
+            out.hair = if len(s.hair) > 0. { mul(s.hair, 1. - a) } else { mul(out.hair, a) };
             (out.clear, out.veil, out.shade) = (out.clear + s.clear, out.veil + s.veil, [out.shade[0] + s.shade[0], out.shade[1] + s.shade[1]]);
         }
     }
@@ -653,6 +664,7 @@ impl Scene {
             t.depth = depth + 1;
             let (o, d) = (t.o, t.d);
             let hit = self.hit(o, d, t.eye, r);
+            if depth == 0 && t.eye { out.of = hit.map_or(0, |h| self.faces[h.tri as usize].mat + 1) }
             let far = hit.map_or(f32::MAX, |h| h.t);
             if let Some((color, per, m)) = t.inside.last().and_then(|m| { let m = &self.mats[m as usize]; m.water.as_ref().and_then(|w| w.murk).map(|(c, p)| (c, p, m)) }) {
                 let go = -(1. - r.one()).max(1e-7).ln() / per;
@@ -733,7 +745,7 @@ impl Scene {
             let share = |chance: f32| match &t.last {
                 None => 1.,
                 Some(_) if t.through => if rules.caustics { 1. } else { 0. },
-                Some((_, _, pdf)) => weigh(*pdf, chance),
+                Some((_, o, pdf)) => weigh(*pdf, chance * o.aims as f32),
             };
             if !t.eye || self.lights.list.iter().any(|l| l.seen) {
                 let odds = t.last.as_ref().filter(|_| !t.through);
@@ -820,13 +832,14 @@ impl Scene {
             }
             let v = p.near(mul(d, -1.));
             if most(p.emit) > 0. {
+                let lamp = self.lights.lamp(face.group, h.of);
                 let w = match &t.last {
-                    Some((from, odds, _)) if !t.through && face.group != u32::MAX => {
+                    Some((from, odds, _)) if !t.through && lamp != u32::MAX => {
                         let to = sub(p.at, *from);
-                        share(self.lights.group_chance(odds, face.group as usize, len(to), dot(d, p.ng)) * self.shrunk(h.tri, &self.corners(h.tri, r.when)).unwrap_or(1.))
+                        share(self.lights.group_chance(odds, *from, lamp as usize, len(to), dot(d, p.ng)) * self.shrunk(h.tri, &self.corners(h.tri, r.when)).unwrap_or(1.))
                     }
                     // One no path aims for is found by all that come.
-                    _ if face.group == u32::MAX => 1.,
+                    _ if lamp == u32::MAX => 1.,
                     _ => share(0.),
                 };
                 lit(out, mul(p.emit, w * shows));
@@ -892,7 +905,9 @@ impl Scene {
             });
             // Nor from inside glass, where every light is through a border that bends its way.
             let aims = !p.s.is_mirror() && !((clear || !p.front) && p.s.glass >= 1.);
-            let odds = aims.then(|| self.lights.odds(p.at, if p.s.glass > 0. || p.s.over > 0. { None } else { Some(p.nv) }));
+            let mut odds = aims.then(|| self.lights.odds(p.at, if p.s.glass > 0. || p.s.over > 0. { None } else { Some(p.nv) }));
+            // In a street of lamps some are behind walls: what the eye sees looks for more than one.
+            if let Some(o) = odds.as_mut().filter(|_| t.bounced == 0 && self.lights.many()) { o.aims = 4 }
             if let Some(o) = &odds {
                 let l = by(t.keep, self.aimed(&p, v, o, rules, r));
                 out.light = add(out.light, if t.bounced > 0 { dimmed(l, rules.clamp) } else { l });
@@ -947,8 +962,8 @@ impl Scene {
             if p.front { t.inside.put(p.mat) } else { t.inside.take(p.mat) }
         }
         if b.glass && clear {
-            // Still the same look, or the same aim, gone on through it.
-            t.through = t.last.is_some();
+            // Still the same look, or the same aim, gone on through it. Past a flat pane that finds what aiming does, and they share it.
+            if on || !self.mats[p.mat as usize].pane() { t.through = t.last.is_some() }
             t.eye &= !on;
         } else {
             (t.eye, t.through) = (false, false);

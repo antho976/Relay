@@ -171,7 +171,7 @@ impl Body<'_> {
             Cut { a: sub(top, mul(dir, room * 0.7)), b: sub(tip, mul(dir, room)), ra, rb: r }
         }).collect();
         smooth(&mut cuts, false, 2);
-        self.hang(Roll { cuts, closed: false, above: above * s, under: under * s }, part, l.both);
+        self.hang(Roll::new(cuts, false, above * s, under * s), part, l.both);
     }
 
     fn hang(&mut self, mut r: Roll, part: Part, both: bool) {
@@ -201,7 +201,7 @@ impl Body<'_> {
             Cut { a: sub(self.out(at, dir), mul(dir, r * 0.6 + sink)), b: add(self.out(low, dir), mul(dir, r * (c.clear * 2. - 1.) - sink)), ra: r * 0.45, rb: r }
         }).collect();
         smooth(&mut cuts, false, 2);
-        self.hang(Roll { cuts, closed: false, above: 0.05 * s, under: 0.004 * s }, part, true);
+        self.hang(Roll::new(cuts, false, 0.05 * s, 0.004 * s), part, true);
     }
 
     fn lay(&mut self, h: &HumanRecipe, f: &Fat) {
@@ -319,7 +319,7 @@ impl Body<'_> {
                         Cut { a: p, b: add(self.out(p, down), mul(down, (0.014 + 0.036 * sag * fold) * k * s - r)), ra: 0.035 * s, rb: r }
                     }).collect();
                     smooth(&mut cuts, false, 2);
-                    self.hang(Roll { cuts, closed: false, above: 0.05 * s, under: 0.03 * s }, Part::Arm, true);
+                    self.hang(Roll::new(cuts, false, 0.05 * s, 0.03 * s), Part::Arm, true);
                     self.cuff(a, b, Cuff { t: 0.80, drop: 0.045 + 0.02 * sag, r: 0.020 + 0.012 * g, clear: 0.22 + 0.1 * sag, to: down, wide: 110., slant: 0.035 }, Part::Arm);
                 }
             }
@@ -338,11 +338,13 @@ impl Body<'_> {
             "hump" => {
                 self.egg(add(neck, v(0., 0.055 + 0.012 * g, -0.035)), v(0.095 + 0.03 * g, 0.050 + 0.030 * g, 0.080 + 0.025 * g), [-20., 0., 0.], 0.07, Part::Trunk, false);
             }
+            // A head from the cage has its cheeks full by itself, and the rest in its net.
+            "cheeks" | "chins" | "jowls" | "brow" if super::cast::caged(h) => {}
             "neck" => {
                 let c = self.face.cm;
                 let up = sub(j("head"), neck);
-                self.bar(add(neck, v(0.022, 0.018, -0.01)), add(neck, add(mul(up, 0.75), v(0.024, 0.020, 0.))), (0.056 + 0.022 * g) * s, (0.048 + 0.018 * g) * s, 0.05, Part::Head);
-                if fold <= 0. { return }
+                self.bar(add(neck, v(0.022, 0.018, -0.01)), add(neck, add(mul(up, 0.75), v(0.024, 0.020, 0.))), (0.056 + 0.022 * g) * s, (0.048 + 0.018 * g) * s, 0.05, if super::cast::caged(h) { Part::Trunk } else { Part::Head });
+                if fold <= 0. || super::cast::caged(h) { return }
                 // Rolls at the nape, up under the skull.
                 let n = f.folds.unwrap_or(2).clamp(1, 4);
                 for i in 0..n {
@@ -381,10 +383,8 @@ impl Body<'_> {
                     cut(q(5.9, -0.8, -4.6), q(6.1 + 0.9 * g, -0.2, -7.2 - low), 0.8),
                 ];
                 smooth(&mut cuts, false, 1);
-                self.hang(Roll { cuts, closed: false, above: 2.4 * c, under: 0.28 * c }, Part::Head, true);
+                self.hang(Roll::new(cuts, false, 2.4 * c, 0.28 * c), Part::Head, true);
             }
-            // A head from the cage has its cheeks full by itself.
-            "cheeks" if super::cast::caged(h) => {}
             "cheeks" => {
                 let c = self.face.cm;
                 let at = self.face.p(4.3 + 0.35 * g, -6.4 - 0.25 * g, -4.6);
@@ -399,7 +399,7 @@ impl Body<'_> {
                     let k = along(&[0.4, 1., 0.9, 1., 0.4], t);
                     Cut { a: self.face.p(x, y + 0.5, 3.4), b: self.face.p(x, y + 0.25 - 0.35 * g * k, 2.35 - 0.35 * sag * k), ra: 0.4 * c, rb: (0.45 + 0.42 * g) * k * c }
                 }).collect();
-                self.hang(Roll { cuts, closed: false, above: 1.6 * c, under: 0.25 * c }, Part::Head, false);
+                self.hang(Roll::new(cuts, false, 1.6 * c, 0.25 * c), Part::Head, false);
             }
             _ => {
                 let Some(l) = &f.lobe else { return };
@@ -423,7 +423,7 @@ impl Body<'_> {
             Cut { a: sub(up, mul(dir, r * 0.5 + sink)), b: sub(low, mul(dir, r * k * 0.35 + sink)), ra: r * 0.35, rb: r * k }
         }).collect();
         smooth(&mut cuts, false, 4);
-        self.hang(Roll { cuts, closed: false, above: 0.04 * self.s, under: 0.004 * self.s }, Part::Head, false);
+        self.hang(Roll::new(cuts, false, 0.04 * self.s, 0.004 * self.s), Part::Head, false);
     }
 
     /// A roll under the chin, from under one ear to the other, lying on the one before it.
@@ -450,7 +450,7 @@ impl Body<'_> {
         }).collect();
         smooth(&mut cuts, false, 3);
         let c = self.face.cm;
-        self.hang(Roll { cuts, closed: false, above: 0.45 * c, under: 0.30 * c }, Part::Head, false);
+        self.hang(Roll::new(cuts, false, 0.45 * c, 0.30 * c), Part::Head, false);
     }
 
     /// One hanging lobe anywhere: as wide as it is told, hanging toward the floor.
@@ -467,19 +467,18 @@ impl Body<'_> {
             let p = self.out(sub(p, mul(dir, len(sub(at, from)))), dir);
             Cut { a: sub(p, mul(dir, r * 0.5)), b: add(p, add([0., 0., -drop * k], mul(dir, r * k * (0.1 + 0.4 * sag)))), ra: r * 0.45, rb: r * k }
         }).collect();
-        self.hang(Roll { cuts, closed: false, above: r * 1.6, under: r * 0.12 }, Part::Trunk, both);
+        self.hang(Roll::new(cuts, false, r * 1.6, r * 0.12), Part::Trunk, both);
     }
 }
 
-/// The pieces of a body with its flesh laid on.
-pub fn lay(h: &HumanRecipe, b: &Bones, face: &Face, pieces: Vec<Piece>) -> Vec<Piece> {
+/// All the flesh a body is told of, what goes with its weight first, each place once: said again, the later one is meant.
+fn said(h: &HumanRecipe) -> Vec<Fat> {
     let mut all: Vec<Fat> = Vec::new();
     let over = (h.weight - 1.).max(0.);
     if over > 1e-6 {
         all.push(Fat { at: "all".into(), much: over, sag: 0.35 + 0.3 * h.old() as f64, folds: None, lobe: None });
     }
     all.extend(h.fat.iter().cloned());
-    // Each place once: said again, the later one is meant.
     let mut said: Vec<Fat> = Vec::new();
     for f in all {
         let many: Vec<Fat> = if f.at == "all" { ALL.iter().map(|(n, k)| Fat { at: n.to_string(), much: f.much * k, ..f.clone() }).collect() } else { vec![f] };
@@ -488,9 +487,21 @@ pub fn lay(h: &HumanRecipe, b: &Bones, face: &Face, pieces: Vec<Piece>) -> Vec<P
             said.push(f);
         }
     }
+    said.sort_by_key(|f| ALL.iter().position(|a| a.0 == f.at).unwrap_or(ALL.len()));
+    said
+}
+
+/// What of it a head from the cage has in its own net.
+pub fn heavy(h: &HumanRecipe) -> super::chins::Heavy {
+    let mut all = said(h);
+    let mut of = |n: &str| all.iter().position(|f| f.at == n).map(|i| all.swap_remove(i));
+    super::chins::Heavy { chins: of("chins"), neck: of("neck"), jowls: of("jowls"), brow: of("brow") }
+}
+
+/// The pieces of a body with its flesh laid on.
+pub fn lay(h: &HumanRecipe, b: &Bones, face: &Face, pieces: Vec<Piece>) -> Vec<Piece> {
+    let said = said(h);
     if said.is_empty() { return pieces }
-    let order = |f: &Fat| ALL.iter().position(|a| a.0 == f.at).unwrap_or(ALL.len());
-    said.sort_by_key(order);
     let (s, neck) = (scale(b), b.at("neck_01"));
     let mut body = Body { pieces, field: None, b, face, s, neck, y: b.at("spine_03")[1], fork: (neck[2] - b.at("thigh_l")[2]) / s + 0.005, seed: 0 };
     for f in &said {

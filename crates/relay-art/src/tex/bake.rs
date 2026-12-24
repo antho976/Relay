@@ -62,7 +62,29 @@ fn shares(uv: &[V2], face: u32, side: f32, x: f32, y: f32) -> V3 {
     [1. - v - w, v, w]
 }
 
-/// The nearest shares that are on the face.
+/// The shares of the place on the face that is nearest to a pixel. (Those of a pixel beside a face as thin as a hair are
+/// large; cut off at 0 they would be a place far along it.)
+fn nearest(uv: &[V2], face: u32, side: f32, x: f32, y: f32) -> V3 {
+    let s = shares(uv, face, side, x, y);
+    if s.iter().all(|x| *x >= 0.) { return s }
+    let f = face as usize * 3;
+    let p = [uv[f], uv[f + 1], uv[f + 2]].map(|u| [u[0] * side, (1. - u[1]) * side]);
+    let mut best = (f32::MAX, [1., 0., 0.]);
+    for k in 0..3 {
+        let j = (k + 1) % 3;
+        let (e, g) = ([p[j][0] - p[k][0], p[j][1] - p[k][1]], [x - p[k][0], y - p[k][1]]);
+        let t = ((e[0] * g[0] + e[1] * g[1]) / (e[0] * e[0] + e[1] * e[1]).max(1e-20)).clamp(0., 1.);
+        let far = (e[0] * t - g[0]).powi(2) + (e[1] * t - g[1]).powi(2);
+        if far < best.0 {
+            let mut s = [0.; 3];
+            (s[k], s[j]) = (1. - t, t);
+            best = (far, s);
+        }
+    }
+    best.1
+}
+
+/// Shares cut off at 0, and one again on the whole.
 fn held(s: V3) -> V3 {
     let s = s.map(|x| x.max(0.));
     let l = s[0] + s[1] + s[2];
@@ -168,17 +190,22 @@ impl<'a> Model<'a> {
 
     /// The surface under the pixel at `x`, `y` of a square `side` wide. `on`: never past its face's edge.
     pub fn spot(&self, face: u32, side: usize, x: f32, y: f32, on: bool) -> (Spot, V3) {
-        let s = shares(&self.layout.uv, face, side as f32, x, y);
-        let s = if on { held(s) } else { s.map(|x| x.clamp(-3., 4.)) };
+        let h = nearest(&self.layout.uv, face, side as f32, x, y);
+        // On its very edge a ray could as well meet the wall below it: a hair further in it is this face's own. Past the
+        // edge the surface goes on as it was, but no further than three times the face.
+        let s = if on { if h.contains(&0.) { h.map(|x| x * (1. - 2e-4) + 2e-4 / 3.) } else { h } } else {
+            let s = shares(&self.layout.uv, face, side as f32, x, y);
+            let t = (3. / (0..3).map(|k| (s[k] - h[k]).abs()).fold(0., f32::max).max(1e-12)).min(1.);
+            std::array::from_fn(|k| h[k] + (s[k] - h[k]) * t)
+        };
         let f = face as usize;
         let m = self.mesh;
         let v = m.face_verts(f);
         let blend = |a: V3, b: V3, c: V3| -> V3 { std::array::from_fn(|k| a[k] * s[0] + b[k] * s[1] + c[k] * s[2]) };
         let p = blend(m.positions[v[0] as usize], m.positions[v[1] as usize], m.positions[v[2] as usize]);
-        let n = self.normal.map_or_else(|| m.face_normal(f), |n| { let h = held(s); std::array::from_fn(|k| n[f * 3][k] * h[0] + n[f * 3 + 1][k] * h[1] + n[f * 3 + 2][k] * h[2]) });
+        let n = self.normal.map_or_else(|| m.face_normal(f), |n| std::array::from_fn(|k| n[f * 3][k] * h[0] + n[f * 3 + 1][k] * h[1] + n[f * 3 + 2][k] * h[2]));
         let fl = &self.layout.flat;
         let flat = std::array::from_fn(|k| fl[f * 3][k] * s[0] + fl[f * 3 + 1][k] * s[1] + fl[f * 3 + 2][k] * s[2]);
-        let h = held(s);
         let out = std::array::from_fn(|k| self.out[v[0] as usize][k] * h[0] + self.out[v[1] as usize][k] * h[1] + self.out[v[2] as usize][k] * h[2]);
         (Spot { p, n: unit(n), flat, part: self.part.map_or(0, |p| p[f]), mat: self.mat.map_or(0, |p| p[f]) }, unit(out))
     }
@@ -186,12 +213,12 @@ impl<'a> Model<'a> {
     /// The points of the face under a pixel, and its share of each.
     pub fn points(&self, face: u32, side: usize, x: f32, y: f32) -> ([u32; 3], V3) {
         let v = self.mesh.face_verts(face as usize);
-        ([v[0], v[1], v[2]], held(shares(&self.layout.uv, face, side as f32, x, y)))
+        ([v[0], v[1], v[2]], nearest(&self.layout.uv, face, side as f32, x, y))
     }
 
     /// The three ways a normal map is read by at a pixel, as an engine has them: none made one long.
     pub fn frame(&self, face: u32, side: usize, x: f32, y: f32) -> [V3; 3] {
-        let s = held(shares(&self.layout.uv, face, side as f32, x, y));
+        let s = nearest(&self.layout.uv, face, side as f32, x, y);
         let f = face as usize * 3;
         let normal = self.normal;
         let own = |c: usize| normal.map_or_else(|| self.mesh.face_normal(face as usize), |n| n[c]);
@@ -217,6 +244,8 @@ struct Tree {
     face: Vec<u32>,
     /// Which way each of its triangles faces.
     way: Vec<V3>,
+    /// It is cloth in folds: a ray may meet the back or the next fold of it before the one it is for.
+    folds: bool,
 }
 
 impl Tree {
@@ -224,7 +253,22 @@ impl Tree {
         let face: Vec<u32> = (0..m.faces() as u32).filter(|f| keep(*f as usize)).collect();
         let tris = face.iter().map(|f| { let v = m.face_verts(*f as usize); [0, 1, 2].map(|k| m.positions[v[k] as usize]) }).collect();
         let way = face.iter().map(|f| m.face_normal(*f as usize)).collect();
-        Tree { wide: Bvh::new(tris).wide(), face, way }
+        let folds = m.f32s(super::sewn::SEWN).is_some_and(|s| face.first().is_some_and(|f| s[*f as usize] >= super::sewn::SHEET));
+        Tree { wide: Bvh::new(tris).wide(), face, way, folds }
+    }
+
+    /// How far down a ray it is met, and by which of its triangles: first of all, or of cloth what faces the ray and lies nearest to `at` along it.
+    fn met(&self, from: V3, way: V3, at: f32) -> Option<(f32, u32)> {
+        if !self.folds { return self.wide.ray(from, way, at * 2.).map(|h| (h.t, h.tri)) }
+        let (mut gone, mut best) = (0., None::<(f32, u32)>);
+        for _ in 0..8 {
+            let Some(h) = self.wide.ray(add(from, mul(way, gone)), way, at * 2. - gone) else { break };
+            let t = gone + h.t;
+            if dot(self.way[h.tri as usize], way) < -0.17 && best.is_none_or(|b| (t - at).abs() < (b.0 - at).abs()) { best = Some((t, h.tri)) }
+            if t >= at { break }
+            gone = t + 2e-5;
+        }
+        best
     }
 }
 
@@ -275,8 +319,23 @@ impl High {
     /// What of it is over or under a place of the light surface, and how far down from the cage.
     pub fn hit(&self, s: &Spot, out: V3) -> Option<(f32, Hit)> {
         let (from, way) = (add(s.p, mul(out, self.cage)), mul(out, -1.));
-        let hit = |t: &Tree| t.wide.ray(from, way, self.cage * 2.).map(|h| (h.t, t.face[h.tri as usize]));
-        let (t, face) = self.more.as_ref().and_then(hit).or_else(|| self.parts.get(s.part as usize).and_then(hit))?;
+        let hit = |t: &Tree| t.met(from, way, self.cage).map(|h| (h.0, t.face[h.1 as usize]));
+        // A ray that starts within something of the same part, as one from a thigh does in the other, leaves that
+        // first: what it finds after is what it is of, if there is anything.
+        let own = |t: &Tree| {
+            if t.folds { return hit(t) }
+            let first = t.wide.ray(from, way, self.cage * 2.)?;
+            let mut h = first;
+            let mut on = first.t;
+            for _ in 0..4 {
+                if dot(t.way[h.tri as usize], out) >= 0. { return Some((on, t.face[h.tri as usize])) }
+                let step = on + self.cage * 1e-3 + 1e-6;
+                let Some(next) = t.wide.ray(add(from, mul(way, step)), way, self.cage * 2. - step) else { break };
+                (h, on) = (next, step + next.t);
+            }
+            Some((first.t, t.face[first.tri as usize]))
+        };
+        let (t, face) = self.more.as_ref().and_then(hit).or_else(|| self.parts.get(s.part as usize).and_then(own))?;
         Some((t, self.on(face, add(from, mul(way, t)))))
     }
 

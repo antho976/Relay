@@ -2,6 +2,7 @@
 //! promo pictures. [`ask`] is what one is asked for with, [`scene`] what is in it, [`trace`] a path
 //! of light through that, [`shoot`] a picture from many, and [`draw`] puts it all together.
 
+pub mod aloft;
 pub mod ask;
 pub mod calls;
 pub mod cover;
@@ -15,16 +16,21 @@ pub mod flame;
 pub mod gpu;
 pub mod hair;
 mod keep;
+mod lamps;
+mod meter;
+mod took;
 pub mod light;
+mod local;
 pub mod material;
 pub mod pool;
 pub mod relief;
 pub mod sample;
 mod shaped;
+mod stand;
 pub mod scene;
 pub mod shoot;
 pub mod surface;
 pub mod mood;
 pub mod trace;
 pub mod volume;
-mod water;
+pub mod water;

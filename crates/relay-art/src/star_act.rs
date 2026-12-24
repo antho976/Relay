@@ -198,12 +198,13 @@ pub fn clip_acts(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
-    /// A blow, wound up, struck and settled; one after another is a combo. `kind`: "slash", "backhand", "overhead", "thrust", "rising", "jab", "punch", "hook", "uppercut", "kick", "roundhouse", "knee", "bash"; on four legs "bite", "pounce", "claw". `at`: what it hits; `hand`: with which; `power`: 0.3 to 2.
+    /// A blow, wound up, struck and settled; one after another is a combo. `kind`: "slash", "backhand", "overhead", "thrust", "rising", "jab", "punch", "hook", "uppercut", "kick", "roundhouse", "knee", "bash"; on four legs "bite", "pounce", "claw". `at`: what it hits; `far` and `high`: how a pounce goes, in metres; `hand`: with which; `power`: 0.3 to 2.
     fn strike<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = bind("strike", with!("kind", "at", "hand"), 0, &args.items, &kwargs)?;
+        let b = bind("strike", with!("kind", "at", "hand", "far", "high"), 0, &args.items, &kwargs)?;
         let kind = b.string("kind", "slash")?;
         word(&kind, &[&STRIKES[..], &beast::STRIKES].concat(), "strike() `kind`")?;
-        let p = Play { kind, at: b.get("at").map(|v| spot(v, eval.heap(), "strike() `at`")).transpose()?, side: side(&b, "hand")?, ..play(&b, What::Strike)? };
+        if kind != "pounce" { if let Some(n) = ["far", "high"].iter().find(|n| b.get(n).is_some()) { anyhow::bail!("strike() `{n}` is of a \"pounce\", in metres; {kind:?} has at= what it hits") } }
+        let p = Play { kind, at: b.get("at").map(|v| spot(v, eval.heap(), "strike() `at`")).transpose()?, side: side(&b, "hand")?, far: length(&b, "far")?, high: length(&b, "high")?, ..play(&b, What::Strike)? };
         act(this, eval, Act::Play(Box::new(p)))?;
         Ok(this)
     }

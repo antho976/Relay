@@ -1,4 +1,4 @@
-//! What a body on four legs does by itself in every clip: its shoulder blades ride with its forelegs,
+//! What a beast does by itself in every clip: its shoulder blades ride with its forelegs,
 //! its neck, tail and ears follow its stride, its wings lie folded along it; and its flight.
 
 use crate::rig::act::{bend, give, turned_to};
@@ -20,6 +20,8 @@ pub struct Gear {
     ears: Vec<(usize, f32)>,
     tail: Vec<usize>,
     wings: Vec<Wing>,
+    /// The arms of one that goes on two legs.
+    arms: Vec<usize>,
     /// A back that hardly bends: a hoofed animal's.
     pub stiff: bool,
 }
@@ -53,7 +55,7 @@ impl Gear {
         let head = find("head");
         let ears = head.map_or(Vec::new(), |h| f.joints.iter().enumerate().filter(|(_, j)| plain(&j.name).starts_with("ear")).map(|(k, _)| (k, (rest[k].t[0] - rest[h].t[0]).signum())).collect());
         let stiff = f.mats.iter().chain(&f.named).any(|m| m == "Hoof");
-        let mut g = Gear { blades, spine: all("spine"), neck: all("neck"), head, ears, tail: all("tail"), wings: Vec::new(), stiff, rest };
+        let mut g = Gear { blades, spine: all("spine"), neck: all("neck"), head, ears, tail: all("tail"), wings: Vec::new(), arms: ["upperarm_l", "upperarm_r"].iter().filter_map(|n| find(n)).collect(), stiff, rest };
         g.wings = g.folded(f);
         g
     }
@@ -129,6 +131,8 @@ impl Gear {
             let long = (n / 4.).max(1.);
             on(p, *j, qmul(deg(wag * long * late.sin() * 1.6 / n, Z), deg((if n > 6. { 0.25 } else { 1. }) * lift * share + wave * (if gallop { late } else { 2. * late }).cos() * 2. / n, X)));
         }
+        // Arms are drawn up as it runs, and bob a little late.
+        for j in &self.arms { on(p, *j, deg(if run { -14. } else { 0. } + 4. * (2. * beat - 0.9).cos(), X)) }
         let back = if gallop { 30. } else if run { 10. } else { 2. + 3. * (2. * beat).sin() };
         for (j, side) in &self.ears { on(p, *j, qmul(deg(-back, X), deg(back * 0.3 * side, Z))) }
         if self.winged() { self.fold(f, p, if gallop { 0.05 + 0.03 * (beat - 1.).sin() } else { 0.012 * (2. * beat).sin().max(0.) }) }
@@ -197,16 +201,17 @@ pub const FLIES: [&str; 5] = ["hover", "flap", "glide", "take_off", "land"];
 /// Whether a clip in the air is one of a beast.
 pub fn flies(f: &Figure) -> bool { crate::rig::acting::beast::is(f) }
 
-/// The flight of a body on four legs, on its own wings.
+/// The flight of a beast on its own wings.
 pub fn fly(f: &Figure, c: &mut Clip, r: &Roam, fresh: bool) -> Result<(), String> {
     let g = Gear::new(f);
     let what = match r.part.as_str() { "forward" => "flap", w => w };
-    if !FLIES.contains(&what) { return Err(format!("fly({what:?}) is for a body on two legs; one on four has {}", FLIES.join(", "))) }
-    if !g.winged() { return Err("fly() beats wings: this body has no bones named wing_01_l, wing_02_l and on; beast(\"dragon\") has them".into()) }
+    if !FLIES.contains(&what) { return Err(format!("fly({what:?}) is for a person's body; a beast's has {}", FLIES.join(", "))) }
+    if !g.winged() { return Err("fly() beats wings: this body has no bones named wing_01_l, wing_02_l and on; beast(\"dragon\") and beast(\"wyvern\") have them".into()) }
     let find = |n: &str| f.joints.iter().position(|j| plain(&j.name) == n).ok_or_else(|| format!("fly() found no {n}"));
     let mut legs = Vec::new();
     for (n, fore) in [("forefoot_l", true), ("forefoot_r", true), ("foot_l", false), ("foot_r", false)] {
-        let j = find(n)?;
+        // One whose arms are its wings has none before.
+        let j = match find(n) { Err(_) if fore => continue, j => j? };
         let mid = f.joints[j].parent.ok_or("a foot needs a leg")?;
         legs.push(([f.joints[mid].parent.ok_or("a foot needs a leg")?, mid, j], fore));
     }

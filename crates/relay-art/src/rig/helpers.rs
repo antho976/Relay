@@ -19,8 +19,10 @@ enum How {
     Carry(f32),
     /// Half the turn, all of the roll the forearm carried left in.
     HalfCarried,
-    /// Half the turn, the limb's own roll left out.
-    HalfHeld,
+    /// Half the turn, the limb's own roll left out; and it goes along toward the side the limb goes to, by as much as
+    /// that is this way, metres when it is folded over: as an arm goes up its armpit hollows and the top of the shoulder
+    /// bunches, where the skin under it would else be drawn out as a flap.
+    HalfHeld(V3),
     /// Half the turn.
     Half,
 }
@@ -58,7 +60,14 @@ impl Driven {
             How::Hold(s) => Trs { r: norm(qmul(qmul(inv(of.r), qmul(slerp(STILL, inv(t), s), of.r)), own.r)), ..own },
             How::Carry(s) => Trs { r: norm(qmul(slerp(STILL, t, s), own.r)), ..own },
             How::HalfCarried => Trs { t: p[self.of].t, r: norm(qmul(t, qmul(half(qmul(inv(t), d)), own.r))), s: own.s },
-            How::HalfHeld => Trs { t: p[self.of].t, r: norm(qmul(half(qmul(d, inv(t))), own.r)), s: own.s },
+            How::HalfHeld(up) => {
+                let q = qmul(d, inv(t));
+                let (from, to) = (self.line, turn(q, self.line));
+                let side = sub(to, from);
+                let side = unit(side);
+                let bow = mul(side, dot(side, up).max(0.) * (1. - (degrees(q) / 2.).to_radians().cos()));
+                Trs { t: relay_mesh::math::add(p[self.of].t, bow), r: norm(qmul(half(q), own.r)), s: own.s }
+            }
             // An elbow or a knee bends far enough that points between two of the three are still drawn
             // in, by the cosine of a quarter of the bend: it swells by most of that.
             How::Half => Trs { t: p[self.of].t, r: norm(qmul(half(d), own.r)), s: own.s.map(|x| x * (1. + 0.6 * (1. - (degrees(d) / 4.).to_radians().cos()))) },
@@ -135,6 +144,7 @@ pub fn add(f: &mut Figure, r: &TwistRecipe) -> Result<(), String> {
             let [up, mid, end] = limb;
             let arm = up == "upperarm";
             let (to, fore) = (sub(g[b].t, g[a].t), sub(g[c].t, g[b].t));
+            let held = How::HalfHeld(if arm { turn(inv(g[from].r), [0., 0., 0.38 * len(to)]) } else { [0.; 3] });
             let (line, line_b) = (unit(turn(inv(g[from].r), to)), unit(turn(inv(g[b].r), fore)));
             // A body that came with them, as one made here before or Unreal's own does: they are moved
             // as these are, by where along the limb each is, and its skin stays as it was.
@@ -149,7 +159,7 @@ pub fn add(f: &mut Figure, r: &TwistRecipe) -> Result<(), String> {
                     found.push(Driven { joint: k, of: c, line: line_b, how: How::Carry((along(k, b, fore) / 0.9).clamp(0., 1.)) });
                 }
             }
-            for (name, on, of, line, how) in [(end, b, c, line_b, How::HalfCarried), (mid, a, b, line_b, How::Half), (up, from, a, line, How::HalfHeld)] {
+            for (name, on, of, line, how) in [(end, b, c, line_b, How::HalfCarried), (mid, a, b, line_b, How::Half), (up, from, a, line, held)] {
                 found.extend(had(&format!("{name}_half"), on).map(|k| Driven { joint: k, of, line, how }));
             }
             if !found.is_empty() {
@@ -184,7 +194,7 @@ pub fn add(f: &mut Figure, r: &TwistRecipe) -> Result<(), String> {
                     halves.push((c, bone(format!("{end}_half"), b, own[c].rest, c, line_b, How::HalfCarried)));
                 }
                 halves.push((b, bone(format!("{mid}_half"), a, own[b].rest, b, line_b, How::Half)));
-                halves.push((a, bone(format!("{up}_half"), from, own[a].rest, a, line, How::HalfHeld)));
+                halves.push((a, bone(format!("{up}_half"), from, own[a].rest, a, line, held)));
             }
         }
     }

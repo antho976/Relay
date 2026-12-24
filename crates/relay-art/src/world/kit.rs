@@ -142,6 +142,14 @@ impl Works {
         self.one(part);
     }
 
+    /// A pane at `y`, from `lo` to `hi` over x and z: one sheet, seen from both sides.
+    pub fn pane(&mut self, part: usize, lo: [f64; 2], hi: [f64; 2], y: f64, at: Map) {
+        let k = &mut self.parts[part];
+        let id = [[lo[0], lo[1]], [hi[0], lo[1]], [hi[0], hi[1]], [lo[0], hi[1]]].map(|p| (k.point(small(at([p[0], y, p[1]]))), [p[0] as f32, p[1] as f32]));
+        k.quad(id.map(|i| i.0), id.map(|i| i.1));
+        self.one(part);
+    }
+
     /// A stone or a board from `lo` to `hi`, put where `at` says.
     pub fn block(&mut self, part: usize, lo: D3, hi: D3, c: &Cut, at: Map) {
         let h: D3 = std::array::from_fn(|k| (hi[k] - lo[k]) / 2.);
@@ -282,7 +290,10 @@ impl Works {
         self.settle(part, from, [most * 0.1, 0., prof[0][1]], at);
     }
 
-    pub fn mesh(mut self, part: usize) -> Mesh {
+    pub fn mesh(mut self, part: usize) -> Mesh { self.lent(part) }
+
+    /// The mesh of a part, which is empty after.
+    pub fn lent(&mut self, part: usize) -> Mesh {
         let k = std::mem::take(&mut self.parts[part]);
         let mut own = std::mem::take(&mut self.own[part]);
         own.resize(k.tris.len(), 0.5);

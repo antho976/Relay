@@ -6,13 +6,14 @@
 use crate::sculpt::grid::{cell_for, melt, smoothstep, Grid};
 use crate::sculpt::net::MARK;
 use crate::tex::noise;
+use super::sparse;
 use rayon::prelude::*;
 use relay_mesh::math::V3;
 use relay_mesh::{Data, Domain, Mesh};
 use serde::Serialize;
 use std::sync::Arc;
 
-pub const KINDS: [&str; 9] = ["tower", "pillar", "spire", "wall", "butte", "arch", "columns", "splinters", "plateau"];
+pub const KINDS: [&str; 10] = ["tower", "pillar", "spire", "wall", "butte", "arch", "columns", "splinters", "plateau", "mount"];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Massif {
@@ -66,11 +67,11 @@ struct Habit {
 
 /// How large one of a kind is that was not told: across, deep, high.
 pub fn usual(kind: &str) -> [f64; 3] {
-    match kind { "pillar" => [42., 38., 120.], "spire" => [55., 50., 180.], "wall" => [200., 60., 110.], "butte" => [170., 130., 120.], "arch" => [60., 20., 40.], "columns" => [60., 50., 45.], "splinters" => [80., 60., 110.], "plateau" => [120., 90., 26.], _ => [80., 65., 200.] }
+    match kind { "pillar" => [42., 38., 120.], "spire" => [55., 50., 180.], "wall" => [200., 60., 110.], "butte" => [170., 130., 120.], "arch" => [60., 20., 40.], "columns" => [60., 50., 45.], "splinters" => [80., 60., 110.], "plateau" => [120., 90., 26.], "mount" => [200., 170., 170.], _ => [80., 65., 200.] }
 }
 
 pub fn scree(kind: &str) -> f64 {
-    match kind { "butte" => 0.30, "tower" | "wall" => 0.10, "plateau" => 0.18, "columns" | "splinters" => 0.12, "spire" => 0.08, _ => 0.05 }
+    match kind { "butte" => 0.30, "tower" | "wall" => 0.10, "plateau" => 0.18, "mount" => 0.14, "columns" | "splinters" => 0.12, "spire" => 0.08, _ => 0.05 }
 }
 
 fn habit(kind: &str) -> Habit {
@@ -84,9 +85,14 @@ fn habit(kind: &str) -> Habit {
         "columns" => Habit { square: 2.2, wander: 0.04, swell: 0.26, rib: 0.15, out: 0.05, crack: 0.035, broken: 0.30, slant: 0.10, block: 0.12, tall: 7., block_out: 0.012, chip: 0.012, beds: 0.012, many: 24., flutes: 0., dome: 0.35, even: true },
         "splinters" => Habit { square: 2.6, wander: 0.08, swell: 0.40, rib: 0.26, out: 0.26, crack: 0.09, broken: 0.62, slant: 2.4, block: 0.15, tall: 9., block_out: 0.06, chip: 0.03, beds: 0.02, many: 8., flutes: 0., dome: 0.12, even: true },
         "plateau" => Habit { square: 3., wander: 0.02, swell: 0.5, rib: 0.24, out: 0.16, crack: 0.08, broken: 0.05, slant: 0.05, block: 0.10, tall: 2.4, block_out: 0.05, chip: 0.02, beds: 0.07, many: 6., flutes: 0.01, dome: 0.02, ..tower },
+        // What a castle stands on: buttresses with gullies between them, in steps with ledges trees can stand on.
+        "mount" => Habit { square: 2.1, wander: 0.10, swell: 0.34, rib: 0.30, out: 0.17, crack: 0.12, broken: 0.10, slant: 0.5, block: 0.15, tall: 2.6, block_out: 0.10, chip: 0.055, beds: 0.05, many: 17., flutes: 0.03, dome: 0.05, ..tower },
         _ => tower,
     }
 }
+
+/// How far a mount's steps are deep, as a share of its narrower half width.
+const STEP: f32 = 0.16;
 
 /// How wide it is at a share `t` of its height, 1 being its own width.
 fn waist(kind: &str, t: f32) -> f32 {
@@ -95,6 +101,7 @@ fn waist(kind: &str, t: f32) -> f32 {
         "pillar" => 0.92 + 0.08 * (std::f32::consts::PI * t).sin() + 0.16 * (1. - t).powi(4) - 0.14 * smoothstep(0.06, 0., t),
         "spire" => 0.10 + 0.90 * (1. - t).powf(1.25),
         "wall" => 0.88 + 0.12 * (1. - t),
+        "mount" => 0.36 + 0.64 * (1. - t).powf(1.15),
         "butte" | "plateau" => 0.90 + 0.10 * (1. - t),
         "arch" => 0.90 + 0.10 * (1. - t),
         "columns" => 0.84 + 0.16 * (1. - t),
@@ -164,16 +171,31 @@ impl Body<'_> {
         let far = q[0].hypot(q[1]);
         let wide = 1.6 / (self.h[0] + self.h[1]);
         let swell = k.swell * (0.75 * self.n([q[0] * wide, q[1] * wide, p[2] * wide * 0.45], 1) + 0.35 * self.n([q[0] * wide * 2.3, q[1] * wide * 2.3, p[2] * wide], 2));
-        let to = waist(&self.s.kind, t) * (1. + swell);
+        let to = if self.s.kind == "mount" { self.steps(q, t) } else { waist(&self.s.kind, t) } * (1. + swell);
         // Metres along the way out from its middle.
         let d = if r < 0.05 { -self.w * to } else { (r - to) * (far / r).min(self.h[0].max(self.h[1])) };
         let d = if k.square > 3. { d.min((u[1].abs() - to).max(u[0].abs() - to) * self.w + self.w * 0.2) } else { d };
         (d, q)
     }
 
+    /// How wide a mount is there: it goes up in steps, each buttress with ledges at heights of its own, gullies in between.
+    fn steps(&self, q: [f32; 2], t: f32) -> f32 {
+        let l = q[0].hypot(q[1]).max(1e-3);
+        let (x, y) = (q[0] / l, q[1] / l);
+        let n = 4.6;
+        // One buttress and the next: far apart in height, and each keeps its own.
+        let own = 1.5 * self.n([x * 1.7, y * 1.7, 0.4], 31) + 0.5 * self.n([x * 4.1, y * 4.1, 0.8], 32);
+        let at = t * n + own;
+        let (i, f) = (at.floor(), at - at.floor());
+        let up = (i + 0.30 * f + 0.70 * smoothstep(0.76, 1., f) - own) / n;
+        let gully = (1. - (self.n([x * 2.3, y * 2.3, t * 0.5], 33).abs() * 4.5).min(1.)).powi(2);
+        waist("mount", up) * (1. + 0.16 * self.n([x * 2.3, y * 2.3, t * 0.7], 34) * (1.3 - t)) - 0.13 * gully * (1.15 - t)
+    }
+
     /// The most the rest adds to that, either way.
     fn reach(&self) -> f32 {
-        self.w * (self.k.out + self.k.crack + self.k.block_out * 1.6 + self.k.chip * 2. + self.k.flutes) * self.wild + self.beds * 1.6
+        let steps = if self.s.kind == "mount" { self.w * STEP } else { 0. };
+        steps + self.w * (self.k.out + self.k.crack + self.k.block_out * 1.6 + self.k.chip * 2. + self.k.flutes) * self.wild + self.beds * 1.6
     }
 
     /// As it is: less than 0 in the rock.
@@ -310,36 +332,18 @@ pub fn massif(s: &Massif, level: u8) -> Result<Mesh, String> {
     }
     let pad = cell * 3.5;
     let lo: V3 = std::array::from_fn(|k| lo[k] - pad - cell * [0.137, 0.211, 0.173][k]);
-    let n: [usize; 3] = std::array::from_fn(|k| ((hi[k] + pad - lo[k]) / cell).ceil() as usize + 1);
-    let mut d = vec![0f32; n[0] * n[1] * n[2]];
-    const B: usize = 8;
-    let foot: Vec<f32> = (0..n[0] * n[1]).into_par_iter().map(|i| b.plain([lo[0] + (i % n[0]) as f32 * cell, lo[1] + (i / n[0]) as f32 * cell, b.scree * 0.3]).0).collect();
-    d.par_chunks_mut(n[0] * n[1] * B).enumerate().for_each(|(kb, slab)| {
-        let layers = slab.len() / (n[0] * n[1]);
-        let at = |i: usize, j: usize, k: usize| -> V3 { [lo[0] + i as f32 * cell, lo[1] + j as f32 * cell, lo[2] + k as f32 * cell] };
-        for j0 in (0..n[1]).step_by(B) { for i0 in (0..n[0]).step_by(B) {
-            let mid = at(i0 + B / 2, j0 + B / 2, kb * B + B / 2);
-            let far = b.plain(mid).0;
-            let size = cell * B as f32;
-            // A block well off its skin is filled with one number.
-            let ground = b.scree <= 0. || mid[2] > b.scree * 1.9 + size;
-            let out = far > reach + size * 1.6 && ground;
-            let within = far < -reach - size * 1.6 && mid[2] < high * (1. - k.broken * wild.min(1.2) - k.dome) - size * 2. - b.w * 0.1 && b.rooms.is_empty() && s.kind != "arch";
-            for k in 0..layers { for j in j0..(j0 + B).min(n[1]) { for i in i0..(i0 + B).min(n[0]) {
-                let to = (k * n[1] + j) * n[0] + i;
-                let p = at(i, j, kb * B + k);
-                let floor = -p[2] - deep;
-                if out || within { slab[to] = far.clamp(-size, size).max(floor); continue }
-                let plain = b.plain(p);
-                let r = if plain.0 > reach + cell * 6. || p[2] > high * 1.1 { plain.0.max(cell * 4.) } else { b.at(p, plain) };
-                let r = r.min(b.fallen(p, foot[j * n[0] + i]));
-                let r = b.cut(p, r, (r - plain.0).clamp(-b.w * 0.1, b.w * 0.1));
-                slab[to] = r.max(floor);
-            } } }
-        } }
+    let n = sparse::whole(std::array::from_fn(|k| ((hi[k] + pad - lo[k]) / cell).ceil() as usize + 1));
+    let foot: Vec<f32> = if b.scree <= 0. { Vec::new() } else { (0..n[0] * n[1]).into_par_iter().map(|i| b.plain([lo[0] + (i % n[0]) as f32 * cell, lo[1] + (i / n[0]) as f32 * cell, b.scree * 0.3]).0).collect() };
+    let d = sparse::field(n, lo, cell, |p, [i, j, _]| {
+        let plain = b.plain(p);
+        let r = if plain.0 > reach + cell * 6. || p[2] > high * 1.1 { plain.0.max(cell * 4.) } else { b.at(p, plain) };
+        let r = if foot.is_empty() { r } else { r.min(b.fallen(p, foot[j * n[0] + i])) };
+        b.cut(p, r, (r - plain.0).clamp(-b.w * 0.1, b.w * 0.1)).max(-p[2] - deep)
     });
     let mut g = Grid::filled(n, lo, cell, d);
-    let net = g.net(true);
+    let mut net = g.net(true);
+    // Hollows shut up inside it nobody sees, and a game would draw them.
+    net.drop_hollows(1.);
     if net.tris.is_empty() { return Err("the rock came to nothing; make it larger or give it another seed".into()) }
     // Where it stands out and where it lies low, at the size of its blocks and of its chips.
     let bend: Vec<[f32; 2]> = net.p.par_iter().map(|p| {

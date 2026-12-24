@@ -25,7 +25,8 @@ impl Chain {
         Chain { ids, at, far, wide }
     }
 
-    /// How far along it a place is. Where two stretches are about as near, a place between.
+    /// How far along it a place is. Where two stretches are about as near, a place between: over a
+    /// width that grows with how far off the bone it is, or thick flesh folds like a flap behind a knee.
     pub fn along(&self, p: V3, soft: f32) -> f32 {
         let near: Vec<(f32, f32)> = self.at.windows(2).enumerate().map(|(i, w)| {
             let (d, e) = (sub(w[1], w[0]), sub(p, w[0]));
@@ -36,6 +37,7 @@ impl Chain {
             (len(sub(e, mul(d, t))), self.far[i] + (self.far[i + 1] - self.far[i]) * t)
         }).collect();
         let least = near.iter().map(|n| n.0).fold(f32::MAX, f32::min);
+        let soft = soft + 0.34 * (least - 0.03).max(0.);
         let (mut sum, mut all) = (0., 0.);
         for (d, s) in near { let w = (-(d - least) / soft).exp(); sum += w * s; all += w }
         sum / all
@@ -76,7 +78,7 @@ pub fn bones(p: &Plan, names: &[String]) -> Bones {
     let end = p.brush.last().copied().unwrap_or(p.tail.last().map_or([0.; 3], |t| super::build::place(t[0], t[1], 0.)));
     let side = |s: &str, k: f32| {
         let of = |j: [f32; 3]| [j[2] * k, -j[0], j[1]];
-        let fore: Vec<String> = ["foreleg_upper", "foreleg_lower", "forefoot", "foretoe"].iter().map(|n| format!("{n}_{s}")).collect();
+        let fore: Vec<String> = if p.four() { ["foreleg_upper", "foreleg_lower", "forefoot", "foretoe"] } else { ["upperarm", "lowerarm", "hand", "middle_01"] }.iter().map(|n| format!("{n}_{s}")).collect();
         let hind: Vec<String> = ["thigh", "calf", "foot", "ball"].iter().map(|n| format!("{n}_{s}")).collect();
         // A knee bends over its own thickness, not half the leg.
         let r = |rings: &[[f32; 5]], i: usize| rings.iter().min_by(|a, b| (a[0] - i as f32).abs().total_cmp(&(b[0] - i as f32).abs())).map_or(0.04, |r| (r[3] + r[4]) / 2.);
@@ -86,7 +88,7 @@ pub fn bones(p: &Plan, names: &[String]) -> Bones {
     Bones {
         back: chain(&back, head.p(0., 1., 0.), &|i, l| if i == p.back.len() - 1 { 0.045 } else { l * 0.55 }),
         tail: if tails.is_empty() { Chain::new(vec![id("pelvis")], vec![at("pelvis"), end], &|_| 0.1) } else { chain(&tails, end, &|_, l| l * 0.5) },
-        fore: [fl, fr], hind: [hl, hr], scapula: ["l", "r"].map(|s| id(&format!("scapula_{s}"))), ear: ["l", "r"].map(|s| id(&format!("ear_{s}"))), jaw: id("jaw"), head: id("head"),
+        fore: [fl, fr], hind: [hl, hr], scapula: ["l", "r"].map(|s| id(&format!("{}_{s}", if p.four() { "scapula" } else { "clavicle" }))), ear: ["l", "r"].map(|s| id(&format!("ear_{s}"))), jaw: id("jaw"), head: id("head"),
         wing: p.wing.map(|w| [("l", 1.), ("r", -1.)].map(|(s, k)| { let at = w.arm().map(|q| [q[0] * k, q[1], q[2]]); Chain::new(["wing_01", "wing_02"].map(|n| id(&format!("{n}_{s}"))).to_vec(), at.to_vec(), &|_| w.thick[1] * 1.1) })),
     }
 }
@@ -143,7 +145,7 @@ pub fn hang(f: &Field, p: &Plan, h: &Head, b: &Bones, points: &[V3]) -> Vec<Vec<
             left *= 1. - on;
         } else if leg < 0.12 {
             let s = b.hind[0].along(q, 0.02);
-            let on = ease((body - leg) / 0.06 + 0.45) * ease((hip[1] + 0.055 - q[2] - 0.35 * (q[1] + hip[0]).max(0.)) / 0.17);
+            let on = ease((body - leg) / 0.09 + 0.45) * ease((hip[1] + 0.080 - q[2] - 0.25 * (q[1] + hip[0]).max(0.)) / 0.23);
             for (i, w) in b.hind[side].shares(s) { give(i, left * on * w) }
             left *= 1. - on;
         }
@@ -152,7 +154,7 @@ pub fn hang(f: &Field, p: &Plan, h: &Head, b: &Bones, points: &[V3]) -> Vec<Vec<
             let (d, e) = (sub(blade[1], blade[0]), sub([0., q[1], q[2]], blade[0]));
             let t = (dot(e, d) / dot(d, d)).clamp(0., 1.);
             let off = len(sub(e, mul(d, t)));
-            let w = 0.72 * ease(1.25 - off / 0.13) * ease(q[0] / 0.05);
+            let w = if p.arms() { 0.72 * ease(1.25 - off / 0.13) * ease(q[0] / 0.05) } else { 0. };
             give(b.scapula[side], left * w);
             left *= 1. - w;
         }
@@ -175,4 +177,23 @@ pub fn hang(f: &Field, p: &Plan, h: &Head, b: &Bones, points: &[V3]) -> Vec<Vec<
         }
         out
     }).collect()
+}
+
+/// Thick flesh gives over all of itself, not along a line: round a haunch and a shoulder what holds a
+/// place goes over into what holds its neighbours. `by`: how much of that each place takes part in.
+pub fn even(hang: &mut Vec<Vec<(u16, f32)>>, tris: &[[u32; 3]], by: &[f32]) {
+    let mut next: Vec<Vec<u32>> = vec![Vec::new(); hang.len()];
+    for t in tris { for k in 0..3 { next[t[k] as usize].push(t[(k + 1) % 3]); next[t[(k + 1) % 3] as usize].push(t[k]) } }
+    next.par_iter_mut().for_each(|n| { n.sort_unstable(); n.dedup() });
+    for _ in 0..24 {
+        let was = std::mem::take(hang);
+        *hang = (0..was.len()).into_par_iter().map(|v| {
+            if by[v] <= 0. || next[v].is_empty() { return was[v].clone() }
+            let share = 0.5 * by[v] / next[v].len() as f32;
+            let mut out: Vec<(u16, f32)> = was[v].iter().map(|x| (x.0, x.1 * (1. - 0.5 * by[v]))).collect();
+            for n in &next[v] { for x in &was[*n as usize] { match out.iter_mut().find(|o| o.0 == x.0) { Some(o) => o.1 += x.1 * share, None => out.push((x.0, x.1 * share)) } } }
+            out.retain(|x| x.1 > 5e-4);
+            out
+        }).collect();
+    }
 }

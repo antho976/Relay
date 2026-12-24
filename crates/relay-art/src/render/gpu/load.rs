@@ -2,15 +2,18 @@
 
 use super::air::{hang, Hanging};
 use super::card::Card;
+use super::cover;
+use super::glow;
 use super::goes::{goes, Goer, Going};
 use super::hair::{combed, Combed};
 use super::{shoot::Job, store::Store};
+use crate::render::crowd::Twin;
 use crate::render::light::{Gobo, Group, Light, Lit, Shape, World, MOST};
 use crate::render::material::{Holes, Laid, Material};
 use crate::render::scene::{closes, Thing};
 use crate::tex::grain;
 use bytemuck::{Pod, Zeroable};
-use relay_mesh::math::{cross, len, sub, unit, V3};
+use relay_mesh::math::{cross, len, sub, unit, Xf, V3};
 use relay_mesh::{Data, Mesh};
 use std::sync::Arc;
 
@@ -68,7 +71,10 @@ pub(super) struct Setup {
     pub movers: u32,
     pub pixel: [f32; 2],
     pub hair: u32,
-    pub pad: u32,
+    pub plate: u32,
+    pub far: u32,
+    pub glows: u32,
+    pub pad: [u32; 2],
 }
 
 /// Bits of [`Setup::flags`].
@@ -85,6 +91,7 @@ pub(super) mod on {
     pub const AIR_READY: u32 = 2048;
     pub const EYE_GOES: u32 = 4096;
     pub const NET: u32 = 8192;
+    pub const GLOWS_GO: u32 = 16384;
     pub const LIT_SEEN: u32 = 128;
     pub const CLEANS: u32 = 256;
 }
@@ -94,6 +101,7 @@ pub(super) mod on {
 struct Inst {
     rows: [[f32; 4]; 3],
     id: [u32; 4],
+    twin: [u32; 4],
 }
 
 #[repr(C)]
@@ -139,6 +147,10 @@ struct Mat {
     table_ior: f32,
     grain: u32,
     grain_by: f32,
+    other: V3,
+    cover: u32,
+    water: u32,
+    pad: [u32; 3],
 }
 
 #[repr(C)]
@@ -173,6 +185,8 @@ pub(super) struct Loaded {
     pub hair: Option<Combed>,
     /// What stands still, as the tree over all has it: more comes to it once what goes about has its trees.
     pub still: usize,
+    /// Where the lines of its effects lie.
+    pub lines: u32,
     pub notes: Vec<String>,
 }
 
@@ -274,12 +288,13 @@ fn world(store: &mut Store, card: (&wgpu::Device, &wgpu::Queue), w: &Arc<World>,
 fn named(job: &Job) {
     use crate::render::{eye::{Eye, Goes}, scene::Catch, shoot::Shot, trace::Rules, volume::{Haze, Layer, Puff}};
     for t in job.moments.iter().flat_map(|m| m.iter()) {
-        let Thing { mesh: _, mats, xf: _, seen: _, subject: _, many: _ } = t; // `many`: refused in draw.rs
+        let Thing { mesh: _, mats, xf: _, seen: _, subject: _, many } = t;
+        many.iter().for_each(|Twin { xf: _, tint: _ }| {});
         for m in mats.iter() {
             let Material {
                 name: _, color: _, color_map: _, alpha: _, holes: _, metal: _, rough: _, orm_map: _, normal_map: _, emit: _, emit_map: _, coat: _, coat_rough: _, glass: _, ior: _, shine: _,
                 thin: _, absorb: _, soft: _, over: _, sheen: _, wear: _, dirt: _, tint: _, guessed: _, table: _,
-                grain: _, other: _, cover: _, water: _, // the last three: refused in draw.rs
+                grain: _, other: _, cover: _, water: _,
             } = m;
         }
     }
@@ -317,33 +332,39 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
     let mut tri = 0u32;
     let mut going = Going::new(job.moments.len());
     let mut tiles = 0u64;
-    for (i, t) in job.moments[job.moments.len() / 2].iter().enumerate() {
+    // What is there many times comes after all that is there once, as in [`crate::render::scene`]: its own triangles are where
+    // they are in the thing itself, and a few lamps on it are left to luck, and nothing of it goes about.
+    let mid = job.moments[job.moments.len() / 2];
+    let (mut twins, mut lamps) = (0u32, 0);
+    for (i, t) in [true, false].iter().flat_map(|once| mid.iter().enumerate().filter(move |t| t.1.many.is_empty() == *once)) {
+        let once = t.many.is_empty();
+        let xf = if once { t.xf } else { Xf::IDENTITY };
         let m = t.mesh;
         let faces = m.corners() / 3;
         if faces == 0 {
             continue;
         }
         let all: Vec<&Thing> = job.moments.iter().map(|m| &m[i]).collect();
-        let goer = if goes(&all, job.least) { going.add(store, gpu, &all, Goer { inst: insts.len() as u32, faces: faces as u32, seen: t.seen })? } else { 0 };
+        let goer = if once && goes(&all, job.least) { going.add(store, gpu, &all, Goer { inst: insts.len() as u32, faces: faces as u32, seen: t.seen })? } else { 0 };
         let first = mats.len();
         let mut own: Vec<Material> = if t.mats.is_empty() { vec![Material::default()] } else { t.mats.to_vec() };
-        let flip = t.xf.determinant() < 0.;
+        let flip = xf.determinant() < 0.;
         let (pos, vert) = (store.held(gpu.0, gpu.1, &m.positions)?, store.held(gpu.0, gpu.1, &m.corner_verts)?);
         let (normal, uv, color, mat) = (layer(store, gpu, m, "normal")?, layer(store, gpu, m, "uv")?, layer(store, gpu, m, "color")?, layer(store, gpu, m, "mat")?);
         let (many, which) = (own.len(), m.u32s("mat"));
         let of = |f: usize| which.map_or(0, |x| x[f] as usize).min(many - 1);
-        let corners = |f: usize| -> [V3; 3] { std::array::from_fn(|k| t.xf.point(m.positions[m.corner_verts[f * 3 + k] as usize])) };
+        let corners = |f: usize| -> [V3; 3] { std::array::from_fn(|k| xf.point(m.positions[m.corner_verts[f * 3 + k] as usize])) };
         let size = |c: &[V3; 3]| len(cross(sub(c[1], c[0]), sub(c[2], c[0])));
         let mut thin = Vec::new();
         for (k, o) in own.iter().enumerate() {
-            if o.glass > 0. && !o.thin {
+            if o.glass > 0. && !o.thin && o.water.is_none() {
                 // Whether it closes is found once for a shape in a place.
-                let at = t.xf.0.iter().flatten().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
+                let at = xf.0.iter().flatten().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
                 let k_ = key(&[b"closes", &pos.1, &vert.1, &mat.map_or([0; 32], |m| m.1), &(k as u32).to_le_bytes(), &(many as u32).to_le_bytes(), &at]);
                 let yes = match store.facts.get(&k_) {
                     Some(y) => *y != 0,
                     None => {
-                        let reach = m.corner_verts.iter().flat_map(|v| t.xf.point(m.positions[*v as usize])).fold(0f32, |a, x| a.max(x.abs()));
+                        let reach = m.corner_verts.iter().flat_map(|v| xf.point(m.positions[*v as usize])).fold(0f32, |a, x| a.max(x.abs()));
                         let yes = closes((0..faces).filter(|f| of(*f) == k).map(corners).filter(|c| size(c) > 0.), reach);
                         store.facts.insert(k_, yes as u64);
                         yes
@@ -359,7 +380,15 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
                 notes.push(format!("{} has a picture and its mesh no UVs: one point of it colours all", o.name));
             }
             let glow = o.mean_emit();
-            if glow.iter().any(|g| *g > 0.) {
+            if !once && glow.iter().any(|g| *g > 0.) {
+                // The processor aims for each lamp of each of them ([`crate::render::lamps`]); here they would be met by luck, and leave specks.
+                let lit = (0..faces).filter(|f| of(*f) == k).map(corners).map(|c| Lit { tri: 0, corners: c, area: size(&c) / 2. }).filter(|l| l.area > 0.).collect();
+                lamps += crate::render::lamps::apart(lit, 256).len() * t.many.len();
+                if lamps > 8 {
+                    return Err(format!("it has {lamps} lamps and more on things that are there many times"));
+                }
+            }
+            if once && glow.iter().any(|g| *g > 0.) {
                 let (lit, at): (Vec<Lit>, Vec<[u32; 2]>) = (0..faces).filter(|f| of(*f) == k).map(|f| (f, corners(f))).filter(|(_, c)| size(c) > 0.).enumerate().map(|(i, (f, c))| (Lit { tri: i as u32, corners: c, area: size(&c) / 2. }, [insts.len() as u32, f as u32])).unzip();
                 if !lit.is_empty() {
                     let far = if goer > 0 { all.iter().flat_map(|t| at.iter().flat_map(|a| (0..3).map(|k| t.xf.point(t.mesh.positions[t.mesh.corner_verts[a[1] as usize * 3 + k] as usize])))).collect() } else { Vec::new() };
@@ -382,12 +411,14 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
                 None => (NONE, 0.),
             };
             let (grain, grain_by) = match &o.grain { Some((g, by)) => (fine(store, gpu, g, &mut tiles)?, *by), None => (NONE, 0.) };
+            let cover = o.cover.as_ref().map_or(Ok(NONE), |c| cover::cover(store, gpu, c))?;
+            let water = o.water.as_ref().map_or(Ok(NONE), |w| cover::water(store, gpu, w))?;
             let bit = |on: bool, b: u32| if on { b } else { 0 };
             mats.push(Mat {
                 color: o.color, alpha: o.alpha, emit: o.emit, metal: o.metal, absorb: o.absorb, rough: o.rough, sheen: o.sheen, soft: o.soft,
                 wear: o.wear.unwrap_or_default(), coat: o.coat, dirt: o.dirt.unwrap_or_default(), coat_rough: o.coat_rough, glass: o.glass, ior: o.ior, shine: o.shine, over: o.over,
-                flags: match o.holes { Holes::None => 0, Holes::Cut(_) => 1, Holes::Blend => 2 } | bit(o.thin, 4) | bit(o.tint, 8) | bit(o.wear.is_some(), 16) | bit(o.dirt.is_some(), 32),
-                cut: if let Holes::Cut(at) = o.holes { at } else { 0. }, bumpy: o.normal_map.as_ref().map_or(0., |n| n.1), group: NONE, pics, table, table_ior, grain, grain_by,
+                flags: match o.holes { Holes::None => 0, Holes::Cut(_) => 1, Holes::Blend => 2 } | bit(o.thin, 4) | bit(o.tint, 8) | bit(o.wear.is_some(), 16) | bit(o.dirt.is_some(), 32) | bit(o.other.is_some(), 64) | bit(o.water.as_ref().is_some_and(|w| w.falls), 128) | bit(o.pane(), 256),
+                cut: if let Holes::Cut(at) = o.holes { at } else { 0. }, bumpy: o.normal_map.as_ref().map_or(0., |n| n.1), group: NONE, pics, table, table_ior, grain, grain_by, other: o.other.unwrap_or_default(), cover, water, pad: [0; 3],
             });
         }
         // Faces that rays have to ask about lie in a part of the tree of their own: the rest cost no questions.
@@ -422,12 +453,30 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
         if goer == 0 && !store.grown(&shape) && !plans.iter().any(|p| p.key == shape) {
             plans.push(Plan { key: shape, points: m.positions.len() as u32, pos: pos.0, index, faces: faces as u32, first: solid });
         }
-        let row = |r: usize| std::array::from_fn(|c| t.xf.0[r][c] as f32);
-        insts.push(Inst { rows: [row(0), row(1), row(2)], id: [geos.len() as u32, first as u32, tri, flip as u32 | (t.seen as u32) << 1 | (t.subject as u32) << 2 | goer << 8] });
+        let (geo, from) = (geos.len() as u32, insts.len());
+        let rows = |xf: &Xf| std::array::from_fn(|r| std::array::from_fn(|c| xf.0[r][c] as f32));
+        let bits = flip as u32 | (t.seen as u32) << 1 | (t.subject as u32) << 2 | goer << 8;
+        if once {
+            insts.push(Inst { rows: rows(&xf), id: [geo, first as u32, tri, bits], twin: [NONE, 0, 0, 0] });
+        }
+        for c in t.many {
+            let at = t.xf.then_after(&c.place());
+            let d = at.determinant();
+            // One squashed flat is not there.
+            if d.abs() < 1e-18 || !d.is_finite() {
+                continue;
+            }
+            // No recipe mirrors one yet. The processor shades it by its triangles, which then face inwards: not the same picture.
+            if d < 0. {
+                return Err("it has copies that are mirrored".into());
+            }
+            twins += 1;
+            insts.push(Inst { rows: rows(&at), id: [geo, first as u32, tri, bits], twin: [u32::from_le_bytes(c.tint), twins.wrapping_mul(0x85eb_ca6b), 0, 0] });
+        }
         let at = |l: Option<(u32, [u8; 32])>| l.map_or(NONE, |l| l.0);
         geos.push(Geo { pos: pos.0, vert: vert.0, normal: at(normal), uv: at(uv), color: at(color), mat: at(mat), order, first: solid, mats: many as u32, pad: [0; 3] });
         if goer == 0 {
-            trees.push((shape, insts.len() as u32 - 1, 1 | (t.seen as u8) << 1));
+            trees.extend((from..insts.len()).map(|i| (shape, i as u32, 1 | (t.seen as u8) << 1)));
         }
         tri = tri.checked_add(faces as u32).ok_or("it has more triangles than can be counted")?;
     }
@@ -441,7 +490,7 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
         s.flags |= on::ASKS;
     }
 
-    // The brightest are aimed for one by one; past the room there is, a path finds the rest itself.
+    // What glows is aimed for by its material, the brightest first; past the room there is, a path finds the rest itself.
     let mut groups: Vec<(usize, Group, Vec<[u32; 2]>)> = glows.into_iter().map(|(k, g, l, at, far)| {
         let mut g = Group::new(g, l);
         if !far.is_empty() {
@@ -520,6 +569,17 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
     if !going.all.is_empty() {
         s.flags |= on::TRIS_GO | on::MOVES;
     }
+    let mut lines = 0;
+    if let Some(g) = job.glows {
+        let made = glow::shine(&mut card.store, (&card.device, &card.queue), g)?;
+        (s.glows, lines) = (made.at, made.lines);
+        for (light, flame) in made.fires {
+            lamps[light].fire = flame;
+        }
+        if g.moves() {
+            s.flags |= on::GLOWS_GO | on::MOVES;
+        }
+    }
     let air = hang(card, job, &mut s)?;
     for (light, flame) in air.fires() {
         lamps[light].fire = flame;
@@ -529,5 +589,5 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
     let mats = card.filled("mats", bytemuck::cast_slice(&mats));
     let lamps = card.filled("lamps", bytemuck::cast_slice(&lamps));
     card.well()?;
-    Ok(Loaded { setup: s, tlas, insts, geos, mats, lamps, air, going, hair, still: trees.len(), notes })
+    Ok(Loaded { setup: s, tlas, insts, geos, mats, lamps, air, going, hair, still: trees.len(), lines, notes })
 }

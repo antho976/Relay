@@ -14,7 +14,7 @@ use relay_mesh::math::{add, dot, len, mul, sub, unit, V3};
 use serde::Serialize;
 use serde_json::Value;
 use std::f32::consts::{PI, TAU};
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
 
 type Res<T> = Result<T, String>;
 
@@ -107,7 +107,7 @@ fn air(s: &str) -> AirAsk {
     match s {
         "soft" => AirAsk { far: 3200., ..k },
         "misty" => AirAsk { far: 700., mist: 60., thick: 420., ..k },
-        "valley" => AirAsk { far: 2600., mist: 34., thick: 170., uneven: 0.8, ..k },
+        "valley" => AirAsk { far: 1500., mist: 26., thick: 300., uneven: 0.8, ..k },
         "sea" => AirAsk { far: 3600., mist: 30., thick: 14., flat: 1., uneven: 0.5, ..k },
         _ => k,
     }
@@ -336,7 +336,8 @@ const CELLS: i32 = 8;
 
 fn grain() -> &'static Grain {
     static G: OnceLock<Grain> = OnceLock::new();
-    G.get_or_init(|| {
+    // The first to ask may be a thread of many: made there with a plain lock, they would wait for each other for ever.
+    crate::threads::once(&G, || {
         let v = (0..GN * GN * GN).into_par_iter().map(|i| {
             let p = [i % GN, i / GN % GN, i / (GN * GN)].map(|x| x as f32 / GN as f32);
             let (mut s, mut by, mut all) = (0., 1., 0.);
@@ -514,17 +515,23 @@ impl Layer {
         let z = if z < 0. { z * 3.4 } else { z };
         let mut d = high - z.abs();
         if d <= -0.35 { return 0. }
+        // Where there is little of it bumps only wear it away, or scraps with an edge would hang in the open sky; and the finer
+        // they are the longer the wind has drawn them.
+        let some = (there * 1.7).min(1.);
         let mut k = 1.1;
         let mut by = 0.40;
+        let mut long = 1.;
         while self.wide / k > least && by > 0.03 {
-            let n = g.at([q[0] * k / 3., q[1] * k / 3., p[2] / self.wide * k / 3. + self.seed[1]]);
-            d += (0.52 - n[1]) * by + (n[0] - 0.5) * by * 0.7;
+            let n = g.at([q[0] * k * long / 3., q[1] * k / 3., p[2] / self.wide * k / 3. + self.seed[1]]);
+            let more = (0.52 - n[1]) * by + (n[0] - 0.5) * by * 0.7;
+            d += if more > 0. { more * some } else { more };
             k *= 2.2;
             by *= 0.62;
+            long *= 0.72;
         }
         // Thin at its edge, and only the thick of it hides what is behind.
         let d = d.clamp(0., 1.);
-        d * (0.35 + 1.4 * d)
+        d * (0.35 + 1.4 * d) * (0.12 + 0.88 * some * some)
     }
 }
 
@@ -559,6 +566,19 @@ const DENSE: f32 = 0.045;
 const THIN: f32 = 0.009;
 
 impl Weather {
+    /// [`Weather::new`], and the light all round it, `wide` across: as they were found the last time.
+    pub fn kept(ask: &SkyAsk, wide: usize) -> (Arc<Weather>, Arc<World>) {
+        static ALL: Shelf<(Arc<Weather>, Arc<World>)> = Mutex::new(Vec::new());
+        kept(&ALL, 6, format!("{wide} {ask:?}"), || { let w = Weather::new(ask); let round = w.world(wide); (Arc::new(w), Arc::new(round)) })
+    }
+
+    /// [`Weather::plate`], as it was found the last time.
+    pub fn plate_kept(&self, eye: &Eye, size: [u32; 2]) -> Plate {
+        static ALL: Shelf<Plate> = Mutex::new(Vec::new());
+        // A film has a new one for each of its pictures: the few last are enough, and take little room.
+        kept(&ALL, 6, format!("{size:?} {eye:?} {:?}", self.ask), || self.plate(eye, size))
+    }
+
     pub fn new(ask: &SkyAsk) -> Weather {
         let k = kind(&ask.kind);
         let way = ask.way();
@@ -586,7 +606,7 @@ impl Weather {
             } }
         }
         let layer = (k.layer > 0. && ask.clouds > 0.).then(|| Layer { high: ask.high.unwrap_or(k.high), thick: k.thick * ask.size.sqrt(), much: much(k.layer), wide: 1700. * ask.size, wind: [s, c], seed: [luck(4) * 9., luck(5) * 9., luck(6) * 9.] });
-        let mut w = Weather { ask: ask.clone(), way, sun: [0.; 3], shade: [0.; 3], air, on_clouds: [0.; 3], heaps, layer, veil: much(k.veil), low: if moon { 0. } else { 1. - crate::sculpt::grid::smoothstep(2., 16., ask.sun[1]) }, by: [1.; 3], clear: Vec::new(), moon };
+        let mut w = Weather { ask: ask.clone(), way, sun: [0.; 3], shade: [0.; 3], air, on_clouds: [0.; 3], heaps, layer, veil: k.veil * (ask.clouds * 2.).min(1.), low: if moon { 0. } else { 1. - crate::sculpt::grid::smoothstep(2., 16., ask.sun[1]) }, by: [1.; 3], clear: Vec::new(), moon };
         // As bright as an eye that is used to it finds it: a dusk is darker than noon, but not a thousand times.
         let seen = Vec::from_iter((0..CW * CH).into_par_iter().map(|i| w.air.once(GROUND + EYE, w.spot((i % CW) as f32 / (CW - 1) as f32, (i / CW) as f32 / (CH - 1) as f32), way, false).0).collect::<Vec<_>>());
         w.clear = seen;
@@ -601,7 +621,7 @@ impl Weather {
         let sky = mul(all, PI / sum);
         let sun = w.air.through(EYE, way[2]);
         let whole = lum(add(sky, mul(sun, way[2].max(0.02))));
-        let mut by = (4.1 / whole.max(1e-6)) * (whole / 0.75).min(1.).powf(0.95);
+        let mut by = (8.2 / whole.max(1e-6)) * (whole / 0.75).min(1.).powf(0.95);
         if moon { by *= 0.055 }
         by *= ask.power;
         let warm = ask.warm;
@@ -609,11 +629,19 @@ impl Weather {
         // A low sun is rather rose than yellow.
         w.by = [w.by[0] * (1. + 0.10 * w.low), w.by[1] * (1. - 0.15 * w.low), w.by[2] * (1. + 0.14 * w.low)];
         if moon { w.by = [w.by[0] * 0.62, w.by[1] * 0.86, w.by[2] * 1.32] }
+        // Under a sky that is shut, light has been thrown about in cloud until it has no colour of its own: grey by day, blue when the sun is low.
+        let shut = crate::sculpt::grid::smoothstep(0.80, 0.95, k.layer) * (ask.clouds * 2.).min(1.) * 0.92;
+        let grey = |v: V3| -> V3 { let l = lum(v); let to = [0.96 - 0.20 * w.low, 1.0 - 0.02 * w.low, 1.06 + 0.30 * w.low]; each(|c| v[c] + (l * to[c] - v[c]) * shut) };
         w.sun = each(|c| sun[c] * w.by[c]);
         w.shade = each(|c| sky[c] / PI * w.by[c]);
         w.clear.iter_mut().for_each(|p| *p = each(|c| p[c] * w.by[c]));
         let h = w.layer.as_ref().map_or(2500., |l| l.high);
         w.on_clouds = { let t = w.air.through(h / 1000., way[2]); each(|c| t[c] * w.by[c]) };
+        if shut > 0. {
+            let (sun, shade, on) = (grey(w.sun), grey(w.shade), grey(w.on_clouds));
+            let clear: Vec<V3> = w.clear.iter().map(|p| grey(*p)).collect();
+            (w.sun, w.shade, w.on_clouds, w.clear) = (sun, shade, on, clear);
+        }
         w
     }
 
@@ -678,7 +706,7 @@ impl Weather {
 
     /// The clouds along a way: their light, and how much of what is behind them gets through. `fine`: how
     /// wide what is looked at is, a metre off; `u`: where between two steps it starts.
-    fn clouds(&self, d: V3, fine: f32, u: f32) -> (V3, f32) {
+    pub(super) fn clouds(&self, d: V3, fine: f32, u: f32) -> (V3, f32) {
         let (mut light, mut left) = ([0f32; 3], 1f32);
         if d[2] < -0.01 { return (light, left) }
         let cos = dot(d, self.way);
@@ -772,6 +800,11 @@ impl Weather {
 
     /// All that is seen that way. `fine` and `u` as for the clouds; `sharp`: with what is too small to light by (the sun's own disc, stars).
     pub fn see(&self, d: V3, fine: f32, u: f32, sharp: bool) -> V3 {
+        self.seen(d, fine, u, sharp, sharp)
+    }
+
+    /// `stars_too`: with them; `disc`: with the sun's own.
+    pub(super) fn seen(&self, d: V3, fine: f32, u: f32, stars_too: bool, disc: bool) -> V3 {
         let mut l = self.open(d);
         if d[2] < 0. {
             // The ground far off, and over it the air.
@@ -784,17 +817,17 @@ impl Weather {
             let e = self.open(unit([d[0] / h, d[1] / h, 0.001 + (-d[2] * 0.4).min(0.034)]));
             return each(|c| g[c] * k + e[c] * (1. - k));
         }
-        if sharp && self.ask.stars > 0. {
+        if stars_too && self.ask.stars > 0. {
             // They are lost where the sky itself is bright.
             let dark = (-lum(l) * if self.moon { 9. } else { 5.5 }).exp();
             let s = stars(d) * self.ask.stars * dark * (d[2] * 5.).min(1.);
             l = add(l, [s * 0.9, s * 0.95, s * 1.1]);
         }
         let cos = dot(d, self.way);
-        if sharp && cos > 0.9999 {
+        if disc && cos > 0.9999 {
             let (edge, wide) = (0.27f32.to_radians().cos(), 0.36f32.to_radians().cos());
             let k = ((cos - wide) / (edge - wide)).clamp(0., 1.);
-            l = add(l, mul(self.sun, k * if self.moon { 2.2 } else { 40. }));
+            l = add(l, mul(self.disc(), k));
         }
         if self.veil > 0. && d[2] > 0.015 {
             // Ice, drawn out by the wind: too thin to have a side.
@@ -804,13 +837,16 @@ impl Weather {
             let (a, b) = ((x * s + y * c) / 26_000. + self.ask.seed as f32 * 0.37, (y * s - x * c) / 7_000.);
             let g = grain();
             let w = g.at([a * 0.5, b * 0.35, 0.17]);
-            let (a, b) = (a + (w[0] - 0.5) * 0.25, b + (w[1] - 0.5) * 0.30 + (w[0] - 0.5) * 0.35);
+            let (a, b) = (a + (w[0] - 0.5) * 0.12, b + (w[1] - 0.5) * 0.10 + (w[0] - 0.5) * 0.26);
             let at = |k: f32, long: f32, z: f32| g.at([a * k, b * k * long, z])[0];
             // Where it is at all, and the threads it is made of.
             let n = at(0.5, 0.6, 0.6) * 0.62 + at(1.1, 1.2, 0.2) * 0.38;
-            let thread = at(1.7, 2.6, 0.4) * 0.45 + at(3.1, 3.9, 0.8) * 0.33 + at(7.3, 5.1, 0.1) * 0.22;
-            let k = ((n - 0.60 + self.veil * 0.30) * 3.4).clamp(0., 1.) * ((thread - 0.30) * 2.6).clamp(0., 1.);
-            let k = k * 0.62 * (d[2] * 9.).min(1.);
+            // The finest only overhead: far off they are thinner than a point of the picture.
+            let near = (d[2] * 3.).min(1.);
+            let thread = at(1.3, 3.1, 0.4) * 0.42 + at(2.3, 5.2, 0.8) * 0.34 + (at(4.1, 5.0, 0.1) * near + 0.5 * (1. - near)) * 0.24;
+            let soft = |x: f32| { let x = x.clamp(0., 1.); x * x * (3. - 2. * x) };
+            let k = soft((n - 0.60 + self.veil * 0.30) * 2.9) * soft((thread - 0.33) * 2.9);
+            let k = k * 0.55 * (d[2] * 9.).min(1.);
             let lit = self.sent(cos, 0.4, 0.2, 1.);
             let clear = (-t * 0.000_012 * (0.5 + self.air.dust * 0.5)).exp();
             let lit: V3 = each(|c| lit[c] * clear + l[c] * (1. - clear));
@@ -824,6 +860,11 @@ impl Weather {
         each(|c| (y + (l[c] - y) * k).max(0.))
     }
 
+    /// How bright the sun's disc is to look at.
+    pub(super) fn disc(&self) -> V3 {
+        mul(self.sun, if self.moon { 2.2 } else { 40. })
+    }
+
     /// Its sun, for a picture to be lit by.
     pub fn light(&self) -> Light {
         // Through cloud its light comes from all of it.
@@ -834,7 +875,7 @@ impl Weather {
     }
 
     /// How much of the sun a closed layer keeps back.
-    fn hid(&self) -> f32 {
+    pub(super) fn hid(&self) -> f32 {
         let much = self.layer.as_ref().map_or(0., |l| l.much);
         crate::sculpt::grid::smoothstep(0.78, 1., much) * 0.94
     }
@@ -880,7 +921,7 @@ impl Weather {
             } }
             *p = mul(s, 1. / w);
         });
-        Plate { n, px, eye: eye.clone() }
+        Plate { n, px: px.into(), eye: eye.clone() }
     }
 
     /// A Radiance `.hdr` of all of it, `wide` across.
@@ -889,14 +930,35 @@ impl Weather {
     }
 }
 
+type Shelf<T> = Mutex<Vec<(String, T)>>;
+
+/// What was found for the same sky lately, the last asked for first: clouds take seconds, and most of what is changed
+/// between two pictures of a place is not its sky.
+fn kept<T: Clone>(on: &Shelf<T>, most: usize, key: String, make: impl FnOnce() -> T) -> T {
+    let find = || { let mut all = on.lock().unwrap_or_else(|e| e.into_inner()); let i = all.iter().position(|x| x.0 == key)?; let x = all.remove(i); all.insert(0, x.clone()); Some(x.1) };
+    if let Some(x) = find() { return x }
+    let made = make();
+    let mut all = on.lock().unwrap_or_else(|e| e.into_inner());
+    all.insert(0, (key, made.clone()));
+    all.truncate(most);
+    made
+}
+
 /// What an eye sees behind all else.
+#[derive(Clone)]
 pub struct Plate {
     n: [usize; 2],
-    px: Vec<V3>,
+    px: Arc<Vec<V3>>,
     eye: Eye,
 }
 
 impl Plate {
+    /// How many points it has across and down, and these.
+    #[cfg(feature = "gpu")]
+    pub(super) fn parts(&self) -> ([usize; 2], &[V3]) {
+        (self.n, &self.px)
+    }
+
     pub fn see(&self, d: V3) -> Option<V3> {
         let [u, v] = self.eye.see(add(self.eye.at, d));
         if !(0. ..=1.).contains(&u) || !(0. ..=1.).contains(&v) { return None }

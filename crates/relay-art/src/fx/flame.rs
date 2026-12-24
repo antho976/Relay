@@ -6,7 +6,7 @@
 //! What burns at some height left the wick a little earlier: its axis goes by where the wick was then, so a flame that
 //! is carried trails behind and one in wind leans.
 
-use super::glow::{heat, Ball, Glow, Line, Pass};
+use super::glow::{heat, Ball, Glow, Line, Own, Pass};
 use super::noise::{luck, step, Noise};
 use super::Now;
 use rayon::prelude::*;
@@ -32,14 +32,16 @@ pub struct Like {
     pub embers: f32,
     /// How much of its height is below the top of what it burns on: a wick stands in it, and it licks round a rag.
     pub sunk: f32,
+    /// How much more it lights than it is drawn: one that stands before a wall would else be drawn on white.
+    pub casts: f32,
 }
 
 pub const LIKES: &[Like] = &[
-    Like { name: "candle", size: 0.035, base: 0., slim: 0.145, tongues: 1, churn: 0., blue: 0.4, flicker: 0.05, embers: 0., sunk: 0.17 },
-    Like { name: "lantern", size: 0.045, base: 0., slim: 0.2, tongues: 1, churn: 0., blue: 0.4, flicker: 0.04, embers: 0., sunk: 0.15 },
-    Like { name: "torch", size: 0.42, base: 0.14, slim: 0.12, tongues: 11, churn: 1., blue: 0.1, flicker: 0.16, embers: 0.35, sunk: 0.3 },
-    Like { name: "campfire", size: 0.75, base: 0.3, slim: 0.115, tongues: 22, churn: 1., blue: 0.05, flicker: 0.14, embers: 1., sunk: 0.1 },
-    Like { name: "brazier", size: 0.5, base: 0.42, slim: 0.13, tongues: 26, churn: 1., blue: 0.05, flicker: 0.12, embers: 0.7, sunk: 0.1 },
+    Like { name: "candle", size: 0.035, base: 0., slim: 0.145, tongues: 1, churn: 0., blue: 0.4, flicker: 0.05, embers: 0., sunk: 0.17, casts: 40. },
+    Like { name: "lantern", size: 0.045, base: 0., slim: 0.2, tongues: 1, churn: 0., blue: 0.4, flicker: 0.04, embers: 0., sunk: 0.15, casts: 40. },
+    Like { name: "torch", size: 0.42, base: 0.14, slim: 0.12, tongues: 11, churn: 1., blue: 0.1, flicker: 0.16, embers: 0.35, sunk: 0.3, casts: 20. },
+    Like { name: "campfire", size: 0.75, base: 0.3, slim: 0.115, tongues: 22, churn: 1., blue: 0.05, flicker: 0.14, embers: 1., sunk: 0.1, casts: 32. },
+    Like { name: "brazier", size: 0.5, base: 0.42, slim: 0.13, tongues: 26, churn: 1., blue: 0.05, flicker: 0.12, embers: 0.7, sunk: 0.1, casts: 32. },
 ];
 
 /// Its blue foot, whatever the flame's own colours are of: only fire has one.
@@ -54,11 +56,11 @@ pub fn climbs(size: f32) -> f32 {
 
 /// Something that burns: how deep in it a place is (1 in its middle, 0 at its edge, less outside), how far up, and
 /// how much of a thread of fire there is.
-type Deep = [f32; 3];
+pub type Deep = [f32; 3];
 
 /// Its axis, by height: how far aside of the wick.
-#[derive(Clone)]
-struct Axis([V3; 33]);
+#[derive(Debug, Clone)]
+pub struct Axis(pub [V3; 33]);
 
 impl Axis {
     fn of(n: &Now, k: usize) -> Axis {
@@ -112,14 +114,39 @@ struct Tongue {
     at: [f32; 2],
     r: f32,
     h: f32,
+    /// How high it begins: a foot that is one flat ring is no fire's.
+    from: f32,
 }
 
 /// Boxes with how deep and how far up it is in each, in its own height, from its foot.
-struct Boxes {
-    lo: V3,
-    wide: f32,
-    n: [usize; 3],
-    v: Vec<Deep>,
+pub struct Boxes {
+    pub lo: V3,
+    pub wide: f32,
+    pub n: [usize; 3],
+    pub v: Vec<Deep>,
+}
+
+/// What a flame or its smoke is painted by, for the graphics card (`paint_flame` and `paint_smoke` in wgsl/glow.wgsl).
+#[derive(Clone)]
+pub struct Fire {
+    pub smoke: bool,
+    /// The box of it, its middle and how far round that it goes, in the flame's height from its foot.
+    pub lo: V3,
+    pub hi: V3,
+    pub mid: V3,
+    pub round: f32,
+    /// How much a metre of it gives, or of smoke hides.
+    pub much: f32,
+    pub r: f32,
+    pub blue: V3,
+    pub much_blue: f32,
+    pub axis: Axis,
+    pub boxes: Option<Arc<Boxes>>,
+}
+
+/// What the card is told of one: all but the fire is an orb's.
+fn told(ramp: [V3; 3], fire: Fire) -> Option<Own> {
+    Some(Own { shield: false, ramp, px: 0., wild: 0., rise: 0., rims: 0, by: 1., skins: Vec::new(), noises: Vec::new(), fire: Some(fire), cells: None })
 }
 
 impl Boxes {
@@ -193,7 +220,7 @@ fn torn(n: &Now, axis: &Axis, tall: f32) -> Boxes {
         let beat = n.times(0.9 + 1.1 * u(1));
         let leap = (TAU * (phase * beat + u(2))).sin();
         let h = (1. - 0.45 * far * far) * (0.45 + 0.6 * u(3)) * (1. + 0.3 * leap * a.wild.min(1.5));
-        Tongue { at: [c * far * like.base * a.wide, s * far * like.base * a.wide], r: like.slim * a.wide.sqrt() * (0.75 + 0.5 * u(4)), h }
+        Tongue { at: [c * far * like.base * a.wide, s * far * like.base * a.wide], r: like.slim * a.wide.sqrt() * (0.75 + 0.5 * u(4)), h, from: 0.14 * u(5) }
     }).collect();
     let air = Air::new(n, 0x1177);
     let bare = n.mid().bare;
@@ -226,11 +253,11 @@ fn torn(n: &Now, axis: &Axis, tall: f32) -> Boxes {
             let near = 1. - 0.62 * q[2].clamp(0., 1.).powf(0.8);
             for s in &some {
                 // With nothing under it, it is gathered to a round foot.
-                let (from, drawn) = if bare { (0.12 * (s.at[0].hypot(s.at[1]) / like.base.max(1e-3)).powi(2), 0.2 + 0.8 * step(0., 0.36, q[2])) } else { (0., 1.) };
+                let (from, drawn) = if bare { (0.12 * (s.at[0].hypot(s.at[1]) / like.base.max(1e-3)).powi(2), 0.2 + 0.8 * step(0., 0.36, q[2])) } else { (s.from, 0.4 + 0.6 * step(0., 0.2, q[2] - s.from)) };
                 let u = (q[2] - from) / s.h;
                 if !(-0.1..1.).contains(&u) { continue }
                 let r = s.r * tongue(u) * drawn.sqrt();
-                let near = near * drawn;
+                let near = if bare { near * drawn } else { near };
                 let d = 1. - (q[0] - s.at[0] * near).hypot(q[1] - s.at[1] * near) / r.max(1e-4);
                 // Where two meet they are one.
                 let b = (0.5 + 0.5 * (d - deep[0]) / 0.12).clamp(0., 1.);
@@ -261,7 +288,8 @@ fn burns(ramp: &[V3; 3], blue: V3, much_blue: f32, [d, u, thread]: Deep, torn: b
         let k = (0.35 * sheet + full * (0.08 + 1.6 * thread * thread)) * (0.4 + 0.6 * up) * step(-0.02, 0.16, u) * (1. - 0.5 * foot * full);
         let c = heat(ramp, hot);
         (0..3).for_each(|i| out[i] = c[i] * k);
-        0.5 * k
+        // Full of soot: before a wall that it lights itself it keeps its colour.
+        2.2 * k
     } else {
         let s = (1. - d).max(0.);
         let in_ = (1. - s * s).max(0.);
@@ -308,6 +336,7 @@ fn burning(n: &Now, (axis, boxes): &(Axis, Option<Arc<Boxes>>), blue: V3) -> (Ba
     let much_blue = like.blue;
     let glows = lights(boxes.as_deref(), axis, |p| add(foot, mul(p, h)));
     let (own, held) = (axis.clone(), boxes.clone());
+    let made_of = told(ramp, Fire { smoke: false, lo, hi, mid, round, much: gain, r, blue, much_blue, axis: axis.clone(), boxes: boxes.clone() });
     let paint = move |p: &Pass| -> [f32; 4] {
         let o = add(mul(p.o, round), mid);
         let (mut t0, mut t1) = (0f32, p.far * round);
@@ -344,14 +373,16 @@ fn burning(n: &Now, (axis, boxes): &(Axis, Option<Arc<Boxes>>), blue: V3) -> (Ba
         }
         [out[0], out[1], out[2], 1. - lets]
     };
-    (Ball { at: add(foot, mul(mid, h)), speed: n.speed(0), r: round * h, reach: 1., paint: Arc::new(paint), glows }, foot)
+    (Ball { at: add(foot, mul(mid, h)), speed: n.speed(0), r: round * h, reach: 1., paint: Arc::new(paint), own: made_of, glows }, foot)
 }
 
 pub fn flame(n: &Now) -> Glow {
     let a = n.ask;
     let shape = shape(n);
     let (ball, foot) = burning(n, &shape, if a.fiery { BLUE } else { mul(a.ramp[2], 1.3) });
-    let mut g = Glow { balls: vec![ball], ..Default::default() };
+    // What it lights it lights as if it were many times as bright as it is shown, and whiter: a screen has no more. Logs in
+    // it are not lit so, and are seen dark before it.
+    let mut g = Glow { balls: vec![ball], white: if a.fiery { 0.3 } else { 0.1 }, soft: a.size * 0.28, ..Default::default() };
     if a.smoke > 0. {
         g.balls.push(smoke(n, &shape.0, foot));
     }
@@ -410,10 +441,11 @@ fn smoke(n: &Now, axis: &Axis, foot: V3) -> Ball {
             *out = [thick / (1. + if still { 3. } else { 1.2 } * gone), z, 0.];
         }
     });
-    let b = Boxes { lo, wide, n: n3, v };
+    let b = Arc::new(Boxes { lo, wide, n: n3, v });
     let mid = mul(add(lo, hi), 0.5);
     let round = len(sub(hi, mid));
     let (much, warm) = (a.smoke * if still { 9. } else { 5. / (like.slim + like.base) }, a.ramp[1]);
+    let made_of = told(a.ramp, Fire { smoke: true, lo, hi, mid, round, much, r: 0., blue: [0.; 3], much_blue: 0., axis: axis.clone(), boxes: Some(b.clone()) });
     let paint = move |p: &Pass| -> [f32; 4] {
         let o = add(mul(p.o, round), mid);
         let (mut t0, mut t1) = (0f32, p.far * round);
@@ -439,7 +471,7 @@ fn smoke(n: &Now, axis: &Axis, foot: V3) -> Ball {
         }
         [out[0], out[1], out[2], 1. - lets]
     };
-    Ball { at: add(foot, mul(mid, h)), speed: n.speed(0), r: round * h, reach: 1., paint: Arc::new(paint), glows: vec![] }
+    Ball { at: add(foot, mul(mid, h)), speed: n.speed(0), r: round * h, reach: 1., paint: Arc::new(paint), own: made_of, glows: vec![] }
 }
 
 /// What it throws up: bits that glow, sway and go out.
@@ -490,7 +522,7 @@ pub fn card(like: &Like, wide: f32) -> [f32; 3] {
 }
 
 /// The film: how much core, main and edge there is in each place, and how blue it is.
-pub fn film(ask: &super::FxAsk, eye: &crate::render::eye::Eye, light: impl Fn(f32) -> u8 + Sync) -> Vec<u8> {
+pub fn film(ask: &super::FxAsk, eye: &crate::render::eye::Eye, light: impl Fn(usize, f32) -> u8 + Sync) -> Vec<u8> {
     let (side, px) = FILM;
     let mut out = vec![0u8; (side * px).pow(2) * 4];
     let [w, h, low] = card(&ask.like, ask.wide);
@@ -511,7 +543,7 @@ pub fn film(ask: &super::FxAsk, eye: &crate::render::eye::Eye, light: impl Fn(f3
                 if off >= 1. { [0.; 4] } else { (b.paint)(&Pass { o, d: [0., 1., 0.], near: -o[1], off, far: f32::MAX }) }
             };
             let (c, b) = (see(&ball), see(&blue));
-            [light(c[0]), light(c[1]), light(c[2]), light(b[0])]
+            [light(0, c[0]), light(1, c[1]), light(2, c[2]), light(3, b[0])]
         }).collect()).collect();
         for (y, row) in rows.iter().enumerate() {
             let to = ((i / side * px + y) * side * px + i % side * px) * 4;

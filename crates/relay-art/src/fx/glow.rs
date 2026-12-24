@@ -6,7 +6,7 @@
 //! meet end to end are one line, with no knots where they join. All of it lights what is round it: what it gives is
 //! put into a few boxes ([`Cast`]) that paths aim for, as they do for fire ([`crate::render::flame`]).
 
-use super::noise::step;
+use super::noise::{step, Noise, Skin};
 use crate::render::eye::Eye;
 use crate::render::flame::{Flame, PARTS};
 use crate::render::light::{Light, Odds};
@@ -66,6 +66,37 @@ impl Pass {
 /// What a ball shows a ray: light, and how much of what is behind it it hides.
 pub type Paint = Arc<dyn Fn(&Pass) -> [f32; 4] + Send + Sync>;
 
+/// What a ball's paint is made of, for the graphics card, which has the same two paints (gpu/wgsl/glow.wgsl): a change to
+/// one is a change to the other, and `tests/gpu.rs` holds them to each other.
+#[derive(Clone)]
+pub struct Own {
+    /// A shield; else an orb.
+    pub shield: bool,
+    pub ramp: [V3; 3],
+    /// How wide a pixel is on it, how wild it is, how far it has boiled up, how many rims it has.
+    pub px: f32,
+    pub wild: f32,
+    pub rise: f32,
+    pub rims: u32,
+    /// What all its light is times.
+    pub by: f32,
+    pub skins: Vec<Arc<Skin>>,
+    pub noises: Vec<Arc<Noise>>,
+    /// A flame or its smoke: then only its colours and this count.
+    pub fire: Option<super::flame::Fire>,
+    /// A shield's cells.
+    pub cells: Option<Arc<Told>>,
+}
+
+/// The cells of a shield as the card looks for them.
+pub struct Told {
+    /// The nearest three of each place of a square folded round it (`Skin::place`), `side` places a side.
+    pub side: usize,
+    pub near: Vec<[u32; 3]>,
+    /// Each one's middle, and how much it lights up by itself.
+    pub cells: Vec<[f32; 4]>,
+}
+
 #[derive(Clone)]
 pub struct Ball {
     pub at: V3,
@@ -75,6 +106,8 @@ pub struct Ball {
     /// How far out of it there is anything to see, in its radius.
     pub reach: f32,
     pub paint: Paint,
+    /// The same for the graphics card; none when it has no way to paint it, and the processor draws the picture.
+    pub own: Option<Own>,
     /// Where in it its light comes from, when that is not all over it.
     pub glows: Vec<V3>,
 }
@@ -97,8 +130,13 @@ pub struct Glow {
     pub lines: Vec<Vec<Line>>,
     pub balls: Vec<Ball>,
     pub mists: Vec<Mist>,
+    /// Places that light what is near and are seen by other means, as a cloud's fire is: where, and how much each gives.
+    pub fires: Vec<(V3, V3)>,
     /// How much of what it gives falls on what is round it: 1 as it is.
     pub cast: f32,
+    /// How much whiter that is than what is seen of it, and how near (metres) it grows no brighter any more.
+    pub white: f32,
+    pub soft: f32,
     /// Seconds from its first moment to its last.
     pub open: f32,
 }
@@ -272,7 +310,7 @@ impl Cast {
             if to > t && b != [0.; 3] {
                 let m = (t + to) / 2.;
                 let (a, c) = (odds[self.light] * self.flame.chance(&picks, add(o, mul(d, m))) * m * m, pdf / self.flame.deep);
-                out = add(out, mul(b, (to - t) * c * c / (a * a + c * c).max(1e-30)));
+                out = add(out, mul(b, self.flame.counts(m) * (to - t) * c * c / (a * a + c * c).max(1e-30)));
             }
             t = to;
             i[k] += by[k];
@@ -302,6 +340,25 @@ pub struct Glows {
     /// All of it is in here.
     lo: V3,
     hi: V3,
+}
+
+/// Of a cast its light, its flame, and its places: from where, how wide, how many and what each gives.
+#[cfg(feature = "gpu")]
+pub(crate) type Thrown<'a> = (usize, &'a Flame, V3, f32, [usize; 3], &'a [V3]);
+
+/// All of it as it lies, for the graphics card.
+#[cfg(feature = "gpu")]
+pub(crate) struct Parts<'a> {
+    pub lines: &'a [Line],
+    pub many: usize,
+    pub moments: usize,
+    /// Each box of the tree over the lines: its ends, the second below it or its first line, and how many it holds.
+    pub nodes: Vec<(V3, V3, u32, u32)>,
+    pub order: &'a [u32],
+    pub balls: &'a [(Ball, V3)],
+    pub mists: &'a [Mist],
+    pub casts: Vec<Thrown<'a>>,
+    pub ends: [V3; 2],
 }
 
 /// How much of the light a metre's way through the air there lets through, by how far it is.
@@ -375,14 +432,27 @@ impl Glows {
         out
     }
 
+    #[cfg(feature = "gpu")]
+    pub(crate) fn parts(&self) -> Parts<'_> {
+        Parts {
+            lines: &self.lines, many: self.many, moments: self.moments, nodes: self.tree.nodes.iter().map(|n| (n.lo, n.hi, n.from, n.many)).collect(), order: &self.tree.order, balls: &self.balls, mists: &self.mists,
+            casts: self.casts.iter().map(|c| (c.light, &*c.flame, c.lo, c.wide, c.n, &c.burns[..])).collect(), ends: [self.lo, self.hi],
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.many == 0 && self.balls.is_empty() && self.mists.is_empty()
     }
 
+    /// Which of its lines are things and no light, and where each is half way through the picture.
+    pub(crate) fn unlit(&self) -> Vec<(usize, V3)> {
+        let mid = self.moments / 2 * self.many;
+        (0..self.many).filter(|i| self.lines[mid + i].hides > 0.).map(|i| { let l = &self.lines[mid + i]; (i, mul(add(l.at[0], l.at[1]), 0.5)) }).collect()
+    }
+
     /// Lights what is a thing and no light, each by what gets to it half way through the picture.
     pub fn lit(&mut self, light: impl Fn(V3) -> V3 + Sync) {
-        let mid = self.moments / 2 * self.many;
-        let some: Vec<(usize, V3)> = (0..self.many).into_par_iter().filter(|i| self.lines[mid + i].hides > 0.).map(|i| { let l = &self.lines[mid + i]; (i, light(mul(add(l.at[0], l.at[1]), 0.5))) }).collect();
+        let some: Vec<(usize, V3)> = self.unlit().into_par_iter().map(|(i, p)| (i, light(p))).collect();
         for (i, l) in some {
             for k in 0..self.moments {
                 self.lines[k * self.many + i].c.iter_mut().for_each(|c| (0..3).for_each(|j| c[j] *= l[j]));
@@ -534,7 +604,8 @@ impl Glow {
     /// Places in it, and what each gives every way.
     fn gives(&self) -> Vec<(V3, V3)> {
         let mut some: Vec<(V3, V3)> = Vec::new();
-        for l in self.lines.get(self.lines.len() / 2).into_iter().flatten() {
+        // What hides is a thing and gives nothing.
+        for l in self.lines.get(self.lines.len() / 2).into_iter().flatten().filter(|l| l.hides <= 0.) {
             let long = len(sub(l.at[1], l.at[0]));
             let r = (l.r[0] + l.r[1]) / 2.;
             let c = mul(add(l.c[0], l.c[1]), 0.5);
@@ -580,7 +651,9 @@ impl Glow {
                 some.push((std::array::from_fn(|k| m.lo[k] + (q[k] as f32 + 0.5) * m.step), mul(m.gives(*h), room)));
             }
         }
+        some.extend(&self.fires);
         some.retain(|s| lum(s.1) > 0. && s.0.iter().chain(&s.1).all(|x| x.is_finite()));
+        some.iter_mut().for_each(|(_, c)| { let l = lum(*c); *c = c.map(|x| x + (l - x) * self.white) });
         some
     }
 
@@ -610,17 +683,30 @@ impl Glow {
         let size = ends.map(|e| (e[1] - e[0]).max(1e-4));
         let long = size[0].max(size[1]).max(size[2]);
         let wide = long / 22.;
-        let n = size.map(|s| (s / wide).ceil().clamp(1., 24.) as usize + 2);
+        let n = size.map(|s| (s / wide).ceil().clamp(1., 24.) as usize + 4);
         let lo: V3 = std::array::from_fn(|k| (ends[k][0] + ends[k][1]) / 2. - n[k] as f32 * wide / 2.);
         let mut burns = vec![[0f32; 3]; n[0] * n[1] * n[2]];
         let k = self.cast / (wide * wide * wide);
         for (p, c) in &some {
-            let i: [usize; 3] = std::array::from_fn(|a| (((p[a] - lo[a]) / wide).max(0.) as usize).min(n[a] - 1));
-            let b = &mut burns[i[0] + n[0] * (i[1] + n[1] * i[2])];
-            *b = add(*b, mul(*c, k));
+            // Over the boxes round it, smoothly: what stands right in it would show each.
+            let q: V3 = std::array::from_fn(|a| ((p[a] - lo[a]) / wide).clamp(1., n[a] as f32 - 1.001));
+            let w: [[f32; 3]; 3] = q.map(|x| { let f = x.fract(); [(1. - f) * (1. - f) / 2., 0.75 - (f - 0.5) * (f - 0.5), f * f / 2.] });
+            for j in 0..27 {
+                let d = [j % 3, j / 3 % 3, j / 9];
+                let i: [usize; 3] = std::array::from_fn(|a| q[a] as usize + d[a] - 1);
+                let b = &mut burns[i[0] + n[0] * (i[1] + n[1] * i[2])];
+                *b = add(*b, mul(*c, k * w[0][d[0]] * w[1][d[1]] * w[2][d[2]]));
+            }
+        }
+        for step in [1, n[0], n[0] * n[1]] {
+            let was = burns.clone();
+            for i in step..burns.len() - step {
+                burns[i] = add(mul(was[i], 0.5), mul(add(was[i - step], was[i + step]), 0.25));
+            }
         }
         // What the flame leaves out no path may count either.
-        Flame::new(lo, wide, n, &burns).map(|f| {
+        Flame::new(lo, wide, n, &burns).map(|mut f| {
+            f.soft = self.soft * self.soft;
             let picks = [1f32; PARTS];
             for (i, b) in burns.iter_mut().enumerate() {
                 let q = [i % n[0], i / n[0] % n[1], i / (n[0] * n[1])];
@@ -628,5 +714,28 @@ impl Glow {
             }
             Cast { light: 0, flame: Arc::new(f), lo, wide, n, burns }
         }).into_iter().collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_stands_in_a_flame_is_lit_smoothly_and_not_as_a_lamp_would() {
+        let glows: Vec<V3> = (0..120).map(|i| { let u = i as f32 * 0.618; [0.1 * u.fract(), 0.1 * (u * 7.3).fract(), 0.4 * (u * 3.1).fract()] }).collect();
+        let ball = Ball { at: [0.05, 0.05, 0.2], speed: [0.; 3], r: 0.25, reach: 1., paint: Arc::new(|_| [2., 1., 0.2, 0.]), own: None, glows };
+        let c = Glow { balls: vec![ball], cast: 30., white: 0.3, soft: 0.1, ..Default::default() }.casts().remove(0);
+        let at = |i: usize| lum(c.burns[i]);
+        let most = (0..c.burns.len()).map(at).fold(0., f32::max);
+        // No box of it is much brighter than those beside it.
+        let on = [1, c.n[0], c.n[0] * c.n[1]];
+        for i in (on[2]..c.burns.len() - on[2]).filter(|i| at(*i) > 0.5 * most) {
+            let beside = on.iter().map(|o| at(i - o) + at(i + o)).sum::<f32>() / 6.;
+            assert!(beside > 0.55 * at(i), "{} beside {beside}", at(i));
+        }
+        assert!(c.flame.counts(0.02) < 0.1 && c.flame.counts(1.) > 0.98);
+        let [r, _, b] = c.flame.glow;
+        assert!(b > 0.2 * r && b < 0.5 * r, "{:?}", c.flame.glow);
     }
 }

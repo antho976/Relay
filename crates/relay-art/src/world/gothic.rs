@@ -15,10 +15,16 @@ type D2 = [f64; 2];
 
 /// `art_spec("buildings")`.
 pub const SPEC: &str = r##"Carved stone of any size, each a kit: a.add(it, mats={"Stone": "Wall"}). Fronts look to -y, middles are on x = 0, feet on z = 0.
-world.portal(height=12, width, depth, orders=5, petals=12, wall=0, gable=True, piers=True, ring=True, point=1)   Stone, Carved, Light
+world.portal(height=12, width, depth, orders=5, petals=12, wall=0, gable=True, piers=True, ring=True, open=False, point=1)   Stone, Carved, Light
   steps with shafts, capitals and leaves going in; a rose over two doors; gable, crockets, piers, pinnacles. orders: how many steps.
-  material("Light", glow="#8fdcff", power=5) shines through the rose. wall= metres of plain wall to each side: into a rock's hollow.
+  "Light" shines through the rose, warm; material("Light", glow="#8fdcff", power=5) says other. wall= metres of plain wall to each side: into a rock's hollow.
 world.window(height=5, width, lights=4, depth, wall=0, point=1)   tracery: Stone, Carved, Glass   ring=True, lights=1: a rose fills it
+world.tower(height=30, width, sides=8, roof="spire"|"crown"|"battlements"|"flat", storeys, lit=0)   Stone, Carved, Slate, Glass
+world.castle(height=110, width, length, towers=28, roof=, on=rock, lit=0)   a whole one, its gate to -y. on=: built down the flanks of that rock
+world.aqueduct(length=120, height, arches, tiers, point=.5)   along x; root= metres its piers go on under the ground (towers and castles too)
+  lit=.3: that share of the windows is "Light". Towers and castles are 20,000 to 400,000 triangles, for Nanite.
+world.house(kind="timber"|"stone"|"brick"|"plaster", width=5.6, depth=8, storeys=3, height=2.7, roof="slate"|"shingle"|"clay", front="gable"|"eaves", ridge, jetty,
+  lit=0, shop=False, age=.2)   a town house, every seed another: Plaster Beams Stone Mortar Brick Slate Wood (doors, shutters) Glass Lamp Iron Clay
 world.pier("pier"|"pinnacle", height, width)   Carved (a pinnacle: Stone too)
 world.temple(height=8, width, length, columns=3, lights=4, roof=False)   steps, arches on piers, a back wall with a door of tracery
 world.paving(length=10, width, kind="rings"|"squares"|"flags", drains=1, slab=1.1, line, age=.35)   Stone, Inlay, Mortar, Drain; its top on z = 0
@@ -54,6 +60,9 @@ pub struct Gothic {
     pub piers: bool,
     /// The wall it stands in goes so far to each side.
     pub wall: f64,
+    /// Its doors stand open, and the light is behind them too.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub open: bool,
 }
 
 pub fn mats(what: &str) -> &'static [&'static str] {
@@ -85,7 +94,7 @@ impl Arch {
         left.chain(half.iter().rev().skip(1).map(|p| [self.x + p[0], p[1]])).collect()
     }
 
-    fn plain(&self, out: f64, seg: usize) -> Vec<D2> { self.line(out, seg, &[self.foot]) }
+    pub fn plain(&self, out: f64, seg: usize) -> Vec<D2> { self.line(out, seg, &[self.foot]) }
 }
 
 fn ring(at: D2, r: f64, seg: usize) -> Vec<D2> {
@@ -179,6 +188,8 @@ impl Draw<'_> {
 
     /// A strip that stands out: square behind, moulded in front.
     pub fn mould(&mut self, line: &[D2], closed: bool, y: f64, half: f64, out: f64) {
+        // Less than a hand wide, its hollows are the breadth of a finger.
+        if half < 0.07 { return self.led(line, closed, y, &[[-half, -half * 0.3], [-half, out * 0.38], [-half * 0.42, out], [half * 0.42, out], [half, out * 0.38], [half, -half * 0.3]], &|_| 1.) }
         self.led(line, closed, y, &[[-half, -half * 0.3], [-half, out * 0.35], [-half * 0.62, out * 0.42], [-half * 0.50, out * 0.86], [-half * 0.22, out], [half * 0.22, out], [half * 0.50, out * 0.86], [half * 0.62, out * 0.42], [half, out * 0.35], [half, -half * 0.3]], &|_| 1.);
     }
 
@@ -190,6 +201,12 @@ impl Draw<'_> {
         for i in 0..n {
             let s = l * (i as f64 + 0.7) / (n as f64 + 0.4);
             let curl: [(f64, f64, f64); 7] = [(-0.35, 0., 0.42), (0.05, 0.42, 0.40), (0.42, 0.80, 0.36), (0.88, 0.96, 0.40), (1.18, 0.72, 0.36), (1.12, 0.42, 0.24), (0.92, 0.40, 0.10)];
+            if size < 0.3 {
+                let few = [curl[0], curl[2], curl[4], curl[6]];
+                let line = few.map(|(u, v, _)| [a[0] + d[0] * (s + u * size) + side[0] * v * size, a[1] + d[1] * (s + u * size) + side[1] * v * size]);
+                self.led(&line, false, y, &[[-0.5 * size * 0.42, 0.], [0., size * 0.38], [0.5 * size * 0.42, 0.], [0., -size * 0.38]], &|k| few[k].2 / 0.40);
+                continue;
+            }
             let line: Vec<D2> = curl.iter().map(|(u, v, _)| [a[0] + d[0] * (s + u * size) + side[0] * v * size, a[1] + d[1] * (s + u * size) + side[1] * v * size]).collect();
             let thick = size * 0.42;
             self.led(&line, false, y, &[[-0.55 * thick, 0.], [-0.3 * thick, thick * 0.9], [0.3 * thick, thick * 0.9], [0.55 * thick, 0.], [0.3 * thick, -thick * 0.9], [-0.3 * thick, -thick * 0.9]], &|k| curl[k].2 / 0.40);
@@ -208,13 +225,18 @@ impl Draw<'_> {
     }
 
     /// A prism on x from the points of its side: (y, z).
-    fn wedge(&mut self, x0: f64, x1: f64, side: &[D2]) {
+    pub fn wedge(&mut self, x0: f64, x1: f64, side: &[D2]) {
         let at = self.at;
         self.w.slab(self.part, &[side.to_vec()], x0, x1, &|p: D3| at([p[1], p[0], p[2]]));
     }
 
+    /// A little roof or gable: an outline seen from in front, from y0 to y1, of another part.
+    pub fn wedge_front(&mut self, of: [D2; 3], y0: f64, y1: f64, part: usize) {
+        self.w.slab(part, &[of.to_vec()], y0, y1, self.at);
+    }
+
     /// A finial: a stalk, a ring of leaves and a bud.
-    fn finial(&mut self, x: f64, y: f64, z: f64, h: f64) {
+    pub fn finial(&mut self, x: f64, y: f64, z: f64, h: f64) {
         let at = self.at;
         let prof: Vec<D2> = [(0., -0.1), (0.10, -0.1), (0.08, 0.15), (0.17, 0.22), (0.10, 0.28), (0.09, 0.42), (0.34, 0.52), (0.40, 0.60), (0.20, 0.64), (0.10, 0.70), (0.19, 0.80), (0.16, 0.90), (0., 1.)].map(|(r, z)| [r * h, z * h]).to_vec();
         let leaf = move |a: f64, i: usize| if (6..=8).contains(&i) { 0.72 + 0.28 * (4. * a).cos() } else { 1. };
@@ -528,6 +550,7 @@ fn portal(w: &mut Works, g: &Gothic, fine: usize) {
         let mut disc = ring(c, rr * 0.985, fine * 4);
         disc.reverse();
         d.w.slab(2, &[disc], y0 + deep * 0.075, y0 + deep * 0.085, &id);
+        for q in doors.iter().filter(|_| g.open) { d.w.slab(2, &[q.plain(-bar * 0.2, fine)], y0 + deep * 0.095, y0 + deep * 0.105, &id) }
     }
     // Courses across the wall.
     d.mould(&[[-out, wall * 0.985], [out, wall * 0.985]], false, 0., high * 0.010, high * 0.022);

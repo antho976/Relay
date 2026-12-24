@@ -240,6 +240,26 @@ fn what_is_in_glass_is_lit() {
     assert!(bare > 0.1 && cased > bare * 0.6 && cased < bare * 1.2, "{bare} bare, {cased} in glass");
 }
 
+#[test]
+fn a_lamp_behind_a_pane_shines_in_a_wet_floor_without_specks() {
+    let upright = |r: f32, y: f32, z: f32| Mesh::from_triangles(vec![[-r, y, z - r], [r, y, z - r], [r, y, z + r], [-r, y, z + r]], &[[0, 1, 2], [0, 2, 3]]);
+    let (floor, lamp, pane) = (slab(9., 0.), upright(0.25, 2.2, 0.8), upright(1.5, 1.8, 1.55));
+    let wet = Material { color: [0.05; 3], rough: 0.22, ..Default::default() };
+    let shines = Material { color: [0.; 3], emit: [30.; 3], ..Default::default() };
+    let clear = Material { glass: 1., thin: true, rough: 0., color: [1.; 3], ..Default::default() };
+    let view = View { from: Some([0., -5., 1.6]), to: Some([0., 0.2, 0.]), lens: 70., ..Default::default() };
+    let of = |things: &[(&Mesh, Material)]| film(things, Vec::new(), World::even([0.; 3]), None, &view, true, 64);
+    let bare = of(&[(&floor, wet.clone()), (&lamp, shines.clone())]);
+    let paned = of(&[(&floor, wet), (&lamp, shines), (&pane, clear)]);
+    // The nearer half of the picture is floor alone.
+    let near = |i: usize| i / 48 > 26;
+    let (a, b) = (mean(&bare, near)[1], mean(&paned, near)[1]);
+    assert!(a > 0.02 && (0.82..1.0).contains(&(b / a)), "{a} bare, {b} behind a pane");
+    // How far each point is from the one beside it.
+    let rough = |f: &Film| { let v: Vec<f32> = (0..48 * 48).filter(|i| near(*i) && i % 48 > 0).map(|i| (f.light[i][1] - f.light[i - 1][1]).powi(2)).collect(); (v.iter().sum::<f32>() / v.len() as f32).sqrt() };
+    assert!(rough(&paned) < rough(&bare) * 1.35, "{} bare, {} behind a pane", rough(&bare), rough(&paned));
+}
+
 // ------------------------------------------------------------------ the call
 
 struct Tree(PathBuf);
@@ -372,15 +392,19 @@ fn a_call_brings_the_same_by_the_card() {
         ("lens", json!({"name": "Hero", "samples": 64, "camera": {"lens": 50, "fstop": 0.5}})),
         ("sheet", json!({"name": "Round", "samples": 64})),
         ("sprite", json!({"name": "Round", "samples": 64, "relief": true})),
+        ("petals", json!({"name": "Hero", "samples": 64, "shutter": 0.5, "effects": [{"kind": "petals", "many": 3, "loop": 4}]})),
+        ("snow", json!({"name": "Hero", "samples": 64, "shutter": 0.5, "effects": [{"kind": "snow", "many": 3, "loop": 4}]})),
+        ("motes", json!({"name": "Hero", "samples": 64, "shutter": 0.5, "motes": ["dust", "embers"]})),
     ].into_iter().flat_map(|a| [(a.clone(), true), (a, false)]).map(|((w, mut a), clean)| { a["denoise"] = json!(clean); ((w, a), clean) }) {
         let by = |gpu: bool| { let mut v = ask.clone(); v["gpu"] = json!(gpu); v["out"] = json!(format!("art/{what}{gpu}.png")); t.call(&s, v) };
         let (card, hand) = (by(true), by(false));
         assert!(card["ok"] == true && hand["ok"] == true, "{what}: {card} {hand}");
         assert_eq!(hand["drawn_by"], "processor", "{what}");
-        if card["drawn_by"] != "graphics card" {
+        if what == "whole" && card["drawn_by"] != "graphics card" {
             eprintln!("skipped: {}", card["drawn_by"]);
             return;
         }
+        assert_eq!(card["drawn_by"], "graphics card", "{what}");
         for file in ["path", "glow", "normal", "depth"].into_iter().filter(|f| !hand[f].is_null()) {
             let ((_, _, a), (_, _, b)) = (open(&t.read(&card[file])), open(&t.read(&hand[file])));
             let (off, most) = a.iter().zip(&b).fold((0u64, 0), |(s, m), (a, b)| (s + a.abs_diff(*b) as u64, m.max(a.abs_diff(*b))));
@@ -436,13 +460,17 @@ fn a_tile_of_the_recipe_is_what_a_thing_is_made_of() {
         let (_, _, n) = open(&t.read(&v["normal"]));
         let i = (0..48 * 48).filter(|i| c[i * 4 + 3] == 255 && i % 48 < 24).collect::<Vec<_>>();
         let mean = |k: usize| i.iter().map(|i| c[i * 4 + k] as f32).sum::<f32>() / i.len() as f32;
-        ([mean(0), mean(2)], i.iter().filter(|i| n[**i * 4 + 2] < 250).count() as f32 / i.len() as f32)
+        ([mean(0), mean(2)], i.iter().map(|i| (*i, [0, 1, 2].map(|k| n[*i * 4 + k] as i32))).collect::<std::collections::HashMap<usize, [i32; 3]>>())
     };
     let (_, flat) = ask(json!({"color": "#808080"}));
+    // How many of the places both show face another way than those of the plain one.
+    let turned = |n: std::collections::HashMap<usize, [i32; 3]>| { let both: Vec<bool> = n.iter().filter_map(|(i, n)| flat.get(i).map(|f| (0..3).any(|k| (n[k] - f[k]).abs() > 6))).collect(); both.iter().filter(|x| **x).count() as f32 / both.len() as f32 };
     let ([r, b], rough) = ask(json!({"tile": "T_Bumps"}));
-    assert!(b > r * 1.5 && rough > flat * 2., "blue and bumpy: {r} {b}, {rough} against {flat}");
+    let rough = turned(rough);
+    assert!(b > r * 1.5 && rough > 0.2, "blue and bumpy: {r} {b}, {rough}");
     let ([r, b], rough) = ask(json!({"tile": "T_Bumps", "color": "#c02020"}));
-    assert!(r > b * 1.5 && rough > flat * 2., "a colour of its own on the same bumps: {r} {b}, {rough}");
+    let rough = turned(rough);
+    assert!(r > b * 1.5 && rough > 0.2, "a colour of its own on the same bumps: {r} {b}, {rough}");
     let v = t.call(&s, json!({"of": "SM_Cup", "mats": {"Gold": {"tile": "T_Bump"}}}));
     assert!(v["error"]["message"].as_str().unwrap().contains("did you mean \"T_Bumps\""), "{v}");
 }

@@ -113,9 +113,12 @@ pub fn hang(f: &Field, h: &super::build::HumanRecipe, b: &Bones, names: &[String
             let (kn, an, to) = (kneel.past(q), step.past(q), toes.past(q));
             // Between the legs both hold it; over the belly and the seat they share it widely, or
             // one leg going forward would crease the middle.
-            let wide = if fat { 0.003 + (q[2] - thigh[2] + 0.07 * s).max(0.) * 1.6 } else { 0.05 + (q[2] - thigh[2] + 0.09 * s).max(0.) * 1.6 };
-            // Under the knee each leg is its own, however near the other foot stands.
-            let mine = ease(if fat { at[0] } else { q[0] } / (wide * s)).max(kn);
+            let wide = if fat { 0.003 + (q[2] - thigh[2] + 0.07 * s).max(0.) * 1.6 } else {
+                // Well under the crotch a leg is all its own, however near the other is.
+                let up = q[2] - thigh[2] + 0.09 * s;
+                (0.05 + up.max(0.) * 1.6) * ease(1.6 + up / (0.16 * s)).max(0.06)
+            };
+            let mine = ease(if fat { at[0] } else { q[0] } / (wide * s));
             for (side, share) in [(side, mine), (&sides[usize::from(p[0] >= 0.)], 1. - mine)] {
                 let a = left * low * share;
                 give(side.leg[0], a * (1. - kn));
@@ -151,8 +154,24 @@ pub const HAND: [&str; 6] = ["hand_", "thumb_", "index_", "middle_", "ring_", "p
 pub fn even(hang: &mut [Vec<(u16, f32)>], tris: &[[u32; 3]], names: &[String], bones: &[&str], rounds: usize) {
     let of = |n: &str| bones.iter().any(|p| n.starts_with(p));
     let hand: Vec<bool> = names.iter().map(|n| of(n)).collect();
-    let mut place = vec![u32::MAX; hang.len()];
     let mine: Vec<usize> = (0..hang.len()).filter(|v| hang[*v].iter().filter(|(b, _)| hand[*b as usize]).map(|x| x.1).sum::<f32>() > 0.03).collect();
+    among(hang, tris, &mine, rounds);
+}
+
+/// The same round some places, `(at, how far round it, how wide it runs over)` in metres: in an armpit and a groin what
+/// is of the limb and what is of the trunk lie side by side, and one face between them would take all of a swing.
+pub fn run_over(hang: &mut [Vec<(u16, f32)>], at: &[V3], tris: &[[u32; 3]], round: &[(V3, f32, f32)]) {
+    for (c, r, wide) in round {
+        let near = |p: V3| len(sub(p, *c)) < *r;
+        let mine: Vec<usize> = (0..at.len()).filter(|v| near(at[*v])).collect();
+        let (sum, n) = tris.iter().filter(|t| near(at[t[0] as usize])).fold((0f32, 0f32), |s, t| (s.0 + len(sub(at[t[0] as usize], at[t[1] as usize])), s.1 + 1.));
+        // Each round it runs on by half an edge; of a body made to be baked nothing is moved.
+        among(hang, tris, &mine, (4. * (wide * n / sum.max(1e-6)).powi(2)).round().min(48.) as usize);
+    }
+}
+
+fn among(hang: &mut [Vec<(u16, f32)>], tris: &[[u32; 3]], mine: &[usize], rounds: usize) {
+    let mut place = vec![u32::MAX; hang.len()];
     mine.iter().enumerate().for_each(|(i, v)| place[*v] = i as u32);
     let mut near: Vec<Vec<u32>> = vec![Vec::new(); mine.len()];
     for t in tris {

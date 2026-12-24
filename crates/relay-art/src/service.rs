@@ -172,7 +172,7 @@ impl Drop for Staged {
 }
 
 /// The lists of a manifest, and what names an entry of each; what is put somewhere has no name.
-const LISTS: [(&str, &str); 5] = [("assets", "asset"), ("figures", "figure"), ("landscapes", "landscape"), ("effects", "effect"), ("placed", "")];
+const LISTS: [(&str, &str); 8] = [("assets", "asset"), ("figures", "figure"), ("landscapes", "landscape"), ("effects", "effect"), ("placed", ""), ("covers", "name"), ("waters", "name"), ("scenes", "scene")];
 
 /// Every file a manifest says its export made.
 fn made_files(m: &Value) -> Vec<String> {
@@ -185,6 +185,9 @@ fn made_files(m: &Value) -> Vec<String> {
     }
     for l in m["landscapes"].as_array().into_iter().flatten() {
         out.extend(l["masks"].as_object().into_iter().flat_map(|o| o.values()).filter_map(|f| f.as_str().map(str::to_string)));
+    }
+    for e in m["scenes"].as_array().into_iter().flatten() {
+        out.extend(e["copies"].as_array().into_iter().flatten().chain([&e["sky"]]).filter_map(|f| f["file"].as_str().map(str::to_string)));
     }
     for t in m["textures"].as_object().into_iter().flat_map(|o| o.values()) {
         out.extend(t["files"].as_array().into_iter().flatten().filter_map(|f| f.as_str().map(str::to_string)));
@@ -395,6 +398,8 @@ impl Service {
             let (f, r) = (&o.built.finished, &o.built.report);
             let size = (0..3).map(|k| r.bbox_max[k] - r.bbox_min[k]).fold(0f32, f32::max);
             o.at.is_none() && f.maps.is_none() && f.worn.is_empty() && !crate::sculpt::net::marked(&f.mesh) && (0.05..4.).contains(&size) && cfg.rules_for(&o.name).close != Some(false)
+                // Nobody sculpts grass, or water.
+                && !recipe.assets.iter().any(|a| a.name == o.name && a.parts.iter().all(|p| crate::world::grown(&p.shape).is_some()))
         }).map(|o| o.name.as_str()).collect();
         if !bare.is_empty() {
             let more = if bare.len() > 3 { format!(" and {} more", bare.len() - 3) } else { String::new() };
@@ -424,7 +429,7 @@ impl Service {
             v["effects"] = json!(effects);
         }
         if (!recipe.falls.is_empty() || recipe.place.is_some()) && only.is_empty() {
-            let (place, physics): (Vec<Value>, Vec<Value>) = self.level(root, &recipe)?.said.iter().cloned().partition(|s| s.get("strew").is_some());
+            let (place, physics): (Vec<Value>, Vec<Value>) = self.level(root, &recipe)?.said.iter().cloned().partition(|s| s.get("strew").is_some() || s.get("put").is_some());
             if !recipe.falls.is_empty() { v["physics"] = json!(physics) }
             if !place.is_empty() { v["place"] = json!(place) }
         }
@@ -859,9 +864,10 @@ impl Service {
         if !bodies.is_empty() {
             manifest["figures"] = json!(bodies.iter().map(|m| {
                 let f = &m.figure;
+                let own = f.unhaired();
                 let mut v = json!({"figure": f.name, "file": format!("{}.glb", f.name), "key": crate::cache::hex(&m.key), "bones": f.joints.len(), "tris": f.mesh.faces(), "clips": f.clips.iter().map(|c| {
                     let mut v = json!({"name": c.name, "seconds": c.length(), "loop": c.looped});
-                    let m = crate::rig::motion::measure(f, c);
+                    let m = crate::rig::motion::measure(&own, c);
                     if let Some(g) = m.ground_speed { v["ground_speed"] = json!(g); }
                     if let Some(g) = m.goes { v["goes"] = json!(g); }
                     if let Some(g) = m.turn_rate { v["turn_rate"] = json!(g); }
@@ -905,7 +911,21 @@ impl Service {
         }
         let level = self.level(root, &recipe)?;
         if !level.placed.is_empty() {
-            manifest["placed"] = json!(level.placed.iter().map(|p| json!({"asset": p.mesh, "at": p.at, "rot": p.rot, "kind": p.kind, "props": p.props})).collect::<Vec<_>>());
+            manifest["placed"] = json!(level.placed.iter().map(|p| json!({"asset": p.mesh, "at": p.at, "rot": p.rot, "kind": p.kind, "props": p.props, "unreal": crate::place::out::there(p.at, p.rot)})).collect::<Vec<_>>());
+        }
+        // Materials that are laid on by rule, and water: a file has only their plain colour, the engine's own material is made from this.
+        let worn: std::collections::BTreeSet<&String> = out.iter().flat_map(|o| &o.built.finished.mats).chain(bodies.iter().flat_map(|m| &m.figure.mats)).collect();
+        for (list, all) in [("covers", recipe.covers.iter().filter(|c| worn.contains(&c.name)).map(crate::tex::cover::Cover::said).collect::<Vec<_>>()), ("waters", recipe.waters.iter().filter(|w| worn.contains(&w.name)).map(|w| json!(w)).collect())] {
+            if !all.is_empty() { manifest[list] = json!(all) }
+        }
+        if let Some(place) = recipe.place.as_ref().filter(|_| only.is_empty() && !godot) {
+            let name: String = Path::new(rel).file_stem().unwrap_or_default().to_string_lossy().split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).map(|w| w[..1].to_uppercase() + &w[1..]).collect();
+            let low = out.iter().find(|o| o.name == place.land).map_or(0., |o| o.built.finished.mesh.positions.iter().map(|p| p[2]).fold(f32::MAX, f32::min));
+            let before: Value = std::fs::read(target.join("manifest.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+            let had = before["scenes"].as_array().into_iter().flatten().find(|e| e["scene"] == *name && e["sky"]["file"].as_str().is_some_and(|f| target.join(f).is_file()));
+            let (files, said) = crate::place::out::written(&name, place, &level, low, had).map_err(fail)?;
+            for (file, bytes) in files { stage(&file, &bytes)? }
+            manifest["scenes"] = json!([said]);
         }
         // What this folder held: what other recipes put there stays, each saying whose it is; of this one a
         // partial export keeps the entries it did not make, and a whole one removes the files it made last
@@ -966,6 +986,9 @@ impl Service {
         if !lands.is_empty() {
             v["landscapes"] = json!(lands);
         }
+        if let Some(scene) = manifest["scenes"].as_array().and_then(|s| s.iter().find(|s| s["recipe"].is_null() || s["recipe"] == rel)) {
+            v["scene"] = json!({"name": scene["scene"], "puts": level.placed.len(), "copies": scene["copies"].as_array().into_iter().flatten().map(|c| (c["asset"].as_str().unwrap_or("").to_string(), c["n"].clone())).collect::<serde_json::Map<_, _>>(), "sky": scene["sky"]["file"]});
+        }
         if !effects.is_empty() {
             v["effects"] = json!(effects.iter().map(|e| &e["effect"]).collect::<Vec<_>>());
             let slow: Vec<Value> = effects.iter().filter(|e| e["findings"].is_array()).map(|e| json!({"effect": e["effect"], "findings": e["findings"]})).collect();
@@ -985,7 +1008,11 @@ impl Service {
                 v["kept"] = json!(kit.kept);
                 v["kept_why"] = json!("changed since they were exported, so left as they are; delete one to have the recipe's again");
             }
-            if !kit.notes.is_empty() { v["notes"] = json!(kit.notes) }
+            // Said rather than left out in silence.
+            let mut notes = kit.notes.clone();
+            if recipe.place.is_some() { notes.push("the place itself (its copies, sky, fog and where things stand) goes to Unreal only; Godot gets its models".into()) }
+            if !recipe.covers.is_empty() || !recipe.waters.is_empty() { notes.push("covers and water are Unreal materials; in Godot they are their plain colour".into()) }
+            if !notes.is_empty() { v["notes"] = json!(notes) }
         }
         if !sifted.taken.is_empty() {
             v["accepted"] = json!(sifted.lines());

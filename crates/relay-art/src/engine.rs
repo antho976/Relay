@@ -59,12 +59,12 @@ const RECIPES_KEPT: usize = 8;
 /// How many files recipes read an engine keeps.
 const FILES_KEPT: usize = 16;
 /// The triangles of a person whose muscles are baked.
-const FINE: u32 = 260_000;
+pub(crate) const FINE: u32 = 260_000;
 /// Brows, lashes and hair of some heads, each twice: as it grew and as it is coloured.
 const GROOMS_KEPT: usize = 24;
 const BODIES_KEPT: usize = 12;
 const CLIPS_KEPT: usize = 256;
-const TILES_KEPT: usize = 12;
+const TILES_KEPT: usize = 32;
 const WHOLE_KEPT: usize = 2;
 /// Pixels of painted assets built at once: three 2048 px pictures (textures.star: 0.9 GB one by
 /// one, 1.15 GB together).
@@ -92,11 +92,15 @@ pub struct Engine {
     /// What skins have on them, by body and what was said of it.
     hides: Mutex<Vec<(Key, Arc<crate::hide::marks::Marks>)>>,
     tiles: Mutex<Vec<(Key, Arc<crate::tex::Maps>)>>,
+    /// The same unpacked, as covers read them in a picture; used last comes last.
+    laid: Mutex<Vec<(Key, Arc<crate::render::cover::Tile>)>>,
     levels: Mutex<Vec<(Key, Arc<crate::physics::place::Level>)>>,
     hanged: Mutex<Vec<(Key, Arc<crate::physics::hang::Hanged>)>>,
     grooms: Mutex<Vec<(Key, Arc<crate::groom::Groom>)>>,
     cards: Mutex<Vec<(Key, Arc<Vec<crate::groom::cards::Cards>>)>>,
     swayed: Mutex<Vec<(Key, Arc<crate::groom::sway::Swayed>)>>,
+    /// What took long to make lately: when it was there, its name and its seconds.
+    slow: Mutex<Vec<(Instant, String, f64)>>,
 }
 
 /// A figure with no clips of the recipe's, and its sparser versions.
@@ -153,7 +157,7 @@ impl Default for Engine {
 
 impl Engine {
     pub fn new(cache: Cache) -> Engine {
-        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), swings: Default::default(), whole: Mutex::new(Vec::new()), mended: Mutex::new(Vec::new()), baked: Default::default(), hides: Mutex::new(Vec::new()), tiles: Mutex::new(Vec::new()), levels: Mutex::new(Vec::new()), hanged: Mutex::new(Vec::new()), grooms: Mutex::new(Vec::new()), cards: Mutex::new(Vec::new()), swayed: Mutex::new(Vec::new()) }
+        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), swings: Default::default(), whole: Mutex::new(Vec::new()), mended: Mutex::new(Vec::new()), baked: Default::default(), hides: Mutex::new(Vec::new()), tiles: Mutex::new(Vec::new()), laid: Mutex::new(Vec::new()), levels: Mutex::new(Vec::new()), hanged: Mutex::new(Vec::new()), grooms: Mutex::new(Vec::new()), cards: Mutex::new(Vec::new()), swayed: Mutex::new(Vec::new()), slow: Mutex::new(Vec::new()) }
     }
 
     /// A recipe's text evaluated, or the recipe kept from the last time the same text was asked.
@@ -272,6 +276,11 @@ impl Engine {
         own.par_iter().map(|a| Ok((a.name.clone(), self.asset(a, files)?.built))).collect()
     }
 
+    /// Some of a recipe's assets, built.
+    pub fn some(&self, root: Option<&Path>, recipe: &Recipe, names: &[&String]) -> Result<HashMap<String, Arc<Built>>, RecipeError> {
+        self.assets_of(recipe, names, &self.files(root, recipe)?)
+    }
+
     /// Assets let go and made a clip (`physics.sim`).
     fn simulated(&self, recipe: &Recipe, r: &FigureRecipe, files: &Files) -> Result<Made, RecipeError> {
         let t = Instant::now();
@@ -295,6 +304,7 @@ impl Engine {
         looked(&mut figure, &r.stuffs);
         // What it is made of is not in how it fell.
         let key = *blake3::Hasher::new().update(&key).update(serde_json::to_string(&r.stuffs).expect("stuffs").as_bytes()).finalize().as_bytes();
+        self.was_slow(&r.name, t);
         Ok(Made { key, figure: Arc::new(figure), lods: Vec::new(), stuffs: r.stuffs.clone(), cached, ms: ms(t) })
     }
 
@@ -309,6 +319,8 @@ impl Engine {
         let mut h = blake3::Hasher::new();
         h.update(crate::cache::ENGINE_VERSION.as_bytes()).update(serde_json::to_string(&(&recipe.placed, &recipe.falls, &recipe.place)).expect("falls").as_bytes());
         names.iter().for_each(|n| { h.update(&built.get(*n).map_or([0; 32], |b| b.key)); });
+        // Grass is as dry as the turf it stands on.
+        if let Some(c) = recipe.place.as_ref().and_then(|p| crate::place::turf(recipe, p)) { h.update(format!("{} {} {}", c.seed, c.coats[0].metres, c.coats[0].dry).as_bytes()); }
         let key = *h.finalize().as_bytes();
         if let Some((_, l)) = self.levels.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key) {
             return Ok(l.clone());
@@ -318,7 +330,9 @@ impl Engine {
             None => crate::physics::place::level(recipe, &get)?,
             Some(p) => {
                 // What is let go of falls on the place as it stands.
+                let from = Instant::now();
                 let laid = crate::place::lay(p, recipe, &get)?;
+                self.was_slow("what is strewn", from);
                 let whole = Recipe { placed: laid.placed.into_iter().chain(recipe.placed.iter().cloned()).collect(), ..recipe.clone() };
                 let l = if whole.falls.is_empty() { crate::physics::place::Level { placed: whole.placed, ..Default::default() } } else { crate::physics::place::level(&whole, &get)? };
                 crate::physics::place::Level { said: laid.said.into_iter().chain(l.said).collect(), strewn: laid.strewn, eye: laid.eye, spray: laid.spray, ..l }
@@ -488,7 +502,7 @@ impl Engine {
         for g in &crate::groom::all_of(r) {
             // On a beast it is of the colour its paint has where it grows, unless the call says another.
             let paint = r.beast.as_deref().filter(|_| !g.look.said && g.on.is_none()).and_then(|b| {
-                let name = if g.kind == "mane" { "Hair" } else { "Skin" };
+                let name = if g.kind == "mane" { "Hair" } else { "Head" };
                 let own = r.texture.as_ref().and_then(|t| t.mats.iter().find(|m| m.0 == name).map(|m| m.1.clone()));
                 own.or_else(|| crate::tex::hide::body(b, &Default::default()).ok()?.into_iter().find(|m| m.0 == name).map(|m| m.1))
             });
@@ -544,9 +558,12 @@ impl Engine {
             });
             cards.iter().for_each(|c| c.onto(&mut figure, &mut lods));
         }
-        let worn = crate::tex::stuff::worn(&r.name, r.texture.as_ref(), &r.stuffs);
+        let mut worn = crate::tex::stuff::worn(&r.name, r.texture.as_ref(), &r.stuffs);
+        // Cloth with a lining shows that from inside, and its one side from outside.
+        worn.iter_mut().filter(|s| s.two_sided == Some(true) && crate::rig::lining::lined(&figure, &s.name)).for_each(|s| s.two_sided = Some(false));
         std::iter::once(&mut figure).chain(&mut lods).for_each(|f| looked(f, &worn));
         let made = Made { key: hash(&stuffs.unwrap_or_default(), &[], &[&[body_key], &painted_key[..], &keys[..]].concat()), figure: Arc::new(figure), lods: lods.into_iter().map(Arc::new).collect(), stuffs: worn, cached, ms: ms(t) };
+        self.was_slow(&r.name, t);
         let mut kept = self.whole.lock().unwrap_or_else(|e| e.into_inner());
         kept.retain(|w| w.made.key != made.key);
         kept.insert(0, Whole { recipe: r.clone(), hung: hung_of(recipe, r).cloned().collect(), files: files.iter().map(|(n, (k, _))| (n.clone(), *k)).collect(), made: made.clone() });
@@ -666,6 +683,8 @@ impl Engine {
         // What grew on it or was cut into it has paint of its own, if the recipe gives it none.
         let more = crate::rig::graft::painted(r, t);
         let t = more.as_ref().unwrap_or(t);
+        let bone = crate::rig::graft::boned(r, &figure, &skins, t);
+        let t = bone.as_ref().unwrap_or(t);
         // Then what lies on all of it, in the recipe's order.
         let mut lain = None;
         for h in &r.stains {
@@ -713,20 +732,29 @@ impl Engine {
             Some(b) => b,
             None => { let b = Arc::new(Body { figure: crate::rig::make::body(&bare, files)?, lods: Vec::new() }); keep(&self.bodies, key, b.clone(), BODIES_KEPT); b }
         };
-        // The skin is the first part of either.
-        let of = |f: &Figure, skin: bool| {
+        // The skin is the first part of either; what grew on it comes in the same order in both, after what else is there.
+        let grown = crate::rig::graft::mats(&bare);
+        let parts = |f: &Figure| -> Vec<(u32, String)> {
+            let all: std::collections::BTreeMap<u32, u32> = f.mesh.u32s("part").unwrap_or_default().iter().copied().zip(f.mesh.u32s("mat").unwrap_or_default().iter().copied()).collect();
+            all.into_iter().filter(|(p, _)| *p > 0).map(|(p, m)| (p, f.mats[m as usize].clone())).filter(|(_, m)| grown.contains(m)).collect()
+        };
+        let (from, to) = (parts(&fine.figure), parts(figure));
+        let same = from.iter().map(|p| &p.1).eq(to.iter().map(|p| &p.1));
+        let pairs: std::collections::BTreeMap<u32, u32> = std::iter::once((0, 0)).chain(from.iter().zip(&to).filter(|_| same).map(|(a, b)| (a.0, b.0))).collect();
+        let of = |f: &Figure, own: &dyn Fn(u32) -> Option<u32>| {
             let mut m = f.mesh.clone();
             m.set_layer("was", relay_mesh::Domain::Point, relay_mesh::Data::U32(Arc::new((0..m.vertices() as u32).collect())));
-            let part = m.u32s("part").map(<[u32]>::to_vec).unwrap_or_default();
-            let mut m = m.select_faces(|t| (part.get(t).copied().unwrap_or(0) == 0) == skin);
+            let part = m.u32s("part").map(<[u32]>::to_vec).unwrap_or_else(|| vec![0; m.faces()]);
+            m.set_layer("part", relay_mesh::Domain::Face, relay_mesh::Data::U32(Arc::new(part.iter().map(|p| own(*p).unwrap_or(*p)).collect())));
+            let mut m = m.select_faces(|t| own(part[t]).is_some());
             let held: Vec<crate::rig::Hang> = m.u32s("was").unwrap_or_default().iter().map(|v| f.skin[*v as usize]).collect();
             m.layers.retain(|l| l.name != "was");
             let slot: Vec<u32> = f.mats.iter().map(|n| figure.mats.iter().position(|x| x == n).unwrap_or(0) as u32).collect();
             if let Some(s) = m.u32s("mat").map(|s| s.iter().map(|s| slot[*s as usize]).collect::<Vec<_>>()) { m.set_layer("mat", relay_mesh::Domain::Face, relay_mesh::Data::U32(Arc::new(s))) }
             (m, held)
         };
-        let (mut mesh, mut held) = of(&fine.figure, true);
-        let (rest, more) = of(figure, false);
+        let (mut mesh, mut held) = of(&fine.figure, &|p| pairs.get(&p).copied());
+        let (rest, more) = of(figure, &|p| (!pairs.values().any(|x| *x == p)).then_some(p));
         mesh.append(&rest);
         held.extend(more);
         Ok((mesh, held))
@@ -740,9 +768,58 @@ impl Engine {
         if let Some((_, m)) = self.tiles.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key) {
             return (m.clone(), true);
         }
-        let m = Arc::new(crate::tex::tile(t));
+        let had = self.cache.disk.as_deref().and_then(|d| crate::shelf::maps(d, &key, t));
+        let m = Arc::new(had.unwrap_or_else(|| {
+            let from = Instant::now();
+            let m = crate::tex::tile(t);
+            if let Some(d) = self.cache.disk.as_deref().filter(|_| from.elapsed() >= crate::shelf::LONG) { crate::shelf::put_maps(d, &key, &m) }
+            self.was_slow(&t.name, from);
+            m
+        }));
         keep(&self.tiles, key, m.clone(), TILES_KEPT);
         (m, false)
+    }
+
+    /// A repeating picture as covers and water read it; `holes`: its alpha is how much of it there is.
+    pub fn laid(&self, t: &crate::tex::Tile, holes: bool) -> Result<Arc<crate::render::cover::Tile>, String> {
+        use crate::{render::material::Picture, tex::Kind};
+        let key = *blake3::Hasher::new().update(serde_json::to_string(t).expect("tile").as_bytes()).update(&[holes as u8]).finalize().as_bytes();
+        let kept = || self.laid.lock().unwrap_or_else(|e| e.into_inner());
+        {
+            let mut all = kept();
+            if let Some(i) = all.iter().position(|(k, _)| *k == key) {
+                let had = all.remove(i);
+                all.push(had.clone());
+                return Ok(had.1);
+            }
+        }
+        let maps = self.tile(t).0;
+        let read = |k: Kind| maps.get(k).map(|b| Picture::read(b)).transpose();
+        let of = Arc::new(crate::render::cover::Tile::with(&read(Kind::Color)?.ok_or("a tile without colour")?, read(Kind::Normal)?.as_ref(), read(Kind::Orm)?.as_ref(), holes));
+        let mut all = kept();
+        all.push((key, of.clone()));
+        while all.len() > 1 && all.iter().map(|t| t.1.bytes()).sum::<usize>() > crate::shelf::room(256 << 20, 24) { all.remove(0); }
+        Ok(of)
+    }
+
+    /// Keeps in mind what took long to make since `from`, for an answer that is to say where its time went.
+    fn was_slow(&self, name: &str, from: Instant) {
+        let long = from.elapsed();
+        if long < crate::shelf::LONG { return }
+        let mut all = self.slow.lock().unwrap_or_else(|e| e.into_inner());
+        if all.len() >= 256 { all.remove(0); }
+        all.push((Instant::now(), name.to_string(), long.as_secs_f64()));
+    }
+
+    /// What of a recipe took long to make since then, each with its seconds.
+    pub fn slow_since(&self, from: Instant, recipe: &Recipe) -> Vec<(String, f64)> {
+        let all = self.slow.lock().unwrap_or_else(|e| e.into_inner());
+        let mine = |n: &str| recipe.assets.iter().any(|a| a.name == n) || recipe.tiles.iter().any(|t| t.name == n) || recipe.figures.iter().any(|f| f.name == n);
+        let mut out: Vec<(String, f64)> = Vec::new();
+        for (_, n, s) in all.iter().filter(|x| x.0 >= from && mine(&x.1)) {
+            match out.iter_mut().find(|o| o.0 == *n) { Some(o) => o.1 = o.1.max(*s), None => out.push((n.clone(), *s)) }
+        }
+        out
     }
 
     /// One asset, through the cache.
@@ -763,6 +840,13 @@ impl Engine {
         if let Some(small) = asset.texture.as_ref().and_then(|t| t.small()) {
             return self.asset(&AssetRecipe { texture: Some(small), ..asset.clone() }, files);
         }
+        let worn = crate::tex::stuff::worn(&asset.name, asset.texture.as_ref(), &asset.stuffs);
+        // What took long to finish the last time lies on disk, all of it.
+        let kept = self.cache.disk.as_deref().filter(|_| asset.texture.is_none() && asset.done.as_ref().is_none_or(|d| d.shatter.is_none()));
+        if let Some(b) = kept.and_then(|d| crate::shelf::built(d, &key, &asset.name, &worn)).map(Arc::new) {
+            self.cache.assets.lock().unwrap_or_else(|e| e.into_inner()).put(key, b.clone(), b.bytes());
+            return Ok(Outcome { name: asset.name.clone(), built: b, cached: true, parts_built: 0, parts_cached: asset.parts.len(), ms: ms(t), at: None });
+        }
         let fine: Vec<Option<(crate::recipe::Shape, Option<u32>)>> = asset.parts.iter().map(|p| crate::sculpt::fine(&p.shape)).collect();
         let mut parts: Vec<Option<Arc<Mesh>>> = {
             let mut lru = self.cache.parts.lock().unwrap_or_else(|e| e.into_inner());
@@ -772,13 +856,20 @@ impl Engine {
         let made: Vec<(usize, Arc<Mesh>)> = missing.par_iter().map(|&i| {
             let p = &asset.parts[i];
             let [s, n] = slot_of(&mats, p);
+            // What took long the last time lies on disk.
+            if let Some(m) = self.cache.disk.as_deref().and_then(|d| crate::shelf::mesh(d, &keys[i])) { return Ok((i, Arc::new(m))) }
+            let from = Instant::now();
+            let keep = |m: Mesh| {
+                if let Some(d) = self.cache.disk.as_deref().filter(|_| from.elapsed() >= crate::shelf::LONG) { crate::shelf::put_mesh(d, &keys[i], &m) }
+                m
+            };
             if let Some((shape, _)) = &fine[i] {
                 // A sculpted one is made whole here; what the game gets of it is thinned below.
                 let own = crate::shapes::shape_mesh(shape, files).map_err(|message| RecipeError { at: p.span.clone(), message, fix: None })?;
-                return Ok((i, Arc::new(own)));
+                return Ok((i, Arc::new(keep(own))));
             }
             // A solid that cannot be made is the recipe line's fault, said there.
-            part_mesh(p, &asset.name, i as u32, s, n, files).map(|m| (i, Arc::new(m))).map_err(|message| RecipeError { at: p.span.clone(), message, fix: None })
+            part_mesh(p, &asset.name, i as u32, s, n, files).map(|m| (i, Arc::new(keep(m)))).map_err(|message| RecipeError { at: p.span.clone(), message, fix: None })
         }).collect::<Result<_, _>>()?;
         {
             let mut lru = self.cache.parts.lock().unwrap_or_else(|e| e.into_inner());
@@ -841,7 +932,6 @@ impl Engine {
                 f
             }
         };
-        let worn = crate::tex::stuff::worn(&asset.name, asset.texture.as_ref(), &asset.stuffs);
         let mut lods = Vec::new();
         let faces = finished.mesh.faces();
         let auto = done.lods == [0.];
@@ -905,6 +995,8 @@ impl Engine {
         }
         let built = Arc::new(Built { lods, pieces, cloth, ..whole(key, finished, &worn) });
         self.cache.assets.lock().unwrap_or_else(|e| e.into_inner()).put(key, built.clone(), built.bytes());
+        if let Some(d) = kept.filter(|_| t.elapsed() >= crate::shelf::LONG) { crate::shelf::put_built(d, &built) }
+        self.was_slow(&asset.name, t);
         Ok(Outcome { name: asset.name.clone(), built, cached: false, parts_built: missing.len(), parts_cached: asset.parts.len() - missing.len(), ms: ms(t), at: None })
     }
 

@@ -61,6 +61,27 @@ fn fingers(f: &Figure, pose: &[relay_art::rig::math::Trs], side: &str, on: &str)
 }
 
 #[test]
+fn what_is_in_a_slim_handle_is_known_however_it_lies() {
+    use relay_art::rig::math::{axis, norm, qmul, turn};
+    let (n, round, half) = (48u32, 0.014f32, 0.1f32);
+    let at = |i: u32, z: f32| { let a = i as f32 / n as f32 * std::f32::consts::TAU; [round * a.cos(), round * a.sin(), z] };
+    let mut pts: Vec<V3> = (0..n).flat_map(|i| [at(i, -half), at(i, half)]).collect();
+    pts.extend([[0., 0., -half], [0., 0., half]]);
+    let tris: Vec<[u32; 3]> = (0..n).flat_map(|i| { let (a, b) = (2 * i, 2 * ((i + 1) % n)); [[a, b, b + 1], [a, b + 1, a + 1], [2 * n, b, a], [2 * n + 1, a + 1, b + 1]] }).collect();
+    for k in 0..60 {
+        let q = norm(qmul(axis([1., 0., 0.], k as f32 * 0.7), axis([0., 0.6, 0.8], k as f32 * 1.19)));
+        let t = relay_art::rig::grip::Thing::new(&relay_mesh::Mesh::from_triangles(pts.iter().map(|p| turn(q, *p)).collect(), &tris)).unwrap();
+        for i in 0..24 {
+            let (a, z) = (i as f32 * 0.55, -0.05 + i as f32 * 0.004);
+            for (r, want) in [(0.010, -0.004), (0.018, 0.004)] {
+                let d = t.far(turn(q, [r * a.cos(), r * a.sin(), z]), 0.03).unwrap();
+                assert!((d - want).abs() < 2e-4, "turned {k}: {r} from its middle is told to be {d} off its face");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_hand_closes_on_what_it_holds_and_keeps_it() {
     let f = one(&format!("{SWORD}f.clip('Idle', loop=True).idle(2)\nf.clip('Walk', loop=True).walk(1.4)\nf.clip('Cut').strike('slash')\n"));
     let c = clip(&f, "Idle");

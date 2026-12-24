@@ -114,7 +114,7 @@ fn fluted(w: &Way, r: f32, h: f32, n: usize, cut: f32, sharp: bool) -> Vec<V3> {
 
 impl Gauge {
     pub fn mats(&self) -> &'static [&'static str] {
-        match self { Gauge::Dial { .. } => &["Case", "Face", "Ink", "Needle", "Glass"], Gauge::Knob { .. } => &["Knob", "White"], Gauge::Switch { .. } => &["Steel", "White"] }
+        match self { Gauge::Dial { .. } => &["Case", "Face", "Ink", "Needle", "Glass"], Gauge::Knob { .. } => &["Knob", "White"], Gauge::Switch { name, .. } => if name.is_empty() { &["Steel"] } else { &["Steel", "White"] } }
     }
 
     pub fn parts(&self) -> Vec<Skin> {

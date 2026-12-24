@@ -44,6 +44,9 @@ pub struct Film {
     pub color: Vec<V3>,
     pub normal: Vec<V3>,
     pub dull: Vec<f32>,
+    /// The way hair goes there in the picture, twice as far round ([`Eye::along`]): the shorter, the less of it is hair
+    /// and the less of that goes one way.
+    pub hair: Vec<[f32; 2]>,
     pub glow: Vec<V3>,
     /// How unsure the colour, the way and how much is clear are: glass shows many things at one pixel.
     pub unsure: Vec<[f32; 3]>,
@@ -61,6 +64,10 @@ pub struct Film {
     pub late: bool,
     /// Of every pixel so far: samples, error squared, and how many they are.
     sums: [f64; 3],
+    /// Seconds of all threads that went on what the eye met: of each material's place in the scene, nothing first.
+    pub spent: Vec<f64>,
+    /// Seconds by the clock spent on paths, and on cleaning.
+    pub took: [f64; 2],
 }
 
 #[derive(Clone, Copy, Default)]
@@ -73,6 +80,7 @@ struct Sum {
     color: V3,
     normal: V3,
     dull: f32,
+    hair: [f32; 2],
     glow: V3,
     air: V3,
     veil: f32,
@@ -90,6 +98,8 @@ struct Tile {
     wide: usize,
     px: Vec<Sum>,
     error: f32,
+    /// Seconds by what the eye met.
+    spent: Vec<(u32, f64)>,
 }
 
 #[inline]
@@ -140,6 +150,8 @@ impl Tile {
         let ([w, h], moves) = (shot.size.map(|s| s as f32), scene.moves() || eye.goes.is_some());
         for (i, s) in self.px.iter_mut().enumerate() {
             let (x, y) = ((self.x + i % self.wide) as u32, (self.y + i / self.wide) as u32);
+            if s.n >= s.want { continue }
+            let (from, mut of) = (Instant::now(), 0);
             for k in s.n..s.want {
                 let mut r = Sampler::new(x, y, shot.seed, k);
                 if moves {
@@ -149,9 +161,13 @@ impl Tile {
                 let (px, py) = ((x as f32 + 0.5 + tent(a)) / w, (y as f32 + 0.5 + tent(b)) / h);
                 let (o, d) = eye.ray_at(px, py, r.when, || r.two());
                 let got = if scene.glows.is_some() && eye.lens > 0. { scene.path_by(o, d, eye.ray_at(px, py, r.when, || [0.; 2]), &shot.rules, &mut r) } else { scene.path(o, d, &shot.rules, &mut r) };
+                if got.hair != [0.; 3] { let [a, b] = eye.along(got.hair, d); s.hair = [s.hair[0] + a, s.hair[1] + b] }
+                of = got.of;
                 s.add(got, shot.exposure);
             }
             s.n = s.want;
+            let went = from.elapsed().as_secs_f64();
+            match self.spent.iter_mut().find(|x| x.0 == of) { Some(x) => x.1 += went, None => self.spent.push((of, went)) }
         }
         // One pixel's own guess at its noise is itself noisy: those round it have their say.
         let high = self.px.len() / self.wide;
@@ -288,7 +304,9 @@ pub fn by_bands(scene: &Scene, eye: &Eye, shot: &Shot, glow: bool, rows: usize) 
             let now = Instant::now();
             now + u.saturating_duration_since(now).mul_f64((next - end) as f64 / (h - end) as f64)
         });
+        let begun = Instant::now();
         raw.sample(scene, eye, shot, next - end, until);
+        raw.took[0] += begun.elapsed().as_secs_f64();
         end = next;
         let done = out.size[1];
         let sure = if end == h { h } else if shot.clean { end.saturating_sub(MARGIN) } else { end };
@@ -296,7 +314,9 @@ pub fn by_bands(scene: &Scene, eye: &Eye, shot: &Shot, glow: bool, rows: usize) 
             continue;
         }
         let part = done - from..sure - from;
+        let begun = Instant::now();
         let clean = shot.clean.then(|| raw.cleaned());
+        raw.took[1] += begun.elapsed().as_secs_f64();
         let (light, clear, shade) = clean.as_ref().map_or((&raw.light, &raw.clear, &raw.shade), |c| (&c.0, &c.1, &c.2));
         let px = part.start * w..part.end * w;
         out.light.extend_from_slice(&light[px.clone()]);
@@ -334,10 +354,10 @@ impl Film {
         Film { size, light, clear, shade, subject, glow, mean: (sums[0] / n) as f32, top, noise, worst, done, late, ..Film::empty(size[0]) }
     }
 
-    fn empty(wide: usize) -> Film {
+    pub(super) fn empty(wide: usize) -> Film {
         Film {
-            size: [wide, 0], light: Vec::new(), spread: Vec::new(), clear: Vec::new(), subject: Vec::new(), shade: Vec::new(), doubt: Vec::new(), color: Vec::new(), normal: Vec::new(), dull: Vec::new(), glow: Vec::new(), unsure: Vec::new(), air: Vec::new(), veil: Vec::new(),
-            mean: 0., top: 0, noise: 0., worst: (0., [0, 0]), done: true, late: false, sums: [0.; 3],
+            size: [wide, 0], light: Vec::new(), spread: Vec::new(), clear: Vec::new(), subject: Vec::new(), shade: Vec::new(), doubt: Vec::new(), color: Vec::new(), normal: Vec::new(), dull: Vec::new(), hair: Vec::new(), glow: Vec::new(), unsure: Vec::new(), air: Vec::new(), veil: Vec::new(),
+            mean: 0., top: 0, noise: 0., worst: (0., [0, 0]), done: true, late: false, sums: [0.; 3], spent: Vec::new(), took: [0.; 2],
         }
     }
 
@@ -353,6 +373,7 @@ impl Film {
         self.color.drain(..n);
         self.normal.drain(..n);
         self.dull.drain(..n);
+        self.hair.drain(..n);
         self.glow.drain(..n);
         self.unsure.drain(..n);
         self.air.drain(..n);
@@ -369,7 +390,7 @@ impl Film {
         let mut tiles: Vec<Tile> = (0..rows.div_ceil(TILE) * across).map(|i| {
             let (x, y) = (i % across * TILE, i / across * TILE);
             let (wide, high) = (TILE.min(w - x), TILE.min(rows - y));
-            Tile { x, y: top + y, wide, px: vec![Sum { want: most.min(FIRST), ..Default::default() }; wide * high], error: 1. }
+            Tile { x, y: top + y, wide, px: vec![Sum { want: most.min(FIRST), ..Default::default() }; wide * high], error: 1., spent: Vec::new() }
         }).collect();
         let mut first = true;
         while tiles.iter().any(|t| t.error > 0.) {
@@ -396,11 +417,16 @@ impl Film {
         self.color.resize(old + n, [0.; 3]);
         self.normal.resize(old + n, [0.; 3]);
         self.dull.resize(old + n, 0.);
+        self.hair.resize(old + n, [0.; 2]);
         self.glow.resize(old + n, [0.; 3]);
         self.unsure.resize(old + n, [0.; 3]);
         self.air.resize(old + n, [0.; 3]);
         self.veil.resize(old + n, 1.);
         for t in tiles {
+            for (of, went) in &t.spent {
+                if self.spent.len() <= *of as usize { self.spent.resize(*of as usize + 1, 0.) }
+                self.spent[*of as usize] += went;
+            }
             // The worst quarter of a tile speaks for it: a speck in a corner is not lost in the rest.
             let high = t.px.len() / t.wide;
             let mut part = [(0f32, 0f32); 4];
@@ -416,6 +442,7 @@ impl Film {
                 self.color[at] = mul(s.color, k);
                 self.normal[at] = mul(s.normal, k);
                 self.dull[at] = s.dull * k;
+                self.hair[at] = s.hair.map(|x| x * k);
                 self.glow[at] = mul(s.glow, k);
                 self.air[at] = mul(s.air, k);
                 self.veil[at] = if s.clear > 0. { s.veil / s.clear } else { 1. };
@@ -453,7 +480,9 @@ impl Sure<'_> {
         let far = |a: V3, b: V3| (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2);
         let (a, b, f) = (self.unsure[i], self.unsure[j], self.film);
         let over = |d: f32, k: usize| (d - 4. * (a[k] + b[k])).max(0.);
-        over(far(f.normal[i], f.normal[j]), 1) * 24. + over(far(self.color[i], self.color[j]), 0) * 60. + over((f.clear[i] - f.clear[j]).powi(2), 2) * 60.
+        // Hair is not like what it hangs before, nor like hair that crosses it.
+        let ([c, d], [g, h]) = (f.hair[i], f.hair[j]);
+        over(far(f.normal[i], f.normal[j]), 1) * 24. + over(far(self.color[i], self.color[j]), 0) * 60. + over((f.clear[i] - f.clear[j]).powi(2), 2) * 60. + ((c - g).powi(2) + (d - h).powi(2)) * 4.
     }
 }
 
@@ -485,7 +514,14 @@ impl Film {
             let (x, y) = (i % w, i / w);
             let mut near = [0f32; 8];
             let mut k = 0;
-            for dy in -1i32..=1 {
+            let strand = self.strand(i);
+            if let Some(way) = strand {
+                // A hair is as bright as itself further on, not as the next one.
+                for o in [-4, -3, -2, -1, 1, 2, 3, 4] {
+                    if let Some(j) = self.on(i, way, o) { near[k] = bright(&light[j], base[i]); k += 1 }
+                }
+            }
+            for dy in (-1i32..=1).filter(|_| strand.is_none()) {
                 for dx in -1i32..=1 {
                     let (qx, qy) = (x as i32 + dx, y as i32 + dy);
                     if (dx != 0 || dy != 0) && qx >= 0 && qy >= 0 && (qx as usize) < w && (qy as usize) < h {
@@ -536,7 +572,9 @@ impl Film {
                 let floor = self.shade[i][1] > 0.;
                 let (mut sum, mut all) = ([0f32; 5], 0f32);
                 let (mut dark, mut darks) = ([0f32; 2], 0f32);
-                self.round(i, 2, step, |j, k| {
+                let strand = self.strand(i);
+                if strand.is_some() && level > 3 { return (p, shade[i]) }
+                self.along(i, strand, step, |j, k| {
                     if floor && self.shade[j][1] > 0. {
                         let d = (shade[i][0] - shade[j][0]).abs() / (3. * near[i][1].min(near[j][1] * 4.).sqrt() + 0.003);
                         let s = k * (-d).exp();
@@ -580,8 +618,9 @@ impl Film {
         (0..light.len()).into_par_iter().map(|i| {
             let (x, y) = (i as i32 % w, i as i32 / w);
             let (own, bright) = (leans(i), light[i]);
+            let dim = lum([bright[0], bright[1], bright[2]]) + 1e-6;
             // Not on an edge against nothing: how much light is there goes by how much of the thing is.
-            if self.clear[i] > 0.01 { return [0.; 3] }
+            if self.clear[i] > 0.01 || self.strand(i).is_some() { return [0.; 3] }
             // Everything from the pixel's own, so that small differences keep their digits.
             let (mut all, mut luck) = (1f32, bright[4]);
             let (mut f, mut l, mut ff, mut fl) = ([0f32; 4], [0f32; 3], [[0f32; 4]; 4], [[0f32; 3]; 4]);
@@ -592,6 +631,9 @@ impl Film {
                 if self.clear[j] > 0.01 { continue }
                 let k = (-sure.apart(i, j)).exp();
                 if k < 0.01 { continue }
+                // A lamp mirrored near by is no measure of how a place leans: what is far brighter than it has little to say.
+                let much = lum([light[j][0], light[j][1], light[j][2]]) / (4. * dim).max(1e-9);
+                let k = if much > 1. { k / (much * much) } else { k };
                 let (g, q, q4) = (leans(j), light[j], light[j][4]);
                 let (g, q): ([f32; 4], [f32; 3]) = (std::array::from_fn(|c| g[c] - own[c]), std::array::from_fn(|c| q[c] - bright[c]));
                 (all, luck) = (all + k, luck + q4 * k);
@@ -628,6 +670,28 @@ impl Film {
                 (-dot4(s, f)).clamp(-l[c] - luck, -l[c] + luck)
             })
         }).collect()
+    }
+
+    /// The way hair goes at a pixel that is mostly hair of one way.
+    fn strand(&self, i: usize) -> Option<[f32; 2]> {
+        let [a, b] = self.hair[i];
+        let all = (a * a + b * b).sqrt();
+        (all > 0.35).then(|| { let x = ((1. + a / all) / 2.).max(0.).sqrt(); [x, ((1. - a / all) / 2.).max(0.).sqrt().copysign(b)] })
+    }
+
+    /// The pixel so many further on along a hair.
+    fn on(&self, i: usize, way: [f32; 2], by: i32) -> Option<usize> {
+        let [w, h] = self.size.map(|s| s as i32);
+        let off = |k: usize| (way[k] * by as f32 + 0.5).floor() as i32;
+        let (x, y) = (i as i32 % w + off(0), i as i32 / w + off(1));
+        (x >= 0 && y >= 0 && x < w && y < h).then(|| (y * w + x) as usize)
+    }
+
+    /// The pixels noise is evened out with: those round one, or of hair only those along it. Across it each pixel is
+    /// other hairs, and a picture without them is one of felt.
+    fn along(&self, i: usize, strand: Option<[f32; 2]>, step: i32, mut each: impl FnMut(usize, f32)) {
+        let Some(way) = strand else { return self.round(i, 2, step, each) };
+        for (o, k) in [(-2, 0.0625), (-1, 0.25), (0, 0.375), (1, 0.25), (2, 0.0625)] { if let Some(j) = self.on(i, way, o * step) { each(j, k) } }
     }
 
     /// The pixels round one, `reach` each way and `step` apart, each with its part of a bell.

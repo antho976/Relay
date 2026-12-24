@@ -559,10 +559,12 @@ fn mouth(s: &mut Skin, f: &Face, marks: &mut Marks) {
 pub const IRIS: f32 = 0.50;
 
 /// A ball for the left eye, its pole ahead so that iris and pupil lie in rings; its hidden back is left out.
-pub fn eye(f: &Face) -> Skin {
+/// `fine`: 0 in the smallest figure, 1 where triangles are plenty.
+pub fn eye(f: &Face, fine: f32) -> Skin {
     // The clear front of the eye is a smaller ball that stands out of the white.
     let out = |a: f32| 1. + 0.052 * (1. - (a / 0.60).powi(2)).max(0.).powf(1.35);
-    rings(f.eye, f.ball, 24, &[0.10, 0.21, 0.32, 0.42, 0.50, 0.58, 0.70, 0.92, 1.25, 1.7], &out)
+    let rows: &[f32] = if fine < 0.5 { &[0.16, 0.34, IRIS, 0.70, 1.10, 1.7] } else { &[0.10, 0.21, 0.32, 0.42, IRIS, 0.58, 0.70, 0.92, 1.25, 1.7] };
+    rings(f.eye, f.ball, 12 + 2 * (6. * fine) as usize, rows, &out)
 }
 
 /// An eyeball of half size `big` at `at`, its clear front toward -y.
@@ -679,9 +681,9 @@ pub fn brow_and_lash(f: &Face, field: &Field, masc: f32, rim: &[V3]) -> (Skin, S
 }
 
 /// The left halves of both rows of teeth, and of the tongue. Lower ones go with the jaw.
-pub fn teeth(f: &Face) -> (Skin, Skin, Skin) {
+pub fn teeth(f: &Face, fine: f32) -> (Skin, Skin, Skin) {
     let row = |low: bool| -> Skin {
-        let n = 12;
+        let n = 6 + (6. * fine) as usize;
         let (mut line, mut up, mut out, mut wide, mut thick) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let half = f.mouth[0][0] / f.cm * 0.92;
         for i in 0..=n {
@@ -720,7 +722,7 @@ pub fn teeth(f: &Face) -> (Skin, Skin, Skin) {
     };
     // The tongue: a flat half egg.
     let mut t = Skin::default();
-    let (n, m) = (6u32, 8u32);
+    let (n, m) = if fine < 0.5 { (4u32, 4u32) } else { (6, 8) };
     let mid = add(f.mouth[1], [0., 3.5 * f.cm, -0.95 * f.cm]);
     for i in 0..=n {
         let a = i as f32 / n as f32 * std::f32::consts::PI;

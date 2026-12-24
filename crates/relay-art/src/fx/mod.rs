@@ -17,6 +17,7 @@ pub mod noise;
 mod orb;
 mod ring;
 pub mod water;
+pub mod blast;
 
 pub use ask::{Facing, FxAsk, Kind, Said};
 pub use glow::{Glow, Glows, Line};
@@ -44,6 +45,8 @@ In the air, lit by the picture's light: they fill it, near ones soft, and fall a
            at= wide=2.5: only so far round a place   color= autumn green blossom rose white crow grey or "#rrggbb"   loop=8
 leaves petals feathers ash snow rain dust
 splash     a crown of water that rises, falls, a jet, drops, rings: at= (else at the feet)  size=.5: the crown's width  rings=3 (0: none)
+explosion  a fireball that turns to smoke, a flash, sparks, pieces that trail smoke, dust off the ground: at= (else on the ground)
+           size=3: how wide it gets  many= (pieces) sparks= dust= (0: in the air) smoke= wind=[x,y,z]  a still shows its best moment
 water      a ribbon of water along path=[p, q, ..] or at= to=: (else winds round what is there)  size=.07: how thick  twist= sparks= (drops)
 All: size= metres (orb, ring, shield: across; beam, stream: how wide; lightning: .04)   at=, to=: [x, y, z], a bone, "hand_r+0,0,.2", a
   material, a thing; off=[x, y, z] from there   mood= calm alive wild   speed= sparks= many= ..: times the usual   seed=
@@ -63,7 +66,7 @@ render("Orb", of="Orb", size=[600, 600], light="none", background="#050304")
 "##;
 
 /// Raised when what an effect looks like changes, so that kept pictures of it are drawn anew.
-pub const MADE_BY: &str = "fx 3";
+pub const MADE_BY: &str = "fx 4";
 
 /// Where an effect is at one moment of a picture.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -139,6 +142,9 @@ impl Now<'_> {
     }
 
     pub fn made(&self) -> Glow {
+        if self.ask.kind == Kind::Splash {
+            return Glow { lines: water::spray(self), open: self.open, ..Glow::default() };
+        }
         if flying::small(self.ask.kind) {
             return Glow { lines: flying::flecks(self), open: self.open, ..Glow::default() };
         }
@@ -152,18 +158,22 @@ impl Now<'_> {
             Kind::Shield => ring::shield(self),
             Kind::Aura => aura::aura(self),
             Kind::Flame => flame::flame(self),
+            Kind::Explosion => blast::blast(self),
             // Of faces, or flecks.
             _ => Glow::default(),
         };
         let k = self.ask.glow / self.exposure;
-        g.lines.iter_mut().flatten().for_each(|l| l.c = l.c.map(|c| c.map(|x| x * k)));
+        // What is lit is no brighter for how bright its lights are.
+        g.lines.iter_mut().flatten().filter(|l| l.hides == 0.).for_each(|l| l.c = l.c.map(|c| c.map(|x| x * k)));
         g.balls.iter_mut().for_each(|b| {
             let paint = b.paint.clone();
             b.paint = std::sync::Arc::new(move |p| { let c = paint(p); [c[0] * k, c[1] * k, c[2] * k, c[3]] });
+            if let Some(o) = &mut b.own { o.by *= k }
         });
         g.mists.iter_mut().for_each(|m| m.glow *= k);
+        g.fires.iter_mut().for_each(|f| f.1 = f.1.map(|x| x * k));
         // What is too bright to look at is shown no brighter than white; what it lights knows how bright it is.
-        (g.cast, g.open) = (self.ask.light * match self.ask.kind { Kind::Orb => 6., Kind::Flame => 30., _ => 2. }, self.open);
+        (g.cast, g.open) = (self.ask.light * match self.ask.kind { Kind::Orb => 6., Kind::Flame => self.ask.like.casts, Kind::Explosion => 18., _ => 2. }, self.open);
         g
     }
 }

@@ -75,9 +75,11 @@ material("Veil", like="veil")              # a ready one; anything said besides 
 material("Rune", glow="#ff9a30", power=8)  # power: 1 is white paper in full light, 6 to 20 shines in a dark hall
 like      cloth: veil gauze (seen through) silk satin velvet wool (a sheen) lace leaf (cut by the picture's alpha)
           clear: glass frosted water ice gem   light in it: skin wax marble jade pearl   coat: lacquer varnish   light: ember neon lamp
-leaves: foliage needles petals (light comes through them; each leaf its own shade)   through 0..1   other= the shade some of them have
+leaves: foliage needles petals straw (light comes through them; each leaf its own shade)   through 0..1   other= the shade some of them have
+  a crown is deeper and redder than its one leaf, most of all against a low sun: gold is "#ffe27a", not "#ffcf3f"
+plain, for a part with no picture of its own: steel iron brass leather linen hemp bakelite enamel ink wood feather
 sheer     0..1 seen through straight on, less from the side; light behind it shows in it. For cloth, never for glass.
-glass     1, with ior and depth (metres till it has its colour)      soft   metres light wanders under it: skin .004, wax .014
+glass     1, with ior and depth (metres till it has its colour; 0: a pane, flat and thin)      soft   metres light wanders under it: skin .004, wax .014
 sheen     0..1 bright at its edge, sheen_color     coat 0..1, coat_rough     cut .5: gone where alpha is less
 color rough metal   for what texture() does not paint (else its pictures count)     two_sided   on for sheer and cut
 Painted too: keep it in texture(mats=). One that is sheer, glass, soft, coated, sheened or cut gets a set of its own by itself.
@@ -103,7 +105,7 @@ material("Lace", like="lace")
 "##;
 
 /// Ready ones: what `like=` may be.
-pub const KINDS: &[&str] = &["veil", "gauze", "silk", "satin", "velvet", "wool", "lace", "leaf", "foliage", "needles", "petals", "glass", "frosted", "water", "ice", "gem", "skin", "wax", "marble", "jade", "lacquer", "varnish", "pearl", "ember", "neon", "lamp", "steel", "iron", "brass", "leather", "linen", "bakelite", "enamel", "ink", "wood", "feather"];
+pub const KINDS: &[&str] = &["veil", "gauze", "silk", "satin", "velvet", "wool", "lace", "leaf", "foliage", "needles", "petals", "straw", "hemp", "glass", "frosted", "water", "ice", "gem", "skin", "wax", "marble", "jade", "lacquer", "varnish", "pearl", "ember", "neon", "lamp", "steel", "iron", "brass", "leather", "linen", "bakelite", "enamel", "ink", "wood", "feather"];
 
 impl Stuff {
     pub fn like(kind: &str) -> Option<Stuff> {
@@ -118,9 +120,11 @@ impl Stuff {
             "wool" => Stuff { rough: Some(1.), sheen: 0.5, two_sided: Some(true), ..s },
             "lace" => Stuff { rough: Some(0.8), cut: Some(0.5), ..s },
             "leaf" => Stuff { rough: Some(0.55), cut: Some(0.5), soft: 0.001, ..s },
-            "foliage" => Stuff { color: c(0.105, 0.150, 0.018), other: c(0.165, 0.185, 0.026), rough: Some(0.5), through: 0.45, ..s },
-            "needles" => Stuff { color: c(0.042, 0.080, 0.022), other: c(0.085, 0.115, 0.025), rough: Some(0.55), through: 0.30, ..s },
+            "foliage" => Stuff { color: c(0.150, 0.218, 0.028), other: c(0.240, 0.265, 0.038), rough: Some(0.5), through: 0.55, ..s },
+            "needles" => Stuff { color: c(0.062, 0.112, 0.032), other: c(0.120, 0.158, 0.038), rough: Some(0.55), through: 0.30, ..s },
             "petals" => Stuff { color: c(0.10, 0.16, 0.62), other: c(0.24, 0.28, 0.80), rough: Some(0.6), through: 0.40, ..s },
+            "straw" => Stuff { color: c(0.360, 0.262, 0.110), other: c(0.520, 0.410, 0.215), rough: Some(0.7), through: 0.35, ..s },
+            "hemp" => Stuff { color: c(0.235, 0.165, 0.085), rough: Some(0.95), sheen: 0.2, ..s },
             "glass" => Stuff { color: c(1., 1., 1.), rough: Some(0.), glass: 1., ior: Some(1.5), ..s },
             "frosted" => Stuff { color: c(1., 1., 1.), rough: Some(0.4), glass: 1., ior: Some(1.5), ..s },
             "water" => Stuff { color: c(0.55, 0.80, 0.82), rough: Some(0.), glass: 1., ior: Some(1.33), depth: Some(1.5), ..s },
@@ -186,7 +190,7 @@ impl Stuff {
             // What is not said is what the name says, as in a picture of it.
             let (c, rough, metal) = self.guess();
             // Glass that has its colour by depth is clear at its face.
-            let [cr, cg, cb] = three(if self.glass > 0. && self.depth.is_some() { [1.; 3] } else { c });
+            let [cr, cg, cb] = three(if self.glass > 0. && self.depth.is_some_and(|d| d > 0.) { [1.; 3] } else { c });
             m["pbrMetallicRoughness"] = json!({
                 "baseColorFactor": [cr, cg, cb, there],
                 "metallicFactor": r(metal),
@@ -218,7 +222,9 @@ impl Stuff {
         }
         if self.glass > 0. {
             ext.insert("KHR_materials_transmission".into(), json!({"transmissionFactor": r(self.glass)}));
-            if let Some(d) = self.depth {
+            // Of no depth it is a pane: light goes straight through.
+            if self.depth == Some(0.) {
+            } else if let Some(d) = self.depth {
                 ext.insert("KHR_materials_volume".into(), json!({"thicknessFactor": r(d.min(0.05)), "attenuationDistance": r(d), "attenuationColor": three(self.color.unwrap_or([1.; 3]))}));
             } else {
                 ext.insert("KHR_materials_volume".into(), json!({"thicknessFactor": 0.01}));
@@ -442,7 +448,10 @@ pub fn dressed(glb: Vec<u8>, stuffs: &[Stuff]) -> Vec<u8> {
     if !said.contains(&true) {
         return glb;
     }
-    uncoloured(&mut doc);
+    let mut take = |k: &str| match doc[k].take() { Value::Array(a) => a, _ => Vec::new() };
+    let (mut accessors, mut views) = (take("accessors"), take("bufferViews"));
+    uncoloured(&mut doc, &mut accessors, &mut views);
+    (doc["accessors"], doc["bufferViews"]) = (json!(accessors), json!(views));
     listed(&mut doc);
     let mut text = serde_json::to_vec(&doc).expect("json");
     while !text.len().is_multiple_of(4) {
@@ -465,22 +474,34 @@ pub fn is_said(m: &Value) -> bool {
 
 /// glTF multiplies a material's colour by the vertex colour, and ours holds wear and dirt: what has a
 /// colour of its own does without. Where it is read all the same (a leaf's own shade and its wind, how wet a land is)
-/// it goes by a name of its own, which no viewer lays on.
-pub fn uncoloured(doc: &mut Value) {
+/// it goes as two more pairs of UVs, which no viewer lays on and no engine takes for a colour to bend: Unreal
+/// keeps a mesh's colours as sRGB. They are the same bytes, looked at by twos.
+pub fn uncoloured(doc: &mut Value, accessors: &mut Vec<Value>, views: &mut [Value]) {
     let said: Vec<bool> = doc["materials"].as_array().into_iter().flatten().map(is_said).collect();
     let read: Vec<bool> = doc["materials"].as_array().into_iter().flatten().map(|m| m["extras"]["relay"]["marks"] == true).collect();
+    let mut twos: Vec<(u64, usize)> = Vec::new();
     for p in doc["meshes"].as_array_mut().into_iter().flatten().flat_map(|m| m["primitives"].as_array_mut().into_iter().flatten()) {
-        if p["material"].as_u64().is_some_and(|i| said.get(i as usize) == Some(&true)) {
-            let keep = p["material"].as_u64().is_some_and(|i| read.get(i as usize) == Some(&true));
-            if let Some(a) = p["attributes"].as_object_mut() {
-                if let Some(c) = a.remove("COLOR_0").filter(|_| keep) { a.insert(MARKS.into(), c); }
+        let Some(m) = p["material"].as_u64().map(|i| i as usize).filter(|i| said.get(*i) == Some(&true)) else { continue };
+        let Some(a) = p["attributes"].as_object_mut() else { continue };
+        let Some(c) = a.remove("COLOR_0").and_then(|c| c.as_u64()).filter(|_| read[m]) else { continue };
+        let first = twos.iter().find(|t| t.0 == c).map(|t| t.1).unwrap_or_else(|| {
+            let of = accessors[c as usize].clone();
+            views[of["bufferView"].as_u64().unwrap_or(0) as usize]["byteStride"] = json!(4);
+            for k in 0..2 {
+                let mut two = of.clone();
+                two["type"] = json!("VEC2");
+                if k == 1 { two["byteOffset"] = json!(of["byteOffset"].as_u64().unwrap_or(0) + 2) }
+                accessors.push(two);
             }
-        }
+            twos.push((c, accessors.len() - 2));
+            accessors.len() - 2
+        });
+        for (k, name) in MARKS.iter().enumerate() { a.insert((*name).into(), json!(first + k)); }
     }
 }
 
-/// What a point's colour is called in a file where it is no colour.
-pub const MARKS: &str = "_MARKS";
+/// Where a point's colour stands in a file when it is no colour: red and green, then blue and how it moves.
+pub const MARKS: [&str; 2] = ["TEXCOORD_1", "TEXCOORD_2"];
 
 /// glTF wants the extensions a file uses named at its top.
 pub fn listed(doc: &mut Value) {

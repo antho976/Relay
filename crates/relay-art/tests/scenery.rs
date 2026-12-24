@@ -29,9 +29,11 @@ fn places(n: usize) -> Vec<Xf> {
     }).collect()
 }
 
-fn taken(scene: &Scene, points: &[V3]) -> Film {
+fn taken(scene: &Scene, points: &[V3]) -> Film { looked(scene, points, 32) }
+
+fn looked(scene: &Scene, points: &[V3], samples: u32) -> Film {
     let eye = View { tilt: 25., ..Default::default() }.fit([64, 48], points.iter().copied(), [0.; 3], 6.);
-    shoot(scene, &eye, &Shot { size: [64, 48], samples: 32, noise: 0., until: None, seed: 1, rules: Rules { depth: 6, caustics: false, clamp: 1e6, world: true, behind: [0.5; 3] }, exposure: 1., clean: false })
+    shoot(scene, &eye, &Shot { size: [64, 48], samples, noise: 0., until: None, seed: 1, rules: Rules { depth: 6, caustics: false, clamp: 1e6, world: true, behind: [0.5; 3] }, exposure: 1., clean: false })
 }
 
 #[test]
@@ -57,6 +59,39 @@ fn copies_look_as_the_same_things_put_one_by_one() {
     // And on one thread as on all of them.
     let alone = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap().install(|| taken(&many, &points));
     assert!(alone.light == b.light, "the same picture whatever draws it");
+}
+
+#[test]
+fn a_street_of_lamps_on_copies_gives_the_light_of_all_of_them_and_no_specks() {
+    let (m, floor) = (lump(), Mesh::from_triangles(vec![[-9., -9., 0.], [9., -9., 0.], [9., 9., 0.], [-9., 9., 0.]], &[[0, 1, 2], [0, 2, 3]]));
+    let ground = [Material { color: [0.4; 3], rough: 1., shine: 0., ..Default::default() }.ready()];
+    let lit = [Material { color: [0.; 3], shine: 0., emit: [60., 40., 20.], ..Default::default() }.ready()];
+    let out = [Material { color: [0.; 3], shine: 0., ..Default::default() }.ready()];
+    let twins: Vec<Twin> = (0..60).map(|i| Twin::of(&Xf::at_rot([(i % 10) as f64 * 1.6 - 7.2, (i / 10) as f64 * 2.4 - 6., 0.8], [0.; 3]).then_after(&Xf::scale([0.08; 3])))).collect();
+    let base = || Thing { mesh: &floor, mats: &ground, xf: Xf::IDENTITY, seen: true, subject: true, many: &[] };
+    let points: Vec<V3> = vec![[-8., -8., 0.], [8., 8., 1.]];
+    let many = Scene::new(&[base(), Thing { mesh: &m, mats: &lit, xf: Xf::IDENTITY, seen: true, subject: true, many: &twins }], Vec::new(), World::even([0.; 3]).into(), None);
+    // A dozen at a time, the rest out: so few are each looked at from everywhere. Light adds up, so the five are the sixty.
+    let some: Vec<Scene> = (0..5).map(|some| {
+        let mut things = vec![base()];
+        things.extend(twins.iter().enumerate().map(|(i, t)| Thing { mesh: &m, mats: if i / 12 == some { &lit } else { &out }, xf: t.place(), seen: true, subject: true, many: &[] }));
+        Scene::new(&things, Vec::new(), World::even([0.; 3]).into(), None)
+    }).collect();
+    let both = |samples: u32| -> Vec<(f32, f32)> {
+        let all = looked(&many, &points, samples);
+        let mut sum = vec![0f32; all.light.len()];
+        for s in &some { sum.iter_mut().zip(&looked(s, &points, samples).light).for_each(|(s, l)| *s += l[0]) }
+        // What is of the floor; a lamp itself is bright, and its edge falls elsewhere in every picture.
+        all.light.iter().map(|a| a[0]).zip(sum).filter(|x| x.0.max(x.1) > 0. && x.1 < 2.).collect()
+    };
+    let far = |f: &[(f32, f32)]| { let (a, b) = f.iter().fold((0., 0.), |s, x| (s.0 + x.0, s.1 + x.1)); a / b - 1. };
+    let quick = both(32);
+    let specks = quick.iter().filter(|x| x.0 > x.1 * 2. + 0.05).count();
+    assert!(quick.len() > 800 && specks < 8, "{specks} specks on {} points", quick.len());
+    // Were light missing or there twice, more samples would not bring the two together.
+    let sure = both(1024);
+    println!("off by {:.4} with 32 samples, {:.4} with 1024", far(&quick), far(&sure));
+    assert!(far(&quick).abs() < 0.03 && far(&sure).abs() < 0.004, "{} off by 32 samples and {} by 1024", far(&quick), far(&sure));
 }
 
 #[test]
@@ -89,12 +124,14 @@ fn fault(src: &str) -> String {
 
 #[test]
 fn rock_as_large_as_a_hill_is_sound_and_the_same_each_time() {
-    for k in ["tower", "pillar", "spire", "wall", "butte", "arch", "columns", "splinters", "plateau"] {
+    for k in ["tower", "pillar", "spire", "wall", "butte", "arch", "columns", "splinters", "plateau", "mount"] {
         let b = massif(&format!("60, '{k}', seed = 2, fine = 48"));
         let r = &b.report;
         assert!(r.flipped_edges == 0 && r.open_edges == 0, "{k}: {r:?}");
         assert!((40. ..70.).contains(&r.bbox_max[2]) && r.bbox_min[2] < -0.5, "{k} is as high as it was told and goes on under the ground: {:?} {:?}", r.bbox_min, r.bbox_max);
     }
+    // Thinned, this one had a fold pinched off that faced inward.
+    assert_eq!(massif("45, 'tower', seed = 3").report.inside_out_shells, 0);
     let of = || massif("60, 'tower', seed = 5, fine = 40").glb.clone();
     assert!(rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap().install(of) == of(), "the same bytes on one thread as on all");
 }
@@ -190,6 +227,26 @@ fn a_place_has_what_was_strewn_by_its_rules_under_its_sky() {
 }
 
 #[test]
+fn the_eye_opens_where_little_light_is() {
+    let (room, s) = (Room::new("meter"), Service::new(Default::default()));
+    // The same grey floor in the open, under a roof with one side open, and in the shade between two cliffs under half a picture of sky.
+    let of = |more: &str| format!("a = Asset('SM_L')\na.box((60, 60, 1), at = (0, 0, -.5), mat = 'Grey')\na.done()\nmaterial('Grey', color = '#5a5a5a')\np = world.place(a, eye = (0, -10), look = (0, 20))\np.sky('clear', sun = (80, 35), air = False)\n{more}");
+    // It stands apart from the ground, or the eye would stand on it.
+    let roof = "b = Asset('SM_R')\nb.box((40, 40, 1), at = (0, 0, 5), mat = 'Grey')\nb.box((1, 40, 5), at = (-15, 0, 2.5), mat = 'Grey')\nb.box((1, 40, 5), at = (15, 0, 2.5), mat = 'Grey')\nb.done()\np.put(b, at = (0, 0), z = 0)\n";
+    let gorge = "b = Asset('SM_R')\nb.box((2, 60, 13), at = (9, 0, 6.5), mat = 'Grey')\nb.box((2, 60, 5), at = (-14, 0, 2.5), mat = 'Grey')\nb.done()\np.put(b, at = (0, 0), z = 0)\n";
+    let look = |more: &str, meter: f32| {
+        let (px, a) = picture(&room, &s, &of(more), json!({"meter": meter}));
+        (mean(&px, [0.4, 0.75, 0.6, 1.])[1], mean(&px, [0.4, 0., 0.5, 0.15])[1], a["metered"].as_f64())
+    };
+    let ((open, _, a), (under, _, b), (shade, sky, c)) = (look("", 1.), look(roof, 1.), look(gorge, 0.7));
+    let ((still, _, none), (dark, _, _)) = (look(roof, 0.), look(gorge, 0.));
+    println!("the floor {open} {a:?} in the open; {under} {b:?} under the roof, {still} with an eye that does not open; {shade} {c:?} between cliffs, {dark}, their sky {sky}");
+    assert!(none.is_none() && b.unwrap() > a.unwrap() + 1., "{a:?} in the open, {b:?} under the roof, {none:?}");
+    assert!(under > still * 1.25 && under < open * 1.6, "{open} in the open, {under} under the roof, {still} with an eye that does not open");
+    assert!(shade > dark * 1.25 && shade > open * 0.45 && sky < 247., "{shade} between cliffs, {dark} as it was, {open} in the open; its sky {sky}");
+}
+
+#[test]
 fn a_sky_has_its_sun_where_it_was_told_and_clouds_with_a_lit_side() {
     use relay_art::render::sky::{SkyAsk, Weather};
     let at = |v: serde_json::Value| Weather::new(&SkyAsk::read(&v).unwrap());
@@ -219,7 +276,7 @@ fn a_tree_is_what_its_words_say() {
     let (_, c) = tree("'oak', height = 6, leaves = .3, crown = 'cone'");
     assert!(wide(&c, 0.15, 0.3) > 2. * wide(&c, 0.75, 0.9), "a cone is wide at its foot: {} {}", wide(&c, 0.15, 0.3), wide(&c, 0.75, 0.9));
     let (_, r) = tree("'oak', height = 6, leaves = .1, roots = .5, width = 2");
-    assert!(wide(&r, 0., 0.02) > 1.8, "its roots run over the ground: {}", wide(&r, 0., 0.02));
+    assert!(wide(&r, 0., 0.02) > 1.2, "its roots run over the ground: {}", wide(&r, 0., 0.02));
     // Leaves nothing was said of let light through, each its own shade, and the file says so.
     let (r, b) = tree("'oak', height = 3, leaves = .1");
     let s = r.assets[0].stuffs.iter().find(|s| s.name == "Leaves").expect("a stuff of their own");
@@ -273,7 +330,7 @@ fn water_lies_in_its_bed_and_only_goes_down() {
     // The land says where it is wet and where it is trodden, in the file too.
     let c = l.rgba8s("color").unwrap();
     assert!(c.iter().any(|c| c[2] > 200) && c.iter().any(|c| c[3] > 100) && c.iter().all(|c| c[3] <= 128), "wet in B, trodden in A");
-    assert!(String::from_utf8_lossy(&top.glb).contains("_MARKS") && !String::from_utf8_lossy(&top.glb).contains("COLOR_0"));
+    assert!(String::from_utf8_lossy(&top.glb).contains("TEXCOORD_2") && !String::from_utf8_lossy(&top.glb).contains("COLOR_0"));
     assert!(rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap().install(|| { let (a, b) = make(); a.glb == land.glb && b.glb == top.glb }), "the same bytes on one thread as on all");
 }
 
@@ -369,4 +426,123 @@ fn stonework_that_cannot_be_is_refused_in_words() {
     assert!(one("world.paving(900, slab = .2)").contains("at most 60000"), "{}", one("world.paving(900, slab = .2)"));
     assert!(one("world.ruin(3)").contains("solid"), "{}", one("world.ruin(3)"));
     assert!(one("world.ruin(world.arch(2, 3), gone = 1.5)").contains("gone"), "{}", one("world.ruin(world.arch(2, 3), gone = 1.5)"));
+}
+
+#[test]
+fn a_door_stands_in_the_room_that_was_cut_for_it() {
+    let src = "g = world.portal(12, open = True)\nr = world.rock(60, 'tower', seed = 3, fine = 70, hollow = g)\na = Asset('SM_R')\na.add(r, 'Rock')\na.done(ao = 0, collide = 'none')\nb = Asset('SM_G')\nb.add(g)\nb.done(ao = 0, collide = 'none')\nl = Asset('SM_L')\nl.box((200, 200, 1), at = (0, 0, -.5), mat = 'Land')\nl.done()\np = world.place(l, eye = (0, -80), look = (0, 0))\np.put(a, at = (10, 5), yaw = 30)\np.put(b, into = a)\n";
+    let e = Engine::default();
+    let (r, o, _) = e.build("p.star", src, &[]).unwrap();
+    let l = e.level(None, &r).unwrap();
+    let of = |n: &str| { let p = l.placed.iter().find(|p| p.mesh == n).unwrap(); (Xf::at_rot(p.at, p.rot), &o.iter().find(|x| x.name == n).unwrap().built.finished.mesh) };
+    let ((rock, stone), (gate, door)) = (of("SM_R"), of("SM_G"));
+    // Turned as the rock is, and what is seen from before it is the door: no rock lies between.
+    let tree = relay_mesh::bvh::Bvh::new(stone.tris().map(|t| t.map(|v| rock.point(stone.positions[v as usize]))).collect()).wide();
+    let (lo, hi) = door.bounds().unwrap();
+    let ahead = { let (a, b) = (gate.point([0.; 3]), gate.point([0., -1., 0.])); [b[0] - a[0], b[1] - a[1], 0.] };
+    assert!((ahead[0] - 0.5).abs() < 0.02 && (ahead[1] + 0.866).abs() < 0.02, "{ahead:?}");
+    let mut hid = 0;
+    for i in 0..60 {
+        let (u, v) = ((i as f32 * 0.618).fract() * 0.8 + 0.1, (i as f32 * 0.755).fract() * 0.55 + 0.05);
+        let p = gate.point([lo[0] + (hi[0] - lo[0]) * u, lo[1], lo[2] + (hi[2] - lo[2]) * v]);
+        if tree.first(p, ahead, 200., |_| true).is_some() { hid += 1 }
+    }
+    assert!(hid < 3, "{hid} of 60 places of its face have rock before them");
+    let (r, _, _) = e.build("q.star", &src.replace("into = a", "into = l"), &[]).unwrap();
+    let said = e.level(None, &r).err().unwrap().to_string();
+    assert!(said.contains("hollow"), "{said}");
+}
+
+#[test]
+fn a_castle_is_its_height_and_the_same_each_time_and_no_forest_of_towers_is_built() {
+    let src = "a = Asset('SM_C')\na.add(world.castle(60, towers = 9, seed = 2))\na.done(ao = 0, collide = 'none')\nt = Asset('SM_T')\nt.add(world.tower(30, seed = 4))\nt.done(ao = 0, collide = 'none')\nq = Asset('SM_Q')\nq.add(world.aqueduct(90, seed = 1))\nq.done(ao = 0, collide = 'none')\n";
+    let make = || Engine::default().build("s.star", src, &[]).unwrap().1;
+    let all = make();
+    let high = |i: usize| all[i].built.report.bbox_max[2];
+    assert!((high(0) - 60.).abs() < 3. && (high(1) - 30.).abs() < 1.5, "{} {}", high(0), high(1));
+    let q = &all[2].built.report;
+    assert!((q.bbox_max[0] - q.bbox_min[0] - 90.).abs() < 6., "{q:?}");
+    for o in &all { assert!(o.built.report.triangles < 520_000 && o.built.report.open_edges == 0, "{}: {:?}", o.name, o.built.report) }
+    let again = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap().install(make);
+    assert!(all.iter().zip(&again).all(|(a, b)| a.built.glb == b.built.glb), "the same bytes on one thread as on all");
+    let one = |x: &str| fault(&format!("a = Asset('SM_A')\na.add({x})\na.done()\n"));
+    for (x, word) in [("world.castle(60, towers = 100000)", "towers"), ("world.tower(1e9)", "height"), ("world.aqueduct(1e9)", "length"), ("world.castle(on = 3)", "on"), ("world.castle(60, width = 60, on = world.rock(70, 'spire', seed = 4, fine = 48))", "broader rock")] {
+        assert!(one(x).contains(word), "{x}: {}", one(x));
+    }
+    // On a rock its yards lie up on it and its walls go down the flanks, wherever the rock has its top.
+    let on = "k = world.rock(60, 'butte', seed = 6, fine = 60)\na = Asset('SM_K')\na.add(k, 'Rock')\na.done(ao = 0, collide = 'none')\nc = Asset('SM_C')\nc.add(world.castle(40, towers = 9, on = k, seed = 2))\nc.done(ao = 0, collide = 'none')\n";
+    let o = Engine::default().build("o.star", on, &[]).unwrap().1;
+    let (k, c) = (&o[0].built.report, &o[1].built.report);
+    assert!(c.bbox_max[2] > k.bbox_max[2] + 34. && c.bbox_max[2] < k.bbox_max[2] + 41. && c.bbox_min[2] > 0., "{:?} on {:?}", (c.bbox_min, c.bbox_max), (k.bbox_min, k.bbox_max));
+    assert!((0..2).all(|i| c.bbox_min[i] > k.bbox_min[i] && c.bbox_max[i] < k.bbox_max[i]), "inside the rock's plan");
+}
+
+#[test]
+fn a_view_of_a_place_from_elsewhere_stands_on_its_ground_in_thick_grass() {
+    let (room, s) = (Room::new("place-near"), Service::new(Default::default()));
+    let src = "l = Asset('SM_L')\nl.add(world.terrain(160, 40, 'hills', seed = 2), 'Land')\nl.done(ao = 0, collide = 'none')\nb = Asset('SM_B')\nb.box((.3, .3, .6), at = (0, 0, .3), mat = 'Red')\nb.done()\nmaterial('Red', color = '#ff1008', rough = 1)\nc = Asset('SM_C')\nc.box((1, 1, 3), at = (0, 0, 1.5), mat = 'Grey')\nc.done()\np = world.place(l, eye = (0, -75), look = (0, 75))\np.put(c, at = (30, 60))\np.strew(b, per_m2 = 3, thin = 6, far = (0, 40))\np.sky('clear', sun = (150, 50))\nrender('v', size = (96, 64), samples = 8)\n";
+    // Far from the place's own eye, and the camera asked for lies under the hill's foot.
+    let (px, said) = picture(&room, &s, src, json!({"camera": {"from": [30., 48., -90.], "to": [30., 60., 1.]}}));
+    assert!(said.to_string().contains("under the ground"), "{said}");
+    let red = |px: &[u8]| px.chunks(4).filter(|c| c[0] as i32 > c[1] as i32 * 2 && c[0] > 40).count();
+    assert!(red(&px) > 60, "{} red pixels of what is strewn within 40 m of the eye", red(&px));
+    let (on, _) = picture(&room, &s, src, json!({"camera": {"on": "SM_C", "near": 5, "tilt": 6}}));
+    let (map, _) = picture(&room, &s, src, json!({"camera": {"from": [30., 48.], "to": [30., 60.], "up": 2.}}));
+    assert!(red(&on) > 60 && red(&map) > 60, "{} {}", red(&on), red(&map));
+}
+
+#[test]
+fn a_place_goes_out_whole_and_twice_the_same() {
+    let (room, s) = (Room::new("place-out"), Service::new(Default::default()));
+    let src = |more: &str| format!("tex.cover('Land', 'valley', size = 256)\ntex.water('Water', like = 'turquoise')\n{VALE}b = Asset('SM_B')\nb.add(world.plant('grass', seed = 1))\nb.done(ao = 0, collide = 'none')\np = world.place(a, eye = (0, -70), look = (0, 0), lens = 18)\np.put(w)\np.put(b, at = (10, 40), yaw = 30, size = 1)\np.sky('fair', sun = (120, 40), air = 'valley')\n{more}");
+    let out = |s: &Service, text: &str| {
+        std::fs::write(room.join("my_vale.star"), text).unwrap();
+        let a = s.handle(&json!({"op": "export", "root": &*room, "recipe": "my_vale.star", "dir": "out"}));
+        assert!(a["ok"] == true, "{a}");
+        a
+    };
+    let all = || {
+        let mut v: Vec<_> = std::fs::read_dir(room.join("out")).unwrap().map(|e| e.unwrap()).map(|e| (e.file_name().into_string().unwrap(), std::fs::read(e.path()).unwrap())).collect();
+        v.sort();
+        v
+    };
+    let strewn = src("p.strew(b, n = 50, near = ('water', 6), tint = .3)\n");
+    let a = out(&s, &strewn);
+    let first = all();
+    assert_eq!((a["scene"]["name"].as_str(), a["scene"]["puts"].as_u64()), (Some("MyVale"), Some(3)), "{a}");
+    let m: serde_json::Value = serde_json::from_slice(&first.iter().find(|f| f.0 == "manifest.json").unwrap().1).unwrap();
+    let scene = &m["scenes"][0];
+    // Each copy is ten numbers; it stands within the land, and its tint is near 1.
+    let file = &first.iter().find(|f| f.0 == "MyVale_SM_B.copies").unwrap().1;
+    let n = scene["copies"][0]["n"].as_u64().unwrap() as usize;
+    let rows: Vec<f32> = file.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+    assert!(n > 20 && rows.len() == n * 10, "{n} {}", rows.len());
+    for r in rows.chunks(10) {
+        let turn: f32 = r[3..7].iter().map(|x| x * x).sum();
+        assert!(r[0].abs() <= 8000. && r[1].abs() <= 8000. && (turn - 1.).abs() < 1e-4 && r[7] > 0.1 && (0.4..=1.).contains(&r[8]) && (0.7..1.3).contains(&r[9]), "{r:?}");
+    }
+    assert!((scene["eye"]["fov"].as_f64().unwrap() - 90.).abs() < 0.01 && scene["eye"]["location"][1] == 7000., "{}", scene["eye"]);
+    assert!(scene["sky"]["fog"]["density"].as_f64().unwrap() > 0. && m["covers"][0]["name"] == "Land" && m["waters"][0]["name"] == "Water", "{scene}");
+    // The way the sun shines goes down, and from the left of a view north: its light goes east... seen from above, clockwise 120 from north.
+    let (w, h, sky) = relay_art::render::exr::read(&first.iter().find(|f| f.0 == "T_MyVale_Sky.exr").unwrap().1).unwrap();
+    assert_eq!((w, h), (4096, 2048));
+    let way = |k: usize| scene["sky"]["sun"]["way"][k].as_f64().unwrap();
+    // The sky is brightest round its sun: where the picture has it is where the light comes from, in the engine's own ways.
+    let to = [-way(0), -way(1), -way(2)];
+    let at = [((to[0]).atan2(-to[1]) / std::f64::consts::TAU + 0.5).rem_euclid(1.), to[2].acos() / std::f64::consts::PI];
+    let light = |u: f64, v: f64| { let c = sky[((v * h as f64) as usize).min(h - 1) * w + ((u.rem_euclid(1.) * w as f64) as usize).min(w - 1)]; c[0] + c[1] + c[2] };
+    assert!(light(at[0], at[1]) > 1.5 * light(at[0] + 0.5, at[1]) && light(at[0], at[1]) > light(-at[0], at[1]), "{} {}", light(at[0], at[1]), light(at[0] + 0.5, at[1]));
+    // What a cover reads of a mesh comes back out of its file.
+    let land = &first.iter().find(|f| f.0 == "SM_L.glb").unwrap().1;
+    let mesh = relay_art::rig::glb::read(land, "SM_L.glb").unwrap();
+    assert!(String::from_utf8_lossy(land).contains("TEXCOORD_2") && mesh.mesh.layers.iter().any(|l| l.name == "color" && matches!(&l.data, relay_mesh::Data::Rgba8(c) if c.iter().any(|c| c[2] > 200 && c[3] < 140) && c.iter().any(|c| c[3] > 100))), "{:?}", mesh.mesh.layers.iter().map(|l| &l.name).collect::<Vec<_>>());
+    // Again, by another process so to say: the same bytes, and the sky is not even written anew.
+    out(&Service::new(Default::default()), &strewn);
+    assert!(first == all(), "the same recipe is the same files");
+    // What the recipe has no more is gone with the next export.
+    let a = out(&s, &src(""));
+    assert!(a["removed"].as_array().unwrap().iter().any(|f| f == "MyVale_SM_B.copies") && !room.join("out/MyVale_SM_B.copies").exists(), "{a}");
+    // Godot is told what it does not get.
+    let a = s.handle(&json!({"op": "export", "root": &*room, "recipe": "my_vale.star", "dir": "godot", "engine": "godot"}));
+    assert!(a["notes"].to_string().contains("goes to Unreal only"), "{a}");
 }

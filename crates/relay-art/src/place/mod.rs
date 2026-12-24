@@ -2,6 +2,8 @@
 //! the picture, and others strewn over it by rule (how steep, how high, near what, in clumps), each held
 //! as a few numbers. The recipe only says it (`star_place`); worked out here once its parts are built.
 
+pub mod out;
+
 use crate::engine::Built;
 use crate::recipe::{Placed, Recipe, RecipeError, Span};
 use crate::render::crowd::Twin;
@@ -9,7 +11,7 @@ use crate::sculpt::grid::smoothstep;
 use crate::tex::noise;
 use rayon::prelude::*;
 use relay_mesh::bvh::{Bvh, Wide};
-use relay_mesh::math::{add, cross, len, mul, sub, unit, Xf, V3};
+use relay_mesh::math::{add, cross, dot, len, mul, sub, unit, Xf, V3};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -19,20 +21,27 @@ use std::sync::Arc;
 pub const SPEC: &str = r##"A place: a ground, an eye that looks at it, things put on it and others strewn over it by rule. It is the recipe's level.
 p = world.place(land, eye=(0, -90), look=(20, 300), up=2, lens=28)   land: an asset (world.terrain in it), left where it lies
   eye look: (x, y) on the ground, up metres over it; or (x, y, z). lens mm. No eye: only a map
+  a ledge with a view: raise the land there with plan= and lay it level, world.terrain(.., pads=[(x, y, 20)]), the eye on it; what the ground hides is said
 p.put(tower, at=(30, 320))         stands on the ground there, on its lowest side; sink= metres into it, yaw= or rot=
 p.put(slab, x=.8, far=14)          where it is in the picture: x 0 left to 1 right, far metres from the eye
   z= an exact height   on=asset: stands on that   lean=0..1 with the ground's slope   more names (as put()): kind=, props
-  same=tower: exactly where that stands, turned as it is (falls down it)      p.put(water): a land's own water lies where the land does
+  same=tower: exactly where that stands, turned as it is (falls down it)
+  into=tower: in the room cut into it by world.rock(200, "tower", hollow=door), looking out ((tower, 1): its second)      p.put(water): a land's own water lies where the land does
+p.row([a, b, c], [(0, 0), (4, 40), (0, 80)], wide=7)   side by side along a line, fronts to it from both sides, `wide` apart: a street
+  gap= between two, or every= metres from one to the next   side="left"|"right"|"both"   wide=0: on the line itself: a fence, a wall, lamps
+p.rain(.8)                         it has rained: all covers wet (.4), water in joints and hollows (.7), puddles that mirror (1); drops in the air: art_spec("effects") rain
 p.mist((x, y), r=12, much=.6)      mist that hangs there; falls have their own spray
 p.strew({pine: 3, bush: 1}, n=900) over the ground: an asset, a list, or shares. n= how many, or per_m2=
   slope=(0, 35) degrees   height=(5, 60) metres   near={tower: 20} or ("water", 3) within so many metres   off= the same, kept out of
   clump=0..1 in groups, patch= how wide in metres   keep= metres between two   scale=(.8, 1.2)   tilt=0..1 with the ground   sink=
-  far=(0, 60) only what the eye sees, so far off   thin=20 past so many metres fewer and larger   on=[asset] grows on those too
+  far=(0, 60) only what the eye sees, so far off   thin=20 past so many metres fewer and larger; from the eye of the picture   on=[asset] grows on those
+  on=, near=, off= name what was put or strewn before: moss on strewn boulders, leaves near={oak: 5}   sight=tower: none hides it from the eye
   tint=.15 how much one differs from the next   tumble=True lies any way up   seed=
 p.sky("cumulus", sun=(40, 25), air="valley")   its sky, light and air: art_spec("sky")
 render("valley", size=(1920, 1080))   sees the place by its eye under its sky, unless it says of=, camera= or light=
+render("oak", camera={"on": "SM_Oak", "near": 9, "tilt": 4, "lens": 32})   {"from": (x, y), "to": (x, y), "up": 1.7} stands on the ground; never under it
 Strewn things are copies: a hundred thousand cost a picture and an engine little more than one. Grass by per_m2 with far= and thin=.
-The answer of a build says how many came of each."##;
+The answer of a build says how many came of each. art_export writes it all (copies, sky, sun, fog); ue_model {art, place: "/Game/Maps/Vale"} makes a level of it."##;
 
 /// Where a place is looked at from.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -92,6 +101,8 @@ pub enum High {
     At(f64),
     /// Where another thing was put, turned as it is.
     Same(String),
+    /// In a hollow that was cut into a rock, its back to the hollow's.
+    Into { of: String, nth: usize, sink: f64 },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -121,6 +132,9 @@ pub struct Strew {
     /// Only so near something, and never so near something.
     pub near: Vec<(String, f64)>,
     pub off: Vec<(String, f64)>,
+    /// Things the eye must go on seeing: none stands before them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sight: Vec<String>,
     pub clump: f64,
     pub patch: Option<f64>,
     pub keep: Option<f64>,
@@ -140,8 +154,82 @@ pub struct Strew {
 #[serde(rename_all = "lowercase")]
 pub enum Item {
     Put(Put),
+    Row(Row),
     Strew(Strew),
     Mist(Mist),
+}
+
+/// Things side by side along a line on the map, their fronts to it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Row {
+    pub things: Vec<String>,
+    pub line: Vec<[f64; 2]>,
+    /// From the middle of one to the next; without it each stands `gap` from the last.
+    pub every: Option<f64>,
+    pub gap: f64,
+    /// How far their fronts are from each other over the line; 0: they stand on it and look along with it.
+    pub wide: f64,
+    /// To the left of the way it goes, to its right.
+    pub sides: [bool; 2],
+    pub sink: f64,
+    pub seed: u32,
+    pub kind: String,
+    #[serde(skip)]
+    pub span: Span,
+}
+
+impl Row {
+    fn long(&self) -> f64 {
+        self.line.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum()
+    }
+
+    /// Where the line is after `s` metres, and which way it goes there.
+    fn at(&self, s: f64) -> ([f64; 2], [f64; 2]) {
+        let mut left = s;
+        let mut last = (self.line[0], [1., 0.]);
+        for w in self.line.windows(2) {
+            let d = [w[1][0] - w[0][0], w[1][1] - w[0][1]];
+            let l = d[0].hypot(d[1]);
+            let way = [d[0] / l, d[1] / l];
+            last = ([w[0][0] + way[0] * left, w[0][1] + way[1] * left], way);
+            if left <= l { break }
+            left -= l;
+        }
+        last
+    }
+
+    /// Each as it is put. `size`: from where to where an asset goes along x at its foot, and how far its front is before its middle.
+    fn puts(&self, size: &dyn Fn(&str) -> Result<[f64; 3], RecipeError>) -> Result<Vec<Put>, RecipeError> {
+        let mut out = Vec::new();
+        let long = self.long();
+        for side in 0..2usize {
+            if !self.sides[side] { continue }
+            let (mut s, mut last, mut i) = (0., usize::MAX, 0usize);
+            loop {
+                // Never the same beside itself, where there are others.
+                let n = self.things.len();
+                let mut k = (luck(i, 20 + side as i32, self.seed) * n as f32) as usize % n;
+                if k == last { k = (k + 1 + (luck(i, 22, self.seed) * (n - 1) as f32) as usize) % n }
+                let [lo, hi, front] = size(&self.things[k])?;
+                let w = hi - lo;
+                let mid = if self.every.is_some() { s } else { s + w / 2. };
+                if mid > long + 1e-6 || self.every.is_none() && s + w > long + w * 0.25 || out.len() >= 4000 { break }
+                let (p, way) = self.at(mid);
+                // Its front looks to -y: over the line from either side, or along beside it where it stands on that.
+                let (turn, off) = if self.wide <= 0. { (0., 0.) } else if side == 0 { (0., self.wide / 2. + front) } else { (180., self.wide / 2. + front) };
+                let left = [-way[1], way[0]];
+                let sign = if side == 0 { 1. } else { -1. };
+                let yaw = way[1].atan2(way[0]).to_degrees() + turn;
+                let (sn, cs) = yaw.to_radians().sin_cos();
+                let shift = -(lo + hi) / 2.;
+                let at = [p[0] + left[0] * sign * off + cs * shift, p[1] + left[1] * sign * off + sn * shift];
+                out.push(Put { mesh: self.things[k].clone(), at, high: High::On { sink: self.sink, on: Vec::new() }, rot: [0., 0., yaw], lean: 0., kind: self.kind.clone(), props: Default::default(), span: self.span.clone() });
+                s += self.every.unwrap_or(w + self.gap).max(0.05);
+                (last, i) = (k, i + 1);
+            }
+        }
+        Ok(out)
+    }
 }
 
 /// Mist that hangs at a place: over the ground there, or at a height of its own.
@@ -157,9 +245,15 @@ pub struct Mist {
 pub struct Place {
     pub land: String,
     pub eye: Option<Eye>,
+    /// Another eye that a picture of it has: what is strewn by distance is counted from there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seen: Option<Eye>,
     /// Its sky, as a picture is asked for it.
     #[serde(skip)]
     pub sky: Option<Value>,
+    /// How much it has rained there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rain: Option<f64>,
     pub items: Vec<Item>,
     #[serde(skip)]
     pub span: Span,
@@ -193,36 +287,104 @@ pub fn asks(p: &Place) -> impl Iterator<Item = &String> {
     std::iter::once(&p.land).chain(p.items.iter().flat_map(|i| -> Box<dyn Iterator<Item = &String>> {
         match i {
             Item::Put(p) => Box::new(std::iter::once(&p.mesh)),
+            Item::Row(r) => Box::new(r.things.iter()),
             Item::Strew(s) => Box::new(s.things.iter().map(|t| &t.0)),
             Item::Mist(_) => Box::new(std::iter::empty()),
         }
     }))
 }
 
-/// An asset that is there: its triangles in the world.
+/// An asset that is there: its triangles as they were made, and where it stands. Many of one share theirs.
 struct Stood {
     mesh: String,
-    tris: Vec<[V3; 3]>,
-    tree: Wide,
+    own: Arc<Own>,
+    xf: Xf,
 }
 
-impl Stood {
-    fn new(mesh: &str, b: &Built, xf: &Xf, wet: &[String]) -> Stood {
+struct Own {
+    tris: Vec<[V3; 3]>,
+    tree: Wide,
+    /// A ball round it.
+    ball: (V3, f32),
+}
+
+impl Own {
+    fn new(b: &Built, wet: &[String]) -> Own {
         let m = &b.finished.mesh;
-        let p: Vec<V3> = m.positions.par_iter().map(|p| xf.point(*p)).collect();
+        let p = &m.positions;
         // Nothing stands on water or in a fall.
         let slots = m.u32s("mat").filter(|_| wet.iter().any(|w| b.finished.mats.contains(w)));
         let dry = |t: usize| slots.is_none_or(|s| b.finished.mats.get(s[t] as usize).is_none_or(|n| !wet.contains(n)));
         let tris: Vec<[V3; 3]> = m.corner_verts.par_chunks_exact(3).enumerate().filter(|(i, _)| dry(*i)).map(|(_, t)| [p[t[0] as usize], p[t[1] as usize], p[t[2] as usize]]).collect();
-        Stood { mesh: mesh.into(), tree: Bvh::new(tris.clone()).wide(), tris }
+        let (lo, hi) = p.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(a, b), q| (std::array::from_fn(|k| a[k].min(q[k])), std::array::from_fn(|k| b[k].max(q[k]))));
+        let mid = mul(add(lo, hi), 0.5);
+        Own { tree: Bvh::new(tris.clone()).wide(), tris, ball: (mid, p.iter().map(|q| len(sub(*q, mid))).fold(0., f32::max)) }
+    }
+
+    /// How much surface there is of it up to each of its triangles.
+    fn sums(&self) -> Vec<f64> {
+        self.tris.iter().scan(0f64, |all, t| { *all += len(cross(sub(t[1], t[0]), sub(t[2], t[0]))) as f64 / 2.; Some(*all) }).collect()
+    }
+}
+
+/// Copies that were strewn, to be looked for by place.
+struct Many {
+    own: Arc<Own>,
+    xfs: Vec<Xf>,
+    /// The balls round them, by the squares of the map their middles are in.
+    balls: Vec<(V3, f32)>,
+    net: HashMap<[i32; 2], Vec<u32>>,
+    cell: f32,
+}
+
+fn scale(xf: &Xf) -> f64 {
+    (0..3).map(|r| xf.0[r][0] * xf.0[r][0]).sum::<f64>().sqrt()
+}
+
+impl Many {
+    /// `reach`: how far from one is asked after.
+    fn new(own: Arc<Own>, twins: &[Twin], reach: f32) -> Many {
+        let xfs: Vec<Xf> = twins.iter().map(|t| Xf(t.xf.map(|r| r.map(f64::from)))).collect();
+        let balls: Vec<(V3, f32)> = xfs.iter().map(|x| (x.point(own.ball.0), own.ball.1 * scale(x) as f32)).collect();
+        let cell = (balls.iter().map(|b| b.1).fold(0f32, f32::max) + reach).max(0.05);
+        let mut net: HashMap<[i32; 2], Vec<u32>> = HashMap::new();
+        for (i, (c, _)) in balls.iter().enumerate() { net.entry([(c[0] / cell).floor() as i32, (c[1] / cell).floor() as i32]).or_default().push(i as u32) }
+        Many { own, xfs, balls, net, cell }
+    }
+
+    fn one(&self, i: usize) -> Stood {
+        Stood { mesh: String::new(), own: self.own.clone(), xf: self.xfs[i] }
+    }
+
+    fn within(&self, p: V3, d: f32) -> bool {
+        let at = [(p[0] / self.cell).floor() as i32, (p[1] / self.cell).floor() as i32];
+        (0..9).any(|k| self.net.get(&[at[0] + k % 3 - 1, at[1] + k / 3 - 1]).is_some_and(|l| l.iter().any(|&i| { let (c, r) = self.balls[i as usize]; len(sub(p, c)) < r + d && within(&self.one(i as usize), p, d) })))
+    }
+}
+
+/// What it was turned and scaled by, taken back.
+fn back(xf: &Xf, d: V3) -> V3 {
+    let k2 = scale(xf).powi(2);
+    std::array::from_fn(|k| ((0..3).map(|r| xf.0[r][k] * d[r] as f64).sum::<f64>() / k2) as f32)
+}
+
+impl Stood {
+    fn tri(&self, i: usize) -> [V3; 3] {
+        self.own.tris[i].map(|p| self.xf.point(p))
+    }
+
+    /// What a ray of the world meets first: how far off, which of its triangles, and where on that.
+    fn first(&self, o: V3, d: V3, most: f32) -> Option<(f32, usize, [f32; 2])> {
+        let at: V3 = std::array::from_fn(|k| (o[k] as f64 - self.xf.0[k][3]) as f32);
+        self.own.tree.first(back(&self.xf, at), back(&self.xf, d), most, |_| true).map(|m| (m.t, m.tri as usize, [m.u, m.v]))
     }
 
     /// The highest of it at a place on the map.
     fn top(&self, x: f64, y: f64) -> Option<(f32, V3)> {
         const SKY: f32 = 20_000.;
-        let m = self.tree.first([x as f32, y as f32, SKY], [0., 0., -1.], SKY * 2., |_| true)?;
-        let [a, b, c] = self.tris[m.tri as usize];
-        let p = add(a, add(mul(sub(b, a), m.u), mul(sub(c, a), m.v)));
+        let (_, i, [u, v]) = self.first([x as f32, y as f32, SKY], [0., 0., -1.], SKY * 2.)?;
+        let [a, b, c] = self.tri(i);
+        let p = add(a, add(mul(sub(b, a), u), mul(sub(c, a), v)));
         Some((p[2], upward(unit(cross(sub(b, a), sub(c, a))))))
     }
 }
@@ -263,7 +425,9 @@ pub fn lay(place: &Place, recipe: &Recipe, built: &dyn Fn(&str) -> Option<Arc<Bu
     let need = |n: &str, at: &Span| built(n).ok_or_else(|| bad(at, format!("the place has {n:?}, which the recipe does not finish"), "end it with .done()"));
     let mut out = Laid::default();
     let wet: Vec<String> = recipe.waters.iter().map(|w| w.name.clone()).collect();
-    let mut there = vec![Stood::new(&place.land, &*need(&place.land, &place.span)?, &Xf::IDENTITY, &wet)];
+    let mut owns: HashMap<String, Arc<Own>> = HashMap::new();
+    let mut stood = |mesh: &str, b: &Built, xf: Xf| Stood { mesh: mesh.into(), own: owns.entry(mesh.into()).or_insert_with(|| Arc::new(Own::new(b, &wet))).clone(), xf };
+    let mut there = vec![stood(&place.land, &*need(&place.land, &place.span)?, Xf::IDENTITY)];
     out.placed.push(Placed { mesh: place.land.clone(), at: [0.; 3], rot: [0.; 3], kind: "Static".into(), props: Default::default(), span: place.span.clone() });
     let round = |x: f64| (x * 1e4).round() / 1e4;
     let waters = waters(recipe, &place.land);
@@ -273,8 +437,26 @@ pub fn lay(place: &Place, recipe: &Recipe, built: &dyn Fn(&str) -> Option<Arc<Bu
         out.eye = Some((from, [e.look[0], e.look[1], e.look_z.unwrap_or(from[2])], e.lens));
     }
     let mut all = 0;
+    // Along x at its foot, as high as a man; and its front there.
+    let foot = |mesh: &str, at: &Span| -> Result<[f64; 3], RecipeError> {
+        let b = need(mesh, at)?;
+        let p = &b.finished.mesh.positions;
+        let of = |lo: f32, hi: f32| p.par_iter().filter(|p| (lo..=hi).contains(&p[2])).map(|p| [p[0], p[0], p[1]]).reduce(|| [f32::MAX, f32::MIN, f32::MAX], |a, b| [a[0].min(b[0]), a[1].max(b[1]), a[2].min(b[2])]);
+        let some = of(0.25, 2.2);
+        let [lo, hi, front] = if some[1] > some[0] { some } else { of(f32::MIN, f32::MAX) };
+        Ok([lo as f64, hi as f64, -front as f64])
+    };
+    let mut named: Vec<(usize, Arc<Built>)> = Vec::new();
+    let mut items: Vec<std::borrow::Cow<Item>> = Vec::new();
     for item in &place.items {
         match item {
+            Item::Row(r) => items.extend(r.puts(&|m| foot(m, &r.span))?.into_iter().map(|p| std::borrow::Cow::Owned(Item::Put(p)))),
+            i => items.push(std::borrow::Cow::Borrowed(i)),
+        }
+    }
+    for item in &items {
+        match &**item {
+            Item::Row(_) => {}
             Item::Put(p) => {
                 let b = need(&p.mesh, &p.span)?;
                 let mut rot = p.rot;
@@ -286,6 +468,24 @@ pub fn lay(place: &Place, recipe: &Recipe, built: &dyn Fn(&str) -> Option<Arc<Bu
                         // What was moved from there is moved so far.
                         (p.at, rot) = ([p.at[0] + o.at[0], p.at[1] + o.at[1]], std::array::from_fn(|k| rot[k] + o.rot[k]));
                         o.at[2]
+                    }
+                    High::Into { of, nth, sink } => {
+                        let Some(o) = out.placed.iter().rfind(|o| o.mesh == *of) else { return Err(bad(&p.span, format!("put() of {} into={of}, which is not there yet", p.mesh), "put() that first")) };
+                        let rooms: Vec<(Xf, [f64; 5])> = grown(recipe, of).into_iter().flat_map(|(own, k)| match k { crate::world::Kind::Massif(m) => m.hollows.iter().map(|h| (own, *h)).collect(), _ => Vec::new() }).collect();
+                        let Some((own, [face, floor, _, high, deep])) = rooms.get(*nth) else { return Err(bad(&p.span, format!("{of} has {} hollows, so nothing goes into its {}", rooms.len(), nth + 1), "cut it one: world.rock(200, \"tower\", hollow=the door), or {\"width\": 12, \"height\": 20, \"depth\": 10}")) };
+                        let xf = Xf::at_rot(o.at, o.rot).then_after(own);
+                        let a = (face - 90.).to_radians();
+                        let mid = xf.point([0., 0., (floor + high * 0.4) as f32]);
+                        let way = unit(sub(xf.point([a.cos() as f32, a.sin() as f32, (floor + high * 0.4) as f32]), mid));
+                        // Its back is where a way in from outside ends.
+                        const OUT: f32 = 6000.;
+                        let rock = there.iter().rfind(|s| s.mesh == *of).ok_or_else(|| bad(&p.span, format!("{of} is not there"), "put() it first"))?;
+                        let back = rock.first(add(mid, mul(way, OUT)), mul(way, -1.), OUT).map_or(0., |h| OUT - h.0) as f64;
+                        // Its deepest place stands a step before that, clear of what the rock does there, and it looks out.
+                        let out_by = back + (b.report.bbox_max[1] as f64).min(*deep) + deep * 0.12;
+                        p.at = [mid[0] as f64 + way[0] as f64 * out_by + p.at[0], mid[1] as f64 + way[1] as f64 * out_by + p.at[1]];
+                        rot[2] += o.rot[2] + face;
+                        o.at[2] + floor - sink
                     }
                     High::On { sink, on } => {
                         let floor: Vec<&Stood> = there.iter().filter(|s| if on.is_empty() { s.mesh == place.land } else { on.contains(&s.mesh) }).collect();
@@ -321,7 +521,8 @@ pub fn lay(place: &Place, recipe: &Recipe, built: &dyn Fn(&str) -> Option<Arc<Bu
                     }
                 };
                 let at = [round(p.at[0]), round(p.at[1]), z];
-                there.push(Stood::new(&p.mesh, &b, &Xf::at_rot(at, rot), &wet));
+                if matches!(item, std::borrow::Cow::Borrowed(_)) { named.push((out.placed.len(), b.clone())) }
+                there.push(stood(&p.mesh, &b, Xf::at_rot(at, rot)));
                 out.spray.extend(thrown(recipe, &p.mesh, &Xf::at_rot(at, rot)).map_err(|m| bad(&p.span, m, "see art_spec(\"water\")"))?);
                 out.placed.push(Placed { mesh: p.mesh.clone(), at, rot: rot.map(round), kind: p.kind.clone(), props: p.props.clone(), span: p.span.clone() });
             }
@@ -332,7 +533,34 @@ pub fn lay(place: &Place, recipe: &Recipe, built: &dyn Fn(&str) -> Option<Arc<Bu
             Item::Strew(s) => {
                 let sizes = s.things.iter().map(|(n, _)| need(n, &s.span).map(|b| { let (a, z) = (b.report.bbox_min, b.report.bbox_max); ((z[0] - a[0]).max(z[1] - a[1]), z[2] - a[2]) })).collect::<Result<Vec<_>, _>>()?;
                 let left = MOST - all;
-                let got = strew(s, place, &there, waters.as_ref(), &sizes, left).map_err(|(message, fix)| bad(&s.span, message, &fix))?;
+                let turf = turf(recipe, place).filter(|_| s.on.is_empty());
+                let lawn: Vec<bool> = s.things.iter().map(|(n, _)| recipe.assets.iter().find(|a| a.name == *n).is_some_and(|a| a.parts.iter().any(|p| matches!(crate::world::grown(&p.shape), Some(crate::world::Grown { what: crate::world::Kind::Plant(k), .. }) if matches!(k.kind.as_str(), "grass" | "reed" | "moss" | "fern"))))).collect();
+                // What was strewn before and is named here.
+                let mut copies: HashMap<&str, Many> = HashMap::new();
+                for (n, reach) in s.on.iter().map(|n| (n, 0.)).chain(s.near.iter().chain(&s.off).map(|(n, d)| (n, *d as f32))) {
+                    let Some(x) = out.strewn.iter().find(|x| x.mesh == *n) else { continue };
+                    if copies.get(n.as_str()).is_some_and(|m| m.cell >= reach + 0.05) { continue }
+                    let own = stood(n, &*need(n, &s.span)?, Xf::IDENTITY).own;
+                    let most = s.near.iter().chain(&s.off).filter(|x| x.0 == *n).fold(reach, |a, x| a.max(x.1 as f32));
+                    copies.insert(n, Many::new(own, &x.twins, most));
+                }
+                let got = strew(s, place, &there, &copies, waters.as_ref(), &sizes, (turf, &lawn), left).map_err(|(message, fix)| bad(&s.span, message, &fix))?;
+                let mut got = got;
+                // The eye stands in none of them, nor with its nose to one.
+                if let Some(e) = place.seen.as_ref().or(place.eye.as_ref()) {
+                    let z = e.z.map(|z| z as f32).or_else(|| there[0].top(e.at[0], e.at[1]).map(|t| t.0 + e.up as f32));
+                    let eye = [e.at[0] as f32, e.at[1] as f32, z.unwrap_or(0.)];
+                    for ((name, _), twins) in s.things.iter().zip(&mut got) {
+                        let b = need(name, &s.span)?;
+                        let (lo, hi) = (b.report.bbox_min, b.report.bbox_max);
+                        let (mid, r) = (mul(add(lo, hi), 0.5), len(sub(hi, lo)) * 0.5);
+                        let xf = |t: &Twin| Xf(t.xf.map(|r| r.map(f64::from)));
+                        let by = |t: &Twin| { let x = xf(t); len(sub(x.point(mid), eye)) < r * scale(&x) as f32 + CLEAR };
+                        if !twins.iter().any(by) { continue }
+                        let own = stood(name, &b, Xf::IDENTITY).own;
+                        twins.retain(|t| !by(t) || { let one = Stood { mesh: String::new(), own: own.clone(), xf: xf(t) }; !within(&one, eye, CLEAR) && !inside(&one, eye) });
+                    }
+                }
                 let n: usize = got.iter().map(Vec::len).sum();
                 all += n;
                 let mut said = json!({"strew": s.things.iter().map(|t| t.0.as_str()).collect::<Vec<_>>().join(", "), "n": n});
@@ -350,7 +578,36 @@ pub fn lay(place: &Place, recipe: &Recipe, built: &dyn Fn(&str) -> Option<Arc<Bu
             }
         }
     }
+    if let (Some(e), Some((from, ..))) = (&place.eye, out.eye) {
+        for (i, b) in named {
+            let p = &out.placed[i];
+            if let Some(note) = behind(e, from, &there[0], p, &b) { out.said.push(json!({"put": p.mesh, "note": note})) }
+        }
+    }
     Ok(out)
+}
+
+/// Says when the ground hides a thing that was put into the picture, and from how high it would be seen.
+fn behind(e: &Eye, from: [f64; 3], land: &Stood, p: &Placed, b: &Built) -> Option<String> {
+    let points = &b.finished.mesh.positions;
+    let xf = Xf::at_rot(p.at, p.rot);
+    // Its upper half: a foot in a dip is nothing to speak of.
+    let half = (b.report.bbox_min[2] + b.report.bbox_max[2]) / 2.;
+    let some: Vec<V3> = points.iter().step_by(points.len().div_ceil(600).max(1)).filter(|q| q[2] >= half).map(|q| xf.point(*q)).filter(|q| e.sees([q[0] as f64, q[1] as f64]).is_some()).take(160).collect();
+    if some.len() < 12 { return None }
+    let shows = |up: f64| {
+        let o = [from[0] as f32, from[1] as f32, (from[2] + up) as f32];
+        some.iter().filter(|q| { let d = sub(**q, o); let l = len(d); land.first(o, mul(d, 1. / l), l * 0.995).is_none() }).count() as f64 / some.len() as f64
+    };
+    let now = shows(0.);
+    if now > 0.12 { return None }
+    let more = [2., 4., 7., 11., 16., 24., 35., 50., 80., 120.].into_iter().find(|u| shows(*u) > 0.6);
+    let fix = more.map_or("an eye somewhere else sees it".into(), |u| format!("up={} sees it", round_up(e.up + u)));
+    Some(format!("{}:{}: the ground hides {} from the eye ({:.0}% of its upper half shows): {fix}, or lay the land lower there (world.terrain plan=, pads=)", p.span.file, p.span.line, p.mesh, now * 100.))
+}
+
+fn round_up(x: f64) -> f64 {
+    if x < 10. { (x * 2.).ceil() / 2. } else { x.ceil() }
 }
 
 /// Degrees round X, Y and Z of a turn, as [`Xf::at_rot`] takes them.
@@ -372,6 +629,12 @@ struct Waters {
 
 fn grown(recipe: &Recipe, asset: &str) -> Vec<(Xf, crate::world::Kind)> {
     recipe.assets.iter().find(|a| a.name == asset).map(|a| a.parts.iter().filter_map(|p| crate::world::grown(&p.shape).map(|g| (p.xf, g.what.clone()))).collect()).unwrap_or_default()
+}
+
+/// The cover the land of a place has, where it is of what goes dry.
+pub fn turf<'a>(recipe: &'a Recipe, place: &Place) -> Option<&'a crate::tex::cover::Cover> {
+    let land = recipe.assets.iter().find(|a| a.name == place.land)?;
+    recipe.covers.iter().find(|c| land.parts.iter().any(|p| p.mat == c.name)).filter(|c| c.coats[0].dry > 0.)
 }
 
 fn waters(recipe: &Recipe, land: &str) -> Option<Waters> {
@@ -412,12 +675,13 @@ fn thrown(recipe: &Recipe, asset: &str, put: &Xf) -> Result<Vec<(V3, f32, f32)>,
 
 type Wrong = (String, String);
 /// What is kept off or near to: things that stand, or "water" and "path", and how far.
-type Near<'a> = (Vec<&'a Stood>, Option<String>, f64);
+type Near<'a> = (Vec<&'a Stood>, Option<&'a Many>, Option<String>, f64);
 
-fn strew(s: &Strew, place: &Place, there: &[Stood], waters: Option<&Waters>, sizes: &[(f32, f32)], left: usize) -> Result<Vec<Vec<Twin>>, Wrong> {
-    let on: Vec<&Stood> = there.iter().filter(|t| t.mesh == place.land && s.on.is_empty() || s.on.contains(&t.mesh)).collect();
-    if let Some(n) = s.on.iter().find(|n| !there.iter().any(|t| t.mesh == **n)) {
-        return Err((format!("strew() on {n}, which is not there yet"), "put() it first: on= is an asset put before this".into()));
+#[allow(clippy::too_many_arguments)]
+fn strew(s: &Strew, place: &Place, there: &[Stood], copies: &HashMap<&str, Many>, waters: Option<&Waters>, sizes: &[(f32, f32)], (turf, lawn): (Option<&crate::tex::cover::Cover>, &[bool]), left: usize) -> Result<Vec<Vec<Twin>>, Wrong> {
+    let mut on: Vec<&Stood> = there.iter().filter(|t| t.mesh == place.land && s.on.is_empty() || s.on.contains(&t.mesh)).collect();
+    if let Some(n) = s.on.iter().find(|n| !copies.contains_key(n.as_str()) && !there.iter().any(|t| t.mesh == **n)) {
+        return Err((format!("strew() on {n}, which is not there yet"), "put() or strew() it first: on= is an asset that is there before this".into()));
     }
     let named = |list: &[(String, f64)], word: &str| -> Result<Vec<Near>, Wrong> {
         list.iter().map(|(n, d)| {
@@ -425,23 +689,49 @@ fn strew(s: &Strew, place: &Place, there: &[Stood], waters: Option<&Waters>, siz
                 if waters.is_none() {
                     return Err((format!("strew() {word} {n:?}, and the land has none"), if n == "water" { "world.terrain(streams=[(x, y)], pools=[(x, y, r)]) makes some; or name an asset that was put".into() } else { "world.terrain(paths=[[(x, y), (x, y)]]) makes one; or name an asset that was put".into() }));
                 }
-                return Ok((Vec::new(), Some(n.clone()), *d));
+                return Ok((Vec::new(), None, Some(n.clone()), *d));
             }
             let some: Vec<&Stood> = there.iter().filter(|t| t.mesh == *n).collect();
-            if some.is_empty() { Err((format!("strew() {word} {n}, which is not there yet"), "put() it first, or say \"water\" or \"path\"".into())) } else { Ok((some, None, *d)) }
+            let many = copies.get(n.as_str());
+            if some.is_empty() && many.is_none() { Err((format!("strew() {word} {n}, which is not there yet"), "put() or strew() it first, or say \"water\" or \"path\"".into())) } else { Ok((some, many, None, *d)) }
         }).collect()
     };
     let (near, off) = (named(&s.near, "near")?, named(&s.off, "off")?);
     if s.far.is_some() && place.eye.is_none() {
         return Err(("strew() far= is how far from the eye, and the place has none".into(), "world.place(land, eye=(x, y), look=(x, y))".into()));
     }
+    let eye = place.seen.as_ref().or(place.eye.as_ref());
+    // What the eye must go on seeing: which way it is, how far, how wide to each side of that, and from how high a view of it begins.
+    let kept: Vec<[f64; 4]> = match eye {
+        None if !s.sight.is_empty() => return Err(("strew() sight= is what the eye goes on seeing, and the place has no eye".into(), "world.place(land, eye=(x, y), look=(x, y))".into())),
+        None => Vec::new(),
+        Some(e) => {
+            let ground = |x: f64, y: f64| there[0].top(x, y).map_or(0., |t| t.0 as f64);
+            let from = e.z.unwrap_or_else(|| ground(e.at[0], e.at[1]) + e.up);
+            let mut kept = Vec::new();
+            for n in &s.sight {
+                let some: Vec<&Stood> = there.iter().filter(|t| t.mesh == *n).collect();
+                if some.is_empty() { return Err((format!("strew() sight={n}, which was not put there"), "put() it first: sight= is what is put and must be seen".into())) }
+                for t in some {
+                    let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+                    for q in (0..t.own.tris.len()).step_by(t.own.tris.len().div_ceil(4000)).map(|i| t.tri(i)[0]) { (0..3).for_each(|k| (lo[k], hi[k]) = (lo[k].min(q[k]), hi[k].max(q[k]))) }
+                    let (x, y) = ((lo[0] + hi[0]) as f64 / 2. - e.at[0], (lo[1] + hi[1]) as f64 / 2. - e.at[1]);
+                    let (d, r) = (x.hypot(y), (hi[0] - lo[0]).max(hi[1] - lo[1]) as f64 / 2.);
+                    if d > r { kept.push([x.atan2(y), d, (r * 0.7 / d).atan(), (lo[2] as f64 + (hi[2] - lo[2]) as f64 * 0.06 - from) / d]) }
+                }
+            }
+            kept
+        }
+    };
+    let stands = eye.map_or(0., |e| e.z.unwrap_or_else(|| there[0].top(e.at[0], e.at[1]).map_or(0., |t| t.0 as f64) + e.up));
     // Triangles that may bear any, and how much ground they are.
     let (flat, steep) = (s.slope[0].to_radians().cos() as f32, s.slope[1].to_radians().cos() as f32);
     let mut tris: Vec<(usize, u32)> = Vec::new();
     let mut sums: Vec<f64> = Vec::new();
     let mut sum = 0f64;
     for (k, g) in on.iter().enumerate() {
-        let some: Vec<(u32, f64)> = g.tris.par_iter().enumerate().filter_map(|(i, t)| {
+        let some: Vec<(u32, f64)> = (0..g.own.tris.len()).into_par_iter().filter_map(|i| {
+            let t = g.tri(i);
             let n = cross(sub(t[1], t[0]), sub(t[2], t[0]));
             let a = len(n);
             if a <= 0. { return None }
@@ -450,7 +740,7 @@ fn strew(s: &Strew, place: &Place, there: &[Stood], waters: Option<&Waters>, siz
             if let Some([lo, hi]) = s.height {
                 if t.iter().all(|p| (p[2] as f64) < lo) || t.iter().all(|p| p[2] as f64 > hi) { return None }
             }
-            if let (Some([_, far]), Some(e)) = (s.far, &place.eye) {
+            if let (Some([_, far]), Some(e)) = (s.far, eye) {
                 let mid = mul(add(add(t[0], t[1]), t[2]), 1. / 3.);
                 let r = t.iter().map(|p| len(sub(*p, mid))).fold(0f32, f32::max) as f64;
                 let d = (mid[0] as f64 - e.at[0]).hypot(mid[1] as f64 - e.at[1]);
@@ -462,6 +752,21 @@ fn strew(s: &Strew, place: &Place, there: &[Stood], waters: Option<&Waters>, siz
             Some((i as u32, a as f64 / 2.))
         }).collect();
         for (i, a) in some { sum += a; tris.push((k, i)); sums.push(sum); }
+    }
+    // Of copies each is drawn as one, and then a place on it: thousands of them are not laid out triangle by triangle.
+    let whole: Vec<(Vec<f64>, Vec<Stood>)> = s.on.iter().filter_map(|n| copies.get(n.as_str())).map(|m| {
+        let near = |i: &usize| match (s.far, eye) { (Some([_, far]), Some(e)) => { let (c, r) = m.balls[*i]; (c[0] as f64 - e.at[0]).hypot(c[1] as f64 - e.at[1]) < far + r as f64 } _ => true };
+        (m.own.sums(), (0..m.xfs.len()).filter(near).map(|i| m.one(i)).collect())
+    }).collect();
+    let mut own: Vec<usize> = vec![usize::MAX; on.len()];
+    for (w, (sum_of, some)) in whole.iter().enumerate() {
+        for t in some {
+            sum += sum_of.last().copied().unwrap_or(0.) * scale(&t.xf).powi(2);
+            tris.push((on.len(), u32::MAX));
+            sums.push(sum);
+            on.push(t);
+            own.push(w);
+        }
     }
     let mut out: Vec<Vec<Twin>> = vec![Vec::new(); s.things.len()];
     if tris.is_empty() { return Ok(out) }
@@ -487,10 +792,12 @@ fn strew(s: &Strew, place: &Place, there: &[Stood], waters: Option<&Waters>, siz
         let u0 = ((i as f64 + 0.5) * 0.618_033_988_749_895 + luck(0, 9, s.seed) as f64).fract();
         let t = sums.partition_point(|x| *x <= u0 * sum).min(sums.len() - 1);
         let (g, tri) = tris[t];
-        let [a, b, c] = on[g].tris[tri as usize];
+        let tri = if tri == u32::MAX { let l = &whole[own[g]].0; l.partition_point(|x| *x <= luck(i, 13, s.seed) as f64 * l.last().copied().unwrap_or(0.)).min(l.len() - 1) } else { tri as usize };
+        let [a, b, c] = on[g].tri(tri);
         let (r, q) = (luck(i, 1, s.seed).sqrt(), luck(i, 2, s.seed));
         let p = add(mul(a, 1. - r), add(mul(b, r * (1. - q)), mul(c, r * q)));
         let n = unit(cross(sub(b, a), sub(c, a)));
+        if own[g] != usize::MAX && !(steep - 1e-5..=flat + 1e-5).contains(&n[2]) { return None }
         if let Some([lo, hi]) = s.height {
             // Its edge is no line.
             let z = p[2] as f64 + (hi - lo).min(40.) * 0.08 * field(p, 31) as f64;
@@ -498,30 +805,31 @@ fn strew(s: &Strew, place: &Place, there: &[Stood], waters: Option<&Waters>, siz
         }
         let mut grow = 1f32;
         if let Some([from, to]) = s.far {
-            let d = place.eye.as_ref()?.sees([p[0] as f64, p[1] as f64])?;
+            let d = eye?.sees([p[0] as f64, p[1] as f64])?;
             if d < from || d > to { return None }
             // It ends by thinning out.
             if to > from && luck(i, 12, s.seed) as f64 > (to - d) / ((to - from) * 0.25) { return None }
         }
-        if let (Some(t), Some(e)) = (s.thin, &place.eye) {
+        if let (Some(t), Some(e)) = (s.thin, eye) {
             let d = (p[0] as f64 - e.at[0]).hypot(p[1] as f64 - e.at[1]);
             let k = (t / d.max(t)).powi(2).max(0.02) as f32;
             if luck(i, 3, s.seed) > k { return None }
             grow = k.powf(-0.35).min(3.);
         }
-        let there_is = if clump > 0. { smoothstep(-0.15 + 0.35 * clump, 0.15 + 0.35 * clump, field(p, 5)) } else { 1. };
+        // In clumps, and those thick in one part of the land and thin in another.
+        let there_is = if clump > 0. { smoothstep(-0.15 + 0.35 * clump, 0.15 + 0.35 * clump, field(p, 5) + 0.75 * noise::smooth(mul(p, 1. / (patch * 7.)), s.seed ^ 6, [0; 3])) } else { 1. };
         if luck(i, 4, s.seed) > 1. - clump + clump * there_is { return None }
-        for (some, word, d) in &near {
-            let ok = match word { Some(w) => waters.and_then(|x| x.off(w, p)).is_some_and(|o| o <= *d), None => some.iter().any(|t| within(t, p, *d as f32)) };
+        for (some, many, word, d) in &near {
+            let ok = match word { Some(w) => waters.and_then(|x| x.off(w, p)).is_some_and(|o| o <= *d), None => some.iter().any(|t| within(t, p, *d as f32)) || many.is_some_and(|m| m.within(p, *d as f32)) };
             if !ok { return None }
         }
-        for (some, word, d) in &off {
-            let is = match word { Some(w) => waters.and_then(|x| x.off(w, p)).is_some_and(|o| o < *d), None => some.iter().any(|t| within(t, p, *d as f32)) };
+        for (some, many, word, d) in &off {
+            let is = match word { Some(w) => waters.and_then(|x| x.off(w, p)).is_some_and(|o| o < *d), None => some.iter().any(|t| within(t, p, *d as f32)) || many.is_some_and(|m| m.within(p, *d as f32)) };
             if is { return None }
         }
         // Inside something that was put there: the first of it straight up is met from within.
         let o = add(p, add(mul(n, 0.02), [0., 0., 0.01]));
-        if solid.iter().any(|t| t.tree.first(o, [0., 0., 1.], 2000., |_| true).is_some_and(|m| { let [a, b, c] = t.tris[m.tri as usize]; cross(sub(b, a), sub(c, a))[2] > 0. })) { return None }
+        if solid.iter().any(|t| t.first(o, [0., 0., 1.], 2000.).is_some_and(|m| { let [a, b, c] = t.tri(m.1); cross(sub(b, a), sub(c, a))[2] > 0. })) { return None }
         // Which of them: each kind has ground of its own where they stand in clumps.
         let mut pick = luck(i, 5, s.seed);
         let mut kind = 0;
@@ -534,6 +842,13 @@ fn strew(s: &Strew, place: &Place, there: &[Stood], waters: Option<&Waters>, siz
         let mut size = lo + (hi - lo) * luck(i, 6, s.seed);
         // Smaller at the edge of a clump.
         size *= grow * (1. - 0.3 * clump * (1. - there_is));
+        if let Some(e) = eye.filter(|_| !kept.is_empty()) {
+            let (x, y) = (p[0] as f64 - e.at[0], p[1] as f64 - e.at[1]);
+            let (d, r) = (x.hypot(y).max(0.01), (sizes[kind].0 * size) as f64 / 2.);
+            let high = (p[2] as f64 + (sizes[kind].1 * size) as f64 - stands) / d;
+            let turn = |a: f64| (x.atan2(y) - a + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+            if kept.iter().any(|k| d < k[1] && high > k[3] && turn(k[0]).abs() < k[2] + (r / d).atan()) { return None }
+        }
         let turn = luck(i, 7, s.seed) * std::f32::consts::TAU;
         let (sn, cs) = turn.sin_cos();
         let mut r = [[cs, -sn, 0.], [sn, cs, 0.], [0., 0., 1.]];
@@ -549,7 +864,13 @@ fn strew(s: &Strew, place: &Place, there: &[Stood], waters: Option<&Waters>, siz
             r = times(leaned(way, 1.), r);
         }
         let v = s.tint as f32;
-        let (light, warm) = (1. - v * luck(i, 8, s.seed), v * 0.6 * (luck(i, 9, s.seed) - 0.5));
+        let (mut light, mut warm) = (1. - v * luck(i, 8, s.seed), v * 0.6 * (luck(i, 9, s.seed) - 0.5));
+        // Grass is straw where the turf under it is.
+        if let Some(c) = turf.filter(|_| lawn[kind]) {
+            let [dry, lush] = crate::render::cover::dry_at(c, p);
+            light *= 1. - 0.26 * dry - 0.34 * lush;
+            warm += 0.34 * dry - 0.22 * lush;
+        }
         let tint = [light * (1. + warm), light, light * (1. - warm)].map(|x| (x.clamp(0., 1.) * 255.).round() as u8);
         let at = if s.sink != 0. { add(p, mul([0., 0., -1.], s.sink as f32 * size)) } else { p };
         Some((kind, Twin { xf: rows(r, at, size), tint: [tint[0], tint[1], tint[2], 255] }, size))
@@ -582,14 +903,27 @@ fn strew(s: &Strew, place: &Place, there: &[Stood], waters: Option<&Waters>, siz
     Ok(out)
 }
 
-/// Whether anything of it is within `d` of a place.
-fn within(t: &Stood, p: V3, d: f32) -> bool {
-    // Looked for with rays all round, and straight down: near enough for where a bush may stand.
+/// How far from the eye what is strewn is kept, in metres.
+const CLEAR: f32 = 0.7;
+
+/// So many ways all round.
+fn all_round() -> impl Iterator<Item = V3> {
     const WAYS: usize = 14;
-    (0..WAYS).any(|i| {
+    (0..WAYS).map(|i| {
         let z = 1. - (i as f32 + 0.5) / WAYS as f32 * 2.;
         let (s, c) = (i as f32 * 2.399_963).sin_cos();
         let r = (1. - z * z).sqrt();
-        t.tree.first(add(p, [0., 0., 0.05]), [r * c, r * s, z], d, |_| true).is_some()
+        [r * c, r * s, z]
     })
+}
+
+/// Whether a place is inside of it: whichever way one looks, nearly, what is met first is seen from its back.
+fn inside(t: &Stood, p: V3) -> bool {
+    all_round().filter(|d| t.first(p, *d, 2000.).is_some_and(|m| { let [a, b, c] = t.tri(m.1); dot(cross(sub(b, a), sub(c, a)), *d) > 0. })).count() >= 12
+}
+
+/// Whether anything of it is within `d` of a place.
+fn within(t: &Stood, p: V3, d: f32) -> bool {
+    // Looked for with rays all round: near enough for where a bush may stand.
+    all_round().any(|w| t.first(add(p, [0., 0., 0.05]), w, d).is_some())
 }

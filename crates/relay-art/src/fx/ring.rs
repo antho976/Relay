@@ -1,9 +1,10 @@
 //! Light on a flat place or round one: a ring with what is written in it, that turns; the trail behind what
 //! moves; and a shield.
 
-use super::glow::{heat, Ball, Glow, Line, Pass};
+use super::glow::{heat, Ball, Glow, Line, Own, Pass, Told};
 use super::noise::{hash, luck, square, step, way, Noise, Skin};
 use super::{Facing, Now};
+use rayon::prelude::*;
 use relay_mesh::math::{add, dot, len, mul, sub, unit, V3};
 use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
@@ -180,21 +181,28 @@ pub fn trail(n: &Now) -> Glow {
         // Its two ends by time, not by length: they go at different speeds.
         let at = |p: &[V3], x: f32| { let t = x * (p.len() - 1) as f32; let i = (t as usize).min(p.len() - 2); let f = t - i as f32; let g = |k: isize| p[(i as isize + k).clamp(0, p.len() as isize - 1) as usize]; let (a, b, c, d) = (g(-1), g(0), g(1), g(2)); let (f2, f3) = (f * f, f * f * f); std::array::from_fn::<f32, 3, _>(|k| 0.5 * (2. * b[k] + (c[k] - a[k]) * f + (2. * a[k] - 5. * b[k] + 4. * c[k] - d[k]) * f2 + (3. * (b[k] - c[k]) + d[k] - a[k]) * f3)) };
         let size = a.size;
+        // It is the cut that shines: the wind-up before it, slow or the other way, does not.
+        let pace: Vec<f32> = (0..=FINE).map(|i| { let x = i as f32 / FINE as f32; len(sub(at(&far, (x + 0.02).min(1.)), at(&far, (x - 0.02).max(0.)))) }).collect();
+        let top = pace.iter().take(FINE / 2).fold(1e-6f32, |m, p| m.max(*p));
+        let mut cut = 1f32;
+        let cut: Vec<f32> = pace.iter().enumerate().map(|(i, p)| { if i > 3 { cut = cut.min(step(0.12, 0.55, p / top)); } cut }).collect();
+        // Its threads run out before the cut began, or they would all end on one line.
+        let end = (cut.iter().rposition(|c| *c > 0.5).unwrap_or(FINE) as f32 / FINE as f32).max(0.15);
         for j in 0..threads {
             let u = |k: u32| luck(seed, j as u32, k);
             let v = (j as f32 + 0.5) / threads as f32;
             // Threads of a stroke of paint: each as long and as bright as it happens to be.
-            let long = 0.45 + 0.55 * u(0).max(v * v);
+            let long = end * (0.35 + 0.65 * (0.75 * u(0)).max(v * v));
             let bright = (0.12 + 0.88 * u(1).powi(3)) * (0.1 + 0.9 * v.powf(1.7));
             let wide = blade * size / threads as f32 * (0.55 + 0.9 * u(2));
             let mut was: Option<(V3, V3)> = None;
-            for i in 0..=FINE {
+            for (i, cut) in cut.iter().enumerate() {
                 let x = i as f32 / FINE as f32;
                 let (p, q) = (at(&near, x), at(&far, x));
                 // It curls in on itself a little as it ages.
                 let w = 1. - (1. - v) * size.min(1.) - 0.06 * x * x * u(3) * a.wild;
                 let place = add(p, mul(sub(q, p), w));
-                let k = 0.75 * there * bright * (1. - x / long).max(0.).powf(1.5) * (0.75 + 0.25 * (TAU * (x * 3. * (1. + u(4)) + u(5))).sin());
+                let k = 0.75 * cut * there * bright * (1. - x / long).max(0.).powf(1.5) * (0.75 + 0.25 * (TAU * (x * 3. * (1. + u(4)) + u(5))).sin());
                 let c = mul(heat(&a.ramp, 0.95 * (1. - x / long).max(0.) * (0.45 + 0.55 * v) + 0.1), 1.05 * k);
                 if let Some((o, oc)) = was { out.push(Line { at: [o, place], r: [wide; 2], c: [oc, c], dot: false, hides: 0. }) }
                 was = Some((place, c));
@@ -202,9 +210,9 @@ pub fn trail(n: &Now) -> Glow {
         }
         // The edge it was drawn with, and the blade's own.
         let mut was: Option<(V3, V3)> = None;
-        for i in 0..=FINE {
+        for (i, cut) in cut.iter().enumerate() {
             let x = i as f32 / FINE as f32;
-            let (p, c) = (at(&far, x), mul(a.ramp[0], 5.5 * there * (1. - x).powf(2.2)));
+            let (p, c) = (at(&far, x), mul(a.ramp[0], 5.5 * cut * there * (1. - x / end).max(0.).powf(1.8)));
             if let Some((o, oc)) = was {
                 out.push(Line { at: [o, p], r: [blade * 0.0045 * (1.3 - x); 2], c: [oc, c], dot: false, hides: 0. });
                 out.push(Line { at: [o, p], r: [blade * 0.03; 2], c: [mul(a.ramp[1], 0.16 * lum(oc)), mul(a.ramp[1], 0.16 * lum(c))], dot: false, hides: 0. });
@@ -214,12 +222,12 @@ pub fn trail(n: &Now) -> Glow {
         out.push(Line { at: [near[0], far[0]], r: [blade * 0.03; 2], c: [mul(a.ramp[1], 0.35 * there), mul(a.ramp[1], 0.9 * there)], dot: false, hides: 0. });
         for i in 0..(70. * a.sparks) as u32 {
             let u = |k: u32| luck(seed ^ 0x5b, i, k);
-            let x = u(0).powf(1.4);
+            let x = u(0).powf(1.4) * end;
             let (p, q) = (at(&near, x), at(&far, x));
             let v = 1. - 0.5 * u(1) * u(1);
             let on = sub(at(&far, (x - 0.02).max(0.)), at(&far, (x + 0.02).min(1.)));
             let p = add(add(p, mul(sub(q, p), v)), mul(way(seed, i, 2), blade * 0.12 * x * u(5)));
-            let k = there * (1. - x).powf(1.2) * u(6);
+            let k = cut[(x * FINE as f32) as usize] * there * (1. - x / end).max(0.).powf(1.2) * u(6);
             out.push(Line { at: [p, sub(p, mul(on, 0.5 * u(7)))], r: [blade * (0.002 + 0.004 * u(8)); 2], c: [mul(heat(&a.ramp, 0.9), 2.4 * k), mul(heat(&a.ramp, 0.6), k)], dot: true, hides: 0. });
         }
         g.lines.push(out);
@@ -260,16 +268,38 @@ pub(super) struct Cells {
     wide: f32,
     points: Vec<V3>,
     grid: HashMap<[i32; 3], Vec<u32>>,
+    /// The nearest three of each place of a square folded round the ball, `NEAR` a side.
+    near: Vec<[u32; 3]>,
 }
+
+/// So many places a side that no three cells meet between four of them that none of the four knows.
+const NEAR: usize = 320;
 
 impl Cells {
     pub fn new(many: f32) -> Cells {
         let times = ((9. * many).round() as u32).min(24);
-        let mut c = Cells { times, wide: 1.25 / times.max(1) as f32, points: if times > 0 { cells(times) } else { Vec::new() }, grid: HashMap::new() };
+        let mut c = Cells { times, wide: 1.25 / times.max(1) as f32, points: if times > 0 { cells(times) } else { Vec::new() }, grid: HashMap::new(), near: Vec::new() };
         for i in 0..c.points.len() {
             c.grid.entry(c.key(c.points[i])).or_default().push(i as u32);
         }
+        if times > 0 {
+            c.near = (0..NEAR * NEAR).into_par_iter().with_min_len(256).map(|i| c.nearest(Skin::way(NEAR, i))).collect();
+        }
         c
+    }
+
+    fn nearest(&self, q: V3) -> [u32; 3] {
+        let (k, mut best) = (self.key(q), [(-2f32, 0u32); 3]);
+        for d in 0..27 {
+            for i in self.grid.get(&[k[0] + d % 3 - 1, k[1] + d / 3 % 3 - 1, k[2] + d / 9 - 1]).into_iter().flatten() {
+                let c = dot(q, self.points[*i as usize]);
+                if let Some(at) = best.iter().position(|b| c > b.0) {
+                    best[at..].rotate_right(1);
+                    best[at] = (c, *i);
+                }
+            }
+        }
+        best.map(|b| b.1)
     }
 
     fn key(&self, q: V3) -> [i32; 3] {
@@ -280,11 +310,11 @@ impl Cells {
     pub fn at(&self, q: V3) -> (f32, u32) {
         let (mut best, mut next, mut who) = (-2f32, -2f32, 0u32);
         if self.times > 0 {
-            let k = self.key(q);
-            for d in 0..27 {
-                for i in self.grid.get(&[k[0] + d % 3 - 1, k[1] + d / 3 % 3 - 1, k[2] + d / 9 - 1]).into_iter().flatten() {
-                    let c = dot(q, self.points[*i as usize]);
-                    if c > best { (next, best, who) = (best, c, *i) } else if c > next { next = c }
+            let ([i, j], _) = Skin::place(NEAR, q);
+            for k in [0, 1, NEAR, NEAR + 1] {
+                for i in self.near[i + NEAR * j + k] {
+                    let c = dot(q, self.points[i as usize]);
+                    if c > best { (next, best, who) = (best, c, i) } else if c > next && i != who { next = c }
                 }
             }
         }
@@ -313,13 +343,12 @@ pub fn shield(n: &Now) -> Glow {
         let to = n.to_eye(at);
         (unit(add(add(d, mul(to, 0.6)), [0., 0., 0.4])), t.fract())
     }).collect();
-    let skin = Skin::of(1. / px, |q| {
-        let (edge, who) = cells.at(q);
-        let thin = 0.05f32.max(px * times as f32 * 0.55);
-        let line = if times > 0 { (-(edge / thin).powi(2)).exp() * 0.05 / thin + 0.16 * (-(edge / 0.22).powi(2)).exp() } else { 0. };
+    let thin = 0.05f32.max(px * times as f32 * 0.55);
+    // Some cells light up by themselves.
+    let own: Vec<f32> = (0..cells.points.len()).map(|i| step(0.45, 0.8, slow.at([i as f32 * 0.731, i as f32 * 0.417, 2.]))).collect();
+    // What has no edge is read off a table; the walls between the cells are worked out where they are looked at, sharp from anywhere.
+    let skin = Arc::new(Skin::of(0.5 / px, |q| {
         let cloud = slow.cloudy([q[0] * 1.7, q[1] * 1.7, q[2] * 1.7 - rise], 3);
-        // Some cells light up by themselves.
-        let own = if times > 0 { slow.at([who as f32 * 0.731, who as f32 * 0.417, 2.]) } else { 0. };
         let mut hit = 0f32;
         for (h, age) in &hits {
             let far = dot(q, *h).clamp(-1., 1.).acos();
@@ -327,8 +356,11 @@ pub fn shield(n: &Now) -> Glow {
             let k = (1. - age).powi(2);
             hit += k * ((-((far - front) / 0.06).powi(2)).exp() + 0.45 * (-((far - front * 0.8) / 0.12).powi(2)).exp() + 1.3 * (-far * far / 0.02 / (0.3 + age)).exp() * (1. - age) * (1. - age));
         }
-        [line, cloud, step(0.45, 0.8, own), hit]
-    });
+        [cloud, hit, 0., 0.]
+    }));
+    let told = (times > 0).then(|| Arc::new(Told { side: NEAR, near: cells.near.clone(), cells: cells.points.iter().zip(&own).map(|(p, o)| [p[0], p[1], p[2], *o]).collect() }));
+    // Of what an orb has its `wild` is how wide a wall is, its `rims` how many cells there are along a side.
+    let made_of = Own { shield: true, ramp, px, wild: thin, rise: 0., rims: times, by: 1., skins: vec![skin.clone()], noises: Vec::new(), fire: None, cells: told };
     let paint = move |p: &Pass| -> [f32; 4] {
         let mut out = [0f32; 3];
         let put = |out: &mut V3, c: V3, k: f32| (0..3).for_each(|i| out[i] += c[i] * k);
@@ -338,7 +370,12 @@ pub fn shield(n: &Now) -> Glow {
             for (back, t) in ts.into_iter().enumerate() {
                 let on = p.shows(t, 0.004) * [1., 0.45][back];
                 if on <= 0. { continue }
-                let [line, cloud, cell, hit] = skin.at(p.at(t));
+                let q = p.at(t);
+                let [cloud, hit, ..] = skin.at(q);
+                let (line, cell) = if times > 0 {
+                    let (edge, who) = cells.at(q);
+                    ((-(edge / thin).powi(2)).exp() * 0.05 / thin + 0.16 * (-(edge / 0.22).powi(2)).exp(), own[who as usize])
+                } else { (0., 0.) };
                 let c = step(-0.7, 0.9, cloud);
                 let along = 1. / cos.max(0.22);
                 put(&mut out, ramp[1], on * (0.006 + 0.045 * c * c + 0.12 * cell * (0.3 + c)) * along.min(2.5));
@@ -356,7 +393,7 @@ pub fn shield(n: &Now) -> Glow {
         }
         [out[0], out[1], out[2], 0.]
     };
-    let mut g = Glow { balls: vec![Ball { at, speed: n.speed(0), r, reach: 1.1, paint: Arc::new(paint), glows: vec![] }], ..Default::default() };
+    let mut g = Glow { balls: vec![Ball { at, speed: n.speed(0), r, reach: 1.1, paint: Arc::new(paint), own: Some(made_of), glows: vec![] }], ..Default::default() };
     for k in 0..n.here.len() {
         let (mid, off) = (n.here[k].at[0], n.off(k));
         let mut lines = Vec::new();
@@ -373,4 +410,26 @@ pub fn shield(n: &Now) -> Glow {
         g.lines.push(lines);
     }
     g
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_wall_between_two_cells_is_where_it_is() {
+        for many in [0.3, 1., 2.6] {
+            let c = Cells::new(many);
+            for i in 0..3000 {
+                let q = way(5, i, 0);
+                let mut all: Vec<f32> = c.points.iter().map(|p| dot(q, *p)).collect();
+                all.sort_by(|a, b| b.total_cmp(a));
+                let is = (all[1].clamp(-1., 1.).acos() - all[0].clamp(-1., 1.).acos()) * c.times as f32 * 0.9;
+                let (edge, who) = c.at(q);
+                // In the middle of a cell it does not matter which of the six round it is nearest.
+                assert!((edge - is).abs() < 1e-3 || edge > 0.7 && is > 0.7, "{many} {q:?}: {edge}, and it is {is}");
+                assert!((dot(q, c.points[who as usize]) - all[0]).abs() < 1e-6, "{many} {q:?}: {edge}, and it is {is}");
+            }
+        }
+    }
 }

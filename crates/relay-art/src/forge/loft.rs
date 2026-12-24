@@ -101,7 +101,10 @@ impl Skin {
         self.pts.extend(pts);
         for t in tris {
             let [a, b, c] = t.map(|v| pts[v as usize]);
-            let t = if dot(cross(sub(b, a), sub(c, a)), up) < 0. { [t[0], t[2], t[1]] } else { *t };
+            let area = dot(cross(sub(b, a), sub(c, a)), up);
+            // A sliver of a letter is no face.
+            if area.abs() < 3e-10 { continue }
+            let t = if area < 0. { [t[0], t[2], t[1]] } else { *t };
             self.tri(t.map(|v| first + v), t.map(|v| [on[v as usize][0], on[v as usize][1], number]), Edge::Plain);
         }
     }
@@ -208,6 +211,15 @@ impl Skin {
         self.wear.extend(&o.wear);
         self.strip += o.strip;
         self.panel += o.panel;
+    }
+
+    /// Its mirror image, each point put by `to`, its faces turned to look out again.
+    pub fn flipped(&self, to: impl Fn(V3) -> V3) -> Skin {
+        let mut s = self.clone();
+        s.pts.iter_mut().for_each(|p| *p = to(*p));
+        s.tris.iter_mut().for_each(|t| t.swap(1, 2));
+        s.say.as_chunks_mut::<3>().0.iter_mut().for_each(|c| c.swap(1, 2));
+        s
     }
 
     pub fn is_empty(&self) -> bool { self.tris.is_empty() }

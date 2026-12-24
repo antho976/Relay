@@ -8,7 +8,7 @@
 #   is put before them, and then two parts fit;
 # - so a pipeline of ours runs last and leaves only the wanted part switched on. It is a Python class,
 #   which no asset can hold, so it is taken out of the import data afterwards.
-import hashlib, os, time
+import hashlib, os, re, time
 
 started = time.time()
 if unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).is_in_play_in_editor():
@@ -458,6 +458,13 @@ def texture_as(asset, role, new, says=None):
     if role == "grain":
         return grain_picture(asset, says)
     C = unreal.TextureCompressionSettings
+    if role == "sky":
+        # Light, and more of it than 1: whole numbers would cut the clouds off at white.
+        for key, value in (("compression_settings", unreal.TextureCompressionSettings.TC_HDR), ("srgb", False), ("never_stream", True), ("address_y", unreal.TextureAddress.TA_CLAMP)):
+            if asset.get_editor_property(key) != value:
+                asset.set_editor_property(key, value)
+                touch(asset)
+        return
     srgb, now = role in ("color", "glow"), asset.get_editor_property("compression_settings")
     want = {"normal": C.TC_NORMALMAP, "orm": C.TC_MASKS, "linear": C.TC_MASKS}.get(role)
     changed, values = [], []
@@ -486,7 +493,7 @@ SLOTS = {"color": "BaseColorMap", "normal": "NormalMap", "orm": "ORMMap", "glow"
 
 
 looked_over = set()  # the parents of ours that this run has held against DRAWN
-DRAWN = {"": "2", "Sheer": "2", "Glass": "2", "Leaf": "3", "Skin": "2", "Coat": "2", "Cloth": "3"}  # raised when a graph changes, so that a game with an older one gets the new
+DRAWN = {"": "2", "Sheer": "2", "Glass": "2", "Leaf": "3", "Skin": "2", "Coat": "2", "Cloth": "3", "Hair": "1", "Cover": "3", "Plant": "1", "Water": "1", "Falls": "1", "Sky": "1"}  # raised when a graph changes, so that a game with an older one gets the new
 # What the first ones look like that nobody touched, from before they said which they are: plain, Skin, Coat, Leaf and
 # Cloth, as every version up to aae45cd94 drew them in 5.9.
 FIRST = {"b78f7309cbc012798fc3921196867ee3", "62f4e77df1035767755fd72f7ae70948", "bb4c1975c46e0fe340842ca53569ad60", "404018abf880d8020e7c3db484e6469a", "c7f6c5071cf2332a1d4e993df062ae72"}
@@ -532,14 +539,16 @@ def has(thing, key):
 
 
 def our_parent(way=""):
-    """M_Art, or the one of ours for what one graph cannot be: `way` is Sheer, Glass, Leaf, Skin, Coat or Cloth."""
+    """M_Art, or the one of ours for what one graph cannot be: `way` is Sheer, Glass, Leaf, Skin, Coat, Cloth or Hair,
+    or one of art_grown.py's."""
     path = PARENT + ("_" + way if way else "")
     folder, name = path.rsplit("/", 1)
-    make = DRAWN.get(way, "") + ("g%d" % ARGS["grain"]["library"] if way not in ("Sheer", "Glass") and grain_library() is not None else "")
+    make = DRAWN.get(way, "") + ("g%d" % ARGS["grain"]["library"] if way not in ("Sheer", "Glass", "Hair") and way not in GROWS and grain_library() is not None else "")
     m = load(path, "material") if asset_exists(path) else None
     if m is not None:
         drawn = tag(m, "RelayDrawn").split(" ")
-        if make in (drawn[0], drawn[0].split("g")[0]) or way not in DRAWN or path in looked_over:
+        lost = bool(tiles_new) and "g" in drawn[0]  # its tiles were deleted: it does not compile until it has the new ones
+        if make in (drawn[0], drawn[0].split("g")[0]) and not lost or way not in DRAWN or path in looked_over:
             return m
         looked_over.add(path)
         stands = drawing(m)
@@ -570,6 +579,9 @@ def our_parent(way=""):
     def number(name, value, y):
         return new(unreal.MaterialExpressionScalarParameter, -900, y, parameter_name=name, default_value=value)
 
+    if way in GROWS:
+        GROWS[way](Graph(m, name, new, link))
+        return compiled(m, name, way, make)
     uv = new(unreal.MaterialExpressionTextureCoordinate, -1500, 0)
     tiled = new(unreal.MaterialExpressionMultiply, -1300, 0)
     link(uv, "", tiled, "A")
@@ -618,14 +630,18 @@ def our_parent(way=""):
     glow = new(unreal.MaterialExpressionVectorParameter, -900, 1500, parameter_name="Emissive", default_value=unreal.LinearColor(0, 0, 0, 1))
     edit.connect_material_property(product(picture("EmissiveMap", white, S.SAMPLERTYPE_COLOR, 1250), "RGB", glow, "", 1350), "", P.MP_EMISSIVE_COLOR)
     # What is seen through is lit at each pixel by the engine's own rules, and shows no pores.
-    if way not in ("Sheer", "Glass"):
+    if way not in ("Sheer", "Glass", "Hair"):
         face, normal, rough = with_grain(new, link, number, tiled, face, normal, rough)
     edit.connect_material_property(normal[0], normal[1], P.MP_NORMAL)
     edit.connect_material_property(rough, "", P.MP_ROUGHNESS)
     edit.connect_material_property(face, "", P.MP_BASE_COLOR)
-    matte = special_ways(m, way, new, number, link, product, face)
+    matte = special_ways(m, way, new, number, link, product, face, orm)
     if matte is not face:
         edit.connect_material_property(matte, "", P.MP_BASE_COLOR)
+    return compiled(m, name, way, make)
+
+
+def compiled(m, name, way, make):
     # Else a body, a mesh drawn many times over or a Nanite one shows the engine's checker.
     for use in ("used_with_skeletal_mesh", "used_with_morph_targets", "used_with_instanced_static_meshes", "used_with_nanite"):
         m.set_editor_property(use, True)
@@ -647,7 +663,7 @@ def custom_pins(m, new, link, *nodes):
             edit.connect_material_property(node, "", pin)
         return
     bundle = new(unreal.MaterialExpressionMakeMaterialAttributes, -100, 0)
-    for name, pin in (("BaseColor", P.MP_BASE_COLOR), ("Metallic", P.MP_METALLIC), ("Roughness", P.MP_ROUGHNESS), ("EmissiveColor", P.MP_EMISSIVE_COLOR), ("Opacity", P.MP_OPACITY),
+    for name, pin in (("BaseColor", P.MP_BASE_COLOR), ("Metallic", P.MP_METALLIC), ("Specular", P.MP_SPECULAR), ("Roughness", P.MP_ROUGHNESS), ("EmissiveColor", P.MP_EMISSIVE_COLOR), ("Opacity", P.MP_OPACITY),
                       ("OpacityMask", P.MP_OPACITY_MASK), ("Normal", P.MP_NORMAL), ("SubsurfaceColor", P.MP_SUBSURFACE_COLOR), ("AmbientOcclusion", P.MP_AMBIENT_OCCLUSION)):
         node = edit.get_material_property_input_node(m, pin)
         if node:
@@ -658,7 +674,7 @@ def custom_pins(m, new, link, *nodes):
     edit.connect_material_property(bundle, "", P.MP_MATERIAL_ATTRIBUTES)
 
 
-def special_ways(m, way, new, number, link, product, face):
+def special_ways(m, way, new, number, link, product, face, orm):
     """How the light is worked out for a material that is more than a surface, and the pins only it has. Gives the
     colour of its matte part: `face`, or that with what lies on it or goes through it."""
     M, P = unreal.MaterialShadingModel, unreal.MaterialProperty
@@ -727,6 +743,29 @@ def special_ways(m, way, new, number, link, product, face):
         custom_pins(m, new, link, number("Coat", 1.0, 1700), number("CoatRoughness", 0.04, 1850))
     elif way == "Cloth":
         return nap(face, [0.6] * 3)
+    elif way == "Hair":
+        # Strips with a picture of hairs on them: two shines along each hair, light through it. This way of shading reads
+        # pins as other things: the normal is which way a hair runs, to its root, and metal is how light strays in it.
+        m.set_editor_property("two_sided", True)
+        m.set_editor_property("shading_model", M.MSM_HAIR)
+        # Which hair it is, in the third channel, tips it to and fro: so the shine breaks up from hair to hair.
+        half = new(unreal.MaterialExpressionSubtract, -700, 1700, const_b=0.5)
+        link(orm, "B", half, "A")
+        tipped = product(half, "", number("Uneven", 0.7, 1850), "", 1700)
+        runs = new(unreal.MaterialExpressionAppendVector, -300, 1700)
+        link(new(unreal.MaterialExpressionConstant2Vector, -500, 1600, r=0.0, g=-1.0), "", runs, "A")
+        link(tipped, "", runs, "B")
+        edit.connect_material_property(runs, "", P.MP_NORMAL)
+        edit.connect_material_property(number("Strays", 0.35, 2000), "", P.MP_METALLIC)
+        edit.connect_material_property(number("Shine", 0.5, 2150), "", P.MP_SPECULAR)
+        rough = product(new(unreal.MaterialExpressionScalarParameter, -900, 2300, parameter_name="Spread", default_value=0.6), "", edit.get_material_property_input_node(m, P.MP_ROUGHNESS), "", 2300)
+        edit.connect_material_property(rough, "", P.MP_ROUGHNESS)
+        # What lies deep in the hair is darker, whichever way light comes from.
+        deep = new(unreal.MaterialExpressionLinearInterpolate, -300, 2600, const_a=1.0)
+        link(orm, "R", deep, "B")
+        link(number("Deep", 0.6, 2600), "", deep, "Alpha")
+        edit.connect_material_property(product(face, "", deep, "", 2600), "", P.MP_BASE_COLOR)
+        custom_pins(m, new, link, number("Through", 0.6, 2450))
     return face
 
 
@@ -763,7 +802,8 @@ def profile_for(mi, special):
 
 
 def see_through(material):
-    return material["alpha"] == "BLEND" or (material.get("special") or {}).get("kind") == "Glass"
+    """What Nanite does not draw: water in one layer is none of its own either."""
+    return material["alpha"] == "BLEND" or (material.get("special") or {}).get("kind") in ("Glass", "Water", "Falls")
 
 
 def fitting(parent):
@@ -801,10 +841,15 @@ def looks(material, folder):
     if bare and "glow" in pictures:
         values["Emissive"] = [1.0, 1.0, 1.0, 1.0]
     for name, value in (material.get("special") or {}).items():
-        if name not in ("kind", "scatter_cm", "under"):
+        if name not in ("kind", "scatter_cm", "under", "maps"):
             values[name] = value + [1.0] if isinstance(value, list) else value
     maps = dict((SLOTS[as_what], at(name)) for as_what, name in pictures.items())
-    if not see_through(material):
+    if (material.get("special") or {}).get("kind") in GROWS:
+        # Theirs is another graph: what the file says of a plain surface is for a viewer that has no such thing.
+        plain_ones = ("Metallic", "Emissive", "UseRoughnessMap", "UseMetallicMap", "UseOcclusionMap") + (() if material["special"]["kind"] == "Plant" else ("Color",)) + (("Roughness",) if material["special"]["kind"] in ("Cover", "Falls") else ())
+        values = dict((name, value) for name, value in values.items() if name not in plain_ones)
+        maps = dict((name, at(picture)) for name, picture in (material["special"].get("maps") or {}).items())
+    elif not see_through(material):
         numbers, lies_where = grain_of(material, beside, at)
         values.update(numbers)
         maps.update(lies_where)
@@ -832,7 +877,7 @@ def instance(material, folder, body, path=None):
             say("notes", "%s has no parameter for %s; name it in the graph, or leave material out" % (short(package(parent)), name))
         values, maps = [dict((named[k], v) for k, v in of.items() if k in named) for of in (values, maps)]
         if material.get("special"):
-            say("notes", "%s should be %s, and how it is shaded is its parent's: %s" % (short(path), {"Sheer": "seen through, lit at each pixel", "Glass": "glass", "Leaf": "lit from behind too", "Skin": "of a subsurface profile", "Coat": "of a clear coat", "Cloth": "of cloth"}[material["special"]["kind"]], short(package(parent))))
+            say("notes", "%s should be %s, and how it is shaded is its parent's: %s" % (short(path), {"Sheer": "seen through, lit at each pixel", "Glass": "glass", "Leaf": "lit from behind too", "Skin": "of a subsurface profile", "Hair": "hair", "Cover": "laid on by how it faces", "Plant": "lit from behind too, moved by wind", "Water": "water in one layer", "Falls": "falling water", "Coat": "of a clear coat", "Cloth": "of cloth"}[material["special"]["kind"]], short(package(parent))))
     said = json.dumps([package(parent), values, maps, material["alpha"], material["cutoff"], material["two_sided"]] + ([material["special"]] if material.get("special") else []) + ([TRUE_SIZE] if (material.get("special") or {}).get("kind") == "Skin" else []), sort_keys=True)
 
     if had is not None and tag(had, "RelaySays") not in ("", said) and tag(had, "RelayOf") != body:
@@ -876,12 +921,24 @@ def instance(material, folder, body, path=None):
     mi.set_editor_property("base_property_overrides", over)
     if named is None and (material.get("special") or {}).get("kind") == "Skin":
         profile_for(mi, material["special"])
+    if (material.get("special") or {}).get("kind") == "Hair":
+        thick_from_afar(looks(material, folder)[1].get(SLOTS["color"]), material["cutoff"])
     edit.update_material_instance(mi)
     tag(mi, "RelaySays", said)
     tag(mi, "RelayOf", body)
     tag(mi, "RelayLooks", json.dumps(shown_by(mi, {"numbers": values, "maps": maps})))
     touch(mi)
     return mi
+
+
+def thick_from_afar(path, cutoff):
+    """Its smaller copies as full of hair as the picture is: else a strip thins out and is gone a few metres away."""
+    t = load(path) if path and asset_exists(path) else None
+    if t is None or t.get_editor_property("do_scale_mips_for_alpha_coverage"):
+        return
+    t.set_editor_property("do_scale_mips_for_alpha_coverage", True)
+    t.set_editor_property("alpha_coverage_thresholds", unreal.Vector4(0.0, 0.0, 0.0, cutoff))
+    touch(t)
 
 
 def shown_by(mi, looks):
@@ -1127,7 +1184,8 @@ def model(facts, had):
             there[name + "_PhysicsAsset"] = package(load(main).get_editor_property("physics_asset"))
         if skeleton is not None:
             there[name + "_Skeleton"] = package(skeleton)
-        nanite = ARGS["nanite"] if ARGS.get("nanite") is not None else facts["triangles"] >= 10000 and not any(see_through(m) for m in facts["materials"])
+        # What stands in many copies is Nanite's however small it is.
+        nanite = ARGS["nanite"] if ARGS.get("nanite") is not None else (facts["triangles"] >= 10000 or facts.get("strewn")) and not any(see_through(m) for m in facts["materials"])
         made = bring_new(file, folder, plain_pipeline(skeleton, nanite), names, there)
         parts = dict((names[clip["name"]], (clip["part"], clip["name"])) for clip in facts["clips"])
         parts.update((picture["name"], (picture["part"], None)) for picture in facts["pictures"])
@@ -1152,6 +1210,7 @@ def model(facts, had):
         return None
     if name in fresh_names and want_kind == "StaticMesh":
         whole_shadow(mesh, facts)
+        grown_mesh(mesh, facts)
     if facts["lods"] and (name in fresh_names or changed):
         sparser(mesh, facts["lods"])
     dress(mesh, facts, folder, mesh_had)
@@ -1197,7 +1256,7 @@ def whole_shadow(mesh, facts):
     """Light and ray tracing see the plain copy of a Nanite mesh; thinned out, it stands proud of the surface
     and throws dark drops on it."""
     n = mesh.get_editor_property("nanite_settings")
-    if n.get_editor_property("enabled") and facts["triangles"] <= 200000:
+    if n.get_editor_property("enabled") and facts["triangles"] <= 200000 and not facts.get("strewn"):
         n.set_editor_property("fallback_target", unreal.NaniteFallbackTarget.PERCENT_TRIANGLES)
         n.set_editor_property("fallback_percent_triangles", 1.0)
         unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem).set_nanite_settings(mesh, n, True)
@@ -1296,6 +1355,7 @@ for facts in models:
     founds[facts["name"]] = made_from(facts["file"], names)
 ahead = set("%s/%s" % (into, n) for facts in models for n in [facts["name"], facts["name"] + "_Skeleton", facts["name"] + "_PhysicsAsset"] + [p["name"] for p in facts["pictures"]] + [c["asset"] for c in facts["clips"]])
 ahead |= set("%s/%s" % (into, p["name"]) for p in pictures) | set(p for found in founds.values() for p in found)
+open_the_map()
 hold = Hold(ahead)
 
 for picture in pictures:
@@ -1324,6 +1384,8 @@ for facts in models:
     if why:
         say("failed", "%s: %s" % (facts["name"], why))
 lands()
+places()
+effects()
 finish_compiling()
 hold.look()
 beside(hold)
@@ -1332,10 +1394,13 @@ fine = not unsure and not answer["lost"] or ARGS.get("save_anyway")
 saved, unsaved = [], []
 for path, asset in sorted(touched.items()):
     (saved if fine and save_asset(asset) else unsaved).append(path)
+if fine:
+    keep_the_map()
 if unsaved:
     answer["not_saved"] = unsaved
     say("notes", "Not saved, because of what is wrong or lost: on the disk they are as they were before. Look; then save_anyway: true, or quit the editor without saving (ue_editor quit, save: false) to have the old ones back" if not fine
         else "The engine could not save these: they are changed in the open editor alone")
+effects_awake(saved)
 answer["ok"] = not (answer["lost"] or answer["wrong"] or answer["failed"] or unsaved)
 answer.update(into=into, checked=checked, saved=len(saved), editor_s=round(time.time() - started, 1),
               show=[{"class": kind(a), "path": p} for p, a in sorted(touched.items()) if kind(a) in ("StaticMesh", "SkeletalMesh")])

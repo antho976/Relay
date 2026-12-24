@@ -79,6 +79,32 @@ impl Drop for Hold {
     }
 }
 
+/// Has the card closed before the program ends. The driver goes on with new shaders in threads of its own, and what one of
+/// them works with was taken from under it when a program ended soon after: it fell with all its work done. Asked for anew
+/// each time shaders were made, for what is asked for last is done first: the driver loads its compiler only when it needs
+/// one, and that would end before a card closed for shaders made earlier.
+pub(super) fn close_at_end() {
+    extern "C" {
+        fn atexit(f: extern "C" fn()) -> i32;
+    }
+    extern "C" fn close() {
+        // By another thread: what this one had of its own is gone by now.
+        let _ = std::panic::catch_unwind(|| std::thread::Builder::new().name("gpu-close".into()).spawn(|| {
+            // A picture that is still being drawn is not waited for long.
+            for _ in 0..100 {
+                if let Ok(mut s) = SLOT.try_lock() {
+                    if let Slot::Open(mut c, _) = std::mem::replace(&mut *s, Slot::None("the program ends".into())) {
+                        c.free();
+                    }
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }).map(|t| t.join()));
+    }
+    unsafe { atexit(close) };
+}
+
 /// One thread looks after the card's memory while there is any to look after.
 fn sweep() {
     static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -136,8 +162,10 @@ impl Card {
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         };
         let all = pollster::block_on(wgpu::Instance::new(desc).enumerate_adapters(wgpu::Backends::VULKAN));
-        // One that shares the processor's memory and its heat is no help to it.
-        let mut real: Vec<wgpu::Adapter> = all.into_iter().filter(|a| a.get_info().device_type == wgpu::DeviceType::DiscreteGpu).collect();
+        // One that shares the processor's memory and its heat is no help to it; "any" takes a driver that is all
+        // processor too, so that the tests hold the shaders where there is no card.
+        let any = std::env::var("RELAY_ART_GPU").is_ok_and(|v| v == "any");
+        let mut real: Vec<wgpu::Adapter> = all.into_iter().filter(|a| any || a.get_info().device_type == wgpu::DeviceType::DiscreteGpu).collect();
         if real.is_empty() {
             return Err("there is no graphics card".into());
         }

@@ -182,6 +182,8 @@ struct Ctx<'a> {
     marked: bool,
     /// The flat pieces of the light mesh, when an ornament asks.
     sheets: Option<orn::Sheets>,
+    /// Where the cloth of the light mesh was sewn, when a coat asks.
+    seams: Option<&'a super::sewn::Seams>,
 }
 
 impl Ctx<'_> {
@@ -226,6 +228,10 @@ impl Ctx<'_> {
                 let (_, k) = a.model.points(face, side, x as f32 + 0.5, y as f32 + 0.5);
                 let c = face as usize * 3;
                 b.lay.push((l.id[face as usize], [0, 1].map(|i| (0..3).map(|j| l.at[c + j][i] * k[j]).sum())));
+            }
+            if let Some(l) = self.seams {
+                let (_, k) = a.model.points(face, side, x as f32 + 0.5, y as f32 + 0.5);
+                b.sewn.push(l.place(face as usize, k));
             }
             if self.marked {
                 b.of.push(match a.high.zip(a.hits.get(y * side + x).filter(|u| u.face != NONE)) {
@@ -383,7 +389,7 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
         let uses: Vec<bool> = ask.layers.iter().map(|l| l.as_ref().is_some_and(|l| l.iter().any(|l| { let mut any = false; asked(l, &mut |o, k| any |= k == r && o == of); any }))).collect();
         let slot = body.u32s("mat");
         let tris: Vec<[u32; 3]> = (0..body.faces()).filter(|f| slot.is_none_or(|s| uses.get(s[*f] as usize).copied().unwrap_or(false))).flat_map(|f| { let v = body.face_verts(f); (1..v.len().max(2) - 1).map(|k| [v[0], v[k], v[k + 1]]).collect::<Vec<_>>() }).collect();
-        scene.strewn.push((of.clone(), r, of.strew(r, &body.positions, &tris)));
+        if r == super::hide::NAP { scene.naps.push((of.clone(), of.nap(&body.positions, &tris, px))) } else { scene.strewn.push((of.clone(), r, of.strew(r, &body.positions, &tris))) }
     }
     let mut notes = Vec::new();
     // Which faces wear a line: those whose material's coats ask for it.
@@ -435,7 +441,9 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
     }
 
     // Heights.
-    let ctx = Ctx { ask, metres, marked: !scene.marks.is_empty() || skinned, sheets };
+    let sews = coats.iter().any(|l| l.fields().any(|x| { let mut any = false; x.each(&mut |x| any |= matches!(x, Field::Sewn { .. })); any }));
+    scene.seams = sews.then(|| super::sewn::Seams::new(mesh)).flatten();
+    let ctx = Ctx { ask, metres, marked: !scene.marks.is_empty() || skinned, sheets, seams: scene.seams.as_ref() };
     let tall = coats.iter().any(|l| l.height.is_some());
     let mut height = if tall { vec![0f32; side * side] } else { Vec::new() };
     if tall {

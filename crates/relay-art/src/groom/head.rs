@@ -1,12 +1,77 @@
 //! Where on a body hair grows: a head's own frame, its hairline, and roots spread over skin.
 
 use super::{ease, luck};
+use crate::rig::human::growth;
 use crate::rig::human::head::{hairline, Face};
 use crate::rig::moved::plain;
 use crate::rig::{globals, Figure, Hang};
 use crate::tex::skin::FaceIs;
+use crate::tex::visage::LAYERS;
 use rayon::prelude::*;
-use relay_mesh::math::{add, cross, len, mul, sub, unit, V3};
+use relay_mesh::bvh::Bvh;
+use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
+
+/// A place of a face as it is on the usual head, which all heads from the cage are made of: there in its centimetres, and
+/// how far it is over the lips, the lids and the ears. What grows by it grows right on every face.
+#[derive(Debug, Clone, Copy)]
+pub struct Usual {
+    pub at: V3,
+    pub lip: f32,
+    pub lid: f32,
+    pub ear: f32,
+}
+
+/// The skin of such a head, to find that of any place on it.
+struct Usually {
+    tree: Bvh,
+    of: Vec<[[f32; 6]; 3]>,
+}
+
+impl Usually {
+    fn new(f: &Figure) -> Option<Usually> {
+        let l: Vec<&[f32]> = LAYERS.iter().map(|n| f.mesh.f32s(n)).collect::<Option<_>>()?;
+        // What is no face is marked as far below it.
+        let (mut tris, mut of) = (Vec::new(), Vec::new());
+        for t in f.mesh.tris().filter(|t| t.iter().all(|v| l[2][*v as usize] > -19.)) {
+            tris.push(t.map(|v| f.mesh.positions[v as usize]));
+            // Of a coarse face a side may go over the middle: left is told from right, as the marks do not.
+            of.push(t.map(|v| std::array::from_fn(|k| if k == 0 { l[0][v as usize].abs().copysign(f.mesh.positions[v as usize][0]) } else { l[k][v as usize] })));
+        }
+        (!tris.is_empty()).then(|| Usually { tree: Bvh::new(tris), of })
+    }
+
+    fn at(&self, p: V3, most: f32) -> Option<Usual> {
+        let (_, q, t) = self.tree.nearest(p, most)?;
+        let [a, b, c] = self.tree.triangles()[t as usize];
+        let n = cross(sub(b, a), sub(c, a));
+        let all = dot(n, n).max(1e-20);
+        let (v, w) = (dot(cross(sub(q, a), sub(c, a)), n) / all, dot(cross(sub(b, a), sub(q, a)), n) / all);
+        let m = &self.of[t as usize];
+        let x: [f32; 6] = std::array::from_fn(|k| m[0][k] * (1. - v - w) + m[1][k] * v + m[2][k] * w);
+        Some(Usual { at: [x[0].abs(), x[1], x[2]], lip: x[3], lid: x[4], ear: x[5] })
+    }
+
+    /// Where the lashes stand on one lid of the eye at `eye`, from its inner corner to the outer: the front of its rim.
+    fn rim(&self, eye: V3, low: bool, reach: f32) -> Vec<V3> {
+        const FRONT: f32 = 0.33;
+        let side = eye[0].signum();
+        let mut on: Vec<(f32, V3)> = Vec::new();
+        for (t, m) in self.tree.triangles().iter().zip(&self.of) {
+            if t.iter().any(|p| len(sub(*p, eye)) > reach) || m.iter().any(|m| (m[4] > 5.) != low) { continue }
+            for k in 0..3 {
+                let (a, b) = (m[k][4] - if low { 10. } else { 0. } - FRONT, m[(k + 1) % 3][4] - if low { 10. } else { 0. } - FRONT);
+                if (a < 0.) == (b < 0.) { continue }
+                let p = lerp(t[k], t[(k + 1) % 3], a / (a - b));
+                let d = sub(p, eye);
+                // Round the eye from the nose outward: the corner there may lie below its middle.
+                let turn = (if low { -d[2] } else { d[2] }).atan2(d[0] * side);
+                on.push((if turn < -std::f32::consts::FRAC_PI_2 { -turn - std::f32::consts::TAU } else { -turn }, p));
+            }
+        }
+        on.sort_by(|a, b| a.0.total_cmp(&b.0));
+        on.into_iter().map(|x| x.1).collect()
+    }
+}
 
 /// A head as hair sees it: places in its own centimetres, 0 in the middle of the skull, as [`Face::cm_of`] gives.
 pub struct Head {
@@ -16,6 +81,9 @@ pub struct Head {
     pub size: f32,
     /// The face human() made, and how far it has been lifted since.
     face: Option<(Face, V3)>,
+    usual: Option<Usually>,
+    /// How much of a man's brows it has.
+    pub brows: f32,
 }
 
 impl Head {
@@ -27,7 +95,7 @@ impl Head {
             let face = crate::rig::human::face(h)?;
             let was = h.bones()?.iter().find(|b| b.0 == "head").map_or([0.; 3], |b| b.2);
             let lift = j.map_or([0.; 3], |j| sub(g[j].t, was));
-            return Ok(Head { at: add(face.at, lift), cm: [face.cm; 3], size: face.cm, face: Some((face, lift)) });
+            return Ok(Head { at: add(face.at, lift), cm: [face.cm; 3], size: face.cm, face: Some((face, lift)), usual: Usually::new(bare), brows: h.masc as f32 * (1. - 0.7 * h.young()) });
         }
         let j = j.ok_or("no bone named head: hair needs one, or on= a material it grows on, or lines=")?;
         let own: Vec<V3> = bare.mesh.positions.iter().zip(&bare.skin).filter(|(_, h)| h.iter().filter(|x| x.0 as usize == j).map(|x| x.1).sum::<f32>() > 0.6).map(|(p, _)| *p).collect();
@@ -40,11 +108,11 @@ impl Head {
         let span = |k: usize| { let mut v: Vec<f32> = ring.iter().map(|p| p[k]).collect(); v.sort_by(f32::total_cmp); if v.is_empty() { (foot[k] - 8. * up, foot[k] + 8. * up) } else { (v[0], v[v.len() - 1]) } };
         let ((x0, x1), (y0, y1)) = (span(0), span(1));
         let cm = [((x1 - x0) / 14.8).clamp(0.5 * up, 2. * up), ((y1 - y0) / 19.4).clamp(0.5 * up, 2. * up), up];
-        Ok(Head { at: [(x0 + x1) / 2., y0 + 9.3 * cm[1], foot[2] + 11.7 * up], cm, size: (cm[0] * cm[1] * cm[2]).cbrt(), face: None })
+        Ok(Head { at: [(x0 + x1) / 2., y0 + 9.3 * cm[1], foot[2] + 11.7 * up], cm, size: (cm[0] * cm[1] * cm[2]).cbrt(), face: None, usual: None, brows: 0.5 })
     }
 
     /// A stand-in for what has no head: `size` is the length of its centimetre.
-    pub fn none(at: V3, size: f32) -> Head { Head { at, cm: [size; 3], size, face: None } }
+    pub fn none(at: V3, size: f32) -> Head { Head { at, cm: [size; 3], size, face: None, usual: None, brows: 0.5 } }
 
     pub fn l(&self, p: V3) -> V3 { std::array::from_fn(|k| (p[k] - self.at[k]) / self.cm[k]) }
 
@@ -52,8 +120,12 @@ impl Head {
 
     pub fn face(&self) -> Option<(&Face, V3)> { self.face.as_ref().map(|(f, l)| (f, *l)) }
 
+    /// A place on or near its skin as the usual head has it.
+    pub fn usual(&self, p: V3) -> Option<Usual> { self.usual.as_ref()?.at(p, 3. * self.size) }
+
     /// 1 where the hair of a head grows, less at its edge, 0 beyond.
     pub fn scalp(&self, p: V3) -> f32 {
+        if self.usual.is_some() { return self.usual(p).map_or(0., |u| growth::scalp(u.at, u.ear)) }
         if let Some((f, up)) = &self.face { return FaceIs::Scalp.at(f, sub(p, *up)) }
         let l = self.l(p);
         let ear = (l[0].abs() - 7.9) / 0.4;
@@ -63,6 +135,7 @@ impl Head {
 
     /// How far above its hairline a place is, in centimetres.
     pub fn above(&self, p: V3) -> f32 {
+        if let Some(u) = self.usual(p) { return growth::hairline(u.at) }
         let l = self.l(p);
         hairline([l[0].abs(), l[1], l[2]])
     }
@@ -70,16 +143,26 @@ impl Head {
     /// How much hair of a kind grows at a place of the face.
     pub fn grows(&self, kind: &str, p: V3) -> f32 {
         let Some((f, up)) = &self.face else { return 0. };
+        let of = self.usual(p);
+        if self.usual.is_some() && of.is_none() { return 0. }
         let p = sub(p, *up);
         let l = f.cm_of([p[0].abs(), p[1], p[2]]);
         let mouth = f.cm_of(f.mouth[0]);
+        let beard = || of.map_or_else(|| FaceIs::Beard.at(f, p), |u| growth::beard(u.at, u.lip, u.ear));
         match kind {
-            "brows" => FaceIs::Brow.at(f, p),
-            "moustache" => FaceIs::Beard.at(f, p) * (0.35 + 0.65 * ease(l[0] / 0.7)) * ease((l[2] - mouth[2]) / 0.3 + 0.5) * ease((mouth[0] + 1. - l[0]) / 0.5),
-            "goatee" => FaceIs::Beard.at(f, p) * ease((mouth[0] + 0.7 - l[0]) / 0.6),
+            "brows" => of.map_or_else(|| FaceIs::Brow.at(f, p), |u| growth::brow(u.at, self.brows)),
+            "moustache" => beard() * (0.35 + 0.65 * ease(l[0] / 0.7)) * ease((l[2] - mouth[2]) / 0.3 + 0.5) * ease((mouth[0] + 1. - l[0]) / 0.5),
+            "goatee" => beard() * ease((mouth[0] + 0.7 - l[0]) / 0.6),
             // Under the nose there is a bare groove.
-            _ => FaceIs::Beard.at(f, p) * if l[2] > mouth[2] { 0.35 + 0.65 * ease(l[0] / 0.7) } else { 1. },
+            _ => beard() * if l[2] > mouth[2] { 0.35 + 0.65 * ease(l[0] / 0.7) } else { 1. },
         }
+    }
+
+    /// Where lashes stand on a lid, the left eye's or the right one's, from the nose outward; nothing where the skin does not say.
+    pub fn rim(&self, side: f32, low: bool) -> Vec<V3> {
+        let (Some(u), Some((f, up))) = (&self.usual, &self.face) else { return Vec::new() };
+        let eye = add([f.eye[0] * side, f.eye[1], f.eye[2]], *up);
+        u.rim(eye, low, 3. * f.cm)
     }
 
     /// Over the mouth: how far above the edge of the upper lip a place is, its own centimetres.
