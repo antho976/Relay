@@ -251,6 +251,53 @@ fn a_little_rust_is_in_the_corners() {
     assert!(near > 0.01 && near > far * 4., "rusted near the wall {near}, in the open {far}");
 }
 
+/// What is dark on plain skin is small: a mole of a finger's width reads as dirt on every face.
+#[test]
+fn a_mole_is_a_few_millimetres_wide() {
+    let r = relay_art::eval("t.star", "a = Asset('SM_T')\na.box((.4, .4, .02), mat='A', bev=0)\na.texture(mats={'A': tex.like('skin', dirt=0)}, size=1024).done()").unwrap();
+    let mut f = relay_art::build_asset(&relay_art::recipe::AssetRecipe { texture: None, ..r.assets[0].clone() });
+    relay_art::tex::apply(&mut f, None, 1, r.assets[0].texture.as_ref().unwrap(), 0.1, &Default::default()).unwrap();
+    let (n, px) = pixels(f.maps.as_ref().unwrap().get(Kind::Color).unwrap()).unwrap();
+    let uv = f.mesh.v2s("uv").unwrap();
+    // The top, a place each millimetre.
+    const SIDE: usize = 400;
+    let mut green = vec![1f32; SIDE * SIDE];
+    for t in 0..f.mesh.faces() {
+        let v = f.mesh.face_verts(t);
+        let p = [0, 1, 2].map(|c| f.mesh.positions[v[c] as usize]);
+        if f.mesh.face_normal(t)[2] < 0.9 { continue }
+        let whole = cross([p[1][0] - p[0][0], p[1][1] - p[0][1], 0.], [p[2][0] - p[0][0], p[2][1] - p[0][1], 0.])[2];
+        for (i, g) in green.iter_mut().enumerate() {
+            let q = [(i % SIDE) as f32 / 1000. - 0.1995, (i / SIDE) as f32 / 1000. - 0.1995];
+            let part = |a: usize, b: usize| ((p[a][0] - q[0]) * (p[b][1] - q[1]) - (p[a][1] - q[1]) * (p[b][0] - q[0])) / whole;
+            let h = [part(1, 2), part(2, 0), part(0, 1)];
+            if h.iter().any(|h| *h < 0.) { continue }
+            let at = |k: usize| (0..3).map(|c| uv[t * 3 + c][k] * h[c]).sum::<f32>();
+            *g = (px[((1. - at(1)) * n as f32) as usize * n + (at(0) * n as f32) as usize][1] as f32 / 255.).powf(2.2);
+        }
+    }
+    let mut sorted = green.clone();
+    sorted.sort_by(f32::total_cmp);
+    let mut dark: Vec<bool> = green.iter().map(|g| *g < sorted[SIDE * SIDE / 2] * 0.6).collect();
+    let (mut moles, mut widest) = (0, 0);
+    for i in 0..SIDE * SIDE {
+        if !dark[i] { continue }
+        let (mut todo, mut lo, mut hi) = (vec![i], [SIDE; 2], [0; 2]);
+        while let Some(k) = todo.pop() {
+            if !std::mem::take(&mut dark[k]) { continue }
+            let at = [k % SIDE, k / SIDE];
+            (0..2).for_each(|c| (lo[c], hi[c]) = (lo[c].min(at[c]), hi[c].max(at[c])));
+            if at[0] > 0 { todo.push(k - 1) }
+            if at[0] + 1 < SIDE { todo.push(k + 1) }
+            if at[1] > 0 { todo.push(k - SIDE) }
+            if at[1] + 1 < SIDE { todo.push(k + SIDE) }
+        }
+        (moles, widest) = (moles + 1, widest.max(hi[0] - lo[0] + 1).max(hi[1] - lo[1] + 1));
+    }
+    assert!(moles > 0 && moles < 40, "{moles} dark places on 40 by 40 cm");
+    assert!(widest <= 8, "a dark place {widest} mm wide");
+}
+
 const PAINTED: &str = "a = Asset('SM_T')\na.box((.4, .3, .2), mat='Wood', bev=.01)\na.lathe([(.05, 0), (.05, .3), (0, .3)], 'Steel', at=(0, 0, .1))\na.texture(mats={'Wood': tex.like('wood', color='COLOR'), 'Steel': 'steel'}, size=128, out='both', lightmap=True).done()";
 
 #[test]

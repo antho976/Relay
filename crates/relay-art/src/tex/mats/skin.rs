@@ -33,9 +33,9 @@ pub(super) fn skin(o: &Of) -> Vec<Layer> {
         Layer { color: one(shade(c, 0.55, 0.)), mask: Some(lines.step(0.6, 0.) * 0.20 + pores.step(0.5, 0.) * 0.16), ..Default::default() },
         // Small red places.
         Layer { color: one(deep), mask: Some(spots(0.010, 0.18, 0.5, 113).step(0., 0.8) * o.cloud(0.05, 0.55, 0.3, 105).step(0.5, 0.7) * (0.35 * red)), ..Default::default() },
-        // Freckles, many and faint; moles, few and dark.
+        // Freckles, many and faint; moles, few, dark and two to six millimetres wide (a spot is 0.3 to 1 of its place).
         Layer { color: one(by([0.62, 0.52, 0.46])), mask: Some(spots(0.0042, 0.30, 0.5, 106).step(0.1, 1.) * o.cloud(0.06, 0.6, 0.3, 107).step(0.42, 0.72) * (0.08 + 0.55 * wear)), ..Default::default() },
-        Layer { color: one(by([0.36, 0.28, 0.25])), height: Some(Field::Num(1.5e-4)), mask: Some(spots(0.045, 0.06 + 0.08 * wear, 0.4, 114).step(0.80, 0.90) * 0.75), ..Default::default() },
+        Layer { color: one(by([0.40, 0.25, 0.18])), height: Some(Field::Num(1.5e-4)), mask: Some(spots(0.008, 0.002 + 0.004 * wear, 0.3, 114).step(0.1, 0.8) * 0.8), ..Default::default() },
         Layer { color: one(shade(to(c, h(DIRT), 0.4), 0.30, 0.2)), rough: Some(Field::Num(r + 0.1)), mask: Some((Field::Cavity(0.010) * 0.8 + Field::Ao(0.02).turned().step(0.2, 0.9) * 0.4 + Field::mark("low") * 0.3 + (o.cloud(0.02, 0.68, 0.3, 115) + Field::Num(-0.5)) * 0.6).step(0.25, 0.95) * (0.65 * dirt)), ..Default::default() },
     ]
 }

@@ -26,8 +26,10 @@ pub(super) fn cloth(o: &Of) -> Vec<Layer> {
     // How it is sewn: denim in two rows of its yellow thread, heavy cloth with a heavier one.
     let (denim, heavy) = (l.weave == "denim", matches!(l.weave.as_str(), "wool" | "canvas"));
     let work = Work { thread: if denim { h("#b98544") } else { shade(c, 1.12, 0.) }, thick: if denim || heavy { 0.0011 } else { 0.0008 }, long: 0.0024, gap: 0.0008, wide: if denim || heavy { 0.0007 } else { 0.0005 }, seams: if denim { &[0.0025, 0.0085] } else { &[0.0025] }, second: denim.then_some(0.006), pucker: 0.0009, size: 0.014, pale: (shade(c, 1.6, 0.3), (0.25 + 0.75 * wear) * if denim { 1. } else { 0.5 }) };
-    let slub = |x: f64, z: f64, k| Field::Noise(Pattern { octaves: 4, rough: 0.7, stretch: [x, x, z], ..o.pattern(Kind::Fbm, 0.0030 * yarn, k) });
-    let (along, over) = (slub(1., 16., 92), slub(16., 1., 95));
+    // A thick place in linen is one thread, long and thin: any wider and it reads as a plaid.
+    let (thick, long) = if tile == "linen" { (0.0015, 34.) } else { (0.0030 * yarn, 16.) };
+    let slub = |x: f64, z: f64, k| Field::Noise(Pattern { octaves: 4, rough: 0.7, stretch: [x, x, z], ..o.pattern(Kind::Fbm, thick, k) });
+    let (along, over) = (slub(1., long, 92), slub(long, 1., 95));
     let thread = along.clone() * 0.5 + over.clone() * 0.5;
     let (fuzz, dye) = (o.cloud(0.0022, 0.78, 0.2, 96), o.cloud(0.16, 0.55, 0.5, 93));
     let off = |f: &Field, by: f64| (f.clone() + Field::Num(-0.5)) * by;
