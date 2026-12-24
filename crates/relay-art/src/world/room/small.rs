@@ -7,10 +7,12 @@ use crate::world::kit::Cut;
 use relay_mesh::math::D3;
 use std::f64::consts::TAU;
 
-pub const KINDS: [&str; 12] = ["supper", "papers", "glassware", "bottles", "barrel", "bucket", "plant", "picture", "chains", "tank", "monitor", "straw"];
+pub const KINDS: [&str; 14] = ["banner", "curtain", "supper", "papers", "glassware", "bottles", "barrel", "bucket", "plant", "picture", "chains", "tank", "monitor", "straw"];
 
 pub fn usual(kind: &str) -> D3 {
     match kind {
+        "curtain" => [2.30, 0.16, 2.50],
+        "banner" => [0.80, 0.08, 1.70],
         "supper" => [0.80, 0.50, 0.30],
         "papers" => [0.70, 0.45, 0.12],
         "glassware" => [0.80, 0.40, 0.34],
@@ -68,6 +70,71 @@ pub fn things(s: &mut Shop, p: &Piece) {
     let old = p.style == "medieval";
     let st = p.style.as_str();
     match p.kind.as_str() {
+        "banner" => {
+            // A cloth on a pole before a wall at y = 0, its foot at z = 0 cut to two tails.
+            let x = w / 2.;
+            let sci = st == "modern" || st == "scifi";
+            let top = h - 0.045;
+            let y = -d * 0.55;
+            s.bar(if sci { "Steel" } else { "Wood" }, &[[-x - 0.06, y, h - 0.03], [0., y, h - 0.03], [x + 0.06, y, h - 0.03]], 0.014, 14);
+            for e in [-1., 1.] {
+                s.on(turned([e * (x + 0.06), y, h - 0.03], [0., 90. * e, 0.]), |s| s.turned("Brass", &[[0.014, -0.012], [0.020, -0.008], [0.020, 0.], [0.013, 0.004], [0.026, 0.022], [0.022, 0.040], [0.006, 0.052], [0., 0.053]], 18));
+                s.taper("Iron", &[[e * x * 0.86, -0.004, h - 0.02], [e * x * 0.86, y * 0.6, h - 0.028], [e * x * 0.86, y - 0.004, h - 0.046], [e * x * 0.86, y - 0.022, h - 0.028]], &|_| 0.006, 8);
+            }
+            let (nx, nz) = (s.seg(40), s.seg(34));
+            let q = s.w.d.from(0., 9.);
+            let place = |i: usize, j: usize, back: f64| -> D3 {
+                let (u, v) = (i as f64 / nx as f64 * 2. - 1., j as f64 / nz as f64);
+                let foot = 0.24 * (1. - u.abs());
+                let z = foot + (top - foot) * v;
+                let deep = (1. - v).powf(0.7);
+                let fold = 0.018 * deep * ((u * 7.2 + q).sin() + 0.45 * (u * 15. + q * 2. + v * 1.5).sin()) + 0.006 * (v * 5. + u * 2.).sin();
+                [u * x * (1. - 0.035 * deep * (1. - u * u * 0.3)), (y - 0.016 + fold + back).min(-0.004), z]
+            };
+            let line = |j: usize| -> Vec<D3> { (0..=nx).map(|i| place(i, j, 0.)).collect() };
+            let other = |j: usize| -> Vec<D3> { (0..=nx).rev().map(|i| place(i, j, 0.0025)).collect() };
+            let rows: Vec<Vec<D3>> = (0..=nz).map(line).collect();
+            s.sheet_of("Banner", &rows);
+            let rows: Vec<Vec<D3>> = (0..=nz).map(other).collect();
+            s.sheet_of("Banner", &rows);
+            // The sleeve its pole goes through.
+            s.bar("Banner", &[[-x, y, h - 0.03], [0., y, h - 0.03], [x, y, h - 0.03]], 0.019, 16);
+        }
+        "curtain" => {
+            // Two lengths of cloth drawn aside on a pole before a window; the wall is y = 0, the floor z = 0.
+            let (x, y) = (w / 2., -d * 0.60);
+            let rod = if old || st == "worn" { "Iron" } else if st == "modern" { "Brass" } else { "Steel" };
+            let up = h - 0.04;
+            s.bar(rod, &[[-x - 0.05, y, up], [0., y, up], [x + 0.05, y, up]], 0.011, 14);
+            for e in [-1., 1.] {
+                s.on(turned([e * (x + 0.05), y, up], [0., 90. * e, 0.]), |s| s.turned(rod, &[[0.011, 0.], [0.016, 0.003], [0.024, 0.016], [0.022, 0.032], [0.010, 0.042], [0., 0.043]], 18));
+                s.limb(rod, &[[e * (x - 0.02), -0.002, up], [e * (x - 0.02), y, up]], &[[0.012, 0.012]; 2], 0.9, [0., 0., 1.]);
+                s.on(turned([e * (x - 0.02), 0., up], [90., 0., 0.]), |s| s.turned(rod, &[[0.024, 0.], [0.023, 0.005], [0.010, 0.007], [0., 0.008]], 18));
+            }
+            for (k, e) in [-1f64, 1.].into_iter().enumerate() {
+                let wide = w * (0.235 + s.w.d.from(-0.02, 0.02));
+                let (nx, nz) = (s.seg(84), s.seg(22));
+                let q = s.w.d.from(0., 9.);
+                let m = 6.5 + s.w.d.from(-0.4, 0.4);
+                let torn = st == "worn" && k == 1;
+                let place = |i: usize, j: usize, back: f64| -> D3 {
+                    let (u, v) = (i as f64 / nx as f64, j as f64 / nz as f64);
+                    let foot = 0.014 + if torn { 0.10 * (0.5 + 0.5 * (u * 17. + q).sin()) * (0.5 + 0.5 * (u * 7.3).cos()) } else { 0. };
+                    let z = foot + (up - 0.022 - foot) * v;
+                    let a = u * m * TAU + q * 0.2 + 0.5 * (v * 2.1 + q).sin() * (1. - v);
+                    let deep = 0.040 * (0.62 + 0.38 * (1. - v)) * (1. + 0.25 * (u * 5. + q).sin());
+                    // The top is pinched where rings hold it.
+                    let open = 1. + 0.10 * (1. - v).powi(2) - 0.05 * (std::f64::consts::PI * v).sin();
+                    let inner = (u - 0.5) * wide * open + 0.012 * (2. * a).sin() * (1. - v * 0.4);
+                    [e * (x - wide / 2. - 0.03) + inner, (y + deep * a.sin() + back).min(-0.006), z]
+                };
+                let rows: Vec<Vec<D3>> = (0..=nz).map(|j| (0..=nx).map(|i| place(i, j, 0.)).collect()).collect();
+                s.sheet_of("Drape", &rows);
+                let rows: Vec<Vec<D3>> = (0..=nz).map(|j| (0..=nx).rev().map(|i| place(i, j, 0.002)).collect()).collect();
+                s.sheet_of("Drape", &rows);
+                for i in 0..7 { let cx = e * (x - wide / 2. - 0.03) + ((i as f64 + 0.5) / 7. - 0.5) * wide; let ring: Vec<D3> = (0..14).map(|t| { let a = TAU * t as f64 / 14.; [cx, y + 0.019 * a.sin(), up - 0.006 + 0.019 * a.cos()] }).collect(); s.hoop(rod, &ring, 0.0022, 6) }
+            }
+        }
         "supper" => {
             let n = if p.n == 0 { 2 } else { p.n as usize };
             let dish = if old { "Pewter" } else { "Ceramic" };
@@ -197,7 +264,7 @@ pub fn things(s: &mut Shop, p: &Piece) {
                 let long = (h - ph) * (1.05 - 0.48 * (k as f64 / n as f64)) * s.w.d.from(0.86, 1.);
                 let lean = 0.06 + 0.42 * (k as f64 / n as f64);
                 let twist = s.w.d.from(-0.9, 0.9);
-                let line: Vec<D3> = (0..6).map(|i| { let u = i as f64 / 5.; let out = far + long * lean * u * u.sqrt(); [out * a.cos(), out * a.sin(), ph * 0.84 + long * u * (1. - 0.10 * lean * u)] }).collect();
+                let line: Vec<D3> = (0..4).map(|i| { let u = i as f64 / 3.; let out = far + long * lean * u * u.sqrt(); [out * a.cos(), out * a.sin(), ph * 0.84 + long * u * (1. - 0.10 * lean * u)] }).collect();
                 let wide = s.w.d.from(0.040, 0.058);
                 let b = a + twist;
                 s.limb("Leaf", &line, &[[wide * 0.45, 0.006], [wide * 0.85, 0.005], [wide, 0.004], [wide * 0.95, 0.0035], [wide * 0.6, 0.003], [0.003, 0.002]], 0.9, [b.cos(), b.sin(), 0.3]);
@@ -294,7 +361,7 @@ pub fn things(s: &mut Shop, p: &Piece) {
         }
         _ => {
             // Straw thrown down, thicker in its middle.
-            let n = ((w * d * 420.) as usize).min(1400) >> s.level().min(3);
+            let n = ((w * d * 240.) as usize).min(900) >> s.level().min(3);
             for _ in 0..n {
                 let (a, q) = (s.w.d.from(0., TAU), s.w.d.next().powf(0.62));
                 let c = [w / 2. * q * a.cos(), d / 2. * q * a.sin(), 0.003 + (1. - q) * s.w.d.from(0., h)];

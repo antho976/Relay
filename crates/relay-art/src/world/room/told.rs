@@ -8,7 +8,7 @@ A piece: room.<thing>(style, kind, ...)   style: medieval modern worn scifi
   room.bed       double single bunk pallet; its head at +y, a blanket that fell on it (fill=0: none)
   room.lamp      table floor ceiling wall candle lantern      room.rug      woven plain round hide
   room.kitchen(style, units=[..])   a run of units .6 m wide with one worktop: base drawers sink stove tall fridge wall hood gap
-  room.things    supper papers glassware bottles barrel bucket plant picture chains tank monitor straw: what stands about
+  room.things    banner curtain supper papers glassware bottles barrel bucket plant picture chains tank monitor straw: what stands about
 All take: size=(width, depth, height) m, n= seats, drawers, shelves, candles   open=0..1 doors and drawers   age=0..1 wear and dirt
   seed= the next one like it   color= its wood, paint or shell   cloth= its cloth   glow= what shines   detail="high"|"mid"|"low" triangles
 Fronts look to -Y; the origin is on the floor in the middle. Wall lamps, wall shelves, pictures and chains hang on a wall at y = 0; a ceiling lamp from z = 0.

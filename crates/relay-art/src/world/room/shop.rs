@@ -224,6 +224,10 @@ impl Shop {
 
     /// A flat thing of any outline from `z0` to `z1`, its rims rounded by `r` above and `under` below.
     pub fn plate(&mut self, mat: &'static str, o: &[[f64; 2]], z0: f64, z1: f64, r: f64, under: f64) {
+        // Drawn the other way round it would be inside out at its ends.
+        let area: f64 = (0..o.len()).map(|i| { let (a, b) = (o[i], o[(i + 1) % o.len()]); a[0] * b[1] - b[0] * a[1] }).sum();
+        let turned: Vec<[f64; 2]>;
+        let o = if area < 0. { turned = o.iter().rev().copied().collect(); &turned[..] } else { o };
         let half = (z1 - z0) / 2.;
         let (r, under) = (r.min(half * 0.98), under.min(half * 0.98));
         let fine = match r.max(under) { x if x < 0.0025 => 1, x if x < 0.012 => 2, x if x < 0.03 => 4, _ => 6 };
@@ -503,8 +507,8 @@ impl Shop {
         let h: D3 = std::array::from_fn(|k| (hi[k] - lo[k]) / 2.);
         let mid: D3 = std::array::from_fn(|k| (hi[k] + lo[k]) / 2.);
         let r = o.r.min(h[0] * 0.95).min(h[1] * 0.95).min(h[2] * 0.95);
-        let cell = 0.022 * f64::from(1u32 << self.w.level.min(3));
-        let n: [usize; 3] = std::array::from_fn(|k| ((2. * h[k] / cell).ceil() as usize).clamp(if k == 2 { 4 } else { 6 }, 44));
+        let cell = 0.030 * f64::from(1u32 << self.w.level.min(3));
+        let n: [usize; 3] = std::array::from_fn(|k| ((2. * h[k] / cell).ceil() as usize).clamp(if k == 2 { 4 } else { 6 }, 28));
         let seed = (self.w.cut.next() * 1e6) as u32;
         // Even over the flats and close together over the round of each edge.
         let run = |k: usize, i: usize| -> f64 { let t = 2. * i as f64 / n[k] as f64 - 1.; let e = r / h[k]; let f = if t.abs() > 0.7 { t.signum() * (1. - e + e * (t.abs() - 0.7) / 0.3) } else { t / 0.7 * (1. - e) }; f * h[k] };

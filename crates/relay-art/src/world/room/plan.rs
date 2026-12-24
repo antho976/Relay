@@ -187,7 +187,9 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             let lamp = p.piece("lamp", "ceiling");
             p.put("Chandelier", lamp, &[[tx - 0.2, ty - 0.35, p.h - 0.17, 20.], [2.6, 1.9, p.h - 0.17, 50.]], 1024);
             let wall = p.piece("lamp", "wall");
-            p.hang("Sconce", wall, &[(Side::S, w - 4.4), (Side::N, 3.95)], 1.62, 1024);
+            p.hang("Sconce", wall, &[(Side::S, w - 4.4), (Side::N, 3.95), (Side::E, 3.0)], 1.62, 1024);
+            let banner = p.piece("things", "banner");
+            p.hang("Banner", banner, &[(Side::E, 4.0 + 0.55)], 0.98, 1024);
             let straw = p.piece("things", "straw");
             p.put("Straw", straw, &[[w - 1.2, d - 1.3, 0., 0.]], 512);
             p.lit(1.5, 1., 10);
@@ -228,6 +230,8 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             p.put("Plant", plant, &[[w - 0.45, d - 0.42, 0., 0.]], 1024);
             let pic = Piece { size: [1.05, 0.04, 0.72], ..p.piece("things", "picture") };
             p.hang("Picture", pic, &[(Side::N, c)], 1.52, 1024);
+            let drape = p.piece("things", "curtain");
+            p.hang("Curtain", drape, &[(Side::E, 1.0)], 0., 2048);
             let book = Piece { n: 2, size: [0.42, 0.34, 0.12], ..p.piece("things", "papers") };
             let a = p.by(Side::W, 0.95, ch[1] / 2. + 0.02);
             p.put("Papers", book, &[[a[0], a[1], ch[2], 78.]], 1024);
@@ -256,8 +260,8 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             p.put("Straw", straw, &[[1.35, d - 1.5, 0., 0.]], 512);
             let lantern = p.piece("lamp", "lantern");
             p.put("Lantern", lantern, &[[w - 1.35, d - 1.35, 0.46, 70.]], 1024);
-            p.lit(2.2, 1., 6);
-            p.sky(Side::N, 0, "barred", 260., [0.62, 0.76, 1.]);
+            p.lit(6., 1., 6);
+            p.sky(Side::N, 0, "barred", 120., [0.60, 0.74, 1.]);
             let all = json!({"env": night, "tone": "agx", "exposure": 0.8, "bloom": 0.35, "size": [1600, 1000], "haze": 0.05});
             p.done(vec![
                 ("Cell", cam([w - 0.35, 0.40, 1.55], [w * 0.36, d * 0.78, 0.92], 19.)),
@@ -289,7 +293,7 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             p.stand("Rack", rack, Side::E, d - 1.1, 0.06, 2048);
             let stool = p.piece("seat", "stool");
             p.put("Stool", stool, &[[w / 2. - 0.2, d / 2. - 1.15, 0., 10.], [w / 2. + 1.05, d / 2. + 0.42, 0., 190.]], 1024);
-            p.lit(1., 0.62, 14);
+            p.lit(1., 0.50, 14);
             let all = json!({"env": night, "tone": "agx", "exposure": 0.10, "bloom": 0.40, "size": [1600, 1000], "haze": 0.008});
             p.done(vec![
                 ("Laboratory", cam([0.50, 0.45, 1.62], [w * 0.66, d * 0.76, 1.05], 19.)),
@@ -322,6 +326,8 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             p.stand("Sofa", sofa, Side::W, 1.15, 0.06, 2048);
             let rug = p.piece("rug", "woven");
             p.put("Rug", rug, &[[x - 0.2, y - 0.7, 0., 3.]], 2048);
+            let drape = Piece { size: [1.75, 0.15, 2.50], ..p.piece("things", "curtain") };
+            p.hang("Curtain", drape, &[(Side::N, 1.0), (Side::N, 3.0)], 0., 2048);
             let hang = p.piece("lamp", "ceiling");
             p.put("CeilingLamp", hang, &[[x, y - 0.6, p.h, 0.]], 1024);
             let pic = Piece { size: [0.80, 0.04, 0.60], ..p.piece("things", "picture") };

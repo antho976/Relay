@@ -128,7 +128,7 @@ impl Shop {
             }
             for (l, far) in [(&a, false), (&b, true)] {
                 let id: Vec<u32> = l.iter().map(|p| k.point(x(*p))).collect();
-                for i in 1..id.len() - 1 { let (q, r) = if far { (i, i + 1) } else { (i + 1, i) }; k.tri([id[0], id[q], id[r]], [0, q, r].map(|j| [prof[j][0] as f32, prof[j][1] as f32])) }
+                for i in 1..id.len() - 1 { let (q, r) = if far { (i + 1, i) } else { (i, i + 1) }; k.tri([id[0], id[q], id[r]], [0, q, r].map(|j| [prof[j][0] as f32, prof[j][1] as f32])) }
             }
         });
     }
@@ -263,7 +263,7 @@ pub fn wall(s: &mut Shop, p: &Piece) {
                     let edge = [x, l - x, h - z, z + 0.10].into_iter().chain(o.map(|o| ((o[0] - x).max(x - o[1]).max(o[2] - z).max(z - o[3])) - 0.02)).fold(9f64, f64::min);
                     let low = (1. - z / 1.3).clamp(0., 1.) * 0.10;
                     let v = n2(x, z, 0.62, 31 + sd) * 1.35 + n2(x, z, 0.21, 32 + sd) * 0.50 + n2(x, z, 0.07, 33 + sd) * 0.20 + low * 1.6;
-                    (0.46 - 0.30 * age) - v + ((0.16 - edge) * 2.5).max(0.)
+                    (0.33 - 0.27 * age) - v + ((0.16 - edge) * 2.5).max(0.)
                 }
             };
             let (rh, bl) = (0.075, 0.25);

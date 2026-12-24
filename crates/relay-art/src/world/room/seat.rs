@@ -45,6 +45,7 @@ pub fn turned_leg(s: &mut Shop, mat: &'static str, p: [f64; 2], z0: f64, z1: f64
 /// A rail let into two posts, with the pegs that hold it.
 fn rail(s: &mut Shop, mat: &'static str, lo: D3, hi: D3, along: usize, face: D3) {
     s.board(mat, lo, hi);
+    if face == [0.; 3] { return }
     let mid = |k: usize| (lo[k] + hi[k]) / 2.;
     for e in [lo[along] - 0.022, hi[along] + 0.022] {
         for dz in [-0.22, 0.22] {

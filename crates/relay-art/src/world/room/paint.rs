@@ -36,9 +36,10 @@ pub fn stuff(name: &str, l: &Looks) -> Option<Stuff> {
         "Water" => of(Stuff { color: Some([0.30, 0.34, 0.30]), rough: Some(0.03), metal: Some(0.), ..Default::default() }),
         "Wax" => of(Stuff { color: Some([0.72, 0.62, 0.44]), ..Stuff::like("wax")? }),
         "Flame" => of(Stuff { color: Some([0.; 3]), rough: Some(1.), glow: Some([1., 0.50, 0.16]), power: Some(22.), ..Default::default() }),
-        "Fire" => of(Stuff { color: Some([0.; 3]), rough: Some(1.), glow: Some([1., 0.36, 0.07]), power: Some(7.), ..Default::default() }),
+        "Fire" => of(Stuff { color: Some([0.; 3]), rough: Some(1.), glow: Some([1., 0.29, 0.035]), power: Some(2.6), ..Default::default() }),
+        "Heat" => of(Stuff { color: Some([0.; 3]), rough: Some(1.), glow: Some([1., 0.58, 0.14]), power: Some(5.), ..Default::default() }),
         "Bulb" => of(Stuff { color: Some([1.; 3]), rough: Some(0.4), glow: Some([1., 0.72, 0.42]), power: Some(26.), ..Default::default() }),
-        "Ember" => of(Stuff { power: Some(4.5), ..Stuff::like("ember")? }),
+        "Ember" => of(Stuff { color: Some([0.05, 0.02, 0.01]), rough: Some(0.9), glow: Some([1., 0.20, 0.025]), power: Some(2.2), ..Default::default() }),
         "Frosted" => of(Stuff { color: Some([0.86, 0.88, 0.82]), rough: Some(0.38), glass: 1., ior: Some(1.45), depth: Some(0.), ..Default::default() }),
         "Glow" => of(Stuff { color: Some([0.1; 3]), rough: Some(0.4), glow: Some(l.glow.unwrap_or(if sci { [0.30, 0.82, 1.] } else { [1., 0.78, 0.52] })), power: Some(9.), ..Default::default() }),
         _ => None,
@@ -49,8 +50,9 @@ pub fn stuff(name: &str, l: &Looks) -> Option<Stuff> {
 pub fn sheen(name: &str) -> Option<Stuff> {
     let s = Stuff { name: name.into(), ..Default::default() };
     Some(match name {
+        "Drape" => Stuff { through: 0.35, two_sided: Some(true), ..s },
         "Shade" => Stuff { through: 0.6, two_sided: Some(true), ..s },
-        "Blanket" | "Rug" | "Hide" | "Accent" => Stuff { sheen: 0.35, ..s },
+        "Blanket" | "Rug" | "Hide" | "Accent" | "Banner" => Stuff { sheen: 0.35, ..s },
         "Lacquer" => Stuff { coat: 0.25, coat_rough: Some(0.22), ..s },
         _ => return None,
     })
@@ -74,15 +76,15 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
         "Wood" => match style {
             "medieval" => made("wood", &Look { kind: kind("oak"), color: tint("#5b4028"), rough: Some(0.60), ..look(0.45, 0.40, 0.25) }).map(|m| sawn(m, 0.8 + a * 0.4, l.seed)),
             "modern" => made("wood", &Look { kind: kind("walnut"), color: tint("#6a4a34"), rough: Some(0.42), ..look(0.06, 0.03, 0.) }).map(|m| sawn(m, 0.55, l.seed)),
-            "worn" => made("wood", &Look { kind: kind("mahogany"), color: tint("#5a3826"), rough: Some(0.50), ..look(0.70, 0.55, 0.40) }).map(|m| sawn(m, 1., l.seed)),
+            "worn" => made("wood", &Look { kind: kind("mahogany"), color: tint("#5a3826"), rough: Some(0.50), ..look(0.45, 0.10, 0.25) }).map(|m| sawn(m, 1., l.seed)),
             _ => made("wood", &Look { kind: kind("ash"), color: tint("#8a7156"), ..look(0.1, 0.1, 0.) }).map(|m| sawn(m, 0.4, l.seed)),
         },
         "Trim" => made("wood", &Look { kind: kind(if style == "modern" { "ash" } else { "pine" }), color: Some(h(if style == "medieval" { "#8a6238" } else { "#a88557" })), ..look(0.3, 0.3, 0.2) }).map(|m| sawn(m, 0.8, l.seed)),
         "Painted" => made("paint", &Look { color: tint("#748a80"), under: "wood".into(), rough: Some(0.52), ..look(0.50, 0., 0.40) }).map(|m| flaked(m, a, l.seed)),
-        "Lacquer" => made("paint", &Look { color: tint("#2f3d37"), under: "wood".into(), rough: Some(0.38), ..look(0.04, 0.03, 0.) }),
+        "Lacquer" => made("paint", &Look { color: tint(if style == "scifi" { "#b0521f" } else { "#2f3d37" }), under: "wood".into(), rough: Some(0.38), ..look(0.04, 0.03, 0.) }),
         "Panel" => made("paint", &Look { color: tint("#b9bdc0"), under: "steel".into(), rough: Some(0.40), ..look(0.16, 0.14, 0.04) }),
         "Tin" => made("paint", &Look { color: tint("#5c6f62"), under: "steel".into(), rough: Some(0.46), rust: Some(0.35), ..look(0.55, 0.45, 0.45) }),
-        "Enamel" => made("paint", &Look { color: Some(h("#d8d2c2")), under: "iron".into(), rough: Some(0.22), rust: Some(0.4), ..look(0.34, 0.35, 0.30) }),
+        "Enamel" => made("paint", &Look { color: Some(h("#d8d2c2")), under: "iron".into(), rough: Some(0.22), rust: Some(0.35), ..look(0.30, 0., 0.10) }),
         "Dark" => made("plastic", &Look { color: Some(h("#1b1d20")), rough: Some(0.48), ..look(0.22, 0.20, 0.05) }),
         "Gloss" => made("plastic", &Look { color: Some(h("#0d0e10")), rough: Some(0.07), ..look(0., 0.05, 0.) }),
         "Rubber" => made("rubber", &look(0.3, 0.3, 0.1)),
@@ -95,6 +97,7 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
             let (c, w) = match style { "medieval" => ("#5e1d19", "plain"), "modern" => ("#a39a88", "knit"), "worn" => ("#6b6a4e", "twill"), _ => ("#2c3138", "twill") };
             made("cloth", &Look { color: weave(c), weave: w.into(), ..look(0.12, if style == "medieval" || style == "worn" { 0.3 } else { 0.03 }, if style == "worn" { 0.5 } else { 0.05 }) })
         }
+        "Drape" => made("cloth", &Look { color: Some(l.cloth.unwrap_or_else(|| h(match style { "medieval" => "#5a2a20", "modern" => "#c9bda6", "worn" => "#7d7355", _ => "#5a646e" }))), scale: 1.3, ..look(0.02, if style == "worn" { 0.45 } else { 0.02 }, if style == "worn" { 0.4 } else { 0. }) }),
         "Accent" => made("cloth", &Look { color: Some(h("#a4552c")), weave: "twill".into(), ..look(0.05, 0.03, 0.) }),
         "Leather" => {
             let c = match style { "medieval" => "#5a2718", "modern" => "#8a4f2a", "worn" => "#5b3320", _ => "#2a2422" };
@@ -195,6 +198,7 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
         "Keys" => made("plastic", &Look { color: Some(h(if style == "worn" { "#8f8874" } else { "#33363a" })), rough: Some(0.5), ..look(0.3, 0.3, 0.1) }),
         "Canvas" => Some(canvas(l)),
         "Books" => Some(books(l, style)),
+        "Banner" => Some(banner(l)),
         "Rug" => Some(rug(l)),
         "Hide" => Some(hide(l)),
         _ => None,
@@ -265,6 +269,31 @@ fn flaked(mut m: Mat, a: f64, seed: u32) -> Mat {
     m.layers.push(Layer { color: Some(Paint::Ramp(cloud(0.02, 0.7, 315), vec![h("#b9b49c"), h("#cfc9b2")])), rough: Some(Field::Num(0.62)), height: Some(Field::Num(-0.0002)), mask: Some(off.clone().step(cut - 0.050, cut - 0.042)), ..Default::default() });
     m.layers.push(Layer { color: Some(Paint::Ramp(grain.clone(), vec![h("#3b2c20"), h("#6b5139"), h("#8f7456"), h("#a48c6f")])), rough: Some(Field::Num(0.85)), height: Some(grain * 0.0003 + Field::Num(-0.0006)), mask: Some(off.step(cut, cut + 0.008)), ..Default::default() });
     m.layers.push(Layer { color: one([0.55, 0.49, 0.40]), rough: Some(Field::Num(0.75)), mask: Some((Field::Cavity(0.035).step(0.2, 0.9) * 0.8 + cloud(0.35, 0.6, 316 + seed).step(0.55, 0.85) * 0.30) * (0.4 + 0.6 * a)), multiply: true, ..Default::default() });
+    m
+}
+
+/// A field of one colour with a border and a device of rings and a cross in the middle.
+fn banner(l: &Looks) -> Mat {
+    let c = l.cloth.unwrap_or_else(|| h(match l.style.as_str() { "medieval" => "#6a1a18", "modern" => "#2f4a52", "worn" => "#4f4a3a", _ => "#22303c" }));
+    let gold = h(if l.style == "scifi" { "#d8dde0" } else { "#b98d3e" });
+    let mut m = made("cloth", &Look { color: Some(c), weave: "twill".into(), scale: 1.4, wear: 0.15 + 0.4 * l.age, dirt: 0.2 + 0.4 * l.age, age: 0.4 * l.age, seed: l.seed, ..Look::default() }).unwrap_or_default();
+    let abs = |f: Field| f.curve(&[[-9., 9.], [0., 0.], [9., 9.]]);
+    let (x, z) = (Field::Axis(0), Field::Axis(2));
+    let half = l.half[0];
+    let ax = abs(x.clone());
+    let thread = cloud(0.004, 0.6, 5).step(0.12, 0.35);
+    let mut put = |f: Field| m.layers.push(Layer { color: one(gold), rough: Some(Field::Num(0.55)), height: Some(Field::Num(0.0004)), mask: Some(f * thread.clone() * 0.92), ..Default::default() });
+    put(ax.clone().curve(&[[half * 0.80, 0.], [half * 0.805, 1.], [half * 0.87, 1.], [half * 0.875, 0.]]));
+    // The tails' border keeps to their edge.
+    let low = z.clone() + ax.clone() * (0.24 / half) + Field::Num(-0.24);
+    put(low.curve(&[[0.045, 0.], [0.047, 1.], [0.070, 1.], [0.072, 0.]]) * ax.clone().step(half * 0.81, half * 0.80));
+    let mid = 1.02;
+    let r = Field::Ball { at: [0., 0., mid], r: [half * 0.52, 9., half * 0.52] };
+    put(r.clone().curve(&[[0.90, 0.], [0.91, 1.], [1., 1.], [1.01, 0.]]));
+    let up = abs(z + Field::Num(-mid));
+    let arm = (ax.clone() - up.clone() * 0.32).step(half * 0.055, half * 0.05).max((up - ax * 0.32).step(half * 0.055, half * 0.05));
+    put(arm * r.clone().step(0.78, 0.76));
+    put(r.step(0.15, 0.13));
     m
 }
 

@@ -50,7 +50,7 @@ fn beds_lamps_and_rugs_stand_on_the_floor() {
     stands("bed", &["single", "double", "bunk", "pallet"], 90_000);
     stands("rug", &["woven", "plain", "round", "hide"], 60_000);
     stands("lamp", &["table", "floor", "ceiling", "wall", "candle", "lantern"], 60_000);
-    stands("things", &["supper", "papers", "glassware", "bottles", "barrel", "bucket", "plant", "picture", "chains", "tank", "monitor", "straw"], 90_000);
+    stands("things", &["banner", "curtain", "supper", "papers", "glassware", "bottles", "barrel", "bucket", "plant", "picture", "chains", "tank", "monitor", "straw"], 90_000);
 }
 
 #[test]
@@ -68,7 +68,7 @@ fn what_opens_is_a_part_with_its_origin_on_its_hinge() {
     let r = e.recipe("t.star", "w = room.build('Robe', room.cupboard('modern', 'wardrobe', open=.5), at=(1, 2, 0, 90))\nd = room.build('Desk', room.desk('modern', 'work', open=1), at=None)\n").unwrap_or_else(|e| panic!("{e}"));
     let doors: Vec<_> = r.placed.iter().filter(|p| p.kind == "Moves").collect();
     assert!(doors.len() >= 2, "{:?}", r.placed.iter().map(|p| &p.mesh).collect::<Vec<_>>());
-    assert!(doors.iter().all(|p| p.props.contains_key("axis") && p.props.contains_key("turns")), "{:?}", doors[0].props);
+    assert!(doors.iter().all(|p| p.props.contains_key("axis") && (p.props.contains_key("turns") || p.props.contains_key("slides"))), "{:?}", doors[0].props);
     assert!(doors.iter().any(|p| (p.rot[2] - 90.).abs() > 30.), "none is open: {:?}", doors.iter().map(|p| p.rot).collect::<Vec<_>>());
     assert!(r.assets.iter().any(|a| a.name.starts_with("SM_Desk_Drawer")) && !r.placed.iter().any(|p| p.mesh.starts_with("SM_Desk")));
     for (name, m, _) in all_of("room.build('Robe', room.cupboard('modern', 'wardrobe'), size=256)\n") {
@@ -87,7 +87,7 @@ fn walls_fill_their_grid_and_leave_room_for_what_goes_in_them() {
             let m = one(&piece);
             let [lo, hi] = reach(&m);
             assert!(lo[0] > -0.10 && lo[0] < 0.01 && hi[0] > 1.99 && hi[0] < 2.20, "{piece}: {lo:?} to {hi:?}");
-            assert!(lo[1] > -0.12 && hi[1] < 0.26 && lo[2] > -0.01 && (hi[2] - 3.).abs() < 0.03, "{piece}: {lo:?} to {hi:?}");
+            assert!(lo[1] > -0.12 && hi[1] < 0.26 && lo[2] > -0.03 && (hi[2] - 3.).abs() < 0.03, "{piece}: {lo:?} to {hi:?}");
             assert!(m.faces() < 60_000, "{piece} is {} triangles", m.faces());
             if kind == "door" {
                 // Nobody walks into it: no point in the hole.

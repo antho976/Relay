@@ -3,7 +3,7 @@
 
 use super::shop::{at, cut8, disc, rr, turned, Mover, Shop};
 use super::store::door;
-use super::table::{drawer, pull};
+use super::table::drawer;
 use super::Piece;
 use crate::world::kit::Cut;
 use relay_mesh::math::D3;
@@ -50,21 +50,23 @@ pub fn kitchen(s: &mut Shop, p: &Piece) {
 fn worktop(s: &mut Shop, p: &Piece, x0: f64, x1: f64, top: f64, sinks: Vec<f64>) {
     let (y0, y1) = (-0.335, 0.31);
     let (mat, t) = match p.style.as_str() { "medieval" => ("Wood", 0.055), "worn" => ("Wood", 0.038), "scifi" => ("Steel", 0.030), _ => ("Stone", 0.030) };
-    if p.style == "medieval" { s.boards(mat, [x0, y0, top - t], [x1, y1, top], 1, 3, 0.003, 0.003); return }
-    // Cut away over each sink, as four pieces with no seam to see.
-    let (hw, hy) = (0.225, [-0.215, 0.165]);
-    let mut x = x0;
-    let c = Cut { bevel: 0.002, rough: 0., bulge: 0., grain: 0, knock: 0. };
-    if mat == "Stone" || mat == "Steel" {
+    if matches!(p.style.as_str(), "medieval" | "worn") {
+        // A sink of stone or enamel is a top of its own, the boards end at it.
+        let mut x = x0;
+        for c in sinks.iter().copied().chain([x1 + STEP]) {
+            let e = (c - STEP / 2.).min(x1);
+            if e - x > 0.02 { if p.style == "medieval" { s.boards(mat, [x, y0, top - t], [e, y1, top], 1, 3, 0.003, 0.003) } else { s.boards(mat, [x, y0, top - t], [e, y1, top], 1, 4, 0.0012, 0.) } }
+            x = c + STEP / 2.;
+        }
+    } else {
+        let (hw, hy) = (0.225, [-0.215, 0.165]);
         let outer = vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
         let holes: Vec<Vec<[f64; 2]>> = sinks.iter().map(|c| rr(2. * hw, hy[1] - hy[0], 0.03, 5).into_iter().rev().map(|q| [q[0] + c, q[1] + (hy[0] + hy[1]) / 2.]).collect()).collect();
         s.holed(mat, &outer, &holes, top - t, top);
         s.soft_box(mat, [x0, y0 - 0.0006, top - t], [x1, y0 + 0.010, top + 0.0003], 0.001, 0.0025);
-    } else {
-        for c0 in sinks.iter().copied().chain([x1 + hw]) { let e = c0 - hw; if e > x { s.block(mat, [x, y0, top - t], [e, y1, top], &c) } if e < x1 { s.block(mat, [e, y0, top - t], [e + 2. * hw, hy[0], top], &c); s.block(mat, [e, hy[1], top - t], [e + 2. * hw, y1, top], &c) } x = e + 2. * hw }
     }
     // An upstand along the wall.
-    if p.style != "scifi" { s.soft_box(if p.style == "worn" { "Painted" } else { mat }, [x0, y1 - 0.016, top], [x1, y1, top + 0.10], 0.001, 0.0015) }
+    if !matches!(p.style.as_str(), "scifi" | "medieval") { s.soft_box(if p.style == "worn" { "Painted" } else { mat }, [x0, y1 - 0.016, top], [x1, y1, top + 0.10], 0.001, 0.0015) }
 }
 
 fn unit(s: &mut Shop, p: &Piece, kind: &str, k: usize, w: f64, top: f64) {
@@ -136,14 +138,14 @@ fn unit(s: &mut Shop, p: &Piece, kind: &str, k: usize, w: f64, top: f64) {
         ("worn", _) => range(s, w, top, k),
         _ => cooker(s, p, k, w, top),
     }
-    let _ = pull;
 }
 
 fn tap(s: &mut Shop, p: &Piece, top: f64) {
     let y = 0.215;
     match p.style.as_str() {
         "worn" => {
-            // Two taps on the wall over it, crossed heads and a green stain.
+            // Two taps on a plate of enamel over it, crossed heads and a green stain.
+            s.on(turned([0., 0.292, top + 0.17], [90., 0., 0.]), |s| s.plate("Enamel", &rr(0.56, 0.34, 0.02, 4), -0.018, 0., 0.003, 0.));
             for sx in [-1., 1.] {
                 let x = sx * 0.09;
                 s.on(turned([x, 0.292, top + 0.19], [90., 0., 0.]), |s| s.turned("Brass", &[[0.026, 0.], [0.027, 0.003], [0.018, 0.008], [0.011, 0.010], [0.011, 0.07]], 24));
@@ -266,10 +268,11 @@ fn hearth(s: &mut Shop, w: f64) {
     // Tongues of fire that wander as they rise, tall in the middle.
     for k in 0..11 {
         let u = (k as f64 / 10. - 0.5) * 2.;
-        let (h, r) = (s.w.d.from(0.20, 0.34) * (1. - 0.55 * u * u), s.w.d.from(0.026, 0.042) * (1. - 0.3 * u.abs()));
-        let (bx, by, q) = (u * 0.21 * w / 1.2, s.w.d.from(-0.045, 0.055), s.w.d.from(0., TAU));
+        let hot = k % 3 == 1;
+        let (h, r) = (s.w.d.from(0.20, 0.34) * (1. - 0.55 * u * u) * if hot { 0.55 } else { 1. }, s.w.d.from(0.026, 0.042) * (1. - 0.3 * u.abs()) * if hot { 0.8 } else { 1. });
+        let (bx, by, q) = (u * 0.21 * w / 1.2, if hot { -0.075 } else { s.w.d.from(-0.02, 0.055) }, s.w.d.from(0., TAU));
         let line: Vec<D3> = (0..=9).map(|i| { let t = i as f64 / 9.; let sway = 0.034 * t * (t * 4.2 + q).sin(); [bx * (1. - 0.35 * t) + sway, by + 0.6 * sway * (q * 3.).cos(), z + 0.10 + h * t] }).collect();
-        s.taper("Fire", &line, &move |t| r * ((0.45 + 2.3 * t) * (1. - t).powf(0.85) * 1.15).clamp(0.02, 1.15), 12);
+        s.taper(if hot { "Heat" } else { "Fire" }, &line, &move |t| r * ((0.45 + 2.3 * t) * (1. - t).powf(0.85) * 1.15).clamp(0.02, 1.15), 12);
     }
     // A crane with a pot on its hook.
     let u = -x + 0.16;
