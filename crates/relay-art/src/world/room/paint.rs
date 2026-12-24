@@ -36,8 +36,9 @@ pub fn stuff(name: &str, l: &Looks) -> Option<Stuff> {
         "Water" => of(Stuff { color: Some([0.30, 0.34, 0.30]), rough: Some(0.03), metal: Some(0.), ..Default::default() }),
         "Wax" => of(Stuff { color: Some([0.72, 0.62, 0.44]), ..Stuff::like("wax")? }),
         "Flame" => of(Stuff { color: Some([0.; 3]), rough: Some(1.), glow: Some([1., 0.50, 0.16]), power: Some(22.), ..Default::default() }),
-        "Fire" => of(Stuff { color: Some([0.; 3]), rough: Some(1.), glow: Some([1., 0.29, 0.035]), power: Some(2.6), ..Default::default() }),
-        "Heat" => of(Stuff { color: Some([0.; 3]), rough: Some(1.), glow: Some([1., 0.58, 0.14]), power: Some(5.), ..Default::default() }),
+        "Fire" => of(Stuff { color: Some([0.; 3]), rough: Some(1.), glow: Some([1., 0.24, 0.022]), power: Some(1.7), ..Default::default() }),
+        "Heat" => of(Stuff { color: Some([0.; 3]), rough: Some(1.), glow: Some([1., 0.50, 0.10]), power: Some(2.6), ..Default::default() }),
+        "Lick" => of(Stuff { color: Some([0.; 3]), rough: Some(1.), glow: Some([1., 0.10, 0.006]), power: Some(0.8), ..Default::default() }),
         "Bulb" => of(Stuff { color: Some([1.; 3]), rough: Some(0.4), glow: Some([1., 0.72, 0.42]), power: Some(26.), ..Default::default() }),
         "Ember" => of(Stuff { color: Some([0.05, 0.02, 0.01]), rough: Some(0.9), glow: Some([1., 0.20, 0.025]), power: Some(2.2), ..Default::default() }),
         "Frosted" => of(Stuff { color: Some([0.86, 0.88, 0.82]), rough: Some(0.38), glass: 1., ior: Some(1.45), depth: Some(0.), ..Default::default() }),
@@ -75,7 +76,7 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
     match name {
         "Wood" => match style {
             "medieval" => made("wood", &Look { kind: kind("oak"), color: tint("#5b4028"), rough: Some(0.60), ..look(0.45, 0.40, 0.25) }).map(|m| sawn(m, 0.8 + a * 0.4, l)),
-            "modern" => made("wood", &Look { kind: kind("walnut"), color: tint("#6a4a34"), rough: Some(0.42), ..look(0.06, 0.03, 0.) }).map(|m| sawn(m, 0.55, l)),
+            "modern" => made("wood", &Look { kind: kind("walnut"), color: tint("#6a4a34"), rough: Some(0.42), ..look(0.06, 0.03, 0.) }).map(|m| sawn(m, 0.85, l)),
             "worn" => made("wood", &Look { kind: kind("mahogany"), color: tint("#5a3826"), rough: Some(0.50), ..look(0.45, 0.10, 0.25) }).map(|m| sawn(m, 1., l)),
             _ => made("wood", &Look { kind: kind("ash"), color: tint("#8a7156"), ..look(0.1, 0.1, 0.) }).map(|m| sawn(m, 0.4, l)),
         },
