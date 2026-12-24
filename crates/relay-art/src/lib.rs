@@ -20,6 +20,7 @@ pub mod groom;
 pub mod hull;
 pub mod mcp;
 pub mod ornament;
+pub mod passage;
 pub mod model;
 pub mod physics;
 pub mod place;

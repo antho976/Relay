@@ -722,6 +722,8 @@ fn asset_methods(builder: &mut MethodsBuilder) {
             r.warnings.push(Warning { at: span.clone(), message: format!("{} has collide=\"boxes\" but no hull() boxes, so it gets no collision", h.name), fix: "add a.hull(size, at) before done(), or use collide=\"hull\"".into() });
         }
         let asset = &mut r.assets[h.index];
+        // One hull would fill its doorway: nobody said they wanted that.
+        let d = if b.get("collide").is_none() && asset.parts.iter().any(|p| crate::world::pierced(&p.shape)) { Done { collide: Collide::Mesh, ..d } } else { d };
         let d = if b.get("ao").is_none() { Done { ao: asset.parts.iter().map(|p| crate::world::shade(&p.shape)).fold(d.ao, f64::max), ..d } } else { d };
         if asset.parts.is_empty() {
             r.warnings.push(Warning { at: here(eval, &s.file), message: format!("{} has no parts", h.name), fix: "add shapes before done()".into() });
