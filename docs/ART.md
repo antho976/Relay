@@ -194,7 +194,8 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   Catmull and Clark's rule and solved so that the smooth surface goes through the written points (`cage.rs`). Sliders push regions of it
   (`bust.rs`), and a face's shapes push the same cage, so every shape is smooth and exact at each level of detail; a lid turns
   about the ball. `cast.rs` lays the neck's rim on the body, where the neck is slender, and spends triangles where
-  the smooth surface is missed most, lids, lips and nostrils first. The base is written by hand for this tool
+  the smooth surface is missed most, lids, lips and nostrils first; below 2,400 the cage itself loses points where they are missed least.
+  `tris=` is the whole figure: eyes, teeth, brows and lashes are paid out of it first, with fewer in a small one, then the head, and the body has the rest. The base is written by hand for this tool
   and is of no person. `face="old, gaunt, broken nose"` (`words.rs`) and `seed=` move the same
   sliders, so what they give can be worked on; the two sides always differ by a millimetre or so (`uneven.rs`). Horns and snouts
   melted in are meshed where they stand out of the head and lie on it (`lump.rs`).
@@ -253,6 +254,11 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   `motion.rs` is what such a body does by itself in every gait and act: shoulder blades that ride with the forelegs, wrists and hocks that
   fold in the swing, a neck that nods, a tail that follows, ears that go back at a gallop, wings that lie shut along the flanks and spread
   for a roar or a leap; and `fly()` on its own wings. A hoofed animal's back bends less in the gallop than a dog's.
+- **Bone that grows out of skin.** `crust()` strews plates in space and brings them down onto the skin
+  (`src/rig/graft/crust.rs`), so a body of few triangles and the fine one its pictures are made of have the
+  same. The skin itself is made finer there and moved out; each plate hangs on the bone that has most of it
+  and stays stiff, the cracks take up the bend. What is bone and what is sore skin is painted on the skin's
+  own material from marks the mesh carries, so the edge is sharp at any count of triangles.
 - **Joints that keep their shape.** `twist()` adds helper bones under the limbs (`lowerarm_twist_01_l`,
   `calf_half_l`), hands them part of the skin and writes their motion into every clip, so a game needs
   no rig code for them. A pose a game makes itself (its own IK, a ragdoll) does not move them; there
@@ -936,17 +942,19 @@ holds the two to each other for each material and light. `drawn_by` in the answe
 
 - **What the card cannot draw, or not now, the processor draws whole,** and `drawn_by` says why: `processor: it has more than 8
   clouds`. So for no card, one without ray query, too little free memory, one that was lost, and what the shader does not
-  know: more than 8 smokes, 8 layers of haze or 65,535 things, and strands of hair with `exact=True`, where each is to be met.
+  know: more than 8 smokes, 8 layers of haze, 65,534 materials or 16 million things, light that parts more ways
+  through glass and cloth than are kept, strands of hair with `exact=True`, where each is to be met, and of the effects
+  flames, shields, solid things and what the scene lights (snow, rain, dust); also motes while the shutter is open.
 - **`gpu=False`** (or `RELAY_ART_GPU=0` for the whole program) leaves it alone: to compare, or while a game needs it.
 - **It keeps out of the way:** work goes out in pieces of about 5 ms, so the desktop has its turn between them; a picture takes no
   more than 60% of the memory that is free; a picture larger than that is drawn in bands; after 20 s without a picture all of
   its memory is given back. The card is opened by the first picture, not when the program starts.
 - **What does not change stays on it:** meshes and textures are known by what is in them, so a second picture of a model
-  sends nothing but the camera and the lights. The processor keeps its side too: the last two figures as they were put together, and
+  sends nothing but the camera and the lights, and a thing strewn in a hundred thousand copies lies there once. The processor keeps its side too: the last two figures as they were put together, and
   the models it read for a picture (`render/keep.rs`, 768 MB at most, gone after 90 s without one).
 - **Its shaders are made once a machine:** the driver takes seconds for them the first time after an update of relay-art or of the
   driver; then they are read from `~/.cache/relay-art/gpu/`.
-- **Air and motion have shaders of their own:** a clear, still picture pays for neither. The light in haze and smoke is found on
+- **Air, motion, hair, a sky and effects have shaders of their own:** a picture without them pays for none. The light in haze and smoke is found on
   the card before the picture is drawn. What goes about has its boxes per moment on the card, and its triangles are met where
   they are at each path's moment.
 - **Built without it** (`--no-default-features`), relay-art has the processor alone and none of wgpu.
@@ -1111,8 +1119,14 @@ emitter, with materials that are the render's own formulas (`M_FX_*`, an instanc
 - It needs the plugin **Niagara Toolsets** (experimental, off as Unreal comes; Edit, Plugins). Without it the pictures and materials come and
   a note says what is missing: Unreal's Python has no other way into Niagara.
 - Brought in again, an effect that did not change is left alone, one that did is made again in place, so what refers to it still does, and one that
-  somebody changed by hand is kept unless `all: true`.
+  somebody changed by hand is kept unless `all: true`. The same goes for its materials. A material that was deleted is made again and worn again.
 - Each system is started once before the answer. One that the engine would not start or left something out of is under `wrong`.
+- **Water** bends what is behind it by a lens of its own: the engine's refraction pass tears thin things apart. It is lit for each pixel, which costs:
+  about 4,400 shader instructions, a leaf 2,700, a fleck 830, and 240 to 600 for flame, beam, shield and orb. Few and large, not many.
+- **Snow, rain and dust** are never drawn thinner than 2.4 pixels; what would be thinner is dimmer instead, so that it does not flicker. Dust is seen
+  where light falls through the dark, and hardly in the open, as in a render.
+- **A trail** shows only while what it is on moves: `From` and `To` are its two ends, in cm from the socket.
+- **Times** in the editor, PC busy: all 20 kinds at once 100 s, one kind 5 to 12 s, nothing changed 3 s.
 - **What it cannot do**: an aura is flame over the skin, and which mesh wears it is not known at the import: set `MI_FX_<name>` as the mesh's Overlay
   Material by hand. A trail follows the socket or component it is attached to, not a clip looked back along. Lamps cast no shadows, as Niagara's never do.
 

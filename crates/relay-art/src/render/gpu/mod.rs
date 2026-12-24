@@ -16,7 +16,7 @@
 //!   (walk.wgsl) asks it where a way meets one, and a light is aimed for in the one place all of them are.
 //! - **Many of one thing:** they are so already. A mesh lies on the card once, by what is in it, and each place it is put
 //!   in is an `Inst` and a place in the tree over all.
-//! - **What hangs in the air:** `air.rs` lays it down, `softly` and `along` (air.wgsl) go through it, and mist.wgsl finds the
+//! - **What hangs in the air:** `air.rs` lays it down, and the air of a wide view with it (far.wgsl), `glow.rs` light with a shape of its own (glow.wgsl), `softly` and `along` (air.wgsl) go through it, and mist.wgsl finds the
 //!   light in it beforehand. A picture without air has a shader without any of it (`With`).
 //! - **Numbers are drawn in the processor's order:** then each path is the same path, and `tests/gpu.rs` finds what is
 //!   wrong to a hundredth of a percent, not to the noise. Add the new thing to its lists first.
@@ -27,6 +27,10 @@ mod air;
 mod asks;
 #[cfg(feature = "gpu")]
 mod card;
+#[cfg(feature = "gpu")]
+mod cover;
+#[cfg(feature = "gpu")]
+mod glow;
 #[cfg(feature = "gpu")]
 mod goes;
 #[cfg(feature = "gpu")]
@@ -41,13 +45,16 @@ mod shoot;
 mod store;
 
 use super::eye::Eye;
+use super::far::Net;
 use super::hair::Comb;
 use super::light::{Light, World};
 use super::mood::{Hangs, Mote};
 use super::relief::Relief;
 use super::scene::{Catch, Thing};
 use super::shoot::{Film, Shot};
+use super::sky::Plate;
 use super::volume::Air;
+use crate::fx::Glows;
 use relay_mesh::math::V3;
 use std::sync::Arc;
 
@@ -62,6 +69,10 @@ pub struct Job<'a> {
     pub least: f32,
     pub air: &'a Air,
     pub hair: Option<&'a Comb>,
+    /// The sky as the eye has it, and what the air of a wide view is worked out from.
+    pub sky: Option<(&'a Plate, Option<&'a Net>)>,
+    /// Light with a shape; what of it is aimed for is among the lights already.
+    pub glows: Option<&'a Glows>,
     pub lights: &'a [Light],
     pub world: &'a Arc<World>,
     pub catch: Option<Catch>,

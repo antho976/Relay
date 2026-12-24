@@ -5,10 +5,11 @@ use super::soup::Point;
 use super::{ease, round, Site};
 use crate::hide::marks::chance;
 use crate::recipe::BoneRecipe;
+use crate::rig::human::head::Face;
 use relay_mesh::bvh::Bvh;
 use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
 use serde::Serialize;
-use std::f32::consts::TAU;
+use std::f32::consts::{PI, TAU};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Horn {
@@ -30,6 +31,7 @@ pub struct Horn {
 }
 
 /// Kinds: long, thick and bend as they are when nobody says, the first two on a man of 1.8 m, and how it leans.
+/// What a crust grows has its own: `spur`, wide at its root.
 pub const KINDS: [(&str, f64, f64, f64, f64); 5] = [("horn", 0.24, 0.050, 75., 25.), ("spike", 0.07, 0.022, 14., 20.), ("claw", 0.032, 0.0105, 62., 0.), ("tusk", 0.13, 0.030, 55., 40.), ("thorn", 0.028, 0.014, 35., 15.)];
 
 pub fn kind(n: &str) -> Option<&'static (&'static str, f64, f64, f64, f64)> {
@@ -37,10 +39,27 @@ pub fn kind(n: &str) -> Option<&'static (&'static str, f64, f64, f64, f64)> {
 }
 
 /// Where each stands, and its way out.
-pub fn rows(h: &Horn, at: &str, bones: &[BoneRecipe], tree: &Bvh, put: &mut dyn FnMut(V3, V3)) -> Result<(), String> {
+/// Where on a head horns grow, by a word: centimetres of the head over its eyes, degrees from the front, and how far up they look.
+const HEAD: [(&str, f32, f32, f32); 3] = [("brow", 4.6, 30., 0.35), ("temples", 4.4, 66., 0.25), ("crown", 6.0, 64., 0.95)];
+
+/// Whether a word is one of those places.
+pub fn on_head(at: &str) -> bool {
+    HEAD.iter().any(|w| w.0 == at)
+}
+
+pub fn rows(h: &Horn, at: &str, bones: &[BoneRecipe], tree: &Bvh, face: Option<&Face>, put: &mut dyn FnMut(V3, V3)) -> Result<(), String> {
     let point = |s: &str| super::super::mount::point(bones, tree, s);
     if at == "hands" || at == "feet" {
         return tips(at, bones, tree, put);
+    }
+    if let Some((_, high, round, up)) = HEAD.iter().find(|w| w.0 == at) {
+        let f = face.ok_or_else(|| format!("at={at:?}: this body has no head to have that on"))?;
+        let from = [0., f.eye[1] + 0.62 * (f.ear[1] - f.eye[1]), f.eye[2] + high * f.cm];
+        let (s, c) = round.to_radians().sin_cos();
+        let way = unit([s, -c, *up]);
+        let hit = tree.ray(from, way, 30. * f.cm).ok_or_else(|| format!("at={at:?}: there is no skin there"))?;
+        put(add(from, mul(way, hit.t)), way);
+        return Ok(());
     }
     let first = point(at)?;
     let Some(to) = &h.to else { put(first.0, first.1); return Ok(()) };
@@ -100,8 +119,11 @@ pub fn grow(site: &mut Site, h: &Horn, mirrored: bool) -> Result<Vec<String>, St
     // ---- the skin rises to it all round, in a rim, and lies in small folds before that
     let cell = r * if site.fine { 0.16 } else { 0.55 };
     let root = f.at;
-    site.s.finer(&|p| { let d = len(sub(p, root)); if d > r * 9. { f32::MAX } else { cell + 0.45 * (d - r * 2.2).max(0.) } });
+    // (A crust has made the skin as fine as that already.)
+    if h.kind != "spur" { site.s.finer(&|p| { let d = len(sub(p, root)); if d > r * 9. { f32::MAX } else { cell + 0.45 * (d - r * 2.2).max(0.) } }) }
     let seed = site.seed;
+    // How far off it is still felt, in widths of it: a thick one on a head must not swell the face.
+    let foot = (2.6f32).min(0.045 * site.size / r).max(0.9);
     for (v, p) in site.s.p.iter_mut().enumerate() {
         let d = sub(p.at, root);
         let far = len(d);
@@ -109,14 +131,21 @@ pub fn grow(site: &mut Site, h: &Horn, mirrored: bool) -> Result<Vec<String>, St
         let t = dot(d, f.y).atan2(dot(d, f.x)) / TAU;
         let q = far / r;
         let rim = (1. - ((q - 1.15) / 0.75).powi(2)).max(0.) * 0.34 * (1. + 0.45 * round(seed, 5, 6., t));
-        let foot = 0.30 * (1. - ease((q - 0.8) / 2.6));
-        let fold = 0.07 * round(seed, 6, 11., t) * (1. - ease((q - 1.4) / 2.)) * ease((q - 0.9) / 0.5);
-        p.at = add(p.at, mul(p.up, r * (rim + foot + fold)));
+        let foot = 0.30 * (1. - ease((q - 0.8) / foot));
+        if h.kind == "spur" {
+            // Bone out of bone: the plate itself runs up into it.
+            let up = 1.25 * (1. - q / 3.6).powi(3) * (1. + 0.16 * round(seed, 5, 7., t));
+            p.at = add(p.at, mul(unit(lerp(p.up, first, 0.6)), r * up));
+            site.s.touched[v] = true;
+            continue;
+        }
+        let fold = 0.07 * round(seed, 6, 11., t) * (1. - ease((q - 1.4) / (foot * 0.77))) * ease((q - 0.9) / 0.5);
+        p.at = add(p.at, mul(p.up, r.min(0.022 * site.size) * (rim + foot + fold)));
         site.s.touched[v] = true;
     }
     // ---- its own shape along a bent way
     let claw = matches!(h.kind.as_str(), "claw" | "thorn");
-    let (rings, sides) = match (site.fine, h.kind.as_str()) { (true, _) => ((long / r * 9.).clamp(30., 160.) as usize, 32), (_, "horn" | "tusk") => (((bend / 0.22).max(long / r * 0.7)).clamp(8., 34.) as usize, 12), _ => (6, 8) };
+    let (rings, sides) = match (site.fine, h.kind.as_str()) { (true, _) => if h.kind == "horn" { ((long / r * 20.).clamp(40., 420.) as usize, 48) } else { ((long / r * 9.).clamp(30., 160.) as usize, 32) }, (_, "horn" | "tusk") => (((bend / 0.22).max(long / r * 0.7)).clamp(8., 34.) as usize, 12), _ => (6, 8) };
     let steps = 96;
     let whole = long + r * 0.9;
     let mut path = Vec::with_capacity(steps + 1);
@@ -134,15 +163,19 @@ pub fn grow(site: &mut Site, h: &Horn, mirrored: bool) -> Result<Vec<String>, St
         let s = (k as f32 / rings as f32).powf(0.92);
         let (p, d) = on(s);
         let front = unit(cross(side, d));
-        let thin = match h.kind.as_str() { "horn" => (1. - s.powf(1.25)).max(0.).powf(0.85), "tusk" => (1. - s.powf(2.)).max(0.).powf(0.7), _ => (1. - s.powf(1.3)).max(0.) } * 0.985 + 0.015;
+        let thin = match h.kind.as_str() { "horn" => (1. - s.powf(1.25)).max(0.).powf(0.85), "tusk" => (1. - s.powf(2.)).max(0.).powf(0.7), "spur" => (1. - s).max(0.) * (0.50 + 0.95 * (-s * 8.).exp()), _ => (1. - s.powf(1.3)).max(0.) } * 0.985 + 0.015;
         (0..sides).map(|j| {
             let t = j as f32 / sides as f32;
             let (sn, cs) = (t * TAU).sin_cos();
             let mut r1 = r * thin * (1. + 0.04 * round(seed, 9, 3., t));
             // Growth rings, close together at the root, worn away toward the tip; flutes along it.
             if site.fine && h.kind == "horn" {
-                let x = (s.powf(0.85) * waves + 0.25 * round(seed, 10, 2., t)).fract();
-                r1 *= 1. + 0.085 * ((1. - (2. * x - 1.).powi(2)).max(0.).sqrt() - 0.6) * (1. - ease((s - 0.45) / 0.4)) + 0.018 * round(seed, 11, 19., t);
+                let x = (s.powf(0.85) * waves + 0.16 * round(seed, 10, 1.4, t)).fract();
+                let own = 0.7 + 0.6 * c(40 + (s.powf(0.85) * waves) as u32);
+                r1 *= 1. + 0.10 * own * ((x * PI).sin().powf(0.45) - 0.75) * (1. - ease((s - 0.45) / 0.4)) + 0.018 * round(seed, 11, 19., t);
+            } else if site.fine && h.kind == "spur" {
+                // Ridges that run up it, broken, and lumps.
+                r1 *= 1. + (0.10 * round(seed, 11, 9., t) + 0.05 * round(seed, 12, 21., t) + 0.07 * round(seed, 13, 3., s * 1.7 + t)) * (1. - 0.7 * s);
             } else if site.fine { r1 *= 1. + 0.02 * round(seed, 11, 15., t) * (1. - s) }
             let (x, y) = if claw { (0.70, if sn > 0. { 0.80 } else { 1.12 }) } else { (1., 0.92) };
             Point { at: add(p, add(mul(side, cs * r1 * x), mul(front, sn * r1 * y))), up: [0.; 3], mark: [s, t], ..hold.clone() }

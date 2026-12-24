@@ -62,7 +62,8 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     let lash = matches!(s.comb, Comb::Lash);
     if skin.area() <= 0. && !lash { return Err(format!("no {} grows there: {}", r.kind, if r.places.is_empty() { "nothing of its skin is where it would" } else { "where= leaves none of the head" })) }
     let full = if s.is_scalp() { 0.062 * (cm as f64 / 0.01).powi(2) } else { skin.area() };
-    let area = skin.area();
+    // Lashes stand in four lines, not on a piece of skin: about so much is round them.
+    let area = if lash { 1.5 * (cm as f64).powi(2) } else { skin.area() };
     let many = if s.strands > 0 { if lash { s.strands as f64 } else { s.strands as f64 * (area / full).min(1.3) } } else { area * 1e4 * 95. / (s.wide as f64 / 40.) };
     if many > MOST as f64 {
         return Err(format!("{:.0} strands is more than a figure is given ({MOST}): thick={:.2}, or on= a smaller part of it", many, MOST as f64 / many * 0.95));
@@ -100,7 +101,9 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     };
     // A strand goes by the guides on its own side; which that is, the nearest one says where the place itself does not.
     let of = |p: V3| -> Option<u32> {
-        if s.is_scalp() || lash { let g = combing.group(head.l(p)); let near = near.nearest::<1>(p, &at, |i| if matches!(s.comb, Comb::Rows) { groups[i as usize] == g } else { groups[i as usize] % 10 == g % 10 }); near.first().map(|x| groups[x.1 as usize]) } else { None }
+        // Of a lash the lid it stands on says it.
+        if lash { return near.nearest::<1>(p, &at, |_| true).first().map(|x| groups[x.1 as usize]) }
+        if s.is_scalp() { let g = combing.group(head.l(p)); let near = near.nearest::<1>(p, &at, |i| if matches!(s.comb, Comb::Rows) { groups[i as usize] == g } else { groups[i as usize] % 10 == g % 10 }); near.first().map(|x| groups[x.1 as usize]) } else { None }
     };
     let count = |per: f32| ((s.locks[0] as f32 * per) as f64 * if s.is_scalp() { (area / full).min(1.3) } else { 1. }) as usize;
     let large = if s.locks[0] == 0 { ((area / ((s.long * 0.45 * cm) as f64).powi(2)) as usize).clamp(4, 60_000) } else { count(1.).max(1) };

@@ -30,7 +30,7 @@ class Any(object):
 
 # What each node takes, by its pins' names.
 PINS = {"Custom": None, "Subtract": ["A", "B"], "AppendVector": ["A", "B"], "ComponentMask": [""], "EyeAdaptationInverse": ["LightValueInput", "AlphaInput"],
-        "Multiply": ["A", "B"], "LinearInterpolate": ["A", "B", "Alpha"], "Fresnel": ["ExponentIn", "BaseReflectFractionIn", "Normal"]}
+        "Multiply": ["A", "B"], "LinearInterpolate": ["A", "B", "Alpha"], "SceneColor": [""]}
 
 
 class Lib(object):
@@ -204,7 +204,7 @@ def run(effects, plugin=True, **more):
 
     words = {"unreal": unreal, "json": json, "os": os, "re": re, "math": __import__("math"), "hashlib": hashlib, "ARGS": dict(more, effects=effects), "answer": answer, "into": "/Game/A", "looked_over": set(), "checked": {},
              "short": lambda p: p.rsplit("/", 1)[-1], "package": lambda a: a.path, "kind": lambda a: a.cls, "asset_exists": lambda p: p in world, "load": lambda p, *a: world[p], "touch": lambda a: touched.__setitem__(a.path, a),
-             "say": lambda k, t: answer[k].append(t) if t not in answer[k] else None, "has": lambda m, k: True, "drawing": lambda m: str(len(m.nodes)), "shown_by": lambda mi, v: "same",
+             "say": lambda k, t: answer[k].append(t) if t not in answer[k] else None, "has": lambda m, k: True, "drawing": lambda m: hashlib.md5(repr([n.have.get("code") for n in m.nodes]).encode()).hexdigest(), "shown_by": lambda mi, v: "same",
              "tools": types.SimpleNamespace(create_asset=create, import_asset_tasks=import_tasks), "edit": Lib}
 
     def tag(asset, name, value=None):
@@ -296,6 +296,7 @@ for f in FACTS:
             if line is None:
                 continue
             check(not re.search(r"\b(smoothstep|cross)\(", line), "5.9 drops a script with this in it: " + line)
+            check(not re.search(r"(?<!\bfrac\()\bfrac\((?!frac\()", line), "on the processor this is under nought where its number is: " + line)
             check(line.count("(") == line.count(")") and "None" not in line and "%" not in line, line)
             check(set(re.findall(r"User\.\w+", line)) <= user, "%s reads %s" % (line, set(re.findall(r"User\.\w+", line)) - user))
             own = set(re.findall(r"(?:Particles|Emitter)\.[A-Z]\w*", line)) - known - set(["Particles." + x for x in ("UniqueID", "Age", "NormalizedAge", "Velocity", "Position", "Lifetime")] + ["Emitter.ExecutionState"])
@@ -320,8 +321,13 @@ other[0]["color"] = [1.0, 1.0, 1.0]
 a = run(other)
 check(len(a["kept"]) == 1 and was.path not in asked and not asleep & set(world), (a, asked[:3]))
 check(not any("Relay_" in p for p in world), "the copy that was looked at is gone")
+look = world["/Game/Relay/M_FX_Orb"]
+look.nodes[0].have["code"] = "somebody's"
+a = run(other)
+check(look.nodes[0].have["code"] == "somebody's" and "M_FX_Orb" not in a["renewed"], a)
 a = run(other, all=True)
 check("NS_" + FACTS[0]["effect"] in a["renewed"] and not a["kept"] and not asleep & set(world), a)
+check("M_FX_Orb" in a["renewed"] and not any(n.have.get("code") == "somebody's" for n in world["/Game/Relay/M_FX_Orb"].nodes), "with all: true a look is as it was made again")
 
 # One the tools break off in the middle of leaves nothing half made, and is made the next time.
 world.pop("/Game/A/NS_" + FACTS[1]["effect"])
@@ -331,4 +337,21 @@ check(len(a["failed"]) == 1 and "/Game/A/NS_" + FACTS[1]["effect"] not in world,
 tool = whole
 a = run(other)
 check(a["new"] == ["NS_" + FACTS[1]["effect"]] and not a["failed"], a)
+
+# A look somebody deleted is made again, and what wore it wears it again: in the engine it has a hole there.
+wet = [f for f in FACTS if f["kind"] == "splash"][0]
+for look in ("M_FX_Crown", "M_FX_Drop"):
+    world.pop("/Game/Relay/" + look)
+    for x in world.values():
+        if x.cls == "NiagaraSystem":
+            for e in x.emitters.values():
+                for r in e["renderers"]:
+                    if (r.get("Material") or {}).get("refPath", "").startswith("/Game/Relay/%s." % look):
+                        r["Material"] = None
+        elif getattr(x.have.get("parent"), "path", "") == "/Game/Relay/" + look:
+            x.have["parent"] = None
+a = run(files([wet]))
+check(sorted(a["new"]) == ["M_FX_Crown", "M_FX_Drop"] and "NS_" + wet["effect"] in a["renewed"] and "MI_FX_" + wet["effect"] in a["renewed"] and not a["kept"], a)
+check(all(r[0].get("Material", 1) for r in (e["renderers"] for e in world["/Game/A/NS_" + wet["effect"]].emitters.values())), "no hole is left")
+check(world["/Game/A/MI_FX_" + wet["effect"]].have["parent"] is world["/Game/Relay/M_FX_Crown"], "nor in its instance")
 print("ok")

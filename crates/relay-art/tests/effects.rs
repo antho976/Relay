@@ -2,6 +2,7 @@
 //! what is near and are seen in what mirrors, they go with what they are on, and odd asks are answered with the fix.
 
 use relay_art::fx::ask::KINDS;
+use relay_art::render::gpu;
 use relay_art::service::Service;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -106,14 +107,28 @@ fn the_same_second_is_the_same_picture_and_a_loop_meets_itself() {
     }
 }
 
-/// The graphics card draws none of them yet: it says which it was, and the processor draws them.
+/// The graphics card draws light with a shape, as the processor does (`gpu.rs` holds them to each other). What it has no
+/// paint for the processor draws, and the answer says which that was; without a card it says that.
 #[test]
-fn the_card_leaves_them_to_the_processor_and_says_so() {
+fn who_drew_them_is_said_and_why() {
     let r = Set::new("card");
-    for (kind, why) in [("orb", "it has effects"), ("leaves", "it has effects of solid things"), ("water", "it has effects of solid things")] {
+    let by = |kind: &str| {
         let mut v = one(kind);
         v["out"] = json!("a.png");
-        assert_eq!(r.ask(v)["drawn_by"], format!("processor: {why}"), "{kind}");
+        r.ask(v)["drawn_by"].as_str().unwrap().to_string()
+    };
+    for kind in ["leaves", "water"] {
+        assert_eq!(by(kind), "processor: it has effects of solid things", "{kind}");
+    }
+    let there = gpu::name();
+    for (kind, why) in [("orb", None), ("beam", None), ("flame", Some("it has a flame or a shield, which the shader has no paint for")),
+        ("shield", Some("it has a flame or a shield, which the shader has no paint for")), ("snow", Some("it has flecks in the air that are lit"))] {
+        let hoped = match (&there, why) {
+            (Ok(_), None) => gpu::CARD.to_string(),
+            (Ok(_), Some(why)) => format!("processor: {why}"),
+            (Err(none), _) => format!("processor: {none}"),
+        };
+        assert_eq!(by(kind), hoped, "{kind}");
     }
 }
 

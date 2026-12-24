@@ -285,13 +285,13 @@ fn signs(a: &FxAsk) -> Vec<u8> {
 }
 
 /// The cells of a shield: how far off its wall a place in one is, which of sixteen sorts it is (so far apart that a game's
-/// compressed picture cannot mix them up), and a cloud. So large that a wall is two or three pixels of it wide.
+/// compressed picture cannot mix them up), a cloud, and whether there are cells at all. So large that a wall is two or three pixels of it wide.
 fn cells(a: &FxAsk) -> Vec<u8> {
     let c = ring::Cells::new(a.cells);
     let slow = Noise::new(a.seed.wrapping_mul(7919), 0., 1.);
     folded(2048, |q| {
         let (edge, who) = if c.times > 0 { c.at(q) } else { (1., 0) };
-        [edge * 2., ((luck(a.seed, who, 0) * 16.).floor() + 0.5) / 16., about(slow.cloudy(q.map(|x| x * 1.7), 3)), 1.]
+        [edge * 2., ((luck(a.seed, who, 0) * 16.).floor() + 0.5) / 16., about(slow.cloudy(q.map(|x| x * 1.7), 3)), if c.times > 0 { 1. } else { 0. }]
     })
 }
 

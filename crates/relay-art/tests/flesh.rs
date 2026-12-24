@@ -33,7 +33,8 @@ fn stretch(f: &Figure, clip: usize, at: usize) -> f32 {
     by[by.len() - by.len() / 1000 - 1]
 }
 
-const FAT: &str = "f = Figure('SK_A')\nf.human(height=1.8, masc=1, tris=14000)\nf.fat('all', much=1, sag=.6)\nf.done()\nf.clip('Walk').walk(1)\nb = f.clip('Bend', 1)\nb.keys('spine_02', [(0, (0, 0, 0)), (1, (30, 0, 0))])\nb.keys('thigh_l', [(0, (0, 0, 0)), (1, (-60, 0, 0))])\n";
+// Its face the same on both sides, which one is not by itself.
+const FAT: &str = "f = Figure('SK_A')\nf.human(height=1.8, masc=1, tris=14000, face={'uneven': -1})\nf.fat('all', much=1, sag=.6)\nf.done()\nf.clip('Walk').walk(1)\nb = f.clip('Bend', 1)\nb.keys('spine_02', [(0, (0, 0, 0)), (1, (30, 0, 0))])\nb.keys('thigh_l', [(0, (0, 0, 0)), (1, (-60, 0, 0))])\n";
 
 #[test]
 fn fat_hangs_in_folds_and_holds_together() {
@@ -48,8 +49,10 @@ fn fat_hangs_in_folds_and_holds_together() {
     let step = out.windows(4).map(|w| w[3] - w[0]).fold(0., f32::max);
     assert!(step > 0.08, "no shelf under the belly: {out:?}");
     // Left and right are one another's mirror, and nothing stretches to strings as it walks or bends.
-    let n = f.mesh.positions.iter().filter(|p| p[0] > 1e-4).count();
-    assert_eq!(n, f.mesh.positions.iter().filter(|p| p[0] < -1e-4).count());
+    // Its brows and lashes are strips of hair, which grow as they like.
+    let own = f.in_strands();
+    let n = own.mesh.positions.iter().filter(|p| p[0] > 1e-4).count();
+    assert_eq!(n, own.mesh.positions.iter().filter(|p| p[0] < -1e-4).count());
     for (clip, at, most) in [(0, 8, 2.6), (1, 29, 4.)] {
         let s = stretch(&f, clip, at);
         assert!(s < most, "clip {clip}: {s}");
@@ -101,7 +104,8 @@ fn skin_has_lines_by_age_and_what_a_call_puts_on_it() {
     let scar = apart(&of("f.skin('scar', at='spine_04:.5@0', long=.12, size=.008)\n")[0], &young[0]);
     assert!(scar > 1e-4 && scar < 0.01, "{scar}");
     let warts = apart(&of("f.skin('warts', at='back', much=1)\n")[1], &young[1]);
-    assert!(warts > 0.0012, "{warts}");
+    // The head is laid out finer and has the most of the picture: the back is a small part of it.
+    assert!(warts > 0.0006, "{warts}");
 }
 
 #[test]
@@ -185,6 +189,23 @@ fn a_man_can_have_claws_horns_and_no_head() {
 }
 
 #[test]
+fn horns_stand_on_a_head_of_any_size_by_a_word() {
+    for tall in [1.1, 2.4] {
+        let with = |more: &str| made(&format!("f = Figure('SK_M')\nf.human(height={tall}, tris=9000)\n{more}f.done()")).remove(0);
+        let (f, bare) = (with("f.horn('temples', long=.1)\n"), with(""));
+        let horn = f.mats.iter().position(|m| m == "Horn").unwrap() as u32;
+        let own: Vec<usize> = f.mesh.tris().zip(f.mesh.u32s("mat").unwrap()).filter(|x| *x.1 == horn).flat_map(|x| x.0).map(|v| v as usize).collect();
+        assert!(own.iter().any(|v| f.mesh.positions[*v][0] > 0.) && own.iter().any(|v| f.mesh.positions[*v][0] < 0.), "a pair, not asked for");
+        // Over the eyes, on the skull, and the face is as it was.
+        let eye = bare.mats.iter().position(|m| m == "Eye").unwrap() as u32;
+        let eyes: Vec<f32> = bare.mesh.tris().zip(bare.mesh.u32s("mat").unwrap()).filter(|x| *x.1 == eye).flat_map(|x| x.0).map(|v| bare.mesh.positions[v as usize][2]).collect();
+        let (mid, low) = (eyes.iter().sum::<f32>() / eyes.len() as f32, own.iter().map(|v| f.mesh.positions[*v][2]).fold(f32::MAX, f32::min));
+        assert!(low > mid, "{tall}: from {low}, the eyes at {mid}");
+    }
+    assert!(fault("f = Figure('SK_M')\nf.human(tris=6000)\nf.horn('ears')\nf.done()").contains("\"temples\""));
+}
+
+#[test]
 fn blood_and_dirt_lie_where_they_are_put() {
     let body = "f = Figure('SK_A')\nf.human(tris=6000)\n";
     let of = |more: &str| pictures(&made(&format!("{body}{more}f.texture(tex.body(f), size=512)\n"))[0]);
@@ -209,4 +230,47 @@ fn blood_and_dirt_lie_where_they_are_put() {
     assert!(e("f.stain('blood', at='chset')").contains("did you mean \"chest\""));
     assert!(e("f.stain('blood', at='chest', size=900)").contains("0.2 to 8"));
     assert!(e("f.stain('wet', color='#aa0000')").contains("no color of its own"));
+}
+
+/// How far each point of a figure stands from another's skin.
+fn off(a: &Figure, b: &Figure) -> Vec<f32> {
+    let t = relay_mesh::bvh::Bvh::of(&b.mesh);
+    a.mesh.positions.iter().map(|p| t.nearest(*p, 1.).map_or(1., |h| h.0)).collect()
+}
+
+#[test]
+fn bone_grows_out_of_skin_in_stiff_plates() {
+    let body = "f = Figure('SK_A')\nf.human(height=2.2, tris=9000, without=['head'])\n";
+    let pose = "f.done()\nb = f.clip('Bend', 1)\nb.keys('lowerarm_l', [(0, (0, 0, 0)), (1, (-100, 0, 0))])\n";
+    let bare = made(&format!("{body}f.done()\n")).remove(0);
+    let text = format!("{body}f.crust(['forearms', 'spine_05:.4@180'], much=.8, spikes=.4)\n{pose}");
+    let f = made(&text).remove(0);
+    assert_eq!(f.mesh.positions, made(&text)[0].mesh.positions, "the same recipe, the same bytes");
+    // It stands out where it was put and there only, and is marked for its paint.
+    let (out, mark) = (off(&f, &bare), f.mesh.f32s("mark:crust").unwrap().to_vec());
+    let plate = f.mesh.f32s("mark:plate").unwrap();
+    let (thick, skin) = (0.011 * 2.2 / 1.8, |v: usize| f.mesh.positions[v][2] < 1.0);
+    assert!(out.iter().any(|x| *x > 0.5 * thick));
+    assert!((0..out.len()).filter(|v| skin(*v) && f.mesh.positions[*v][0].abs() < 0.3).all(|v| out[v] < 0.004 && mark[v] == 0.), "the legs are as they were");
+    assert!(f.mats.iter().any(|m| m == "Bone"), "it has spikes: {:?}", f.mats);
+    assert!(!made(&format!("{body}f.crust('forearms', spikes=0)\nf.done()\n"))[0].mats.iter().any(|m| m == "Bone"));
+    // A plate stays as it is as the elbow bends, which skin there does not.
+    let p = f.posed(f.clips[0].frames.last().unwrap(), &[]);
+    let worst = f.mesh.tris().flat_map(|t| (0..3).map(move |k| (t[k] as usize, t[(k + 1) % 3] as usize)))
+        .filter(|(a, b)| mark[*a] > 0.97 && mark[*b] > 0.97 && plate[*a] == plate[*b]).map(|(a, b)| (len(sub(p[a], p[b])) / len(sub(f.mesh.positions[a], f.mesh.positions[b])).max(1e-3) - 1.).abs()).fold(0f32, f32::max);
+    assert!(worst < 0.25, "a plate is stretched by {worst}");
+    // Its paint is there with no word said of it.
+    let pale = |more: &str| pictures(&made(&format!("{body}{more}f.texture(tex.body(f), size=512)\n"))[0])[0].iter().filter(|c| c[0] > 110 && c[0].abs_diff(c[1]) < 26 && c[2] < c[1]).count();
+    let (with, without) = (pale("f.crust('forearms', much=.8)\n"), pale(""));
+    assert!(with > without + 1500, "{with} {without}");
+}
+
+#[test]
+fn a_crust_says_what_does_not_fit() {
+    let of = |x: &str| fault(&format!("f = Figure('SK_A')\nf.human(tris=6000)\nf.crust({x})\nf.done()\n"));
+    assert!(of("'sholders'").contains("did you mean \"shoulders\""));
+    assert!(of("'shoulders', 'plate'").contains("did you mean \"plates\""));
+    assert!(of("'shoulders', size=.001").contains("as fine as sand"));
+    assert!(of("'shoulders', size=.03, thick=.1").contains("spikes="));
+    assert!(of("").contains("`at`"), "{}", of(""));
 }
