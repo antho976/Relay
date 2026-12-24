@@ -48,7 +48,7 @@ pub(super) fn combed(store: &mut Store, card: (&wgpu::Device, &wgpu::Queue), hai
     let key = *h.finalize().as_bytes();
     let grown = store.grown(&key);
     if !grown {
-        let size = wgpu::BlasAABBGeometrySizeDescriptor { primitive_count: many, flags: G::empty() };
+        let size = wgpu::BlasAABBGeometrySizeDescriptor { primitive_count: many, flags: G::NO_DUPLICATE_ANY_HIT_INVOCATION };
         let device = card.0;
         store.plant(key, many as u64, || device.create_blas(&wgpu::CreateBlasDescriptor { label: None, flags: F::PREFER_FAST_TRACE, update_mode: wgpu::AccelerationStructureUpdateMode::Build }, wgpu::BlasGeometrySizeDescriptors::AABBs { descriptors: vec![size] }))?;
     }
@@ -82,7 +82,7 @@ impl Combed {
             }
         }
         *tlas.get_mut_single(at).ok_or("its hair has no place among the rest")? = Some(self.instance(&run.card.store));
-        let size = wgpu::BlasAABBGeometrySizeDescriptor { primitive_count: self.parts, flags: wgpu::AccelerationStructureGeometryFlags::empty() };
+        let size = wgpu::BlasAABBGeometrySizeDescriptor { primitive_count: self.parts, flags: wgpu::AccelerationStructureGeometryFlags::NO_DUPLICATE_ANY_HIT_INVOCATION };
         let geometry = wgpu::BlasGeometries::AabbGeometries(vec![wgpu::BlasAabbGeometry { size: &size, stride: BOX, aabb_buffer: &boxes.0, primitive_offset: 0 }]);
         enc.build_acceleration_structures(&[wgpu::BlasBuildEntry { blas: &run.card.store.trees[&self.key].blas, geometry }], [&*tlas]);
         run.card.sent(enc)?;
