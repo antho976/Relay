@@ -23,6 +23,10 @@ pub struct Pattern {
     pub drawn: Vec<([u32; 2], f64)>,
     /// The points of a garment's sleeves.
     pub arms: Vec<u32>,
+    /// What folded cloth goes along with as it moves.
+    pub ride: Option<std::sync::Arc<super::sew::Ride>>,
+    /// The middle of each pressed pleat's own face at the hem, on the flat cloth.
+    pub faces: Vec<[f64; 2]>,
 }
 
 fn side(a: [f64; 2], b: [f64; 2]) -> f64 {

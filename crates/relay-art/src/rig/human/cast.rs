@@ -23,7 +23,8 @@ pub fn caged(h: &HumanRecipe) -> bool {
 
 /// The cage of this person's head, still in its centimetres.
 pub fn blocked(h: &HumanRecipe) -> Head {
-    let heavy = (h.weight as f32 - 0.5) * 2.;
+    // Weight past the usual hangs on it, laid by `fat`.
+    let heavy = (h.weight.min(1.) as f32 - 0.5) * 2.;
     head(base(), &Like { face: &|n| h.face(n), masc: h.masc as f32, old: h.old(), young: h.young(), heavy: heavy.max(0.), lean: (-heavy).max(0.) })
 }
 
@@ -178,9 +179,17 @@ pub fn cast(h: &HumanRecipe, b: &Bones, body: &Field, cut: Cut) -> Cast {
     let tris: Vec<[u32; 3]> = all.iter().map(|t| t.0).collect();
     let mut up = normals(&fine, &tris);
     up.iter_mut().zip(&fine).filter(|(_, q)| q[0] == 0.).for_each(|(n, _)| *n = unit([0., n[1], n[2]]));
-    // ---- how far off it is, the mouth shut and without its inside
-    let shut: Vec<[u32; 3]> = c.nets.tris(&fine, &|_| 2).into_iter().filter(|(t, _)| t.iter().all(|v| is[*v as usize][2] < 0.02)).map(|t| t.0).collect();
-    let tree = Bvh::new(shut.iter().map(|t| t.map(|v| fine[v as usize])).collect());
+    let far = off(&fine, &up, &is, cut, cm);
+    std::mem::swap(&mut made.on, &mut on);
+    // Kept in centimetres: what a face does is said in them.
+    made.on.iter_mut().for_each(|q| *q = mul(sub(*q, at), 1. / cm));
+    Cast { at: fine, up, still: &c.still, is, head: made, cm, far, borne: Vec::new() }
+}
+
+/// How far off a head a place is, its mouth shut and without its inside.
+fn off(at: &[V3], up: &[V3], is: &[[f32; 4]], cut: Cut, cm: f32) -> field::Cast {
+    let shut: Vec<[u32; 3]> = base().nets.tris(at, &|_| 2).into_iter().filter(|(t, _)| t.iter().all(|v| is[*v as usize][2] < 0.02)).map(|t| t.0).collect();
+    let tree = Bvh::new(shut.iter().map(|t| t.map(|v| at[v as usize])).collect());
     let (lo, hi) = tree.bounds();
     let cell = 0.33 * cm;
     let lo = [-2. * cell, lo[1] - 4. * cell, lo[2] - 2. * cell];
@@ -191,16 +200,13 @@ pub fn cast(h: &HumanRecipe, b: &Bones, body: &Field, cut: Cut) -> Cast {
         let q = [q[0].abs(), q[1], q[2]];
         let Some((d, on, t)) = tree.nearest(q, 1.) else { return 1f32 };
         let v = shut[t as usize];
-        let w = shares(on, v.map(|v| fine[v as usize]));
+        let w = shares(on, v.map(|v| at[v as usize]));
         let out = (0..3).fold([0.; 3], |s, k| add(s, mul(up[v[k] as usize], w[k])));
         let d = if dot(sub(q, on), out) < 0. { -d } else { d };
         // It ends where the body begins: under its open rim nothing says which side is in.
         d.max(-cut(q) - 0.15 * cm)
     }).collect();
-    std::mem::swap(&mut made.on, &mut on);
-    // Kept in centimetres: what a face does is said in them.
-    made.on.iter_mut().for_each(|q| *q = mul(sub(*q, at), 1. / cm));
-    Cast { at: fine, up, still: &c.still, is, head: made, cm, far: field::Cast { lo, cell, n, far: Arc::new(far) }, borne: Vec::new() }
+    field::Cast { lo, cell, n, far: Arc::new(far) }
 }
 
 /// How much of each corner of a triangle a place on it is.
@@ -219,6 +225,37 @@ impl Cast {
     /// How far a place is from the head, below zero inside.
     pub fn off(&self, p: V3) -> f32 {
         self.far.far(p)
+    }
+
+    /// Its skin carried out over the flesh that lies on it: `f`, the body with this head and that flesh. Lids, lips and ears stay clear of it.
+    pub fn bear(&mut self, f: &Field, cut: Cut) {
+        let (b, cm) = (base(), self.cm);
+        let tris: Vec<[u32; 3]> = b.nets.tris(&self.at, &|_| super::bust::LEVELS).iter().map(|t| t.0).collect();
+        let free: Vec<f32> = b.over.iter().zip(&self.is).map(|(o, k)| if k[2] > 0.02 { 0. } else { ease((o[1] - 0.2) / 0.6) * ease((o[0] - 0.15) / 0.6) * (1. - o[2]) * (1. - ease((k[1] - 0.8) / 0.2)) }).collect();
+        let mut by: Vec<V3> = (0..self.at.len()).into_par_iter().map(|v| {
+            let (p, n) = (self.at[v], self.up[v]);
+            let mut far = 0f32;
+            while free[v] > 0. && far < 9. * cm {
+                let d = f.at(add(p, mul(n, far)));
+                if d > -0.02 * cm { break }
+                far += (-d * 0.8).max(0.05 * cm);
+            }
+            mul(n, far * free[v])
+        }).collect();
+        // Neighbours go nearly the same way, or the skin would cross itself in a crease.
+        for _ in 0..4 {
+            let mut sum = vec![([0f32; 3], 0f32); by.len()];
+            for t in &tris { for k in 0..3 { let (a, c) = (t[k] as usize, by[t[(k + 1) % 3] as usize]); sum[a] = (add(sum[a].0, c), sum[a].1 + 1.) } }
+            by.iter_mut().zip(&sum).filter(|(_, s)| s.1 > 0.).for_each(|(d, s)| *d = lerp(*d, mul(s.0, 1. / s.1), 0.5));
+        }
+        self.at.par_iter_mut().zip(&by).zip(&free).filter(|((_, d), w)| len(**d) > 0.02 * cm && **w > 0.).for_each(|((p, d), w)| {
+            let mut q = add(*p, *d);
+            for _ in 0..3 { q = lerp(q, f.onto(q, 0.08 * cm, 0.4 * cm), *w) }
+            *p = [if p[0] == 0. { 0. } else { q[0].max(1e-5) }, q[1], q[2]];
+        });
+        self.up = normals(&self.at, &tris);
+        self.up.iter_mut().zip(&self.at).filter(|(_, q)| q[0] == 0.).for_each(|(n, _)| *n = unit([0., n[1], n[2]]));
+        self.far = off(&self.at, &self.up, &self.is, cut, cm);
     }
 
     /// Its skin sunk into what the recipe takes out of it, and closer where the recipe adds to it.

@@ -1,0 +1,515 @@
+//! Hair as strands: what a recipe says of it (`groom()`), the few guides that lead it, and the many
+//! strands made from them.
+//!
+//! Only the guides are kept, some hundreds of lines of [`style::Style::points`] points, and a root for each
+//! strand: which guides it goes by, which locks it is of. Where a strand goes is made when it is asked
+//! for ([`Groom::strands`]), from the guides as they stand in a pose, so a clip moves a head of a
+//! hundred thousand strands by moving a thousand guides. All luck is from a strand's own number.
+
+pub mod cards;
+pub mod comb;
+pub mod head;
+pub mod land;
+pub mod make;
+pub mod sheet;
+pub mod style;
+
+use crate::rig::{Figure, Hang};
+use rayon::prelude::*;
+use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
+use serde::Serialize;
+use style::Style;
+
+/// Most strands in one call, and in all of a figure: about 40 bytes each kept and 12 a point drawn.
+pub const MOST: u32 = 400_000;
+
+/// What `groom()` was told.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct GroomRecipe {
+    pub kind: String,
+    pub mat: String,
+    /// The usual of its kind with what was said over it; lengths in the head's own centimetres.
+    pub style: Style,
+    /// What was said in metres: how long it is, how far it stands off the head, how much higher it is tied, how low it is cut.
+    pub metres: [Option<f64>; 4],
+    pub look: Look,
+    /// What it grows on, where that is not a head: a material.
+    pub on: Option<String>,
+    /// Which parts of the scalp: top, sides, back, front, nape, left, right. All when empty.
+    pub places: Vec<String>,
+    /// Lines drawn by hand, in the model's metres, each from its root.
+    pub lines: Vec<Vec<V3>>,
+    /// How far round a drawn line hair goes by it, metres.
+    pub reach: f64,
+    /// Which way fur lies, 0 for down.
+    pub way: [f64; 3],
+    pub wind: [f64; 3],
+    /// As under water: no weight, slow turns.
+    pub float: bool,
+    pub seed: u32,
+    /// Triangles its game version is given, where that was said.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tris: Option<u32>,
+    #[serde(skip)]
+    pub span: crate::recipe::Span,
+}
+
+/// What it looks like, apart from its shape: changing it grows nothing anew.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Look {
+    /// As it is seen in a white light, linear.
+    pub color: V3,
+    /// At the root and the tip, where another.
+    pub root: Option<V3>,
+    pub tip: Option<V3>,
+    /// Locks of another colour, and how many of them.
+    pub streak: Option<(V3, f32)>,
+    /// The share of white hairs.
+    pub gray: f32,
+    /// Light it gives itself, toward the tips and along its streaks: a colour and how strong.
+    pub glow: Option<(V3, f32)>,
+    pub wet: f32,
+    /// How sharp its shines are, 1 the usual.
+    pub shine: f32,
+    /// How much a strand differs from the next.
+    pub vary: f32,
+}
+
+impl GroomRecipe {
+    /// Its style on a head whose centimetre is so long.
+    pub fn style(&self, cm: f32) -> Style {
+        let (mut s, m) = (self.style, self.metres.map(|x| x.map(|x| x as f32 / cm)));
+        if let Some(l) = m[0] {
+            // Longer hair has more points to go by.
+            s.points = ((s.points as f32 * (l / s.long).clamp(0.6, 2.4).sqrt()) as usize).clamp(4, 96);
+            s.long = l;
+            if m[3].is_none() && s.cut < 50. { s.cut = 99. }
+        }
+        if let Some(h) = m[1] { s.high = h }
+        if let Some(k) = m[2] { s.knot = k }
+        if let Some(c) = m[3] { s.cut = -c }
+        if s.wave[1] > s.long && s.wave[0] > 0. { s.wave[1] = s.long.max(1.) }
+        if s.cut < 50. {
+            // Long enough to get there from the crown, and round.
+            s.long = 22. - s.cut;
+            s.layers = s.layers.min(0.12);
+        }
+        s
+    }
+}
+
+impl Default for Look {
+    fn default() -> Look {
+        Look { color: [0.042, 0.0194, 0.0091], root: None, tip: None, streak: None, gray: 0., glow: None, wet: 0., shine: 1., vary: 0.25 }
+    }
+}
+
+/// What a strand has of its colour that others have not.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tint {
+    streak: bool,
+    gray: bool,
+    bright: f32,
+}
+
+impl Tint {
+    pub fn streaked(&self) -> bool { self.streak }
+}
+
+impl Look {
+    pub fn tint(&self, seed: u32, strand: u32, lock: u32) -> Tint {
+        let v = self.vary * (0.75 * chance(seed, strand, 80) + 0.75 * chance(seed, lock, 81));
+        Tint { streak: self.streak.is_some_and(|s| luck(seed, lock, 82) < s.1), gray: luck(seed, strand, 83) < self.gray, bright: v.exp() }
+    }
+
+    /// A strand's colour a share of the way from root to tip, and the light it gives itself.
+    pub fn at(&self, own: Tint, u: f32) -> (V3, V3) {
+        let blend = |a: V3, b: V3, t: f32| std::array::from_fn(|k| mix(a[k], b[k], t));
+        let mut c = self.color;
+        if let Some(r) = self.root { c = blend(r, c, ease((u - 0.04) / 0.42)) }
+        if let Some(t) = self.tip { c = blend(c, t, ease((u - 0.30) / 0.62)) }
+        if let Some((s, _)) = self.streak.filter(|_| own.streak) { c = blend(c, s, 0.25 + 0.75 * ease(u / 0.3)) }
+        if own.gray { c = [0.62, 0.62, 0.63] }
+        // Water fills the gaps light would come back through.
+        let k = own.bright * (1. - 0.55 * self.wet);
+        let glow = self.glow.map_or([0.; 3], |(g, p)| mul(g, p * if own.streak || self.streak.is_none() { ease((u - 0.15) / 0.85) } else { 0.12 * ease((u - 0.5) / 0.5) }));
+        (c.map(|x| (x * k).clamp(0.003, 0.95)), glow)
+    }
+}
+
+/// Where a strand grows and what leads it.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Root {
+    pub at: V3,
+    pub by: [u16; 3],
+    pub w: [f32; 3],
+    /// Its large lock and its small one.
+    pub lock: [u32; 2],
+    /// How long it is, a share of its guides, and how thick, of the usual.
+    pub long: f32,
+    pub wide: f32,
+    /// It goes its own way, out of its lock.
+    pub loose: bool,
+}
+
+/// One groom on a figure as it stands at rest.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Groom {
+    pub kind: String,
+    pub mat: String,
+    pub style: Style,
+    pub look: Look,
+    pub seed: u32,
+    /// The length of the head's centimetre, metres.
+    pub cm: f32,
+    /// Points a guide.
+    pub n: usize,
+    pub guides: Vec<V3>,
+    /// At each point the way out of what lies under it, and how far out of that it is.
+    pub ground: Vec<[f32; 4]>,
+    /// How far it is up to what presses on it.
+    pub roof: Vec<f32>,
+    /// What each point of a guide hangs on.
+    pub hang: Vec<Hang>,
+    pub roots: Vec<Root>,
+    pub locks: [Vec<Root>; 2],
+    /// The share of each guide's length at which it is drawn together, and how far along its row it starts, metres; and
+    /// how long it is.
+    pub tie: Vec<[f32; 3]>,
+    /// The group each guide is of: a side of the parting, a row, a tail.
+    pub side: Vec<u32>,
+    /// The skin a head's hair grows from.
+    pub cap: Option<std::sync::Arc<cards::Cap>>,
+    pub tris: Option<u32>,
+}
+
+/// Strands as lines of as many points each, one after another.
+#[derive(Debug, Clone, Default)]
+pub struct Strands {
+    /// Points a strand.
+    pub n: usize,
+    pub at: Vec<V3>,
+    /// Half as thick as each is at its root, metres; and its number in the groom.
+    pub wide: Vec<f32>,
+    pub which: Vec<u32>,
+}
+
+/// The guides in a pose: their points, what lies under them, and how each turned from rest at its root.
+pub struct Posed {
+    n: usize,
+    at: Vec<V3>,
+    ground: Vec<[f32; 4]>,
+    roof: Vec<f32>,
+    turn: Vec<[V3; 3]>,
+    root: Vec<V3>,
+}
+
+impl Posed {
+    /// Every guide's points, one guide after another.
+    pub fn points(&self) -> &[V3] { &self.at }
+}
+
+pub fn ease(x: f32) -> f32 {
+    let x = x.clamp(0., 1.);
+    x * x * (3. - 2. * x)
+}
+
+pub fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+
+/// A number from 0 to 1 that is always the same for the same three.
+pub fn luck(seed: u32, i: u32, k: u32) -> f32 {
+    let mut h = seed.wrapping_mul(0x9e37_79b1) ^ i.wrapping_mul(0x85eb_ca77) ^ k.wrapping_mul(0xc2b2_ae3d);
+    h = (h ^ (h >> 15)).wrapping_mul(0x2c1b_3c6d);
+    h = (h ^ (h >> 12)).wrapping_mul(0x297a_2d39);
+    (h ^ (h >> 15)) as f32 / 4_294_967_296.
+}
+
+/// The same round 0, most often near it.
+pub fn chance(seed: u32, i: u32, k: u32) -> f32 {
+    luck(seed, i, k) + luck(seed, i, k + 101) + luck(seed, i, k + 211) - 1.5
+}
+
+/// Three smooth numbers from -1 to 1 over space, one turn of them about a unit long.
+pub fn drift(p: V3, seed: u32) -> V3 {
+    let base = p.map(|x| x.floor());
+    let f: V3 = std::array::from_fn(|k| { let t = p[k] - base[k]; t * t * t * (t * (t * 6. - 15.) + 10.) });
+    let mut out = [0f32; 3];
+    for c in 0..8u32 {
+        let o = [c & 1, c >> 1 & 1, c >> 2 & 1];
+        let w: f32 = (0..3).map(|k| if o[k] == 1 { f[k] } else { 1. - f[k] }).product();
+        let i: [i32; 3] = std::array::from_fn(|k| base[k] as i32 + o[k] as i32);
+        let h = (i[0].wrapping_mul(73_856_093) ^ i[1].wrapping_mul(19_349_663) ^ i[2].wrapping_mul(83_492_791)) as u32;
+        (0..3).for_each(|k| out[k] += w * (luck(seed, h, k as u32) * 2. - 1.));
+    }
+    out
+}
+
+impl Groom {
+    /// The guides at rest, or as the bones' moves carry them, with as many points as a strand is to have.
+    pub fn posed(&self, moves: Option<&[relay_mesh::math::Xf]>, points: usize) -> Posed {
+        let (n, many) = (self.n, self.guides.len() / self.n.max(1));
+        let one = |g: usize| {
+            let own = g * n..(g + 1) * n;
+            let (mut at, mut ground) = (self.guides[own.clone()].to_vec(), self.ground[own.clone()].to_vec());
+            let mut turn = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
+            if let Some(by) = moves {
+                for (k, h) in self.hang[own.clone()].iter().enumerate() {
+                    let m = crate::rig::blend(by, h);
+                    at[k] = m.point(at[k]);
+                    let way = |v: V3| -> V3 { std::array::from_fn(|r| (0..3).map(|c| m.0[r][c] * v[c] as f64).sum::<f64>() as f32) };
+                    let up = unit(way([ground[k][0], ground[k][1], ground[k][2]]));
+                    ground[k] = [up[0], up[1], up[2], ground[k][3]];
+                    if k == 0 { turn = turn.map(way) }
+                }
+            }
+            // Rounder than the guide's own few points.
+            let (mut a, mut b, mut c) = (Vec::with_capacity(points), Vec::with_capacity(points), Vec::with_capacity(points));
+            for i in 0..points {
+                let x = i as f32 / (points - 1) as f32 * (n - 1) as f32;
+                let k = (x as usize).min(n - 2);
+                let t = x - k as f32;
+                let g = |o: i32| at[(k as i32 + o).clamp(0, n as i32 - 1) as usize];
+                let (p0, p1, p2, p3) = (g(-1), g(0), g(1), g(2));
+                a.push(std::array::from_fn(|j| p1[j] + 0.5 * t * (p2[j] - p0[j] + t * (2. * p0[j] - 5. * p1[j] + 4. * p2[j] - p3[j] + t * (3. * (p1[j] - p2[j]) + p3[j] - p0[j])))));
+                let (u, v) = (ground[k], ground[k + 1]);
+                b.push(std::array::from_fn(|j| mix(u[j], v[j], t)));
+                let r = &self.roof[own.clone()];
+                c.push(mix(r[k], r[k + 1], t));
+            }
+            (a, b, c, turn, at[0])
+        };
+        let all: Vec<_> = (0..many).into_par_iter().map(one).collect();
+        let mut p = Posed { n: points, at: Vec::with_capacity(many * points), ground: Vec::with_capacity(many * points), roof: Vec::with_capacity(many * points), turn: Vec::with_capacity(many), root: Vec::with_capacity(many) };
+        for (a, b, c, t, r) in all { p.at.extend(a); p.ground.extend(b); p.roof.extend(c); p.turn.push(t); p.root.push(r) }
+        p
+    }
+
+    /// Points a strand wants for its waves and curls to be round.
+    pub fn points(&self) -> usize {
+        let s = &self.style;
+        let turn = [s.wave, s.curl].iter().filter(|w| w[0] > 0.02).map(|w| w[1]).fold(f32::MAX, f32::min);
+        ((s.long / turn * 9.).max(s.long / 0.9) as usize).clamp(self.n, 120)
+    }
+
+    /// Every `of`-th strand from the first on, in a pose. The same whichever of them are asked for.
+    pub fn strands(&self, p: &Posed, of: usize) -> Strands {
+        self.some(p, &(0..self.roots.len() as u32).step_by(of.max(1)).collect::<Vec<_>>())
+    }
+
+    /// Those strands, in a pose.
+    pub fn some(&self, p: &Posed, picked: &[u32]) -> Strands {
+        let locks = if self.locks[1].is_empty() { Lines { raw: Vec::new(), lie: Vec::new() } } else { self.lines(p) };
+        let made: Vec<Vec<V3>> = picked.par_chunks(256).map(|c| {
+            let mut out = Vec::with_capacity(c.len() * p.n);
+            for i in c { self.strand(p, &locks, *i, &mut out) }
+            out
+        }).collect();
+        let mut at = Vec::with_capacity(picked.len() * p.n);
+        made.into_iter().for_each(|m| at.extend(m));
+        let wide = picked.iter().map(|i| self.roots[*i as usize].wide * self.style.wide * 1e-6).collect();
+        Strands { n: p.n, at, wide, which: picked.to_vec() }
+    }
+
+    /// A root's line by its guides alone, at a share of their length.
+    fn led(&self, p: &Posed, r: &Root, off: &[V3; 3], u: f32) -> V3 {
+        let x = u.clamp(0., 1.) * (p.n - 1) as f32;
+        let i = (x as usize).min(p.n - 2);
+        let t = x - i as f32;
+        let mut o = [0f32; 3];
+        for (k, w) in r.w.iter().enumerate() {
+            if *w <= 0. { continue }
+            let g = r.by[k] as usize * p.n + i;
+            let (a, b) = (p.at[g], p.at[g + 1]);
+            (0..3).for_each(|c| o[c] += w * (a[c] + (b[c] - a[c]) * t + off[k][c]));
+        }
+        o
+    }
+
+    /// How far a root stands from each of its guides' own, as those turned.
+    fn off(&self, p: &Posed, r: &Root) -> [V3; 3] {
+        std::array::from_fn(|k| {
+            let g = r.by[k] as usize;
+            let d = sub(r.at, self.guides[g * self.n]);
+            let m = &p.turn[g];
+            std::array::from_fn(|c| m[0][c] * d[0] + m[1][c] * d[1] + m[2][c] * d[2])
+        })
+    }
+
+    /// The middles of both sizes of lock: as their guides lead them, and as they then lie.
+    /// How far round its curl a small lock is, of the middle of the band.
+    fn behind(&self, i: u32) -> f32 { std::f32::consts::TAU * self.style.band * (luck(self.seed, i, 16) - 0.5) }
+
+    fn lines(&self, p: &Posed) -> Lines {
+        let s = &self.style;
+        let share = |i: usize| i as f32 / (p.n - 1) as f32;
+        let long = s.long * self.cm;
+        let one = |r: &Root, i: usize| -> Lock {
+            let off = self.off(p, r);
+            let raw: Vec<V3> = (0..p.n).map(|k| self.led(p, r, &off, share(k))).collect();
+            let i = i as u32;
+            let g = r.by[0] as usize * p.n;
+            let mut across = unit(cross(sub(raw[1], raw[0]), { let u = p.ground[g]; [u[0], u[1], u[2]] }));
+            if len(across) < 0.5 { across = [1., 0., 0.] }
+            let (mut out, mut coil) = (raw.clone(), Vec::with_capacity(p.n));
+            coil.push([[0.; 3]; 3]);
+            // Neighbours wave alike, more or less.
+            let near = drift(mul(r.at, 1. / (2.6 * self.cm)), self.seed + 5);
+            let phase = std::f32::consts::TAU * (near[0] * (1. - s.untidy * 0.6) + luck(self.seed, i, 11) * s.untidy);
+            let (stand, side) = (chance(self.seed, i, 12) * 0.9 + 0.35, chance(self.seed, i, 13));
+            let hand = if luck(self.seed, i, 14) < 0.5 { -1. } else { 1. };
+            let own = 1. + 0.35 * chance(self.seed, i, 15) * s.untidy.max(0.3);
+            let mut gone = 0.;
+            for k in 1..p.n {
+                let along = unit(sub(raw[(k + 1).min(p.n - 1)], raw[k - 1]));
+                gone += len(sub(raw[k], raw[k - 1]));
+                // Turned with the line, never about it.
+                across = unit(sub(across, mul(along, dot(across, along))));
+                let up = cross(across, along);
+                let u = share(k);
+                let begun = ease(gone / (3.2 * self.cm).min(long * 0.4));
+                let curled = if s.curls > 0. { ease((u - s.curls + 0.12) / 0.3) } else { begun };
+                let mut d = [0f32; 3];
+                let mut put = |x: f32, y: f32| d = add(d, add(mul(across, x * self.cm), mul(up, y * self.cm)));
+                if s.wave[0] > 0. {
+                    let a = std::f32::consts::TAU * gone / (s.wave[1] * self.cm * own) + phase;
+                    // A wave lies mostly in the hair's own sheet.
+                    put(s.wave[0] * begun * a.sin(), s.wave[0] * 0.45 * begun * (a * 1. + 1.1).sin());
+                }
+                if s.curl[0] > 0. {
+                    let a = hand * std::f32::consts::TAU * gone / (s.curl[1] * self.cm * own) + phase;
+                    let wide = s.curl[0] * self.cm * curled * own * (1. + 0.15 * u) * (1. + 0.22 * (0.45 * a + 9. * phase).sin());
+                    coil.push([mul(across, wide), mul(up, wide), [a, 0., 0.]]);
+                }
+                put(s.loose * side * ease(u * 1.6), s.loose * stand * ease(u * 2.2));
+                out[k] = add(out[k], d);
+            }
+            Lock { raw, lie: out, coil }
+        };
+        let large: Vec<Lock> = self.locks[0].par_iter().enumerate().with_min_len(16).map(|(i, r)| one(r, i)).collect();
+        let made: Vec<(Vec<V3>, Vec<V3>)> = self.locks[1].par_iter().enumerate().with_min_len(64).map(|(i, r)| {
+            let off = self.off(p, r);
+            let of = &large[r.lock[0] as usize];
+            let raw: Vec<V3> = (0..p.n).map(|k| self.led(p, r, &off, share(k))).collect();
+            // A curl is a band wound up: what is of it goes round behind one another, not all on one line.
+            let (behind, wide) = (self.behind(i as u32), 1. - 0.16 * luck(self.seed, i as u32, 17));
+            let lie = (0..p.n).map(|k| {
+                let q = add(of.lie[k], mul(sub(raw[k], of.raw[k]), 1. - s.gathered(0, share(k))));
+                if s.curl[0] <= 0. { return q }
+                // One that hangs in the face is only bent.
+                let wide = if self.side[r.by[0] as usize] >= comb::WISP { 0.4 * wide } else { wide };
+                let [x, y, a] = of.coil[k];
+                let a = a[0] + behind;
+                add(q, mul(add(mul(x, a.cos()), mul(y, a.sin())), wide))
+            }).collect();
+            (raw, lie)
+        }).collect();
+        let mut small: (Vec<V3>, Vec<V3>) = Default::default();
+        for (a, b) in made { small.0.extend(a); small.1.extend(b) }
+        Lines { raw: small.0, lie: small.1 }
+    }
+
+    /// One strand's points onto the end of `out`.
+    fn strand(&self, p: &Posed, locks: &Lines, i: u32, out: &mut Vec<V3>) {
+        let (r, s, cm) = (&self.roots[i as usize], &self.style, self.cm);
+        let off = self.off(p, r);
+        let of = r.lock[1] as usize * p.n;
+        let at = |v: &[V3], u: f32| {
+            let x = u.clamp(0., 1.) * (p.n - 1) as f32;
+            let k = (x as usize).min(p.n - 2);
+            lerp(v[of + k], v[of + k + 1], x - k as f32)
+        };
+        let long = s.long * cm * r.long;
+        // A hair's own small bends: two slow waves of its own each way, larger toward the tip.
+        let f: [f32; 8] = std::array::from_fn(|k| luck(self.seed, i, 30 + k as u32));
+        let much = s.frizz * cm;
+        // One out of its lock goes wide, slowly.
+        let wide = if r.loose { s.stray * cm * (0.3 + 0.7 * luck(self.seed, i, 44)) } else { 0. };
+        let stands = if r.loose { (0.1 + 0.5 * luck(self.seed, i, 40)) * s.stray * cm } else { 0. };
+        let held = if r.loose { 0.25 } else { 1. };
+        let roped = s.rope > 0.;
+        let row: V3 = r.w.iter().enumerate().fold([0.; 3], |a, (k, w)| add(a, mul(self.tie[r.by[k] as usize], *w)));
+        // Its own place across the rope it is in, and which of three it is of.
+        let (turn0, deep, third) = (std::f32::consts::TAU * luck(self.seed, i, 41), luck(self.seed, i, 42).sqrt() * if r.loose { 1.25 } else { 1. }, (luck(self.seed, i, 43) * 3.).floor());
+        let still = [[0f32; 3]; 3];
+        let place = |u: f32| -> V3 {
+            let raw = self.led(p, r, &off, u);
+            let much = much * ease(u * 3.) * (0.4 + 0.6 * u);
+            let mut q = if locks.lie.is_empty() { raw } else { add(at(&locks.lie, u), mul(sub(raw, at(&locks.raw, u)), 1. - s.gathered(1, u) * held)) };
+            let turn = |a: f32, b: f32| (std::f32::consts::TAU * (u * long / cm * (0.16 + 0.34 * a) + b)).sin();
+            let x = u * (p.n - 1) as f32;
+            let k = (x as usize).min(p.n - 2);
+            let t = x - k as f32;
+            let lies = |q: V3| {
+                let (mut up, mut over, mut roof) = ([0f32; 3], 0., 0.);
+                for (j, w) in r.w.iter().enumerate() {
+                    if *w <= 0. { continue }
+                    let g = r.by[j] as usize * p.n + k;
+                    let (a, b) = (p.ground[g], p.ground[g + 1]);
+                    let v: [f32; 4] = std::array::from_fn(|c| mix(a[c], b[c], t));
+                    (0..3).for_each(|c| up[c] += w * v[c]);
+                    let high = dot(sub(q, lerp(p.at[g], p.at[g + 1], t)), [v[0], v[1], v[2]]);
+                    over += w * (v[3] + high);
+                    roof += w * (mix(p.roof[g], p.roof[g + 1], t) - high);
+                }
+                (up, over, roof)
+            };
+            if roped {
+                let gone = (u - row[0]) * row[2];
+                let knot = matches!(s.comb, style::Comb::Knot(_));
+                let into = if knot { ease((u - row[0]) * row[2] / (1.2 * cm) + 0.5) } else { ease(gone / ((1.6 * s.rope + 0.3) * cm)) };
+                if into > 0. {
+                    let mid = self.led(p, r, &still, u);
+                    let e = 0.6 / (p.n - 1) as f32;
+                    let along = unit(sub(self.led(p, r, &still, u + e), self.led(p, r, &still, u - e)));
+                    let up = lies(mid).0;
+                    let up = unit(sub(up, mul(along, dot(up, along))));
+                    let across = cross(up, along);
+                    let far = gone + row[1];
+                    let left = (1. - u) * row[2];
+                    let (x, y) = s.across(far / cm, left / cm, turn0, deep, third, drift([far / (1.1 * cm), r.by[0] as f32 * 3.7, 0.5], self.seed + 6));
+                    let to = add(mid, add(mul(across, x * cm), mul(up, y * cm)));
+                    q = lerp(q, to, into);
+                }
+            }
+            let mut q = add(q, [much * (turn(f[0], f[1]) + 0.5 * turn(f[2] + 1., f[3])), much * (turn(f[4], f[5]) + 0.5 * turn(f[1] + 1., f[6])), much * (turn(f[6], f[7]) + 0.5 * turn(f[3] + 1., f[4]))]);
+            if wide > 0. {
+                let turn = |a: f32, b: f32| (std::f32::consts::TAU * (u * (long / cm / (16. + 14. * a)).max(0.25) + b)).sin() - (std::f32::consts::TAU * b).sin();
+                let far = wide * ease(u * 1.6) * 0.7;
+                q = add(q, [far * turn(f[0], f[4]), far * turn(f[1], f[5]), 0.6 * far * turn(f[2], f[6])]);
+            }
+            let (up, over, roof) = lies(q);
+            if stands > 0. { q = add(q, mul(up, stands * ease(u * 2.))) }
+            // Never into what is under it, nor through what lies on it.
+            let least = 0.012 * cm * ease(u * 12.) * (0.5 + 1.5 * f[2]);
+            if over < least { q = add(q, mul(up, (least - over).min(2. * cm))) }
+            let room = 0.03 * cm;
+            if roof < room && u > 0. { q = sub(q, mul(up, (room - roof).min(over.max(0.) * 0.9))) }
+            q
+        };
+        let first = out.len();
+        let end = r.long.min(1.);
+        out.extend((0..p.n).map(|k| place(k as f32 / (p.n - 1) as f32 * end)));
+        // Its root stays where it grows.
+        out[first] = self.led(p, r, &off, 0.);
+    }
+}
+
+/// A large lock's middle: by its guides alone, as it lies but for its curl, and that curl: across, up, and how far round.
+struct Lock {
+    raw: Vec<V3>,
+    lie: Vec<V3>,
+    coil: Vec<[V3; 3]>,
+}
+
+/// The middles of the small locks, by their guides alone and as they lie.
+struct Lines {
+    raw: Vec<V3>,
+    lie: Vec<V3>,
+}
+
+impl Figure {
+    /// Its strands in a pose, each groom's own: about `share` of them.
+    pub fn strands(&self, moves: Option<&[relay_mesh::math::Xf]>, of: usize) -> Vec<Strands> {
+        self.grooms.iter().map(|g| g.strands(&g.posed(moves, g.points()), of)).collect()
+    }
+}

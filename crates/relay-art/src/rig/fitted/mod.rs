@@ -307,6 +307,7 @@ impl Figure {
         for c in &mut self.clips { for f in &mut c.frames { f.iter_mut().zip(&shift).for_each(|(t, s)| t.t = add(t.t, *s)) } }
         let higher = |m: &mut Mesh| m.positions = Arc::new(m.positions.iter().map(|p| up.point(*p)).collect());
         higher(&mut self.mesh);
+        if let Some(b) = &mut self.bare { higher(&mut Arc::make_mut(b).mesh) }
         let all = vec![true; self.joints.len()];
         for s in &mut self.sways { s.goes(&up, &all); higher(&mut s.wall.mesh) }
         let down = Trs::at([0., 0., -by]);

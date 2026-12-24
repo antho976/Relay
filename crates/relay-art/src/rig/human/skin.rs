@@ -168,52 +168,68 @@ impl Skin {
         self.compact();
     }
 
-    /// Joins `o` to it: the rims that both have near a plane are sewn to each other. `s`: how far
-    /// from that plane a point is; `near`: how near the rims are.
+    /// Joins `o` to it: the rims that both have near a plane are sewn to each other, each to the one
+    /// it lies along. `s`: how far from that plane a point is; `near`: how near the rims are.
     pub fn sew(&mut self, o: &Skin, s: &(dyn Fn(V3) -> f32 + Sync), near: f32) -> Result<(), String> {
-        let rim = |k: &Skin| -> Vec<u32> {
+        let rims = |k: &Skin| -> Vec<Vec<u32>> {
             // The middle of a half skin is open too, and is not of the rim.
             let mid = |v: u32| k.at[v as usize][0].abs() < 1e-7;
             let on: Vec<(u32, u32)> = k.rims().into_iter().filter(|(a, b)| !(mid(*a) && mid(*b)) && s(k.at[*a as usize]).abs() < near && s(k.at[*b as usize]).abs() < near).collect();
-            let next: HashMap<u32, u32> = on.iter().copied().collect();
+            let mut next: HashMap<u32, u32> = on.iter().copied().collect();
             let ends: std::collections::HashSet<u32> = on.iter().map(|e| e.1).collect();
-            // An open one starts where nothing leads to; a closed one anywhere, the same each time.
-            let from = on.iter().map(|e| e.0).find(|a| !ends.contains(a)).or_else(|| on.iter().map(|e| e.0).min());
-            let mut out: Vec<u32> = from.into_iter().collect();
-            while let Some(v) = out.last().and_then(|v| next.get(v)) {
-                out.push(*v);
-                if *v == out[0] || out.len() > on.len() + 1 { break }
+            // Open ones start where nothing leads to; closed ones anywhere, the same each time.
+            let mut from: Vec<u32> = on.iter().map(|e| e.0).filter(|a| !ends.contains(a)).collect();
+            from.sort_unstable();
+            let mut rest: Vec<u32> = on.iter().map(|e| e.0).collect();
+            rest.sort_unstable();
+            from.extend(rest);
+            let mut all = Vec::new();
+            for a in from {
+                let mut out = vec![a];
+                while let Some(v) = out.last().and_then(|v| next.remove(v)) {
+                    out.push(v);
+                    if v == a { break }
+                }
+                if out.len() > 2 { all.push(out) }
             }
-            out
+            all
         };
-        let (a, mut b) = (rim(self), rim(o));
-        if a.len() < 3 || b.len() < 3 {
-            return Err("two parts of the body do not meet".into());
-        }
-        let closed = a[0] == a[a.len() - 1];
-        // The other's runs the other way.
-        b.reverse();
-        let first = self.at[a[0] as usize];
-        if closed {
-            b.pop();
-            let k = (0..b.len()).min_by(|x, y| len(sub(o.at[b[*x] as usize], first)).total_cmp(&len(sub(o.at[b[*y] as usize], first)))).unwrap_or(0);
-            b.rotate_left(k);
-            b.push(b[0]);
+        let (mine, mut theirs) = (rims(self), rims(o));
+        if mine.is_empty() || mine.len() != theirs.len() {
+            return Err(if mine.is_empty() || theirs.is_empty() { "two parts of the body do not meet".into() } else { "two parts of the body meet in rims that do not match".into() });
         }
         let base = self.at.len() as u32;
         self.at.extend(&o.at);
         self.tris.extend(o.tris.iter().map(|t| t.map(|v| v + base)));
-        b.iter_mut().for_each(|v| *v += base);
-        let p = |v: u32| self.at[v as usize];
-        let (mut i, mut j) = (0, 0);
-        while i + 1 < a.len() || j + 1 < b.len() {
-            let step = j + 1 == b.len() || i + 1 < a.len() && len(sub(p(a[i + 1]), p(b[j]))) <= len(sub(p(a[i]), p(b[j + 1])));
-            if step {
-                self.tris.push([a[i + 1], a[i], b[j]]);
-                i += 1;
-            } else {
-                self.tris.push([a[i], b[j], b[j + 1]]);
-                j += 1;
+        for a in mine {
+            // The one that lies along it, whose points are nearest.
+            let far = |b: &Vec<u32>| a.iter().step_by((a.len() / 24).max(1)).map(|v| b.iter().map(|w| len(sub(self.at[*v as usize], o.at[*w as usize]))).fold(f32::MAX, f32::min)).sum::<f32>();
+            let Some(i) = (0..theirs.len()).min_by(|x, y| far(&theirs[*x]).total_cmp(&far(&theirs[*y]))) else { break };
+            let mut b = theirs.swap_remove(i);
+            // The other's runs the other way.
+            b.reverse();
+            if (a[0] == a[a.len() - 1]) != (b[0] == b[b.len() - 1]) {
+                return Err("two parts of the body meet in rims that do not match".into());
+            }
+            let first = self.at[a[0] as usize];
+            if a[0] == a[a.len() - 1] {
+                b.pop();
+                let k = (0..b.len()).min_by(|x, y| len(sub(o.at[b[*x] as usize], first)).total_cmp(&len(sub(o.at[b[*y] as usize], first)))).unwrap_or(0);
+                b.rotate_left(k);
+                b.push(b[0]);
+            }
+            b.iter_mut().for_each(|v| *v += base);
+            let p = |v: u32| self.at[v as usize];
+            let (mut i, mut j) = (0, 0);
+            while i + 1 < a.len() || j + 1 < b.len() {
+                let step = j + 1 == b.len() || i + 1 < a.len() && len(sub(p(a[i + 1]), p(b[j]))) <= len(sub(p(a[i]), p(b[j + 1])));
+                if step {
+                    self.tris.push([a[i + 1], a[i], b[j]]);
+                    i += 1;
+                } else {
+                    self.tris.push([a[i], b[j], b[j + 1]]);
+                    j += 1;
+                }
             }
         }
         Ok(())

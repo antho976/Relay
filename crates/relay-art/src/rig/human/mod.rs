@@ -8,6 +8,7 @@ pub mod build;
 pub mod bust;
 pub mod cage;
 pub mod cast;
+pub mod fat;
 pub mod field;
 pub mod figure;
 pub mod growth;
@@ -15,6 +16,7 @@ pub mod hair;
 pub mod hang;
 pub mod head;
 pub mod lump;
+pub mod roll;
 pub mod skin;
 pub mod uneven;
 pub mod words;
@@ -92,6 +94,8 @@ struct Sizes {
     s: f32,
     /// A middle, how far round it, and the size there; larger further off.
     spots: Vec<(V3, f32, f32)>,
+    /// It has rolls of flesh, with creases between them.
+    folds: bool,
 }
 
 impl Sizes {
@@ -103,7 +107,8 @@ impl Sizes {
         }
         // Fingers and what the recipe added are thinner than their place says.
         let thin = f.from_part(q, |x| matches!(x, Part::Own(_)));
-        h.min(0.010 * self.s + 0.3 * thin.max(0.))
+        let h = h.min(0.010 * self.s + 0.3 * thin.max(0.));
+        if self.folds { h.min(0.0075 * self.s + 0.30 * f.crease(q)) } else { h }
     }
 }
 
@@ -137,21 +142,55 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let s = body::scale(&b);
     let mut names: Vec<String> = bones.iter().map(|b| b.0.clone()).collect();
     let mut m = Make { pieces: body::pieces(h, &b), part: Part::Head };
+    let (headed, armed) = (h.has("head"), h.has("arms"));
+    let fat = h.weight > 1. || !h.fat.is_empty();
     // A head from the cage takes the neck's upper half with it: its rim runs round it nearly level, clear of the shoulders.
-    let caged = cast::caged(h);
-    let neck_z = b.at("neck_01")[2] + (b.at("head")[2] - b.at("neck_01")[2]) * if caged { cast::parting(&b, &Field::new(m.pieces.clone()), cast::place(h, &b).1) } else { 0.42 };
+    let caged = headed && cast::caged(h);
+    let (neck, skull, neck_y) = (b.at("neck_01"), b.at("head"), b.at("neck_02")[1]);
+    let (slope_from, throat) = (0.05 * s, neck[1] - 0.045 * s);
     // One made of the field is cut lower. That cut rises away from the neck, so that a neck's slope down to the shoulder is the body's however thick it is.
-    let (slope_from, neck_y) = (0.05 * s, b.at("neck_02")[1]);
-    let at_neck = |p: V3| p[2] - neck_z - if caged { 0.2 * (p[1] - neck_y) } else { 1.1 * (p[0].abs() - slope_from).max(0.) };
+    // And it falls in front of a fat one, under all its chins.
+    let cut = |z: f32, low: bool, drop: f32| move |p: V3| p[2] - z - if low { 1.1 * (p[0].abs() - slope_from).max(0.) } else { 0.2 * (p[1] - neck_y) } + if drop > 0. { (1.5 * (throat - p[1])).clamp(0., drop) } else { 0. };
+    let up_neck = |t: f32| neck[2] + (skull[2] - neck[2]) * t;
+    let parting = |pieces: &[Piece]| up_neck(if caged { cast::parting(&b, &Field::new(pieces.to_vec()), cast::place(h, &b).1) } else { 0.42 });
+    let drop = if fat { 0.14 * s } else { 0. };
+    let mut at_neck = cut(parting(&m.pieces), !caged, if caged { 0. } else { drop });
     let mut cast = caged.then(|| cast::cast(h, &b, &Field::new(m.pieces.clone()), &at_neck));
-    let face = match &cast {
-        Some(c) => { m.pieces.push(Piece::new(c.shape(), What::Join(0.001 * s), Part::Head)); cast::face(h, &b) }
-        None => head::pieces(h, &b, &mut m),
-    };
+    let face = if caged { cast::face(h, &b) } else { head::pieces(h, &b, &mut m) };
+    let shown = |c: &cast::Cast| Piece::new(c.shape(), What::Join(0.001 * s), Part::Head);
+    if fat {
+        // Flesh is laid over the head there is; then the head goes on the neck that then is, its skin over what lies on it.
+        m.pieces.extend(cast.as_ref().map(shown));
+        m.pieces = fat::lay(h, &b, &face, m.pieces);
+        if caged {
+            m.pieces.retain(|p| !matches!(p.shape, Shape::Cast(_)));
+            let fleshy = m.pieces.iter().any(|p| p.part == Part::Head);
+            at_neck = if fleshy { cut(up_neck(0.42), true, drop) } else { cut(parting(&m.pieces), false, 0.) };
+            let mut c = cast::cast(h, &b, &Field::new(m.pieces.clone()), &at_neck);
+            if fleshy { c.bear(&Field::new(m.pieces.iter().cloned().chain([shown(&c)]).collect()), &at_neck) }
+            cast = Some(c);
+        }
+    }
+    m.pieces.extend(cast.as_ref().map(shown));
+    let at_neck = at_neck;
+    let neck_z = -at_neck([0., neck_y, 0.]);
+    if !headed || !armed {
+        m.pieces.retain(|p| !(!headed && p.part == Part::Head || !armed && matches!(p.part, Part::Arm | Part::Finger(_))));
+        // What it ends in is smooth, whether something is put there or not.
+        m.part = Part::Trunk;
+        let end = |m: &mut Make, z: f32, wide: f32| m.put(Shape::Lump(crate::rig::grow::Form::Egg { at: [0., b.at("neck_01")[1], z + 0.5 * s], r: [wide * s, wide * s, 0.5 * s], turn: crate::rig::grow::rows([0.; 3]) }), What::Take(0.05 * s), false);
+        if h.without.iter().any(|w| w == "trunk") { end(&mut m, b.at("pelvis")[2] + 0.07 * s, 0.6) } else if !headed { end(&mut m, b.at("neck_01")[2] + 0.015 * s, 0.13) }
+    }
     // The legs stand apart however heavy they are.
     let thigh = b.at("thigh_l");
     m.part = Part::Leg;
     m.put(Shape::Lump(crate::rig::grow::Form::Egg { at: [0., thigh[1], thigh[2] - 0.40 * s], r: [0.006 * s, 0.25 * s, 0.31 * s], turn: crate::rig::grow::rows([0.; 3]) }), What::Take(0.012 * s), false);
+    if h.weight > 1. || !h.fat.is_empty() {
+        // Fat ones all the way down: a slit from the fork to the feet.
+        let ring = |at: f32| field::Ring { at, r: [0.007 * s, 0.007 * s, 0.22 * s, 0.22 * s], off: [0.; 2], square: 2. };
+        let fork = thigh[2] - 0.075 * s;
+        m.put(Shape::Limb(Box::new(field::Limb::new([0., thigh[1], fork], [0., 0., -1.], [1., 0., 0.], &[ring(0.), ring(fork)], [0.004 * s; 2]))), What::Take(0.008 * s), false);
+    }
     let mut stuff: Vec<(usize, String)> = Vec::new();
     for x in more {
         let bone = names.iter().position(|n| *n == x.bone).unwrap_or_else(|| { names.push(x.bone.clone()); names.len() - 1 });
@@ -194,13 +233,14 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let side = unit(sub(side, mul(long, dot(side, long))));
     let ahead = relay_mesh::math::cross(long, side);
     let rooms = [
-        room([0., lo[1], foot_z - 4. * cell], [hi[0], hi[1], (neck_z + 0.16 * s).min(hi[2])], cell),
-        room([0., hlo[1] - 2. * hc, neck_z - 4. * hc], [hhi[0].max(0.) + 3. * hc, hhi[1] + 2. * hc, hhi[2] + 3. * hc], hc),
+        room([0., lo[1], foot_z - 4. * cell], [hi[0], hi[1], if headed { (neck_z + 0.16 * s).min(hi[2]) } else { hi[2] + 2. * cell }], cell),
+        room([0., if fat { lo[1] } else { hlo[1] - 2. * hc }, neck_z - 4. * hc - drop], [hhi[0].max(0.) + 3. * hc, hhi[1] + 2. * hc, hhi[2] + 3. * hc], hc),
         Room { at: add(hand_at, add(mul(long, -4. * fc), add(mul(side, -0.075 * k), mul(ahead, -0.05 * k)))), axes: [long, side, ahead], size: [0.25 * k, 0.17 * k, 0.12 * k], cell: fc },
         room([0., ankle[1] - 0.26 * s * h.feet as f32, -0.01 * s], [ankle[0] + 0.12 * s * h.feet as f32, ankle[1] + 0.16 * s * h.feet as f32, foot_z + 4. * nc], nc),
     ];
     use rayon::prelude::*;
-    let mut skins: Vec<Skin> = rooms.par_iter().enumerate().map(|(i, r)| if i == 1 && cast.is_some() { Skin::default() } else { Skin::of(bare, r) }).collect();
+    let there = [true, headed && !caged, armed, true];
+    let mut skins: Vec<Skin> = rooms.par_iter().zip(there).map(|(r, t)| if t { Skin::of(bare, r) } else { Skin::default() }).collect();
     let arm = |p: V3| f.from_part(p, |x| matches!(x, Part::Arm | Part::Finger(_))) < f.from_part(p, |x| !matches!(x, Part::Arm | Part::Finger(_)));
     let at_hand = |p: V3| dot(sub(p, hand_at), long);
     let at_foot = |p: V3| foot_z - p[2];
@@ -209,13 +249,13 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let [top, hand, foot] = others else { return Err("a part of the body was not made".into()) };
     rayon::join(|| {
         body.keep(&|p| p[0], cell * 0.3);
-        body.keep(&|p| -at_neck(p) - cell * 0.6, cell * 0.25);
+        if headed { body.keep(&|p| -at_neck(p) - cell * 0.6, cell * 0.25) }
         body.keep(&|p| -at_foot(p) - cell * 0.5, cell * 0.25);
         // The plane at the wrist cuts the arm alone, not the leg it would pass.
-        body.keep(&|p| if arm(p) { -at_hand(p) - cell * 0.5 } else { s }, cell * 0.25);
+        if armed { body.keep(&|p| if arm(p) { -at_hand(p) - cell * 0.5 } else { s }, cell * 0.25) }
         largest(body, b.at("pelvis"));
     }, || {
-        [(top, 0), (hand, 1), (foot, 2)].into_par_iter().for_each(|(x, i)| match i {
+        [(top, 0), (hand, 1), (foot, 2)].into_par_iter().filter(|(_, i)| there[i + 1]).for_each(|(x, i)| match i {
             0 => {
                 x.keep(&|p| p[0], hc * 0.3);
                 x.keep(&|p| at_neck(p) - hc * 0.6, hc * 0.25);
@@ -234,8 +274,8 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     });
     let mut skin = std::mem::take(body);
     let [top, hand, foot] = others else { return Err("a part of the body was not made".into()) };
-    if cast.is_none() { skin.sew(top, &at_neck, cell * 1.5).map_err(|e| format!("neck: {e}"))?; }
-    skin.sew(hand, &at_hand, cell * 1.5).map_err(|e| format!("wrist: {e}"))?;
+    if headed && !caged { skin.sew(top, &at_neck, cell * 1.5).map_err(|e| format!("neck: {e}"))? }
+    if armed { skin.sew(hand, &at_hand, cell * 1.5).map_err(|e| format!("wrist: {e}"))? }
     skin.sew(foot, &at_foot, cell * 1.5).map_err(|e| format!("ankle: {e}"))?;
     // ---- even triangles, as many as were asked for
     let e = face.eye;
@@ -261,7 +301,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
             spots.push((b.at(&format!("{n}_0{i}_l")), 0.016 * k, 0.0056 * k));
         }
     }
-    let sizes = Sizes { s, spots };
+    let sizes = Sizes { s, spots, folds: f.pieces.iter().any(|p| matches!(p.what, What::Hang)) };
     // Eyes, teeth and lashes have their own triangles, whatever the skin is asked for.
     let aside = if caged { 2400. } else { 1500. };
     let want = (h.tris as f32 - aside).max(2500.) / 2.;
@@ -273,7 +313,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let stay = match &top { Some(t) => t.sew(&mut skin, &at_neck, cell * 1.8).map_err(|e| format!("neck: {e}"))?, None => Default::default() };
     skin.even(bare, &size, 9, &stay);
     // Head and body part along edges.
-    if cast.is_none() { skin.score(&|p| if p[0] < 0.13 * s { at_neck(p) } else { f32::NAN }, 0.35 * size([0., 0., neck_z])); }
+    if headed && !caged { skin.score(&|p| if p[0] < 0.13 * s { at_neck(p) } else { f32::NAN }, 0.35 * size([0., 0., neck_z])); }
     // The sole lies on the floor.
     skin.at.iter_mut().for_each(|p| if p[2] < 0.0015 * s { p[2] = p[2].max(0.) });
     let (mut own, mut is) = top.as_ref().map(|t| t.put(&mut skin)).unwrap_or_default();
@@ -286,7 +326,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
         skin.at.extend(x.at);
         skin.tris.extend(x.tris.iter().map(|t| t.map(|v| v + lumps as u32)));
     }
-    let marks = if cast.is_some() { let n = skin.at.len(); head::Marks { lip: vec![0; n], lid: vec![None; n], inside: vec![None; n], wet: is.iter().map(|i| *i == cast::Side::Mouth).collect() } } else { head::open(&mut skin, &face) };
+    let marks = if headed && !caged { head::open(&mut skin, &face) } else { let n = skin.at.len(); head::Marks { lip: vec![0; n], lid: vec![None; n], inside: vec![None; n], wet: if caged { is.iter().map(|i| *i == cast::Side::Mouth).collect() } else { vec![false; skin.tris.len()] } } };
     // ---- what it hangs on, how it faces, and what moves it
     let near = cast.as_ref().map(|c| cast::Near::new(c, &h.shapes));
     let on_lump: Vec<_> = near.as_ref().map(|x| skin.at[lumps..].iter().map(|p| x.within(*p, 100. * cm)).collect()).unwrap_or_default();
@@ -324,7 +364,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
         if let Some((d, mat)) = own.filter(|(d, _)| *d < 0.004 * s) {
             if d < f.from_part(p, |x| !matches!(x, Part::Own(_))).abs() { return mat.clone() }
         }
-        let head = if is.is_empty() { at_neck(p) > 0. } else { is[t % half] == cast::Side::Head };
+        let head = if is.is_empty() { headed && at_neck(p) > 0. } else { is[t % half] == cast::Side::Head };
         if head { "Head".into() } else { "Skin".into() }
     }).collect();
     let moves = |at: &[V3], lip: &dyn Fn(usize) -> i8, inside: &dyn Fn(usize) -> Option<f32>, lid: &dyn Fn(usize) -> Option<V3>| -> Vec<(String, Vec<V3>)> {
@@ -404,6 +444,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
             let still = mat == "Eye" || down.is_some() && n != "jaw_open";
             (n, if still { vec![[0.; 3]; l] } else { m }) }).collect(), up: vec![[0.; 3]; s.at.len()], at: s.at, tris: s.tris, still: Vec::new() });
     };
+    if !headed { return Ok(kept(out, h)) }
     aside(head::eye(&face), "Eye", true, None, None);
     let (upper, lower, tongue) = head::teeth(&face);
     aside(upper, "Teeth", false, Some(0.), None);
@@ -420,8 +461,8 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
         None => { let (a, b, c) = head::brow_and_lash(&face, &f, h.masc as f32, &rim); (Some(a), b, c) }
     };
     if h.brows {
-        if let Some(brow) = brow { aside(brow, "Hair", true, None, None) }
-        aside(lash, "Hair", true, None, Some(with));
+        if let Some(brow) = brow.filter(|_| !h.bare_brow) { aside(brow, "Hair", true, None, None) }
+        if !h.bare_lid { aside(lash, "Hair", true, None, Some(with)) }
     }
     if let Some(x) = &h.hair {
         let on = ["head", "neck_02", "neck_01", "spine_05"];
@@ -437,7 +478,29 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
             out.parts.push(Group { mats: vec![x.mat.clone(); s.tris.len()], hang, moves: own, up: vec![[0.; 3]; s.at.len()], at: s.at, tris: s.tris, still: Vec::new() });
         }
     }
-    Ok(out)
+    Ok(kept(out, h))
+}
+
+/// A body whose skin hangs on the bones it has: what a bone it is made without held, the next one toward its middle holds.
+fn kept(mut out: Human, h: &HumanRecipe) -> Human {
+    if h.without.is_empty() { return out }
+    let Ok(bones) = h.bones() else { return out };
+    let to: Vec<u16> = (0..out.names.len()).map(|mut i| {
+        while let Some((name, Some(up), _)) = bones.get(i).filter(|b| !h.keeps(&b.0)).map(|b| (&b.0, b.1.as_ref(), b.2)) {
+            let Some(k) = out.names.iter().position(|n| n == up).filter(|k| *k != i && name != up) else { break };
+            i = k;
+        }
+        i as u16
+    }).collect();
+    for hang in out.parts.iter_mut().flat_map(|g| &mut g.hang) {
+        let mut own: Vec<(u16, f32)> = Vec::with_capacity(hang.len());
+        for (b, w) in hang.iter() { let b = to[*b as usize]; match own.iter_mut().find(|x| x.0 == b) { Some(x) => x.1 += w, None => own.push((b, *w)) } }
+        *hang = own;
+    }
+    // Names it has no bone for are of none of its points; the first stands in for them.
+    let first = out.names[0].clone();
+    out.names.iter_mut().for_each(|n| if !h.keeps(n) { *n = first.clone() });
+    out
 }
 
 /// The mirror of a thing that is on one side alone.

@@ -70,7 +70,7 @@ impl Face {
         [d[0] * c + d[2] * s, d[2] * c - d[0] * s, -d[1]]
     }
 
-    fn off_eye(&self, q: V3) -> V3 {
+    pub fn off_eye(&self, q: V3) -> V3 {
         let (s, c) = self.tilt.sin_cos();
         add(self.eye, mul([q[0] * c - q[1] * s, -q[2], q[1] * c + q[0] * s], self.lid))
     }
@@ -125,13 +125,7 @@ impl Face {
 
     /// How far above where hair begins to grow a place is, in centimetres; less than 0 on the face and neck.
     pub fn above_hairline(&self, p: V3) -> f32 {
-        let l = self.cm_of([p[0].abs(), p[1], p[2]]);
-        // Round the head from the forehead: high in front, in at the temples, down before the ear, over it, and to the nape.
-        let round = l[0].atan2(1. - l[1]);
-        const LINE: [(f32, f32); 10] = [(0., 6.9), (0.35, 7.0), (0.62, 5.8), (0.85, 3.8), (1.12, 2.6), (1.30, 0.2), (1.55, 1.8), (1.95, -0.6), (2.4, -4.4), (3.2, -5.6)];
-        let k = LINE.windows(2).find(|w| round < w[1].0).unwrap_or(&LINE[8..]);
-        let t = ((round - k[0].0) / (k[1].0 - k[0].0)).clamp(0., 1.);
-        l[2] - (k[0].1 + (k[1].1 - k[0].1) * t * t * (3. - 2. * t))
+        hairline(self.cm_of([p[0].abs(), p[1], p[2]]))
     }
 
     /// How far the lips stand out of the face at a place, `most` in centimetres above and below.
@@ -151,10 +145,20 @@ impl Face {
     }
 }
 
+/// How far above where hair begins to grow a place on the left of any head is, all in its own centimetres.
+pub fn hairline(l: V3) -> f32 {
+    // Round the head from the forehead: high in front, in at the temples, down before the ear, over it, and to the nape.
+    let round = l[0].atan2(1. - l[1]);
+    const LINE: [(f32, f32); 10] = [(0., 6.9), (0.35, 7.0), (0.62, 5.8), (0.85, 3.8), (1.12, 2.6), (1.30, 0.2), (1.55, 1.8), (1.95, -0.6), (2.4, -4.4), (3.2, -5.6)];
+    let k = LINE.windows(2).find(|w| round < w[1].0).unwrap_or(&LINE[8..]);
+    let t = ((round - k[0].0) / (k[1].0 - k[0].0)).clamp(0., 1.);
+    l[2] - (k[0].1 + (k[1].1 - k[0].1) * t * t * (3. - 2. * t))
+}
+
 /// What the head's skin is grown on, and where its parts are.
 pub fn pieces(h: &HumanRecipe, b: &Bones, m: &mut Make) -> Face {
     let (masc, old, young) = (h.masc as f32, h.old(), h.young());
-    let heavy = ((h.weight as f32) - 0.5) * 2.;
+    let heavy = ((h.weight.min(1.) as f32) - 0.5) * 2.;
     let lean = (-heavy).max(0.);
     let heavy = heavy.max(0.);
     let f = |n: &str| h.face(n);

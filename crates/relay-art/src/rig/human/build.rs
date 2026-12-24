@@ -15,7 +15,7 @@ pub const KINDS: [&str; 7] = ["human", "child", "elf", "dwarf", "goblin", "giant
 
 /// The rest of its sliders, with what each may be.
 pub const BODY: [(&str, f64, f64); 11] = [
-    ("masc", 0., 1.), ("muscle", 0., 1.), ("weight", 0., 1.), ("age", 5., 95.), ("legs", 0.4, 1.8), ("arms", 0.5, 1.8), ("shoulders", 0.6, 2.), ("hips", 0.6, 2.), ("head", 0.5, 2.5), ("neck", 0.3, 2.), ("hands", 0.5, 2.),
+    ("masc", 0., 1.), ("muscle", 0., 1.), ("weight", 0., 2.), ("age", 5., 95.), ("legs", 0.4, 1.8), ("arms", 0.5, 1.8), ("shoulders", 0.6, 2.), ("hips", 0.6, 2.), ("head", 0.5, 2.5), ("neck", 0.3, 2.), ("hands", 0.5, 2.),
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -42,10 +42,24 @@ pub struct HumanRecipe {
     pub brows: bool,
     /// Another person of the same kind for each number.
     pub seed: u32,
+    /// Those of `groom()` grow in place of its brows, and of its lashes.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub bare_brow: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub bare_lid: bool,
     pub hair: Option<Hair>,
     /// Face shapes ready made, by name.
     pub shapes: Vec<String>,
+    /// Flesh laid on past its weight (`fat()`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fat: Vec<super::fat::Fat>,
+    /// Parts it is made without: head, arms, trunk (which takes both along).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub without: Vec<String>,
 }
+
+/// What a body can be made without.
+pub const PARTS: [&str; 3] = ["head", "arms", "trunk"];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Hair {
@@ -62,7 +76,7 @@ pub struct Hair {
 impl HumanRecipe {
     /// A kind's usual body.
     pub fn of(kind: &str) -> Option<HumanRecipe> {
-        let mut h = HumanRecipe { kind: kind.into(), height: 1.75, masc: 0.5, muscle: 0.5, weight: 0.5, age: 30., legs: 1., arms: 1., shoulders: 1., hips: 1., head: 1., neck: 1., hands: 1., feet: 1., tris: 24_000, face: vec![0.; FACE.len()], brows: true, seed: 0, hair: None, shapes: Vec::new() };
+        let mut h = HumanRecipe { kind: kind.into(), height: 1.75, masc: 0.5, muscle: 0.5, weight: 0.5, age: 30., legs: 1., arms: 1., shoulders: 1., hips: 1., head: 1., neck: 1., hands: 1., feet: 1., tris: 24_000, face: vec![0.; FACE.len()], brows: true, seed: 0, bare_brow: false, bare_lid: false, hair: None, shapes: Vec::new(), fat: Vec::new(), without: Vec::new() };
         let mut face = |v: &[(&str, f64)]| v.iter().for_each(|(n, x)| if let Some(i) = FACE.iter().position(|f| f == n) { h.face[i] = *x });
         match kind {
             "human" => {}
@@ -91,6 +105,19 @@ impl HumanRecipe {
             _ => return None,
         }
         Some(h)
+    }
+
+    /// Whether it has its head, or its arms.
+    pub fn has(&self, part: &str) -> bool {
+        !self.without.iter().any(|w| w == part || w == "trunk")
+    }
+
+    /// Whether a bone is one of those it is made with; a body with no trunk keeps the lower back, for what stands on its legs.
+    pub fn keeps(&self, bone: &str) -> bool {
+        let stem = bone.trim_end_matches("_l").trim_end_matches("_r");
+        let arm = ["clavicle", "upperarm", "lowerarm", "hand", "thumb", "index", "middle", "ring", "pinky"].iter().any(|b| stem.starts_with(b));
+        let head = stem.starts_with("neck") || stem.starts_with("head");
+        !(arm && !self.has("arms") || head && !self.has("head") || (stem == "spine_04" || stem == "spine_05") && self.without.iter().any(|w| w == "trunk"))
     }
 
     pub fn face(&self, n: &str) -> f32 {

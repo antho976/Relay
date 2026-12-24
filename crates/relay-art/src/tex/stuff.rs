@@ -53,8 +53,17 @@ pub struct Stuff {
     /// Gone where its picture's alpha is under this.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cut: Option<f64>,
+    /// How much of the light on one side of a leaf comes out at the other.
+    #[serde(skip_serializing_if = "no")]
+    pub through: f64,
+    /// Each leaf is somewhere between its colour and this one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub other: Option<Rgb>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub two_sided: Option<bool>,
+    /// The colour of its points says something to it: covers and water, which read it themselves.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub marks: bool,
     #[serde(skip)]
     pub span: Span,
 }
@@ -66,6 +75,7 @@ material("Veil", like="veil")              # a ready one; anything said besides 
 material("Rune", glow="#ff9a30", power=8)  # power: 1 is white paper in full light, 6 to 20 shines in a dark hall
 like      cloth: veil gauze (seen through) silk satin velvet wool (a sheen) lace leaf (cut by the picture's alpha)
           clear: glass frosted water ice gem   light in it: skin wax marble jade pearl   coat: lacquer varnish   light: ember neon lamp
+leaves: foliage needles petals (light comes through them; each leaf its own shade)   through 0..1   other= the shade some of them have
 sheer     0..1 seen through straight on, less from the side; light behind it shows in it. For cloth, never for glass.
 glass     1, with ior and depth (metres till it has its colour)      soft   metres light wanders under it: skin .004, wax .014
 sheen     0..1 bright at its edge, sheen_color     coat 0..1, coat_rough     cut .5: gone where alpha is less
@@ -93,7 +103,7 @@ material("Lace", like="lace")
 "##;
 
 /// Ready ones: what `like=` may be.
-pub const KINDS: &[&str] = &["veil", "gauze", "silk", "satin", "velvet", "wool", "lace", "leaf", "glass", "frosted", "water", "ice", "gem", "skin", "wax", "marble", "jade", "lacquer", "varnish", "pearl", "ember", "neon", "lamp"];
+pub const KINDS: &[&str] = &["veil", "gauze", "silk", "satin", "velvet", "wool", "lace", "leaf", "foliage", "needles", "petals", "glass", "frosted", "water", "ice", "gem", "skin", "wax", "marble", "jade", "lacquer", "varnish", "pearl", "ember", "neon", "lamp"];
 
 impl Stuff {
     pub fn like(kind: &str) -> Option<Stuff> {
@@ -108,6 +118,9 @@ impl Stuff {
             "wool" => Stuff { rough: Some(1.), sheen: 0.5, two_sided: Some(true), ..s },
             "lace" => Stuff { rough: Some(0.8), cut: Some(0.5), ..s },
             "leaf" => Stuff { rough: Some(0.55), cut: Some(0.5), soft: 0.001, ..s },
+            "foliage" => Stuff { color: c(0.105, 0.150, 0.018), other: c(0.165, 0.185, 0.026), rough: Some(0.5), through: 0.45, ..s },
+            "needles" => Stuff { color: c(0.042, 0.080, 0.022), other: c(0.085, 0.115, 0.025), rough: Some(0.55), through: 0.30, ..s },
+            "petals" => Stuff { color: c(0.10, 0.16, 0.62), other: c(0.24, 0.28, 0.80), rough: Some(0.6), through: 0.40, ..s },
             "glass" => Stuff { color: c(1., 1., 1.), rough: Some(0.), glass: 1., ior: Some(1.5), ..s },
             "frosted" => Stuff { color: c(1., 1., 1.), rough: Some(0.4), glass: 1., ior: Some(1.5), ..s },
             "water" => Stuff { color: c(0.55, 0.80, 0.82), rough: Some(0.), glass: 1., ior: Some(1.33), depth: Some(1.5), ..s },
@@ -129,11 +142,11 @@ impl Stuff {
 
     /// Whether an engine needs it to be a material of its own: nothing a picture holds says this.
     fn apart(&self) -> bool {
-        self.sheer > 0. || self.glass > 0. || self.soft > 0. || self.coat > 0. || self.sheen > 0. || self.cut.is_some() || self.two_sided.is_some()
+        self.sheer > 0. || self.glass > 0. || self.soft > 0. || self.coat > 0. || self.sheen > 0. || self.cut.is_some() || self.through > 0. || self.other.is_some() || self.two_sided.is_some()
     }
 
     pub fn two_sided(&self) -> bool {
-        self.two_sided.unwrap_or(self.sheer > 0. || self.cut.is_some())
+        self.two_sided.unwrap_or(self.sheer > 0. || self.cut.is_some() || self.through > 0.)
     }
 
     /// Its colour, how rough and how much a metal, with what it does not say taken from its name.
@@ -187,6 +200,9 @@ impl Stuff {
             m["alphaMode"] = json!("MASK");
             m["alphaCutoff"] = json!(r(c));
         }
+        if there >= 1. && self.through > 0. {
+            ext.insert("KHR_materials_diffuse_transmission".into(), json!({"diffuseTransmissionFactor": r(self.through), "diffuseTransmissionColorFactor": three(self.guess().0)}));
+        }
         if self.two_sided() {
             m["doubleSided"] = json!(true);
         }
@@ -221,6 +237,9 @@ impl Stuff {
             // The colour light takes on under it: a picture of the face says it too late.
             own.insert("under".into(), json!(three(self.guess().0)));
         }
+        if self.marks || self.through > 0. || self.other.is_some() { own.insert("marks".into(), json!(true)); }
+        if self.through > 0. { own.insert("through".into(), json!(r(self.through))); }
+        if let Some(o) = self.other { own.insert("other".into(), json!(three(o))); }
         if !m["extras"].is_object() {
             m["extras"] = json!({});
         }
@@ -242,9 +261,11 @@ impl Stuff {
         if self.sheer > 0. { say("opacity", json!(r(1. - self.sheer))); }
         if let Some(p) = self.power.or(self.glow.map(|_| 1.)) { say("emissive_strength", json!(r(p))); }
         if let Some(c) = self.cut { say("cutoff", json!(r(c))); }
-        let kind = if self.sheer > 0. { "sheer" } else if self.glass > 0. { "glass" } else if self.soft > 0. { "subsurface" } else if self.coat > 0. { "clear_coat" } else if self.sheen > 0. { "cloth" } else { "lit" };
+        let kind = if self.sheer > 0. { "sheer" } else if self.glass > 0. { "glass" } else if self.through > 0. { "foliage" } else if self.soft > 0. { "subsurface" } else if self.coat > 0. { "clear_coat" } else if self.sheen > 0. { "cloth" } else { "lit" };
         say("shading", json!(kind));
         if self.soft > 0. { say("scatter_cm", json!(r(self.soft * 100.))); }
+        if self.through > 0. { say("through", json!(r(self.through))); }
+        if let Some(o) = self.other { say("other_color", json!(o.map(r))); }
         if self.coat > 0. { say("coat", json!([r(self.coat), r(self.coat_rough.unwrap_or(0.04))])); }
         if self.sheen > 0. { say("sheen", json!(r(self.sheen))); }
         if self.glass > 0. { say("ior", json!(self.ior.unwrap_or(1.5))); }
@@ -427,15 +448,23 @@ pub fn is_said(m: &Value) -> bool {
 }
 
 /// glTF multiplies a material's colour by the vertex colour, and ours holds wear and dirt: what has a
-/// colour of its own does without.
+/// colour of its own does without. Where it is read all the same (a leaf's own shade and its wind, how wet a land is)
+/// it goes by a name of its own, which no viewer lays on.
 pub fn uncoloured(doc: &mut Value) {
     let said: Vec<bool> = doc["materials"].as_array().into_iter().flatten().map(is_said).collect();
+    let read: Vec<bool> = doc["materials"].as_array().into_iter().flatten().map(|m| m["extras"]["relay"]["marks"] == true).collect();
     for p in doc["meshes"].as_array_mut().into_iter().flatten().flat_map(|m| m["primitives"].as_array_mut().into_iter().flatten()) {
         if p["material"].as_u64().is_some_and(|i| said.get(i as usize) == Some(&true)) {
-            p["attributes"].as_object_mut().map(|a| a.remove("COLOR_0"));
+            let keep = p["material"].as_u64().is_some_and(|i| read.get(i as usize) == Some(&true));
+            if let Some(a) = p["attributes"].as_object_mut() {
+                if let Some(c) = a.remove("COLOR_0").filter(|_| keep) { a.insert(MARKS.into(), c); }
+            }
         }
     }
 }
+
+/// What a point's colour is called in a file where it is no colour.
+pub const MARKS: &str = "_MARKS";
 
 /// glTF wants the extensions a file uses named at its top.
 pub fn listed(doc: &mut Value) {
@@ -461,12 +490,20 @@ pub fn over(said: &Value, painted: Value) -> Value {
     }
     let mut out = said.clone();
     let there = &said["pbrMetallicRoughness"]["baseColorFactor"][3];
+    // Hair is no metal, and says in that channel which hair is which.
+    let hair = said["extras"]["relay"]["hair"].is_object();
     for (k, v) in painted.as_object().into_iter().flatten() {
+        // Each says its own: this one how light goes through it, that one its fine tiles.
+        if let (true, Some(more), true) = (k == "extras", v.as_object(), out[k].is_object()) {
+            more.iter().for_each(|(k, v)| out["extras"][k] = v.clone());
+            continue;
+        }
         out[k] = v.clone();
     }
     if there.as_f64().is_some_and(|a| a < 1.) {
         out["pbrMetallicRoughness"]["baseColorFactor"] = json!([1., 1., 1., there]);
     }
+    if hair { out["pbrMetallicRoughness"]["metallicFactor"] = json!(0.) }
     out
 }
 
