@@ -474,7 +474,15 @@ The finding names them and says "name it in texture()", which works, but `shoes(
 
 - **Checked:** each recipe above was run by itself and its picture or numbers looked at, apart from what is marked as seen in a larger subject. Times in 15, 17 and 37 are from a quiet machine; the 8,403 MB in 16 is from a busy session.
 - **Not checked:** nothing was opened in Unreal or Godot. The holes in 8 were seen in the rest pose, not in a running game. No reference pictures (`match`, `trace`, `review`), no `convert` and no `film`. No graphics card, so pictures there will be faster.
-- **The repository's own tests** at 9b55731, before anything else: still running when this was pushed; two fail so far, `acting::a_blade_through_a_leg_is_said` and `brute::they_move_and_are_painted`.
+- **The repository's own checks** at 9b55731, with no change made: clippy is clean; 670 tests pass and 26 fail. 20 of the 26 are one fault:
+  "attempt to add with overflow" at `src/hide/lines.rs:154`, met when a debug build paints a person's skin (in `brute`, `figure`, `flesh`, `groom`, `heads`, `human`, `ink`, `limbs`,
+  `lines`, `materials`). A release build runs past it. The other six:
+  - `acting::a_blade_through_a_leg_is_said`: the held blade is said to be 9.8 cm in the body, near the pelvis.
+  - `ground::a_hang_is_as_long_as_it_is_told_and_a_tall_hand_is_on_the_edge`: "elbow_r is 1.2 cm into ledge".
+  - `materials::what_the_spec_shows_comes_out_as_said`: the spec's text does not name every stuff there is.
+  - `physics::a_heap_that_falls_hard_gains_next_to_nothing_and_comes_to_rest`: "seed 4: gained 1815 J of 58164".
+  - `review::a_reference_on_a_painted_ground_gives_its_camera_and_what_is_not_like_it`.
+  - `shutter::as_many_threads_as_there_are_blur_the_same`: two pictures differ. It may be this slow machine, since a picture stopped by time is not the same twice.
 
 ## The 60
 
