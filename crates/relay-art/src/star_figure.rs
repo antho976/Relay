@@ -693,6 +693,14 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
+    /// A hat made on this head: "toque" (tall and round), "fez", "top", "brimmed", "witch", "beret", "beanie", "cap", "boater", "crown" or "circlet". `tall`, `brim`, `band` metres; `tilt` degrees it sits back and `lean` to its left; `swags` strings of beads round it; `points` of a crown; `gems`. `trim` is its band, cords and edges, `beads` and `gem` theirs.
+    fn hat<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("hat", crate::star_hat::WORDS, 2, &args.items, &kwargs)?;
+        let on_it = body_of(this, eval)?;
+        on(this, eval, |f, span| { let p = crate::star_hat::hat(&b, on_it, &f.name, &span)?; f.parts.extend(p); Ok(()) })?;
+        Ok(this)
+    }
+
     /// Shoes or boots on both feet, made on this body: "ankle", "riding", "combat", "shoe", "turnshoe" or "sandal", or in high heels "pump", "bootie", "dress_boot", "thigh_boot", "wedge" or "heeled_sandal". `high` is how far up the leg (0 the ankle, 1 the knee, 2 the hip), `sole`, `heel` and `platform` metres; the body stands higher by them, and on its toes when the heel is high (`shape`: "block", "stacked", "stiletto", "cone", "wedge").
     fn shoes<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         let b = bind("shoes", crate::star_fitted::SHOES, 2, &args.items, &kwargs)?;

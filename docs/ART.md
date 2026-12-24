@@ -394,6 +394,14 @@ f.cord("Gold", SEAMS, wide=.004)
   surface is cut along the lines where that number is what the edge needs (its foot, its crown, where it meets the panel), so an edge is as smooth
   as the outline and there is nothing to line up. It is raised over whatever is worn there, spans hollows by `stiff`, and bends with the body, which
   a plate does not. Each lies on what was put on before it. `on="Helm"` lays one on a solid that a bone holds instead of on the body.
+- **Suits of two tones** (`star_suit.rs`, `tex.suit(f)`). A pattern is closed curves through places of the body, so it lies the same on any `human()`; the
+  body's are drawn as their left half and mirrored, a limb's are drawn on the left and mirrored. Which side of the nearest curve a place is says its
+  tone, and how far off it where a rib, a stud or a stitch goes, so one garment carries the whole pattern over its seams with no shell a patch.
+  Arms go by their own curves: hanging, an arm is nearer to the side than to its own cut. A place past a thorn's point is as near to both of its
+  sides; the one it lies more squarely beside decides (`tex/way.rs`).
+- **Hats** (`forge/hat.rs`, `f.hat(..)`). Every kind is a profile taken round a ring measured on the head: its brow, its width and depth, how far back it goes. The
+  ring is as wide as the head there wants, so a hat sits on a child and on a giant. A circlet lies on the skin itself. What goes on it, a crest, tassels,
+  is a kit put at its front or sides by the same measure. It is held by the head's bone.
 
 ## Armour and ornament
 
@@ -455,6 +463,10 @@ along lines, with every corner of it laid out flat as it is drawn, so ornament a
   them. A face that lies on `b` in less than half of itself is a lath across others: it gets one in the middle of each place where they
   meet, or two from corner to corner where there is room. A weld follows the line where the surface of `a` leaves `b`: where the signed distance to `b` goes through nought over the triangles of `a`.
   If the two do not touch, the error says how far apart they are.
+- **Blades in the round** (`horned.rs`: `forge.blade`, `forge.ornament`, `forge.wing`). An outline laid along a spine that may turn, bend and lift; across it a
+  section with an edge, a bevel and a ridge, tapering to the point. A cluster is blades by their place round a stone in its setting, a wing is
+  rows of feathers with a quill and split vanes, each a little over the next. They stand up out of what they are put on (`at=`, `sink=`).
+- **Hung things** (`charm.rs`: `forge.tassel`, `forge.medallion`) hang plumb from the belt as a scabbard does, or sit at the side of a hat.
 - **What a belt carries** (`carry.rs`). A pouch, a flask and a quiver have loops that go over the belt, and hang from it as a scabbard does.
 - **Gauges** (`gauge.rs`). A dial's lines, numbers and name, a knob's skirt and white line, a switch's plate: `scale=(from, to, every)` is all one says.
   The print stands clear of the knob, whose size it is laid out by.

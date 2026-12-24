@@ -19,6 +19,10 @@ Branch `art-clothing`. Written anew with each push. Times are of the tool built 
 | `cloth.wear("trousers", tuck=True)` | hems fall over shoes put on before, or go into boots | as the garment |
 | `cloth.skirt`, `cloth.frill`, `cloth.puff`, `cloth.drape`, `cloth.band` | pleats, gathers, ruffles, tiers, puffed sleeves | 0.3 s |
 | `c.row("star4", "hem")`, `c.ribbon("hem")` | shapes sewn on in rows, a strip along an edge | as the garment |
+| `f.hat("toque", "Satin", trim="Red", swags=6, front=.., sides=..)` | eleven kinds of hat measured on the head they sit on, with bands, bead strings, a crest and tassels | 0.1 to 0.4 s |
+| `forge.ornament("crest")`, `forge.wing()`, `forge.blade("horn")` | bevelled, keeled blades in the round, in clusters round a stone, or feather by feather | under 0.1 s |
+| `forge.tassel()`, `forge.medallion(chains=3)` | hang plumb from the belt, or at the side of a hat | under 0.1 s |
+| `tex.suit(f)` | a close suit of two tones cut by mirrored curves with thorns, ribs, studs, a stitched edge | about 12 s at 4096, with the painting |
 
 ## What I looked at, and what is weaker than a current AAA game
 
@@ -28,6 +32,10 @@ Branch `art-clothing`. Written anew with each push. Times are of the tool built 
   coarse up close, the body has few folds. Sitting, some of the breeches still comes through its side (about 30 cm², reported).
 - The swinging skirt in runs: whole at the waist but for one or two specks; near the hem one strip still stands ragged in
   some poses (Run at 0.13 s), a tight fold between two of its bones.
+- The two-tone suit, all round and close: flowing cut, thorns, ribs and studs read well and are the same on both sides. The body under it shows
+  its facets at the hips at 16,000 triangles; the pattern has one drawing, others are lines of one's own.
+- Hats: all eleven sit on the head and read at once. Felt and straw are plain cloth up close; a cap has no stitching.
+- Ornament: bevels, ridges and points catch the light. No wear in the hollows but what the material brings.
 - Trousers in a deep kneel are drawn out at the fork (about 70 cm² seen, reported as `torn`).
 
 ## Tests
@@ -35,10 +43,13 @@ Branch `art-clothing`. Written anew with each push. Times are of the tool built 
 Green on this commit: `--lib` (175), `armour` (14, the silk cape among them). Red, and red on `art-join` alone too: `shoes`
 `a_shoe_hangs_on_its_own_leg_and_stands_on_the_floor_on_any_body` and `clips_go_from_bare_feet_to_heels_and_back`.
 
+`a_hem_over_a_shoe_goes_with_the_ankle_in_a_kneel`: on f65f2df2 it was red by 6.2 mm at the waistband (near pelvis, 3.9 s), which is mine. Red by 33 mm
+near calf_l at 2.7 s was not there: that came in between c43b3ee8 and 6ad8b9ed. (Messages from this session to others are refused, so answers are here.)
+
 ## Not done yet
 
 The long coat of one who sits, the web between the legs of wide trousers, a coat over a sword hilt, belts on a tabard or apron, thickness and roll of lapels,
-buttonholes and fly, two-tone suits, curved metal ornament, hats and small things, the two showcase figures.
+buttonholes and fly, thigh straps, a choker, the two showcase figures.
 
 ## To check in Unreal
 

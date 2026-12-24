@@ -213,6 +213,15 @@ impl Skin {
         self.panel += o.panel;
     }
 
+    /// Its mirror image, each point put by `to`, its faces turned to look out again.
+    pub fn flipped(&self, to: impl Fn(V3) -> V3) -> Skin {
+        let mut s = self.clone();
+        s.pts.iter_mut().for_each(|p| *p = to(*p));
+        s.tris.iter_mut().for_each(|t| t.swap(1, 2));
+        s.say.chunks_exact_mut(3).for_each(|c| c.swap(1, 2));
+        s
+    }
+
     pub fn is_empty(&self) -> bool { self.tris.is_empty() }
 
     pub fn mesh(self) -> Mesh {
