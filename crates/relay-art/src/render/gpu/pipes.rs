@@ -249,7 +249,7 @@ mod tests {
             if let Some((_, t)) = module.types.iter().find(|t| t.1.name.as_deref() == Some("Sum")) {
                 let wgpu::naga::TypeInner::Struct { span, .. } = t.inner else { panic!("a sum of many things") };
                 assert_eq!(span as u64, super::super::shoot::SUM, "{of:?}");
-            }
+            };
         }
     }
 }
