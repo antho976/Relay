@@ -10,6 +10,7 @@ pub mod coat;
 pub mod hang;
 pub mod head;
 pub mod kinds;
+pub mod more;
 pub mod motion;
 pub mod mouth;
 pub mod strewn;
@@ -151,7 +152,7 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
         spots.push((add(h.ear_root(), mul(h.ear_axes()[0], h.ear_long() * t)), h.of.ear_size[1] * l * 1.1, 0.0165 * l));
     }
     for (j, tip) in [(p.fore[4], p.fore[5]), (p.hind[3], p.hind[4])] {
-        spots.push((place((j[0] + tip[0]) / 2., 0.02, j[2]), 0.05, if matches!(p.foot, Foot::Hoof { .. }) { 0.012 } else { 0.0088 }));
+        spots.push((place((j[0] + tip[0]) / 2., 0.02, j[2]), 0.05, match p.foot { Foot::Hoof { .. } => 0.012, Foot::Cloven { .. } => 0.0072, _ => 0.0088 }));
     }
     for j in p.fore[2..4].iter().chain(&p.hind[1..3]) { spots.push((place(j[0], j[1], j[2]), 0.04, 0.0155)) }
     for t in &p.tail { spots.push((place(t[0], t[1], 0.), t[2], (t[2] * 0.45).clamp(0.004, 0.03))) }
@@ -162,9 +163,13 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
         s.min(0.010 + 0.3 * f.from_part(q, |x| matches!(x, Part::Own(_))).max(0.))
     };
     // Eyes, teeth, claws have their own triangles, whatever the skin is asked for.
-    let hairy = p.coat.iter().any(|c| c.2 > 0.011);
-    let (few, long) = tufts::of_mane(&p, r.tris as f32 * MANE);
-    let want = (r.tris as f32 * if hairy { 1. - FUR } else { 1. } - 2400. - long).max(3000.) / 2.;
+    let hairy = !r.strands && p.coat.iter().any(|c| c.2 > 0.011);
+    let (few, long) = if r.strands { (0., 0.) } else { tufts::of_mane(&p, r.tris as f32 * MANE) };
+    // Horns and wings are as fine as the rest is.
+    let fine = (r.tris as f32 / 36_000.).sqrt().clamp(0.45, 1.5);
+    let some = |n: f32, least: usize| ((n * fine).round() as usize).max(least);
+    let hard = if p.horns > 0. { p.kind.horns.iter().map(|x| 280. * fine * fine * (1. + 0.4 * x.tines.len() as f32) * if x.root[2] < 1e-4 { 1. } else { 2. }).sum::<f32>() + p.kind.crest.map_or(0., |c| c.many as f32 * 60.) } else { 0. } + if p.wing.is_some() { 7300. * fine * fine } else { 0. };
+    let want = (r.tris as f32 * if hairy { 1. - FUR } else { 1. } - 2400. - long - hard).max(0.3 * r.tris as f32).max(3000.) / 2.;
     let by = (skin.count(&sizes) / want).sqrt();
     skin.even(&f, &|p| sizes(p) * by, 9);
     skin.score(&|p| if p[2] > c.neck[2] * 0.5 { c.at_neck(p) } else { f32::NAN }, 0.35 * sizes(c.neck) * by);
@@ -175,7 +180,7 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
         let _ = on;
         j[2] - q[2] - 0.32 * (q[1] - j[1])
     };
-    let hoofed = matches!(p.foot, Foot::Hoof { .. });
+    let hoofed = matches!(p.foot, Foot::Hoof { .. } | Foot::Cloven { .. });
     if hoofed { skin.score(&|q| if q[2] < 0.12 { rim(q) } else { -0.05 }, 0.003) }
     else { (Vec::new(), Vec::new()) };
     skin.at.iter_mut().for_each(|p| if p[2] < 0.002 { p[2] = p[2].max(0.) });
@@ -264,8 +269,17 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
         let n = unit(f.slope(at, 0.004));
         let lean = dot(n, way).max(0.3);
         at = sub(at, mul(way, r[0] * (0.35 + (1. - lean * lean).sqrt() / lean)));
-        let s = bits::spike(at, way, h.way(x.bend[0], x.bend[1], x.bend[2]), x.long * l * p.horns, r, 12, 10);
+        let s = bits::spike(at, way, h.way(x.bend[0], x.bend[1], x.bend[2]), x.long * l * p.horns, r, some(12., 5), some(10., 6));
         bits::join(&mut horns[usize::from(x.root[2] < 1e-4)], s);
+        let whole = x.long * l * p.horns;
+        for (t, to, long) in x.tines {
+            // From inside the beam, so thick as it is there.
+            let bend = h.way(x.bend[0], x.bend[1], x.bend[2]);
+            let on = add(at, add(mul(way, whole * t), mul(bend, whole * t * t)));
+            let thick = r[0] * (1. - t.powf(1.6)).max(0.3) * 0.72;
+            let to = unit(h.way(to[0], to[1], to[2]));
+            bits::join(&mut horns[usize::from(x.root[2] < 1e-4)], bits::spike(on, to, h.way(0., 0.05, 0.35), whole * long, [thick; 2], some(6., 3), some(8., 5)));
+        }
     }
     let [pairs, middle] = horns;
     if !pairs.at.is_empty() { aside(pairs, "Horn", true, &[(skull, 1.)], 0.) }
@@ -273,7 +287,8 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
     // ---- hair long enough to have a shape
     let hide = coat::Hide::new(r)?;
     let all = Skin { at: out.parts[0].at.clone(), tris: out.parts[0].tris.clone() };
-    for (locks, mat) in [(tufts::fur(&f, &h, &hide, &p, &bones, &all, r.tris as f32 * FUR, r.seed), "Fur"), (tufts::mane(&f, &h, &p, &bones, few, r.seed), "Hair")] {
+    let locks = |of: &dyn Fn() -> Option<tufts::Locks>| if r.strands { None } else { of() };
+    for (locks, mat) in [(locks(&|| tufts::fur(&f, &h, &hide, &p, &bones, &all, r.tris as f32 * FUR, r.seed)), "Fur"), (locks(&|| tufts::mane(&f, &h, &p, &bones, few, r.seed)), "Hair")] {
         if let Some(l) = locks {
             // On the face it goes with the skin under it.
             let on: Vec<V3> = l.skin.at.iter().map(|p| if c.at_neck(*p) > -0.02 { *p } else { [0., 1e3, 0.] }).collect();
@@ -328,9 +343,9 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
         let on = w.side(&|q| { let s = f.onto(q, 0.002, 0.08); sub(s, mul(unit(f.slope(s, 0.002)), 0.010)) });
         let held = hang::hang(&f, &p, &h, &bones, &on);
         let side: Vec<(V3, Vec<(String, f32)>)> = on.iter().zip(held).map(|(p, w)| (*p, w.into_iter().map(|(b, x)| (names[b as usize].clone(), x)).collect())).collect();
-        let fingers = w.fingers();
+        let fingers = w.fingers(fine);
         hung(fingers.skin, "Skin", true, by_name(fingers.hang));
-        let sheet = w.sheet(&side);
+        let sheet = w.sheet(&side, fine);
         hung(sheet.skin, "Membrane", true, by_name(sheet.hang));
         let (at, way, bend) = w.claw();
         let s = bits::spike(at, way, bend, 0.085 * r.wings as f32, [0.014, 0.020], 5, 8);

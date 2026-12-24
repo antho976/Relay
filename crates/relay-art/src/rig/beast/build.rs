@@ -34,9 +34,17 @@ pub struct BeastRecipe {
     pub tris: u32,
     pub seed: u32,
     pub shapes: Vec<String>,
+    /// Its fur is grown as strands (`groom()`): it has no locks of solid mesh.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub strands: bool,
 }
 
 impl BeastRecipe {
+    /// Whether it has hair that hangs: a mane, a tail of long hair.
+    pub fn has_mane(&self) -> bool {
+        super::kinds::KINDS.iter().find(|k| k.name == self.kind).is_some_and(|k| self.fur > 0. && (k.mane > 0. || k.brush > 0.))
+    }
+
     /// Whether it has wings.
     pub fn winged(&self) -> bool {
         self.wings > 0. && super::kinds::KINDS.iter().any(|k| k.name == self.kind && k.wing.is_some())
@@ -44,7 +52,7 @@ impl BeastRecipe {
 
     pub fn of(kind: &str) -> Option<BeastRecipe> {
         let k = KINDS.iter().find(|k| k.name == kind)?;
-        Some(BeastRecipe { kind: kind.into(), height: k.height, bulk: 0.5, muscle: 0.5, age: 0.4, legs: 1., neck: 1., head: 1., muzzle: 1., ears: 1., tail: 1., claws: 1., fur: 1., horns: 1., wings: 1., tris: 36_000, seed: 1, shapes: Vec::new() })
+        Some(BeastRecipe { kind: kind.into(), height: k.height, bulk: 0.5, muscle: 0.5, age: 0.4, legs: 1., neck: 1., head: 1., muzzle: 1., ears: 1., tail: 1., claws: 1., fur: 1., horns: 1., wings: 1., tris: 36_000, seed: 1, shapes: Vec::new(), strands: false })
     }
 
     pub fn bones(&self) -> Result<Vec<Bone>, String> {
@@ -100,6 +108,23 @@ pub struct Plan {
     pub muzzle: f32,
 }
 
+/// Where a place on one kind's side is on another's: carried by the joints it is near.
+fn laid(from: &Kind, on: &Kind, p: [f32; 2]) -> [f32; 2] {
+    let side = |k: &Kind| -> Vec<[f32; 2]> {
+        let spine = |n: &str| k.back.iter().find(|b| b.0 == n).map_or([0.; 2], |b| [b.1, b.2]);
+        let mut all: Vec<[f32; 2]> = k.fore[..4].iter().chain(&k.hind[..3]).map(|j| [j[0], j[1]]).collect();
+        all.extend(["pelvis", "spine_01", "spine_02", "spine_03", "neck_01", "head"].map(spine));
+        all
+    };
+    let (mut sum, mut all) = ([0f32; 2], 0f32);
+    for (a, b) in side(from).iter().zip(side(on)) {
+        let w = 1. / ((p[0] - a[0]).powi(2) + (p[1] - a[1]).powi(2) + 1e-4).powf(1.5);
+        (0..2).for_each(|i| sum[i] += w * (b[i] - a[i]));
+        all += w;
+    }
+    [p[0] + sum[0] / all, p[1] + sum[1] / all]
+}
+
 impl Plan {
     fn new(k: &'static Kind, r: &BeastRecipe) -> Plan {
         let (old, young) = (((r.age as f32 - 0.6) / 0.4).clamp(0., 1.), ((0.35 - r.age as f32) / 0.35).clamp(0., 1.));
@@ -147,7 +172,7 @@ impl Plan {
             fore: k.fore.iter().map(three).collect(), hind: k.hind.iter().map(three).collect(),
             neck: k.neck.iter().map(|n| [n[0], n[1] * size * round, n[2] * size * round, n[3] * size * (1. + 0.16 * fat)]).collect(),
             fore_r: k.fore_r.iter().map(limb).collect(), hind_r: k.hind_r.iter().map(limb).collect(),
-            straps: k.straps.iter().map(|s| (s.line.iter().map(|p| two(*p)).collect(), s.wide * size, s.high * size)).collect(),
+            straps: k.straps.iter().map(|s| (s.line.iter().map(|p| two(*p)).collect(), s.wide * size, s.high * size)).chain(k.flesh.iter().flat_map(|o| o.straps.iter().map(|s| (s.line.iter().map(|p| two(laid(o, k, *p))).collect(), s.wide * size, s.high * size)))).collect(),
             coat: k.coat.iter().map(|c| { let p = two([c[0], c[1]]); (place(p[0], p[1], c[2] * size), c[3] * size, c[4] * size * r.fur as f32) }).collect(),
             wing: k.wing.filter(|_| r.wings > 0.).map(|w| {
                 let g = |p: [f32; 3]| three(&p);

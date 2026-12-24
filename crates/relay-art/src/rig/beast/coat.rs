@@ -3,6 +3,7 @@
 //! lie the same way.
 
 use super::build::{place, BeastRecipe, Plan};
+use super::kinds::Foot;
 use super::head::{ease, Head};
 use relay_mesh::math::{add, dot, len, mul, sub, unit, V3};
 
@@ -47,6 +48,22 @@ struct Line {
     /// What is over: up, or out on a leg.
     over: V3,
     at: [Whereabouts; 2],
+}
+
+/// Hair that hangs, where it grows: a mane's, a forelock's, a horse's tail's. In metres.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Long {
+    /// How much grows there, 0 to 1.
+    pub much: f32,
+    pub long: f32,
+    /// The way it leaves the skin.
+    pub first: V3,
+    /// How far it goes before it falls, and how far it may lie off what is under it.
+    pub stiff: f32,
+    pub gap: f32,
+    /// Which way it falls where it does not follow a tail.
+    pub fall: V3,
+    pub tail: bool,
 }
 
 pub struct Hide {
@@ -154,10 +171,90 @@ impl Hide {
     /// The hair at a place of the body as it was made, in metres, whose skin faces `n`.
     pub fn hair(&self, p: V3, n: V3) -> Hair {
         let q = mul(p, 1. / self.size);
-        let thick = self.plan.coat_at(q, self.head.of_place(q));
-        // Hair lies: it is longer than its coat is thick, the more the shorter it is.
-        let long = (thick * 1.9 + 0.012 * self.plan.fur.min(1.)).max(0.004);
-        Hair { way: self.lie(q, n).0, long: long * self.size, thick: thick * self.size }
+        Hair { way: self.lie(q, n).0, long: self.long(p), thick: self.thick(q) * self.size }
+    }
+
+    fn thick(&self, q: V3) -> f32 { self.plan.coat_at(q, self.head.of_place(q)) }
+
+    /// How long it is there, in metres. Hair lies: it is longer than its coat is thick, the more the shorter it is.
+    pub fn long(&self, p: V3) -> f32 {
+        (self.thick(mul(p, 1. / self.size)) * 1.9 + 0.012 * self.plan.fur.min(1.)).max(0.004) * self.size
+    }
+
+    /// The leather of the nose and the edges of the lips at a place in heights: 1 where they are bare.
+    pub fn leather(&self, q: V3) -> [f32; 2] {
+        let head = &self.head;
+        let t = head.of_place(q);
+        if t[1] < 0.2 || t[0].abs() > 0.8 || t[2].abs() > 1. { return [0.; 2] }
+        let nosed = self.plan.skull.ear_size[0] > 0. && !matches!(self.plan.foot, Foot::Hoof { .. });
+        let [nt, nu, nw, nh] = head.of.nose;
+        let e = ((t[0] / (nw * 1.18)).powi(2) + ((t[2] - nu) / (nh * 1.22)).powi(2) + ((t[1] - nt - 0.012) / 0.062).powi(2)).sqrt();
+        // Down from the nose to the lip runs its cleft.
+        let cleft = if t[1] > nt - 0.03 && t[2] < nu && t[2] > head.lips_at(t[1]) { ease((0.012 - t[0].abs()) / 0.006) } else { 0. };
+        let nose = if nosed { ease((1.06 - e) / 0.10).max(cleft) } else { 0. };
+        let lips = if t[1] > head.corner() - 0.05 { ease(1. - ((t[2] - head.lips_at(t[1].clamp(head.corner(), 1.))).abs() - 0.008) / 0.016) * ease((t[1] - head.corner() + 0.05) / 0.05) } else { 0. };
+        [nose, lips]
+    }
+
+    /// Where no hair grows, 1, on a body as it was made, in metres: nose, lips, the rims of the eyes, the soles.
+    pub fn bare(&self, p: V3) -> f32 {
+        let q = mul(p, 1. / self.size);
+        let (e, ball) = (self.head.at_eye(q), self.head.ball());
+        let lid = if e[2] < 0. || len(e) > 3. * ball { 0. } else { ease(1.4 + self.head.in_eye(q) / (ball * 0.16)) };
+        let [nose, lips] = self.leather(q);
+        nose.max(lips).max(lid).max(ease((0.009 - q[2]) / 0.006))
+    }
+
+    /// The line down the middle of a tail and of the hair that goes on past its end; how many of its places are the tail's.
+    fn dock(&self) -> (Vec<V3>, usize) {
+        let mut mid: Vec<V3> = self.plan.tail.iter().map(|t| place(t[0], t[1], 0.)).collect();
+        let n = mid.len();
+        mid.extend(&self.plan.brush);
+        (mid, n)
+    }
+
+    /// The hair that hangs from a place of the body as it was made, in metres.
+    pub fn hangs(&self, p: V3) -> Option<Long> {
+        let (q, pl, size) = (mul(p, 1. / self.size), &self.plan, self.size);
+        if !pl.brush.is_empty() {
+            let (mid, n) = self.dock();
+            let (i, t, off) = nearest(&mid[..n], q);
+            if len(off) < pl.tail[i][2].max(pl.tail[i + 1][2]) * 1.6 {
+                let left = len(sub(mid[i + 1], mid[i])) * (1. - t) + mid[i + 1..].windows(2).map(|w| len(sub(w[1], w[0]))).sum::<f32>();
+                let much = ease((i as f32 + t) / 0.35 - 0.1);
+                let along = unit(sub(mid[i + 1], mid[i]));
+                return (much > 0.).then(|| Long { much, long: left * 1.04 * size, first: unit(add(mul(unit(off), 0.55), along)), stiff: 0.05 * size, gap: 0.004 * size, fall: [0., 0.05, -1.], tail: true });
+            }
+        }
+        if pl.mane <= 0. { return None }
+        let t = self.head.of_place(q);
+        if t[2] > 0. && t[0].abs() < 0.06 && (-0.005..0.09).contains(&t[1]) {
+            let much = ease((0.06 - t[0].abs()) / 0.015) * ease((t[1] + 0.005) / 0.01) * ease((0.09 - t[1]) / 0.02);
+            return (much > 0.).then(|| Long { much, long: pl.mane * 0.95 * (1. - 5. * t[0].abs()) * size, first: unit(add(mul(self.head.ahead, 0.7), mul(self.head.up, 0.6))), stiff: 0.030 * size, gap: 0.007 * size, fall: unit([t[0] * 1.6, -0.16, -1.]), tail: false });
+        }
+        let line = super::tufts::crest(pl, &self.head);
+        let at: Vec<V3> = line.iter().map(|x| x.0).collect();
+        let (i, t, off) = nearest(&at, q);
+        let over = unit(add(mul(line[i].1, 1. - t), mul(line[i + 1].1, t)));
+        let x = (i as f32 + t) / (line.len() - 1) as f32;
+        if dot(off, over) <= 0.02 || off[0].abs() > 0.014 || (i == 0 && t <= 0.) { return None }
+        let much = ease((0.014 - off[0].abs()) / 0.005) * ease((x - 0.02) / 0.06) * ease((1.02 - x) / 0.04);
+        // Nearly all of it lies to one side.
+        let side = if off[0] < -0.0085 { -1. } else { 1. };
+        (much > 0.).then(|| Long { much, long: pl.mane * (0.45 + 0.55 * ease(x * 3.2)) * (0.72 + 0.28 * ease((1. - x) * 6.)) * 1.05 * size, first: unit(add(mul(over, 0.62), [0.75 * side, 0., 0.])), stiff: 0.026 * size, gap: 0.010 * size, fall: unit([0.10 * side, 0.12, -1.]), tail: false })
+    }
+
+    /// The way hair that hangs goes on from a place it has come to, in metres.
+    pub fn falls(&self, p: V3, own: &Long) -> V3 {
+        if !own.tail { return own.fall }
+        let q = mul(p, 1. / self.size);
+        let (mid, n) = self.dock();
+        let (i, t, off) = nearest(&mid, q);
+        if i + 2 == mid.len() && t >= 1. { return own.fall }
+        // Along the tail and what goes on from it, no further off it than its bush is wide.
+        let far = len(off);
+        let wide = self.plan.bushy * (1. - 0.72 * ease((i as f32 + t - n as f32 + 1.) / (mid.len() - n).max(1) as f32));
+        unit(add(unit(sub(mid[i + 1], mid[i])), mul(off, -(far - wide).clamp(-0.5 * wide, wide) / (far * wide.max(1e-3)).max(1e-6) * 0.6)))
     }
 
     /// How large a scale is at a place, in metres: large on the back, small on the face and round the joints.
@@ -172,6 +269,18 @@ impl Hide {
         s = s.min(0.34 + 0.66 * ease((0.05 - h[1]) / 0.55 + 0.2).max(if h[0] > 0.6 || h[2].abs() > 0.8 { 1. } else { 0. }));
         s * 0.030 * self.size
     }
+}
+
+/// The place on a line nearest to one: which piece of it, how far along that, and the way from it.
+fn nearest(line: &[V3], p: V3) -> (usize, f32, V3) {
+    let mut best = (0, 0., [f32::MAX; 3], f32::MAX);
+    for (i, w) in line.windows(2).enumerate() {
+        let (d, e) = (sub(w[1], w[0]), sub(p, w[0]));
+        let t = (dot(e, d) / dot(d, d).max(1e-9)).clamp(0., 1.);
+        let o = sub(e, mul(d, t));
+        if len(o) < best.3 { best = (i, t, o, len(o)) }
+    }
+    (best.0, best.1, best.2)
 }
 
 #[cfg(test)]

@@ -179,6 +179,7 @@ pub fn body_of(v: Value, eval: &Evaluator) -> anyhow::Result<Option<Shape>> {
     r.human.iter_mut().for_each(|h| (h.hair, h.shapes, h.bare_brow, h.bare_lid) = (None, Vec::new(), false, false));
     r.beast.iter_mut().for_each(|b| b.shapes = Vec::new());
     r.grooms.clear();
+    r.beast.iter_mut().for_each(|b| b.strands = false);
     r.twist = None;
     r.bones.retain(|b| !b.socket || r.parts.iter().any(|p| matches!(&p.on, Some(Spot::On(s)) if s.split('+').next() == Some(b.name.as_str()))));
     Ok(Some(Shape::Solid(Box::new(Solid::Body(Box::new(r))))))
@@ -344,7 +345,14 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         let b = bind("groom", crate::star_groom::N, 0, &args.items, &kwargs)?;
         let heap = eval.heap();
         on(this, eval, |f, span| {
-            let g = crate::star_groom::groom(&b, heap, span)?;
+            let g = crate::star_groom::groom(&b, heap, span, f.beast.is_some())?;
+            if let Some(b) = f.beast.as_mut().filter(|_| g.on.is_none() && g.lines.is_empty() && matches!(g.kind.as_str(), "fur" | "mane")) {
+                // In place of its locks of solid mesh; and its mane with its coat, unless that is asked for by itself.
+                b.strands = true;
+                if g.kind == "fur" && b.has_mane() && !f.grooms.iter().any(|x| x.kind == "mane") {
+                    f.grooms.push(crate::groom::GroomRecipe { kind: "mane".into(), mat: "Mane".into(), metres: [None; 4], ..g.clone() });
+                } else if g.kind == "mane" { f.grooms.retain(|x| x.kind != "mane") }
+            }
             if f.human.as_ref().is_some_and(|h| h.hair.is_some()) && g.style.is_scalp() && g.on.is_none() { anyhow::bail!("{} has hair() already, thick locks as solid mesh: groom() is instead of it", f.name) }
             if let Some(h) = &mut f.human { h.bare_brow |= g.kind == "brows"; h.bare_lid |= g.kind == "lashes"; }
             f.grooms.push(g);

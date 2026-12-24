@@ -244,7 +244,7 @@ fn run(f: &Field, b: &Batch, s: &Scene, out: &mut Vec<f32>) {
 }
 
 /// A layer's cover at each place, 0 to 1; false when it is nowhere.
-fn cover(l: &Layer, b: &Batch, s: &Scene, out: &mut Vec<f32>) -> bool {
+pub(super) fn cover(l: &Layer, b: &Batch, s: &Scene, out: &mut Vec<f32>) -> bool {
     match &l.mask {
         None => { out.clear(); out.resize(b.p.len(), 1.); true }
         Some(m) => {
@@ -256,7 +256,7 @@ fn cover(l: &Layer, b: &Batch, s: &Scene, out: &mut Vec<f32>) -> bool {
     }
 }
 
-fn colour(p: &Paint, b: &Batch, s: &Scene, scratch: &mut Vec<f32>, out: &mut Vec<V3>) {
+pub(super) fn colour(p: &Paint, b: &Batch, s: &Scene, scratch: &mut Vec<f32>, out: &mut Vec<V3>) {
     out.clear();
     let one = |c: &Rgb| c.map(|x| x as f32);
     match p {

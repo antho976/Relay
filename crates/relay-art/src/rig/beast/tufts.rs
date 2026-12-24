@@ -82,6 +82,10 @@ fn blade(line: &[V3], over: &[V3], wide: f32, high: f32, ends: [f32; 3]) -> (Ski
 /// Triangles in a lock of fur.
 const EACH: f32 = 8.;
 
+/// A lock's skin, the way it faces, what each of its points hangs on.
+type Lock = (Skin, Vec<V3>, Vec<Vec<(u16, f32)>>);
+
+#[allow(clippy::too_many_arguments)]
 /// Locks where the coat is long: on the ruff, the chest, the breeches, the tail. Of about so many triangles.
 pub fn fur(f: &Field, h: &Head, hide: &Hide, p: &Plan, bones: &Bones, skin: &Skin, tris: f32, seed: u32) -> Option<Locks> {
     let thick = |q: V3| p.coat_at(q, h.of_place(q));
@@ -95,7 +99,7 @@ pub fn fur(f: &Field, h: &Head, hide: &Hide, p: &Plan, bones: &Bones, skin: &Ski
     let size = |q: V3| size(q) * big;
     let roots = Strewn::over(&skin.at, &skin.tris, &on, &|q, n| (size(q), hide.lie(q, n).0), 1., seed);
     if roots.spots.is_empty() { return None }
-    let locks: Vec<(Skin, Vec<V3>, Vec<Vec<(u16, f32)>>)> = roots.spots.par_iter().enumerate().map(|(i, s)| {
+    let locks: Vec<Lock> = roots.spots.par_iter().enumerate().map(|(i, s)| {
         let r = |k: u32| die(i, k, seed);
         let k = thick(s.at);
         let long = s.size * (2.7 + 1.3 * r(0));
@@ -134,6 +138,16 @@ fn whole(line: &[V3], over: &[V3], wide: f32, thick: f32) -> (Skin, Vec<V3>) {
     (s, up)
 }
 
+/// The line inside a neck that a mane grows along, over the poll and on to between the ears, with what is over it.
+pub fn crest(p: &Plan, h: &Head) -> Vec<(V3, V3)> {
+    let neck = super::body::neck_line(p);
+    let normal = |i: usize| { let (a, b) = (neck[i.saturating_sub(1)], neck[(i + 1).min(neck.len() - 1)]); unit([0., b[2] - a[2], a[1] - b[1]]) };
+    let mut line: Vec<(V3, V3)> = (0..neck.len()).map(|i| (neck[i], normal(i))).collect();
+    if let Some(poll) = line.last_mut() { poll.1 = unit(add(poll.1, h.up)) }
+    line.push((h.p(0., 0.11, 0.), h.up));
+    line
+}
+
 /// Locks of a mane, a forelock and a tail, and the triangles of one.
 const MANE: [usize; 3] = [120, 26, 96];
 const LOCK: f32 = 50.;
@@ -152,11 +166,7 @@ pub fn mane(f: &Field, h: &Head, p: &Plan, bones: &Bones, share: f32, seed: u32)
     let mut l = Locks::default();
     if p.mane > 0. {
         // Up the crest, over the poll and on to between the ears, with what is over it at each place.
-        let neck = super::body::neck_line(p);
-        let normal = |i: usize| { let (a, b) = (neck[i.saturating_sub(1)], neck[(i + 1).min(neck.len() - 1)]); unit([0., b[2] - a[2], a[1] - b[1]]) };
-        let mut line: Vec<(V3, V3)> = (0..neck.len()).map(|i| (neck[i], normal(i))).collect();
-        if let Some(poll) = line.last_mut() { poll.1 = unit(add(poll.1, h.up)) }
-        line.push((h.p(0., 0.11, 0.), h.up));
+        let line = crest(p, h);
         let far: Vec<f32> = line.iter().scan((0f32, line[0].0), |s, x| { s.0 += len(sub(x.0, s.1)); s.1 = x.0; Some(s.0) }).collect();
         let at = |t: f32| { let x = t.clamp(0., 1.) * far[far.len() - 1]; let i = far.windows(2).position(|w| x <= w[1]).unwrap_or(far.len() - 2); let k = (x - far[i]) / (far[i + 1] - far[i]).max(1e-6); (lerp(line[i].0, line[i + 1].0, k), unit(lerp(line[i].1, line[i + 1].1, k))) };
         let many = of(0);

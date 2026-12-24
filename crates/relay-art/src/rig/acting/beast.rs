@@ -123,8 +123,13 @@ impl Beast<'_> {
         Ok(Beast { steep, gear: crate::rig::beast::motion::Gear::new(f), soles, down, under, pelvis, spine: all("spine"), neck: all("neck"), head, jaw: find("jaw"), ears, tail, leg: size, slow: (size as f64 / 0.55).clamp(0.05, 20.).sqrt(), mid: [mid[0], mid[1], 0.], long: ((at[2][1] + at[3][1]) - (at[0][1] + at[1][1])).abs() / 2., legs, rest, f })
     }
 
+    fn long_of(&self, k: usize) -> f32 {
+        let [a, b, c] = self.legs[k].limb.map(|j| self.rest[j].t);
+        len(sub(b, a)) + len(sub(c, b))
+    }
+
     /// Of a chain, each joint's share of a turn, and how much later than the one before it.
-    fn pose(&self, at: impl Fn(f64) -> Pose, t: f64, feet: impl Fn(usize, &Pose) -> (V3, f32, f32), from: &Trs, wave: impl Fn(usize) -> [f32; 2]) -> Vec<Trs> {
+    fn pose(&self, at: impl Fn(f64) -> Pose, t: f64, feet: impl Fn(usize, &Pose) -> (V3, f32, f32), from: &Trs, wave: impl Fn(usize) -> [f32; 2], floor: f32) -> Vec<Trs> {
         let f = self.f;
         let mut p = f.rest();
         let s = at(t);
@@ -163,13 +168,28 @@ impl Beast<'_> {
             let hip = self.rest[l.limb[0]].t;
             let own = whole(body(add(hip, mul(sub(a, hip), 1. - 0.16 * s.feet[k][2].abs().min(1.)))));
             let own = add(own, turn(from.r, turn(q, [s.feet[k][0] * self.leg, -s.feet[k][1] * self.leg, 0.])));
-            let to = lerp(ground, own, loose);
+            let mut to = lerp(ground, own, loose);
+            if loose > 0. && s.body[2].abs() < 40. {
+                // In the air or not, none of it is in the floor.
+                to[2] = to[2].max(floor + self.soles[k].clear(f64::from(tip + s.body[0] * loose), f64::from(loose)));
+            } else if loose > 0. {
+                // A leg that gives way slides out from under it, and does not fold flat.
+                let g = globals(&f.joints, &p)[l.limb[0]].t;
+                let least = 0.46 * self.long_of(k) * (3. * loose).min(1.);
+                let (d, flat) = (sub(to, g), (to[0] - g[0]).hypot(to[1] - g[1]));
+                if len(d) < least {
+                    let far = (least * least - d[2] * d[2]).max(0.).sqrt();
+                    let side = turn(from.r, [-s.body[2].signum(), 0., 0.]);
+                    let way = if flat > 0.02 * least { [d[0] / flat, d[1] / flat] } else { [side[0], side[1]] };
+                    (to[0], to[1]) = (g[0] + way[0] * far, g[1] + way[1] * far);
+                }
+            }
             // As it bends where it stands, wherever it points: folded under it the elbow is down, the knee up.
             bend(f, &mut p, l.limb, to, None, 1., 0.);
             if loose < 0.5 { off_floor(f, &mut p, l.limb, from.t[2] + 0.07 * self.leg, if k.is_multiple_of(2) { 1. } else { -1. }, from.r) }
             let flat = qmul(from.r, qmul(super::super::math::slerp(STILL, q, loose), deg(tip, [1., 0., 0.])));
             super::super::act::turned_to(f, &mut p, l.limb[2], norm(qmul(flat, self.rest[l.limb[2]].r)), 1.);
-            if let (Some(t), true) = (l.toe, tip > 0.) { super::super::act::turned_to(f, &mut p, t, norm(qmul(qmul(from.r, super::super::math::slerp(STILL, q, loose)), self.rest[t].r)), 1. - loose) }
+            if let (Some(t), true) = (l.toe, tip != 0.) { super::super::act::turned_to(f, &mut p, t, norm(qmul(qmul(from.r, super::super::math::slerp(STILL, q, loose)), self.rest[t].r)), 1. - loose) }
         }
         p
     }
@@ -234,7 +254,8 @@ pub fn play(f: &Figure, c: &mut Clip, plays: &[Play], fresh: bool, long: bool, f
     let breaths = (end / (2.6 * pace)).round().max(1.);
     let flicks: Vec<(f64, usize)> = (0..(end / 1.9).ceil() as usize).filter_map(|i| { let t = (i as f64 + dice.roll() as f64) * 1.9; (t > 0.25 && t < end - 0.3).then(|| (t, usize::from(dice.roll() < 0.5))) }).collect();
     let round = c.looped;
-    let calm = |t: f64| { let w = s.tossed.iter().any(|w| (w[0]..=w[1]).contains(&t)); if w { 0. } else { 1f32 } };
+    // Thrown it does none of that; it leaves off a little before, and takes it up again after.
+    let calm = |t: f64| s.tossed.iter().map(|w| (((w[0] - t).max(t - w[1]) / (0.25 * pace)).clamp(0., 1.)) as f32).fold(1f32, f32::min);
     let at = |t: f64| -> Pose {
         let t0 = if round { t.rem_euclid(end.max(1e-6)) } else { t.clamp(0., end) };
         let mut p = Pose::of(&along(&s.keys, t0, None));
@@ -265,11 +286,11 @@ pub fn play(f: &Figure, c: &mut Clip, plays: &[Play], fresh: bool, long: bool, f
             // Tipped, it rolls over its toes and stays where it stands.
             let tip = own[3] + v[3];
             let of_toe = b.legs[k].toe.map_or([0.; 3], |t| sub(a, b.rest[t].t));
-            let by = if tip < 0. { sub(turn(axis([1., 0., 0.], tip.to_radians()), of_toe), of_toe) } else { let [back, up] = b.soles[k].roll(tip as f64); [0., back, up - b.soles[k].roll(0.)[1]] };
+            let by = if tip < 0. { let d = sub(turn(axis([1., 0., 0.], tip.to_radians()), of_toe), of_toe); [d[0], d[1], d[2].max(b.soles[k].clear(tip as f64, 0.) - a[2])] } else { let [back, up] = b.soles[k].roll(tip as f64); [0., back, up - b.soles[k].roll(0.)[1]] };
             let on = add(on, turn(root.r, by));
             (on, own[3] + v[3], (own[4] + v[4]).clamp(0., 1.))
         };
-        let mut p = b.pose(at, t, feet, &here, |k| { let u = ((t - 0.07 * k as f64) / end.max(1e-6)).rem_euclid(1.) as f32; [0., 5. * waves[4].at(u) * calm(t)] });
+        let mut p = b.pose(at, t, feet, &here, |k| { let u = ((t - 0.07 * k as f64) / end.max(1e-6)).rem_euclid(1.) as f32; [0., 5. * waves[4].at(u) * calm(t)] }, floor);
         if b.gear.winged() {
             // Shut along it but where an act spreads them; they lift as it breathes.
             let open = along(&s.wings, t.clamp(0., end), None)[0];
@@ -516,7 +537,8 @@ fn one(b: &Beast, s: &mut Show, p: &Play, whole: Option<f64>) -> Result<(), Stri
                     let stepped = |x: f32, down: bool| -> Pose {
                         let mut p = g.mix(&q, super::quick(x));
                         for k in 0..4 {
-                            let on = ((x - [0.45, 0.60, 0.05, 0.22][k]) / 0.36).clamp(0., 1.);
+                            // Getting up they are where they stand before it is.
+                            let on = if down { (x - [0.45, 0.60, 0.05, 0.22][k]) / 0.36 } else { (x - [0.62, 0.52, 0.40, 0.28][k]) / 0.32 }.clamp(0., 1.);
                             let y = super::quick(on);
                             for i in 0..2 { p.feet[k][i] = q.feet[k][i] * y }
                             p.feet[k][2] = if down { 0.34 } else { 0.40 } * (q.feet[k][1].abs() + q.feet[k][0].abs()).min(0.4) * (std::f32::consts::PI * on).sin();
@@ -529,7 +551,9 @@ fn one(b: &Beast, s: &mut Show, p: &Play, whole: Option<f64>) -> Result<(), Stri
                     let z = at(0.94) + hold(2.);
                     s.key(z, &q, Ease::Smooth);
                     for i in 1..=8 { let x = i as f64 / 8.; let mut p = stepped(1. - x as f32, false); let y = (std::f64::consts::PI * x).sin() as f32; p.at[1] += 0.06 * y; p.neck[0] += 8. * y; s.key(z + 0.60 * pace * x, &p, if i == 8 { Ease::Smooth } else { Ease::Linear }) }
-                    s.now = z + 0.80 * pace; s.key(s.now, &g, Ease::Stop);
+                    // Up, it goes a little past and comes back, its head last.
+                    let mut o = g; o.at = [0., 0.012, 0.008]; o.neck = [-5., 0.]; o.back = [-1.5, 0.]; o.tail = [-4., 0.]; s.key(z + 0.76 * pace, &o, Ease::Smooth);
+                    s.now = z + 1.10 * pace; s.key(s.now, &g, Ease::Stop);
                 }
                 "shake_off" => {
                     // From the nose back to the tail, quick.

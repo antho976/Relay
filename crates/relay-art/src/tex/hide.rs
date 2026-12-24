@@ -38,7 +38,7 @@ const LONG: f32 = 3.2;
 
 impl Beast {
     pub fn new(r: &BeastRecipe) -> Result<Beast, String> {
-        Ok(Beast { hide: Arc::new(Hide::new(r)?), of: Arc::new(BeastRecipe { shapes: Vec::new(), ..r.clone() }) })
+        Ok(Beast { hide: Arc::new(Hide::new(r)?), of: Arc::new(BeastRecipe { shapes: Vec::new(), strands: false, ..r.clone() }) })
     }
 
     /// The locks (row 2) or the scales (row 3) on these triangles of its finished mesh.
@@ -151,14 +151,7 @@ fn rows(of: &Beast, row: u8, b: &Batch, scene: &Scene) -> Vec<(u8, Vec<[f32; 4]>
         4 => vec![(4, each(&|i| {
             let p = q(i);
             let t = on_head(p);
-            let k = &head.of;
-            let bare = h.plan.skull.ear_size[0] > 0. && matches!(h.plan.foot, Foot::Paw { .. });
-            let [nt, nu, nw, nh] = k.nose;
-            let e = ((t[0] / (nw * 1.18)).powi(2) + ((t[2] - nu) / (nh * 1.22)).powi(2) + ((t[1] - nt - 0.012) / 0.062).powi(2)).sqrt();
-            // Down from the nose to the lip runs its cleft.
-            let cleft = if t[1] > nt - 0.03 && t[2] < nu && t[2] > head.lips_at(t[1]) { ease((0.012 - t[0].abs()) / 0.006) } else { 0. };
-            let nose = if bare { ease((1.06 - e) / 0.10).max(cleft) } else { 0. };
-            let lips = if t[1] > head.corner() - 0.05 { ease(1. - ((t[2] - head.lips_at(t[1].clamp(head.corner(), 1.))).abs() - 0.008) / 0.016) * ease((t[1] - head.corner() + 0.05) / 0.05) } else { 0. };
+            let [nose, lips] = h.leather(p);
             let low = if let Foot::Paw { toe, .. } = h.plan.foot { ease((-b.n[i][2] - 0.45) / 0.3) * ease((toe * 1.3 - p[2]) / (toe * 0.4)) } else { 0. };
             [nose, lips, if t[1] > -8. { head.in_ear(p) * ease((dot(b.n[i], [b.p[i][0].signum() * head.ear_axes()[2][0], head.ear_axes()[2][1], head.ear_axes()[2][2]]) + 0.1) / 0.5) } else { 0. }, low]
         }))],
@@ -204,8 +197,10 @@ impl Eye {
             "horse" | "deer" => Eye { pupil: Pupil::Bar(0.42, 0.20), ring: 1.15, color: "#3a1d0c" },
             "bear" | "boar" | "rat" => Eye { pupil: Pupil::Round(0.26), ring: 0.95, color: "#4a2a12" },
             "dragon" | "lizard" | "wyvern" => Eye { pupil: Pupil::Slit(0.13, 0.80), ring: 1.05, color: "#e0a018" },
-            "cat" | "lynx" => Eye { pupil: Pupil::Slit(0.16, 0.55), ring: 1.0, color: "#b8a03a" },
-            "wolf" => Eye { pupil: Pupil::Round(0.24), ring: 0.80, color: "#c98a2b" },
+            // A great cat's stay round.
+            "cat" => Eye { pupil: Pupil::Round(0.20), ring: 0.92, color: "#b98a2c" },
+            "dog" => Eye { pupil: Pupil::Round(0.27), ring: 0.88, color: "#6a3d18" },
+            "wolf" => Eye { pupil: Pupil::Round(0.24), ring: 0.80, color: "#a9782f" },
             _ => Eye { pupil: Pupil::Round(0.25), ring: 0.82, color: "#6b3f1a" },
         }
     }
@@ -258,6 +253,10 @@ pub fn coats(kind: &str) -> &'static [&'static str] {
     match kind {
         "wolf" => &["grey", "black", "white", "tan"],
         "horse" => &["bay", "chestnut", "black", "grey", "palomino", "dun", "white"],
+        "dog" => &["fawn", "black", "brindle", "brown", "white"],
+        "cat" => &["lion", "tiger", "leopard", "panther", "snow"],
+        "boar" => &["brown", "black", "red"],
+        "deer" => &["red", "grey", "spotted", "white"],
         "bear" => &["brown", "black", "grizzled", "white"],
         "dragon" => &["red", "green", "black", "blue", "gold", "white"],
         _ => &["brown"],
@@ -297,6 +296,23 @@ impl Coat {
             ("horse", "palomino") => six(["#a9713a", "#c58c4b", "#d8ae78", "#bf8a4e", "#caa06a", "#c08847", "#b98a5a", "#b67d3f", "#e6d8bd", "#e9dcc2"], 1.6, 0., "plain"),
             ("horse", "dun") => six(["#8c6b43", "#ab8555", "#c2a277", "#7a5c3c", "#1d1713", "#94714a", "#6f5236", "#7d5d3b", "#17120f", "#1a1410"], 0.6, 0., "plain"),
             ("horse", "white") => six(["#d6d1c7", "#e2ded5", "#e9e5dd", "#ddd8ce", "#d3cdc2", "#dfdad0", "#b9aea4", "#dad5cb", "#ebe7df", "#eae6de"], 1.8, 0., "plain"),
+            ("dog", "fawn") => six(["#7a5230", "#a67445", "#c9a578", "#a87a4c", "#b58a5c", "#8a5e38", "#2c211b", "#4a3424", "#3a281b", "#7a5230"], 1.2, 0.30, "plain"),
+            ("dog", "black") => six(["#121011", "#181516", "#8a5228", "#5a3519", "#9a5e2e", "#171415", "#9a5e2e", "#131112", "#0f0d0e", "#121011"], 0.2, 0., "plain"),
+            ("dog", "brindle") => six(["#5a3c22", "#7d5530", "#a98a62", "#76502e", "#8a643c", "#5e4026", "#2a1f19", "#3f2c1d", "#33241a", "#5a3c22"], 1.4, 0., "brindle"),
+            ("dog", "brown") => six(["#3a1f12", "#4a2817", "#5a3521", "#472616", "#4e2c1a", "#44251a", "#5c3a26", "#3c2114", "#331b10", "#3a1f12"], 1.4, 0., "plain"),
+            ("dog", "white") => six(["#d8cfbf", "#e4ddd0", "#eee9df", "#e6dfd2", "#e9e3d8", "#e3dccf", "#efeae1", "#d9d0c0", "#d8cfbf", "#d8cfbf"], 1.6, 0., "plain"),
+            ("cat", "lion") => six(["#94683a", "#b3854f", "#d8c09a", "#b98f5c", "#c8a372", "#ae7f4a", "#e2d3b8", "#8f6236", "#2e1f16", "#6a4526"], 1.6, 0., "plain"),
+            ("cat", "tiger") => six(["#a3541c", "#c0691f", "#e6dcc8", "#c98a4c", "#dcbf95", "#c06c26", "#ece4d6", "#a8571d", "#1a1310", "#c0691f"], 1.6, 0., "stripes"),
+            ("cat", "leopard") => six(["#a87a3c", "#c79a58", "#e6dac2", "#d0ab72", "#dabd8d", "#bf9150", "#eadfcb", "#a87a3c", "#2a1d14", "#c79a58"], 1.6, 0., "rosettes"),
+            ("cat", "panther") => six(["#0e0c0d", "#141112", "#191516", "#131011", "#110f10", "#151213", "#1f1a1a", "#0f0d0e", "#0c0a0b", "#0e0c0d"], 1.6, 0., "plain"),
+            ("cat", "snow") => six(["#8d887f", "#b3ada2", "#e6e2d9", "#bdb7ac", "#cbc5ba", "#aea89d", "#e8e4dc", "#8f8a81", "#2a2726", "#b3ada2"], 1.6, 0., "rosettes"),
+            ("boar", "brown") => six(["#2e251f", "#453a31", "#3a3029", "#2b231e", "#191411", "#3d332b", "#6f6253", "#2f2620", "#1d1815", "#2a221c"], 0.5, 0.5, "plain"),
+            ("boar", "black") => six(["#141212", "#1f1c1b", "#1c1918", "#171514", "#0f0e0e", "#1d1a19", "#3a3431", "#151312", "#100f0e", "#141212"], 0.5, 0.2, "plain"),
+            ("boar", "red") => six(["#4d2a17", "#733f22", "#5a3520", "#4a2817", "#23150e", "#663820", "#8a6040", "#4e2b18", "#2a1810", "#4d2a17"], 0.5, 0.4, "plain"),
+            ("deer", "red") => six(["#553019", "#7d4a28", "#b79a76", "#7a4e2f", "#5c3a24", "#704527", "#b39a7c", "#4d2f1c", "#8a5a34", "#553019"], 1.4, 0., "plain"),
+            ("deer", "grey") => six(["#473a2e", "#66574a", "#a39580", "#5f5043", "#473a30", "#5f5145", "#a89a86", "#3f342b", "#6e5f50", "#473a2e"], 1.4, 0., "plain"),
+            ("deer", "spotted") => Coat { ink: h("#eadfca"), ..six(["#6a3d1e", "#96602f", "#e0d0b4", "#a87748", "#a07148", "#8a5a30", "#cbb594", "#6a4122", "#40261a", "#6a3d1e"], 1.6, 0., "spots") },
+            ("deer", "white") => six(["#d3ccbd", "#ded8cb", "#e9e5da", "#ddd6c8", "#d0c8b8", "#dcd5c7", "#e6e1d6", "#d1c9b9", "#ddd6c8", "#d3ccbd"], 1.8, 0., "plain"),
             ("bear", "brown") => six(["#53361f", "#5e3d22", "#3d2716", "#3a2414", "#26170d", "#54381f", "#8a6844", "#5a3d23", "#3a2414", "#5e3d22"], 0.6, 0., "plain"),
             ("bear", "black") => six(["#131112", "#181516", "#161314", "#141112", "#0f0d0e", "#1a1616", "#7c5a3b", "#4a3526", "#100e0e", "#151213"], 0.6, 0., "plain"),
             ("bear", "grizzled") => six(["#7a624a", "#5a402b", "#35241a", "#33221a", "#20150f", "#6a4f37", "#8f7253", "#6d5239", "#35241a", "#7a624a"], 0.5, -0.8, "plain"),
@@ -453,7 +469,7 @@ pub fn body(r: &BeastRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
         Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.012 * size, 61), vec![dark(ivory, 0.80), ivory])), rough: Some(num(0.26)), metal: Some(num(0.)), height: Some(num(0.)), ..Default::default() },
         Layer { color: one([0.45, 0.30, 0.18]), multiply: true, mask: Some(Field::Cavity(0.012 * size) * 0.9), ..Default::default() },
     ];
-    let wet = if matches!(kind, "wolf" | "bear" | "dragon" | "dog") { [h("#4a2326"), h("#8a4744"), h("#a85f58")] } else { [h("#7a3c3a"), h("#a86560"), h("#b87a72")] };
+    let wet = if matches!(kind, "wolf" | "bear" | "dragon" | "dog" | "cat" | "boar") { [h("#4a2326"), h("#8a4744"), h("#a85f58")] } else { [h("#7a3c3a"), h("#a86560"), h("#b87a72")] };
     let mouth = vec![Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.022 * size, 62), wet.to_vec())), rough: Some(num(0.26)), metal: Some(num(0.)), height: Some(n(Kind::Fbm, 0.006 * size, 63) * (4e-4 * size)), ..Default::default() }];
     let horny = |base: Rgb, rough: f64, s: u32| {
         // Grown along its length: long fibres, and a few rings where it grew slowly.
@@ -464,7 +480,7 @@ pub fn body(r: &BeastRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
             Layer { color: one([0.40, 0.34, 0.30]), multiply: true, mask: Some(Field::Cavity(0.02 * size) * 0.8), ..Default::default() },
         ]
     };
-    let horn = k.horn.unwrap_or(if scaled { to(h("#4b4038"), c.back, 0.25) } else { h("#6d5c48") });
+    let horn = k.horn.unwrap_or(if scaled { to(h("#4b4038"), c.back, 0.25) } else if kind == "boar" { h("#d2c3a0") } else { h("#5d4732") });
     // ---- hair with a shape of its own: its strands run along each lock
     let mut fur = zones;
     fur.extend(over_it(1.));
@@ -489,7 +505,7 @@ pub fn body(r: &BeastRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     ];
     let mut all = vec![("Skin", skin), ("Head", head), ("Mouth", mouth), ("Eye", eyes), ("Teeth", teeth)];
     let p = &of.hide.plan;
-    match p.foot { Foot::Hoof { .. } => all.push(("Hoof", horny(h("#4a3f35"), 0.42, 41))), Foot::Paw { .. } => if p.claws > 0. { all.push(("Claw", horny(if scaled { dark(horn, 0.6) } else { h("#2f2925") }, 0.28, 43))) } }
+    match p.foot { Foot::Hoof { .. } | Foot::Cloven { .. } => all.push(("Hoof", horny(h("#4a3f35"), 0.42, 41))), Foot::Paw { .. } => if p.claws > 0. { all.push(("Claw", horny(if scaled { dark(horn, 0.6) } else { h("#2f2925") }, 0.28, 43))) } }
     if !p.kind.horns.is_empty() && p.horns > 0. { all.push(("Horn", horny(horn, 0.40, 45))) }
     if p.wing.is_some() { all.push(("Membrane", sheet)) }
     if r.fur > 0. && !scaled { all.push(("Fur", fur)); if p.mane > 0. || !p.brush.is_empty() { all.push(("Hair", hair)) } }

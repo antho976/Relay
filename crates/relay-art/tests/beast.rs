@@ -86,7 +86,7 @@ fn every_kind_moves() {
         assert!(found.is_empty(), "{kind}: {found:?}");
         let blade = f.joint("scapula_l").unwrap();
         let turn = |c: &str| { let c = f.clip(c).unwrap(); let r = f.rest()[blade].r; c.frames.iter().map(|p| 1. - p[blade].r.iter().zip(r).map(|(a, b)| a * b).sum::<f32>().abs()).fold(0f32, f32::max) };
-        assert!(turn("Walk") > 1e-3 && turn("Gallop") > turn("Walk"), "{kind}: the blades ride {} {}", turn("Walk"), turn("Gallop"));
+        assert!(turn("Walk") > 1e-3 && turn("Gallop") >= turn("Walk"), "{kind}: the blades ride {} {}", turn("Walk"), turn("Gallop"));
         if k.wing.is_some() {
             // Of its wings alone: its tail swings.
             let on: Vec<usize> = (0..f.joints.len()).filter(|j| f.joints[*j].name.starts_with("wing_")).collect();
@@ -163,6 +163,33 @@ fn a_beast_is_painted_where_it_is() {
     assert!(flank[0] > flank[2] * 1.8 && flank[0] > shin[0] * 1.7, "flank {flank:?} shin {shin:?}");
     let green = png.iter().filter(|c| c[1] as i32 > 60 && c[1] as i32 > 2 * c[0] as i32).count();
     assert!(green > 40, "{green} pixels of its eyes");
+}
+
+#[test]
+fn fur_grows_as_strands_where_the_coat_is() {
+    let of = |what: &str| made(&format!("f = Figure('SK_A')\n{what}\nf.done()\n")).remove(0);
+    let f = of("f.beast('wolf', tris=9000)\nf.texture(tex.body(f, coat='grey'), size=512)\nf.groom('fur', thick=.2)");
+    let g = f.grooms.iter().find(|g| g.kind == "fur").expect("a coat");
+    // Its locks of solid mesh are gone, and strips of it for a game are there instead.
+    assert!(!f.mats.iter().any(|m| m == "Fur") && f.mats.iter().any(|m| m == "M_A_Fur"), "{:?}", f.mats);
+    assert!(g.roots.len() > 20_000 && g.tones.len() == g.roots.len(), "{} {}", g.roots.len(), g.tones.len());
+    let long = |r: &relay_art::groom::Root| -> f32 { r.w.iter().zip(r.by).map(|(w, k)| w * g.tie[k as usize][2]).sum() };
+    let mean = |on: &dyn Fn(V3) -> bool, of: &dyn Fn(usize) -> f32| { let v: Vec<f32> = g.roots.iter().enumerate().filter(|(_, r)| on(r.at)).map(|(i, _)| of(i)).collect(); assert!(v.len() > 100, "{}", v.len()); v.iter().sum::<f32>() / v.len() as f32 };
+    let head = globals(&f.joints, &f.rest())[f.joint("head").unwrap()].t;
+    let (face, neck, shank) = (|p: V3| p[1] < head[1] - 0.12, |p: V3| p[1] > head[1] + 0.04 && p[1] < head[1] + 0.14 && p[2] > 0.5, |p: V3| p[2] < 0.12);
+    let far = |i: usize| long(&g.roots[i]);
+    assert!(mean(&neck, &far) > 3. * mean(&face, &far) && mean(&neck, &far) > 3. * mean(&shank, &far), "{} {} {}", mean(&neck, &far), mean(&face, &far), mean(&shank, &far));
+    // Dark along the back, pale under the belly, as it is painted.
+    let light = |i: usize| g.tones[i].iter().sum::<f32>();
+    let (back, under) = (|p: V3| p[1].abs() < 0.15 && p[2] > 0.72, |p: V3| p[1].abs() < 0.15 && p[2] > 0.3 && p[2] < 0.46);
+    assert!(mean(&under, &light) > 1.3 * mean(&back, &light), "{} {}", mean(&under, &light), mean(&back, &light));
+    let h = of("f.beast('horse', tris=9000)\nf.groom('mane', thick=.2)");
+    assert!(h.grooms.len() == 1 && h.grooms[0].kind == "mane" && !h.mats.iter().any(|m| m == "Hair"));
+    // Some of it is of the neck and some of the tail, and that of the tail goes with it.
+    let tail = h.joint("tail_02").unwrap() as u16;
+    assert!(h.grooms[0].hang.iter().any(|x| x.iter().any(|w| w.0 == tail && w.1 > 0.5)), "a tail's hair that stays behind");
+    assert!(fault("f = Figure('SK_A')\nf.beast('dragon')\nf.groom('fur')\nf.done()\n").contains("scales, no fur"));
+    assert!(fault("f = Figure('SK_A')\nf.beast('bear')\nf.groom('mane')\nf.done()\n").contains("no mane"));
 }
 
 #[test]

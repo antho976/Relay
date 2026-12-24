@@ -82,13 +82,15 @@ impl Wing {
     }
 
     /// The membrane. `side`: the places on the body's flank it is held at, from the root back, and their bones.
-    pub fn sheet(&self, side: &[(V3, Vec<(String, f32)>)]) -> Sheet {
+    /// `fine`: how many rows it is of, beside the usual.
+    pub fn sheet(&self, side: &[(V3, Vec<(String, f32)>)], fine: f32) -> Sheet {
+        let some = |n: f32| ((n * fine).round() as usize).max(3);
         let mut out = Sheet { skin: Skin::default(), hang: Vec::new() };
         let thick = self.thick[3] * 0.16;
         type Spot = (V3, Vec<(String, f32)>);
         // ---- between the fingers
         for k in 0..3 {
-            let (n, m) = (14, 7);
+            let (n, m) = (some(14.), some(7.));
             let grid: Vec<Vec<Spot>> = (0..=n).map(|i| (0..=m).map(|j| {
                 let (s, t) = (0.02 + 0.98 * i as f32 / n as f32, j as f32 / m as f32);
                 let arch = 4. * t * (1. - t);
@@ -104,7 +106,7 @@ impl Wing {
             shell(&mut out, &grid, thick);
         }
         // ---- from the last finger and the arm to the flank
-        let (n, m) = (14, 12);
+        let (n, m) = (some(14.), some(12.));
         let flank = |u: f32| -> Spot {
             let x = u * (side.len() - 1) as f32;
             let i = (x as usize).min(side.len() - 2);
@@ -135,7 +137,7 @@ impl Wing {
         }).collect()).collect();
         shell(&mut out, &grid, thick);
         // ---- before the elbow
-        let (n, m) = (4, 12);
+        let (n, m) = (some(4.), some(12.));
         let [r, _, w] = self.arm();
         let grid: Vec<Vec<Spot>> = (0..=n).map(|i| (0..=m).map(|j| {
             let (u, v) = (i as f32 / n as f32, j as f32 / m as f32);
@@ -148,10 +150,10 @@ impl Wing {
     }
 
     /// The fingers' bones under the skin, with a claw at the wrist.
-    pub fn fingers(&self) -> Sheet {
+    pub fn fingers(&self, fine: f32) -> Sheet {
         let mut out = Sheet { skin: Skin::default(), hang: Vec::new() };
         for k in 0..4 {
-            let n = 16;
+            let (n, sides) = (((16. * fine).round() as usize).max(7), ((8. * fine).round() as usize).clamp(5, 10));
             let line: Vec<V3> = (0..=n).map(|i| self.finger(k, i as f32 / n as f32)).collect();
             let r: Vec<[f32; 2]> = (0..=n).map(|i| {
                 let s = i as f32 / n as f32;
@@ -159,8 +161,7 @@ impl Wing {
                 let t = self.thick[3] * (1.05 - 0.86 * s.powf(0.7) + 0.16 * (-((s - BEND) / 0.05).powi(2)).exp());
                 [t, t]
             }).collect();
-            let s = tube(&line, &r, [0., -1., 0.2], 8);
-            let sides = 8;
+            let s = tube(&line, &r, [0., -1., 0.2], sides);
             for v in 0..s.at.len() {
                 let i = if v < (n + 1) * sides { v / sides } else if v == (n + 1) * sides { 0 } else { n };
                 let mut w = Vec::new();
@@ -185,19 +186,22 @@ impl Wing {
     }
 }
 
+/// A place of a sheet and what it hangs on.
+type Hung = (V3, Vec<(String, f32)>);
+
 /// A grid of places made a thin body: both its faces and its rim.
-fn shell(out: &mut Sheet, grid: &[Vec<(V3, Vec<(String, f32)>)>], thick: f32) {
+fn shell(out: &mut Sheet, grid: &[Vec<Hung>], thick: f32) {
     let (n, m) = (grid.len() - 1, grid[0].len() - 1);
     let p = |i: usize, j: usize| grid[i][j].0;
     let first = out.skin.at.len() as u32;
     for side in [1f32, -1.] {
-        for i in 0..=n {
-            for j in 0..=m {
+        for (i, row) in grid.iter().enumerate() {
+            for (j, own) in row.iter().enumerate() {
                 let d = sub(p((i + 1).min(n), j), p(i.saturating_sub(1), j));
                 let e = sub(p(i, (j + 1).min(m)), p(i, j.saturating_sub(1)));
                 let up = unit(cross(d, e));
                 out.skin.at.push(add(p(i, j), mul(up, side * thick)));
-                out.hang.push(grid[i][j].1.clone());
+                out.hang.push(own.1.clone());
             }
         }
     }

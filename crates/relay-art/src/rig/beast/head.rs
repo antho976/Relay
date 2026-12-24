@@ -220,9 +220,11 @@ pub fn pieces(h: &Head, m: &mut Make) {
     // ---- the eye in its hollow, under its brow
     let (eye, r) = (h.eye(), h.ball());
     let axes = h.eye_axes();
-    m.put(Shape::Lump(Form::Egg { at: add(eye, mul(axes[2], r * 0.6)), r: [r * 2.3, r * 1.7, r * 1.6], turn: axes }), What::Raise(-0.18 * r), true);
+    // One that hunts looks from under its brow.
+    let fierce = (k.fang / 0.075).min(1.2);
+    m.put(Shape::Lump(Form::Egg { at: add(eye, mul(axes[2], r * 0.6)), r: [r * 2.3, r * 1.7, r * 1.6], turn: axes }), What::Raise(-(0.18 + 0.12 * fierce) * r), true);
     m.put(Shape::Lump(Form::Egg { at: eye, r: [r * 1.16; 3], turn: axes }), What::Join(0.5 * r), true);
-    m.put(Shape::Lump(Form::Egg { at: add(eye, add(mul(axes[1], r * 1.15), mul(axes[2], r * 0.5))), r: [r * 1.9, r * 0.7, r * 1.2], turn: axes }), What::Raise(0.20 * r), true);
+    m.put(Shape::Lump(Form::Egg { at: add(eye, add(mul(axes[1], r * 1.15), mul(axes[2], r * 0.5))), r: [r * 1.9, r * 0.7, r * 1.2], turn: axes }), What::Raise((0.20 + 0.20 * fierce) * r), true);
     // ---- the nose
     let [nt, nu, nw, nh] = k.nose;
     m.put(Shape::Lump(Form::Egg { at: h.p(0., nt, nu), r: [nw * l, 0.032 * l, nh * l], turn }), What::Join(0.012 * l), false);
@@ -270,7 +272,7 @@ pub fn pieces(h: &Head, m: &mut Make) {
         }).collect()
     };
     m.put(Shape::Path(Box::new(Path::new(&leaf(-0.10, 0.985, 1., 0.30, 0.55, 3.), face, [0.02 * l, 0.012 * l]))), What::Join(0.03 * l), true);
-    m.put(Shape::Path(Box::new(Path::new(&leaf(0.20, 0.86, 0.68, 0.9, 0.34, 2.), face, [0.02 * l, 0.004 * l]))), What::Take(0.020 * l), true);
+    m.put(Shape::Path(Box::new(Path::new(&leaf(0.10, 0.88, 0.70, 0.9, 0.34, 2.), face, [0.02 * l, 0.004 * l]))), What::Take(0.020 * l), true);
 }
 
 /// How a shape of the face moves a place. `lid`: for a point on a lid's edge, the place it goes with.

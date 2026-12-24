@@ -162,6 +162,16 @@ pub fn pieces(p: &Plan, h: &Head, m: &mut Make) -> Vec<(V3, V3)> {
             m.part = Part::Leg;
             hoof(m, Plan::along(&p.hind, 3.62), tip2, wide * 0.95);
         }
+        Foot::Cloven { wide } => {
+            // Two claws with a cleft between, and the two small ones behind that seldom touch.
+            for (part, joints, tip, k) in [(Part::Arm, &fore, tip, 1.), (Part::Leg, &p.hind, tip2, 0.95)] {
+                m.part = part;
+                let (top, w) = (Plan::along(joints, 3.62), wide * k);
+                for x in [-1f32, 1.] { hoof(m, add(top, [x * w * 0.46, 0., 0.]), add(tip, [x * w * 0.58, -0.10 * w, 0.]), w * 0.56) }
+                let back = Plan::along(joints, 3.12);
+                for x in [-1f32, 1.] { m.egg(add(back, [x * w * 0.50, w * 0.95, -w * 0.25]), [w * 0.28, w * 0.30, w * 0.48], [0.; 3], w * 0.25, true) }
+            }
+        }
     }
     // ---- tail
     if p.tail.len() > 2 {
