@@ -248,7 +248,7 @@ fn locks(x: &Hair, f: &Face, field: &Field, c: &Comb, tris: usize) -> Vec<Skin> 
 }
 
 /// A lock along a line: round on top, flat beneath, drawn to a point.
-fn lock(line: &[V3], out: &[V3], wide: f32, thick: f32, blunt: bool) -> Skin {
+pub fn lock(line: &[V3], out: &[V3], wide: f32, thick: f32, blunt: bool) -> Skin {
     let n = line.len();
     let mut s = Skin::default();
     for (i, (p, o)) in line.iter().zip(out).enumerate() {

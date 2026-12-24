@@ -306,7 +306,7 @@ fn buried(b: &Body, s: &Stand, r: &Round) -> Vec<Found> {
     if b.figure.is_none() { return Vec::new() }
     let k = (b.height() / 1.75).clamp(0.05, 50.);
     // Hair hangs over what it likes.
-    let over = |p: usize| b.parts[p].kind != Kind::Solid && !["hair", "lash", "brow", "beard", "fur"].iter().any(|w| b.parts[p].mat.to_lowercase().contains(w));
+    let over = |p: usize| b.parts[p].kind != Kind::Solid && !["hair", "lash", "brow", "beard", "fur", "mane"].iter().any(|w| b.parts[p].mat.to_lowercase().contains(w));
     let cover: Vec<u32> = (0..b.parts.len()).filter(|p| over(*p)).flat_map(|p| b.parts[p].tris.iter().copied()).collect();
     if cover.is_empty() { return Vec::new() }
     let tree = Bvh::new(s.tris(&cover));

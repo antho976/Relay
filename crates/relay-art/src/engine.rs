@@ -482,23 +482,30 @@ impl Engine {
         mended.onto(&mut figure, &mut lods);
         // Hair last of all: it grows on what is there, and nothing there asks after it.
         for g in &r.grooms {
-            let key = hash(&serde_json::json!(["groom", g]), &[], &[body_key]);
+            // On a beast it is of the colour its paint has where it grows, unless the call says another.
+            let paint = r.beast.as_deref().filter(|_| !g.look.said && g.on.is_none()).and_then(|b| {
+                let name = if g.kind == "mane" { "Hair" } else { "Skin" };
+                let own = r.texture.as_ref().and_then(|t| t.mats.iter().find(|m| m.0 == name).map(|m| m.1.clone()));
+                own.or_else(|| crate::tex::hide::body(b, &Default::default()).ok()?.into_iter().find(|m| m.0 == name).map(|m| m.1))
+            });
+            let key = hash(&serde_json::json!(["groom", g, paint]), &[], &[body_key]);
             let kept = self.grooms.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, g)| g.clone());
             cached &= kept.is_some();
             // How it is coloured changes nothing of how it grows.
             let plain = hash(&serde_json::json!(["grown", crate::groom::GroomRecipe { look: Default::default(), ..g.clone() }]), &[], &[body_key]);
             let shape = || self.grooms.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == plain).map(|(_, g)| g.clone());
             let grown = match kept.or_else(|| {
-                let made = Arc::new(crate::groom::Groom { look: g.look.clone(), ..(*shape()?).clone() });
+                let made = Arc::new(crate::groom::Groom { look: g.look.clone(), ..(*shape()?).clone() }.painted(paint.as_ref(), &figure));
                 keep(&self.grooms, key, made.clone(), GROOMS_KEPT);
                 Some(made)
             }) {
                 Some(g) => g,
                 None => {
                     let bare = figure.bare.clone().ok_or_else(|| RecipeError { at: g.span.clone(), message: "groom() needs a body to grow on: human(), grown muscles or a base()".into(), fix: None })?;
-                    let made = crate::groom::make::grow(g, &figure, &bare, r.human.as_deref()).map_err(|message| RecipeError { at: g.span.clone(), message: format!("groom(): {message}"), fix: None })?;
+                    let made = crate::groom::make::grow(g, &figure, &bare, r.human.as_deref(), r.beast.as_deref()).map_err(|message| RecipeError { at: g.span.clone(), message: format!("groom(): {message}"), fix: None })?;
                     let made = Arc::new(made);
                     keep(&self.grooms, plain, made.clone(), GROOMS_KEPT);
+                    let made = Arc::new((*made).clone().painted(paint.as_ref(), &figure));
                     keep(&self.grooms, key, made.clone(), GROOMS_KEPT);
                     made
                 }

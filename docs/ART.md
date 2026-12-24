@@ -212,6 +212,19 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   large as the body faces out for, and rays keep its throat inside. Each tooth, horn and eyeball goes with
   one place of the skin, so it never bends. `human(without=)` leaves out head, arms or trunk with their
   bones. A clip that needs what is not there (a hand to wave) says so.
+- **Beasts ready made.** `f.beast("wolf")`, `"dog"`, `"cat"`, `"horse"`, `"deer"`, `"boar"`, `"bear"`, `"dragon"` (`rig/beast/`) is the same for four legs: bones, skin over an
+  anatomy, a head with lids, lips, teeth and tongue, weights, face shapes. `kinds.rs` holds each kind's own proportions, all in heights at
+  the withers: where the blade, elbow, wrist, stifle and hock sit, trunk and neck as rings, each leg's outline, the muscles that show, the
+  skull; `build.rs` the sliders over them. The flesh goes through the same field, mesher, evening and mirror as a person's
+  (`human/field.rs`, `human/skin.rs`). What stands clear of the skin is a mesh of its own: claws, horns, a crest, wings (arm, four fingers,
+  membrane held at the flank), and hair long enough to have a shape: locks over a long coat (`Fur`), mane, forelock and tail (`Hair`).
+  `coat.rs` says of any place which way hair or scales lie there, how long and how thick; paint, locks and anything that draws strands
+  read it, so they lie the same way (`Hide::hair(place, normal)`, metres in and out). `f.groom("fur")` grows strands from it in place of the
+  locks (`groom/coat.rs`): short on face and legs, long at the neck, hanging where a mane or a horse's tail does, each strand of the colour
+  the paint has at its root (`tex/tone.rs`). A game gets strips of it only where the coat is long; short hair is the skin's own picture.
+  `motion.rs` is what such a body does by itself in every gait and act: shoulder blades that ride with the forelegs, wrists and hocks that
+  fold in the swing, a neck that nods, a tail that follows, ears that go back at a gallop, wings that lie shut along the flanks and spread
+  for a roar or a leap; and `fly()` on its own wings. A hoofed animal's back bends less in the gallop than a dog's.
 - **Joints that keep their shape.** `twist()` adds helper bones under the limbs (`lowerarm_twist_01_l`,
   `calf_half_l`), hands them part of the skin and writes their motion into every clip, so a game needs
   no rig code for them. A pose a game makes itself (its own IK, a ragdoll) does not move them; there
@@ -522,6 +535,11 @@ body, head, eyes, teeth, mouth and hair, whose lips, cheeks, brows, stubble, knu
 measures the body was made from, so they stay in place whatever its sliders say.
 It wears plain shorts and a top, painted on, under whatever is put over them; `top=False` leaves a grown body
 its shorts alone.
+
+A beast is painted by `tex.body(f, coat=..., pattern=..., marks=...)` (`tex/hide.rs`): the colours of a kind's coat laid by where a place is on
+the body (over or under, how far down a leg, along the head), a pattern on them, then hair or scales. Locks and scales are strewn over the
+finished mesh (`rig/beast/strewn.rs`), each its own size from the next, so they run over the seams of the texture; strands run together to
+each lock's point, as many as the picture can show.
 
 What happens, in order (`tex/mod.rs`, `apply`):
 
