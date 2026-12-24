@@ -197,7 +197,8 @@ fn blood_and_dirt_lie_where_they_are_put() {
     let blood = of(spatter);
     assert_eq!(blood, of(spatter), "the same recipe, the same bytes");
     let red = |p: &[[u8; 3]]| p.iter().filter(|c| c[0] > 60 && c[1] < c[0] / 4 && c[2] < c[0] / 4).count();
-    assert!(red(&blood[0]) > red(&bare[0]) + 30, "{} {}", red(&blood[0]), red(&bare[0]));
+    // A drop is a pixel or two wide in a picture this small, and how many there are goes by how the skin is laid out.
+    assert!(red(&bare[0]) == 0 && red(&blood[0]) > 5, "{} {}", red(&blood[0]), red(&bare[0]));
     let share = apart(&blood[0], &bare[0]);
     assert!(share < 0.06, "it stays on the chest: {share}");
     // More is more, and any colour goes.
