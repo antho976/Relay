@@ -14,7 +14,9 @@ use relay_mesh::math::{add, len, mul, sub, V3};
 pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::rig::human::build::HumanRecipe>) -> Result<Groom, String> {
     let names = if f.named.is_empty() { &f.mats } else { &f.named };
     let slots = f.mesh.u32s("named").or_else(|| f.mesh.u32s("mat")).unwrap_or_default();
-    let head = match Head::of(f, bare, human) {
+    let none = human.is_some_and(|h| !h.has("head"));
+    if none && r.on.is_none() && r.lines.is_empty() { return Err(format!("{} grows on a head, and this body is made without one", r.kind)) }
+    let head = match if none { Err(String::new()) } else { Head::of(f, bare, human) } {
         Ok(h) => h,
         Err(_) if r.on.is_some() || !r.lines.is_empty() => {
             let (lo, hi) = f.mesh.bounds().unwrap_or(([0.; 3], [1.; 3]));

@@ -8,6 +8,8 @@ use relay_mesh::bvh::Bvh;
 use relay_mesh::math::{dot, len, sub, V3};
 use std::sync::Arc;
 
+mod room;
+
 fn figures(text: &str) -> Vec<Arc<Figure>> {
     let e = Engine::default();
     let r = e.recipe("t.star", text).unwrap_or_else(|e| panic!("{e}"));
@@ -254,4 +256,30 @@ fn lashes_go_with_the_lid() {
     // And the strips a game has of them: they are moved by the same shape.
     let had = f.in_strands().mesh.vertices() as u32;
     assert!(f.morphs.iter().any(|m| m.moves.iter().any(|(v, d)| *v >= had && len(*d) > 0.002)));
+}
+
+#[test]
+fn a_body_without_a_head_has_no_brows_and_is_refused_hair() {
+    let of = |x: &str| format!("f = Figure(\"H\")\nf.human(tris=9000, without=\"head\")\n{x}\nf.done()\n");
+    assert!(figures(&of("f.texture(tex.body(f, stubble=.5), size=256)"))[0].grooms.is_empty());
+    let e = fault(&of("f.hair(\"short\")"));
+    assert!(e.contains("t.star:3") && e.contains("without one"), "{e}");
+}
+
+/// Near, a picture has its strands; from afar, where none shows, the strips a game has, which the graphics card can draw.
+#[test]
+fn a_picture_shows_strands_where_it_is_near_enough() {
+    let s = relay_art::service::Service::new(Default::default());
+    let root = room::Room::new("far-hair");
+    std::fs::write(root.join("a.star"), "f = Figure(\"H\")\nf.human(tris=9000)\nf.hair(\"short\", thick=.2)\nf.done()\n").unwrap();
+    let strands = |of: serde_json::Value, camera: serde_json::Value| {
+        let v = s.handle(&serde_json::json!({"op": "render", "root": &*root, "path": "a.star", "of": of, "camera": camera, "size": 160, "samples": 1, "gpu": false}));
+        assert_eq!(v["ok"], true, "{v}");
+        v["strands"].as_u64()
+    };
+    let (near, front) = (serde_json::json!({"on": "head", "near": 0.12}), serde_json::json!("front"));
+    assert!(strands("H".into(), near.clone()).is_some_and(|n| n > 5000));
+    assert_eq!(strands("H".into(), front.clone()), None);
+    assert!(strands(serde_json::json!([{"of": "H", "cards": false}]), front).is_some());
+    assert_eq!(strands(serde_json::json!([{"of": "H", "cards": true}]), near), None);
 }

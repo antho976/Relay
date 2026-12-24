@@ -1,0 +1,247 @@
+//! A cover (`crate::tex::cover`) on a surface: what lies at a place of the world, by how it faces.
+//! The same arithmetic is in the Unreal material the importer builds (`unreal_py/art_cover.py`): a
+//! change to one is a change to the other.
+
+use super::material::{to_linear, Picture};
+use crate::tex::cover as said;
+use crate::tex::noise;
+use relay_mesh::math::{add, mul, unit, V3};
+use std::sync::Arc;
+
+/// A tile with its colour, its way, its roughness and how open it lies in one picture, and that
+/// picture smaller and smaller, for what is far off.
+#[derive(Debug)]
+pub struct Tile {
+    /// Side, and of each point: the root of its colour, its way along u and v, roughness, openness.
+    levels: Vec<(usize, Vec<[u8; 8]>)>,
+}
+
+impl Tile {
+    pub fn new(color: &Picture, normal: Option<&Picture>, orm: Option<&Picture>) -> Tile {
+        Tile::with(color, normal, orm, false)
+    }
+
+    /// `holes`: how open it lies is how much of it there is, its picture's alpha.
+    pub fn with(color: &Picture, normal: Option<&Picture>, orm: Option<&Picture>, holes: bool) -> Tile {
+        let (n, h, c) = color.whole();
+        debug_assert!(n == h);
+        let same = |p: Option<&Picture>| p.filter(|p| p.whole().0 == n && p.whole().1 == n).map(|p| p.whole().2.to_vec());
+        let (normal, orm) = (same(normal), same(orm));
+        let q = |x: f32| (x.clamp(0., 1.) * 255.).round() as u8;
+        let first: Vec<[u8; 8]> = (0..n * n).map(|i| {
+            let k = i * 4;
+            let root = |j: usize| q(to_linear(c[k + j] as f32 / 255.).sqrt());
+            let (u, v) = normal.as_ref().map_or((128, 128), |p| (p[k], p[k + 1]));
+            let (o, r) = orm.as_ref().map_or((255, 220), |p| (p[k], p[k + 1]));
+            [root(0), root(1), root(2), u, v, r, if holes { c[k + 3] } else { o }, 0]
+        }).collect();
+        let mut levels = vec![(n, first)];
+        while levels[levels.len() - 1].0 > 1 {
+            let (n, from) = &levels[levels.len() - 1];
+            let half = n.div_ceil(2);
+            let next = (0..half * half).map(|i| {
+                let (x, y) = (i % half * 2, i / half * 2);
+                let of = [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)].map(|(x, y)| from[(y % n) * n + x % n]);
+                std::array::from_fn(|k| {
+                    // Light is added up as light.
+                    if k < 3 { q((of.iter().map(|p| (p[k] as f32 / 255.).powi(2)).sum::<f32>() / 4.).sqrt()) } else { (of.iter().map(|p| p[k] as u32).sum::<u32>() as f32 / 4.).round() as u8 }
+                })
+            }).collect();
+            levels.push((half, next));
+        }
+        Tile { levels }
+    }
+
+    pub fn bytes(&self) -> usize {
+        self.levels.iter().map(|l| l.1.len() * 8).sum()
+    }
+
+    /// At a place in turns of it, as coarse as `foot` turns.
+    #[inline]
+    pub(super) fn at(&self, u: f32, v: f32, foot: f32) -> [f32; 7] {
+        let level = ((foot * self.levels[0].0 as f32).max(1.).log2() + 0.35) as usize;
+        let (n, px) = &self.levels[level.min(self.levels.len() - 1)];
+        let axis = |x: f32| {
+            let x = (x - x.floor()) * *n as f32 - 0.5;
+            let i = x.floor();
+            ((i as i64).rem_euclid(*n as i64) as usize, (i as i64 + 1).rem_euclid(*n as i64) as usize, x - i)
+        };
+        // Its first row is its top.
+        let ((x0, x1, fx), (y0, y1, fy)) = (axis(u), axis(1. - v));
+        let (a, b, c, d) = (&px[y0 * n + x0], &px[y0 * n + x1], &px[y1 * n + x0], &px[y1 * n + x1]);
+        let (wa, wb, wc, wd) = ((1. - fx) * (1. - fy) / 255., fx * (1. - fy) / 255., (1. - fx) * fy / 255., fx * fy / 255.);
+        let mut out: [f32; 7] = std::array::from_fn(|k| a[k] as f32 * wa + b[k] as f32 * wb + c[k] as f32 * wc + d[k] as f32 * wd);
+        (0..3).for_each(|k| out[k] *= out[k]);
+        (out[3], out[4]) = (out[3] * 2. - 1.004, out[4] * 2. - 1.004);
+        out
+    }
+}
+
+/// A cover with its tiles.
+#[derive(Debug, Clone)]
+pub struct Cover {
+    of: Arc<said::Cover>,
+    tiles: Vec<Arc<Tile>>,
+    /// How open each tile lies on the whole.
+    open: Vec<f32>,
+    wide: f32,
+}
+
+/// What lies at a place.
+pub struct Lies {
+    pub color: V3,
+    pub rough: f32,
+    pub ns: V3,
+}
+
+#[inline]
+fn step(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+
+fn mix(a: V3, b: V3, t: f32) -> V3 {
+    std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t)
+}
+
+/// How much larger the second reading of a tile is: it hides that the first repeats, and is what is seen from far.
+const LARGER: f32 = 7.3;
+
+impl Cover {
+    pub fn new(of: &said::Cover, tiles: Vec<Arc<Tile>>) -> Cover {
+        let open = tiles.iter().map(|t| t.levels[t.levels.len() - 1].1[0][6] as f32 / 255.).collect();
+        Cover { of: Arc::new(of.clone()), wide: of.coats[0].metres as f32, tiles, open }
+    }
+
+    pub fn bytes(&self) -> usize {
+        self.tiles.iter().map(|t| t.bytes()).sum()
+    }
+
+    /// One tile from the three sides it is laid from: colour, roughness, openness, and what it adds to the way there.
+    #[inline]
+    fn sides(&self, i: usize, p: V3, w: V3, foot: f32) -> (V3, f32, f32, V3) {
+        let k = 1. / self.of.coats[i].metres as f32;
+        let (mut color, mut rough, mut open, mut lean) = ([0f32; 3], 0f32, 0f32, [0f32; 3]);
+        for (side, (a, b)) in [(1, 2), (0, 2), (0, 1)].into_iter().enumerate().filter(|s| w[s.0] > 0.) {
+            let mut read = |scale: f32, off: f32, own: f32, by: f32| {
+                let t = self.tiles[i].at(p[a] * k * scale + off, p[b] * k * scale + off * 1.7, foot * k * scale);
+                let g = w[side] * by;
+                lean[a] += t[3] * g * own;
+                lean[b] += t[4] * g * own;
+                t
+            };
+            let near = read(1., side as f32 * 0.31, 1., 1.);
+            let far = read(1. / LARGER, side as f32 * 0.17 + 0.5, 1., 0.8);
+            let mean = &self.of.coats[i].mean;
+            for c in 0..3 {
+                // The large one lightens and darkens the small one.
+                let by = (far[c] / (mean[c] as f32).max(0.01)).clamp(0.2, 2.5);
+                color[c] += w[side] * near[c] * (0.45 + 0.55 * by);
+            }
+            rough += w[side] * near[5];
+            open += w[side] * (near[6] * 0.55 + far[6] * 0.45);
+        }
+        (color, rough, open, lean)
+    }
+
+    /// The first tile along the mesh's own UVs; `t` and `b` are the ways they go.
+    fn along(&self, [u, v]: [f32; 2], [t, b]: [V3; 2], foot: f32) -> (V3, f32, f32, V3) {
+        let k = 1. / self.of.coats[0].metres as f32;
+        let near = self.tiles[0].at(u * k, v * k, foot * k);
+        let far = self.tiles[0].at(u * k / LARGER + 0.5, v * k / LARGER + 0.3, foot * k / LARGER);
+        let mean = &self.of.coats[0].mean;
+        let color = std::array::from_fn(|c| near[c] * (0.6 + 0.4 * (far[c] / (mean[c] as f32).max(0.01)).clamp(0.2, 2.5)));
+        (color, near[5], near[6], add(mul(t, near[3]), mul(b, near[4])))
+    }
+
+    pub fn follows(&self) -> bool {
+        self.of.along
+    }
+
+    /// `p` and `n` in the world, `n` on the side looked at; `marks`: how worn and how dirty the mesh is there, how wet a land is and how much of a path; `foot`: how
+    /// many metres one look at it covers. `far`: only its colours on the whole, for light that comes by.
+    /// `own`: the mesh's UVs there and the ways they go, for one that goes along it.
+    pub fn lies(&self, p: V3, n: V3, marks: [f32; 4], foot: f32, far: bool, own: Option<([f32; 2], [V3; 2])>) -> Lies {
+        let c = &*self.of;
+        let seed = c.seed;
+        let wave = |wide: f32, k: u32| noise::smooth(mul(p, 1. / wide), seed.wrapping_add(k), [0; 3]);
+        let (a, b, d) = (wave(self.wide * 0.9, 1), wave(self.wide * 4.1, 2), wave(self.wide * 17., 3));
+        let mut w: V3 = n.map(|x| { let x = x * x; x * x });
+        let sum = w[0] + w[1] + w[2];
+        w = w.map(|x| { let x = x / sum; if x < 0.04 { 0. } else { x } });
+        let sum = w[0] + w[1] + w[2];
+        w = w.map(|x| x / sum);
+        let mean = |i: usize| { let m = c.coats[i].mean; ([m[0] as f32, m[1] as f32, m[2] as f32], m[3] as f32, self.open[i], [0f32; 3]) };
+        let read = |i: usize| if far { mean(i) } else { self.sides(i, p, w, foot) };
+        let (mut color, mut rough, open, mut lean) = match own { Some((uv, ways)) if !far => self.along(uv, ways, foot), _ => read(0) };
+        // Beds, each its own shade, bent a little.
+        if c.bands > 0. {
+            let q = p[2] / c.band as f32 + a * 0.10 + b * 0.45;
+            let l = noise::smooth([0.37, 0.61, q], seed.wrapping_add(11), [0; 3]) * 1.3 + noise::smooth([0.13, 0.7, q * 3.1], seed.wrapping_add(12), [0; 3]) * 0.8;
+            let k = 1. + c.bands as f32 * l.clamp(-1., 1.) * 0.75;
+            let warm = c.bands as f32 * noise::smooth([0.9, 0.2, q * 0.6], seed.wrapping_add(13), [0; 3]) * 0.35;
+            color = [color[0] * k * (1. + warm), color[1] * k, color[2] * k * (1. - warm)];
+        }
+        let k = 1. + c.uneven as f32 * (0.18 * a + 0.38 * b + 0.42 * d);
+        color = mul(color, k.max(0.15));
+        // What water left: long marks down what is steep, in some places and not in others.
+        if c.streaks > 0. {
+            let steep = 1. - step(0.30, 0.70, n[2].abs());
+            if steep > 0. {
+                let long = |wide: f32, k: u32| noise::smooth([p[0] / wide + a * 0.25, p[1] / wide, p[2] / (wide * 16.)], seed.wrapping_add(k), [0; 3]);
+                let s = long(self.wide * 0.55, 21) + 0.6 * long(self.wide * 0.17, 22);
+                let some = step(-0.35, 0.35, b * 0.6 + d * 0.7 + 0.1);
+                let dark = step(0.05, 0.62, s) * some * steep * c.streaks as f32;
+                color = mix(color, std::array::from_fn(|k| color[k] * (c.stain[k] as f32 * 2.6).min(1.)), dark * 0.85);
+                rough -= 0.15 * dark;
+                let pale = step(0.30, 0.75, long(self.wide * 0.35, 23)) * step(0.0, 0.5, d - b * 0.5) * steep * c.streaks as f32;
+                color = mix(color, color.map(|x| (x * 1.5 + 0.05).min(0.8)), pale * 0.45);
+            }
+        }
+        color = mix(color, color.map(|x| (x * 1.55 + 0.02).min(0.85)), marks[0] * c.wear as f32 * 0.7);
+        color = mul(color, 1. - 0.68 * marks[1] * c.dirt as f32);
+        // What lies over it. A little of how it is broken near by counts for how it faces.
+        let near = unit(add(n, mul(lean, 0.5)));
+        let up = n[2] * 0.6 + near[2] * 0.4;
+        for (i, k) in c.coats.iter().enumerate().skip(1) {
+            let ragged = k.ragged as f32;
+            let mut t = step(k.up[0].min(k.up[1]) as f32, k.up[0].max(k.up[1]) as f32, up + ragged * (0.10 * a + 0.12 * b));
+            if k.up[0] > k.up[1] { t = 1. - t }
+            t = (t + k.low as f32 * step(0.25, 0.85, marks[1] + 0.2 * a)).min(1.);
+            if let Some([lo, hi]) = k.height {
+                let z = p[2] + ragged * (hi - lo).abs().clamp(1., 30.) as f32 * 0.4 * (a * 0.5 + b);
+                let s = step(lo.min(hi) as f32, lo.max(hi) as f32 + 1e-3, z);
+                t *= if lo > hi { 1. - s } else { s };
+            }
+            if k.share < 1. {
+                let q = noise::smooth(mul(p, 1. / k.patch as f32), seed.wrapping_add(31 + i as u32), [0; 3]) + 0.5 * noise::smooth(mul(p, 3.1 / k.patch as f32), seed.wrapping_add(41 + i as u32), [0; 3]);
+                let cut = (0.5 - k.share as f32) * 1.3;
+                t *= step(cut - 0.14, cut + 0.14, q);
+            }
+            for (k, m) in [(k.bed, marks[2]), (k.path, marks[3])] {
+                if k > 0. && m > 0. { t = t.max(k as f32 * step(0.30, 0.62, m + 0.22 * a + 0.14 * b)) }
+            }
+            if t <= 0.004 { continue }
+            // It fills what lies deep first.
+            t = if far { t } else { step(0.30, 0.70, t + (0.5 - ((open - 0.55) / 0.45).clamp(0., 1.)) * 0.55 * (1. - (2. * t - 1.).abs())) };
+            if t <= 0.004 { continue }
+            let (mut o, r, own, l) = read(i);
+            o = mul(o, (1. + c.uneven as f32 * (0.15 * a + 0.30 * b + 0.25 * d)).max(0.2) * (0.70 + 0.30 * own));
+            color = mix(color, o, t);
+            rough += (r - rough) * t;
+            lean = mix(lean, l, t);
+        }
+        if let Some(z) = c.wet {
+            let k = 1. - step(z as f32, z as f32 + 1.6, p[2] + 0.8 * a);
+            color = mul(color, 1. - 0.5 * k);
+            rough += (0.28 - rough) * 0.8 * k;
+        }
+        if marks[2] > 0. {
+            let k = step(0.35, 0.95, marks[2] + 0.15 * a);
+            color = mul(color, 1. - 0.45 * k);
+            rough += (0.30 - rough) * 0.75 * k;
+        }
+        let ns = if far { n } else { unit(add(n, lean)) };
+        Lies { color: color.map(|x| x.clamp(0.002, 0.92)), rough: rough.clamp(0.12, 1.), ns }
+    }
+}

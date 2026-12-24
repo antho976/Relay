@@ -1,0 +1,221 @@
+//! A material that lies on things by how they face and where they are, not by UVs: rock on what is
+//! steep, turf on what faces up, rain's streaks and beds of stone across all of it. It is laid out in
+//! the world's own metres, so a cliff of three hundred metres is as sharp near by as a stone, and one
+//! laid on the ground beside it goes on where it ends. The pictures are tiles; the rest is arithmetic,
+//! the same in this crate's renders (`crate::render::cover`) and in the material the importer builds.
+
+use super::{nature, Layer, Rgb, Tile};
+use crate::recipe::{Recipe, Span};
+use serde::Serialize;
+use serde_json::{json, Value};
+
+/// One stuff of a cover, and where it lies. The first lies everywhere and has no rule.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Coat {
+    pub tile: String,
+    pub metres: f64,
+    /// Straight up is 1, a wall 0, a ceiling -1: none of it at the first, all of it at the second.
+    pub up: [f64; 2],
+    /// None under the first height, all of it over the second; the other way round where the first is higher.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height: Option<[f64; 2]>,
+    /// How much of what it may lie on it does, in patches of so many metres.
+    pub share: f64,
+    pub patch: f64,
+    /// How ragged its edge is.
+    pub ragged: f64,
+    /// How much it likes hollows and corners, whichever way they face.
+    pub low: f64,
+    /// How much of it lies where a land's water runs, and on its paths, whichever way they face.
+    #[serde(skip_serializing_if = "nought")]
+    pub bed: f64,
+    #[serde(skip_serializing_if = "nought")]
+    pub path: f64,
+    /// Its colour and roughness on the whole.
+    pub mean: [f64; 4],
+}
+
+fn nought(x: &f64) -> bool { *x == 0. }
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Cover {
+    /// The material it is: a part's `mat`.
+    pub name: String,
+    pub coats: Vec<Coat>,
+    /// The first is laid along the mesh's own UVs, as bark goes along a limb; the others lie on it from outside.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub along: bool,
+    /// Beds of lighter and darker stone: how much, and how thick one is.
+    pub bands: f64,
+    pub band: f64,
+    /// What water left on steep sides, and its colour.
+    pub streaks: f64,
+    pub stain: Rgb,
+    /// Light and dark over tens of metres.
+    pub uneven: f64,
+    /// Pale edges, and dirt where nothing rubs.
+    pub wear: f64,
+    pub dirt: f64,
+    /// Wet under this height.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wet: Option<f64>,
+    pub seed: u32,
+    #[serde(skip)]
+    pub span: Span,
+}
+
+/// The most stuffs one cover has: an Unreal material reads sixteen pictures, three to a stuff.
+pub const MOST: usize = 4;
+
+/// A stuff as a recipe says it, before it is a tile.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stuffed {
+    pub layers: Vec<Layer>,
+    /// What it is called in its tile's name.
+    pub word: String,
+    pub coat: Coat,
+}
+
+pub fn coat(metres: f64, up: [f64; 2]) -> Coat {
+    Coat { tile: String::new(), metres, up, height: None, share: 1., patch: 6., ragged: 0.5, low: 0., bed: 0., path: 0., mean: [0.; 4] }
+}
+
+/// A ready one: its stuffs, by the names `tex.like()` has, and its numbers.
+pub struct Ready {
+    pub base: (&'static str, Option<&'static str>, f64),
+    pub over: &'static [Over],
+    /// bands, band, streaks, uneven, wear, dirt
+    pub by: [f64; 6],
+    pub stain: &'static str,
+}
+
+pub struct Over {
+    pub of: &'static str,
+    pub color: Option<&'static str>,
+    pub metres: f64,
+    pub up: [f64; 2],
+    pub share: f64,
+    pub patch: f64,
+    pub low: f64,
+    pub bed: f64,
+    pub path: f64,
+}
+
+const TURF: Over = Over { of: "turf", color: None, metres: 2.2, up: [0.62, 0.86], share: 1., patch: 7., low: 0., bed: 0., path: 0. };
+const MOSS: Over = Over { of: "moss", color: Some("#4d5a22"), metres: 1.3, up: [0.10, 0.62], share: 0.6, patch: 5., low: 0.6, bed: 0., path: 0. };
+const SCREE: Over = Over { of: "scree", color: None, metres: 2.6, up: [0.92, 0.78], share: 1., patch: 9., low: 0., bed: 0., path: 0. };
+
+pub const KINDS: [&str; 13] = ["cliff", "mossy cliff", "karst", "red cliff", "snowy cliff", "dark cliff", "ruin", "mossy ruin", "valley", "alpine", "bark", "mossy bark", "dark bark"];
+
+pub fn ready(kind: &str) -> Option<Ready> {
+    const DARK: &str = "#4a453d";
+    Some(match kind {
+        "cliff" => Ready { base: ("crag", None, 3.2), over: &[Over { up: [0.80, 0.95], share: 0.75, ..SCREE }], by: [0.30, 5., 0.45, 0.6, 0.5, 0.6], stain: DARK },
+        "mossy cliff" => Ready { base: ("crag", Some("#7a7468"), 3.2), over: &[MOSS, Over { up: [0.50, 0.76], ..TURF }], by: [0.25, 6., 0.55, 0.6, 0.45, 0.65], stain: DARK },
+        "karst" => Ready { base: ("crag", Some("#99958a"), 3.4), over: &[Over { share: 0.42, up: [0.0, 0.5], ..MOSS }, Over { up: [0.42, 0.70], ..TURF }], by: [0.18, 9., 0.85, 0.65, 0.4, 0.6], stain: "#4b4a45" },
+        "red cliff" => Ready { base: ("crag", Some("#a4694a"), 3.2), over: &[Over { of: "sand", color: Some("#b98760"), metres: 2.4, up: [0.72, 0.92], share: 1., patch: 8., low: 0.2, bed: 0., path: 0. }], by: [0.75, 3.5, 0.35, 0.5, 0.45, 0.5], stain: "#4a2e22" },
+        "snowy cliff" => Ready { base: ("crag", Some("#5f6165"), 3.2), over: &[Over { of: "snowfield", color: None, metres: 3., up: [0.42, 0.66], share: 1., patch: 6., low: 0.25, bed: 0., path: 0. }], by: [0.25, 6., 0.3, 0.6, 0.45, 0.6], stain: "#33363a" },
+        "dark cliff" => Ready { base: ("crag", Some("#4f4d4b"), 3.2), over: &[Over { share: 0.5, ..MOSS }], by: [0.2, 6., 0.5, 0.6, 0.45, 0.6], stain: "#2c2a28" },
+        "ruin" => Ready { base: ("limestone", Some("#978d7c"), 2.0), over: &[Over { up: [0.55, 0.9], share: 0.55, patch: 2.5, ..MOSS }], by: [0., 5., 0.7, 0.5, 0.6, 0.85], stain: DARK },
+        "mossy ruin" => Ready { base: ("limestone", Some("#8b8272"), 2.0), over: &[Over { patch: 2.2, share: 0.55, low: 0.9, ..MOSS }, Over { up: [0.72, 0.92], patch: 3., ..TURF }], by: [0., 5., 0.85, 0.55, 0.55, 0.9], stain: DARK },
+        "valley" => Ready { base: ("turf", None, 2.2), over: &[Over { of: "mud", color: Some("#564730"), metres: 2., up: [0.90, 0.80], share: 0.4, patch: 6., low: 0., bed: 0., path: 1. }, Over { bed: 1., ..SCREE }, Over { of: "crag", color: Some("#7a7468"), metres: 3.2, up: [0.80, 0.64], share: 1., patch: 8., low: 0., bed: 0., path: 0. }], by: [0., 6., 0.2, 0.55, 0.1, 0.4], stain: DARK },
+        "alpine" => Ready { base: ("turf", Some("#6c6a3c"), 2.2), over: &[Over { up: [0.93, 0.80], share: 1., bed: 1., path: 0.9, ..SCREE }, Over { of: "crag", color: Some("#6f6c69"), metres: 3.2, up: [0.80, 0.62], share: 1., patch: 8., low: 0., bed: 0., path: 0. }], by: [0., 6., 0.2, 0.6, 0.1, 0.4], stain: DARK },
+        "bark" => Ready { base: ("bark", None, 1.), over: &[Over { up: [0.35, 0.85], share: 0.35, patch: 1.2, low: 0.35, ..MOSS }], by: [0., 5., 0., 0.35, 0.35, 0.8], stain: DARK },
+        "mossy bark" => Ready { base: ("bark", None, 1.), over: &[Over { up: [0.05, 0.6], share: 0.7, patch: 1.5, low: 0.7, ..MOSS }], by: [0., 5., 0., 0.4, 0.3, 0.85], stain: DARK },
+        "dark bark" => Ready { base: ("bark", Some("#3f3833"), 1.), over: &[Over { up: [0.3, 0.9], share: 0.3, patch: 2., low: 0.3, ..MOSS }], by: [0., 5., 0., 0.4, 0.4, 0.8], stain: DARK },
+        _ => return None,
+    })
+}
+
+/// Whether a ready one goes along what it is on.
+pub fn along(kind: &str) -> bool {
+    kind.ends_with("bark")
+}
+
+/// How a stuff looks on the whole: its colour and how rough it is, from a small one of it.
+fn mean(layers: &[Layer], metres: f64) -> [f64; 4] {
+    let m = super::tile(&Tile { name: "mean".into(), size: 48, metres, layers: layers.to_vec(), green: super::Green::Unreal, out: super::Out::Png, span: Span::default() });
+    let of = |k: super::Kind| m.files.iter().find(|f| f.0 == k).and_then(|f| crate::render::material::Picture::read(&f.1).ok());
+    let mean = |p: &crate::render::material::Picture, k: usize, light: bool| { let (w, h, px) = p.whole(); px.as_chunks::<4>().0.iter().map(|c| if light { crate::render::material::to_linear(c[k] as f32 / 255.) as f64 } else { c[k] as f64 / 255. }).sum::<f64>() / (w * h) as f64 };
+    let round = |x: f64| (x * 1e4).round() / 1e4;
+    let c = of(super::Kind::Color).map_or([0.4; 3], |p| std::array::from_fn(|k| round(mean(&p, k, true))));
+    [c[0], c[1], c[2], of(super::Kind::Orm).map_or(0.85, |p| round(mean(&p, 1, false)))]
+}
+
+/// Makes a cover's stuffs into tiles of the recipe. One stuff that two covers have is one tile.
+pub fn settle(r: &mut Recipe, mut c: Cover, stuffs: Vec<Stuffed>, size: u32) {
+    for s in stuffs {
+        let metres = s.coat.metres;
+        let had = r.tiles.iter().find(|t| t.layers == s.layers && t.metres == metres && t.size == size).map(|t| t.name.clone());
+        let name = had.unwrap_or_else(|| {
+            let word: String = s.word.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(|w| { let mut c = w.chars(); c.next().map_or(String::new(), |f| f.to_uppercase().collect::<String>() + c.as_str()) }).collect();
+            let free = |n: &str| !r.tiles.iter().any(|t| t.name == n);
+            let base = format!("T_{word}");
+            let name = if free(&base) { base } else { (2..).map(|i| format!("{base}{i}")).find(|n| free(n)).expect("a free name") };
+            r.tiles.push(Tile { name: name.clone(), size, metres, layers: s.layers.clone(), green: super::Green::Unreal, out: super::Out::Png, span: c.span.clone() });
+            name
+        });
+        let mean = c.coats.iter().chain(r.covers.iter().flat_map(|c| &c.coats)).find(|x| x.tile == name).map(|x| x.mean).unwrap_or_else(|| mean(&s.layers, metres));
+        c.coats.push(Coat { tile: name, mean, ..s.coat });
+    }
+    r.covers.push(c);
+}
+
+impl Cover {
+    /// What it is as one plain colour and roughness, for a file or an engine that lays no cover.
+    pub fn plain(&self) -> ([f64; 3], f64) {
+        let n = self.coats.len() as f64;
+        let k = |i: usize| if n == 1. { 1. } else if i == 0 { 0.55 } else { 0.45 / (n - 1.) };
+        let sum = |c: usize| self.coats.iter().enumerate().map(|(i, x)| x.mean[c] * k(i)).sum::<f64>();
+        ([sum(0), sum(1), sum(2)], sum(3))
+    }
+
+    /// As the manifest tells the game's importer.
+    pub fn said(&self) -> Value {
+        let mut v = serde_json::to_value(self).expect("a cover");
+        let (c, rough) = self.plain();
+        v["color"] = json!(c);
+        v["rough"] = json!(rough);
+        v
+    }
+}
+
+/// Whether a word is a ready stuff here or among the painted ones.
+pub fn known(name: &str) -> bool {
+    nature::NAMES.contains(&name) || super::mats::NAMES.contains(&name)
+}
+
+/// `art_spec("covers")`.
+pub const SPEC: &str = r##"A material laid on by how a surface faces and where it is, in the world's own metres: no UVs, no texture(), as sharp on a cliff
+of 300 m as on a stone, and the same across everything that has it. For cliffs, land, boulders, ruins: all that is large.
+tex.cover("Cliff", "mossy cliff")            # "Cliff" is the mat= of the parts; that line is all
+  ready: cliff, mossy cliff, karst, red cliff, snowy cliff, dark cliff, ruin, mossy ruin; land: valley, alpine
+         bark, mossy bark, dark bark: these go along a trunk and its limbs, their moss on what faces up. along=True: any other so, by the mesh's UVs
+tex.cover(name, like, over=[..], color=, metres=3.2, bands=, band=6, streaks=, stain=, uneven=, wear=, dirt=, wet=, green=, along=, seed=1, size=1024)
+  like     a ready one, or a stuff of your own: tex.like("crag", color="#8a7f70"), a list of layers. color= colours its rock
+  over     what lies on it by a rule, first the lowest; 3 at most; given, it takes the place of the ready one's:
+           tex.over("turf", up=(.5, .8), height=(from, to), share=1, patch=7, ragged=.5, low=0, bed=0, path=0, metres=2.2)
+           up: how a surface faces, 1 up, 0 a wall, -1 a ceiling: none at the first, all at the second. (.8, .6) is what is steep.
+           bed, path 0..1: also where the land's own streams= and paths= are. low 0..1: hollows and corners too. share: of what it may lie on, in patches of `patch` metres
+  bands 0..1 beds of lighter and darker stone, band metres thick   streaks 0..1 what water left on steep sides, in stain=
+  uneven 0..1 light and dark over tens of metres    wear pale edges, dirt dark hollows (from the mesh)   wet= height it is wet under
+  green=   0..1: how much of the ready one's moss and turf there is
+Stuffs for out of doors, in tex.like() too: crag turf scree sand mud snowfield.
+Renders lay it. A plain .glb holds only its mean colour. Small things in the hand want texture() and pictures of their own.
+"##;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_ready_cover_is_of_stuffs_there_are() {
+        for k in KINDS {
+            let r = ready(k).unwrap_or_else(|| panic!("{k}"));
+            assert!(known(r.base.0), "{k}: {}", r.base.0);
+            assert!(r.over.len() < MOST, "{k}");
+            r.over.iter().for_each(|o| assert!(known(o.of), "{k}: {}", o.of));
+        }
+        assert!(ready("cheese").is_none());
+    }
+}

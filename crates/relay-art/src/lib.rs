@@ -12,6 +12,7 @@ pub mod effect;
 pub mod engine;
 pub mod finish;
 pub mod fluid;
+pub mod fx;
 pub mod gltf;
 pub mod godot;
 pub mod groom;
@@ -20,6 +21,7 @@ pub mod mcp;
 pub mod ornament;
 pub mod model;
 pub mod physics;
+pub mod place;
 pub mod query;
 pub mod recipe;
 pub mod render;
@@ -33,6 +35,7 @@ pub mod solid;
 pub mod spec;
 pub mod tex;
 mod star_cloth;
+mod star_sew;
 mod star_model;
 mod star_solid;
 mod star_act;
@@ -41,10 +44,14 @@ mod star_figure;
 mod star_panel;
 mod star_plate;
 mod star_fitted;
+pub mod hide;
+mod star_flesh;
 mod star_groom;
 mod star_human;
 mod star_lines;
 mod star_physics;
+mod star_place;
+mod star_cover;
 mod star_tex;
 mod star_world;
 mod starlib;
@@ -82,9 +89,9 @@ fn globals() -> starlark::environment::Globals {
         .with_namespace("vec", starlib::vec)
         .with_namespace("solid", |b| { star_solid::solid(b); star_model::solids(b) })
         .with_namespace("path", star_model::paths)
-        .with_namespace("world", star_world::worlds)
-        .with_namespace("tex", star_tex::tex)
-        .with_namespace("cloth", star_cloth::cloth_calls)
+        .with_namespace("world", |b| { star_world::worlds(b); star_place::places(b) })
+        .with_namespace("tex", |b| { star_tex::tex(b); star_cover::covers(b) })
+        .with_namespace("cloth", |b: &mut GlobalsBuilder| { star_cloth::cloth_calls(b); star_sew::sew_calls(b) })
         .with_namespace("physics", star_physics::physics)
         .build()
 }
@@ -104,7 +111,31 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
     });
     result.map_err(|e| error(file, e))?;
     let mut recipe = store.recipe.into_inner();
-    tex::stuff::settle(&mut recipe, store.stuffs.into_inner()).map_err(|(at, message)| RecipeError { at, message, fix: None })?;
+    // A file that lays no cover has it as one plain colour.
+    let mut stuffs = store.stuffs.into_inner();
+    for c in &recipe.covers {
+        if stuffs.iter().any(|s| s.name == c.name) { continue }
+        let (color, rough) = c.plain();
+        stuffs.push(tex::stuff::Stuff { name: c.name.clone(), color: Some(color), rough: Some(rough), metal: Some(0.), marks: true, span: c.span.clone(), ..Default::default() });
+    }
+    // Water nothing is said of is a stream's, and what falls is white.
+    for w in std::mem::take(&mut recipe.waters) { tex::water::settle(&mut recipe, w, &mut stuffs) }
+    let wet: Vec<(String, bool, recipe::Span)> = recipe.assets.iter().flat_map(|a| a.parts.iter().filter_map(|p| world::watery(&p.shape).map(|f| (p.mat.clone(), f, p.span.clone())))).collect();
+    for (name, falls, span) in wet {
+        if recipe.waters.iter().any(|w| w.name == name) || stuffs.iter().any(|s| s.name == name) { continue }
+        tex::water::settle(&mut recipe, tex::water::plain(&name, falls, span), &mut stuffs);
+    }
+    // Leaves nothing is said of are leaves all the same.
+    for a in &recipe.assets {
+        for p in a.parts.iter().filter(|p| !a.texture.as_ref().is_some_and(|t| t.mats.iter().any(|m| m.0 == p.mat))) {
+            let Some(like) = world::leafy(&p.shape) else { continue };
+            if stuffs.iter().any(|s| s.name == p.mat) || recipe.tiles.iter().any(|t| t.name.ends_with(&p.mat)) { continue }
+            stuffs.extend(tex::stuff::Stuff::like(like).map(|s| tex::stuff::Stuff { name: p.mat.clone(), span: p.span.clone(), ..s }));
+        }
+    }
+    let covered: Vec<String> = recipe.covers.iter().map(|c| c.name.clone()).collect();
+    for a in &mut recipe.assets { a.scenic = a.parts.iter().any(|p| covered.contains(&p.mat) || world::large(&p.shape)) }
+    tex::stuff::settle(&mut recipe, stuffs).map_err(|(at, message)| RecipeError { at, message, fix: None })?;
     for a in &recipe.assets {
         if a.done.is_none() {
             recipe.warnings.push(recipe::Warning { at: a.span.clone(), message: format!("{} was started but never done(), so it is not built", a.name), fix: "end it with .done()".to_string() });

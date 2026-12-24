@@ -577,7 +577,7 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
     let mut whole = Sheet::new((side, side));
     made.iter().flat_map(|m| &m.sheets).zip(&spots).for_each(|(s, at)| whole.put(s, at));
     let files = whole.pictures();
-    let maps = Maps { size: side as u32, material: mat.into(), green: Green::Unreal, out: Out::Glb, files, said: Said { size: side as u32, pieces: sizes.len(), ..Default::default() }, others: Vec::new() };
+    let maps = Maps { size: side as u32, material: mat.into(), green: Green::Unreal, out: Out::Glb, files, grain: None, said: Said { size: side as u32, pieces: sizes.len(), ..Default::default() }, others: Vec::new() };
     // ---- the mesh of each version
     let lods = shares.iter().enumerate().map(|(lod, share)| {
         let mut piece = Piece::default();

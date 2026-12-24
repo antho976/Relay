@@ -238,8 +238,11 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     // Blood under pale skin reddens it; under dark skin it deepens it. Of no red skin (a goblin's) it keeps the hue.
     let red = c[0] > c[1] * 1.15;
     let blood = if red { to([c[0] * 0.92, c[1] * 0.42, c[2] * 0.42], c, 0.12) } else { [c[0] * 0.95, c[1] * 0.55, c[2] * 0.6] };
+    let tiled = |tile: &str, l: Layer| Layer { grain: super::grain::number(tile).map(|n| (n, 1.)), ..l };
     let tint = |mask: Field, by: f64| Layer { color: one(blood), mask: Some(mask * by), ..Default::default() };
-    let skin = made("skin", &Look { color: Some(c), wear: 0.25, dirt: 0.12, rough: Some(k.rough), seed: k.seed, ..Look::default() }).ok_or("no skin")?.layers;
+    let mut skin = made("skin", &Look { color: Some(c), wear: 0.25, dirt: 0.12, rough: Some(k.rough), seed: k.seed, ..Look::default() }).ok_or("no skin")?.layers;
+    // What its age and `skin()` put on it, known once its body is made.
+    skin.extend(crate::hide::coats::coats(k.seed));
 
     // ---- the body: redder where bone and blood are near, nails
     let joints = |names: &[&str], off: V3| -> Vec<V3> { names.iter().flat_map(|n| both(add(b.at(n), mul(off, crate::rig::human::body::scale(&b))))).collect() };
@@ -251,20 +254,22 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     trunk.push(tint(near(joints(&["lowerarm_l"], [0.01, 0.03, 0.01]), 0.05 * hand), 0.30));
     trunk.push(tint(near(joints(&["calf_l"], [0., -0.045, 0.]), 0.07 * hand), 0.22));
     trunk.push(tint(near(joints(&["ball_l"], [0., -0.04, 0.]), 0.06 * hand), 0.25));
-    trunk.push(Layer { color: one(to(to(c, [0.85, 0.6, 0.52], 0.4), blood, 0.12)), rough: Some(Field::Num(0.28)), mask: Some(near(tips.into_iter().flat_map(both).collect(), 0.0088 * hand).step(0.18, 0.4)), ..Default::default() });
+    trunk.push(tiled("none", Layer { color: one(to(to(c, [0.85, 0.6, 0.52], 0.4), blood, 0.12)), rough: Some(Field::Num(0.28)), mask: Some(near(tips.into_iter().flat_map(both).collect(), 0.0088 * hand).step(0.18, 0.4)), ..Default::default() }));
 
-    // ---- what it wears under whatever is put on it
-    let worn = Under::new(&b, k.top);
-    let [waist, wide] = worn.band();
-    let on = Field::Under { of: Box::new(worn) };
-    let edge = 0.012 * hand;
-    let u = k.under;
-    trunk.push(Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.05, 81), vec![u.map(|x| x * 0.88), u])), rough: Some(Field::Num(0.85)), metal: Some(Field::Num(0.)), height: Some(Field::Num(1.2e-3)), mask: Some(on.clone().step(0., 0.0015)), fill: 1., ..Default::default() });
-    // Its hems and its waistband.
-    let hem = on.clone().step(0., 0.001) * on.clone().step(edge + 0.001, edge);
-    let band = Field::Axis(2).step(waist - wide, waist - wide + 0.001) * Field::Axis(2).step(waist + 0.001, waist) * on.step(0., 0.001);
-    for mask in [hem, band] {
-        trunk.push(Layer { color: one(u.map(|x| x * 0.6)), mask: Some(mask), ..Default::default() });
+    // ---- what it wears under whatever is put on it; legs under something else are no body to dress
+    if r.without.iter().all(|w| w != "trunk") {
+        let worn = Under::new(&b, k.top);
+        let [waist, wide] = worn.band();
+        let on = Field::Under { of: Box::new(worn) };
+        let edge = 0.012 * hand;
+        let u = k.under;
+        trunk.push(tiled("cotton", Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.05, 81), vec![u.map(|x| x * 0.88), u])), rough: Some(Field::Num(0.85)), metal: Some(Field::Num(0.)), height: Some(Field::Num(1.2e-3)), mask: Some(on.clone().step(0., 0.0015)), fill: 1., ..Default::default() }));
+        // Its hems and its waistband.
+        let hem = on.clone().step(0., 0.001) * on.clone().step(edge + 0.001, edge);
+        let band = Field::Axis(2).step(waist - wide, waist - wide + 0.001) * Field::Axis(2).step(waist + 0.001, waist) * on.step(0., 0.001);
+        for mask in [hem, band] {
+            trunk.push(Layer { color: one(u.map(|x| x * 0.6)), mask: Some(mask), ..Default::default() });
+        }
     }
 
     // ---- the head
@@ -303,10 +308,10 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     // ---- lips: their own red, fine creases up and down, and the dark between them
     let lips = k.lips.unwrap_or_else(|| if red { to([c[0] * 0.90, c[1] * 0.46, c[2] * 0.48], h("#a8433f"), 0.18) } else { [c[0] * 0.75, c[1] * 0.5, c[2] * 0.55] });
     let creases = hairs(0.0024, [1., 5., 5.], 46);
-    head.push(Layer { color: Some(Paint::Ramp(creases.clone(), vec![lips.map(|x| x * 0.72), lips, to(lips, [1.; 3], 0.08)])), rough: Some(Field::Num(0.36)), height: Some(creases * 2.2e-4), mask: Some(is(FaceIs::Lips) * if k.lips.is_some() { 0.95 } else { 0.8 }), fill: 0.7, ..Default::default() });
+    head.push(tiled("none", Layer { color: Some(Paint::Ramp(creases.clone(), vec![lips.map(|x| x * 0.72), lips, to(lips, [1.; 3], 0.08)])), rough: Some(Field::Num(0.36)), height: Some(creases * 2.2e-4), mask: Some(is(FaceIs::Lips) * if k.lips.is_some() { 0.95 } else { 0.8 }), fill: 0.7, ..Default::default() }));
     head.push(Layer { color: one([0.42, 0.24, 0.22]), multiply: true, mask: Some(is(FaceIs::Parting).step(0.17 * cm, 0.02 * cm) * 0.75), ..Default::default() });
     // ---- the lids' wet edge, and the shade at the roots of the lashes
-    head.push(Layer { color: one(if red { to(blood, [0.9, 0.62, 0.58], 0.45) } else { blood }), rough: Some(Field::Num(0.22)), mask: Some(is(FaceIs::Lid).step(0.05 * cm, 0.) * 0.85), ..Default::default() });
+    head.push(tiled("none", Layer { color: one(if red { to(blood, [0.9, 0.62, 0.58], 0.45) } else { blood }), rough: Some(Field::Num(0.22)), mask: Some(is(FaceIs::Lid).step(0.05 * cm, 0.) * 0.85), ..Default::default() }));
     head.push(Layer { color: one([0.30, 0.22, 0.20]), multiply: true, mask: Some(is(FaceIs::Upper).step(0.16 * cm, 0.03 * cm) * 0.7), ..Default::default() });
 
     // ---- eyes
@@ -337,7 +342,7 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     let fine = strands(0.0026, 71) * 0.55 + strands(0.009, 72) * 0.45;
     let g = k.hair;
     let hair = vec![
-        Layer { color: Some(Paint::Ramp(fine.clone().step(0.2, 0.8), vec![g.map(|x| x * 0.42), g, to(g.map(|x| (x * 1.5).min(1.)), [0.8, 0.7, 0.55], 0.04)])), rough: Some(fine.clone() * -0.12 + Field::Num(0.62)), metal: Some(Field::Num(0.)), height: Some(fine * 3e-4), ..Default::default() },
+        tiled("hair", Layer { color: Some(Paint::Ramp(fine.clone().step(0.2, 0.8), vec![g.map(|x| x * 0.42), g, to(g.map(|x| (x * 1.5).min(1.)), [0.8, 0.7, 0.55], 0.04)])), rough: Some(fine.clone() * -0.12 + Field::Num(0.62)), metal: Some(Field::Num(0.)), height: Some(fine * 3e-4), ..Default::default() }),
         Layer { color: one([0.45, 0.42, 0.40]), multiply: true, mask: Some(Field::Cavity(0.02) * 0.8), ..Default::default() },
     ];
     Ok([("Skin", trunk), ("Head", head), ("Mouth", wet), ("Eye", eye), ("Teeth", teeth), ("Hair", hair)].into_iter().map(|(n, layers)| (n.to_string(), Mat { layers })).collect())

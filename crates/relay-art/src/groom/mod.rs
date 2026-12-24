@@ -95,12 +95,13 @@ pub fn all_of(r: &crate::recipe::FigureRecipe) -> Vec<GroomRecipe> {
     let mut all = r.grooms.clone();
     let has = |k: &str| r.grooms.iter().any(|g| g.kind == k);
     let more = |k: &str| GroomRecipe { span: r.span.clone(), ..GroomRecipe::usual(k).expect("a kind there is") };
-    if let Some(h) = r.human.as_deref().filter(|h| h.brows) {
+    let headed = r.human.as_deref().is_none_or(|h| h.has("head"));
+    if let Some(h) = r.human.as_deref().filter(|h| h.brows && headed) {
         if h.bare_brow && !has("brows") { all.push(more("brows")) }
         if h.bare_lid && !has("lashes") { all.push(more("lashes")) }
     }
     let (brows, stubble) = r.hairs.unwrap_or((None, 0.));
-    if stubble > 0. && !has("stubble") {
+    if stubble > 0. && headed && !has("stubble") {
         let mut g = more("stubble");
         g.style.strands = (g.style.strands as f64 * (0.35 + 0.65 * stubble)) as u32;
         g.style.long *= 0.6 + 0.6 * stubble as f32;

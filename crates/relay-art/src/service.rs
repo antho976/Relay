@@ -319,13 +319,14 @@ impl Service {
                         "convert" => self.op_convert(&root, req),
                         "render" => self.op_render(&root, req),
                         "effect" => self.op_effect(&root, req),
+                        "grain" => Self::op_grain(&root, req),
                         "match" => self.op_match(&root, req),
                         "trace" => self.op_trace(&root, req),
                         "review" => self.op_review(&root, req),
                         "brief" => self.op_brief(&root, req),
                         "snap" => self.op_snap(&root, req),
                         "show" => self.op_show(&root, req),
-                        other => Err(fail(format!("no call named {other:?}; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, effect, match, trace, review, brief, snap, show, stats"))),
+                        other => Err(fail(format!("no call named {other:?}; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, effect, match, trace, review, brief, snap, show, grain, stats"))),
                     }
                 }
             },
@@ -412,8 +413,10 @@ impl Service {
         if !tiles.is_empty() {
             v["tiles"] = json!(tiles);
         }
-        if !recipe.falls.is_empty() && only.is_empty() {
-            v["physics"] = json!(self.level(root, &recipe)?.said);
+        if (!recipe.falls.is_empty() || recipe.place.is_some()) && only.is_empty() {
+            let (place, physics): (Vec<Value>, Vec<Value>) = self.level(root, &recipe)?.said.iter().cloned().partition(|s| s.get("strew").is_some());
+            if !recipe.falls.is_empty() { v["physics"] = json!(physics) }
+            if !place.is_empty() { v["place"] = json!(place) }
         }
         if !recipe.warnings.is_empty() {
             v["warnings"] = serde_json::to_value(&recipe.warnings).unwrap_or_default();
@@ -585,7 +588,7 @@ impl Service {
                 }
             }
             let found = query::layout(&items, cfg.room.as_ref().map(|r| (r.min, r.max)), gap, &|n| cfg.layout.embeds(n));
-            let v = json!({"placed": if recipe.placed.is_empty() && recipe.falls.is_empty() { 0 } else { items.len() }, "ok": found.is_empty(), "findings": found});
+            let v = json!({"placed": if recipe.placed.is_empty() && recipe.falls.is_empty() && recipe.place.is_none() { 0 } else { items.len() }, "ok": found.is_empty(), "findings": found});
             *self.layout.lock().unwrap_or_else(|e| e.into_inner()) = Some((memo, v.clone()));
             return Ok(v);
         }

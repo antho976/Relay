@@ -573,6 +573,18 @@ pub fn shares(p: V3, [a, b, c]: [V3; 3]) -> V3 {
     [(1. - v - w).max(0.), v, w]
 }
 
+/// How many triangles keep a sculpted body's large shape within `off` metres, within twice that, four
+/// times, and so on.
+pub fn needs(m: &Mesh, off: f32) -> [usize; 6] {
+    let mut soft = Net::bare(m);
+    soft.eased(5);
+    let mut kept = m.corner_verts.to_vec();
+    std::array::from_fn(|k| {
+        kept = meshopt::simplify_decoder(&kept[..], &soft.p[..], 60, off * (1 << k) as f32, meshopt::SimplifyOptions::ErrorAbsolute, None);
+        kept.len() / 3
+    })
+}
+
 /// A sculpted body for the game: as few triangles as keep its shape within a hair of its size, and no
 /// more than `most`. Points stay points it had.
 pub fn thin(m: &Mesh, most: usize, exact: bool) -> Mesh {
@@ -594,10 +606,10 @@ pub fn thin(m: &Mesh, most: usize, exact: bool) -> Mesh {
     // How few keep within a hair of it; then so many and a few more, but spread evenly: long thin
     // ones lie badly in a picture. A game wants no more than `most` however rough it is.
     let few = if exact { most } else { (run(&m.corner_verts, (most / 12).max(200), size * 2.5e-4, by).len() / 3 * 5 / 4).min(most) };
-    let mut kept = run(&m.corner_verts, few, f32::MAX, by | meshopt::SimplifyOptions::Regularize);
-    if kept.len() > few * 3 + few / 7 {
-        kept = run(&kept, few, f32::MAX, by);
-    }
+    // Evenly down to some more than that, and the rest where they are missed least: a hole's rim and a thin
+    // edge are small, and even ones alone would cut them to a few corners.
+    let mut kept = run(&m.corner_verts, few * 5 / 2, f32::MAX, by | meshopt::SimplifyOptions::Regularize);
+    kept = run(&kept, few, f32::MAX, by);
     let mut n = Net { p: soft.p.clone(), tris: kept.as_chunks::<3>().0.to_vec(), marks: Net::of_marks(m) };
     n.unfold();
     let mut turns = 0;

@@ -18,9 +18,11 @@ pub mod fit;
 pub mod face;
 pub mod gaits;
 pub mod glb;
+pub mod girth;
 pub mod go;
 pub mod acting;
 pub mod grab;
+pub mod graft;
 pub mod grip;
 pub mod grow;
 pub mod hand;
@@ -248,6 +250,8 @@ pub struct Figure {
     pub bare: Option<std::sync::Arc<Figure>>,
     /// The number of the first garment's part (`wear()`); the rest follow it, then the panels.
     pub dress: u32,
+    /// How wide its flesh is, for arms to hang beside (`fat()`).
+    pub girth: Option<std::sync::Arc<girth::Girth>>,
 }
 
 /// Every joint in the figure's own space.
@@ -342,6 +346,12 @@ impl Figure {
         }
         m.positions = std::sync::Arc::new(self.posed(pose, amounts));
         m
+    }
+
+    /// Where some of its points are in a pose, faces as at rest.
+    pub fn points(&self, pose: &[Trs], some: &[u32]) -> Vec<V3> {
+        let by = self.moves(pose);
+        some.iter().map(|v| blend(&by, &self.skin[*v as usize]).point(self.mesh.positions[*v as usize])).collect()
     }
 
     /// Reads a `.glb` or an `.fbx` by what it starts with.

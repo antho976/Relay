@@ -44,6 +44,9 @@ pub struct Timings {
 /// counting 1.2 times less than the one before (Blender's weight / 50).
 const STRENGTH: f32 = 60. / 50.;
 
+/// Point layers a maker may have its own red, green or blue in: they go where wear, dirt and the part's number would.
+pub const OWN: [&str; 3] = ["mark:own_r", "mark:own_g", "mark:own_b"];
+
 pub fn finish(name: &str, asm: Assembled, done: &Done, boxes: &[HullBox]) -> Finished {
     let t0 = Instant::now();
     let mut notes = Vec::new();
@@ -169,17 +172,19 @@ pub fn finish(name: &str, asm: Assembled, done: &Done, boxes: &[HullBox]) -> Fin
     let q = |x: f32| (x.clamp(0., 1.) * 255. + 0.5) as u8;
     // How much wind moves it is in A, which is full on what no wind moves.
     let wind = tri.f32s(crate::model::WIND);
+    let own = OWN.map(|n| tri.f32s(n).map(<[f32]>::to_vec));
     let color: Vec<[u8; 4]> = (0..tri.corners()).map(|c| {
         let f = c / 3;
         let v = tri.corner_verts[c] as usize;
-        [q(wear[f]), q((dirt[v] * 1.5).min(1.)), q(rand[f]), wind.map_or(255, |w| q(w[v]))]
+        let or = |k: usize, x: f32| q(own[k].as_ref().map_or(x, |o| o[v]));
+        [or(0, wear[f]), or(1, (dirt[v] * 1.5).min(1.)), or(2, rand[f]), wind.map_or(255, |w| q(w[v]))]
     }).collect();
     let mut tri = tri;
     tri.layers.retain(|l| l.name != "soft");
     tri.set_layer("color", Domain::Corner, Data::Rgba8(Arc::new(color)));
     let t = Instant::now();
     // Leaves and twigs, which sway, stop nobody: only what stands still does.
-    let still = tri.f32s(crate::model::WIND).filter(|_| !matches!(done.collide, Collide::No | Collide::Boxes)).map(|w| tri.select_faces(|f| (0..3).all(|k| w[tri.corner_verts[f * 3 + k] as usize] < 0.12)));
+    let still = tri.f32s(crate::model::WIND).filter(|_| own[2].is_none() && !matches!(done.collide, Collide::No | Collide::Boxes)).map(|w| tri.select_faces(|f| (0..3).all(|k| w[tri.corner_verts[f * 3 + k] as usize] < 0.12)));
     let high = |m: &Mesh| m.bounds().map_or(0., |(a, b)| b[2] - a[2]);
     let bare = still.as_ref().is_some_and(|s| s.faces() < 8 || high(s) < high(&tri) * 0.08);
     let body = still.as_ref().unwrap_or(&tri);
