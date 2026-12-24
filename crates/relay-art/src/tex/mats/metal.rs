@@ -1,0 +1,138 @@
+//! Metals: worked, rubbed and worn all in one way, each with a skin of its own. What makes one read as metal is what
+//! breaks its shine: broad calm places and small crisp marks, little in between.
+
+use super::*;
+
+/// One metal, before anybody used it.
+pub(super) struct Kept {
+    /// Its fine tile. "brushed": by a machine, in lines all one way.
+    pub tile: &'static str,
+    pub color: Rgb,
+    pub rough: f64,
+    /// Its own dull skin, and how readily it comes: 0 never, 1 as on steel.
+    pub skin: Rgb,
+    pub by: f64,
+    /// Beaten to its shape by hand: 0 to 1. What is marked `beaten` (plates of armour, helms) is so by itself.
+    pub beaten: f64,
+    /// Spots eaten into it.
+    pub pits: f64,
+}
+
+/// What nothing rubs: under laps, in corners, behind rims.
+fn low() -> Field {
+    Field::Ao(0.05).turned().step(0.1, 0.8) * 0.55 + Field::Cavity(0.014) * 0.6 + Field::mark("low") * 0.4
+}
+
+pub(super) fn metal(o: &Of, m: &Kept) -> Vec<Layer> {
+    let l = o.0;
+    let (wear, dirt, age) = (l.wear.clamp(0., 1.), l.dirt.clamp(0., 1.), l.age.clamp(0., 1.));
+    let (c, r) = (m.color, o.rough(m.rough));
+    let brushed = m.tile == "brushed";
+    let beaten = || if m.beaten >= 1. { Field::Num(1.) } else { Field::mark("beaten") * (1. - m.beaten) + Field::Num(m.beaten) };
+    // The hammer's flats, and hollows from blows that came later.
+    let blow = Field::Noise(Pattern { warp: 0.18, ..o.pattern(Kind::Cells, 0.028, 1) }).pow(2.);
+    let dent = o.n(Kind::Cells, 0.080, 4).step(0.42, 0.) * o.cloud(0.30, 0.5, 0.3, 17).step(0.50, 0.64);
+    let strokes = if brushed { o.hair(0.0011, 55., 0.72, 0., 1) } else { Field::Noise(Pattern { octaves: 0, rough: 0.6, ..o.pattern(Kind::Strokes, 0.085, 2) }) };
+    let film = sum(vec![(o.cloud(0.20, 0.47, 0.5, 7), 1.), (strokes.clone(), 0.42), (o.cloud(0.006, 0.7, 0., 12), 0.08)]) + low() * 0.42 + Field::Edge(0.006) * (-0.4 * wear);
+    let film = film.step(0.60 - 0.22 * age, 0.86 - 0.22 * age);
+    let line = if brushed { 0.8 } else { 1.5 };
+    let mut v = vec![
+        o.on(m.tile, Layer {
+            color: Some(Paint::Ramp(sum(vec![(o.cloud(0.16, 0.5, 0.3, 3), 0.7), (strokes.clone(), 0.3)]), vec![shade(c, 0.72, 0.), shade(c, 0.90, 0.), c, shade(c, 1.08, 0.)])),
+            // No two pieces were polished alike.
+            rough: Some(o.cloud(0.15, 0.5, 0.3, 5) * 0.16 + strokes.clone() * 0.12 + Field::Part * 0.05 + blow.clone().turned() * beaten() * 0.03 + Field::Num(r - 0.17)),
+            metal: Some(Field::Num(1.)),
+            height: Some(blow * beaten() * 8e-4 + dent * beaten() * (-8e-4 * wear) + o.n(Kind::Smooth, 0.06, 9) * 3e-4 + strokes.clone() * (line * 8e-6)),
+            ..Default::default()
+        }),
+        stain([0.84, 0.84, 0.85], Field::Part * 0.6),
+        o.on("tarnish", Layer {
+            color: Some(Paint::Ramp(o.cloud(0.010, 0.66, 0.3, 11), vec![shade(m.skin, 0.66, 0.), m.skin, to(m.skin, c, 0.25)])),
+            rough: Some(strokes * 0.16 + Field::Num(r + 0.10)),
+            metal: Some(Field::Num(1.)),
+            mask: Some(film * ((0.25 + 0.9 * age) * m.by).min(0.95)),
+            ..Default::default()
+        }),
+    ];
+    if m.pits > 0. {
+        // Eaten into it, in swarms. It is dark a little wider than it is dull: half metal and half dirt would shine brighter than either.
+        let spots = o.cloud(0.0024, 0.8, 0.4, 14);
+        let swarm = (o.cloud(0.05, 0.72, 0.3, 15) + low() * 0.25).step(0.81 - 0.16 * age, 0.90 - 0.16 * age) * ((0.7 + age) * m.pits).min(1.);
+        v.push(Layer { color: one([0.030, 0.021, 0.016]), mask: Some(spots.clone().step(0.55, 0.62) * swarm.clone()), multiply: true, ..Default::default() });
+        v.push(Layer { color: one(h("#2c201a")), rough: Some(Field::Num(0.88)), metal: Some(Field::Num(0.)), height: Some(Field::Num(-4e-5)), mask: Some(spots.step(0.62, 0.70) * swarm.step(0.5, 0.8)), ..Default::default() });
+    }
+    if wear > 0. {
+        // Scratches come together where it was knocked, a few deep and most faint; strewn evenly they are a pattern.
+        let struck = o.cloud(0.05, 0.66, 0.3, 29).step(0.36, 0.80);
+        v.push(Layer { color: one(shade(c, 1.10, 0.05)), rough: Some(Field::Num(r + 0.08)), metal: Some(Field::Num(1.)), height: Some(Field::Num(-3e-5)), mask: Some(o.scratches(0.085, 0.0007, 0.10 + 0.6 * wear, 21).step(0., 0.7) * struck.clone() * 0.9), ..Default::default() });
+        v.push(Layer { color: one(shade(c, 1.06, 0.05)), rough: Some(Field::Num(r + 0.10)), height: Some(Field::Num(-1.5e-5)), mask: Some(o.scratches(0.022, 0.0003, 0.15 + 0.7 * wear, 22) * (struck * 0.6 + Field::Num(0.2))), ..Default::default() });
+        v.push(o.on("polished", coat(shade(c, 1.07, 0.02), (r - 0.13).max(0.12), 1., o.worn(0.0035, 0.012) * 0.9)));
+    }
+    // Oil and soot that stay where no rag gets.
+    v.push(o.on("dirt", coat(h("#231c13"), 0.66, 0.15, (low() + (o.cloud(0.03, 0.66, 0.3, 23) + Field::Num(-0.5)) * 0.7).step(0.30, 0.95) * ((0.35 + 0.9 * dirt) * (dirt * 8.).min(1.)).min(0.95))));
+    if l.heat > 0. {
+        // Straw, bronze, purple, blue, then pale again, as the steel ran hotter.
+        let hot = (o.cloud(0.16, 0.5, 0.5, 16) + Field::Num(l.heat - 0.72)).step(-0.05, 0.75);
+        v.insert(2, Layer { color: Some(Paint::Ramp(hot.clone(), vec![c, h("#c9a86a"), h("#a8703f"), h("#6d3f5e"), h("#38508c"), h("#7396a8"), h("#8d8f8f")])), rough: Some(Field::Num(r + 0.05)), mask: Some(hot.step(0.06, 0.3) * 0.85), ..Default::default() });
+    }
+    v
+}
+
+/// Steel by the way it was finished.
+pub(super) fn steel(o: &Of, kind: &str) -> Vec<Layer> {
+    let l = o.0;
+    let gun = matches!(kind, "blued" | "browned" | "parkerized");
+    let c = l.color.filter(|_| !gun).unwrap_or_else(|| h("#bcbcbd"));
+    let mut v = metal(o, &Kept { tile: if kind == "brushed" || gun { "brushed" } else { "polished" }, color: c, rough: 0.30, skin: h("#87827b"), by: 1., beaten: f64::from(kind == "plate"), pits: 1. });
+    // A skin made on the steel, no thicker than a breath: left as it came from the fire and oiled, or given to a gun against rust. How it goes
+    // from its dark to its light, and how dull it is. It is bright only where it was rubbed or struck since.
+    let skin = match kind {
+        "black" => Some((["#34302e", "#454140", "#565250", "#6f675f"], 0.42)),
+        "blued" => Some((["#15181f", "#1c2029", "#262b36", "#5b5a5c"], 0.24)),
+        "browned" => Some((["#291a14", "#38241b", "#4a3022", "#75655a"], 0.38)),
+        "parkerized" => Some((["#2f322f", "#3d403c", "#4a4d48", "#6e6f6a"], 0.62)),
+        _ => None,
+    };
+    if let Some((tones, dull)) = skin {
+        let at = v.iter().rposition(|x| x.color == one([0.030, 0.021, 0.016])).map_or(v.len(), |i| i + 2);
+        let bare = Field::Edge(0.006).max(Field::mark("edge") * 0.8).max(Field::mark("use")) * (0.25 + 0.6 * l.wear) + (o.cloud(0.02, 0.7, 0.3, 27) + Field::Num(-0.5)) * 0.8 + (o.cloud(0.0035, 0.72, 0., 28) + Field::Num(-0.5)) * 0.35;
+        // The colour that was asked for is the skin's, and it stays as dark from place to place as it would be.
+        let tones: Vec<Rgb> = match l.color.filter(|_| kind != "black") { Some(c) => vec![shade(c, 0.75, 0.), c, shade(c, 1.3, 0.), to(shade(c, 1.9, 0.2), h("#8a7f74"), 0.25)], None => tones.iter().map(|t| h(t)).collect() };
+        v.insert(at, o.on("tarnish", Layer {
+            color: Some(Paint::Ramp(sum(vec![(o.cloud(0.12, 0.55, 0.4, 24), 0.8), (o.cloud(0.012, 0.72, 0., 25), 0.35)]), tones)),
+            rough: Some(o.cloud(0.08, 0.6, 0.3, 26) * 0.2 + Field::Num(o.rough(dull) - 0.1)),
+            metal: Some(Field::Num(0.95)),
+            mask: Some(bare.step(0.62, 0.40)),
+            ..Default::default()
+        }));
+    }
+    v.extend(rust(o, l.rust.unwrap_or(0.12 * l.age.clamp(0., 1.))));
+    v
+}
+
+/// Rust: a brown film that bleeds out thin, orange powder at the rim of each patch, and inside it a dark
+/// crust with a body of its own, pitted. It starts where water stays: corners, joints, low places; a little of it is only there.
+pub(super) fn rust(o: &Of, by: f64) -> Vec<Layer> {
+    if by <= 0. {
+        return Vec::new();
+    }
+    let cut = 0.92 - 0.50 * by;
+    let shy = (1. - 2.2 * by).max(0.);
+    let wet = (Field::Cavity(0.016) * 0.5 + Field::mark("low") * 0.3 + Field::Ao(0.05).turned().step(0.08, 0.7) * 0.4).most(1.);
+    let place = o.cloud(0.07, 0.70, 0.35, 31) + wet * (0.34 + 0.20 * shy) + Field::Num(-0.24 * shy) + (o.cloud(0.0045, 0.74, 0., 32) + Field::Num(-0.5)) * 0.5 + Field::Edge(0.004) * 0.05;
+    let deep = place.clone().step(cut, cut + 0.24);
+    let tone = sum(vec![(deep.clone(), -0.5), (o.cloud(0.0036, 0.76, 0.2, 33), 0.8), (o.cloud(0.035, 0.62, 0.3, 36), 0.55)]) + Field::Num(-0.18 * shy);
+    vec![
+        Layer { color: one(h("#71563c")), rough: Some(Field::Num(0.62)), metal: Some(Field::Num(0.6)), mask: Some(place.clone().step(cut - 0.20, cut + 0.02) * (0.75 - 0.25 * shy)), multiply: true, ..Default::default() },
+        o.on("rust", Layer {
+            color: Some(Paint::Ramp(tone, vec![h("#1c120e"), h("#33201a"), h("#4b2b1e"), h("#663b25"), h("#875533")])),
+            rough: Some(between(o.cloud(0.007, 0.7, 0., 37), 0.80, 0.97)),
+            metal: Some(Field::Num(0.)),
+            height: Some(deep * 2.4e-4 + o.cloud(0.0034, 0.74, 0., 34) * 3.0e-4),
+            mask: Some(place.clone().step(cut, cut + 0.07)),
+            fill: 0.7,
+            ..Default::default()
+        }),
+        Layer { color: one(h("#170e0b")), height: Some(Field::Num(-2.0e-4)), mask: Some(place.step(cut + 0.08, cut + 0.2) * o.holes(0.0036, 0.5, 35).step(0.2, 0.7) * 0.65), ..Default::default() },
+    ]
+}

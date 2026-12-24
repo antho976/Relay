@@ -80,3 +80,13 @@ fn what_only_ever_comes_through_is_cut_away_and_what_shows_stays() {
     let skin = |lo: [f32; 2], hi: [f32; 2]| tris.iter().zip(&worn).filter(|(t, w)| **w == 0 && { let p = f.mesh.positions[t[0] as usize]; p[0] > lo[0] && p[0] < hi[0] && p[2] > lo[1] && p[2] < hi[1] }).count();
     assert!(skin([0.33, 0.9], [0.6, 1.3]) > 150 && skin([-0.1, 1.5], [0.1, 1.6]) > 40);
 }
+
+#[test]
+fn trousers_and_shorts_hold_together_at_the_fork_in_a_kneel() {
+    for wear in ["'trousers', on=f, wide=.92", "'shorts', on=f"] {
+        let f = made(&format!("f = Figure('SK_One')\nf.human(masc=.7, height=1.78, tris=8000)\nf.add(cloth.wear({wear}), 'Denim')\nf.done()\nf.clip('Kneel').go('kneel')"));
+        let torn: f32 = tear::tears(&f, &f.clips[0]).iter().map(|t| t.cm2).sum();
+        // It was 35 cm2 of the trousers and 42 of the shorts, when each thread at the fork went by the leg it was nearer to.
+        assert!(torn < 6., "{wear}: one sees {torn} cm2 of cloth drawn out to three times its length");
+    }
+}

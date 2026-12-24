@@ -20,6 +20,11 @@ const FAR: f32 = 0.09;
 /// The weights of the points of a garment `m`, by the sheet it fell as: both of its sides get
 /// the same. Then those of the sheet's own points.
 pub fn weights(m: &Mesh, sewn: &Sewn, under: &Figure, f: &Figure) -> (Vec<Weights>, Vec<Weights>) {
+    if sewn.strap {
+        let sheet = sheet(sewn, under, f, false);
+        let whole = Figure { mesh: Mesh::from_triangles(sewn.points.iter().map(|p| p.0).collect(), &sewn.tris), skin: sheet.iter().cloned().map(hang).collect(), ..Default::default() };
+        return (sewn_on(m, &whole, sewn.t), sheet);
+    }
     if let Some(r) = &sewn.ride {
         // Folds go along with the smooth sheet they stand on, and that hangs as a garment does.
         let (few, own) = (Sewn { points: r.at.iter().map(|p| (*p, r.arm)).collect(), tris: r.tris.clone(), held: r.held.clone(), fabric: sewn.fabric, t: sewn.t, ..Default::default() }, |w: &[Weights]| -> Vec<super::Hang> { ridden(&r.with(), w).into_iter().map(|w| hang(most(w, 4))).collect() });
@@ -146,6 +151,27 @@ fn rim(tris: &[[u32; 3]]) -> Vec<u32> {
     out
 }
 
+/// Of cloth round two legs, which of them each point goes round (1 or -1), below where the two part.
+fn legs(tris: &[[u32; 3]], pts: &[V3], mid: f32) -> Vec<Option<f32>> {
+    // From the lowest up, joined to what it is sewn to, until a piece goes from the one leg to the other.
+    let mut order: Vec<u32> = (0..pts.len() as u32).collect();
+    order.sort_by(|a, b| pts[*a as usize][2].total_cmp(&pts[*b as usize][2]).then(a.cmp(b)));
+    let near = round(tris, pts.len());
+    let mut up: Vec<u32> = (0..pts.len() as u32).collect();
+    // Of each piece: how far it goes to either side, and the sum of its points.
+    let mut has: Vec<(f32, f32, f64)> = pts.iter().map(|p| { let x = p[0] - mid; (x, x, x as f64) }).collect();
+    let mut done = vec![false; pts.len()];
+    fn top(up: &mut [u32], mut v: u32) -> u32 { while up[v as usize] != v { up[v as usize] = up[up[v as usize] as usize]; v = up[v as usize] } v }
+    for v in order {
+        let mine: Vec<u32> = near[v as usize].iter().filter(|i| done[**i as usize]).map(|i| top(&mut up, *i)).collect();
+        let all = mine.iter().map(|r| has[*r as usize]).fold(has[v as usize], |a, b| (a.0.min(b.0), a.1.max(b.1), 0.));
+        if all.0 < -0.04 && all.1 > 0.04 && mine.iter().any(|r| has[*r as usize].2 > 0.) && mine.iter().any(|r| has[*r as usize].2 < 0.) { break }
+        done[v as usize] = true;
+        for r in mine { let (r, v) = (top(&mut up, r), top(&mut up, v)); if r != v { let (a, b) = (has[r as usize], has[v as usize]); up[r as usize] = v; has[v as usize] = (a.0.min(b.0), a.1.max(b.1), a.2 + b.2) } }
+    }
+    (0..pts.len() as u32).map(|v| done[v as usize].then(|| { let h = has[top(&mut up, v) as usize]; if h.2 >= 0. { 1. } else { -1. } })).collect()
+}
+
 /// The weights of the sheet's own points.
 /// `limbs`: it may have an armhole or a fork, as what is sewn round one line of a body has not.
 fn sheet(sewn: &Sewn, under: &Figure, f: &Figure, limbs: bool) -> Vec<Weights> {
@@ -179,9 +205,45 @@ fn sheet(sewn: &Sewn, under: &Figure, f: &Figure, limbs: bool) -> Vec<Weights> {
     // How far each point keeps to what is under it.
     // Round an armhole and a fork less: there the cloth passes from the arm to the side, and from leg to leg, over a hand's width, not from one thread to the next.
     let near = round(&sewn.tris, pts.len());
-    let wide = if sewn.points.iter().any(|p| p.1) { HOLE[0] } else { HOLE[2] };
+    let fork = !sewn.points.iter().any(|p| p.1);
+    let wide = if fork { HOLE[2] } else { HOLE[0] };
     let hole = if limbs { from_hole(sewn, &near, &own, wide) } else { vec![f32::MAX; pts.len()] };
-    let keep: Vec<f32> = on.iter().zip(&hole).zip(&sewn.points).map(|((o, d), s)| { let x = ((FAR - o.2) / (FAR - NEAR)).clamp(0., 1.); let e = (d / if s.1 { HOLE[1] } else { wide }).min(1.); (0.6 * x * x * x) * e * e + 0.002 }).collect();
+    // Where the one leg's cloth meets the other's: not from thread to thread, but each a long way down its own.
+    let (own, forked) = if fork && limbs {
+        let most = FORK * super::poke::size(f);
+        let thigh = ["thigh_l", "thigh_r"].map(|n| names.iter().position(|x| x == n).map(|i| i as u16));
+        // The inside of a wide leg may lie nearer the other: it goes with its own all the same.
+        let mirror: Vec<Option<(bool, u16)>> = names.iter().map(|n| {
+            let left = n.contains("_l") && !n.contains("_r");
+            let over = if left { n.replacen("_l", "_r", 1) } else { n.replacen("_r", "_l", 1) };
+            ["thigh", "calf", "foot", "ball"].iter().any(|b| n.starts_with(b)).then(|| names.iter().position(|x| *x == over)).flatten().map(|i| (left, i as u16))
+        }).collect();
+        let hips = super::globals(&f.joints, &f.rest());
+        let mid = thigh.map(|t| t.map_or(0., |t| hips[t as usize].t[0]));
+        let mid = (mid[0] + mid[1]) / 2.;
+        // By the leg it was sewn round and not by where it hangs: where thighs touch, the cloth of the one goes over the middle.
+        let side = legs(&sewn.tris, &pts, mid);
+        let own: Vec<Weights> = own.into_iter().zip(&pts).zip(&side).map(|((w, p), side)| {
+            let x = match side { Some(s) => s * 0.03, _ => p[0] - mid };
+            let of = |l: bool| w.iter().filter(|x| mirror[x.0 as usize].is_some_and(|m| m.0 == l)).map(|x| x.1).sum::<f32>();
+            let over = if x.abs() < 0.004 { 0. } else if of(x < 0.) > of(x > 0.) { 1. } else { ((x.abs() - 0.004) / 0.026).min(1.) };
+            if over <= 0. || of(x < 0.) <= 0. { return w }
+            let mut out: Weights = Vec::new();
+            let mut put = |b: u16, s: f32| if s > 0. { match out.iter_mut().find(|o| o.0 == b) { Some(o) => o.1 += s, None => out.push((b, s)) } };
+            for (b, s) in w { match mirror[b as usize] { Some((l, o)) if l != (x > 0.) => { put(o, s * over); put(b, s * (1. - over)) } _ => put(b, s) } }
+            out
+        }).collect();
+        // How much more it is of the left leg than of the right.
+        let of: Vec<f32> = own.iter().map(|w| w.iter().map(|x| mirror[x.0 as usize].map_or(0., |m| if m.0 { x.1 } else { -x.1 })).sum::<f32>() / w.iter().map(|x| x.1).sum::<f32>().max(1e-9)).collect();
+        let from: Vec<bool> = (0..pts.len()).map(|v| near[v].iter().any(|i| { let (a, b) = (of[v], of[*i as usize]); a * b < 0. && (a - b).abs() > 0.08 })).collect();
+        let low = pts.iter().zip(&from).filter(|x| *x.1).map(|x| x.0[2]).fold(f32::MAX, f32::min);
+        let far = along(sewn, &near, from, most);
+        // On shorts there is less of a leg to do it in.
+        let hem = rim(&sewn.tris).into_iter().filter(|v| pts[*v as usize][2] < low).map(|v| far[v as usize]).fold(f32::MAX, f32::min).max(most * 0.25);
+        let most = most.min(hem * 0.9);
+        (laid(sewn, &near, own, &far, most), far.into_iter().map(|d| (d / most).min(1.)).collect())
+    } else { (own, Vec::new()) };
+    let keep: Vec<f32> = on.iter().zip(&hole).zip(&sewn.points).enumerate().map(|(v, ((o, d), s))| { let x = ((FAR - o.2) / (FAR - NEAR)).clamp(0., 1.); let e = (d / if s.1 { HOLE[1] } else { wide }).min(forked.get(v).copied().unwrap_or(1.)); (0.6 * x * x * x) * e * e + 0.002 }).collect();
     // Each time carries it on by one thread of the sheet, and so far takes that many squared.
     let step = sewn.tris.iter().map(|t| len(sub(pts[t[0] as usize], pts[t[1] as usize]))).sum::<f32>() / sewn.tris.len().max(1) as f32;
     let times = if !limbs { 80 } else { ((wide * 0.8 / step.max(1e-4)).powi(2) as usize).clamp(80, 400) };
@@ -191,15 +253,54 @@ fn sheet(sewn: &Sewn, under: &Figure, f: &Figure, limbs: bool) -> Vec<Weights> {
 /// As far along the cloth from an armhole, on the side of the body and on the arm, its points go less by what they lie on, and
 /// from a fork. A sleeve that stays behind has the arm come through it; the side has room to give.
 const HOLE: [f32; 3] = [0.12, 0.05, 0.13];
+/// And so far down its own leg the cloth at a fork goes by the other as well.
+const FORK: f32 = 0.26;
+
+/// From leg to leg along the cloth: what hangs at a fork goes half by each, and less by the other the farther down its own it is.
+fn laid(sewn: &Sewn, near: &[Vec<u32>], own: Vec<Weights>, far: &[f32], wide: f32) -> Vec<Weights> {
+    let at = |v: usize| sewn.points[v].0;
+    let mean = |of: &[u32]| -> Weights {
+        let mut out: Weights = Vec::new();
+        for i in of { let s = own[*i as usize].iter().map(|x| x.1).sum::<f32>().max(1e-9); for (b, x) in &own[*i as usize] { match out.iter_mut().find(|o| o.0 == *b) { Some(o) => o.1 += x / s, None => out.push((*b, x / s)) } } }
+        let s = out.iter().map(|x| x.1).sum::<f32>().max(1e-9);
+        out.iter_mut().for_each(|x| x.1 /= s);
+        out
+    };
+    // The fork's own points, each with the mean of those a hand's width round it on it; the rest go by the nearest of them.
+    let on: Vec<u32> = (0..far.len() as u32).filter(|v| far[*v as usize] == 0.).collect();
+    if on.is_empty() { return own }
+    let mid: Vec<Weights> = on.par_iter().map(|v| mean(&on.iter().copied().filter(|i| len(sub(at(*i as usize), at(*v as usize))) < 0.03).collect::<Vec<_>>())).collect();
+    let mut from: Vec<Option<u32>> = vec![None; far.len()];
+    on.iter().enumerate().for_each(|(k, v)| from[*v as usize] = Some(k as u32));
+    let mut order: Vec<u32> = (0..far.len() as u32).filter(|v| far[*v as usize] < wide).collect();
+    order.sort_by(|a, b| far[*a as usize].total_cmp(&far[*b as usize]).then(a.cmp(b)));
+    for v in &order {
+        if from[*v as usize].is_some() { continue }
+        from[*v as usize] = near[*v as usize].iter().filter(|i| from[**i as usize].is_some()).min_by(|a, b| (far[**a as usize] + len(sub(at(**a as usize), at(*v as usize)))).total_cmp(&(far[**b as usize] + len(sub(at(**b as usize), at(*v as usize)))))).and_then(|i| from[*i as usize]);
+    }
+    own.iter().enumerate().map(|(v, w)| {
+        let Some(k) = from[v].filter(|_| far[v] < wide) else { return w.clone() };
+        let t = far[v] / wide;
+        let s = w.iter().map(|x| x.1).sum::<f32>().max(1e-9);
+        let mut out: Weights = w.iter().map(|(b, x)| (*b, x / s * t)).collect();
+        for (b, x) in &mid[k as usize] { match out.iter_mut().find(|o| o.0 == *b) { Some(o) => o.1 += x * (1. - t), None => out.push((*b, x * (1. - t))) } }
+        out
+    }).collect()
+}
 
 /// How far each point is from where what is under it goes over from one limb to the next at once, along the cloth, up to a little over `wide`.
 fn from_hole(sewn: &Sewn, near: &[Vec<u32>], own: &[Weights], wide: f32) -> Vec<f32> {
     let share = |w: &Weights, b: u16| w.iter().find(|x| x.0 == b).map_or(0., |x| x.1);
     let all = |w: &Weights| w.iter().map(|x| x.1).sum::<f32>().max(1e-9);
     let jump = |a: &Weights, b: &Weights| { let (s, t) = (all(a), all(b)); a.iter().map(|x| (x.1 / s - share(b, x.0) / t).max(0.)).sum::<f32>() };
+    along(sewn, near, (0..near.len()).map(|v| near[v].iter().any(|i| sewn.points[*i as usize].1 != sewn.points[v].1 || jump(&own[v], &own[*i as usize]) > 0.4)).collect(), wide)
+}
+
+/// How far along the cloth each point is from any of these, up to a little over `wide`.
+fn along(sewn: &Sewn, near: &[Vec<u32>], from: Vec<bool>, wide: f32) -> Vec<f32> {
     let at = |v: usize| sewn.points[v].0;
-    let mut far: Vec<f32> = (0..near.len()).map(|v| if near[v].iter().any(|i| sewn.points[*i as usize].1 != sewn.points[v].1 || jump(&own[v], &own[*i as usize]) > 0.4) { 0. } else { f32::MAX }).collect();
-    for _ in 0..40 {
+    let mut far: Vec<f32> = from.into_iter().map(|f| if f { 0. } else { f32::MAX }).collect();
+    for _ in 0..90 {
         let next: Vec<f32> = (0..far.len()).into_par_iter().with_min_len(512).map(|v| near[v].iter().map(|i| far[*i as usize]).zip(&near[v]).filter(|x| x.0 < wide).map(|(d, i)| d + len(sub(at(v), at(*i as usize)))).fold(far[v], f32::min)).collect();
         if next == far { break }
         far = next;

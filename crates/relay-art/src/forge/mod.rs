@@ -3,10 +3,13 @@
 
 pub mod blade;
 pub mod carry;
+pub mod charm;
 pub mod fasten;
 pub mod fit;
 pub mod gauge;
+pub mod hat;
 pub mod helm;
+pub mod horned;
 pub mod join;
 pub mod lash;
 pub mod light;
@@ -30,6 +33,10 @@ pub enum Thing {
     Gauge(gauge::Gauge),
     Carry(carry::Carry),
     Strap(Box<lash::Lash>),
+    Blade(Box<horned::Blade>),
+    Cluster(horned::Cluster),
+    Wing(horned::Wing),
+    Charm(charm::Charm),
 }
 
 /// The part of it that is of one stuff.
@@ -47,8 +54,12 @@ impl Thing {
         const SWORD: [&str; 5] = ["Blade", "Steel", "Grip", "Wire", "Brass"];
         match self {
             Thing::Fitting(f) => ["Iron", "Brass"].into_iter().zip(f.parts()).collect(),
+            Thing::Blade(b) => horned::MATS.iter().copied().zip(b.parts()).collect(),
+            Thing::Wing(w) => horned::MATS.iter().copied().zip(w.parts()).collect(),
+            Thing::Cluster(c) => horned::MATS.iter().copied().zip(c.parts()).collect(),
             Thing::Carry(c) => c.mats().iter().copied().zip(c.parts()).collect(),
             Thing::Strap(s) => LASH.into_iter().zip(s.parts()).collect(),
+            Thing::Charm(c) => c.mats().iter().copied().zip(c.parts()).collect(),
             Thing::Gauge(g) => g.mats().iter().copied().zip(g.parts()).collect(),
             Thing::Sword(s) => SWORD.into_iter().zip(s.parts()).collect(),
             Thing::Scabbard(s) => {
@@ -65,9 +76,9 @@ impl Thing {
     /// Its stuffs, those there is anything of, each by its number.
     pub fn mats(&self) -> Vec<(u8, &'static str)> {
         let wire = |s: &blade::Sword| s.wrap == "wire";
-        let all: &[&'static str] = match self { Thing::Fitting(_) => &["Iron", "Brass"], Thing::Gauge(g) => g.mats(), Thing::Carry(c) => c.mats(), Thing::Strap(_) => &LASH, Thing::Sword(_) => &["Blade", "Steel", "Grip", "Wire", "Brass"], Thing::Scabbard(_) => &["Scabbard", "Brass", "Strap", "Thread", "Blade", "Steel", "Grip", "Wire"] };
+        let all: &[&'static str] = match self { Thing::Fitting(_) => &["Iron", "Brass"], Thing::Blade(_) | Thing::Wing(_) => &horned::MATS[..1], Thing::Cluster(c) => c.mats(), Thing::Charm(c) => c.mats(), Thing::Gauge(g) => g.mats(), Thing::Carry(c) => c.mats(), Thing::Strap(_) => &LASH, Thing::Sword(_) => &["Blade", "Steel", "Grip", "Wire", "Brass"], Thing::Scabbard(_) => &["Scabbard", "Brass", "Strap", "Thread", "Blade", "Steel", "Grip", "Wire"] };
         let there = |n: &str| match self {
-            Thing::Fitting(_) | Thing::Gauge(_) | Thing::Carry(_) => true,
+            Thing::Fitting(_) | Thing::Gauge(_) | Thing::Carry(_) | Thing::Blade(_) | Thing::Wing(_) | Thing::Cluster(_) | Thing::Charm(_) => true,
             Thing::Strap(s) => match n { "Brass" => s.ends == "rivets" || s.buckle.is_some(), "Thread" => s.sewn || s.ends == "loops", _ => true },
             Thing::Sword(s) => n != "Wire" || wire(s),
             Thing::Scabbard(c) => match n { "Strap" => c.hang != "none", "Thread" => c.hang == "hanger", "Blade" | "Steel" | "Grip" => c.holds, "Wire" => c.holds && wire(&c.sword), _ => true },
@@ -76,7 +87,7 @@ impl Thing {
     }
 
     /// What it is called where it hangs from a belt; none if it does not.
-    pub fn hangs(&self) -> Option<&'static str> { match self { Thing::Scabbard(c) if c.hang != "none" => Some("scabbard"), Thing::Carry(c) => Some(c.hangs()), _ => None } }
+    pub fn hangs(&self) -> Option<&'static str> { match self { Thing::Scabbard(c) if c.hang != "none" => Some("scabbard"), Thing::Carry(c) => Some(c.hangs()), Thing::Charm(c) => charm::KINDS.iter().copied().find(|k| *k == c.kind), _ => None } }
 }
 
 pub fn make(f: &Forged) -> Result<Mesh, String> {
@@ -109,6 +120,7 @@ pub fn tied(s: &Shape) -> Option<&tie::Tie> {
 
 /// What a part of one is like when its recipe says nothing of its stuff.
 pub fn like(s: &Shape) -> Option<&'static str> {
+    if let Shape::Solid(b) = s { if let Solid::Model(o) = &**b { if let crate::model::Op::Hat(h) = &**o { return match &h.with { Some((w, _)) => like(w), None => (h.part == 3).then_some("gem") } } } }
     let name = match forged(s) { Some(f) => f.what.mats().iter().find(|m| m.0 == f.part)?.1, None => { let t = tied(s)?; t.what.mats().get(t.part as usize)? } };
-    Some(match name { "Blade" | "Steel" => "steel", "Iron" => "iron", "Brass" | "Wire" => "brass", "Thread" => "linen", "Case" | "Knob" => "bakelite", "Face" | "White" => "enamel", "Ink" | "Needle" => "ink", "Glass" => "glass", "Wood" => "wood", "Feather" => "feather", _ => "leather" })
+    Some(match name { "Blade" | "Steel" => "steel", "Iron" => "iron", "Brass" | "Wire" => "brass", "Thread" => "linen", "Case" | "Knob" => "bakelite", "Face" | "White" => "enamel", "Ink" | "Needle" => "ink", "Glass" => "glass", "Wood" => "wood", "Metal" => "bronze", "Gem" => "gem", "Bead" => "lacquer", "Feather" => "feather", _ => "leather" })
 }

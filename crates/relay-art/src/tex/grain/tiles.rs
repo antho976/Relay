@@ -4,12 +4,19 @@ use super::plot::{dome, each, ease, weave, Plane, Plot, Strokes, Weave, MM};
 
 /// Several planes as one, pixel by pixel.
 macro_rules! put {
+    // Stronger or weaker than it was drawn, all of it alike.
+    ($p:ident, $by:literal, |$i:ident| $h:expr, $tone:expr, $rough:expr) => { put!($p, |$i| $by * ($h), $by * ($tone), $rough) };
     ($p:ident, |$i:ident| $h:expr, $tone:expr, $rough:expr) => {{
         let h = each(|$i| $h);
         let tone = each(|$i| $tone);
         let rough = each(|$i| { let _ = $i; $rough });
         ($p.h, $p.tone, $p.rough) = (h, tone, rough);
     }};
+}
+
+/// The whole tile `by` times as strong as it was drawn.
+fn stronger(p: &mut Plot, by: f32) {
+    p.h.iter_mut().chain(p.tone.iter_mut()).for_each(|x| *x *= by);
 }
 
 fn lines(n: usize, long: [f32; 2], wide: [f32; 2], lean: f32, salt: u32) -> Strokes {
@@ -35,6 +42,7 @@ pub fn oak(p: &mut Plot) {
     put!(p, |i| -0.10 * MM * pores[i] - 0.03 * MM * small[i] + 0.0055 * MM * fibre[i] + 0.004 * MM * wool[i],
         -0.42 * pores[i] - 0.18 * small[i] + 0.13 * rays[i] + 0.060 * fibre[i] + 0.025 * wool[i] + 0.05 * bands[i].clamp(-1., 1.),
         0.16 * pores[i] + 0.05 * small[i] - 0.07 * rays[i] + 0.030 * fibre[i]);
+    stronger(p, 1.7);
 }
 
 pub fn fine_wood(p: &mut Plot) {
@@ -44,6 +52,7 @@ pub fn fine_wood(p: &mut Plot) {
     let ribbon = p.cloud([26. * MM, 2.4 * MM], 3, 0.6, 0.4, 6);
     put!(p, |i| -0.07 * MM * pores[i] + 0.0035 * MM * fibre[i],
         -0.38 * pores[i] + 0.055 * fibre[i] + 0.05 * ribbon[i], 0.14 * pores[i] + 0.03 * fibre[i] - 0.03 * ribbon[i]);
+    stronger(p, 1.7);
 }
 
 pub fn pine(p: &mut Plot) {
@@ -55,6 +64,7 @@ pub fn pine(p: &mut Plot) {
     let torn = p.strokes(lines(460, [0.8, 5.], [0.05, 0.15], 0.03, 9), None);
     put!(p, |i| 0.0045 * MM * fibre[i] + 0.006 * MM * hard[i].max(0.) - 0.03 * MM * torn[i],
         0.055 * fibre[i] - 0.030 * hard[i] - 0.24 * resin[i] - 0.13 * torn[i], 0.035 * fibre[i] - 0.03 * hard[i] + 0.10 * torn[i]);
+    stronger(p, 1.7);
 }
 
 pub fn weathered_wood(p: &mut Plot) {
@@ -64,6 +74,7 @@ pub fn weathered_wood(p: &mut Plot) {
     let checks = p.strokes(lines(520, [4., 30.], [0.12, 0.55], 0.02, 3), None);
     put!(p, |i| 0.055 * MM * ridge[i] + 0.010 * MM * fibre[i] - 0.30 * MM * checks[i],
         0.085 * ridge[i] + 0.055 * fibre[i] - 0.55 * checks[i], 0.04 * fibre[i] + 0.12 * checks[i]);
+    stronger(p, 1.6);
 }
 
 pub fn endgrain(p: &mut Plot) {
@@ -109,7 +120,7 @@ pub fn polished(p: &mut Plot) {
     let nicks = p.pits(90, [0.12 * MM, 0.45 * MM], 4);
     let soft = p.cloud([2.2 * MM, 2.2 * MM], 3, 0.55, 0.3, 5);
     put!(p, |i| -0.0055 * MM * hair[i] - 0.002 * MM * fine[i] - 0.030 * MM * nicks[i] + 0.0042 * MM * soft[i],
-        0.022 * hair[i] - 0.22 * nicks[i] + 0.008 * haze[i], 0.07 * hair[i] + 0.035 * fine[i] + 0.12 * nicks[i] + 0.022 * haze[i]);
+        0.022 * hair[i] - 0.22 * nicks[i] + 0.008 * haze[i], 0.05 * hair[i] + 0.025 * fine[i] + 0.12 * nicks[i] + 0.009 * haze[i]);
 }
 
 pub fn forged(p: &mut Plot) {
@@ -134,13 +145,14 @@ pub fn cast(p: &mut Plot) {
 }
 
 pub fn tarnish(p: &mut Plot) {
-    // Old brass and bronze: a film gone in specks and small stains, hairlines bright through it.
+    // Old brass and bronze: a film gone in specks and small stains, hairlines bright through it. Its cloud hardly touches the
+    // shine: off a highlight a metal is as bright as its roughness to the fourth, and a faint cloud there is camouflage.
     let film = p.cloud([2.6 * MM, 2.6 * MM], 6, 0.72, 0.25, 1);
     let specks = p.pits(2600, [0.07 * MM, 0.30 * MM], 2);
     let hair = hairs(p, 700, 10., 3);
     let soft = p.cloud([1.7 * MM, 1.7 * MM], 3, 0.55, 0.3, 5);
     put!(p, |i| 0.0065 * MM * soft[i] - 0.014 * MM * specks[i] - 0.006 * MM * hair[i],
-        0.036 * film[i] - 0.26 * specks[i] + 0.12 * hair[i], -0.045 * film[i] + 0.17 * specks[i] - 0.06 * hair[i]);
+        0.030 * film[i] - 0.26 * specks[i] + 0.10 * hair[i], -0.010 * film[i] + 0.15 * specks[i] - 0.03 * hair[i]);
 }
 
 pub fn rust(p: &mut Plot) {
@@ -174,15 +186,15 @@ pub fn leather(p: &mut Plot) {
     // Pebbles of the hide, no two alike, with creases round them, finer lines on them and pores.
     let a = p.cloud([3.2 * MM, 3.2 * MM], 2, 0.45, 0., 1);
     let b = p.cloud([3.2 * MM, 3.2 * MM], 2, 0.45, 0., 2);
-    let big = p.cells([1.55 * MM, 1.20 * MM], Some((&a, &b, 0.42)), 3);
-    let small = p.cells([0.62 * MM, 0.50 * MM], Some((&b, &a, 0.40)), 4);
+    let big = p.cells([1.00 * MM, 0.78 * MM], Some((&a, &b, 0.28)), 3);
+    let small = p.cells([0.44 * MM, 0.36 * MM], Some((&b, &a, 0.28)), 4);
     let pores = p.pits(700, [0.10 * MM, 0.24 * MM], 5);
     let folds = p.strokes(Strokes { bend: 0.10, ..lines(130, [2.5, 9.], [0.14, 0.34], 0.8, 6) }, None);
     let grit = p.cloud([0.30 * MM, 0.30 * MM], 3, 0.7, 0., 7);
     let crease = each(|i| ease(0., 0.42, big[i][1]));
     let line = each(|i| ease(0., 0.30, small[i][1]));
-    put!(p, |i| 0.115 * MM * crease[i] * (0.75 + 0.5 * big[i][2]) + 0.020 * MM * line[i] + 0.018 * MM * a[i] - 0.06 * MM * pores[i] - 0.09 * MM * folds[i] + 0.0035 * MM * grit[i],
-        0.24 * (crease[i] - 0.8) + 0.05 * (line[i] - 0.8) + 0.06 * (big[i][2] - 0.5) - 0.16 * pores[i] - 0.12 * folds[i] + 0.015 * grit[i],
+    put!(p, |i| 0.078 * MM * crease[i] * (0.75 + 0.5 * big[i][2]) + 0.020 * MM * line[i] + 0.018 * MM * a[i] - 0.06 * MM * pores[i] - 0.09 * MM * folds[i] + 0.0035 * MM * grit[i],
+        0.17 * (crease[i] - 0.8) + 0.05 * (line[i] - 0.8) + 0.06 * (big[i][2] - 0.5) - 0.16 * pores[i] - 0.12 * folds[i] + 0.015 * grit[i],
         -0.17 * (crease[i] - 0.8) - 0.05 * (line[i] - 0.8) + 0.10 * pores[i] + 0.025 * grit[i]);
 }
 
@@ -205,32 +217,38 @@ pub fn linen(p: &mut Plot) {
     // Threads thick and thin, a little apart.
     weave(p, &Weave { n: [80, 80], up: &|i, j| (i + j) % 2 == 0, fill: [0.92, 0.95], deep: 0.17 * MM, wild: 1., twist: 0.5, fibre: 1., warp: 0.02 });
     fuzz(p, 500, 3., 0.8);
+    stronger(p, 1.6);
 }
 
 pub fn cotton(p: &mut Plot) {
     weave(p, &Weave { n: [96, 96], up: &|i, j| (i + j) % 2 == 0, fill: [1.0, 1.02], deep: 0.10 * MM, wild: 0.45, twist: 0.8, fibre: 0.9, warp: 0.01 });
     fuzz(p, 420, 1.8, 0.6);
+    stronger(p, 1.6);
 }
 
 pub fn canvas(p: &mut Plot) {
     weave(p, &Weave { n: [44, 44], up: &|i, j| (i + j) % 2 == 0, fill: [1.0, 1.04], deep: 0.30 * MM, wild: 0.65, twist: 0.9, fibre: 1.1, warp: 0.01 });
     fuzz(p, 420, 3., 1.);
+    stronger(p, 1.6);
 }
 
 pub fn twill(p: &mut Plot) {
     weave(p, &Weave { n: [84, 84], up: &|i, j| (i + j) % 4 < 2, fill: [1.04, 1.0], deep: 0.13 * MM, wild: 0.4, twist: 0.7, fibre: 0.9, warp: 0.02 });
     fuzz(p, 300, 2., 0.6);
+    stronger(p, 1.6);
 }
 
 pub fn denim(p: &mut Plot) {
     // Three over, one under: dyed warp, and the white weft seen between.
     weave(p, &Weave { n: [72, 81], up: &|i, j| (i + j) % 3 != 0, fill: [1.06, 0.98], deep: 0.19 * MM, wild: 0.7, twist: 0.6, fibre: 1.1, warp: -0.17 });
     fuzz(p, 420, 2.4, 1.);
+    stronger(p, 1.6);
 }
 
 pub fn wool(p: &mut Plot) {
     weave(p, &Weave { n: [44, 44], up: &|i, j| (i + j) % 4 < 2, fill: [1.15, 1.12], deep: 0.24 * MM, wild: 0.9, twist: 0.8, fibre: 1.5, warp: 0.02 });
     fuzz(p, 5200, 5., 1.5);
+    stronger(p, 1.6);
 }
 
 pub fn felt(p: &mut Plot) {
@@ -391,8 +409,10 @@ pub fn limestone(p: &mut Plot) {
     let grain = p.cells([0.62 * MM, 0.62 * MM], Some((&a, &b, 0.16)), 3);
     let shell = p.strokes(Strokes { bend: 0.22, ..lines(260, [0.8, 3.2], [0.12, 0.34], 9., 4) }, None);
     let holes = p.pits(520, [0.18 * MM, 0.8 * MM], 5);
+    let large = p.pits(11, [0.7 * MM, 2.2 * MM], 7);
+    let holes = each(|i| holes[i].max(large[i]));
     let dust = p.cloud([0.3 * MM, 0.3 * MM], 2, 0.8, 0., 6);
-    put!(p, |i| 0.050 * MM * (1. - grain[i][0]) * (0.4 + grain[i][2]) + 0.034 * MM * a[i] + 0.03 * MM * shell[i] - 0.20 * MM * holes[i] + 0.006 * MM * dust[i],
+    put!(p, 1.9, |i| 0.050 * MM * (1. - grain[i][0]) * (0.4 + grain[i][2]) + 0.034 * MM * a[i] + 0.03 * MM * shell[i] - 0.20 * MM * holes[i] + 0.006 * MM * dust[i],
         0.11 * (grain[i][2] - 0.5) + 0.10 * (0.5 - grain[i][0]) + 0.045 * a[i] + 0.12 * shell[i] - 0.34 * holes[i] + 0.03 * dust[i], 0.03 * b[i] - 0.10 * shell[i]);
 }
 
@@ -401,7 +421,7 @@ pub fn sandstone(p: &mut Plot) {
     let a = p.cloud([2. * MM, 1.2 * MM], 5, 0.7, 0.4, 1);
     let grain = p.cells([0.36 * MM, 0.36 * MM], None, 3);
     let holes = p.pits(700, [0.2 * MM, 0.55 * MM], 5);
-    put!(p, |i| 0.085 * MM * dome(grain[i][0] * 1.15) * (0.55 + 0.6 * grain[i][2]) + 0.034 * MM * a[i] - 0.13 * MM * holes[i],
+    put!(p, 1.7, |i| 0.085 * MM * dome(grain[i][0] * 1.15) * (0.55 + 0.6 * grain[i][2]) + 0.034 * MM * a[i] - 0.13 * MM * holes[i],
         0.26 * (grain[i][2] - 0.5) + 0.16 * (0.45 - grain[i][0]) + 0.04 * a[i] - 0.26 * holes[i], if grain[i][2] > 0.93 { -0.34 } else { 0.03 * a[i] });
 }
 
@@ -409,12 +429,12 @@ pub fn granite(p: &mut Plot) {
     // Crystals broken across: each a small flat face of its own lean, mica bright among them.
     let a = p.cloud([1.8 * MM, 1.8 * MM], 4, 0.65, 0.3, 1);
     let b = p.cloud([1.8 * MM, 1.8 * MM], 4, 0.65, 0.3, 2);
-    let big = p.cells([1.9 * MM, 1.9 * MM], Some((&a, &b, 0.18)), 3);
-    let small = p.cells([0.62 * MM, 0.62 * MM], Some((&b, &a, 0.18)), 4);
+    let big = p.cells([2.7 * MM, 2.7 * MM], Some((&a, &b, 0.18)), 3);
+    let small = p.cells([0.95 * MM, 0.95 * MM], Some((&b, &a, 0.18)), 4);
     let grit = p.cloud([0.35 * MM, 0.35 * MM], 3, 0.75, 0., 5);
-    let mica = each(|i| if small[i][2] > 0.92 { ease(0., 0.2, small[i][1]) } else { 0. });
-    put!(p, |i| 0.050 * MM * big[i][0] * (big[i][2] - 0.5) * 2. + 0.030 * MM * small[i][0] * (small[i][2] - 0.3) + 0.016 * MM * ease(0., 0.12, big[i][1]) + 0.008 * MM * grit[i],
-        0.13 * (big[i][2] - 0.5) + 0.12 * (small[i][2] - 0.5) + 0.06 * (ease(0., 0.12, big[i][1]) - 0.9) - 0.16 * mica[i] + 0.02 * grit[i], 0.12 * (big[i][2] - 0.5) - 0.34 * mica[i] + 0.02 * grit[i]);
+    let mica = each(|i| if small[i][2] > 0.86 { ease(0., 0.12, small[i][1]) } else { 0. });
+    put!(p, 1.6, |i| 0.050 * MM * big[i][0] * (big[i][2] - 0.5) * 2. + 0.030 * MM * small[i][0] * (small[i][2] - 0.3) + 0.016 * MM * ease(0., 0.12, big[i][1]) + 0.008 * MM * grit[i],
+        0.24 * (big[i][2] - 0.5) + 0.15 * (small[i][2] - 0.5) + 0.06 * (ease(0., 0.12, big[i][1]) - 0.9) - 0.30 * mica[i] + 0.02 * grit[i], 0.12 * (big[i][2] - 0.5) - 0.34 * mica[i] + 0.02 * grit[i]);
 }
 
 pub fn marble(p: &mut Plot) {
@@ -435,7 +455,7 @@ pub fn slate(p: &mut Plot) {
     let silk = p.cloud([2.6 * MM, 0.34 * MM], 4, 0.7, 0.2, 2);
     let grit = p.cloud([0.3 * MM, 0.3 * MM], 2, 0.8, 0., 3);
     let hair = hairs(p, 160, 7., 4);
-    put!(p, |i| 0.055 * MM * steps[i] + 0.006 * MM * silk[i] + 0.004 * MM * grit[i],
+    put!(p, 1.5, |i| 0.055 * MM * steps[i] + 0.006 * MM * silk[i] + 0.004 * MM * grit[i],
         0.055 * ((steps[i] * 0.37).fract().abs() - 0.5) + 0.035 * silk[i] + 0.02 * grit[i] + 0.12 * hair[i], -0.05 * silk[i] + 0.05 * hair[i]);
 }
 
@@ -446,7 +466,7 @@ pub fn concrete(p: &mut Plot) {
     let holes = p.pits(240, [0.3 * MM, 1.6 * MM], 3);
     let round = each(|i| ease(0., 0.35, holes[i]));
     let cracks = p.strokes(Strokes { bend: 0.12, ..lines(14, [8., 20.], [0.05, 0.12], 9., 4) }, None);
-    put!(p, |i| 0.026 * MM * a[i] + if sand[i][2] > 0.55 { 0.05 * MM * dome(sand[i][0] * 1.5) } else { 0. } - 0.24 * MM * round[i] - 0.05 * MM * cracks[i],
+    put!(p, 1.7, |i| 0.026 * MM * a[i] + if sand[i][2] > 0.55 { 0.05 * MM * dome(sand[i][0] * 1.5) } else { 0. } - 0.24 * MM * round[i] - 0.05 * MM * cracks[i],
         0.050 * a[i] + if sand[i][2] > 0.55 { 0.20 * (sand[i][2] - 0.78) * dome(sand[i][0] * 1.5) } else { 0. } - 0.28 * round[i] - 0.26 * cracks[i], 0.03 * a[i] + 0.06 * round[i]);
 }
 
@@ -456,7 +476,7 @@ pub fn plaster(p: &mut Plot) {
     let sand = p.cloud([0.42 * MM, 0.42 * MM], 3, 0.78, 0.2, 2);
     let drag = p.strokes(Strokes { bend: 0.06, ..lines(300, [2., 12.], [0.08, 0.28], 0.8, 3) }, None);
     let holes = p.pits(330, [0.12 * MM, 0.5 * MM], 4);
-    put!(p, |i| 0.020 * MM * sweep[i] + 0.012 * MM * sand[i] - 0.04 * MM * drag[i] - 0.12 * MM * holes[i],
+    put!(p, 1.4, |i| 0.020 * MM * sweep[i] + 0.012 * MM * sand[i] - 0.04 * MM * drag[i] - 0.12 * MM * holes[i],
         0.014 * sweep[i] + 0.036 * sand[i] - 0.05 * drag[i] - 0.22 * holes[i], -0.03 * sweep[i] + 0.02 * sand[i]);
 }
 
@@ -466,7 +486,7 @@ pub fn brick(p: &mut Plot) {
     let torn = p.strokes(Strokes { bend: 0.04, ..lines(420, [1.2, 9.], [0.14, 0.5], 0.10, 2) }, None);
     let holes = p.pits(620, [0.18 * MM, 0.8 * MM], 3);
     let sand = p.cells([0.6 * MM, 0.6 * MM], None, 4);
-    put!(p, |i| 0.050 * MM * a[i] - 0.10 * MM * torn[i] - 0.24 * MM * holes[i] + if sand[i][2] > 0.8 { 0.07 * MM * dome(sand[i][0] * 1.6) } else { 0. },
+    put!(p, 1.5, |i| 0.050 * MM * a[i] - 0.10 * MM * torn[i] - 0.24 * MM * holes[i] + if sand[i][2] > 0.8 { 0.07 * MM * dome(sand[i][0] * 1.6) } else { 0. },
         0.060 * a[i] - 0.09 * torn[i] - 0.28 * holes[i] + if sand[i][2] > 0.8 { (if sand[i][2] > 0.92 { 0.30 } else { -0.30 }) * dome(sand[i][0] * 1.6) } else { 0. }, 0.);
 }
 
@@ -508,6 +528,17 @@ pub fn paint(p: &mut Plot) {
     let haze = p.cloud([3.4 * MM, 3.4 * MM], 5, 0.68, 0.5, 5);
     put!(p, |i| 0.0085 * MM * brush[i] + 0.0075 * MM * peel[i] + 0.035 * MM * dust[i] - 0.004 * MM * hair[i],
         0.016 * brush[i] + 0.010 * haze[i] + 0.05 * hair[i], 0.025 * haze[i] + 0.09 * hair[i] - 0.015 * brush[i]);
+}
+
+pub fn sprayed(p: &mut Plot) {
+    // Blown on: it drew together in shallow dimples as it dried, the last of the mist dry on top, dust caught in it.
+    let peel = p.cloud([1.7 * MM, 1.7 * MM], 2, 0.4, 0.2, 1);
+    let mist = p.cloud([0.24 * MM, 0.24 * MM], 2, 0.6, 0., 2);
+    let dust = p.pits(110, [0.10 * MM, 0.26 * MM], 3);
+    let hair = hairs(p, 240, 9., 4);
+    let haze = p.cloud([3.4 * MM, 3.4 * MM], 5, 0.68, 0.5, 5);
+    put!(p, |i| 0.0095 * MM * peel[i] + 0.0022 * MM * mist[i] + 0.03 * MM * dust[i] - 0.004 * MM * hair[i],
+        0.008 * haze[i] + 0.006 * mist[i] + 0.05 * hair[i], 0.025 * haze[i] + 0.02 * mist[i] + 0.09 * hair[i]);
 }
 
 pub fn plastic(p: &mut Plot) {

@@ -635,10 +635,11 @@ fn at<'v>(b: &Bound<'v>, p: Vec<D3>, heap: Heap<'v>) -> anyhow::Result<Line> {
 pub fn paths(builder: &mut GlobalsBuilder) {
     /// A smooth line through points.
     fn spline<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, heap: Heap<'v>) -> anyhow::Result<Line> {
-        let b = bind("path.spline", &["pts", "n", "closed"], 1, &args.items, &kwargs)?;
+        let b = bind("path.spline", &["pts", "n", "closed", "fair"], 1, &args.items, &kwargs)?;
         let (p, closed) = (path_arg(&b, "pts", heap)?, b.bool("closed", false)?);
         let n = b.uint("n", (p.len() as u32 * 8).clamp(16, 4096), 1)? as usize;
-        Ok(told(curve::even(&curve::spline(&p, closed, (n * 4 / p.len()).clamp(8, 64)), n, closed)))
+        let line = if b.bool("fair", false)? { curve::fair } else { curve::spline };
+        Ok(told(curve::even(&line(&p, closed, (n * 4 / p.len()).clamp(8, 64)), n, closed)))
     }
 
     /// A part of a circle in xy from `a0` to `a1` degrees.

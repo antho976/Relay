@@ -43,7 +43,7 @@ fn tied(what: Line, on: crate::recipe::Shape) -> KitValue {
     KitValue { parts: what.mats().iter().enumerate().map(|(i, n)| (n.to_string(), made(Op::Tied(Tie { what: what.clone(), on: on.clone(), part: i as u8 })))).collect(), plumb: None }
 }
 
-fn one_of(b: &Bound, name: &str, usual: &str, all: &[&str]) -> anyhow::Result<String> {
+pub(crate) fn one_of(b: &Bound, name: &str, usual: &str, all: &[&str]) -> anyhow::Result<String> {
     let v = b.string(name, usual)?;
     if all.contains(&v.as_str()) { return Ok(v) }
     anyhow::bail!("{} is one of {}, not {v:?}{}", b.what(name), all.join(", "), nearest(&v, all).map(|n| format!("; did you mean {n:?}?")).unwrap_or_default())

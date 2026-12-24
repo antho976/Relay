@@ -77,12 +77,18 @@ fn coats_bring_their_own_and_words_choose_another() {
     let iron = seen("tex.like('iron', rust=.7, age=.6)");
     assert!(iron.contains(&"rust") && iron.contains(&"forged"), "{iron:?}");
     assert!(!seen("tex.like('iron', rust=0, dirt=0)").contains(&"rust"));
+    // A brush leaves its hairs on a plank; a steel case was sprayed.
+    let (plank, case) = (seen("tex.like('paint', under='wood')"), seen("tex.like('paint', under='steel')"));
+    assert!(plank.contains(&"paint") && !plank.contains(&"sprayed") && case[0] == "sprayed" && !case.contains(&"paint"), "{plank:?} {case:?}");
     // A layer of one's own names one, the same half as strong, or none; and all of it can be left out.
     assert_eq!(seen("[tex.layer(color='#444444', grain='brushed')]"), ["brushed"]);
     assert!(of("[tex.layer(color='#444444')]", "").finished.maps.as_ref().unwrap().get(Kind::Grain).is_none(), "nothing asked for one");
     let (whole, half) = (of("tex.like('leather')", ""), of("tex.like('leather')", ", grain=.5"));
     let strength = |b: &Built| b.finished.maps.as_ref().unwrap().grain.unwrap()[1];
     assert!((strength(&half) / strength(&whole) - 0.5).abs() < 1e-3);
+    // And what it takes on the card is reckoned: a quarter of a byte for each of the set's pixels.
+    let mb = |b: &Built| b.finished.maps.as_ref().unwrap().said.memory_mb;
+    assert!((mb(&whole) - 1.1).abs() < 0.01 && (mb(&of("tex.like('leather')", ", grain=False")) - 1.).abs() < 0.01, "{}", mb(&whole));
     assert!(of("tex.like('leather')", ", grain=False").finished.maps.as_ref().unwrap().get(Kind::Grain).is_none());
 
     let e = refused("a = Asset('SM_T')\na.box((.3, .2, .1), mat='A')\na.texture(mats={'A': [tex.layer(color='#444444', grain='okk')]}).done()");

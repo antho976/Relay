@@ -21,6 +21,7 @@ Copies. s.array(n, step, rot, scale)   n a number, or (nx, ny, nz) with step=(dx
   s.rivets(every=.05, r=.006, inset, side="top", how="dome", head=solid)   along the rims of its flat faces: only the rivets
 Paths (lists of points, for tube, sweep, rope, along ..): path.spline(pts) .arc(r, a0, a1) .circle(r) .helix(r, h, turns)
   .hang(a, b, slack=.1) .even(pts, n | every) .round(pts, r) .length(pts) .svg(d, size)
+  What shines wants path.spline(pts, 48, fair=True) and seg=128: a glass, a bottle, a bell. Else its highlights have a corner at each point
 Along a path. solid.sweep(section, path, size, scale, twist, closed)   section: points (x right, y up), or a name: round square
   diamond hexagon half_round blade strap angle channel tee i_beam rail gutter ogee cove ovolo bead crown skirting architrave step; scale and twist: numbers or lambda t:, so a horn is scale=lambda t: 1 - t
   solid.rope(path, r, strands=3, bound=False)   solid.braid(path, r, strands=3)   solid.chain(path, wire, how="oval"|"round"|"square"|"stud")
@@ -91,6 +92,7 @@ pub enum Op {
     /// A wire or a strap with the joints at its ends.
     Tied(crate::forge::tie::Tie),
     Fasten(crate::forge::fasten::Fasten),
+    Hat(Box<crate::forge::hat::Hat>),
 }
 
 fn places<S: serde::Serializer>(at: &[(u32, Xf)], s: S) -> Result<S::Ok, S::Error> {
@@ -127,6 +129,7 @@ pub fn work(op: &Op, files: &Files) -> Result<Mesh, String> {
         Op::Forged(s) => crate::forge::make(s),
         Op::Tied(s) => crate::forge::tie::make(s, &mesh_of(&s.on, files)?),
         Op::Fasten(s) => crate::forge::fasten::make(s, &mesh_of(&s.a, files)?, &mesh_of(&s.b, files)?),
+        Op::Hat(s) => crate::forge::hat::make(s, files),
     }
 }
 
@@ -163,6 +166,7 @@ pub fn each<'a>(op: &'a Op, f: &mut dyn FnMut(&'a Shape)) {
         Op::Mend(s) => f(&s.of),
         Op::Fit(s) => f(&s.of),
         Op::Trim(s) => f(&s.of),
+        Op::Hat(h) => if let Some((w, _)) = &h.with { f(w) },
         Op::Sweep(_) | Op::Rope(_) | Op::Chain(_) | Op::Thread(_) | Op::Grown(_) | Op::Forged(_) => {}
     }
 }
@@ -241,7 +245,7 @@ pub fn uv_of(s: &Shape) -> Uv {
 fn keeps_uv(op: &Op) -> bool {
     let of = |s: &Shape| uv_of(s) == Uv::Kept || matches!(s, Shape::Tube { .. });
     match op {
-        Op::Sweep(_) | Op::Rope(_) | Op::Chain(_) | Op::Trim(_) | Op::Forged(_) | Op::Fasten(_) | Op::Tied(_) => true,
+        Op::Sweep(_) | Op::Rope(_) | Op::Chain(_) | Op::Trim(_) | Op::Forged(_) | Op::Fasten(_) | Op::Hat(_) | Op::Tied(_) => true,
         Op::Copies { of: s, .. } => s.iter().all(of),
         Op::Scatter(s) => s.of.iter().all(of),
         Op::Studs(s) => of(&s.of),
@@ -259,7 +263,7 @@ pub fn own_sides(s: &Shape) -> bool {
     let Shape::Solid(s) = s else { return false };
     match &**s {
         Solid::Moved { of, .. } => own_sides(of),
-        Solid::Model(o) => match &**o { Op::Grown(_) | Op::Forged(_) | Op::Fasten(_) | Op::Tied(_) => true, Op::Rope(r) => r.seg == 0, Op::Chain(c) => c.seg == 0, _ => false },
+        Solid::Model(o) => match &**o { Op::Grown(_) | Op::Forged(_) | Op::Fasten(_) | Op::Hat(_) | Op::Tied(_) => true, Op::Rope(r) => r.seg == 0, Op::Chain(c) => c.seg == 0, _ => false },
         _ => false,
     }
 }
