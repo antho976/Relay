@@ -135,6 +135,14 @@ fn all_free(o: vec3f, d: vec3f) -> bool {
     return true;
 }
 
+/// Whether the sky is seen from a place, one way of many.
+fn far_up(p: vec3f, at: vec2u, z: f32) -> f32 {
+    let a = 6.2831853 * fract(f32(at.x) * 0.381966 + f32(at.y) * 0.2451223 + z * 0.618034);
+    let h = 0.45 + 0.5 * fract(f32(at.x) * 0.5698403 + f32(at.y) * 0.7548777 + z * 0.4142136);
+    let r = sqrt(1. - h * h);
+    return select(0., 1., all_free(p, vec3f(cos(a) * r, sin(a) * r, h)));
+}
+
 /// Goes down a column of the net, once for all rays that come by it.
 @compute @workgroup_size(64)
 fn far_down(@builtin(global_invocation_id) id: vec3u) {
@@ -168,6 +176,8 @@ fn far_down(@builtin(global_invocation_id) id: vec3u) {
     var lb = vec3f(0.);
     var tb = 1.;
     var lit_ = 1.;
+    var open_ = 1.;
+    if rays > 0. { open_ = (far_up(from_, at, 0.5) + far_up(from_, at, 1.5) + far_up(from_, at, 2.5) + far_up(from_, at, 3.5)) / 4.; }
     let first = heap[w + 3u];
     let second = first + across * (n.z + 1u);
     rooms[first + i] = vec4f(0., 0., 0., 1.);
@@ -182,15 +192,19 @@ fn far_down(@builtin(global_invocation_id) id: vec3u) {
         if rays > 0. {
             // One look a place is rough: what was found before it counts too.
             lit_ = lit_ * 0.45 + select(0., 0.55, way.z > 0. && all_free(q, way));
+            open_ = open_ * 0.75 + far_up(q, at, f32(z)) * 0.25;
         }
+        let sky_ = 1. - rays * (1. - open_);
         let sun = 1. - rays * (1. - lit_);
         // Clean air is thinner higher up, as slowly as hills are high.
         let c0 = clean * exp(-max(q.z - f(w + 7u), 0.) / 1400.);
         let m = far_low(q) + far_spray(q);
         let deep = 1. - exp(-on * clean);
         // Near by it is blue, far off it is the sky's own edge.
-        let some = (blue * (1. - deep) + edge * deep) * (0.42 + 0.58 * sun);
-        let whole = (f3(w + 20u) * (sun * on_ahead * 0.92) + f3(w + 24u) * 0.86) * f3(w + 28u);
+        let some = (blue * (1. - deep) + edge * deep) * ((0.42 + 0.58 * sun) * (0.25 + 0.75 * sky_));
+        // Under leaves it has what comes through them and off the ground.
+        let leaf = vec3f(0.92, 1., 0.55) * (1. - sky_);
+        let whole = (f3(w + 20u) * (sun * on_ahead * 0.92 + 0.012 * leaf) + f3(w + 24u) * (0.86 * sky_ + 0.17 * leaf)) * f3(w + 28u);
         let by = c0 * vec3f(0.78, 1., 1.42);
         let e = by + m;
         let gone = 1. - exp(-e * go);

@@ -154,6 +154,12 @@ class Bodies(object):
         else:
             self.by.add_capsule_to_body(self.asset, at, place, turn, *want["size"])
         self.by.set_body_mass_override(self.asset, at, want["kg"])
+        if vec(self.by.get_body_inertia_tensor_scale(self.asset, at)) == (1.0, 1.0, 1.0):  # else a person's own
+            # A slim limb is turned by the push at its joint past where the solver's sums of that step hold, and under a
+            # body's weight an arm rests there. More steps would hold it too, but the component writes its own count over an
+            # asset's (SkeletalMeshComponentPhysics.cpp:1044). Of some 250 falls each, the farthest at rest is 5.8 degrees past
+            # its limit with 1, 3.6 with 2 and 2.1 with 3. With 5 it is 1.3, and limbs swing a quarter slower.
+            self.by.set_body_inertia_tensor_scale(self.asset, at, unreal.Vector(3.0, 3.0, 3.0))
 
     def joint(self, bone, on):
         at = self.joints().get((bone, on))

@@ -169,6 +169,14 @@ impl Body<'_> {
         all.into_iter().min_by(|a, b| far(*a).total_cmp(&far(*b))).unwrap_or(Part::Trunk)
     }
 
+    /// What is no farther than this from the middle of the neck.
+    fn throat(&self, far: f64) -> Bvh {
+        let (l, m) = (self.line(Part::Neck), self.f.mesh.triangulate());
+        let k = if l.len() > 1 { len(sub(l[1], l[0])) / 0.12 } else { 1. };
+        let near = |p: V| l.len() < 2 || { let w = unit(sub(l[1], l[0])); let d = sub(p, l[0]); len(sub(d, mul(w, dot(d, w)))) < far * k.clamp(0.5, 2.) };
+        Bvh::new(m.tris().map(|t| t.map(|v| m.positions[v as usize])).filter(|t| t.iter().all(|p| near(wide(*p)))).collect())
+    }
+
     /// The skin of a part and all that is worn on it. Of the trunk, without the arms past the shoulder: hands
     /// hang beside the hips.
     fn skin(&self, p: Part, arms: bool) -> Bvh {
@@ -764,7 +772,9 @@ pub fn sewn(f: &Fall, files: &Files) -> Result<Fallen, String> {
             let middle = mul(l.iter().fold([0.; 3], |a, p| add(a, [p[0], p[1], p[2]])), 1. / l.len() as f64);
             let part = body.part(middle);
             let reach = if matches!(part, Part::Trunk) { 1. } else { 0.3 };
-            let skin = body.skin(part, false);
+            let mut skin = body.skin(part, false);
+            // A strip round a neck lies on the neck, though the shoulders come as high.
+            if s.folds == "flat" && s.h < 0.06 && matches!(part, Part::Neck) { skin = body.throat(0.105) }
             let p = drawn(&l, closed, &skin, reach);
             if p.len() < 4 { return Err(format!("the line it is sewn on finds nothing to lie on: {} should be on the body", s.along.join(", "))) }
             let to = match &s.to {
@@ -787,7 +797,7 @@ pub fn sewn(f: &Fall, files: &Files) -> Result<Fallen, String> {
     for (which, (line, closed, part, s, to)) in all.into_iter().enumerate() {
         let seed = f.seed.wrapping_add(which as u64 * 977);
         let arms = matches!(part, Part::Neck) && s.h < 0.5 * size;
-        let skin = body.skin(part, arms);
+        let skin = if s.folds == "flat" && s.h < 0.06 && matches!(part, Part::Neck) { body.throat(0.105) } else { body.skin(part, arms) };
         let mut s = s;
         let mut pressed = matches!(s.folds.as_str(), "knife" | "box" | "inverted" | "accordion");
         let sheet = match &to {
@@ -890,6 +900,7 @@ pub fn sewn(f: &Fall, files: &Files) -> Result<Fallen, String> {
             let even: Vec<f64> = (0..raw.len() as i64).map(|i| (-r..=r).map(|k| g(&high, i + k) * (r + 1 - k.abs()) as f64).sum::<f64>() / ((r + 1) * (r + 1)) as f64).collect();
             let up = |v: f64| -> f64 { if lift.is_empty() { return 0. } let x = (v.max(0.) / fine).min(even.len() as f64 - 1.001); let i = x as usize; even[i] + (even[i + 1] - even[i]) * (x - i as f64) };
             let mut mine: Vec<(f64, f64)> = Vec::new();
+            let mut ways: Vec<V> = Vec::new();
             for (j, d) in v.iter().enumerate() {
                 let high = folded.h[j].iter().copied().fold(0., f64::max);
                 mine.push((from + d, high + clear + up(from + d)));
@@ -901,11 +912,13 @@ pub fn sewn(f: &Fall, files: &Files) -> Result<Fallen, String> {
                     let x = (from + if *d > 0. { d * cut } else { *d }) * if *d > 0. || from > 0. { longer(&s, u, closed) } else { 1. };
                     let (p, o) = sheet.on(u, x);
                     out.at.push(add(p, mul(o, folded.h[j][i] + up(x))));
+                    ways.push(o);
                     at_uv.push([folded.w[j][i], 0.]);
                     ride.on.push((ride.grids.len() as u32, on_grid(&sheet, u, x)));
                 }
             }
             lift.extend(mine);
+            if s.folds == "flat" { over_all(&mut out.at[first as usize..], &ways, cols, closed, &skin, gap) }
             // ---- its triangles, and where they are on the flat cloth: each tier below the one above it
             let down = |j: usize| -> f64 { (t.long + 0.03) * (s.tiers as usize - 1 - k) as f64 + t.long - v[j] };
             let side = which as f64 * (cloth.max(widest) + 0.05);
@@ -968,6 +981,27 @@ pub fn sewn(f: &Fall, files: &Files) -> Result<Fallen, String> {
     out.ride = Some(Arc::new(ride));
     let said = Said { points: out.at.len(), seconds: 0., ms: (t0.elapsed().as_secs_f64() * 1e3).round(), settled: true, speed_mm: 0., stretch: 0., inside_mm: 0., crossings, findings: Vec::new() };
     Ok(Fallen { pattern: out, said })
+}
+
+/// A flat strip brought out over what stands up under it, the edge of a waistband, which is finer than what it was shaped on: to the
+/// highest near by, evened out.
+fn over_all(at: &mut [V], ways: &[V], cols: usize, closed: bool, skin: &Bvh, gap: f64) {
+    const OUT: f64 = 0.03;
+    let rows = at.len() / cols;
+    let id = |j: i64, i: i64| (j.clamp(0, rows as i64 - 1) as usize) * cols + if closed { i.rem_euclid(cols as i64) } else { i.clamp(0, cols as i64 - 1) } as usize;
+    let need: Vec<f64> = (0..at.len()).into_par_iter().with_min_len(256).map(|v| {
+        let (j, i, o) = ((v / cols) as i64, (v % cols) as i64, ways[v]);
+        [v, id(j - 1, i), id(j + 1, i), id(j, i - 1), id(j, i + 1)].into_iter().filter_map(|w| {
+            let q = mul(add(at[v], at[w]), 0.5);
+            let h = skin.ray(narrow(add(q, mul(o, OUT))), narrow(mul(o, -1.)), (OUT + gap) as f32)?;
+            Some(gap - (h.t as f64 - OUT))
+        }).fold(0., f64::max)
+    }).collect();
+    if need.iter().all(|n| *n < 1e-4) { return }
+    let round = |of: &[f64], f: &dyn Fn(f64, f64) -> f64| -> Vec<f64> { (0..of.len()).map(|v| { let (j, i) = ((v / cols) as i64, (v % cols) as i64); (-2..=2).flat_map(|a| (-2..=2).map(move |b| (a, b))).map(|(a, b)| of[id(j + a, i + b)]).fold(0., f) }).collect() };
+    let most = round(&need, &|a, b| a.max(b));
+    let even = round(&most, &|a, b| a + b);
+    for (v, p) in at.iter_mut().enumerate() { *p = add(*p, mul(ways[v], even[v] / 25.)) }
 }
 
 /// From a layer to the next.

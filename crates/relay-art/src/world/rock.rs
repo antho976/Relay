@@ -155,25 +155,11 @@ pub fn rock(s: &Rock) -> Result<Mesh, String> {
     b.cell = cell;
     let pad = reach + cell * 3.5;
     let lo: V3 = std::array::from_fn(|k| lo[k] - pad - cell * [0.137, 0.211, 0.173][k]);
-    let n: [usize; 3] = std::array::from_fn(|k| ((hi[k] + pad - lo[k]) / cell).ceil() as usize + 1);
-    let mut d = vec![0f32; n[0] * n[1] * n[2]];
-    const B: usize = 8;
-    d.par_chunks_mut(n[0] * n[1] * B).enumerate().for_each(|(kb, slab)| {
-        let layers = slab.len() / (n[0] * n[1]);
-        let at = |i: usize, j: usize, k: usize| -> V3 { [lo[0] + i as f32 * cell, lo[1] + j as f32 * cell, lo[2] + k as f32 * cell] };
-        for j0 in (0..n[1]).step_by(B) { for i0 in (0..n[0]).step_by(B) {
-            // A block well off its skin is filled with one number.
-            let mid = add(at(i0, j0, kb * B), [cell * (B - 1) as f32 / 2.; 3]);
-            let far = b.rough(mid);
-            let whole = far.abs() > reach + cell * B as f32 * 1.8;
-            for k in 0..layers { for j in j0..(j0 + B).min(n[1]) { for i in i0..(i0 + B).min(n[0]) {
-                let to = (k * n[1] + j) * n[0] + i;
-                if whole { slab[to] = far; continue }
-                let p = at(i, j, kb * B + k);
-                let r = b.rough(p);
-                slab[to] = if r.abs() > reach + cell * 4. { r } else { let foot = if b.wall { (-p[2] - b.h[2]).max(p[0].abs() - b.h[0]).max(p[1] - b.h[1]) } else { -p[2] - b.foot }; (r + b.over(p)).max(foot) };
-            } } }
-        } }
+    let n = super::sparse::whole(std::array::from_fn(|k| ((hi[k] + pad - lo[k]) / cell).ceil() as usize + 1));
+    let d = super::sparse::field(n, lo, cell, |p, _| {
+        let r = b.rough(p);
+        let foot = if b.wall { (-p[2] - b.h[2]).max(p[0].abs() - b.h[0]).max(p[1] - b.h[1]) } else { -p[2] - b.foot };
+        (if r.abs() > reach + cell * 4. { r } else { r + b.over(p) }).max(foot)
     });
     let mut g = Grid::filled(n, lo, cell, d);
     let net = g.net(true);

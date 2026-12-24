@@ -93,12 +93,13 @@ fn smooth_all(p: &[Lanes; 3], seed: u32, wrap: Wrap) -> Lanes {
     for (c, g) in g.iter_mut().enumerate() {
         let (i, j, k) = (c & 1, c >> 1 & 1, c >> 2);
         for l in 0..LANES {
-            let h = mix(ends[0][i][l] ^ ends[1][j][l] ^ ends[2][k][l] ^ seed) & 15;
+            let h = (mix(ends[0][i][l] ^ ends[1][j][l] ^ ends[2][k][l] ^ seed) & 15) as i32;
             let (x, y, z) = (t[0][l] - i as f32, t[1][l] - j as f32, t[2][l] - k as f32);
-            let a = if h < 8 { x } else { y };
-            let b = if h < 4 { y } else if h == 12 || h == 14 { x } else { z };
+            // Picked by bits and not by `if`: at a branch the compiler gives up the lanes and works them out one by one.
+            let a = pick((h - 8) >> 31, x, y);
+            let b = pick((h - 4) >> 31, y, f32::from_bits(pick(((h & 13 ^ 12) - 1) >> 31, x, z)));
             // The sign's own bit, from the hash's lowest two.
-            g[l] = f32::from_bits(a.to_bits() ^ (h & 1) << 31) + f32::from_bits(b.to_bits() ^ (h & 2) << 30);
+            g[l] = f32::from_bits(a ^ (h as u32 & 1) << 31) + f32::from_bits(b ^ (h as u32 & 2) << 30);
         }
     }
     let mut out = [0f32; LANES];
@@ -499,6 +500,103 @@ pub fn scratches(p: [f32; 2], wide: f32, share: f32, seed: u32, wrap: Wrap) -> f
     most
 }
 
+/// How many streaks lie side by side across a patch that was rubbed one way.
+pub const STREAKS: f32 = 14.;
+
+/// Rubbed by hand: streaks that keep one way for about a cell and go over into the next one's. They lie along the surface
+/// whichever way it faces, so none ends at a seam. `place`: where the k-th place is and which way it faces; `layers`: how
+/// strong each doubling of their fineness is. Round 0, like [`smooth`].
+#[inline(always)]
+pub fn strokes(place: impl Fn(usize) -> (V3, V3), layers: &[f32], seed: u32, wrap: Wrap, out: &mut [f32]) {
+    out.fill(0.);
+    let mut all = vec![0f32; out.len()];
+    // Places wait here until eight can be worked out side by side; each one's sum is made in its own order whatever its neighbours are.
+    let (mut at, mut of, mut had) = ([[0f32; LANES]; 3], [(0usize, 0f32); LANES], 0);
+    // The middles of the cells round the one a place is in, how each is rubbed and where its own streaks begin: neighbours in a picture are nearly always in the same.
+    const ROUND: usize = 27;
+    let (mut home, mut mid, mut rub) = (None, [[0f32; ROUND]; 3], [([0f32; 3], 0f32); ROUND]);
+    for (i, all) in all.iter_mut().enumerate() {
+        let (p, n) = place(i);
+        let ((xi, x), (yi, y), (zi, z)) = (floor(p[0]), floor(p[1]), floor(p[2]));
+        if home != Some([xi, yi, zi]) {
+            home = Some([xi, yi, zi]);
+            for cell in 0..ROUND {
+                let o = [cell % 3, cell / 3 % 3, cell / 9].map(|k| k as i32 - 1);
+                let h = hash(round(xi + o[0], wrap[0]), round(yi + o[1], wrap[1]), round(zi + o[2], wrap[2]), seed);
+                let part = |h: u32, s: usize| (h >> (s * 10) & 1023) as f32 / 1023.;
+                (0..3).for_each(|k| mid[k][cell] = o[k] as f32 + 0.1 + 0.8 * part(h, k));
+                let g = mix(h ^ 0x3b);
+                rub[cell] = ([0, 1, 2].map(|k| part(g, k) - 0.5), (g & 0xff) as f32 * 1.37);
+            }
+        }
+        let mut near = [0f32; ROUND];
+        for (c, w) in near.iter_mut().enumerate() {
+            let (a, b, c) = (x - mid[0][c], y - mid[1][c], z - mid[2][c]);
+            *w = 1. - (a * a + b * b + c * c);
+        }
+        for (cell, w) in near.iter().enumerate().filter(|(_, w)| **w > 0.) {
+            let q = [x - mid[0][cell], y - mid[1][cell], z - mid[2][cell]];
+            let w = w * w;
+            *all += w * w;
+            let (way, own) = rub[cell];
+            let t = [n[1] * way[2] - n[2] * way[1], n[2] * way[0] - n[0] * way[2], n[0] * way[1] - n[1] * way[0]];
+            let l = (t[0] * t[0] + t[1] * t[1] + t[2] * t[2]).sqrt().max(1e-3);
+            let t = t.map(|x| x / l);
+            let s = [n[1] * t[2] - n[2] * t[1], n[2] * t[0] - n[0] * t[2], n[0] * t[1] - n[1] * t[0]];
+            let on = |a: V3| q[0] * a[0] + q[1] * a[1] + q[2] * a[2];
+            // Each fineness on a sheet of its own.
+            let (u, v) = (on(t), on(s));
+            let mut f = STREAKS;
+            for (o, layer) in layers.iter().enumerate() {
+                (at[0][had], at[1][had], at[2][had], of[had]) = (u * f * 0.09 + own, v * f + own, o as f32 * 7.3 + 0.4 + own, (i, w * layer));
+                f *= 2.1;
+                had += 1;
+                if had == LANES {
+                    let got = smooth_all(&at, seed, [0; 3]);
+                    of.iter().zip(got).for_each(|((i, by), x)| out[*i] += by * x);
+                    had = 0;
+                }
+            }
+        }
+    }
+    let got = smooth_all(&at, seed, [0; 3]);
+    of.iter().zip(got).take(had).for_each(|((i, by), x)| out[*i] += by * x);
+    out.iter_mut().zip(all).for_each(|(x, all)| *x /= all.sqrt().max(0.12));
+}
+
+/// Leaves that fell over one another, each lying its own way: how high it is there, 0 where none lies, and a number for
+/// the one on top. `wide`: its width as a share of its length.
+pub fn fallen(p: [f32; 2], wide: f32, share: f32, seed: u32, wrap: Wrap) -> (f32, f32) {
+    let ((xi, x), (yi, y)) = (floor(p[0]), floor(p[1]));
+    let mut top = (-1f32, 0f32, 0f32);
+    for j in -1..=1 {
+        for i in -1..=1 {
+            let cell = hash(round(xi + i, wrap[0]), round(yi + j, wrap[1]), 0, seed);
+            // Two to a place: they lie in heaps, not in rows.
+            for h in [cell, mix(cell ^ 0x5bd1_e995)] {
+                if unit(h) >= share { continue }
+                let r = |k: u32| unit(mix(h.wrapping_add(k.wrapping_mul(0x9e37_79b9))));
+                if r(8) <= top.0 { continue }
+                let (s, c) = (r(3) * std::f32::consts::TAU).sin_cos();
+                let half = 0.30 + 0.20 * r(4);
+                let (dx, dy) = (x - i as f32 - r(1), y - j as f32 - r(2));
+                let along = (dx * c + dy * s) / half;
+                if along.abs() >= 1. { continue }
+                let across = (-dx * s + dy * c) / half + (r(5) - 0.5) * 0.5 * along * along;
+                // Widest behind its middle, drawn out to a point; the edge of some goes in and out.
+                let lobes = 1. - 0.42 * r(6) * r(6) * (0.5 + 0.5 * (along * 11. + r(7) * 6.).cos());
+                let w = wide * (0.8 + 0.4 * r(9)) * (1. - along * along).powf(0.85) * (1. - 0.38 * along) * lobes;
+                let q = across.abs() / w.max(1e-6);
+                if q >= 1. { continue }
+                // Hollow along its middle, where its rib is, ribs going out from that, its edge curled up.
+                let rib = (1. - q * w / 0.035).max(0.) * 0.5 + (0.5 + 0.5 * ((along + q * 0.35) * 26.).cos()).powi(6) * 0.22 * (1. - q);
+                top = (r(8), (0.50 + 0.38 * q * q + 0.12 * along * (r(10) - 0.5) - rib * 0.35).clamp(0.12, 1.), r(11));
+            }
+        }
+    }
+    (top.1, top.2)
+}
+
 /// Threads over and under each other: how high the one on top stands (0 to 1), and whether it is
 /// the one that runs up. `over`: how many threads each passes over; one for plain cloth, two or
 /// more for a twill's slanted ribs.
@@ -677,6 +775,33 @@ mod tests {
                 assert!(m.abs() < 0.2 && (0.8..1.2).contains(&s), "{octaves} {gain} {warp} {wrap:?}: {m} {s}");
             }
         }
+    }
+
+    /// Rubbed streaks have one spread on every side of a thing, go on round a bend, and meet at the rim of a tile.
+    #[test]
+    fn strokes_lie_along_the_surface_and_meet_themselves() {
+        let layers = [1f32, 0.6, 0.36];
+        let whole = layers.iter().map(|x| x * x).sum::<f32>().sqrt();
+        let one = |p: V3, n: V3, wrap: Wrap| { let mut out = [0f32]; strokes(|_| (p, n), &layers, 5, wrap, &mut out); out[0] };
+        for n in [[0., 0., 1.], [0., -1., 0.], [0.6, 0., 0.8]] {
+            let across: V3 = [n[2], 0., -n[0]];
+            let v: Vec<f32> = (0..40_000).map(|i| {
+                let (a, b) = ((i % 200) as f32 * 0.043, (i / 200) as f32 * 0.043);
+                let (u, w) = if n[1] == 0. { (across, [0., 1., 0.]) } else { ([1., 0., 0.], [0., 0., 1.]) };
+                one([0, 1, 2].map(|k| u[k] * a + w[k] * b), n, [0; 3]) / whole
+            }).collect();
+            let m = v.iter().sum::<f32>() / 4e4;
+            let s = (v.iter().map(|x| (x - m).powi(2)).sum::<f32>() / 4e4).sqrt();
+            assert!(m.abs() < 0.03 && (0.2..0.4).contains(&s), "{n:?}: {m} {s}");
+        }
+        let round = |t: f32, r: f32| one([r * t.sin(), 0.3, r * t.cos()], [t.sin(), 0., t.cos()], [0; 3]);
+        assert!((0..600).all(|i| { let t = i as f32 * 0.01; (round(t, 1.) - round(t + 1e-4, 1.)).abs() < 0.03 }), "a step on a round side");
+        let flat = |x: f32, y: f32| one([x, y, 0.], [0., 0., 1.], [3, 4, 0]);
+        // A place is the same whoever is worked out beside it.
+        let mut row = [0f32; 37];
+        strokes(|i| ([i as f32 * 0.31, 0.7, 0.], [0., 0., 1.]), &layers, 5, [3, 4, 0], &mut row);
+        assert!(row.iter().enumerate().all(|(i, x)| *x == flat(i as f32 * 0.31, 0.7)));
+        assert!((0..200).all(|i| { let y = i as f32 * 0.02; (flat(0.2, y) - flat(3.2, y)).abs() < 0.03 && (flat(y, 0.4) - flat(y, 4.4)).abs() < 0.03 }), "a tile shows its rim");
     }
 
     #[test]

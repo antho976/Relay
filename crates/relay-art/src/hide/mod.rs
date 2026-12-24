@@ -76,9 +76,9 @@ const SMALL: [Small; 11] = [
     small("freckles", Spot::Freckle, 9000., [0.9, 2.8], 0.),
     small("moles", Spot::Mole, 26., [1.4, 4.2], 0.12),
     small("spots", Spot::Freckle, 420., [3., 9.], 0.),
-    small("warts", Spot::Wart, 190., [2.5, 11.], 0.26),
+    small("warts", Spot::Wart, 520., [2.5, 11.], 0.26),
     small("pits", Spot::Pit, 1400., [1.2, 5.], 0.24),
-    small("boils", Spot::Boil, 190., [2.5, 7.], 0.20),
+    small("boils", Spot::Boil, 320., [2.5, 7.], 0.20),
     small("sores", Spot::Sore, 260., [6., 24.], 0.05),
     small("bumps", Spot::Bump, 26_000., [1.2, 3.2], 0.13),
     small("blotches", Spot::Blotch, 190., [14., 55.], 0.),
@@ -145,6 +145,8 @@ pub fn made(f: &Figure, mesh: &Mesh, hangs: &[Hang], human: Option<&HumanRecipe>
     let mut w = Work { g: &g, bones: said(f), strokes: Vec::new(), dots: Vec::new(), pores: vec![1.; mesh.positions.len()] };
     // The whole of it first, as the last call without a kind said it; a body made by human() has one unasked.
     let whole = all.iter().rfind(|h| h.kind.is_none());
+    // An ogre's hide has more on it unasked, less where a call says otherwise.
+    let own: Vec<HideRecipe> = human.map_or(&[][..], |h| crate::rig::human::brute::hide(&h.kind)).iter().filter(|x| all.iter().all(|a| a.kind.as_deref() != Some(x.0))).map(|(kind, at, much)| HideRecipe::one(kind, at, *much, false, 7, Span::default())).collect();
     let age = whole.and_then(|h| h.age).or(human.map(|h| h.age));
     if let Some(age) = age {
         let say = |x: Option<f64>, usual: f64| x.unwrap_or(usual) as f32;
@@ -154,10 +156,10 @@ pub fn made(f: &Figure, mesh: &Mesh, hangs: &[Hang], human: Option<&HumanRecipe>
         w.pores.iter_mut().for_each(|p| *p = say(whole.and_then(|h| h.pores), if age < 14. { 0.35 } else { 1. }));
         if much > 0. {
             let l = Lines { g: &g, old, much, seed, at: &[] };
-            l.joints(&mut w.strokes);
-            l.face(&mut w.strokes);
-            l.fine(&mut w.strokes, true);
-            l.fine(&mut w.strokes, false);
+            type Lays<'x> = &'x (dyn Fn(&mut Vec<Stroke>) + Sync);
+            let some: [Lays; 4] = [&|o| l.joints(o), &|o| l.face(o), &|o| l.fine(o, true), &|o| l.fine(o, false)];
+            let made: Vec<Vec<Stroke>> = some.par_iter().map(|f| { let mut o = Vec::new(); f(&mut o); o }).collect();
+            made.into_iter().for_each(|m| w.strokes.extend(m));
         }
         // They stand out on lean, strong and old hands.
         let (lean, strong, masc) = human.map_or((0.5, 0.5, 0.5), |h| (1. - h.weight.min(1.), h.muscle, h.masc));
@@ -180,7 +182,7 @@ pub fn made(f: &Figure, mesh: &Mesh, hangs: &[Hang], human: Option<&HumanRecipe>
             }
         }
     }
-    for h in all {
+    for h in own.iter().chain(all) {
         let Some(kind) = h.kind.as_deref() else { continue };
         let wrong = |m: String| (h.span.clone(), m);
         let found = w.find(h).map_err(wrong)?;
@@ -229,8 +231,8 @@ impl<'a> Work<'a> {
             let r = h.reach.map_or(0.09 * self.g.s, |r| r as f32);
             let mut one = |x: f32| {
                 let (from, way) = ([look[0] * x, look[1], look[2]], [look[3] * x, look[4], look[5]]);
-                let foot = self.g.out(from, way, 0.8 * self.g.s).or_else(|| self.g.hole(from, way)).or_else(|| self.g.near(from, 0.3 * self.g.s)).ok_or_else(|| format!("skin() at {at:?}: there is no skin there"))?;
-                out.push(Found { of: Where::Round { at: foot.at, up: foot.up, r }, mid: Some(foot) });
+                let (foot, rim) = self.g.out(from, way, 0.8 * self.g.s).map(|f| (f, 0.)).or_else(|| self.g.hole(from, way)).or_else(|| self.g.near(from, 0.3 * self.g.s).map(|f| (f, 0.))).ok_or_else(|| format!("skin() at {at:?}: there is no skin there"))?;
+                out.push(Found { of: Where::Round { at: foot.at, up: foot.up, r, rim }, mid: Some(foot) });
                 Ok::<(), String>(())
             };
             one(1.)?;
@@ -264,16 +266,16 @@ impl<'a> Work<'a> {
         let place = |i: u32| -> Option<(Foot, f32)> {
             let f = match at {
                 Where::Word(_) => g.any(seed, i),
-                Where::Round { at, up, r } => {
+                Where::Round { at, up, r, rim } => {
                     let a = flat(if up[2].abs() < 0.9 { [0., 0., 1.] } else { [1., 0., 0.] }, *up);
-                    let (turn, off) = (own(i, 0) * std::f32::consts::TAU, own(i, 1).sqrt() * r);
-                    g.near(on(on(*at, a, off * turn.cos()), cross(*up, a), off * turn.sin()), r * 1.2)?
+                    let (turn, off) = (own(i, 0) * std::f32::consts::TAU, (rim * rim + own(i, 1) * r * (r + 2. * rim)).sqrt());
+                    g.near(on(on(*at, a, off * turn.cos()), cross(*up, a), off * turn.sin()), (r + rim) * 1.2)?
                 }
             };
             let on = at.on(g, &f, &g.hang(&f));
             (own(i, 2) < on).then_some((f, on))
         };
-        let n = match at { Where::Word(_) => many * g.area(), Where::Round { r, .. } => (many * std::f32::consts::PI * r * r).max(1.) }.clamp(0., 300_000.).round() as u32;
+        let n = match at { Where::Word(_) => many * g.area(), Where::Round { r, rim, .. } => (many * std::f32::consts::PI * r * (r + 2. * rim)).max(1.) }.clamp(0., 300_000.).round() as u32;
         let found: Vec<(u32, Foot, f32)> = (0..n).into_par_iter().filter_map(|i| place(i).map(|(f, w)| (i, f, w))).collect();
         // Those that would lie on each other do not, unless they are flat.
         let mut there: BTreeMap<[i32; 3], Vec<(V3, f32)>> = BTreeMap::new();

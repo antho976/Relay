@@ -429,6 +429,8 @@ pub struct Ask {
     pub floor_z: Option<f32>,
     pub back: Back,
     pub exposure: f32,
+    /// How far the eye goes with how light a place is, 0 to 1 ([`super::meter`]).
+    pub meter: f32,
     pub tone: Tone,
     pub bloom: f32,
     pub samples: u32,
@@ -461,7 +463,7 @@ pub struct Ask {
 }
 
 const TOP: &[&str] = &[
-    "of", "mats", "light", "lights", "sky", "env", "camera", "size", "sizes", "crop", "zoom", "beside", "floor", "background", "exposure", "tone", "bloom", "samples", "noise", "seconds", "seed", "denoise", "caustics", "depth", "exact", "gpu", "glow", "relief", "bits", "sheet", "video", "out",
+    "of", "mats", "light", "lights", "sky", "env", "camera", "size", "sizes", "crop", "zoom", "beside", "floor", "background", "exposure", "meter", "tone", "bloom", "samples", "noise", "seconds", "seed", "denoise", "caustics", "depth", "exact", "gpu", "glow", "relief", "bits", "sheet", "video", "out",
     "mood", "haze", "fog", "smoke", "motes", "halo", "rays", "vignette", "grade", "draft", "shutter", "effects",
 ];
 
@@ -664,6 +666,8 @@ impl Ask {
         };
         // Out of doors shade is light too: a film's hard shadows are opened a little, unless a look was asked for.
         if sky.is_some() && o.get("tone").is_none() && mood.grade.is_none() { mood.grade = Some(super::mood::Grade::OPEN) }
+        // Whatever the colours: ground against a sky is seen as an eye that gets used to it sees it.
+        if let (true, Some(g)) = (sky.is_some() && o.get("grade").is_none_or(|g| g.get("local").is_none()), &mut mood.grade) { g.local = super::mood::Grade::OPEN.local }
         let sizes = match o.get("sizes") {
             None => Vec::new(),
             Some(v) => v.as_array().and_then(|a| a.iter().map(|x| x.as_u64().filter(|x| (8..=8192).contains(x)).map(|x| x as u32)).collect::<Option<Vec<_>>>()).ok_or_else(|| format!("sizes is a list of pixels across, not {v}"))?,
@@ -717,11 +721,13 @@ impl Ask {
         if video.is_some() && out.is_some() && !film {
             return Err("a film's out ends in .mp4 or .webm".into());
         }
+        // By day an eye opens nearly all the way under trees; at a low sun and by night it leaves some of the dark.
+        let eye = sky.as_ref().map_or(0., |s| 0.42 + 0.36 * ((s.way()[2] - 0.08) / 0.30).clamp(0., 1.));
         Ok(Ask {
             of, mats: mats(o.get("mats"), "mats")?, light, lights, sky, spray: Vec::new(), env: o.get("env").map(world).transpose()?, camera: view(o.get("camera").unwrap_or(&Value::Null))?, size, whole, part, beside: o.text("beside")?.map(str::to_string), sizes, floor, floor_z, back,
-            exposure: o.part("exposure", 0., -20., 20.)?, tone, bloom: o.part("bloom", 0., 0., 4.)?, samples: o.part("samples", if draft { 24. } else if wide { 96. } else if video.is_some() { 64. } else { 256. }, 1., super::sample::MOST as f32)? as u32, noise: o.part("noise", if draft { 0.12 } else if wide { 0.05 } else if quick { 0.07 } else if denoise { 0.04 } else { 0.01 }, 0., 1.)?,
+            exposure: o.part("exposure", 0., -20., 20.)?, meter: o.part("meter", eye, 0., 1.)?, tone, bloom: o.part("bloom", 0., 0., 4.)?, samples: o.part("samples", if draft && wide { 8. } else if draft { 24. } else if wide { 96. } else if video.is_some() { 64. } else { 256. }, 1., super::sample::MOST as f32)? as u32, noise: o.part("noise", if draft { 0.12 } else if wide { 0.05 } else if quick { 0.07 } else if denoise { 0.04 } else { 0.01 }, 0., 1.)?,
             seconds: o.get("seconds").map(|_| o.part("seconds", 1., 0.05, 3600.)).transpose()?, seed: o.part("seed", 0., 0., 1e6)? as u32, denoise, caustics: o.flag("caustics", false)?,
-            depth: o.part("depth", if wide { 6. } else { 32. }, 1., 64.)? as u32, exact: o.flag("exact", false)?, gpu: o.flag("gpu", true)?, glow: o.flag("glow", false)?,
+            depth: o.part("depth", if draft && wide { 3. } else if wide { 6. } else { 32. }, 1., 64.)? as u32, exact: o.flag("exact", false)?, gpu: o.flag("gpu", true)?, glow: o.flag("glow", false)?,
             relief: match o.get("relief") {
                 None | Some(Value::Bool(false)) => None,
                 Some(Value::Bool(true)) => Some(crate::tex::Green::Godot),

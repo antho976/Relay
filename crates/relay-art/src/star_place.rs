@@ -133,6 +133,41 @@ fn place_methods(builder: &mut MethodsBuilder) {
         Ok(NoneType)
     }
 
+    /// It has rained: what lies under the sky is wet, and past the half water stands in joints, hollows and puddles.
+    fn rain<'v>(this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<NoneType> {
+        let _ = this;
+        let b = bind("p.rain", &["much"], 0, &args.items, &kwargs)?;
+        let much = within(b.f64("much", 0.8)?, 0., 1., &b, "much", "how much, .4 wet and 1 puddles")?;
+        store(eval)?.recipe.borrow_mut().place.as_mut().expect("a place there is a value of").rain = Some(much);
+        Ok(NoneType)
+    }
+
+    /// Side by side along a line on the map, their fronts to it: houses along a street (`wide` from front to front), lamps, a fence. No two
+    /// alike stand beside each other where there are several kinds.
+    fn row<'v>(this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<NoneType> {
+        let _ = this;
+        let b = bind("p.row", &["things", "line", "wide", "gap", "every", "side", "sink", "kind", "seed"], 2, &args.items, &kwargs)?;
+        let heap = eval.heap();
+        let things: Vec<String> = match b.get("things") { Some(v) if v.get_type() == "list" => list(v, heap, "p.row() `things`")?.into_iter().map(|v| asset(v, "p.row() `things`")).collect::<anyhow::Result<_>>()?, v => vec![asset(v.unwrap_or(Value::new_none()), "p.row() `things`, an asset or a list of them,")?] };
+        if things.is_empty() { anyhow::bail!("p.row() `things` is empty") }
+        let mut line: Vec<[f64; 2]> = list(b.get("line").unwrap_or(Value::new_none()), heap, "p.row() `line`, places (x, y) on the map,")?.into_iter().map(|v| vecn::<2>(v, heap, "p.row() `line`: each place is (x, y);")).collect::<anyhow::Result<_>>()?;
+        line.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-6);
+        if line.len() < 2 || line.iter().flatten().any(|x| !x.is_finite() || x.abs() > 1e5) { anyhow::bail!("p.row() `line` needs two places on the map or more, [(x, y), (x, y)]") }
+        let sides = match b.string("side", "both")?.as_str() { "both" => [true, true], "left" => [true, false], "right" => [false, true], x => anyhow::bail!("p.row() `side` is \"both\", \"left\" or \"right\" of the way the line goes, not {x:?}") };
+        let wide = within(b.f64("wide", 0.)?, 0., 1000., &b, "wide", "metres from front to front over the line, 0 on it")?;
+        let s = store(eval)?;
+        let span = here(eval, &s.file);
+        let row = crate::place::Row {
+            things, line, wide, sides: if wide <= 0. { [true, false] } else { sides },
+            every: b.get("every").map(|v| within(num(v, "p.row() `every`")?, 0.05, 1e4, &b, "every", "metres from one to the next")).transpose()?,
+            gap: within(b.f64("gap", 0.)?, -50., 1e4, &b, "gap", "metres between two")?, sink: within(b.f64("sink", 0.)?, -100., 100., &b, "sink", "metres into the ground")?,
+            seed: b.uint("seed", 1, 0)?, kind: b.string("kind", "Static")?, span,
+        };
+        let mut r = s.recipe.borrow_mut();
+        r.place.as_mut().expect("a place there is a value of").items.push(Item::Row(row));
+        Ok(NoneType)
+    }
+
     /// Mist that hangs at a place, `r` metres round: at the foot of a fall, in a hollow. Falls of water have their own.
     fn mist<'v>(this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<NoneType> {
         let _ = this;
@@ -164,7 +199,7 @@ fn place_methods(builder: &mut MethodsBuilder) {
     /// Strews copies of something over the ground by rule.
     fn strew<'v>(this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<NoneType> {
         let _ = this;
-        let b = bind("p.strew", &["things", "n", "per_m2", "slope", "height", "near", "off", "clump", "patch", "keep", "scale", "tilt", "sink", "far", "thin", "on", "tint", "tumble", "seed"], 1, &args.items, &kwargs)?;
+        let b = bind("p.strew", &["things", "n", "per_m2", "slope", "height", "near", "off", "sight", "clump", "patch", "keep", "scale", "tilt", "sink", "far", "thin", "on", "tint", "tumble", "seed"], 1, &args.items, &kwargs)?;
         let heap = eval.heap();
         let v = b.get("things").unwrap_or(Value::new_none());
         let things: Vec<(String, f64)> = match DictRef::from_value(v) {
@@ -189,7 +224,7 @@ fn place_methods(builder: &mut MethodsBuilder) {
         let s = store(eval)?;
         let t = Strew {
             things, n: n.map(|n| n as u32), per: above("per_m2", "how many on a square metre")?.unwrap_or(0.), on: one_or_more(&b, "on", heap)?, slope, height: span(&b, "height", heap, "metres")?,
-            near: reaches(&b, "near", heap, 3.)?, off: reaches(&b, "off", heap, 1.)?, clump: within(b.f64("clump", 0.)?, 0., 1., &b, "clump", "how much they stand in groups")?, patch: above("patch", "how wide a group is, in metres")?.filter(|p| *p > 0.),
+            near: reaches(&b, "near", heap, 3.)?, off: reaches(&b, "off", heap, 1.)?, sight: one_or_more(&b, "sight", heap)?, clump: within(b.f64("clump", 0.)?, 0., 1., &b, "clump", "how much they stand in groups")?, patch: above("patch", "how wide a group is, in metres")?.filter(|p| *p > 0.),
             keep: above("keep", "metres between two")?, scale, tilt: within(b.f64("tilt", 0.)?, 0., 1., &b, "tilt", "how much each leans as the ground does")?, sink: within(b.f64("sink", 0.)?, -1e3, 1e3, &b, "sink", "metres into the ground")?,
             tumble: b.bool("tumble", false)?, tint: within(b.f64("tint", 0.15)?, 0., 1., &b, "tint", "how much one differs from the next")?, far, thin: above("thin", "metres from the eye")?.filter(|t| *t > 0.), seed: b.uint("seed", 1, 0)?, span: here(eval, &s.file),
         };
@@ -229,7 +264,7 @@ pub fn places(builder: &mut GlobalsBuilder) {
         let span = here(eval, &s.file);
         let mut r = s.recipe.borrow_mut();
         if let Some(p) = &r.place { anyhow::bail!("the recipe has a place already, at {}: one recipe makes one", p.span) }
-        r.place = Some(Box::new(Place { land, eye, seen: None, sky: None, items: Vec::new(), span }));
+        r.place = Some(Box::new(Place { land, eye, seen: None, sky: None, rain: None, items: Vec::new(), span }));
         Ok(PlaceValue)
     }
 }

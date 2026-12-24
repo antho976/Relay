@@ -178,12 +178,22 @@ fn a_short_cord_and_a_hook_are_not_rings() {
         let f = made(&format!("f = Figure('SK_A')\nf.human(tris=12000)\nf.wear('Suit', ['spine'], out=.003)\nf.cord('Gold', {line}, wide=.003)\nf.done()\n"));
         let gold = f.mats.iter().position(|m| m == "Gold").unwrap() as u32;
         let mat = f.mesh.u32s("mat").unwrap();
-        (0..f.mesh.faces()).filter(|t| mat[*t] == gold).map(|t| f.mesh.face_area(t)).sum::<f32>()
+        // Corners less edges plus faces: 0 for what goes round, more for what has ends. How much gold there is says
+        // little, as a hook's own ends make up for the gap.
+        let (mut corners, mut edges, mut faces) = (std::collections::HashSet::new(), std::collections::HashSet::new(), 0);
+        for t in (0..f.mesh.faces()).filter(|t| mat[*t] == gold) {
+            let c = f.mesh.face_verts(t).iter().map(|v| f.mesh.positions[*v as usize].map(|x| (x * 1e6).round() as i64)).collect::<Vec<_>>();
+            edges.extend((0..c.len()).map(|i| (c[i], c[(i + 1) % c.len()])).map(|(a, b)| (a.min(b), a.max(b))));
+            corners.extend(c);
+            faces += 1;
+        }
+        assert!(faces > 0, "it is there: {line}");
+        corners.len() as i64 - edges.len() as i64 + faces
     };
-    assert!(of("['spine_04:.50@0', 'spine_04:.60@0']") > 1e-5, "a short one is there");
-    // Round three sides of a square: closed it would be a quarter longer.
+    assert!(of("['spine_04:.50@0', 'spine_04:.60@0']") > 0, "a short one has two ends");
+    // Round three sides of a square and most of the fourth.
     let (open, ring) = (of("['spine_04:.3@-6', 'spine_04:.6@-6', 'spine_04:.6@6', 'spine_04:.3@6', 'spine_04:.3@-3']"), of("['spine_04:.3@-6', 'spine_04:.6@-6', 'spine_04:.6@6', 'spine_04:.3@6', 'spine_04:.3@-6']"));
-    assert!(open < ring * 0.99, "{open} {ring}");
+    assert!(open > 0 && ring == 0, "{open} {ring}");
 }
 
 #[test]

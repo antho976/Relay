@@ -1,4 +1,4 @@
-//! What lies on the ground in beds and hangs from edges: flowers, cushions of moss, vines, dead roots.
+//! What lies on the ground in beds and hangs from edges: flowers, cushions of moss, fallen leaves, a fallen trunk, vines, dead roots.
 
 use super::plant::Plant;
 use super::tree::Leaves;
@@ -9,13 +9,16 @@ use relay_mesh::math::{D3, V3};
 use relay_mesh::Mesh;
 use std::f64::consts::TAU;
 
-pub const KINDS: [&str; 4] = ["flowers", "moss", "vines", "rootfall"];
+pub const KINDS: [&str; 7] = ["flowers", "moss", "litter", "log", "snag", "vines", "rootfall"];
 
 /// Its height, its width as a share of that, how many of them, and its materials.
 pub fn usual(kind: &str) -> (f64, f64, u32, &'static [&'static str]) {
     match kind {
         "flowers" => (0.22, 2.6, 34, &["Leaves", "Petals"]),
         "moss" => (0.07, 5., 2600, &["Moss"]),
+        "litter" => (0.09, 11., 70, &["Leaves", "Bark"]),
+        "log" => (0.55, 8., 6, &["Bark", "Wood"]),
+        "snag" => (2.2, 0.36, 3, &["Bark", "Wood"]),
         "vines" => (3., 0.6, 16, &["Bark", "Leaves"]),
         _ => (4., 0.9, 14, &["Bark"]),
     }
@@ -131,6 +134,136 @@ fn moss(s: &Plant, level: u8) -> Mesh {
     out
 }
 
+/// One fallen leaf from its stalk's foot along `dir`: an egg's outline or an oak's lobes, `curl`ed along it, across it and twisted.
+#[allow(clippy::too_many_arguments)]
+fn curled(l: &mut Leaves, at: D3, dir: D3, up: D3, [long, wide]: [f64; 2], [bow, roll, twist]: [f64; 3], oak: bool, own: f32) {
+    const EGG: &[[f64; 2]] = &[[0., 0.012], [0.16, 0.012], [0.22, 0.13], [0.34, 0.25], [0.50, 0.30], [0.66, 0.255], [0.82, 0.145], [0.93, 0.05], [1., 0.]];
+    const OAK: &[[f64; 2]] = &[[0., 0.012], [0.13, 0.014], [0.20, 0.09], [0.28, 0.19], [0.34, 0.12], [0.45, 0.27], [0.53, 0.155], [0.65, 0.29], [0.74, 0.16], [0.85, 0.20], [0.95, 0.12], [1., 0.]];
+    let (side, line) = (way(outer(dir, up)), if oak { OAK } else { EGG });
+    let mut rows: Vec<[(u32, [f32; 2]); 3]> = Vec::new();
+    for [t, w] in line {
+        let q = t - 0.45;
+        rows.push([-1., 0., 1.].map(|x| {
+            // Its edges are higher than its middle, and so are its tip and its foot, as it dried.
+            let e = x * w;
+            let (sn, cs) = (twist * q).sin_cos();
+            let z = bow * q * q + roll * e * e * 2.4 + 0.02 * (t * 23. + x * 2.).sin() * (w * 4.).min(1.);
+            let (y, z) = (e * cs * (1. - 0.35 * roll * e.abs()) * wide, z * long + e * sn * wide);
+            let i = l.k.blown(small(plus(at, plus(times(dir, long * q), plus(times(side, y), times(up, z))))), 0.03 * t.abs() as f32);
+            l.ways.push(small(way(plus(times(up, 1.), times(side, -x * roll * w * 2.2)))));
+            (i, [*t as f32, (0.5 + e) as f32])
+        }));
+    }
+    for r in rows.windows(2) {
+        let ([a, b, c], [d, e, f]) = (r[0], r[1]);
+        for t in [[a, b, e], [a, e, d], [b, c, f], [b, f, e]] { l.k.tri([t[0].0, t[2].0, t[1].0], [t[0].1, t[2].1, t[1].1]); l.own.push(own) }
+    }
+}
+
+/// Leaves that fell, curled as they dried, one on another; broken twigs among them. `high` is a leaf's length.
+fn litter(s: &Plant, part: u8, level: u8) -> (Skin, Leaves) {
+    let mut d = Dice::new(s.seed, 0x117E);
+    let (mut k, mut l) = (Skin { soft: true, ..Default::default() }, Leaves::default());
+    let (share, larger) = FEWER[level.min(3) as usize];
+    for i in 0..s.n {
+        let b: [f64; 10] = std::array::from_fn(|_| d.next());
+        let (r, a) = (b[0].powf(0.6) * s.wide / 2., TAU * b[1]);
+        let at = [a.cos() * r, a.sin() * r, s.high * (0.04 + 0.16 * b[2] * (1. - 2. * r / s.wide))];
+        if part == 0 && b[3] <= share {
+            let e = TAU * b[4];
+            let up = way([0.55 * (b[5] - 0.5), 0.55 * (b[6] - 0.5), 1.]);
+            let dir = way([e.cos(), e.sin(), 0.22 * (b[7] - 0.35)]);
+            let size = s.high * (0.7 + 0.6 * b[8]) * larger;
+            // Its two sides stand up, and its tip as often as it lies.
+            if level > 0 { l.leaf(at, dir, up, [size, size * (0.42 + 0.22 * b[9])], (b[7] - 0.6) * 0.7, b[5] > 0.55, [0., 0., 1.], [0., 0.05], b[8] as f32, level > 1) }
+            else { curled(&mut l, at, dir, up, [size, size * (0.8 + 0.4 * b[9])], [(b[7] - 0.35) * 1.1, 0.25 + 0.9 * b[2], (b[6] - 0.5) * 1.3], s.seed.is_multiple_of(3) || b[5] > 0.8, b[8] as f32) }
+        }
+        if part == 1 && i % 7 == 0 && (level < 2 || i % 21 == 0) {
+            let (e, long) = (TAU * b[4], s.high * (1.2 + 3.2 * b[8]));
+            let bend = (b[7] - 0.5) * 0.5;
+            let p: Vec<D3> = (0..6).map(|j| { let t = j as f64 / 5. - 0.5; plus(at, [e.cos() * t * long - e.sin() * bend * t * t * long, e.sin() * t * long + e.cos() * bend * t * t * long, s.high * (0.10 + 0.10 * b[6] * (t * 5.).sin())]) }).collect();
+            stick(&mut k, &p, |t| s.high * (0.035 + 0.05 * b[9]) * (1. - 0.6 * t), [6, 5, 4, 3][level.min(3) as usize], |_| 0.);
+        }
+    }
+    (k, l)
+}
+
+/// A trunk that fell and lies along x, sunk a little, broken off at both its ends, what is left of its branches on it.
+/// `high`: how thick it is; `wide`: how long. A snag is what still stands of one: its foot in the ground, broken off at `high`.
+fn log(s: &Plant, part: u8, level: u8) -> Skin {
+    let mut d = Dice::new(s.seed, 0x106);
+    let mut k = Skin { soft: true, ..Default::default() };
+    let l_ = level.min(3) as usize;
+    let stands = s.kind == "snag";
+    let (r0, long) = if stands { (s.wide / 2., s.high) } else { (s.high / 2., s.wide) };
+    // Near by its bark is ribs and clefts, and it lies in plates that have come off here and there.
+    let near = level == 0 && r0 > 0.12;
+    let (seg, steps) = if near { (((TAU * r0 / 0.034) as usize).clamp(56, 200), ((long / 0.07) as usize).clamp(44, 220)) } else { ([56, 28, 14, 8][l_], [44, 24, 12, 6][l_]) };
+    let n = |p: [f64; 3], k: u32| noise::smooth(small(p), s.seed as u32 ^ k, [0; 3]) as f64;
+    let mid = |t: f64| -> D3 {
+        if stands { return [(t - 0.5) * long, long * 0.05 * n([t * 1.7, 0.3, 0.], 1), long * 0.05 * n([t * 1.7, 0.7, 0.], 2)] }
+        // It sags between what it lies on, and winds as it grew.
+        [(t - 0.5) * long, long * 0.05 * n([t * 2.2, 0.3, 0.], 1), r0 * (0.80 + 0.24 * n([t * 3.1, 0.7, 0.], 2) - 0.22 * t)]
+    };
+    let thick = |t: f64, a: f64| {
+        // Swollen toward its foot, ribbed along, here and there a knot.
+        let foot = (-t * long / (r0 * 2.2)).exp();
+        let rib = n([a.cos() * 2.1, a.sin() * 2.1, t * long / r0 * 0.10], 3);
+        let foot = if stands { foot * (1.2 + 1.1 * (a * 4. + s.seed as f64).cos().max(-0.2)) } else { foot };
+        // Knots, each a swelling where a branch was.
+        let knot = (n([a.cos() * 1.9 + 7., a.sin() * 1.9, t * long / r0 * 0.55], 8) - 0.42).max(0.) * 0.8;
+        let r = r0 * (1.06 - if stands { 0.12 } else { 0.42 } * t + foot * (0.18 + 0.30 * rib.max(0.))) * (1. + 0.10 * rib + knot + 0.035 * n([a.cos() * 5., a.sin() * 5., t * long / r0 * 0.5], 4));
+        if !near { return r }
+        let bare = (n([a.cos() * r0 * 2.6, a.sin() * r0 * 2.6, t * long * 1.1], 9) * 9. - 2.6).clamp(0., 1.);
+        let deep = 0.012 + 0.030 * r0.min(1.);
+        r - bare * deep * 1.1 + deep * (1. - bare * 0.85) * super::tree::ribs([a.cos() * r, a.sin() * r], t * long, r, s.seed as u32)
+    };
+    // It broke, and was not sawn: splinters along its grain, longest at one side.
+    let end = |a: f64, tail: bool| { let k = if tail { 5 } else { 6 }; let q = n([a.cos() * 3.2, a.sin() * 3.2, 0.], k) + 0.7 * n([a.cos() * 9., a.sin() * 9., 0.4], k); r0 * (0.55 * q + 0.45 * (a - k as f64).cos()) / long };
+    let end = |a: f64, tail: bool| if stands { if tail { 0. } else { end(a, tail) * 1.5 + 0.10 * r0 / long } } else { end(a, tail) };
+    // What stands is what lies, set on its foot, a little of it in the ground.
+    let up = |p: D3| -> D3 { if stands { [p[1], p[2], p[0] + long * 0.5 - r0 * 0.12] } else { p } };
+    let at = |t: f64, a: f64, much: f64| -> V3 { let c = mid(t); let r = thick(t.clamp(0., 1.), a) * much; small(up([c[0], c[1] + a.cos() * r, c[2] + a.sin() * r])) };
+    let round = |f: &dyn Fn(f64) -> V3| -> Vec<V3> { (0..seg).map(|j| f(-TAU * j as f64 / seg as f64)).collect() };
+    let vs: Vec<f32> = (0..=seg).map(|j| (TAU * r0 * j as f64 / seg as f64) as f32).collect();
+    if part == 0 {
+        let rings: Vec<Vec<V3>> = (0..=steps).map(|i| { let t = i as f64 / steps as f64; round(&|a| { let near = |d: f64| (1. - d * long / (r0 * 3.)).max(0.); at(t + end(a, true) * near(t) + end(a, false) * near(1. - t), a, 1.) }) }).collect();
+        let us: Vec<f32> = (0..=steps).map(|i| (long * i as f64 / steps as f64) as f32).collect();
+        k.rings(&rings, &us, &vs, false);
+        for i in 0..s.n {
+            let t = (i as f64 + d.from(0.15, 0.85)) / s.n as f64 * 0.8 + 0.15;
+            let a = d.from(0.1, 0.9) * if stands { TAU } else { TAU / 2. };
+            let out = way([d.from(0.1, 0.7), a.cos(), a.sin()]);
+            // A stub that broke, crooked as it grew: most are short, thick where they left the trunk, and end in a splinter.
+            let reach = r0 * (0.35 + 1.9 * d.next().powi(3));
+            let r = r0 * d.from(0.10, 0.24);
+            let from = plus(mid(t), times(out, r0 * 0.6));
+            let w = i as f64 * 3.7;
+            let p: Vec<D3> = (0..=8).map(|j| {
+                let q = j as f64 / 8.;
+                let bent = [0u32, 1, 2].map(|c| reach * q * 0.42 * n([q * 1.9 + w, 0.2 + c as f64, 0.6], 11));
+                up(plus(plus(plus(from, times(out, (r0 * 0.4 + reach) * q)), [0.25 * reach * q * q, 0., 0.15 * reach * q * q]), bent))
+            }).collect();
+            stick(&mut k, &p, |t| r * (1.8 - 1.0 * (t * 2.2).min(1.)) * (1. + 0.25 * n([t * 6. + w, 0.5, 0.1], 12)) * (1. - ((t - 0.72) / 0.28).max(0.).powf(0.8) * 0.93), [11, 7, 5, 4][l_], |_| 0.);
+        }
+    } else {
+        // Inside, it is rotten out: a hollow behind a rim of splinters.
+        for tail in [true, false] {
+            if stands && tail { continue }
+            let t0 = if tail { 0. } else { 1. };
+            let into = if tail { 1. } else { -1. } * r0 / long;
+            let mut rings: Vec<Vec<V3>> = [(0., 1.), (0.12, 0.86), (0.55, 0.66), (1.0, 0.40)].iter().map(|(deep, much)| round(&|a| at(t0 + end(a, tail) * (1. - deep) + into * deep * (0.7 + 0.5 * n([a.cos() * 4., a.sin() * 4., *deep], 7)), a, *much))).collect();
+            let c = mid(t0 + into * 1.15);
+            rings.push(vec![small(up(c))]);
+            // The hollow of one end goes the way its loops turn, and that of the other against it.
+            if tail { rings.iter_mut().for_each(|r| r.reverse()) }
+            let us: Vec<f32> = [0., 0.2, 0.7, 1.2, 1.7].iter().map(|x| (x * r0) as f32).collect();
+            k.rings(&rings, &us, &vs, false);
+        }
+    }
+    k
+}
+
 /// Strands that come over an edge at the origin, along x, and hang down its face, which looks to -y.
 fn hangs(s: &Plant, part: u8, level: u8) -> (Skin, Leaves) {
     let mut d = Dice::new(s.seed, 0x4A6);
@@ -189,6 +322,8 @@ pub fn bed(s: &Plant, part: u8, level: u8) -> Mesh {
     match s.kind.as_str() {
         "flowers" => flowers(s, part, level).mesh(),
         "moss" => moss(s, level),
+        "litter" => { let (k, l) = litter(s, part, level); if part == 0 { l.mesh() } else { k.mesh() } }
+        "log" | "snag" => log(s, part, level).mesh(),
         _ => { let (k, l) = hangs(s, part, level); if part == 0 { if k.tris.is_empty() { l.mesh() } else { k.mesh() } } else { l.mesh() } }
     }
 }

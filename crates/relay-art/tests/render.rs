@@ -261,6 +261,26 @@ fn what_is_in_glass_is_lit() {
     assert!(bare > 0.1 && cased > bare * 0.6 && cased < bare * 1.2, "{bare} bare, {cased} in glass");
 }
 
+#[test]
+fn a_lamp_behind_a_pane_shines_in_a_wet_floor_without_specks() {
+    let upright = |r: f32, y: f32, z: f32| Mesh::from_triangles(vec![[-r, y, z - r], [r, y, z - r], [r, y, z + r], [-r, y, z + r]], &[[0, 1, 2], [0, 2, 3]]);
+    let (floor, lamp, pane) = (slab(9., 0.), upright(0.25, 2.2, 0.8), upright(1.5, 1.8, 1.55));
+    let wet = Material { color: [0.05; 3], rough: 0.22, ..Default::default() };
+    let shines = Material { color: [0.; 3], emit: [30.; 3], ..Default::default() };
+    let clear = Material { glass: 1., thin: true, rough: 0., color: [1.; 3], ..Default::default() };
+    let view = View { from: Some([0., -5., 1.6]), to: Some([0., 0.2, 0.]), lens: 70., ..Default::default() };
+    let of = |things: &[(&Mesh, Material)]| film(things, Vec::new(), World::even([0.; 3]), None, &view, true, 64);
+    let bare = of(&[(&floor, wet.clone()), (&lamp, shines.clone())]);
+    let paned = of(&[(&floor, wet), (&lamp, shines), (&pane, clear)]);
+    // The nearer half of the picture is floor alone.
+    let near = |i: usize| i / 48 > 26;
+    let (a, b) = (mean(&bare, near)[1], mean(&paned, near)[1]);
+    assert!(a > 0.02 && (0.82..1.0).contains(&(b / a)), "{a} bare, {b} behind a pane");
+    // How far each point is from the one beside it.
+    let rough = |f: &Film| { let v: Vec<f32> = (0..48 * 48).filter(|i| near(*i) && i % 48 > 0).map(|i| (f.light[i][1] - f.light[i - 1][1]).powi(2)).collect(); (v.iter().sum::<f32>() / v.len() as f32).sqrt() };
+    assert!(rough(&paned) < rough(&bare) * 1.35, "{} bare, {} behind a pane", rough(&bare), rough(&paned));
+}
+
 // ------------------------------------------------------------------ the call
 
 struct Tree(PathBuf);
