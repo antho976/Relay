@@ -61,13 +61,15 @@ fn detached(command: &mut std::process::Command) {
 pub struct Options {
     pub socket: PathBuf,
     pub idle: Duration,
+    /// The most that may stay in memory between calls, and the most where the last few calls need more.
+    pub keep_bytes: usize,
     pub cache_bytes: usize,
     pub disk_cache: bool,
 }
 
 impl Default for Options {
     fn default() -> Options {
-        Options { socket: socket_path(), idle: Duration::from_secs(600), cache_bytes: crate::shelf::room(1 << 30, 8), disk_cache: true }
+        Options { socket: socket_path(), idle: Duration::from_secs(600), keep_bytes: 1 << 30, cache_bytes: crate::shelf::room(1 << 30, 8), disk_cache: true }
     }
 }
 
@@ -122,6 +124,7 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
         let program = std::env::current_exe().ok().map(|p| p.to_string_lossy().trim_end_matches(" (deleted)").to_string()).map(PathBuf::from);
         let stamp = program.as_deref().and_then(program_stamp);
         let mut given = 0;
+        let mut left = 0;
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_secs(2).min(idle));
             if stamp.is_some() && program.as_deref().and_then(program_stamp) != stamp {
@@ -130,9 +133,11 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
             let quiet = started.elapsed().as_secs().saturating_sub(last.load(Ordering::Relaxed));
             // Done for now: what the last calls used goes back to the machine, once.
             let at = last.load(Ordering::Relaxed);
-            if busy.load(Ordering::Relaxed) == 0 && quiet >= 3 && at != given {
+            // And again when more was let go of with no call: what pictures are made of goes 90 s after the last one.
+            let live = crate::keep::live().unwrap_or(0);
+            if busy.load(Ordering::Relaxed) == 0 && quiet >= 3 && (at != given || live + (32 << 20) < left) {
                 give_back();
-                given = at;
+                (given, left) = (at, live);
             }
             if busy.load(Ordering::Relaxed) == 0 && (quiet >= idle.as_secs() || stale()) {
                 let _ = std::fs::remove_file(&socket);
@@ -140,9 +145,11 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
             }
         });
     }
+    let calls = Arc::new(std::sync::Mutex::new(crate::keep::Calls::default()));
+    let (most, all) = (opts.keep_bytes, opts.cache_bytes.max(opts.keep_bytes));
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
-        let (service, last, busy, socket) = (service.clone(), last.clone(), busy.clone(), opts.socket.clone());
+        let (service, last, busy, socket, calls) = (service.clone(), last.clone(), busy.clone(), opts.socket.clone(), calls.clone());
         last.store(started.elapsed().as_secs(), Ordering::Relaxed);
         std::thread::spawn(move || {
             let Ok(write) = stream.try_clone() else { return };
@@ -153,6 +160,7 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
                     continue;
                 }
                 busy.fetch_add(1, Ordering::Relaxed);
+                let from = crate::keep::next();
                 let answer = match serde_json::from_str::<Value>(&line) {
                     Err(e) => fail(format!("not JSON: {e}")),
                     Ok(req) if req["op"] == "shutdown" => {
@@ -163,9 +171,15 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
                     }
                     Ok(req) => service.handle(&req),
                 };
-                busy.fetch_sub(1, Ordering::Relaxed);
+                let others = busy.fetch_sub(1, Ordering::Relaxed) > 1;
                 last.store(started.elapsed().as_secs(), Ordering::Relaxed);
-                if writeln!(write, "{answer}").and_then(|_| write.flush()).is_err() {
+                let gone = writeln!(write, "{answer}").and_then(|_| write.flush()).is_err();
+                drop(answer);
+                // With the answer out nobody waits for this. What other calls are at work with counts too, so while there
+                // are any only the larger limit holds.
+                let hand = calls.lock().unwrap_or_else(|e| e.into_inner()).after(from);
+                crate::keep::within(if others { all } else { most }, all, hand);
+                if gone {
                     break;
                 }
             }

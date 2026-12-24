@@ -1,0 +1,165 @@
+//! One limit for all that is kept between calls. Each store ([`crate::cache::Lru`]) has a cap of its own, but there are a
+//! dozen of them, and figures, their bakes and their noise went by how many they were, not by how large: 22 models left
+//! gigabytes with a cap of one. So every store is known here, every use of anything in one is counted by one count, and
+//! after a call whatever was used longest ago, in whichever store, is let go of until the program holds no more than its
+//! limit ([`within`]). How much that is is asked of the C library and not added up, so nothing is left out of the sum.
+//!
+//! What an edit starts from is never let go of for the limit's sake: all that the last few calls that made something used
+//! stays, up to a larger limit, as a valley of 700,000 triangles has to.
+
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, Weak};
+
+/// A store as it is seen from here.
+pub trait Store: Send + Sync {
+    /// When what was used longest ago in it was used.
+    fn oldest(&self) -> Option<u64>;
+    /// Lets go of that.
+    fn drop_oldest(&self);
+}
+
+static STORES: Mutex<Vec<Weak<dyn Store>>> = Mutex::new(Vec::new());
+/// Uses of anything kept so far.
+static USES: AtomicU64 = AtomicU64::new(0);
+/// Things put into a store so far.
+static MADE: AtomicU64 = AtomicU64::new(0);
+
+/// The number of a use, larger than all before it.
+pub fn used() -> u64 { USES.fetch_add(1, Relaxed) + 1 }
+
+pub fn made() { MADE.fetch_add(1, Relaxed); }
+
+pub fn know(s: Weak<dyn Store>) {
+    let mut all = STORES.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|s| s.strong_count() > 0);
+    all.push(s);
+}
+
+/// Bytes this program has taken from the C library and not given back; `None` where it does not say.
+pub fn live() -> Option<usize> {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        #[repr(C)]
+        struct Info { arena: usize, ordblks: usize, smblks: usize, hblks: usize, hblkhd: usize, usmblks: usize, fsmblks: usize, uordblks: usize, fordblks: usize, keepcost: usize }
+        extern "C" { fn mallinfo2() -> Info; }
+        // SAFETY: takes nothing, answers a plain struct, and may be called at any time from any thread.
+        let i = unsafe { mallinfo2() };
+        Some(i.hblkhd + i.uordblks)
+    }
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    None
+}
+
+/// The calls that made something last: what was used since the first of them stays.
+const CALLS: usize = 4;
+
+/// Where the calls that made something began.
+#[derive(Default)]
+pub struct Calls { from: Vec<u64>, made: u64 }
+
+impl Calls {
+    /// After a call that began at use `from`: from which use on things are in hand.
+    pub fn after(&mut self, from: u64) -> u64 {
+        let made = MADE.load(Relaxed);
+        if made != self.made {
+            self.made = made;
+            self.from.push(from);
+            if self.from.len() > CALLS { self.from.remove(0); }
+        }
+        self.from.iter().copied().min().unwrap_or(0)
+    }
+}
+
+/// The number the next use will have.
+pub fn next() -> u64 { USES.load(Relaxed) + 1 }
+
+/// Lets go of what was used longest ago until no more than `most` bytes are taken; what was used from `hand` on only
+/// where more than `all` are. Answers how many things went.
+pub fn within(most: usize, all: usize, hand: u64) -> usize {
+    let stores: Vec<Arc<dyn Store>> = STORES.lock().unwrap_or_else(|e| e.into_inner()).iter().filter_map(Weak::upgrade).collect();
+    down(&stores, &live, most, all, hand)
+}
+
+fn down(stores: &[Arc<dyn Store>], live: &dyn Fn() -> Option<usize>, most: usize, all: usize, hand: u64) -> usize {
+    let mut gone = 0;
+    while let Some(now) = live().filter(|n| *n > most) {
+        let Some((at, s)) = stores.iter().filter_map(|s| Some((s.oldest()?, s))).min_by_key(|x| x.0) else { break };
+        if at >= hand && now <= all { break }
+        s.drop_oldest();
+        gone += 1;
+    }
+    gone
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    /// A store of its own, that no other test's limit reaches: each thing in it takes ten bytes.
+    struct Few(Mutex<Vec<(u64, u8)>>, Arc<AtomicUsize>);
+
+    impl Few {
+        fn of(live: &Arc<AtomicUsize>, all: &[(u64, u8)]) -> Arc<Few> {
+            live.fetch_add(all.len() * 10, Relaxed);
+            Arc::new(Few(Mutex::new(all.to_vec()), live.clone()))
+        }
+        fn has(&self) -> Vec<u8> { self.0.lock().unwrap().iter().map(|x| x.1).collect() }
+    }
+
+    impl Store for Few {
+        fn oldest(&self) -> Option<u64> { self.0.lock().unwrap().iter().map(|x| x.0).min() }
+        fn drop_oldest(&self) {
+            let mut all = self.0.lock().unwrap();
+            let i = (0..all.len()).min_by_key(|i| all[*i].0).unwrap();
+            all.remove(i);
+            self.1.fetch_sub(10, Relaxed);
+        }
+    }
+
+    #[test]
+    fn what_was_used_longest_ago_goes_first_from_whichever_store() {
+        let live = Arc::new(AtomicUsize::new(0));
+        let (a, b) = (Few::of(&live, &[(1, 1), (4, 4), (6, 6)]), Few::of(&live, &[(2, 2), (3, 3), (5, 5)]));
+        let stores: Vec<Arc<dyn Store>> = vec![a.clone(), b.clone()];
+        let now = { let l = live.clone(); move || Some(l.load(Relaxed)) };
+        assert_eq!(down(&stores, &now, 60, 60, 100), 0, "it is no more than the limit");
+        assert_eq!(down(&stores, &now, 35, 35, 100), 3);
+        assert_eq!((a.has(), b.has()), (vec![4, 6], vec![5]));
+        // What is in hand stays, up to the larger limit, and then goes too.
+        assert_eq!(down(&stores, &now, 5, 30, 5), 1);
+        assert_eq!((a.has(), b.has()), (vec![6], vec![5]));
+        assert_eq!(down(&stores, &now, 5, 15, 5), 1);
+        assert_eq!((a.has(), b.has()), (vec![6], vec![]));
+        // Nothing left to let go of: it ends. And where the C library does not say how much there is, nothing goes.
+        assert_eq!(down(&stores, &|| Some(99), 5, 15, 5), 1);
+        assert_eq!(down(&stores, &|| None, 0, 0, 0), 0);
+    }
+
+    #[test]
+    fn looking_again_at_the_same_thing_keeps_what_its_next_edit_starts_from() {
+        // By a program of its own: what the other tests make would count too.
+        if std::env::var_os("RELAY_ART_ALONE").is_none() {
+            let me = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "keep::tests::looking_again_at_the_same_thing_keeps_what_its_next_edit_starts_from"]).env("RELAY_ART_ALONE", "1").output().unwrap();
+            let said = String::from_utf8_lossy(&me.stdout);
+            assert!(me.status.success() && said.contains("1 passed"), "{said}");
+            return;
+        }
+        let mut c = Calls::default();
+        made();
+        assert_eq!(c.after(10), 10);
+        // Ten calls that made nothing: still the first is what an edit starts from.
+        for i in 0..10 { assert_eq!(c.after(20 + i), 10) }
+        for (i, first) in [(1, 10), (2, 10), (3, 10), (4, 101), (5, 102)] {
+            made();
+            assert_eq!(c.after(100 + i), first);
+        }
+        // And it counts what the C library has given out, large and small.
+        let was = live().unwrap();
+        let some: Vec<Vec<u8>> = (0..1000).map(|_| vec![1; 50_000]).chain([vec![1; 50 << 20]]).collect();
+        let now = live().unwrap();
+        assert!((90 << 20..130 << 20).contains(&(now - was)), "{} MB", (now - was) >> 20);
+        drop(some);
+        assert!(live().unwrap() < was + (5 << 20));
+    }
+}
