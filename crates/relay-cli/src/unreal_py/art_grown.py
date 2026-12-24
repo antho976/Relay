@@ -51,6 +51,17 @@ COVER = GRAIN + """    float3 P, X, Y, W;
         float2 OA = Texture2DSampleGrad(O, S, A, DX, DY).rg;
         RO += Much * float2(OA.g, OA.r * 0.55 + Texture2DSampleGrad(O, S, B, GX, GY).r * 0.45);
     }
+    // The rings that drops make on water that stands, one in each square: which way its face leans there.
+    float3 Ringed(float3 Q, uint Dice, float Clock)
+    {
+        float2 At = floor(Q.xy / 0.17);
+        float3 G = float3(At.x * 0.731, At.y * 0.617, 0.5);
+        float Age = frac(Smooth(G, Dice + 73u) * 19.7 + Clock);
+        float2 Own = frac(float2(Smooth(G + float3(3.1, -3.1, 0), Dice + 73u), Smooth(G + float3(7.7, -7.7, 0), Dice + 73u)) * 19.7);
+        float2 D = Q.xy - (At + 0.35 + 0.3 * Own) * 0.17;
+        float Far = max(length(D), 0.0001), Off = (Far - Age * 0.055) / 0.0075;
+        return float3(D / Far * (0.34 * (1.0 - Age) * exp(-Off * Off * 0.5) * sin(Off * 2.2)), 0);
+    }
     // What grows, gone over to straw or to deep green.
     float3 Aged(float3 C, float Much, float Age)
     {
@@ -173,13 +184,34 @@ if (Damp > 0)
     float K = R.Step(0.35, 0.95, Damp + 0.15 * A);
     Color *= 1.0 - 0.45 * K; Rough0 = lerp(Rough0, 0.30, 0.75 * K);
 }
-Rough = clamp(Rough0, 0.12, 1.0);
+float Least = 0.12;
+BRANCH if (Rain > 0)
+{
+    // What faces the sky is wet through, and a wall down which it runs nearly so; what is rough drinks and darkens.
+    float K = min(Rain * 1.6, 1.0) * R.Step(-0.55, 0.45, N.z + 0.25 * A), Level = R.Step(0.90, 0.985, N.z);
+    Color *= 1.0 - 0.52 * K * clamp(Rough0, 0.2, 1.0);
+    Rough0 = lerp(Rough0, 0.24, 0.70 * K);
+    BRANCH if (Level > 0)
+    {
+        // It stands in the joints first, then in the hollows, then wide.
+        float Pool = 0.80 * R.Smooth(P / 2.7, Dice + 71u) + 0.35 * R.Smooth(P / 0.75, Dice + 72u), Deep = 0.5 - saturate((RO.y - 0.55) / 0.45);
+        float Water = R.Step(0.0, 0.13, Pool + 0.62 * Deep + 0.5 * Marks1.y + 1.5 * (Rain - 0.86)) * Level;
+        BRANCH if (Water > 0)
+        {
+            Color *= 1.0 - 0.45 * Water;
+            Rough0 = lerp(Rough0, 0.035, Water);
+            Lean = lerp(Lean, R.Ringed(P, Dice, Clock), Water);
+            Least = 0.12 - 0.09 * Water;
+        }
+    }
+}
+Rough = clamp(Rough0, Least, 1.0);
 Way = normalize(N + Lean) * float3(1, -1, 1);
 return clamp(Color, 0.002, 0.92) * Tint * Copy;"""
 
 COATS = ("Base", "Over1", "Over2", "Over3")
 A_COAT = (("Metres", 0.0), ("Dry", 0.0), ("From", 0.0), ("To", 1.0), ("Share", 1.0), ("Patch", 6.0), ("Ragged", 0.5), ("Low", 0.0), ("Bed", 0.0), ("Path", 0.0), ("Below", 0.0), ("Above", 0.0))
-A_COVER = (("Along", 0.0), ("Bands", 0.0), ("Band", 6.0), ("Streaks", 0.3), ("Uneven", 0.5), ("Wear", 0.4), ("Dirt", 0.6), ("Wet", 0.0), ("WetOn", 0.0), ("Seed", 1.0))
+A_COVER = (("Along", 0.0), ("Bands", 0.0), ("Band", 6.0), ("Streaks", 0.3), ("Uneven", 0.5), ("Wear", 0.4), ("Dirt", 0.6), ("Wet", 0.0), ("WetOn", 0.0), ("Seed", 1.0), ("Rain", 0.0))
 
 
 def cover_code():
@@ -348,6 +380,8 @@ def grow_cover(g):
         pins[coat + "Mean"] = g.color(coat + "Mean", (0.3, 0.3, 0.3))
     for name, value in A_COVER:
         pins[name] = g.number(name, value)
+    # Rings on puddles come and go.
+    pins["Clock"] = g.times(g.new(unreal.MaterialExpressionTime, -1700, g.down()), "", g.number("RingsEachSecond", 1.6))
     pins["Stain"], pins["Tint"] = g.color("Stain", (0.07, 0.06, 0.05)), g.color("Tint", (1, 1, 1))
     # It gives the way it faces in the world: it lies on by that, whichever way the mesh's UVs go.
     g.m.set_editor_property("tangent_space_normal", False)

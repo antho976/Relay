@@ -336,6 +336,7 @@ const CELLS: i32 = 8;
 
 fn grain() -> &'static Grain {
     static G: OnceLock<Grain> = OnceLock::new();
+    // The first to ask may be a thread of many: made there with a plain lock, they would wait for each other for ever.
     crate::threads::once(&G, || {
         let v = (0..GN * GN * GN).into_par_iter().map(|i| {
             let p = [i % GN, i / GN % GN, i / (GN * GN)].map(|x| x as f32 / GN as f32);
@@ -609,11 +610,19 @@ impl Weather {
         // A low sun is rather rose than yellow.
         w.by = [w.by[0] * (1. + 0.10 * w.low), w.by[1] * (1. - 0.15 * w.low), w.by[2] * (1. + 0.14 * w.low)];
         if moon { w.by = [w.by[0] * 0.62, w.by[1] * 0.86, w.by[2] * 1.32] }
+        // Under a sky that is shut, light has been thrown about in cloud until it has no colour of its own: grey by day, blue when the sun is low.
+        let shut = crate::sculpt::grid::smoothstep(0.80, 0.95, k.layer) * (ask.clouds * 2.).min(1.) * 0.92;
+        let grey = |v: V3| -> V3 { let l = lum(v); let to = [0.96 - 0.20 * w.low, 1.0 - 0.02 * w.low, 1.06 + 0.30 * w.low]; each(|c| v[c] + (l * to[c] - v[c]) * shut) };
         w.sun = each(|c| sun[c] * w.by[c]);
         w.shade = each(|c| sky[c] / PI * w.by[c]);
         w.clear.iter_mut().for_each(|p| *p = each(|c| p[c] * w.by[c]));
         let h = w.layer.as_ref().map_or(2500., |l| l.high);
         w.on_clouds = { let t = w.air.through(h / 1000., way[2]); each(|c| t[c] * w.by[c]) };
+        if shut > 0. {
+            let (sun, shade, on) = (grey(w.sun), grey(w.shade), grey(w.on_clouds));
+            let clear: Vec<V3> = w.clear.iter().map(|p| grey(*p)).collect();
+            (w.sun, w.shade, w.on_clouds, w.clear) = (sun, shade, on, clear);
+        }
         w
     }
 

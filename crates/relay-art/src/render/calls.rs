@@ -111,7 +111,14 @@ impl Reader<'_> {
         };
         let (engine, small) = (&self.service.engine, self.small.get());
         asked.par_iter().try_for_each(|t| engine.laid(&crate::tex::Tile { size: if small { t.size.min(256) } else { t.size }, ..(*t).clone() }, false).map(|_| ()))?;
+        let rain = recipe.place.as_ref().and_then(|p| p.rain).unwrap_or(0.) as f32;
         for m in mats {
+            // What is no cover is wetted as it is: darker as it is rough, and smoother.
+            if rain > 0. && m.glass <= 0. && m.emit == [0.; 3] && !recipe.covers.iter().any(|c| c.name == m.name) && !recipe.waters.iter().any(|w| w.name == m.name) {
+                let k = (rain * 1.6).min(1.);
+                let by = 1. - 0.42 * k * (1. - m.metal) * if m.orm_map.is_some() { 0.7 } else { m.rough };
+                (m.color, m.rough) = (m.color.map(|x| x * by), m.rough * (1. - 0.52 * k));
+            }
             if let Some(w) = recipe.waters.iter().find(|w| w.name == m.name) {
                 self.seen.borrow_mut().update(serde_json::to_string(w).expect("water").as_bytes());
                 let tile = |name: &str| self.wide_tile(recipe, rel, name, w.falls && name == w.white);
@@ -351,6 +358,7 @@ impl Service {
         let mut ask = Ask::read(&Value::Object(said)).map_err(fail)?;
         reader.small.set(ask.draft);
         let mut stood: Option<String> = None;
+        let mut hidden: Vec<String> = Vec::new();
 
         // What is in it.
         let mut things: Vec<(ThingAsk, Xf)> = Vec::new();
@@ -398,6 +406,7 @@ impl Service {
                     things.extend(l.placed.iter().map(|p| (one(&p.mesh), Xf::at_rot(p.at, p.rot))));
                     crowds.extend(l.strewn.iter().map(|s| (one(&s.mesh), s.twins.clone())));
                     ask.spray.clone_from(&l.spray);
+                    if free { hidden.extend(l.said.iter().filter(|s| s.get("put").is_some()).filter_map(|s| s["note"].as_str()).map(str::to_string)) }
                     if let Some((from, to, mm)) = l.eye.filter(|_| free) {
                         (ask.camera.from, ask.camera.to) = (Some(from.map(|x| x as f32)), Some(to.map(|x| x as f32)));
                         if lens { ask.camera.lens = mm as f32 }
@@ -418,7 +427,7 @@ impl Service {
         let first = things.first().map(|t| &t.0).or(ask.of.first()).map_or_else(|| "effects".to_string(), |t| t.of.clone());
         type Dressed = (Arc<Figure>, Option<Arc<Figure>>, Vec<Material>);
         let mut read: HashMap<(String, Option<String>, Option<bool>), Dressed> = HashMap::new();
-        let mut notes: Vec<String> = stood.into_iter().collect();
+        let mut notes: Vec<String> = stood.into_iter().chain(hidden).collect();
         let mut given: Vec<Given> = Vec::new();
         let (picture, tile) = (|p: &str| reader.picture(p), |t: &str| reader.tile(recipe.as_deref(), t));
         let from = Sources { picture: &picture, tile: &tile };

@@ -12,6 +12,7 @@ materials is a kit: a.add(kit, at, rot, mats={"Bark": "OakBark"}) adds every par
 world.rock(size, kind="crag", seed, rough=.5)   boulder crag layered slab pebble cliff; size its longest side or (x, y, z). Paint it:
   a.texture({"Rock": tex.like("limestone", moss=.3)}) bakes the fine stone into its 6,000 triangles
 world.rock(200, "tower")   as large as a hill, a number its height: tower pillar (karst) spire wall butte arch columns (basalt) splinters plateau
+  mount (buttresses and gullies in steps, ledges for trees: what a castle stands on)
   rough, beds=1 how far its layers stand out, bed= metres each, scree=0..1 how high what fell lies, fine=260 places along its longest side (900 most)
   hollow={"face": 0, "floor": 0, "width": 14, "height": 24, "depth": 12} a room to build in, face degrees round from -y; a list for several.
   It goes on under z = 0, to stand on a slope. 160,000 triangles, for Nanite: done(tris=) says other. Paint it with tex.cover(): art_spec("covers")
@@ -24,8 +25,9 @@ world.tree(kind="oak", height, width, seed, leaves=1, lean)   oak birch maple po
   crown= round umbrella cone layers column weeping spread   leaf= oval maple narrow needles none   clear=0..1 bare trunk, of its height
   twist= turns it winds   roots=0..1.5 how far they run over the ground   gnarl= thick= times its own.
   Paint: tex.cover("Bark", "bark"); material("Leaves", like="foliage"|"needles", color="#a3180f"), and mats={"Leaves": "Red"} in a.add()
-world.plant(kind="grass", height, width, n, seed)   grass reed fern: Grass or Leaves; roots stump: Bark; mushroom crystal
-  flowers (a bed: Leaves, Petals) moss (a cushion: Moss); over an edge along x, down its face to -y: vines (Bark, Leaves) rootfall (dead roots: Bark)
+world.plant(kind="grass", height, width, n, seed)   grass reed fern: Grass or Leaves; meadow (blades, leaves and dry stalks in seed grown together: Grass, Straw); roots stump: Bark; mushroom crystal
+  flowers (a bed: Leaves, Petals) moss (a cushion: Moss) litter (fallen leaves and twigs: Leaves, Bark) log (a fallen trunk, height= thick, width= long: Bark, Wood)
+  snag (what still stands of one, broken off at height=, width= thick: Bark, Wood); over an edge along x, down its face to -y: vines (Bark, Leaves) rootfall (dead roots: Bark)
 world.ivy(on, height, width, n, seed, at)   climbs a solid
   How much the wind moves a point is in the vertex colour's alpha, 0 where it is rooted; 1 on what no wind moves in other assets.
 Kit pieces run from x = 0 to their length, so the next stands at x = length; age 0 new, .5 worn, .8 a ruin with its stones at its foot.
@@ -60,9 +62,11 @@ pub mod bed;
 pub mod castle;
 pub mod course;
 pub mod gothic;
+pub mod house;
 pub mod kit;
 pub mod land;
 pub mod massif;
+pub mod meadow;
 pub mod paving;
 pub mod plant;
 pub mod prop;
@@ -84,6 +88,7 @@ pub enum Kind {
     Kit(kit::Kit),
     Gothic(gothic::Gothic),
     Castle(Box<castle::Castle>),
+    House(house::House),
     Paving(paving::Paving),
     Ruin(ruin::Ruin),
     Prop(prop::Prop),
@@ -124,8 +129,9 @@ pub fn leafy(s: &crate::recipe::Shape) -> Option<&'static str> {
     match &**s {
         crate::recipe::Solid::Model(o) => match &**o {
             crate::model::Op::Grown(Grown { what: Kind::Tree(t), part: 1, .. }) => Some(if t.needles() { "needles" } else { "foliage" }),
-            crate::model::Op::Grown(Grown { what: Kind::Plant(p), part, .. }) if matches!(p.kind.as_str(), "grass" | "reed" | "fern" | "moss") || p.kind == "flowers" && *part == 0 || matches!(p.kind.as_str(), "ivy" | "vines") && *part == 1 => Some("foliage"),
+            crate::model::Op::Grown(Grown { what: Kind::Plant(p), part, .. }) if matches!(p.kind.as_str(), "grass" | "reed" | "fern" | "moss") || p.kind == "meadow" && *part == 0 || matches!(p.kind.as_str(), "flowers" | "litter") && *part == 0 || matches!(p.kind.as_str(), "ivy" | "vines") && *part == 1 => Some("foliage"),
             crate::model::Op::Grown(Grown { what: Kind::Plant(p), part: 1, .. }) if p.kind == "flowers" => Some("petals"),
+            crate::model::Op::Grown(Grown { what: Kind::Plant(p), part: 1, .. }) if p.kind == "meadow" => Some("straw"),
             _ => None,
         },
         crate::recipe::Solid::Moved { of, .. } => leafy(of),
@@ -178,6 +184,7 @@ pub fn grow(g: &Grown) -> Result<Mesh, String> {
         Kind::Kit(k) => kit::kit(k, g.part, g.level),
         Kind::Gothic(k) => gothic::gothic(k, g.part, g.level),
         Kind::Castle(k) => castle::castle_part(k, g.part, g.level),
+        Kind::House(k) => Ok(k.part(g.part as usize, g.level)),
         Kind::Paving(k) => paving::paving(k, g.part, g.level),
         Kind::Ruin(r) => ruin::ruin(r, g.part, g.level),
         Kind::Prop(p) => prop::prop(p, g.part, g.level),

@@ -327,6 +327,11 @@ impl Material {
         }
     }
 
+    /// Clear and flat: what is seen through it is where it is, so a light may be aimed for and found through it alike.
+    pub fn pane(&self) -> bool {
+        self.thin && self.glass >= 1. && self.rough * self.rough < super::surface::MIRROR && self.coat <= 0. && self.orm_map.is_none() && self.normal_map.is_none()
+    }
+
     /// Its light on average, for how often it is aimed for.
     pub fn mean_emit(&self) -> V3 {
         let m = self.emit_map.as_ref().map_or([1.; 3], |m| m.of.mean());
