@@ -32,12 +32,14 @@ pub struct On {
     pub lift: V3,
     /// How thick its tip is there.
     pub r: f32,
+    /// The way out of it.
+    pub out: V3,
 }
 
-fn segment(p: V3, a: V3, b: V3) -> (f32, f32) {
+fn segment(p: V3, a: V3, b: V3) -> (V3, f32) {
     let d = sub(b, a);
     let t = (dot(sub(p, a), d) / dot(d, d).max(1e-12)).clamp(0., 1.);
-    (len(sub(p, add(a, mul(d, t)))), t)
+    (sub(p, add(a, mul(d, t))), t)
 }
 
 impl Roll {
@@ -45,19 +47,26 @@ impl Roll {
         let n = self.cuts.len();
         let mid = |c: &Cut| lerp(c.a, c.b, 0.6);
         // The nearest of all its lengths: one alone would leave a step where two are as near.
-        let mut best = On { far: f32::MAX, up: 0., lift: [0.; 3], r: 0. };
+        let mut near = [(f32::MAX, 0f32); 24];
+        let mut best = On { far: f32::MAX, up: 0., lift: [0.; 3], r: 0., out: [0.; 3] };
         for i in 0..if self.closed { n } else { n - 1 } {
             let (c, e) = (&self.cuts[i], &self.cuts[(i + 1) % n]);
             let (d, t) = segment(p, mid(c), mid(e));
             let half = 0.6 * len(sub(c.a, c.b)).max(len(sub(e.a, e.b))) + c.ra.max(c.rb).max(e.ra).max(e.rb);
-            if d - half > best.far { continue }
+            if len(d) - half > best.far { continue }
             let mix = |x: f32, y: f32| x + (y - x) * t;
             let (a, b, ra, rb) = (lerp(c.a, e.a, t), lerp(c.b, e.b, t), mix(c.ra, e.ra), mix(c.rb, e.rb));
             let (d, k) = segment(p, a, b);
             // Fuller toward its tip than a straight cone: what hangs is a drop.
-            let far = d - (ra + (rb - ra) * k * (1.6 - 0.6 * k));
-            if far < best.far { best = On { far, up: 1. - k, lift: sub(a, b), r: rb } }
+            let far = len(d) - (ra + (rb - ra) * k * (1.6 - 0.6 * k));
+            if let Some(x) = near.get_mut(i) { *x = (far, 1. - k) }
+            if far < best.far { best = On { far, up: 1. - k, lift: sub(a, b), r: rb, out: d } }
         }
+        best.out = unit(best.out);
+        // How far up it is goes over from one length to the next, for how softly it melts depends on it.
+        let wide = 0.35 * best.r + 1e-6;
+        let (up, all) = near.iter().filter(|x| x.0 < best.far + wide).fold((0f32, 0f32), |s, x| { let w = (1. - (x.0 - best.far) / wide).powi(2); (s.0 + x.1 * w, s.1 + w) });
+        if all > 0. { best.up = up / all }
         best
     }
 

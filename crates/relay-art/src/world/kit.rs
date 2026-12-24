@@ -84,6 +84,19 @@ pub(super) struct Cut {
 
 pub(super) const BOARD: Cut = Cut { bevel: 0.004, rough: 0.0015, bulge: 0., grain: 0, knock: 0.02 };
 
+/// Triangles over an outline that leave out none of its points: one that lies on a line between two others is dropped by the
+/// cutting, and the side wall that still has it no longer meets the face. Moved by next to nothing, none does.
+fn whole(points: &[[f64; 2]], holes: &[usize]) -> Vec<[u32; 3]> {
+    let flat = relay_mesh::tri::polygon(points, holes);
+    let all = points.len() + 2 * holes.len() - 2;
+    if flat.len() >= all { return flat }
+    let far = points.iter().flatten().fold(0f64, |a, x| a.max(x.abs()));
+    let mut d = Dice::new(points.len() as u64, 0xF1A7);
+    let moved: Vec<[f64; 2]> = points.iter().map(|p| p.map(|x| x + far * d.from(-1e-7, 1e-7))).collect();
+    let new = relay_mesh::tri::polygon(&moved, holes);
+    if new.len() > flat.len() { new } else { flat }
+}
+
 /// What is being built, a skin for each material.
 pub(super) struct Works {
     /// Where things are, the same from any distance, and how each is cut.
@@ -92,13 +105,16 @@ pub(super) struct Works {
     pub parts: Vec<Skin>,
     own: Vec<Vec<f32>>,
     pub level: u8,
+    /// How far each piece is moved so that it shares no edge with the next, and how many points had been.
+    pub apart: f64,
+    seen: Vec<usize>,
 }
 
 pub(super) type Map<'a> = &'a dyn Fn(D3) -> D3;
 
 impl Works {
     pub fn new(seed: u64, k: u64, level: u8, parts: usize) -> Works {
-        Works { d: Dice::new(seed, k), cut: Dice::new(seed, k ^ 0xC07), parts: vec![Skin::default(); parts], own: vec![Vec::new(); parts], level }
+        Works { d: Dice::new(seed, k), cut: Dice::new(seed, k ^ 0xC07), parts: vec![Skin::default(); parts], own: vec![Vec::new(); parts], level, apart: 0., seen: vec![0; parts] }
     }
 
     /// What was put in part `p` since is of one piece: a number of its own for the paint.
@@ -106,6 +122,12 @@ impl Works {
         let x = self.cut.next() as f32;
         let n = self.parts[p].tris.len();
         self.own[p].resize(n, x);
+        if self.apart > 0. {
+            let by: V3 = std::array::from_fn(|_| ((self.cut.next() - 0.5) * 2. * self.apart) as f32);
+            let from = self.seen[p];
+            for q in &mut self.parts[p].p[from..] { (0..3).for_each(|k| q[k] += by[k]) }
+            self.seen[p] = self.parts[p].p.len();
+        }
     }
 
     /// Turned right side out, when where it was put is a mirror's; and made one piece.
@@ -200,7 +222,7 @@ impl Works {
         let mut holes = Vec::new();
         let mut n = 0;
         for l in loops { if n > 0 { holes.push(n) } n += l.len() }
-        let flat = relay_mesh::tri::polygon(&points, &holes);
+        let flat = whole(&points, &holes);
         let k = &mut self.parts[part];
         let from = k.tris.len();
         // All of them go one way round; a sliver alone cannot say which.

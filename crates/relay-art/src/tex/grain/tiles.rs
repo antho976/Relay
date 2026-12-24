@@ -94,9 +94,11 @@ pub fn brushed(p: &mut Plot) {
     let lie = p.cloud([70. * MM, 0.16 * MM], 4, 0.8, 0., 1);
     let cuts = p.strokes(lines(1500, [6., 45.], [0.03, 0.12], 0.012, 2), None);
     let hair = hairs(p, 160, 11., 3);
-    let haze = p.cloud([6. * MM, 1.6 * MM], 4, 0.65, 0.5, 4);
+    // The shine changes from line to line and never along one: short patches of it look like fur, the more so
+    // in Unreal, which stops following reflections at a roughness of 0.4.
+    let bands = p.cloud([100. * MM, 0.7 * MM], 4, 0.72, 0., 4);
     put!(p, |i| 0.0016 * MM * lie[i] - 0.0075 * MM * cuts[i] - 0.007 * MM * hair[i],
-        0.018 * lie[i] - 0.05 * cuts[i] + 0.05 * hair[i], 0.022 * lie[i] + 0.09 * cuts[i] + 0.07 * hair[i] + 0.035 * haze[i]);
+        0.018 * lie[i] - 0.05 * cuts[i] + 0.05 * hair[i], 0.022 * lie[i] + 0.08 * cuts[i] + 0.06 * hair[i] + 0.026 * bands[i]);
 }
 
 pub fn polished(p: &mut Plot) {
@@ -291,6 +293,42 @@ pub fn knit(p: &mut Plot) {
     fuzz(p, 2600, 6., 1.6);
 }
 
+/// Mail: each ring through the four next to it, a row leaning one way and the next the other, each shut with a rivet.
+pub fn mail(p: &mut Plot) {
+    let (nx, ny) = (6i32, 8i32);
+    let seed = p.seed;
+    let (px, py) = (p.long / nx as f32, p.wide / ny as f32);
+    // Radius to the middle of the wire, half the wire, and how a ring leans: its cosine and sine.
+    let (big, wire, c, s) = (3.95 * MM, 0.72 * MM, 0.93f32, 0.367f32);
+    let got: Vec<[f32; 3]> = (0..super::SIDE * super::SIDE).map(|i| {
+        let n = super::SIDE;
+        let (x, y) = (((i % n) as f32 + 0.5) / n as f32 * p.long, ((i / n) as f32 + 0.5) / n as f32 * p.wide);
+        let (cx, cy) = ((x / px).floor() as i32, (y / py).floor() as i32);
+        let mut best = [-3.2 * MM, -0.42, 0.];
+        for row in cy - 1..=cy + 1 {
+            for col in cx - 1..=cx + 1 {
+                let k = crate::tex::noise::hash(col.rem_euclid(nx), row.rem_euclid(ny), 3, seed);
+                let r = |b: u32| ((k >> b) & 255) as f32 / 255. - 0.5;
+                let odd = row.rem_euclid(2) == 1;
+                let at = [(col as f32 + if odd { 1. } else { 0.5 } + 0.05 * r(0)) * px, (row as f32 + 0.5 + 0.05 * r(8)) * py];
+                let (dx, dy) = (x - at[0], y - at[1]);
+                let up = if odd { 1. } else { -1. };
+                let far = (dx * dx + (dy / c) * (dy / c)).sqrt();
+                // Flattened where its ends lap, with a rivet's head there.
+                let lap = { let (ax, ay) = (dx - big * 0.7 * if r(16) > 0. { 1. } else { -1. }, dy + big * 0.68 * c * up); ax * ax + ay * ay };
+                let w = wire * (1. + 0.45 * ease(1.5 * MM * MM * 1.6, 0., lap));
+                let q = (far - big) / w;
+                if q.abs() >= 1. { continue }
+                let head = 0.42 * MM * ease(0.36 * MM * MM, 0.10 * MM * MM, lap);
+                let h = up * s * dy / c + wire * dome(q) + head + 0.12 * MM * r(4);
+                if h > best[0] { best = [h, 0.10 + 0.20 * dome(q) - 0.10 * (1. - ease(-1.6 * MM, 1.2 * MM, h)) + 0.10 * r(20), 0.05 * r(12)] }
+            }
+        }
+        best
+    }).collect();
+    put!(p, |i| 0.8 * got[i][0], got[i][1], got[i][2]);
+}
+
 pub fn rope(p: &mut Plot) {
     let a = p.strokes(Strokes { bend: 0.05, ..lines(3000, [8., 34.], [0.06, 0.20], 0.10, 1) }, None);
     let b = p.cloud([24. * MM, 0.5 * MM], 3, 0.7, 0.1, 2);
@@ -316,8 +354,8 @@ pub fn skin(p: &mut Plot) {
     let grit = p.cloud([0.22 * MM, 0.22 * MM], 2, 0.7, 0., 7);
     let one = each(|i| ease(0., 0.26, big[i][1]));
     let two = each(|i| ease(0., 0.24, small[i][1]));
-    put!(p, |i| 0.026 * MM * one[i] + 0.010 * MM * two[i] - 0.045 * MM * pores[i] + 0.0012 * MM * grit[i] + 0.006 * MM * a[i],
-        0.055 * (one[i] - 0.8) + 0.02 * (two[i] - 0.8) - 0.13 * pores[i] + 0.012 * b[i], -0.10 * (one[i] - 0.8) - 0.04 * (two[i] - 0.8) + 0.13 * pores[i] + 0.03 * grit[i]);
+    put!(p, |i| 0.056 * MM * one[i] + 0.021 * MM * two[i] - 0.090 * MM * pores[i] + 0.0012 * MM * grit[i] + 0.006 * MM * a[i],
+        0.10 * (one[i] - 0.8) + 0.035 * (two[i] - 0.8) - 0.24 * pores[i] + 0.02 * b[i], -0.22 * (one[i] - 0.8) - 0.09 * (two[i] - 0.8) + 0.22 * pores[i] + 0.04 * grit[i]);
 }
 
 pub fn bone(p: &mut Plot) {

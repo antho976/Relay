@@ -28,7 +28,7 @@ use std::sync::OnceLock;
 pub const SIDE: usize = 512;
 /// Said in every file that uses the tiles. A tile keeps its number for ever; new ones go to the end. One
 /// more when any of them is drawn otherwise: a game with the older ones is given the new.
-pub const LIBRARY: u32 = 1;
+pub const LIBRARY: u32 = 2;
 /// A pixel wider than this, in metres, sees nothing of any tile.
 pub const LOST: f32 = 0.006;
 
@@ -56,7 +56,7 @@ const fn t(name: &'static str, size: [f32; 2], run: Run, draw: fn(&mut Plot)) ->
 }
 
 /// All there are. The number of one is its place here and one more.
-pub const TILES: [Tile; 48] = [
+pub const TILES: [Tile; 49] = [
     t("oak", [110., 50.], Run::Part, tiles::oak),
     t("finewood", [80., 40.], Run::Part, tiles::fine_wood),
     t("pine", [120., 50.], Run::Part, tiles::pine),
@@ -105,6 +105,7 @@ pub const TILES: [Tile; 48] = [
     t("wax", [50., 50.], Run::Any, tiles::wax),
     t("glaze", [50., 50.], Run::Any, tiles::glaze),
     t("dirt", [50., 50.], Run::Any, tiles::dirt),
+    t("mail", [43.2, 41.6], Run::Piece, tiles::mail),
 ];
 
 /// The number of a tile by its name; "none" is 0.
@@ -192,6 +193,11 @@ pub fn anew(number: u8) -> Option<Vec<u8>> {
 }
 
 impl Drawn {
+    /// It and each half as large, the largest first.
+    pub fn copies(&self) -> &[Vec<[u8; 4]>] {
+        &self.copies
+    }
+
     /// What it adds at a place, in tiles, seen by a pixel `wide` metres across: how far the surface
     /// leans along the grain and across it (down), tone and roughness, all round 0.
     fn at(&self, p: [f32; 2], wide: f32) -> [f32; 4] {
@@ -251,6 +257,11 @@ impl Laid {
         px.iter().for_each(|p| (used[(p[0] & 63) as usize], used[(p[1] & 63) as usize]) = (true, true));
         ready(&(1..64).filter(|n| used[*n as usize]).collect::<Vec<u8>>());
         Some(Laid { side, px, metres, strength })
+    }
+
+    /// How many pixels a side has, and what they say.
+    pub fn parts(&self) -> (usize, &[[u8; 4]]) {
+        (self.side, &self.px)
     }
 
     pub fn bytes(&self) -> usize {
@@ -330,13 +341,15 @@ pub struct Runs {
     close: Vec<f32>,
     /// By face: whether the part's long way comes out of it there: wood sawn across.
     end: Vec<bool>,
+    /// Where a smooth side was cut to be laid out: that edge in the layout, and the face's third corner.
+    cuts: Vec<[[f32; 2]; 3]>,
 }
 
 /// `density`: the whole set's pixels a metre; `metres`: metres a pixel on each face.
 pub fn runs(m: &Mesh, layout: &super::uv::Layout, frames: &[Frame], density: f32, metres: &[f32]) -> Runs {
     let count = layout.piece.iter().filter(|p| **p != NONE).max().map_or(0, |p| *p as usize + 1);
     let part = m.u32s("part");
-    let (mut turn, mut close) = (vec![[0f64; 2]; count], vec![(0f64, 0f64); count]);
+    let (mut turn, mut close) = (vec![[[0f64; 2]; 3]; count], vec![(0f64, 0f64); count]);
     let mut box_ = vec![[f32::MAX, f32::MAX, f32::MIN, f32::MIN]; count];
     let mut end = vec![false; m.faces()];
     for f in (0..m.faces()).filter(|f| layout.piece[*f] != NONE) {
@@ -346,33 +359,65 @@ pub fn runs(m: &Mesh, layout: &super::uv::Layout, frames: &[Frame], density: f32
         let area = m.face_area(f) as f64;
         close[k].0 += area;
         close[k].1 += area * (1. / metres[f].max(1e-9) / density.max(1e-9)) as f64;
-        let Some(axis) = frames.get(part.map_or(0, |p| p[f] as usize)).map(|f| f.axes[0]) else { continue };
+        let Some(axes) = frames.get(part.map_or(0, |p| p[f] as usize)).map(|f| f.axes) else { continue };
         let v = m.face_verts(f);
         let v = [0, 1, 2].map(|k| m.positions[v[k] as usize]);
         let (e, g): (V3, V3) = (std::array::from_fn(|i| v[1][i] - v[0][i]), std::array::from_fn(|i| v[2][i] - v[0][i]));
         let n = relay_mesh::math::unit(relay_mesh::math::cross(e, g));
-        end[f] = dot(n, axis).abs() > 0.8;
+        end[f] = dot(n, axes[0]).abs() > 0.8;
         // Where the axis, laid flat on the face, goes in the picture: its shares of two sides there.
         let (d, h) = ([uv[1][0] - uv[0][0], uv[1][1] - uv[0][1]], [uv[2][0] - uv[0][0], uv[2][1] - uv[0][1]]);
-        let (ee, eg, gg, ea, ga) = (dot(e, e), dot(e, g), dot(g, g), dot(e, axis), dot(g, axis));
-        let det = ee * gg - eg * eg;
-        if det <= 1e-20 { continue }
-        let (a, b) = ((ea * gg - ga * eg) / det, (ga * ee - ea * eg) / det);
-        // In the picture v goes down, in the layout up.
-        let (x, y) = ((a * d[0] + b * h[0]) as f64, -(a * d[1] + b * h[1]) as f64);
-        let l = x * x + y * y;
-        if l < 1e-18 { continue }
-        // Twice the angle: a way and its opposite are one grain.
-        let w = area * (1. - dot(n, axis).powi(2) as f64).max(0.);
-        turn[k][0] += w * (x * x - y * y) / l;
-        turn[k][1] += w * 2. * x * y / l;
+        for (axis, turn) in axes.iter().zip(&mut turn[k]) {
+            let (ee, eg, gg, ea, ga) = (dot(e, e), dot(e, g), dot(g, g), dot(e, *axis), dot(g, *axis));
+            let det = ee * gg - eg * eg;
+            if det <= 1e-20 { continue }
+            let (a, b) = ((ea * gg - ga * eg) / det, (ga * ee - ea * eg) / det);
+            // In the picture v goes down, in the layout up.
+            let (x, y) = ((a * d[0] + b * h[0]) as f64, -(a * d[1] + b * h[1]) as f64);
+            let l = x * x + y * y;
+            if l < 1e-18 { continue }
+            // Twice the angle: a way and its opposite are one grain.
+            let w = area * (1. - dot(n, *axis).powi(2) as f64).max(0.);
+            turn[0] += w * (x * x - y * y) / l;
+            turn[1] += w * 2. * x * y / l;
+        }
     }
     let byte = |a: f64| ((a / std::f64::consts::PI).rem_euclid(1.) * 254. + 0.5) as u8 % 254;
     Runs {
-        turn: turn.iter().zip(&box_).map(|(t, b)| [if t[0].abs() + t[1].abs() > 1e-12 { byte(0.5 * t[1].atan2(t[0])) } else { 0 }, if b[3] - b[1] > (b[2] - b[0]) * 1.02 { 127 } else { 0 }]).collect(),
+        turn: turn.iter().zip(&box_).zip(&close).map(|((t, b), (area, _))| {
+            let long = |t: &[f64; 2]| t[0].hypot(t[1]) / area.max(1e-20);
+            let of = |t: &[f64; 2]| byte(0.5 * t[1].atan2(t[0]));
+            let part = if long(&t[0]) > 1e-9 { of(&t[0]) } else { 0 };
+            // Cloth, leather and brushed metal follow the part as well, so that a piece goes on as the one beside it; on a
+            // cap, which the long way comes out of on every side, one of the others.
+            let best = if long(&t[0]) > 0.45 { Some(&t[0]) } else { t.iter().max_by(|a, b| long(a).total_cmp(&long(b))).filter(|t| long(t) > 0.1) };
+            [part, best.map_or(if b[3] - b[1] > (b[2] - b[0]) * 1.02 { 127 } else { 0 }, of)]
+        }).collect(),
         close: close.iter().map(|(a, d)| if *a > 0. { (d / a) as f32 } else { 1. }).collect(),
         end,
+        cuts: cuts(m, layout),
     }
+}
+
+fn cuts(m: &Mesh, layout: &super::uv::Layout) -> Vec<[[f32; 2]; 3]> {
+    let mat = m.u32s("mat");
+    let mut edges: Vec<([u32; 2], u32)> = (0..m.faces()).filter(|f| layout.piece[*f] != NONE).flat_map(|f| {
+        let v = m.face_verts(f);
+        [0, 1, 2].map(|c| { let (a, b) = (v[c], v[(c + 1) % 3]); ([a.min(b), a.max(b)], (f * 3 + c) as u32) })
+    }).collect();
+    edges.par_sort_unstable();
+    let mut out = Vec::new();
+    for two in edges.chunk_by(|a, b| a.0 == b.0).filter(|e| e.len() == 2) {
+        let [f, g] = [0, 1].map(|k| two[k].1 as usize / 3);
+        if layout.piece[f] == layout.piece[g] || mat.is_some_and(|m| m[f] != m[g]) || dot(m.face_normal(f), m.face_normal(g)) < 0.7 { continue }
+        out.extend(two.iter().map(|(_, at)| { let (f, c) = (*at as usize / 3 * 3, *at as usize % 3); [0, 1, 2].map(|k| layout.uv[f + (c + k) % 3]) }));
+    }
+    out
+}
+
+/// Whether a tile is long lines, which a cut through them shows: pores, cells and threads hide one.
+fn streaks(t: u8) -> bool {
+    TILES.get((t as usize).wrapping_sub(1)).is_some_and(|t| t.run == Run::Part || t.name == "brushed")
 }
 
 /// What the coats leave at one looked-at pixel: up to two tiles, and how much of it is the first's.
@@ -402,6 +447,7 @@ pub fn looked(x: usize) -> bool {
 
 /// The small picture of a set, four of its pixels to one: `marks` are of the looked-at pixels, half the side.
 /// `mats`: which material a face wears, and how large each was asked to be.
+#[allow(clippy::too_many_arguments)]
 pub fn compose(marks: &[Mark], faces: &[u32], side: usize, runs: &Runs, piece: &[u32], slot: impl Fn(u32) -> (usize, f32) + Sync, margin: usize, tile: bool) -> Vec<u8> {
     let n = side / 4;
     // By material: the tile that lies on most of it is the first everywhere, so that what is said of
@@ -452,6 +498,34 @@ pub fn compose(marks: &[Mark], faces: &[u32], side: usize, runs: &Runs, piece: &
         }
     });
     if !tile {
+        // Every piece begins its tiles anew, so long lines would be cut off where a smooth side was cut: there
+        // they fade to nothing within a pixel, and what is painted, which goes on, carries the eye over.
+        let mut fade: Vec<usize> = Vec::new();
+        for [a, b, c] in &runs.cuts {
+            let at = |p: &[f32; 2]| [p[0] * n as f32, (1. - p[1]) * n as f32];
+            let (a, b, c) = (at(a), at(b), at(c));
+            let (long, into) = ((b[0] - a[0]).hypot(b[1] - a[1]), [c[0] - (a[0] + b[0]) / 2., c[1] - (a[1] + b[1]) / 2.]);
+            let into = into.map(|x| x * 0.45 / into[0].hypot(into[1]).max(1e-6));
+            let steps = (long * 2.).ceil().max(1.);
+            for k in 0..=steps as usize {
+                let p = [0, 1].map(|i| a[i] + (b[i] - a[i]) * k as f32 / steps + into[i]);
+                let (x, y) = (p[0].max(0.) as usize, p[1].max(0.) as usize);
+                if x < n && y < n && on[y * n + x] != NONE { fade.push(y * n + x) }
+            }
+        }
+        fade.sort_unstable();
+        fade.dedup();
+        for i in fade.iter().copied().filter(|i| streaks(out[*i][0] & 63) && out[*i][3] > 127).collect::<Vec<_>>() {
+            let (x, y) = (i % n, i / n);
+            let own = out[i];
+            // What little else lies beside it would show in the fading.
+            for at in (y.saturating_sub(1)..(y + 2).min(n)).flat_map(|y| (x.saturating_sub(1)..(x + 2).min(n)).map(move |x| y * n + x)) {
+                let o = &mut out[at];
+                if o[3] > 200 && o[0] == own[0] && o[2] == own[2] { o[1] &= 0xC0 }
+            }
+            out[i][1] &= 0xC0;
+            out[i][3] = 1;
+        }
         let from = super::paint::spread(&on, n, margin / 4 + 3);
         let had = out.clone();
         out.iter_mut().zip(&from).for_each(|(o, f)| if *f != NONE { *o = had[*f as usize] });

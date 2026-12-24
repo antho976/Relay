@@ -105,6 +105,56 @@ pub(crate) fn skin<'v>(f: &mut FigureRecipe, b: &Bound<'v>, heap: Heap<'v>, span
     Ok(())
 }
 
+/// `f.ink(...)`.
+pub(crate) fn ink<'v>(f: &mut FigureRecipe, b: &Bound<'v>, heap: Heap<'v>, span: crate::recipe::Span) -> anyhow::Result<()> {
+    use crate::hide::{ink::{InkRecipe, What, KINDS}, motifs::{BANDS, FACES, FLAT}, places::WORDS};
+    let words = || FLAT.iter().chain(&BANDS).chain(&FACES).copied().filter(|w| *w != "runes").collect::<Vec<_>>();
+    let what = match (b.get("what"), b.get("text")) {
+        (Some(_), Some(_)) => anyhow::bail!("ink() draws a word, an SVG path or text=, not two of them in one call"),
+        (None, None) => anyhow::bail!("ink() needs what to draw: one of {}, an SVG path, or text=\"...\"", words().join(", ")),
+        (None, Some(_)) => {
+            let (text, font) = (b.string("text", "")?, b.string("font", "serif")?);
+            if text.chars().count() > 400 { anyhow::bail!("ink() `text` has {} letters; no skin takes more than 400 in one drawing", text.chars().count()) }
+            if !crate::model::text::FONTS.contains(&font.as_str()) { anyhow::bail!("ink() has no font {font:?}; there are {}", crate::model::text::FONTS.join(", ")) }
+            What::Text { text, font }
+        }
+        (Some(_), None) => {
+            let w = b.string("what", "")?;
+            if w.starts_with(['M', 'm']) && w.contains(|c: char| c.is_ascii_digit()) {
+                if w.len() > 200_000 { anyhow::bail!("ink() is given an SVG path of {} characters; 200000 is the most: draw it plainer", w.len()) }
+                What::Path(w)
+            } else if words().contains(&w.as_str()) { What::Named(w) }
+            else { match nearest(&w, &words()) {
+                Some(n) => anyhow::bail!("ink() has no drawing {w:?}; did you mean {n:?}?"),
+                None => anyhow::bail!("ink() has no drawing {w:?}; there are {}, an SVG path (\"M0 0 L...\") and text=\"...\"", words().join(", ")),
+            } }
+        }
+    };
+    let name = match &what { What::Named(n) => n.as_str(), _ => "" };
+    let (band, on_face) = (BANDS.contains(&name), FACES.contains(&name));
+    let kind = b.string("kind", if on_face { "paint" } else { "tattoo" })?;
+    if !KINDS.contains(&kind.as_str()) { anyhow::bail!("ink() has no kind {kind:?}; there are {}", KINDS.join(", ")) }
+    let at = if b.get("at").is_some() || on_face { b.string("at", "face")? } else { String::new() };
+    if at.is_empty() { anyhow::bail!("ink({name:?}) needs a place: at=\"upperarm_l:.4@90\", a bone, how far along it and how far round, or a word such as \"back\"") }
+    if on_face && at != "face" { anyhow::bail!("ink({name:?}) is laid by the features of a face: leave at= out") }
+    if !WORDS.contains(&at.as_str()) && !at.contains([':', '@', '+']) && !f.bones.iter().any(|b| b.name == at) && (f.human.is_some() || !f.bones.is_empty()) {
+        match nearest(&at, &WORDS) {
+            Some(n) => anyhow::bail!("ink() has no place {at:?}; did you mean {n:?}?"),
+            None => anyhow::bail!("ink() has no place {at:?}; there are {}, and any place on a bone, \"spine_03:.5@70\"", WORDS.join(", ")),
+        }
+    }
+    let size = b.get("size").map(|_| b.f64("size", 0.)).transpose()?;
+    if let Some(s) = size.filter(|s| !(0.004..=3.).contains(s)) { anyhow::bail!("ink() `size` is in metres along its longer side, 0.004 to 3, not {s}") }
+    let turn = b.f64("turn", 0.)?;
+    if !(-360. ..=360.).contains(&turn) { anyhow::bail!("ink() `turn` is in degrees, -360 to 360, not {turn}") }
+    let color = match b.get("color") { Some(v) => Some(crate::star_tex::color(v, heap, "ink() `color`")?), None => None };
+    let round = b.bool("round", band)?;
+    if band && !round { anyhow::bail!("ink({name:?}) is a band and goes round the limb: round=False is for the others") }
+    let on = if b.get("on").is_some() { names(b, "on", "", heap)? } else { Vec::new() };
+    f.inks.push(InkRecipe { what, at, kind, size, turn, round, color, much: share(b, "much", 1., 1.)?, worn: share(b, "worn", 0.25, 1.)?, glow: share(b, "glow", 0., 5.)?, both: b.bool("both", false)?, seed: b.uint("seed", 1, 0)?, on, span });
+    Ok(())
+}
+
 /// `f.stain(...)`.
 pub(crate) fn stain<'v>(f: &mut FigureRecipe, b: &Bound<'v>, heap: Heap<'v>, span: crate::recipe::Span) -> anyhow::Result<()> {
     use crate::hide::{places::WORDS, stain::{usual_place, StainRecipe, KINDS}};

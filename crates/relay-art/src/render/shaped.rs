@@ -47,6 +47,9 @@ fn places(a: &FxAsk, given: &[Given], clips: Clips, cell: &Cell, all: &Round) ->
             vec![add(to, [0., 0., if all.things { tall.max(1.) * 1.6 } else { 2.4 }]), to]
         }
         Kind::Ring => vec![if all.things { [mid[0], mid[1], all.lo[2] + 0.004] } else { [0., 0., 0.004] }],
+        // On a wick, when there is one; else on top.
+        Kind::Flame if all.things => vec![given.iter().flat_map(|g| g.mats.iter().map(|m| m.name.as_str()).chain(g.figure.named.iter().map(String::as_str))).find(|n| n.to_lowercase().contains("wick")).and_then(|n| placed(&Spot::Of(n.into(), [0.; 3]), given, clips, cell).ok()).map_or(top, |p| p.0)],
+        Kind::Flame => vec![[0.; 3]],
         Kind::Shield | Kind::Aura => vec![if all.things { mid } else { [0., 0., a.size * 0.5] }],
         Kind::Trail => match &a.on {
             Some(n) => {
@@ -63,10 +66,8 @@ pub(super) fn here(fx: &[FxAsk], given: &[Given], clips: Clips, cell: &Cell, all
     let many = if open > 0. { 3 } else { 1 };
     fx.iter().map(|a| (0..many).map(|k| {
         let c = if k * 2 + 1 == many { *cell } else { cell.at(open * (k as f32 / (many - 1) as f32 - 0.5)) };
-        let past = if a.kind == Kind::Trail {
-            const BACK: usize = 28;
-            (0..=BACK).map(|i| places(a, given, clips, &c.at(c.off() - a.seconds * i as f32 / BACK as f32), all)).collect::<Result<_, _>>()?
-        } else { Vec::new() };
+        let back = match a.kind { Kind::Trail => 28, Kind::Flame if clips.iter().any(Option::is_some) || given.iter().any(Given::goes) => 8, _ => 0 };
+        let past = if back > 0 { (0..=back).map(|i| places(a, given, clips, &c.at(c.off() - a.seconds * i as f32 / back as f32), all)).collect::<Result<_, _>>()? } else { Vec::new() };
         Ok(Here { at: places(a, given, clips, &c, all)?, past })
     }).collect::<Result<Vec<Here>, String>>().map(|mut here| {
         // Of the two ends of a thing, the one that goes farther is the far one: a sword is held by the other.
@@ -89,6 +90,11 @@ pub(super) fn reach(a: &FxAsk, h: &Here, alone: bool) -> Vec<V3> {
         Kind::Beam | Kind::Lightning | Kind::Stream if !alone => return Vec::new(),
         _ => a.size,
     };
+    if a.kind == Kind::Flame {
+        // It stands on its place.
+        let (r, z) = ((a.like.base + a.like.slim) * a.wide * a.size * 1.2, a.size * if a.smoke > 0. && alone { 2.6 } else { 1.12 });
+        return h.at.iter().flat_map(|p| [[r, 0., 0.], [-r, 0., 0.], [0., r, 0.], [0., -r, 0.], [0., 0., z], [0., 0., -0.1 * a.size]].map(|o| add(*p, o))).collect();
+    }
     h.at.iter().chain(h.past.iter().flatten()).flat_map(|p| (0..6).map(move |k| { let mut q = *p; q[k / 2] += if k % 2 == 0 { r } else { -r }; q })).collect()
 }
 

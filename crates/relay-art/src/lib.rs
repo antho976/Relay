@@ -48,6 +48,7 @@ mod star_fitted;
 pub mod hide;
 mod star_flesh;
 mod star_forge;
+mod star_beast;
 mod star_groom;
 mod star_human;
 mod star_lines;

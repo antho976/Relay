@@ -247,7 +247,7 @@ fn run(f: &Field, b: &Batch, s: &Scene, out: &mut Vec<f32>) {
 }
 
 /// A layer's cover at each place, 0 to 1; false when it is nowhere.
-fn cover(l: &Layer, b: &Batch, s: &Scene, out: &mut Vec<f32>) -> bool {
+pub(super) fn cover(l: &Layer, b: &Batch, s: &Scene, out: &mut Vec<f32>) -> bool {
     match &l.mask {
         None => { out.clear(); out.resize(b.p.len(), 1.); true }
         Some(m) => {
@@ -259,7 +259,7 @@ fn cover(l: &Layer, b: &Batch, s: &Scene, out: &mut Vec<f32>) -> bool {
     }
 }
 
-fn colour(p: &Paint, b: &Batch, s: &Scene, scratch: &mut Vec<f32>, out: &mut Vec<V3>) {
+pub(super) fn colour(p: &Paint, b: &Batch, s: &Scene, scratch: &mut Vec<f32>, out: &mut Vec<V3>) {
     out.clear();
     let one = |c: &Rgb| c.map(|x| x as f32);
     match p {
@@ -366,6 +366,16 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
     let marks: Vec<&String> = { let mut all = Vec::new(); coats.iter().flat_map(|l| l.fields()).chain(&ask.shade).for_each(|f| f.each(&mut |x| if let Field::Mark(n) = x { if !all.contains(&n) { all.push(n) } })); all };
     scene.marks = marks.iter().filter_map(|n| match body.layer(&format!("mark:{n}")).filter(|l| l.domain == Domain::Point).map(|l| &l.data) { Some(Data::F32(v)) => Some((n.to_string(), v.to_vec())), _ => None }).collect();
     let skinned = { let mut any = false; coats.iter().flat_map(|l| l.fields()).for_each(|f| f.each(&mut |x| any |= matches!(x, Field::Hide { of: Some(_), .. }))); any };
+    // A beast's locks and scales, strewn over the materials that show them.
+    let mut strewn: Vec<(&super::hide::Beast, u8)> = Vec::new();
+    let asked = |l: &'_ Layer, each: &mut dyn FnMut(&super::hide::Beast, u8)| l.fields().for_each(|f| f.each(&mut |x| if let Field::Pelt { of, is } = x { if let Some(r) = is.strewn() { each(of, r) } }));
+    coats.iter().flat_map(|l| l.fields()).for_each(|f| f.each(&mut |x| if let Field::Pelt { of, is } = x { if let Some(r) = is.strewn() { if !strewn.contains(&(of, r)) { strewn.push((of, r)) } } }));
+    for (of, r) in strewn {
+        let uses: Vec<bool> = ask.layers.iter().map(|l| l.as_ref().is_some_and(|l| l.iter().any(|l| { let mut any = false; asked(l, &mut |o, k| any |= k == r && o == of); any }))).collect();
+        let slot = body.u32s("mat");
+        let tris: Vec<[u32; 3]> = (0..body.faces()).filter(|f| slot.is_none_or(|s| uses.get(s[*f] as usize).copied().unwrap_or(false))).flat_map(|f| { let v = body.face_verts(f); (1..v.len().max(2) - 1).map(|k| [v[0], v[k], v[k + 1]]).collect::<Vec<_>>() }).collect();
+        scene.strewn.push((of.clone(), r, of.strew(r, &body.positions, &tris)));
+    }
     let mut notes = Vec::new();
     // Which faces wear a line: those whose material's coats ask for it.
     let worn = |w: &Way| {
@@ -397,6 +407,9 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
     let mut fine: Vec<String> = Vec::new();
     for f in &named {
         if let Field::Noise(p) = f {
+            if scene.courses.is_empty() && ask.tile.is_none() && matches!(p.kind, super::field::Kind::Bricks | super::field::Kind::Brick) {
+                scene.courses = super::courses::of(body, scene.frames.len());
+            }
             if p.finest() < 2. * px as f64 && p.kind != super::field::Kind::Scratches {
                 let kind = serde_json::to_value(p.kind).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
                 let n = format!("{kind} {:.1} mm", p.finest() * 1e3);
@@ -440,6 +453,9 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
         });
         let fine = (6. * px as f64).max(0.002);
         let mut wides = vec![fine];
+        for l in coats.iter().filter(|l| l.level > 0.) {
+            if !wides.contains(&l.level) { wides.push(l.level) }
+        }
         for f in &named {
             if let Field::Raised { wide, .. } | Field::Sunk { wide, .. } = f {
                 if !wides.contains(wide) { wides.push(*wide) }
@@ -452,7 +468,27 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
             (*w, b)
         }).collect();
     }
-    let fine = scene.relief.first().map(|(w, r)| (*w as f32, r));
+    // Water, wax and thick varnish lie level over what they cover, in the hollows first.
+    let mut under = None;
+    if tall && coats.iter().any(|l| l.level > 0.) {
+        height.par_chunks_mut(side).enumerate().for_each_init(Vec::new, |m, (y, row)| {
+            ctx.row(y, |b, coats, from| {
+                for l in coats.iter().filter(|l| l.level > 0.) {
+                    let Some((_, relief)) = scene.relief.iter().find(|(w, _)| *w == l.level).filter(|_| cover(l, b, &scene, m)) else { continue };
+                    for ((h, at), m) in row[from..].iter_mut().zip(&b.at).zip(m.iter()) {
+                        *h -= m * relief[*at as usize];
+                    }
+                }
+            });
+        });
+        // And no shade is left in the hollows it filled.
+        under = scene.relief.first().map(|(w, _)| {
+            let mut b = blurred(&height, ask.faces, side, ((*w as f32 / px / 2.) as usize).clamp(1, side / 4), ask.tile.is_some());
+            b.par_iter_mut().zip(&height).for_each(|(b, h)| *b = h - *b);
+            (*w, b)
+        });
+    }
+    let fine = under.as_ref().or(scene.relief.first()).map(|(w, r)| (*w as f32, r));
 
     // Colours, and the ways the surface faces.
     let glows = coats.iter().any(|l| l.glow.is_some());

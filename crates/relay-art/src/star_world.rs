@@ -7,8 +7,9 @@ use crate::starlib::*;
 use crate::recipe::Shape;
 use crate::world::course::{Marks, Path, Pool, Stream};
 use crate::world::water::{self, Water};
-use crate::world::{bed, kit as pieces, land, massif, plant, prop, rock, tree, Grown, Kind};
+use crate::world::{bed, gothic, kit as pieces, land, massif, paving, plant, prop, rock, ruin, tree, Grown, Kind};
 use allocative::Allocative;
+use relay_mesh::math::Xf;
 use starlark::environment::{GlobalsBuilder, Methods, MethodsBuilder, MethodsStatic};
 use starlark::eval::Evaluator;
 use starlark::values::tuple::UnpackTuple;
@@ -24,7 +25,7 @@ type Kw<'v> = SmallMap<String, Value<'v>>;
 #[derive(Debug, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
 pub struct KitValue {
     #[allocative(skip)]
-    pub parts: Vec<(&'static str, Shape)>,
+    pub parts: Vec<(String, Shape)>,
     /// What it is called on a body it hangs from, plumb and free to turn.
     pub plumb: Option<&'static str>,
 }
@@ -38,7 +39,7 @@ impl std::fmt::Display for KitValue {
 
 impl KitValue {
     pub fn names(&self) -> String {
-        self.parts.iter().map(|p| p.0).collect::<Vec<_>>().join(", ")
+        self.parts.iter().map(|p| p.0.as_str()).collect::<Vec<_>>().join(", ")
     }
 
     /// What each of its parts is to be of: as it calls it, or as `mats=` says.
@@ -69,6 +70,16 @@ fn kit_methods(builder: &mut MethodsBuilder) {
     fn solid<'v>(this: Value<'v>, #[starlark(require = pos)] mat: &str) -> anyhow::Result<SolidValue> {
         let k = this.downcast_ref::<KitValue>().ok_or_else(|| anyhow::anyhow!("not a kit"))?;
         k.parts.iter().find(|p| p.0 == mat).map(|p| SolidValue { shape: p.1.clone() }).ok_or_else(|| anyhow::anyhow!("solid(): it has no {mat:?}; it is of {}", k.names()))
+    }
+
+    /// All of it scaled, turned round X, Y, Z, then moved.
+    fn r#move<'v>(this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, heap: Heap<'v>) -> anyhow::Result<KitValue> {
+        let k = this.downcast_ref::<KitValue>().ok_or_else(|| anyhow::anyhow!("not a kit"))?;
+        let b = bind("move", &["at", "rot", "scale", "m"], 0, &args.items, &kwargs)?;
+        let s = match b.get("scale") { None => [1.; 3], Some(v) => match num(v, "") { Ok(n) => [n; 3], Err(_) => vecn::<3>(v, heap, "move() `scale`")? } };
+        if s.iter().any(|x| !(*x > 0.)) { anyhow::bail!("move() `scale` should be more than zero") }
+        let xf = b.place(heap)?.then_after(&Xf::scale(s));
+        Ok(KitValue { parts: k.parts.iter().map(|(n, s)| (n.clone(), Shape::Solid(Box::new(crate::recipe::Solid::Moved { of: s.clone(), xf })))).collect(), plumb: k.plumb })
     }
 
     /// The names of its materials.
@@ -108,7 +119,36 @@ fn building(what: &str, kind: String, size: [f64; 3], open: Vec<[f64; 4]>, round
 
 /// Its parts in order, each of the material named.
 fn kit(what: Kind, names: &[&'static str]) -> KitValue {
-    KitValue { parts: names.iter().enumerate().map(|(i, n)| (*n, shape(what.clone(), i as u8))).collect(), plumb: None }
+    KitValue { parts: names.iter().enumerate().map(|(i, n)| (n.to_string(), shape(what.clone(), i as u8))).collect(), plumb: None }
+}
+
+/// A solid, a kit, a dict of solids by their materials or a list of any of them, as one kit.
+fn any<'v>(v: Value<'v>, what: &str, heap: Heap<'v>) -> anyhow::Result<KitValue> {
+    if let Some(k) = v.downcast_ref::<KitValue>() { return Ok(KitValue { parts: k.parts.clone(), plumb: k.plumb }) }
+    let mut all: Vec<(String, Vec<Shape>)> = Vec::new();
+    let mut put = |n: String, s: Shape| match all.iter_mut().find(|x| x.0 == n) { Some(x) => x.1.push(s), None => all.push((n, vec![s])) };
+    if let Some(d) = starlark::values::dict::DictRef::from_value(v) {
+        for (n, s) in d.iter() { put(n.unpack_str().ok_or_else(|| anyhow::anyhow!("{what}: a material's name is text, not {n}"))?.to_string(), crate::star_solid::shape_of(s, what)?) }
+    } else if matches!(v.get_type(), "list" | "tuple") {
+        for x in list(v, heap, what)? { for (n, s) in any(x, what, heap)?.parts { put(n, s) } }
+    } else { put("Stone".into(), crate::star_solid::shape_of(v, what)?) }
+    if all.is_empty() { anyhow::bail!("{what}: there is nothing in it") }
+    if all.len() > 24 { anyhow::bail!("{what}: {} materials; at most 24", all.len()) }
+    Ok(KitValue { parts: all.into_iter().map(|(n, mut s)| { let one = if s.len() == 1 { s.remove(0) } else { let at = (0..s.len() as u32).map(|i| (i, Xf::IDENTITY)).collect(); made(Op::Copies { of: s, at }) }; (n, one) }).collect(), plumb: None })
+}
+
+/// A piece of gothic stonework; `slim`: how many times its width its height may be, from and to.
+fn carved(b: &Bound, what: &str, size: [f64; 3], [orders, lights]: [u32; 2], slim: [f64; 2]) -> anyhow::Result<KitValue> {
+    if size.iter().any(|x| !(0.05..=1000.).contains(x)) { anyhow::bail!("{}(): 0.05 to 1000 metres a side, not {size:?}", b.fname) }
+    let k = size[2] / size[0];
+    if k < slim[0] || k > slim[1] { anyhow::bail!("{}(): height={} is {k:.2} times width={}; between {} and {} times it can be drawn", b.fname, size[2], size[0], slim[0], slim[1]) }
+    let has = |n: &str| if b.knows(n) { b.bool(n, what == "portal") } else { Ok(false) };
+    let g = gothic::Gothic {
+        what: what.into(), size, seed: seed(b)? as u64, orders, lights, petals: if b.knows("petals") { whole(b, "petals", 12, 4, 32)? } else { 12 }, point: if b.knows("point") { within(b.f64("point", 1.)?, 0.5, 3., b, "point", "1 pointed as an equal triangle, .5 round, 2 a lancet;")? } else { 1. },
+        ring: has("ring")?, gable: has("gable")? || what == "temple" && b.bool("roof", false)?, piers: if what == "temple" { b.bool("piers", true)? } else { has("piers")? }, wall: if b.knows("wall") { within(b.f64("wall", 0.)?, 0., 1000., b, "wall", "metres of wall to each side")? } else { 0. },
+    };
+    let names = gothic::mats(what);
+    Ok(kit(Kind::Gothic(g), names))
 }
 
 fn above(b: &Bound, name: &str, usual: f64) -> anyhow::Result<f64> {
@@ -393,6 +433,87 @@ pub fn worlds(builder: &mut GlobalsBuilder) {
         let at = b.get("at").map(|v| vecn::<3>(v, heap, &b.what("at"))).transpose()?;
         let p = plant::Plant { kind: "ivy".into(), high, wide, n: b.uint("n", 9, 1)?.min(40), seed: seed(&b)? as u64, on: Some(on), at };
         Ok(kit(Kind::Plant(p), &["Bark", "Leaves"]))
+    }
+
+    /// A great door of carved stone about x = 0, its face on y = 0 looking to -y: steps with shafts and leaves going in,
+    /// a round window over two doors ("Light" is what shines behind it), a gable with crockets, a pier and a pinnacle on each side.
+    /// `height` is all of it. `orders`: how many steps. `point`: 1 pointed, .5 round. `wall`: metres of wall beside it.
+    fn portal<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("world.portal", &["height", "width", "depth", "orders", "petals", "ring", "gable", "piers", "wall", "point", "seed"], 0, &args.items, &kwargs)?;
+        let high = above(&b, "height", 12.)?;
+        let wide = above(&b, "width", high * 0.62)?;
+        carved(&b, "portal", [wide, above(&b, "depth", wide * 0.22)?, high], [whole(&b, "orders", 5, 1, 12)?, 2], [0.25, 4.])
+    }
+
+    /// A pointed window with its tracery, about x = 0, through a wall `depth` thick: `lights` 1 to 16 under rings of lobes, leaded "Glass".
+    /// `wall`: metres of wall round it. ring=True with lights=1: a rose fills it.
+    fn window<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("world.window", &["height", "width", "lights", "depth", "orders", "petals", "ring", "wall", "point", "seed"], 0, &args.items, &kwargs)?;
+        let high = above(&b, "height", 5.)?;
+        let wide = above(&b, "width", high * 0.45)?;
+        let lights = whole(&b, "lights", if wide < 1.4 { 2 } else { 4 }, 1, 16)?;
+        carved(&b, "window", [wide, above(&b, "depth", wide * 0.22)?, high], [whole(&b, "orders", 2, 1, 6)?, lights], [0.7, 8.])
+    }
+
+    /// A small open temple about the origin, its front to -y: three steps, arches on clustered piers round three sides, `columns` bays across
+    /// its front, a back wall whose door is all tracery (`lights`), a pinnacle on each corner. roof=True: gables with roses and a "Slate" roof.
+    fn temple<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("world.temple", &["height", "width", "length", "columns", "lights", "roof", "piers", "point", "seed"], 0, &args.items, &kwargs)?;
+        let roof = b.bool("roof", false)?;
+        let high = above(&b, "height", 8.)?;
+        let wide = above(&b, "width", high * if roof { 0.75 } else { 1.05 })?;
+        let long = above(&b, "length", wide * 1.3)?;
+        let bays = whole(&b, "columns", 3, 1, 24)?;
+        let mut k = carved(&b, "temple", [wide, long, high], [bays, whole(&b, "lights", 4, 1, 16)?], [0.15, 6.])?;
+        if !roof { k.parts.truncate(2) }
+        Ok(k)
+    }
+
+    /// Paving about the origin, its top on z = 0: rings (a round floor in a square), squares or flags; "Inlay" lines are let into its "Stone",
+    /// `drains` with a carved grate; "Mortar" lies under it. `slab`: how long a stone is. `age` 0 to 1: how uneven, how many are gone.
+    fn paving<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("world.paving", &["length", "width", "kind", "drains", "slab", "line", "thick", "age", "seed"], 0, &args.items, &kwargs)?;
+        let x = above(&b, "length", 10.)?;
+        let y = above(&b, "width", x)?;
+        let slab = above(&b, "slab", 1.1)?;
+        let line = above(&b, "line", slab * 0.075)?;
+        let thick = above(&b, "thick", slab * 0.14)?;
+        if x.max(y) > 1000. || x * y / (slab * slab) > 60_000. { anyhow::bail!("{}: {x} by {y} metres of slabs {slab} long is {:.0} stones; at most 60000: make them larger, or lay a piece and put it often", b.what("length"), x * y / (slab * slab)) }
+        if x.min(y) < slab * 1.5 || line > slab * 0.4 { anyhow::bail!("{}: a floor {x} by {y} has no room for slabs of {slab} with lines of {line}", b.what("slab")) }
+        Ok(kit(Kind::Paving(paving::Paving { kind: one_of(&b, "kind", "rings", &paving::KINDS)?, size: [x, y, thick], slab, line, drains: whole(&b, "drains", 1, 0, 64)?, age: share(&b, "age", 0.35)?, seed: seed(&b)? as u64 }), &paving::MATS))
+    }
+
+    /// Several materials in one: {"Stone": solid, "Wood": solid}, or a list of kits, each where kit.move() put it.
+    fn kit<'v>(of: Value<'v>, heap: Heap<'v>) -> anyhow::Result<KitValue> {
+        any(of, "world.kit()", heap)
+    }
+
+    /// What time did to any solid or kit: its top broken off in steps of whole stones (`gone`, a share of it), `bites` out of its sides,
+    /// leaning (`tilt`: degrees about x and y, or one number), `sunk` metres in the ground, with fallen pieces and `rubble` (1: a usual lot) about it.
+    /// `stone`: how high one of its stones is. All it is made of breaks along the same line; give what stands on it a cover with moss.
+    fn ruin<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, heap: Heap<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("world.ruin", &["of", "gone", "seed", "bites", "tilt", "sunk", "rubble", "stone"], 1, &args.items, &kwargs)?;
+        let k = any(b.get("of").unwrap_or(Value::new_none()), &b.what("of"), heap)?;
+        let gone = share(&b, "gone", 0.35)?;
+        let tilt = match b.get("tilt") { None => [0.; 2], Some(v) => match num(v, "") { Ok(x) => [x, x * 0.4], Err(_) => vecn::<2>(v, heap, &b.what("tilt"))? } };
+        if tilt.iter().any(|x| !(-90. ..=90.).contains(x)) { anyhow::bail!("{} is degrees about x and y, -90 to 90, not {tilt:?}", b.what("tilt")) }
+        let stone = above(&b, "stone", 0.42)?;
+        let (sunk, rubble) = (b.f64("sunk", 0.)?, b.f64("rubble", 1.)?);
+        if !(0. ..=20.).contains(&rubble) { anyhow::bail!("{} is 0 for none, 1 for a usual lot, at most 20; not {rubble}", b.what("rubble")) }
+        if !(0. ..=1000.).contains(&sunk) { anyhow::bail!("{} is metres of it in the ground, not {sunk}", b.what("sunk")) }
+        let heap = k.parts.iter().position(|p| p.0 == "Carved").or_else(|| k.parts.iter().position(|p| p.0 == "Stone")).unwrap_or(0) as u8;
+        let brittle = k.parts.iter().map(|p| p.0.to_lowercase().contains("glass")).collect();
+        let what = Kind::Ruin(ruin::Ruin { of: k.parts.iter().map(|p| p.1.clone()).collect(), brittle, heap, seed: seed(&b)? as u64, gone, bites: whole(&b, "bites", (gone * 6.).round() as u32, 0, 60)?, tilt, sunk, rubble, stone });
+        Ok(KitValue { parts: k.parts.iter().enumerate().map(|(i, p)| (p.0.clone(), shape(what.clone(), i as u8))).collect(), plumb: None })
+    }
+
+    /// A pier of many shafts with its base and capital, or a pinnacle: a square shaft with a crocketed spire.
+    fn pier<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("world.pier", &["kind", "height", "width", "seed"], 0, &args.items, &kwargs)?;
+        let kind = one_of(&b, "kind", "pier", &["pier", "pinnacle"])?;
+        let high = above(&b, "height", 5.)?;
+        let wide = above(&b, "width", high * if kind == "pier" { 0.20 } else { 0.24 })?;
+        carved(&b, &kind, [wide, wide, high], [1, 1], [0.8, 60.])
     }
 
     /// A straight wall from x = 0, `length` long and `height` high, its middle on y = 0: ashlar, rubble, brick, timber, planks or plaster.

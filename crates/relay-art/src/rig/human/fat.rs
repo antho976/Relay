@@ -110,6 +110,11 @@ impl Body<'_> {
 
     /// Where the skin is, going out from a place inside; the first there is.
     fn out(&mut self, from: V3, dir: V3) -> V3 {
+        self.out_of(from, dir, false)
+    }
+
+    /// `trunk`: the trunk's skin, not that of an arm it goes on into.
+    fn out_of(&mut self, from: V3, dir: V3, trunk: bool) -> V3 {
         if self.field.is_none() {
             self.field = Some(Field::new(self.pieces.clone()));
         }
@@ -118,6 +123,7 @@ impl Body<'_> {
         while far < 1.2 * self.s {
             let d = f.at(p);
             if d >= 0. { break }
+            if trunk && f.from_part(p, |x| x != Part::Arm) > (f.from_part(p, |x| x == Part::Arm) + 0.004 * self.s).max(0.) { break }
             let step = (-d * 0.8).max(0.0015 * self.s);
             far += step;
             p = add(from, mul(dir, far));
@@ -137,7 +143,7 @@ impl Body<'_> {
     /// The trunk's skin at so many metres below the neck's root, so many degrees round.
     fn trunk(&mut self, d: f32, degrees: f32) -> V3 {
         let z = self.neck[2] - d.min(self.fork) * self.s;
-        let p = self.out([0., self.y, z], way(degrees));
+        let p = self.out_of([0., self.y, z], way(degrees), true);
         [p[0], p[1], self.neck[2] - d * self.s]
     }
 
@@ -168,7 +174,9 @@ impl Body<'_> {
         self.hang(Roll { cuts, closed: false, above: above * s, under: under * s }, part, l.both);
     }
 
-    fn hang(&mut self, r: Roll, part: Part, both: bool) {
+    fn hang(&mut self, mut r: Roll, part: Part, both: bool) {
+        // No crease is finer than the grid a body is made in.
+        if part != Part::Head { r.under = r.under.max(0.008 * self.s); r.above = r.above.max(r.under) }
         self.put(Shape::Roll(Box::new(r)), What::Hang, part, both);
     }
 

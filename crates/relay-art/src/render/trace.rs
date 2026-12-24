@@ -317,6 +317,7 @@ impl Scene {
     }
 
     /// `wide`: how many metres across is what is seen of it at once, looked at straight; `whole`: only a cover's colours on the whole matter.
+    #[allow(clippy::too_many_arguments)]
     fn point(&self, d: V3, m: &Met, inside: &Inside, least: f32, when: f32, wide: f32, whole: bool) -> Point {
         let f = &self.faces[m.tri as usize];
         let [a, b, third] = self.corners_of(m, when);
@@ -380,7 +381,7 @@ impl Scene {
             // A land with water or paths says so in its B and A; anything else has a full A.
             let a = (f.color[0][3] as f32 * w + f.color[1][3] as f32 * m.u + f.color[2][3] as f32 * m.v) / 255.;
             let land = if f.color.iter().all(|c| c[3] < 140) { [color[2], (a * 2.).min(1.)] } else { [0.; 2] };
-            let l = c.lies(at, ns, [color[0], color[1], land[0], land[1]], wide, whole, own);
+            let l = c.lies(at, ns, [color[0], color[1], land[0], land[1], color[2]], wide, whole, own);
             (read.surface.color, ns) = (l.color, l.ns);
             if let Some(t) = self.tint(m) { read.surface.color = by(read.surface.color, t) }
             read.surface.alpha = (l.rough * l.rough).max(least);

@@ -20,11 +20,13 @@ struct Setup {
     catch_z: f32, catch_color: f32, world_mean: f32, world_turn: f32,
     world_even: vec3f, world_px: u32,
     world_wide: u32, world_high: u32, world_rows: u32, world_cols: u32,
-    table: u32, pool_mask: u32, samples: u32, pad: u32,
+    table: u32, pool_mask: u32, samples: u32, tiles: u32,
     noise: f32, goes_wide: f32, band_top: u32, band_rows: u32,
     /// The box of all that goes about, how many parts its time has, and where in `heap` its moments lie.
     goes_lo: vec3f, steps: u32,
     goes_hi: vec3f, movers: u32,
+    /// How wide a point of the picture is at the eye, and how much wider for each metre on.
+    pixel: vec2f, pad: vec2u,
 }
 
 /// Whether there is air in the picture, and whether things go about in it: one without has a shader without.
@@ -69,7 +71,8 @@ struct Mat {
     flags: u32, cut: f32, bumpy: f32, group: u32,
     /// Of its pictures (colour, roughness and metal, normal, glow), where in `heap` each is said.
     pics: vec4u,
-    table: u32, table_ior: f32, pad0: u32, pad1: u32,
+    /// Where its fine tiles are said (grain.wgsl), and how many times these go over one of its UVs.
+    table: u32, table_ior: f32, grain: u32, grain_by: f32,
 }
 const HOLES_CUT = 1u;
 const HOLES_BLEND = 2u;

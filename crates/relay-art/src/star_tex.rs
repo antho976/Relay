@@ -239,10 +239,10 @@ fn above(v: f64, what: &str) -> anyhow::Result<f64> {
     if v > 0. { Ok(v) } else { anyhow::bail!("{what} should be above zero, is {v}") }
 }
 
-const KINDS: [(&str, Kind); 21] = [
+const KINDS: [(&str, Kind); 22] = [
     ("smooth", Kind::Smooth), ("fbm", Kind::Fbm), ("ridge", Kind::Ridge), ("cells", Kind::Cells), ("cracks", Kind::Cracks), ("spots", Kind::Spots), ("fibres", Kind::Fibres), ("wood", Kind::Wood),
     ("scratches", Kind::Scratches), ("weave", Kind::Weave), ("warp", Kind::Warp), ("knit", Kind::Knit), ("bricks", Kind::Bricks), ("brick", Kind::Brick), ("grain", Kind::Fibres),
-    ("grit", Kind::Grit), ("crystals", Kind::Crystals), ("facets", Kind::Facets), ("rings", Kind::Rings), ("knots", Kind::Knots), ("end", Kind::End),
+    ("grit", Kind::Grit), ("crystals", Kind::Crystals), ("facets", Kind::Facets), ("rings", Kind::Rings), ("knots", Kind::Knots), ("end", Kind::End), ("veins", Kind::Veins),
 ];
 
 /// Flat shapes to stamp, in a square from -1 to 1.
@@ -705,11 +705,11 @@ pub fn tex(builder: &mut GlobalsBuilder) {
 
     /// One coat. What it does not name stays as it was under it.
     fn layer<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, heap: Heap<'v>) -> anyhow::Result<LayerValue> {
-        let b = bind("layer", &["color", "rough", "metal", "height", "mask", "fill", "glow", "multiply", "alpha", "grain"], 0, &args.items, &kwargs)?;
+        let b = bind("layer", &["color", "rough", "metal", "height", "mask", "fill", "glow", "multiply", "alpha", "grain", "level"], 0, &args.items, &kwargs)?;
         let f = |n: &str| b.get(n).map(|v| field(v, &b.what(n))).transpose();
         let paint = |n: &str| b.get(n).map(|v| colors(v, heap, &b.what(n))).transpose();
-        let l = Layer { color: paint("color")?, rough: f("rough")?, metal: f("metal")?, height: f("height")?, mask: f("mask")?, fill: b.f64("fill", 0.)?.clamp(0., 1.), glow: paint("glow")?, multiply: b.bool("multiply", false)?, alpha: f("alpha")?, grain: b.get("grain").map(|v| grain_of(v, heap)).transpose()? };
-        if l.color.is_none() && l.rough.is_none() && l.metal.is_none() && l.height.is_none() && l.glow.is_none() && l.alpha.is_none() && l.grain.is_none() && l.fill == 0. {
+        let l = Layer { color: paint("color")?, rough: f("rough")?, metal: f("metal")?, height: f("height")?, mask: f("mask")?, fill: b.f64("fill", 0.)?.clamp(0., 1.), glow: paint("glow")?, multiply: b.bool("multiply", false)?, alpha: f("alpha")?, grain: b.get("grain").map(|v| grain_of(v, heap)).transpose()?, level: b.f64("level", 0.)?.clamp(0., 1.) };
+        if l.color.is_none() && l.rough.is_none() && l.metal.is_none() && l.height.is_none() && l.glow.is_none() && l.alpha.is_none() && l.grain.is_none() && l.fill == 0. && l.level == 0. {
             anyhow::bail!("layer() says nothing: give it color, rough, metal, height, glow, alpha or grain");
         }
         if let Some(Field::Num(h)) = &l.height {
@@ -777,8 +777,15 @@ pub fn tex(builder: &mut GlobalsBuilder) {
 
     /// All that a human() body is painted with, by material: `f.texture(tex.body(f, skin="#c68a6b") | {"Shirt": ...})`. Lips, cheeks, brows, lids and nails lie where the body has them.
     fn body<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = bind("body", &["on", "skin", "eyes", "hair", "lips", "brows", "blush", "stubble", "freckles", "scalp", "rough", "seed", "under", "top"], 1, &args.items, &kwargs)?;
+        let b = bind("body", &["on", "skin", "eyes", "hair", "lips", "brows", "blush", "stubble", "freckles", "scalp", "rough", "seed", "under", "top", "coat", "pattern", "nose", "mane", "horn", "marks"], 1, &args.items, &kwargs)?;
         let heap = eval.heap();
+        if let Some(r) = crate::star_figure::beast_of(b.get("on").expect("required"), eval)? {
+            let made = crate::tex::hide::body(&r, &crate::star_beast::looks(&b, &r, heap)?).map_err(|e| anyhow::anyhow!(e))?;
+            return Ok(heap.alloc(starlark::values::dict::AllocDict(made.into_iter().map(|(n, m)| (n, MatValue(m))).collect::<Vec<_>>())));
+        }
+        if let Some(n) = ["coat", "pattern", "nose", "mane", "horn", "marks"].iter().find(|n| b.get(n).is_some()) {
+            anyhow::bail!("body() `{n}` is a beast's; a person has skin, eyes, hair, lips, brows, blush, stubble, freckles");
+        }
         let (r, grown) = crate::star_figure::human_of(b.get("on").expect("required"), eval)?;
         // Strands bring their own colour: the skin under them has only a shade of it.
         let of = |is: &dyn Fn(&(String, relay_mesh::math::V3, bool)) -> bool| grown.iter().find(|g| is(g)).map(|g| g.1.map(f64::from));
@@ -909,7 +916,10 @@ pub(crate) fn texture_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut 
     if b.get("dense").is_none() {
         // A face is looked at closest: what tex.body() painted has more pixels there by itself.
         let face = |m: &Mat| m.layers.iter().flat_map(|l| l.fields()).any(|f| { let mut is = false; f.each(&mut |x| is |= matches!(x, Field::Face { .. })); is });
-        if mats.iter().any(|m| face(&m.1)) {
+        let hide = |m: &Mat| m.layers.iter().flat_map(|l| l.fields()).any(|f| { let mut is = false; f.each(&mut |x| is |= matches!(x, Field::Pelt { .. })); is });
+        if mats.iter().any(|m| hide(&m.1)) {
+            dense = crate::tex::hide::DENSE.iter().filter(|d| mats.iter().any(|m| m.0 == d.0)).map(|d| (d.0.to_string(), d.1)).collect();
+        } else if mats.iter().any(|m| face(&m.1)) {
             dense = crate::tex::skin::DENSE.iter().filter(|d| mats.iter().any(|m| m.0 == d.0)).map(|d| (d.0.to_string(), d.1)).collect();
         }
     }
@@ -944,6 +954,7 @@ pub(crate) fn texture_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut 
         margin,
         sets,
         light: b.bool("light", false)?,
+        plain: !b.bool("light", true)?,
         high,
         cage: b.get("cage").map(|_| above(b.f64("cage", 0.)?, "texture() `cage`")).transpose()?,
         over,

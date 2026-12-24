@@ -2,6 +2,8 @@
 //! (docs/ART.md, "Hard things").
 
 pub mod blade;
+pub mod fasten;
+pub mod fit;
 pub mod helm;
 pub mod join;
 pub mod loft;
@@ -17,6 +19,7 @@ use serde::Serialize;
 pub enum Thing {
     Sword(Box<blade::Sword>),
     Scabbard(Box<blade::Scabbard>),
+    Fitting(fit::Fitting),
 }
 
 /// The part of it that is of one stuff.
@@ -30,6 +33,7 @@ impl Thing {
     fn skins(&self) -> Vec<(&'static str, loft::Skin)> {
         const SWORD: [&str; 5] = ["Blade", "Steel", "Grip", "Wire", "Brass"];
         match self {
+            Thing::Fitting(f) => ["Iron", "Brass"].into_iter().zip(f.parts()).collect(),
             Thing::Sword(s) => SWORD.into_iter().zip(s.parts()).collect(),
             Thing::Scabbard(s) => {
                 let mut all: Vec<(&'static str, loft::Skin)> = Vec::new();
@@ -45,8 +49,9 @@ impl Thing {
     /// Its stuffs, those there is anything of, each by its number.
     pub fn mats(&self) -> Vec<(u8, &'static str)> {
         let wire = |s: &blade::Sword| s.wrap == "wire";
-        let all: &[&'static str] = match self { Thing::Sword(_) => &["Blade", "Steel", "Grip", "Wire", "Brass"], Thing::Scabbard(_) => &["Scabbard", "Brass", "Strap", "Thread", "Blade", "Steel", "Grip", "Wire"] };
+        let all: &[&'static str] = match self { Thing::Fitting(_) => &["Iron", "Brass"], Thing::Sword(_) => &["Blade", "Steel", "Grip", "Wire", "Brass"], Thing::Scabbard(_) => &["Scabbard", "Brass", "Strap", "Thread", "Blade", "Steel", "Grip", "Wire"] };
         let there = |n: &str| match self {
+            Thing::Fitting(f) => n == "Iron" || f.two(),
             Thing::Sword(s) => n != "Wire" || wire(s),
             Thing::Scabbard(c) => match n { "Strap" => c.hang != "none", "Thread" => c.hang == "hanger", "Blade" | "Steel" | "Grip" => c.holds, "Wire" => c.holds && wire(&c.sword), _ => true },
         };
@@ -78,5 +83,5 @@ fn forged(s: &Shape) -> Option<&Forged> {
 /// What a part of one is like when its recipe says nothing of its stuff.
 pub fn like(s: &Shape) -> Option<&'static str> {
     let f = forged(s)?;
-    Some(match f.what.mats().iter().find(|m| m.0 == f.part)?.1 { "Blade" | "Steel" => "steel", "Brass" | "Wire" => "brass", "Thread" => "linen", _ => "leather" })
+    Some(match f.what.mats().iter().find(|m| m.0 == f.part)?.1 { "Blade" | "Steel" => "steel", "Iron" => "iron", "Brass" | "Wire" => "brass", "Thread" => "linen", _ => "leather" })
 }

@@ -123,8 +123,8 @@ fn grain_runs_along_the_wood_on_every_piece() {
         let on = (0..m.faces()).filter(|f| part[*f] == p).flat_map(|f| m.face_verts(f)).map(|v| dot(m.positions[*v as usize], way)).fold((f32::MAX, f32::MIN), |a, x| (a.0.min(x), a.1.max(x)));
         on.1 - on.0
     };
-    for f in 0..m.faces() {
-        let (p, n) = (part[f], m.face_normal(f));
+    for (f, p) in part.iter().copied().enumerate() {
+        let n = m.face_normal(f);
         if m.face_area(f) > 2e-4 && long.get(&p).is_none_or(|l| far(p, n) > far(p, *l)) { long.insert(p, n); }
     }
     let mut seen = 0;
@@ -234,4 +234,18 @@ fn an_engine_gets_them_as_one_array() {
     assert_eq!(dds[148 + copies..][..4], second[0]);
     let bad = Service::new(Engine::default()).handle(&json!({"op": "grain", "root": *d, "dir": "../out"}));
     assert!(bad["ok"] != true, "{bad}");
+}
+
+/// A ball is cut to be laid out, and every piece begins its tiles anew: long lines fade out there, where pores
+/// and threads hide the cut. The corners of a box are corners.
+#[test]
+fn long_lines_fade_where_a_smooth_side_was_cut() {
+    let gone = |shape: &str, tile: &str| {
+        let b = built(&format!("a = Asset('SM_T')\n{shape}\na.texture(mats={{'A': [tex.layer(color='#777777', grain='{tile}')]}}, size=512).done()"));
+        let px = grain::pixels(b.finished.maps.as_ref().unwrap().get(Kind::Grain).unwrap()).unwrap().1;
+        px.iter().filter(|p| p[0] & 63 != 0 && p[1] & 63 == 0 && p[3] == 1).count()
+    };
+    let (ball, plank) = ("a.add(solid.ball(.1, seg=48), 'A')", "a.box((.4, .1, .05), mat='A', bev=0)");
+    assert!(gone(ball, "oak") > 60 && gone(ball, "brushed") > 60, "{} and {}", gone(ball, "oak"), gone(ball, "brushed"));
+    assert_eq!([gone(ball, "leather"), gone(ball, "linen"), gone(plank, "oak")], [0; 3]);
 }

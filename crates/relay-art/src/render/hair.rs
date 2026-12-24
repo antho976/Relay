@@ -78,6 +78,8 @@ pub struct Hair {
 pub struct Tress<'a> {
     pub strands: &'a Strands,
     pub look: &'a Look,
+    /// Each strand's own colour, by its number; empty where all are of the look's.
+    pub tones: &'a [V3],
     pub seed: u32,
     /// The large lock each strand is of, for streaks.
     pub lock: &'a [u32],
@@ -469,7 +471,7 @@ impl Hair {
         for (g, t) in tresses.iter().enumerate() {
             let first = own.len() as u32;
             let l = t.look;
-            own.extend(t.strands.which.iter().zip(t.lock).map(|(i, lock)| Own { groom: g as u16, tint: l.tint(t.seed, *i, *lock) }));
+            own.extend(t.strands.which.iter().zip(t.lock).map(|(i, lock)| Own { groom: g as u16, tint: l.tint(t.seed, *i, *lock).of(t.tones.get(*i as usize).copied()) }));
             let n = t.strands.n;
             let made: Vec<Vec<Part>> = t.strands.at.par_chunks(n * 256).zip(t.strands.wide.par_chunks(256)).enumerate().map(|(c, (at, wide))| {
                 let mut out = Vec::new();
@@ -832,7 +834,7 @@ mod tests {
     /// How bright the middle of the curtain is, seen from the front, by a lamp round it or under an even sky.
     fn seen(s: &Strands, l: &Look, lamp: Option<f32>, exact: bool, rays: u32) -> V3 {
         let lock = vec![0; s.wide.len()];
-        let hair = Hair::new(&[Tress { strands: s, look: l, seed: 1, lock: &lock }], exact);
+        let hair = Hair::new(&[Tress { strands: s, look: l, tones: &[], seed: 1, lock: &lock }], exact);
         let list = lamp.map(|a| { let a = a.to_radians(); Light::area([2. * a.sin(), -2. * a.cos(), 0.7], [0.; 3], [0.5; 2], true, [60.; 3]) }).into_iter().collect();
         let mut scene = Scene::new(&[], list, std::sync::Arc::new(World::even(if lamp.is_some() { [0.; 3] } else { [1.; 3] })), None);
         scene.hair = hair.map(Box::new);
@@ -885,7 +887,7 @@ mod tests {
     fn a_ray_meets_the_strand_that_is_nearest() {
         let s = curtain(2., 0.02);
         let lock = vec![0; s.wide.len()];
-        let hair = Hair::new(&[Tress { strands: &s, look: &look([0.5; 3]), seed: 1, lock: &lock }], true).unwrap();
+        let hair = Hair::new(&[Tress { strands: &s, look: &look([0.5; 3]), tones: &[], seed: 1, lock: &lock }], true).unwrap();
         for i in 0..400 {
             let (o, to) = ([(luck(8, i, 0) - 0.5) * 0.05, -0.3, (luck(8, i, 1) - 0.5) * 0.05], [(luck(8, i, 2) - 0.5) * 0.05, 0., (luck(8, i, 3) - 0.5) * 0.05]);
             let d = unit(sub(to, o));

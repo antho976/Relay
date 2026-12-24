@@ -154,7 +154,7 @@ fn main() -> ExitCode {
             json!({"ok": true})
         } else {
             // What fell once need not fall again for a call that has no daemon.
-            relay_art::cache::Cache::default_disk().into_iter().for_each(relay_art::cloth::keep_in);
+            relay_art::cache::Cache::default_disk().into_iter().for_each(|d| { relay_art::fx::maps::keep_in(d.clone()); relay_art::cloth::keep_in(d) });
             Service::new(Default::default()).handle(&req)
         }
     } else {

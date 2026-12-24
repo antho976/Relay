@@ -45,7 +45,7 @@ fn relief(@builtin(global_invocation_id) id: vec3u) {
         let m = met(q.o, q.d, FAR, EYES, 0u);
         if !m.ok || (insts[m.inst].id.w & SUBJECT) == 0u { continue; }
         t = eye_way(q);
-        meet(m);
+        meet(m, breadth(m.t));
         n += vec3f(dot(p.ns, S.right), dot(p.ns, S.up), dot(p.ns, S.back));
         near_ += 1. - clamp((dot(S.at - (q.o + q.d * m.t), S.back) - first) / deep, 0., 1.);
         on += 1.;

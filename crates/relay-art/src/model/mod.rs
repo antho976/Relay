@@ -88,6 +88,7 @@ pub enum Op {
     Flat(Shape),
     Grown(crate::world::Grown),
     Forged(crate::forge::Forged),
+    Fasten(crate::forge::fasten::Fasten),
 }
 
 fn places<S: serde::Serializer>(at: &[(u32, Xf)], s: S) -> Result<S::Ok, S::Error> {
@@ -122,6 +123,7 @@ pub fn work(op: &Op, files: &Files) -> Result<Mesh, String> {
         Op::Trim(s) => order::trim(s, mesh_of(&s.of, files)?),
         Op::Grown(s) => crate::world::grow(s),
         Op::Forged(s) => crate::forge::make(s),
+        Op::Fasten(s) => crate::forge::fasten::make(s, &mesh_of(&s.a, files)?, &mesh_of(&s.b, files)?),
     }
 }
 
@@ -147,6 +149,7 @@ pub fn each<'a>(op: &'a Op, f: &mut dyn FnMut(&'a Shape)) {
         Op::Studs(s) => { f(&s.of); f(&s.on) }
         Op::Lattice(s) => f(&s.of),
         Op::Follow(s) => f(&s.of),
+        Op::Fasten(s) => { f(&s.a); f(&s.b) }
         Op::Wrap(s) => { f(&s.of); f(&s.on) }
         Op::Panel(s) => f(&s.of),
         Op::Grooves(s) => f(&s.of),
@@ -234,7 +237,7 @@ pub fn uv_of(s: &Shape) -> Uv {
 fn keeps_uv(op: &Op) -> bool {
     let of = |s: &Shape| uv_of(s) == Uv::Kept || matches!(s, Shape::Tube { .. });
     match op {
-        Op::Sweep(_) | Op::Rope(_) | Op::Chain(_) | Op::Trim(_) | Op::Forged(_) => true,
+        Op::Sweep(_) | Op::Rope(_) | Op::Chain(_) | Op::Trim(_) | Op::Forged(_) | Op::Fasten(_) => true,
         Op::Copies { of: s, .. } => s.iter().all(of),
         Op::Scatter(s) => s.of.iter().all(of),
         Op::Studs(s) => of(&s.of),
@@ -252,7 +255,7 @@ pub fn own_sides(s: &Shape) -> bool {
     let Shape::Solid(s) = s else { return false };
     match &**s {
         Solid::Moved { of, .. } => own_sides(of),
-        Solid::Model(o) => match &**o { Op::Grown(_) => true, Op::Rope(r) => r.seg == 0, Op::Chain(c) => c.seg == 0, _ => false },
+        Solid::Model(o) => match &**o { Op::Grown(_) | Op::Forged(_) | Op::Fasten(_) => true, Op::Rope(r) => r.seg == 0, Op::Chain(c) => c.seg == 0, _ => false },
         _ => false,
     }
 }

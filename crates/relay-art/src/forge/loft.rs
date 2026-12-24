@@ -66,7 +66,7 @@ impl Skin {
                 let q = |x: f32, y: f32| [x, y - start, number];
                 let (ua, ub, uc, ud) = (q(was[i], along[j - 1]), q(was[i + 1], along[j - 1]), q(now[i], along[j]), q(now[i + 1], along[j]));
                 let p = [a, b, c, d].map(|v| self.pts[v as usize]);
-                if len(sub(p[0], p[3])) <= len(sub(p[1], p[2])) { self.tri([a, b, d], [ua, ub, ud], edge); self.tri([a, d, c], [ua, ud, uc], edge) } else { self.tri([a, b, c], [ua, ub, uc], edge); self.tri([b, d, c], [ub, ud, uc], edge) }
+                if len(sub(p[0], p[3])) <= len(sub(p[1], p[2])) * 1.002 { self.tri([a, b, d], [ua, ub, ud], edge); self.tri([a, d, c], [ua, ud, uc], edge) } else { self.tri([a, b, c], [ua, ub, uc], edge); self.tri([b, d, c], [ub, ud, uc], edge) }
             }
             was = now;
             // A long one that is only laid out goes on beside itself.
@@ -87,6 +87,17 @@ impl Skin {
             let turn = dot(cross(sub(ring[i], ring[0]), sub(ring[i + 1], ring[0])), out) < 0.;
             let t = if turn { [0, i + 1, i] } else { [0, i, i + 1] };
             self.tri(t.map(|i| first + i as u32), t.map(q), edge);
+        }
+    }
+
+    /// A flat face of any outline, cut into triangles by whoever knows it: `on` is where each point lies on it.
+    pub fn flat(&mut self, pts: &[V3], on: &[[f32; 2]], tris: &[[u32; 3]], up: V3, fits: bool) {
+        let (first, number) = (self.pts.len() as u32, self.next(fits));
+        self.pts.extend(pts);
+        for t in tris {
+            let [a, b, c] = t.map(|v| pts[v as usize]);
+            let t = if dot(cross(sub(b, a), sub(c, a)), up) < 0. { [t[0], t[2], t[1]] } else { *t };
+            self.tri(t.map(|v| first + v), t.map(|v| [on[v as usize][0], on[v as usize][1], number]), Edge::Plain);
         }
     }
 
@@ -134,10 +145,12 @@ impl Skin {
     pub fn hoop(&mut self, line: &[V3], up: V3, shape: &[[f32; 2]], edge: Edge) {
         let m = line.len();
         let mid = mul(line.iter().fold([0.; 3], |s, p| add(s, *p)), 1. / m as f32);
+        // Outward by which way the whole of it goes round, so that a line that bends in keeps its side.
+        let turn = (0..m).fold([0f32; 3], |s, i| add(s, cross(sub(line[i], mid), sub(line[(i + 1) % m], mid))));
+        let side = if dot(turn, up) < 0. { -1. } else { 1. };
         let mut rings: Vec<Vec<V3>> = (0..m).map(|i| {
             let w = unit(sub(line[(i + 1) % m], line[(i + m - 1) % m]));
-            let mut out = unit(cross(w, up));
-            if dot(out, sub(line[i], mid)) < 0. { out = mul(out, -1.) }
+            let out = mul(unit(cross(w, up)), side);
             shape.iter().map(|[o, u]| add(line[i], add(mul(out, *o), mul(up, *u)))).collect()
         }).collect();
         rings.push(rings[0].clone());

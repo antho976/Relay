@@ -7,7 +7,7 @@ use super::mats::{hex, Look};
 use super::{Layer, Paint, Rgb};
 
 /// Ready ones: what `tex.like()` and a cover may be of.
-pub const NAMES: [&str; 6] = ["crag", "turf", "scree", "sand", "mud", "snowfield"];
+pub const NAMES: [&str; 7] = ["crag", "turf", "scree", "sand", "mud", "snowfield", "masonry"];
 
 fn h(c: &str) -> Rgb {
     hex(c).expect("a colour of this file")
@@ -120,6 +120,31 @@ pub fn layers(name: &str, l: &Look) -> Option<Vec<Layer>> {
             vec![
                 Layer { color: ramp(sum(vec![(big.clone(), 0.7), (fine.clone(), 0.6)]), vec![by(c, 0.5), c, by(c, 1.5)]), rough: Some(big.clone().step(0.35, 0.65) * 0.35 + Field::Num(rough(0.75) - 0.25)), metal: Some(Field::Num(0.)), height: Some(big * 0.05 + fine * 0.012), ..Default::default() },
                 Layer { color: ramp(o.fbm(0.02, 0.7, 0., 63), vec![h("#6b6455"), h("#948c7b")]), rough: Some(Field::Num(0.85)), height: Some(Field::Num(0.006)), mask: Some(o.n(Kind::Spots, 0.05, 0.5, 0.4, 64).step(0.2, 0.5) * 0.9), ..Default::default() },
+            ]
+        }
+        "masonry" => {
+            // Hewn blocks in courses, each its own tone and a little in or out, their edges gone and their joints washed out.
+            let c = own("#9c9280");
+            let row = 0.42;
+            let wall = |k: Kind| Field::Noise(super::field::Pattern { stretch: [1.95, 1., 1.], shift: 0.5, seed: l.seed, ..super::field::Pattern::new(k, row * l.scale) });
+            let (one, big, mid, fine) = (wall(Kind::Brick), o.fbm(0.9, 0.62, 0.5, 81), o.fbm(0.16, 0.7, 0.3, 82), o.fbm(0.03, 0.76, 0., 83));
+            // How far in from the joint, ragged as edges are that lost their corners.
+            let edge = wall(Kind::Bricks) - (mid.clone() + Field::Num(-0.35)) * 0.045;
+            let pits = o.n(Kind::Spots, 0.045, 0.5, 0.5, 84).step(0.25, 0.6) * o.fbm(0.35, 0.6, 0.3, 85).step(0.42, 0.65);
+            vec![
+                Layer { color: ramp(mid.clone(), vec![h("#4d463b"), h("#6b6252"), h("#857b69")]), rough: Some(Field::Num(0.97)), metal: Some(Field::Num(0.)), height: Some(fine.clone() * 0.004), ..Default::default() },
+                Layer {
+                    color: ramp(sum(vec![(one.clone(), 0.50), (big, 0.30), (mid.clone(), 0.42), (fine.clone(), 0.45)]), vec![by(c, 0.45), by(c, 0.74), c, by(c, 1.26), by(to(c, h("#d8cfba"), 0.4), 1.35)]),
+                    rough: Some(fine.clone() * 0.16 + Field::Num(rough(0.88) - 0.08)),
+                    height: Some(edge.clone().step(0.004, 0.034) * 0.020 + one * 0.010 + mid * 0.010 + fine * 0.004),
+                    mask: Some(edge.step(0.003, 0.011)),
+                    fill: 1.,
+                    ..Default::default()
+                },
+                Layer { color: Some(Paint::One(by(c, 0.42))), height: Some(Field::Num(-0.006)), mask: Some(pits * 0.8), ..Default::default() },
+                stain(h("#5a5144"), Field::Sunk { wide: 0.10, by: 0.012 } * 0.85),
+                stain(h("#8c7350"), o.fbm(0.8, 0.68, 0.5, 86).step(0.56, 0.85) * (0.35 + 0.4 * age)),
+                stain(h("#61666a"), o.fbm(0.6, 0.68, 0.5, 87).step(0.55, 0.8) * (0.30 + 0.5 * age)),
             ]
         }
         "snowfield" => {

@@ -365,28 +365,32 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
         // What keeps to its edge keeps its breadth, whatever the width there: a border, corners.
         let keep = |d0: f32, w0: f32, w: f32| -> f32 { let k = (band + SLOPE * 2.).min(w0 * 0.45).min(w * 0.45); if d0 <= k { d0 } else { k + (d0 - k) * (w - k) / (w0 - k).max(1e-6) } };
         let half0 = half * mean;
+        // One with a wing is waisted between its cop and that, and each half of it keeps its border.
+        let fan = |s: f32| if away != 0. { ease((s * away - 0.40) / 0.5) } else { 0. };
+        let tall_at = |s: f32| if away != 0. { size * (1. - 0.34 * ease(s.abs() / 0.62)) + 2. * tall * fan(s) } else { size };
         let surface = |s: f32, v: f32| -> (V3, f32) {
+            let high = tall_at(s);
+            let v = if away != 0. { let d = v * size; (if v < 0.5 { keep(d, size / 2., high / 2.) } else { high - keep(size - d, size / 2., high / 2.) }) / high } else { v };
             let whole = v0 + (v1 - v0) * v;
             let wide = if p.wide.is_empty() { 1. } else { read(&p.wide, whole) };
             let t0 = from + (to - from) * whole;
             // Its corners rounded off.
-            let c = (p.round as f32).min(size * 0.5).max(1e-6);
+            let wing = fan(s);
+            let c = if s * away > 0. { (high * 0.46).max(p.round as f32) } else { (p.round as f32).min(high * 0.5) }.max(1e-6);
             let near = |d: f32| if d < c { let x = 1. - d / c; c * (1. - (1. - x * x).max(0.).sqrt()) } else { 0. };
-            let cut = if ball && from <= 1e-3 && l == 0 { near((1. - v) * size) } else { near(v * size) + near((1. - v) * size) };
+            let cut = if ball && from <= 1e-3 && l == 0 { near((1. - v) * size) } else { near(v * high) + near((1. - v) * high) + if s * away > 0. { tall * 0.55 * (-((v - 0.5) / 0.13).powi(2)).exp() } else { 0. } };
             let shut = if closed { bead * 1.9 / mean.max(0.01) / if ball { t0.sin().max(0.3) } else { 1. } } else { 0. };
             let most = ((half - shut) * wide - cut / mean.max(0.02)).max(half * 0.05);
             // How far in from its side, metres, and round it.
             let side = keep((1. - s.abs()) * half0, half0, most * mean);
             let a = s.signum() * (most - side / mean).max(0.);
-            let wing = if away != 0. { ease((s * away - 0.34) / 0.66) } else { 0. };
-            // Two lobes that go on farther than the waist between them.
-            let a = a + away * wing * reach / mean.max(0.02) * (0.25 + 0.75 * ((v - 0.5).abs() * 2.).min(1.).powf(0.8)) * if wing > 0. { 1. } else { 0. };
+            let a = a + away * wing * reach / mean.max(0.02);
             let (from, to) = edges.along(a.clamp(-half, half));
             // The ends of the whole follow their outline; the joints between lames the mean of the two.
             let (top, low) = (read(&p.top, s.abs()) / if ball { mean } else { long }, read(&p.low, s.abs()) / if ball { mean } else { long });
             // A small point in the middle of each lame's lower edge, as a file leaves it.
             let cusp = if p.cusp > 0. { p.cusp as f32 * (1. - s.abs() * half0 / 0.035).max(0.).powf(1.5) / if ball { mean } else { long } * v * if last { 0. } else { 1. } } else { 0. };
-            let fan = tall * wing * (v * 2. - 1.) * size / size.max(1e-6) / if ball { mean } else { long };
+            let fan = (v - 0.5) * (high - size) / long;
             let t = from + (to - from) * whole - top * (1. - whole) + low * whole + cusp + fan;
             let a = if wing > 0. { a } else { a * edges.round(a, t) };
             let (o, d) = axis.ray(face, a, t);
@@ -404,18 +408,18 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             // A swell, fullest in its middle.
             r += p.bulge as f32 * (std::f32::consts::PI * whole.clamp(0., 1.)).sin().max(0.).powf(1.4) * (1. - 0.7 * ease(s.abs()));
             // A ridge down its middle, and flutes that spread from its lower end.
-            r += p.keel as f32 * (1. - s.abs() / 0.4).max(0.) * ease(whole * 5.).min(1.);
+            r += p.keel as f32 * (1. - s.abs() / 0.5).max(0.).powf(1.35) * ease(whole * 5.).min(1.);
             if p.flutes > 0 { r += p.flute as f32 * ((s * p.flutes as f32 * std::f32::consts::PI).cos().abs().powf(0.6) - 1.) * ease(whole * 4.) * ease((1. - s.abs()) * 6.) }
             if wing > 0. {
-                // It leaves the limb straight on, stands off it, and is pinched in where its two lobes meet.
-                let a0 = away * (0.34 * half).min(1.1);
-                let on = r / (a - a0).abs().min(1.05).cos();
-                r += (on - r) * 0.75 * wing + stand * wing - tall * 0.5 * wing * (-((v - 0.5) / 0.11).powi(2)).exp();
+                // It leaves the limb straight on, stands off it, and has a crease that runs out to where its two lobes meet.
+                let a0 = away * (0.40 * half).min(1.1);
+                let on = r / (a - a0).abs().min(0.9).cos();
+                r += (on - r) * 0.7 * wing + stand * wing - tall * 0.38 * wing * (1. - (v - 0.5).abs() / 0.30).max(0.);
             }
             if band > 0. {
                 let mut d = side;
-                if l == 0 && !(ball && from <= 1e-3) { d = d.min(v * size) }
-                if last || lames > 1 { d = d.min((1. - v) * size) }
+                if l == 0 && !(ball && from <= 1e-3) { d = d.min(v * high) }
+                if last || lames > 1 { d = d.min((1. - v) * high) }
                 r -= sunk * (1. - ease((d - band) / SLOPE));
             }
             (add(o, mul(d, r)), t)
@@ -433,6 +437,7 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
         let sides = |long: f32, ends: [bool; 2]| -> Vec<f32> {
             let mut m = Vec::new();
             for x in steps.iter().chain(&corner) { if ends[0] { m.push(*x) } if ends[1] { m.push(long - x) } }
+            if away != 0. { m.push(long / 2.) }
             m
         };
         let v = forge::steps(size, fine.max(down / 120.), &sides(size, [!pole, true]));

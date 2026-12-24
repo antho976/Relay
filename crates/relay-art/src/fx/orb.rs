@@ -3,13 +3,29 @@
 
 use super::glow::{heat, Ball, Glow, Line, Pass};
 use super::noise::{luck, square, step, way, Noise, Skin};
-use super::Now;
+use super::{FxAsk, Now};
 use relay_mesh::math::{add, dot, len, mul, unit, V3};
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
 /// The skins of it: how large, how fine what is on them is, and how strong before and behind.
 const SKINS: [(f32, f32, [f32; 2]); 3] = [(0.97, 1., [0.85, 0.3]), (0.84, 1.2, [0.7, 0.2]), (0.6, 1.15, [0.7, 0.])];
+
+/// What is on a skin of it at a place: how thick its fire is, the pits in it, the bright net between them, and how hot.
+pub(super) fn boil(slow: &Noise, fast: &Noise, w: V3, shift: f32, wild: f32, px: f32) -> [f32; 4] {
+    // Drawn out and folded, so that it is flames and no honeycomb.
+    let bent = slow.push(mul(w, 2.));
+    let fold = fast.push(add(mul(w, 6.), mul(bent, 0.8)));
+    let v = add(w, add(mul(bent, 0.12 * wild), mul(fold, 0.06 * wild)));
+    // Clouds of it; the pits in it and the bright net between them; and where it is hottest.
+    let cloud = slow.cloudy(mul(v, 3.1), 3);
+    let (pit, gap) = fast.cells(mul(v, 11.));
+    let (pit2, _) = fast.cells(add(mul(v, 21.), [2.5, shift, 0.]));
+    let thin = 0.1f32.max(px * 11. * 0.5);
+    let net = (-(gap / thin).powi(2)).exp() * 0.1 / thin * 0.55 + 0.8 * fast.veins(mul(v, 8.5), 2).powi(6);
+    let hot = slow.cloudy(add(mul(v, 6.2), [0., shift, 0.]), 3) + 0.3 * fold[0] * wild;
+    [cloud, (step(0.52, 0.16, pit) * 0.95).max(step(0.44, 0.12, pit2) * 0.8), net, hot]
+}
 
 pub fn made(n: &Now) -> Glow {
     let a = n.ask;
@@ -29,19 +45,7 @@ pub fn made(n: &Now) -> Glow {
         let (s, c) = (turn * [1., -1., 2.][k]).sin_cos();
         Skin::of(1. / px, |q| {
             let q = match k { 0 => [q[0] * c - q[1] * s, q[0] * s + q[1] * c, q[2]], 1 => [q[0], q[1] * c - q[2] * s, q[1] * s + q[2] * c], _ => [q[0] * c + q[2] * s, q[1], q[2] * c - q[0] * s] };
-            let w = add(mul(q, often), [shift, 0., -rise]);
-            // Drawn out and folded, so that it is flames and no honeycomb.
-            let bent = slow.push(mul(w, 2.));
-            let fold = fast.push(add(mul(w, 6.), mul(bent, 0.8)));
-            let v = add(w, add(mul(bent, 0.12 * wild), mul(fold, 0.06 * wild)));
-            // Clouds of it; the pits in it and the bright net between them; and where it is hottest.
-            let cloud = slow.cloudy(mul(v, 3.1), 3);
-            let (pit, gap) = fast.cells(mul(v, 11.));
-            let (pit2, _) = fast.cells(add(mul(v, 21.), [2.5, shift, 0.]));
-            let thin = 0.1f32.max(px * 11. * 0.5);
-            let net = (-(gap / thin).powi(2)).exp() * 0.1 / thin * 0.55 + 0.8 * fast.veins(mul(v, 8.5), 2).powi(6);
-            let hot = slow.cloudy(add(mul(v, 6.2), [0., shift, 0.]), 3) + 0.3 * fold[0] * wild;
-            [cloud, (step(0.52, 0.16, pit) * 0.95).max(step(0.44, 0.12, pit2) * 0.8), net, hot]
+            boil(&slow, &fast, add(mul(q, often), [shift, 0., -rise]), shift, wild, px)
         })
     });
     let rims = a.rings;
@@ -104,7 +108,7 @@ pub fn made(n: &Now) -> Glow {
         }
         [out[0], out[1], out[2], hides.min(0.95)]
     };
-    let mut g = Glow { balls: vec![Ball { at, speed: n.speed(0), r, reach: 2.2, paint: Arc::new(paint) }], ..Default::default() };
+    let mut g = Glow { balls: vec![Ball { at, speed: n.speed(0), r, reach: 2.2, paint: Arc::new(paint), glows: vec![] }], ..Default::default() };
     for k in 0..n.here.len() {
         let (mid, off) = (n.here[k].at[0], n.off(k));
         let mut lines = Vec::new();
@@ -156,47 +160,50 @@ fn sparks(n: &Now, mid: V3, r: f32, off: f32, noise: &Noise, out: &mut Vec<Line>
 
 /// Threads of smoke that part from it, are folded by the air and thin out.
 fn wisps(n: &Now, mid: V3, r: f32, off: f32, noise: &Noise, out: &mut Vec<Line>) {
-    let a = n.ask;
-    let seed = a.seed ^ 0x7769;
+    let along = (n.phase() + off / n.ask.round) * n.times(0.35);
+    for i in 0..(11. * n.ask.wisps).round() as u32 {
+        wisp(n.ask, i, way(n.ask.seed ^ 0x7769, i, 0), (mid, r), along, noise, out);
+    }
+}
+
+/// The `i`th of them, that leaves a ball of a middle and a size by the way `from`.
+pub(super) fn wisp(a: &FxAsk, i: u32, from: V3, (mid, r): (V3, f32), along: f32, noise: &Noise, out: &mut Vec<Line>) {
     const LONG: usize = 30;
-    let along = (n.phase() + off / a.round) * n.times(0.35);
-    for i in 0..(11. * a.wisps).round() as u32 {
-        let u = |k: u32| luck(seed, i, k);
-        let from = way(seed, i, 0);
-        let (s, t) = square(from);
-        let threads = 14;
-        let long = 0.7 + 1.1 * u(4);
-        for j in 0..threads {
-            let v = |k: u32| luck(seed ^ 0x99, i * 64 + j, k);
-            // Begun close together, they are parted by what they come through.
-            let (sn, cs) = (TAU * v(0)).sin_cos();
-            let near = 0.1 * v(1).sqrt();
-            let mut p = mul(unit(add(from, add(mul(s, cs * near), mul(t, sn * near)))), 0.98);
-            let mut was: Option<(V3, V3)> = None;
-            for m in 0..=LONG {
-                let x = m as f32 / LONG as f32;
-                let pulse = 0.4 + 0.6 * step(-0.5, 0.8, (TAU * (x * 1.1 - along + u(6) + 0.12 * v(2))).sin());
-                let k = step(0., 0.12, x) * (1. - x).powf(1.2) * pulse * (0.4 + 0.6 * v(3));
-                let c = mul(heat(&a.ramp, 0.42 * (1. - x) + 0.16), 0.8 * k);
-                let there = add(mid, mul(p, r));
-                if let Some((o, oc)) = was {
-                    out.push(Line { at: [o, there], r: [r * (0.006 + 0.01 * x); 2], c: [oc, c], dot: false });
-                }
-                was = Some((there, c));
-                // Round, out and up, with the air's own turns.
-                let q = add(mul(p, 1.5), [u(7) * 9., 0., 0.]);
-                let e = 0.06;
-                let f = |d: V3| noise.push(add(q, d));
-                let (dx, dy, dz) = (f([e, 0., 0.]), f([0., e, 0.]), f([0., 0., e]));
-                let c0 = f([0.; 3]);
-                let curl = mul([(dy[2] - c0[2]) - (dz[1] - c0[1]), (dz[0] - c0[0]) - (dx[2] - c0[2]), (dx[1] - c0[1]) - (dy[0] - c0[0])], 1. / e);
-                let outward = unit(p);
-                let push = add(add(mul(curl, 0.4 * a.wild.sqrt()), mul(outward, 0.28)), [0., 0., 0.3 * x]);
-                // It stays out of the ball.
-                let into = dot(push, outward).min(0.) * step(1.25, 1., len(p));
-                let go = add(push, mul(outward, -into));
-                p = add(p, mul(unit(go), long / LONG as f32));
+    let seed = a.seed ^ 0x7769;
+    let u = |k: u32| luck(seed, i, k);
+    let (s, t) = square(from);
+    let threads = 14;
+    let long = 0.7 + 1.1 * u(4);
+    for j in 0..threads {
+        let v = |k: u32| luck(seed ^ 0x99, i * 64 + j, k);
+        // Begun close together, they are parted by what they come through.
+        let (sn, cs) = (TAU * v(0)).sin_cos();
+        let near = 0.1 * v(1).sqrt();
+        let mut p = mul(unit(add(from, add(mul(s, cs * near), mul(t, sn * near)))), 0.98);
+        let mut was: Option<(V3, V3)> = None;
+        for m in 0..=LONG {
+            let x = m as f32 / LONG as f32;
+            let pulse = 0.4 + 0.6 * step(-0.5, 0.8, (TAU * (x * 1.1 - along + u(6) + 0.12 * v(2))).sin());
+            let k = step(0., 0.12, x) * (1. - x).powf(1.2) * pulse * (0.4 + 0.6 * v(3));
+            let c = mul(heat(&a.ramp, 0.42 * (1. - x) + 0.16), 0.8 * k);
+            let there = add(mid, mul(p, r));
+            if let Some((o, oc)) = was {
+                out.push(Line { at: [o, there], r: [r * (0.006 + 0.01 * x); 2], c: [oc, c], dot: false });
             }
+            was = Some((there, c));
+            // Round, out and up, with the air's own turns.
+            let q = add(mul(p, 1.5), [u(7) * 9., 0., 0.]);
+            let e = 0.06;
+            let f = |d: V3| noise.push(add(q, d));
+            let (dx, dy, dz) = (f([e, 0., 0.]), f([0., e, 0.]), f([0., 0., e]));
+            let c0 = f([0.; 3]);
+            let curl = mul([(dy[2] - c0[2]) - (dz[1] - c0[1]), (dz[0] - c0[0]) - (dx[2] - c0[2]), (dx[1] - c0[1]) - (dy[0] - c0[0])], 1. / e);
+            let outward = unit(p);
+            let push = add(add(mul(curl, 0.4 * a.wild.sqrt()), mul(outward, 0.28)), [0., 0., 0.3 * x]);
+            // It stays out of the ball.
+            let into = dot(push, outward).min(0.) * step(1.25, 1., len(p));
+            let go = add(push, mul(outward, -into));
+            p = add(p, mul(unit(go), long / LONG as f32));
         }
     }
 }
