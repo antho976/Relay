@@ -99,6 +99,8 @@ fn a_layer_that_shows_through_another_is_seen() {
     assert!(still.iter().all(|f| f.check != "shows"), "{still:?}");
     let t = of(&moving, "shows");
     assert!(t.severity == Severity::Error && t.message.starts_with("Skin shows through Coat") && t.of[..2] == ["Coat".to_string(), "Skin".into()], "{t:?}");
+    // Its place is where it is then, so that a camera set on it finds it.
+    assert!(t.message.contains(", -0.14, "), "{t:?}");
 }
 
 /// A plate is a hand wide, and what comes through the middle of it is seen all the same.

@@ -537,7 +537,7 @@ fn work(f: &Figure, c: &mut Clip, nth: usize, acts: &[(Act, NoSpan)], done: &[Cl
                 m[i] = along(&keys, k as f64 / fps, round)[0];
             }
         }
-        Act::Reach { bone: b, to, pole, start, end, fade, rot, chain, body } => {
+        Act::Reach { bone: b, to, pole, start, end, fade, rot, held: hand, chain, body } => {
             let j = bone(f, b)?;
             let line = above(f, j, *chain)?;
             let to = sorted(to);
@@ -593,6 +593,7 @@ fn work(f: &Figure, c: &mut Clip, nth: usize, acts: &[(Act, NoSpan)], done: &[Cl
                 if let Some(r) = rot {
                     turned_to(f, p, j, qmul(euler(*r), rest[j].r), by);
                 }
+                if let Some(h) = hand { let q = super::palm::held(f, &rest, &globals(&f.joints, p)[j], j, h)?; turned_to(f, p, j, q, by) }
                 let off = len(sub(globals(&f.joints, p)[j].t, at));
                 if by > 0.999 && off > short.0 {
                     short = (off, t);

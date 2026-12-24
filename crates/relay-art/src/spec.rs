@@ -371,7 +371,7 @@ c.walk(speed, cycles=1, stand, lift, bob, sway, twist, swing, lean, narrow, crou
   path=[(0, -2), (2, -4)]: over the ground through these points. start="Idle", stop="Idle": from and to how that clip begins (True: just standing); a start ends where the plain walk begins.
   slope=15: up a hill, (0, 15) along its side. over=True: over what scene() holds, feet on it.
 c.turn(90, stand="Idle")   turned on the spot in steps, degrees to its left; the root turns with it
-c.reach(bone, to, pole, start, end, fade=.15, rot, chain)   a hand or foot at a place, or along [(t, place), ...]; the elbow
+c.reach(bone, to, pole, start, end, fade=.15, rot | palm="up"|"down"|"in"|"front", fingers=, chain)   a hand or foot at a place, or along [(t, place), ...]; the elbow
   or knee points at pole. A place may be a bone, so a hand can hold a prop. Out of reach is a finding, not a stretch.
   body=True: where the arm is too short the rest helps (leans, crouches, turns), feet held
 c.aim("head", place, start, end, most=70)     its front turned at a place

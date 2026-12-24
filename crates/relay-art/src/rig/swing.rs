@@ -749,7 +749,12 @@ fn swung_at(f: &Figure, sways: &[Sway], clips: &[Clip], k: f32, kept: &Kept) -> 
                 r
             }).collect();
             let made = match &s.kind {
-                Kind::Sheet { .. } => sheet(f, s, &runs),
+                Kind::Sheet { whole, .. } => kept.2.as_deref().and_then(|d| crate::shelf::words(d, "swings", &all)).and_then(|w| Boned::again(&w, whole)).unwrap_or_else(|| {
+                    let from = std::time::Instant::now();
+                    let b = sheet(f, s, &runs);
+                    if let Some(d) = kept.2.as_deref().filter(|_| from.elapsed() >= crate::shelf::LONG) { crate::shelf::put_words(d, "swings", &all, &b.words()) }
+                    b
+                }),
                 Kind::Rope { .. } => line(f, s, &runs),
             };
             let most = |of: &dyn Fn(&Run) -> f32| runs.iter().map(|r| of(r)).fold(0., f32::max);
@@ -1088,6 +1093,38 @@ struct Boned {
     /// The same where it lies on limbs.
     on: Option<[f32; 2]>,
     radius: f32,
+}
+
+impl Boned {
+    /// All of it to the last bit, but the sheet itself and the bones' names, which are given where they are put in.
+    fn words(&self) -> Vec<Vec<u32>> {
+        let all = |t: &Trs| t.t.into_iter().chain(t.r).chain(t.s).map(f32::to_bits).collect::<Vec<_>>();
+        let (off, on) = (self.off.map(f32::to_bits), self.on.unwrap_or_default().map(f32::to_bits));
+        vec![
+            self.joints.iter().flat_map(|j| std::iter::once(j.parent.map_or(0, |p| p as u32 + 1)).chain(all(&j.rest))).collect(),
+            self.names.iter().flat_map(|n| [n.0 as u32, n.1 as u32]).collect(),
+            self.clips.iter().map(|c| c.len() as u32).collect(),
+            self.clips.iter().flatten().flatten().flat_map(all).collect(),
+            self.skin.skin.iter().flatten().flat_map(|(j, x)| [*j as u32, x.to_bits()]).collect(),
+            self.new.iter().map(|x| x.to_bits()).collect(),
+            vec![off[0], off[1], self.on.is_some() as u32, on[0], on[1], self.radius.to_bits()],
+        ]
+    }
+
+    /// The same read back, for the sheet it was fitted to. None when it is not whole.
+    fn again(w: &[Vec<u32>], whole: &Mesh) -> Option<Boned> {
+        let [joints, names, counts, clips, skin, new, rest] = w else { return None };
+        let f = |x: u32| f32::from_bits(x);
+        let trs = |w: &[u32; 10]| Trs { t: [f(w[0]), f(w[1]), f(w[2])], r: [f(w[3]), f(w[4]), f(w[5]), f(w[6])], s: [f(w[7]), f(w[8]), f(w[9])] };
+        let joints: Vec<Joint> = joints.as_chunks::<11>().0.iter().map(|w| Some(Joint { name: String::new(), parent: w[0].checked_sub(1).map(|p| p as usize), rest: trs(w[1..].try_into().ok()?) })).collect::<Option<_>>()?;
+        let names: Vec<(usize, usize)> = names.as_chunks::<2>().0.iter().map(|n| (n[0] as usize, n[1] as usize)).collect();
+        let mut poses = clips.as_chunks::<10>().0.chunks_exact(joints.len().max(1));
+        let clips: Vec<Vec<Vec<Trs>>> = counts.iter().map(|n| (0..*n).map(|_| Some(poses.next()?.iter().map(trs).collect())).collect::<Option<_>>()).collect::<Option<_>>()?;
+        let skin: Vec<Hang> = skin.as_chunks::<2>().0.as_chunks::<{ super::HANGS }>().0.iter().map(|h| h.map(|[j, x]| (j as u16, f(x)))).collect();
+        let [a, b, on, c, d, radius] = rest[..] else { return None };
+        if names.len() != joints.len() || skin.len() != whole.vertices() || new.len() != skin.len() { return None }
+        Some(Boned { joints, names, clips, skin: Figure { mesh: whole.clone(), skin, ..Default::default() }, new: new.iter().map(|x| f(*x)).collect(), off: [f(a), f(b)], on: (on > 0).then(|| [f(c), f(d)]), radius: f(radius) })
+    }
 }
 
 /// The new bones' places from their parents', whose moves are the body's or among their own.

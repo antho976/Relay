@@ -366,6 +366,11 @@ impl Figure {
         globals(&self.joints, pose).iter().zip(&rest).map(|(g, r)| g.xf().then_after(&math::invert(&r.xf()))).collect()
     }
 
+    /// Where one point of the skin is in a pose: where an eye or a camera finds it then.
+    pub fn there(&self, pose: &[Trs], v: usize) -> V3 {
+        blend(&self.moves(pose), &self.skin[v]).point(self.mesh.positions[v])
+    }
+
     /// Where the skin's points are in a pose, with the morphs at `amounts`.
     pub fn posed(&self, pose: &[Trs], amounts: &[f32]) -> Vec<V3> {
         let mut at = self.mesh.positions.to_vec();

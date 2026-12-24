@@ -437,6 +437,21 @@ fn a_palm_looks_where_it_is_told() {
     assert!(held(&f, &rest, &now[foot], foot, &Held { palm: Some([0., 0., 1.]), fingers: None }).unwrap_err().contains("rot="));
 }
 
+/// In a recipe it is a word of reach(), and one that says the turn twice or a word it does not know is told so.
+#[test]
+fn a_reach_turns_the_palm() {
+    use relay_art::rig::{globals, math::{inv, qmul, turn}, parts::palm};
+    let reach = |how: &str| format!("f = Figure('SK_A')\nf.human(tris=8000)\nf.done()\nf.clip('Hold', 1).reach('hand_l', (.25, -.35, 1.3), {how})\n");
+    let f = figure(&reach("palm='up'"));
+    let (rest, now) = (globals(&f.joints, &f.rest()), globals(&f.joints, &f.clips[0].at(0.5)));
+    let j = f.joint("hand_l").unwrap();
+    let up = turn(qmul(now[j].r, inv(rest[j].r)), palm(&f, &rest, j).unwrap());
+    assert!(up[2] > 0.98, "{up:?}");
+    let e = told(&reach("palm='sky'"));
+    assert!(["\"up\"", "\"down\"", "\"in\"", "\"front\"", "sky"].iter().all(|w| e.contains(w)), "{e}");
+    assert!(told(&reach("palm='up', rot=(0, 0, 90)")).contains("take one of them"));
+}
+
 // ---- what a figure is put together from
 
 /// A character's triangles are counted as a prop's are, and one word makes them fewer: painted or not, far versions with it.

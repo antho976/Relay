@@ -573,7 +573,8 @@ impl Whole<'_> {
         let f = self.f;
         let (name, bone) = (self.name(s.face), f.joints.get(self.bone(s.face)).map_or(String::new(), |j| j.name.clone()));
         let over = self.layer.iter().position(|l| s.layer > 0 && *l == s.layer).map(|t| self.name(t));
-        let p = f.mesh.positions[self.tris[s.face][0] as usize];
+        let v = self.tris[s.face][0] as usize;
+        let p = c.and_then(|c| c.frames.get(s.frame)).map_or(f.mesh.positions[v], |pose| f.there(pose, v));
         let place = format!("near {bone} at ({:.2}, {:.2}, {:.2})", p[0], p[1], p[2]);
         let when = c.map_or("standing".to_string(), |c| format!("at {:.2} s", s.frame as f32 / c.fps));
         let often = if poses > 1 && s.often * 2 >= poses { ", and most of the time" } else { "" };

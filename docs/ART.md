@@ -555,6 +555,9 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   on its front each hand steps ahead to where the ribs will lie.
 - **What stands round it** (`rig/stage.rs`, `scene()`): solids or files in the figure's space, for `touch()`, `go("sit")`, `reach()`
   (a hand goes over an edge, not through it), cloth that swings, the checks and `art_film`. No file has them.
+- **A hand's turn in words** (`rig/palm.rs`): `reach(.., palm="up", fingers="front")` turns the hand so that its palm looks and its fingers
+  point there in the model's axes, whichever hand it is and however the arm brought it; `fingers=` gives way where both cannot be. `rot=` with
+  either is refused: each says the whole turn.
 - **Another body's clip** (`use`) pairs bones by plain name (Unreal, Mixamo, Blender and plain ones;
   `map=` for the rest), tells left from right by where they are when a file names them the wrong way
   round, turns each bone as the other's turned, scales its way over the ground by leg length, and
@@ -1530,7 +1533,7 @@ furthest, from ten sides, a face's number a 4 mm pixel. Counted is what those pi
   both ends, a warning with one.
 
 From 5 cm2 on it is an error, which a person sees at two metres; from 3 a warning. What is seen only from above counts 0.4, only from below
-0.08: nobody who stands looks up a skirt. Each says where, at what second, from which side, why, and what to change. A figure of 150,000 triangles takes about 0.1 s and 0.5 s a clip,
+0.08: nobody who stands looks up a skirt. Each says where (the place in that pose, so a camera set on it finds it), at what second, from which side, why, and what to change. A figure of 150,000 triangles takes about 0.1 s and 0.5 s a clip,
 kept with what else is measured of it. Not seen: two sheets that cross without either showing, and what is wrong at rest and stays the same size.
 
 ## Godot
