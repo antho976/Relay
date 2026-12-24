@@ -8,7 +8,7 @@
 # looks the same in a cave and at noon.
 
 FX = "/Game/Relay/"
-FX_WIRED = "5"  # raised when how the nodes below are put together changes; the code in them is counted by itself
+FX_WIRED = "9"  # raised when how the nodes below are put together changes; the code in them is counted by itself
 
 # Before the code of each: colours by heat, as fx/glow.rs `heat`; a way folded onto a square, as fx/noise.rs `Skin`.
 FX_WORDS = """struct FFx {
@@ -98,9 +98,9 @@ if (off < 1) {
     float3 q = side + W * (back ? -z : z);
     float4 v = Texture2DSampleLevel(Cells, CellsSampler, X.Fold(q), lod);
     float edge = v.r * 0.5, thin = max(0.05, px * 5), cloud = X.Of(Texture2DSampleLevel(Flow, FlowSampler, q.xy * 0.1 + q.zz * 0.04 - float2(0, t * 0.012), 1).r), c = X.S(-0.7, 0.9, cloud);
-    float line_ = v.r < 0.98 ? exp(-pow(edge / thin, 2)) * 0.05 / thin + 0.16 * exp(-pow(edge / 0.22, 2)) : 0;
+    float line_ = (exp(-pow(edge / thin, 2)) * 0.05 / thin + 0.16 * exp(-pow(edge / 0.22, 2))) * v.a;
     // Which of sixteen sorts a cell is, whatever the compression made of it; it lights up in its own time.
-    float sort = floor(Texture2DSampleLevel(Cells, CellsSampler, X.Fold(q), 0).g * 16), cell = X.S(0.8, 0.97, 0.5 + 0.5 * sin(6.2832 * (frac(sort * 0.618) + t * (0.1 + 0.2 * frac(sort * 0.381))))) * (v.r < 0.98);
+    float sort = floor(Texture2DSampleLevel(Cells, CellsSampler, X.Fold(q), 0).g * 16), cell = X.S(0.8, 0.97, 0.5 + 0.5 * sin(6.2832 * (frac(sort * 0.618) + t * (0.1 + 0.2 * frac(sort * 0.381))))) * v.a;
     float hit = 0;
     [loop] for (int i = 0; i < min(int(More.w), 4) + 1; i++) {
       // The first is what the game says; the rest come by themselves.
@@ -251,26 +251,40 @@ return float4(sum * Core.a, 0);"""
 FX_LEAF = """float n = floor(Luck * 15.99); float4 T = Texture2DSample(Shapes, ShapesSampler, (float2(fmod(n, 4), floor(n / 4)) + saturate(UV)) * 0.25);
 return float4(T.rgb * T.rgb * lerp(0.75, 1.25, frac(Luck * 7.31)) * Main.rgb, T.a * Main.a);"""
 
-FX_FLECK = """float r = length(UV - 0.5) * 2, near = saturate((Ahead - 12) / 60);
-return float4(lerp(Main.rgb, Edge.rgb, frac(Luck * 7.31)), saturate(1 - r * r) * saturate(1 - r * r) * Main.a * near * saturate((Behind - Ahead) / 8));"""
+# More: how wide it is, cm. One thinner than a picture point would be lost between them: it is drawn as wide as FX_SEEN of
+# them, and fainter by the root of that, which an eye takes for as much.
+FX_FLECK = """float r = length(UV - 0.5) * 2, near = saturate((Ahead - 12) / 60), thin = saturate(More.x / (FX_SEEN * Ahead * 2 / (ResolvedView.ViewToClip[0][0] * ResolvedView.ViewSizeAndInvSize.x)));
+return float4(lerp(Main.rgb, Edge.rgb, frac(Luck * 7.31)), X.S(0, 0.55, 1 - r) * Main.a * near * sqrt(thin) * saturate((Behind - Ahead) / 8));""".replace("FX_SEEN", "2.4")
+FX_WIDER = """float3 way = dot(Goes, Goes) > 0.25 ? normalize(Goes) : 0; float along = dot(P, way); bool streak = Long > 0.5;
+float3 out_ = streak ? P - way * along : P; float half_ = streak ? length(out_) : length(P) * 0.7071;
+float least = 0.5 * FX_SEEN * length(Eye) * 2 / (ResolvedView.ViewToClip[0][0] * ResolvedView.ViewSizeAndInvSize.x);
+return out_ * (max(least / max(half_, 1e-4), 1) - 1);""".replace("FX_SEEN", "2.4")
 
-# Water: the way its surface faces in the world, and how much there is of it. A card has the two ways across it from
-# how the picture's coordinates and the place change from pixel to pixel.
-FX_WET = """float3 Along = normalize(ddx(P) * ddx(UV.x) + ddy(P) * ddy(UV.x)), Up = -normalize(ddx(P) * ddx(UV.y) + ddy(P) * ddy(UV.y)), Out = normalize(Eye);
+# Water: the way its surface faces in the world, as long as light goes far through it there, and whether there is any. A
+# card has the two ways across it from how the picture's coordinates and the place change from pixel to pixel.
+FX_WET = """float3 Out = normalize(Eye), Place = P - Eye;
+// From the eye and not from the particle, which goes along with a ribbon. The way it runs is the same in both flats of a
+// piece, which the way its coordinate grows is not: that would show each flat.
+float2 dx = ddx(UV), dy = ddy(UV); float3 px_ = ddx(Place), py_ = ddy(Place), Along = normalize((px_ * dy.y - py_ * dx.y) * (dx.x * dy.y - dy.x * dx.y < 0 ? -1 : 1)), Up = normalize(cross(Out, Along));
+Up *= dot(Up, px_ * dx.y + py_ * dy.y) > 0 ? -1 : 1;
 """
-FX_FLOW = FX_WET + """float y = 1 - UV.y * 2, s = UV.x, t = Clock * More.z, slim = More.x;
-float2 w = Texture2DSample(Flow, FlowSampler, float2(s * slim / 9 - t * 0.5, UV.y * 0.35)).rg - 0.5, q = Texture2DSample(Flow, FlowSampler, float2(s * slim / 4 - t * 0.9, UV.y * 0.6 + 0.3)).rg - 0.5;
-float wide = saturate(min(s * slim / 9, (1 - s) * slim / 5)) * (0.62 + 0.5 * w.x * More.y + 0.2 * q.x), x = y / max(wide, 0.02);
-float in_ = saturate((1 - abs(x)) / max(fwidth(x), 0.001));
-return float4(normalize(Up * (x * 0.95 + q.y * 0.6) + Along * (w.y * 0.9 + q.x * 0.5) + Out * sqrt(saturate(1 - x * x * 0.9))), in_);"""
-FX_DROP = FX_WET + """float2 p = float2(UV.x * 2 - 1, 1 - UV.y * 2); float r = dot(p, p);
-return float4(normalize(Along * p.x + Up * p.y + Out * sqrt(saturate(1 - r))), saturate((1 - r) / max(fwidth(r), 0.001)) * Main.a);"""
+# The card is 2.6 times as wide as the ribbon, for its waves: the render's own, by how many times its half width each is long.
+FX_FLOW = FX_WET + """float s = UV.x, slim = More.x, far = s * slim, t = Clock * More.z * 1.83, turn = 6.2832 * (far / 34 - t * 0.14) + Luck;
+float4 at = 6.2832 * (far / float4(26, 13, 7.3, 4.1) - t) + float4(1, 2.7, 4.1, 5.9) * (Luck + 1), much = float4(0.30, 0.20, 0.11, 0.05) * More.y;
+float full = pow(max(saturate(far / 9) * saturate((1 - s) * slim / 5), 1e-4), 0.45), flat = length(float2(cos(turn) * 1.25, sin(turn) * 0.72));
+float wide = full * flat * max(1 + dot(sin(at), much), 0.25), leans = full * flat * dot(cos(at) * 6.2832 / float4(26, 13, 7.3, 4.1), much);
+float x = ((1 - UV.y * 2) * 2.6 - 0.45 * More.y * full * sin(6.2832 * (far / 31 - t * 0.14) + Luck * 9)) / max(wide, 0.02), in_ = saturate((1 - abs(x)) / max(fwidth(x), 0.001) + 0.5);
+float round_ = sqrt(saturate(1 - x * x)), th = asin(clamp(x, -1, 1));
+float2 skin = float2(cos(at.y * 1.0 + th * 2 + 1.7), cos(at.z + th * 3)) * float2(0.35, 0.25) * More.y;
+return float4(normalize(Up * (x + (skin.x + skin.y) * round_) + Along * (-leans * (0.4 + abs(x)) + (skin.x - skin.y) * 0.5 * round_) + Out * max(round_, 0.05)) * clamp(round_ * flat * full, 0.05, 1.3), in_);"""
+FX_DROP = FX_WET + """float2 p = float2(UV.x * 2 - 1, 1 - UV.y * 2); float r = dot(p, p), deep = sqrt(saturate(1 - r));
+return float4(normalize(Along * p.x + Up * p.y + Out * max(deep, 0.05)) * max(deep * 0.6, 0.05), saturate((1 - r) / max(fwidth(r), 0.001)) * Main.a);"""
 FX_CROWN = FX_WET + """float at = saturate(More.x) * 63, k = floor(at), b = frac(at); float2 c = saturate(UV);
 float4 A = Texture2DSample(Film, FilmSampler, (float2(fmod(k, 8), floor(k / 8)) + c) / 8), B = Texture2DSample(Film, FilmSampler, (float2(fmod(min(k + 1, 63), 8), floor(min(k + 1, 63) / 8)) + c) / 8), T = lerp(A, B, b);
 float2 n = T.rg * 2 - 1;
-return float4(normalize(Along * n.x + Up * n.y + Out * sqrt(max(1 - dot(n, n), 0.04))), T.a * (0.35 + 0.65 * T.b) * Main.a);"""
+return float4(normalize(Along * n.x + Up * n.y + Out * sqrt(max(1 - dot(n, n), 0.04))) * max(T.b, 0.05), T.a * Main.a);"""
 FX_RIPPLE = FX_WET + """float2 p = float2(UV.x * 2 - 1, 1 - UV.y * 2); float r = length(p), x = (r - 0.8) / 0.16, high = saturate(1 - x * x);
-return float4(normalize(float3(0, 0, 1) + (Along * p.x + Up * p.y) / max(r, 0.01) * x * high * 1.6 * Main.a), high * high * saturate(Main.a * 1.5));"""
+return float4(normalize(float3(0, 0, 1) + (Along * p.x + Up * p.y) / max(r, 0.01) * x * high * 1.6 * Main.a) * max(high * 0.25, 0.05), high * saturate(Main.a * 1.5));"""
 
 FX_LOOKS = {"Leaf": ("sprite lit leaf", ["Shapes"], FX_LEAF), "Fleck": ("sprite lit fleck", [], FX_FLECK),
             "Flow": ("ribbon lit wet", ["Flow"], FX_FLOW), "Drop": ("sprite lit wet", [], FX_DROP), "Crown": ("sprite lit wet", ["Film"], FX_CROWN), "Ripple": ("sprite lit wet", [], FX_RIPPLE),
@@ -280,20 +294,33 @@ FX_LOOKS = {"Leaf": ("sprite lit leaf", ["Shapes"], FX_LEAF), "Fleck": ("sprite 
             "Aura": ("mesh", ["Flow"], FX_AURA)}
 
 
+# How far off a look of water takes what is behind it, in the height of its card.
+FX_LENS = {"Flow": 0.3, "Drop": 0.8, "Crown": 0.08, "Ripple": 0.05}
+
+
 def fx_mark(look):
     """What a look is drawn from, as a word: another one after a change here, so that a game with the older gets it."""
     return hashlib.md5(repr((FX_WIRED, FX_WORDS, FX_LOOKS[look])).encode()).hexdigest()[:12]
 
 
-def fx_lit(m, on, new, link, rgb, alpha):
+def fx_lit(m, look, on, new, link, rgb, alpha, given, raw):
     """What the game lights: a leaf that light comes through, a fleck of snow, or water, which is all shine and what is behind it."""
     P = unreal.MaterialProperty
     number = lambda name, value, y: new(unreal.MaterialExpressionScalarParameter, -200, y, parameter_name=name, default_value=value)
+    def said(called, code, y, kind=unreal.CustomMaterialOutputType.CMOT_FLOAT3, **into):
+        e = new(unreal.MaterialExpressionCustom, -100, y, code=code, output_type=kind, description=called)
+        pins = [unreal.CustomInput() for _ in into]
+        [pin.set_editor_property("input_name", key) for pin, key in zip(pins, into)]
+        e.set_editor_property("inputs", pins)
+        [link(*(node if isinstance(node, tuple) else (node, "")), e, key) for key, node in into.items()]
+        return e
+
     if "wet" not in on:
         edit.connect_material_property(rgb, "", P.MP_BASE_COLOR)
         edit.connect_material_property(number("Roughness", 0.6, 450), "", P.MP_ROUGHNESS)
         if "leaf" not in on:
             edit.connect_material_property(alpha, "", P.MP_OPACITY)
+            edit.connect_material_property(said("Wider", FX_WIDER, 700, P=given["P"], Eye=given["Eye"], Goes=new(unreal.MaterialExpressionParticleDirection, -450, 800), Long=(raw["More"], "MoreG")), "", P.MP_WORLD_POSITION_OFFSET)
             return
         edit.connect_material_property(alpha, "", P.MP_OPACITY_MASK)
         through = new(unreal.MaterialExpressionMultiply, 0, 550)
@@ -301,24 +328,23 @@ def fx_lit(m, on, new, link, rgb, alpha):
         link(number("Through", 0.7, 550), "", through, "B")
         edit.connect_material_property(through, "", P.MP_SUBSURFACE_COLOR)
         return
-    edit.connect_material_property(rgb, "", P.MP_NORMAL)
-    edit.connect_material_property(new(unreal.MaterialExpressionParticleColor, -200, 700), "", P.MP_BASE_COLOR)
-    edit.connect_material_property(number("Roughness", 0.04, 450), "", P.MP_ROUGHNESS)
+    # Clear all through: what is behind it comes in its colour, deeper where light goes further, and it shines on that. What
+    # is behind is bent here, for the engine's own way (its refraction) pulls thin things to pieces.
+    tint = new(unreal.MaterialExpressionParticleColor, -450, 700)
+
+    edit.connect_material_property(said("Faces", "return normalize(N);", 0, N=rgb), "", P.MP_NORMAL)
+    edit.connect_material_property(number("Milky", 0.04, 600), "", P.MP_BASE_COLOR)
+    edit.connect_material_property(number("Roughness", 0.12, 450), "", P.MP_ROUGHNESS)
     edit.connect_material_property(number("Shine", 1.0, 520), "", P.MP_SPECULAR)
-    # Seen from the side it hides more of what is behind it.
-    side = new(unreal.MaterialExpressionFresnel, -200, 900)
-    for key, value in (("exponent", 2.2), ("base_reflect_fraction", 0.34)):
-        side.set_editor_property(key, value)
-    link(rgb, "", side, "Normal")
-    hides = new(unreal.MaterialExpressionMultiply, 0, 850)
-    link(alpha, "", hides, "A")
-    link(side, "", hides, "B")
-    edit.connect_material_property(hides, "", P.MP_OPACITY)
-    if has(m, "refraction_method"):
-        m.set_editor_property("refraction_method", unreal.RefractionMode.RM_INDEX_OF_REFRACTION)
-        bends = new(unreal.MaterialExpressionLinearInterpolate, 0, 1050, const_a=1.0, const_b=1.07)
-        link(alpha, "", bends, "Alpha")
-        edit.connect_material_property(bends, "", P.MP_REFRACTION)
+    edit.connect_material_property(alpha, "", P.MP_OPACITY)
+    # As a drop does: upside down, from as far off as it is large.
+    lens = said("Lens", """float3 side = mul(float4(normalize(N), 0), ResolvedView.TranslatedWorldToView).xyz;
+float high = 1 / max(length(float2(ddx(UV.y), ddy(UV.y))), 1e-5);
+return float2(-side.x, side.y) * high * Much * ResolvedView.ViewSizeAndInvSize.zw;""", 1050, unreal.CustomMaterialOutputType.CMOT_FLOAT2, N=rgb, UV=given["UV"], Much=number("Lens", FX_LENS[look], 1100))
+    behind = new(unreal.MaterialExpressionSceneColor, 100, 1050, input_mode=unreal.MaterialSceneAttributeInputMode.OFFSET_FRACTION)
+    link(lens, "", behind, "")
+    edit.connect_material_property(said("Through", """float side = 1 - abs(dot(normalize(N), normalize(Eye)));
+return Behind * pow(clamp(Tint, 0.004, 0.995), length(N) * Deep) * (1 - 0.5 * side * side);""", 700, N=rgb, Eye=given["Eye"], Tint=tint, Behind=behind, Deep=number("Deep", 1.0, 800)), "", P.MP_EMISSIVE_COLOR)
 
 
 def fx_look(look, pictures):
@@ -332,24 +358,25 @@ def fx_look(look, pictures):
     looked_over.add(path)
     if m is not None:
         drawn = tag(m, "RelayDrawn").split(" ")
-        if drawn[0] == fx_mark(look):
+        if drawn[0] == fx_mark(look) and not (ARGS.get("all") and drawn[1:] != [drawing(m)]):
             answer["unchanged"].append(name)
             return m
-        if len(drawn) < 2 or drawn[1] != drawing(m):
-            say("notes", "%s is of an older make and was changed in Unreal, so it stays: rename or delete it, and bring the effect again, for the new one" % name)
+        if (len(drawn) < 2 or drawn[1] != drawing(m)) and not ARGS.get("all"):
+            say("notes", "%s is of an older make and was changed in Unreal, so it stays: all: true draws it anew" % name)
             return m
         edit.delete_all_material_expressions(m)
         answer["renewed"].append(name)
     else:
         m = tools.create_asset(name, FX.rstrip("/"), unreal.Material, unreal.MaterialFactoryNew())
+        tag(m, "RelayBorn", os.urandom(6).hex())  # what wore one of this name that is gone is to wear this one
         say("new", name)
     P = unreal.MaterialProperty
     mesh, lit = on == "mesh", "lit" in on
     for key, value in (("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE if "leaf" in on else unreal.MaterialShadingModel.MSM_DEFAULT_LIT if lit else unreal.MaterialShadingModel.MSM_UNLIT),
                        ("blend_mode", unreal.BlendMode.BLEND_MASKED if "leaf" in on else unreal.BlendMode.BLEND_TRANSLUCENT if lit else unreal.BlendMode.BLEND_ALPHA_COMPOSITE if "over" in on else unreal.BlendMode.BLEND_ADDITIVE),
-                       ("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE if "wet" in on else unreal.TranslucencyLightingMode.TLM_VOLUMETRIC_NON_DIRECTIONAL),
+                       ("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING if "wet" in on else unreal.TranslucencyLightingMode.TLM_VOLUMETRIC_NON_DIRECTIONAL),
                        ("tangent_space_normal", "wet" not in on), ("two_sided", not mesh),
-                       ("disable_depth_test", "through" in on), ("used_with_niagara_sprites", not mesh), ("used_with_niagara_ribbons", "ribbon" in on), ("used_with_skeletal_mesh", mesh), ("used_with_static_lighting", False)):
+                       ("disable_depth_test", "through" in on), ("enable_responsive_aa", "fleck" in on), ("used_with_niagara_sprites", not mesh), ("used_with_niagara_ribbons", "ribbon" in on), ("used_with_skeletal_mesh", mesh), ("used_with_static_lighting", False)):
         if has(m, key):
             m.set_editor_property(key, value)
 
@@ -369,7 +396,7 @@ def fx_look(look, pictures):
         link(b, "", e, "B")
         return e
 
-    into_, y = [], -900
+    into_, raw, y = [], {}, -900
     burn = new(unreal.MaterialExpressionCustom, -450, 0, code=FX_WORDS + code, output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT4, description=name)
 
     def give(called, node, pin=""):
@@ -401,6 +428,7 @@ def fx_look(look, pictures):
                 link(node, "", all_, "A")
                 link(node, "A", all_, "B")
             else:
+                raw[called] = node
                 link(node, "%sR" % called, rgb, "A")
                 link(node, "%sG" % called, rgb, "B")
                 two = new(unreal.MaterialExpressionAppendVector, -650, y + 80)
@@ -415,7 +443,7 @@ def fx_look(look, pictures):
         if "leaf" not in on:  # what is cut out hides what is behind it, and may not ask how far that is
             give("Behind", new(unreal.MaterialExpressionSceneDepth, -900, y + 160))
         give("Ahead", new(unreal.MaterialExpressionPixelDepth, -900, y + 240))
-    if mesh or "through" in on or "lean" in on or "wet" in on:
+    if mesh or "through" in on or "lean" in on or "wet" in on or "fleck" in on:
         give("P", less(new(unreal.MaterialExpressionWorldPosition, -1100, y + 320), middle, y + 320))
         give("Eye", less(new(unreal.MaterialExpressionCameraPositionWS, -1100, y + 400), middle, y + 400))
     if "hit" in on or "lean" in on:
@@ -441,7 +469,7 @@ def fx_look(look, pictures):
     link(burn, "", rgb, "")
     link(burn, "", alpha, "")
     if lit:
-        fx_lit(m, on, new, link, rgb, alpha)
+        fx_lit(m, look, on, new, link, rgb, alpha, {called: node for called, node, _ in into_}, raw)
     # As bright to look at whatever the light; SameInAnyLight 0 gives its light as it is, in the engine's own measure.
     eye, much = new(unreal.MaterialExpressionEyeAdaptationInverse, -50, 0), new(unreal.MaterialExpressionScalarParameter, -200, 300, parameter_name="SameInAnyLight", default_value=1.0)
     link(rgb, "", eye, "LightValueInput")

@@ -178,12 +178,15 @@ f.ink("skull", at="spine_05:.4@25", size=.13)     a drawing laid on the skin at 
   its features, no at=: half eyes stripes tears hand brow bone. turn= degrees as a clock's hand, color, much, worn=.25 (0 fresh 1 old),
   glow=, both=True, on="Shirt" on that instead. Fine lines want size=4096
 Bodies that are no men: f.human(without=["head", "arms"]), or without="trunk": legs alone, spine_01 to 03 kept to hold what cap() and egg()
-  put on them. On any skin, sewn into it or rising from it, painted by themselves (or name the material in texture(): Flesh Fang Eyeball Horn):
+  put on them. On any skin, sewn into it or rising from it, painted by themselves (or name the material in texture(): Flesh Fang Eyeball Horn Bone):
   f.maw("spine_03:.35@0", teeth=26)   a mouth cut there with lip, gums, throat; as wide high deep as fits, or metres; a slit by high=,
     turn=90 stands it up; long bend uneven missing rows=1 are its teeth, tongue=metres, drawn=.6 how creased the skin round it is
   f.eye("spine_03:.9@70", size=.05, open=.75, sunk=.35, both=False)     with lids
-  f.horn("head:.6@40", "horn", long, thick, bend=75, turn=0, lean, both=True)     horn spike claw tusk thorn; bend 300 is a ring; turn: where
-    it curves to, 0 up 180 down; to="spine_05:.5@180", many=9 a row; at="hands" or "feet" one on every finger or toe
+  f.horn("temples", "horn", long, thick, bend=75, turn=0, lean, both=True)     horn spike claw tusk thorn; at brow temples crown (a pair), hands or feet (one
+    on every finger or toe), or a place; bend 300 is a ring; turn: where it curves to, 0 up 180 down; to="spine_05:.5@180", many=9 a row
+  f.crust(["shoulders", "forearms", "brow"], much=.5, spikes=.3)     cracked bone growing out of the skin and running out into it, each plate stiff
+    as it bends; places as skin()'s, reach=.1 round one on a bone. "plates", "scutes" (small, close) or "knobs"; size across one, thick, long
+    (the longest spike), color. From size=2048 on it is seen as it should
 f.hair("short", "#4a3020", beard=.6)     thousands of strands, and light strips of them for a game: art_spec("hair") has 22 cuts,
   curls, wind, brows, lashes, beards, stubble, fur. Every person has brows and lashes.
 f.beast(kind, height, bulk=.5, muscle=.5, age=.4, legs, neck, head, muzzle, ears, tail, claws, fur, horns, wings, tris=36000, seed=1)

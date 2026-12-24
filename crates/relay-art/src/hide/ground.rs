@@ -180,6 +180,18 @@ impl<'a> Ground<'a> {
         all
     }
 
+    /// The same by the joints' numbers.
+    pub fn held(&self, f: &Foot) -> Vec<(u16, f32)> {
+        let mut all: Vec<(u16, f32)> = Vec::new();
+        let k = self.shares(f.face, f.at);
+        for (v, k) in self.corners(f.face).into_iter().zip(k) {
+            for (j, w) in self.hangs.get(v).into_iter().flatten().filter(|h| h.1 > 0.) {
+                match all.iter_mut().find(|a| a.0 == *j) { Some(a) => a.1 += w * k, None => all.push((*j, w * k)) }
+            }
+        }
+        all
+    }
+
     pub fn bone(&self, n: &str) -> Option<&Bone> {
         self.bones.get(n)
     }

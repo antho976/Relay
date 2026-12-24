@@ -254,6 +254,11 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   `motion.rs` is what such a body does by itself in every gait and act: shoulder blades that ride with the forelegs, wrists and hocks that
   fold in the swing, a neck that nods, a tail that follows, ears that go back at a gallop, wings that lie shut along the flanks and spread
   for a roar or a leap; and `fly()` on its own wings. A hoofed animal's back bends less in the gallop than a dog's.
+- **Bone that grows out of skin.** `crust()` strews plates in space and brings them down onto the skin
+  (`src/rig/graft/crust.rs`), so a body of few triangles and the fine one its pictures are made of have the
+  same. The skin itself is made finer there and moved out; each plate hangs on the bone that has most of it
+  and stays stiff, the cracks take up the bend. What is bone and what is sore skin is painted on the skin's
+  own material from marks the mesh carries, so the edge is sharp at any count of triangles.
 - **Joints that keep their shape.** `twist()` adds helper bones under the limbs (`lowerarm_twist_01_l`,
   `calf_half_l`), hands them part of the skin and writes their motion into every clip, so a game needs
   no rig code for them. A pose a game makes itself (its own IK, a ragdoll) does not move them; there
@@ -1114,8 +1119,14 @@ emitter, with materials that are the render's own formulas (`M_FX_*`, an instanc
 - It needs the plugin **Niagara Toolsets** (experimental, off as Unreal comes; Edit, Plugins). Without it the pictures and materials come and
   a note says what is missing: Unreal's Python has no other way into Niagara.
 - Brought in again, an effect that did not change is left alone, one that did is made again in place, so what refers to it still does, and one that
-  somebody changed by hand is kept unless `all: true`.
+  somebody changed by hand is kept unless `all: true`. The same goes for its materials. A material that was deleted is made again and worn again.
 - Each system is started once before the answer. One that the engine would not start or left something out of is under `wrong`.
+- **Water** bends what is behind it by a lens of its own: the engine's refraction pass tears thin things apart. It is lit for each pixel, which costs:
+  about 4,400 shader instructions, a leaf 2,700, a fleck 830, and 240 to 600 for flame, beam, shield and orb. Few and large, not many.
+- **Snow, rain and dust** are never drawn thinner than 2.4 pixels; what would be thinner is dimmer instead, so that it does not flicker. Dust is seen
+  where light falls through the dark, and hardly in the open, as in a render.
+- **A trail** shows only while what it is on moves: `From` and `To` are its two ends, in cm from the socket.
+- **Times** in the editor, PC busy: all 20 kinds at once 100 s, one kind 5 to 12 s, nothing changed 3 s.
 - **What it cannot do**: an aura is flame over the skin, and which mesh wears it is not known at the import: set `MI_FX_<name>` as the mesh's Overlay
   Material by hand. A trail follows the socket or component it is attached to, not a clip looked back along. Lamps cast no shadows, as Niagara's never do.
 
