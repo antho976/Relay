@@ -9,7 +9,7 @@ mod haft;
 mod knife;
 mod mace;
 mod pole;
-mod shield;
+pub mod shield;
 mod staff;
 pub mod told;
 
@@ -73,9 +73,9 @@ pub struct Point { pub name: &'static str, pub on: &'static str, pub at: V3, pub
 /// A key of a clip: when, which part, how far it is turned about the model's axes.
 pub type Turn = (f64, &'static str, V3);
 
-/// A clip its moving parts have: its name, how long it takes, and its keys.
+/// A clip its moving parts have: its name, how long it takes, its keys, and those that move a part along instead of turning it.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Motion { pub name: &'static str, pub seconds: f64, pub turns: Vec<Turn> }
+pub struct Motion { pub name: &'static str, pub seconds: f64, pub turns: Vec<Turn>, pub slides: Vec<Turn> }
 
 /// The body of it that does not move.
 pub const ROOT: &str = "weapon";

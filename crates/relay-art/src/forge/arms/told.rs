@@ -29,7 +29,7 @@ Materials, those it has any of: Blade (forged) Edge (ground bright) Steel Iron W
 
 forge.paint(kit, wear=, dirt=, age=, trim=, wood=, leather=, ...)   all of them painted by its kind and dress: a dict for texture(), so | {"Grip": ...} goes over it.
   trim= brass gold silver bronze copper iron steel   wood= oak pine walnut ash mahogany weathered or "#hex"   leather="#hex"   seed=
-  a shield: color="#7b1e1c", second="#d9c79a", field= plain halves quarters cross chevron bands rays
+  a shield: color="#641714", second="#bfac82", field= plain halves quarters cross chevron bands rays
   engrave= acanthus sun lily rose knot star moon cross, or False; ornate ones have it unasked   gem="#3f9ed8", glow="#60c8ff", power=2.5: the stone and its light
 forge.grips(kit)      {"grip_r": ((x, y, z), (rx, ry, rz)), "grip_l": .., "tip": ..}: where hands hold it, z along what they close on; also nock rest muzzle strike edge
   cast forearm_l. In a figure's hand: f.socket("grip_r", "hand_r"); f.add(kit, at="grip_r"); f.grip("hand_r"); two hands: f.grip("hand_l", "grip_r")

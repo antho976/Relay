@@ -62,7 +62,7 @@ pub fn arrow(a: &Arm, o: &mut Make, on: &'static str, kind: &str, long: f32, r: 
     let up = [0f32, 0., 1.];
     let x = [1f32, 0., 0.];
     b.held = 0.2;
-    b.turned([0., 0., 0.010], up, x, &[[r * 1.04, 0.], [r * 1.04, 0.012], [r, 0.016], [r * 1.02, end * 0.5], [r * 0.94, end + 0.006]], n, 1., Kind::Soft(0));
+    b.turned([0., 0., 0.010], up, x, &[[r * 1.04, 0.], [r * 1.04, 0.012], [r, 0.016], [r * 1.02, end * 0.5], [r * 0.96, end + 0.002]], n, 1., Kind::Soft(0));
     o.on(on, "Wood").put(&b, false, to);
     let mut b = Body::default();
     for s in [-1f32, 1.] { b.sweep(&[[0., s * r * 0.62, 0.012], [0., s * r * 0.70, 0.004], [0., s * r * 0.72, -0.003]], x, &|k| oval(r * (1.02 - 0.14 * k), r * 0.40, 1., 8), Kind::Soft(0), true) }
@@ -80,7 +80,7 @@ pub fn arrow(a: &Arm, o: &mut Make, on: &'static str, kind: &str, long: f32, r: 
             for side in [-1f32, 1.] {
                 let rows: Vec<Vec<V3>> = (0..=m).map(|i| { let k = i as f32 / m as f32; [0f32, 0.35, 0.7, 1.].iter().map(|h| {
                     // A vane bows a little, and its barbs lean to the tail.
-                    let t = 0.00042 * (1. - 0.75 * h) + 0.0010 * h * h * side * if bolt { 0. } else { 1. };
+                    let t = 0.00042 * (1. - 0.75 * h) + 0.0010 * h * h * if bolt { 0. } else { 1. };
                     let z = lo + l * k - 0.007 * h * if k > 0.05 { 1. } else { 0.4 };
                     add(add(mul(out, r * 0.92 + edge(k) * h), mul(flat, side * t)), [0., 0., z.max(lo - 0.004)])
                 }).collect() }).collect();
@@ -89,7 +89,7 @@ pub fn arrow(a: &Arm, o: &mut Make, on: &'static str, kind: &str, long: f32, r: 
         }
         o.on(on, "Feather").put(&f, false, to);
         let mut t = Body::default();
-        for z in [lo - 0.007, lo + l - 0.004] { let k = if fine == 0 { 3 } else { 5 }; for i in 0..k { t.turned([0., 0., z + 0.0016 * i as f32], up, x, &[[r * 0.98, 0.], [r + 0.0008, 0.0008], [r * 0.98, 0.0016]], n, 1., Kind::Soft(0)) } }
+        for z in [lo - 0.007, lo + l - 0.004] { let k = if fine == 0 { 3 } else { 5 }; for i in 0..k { t.turned([0., 0., z + 0.00165 * i as f32], up, x, &[[r * 0.98, 0.], [r + 0.0008, 0.0008], [r * 0.98, 0.0016]], n, 1., Kind::Soft(0)) } }
         o.on(on, if fine == 2 { "Wire" } else { "Thread" }).put(&t, false, to);
     }
     // ---- its head on a socket
@@ -109,7 +109,7 @@ pub fn arrow(a: &Arm, o: &mut Make, on: &'static str, kind: &str, long: f32, r: 
         "barbed" => {
             plain(0.0060, 0.0030, 0.30);
             for s in [-1f32, 1.] {
-                let at = |u: f32, v: f32| -> V2 { let top = [s * 0.0010, long - 0.004]; let tail = [s * 0.0170, from - 0.012]; let inner = [s * 0.0030, from + l * 0.34]; let outer = [mix(top[0], tail[0], u.powf(1.15)), mix(top[1], tail[1], u)]; let q = [mix(top[0], inner[0], (u * 1.5).min(1.)), mix(top[1], inner[1], u)]; let q = if u > 0.6 { super::body::mix2(q, tail, ((u - 0.6) / 0.4).powf(1.4) * 0.92) } else { q }; super::body::mix2(q, outer, v) };
+                let at = |u: f32, v: f32| -> V2 { let top = [s * 0.0010, long - 0.004]; let tail = [s * 0.0175, from - 0.010]; let inner = [s * 0.0030, from + l * 0.34]; let outer = [mix(top[0], tail[0], u.powf(1.15)), mix(top[1], tail[1], u)]; let q = [mix(top[0], inner[0], (u * 1.5).min(1.)), mix(top[1], inner[1], u)]; let q = if u > 0.68 { super::body::mix2(q, tail, ((u - 0.68) / 0.32).powf(2.0) * 0.92) } else { q }; super::body::mix2(q, outer, v) };
                 Plate { at: &at, half: &|u, v| mix(0.0022, 0.0009, u) * mix(1., 0.6, v), us: steps(0., 1., a.many(12, 6)), vs: steps(0., 1., 2), sides: [None, None, Some(Side::eased(0.0004)), Some(Side::sharp(0.0026))], room: None, kin: 3 }.draw(&mut m, &id);
             }
         }
@@ -208,8 +208,6 @@ fn bow(a: &Arm, o: &mut Make) {
     let place = |i: i32| -> V3 { let p = l.pts[i.unsigned_abs() as usize]; if i < 0 { [p[0], p[1], -p[2]] } else { p } };
     let all: Vec<i32> = pick.iter().rev().map(|i| -(*i as i32)).chain(pick.iter().skip(1).map(|i| *i as i32)).collect();
     let pts: Vec<V3> = all.iter().map(|i| place(*i)).collect();
-    let far: Vec<f32> = std::iter::once(0.).chain(pts.windows(2).scan(0f32, |s, w| { *s += len(sub(w[1], w[0])); Some(*s) })).collect();
-    let whole = far[far.len() - 1];
     let share = |t: f32| (t * 2. - 1.).abs();
     let section = |t: f32| -> Vec<V2> {
         let k = share(t);
@@ -252,6 +250,8 @@ fn bow(a: &Arm, o: &mut Make) {
     let mid = [nock, 0., 0.];
     let r = 0.0015f32;
     for (up, name) in [(1f32, "string_up"), (-1., "string_low")] {
+        // The halves end a hair apart, so that they are two.
+        let mid = [mid[0], 0., up * 0.0002];
         let tip = [t[0], 0., up * t[2]];
         let from = add(tip, [-size(0.985)[0] * 0.9, 0., 0.]);
         let b = o.on(name, "String");
@@ -293,7 +293,7 @@ fn bow(a: &Arm, o: &mut Make) {
             // From hanging straight down to the nock, about the axis across; the limb has turned it already.
             (sum, (-way[0]).atan2(-way[2]).to_degrees() - sum)
         };
-        let mut key = |list: &mut Vec<super::Turn>, t: f64, d: f32, shake: f32| {
+        let key = |list: &mut Vec<super::Turn>, t: f64, d: f32, shake: f32| {
             let (m, s) = if d > 0. { pose(d) } else { (shake, -shake) };
             for (up, names, string) in [(1f32, ["limb_up_1", "limb_up_2", "limb_up_3"], "string_up"), (-1., ["limb_low_1", "limb_low_2", "limb_low_3"], "string_low")] {
                 for i in 0..3 { list.push((t, names[i], [0., -up * m * share[i], 0.])) }
@@ -301,10 +301,20 @@ fn bow(a: &Arm, o: &mut Make) {
             }
         };
         let (mut a1, mut a2) = (Vec::new(), Vec::new());
+        // An arrow goes with the string, always over its rest, and flies from it.
+        let (mut s1, mut s2): (Vec<super::Turn>, Vec<super::Turn>) = Default::default();
+        if a.w("arrow") != "none" {
+            let (up, over) = (0.028f32, (size(0.05)[1] + 0.006) * 0.9);
+            let lie = |x: f32| [0., up.atan2(-x).to_degrees(), over.atan2(-x).to_degrees()];
+            let lies = |x: f32| -> V3 { let (p, q) = (lie(x), lie(nock)); [0., q[1] - p[1], p[2] - q[2]] };
+            for i in 0..=8 { let k = i as f32 / 8.; let x = reach(ease(k)); s1.push((0.8 * k as f64, "arrow", [x - nock, 0., 0.])); a1.push((0.8 * k as f64, "arrow", lies(x))) }
+            for (t, d) in [(0f64, 1f32), (0.03, 0.45), (0.06, 0.)] { let x = reach(d); s2.push((t, "arrow", [x - nock, 0., 0.])); a2.push((t, "arrow", lies(x))) }
+            s2.push((0.30, "arrow", [9., 0., 0.]));
+        }
         for i in 0..=8 { let k = i as f32 / 8.; key(&mut a1, 0.8 * k as f64, ease(k), 0.) }
         for (t, d, s) in [(0., 1., 0.), (0.03, 0.45, 0.), (0.06, 0., -2.2), (0.10, 0., 1.4), (0.15, 0., -0.8), (0.21, 0., 0.4), (0.30, 0., 0.)] { key(&mut a2, t, d, s) }
-        o.motions.push(super::Motion { name: "Draw", seconds: 0.8, turns: a1 });
-        o.motions.push(super::Motion { name: "Loose", seconds: 0.3, turns: a2 });
+        o.motions.push(super::Motion { name: "Draw", seconds: 0.8, turns: a1, slides: s1 });
+        o.motions.push(super::Motion { name: "Loose", seconds: 0.3, turns: a2, slides: s2 });
     }
     // ---- an arrow on it
     let y = size(0.05)[1] + 0.006;
@@ -376,7 +386,7 @@ fn crossbow(a: &Arm, o: &mut Make) {
     let (tip, nx) = drawn(c);
     let sz = |u: f32| -> V2 { let q = u.abs(); if steel { [0.0052 * k * (1. - 0.35 * q), 0.0165 * k * (1. - 0.42 * q)] } else { [0.0125 * k * (1. - 0.48 * q), 0.0175 * k * (1. - 0.42 * q)] } };
     for (s, name) in [(-1f32, "limb_r"), (1., "limb_l")] {
-        let l: Vec<V3> = steps(0., 1., a.many(22, 8)).iter().map(|u| bend(c, s * u)).collect();
+        let l: Vec<V3> = steps(0.001, 1., a.many(22, 8)).iter().map(|u| bend(c, s * u)).collect();
         o.on(name, if steel { "Steel" } else { "Wood" }).sweep(&l, [1., 0., 0.], &|u| { let [x, z] = sz(u); if steel { boxed(x, z, x * 0.5) } else { oval(x, z, 0.8, a.many(14, 8)) } }, if steel { Kind::Angle } else { Kind::Soft(0) }, true);
         // Nocks that hold the string.
         let e = bend(c, s * 0.965);
@@ -385,7 +395,7 @@ fn crossbow(a: &Arm, o: &mut Make) {
         o.joint(name, ROOT, [px, s * 0.018 * k, pz]);
         // ---- half the string each
         let string = if s < 0. { "string_r" } else { "string_l" };
-        let end = [nx, 0., t + 0.0012];
+        let end = [nx, s * 0.0002, t + 0.0012];
         let from = [e[0], e[1], e[2]];
         let r = 0.0030 * k;
         let b = o.on(string, "String");
@@ -439,7 +449,7 @@ fn crossbow(a: &Arm, o: &mut Make) {
     if hand || kind == "hunting" {
         // A guard round it.
         let q = 0.052 * if hand { 0.8 } else { 1. };
-        let l: Vec<V3> = steps(0., 1., 18).iter().map(|u| { let g = PI * u; [tx + 0.006 + q * 0.72 * g.cos(), 0., tz + 0.004 - q * 0.86 * g.sin().powf(0.7)] }).collect();
+        let l: Vec<V3> = steps(0., 1., 18).iter().map(|u| { let g = PI * u; [tx + 0.006 + q * 0.72 * g.cos(), 0., tz + 0.004 - q * 0.86 * g.sin().max(0.).powf(0.7)] }).collect();
         o.of(trim).sweep(&l, y, &|u| { let e = 1. + 0.35 * (PI * u).sin(); boxed(0.0058 * k * e, 0.0015, 0.0007) }, Kind::Angle, true);
     }
     if hand {
@@ -510,8 +520,8 @@ fn crossbow(a: &Arm, o: &mut Make) {
         }
         turns.extend([(0., "trigger", [0.; 3]), (0.05, "trigger", [0., -14., 0.]), (0.20, "trigger", [0., -14., 0.]), (0.40, "trigger", [0.; 3])]);
         turns.extend([(0., "nut", [0.; 3]), (0.05, "nut", [0.; 3]), (0.08, "nut", [0., 78., 0.]), (0.40, "nut", [0., 78., 0.])]);
-        o.motions.push(super::Motion { name: "Shoot", seconds: 0.4, turns });
-        if kind == "heavy" { o.motions.push(super::Motion { name: "Wind", seconds: 2., turns: (0..=8).map(|i| (i as f64 * 0.25, "windlass", [0., 90. * i as f32, 0.])).collect() }) }
+        o.motions.push(super::Motion { name: "Shoot", seconds: 0.4, turns, slides: if a.w("bolt") == "none" { Vec::new() } else { vec![(0., "bolt", [0.; 3]), (0.05, "bolt", [0.; 3]), (0.40, "bolt", [11., 0., 0.])] } });
+        if kind == "heavy" { o.motions.push(super::Motion { name: "Wind", seconds: 2., turns: (0..=8).map(|i| (i as f64 * 0.25, "windlass", [0., 90. * i as f32, 0.])).collect(), slides: Vec::new() }) }
     }
     if a.w("bolt") != "none" {
         let from = if cocked > 0.5 { nut + nr * 0.6 } else { nut + 0.03 };
@@ -521,5 +531,6 @@ fn crossbow(a: &Arm, o: &mut Make) {
     }
     o.point("grip_r", ROOT, if hand { [-0.034, 0., -0.052] } else { [-0.030, 0., t - low(-0.03) * 0.55] }, if hand { [0., 28., 0.] } else { [0., 90., 0.] });
     if !hand { o.point("grip_l", ROOT, [front * 0.60, 0., t - low(front * 0.6) * 0.6], [0., 90., 0.]) }
+    o.point("nock", "string_r", [nx, 0., t + 0.0012], [0., 90., 0.]);
     o.point("muzzle", ROOT, [front, 0., t + 0.0062 * k], [0., 90., 0.]);
 }

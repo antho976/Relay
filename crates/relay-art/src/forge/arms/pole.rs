@@ -118,7 +118,7 @@ fn spear(a: &Arm, o: &mut Make) {
     let sock = (blade * 0.55).clamp(0.075, 0.16);
     let z0 = tip - blade;
     let foot = z0 - sock;
-    let h = pole(a, low, foot + sock * 0.75, foot - if fine > 0 { 0.05 } else { 0. } - if fine > 0 && kind != "javelin" { 0.16 } else { 0. });
+    let h = pole(a, low, foot + sock * 0.22, foot - if fine > 0 { 0.05 } else { 0. } - if fine > 0 && kind != "javelin" { 0.16 } else { 0. });
     h.draw(a, o);
     h.foot(a, o, if a.w("foot") == "spike" { 0.085 } else { 0. });
     let neck = (thick * 0.36).min(wide * 0.9);
@@ -188,7 +188,7 @@ fn halberd(a: &Arm, o: &mut Make) {
     let z0 = tip - reach;
     let foot = z0 - sock;
     let down = if fine == 0 { 0.20 } else { 0.30 };
-    let h = pole(a, low, z0 - if blades { 0.03 } else { 0.01 }, foot - down - 0.02);
+    let h = pole(a, low, if blades { foot + sock * 0.22 } else { z0 - 0.01 }, foot - down - 0.02);
     h.draw(a, o);
     h.foot(a, o, if a.w("foot") == "spike" { 0.09 } else { 0. });
     let neck = h.rx * 0.78;

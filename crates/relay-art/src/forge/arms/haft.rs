@@ -40,8 +40,7 @@ impl<'a> Haft<'a> {
     pub fn draw(&self, a: &Arm, o: &mut Make) {
         let (fine, iron) = (a.fine(), self.stuff == "iron");
         let mat = if iron { "Iron" } else { "Wood" };
-        let n = a.many(if fine == 2 { 32 } else { 20 }, 8);
-        let held = |z: f32| self.hold.iter().any(|h| z > h[0] - 0.012 && z < h[1] + 0.012);
+        let n = a.many(if fine == 2 { 40 } else { 20 }, 8);
         let trim: &'static str = if fine == 0 { "Iron" } else { "Brass" };
         // Between what is wound and what is under the head there is room to carve.
         let top = self.hold.iter().map(|h| h[1]).fold(self.low, f32::max);
@@ -49,17 +48,17 @@ impl<'a> Haft<'a> {
         let carved = fine == 2 && free[1] - free[0] > 0.08;
         let part = if carved { let l = free[1] - free[0]; if l > 0.75 { [free[1] - 0.42, free[1]] } else { free } } else { [0., 0.] };
         let mut zs = steps(self.low, self.high, a.many(((self.high - self.low) / 0.035) as usize, 6));
-        if carved { zs.retain(|z| *z < part[0] - 0.004 || *z > part[1] + 0.004); zs.extend(steps(part[0], part[1], a.many(((part[1] - part[0]) / 0.0055) as usize, 10))); zs.sort_by(f32::total_cmp) }
-        let turn = TAU / 0.10;
+        if carved { zs.retain(|z| *z < part[0] - 0.004 || *z > part[1] + 0.004); zs.extend(steps(part[0], part[1], a.many(((part[1] - part[0]) / 0.0048) as usize, 10))); zs.sort_by(f32::total_cmp) }
+        let turn = TAU / 0.085;
         self.with(|s| {
             let w = o.of(mat);
             w.held = 0.;
             s.draw(w, &zs, n, &|z, t| {
                 if !carved || z < part[0] || z > part[1] { return 0. }
                 let k = ease((z - part[0]) / 0.018) * ease((part[1] - z) / 0.018);
-                // Four rounded strands that go up round it, a groove between two.
-                let x = (t * 4. / TAU + z * turn * 4. / TAU / 4.).rem_euclid(1.);
-                -0.0024 * k * (1. - (PI * x).sin().powf(0.55)) + 0.0005 * k
+                // Five rounded strands that go up round it, a groove between two.
+                let x = (t * 5. / TAU + z * turn / TAU * 2.).rem_euclid(1.);
+                -0.0040 * k * (1. - (PI * x).sin().max(0.).powf(0.62)) + 0.0011 * k
             });
             for h in &self.hold {
                 if self.wrap == "none" { continue }

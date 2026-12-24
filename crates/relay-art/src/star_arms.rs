@@ -89,9 +89,16 @@ fn boards(wide: f64) -> Vec<Layer> {
     vec![Layer { color: Some(Paint::One([0.16, 0.13, 0.10])), multiply: true, height: Some(Field::Num(-0.0011)), mask: Some(to.turned()), ..Default::default() }]
 }
 
+/// A tone of its own for each board, 0 to 1.
+fn planks(wide: f64, across: f64) -> Field {
+    let tone = |i: i32| f64::from((i * 37 + 1100) % 23) / 22.;
+    let n = (across / 2. / wide).ceil() as i32;
+    (-n..=n).fold(Field::Num(tone(-n - 1)), |f, i| { let at = f64::from(i) * wide; f + Field::Axis(0).step(at - 0.002, at + 0.002) * (tone(i) - tone(i - 1)) })
+}
+
 /// Where the second colour of a shield lies: 1 in it. In metres from its middle.
-fn device(field: &str, w: f64, h: f64) -> Option<Field> {
-    let (x, z) = (Field::Axis(0), Field::Axis(2));
+fn device(field: &str, w: f64, h: f64, mid: f64) -> Option<Field> {
+    let (x, z) = (Field::Axis(0), Field::Axis(2) - Field::Num(mid));
     let e = 0.0006;
     let over = |f: Field, at: f64| f.step(at - e, at + e);
     let band = |f: Field, half: f64| over(f.clone(), -half) * over(f, half).turned();
@@ -100,7 +107,7 @@ fn device(field: &str, w: f64, h: f64) -> Option<Field> {
     Some(match field {
         "halves" => r,
         "quarters" => both(r, l),
-        "cross" => band(x, w * 0.095).max(band(z - Field::Num(h * 0.06), w * 0.095)),
+        "cross" => band(x, w * 0.095).max(band(z, w * 0.095)),
         // A roof across it.
         "chevron" => { let ax = x.clone().max(x * -1.); let f = z + ax * 0.95; band(f - Field::Num(h * 0.10), w * 0.12) }
         "bands" => { let f = (z + x) * std::f64::consts::FRAC_1_SQRT_2; band(f.clone() - Field::Num(w * 0.25), w * 0.085).max(band(f.clone(), w * 0.085)).max(band(f + Field::Num(w * 0.25), w * 0.085)) }
@@ -117,21 +124,29 @@ fn ready(name: &str, l: Look) -> Vec<Layer> { mats::made(name, &l).expect("a rea
 /// What a stuff of this weapon is painted with.
 fn painted(a: &Arm, mat: &str, p: &Paints) -> Option<Vec<Layer>> {
     let fine = a.fine();
-    let look = |more: u32| Look { wear: p.wear, dirt: p.dirt, age: p.age, seed: p.seed.wrapping_mul(13).wrapping_add(more), ..Look::default() };
+    let look = |more: u32| Look { rust: (fine > 0).then_some(0.), wear: p.wear, dirt: p.dirt, age: p.age, seed: p.seed.wrapping_mul(13).wrapping_add(more), ..Look::default() };
     let (_, trim, tone, rough) = TRIMS[p.trim];
     let tone = hexed(tone);
     let of = |l: Layer| vec![l];
-    let small = matches!(a.weapon.as_str(), "dagger" | "arrow" | "mace" | "spear" | "crossbow");
+    let small = a.weapon == "crossbow";
     let engraved = || -> Vec<Layer> {
         let Some(f) = &p.engrave else { return Vec::new() };
         let k = if a.weapon == "shield" { 2.2 } else if small { 0.62 } else { 1. };
-        etched(Design { family: Some(f.clone()), line: 0.00115 * k, size: 0.036 * k, wide: 0.0068 * k, gap: 0.0016 * k, border: vec!["line".into()], ..Design::default() }, tone, rough)
+        // A long narrow blade has a tendril up each side of its ridge; a broad one a field of its own.
+        if matches!(a.weapon.as_str(), "dagger" | "spear") || matches!(a.kind.as_str(), "glaive" | "partisan") {
+            let k = if a.weapon == "dagger" { 1. } else { 1.5 };
+            let fill = match f.as_str() { "knot" => "knot", "star" => "lattice", "rose" | "moon" | "cross" => "vine", _ => "filigree" };
+            return etched(Design { family: None, fill: Some(fill.into()), line: 0.00062 * k, size: 0.0125 * k, gap: 0.0008 * k, border: vec!["line".into()], ..Design::default() }, tone, rough);
+        }
+        // Round a boss there is no middle to put a rose in.
+        if a.kind == "buckler" { return etched(Design { family: None, fill: None, line: 0.0013, size: 0.030, wide: 0.0120, gap: 0.0020, border: vec!["line".into(), if f == "knot" { "knot" } else { "leaves" }.into(), "line".into()], ..Design::default() }, tone, rough) }
+        etched(Design { family: Some(f.clone()), line: 0.00095 * k, size: 0.030 * k, wide: 0.0050 * k, gap: 0.0014 * k, border: vec!["line".into()], ..Design::default() }, tone, rough)
     };
     let cloth = |c: &str, more| ready("cloth", Look { color: Some(hexed(c)), ..look(more) });
     Some(match mat {
         "Blade" => {
             // Black from the fire on a plain one, brown on a better one, bright under gold.
-            let mut v = ready("steel", Look { color: Some(hexed(["#56524e", "#83817f", "#a9abae"][fine])), rough: Some([0.46, 0.34, 0.27][fine]), wear: p.wear, ..look(1) });
+            let mut v = ready("steel", Look { color: Some(hexed(["#56524e", "#73716f", "#97999c"][fine])), rough: Some([0.46, 0.34, 0.27][fine]), wear: p.wear, ..look(1) });
             if fine == 0 {
                 // Hammer marks, and scale left in them.
                 let marks = Field::Noise(Pattern { octaves: 1, ..Pattern::new(Kind::Cells, 0.0095) });
@@ -146,20 +161,22 @@ fn painted(a: &Arm, mat: &str, p: &Paints) -> Option<Vec<Layer>> {
         "Iron" => ready("iron", look(4)),
         "Wood" | "Face" => {
             let own = ["ash", "walnut", "mahogany"][if a.weapon == "bow" && fine == 0 { 0 } else { fine }];
-            let kind = p.kind.clone().unwrap_or_else(|| match (a.weapon.as_str(), fine) { ("shield", 0) => "weathered".into(), ("staff", 0) | ("crossbow", 0) => "oak".into(), ("arrow", _) => "pine".into(), _ => own.into() });
-            let mut v = ready("wood", Look { kind: Some(kind), color: p.wood.or_else(|| (a.weapon == "axe" && fine == 0 && p.kind.is_none()).then(|| hexed("#94714a"))), ..look(5) });
+            let kind = p.kind.clone().unwrap_or_else(|| match (a.weapon.as_str(), fine) { ("shield", 0) => "oak".into(), ("staff", 0) | ("crossbow", 0) => "oak".into(), ("arrow", _) => "pine".into(), _ => own.into() });
+            let mut v = ready("wood", Look { kind: Some(kind), color: p.wood.or_else(|| p.kind.is_none().then(|| match (a.weapon.as_str(), fine) { ("arrow", _) => "#8c6d47", ("staff", 0) => "#6e5338", ("shield", _) => "#6b5138", ("bow", 0) => "#a5763f", (_, 0) => "#785b3c", (_, 1) => "#5a3d2a", _ => "#43241a" }).map(hexed)), scale: if mat == "Face" { 1.9 } else { 1. }, ..look(5) });
             if mat == "Face" {
                 let (w, h) = (f64::from(a.n("wide")), f64::from(a.n("tall")));
                 if let Some(c) = p.color {
-                    let coat = |c: Rgb, more: u32| ready("paint", Look { color: Some(c), under: "wood".into(), rough: Some(0.5), wear: (p.wear * 1.2).min(1.), ..look(more) });
+                    let coat = |c: Rgb, more: u32| ready("paint", Look { color: Some(c), under: "wood".into(), rough: Some(0.5), wear: p.wear * 0.85, ..look(more) });
                     v = coat(c, 6);
-                    if let (Some(on), Some(c)) = (device(&p.field, w, h), p.second) {
+                    if let (Some(on), Some(c)) = (device(&p.field, w, h, f64::from(arms::shield::middle(&a.kind, a.n("tall")))), p.second) {
                         // The same paint in the other colour, only where the device is.
                         let shade = |k: f64| c.map(|x| (x * k).min(1.));
-                        let bare = Field::Noise(Pattern { octaves: 0, rough: 0.70, warp: 0.4, seed: 21, ..Pattern::new(Kind::Fbm, 0.05) }).step(0.80 - 0.18 * p.wear, 0.74 - 0.18 * p.wear);
+                        let bare = Field::Noise(Pattern { octaves: 0, rough: 0.70, warp: 0.4, seed: 21, ..Pattern::new(Kind::Fbm, 0.05) }).step(0.82 - 0.14 * p.wear, 0.76 - 0.14 * p.wear);
                         v.push(Layer { color: Some(Paint::Ramp(Field::Noise(Pattern { octaves: 0, rough: 0.62, seed: 22, ..Pattern::new(Kind::Fbm, 0.16) }), vec![shade(0.72), shade(0.92), c, shade(1.12)])), rough: Some(Field::noise(Kind::Fbm, 0.04, 23) * 0.2 + Field::Num(0.42)), metal: Some(Field::Num(0.)), height: Some(Field::Num(0.00016)), mask: Some(on * bare), fill: 0., ..Default::default() });
                     }
                 }
+                let bare = p.color.is_none();
+                v.push(Layer { color: Some(Paint::One([0.46, 0.41, 0.37])), multiply: true, mask: Some(planks(0.098, w) * if bare { 0.85 } else { 0.30 }), height: Some(planks(0.098, w) * -0.0004), ..Default::default() });
                 v.extend(boards(0.098));
                 if p.color.is_some() || p.engrave.is_some() {
                     // Dirt that gathers under the rim and round the boss.
@@ -169,13 +186,15 @@ fn painted(a: &Arm, mat: &str, p: &Paints) -> Option<Vec<Layer>> {
             v
         }
         "Grip" | "Strap" => ready("leather", Look { color: p.leather.or_else(|| Some(hexed(["#5a3a22", "#4a2417", "#33201c"][fine]))), ..look(7) }),
+        // Wire of another colour than the fittings it runs between.
+        "Wire" if tone[0] > tone[2] * 1.4 => ready("steel", Look { color: Some(hexed("#b4b2ac")), rough: Some(0.27), age: p.age * 0.8, ..look(8) }),
         "Brass" | "Wire" => ready(trim, Look { color: Some(tone), rough: Some(rough), age: p.age * 0.8, ..look(8) }),
         "Thread" => cloth(["#6f5a3a", "#5e1f1b", "#5e1f1b"][fine], 9),
-        "String" => cloth("#b5a27c", 10),
+        "String" => cloth("#85755a", 10),
         "Horn" => ready("horn", look(11)),
         "Cloth" => cloth(if a.weapon == "arrow" || a.weapon == "bow" { "#3b2b1e" } else { "#7d1c1a" }, 12),
         "Feather" => {
-            let c = p.color.unwrap_or_else(|| hexed(["#cfc6b4", "#8b3a2c", "#d8d2c6"][fine]));
+            let c = p.color.unwrap_or_else(|| hexed(["#8f887a", "#702a20", "#a9a294"][fine]));
             let shade = |k: f64| c.map(|x| (x * k).min(1.));
             of(Layer { color: Some(Paint::Ramp(Field::Noise(Pattern { stretch: [10., 10., 1.], octaves: 0, rough: 0.6, ..Pattern::new(Kind::Fibres, 0.0024) }) * 0.7 + Field::noise(Kind::Fbm, 0.02, 3) * 0.3, vec![shade(0.38), shade(0.8), c, shade(1.15)])), rough: Some(Field::Num(0.75)), metal: Some(Field::Num(0.)), ..Default::default() })
         }
@@ -185,42 +204,64 @@ fn painted(a: &Arm, mat: &str, p: &Paints) -> Option<Vec<Layer>> {
 
 fn at_of(p: V3, xf: &Xf) -> [f64; 3] { xf.point(p).map(f64::from) }
 
-macro_rules! names { ($($n:literal),*) => { &["kind", "dress", "detail", $($n),*] } }
+macro_rules! names { ($($n:literal),*) => (&["kind", "dress", "detail", $($n),*]) }
 
 #[starlark_module]
 pub fn arms(builder: &mut GlobalsBuilder) {
     /// An axe, a kit for add(): "hatchet", "bearded", "francisca", "broad", "double" or "felling"; `dress` "plain", "fine" or "ornate"; `detail` times the usual triangles. The hand at the origin, up +Z, its edge to +X.
-    fn axe<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> { asked("axe", names!["long", "edge", "reach", "thick", "ground", "haft", "wrap", "poll", "top"], &args, &kwargs) }
+    fn axe<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        asked("axe", names!["long", "edge", "reach", "thick", "ground", "haft", "wrap", "poll", "top"], &args, &kwargs)
+    }
 
     /// A mace, a kit as axe() gives: "flanged", "morningstar", "ball" or "club".
-    fn mace<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> { asked("mace", names!["long", "head", "thick", "flanges", "haft", "wrap"], &args, &kwargs) }
+    fn mace<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        asked("mace", names!["long", "head", "thick", "flanges", "haft", "wrap"], &args, &kwargs)
+    }
 
     /// A hammer to fight with, a kit as axe() gives: "war", "maul", "lucerne" or "mallet". It strikes to +X.
-    fn hammer<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> { asked("hammer", names!["long", "head", "face", "beak", "thick", "haft", "wrap", "top"], &args, &kwargs) }
+    fn hammer<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        asked("hammer", names!["long", "head", "face", "beak", "thick", "haft", "wrap", "top"], &args, &kwargs)
+    }
 
     /// A spear, a kit as axe() gives: "leaf", "winged", "pike", "javelin" or "trident".
-    fn spear<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> { asked("spear", names!["long", "blade", "wide", "thick", "haft", "wrap", "foot"], &args, &kwargs) }
+    fn spear<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        asked("spear", names!["long", "blade", "wide", "thick", "haft", "wrap", "foot"], &args, &kwargs)
+    }
 
     /// A halberd or one of its kin, a kit as axe() gives: "halberd", "poleaxe", "glaive", "partisan" or "bill".
-    fn halberd<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> { asked("halberd", names!["long", "blade", "wide", "spike", "thick", "haft", "wrap", "foot"], &args, &kwargs) }
+    fn halberd<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        asked("halberd", names!["long", "blade", "wide", "spike", "thick", "haft", "wrap", "foot"], &args, &kwargs)
+    }
 
     /// A dagger, a kit as axe() gives: "rondel", "stiletto", "parrying", "kris", "bowie" or "karambit". A plain knightly one is sword("dagger").
-    fn dagger<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> { asked("dagger", names!["long", "wide", "thick", "across", "grip", "wrap"], &args, &kwargs) }
+    fn dagger<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        asked("dagger", names!["long", "wide", "thick", "across", "grip", "wrap"], &args, &kwargs)
+    }
 
     /// A bow strung, a kit as axe() gives: "longbow", "flatbow", "recurve" or "horse". It shoots to +X; `arrow` lies on it; `draw` 0 to 1 is how far it stands drawn.
-    fn bow<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> { asked("bow", names!["long", "brace", "wide", "draw", "arrow", "wrap"], &args, &kwargs) }
+    fn bow<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        asked("bow", names!["long", "brace", "wide", "draw", "arrow", "wrap"], &args, &kwargs)
+    }
 
     /// An arrow, its nock at the origin, its point up +Z: "bodkin", "broadhead", "barbed", "blunt", "fire" or, for a crossbow, "bolt".
-    fn arrow<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> { asked("arrow", names!["long", "thick", "vane"], &args, &kwargs) }
+    fn arrow<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        asked("arrow", names!["long", "thick", "vane"], &args, &kwargs)
+    }
 
     /// A crossbow, a kit as axe() gives: "hunting", "heavy" (with a windlass) or "hand". It shoots to +X, its top to +Z; `cocked` 0 or 1.
-    fn crossbow<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> { asked("crossbow", names!["long", "span", "cocked", "bolt", "prod"], &args, &kwargs) }
+    fn crossbow<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        asked("crossbow", names!["long", "span", "cocked", "bolt", "prod"], &args, &kwargs)
+    }
 
     /// A wizard's staff, a kit as axe() gives: "gnarled", "crook", "orb", "crystal", "crescent" or "quarter". What it holds is of the material Gem.
-    fn staff<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> { asked("staff", names!["long", "thick", "stone", "haft", "wrap"], &args, &kwargs) }
+    fn staff<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        asked("staff", names!["long", "thick", "stone", "haft", "wrap"], &args, &kwargs)
+    }
 
     /// A shield, a kit as axe() gives: "round", "heater", "kite", "tower" or "buckler". Its middle at the origin, its face to -Y, straps or a bar behind.
-    fn shield<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> { asked("shield", names!["wide", "tall", "bow", "thick", "boss", "face", "rim"], &args, &kwargs) }
+    fn shield<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        asked("shield", names!["wide", "tall", "bow", "thick", "boss", "face", "rim"], &args, &kwargs)
+    }
 
     /// What a weapon is painted with, for texture(): a dict of its materials, by its kind and its dress. `trim` is its fittings' metal, `wood` a kind of wood or a colour, `leather` a colour; a shield's face is `color` with a `field` of `second` on it; `engrave` a family of ornament or False; `gem` and `glow` are the stone's colour and light.
     fn paint<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
@@ -247,8 +288,8 @@ pub fn arms(builder: &mut GlobalsBuilder) {
         let p = Paints {
             wear: share("wear", [0.5, 0.35, 0.2][a.fine()])?, dirt: share("dirt", [0.45, 0.3, 0.2][a.fine()])?, age: share("age", [0.4, 0.25, 0.15][a.fine()])?, seed: b.uint("seed", 1, 0)?, wood, kind, leather: hue("leather")?,
             trim: TRIMS.iter().position(|t| t.0 == trim).unwrap_or(0),
-            color: hue("color")?.or_else(|| dressed.then(|| hexed(["#7b1e1c", "#1f3a63"][a.fine() - 1]))),
-            second: hue("second")?.or_else(|| Some(hexed("#d9c79a"))),
+            color: hue("color")?.or_else(|| dressed.then(|| hexed(["#641714", "#182e50"][a.fine() - 1]))),
+            second: hue("second")?.or_else(|| Some(hexed("#bfac82"))),
             field: one_of(&b, "field", if dressed { if a.kind == "round" { "rays" } else if a.fine() == 1 { "quarters" } else { "cross" } } else { "plain" }, FIELDS)?, engrave,
         };
         if b.get("field").is_some() && p.color.is_none() { anyhow::bail!("{} is drawn on paint: say color= too", b.what("field")) }
@@ -261,8 +302,8 @@ pub fn arms(builder: &mut GlobalsBuilder) {
             let mut all = s.stuffs.borrow_mut();
             let staff = a.weapon == "staff";
             let glow = hue("glow")?;
-            let tone = hue("gem")?.or_else(|| glow.map(|g| g.map(|x| (x * 0.9 + 0.05).min(1.)))).unwrap_or_else(|| hexed(if staff { "#3f9ed8" } else { "#8e1220" }));
-            let depth = if staff { 0.045 } else { 0.010 };
+            let tone = hue("gem")?.or_else(|| glow.map(|g| g.map(|x| (x * 0.9 + 0.05).min(1.)))).unwrap_or_else(|| hexed(if staff { "#58b4ec" } else { "#c4142c" }));
+            let depth = match (staff, a.kind.as_str()) { (true, "orb") => 0.060, (true, "crystal") => 0.045, (true, _) => 0.034, _ => 0.022 };
             let stuff = Stuff { name: "Gem".into(), color: Some(tone), depth: Some(depth), glow, power: glow.map(|_| b.f64("power", 2.5)).transpose()?, span, ..Stuff::like("gem").expect("a ready one") };
             if !all.iter().any(|x| x.name == "Gem") { all.push(stuff) }
         }
@@ -326,6 +367,11 @@ pub fn arms(builder: &mut GlobalsBuilder) {
                     let k = KeyAt { t: *t, rot: Some(rot.map(f64::from)), at: None, ease: Ease::Smooth };
                     match acts.iter_mut().find_map(|(x, _)| match x { Act::Key { bone, keys, .. } if bone == name => Some(keys), _ => None }) { Some(l) => l.push(k), None => acts.push((Act::Key { bone: name.to_string(), keys: vec![k], add: false }, NoSpan(span.clone()))) }
                 }
+                for (t, name, at) in &c.slides {
+                    let k = KeyAt { t: *t, rot: None, at: Some(at.map(f64::from)), ease: Ease::Linear };
+                    match acts.iter_mut().find_map(|(x, _)| match x { Act::Key { bone, keys, .. } if bone == name => Some(keys), _ => None }) { Some(l) => l.push(k), None => acts.push((Act::Key { bone: name.to_string(), keys: vec![k], add: false }, NoSpan(span.clone()))) }
+                }
+                for (x, _) in &mut acts { if let Act::Key { keys, .. } = x { keys.sort_by(|a, b| a.t.total_cmp(&b.t)) } }
                 r.clips.push(ClipRecipe { name: c.name.into(), seconds: Some(c.seconds), fps: 30., looped: matches!(c.name, "Turn"), acts, span: span.clone() });
             }
             Ok(())

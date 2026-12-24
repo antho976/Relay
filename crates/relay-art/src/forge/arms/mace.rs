@@ -51,7 +51,7 @@ fn mace(a: &Arm, o: &mut Make) {
     let foot = high - tall - if club { 0. } else { 0.012 };
     let swell = |z: f32| -> f32 {
         let k = ((z - low) / long).clamp(0., 1.);
-        if club { mix(1.10 - 0.18 * ease(k / 0.12), r / (thick * 0.52), ease((k - 0.22) / 0.62)) * (1. - 0.30 * ease((k - 0.93) / 0.07)) } else { 1. + 0.12 * (1. - ease(k / 0.05)) - 0.08 * (PI * k).sin() }
+        if club { mix(1.10 - 0.18 * ease(k / 0.12), r / (thick * 0.52), ease((k - 0.22) / 0.62)) * (1. - 0.62 * ((k - 0.95) / 0.05).clamp(0., 1.).powf(2.6)) } else { 1. + 0.12 * (1. - ease(k / 0.05)) - 0.08 * (PI * k).sin() }
     };
     let hold = if a.w("wrap") == "none" { vec![] } else { vec![[-0.055, 0.075]] };
     let h = Haft { swell: &swell, hold, head: foot - if fine > 0 && !club { 0.05 } else { 0. }, ..Haft::new(a, low, if club { high } else { foot + tall * 0.9 }, thick) };
@@ -70,7 +70,7 @@ fn mace(a: &Arm, o: &mut Make) {
             let m = o.of(head);
             m.turned([0., 0., foot], [0., 0., 1.], [1., 0., 0.], &[[q * 0.98, -0.016], [core * 1.02, -0.015], [core * 1.16, -0.011], [core * 1.02, -0.006], [core, -0.004], [core, 0.004], [core * 1.22, 0.007], [core * 1.22, 0.011], [core, 0.014], [core, tall - 0.010], [core * 1.22, tall - 0.007], [core * 1.22, tall - 0.002], [core * 0.94, tall + 0.002]], n, 1., Kind::Angle);
             // What it ends in.
-            let k = [[0.94, 0.], [0.62, 0.004], [0.56, 0.007], [0.80, 0.011], [0.92, 0.016], [0.78, 0.021], [0.40, 0.0245], [0., 0.0255]].map(|[x, z]| [x * core, tall + 0.002 + z * core / 0.0155]);
+            let k = [[0.92, -0.0006], [0.62, 0.004], [0.56, 0.007], [0.80, 0.011], [0.92, 0.016], [0.78, 0.021], [0.40, 0.0245], [0., 0.0255]].map(|[x, z]| [x * core, tall + 0.002 + z * core / 0.0155]);
             o.of(if fine == 2 { "Brass" } else { head }).turned([0., 0., foot], [0., 0., 1.], [1., 0., 0.], &k, n, 1., Kind::Angle);
             let many = a.n("flanges").round() as usize;
             let (z0, z1) = (foot + 0.012, foot + tall - 0.008);
@@ -116,8 +116,6 @@ fn mace(a: &Arm, o: &mut Make) {
             let k = (q * 1.15 / r).min(0.9).asin();
             let mut prof = vec![[q * 0.98, -0.026], [q * 1.20, -0.025], [q * 1.30, -0.021], [q * 1.18, -0.016], [q * 1.12, -0.012]];
             let z = |t: f32| r - r * t.cos();
-            let lift = 0.012 - z(k);
-            let _ = lift;
             prof.extend((0..=a.many(20, 8)).map(|i| { let t = k + (PI - k) * i as f32 / a.many(20, 8) as f32; [r * t.sin(), z(t) - z(k)] }));
             let last = prof.len() - 1; prof[last][0] = 0.;
             let (at, mid) = ([0., 0., c - r + z(k)], [0., 0., c]);
@@ -216,11 +214,22 @@ fn hammer(a: &Arm, o: &mut Make) {
                 let w = f * 0.86 * 1.05;
                 let b = o.of("Brass");
                 b.turned([0., s * w, at], [0., s, 0.], [0., 0., 1.], &[[f * 0.46, -0.002], [f * 0.46, 0.0026], [f * 0.41, 0.0044], [f * 0.33, 0.0044], [f * 0.30, 0.0020]], a.many(36, 14), 1., Kind::Angle);
-                if fine == 2 { o.of("Gem").gem([0., s * (w + 0.0012), at], [0., s, 0.], [f * 0.29; 2], f * 0.17, true) } else { o.of("Steel").turned([0., s * w, at], [0., s, 0.], [0., 0., 1.], &[[f * 0.31, 0.], [f * 0.30, 0.0024], [f * 0.18, 0.0052], [0., 0.0062]], a.many(28, 12), 1., Kind::Soft(0)) }
+                if fine == 2 { o.of("Gem").gem([0., s * (w + 0.0012), at], [0., s, 0.], [f * 0.29; 2], f * 0.20, true) } else { o.of("Steel").turned([0., s * w, at], [0., s, 0.], [0., 0., 1.], &[[f * 0.31, 0.], [f * 0.30, 0.0024], [f * 0.18, 0.0052], [0., 0.0062]], a.many(28, 12), 1., Kind::Soft(0)) }
                 for sx in [-1f32, 1.] { for (dx, dz) in [(0.62f32, 0.5f32), (0.62, -0.5)] { o.of("Brass").dome([sx * (l - f * 0.37), s * f, at + dz * f * dx], [0., s, 0.], f * 0.055, f * 0.035, a.many(12, 6)) } }
             }
         }
         if wood { o.of("Iron").sweep(&line([0., 0., at - f * 1.12], [0., 0., at - f * 0.98], 1), y, &|_| boxed(ry * 2.0, rx * 2.0, 0.004), Kind::Angle, true) }
+        if !wood && fine == 2 {
+            // Plaques to engrave on its cheeks, and a brass line round each end.
+            let w = f * 0.86 * 1.05;
+            for s in [-1f32, 1.] { for sx in [-1f32, 1.] {
+                let (x0, x1, hz) = (f * 0.50, l - f * 0.80, w * 0.66);
+                let at2 = |u: f32, v: f32| -> V2 { [sx * mix(x0, x1, u), at + (v - 0.5) * 2. * hz] };
+                let eased = Some(Side::eased(0.0014));
+                Plate { at: &at2, half: &|_, _| 0.0022, us: steps(0., 1., 4), vs: steps(0., 1., 4), sides: [eased; 4], room: Some([0., 1.]), kin: 0 }.draw(o.of("Blade"), &|p| [p[0], p[1] + s * (f * 0.86 + 0.0012), p[2]]);
+            } }
+            for x in [-l + f * 0.37, l - f * 0.37] { body(o.of("Brass"), &[(x - 0.010, f * 1.00, f * 1.00, c), (x - 0.009, f * 1.035, f * 1.035, c), (x + 0.009, f * 1.035, f * 1.035, c), (x + 0.010, f * 1.00, f * 1.00, c)]) }
+        }
     } else {
         let f = face;
         let eye = ry + 0.0058;

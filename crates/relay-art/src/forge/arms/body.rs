@@ -216,8 +216,20 @@ impl Body {
     pub fn gem(&mut self, at: V3, out: V3, r: V2, high: f32, cut: bool) {
         let side = if out[0].abs() < 0.9 && out[2].abs() < 0.9 { [0., 0., 1.] } else if out[2].abs() < 0.9 { [0., 0., 1.] } else { [1., 0., 0.] };
         let flat = r[1] / r[0];
-        if cut { self.turned(at, out, side, &[[r[0], -high * 0.3], [r[0], high * 0.12], [r[0] * 0.84, high * 0.60], [r[0] * 0.50, high], [0., high]], 8, flat, Kind::Hard) } else {
-            let p: Vec<V2> = std::iter::once([r[0], -high * 0.3]).chain((0..=6).map(|i| { let a = PI / 2. * i as f32 / 6.; [r[0] * a.cos(), high * a.sin()] })).map(|p| if p[0] < 1e-6 { [0., p[1]] } else { p }).collect();
+        if cut {
+            // Kites and stars between a girdle and a table: each row stands half a step round from the last.
+            let up = unit(out);
+            let a = unit(sub(side, mul(up, dot(side, up))));
+            let b = mul(cross(up, a), flat);
+            let high = high * 1.25;
+            let row = |q: f32, z: f32, half: f32| -> Vec<V3> { (0..10).map(|i| { let (s, c) = ((i as f32 + half) / 10. * TAU).sin_cos(); add(at, add(mul(up, z), add(mul(a, c * q), mul(b, s * q)))) }).collect() };
+            let rows = [row(r[0], -high * 0.3, 0.), row(r[0], high * 0.10, 0.), row(r[0] * 0.86, high * 0.52, 0.5), row(r[0] * 0.60, high * 0.92, 0.)];
+            self.sheet(&rows, true, Kind::Hard);
+            self.cap(&rows[3], up, Kind::Hard);
+            // Shut behind: light goes through a stone, not through a shell.
+            self.cap(&rows[0], mul(up, -1.), Kind::Hard);
+        } else {
+            let p: Vec<V2> = [[0., -high * 0.3], [r[0], -high * 0.3]].into_iter().chain((0..=6).map(|i| { let a = PI / 2. * i as f32 / 6.; [r[0] * a.cos(), high * a.sin()] })).map(|p| if p[0] < 1e-6 { [0., p[1]] } else { p }).collect();
             self.turned(at, out, side, &p, 24, flat, Kind::Soft(0));
         }
     }
@@ -493,9 +505,12 @@ impl Stem<'_> {
     /// A strip of leather wound with each turn over the last; `cord`: thin cord side by side; `wire`: a twist of two.
     pub fn grip(&self, o: &mut Body, span: V2, how: &str, detail: f32) {
         let per = ((20. * detail).round() as usize).max(8);
+        let thin = ((14. * detail).round() as usize).max(7);
+        // A long hold is wound with thicker stuff, as it would be: no more than so many turns.
+        let pitch = |usual: f32, most: f32| usual.max((span[1] - span[0]).abs() / most);
         match how {
-            "cord" => { let r = 0.0013; self.wound(o, span, r * 2., per, &[[0.02, -0.0003], [0.12, r * 0.8], [0.5, r * 1.6], [0.88, r * 0.8], [0.98, -0.0003]], 0., false) }
-            "wire" => { let r = 0.0008; self.wound(o, span, r * 2.6, per, &[[0.0, -0.0002], [0.20, r * 1.1], [0.42, r * 1.5], [0.62, r * 0.4], [0.80, r * 0.9], [1., -0.0002]], 0., false) }
+            "cord" => { let r = pitch(0.0030, 56.) / 2.; self.wound(o, span, r * 2., thin, &[[0.02, -0.0003], [0.24, r * 1.05], [0.76, r * 1.05], [0.98, -0.0003]], 0., false) }
+            "wire" => { let r = pitch(0.0021, 64.) / 2.6; self.wound(o, span, r * 2.6, thin, &[[0.0, -0.0002], [0.20, r * 1.1], [0.46, r * 1.2], [0.64, r * 0.4], [0.84, r * 0.9], [1., -0.0002]], 0., false) }
             _ => { let t = 0.0017; self.wound(o, span, 0.0195, per, &[[0., t * 0.2], [0.03, t * 1.05], [0.10, t * 1.35], [0.5, t * 1.12], [0.95, t * 0.95], [1.06, t * 0.4]], 0.7, false) }
         }
     }

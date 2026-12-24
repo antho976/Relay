@@ -65,7 +65,7 @@ fn make(a: &Arm, o: &mut Make) {
     };
     let half = |z: f32| -> V2 {
         let k = ((z + g) / grip).clamp(0., 1.);
-        let s = match kind { "rondel" => 0.86 + 0.22 * (PI * k).sin(), "stiletto" => 0.72 + 0.42 * (PI * k).sin().powf(1.4), "bowie" => 0.90 + 0.12 * (PI * (k * 1.9 + 0.1)).sin() + 0.18 * (1. - ease(k / 0.2)), "kris" => 0.86 + 0.16 * (PI * k).sin() + 0.2 * (1. - ease(k / 0.22)), "karambit" => 0.92 + 0.07 * (k * PI * 5.).sin(), _ => 0.88 + 0.16 * (PI * k).sin() };
+        let s = match kind { "rondel" => 0.86 + 0.22 * (PI * k).sin(), "stiletto" => 0.72 + 0.42 * (PI * k).sin().max(0.).powf(1.4), "bowie" => 0.90 + 0.12 * (PI * (k * 1.9 + 0.1)).sin() + 0.18 * (1. - ease(k / 0.2)), "kris" => 0.86 + 0.16 * (PI * k).sin() + 0.2 * (1. - ease(k / 0.22)), "karambit" => 0.92 + 0.07 * (k * PI * 5.).sin(), _ => 0.88 + 0.16 * (PI * k).sin() };
         [rx * s, ry * s]
     };
     let s = Stem { mid: &center, half: &half, round: if round { 1. } else { 0.86 } };
@@ -79,7 +79,7 @@ fn make(a: &Arm, o: &mut Make) {
         // Carved in a twist.
         let k = ease((z + g) / 0.012) * ease((g - z) / 0.012);
         let x = (t * 4. / std::f32::consts::TAU + z * 22.).rem_euclid(1.);
-        -0.0016 * k * (1. - (PI * x).sin().powf(0.55))
+        -0.0016 * k * (1. - (PI * x).sin().max(0.).powf(0.55))
     });
     if !wood { let w = o.of(if wrap == "wire" { "Wire" } else { "Grip" }); w.held = 0.8; s.grip(w, [-g + 0.007, g - 0.007], wrap, a.d()) }
     if wood && fine < 2 {

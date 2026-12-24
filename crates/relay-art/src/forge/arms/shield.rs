@@ -1,10 +1,10 @@
 //! Shields: boards or steel bowed to an outline, a rim round them, a boss where the hand is, and straps behind.
 
-use super::body::{boxed, ease, line, mix, oval, steps, Body, Kind, Lay, V2, Way};
+use super::body::{boxed, ease, mix, oval, steps, Body, Kind, Lay, V2, Way};
 use super::{Arm, Make, Sort, Table, ROOT};
 use crate::forge::join::{strap, Strap};
 use crate::forge::loft::{curve, Skin};
-use relay_mesh::math::{add, mul, sub, unit, V3};
+use relay_mesh::math::{mul, sub, unit, V3};
 use std::f32::consts::{PI, TAU};
 
 pub static SHIELD: Table = Table {
@@ -43,17 +43,20 @@ fn outline(kind: &str, w: f32, t: f32, n: usize) -> Vec<V2> {
     (0..n).map(|i| way.at(i as f32 / n as f32)).collect()
 }
 
+/// How high its boss, its straps and the cross of its bars are over its middle.
+pub fn middle(kind: &str, tall: f32) -> f32 { match kind { "kite" => tall * 0.14, "heater" => tall * 0.07, _ => 0. } }
+
 fn make(a: &Arm, o: &mut Make) {
     let (wide, tall, bow, thick, boss, kind, fine) = (a.n("wide"), a.n("tall"), a.n("bow"), a.n("thick"), a.n("boss"), a.kind.as_str(), a.fine());
     let steel = a.w("face") == "steel";
     let dish = matches!(kind, "round" | "buckler");
-    let n = a.many(if kind == "buckler" { 72 } else { 96 }, 24) / 4 * 4;
+    let n = a.many(if kind == "buckler" { 72 } else { 88 }, 24) / 4 * 4;
     let edge = outline(kind, wide, tall, n);
     // How far behind its middle it lies there: a bowl, or a sheet bent round the body.
     let back = |x: f32, z: f32| -> f32 { if dish { let q = (x / wide).hypot(z / tall) * 2.; bow * q * q } else { let q = x / wide * 2.; bow * (q * q * (1. + 0.12 * q * q)) / 1.12 + if kind == "heater" { 0.02 * (z / tall * 2.).powi(2) * 0.5 } else { 0. } } };
     // Boards seen from before, their backs behind.
     let face: &'static str = if steel { "Steel" } else { "Face" };
-    let m = a.many(14, 5);
+    let m = a.many(9, 4);
     let front = |k: f32, i: usize, d: f32| -> V3 { let [x, z] = edge[i % n]; let (x, z) = (x * k, z * k); [x, back(x, z) + d, z] };
     let ks: Vec<f32> = steps(0.02, 1., m);
     let (x, up) = ([1f32, 0., 0.], [0f32, 0., 1.]);
@@ -114,7 +117,7 @@ fn make(a: &Arm, o: &mut Make) {
         } }
     }
     // ---- its boss
-    let mid = match kind { "kite" => tall * 0.14, _ => 0. };
+    let mid = middle(kind, tall);
     if boss > 0.005 {
         let y = back(0., mid);
         let r = boss;
@@ -205,5 +208,4 @@ fn make(a: &Arm, o: &mut Make) {
         o.point("grip_l", ROOT, [-wide * 0.17, behind(-wide * 0.17, mid) + 0.055, mid], [0.; 3]);
         o.point("forearm_l", ROOT, [wide * 0.17, behind(wide * 0.17, mid) + 0.050, mid], [0., 90., 0.]);
     }
-    let _ = (line([0.; 3], [0.; 3], 1), add([0.; 3], [0.; 3]));
 }
