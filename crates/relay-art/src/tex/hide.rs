@@ -8,6 +8,7 @@ use super::{noise, Layer, Mat, Paint, Rgb};
 use crate::rig::beast::build::BeastRecipe;
 use crate::rig::beast::coat::Hide;
 use crate::rig::beast::kinds::Foot;
+use crate::rig::beast::nap::Nap;
 use crate::rig::beast::strewn::{self, Strewn};
 use relay_mesh::math::{dot, V3};
 use serde::Serialize;
@@ -33,6 +34,9 @@ impl std::fmt::Debug for Beast {
     }
 }
 
+/// The row of the hair that is baked into the skin.
+pub const NAP: u8 = 7;
+
 /// How long a lock is in its own widths.
 const LONG: f32 = 3.2;
 
@@ -47,6 +51,15 @@ impl Beast {
         let lie = |p: V3, n: V3| h.lie(p.map(|x| x / h.size), n).0;
         if row == 3 { return Strewn::over(at, tris, &|_| true, &|p, n| (h.scale(p), lie(p, n)), 1.6, self.of.seed) }
         Strewn::over(at, tris, &|_| true, &|p, n| { let x = h.hair(p, n); ((x.long * 0.30).clamp(0.0085 * h.size, 0.034 * h.size), x.way) }, LONG, self.of.seed)
+    }
+}
+
+impl Beast {
+    /// The hair of its coat on these triangles, for a picture whose pixels are `px` metres wide.
+    pub fn nap(&self, at: &[V3], tris: &[[u32; 3]], px: f32) -> Nap {
+        let h = &*self.hide;
+        // A larger beast's hair is no thicker, but is seen from further off.
+        Nap::over(at, tris, &|p, n| { let x = h.hair(p, n); (x.way, x.long) }, px, 0.00055 * h.size.clamp(0.25, 2.5).sqrt(), self.of.seed)
     }
 }
 
@@ -76,6 +89,10 @@ pub enum HideIs {
     Lock,
     Strand,
     Own,
+    /// The baked hair on top: how high it lies, how far along it that is, its own number.
+    Nap,
+    Grown,
+    Hair,
     /// A scale: 0 between two, 1 at its top; its own number.
     Scale,
     Each,
@@ -107,12 +124,13 @@ impl HideIs {
             HideIs::Nose => (4, 0), HideIs::Lips => (4, 1), HideIs::Ear => (4, 2), HideIs::Pad => (4, 3),
             HideIs::Lid => (5, 0), HideIs::Iris => (5, 1), HideIs::Pupil => (5, 2),
             HideIs::Thick => (6, 0), HideIs::Toes => (6, 1),
+            HideIs::Nap => (NAP, 0), HideIs::Grown => (NAP, 1), HideIs::Hair => (NAP, 2),
         }
     }
 
     /// Which strewn set it needs laid on the model before it can be painted.
     pub fn strewn(self) -> Option<u8> {
-        Some(self.row().0).filter(|r| matches!(r, 2 | 3))
+        Some(self.row().0).filter(|r| matches!(*r, 2 | 3 | NAP))
     }
 
     pub fn run(self, of: &Beast, b: &Batch, s: &Scene, out: &mut [f32]) {
@@ -150,6 +168,8 @@ fn rows(of: &Beast, row: u8, b: &Batch, scene: &Scene) -> Vec<(u8, Vec<[f32; 4]>
             }))]
         }
         3 => vec![(3, laid(3).map_or_else(|| each(&|_| [1., 0.5, 0., 0.]), |on| each(&|i| strewn::scale(on, b.p[i], b.n[i]))))],
+        // Where none is laid it is asked what colour a strand has: one that is neither dark nor pale.
+        NAP => vec![(NAP, scene.naps.iter().find(|x| x.0 == *of).map_or_else(|| each(&|_| [1., 0.7, 0.5, 0.]), |x| each(&|i| x.1.on(b.p[i], b.n[i]))))],
         4 => vec![(4, each(&|i| {
             let p = q(i);
             let t = on_head(p);
@@ -449,19 +469,43 @@ pub fn body(r: &BeastRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     // ---- hair or scales over it
     let thick = is(HideIs::Thick);
     let (lock, strand, own) = (is(HideIs::Lock), is(HideIs::Strand), is(HideIs::Own));
-    let over_it = |soft: f64| -> Vec<Layer> {
+    // `drawn`: with strands drawn on each lock.
+    let over_it = |soft: f64, drawn: bool| -> Vec<Layer> {
+        let fine = if drawn { soft } else { 0. };
         let deep = thick.clone().step(0.002, 0.026);
         let on = is(HideIs::Nose).max(is(HideIs::Pad)).turned();
         let pale = c.side.map(|x| x * 1.7 + 0.03);
         vec![
             shade([0.34, 0.30, 0.28], lock.clone().step(0.62, 0.20) * (deep.clone() * 0.30 + num(0.09 * soft)) * on.clone()),
             shade([0.62, 0.58, 0.55], own.clone().step(0.4, 1.) * (deep.clone() * 0.22 + num(0.08 * soft))),
-            shade([0.46, 0.42, 0.39], strand.clone().step(0.52, 0.16) * num(0.42 * soft) * on.clone()),
-            plate(one(pale), strand.clone().step(0.56, 0.95) * lock.clone().step(0.30, 0.9) * num(0.18 * soft) * on.clone()),
-            Layer { height: Some(lock.clone() * (deep * (0.0026 * size) + num(0.0006 * size.min(1.4) * soft)) + strand.clone() * (0.0006 * size.min(1.4) * soft)), mask: Some(on), ..Default::default() },
+            shade([0.46, 0.42, 0.39], strand.clone().step(0.52, 0.16) * num(0.42 * fine) * on.clone()),
+            plate(one(pale), strand.clone().step(0.56, 0.95) * lock.clone().step(0.30, 0.9) * num(0.18 * fine) * on.clone()),
+            Layer { height: Some(lock.clone() * (deep * (0.0026 * size) + num(0.0006 * size.min(1.4) * soft)) + strand.clone() * (0.0006 * size.min(1.4) * fine)), mask: Some(on), ..Default::default() },
         ]
     };
+    // What a game shows of the hair that is too short for strips: each hair of it dark at its root and between
+    // the others, some darker and some paler, and as high as it lies. As light in all as the hair is.
+    let (nap, grown, hair) = (is(HideIs::Nap), is(HideIs::Grown), is(HideIs::Hair));
+    let short = |much: f64| -> Vec<Layer> {
+        let on = is(HideIs::Nose).max(is(HideIs::Pad)).turned();
+        let light = 1. + 0.12 * much;
+        vec![
+            Layer { color: one([light; 3]), multiply: true, mask: Some(nap.clone().step(1.0, 0.985) * on.clone()), ..Default::default() },
+            shade([0.46, 0.42, 0.39], nap.clone().step(0.46, 0.10) * num(0.62 * much) * on.clone()),
+            shade([0.60, 0.56, 0.53], grown.clone().step(0.55, 0.05) * num(0.42 * much) * on.clone()),
+            shade([0.62, 0.58, 0.55], hair.clone().step(0.60, 1.) * num(0.40 * much) * on.clone()),
+            Layer { color: one([1.24, 1.22, 1.18]), multiply: true, mask: Some(hair.clone().step(0.42, 0.) * grown.clone().step(0.2, 0.8) * num(0.70 * much) * on.clone()), ..Default::default() },
+            Layer { rough: Some(num(k.rough.unwrap_or(if kind == "horse" { 0.56 } else { 0.80 })) - nap.clone() * 0.08), height: Some(nap.clone() * (0.0011 * size.clamp(0.3, 1.4) * much)), mask: Some(on), ..Default::default() },
+        ]
+    };
+    // Pale hair fills an ear from its edge in, and thins out over the skin at its bottom; round the edge itself it is dark.
+    let ear = is(HideIs::Ear);
+    let mut ears = Vec::new();
+    ears.push(plate(one(to(c.cheek, c.face, if kind == "bear" { 0.7 } else { 0.25 })), ear.clone().step(0.56, 0.78) * 0.80));
+    ears.push(plate(Some(Paint::Ramp(n(Kind::Fbm, 0.02 * size, 31), vec![to(c.cheek, h("#7c5146"), 0.55), to(c.cheek, h("#4a302a"), 0.6)])), ear.clone().step(0.80, 1.0) * n(Kind::Fbm, 0.012 * size, 35).step(0.25, 0.65) * if kind == "bear" { 0.3 } else { 0.55 }));
+    if pawed { ears.push(plate(one(dark(c.face, 0.36)), ear.clone().step(0.02, 0.14) * ear.step(0.80, 0.54) * 0.72)) }
     let mut skin = zones.clone();
+    let mut head = [&zones[..], &ears[..]].concat();
     if scaled {
         let belly = is(HideIs::Over).step(-0.38, -0.66) * is(HideIs::Down).step(-0.35, -0.85) * is(HideIs::Head).step(1.0, 0.8);
         let on = belly.clone().turned();
@@ -480,19 +524,15 @@ pub fn body(r: &BeastRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
         skin.push(Layer { color: Some(Paint::Ramp(plates.clone(), vec![dark(c.belly, 0.42), c.belly, to(c.belly, [1., 0.96, 0.86], 0.18)])), rough: Some(num(0.42)), height: Some(plates.step(0., 0.55) * (0.0034 * size)), mask: Some(belly), ..Default::default() });
     } else {
         // The longer the coat, the more its locks part.
-        skin.extend(over_it(if kind == "horse" { 0.30 } else { 1. }));
+        let coat = if kind == "horse" { [0.30, 0.62] } else { [1., 1.] };
+        for of in [&mut skin, &mut head] { of.extend(over_it(coat[0], false).into_iter().chain(short(coat[1]))) }
     }
 
     // ---- bare skin: in the ears, the nose's leather, the lips, the lids
     let leather = k.nose.unwrap_or(h(match kind { "cat" | "lion" => "#5e453d", "rat" => "#8c5a52", _ => "#1b1817" }));
     // The edges of lips and lids are black on most whose nose is not.
     let rim = if matches!(kind, "cat" | "lion") { h("#1d1716") } else { leather };
-    let mut head = skin.clone();
-    // Pale hair fills an ear from its edge in, and thins out over the skin at its bottom; round the edge itself it is dark.
-    let ear = is(HideIs::Ear);
-    head.push(plate(one(to(c.cheek, c.face, if kind == "bear" { 0.7 } else { 0.25 })), ear.clone().step(0.56, 0.78) * 0.80));
-    head.push(plate(Some(Paint::Ramp(n(Kind::Fbm, 0.02 * size, 31), vec![to(c.cheek, h("#7c5146"), 0.55), to(c.cheek, h("#4a302a"), 0.6)])), ear.clone().step(0.80, 1.0) * n(Kind::Fbm, 0.012 * size, 35).step(0.25, 0.65) * if kind == "bear" { 0.3 } else { 0.55 }));
-    if pawed { head.push(plate(one(dark(c.face, 0.36)), ear.clone().step(0.02, 0.14) * ear.step(0.80, 0.54) * 0.72)) }
+    if scaled { head = skin.clone() }
     head.push(Layer { color: one(leather), rough: Some(num(0.34)), height: Some(Field::noise(Kind::Cracks, 0.0026 * size.min(1.4), k.seed + 32).step(0., 0.4) * (0.00026 * size.min(1.4))), mask: Some(is(HideIs::Nose)), fill: 1., ..Default::default() });
     head.push(Layer { color: one(to(rim, c.face, if scaled { 0.4 } else { 0.05 })), rough: Some(num(0.40)), mask: Some(is(HideIs::Lips) * 0.9), fill: 0.6, ..Default::default() });
     let ball = of.hide.head.ball() as f64 * size;
@@ -532,7 +572,7 @@ pub fn body(r: &BeastRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     let horn = k.horn.unwrap_or(if scaled { to(h("#4b4038"), c.back, 0.25) } else if kind == "boar" { h("#d2c3a0") } else { h("#5d4732") });
     // ---- hair with a shape of its own: its strands run along each lock
     let mut fur = zones;
-    fur.extend(over_it(1.));
+    fur.extend(over_it(1., true));
     fur.push(shade([0.45, 0.41, 0.38], Field::Cavity(0.02 * size) * 0.45));
     // Hair that hangs is drawn from top to bottom.
     let fall = |many: f64, s: u32| Field::Noise(Pattern { stretch: [1., 1., 26.], octaves: 2, seed: k.seed + s, ..Pattern::new(Kind::Fbm, many) });

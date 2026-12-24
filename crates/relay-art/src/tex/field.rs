@@ -331,6 +331,8 @@ pub struct Scene {
     pub sets: Vec<(super::orn::Set, super::orn::Found)>,
     /// A beast's locks and scales, by which of the two it is.
     pub strewn: Vec<(super::hide::Beast, u8, crate::rig::beast::strewn::Strewn)>,
+    /// And its short hair, baked.
+    pub naps: Vec<(super::hide::Beast, crate::rig::beast::nap::Nap)>,
     /// The shape's marks: each point's number, by name.
     pub marks: Vec<(String, Vec<f32>)>,
     /// Painted height over what is round it, by how wide that is.

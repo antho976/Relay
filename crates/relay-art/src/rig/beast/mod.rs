@@ -13,6 +13,7 @@ pub mod kinds;
 pub mod more;
 pub mod motion;
 pub mod mouth;
+pub mod nap;
 pub mod strewn;
 pub mod tufts;
 pub mod wing;

@@ -256,6 +256,22 @@ fn its_coat_goes_with_it() {
     assert!(of("f.beast('wolf', tris=6000, hair='solid')\nf.texture(tex.body(f), size=64)").grooms.is_empty());
 }
 
+/// The opening between the lids is cut along the way an eye looks: what of the head stands before it would be cut too.
+#[test]
+fn an_eye_looks_past_its_own_nose() {
+    use relay_art::rig::beast::{build::BeastRecipe, coat::Hide};
+    for k in KINDS {
+        let h = Hide::new(&BeastRecipe::of(k.name).unwrap()).unwrap();
+        let f = made(&format!("f = Figure('SK_A')\nf.beast('{}', tris=12000)\nf.done()\n", k.name)).remove(0);
+        let mat = f.mesh.u32s("mat").unwrap();
+        let skin = |t: usize| matches!(f.mats[mat[t] as usize].as_str(), "Head" | "Skin");
+        let ball = h.head.ball();
+        let far = (0..f.mesh.faces()).filter(|t| skin(*t)).flat_map(|t| f.mesh.face_verts(t).to_vec()).map(|v| f.mesh.positions[v as usize].map(|x| x / h.size))
+            .filter(|p| h.head.in_eye(*p).abs() < 0.1 * ball).map(|p| h.head.at_eye(p)[2] / ball).fold(0f32, f32::max);
+        assert!((0.3..1.9).contains(&far), "{}: its lids are cut {far} balls deep", k.name);
+    }
+}
+
 #[test]
 fn what_is_wrong_is_said() {
     let head = "f = Figure('SK_X')\nf.beast('wolf')\n";

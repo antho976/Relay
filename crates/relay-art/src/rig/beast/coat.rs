@@ -197,7 +197,10 @@ impl Hide {
         // Short on a paw, or it is a mitten; and an ear has its own, that fills it.
         let paw = self.plan.foot.toes().map_or(1., |[_, toe, _]| 0.42 + 0.58 * ease((q[2] - 1.8 * toe) / (3. * toe)));
         let ear = if matches!(self.plan.foot, Foot::Paw { .. }) { 0.022 * self.head.in_ear(q) * self.plan.fur.min(1.) } else { 0. };
-        ((self.thick(q) * 1.9 + 0.012 * self.plan.fur.min(1.) + ear) * paw).max(0.004) * self.size
+        let long = ((self.thick(q) * 1.9 + 0.012 * self.plan.fur.min(1.) + ear) * paw).max(0.004);
+        // In the hollow of an ear it is no longer than what is baked: strips there would be holes with hair round them.
+        let hollow = if ear > 0. { ease((self.head.in_ear(q) - 0.25) / 0.3) } else { 0. };
+        (long + (long.min(0.033) - long) * hollow) * self.size
     }
 
     /// Between two toes of a paw: 1 in the furrow there, at a place in heights.
