@@ -98,11 +98,16 @@ impl Lock {
     fn mean(&self) -> f32 { self.wide.iter().sum::<f32>() / self.wide.len() as f32 }
 
     /// By what a picture suits it: hairs drawn for a strip twice as wide would be twice as thick on it.
-    fn like(&self) -> V3 { [self.mean().max(1e-6).ln(), 0.7 * self.dense.max(1e-6).ln(), if self.streak { 6. } else { 0. }] }
+    fn like(&self) -> V3 { [self.mean().max(1e-6).ln(), 0.7 * self.dense.max(1e-6).ln(), if self.streak { 6. } else { 0. } + 0.5 * self.before() / 0.01] }
+
+    /// How long it is, and what of that lies before the middle of its roots, metres.
+    fn long(&self) -> f32 { self.line.windows(2).map(|w| len(sub(w[1], w[0]))).sum() }
+
+    fn before(&self) -> f32 { self.lead * self.long() }
 }
 
 /// Pictures of one kind of strip: the first of them, and what each was drawn for.
-struct Set { of: Of, first: usize, like: Vec<V3> }
+struct Set { of: Of, first: usize, like: Vec<V3>, lead: Vec<[f32; 2]> }
 
 /// Hairs woven or twisted to one rope.
 struct Rope {
@@ -223,6 +228,7 @@ impl Groom {
         let n = p.n;
         let all = self.locks[1].len();
         let mut on: Vec<u32> = (0..all as u32).collect();
+        let streaked = |i: usize| self.look.tint(self.seed, 0, i as u32).streaked();
         if kind != Of::Mass {
             let mut has = vec![false; all];
             self.roots.iter().filter(|r| self.has(r, kind)).for_each(|r| has[r.lock[1] as usize] = true);
@@ -245,7 +251,7 @@ impl Groom {
                 let mut long = [1., 0.7, 0.4];
                 for _ in 0..8 { long = unit(l.iter().fold([1e-9; 3], |a, i| { let d = sub(spot(*i, 0.6), mid); add(a, mul(d, dot(d, long))) })) }
                 let key = |i: u32| if self.style.curl[0] > 0. && !self.baked() { self.behind(i) } else { dot(sub(spot(i, 0.6), mid), long) };
-                l.sort_by(|a, b| key(*a).total_cmp(&key(*b)).then(a.cmp(b)));
+                l.sort_by(|a, b| streaked(*a as usize).cmp(&streaked(*b as usize)).then(key(*a).total_cmp(&key(*b))).then(a.cmp(b)));
                 let some = (many * l.len() / all).clamp(1, l.len());
                 l.iter().enumerate().for_each(|(k, i)| of[*i as usize] = (next + k * some / l.len()) as u32);
                 next += some;
@@ -262,6 +268,8 @@ impl Groom {
                 (0..3).for_each(|c| o[k * 3 + c] = q[c] / self.cm * w);
             }
             if apart { o[0] += 100. * self.side[self.locks[1][i].by[0] as usize] as f32 }
+            // A streak is seen by what lies beside it: mixed with that it is gone.
+            if streaked(i) { o[1] += 3. }
             o
         }).collect();
         let far = |a: &[f32; 12], b: &[f32; 12]| a.iter().zip(b).map(|(x, y)| (x - y) * (x - y)).sum::<f32>();
@@ -377,6 +385,8 @@ impl Groom {
                 (2.0 * (s / n.max(1.)).sqrt()).max(least)
             }).collect();
             for _ in 0..2 { for j in 1..steps - 1 { wide[j] = 0.5 * wide[j] + 0.25 * (wide[j - 1] + wide[j + 1]) } }
+            // A few hairs that cross and part again would make beads on a string: they do that on the picture.
+            if kind == Of::Loose { let all = (wide.iter().map(|w| w * w).sum::<f32>() / steps as f32).sqrt(); wide.fill(all) }
             if self.baked() { wide.iter_mut().for_each(|w| *w *= 1.2) }
             let mut up: Vec<V3> = (0..steps).map(|j| { let n = cross(side[j], ways[j]); if dot(n, out(j)) < 0. { mul(n, -1.) } else { n } }).collect();
             if self.varied {
@@ -541,16 +551,22 @@ impl Piece {
     fn quad(&mut self, a: u32, b: u32, c: u32, d: u32) { self.tris.extend([[a, b, c], [a, c, d]]) }
 
     /// `span`: which part of the picture's width it shows.
-    fn strip(&mut self, g: &Groom, l: &Lock, spot: &Spot, span: [f32; 2], off: f32, most: usize) {
+    /// `lead`: what share of the picture lies before the middle of the roots on it, and how long that was. The roots on it come to
+    /// lie where those of the strip are: else a parting is a row of steps, and hair grows out of the brow.
+    fn strip(&mut self, g: &Groom, l: &Lock, spot: &Spot, span: [f32; 2], lead: [f32; 2], off: f32, most: usize) {
         let flip = span[0] > span[1];
         let n = l.line.len();
         let [lo, hi] = g.own_side(&g.locks[1][l.mid as usize]);
         let edge = |j: usize| [sub(l.line[j], mul(l.side[j], l.wide[j])), add(l.line[j], mul(l.side[j], l.wide[j]))].map(|p| [p[0].clamp(lo, hi), p[1], p[2]]);
-        let on = fewest(&edge, n, off, most);
+        let mid = (l.lead * (n - 1) as f32).round() as usize;
+        let start = mid - ((mid as f32 * (lead[1] / l.before().max(1e-9)).min(1.)).round() as usize).min(mid);
+        let mut on: Vec<usize> = fewest(&|j| edge(j + start), n - start, off, most).into_iter().map(|j| j + start).collect();
+        if mid > start && !on.contains(&mid) { on.push(mid); on.sort_unstable() }
         let from = self.at.len() as u32;
         for j in &on {
-            let v = *j as f32 / (n - 1) as f32;
-            let hang = g.hold(&g.locks[1][l.mid as usize], ((v - l.lead) / (1. - l.lead)).max(0.) * l.end);
+            let gone = (*j as f32 - mid as f32) / (n - 1 - mid) as f32;
+            let v = if *j >= mid { lead[0] + (1. - lead[0]) * gone } else { lead[0] * (*j - start) as f32 / (mid - start) as f32 };
+            let hang = g.hold(&g.locks[1][l.mid as usize], gone.max(0.) * l.end);
             for (k, p) in edge(*j).into_iter().enumerate() {
                 // A coat's strip that lies along the edge of a foot goes no lower than the floor the beast stands on.
                 self.at.push(if g.varied { [p[0], p[1], p[2].max(0.08 * g.cm)] } else { p });
@@ -684,7 +700,7 @@ fn flat_of(c: &Cap, p: V3) -> [f32; 2] {
 fn budget(g: &Groom) -> usize {
     let s = &g.style;
     match g.kind.as_str() {
-        "brows" => 600,
+        "brows" => 1_000,
         "lashes" => 600,
         "moustache" => 1_200,
         "goatee" => 2_000,
@@ -750,7 +766,7 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
                     let toned = !g.tones.is_empty() && kind == Of::Mass;
                     let picked = if toned { by_tone(&locks.iter().enumerate().map(|(i, l)| (i, l.tone)).collect::<Vec<_>>(), tiles) } else { spread(&locks.iter().map(Lock::like).collect::<Vec<_>>(), tiles) };
                     if toned { out.tones = picked.iter().map(|k| locks[*k].tone).collect() }
-                    out.sets.push(Set { of: kind, first: out.sheets.len(), like: picked.iter().map(|k| locks[*k].like()).collect() });
+                    out.sets.push(Set { of: kind, first: out.sheets.len(), like: picked.iter().map(|k| locks[*k].like()).collect(), lead: picked.iter().map(|k| [locks[*k].lead, locks[*k].before()]).collect() });
                     let of = &sorts[0].1;
                     let mut whole: Vec<Vec<u32>> = vec![Vec::new(); sorts[0].0];
                     for (i, r) in g.roots.iter().enumerate() { if g.has(r, kind) { whole[of[r.lock[1] as usize] as usize].push(i as u32) } }
@@ -811,7 +827,7 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
                         _ if lod == 0 => 12 + (14. * g.turns() + 5. * g.waves()) as usize,
                         _ => 8 + (8. * g.turns()) as usize,
                     };
-                    piece.strip(g, l, spot(set.first + k), span, off, most);
+                    piece.strip(g, l, spot(set.first + k), span, set.lead[k], off, most);
                 }
             }
             for ropes in &m.ropes {
@@ -938,7 +954,7 @@ fn tile(g: &Groom, l: &Lock, s: &Strands, size: (usize, usize)) -> Sheet {
     let mut lies = [[0f32, 1.]; ROWS + 1];
     for r in 0..=ROWS {
         // The curls of one, and the way a coat lies, are its picture.
-        if g.baked() || g.varied { continue }
+        if g.baked() || g.varied || l.of == Of::Loose { continue }
         let v = r as f32 / ROWS as f32;
         let on: Vec<f32> = (0..s.which.len()).filter(|k| (0. ..=g.end(s.which[*k])).contains(&u_of(*k, v))).map(|k| across(k, u_of(k, v)).clamp(-3., 3.)).collect();
         if on.len() < 3 { if r > 0 { lies[r] = lies[r - 1] } continue }
@@ -988,10 +1004,10 @@ fn tile(g: &Groom, l: &Lock, s: &Strands, size: (usize, usize)) -> Sheet {
         let tuft = &made[of[*k]];
         let deep = if mass && made.len() > 2 { 0.6 * share(tuft.out, each) + 0.4 * share(out_of[*k], all) } else { share(out_of[*k], all) };
         // A hair is finer than the picture is: as wide as it can show, and there as much as it covers.
-        let real = if fine { 0.85 } else { 1.9 } * if l.of == Of::Under { 2.4 } else { 1. } * s.wide[*k] / mean * w / 2.;
+        let real = if fine { 0.85 } else if g.varied { 1.9 } else { 1.2 } * if l.of == Of::Under { 2.4 } else { 1. } * s.wide[*k] / mean * w / 2.;
         let least = if g.varied { 1.1 } else { 0.6 };
         let own = g.varied.then(|| pointed(g.seed, l.mid, across(*k, 0.12 * end).clamp(-1., 1.)));
-        let (half, there) = (real.max(least), (real / least).clamp(if fine { 0.3 } else { 0.6 }, 1.));
+        let (half, there) = (real.max(least), (real / least).clamp(if g.varied { 0.6 } else { 0.3 }, 1.));
         let lock = g.roots[i as usize].lock[1];
         let id = (0.5 + 0.8 * (luck(g.seed, lock, 93) - 0.5) + 0.6 * (luck(g.seed, i, 93) - 0.5)).clamp(0., 1.);
         let steps = s.n * 4;

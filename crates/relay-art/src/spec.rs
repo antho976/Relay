@@ -116,10 +116,12 @@ colour or place, and for all that is no head of hair. Tens of thousands of stran
 near enough draws the strands; one from afar, a .glb and Unreal have strips cut from them, with a baked picture, a cap under them and lods.
 Cuts: buzz crop short tousled swept slick curly afro bob shoulder ringlets long wavy wet bun ponytail pigtails braid braids
   dreads cornrows mohawk (bald). Others, by groom(): brows lashes beard moustache goatee stubble fur (fur wants on="Collar").
-Colour: color, tip, root: "#hex", or a word, truer than a colour picked from a photo, which has the lamp's in it: black, dark brown,
+Colour, the second word: "#hex", or a name, truer than a colour picked from a photo, which has the lamp's in it: black, dark brown,
   brown, chestnut, light brown, dark blonde, blonde, light blonde, platinum, strawberry, ginger, red, auburn, dark grey, grey, silver,
-  white, salt and pepper (tex.body(hair=, brows=) too). streaks=("#hex", .2) that share of locks; gray 0 to 1; glow=("#hex", 1); vary=.25; wet, shine.
-  With no color it has that of tex.body(f, hair=...); brows and beard follow. tex.body(f, stubble=.5) grows stubble too.
+  white, pink, purple, blue, teal, green; salt and pepper is dark with much white in it. tex.body(hair=, brows=) knows them too. tip=, root=;
+  streaks=("#hex", .2) that share of locks; gray 0 to 1; glow=("#hex", 1); vary=.25; wet, shine.
+  It wins over tex.body(f, hair=...), which it has when no colour is said; brows and beard follow. Said before f.texture(tex.body(f)) the scalp is painted
+  to go with it. tex.body(f, stubble=.5) grows stubble too.
 Shape, over what the cut has: length metres, thick times; part -1 right to 1 left; back, wave, curl, clump, frizz, layers, wisps
   (locks in the face), stand (the front up), fringe, under (ends turned in) 0 to 1; cut="ear|jaw|chin|neck|shoulder|chest" or
   metres below the middle of the head; high how far it stands off, metres; knot, tied: how much higher, how much of it is tied.
@@ -128,7 +130,7 @@ lines=[[(x, y, z), ...], ...], reach=.025: goes by lines you draw, each from its
 It lies on shoulders and clothes, and under a hat put on before it. wind=(4, 0, 0) metres a second blows it, float=True as under water.
 swing=0..2, bones=N: what hangs swings in every clip, on bones of its own, and wind and water play with it in one that stands still.
   swing=False: stiff. Lashes, brows and beards go with the face's shapes.
-In a game: tris=N for its strips (long 24000, short 16000, beard 5000, brows 600), done(lods=[.4, .15]) thins them. render of
+In a game: tris=N for its strips (long 48000, wavy or curly 60000, short 24000, beard 8000, brows 1000), done(lods=[.4, .15]) thins them. render of
   {"of": "SK_X", "cards": true} shows that version from near, too. Stubble there is paint only.
 f.hair("short", solid=True): thick locks as a plain mesh, some hundred triangles; a toon has that.
 f.hair("ringlets", "dark blonde", root="brown")
@@ -581,7 +583,7 @@ effects   orb beam lightning stream ring trail aura shield flame (candle lantern
 shutter   .5: blurred by what goes about while the lens is open, half a frame of 1/24 s here (.5 is film's, up to 4). What goes:
           a figure in its clip at its time; a thing with "speed": [x,y,z] m/s or "spin": [x,y,z] deg/s; a camera with "spin" deg/s
           round what it looks at, "pan": [right, up] deg/s or "speed". Shadows, mirrors and clear edges blur with it. blur_px in the answer.
-draft     True: a look in a second, 512 px, before the real one.
+draft     True: a look in a second (a whole place in some), 512 px, before the real one. `time` in a slow one's answer says what it went on.
 video     True | {seconds, fps=24, turn=360, clip}: an .mp4 (out="x.webm" for that) that goes round it or plays its clip, and a strip to look at.
 sheet     {"turns": 8 | [degrees], "frames": 8, "clip": "Walk", "cols", "gap"}: a grid, a row a turn, all at one scale, with a
           .json of each frame's x, y, turn, time and the pivot. size is one cell's. Turntable: {"turns": 24}, one row with "cols": 24.

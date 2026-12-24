@@ -853,6 +853,32 @@ pub fn runs(t: &[V3; 3], uv: &[[f32; 2]; 3]) -> Option<[V3; 2]> {
     Some([unit(std::array::from_fn(|k| (e[k] * b[1] - g[k] * a[1]) * s)), unit(std::array::from_fn(|k| (e[k] * b[0] - g[k] * a[0]) * s))])
 }
 
+/// A mesh with strips of hair on it as a picture takes it: what each of their corners says of the way it faces is the way their
+/// hair goes there, down its picture. Hair that bends by steps shines in patches: here it is smooth from one piece of a strip
+/// to the next. `None`: it has no strips.
+pub fn combed(m: &Mesh, mats: &[Material]) -> Option<Mesh> {
+    let uv = m.v2s("uv").filter(|_| mats.iter().any(|m| m.strips.is_some()))?;
+    let (mat, normal) = (m.u32s("mat"), m.v3s("normal"));
+    let on = |f: usize| mats.get(mat.map_or(0, |x| x[f] as usize)).is_some_and(|m| m.strips.is_some());
+    let mut down = vec![[0f32; 3]; m.positions.len()];
+    let all = m.corners() / 3;
+    for f in (0..all).filter(|f| on(*f)) {
+        let v: [usize; 3] = std::array::from_fn(|k| m.corner_verts[f * 3 + k] as usize);
+        let t = v.map(|v| m.positions[v]);
+        let Some([_, d]) = runs(&t, &std::array::from_fn(|k| uv[f * 3 + k])) else { continue };
+        let d = mul(d, len(cross(sub(t[1], t[0]), sub(t[2], t[0]))).max(1e-12));
+        v.iter().for_each(|v| down[*v] = add(down[*v], d));
+    }
+    let ways: Vec<V3> = (0..all).flat_map(|f| {
+        let v: [usize; 3] = std::array::from_fn(|k| m.corner_verts[f * 3 + k] as usize);
+        let face = || { let [a, b, c] = v.map(|v| m.positions[v]); unit(cross(sub(b, a), sub(c, a))) };
+        if on(f) { v.map(|v| unit(down[v])) } else { normal.map_or_else(|| [face(); 3], |n| std::array::from_fn(|k| n[f * 3 + k])) }
+    }).collect();
+    let mut out = m.clone();
+    out.set_layer("normal", relay_mesh::Domain::Corner, relay_mesh::Data::V3(std::sync::Arc::new(ways)));
+    Some(out)
+}
+
 impl Sheaf<'_> {
     /// Its strips where they are: each corner's place and that in the picture, their material and how dense that is.
     #[allow(clippy::type_complexity)]

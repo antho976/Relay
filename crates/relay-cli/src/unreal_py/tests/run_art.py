@@ -140,7 +140,7 @@ class Texture2DArray(Asset):
 class Material(Asset):
     def __init__(self):
         Asset.__init__(self, used_with_skeletal_mesh=False, used_with_morph_targets=False, used_with_instanced_static_meshes=False, used_with_nanite=False,
-                       blend_mode="BLEND_OPAQUE", shading_model="MSM_DEFAULT_LIT", two_sided=False, translucency_lighting_mode=None, translucency_pass=None, refraction_method=None, tangent_space_normal=True, is_sky=False, max_world_position_offset_displacement=0.0)
+                       blend_mode="BLEND_OPAQUE", shading_model="MSM_DEFAULT_LIT", two_sided=False, dither_opacity_mask=False, opacity_mask_clip_value=0.3333, translucency_lighting_mode=None, translucency_pass=None, refraction_method=None, tangent_space_normal=True, is_sky=False, max_world_position_offset_displacement=0.0)
         self.pins, self.nodes, self.use_material_attributes = {}, [], False
 
 
@@ -691,7 +691,7 @@ fake.__dict__.update(
     **nodes(MaterialExpressionTextureCoordinate=(), MaterialExpressionMultiply=("const_a", "const_b"), MaterialExpressionDivide=("const_a", "const_b"), MaterialExpressionMax=("const_a", "const_b"), MaterialExpressionPower=("const_exponent",),
             MaterialExpressionScalarParameter=("parameter_name", "default_value"), MaterialExpressionVectorParameter=("parameter_name", "default_value"), MaterialExpressionTextureSampleParameter2D=("parameter_name", "texture", "sampler_type"),
             MaterialExpressionLinearInterpolate=("const_a", "const_b", "const_alpha"), MaterialExpressionCustom=("code", "inputs", "output_type", "description"), MaterialExpressionSceneDepth=(), MaterialExpressionLandscapeLayerBlend=("layers",),
-            MaterialExpressionConstant=("r",), MaterialExpressionConstant2Vector=("r", "g"), MaterialExpressionSubtract=("const_a", "const_b"), MaterialExpressionAppendVector=(), MaterialExpressionMakeMaterialAttributes=(), MaterialExpressionFresnel=("exponent", "base_reflect_fraction"), MaterialExpressionOneMinus=(), MaterialExpressionThinTranslucentMaterialOutput=(), MaterialExpressionDDX=(), MaterialExpressionDDY=(), MaterialExpressionAdd=("const_a", "const_b"),
+            MaterialExpressionConstant=("r",), MaterialExpressionConstant2Vector=("r", "g"), MaterialExpressionSubtract=("const_a", "const_b"), MaterialExpressionAppendVector=(), MaterialExpressionMakeMaterialAttributes=(), MaterialExpressionFresnel=("exponent", "base_reflect_fraction"), MaterialExpressionOneMinus=(), MaterialExpressionSquareRoot=(), MaterialExpressionSaturate=(), MaterialExpressionThinTranslucentMaterialOutput=(), MaterialExpressionDDX=(), MaterialExpressionDDY=(), MaterialExpressionAdd=("const_a", "const_b"),
             MaterialExpressionTextureObjectParameter=("parameter_name", "texture", "sampler_type"), MaterialExpressionComponentMask=("r", "g", "b", "a"), MaterialExpressionStaticSwitchParameter=("parameter_name", "default_value"),
             MaterialExpressionClamp=("min_default", "max_default")),
     load_module=lambda name: None, Vector=newer.Vector, Quat=newer.Quat, Rotator=newer.Rotator, Transform=newer.Transform, IntPoint=newer.IntPoint, ScopedEditorTransaction=newer.ScopedEditorTransaction,
@@ -873,7 +873,7 @@ for version in (8, 9):
     # Of hair the normal is which way it runs, tipped by which hair it is; wet, it shines more and lets less through.
     hair, runs = world["/Game/Relay/M_Art_Hair"], None
     runs = hair.pins["MP_NORMAL"][0] if version >= 9 else hair.pins["MP_MATERIAL_ATTRIBUTES"][0].fed["Normal"]
-    check((hair.shading_model, hair.two_sided, sorted(runs.fed)) == ("MSM_HAIR", True, ["A", "B"]) and near([ours("Hair").values[k] for k in ("Shine", "Through")], [0.65, 0.425]), "hair is shaded as hair: %s" % ours("Hair").values)
+    check((hair.shading_model, hair.two_sided, hair.dither_opacity_mask, sorted(runs.fed)) == ("MSM_HAIR", True, True, ["A", "B"]) and near([ours("Hair").values[k] for k in ("Shine", "Through", "Apart")], [0.65, 0.425, 5.0]), "hair is shaded as hair: %s" % ours("Hair").values)
     # 5.8 has no name for the pins of a coat: there they go in with all the others, as one bundle.
     coat = world["/Game/Relay/M_Art_Coat"].pins
     bundle = coat.get("MP_MATERIAL_ATTRIBUTES", (None,))[0]

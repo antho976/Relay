@@ -315,6 +315,35 @@ fn a_picture_shows_strands_where_it_is_near_enough() {
     assert_eq!(strands(serde_json::json!([{"of": "H", "cards": true}]), near), None);
 }
 
+/// What a game gets looks as the strands do from the same place: as light, of the same colour, over as much of the picture.
+#[test]
+fn strips_are_as_light_as_the_strands_they_stand_for() {
+    let s = relay_art::service::Service::new(Default::default());
+    let root = room::Room::new("strips-light");
+    let one = |name: &str, hair: &str| format!("f = Figure(\"{name}\")\nf.human(tris=9000)\n{hair}\nf.done()\n");
+    std::fs::write(root.join("a.star"), one("Bald", "") + &one("Long", "f.hair(\"long\", \"blonde\", wisps=0)") + &one("Curls", "f.hair(\"curly\", \"brown\", wisps=0)")).unwrap();
+    let drawn = |of: &str, cards: bool| -> Vec<[f32; 3]> {
+        let v = s.handle(&serde_json::json!({"op": "render", "root": &*root, "path": "a.star", "of": [{"of": of, "cards": cards}], "camera": {"on": "head", "near": 0.3, "turn": 25}, "size": 130, "samples": 24, "gpu": false, "out": "t.png", "tone": "plain"}));
+        assert_eq!(v["ok"], true, "{v}");
+        let mut r = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(root.join("t.png")).unwrap())).read_info().unwrap();
+        let mut px = vec![0; r.output_buffer_size().unwrap()];
+        let i = r.next_frame(&mut px).unwrap();
+        px[..i.buffer_size()].chunks_exact(i.color_type.samples()).map(|p| std::array::from_fn(|k| (p[k] as f32 / 255.).powf(2.2))).collect()
+    };
+    let bald = drawn("Bald", false);
+    for of in ["Long", "Curls"] {
+        let [a, b] = [false, true].map(|cards| drawn(of, cards));
+        let on = |x: &[[f32; 3]]| -> Vec<bool> { x.iter().zip(&bald).map(|(x, z)| (0..3).any(|k| (x[k] - z[k]).abs() > 0.02)).collect() };
+        let (p, q) = (on(&a), on(&b));
+        let cover = q.iter().filter(|x| **x).count() as f32 / p.iter().filter(|x| **x).count() as f32;
+        let mean = |x: &[[f32; 3]]| -> [f32; 3] { std::array::from_fn(|k| x.iter().zip(p.iter().zip(&q)).filter(|(_, (p, q))| **p && **q).map(|(x, _)| x[k]).sum::<f32>()) };
+        let (m, n) = (mean(&a), mean(&b));
+        let each: [f32; 3] = std::array::from_fn(|k| n[k] / m[k]);
+        eprintln!("{of}: {each:?} of the strands' light, {cover} of their place");
+        assert!(each.iter().all(|x| (0.85..1.15).contains(x)) && (0.92..1.12).contains(&cover), "{of}: {each:?} of the strands' light, {cover} of their place");
+    }
+}
+
 #[test]
 fn a_colour_may_be_a_word_for_hair() {
     let color = |c: &str| head(&format!("f.groom(\"bob\", {c}, thick=.1)")).grooms.iter().find(|g| g.kind == "bob").unwrap().look.color;

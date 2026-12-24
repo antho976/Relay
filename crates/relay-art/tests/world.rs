@@ -46,15 +46,28 @@ fn every_kind_there_is_comes_out_sound() {
     for k in ["slate", "shingle", "clay"] { src += &format!("one('rf_{k}', world.roof('{k}', length = 2, span = 2, age = .5))\n") }
     for k in ["flagstone", "cobble", "planks"] { src += &format!("one('fl_{k}', world.floor('{k}', length = 2))\n") }
     for k in ["picket", "rail", "iron"] { src += &format!("one('fc_{k}', world.fence('{k}', age = .6))\n") }
-    for k in ["barrel", "crate", "chest", "bucket", "book", "ladder"] { src += &format!("one('p_{k}', world.prop('{k}'))\none('p_{k}_old', world.prop('{k}', age = 1, seed = 7))\n") }
+    for k in ["barrel", "crate", "chest", "bucket", "book", "ladder", "sack", "cart"] { src += &format!("one('p_{k}', world.prop('{k}'))\none('p_{k}_old', world.prop('{k}', age = 1, seed = 7))\n") }
     for k in ["wine", "potion", "flask", "jug"] { src += &format!("one('p_{k}', world.prop('bottle', style = '{k}'))\n") }
     for k in ["jar", "amphora", "bowl", "vase", "urn"] { src += &format!("one('p_{k}', world.prop('pot', style = '{k}'))\n") }
-    for k in ["grass", "reed", "fern", "roots", "stump", "mushroom", "crystal", "flowers", "moss", "vines", "rootfall"] { src += &format!("one('g_{k}', world.plant('{k}'))\n") }
+    for k in ["grass", "reed", "fern", "roots", "stump", "mushroom", "crystal", "flowers", "moss", "vines", "rootfall", "meadow", "litter", "log", "snag"] { src += &format!("one('g_{k}', world.plant('{k}'))\n") }
     for k in ["oak", "birch", "maple", "poplar", "willow", "pine", "spruce", "palm", "dead", "bush", "umbrella", "cloud", "giant"] { src += &format!("one('t_{k}', world.tree('{k}', height = 4))\n") }
+    src += "one('goods', world.goods())\none('t_heart', world.tree('giant', height = 40, heart = .7))\n";
     src += "one('arch', world.arch())\none('arch_old', world.arch(age = .9))\n";
     let out = build(&src);
     assert!(out.len() > 70);
     for o in &out { assert!(o.built.report.triangles > 20 && o.built.report.flipped_edges == 0, "{}: {:?}", o.name, o.built.report) }
+    // A tree is as high as it was asked, and with no word on triangles never more than an asset may be.
+    for o in out.iter().filter(|o| o.name.starts_with("t_") && o.name != "t_heart") {
+        let r = &o.built.report;
+        assert!((r.bbox_max[2] - 4.).abs() < 0.32 && r.triangles <= 110_000, "{}: {:?}", o.name, r);
+    }
+}
+
+#[test]
+fn a_tree_has_no_more_triangles_than_are_said() {
+    let tris = |more: &str| one(&format!("world.tree('oak', height = 14, seed = 2{more})"), "collide = 'none'").report.triangles;
+    let (none, few, many) = (tris(""), tris(", tris = 30000"), tris(", tris = 400000"));
+    assert!((60_000..=110_000).contains(&none) && (18_000..=30_000).contains(&few) && (200_000..=400_000).contains(&many), "{none} by itself, {few} of 30000, {many} of 400000");
 }
 
 #[test]

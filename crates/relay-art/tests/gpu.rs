@@ -9,7 +9,7 @@ use relay_art::render::eye::{Eye, View};
 use relay_art::fx::{FxAsk, Glows, Here, Now};
 use relay_art::groom::{Look, Strands};
 use relay_art::render::gpu;
-use relay_art::render::hair::{Comb, Sheaf, Tress};
+use relay_art::render::hair::{combed, Comb, Sheaf, Tress};
 use relay_art::render::light::{Gobo, Light, Sky, Window, World};
 use relay_art::render::material::{Holes, Laid, Material, Picture, Strips};
 use relay_art::render::mood::{Hangs, Mote};
@@ -336,8 +336,8 @@ fn hair_is_the_same() {
     let (paper, b) = (slab(0.6, -0.25), ball([0.; 3], 0.1));
     // As strips with pictures: holes between their hairs, which go to and fro on them.
     let (drawn, goes) = (picture(|u, v| [0.7 + 0.2 * v, 0.6, 0.45, if (u * 23.).sin() > -0.4 { 0.9 } else { 0.1 }]), picture(|u, v| [0.4 + 0.6 * u, 0.5, 0.5 + 0.45 * (v * 19.).sin(), 1.]));
-    let fall = strips();
-    let of_strips = [Material { color_map: Some(drawn.into()), orm_map: Some(goes.into()), holes: Holes::Blend, over: 0.25, strips: Some(Strips { dense: 4., shine: 1., wet: 0., thin: 0.5, kind: None }), ..Default::default() }.ready()];
+    let of_strips = [Material { color_map: Some(Laid::plain(drawn, 1.)), orm_map: Some(Laid::plain(goes, 1.)), holes: Holes::Blend, over: 0.25, strips: Some(Strips { dense: 4., shine: 1., wet: 0., thin: 0.5, kind: None }), ..Default::default() }.ready()];
+    let fall = combed(&strips(), &of_strips).unwrap();
     for (what, world) in [("strips of hair", sky()), ("strips under an even sky", World::even([0.7, 0.8, 1.]))] {
         let skin = [Material { soft: 0.004, color: [0.9, 0.6, 0.5], rough: 0.4, ..Default::default() }.ready()];
         let things = vec![Thing { mesh: &b, mats: &skin, xf: Xf::IDENTITY, seen: true, subject: true, many: &[] }, Thing { mesh: &fall, mats: &of_strips, xf: Xf::IDENTITY, seen: true, subject: true, many: &[] }];

@@ -383,7 +383,7 @@ fn meet(m: Met, broad: f32) {
     var nb = face;
     var nc = face;
     if geos[geo].normal != NONE {
-        let n = ways_now(m.inst, m.face, k);
+        let n = ways_now(m.inst, m.face, k, false);
         na = select(face, n.a, dot(n.a, face) > 0.02);
         nb = select(face, n.b, dot(n.b, face) > 0.02);
         nc = select(face, n.c, dot(n.c, face) > 0.02);
@@ -439,15 +439,17 @@ fn meet(m: Met, broad: f32) {
 }
 
 /// The ways its corners face, in the world, at the path's moment.
-fn ways_now(inst: u32, face: u32, k: vec3u) -> Tri {
+/// `runs`: they say which way hair goes on a strip, not which way that faces.
+fn ways_now(inst: u32, face: u32, k: vec3u, runs: bool) -> Tri {
     if !GOING || (insts[inst].id.w >> 8u) == 0u { return ways_by(inst, insts[inst].m0.xyz, insts[inst].m1.xyz, insts[inst].m2.xyz, geos[insts[inst].id.x].normal, k); }
     let m = moment_now();
-    return between(ways_then(inst, k, u32(m.x)), ways_then(inst, k, u32(m.x) + 1u), m.y);
+    return between(ways_then(inst, k, u32(m.x), runs), ways_then(inst, k, u32(m.x) + 1u, runs), m.y);
 }
 
-fn ways_then(inst: u32, k: vec3u, moment: u32) -> Tri {
+fn ways_then(inst: u32, k: vec3u, moment: u32, runs: bool) -> Tri {
     let at = moment_of(insts[inst].id.w >> 8u, moment);
     let w = ways_by(inst, heap3(at), heap3(at + 4u), heap3(at + 8u), heap[at + 13u], k);
+    if runs { return w; }
     let c = tri_then(inst, k, moment);
     let n = unit(cross(c.b - c.a, c.c - c.a));
     return Tri(select(n, w.a, dot(w.a, n) > 0.02), select(n, w.b, dot(w.b, n) > 0.02), select(n, w.c, dot(w.c, n) > 0.02));
@@ -606,25 +608,18 @@ fn strip_at(m: Met, d: vec3f) -> Shade {
     let w = 1. - m.u - m.v;
     let uv = uvs.a * w + uvs.b * m.u + uvs.c * m.v;
     let got = made_of(m.mat, uv, vec3f(1.), 1.5, 0., FAR);
-    let face = unit(cross(e1, e2));
-    var n = face;
-    if geos[geo].normal != NONE {
-        let q = ways_now(m.inst, m.face, k);
-        n = unit(select(face, q.a, dot(q.a, face) > 0.02) * w + select(face, q.b, dot(q.b, face) > 0.02) * m.u + select(face, q.c, dot(q.c, face) > 0.02) * m.v);
-    }
+    let q = ways_now(m.inst, m.face, k, true);
+    let down = unit(q.a * w + q.b * m.u + q.c * m.v);
     let d1 = uvs.b - uvs.a;
     let d2 = uvs.c - uvs.a;
     let det = d1.x * d2.y - d2.x * d1.y;
-    var way = vec3f(0., 0., -1.);
-    if abs(det) > 1e-20 {
-        // Its picture's way across, and down it from the root on.
-        let a = unit((e1 * d2.y - e2 * d1.y) * sign(det));
-        let b = unit((e1 * d2.x - e2 * d1.x) * sign(det));
-        var x = 0.;
-        if mats[m.mat].pics.y != NONE { x = clamp(pic(mats[m.mat].pics.y, uv, false).z * 2. - 1., -1., 1.); }
-        way = a * x + b * sqrt(1. - x * x);
-    }
-    way = unit(way - n * dot(way, n));
+    // Its picture's way across.
+    var a = vec3f(0.);
+    if abs(det) > 1e-20 { a = unit((e1 * d2.y - e2 * d1.y) * sign(det)); }
+    a = unit(a - down * dot(a, down));
+    var x = 0.;
+    if mats[m.mat].pics.y != NONE { x = clamp(pic(mats[m.mat].pics.y, uv, false).z * 2. - 1., -1., 1.); }
+    let way = unit(a * x + down * sqrt(1. - x * x));
     lies(hair_at(2u) + mats[m.mat].strips * KIND, clamp(got.s.color, vec3f(0.003), vec3f(0.95)), way, clamp(one() * 2. - 1., -0.999, 0.999), PAINTED, tri.a + e1 * m.u + e2 * m.v, d);
     return Shade(got.s.color, emits(m.mat, uv));
 }
@@ -934,7 +929,7 @@ fn step() {
         let w = 1. - hit.u - hit.v;
         var n = unit(cross(tri.b - tri.a, tri.c - tri.a));
         if geos[insts[hit.inst].id.x].normal != NONE {
-            let q = ways_now(hit.inst, hit.face, k);
+            let q = ways_now(hit.inst, hit.face, k, false);
             let face = n;
             n = unit(select(face, q.a, dot(q.a, face) > 0.02) * w + select(face, q.b, dot(q.b, face) > 0.02) * hit.u + select(face, q.c, dot(q.c, face) > 0.02) * hit.v);
         }

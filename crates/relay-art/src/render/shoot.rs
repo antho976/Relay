@@ -64,6 +64,10 @@ pub struct Film {
     pub late: bool,
     /// Of every pixel so far: samples, error squared, and how many they are.
     sums: [f64; 3],
+    /// Seconds of all threads that went on what the eye met: of each material's place in the scene, nothing first.
+    pub spent: Vec<f64>,
+    /// Seconds by the clock spent on paths, and on cleaning.
+    pub took: [f64; 2],
 }
 
 #[derive(Clone, Copy, Default)]
@@ -94,6 +98,8 @@ struct Tile {
     wide: usize,
     px: Vec<Sum>,
     error: f32,
+    /// Seconds by what the eye met.
+    spent: Vec<(u32, f64)>,
 }
 
 #[inline]
@@ -144,6 +150,8 @@ impl Tile {
         let ([w, h], moves) = (shot.size.map(|s| s as f32), scene.moves() || eye.goes.is_some());
         for (i, s) in self.px.iter_mut().enumerate() {
             let (x, y) = ((self.x + i % self.wide) as u32, (self.y + i / self.wide) as u32);
+            if s.n >= s.want { continue }
+            let (from, mut of) = (Instant::now(), 0);
             for k in s.n..s.want {
                 let mut r = Sampler::new(x, y, shot.seed, k);
                 if moves {
@@ -154,9 +162,12 @@ impl Tile {
                 let (o, d) = eye.ray_at(px, py, r.when, || r.two());
                 let got = if scene.glows.is_some() && eye.lens > 0. { scene.path_by(o, d, eye.ray_at(px, py, r.when, || [0.; 2]), &shot.rules, &mut r) } else { scene.path(o, d, &shot.rules, &mut r) };
                 if got.hair != [0.; 3] { let [a, b] = eye.along(got.hair, d); s.hair = [s.hair[0] + a, s.hair[1] + b] }
+                of = got.of;
                 s.add(got, shot.exposure);
             }
             s.n = s.want;
+            let went = from.elapsed().as_secs_f64();
+            match self.spent.iter_mut().find(|x| x.0 == of) { Some(x) => x.1 += went, None => self.spent.push((of, went)) }
         }
         // One pixel's own guess at its noise is itself noisy: those round it have their say.
         let high = self.px.len() / self.wide;
@@ -293,7 +304,9 @@ pub fn by_bands(scene: &Scene, eye: &Eye, shot: &Shot, glow: bool, rows: usize) 
             let now = Instant::now();
             now + u.saturating_duration_since(now).mul_f64((next - end) as f64 / (h - end) as f64)
         });
+        let begun = Instant::now();
         raw.sample(scene, eye, shot, next - end, until);
+        raw.took[0] += begun.elapsed().as_secs_f64();
         end = next;
         let done = out.size[1];
         let sure = if end == h { h } else if shot.clean { end.saturating_sub(MARGIN) } else { end };
@@ -301,7 +314,9 @@ pub fn by_bands(scene: &Scene, eye: &Eye, shot: &Shot, glow: bool, rows: usize) 
             continue;
         }
         let part = done - from..sure - from;
+        let begun = Instant::now();
         let clean = shot.clean.then(|| raw.cleaned());
+        raw.took[1] += begun.elapsed().as_secs_f64();
         let (light, clear, shade) = clean.as_ref().map_or((&raw.light, &raw.clear, &raw.shade), |c| (&c.0, &c.1, &c.2));
         let px = part.start * w..part.end * w;
         out.light.extend_from_slice(&light[px.clone()]);
@@ -342,7 +357,7 @@ impl Film {
     pub(super) fn empty(wide: usize) -> Film {
         Film {
             size: [wide, 0], light: Vec::new(), spread: Vec::new(), clear: Vec::new(), subject: Vec::new(), shade: Vec::new(), doubt: Vec::new(), color: Vec::new(), normal: Vec::new(), dull: Vec::new(), hair: Vec::new(), glow: Vec::new(), unsure: Vec::new(), air: Vec::new(), veil: Vec::new(),
-            mean: 0., top: 0, noise: 0., worst: (0., [0, 0]), done: true, late: false, sums: [0.; 3],
+            mean: 0., top: 0, noise: 0., worst: (0., [0, 0]), done: true, late: false, sums: [0.; 3], spent: Vec::new(), took: [0.; 2],
         }
     }
 
@@ -375,7 +390,7 @@ impl Film {
         let mut tiles: Vec<Tile> = (0..rows.div_ceil(TILE) * across).map(|i| {
             let (x, y) = (i % across * TILE, i / across * TILE);
             let (wide, high) = (TILE.min(w - x), TILE.min(rows - y));
-            Tile { x, y: top + y, wide, px: vec![Sum { want: most.min(FIRST), ..Default::default() }; wide * high], error: 1. }
+            Tile { x, y: top + y, wide, px: vec![Sum { want: most.min(FIRST), ..Default::default() }; wide * high], error: 1., spent: Vec::new() }
         }).collect();
         let mut first = true;
         while tiles.iter().any(|t| t.error > 0.) {
@@ -408,6 +423,10 @@ impl Film {
         self.air.resize(old + n, [0.; 3]);
         self.veil.resize(old + n, 1.);
         for t in tiles {
+            for (of, went) in &t.spent {
+                if self.spent.len() <= *of as usize { self.spent.resize(*of as usize + 1, 0.) }
+                self.spent[*of as usize] += went;
+            }
             // The worst quarter of a tile speaks for it: a speck in a corner is not lost in the rest.
             let high = t.px.len() / t.wide;
             let mut part = [(0f32, 0f32); 4];
