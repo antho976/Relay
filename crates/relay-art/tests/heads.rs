@@ -1,0 +1,205 @@
+//! Heads made from the cage: joined to their bodies without a gap, lids that slide over the eye,
+//! sliders that do what they say, paint that lies where the face's parts are, the same each time.
+
+use relay_art::engine::Engine;
+use relay_art::rig::human::{build::HumanRecipe, bust, face};
+use relay_art::rig::Figure;
+use relay_art::tex::{paint::pixels, visage::LAYERS, Kind};
+use relay_mesh::math::{add, len, mul, sub, V3};
+use std::collections::HashMap;
+use std::sync::Arc;
+
+fn made(text: &str) -> Arc<Figure> {
+    let e = Engine::default();
+    let r = e.recipe("t.star", text).unwrap_or_else(|e| panic!("{e}"));
+    e.figures(None, &r, &[]).unwrap_or_else(|e| panic!("{e}")).remove(0).figure.clone()
+}
+
+fn mat(f: &Figure, n: &str) -> u32 {
+    f.mats.iter().position(|m| m == n).unwrap_or_else(|| panic!("no {n} among {:?}", f.mats)) as u32
+}
+
+/// The cage is whole: open only where the eye, the mouth's bag and the neck are, all of it smooth.
+#[test]
+fn the_cage_is_whole() {
+    let b = bust::base();
+    assert!(b.on.len() > 600 && b.on.len() == b.of.len() && b.still.len() == b.over.len());
+    // The smooth surface goes through the points that were written.
+    let most = b.on.iter().zip(&b.still).map(|(a, b)| len(sub(*a, *b))).fold(0f32, f32::max);
+    assert!(most < 0.05, "{most}");
+    // Points in the middle stay there.
+    assert!(b.nets.0.last().unwrap().mid.iter().zip(&b.still).all(|(m, p)| !m || p[0] == 0.));
+}
+
+/// Head and body are one skin: no edge round the neck is one triangle's alone.
+#[test]
+fn head_and_body_are_one_skin() {
+    for (kind, more, flesh) in [("human", "", ""), ("dwarf", "", ""), ("goblin", "", ""), ("giant", "", ""), ("elf", "", ""), ("child", "", ""), ("human", ", weight=1.6, age=50", ""), ("human", ", masc=.1", "f.fat(['chins', 'jowls', 'neck'], much=.8)\n")] {
+        let f = made(&format!("f = Figure('SK_A')\nf.human('{kind}', tris=12000{more})\n{flesh}"));
+        let (head, skin) = (mat(&f, "Head"), mat(&f, "Skin"));
+        // Points that lie at the same place are one, whatever the pictures cut apart.
+        let mut at: HashMap<[u32; 3], u32> = HashMap::new();
+        let id: Vec<u32> = f.mesh.positions.iter().map(|p| { let n = at.len() as u32; *at.entry(p.map(|x| (x + 0.).to_bits())).or_insert(n) }).collect();
+        let mut edges: HashMap<(u32, u32), (u32, V3)> = HashMap::new();
+        for (t, m) in f.mesh.tris().zip(f.mesh.u32s("mat").unwrap()).filter(|x| *x.1 == head || *x.1 == skin) {
+            let _ = m;
+            for k in 0..3 {
+                let (a, b) = (t[k], t[(k + 1) % 3]);
+                let (i, j) = (id[a as usize], id[b as usize]);
+                let e = edges.entry((i.min(j), i.max(j))).or_insert((0, mul(add(f.mesh.positions[a as usize], f.mesh.positions[b as usize]), 0.5)));
+                e.0 += 1;
+            }
+        }
+        let neck = f.joint("neck_01").map(|j| relay_art::rig::globals(&f.joints, &f.rest())[j].t[2]).unwrap();
+        let chin = face(&HumanRecipe::of(kind).unwrap()).unwrap().chin[2];
+        let mut open: Vec<V3> = edges.values().filter(|(n, p)| *n == 1 && p[2] > neck - 0.05 && p[2] < chin).map(|e| e.1).collect();
+        open.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        assert!(open.is_empty(), "{kind}{more}: the neck has {} open edges, neck {neck}, chin {chin}: {:?}", open.len(), &open[..open.len().min(12)]);
+    }
+}
+
+/// A closing lid goes round the ball, half way too, and the eye is shut at the end.
+#[test]
+fn lids_slide_over_the_eye() {
+    let f = made("f = Figure('SK_A')\nf.human(tris=16000, face={'eye_size': .5})\nf.face('blink')\n");
+    let mut r = HumanRecipe::of("human").unwrap();
+    r.face[relay_art::rig::human::build::FACE.iter().position(|n| *n == "eye_size").unwrap()] = 0.5;
+    let e = face(&r).unwrap();
+    let head = mat(&f, "Head");
+    let own: std::collections::BTreeSet<u32> = f.mesh.tris().zip(f.mesh.u32s("mat").unwrap()).filter(|x| *x.1 == head).flat_map(|x| x.0).collect();
+    let off = |p: V3| len(sub([p[0].abs(), p[1], p[2]], e.eye)) / e.ball;
+    // Its outer skin never lets the ball through, half way too.
+    let lid = f.mesh.f32s(LAYERS[4]).expect("a head says how far each point is over its lids");
+    for by in [0.25, 0.5, 0.75, 1.] {
+        let at = f.posed(&f.rest(), &[by]);
+        let (worst, v) = own.iter().filter(|v| (0.3..2.).contains(&(lid[**v as usize] % 10.))).map(|v| (off(at[*v as usize]), *v)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+        assert!(worst > 0.985, "at {by} the lid is {worst} balls from the eye's middle where it is {} over the lid", lid[v as usize]);
+    }
+    // The opening over the pupil, by the lids' own edges.
+    let gap = |at: &[V3]| {
+        let near: Vec<f32> = own.iter().filter(|v| (0.2..0.45).contains(&lid[**v as usize])).map(|v| at[*v as usize]).filter(|p| (p[0].abs() - e.eye[0]).abs() < 0.35 * e.ball).map(|p| p[2] - e.eye[2]).collect();
+        let (up, low) = (near.iter().copied().filter(|z| *z > -0.3 * e.ball).fold(f32::MIN, f32::max), near.iter().copied().fold(f32::MAX, f32::min));
+        up - low
+    };
+    let (open, shut) = (gap(&f.mesh.positions), gap(&f.posed(&f.rest(), &[1.])));
+    assert!(open > 0.5 * e.ball && shut < 0.3 * open, "{open} open, {shut} shut");
+}
+
+/// Sliders do to a face what their names say.
+#[test]
+fn sliders_do_what_they_say() {
+    let at = |n: &str, v: f64| { let mut r = HumanRecipe::of("human").unwrap(); r.face[relay_art::rig::human::build::FACE.iter().position(|x| *x == n).unwrap()] = v; let f = face(&r).unwrap(); let cm = f.cm; (f, cm) };
+    let more = |n: &str, of: &dyn Fn(&relay_art::rig::human::head::Face) -> f32| { let ((a, cm), (b, _)) = (at(n, -1.), at(n, 1.)); (of(&b) - of(&a)) / cm };
+    assert!(more("eye_size", &|f| f.ball) > 0.5);
+    assert!(more("eye_wide", &|f| f.eye[0]) > 0.4);
+    assert!(more("mouth_wide", &|f| f.mouth[0][0]) > 0.6);
+    assert!(more("lips", &|f| (f.lips[0] + f.lips[1]) * f.cm) > 0.6);
+    assert!(more("nose_long", &|f| -f.nose[1]) > 0.8);
+    assert!(more("nose_wide", &|f| f.nose_wide * f.cm) > 0.3);
+    assert!(more("eye_open", &|f| (f.open[0] + f.open[1]) * f.lid) > 0.3);
+    assert!(more("ears", &|f| f.ear_size * f.cm) > 0.4);
+    assert!(more("chin", &|f| -f.chin[1]) > 0.5);
+}
+
+/// Lips, brows and lids are painted where they are on whoever's face it is.
+#[test]
+fn a_face_is_painted_where_its_parts_are() {
+    let f = made("f = Figure('SK_A')\nf.human(tris=9000, masc=.9, age=30, face={'mouth_wide': .8, 'eye_wide': .6})\nf.texture(tex.body(f, skin='#d8a88a', lips='#a01020', brows='#100804', stubble=0, scalp=0), size=1024)\n");
+    let uv = f.mesh.v2s("uv").unwrap();
+    let (side, png) = pixels(f.maps.as_ref().unwrap().get(Kind::Color).unwrap()).unwrap();
+    let marks = LAYERS.map(|n| f.mesh.f32s(n).unwrap());
+    // The mean colour of the triangles whose middle is somewhere on the usual head.
+    let mean = |is: &dyn Fn([f32; 6]) -> bool| -> [f32; 3] {
+        let (mut sum, mut n) = ([0f32; 3], 0f32);
+        for (t, v) in f.mesh.tris().enumerate() {
+            if !is(marks.map(|m| v.iter().map(|v| m[*v as usize]).sum::<f32>() / 3.)) { continue }
+            let q = [0, 1].map(|k| (0..3).map(|c| uv[t * 3 + c][k]).sum::<f32>() / 3.);
+            let i = (((1. - q[1]) * side as f32) as usize).min(side - 1) * side + ((q[0] * side as f32) as usize).min(side - 1);
+            (0..3).for_each(|k| sum[k] += png[i][k] as f32 / 255.);
+            n += 1.;
+        }
+        assert!(n > 3., "{n}");
+        sum.map(|x| x / n)
+    };
+    let lip = mean(&|q| q[3] > 0.2 && q[3] < 0.75);
+    let cheek = mean(&|q| (q[0].abs() - 4.5).abs() < 1.2 && (q[2] + 4.5).abs() < 1.2 && q[1] < -5.);
+    let brow = mean(&|q| (q[0].abs() - 3.).abs() < 0.9 && (q[2] - 1.95).abs() < 0.16 && q[1] < -7.);
+    assert!(lip[0] - lip[1] > cheek[0] - cheek[1] + 0.1, "lips {lip:?}, cheek {cheek:?}");
+    // The skin is shaded under a brow, and its hairs are strands of their own, rooted there.
+    assert!(brow[0] < cheek[0] * 0.97, "brow {brow:?}, cheek {cheek:?}");
+    assert!(f.grooms.iter().any(|g| g.kind == "brows" && g.roots.len() > 100), "it has brows");
+}
+
+/// The same recipe is the same head, to the last bit.
+#[test]
+fn a_head_is_the_same_each_time() {
+    let text = "f = Figure('SK_A')\nf.human(tris=9000, age=61, face={'lips': .4})\nf.face('smile')\nf.texture(tex.body(f, stubble=.5), size=512)\n";
+    let (a, b) = (made(text), made(text));
+    assert_eq!(a.mesh.positions, b.mesh.positions);
+    assert_eq!(a.morphs[0].moves, b.morphs[0].moves);
+    let of = |f: &Figure| f.maps.as_ref().unwrap().get(Kind::Color).map(|m| pixels(m).unwrap());
+    assert!(of(&a) == of(&b));
+}
+
+/// What a recipe melts into a head stands on it, lies on its skin all round, and moves with it.
+#[test]
+fn horns_stand_on_a_head() {
+    let of = |more: &str| made(&format!("f = Figure('SK_A')\nf.human(tris=12000)\n{more}f.face('brow_up')\n"));
+    let bare = of("");
+    let horned = of("f.cap('head+.055,-.055,.17', 'head+.09,-.07,.27', .014, .003, melt=.012, both=True)\n");
+    let top = |f: &Figure| f.mesh.bounds().unwrap().1[2];
+    assert!(top(&horned) > top(&bare) + 0.03, "{} {}", top(&horned), top(&bare));
+    // No more than it has to be, and nothing on the rest of it.
+    let more = horned.mesh.faces() as i64 - bare.mesh.faces() as i64;
+    assert!((20..4000).contains(&more), "{more}");
+    let r = HumanRecipe::of("human").unwrap();
+    let f = face(&r).unwrap();
+    let brow = |f2: &Figure| f2.mesh.positions.iter().filter(|p| len(sub(**p, f.p(0., -9., -9.))) < 3. * f.cm).count();
+    assert_eq!(brow(&bare), brow(&horned));
+    // Taken out of it, there is a hollow.
+    let hollow = of("f.egg('head+0,-.10,.20', .018, melt=.004, hollow=True)\n");
+    let front = |f2: &Figure| f2.mesh.positions.iter().filter(|p| p[0].abs() < 0.006 && (p[2] - f.p(0., 0., 7.4)[2]).abs() < 0.02).map(|p| p[1]).fold(f32::MAX, f32::min);
+    assert!(front(&hollow) >= front(&bare) - 1e-3);
+}
+
+/// Words and numbers of a recipe make somebody else of a body, and a wrong word is told.
+#[test]
+fn a_face_by_words_and_by_number() {
+    let shape = |more: &str| made(&format!("f = Figure('SK_A')\nf.human(tris=8000{more})\n"));
+    let far = |a: &Figure, b: &Figure| { let (p, q) = (a.mesh.bounds().unwrap(), b.mesh.bounds().unwrap()); len(sub(p.0, q.0)) + len(sub(p.1, q.1)) + (a.mesh.positions.len() as f32 - b.mesh.positions.len() as f32).abs() * 1e-3 };
+    let plain = shape("");
+    assert!(far(&plain, &shape(", face='old, gaunt, broken nose'")) > 1e-3 && far(&shape(", seed=1"), &shape(", seed=2")) > 1e-3);
+    // Numbers have the last say.
+    let e = Engine::default();
+    let one = |t: &str| serde_json::to_value(e.recipe("t.star", &format!("f = Figure('SK_A')\nf.human({t})\n")).unwrap().figures[0].human.as_ref().unwrap()).unwrap();
+    let at = |n: &str| relay_art::rig::human::build::FACE.iter().position(|x| *x == n).unwrap();
+    let h = one("face={'words': 'old, big nose', 'nose_long': -.5}, age=50");
+    assert_eq!((h["age"].as_f64(), h["face"][at("nose_long")].as_f64()), (Some(50.), Some(-0.5)));
+    assert!(h["face"][at("nose_wide")].as_f64().unwrap() > 0.4);
+    let wrong = |t: &str| e.recipe("t.star", &format!("f = Figure('SK_A')\nf.human({t})\n")).unwrap_err().to_string();
+    let said = wrong("face='gaunnt'");
+    assert!(said.contains("did you mean \"gaunt\"") && said.contains("t.star:2"), "{said}");
+    assert!(wrong("face=3").contains("a few words"));
+}
+
+/// A lash stands on its own lid, as a hair and in the strips of a game, in a large figure and in a small one.
+#[test]
+fn lashes_stay_at_their_own_eye() {
+    for (kind, tris) in [("human", 40000), ("human", 6000), ("dwarf", 12000), ("child", 9000)] {
+        let f = made(&format!("f = Figure('SK_A')\nf.human('{kind}', tris={tris}, masc=1)\nf.done()\n"));
+        let g = f.grooms.iter().find(|g| g.kind == "lashes").expect("it has lashes");
+        let s = g.strands(&g.posed(None, g.points()), 1);
+        assert!(s.which.len() > 300, "{kind} {tris}: {}", s.which.len());
+        let out = s.at.chunks_exact(s.n).map(|p| p.iter().map(|q| len(sub(*q, p[0]))).fold(0f32, f32::max) / g.cm).fold(0f32, f32::max);
+        assert!(out < 1.6, "{kind} {tris}: a lash goes {out} cm from where it grows");
+        assert!(s.at.chunks_exact(s.n).all(|p| p.iter().all(|q| (q[0] > 0.) == (p[0][0] > 0.))), "{kind} {tris}: a lash goes over to the other eye");
+        // Its strips and those of its brows.
+        let hair = f.mats.iter().position(|m| m.starts_with("M_") && m.ends_with("_Hair")).expect("strips") as u32;
+        let of = f.mesh.u32s("mat").unwrap();
+        let strips: Vec<[V3; 3]> = f.mesh.tris().enumerate().filter(|(t, _)| of[*t] == hair).map(|(_, v)| v.map(|v| f.mesh.positions[v as usize])).collect();
+        assert!(strips.len() > 100, "{kind} {tris}: {}", strips.len());
+        let long = strips.iter().map(|t| (0..3).map(|k| len(sub(t[k], t[(k + 1) % 3]))).fold(0f32, f32::max) / g.cm).fold(0f32, f32::max);
+        assert!(long < 2., "{kind} {tris}: a strip of brow or lash is {long} cm long");
+        assert!(strips.iter().all(|t| t.iter().all(|p| p[0] > 0.) || t.iter().all(|p| p[0] < 0.)), "{kind} {tris}: a strip goes over the nose");
+    }
+}

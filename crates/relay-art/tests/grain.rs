@@ -235,3 +235,17 @@ fn an_engine_gets_them_as_one_array() {
     let bad = Service::new(Engine::default()).handle(&json!({"op": "grain", "root": *d, "dir": "../out"}));
     assert!(bad["ok"] != true, "{bad}");
 }
+
+/// A ball is cut to be laid out, and every piece begins its tiles anew: long lines fade out there, where pores
+/// and threads hide the cut. The corners of a box are corners.
+#[test]
+fn long_lines_fade_where_a_smooth_side_was_cut() {
+    let gone = |shape: &str, tile: &str| {
+        let b = built(&format!("a = Asset('SM_T')\n{shape}\na.texture(mats={{'A': [tex.layer(color='#777777', grain='{tile}')]}}, size=512).done()"));
+        let px = grain::pixels(b.finished.maps.as_ref().unwrap().get(Kind::Grain).unwrap()).unwrap().1;
+        px.iter().filter(|p| p[0] & 63 != 0 && p[1] & 63 == 0 && p[3] == 1).count()
+    };
+    let (ball, plank) = ("a.add(solid.ball(.1, seg=48), 'A')", "a.box((.4, .1, .05), mat='A', bev=0)");
+    assert!(gone(ball, "oak") > 60 && gone(ball, "brushed") > 60, "{} and {}", gone(ball, "oak"), gone(ball, "brushed"));
+    assert_eq!([gone(ball, "leather"), gone(ball, "linen"), gone(plank, "oak")], [0; 3]);
+}

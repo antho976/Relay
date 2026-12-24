@@ -76,6 +76,7 @@ material("Rune", glow="#ff9a30", power=8)  # power: 1 is white paper in full lig
 like      cloth: veil gauze (seen through) silk satin velvet wool (a sheen) lace leaf (cut by the picture's alpha)
           clear: glass frosted water ice gem   light in it: skin wax marble jade pearl   coat: lacquer varnish   light: ember neon lamp
 leaves: foliage needles petals (light comes through them; each leaf its own shade)   through 0..1   other= the shade some of them have
+plain, for a part with no picture of its own: steel iron brass leather linen bakelite enamel ink wood feather
 sheer     0..1 seen through straight on, less from the side; light behind it shows in it. For cloth, never for glass.
 glass     1, with ior and depth (metres till it has its colour)      soft   metres light wanders under it: skin .004, wax .014
 sheen     0..1 bright at its edge, sheen_color     coat 0..1, coat_rough     cut .5: gone where alpha is less
@@ -103,7 +104,7 @@ material("Lace", like="lace")
 "##;
 
 /// Ready ones: what `like=` may be.
-pub const KINDS: &[&str] = &["veil", "gauze", "silk", "satin", "velvet", "wool", "lace", "leaf", "foliage", "needles", "petals", "glass", "frosted", "water", "ice", "gem", "skin", "wax", "marble", "jade", "lacquer", "varnish", "pearl", "ember", "neon", "lamp"];
+pub const KINDS: &[&str] = &["veil", "gauze", "silk", "satin", "velvet", "wool", "lace", "leaf", "foliage", "needles", "petals", "glass", "frosted", "water", "ice", "gem", "skin", "wax", "marble", "jade", "lacquer", "varnish", "pearl", "ember", "neon", "lamp", "steel", "iron", "brass", "leather", "linen", "bakelite", "enamel", "ink", "wood", "feather"];
 
 impl Stuff {
     pub fn like(kind: &str) -> Option<Stuff> {
@@ -133,6 +134,16 @@ impl Stuff {
             "lacquer" => Stuff { rough: Some(0.45), coat: 1., coat_rough: Some(0.03), ..s },
             "varnish" => Stuff { coat: 0.8, coat_rough: Some(0.12), ..s },
             "pearl" => Stuff { color: c(0.80, 0.76, 0.72), rough: Some(0.3), coat: 0.7, coat_rough: Some(0.08), sheen: 0.35, soft: 0.003, ..s },
+            "steel" => Stuff { color: c(0.56, 0.57, 0.58), rough: Some(0.28), metal: Some(1.), ..s },
+            "iron" => Stuff { color: c(0.30, 0.29, 0.28), rough: Some(0.5), metal: Some(1.), ..s },
+            "brass" => Stuff { color: c(0.78, 0.56, 0.24), rough: Some(0.3), metal: Some(1.), ..s },
+            "leather" => Stuff { color: c(0.085, 0.040, 0.018), rough: Some(0.55), ..s },
+            "linen" => Stuff { color: c(0.62, 0.54, 0.40), rough: Some(0.9), ..s },
+            "bakelite" => Stuff { color: c(0.016, 0.011, 0.009), rough: Some(0.32), ..s },
+            "enamel" => Stuff { color: c(0.70, 0.64, 0.49), rough: Some(0.45), ..s },
+            "ink" => Stuff { color: c(0.012, 0.011, 0.010), rough: Some(0.6), ..s },
+            "wood" => Stuff { color: c(0.30, 0.17, 0.08), rough: Some(0.6), ..s },
+            "feather" => Stuff { color: c(0.55, 0.51, 0.44), rough: Some(0.8), through: 0.2, two_sided: Some(true), ..s },
             "ember" => Stuff { color: c(0.03, 0.02, 0.02), rough: Some(0.9), glow: c(1., 0.19, 0.02), power: Some(6.), ..s },
             "neon" => Stuff { color: c(0.05, 0.05, 0.05), rough: Some(0.3), glow: c(0.1, 0.7, 1.), power: Some(14.), ..s },
             "lamp" => Stuff { color: c(0.8, 0.8, 0.8), rough: Some(0.6), glow: c(1., 0.72, 0.42), power: Some(10.), ..s },
@@ -331,6 +342,12 @@ pub fn settle(r: &mut Recipe, all: Vec<Stuff>) -> Result<(), (Span, String)> {
         let hung: Vec<&String> = f.hung.iter().map(|h| &h.mat).collect();
         let text = serde_json::to_string(f).unwrap_or_default() + &serde_json::to_string(&hung).unwrap_or_default();
         f.stuffs = give(&text, &mut f.texture)?;
+        // A wing's skin is thin: light behind it shows in it, unless something else is said of it.
+        if f.beast.as_ref().is_some_and(|b| b.winged()) && !f.stuffs.iter().any(|s| s.name == "Membrane") {
+            let web = Stuff { name: "Membrane".into(), rough: Some(0.55), ..Stuff::like("leaf").unwrap_or_default() };
+            // In a set with others, as told, it is as they are.
+            if f.texture.as_mut().is_none_or(|t| fit(t, &web).is_ok()) { f.stuffs.push(web) }
+        }
         // A chain hangs apart and is not in the pictures: it is of the gold the rest of her gold is painted as.
         for m in hung {
             if !f.stuffs.iter().any(|s| s.name == *m) {
@@ -505,6 +522,8 @@ pub fn over(said: &Value, painted: Value) -> Value {
     }
     let mut out = said.clone();
     let there = &said["pbrMetallicRoughness"]["baseColorFactor"][3];
+    // Hair is no metal, and says in that channel which hair is which.
+    let hair = said["extras"]["relay"]["hair"].is_object();
     for (k, v) in painted.as_object().into_iter().flatten() {
         // Each says its own: this one how light goes through it, that one its fine tiles.
         if let (true, Some(more), true) = (k == "extras", v.as_object(), out[k].is_object()) {
@@ -516,6 +535,7 @@ pub fn over(said: &Value, painted: Value) -> Value {
     if there.as_f64().is_some_and(|a| a < 1.) {
         out["pbrMetallicRoughness"]["baseColorFactor"] = json!([1., 1., 1., there]);
     }
+    if hair { out["pbrMetallicRoughness"]["metallicFactor"] = json!(0.) }
     out
 }
 

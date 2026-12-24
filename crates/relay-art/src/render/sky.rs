@@ -910,6 +910,12 @@ pub struct Plate {
 }
 
 impl Plate {
+    /// How many points it has across and down, and these.
+    #[cfg(feature = "gpu")]
+    pub(super) fn parts(&self) -> ([usize; 2], &[V3]) {
+        (self.n, &self.px)
+    }
+
     pub fn see(&self, d: V3) -> Option<V3> {
         let [u, v] = self.eye.see(add(self.eye.at, d));
         if !(0. ..=1.).contains(&u) || !(0. ..=1.).contains(&v) { return None }

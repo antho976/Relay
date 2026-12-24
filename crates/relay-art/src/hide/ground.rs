@@ -78,6 +78,11 @@ impl<'a> Ground<'a> {
         Ground { mesh, tree: Bvh::new(tris), faces, normals, sums, bones, names: f.joints.iter().map(|j| j.name.clone()).collect(), hangs, face, s }
     }
 
+    /// The corners of each face of skin.
+    pub fn tris(&self) -> impl Iterator<Item = [u32; 3]> + '_ {
+        self.faces.iter().map(|f| self.corners(*f).map(|v| v as u32))
+    }
+
     pub fn is_empty(&self) -> bool {
         self.faces.is_empty()
     }
@@ -170,6 +175,18 @@ impl<'a> Ground<'a> {
             for (j, w) in self.hangs.get(v).into_iter().flatten().filter(|h| h.1 > 0.) {
                 let n = self.names[*j as usize].as_str();
                 match all.iter_mut().find(|a| a.0 == n) { Some(a) => a.1 += w * k, None => all.push((n, w * k)) }
+            }
+        }
+        all
+    }
+
+    /// The same by the joints' numbers.
+    pub fn held(&self, f: &Foot) -> Vec<(u16, f32)> {
+        let mut all: Vec<(u16, f32)> = Vec::new();
+        let k = self.shares(f.face, f.at);
+        for (v, k) in self.corners(f.face).into_iter().zip(k) {
+            for (j, w) in self.hangs.get(v).into_iter().flatten().filter(|h| h.1 > 0.) {
+                match all.iter_mut().find(|a| a.0 == *j) { Some(a) => a.1 += w * k, None => all.push((*j, w * k)) }
             }
         }
         all

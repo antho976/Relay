@@ -247,6 +247,7 @@ impl Builder<'_> {
     }
 
     /// A great hall from a to b: windows between buttresses, a steep roof, a gable with a rose at both ends.
+    #[allow(clippy::too_many_arguments)]
     fn hall(&mut self, a: D2, b: D2, wide: f64, foot: f64, base: f64, eaves: f64, ridge: f64) {
         let (to, l) = along(a, b);
         let half = wide / 2.;

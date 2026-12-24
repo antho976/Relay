@@ -49,6 +49,7 @@ fn copies(twins: &[Twin]) -> Vec<u8> {
 }
 
 /// What a place is, and its files. `low`: its lowest ground. `had`: what was written of it last time, for a sky that is the same.
+#[allow(clippy::type_complexity)]
 pub fn written(name: &str, place: &Place, level: &Level, low: f32, had: Option<&Value>) -> Result<(Vec<(String, Vec<u8>)>, Value), String> {
     let mut files = Vec::new();
     let mut said = json!({"scene": name, "land": place.land});

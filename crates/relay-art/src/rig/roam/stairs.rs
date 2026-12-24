@@ -50,6 +50,12 @@ pub fn stairs(s: &Scene, r: &Roam) -> Result<Made, String> {
         let at = d.rest[j].t;
         d.f.skin.iter().zip(d.f.mesh.positions.iter()).filter(|(h, p)| h[0].0 as usize == j && h[0].1 > 0.5 && p[2] < at[2]).map(|(_, p)| p[1] - at[1]).fold(ends[k].1, f32::max)
     });
+    // Toes that curl reach on past what the foot stands on: how far.
+    let tips_on = [0, 1].map(|k| {
+        let (j, toe) = (d.legs[k][2], d.toes[k]);
+        let at = d.rest[j].t;
+        ends[k].0 - d.f.skin.iter().zip(d.f.mesh.positions.iter()).filter(|(h, p)| (h[0].0 as usize == j || Some(h[0].0 as usize) == toe) && h[0].1 > 0.5 && p[2] < at[2]).map(|(_, p)| p[1] - at[1]).fold(ends[k].0, f32::min)
+    });
     let toes = [0, 1].map(|k| -(start[k][1] + ends[k].0)).into_iter().fold(0f32, f32::max);
     // Ahead of its toes: the first riser, or the edge it goes down over.
     let edge = toes + if down { 0.02 } else { 0.13 } * size;
@@ -57,7 +63,7 @@ pub fn stairs(s: &Scene, r: &Roam) -> Result<Made, String> {
     // On the n-th step (0 the floor), the flat ankle: ahead is -y.
     let on = |k: usize, n: i64| -> V3 {
         let near = edge + (n - 1) as f32 * tread;
-        let toe = if n == total { near + long + if down { 0.10 } else { 0.05 } * size } else if down { (near + tread + 0.03 * size).max(near + heel[k] - ends[k].0 + 0.008 * size) } else { (near + tread - 0.025 * size).min(near + long * 1.1) };
+        let toe = if n == total { near + long + if down { 0.10 } else { 0.05 } * size } else if down { (near + tread + 0.03 * size).max(near + heel[k] - ends[k].0 + 0.008 * size) } else { (near + tread - 0.025 * size - tips_on[k]).min(near + long * 1.1) };
         [d.home(k)[0] * if run { 0.65 } else { 0.85 }, -(toe + ends[k].0), level(n)]
     };
     // Down on a tread that ends behind the ball of its foot it tips over that edge, and not over a ball that is on nothing.
@@ -213,7 +219,7 @@ pub fn stairs(s: &Scene, r: &Roam) -> Result<Made, String> {
                     if from[1] > b && y < b { h.over[2] += (bend[2] - from[2] - (to[2] - from[2]) * (from[1] - b) / (from[1] - y)).max(0.) * 1.15 }
                 }
                 last = line(y);
-                p.holds[k].push(super::body::Hold { bent: 1., fingers: Some((held.shut, held.open)), bar: Some((way, 0.095 * size)), over: [0., 0., 0.045 * size], near: 0.48 * d.slow, ..super::body::Hold::new(when(i) + hold_from, z, held.at.at(line(y)), [0.22 * SIGN[k], 1., -0.30]) });
+                p.holds[k].push(super::body::Hold { bent: 1., fingers: Some((held.shut, held.open)), bar: Some((way, 0.12 * size)), over: [0., 0., 0.045 * size], near: 0.48 * d.slow, ..super::body::Hold::new(when(i) + hold_from, z, held.at.at(line(y)), [0.22 * SIGN[k], 1., -0.30]) });
             }
         }
         made.things.push(("rail".into(), bar));

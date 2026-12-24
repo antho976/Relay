@@ -26,6 +26,8 @@ type Kw<'v> = SmallMap<String, Value<'v>>;
 pub struct KitValue {
     #[allocative(skip)]
     pub parts: Vec<(String, Shape)>,
+    /// What it is called on a body it hangs from, plumb and free to turn.
+    pub plumb: Option<&'static str>,
 }
 starlark_simple_value!(KitValue);
 
@@ -38,6 +40,19 @@ impl std::fmt::Display for KitValue {
 impl KitValue {
     pub fn names(&self) -> String {
         self.parts.iter().map(|p| p.0.as_str()).collect::<Vec<_>>().join(", ")
+    }
+
+    /// What each of its parts is to be of: as it calls it, or as `mats=` says.
+    pub(crate) fn named(&self, b: &Bound) -> anyhow::Result<Vec<String>> {
+        let mut names: Vec<String> = self.parts.iter().map(|p| p.0.to_string()).collect();
+        let Some(v) = b.get("mats") else { return Ok(names) };
+        let d = starlark::values::dict::DictRef::from_value(v).ok_or_else(|| anyhow::anyhow!("add() `mats` of a kit should be a dict from its own names ({}) to yours, not {v}", self.names()))?;
+        for (from, to) in d.iter() {
+            let (from, to) = (from.unpack_str().unwrap_or_default(), to.unpack_str().ok_or_else(|| anyhow::anyhow!("add() `mats`: a material's name is text"))?);
+            let i = self.parts.iter().position(|p| p.0 == from).ok_or_else(|| anyhow::anyhow!("add() `mats`: it has no {from:?}; it is of {}", self.names()))?;
+            names[i] = to.to_string();
+        }
+        Ok(names)
     }
 }
 
@@ -64,7 +79,7 @@ fn kit_methods(builder: &mut MethodsBuilder) {
         let s = match b.get("scale") { None => [1.; 3], Some(v) => match num(v, "") { Ok(n) => [n; 3], Err(_) => vecn::<3>(v, heap, "move() `scale`")? } };
         if s.iter().any(|x| x.is_nan() || *x <= 0.) { anyhow::bail!("move() `scale` should be more than zero") }
         let xf = b.place(heap)?.then_after(&Xf::scale(s));
-        Ok(KitValue { parts: k.parts.iter().map(|(n, s)| (n.clone(), Shape::Solid(Box::new(crate::recipe::Solid::Moved { of: s.clone(), xf })))).collect() })
+        Ok(KitValue { parts: k.parts.iter().map(|(n, s)| (n.clone(), Shape::Solid(Box::new(crate::recipe::Solid::Moved { of: s.clone(), xf })))).collect(), plumb: k.plumb })
     }
 
     /// The names of its materials.
@@ -79,15 +94,7 @@ pub fn added<'v>(this: Value<'v>, args: &[Value<'v>], kwargs: &Kw<'v>, eval: &mu
     let Some(k) = first.downcast_ref::<KitValue>() else { return Ok(false) };
     let b = bind("add", &["shape", "mats", "at", "rot", "m", "wear_all", "offset", "uvscale"], 1, args, kwargs)?;
     let xf = b.place(eval.heap())?;
-    let mut names: Vec<String> = k.parts.iter().map(|p| p.0.to_string()).collect();
-    if let Some(v) = b.get("mats") {
-        let d = starlark::values::dict::DictRef::from_value(v).ok_or_else(|| anyhow::anyhow!("add() `mats` of a kit should be a dict from its own names ({}) to yours, not {v}", k.names()))?;
-        for (from, to) in d.iter() {
-            let (from, to) = (from.unpack_str().unwrap_or_default(), to.unpack_str().ok_or_else(|| anyhow::anyhow!("add() `mats`: a material's name is text"))?);
-            let i = k.parts.iter().position(|p| p.0 == from).ok_or_else(|| anyhow::anyhow!("add() `mats`: it has no {from:?}; it is of {}", k.names()))?;
-            names[i] = to.to_string();
-        }
-    }
+    let names = k.named(&b)?;
     for ((_, shape), mat) in k.parts.iter().zip(names) {
         add_part(this, &b, shape.clone(), mat, xf, crate::model::uv_of(shape), eval)?;
     }
@@ -112,12 +119,12 @@ fn building(what: &str, kind: String, size: [f64; 3], open: Vec<[f64; 4]>, round
 
 /// Its parts in order, each of the material named.
 fn kit(what: Kind, names: &[&'static str]) -> KitValue {
-    KitValue { parts: names.iter().enumerate().map(|(i, n)| (n.to_string(), shape(what.clone(), i as u8))).collect() }
+    KitValue { parts: names.iter().enumerate().map(|(i, n)| (n.to_string(), shape(what.clone(), i as u8))).collect(), plumb: None }
 }
 
 /// A solid, a kit, a dict of solids by their materials or a list of any of them, as one kit.
 fn any<'v>(v: Value<'v>, what: &str, heap: Heap<'v>) -> anyhow::Result<KitValue> {
-    if let Some(k) = v.downcast_ref::<KitValue>() { return Ok(KitValue { parts: k.parts.clone() }) }
+    if let Some(k) = v.downcast_ref::<KitValue>() { return Ok(KitValue { parts: k.parts.clone(), plumb: k.plumb }) }
     let mut all: Vec<(String, Vec<Shape>)> = Vec::new();
     let mut put = |n: String, s: Shape| match all.iter_mut().find(|x| x.0 == n) { Some(x) => x.1.push(s), None => all.push((n, vec![s])) };
     if let Some(d) = starlark::values::dict::DictRef::from_value(v) {
@@ -127,7 +134,7 @@ fn any<'v>(v: Value<'v>, what: &str, heap: Heap<'v>) -> anyhow::Result<KitValue>
     } else { put("Stone".into(), crate::star_solid::shape_of(v, what)?) }
     if all.is_empty() { anyhow::bail!("{what}: there is nothing in it") }
     if all.len() > 24 { anyhow::bail!("{what}: {} materials; at most 24", all.len()) }
-    Ok(KitValue { parts: all.into_iter().map(|(n, mut s)| { let one = if s.len() == 1 { s.remove(0) } else { let at = (0..s.len() as u32).map(|i| (i, Xf::IDENTITY)).collect(); made(Op::Copies { of: s, at }) }; (n, one) }).collect() })
+    Ok(KitValue { parts: all.into_iter().map(|(n, mut s)| { let one = if s.len() == 1 { s.remove(0) } else { let at = (0..s.len() as u32).map(|i| (i, Xf::IDENTITY)).collect(); made(Op::Copies { of: s, at }) }; (n, one) }).collect(), plumb: None })
 }
 
 /// A piece of gothic stonework; `slim`: how many times its width its height may be, from and to.
@@ -558,7 +565,7 @@ pub fn worlds(builder: &mut GlobalsBuilder) {
         let heap = k.parts.iter().position(|p| p.0 == "Carved").or_else(|| k.parts.iter().position(|p| p.0 == "Stone")).unwrap_or(0) as u8;
         let brittle = k.parts.iter().map(|p| p.0.to_lowercase().contains("glass")).collect();
         let what = Kind::Ruin(ruin::Ruin { of: k.parts.iter().map(|p| p.1.clone()).collect(), brittle, heap, seed: seed(&b)? as u64, gone, bites: whole(&b, "bites", (gone * 6.).round() as u32, 0, 60)?, tilt, sunk, rubble, stone });
-        Ok(KitValue { parts: k.parts.iter().enumerate().map(|(i, p)| (p.0.clone(), shape(what.clone(), i as u8))).collect() })
+        Ok(KitValue { parts: k.parts.iter().enumerate().map(|(i, p)| (p.0.clone(), shape(what.clone(), i as u8))).collect(), plumb: None })
     }
 
     /// A pier of many shafts with its base and capital, or a pinnacle: a square shaft with a crocketed spire.

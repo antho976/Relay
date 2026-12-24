@@ -550,7 +550,7 @@ fn portal(w: &mut Works, g: &Gothic, fine: usize) {
         d.w.slab(2, &[disc], y0 + deep * 0.075, y0 + deep * 0.085, &id);
         for q in doors.iter().filter(|_| g.open) { d.w.slab(2, &[q.plain(-bar * 0.2, fine)], y0 + deep * 0.095, y0 + deep * 0.105, &id) }
     }
-    // A course across the wall.
+    // Courses across the wall.
     d.mould(&[[-out, wall * 0.985], [out, wall * 0.985]], false, 0., high * 0.010, high * 0.022);
     if g.gable {
         let foot = a.spring + (a.top(across) - a.spring) * 0.42;

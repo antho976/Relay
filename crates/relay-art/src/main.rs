@@ -155,7 +155,7 @@ fn main() -> ExitCode {
         } else {
             // What fell once need not fall again for a call that has no daemon.
             let disk = relay_art::cache::Cache::default_disk();
-            disk.iter().for_each(|d| relay_art::cloth::keep_in(d.clone()));
+            disk.iter().for_each(|d| { relay_art::fx::maps::keep_in(d.clone()); relay_art::cloth::keep_in(d.clone()) });
             Service::new(relay_art::engine::Engine::new(relay_art::cache::Cache::new(relay_art::shelf::room(1 << 30, 8), disk))).handle(&req)
         }
     } else {

@@ -114,11 +114,14 @@ pub fn check(f: &Figure) -> Vec<Finding> {
             t.iter().for_each(|v| whole[*v as usize] = one.get(*m as usize).copied().flatten().flatten());
         }
     }
+    // A bone that holds nothing, as a root on the floor, is no nearer one.
+    let mut holds = vec![false; f.joints.len()];
+    f.skin.iter().flatten().filter(|(_, w)| *w > 0.2).for_each(|(j, _)| holds[*j as usize] = true);
     for (v, h) in f.skin.iter().enumerate().filter(|(v, _)| whole[*v].is_none()) {
         let p = f.mesh.positions[v];
         let held = h.iter().filter(|(_, w)| *w > 0.2).map(|(j, _)| near_bone(f, &g, *j as usize, p)).fold(f32::MAX, f32::min);
         // Far alone is no fault (the top of a head): some other bone must be much the nearer.
-        if held < f32::MAX && held > size * 0.18 && (0..f.joints.len()).any(|j| near_bone(f, &g, j, p) < held * 0.3) {
+        if held < f32::MAX && held > size * 0.18 && (0..f.joints.len()).any(|j| holds[j] && near_bone(f, &g, j, p) < held * 0.3) {
             far += 1;
             first.get_or_insert((v, h[0].0));
         }

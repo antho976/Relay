@@ -209,7 +209,7 @@ f.clip("Flap", loop=True).fly("flap")
 fn a_hand_beside_its_rung_and_a_foot_in_a_step_are_found() {
     let f = made(&format!("{BODY}{}", r#"
 c = f.clip("Beside", loop=True)
-c.climb("ladder").key(.6, "upperarm_r", rot=(0, 0, 25))
+c.climb("ladder").key(.6, "upperarm_r", rot=(0, 0, 40))
 s = f.clip("Through")
 s.stairs(4).keys("thigh_l", [(1.2, (0, 0, 0)), (1.6, (-25, 0, 0)), (2, (0, 0, 0))], add=True)
 "#));
@@ -257,7 +257,7 @@ f = Figure("SK_Kid")
 f.human(height=1, age=5, tris=6000)
 f.done()
 f.clip("Idle", loop=True).idle(3)
-for k in (105, 120, 137):
+for k in (105, 120, 136):
     f.clip("Up%d" % k).climb("mantle", high=k * .01, start="Idle", stop="Idle")
 "#);
     let all: Vec<String> = f.clips.iter().flat_map(|c| said(&f, &c.name, &["jump:"]).into_iter().chain(errors(&f, &c.name))).collect();

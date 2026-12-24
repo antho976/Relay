@@ -17,6 +17,8 @@ pub struct Point {
     /// What its paint is told, 0 to 1 each: how far down a throat or up a tooth, and how far round it;
     /// on an eye, where from its front.
     pub mark: [f32; 2],
+    /// On skin: how much of it is crust, and a number of the plate it is of.
+    pub crust: [f32; 2],
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -37,9 +39,9 @@ pub struct Soup {
 }
 
 /// The layers that tell a graft's paint where on it a place is.
-pub const MARKS: [&str; 2] = ["mark:grown", "mark:round"];
+pub const MARKS: [&str; 4] = ["mark:grown", "mark:round", "mark:crust", "mark:plate"];
 
-fn mixed(a: &[(u16, f32)], b: &[(u16, f32)], t: f32) -> Vec<(u16, f32)> {
+pub(super) fn mixed(a: &[(u16, f32)], b: &[(u16, f32)], t: f32) -> Vec<(u16, f32)> {
     let mut out: Vec<(u16, f32)> = a.iter().map(|x| (x.0, x.1 * (1. - t))).collect();
     for x in b { match out.iter_mut().find(|y| y.0 == x.0) { Some(y) => y.1 += x.1 * t, None => out.push((x.0, x.1 * t)) } }
     out
@@ -53,7 +55,7 @@ impl Point {
         let d = sub(b.at, a.at);
         let bend = (1. - t) * t * 0.5;
         let at = add(lerp(a.at, b.at, t), add(mul(a.up, -bend * dot(d, a.up)), mul(b.up, bend * dot(d, b.up))));
-        Point { at, up: unit(lerp(a.up, b.up, t)), hang: mixed(&a.hang, &b.hang, t), moves, mark: std::array::from_fn(|k| a.mark[k] + (b.mark[k] - a.mark[k]) * t) }
+        Point { at, up: unit(lerp(a.up, b.up, t)), hang: mixed(&a.hang, &b.hang, t), moves, mark: std::array::from_fn(|k| a.mark[k] + (b.mark[k] - a.mark[k]) * t), crust: std::array::from_fn(|k| a.crust[k] + (b.crust[k] - a.crust[k]) * t) }
     }
 }
 
@@ -85,7 +87,7 @@ impl Soup {
                 if to[v] == u32::MAX {
                     let key = (m.positions[v].map(f32::to_bits), f.skin[v][0].0);
                     to[v] = *there.entry(key).or_insert_with(|| {
-                        s.p.push(Point { at: m.positions[v], up: [0.; 3], hang: f.skin[v].iter().filter(|h| h.1 > 0.).copied().collect(), moves: moves.get(&(v as u32)).cloned().unwrap_or_default(), mark: [0, 1].map(|k| marks[k].as_ref().map_or(0., |m| m[v])) });
+                        s.p.push(Point { at: m.positions[v], up: [0.; 3], hang: f.skin[v].iter().filter(|h| h.1 > 0.).copied().collect(), moves: moves.get(&(v as u32)).cloned().unwrap_or_default(), mark: [0, 1].map(|k| marks[k].as_ref().map_or(0., |m| m[v])), crust: [2, 3].map(|k| marks[k].as_ref().map_or(0., |m| m[v])) });
                         s.p.len() as u32 - 1
                     });
                 }
@@ -282,7 +284,10 @@ impl Soup {
         m.set_layer("color", Domain::Corner, Data::Rgba8(Arc::new(self.t.iter().flat_map(|t| t.color).collect())));
         m.set_layer("mat", Domain::Face, Data::U32(Arc::new(self.t.iter().map(|t| t.mat).collect())));
         m.set_layer("part", Domain::Face, Data::U32(Arc::new(self.t.iter().map(|t| t.part).collect())));
-        for (k, n) in MARKS.iter().enumerate() { m.set_layer(n, Domain::Point, Data::F32(Arc::new(self.p.iter().map(|p| p.mark[k]).collect()))) }
+        for (k, n) in MARKS.iter().enumerate() {
+            if k > 1 && self.p.iter().all(|p| p.crust == [0.; 2]) { continue }
+            m.set_layer(n, Domain::Point, Data::F32(Arc::new(self.p.iter().map(|p| if k < 2 { p.mark[k] } else { p.crust[k - 2] }).collect())))
+        }
         // The skin first, as it was: what is worn counts on from it.
         let first = m.vertices() as u32;
         let own: Vec<_> = self.p.iter().map(|p| hang_on(p.hang.clone(), 4)).collect();

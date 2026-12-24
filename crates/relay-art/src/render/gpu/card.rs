@@ -30,6 +30,8 @@ pub(super) struct Card {
     /// What each kernel does in a millisecond, as last seen (of paths, their steps): how much is asked for at once
     /// goes by it.
     pub pace: [f64; super::pipes::KINDS],
+    /// How long one step of a path takes, in milliseconds, where they are too few to keep the card busy.
+    pub step: f64,
 }
 
 enum Slot {
@@ -134,8 +136,10 @@ impl Card {
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         };
         let all = pollster::block_on(wgpu::Instance::new(desc).enumerate_adapters(wgpu::Backends::VULKAN));
-        // One that shares the processor's memory and its heat is no help to it.
-        let mut real: Vec<wgpu::Adapter> = all.into_iter().filter(|a| a.get_info().device_type == wgpu::DeviceType::DiscreteGpu).collect();
+        // One that shares the processor's memory and its heat is no help to it; "any" takes a driver that is all
+        // processor too, so that the tests hold the shaders where there is no card.
+        let any = std::env::var("RELAY_ART_GPU").is_ok_and(|v| v == "any");
+        let mut real: Vec<wgpu::Adapter> = all.into_iter().filter(|a| any || a.get_info().device_type == wgpu::DeviceType::DiscreteGpu).collect();
         if real.is_empty() {
             return Err("there is no graphics card".into());
         }
@@ -168,7 +172,7 @@ impl Card {
         device.set_device_lost_callback(move |why, s| if why != wgpu::DeviceLostReason::Destroyed { lost(format!("it was lost ({s})")) });
         let info = adapter.get_info();
         let pipes = super::pipes::Pipes::new(&device, &info);
-        let card = Card { store: Store::new(&device), name: info.name, device, queue, adapter, fault, rooms: HashMap::new(), pipes, pace: super::pipes::paces() };
+        let card = Card { store: Store::new(&device), name: info.name, device, queue, adapter, fault, rooms: HashMap::new(), pipes, pace: super::pipes::paces(), step: 0.03 };
         card.well()?;
         Ok(card)
     }
@@ -209,7 +213,7 @@ impl Card {
         if self.rooms.get(name).is_none_or(|b| b.size() < bytes || b.size() > bytes * 8 + (1 << 24)) {
             self.rooms.remove(name);
             let read = name.starts_with("read");
-            let usage = if read { U::MAP_READ | U::COPY_DST } else if name == "boxes" { U::STORAGE | U::BLAS_INPUT } else { U::STORAGE | U::COPY_SRC | U::COPY_DST };
+            let usage = if read { U::MAP_READ | U::COPY_DST } else if name.ends_with("boxes") { U::STORAGE | U::BLAS_INPUT } else { U::STORAGE | U::COPY_SRC | U::COPY_DST };
             let b = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some(name), size: bytes, usage, mapped_at_creation: false });
             self.rooms.insert(name, b);
         }

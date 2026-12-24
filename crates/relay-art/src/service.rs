@@ -134,7 +134,7 @@ fn told(m: &crate::tex::Maps) -> Value {
 
 /// What is said of a painted figure's pictures, beside what is said of the figure.
 fn painted(v: &mut Value, m: &Made, rules: &crate::check::Rules) {
-    if let Some(x) = &m.figure.maps {
+    if let Some(x) = &m.figure.painted() {
         v["texture"] = told(x);
         let found = crate::tex::check::check(x, rules, false);
         if !found.is_empty() {
@@ -172,7 +172,7 @@ impl Drop for Staged {
 }
 
 /// The lists of a manifest, and what names an entry of each; what is put somewhere has no name.
-const LISTS: [(&str, &str); 7] = [("assets", "asset"), ("figures", "figure"), ("landscapes", "landscape"), ("placed", ""), ("covers", "name"), ("waters", "name"), ("scenes", "scene")];
+const LISTS: [(&str, &str); 8] = [("assets", "asset"), ("figures", "figure"), ("landscapes", "landscape"), ("effects", "effect"), ("placed", ""), ("covers", "name"), ("waters", "name"), ("scenes", "scene")];
 
 /// Every file a manifest says its export made.
 fn made_files(m: &Value) -> Vec<String> {
@@ -192,6 +192,9 @@ fn made_files(m: &Value) -> Vec<String> {
     for t in m["textures"].as_object().into_iter().flat_map(|o| o.values()) {
         out.extend(t["files"].as_array().into_iter().flatten().filter_map(|f| f.as_str().map(str::to_string)));
     }
+    for e in m["effects"].as_array().into_iter().flatten() {
+        out.extend(e["pictures"].as_object().into_iter().flat_map(|o| o.values()).filter_map(|f| f.as_str().map(str::to_string)));
+    }
     out
 }
 
@@ -204,7 +207,7 @@ fn plain_file(name: &str) -> bool {
 /// lists what it has, for a name that builds nothing must not answer ok.
 fn unknown(recipe: &Recipe, only: &[String]) -> Result<(), Value> {
     let piece = |n: &str, of: &str| n.strip_prefix(of).and_then(|r| r.strip_prefix("_S")).is_some_and(|d| d.len() >= 2 && d.bytes().all(|b| b.is_ascii_digit()));
-    let known = |n: &str| recipe.assets.iter().any(|a| a.name == n || piece(n, &a.name)) || recipe.figures.iter().any(|f| f.name == n) || recipe.tiles.iter().any(|t| t.name == n);
+    let known = |n: &str| recipe.assets.iter().any(|a| a.name == n || piece(n, &a.name)) || recipe.figures.iter().any(|f| f.name == n) || recipe.tiles.iter().any(|t| t.name == n) || recipe.effects.iter().any(|e| e.name == n);
     let missing: Vec<&String> = only.iter().filter(|n| !known(n)).collect();
     if missing.is_empty() {
         if let Some(a) = recipe.assets.iter().find(|a| a.done.is_none() && only.contains(&a.name)) {
@@ -212,7 +215,7 @@ fn unknown(recipe: &Recipe, only: &[String]) -> Result<(), Value> {
         }
         return Ok(());
     }
-    let have: Vec<&str> = recipe.assets.iter().map(|a| a.name.as_str()).chain(recipe.figures.iter().map(|f| f.name.as_str())).chain(recipe.tiles.iter().map(|t| t.name.as_str())).collect();
+    let have: Vec<&str> = recipe.assets.iter().map(|a| a.name.as_str()).chain(recipe.figures.iter().map(|f| f.name.as_str())).chain(recipe.tiles.iter().map(|t| t.name.as_str())).chain(recipe.effects.iter().map(|e| e.name.as_str())).collect();
     let near = missing.iter().find_map(|n| crate::nearest(n, &have).map(|m| format!("; did you mean {m:?}?")));
     Err(fail(format!("the recipe has nothing named {}{}; it has {}", missing.iter().map(|n| format!("{n:?}")).collect::<Vec<_>>().join(", "), near.unwrap_or_default(), if have.is_empty() { "nothing".to_string() } else { have.join(", ") })))
 }
@@ -418,6 +421,13 @@ impl Service {
         if !tiles.is_empty() {
             v["tiles"] = json!(tiles);
         }
+        let effects: Vec<Value> = recipe.effects.iter().filter(|e| only.is_empty() || only.contains(&e.name)).filter_map(|e| {
+            let ask = crate::fx::FxAsk::read(&Value::Object(e.ask.clone()), &e.name).ok()?;
+            Some(crate::fx::look::findings(&ask)).filter(|f| !f.is_empty()).map(|f| json!({"effect": e.name, "findings": f}))
+        }).collect();
+        if !effects.is_empty() {
+            v["effects"] = json!(effects);
+        }
         if (!recipe.falls.is_empty() || recipe.place.is_some()) && only.is_empty() {
             let (place, physics): (Vec<Value>, Vec<Value>) = self.level(root, &recipe)?.said.iter().cloned().partition(|s| s.get("strew").is_some());
             if !recipe.falls.is_empty() { v["physics"] = json!(physics) }
@@ -472,6 +482,9 @@ impl Service {
         }
         if !m.figure.swung.is_empty() {
             v["swing"] = json!(m.figure.swung);
+        }
+        if let Some(h) = m.figure.hair_said() {
+            v["hair"] = h;
         }
         if !m.figure.notes.is_empty() {
             v["notes"] = json!(m.figure.notes);
@@ -634,6 +647,9 @@ impl Service {
     fn op_view(&self, root: &Path, req: &Value) -> Answer {
         let rel = s(req, "recipe").ok_or_else(|| fail("view needs recipe"))?;
         let name = s(req, "asset").ok_or_else(|| fail("view needs asset"))?;
+        if let Some(fx) = self.effect_named(root, rel, Some(name))? {
+            return self.effect_look(root, rel, &fx, req, false);
+        }
         let said = req.get("overlay").cloned().unwrap_or(Value::Null);
         let show: Option<Show> = serde_json::from_value(said.clone()).ok();
         let overlay: Overlay = if show.is_some() || said.is_null() { Overlay::Materials } else { serde_json::from_value(said.clone()).map_err(|_| fail(format!("overlay is materials, wear, dirt or parts; of what texture() paints also {}", crate::tex::shot::SHOWS)))? };
@@ -811,6 +827,17 @@ impl Service {
             for (file, bytes) in files { stage(&file, &bytes)? }
             lands.push(said);
         }
+        // Effects: the pictures they are made of, and in numbers what the game's particles are to be.
+        let mut effects = Vec::new();
+        if !godot {
+            let mut had = std::collections::HashSet::new();
+            for e in recipe.effects.iter().filter(|e| only.is_empty() || only.contains(&e.name)) {
+                let ask = crate::fx::FxAsk::read(&Value::Object(e.ask.clone()), &e.name).map_err(fail)?;
+                let (v, pictures) = crate::fx::maps::written(&ask);
+                for (file, bytes) in pictures { if had.insert(file.clone()) { stage(&file, &bytes)? } }
+                effects.push(v);
+            }
+        }
         let source_hash = blake3::hash(Self::read_recipe(root, rel)?.1.as_bytes()).to_hex().to_string();
         let mut manifest = json!({
             "recipe": rel,
@@ -877,6 +904,9 @@ impl Service {
         }
         if !lands.is_empty() {
             manifest["landscapes"] = json!(lands);
+        }
+        if !effects.is_empty() {
+            manifest["effects"] = json!(effects);
         }
         let level = self.level(root, &recipe)?;
         if !level.placed.is_empty() {
@@ -957,6 +987,13 @@ impl Service {
         }
         if let Some(scene) = manifest["scenes"].as_array().and_then(|s| s.iter().find(|s| s["recipe"].is_null() || s["recipe"] == rel)) {
             v["scene"] = json!({"name": scene["scene"], "puts": level.placed.len(), "copies": scene["copies"].as_array().into_iter().flatten().map(|c| (c["asset"].as_str().unwrap_or("").to_string(), c["n"].clone())).collect::<serde_json::Map<_, _>>(), "sky": scene["sky"]["file"]});
+        }
+        if !effects.is_empty() {
+            v["effects"] = json!(effects.iter().map(|e| &e["effect"]).collect::<Vec<_>>());
+            let slow: Vec<Value> = effects.iter().filter(|e| e["findings"].is_array()).map(|e| json!({"effect": e["effect"], "findings": e["findings"]})).collect();
+            if !slow.is_empty() { v["effects_findings"] = json!(slow) }
+        } else if godot && !recipe.effects.is_empty() {
+            v["effects"] = json!("made in the game for Unreal alone; for Godot, art_effect writes a flipbook of fire, smoke or water");
         }
         if !removed.is_empty() {
             v["removed"] = json!(removed);
