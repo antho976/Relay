@@ -46,6 +46,8 @@ impl KitValue {
     pub(crate) fn named(&self, b: &Bound) -> anyhow::Result<Vec<String>> {
         let mut names: Vec<String> = self.parts.iter().map(|p| p.0.to_string()).collect();
         let Some(v) = b.get("mats") else { return Ok(names) };
+        // One name alone is of what most of it is.
+        if let (Some(m), Some(n)) = (v.unpack_str(), names.first_mut()) { *n = m.to_string(); return Ok(names) }
         let d = starlark::values::dict::DictRef::from_value(v).ok_or_else(|| anyhow::anyhow!("add() `mats` of a kit should be a dict from its own names ({}) to yours, not {v}", self.names()))?;
         for (from, to) in d.iter() {
             let (from, to) = (from.unpack_str().unwrap_or_default(), to.unpack_str().ok_or_else(|| anyhow::anyhow!("add() `mats`: a material's name is text"))?);
