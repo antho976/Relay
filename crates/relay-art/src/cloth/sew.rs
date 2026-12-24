@@ -236,10 +236,10 @@ impl Sheet {
         // Folds beside each other stand the same way.
         for _ in 0..3 {
             let was = s.out.clone();
-            for j in 0..rows { for i in 0..n as i64 {
+            for (j, row) in s.out.iter_mut().enumerate() { for i in 0..n as i64 {
                 let g = |j: usize, i: i64| if closed { was[j][i.rem_euclid(n as i64) as usize] } else { was[j][i.clamp(0, n as i64 - 1) as usize] };
                 let u = add(add(g(j, i - 1), g(j, i + 1)), add(g(j.saturating_sub(1), i), g((j + 1).min(rows - 1), i)));
-                s.out[j][i as usize] = unit(add(mul(g(j, i), 2.), u));
+                row[i as usize] = unit(add(mul(g(j, i), 2.), u));
             } }
         }
         s
@@ -417,6 +417,7 @@ fn spare(s: &Sewing) -> f64 { match s.folds.as_str() { "gathered" => 1.45, "drap
 fn cloth_for(s: &Sewing, seam: f64, body: f64) -> f64 { (seam * s.full).max(body * spare(s)) }
 
 /// The sheet for one line.
+#[allow(clippy::too_many_arguments)]
 fn sheet(s: &Sewing, line: &[V], closed: bool, part: Part, body: &Body, skin: &Bvh, gap: f64, floor: Option<f64>) -> Result<Sheet, String> {
     let limb = matches!(part, Part::Arm(_) | Part::Leg(_));
     let reach = if limb { 0.3 } else { 1. };
@@ -735,7 +736,8 @@ pub fn sewn(f: &Fall, files: &Files) -> Result<Fallen, String> {
     let mut out = Pattern::default();
     let mut ride = Ride::default();
     // ---- its lines, each as places on what is worn there
-    let mut all: Vec<(Vec<V>, bool, Part, Sewing, Option<Vec<V>>)> = Vec::new();
+    type Line = (Vec<V>, bool, Part, Sewing, Option<Vec<V>>);
+    let mut all: Vec<Line> = Vec::new();
     if let Some(edge) = &s.edge {
         let of = super::fall_of(edge).ok_or("frill() is for a garment, cloth.wear(..)")?;
         let made = super::fallen(of, files)?;

@@ -396,6 +396,35 @@ pub fn crystals(p: V3, px: f32, seed: u32, wrap: Wrap) -> f32 {
     a * half + b * (1. - half)
 }
 
+/// Chipped stone: flat faces, each with a slope and a height of its own, broken off sharp where the next begins.
+/// 0 to 1, half of it over .5.
+#[inline]
+pub fn facets(p: V3, seed: u32, wrap: Wrap) -> f32 {
+    let ((xi, x), (yi, y), (zi, z)) = (floor(p[0]), floor(p[1]), floor(p[2]));
+    let part = |h: u32, k: u32| (h >> (k * 10) & 1023) as f32 / 1023.;
+    // The two nearest, so that a piece breaks off along a slope and not a wall.
+    let (mut a, mut b) = ((9f32, 0f32), (9f32, 0f32));
+    // A cell whose points are all farther off than the two that were found is not asked: most are not.
+    const NEAR_FIRST: [i32; 3] = [0, 1, -1];
+    let off = |x: f32, i: i32| (i as f32 + 0.1 - x).max(x - i as f32 - 0.9).max(0.).powi(2);
+    for k in NEAR_FIRST {
+        for j in NEAR_FIRST {
+            for i in NEAR_FIRST {
+                if off(x, i) + off(y, j) + off(z, k) >= b.0 { continue }
+                let h = hash(round(xi + i, wrap[0]), round(yi + j, wrap[1]), round(zi + k, wrap[2]), seed);
+                let d = [x - i as f32 - 0.1 - 0.8 * part(h, 0), y - j as f32 - 0.1 - 0.8 * part(h, 1), z - k as f32 - 0.1 - 0.8 * part(h, 2)];
+                let far = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+                if far >= b.0 { continue }
+                let t = mix(h ^ 0x77);
+                let v = (unit(mix(t ^ 0x99)) - 0.5) * 0.7 + (0..3).map(|k| (part(t, k as u32) - 0.5) * 1.1 * d[k]).sum::<f32>();
+                if far < a.0 { (a, b) = ((far, v), a) } else { b = (far, v) }
+            }
+        }
+    }
+    let t = ((b.0.sqrt() - a.0.sqrt()) / 0.10).min(1.) * 0.5 + 0.5;
+    (0.5 + a.1 * t + b.1 * (1. - t)).clamp(0., 1.)
+}
+
 /// The nearest scattered point, the second, and a number of the nearest's own.
 #[inline]
 pub fn cells(p: V3, seed: u32, wrap: Wrap) -> (f32, f32, u32) {
@@ -496,6 +525,27 @@ pub fn knit(p: [f32; 2]) -> f32 {
     let across = 1. - (2. * half - 1.).powi(2);
     let along = 1. - (2. * y - 1.).powi(2);
     across.max(0.).sqrt() * along.max(0.).sqrt()
+}
+
+/// Sheets of another stone through this one, as far apart as a cell: 1 in the middle of the nearest,
+/// 0 half way to the next. `push`: how far they were folded here; `thick`: noise that swells them and lets them end.
+/// Two lots lie a fifth of a right angle apart, so one runs into the other as veins do.
+#[inline]
+pub fn veins(p: V3, push: f32, thick: f32, seed: u32, tile: bool) -> f32 {
+    let turn = unit(hash(3, 1, 4, seed)) * std::f32::consts::TAU;
+    let (s, c) = turn.sin_cos();
+    let mut most = 0f32;
+    for (k, lean) in [(0i32, 0.62f32), (1, 0.98)] {
+        // Slanting, never level nor upright.
+        let d = [c * lean.sin(), s * lean.sin(), lean.cos()];
+        // On a tile they go up by one a cell along both sides, which comes out even, and none is unlike the rest.
+        let t = if tile { p[0] + p[1] * (1 - 2 * k) as f32 } else { (p[0] * d[0] + p[1] * d[1] + p[2] * d[2]) * if k == 0 { 1. } else { 0.8 } } + push + k as f32 * 0.37;
+        let (sheet, x) = floor(t + 0.5);
+        let own = if tile { 0.5 } else { unit(hash(sheet, k, 9, seed)) };
+        let full = smooth_to((thick * if k == 0 { 0.35 } else { -0.35 } + own * 0.9 + 0.25 - k as f32 * 0.12) / 0.7);
+        most = most.max((1. - (x - 0.5).abs() * 2. / (0.25 + 0.75 * full).max(0.05)).max(0.) * full.sqrt());
+    }
+    most
 }
 
 /// A wall of bricks, planks or tiles: how far inside one a place is (in cells' heights, 0 in the

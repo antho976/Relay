@@ -70,6 +70,16 @@ impl<'v> StarlarkValue<'v> for AssetHandle {
     fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
         (attribute == "name").then(|| heap.alloc(self.name.as_str()))
     }
+
+    // So that one can be a key: `{oak: 3, pine: 1}`.
+    fn write_hash(&self, hasher: &mut starlark::collections::StarlarkHasher) -> starlark::Result<()> {
+        std::hash::Hash::hash(&self.name, hasher);
+        Ok(())
+    }
+
+    fn equals(&self, other: Value<'v>) -> starlark::Result<bool> {
+        Ok(other.downcast_ref::<AssetHandle>().is_some_and(|o| o.name == self.name))
+    }
 }
 
 /// A transform, from `xf(at, rot)`.
@@ -712,6 +722,7 @@ fn asset_methods(builder: &mut MethodsBuilder) {
             r.warnings.push(Warning { at: span.clone(), message: format!("{} has collide=\"boxes\" but no hull() boxes, so it gets no collision", h.name), fix: "add a.hull(size, at) before done(), or use collide=\"hull\"".into() });
         }
         let asset = &mut r.assets[h.index];
+        let d = if b.get("ao").is_none() { Done { ao: asset.parts.iter().map(|p| crate::world::shade(&p.shape)).fold(d.ao, f64::max), ..d } } else { d };
         if asset.parts.is_empty() {
             r.warnings.push(Warning { at: here(eval, &s.file), message: format!("{} has no parts", h.name), fix: "add shapes before done()".into() });
         }
@@ -800,7 +811,7 @@ pub fn globals(builder: &mut GlobalsBuilder) {
         if name.is_empty() || name.contains(['/', '\\', '.']) {
             anyhow::bail!("an asset name is a file name: letters, digits and _ ({name:?})");
         }
-        r.assets.push(AssetRecipe { name: name.to_string(), parts: Vec::new(), hulls: Vec::new(), done: None, texture: None, stuffs: Vec::new(), span });
+        r.assets.push(AssetRecipe { name: name.to_string(), parts: Vec::new(), hulls: Vec::new(), done: None, texture: None, stuffs: Vec::new(), scenic: false, span });
         Ok(AssetHandle { index: r.assets.len() - 1, name: name.to_string() })
     }
 
@@ -923,6 +934,28 @@ pub fn globals(builder: &mut GlobalsBuilder) {
             anyhow::bail!("two renders are named {name:?}: each needs its own name");
         }
         r.renders.push(crate::recipe::RenderRecipe { name: name.to_string(), ask: map, span });
+        Ok(NoneType)
+    }
+
+    /// An effect with a shape (docs/ART.md, "Effects"): `render(effects=[..])` shows it, `art_export` brings it to the game.
+    fn effect<'v>(name: &str, kind: &str, #[starlark(kwargs)] ask: SmallMap<String, Value<'v>>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<NoneType> {
+        let mut map = serde_json::Map::new();
+        map.insert("kind".into(), kind.into());
+        for (k, v) in ask.iter() {
+            let json = match AssetHandle::from_value(*v) {
+                Some(a) => a.name.as_str().into(),
+                None => v.to_json_value().map_err(|e| anyhow::anyhow!("effect() `{k}` cannot be written out: {e} (assets and figures go in by their names)"))?,
+            };
+            map.insert(k.clone(), json);
+        }
+        crate::fx::FxAsk::read(&serde_json::Value::Object(map.clone()), name).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let s = store(eval)?;
+        let span = here(eval, &s.file);
+        let mut r = s.recipe.borrow_mut();
+        if r.effects.iter().any(|x| x.name == name) || r.assets.iter().any(|x| x.name == name) || r.figures.iter().any(|x| x.name == name) {
+            anyhow::bail!("two things are named {name:?}: an effect needs its own name");
+        }
+        r.effects.push(crate::recipe::EffectRecipe { name: name.to_string(), ask: map, span });
         Ok(NoneType)
     }
 

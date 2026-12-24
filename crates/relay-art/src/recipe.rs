@@ -525,6 +525,9 @@ pub struct AssetRecipe {
     /// What `material()` says of those it is made of.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub stuffs: Vec<crate::tex::stuff::Stuff>,
+    /// Land, water, a rock, a tree, or anything a cover lies on: as large as it is, and never painted by itself.
+    #[serde(skip)]
+    pub scenic: bool,
     pub span: Span,
 }
 
@@ -575,12 +578,24 @@ pub struct FigureRecipe {
     /// Gloves made on its hands (`gloves()`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub gloves: Vec<GlovesRecipe>,
+    /// Hair as strands (`groom()`): grown on what is made, so nothing of it is in the body.
+    #[serde(skip)]
+    pub grooms: Vec<crate::groom::GroomRecipe>,
     pub faces: Vec<FaceShape>,
     /// A body whose weights the skin takes; its own bones' nearness when left out.
     pub weights: Option<String>,
     pub done: Option<Finish>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub texture: Option<crate::tex::Texture>,
+    /// What its skin has: lines, pores, scars (`skin()`); painted, so its body does not ask.
+    #[serde(skip)]
+    pub hides: Vec<crate::hide::HideRecipe>,
+    /// What lies on it, skin and clothes: blood, wet, dirt (`stain()`); painted too.
+    #[serde(skip)]
+    pub stains: Vec<crate::hide::stain::StainRecipe>,
+    /// What is cut into its skin or grows out of it (`maw()`, `eye()`, `horn()`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub grafts: Vec<crate::rig::graft::Graft>,
     /// Things simulated (`physics.sim()`): its bones are what moves in it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sim: Option<Box<crate::physics::bake::Sim>>,
@@ -1082,23 +1097,43 @@ pub struct RenderRecipe {
     pub span: Span,
 }
 
+/// An effect a recipe makes: what `fx/ask.rs` reads.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EffectRecipe {
+    pub name: String,
+    pub ask: serde_json::Map<String, serde_json::Value>,
+    pub span: Span,
+}
+
 /// Everything a recipe file said.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Recipe {
     pub assets: Vec<AssetRecipe>,
     pub figures: Vec<FigureRecipe>,
     pub placed: Vec<Placed>,
+    /// A whole place (`world.place`): it stands before all that `placed` and `falls` put in it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<Box<crate::place::Place>>,
     /// Things let go of in the level (`physics.pile()`), left where they come to rest.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub falls: Vec<crate::physics::place::Fall>,
     /// Pictures that repeat (`tex.tile`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tiles: Vec<crate::tex::Tile>,
+    /// Materials laid on by how a surface faces (`tex.cover`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub covers: Vec<crate::tex::cover::Cover>,
+    /// How its water looks (`tex.water`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub waters: Vec<crate::tex::water::Water>,
     /// Land that is written for an engine's own terrain too (`world.terrain(name=)`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub lands: Vec<(String, crate::world::land::Land)>,
     /// Pictures it asks for (`render`), drawn only when asked for by name.
     pub renders: Vec<RenderRecipe>,
+    /// Orbs, beams and the rest (`effect`), for its pictures and for the game.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<EffectRecipe>,
     /// Files the recipe reads (`solid.file`), with where it first says so.
     pub files: Vec<(String, Span)>,
     /// What `print()` wrote.

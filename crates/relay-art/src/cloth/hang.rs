@@ -137,8 +137,9 @@ pub fn hung(h: &Hang, body: Option<&Figure>, walls: &[Wall], step: f64, gap: f64
     // Where one goes out past a shoulder those next to it follow at a slant: side by side, but far apart,
     // the threads between them would snap back through the folds.
     let most = line / nx as f64 * 0.5;
-    for i in 1..=nx { for k in 1..rows { far[i][k] = far[i][k].max(far[i - 1][k] - most) } }
-    for i in (0..nx).rev() { for k in 1..rows { far[i][k] = far[i][k].max(far[i + 1][k] - most) } }
+    let mut even = |i: usize, from: usize| { let was = far[from].clone(); far[i].iter_mut().zip(was).skip(1).for_each(|(f, w)| *f = f.max(w - most)) };
+    (1..=nx).for_each(|i| even(i, i - 1));
+    (0..nx).rev().for_each(|i| even(i, i + 1));
     let threads: Vec<Vec<V>> = (0..=nx).map(|i| {
         let q = |k: usize| add(add(from[i], mul(out[i], far[i][k])), [0., 0., -(k as f64) * fine]);
         let (mut line, mut past, mut row) = (vec![from[i]], 0., 1);

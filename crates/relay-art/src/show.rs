@@ -273,7 +273,7 @@ impl Service {
         let wanted = |n: &str| from.of.is_empty() || from.of.iter().any(|o| o == n);
         let mut things: Vec<Thing> = Vec::new();
         // A recipe that places things is shown as it places them.
-        let scene = from.of.is_empty() && !(recipe.placed.is_empty() && recipe.falls.is_empty());
+        let scene = from.of.is_empty() && !(recipe.placed.is_empty() && recipe.falls.is_empty() && recipe.place.is_none());
         if scene {
             let level = self.level(root, &recipe)?;
             for o in &out {
