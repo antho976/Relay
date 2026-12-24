@@ -45,6 +45,9 @@ pub struct Flame {
     /// How far through it a way goes, about.
     pub deep: f32,
     pub glow: V3,
+    /// Metres, squared, nearer than which it lights hardly more: 0 as it is. For a flame that is shown darker than it
+    /// lights, or what stands in it would be white.
+    pub soft: f32,
 }
 
 #[inline]
@@ -103,7 +106,7 @@ impl Flame {
         }
         let deep = parts.iter().map(|p| p.r2.sqrt()).sum::<f32>() / parts.len() as f32 * 2.;
         let glow = mul(places.iter().fold([0.; 3], |a, p| add(a, p.glow)), room);
-        Some(Flame { lo, wide, n, places, parts, odds, deep, glow })
+        Some(Flame { lo, wide, n, places, parts, odds, deep, glow, soft: 0. })
     }
 
     /// All of it as numbers one after another, as the graphics card reads it (`gpu/wgsl/air.wgsl`).
@@ -113,7 +116,7 @@ impl Flame {
         let mut o = f(&[self.lo[0], self.lo[1], self.lo[2], self.wide]);
         o.extend(self.n.map(|n| n as u32));
         let odds = 12 + 8 * self.parts.len() as u32;
-        o.extend([self.deep.to_bits(), self.parts.len() as u32, odds, odds + 2 * self.odds.len() as u32, 0]);
+        o.extend([self.deep.to_bits(), self.parts.len() as u32, odds, odds + 2 * self.odds.len() as u32, self.soft.to_bits()]);
         for p in &self.parts {
             o.extend(f(&[p.at[0], p.at[1], p.at[2], p.r2, p.gives]));
             o.extend([p.from as u32, p.to as u32, 0]);
@@ -155,6 +158,12 @@ impl Flame {
         picks[part as usize] * odds
     }
 
+    /// How much of what a place so far off gives counts.
+    #[inline]
+    pub fn counts(&self, far: f32) -> f32 {
+        if self.soft > 0. { far * far / (far * far + self.soft) } else { 1. }
+    }
+
     pub fn aim(&self, p: V3, u: [f32; 2]) -> Option<Aim> {
         let picks = self.picks(p);
         let (mut x, mut k) = (u[0], 0);
@@ -174,6 +183,6 @@ impl Flame {
         let to = sub(q, p);
         let far = len(to);
         let odds = lum(some[i].glow) / (part.gives).max(1e-30);
-        (far > 1e-9).then(|| Aim { way: mul(to, 1. / far), far, glow: some[i].glow, pdf: picks[k] * odds * far * far, sole: false, deep: self.deep })
+        (far > 1e-9).then(|| Aim { way: mul(to, 1. / far), far, glow: mul(some[i].glow, self.counts(far)), pdf: picks[k] * odds * far * far, sole: false, deep: self.deep })
     }
 }

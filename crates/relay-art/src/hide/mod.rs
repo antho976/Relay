@@ -5,8 +5,10 @@
 
 pub mod coats;
 pub mod ground;
+pub mod ink;
 pub mod lines;
 pub mod marks;
+pub mod motifs;
 pub mod places;
 pub mod stain;
 pub mod veins;
@@ -100,7 +102,7 @@ pub fn skins(r: &crate::recipe::FigureRecipe, f: &Figure) -> Vec<String> {
     let named: Vec<String> = r.hides.iter().flat_map(|h| h.on.clone()).collect();
     if !named.is_empty() { return named }
     if r.human.is_some() { return ["Skin", "Head"].map(String::from).to_vec() }
-    if r.hides.is_empty() { return Vec::new() }
+    if r.hides.is_empty() && r.inks.iter().all(|h| !h.on.is_empty()) { return Vec::new() }
     let (slot, part) = (f.mesh.u32s("mat").unwrap_or_default(), f.mesh.u32s("part").unwrap_or_default());
     let mut has = vec![false; f.mats.len()];
     slot.iter().enumerate().filter(|(i, _)| part.get(*i).is_none_or(|p| *p == 0)).for_each(|(_, s)| if let Some(h) = has.get_mut(*s as usize) { *h = true });
@@ -137,7 +139,7 @@ struct Work<'a> {
 /// What the skin of a figure is made of, or whose place in the recipe is wrong and why. `is` says
 /// which faces of `mesh` are skin.
 pub fn made(f: &Figure, mesh: &Mesh, hangs: &[Hang], human: Option<&HumanRecipe>, all: &[HideRecipe], key: [u8; 32], is: impl Fn(usize) -> bool) -> Result<Marks, (Span, String)> {
-    let face = match human { Some(h) => crate::rig::human::face(h).ok(), None => guessed(f) };
+    let face = face(f, human);
     let g = Ground::new(f, mesh, hangs, face, is);
     if g.is_empty() { return Ok(Marks::new(key, &[], Vec::new())) }
     let mut w = Work { g: &g, bones: said(f), strokes: Vec::new(), dots: Vec::new(), pores: vec![1.; mesh.positions.len()] };
@@ -168,6 +170,16 @@ pub fn made(f: &Figure, mesh: &Mesh, hangs: &[Hang], human: Option<&HumanRecipe>
             if sun > 0. { for p in ["hands", "brow", "forearms", "scalp"] { w.many(&SMALL[2], &Where::Word(p), 0.8 * sun, None, seed ^ 0x50) } }
         }
     }
+    if let Some(b) = human.and_then(|h| h.bones().ok().map(|b| (h, b))) {
+        let bones = crate::rig::human::body::Bones(&b.1);
+        for (i, n) in crate::rig::human::hand::nails(b.0, &bones).into_iter().chain(crate::rig::human::foot::nails(b.0, &bones)).enumerate() {
+            for s in [1f32, -1.] {
+                let over = |v: V3| [v[0] * s, v[1], v[2]];
+                let Some(f) = g.out(over(n.at), over(n.up), 0.05 * g.s) else { continue };
+                w.dots.push(Dot { spot: Spot::Nail, at: f.at, up: flat(add(f.up, over(n.up)), flat(over(n.way), f.up)), way: flat(over(n.way), f.up), long: n.long / n.wide, r: n.wide, tall: 0.00042 * g.s * (n.wide / 0.0057).sqrt(), seed: 0x4a + i as u32 });
+            }
+        }
+    }
     for h in all {
         let Some(kind) = h.kind.as_deref() else { continue };
         let wrong = |m: String| (h.span.clone(), m);
@@ -176,6 +188,11 @@ pub fn made(f: &Figure, mesh: &Mesh, hangs: &[Hang], human: Option<&HumanRecipe>
     }
     let Work { strokes, dots, pores, .. } = w;
     Ok(Marks::new(key, &strokes, dots).with(&g, pores))
+}
+
+/// Where the face of a figure is, if it has one.
+pub fn face(f: &Figure, human: Option<&HumanRecipe>) -> Option<crate::rig::human::head::Face> {
+    match human { Some(h) => crate::rig::human::face(h).ok(), None => guessed(f) }
 }
 
 /// Where a face is on a head nobody made here: by its bone, and how high it stands over that.

@@ -65,7 +65,8 @@ fn a_hand_closes_on_what_it_holds_and_keeps_it() {
     let f = one(&format!("{SWORD}f.clip('Idle', loop=True).idle(2)\nf.clip('Walk', loop=True).walk(1.4)\nf.clip('Cut').strike('slash')\n"));
     let c = clip(&f, "Idle");
     let (near, deep) = fingers(&f, &c.frames[0], "_r", "grip_r");
-    assert!(near.iter().all(|d| *d < 0.003), "a finger floats: {near:?}");
+    // The thumb may lie on the finger beside it.
+    assert!(near[0] < 0.012 && near[1..].iter().all(|d| *d < 0.003), "a finger floats: {near:?}");
     assert!(deep < 0.0025, "a finger is {deep} m in it");
     // The same hold in every clip, and it goes with the hand.
     let hold = |c: &Clip, i: usize| { let g = globals(&f.joints, &c.frames[i]); g[bone(&f, "grip_r")].from(&g[bone(&f, "hand_r")]).t };

@@ -1107,7 +1107,29 @@ impl Shell {
         if self.tris.is_empty() {
             return Err(format!("the {} cut leaves nothing: its way is the side that goes, turn it round", c.name));
         }
+        self.flaps();
         Ok(())
+    }
+
+    /// Without the scraps a cut leaves where the shell lay in a fold there: a few triangles joined to the rest along an edge that
+    /// two others already share.
+    fn flaps(&mut self) {
+        let sides = self.sides();
+        let odd: Vec<u32> = sides.iter().filter(|s| s.1.len() > 2).flat_map(|s| s.1.clone()).collect();
+        if odd.is_empty() { return }
+        let mut near: Vec<Vec<u32>> = vec![Vec::new(); self.tris.len()];
+        for (_, t) in sides.iter().filter(|s| s.1.len() == 2) { near[t[0] as usize].push(t[1]); near[t[1] as usize].push(t[0]) }
+        let mut out = vec![false; self.tris.len()];
+        for from in odd {
+            let (mut piece, mut i) = (vec![from], 0);
+            while i < piece.len() && piece.len() <= 60 {
+                for n in &near[piece[i] as usize] { if !piece.contains(n) { piece.push(*n) } }
+                i += 1;
+            }
+            if piece.len() <= 60 { piece.iter().for_each(|t| out[*t as usize] = true) }
+        }
+        let mut i = 0;
+        self.tris.retain(|_| { i += 1; !out[i - 1] });
     }
 
     /// Only the piece with the most triangles: a hand's shell past a cut cuff is none of it.

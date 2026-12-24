@@ -1,0 +1,35 @@
+//! What `art_spec("forge")` says.
+
+pub const SPEC: &str = r#"Swords, scabbards, hinges, hasps, handles, keyhole plates, and what holds one part to another. Each is a kit: a.add(kit)
+or f.add(kit, at=...) puts in all its materials; mats={"Iron": "Black"} renames them, kit.move(at=, rot=, scale=) moves it whole. What you do not
+paint looks like its stuff (steel, iron, brass, leather, linen). Fittings lie on a wall that looks to -Y, their back at y=0: .move(rot=(0,0,180)) for the
+other side, rot=(-90,0,0) for one lying on top.
+forge.sword(kind)     arming longsword greatsword falchion sabre rapier dagger seax. Origin where the blade leaves the guard, point up +Z.
+  long wide thick m   section= diamond fuller hollow lens single   fuller=.6 how far up it goes   taper=.62 its width at the point   point=.085 m
+  ground=.004 the edge's facet   curve=.04 (sabres)   guard= cross flared ring disc none, across= lean=   grip= m   wrap= wire leather cord wood
+  pommel= wheel pear ball disc lobed cap, knob= its radius   (Blade Steel Grip Wire Brass)
+forge.scabbard(sword, hang="hanger")   wood and leather to that sword's own shape, throat and chape of metal, the sword in it (holds=False: empty; Scabbard Brass Strap Thread)
+  hang= hanger (two straps to the belt) frog none   tilt=22 degrees   belt=.045 the belt's height it goes round   drop=.075 m below it
+  f.add(forge.scabbard(s), at="pelvis@95") hangs it from the belt there: plumb in every clip, on a bone of its own
+forge.pouch(wide, tall, shut="buckle"|"button")   forge.flask(r)   forge.quiver(arrows=12)   leather, hung over the belt the same way (Leather Brass Thread; Wood Feather)
+forge.hinge(kind)     strap (a long leaf with a spade end) butt leaf; long= wide= thick= open=60 degrees knuckles=5. The pin along X at z=0.
+forge.hasp(long)      its tongue from a hinge at z=long down over a staple at the origin; lock= padlock pin none; open=40 lifts it
+forge.handle(kind)    drop ring bail (stands up: a lantern, a pail) bar (fixed); wide= from eye to eye, bar= its radius, open= degrees
+forge.keyhole(wide)   (all fittings: Iron, and Brass for pins and trim) a shield with a raised rim and a hole a key goes through: put something dark behind it
+  head= of what holds them: dome rose square (a hammered nail) slot (a screw) hex flat
+forge.dial(r, name, scale=(0, 100, 10), reads=63)   strokes and numbers behind glass, a needle (Case Face Ink Needle Glass); minor=5 strokes between, sweep=270
+forge.knob(kind, r, name, scale=(0, 10, 1), reads=3)   fluted knurled pointer wing; its scale and name printed on the panel, clear of it (Knob White)
+forge.switch(name, up=True)   a toggle (Steel White)      dials, knobs and switches look to -Y from a panel at y=0
+forge.fasten(a, b, kind)   the fasteners that hold solid a on solid b, both already where they are: one in each corner of a's face, a little in
+  from its edge, the rest evenly between; one row down a narrow band; where a only crosses b (laths, a fence), there; none where it would hold nothing.
+  kind= rivets nails screws bolts roses studs stitches, or weld: a bead all along where a stands on b or comes out of it
+  every= m apart   r= a head's radius   inset= m in from the edge   at=[(x,y,z), ..] only there. An error says how far apart they are if they do not touch.
+```
+wood = solid.box((.8, .45, .4), at=(0, 0, .2), bevel=.004)
+band = solid.box((.05, .004, .4), at=(.25, -.227, .2), bevel=.001)
+a = Asset("SM_Chest")
+a.add(wood, "Oak"); a.add(band, "Iron"); a.add(forge.fasten(band, wood, "nails", every=.07), "Iron")
+a.add(forge.hasp(.08).move(at=(0, -.225, .28)), mats={"Iron": "Iron"})
+a.texture({"Oak": tex.like("oak"), "Iron": tex.like("iron"), "Brass": tex.like("brass")})
+a.done()
+```"#;

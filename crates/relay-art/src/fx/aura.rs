@@ -120,7 +120,7 @@ pub fn aura(n: &Now) -> Glow {
                     let x = s as f32 / LONG as f32;
                     let run = 0.25 + 0.75 * step(-0.2, 1., (TAU * (x * 0.9 - along + u(1) + 0.1 * v(3))).sin());
                     let c = mul(heat(&a.ramp, 0.5 * (1. - x) + 0.15), 0.7 * run * step(0., 0.15, x) * (1. - x).powf(1.3));
-                    if let Some((o, oc)) = was { out.push(Line { at: [o, p], r: [size * (0.03 + 0.05 * x); 2], c: [oc, c], dot: false }) }
+                    if let Some((o, oc)) = was { out.push(Line { at: [o, p], r: [size * (0.03 + 0.05 * x); 2], c: [oc, c], dot: false, hides: 0. }) }
                     was = Some((p, c));
                     let q = mul(p, often * 1.6);
                     let sway = slow.push([q[0], q[1], q[2] - scroll * one * 0.5]);
@@ -140,7 +140,7 @@ pub fn aura(n: &Now) -> Glow {
             let at = |age: f32| add(root, add(mul([sway[0], sway[1], 0.], size * 2. * age), [0., 0., size * (2. + 6. * u(2)) * rise.max(0.3) * age]));
             let k = step(0., 0.12, age) * (1. - age).max(0.).powf(0.8) * (0.4 + 0.6 * (0.5 + 0.5 * (TAU * (4. * age + u(3))).sin()));
             let p = at(age);
-            out.push(Line { at: [p, at((age - 0.025).max(0.))], r: [size * (0.018 + 0.05 * u(4).powi(3)); 2], c: [mul(heat(&a.ramp, 0.95), 2.4 * k), mul(heat(&a.ramp, 0.7), k)], dot: true });
+            out.push(Line { at: [p, at((age - 0.025).max(0.))], r: [size * (0.018 + 0.05 * u(4).powi(3)); 2], c: [mul(heat(&a.ramp, 0.95), 2.4 * k), mul(heat(&a.ramp, 0.7), k)], dot: true, hides: 0. });
         }
         g.lines.push(out);
     }

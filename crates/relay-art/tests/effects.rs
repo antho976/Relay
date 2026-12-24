@@ -2,6 +2,7 @@
 //! what is near and are seen in what mirrors, they go with what they are on, and odd asks are answered with the fix.
 
 use relay_art::fx::ask::KINDS;
+use relay_art::render::gpu;
 use relay_art::service::Service;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -64,10 +65,18 @@ fn one(kind: &str) -> Value {
         "stream" => json!({"path": [[-0.4, 0, 0.9], [0, 0, 0.5], [0.3, 0, 0]]}),
         "trail" => json!({"on": "Steel"}),
         "aura" => json!({"on": "SK_Arm"}),
+        "flame" => json!({"at": [0, 0, 0], "size": 0.8}),
+        "splash" => json!({"at": [0, 0, 0], "size": 1, "loop": 2}),
+        "water" => json!({"path": [[-0.4, 0, 0.9], [0, 0, 0.5], [0.3, 0, 0]]}),
+        "leaves" | "petals" | "feathers" | "ash" | "snow" | "rain" | "dust" => json!({"loop": 4, "many": 3}),
         k => panic!("say how {k} is shown"),
     };
     e.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
     let mut v = json!({"light": "none", "background": "#000000", "effects": [e]});
+    if ["leaves", "petals", "feathers", "ash", "snow", "rain", "dust", "splash", "water"].contains(&kind) {
+        // They are lit and give no light.
+        v["light"] = json!("studio");
+    }
     if matches!(kind, "trail" | "aura") {
         v["of"] = json!({"of": "SK_Arm", "clip": "Swing", "time": 0.5});
     }
@@ -98,6 +107,31 @@ fn the_same_second_is_the_same_picture_and_a_loop_meets_itself() {
     }
 }
 
+/// The graphics card draws light with a shape, as the processor does (`gpu.rs` holds them to each other). What it has no
+/// paint for the processor draws, and the answer says which that was; without a card it says that.
+#[test]
+fn who_drew_them_is_said_and_why() {
+    let r = Set::new("card");
+    let by = |kind: &str| {
+        let mut v = one(kind);
+        v["out"] = json!("a.png");
+        r.ask(v)["drawn_by"].as_str().unwrap().to_string()
+    };
+    for kind in ["leaves", "water"] {
+        assert_eq!(by(kind), "processor: it has effects of solid things", "{kind}");
+    }
+    let there = gpu::name();
+    for (kind, why) in [("orb", None), ("beam", None), ("flame", Some("it has a flame or a shield, which the shader has no paint for")),
+        ("shield", Some("it has a flame or a shield, which the shader has no paint for")), ("snow", Some("it has flecks in the air that are lit"))] {
+        let hoped = match (&there, why) {
+            (Ok(_), None) => gpu::CARD.to_string(),
+            (Ok(_), Some(why)) => format!("processor: {why}"),
+            (Err(none), _) => format!("processor: {none}"),
+        };
+        assert_eq!(by(kind), hoped, "{kind}");
+    }
+}
+
 /// One in the dark is what is seen of the floor under it, more with more light and not at all with none.
 #[test]
 fn it_lights_what_is_near() {
@@ -125,6 +159,83 @@ fn it_is_seen_in_a_mirror() {
     let mid = p[36 * 72 + 36];
     let side = p[36 * 72 + 2];
     assert!(mid[0] > 0.4 && side[0] < 0.1, "{mid:?} in its middle, {side:?} at its side");
+}
+
+/// A flame has no edge: across it light comes and goes little by little; it is blue at its foot, brightest in its body
+/// and dimmer to its tip.
+#[test]
+fn a_flame_fades_at_its_edge() {
+    let r = Set::new("flame");
+    let shot = |more: Value| {
+        let mut e = json!({"kind": "flame", "at": [0, 0, 0], "size": 0.8, "light": 0});
+        e.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        r.pixels("f.png", json!({"of": {"of": "SK_Arm", "seen": false}, "effects": [e], "light": "none", "background": "#000000", "bloom": 0, "tone": "plain", "camera": {"from": [0, -4, 0.4], "to": [0, 0, 0.4], "lens": 102}}))
+    };
+    let at = |p: &[[f32; 4]], x: usize, y: usize| p[y * 72 + x];
+    let p = shot(json!({"glow": 0.08}));
+    let line: Vec<f32> = (0..72).map(|x| at(&p, x, 38)[0]).collect();
+    let most = line.iter().fold(0f32, |a, b| a.max(*b));
+    assert!(most > 0.2 && most < 0.95 && line[0] < 0.01 && line[71] < 0.01, "{line:?}");
+    assert!(line.windows(2).all(|w| (w[1] - w[0]).abs() < most * 0.45), "it has an edge: {line:?}");
+    let up: Vec<[f32; 4]> = (0..72).map(|y| (28..44).map(|x| at(&p, x, y)).max_by(|a, b| a[0].total_cmp(&b[0])).unwrap()).collect();
+    let foot = (0..72).rev().find(|y| up[*y][2] > 0.05).unwrap();
+    assert!(up[foot][2] > up[foot][0], "its foot is blue: {:?}", up[foot]);
+    let body = up.iter().map(|p| p[0]).fold(0f32, f32::max);
+    let tip = (0..72).find(|y| up[*y][0] > 0.05).unwrap();
+    assert!(up[tip + 3][0] < body * 0.6 && up[tip + 3][2] < up[tip + 3][0] * 0.5, "its tip is dim and red: {:?} of {body}", up[tip + 3]);
+    // Wind leans it, and smoke hides what is behind.
+    let side = |p: &[[f32; 4]]| { let all: f32 = p.iter().map(|p| p[0]).sum(); p.iter().enumerate().map(|(i, p)| (i % 72) as f32 * p[0]).sum::<f32>() / all };
+    for like in ["candle", "torch"] {
+        let (still, blown) = (side(&shot(json!({"like": like, "sparks": 0}))), side(&shot(json!({"like": like, "sparks": 0, "wind": [3, 0, 0]}))));
+        assert!(blown > still + 2., "{like}: {still} and {blown}");
+    }
+}
+
+/// What burns at its tip left the wick a moment ago, where that was then.
+#[test]
+fn a_flame_that_is_carried_trails() {
+    let r = Set::new("carried");
+    let mid = |speed: f32| {
+        let p = r.pixels("c.png", json!({"of": {"of": "SK_Arm", "speed": [speed, 0, 0], "seen": false}, "light": "none", "background": "#000000", "bloom": 0, "tone": "plain", "camera": {"from": [0, -4, 0.4], "to": [0, 0, 0.4], "lens": 102},
+            "effects": [{"kind": "flame", "at": "root", "size": 0.6, "light": 0}]}));
+        let row: Vec<f32> = (0..72).map(|x| (30..34).map(|y| p[y * 72 + x][0]).sum()).collect();
+        row.iter().enumerate().map(|(x, k)| x as f32 * k).sum::<f32>() / row.iter().sum::<f32>()
+    };
+    let (still, goes) = (mid(0.), mid(2.));
+    assert!(goes < still - 3., "{still} and {goes}");
+}
+
+/// Its place is told by what a part is made of, painted or not; and untold it is on the wick.
+#[test]
+fn a_flame_stands_on_a_painted_wick() {
+    let r = Set::new("wick");
+    std::fs::write(r.0.join("a.star"), "a = Asset('SM_Lamp')\na.add(solid.box((.4, .4, .1), at=(0, 0, .05)), 'Brass')\na.add(solid.box((.02, .02, .1), at=(-.3, 0, .15)), 'Wick')\na.add(solid.box((.02, .02, .8), at=(.3, 0, .4)), 'Pole')\na.texture({'Brass': tex.like('brass'), 'Wick': tex.like('cloth'), 'Pole': tex.like('steel')}, size=64)\na.done()\n").unwrap();
+    for at in [json!("Wick"), json!(null)] {
+        let mut e = json!({"kind": "flame", "size": 0.3, "light": 0});
+        if !at.is_null() { e["at"] = at }
+        let p = r.pixels("w.png", json!({"of": "SM_Lamp", "light": "none", "background": "#000000", "bloom": 0, "tone": "plain", "camera": {"from": [0, -4, 0.4], "to": [0, 0, 0.4], "lens": 102}, "effects": [e]}));
+        let (x, y) = p.iter().enumerate().max_by(|a, b| a.1[0].total_cmp(&b.1[0])).map(|(i, _)| (i % 72, i / 72)).unwrap();
+        assert!((17..29).contains(&x) && (28..46).contains(&y), "{x}, {y}: {e}");
+    }
+}
+
+/// What the game gets of them: pictures and numbers, by the manifest, the same each time.
+#[test]
+fn an_export_brings_effects_to_the_game() {
+    let r = Set::new("export");
+    std::fs::write(r.0.join("a.star"), "effect('Orb', 'orb', color='#3080ff', size=.4)\neffect('Lit', 'flame', like='torch', at='Rag')\n").unwrap();
+    let go = |out: &str| {
+        let a = r.1.handle(&json!({"op": "export", "root": &*r.0 as &Path, "recipe": "a.star", "dir": out}));
+        assert_eq!((&a["ok"], &a["effects"]), (&json!(true), &json!(["Orb", "Lit"])), "{a}");
+        let read = |f: &str| std::fs::read(r.0.join(out).join(f)).unwrap();
+        (serde_json::from_slice::<Value>(&read("manifest.json")).unwrap(), ["T_FX_Skin.png", "T_FX_Flow.png", "T_FX_Lit_Film.png"].map(read))
+    };
+    let ((m, files), (_, again)) = (go("one"), go("two"));
+    assert!(files == again);
+    let [orb, lit] = [0, 1].map(|i| &m["effects"][i]);
+    assert_eq!((&orb["kind"], &orb["size_m"], &orb["pictures"]["Skin"]), (&json!("orb"), &json!(0.4), &json!("T_FX_Skin.png")));
+    assert!(orb["color"][2].as_f64() > orb["color"][0].as_f64(), "{orb}");
+    assert_eq!((&lit["like"], &lit["on"], &lit["pictures"]["Film"]), (&json!("torch"), &json!(["Rag"]), &json!("T_FX_Lit_Film.png")));
 }
 
 /// A trail is behind a blade that is named by what it is made of, and only where it moves.
@@ -188,6 +299,9 @@ fn odd_asks_are_answered_with_what_to_say() {
         (json!({"kind": "beam", "path": [[0, 0, 1]]}), "2 to 64 places"),
         (json!({"kind": "beam", "at": [0, 0, 1], "to": "hand"}), "nothing in the picture is named \"hand\""),
         (json!({"kind": "trail"}), "on=\"Steel\""),
+        (json!({"kind": "flame", "like": "tarch"}), "did you mean \"torch\""),
+        (json!({"kind": "flame", "wind": [200, 0, 0]}), "metres a second"),
+        (json!({"kind": "orb", "like": "torch"}), "like"),
         (json!({"kind": "trail", "on": "Steal"}), "\"Steal\""),
         (json!("Obr"), "did you mean \"Orb\""),
         (json!(vec![json!({"kind": "orb"}); 40]), "24 effects at most"),
@@ -207,11 +321,33 @@ fn what_the_spec_shows_works() {
     let r = Set::new("spec");
     let text = relay_art::spec::topic("effects").unwrap();
     std::fs::write(r.0.join("a.star"), text.split("```").nth(1).unwrap()).unwrap();
-    for of in ["Orb", "Tie", "Fall"] {
+    for of in ["Orb", "Tie", "Fall", "Lit"] {
         let a = r.ask(json!({"of": of}));
         assert_eq!(a["ok"], true, "{a}");
     }
-    for (name, _) in KINDS.iter().map(|k| (k.0, 0)).chain(relay_art::fx::ask::COLORS.iter().map(|c| (c.0, 0))).chain(relay_art::fx::ask::MOODS.iter().map(|m| (m.0, 0))) {
+    for (name, _) in KINDS.iter().map(|k| (k.0, 0)).chain(relay_art::fx::ask::COLORS.iter().map(|c| (c.0, 0))).chain(relay_art::fx::ask::MOODS.iter().map(|m| (m.0, 0))).chain(relay_art::fx::flame::LIKES.iter().map(|l| (l.name, 0))) {
         assert!(text.contains(name), "the topic says nothing of {name}");
     }
+}
+
+/// An effect is looked at by its name in the calls that look at things and at clips; what a clip's end cuts off is said.
+#[test]
+fn a_quick_look_and_what_does_not_meet() {
+    let s = Set::new("look");
+    let call = |more: Value| {
+        let mut v = json!({"root": &*s.0 as &Path, "path": "a.star", "recipe": "a.star"});
+        v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        s.1.handle(&v)
+    };
+    let a = call(json!({"op": "view", "asset": "Orb", "size": 128}));
+    assert!(a["ok"] == true && a["cells"]["frames"] == 4 && a["cells"]["loop"] == true && a["loop_s"] == 4. && a["in_a_game"]["particles"].as_f64().unwrap() > 50., "{a}");
+    let a = call(json!({"op": "film", "figure": "Orb", "size": 64, "frames": 6}));
+    assert!(a["ok"] == true && a["cells"]["frames"] == 6 && a["cells"]["fps"] == 1.5, "{a}");
+    // Its clip is a second long, so it meets no four of the orb's.
+    std::fs::write(s.0.join("b.star"), RECIPE.replace("f.clip(\"Swing\", 1)", "f.clip(\"Swing\", 1, loop=True)").replace("(1, (0, 80, 0), \"linear\")", "(1, (0, -80, 0), \"linear\")") + "effect(\"Much\", \"orb\", at=[0, 0, 1], wisps=4)\n").unwrap();
+    let sheet = |fx: Value| { let a = call(json!({"op": "render", "path": "b.star", "recipe": "b.star", "of": "SK_Arm", "size": 32, "samples": 1, "sheet": {"frames": 2, "clip": "Swing"}, "effects": [fx], "fresh": true})); assert_eq!(a["ok"], true, "{a}"); a["notes"].to_string() };
+    assert!(sheet(json!({"kind": "orb", "at": [0, 0, 1]})).contains("loop=1"), "{}", sheet(json!({"kind": "orb", "at": [0, 0, 1]})));
+    assert!(!sheet(json!({"kind": "orb", "at": [0, 0, 1], "loop": 0.5})).contains("comes round"));
+    let a = call(json!({"op": "check", "path": "b.star", "recipe": "b.star"}));
+    assert!(a["effects"].to_string().contains("fx_overdraw") && a["effects"].to_string().contains("Much") && !a["effects"].to_string().contains("\"Orb\""), "{a}");
 }

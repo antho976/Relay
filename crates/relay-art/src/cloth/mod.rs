@@ -15,6 +15,7 @@ pub mod trim;
 pub mod wear;
 pub mod slack;
 pub mod tuck;
+pub mod untangle;
 
 use crate::cache::Key;
 use crate::rig::Figure;
@@ -356,7 +357,8 @@ fn coarse(f: &Fall, files: &Files, walls: &[Wall], fine: &Pattern) -> Option<Vec
     let was = flat(&p);
     fall(&mut b, &r).ok()?;
     // What passes through itself would go on doing so.
-    if crossings(&b.at, &b.tris, g.step) > p.tris.len() / 200 { return None }
+    let through = crossings(&b.at, &b.tris, g.step);
+    if through > 0 && r.apart > 0. && untangle::untangle(&mut b, &r, through) > p.tris.len() / 200 || through > p.tris.len() / 200 && r.apart == 0. { return None }
     let tree = relay_mesh::bvh::Bvh::new(p.tris.iter().map(|t| t.map(|v| narrow(was[v as usize]))).collect());
     use rayon::prelude::*;
     own.par_iter().with_min_len(256).map(|q| {
@@ -503,6 +505,25 @@ fn land(f: &Fall, files: &Files, body: Option<&Figure>, all: &[Mesh], on: &[Mesh
         }
     }
     out_of(&mut b, &walls, f.floor, f.gap - 0.0005, f.least - 0.0003);
+    // ---- through itself nowhere, whatever it fell from
+    if p.air.is_none() && f.layers {
+        for turn in 0..3 {
+            let through = crossings(&b.at, &b.tris, f.step);
+            if through == 0 { break }
+            let was = b.at.clone();
+            let left = untangle::untangle(&mut b, &rules, through);
+            if left < through / 4 && turn < 2 {
+                // Then it hangs a moment more, each layer on the side it is on now.
+                let mut r = self::rules(f, &walls);
+                (r.from, r.time) = (1., 1.4);
+                if fall(&mut b, &r).is_err() { b.at.clone_from(&was) }
+                let mut layers = Layers::new(&b.at, &b.tris, rules.apart, f.step);
+                fair(&mut b.at, &p, &b.held, FAIR / 2, Some(&mut layers));
+            }
+            out_of(&mut b, &walls, f.floor, f.gap - 0.0005, f.least - 0.0003);
+            if crossings(&b.at, &b.tris, f.step) >= through { b.at = was; break }
+        }
+    }
     let x = std::mem::take(&mut b.at);
     use rayon::prelude::*;
     let skin = |q: V| walls.iter().filter_map(|w| w.look(q, 0.1)).map(|l| l.0).chain(f.floor.map(|z| q[2] - z)).fold(f64::MAX, f64::min);

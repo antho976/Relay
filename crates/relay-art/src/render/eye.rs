@@ -158,6 +158,18 @@ impl View {
 }
 
 impl Eye {
+    /// Moved back so far that it is over the floor. A flat one looks from a plane, all of which is to be: a wide picture's
+    /// lower edge would begin under it and see what is below.
+    pub fn over(mut self, floor: f32, least: f32) -> Eye {
+        let foot = self.at[2] - self.right[2].abs() * self.half[0] - self.up[2].abs() * self.half[1];
+        if self.flat && self.back[2] > 1e-3 && foot < floor + least {
+            let more = (floor + least - foot) / self.back[2];
+            self.at = add(self.at, mul(self.back, more));
+            self.focus += more;
+        }
+        self
+    }
+
     /// Where it is when it has gone on `by` times as far as `goes` says.
     pub fn gone(&self, goes: &Goes, by: f32) -> Eye {
         let about = |v: V3, a: V3, r: f32| if r == 0. { v } else { crate::rig::math::turn(crate::rig::math::axis(a, r), v) };
@@ -224,6 +236,20 @@ impl Eye {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wide_flat_view_begins_over_the_floor() {
+        let points: Vec<V3> = (0..8).map(|i| [(i & 1) as f32, (i >> 1 & 1) as f32, (i >> 2) as f32]).collect();
+        for (tilt, roll) in [(12., 0.), (25., 0.), (40., 30.), (3., 0.)] {
+            let v = View { flat: true, across: Some(6.), tilt, roll, to: Some([0.5; 3]), ..View::default() };
+            // What is shown may reach below the floor: a shield does.
+            let e = v.fit([400, 300], points.iter().copied(), [0.5; 3], 0.9).over(0.4, 0.01);
+            for (x, y) in [(0., 0.), (1., 0.), (0., 1.), (1., 1.)] {
+                let from = e.ray(x, y, || [0.; 2]).0;
+                assert!(from[2] > 0.4, "{tilt} {roll}: {from:?}");
+            }
+        }
+    }
 
     #[test]
     fn a_thing_fills_the_picture_by_as_much_as_asked() {

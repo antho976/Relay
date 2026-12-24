@@ -39,6 +39,12 @@ impl Water {
         Water { falls: of.falls, ripples, white, ripple: of.ripple as f32, foam: of.foam as f32, metres: of.metres.map(|m| m as f32), murk }
     }
 
+    /// Its ripples and its foam, how much of each, and how many metres they go across.
+    #[cfg(feature = "gpu")]
+    pub(super) fn parts(&self) -> (&Arc<Tile>, &Arc<Tile>, [f32; 4]) {
+        (&self.ripples, &self.white, [self.ripple, self.foam, self.metres[0], self.metres[1]])
+    }
+
     /// How much of a fall is there, `marks` red saying how much of it there should be.
     #[inline]
     pub fn there(&self, uv: [f32; 2], marks: V3, foot: f32) -> f32 {

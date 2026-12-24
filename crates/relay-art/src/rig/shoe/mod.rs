@@ -478,10 +478,16 @@ fn share(foot: &Foot, p: V3, toes: bool, low: bool) -> [f32; 3] {
     [c, (1. - c) * (1. - b), (1. - c) * b]
 }
 
+/// How much of a place on a closed one goes as the skin beside it does: near its top edge, and over the knee all of it.
+fn edged(foot: &Foot, top: Top, edge: [f32; 2], high: bool, p: V3) -> f32 {
+    let k = foot.k;
+    if high && p[2] > foot.knee[2] - 0.14 * k { return ease((p[2] - foot.knee[2]) / (0.10 * k) + 1.4) }
+    edge[0] * ease(1. - (top.at(0.5 + 0.5 * ((p[1] - foot.axis(p[2])[1]) / (0.05 * k)).clamp(-1., 1.)) - p[2]) / (edge[1] * k))
+}
+
 /// What each point hangs on. The toes bend at the ball over a few centimetres and the leg over the
 /// ankle; near its top edge it goes with the skin beside it, so that the leg stays in it.
 fn weights(o: &Bits, top: Top, f: &Figure, foot: &Foot, [calf, ankle, ball]: [Option<usize>; 3], skins: &[&Figure], [open, court, slim]: [bool; 3]) -> Vec<Vec<(u16, f32)>> {
-    let k = foot.k;
     let (calf, ankle) = (calf.unwrap_or(0) as u16, ankle.unwrap_or(0) as u16);
     let own = |p: V3, low: f32| share(foot, p, ball.is_some(), low > 0.5 || court);
     let high = top.front.min(top.back) > foot.knee[2];
@@ -489,7 +495,7 @@ fn weights(o: &Bits, top: Top, f: &Figure, foot: &Foot, [calf, ankle, ball]: [Op
     // One that lies on the leg goes all as that does at its edge.
     let edge = if slim { [1., 0.150] } else { [0.85, 0.040] };
     // How much of it goes as the skin does: over the knee all of it.
-    let with = |p: V3, low: f32| if low > 0.5 { 0. } else if open { 1. } else if court { 0. } else if high && p[2] > foot.knee[2] - 0.14 * k { ease((p[2] - foot.knee[2]) / (0.10 * k) + 1.4) } else { edge[0] * ease(1. - (top.at(0.5 + 0.5 * ((p[1] - foot.axis(p[2])[1]) / (0.05 * k)).clamp(-1., 1.)) - p[2]) / (edge[1] * k)) };
+    let with = |p: V3, low: f32| if low > 0.5 { 0. } else if open { 1. } else if court { 0. } else { edged(foot, top, edge, high, p) };
     let some: Vec<usize> = (0..o.at.len()).filter(|i| with(o.by[*i], o.low[*i]) > 0.).collect();
     let mut skin: Vec<Option<Vec<(u16, f32)>>> = vec![None; o.at.len()];
     let all: Vec<Option<u16>> = (0..f.joints.len() as u16).map(Some).collect();
@@ -540,10 +546,11 @@ impl Over for Shoe {
         self.below(p).is_some_and(|d| d > deep * k || toes())
     }
 
-    /// In to the leather's inner side, from a little over its edge on.
+    /// In to the leather's inner side, from a little over its edge on: all of it in one drawn over the foot, in a roomy one
+    /// what stands out further than it does, a bone or a ball.
     fn pressed(&self, p: V3) -> V3 {
         let k = self.foot.k;
-        let Some(d) = self.below(p).filter(|d| self.slim && *d > -0.008 * k) else { return p };
+        let Some(d) = self.below(p).filter(|d| !self.open && *d > -0.008 * k) else { return p };
         let mut q = self.foot.local(p);
         let s = ease((d + 0.008 * k) / (0.009 * k));
         let over = self.last.f(q) + (self.thick + 0.0008 * k) * s;
@@ -555,8 +562,15 @@ impl Over for Shoe {
 
     fn holds(&self, p: V3) -> Option<(Vec<(u16, f32)>, f32)> {
         let k = self.foot.k;
-        let d = self.below(p).filter(|d| self.court && *d > -0.045 * k)?;
+        let d = self.below(p).filter(|d| !self.open && *d > -0.045 * k)?;
         let q = self.foot.local(p);
+        // In a closed one it hangs on what the leather there does.
+        if !self.court {
+            if self.slim || self.top.front.min(self.top.back) > self.foot.knee[2] - 0.14 * k { return None }
+            let much = (1. - edged(&self.foot, self.top, [0.85, 0.040], false, q)) * ease(d / (0.012 * k) + 1.);
+            let w = share(&self.foot, q, self.bones[2].is_some(), false);
+            return Some((self.bones.iter().zip(w).filter(|x| x.1 > 0.).filter_map(|(b, w)| Some(((*b)? as u16, w))).collect(), much)).filter(|x| x.1 > 0.)
+        }
         // The instep over its opening is the foot's own.
         let much = ease((d + 0.045 * k) / (0.046 * k)) * (1. - ease((self.last.f(q) - 0.004 * k) / (0.010 * k)));
         let w = share(&self.foot, q, self.bones[2].is_some(), true);

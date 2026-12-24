@@ -293,7 +293,22 @@ impl High {
     pub fn hit(&self, s: &Spot, out: V3) -> Option<(f32, Hit)> {
         let (from, way) = (add(s.p, mul(out, self.cage)), mul(out, -1.));
         let hit = |t: &Tree| t.met(from, way, self.cage).map(|h| (h.0, t.face[h.1 as usize]));
-        let (t, face) = self.more.as_ref().and_then(hit).or_else(|| self.parts.get(s.part as usize).and_then(hit))?;
+        // A ray that starts within something of the same part, as one from a thigh does in the other, leaves that
+        // first: what it finds after is what it is of, if there is anything.
+        let own = |t: &Tree| {
+            if t.folds { return hit(t) }
+            let first = t.wide.ray(from, way, self.cage * 2.)?;
+            let mut h = first;
+            let mut on = first.t;
+            for _ in 0..4 {
+                if dot(t.way[h.tri as usize], out) >= 0. { return Some((on, t.face[h.tri as usize])) }
+                let step = on + self.cage * 1e-3 + 1e-6;
+                let Some(next) = t.wide.ray(add(from, mul(way, step)), way, self.cage * 2. - step) else { break };
+                (h, on) = (next, step + next.t);
+            }
+            Some((first.t, t.face[first.tri as usize]))
+        };
+        let (t, face) = self.more.as_ref().and_then(hit).or_else(|| self.parts.get(s.part as usize).and_then(own))?;
         Some((t, self.on(face, add(from, mul(way, t)))))
     }
 

@@ -13,7 +13,7 @@ use super::*;
 use md5::Digest;
 use std::collections::{BTreeMap, HashSet};
 
-const PY_IMPORT_ART: &str = concat!(include_str!("unreal_py/art_body.py"), "\n", include_str!("unreal_py/art_land.py"), "\n", include_str!("unreal_py/import_art.py"));
+const PY_IMPORT_ART: &str = concat!(include_str!("unreal_py/art_body.py"), "\n", include_str!("unreal_py/art_land.py"), "\n", include_str!("unreal_py/art_grain.py"), "\n", include_str!("unreal_py/art_fx_looks.py"), "\n", include_str!("unreal_py/art_fx.py"), "\n", include_str!("unreal_py/import_art.py"));
 /// The most bones of a clip whose place is held against the file, spread over the skeleton.
 const LOOKED_AT: usize = 64;
 /// Bringing a big character compiles its mesh, its clips and its textures.
@@ -279,6 +279,7 @@ fn role(name: &str) -> Option<&'static str> {
         "e" | "emissive" => "glow",
         "n" | "normal" | "nrm" | "nor" => "normal",
         "orm" | "arm" => "orm",
+        "grain" => "grain",
         "r" | "m" | "ao" | "h" | "rough" | "roughness" | "metal" | "metallic" | "height" | "mask" | "masks" | "rma" | "mra" => "linear",
         _ => return None,
     })
@@ -379,6 +380,12 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
             "two_sided": material["doubleSided"] == true, "alpha": material["alphaMode"].as_str().unwrap_or("OPAQUE"), "cutoff": number(&material["alphaCutoff"], 0.5),
         });
         if let Some(special) = special(material, || glb.deep(at, &stand)) { one["special"] = special; }
+        // relay-art's own: the picture that says which of its fine tiles lies where.
+        let grain = &material["extras"]["relay_grain"];
+        if let Some(picture) = glb.picture(&json!({"index": grain["texture"]})) {
+            one["grain"] = json!({"picture": picture, "metres": grain["metres"], "strength": grain["strength"], "library": grain["library"]});
+            used.entry(picture).or_insert("grain");
+        }
         materials.push(one);
     }
     let pictures: Vec<Value> = used.iter().map(|(picture, as_what)| json!({"name": picture, "role": as_what, "part": parts.get(picture)})).collect();
@@ -423,6 +430,7 @@ fn sort(files: &[PathBuf]) -> Result<Sorted> {
                 _ => { models.insert(file.clone(), Vec::new()); }
             },
             "png" | "jpg" | "jpeg" | "tga" | "exr" => pictures.push(file.clone()),
+            _ if file.ends_with("manifest.json") => {}
             _ => bail!("{} is neither a .glb nor a picture. An .fbx: art_convert makes a .glb of it, or blender_to_unreal brings it", file.display()),
         }
     }
@@ -443,6 +451,13 @@ fn written(folder: &Path, only: &[String]) -> Result<Vec<PathBuf>> {
         if only.is_empty() || only.contains(name) || only.iter().any(|one| made["material"].as_str().is_some_and(|of| plain(of) == plain(one))) {
             out.extend(made["files"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|file| folder.join(file)));
         }
+    }
+    for made in manifest["effects"].as_array().into_iter().flatten().filter(|made| only.is_empty() || only.iter().any(|one| made["effect"] == **one)) {
+        // Some are of all effects.
+        for file in made["pictures"].as_object().into_iter().flatten().filter_map(|(_, file)| file.as_str()).map(|file| folder.join(file)) { if !out.contains(&file) { out.push(file); } }
+        // Flakes and drops have no picture: what they are is in the manifest alone.
+        let list = folder.join("manifest.json");
+        if made["pictures"].as_object().is_none_or(|pictures| pictures.is_empty()) && !out.contains(&list) { out.push(list); }
     }
     Ok(out)
 }
@@ -477,6 +492,25 @@ fn lands(files: &[PathBuf]) -> Result<Vec<Value>> {
     Ok(out)
 }
 
+/// The effects whose pictures are among these files, as the manifest beside them says each; `only` those named, if any is.
+fn effects(files: &[PathBuf], only: &[String]) -> Result<Vec<Value>> {
+    let folders: std::collections::BTreeSet<&Path> = files.iter().filter_map(|file| file.parent()).collect();
+    let mut out = Vec::new();
+    for folder in folders {
+        let manifest: Value = std::fs::read(folder.join("manifest.json")).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or(Value::Null);
+        for made in manifest["effects"].as_array().into_iter().flatten().filter(|made| only.is_empty() || only.iter().any(|one| made["effect"] == **one)) {
+            let pictures: serde_json::Map<String, Value> = made["pictures"].as_object().into_iter().flatten().map(|(what, file)| (what.clone(), json!(folder.join(file.as_str().unwrap_or_default())))).collect();
+            if !pictures.values().all(|picture| files.iter().any(|file| json!(file) == *picture)) || pictures.is_empty() && !files.contains(&folder.join("manifest.json")) { continue; }
+            for file in files.iter().filter(|file| pictures.values().any(|picture| json!(file) == *picture)) { if let Some(why) = crate::unreal_sources::half(file) { bail!("{why}. Nothing was imported"); } }
+            let mut one = made.clone();
+            one["effect"] = json!(sane(made["effect"].as_str().unwrap_or_default()));
+            one["pictures"] = Value::Object(pictures);
+            out.push(one);
+        }
+    }
+    Ok(out)
+}
+
 fn texts(value: &Value) -> Vec<String> { value.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect() }
 
 /// Exports a recipe, with its checks: what fails and is not named in `accept` leaves nothing written.
@@ -495,23 +529,64 @@ fn export(project: &Project, recipe: &Path, args: &Value) -> Result<(PathBuf, Va
     Ok((folder, serde_json::from_str(&said).unwrap_or(Value::Null)))
 }
 
+/// What relay-art wrote into the picture of a painted set's fine tiles: a text of a PNG, `relay_grain`.
+fn grain_words(png: &[u8]) -> Option<Value> {
+    let mut at = 8;
+    while let Some(head) = png.get(at..at + 8) {
+        let long = u32::from_be_bytes(head[..4].try_into().ok()?) as usize;
+        let body = png.get(at + 8..at + 8 + long)?;
+        if &head[4..] == b"tEXt" { if let Some(words) = body.strip_prefix(b"relay_grain\0") { return serde_json::from_slice(words).ok(); } }
+        at += long + 12;
+    }
+    None
+}
+
+/// The fine tiles for a project that has none yet, or older ones: what is in them, and the file they are in
+/// when the game has to be given it. They are relay-art's, drawn by code, the same for every project.
+fn grain(project: &Project, plan: &Value) -> Value {
+    let there = project.root.join("Content/Relay/T_ArtGrain.uasset").exists();
+    let models = plan["models"].as_array().into_iter().flatten().flat_map(|model| model["materials"].as_array().into_iter().flatten());
+    let Some(wanted) = models.chain(plan["pictures"].as_array().into_iter().flatten()).filter_map(|one| one["grain"]["library"].as_u64()).max().or(there.then_some(0)) else { return Value::Null };
+    let folder = project.root.join("Saved/Relay/ArtGrain");
+    let read = || std::fs::read(folder.join("grain.json")).ok().and_then(|text| serde_json::from_slice::<Value>(&text).ok()).filter(|said| said["library"].as_u64() >= Some(wanted));
+    if let Some(mut said) = read().filter(|_| there) {
+        said["file"] = Value::Null;
+        return said;
+    }
+    let words = ["--root".to_string(), folder.display().to_string(), "--local".into(), "grain".into(), ".".into()];
+    let ran = std::fs::create_dir_all(&folder).and_then(|()| relay_core::proc::output_with_timeout(&mut crate::art_command(&words), Duration::from_secs(300)));
+    match (ran, read()) {
+        (Ok(Some(ran)), Some(mut said)) if ran.status.success() => {
+            for key in ["file", "none"] { said[key] = json!(folder.join(said[key].as_str().unwrap_or_default())); }
+            said
+        }
+        (_, _) => json!({"why": "the fine tiles of the painted materials (scratches, threads, pores) were not made: relay-art is not installed or is older than this file. Install it from the Relay repository (cargo install --locked --path crates/relay-art) and bring it again with all: true"}),
+    }
+}
+
 /// The whole of what `import_art.py` is given.
 fn plan(files: &[PathBuf], into: &str, args: &Value) -> Result<Value> {
     let (models, mut pictures) = sort(files)?;
     let lands = lands(files)?;
     // Heights and masks are a Landscape's and no textures.
     pictures.retain(|picture| !lands.iter().any(|land| land["file"] == json!(picture) || land["masks"].as_array().into_iter().flatten().any(|mask| mask["file"] == json!(picture))));
-    anyhow::ensure!(!models.is_empty() || !pictures.is_empty() || !lands.is_empty(), "there is nothing to bring: no .glb and no picture");
+    // Nor are those an effect is drawn from: its system brings them, each with what it holds.
+    let effects = effects(files, &texts(&args["assets"]))?;
+    pictures.retain(|picture| !effects.iter().any(|effect| effect["pictures"].as_object().into_iter().flatten().any(|(_, file)| *file == json!(picture))));
+    anyhow::ensure!(!models.is_empty() || !pictures.is_empty() || !lands.is_empty() || !effects.is_empty(), "there is nothing to bring: no .glb and no picture");
     let models = models.iter().map(|(file, lods)| facts(file, lods)).collect::<Result<Vec<_>>>()?;
     let pictures = pictures.iter().map(|file| {
         if let Some(why) = crate::unreal_sources::half(file) { bail!("{why}. Nothing was imported"); }
         let name = sane(&file.file_stem().unwrap_or_default().to_string_lossy());
-        let part: String = md5::Md5::new_with_prefix(std::fs::read(file)?).finalize().iter().map(|byte| format!("{byte:02x}")).collect();
-        Ok(json!({"file": file, "role": role(&name), "name": name, "part": part}))
+        let bytes = std::fs::read(file)?;
+        let part: String = md5::Md5::new_with_prefix(&bytes).finalize().iter().map(|byte| format!("{byte:02x}")).collect();
+        let role = role(&name);
+        let grain = (role == Some("grain")).then(|| grain_words(&bytes)).flatten();
+        Ok(json!({"file": file, "role": role, "name": name, "part": part, "grain": grain}))
     }).collect::<Result<Vec<_>>>()?;
     let mut names = HashSet::new();
     for one in models.iter().chain(&pictures) { if !names.insert(one["name"].as_str().unwrap_or_default().to_string()) { bail!("two files are called {}: both would become one asset", one["name"]); } }
-    Ok(json!({"into": into, "models": models, "pictures": pictures, "lands": lands, "landscape": args["landscape"], "skeleton": args["skeleton"], "material": args["material"], "materials": args["materials"], "nanite": args["nanite"], "all": args["all"] == true, "save_anyway": args["save_anyway"] == true}))
+    Ok(json!({"into": into, "models": models, "pictures": pictures, "lands": lands, "effects": effects, "landscape": args["landscape"], "skeleton": args["skeleton"], "material": args["material"], "materials": args["materials"], "nanite": args["nanite"], "all": args["all"] == true, "save_anyway": args["save_anyway"] == true}))
 }
 
 pub(super) fn bring(project: &Project, args: &Value) -> Result<Value> {
@@ -540,12 +615,13 @@ pub(super) fn bring(project: &Project, args: &Value) -> Result<Value> {
         let mut files = Vec::new();
         for path in &paths {
             if !path.is_dir() { files.push(path.clone()); continue; }
-            files.extend(std::fs::read_dir(path)?.flatten().map(|entry| entry.path()).filter(|path| path.extension().is_some_and(|kind| ["glb", "png", "jpg", "tga", "exr"].iter().any(|one| kind.eq_ignore_ascii_case(one)))));
+            files.extend(std::fs::read_dir(path)?.flatten().map(|entry| entry.path()).filter(|path| path.extension().is_some_and(|kind| ["glb", "png", "jpg", "tga", "exr"].iter().any(|one| kind.eq_ignore_ascii_case(one))) || path.ends_with("manifest.json")));
         }
         files.sort();
         (files, Value::Null)
     };
-    let plan = plan(&files, &into, args)?;
+    let mut plan = plan(&files, &into, args)?;
+    plan["grain"] = grain(project, &plan);
     let kept: Vec<PathBuf> = into.strip_prefix("/Game").into_iter().flat_map(|under| plan["models"].as_array().into_iter().chain(plan["pictures"].as_array()).flatten().map(move |one| project.root.join(format!("Content{under}/{}.uasset", one["name"].as_str().unwrap_or_default())))).collect();
     crate::mcp::plugin_gate("ue_model", None, &kept.iter().map(PathBuf::as_path).collect::<Vec<_>>())?;
 
@@ -561,6 +637,8 @@ pub(super) fn bring(project: &Project, args: &Value) -> Result<Value> {
     known[&key] = json!({"into": into});
     std::fs::create_dir_all(project.root.join("Saved/Relay"))?;
     std::fs::write(places(project), serde_json::to_vec_pretty(&known)?)?;
+    // Tens of megabytes that the game now has.
+    if let Some(file) = plan["grain"]["file"].as_str() { std::fs::remove_file(file).ok(); }
     let shown = told.as_object_mut().and_then(|told| told.remove("show")).unwrap_or_default();
     if told["ok"] == true { if let Some(shown) = show_imported(&shown) { told["on_design"] = shown; } }
     told["seconds"] = json!(started.elapsed().as_secs());

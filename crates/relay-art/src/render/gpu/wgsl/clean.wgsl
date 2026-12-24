@@ -11,6 +11,7 @@ struct Sum {
     air: vec3f, veil: f32,
     clear: f32, subject: f32, shade: vec2f,
     shades: vec3f, n: u32,
+    dull: f32, rest: array<u32, 3>,
 }
 @group(1) @binding(0) var<storage, read_write> sums: array<Sum>;
 /// The way a pixel faces, and how much of it is clear.
@@ -185,6 +186,99 @@ fn spread(@builtin(global_invocation_id) id: vec3u) {
     dim2[a.px] = vec4f(dim[a.px].x * s * s, dim[a.px].yzw);
 }
 
+/// Sixty places in a round of nine pixels, on no lattice that threads could fall in step with (shoot.rs, `Film::graven`).
+const ROUND = array<vec2i, 60>(vec2i(-1, 1), vec2i(0, -2), vec2i(1, 2), vec2i(-2, 0), vec2i(2, -1), vec2i(-1, 3), vec2i(-1, -3), vec2i(3, 1), vec2i(-3, 1), vec2i(2, -3), vec2i(1, 4), vec2i(-3, -2), vec2i(4, -1), vec2i(-3, 4), vec2i(-1, -4), vec2i(4, 3), vec2i(-5, 0), vec2i(3, -3), vec2i(0, 5), vec2i(-3, -4), vec2i(5, 1), vec2i(-4, 3), vec2i(1, -5), vec2i(3, 5), vec2i(-6, -2), vec2i(5, -2), vec2i(-2, 6), vec2i(-2, -6), vec2i(6, 3), vec2i(-6, 2), vec2i(3, -5), vec2i(1, 6), vec2i(-5, -4), vec2i(7, -1), vec2i(-5, 5), vec2i(0, -7), vec2i(5, 5), vec2i(-7, -1), vec2i(6, -4), vec2i(-1, 7), vec2i(-4, -6), vec2i(7, 2), vec2i(-7, 3), vec2i(3, -7), vec2i(3, 7), vec2i(-7, -3), vec2i(8, -2), vec2i(-4, 7), vec2i(-2, -8), vec2i(7, 5), vec2i(-8, 1), vec2i(5, -6), vec2i(0, 8), vec2i(-6, -6), vec2i(9, 0), vec2i(-7, 6), vec2i(1, -9), vec2i(5, 7), vec2i(-9, -2), vec2i(8, -4));
+
+fn leans(i: u32) -> vec4f { return vec4f(ways[i].xyz, sums[i].dull / f32(max(sums[i].n, 1u)) * 0.5); }
+/// What the light of a pixel has of fine work, behind what the steps before and after say to each other.
+fn work_at(i: u32) -> u32 { return S.size.x * S.band_rows + i * 2u; }
+
+/// What of the light goes with fine work: scratches, pores, threads and brushed lines a pixel or a few wide, whose light
+/// no single pixel can tell from noise. How light changes with the way a place leans and how dull it is, is the same for
+/// those round it: it is found from them all at once, taken off before the cleaning and put back after it.
+fn graven_at(a: At) -> vec3f {
+    let i = a.px;
+    // Not on an edge against nothing: how much light is there goes by how much of the thing is.
+    if ways[i].w > 0.01 { return vec3f(0.); }
+    let own = leans(i);
+    let bright_ = light[i].xyz;
+    var all_ = 1.;
+    var luck = dim[i].x;
+    var f_ = vec4f(0.);
+    var l = vec3f(0.);
+    var ff: array<vec4f, 4>;
+    var fl: array<vec3f, 4>;
+    for (var n = 0u; n < 60u; n++) {
+        let j = beside(a.q, ROUND[n]);
+        if j == NONE { continue; }
+        if ways[j].w > 0.01 { continue; }
+        let k = exp(-apart(i, j));
+        if k < 0.01 { continue; }
+        let g = leans(j) - own;
+        let q = light[j].xyz - bright_;
+        all_ += k;
+        luck += dim[j].x * k;
+        l += q * k;
+        f_ += g * k;
+        for (var x = 0u; x < 4u; x++) {
+            ff[x] += g * (g[x] * k);
+            fl[x] += q * (g[x] * k);
+        }
+    }
+    f_ /= all_;
+    l /= all_;
+    // Nothing leans here, or too few are like it to say.
+    if all_ < 12. || dot(f_, f_) < 1e-8 { return vec3f(0.); }
+    for (var x = 0u; x < 4u; x++) {
+        ff[x] = ff[x] / all_ - f_ * f_[x];
+        fl[x] = fl[x] / all_ - l * f_[x];
+        // Leaning by less than this is no work of anybody's.
+        ff[x][x] += 1.6e-5;
+    }
+    // Square root of a square, then down it and up again.
+    for (var x = 0u; x < 4u; x++) {
+        for (var y = 0u; y <= x; y++) {
+            var s = ff[x][y];
+            for (var k = 0u; k < y; k++) { s -= ff[x][k] * ff[y][k]; }
+            if x == y { ff[x][y] = sqrt(max(s, 1e-9)); } else { ff[x][y] = s / ff[y][y]; }
+        }
+    }
+    var s: array<vec3f, 4>;
+    for (var x = 0u; x < 4u; x++) {
+        var v = fl[x];
+        for (var k = 0u; k < x; k++) { v -= s[k] * ff[x][k]; }
+        s[x] = v / ff[x][x];
+    }
+    for (var y = 0u; y < 4u; y++) {
+        let x = 3u - y;
+        var v = s[x];
+        for (var k = x + 1u; k < 4u; k++) { v -= s[k] * ff[k][x]; }
+        s[x] = v / ff[x][x];
+    }
+    // No more than the pixel itself may have by luck and what it has.
+    let most_ = 3. * sqrt(max(dim[i].x, luck / all_));
+    return clamp(-(s[0] * f_.x + s[1] * f_.y + s[2] * f_.z + s[3] * f_.w), -l - most_, -l + most_);
+}
+
+@compute @workgroup_size(8, 8)
+fn graven(@builtin(global_invocation_id) id: vec3u) {
+    let a = here(id);
+    if !a.there { return; }
+    let w = graven_at(a);
+    told[work_at(a.px)] = w.xy;
+    told[work_at(a.px) + 1u] = vec2f(w.z, 0.);
+}
+
+/// Takes the fine work off the light, or (`mode` 1) puts it back.
+@compute @workgroup_size(8, 8)
+fn apart_from(@builtin(global_invocation_id) id: vec3u) {
+    let a = here(id);
+    if !a.there { return; }
+    let w = vec3f(told[work_at(a.px)], told[work_at(a.px) + 1u].x);
+    let l = light[a.px];
+    if C.mode == 1u { light[a.px] = vec4f(max(l.xyz + w, vec3f(0.)), l.w); } else { light[a.px] = vec4f(l.xyz - w, l.w); }
+}
+
 /// The noise said of one pixel is itself a guess: that of its neighbours with it.
 @compute @workgroup_size(8, 8)
 fn near(@builtin(global_invocation_id) id: vec3u) {
@@ -230,7 +324,7 @@ fn level(@builtin(global_invocation_id) id: vec3u) {
             let q = light[j];
             // An edge looks as noise does, but only where it is: what is sure of itself on both
             // sides of it is left out of it.
-            let l = abs(lp - bright(q.xyz, b)) / (2.5 * sqrt(min(mine.x, theirs.x * 2.)) + 1e-4 + lp * 0.004);
+            let l = abs(lp - bright(q.xyz, b)) / (2.5 * sqrt(min(mine.x, theirs.x * 2.)) + 1e-4 + abs(lp) * 0.004);
             let k = k0 * exp(-(apart(i, j) + l));
             sum += q * k;
             noise += o.x * k * k;

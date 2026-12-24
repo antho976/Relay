@@ -70,7 +70,7 @@ struct Flat {
 /// Which corner lies across each corner's edge, wherever the surface goes on over it.
 pub(super) fn twins(m: &Mesh, on: &[bool]) -> Vec<u32> {
     let e = Edges::new(m);
-    let (n, mat, part) = (m.v3s("normal"), m.u32s("mat"), m.u32s("part"));
+    let (n, mat, part, close) = (m.v3s("normal"), m.u32s("mat"), m.u32s("part"), m.u32s(CLOSE));
     let mut twin = vec![NONE; m.corners()];
     for i in 0..e.len() {
         if e.kind(m, i) != EdgeKind::Manifold {
@@ -79,7 +79,7 @@ pub(super) fn twins(m: &Mesh, on: &[bool]) -> Vec<u32> {
         let c = e.corners_of(i);
         let (a, b) = (c[0] as usize, c[1] as usize);
         let (f, g) = (a / 3, b / 3);
-        if !on[f] || !on[g] || mat.is_some_and(|m| m[f] != m[g]) || part.is_some_and(|p| p[f] != p[g]) {
+        if !on[f] || !on[g] || mat.is_some_and(|m| m[f] != m[g]) || part.is_some_and(|p| p[f] != p[g]) || close.is_some_and(|c| c[f] != c[g]) {
             continue;
         }
         let next = |c: usize| c / 3 * 3 + (c + 1) % 3;
@@ -865,7 +865,11 @@ fn known(m: &Mesh, on: &[bool], twin: &[u32], taken: &mut [bool]) -> Vec<Flat> {
     out
 }
 
-/// Lays the faces `on` out in one square. `dense`: how many times finer each material slot is laid.
+/// The faces looked at closest, a body's hands and feet: a layer of the mesh, and how many times finer they are laid.
+pub const CLOSE: &str = "close";
+const CLOSER: f32 = 2.;
+
+/// Lays the faces `on` out in one square. `dense`: how many times finer each face is laid.
 pub fn unwrap(m: &Mesh, on: &[bool], ask: Ask, dense: &[f32]) -> Layout {
     let twin = twins(m, on);
     let mut taken = vec![false; m.faces()];
@@ -874,8 +878,9 @@ pub fn unwrap(m: &Mesh, on: &[bool], ask: Ask, dense: &[f32]) -> Layout {
     let flats: Vec<Flat> = grow(m, &all, ROUND).into_par_iter().flat_map_iter(|g| settle(m, &twin, g, ROUND)).collect();
     let mut flats = join(m, &twin, flats);
     flats.extend(known);
-    let mat = m.u32s("mat");
-    let times = |f: &Flat| mat.and_then(|x| dense.get(x[f.piece.faces[0] as usize] as usize)).copied().unwrap_or(1.);
+    let close = m.u32s(CLOSE);
+    // A piece is of one material, and its faces all as fine.
+    let times = |f: &Flat| dense.get(f.piece.faces[0] as usize).copied().unwrap_or(1.) * if close.is_some_and(|c| c[f.piece.faces[0] as usize] > 0) { CLOSER } else { 1. };
     let mut packed;
     let mut tries = 0;
     loop {

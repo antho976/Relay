@@ -279,11 +279,11 @@ fn details_are_sewn_on_without_falling_again() {
         f.with_faces(|t| mats[t] == k).mesh
     };
     let wear = |more: &str| format!("c = cloth.wear('jacket', on = f, step = .016{more})\nf.add(c, 'Wool', bone = 'body')\n");
-    let plain = made(&wear(""));
+    let plain = made(&wear(", plain = True"));
     let was = wool(&plain);
     let tree = relay_mesh::bvh::Bvh::of(&was);
     for more in ["collar = True", "cuffs = True", "placket = True", "pockets = 'chest', flaps = True", "pockets = ['hip', 'back']", "band = True", "hood = 'down'", "collar = True, lapels = True"] {
-        let f = made(&wear(&format!(", {more}")));
+        let f = made(&wear(&format!(", plain = True, {more}")));
         let now = wool(&f);
         // How much of it stands out from the plain one, on its outer side.
         let out = now.positions.iter().filter(|p| tree.nearest(**p, 0.3).is_some_and(|(d, q, t)| {
@@ -419,8 +419,8 @@ const OPEN: [[f32; 3]; 2] = [[0., 0., 1.46], [0., -0.3, 1.]];
 
 #[test]
 fn a_garment_ends_where_a_body_with_no_head_does() {
-    let shirt = "cloth.wear('shirt', on = f, step = .016, sleeve = .52)";
-    let high = "cloth.wear('shirt', on = f, step = .016, sleeve = .52, neck = .75, ease = .016)";
+    let shirt = "cloth.wear('shirt', on = f, step = .016, sleeve = .52, plain = True)";
+    let high = "cloth.wear('shirt', on = f, step = .016, sleeve = .52, plain = True, neck = .75, ease = .016)";
     let jacket = "cloth.wear('jacket', on = f, step = .016, collar = True)";
     let wrist = |s: f32| [[s * 0.51, 0., 1.09], [s * 0.7, 0., -0.7]];
     let bones = ["head", "neck_01", "neck_02"];
