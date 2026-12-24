@@ -70,7 +70,7 @@ fn light_goes_under_painted_skin_and_not_under_its_clothes() {
     let soft = |more: &str| -> Vec<serde_json::Value> { doc(&built(&format!("{body}{more}")).glb)["materials"].as_array().unwrap().iter().map(|m| m["extras"]["relay"].clone()).collect() };
     // One set for all of it, and it says where the skin is.
     let own = soft("");
-    assert!(own.len() == 1 && own[0]["soft"] == 0.004 && own[0]["soft_on"] == skin, "{own:?}");
+    assert!(own.len() == 1 && own[0]["soft"] == 0.0025 && own[0]["soft_on"] == skin, "{own:?}");
     // One that says it is wax or skin has a set to itself, as ever, soft all over.
     let said = soft("material('Skin', like='skin')\n");
     assert!(said.len() > 1 && said.iter().any(|m| m["soft"] == 0.004 && m["soft_on"].is_null()), "{said:?}");

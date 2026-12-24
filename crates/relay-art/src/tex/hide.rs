@@ -55,8 +55,8 @@ impl Beast {
 }
 
 impl Beast {
-    /// The hair of its coat on these triangles, for a picture whose pixels are `px` metres wide.
-    pub fn nap(&self, at: &[V3], tris: &[[u32; 3]], px: f32) -> Nap {
+    /// The hair of its coat on these triangles, for a picture whose pixels are so many metres wide on each.
+    pub fn nap(&self, at: &[V3], tris: &[[u32; 3]], px: &[f32]) -> Nap {
         let h = &*self.hide;
         // A larger beast's hair is no thicker, but is seen from further off.
         Nap::over(at, tris, &|p, n| { let x = h.hair(p, n); (x.way, x.long) }, px, 0.00055 * h.size.clamp(0.25, 2.5).sqrt(), self.of.seed)
@@ -314,7 +314,7 @@ impl Coat {
             ("wolf", "black") => six(["#17151a", "#221f1f", "#3a342f", "#1f1c1b", "#2a2624", "#1d1b1b", "#4a4440", "#161414", "#0d0c0c", "#141212"], 1.0, 0.4, "plain"),
             ("wolf", "white") => six(["#cfc6b4", "#e2dccd", "#f0ece2", "#e4dccb", "#ece6d9", "#e2dbcc", "#f3efe7", "#cabfa9", "#b7ab96", "#d6cdbb"], 1.0, 0.25, "plain"),
             ("wolf", "tan") => six(["#5d4430", "#a27850", "#dcc7a5", "#b07f4e", "#c69c6d", "#a47449", "#e4d5bb", "#6e4c30", "#1e1713", "#543c2a"], 1.0, 0.7, "plain"),
-            ("horse", "bay") => six(["#4a2411", "#6d3416", "#7d4522", "#5a2b13", "#100c0a", "#5e2c13", "#4d2917", "#54270f", "#0d0a09", "#0e0b0a"], 0.55, 0., "plain"),
+            ("horse", "bay") => six(["#4a2411", "#6d3416", "#6e3a1b", "#5a2b13", "#100c0a", "#5e2c13", "#4d2917", "#54270f", "#0d0a09", "#0e0b0a"], 0.55, 0., "plain"),
             ("horse", "chestnut") => six(["#5f2a10", "#853f18", "#985430", "#7a3a17", "#6d3216", "#7a3816", "#7a4427", "#6f3213", "#7a3c18", "#8a4a20"], 1.4, 0., "plain"),
             ("horse", "black") => six(["#0f0d0d", "#171413", "#1d1816", "#141111", "#100e0e", "#141111", "#231c19", "#110f0f", "#0b0a0a", "#0c0a0a"], 1.4, 0., "plain"),
             ("horse", "grey") => six(["#8d8b88", "#a9a7a3", "#c4c1bb", "#7c7a78", "#403e3e", "#b3b0aa", "#7e7a76", "#a5a29d", "#c9c5bd", "#6f6c6a"], 0.4, 0., "dapples"),
@@ -326,7 +326,8 @@ impl Coat {
             ("dog", "brindle") => six(["#5a3c22", "#7d5530", "#a98a62", "#76502e", "#8a643c", "#5e4026", "#2a1f19", "#3f2c1d", "#33241a", "#5a3c22"], 1.4, 0., "brindle"),
             ("dog", "brown") => six(["#3a1f12", "#4a2817", "#5a3521", "#472616", "#4e2c1a", "#44251a", "#5c3a26", "#3c2114", "#331b10", "#3a1f12"], 1.4, 0., "plain"),
             ("dog", "white") => six(["#d8cfbf", "#e4ddd0", "#eee9df", "#e6dfd2", "#e9e3d8", "#e3dccf", "#efeae1", "#d9d0c0", "#d8cfbf", "#d8cfbf"], 1.6, 0., "plain"),
-            ("cat" | "lion", "tawny") => six(["#8d6a43", "#ab8656", "#d9c6a5", "#b39164", "#c4a57a", "#a88152", "#e6dac4", "#8a6440", "#2e1f16", "#54341d"], 1.6, 0., "plain"),
+            ("lion", "tawny") => six(["#8d6a43", "#ab8656", "#c6a97d", "#b08d5f", "#bf9f73", "#a88152", "#e6dac4", "#8a6440", "#2e1f16", "#54341d"], 1.6, 0., "plain"),
+            ("cat", "tawny") => six(["#8d6a43", "#ab8656", "#d9c6a5", "#b39164", "#c4a57a", "#a88152", "#e6dac4", "#8a6440", "#2e1f16", "#54341d"], 1.6, 0., "plain"),
             ("lion", "white") => six(["#cbbb9c", "#ddd0b6", "#efe8d9", "#dfd3bb", "#e6dcc8", "#dccfb4", "#f1ebdf", "#c9b897", "#a08a68", "#c4ae88"], 1.6, 0., "plain"),
             ("cat", "tiger") => six(["#a3541c", "#c0691f", "#e6dcc8", "#c98a4c", "#dcbf95", "#c06c26", "#ece4d6", "#a8571d", "#1a1310", "#c0691f"], 1.6, 0., "stripes"),
             ("cat", "leopard") => six(["#a87a3c", "#c79a58", "#e6dac2", "#d0ab72", "#dabd8d", "#bf9150", "#eadfcb", "#a87a3c", "#2a1d14", "#c79a58"], 1.6, 0., "rosettes"),
@@ -396,8 +397,8 @@ pub fn body(r: &BeastRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     zones.push(plate(one(c.foot), down.clone().step(c.sock - 0.45, c.sock + 0.30)));
     // The face: its sides, the pale of cheek, lip and chin, the dark over the brow and down the bridge.
     zones.push(plate(one(c.face), is(HideIs::Head).step(0.35, 0.95)));
-    zones.push(plate(one(c.cheek), far.clone().step(0.10, 0.34) * high.clone().step(0.04, -0.09) * face.clone() * if kind == "bear" { 0.25 } else { 1. }));
-    zones.push(plate(one(c.cheek), far.clone().step(if kind == "bear" { 0.52 } else { 0.74 }, 0.92) * high.clone().step(if kind == "bear" { 0.30 } else { 0.10 }, 0.0) * face.clone() * 0.8));
+    zones.push(plate(one(c.cheek), far.clone().step(0.10, 0.34) * high.clone().step(0.04, -0.09) * face.clone() * match kind { "bear" => 0.25, "lion" => 0.22, _ => 1. }));
+    zones.push(plate(one(c.cheek), far.clone().step(if kind == "bear" { 0.52 } else { 0.74 }, 0.92) * high.clone().step(match kind { "bear" => 0.30, "lion" => 0.02, _ => 0.10 }, if kind == "lion" { -0.07 } else { 0.0 }) * face.clone() * 0.8));
     zones.push(plate(one(c.bridge), far.clone().step(0.12, 0.30) * high.clone().step(0.08, 0.17) * is(HideIs::Out).step(0.24, 0.10) * face.clone() * 0.8));
     if matches!(kind, "wolf" | "dog") && pattern == "plain" {
         // A wolf's mask: white up the sides of its muzzle, a pale spot over each eye, a dark line from its corner to the ear.
@@ -411,6 +412,12 @@ pub fn body(r: &BeastRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
         let out = is(HideIs::Out);
         zones.push(plate(one(to(c.cheek, c.face, 0.15)), far.clone().step(0.52, 0.60) * far.clone().step(0.76, 0.70) * high.clone().step(0.005, 0.060) * high.clone().step(0.135, 0.075) * out.clone().step(0.07, 0.15) * 0.34));
         zones.push(plate(one(to(c.cheek, c.face, 0.25)), far.clone().step(0.54, 0.60) * far.clone().step(0.72, 0.66) * high.clone().step(0.180, 0.225) * out.clone().step(0.05, 0.11) * out.step(0.23, 0.15) * 0.20));
+    }
+    if matches!(kind, "cat" | "lion") {
+        // Each whisker stands in a dark spot of its own, in rows along the pad.
+        let rows = |of: &Field, period: f64| Field::Wave { of: Box::new(of.clone()), period };
+        let pad = far.clone().step(0.80, 0.85) * far.clone().step(0.965, 0.93) * high.clone().step(-0.150, -0.125) * high.clone().step(0.015, -0.010);
+        zones.push(plate(one(dark(c.face, 0.22)), (rows(&far, 0.032) * rows(&high, 0.030)).step(0.62, 0.86) * pad * 0.62));
     }
     zones.push(plate(one(c.tip), is(HideIs::Tail).step(0.70, 0.92)));
     if pawed { zones.push(shade([0.30, 0.26, 0.24], is(HideIs::Toes) * 0.72)) }
@@ -427,7 +434,11 @@ pub fn body(r: &BeastRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
         let ink = if c.saddle > 0. { c.ink } else { h("#a8957a") };
         // Hair by hair: more of them are dark at their ends the nearer the back's middle, none half dark.
         let much = over.clone().step(-0.05, 0.75) * is(HideIs::Head).step(0.95, 0.35) * is(HideIs::Down).step(-0.35, -0.8) * (n(Kind::Fbm, 0.07 * size, 3).step(0.2, 0.7) * 0.45 + num(0.55)) * c.saddle.abs();
-        zones.push(plate(one(ink), ((n(Kind::Fbm, 0.0016 * size, 4) - num(0.5)) * 3.4 + (n(Kind::Fbm, 0.030 * size, 5) - num(0.5)) * 0.35 + much.clone() * 1.75 - num(0.80)).step(0., 0.40) * 0.72 + much * 0.24));
+        // So many of them are dark at a place, in a picture of any size; which ones is seen where a pixel is as fine as a hair,
+        // and where it is not they are that share of dark: a threshold on hairs it cannot show would leave hard blotches.
+        let share = ((n(Kind::Fbm, 0.030 * size, 5) - num(0.5)) * 0.35 + much.clone() * 1.75 - num(0.80)).step(-0.55, 0.95);
+        let which = (n(Kind::Fbm, 0.0016 * size, 4).step(0.36, 0.64) - num(0.5)) * 4.;
+        zones.push(plate(one(ink), (share.clone() + which * share.clone() * share.turned()) * 0.72 + much * 0.24));
         zones.push(plate(one(ink), is(HideIs::Tail).step(0.0, 0.3) * over.clone().step(-0.2, 0.7) * (c.saddle.abs() * 0.6)));
     }
     // ---- the pattern
@@ -500,10 +511,12 @@ pub fn body(r: &BeastRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     };
     // Pale hair fills an ear from its edge in, and thins out over the skin at its bottom; round the edge itself it is dark.
     let ear = is(HideIs::Ear);
+    // A cat's is pale nearly to its bottom, under long thin hair.
+    let catty = matches!(kind, "cat" | "lion");
     let mut ears = Vec::new();
-    ears.push(plate(one(to(c.cheek, c.face, if kind == "bear" { 0.7 } else { 0.25 })), ear.clone().step(0.56, 0.78) * 0.80));
-    ears.push(plate(Some(Paint::Ramp(n(Kind::Fbm, 0.02 * size, 31), vec![to(c.cheek, h("#7c5146"), 0.55), to(c.cheek, h("#4a302a"), 0.6)])), ear.clone().step(0.80, 1.0) * n(Kind::Fbm, 0.012 * size, 35).step(0.25, 0.65) * if kind == "bear" { 0.3 } else { 0.55 }));
-    if pawed { ears.push(plate(one(dark(c.face, 0.36)), ear.clone().step(0.02, 0.14) * ear.step(0.80, 0.54) * 0.72)) }
+    ears.push(plate(one(to(c.cheek, c.face, if kind == "bear" { 0.7 } else { 0.25 })), ear.clone().step(if catty { 0.30 } else { 0.56 }, if catty { 0.62 } else { 0.78 }) * if catty { 0.92 } else { 0.80 }));
+    ears.push(plate(Some(Paint::Ramp(n(Kind::Fbm, 0.02 * size, 31), vec![to(c.cheek, h("#7c5146"), 0.55), to(c.cheek, h("#4a302a"), 0.6)])), ear.clone().step(if catty { 0.92 } else { 0.80 }, 1.0) * n(Kind::Fbm, 0.012 * size, 35).step(0.25, 0.65) * if kind == "bear" { 0.3 } else { 0.55 }));
+    if pawed { ears.push(plate(one(dark(c.face, 0.36)), ear.clone().step(0.02, 0.14) * ear.step(0.80, 0.54) * if catty { 0.30 } else { 0.72 })) }
     let mut skin = zones.clone();
     let mut head = [&zones[..], &ears[..]].concat();
     if scaled {
@@ -595,7 +608,7 @@ pub fn body(r: &BeastRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     let mut all = vec![("Skin", skin), ("Head", head), ("Mouth", mouth), ("Eye", eyes), ("Teeth", teeth)];
     let p = &of.hide.plan;
     if p.skull.whisk > 0. { all.push(("Whisker", vec![Layer { color: one(h(match kind { "cat" | "lion" => "#e9e3d8", "rat" => "#6a5f54", _ => "#1a1613" })), rough: Some(num(0.35)), metal: Some(num(0.)), height: Some(num(0.)), ..Default::default() }])) }
-    match p.foot { Foot::Hoof { .. } | Foot::Cloven { .. } => all.push(("Hoof", horny(h("#4a3f35"), 0.42, 41))), Foot::Paw { .. } | Foot::Talon { .. } => if p.claws > 0. { all.push(("Claw", horny(if scaled { dark(horn, 0.6) } else { h("#2f2925") }, 0.28, 43))) } }
+    match p.foot { Foot::Hoof { .. } | Foot::Cloven { .. } => all.push(("Hoof", horny(h("#4a3f35"), 0.42, 41))), Foot::Paw { .. } | Foot::Talon { .. } => if p.claws > 0. { all.push(("Claw", horny(if scaled { dark(horn, 0.6) } else { h(if matches!(kind, "cat" | "lion") { "#8d7f69" } else { "#2f2925" }) }, 0.28, 43))) } }
     if !p.kind.horns.is_empty() && p.horns > 0. { all.push(("Horn", horny(horn, 0.40, 45))) }
     if p.wing.is_some() { all.push(("Membrane", sheet)) }
     if r.fur > 0. && !scaled { all.push(("Fur", fur)); if p.mane > 0. || !p.brush.is_empty() { all.push(("Hair", hair)) } }

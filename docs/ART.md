@@ -40,15 +40,16 @@ broke 14 of their tests). CI: `.github/workflows/relay-art.yml`.
 cargo install --path crates/relay-art --locked     # puts relay-art on PATH; `relay art` finds it there
 cd <your worktree>
 relay-art spec                                     # the recipe API, for an agent to read once
+relay-art spec start                               # a first person and a first prop, whole: read this one first
 relay-art build art/home.star                      # one line per asset: ok, tris, cached, ms
 relay-art query art/home.star '{"clearance": ["SM_Tap", "SM_Kitchen"]}'
 relay-art where art/home.star 2.02 0.3 0.95        # which recipe line made the nearest surface
 relay-art view art/home.star SM_Tap --overlay parts  # writes .relay-art/views/SM_Tap.parts.png
 relay-art export art/home.star Content/Art/Home     # .glb files + manifest.json, all or nothing
-relay-art rig art/guard.star '{"clip": "Walk"}'     # a clip measured: feet, joints, loop, ground speed
-relay-art film art/guard.star '{"clip": "Walk", "views": ["front", "side"]}'   # a strip of its frames
+relay-art rig art/guard.star clip=Walk              # a clip measured: feet, joints, loop, ground speed
+relay-art film art/guard.star clip=Walk 'views=["front", "side"]'   # a strip of its frames; or all of it as one JSON object
 relay-art convert art/in/run.fbx art/in/run.glb     # any figure as a .glb
-relay-art render art/home.star '{"of": "SM_Tap", "light": "studio", "floor": "shadow"}'  # a finished picture
+relay-art render art/home.star of=SM_Tap light=studio floor=shadow  # a finished picture
 relay-art match art/guard.star '{"reference": "refs/guard.png"}'   # what is not like the picture
 relay-art review art/guard.star                     # every check, one verdict, one sheet
 relay-art brief art/guard.star '{"asset": "SK_Guard", "set": {"must": ["halo behind the head"]}}'
@@ -69,6 +70,16 @@ What keeps a call safe to make:
 
 - **Names.** An asset, figure or tile the recipe does not have is an error that lists those it has;
   it never answers ok with nothing built. A word that is not there is answered with where the call really is (`words.rs`).
+- **Options.** One that was given and that the call never looked at is an error at its place in the recipe, with what to write instead
+  (`unread.rs`: `starlib::Bound` marks what is read, the next statement stops on what was not); so is a key of a call that nothing
+  reads (`asked.rs`, by what the tool's own schema lists). What Python has and Starlark has not (`**`, `while`, `raise=` as a name) is
+  answered with what to write (`words.rs`).
+- **Early.** What the recipe's text can tell is said before anything is built: a name a picture asks for that is not there
+  (`render/early.rs`), an open lathe that is cut, and, from the bare body alone, a clip shorter than its moves (`act::soon`). A thing
+  worn that is larger both ways than its body, or a lattice that pulls further than what it pulls is long, is refused as metres mistaken.
+- **Long ones.** After four seconds a call says what it is at, on stderr or as the MCP's `notifications/progress` (`now.rs`): the body,
+  its paint, a clip, a picture. One ended from outside (a memory limit, a kill) is told of with what it was at and what it held, by the
+  client that waited for it or, with `--local`, by the next call.
 - **Exports.** `manifest.json` lists everything the folder holds from that recipe: exporting some
   assets updates their entries and keeps the rest, and a whole export removes the files of assets
   the recipe no longer makes (named in `removed`).
@@ -97,6 +108,11 @@ Memory: besides the parts and assets it keeps (`cache.rs`), the daemon keeps the
 bakes (300 MB) and the noise their paintings worked out (384 MB, `RELAY_ART_NOISE_MB` to change
 it), so a recipe edit that keeps a painted model's shape (a colour, a roughness, a layer's mix)
 repaints without working its noise out again.
+
+Disk (`~/.cache/relay-art`, 2 GB, `RELAY_ART_DISK_MB`): what fell (`cloth/`), each set of painted pictures (`maps/`, `tex/shelf.rs`) and what
+was measured of a figure (`said/`), so that a call with `--local`, or a daemon started anew, makes the body and its clips again and
+paints only the set whose stuff changed. The keys hold the program itself: another build reads none of it. What was not asked for
+longest goes first; it is trimmed as it is written, by a call with no daemon too.
 
 ## Solids
 
@@ -184,7 +200,7 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
 
 - **People ready made.** `human()` gives skeleton and skin in one call: ten kinds (human, child, elf,
   dwarf, goblin, giant, orc, ogre, troll, toon; the three brutes have a skull, a stoop, arms and a hide of their own,
-  `human/brute.rs`), sliders for frame, muscle, weight, age and 27 parts of the face, `hair()`
+  gums and a tongue that fills the maw, and great hands that hang half closed, `human/brute.rs`), sliders for frame, muscle, weight, age and 27 parts of the face, `hair()`
   and `face("blink")`. The shape is a field of muscles, bones and creases (`human/field.rs`), meshed as
   the left half, evened to triangles sized by what they are for (fine at eyes, lips and fingers), cut
   open at the eye and the mouth and mirrored, so the two sides are the same to the bit. Eyes, teeth,
@@ -211,6 +227,8 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   crease, so folds close when the body bends and are not torn; the belly rides on the thighs, a slit
   keeps the legs apart, and upper arms stand off a wide trunk in every clip (`rig/girth.rs`). It is of
   `human()` alone, and the same on both sides.
+  Head and body stay on each other whatever hangs there: the check `neck` (`rig/neck.rs`) is an error when their rims are over
+  a millimetre apart, or when skin is drawn to the seam in edges eight times as long as the net's usual ones.
 - **Hands and feet** (`human/hand.rs`, `human/foot.rs`) are built from their bones out: a finger is three
   lengths with joints wider than what is between them, a pad under each and a web to the next; a foot falls
   in one line down five rays into toes that stand apart. Nails are laid by the skin marks, a plate in a fold
@@ -253,10 +271,14 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   read it, so they lie the same way (`Hide::hair(place, normal)`, metres in and out). Once painted, a beast with hair grows its coat from it
   as strands, unasked (`groom/coat.rs`): short on face and legs, long at the neck, hanging where a mane or a horse's tail does, each strand
   of the colour the paint has at its root (`tex/tone.rs`). `f.groom("fur", ...)` says otherwise how it is to be, and `f.beast(hair="solid")`
-  keeps the locks of mesh. A game gets strips of it only where the coat is longer than 2.8 of the groom's cm (`TALL`); on legs, face and in the ear the hair is baked into the skin's own pictures (`rig/beast/nap.rs`: colour, height, roughness), grown by the
+  keeps the locks of mesh. A game gets strips of it only where the coat is longer than 2.4 of the groom's cm (`TALL`); on legs, face and in the ear the hair is baked into the skin's own pictures (`rig/beast/nap.rs`: colour, height, roughness), each as fine as the picture is there (`uv.rs::FINER`: skin under long hair is laid half as fine as the rest, legs half as fine again, feet twice), grown by the
   same `Hide::hair` as the strands, so that no place is bare. Strands and strips go
   with the bones and with the shapes of the face (`Groom.stir`). A coat is drawn by the strand while a pixel is under 6 mm, which is a whole
-  animal in a picture; farther off, and in a game, as strips, each a sheet of five small locks with points of their own (`groom/cards.rs`).
+  animal in a picture; farther off, and in a game, as strips (`groom/lay.rs`). A strip is cut along the
+  lie: from a root through strand after strand that lies in line, until it is some ten times as long as wide, and then the next is begun from a hair none
+  covers yet, so that they lie like tiles; as narrow as 50,000 triangles allow. Its picture has the locks of those strands in rows, each lock with a
+  width and a shade of its own, so that a copy of it 8 pixels wide still reads as hair; it is made as light as the skin's paint is there, its roots ragged,
+  so that no line shows where strips begin. Over the edge of a furred ear hair grows outward; in its hollow none is long enough for a strip. The material says `coat`: it lies on a body, so Unreal lets no light through it.
   `motion.rs` is what such a body does by itself in every gait and act: shoulder blades that ride with the forelegs, wrists and hocks that
   fold in the swing, a neck that nods, a tail that follows, ears that go back at a gallop, wings that lie shut along the flanks and spread
   for a roar or a leap; and `fly()` on its own wings. `Kind.stands` says whether what is before its hind legs is two more of them, arms
@@ -490,11 +512,24 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
 - **Walks and runs** (`walk(speed)`) plan the feet on the ground first and carry the body over them.
   The sole's own skin rolls over the floor from heel to toe, so nothing slides or sinks. Two legs,
   four, or any set with its own beats.
+  What is above a person's legs is `rig/stride.rs`: every size in it goes by the speed for those legs (v / sqrt(g l)), so a child, a
+  man and a giant go alike. The free hip drops and goes ahead with its leg, the chest turns against the hips, the head corrects for
+  both, the weight goes over the foot that stands. A run leans from the ankles (7 degrees at a jog, 19 at a sprint) with elbows about
+  square and loose fists, stands 42% of its cycle at a jog, a third at a run and a fifth at a sprint, and the foot in the air goes where thigh and knee take it
+  instead of along an arch.
+- **Manner** (`rig/manner.rs`, `style=`): eighteen words (proud, tired, old, sneaking, drunk, heavy, elegant, wounded, pushing, wading, balancing ...) each a row of one table: how it leans,
+  sinks, lifts its feet, opens its arms, carries its head, how uneven its steps are. The same row bends walks, runs, stands, idles and the guard an act starts from.
+  `walk(kg=30)` adds what kilograms do to that row: before it (`stance="carry"`) the body leans back from them, on a shoulder or its back it goes
+  under them; steps get shorter and quicker, knees give, feet stay low and wide, arms hang on to it. A load counts by the size of who carries it.
+- **Hands at rest** (`rig/loose.rs`, `rig/lap.rs`): a free hand has a relaxed curl, tighter the faster it runs, and its fingers follow the wrist
+  a beat late. One that comes to lie on a thigh is brought down until its palm is on what is worn there, and each finger bent until it touches.
 - **Turning** (`rig/turning.rs`): `walk(turn=60)` goes round a curve, `walk(path=[...])` along a line,
   `start=` and `stop=` lead from and to a standing pose, `turn(90)` steps round on the spot. The way
   is planned first, each foot is put down on it as it goes at the middle of its stand, and the root's
   heading follows it. The body leans by as much as its speed on that curve asks (the turn's pull against
   gravity), the head looks ahead round it, and a body that starts or turns shifts over the foot that stays.
+  Who gets going leans into it; who stops brakes, leant back on knees that give, more the faster it went, then
+  swings once past how it stands and settles: after a run the clip goes on for most of a second.
 - **Reaching** (`reach`, `aim`) solves two bones exactly and longer chains by turns. Near full stretch it
   slows down instead of snapping straight; what it cannot reach is a finding with the distance.
   With `body=True` (`rig/whole.rs`) hips, back, heels and shoulders help where the limb alone is too
@@ -538,7 +573,9 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
 - **Acting** (`rig/acting/`, `idle()`, `strike()`, `block()`, `dodge()`, `jump()`, `hurt()`, `fall()`, `gesture()`): an act is a
   handful of key poses in the body's own terms (hips in lengths of its leg, arms by where the hand is from the shoulder), each part of the body
   arriving a little before or after the next, hips first and hands last. A blow is wound up the other way; one told `at=` a place is solved to
-  hit it, and what the arm lacks the feet step. A jump's way in the air is what gravity makes it. The time of all goes with the root of
+  hit it, and what the arm lacks the feet step. Every blow, hit taken and longer gesture is a table of poses in words (`acting/blows.txt`,
+  `acting/scores.txt`) and not code: on its way up, wound up, half way, at the hit, past it, still creeping while it is held, on its way
+  home. The hips leave the top of a blow some 0.07 s before the hand. A jump's way in the air is what gravity makes it. The time of all goes with the root of
   size. Blows in a row lead into each other. The hands and what they hold are kept out of the body afterwards.
 - **Where the floor is not flat, or not there** (`rig/roam/`; `art_spec("moving")`): `walk(slope=)` turns the flat plan of the feet to the
   slope and lets steps, lean and knees follow it; `walk(over=)` puts each planned step on what `scene()` has there, moved a few centimetres to
@@ -556,11 +593,11 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   Weak: a pull up and a shimmy are one way of doing it, always the same foot first; a child's head comes 1.6 cm into the ledge as it goes along
   one; a quick walk (1.6 m/s) over a thin curb of .30 m has a knee some 3 cm in it; acting and `go("sit")` know the floor and not what stands on
   it, so one who sits down at the foot of stairs sits into them; the water is a level and not a thing (no splash, no drag on cloth); wings are
-  beaten by turning their bones, so feathers do not spread. Not there: a rope, a cliff with holds, wading, going along with something heavy that
-  is pushed, a beam, a body on the shoulder, crawling flat on the belly.
+  beaten by turning their bones, so feathers do not spread. Not there: getting on and off a rope or a cliff, and holds put where a game has them (a cliff's are its own; `seed=` moves them). `wading` parts no water and slows nothing.
 - **Faces** (`rig/face.rs`): expressions over time, a line of text or its sounds as mouth shapes, eyes that lead the head, and blinks that come by themselves.
 - **Polish** (`rig/polish.rs`): `overlap()`, `arcs()`, `exaggerate()`, `alive()`, `beat()`, `ease()`, `copy()`, `blend()` with the feet in step and
-  `then()`, which steps a foot that must stand elsewhere. They work on any clip, brought-in ones too, and move its events along.
+  `then()`, which steps a foot that must stand elsewhere. Before a loop that stays on its spot (an idle, a guard) `then()` only leads into it and
+  ends at its first frame, so the game's own idle goes on from there; `whole=True` plays it. They work on any clip, brought-in ones too, and move its events along.
 - **A set for a game** (`rig/set.rs`, `locomotion()`): idle, walk and run each eight ways, starts, stops, turns and the three parts of
   a jump, all in step. `manifest.json` has `blend_spaces`: each clip's speed and direction. Clips carry `events` (footsteps, hits, cues) that the Unreal
   importer makes sync markers and curves of. `real_import.py` in relay-cli holds that to a real Unreal editor (5.9), run by hand.
@@ -934,6 +971,11 @@ To look at one place, `crop=[left, top, wide, high]` draws that part alone, `zoo
 vignette it has in the whole picture (glow from what shines outside it is missing); a part of a 780 by 1310 picture of a whole character takes
 under 3 s. `beside="refs/hero.png"` shows the same part of a reference at its left, which is how likeness is checked one detail at a time.
 
+`camera=[{"name": "whole", ..}, {"name": "face", "on": "head"}]` takes a picture from each, `<name>.face.png`, of one scene built once. A
+sheet's `times` are the seconds of its frames, or `"moments"`: the start and end of the clip, what its acts and feet say of note, then the poses
+least like those already there (`watch::moments`). What `scene()` stands round a figure in its clip is drawn too, in grey, unless the
+thing itself is in the picture at that place (`render/around.rs`); `"scene": False` beside `of` leaves it out.
+
 Pictures land in `.relay-art/renders/` (or `out`), a copy of at most 768 px over grey in
 `.relay-art/views/`. The answer has the noise left, how much of the picture the subject covers, how
 much of it is burnt out or black, and `findings` that say what to change, so an agent can tell from
@@ -1094,6 +1136,10 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
   `world.rock(hollow=)` cut, by the numbers the rock's own shape holds (`massif::Hollow`), a step before its back wall. A picture from
   another eye than the place's own (`render/stand.rs`) is lifted over the ground, and what is strewn by distance (`far=`, `thin=`) is
   drawn again from there (`Place::seen`): the same recipe is thick with grass wherever it is looked at. The file that goes out has the place's own eye's.
+- **What comes by itself** (`place/near.rs`). A short recipe is a bare one, so a place is given what a careful hand would add, in the words a
+  recipe has: they are run as a recipe of their own and its assets (`SM_Near...`) and lines join the place's. Turf before an eye has a sward,
+  stones and fallen leaves; a ruin has blocks, crumbs and moss at its foot; two rows of houses have a street between them, which ends at houses.
+  Bark, stone and carving nobody painted get a ready cover (`world::bare`). `wild=0` leaves the first three out.
 - **The sky** (`render/sky.rs`): the air's own light, raymarched heaped clouds and layers, stars. It gives the tracer three things: an
   even map all round for light, the sun, and a sharp plate for what the eye sees. **The air** (`render/far.rs`) is a grid of froxels,
   deeper the farther off, with the sun's shadows in it; low mist lies in it at a level.
@@ -1110,11 +1156,17 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
   110,000 triangles, plainer and larger leaves for it, and as many as it grows where it is outdoors (`AssetRecipe::scenic`: over 20 m, or under a cover); `tris=` says otherwise.
   Needles of a flat crown lie in pads, shoots all round a twig's end. The trunk's foot runs out into its roots (`splay`).
   A broad crown's leaves stand in clumps (`Wood::clumps`), each lit as a dome of its own, with sky between them; a taller tree has more leaves, hardly larger ones.
-- **Leaves** nobody painted are `foliage`, `needles` or `petals` (`tex/stuff.rs`): each lies between two colours by the B of its
+- **Leaves near by** (`world/leaf.rs`): an ivy's has five lobes, a vein to each and a curl of its own, a fern's is leaflets in two rows, and
+  vines hang in bunches; farther levels are plates.
+- **Leaves** nobody painted are `foliage`, `needles`, `ivy`, `fern`, `fallen` or `petals` (`tex/stuff.rs`): each lies between two colours by the B of its
   vertex colour, and light comes through (`KHR_materials_diffuse_transmission`, two-sided foliage in Unreal).
 - **Water** (`world/course.rs`, `world/water.rs`, `tex/water.rs`, `render/water.rs`). A land's streams, pools and paths are laid into its
   heights after they are at their full fineness, and `world.water(land)` makes the top from the same lines, so the two meet. A stream
-  is nowhere over the ground: it cuts through what rises in its way. Its falls stand where the land is steep. What falls down a rock is
+  is nowhere over the ground: it cuts through what rises in its way. Its falls stand where the land is steep, its bed shallow at a lip and hollow
+  under a fall. `world/spill.rs` lays its stones (great ones beside a fall, some in its lip, ledges, feet, shores, pebbles in banks) and lets the
+  water down thread by thread: it leaves the lip as fast as it came, is met by ground and stones, and lands; the clear sheet (part 0) follows the
+  threads, three torn white ones (part 1) hang before it and run out over the water below. Stones nobody gave a cover have `river rock`
+  (`star_cover::plain`), wet below the water's height by B. What falls down a rock is
   threads marched down its skin, thrown off where it juts, and three sheets drawn over them. UVs are metres, v along the flow (seconds
   times 6 where it falls, so that a panner speeds up on its way down).
 - **What a point's colour says.** R worn, G dirt, B a number of its own, A wind. A land with water or paths: B wet, A half of how trodden
@@ -1469,6 +1521,28 @@ What to know:
 - `platform` limits are one thing's fair share on that machine, not a rule of any store.
 - Not done: how plainly a tile repeats (the recipe does not know which tile the engine puts on a wall),
   mirrored text whose material is not named for it (text, label, logo), faces and hands judged by likeness.
+
+## What a camera sees broken
+
+`rig/broken.rs` looks at a body standing and in every clip, sixteen poses evenly apart and the four where most joints are bent
+furthest, from ten sides, a face's number a 4 mm pixel. Counted is what those pictures show, in square centimetres on a person:
+
+- **torn**: faces drawn out over four times their length that stand up from their neighbours or go to bones of both sides (a hand's
+  shards, a web between two legs; what is drawn out and lies smooth is let be), six or more blades side by side of faces that were
+  level (a crease the other way, skin on skin at an elbow, is as it should be; a tuft of fur is as long as all of it, not as one
+  of its faces), and the wrong side of
+  a closed piece, which is a hole. A cape or a lock of hair shows its back at rest and is let be. Seams that only lay edge on edge and
+  parted, and weights on the other limb, are measured and need no picture. A garment drawn out over three times its length
+  (`rig/tear.rs`) is told of under the same word, once: the worse of the two stands.
+- **shows**: a face that a garment or plate lies over at rest, well in from its edge, seen in the middle of that garment and as near as
+  it: what lies deeper is seen past an edge, as through a slit. The lames of one plate count as one. A plate that slides out over
+  another with its own edge in sight is no hole in it. A `poke` of the same two is then left out.
+- **loose**: a piece in sight with nothing within a centimetre, or what is named a strap or belt and ends in the air: an error with
+  both ends, a warning with one.
+
+From 5 cm2 on it is an error, which a person sees at two metres; from 2 a warning. What is seen only from above counts 0.4, only from below
+0.08: nobody who stands looks up a skirt. Each says where, at what second, from which side, why, and what to change. A figure of 150,000 triangles takes about 0.1 s and 0.5 s a clip,
+kept with what else is measured of it. Not seen: two sheets that cross without either showing, and what is wrong at rest and stays the same size.
 
 ## Godot
 

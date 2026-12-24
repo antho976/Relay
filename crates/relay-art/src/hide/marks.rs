@@ -211,6 +211,9 @@ fn edge(turn: f32, seed: u32, wild: f32) -> f32 {
 }
 
 impl Marks {
+    /// Those of `key`, not made: a picture that has them is known by it.
+    pub fn named(key: [u8; 32]) -> Marks { Marks { key, ..Default::default() } }
+
     pub fn new(key: [u8; 32], strokes: &[Stroke], dots: Vec<Dot>) -> Marks {
         let mut bits = Vec::new();
         for (k, s) in strokes.iter().enumerate() {
@@ -333,8 +336,8 @@ fn draw((x, faint, b, t): (f32, f32, &Bit, f32), out: &mut [f32; SAYS]) {
         }
         Line::Cord => say(Is::Tall, deep * (1. - (x / 1.7).powi(2)).max(0.).powf(1.6)),
         Line::Vein => {
-            // Skin drawn over it: no edge where it begins. Its colour shows wider than it stands, and where it does not stand at all.
-            say(Is::Tall, deep * (1. - (x / 2.4).powi(2)).max(0.).powf(2.4));
+            // Skin drawn over it: no edge where it begins, and it does not lie equally high all along. Its colour shows wider than it stands, and where it does not stand at all.
+            say(Is::Tall, deep * (1. - (x / 2.4).powi(2)).max(0.).powf(2.4) * (0.78 + 0.34 * wave(along / wide / 7., b.seed)));
             let ends = ease(along.min(b.long - along) / (b.long * 0.22).max(1e-6));
             say(Is::Blue, (1. - (x / 2.8).powi(2)).max(0.).powi(2) * ends * (0.22 + 0.78 * (deep / 8e-4).min(1.)));
         }
@@ -459,11 +462,14 @@ impl Dot {
             Spot::Nail => {
                 // Round at its root, nearly straight at its edge.
                 let (u, w) = (a / shown, (b / shown).abs());
-                let q = if u < 0. { (u.abs().powf(2.4) + w.powf(2.8)).powf(1. / 2.6) } else { (u.powf(4.5) + w.powf(3.2)).powf(1. / 3.6) };
+                let q = if u < 0. { (u.abs().powf(2.2) + w.powf(2.6)).powf(1. / 2.4) } else { (u.powf(3.6) + w.powf(2.9)).powf(1. / 3.2) };
                 let plate = ease((1. - q) / 0.09);
                 // The fold round its root and sides, none at its edge, and the groove between.
                 let face = ease((dot(n, self.up) - 0.30) / 0.30);
-                let mut say = |i: Is, v: f32| say(i, v * face);
+                // Of what the skin under it has of lines, veins and hollows nothing is seen on it.
+                let bare = 1. - plate * face * faint;
+                for i in [Is::Tall, Is::Dark, Is::Red, Is::Blue, Is::Brown] { out[i as usize] *= bare }
+                let mut say = |i: Is, v: f32| { let o = &mut out[i as usize]; let v = v * face * faint; *o = if i == Is::Tall { *o + v } else { *o + (1. - *o) * v.clamp(0., 1.) } };
                 let round = ease((0.92 - u) / 0.35);
                 let fold = (1. - ((q - 1.17) / 0.24).powi(2)).max(0.) * round;
                 let groove = (1. - ((q - 1.0) / 0.07).powi(2)).max(0.);
@@ -473,7 +479,8 @@ impl Dot {
                 say(Is::Red, 0.35 * fold);
                 say(Is::Nail, plate);
                 let moon = ease((0.42 - ((u + 1.02).powi(2) + (w * 0.62).powi(2)).sqrt()) / 0.10) * 0.45;
-                let edge = ease((u - 0.80 + 0.10 * w * w) / 0.07);
+                // Its free edge is a thin one that follows its end, and nothing of it runs back along the sides.
+                let edge = ease((u - 0.86 + 0.16 * w * w) / 0.05) * ease((0.86 - w) / 0.12) * 0.8;
                 say(Is::Quick, plate * edge.max(moon));
             }
             Spot::Drop => {

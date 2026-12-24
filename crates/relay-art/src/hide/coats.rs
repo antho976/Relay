@@ -20,6 +20,8 @@ pub fn coats(seed: u32, size: f64) -> Vec<Layer> {
     // Small fields between fine furrows, as on the back of a hand.
     let field = n(Kind::Cracks, 0.0014 * size, 304).step(0.0, 0.34) + n(Kind::Cracks, 0.0007 * size, 305).step(0., 0.4) * 0.35;
     let cloud = |size: f64, s: u32| n(Kind::Fbm, size, s) + Field::Num(-0.5);
+    // A nail has neither.
+    let bare = Field::Num(1.) - say(Is::Nail);
     let mut v = vec![
         // Its zones, their edges lost in what is there: worn and dark outside, fair inside, blood at the joints and round the face's openings.
         stain([0.50, 0.42, 0.33], ((say(Is::Worn) + cloud(0.045, 311) * say(Is::Worn) * 1.3).step(0.05, 0.85) * 0.90).max(Field::Num(0.))),
@@ -28,8 +30,8 @@ pub fn coats(seed: u32, size: f64) -> Vec<Layer> {
         // The net it lies in: dark and dirty at the bottom.
         Layer { height: Some(say(Is::Sunk) * -1.), ..Default::default() },
         stain([0.34, 0.25, 0.20], say(Is::Folded) * 0.80 + say(Is::Netted) * 0.34),
-        Layer { height: Some(pore.clone() * say(Is::Pore) * -2.1e-4 + small * say(Is::Pore) * -6e-5 + field * say(Is::Grain) * 6.5e-5 + n(Kind::Fbm, 0.0045, 306) * say(Is::Pore) * 1.3e-4 + say(Is::Tall)), ..Default::default() },
-        stain([0.80, 0.62, 0.55], pore * say(Is::Pore) * 0.55),
+        Layer { height: Some((pore.clone() * say(Is::Pore) * -2.1e-4 + small * say(Is::Pore) * -6e-5 + field * say(Is::Grain) * 6.5e-5 + n(Kind::Fbm, 0.0045, 306) * say(Is::Pore) * 1.3e-4) * bare.clone() + say(Is::Tall)), ..Default::default() },
+        stain([0.80, 0.62, 0.55], pore * say(Is::Pore) * bare * 0.55),
         stain([0.95, 0.60, 0.55], say(Is::Red) * 0.75),
         stain([0.50, 0.30, 0.26], say(Is::Dark) * 0.62),
         stain([0.42, 0.56, 0.66], say(Is::Blue) * 0.62),
@@ -42,7 +44,7 @@ pub fn coats(seed: u32, size: f64) -> Vec<Layer> {
         // Dry where it is worn, wet round the mouth, the nose and the eyes, and sweat that stands in patches and in the folds.
         Layer { rough: Some(Field::Num(0.74)), mask: Some(say(Is::Worn) * 0.5), ..Default::default() },
         Layer { rough: Some(Field::Num(0.24)), mask: Some((say(Is::Wet) * (cloud(0.020, 314) * 1.8 + Field::Num(1.))).step(0.12, 0.75) * 0.80), ..Default::default() },
-        Layer { rough: Some(Field::Num(0.34)), mask: Some(say(Is::Folded) * 0.5), ..Default::default() },
+        Layer { rough: Some(Field::Num(0.44)), mask: Some(say(Is::Folded) * 0.35), ..Default::default() },
     ];
     let flesh = n(Kind::Fbm, 0.004, 307);
     v.push(Layer { color: Some(Paint::Ramp(flesh.clone(), vec![[0.055, 0.004, 0.005], [0.22, 0.018, 0.014], [0.36, 0.07, 0.045]])), rough: Some(flesh.clone() * 0.2 + Field::Num(0.12)), metal: Some(Field::Num(0.)), height: Some(flesh * 5e-4), mask: Some(say(Is::Raw)), ..Default::default() });

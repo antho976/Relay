@@ -59,12 +59,15 @@ pub fn check(f: &Figure) -> Vec<Finding> {
         f.notes.iter().for_each(|m| say("physics", Warning, m.clone(), "say it in add(), if it matters"));
         return out;
     }
+    if let Some((bad, fix)) = super::neck::wrong(f) { say("neck", Error, bad, fix) }
     // Sides: a twin for each, mirrored across X.
     let (mut lone, mut skew) = (Vec::new(), Vec::new());
     // A socket needs no twin: nothing hangs on it, and it holds no skin or, whole, what is held there.
     let mut bare = vec![f.mesh.faces() > 0; f.joints.len()];
     f.joints.iter().filter_map(|j| j.parent).chain(f.skin.iter().flatten().filter(|(_, w)| (0.001..0.99).contains(w)).map(|(j, _)| *j as usize)).for_each(|j| bare[j] = false);
-    for (i, j) in f.joints.iter().enumerate() {
+    // Nor need the lames of a hand that holds something be where the other's are.
+    let lames = super::harness::lames(f);
+    for (i, j) in f.joints.iter().enumerate().filter(|(i, _)| !lames[*i]) {
         let Some(t) = twin(&j.name) else { continue };
         match f.joint(&t) {
             None if bare[i] => {}

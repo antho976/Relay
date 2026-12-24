@@ -510,7 +510,13 @@ pub fn wrong(f: &Figure, c: &Clip, say: &mut super::sense::Say) {
     // What rolls or falls slides by intent.
     runs.retain(|s| !(s.from..=s.to).any(|i| c.is_tossed(i)));
     // A knee or an elbow by a rung does not rest on it, in a body that hangs and climbs.
-    runs.retain(|s| !matches!(parts[s.part].kind, Kind::Knee | Kind::Elbow | Kind::Seat | Kind::Back) || c.borne((s.from + s.to) / 2).is_none());
+    // Borne by its hands, or crawling flat, a seat or a knee goes along what it is on: only the rest before that or after it counts.
+    for s in runs.iter_mut().filter(|s| matches!(parts[s.part].kind, Kind::Knee | Kind::Elbow | Kind::Seat | Kind::Back)) {
+        let free = |i: &usize| c.borne(wrap(*i, lies.len())).is_none();
+        let Some(from) = (s.from..=s.to).find(free) else { s.to = 0; continue };
+        (s.from, s.to) = (from, (from..=s.to).find(|i| !free(i)).map_or(s.to, |i| i - 1));
+    }
+    runs.retain(|s| s.to > s.from);
     // A foot that goes by the side of a step does not stand on it.
     runs.retain(|s| parts[s.part].kind != Kind::Foot || s.on == 0 || { let l = &lies[wrap((s.from + s.to) / 2, lies.len())]; l.at[s.part].iter().filter_map(|p| c.stage.from(s.on, *p, 0.03 * j.size.max(0.4))).any(|o| o.out[2] > 0.5) });
     // Nor does one that comes down onto a step, or a hand onto a rail, rest there before it is on it.

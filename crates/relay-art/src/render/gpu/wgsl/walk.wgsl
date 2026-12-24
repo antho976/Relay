@@ -523,6 +523,9 @@ var<private> under_color: vec3f;
 var<private> under_back: vec3f;
 var<private> under_mat: u32;
 var<private> under_soft: f32;
+/// Where it went in, and how far a picture bends the surface there.
+var<private> under_from: vec3f;
+var<private> under_lean: vec3f;
 var<private> under_step: u32;
 /// Which of the shadow floor's lights is looked for.
 var<private> shade_of: u32;
@@ -569,8 +572,10 @@ fn sent(b: Bounce, aims: bool, clear: bool) {
     }
     if b.glass && clear {
         // Still the same look, or the same aim, gone on through it.
-        // Past a flat pane that finds what aiming does, and they share it.
-        if on || (mats[p.mat].flags & PANE) == 0u { t.flags = select(t.flags & ~THROUGH, t.flags | THROUGH, is(LAST)); }
+        // Past a flat pane that finds what aiming does, and they share it. In one sum, with no branch on what is read of the
+        // material: one driver (lavapipe) goes wrong there, and light through every glass was counted twice.
+        let bends = on || (mats[p.mat].flags & PANE) == 0u;
+        t.flags = (t.flags & ~THROUGH) | select(0u, THROUGH, is(LAST) && (bends || is(THROUGH)));
         if on { t.flags &= ~EYE; }
     } else {
         t.flags &= ~(EYE | THROUGH | LAST | LAST_N);
@@ -890,6 +895,9 @@ fn step() {
         }
         if dot(n, d) < 0. { n = -n; }
         let at = tri.a + (tri.b - tri.a) * hit.u + (tri.c - tri.a) * hit.v;
+        // The lines of a face and a palm are in its picture: near where it went in it comes out leaning as they do there.
+        let leant = unit(n + under_lean * exp(-length(at - under_from) / under_soft));
+        if dot(leant, n) > 0.1 { n = leant; }
         // Its colour is in what it gives back; what comes out has it from the way it went.
         t.keep *= under_back * under_keep;
         t.flags &= ~PAST;
@@ -1031,6 +1039,8 @@ fn step() {
                 under_keep = vec3f(1.);
                 under_mat = p.mat;
                 under_soft = p.soft;
+                under_from = p.at;
+                under_lean = p.ns - p.nv;
                 under_step = 0u;
                 t.d = wide(-cosine(two()));
                 t.o = off(p.at, -p.ng);

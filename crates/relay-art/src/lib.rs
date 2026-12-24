@@ -3,6 +3,7 @@
 //! geometry), and [`build`] makes each asset's mesh natively on `relay-mesh`.
 
 pub mod accept;
+mod asked;
 pub mod build;
 pub mod cache;
 pub mod check;
@@ -19,6 +20,7 @@ pub mod godot;
 pub mod groom;
 pub mod hull;
 pub mod mcp;
+pub mod now;
 pub mod ornament;
 pub mod model;
 pub mod physics;
@@ -62,10 +64,12 @@ mod star_place;
 mod star_cover;
 mod star_tex;
 mod star_world;
+mod start;
 mod starlib;
 pub mod threads;
 pub mod video;
 pub mod view;
+mod unread;
 mod words;
 pub mod world;
 
@@ -107,9 +111,10 @@ fn globals() -> starlark::environment::Globals {
 
 /// Runs a recipe's text. `file` is the name its errors and spans use.
 pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
-    let ast = AstModule::parse(file, source.to_owned(), &dialect()).map_err(|e| error(file, e))?;
+    let ast = AstModule::parse(file, source.to_owned(), &dialect()).map_err(|e| { let mut e = error(file, e); e.fix = words::python(source, &e.at).or(e.fix); e })?;
     let store = starlib::Store { file: file.to_string(), ..Default::default() };
     let globals = globals();
+    unread::forget();
     let result = Module::with_temp_heap(|module| {
         let mut ev = Evaluator::new(&module);
         // A runaway loop stops rather than holding the daemon.
@@ -118,10 +123,27 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
         ev.extra = Some(&store);
         ev.eval_module(ast, &globals).map(|_| ())
     });
+    // Stopped by an option with no say, or done with one in its last line.
+    let stopped = result.as_ref().is_err_and(|e| e.without_diagnostic().to_string().starts_with(STOPPED));
+    if result.is_ok() || stopped {
+        if let Some(e) = unread::error(file, source, store.ran.borrow_mut().make_contiguous()) { return Err(e) }
+    }
     result.map_err(|e| error(file, e))?;
     let mut recipe = store.recipe.into_inner();
+    place::near::grow(&mut recipe);
     // A file that lays no cover has it as one plain colour.
     let mut stuffs = store.stuffs.into_inner();
+    // The stones water brings with it are stones, whether or not a recipe says so.
+    let bare: Vec<(String, &'static str, recipe::Span)> = recipe.assets.iter().flat_map(|a| a.parts.iter().filter_map(|p| world::stony(&p.shape).map(|l| (p.mat.clone(), l, p.span.clone())))).collect();
+    // So has a place's tree its bark, and what was built there its stone: what a recipe paints is left as it is said.
+    let mut own: Vec<String> = Vec::new();
+    let place = recipe.place.is_some();
+    let some: Vec<(String, &'static str, recipe::Span)> = recipe.assets.iter().filter(|a| place && a.texture.is_none()).flat_map(|a| a.parts.iter().filter_map(|p| world::bare(&p.shape, &p.mat).map(|l| (p.mat.clone(), l, p.span.clone())))).collect();
+    for (name, like, span) in bare.into_iter().chain(some) {
+        if recipe.covers.iter().any(|c| c.name == name) || stuffs.iter().any(|s| s.name == name) || recipe.tiles.iter().any(|t| t.name.ends_with(&name)) { continue }
+        own.push(name.clone());
+        star_cover::plain(&mut recipe, &name, like, span);
+    }
     // Rain on a place is on all that is laid there.
     if let Some(rain) = recipe.place.as_ref().and_then(|p| p.rain) { recipe.covers.iter_mut().for_each(|c| c.rain = c.rain.or(Some(rain))) }
     for c in &recipe.covers {
@@ -185,15 +207,16 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
             stuffs.extend(tex::stuff::Stuff::like(like).map(|s| tex::stuff::Stuff { name: name.clone(), span: t.span.clone(), color: None, rough: None, metal: None, ..s }));
         }
     }
-    // Light goes under skin wherever it is painted: ears and noses glow against it, and no line of a recipe says so.
+    // Light goes under skin wherever it is painted: ears and noses glow against it, and no line of a recipe says so. Not as far
+    // as like="skin" has it: the lines of a face are in its picture, and would be washed out.
     let skin = tex::grain::number("skin");
     for t in recipe.assets.iter().filter_map(|a| a.texture.as_ref()).chain(recipe.figures.iter().filter_map(|f| f.texture.as_ref())).filter(|t| t.grain > 0.) {
         for (name, m) in &t.mats {
             if stuffs.iter().any(|s| s.name == *name) || !m.layers.iter().any(|l| l.grain.is_some_and(|g| Some(g.0) == skin)) { continue }
-            stuffs.push(tex::stuff::Stuff { name: name.clone(), span: t.span.clone(), color: m.tone(), soft: 0.004, soft_on: skin, ..Default::default() });
+            stuffs.push(tex::stuff::Stuff { name: name.clone(), span: t.span.clone(), color: m.tone(), soft: 0.0025, soft_on: skin, ..Default::default() });
         }
     }
-    let covered: Vec<String> = recipe.covers.iter().map(|c| c.name.clone()).collect();
+    let covered: Vec<String> = recipe.covers.iter().map(|c| c.name.clone()).filter(|n| !own.contains(n)).collect();
     for a in &mut recipe.assets { a.scenic = a.parts.iter().any(|p| covered.contains(&p.mat) || world::large(&p.shape)) }
     for a in recipe.assets.iter_mut().filter(|a| !a.scenic) {
         for p in &mut a.parts { if let Some(s) = world::modest(&p.shape) { p.shape = s } }
@@ -211,6 +234,9 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
     }
     Ok(recipe)
 }
+
+/// What a recipe stopped by an option that has no say is stopped with.
+const STOPPED: &str = "an option with no say";
 
 /// The most statements a recipe runs, and the longest it may take, before it is stopped: a loop
 /// that never ends would otherwise hold a daemon thread, and the agent's call, for good.
@@ -235,7 +261,15 @@ impl Limit {
 }
 
 impl<'e> starlark::eval::BeforeStmtFuncDyn<'e> for Limit {
-    fn call<'v>(&mut self, _span: starlark::codemap::FileSpanRef, _continued: bool, _eval: &mut Evaluator<'v, '_, 'e>) -> starlark::Result<()> {
+    fn call<'v>(&mut self, span: starlark::codemap::FileSpanRef, _continued: bool, eval: &mut Evaluator<'v, '_, 'e>) -> starlark::Result<()> {
+        if unread::any() {
+            return Err(starlark::Error::new_other(anyhow::anyhow!("{STOPPED}")));
+        }
+        if let Ok(s) = starlib::store(eval) {
+            let mut ran = s.ran.borrow_mut();
+            if ran.len() == unread::BACK { ran.pop_front(); }
+            ran.push_back((span.span.begin().get() as usize, span.span.end().get() as usize));
+        }
         self.steps += 1;
         if self.steps > self.most {
             return Err(starlark::Error::new_other(anyhow::anyhow!("the recipe ran {} statements without finishing; a loop is too long or never ends (RELAY_ART_EVAL_STEPS raises the limit)", self.most)));

@@ -70,6 +70,12 @@ impl Net {
         Net { n, near, far, low, mist, sun: w.sun, way: w.way, shade: w.shade, skies }
     }
 
+    /// Whether light falls into it in shafts: found by luck, and evened out.
+    #[cfg(feature = "gpu")]
+    pub(super) fn shafts(&self) -> bool {
+        self.mist.ask.rays > 0.
+    }
+
     /// Its numbers as gpu/wgsl/far.wgsl reads them, but for where its lists lie; and the lists: the whirls of its
     /// mist, its spray, and the skies of its columns.
     #[cfg(feature = "gpu")]
@@ -175,9 +181,9 @@ impl Far {
             for z in 0..n[2] {
                 let (t0, t1) = (f.deep(z as f32), f.deep(z as f32 + 1.));
                 let u = 0.15 + 0.7 * ((c % n[0]) as f32 * 0.754_877_7 + (c / n[0]) as f32 * 0.569_840_3 + z as f32 * 0.618_034).fract();
-                let t = (t0 + (t1 - t0) * u) * slant;
                 let go = (t1 - t0) * slant;
-                let p = add(from, mul(d, t));
+                // Light is looked for anywhere in a step, or shafts would have steps; what hangs there is taken in its middle, or it would be in dots.
+                let p = add(from, mul(d, (t0 + (t1 - t0) * u) * slant));
                 if ask.rays > 0. {
                     let sun = if w.way[2] <= 0. { 0. } else { scene.passes(p, w.way, f32::MAX, 0., |_| false) as u32 as f32 };
                     // One look a place is rough: what was found before it counts too.
@@ -186,6 +192,8 @@ impl Far {
                 }
                 let sky = 1. - ask.rays * (1. - open);
                 let sun = 1. - ask.rays * (1. - lit);
+                let t = (t0 + t1) / 2. * slant;
+                let p = add(from, mul(d, t));
                 // Clean air is thinner higher up, as slowly as hills are high.
                 let c0 = clean * (-(p[2] - low).max(0.) / 1400.).exp();
                 let m = mist.at(p);
@@ -212,6 +220,7 @@ impl Far {
         let w0 = n[0] * n[1];
         f.all = (0..w0 * (n[2] + 1)).into_par_iter().map(|i| cols[i % w0].0[i / w0]).collect();
         f.mist = (0..w0 * (n[2] + 1)).into_par_iter().map(|i| cols[i % w0].1[i / w0]).collect();
+        if ask.rays > 0. { [&mut f.all, &mut f.mist].into_iter().for_each(|v| evened(v, [n[0], n[1]])) }
         f
     }
 
@@ -254,6 +263,19 @@ impl Far {
 
     pub fn bytes(&self) -> usize {
         self.all.len() * 32
+    }
+}
+
+/// Each place of a net with those beside it at its depth: what luck there was in one column's looks goes.
+fn evened(v: &mut Vec<[f32; 4]>, [w, h]: [usize; 2]) {
+    let mut old = v.clone();
+    for (by, n) in [(1, w), (w, h), (1, w), (w, h)] {
+        std::mem::swap(v, &mut old);
+        v.par_iter_mut().with_min_len(4096).enumerate().for_each(|(i, o)| {
+            let q = i / by % n;
+            let (a, b) = (if q > 0 { i - by } else { i }, if q + 1 < n { i + by } else { i });
+            *o = std::array::from_fn(|k| old[i][k] * 0.5 + (old[a][k] + old[b][k]) * 0.25);
+        });
     }
 }
 

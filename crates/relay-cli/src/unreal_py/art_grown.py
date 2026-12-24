@@ -106,6 +106,8 @@ else
     R.Tile(BaseBC, BaseN, BaseORM, S, BaseMetres, BaseDry, BaseMean, Color, RO, Lean);
 }
 float Rough0 = RO.x, Age = 0;
+// Less of the sky's light gets down into a cleft than onto a ridge.
+Color *= 0.30 + 0.82 * RO.y;
 BRANCH if (BaseDry + Over1Dry + Over2Dry + Over3Dry > 0)
 {
     Age = 0.45 * R.Smooth(P / (Wide * 47.0), Dice + 4u) + 0.40 * D + 0.28 * B + 0.10 * A;
@@ -192,7 +194,7 @@ BRANCH if (Rain > 0)
     Color *= 1.0 - 0.52 * K * clamp(Rough0, 0.2, 1.0);
     Rough0 = lerp(Rough0, 0.24, 0.70 * K);
     // The film on it lies smoother than what it is on.
-    Lean *= 1.0 - 0.45 * K;
+    Lean *= 1.0 - (0.45 + 0.36 * Level) * K;
     BRANCH if (Level > 0)
     {
         // It stands in the joints first, then in the hollows, then wide.

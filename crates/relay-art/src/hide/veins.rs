@@ -92,7 +92,7 @@ pub fn usual(g: &Ground, much: f32, seed: u32, out: &mut Vec<Stroke>) {
             for i in 0..3u32 {
                 let from = add(ball, [(i as f32 - 1.) * 0.02 * g.s, 0.01, 0.]);
                 let Some(f) = g.out(from, [0., 0., 1.], 0.12 * g.s) else { continue };
-                Tree { way: sub(foot, ball), long: 0.16 * g.s, wide: (1.3 + 0.5 * much) * mm, deep: (0.08 + 0.85 * much) * mm, seed: seed + 300 + i * 19, forks: 2, before: out.len() }.grow(g, f, out);
+                Tree { way: sub(foot, ball), long: 0.16 * g.s, wide: (1.5 + 0.5 * much) * mm, deep: (0.06 + 0.72 * much) * mm, seed: seed + 300 + i * 19, forks: 2, before: out.len() }.grow(g, f, out);
             }
         }
         if much > 0.45 {

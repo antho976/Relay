@@ -1,0 +1,160 @@
+# Acts written as poses at times, in the words of blows.txt. Each pose is the one before it but for what it says; from=guard: how it stands.
+#   name  how long it is, seconds  what comes after what (lag, below)   then  @when  what it says
+# reach1: that hand is put at a place: to its left, ahead and up, in arm's lengths from between its shoulders. fingers1=pose:much.
+# event=name[:long]. step0=out,ahead,turned[:seconds[:high]]: that foot is there then, told as a stance's are, or
+# home[:..]. heel1=degrees it is up. lag=together, whip (the hips first, the hand last) or late (a body that lets go).
+# low=how high its hips are over the floor, in legs. air1=out,ahead,up,tipped,turned,hanging: that foot off its sole. lie=1: its skin is laid on the floor.
+# hold: here it stays, if told to.
+# laid: hips, pelvis, chest, head and sh are laid on how it stands, and a hand that holds what points keeps it, so it is done from any stand.
+# again=n:seconds: the lines marked `again` are played n times or as often as `count` says, so far apart; what is after them comes so much later.
+
+wave 1.9 laid again=3:.36
+@.15 hips=.01,0,-.012 chest=3,2,-2 head=3,0,-2 arm1=30,-44,.62,14 fingers1=relaxed
+@.40 hips=.030,-.01,.008 pelvis=-2,3,-3 chest=-5,-5,7 head=-6,3,-7 sh1=9,2 arm1=46,14,.54,10 aim1=.93,-.1,.36,-.36,-.15,.92 fingers1=open
+@.58 again hips=.034,-.01,.008 chest=-5,-7,9 head=-7,4,-9 arm1=60,10,.58,10 aim1=.78,-.1,.62,-.62,-.15,.77 lag=together
+@.76 again hips=.026,-.01,.006 chest=-5,-3,5 head=-4,2,-4 arm1=34,18,.52,10 aim1=.99,-.1,.02,-.02,-.15,.99 lag=together
+@.98 hips=.02,0,0 chest=-2,-2,3 head=5,2,2 sh1=5,2 arm1=40,-14,.58,10 wrist1=0,0,-20 fingers1=relaxed
+@1.26 hips=.008,0,-.008 pelvis=0,1,-1 chest=3,2,0 head=3,0,1 sh1=-1,0 arm1=30,-66,.92,8 wrist1=8,0,10
+
+shrug 1.6 laid
+@.10 hips=0,0,-.012 chest=4,0,0 head=5,0,0 sh0=-4,0 sh1=-4,0
+@.32 hips=.012,.012,.006 pelvis=-3,0,0 chest=-6,4,-4 head=-3,-5,13 sh0=19,3 sh1=16,3 arm0=46,-42,.66,-8 arm1=38,-50,.62,-4 wrist0=-26,0,-84 wrist1=-20,0,-74 fingers0=open fingers1=open
+@.56 chest=-4,5,-4 head=-1,-11,15 sh0=17,3 sh1=15,3 arm0=48,-44,.68,-8 hold
+@.78 hips=0,0,-.020 pelvis=1,0,0 chest=8,2,0 head=8,-6,6 sh0=-4,0 sh1=-4,0 arm0=34,-66,.86,8 arm1=30,-68,.88,8 wrist0=6,0,-10 wrist1=8,0,0 fingers0=relaxed fingers1=relaxed
+@1.05 hips=0,0,-.006 chest=2,1,0 head=2,-3,2 sh0=-1,0 sh1=-1,0 arm0=26,-78,.95,7 arm1=25,-78,.95,7 wrist0=8,0,14 wrist1=8,0,14
+
+cheer 1.9 laid again=2:.60
+@.20 hips=0,.06,-.15 pelvis=13,0,0 chest=19,0,2 head=8,0,0 arm0=4,-30,.42,14 arm1=0,-36,.42,16 wrist0=0,0,40 wrist1=0,0,40 fingers0=fist fingers1=fist
+@.46 again hips=0,-.03,.040 pelvis=-7,0,-1 chest=-15,4,-5 head=-22,3,-5 sh0=16,2 sh1=19,2 arm0=42,62,.90,14 arm1=24,74,.965,14 wrist0=-8,0,10 wrist1=-10,0,10 heel0=24 heel1=30 lag=whip
+@.58 again chest=-13,3,-4 head=-19,3,-4 arm0=48,54,.84,16 arm1=30,66,.92,16 heel0=18 heel1=23
+@.80 again hips=0,.04,-.085 pelvis=6,0,0 chest=5,0,2 head=-5,0,1 sh0=6,0 sh1=6,0 arm0=14,4,.46,14 arm1=8,-2,.44,16 heel0=0 heel1=0
+@1.10 hips=.01,.01,-.02 pelvis=0,0,0 chest=-4,2,-1 head=-6,2,0 sh0=2,0 sh1=2,0 arm0=50,-34,.66,14 arm1=42,-40,.64,14 wrist0=6,0,10 wrist1=6,0,10
+@1.40 hips=.005,0,-.008 chest=2,1,0 head=1,0,1 sh0=0,0 sh1=0,0 arm0=30,-70,.93,8 arm1=28,-72,.94,8 fingers0=relaxed fingers1=relaxed
+
+beckon 1.8 laid again=2:.46
+@.14 hips=0,.01,-.012 chest=3,2,0 head=2,0,0 arm1=24,-46,.62,14 fingers1=relaxed
+@.36 hips=.006,-.03,-.008 pelvis=3,0,0 chest=4,10,1 head=-1,-6,-4 sh1=6,11 arm1=8,-2,.84,6 wrist1=0,0,-80 fingers1=open
+@.56 again hips=.004,.01,-.004 pelvis=0,0,0 chest=-6,4,-1 head=-11,-3,-9 sh1=6,2 arm1=0,16,.48,8 wrist1=50,0,-84 fingers1=cup
+@.80 again hips=.006,-.025,-.008 pelvis=3,0,0 chest=4,9,1 head=0,-6,-4 sh1=6,10 arm1=8,-2,.82,6 wrist1=-4,0,-80 fingers1=open
+@1.04 hips=.004,0,-.008 pelvis=0,0,0 chest=2,3,0 head=5,0,-2 sh1=1,2 arm1=26,-48,.70,12 wrist1=6,0,-20 fingers1=relaxed
+@1.30 chest=1,0,0 head=2,0,0 sh1=0,0 arm1=26,-74,.94,8 wrist1=8,0,12
+
+laugh 2.5 laid again=3:.17
+@.17 hips=0,.01,.008 chest=-5,0,0 head=-4,0,0 sh0=7,0 sh1=7,0 arm1=12,-48,.62,24 fingers1=open:.6
+@.40 hips=.006,.04,-.018 pelvis=-7,2,1 chest=-14,6,4 head=-27,8,8 sh0=11,-2 sh1=12,2 reach1=-.05,.31,-.43 arm1e=32 wrist1=4,0,34 arm0=42,-56,.78,16 wrist0=-8,0,4
+@.48 again hips=.004,.045,-.036 chest=-5,5,3 head=-17,7,6 sh0=4,0 sh1=5,2 reach1=-.05,.31,-.45 arm0=40,-60,.80,16 lag=together
+@.565 again hips=.006,.04,-.018 chest=-13,6,4 head=-25,8,8 sh0=11,-2 sh1=12,2 reach1=-.05,.31,-.43 arm0=42,-56,.78,16 lag=together
+@.92 hips=-.006,.10,-.085 pelvis=17,-2,0 chest=20,-5,-3 head=12,-5,-6 sh0=1,3 sh1=2,4 reach1=-.03,.30,-.46 arm0=8,-62,.90,16 wrist0=-6,0,20
+@1.02 hips=-.006,.10,-.098 chest=27,-5,-3 head=18,-4,-6 sh0=6,3 sh1=7,4 lag=together
+@1.12 hips=-.006,.10,-.085 chest=20,-4,-3 head=11,-3,-5 sh0=1,3 sh1=2,4 lag=together
+@1.22 hips=-.004,.095,-.092 chest=25,-4,-2 head=15,-3,-4 sh0=4,3 sh1=5,4 lag=together
+@1.60 hips=0,.02,-.02 pelvis=4,0,0 chest=2,2,1 head=-7,4,4 sh0=4,0 sh1=4,0 arm0=30,-70,.93,10 wrist0=6,0,14 arm1=8,-48,.60,22 wrist1=6,0,30
+@1.95 hips=0,0,-.012 pelvis=0,0,0 chest=4,1,0 head=4,2,1 sh0=-1,0 sh1=-1,0 arm0=26,-78,.95,8 arm1=26,-72,.92,10 wrist1=8,0,16 fingers1=relaxed
+
+stretch 3.4 laid
+@.26 hips=0,.01,-.02 chest=6,0,0 head=8,0,0 arm0=36,-40,.60,20 arm1=30,-46,.58,20 fingers0=fist:.7 fingers1=fist:.7
+@.66 hips=0,-.03,-.004 chest=-6,0,2 head=-5,0,2 sh0=8,-8 sh1=8,-8 arm0=84,4,.52,40 arm1=88,0,.50,44
+@1.20 hips=.012,-.115,.030 pelvis=-8,0,-2 chest=-16,3,7 head=-27,2,9 sh0=18,-6 sh1=16,-8 arm0=46,68,.965,20 arm1=70,44,.60,54 heel0=20 heel1=16 fingers0=spread
+@1.70 hips=-.014,-.115,.030 pelvis=-8,0,2 chest=-17,-3,-9 head=-24,-3,-11 arm0=72,42,.62,54 arm1=44,70,.965,20 heel0=16 heel1=20 fingers0=fist:.7 fingers1=spread
+@2.10 hips=0,-.04,.004 pelvis=-3,0,0 chest=-10,0,-2 head=-12,0,-3 sh0=10,-10 sh1=10,-10 arm0=78,24,.80,30 arm1=74,28,.82,30 heel0=0 heel1=0
+@2.46 hips=0,.02,-.035 pelvis=3,0,0 chest=12,0,0 head=16,0,0 sh0=-4,2 sh1=-4,2 arm0=40,-52,.88,12 arm1=38,-54,.88,12 wrist0=14,0,14 wrist1=14,0,14 fingers0=relaxed fingers1=relaxed
+@2.86 hips=0,0,-.008 pelvis=0,0,0 chest=2,-2,0 head=3,-6,4 sh0=1,0 sh1=1,0 arm0=26,-78,.95,8 arm1=26,-78,.95,8 wrist0=8,0,14 wrist1=8,0,14
+
+taunt 2.3 laid again=2:.36
+@.16 hips=0,.035,-.035 pelvis=2,0,0 chest=9,0,0 head=8,0,0 sh0=2,6 sh1=2,6 arm0=36,-58,.68,20 arm1=34,-60,.68,20
+@.46 hips=.006,-.13,-.045 pelvis=-5,0,0 chest=-14,-7,2 head=-13,8,9 sh0=5,-10 sh1=3,-10 arm0=70,-32,.91,10 arm1=62,-40,.86,14 wrist0=-14,0,-84 wrist1=-14,0,-80 step0=1.05,.42,12:.30:.07 heel1=14 fingers0=open fingers1=open lag=whip
+@.66 again chest=-9,-6,2 head=-20,7,9 arm0=60,-22,.70,10 arm1=52,-28,.66,12 wrist0=36,0,-84 wrist1=34,0,-80 fingers0=cup fingers1=cup
+@.82 again chest=-14,-7,2 head=-10,8,9 arm0=71,-32,.91,10 arm1=63,-40,.87,14 wrist0=-14,0,-84 wrist1=-14,0,-80 fingers0=open fingers1=open
+@1.10 hips=.006,-.12,-.045 chest=-13,-8,3 head=-12,12,-7 hold
+@1.52 hips=0,-.01,-.02 pelvis=0,0,0 chest=-3,-2,0 head=-3,3,-2 sh0=2,-3 sh1=1,-3 arm0=40,-62,.88,10 arm1=36,-64,.86,12 wrist0=4,0,-10 wrist1=4,0,-10 step0=home:.34:.06 heel1=0 fingers0=relaxed fingers1=relaxed
+
+loose 2.75
+@.26 pelvis=2,-56,0 chest=4,-20,-2 head=9,52,0 arm0=-2,-62,.86,14 arm1=58,-66,.62,30 wrist1=22,0,10 fingers1=cup event=fetch
+@.60 pelvis=2,-58,0 chest=8,-6,0 head=20,52,0 arm0=-8,-40,.74,18 reach1=-.04,.46,-.42 arm1e=34 wrist1=6,0,40 fingers1=point:.8
+@.74 head=22,52,0 reach1=-.02,.47,-.41 event=nock
+@1.10 hips=-.01,.01,-.035 pelvis=-1,-66,0 chest=-1,-10,1 head=2,72,0 sh0=1,6 sh1=5,2 arm0=-6,14,.90,16 reach1=-.02,.62,.20 arm1e=66 wrist1=0,0,64
+@1.62 hips=0,-.02,-.04 pelvis=-2,-70,0 chest=-3,-16,2 head=0,82,2 sh0=0,10 sh1=3,-12 arm0=-4,2,.975,20 reach1=-.09,.05,.24 arm1e=74 wrist1=2,0,70 event=draw
+@2.00 chest=-4,-18,2 reach1=-.11,.03,.24 hold
+@2.05 arm0=-5,0,.975,20 reach1=-.26,-.10,.22 arm1e=66 wrist1=-14,0,60 fingers1=open:.8 event=release lag=together
+@2.20 chest=-3,-26,3 arm0=-6,-6,.96,18 wrist0=-14,0,0 reach1=-.38,-.20,.16 fingers1=relaxed
+@2.46 pelvis=0,-62,0 chest=1,-14,0 head=2,70,0 arm0=0,-34,.90,14 arm1=70,-46,.60,30 wrist1=4,0,30
+
+cast 1.5
+@.24 hips=-.02,.06,-.07 pelvis=4,-20,-1 chest=5,-14,-3 head=5,10,0 arm0=30,-26,.72,22 arm1=76,-34,.70,26 wrist0=-6,0,30 wrist1=-6,0,-20 fingers0=claw:.6 fingers1=claw:.6
+@.52 hips=-.04,.09,-.13 pelvis=2,-42,-2 chest=3,-26,-8 head=2,14,3 arm0=-56,-38,.62,34 arm1=88,-48,.52,24 wrist0=-6,0,60 wrist1=-6,0,-60 fingers0=claw fingers1=claw
+@.66 hips=-.045,.10,-.15 chest=2,-32,-9 arm0=-60,-38,.62,34 arm1=92,-48,.52,24
+@.82 hips=.01,-.27,-.23 pelvis=14,4,0 chest=13,8,0 head=4,-4,0 sh0=3,17 sh1=3,17 arm0=-6,4,.955,12 arm1=-6,2,.955,12 aim0=.95,0,.3,-.2,-.45,.88 aim1=.95,0,.3,-.2,-.45,.88 step0=1.0,.60,0:.26:.09 heel1=40 fingers0=spread fingers1=spread event=cast lag=whip
+@.92 hips=.01,-.235,-.245 pelvis=10,4,0 chest=3,8,0 head=6,-4,0 sh0=5,8 sh1=5,8 arm0=-3,10,.85,14 arm1=-3,8,.85,14 lag=together
+@1.18 hips=.01,-.255,-.235 chest=8,6,0 head=4,-3,0 arm0=-5,5,.92,14 arm1=-5,3,.92,14 heel1=40 hold
+@1.46 hips=0,-.08,-.10 pelvis=5,-4,0 chest=7,0,0 head=4,0,0 sh0=1,3 sh1=1,3 arm0=20,-42,.72,22 arm1=28,-46,.70,22 wrist0=10,0,20 wrist1=10,0,20 step0=home:.30:.06 heel1=0 fingers0=relaxed fingers1=relaxed
+
+throw 1.32
+@.05 fingers1=cup
+@.22 hips=-.01,.05,-.05 pelvis=0,-32,0 chest=-2,-12,-3 head=2,4,0 arm1=84,-42,.72,18 wrist1=-6,0,10 arm0=10,-32,.72,16
+@.42 hips=-.04,.13,-.09 pelvis=-4,-58,-2 chest=-10,-28,-10 head=2,8,4 sh1=6,-8 arm1=116,10,.74,20 wrist1=-34,0,10 arm0=-4,16,.90,14
+@.56 hips=0,-.05,-.13 pelvis=2,-18,0 chest=-14,-20,-8 arm1=84,30,.56,34 wrist1=-44,0,10 arm0=26,0,.76,16 step0=1.0,.52,0:.26:.10
+@.66 hips=.02,-.23,-.18 pelvis=12,12,1 chest=12,16,5 head=4,0,0 sh1=6,14 arm1=14,34,.95,16 wrist1=6,0,40 arm0=70,-34,.62,20 heel1=42 event=release fingers1=open lag=whip
+@.80 hips=-.02,-.27,-.20 pelvis=19,28,2 chest=28,34,6 head=10,-6,0 arm1=-36,-36,.90,10 wrist1=38,0,40 arm0=100,-46,.72,14
+@.98 hips=-.02,-.26,-.205 chest=31,37,7 arm1=-44,-48,.84,12 heel1=46
+@1.30 hips=0,-.09,-.08 pelvis=8,0,0 chest=10,6,2 head=4,0,0 sh1=0,2 arm1=4,-60,.80,14 wrist1=8,0,20 arm0=40,-64,.80,14 step0=home:.30:.07 heel1=0 fingers1=relaxed
+
+# Hits taken at a power of 1: struck, thrown, caught. Here hips, pelvis, chest, head and sh are laid on how it stands; an arm goes where it says.
+hit_front 1.18
+@.095 hips=0,.10,-.035 pelvis=-16,0,0 chest=30,0,0 head=26,0,0 sh0=9,15 sh1=9,15 arm0=16,-22,.86,14 arm1=16,-26,.86,14 wrist0=20,0,40 wrist1=20,0,40
+@.27 hips=0,.09,-.06 pelvis=-20,0,0 chest=-22,6,0 head=-26,0,0 sh0=7,-6 sh1=7,-8 arm0=70,-14,.86,20 arm1=82,-26,.82,20 wrist0=-20,0,50 wrist1=-20,0,50
+@.56 hips=0,.08,-.13 pelvis=8,0,0 chest=19,-4,0 head=12,0,0 sh0=2,4 sh1=2,4 arm0=46,-50,.76,28 arm1=58,-56,.70,26 wrist0=14,0,40 wrist1=14,0,30
+
+hit_back 1.18
+@.095 hips=0,-.10,-.03 pelvis=12,0,0 chest=-28,0,0 head=-30,0,0 sh0=6,-14 sh1=6,-14 arm0=66,-40,.84,20 arm1=70,-44,.84,20 wrist0=-14,0,20 wrist1=-14,0,20
+@.27 hips=0,-.06,-.06 pelvis=16,0,0 chest=19,0,0 head=24,0,0 sh0=6,12 sh1=6,12 arm0=16,2,.86,16 arm1=22,-8,.84,16 wrist0=-24,0,50 wrist1=-24,0,50
+@.56 hips=0,-.05,-.12 pelvis=10,0,0 chest=16,0,0 head=4,0,0 sh0=2,4 sh1=2,4 arm0=34,-40,.76,26 arm1=44,-48,.72,24 wrist0=10,0,40 wrist1=10,0,30
+
+hit_side 1.18
+@.095 hips=.06,0,-.03 pelvis=0,-6,8 chest=6,-10,-15 head=0,6,-18 sh0=4,0 sh1=12,6 arm0=34,-52,.84,16 arm1=30,-36,.80,20 wrist0=6,0,20 wrist1=12,0,20
+@.27 hips=.04,0,-.06 pelvis=2,-8,8 chest=6,-12,16 head=2,0,20 sh0=9,2 sh1=5,0 arm0=88,-10,.88,14 arm1=8,-30,.72,30 wrist0=-20,0,40 wrist1=-10,0,40
+@.56 hips=.06,.02,-.12 pelvis=8,-4,2 chest=15,-4,-4 head=10,2,-4 sh0=3,2 sh1=3,2 arm0=62,-44,.76,22 arm1=34,-50,.66,26 wrist0=10,0,30 wrist1=10,0,30
+
+hit_front_head 1.18
+@.095 hips=0,.05,-.02 pelvis=-8,0,0 chest=-8,14,0 head=-36,22,0 sh0=8,4 sh1=8,2 arm0=26,-40,.80,16 arm1=30,-44,.80,16 wrist0=10,0,30 wrist1=10,0,30
+@.27 hips=0,.07,-.06 pelvis=-14,0,0 chest=-16,16,2 head=-15,10,4 sh0=8,-4 sh1=8,-6 arm0=74,-20,.86,18 arm1=84,-30,.82,18 wrist0=-20,0,40 wrist1=-20,0,40
+@.56 hips=0,.08,-.12 pelvis=6,0,0 chest=16,6,0 head=20,4,0 arm0=46,-50,.76,28 arm1=20,-10,.44,34 wrist0=14,0,40 wrist1=6,0,10
+
+hit_side_head 1.18
+@.095 hips=.03,0,-.02 pelvis=0,-2,4 chest=0,8,6 head=0,26,28 sh0=4,0 sh1=10,2 arm0=36,-50,.82,16 arm1=30,-44,.80,18 wrist0=6,0,20 wrist1=10,0,20
+@.27 hips=.05,0,-.06 pelvis=2,4,9 chest=8,14,17 head=6,12,10 sh0=9,2 sh1=5,0 arm0=88,-14,.88,14 arm1=10,-34,.76,30 wrist0=-18,0,40 wrist1=-10,0,40
+@.56 hips=.06,.02,-.12 pelvis=8,2,2 chest=16,8,-2 head=18,4,-6 arm0=62,-44,.76,22 arm1=4,-2,.44,34 wrist0=10,0,30 wrist1=6,0,10
+
+# Falls. What rests on the floor in the end is laid on it after (`touch()`).
+fall_back 1.9 late
+@.12 hips=0,.06,-.03 pelvis=-7,0,0 chest=-15,8,-3 head=16,0,0 sh0=9,10 sh1=9,8 arm0=20,-18,.82,16 arm1=26,-28,.82,16 wrist0=16,0,30 wrist1=16,0,30 fingers0=spread fingers1=spread
+@.30 hips=.01,.24,-.15 pelvis=-13,-4,3 chest=-13,10,-6 head=-16,4,-4 sh0=8,2 sh1=8,0 arm0=56,18,.90,14 arm1=70,2,.88,14 wrist0=-18,0,40 wrist1=-18,0,40 step1=1.25,-.34,12:.20:.05
+@.50 hips=.02,.46,0 low=.50 pelvis=-22,-2,4 chest=14,4,0 head=20,0,0 arm0=36,30,.92,10 arm1=48,14,.90,12 air0=1.15,.26,.13,-16,8,.4 lie=0
+@.66 hips=.02,.60,0 low=.15 pelvis=-46,0,2 chest=20,0,0 head=26,0,0 arm0=44,48,.90,10 arm1=54,34,.88,12 air0=1.3,.26,.24,-4,10,.7 air1=1.3,-.16,.04,20,14,.5 event=land lie=1
+@.82 hips=.02,.66,0 low=.09 pelvis=-85,0,0 chest=6,0,0 head=8,0,0 arm0=112,40,.92,10 arm1=88,34,.90,12 air0=1.35,.30,.30,10,14,.9 air1=1.5,.08,.22,14,20,.9
+@.94 chest=2,0,0 head=-74,6,0 arm0=118,4,.93,8 arm1=70,2,.88,12 wrist0=-6,0,-40 wrist1=-6,0,-40 air0=1.4,.31,.17,18,18,1 air1=1.7,.04,.14,16,28,1
+@1.04 pelvis=-82,0,0 chest=8,0,0 head=-64,12,0 arm0=120,9,.93,8 arm1=68,8,.87,12 lag=together
+@1.20 pelvis=-87,0,0 chest=2,0,0 head=-77,24,0 sh0=4,-4 sh1=4,-4 arm0=122,-3,.93,6 arm1=62,-4,.85,14 wrist0=12,0,-50 wrist1=16,0,-40 air0=1.6,.31,0,30,34,1 air1=2.0,-.02,0,14,46,1 fingers0=relaxed fingers1=relaxed lag=together
+@1.50 head=-79,34,0 air1=2.3,0,0,16,54,1 lag=together
+
+fall_front 2.0 late
+@.14 hips=.01,-.03,-.08 pelvis=-4,-8,0 chest=16,10,4 head=-12,-4,0 arm0=40,-54,.84,14 arm1=52,-50,.80,18
+@.30 hips=-.05,-.02,-.24 pelvis=2,-10,-3 chest=12,10,5 head=12,0,4 heel1=46 heel0=12 arm0=34,-60,.86,12 arm1=58,-44,.80,18 lie=0
+@.46 hips=-.08,.00,0 low=.565 pelvis=6,-14,-5 chest=18,12,8 head=30,2,8 arm0=26,-64,.88,10 arm1=38,-58,.86,12 event=land lie=1
+@.50 air1=1.1,-.45,0,66,0,0 heel0=26
+@.62 hips=-.04,.07,0 low=.545 pelvis=10,-6,2 chest=24,10,4 head=38,4,10 arm0=30,-60,.86,14 arm1=30,-60,.84,14
+@.70 air0=1.35,-.44,0,64,0,0
+@.90 hips=.03,-.30,0 low=.29 pelvis=48,-4,6 chest=12,-6,6 head=22,18,2 sh0=12,10 sh1=6,8 arm0=16,-34,.80,26 arm1=44,-46,.70,30 wrist0=-50,0,60 wrist1=-30,0,50 air0=1.4,-.44,0,84,6,.3 air1=1.2,-.44,0,80,6,.3
+@1.05 hips=.02,-.52,0 low=.105 pelvis=85,0,3 chest=2,0,2 head=78,58,0 arm0=36,-10,.80,40 arm1=62,-26,.62,50 wrist0=-10,0,70 wrist1=-10,0,70 air0=1.4,-.47,-.03,102,10,1 air1=1.6,-.46,.03,98,18,1 event=land
+@1.14 hips=.01,-.52,.0 low=.120 pelvis=84,0,2 chest=-3,1,2 head=72,60,0 lag=together
+@1.30 hips=.01,-.52,0 low=.10 pelvis=86,0,1 chest=2,2,1 head=79,62,0 arm0=38,-14,.78,40 air0=1.5,-.48,-.15,108,12,1 air1=1.9,-.46,-.15,106,24,1 lag=together fingers0=relaxed fingers1=relaxed
+
+fall_knees 2.2 late
+@.14 hips=.01,-.02,-.07 pelvis=-4,-8,0 chest=16,9,3 head=-10,-3,0 arm0=36,-60,.86,14 arm1=48,-54,.82,16
+@.30 hips=-.05,-.02,-.24 pelvis=2,-10,-3 chest=10,9,5 head=12,0,4 heel1=46 heel0=12 arm0=30,-64,.88,10 arm1=50,-52,.82,14 lie=0
+@.46 hips=-.08,.00,0 low=.565 pelvis=6,-14,-5 chest=18,10,8 head=32,2,8 arm0=24,-68,.90,8 arm1=30,-66,.90,8 event=land lie=1
+@.50 air1=1.15,-.45,0,66,0,0 heel0=26
+@.64 hips=-.03,.09,0 low=.545 pelvis=9,-7,2 chest=24,8,4 head=40,4,9 arm0=26,-66,.88,10 arm1=24,-68,.90,8
+@.74 air0=1.35,-.44,0,64,0,0
+@1.10 hips=.03,.40,0 low=.30 pelvis=12,-5,4 chest=26,5,7 head=36,6,8 arm0=16,-74,.95,8 arm1=14,-74,.95,8 wrist0=-10,0,10 wrist1=-10,0,10 air0=1.35,-.49,-.06,92,4,1 air1=1.25,-.50,-.05,88,4,1
+@1.46 hips=.03,.41,0 low=.29 pelvis=24,-5,5 chest=42,6,10 head=52,10,12 arm0=18,-72,.96,8 arm1=12,-70,.96,8 wrist0=-26,0,0 wrist1=-24,0,0 air0=1.35,-.49,-.15,108,4,1 air1=1.25,-.50,-.15,104,4,1 fingers0=relaxed fingers1=relaxed
+@1.78 pelvis=25,-5,5 chest=45,6,11 head=56,11,13 lag=together

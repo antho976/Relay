@@ -77,9 +77,9 @@ const SMALL: [Small; 11] = [
     small("moles", Spot::Mole, 26., [1.4, 4.2], 0.12),
     small("spots", Spot::Freckle, 420., [3., 9.], 0.),
     small("warts", Spot::Wart, 520., [2.5, 11.], 0.26),
-    small("pits", Spot::Pit, 1400., [1.2, 5.], 0.24),
+    small("pits", Spot::Pit, 1600., [2.0, 6.], 0.30),
     small("boils", Spot::Boil, 320., [2.5, 7.], 0.20),
-    small("sores", Spot::Sore, 260., [6., 24.], 0.05),
+    small("sores", Spot::Sore, 260., [9., 26.], 0.05),
     small("bumps", Spot::Bump, 26_000., [1.2, 3.2], 0.13),
     small("blotches", Spot::Blotch, 190., [14., 55.], 0.),
     small("pale", Spot::Pale, 150., [14., 60.], 0.),
@@ -174,6 +174,14 @@ pub fn made(f: &Figure, mesh: &Mesh, hangs: &[Hang], human: Option<&HumanRecipe>
     }
     if let Some(b) = human.and_then(|h| h.bones().ok().map(|b| (h, b))) {
         let bones = crate::rig::human::body::Bones(&b.1);
+        let much = whole.and_then(|h| h.wrinkles).unwrap_or(1.) as f32;
+        if much > 0. {
+            let toes = crate::rig::human::foot::Frame::new(b.0, &bones, crate::rig::human::body::scale(&bones));
+            for s in [1f32, -1.] {
+                let rows: Vec<[V3; 4]> = toes.toes().map(|t| t.map(|p| [p[0] * s, p[1], p[2]])).collect();
+                Lines { g: &g, old: lined(whole.and_then(|h| h.age).unwrap_or(b.0.age)), much, seed: whole.map_or(1, |h| h.seed), at: &[] }.toes(&rows, &mut w.strokes);
+            }
+        }
         for (i, n) in crate::rig::human::hand::nails(b.0, &bones).into_iter().chain(crate::rig::human::foot::nails(b.0, &bones)).enumerate() {
             for s in [1f32, -1.] {
                 let over = |v: V3| [v[0] * s, v[1], v[2]];
@@ -277,13 +285,18 @@ impl<'a> Work<'a> {
             (own(i, 2) < on).then_some((f, on))
         };
         let n = match at { Where::Word(_) => many * g.area(), Where::Round { r, rim, .. } => (many * std::f32::consts::PI * r * (r + 2. * rim)).max(1.) }.clamp(0., 300_000.).round() as u32;
-        let found: Vec<(u32, Foot, f32)> = (0..n).into_par_iter().filter_map(|i| place(i).map(|(f, w)| (i, f, w))).collect();
+        let mut found: Vec<(u32, Foot, f32)> = (0..n).into_par_iter().filter_map(|i| place(i).map(|(f, w)| (i, f, w))).collect();
+        // A place that is named has one at least, in its middle and as large as it has room for.
+        let mut whole = false;
+        if let (true, Where::Round { at, r, rim: 0., .. }) = (many > 0. && found.len() < 2, at) {
+            if let Some(f) = g.near(*at, 0.05 * s) { (found, whole) = (vec![(0, f, 1.)], 2. * r <= wide[1] * 1.6) }
+        }
         // Those that would lie on each other do not, unless they are flat.
         let mut there: BTreeMap<[i32; 3], Vec<(V3, f32)>> = BTreeMap::new();
         let side = wide[1].max(1e-4);
         for (i, f, w) in found {
             let u = own(i, 3);
-            let r = (wide[0] + (wide[1] - wide[0]) * u * u * u) / 2. * (0.6 + 0.4 * w);
+            let r = (wide[0] + (wide[1] - wide[0]) * if whole { 1. } else { u * u * u }) / 2. * (0.6 + 0.4 * w);
             let bx = f.at.map(|x| (x / side).floor() as i32);
             let flat_ = matches!(k.spot, Spot::Freckle | Spot::Blotch | Spot::Pale | Spot::Bruise);
             if !flat_ {

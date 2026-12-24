@@ -984,6 +984,9 @@ impl Scene {
     /// its matte part gives back.
     fn under(&self, t: &mut Way, p: &Point, matte: V3, out: &mut Seen, rules: &Rules, r: &mut Sampler) -> bool {
         let Some((q, n, k)) = self.wander(p, p.s.color, p.soft, r) else { return false };
+        // The lines of a face and a palm are in its picture: near where it went in it comes out leaning as they do there.
+        let leant = unit(add(n, mul(sub(p.ns, p.nv), (-len(sub(q, p.at)) / p.soft).exp())));
+        let n = if dot(leant, n) > 0.1 { leant } else { n };
         // Its colour is in what it gives back; what comes out has it from the way it went.
         t.keep = std::array::from_fn(|i| t.keep[i] * matte[i] / p.s.color[i].max(1e-4) * k[i]);
         t.past = false;
