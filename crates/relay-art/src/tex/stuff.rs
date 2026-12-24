@@ -340,6 +340,7 @@ pub fn settle(r: &mut Recipe, all: Vec<Stuff>) -> Result<(), (Span, String)> {
     for a in &mut r.assets {
         known.extend(a.parts.iter().map(|p| p.mat.clone()));
         a.stuffs = give(&serde_json::to_string(a).unwrap_or_default(), &mut a.texture)?;
+        a.stuffs.extend(broken(a));
     }
     for f in &mut r.figures {
         known.extend(f.parts.iter().map(|p| p.part.mat.clone()).chain(f.hung.iter().map(|h| h.mat.clone())));
@@ -366,6 +367,19 @@ pub fn settle(r: &mut Recipe, all: Vec<Stuff>) -> Result<(), (Span, String)> {
         r.warnings.push(Warning { at: s.span.clone(), message: format!("material({:?}) is of nothing this recipe makes", s.name), fix: near.map_or_else(|| "give a part mat= that name, or leave it out".into(), |n| format!("material({n:?}, ..)")) });
     }
     Ok(())
+}
+
+/// What the broken faces of an asset are of when nothing was said of them: as what most of it is, a little paler and duller.
+fn broken(a: &crate::recipe::AssetRecipe) -> Option<Stuff> {
+    let name = &a.done.as_ref()?.shatter.as_ref()?.mat;
+    let painted = |m: &String| a.texture.as_ref().and_then(|t| t.mats.iter().find(|x| x.0 == *m));
+    if a.stuffs.iter().any(|s| s.name == *name) || a.parts.iter().any(|p| p.mat == *name) || painted(name).is_some() { return None }
+    let of = |m: &String| a.stuffs.iter().find(|s| s.name == *m).cloned().or_else(|| plainly(m, &painted(m)?.1)).unwrap_or_else(|| Stuff { name: m.clone(), ..Default::default() });
+    // The iron on a chest is not what it breaks through.
+    let main = a.parts.iter().map(|p| of(&p.mat)).find(|s| s.guess().2 < 0.5).or_else(|| Some(of(&a.parts.first()?.mat)))?;
+    if main.glass > 0. { return Some(Stuff { name: name.clone(), ..main }) }
+    let (c, rough, metal) = main.guess();
+    Some(Stuff { name: name.clone(), color: Some(c.map(|x| if metal < 0.5 { (x * 1.25).min(1.) } else { x })), rough: Some(rough.max(0.75)), metal: Some(metal), span: a.span.clone(), ..Default::default() })
 }
 
 /// A painted material as one colour, one roughness and one metal: what most of it is.
