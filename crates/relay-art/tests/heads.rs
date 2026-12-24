@@ -172,6 +172,11 @@ fn a_neck_has_no_fold_at_its_seam() {
         let (of_head, of_skin) = (of(head), of(skin));
         let rim: Vec<V3> = of_head.intersection(&of_skin).map(|k| k.map(f32::from_bits)).collect();
         assert!(rim.len() > 20, "{who}: {} points on the seam", rim.len());
+        // None of the head's own edges along it is long beside the rest.
+        let on = |v: u32| of_head.contains(&key(v)) && of_skin.contains(&key(v));
+        let mut along: Vec<f32> = all.iter().filter(|x| x.1 == head).flat_map(|x| (0..3).map(move |k| (x.0[k], x.0[(k + 1) % 3]))).filter(|e| on(e.0) && on(e.1)).map(|e| len(sub(p[e.0 as usize], p[e.1 as usize]))).collect();
+        along.sort_by(f32::total_cmp);
+        assert!(along[along.len() - 1] < 3.2 * along[along.len() / 2], "{who}, {tris}: an edge of {} on the seam, where they are {}", along[along.len() - 1], along[along.len() / 2]);
         let near = |v: u32| rim.iter().any(|r| len(sub(*r, p[v as usize])) < 0.012);
         let mut sides: HashMap<[[u32; 3]; 2], Vec<V3>> = HashMap::new();
         for (t, _) in all.iter().filter(|x| x.0.iter().any(|v| near(*v))) {
