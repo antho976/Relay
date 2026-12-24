@@ -96,7 +96,7 @@ pub fn hands(f: &Figure, frames: &mut [Vec<Trs>], fps: f32, looped: bool, busy: 
     let n = frames.len();
     let r = ((0.16 * scale.sqrt() * fps).round() as i64).max(1);
     let mut look: Vec<bool> = (0..n).map(|i| i % 2 == 0 || i + 1 == n).collect();
-    for _ in 0..5 {
+    for _ in 0..12 {
         // How far each is in, and the nearest way out.
         let need: Vec<Vec<V3>> = frames.par_iter().zip(&look).enumerate().map(|(i, (p, look))| {
             if !look { return vec![[0.; 3]; arms.len()] }

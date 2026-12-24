@@ -920,6 +920,7 @@ pub(crate) fn texture_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut 
         margin,
         sets,
         light: b.bool("light", false)?,
+        plain: !b.bool("light", true)?,
         high,
         cage: b.get("cage").map(|_| above(b.f64("cage", 0.)?, "texture() `cage`")).transpose()?,
         over: b.get("over").map_or(Ok(Vec::new()), |v| layers(v, heap, "texture() `over`"))?,

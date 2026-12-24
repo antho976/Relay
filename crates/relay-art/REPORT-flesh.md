@@ -17,10 +17,27 @@ machine with a half-optimised build, `convert` of the whole figure unless it say
 4. **Blood, wet and dirt.** `f.stain("blood", at="chest", much=.6)`: 11 kinds, any place, any material.
    Each call adds up to a second at 2048.
 
+5. **Hands and feet of `human()`**, made again: fingers of three parts with knuckles, pads and webs, real
+   nails in their folds, tendons, veins and wrist bones; five toes apart, heel pad, arch, Achilles tendon,
+   ankle bones. Nothing to ask for. A body is now 40,000 triangles unless told (24,000 before): 9,600 in the
+   hands, 8,100 in the feet; under 22,000 they get a smaller share. Grips: the thumb wraps with its own skin
+   (within half a millimetre on 20 and 48 mm handles) and an open one stays out of the way of what comes in.
+
+6. **Anatomy of `human()`.** Some seventy muscles and bones laid as strands under the skin: deltoid, pectoral, biceps,
+   triceps, forearm, serratus, belly, back, buttock, quadriceps, hamstrings, calf; collar bone, ribs, shoulder
+   blade, elbow, knee. How they show follows `muscle`, `weight`, `masc` and `age`; women have a frame of
+   their own. From `size=2048` a figure's pictures are baked from a fine body unasked (`light=False` turns
+   that off): 21 s for a man at 2048, 11 s without.
+7. **Drawings on skin.** `f.ink("skull", at="spine_05:.4@25", size=.13)`: 12 drawings, 6 bands that close
+   round a limb, 7 face paints, any SVG path, text in three fonts; tattoo, paint or raised brand. They bend
+   with the skin, are mirrored by `both`, and shine by `glow`. Under a second each.
+
 ## Weaker than the target
 
 - Pores hardly show, and lines on the face look drawn on (the face is now `art-head`'s).
-- Hands and feet seen close are still the old ones.
+- Hands: about 7 of 10 by my own eye. A fist seen from the thumb side leaves a hole; a grip does not
+  flatten pads or whiten knuckles. Feet about 7: small jagged spots deep between toes.
+- Heavy bodies: creases are whole now, their deepest ends still end a little suddenly at the armpit.
 
 ## Not mine
 

@@ -501,6 +501,9 @@ pub struct FigureRecipe {
     /// What lies on it, skin and clothes: blood, wet, dirt (`stain()`); painted too.
     #[serde(skip)]
     pub stains: Vec<crate::hide::stain::StainRecipe>,
+    /// Drawings on its skin (`ink()`), painted.
+    #[serde(skip)]
+    pub inks: Vec<crate::hide::ink::InkRecipe>,
     /// What is cut into its skin or grows out of it (`maw()`, `eye()`, `horn()`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub grafts: Vec<crate::rig::graft::Graft>,

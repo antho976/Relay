@@ -8,10 +8,14 @@ pub mod build;
 pub mod fat;
 pub mod field;
 pub mod figure;
+pub mod foot;
 pub mod hair;
+pub mod hand;
 pub mod hang;
 pub mod head;
 pub mod roll;
+pub mod strand;
+pub mod muscle;
 pub mod skin;
 
 use body::{Bones, Make};
@@ -98,7 +102,7 @@ impl Sizes {
         // Fingers and what the recipe added are thinner than their place says.
         let thin = f.from_part(q, |x| matches!(x, Part::Own(_)));
         let h = h.min(0.010 * self.s + 0.3 * thin.max(0.));
-        if self.folds { h.min(0.0075 * self.s + 0.30 * f.crease(q)) } else { h }
+        if self.folds { h.min(0.0060 * self.s + 0.30 * f.crease(q)) } else { h }
     }
 }
 
@@ -187,7 +191,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let (hlo, hhi) = f.round(|p| p == Part::Head || matches!(p, Part::Own(_)));
     let fat = h.weight > 1. || !h.fat.is_empty();
     let drop = if fat { 0.14 * s } else { 0. };
-    let (hc, fc, nc) = (0.155 * cm, 0.0021 * k, 0.0024 * k.max(s * 0.7));
+    let (hc, fc, nc) = (0.155 * cm, 0.0017 * k, 0.0019 * k.max(s * 0.7));
     let side = [0., -1., 0.];
     let side = unit(sub(side, mul(long, dot(side, long))));
     let ahead = relay_mesh::math::cross(long, side);
@@ -250,9 +254,10 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
         (add(face.nose, [0.5 * cm, 0.7 * cm, -0.3 * cm]), 1.3 * cm, 0.32 * cm),
         (face.p(3.0, -7.5, -3.), 6.0 * cm, 0.62 * cm),
         (face.p(0., 0.5, 2.), 12. * cm, 1.15 * cm),
-        (add(wrist, mul(long, 0.045 * k)), 0.045 * k, 0.0072 * k),
-        (add(b.at("ball_l"), [0., -0.03 * s, 0.]), 0.05 * s, 0.0085 * s),
-        (ankle, 0.08 * s, 0.013 * s),
+        (add(wrist, mul(long, 0.045 * k)), 0.045 * k, 0.0066 * k),
+        (wrist, 0.03 * k, 0.0085 * k),
+        (add(b.at("ball_l"), [0., -0.01 * s, 0.]), 0.055 * s, 0.0085 * s),
+        (ankle, 0.08 * s, 0.0115 * s),
         (elbow, 0.03 * s, 0.0125 * s),
         (b.at("calf_l"), 0.04 * s, 0.015 * s),
         (b.at("upperarm_l"), 0.05 * s, 0.017 * s),
@@ -262,9 +267,23 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     }
     for n in ["thumb", "index", "middle", "ring", "pinky"] {
         for i in 1..=3 {
-            spots.push((b.at(&format!("{n}_0{i}_l")), 0.016 * k, 0.0056 * k));
+            spots.push((b.at(&format!("{n}_0{i}_l")), 0.016 * k, 0.0048 * k));
         }
     }
+    // The ends of digits are the roundest there is of a body, and between two toes the narrowest.
+    for d in hand::digits(h, &b) { spots.push((add(d.at[3], mul(unit(sub(d.at[2], d.at[3])), 0.005 * k)), 0.006 * k, 0.0034 * k)) }
+    let toes = foot::Frame::new(h, &b, s);
+    for (i, t) in toes.toes().enumerate() {
+        for p in &t[1..] { spots.push((*p, 0.013 * toes.k(), if i == 0 { 0.0052 } else { 0.0040 } * toes.k())) }
+    }
+    let ends: Vec<[V3; 4]> = toes.toes().collect();
+    for w in ends.windows(2) {
+        for j in 1..4 { spots.push((mul(add(w[0][j], w[1][j]), 0.5), 0.005 * toes.k(), 0.0030 * toes.k())) }
+    }
+    // A body of few triangles is one seen from afar: its fingers and toes do not take what its back needs.
+    let far = (22_000. / h.tris as f32).sqrt().clamp(1., 1.3);
+    let (wrist, ankle) = (b.at("hand_l"), b.at("foot_l"));
+    for x in spots.iter_mut().filter(|x| x.0[2] < ankle[2] + 0.03 * s || h.has("arms") && x.0[0] > wrist[0] - 0.04 * s) { x.2 *= far }
     let sizes = Sizes { s, spots, folds: f.pieces.iter().any(|p| matches!(p.what, What::Hang)) };
     // Eyes, teeth and lashes have their own triangles, whatever the skin is asked for.
     let aside = 1500.;
@@ -285,7 +304,9 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let wet = std::mem::take(&mut marks.wet);
     let twin = skin.mirror();
     let hang_at: Vec<V3> = skin.at.clone();
-    let mut hang = hang::hang(&f, &b, &names, h.hands as f32, &hang_at);
+    let mut hang = hang::hang(&f, h, &b, &names, &hang_at);
+    hang::even(&mut hang, &skin.tris, &names, &hang::HAND, 4);
+    if f.pieces.iter().any(|p| p.part == Part::Flesh) { hang::even(&mut hang, &skin.tris, &names, &["upperarm_"], 14) }
     let head_bone = names.iter().position(|n| n == "head").unwrap_or(0) as u16;
     let n = marks.lip.len();
     let of = |v: usize| if v < n { v } else { twin[v] as usize };

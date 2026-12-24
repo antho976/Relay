@@ -354,7 +354,7 @@ impl Part {
             let on = (ease(1.3 * (1. + from)) * ease(1.3 * (1. + to))) as f32;
             if on <= 0. { continue }
             own = hand::mix(&own, &wide, on);
-            own = hand::mix(&own, &shut, h.bent * ease((t - h.from + 0.05) / 0.13).min(1. - ease((t - h.to + 0.09) / 0.13)) as f32);
+            own = hand::mix(&own, &shut, h.bent * ease((t - h.from + 0.02) / 0.13).min(1. - ease((t - h.to + 0.09) / 0.13)) as f32);
         }
         own
     }
@@ -487,10 +487,10 @@ impl Part {
             if let (Some((along, high)), true) = (h.bar, much < 1.) {
                 // First up beside it with the fingers all but as they will lie, then over it, and only there down on it.
                 let part = |from: f32, to: f32| ease(f64::from((much - from) / (to - from))) as f32;
-                let (v, up, over) = (sub(h.at.t, free.t), 1. - (1. - much / 0.8).max(0.).powi(2), part(0.45, 0.97));
+                let (v, up, over) = (sub(h.at.t, free.t), 1. - (1. - much / 0.8).max(0.).powi(2), part(0.35, 0.90));
                 let on = dot(v, along) * up;
                 let across = sub(v, mul(along, dot(v, along)));
-                to.t = add(add(free.t, mul(along, on)), [across[0] * over, across[1] * over, across[2] * up + high * part(0., 0.7) * (1. - part(0.70, 1.))]);
+                to.t = add(add(free.t, mul(along, on)), [across[0] * over, across[1] * over, across[2] * up + high * part(0., 0.7) * (1. - part(0.78, 1.))]);
                 to.r = slerp(free.r, h.at.r, part(0., 0.7));
             }
             // No further than the arm is long: then it is beside what it holds, and is told so.
