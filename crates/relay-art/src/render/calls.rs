@@ -294,6 +294,7 @@ fn paired(with: &[u8], part: [f32; 4], print: &Print) -> Result<Print, String> {
 
 impl Service {
     pub(crate) fn op_render(&self, root: &Path, req: &Value) -> Answer {
+        let asked = std::time::Instant::now();
         let rel = req["path"].as_str().or(req["recipe"].as_str()).ok_or_else(|| fail("render needs path: a recipe, a .glb or an .fbx"))?;
         let mut own: Map<String, Value> = req.as_object().cloned().unwrap_or_default();
         let fresh = own.get("fresh") == Some(&json!(true));
@@ -508,7 +509,10 @@ impl Service {
             }
         }
 
-        let d = draw(&given, &fx, &ask, world, floor).map_err(fail)?;
+        let made = asked.elapsed().as_secs_f64();
+        let mut d = draw(&given, &fx, &ask, world, floor).map_err(fail)?;
+        let things = recipe.as_deref().map(|r| self.engine.slow_since(asked, r)).unwrap_or_default();
+        if let Some(t) = d.took.said(asked.elapsed().as_secs_f64(), made, things, ask.draft) { d.report["time"] = json!(t) }
         let key = key(if d.report["drawn_by"].as_str().is_some_and(|b| b.starts_with(super::gpu::CARD)) { super::gpu::CARD } else { "processor" });
         if let Some(film) = &ask.video {
             return self.filmed(root, &d, film, &ask, (&name, &out, &kept, &key), notes);

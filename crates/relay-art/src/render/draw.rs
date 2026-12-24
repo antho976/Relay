@@ -14,6 +14,7 @@ use super::scene::{Catch, Scene, Thing};
 use super::shoot::{develop, Film, Print, Shot};
 use super::trace::Rules;
 use super::shaped::{self, Round};
+use super::took::{Lap, Took};
 use super::volume::Air;
 use crate::fx::FxAsk;
 use crate::fluid::plume::{Stand, WIDTHS};
@@ -76,6 +77,7 @@ pub struct Drawn {
     /// A film's pictures, when one was asked for; `print` is then its first.
     pub film: Vec<Print>,
     pub report: Value,
+    pub took: Took,
 }
 
 impl Given {
@@ -578,6 +580,7 @@ pub(super) fn round(x: f32, by: f32) -> f64 {
 /// Draws it. `world` is what the ask's own surroundings are, read; `floor` what a solid floor is made of.
 pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floor: Option<Material>) -> Result<Drawn, String> {
     let start = Instant::now();
+    let took = Took::default();
     let clips = given.iter().map(|g| g.clip(ask)).collect::<Result<Vec<_>, _>>()?;
     let lead = clips.iter().flatten().next().copied();
     let film = ask.video.as_ref().map(|v| -> Result<Vec<Cell>, String> {
@@ -704,15 +707,15 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
     // Of each smoke, what it is like in each picture.
     let clouds = ask.mood.smoke.iter().enumerate().map(|(i, s)| risen(s, i, given, &clips, &cells, r, ask.shutter * frame, ask, &mut notes)).collect::<Result<Vec<_>, String>>()?;
 
-    let weather = ask.sky.as_ref().map(super::sky::Weather::new);
-    let (mut lights, set) = match &weather {
-        // Light needs no more of the sky than its large shapes.
-        Some(w) => (vec![w.light()], w.world(if ask.draft { 128 } else { 256 })),
-        None => ask.light.lights(mid, r, eye.back),
+    // Light needs no more of the sky than its large shapes.
+    let (weather, about) = ask.sky.as_ref().map(|s| super::sky::Weather::kept(s, if ask.draft { 128 } else { 256 })).unzip();
+    let (mut lights, set) = match (&weather, about) {
+        (Some(w), Some(about)) => (vec![w.light()], about),
+        _ => { let (lights, set) = ask.light.lights(mid, r, eye.back); (lights, Arc::new(set)) }
     };
     lights.extend(ask.lights.iter().map(|l| l.light(mid)));
     lights.extend(ask.mood.rays.iter().map(|x| x.light(mid, r, eye.back)));
-    let world = Arc::new(world.unwrap_or(set));
+    let world = world.map_or(set, Arc::new);
     let ground = ask.floor_z.unwrap_or(lo[2]);
     let catch = matches!(ask.floor, Floor::Shadow(_)).then_some(Catch { z: ground - r * 1e-4, color: 0.3 });
     let paper = match (&ask.floor, floor) {
@@ -721,7 +724,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
         _ => None,
     };
     // What a place is shown lighter by is found on the first of its pictures.
-    let mut metered = (ask.meter <= 0.).then_some(0f32);
+    let mut metered = (ask.meter <= 0.).then_some(super::meter::Look::default());
     let rules = |exposure: f32| Rules {
         depth: ask.depth, caustics: ask.caustics, clamp: 6. / exposure, world: ask.back == Back::World,
         behind: match ask.back { Back::Color(c) => c, _ => [0.4; 3] },
@@ -738,11 +741,13 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
     // Of the pictures the processor drew, why.
     let mut by_hand: Vec<String> = Vec::new();
     let mut done = 0;
+    took.add(Lap::SetUp, start.elapsed().as_secs_f64());
     while done < cells.len() {
         let some = &cells[done..if metered.is_none() { done + 1 } else { (done + once).min(cells.len()) }];
         let left = (cells.len() - done).div_ceil(once);
         let until = Instant::now() + end.saturating_duration_since(Instant::now()) / left as u32;
         let made: Vec<_> = some.par_iter().enumerate().with_max_len(1).map(|(ci, c)| {
+            let mut lap = Instant::now();
             let eye = match &goes {
                 Some(g) => Eye { goes: (open > 0.).then_some(super::eye::Goes { about: add(g.about, mul(g.shift, c.time)), spin: g.spin * open, pan: g.pan.map(|p| p * open), shift: mul(g.shift, open) }), ..eye.gone(g, c.time) },
                 None => eye.clone(),
@@ -776,19 +781,20 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
             let unseen: Vec<String> = puffs.iter().enumerate().filter(|(_, p)| [0., 0.5, 1.].iter().all(|k| eye.see(add(p.at, [0., 0., p.size * k])).iter().any(|x| !(0. ..=1.).contains(x)))).map(|(i, p)| format!("smoke[{i}] is outside the picture: it starts at [{:.2}, {:.2}, {:.2}] and goes up {:.2} m; `from` a place in view, or `off`", p.at[0], p.at[1], p.at[2], p.size)).collect();
             let mut air = Air::new(mood::thin(&ask.mood, mid, r, ground, eye), puffs, fine);
             air.lamps(&mut lights, 26);
-            let glows = shaped::glows(fx, given, &clips, c, &around, open, eye, ask.size[0], (all, whole[0]), (ask.exposure + metered.unwrap_or(0.)).exp2(), &mut lights)?;
+            let glows = shaped::glows(fx, given, &clips, c, &around, open, eye, ask.size[0], (all, whole[0]), (ask.exposure + metered.unwrap_or_default().stops).exp2(), &mut lights)?;
             let least = 0.05 * eye.pixel(add(eye.at, mul(eye.back, -span[0].max(1e-6))), ask.size[0]);
             let moments: Vec<&[Thing]> = moments.iter().map(|m| &m[..]).collect();
-            let shot = |more: f32| { let exposure = (ask.exposure + more).exp2(); Shot { size: ask.size, samples: ask.samples, noise: ask.noise, until: Some(until), seed: ask.seed, rules: rules(exposure), exposure, clean: ask.denoise } };
+            let shot = |more: super::meter::Look| { let exposure = (ask.exposure + more.stops).exp2(); Shot { size: ask.size, samples: ask.samples, noise: ask.noise, until: Some(until), seed: ask.seed, rules: rules(exposure), exposure, clean: ask.denoise } };
             // The whole view, small, to see how light it is.
             let glance = super::meter::small(whole);
-            let quick = Shot { size: glance, samples: super::meter::SAMPLES, noise: 0., until: None, seed: 0, clean: false, ..shot(0.) };
+            let quick = Shot { size: glance, samples: super::meter::SAMPLES, noise: 0., until: None, seed: 0, clean: false, ..shot(Default::default()) };
             let plain = ask.exposure.exp2();
             let combed = if strands > 0 { hair(given, &clips, c, eye, ask.size[0], ask.exact) } else { None };
-            let plate = weather.as_ref().map(|w| w.plate(eye, ask.size));
+            let plate = weather.as_ref().map(|w| w.plate_kept(eye, if ask.draft { ask.size.map(|s| s.div_ceil(2)) } else { ask.size }));
             let fair = if ask.draft { 0.5 } else { 1. };
             // The card draws it where it can; where not, the processor all of it.
             let from = metered;
+            took.lap(Lap::SetUp, &mut lap);
             let by_card = if !ask.gpu { Err(String::new()) } else if strands > 0 && ask.exact {
                 Err("each of its hairs is to be met".into())
             } else {
@@ -797,17 +803,17 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
                 let more = match (from, &weather) {
                     (Some(m), _) => Ok(m),
                     (None, w) => {
-                        let plate = w.as_ref().map(|w| w.plate(all, glance));
+                        let plate = w.as_ref().map(|w| w.plate_kept(all, glance));
                         let net = w.as_ref().and_then(|w| w.ask.air.as_ref().map(|a| super::far::Net::new(w, a, all, glance, lo[2], span, 0.5, &ask.spray)));
                         gpu::film(&gpu::Job { moments: &moments, least, air: &air, hair: combed.as_ref(), sky: plate.as_ref().map(|p| (p, net.as_ref())), glows: glows.as_deref(), lights: &lights, world: &world, catch, eye: all, shot: &quick, pool: None, glow: false, motes: &[], relief: None, most: None })
-                            .map(|d| super::meter::stops(&d.film, plain, ask.meter))
+                            .map(|d| super::meter::look(&d.film, plain, ask.meter))
                     }
                 };
                 more.and_then(|more| gpu::film(&gpu::Job { moments: &moments, least, air: &air, hair: combed.as_ref(), sky: plate.as_ref().map(|p| (p, net.as_ref())), glows: glows.as_deref(), lights: &lights, world: &world, catch, eye, shot: &shot(more), pool: (!ask.exact).then_some((mid, r)), glow: ask.glow, motes: &asks, relief: ask.relief.map(|_| span), most: None })
                     .map(|d| (asks.iter().zip(&d.motes).filter_map(|(a, m)| Some(((a.which, a.seed), (*m)?))).collect::<HashMap<_, _>>(), d, more)))
             };
             let (more, mut film, bytes, relief, by, mut told, moves, sees) = match by_card {
-                Ok((motes, d, more)) => (more, d.film, d.bytes, d.relief, None, d.notes, d.moves, Sees::Known(motes)),
+                Ok((motes, d, more)) => { took.lap(Lap::Card, &mut lap); (more, d.film, d.bytes, d.relief, None, d.notes, d.moves, Sees::Known(motes)) }
                 Err(why) => {
                     let mut scene = Scene::over(&moments, least, lights, world.clone(), catch);
                     scene.glows = glows;
@@ -820,16 +826,18 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
                         g.lit(|p| scene.floating(p, Some((unit(sub(eye.at, p)), 0.4)), ask.seed, 24));
                         scene.glows = Some(g);
                     }
+                    took.lap(Lap::SetUp, &mut lap);
                     let more = from.unwrap_or_else(|| {
                         scene.pixel = all.pixels(glance[0]);
                         if let Some(w) = &weather {
-                            scene.plate = Some(w.plate(all, glance));
+                            scene.plate = Some(w.plate_kept(all, glance));
                             scene.wide = w.ask.air.as_ref().map(|a| super::far::Far::new(&scene, w, a, all, glance, lo[2], span, 0.5, &ask.spray));
                         }
-                        let m = super::meter::stops(&develop(&scene, all, &quick, false), plain, ask.meter);
+                        let m = super::meter::look(&develop(&scene, all, &quick, false), plain, ask.meter);
                         scene.wide = None;
                         m
                     });
+                    took.lap(Lap::Meter, &mut lap);
                     let shot = shot(more);
                     scene.pixel = eye.pixels(ask.size[0]);
                     if let Some(w) = &weather {
@@ -839,7 +847,13 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
                     if !ask.exact {
                         super::pool::fill(&mut scene, eye, &shot, mid, r);
                     }
+                    took.lap(Lap::Light, &mut lap);
                     let film = develop(&scene, eye, &shot, ask.glow);
+                    took.lap(Lap::Finish, &mut lap);
+                    took.add(Lap::Finish, -film.took[0] - film.took[1]);
+                    took.add(Lap::Rays, film.took[0]);
+                    took.add(Lap::Clean, film.took[1]);
+                    took.met(&film.spent, |m| given.get(scene.whose[m] as usize).map_or_else(|| "the floor".into(), |g| g.ask.figure.clone().unwrap_or_else(|| g.ask.of.clone())));
                     let relief = ask.relief.map(|_| Relief::of(&scene, eye, ask.size, ask.seed, span));
                     (more, film, scene.bytes(), relief, Some(why), std::mem::take(&mut scene.notes), scene.moves(), Sees::Scene(Box::new(scene)))
                 }
@@ -861,18 +875,19 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
             if let Sees::Scene(mut s) = sees {
                 s.done();
             }
-            let exposure = (ask.exposure + more).exp2();
+            let exposure = (ask.exposure + more.stops).exp2();
             if ask.bloom > 0. {
                 film.bloom(ask.bloom, exposure, ask.whole[0].max(ask.whole[1]));
             }
             if let Some(g) = ask.mood.grade.as_ref().filter(|g| g.local > 0.) {
-                super::local::even(&mut film, g.local, exposure, ask.whole[0].max(ask.whole[1]));
+                super::local::even(&mut film, if g.local == mood::Grade::OPEN.local { g.local + more.hold } else { g.local }, exposure, ask.whole[0].max(ask.whole[1]));
             }
             let mut print = film.print(ask.tone, exposure, if let Back::Color(c) = ask.back { Some(c) } else { None }, shadow);
             if ask.mood.grade.is_some() || ask.mood.vignette > 0. {
                 mood::finish(&mut print, ask.mood.grade.as_ref(), ask.mood.vignette, ask.whole, ask.part);
             }
             let said = Said::of(&film, &print, exposure, bytes, given.is_empty());
+            took.lap(Lap::Finish, &mut lap);
             Ok((print, ask.glow.then(|| film.glow()), relief, said, told, there.blur, by, more))
         }).collect::<Result<_, String>>()?;
         done += some.len();
@@ -892,7 +907,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
     report["render_ms"] = json!(round(start.elapsed().as_secs_f32() * 1e3, 10.));
     report["tris"] = json!(tris);
     if let Some(m) = metered.filter(|_| ask.meter > 0.) {
-        report["metered"] = json!(m);
+        report["metered"] = json!(m.stops);
     }
     report["drawn_by"] = json!(drawn_by(&by_hand, cells.len()));
     if strands > 0 {
@@ -915,11 +930,11 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
             report["clip"] = json!(c.name);
         }
         let film: Vec<Print> = drawn.into_iter().map(|d| d.0).collect();
-        return Ok(Drawn { print: film[0].clone(), glow: None, relief: None, sheet: None, film, report });
+        return Ok(Drawn { print: film[0].clone(), glow: None, relief: None, sheet: None, film, report, took });
     }
     let Some(s) = &ask.sheet else {
         let (print, glow, relief, _) = drawn.remove(0);
-        return Ok(Drawn { print, glow, relief, sheet: None, film: Vec::new(), report });
+        return Ok(Drawn { print, glow, relief, sheet: None, film: Vec::new(), report, took });
     };
     // A row a way round, its frames along it; ways alone in rows about as many as they are long.
     let (n, [w, h], gap) = (cells.len(), ask.size.map(|s| s as usize), s.gap as usize);
@@ -961,7 +976,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
     } else if let Some(long) = shaped::round(fx).filter(|_| s.frames > 1) {
         (v["loop"], v["fps"]) = (json!(true), json!(round(s.frames as f32 / long, 100.)));
     }
-    Ok(Drawn { print: sheet, glow: glows, relief: reliefs, sheet: Some(v), film: Vec::new(), report })
+    Ok(Drawn { print: sheet, glow: glows, relief: reliefs, sheet: Some(v), film: Vec::new(), report, took })
 }
 
 /// What can tell in what light a mote hangs: the scene, or what the card said of each.

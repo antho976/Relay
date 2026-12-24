@@ -21,6 +21,7 @@ use std::sync::Arc;
 pub const SPEC: &str = r##"A place: a ground, an eye that looks at it, things put on it and others strewn over it by rule. It is the recipe's level.
 p = world.place(land, eye=(0, -90), look=(20, 300), up=2, lens=28)   land: an asset (world.terrain in it), left where it lies
   eye look: (x, y) on the ground, up metres over it; or (x, y, z). lens mm. No eye: only a map
+  a ledge with a view: raise the land there with plan= and lay it level, world.terrain(.., pads=[(x, y, 20)]), the eye on it; what the ground hides is said
 p.put(tower, at=(30, 320))         stands on the ground there, on its lowest side; sink= metres into it, yaw= or rot=
 p.put(slab, x=.8, far=14)          where it is in the picture: x 0 left to 1 right, far metres from the eye
   z= an exact height   on=asset: stands on that   lean=0..1 with the ground's slope   more names (as put()): kind=, props

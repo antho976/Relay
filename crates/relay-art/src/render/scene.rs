@@ -88,6 +88,8 @@ pub struct Scene {
     pub tris: Vec<[V3; 3]>,
     pub faces: Vec<Face>,
     pub mats: Vec<Material>,
+    /// Which of the things each of them is of.
+    pub whose: Vec<u32>,
     pub lights: Lights,
     pub catch: Option<Catch>,
     /// Some surface has holes, or glass, or is not for the camera: rays have to ask.
@@ -126,6 +128,7 @@ impl Scene {
         let mut notes = Vec::new();
         let count = things.iter().map(|t| t.mesh.corners() / 3).sum();
         let (mut tris, mut faces, mut mats): (Vec<[V3; 3]>, Vec<Face>, Vec<Material>) = (Vec::with_capacity(count), Vec::with_capacity(count), Vec::new());
+        let mut whose = Vec::new();
         let mut glows: Vec<(Option<usize>, V3, Vec<Lit>)> = Vec::new();
         // What is there many times comes after all that is there once, in its own space.
         let mut kinds: Vec<(std::ops::Range<usize>, &Thing)> = Vec::new();
@@ -136,6 +139,7 @@ impl Scene {
             if t.mats.is_empty() {
                 mats.push(Material::default());
             }
+            whose.resize(mats.len(), ti as u32);
             let once = t.many.is_empty();
             let (m, xf) = (t.mesh, if once { &t.xf } else { &Xf::IDENTITY });
             let points: Vec<V3> = m.positions.par_iter().map(|p| xf.point(*p)).collect();
@@ -259,7 +263,7 @@ impl Scene {
         let lights = Lights::new(list, groups.into_iter().map(|g| g.0).collect(), world, begin, to);
         let asks = faces.iter().any(|f| !f.seen) || mats.iter().any(|m| m.holes != Holes::None || m.glass > 0.);
         let tree = Bvh::new(tris[..first].to_vec()).wide();
-        Scene { tree, goes, crowd, tris, faces, mats, lights, catch, asks, notes, pool: None, air: None, plate: None, wide: None, pixel: [0.; 2], hair: None, glows: None }
+        Scene { tree, goes, crowd, tris, faces, mats, whose, lights, catch, asks, notes, pool: None, air: None, plate: None, wide: None, pixel: [0.; 2], hair: None, glows: None }
     }
 
     /// Whether anything goes about while the picture is taken: each path then has a moment of its own.

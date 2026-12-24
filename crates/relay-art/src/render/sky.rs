@@ -14,7 +14,7 @@ use relay_mesh::math::{add, dot, len, mul, sub, unit, V3};
 use serde::Serialize;
 use serde_json::Value;
 use std::f32::consts::{PI, TAU};
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
 
 type Res<T> = Result<T, String>;
 
@@ -515,17 +515,23 @@ impl Layer {
         let z = if z < 0. { z * 3.4 } else { z };
         let mut d = high - z.abs();
         if d <= -0.35 { return 0. }
+        // Where there is little of it bumps only wear it away, or scraps with an edge would hang in the open sky; and the finer
+        // they are the longer the wind has drawn them.
+        let some = (there * 1.7).min(1.);
         let mut k = 1.1;
         let mut by = 0.40;
+        let mut long = 1.;
         while self.wide / k > least && by > 0.03 {
-            let n = g.at([q[0] * k / 3., q[1] * k / 3., p[2] / self.wide * k / 3. + self.seed[1]]);
-            d += (0.52 - n[1]) * by + (n[0] - 0.5) * by * 0.7;
+            let n = g.at([q[0] * k * long / 3., q[1] * k / 3., p[2] / self.wide * k / 3. + self.seed[1]]);
+            let more = (0.52 - n[1]) * by + (n[0] - 0.5) * by * 0.7;
+            d += if more > 0. { more * some } else { more };
             k *= 2.2;
             by *= 0.62;
+            long *= 0.72;
         }
         // Thin at its edge, and only the thick of it hides what is behind.
         let d = d.clamp(0., 1.);
-        d * (0.35 + 1.4 * d)
+        d * (0.35 + 1.4 * d) * (0.12 + 0.88 * some * some)
     }
 }
 
@@ -560,6 +566,19 @@ const DENSE: f32 = 0.045;
 const THIN: f32 = 0.009;
 
 impl Weather {
+    /// [`Weather::new`], and the light all round it, `wide` across: as they were found the last time.
+    pub fn kept(ask: &SkyAsk, wide: usize) -> (Arc<Weather>, Arc<World>) {
+        static ALL: Shelf<(Arc<Weather>, Arc<World>)> = Mutex::new(Vec::new());
+        kept(&ALL, 6, format!("{wide} {ask:?}"), || { let w = Weather::new(ask); let round = w.world(wide); (Arc::new(w), Arc::new(round)) })
+    }
+
+    /// [`Weather::plate`], as it was found the last time.
+    pub fn plate_kept(&self, eye: &Eye, size: [u32; 2]) -> Plate {
+        static ALL: Shelf<Plate> = Mutex::new(Vec::new());
+        // A film has a new one for each of its pictures: the few last are enough, and take little room.
+        kept(&ALL, 6, format!("{size:?} {eye:?} {:?}", self.ask), || self.plate(eye, size))
+    }
+
     pub fn new(ask: &SkyAsk) -> Weather {
         let k = kind(&ask.kind);
         let way = ask.way();
@@ -902,7 +921,7 @@ impl Weather {
             } }
             *p = mul(s, 1. / w);
         });
-        Plate { n, px, eye: eye.clone() }
+        Plate { n, px: px.into(), eye: eye.clone() }
     }
 
     /// A Radiance `.hdr` of all of it, `wide` across.
@@ -911,10 +930,25 @@ impl Weather {
     }
 }
 
+type Shelf<T> = Mutex<Vec<(String, T)>>;
+
+/// What was found for the same sky lately, the last asked for first: clouds take seconds, and most of what is changed
+/// between two pictures of a place is not its sky.
+fn kept<T: Clone>(on: &Shelf<T>, most: usize, key: String, make: impl FnOnce() -> T) -> T {
+    let find = || { let mut all = on.lock().unwrap_or_else(|e| e.into_inner()); let i = all.iter().position(|x| x.0 == key)?; let x = all.remove(i); all.insert(0, x.clone()); Some(x.1) };
+    if let Some(x) = find() { return x }
+    let made = make();
+    let mut all = on.lock().unwrap_or_else(|e| e.into_inner());
+    all.insert(0, (key, made.clone()));
+    all.truncate(most);
+    made
+}
+
 /// What an eye sees behind all else.
+#[derive(Clone)]
 pub struct Plate {
     n: [usize; 2],
-    px: Vec<V3>,
+    px: Arc<Vec<V3>>,
     eye: Eye,
 }
 
