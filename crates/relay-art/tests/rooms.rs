@@ -118,6 +118,34 @@ fn there_is_less_of_it_far_away_and_a_simple_body_to_run_into() {
     assert!(few * 2 < one("room.chair('worn')").faces(), "detail='low' is {few} triangles");
 }
 
+/// Whether a point is in a convex body.
+fn within(m: &Mesh, at: [f32; 3]) -> bool {
+    (0..m.faces()).all(|f| {
+        let v = m.face_verts(f);
+        let [a, b, c]: [[f32; 3]; 3] = std::array::from_fn(|k| m.positions[v[k] as usize]);
+        let (u, v, w): ([f32; 3], [f32; 3], [f32; 3]) = (std::array::from_fn(|k| b[k] - a[k]), std::array::from_fn(|k| c[k] - a[k]), std::array::from_fn(|k| at[k] - a[k]));
+        (u[1] * v[2] - u[2] * v[1]) * w[0] + (u[2] * v[0] - u[0] * v[2]) * w[1] + (u[0] * v[1] - u[1] * v[0]) * w[2] < 0.
+    })
+}
+
+#[test]
+fn a_player_can_walk_through_a_doorway_and_not_through_its_wall() {
+    // What the exported collision says, not the picture: the wall and the frame are open, the leaf is a body of its own.
+    let hits = |src: &str, at: [f32; 3]| -> Vec<String> {
+        let made = Engine::default().build("t.star", src, &[]).unwrap_or_else(|e| panic!("{src}: {e}")).1;
+        made.iter().filter(|a| a.built.finished.collision.iter().any(|h| within(h, at))).map(|a| a.name.clone()).collect()
+    };
+    let (shoulder, head) = ([0.62, 1.0, 1.38], [0.05, 1.0, 1.95]);
+    for (style, of, door, window) in [("medieval", "timber", "plank", "leaded"), ("medieval", "stone", "bars", "leaded"), ("modern", "plaster", "flush", "casement"), ("worn", "brick", "glazed", "sash"), ("scifi", "panel", "slide", "casement")] {
+        let way = format!("room.build('Wall', room.wall('{style}', 'door', of='{of}', hole='{door}'), size=256)\nroom.build('Door', room.door('{style}', '{door}'), size=256)\n");
+        for x in shoulder { for z in head { let got: Vec<String> = hits(&way, [x, 0.12, z]).into_iter().filter(|n| !n.starts_with("SM_Door_")).collect(); assert!(got.is_empty(), "{style} {door}: {got:?} is in the way at {x}, {z}") } }
+        assert_eq!(hits(&way, [0.2, 0.12, 1.]), ["SM_Wall"], "{style} {of}");
+        let out = format!("room.build('Wall', room.wall('{style}', 'window', of='{of}', hole='{window}'), size=256)\nroom.build('Window', room.window('{style}', '{window}'), size=256)\n");
+        let got: Vec<String> = hits(&out, [1.2, 0.12, 1.45]).into_iter().filter(|n| !n.starts_with("SM_Window_")).collect();
+        assert!(got.is_empty(), "{style} {window}: {got:?} is in an open window");
+    }
+}
+
 #[test]
 fn a_whole_room_is_one_call() {
     for kind in ["tavern", "bedroom", "cell", "laboratory", "office"] {

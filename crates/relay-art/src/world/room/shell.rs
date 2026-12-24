@@ -183,6 +183,16 @@ pub fn bodies(p: &Piece) -> Vec<[D3; 2]> {
         "floor" => vec![[[0., 0., -h], [l, t, 0.]]],
         "ceiling" => vec![[[0., 0., 0.], [l, t, h]]],
         "corner" => vec![[[0., 0., 0.], [l, t, h]]],
+        // A frame is its sides, so that who runs into it can still go through; what never opens is one.
+        "door" | "window" => {
+            let made = p.with.first().map_or("", String::as_str);
+            let [w, z0, z1] = hole(made);
+            let (x0, x1, f) = (l / 2. - w / 2., l / 2. + w / 2., 0.06);
+            if matches!(made, "barred" | "slit") { return vec![[[x0, 0., z0], [x1, THICK, z1]]] }
+            let mut v = vec![[[x0, 0., z0], [x0 + f, THICK, z1]], [[x1 - f, 0., z0], [x1, THICK, z1]], [[x0 + f, 0., z1 - f], [x1 - f, THICK, z1]]];
+            if z0 > 0.01 { v.push([[x0 + f, 0., z0], [x1 - f, THICK, z0 + f]]) }
+            v
+        }
         _ => Vec::new(),
     }
 }
@@ -262,7 +272,7 @@ pub fn wall(s: &mut Shop, p: &Piece) {
                     let edge = [x, l - x, h - z, z + 0.10].into_iter().chain(o.map(|o| ((o[0] - x).max(x - o[1]).max(o[2] - z).max(z - o[3])) - 0.02)).fold(9f64, f64::min);
                     let low = (1. - z / 1.3).clamp(0., 1.) * 0.10;
                     let v = n2(x, z, 0.62, 31 + sd) * 1.35 + n2(x, z, 0.21, 32 + sd) * 0.50 + n2(x, z, 0.07, 33 + sd) * 0.20 + low * 1.6;
-                    (0.27 - 0.27 * age) - v + ((0.16 - edge) * 2.5).max(0.)
+                    (0.21 - 0.27 * age) - v + ((0.16 - edge) * 2.5).max(0.)
                 }
             };
             let (rh, bl) = (0.075, 0.25);
