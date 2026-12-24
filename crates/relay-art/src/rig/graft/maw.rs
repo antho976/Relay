@@ -211,6 +211,19 @@ pub fn cut(site: &mut Site, m: &Maw) -> Result<Vec<String>, String> {
     let ribs = (deep / (0.16 * a.max(b).max(deep * 0.4))).round().clamp(4., 11.);
     let round_mid: Vec<V3> = at0.iter().map(|p| { let d = sub(*p, mid); sub(d, mul(f.z, dot(d, f.z))) }).collect();
     let fall: Vec<f32> = at0.iter().map(|p| dot(sub(*p, mid), f.z)).collect();
+    // Two points close together have rolled past each other in the lip here and there: in order again, or all the throat
+    // below them is a strip with its back out.
+    let round_in: Vec<V3> = {
+        let mut a: Vec<f32> = round_mid.iter().map(|d| dot(*d, f.y).atan2(dot(*d, f.x))).collect();
+        for i in 1..n { a[i] = a[i - 1] + (a[i] - a[i - 1] + PI).rem_euclid(2. * PI) - PI }
+        let whole = 2. * PI * (a[n - 1] - a[0]).signum();
+        let step = |a: &[f32], i: usize| if i + 1 < n { a[i + 1] - a[i] } else { a[0] + whole - a[i] };
+        for _ in 0..400 {
+            if (0..n).all(|i| step(&a, i) / whole * n as f32 > 0.3) { break }
+            a = (0..n).map(|i| a[i] + 0.25 * (step(&a, i) - step(&a, i0(i, -1)))).collect();
+        }
+        a.iter().map(|a| add(mul(f.x, a.cos()), mul(f.y, a.sin()))).collect()
+    };
     for k in 1..=many {
         let s = k as f32 / many as f32;
         // Steep at first and then on in, narrowing.
@@ -219,7 +232,7 @@ pub fn cut(site: &mut Site, m: &Maw) -> Result<Vec<String>, String> {
         let shut = (1. - s.powf(1.9)).max(0.).powf(0.62) * 0.94 + 0.05;
         rows.push(((0..n).map(|i| {
             let t = turns[i];
-            let (l, way) = (len(round_mid[i]), unit(round_mid[i]));
+            let (l, way) = (len(round_mid[i]), round_in[i]);
             let wob = 1. + 0.06 * round(seed, 60, 4., t) * s + 0.05 * round(seed, 61, 9., t) * (s * PI).sin();
             let rib = if site.fine {
                 let x = (s.powf(0.8) * ribs + 0.22 * round(seed, 62, 5., t) + 0.1 * round(seed, 63, 17., t)).fract();
