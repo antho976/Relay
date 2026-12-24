@@ -26,19 +26,19 @@ use std::sync::{Arc, Mutex};
 
 /// What there is, about how many triangles it has as it is meant, and other words for it.
 pub const KINDS: [(&str, u32, &[&str]); 9] = [
-    ("car", 111_000, &["hatchback"]),
-    ("pickup", 100_000, &["pickup truck"]),
-    ("truck", 129_000, &["lorry"]),
+    ("car", 149_000, &["hatchback"]),
+    ("pickup", 140_000, &["pickup truck"]),
+    ("truck", 148_000, &["lorry"]),
     ("motorbike", 72_000, &["motorcycle", "bike"]),
     ("armoured", 118_000, &["armored", "carrier", "apc"]),
     ("rowboat", 46_000, &["rowing boat"]),
     ("ship", 171_000, &["sailing ship"]),
-    ("hovercraft", 77_000, &[]),
-    ("spaceship", 138_000, &["starfighter"]),
+    ("hovercraft", 107_000, &[]),
+    ("spaceship", 147_000, &["starfighter"]),
 ];
 
 /// How many it gets when nothing is said: as many as a game's budget for one thing seen close allows.
-pub fn usual(kind: &str) -> u32 { KINDS.iter().find(|k| k.0 == kind).map_or(60_000, |k| k.1).min(110_000) }
+pub fn usual(kind: &str) -> u32 { KINDS.iter().find(|k| k.0 == kind).map_or(60_000, |k| k.1).min(130_000) }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -79,10 +79,11 @@ fn drawn(kind: &str, coarse: f64) -> Rig {
 fn build(s: &Spec) -> Rig {
     let meant = KINDS.iter().find(|k| k.0 == s.kind).map_or(60_000, |k| k.1) as f64;
     let want = f64::from(s.tris.max(1));
-    let mut coarse = (meant / want).sqrt().clamp(0.5, 2.2);
+    // Up to a third can go by thinning what is not seen first; only past that is it drawn with fewer points.
+    let few = meant / want;
+    let mut coarse = if few < 1. { few.sqrt().max(0.5) } else { (few / 1.5).sqrt().clamp(1., 2.2) };
     let mut b = drawn(&s.kind, coarse);
-    // Drawn with its points wider apart first, which keeps every line where it was meant; what is still too much is thinned after.
-    while b.tris() as f64 > want * 1.12 && coarse < 2.2 { coarse = (coarse * 1.4).min(2.2); b = drawn(&s.kind, coarse) }
+    while b.tris() as f64 > want * 1.55 && coarse < 2.2 { coarse = (coarse * 1.4).min(2.2); b = drawn(&s.kind, coarse) }
     if s.wrecked { wreck::wreck(&mut b, &s.kind, s.seed) }
     b.share = (want * 1.05 / b.tris().max(1) as f64).min(1.);
     b
@@ -108,7 +109,8 @@ pub fn make(p: &Piece) -> Result<Mesh, String> {
     let m = part.2.mesh();
     let n = part.2.t.len();
     // Little things keep all they have: there is nothing in them to spare.
-    let mut m = if b.share > 0.97 || n < 40 { m } else { crate::solid::fewer(&m, ((n as f64 * b.share) as usize).max(24), 0.).unwrap_or(m) };
+    let share = b.share_of(part.1);
+    let mut m = if share > 0.97 || n < 40 { m } else { crate::solid::fewer(&m, ((n as f64 * share) as usize).max(24), 0.).unwrap_or(m) };
     // Points at one place are joined when a model is finished, and what is joined cannot move apart:
     // what hangs on each bone stands a few thousandths of a millimetre from the rest.
     let bone = b.parts.iter().position(|q| q.0 == part.0).unwrap_or(0) as f32;

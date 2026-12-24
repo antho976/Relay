@@ -61,5 +61,13 @@ impl Rig {
     pub fn at(&self, bone: &str) -> P { self.bones.iter().find(|b| b.name == bone).map_or([0.; 3], |b| b.at) }
     pub fn tris(&self) -> usize { self.parts.iter().map(|p| p.2.t.len()).sum() }
     /// How many it has in the end.
-    pub fn count(&self) -> usize { (self.tris() as f64 * self.share) as usize }
+pub fn count(&self) -> usize { self.parts.iter().map(|p| p.2.t.len() as f64 * self.share_of(p.1)).sum::<f64>() as usize }
+    /// Of one stuff: light runs over painted panels, where every triangle that goes shows, so they lose theirs last.
+    pub fn share_of(&self, m: M) -> f64 {
+        let smooth = |m: M| matches!(m, M::Paint | M::Second | M::Glass);
+        let kept: usize = self.parts.iter().filter(|p| smooth(p.1)).map(|p| p.2.t.len()).sum();
+        let (kept, all) = (kept as f64, self.tris() as f64);
+        let rest = (all * self.share - kept) / (all - kept).max(1.);
+        if self.share > 0.97 || rest < 0.45 { self.share } else if smooth(m) { 1. } else { rest }
+    }
 }

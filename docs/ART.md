@@ -488,7 +488,7 @@ pickup, truck, motorbike, armoured carrier, rowing boat, sailing ship, hovercraf
 - **Clips** (`moves.rs`): `drive`, `steer`, and one for all that opens. They are ordinary clips; `f.clip()` adds more, and a game may turn the bones itself.
 - **Paint** is a texture like any other (`f.texture()` after it replaces it), with a clear coat on what shines. Clean paint is `Paint`, any other `OldPaint`,
   because a coat holds for a material wherever it is used. `texture=False` leaves plain colours, for a quick look.
-- **For a game.** 46,000 to 110,000 triangles by itself and `tris=` for any other number: points are then set wider everywhere, no part goes missing.
+- **For a game.** 46,000 to 130,000 triangles by itself and `tris=` for any other number: points are then set wider everywhere, no part goes missing.
   Sparser versions at a half, a fifth and a sixteenth. Collision is one convex body a bone, as for any figure, or `collide="hull"` for a parked one.
 
 ## Animation
