@@ -498,7 +498,7 @@ floor     "shadow" (only what falls on it) | colour or mat (paper curving up beh
 background "clear" (default, real alpha, glass too) | colour | "env"
 tone      neutral (colours as given) | agx (film) | aces | plain (Blender's Standard: strong gold and pink). exposure=stops, bloom=.3
 mood haze fog smoke rays motes halo vignette grade: art_spec("atmosphere"). mood="saint" is a whole look in one word.
-effects   orb beam lightning stream ring trail aura shield, lit into the picture: effects=[{"kind": "orb", "at": "hand_r"}]: art_spec("effects")
+effects   orb beam lightning stream ring trail aura shield flame (candle lantern torch campfire brazier), lit into the picture: effects=[{"kind": "orb", "at": "hand_r"}]: art_spec("effects")
 shutter   .5: blurred by what goes about while the lens is open, half a frame of 1/24 s here (.5 is film's, up to 4). What goes:
           a figure in its clip at its time; a thing with "speed": [x,y,z] m/s or "spin": [x,y,z] deg/s; a camera with "spin" deg/s
           round what it looks at, "pan": [right, up] deg/s or "speed". Shadows, mirrors and clear edges blur with it. blur_px in the answer.

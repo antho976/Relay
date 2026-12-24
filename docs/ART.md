@@ -922,7 +922,7 @@ render("Priest", of={"of": "SK_Priest", "clip": "Offer"}, effects="Orb")        
 render("Duel", of=["SK_A", "SK_B"], effects=[{"kind": "beam", "at": "hand_r", "to": [2, 0, 1]}])
 ```
 
-Eight kinds: `orb beam lightning stream ring trail aura shield`. Each stands where it makes sense when it is told nothing, follows the
+Nine kinds: `orb beam lightning stream ring trail aura shield flame`. Each stands where it makes sense when it is told nothing, follows the
 bones it is put on, moves by the picture's clock and is as it was after `loop` seconds (4), to the byte.
 
 - **Worked out, not sampled** (`fx/glow.rs`). All of them are strokes, balls and glowing mist whose light along a ray has a formula: a stroke is what a
@@ -936,9 +936,20 @@ bones it is put on, moves by the picture's clock and is as it was after `loop` s
 - **A trail** finds the two ends of what is made of a material (`on="Steel"`) and looks back along the clip by itself, for as long as `seconds` says.
 - **An aura** is flame round where the posed body is: how far each place is from the skin, nearer upward, times folds of noise that rise.
 - **Alone**, `render(of="Orb")` fits the picture to it, a film of it is one loop, and the answer says when it is too bright to read.
+- **A flame** has no surface: a ray adds up what each place on its way burns, so it is brightest where most of it is looked
+  through and ends in nothing. A candle's or a lantern's hangs still and is worked out as it is: blue foot, dark over the
+  wick, bright body, a tip that dims. A torch's, a campfire's and a brazier's are tongues bent and torn by two sizes of
+  rising eddies, kept in boxes. What burns at a height left the wick a little before, so its axis goes by where the wick
+  was then: carried, it trails, with no word said. Model no flame out of a glowing solid: it has an edge.
 
-Times at 900 x 900 with the PC busy, all of the render: beam 1.4 s, lightning 2.5, stream 2, orb 3.5, shield 2.4, ring 4.3; an aura on a figure 4 to 9.
-Weak: they do not hide what is behind them (light is added), smoke does not catch their light by its shape, and a stream does not go round what stands in its way.
+Times at 900 x 900 with the PC busy, all of the render: beam 1.4 s, lightning 2.5, stream 2, orb 3.5, shield 2.4, ring 4.3; an aura on a figure 4 to 9. At 600 x 800, alone: candle 1.2 s, lantern 1.5, torch, campfire and brazier 5 to 6.
+Weak: only an orb and a flame hide what is behind them (of the rest light is added), smoke does not catch their light by its shape, and a stream does not go round what stands in its way.
+
+**What `art_export` brings of them** (`fx/maps.rs`): no film of an orb or a beam but small tiling pictures of what they are made of, by the
+hand that draws the render, four numbers in each (`T_FX_*.png`), for a material to move, bend and colour at any size and from every side; and in
+`manifest.json` under `effects` what each was asked for in metres and seconds, its colours, its way, and `lights_cd`, how much it lights. A flame is
+told by what the air does to it, which no small picture holds, so it has a film of 64 cells: core, main and edge of its colours and how blue it is, one loop.
+Pictures that are the same for every effect are made once; what was made stays in the disk cache (`fx/`).
 
 ## Showing it
 

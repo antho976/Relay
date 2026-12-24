@@ -72,6 +72,8 @@ pub struct Ball {
     /// How far out of it there is anything to see, in its radius.
     pub reach: f32,
     pub paint: Paint,
+    /// Where in it its light comes from, when that is not all over it.
+    pub glows: Vec<V3>,
 }
 
 /// Glowing mist: how hot each place of a box is, and what heat looks like.
@@ -513,12 +515,8 @@ pub fn heat(ramp: &[V3; 3], h: f32) -> V3 {
 }
 
 impl Glow {
-    /// What it gives, put in boxes: one lot of them, or a few along something long and thin.
-    fn casts(&self) -> Vec<Cast> {
-        if self.cast <= 0. {
-            return Vec::new();
-        }
-        // Places, and what each gives every way.
+    /// Places in it, and what each gives every way.
+    fn gives(&self) -> Vec<(V3, V3)> {
         let mut some: Vec<(V3, V3)> = Vec::new();
         for l in self.lines.get(self.lines.len() / 2).into_iter().flatten() {
             let long = len(sub(l.at[1], l.at[0]));
@@ -547,6 +545,10 @@ impl Glow {
             }
             let k = (2. * b.reach.min(1.3) * b.r).powi(2) / (3 * N * N) as f32;
             const M: usize = 400;
+            if !b.glows.is_empty() {
+                some.extend(b.glows.iter().map(|p| (*p, mul(all, k / b.glows.len() as f32))));
+                continue;
+            }
             let give = mul(all, k / M as f32);
             some.extend((0..M).map(|i| {
                 let z = 1. - 2. * (i as f32 + 0.5) / M as f32;
@@ -563,6 +565,20 @@ impl Glow {
             }
         }
         some.retain(|s| lum(s.1) > 0. && s.0.iter().chain(&s.1).all(|x| x.is_finite()));
+        some
+    }
+
+    /// All it lights what is near with, every way: over the metres to a place squared, it is the light there.
+    pub fn lights(&self) -> V3 {
+        self.gives().iter().fold([0.; 3], |a, s| add(a, mul(s.1, self.cast)))
+    }
+
+    /// What it gives, put in boxes: one lot of them, or a few along something long and thin.
+    fn casts(&self) -> Vec<Cast> {
+        if self.cast <= 0. {
+            return Vec::new();
+        }
+        let some = self.gives();
         let all: f64 = some.iter().map(|s| lum(s.1) as f64).sum();
         if all <= 0. {
             return Vec::new();
