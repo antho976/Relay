@@ -403,6 +403,9 @@ pub struct Wear {
     /// How much of the creases that wearing it leaves; 0 none.
     #[serde(skip_serializing_if = "is_none")]
     pub folds: f64,
+    /// How ragged its lower edges are, 0 to 1; 0 cut straight.
+    #[serde(skip_serializing_if = "is_none")]
+    pub torn: f64,
 }
 
 fn is_none(x: &f64) -> bool { *x == 0. }

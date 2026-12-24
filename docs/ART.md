@@ -1306,6 +1306,7 @@ c = cloth.sheet([(-.2, 0), (.2, 0), (.2, 1), (-.2, 1)], lay=lambda u, v: (u * .6
 a.add(c, "Silk"); a.add(c.cord([(-.1, .1), (0, .5), (-.1, .9)], .002), "Gold")   # cut to an outline; a cord along a line drawn on it
 f.add(cloth.wear("trousers", on=f), "Denim")                    # on a Figure, with weights
 f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")  # over them
+k = cloth.wear("kilt", on=f, torn=.6); f.add(k, "Hide"); f.add(k.belt(), "Strap")   # an ogre's: leather in rags, with a belt
 ```
 
 - **How it falls.** Points joined by threads (stretch, shear, bending in real units), 1,000 to 4,500

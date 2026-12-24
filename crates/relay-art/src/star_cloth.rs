@@ -321,7 +321,7 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
     /// A garment for a body: a kind (shirt, jacket, trousers, ..) for a Figure, or `cuts` where it ends, `[(edge, at, way past it), ..]`.
     /// `sleeve`, `leg`, `neck`: how far along each it goes, 0 to 1.
     fn wear<'v>(#[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<SolidValue> {
-        const N: &[&str] = with_common!("kind", "sleeve", "leg", "neck", "ease", "wide", "long", "skirt", "open", "cuts", "hold", "collar", "hood", "cuffs", "band", "placket", "pockets", "flaps", "lapels", "fly", "yoke", "loops", "pieces", "fit", "folds", "plain");
+        const N: &[&str] = with_common!("kind", "sleeve", "leg", "neck", "ease", "wide", "long", "skirt", "open", "cuts", "hold", "collar", "hood", "cuffs", "band", "placket", "torn", "pockets", "flaps", "lapels", "fly", "yoke", "loops", "pieces", "fit", "folds", "plain");
         let b = bind("cloth.wear", N, 0, &args.items, &kwargs)?;
         let heap = eval.heap();
         let kind = b.string("kind", "")?;
@@ -411,6 +411,7 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
             hood: hood == "up",
             pieces,
             fit,
+            torn: match b.get("torn").map(|v| v.unpack_bool()) { None | Some(Some(false)) => 0., Some(Some(true)) => 0.5, _ => fault("cloth.wear() `torn`", b.f64("torn", 0.5)?, 0., 1.)? },
             folds: match (fit, b.get("folds")) { (None, None) => 0., (None, Some(_)) => anyhow::bail!("folds= is for clothes that arms and legs bend in, and {kind:?} hangs by its own"), _ => fault("cloth.wear() `folds`", b.f64("folds", 1.)?, 0., 3.)? },
             kind,
         };
