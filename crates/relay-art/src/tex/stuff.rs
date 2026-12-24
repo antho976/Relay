@@ -104,7 +104,7 @@ material("Lace", like="lace")
 "##;
 
 /// Ready ones: what `like=` may be.
-pub const KINDS: &[&str] = &["veil", "gauze", "silk", "satin", "velvet", "wool", "lace", "leaf", "foliage", "needles", "petals", "straw", "glass", "frosted", "water", "ice", "gem", "skin", "wax", "marble", "jade", "lacquer", "varnish", "pearl", "ember", "neon", "lamp", "steel", "iron", "brass", "leather", "linen", "bakelite", "enamel", "ink", "wood", "feather"];
+pub const KINDS: &[&str] = &["veil", "gauze", "silk", "satin", "velvet", "wool", "lace", "leaf", "foliage", "needles", "petals", "straw", "hemp", "glass", "frosted", "water", "ice", "gem", "skin", "wax", "marble", "jade", "lacquer", "varnish", "pearl", "ember", "neon", "lamp", "steel", "iron", "brass", "leather", "linen", "bakelite", "enamel", "ink", "wood", "feather"];
 
 impl Stuff {
     pub fn like(kind: &str) -> Option<Stuff> {
@@ -123,6 +123,7 @@ impl Stuff {
             "needles" => Stuff { color: c(0.062, 0.112, 0.032), other: c(0.120, 0.158, 0.038), rough: Some(0.55), through: 0.30, ..s },
             "petals" => Stuff { color: c(0.10, 0.16, 0.62), other: c(0.24, 0.28, 0.80), rough: Some(0.6), through: 0.40, ..s },
             "straw" => Stuff { color: c(0.360, 0.262, 0.110), other: c(0.520, 0.410, 0.215), rough: Some(0.7), through: 0.35, ..s },
+            "hemp" => Stuff { color: c(0.235, 0.165, 0.085), rough: Some(0.95), sheen: 0.2, ..s },
             "glass" => Stuff { color: c(1., 1., 1.), rough: Some(0.), glass: 1., ior: Some(1.5), ..s },
             "frosted" => Stuff { color: c(1., 1., 1.), rough: Some(0.4), glass: 1., ior: Some(1.5), ..s },
             "water" => Stuff { color: c(0.55, 0.80, 0.82), rough: Some(0.), glass: 1., ior: Some(1.33), depth: Some(1.5), ..s },

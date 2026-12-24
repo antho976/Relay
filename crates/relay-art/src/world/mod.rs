@@ -23,7 +23,8 @@ world.terrain(size, height, kind="mountains", seed, erode=1, plan, pads=[(x, y, 
 world.tree(kind="oak", height, width, seed, leaves=1, lean)   oak birch maple poplar willow pine spruce palm dead bush: Bark, Leaves
   umbrella (twisted trunk, one flat dome of needles) cloud (pads of needles) giant (bare forks, 300 m). Any of them otherwise:
   crown= round umbrella cone layers column weeping spread   leaf= oval maple narrow needles none   clear=0..1 bare trunk, of its height
-  twist= turns it winds   roots=0..1.5 how far they run over the ground   gnarl= thick= times its own.
+  twist= turns it winds   roots=0..1.5 how far they run over the ground   gnarl= thick= times its own
+  heart=0..1: its trunk is split so wide, and in the split is "Heart", molten gold unless material("Heart", glow=..) says other.
   Paint: tex.cover("Bark", "bark"); material("Leaves", like="foliage"|"needles", color="#a3180f"), and mats={"Leaves": "Red"} in a.add()
 world.plant(kind="grass", height, width, n, seed)   grass reed fern: Grass or Leaves; meadow (blades, leaves and dry stalks in seed grown together: Grass, Straw); roots stump: Bark; mushroom crystal
   flowers (a bed: Leaves, Petals) moss (a cushion: Moss) litter (fallen leaves and twigs: Leaves, Bark) log (a fallen trunk, height= thick, width= long: Bark, Wood)
@@ -38,7 +39,8 @@ world.stairs(kind="stone"|"wood"|"spiral", height, width, run, steps)   up along
 world.roof(kind="slate"|"shingle"|"clay", length, span, height)   its ridge along x over y = 0
 world.floor(kind="flagstone"|"cobble"|"planks", length, width)   world.fence(kind="picket"|"rail"|"iron", length, height, end=True)
 world.portal .window .temple .paving, and world.ruin(any kit or solid): art_spec("buildings")
-world.prop(kind, size, style, age, seed)   barrel crate chest bucket book ladder; bottle style wine potion flask jug;
+world.goods(width=2.4, height=1.6, seed)   barrels, crates, sacks, jars put down before a wall that is y = 0: Wood, Iron, Sack, Rope, Clay
+world.prop(kind, size, style, age, seed)   barrel crate chest bucket book ladder sack cart; bottle style wine potion flask jug;
   pot style jar amphora bowl vase urn
 
 Materials come named for what they are: Bark Leaves Grass Stone Mortar Brick Plaster Wood Beams Slate Clay Iron Glass Cork Leather Paper. Paint
@@ -74,6 +76,7 @@ pub mod rock;
 pub mod ruin;
 pub mod tree;
 pub mod water;
+pub mod yard;
 
 use relay_mesh::Mesh;
 use serde::Serialize;
@@ -132,11 +135,17 @@ pub fn leafy(s: &crate::recipe::Shape) -> Option<&'static str> {
             crate::model::Op::Grown(Grown { what: Kind::Plant(p), part, .. }) if matches!(p.kind.as_str(), "grass" | "reed" | "fern" | "moss") || p.kind == "meadow" && *part == 0 || matches!(p.kind.as_str(), "flowers" | "litter") && *part == 0 || matches!(p.kind.as_str(), "ivy" | "vines") && *part == 1 => Some("foliage"),
             crate::model::Op::Grown(Grown { what: Kind::Plant(p), part: 1, .. }) if p.kind == "flowers" => Some("petals"),
             crate::model::Op::Grown(Grown { what: Kind::Plant(p), part: 1, .. }) if p.kind == "meadow" => Some("straw"),
+            crate::model::Op::Grown(Grown { what: Kind::Prop(p), .. }) if p.what == "sack" => Some("hemp"),
             _ => None,
         },
         crate::recipe::Solid::Moved { of, .. } => leafy(of),
         _ => None,
     }
+}
+
+/// Whether it is of a building whose windows may be lit, or what is in a split trunk.
+pub fn shines(s: &crate::recipe::Shape) -> bool {
+    grown(s).is_some_and(|g| matches!(g.what, Kind::Gothic(_) | Kind::Castle(_)) || matches!(g.what, Kind::Tree(_)) && g.part == 2)
 }
 
 /// Whether a part is water, and whether that falls.

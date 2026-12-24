@@ -402,7 +402,7 @@ pub fn worlds(builder: &mut GlobalsBuilder) {
     /// `crown` round umbrella cone layers column weeping spread, `leaf` oval maple narrow needles none, `clear` how much of its height
     /// is bare trunk, `twist` turns its trunk winds, `roots` how far they run over the ground, a share of its height, `gnarl` and `thick` times its own.
     fn tree<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, heap: Heap<'v>) -> anyhow::Result<KitValue> {
-        let b = bind("world.tree", &["kind", "height", "width", "seed", "leaves", "lean", "crown", "leaf", "clear", "twist", "roots", "gnarl", "thick"], 0, &args.items, &kwargs)?;
+        let b = bind("world.tree", &["kind", "height", "width", "seed", "leaves", "lean", "crown", "leaf", "clear", "twist", "roots", "gnarl", "thick", "heart"], 0, &args.items, &kwargs)?;
         let kind = one_of(&b, "kind", "oak", &tree::KINDS)?;
         let (h, w) = match kind.as_str() { "oak" => (11., 1.08), "birch" => (13., 0.46), "maple" => (12., 0.82), "poplar" => (18., 0.22), "willow" => (9.5, 1.05), "pine" => (17., 0.42), "spruce" => (18., 0.36), "palm" => (9., 0.62), "dead" => (8., 0.75), "umbrella" => (14., 1.35), "cloud" => (9., 0.95), "giant" => (300., 1.5), _ => (1.4, 1.25) };
         let high = above(&b, "height", h)?;
@@ -413,15 +413,19 @@ pub fn worlds(builder: &mut GlobalsBuilder) {
         let lean = b.get("lean").map_or(Ok([0.; 2]), |v| vecn::<2>(v, heap, &b.what("lean")))?;
         if lean.iter().any(|x| !x.is_finite() || x.abs() > high * 2.) { anyhow::bail!("{} is (x, y) metres at its top, no more than twice its height", b.what("lean")) }
         let firm = ["spruce", "palm"].contains(&kind.as_str());
-        if let Some(n) = ["crown", "leaf", "clear", "twist", "roots", "gnarl", "thick"].into_iter().find(|n| firm && b.get(n).is_some()) { anyhow::bail!("{}: a {kind} grows one way only; an oak, a pine or an umbrella takes it", b.what(n)) }
+        if let Some(n) = ["crown", "leaf", "clear", "twist", "roots", "gnarl", "thick", "heart"].into_iter().find(|n| firm && b.get(n).is_some()) { anyhow::bail!("{}: a {kind} grows one way only; an oak, a pine or an umbrella takes it", b.what(n)) }
         let maybe = |n: &str, from: f64, to: f64| -> anyhow::Result<Option<f64>> { b.get(n).map(|_| b.f64(n, 0.).and_then(|v| if (from..=to).contains(&v) { Ok(v) } else { anyhow::bail!("{} is {from} to {to}, not {v}", b.what(n)) })).transpose() };
         let own = tree::Own {
             crown: b.get("crown").map(|_| one_of(&b, "crown", "round", &tree::CROWNS)).transpose()?, leaf: b.get("leaf").map(|_| one_of(&b, "leaf", "oval", &tree::LEAVES)).transpose()?,
-            clear: maybe("clear", 0., 0.9)?, twist: maybe("twist", 0., 6.)?, roots: maybe("roots", 0., 1.5)?, gnarl: maybe("gnarl", 0., 4.)?, thick: maybe("thick", 0.2, 6.)?,
+            clear: maybe("clear", 0., 0.9)?, twist: maybe("twist", 0., 6.)?, roots: maybe("roots", 0., 1.5)?, gnarl: maybe("gnarl", 0., 4.)?, thick: maybe("thick", 0.2, 6.)?, heart: maybe("heart", 0., 1.)?.filter(|h| *h > 0.),
         };
         let bare = leaves == 0. || own.leaf.as_ref().map_or(["dead", "giant"].contains(&kind.as_str()), |l| l == "none");
         let t = Kind::Tree(tree::Tree { kind, high, wide, seed: seed(&b)? as u64, leaves, lean, own });
-        Ok(kit(t, if bare { &["Bark"] } else { &["Bark", "Leaves"] }))
+        let split = matches!(&t, Kind::Tree(t) if t.own.heart.is_some());
+        let mut all: Vec<(String, Shape)> = vec![("Bark".into(), shape(t.clone(), 0))];
+        if !bare { all.push(("Leaves".into(), shape(t.clone(), 1))) }
+        if split { all.push(("Heart".into(), shape(t, 2))) }
+        Ok(KitValue { parts: all, plumb: None })
     }
 
     /// A tuft of grass or reeds, a fern, roots, a stump, a troop of mushrooms or a cluster of crystals, standing at the origin.
@@ -660,8 +664,23 @@ pub fn worlds(builder: &mut GlobalsBuilder) {
             for (i, n) in names.iter().enumerate() { put(n, Shape::Solid(Box::new(crate::recipe::Solid::Moved { of: shape(Kind::Kit(k.clone()), i as u8), xf }))) }
         }
         for (i, n) in house::MATS.iter().enumerate() {
-            let made = h.lit > 0. || !matches!(*n, "Light" | "Room" | "Curtain");
+            let made = h.lit > 0. || !matches!(*n, "Lamp" | "Room" | "Curtain");
             if made && (h.storeys > 0) { put(n, shape(Kind::House(h.clone()), i as u8)) }
+        }
+        Ok(KitValue { parts: all.into_iter().map(|(n, mut s)| { let one = if s.len() == 1 { s.remove(0) } else { let at = (0..s.len() as u32).map(|i| (i, Xf::IDENTITY)).collect(); made(Op::Copies { of: s, at }) }; (n, one) }).collect(), plumb: None })
+    }
+
+    /// Barrels, crates, sacks, jars and buckets as somebody put them down against a wall: the wall is y = 0, and they stand
+    /// before it, to -y, `width` metres of them about x = 0 and none higher than `height`. Every seed another heap.
+    fn goods<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("world.goods", &["width", "depth", "height", "seed"], 0, &args.items, &kwargs)?;
+        let size = [within(b.f64("width", 2.4)?, 0.6, 30., &b, "width", "metres,")?, within(b.f64("depth", 1.3)?, 0.5, 6., &b, "depth", "metres,")?, within(b.f64("height", 1.6)?, 0.5, 4., &b, "height", "metres,")?];
+        let mut all: Vec<(String, Vec<Shape>)> = Vec::new();
+        for (p, xf) in crate::world::yard::goods(size, seed(&b)? as u64) {
+            for (i, n) in prop::mats(&p.what).iter().enumerate() {
+                let s = Shape::Solid(Box::new(crate::recipe::Solid::Moved { of: shape(Kind::Prop(p.clone()), i as u8), xf }));
+                match all.iter_mut().find(|x| x.0 == *n) { Some(x) => x.1.push(s), None => all.push(((*n).into(), vec![s])) }
+            }
         }
         Ok(KitValue { parts: all.into_iter().map(|(n, mut s)| { let one = if s.len() == 1 { s.remove(0) } else { let at = (0..s.len() as u32).map(|i| (i, Xf::IDENTITY)).collect(); made(Op::Copies { of: s, at }) }; (n, one) }).collect(), plumb: None })
     }
@@ -692,7 +711,7 @@ pub fn worlds(builder: &mut GlobalsBuilder) {
         building("fence", kind, [above(&b, "length", 4.)?, t, h], Vec::new(), false, b.bool("end", true)?, b.uint("rails", 0, 0)?.min(8), &b)
     }
 
-    /// A thing that stands at the origin: barrel, crate, chest, bucket, book, bottle, pot or ladder; every seed another of its family.
+    /// A thing that stands at the origin: barrel, crate, chest, bucket, book, bottle, pot, ladder, sack or cart; every seed another of its family.
     /// `style`: a bottle's wine, potion, flask or jug; a pot's jar, amphora, bowl, vase or urn. `size`: its longest side, or (x, y, z).
     fn prop<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, heap: Heap<'v>) -> anyhow::Result<KitValue> {
         let b = bind("world.prop", &["kind", "size", "style", "age", "seed"], 1, &args.items, &kwargs)?;
@@ -708,6 +727,8 @@ pub fn worlds(builder: &mut GlobalsBuilder) {
             ("chest", _) => [v(&mut d, 0.85), v(&mut d, 0.5), v(&mut d, 0.55)],
             ("bucket", _) => { let r = v(&mut d, 0.30); [r, r, v(&mut d, 0.34)] }
             ("book", _) => [v(&mut d, 0.16), v(&mut d, 0.235), d.from(0.022, 0.055)],
+            ("sack", _) => [v(&mut d, 0.46), v(&mut d, 0.40), v(&mut d, 0.64)],
+            ("cart", _) => [v(&mut d, 1.30), v(&mut d, 2.5), v(&mut d, 1.15)],
             ("ladder", _) => [v(&mut d, 0.45), 0.06, v(&mut d, 2.6)],
             (_, "wine") => { let r = v(&mut d, 0.076); [r, r, v(&mut d, 0.30)] }
             (_, "potion" | "flask") => { let r = v(&mut d, 0.10); [r, r, v(&mut d, 0.17)] }

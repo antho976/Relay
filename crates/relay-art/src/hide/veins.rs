@@ -111,7 +111,7 @@ pub fn at(g: &Ground, at: &Where, much: f32, long: Option<f32>, wide: Option<f32
     for k in 0..60_000u32 {
         if from.len() >= 40 { break }
         let f = match at {
-            Where::Round { at, up, r } => {
+            Where::Round { at, up, r, .. } => {
                 let a = flat(if up[2].abs() < 0.9 { [0., 0., 1.] } else { [1., 0., 0.] }, *up);
                 let (t, o) = (chance(seed, k * 2) * std::f32::consts::TAU, chance(seed, k * 2 + 1).sqrt() * r * 0.8);
                 let Some(f) = g.near(add(*at, add(mul(a, o * t.cos()), mul(cross(*up, a), o * t.sin()))), *r) else { continue };

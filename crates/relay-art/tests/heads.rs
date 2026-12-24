@@ -143,6 +143,48 @@ fn ten_seeds_are_ten_skulls() {
     }
 }
 
+/// The skin runs on from head to body: beside their seam no triangle is folded over the next or drawn out to a splinter.
+#[test]
+fn a_neck_has_no_fold_at_its_seam() {
+    for (who, tris) in [("masc=1, muscle=.6", 60000), ("masc=0", 60000), ("masc=1", 12000)] {
+        let f = made(&format!("f = Figure('SK_A')\nf.human({who}, tris={tris}, brows=False)"));
+        let (head, skin) = (mat(&f, "Head"), mat(&f, "Skin"));
+        let p = &f.mesh.positions;
+        let key = |v: u32| p[v as usize].map(|x| (x + 0.).to_bits());
+        let all: Vec<([u32; 3], u32)> = f.mesh.tris().zip(f.mesh.u32s("mat").unwrap()).map(|(t, m)| (t, *m)).filter(|x| x.1 == head || x.1 == skin).collect();
+        let of = |m: u32| all.iter().filter(|x| x.1 == m).flat_map(|x| x.0.map(key)).collect::<std::collections::HashSet<_>>();
+        let (of_head, of_skin) = (of(head), of(skin));
+        let rim: Vec<V3> = of_head.intersection(&of_skin).map(|k| k.map(f32::from_bits)).collect();
+        assert!(rim.len() > 20, "{who}: {} points on the seam", rim.len());
+        let near = |v: u32| rim.iter().any(|r| len(sub(*r, p[v as usize])) < 0.012);
+        let mut sides: HashMap<[[u32; 3]; 2], Vec<V3>> = HashMap::new();
+        for (t, _) in all.iter().filter(|x| x.0.iter().any(|v| near(*v))) {
+            let q = t.map(|v| p[v as usize]);
+            let n = cross(sub(q[1], q[0]), sub(q[2], q[0]));
+            let long = (0..3).map(|k| len(sub(q[(k + 1) % 3], q[k]))).fold(0f32, f32::max);
+            assert!(long * long < 40. * len(n), "{who}, {tris}: a splinter at {:?}", q[0]);
+            for k in 0..3 { let mut e = [key(t[k]), key(t[(k + 1) % 3])]; e.sort_unstable(); sides.entry(e).or_default().push(mul(n, 1. / len(n))) }
+        }
+        let folded = sides.values().filter(|n| n.len() == 2 && dot(n[0], n[1]) < 0.3).count();
+        assert!(folded == 0, "{who}, {tris}: {folded} edges beside the seam are folded");
+    }
+}
+
+/// The lips lie round the teeth's arch, and a woman's cheek has no hollow unless she is lean.
+#[test]
+fn lips_are_an_arch_and_her_cheek_is_full() {
+    let b = bust::base();
+    let of = |masc: f32, lean: f32| bust::head(b, &bust::Like { face: &|_| 0., masc, old: 0., young: 0., heavy: 0., lean }).on;
+    for masc in [0., 1.] {
+        let on = of(masc, 0.);
+        let back = on[b.point("Lc5")][1] - on[b.point("Lc0")][1];
+        assert!((0.7..1.2).contains(&back), "the corners of the mouth lie {back} cm behind its middle");
+    }
+    let cheek = |on: &[V3]| on[b.point("Ei11")][0] - on[b.point("Ei11")][1];
+    let (she, he, thin) = (cheek(&of(0., 0.)), cheek(&of(1., 0.)), cheek(&of(0., 1.)));
+    assert!(she > he + 0.5 && she > thin + 0.5, "her cheek {she}, his {he}, lean {thin}");
+}
+
 /// Lips, brows and lids are painted where they are on whoever's face it is.
 #[test]
 fn a_face_is_painted_where_its_parts_are() {

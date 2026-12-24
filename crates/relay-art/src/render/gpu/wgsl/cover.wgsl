@@ -245,6 +245,8 @@ fn lies_at(c: u32, p: vec3f, n: vec3f, marks: vec4f, piece: f32, foot: f32, far:
         let k = min(rain * 1.6, 1.) * eased(-0.55, 0.45, n.z + 0.25 * a);
         color *= 1. - 0.52 * k * clamp(rough, 0.2, 1.);
         rough += (0.24 - rough) * 0.70 * k;
+        // The film on it lies smoother than what it is on.
+        lean *= 1. - 0.45 * k;
         let level = eased(0.90, 0.985, n.z);
         if level > 0. {
             // It stands in the joints first, then in the hollows, then wide.
