@@ -306,6 +306,7 @@ pub struct Piece {
 }
 
 impl Piece {
+
     pub fn new(shape: Shape, what: What, part: Part) -> Piece {
         let (a, b) = match &shape {
             Shape::Lump(f) => f.bounds(),
@@ -393,7 +394,11 @@ impl Field {
             let c = [i % n[0], i / n[0] % n[1], i / n[0] / n[1]];
             let a: V3 = std::array::from_fn(|k| lo[k] + (c[k] as f32 - 0.6) * block);
             let b = a.map(|x| x + block * 2.2);
-            felt.iter().enumerate().filter(|(_, p)| (0..3).all(|k| p.0[k] < b[k] && p.1[k] > a[k])).map(|(i, _)| i as u16).collect()
+            felt.iter().enumerate().filter(|(i, p)| (0..3).all(|k| p.0[k] < b[k] && p.1[k] > a[k]) && match &pieces[*i].shape {
+                // One that goes round the body is in few of the blocks its box has.
+                Shape::Roll(r) => r.about(mul(add(a, b), 0.5)) < 1.1 * 1.8 * block + r.above.max(2. * block),
+                _ => true,
+            }).map(|(i, _)| i as u16).collect()
         }).collect();
         Field { pieces, lo, n, near, block }
     }
@@ -417,11 +422,11 @@ impl Field {
 
     /// How far a place is from the skin, about; below zero inside. Far from it, only far.
     pub fn at(&self, p: V3) -> f32 {
-        self.of(p, self.close(p))
+        self.of(p, self.close(p), true)
     }
 
-    /// The same of some pieces only.
-    fn of(&self, p: V3, close: &[u16]) -> f32 {
+    /// The same of some pieces only. `slits`: with those too narrow to be seen filled.
+    fn of(&self, p: V3, close: &[u16], slits: bool) -> f32 {
         let mut d = 1f32;
         for (n, i) in close.iter().enumerate() {
             let q = &self.pieces[*i as usize];
@@ -430,16 +435,16 @@ impl Field {
                 What::Take(k) => -melt(-d, q.far(p), *k),
                 What::Hang => {
                     let Shape::Roll(r) = &q.shape else { continue };
-                    let on = r.on(p);
-                    let mut k = r.melt(on.up);
                     // Between two walls that face each other nothing is seen, and a slit narrower than the skin's
                     // triangles has them go through each other: there it is flesh. A crease that opens stays a line.
                     let wide = if q.part == Part::Head { 0.5 } else { 1. } * self.block;
+                    let Some(on) = r.within(p, d + r.above.max(r.under).max(0.62 * wide)) else { continue };
+                    let mut k = r.melt(on.up);
                     let gap = d + on.far;
-                    if gap < wide * 1.2 && d > -0.15 * wide && on.far > -0.15 * wide {
+                    if slits && gap < wide * 1.2 && d > -0.15 * wide && on.far > -0.15 * wide {
                         // Felt over some way: a jump in what it says would be a step in the skin.
                         let e = 0.26 * wide;
-                        let facing = ((d - self.of(add(p, mul(on.out, e)), &close[..n])) / e).clamp(0., 1.);
+                        let facing = ((d - self.of(add(p, mul(on.out, e)), &close[..n], false)) / e).clamp(0., 1.);
                         k = k.max(0.62 * wide * facing * (1. - gap.max(0.) / (1.2 * wide)));
                     }
                     melt(d, on.far, k)
@@ -464,8 +469,13 @@ impl Field {
 
     /// The nearest place on the skin, about.
     pub fn onto(&self, p: V3, e: f32, most: f32) -> V3 {
+        self.steps(p, e, most, 3)
+    }
+
+    /// The same in so many steps: each is nearer.
+    pub fn steps(&self, p: V3, e: f32, most: f32, steps: usize) -> V3 {
         let mut p = p;
-        for _ in 0..3 {
+        for _ in 0..steps {
             let d = self.at(p);
             if d.abs() < e * 0.01 { break }
             let g = self.slope(p, e);
