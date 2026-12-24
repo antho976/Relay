@@ -25,6 +25,8 @@ type Kw<'v> = SmallMap<String, Value<'v>>;
 pub struct KitValue {
     #[allocative(skip)]
     pub parts: Vec<(&'static str, Shape)>,
+    /// What it is called on a body it hangs from, plumb and free to turn.
+    pub plumb: Option<&'static str>,
 }
 starlark_simple_value!(KitValue);
 
@@ -37,6 +39,19 @@ impl std::fmt::Display for KitValue {
 impl KitValue {
     pub fn names(&self) -> String {
         self.parts.iter().map(|p| p.0).collect::<Vec<_>>().join(", ")
+    }
+
+    /// What each of its parts is to be of: as it calls it, or as `mats=` says.
+    pub(crate) fn named(&self, b: &Bound) -> anyhow::Result<Vec<String>> {
+        let mut names: Vec<String> = self.parts.iter().map(|p| p.0.to_string()).collect();
+        let Some(v) = b.get("mats") else { return Ok(names) };
+        let d = starlark::values::dict::DictRef::from_value(v).ok_or_else(|| anyhow::anyhow!("add() `mats` of a kit should be a dict from its own names ({}) to yours, not {v}", self.names()))?;
+        for (from, to) in d.iter() {
+            let (from, to) = (from.unpack_str().unwrap_or_default(), to.unpack_str().ok_or_else(|| anyhow::anyhow!("add() `mats`: a material's name is text"))?);
+            let i = self.parts.iter().position(|p| p.0 == from).ok_or_else(|| anyhow::anyhow!("add() `mats`: it has no {from:?}; it is of {}", self.names()))?;
+            names[i] = to.to_string();
+        }
+        Ok(names)
     }
 }
 
@@ -68,15 +83,7 @@ pub fn added<'v>(this: Value<'v>, args: &[Value<'v>], kwargs: &Kw<'v>, eval: &mu
     let Some(k) = first.downcast_ref::<KitValue>() else { return Ok(false) };
     let b = bind("add", &["shape", "mats", "at", "rot", "m", "wear_all", "offset", "uvscale"], 1, args, kwargs)?;
     let xf = b.place(eval.heap())?;
-    let mut names: Vec<String> = k.parts.iter().map(|p| p.0.to_string()).collect();
-    if let Some(v) = b.get("mats") {
-        let d = starlark::values::dict::DictRef::from_value(v).ok_or_else(|| anyhow::anyhow!("add() `mats` of a kit should be a dict from its own names ({}) to yours, not {v}", k.names()))?;
-        for (from, to) in d.iter() {
-            let (from, to) = (from.unpack_str().unwrap_or_default(), to.unpack_str().ok_or_else(|| anyhow::anyhow!("add() `mats`: a material's name is text"))?);
-            let i = k.parts.iter().position(|p| p.0 == from).ok_or_else(|| anyhow::anyhow!("add() `mats`: it has no {from:?}; it is of {}", k.names()))?;
-            names[i] = to.to_string();
-        }
-    }
+    let names = k.named(&b)?;
     for ((_, shape), mat) in k.parts.iter().zip(names) {
         add_part(this, &b, shape.clone(), mat, xf, crate::model::uv_of(shape), eval)?;
     }
@@ -101,7 +108,7 @@ fn building(what: &str, kind: String, size: [f64; 3], open: Vec<[f64; 4]>, round
 
 /// Its parts in order, each of the material named.
 fn kit(what: Kind, names: &[&'static str]) -> KitValue {
-    KitValue { parts: names.iter().enumerate().map(|(i, n)| (*n, shape(what.clone(), i as u8))).collect() }
+    KitValue { parts: names.iter().enumerate().map(|(i, n)| (*n, shape(what.clone(), i as u8))).collect(), plumb: None }
 }
 
 fn above(b: &Bound, name: &str, usual: f64) -> anyhow::Result<f64> {

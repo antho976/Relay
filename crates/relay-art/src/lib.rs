@@ -11,6 +11,7 @@ pub mod daemon;
 pub mod effect;
 pub mod engine;
 pub mod finish;
+pub mod forge;
 pub mod fluid;
 pub mod fx;
 pub mod gltf;
@@ -46,6 +47,7 @@ mod star_plate;
 mod star_fitted;
 pub mod hide;
 mod star_flesh;
+mod star_forge;
 mod star_groom;
 mod star_human;
 mod star_lines;
@@ -93,6 +95,7 @@ fn globals() -> starlark::environment::Globals {
         .with_namespace("tex", |b| { star_tex::tex(b); star_cover::covers(b) })
         .with_namespace("cloth", |b: &mut GlobalsBuilder| { star_cloth::cloth_calls(b); star_sew::sew_calls(b) })
         .with_namespace("physics", star_physics::physics)
+        .with_namespace("forge", star_forge::forges)
         .build()
 }
 
@@ -128,9 +131,18 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
     // Leaves nothing is said of are leaves all the same.
     for a in &recipe.assets {
         for p in a.parts.iter().filter(|p| !a.texture.as_ref().is_some_and(|t| t.mats.iter().any(|m| m.0 == p.mat))) {
-            let Some(like) = world::leafy(&p.shape) else { continue };
+            let Some(like) = world::leafy(&p.shape).or_else(|| forge::like(&p.shape)) else { continue };
             if stuffs.iter().any(|s| s.name == p.mat) || recipe.tiles.iter().any(|t| t.name.ends_with(&p.mat)) { continue }
             stuffs.extend(tex::stuff::Stuff::like(like).map(|s| tex::stuff::Stuff { name: p.mat.clone(), span: p.span.clone(), ..s }));
+        }
+    }
+    // So is what a scabbard or the straps of armour are of.
+    for f in &recipe.figures {
+        let told = |n: &str| f.texture.as_ref().is_some_and(|t| t.mats.iter().any(|m| m.0 == n));
+        let own = f.parts.iter().filter_map(|p| Some((&p.part.mat, forge::like(&p.part.shape)?, &p.part.span))).chain(f.plates.iter().filter_map(|p| Some((&p.straps.as_ref()?.mat, "leather", &p.span))));
+        for (mat, like, span) in own {
+            if told(mat) || stuffs.iter().any(|s| s.name == *mat) || recipe.tiles.iter().any(|t| t.name.ends_with(mat.as_str())) { continue }
+            stuffs.extend(tex::stuff::Stuff::like(like).map(|s| tex::stuff::Stuff { name: mat.clone(), span: span.clone(), ..s }));
         }
     }
     let covered: Vec<String> = recipe.covers.iter().map(|c| c.name.clone()).collect();

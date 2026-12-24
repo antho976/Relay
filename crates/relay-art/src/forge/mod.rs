@@ -1,0 +1,82 @@
+//! Hard things made as they are made: sheet metal, blades, helmets, and what joins one part to another
+//! (docs/ART.md, "Hard things").
+
+pub mod blade;
+pub mod helm;
+pub mod join;
+pub mod loft;
+pub mod sheet;
+
+use crate::recipe::{Shape, Solid};
+use relay_mesh::Mesh;
+use serde::Serialize;
+
+/// Something of several stuffs.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Thing {
+    Sword(Box<blade::Sword>),
+    Scabbard(Box<blade::Scabbard>),
+}
+
+/// The part of it that is of one stuff.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Forged {
+    pub what: Thing,
+    pub part: u8,
+}
+
+impl Thing {
+    fn skins(&self) -> Vec<(&'static str, loft::Skin)> {
+        const SWORD: [&str; 5] = ["Blade", "Steel", "Grip", "Wire", "Brass"];
+        match self {
+            Thing::Sword(s) => SWORD.into_iter().zip(s.parts()).collect(),
+            Thing::Scabbard(s) => {
+                let mut all: Vec<(&'static str, loft::Skin)> = Vec::new();
+                for (n, k) in ["Scabbard", "Brass", "Strap", "Thread"].into_iter().chain(SWORD).zip(s.parts()) {
+                    // One stuff, one part.
+                    match all.iter_mut().find(|a| a.0 == n) { Some(a) => a.1.add(&k, |p| p), None => all.push((n, k)) }
+                }
+                all
+            }
+        }
+    }
+
+    /// Its stuffs, those there is anything of, each by its number.
+    pub fn mats(&self) -> Vec<(u8, &'static str)> {
+        let wire = |s: &blade::Sword| s.wrap == "wire";
+        let all: &[&'static str] = match self { Thing::Sword(_) => &["Blade", "Steel", "Grip", "Wire", "Brass"], Thing::Scabbard(_) => &["Scabbard", "Brass", "Strap", "Thread", "Blade", "Steel", "Grip", "Wire"] };
+        let there = |n: &str| match self {
+            Thing::Sword(s) => n != "Wire" || wire(s),
+            Thing::Scabbard(c) => match n { "Strap" => c.hang != "none", "Thread" => c.hang == "hanger", "Blade" | "Steel" | "Grip" => c.holds, "Wire" => c.holds && wire(&c.sword), _ => true },
+        };
+        all.iter().enumerate().filter(|(_, n)| there(n)).map(|(i, n)| (i as u8, *n)).collect()
+    }
+
+    /// What it is called where it hangs from a belt; none if it does not.
+    pub fn hangs(&self) -> Option<&'static str> { matches!(self, Thing::Scabbard(c) if c.hang != "none").then_some("scabbard") }
+}
+
+pub fn make(f: &Forged) -> Result<Mesh, String> {
+    let m = f.what.skins().into_iter().nth(f.part as usize).ok_or("no such part")?.1;
+    if m.is_empty() { return Err("there is nothing of it in that stuff".into()) }
+    Ok(m.mesh())
+}
+
+/// What a shape is a part of, when it is one of these.
+pub fn of(s: &Shape) -> Option<&Thing> { forged(s).map(|f| &f.what) }
+
+fn forged(s: &Shape) -> Option<&Forged> {
+    let Shape::Solid(s) = s else { return None };
+    match &**s {
+        Solid::Model(o) => match &**o { crate::model::Op::Forged(f) => Some(f), _ => None },
+        Solid::Moved { of, .. } => forged(of),
+        _ => None,
+    }
+}
+
+/// What a part of one is like when its recipe says nothing of its stuff.
+pub fn like(s: &Shape) -> Option<&'static str> {
+    let f = forged(s)?;
+    Some(match f.what.mats().iter().find(|m| m.0 == f.part)?.1 { "Blade" | "Steel" => "steel", "Brass" | "Wire" => "brass", "Thread" => "linen", _ => "leather" })
+}
