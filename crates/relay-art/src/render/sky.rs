@@ -181,6 +181,10 @@ fn each(f: impl Fn(usize) -> f32) -> V3 {
     std::array::from_fn(f)
 }
 
+fn times(a: V3, b: V3) -> V3 {
+    each(|c| a[c] * b[c])
+}
+
 fn lum(c: V3) -> f32 {
     c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722
 }
@@ -865,11 +869,20 @@ impl Weather {
         mul(self.sun, if self.moon { 2.2 } else { 40. })
     }
 
+    /// What an eye makes of the light of a low sun on what stands in it: it is used to the red of it, and finds snow rose
+    /// where a film would have it dark red. The sky itself keeps its colours.
+    fn used(&self) -> V3 {
+        let whole = add(mul(self.shade, PI), mul(self.sun, self.way[2].max(0.)));
+        let l = lum(whole);
+        let to = each(|c| (l / whole[c].max(1e-6)).powf(0.6 * self.low));
+        mul(to, l / lum(times(whole, to)).max(1e-6) * (1. + 0.6 * self.low))
+    }
+
     /// Its sun, for a picture to be lit by.
     pub fn light(&self) -> Light {
         // Through cloud its light comes from all of it.
         let hid = self.hid();
-        let mut l = Light::sun(self.way, 0.6 + 6. * hid, mul(self.sun, 1. - hid));
+        let mut l = Light::sun(self.way, 0.6 + 6. * hid, times(mul(self.sun, 1. - hid), self.used()));
         l.seen = false;
         l
     }
@@ -882,7 +895,8 @@ impl Weather {
 
     /// All round, for light: `wide` across.
     pub fn world(&self, wide: usize) -> World {
-        World::of(wide, wide / 2, self.round(wide, false))
+        let used = self.used();
+        World::of(wide, wide / 2, self.round(wide, false).into_iter().map(|c| times(c, used)).collect())
     }
 
     /// The same as a picture, the middle column +Y.
@@ -1049,6 +1063,11 @@ mod tests {
         let sun = |h: f32| Weather::new(&SkyAsk { sun: [0., h], clouds: 0., ..SkyAsk::read(&serde_json::json!("clear")).unwrap() });
         let (low, high) = (sun(3.), sun(60.));
         assert!(low.sun[0] / low.sun[2] > 3. && high.sun[0] / high.sun[2] < 1.4, "{:?} {:?}", low.sun, high.sun);
+        // What stands in it is seen by an eye used to it: white is rose there, and as it was under a high sun.
+        let on = |w: &Weather| { let c = add(mul(w.shade, PI), mul(w.sun, w.way[2])); (c, times(c, w.used())) };
+        let (film, eye) = on(&low);
+        assert!(film[0] / film[1] > 1.3 && eye[0] / eye[1] < film[0] / film[1] * 0.85 && lum(eye) > lum(film), "{film:?} {eye:?}");
+        assert_eq!(on(&high).0, on(&high).1);
         // Blue overhead, brighter at its foot.
         let up = high.open([0., 0., 1.]);
         assert!(up[2] > up[0] * 2., "{up:?}");
