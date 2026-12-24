@@ -194,12 +194,12 @@ pub fn cushion(s: &mut Shell, f: &Frame, size: P, k: f64, n: usize) {
     };
     // Angles closer where it is bent more.
     let even = |t: f64, m: f64| { let x = t * m; let (i, r) = (x.floor(), x.fract()); (i + 0.5 + 0.5 * (2. * r - 1.).signum() * (2. * r - 1.).abs().powf(0.75)) / m };
-    s.grid(&|u, v| at(even(u, 4.), v), n, n / 2, true);
+    s.grid(&|u, v| at(even(u, 4.), v), n, n * 3 / 4, true);
 }
 
 /// A seat that looks to -y, its cushion's middle at a frame's origin.
 pub fn seat(b: &mut Rig, bone: &str, f: &Frame, w: f64, bucket: bool) {
-    let (n, k) = (b.sides(24, 8), b.sides(16, 8));
+    let (n, k) = (b.sides(24, 8), b.sides(12, 8));
     let s = b.on(bone, M::Seat);
     let low = f.move_([0., 0.02, 0.]).turn(0, -6.);
     cushion(s, &low, [w * 0.72, 0.50, 0.15], 4., n);

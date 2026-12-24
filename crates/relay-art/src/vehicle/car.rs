@@ -427,6 +427,7 @@ pub fn hatchback(b: &mut Rig) {
     plate(b, c, mad(body.hull([0., row(0.485)]), [0., -1., 0.], 0.004), way(&hull, [0., row(0.485)]), 1.);
     // ---- under it, in it, and what it rolls on
     cabin(b, &Room { front: -0.92, wide: 0.70, floor: 0.27, dash: 0.905, seats: vec![(0.36, -0.02, true), (0.36, 0.84, false)], bench: true, back: 1.55, drive: 0.36 });
+    shelf(b, &|x| house([x * body.glass.col(2.60), body.glass.row(0.05)]), -0.92, 0.905);
     under(b, 0.21, &[-2.0, 2.0], 0.62);
     motor(b, [-1.93, -1.02], [0.34, 0.70], 0.52);
     let w = Wheel { r: HATCH_R, wide: 0.215, rim: 0.225, tread: Tread::Road, kind: Rim::Alloy, disc: 0.152 };
@@ -513,6 +514,13 @@ pub fn under(b: &mut Rig, z: f64, y: &[f64; 2], w: f64) {
     s.block(&Frame::HERE, [-0.24, y[0] + 0.45, z - 0.045], [0.24, y[0] + 0.90, z + 0.05], 0.04);
     s.tube(&curve(&[[0.12, y[0] + 0.8, z - 0.03], [0.08, -0.4, z - 0.045], [0.10, 0.6, z - 0.045], [0.30, y[1] - 0.9, z - 0.03], [0.50, y[1] - 0.3, z + 0.03]], 5), &|_| 0.028, 8);
     s.block(&Frame::HERE, [0.02, 0.1, z - 0.085], [0.20, 0.62, z - 0.01], 0.03);
+}
+
+/// The top of the dash, on to the foot of the screen (`foot`, from side to side as -1 to 1).
+fn shelf(b: &mut Rig, foot: &dyn Fn(f64) -> P, y: f64, z: f64) {
+    let at = |u: f64, v: f64| { let p = foot(1. - 2. * u); lerp([p[0] * 0.99, p[1] - 0.01, p[2] - 0.012], [p[0] * 0.98, y + 0.03, z - 0.040], v) };
+    let n = b.sides(16, 6);
+    b.on("chassis", M::Cabin).grid(&at, n, 2, true);
 }
 
 /// What is under the bonnet: an engine with its belts and pipes, a radiator, a battery, bottles. `y` from the radiator to the wall.
@@ -763,6 +771,7 @@ pub fn pickup(b: &mut Rig) {
     mouth(b, c, &Frame::along([-0.62, y + 0.05, 0.40], [-0.2, 1., -0.1], [1., 0., 0.]), 0.036, 0.20);
     // ---- in it, under it
     cabin(b, &Room { front: -1.03, wide: 0.76, floor: 0.50, dash: 1.115, seats: vec![(0.40, -0.10, true), (0.40, 0.66, false)], bench: true, back: 1.05, drive: 0.40 });
+    shelf(b, &|x| house([x * body.glass.col(2.60), body.glass.row(0.05)]), -1.03, 1.115);
     under(b, 0.40, &[-2.4, 2.55], 0.60);
     motor(b, [-2.34, -1.16], [0.56, 1.06], 0.55);
     let w = Wheel { r: TALL_R, wide: 0.265, rim: 0.222, tread: Tread::Rough, kind: Rim::Steel, disc: 0.160 };

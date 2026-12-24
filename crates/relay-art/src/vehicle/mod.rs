@@ -107,9 +107,13 @@ pub fn make(p: &Piece) -> Result<Mesh, String> {
     if part.2.t.is_empty() { return Err("there is nothing of it in that stuff".into()) }
     let m = part.2.mesh();
     let n = part.2.t.len();
-    if b.share > 0.97 || n < 40 { return Ok(m) }
     // Little things keep all they have: there is nothing in them to spare.
-    Ok(crate::solid::fewer(&m, ((n as f64 * b.share) as usize).max(24), 0.).unwrap_or(m))
+    let mut m = if b.share > 0.97 || n < 40 { m } else { crate::solid::fewer(&m, ((n as f64 * b.share) as usize).max(24), 0.).unwrap_or(m) };
+    // Points at one place are joined when a model is finished, and what is joined cannot move apart:
+    // what hangs on each bone stands a few thousandths of a millimetre from the rest.
+    let bone = b.parts.iter().position(|q| q.0 == part.0).unwrap_or(0) as f32;
+    m.positions.iter_mut().for_each(|p| { p[0] += bone * 4e-6; p[1] += bone * 3e-6 });
+    Ok(m)
 }
 
 /// What a shape is a part of, when it is one of a vehicle.
