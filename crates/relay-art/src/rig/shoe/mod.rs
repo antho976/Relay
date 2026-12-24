@@ -553,7 +553,8 @@ impl Over for Shoe {
         let Some(d) = self.below(p).filter(|d| !self.open && *d > -0.008 * k) else { return p };
         let mut q = self.foot.local(p);
         let s = ease((d + 0.008 * k) / (0.009 * k));
-        let over = self.last.f(q) + (self.thick + 0.0008 * k) * s;
+        // Leather is as thick on a giant, whose skin has larger faces: they need more room beside it.
+        let over = self.last.f(q) + (self.thick + 0.0008 * k + 0.0016 * (k - 1.3).max(0.)) * s;
         if over <= 0. { return p }
         let (_, n) = self.last.on(q);
         q = sub(q, mul(n, over * s));
