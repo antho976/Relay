@@ -233,7 +233,7 @@ return float4((X.C * k.r + X.M * k.g + X.E * k.b + blue * k.a) * Glow * soft, (1
 FX_SMOKE = """float2 p = (UV - 0.5) * 2; float r = length(p), age = More.x;
 float2 o = float2(Luck * 7.3, Luck * 3.1);
 float n = X.Of(Texture2DSample(Flow, FlowSampler, UV * 0.16 + o + float2(0, Clock * 0.03)).r), m = X.Of(Texture2DSample(Flow, FlowSampler, UV * 0.31 - o + float2(Clock * 0.02, 0)).g);
-float a = saturate(1 - X.S(0.25, 1, r + 0.3 * n + 0.16 * m)) * X.S(0, 0.2, age) * pow(1 - age, 1.3) * saturate(More.y * 0.5) * saturate((Behind - Ahead) / 10);
+float a = saturate(1 - X.S(0.25, 1, r + 0.3 * n + 0.16 * m)) * X.S(0, 0.2, age) * pow(1 - age, 1.3) * saturate(More.y * 0.5) * saturate((Behind - Ahead) / 10) * saturate((1 - r) * 4);
 return float4((0.11 + X.M * 0.3 * pow(1 - age, 6)) * a, a);"""
 
 # The cloud of an explosion, a film of 64 pictures that go by quickly at first: how lit it is, its own light hot and warm,
@@ -251,7 +251,7 @@ FX_BLAST_FIRE = FX_BOOM + "return fire;"
 FX_PUFF = """float2 p = (UV - 0.5) * 2, o = float2(Luck * 7.3, Luck * 3.1); float r = length(p);
 float n = X.Of(Texture2DSample(Flow, FlowSampler, UV * 0.13 + o).r), m = X.Of(Texture2DSample(Flow, FlowSampler, UV * 0.29 - o + float2(Clock * 0.02, 0)).g);
 float a = saturate(1 - X.S(0.2, 1, r + (0.28 * n + 0.16 * m) * (0.4 + More.x)));
-return float4(Main.rgb * (0.75 + 0.35 * saturate(0.5 - p.y * 0.5 + 0.3 * n)), a * Main.a * saturate((Behind - Ahead) / 10));"""
+return float4(Main.rgb * (0.75 + 0.35 * saturate(0.5 - p.y * 0.5 + 0.3 * n)), a * Main.a * saturate((Behind - Ahead) / 10) * saturate((1 - r) * 4));"""
 
 # Over the skin and clothes of a body, as the Overlay Material of the mesh: flame that climbs what faces aside.
 FX_AURA = """float t = Clock * Speed, rim = 1 - saturate(abs(dot(Normal, normalize(Eye))));

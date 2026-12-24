@@ -461,7 +461,7 @@ class Effect(object):
             e.frame(("Particles.Position", "place", "Particles.Position + (Particles.Velocity + User.Wind + float3(sin(Particles.Age * 1.7 + Particles.Luck * 40), cos(Particles.Age * 1.3 + Particles.Way.x * 9), 0) * %s * 0.25 * Particles.Age) * Engine.DeltaTime" % size),
                     ("Particles.SpriteSize", "two", "float2(1, 1) * %s * lerp(%g, %g, Particles.NormalizedAge)" % (size, 0.6 + f["base"] * 1.5 if torn else 0.16, 3.2 if torn else 1.6)), *(FX_COLORS + [fx_edge(), fx_more("Particles.NormalizedAge", f["smoke"], 0, 0)]))
             e.draw("Sprite", Material=self.looks["Smoke"], FacingMode="FaceCamera", Alignment="Unaligned")
-        self.lamp("Lamp", [FX_LUCK], [[("Particles.Position", "place", FX_OWNER + " + float3(0, 0, 0.45) * " + size)]], self.lit("%s * %s" % (size, size), self.cm ** 2),
+        self.lamp("Lamp", [FX_LUCK], [[("Particles.Position", "place", FX_OWNER + " + float3(0, 0, 0.6) * " + size)]], self.lit("%s * %s" % (size, size), self.cm ** 2),
                   flicker="1 + %g * (0.5 * sin(Engine.Time * 14.4 + Particles.Luck * 40) + 0.35 * sin(Engine.Time * 32 + Particles.Luck * 70) + 0.3 * sin(Engine.Time * 52) * sin(Engine.Time * 4.4 + Particles.Luck * 9))" % (f["flicker"] * f["wild"]))
 
 

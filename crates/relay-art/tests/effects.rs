@@ -74,8 +74,8 @@ fn one(kind: &str) -> Value {
     };
     e.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
     let mut v = json!({"light": "none", "background": "#000000", "effects": [e]});
-    if ["leaves", "petals", "feathers", "ash", "snow", "rain", "dust", "splash", "water"].contains(&kind) {
-        // They are lit and give no light.
+    if ["leaves", "petals", "feathers", "ash", "snow", "rain", "dust", "splash", "water", "explosion"].contains(&kind) {
+        // They are lit and give no light, and so is the smoke that is left of what burst.
         v["light"] = json!("studio");
     }
     if matches!(kind, "trail" | "aura") {
