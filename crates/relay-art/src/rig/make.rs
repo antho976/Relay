@@ -697,6 +697,9 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         }
         // ---- what garments cover
         let mut covered = vec![false; f.mesh.faces() + m.faces()];
+        // Which way the skin and what is on it face, the same for each that covers them.
+        let faced = |f: &Mesh, m: &Mesh| [super::smooth_normals(f), super::smooth_normals(m)];
+        let sewn_on = (first..worn.len()).any(|k| worn[k].is_some() && r.parts[k - first].hide).then(|| faced(&f.mesh, &m));
         for (i, _) in r.parts.iter().enumerate().filter(|(_, w)| w.hide) {
             let k = (first + i) as u32;
             if let Some(sewn) = &worn[k as usize] {
@@ -708,8 +711,9 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                 let of: Vec<[u32; 3]> = m.tris().enumerate().filter(|(t, _)| part[*t] == k).map(|(_, v)| v).collect();
                 let tree = relay_mesh::bvh::Bvh::new(of.iter().map(|t| t.map(|v| m.positions[v as usize])).collect());
                 let at = f.mesh.faces();
-                self::under(&f.mesh, &tree, &sewn.edges, &|_| Some(false)).into_iter().enumerate().filter(|(_, c)| *c).for_each(|(t, _)| covered[t] = !kept(&f.mesh, t));
-                self::under(&m, &tree, &sewn.edges, &|t| (part[t] < k && !on_top(part[t] as usize, k as usize)).then(|| worn[part[t] as usize].is_some())).into_iter().enumerate().filter(|(_, c)| *c).for_each(|(t, _)| covered[at + t] = !kept(&m, t));
+                let [skin_n, worn_n] = sewn_on.as_ref().expect("a garment that hides");
+                self::under(&f.mesh, skin_n, &tree, &sewn.edges, &|_| Some(false)).into_iter().enumerate().filter(|(_, c)| *c).for_each(|(t, _)| covered[t] = !kept(&f.mesh, t));
+                self::under(&m, worn_n, &tree, &sewn.edges, &|t| (part[t] < k && !on_top(part[t] as usize, k as usize)).then(|| worn[part[t] as usize].is_some())).into_iter().enumerate().filter(|(_, c)| *c).for_each(|(t, _)| covered[at + t] = !kept(&m, t));
             }
         }
         // What a closed solid holds, the head in a helmet: skin and clothes, not what is laid on it.
@@ -760,13 +764,15 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             (0..m.faces()).filter(|t| goes(part[*t] as usize) && inside(&m, *t)).for_each(|t| covered[at + t] = true);
         }
         // And what plates do: the skin and the clothes under them, but nothing that swings, nor plates.
+        let plated = r.plates.iter().any(|p| p.hide).then(|| faced(&f.mesh, &m));
         for (i, (_, made)) in plates.iter().enumerate().filter(|(i, _)| r.plates[*i].hide) {
+            let [skin_n, worn_n] = plated.as_ref().expect("a plate that hides");
             let k = (base + i) as u32;
             let tree = relay_mesh::bvh::Bvh::new(m.tris().enumerate().filter(|(t, _)| part[*t] == k && side[*t] == 0).map(|(_, v)| v.map(|v| m.positions[v as usize])).collect());
             let at = f.mesh.faces();
             let below = |p: usize| !(base..first).contains(&p) && fit(p).is_none() && (p < base || worn[p].is_some() && swings(p).is_none() && on_top(k as usize, p));
-            self::under(&f.mesh, &tree, &made.rim, &|_| Some(false)).into_iter().enumerate().filter(|(_, c)| *c).for_each(|(t, _)| covered[t] = true);
-            self::under(&m, &tree, &made.rim, &|t| below(part[t] as usize).then(|| worn[part[t] as usize].is_some())).into_iter().enumerate().filter(|(_, c)| *c).for_each(|(t, _)| covered[at + t] = true);
+            self::under(&f.mesh, skin_n, &tree, &made.rim, &|_| Some(false)).into_iter().enumerate().filter(|(_, c)| *c).for_each(|(t, _)| covered[t] = true);
+            self::under(&m, worn_n, &tree, &made.rim, &|t| below(part[t] as usize).then(|| worn[part[t] as usize].is_some())).into_iter().enumerate().filter(|(_, c)| *c).for_each(|(t, _)| covered[at + t] = true);
         }
         if let Some(w) = &person {
             w.finish(&mut m, &part);
@@ -932,7 +938,7 @@ pub(super) fn closed(cloth: &relay_mesh::bvh::Bvh, p: V3, out: V3, k: f32) -> bo
 /// Which faces a garment covers for good: straight out from each of their points, and from those
 /// round them, there is cloth near, well in from its edges. `both` gives none for faces that
 /// are not under it, and whether it may be on either side of them, as it is of another garment's.
-fn under(m: &Mesh, cloth: &relay_mesh::bvh::Bvh, edges: &[V3], both: &dyn Fn(usize) -> Option<bool>) -> Vec<bool> {
+fn under(m: &Mesh, normal: &[V3], cloth: &relay_mesh::bvh::Bvh, edges: &[V3], both: &dyn Fn(usize) -> Option<bool>) -> Vec<bool> {
     use rayon::prelude::*;
     const DEEP: f32 = 0.05;
     const RIM: f32 = 0.03;
@@ -940,7 +946,6 @@ fn under(m: &Mesh, cloth: &relay_mesh::bvh::Bvh, edges: &[V3], both: &dyn Fn(usi
     const SEEN: f32 = 1.8;
     let mut may = vec![None; m.vertices()];
     (0..m.faces()).for_each(|t| m.face_verts(t).iter().for_each(|v| may[*v as usize] = both(t)));
-    let normal = super::smooth_normals(m);
     let rim = relay_mesh::bvh::Bvh::new(edges.iter().map(|p| [*p; 3]).collect());
     let hit: Vec<bool> = m.positions.par_iter().enumerate().with_min_len(256).map(|(v, p)| {
         let Some(both) = may[v] else { return false };
