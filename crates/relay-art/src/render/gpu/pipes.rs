@@ -197,8 +197,9 @@ impl Pipes {
         self.made.lock().unwrap_or_else(|e| e.into_inner()).entry((pipe, with)).or_insert_with(|| self.make(pipe, with)).clone()
     }
 
-    /// Makes those of these that are not made yet, all at once.
-    pub fn ready(&self, all: &[Pipe], with: With) {
+    /// Makes those of these that are not made yet, all at once; how long that took.
+    pub fn ready(&self, all: &[Pipe], with: With) -> std::time::Duration {
+        let begun = std::time::Instant::now();
         let mut made = self.made.lock().unwrap_or_else(|e| e.into_inner());
         let new: Vec<(Pipe, With)> = all.iter().map(|p| (*p, Pipes::alike(*p, with))).filter(|k| !made.contains_key(k)).collect();
         let new: Vec<_> = std::thread::scope(|s| new.iter().map(|k| (*k, s.spawn(|| self.make(k.0, k.1)))).collect::<Vec<_>>().into_iter().filter_map(|(k, t)| Some((k, t.join().ok()?))).collect());
@@ -206,6 +207,7 @@ impl Pipes {
             super::card::close_at_end();
         }
         made.extend(new);
+        begun.elapsed()
     }
 
     /// Keeps what was made for the next run of the program.

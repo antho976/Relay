@@ -357,7 +357,9 @@ fn drawn(card: &mut Card, job: &Job, on_card: &mut super::load::Loaded, mut s: S
     ] {
         needs.extend(some.iter().filter(|_| yes));
     }
-    card.pipes.ready(&needs, with);
+    // Shaders are made once and kept: a picture that is given a second does not lose it to them.
+    let made = card.pipes.ready(&needs, with);
+    let end = shot.until.map(|u| u + made);
     let mut run = Run { card, scene, film, films, cleans, counts, with, flying: VecDeque::new(), last: Instant::now() };
 
     if let Some(b) = &boxes {
@@ -403,7 +405,7 @@ fn drawn(card: &mut Card, job: &Job, on_card: &mut super::load::Loaded, mut s: S
             if c[4] > 0 || c[5] > patches / 2 {
                 return Ok(None);
             }
-            if shot.until.is_some_and(|u| Instant::now() >= u) {
+            if end.is_some_and(|u| Instant::now() >= u) {
                 break;
             }
         }
@@ -418,7 +420,7 @@ fn drawn(card: &mut Card, job: &Job, on_card: &mut super::load::Loaded, mut s: S
         let (a, b) = (from.saturating_sub(margin), (to + margin).min(h));
         (s.band_top, s.band_rows) = (a, b - a);
         run.card.queue.write_buffer(&setup, 0, bytemuck::bytes_of(&s));
-        let until = shot.until.map(|u| {
+        let until = end.map(|u| {
             let now = Instant::now();
             now + u.saturating_duration_since(now).mul_f64((to - from) as f64 / (h - from) as f64)
         });
