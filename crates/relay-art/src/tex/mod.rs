@@ -101,6 +101,13 @@ pub struct Mat {
     pub layers: Vec<Layer>,
 }
 
+impl Mat {
+    /// What colour it is, more or less: that of its first coat.
+    pub fn tone(&self) -> Option<Rgb> {
+        self.layers.iter().find_map(|l| l.color.as_ref()).map(|c| match c { Paint::One(c) => *c, Paint::Ramp(_, c) => c[c.len() / 2] })
+    }
+}
+
 /// Which way green points in the normal map written as a file: down for Unreal, up for Godot.
 /// Inside a `.glb` it is always up, as glTF has it; both engines read that right.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

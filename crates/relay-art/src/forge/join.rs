@@ -32,15 +32,15 @@ pub fn stitches(t: &mut Skin, line: &[V3], up: &[V3], every: f32, r: f32) {
     let on = |x: f32| -> (V3, V3) { let k = far.partition_point(|f| *f <= x).clamp(1, line.len() - 1); let u = ((x - far[k - 1]) / (far[k] - far[k - 1]).max(1e-9)).clamp(0., 1.); (lerp(line[k - 1], line[k], u), unit(lerp(up[k - 1], up[k], u))) };
     for i in 0..n {
         let (a, b) = ((i as f32 + 0.16) * long / n as f32, (i as f32 + 0.84) * long / n as f32);
-        let rings: Vec<Vec<V3>> = (0..=4).map(|j| {
-            let u = j as f32 / 4.;
+        let rings: Vec<Vec<V3>> = (0..=3).map(|j| {
+            let u = j as f32 / 3.;
             let (p, o) = on(a + (b - a) * u);
             let (q, _) = on((a + (b - a) * u + 0.0005).min(long));
             let (p0, _) = on((a + (b - a) * u - 0.0005).max(0.));
             let w = unit(sub(q, p0));
             let s = cross(o, w);
             let c = add(p, mul(o, r * (1.6 * (PI * u).sin() - 0.75)));
-            (0..5).map(|k| { let (s0, c0) = (k as f32 / 5. * TAU).sin_cos(); add(c, add(mul(s, c0 * r), mul(o, s0 * r))) }).collect()
+            (0..4).map(|k| { let (s0, c0) = (k as f32 / 4. * TAU).sin_cos(); add(c, add(mul(s, c0 * r), mul(o, s0 * r))) }).collect()
         }).collect();
         t.rings(&rings, true, false, Edge::Smooth);
     }

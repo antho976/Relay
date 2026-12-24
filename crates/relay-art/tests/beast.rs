@@ -24,8 +24,9 @@ fn closed(m: &relay_mesh::Mesh) -> Vec<(u32, f32)> {
     let mut of: Vec<u32> = (0..m.positions.len() as u32).collect();
     fn top(of: &mut [u32], mut v: u32) -> u32 { while of[v as usize] != v { of[v as usize] = of[of[v as usize] as usize]; v = of[v as usize] } v }
     for t in m.tris() { for v in &t[1..] { let (a, b) = (top(&mut of, t[0]), top(&mut of, *v)); of[a.max(b) as usize] = a.min(b) } }
-    type Edges = std::collections::BTreeMap<(u32, u32), i32>;
-    let mut parts: std::collections::BTreeMap<u32, (u32, f32, Edges)> = Default::default();
+    // Its material, its room, and how often each of its edges is gone along one way more than the other.
+    type Part = (u32, f32, std::collections::BTreeMap<(u32, u32), i32>);
+    let mut parts: std::collections::BTreeMap<u32, Part> = Default::default();
     for (t, mat) in m.tris().zip(m.u32s("mat").unwrap()) {
         let p = parts.entry(top(&mut of, t[0])).or_insert((*mat, 0., Default::default()));
         let [a, b, c] = t.map(|v| m.positions[v as usize]);

@@ -255,6 +255,7 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   large as the body faces out for, and rays keep its throat inside. Each tooth, horn and eyeball goes with
   one place of the skin, so it never bends. `human(without=)` leaves out head, arms or trunk with their
   bones. A clip that needs what is not there (a hand to wave) says so.
+- **Hair is strands** (below), but where a recipe says `solid=True` or the kind is toon: there each lock is a piece of mesh.
 - **Beasts ready made.** `f.beast("wolf")`, `"dog"`, `"cat"`, `"horse"`, `"deer"`, `"boar"`, `"bear"`, `"dragon"` (`rig/beast/`) is the same for four legs: bones, skin over an
   anatomy, a head with lids, lips, teeth and tongue, weights, face shapes. `kinds.rs` holds each kind's own proportions, all in heights at
   the withers: where the blade, elbow, wrist, stifle and hock sit, trunk and neck as rings, each leg's outline, the muscles that show, the
@@ -292,6 +293,40 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
 - **Checks.** One root at the origin, bones of both sides, sides that are named for the side they
   are on, points held by nothing or by a bone far away, more than four bones a point, size, feet on
   the floor, and which way it faces.
+
+### Hair
+
+```python
+f.hair("tousled", "#5b3a1e", beard=.4)                 # a cut, its colour; brows, lashes are there anyway
+f.hair("long", "#2f7f8c", length=.9, tip="#7ff0f0", wind=(4, 2, 0))
+f.groom("fur", "#6b5a48", on="Collar", length=.03)     # and brows, lashes, moustache, goatee, stubble, on any head
+```
+
+`groom/` grows it (`relay-art spec hair` lists what a call takes).
+
+- **Kept as guides.** `comb.rs` walks some hundred guides from the scalp, a step at a time: combed along the head by the cut, then
+  falling, or going with the wind, out of what lies under them (skin, clothes) and below what presses on them (a hat). A head of
+  90,000 strands is those guides and 40 bytes a strand: which three guides it goes by, its large and its small lock. Its points
+  are made when they are asked for, from the guides as they stand in a pose. All luck is from a strand's own number, so
+  the same words give the same hair on any number of threads.
+- **Grown by places of the face**, not by numbers of one skull: the hairline, the brow, the rims of the lids and the beard are asked of
+  the face `human()` made. On another body the head is read off the skin its `head` bone holds; there brows and beards need `lines=`.
+- **Drawn** (`render/hair.rs`) as round lines in a tree of their own. Light off a hair, through it and back round its inside
+  is Marschner's, as Chiang has it; what goes through many hairs is reckoned from how dense the hair is (Zinke's dual scattering)
+  and not followed, which is where the speed and the quiet come from. `"exact": true` in the tests follows it. A strand thinner than a fifth
+  of a pixel is drawn as fewer, thicker ones. Where a pixel is wider than 1.2 mm of a person, which is a whole figure in a picture of 1,000,
+  the strips of a game are drawn instead: there they look the same, and the graphics card, which knows no strands, can draw them.
+- **For a game** (`groom/cards.rs`, `sheet.rs`) small locks that lie together become one strip, a braid or a dread a tube; the most seen get
+  the most triangles. One picture a material holds real strands drawn flat: colour with alpha, normal, and (occlusion, roughness, which hair).
+  Under it lies a cap, the scalp with roots painted on it that thin out at the hairline. Each lod is cut anew from the same strands. Strips are in the
+  mesh like all else, so weights, face shapes, `.glb` and Unreal need nothing more.
+- **Moved** (`groom/sway.rs`): what hangs free of the head is gathered to at most 8 lines of 2 to 5 bones, and those swing in each clip as a
+  rope does (below, "Cloth that swings"), out of the body. Wind and water add waves with whole turns in the clip, so a loop still closes.
+- **In Unreal** the strips get `M_Art_Hair`, of the engine's hair shading: which way a hair runs, how light strays in it and how much comes
+  through. The colour picture keeps its share of alpha in its smaller copies, or hair thins out from afar.
+
+Weak: hair does not lie on hair as it swings, only on the body; strips show as strips where few of them stand alone in front of light;
+stubble is only painted in a game, as fine as the skin's picture allows.
 
 ## Shoes and gloves
 
@@ -383,15 +418,24 @@ f.plate("Guard_l", "Plate", along=["lowerarm_l", "hand_l"], over="lowerarm_l", h
 - **How a plate is made.** It stands round a line through some bones (or a point, as a helm does). Rays from outside find the skin, the
   clothes and the plates under it, all round and all along; a sheet is drawn taut over what they find, as stiff as `stiff` says, and put `out`
   metres off it, more where the skin slopes. So it spans hollows, as metal does. It gets an inner side, a rolled rim, rivets, a keel, flutes, lames.
-- **What it hangs on.** Each lame moves whole, by its own share between the bones of the first and the last: nothing bends. Skin and clothes well
-  under it are left out. What still comes through in a clip is the finding `poke`, with the plate's name: each covered point is put where it is to
+- **What it hangs on.** Each lame moves whole, by its own share between the bones of the first and the last: nothing bends. Lames that slide get a
+  bone each, whose turn is that share of the joint's (`rig/harness.rs`): mixing two bones' places would shrink and shear a plate. Faulds and tassets
+  hang: in every frame of every clip they fall plumb, then lift until they are clear of the thigh under them, with some weight to it. All of this is
+  written into the clips as they are made, so a game needs nothing but the bones. Skin and clothes well under a plate are left out. What still comes through in a clip is the finding `poke`, with the plate's name: each covered point is put where it is to
   its plate now and asked of the plate as it was made, so a suit of 60 plates costs one tree and not one for each pose.
 - **Order.** Clothes added before a plate are under it; cloth that falls on the figure afterwards lies on the plates.
+- **What closes it.** What is open at its side gets leather straps with a buckle, a keeper and rivets at both ends (`rig/strap.rs`): each is drawn
+  taut round the plates and the limb, as the hull of what rays find there. Bare hands and feet get gloves and shoes under gauntlets and sabatons.
+- **Helmets** (`forge/helm.rs`). `f.helmet("armet")` is made on this head of sheets that overlap: skull, bevor, visor with sights and breaths, neck
+  lames, each with its thickness, a turned edge and the shadow between them. The visor is on a bone "visor", so a clip opens it.
 
 Ornament is drawn, not tiled (`ornament/`, `tex/orn.rs`): `tex.engrave(...)` finds the panels of its material by itself, a plate by what its
 corners say of it, a flat face by its plane, a cloth by its piece, and draws for each: bands follow its edge, a medallion takes its roomiest place, and
 filigree grows into the rest as circles that touch, the largest first, each turning the other way from the one it grew from, with leaves and buds in the
-gaps. A panel that is the same on both sides gets a pattern that is. `solid.openwork(...)` is the same design as wires, joined into one piece.
+gaps. A panel that is the same on both sides gets a pattern that is. With no `fill=` it draws in ranks (`ornament/rank.rs`): a plate that has a
+good share of its material's surface and room for it gets one main motif in a field of its own (a drop, an ogee, a lozenge), the plates after it a
+small one, the rest only their borders, and between them stays plain metal. All of it is of one `family`, so a suit reads as one hand's work. `how=`
+says how it is done: etched and gilt on a dark ground, raised, cut, inlaid or pierced. `solid.openwork(...)` is the same design as wires, joined into one piece.
 
 Mounting (`rig/mount.rs`): `f.add(medal, "Gold", at="spine_04:.5@0")`, a place with degrees round its bone, puts a thing on the outermost of what is
 worn there. A grid of 25 by 25 looks down on the ground under it: the thing is turned to that ground's mean slope and stands on its highest point, or
@@ -405,6 +449,27 @@ thirty by name; `f.line(["spine_05@50", "pelvis@10"])` and `f.ring("calf_l:.3")`
 point is a place inside the body and the way out from it, so the same line is right on a thin body and a stout one. It is looked for on the material
 that asks for it and lies there under a cape or a plate; a ray that goes three times as far as the line's others has met something else, a chest
 from an arm, and the line is broken there. A line mostly without its material under it is said in the build's notes.
+
+## Hard things: blades, fittings, fasteners
+
+`forge.*` (`src/forge/`, `star_forge.rs`; `relay-art spec forge` is the whole API) makes what a smith makes the way it is made: by drawing sections
+along lines, with every corner of it laid out flat as it is drawn, so ornament and wear know where they are.
+
+- **Swords** (`blade.rs`). A blade is a section (diamond, fuller, hollow, lens, single) taken along its length, narrower and thinner as it goes, with a
+  ground facet that ends in an edge of a few tenths of a millimetre and a point where the facets meet. Guard, grip and pommel are separate: a wire
+  wrap starts and ends in a ferrule, leather is wound over cord, the tang is peened over the pommel.
+- **Scabbards** are made from the sword they are for, so it fits. On a figure one hangs from the belt by its own bone and is kept plumb in every clip.
+- **Fittings** (`fit.rs`). Hinges turn on a pin through knuckles that take turns; a hasp comes down over a staple, which a lock goes through.
+- **`forge.fasten(a, b, kind)`** (`fasten.rs`) holds one part to another. It finds the faces of `a` whose other side lies on `b` (rays through `a`), walks
+  round each outline a little in from its edge, puts one in every corner and shares the rest out evenly between, and drops those with nothing under
+  them. A weld follows the line where the surface of `a` leaves `b`: where the signed distance to `b` goes through nought over the triangles of `a`.
+  If the two do not touch, the error says how far apart they are.
+- **What a belt carries** (`carry.rs`). A pouch, a flask and a quiver have loops that go over the belt, and hang from it as a scabbard does.
+- **Gauges** (`gauge.rs`). A dial's lines, numbers and name, a knob's skirt and white line, a switch's plate: `scale=(from, to, every)` is all one says.
+  The print stands clear of the knob, whose size it is laid out by.
+- **Said when it is left out** (`loose.rs`): `unfastened` is a sheet of metal that lies on something larger with no nail, rivet, screw or small part near.
+- **Where it wears.** What a hand holds, a chape that drags and the lip of a hasp say so in a point layer (`mark:use`), which the ready materials wear
+  first; an edge in the shelter of something else wears last.
 
 ## Animation
 
@@ -879,7 +944,7 @@ B44, DWA, several parts and deep pictures are refused with what to save instead.
 Weak: haze, smoke and motes are not blurred by `shutter` (they are drawn as in the middle of it), and a way is
 made of 32 straight pieces at most: what goes all the way round in one frame, 500 px across, is about a pixel off its circle.
 
-Not done: hair, displacement, lamps seen through `caustics=False` glass as bright patterns, and an
+Not done: displacement, lamps seen through `caustics=False` glass as bright patterns, and an
 alpha of its own for each colour.
 
 ### On the graphics card

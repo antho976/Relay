@@ -42,7 +42,7 @@ tokens: {topics}.
 "#;
 
 /// Every topic, for the tools' own texts.
-pub const TOPICS: &str = "core, start, solids, modelling, generators, buildings, sculpt, figures, armour, cloth, sewing, physics, clips, acting, moving, textures, materials, covers, water, places, sky, render, atmosphere, effects, show, review, checks, layout or perf";
+pub const TOPICS: &str = "core, start, solids, modelling, generators, buildings, sculpt, figures, hair, armour, forge, cloth, sewing, physics, clips, acting, moving, textures, materials, covers, water, places, sky, render, atmosphere, effects, show, review, checks, layout or perf";
 
 /// Shapes worked on after they are made.
 const SOLIDS: &str = r#"A solid is a shape to work on before it joins an asset with a.add(solid, mat). Every call gives a new solid.
@@ -106,8 +106,32 @@ from afar 2,000, or lods=[.4, .1]. With Unreal's Nanite do not save: tris=200000
 Round things that are not sculpted: seg=48 to 96 in close view, 24 in a room. The build says `coarse`, `untouched` and `unbaked`.
 Worked examples (block, altar, candles, sword, bench, iron door, pot): crates/relay-art/recipes/sculpt.star."#;
 
+/// Strands.
+const HAIR: &str = r##"f.hair(cut, color, long=1, thick=1, beard=0, ...) on a human() body; f.groom(kind, color, ...) the same on any head, for a second
+colour or place, and for all that is no head of hair. Tens of thousands of strands grown from some hundred guides. A picture
+near enough draws the strands; one from afar, a .glb and Unreal have strips cut from them, with a baked picture, a cap under them and lods.
+Cuts: buzz crop short tousled swept slick curly afro bob shoulder ringlets long wavy wet bun ponytail pigtails braid braids
+  dreads cornrows mohawk (bald). Others, by groom(): brows lashes beard moustache goatee stubble fur (fur wants on="Collar").
+Colour: color, tip, root "#hex"; streaks=("#hex", .2) that share of locks; gray 0 to 1; glow=("#hex", 1); vary=.25; wet, shine.
+  With no color it has that of tex.body(f, hair=...); brows and beard follow. tex.body(f, stubble=.5) grows stubble too.
+Shape, over what the cut has: length metres, thick times; part -1 right to 1 left; back, wave, curl, clump, frizz, layers, wisps
+  (locks in the face), stand (the front up), fringe, under (ends turned in) 0 to 1; cut="ear|jaw|chin|neck|shoulder|chest" or
+  metres below the middle of the head; high how far it stands off, metres; knot, tied: how much higher, how much of it is tied.
+where=["top", "sides", "back", "front", "nape", "left", "right"]: two grooms on one head, braids at the left, waves elsewhere.
+lines=[[(x, y, z), ...], ...], reach=.025: goes by lines you draw, each from its root.
+It lies on shoulders and clothes, and under a hat put on before it. wind=(4, 0, 0) metres a second blows it, float=True as under water.
+swing=0..2, bones=N: what hangs swings in every clip, on bones of its own, and wind and water play with it in one that stands still.
+  swing=False: stiff. Lashes, brows and beards go with the face's shapes.
+In a game: tris=N for its strips (long 24000, short 16000, beard 5000, brows 600), done(lods=[.4, .15]) thins them. render of
+  {"of": "SK_X", "cards": true} shows that version from near, too. Stubble there is paint only.
+f.hair("short", solid=True): thick locks as a plain mesh, some hundred triangles; a toon has that.
+f.hair("ringlets", "#a5743c", root="#6e4722")
+f.hair("long", "#2f7f8c", length=.9, tip="#7ff0f0", glow=("#40e0ff", .3), wind=(4, 2, 0))
+f.groom("cornrows", "#2c1a10", where="left"); f.groom("wavy", "#8a5a34", where=["right", "top"], tip="#d8b98a")
+f.groom("fur", "#6b5a48", on="Collar", length=.03)"##;
+
 /// Bodies on bones.
-const FIGURES: &str = r#"A Figure is a mesh on bones with its clips. It faces -Y, +Z up, its left is +X, feet on z = 0.
+const FIGURES: &str = r##"A Figure is a mesh on bones with its clips. It faces -Y, +Z up, its left is +X, feet on z = 0.
 f = Figure("SK_Guard")
 f.skeleton("biped"|"giant"|"quadruped", height=1.8, legs=1, arms=1, width=1, head=1, neck=1, length=1, fingers=True, tail=0)
   legs, arms, width ... are shares of the usual. Biped bones are Unreal's: root pelvis spine_01..05 neck_01 neck_02 head
@@ -155,7 +179,8 @@ Bodies that are no men: f.human(without=["head", "arms"]), or without="trunk": l
   f.eye("spine_03:.9@70", size=.05, open=.75, sunk=.35, both=False)     with lids
   f.horn("head:.6@40", "horn", long, thick, bend=75, turn=0, lean, both=True)     horn spike claw tusk thorn; bend 300 is a ring; turn: where
     it curves to, 0 up 180 down; to="spine_05:.5@180", many=9 a row; at="hands" or "feet" one on every finger or toe
-f.hair("short", long=1, thick=1, beard=0, seed=1)     crop short swept curly bob long bun ponytail mohawk bald
+f.hair("short", "#4a3020", beard=.6)     thousands of strands, and light strips of them for a game: art_spec("hair") has 22 cuts,
+  curls, wind, brows, lashes, beards, stubble, fur. Every person has brows and lashes.
 f.beast(kind, height, bulk=.5, muscle=.5, age=.4, legs, neck, head, muzzle, ears, tail, claws, fur, horns, wings, tris=36000, seed=1)
   an animal or a monster ready made, in place of skeleton() and muscles: wolf dog cat (a great one) horse deer boar bear dragon. height: at the withers, in metres.
   bulk muscle age 0 to 1 (age 0 a young one); the rest shares of the kind's usual, 0 leaves out claws, fur, horns, wings.
@@ -230,7 +255,7 @@ w = f.clip("Walk", loop=True)
 w.walk(1.4)
 ```
 art_build checks it with its clips; art_film(rest=true) shows it standing, paint="weights" what moves with what.
-art_export writes SK_Guard.glb with bones, weights, clips and face shapes. art_convert turns an .fbx into a .glb."#;
+art_export writes SK_Guard.glb with bones, weights, clips and face shapes. art_convert turns an .fbx into a .glb."##;
 
 /// Moving bodies and things.
 /// Plates, and the ornament on them or on anything.
@@ -282,13 +307,18 @@ f.cord(mat, lines, wide=.005, high=, both=)   raised piping: f.seams(..), f.line
     trim="Gold", layers=2)
 Each lies on what was put on before it: after wear(), before what hangs over it. on="Helm": on that solid (held by a bone), not the body.
 
-Ornament. It finds each panel by itself (a plate, a cloth's piece, a flat face), fills it, mirrors it left to right, borders it.
-tex.engrave(fill="filigree", border=[], centre=None, metal="gold", size=.08, line=.002, wide=.014, gap, round, high=.5, seed,
-  rise=.0006, sunk, rough, shade, glow)   layers for .add() on any material; metal: gold silver bronze copper iron "#hex"
+Ornament. It finds each panel by itself (a plate, a cloth's piece, a flat face), mirrors it left to right, borders it.
+tex.engrave(family="acanthus", how="etched", metal="gold")   layers for .add() on any material. In ranks: the greatest panels get a field with a
+  medallion and two bands, long ones a band down their ridge, small ones a border, and the metal between stays plain.
+  family: acanthus sun lily rose knot star moon cross   metal: gold silver bronze copper iron "#hex"
+  how: etched (its ground sunk and matted, deep=.0003; the drawing stands level with the plate) raised cut (grooves, dark in the bottom)
+    inlaid (flush) pierced (through: the material is a mask)
+tex.engrave(fill="filigree", border=[], centre=None, size=.08, line=.002, wide=.014, gap, round, high=.5, seed, rise=.0006, rough, shade, glow)
+  the same on every panel: what is said here goes over all of it
   fill: filigree vine scales lattice rays knot damask flutes plain    centre: sun rose cross star lily eye moon knot
   border, outside in: line beads rope key wave vine knot leaves chevron lozenge arches runes dots
-  at=(x, y, z), across=.1   one medallion there    along=[points], wide=, border=   bands along a line (no fill, no centre)
-tex.ornament(same, what="mask"|"crest"|"off")   the same as a number, for your own layers, glow or sculpt()
+  at=(x, y, z), across=.1   one medallion there    along=[points], wide=   a band along a line
+tex.ornament(same, what="mask"|"crest"|"off"|"ground")   the same as a number, for your own layers, glow or sculpt()
 Lines on a body: a suit's seams in gold, a hood's edge, a tattoo. They lie on the material that asks, under what is over it.
 tex.inlay(lines, wide=.0035, metal="gold", rise, sunk=False, double=, rough, shade, glow)   a bead of metal; sunk: a groove
   "Suit": tex.like("porcelain", dirt=.1, wear=0).add(tex.inlay(f.seams("suit"), wide=.003))
@@ -485,7 +515,8 @@ render("Hero", of="SM_Trophy", light="studio", size=1024, floor="shadow")   # th
 or on the spot: art_render(path="art/home.star" | "x.glb" | "x.fbx", of=..., any option below).
 What a call says goes over what the recipe's render says.
 
-of        "SM_X", a figure, a file, or a list of them or of {"of","at","rot","scale","clip","time","mats","seen","figure"}.
+of        "SM_X", a figure, a file, or a list of them or of {"of","at","rot","scale","clip","time","mats","seen","figure","cards"}.
+          cards: true draws a figure's hair as the strips a game has, false by the strand; unsaid, by the strand where a picture is near enough to show one.
           From other recipes too: of=["art/room.star", {"of": "art/hero.star", "figure": "SK_Hero", "clip": "Idle", "time": 1.2, "at": (0, -1, 0)}]
           (a recipe alone: all it placed). yaw=, or rot=(x, y, z), in degrees. Left out: all that put(..) placed, or the only asset. seen=False: lights and shadows but no picture of it.
           What a clip's scene() has stands there in grey, unless the thing itself is in `of` there; scene=False: without.
@@ -615,6 +646,7 @@ pub fn topic(name: &str) -> Option<&'static str> {
         "generators" | "generator" | "world" => crate::world::GENERATORS,
         "sculpt" | "sculpting" => SCULPT,
         "figures" | "figure" => FIGURES,
+        "hair" | "fur" | "beard" | "groom" => HAIR,
         "armour" | "armor" | "plates" | "ornament" => ARMOUR,
         "show" | "viewport" => crate::show::SHOW,
         "clips" | "clip" => CLIPS,
@@ -643,7 +675,7 @@ Failures: budget, materials, name, uv, texel, color, degenerate, flipped, inside
 [defaults] for texture(): texels = [150, 40000]  # pixels a metre
 texture_max = 4096    # pixels a side
 texture_mb = 90       # on the graphics card, one asset
-close = true          # seen from arm's length (what is painted or sculpted is, unless false): coarse, untouched, unbaked
+close = true          # seen from arm's length (what is painted or sculpted is, unless false): coarse, untouched, unbaked, unfastened
 A failing check stops art_export. One that must stay so: accept=[{"check": "poke", "of": "Robe", "why": "only his back is seen, in the dark"}].
 of: the model, clip, garment or bone, when that check fails in several places. ue_film repeats what was accepted of the bodies it films.
 Bodies are looked at from ten sides, standing and in each clip: torn (skin or cloth in shards, a web between legs, a hole, an open
@@ -654,6 +686,7 @@ Texture findings: uv_overlap, uv_outside, uv_stretch, unpainted, texels, texture
         "cloth" => CLOTH,
         "sewing" | "dressmaking" | "pleats" | "ruffles" => SEWING,
         "physics" => crate::physics::SPEC,
+        "forge" | "swords" | "sword" | "scabbard" | "hinge" | "fasten" | "rivets" | "fittings" => crate::forge::told::SPEC,
         "layout" => r#"put(mesh, at, yaw) lines are the level. art_query(recipe, {"layout": true}) reports things that float
 (more than 2 mm from anything and above the floor), pass through each other, or leave [room]. clearance gives
 "intersecting", "touching" (<= 0.5 mm), "near" (<= 1 cm) or "apart" with the gap in metres and the recipe lines.

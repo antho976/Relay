@@ -68,7 +68,7 @@ pub fn round(g: &Given, clip: &Clip, rest: &[&Given]) -> Vec<Given> {
         let figure = Figure { name: t.name.clone(), mesh, mats: vec![t.name.clone()], ..Default::default() };
         let held = clip.props.iter().find(|p| p.thing == Some(i) && !p.at.is_empty());
         Some(Given {
-            figure: Arc::new(figure), mats: vec![mat], put: g.put, many: Arc::default(), beside: true,
+            figure: Arc::new(figure), combed: None, mats: vec![mat], put: g.put, many: Arc::default(), beside: true,
             ask: ThingAsk { clip: None, of: t.name.clone(), mats: Vec::new(), ..g.ask.clone() },
             carried: held.map(|p| Carried { at: p.at.clone(), fps: clip.fps, round: clip.round_again(), from: g.ask.time }),
         })

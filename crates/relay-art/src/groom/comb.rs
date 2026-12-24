@@ -199,6 +199,13 @@ impl<'a> Combing<'a> {
             }
             Comb::Down => {
                 let own = self.r.way.map(|x| x as f32);
+                if own == [0.; 3] && self.r.on.is_none() {
+                    if let Some(up) = self.head.over_lip(root.at) {
+                        // A moustache parts under the nose, and goes out and down round the mouth.
+                        let t = ease(l[0].abs() / 1.6);
+                        return to([l[0].signum() * (1.1 - 0.35 * t), 0., -0.45 - 0.45 * t - 0.2 * ease(up / 1.2)]);
+                    }
+                }
                 let w = if own != [0.; 3] { own } else if self.r.on.is_some() { [l[0] * 0.02, 0.25, -1.] } else { [l[0] * 0.03, -0.35, -1.] };
                 to(add(w, mul(drift(mul(root.at, 0.3 / self.cm), self.r.seed + 3), 0.35)))
             }
@@ -235,6 +242,8 @@ impl<'a> Combing<'a> {
         } else if self.r.kind == "beard" {
             // Fuller at the chin, short up the cheeks.
             long *= 0.4 + 0.6 * ease((-2.5 - l[2]) / 5.) * (0.7 + 0.3 * ease((4.5 - l[0].abs()) / 3.));
+            // Over the mouth no longer than leaves it to be seen.
+            if let Some(up) = self.head.over_lip(seed.at) { long = long.min((0.5 + 1.35 * up.max(0.)) * mix(1., 2.2, ease((l[0].abs() - 1.2) / 1.6))) }
         } else if s.comb == Comb::Brow {
             long *= 0.8 + 0.3 * ease((l[0].abs() - 1.5) / 1.5) - 0.35 * ease((l[0].abs() - 4.2) / 1.5);
         }
@@ -288,12 +297,13 @@ impl<'a> Combing<'a> {
             let on = if self.r.on.is_some() || !s.is_scalp() { near } else if knot && tied { 1. } else if s.comb == Comb::Rows { near * ease((l[2] + 9.) / 3.) } else { near * ease((l[2] + 4.5) / 5.) };
             let blown = if self.gust > 0. { (self.gust * 0.35).min(0.7) * ease(gone / (3. * cm)) } else { 0. };
             let mut want = unit(lerp(free, combed, on * (1. - blown)));
-            if s.is_scalp() && self.r.on.is_none() && !fringe && !wisp {
+            if s.is_scalp() && self.r.on.is_none() && !fringe {
                 // What comes down over the brow goes past the face, not across it.
-                let face = ease((-5. - l[1]) / 2.5) * ease((7. - l[0].abs()) / 2.) * ease((8.5 - l[2]) / 2.5) * (1. - blown);
+                let face = ease((-5. - l[1]) / 2.5) * ease((7. - l[0].abs()) / 2.) * ease((if wisp { 2. } else { 8.5 } - l[2]) / 2.5) * (1. - blown);
                 if face > 0. {
                     let side = if s.comb == Comb::Part && group == 2 { 1. } else if s.comb == Comb::Part && group == 1 { -1. } else { r[0].signum() };
-                    want = unit(add(want, [side * 2.4 * face, 0.5 * face, 0.]));
+                    let much = if wisp { 0.8 } else { 2.4 } * face;
+                    want = unit(add(want, [side * much, 0.2 * much, 0.]));
                 }
             }
             if s.under > 0. && s.cut < 50. {
@@ -308,6 +318,8 @@ impl<'a> Combing<'a> {
             let v = self.land.under(q);
             let done = gone + h;
             let mut gap = s.high * cm * layer * (1. - (-done / (4.5 * cm)).exp()) * if fringe || wisp { 0.5 } else { 1. };
+            // What is cut short at the sides lies close there.
+            if s.is_scalp() && s.fade < 0.8 { gap *= mix(s.fade.max(0.35), 1., ease((r[2] - 2.5) / 6.)) }
             if s.comb == Comb::Up || lift > 0.9 { gap = 0.05 * cm }
             // Lower on the body it only lies on it.
             gap = gap.min(mix(0.35 * cm * layer, gap, ease((l[2] + 9.) / 5.)));

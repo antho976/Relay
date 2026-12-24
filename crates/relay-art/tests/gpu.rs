@@ -276,7 +276,7 @@ fn locks(look: &Look) -> Comb {
         s.which.push(i);
     }
     let lock: Vec<u32> = (0..many).map(|i| i % 40).collect();
-    Comb::new(&[Tress { strands: &s, look, seed: 4, lock: &lock }]).unwrap()
+    Comb::new(&[Tress { strands: &s, look, tones: &[], seed: 4, lock: &lock, thin: 0.5 }]).unwrap()
 }
 
 /// Strands on a head: dark and fair, with all that a strand may have of its own, under each kind of light and in haze.

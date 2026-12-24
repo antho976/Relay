@@ -2,8 +2,7 @@
 //! ground, scabbards that hang, and fasteners that sit where one thing lies on another.
 
 use relay_art::engine::Engine;
-use relay_art::rig::motion::globals;
-use relay_art::rig::Figure;
+use relay_art::rig::{globals, Figure};
 use relay_mesh::math::{dot, len, sub, V3};
 use relay_mesh::Mesh;
 use std::collections::BTreeSet;
@@ -52,7 +51,7 @@ fn lames_move_with_the_body_and_the_visor_turns() {
     // Something hangs over the thighs, and it goes out of the way of one that is lifted.
     assert!(!f.hung.is_empty() && !f.slides.is_empty(), "{} hung, {} slide", f.hung.len(), f.slides.len());
     let moved = |j: usize| len(sub(last[j].t, first[j].t)).max({ let (a, b) = (first[j].r, last[j].r); 1. - (0..4).map(|k| a[k] * b[k]).sum::<f32>().abs() });
-    let far = f.hung.iter().flat_map(|h| &h.leaves).map(|l| moved(l.joint)).fold(0f32, f32::max);
+    let far = (0..f.joints.len()).filter(|j| f.joints[*j].name.starts_with("tasset")).map(moved).fold(0f32, f32::max);
     assert!(far > 0.02, "the tassets stay where they were: {far}");
     bone(&f, "visor");
     // No bare fingers under a gauntlet, and nothing open but what straps close.
@@ -132,4 +131,53 @@ fn hinges_hasps_and_handles_have_their_pins() {
     let m = thing("a.add(forge.keyhole(wide=.06))");
     let hole = (0..m.faces()).filter(|f| { let p: Vec<V3> = m.face_verts(*f).iter().map(|v| m.positions[*v as usize]).collect(); let n = m.face_normal(*f); dot(n, [0., -1., 0.]) > 0.9 && p.iter().all(|q| len([q[0], 0., q[2] - 0.0047]) < 0.004) }).count();
     assert_eq!(hole, 0);
+}
+
+#[test]
+fn a_band_with_no_nail_in_it_is_named() {
+    let said = |more: &str| -> Vec<String> {
+        let src = format!("a = Asset('SM_X')\nwood = solid.box((.6, .3, .4))\nband = solid.box((.05, .004, .4), at=(0, -.152, 0))\na.add(wood, 'Oak')\na.add(band, 'Iron')\n{more}a.done()\n");
+        let (r, out, _) = Engine::default().build("t.star", &src, &[]).unwrap_or_else(|e| panic!("{e}"));
+        let c = relay_art::check::Config::parse("[defaults]\nclose = true\n").unwrap();
+        relay_art::check::check(&out[0].built, r.assets.first(), c.rules_for("SM_X")).findings.iter().filter(|f| f.check == "unfastened").map(|f| format!("{} {}", f.message, f.at.as_ref().map_or(0, |a| a.line))).collect()
+    };
+    let bare = said("");
+    assert!(bare.len() == 1 && bare[0].contains("Iron") && bare[0].contains("Oak") && bare[0].ends_with(" 5"), "{bare:?}");
+    assert!(said("a.add(forge.fasten(band, wood, 'nails'), 'Iron')\n").is_empty());
+}
+
+#[test]
+fn what_a_panel_says_is_never_under_its_knob() {
+    for kind in ["fluted", "knurled", "pointer", "wing"] {
+        let m = thing(&format!("a.add(forge.knob('{kind}', .016, 'VOLUME', scale=(0, 10, 1), reads=3))"));
+        let knob = points(&m, 0);
+        let far = knob.iter().map(|p| p[0].hypot(p[2])).fold(0f32, f32::max);
+        // What is printed on the panel itself, not on the knob.
+        let on: Vec<V3> = points(&m, 1).into_iter().filter(|p| p[1] > -0.0005).collect();
+        assert!(on.len() > 200 && on.iter().all(|p| p[0].hypot(p[2]) > far * 0.92), "{kind}: something printed is under it");
+    }
+    let m = thing("a.add(forge.dial(.04, 'MEGACYCLES', scale=(0, 30, 5), reads=12))");
+    assert!(points(&m, 2).len() > 300, "strokes and numbers");
+    assert!(fault("a.add(forge.dial(.04, scale=(0, 100, 0)))").contains("every"));
+    assert!(fault("a.add(forge.dial(.04, scale=(0, 100, 10), reads=130))").contains("scale"));
+}
+
+#[test]
+fn what_a_belt_carries_hangs_from_it() {
+    let f = worn("f.wear('Shirt', ['spine', 'pelvis', 'thigh'], out=.004)\nf.armor('belt', 'Steel')\nf.add(forge.pouch(), at='pelvis@60')\nf.add(forge.quiver(arrows=5), at='pelvis@-100')\nf.done()\n");
+    for name in ["pouch", "quiver"] {
+        let j = f.joints.iter().position(|j| j.name.starts_with(name)).unwrap_or_else(|| panic!("no bone for the {name}"));
+        assert!((0..f.mesh.positions.len()).any(|v| f.skin[v].iter().any(|(b, w)| *b as usize == j && *w > 0.99)), "nothing hangs on {name}");
+    }
+}
+
+#[test]
+fn a_forged_thing_is_whole() {
+    // No face turned over against its neighbour, no edge with three faces, no place that is not a number.
+    for call in ["sword('arming')", "sword('longsword')", "sword('seax')", "scabbard('longsword', 'none')", "pouch()", "pouch(shut='button')", "flask()", "quiver(arrows=3)", "hinge()", "hasp()", "handle()", "keyhole()", "dial()", "knob()", "switch()"] {
+        let m = thing(&format!("a.add(forge.{call})"));
+        assert!(m.positions.iter().all(|p| p.iter().all(|x| x.is_finite())), "{call}");
+        let r = m.report();
+        assert_eq!((r.flipped_edges, r.non_manifold_edges), (0, 0), "{call}");
+    }
 }
