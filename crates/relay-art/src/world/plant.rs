@@ -337,6 +337,7 @@ pub fn plant(s: &Plant, part: u8, level: u8) -> Result<Mesh, String> {
         }
         "roots" | "stump" => roots(s, level).mesh(),
         "mushroom" => mushroom(s, part, level).mesh(),
+        k if super::bed::KINDS.contains(&k) => super::bed::bed(s, part, level),
         _ => crystal(s, level).mesh(),
     };
     if m.faces() == 0 { return Err(format!("the {} came to nothing; make it larger", s.kind)) }

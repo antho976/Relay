@@ -49,8 +49,8 @@ fn every_kind_there_is_comes_out_sound() {
     for k in ["barrel", "crate", "chest", "bucket", "book", "ladder"] { src += &format!("one('p_{k}', world.prop('{k}'))\none('p_{k}_old', world.prop('{k}', age = 1, seed = 7))\n") }
     for k in ["wine", "potion", "flask", "jug"] { src += &format!("one('p_{k}', world.prop('bottle', style = '{k}'))\n") }
     for k in ["jar", "amphora", "bowl", "vase", "urn"] { src += &format!("one('p_{k}', world.prop('pot', style = '{k}'))\n") }
-    for k in ["grass", "reed", "fern", "roots", "stump", "mushroom", "crystal"] { src += &format!("one('g_{k}', world.plant('{k}'))\n") }
-    for k in ["oak", "birch", "maple", "poplar", "willow", "pine", "spruce", "palm", "dead", "bush"] { src += &format!("one('t_{k}', world.tree('{k}', height = 4))\n") }
+    for k in ["grass", "reed", "fern", "roots", "stump", "mushroom", "crystal", "flowers", "moss", "vines", "rootfall"] { src += &format!("one('g_{k}', world.plant('{k}'))\n") }
+    for k in ["oak", "birch", "maple", "poplar", "willow", "pine", "spruce", "palm", "dead", "bush", "umbrella", "cloud", "giant"] { src += &format!("one('t_{k}', world.tree('{k}', height = 4))\n") }
     src += "one('arch', world.arch())\none('arch_old', world.arch(age = .9))\n";
     let out = build(&src);
     assert!(out.len() > 70);

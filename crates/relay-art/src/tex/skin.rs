@@ -164,6 +164,8 @@ pub struct Looks {
     pub hair: Rgb,
     pub lips: Option<Rgb>,
     pub brows: Option<Rgb>,
+    /// Brows are there as strands: only their shade is painted.
+    pub fine_brows: bool,
     pub blush: f64,
     pub stubble: f64,
     pub freckles: f64,
@@ -208,7 +210,9 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     let blood = if red { to([c[0] * 0.92, c[1] * 0.42, c[2] * 0.42], c, 0.12) } else { [c[0] * 0.95, c[1] * 0.55, c[2] * 0.6] };
     let tiled = |tile: &str, l: Layer| Layer { grain: super::grain::number(tile).map(|n| (n, 1.)), ..l };
     let tint = |mask: Field, by: f64| Layer { color: one(blood), mask: Some(mask * by), ..Default::default() };
-    let skin = made("skin", &Look { color: Some(c), wear: 0.25, dirt: 0.12, rough: Some(k.rough), seed: k.seed, ..Look::default() }).ok_or("no skin")?.layers;
+    let mut skin = made("skin", &Look { color: Some(c), wear: 0.25, dirt: 0.12, rough: Some(k.rough), seed: k.seed, ..Look::default() }).ok_or("no skin")?.layers;
+    // What its age and `skin()` put on it, known once its body is made.
+    skin.extend(crate::hide::coats::coats(k.seed));
 
     // ---- the body: redder where bone and blood are near, nails
     let joints = |names: &[&str], off: V3| -> Vec<V3> { names.iter().flat_map(|n| both(add(b.at(n), mul(off, crate::rig::human::body::scale(&b))))).collect() };
@@ -222,18 +226,20 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     trunk.push(tint(near(joints(&["ball_l"], [0., -0.04, 0.]), 0.06 * hand), 0.25));
     trunk.push(tiled("none", Layer { color: one(to(to(c, [0.85, 0.6, 0.52], 0.4), blood, 0.12)), rough: Some(Field::Num(0.28)), mask: Some(near(tips.into_iter().flat_map(both).collect(), 0.0088 * hand).step(0.18, 0.4)), ..Default::default() }));
 
-    // ---- what it wears under whatever is put on it
-    let worn = Under::new(&b, k.top);
-    let [waist, wide] = worn.band();
-    let on = Field::Under { of: Box::new(worn) };
-    let edge = 0.012 * hand;
-    let u = k.under;
-    trunk.push(tiled("cotton", Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.05, 81), vec![u.map(|x| x * 0.88), u])), rough: Some(Field::Num(0.85)), metal: Some(Field::Num(0.)), height: Some(Field::Num(1.2e-3)), mask: Some(on.clone().step(0., 0.0015)), fill: 1., ..Default::default() }));
-    // Its hems and its waistband.
-    let hem = on.clone().step(0., 0.001) * on.clone().step(edge + 0.001, edge);
-    let band = Field::Axis(2).step(waist - wide, waist - wide + 0.001) * Field::Axis(2).step(waist + 0.001, waist) * on.step(0., 0.001);
-    for mask in [hem, band] {
-        trunk.push(Layer { color: one(u.map(|x| x * 0.6)), mask: Some(mask), ..Default::default() });
+    // ---- what it wears under whatever is put on it; legs under something else are no body to dress
+    if r.without.iter().all(|w| w != "trunk") {
+        let worn = Under::new(&b, k.top);
+        let [waist, wide] = worn.band();
+        let on = Field::Under { of: Box::new(worn) };
+        let edge = 0.012 * hand;
+        let u = k.under;
+        trunk.push(tiled("cotton", Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.05, 81), vec![u.map(|x| x * 0.88), u])), rough: Some(Field::Num(0.85)), metal: Some(Field::Num(0.)), height: Some(Field::Num(1.2e-3)), mask: Some(on.clone().step(0., 0.0015)), fill: 1., ..Default::default() }));
+        // Its hems and its waistband.
+        let hem = on.clone().step(0., 0.001) * on.clone().step(edge + 0.001, edge);
+        let band = Field::Axis(2).step(waist - wide, waist - wide + 0.001) * Field::Axis(2).step(waist + 0.001, waist) * on.step(0., 0.001);
+        for mask in [hem, band] {
+            trunk.push(Layer { color: one(u.map(|x| x * 0.6)), mask: Some(mask), ..Default::default() });
+        }
     }
 
     // ---- the head
@@ -266,7 +272,7 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
         head.push(Layer { color: one(k.hair), rough: Some(Field::Num(0.6)), height: Some(hairs(0.0022, [1.; 3], 43) * 2e-4), mask: Some(on.clone() * (0.8 * k.scalp)), ..Default::default() });
         head.push(Layer { color: one([0.45; 3]), multiply: true, mask: Some(on * hairs(0.0022, [1.; 3], 44).step(0.45, 0.7) * (0.7 * k.scalp)), ..Default::default() });
     }
-    head.push(Layer { color: one(brown), rough: Some(Field::Num(0.55)), height: Some(Field::Num(1.5e-4)), mask: Some(is(FaceIs::Brow) * (hairs(0.0021, [4., 1., 1.], 45).step(0.3, 0.6) * 0.55 + Field::Num(0.35))), ..Default::default() });
+    head.push(Layer { color: one(brown), rough: Some(Field::Num(0.55)), height: Some(Field::Num(1.5e-4)), mask: Some(is(FaceIs::Brow) * if k.fine_brows { Field::Num(0.22) } else { hairs(0.0021, [4., 1., 1.], 45).step(0.3, 0.6) * 0.55 + Field::Num(0.35) }), ..Default::default() });
     // ---- lips: their own red, fine creases up and down, and the dark between them
     let lips = k.lips.unwrap_or_else(|| if red { to([c[0] * 0.90, c[1] * 0.46, c[2] * 0.48], h("#a8433f"), 0.18) } else { [c[0] * 0.75, c[1] * 0.5, c[2] * 0.55] });
     let creases = hairs(0.0024, [1., 5., 5.], 46);

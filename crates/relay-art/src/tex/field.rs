@@ -37,6 +37,8 @@ pub enum Kind {
     Grit,
     /// Crystals grown together: a tone for each.
     Crystals,
+    /// Chipped stone: flat faces, each with a slope of its own, meeting in creases.
+    Facets,
     /// A log cut lengthways, along each part: its rings, 0 pale to 1 dark; and its knots.
     Rings,
     Knots,
@@ -121,6 +123,8 @@ pub enum Field {
     Stitch { points: Way, long: f64, gap: f64, wide: f64, off: f64 },
     /// Something of a face that was made by `human()`.
     Face { of: Box<crate::rig::human::head::Face>, is: super::skin::FaceIs },
+    /// What a figure's skin has at a place (`hide::Marks`), once it is made; nothing before.
+    Hide { of: Option<std::sync::Arc<crate::hide::marks::Marks>>, is: crate::hide::marks::Is },
     /// Metres in from the edge of the underwear of a body made by `human()`, less than 0 off it.
     Under { of: Box<super::skin::Under> },
     /// 1 at any of these points, falling to 0 at `r` metres.
@@ -329,6 +333,9 @@ pub struct Scene {
     pub tile: Option<f32>,
 }
 
+/// What some marks say at each place of a batch, by which marks they are.
+type Hidden = (*const crate::hide::marks::Marks, Vec<[f32; crate::hide::marks::SAYS]>);
+
 /// Some places of the surface next to each other, of one material.
 #[derive(Default)]
 pub struct Batch {
@@ -350,6 +357,8 @@ pub struct Batch {
     had: std::cell::RefCell<Vec<(Pattern, Vec<f32>)>>,
     /// And how far off each line they are: a seam's puckers, thread and shade all ask.
     lines: std::cell::RefCell<Vec<Option<Vec<[f32; 3]>>>>,
+    /// And what the skin has at each: all its coats ask.
+    hide: std::cell::RefCell<Vec<Hidden>>,
 }
 
 impl Batch {
@@ -364,6 +373,7 @@ impl Batch {
         self.at.clear();
         self.had.get_mut().clear();
         self.lines.get_mut().clear();
+        self.hide.get_mut().clear();
     }
 }
 
@@ -444,7 +454,7 @@ impl Pattern {
         // Half lies over .5, a sixth over .66, one in forty over .82.
         let even = |x: f32| (0.5 + 0.16 * x).clamp(0., 1.);
         // Any other pattern is warped by where it is looked up.
-        let bent: Option<Vec<V3>> = (self.warp > 0. && matches!(self.kind, Kind::Cells | Kind::Cracks | Kind::Spots | Kind::Grit | Kind::Crystals)).then(|| rich.places(place, n, wrap));
+        let bent: Option<Vec<V3>> = (self.warp > 0. && matches!(self.kind, Kind::Cells | Kind::Cracks | Kind::Spots | Kind::Grit | Kind::Crystals | Kind::Facets)).then(|| rich.places(place, n, wrap));
         let at = |i: usize| bent.as_ref().map_or_else(|| place(i), |b| b[i]);
         match self.kind {
             Kind::Smooth | Kind::Fbm if self.rich() => {
@@ -457,6 +467,7 @@ impl Pattern {
             }
             Kind::Grit => { let (share, px) = (self.share as f32, b.px / size); (0..n).for_each(|i| out[i] = noise::grit(at(i), share, px, seed, wrap)) }
             Kind::Crystals => { let (k, px) = (shown(size), b.px / size); (0..n).for_each(|i| out[i] = 0.5 + (noise::crystals(at(i), px, seed, wrap) - 0.5) * k) }
+            Kind::Facets => { let k = shown(size); (0..n).for_each(|i| out[i] = 0.5 + (noise::facets(at(i), seed, wrap) - 0.5) * k) }
             Kind::Smooth | Kind::Fbm | Kind::Ridge | Kind::Fibres if octaves == 0 && !self.rich() => out.fill(0.5),
             Kind::Smooth => (0..n).for_each(|i| out[i] = 0.5 + 0.62 * noise::smooth(place(i), seed, wrap)),
             Kind::Fbm | Kind::Ridge => {
@@ -586,6 +597,25 @@ impl Field {
                 (0..n).for_each(|i| out[i] = len(std::array::from_fn(|k| (b.p[i][k] - at[k]) / r[k])));
             }
             Field::Face { of, is } => (0..n).for_each(|i| out[i] = is.at(of, b.p[i])),
+            Field::Hide { of, is } => {
+                use crate::hide::marks::{Is, SAYS};
+                let Some(m) = of else { out.fill(0.); return };
+                if matches!(is, Is::Pore | Is::Grain) {
+                    let k = usize::from(*is == Is::Grain);
+                    let get = |v: u32| m.skin.get(v as usize).map_or(0., |x| x[k]);
+                    out.iter_mut().zip(&b.of).for_each(|(o, (v, w))| *o = (0..3).map(|j| get(v[j]) * w[j]).sum());
+                    return;
+                }
+                let mut had = b.hide.borrow_mut();
+                let at = std::sync::Arc::as_ptr(m);
+                let i = had.iter().position(|h| h.0 == at).unwrap_or_else(|| {
+                    let mut v = vec![[0f32; SAYS]; n];
+                    m.run(&b.p, &b.n, b.px, &mut v);
+                    had.push((at, v));
+                    had.len() - 1
+                });
+                out.iter_mut().zip(&had[i].1).for_each(|(o, v)| *o = v[*is as usize]);
+            }
             Field::Under { of } => (0..n).for_each(|i| out[i] = of.at(b.p[i])),
             Field::Near { points, r } => {
                 let by = 1. / (*r * *r) as f32;
@@ -736,7 +766,7 @@ mod tests {
         let b = Batch { px: 0.001, p: (0..n).map(place).collect(), n: vec![[0., 0., 1.]; n], flat: (0..n).map(|i| [place(i)[0], place(i)[1]]).collect(), part: vec![0; n], at: (0..n as u32).collect(), ..Default::default() };
         for tile in [None, Some(1.)] {
             let s = Scene { tile, frames: vec![Frame { at: [0.; 3], axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], seed: 5 }], ..Default::default() };
-            for kind in [Kind::Smooth, Kind::Fbm, Kind::Ridge, Kind::Cells, Kind::Cracks, Kind::Spots, Kind::Grit, Kind::Crystals, Kind::Fibres, Kind::Wood, Kind::Rings, Kind::Knots, Kind::Scratches] {
+            for kind in [Kind::Smooth, Kind::Fbm, Kind::Ridge, Kind::Cells, Kind::Cracks, Kind::Spots, Kind::Grit, Kind::Crystals, Kind::Facets, Kind::Fibres, Kind::Wood, Kind::Rings, Kind::Knots, Kind::Scratches] {
                 for (octaves, rough, warp) in [(5, 0.5, 0.), (0, 0.7, 0.5)] {
                     let p = Pattern { octaves, rough, warp, wide: 0.4, ..Pattern::new(kind, 0.05) };
                     let (mut plain, mut wide) = (vec![0.; n], vec![0.; n]);

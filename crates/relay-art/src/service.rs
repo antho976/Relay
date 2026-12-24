@@ -413,8 +413,10 @@ impl Service {
         if !tiles.is_empty() {
             v["tiles"] = json!(tiles);
         }
-        if !recipe.falls.is_empty() && only.is_empty() {
-            v["physics"] = json!(self.level(root, &recipe)?.said);
+        if (!recipe.falls.is_empty() || recipe.place.is_some()) && only.is_empty() {
+            let (place, physics): (Vec<Value>, Vec<Value>) = self.level(root, &recipe)?.said.iter().cloned().partition(|s| s.get("strew").is_some());
+            if !recipe.falls.is_empty() { v["physics"] = json!(physics) }
+            if !place.is_empty() { v["place"] = json!(place) }
         }
         if !recipe.warnings.is_empty() {
             v["warnings"] = serde_json::to_value(&recipe.warnings).unwrap_or_default();
@@ -583,7 +585,7 @@ impl Service {
                 }
             }
             let found = query::layout(&items, cfg.room.as_ref().map(|r| (r.min, r.max)), gap, &|n| cfg.layout.embeds(n));
-            let v = json!({"placed": if recipe.placed.is_empty() && recipe.falls.is_empty() { 0 } else { items.len() }, "ok": found.is_empty(), "findings": found});
+            let v = json!({"placed": if recipe.placed.is_empty() && recipe.falls.is_empty() && recipe.place.is_none() { 0 } else { items.len() }, "ok": found.is_empty(), "findings": found});
             *self.layout.lock().unwrap_or_else(|e| e.into_inner()) = Some((memo, v.clone()));
             return Ok(v);
         }

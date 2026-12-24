@@ -48,8 +48,13 @@ pub struct Fall {
 #[derive(Debug, Clone, Default)]
 pub struct Level {
     pub placed: Vec<Placed>,
-    /// What each fall came to, for the answer.
+    /// What each fall and each strewing came to, for the answer.
     pub said: Vec<Value>,
+    /// What is there in many copies, and the place's eye: where, towards what, its lens.
+    pub strewn: Vec<crate::place::Strewn>,
+    pub eye: Option<([f64; 3], [f64; 3], f64)>,
+    /// Where water throws up spray, and mist hangs: the middle, how far round, how much.
+    pub spray: Vec<([f32; 3], f32, f32)>,
 }
 
 struct Stood { p: Placed, built: Arc<Built>, level: bool }

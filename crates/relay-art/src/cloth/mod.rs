@@ -6,6 +6,8 @@
 pub mod hang;
 pub mod hit;
 pub mod pattern;
+pub mod row;
+pub mod sew;
 pub mod solve;
 pub mod sway;
 pub mod trim;
@@ -27,7 +29,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 /// Bumped when the simulation would come out another way: what is on disk is then not used. Assets
 /// made with it are kept by `cache::ENGINE_VERSION`, which goes up with it.
-const VERSION: &str = "cloth 18";
+const VERSION: &str = "cloth 19";
 /// Half as wide a pocket behind the edge of a plate cloth lies across.
 const POCKET: f64 = 0.018;
 /// How many fallen cloths stay in memory.
@@ -119,8 +121,10 @@ fn key(f: &Fall, files: &Files) -> Key {
 
 pub fn files_of_fall<'a>(f: &'a Fall, out: &mut Vec<&'a str>) {
     f.on.iter().for_each(|s| files_of(s, out));
-    if let Cut::Wear(w) = &f.cut {
-        files_of(&w.on, out);
+    match &f.cut {
+        Cut::Wear(w) => files_of(&w.on, out),
+        Cut::Sewn(s) => s.edge.iter().for_each(|e| files_of(e, out)),
+        _ => {}
     }
 }
 
@@ -203,6 +207,7 @@ fn cut(f: &Fall, files: &Files, body: Option<&Figure>, walls: &[Wall]) -> Result
         Cut::Wear(w) => wear::shell(w, files, &walls[walls.len() - 1], f.step, f.gap)?,
         Cut::Hang(h) => hang::hung(h, body, walls, f.step, f.gap + 0.002)?,
         Cut::Scarf(s) => hang::round(s, body, walls, f.step, f.gap + 0.002, f.seed)?,
+        Cut::Sewn(_) => return Err("cloth sewn in folds does not fall".into()),
     };
     if f.rumple > 0. {
         p.rumple(f.rumple, f.seed);
@@ -400,6 +405,7 @@ fn part_in(m: &Mesh, [lo, hi]: [V; 2]) -> Mesh {
 fn less(part: &Mesh, all: &Mesh) -> bool { part.faces() < all.corners() - 2 * all.faces() }
 
 fn drop(f: &Fall, files: &Files) -> Result<Arc<Fallen>, String> {
+    if let Cut::Sewn(_) = f.cut { return sew::sewn(f, files).map(Arc::new) }
     let body = match f.cut { Cut::Hang(_) | Cut::Scarf(_) => f.on.first().map(|s| wear::figure(s, files)).transpose()?.flatten(), _ => None };
     let all = f.on.iter().map(|s| shape_mesh(s, files)).collect::<Result<Vec<_>, _>>()?;
     let Some((body, within)) = body.as_ref().map(|b| reach(f, b).map(|r| r.map(|r| (b, r)))).transpose()?.flatten() else { return land(f, files, body.as_deref(), &all, &all, None).map(Arc::new) };
@@ -665,9 +671,12 @@ fn out_of(b: &mut Body, walls: &[Wall], floor: Option<f64>, gap: f64, least: f64
 }
 
 /// How many triangles of a cloth pass through another of its own.
-fn crossings(x: &[V], tris: &[[u32; 3]], step: f64) -> usize {
+pub fn crossings(x: &[V], tris: &[[u32; 3]], step: f64) -> usize { crossed(x, tris, step).len() }
+
+/// Where they do.
+pub fn crossed(x: &[V], tris: &[[u32; 3]], step: f64) -> Vec<V> {
     let tree = relay_mesh::bvh::Bvh::new(tris.iter().map(|t| t.map(|v| narrow(x[v as usize]))).collect());
-    let mut n = 0;
+    let mut n = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for (i, t) in tris.iter().enumerate() {
         for k in 0..3 {
@@ -686,7 +695,7 @@ fn crossings(x: &[V], tris: &[[u32; 3]], step: f64) -> usize {
                 if let Some(h) = tree.segment_hits(narrow(from), narrow(to)) {
                     let o = tris[h.tri as usize];
                     if !o.contains(&a) && !o.contains(&b) && h.tri as usize != i {
-                        n += 1;
+                        n.push(mul(add(p, q), 0.5));
                         break;
                     }
                 }
@@ -707,11 +716,15 @@ pub fn make(c: &Cloth, files: &Files) -> Result<Mesh, String> {
     }
     let (m, border) = sheet(c, p)?;
     if let Some(e) = &c.extra {
-        return trim::extra(e, c.trim.as_deref(), &laid(c, p, &m, &|v| half(c.t as f32, &border, v))?, files);
+        use crate::recipe::Extra;
+        let half = |v| half(c.t as f32, &border, v);
+        let on = row::On { pattern: p, sheet: &m, half: &half, t: c.t as f32 };
+        match e { Extra::Row(r) => return row::row(r, &on, files), Extra::Ribbon(r) => return row::edging(r, &on), _ => {} }
+        return trim::extra(e, c.trim.as_deref(), &laid(c, p, &m, &half)?, files);
     }
     if c.t > 0. && p.air.is_none() {
         let mut o = thick(&m, c.t as f32, &border, matches!(c.fall.cut, Cut::Wear(_)));
-        if matches!(c.fall.cut, Cut::Wear(_)) {
+        if matches!(c.fall.cut, Cut::Wear(_) | Cut::Sewn(_)) {
             // Which side of it a face is on, for what is worn over and under it.
             let (n, front) = (o.faces(), m.faces());
             o.set_layer("worn", Domain::Face, Data::U32(Arc::new((0..n).map(|f| u32::from(f >= front)).collect())));
@@ -744,7 +757,8 @@ fn sheet(c: &Cloth, p: &Pattern) -> Result<(Mesh, Vec<f32>), String> {
         let sides = if c.t > 0. { 2 } else { 1 };
         // Asked for more, it has them: up to four times as many are there to keep.
         if most == 0 { most = m.faces() * sides }
-        m = rounded(&m);
+        // Folds that were worked out are as round as they were made.
+        if !matches!(c.fall.cut, Cut::Sewn(_)) { m = rounded(&m) }
     }
     // How far each point is from the border, for the hem.
     let mut border: Vec<f32> = Vec::new();
@@ -1090,6 +1104,8 @@ pub struct Sewn {
     pub fabric: Option<Fabric>,
     /// How thick it is made.
     pub t: f32,
+    /// What it goes along with as it moves, when it was sewn in folds.
+    pub ride: Option<Arc<sew::Ride>>,
 }
 
 pub fn sewn(s: &Shape, files: &Files) -> Sewn {
@@ -1099,11 +1115,17 @@ pub fn sewn(s: &Shape, files: &Files) -> Sewn {
             let p = &f.pattern;
             let mut points: Vec<_> = p.at.iter().map(|q| (narrow(*q), false)).collect();
             p.arms.iter().for_each(|v| points[*v as usize].1 = true);
-            Sewn { edges: p.lines.iter().flat_map(|l| &l.1).map(|v| narrow(p.at[*v as usize])).collect(), points, tris: p.tris.clone(), held: p.held.clone(), fabric: Some(c.fall.fabric), t: c.t as f32 }
+            Sewn { edges: p.lines.iter().flat_map(|l| &l.1).map(|v| narrow(p.at[*v as usize])).collect(), points, tris: p.tris.clone(), held: p.held.clone(), fabric: Some(c.fall.fabric), t: c.t as f32, ride: p.ride.clone() }
         }),
         crate::recipe::Solid::Moved { of, xf } => {
             let mut s = sewn(of, files);
             s.edges.iter_mut().chain(s.points.iter_mut().map(|p| &mut p.0)).for_each(|p| *p = xf.point(*p));
+            if let Some(r) = &mut s.ride { Arc::make_mut(r).at.iter_mut().for_each(|p| *p = xf.point(*p)) }
+            // Its mirror image faces out only when it is turned round.
+            if xf.determinant() < 0. {
+                s.tris.iter_mut().for_each(|t| t.swap(1, 2));
+                if let Some(r) = &mut s.ride { Arc::make_mut(r).tris.iter_mut().for_each(|t| t.swap(1, 2)) }
+            }
             s
         }
         crate::recipe::Solid::Smooth { of, .. } | crate::recipe::Solid::Fewer { of, .. } => sewn(of, files),
@@ -1188,7 +1210,7 @@ pub fn is_sheet(s: &Shape) -> bool {
 pub fn worn(s: &Shape) -> bool {
     match s {
         Shape::Solid(s) => match s.as_ref() {
-            crate::recipe::Solid::Cloth(c) => matches!(c.fall.cut, Cut::Wear(_)),
+            crate::recipe::Solid::Cloth(c) => matches!(c.fall.cut, Cut::Wear(_) | Cut::Sewn(_)),
             crate::recipe::Solid::Moved { of, .. } | crate::recipe::Solid::Smooth { of, .. } | crate::recipe::Solid::Fewer { of, .. } => worn(of),
             _ => false,
         },
@@ -1200,11 +1222,11 @@ pub fn worn(s: &Shape) -> bool {
 
 /// Every name a line of a cloth has. One that is missing here is written and never read again: the
 /// cloth would fall anew in each build.
-const LINES: [&str; 12] = ["seam", "hem", "hole", "top", "bottom", "left", "right", "ends", "neck", "waist", "cuff", "front"];
+const LINES: [&str; 13] = ["seam", "hem", "hole", "top", "bottom", "left", "right", "ends", "neck", "waist", "cuff", "front", "band"];
 
 fn write(f: &Fallen) -> Vec<u8> {
     let p = &f.pattern;
-    let head = serde_json::json!({"said": f.said, "points": p.at.len(), "tris": p.tris.len(), "closed": p.air.is_some(), "lines": p.lines, "arms": p.arms, "held": p.held});
+    let head = serde_json::json!({"said": f.said, "points": p.at.len(), "tris": p.tris.len(), "closed": p.air.is_some(), "lines": p.lines, "arms": p.arms, "held": p.held, "faces": p.faces, "ride": p.ride.as_ref().map(|r| sew::Ride { on: Vec::new(), ..(**r).clone() })});
     let head = head.to_string();
     let mut o = Vec::with_capacity(head.len() + p.at.len() * 24 + p.tris.len() * 36 + 16);
     o.extend((head.len() as u32).to_le_bytes());
@@ -1212,6 +1234,7 @@ fn write(f: &Fallen) -> Vec<u8> {
     p.at.iter().flatten().for_each(|x| o.extend(x.to_le_bytes()));
     p.tris.iter().flatten().for_each(|x| o.extend(x.to_le_bytes()));
     p.flat.iter().flatten().flatten().for_each(|x| o.extend((*x as f32).to_le_bytes()));
+    p.ride.iter().flat_map(|r| &r.on).for_each(|(k, x)| { o.extend(k.to_le_bytes()); x.iter().for_each(|x| o.extend(x.to_le_bytes())) });
     o
 }
 
@@ -1220,7 +1243,13 @@ fn read(b: &[u8]) -> Option<Fallen> {
     let head: serde_json::Value = serde_json::from_slice(b.get(4..4 + n)?).ok()?;
     let (points, tris) = (head["points"].as_u64()? as usize, head["tris"].as_u64()? as usize);
     let rest = b.get(4 + n..)?;
-    if rest.len() != points * 24 + tris * 12 + tris * 24 {
+    let ride: Option<sew::Ride> = serde_json::from_value(head["ride"].clone()).ok()?;
+    let (rest, on) = rest.split_at_checked(points * 24 + tris * 12 + tris * 24)?;
+    if on.len() != if ride.is_some() { points * 12 } else { 0 } {
+        return None;
+    }
+    let ride = ride.map(|r| sew::Ride { on: on.as_chunks::<12>().0.iter().map(|b| { let at = |k: usize| std::array::from_fn(|i| b[k * 4 + i]); (u32::from_le_bytes(at(0)), [f32::from_le_bytes(at(1)), f32::from_le_bytes(at(2))]) }).collect(), ..r });
+    if ride.as_ref().is_some_and(|r| r.on.iter().any(|o| o.0 as usize >= r.grids.len()) || r.tris.iter().flatten().chain(&r.held).any(|v| *v as usize >= r.at.len())) {
         return None;
     }
     let at: Vec<f64> = rest[..points * 24].as_chunks::<8>().0.iter().map(|x| f64::from_le_bytes(*x)).collect();
@@ -1235,6 +1264,8 @@ fn read(b: &[u8]) -> Option<Fallen> {
         lines,
         arms: head["arms"].as_array()?.iter().filter_map(|x| x.as_u64().map(|x| x as u32)).collect(),
         held: head["held"].as_array()?.iter().filter_map(|x| x.as_u64().map(|x| x as u32)).collect(),
+        ride: ride.map(Arc::new),
+        faces: serde_json::from_value(head["faces"].clone()).ok()?,
         ..Default::default()
     };
     if pattern.tris.iter().flatten().chain(&pattern.arms).chain(&pattern.held).any(|v| *v as usize >= points) {

@@ -5,7 +5,7 @@
 use super::body::{scale, Bones};
 use super::field::{Field, Part};
 use rayon::prelude::*;
-use relay_mesh::math::{add, dot, len, mul, sub, unit, V3};
+use relay_mesh::math::{add, dot, len, lerp, mul, sub, unit, V3};
 
 fn ease(x: f32) -> f32 {
     let x = (x + 0.5).clamp(0., 1.);
@@ -70,6 +70,8 @@ pub fn hang(f: &Field, b: &Bones, names: &[String], hands: f32, points: &[V3]) -
         fingers: ["thumb", "index", "middle", "ring", "pinky"].iter().map(|n| [1, 2, 3].map(|i| own(&format!("{n}_0{i}"), d))).collect(),
     });
     let pelvis = id("pelvis");
+    // Heavy thighs lie against each other, with a slit between.
+    let fat = f.pieces.iter().any(|p| p.part == Part::Flesh);
     let trunk_ids: Vec<u16> = std::iter::once(pelvis).chain(spine.iter().map(|x| x.0)).chain([id("neck_01"), id("neck_02"), id("head")]).collect();
     points.par_iter().map(|p| {
         let mut out: Vec<(u16, f32)> = Vec::with_capacity(10);
@@ -84,10 +86,13 @@ pub fn hang(f: &Field, b: &Bones, names: &[String], hands: f32, points: &[V3]) -
             left -= w;
         }
         let side = &sides[usize::from(p[0] < 0.)];
-        // Looked at as if on the left.
+        // Looked at as if on the left; what hangs goes with where it hangs from.
         let q = [p[0].abs(), p[1], p[2]];
+        let at = q;
+        let q = lerp(q, f.from_where(q), 0.7);
+        let q = [q[0].abs(), q[1], q[2]];
         let limb = f.from_part(q, |x| matches!(x, Part::Arm | Part::Finger(_)));
-        let body = f.from_part(q, |x| matches!(x, Part::Trunk | Part::Leg | Part::Head));
+        let body = f.from_part(q, |x| matches!(x, Part::Trunk | Part::Flesh | Part::Leg | Part::Head));
         let of_arm = shoulder.past(q) * ease((body - limb) / (0.035 * s) + 0.12);
         if of_arm > 0. {
             let (e, h) = (bend.past(q), hand.past(q));
@@ -115,11 +120,15 @@ pub fn hang(f: &Field, b: &Bones, names: &[String], hands: f32, points: &[V3]) -
             left *= 1. - of_arm;
         }
         let low = hip.past(q);
+        // A belly over the lap is the trunk's, and rides on the thighs a little.
+        let over = f.from_part(at, |x| x == Part::Flesh);
+        let low = if over < 0.2 * s { low * (0.12 + 0.88 * ease((over - f.from_part(at, |x| x == Part::Leg)) / (0.10 * s))) } else { low };
         if low > 0. {
             let (kn, an, to) = (kneel.past(q), step.past(q), toes.past(q));
             // Between the legs both hold it; over the belly and the seat they share it widely, or
             // one leg going forward would crease the middle.
-            let mine = ease(q[0] / ((0.05 + (q[2] - thigh[2] + 0.09 * s).max(0.) * 1.6) * s));
+            let wide = if fat { 0.003 + (q[2] - thigh[2] + 0.07 * s).max(0.) * 1.6 } else { 0.05 + (q[2] - thigh[2] + 0.09 * s).max(0.) * 1.6 };
+            let mine = ease(if fat { at[0] } else { q[0] } / (wide * s));
             for (side, share) in [(side, mine), (&sides[usize::from(p[0] >= 0.)], 1. - mine)] {
                 let a = left * low * share;
                 give(side.leg[0], a * (1. - kn));

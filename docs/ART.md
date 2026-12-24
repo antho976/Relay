@@ -189,6 +189,29 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   open at the eye and the mouth and mirrored, so the two sides are the same to the bit. Eyes, teeth,
   tongue, brows, lashes and each lock of hair are pieces of their own; the head has a material of its
   own. Weights come from where a point is along each joint, not from the nearest bone.
+- **Flesh that hangs.** `fat()`, and `human(weight=)` past 1, lay rolls on the body before it is meshed
+  (`human/fat.rs`): each is a strip of flesh that hangs from a line on the skin to a lower one, with a
+  crease under it where skin meets skin (`human/roll.rs`), marched outward over what is there already, so
+  they fit any build. A place on a roll takes its weights from where the roll hangs, eased in from the
+  crease, so folds close when the body bends and are not torn; the belly rides on the thighs, a slit
+  keeps the legs apart, and upper arms stand off a wide trunk in every clip (`rig/girth.rs`). It is of
+  `human()` alone, and the same on both sides.
+- **What a skin has on it.** `skin()` puts lines, pores, veins, scars, warts and more on any figure
+  (`src/hide/`). They are found on the finished mesh, by its bones and, on a head, its face: a crease is
+  walked over the surface across the limb or round the feature it belongs to, and drawn a pixel at a
+  time as a height and a tint when the figure is painted. So they cost no triangle, an edit of one makes
+  no body again, and without `texture()` there is nothing to see. Finer than a pixel they fade and do
+  not shimmer.
+- **Blood, wet and dirt.** `stain()` lays drops, blots, runs, smears, mud, grime, dust, sweat or the
+  greys of the dead over whatever is outermost at a place, skin or cloth (`src/hide/stain.rs`). Drops
+  fly one way or out from the middle, each run is walked down over the surface to a bead, dried ones go
+  brown and flake at the rim. Coats of the picture, so no triangle and no second material.
+- **Mouths, eyes and horns anywhere.** `maw()`, `eye()` and `horn()` work on the finished skin of any
+  figure (`src/rig/graft/`): it is made finer there, cut along a line, and the lip, gums and throat are
+  sewn on ring by ring, so skin and throat are one closed surface with one set of weights. A maw is as
+  large as the body faces out for, and rays keep its throat inside. Each tooth, horn and eyeball goes with
+  one place of the skin, so it never bends. `human(without=)` leaves out head, arms or trunk with their
+  bones. A clip that needs what is not there (a hand to wave) says so.
 - **Joints that keep their shape.** `twist()` adds helper bones under the limbs (`lowerarm_twist_01_l`,
   `calf_half_l`), hands them part of the skin and writes their motion into every clip, so a game needs
   no rig code for them. A pose a game makes itself (its own IK, a ragdoll) does not move them; there
@@ -793,6 +816,27 @@ made of 32 straight pieces at most: what goes all the way round in one frame, 50
 Not done: hair, displacement, lamps seen through `caustics=False` glass as bright patterns, and an
 alpha of its own for each colour.
 
+### On the graphics card
+
+Where there is a graphics card that follows rays by itself (Vulkan's ray query: NVIDIA from the 20 series on, AMD from
+the RX 6000), it draws the picture and the processor is left alone (`src/render/gpu/`, wgpu; no window, no display). It is
+the same picture: the shader is the processor's tracer over again, with the same numbers drawn in the same order, and a test
+holds the two to each other for each material and light. `drawn_by` in the answer says who drew it.
+
+- **What the card cannot draw, or not now, the processor draws whole,** and `drawn_by` says why: `processor: it has more than 8
+  clouds`. So for no card, one without ray query, too little free memory, one that was lost, and what the shader does not
+  know: more than 8 smokes, 8 layers of haze or 65,535 things.
+- **`gpu=False`** (or `RELAY_ART_GPU=0` for the whole program) leaves it alone: to compare, or while a game needs it.
+- **It keeps out of the way:** work goes out in pieces of about 5 ms, so the desktop has its turn between them; a picture takes no
+  more than 60% of the memory that is free; a picture larger than that is drawn in bands; after 20 s without a picture all of
+  its memory is given back. The card is opened by the first picture, not when the program starts.
+- **What does not change stays on it:** meshes and textures are known by what is in them, so a second picture of a model
+  sends nothing but the camera and the lights.
+- **Air and motion have shaders of their own:** a clear, still picture pays for neither. The light in haze and smoke is found on
+  the card before the picture is drawn. What goes about has its boxes per moment on the card, and its triangles are met where
+  they are at each path's moment.
+- **Built without it** (`--no-default-features`), relay-art has the processor alone and none of wgpu.
+
 ## Atmosphere
 
 A picture of a place has air in it. `relay-art spec atmosphere` lists all of this; each is an option of
@@ -840,6 +884,69 @@ frame, and what to type into Unreal and Godot. It looks straight through the smo
 Weak: what moves through smoke parts it but does not drag it along; a floor that is only `floor=` is not in smoke's way;
 haze takes on its far colour for the eye by depth and does not dim red and blue differently, as real air does.
 Timings: `docs/perf/ART-ATMOSPHERE-2026-12-23.md`, and for motion blur, solids and firelight `docs/perf/ART-LIGHT-AND-AIR-2026-12-23.md`.
+
+## Scenery
+
+A place is a ground, an eye, things put on it and others strewn over it by rule, under a sky. `relay-art spec places`,
+`sky`, `covers` and `generators` are the calls; what a maintainer needs beside those:
+
+- **Copies** (`render/crowd.rs`). What is strewn is held once with a tree of boxes over its places (`relay-mesh`'s
+  `bvh/boxes.rs`), so 100,000 copies take under 20 MB. A copy is a turn, a size and a tint. `tests/scenery.rs` holds them to the same
+  picture as the things put one by one.
+- **The place** (`place/mod.rs`, `star_place.rs`) is worked out in `Engine::level`, after its assets are built and before what falls.
+  Each strewing draws its places from its own dice, so another line above it moves nothing.
+- **The sky** (`render/sky.rs`): the air's own light, raymarched heaped clouds and layers, stars. It gives the tracer three things: an
+  even map all round for light, the sun, and a sharp plate for what the eye sees. **The air** (`render/far.rs`) is a grid of froxels,
+  deeper the farther off, with the sun's shadows in it; low mist lies in it at a level.
+- **Covers** (`tex/cover.rs`, `render/cover.rs`): a stuff and up to three over it, laid by how a surface faces, tiled in the world's
+  metres from three sides. Marks come from the mesh's colours (R pale edges, G dark hollows). The stuffs of nature are `tex/nature.rs`.
+- **Rock as large as a hill** (`world/massif.rs`) is a distance on a grid like a sculpted body, so it overhangs: ribs between upright
+  joints, each with a top of its own, tall blocks, chips, beds, and what fell at its foot. Places far from its skin are not worked out,
+  which is most of them. `tex/noise.rs`'s `facets` is chipped stone: flat faces that break off at an edge.
+- **Trees from words** (`world/tree.rs`). Every kind is the same growth (places that want light, each joined to the nearest wood)
+  with other numbers; `crown=` says where those places are and `leaf=` what hangs on them. A flat crown gets a few great limbs first, or
+  it would be a broom. A trunk that winds is drawn as strands and has three rings where others have one.
+- **Leaves** nobody painted are `foliage`, `needles` or `petals` (`tex/stuff.rs`): each lies between two colours by the B of its
+  vertex colour, and light comes through (`KHR_materials_diffuse_transmission`, two-sided foliage in Unreal).
+- **Water** (`world/course.rs`, `world/water.rs`, `tex/water.rs`, `render/water.rs`). A land's streams, pools and paths are laid into its
+  heights after they are at their full fineness, and `world.water(land)` makes the top from the same lines, so the two meet. A stream
+  is nowhere over the ground: it cuts through what rises in its way. Its falls stand where the land is steep. What falls down a rock is
+  threads marched down its skin, thrown off where it juts, and three sheets drawn over them. UVs are metres, v along the flow (seconds
+  times 6 where it falls, so that a panner speeds up on its way down).
+- **What a point's colour says.** R worn, G dirt, B a number of its own, A wind. A land with water or paths: B wet, A half of how trodden
+  (never over .5, so a full A says there is neither). Water: R white, B how fast. A mesh says so itself by the point layers
+  `finish::OWN`. In a file whose material reads it (`Stuff.marks`: covers, water, leaves) it is called `_MARKS`: a viewer would lay
+  `COLOR_0` over the colour.
+- **Beds** (`world/bed.rs`): flowers and moss that lie, vines and dead roots that come over an edge along x.
+- A tile named `T_Bark` lies on the material `Bark` in a render when nothing else is said of it, as it does in a game.
+
+## Effects
+
+`relay-art spec effects` lists it all. An effect with a shape is one line of a recipe, or said on the spot in a render:
+
+```python
+effect("Orb", "orb", color="blood")
+render("Priest", of={"of": "SK_Priest", "clip": "Offer"}, effects="Orb")                       # over the higher hand
+render("Duel", of=["SK_A", "SK_B"], effects=[{"kind": "beam", "at": "hand_r", "to": [2, 0, 1]}])
+```
+
+Eight kinds: `orb beam lightning stream ring trail aura shield`. Each stands where it makes sense when it is told nothing, follows the
+bones it is put on, moves by the picture's clock and is as it was after `loop` seconds (4), to the byte.
+
+- **Worked out, not sampled** (`fx/glow.rs`). All of them are strokes, balls and glowing mist whose light along a ray has a formula: a stroke is what a
+  bell-shaped brush leaves that was drawn along it, cut so that the pieces of a bent line that meet are one line with no knots. So they
+  bring a picture no noise, are kept out of the cleaning filter, and nothing in them is thinner than a pixel or twinkles for it. Rays that bounce find them too: they are seen in
+  mirrors, metal and glass.
+- **They light what is near** through a few boxes each that hold how much of it burns where; paths aim for those as they do for fire. A test holds that red
+  light falls on a grey floor, more with `light=3` and none with `light=0`.
+- **Bright in any light.** `glow=1` is measured in what the picture's exposure makes of it, so an orb looks the same by day and by night.
+- **The lens.** They are drawn out by `shutter` along the way they and what they are on go, and are soft where the lens is not sharp, with as much light in all.
+- **A trail** finds the two ends of what is made of a material (`on="Steel"`) and looks back along the clip by itself, for as long as `seconds` says.
+- **An aura** is flame round where the posed body is: how far each place is from the skin, nearer upward, times folds of noise that rise.
+- **Alone**, `render(of="Orb")` fits the picture to it, a film of it is one loop, and the answer says when it is too bright to read.
+
+Times at 900 x 900 with the PC busy, all of the render: beam 1.4 s, lightning 2.5, stream 2, orb 3.5, shield 2.4, ring 4.3; an aura on a figure 4 to 9.
+Weak: they do not hide what is behind them (light is added), smoke does not catch their light by its shape, and a stream does not go round what stands in its way.
 
 ## Showing it
 
@@ -940,6 +1047,21 @@ is one skin to all cloth that falls on it (`wear::wrapped`): there is no getting
 A cloth's own pattern is its layout: both sides and the hem go to the texture as they were cut (`cloth::panels`), so a cape is two pieces of the
 picture and not two hundred, the weave runs straight, and `tex.engrave` borders its hem and goes on across a garment's seams. A piece that was laid
 flat by force and lies over itself is unrolled anew as any other surface is.
+
+### Cloth sewn in folds
+
+Pleats, gathers, ruffles, tiers and puffed sleeves (`cloth/sew.rs`, `star_sew.rs`; options in `relay-art spec sewing`) are not dropped. A solver
+finds how cloth lies; how it was folded and stitched is known, and worked out it is there in a third of a second with no fold through another.
+
+- **A sheet, then folds.** From its line on what is worn a smooth sheet goes down over the hull of everything under it: straight over a hollow,
+  out over a ledge, along the floor when it is longer than that (a train). Each row of the cloth is then folded in the plane across it: soft folds by how much
+  longer the cloth is than the row, small by a seam and broad below; pressed pleats as strips of one length, each opening as far as the sheet widens.
+  Rows keep the order of their layers, so they cannot cross, and tiers are made from the inside out, each lifted by what lies under it.
+- **It moves as one.** Every point goes along with the sheet under it, on a grid of 3 cm: all layers over one place have one weight. A pleat
+  stays a pleat in stride, and only the grid is worked out for a clip.
+- **What is sewn on** (`cloth/row.rs`): `row()` cuts a flat shape out of the cloth itself by where the flat pattern has it, `ribbon()` a strip along an edge.
+  They go over folds as the cloth does, for `cloth.wear` as well. In pressed pleats there is one shape on each pleat's own face.
+- What would take more than 160,000 points is refused with the width that would do.
 
 ### Cloth that swings
 

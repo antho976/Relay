@@ -4,6 +4,8 @@
 //! and metal. No Blender and no painting program.
 
 pub mod stuff;
+pub mod cover;
+pub mod nature;
 pub mod bake;
 pub mod bc;
 pub mod check;
@@ -18,6 +20,7 @@ pub mod paint;
 pub mod shot;
 pub mod skin;
 pub mod uv;
+pub mod water;
 pub mod way;
 
 use crate::finish::Finished;
