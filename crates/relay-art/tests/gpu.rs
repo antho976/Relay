@@ -6,6 +6,7 @@ use relay_art::render::cover::{Cover, Tile};
 use relay_art::render::crowd::Twin;
 use relay_art::render::far::{Far, Net};
 use relay_art::render::eye::{Eye, View};
+use relay_art::fx::{FxAsk, Glows, Here, Now};
 use relay_art::groom::{Look, Strands};
 use relay_art::render::gpu;
 use relay_art::render::hair::{Comb, Tress};
@@ -92,6 +93,8 @@ struct Set<'a> {
 struct Also {
     hair: Option<Comb>,
     sky: Option<SkyAsk>,
+    /// Effects, where each is at so many moments, and points all over what it is on.
+    glows: Vec<(FxAsk, Vec<Here>, Vec<V3>)>,
 }
 
 fn shot(size: [u32; 2], samples: u32) -> Shot {
@@ -110,6 +113,8 @@ fn beside(mut set: Set, also: Also) -> (Film, Film) {
     let moments: Vec<&[Thing]> = set.moments.iter().map(|m| &m[..]).collect();
     let mut air = (set.air)();
     air.lamps(&mut set.lights, 26);
+    let made: Vec<_> = also.glows.iter().map(|(ask, here, body)| Now { ask, time: 0.7, open: if here.len() > 1 { 0.05 } else { 0. }, here: here.clone(), body: body.clone(), eye: &set.eye, across: set.shot.size[0], exposure: 1. }.made()).collect();
+    let glows = (!made.is_empty()).then(|| Glows::new(made, &set.eye, set.shot.size[0], &mut set.lights, 26));
     let world = Arc::new(set.world);
     let pool = set.pool.then_some(([0.; 3], 1.5));
     let motes = hanging(&set.eye);
@@ -118,11 +123,12 @@ fn beside(mut set: Set, also: Also) -> (Film, Film) {
     let plate = weather.as_ref().map(|w| w.plate(&set.eye, set.shot.size));
     let (deep, spray) = ([set.eye.focus - 2., 30.], [([0.9, -0.6, -0.8], 0.8, 0.5)]);
     let net = weather.as_ref().and_then(|w| w.ask.air.as_ref().map(|a| Net::new(w, a, &set.eye, set.shot.size, -1., deep, 1., &spray)));
-    let drawn = || gpu::film(&gpu::Job { moments: &moments, least: 1e-5, air: &air, hair: also.hair.as_ref(), sky: plate.as_ref().map(|p| (p, net.as_ref())), lights: &set.lights, world: &world, catch: set.catch, eye: &set.eye, shot: &set.shot, pool, glow: true, motes: &motes, relief: Some(span), most: None }).unwrap_or_else(|e| panic!("the card did not draw it: {e}"));
+    let drawn = || gpu::film(&gpu::Job { moments: &moments, least: 1e-5, air: &air, hair: also.hair.as_ref(), sky: plate.as_ref().map(|p| (p, net.as_ref())), glows: glows.as_ref(), lights: &set.lights, world: &world, catch: set.catch, eye: &set.eye, shot: &set.shot, pool, glow: true, motes: &motes, relief: Some(span), most: None }).unwrap_or_else(|e| panic!("the card did not draw it: {e}"));
     let (card, again) = (drawn(), drawn());
     assert!(card.film.light == again.film.light && card.film.clear == again.film.clear, "the card drew it otherwise the second time");
     let mut scene = Scene::over(&moments, 1e-5, set.lights, world, set.catch);
     scene.hair = also.hair.map(|h| Box::new(h.grown(false)));
+    scene.glows = glows.map(Box::new);
     scene.pixel = set.eye.pixels(set.shot.size[0]);
     if !air.is_empty() {
         scene.air = Some(Box::new(air));
@@ -316,6 +322,50 @@ fn hair_is_the_same() {
     }
 }
 
+/// Light with a shape of its own: seen, seen in what mirrors, in haze and out of focus, as it goes, on nothing; and
+/// what it lights.
+#[test]
+fn effects_are_the_same() {
+    if none() {
+        return;
+    }
+    let (paper, b) = (slab(6., -1.), ball([0.; 3], 0.6));
+    let fx = |v: serde_json::Value| FxAsk::read(&v, "").unwrap();
+    let stands = |at: &[V3]| vec![Here { at: at.to_vec(), past: Vec::new() }];
+    let goes = |at: &[V3], by: V3| (0..17).map(|k| Here { at: at.iter().map(|p| std::array::from_fn(|i| p[i] + by[i] * (k as f32 / 16. - 0.5))).collect(), past: Vec::new() }).collect::<Vec<_>>();
+    let near = [-0.9, -0.5, 0.1];
+    let orb = || (fx(serde_json::json!({"kind": "orb", "size": 0.7, "color": "blood"})), stands(&[near]), Vec::new());
+    let beam = || (fx(serde_json::json!({"kind": "beam", "size": 0.12, "color": "arcane"})), stands(&[[-1.2, -0.4, 0.9], [1.1, -0.5, -0.9]]), Vec::new());
+    let skin: Vec<V3> = b.positions.iter().map(|p| p.map(|x| x * 1.02)).collect();
+    let haze = || Air::new(Some(Haze { mid: [0.; 3], reach: 4., ahead: 0.5, layers: vec![Layer { thick: 0.15, color: [0.9; 3], far: None, low: None, uneven: 0., billows: 1., seed: 1 }], turns: ([0.; 3], [0., 1., 0.], 1.) }), Vec::new(), 0.4);
+    let glossy = Material { color: [0.8, 0.45, 0.35], rough: 0.25, ..Default::default() };
+    let mirror = Material { metal: 1., rough: 0., color: [0.9; 3], ..Default::default() };
+    for (what, glows, air, m, fstop, floor, clean) in [
+        ("an orb", vec![orb()], no_air as fn() -> Air, glossy.clone(), None, true, false),
+        ("an orb and a beam, cleaned", vec![orb(), beam()], no_air, glossy.clone(), None, true, true),
+        ("a beam and a bolt", vec![beam(), (fx(serde_json::json!({"kind": "lightning"})), stands(&[[1.2, -0.3, 1.], [0.9, -0.6, -1.]]), Vec::new())], no_air, mirror.clone(), None, true, false),
+        ("a shield", vec![(fx(serde_json::json!({"kind": "shield", "size": 1.8})), stands(&[[0.; 3]]), Vec::new())], no_air, glossy.clone(), None, true, false),
+        ("an aura", vec![(fx(serde_json::json!({"kind": "aura", "size": 0.25})), stands(&[[0.; 3]]), skin)], no_air, glossy.clone(), None, true, false),
+        ("a ring in haze", vec![(fx(serde_json::json!({"kind": "ring", "size": 2.})), stands(&[[0., 0., -0.9]]), Vec::new()), orb()], haze, mirror.clone(), None, true, false),
+        ("out of focus", vec![orb(), beam()], no_air, mirror.clone(), Some(0.7), true, false),
+        ("effects that go", vec![(fx(serde_json::json!({"kind": "orb", "size": 0.6})), goes(&[near], [0.5, 0., 0.2]), Vec::new()), (fx(serde_json::json!({"kind": "beam"})), goes(&[[-1.2, -0.4, 0.9], [1.1, -0.5, -0.9]], [0., 0., 0.3]), Vec::new())], haze, glossy.clone(), None, true, false),
+        ("behind glass", vec![orb(), beam()], no_air, Material { glass: 1., rough: 0., color: [1.; 3], ..Default::default() }, None, true, false),
+        ("effects on nothing", vec![orb(), beam()], no_air, glossy, None, false, false),
+    ] {
+        let mats = [[Material { color: [0.7; 3], rough: 0.8, ..Default::default() }.ready()], [m.ready()]];
+        let mut things = vec![Thing { mesh: &b, mats: &mats[1], xf: Xf::translate([0.3, 0.2, 0.]), seen: true, subject: true, many: &[] }];
+        if floor {
+            things.insert(0, Thing { mesh: &paper, mats: &mats[0], xf: Xf::IDENTITY, seen: true, subject: false, many: &[] });
+        }
+        let eye = View { tilt: 12., fstop, ..Default::default() }.fit([120, 90], b.positions.iter().map(|p| p.map(|x| x * 2.4)), [0.; 3], 1.5);
+        let mut shot = Shot { clean, ..shot([120, 90], 64) };
+        shot.rules.world = floor;
+        let (a, b) = beside(Set { moments: vec![things], air, lights: vec![Light::area([3., -3., 4.], [0.; 3], [1.5, 1.], false, [60., 55., 50.])], world: World::even([0.05, 0.06, 0.09]), catch: (!floor).then_some(Catch { z: -1., color: 0.3 }), eye, shot, pool: true }, Also { glows, ..Default::default() });
+        let [mean, each, rest] = apart(what, &a, &b);
+        assert!(mean < 0.003 && each < 0.015 && rest < 0.004, "{what}");
+    }
+}
+
 /// Under a sky: its clouds behind and lighting, what lies between near and far, with mist, shadows in it and spray.
 #[test]
 fn a_sky_is_the_same() {
@@ -449,7 +499,7 @@ fn copies_are_the_same() {
     let (mats, turned, air) = ([Material::default().ready()], [Twin::of(&Xf::scale([-0.2, 0.2, 0.2]))], no_air());
     let things = [Thing { mesh: &b, mats: &mats, xf: Xf::IDENTITY, seen: true, subject: true, many: &turned }];
     let eye = View::default().fit([40, 30], b.positions.iter().copied(), [0.; 3], 1.);
-    let why = gpu::film(&gpu::Job { moments: &[&things], least: 0., air: &air, hair: None, sky: None, lights: &[soft_box()], world: &Arc::new(sky()), catch: None, eye: &eye, shot: &shot([40, 30], 4), pool: None, glow: false, motes: &[], relief: None, most: None }).err().unwrap();
+    let why = gpu::film(&gpu::Job { moments: &[&things], least: 0., air: &air, hair: None, sky: None, glows: None, lights: &[soft_box()], world: &Arc::new(sky()), catch: None, eye: &eye, shot: &shot([40, 30], 4), pool: None, glow: false, motes: &[], relief: None, most: None }).err().unwrap();
     assert!(why.contains("mirrored"), "{why}");
 }
 
@@ -560,7 +610,7 @@ fn little_memory_is_enough_or_said_to_be_too_little() {
     let size = [300, 500];
     let eye = View { tilt: 20., ..Default::default() }.fit(size, b.positions.iter().copied(), [0.; 3], 1.);
     let shot = Shot { clean: true, noise: 0.008, ..shot(size, 256) };
-    let draw = |most: Option<u64>| gpu::film(&gpu::Job { moments: &[&things], least: 0., air: &air, hair: None, sky: None, lights: &[soft_box()], world: &world, catch: None, eye: &eye, shot: &shot, pool: Some(([0.; 3], 1.5)), glow: true, motes: &[], relief: None, most }).map(|d| (d.film, d.bytes));
+    let draw = |most: Option<u64>| gpu::film(&gpu::Job { moments: &[&things], least: 0., air: &air, hair: None, sky: None, glows: None, lights: &[soft_box()], world: &world, catch: None, eye: &eye, shot: &shot, pool: Some(([0.; 3], 1.5)), glow: true, motes: &[], relief: None, most }).map(|d| (d.film, d.bytes));
     let (whole, bytes) = draw(None).unwrap();
     // As little as the smallest band takes: the cleaner reads rows above and under it, more of them since it keeps grain.
     let (some, less) = draw(Some(84 << 20)).unwrap();
@@ -592,7 +642,7 @@ fn the_same_picture_is_the_same_whatever_came_before() {
         let things = [Thing { mesh: &paper, mats: &mats[0], xf: Xf::IDENTITY, seen: true, subject: false, many: &[] }, Thing { mesh: &b, mats: &mats[k], xf: Xf::IDENTITY, seen: true, subject: true, many: &[] }];
         let eye = View { tilt: 20., ..Default::default() }.fit(size, b.positions.iter().copied(), [0.; 3], 1.);
         let shot = Shot { clean, noise: 0.02, ..shot(size, 128) };
-        gpu::film(&gpu::Job { moments: &[&things], least: 0., air: &air, hair: None, sky: None, lights: &[soft_box()], world: &world, catch: None, eye: &eye, shot: &shot, pool: Some(([0.; 3], 1.5)), glow: k == 2, motes: &[], relief: None, most: None }).unwrap_or_else(|e| panic!("{e}")).film
+        gpu::film(&gpu::Job { moments: &[&things], least: 0., air: &air, hair: None, sky: None, glows: None, lights: &[soft_box()], world: &world, catch: None, eye: &eye, shot: &shot, pool: Some(([0.; 3], 1.5)), glow: k == 2, motes: &[], relief: None, most: None }).unwrap_or_else(|e| panic!("{e}")).film
     };
     for clean in [true, false] {
         let first = draw(1, [96, 64], clean);

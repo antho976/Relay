@@ -28,7 +28,9 @@ struct Setup {
     /// How wide a point of the picture is at the eye, and how much wider for each metre on; where in `heap` the lists of
     /// its hair are said (hair.wgsl), and the sky an eye sees; and where the air of a wide view (far.wgsl).
     pixel: vec2f, hair: u32, plate: u32,
-    far: u32, pad0: u32, pad1: u32, pad2: u32,
+    far: u32,
+    /// Where the light with a shape is said (glow.wgsl).
+    glows: u32, pad0: u32, pad1: u32,
 }
 
 /// Whether there is air in the picture, whether things go about in it and whether there is hair: one without has a shader
@@ -38,6 +40,8 @@ override GOING: bool = true;
 override HAIRY: bool = true;
 /// Whether it has a sky of its own behind it.
 override WIDE: bool = true;
+/// Whether light with a shape hangs in it.
+override GLOWS: bool = true;
 
 const CAUSTICS = 1u;
 const SEE_WORLD = 2u;
@@ -53,6 +57,8 @@ const HAZE = 1024u;
 const AIR_READY = 2048u;
 const EYE_GOES = 4096u;
 const NET = 8192u;
+/// Light with a shape goes about.
+const GLOWS_GO = 16384u;
 
 /// A mesh put somewhere: three rows of its place, and `geo`, first material, first of all triangles, and flags; from the
 /// ninth bit of these on, one more than which of what goes about it is.
@@ -246,6 +252,10 @@ fn turned(v: vec3f, axis: vec3f, a: f32) -> vec3f {
     return v * c + cross(axis, v) * sin(a) + axis * (dot(axis, v) * (1. - c));
 }
 
+/// The ray from the middle of the lens to what the eye's own is to show, until that has met something.
+var<private> pin: Ray;
+var<private> pinned: bool;
+
 /// Through a place of the picture, 0 to 1 across and down.
 fn eye_ray(q: vec2f) -> Ray {
     var at = S.at;
@@ -262,10 +272,15 @@ fn eye_ray(q: vec2f) -> Ray {
         up = turned(turned(turned(up, own_right, S.pan_y * by), own_up, -S.pan_x * by), z, S.spin * by);
         back = turned(turned(turned(back, own_right, S.pan_y * by), own_up, -S.pan_x * by), z, S.spin * by);
     }
+    pinned = false;
     let across = right * ((q.x * 2. - 1.) * S.sees.x + S.off.x) + up * ((1. - q.y * 2.) * S.sees.y + S.off.y);
     if S.flat_ != 0u { return Ray(at + across, -back); }
     let d = across - back;
     if S.lens <= 0. { return Ray(at, normalize(d)); }
+    if GLOWS {
+        pin = Ray(at, normalize(d));
+        pinned = true;
+    }
     let l = disc(two());
     let o = at + right * (l.x * S.lens) + up * (l.y * S.lens);
     return Ray(o, normalize(at + d * S.focus - o));

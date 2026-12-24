@@ -828,7 +828,7 @@ holds the two to each other for each material and light. `drawn_by` in the answe
   the models it read for a picture (`render/keep.rs`, 768 MB at most, gone after 90 s without one).
 - **Its shaders are made once a machine:** the driver takes seconds for them the first time after an update of relay-art or of the
   driver; then they are read from `~/.cache/relay-art/gpu/`.
-- **Air and motion have shaders of their own:** a clear, still picture pays for neither. The light in haze and smoke is found on
+- **Air, motion, hair, a sky and effects have shaders of their own:** a picture without them pays for none. The light in haze and smoke is found on
   the card before the picture is drawn. What goes about has its boxes per moment on the card, and its triangles are met where
   they are at each path's moment.
 - **Built without it** (`--no-default-features`), relay-art has the processor alone and none of wgpu.

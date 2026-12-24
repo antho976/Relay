@@ -37,6 +37,12 @@ pub fn way(seed: u32, i: u32, k: u32) -> V3 {
 const MANY: usize = 256;
 
 impl Noise {
+    /// Its seed and its slopes, for the graphics card.
+    #[cfg(feature = "gpu")]
+    pub(crate) fn parts(&self) -> (u32, &[V3]) {
+        (self.seed, &self.slopes)
+    }
+
     /// Cells after which it repeats, each way.
     pub const WRAP: i32 = 16;
 
@@ -163,6 +169,12 @@ pub struct Skin {
 }
 
 impl Skin {
+    /// How many points a side it has, and these.
+    #[cfg(feature = "gpu")]
+    pub(crate) fn parts(&self) -> (usize, &[[f32; 4]]) {
+        (self.n, &self.v)
+    }
+
     /// So fine that a ball `wide` pixels from its middle to its edge shows no steps.
     pub fn of(wide: f32, each: impl Fn(V3) -> [f32; 4] + Sync) -> Skin {
         let n = (wide * 3.2).clamp(24., 860.) as usize;

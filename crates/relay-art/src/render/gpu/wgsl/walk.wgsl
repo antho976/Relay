@@ -665,7 +665,13 @@ fn step() {
             t.keep *= w.w;
             t.veil *= w.w;
         }
+        var hides = 1.;
+        if GLOWS && in_ == 0u { hides = glow_met(o, d, gone); }
         if AIRY && has(AIR_READY) && in_ == 0u { air_met(gone); }
+        if GLOWS {
+            t.keep *= hides;
+            t.veil *= hides;
+        }
         if !murky { lamps_met(gone); }
         if murky {
             v = near(-d);
@@ -928,7 +934,7 @@ fn step() {
                         let q = answer(s, sh, v, l);
                         much = q.f * a.glow / a.pdf;
                         // What a path finds past glass is not counted, so this has no other to share with.
-                        if !(a.sole || (a.deep > 0. && !has(AIR_READY))) { sole = weigh(a.pdf, select(q.pdf, q.pdf / a.deep, a.deep > 0.)); }
+                        if !(a.sole || (a.deep > 0. && !GLOWS && !has(AIR_READY))) { sole = weigh(a.pdf, select(q.pdf, q.pdf / a.deep, a.deep > 0.)); }
                         from_ = select(off(p.at, -p.ng), off(p.lift, p.ng), slant_ > 0.);
                     }
                 }

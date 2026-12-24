@@ -3,6 +3,7 @@
 use super::air::{hang, Hanging};
 use super::card::Card;
 use super::cover;
+use super::glow;
 use super::goes::{goes, Goer, Going};
 use super::hair::{combed, Combed};
 use super::{shoot::Job, store::Store};
@@ -72,7 +73,8 @@ pub(super) struct Setup {
     pub hair: u32,
     pub plate: u32,
     pub far: u32,
-    pub pad: [u32; 3],
+    pub glows: u32,
+    pub pad: [u32; 2],
 }
 
 /// Bits of [`Setup::flags`].
@@ -89,6 +91,7 @@ pub(super) mod on {
     pub const AIR_READY: u32 = 2048;
     pub const EYE_GOES: u32 = 4096;
     pub const NET: u32 = 8192;
+    pub const GLOWS_GO: u32 = 16384;
     pub const LIT_SEEN: u32 = 128;
     pub const CLEANS: u32 = 256;
 }
@@ -555,6 +558,16 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
     going.told(store, gpu, &mut s)?;
     if !going.all.is_empty() {
         s.flags |= on::TRIS_GO | on::MOVES;
+    }
+    if let Some(g) = job.glows {
+        let made = glow::shine(&mut card.store, (&card.device, &card.queue), g)?;
+        s.glows = made.at;
+        for (light, flame) in made.fires {
+            lamps[light].fire = flame;
+        }
+        if g.moves() {
+            s.flags |= on::GLOWS_GO | on::MOVES;
+        }
     }
     let air = hang(card, job, &mut s)?;
     for (light, flame) in air.fires() {

@@ -6,7 +6,7 @@
 //! meet end to end are one line, with no knots where they join. All of it lights what is round it: what it gives is
 //! put into a few boxes ([`Cast`]) that paths aim for, as they do for fire ([`crate::render::flame`]).
 
-use super::noise::step;
+use super::noise::{step, Noise, Skin};
 use crate::render::eye::Eye;
 use crate::render::flame::{Flame, PARTS};
 use crate::render::light::{Light, Odds};
@@ -63,6 +63,24 @@ impl Pass {
 /// What a ball shows a ray: light, and how much of what is behind it it hides.
 pub type Paint = Arc<dyn Fn(&Pass) -> [f32; 4] + Send + Sync>;
 
+/// What a ball's paint is made of, for the graphics card, which has the same two paints (gpu/wgsl/glow.wgsl): a change to
+/// one is a change to the other, and `tests/gpu.rs` holds them to each other.
+#[derive(Clone)]
+pub struct Own {
+    /// A shield; else an orb.
+    pub shield: bool,
+    pub ramp: [V3; 3],
+    /// How wide a pixel is on it, how wild it is, how far it has boiled up, how many rims it has.
+    pub px: f32,
+    pub wild: f32,
+    pub rise: f32,
+    pub rims: u32,
+    /// What all its light is times.
+    pub by: f32,
+    pub skins: Vec<Arc<Skin>>,
+    pub noises: Vec<Arc<Noise>>,
+}
+
 #[derive(Clone)]
 pub struct Ball {
     pub at: V3,
@@ -72,6 +90,7 @@ pub struct Ball {
     /// How far out of it there is anything to see, in its radius.
     pub reach: f32,
     pub paint: Paint,
+    pub own: Own,
 }
 
 /// Glowing mist: how hot each place of a box is, and what heat looks like.
@@ -299,6 +318,25 @@ pub struct Glows {
     hi: V3,
 }
 
+/// Of a cast its light, its flame, and its places: from where, how wide, how many and what each gives.
+#[cfg(feature = "gpu")]
+pub(crate) type Thrown<'a> = (usize, &'a Flame, V3, f32, [usize; 3], &'a [V3]);
+
+/// All of it as it lies, for the graphics card.
+#[cfg(feature = "gpu")]
+pub(crate) struct Parts<'a> {
+    pub lines: &'a [Line],
+    pub many: usize,
+    pub moments: usize,
+    /// Each box of the tree over the lines: its ends, the second below it or its first line, and how many it holds.
+    pub nodes: Vec<(V3, V3, u32, u32)>,
+    pub order: &'a [u32],
+    pub balls: &'a [(Ball, V3)],
+    pub mists: &'a [Mist],
+    pub casts: Vec<Thrown<'a>>,
+    pub ends: [V3; 2],
+}
+
 /// How much of the light a metre's way through the air there lets through, by how far it is.
 pub type Dim<'a> = &'a dyn Fn(f32) -> f32;
 
@@ -367,6 +405,14 @@ impl Glows {
             }
         }
         out
+    }
+
+    #[cfg(feature = "gpu")]
+    pub(crate) fn parts(&self) -> Parts<'_> {
+        Parts {
+            lines: &self.lines, many: self.many, moments: self.moments, nodes: self.tree.nodes.iter().map(|n| (n.lo, n.hi, n.from, n.many)).collect(), order: &self.tree.order, balls: &self.balls, mists: &self.mists,
+            casts: self.casts.iter().map(|c| (c.light, &*c.flame, c.lo, c.wide, c.n, &c.burns[..])).collect(), ends: [self.lo, self.hi],
+        }
     }
 
     pub fn is_empty(&self) -> bool {

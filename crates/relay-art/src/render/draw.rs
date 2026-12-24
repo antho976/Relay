@@ -699,14 +699,12 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
             let plate = weather.as_ref().map(|w| w.plate(eye, ask.size));
             let fair = if ask.draft { 0.5 } else { 1. };
             // The card draws it where it can; where not, the processor all of it.
-            let by_card = if !ask.gpu { Err(String::new()) } else if glows.is_some() {
-                Err("it has effects".into())
-            } else if strands > 0 && ask.exact {
+            let by_card = if !ask.gpu { Err(String::new()) } else if strands > 0 && ask.exact {
                 Err("each of its hairs is to be met".into())
             } else {
                 let net = weather.as_ref().and_then(|w| w.ask.air.as_ref().map(|a| super::far::Net::new(w, a, eye, ask.size, lo[2], span, fair, &ask.spray)));
                 let asks: Vec<mood::Hangs> = ask.mood.motes.iter().flat_map(|m| m.asks(ask.size.map(|s| s as usize), all, ask.part, r, c.time)).collect();
-                gpu::film(&gpu::Job { moments: &moments, least, air: &air, hair: combed.as_ref(), sky: plate.as_ref().map(|p| (p, net.as_ref())), lights: &lights, world: &world, catch, eye, shot: &shot, pool: (!ask.exact).then_some((mid, r)), glow: ask.glow, motes: &asks, relief: ask.relief.map(|_| span), most: None })
+                gpu::film(&gpu::Job { moments: &moments, least, air: &air, hair: combed.as_ref(), sky: plate.as_ref().map(|p| (p, net.as_ref())), glows: glows.as_deref(), lights: &lights, world: &world, catch, eye, shot: &shot, pool: (!ask.exact).then_some((mid, r)), glow: ask.glow, motes: &asks, relief: ask.relief.map(|_| span), most: None })
                     .map(|d| (asks.iter().zip(&d.motes).filter_map(|(a, m)| Some(((a.which, a.seed), (*m)?))).collect::<HashMap<_, _>>(), d))
             };
             let (mut film, bytes, relief, by, mut told, moves, sees) = match by_card {

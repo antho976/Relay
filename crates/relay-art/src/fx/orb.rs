@@ -1,7 +1,7 @@
 //! A burning ball: a boiling skin of bright veins with dark gaps between them, white hot where most of it is
 //! looked through, thin ragged rims where the eye looks along it, and flecks and threads of smoke that leave it.
 
-use super::glow::{heat, Ball, Glow, Line, Pass};
+use super::glow::{heat, Ball, Glow, Line, Own, Pass};
 use super::noise::{luck, square, step, way, Noise, Skin};
 use super::Now;
 use relay_mesh::math::{add, dot, len, mul, unit, V3};
@@ -23,7 +23,7 @@ pub fn made(n: &Now) -> Glow {
     // It turns, each skin its own way, and boils up through itself.
     let turn = TAU * phase * n.times(0.1);
     let rise = Noise::WRAP as f32 * phase * n.times(0.05);
-    let skins: [Skin; 3] = std::array::from_fn(|k| {
+    let skins: [Arc<Skin>; 3] = std::array::from_fn(|k| Arc::new({
         let often = SKINS[k].1;
         let shift = k as f32 * 5.3 + 3.;
         let (s, c) = (turn * [1., -1., 2.][k]).sin_cos();
@@ -43,9 +43,10 @@ pub fn made(n: &Now) -> Glow {
             let hot = slow.cloudy(add(mul(v, 6.2), [0., shift, 0.]), 3) + 0.3 * fold[0] * wild;
             [cloud, (step(0.52, 0.16, pit) * 0.95).max(step(0.44, 0.12, pit2) * 0.8), net, hot]
         })
-    });
+    }));
     let rims = a.rings;
     let own = slow.clone();
+    let made_of = Own { shield: false, ramp, px, wild, rise, rims, by: 1., skins: skins.to_vec(), noises: vec![slow.clone(), fast.clone()] };
     let paint = move |p: &Pass| -> [f32; 4] {
         let mut out = [0f32; 3];
         let put = |out: &mut V3, c: V3, k: f32| (0..3).for_each(|i| out[i] += c[i] * k);
@@ -104,7 +105,7 @@ pub fn made(n: &Now) -> Glow {
         }
         [out[0], out[1], out[2], hides.min(0.95)]
     };
-    let mut g = Glow { balls: vec![Ball { at, speed: n.speed(0), r, reach: 2.2, paint: Arc::new(paint) }], ..Default::default() };
+    let mut g = Glow { balls: vec![Ball { at, speed: n.speed(0), r, reach: 2.2, paint: Arc::new(paint), own: made_of }], ..Default::default() };
     for k in 0..n.here.len() {
         let (mid, off) = (n.here[k].at[0], n.off(k));
         let mut lines = Vec::new();

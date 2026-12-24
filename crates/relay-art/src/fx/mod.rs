@@ -131,6 +131,7 @@ impl Now<'_> {
         g.balls.iter_mut().for_each(|b| {
             let paint = b.paint.clone();
             b.paint = std::sync::Arc::new(move |p| { let c = paint(p); [c[0] * k, c[1] * k, c[2] * k, c[3]] });
+            b.own.by *= k;
         });
         g.mists.iter_mut().for_each(|m| m.glow *= k);
         // What is too bright to look at is shown no brighter than white; what it lights knows how bright it is.

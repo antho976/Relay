@@ -348,7 +348,7 @@ fn drawn(card: &mut Card, job: &Job, on_card: &mut super::load::Loaded, mut s: S
         group(&card.pipes.cleans, &[&sums, ways, unsure, tint, tint2, light2, light, dim2, dim, &told], None),
     ];
     let bytes = card.bytes() as usize;
-    let with = With { air: !job.air.is_empty(), going: !on_card.going.all.is_empty(), hair: on_card.hair.is_some(), sky: job.sky.is_some() };
+    let with = With { air: !job.air.is_empty(), going: !on_card.going.all.is_empty(), hair: on_card.hair.is_some(), sky: job.sky.is_some(), glows: job.glows.is_some() };
     let mut needs = vec![Pipe::Paths, Pipe::Parted, Pipe::Joined, Pipe::Wanting, Pipe::Telling, Pipe::Out];
     for (yes, some) in [
         (job.pool.is_some(), &[Pipe::Scouts, Pipe::Kept][..]), (shot.clean, &[Pipe::Resolve, Pipe::Settle, Pipe::Ready, Pipe::Over, Pipe::Spread, Pipe::Graven, Pipe::Apart, Pipe::Near, Pipe::Level]),
@@ -504,5 +504,5 @@ fn drawn(card: &mut Card, job: &Job, on_card: &mut super::load::Loaded, mut s: S
     let relief = job.relief.map(|span| asks::relief(&mut run, s.size, span)).transpose()?;
     run.card.well()?;
     let film = Film::made([w as usize, h as usize], made.0, made.1, made.2, made.3, made.4, all, top, worst, late, shot);
-    Ok(Some(Done { film, notes: Vec::new(), moves: !on_card.going.all.is_empty(), bytes, motes, relief }))
+    Ok(Some(Done { film, notes: Vec::new(), moves: !on_card.going.all.is_empty() || job.glows.is_some_and(|g| g.moves()), bytes, motes, relief }))
 }

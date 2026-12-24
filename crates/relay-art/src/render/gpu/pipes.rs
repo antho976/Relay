@@ -28,8 +28,8 @@ enum Of {
 impl Of {
     fn parts(self) -> &'static [&'static str] {
         match self {
-            Of::Paths => &["enable wgpu_ray_query;\n", part!("base"), part!("surface"), part!("grain"), part!("cover"), part!("stuff"), part!("lights"), part!("hair"), part!("air"), part!("far"), part!("pool"), part!("walk"), part!("paths")],
-            Of::Before => &["enable wgpu_ray_query;\n", part!("base"), part!("surface"), part!("grain"), part!("cover"), part!("stuff"), part!("lights"), part!("hair"), part!("air"), part!("far"), part!("pool"), part!("walk"), part!("paths"), part!("mist"), part!("goes"), part!("asks")],
+            Of::Paths => &["enable wgpu_ray_query;\n", part!("base"), part!("surface"), part!("grain"), part!("cover"), part!("stuff"), part!("lights"), part!("hair"), part!("air"), part!("far"), part!("glow"), part!("pool"), part!("walk"), part!("paths")],
+            Of::Before => &["enable wgpu_ray_query;\n", part!("base"), part!("surface"), part!("grain"), part!("cover"), part!("stuff"), part!("lights"), part!("hair"), part!("air"), part!("far"), part!("glow"), part!("pool"), part!("walk"), part!("paths"), part!("mist"), part!("goes"), part!("asks")],
             Of::Tiles => &["enable wgpu_ray_query;\n", part!("base"), part!("tiles")],
             Of::Clean => &["enable wgpu_ray_query;\n", part!("base"), part!("clean")],
         }
@@ -74,6 +74,7 @@ pub(super) struct With {
     pub going: bool,
     pub hair: bool,
     pub sky: bool,
+    pub glows: bool,
 }
 
 const ALL: [(Pipe, Of, &str); 27] = [
@@ -180,7 +181,7 @@ impl Pipes {
     /// What asks nothing of the air is the same shader whether there is some or not, and the cleaning asks nothing at all.
     fn alike(pipe: Pipe, with: With) -> With {
         match pipe {
-            Pipe::Relief => With { air: false, sky: false, ..with },
+            Pipe::Relief => With { air: false, sky: false, glows: false, ..with },
             Pipe::FarDown => With { going: with.going, ..With::default() },
             // Only an eye sees the sky as finely as its picture is.
             Pipe::MistAround | Pipe::MistOn | Pipe::MistEye | Pipe::Motes => With { sky: false, ..with },
@@ -217,7 +218,7 @@ impl Pipes {
         // SAFETY: what is checked otherwise is that no list is read past its end and no loop goes on for ever: the
         // lists are this module's own, every loop counts, and the driver keeps reads within a buffer besides.
         let module = unsafe { self.device.create_shader_module_trusted(wgpu::ShaderModuleDescriptor { label: Some(entry), source }, wgpu::ShaderRuntimeChecks::unchecked()) };
-        let constants = [("AIRY", with.air as u32 as f64), ("GOING", with.going as u32 as f64), ("HAIRY", with.hair as u32 as f64), ("WIDE", with.sky as u32 as f64)];
+        let constants = [("AIRY", with.air as u32 as f64), ("GOING", with.going as u32 as f64), ("HAIRY", with.hair as u32 as f64), ("WIDE", with.sky as u32 as f64), ("GLOWS", with.glows as u32 as f64)];
         let made = Arc::new(self.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some(entry),
             layout: Some(if of == Of::Clean { &self.clean } else { &self.paths }),

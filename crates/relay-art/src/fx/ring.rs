@@ -1,7 +1,7 @@
 //! Light on a flat place or round one: a ring with what is written in it, that turns; the trail behind what
 //! moves; and a shield.
 
-use super::glow::{heat, Ball, Glow, Line, Pass};
+use super::glow::{heat, Ball, Glow, Line, Own, Pass};
 use super::noise::{hash, luck, square, step, way, Noise, Skin};
 use super::{Facing, Now};
 use relay_mesh::math::{add, dot, len, mul, sub, unit, V3};
@@ -271,7 +271,7 @@ pub fn shield(n: &Now) -> Glow {
         let to = n.to_eye(at);
         (unit(add(add(d, mul(to, 0.6)), [0., 0., 0.4])), t.fract())
     }).collect();
-    let skin = Skin::of(1. / px, |q| {
+    let skin = Arc::new(Skin::of(1. / px, |q| {
         let (mut best, mut next, mut who) = (-2f32, -2f32, 0u32);
         if times > 0 {
             let k = key(q);
@@ -297,7 +297,8 @@ pub fn shield(n: &Now) -> Glow {
             hit += k * ((-((far - front) / 0.06).powi(2)).exp() + 0.45 * (-((far - front * 0.8) / 0.12).powi(2)).exp() + 1.3 * (-far * far / 0.02 / (0.3 + age)).exp() * (1. - age) * (1. - age));
         }
         [line, cloud, step(0.45, 0.8, own), hit]
-    });
+    }));
+    let made_of = Own { shield: true, ramp, px, wild: 1., rise, rims: 0, by: 1., skins: vec![skin.clone()], noises: Vec::new() };
     let paint = move |p: &Pass| -> [f32; 4] {
         let mut out = [0f32; 3];
         let put = |out: &mut V3, c: V3, k: f32| (0..3).for_each(|i| out[i] += c[i] * k);
@@ -325,7 +326,7 @@ pub fn shield(n: &Now) -> Glow {
         }
         [out[0], out[1], out[2], 0.]
     };
-    let mut g = Glow { balls: vec![Ball { at, speed: n.speed(0), r, reach: 1.1, paint: Arc::new(paint) }], ..Default::default() };
+    let mut g = Glow { balls: vec![Ball { at, speed: n.speed(0), r, reach: 1.1, paint: Arc::new(paint), own: made_of }], ..Default::default() };
     for k in 0..n.here.len() {
         let (mid, off) = (n.here[k].at[0], n.off(k));
         let mut lines = Vec::new();
