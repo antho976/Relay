@@ -394,7 +394,7 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
         }
         let pieces = drawn(&b, heap)?;
         // As far off and as coarse as on a person, cloth on a body under two thirds as tall would lie from its shin onto its foot.
-        let small = (tall(&b, eval)? * 1.5).min(1.);
+        let small = (tall(&b, eval).unwrap_or(1.) * 1.5).min(1.); // that there is no body is said after what is wrong here
         let w = Wear {
             on: Shape::Solid(Box::new(Solid::File { path: String::new(), only: None })),
             sleeve: fault("cloth.wear() `sleeve`", b.f64("sleeve", k.sleeve)?, 0., 1.)?,

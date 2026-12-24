@@ -185,6 +185,8 @@ pub(super) struct Loaded {
     pub hair: Option<Combed>,
     /// What stands still, as the tree over all has it: more comes to it once what goes about has its trees.
     pub still: usize,
+    /// Where the lines of its effects lie.
+    pub lines: u32,
     pub notes: Vec<String>,
 }
 
@@ -559,9 +561,10 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
     if !going.all.is_empty() {
         s.flags |= on::TRIS_GO | on::MOVES;
     }
+    let mut lines = 0;
     if let Some(g) = job.glows {
         let made = glow::shine(&mut card.store, (&card.device, &card.queue), g)?;
-        s.glows = made.at;
+        (s.glows, lines) = (made.at, made.lines);
         for (light, flame) in made.fires {
             lamps[light].fire = flame;
         }
@@ -578,5 +581,5 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
     let mats = card.filled("mats", bytemuck::cast_slice(&mats));
     let lamps = card.filled("lamps", bytemuck::cast_slice(&lamps));
     card.well()?;
-    Ok(Loaded { setup: s, tlas, insts, geos, mats, lamps, air, going, hair, still: trees.len(), notes })
+    Ok(Loaded { setup: s, tlas, insts, geos, mats, lamps, air, going, hair, still: trees.len(), lines, notes })
 }

@@ -336,7 +336,7 @@ const CELLS: i32 = 8;
 
 fn grain() -> &'static Grain {
     static G: OnceLock<Grain> = OnceLock::new();
-    G.get_or_init(|| {
+    crate::threads::once(&G, || {
         let v = (0..GN * GN * GN).into_par_iter().map(|i| {
             let p = [i % GN, i / GN % GN, i / (GN * GN)].map(|x| x as f32 / GN as f32);
             let (mut s, mut by, mut all) = (0., 1., 0.);

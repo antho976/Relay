@@ -59,7 +59,16 @@ pub fn run<R: Send>(f: impl FnOnce() -> R + Send) -> R {
 /// the thread that waits for the rest of it would take up another turn of the loop meanwhile, which asks for this slot
 /// and waits for itself for ever.
 pub fn once<T: Send + Sync>(slot: &OnceLock<T>, make: impl FnOnce() -> T + Send) -> &T {
-    slot.get_or_init(|| std::thread::scope(|s| s.spawn(|| match rayon::ThreadPoolBuilder::new().num_threads(1).build() {
+    made(slot, 1, make)
+}
+
+/// [`once`] for what is much work: on a few threads of its own.
+pub fn once_wide<T: Send + Sync>(slot: &OnceLock<T>, make: impl FnOnce() -> T + Send) -> &T {
+    made(slot, allowed().min(6), make)
+}
+
+fn made<T: Send + Sync>(slot: &OnceLock<T>, n: usize, make: impl FnOnce() -> T + Send) -> &T {
+    slot.get_or_init(|| std::thread::scope(|s| s.spawn(|| match rayon::ThreadPoolBuilder::new().num_threads(n).stack_size(STACK).build() {
         Ok(p) => p.install(make),
         Err(e) => panic!("no thread to make it on: {e}"),
     }).join()).unwrap_or_else(|e| std::panic::resume_unwind(e)))
@@ -99,6 +108,32 @@ fn parse_max(text: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Nothing that is made once is made on the threads of whoever asks for it first, which would freeze: see [`once`].
+    #[test]
+    fn what_is_made_once_is_made_apart() {
+        fn look(d: &Path, out: &mut Vec<String>) {
+            for e in std::fs::read_dir(d).unwrap().map(|e| e.unwrap().path()) {
+                if e.is_dir() { look(&e, out); continue }
+                if e.extension().is_none_or(|x| x != "rs") || e.ends_with("src/threads.rs") { continue }
+                let text = std::fs::read_to_string(&e).unwrap();
+                let lines: Vec<&str> = text.lines().collect();
+                for (i, l) in lines.iter().enumerate().filter(|(_, l)| l.contains(".get_or_init(") && !l.trim_start().starts_with("//")) {
+                    // To the end of what it is made by: the first line that is no deeper than this one.
+                    let deep = |l: &str| l.len() - l.trim_start().len();
+                    let of = lines[i + 1..].iter().take_while(|x| x.trim().is_empty() || deep(x) > deep(l));
+                    if std::iter::once(l).chain(of).any(|x| ["par_", "rayon::", "Bvh::new(", "Winding::new("].iter().any(|w| x.contains(w))) {
+                        out.push(format!("{}:{}", e.display(), i + 1));
+                    }
+                }
+            }
+        }
+        let mut found = Vec::new();
+        look(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut found);
+        // One turn of a loop asks for its own there, and nobody else does.
+        found.retain(|f| !["rig/poke.rs", "rig/sense.rs"].iter().any(|own| f.contains(own)));
+        assert!(found.is_empty(), "made with threads::once() they cannot freeze: {found:#?}");
+    }
 
     /// What a loop's threads all want at once, made with work that is itself shared out, does not wait for itself.
     #[test]

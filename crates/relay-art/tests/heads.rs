@@ -201,5 +201,10 @@ fn lashes_stay_at_their_own_eye() {
         let long = strips.iter().map(|t| (0..3).map(|k| len(sub(t[k], t[(k + 1) % 3]))).fold(0f32, f32::max) / g.cm).fold(0f32, f32::max);
         assert!(long < 2., "{kind} {tris}: a strip of brow or lash is {long} cm long");
         assert!(strips.iter().all(|t| t.iter().all(|p| p[0] > 0.) || t.iter().all(|p| p[0] < 0.)), "{kind} {tris}: a strip goes over the nose");
+        // A brow is a band, not spots over the forehead.
+        let b = f.grooms.iter().find(|g| g.kind == "brows").expect("it has brows");
+        let (lo, hi) = b.roots.iter().fold((f32::MAX, f32::MIN), |(l, h), r| (l.min(r.at[2]), h.max(r.at[2])));
+        eprintln!("{kind} {tris}: brow {:.2} cm high, longest strip {long:.2}", (hi - lo) / b.cm);
+        assert!(hi - lo < 4. * b.cm, "{kind} {tris}: its brows are strewn over {} cm", (hi - lo) / b.cm);
     }
 }

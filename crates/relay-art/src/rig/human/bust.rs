@@ -97,7 +97,7 @@ impl Base {
 /// The cage every head is made from.
 pub fn base() -> &'static Base {
     static BASE: OnceLock<Base> = OnceLock::new();
-    BASE.get_or_init(|| Base::of(include_str!("head.cage")).expect("head.cage is whole"))
+    crate::threads::once(&BASE, || Base::of(include_str!("head.cage")).expect("head.cage is whole"))
 }
 
 /// What a head is like: sliders by name, 0 the usual, and the build it goes with.
