@@ -719,7 +719,7 @@ impl Engine {
             m.set_layer("was", relay_mesh::Domain::Point, relay_mesh::Data::U32(Arc::new((0..m.vertices() as u32).collect())));
             let part = m.u32s("part").map(<[u32]>::to_vec).unwrap_or_default();
             let mut m = m.select_faces(|t| (part.get(t).copied().unwrap_or(0) == 0) == skin);
-            let held: Vec<crate::rig::Hang> = m.u32s("was").unwrap_or_default().iter().map(|v| f.skin[*v as usize].clone()).collect();
+            let held: Vec<crate::rig::Hang> = m.u32s("was").unwrap_or_default().iter().map(|v| f.skin[*v as usize]).collect();
             m.layers.retain(|l| l.name != "was");
             let slot: Vec<u32> = f.mats.iter().map(|n| figure.mats.iter().position(|x| x == n).unwrap_or(0) as u32).collect();
             if let Some(s) = m.u32s("mat").map(|s| s.iter().map(|s| slot[*s as usize]).collect::<Vec<_>>()) { m.set_layer("mat", relay_mesh::Domain::Face, relay_mesh::Data::U32(Arc::new(s))) }
