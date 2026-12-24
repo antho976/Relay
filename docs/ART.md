@@ -948,6 +948,16 @@ made of 32 straight pieces at most: what goes all the way round in one frame, 50
 Not done: displacement, lamps seen through `caustics=False` glass as bright patterns, and an
 alpha of its own for each colour.
 
+### Only what is looked at is made
+
+A picture of a figure that stands needs none of its clips, nor how cloth and hair swing in them, which take longer than all the
+rest of it; a picture, a film or `rig` of one clip needs that one and those it starts from (`src/want.rs`). So a look makes no more
+than that, and says what it left out: `"not_looked_at": "clips Walk, Kneel: not made for this, so not judged; build makes them
+all"`. What is wrong with those is not known yet, so `build` before a figure is called done: it, `check`, `review`, `query` and
+`export` make and judge all of it. A look is the same whether a build came before it or not. Where cloth or hair swings, a clip is
+made with all the others, for the bones that carry it are fitted to them together; and a look that fails is made again with
+everything, so that it says what is wrong of the whole figure.
+
 ### What an edit makes again
 
 What a figure is made of is put in last (`src/rig/names.rs`): a trim that is `Gold` and was `Brass` makes no point, clip or hair

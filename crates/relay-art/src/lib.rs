@@ -62,6 +62,7 @@ mod starlib;
 pub mod threads;
 pub mod video;
 pub mod view;
+pub mod want;
 mod words;
 pub mod world;
 

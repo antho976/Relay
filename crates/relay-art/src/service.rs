@@ -10,8 +10,10 @@ use crate::query::{self, Item};
 use crate::recipe::Recipe;
 use crate::tex::shot::{Eye, Show};
 use crate::view::{self, Views};
+use crate::want::{Left, Want};
 use rayon::prelude::*;
 use serde_json::{json, Value};
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -452,6 +454,13 @@ impl Service {
         self.engine.figures(Some(root), recipe, only).map_err(|e| json!({"ok": false, "error": e}))
     }
 
+    /// One of them, as much of it as `want` says; what is left out of it is put in `left`.
+    pub(crate) fn body(&self, root: &Path, recipe: &Recipe, name: &str, want: &Want, left: &RefCell<Left>) -> Result<Made, Value> {
+        let m = self.engine.figures_for(Some(root), recipe, &[name.to_string()], want).map_err(|e| json!({"ok": false, "error": e}))?.remove(0);
+        left.borrow_mut().add(&m);
+        Ok(m)
+    }
+
     /// Once a recipe: where an Unreal project's agent reads how a body moves and a hand holds,
     /// when the recipe has a clip or something in a hand.
     fn body_hint(&self, root: &Path, rel: &str, made: &[Made]) -> Option<String> {
@@ -667,12 +676,15 @@ impl Service {
             return self.textured(root, req, &slab, &[], show.unwrap_or(Show::Textured), if req.get("views").is_some() { views } else if cam.is_some() { Views::Solid } else { Views::Top }, size, eye);
         }
         if recipe.figures.iter().any(|f| f.name == name) {
-            let made = self.bodies(root, &recipe, &[name.to_string()])?.remove(0);
+            let left = RefCell::default();
+            let made = self.body(root, &recipe, name, &Want::Still, &left)?;
             let f = made.figure;
             if f.maps.is_none() || !(said.is_null() || show.is_some()) {
                 return Err(fail(format!("{name} has bones: film shows it (path={rel:?}, figure={name:?})")));
             }
-            return self.textured(root, req, &standing(&f), &made.stuffs, show.unwrap_or(Show::Textured), views, size, eye);
+            let mut v = self.textured(root, req, &standing(&f), &made.stuffs, show.unwrap_or(Show::Textured), views, size, eye)?;
+            left.borrow().say(&mut v);
+            return Ok(v);
         }
         let o = out.first().ok_or_else(|| fail(format!("{name} is not an asset of {rel}")))?;
         if let Some(show) = show.or((said.is_null() && (o.built.finished.maps.is_some() || !o.built.stuffs.is_empty())).then_some(Show::Textured)) {
@@ -1035,7 +1047,7 @@ impl Service {
     }
 
     /// A recipe's figure, by name or the only one.
-    pub(crate) fn made(&self, root: &Path, rel: &str, name: Option<&str>) -> Result<Arc<crate::rig::Figure>, Value> {
+    pub(crate) fn made(&self, root: &Path, rel: &str, name: Option<&str>, want: &Want, left: &RefCell<Left>) -> Result<Arc<crate::rig::Figure>, Value> {
         let (_, text) = Self::read_recipe(root, rel)?;
         let recipe = self.engine.recipe(rel, &text).map_err(|e| json!({"ok": false, "error": e}))?;
         let all: Vec<&str> = recipe.figures.iter().map(|f| f.name.as_str()).collect();
@@ -1045,7 +1057,7 @@ impl Service {
             _ if all.is_empty() => return Err(fail(format!("{rel} makes no Figure to convert; export writes its assets as .glb files, and render takes them by name"))),
             _ => return Err(fail(format!("name one with figure: {}", all.join(", ")))),
         };
-        Ok(self.bodies(root, &recipe, &[name.to_string()])?.remove(0).figure)
+        Ok(self.body(root, &recipe, name, want, left)?.figure)
     }
 
     fn op_diff(&self, root: &Path, req: &Value) -> Answer {

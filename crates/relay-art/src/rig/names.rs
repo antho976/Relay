@@ -147,7 +147,7 @@ mod tests {
         // themselves, and one that is of a name of the body's.
         for (m, t) in [("Steel", "Gold"), ("Gold", "Gold"), ("BlackCloth", "Brass"), ("Skin", "Gold")] {
             let r = e.recipe("t.star", &text(m, t)).unwrap();
-            let (kept, new) = (made(&e, &text(m, t)), Engine::default().figure_of(&r, &r.figures[0], &Names::default(), &r.figures[0].stuffs, &Files::new()).unwrap().unwrap());
+            let (kept, new) = (made(&e, &text(m, t)), Engine::default().figure_of(&r, &r.figures[0], &Names::default(), &r.figures[0].stuffs, &Files::new(), &Default::default()).unwrap().unwrap());
             assert_eq!(crate::rig::glb::write(&kept.figure), crate::rig::glb::write(&new.figure), "{m} and {t}");
             assert_eq!((&kept.figure.mats, &kept.figure.parts), (&new.figure.mats, &new.figure.parts));
         }

@@ -13,6 +13,7 @@ use crate::finish::Finished;
 use crate::rig::Figure;
 use crate::tex::{Kind, Maps, Out};
 use crate::service::{fail, inside, write_atomic, Service};
+use crate::want::{enough, Left, Want};
 use rayon::prelude::*;
 use relay_mesh::math::Xf;
 use serde_json::{json, Map, Value};
@@ -39,6 +40,10 @@ struct Reader<'a> {
     laid: RefCell<HashMap<String, Arc<super::cover::Tile>>>,
     /// A draft: what is not painted yet is painted small.
     small: std::cell::Cell<bool>,
+    /// All of each figure is made, whatever of it is seen.
+    all: bool,
+    /// The clips of its figures that were not made for it.
+    left: &'a RefCell<Left>,
 }
 
 impl Reader<'_> {
@@ -142,7 +147,8 @@ impl Reader<'_> {
 
     /// An asset or a figure by its name, or a file.
     /// The model asked for; and where it has hair as strands, the same with those.
-    fn figure(&self, t: &ThingAsk) -> Result<(Arc<Figure>, Option<Arc<Figure>>), Value> {
+    /// `want`: what of it is seen.
+    fn figure(&self, t: &ThingAsk, want: &Want) -> Result<(Arc<Figure>, Option<Arc<Figure>>), Value> {
         if is_figure_file(&t.of) {
             self.bytes(&t.of).map_err(fail)?;
             return self.service.figure(self.root, &t.of, None).map(|f| (f, None));
@@ -157,7 +163,7 @@ impl Reader<'_> {
         let only = [name.to_string()];
         let (recipe, out) = if self.small.get() { self.service.build_small(self.root, rel, &only)? } else { let b = self.service.build(self.root, rel, &only)?; (b.0, b.1) };
         if recipe.figures.iter().any(|f| f.name == name) {
-            let m = self.service.bodies(self.root, &recipe, &[name.to_string()])?.remove(0);
+            let m = self.service.body(self.root, &recipe, name, if self.all { &Want::All } else { want }, self.left)?;
             self.seen.borrow_mut().update(&m.key);
             // With the strips that stand for its hair in a game; and once more with the hair itself.
             let key = |how: &str| self.which(&m.key, &format!("{name}{how}"));
@@ -287,6 +293,10 @@ fn paired(with: &[u8], part: [f32; 4], print: &Print) -> Result<Print, String> {
 
 impl Service {
     pub(crate) fn op_render(&self, root: &Path, req: &Value) -> Answer {
+        enough(Want::Still, |want, left| self.render(root, req, *want == Want::All, left))
+    }
+
+    fn render(&self, root: &Path, req: &Value, all: bool, left: &RefCell<Left>) -> Answer {
         let rel = req["path"].as_str().or(req["recipe"].as_str()).ok_or_else(|| fail("render needs path: a recipe, a .glb or an .fbx"))?;
         let mut own: Map<String, Value> = req.as_object().cloned().unwrap_or_default();
         let fresh = own.get("fresh") == Some(&json!(true));
@@ -294,7 +304,7 @@ impl Service {
         for k in ["op", "root", "path", "recipe", "id", "name", "fresh"] {
             own.remove(k);
         }
-        let reader = Reader { service: self, root, rel, seen: RefCell::new(blake3::Hasher::new()), pictures: Default::default(), laid: Default::default(), small: Default::default() };
+        let reader = Reader { service: self, root, rel, seen: RefCell::new(blake3::Hasher::new()), pictures: Default::default(), laid: Default::default(), small: Default::default(), all, left };
         let recipe = if is_figure_file(rel) { None } else {
             let (_, text) = Self::read_recipe(root, rel)?;
             Some(self.engine.recipe(rel, &text).map_err(|e| json!({"ok": false, "error": e}))?)
@@ -418,6 +428,12 @@ impl Service {
         let first = things.first().map(|t| &t.0).or(ask.of.first()).map_or_else(|| "effects".to_string(), |t| t.of.clone());
         type Dressed = (Arc<Figure>, Option<Arc<Figure>>, Vec<Material>);
         let mut read: HashMap<(String, Option<String>, Option<bool>), Dressed> = HashMap::new();
+        // A sheet or a film whose clip is not said looks for the one there is.
+        let clip = ask.sheet.as_ref().and_then(|s| s.clip.as_deref()).or(ask.video.as_ref().and_then(|v| v.clip.as_deref()));
+        let moves = clip.is_none() && (ask.sheet.as_ref().is_some_and(|s| s.frames > 1) || ask.video.as_ref().is_some_and(|v| v.turn.is_none()));
+        let wants: Vec<(String, Option<String>, Want)> = things.iter().map(|t| &t.0).chain(crowds.iter().map(|c| &c.0)).map(|t| {
+            (t.of.clone(), t.figure.clone(), if t.clip.is_none() && moves { Want::All } else { Want::of(t.clip.as_deref().or(clip)) })
+        }).collect();
         let mut notes: Vec<String> = stood.into_iter().collect();
         let mut given: Vec<Given> = Vec::new();
         let (picture, tile) = (|p: &str| reader.picture(p), |t: &str| reader.tile(recipe.as_deref(), t));
@@ -426,7 +442,8 @@ impl Service {
         for (t, put, many) in things.into_iter().map(|(t, put)| (t, put, Arc::default())).chain(crowds.into_iter().map(|(t, many)| (t, Xf::IDENTITY, many))) {
             let key = (t.of.clone(), t.figure.clone(), t.cards);
             if !read.contains_key(&key) {
-                let (f, combed) = reader.figure(&t)?;
+                let want = wants.iter().filter(|w| (&w.0, &w.1) == (&t.of, &t.figure)).fold(Want::Still, |a, w| a.and(w.2.clone()));
+                let (f, combed) = reader.figure(&t, &want)?;
                 let (mut m, said) = keep::look(&f);
                 notes.extend(said);
                 if t.of.ends_with(".star") {
@@ -445,11 +462,14 @@ impl Service {
             let mut own = vec![false; t.mats.len()];
             dress(&mut mats, &t.mats, &from, &mut own).map_err(fail)?;
             if let Some(i) = own.iter().position(|u| !u) {
+                // Its clips would have none of that name either.
+                left.take();
                 return Err(fail(no_mat(&t.mats[i].0, mats.iter().map(|m| m.name.as_str()))));
             }
             given.push(Given { figure: figure.clone(), combed: combed.clone(), mats: mats.into_iter().map(Material::ready).collect(), ask: t, put, many });
         }
         if let Some(i) = used.iter().position(|u| !u) {
+            left.take();
             return Err(fail(no_mat(&ask.mats[i].0, given.iter().flat_map(|g| &g.mats).map(|m| m.name.as_str()))));
         }
         let mut guessed: Vec<(&Material, &str)> = given.iter().flat_map(|g| g.mats.iter().map(|m| (m, g.ask.figure.as_deref().unwrap_or(&g.ask.of)))).filter(|m| m.0.guessed).collect();

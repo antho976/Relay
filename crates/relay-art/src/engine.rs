@@ -9,6 +9,7 @@ use crate::rig::{Clip, Figure};
 use crate::shapes::part_mesh;
 use crate::solid::Files;
 use crate::tex::stuff::{dressed, Stuff};
+use crate::want::{needs, Want};
 use rayon::prelude::*;
 use relay_mesh::{Mesh, Report};
 use std::collections::HashMap;
@@ -65,7 +66,8 @@ const GROOMS_KEPT: usize = 24;
 const BODIES_KEPT: usize = 12;
 const CLIPS_KEPT: usize = 256;
 const TILES_KEPT: usize = 32;
-const WHOLE_KEPT: usize = 2;
+/// Standing, in the clip that is worked on, and whole.
+const WHOLE_KEPT: usize = 3;
 /// Pixels of painted assets built at once: three 2048 px pictures (textures.star: 0.9 GB one by
 /// one, 1.15 GB together).
 const PAINTED_AT_ONCE: u64 = 3 * 2048 * 2048;
@@ -115,6 +117,8 @@ pub struct Made {
     pub lods: Vec<Arc<Figure>>,
     /// What its materials are beyond their pictures, by their names in the file.
     pub stuffs: Vec<Stuff>,
+    /// Its clips that were not made, for nothing in the answer needs them ([`Want`]).
+    pub unmade: Vec<String>,
     /// Nothing of it was made anew.
     pub cached: bool,
     pub ms: f64,
@@ -127,6 +131,8 @@ struct Whole {
     hung: Vec<AssetRecipe>,
     files: Vec<(String, Key)>,
     made: Made,
+    /// What it was made for.
+    want: Want,
 }
 
 impl Whole {
@@ -259,12 +265,17 @@ impl Engine {
 
     /// The figures of a recipe named in `only` (all when empty).
     pub fn figures(&self, root: Option<&Path>, recipe: &Recipe, only: &[String]) -> Result<Vec<Made>, RecipeError> {
+        self.figures_for(root, recipe, only, &Want::All)
+    }
+
+    /// The same, as much of each as an answer needs.
+    pub fn figures_for(&self, root: Option<&Path>, recipe: &Recipe, only: &[String], want: &Want) -> Result<Vec<Made>, RecipeError> {
         let wanted: Vec<&FigureRecipe> = recipe.figures.iter().filter(|f| only.is_empty() || only.contains(&f.name)).collect();
         if wanted.is_empty() {
             return Ok(Vec::new());
         }
         let files = self.files(root, recipe)?;
-        wanted.par_iter().map(|f| if f.sim.is_some() { self.simulated(recipe, f, &files) } else { self.figure(recipe, f, &files) }).collect()
+        wanted.par_iter().map(|f| if f.sim.is_some() { self.simulated(recipe, f, &files) } else { self.figure(recipe, f, &files, want) }).collect()
     }
 
     /// The assets named, built, for bodies to be made of.
@@ -302,7 +313,7 @@ impl Engine {
         looked(&mut figure, &r.stuffs);
         // What it is made of is not in how it fell.
         let key = *blake3::Hasher::new().update(&key).update(serde_json::to_string(&r.stuffs).expect("stuffs").as_bytes()).finalize().as_bytes();
-        Ok(Made { key, figure: Arc::new(figure), lods: Vec::new(), stuffs: r.stuffs.clone(), cached, ms: ms(t) })
+        Ok(Made { key, figure: Arc::new(figure), lods: Vec::new(), stuffs: r.stuffs.clone(), unmade: Vec::new(), cached, ms: ms(t) })
     }
 
     /// Where everything of a recipe's level is once all that was let go of lies still.
@@ -337,27 +348,28 @@ impl Engine {
         Ok(l)
     }
 
-    fn figure(&self, recipe: &Recipe, r: &FigureRecipe, files: &Files) -> Result<Made, RecipeError> {
+    fn figure(&self, recipe: &Recipe, r: &FigureRecipe, files: &Files, want: &Want) -> Result<Made, RecipeError> {
         let t = Instant::now();
-        if let Some(made) = self.whole.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|w| w.is_of(recipe, r, files)).map(|w| w.made.clone()) {
+        // Whole, it is not taken for one that stands: what is asked for looks the same whatever was asked before.
+        if let Some(made) = self.whole.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|w| (w.want == *want || *want == Want::All && w.made.unmade.is_empty()) && w.is_of(recipe, r, files)).map(|w| w.made.clone()) {
             return Ok(Made { cached: true, ms: ms(t), ..made });
         }
         // What it is made of is put in last, when that can be done. What is wrong is said with the names it has, so it is
         // then made with them.
         let beside: Vec<String> = hung_of(recipe, r).flat_map(slots).collect();
         let (shape, names) = crate::rig::names::without(r, files, &beside);
-        let made = if names.none() { None } else { self.figure_of(recipe, &shape, &names, &r.stuffs, files).ok().flatten() };
-        let made = match made { Some(m) => Some(m), None => self.figure_of(recipe, r, &Default::default(), &r.stuffs, files)? };
+        let made = if names.none() { None } else { self.figure_of(recipe, &shape, &names, &r.stuffs, files, want).ok().flatten() };
+        let made = match made { Some(m) => Some(m), None => self.figure_of(recipe, r, &Default::default(), &r.stuffs, files, want)? };
         let made = Made { ms: ms(t), ..made.expect("nothing to put in") };
         let mut kept = self.whole.lock().unwrap_or_else(|e| e.into_inner());
         kept.retain(|w| w.made.key != made.key);
-        kept.insert(0, Whole { recipe: r.clone(), hung: hung_of(recipe, r).cloned().collect(), files: files.iter().map(|(n, (k, _))| (n.clone(), *k)).collect(), made: made.clone() });
+        kept.insert(0, Whole { recipe: r.clone(), hung: hung_of(recipe, r).cloned().collect(), files: files.iter().map(|(n, (k, _))| (n.clone(), *k)).collect(), made: made.clone(), want: want.clone() });
         kept.truncate(WHOLE_KEPT);
         Ok(made)
     }
 
     /// The same, `names` put in when it is done; none when they do not go in.
-    pub(crate) fn figure_of(&self, recipe: &Recipe, r: &FigureRecipe, names: &crate::rig::names::Names, stuffs: &[Stuff], files: &Files) -> Result<Option<Made>, RecipeError> {
+    pub(crate) fn figure_of(&self, recipe: &Recipe, r: &FigureRecipe, names: &crate::rig::names::Names, stuffs: &[Stuff], files: &Files, want: &Want) -> Result<Option<Made>, RecipeError> {
         let hash = |what: &serde_json::Value, reads: &[&str], more: &[Key]| -> Key {
             let mut h = blake3::Hasher::new();
             h.update(crate::cache::ENGINE_VERSION.as_bytes()).update(what.to_string().as_bytes());
@@ -437,6 +449,8 @@ impl Engine {
                 b
             })
         };
+        // Which clips are made. Where cloth swings, how it does in one is worked out with all the others.
+        let on = match want { Want::In(_) if !body.figure.sways.is_empty() || !body.figure.clips.is_empty() => vec![true; r.clips.len()], w => w.clips(&r.clips) };
         // Clips that need no other of the recipe's at once, then the rest in the order written.
         let mut keys: Vec<Key> = Vec::with_capacity(r.clips.len());
         for (i, c) in r.clips.iter().enumerate() {
@@ -460,12 +474,12 @@ impl Engine {
             Ok((c, false))
         };
         let alone = |c: &ClipRecipe| !c.acts.iter().any(|(a, _)| !needs(a).is_empty());
-        let mut all: Vec<Option<(Arc<Clip>, bool)>> = (0..r.clips.len()).into_par_iter().map(|i| if alone(&r.clips[i]) { make(i, &[]).map(Some) } else { Ok(None) }).collect::<Result<_, _>>()?;
+        let mut all: Vec<Option<(Arc<Clip>, bool)>> = (0..r.clips.len()).into_par_iter().map(|i| if on[i] && alone(&r.clips[i]) { make(i, &[]).map(Some) } else { Ok(None) }).collect::<Result<_, _>>()?;
         // Those that start from others once those are there, as many at once as can be.
-        while all.iter().any(Option::is_none) {
+        while all.iter().zip(&on).any(|(c, on)| *on && c.is_none()) {
             let done: Vec<Clip> = all.iter().flatten().map(|c| (*c.0).clone()).collect();
             let there = |i: usize| r.clips[i].acts.iter().flat_map(|(a, _)| needs(a)).all(|n| r.clips[..i].iter().position(|c| c.name == n).is_none_or(|k| all[k].is_some()));
-            let next: Vec<usize> = (0..all.len()).filter(|i| all[*i].is_none() && there(*i)).collect();
+            let next: Vec<usize> = (0..all.len()).filter(|i| on[*i] && all[*i].is_none() && there(*i)).collect();
             let made: Vec<_> = next.par_iter().map(|i| make(*i, &done[..all[..*i].iter().flatten().count()])).collect::<Result<_, _>>()?;
             for (i, c) in next.into_iter().zip(made) { all[i] = Some(c) }
         }
@@ -478,8 +492,13 @@ impl Engine {
             figure.clips.retain(|o| o.name != c.name);
             figure.clips.push(c);
         }
+        // Of one that stands, not the body's own either.
+        let mut unmade: Vec<String> = if *want == Want::Still { std::mem::take(&mut figure.clips).into_iter().map(|c| c.name).collect() } else { Vec::new() };
+        unmade.extend(r.clips.iter().zip(&on).filter(|(c, on)| !**on && !unmade.contains(&c.name)).map(|(c, _)| c.name.clone()).collect::<Vec<_>>());
+        let mut keys: Vec<Key> = keys.into_iter().zip(&on).filter(|(_, on)| **on).map(|(k, _)| k).collect();
+        let still = *want == Want::Still && !unmade.is_empty();
         let mut lods = body.lods.clone();
-        if !figure.sways.is_empty() {
+        if !figure.sways.is_empty() && !still {
             // What swings depends on every clip, and on no colour.
             let key = hash(&serde_json::json!("swing"), &[], &[&[body_key], &keys[..]].concat());
             let kept = self.swung.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, s)| s.clone());
@@ -561,6 +580,8 @@ impl Engine {
             figure.grooms.push(grown);
         }
         if !figure.clips.is_empty() && figure.grooms.iter().any(|g| g.swings()) {
+            // So is hair, and whether it swings is known now that it has grown.
+            if !unmade.is_empty() { return self.figure_of(recipe, r, names, stuffs, files, &Want::All) }
             // What hangs of it goes by bones of its own in every clip.
             let key = hash(&serde_json::json!("hair swings"), &[], &[&[body_key], &keys[..]].concat());
             let kept = self.swayed.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, s)| s.clone());
@@ -591,8 +612,8 @@ impl Engine {
         if !names.fit(&figure) { return Ok(None) }
         let worn = crate::tex::stuff::worn(&r.name, r.texture.as_ref(), stuffs);
         std::iter::once(&mut figure).chain(&mut lods).for_each(|f| { names.onto(f); looked(f, &worn) });
-        let key = hash(&serde_json::json!(stuffs), &[], &[&[body_key, names.key()], &painted_key[..], &keys[..]].concat());
-        Ok(Some(Made { key, figure: Arc::new(figure), lods: lods.into_iter().map(Arc::new).collect(), stuffs: worn, cached, ms: 0. }))
+        let key = hash(&serde_json::json!([stuffs, unmade]), &[], &[&[body_key, names.key()], &painted_key[..], &keys[..]].concat());
+        Ok(Some(Made { key, figure: Arc::new(figure), lods: lods.into_iter().map(Arc::new).collect(), stuffs: worn, unmade, cached, ms: 0. }))
     }
 
     /// A figure's body with its pictures. `light`: the skin as it was grown is baked onto the one
@@ -1084,21 +1105,6 @@ fn shares(parts: &[Arc<Mesh>], fine: &[Option<(crate::recipe::Shape, Option<u32>
     let need = needs.iter().map(|n| at(n, hi)).sum::<f64>();
     let share = |a: f64, n: &[usize; 6]| if need > 0. { 0.35 * a.powf(0.6) / sum + 0.65 * at(n, hi) / need } else { a.powf(0.6) / sum };
     areas.iter().zip(&needs).zip(fine).map(|((a, n), f)| f.as_ref().and_then(|f| f.1).unwrap_or(((most * share(*a, n)) as u32).max((most / 200.).clamp(60., 400.) as u32))).collect()
-}
-
-/// The clips of the same figure that an act takes from.
-fn needs(a: &Act) -> Vec<&str> {
-    match a {
-        Act::Use { path: None, clip, .. } => clip.iter().map(String::as_str).collect(),
-        Act::Layer { clip, .. } => vec![clip],
-        Act::Walk(w) => w.start.iter().chain(&w.stop).map(String::as_str).filter(|n| !n.is_empty()).collect(),
-        Act::Turn { stand, .. } if !stand.is_empty() => vec![stand],
-        Act::Go(g) if !g.start.is_empty() => vec![&g.start],
-        Act::Play(p) if !p.start.is_empty() => vec![&p.start],
-        Act::Polish(p) => p.needs(),
-        Act::Roam(r) => [&r.start, &r.stop].into_iter().map(String::as_str).filter(|n| !n.is_empty()).collect(),
-        _ => Vec::new(),
-    }
 }
 
 fn keep<T>(in_: &Mutex<Vec<(Key, Arc<T>)>>, key: Key, v: Arc<T>, most: usize) {
