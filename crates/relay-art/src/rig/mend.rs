@@ -170,11 +170,11 @@ fn shaped(f: &Figure, lods: &[Figure]) -> Mended {
     Mended { shapes, lods, amounts, gone: Vec::new() }
 }
 
-/// The points of each cloth, and what lies near each of a body's: how far off, and which.
-type Near<'a> = (&'a [Vec<u32>], &'a [Vec<(u32, f32)>]);
+/// What each point of the clothes has under it: its own corners, and the points near it with their weight.
+type Under<'a> = (&'a [Vec<u32>], &'a [Vec<(u32, f32)>]);
 
 /// How far each point of the clothes must go out in one frame for nothing under them to come through.
-fn needed(f: &Figure, c: &Clip, i: usize, cloth: &[Outer], (own, near): Near, k: f32) -> Push {
+fn needed(f: &Figure, c: &Clip, i: usize, cloth: &[Outer], (own, near): Under, k: f32) -> Push {
     let pose = &c.frames[i];
     let by = f.moves(pose);
     let was = f.posed(pose, &[]);

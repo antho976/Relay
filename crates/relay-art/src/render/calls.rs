@@ -310,6 +310,8 @@ struct Set<'a> {
     world: &'a dyn Fn() -> Result<Option<World>, Value>,
     floor: Option<Material>,
     fresh: bool,
+    asked: std::cell::Cell<std::time::Instant>,
+    recipe: Option<&'a crate::recipe::Recipe>,
     /// What is broken in the bodies as they stand in it, looked for once.
     broken: std::cell::OnceCell<Vec<String>>,
 }
@@ -343,6 +345,7 @@ fn together(all: &[Vec<u8>]) -> Result<(Vec<u8>, [usize; 2]), String> {
 
 impl Service {
     pub(crate) fn op_render(&self, root: &Path, req: &Value) -> Answer {
+        let asked = std::time::Instant::now();
         let rel = req["path"].as_str().or(req["recipe"].as_str()).ok_or_else(|| fail("render needs path: a recipe, a .glb or an .fbx"))?;
         let mut own: Map<String, Value> = req.as_object().cloned().unwrap_or_default();
         let fresh = own.get("fresh") == Some(&json!(true));
@@ -548,7 +551,7 @@ impl Service {
             let stem = Path::new(&first).file_stem().and_then(|s| s.to_str()).unwrap_or("render").to_string();
             if ask.sheet.is_some() { format!("{stem}.sheet") } else { stem }
         }).as_str());
-        let set = Set { reader: &reader, given: &given, fx: &fx, world: &world, floor, fresh, broken: Default::default() };
+        let set = Set { reader: &reader, given: &given, fx: &fx, world: &world, floor, fresh, asked: std::cell::Cell::new(asked), recipe: recipe.as_deref(), broken: Default::default() };
         if ask.cameras.is_empty() { return self.taken(root, &set, &ask, name, notes) }
         // One scene, from each of its cameras; and all of them side by side to look at.
         let (mut all, mut views) = (Vec::new(), Vec::new());
@@ -597,7 +600,13 @@ impl Service {
         }
 
         let _now = crate::now::doing(reader.rel, format!("picture {name}"));
-        let d = draw(given, fx, ask, (set.world)()?, floor.clone()).map_err(fail)?;
+        // From when it was asked for, or from when the one before it was drawn.
+        let asked = set.asked.replace(std::time::Instant::now());
+        let made = asked.elapsed().as_secs_f64();
+        let mut d = draw(given, fx, ask, (set.world)()?, floor.clone()).map_err(fail)?;
+        let things = set.recipe.map(|r| self.engine.slow_since(asked, r)).unwrap_or_default();
+        if let Some(t) = d.took.said(asked.elapsed().as_secs_f64(), made, things, ask.draft) { d.report["time"] = json!(t) }
+        set.asked.set(std::time::Instant::now());
         let key = key(if d.report["drawn_by"].as_str().is_some_and(|b| b.starts_with(super::gpu::CARD)) { super::gpu::CARD } else { "processor" });
         if let Some(film) = &ask.video {
             return self.filmed(root, &d, film, ask, (&name, &out, &kept, &key), notes);

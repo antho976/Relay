@@ -1,10 +1,14 @@
 //! What took long to make, kept on disk for the next time this program starts: rock, trees and castles as they grew,
-//! and the pictures of covers. A file is known by the same key as in memory and by the build of this program that made
+//! and the pictures of covers, and assets as they were finished. A file is known by the same key as in memory and by the build of this program that made
 //! it, so a changed engine never reads what an earlier one left. One that is cut short or changed is not read.
 
 use crate::cache::{hex, Key};
+use crate::engine::Built;
+use crate::finish::{Finished, Timings};
 use crate::tex::{Kind, Maps, Tile};
 use relay_mesh::{Data, Domain, Layer};
+use relay_mesh::math::V3;
+use relay_mesh::Report;
 use relay_mesh::Mesh;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -125,6 +129,53 @@ pub fn put_mesh(dir: &Path, key: &Key, m: &Mesh) {
     if m.bytes() <= MOST { write(&at(dir, "grown", key), packed(m)) }
 }
 
+/// An asset as it was finished: welded, thinned, with what it bumps with and its files. One that is painted, breaks, has
+/// cloth in it or something to be said of its looks is made again: what those hold does not lie here.
+pub fn built(dir: &Path, key: &Key, name: &str, stuffs: &[crate::tex::stuff::Stuff]) -> Option<Built> {
+    let b = read(&at(dir, "whole", key))?;
+    let mut i = In(&b);
+    let words = |i: &mut In| (0..i.n()?).map(|_| String::from_utf8(i.b()?.to_vec()).ok()).collect::<Option<Vec<_>>>();
+    let (mats, notes, worn) = (words(&mut i)?, words(&mut i)?, words(&mut i)?);
+    let mesh = unpacked(i.b()?)?;
+    let collision = (0..i.n()?).map(|_| unpacked(i.b()?)).collect::<Option<Vec<_>>>()?;
+    let glb = i.b()?.to_vec();
+    let lods = (0..i.n()?).map(|_| Some((i.n()?, i.b()?.to_vec()))).collect::<Option<Vec<_>>>()?;
+    let c = i.u()?;
+    let [vertices, faces, triangles, edges, open_edges, non_manifold_edges, flipped_edges, degenerate_faces, shells, inside_out_shells, closed] = <[u32; 11]>::try_from(c).ok()?;
+    let wide = |i: &mut In| Some(u64::from_le_bytes(i.some(8)?.try_into().ok()?));
+    let genus = match i.n()? { 0 => None, _ => Some(wide(&mut i)? as i64) };
+    let (volume, area) = (f64::from_bits(wide(&mut i)?), f64::from_bits(wide(&mut i)?));
+    let v = i.f::<3>()?;
+    let n = |x: u32| x as usize;
+    let report = Report {
+        vertices: n(vertices), faces: n(faces), triangles: n(triangles), edges: n(edges), open_edges: n(open_edges), non_manifold_edges: n(non_manifold_edges), flipped_edges: n(flipped_edges),
+        degenerate_faces: n(degenerate_faces), shells: n(shells), inside_out_shells: n(inside_out_shells), closed: closed == 1, genus, volume, area, bbox_min: *v.first()?, bbox_max: *v.get(1)?, first_leak: v.get(2).copied(),
+    };
+    let finished = Finished { name: name.to_string(), mesh, mats, collision, timings: Timings::default(), notes, maps: None, worn };
+    Some(Built { key: *key, finished, glb, report, lods, pieces: Vec::new(), cloth: Vec::new(), looks: Vec::new(), stuffs: stuffs.to_vec() })
+}
+
+pub fn put_built(dir: &Path, b: &Built) {
+    let f = &b.finished;
+    if f.maps.is_some() || !b.pieces.is_empty() || !b.cloth.is_empty() || !b.looks.is_empty() || b.bytes() > MOST { return }
+    let mut o = Out(Vec::with_capacity(b.bytes() + 4096));
+    for words in [&f.mats, &f.notes, &f.worn] { o.n(words.len()); words.iter().for_each(|w| o.b(w.as_bytes())) }
+    o.b(&packed(&f.mesh));
+    o.n(f.collision.len());
+    f.collision.iter().for_each(|m| o.b(&packed(m)));
+    o.b(&b.glb);
+    o.n(b.lods.len());
+    b.lods.iter().for_each(|(n, g)| { o.n(*n); o.b(g) });
+    let r = &b.report;
+    o.u(&[r.vertices, r.faces, r.triangles, r.edges, r.open_edges, r.non_manifold_edges, r.flipped_edges, r.degenerate_faces, r.shells, r.inside_out_shells, r.closed as usize].map(|x| x as u32));
+    o.n(r.genus.is_some() as usize);
+    r.genus.iter().for_each(|g| o.0.extend_from_slice(&(*g as u64).to_le_bytes()));
+    [r.volume, r.area].iter().for_each(|x| o.0.extend_from_slice(&x.to_bits().to_le_bytes()));
+    let v: Vec<V3> = [r.bbox_min, r.bbox_max].into_iter().chain(r.first_leak).collect();
+    o.f(v.len(), v.iter().flatten());
+    write(&at(dir, "whole", &b.key), o.0)
+}
+
 const KINDS: [Kind; 7] = [Kind::Color, Kind::Normal, Kind::Orm, Kind::Glow, Kind::Height, Kind::Edge, Kind::Grain];
 
 /// A repeating picture as it was painted.
@@ -181,6 +232,14 @@ mod tests {
         put_maps(&dir, &key, &one);
         let two = maps(&dir, &key, t).unwrap();
         assert!(one.files == two.files && one.grain == two.grain && serde_json::to_string(&one.said).unwrap() == serde_json::to_string(&two.said).unwrap());
+        // An asset too, all of it, and one that has something to be said of it is not kept.
+        let b = &out[0].built;
+        put_built(&dir, b);
+        let c = built(&dir, &b.key, "SM_A", &b.stuffs).unwrap();
+        assert!(c.glb == b.glb && c.lods == b.lods && c.report == b.report && c.finished.mesh == b.finished.mesh && c.finished.collision == b.finished.collision && c.finished.mats == b.finished.mats);
+        let said = crate::engine::Built { key: [9; 32], looks: vec![crate::check::Look { check: "x", message: String::new(), fix: "", face: None }], ..c };
+        put_built(&dir, &said);
+        assert!(built(&dir, &[9; 32], "SM_A", &[]).is_none());
         // One byte of it changed, or its end missing.
         let path = at(&dir, "grown", &key);
         let whole = std::fs::read(&path).unwrap();
