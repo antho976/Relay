@@ -73,6 +73,7 @@ pub mod paving;
 pub mod plant;
 pub mod prop;
 pub mod rock;
+pub mod room;
 pub mod ruin;
 pub mod tree;
 pub mod water;
@@ -96,6 +97,7 @@ pub enum Kind {
     Ruin(ruin::Ruin),
     Prop(prop::Prop),
     Water(Box<water::Water>),
+    Room(Box<room::Piece>),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -198,5 +200,6 @@ pub fn grow(g: &Grown) -> Result<Mesh, String> {
         Kind::Ruin(r) => ruin::ruin(r, g.part, g.level),
         Kind::Prop(p) => prop::prop(p, g.part, g.level),
         Kind::Water(w) => water::water(w, g.part, g.level),
+        Kind::Room(p) => room::make(p, g.part, g.level),
     }
 }

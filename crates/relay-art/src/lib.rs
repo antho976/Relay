@@ -49,6 +49,7 @@ mod star_fitted;
 pub mod hide;
 mod star_flesh;
 mod star_forge;
+mod star_room;
 mod star_beast;
 mod star_groom;
 mod star_human;
@@ -98,6 +99,7 @@ fn globals() -> starlark::environment::Globals {
         .with_namespace("cloth", |b: &mut GlobalsBuilder| { star_cloth::cloth_calls(b); star_sew::sew_calls(b) })
         .with_namespace("physics", star_physics::physics)
         .with_namespace("forge", star_forge::forges)
+        .with_namespace("room", star_room::rooms)
         .build()
 }
 
