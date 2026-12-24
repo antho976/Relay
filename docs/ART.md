@@ -446,7 +446,8 @@ along lines, with every corner of it laid out flat as it is drawn, so ornament a
 - **Fittings** (`fit.rs`). Hinges turn on a pin through knuckles that take turns; a hasp comes down over a staple, which a lock goes through.
 - **`forge.fasten(a, b, kind)`** (`fasten.rs`) holds one part to another. It finds the faces of `a` whose other side lies on `b` (rays through `a`), walks
   round each outline a little in from its edge, puts one in every corner and shares the rest out evenly between, and drops those with nothing under
-  them. A weld follows the line where the surface of `a` leaves `b`: where the signed distance to `b` goes through nought over the triangles of `a`.
+  them. A face that lies on `b` in less than half of itself is a lath across others: it gets one in the middle of each place where they
+  meet, or two from corner to corner where there is room. A weld follows the line where the surface of `a` leaves `b`: where the signed distance to `b` goes through nought over the triangles of `a`.
   If the two do not touch, the error says how far apart they are.
 - **What a belt carries** (`carry.rs`). A pouch, a flask and a quiver have loops that go over the belt, and hang from it as a scabbard does.
 - **Gauges** (`gauge.rs`). A dial's lines, numbers and name, a knob's skirt and white line, a switch's plate: `scale=(from, to, every)` is all one says.
