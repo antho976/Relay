@@ -71,7 +71,7 @@ pub fn out(f: &Field, head: &(dyn Fn(V3) -> f32 + Sync), cut: &(dyn Fn(V3) -> f3
         let by = forms.iter().map(|(l, ..)| (l.far(p).abs(), thick(l, p))).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(cm, |x| x.1);
         size(p).min((0.8 * by).max(1.2 * cell)).min(0.3 * cm + 0.3 * head(p).max(0.))
     };
-    s.even(f, &size, 6, &HashSet::new());
+    s.even(f, &size, 6, &HashSet::new(), false);
     // The rim goes under the skin it grows from.
     let rim: HashSet<u32> = s.rims().into_iter().filter(|(a, b)| s.at[*a as usize][0] > 1e-7 || s.at[*b as usize][0] > 1e-7).flat_map(|(a, b)| [a, b]).collect();
     let mut rim: Vec<u32> = rim.into_iter().collect();

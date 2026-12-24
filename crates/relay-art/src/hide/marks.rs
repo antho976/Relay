@@ -2,6 +2,7 @@
 //! scars, cuts, thread, runs) and spots (moles, warts, pits, sores, drops). Each is a small shape
 //! of its own, so it is as sharp as the picture can show and costs nothing where it is not.
 
+use rayon::prelude::*;
 use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
 use serde::Serialize;
 
@@ -196,20 +197,19 @@ impl Marks {
         let mut reach: Vec<f32> = bits.iter().map(Bit::reach).chain(dots.iter().map(Dot::reach)).collect();
         let mid = reach.len() * 3 / 4;
         let side = if reach.is_empty() { 1. } else { (*reach.select_nth_unstable_by(mid, f32::total_cmp).1 * 1.6).clamp(0.002, 0.03) };
-        let mut all: Vec<(u64, u32)> = Vec::new();
-        let mut hold = |lo: V3, hi: V3, i: u32| {
+        let hold = |lo: V3, hi: V3, i: usize| {
             let (a, b) = (boxed(lo, side), boxed(hi, side));
-            for x in a[0]..=b[0] { for y in a[1]..=b[1] { for z in a[2]..=b[2] { all.push((number([x, y, z]), i)) } } }
+            (a[0]..=b[0]).flat_map(move |x| (a[1]..=b[1]).flat_map(move |y| (a[2]..=b[2]).map(move |z| (number([x, y, z]), i as u32))))
         };
-        for (i, b) in bits.iter().enumerate() {
+        let mut all: Vec<(u64, u32)> = bits.par_iter().enumerate().flat_map_iter(|(i, b)| {
             let r = b.reach();
-            hold(std::array::from_fn(|k| b.a[k].min(b.b[k]) - r), std::array::from_fn(|k| b.a[k].max(b.b[k]) + r), i as u32);
-        }
+            hold(std::array::from_fn(|k| b.a[k].min(b.b[k]) - r), std::array::from_fn(|k| b.a[k].max(b.b[k]) + r), i)
+        }).collect();
         for (i, d) in dots.iter().enumerate() {
             let r = d.reach();
-            hold(d.at.map(|x| x - r), d.at.map(|x| x + r), (bits.len() + i) as u32);
+            all.extend(hold(d.at.map(|x| x - r), d.at.map(|x| x + r), bits.len() + i));
         }
-        all.sort_unstable();
+        all.par_sort_unstable();
         let mut boxes: Vec<(u64, u32, u32)> = Vec::new();
         for (i, (b, _)) in all.iter().enumerate() {
             match boxes.last_mut() { Some(l) if l.0 == *b => l.2 = i as u32 + 1, _ => boxes.push((*b, i as u32, i as u32 + 1)) }
