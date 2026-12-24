@@ -2,7 +2,8 @@
 //! where a connector runs once its ends are attached to other nodes, the outline a line or path
 //! is stroked along and its arrowheads, the shadows a node casts, a ring segment's capped ends,
 //! a box's rounded corners and a shape's label box. The canvas draws with these and hit testing
-//! reads them, so what you click is what you see.
+//! reads them, so what you click is what you see. A connector's sides, the way round its nodes
+//! and a line's label are in `lines`.
 //!
 //! The phone runs a port of this file
 //! (`apps/relay-android/core/src/main/kotlin/com/quietsoftware/relay/core/design/Shapes.kt`):
@@ -12,13 +13,18 @@
 //! running straight through the middle of the overlap). A change here changes it there in the
 //! same piece of work, with a case in
 //! `apps/relay-android/core/src/test/resources/design/layout-cases.json`, which the Rust side
-//! runs too.
+//! runs too. The phone draws the plain form of what the port does not have: every head a filled
+//! triangle, a line without its label, a connector towards the other end's centre, a polygon's
+//! sharp corners.
 
 use super::geom::{segment_distance, Rect};
 use super::layout::{Measure, Placed};
 use super::scene::Scene;
-use relay_bus::design::{parse_color, takes, Node, NodeKind, NodeOp, Route, Shadow, StrokeCap, MAX_COORD, MAX_SHADOW_BLUR};
+use relay_bus::design::{parse_color, takes, ArrowHead, ImageFit, Node, NodeKind, NodeOp, Route, Shadow, Side, StrokeAlign, StrokeCap, MAX_COORD, MAX_SHADOW_BLUR};
 use serde_json::{json, Map, Value};
+
+mod lines;
+pub use lines::{line_label, line_runs, LineLabel};
 
 /// A polygon's (or star's) corners inside `r`, first at the top centre, clockwise.
 pub fn polygon(r: &Rect, sides: u8, star: Option<f64>) -> Vec<(f64, f64)> {
@@ -39,10 +45,105 @@ pub fn polygon(r: &Rect, sides: u8, star: Option<f64>) -> Vec<(f64, f64)> {
 }
 
 /// The corners of a polygon node in its placed box (a star has 5 points unless it says),
-/// mirrored as it is flipped.
+/// mirrored as it is flipped. With a `radius` each corner is the points of its arc, close enough
+/// that no canvas needs to know it is one.
 pub fn node_polygon(n: &Node, r: &Rect) -> Vec<(f64, f64)> {
     let sides = n.sides.unwrap_or(if n.star.is_some() { 5 } else { 3 });
-    polygon(r, sides, n.star).into_iter().map(|p| flipped(n, r, p)).collect()
+    let pts: Vec<(f64, f64)> = polygon(r, sides, n.star).into_iter().map(|p| flipped(n, r, p)).collect();
+    match n.radius.filter(|v| v.is_finite() && *v > 0.0) {
+        Some(radius) => round_corners(&pts, radius),
+        None => pts,
+    }
+}
+
+/// The closed polygon `pts` with its corners rounded by `radius`, each by as much of it as keeps
+/// its arc within half of the sides it joins.
+fn round_corners(pts: &[(f64, f64)], radius: f64) -> Vec<(f64, f64)> {
+    let count = pts.len();
+    let mut out = Vec::with_capacity(count * 8);
+    for i in 0..count {
+        let (before, p, after) = (pts[(i + count - 1) % count], pts[i], pts[(i + 1) % count]);
+        let way = |to: (f64, f64)| {
+            let len = (to.0 - p.0).hypot(to.1 - p.1);
+            (((to.0 - p.0) / len.max(1e-9), (to.1 - p.1) / len.max(1e-9)), len)
+        };
+        let ((u, long_u), (v, long_v)) = (way(before), way(after));
+        // Half the angle between the two sides, and how far along them the arc begins.
+        let half = ((u.0 * v.0 + u.1 * v.1).clamp(-1.0, 1.0)).acos() / 2.0;
+        let along = (radius / half.tan().max(1e-9)).min(long_u / 2.0).min(long_v / 2.0);
+        let fits = along * half.tan();
+        if along < 1e-6 || half > std::f64::consts::FRAC_PI_2 - 1e-6 {
+            out.push(p);
+            continue;
+        }
+        let (from, to) = ((p.0 + u.0 * along, p.1 + u.1 * along), (p.0 + v.0 * along, p.1 + v.1 * along));
+        let mid = (u.0 + v.0, u.1 + v.1);
+        let len = mid.0.hypot(mid.1);
+        let far = fits / half.sin();
+        let c = (p.0 + mid.0 / len * far, p.1 + mid.1 / len * far);
+        let start = (from.1 - c.1).atan2(from.0 - c.0);
+        let sweep = {
+            let turn = (to.1 - c.1).atan2(to.0 - c.0) - start;
+            (turn + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI
+        };
+        // Within a fiftieth of a pixel, so it stays round zoomed in.
+        let step = 2.0 * (1.0 - 0.02 / fits.max(0.02)).acos().max(0.03);
+        let steps = ((sweep.abs() / step).ceil() as usize).clamp(1, 64);
+        out.extend((0..=steps).map(|k| {
+            let (s, co) = (start + sweep * k as f64 / steps as f64).sin_cos();
+            (c.0 + fits * co, c.1 + fits * s)
+        }));
+    }
+    out
+}
+
+/// Where a picture `wide` by `tall` goes for `n`'s box `r`: as its `fit` says, the room to spare
+/// (or the part cut off) shared as its `position` does.
+pub fn picture_box(n: &Node, r: &Rect, wide: f64, tall: f64) -> Rect {
+    let (across, down) = (r.w / wide.max(1e-9), r.h / tall.max(1e-9));
+    let share = match n.fit.unwrap_or(ImageFit::Cover) {
+        ImageFit::Stretch => return *r,
+        ImageFit::Cover => across.max(down),
+        ImageFit::Contain => across.min(down),
+    };
+    let (w, h) = (wide * share, tall * share);
+    let [x, y] = n.position.unwrap_or([0.5, 0.5]);
+    Rect::new(r.x + (r.w - w) * x, r.y + (r.h - h) * y, w, h)
+}
+
+/// How far past the edge it runs along a stroke `width` wide lies, as `stroke_align` has it: none
+/// of it (inside, but for a text's), half, or all.
+pub fn stroke_out(n: &Node, width: f64) -> f64 {
+    let place = n.stroke_align.unwrap_or(if n.kind == NodeKind::Text { StrokeAlign::Outside } else { StrokeAlign::Inside });
+    width.max(0.0)
+        * match place {
+            StrokeAlign::Inside => 0.0,
+            StrokeAlign::Center => 0.5,
+            StrokeAlign::Outside => 1.0,
+        }
+}
+
+/// The box and corner radii a box's border is drawn inside: its own, grown by what of the border
+/// `stroke_align` puts outside.
+pub fn border_box(n: &Node, r: &Rect) -> (Rect, [f64; 4]) {
+    let radii = corner_radii(n, r);
+    if matches!(n.stroke_align, None | Some(StrokeAlign::Inside)) {
+        return (*r, radii);
+    }
+    let sides = n.stroke_widths.unwrap_or([n.stroke_width.unwrap_or(1.0); 4]).map(|w| stroke_out(n, if w.is_finite() { w.min(1000.0) } else { 0.0 }));
+    let [top, right, bottom, left] = sides;
+    let grown = [top.max(left), top.max(right), bottom.max(right), bottom.max(left)];
+    let radii = std::array::from_fn(|i| if radii[i] > 0.0 { radii[i] + grown[i] } else { 0.0 });
+    (Rect::new(r.x - left, r.y - top, r.w + left + right, r.h + top + bottom), radii)
+}
+
+/// How far past its own edge `n`'s stroke is painted: 0 for one inside it, or for none.
+pub fn border_reach(n: &Node) -> f64 {
+    if n.stroke.is_none() && n.stroke_gradient.is_none() {
+        return 0.0;
+    }
+    let width = n.stroke_widths.map_or(n.stroke_width.unwrap_or(1.0), |sides| sides.into_iter().fold(0.0, f64::max));
+    stroke_out(n, if width.is_finite() { width.min(1000.0) } else { 0.0 })
 }
 
 /// `p` mirrored inside `r` as `n` is flipped (`flip_x`, `flip_y`).
@@ -441,12 +542,60 @@ pub fn arrow_size(n: &Node) -> f64 {
     (line_width(n) * 3.5).max(8.0)
 }
 
-/// The arrowheads a line or path draws, end first, as triangles (tip, then its two wings) in
-/// the coordinates its points are drawn in, with `r` its placed box: one per end that asks for
-/// one (`arrow_end`, `arrow_start`) on the last or first segment, as long as it is. A closed
-/// shape draws none. Paint fills these and hit testing takes them, so a click on a wing selects
-/// the line.
-pub fn arrowheads(scene: &Scene, placed: &Placed, n: &Node, r: &Rect) -> Vec<[(f64, f64); 3]> {
+/// An arrowhead: the point of it, on the line's end, and its outline.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Head {
+    pub tip: (f64, f64),
+    pub outline: Vec<(f64, f64)>,
+}
+
+/// A head's outline, its point first, `at` a place so far back along the line and to its side.
+fn head_outline(kind: Option<ArrowHead>, size: f64, width: f64, at: &dyn Fn(f64, f64) -> (f64, f64)) -> Vec<(f64, f64)> {
+    let wing = size * ARROW_WING;
+    match kind.unwrap_or(ArrowHead::Triangle) {
+        ArrowHead::Triangle => vec![at(0.0, 0.0), at(size, wing), at(size, -wing)],
+        ArrowHead::Open => {
+            // Two strokes as heavy as the line, meeting at the point: so far apart along the line,
+            // and squared off at their ends.
+            let lean = size.hypot(wing);
+            let (thick, across, along) = (width * lean / wing, width * size / lean, width * wing / lean);
+            vec![at(0.0, 0.0), at(size, wing), at(size + along, wing - across), at(thick, 0.0), at(size + along, across - wing), at(size, -wing)]
+        }
+        ArrowHead::Circle => {
+            let r = size * 0.45;
+            (0..32).map(|i| (std::f64::consts::TAU * f64::from(i) / 32.0).sin_cos()).map(|(s, c)| at(r - r * c, r * s)).collect()
+        }
+        ArrowHead::Diamond => vec![at(0.0, 0.0), at(size * 0.65, size * 0.4), at(size * 1.3, 0.0), at(size * 0.65, -size * 0.4)],
+        ArrowHead::Bar => vec![at(0.0, wing), at(width, wing), at(width, -wing), at(0.0, -wing)],
+    }
+}
+
+/// How far short of its first and its last point a line stops, so that its own ends do not show
+/// past its heads.
+pub fn heads_back(n: &Node) -> (f64, f64) {
+    let (size, width) = (arrow_size(n), line_width(n));
+    let back = |wants: Option<bool>, kind: Option<ArrowHead>| {
+        if wants != Some(true) {
+            return 0.0;
+        }
+        match kind.unwrap_or(ArrowHead::Triangle) {
+            ArrowHead::Triangle => size * 0.6,
+            // The line's round end stays inside the strokes that meet there.
+            ArrowHead::Open => width * 1.2,
+            ArrowHead::Circle => size * 0.45,
+            ArrowHead::Diamond => size * 0.65,
+            ArrowHead::Bar => width / 2.0,
+        }
+    };
+    (back(n.arrow_start, n.arrow_start_kind), back(n.arrow_end, n.arrow_end_kind))
+}
+
+/// The arrowheads a line or path draws, end first, each its point and the outline to fill (its
+/// point first), in the coordinates its points are drawn in, with `r` its placed box: one per end
+/// that asks for one (`arrow_end`, `arrow_start`) on the last or first segment, as long as it is.
+/// A closed shape draws none. Paint fills these and hit testing takes them, so a click on a wing
+/// selects the line.
+pub fn arrowheads(scene: &Scene, placed: &Placed, n: &Node, r: &Rect) -> Vec<Head> {
     let wants = |end: Option<bool>| end == Some(true);
     if !matches!(n.kind, NodeKind::Line | NodeKind::Path) || closed_shape(n) || !(wants(n.arrow_end) || wants(n.arrow_start)) {
         return Vec::new();
@@ -460,19 +609,19 @@ pub fn arrowheads(scene: &Scene, placed: &Placed, n: &Node, r: &Rect) -> Vec<[(f
         return Vec::new();
     }
     let (last, size) = (pts.len() - 1, arrow_size(n));
-    [(n.arrow_end, pts[last - 1], pts[last]), (n.arrow_start, pts[1], pts[0])]
+    [(n.arrow_end, n.arrow_end_kind, pts[last - 1], pts[last]), (n.arrow_start, n.arrow_start_kind, pts[1], pts[0])]
         .into_iter()
-        .filter(|(end, _, _)| wants(*end))
-        .filter_map(|(_, from, tip)| {
+        .filter(|(end, ..)| wants(*end))
+        .filter_map(|(_, kind, from, tip)| {
             let (dx, dy) = (tip.0 - from.0, tip.1 - from.1);
             let len = dx.hypot(dy);
             if len < 0.001 {
                 return None;
             }
             let (ux, uy) = (dx / len, dy / len);
-            let back = (tip.0 - ux * size, tip.1 - uy * size);
-            let (px, py) = (-uy * size * ARROW_WING, ux * size * ARROW_WING);
-            Some([tip, (back.0 + px, back.1 + py), (back.0 - px, back.1 - py)])
+            // `back` from the point along the line, `side` of it.
+            let at = |back: f64, side: f64| (tip.0 - ux * back - uy * side, tip.1 - uy * back + ux * side);
+            Some(Head { tip, outline: head_outline(kind, size, line_width(n), &at) })
         })
         .collect()
 }
@@ -720,6 +869,9 @@ fn attached<'a>(scene: &'a Scene, placed: &Placed, n: &Node, end: &Option<String
     end.as_deref().filter(|id| *id != n.id).and_then(|id| Some((scene.node(id).filter(|m| !m.is_hidden())?, placed.rect(id)?)))
 }
 
+/// A node an end is attached to, its placed box and its `page_frame`.
+type Joined<'a> = (&'a Node, Rect, ((f64, f64), f64));
+
 /// Whether each end of a line, `from` then `to`, is attached to a shown node, so that it is
 /// drawn from that node's edge rather than from the line's own box and points. A line attached
 /// at both ends draws nothing of its own `x`, `y`, `w`, `h` or `points`.
@@ -737,7 +889,8 @@ pub fn attached_ends(scene: &Scene, placed: &Placed, n: &Node) -> (bool, bool) {
 /// between two attached nodes beside each other whose outlines as drawn overlap across the run,
 /// which it joins straight through the middle of the overlap where that run meets both
 /// outlines (nor does it jog by under a pixel); a curve is `[start, control, control, end]`
-/// (`curved` says so).
+/// (`curved` says so). An end whose side is named (`from_side`, `to_side`) meets the middle of that
+/// side, square to it, and an elbow with either named goes round both nodes (`lines::around`).
 pub fn line_points(scene: &Scene, placed: &Placed, n: &Node) -> (Vec<(f64, f64)>, bool) {
     let r = placed.rect(&n.id).unwrap_or_default();
     let own: Vec<(f64, f64)> = n.points.as_deref().unwrap_or(&[]).iter().map(|p| (r.x + p[0], r.y + p[1])).collect();
@@ -756,6 +909,46 @@ pub fn line_points(scene: &Scene, placed: &Placed, n: &Node) -> (Vec<(f64, f64)>
     let turned: f64 = turns.iter().map(|t| t.2).sum();
     let to_page = |p: (f64, f64)| turns.iter().rev().fold(p, |p, &(cx, cy, d)| rotate(p.0, p.1, cx, cy, d));
     let to_own = |p: (f64, f64)| turns.iter().fold(p, |p, &(cx, cy, d)| rotate(p.0, p.1, cx, cy, -d));
+    // A side its author names is met at its middle, square to it.
+    let at_side = |end: &Option<Joined>, side: Option<Side>| {
+        end.as_ref().zip(side).map(|((m, mr, frame), side)| {
+            let out = side.out();
+            let dir = rotate(out.0, out.1, 0.0, 0.0, frame.1);
+            let at = exit_point(m, mr, *frame, frame.0, dir).unwrap_or(frame.0);
+            lines::End { at: to_own(at), out: rotate(dir.0, dir.1, 0.0, 0.0, -turned) }
+        })
+    };
+    let (side_a, side_b) = (at_side(&from, n.from_side), at_side(&to, n.to_side));
+    if side_a.is_some() || side_b.is_some() {
+        if route == Route::Elbow {
+            // Whatever an end may leave by, and the box its node covers as the line sees it.
+            let ends = |end: &Option<Joined>, own: Option<lines::End>, free: (f64, f64)| match end {
+                Some((_, mr, frame)) => {
+                    let c = to_own(frame.0);
+                    let covers = rotated_bounds(&Rect::new(c.0 - mr.w / 2.0, c.1 - mr.h / 2.0, mr.w, mr.h), frame.1 - turned);
+                    let ways = own.map_or_else(|| Side::ALL.iter().filter_map(|side| at_side(end, Some(*side))).collect(), |own| vec![own]);
+                    (ways, Some(covers))
+                }
+                None => (vec![lines::End { at: free, out: (0.0, 0.0) }], None),
+            };
+            return (lines::around(&ends(&from, side_a, a), &ends(&to, side_b, b), (arrow_size(n) + 8.0).max(20.0)), false);
+        }
+        if let Some((m, mr, frame)) = from {
+            a = side_a.map_or_else(|| to_own(edge_point(m, &mr, frame, side_b.map_or(frame.0, |end| to_page(end.at)))), |end| end.at);
+        }
+        if let Some((m, mr, frame)) = to {
+            b = side_b.map_or_else(|| to_own(edge_point(m, &mr, frame, side_a.map_or(frame.0, |end| to_page(end.at)))), |end| end.at);
+        }
+        if route == Route::Straight {
+            return (vec![a, b], false);
+        }
+        // A curve leaves and arrives square to its sides, and runs along the longer way elsewhere.
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let k = dx.hypot(dy) / 2.0;
+        let toward = |way: f64| if dx.abs() >= dy.abs() { (way * dx.signum(), 0.0) } else { (0.0, way * dy.signum()) };
+        let (oa, ob) = (side_a.map_or(toward(1.0), |end| end.out), side_b.map_or(toward(-1.0), |end| end.out));
+        return (vec![a, (a.0 + oa.0 * k, a.1 + oa.1 * k), (b.0 + ob.0 * k, b.1 + ob.1 * k), b], true);
+    }
     // Each attached end aims at the other end's centre (or its free point).
     let aim_a = to.map_or_else(|| to_page(b), |(_, _, (c, _))| c);
     let aim_b = from.map_or_else(|| to_page(a), |(_, _, (c, _))| c);
@@ -832,10 +1025,13 @@ fn edge_point(n: &Node, r: &Rect, frame: ((f64, f64), f64), aim: (f64, f64)) -> 
     exit_point(n, r, frame, centre, (aim.0 - centre.0, aim.1 - centre.1)).unwrap_or(centre)
 }
 
-/// Points along a cubic curve, for hit testing it as a polyline.
+/// Points along a cubic curve, for hit testing it as a polyline and for drawing a part of it: more
+/// on a longer one, so its corners do not show.
 pub fn flatten_curve(p: &[(f64, f64)]) -> Vec<(f64, f64)> {
     let q = [p[0], p[1], p[2], p[3]];
-    (0..=16).map(|i| cubic_at(q, i as f64 / 16.0)).collect()
+    let long: f64 = q.windows(2).map(|p| (p[1].0 - p[0].0).hypot(p[1].1 - p[0].1)).sum();
+    let steps = (long / 8.0).clamp(16.0, 128.0) as usize;
+    (0..=steps).map(|i| cubic_at(q, i as f64 / steps as f64)).collect()
 }
 
 #[cfg(test)]
@@ -1156,8 +1352,8 @@ mod tests {
         line.arrow_start = Some(true);
         let heads = arrowheads(&s, &p, &line, &r);
         // 35 px long (10 × 3.5), its wings 0.55 × 35 to each side.
-        assert_eq!(heads[0], [(300.0, 200.0), (265.0, 219.25), (265.0, 180.75)]);
-        assert_eq!(heads[1][0], (200.0, 200.0), "the start's tip is the first point");
+        assert_eq!(heads[0].outline, [(300.0, 200.0), (265.0, 219.25), (265.0, 180.75)]);
+        assert_eq!(heads[1].tip, (200.0, 200.0), "the start's tip is the first point");
         line.points = Some(vec![[0.0, 0.0], [100.0, 0.0], [50.0, 50.0]]);
         line.closed = Some(true);
         assert!(arrowheads(&s, &p, &line, &r).is_empty(), "a closed shape has no ends");

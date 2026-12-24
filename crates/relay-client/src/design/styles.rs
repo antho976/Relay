@@ -5,7 +5,7 @@
 //! scene draws each edit as the engine applies it (`relay_bus::design::Styles`).
 
 use super::scene::Scene;
-use relay_bus::design::{parse_color, takes, Node, NodeOp, Removed, Style, Styles};
+use relay_bus::design::{parse_color, style_lays, takes, Node, NodeOp, Removed, Style, Styles};
 use serde_json::{json, Map, Value};
 
 /// The field that counts as one with `field` when a style lies under a node, as
@@ -28,10 +28,10 @@ fn partner(field: &str) -> Option<&'static str> {
     })
 }
 
-/// The style fields `node` sets itself that its kind uses, as a `style` edit's `set`.
+/// The style fields `node` sets itself that a style lays under its kind, as a `style` edit's `set`.
 fn own(node: &Node) -> Map<String, Value> {
     let mut set = Style::of(node).to_set();
-    set.retain(|field, _| takes(node.kind, field));
+    set.retain(|field, _| style_lays(node.kind, field));
     set
 }
 

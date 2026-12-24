@@ -717,6 +717,32 @@ fn each_surface_is_the_same() {
     }
 }
 
+/// Light that goes on under skin from one material into the next.
+#[test]
+fn skin_in_two_materials_is_the_same() {
+    if none() {
+        return;
+    }
+    let (paper, b) = (slab(6., -1.), ball([0.; 3], 1.));
+    let half = |up: bool| {
+        let tris: Vec<[u32; 3]> = b.tris().filter(|t| (t.iter().map(|v| b.positions[*v as usize][2]).sum::<f32>() > 0.) == up).collect();
+        let mut m = Mesh::from_triangles(b.positions.to_vec(), &tris);
+        m.set_layer("normal", Domain::Corner, Data::V3(Arc::new(tris.iter().flatten().map(|v| b.positions[*v as usize]).collect())));
+        m
+    };
+    let (up, down) = (half(true), half(false));
+    let mats = [
+        [Material { color: [0.7; 3], rough: 0.8, ..Default::default() }.ready()],
+        [Material { soft: 0.08, color: [0.9, 0.6, 0.5], rough: 0.4, ..Default::default() }.ready()],
+        [Material { soft: 0.08, color: [0.5, 0.4, 0.3], rough: 0.6, ..Default::default() }.ready()],
+    ];
+    let things = [&paper, &up, &down].into_iter().zip(&mats).enumerate().map(|(i, (m, k))| Thing { mesh: m, mats: k, xf: Xf::IDENTITY, seen: true, subject: i > 0, many: &[] }).collect();
+    let eye = View { tilt: 20., ..Default::default() }.fit([64, 64], b.positions.iter().copied(), [0.; 3], 1.);
+    let (a, b) = both(Set { moments: vec![things], air: no_air, lights: vec![soft_box()], world: sky(), catch: None, eye, shot: shot([64, 64], 64), pool: false });
+    let [mean, each, rest] = apart("skin in two materials", &a, &b);
+    assert!(mean < 0.0005 && each < 0.002 && rest < 0.001);
+}
+
 /// Each light on a ball and on nothing but its shadow.
 #[test]
 fn each_light_is_the_same() {

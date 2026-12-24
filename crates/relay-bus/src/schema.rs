@@ -128,10 +128,16 @@ fn standalone(schema: fn(&mut schemars::SchemaGenerator) -> schemars::Schema, de
 }
 
 /// `schema` without its `description`s: in the schemas it holds, never in the values it gives
-/// (`const`, `enum`, `default`, `examples`), and a property named `description` stays.
+/// (`const`, `enum`, `default`, `examples`), and a property named `description` stays. A list of
+/// very many values (the icons' names) and a value's limits go too: they are the payload's to give.
 fn undescribed(schema: &mut Value) {
     let Value::Object(map) = schema else { return };
-    map.remove("description");
+    for told in ["description", "format", "minimum", "maximum", "minLength", "maxLength", "minItems", "maxItems"] {
+        map.remove(told);
+    }
+    if map.get("enum").and_then(Value::as_array).is_some_and(|values| values.len() > 40) {
+        map.remove("enum");
+    }
     for (key, value) in map.iter_mut() {
         match (key.as_str(), value) {
             ("properties" | "patternProperties" | "$defs" | "dependentSchemas", Value::Object(named)) => named.values_mut().for_each(undescribed),

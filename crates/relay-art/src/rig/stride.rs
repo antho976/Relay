@@ -51,8 +51,8 @@ pub fn fist(w: &Walk, run: bool, long: f64) -> f32 {
 }
 
 /// How far behind its hips the middle of a stand is, as a share of how far that goes: it lands near under them and is left far behind.
-/// The most at a run between a jog and a sprint: its body comes down the fastest, and a leg all but straight would give all at once.
-pub fn behind(p: f64, run: bool) -> f64 { if run { mix(0.135, 0.158, (fast(p) * 1.5).min(1.)) + 0.007 * (-((fast(p) - 0.55) / 0.12).powi(2)).exp() } else { 0.075 } }
+/// More at a jog, which is off the ground so little that it would leave on a bent leg. The most at a run between a jog and a sprint: its body comes down the fastest, and a leg all but straight would give all at once.
+pub fn behind(p: f64, run: bool) -> f64 { if run { mix(0.135, 0.158, (fast(p) * 1.5).min(1.)) + 0.02 * (1. - 4. * fast(p)).max(0.) + 0.007 * (-((fast(p) - 0.55) / 0.12).powi(2)).exp() } else { 0.065 } }
 
 /// A foot in the air over one swing: where its ankle is behind its hip's own place, how high over the ground, how it is tipped, and how much of that its toes are.
 #[derive(Clone)]

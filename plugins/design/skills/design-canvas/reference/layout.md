@@ -1,6 +1,6 @@
 # Layout: auto layout, pins, absolute children, scrolling
 
-How a frame lays out what it holds, and how a child that is free in its frame follows it. In markup `<row>` and `<col>` are frames with `layout`, and `w=fill`, `w=hug`, `h=fill`, `h=hug` are the sizings.
+How a frame lays out what it holds, and how a child that is free in its frame follows it. In markup `<row>`, `<col>` and `<grid>` are frames with `layout`, and `w=fill`, `w=hug`, `h=fill`, `h=hug` are the sizings. `w=50%` is that share of what the frame around it leaves inside its padding, worked out once, as the markup is read: it needs a frame whose own size is given (or fills one that has), else it becomes `fill` with a warning.
 
 ## Auto layout: let screens lay themselves out
 
@@ -8,8 +8,15 @@ You cannot measure text, so never stack things by guessing `y` values. Put them 
 `layout: "column"` (or `"row"`) and let the frame place them:
 
 - `gap` between children, `padding` as `[all]`, `[vertical, horizontal]` or `[top, right, bottom, left]`.
-- `justify` along the direction: `start` (default), `center`, `end`, `space_between`.
-- `items` across it: `start` (default), `center`, `end`, `stretch`.
+- `justify` along the direction: `start` (default), `center`, `end`, `space_between`,
+  `space_around` (half a share at the ends), `space_evenly` (a whole one).
+- `items` across it: `start` (default), `center`, `end`, `stretch`, `baseline` (in a row: the first
+  lines of words of any size stand on one line, a big price and its "a month"; an icon or a picture
+  stands on it by its bottom edge).
+- `align_self` on a child is its own `items`: one button at the `end` of a column, one bar that
+  stretches.
+- **To push one child to the far end** (a nav's sign-in key) put `<row w=fill/>` before it: it takes
+  the room between. There is no `margin`: use `gap`, `padding`, or a frame round the child.
 - On a child: `w_sizing` / `h_sizing` of `fixed` (its `w`/`h`), `hug` (shrink to content: text's
   words, a laid-out frame's children; only a text, a sticky or a frame hugs) or `fill` (take the
   room left, or the full depth across).
@@ -20,6 +27,24 @@ You cannot measure text, so never stack things by guessing `y` values. Put them 
 - **`layout: "wrap"`** is a row that starts a new line when the next child would pass the frame's
   width: chips and tags. `gap` along a line, `row_gap` between lines (default `gap`); a frame that
   hugs its width wraps only at its `max_w`; `fill` takes the room left in its line.
+- **`layout: "grid"`** (`<grid columns=3 gap=16>`) fills columns row by row, each row as tall as its
+  tallest child:
+  - `columns`: how many (default 2), sharing the width evenly, or each one's width as
+    `[240, "1fr", "hug"]`: px, a share of what is left, or as wide as its widest child. Markup writes
+    `columns="240 1fr hug"` and reads `repeat(3, 1fr)`. For as many as fit, use `wrap` with
+    children `w=fill min_w=220`.
+  - `gap` between columns, `row_gap` between rows (default `gap`); a child's `col_span: 2` takes
+    two, and starts the next row when too few are left.
+  - `items` (or a child's `align_self`) places a child down its cell, `justify` across it, and the
+    columns themselves where they leave room. `fill` on a child fills its cell, `stretch` both ways:
+    cards of one height. In markup a `row`, `col` or `grid` in a grid fills its cell unless it says
+    a size or the grid says `items`.
+  - Give a grid a width (`w`, or `fill`). One that hugs makes each share as wide as its neediest
+    child asks, all in proportion.
+- **`aspect`** (width over height) lets a height follow a width the layout decides: a picture
+  `w=fill aspect=16/9`. As a node's field it is a number (`"aspect": 1.7778`) with no `h`; an `h` of
+  the node's own, or one that fills or hugs, wins. In markup, beside a `w` or `h` in px it gives the
+  other one.
 - **Bounds**: `min_w`, `max_w`, `min_h`, `max_h` limit whatever decides a size (hug, fill, stretch,
   a pin): a button `min_w: 120`, a chat bubble text `w_sizing: "hug", max_w: 260` (it wraps there).
   A fixed `w` must already lie between its bounds.

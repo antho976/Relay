@@ -9,26 +9,31 @@
 //! for its ground unless the chart names one.
 
 use super::layout::ESTIMATE_EM;
+use super::shapes::smooth_segments;
 use relay_bus::design::chart::{Chart, ChartKind};
 use relay_bus::design::{Arc, Node, NodeKind, TextAlign};
 
 /// The grid's colour when the chart names none: a grey that reads on light and dark grounds.
 pub const GRID: &str = "#8C8C8C40";
+/// A mark's, when neither it nor the chart names one.
+const MARK: &str = "#8C8C8C";
 
 /// The parts chart frame `frame` draws, in paint order (grid under bars under labels). None when
 /// it holds no chart or has no room.
 pub fn parts(frame: &Node) -> Vec<Node> {
     let Some(chart) = frame.chart.as_deref() else { return Vec::new() };
     let [t, r, b, l] = frame.padding_edges();
-    let room = Room { x: l, y: t, w: (frame.w - l - r).max(0.0), h: (frame.h - t - b).max(0.0) };
+    let room = Room { x: l, y: t, w: (frame.w - l - r).max(0.0), h: (frame.height_at(frame.w).unwrap_or(frame.h) - t - b).max(0.0) };
     if room.w < 8.0 || room.h < 8.0 {
         return Vec::new();
     }
     let mut draw = Draw { frame: &frame.id, chart, out: Vec::new(), size: chart.font_size.unwrap_or(12.0), bounds: room };
-    let legend = chart.legend.unwrap_or(chart.series.len() > 1 || !chart.kind.has_axes());
+    let legend = chart.legend.unwrap_or(chart.kind != ChartKind::Heatmap && (chart.series.len() > 1 || chart.kind.is_ring()));
     let room = if legend { draw.legend(room) } else { room };
     match chart.kind {
         ChartKind::Donut | ChartKind::Pie => draw.ring(room),
+        ChartKind::Radar => draw.radar(room),
+        ChartKind::Heatmap => draw.heatmap(room),
         ChartKind::Bar if chart.horizontal == Some(true) => draw.across(room),
         _ => draw.axes(room),
     }
@@ -109,7 +114,7 @@ impl Draw<'_> {
     /// A key along the top, wrapping onto more rows as it needs: a swatch and a name per series
     /// (per slice, for a donut or pie). The room below it.
     fn legend(&mut self, room: Room) -> Room {
-        let ring = !self.chart.kind.has_axes();
+        let ring = self.chart.kind.is_ring();
         let names: Vec<(String, String)> = if ring {
             self.chart.labels.iter().enumerate().map(|(i, l)| (l.clone(), self.chart.slice_color(i))).collect()
         } else {
@@ -132,23 +137,32 @@ impl Draw<'_> {
         Room { y: room.y + used, h: (room.h - used).max(0.0), ..room }
     }
 
+    /// The series drawn as `kind`, by number.
+    fn of(&self, kind: ChartKind) -> impl Iterator<Item = usize> + '_ {
+        let chart = self.chart;
+        (0..chart.series.len()).filter(move |j| chart.series_kind(*j) == kind)
+    }
+
     /// The value axis over what the chart draws: its ends (round numbers past the data unless
     /// given) and its steps.
     fn axis(&self) -> Axis {
         let c = self.chart;
-        let stacked = c.kind == ChartKind::Bar && c.stacked == Some(true);
         let n = c.labels.len();
         let (mut lo, mut hi) = (0.0_f64, 0.0_f64);
         for i in 0..n {
-            if stacked {
-                let up: f64 = c.series.iter().map(|s| s.values[i].max(0.0)).sum();
-                let down: f64 = c.series.iter().map(|s| s.values[i].min(0.0)).sum();
-                (lo, hi) = (lo.min(down), hi.max(up));
-            } else {
-                for s in &c.series {
-                    (lo, hi) = (lo.min(s.values[i]), hi.max(s.values[i]));
+            // Bars stand on bars and areas on areas; a line is where its values are.
+            for kind in [ChartKind::Bar, ChartKind::Area] {
+                if c.stacked == Some(true) {
+                    let of = |part: fn(f64) -> f64| -> f64 { self.of(kind).filter_map(|j| c.series[j].values[i]).map(part).sum() };
+                    (lo, hi) = (lo.min(of(|v| v.min(0.0))), hi.max(of(|v| v.max(0.0))));
                 }
             }
+            for v in c.series.iter().filter_map(|s| s.values[i]) {
+                (lo, hi) = (lo.min(v), hi.max(v));
+            }
+        }
+        for mark in c.marks.iter().flatten() {
+            (lo, hi) = (lo.min(mark.value), hi.max(mark.value));
         }
         let (lo, hi) = (c.min.unwrap_or(lo), c.max.unwrap_or(hi));
         let (lo, hi) = if hi > lo { (lo, hi) } else { (lo, lo + 1.0) };
@@ -172,9 +186,9 @@ impl Draw<'_> {
     /// The values written by bars or points: each, and a stack's totals.
     fn shown(&self) -> Vec<f64> {
         let c = self.chart;
-        let mut shown: Vec<f64> = c.series.iter().flat_map(|s| s.values.iter().copied()).collect();
+        let mut shown: Vec<f64> = c.series.iter().flat_map(|s| s.values.iter().flatten().copied()).collect();
         if c.stacked == Some(true) {
-            shown.extend((0..c.labels.len()).map(|i| c.series.iter().map(|s| s.values[i]).sum::<f64>()));
+            shown.extend((0..c.labels.len()).map(|i| c.series.iter().filter_map(|s| s.values[i]).sum::<f64>()));
         }
         shown
     }
@@ -232,18 +246,18 @@ impl Draw<'_> {
 
     fn value_as(&self, v: f64, decimals: usize, form: Form) -> String {
         let c = self.chart;
-        let prefix = c.prefix.as_deref().unwrap_or("");
-        match form {
-            Form::Full => format!("{prefix}{}{}", grouped(v, decimals), c.suffix.as_deref().unwrap_or("")),
-            Form::Bare => format!("{prefix}{}", grouped(v, decimals)),
-            Form::Short => format!("{prefix}{}", short(v, decimals)),
-        }
+        let figure = if form == Form::Short { short(v, decimals) } else { grouped(v, decimals) };
+        // The sign stands before what is written before the number: -$200, not $-200.
+        let (sign, figure) = figure.strip_prefix('-').map_or(("", figure.as_str()), |figure| ("-", figure));
+        let after = if form == Form::Full { c.suffix.as_deref().unwrap_or("") } else { "" };
+        format!("{sign}{}{figure}{after}", c.prefix.as_deref().unwrap_or(""))
     }
 
     /// A bar, line or area chart with labels along the bottom and values up the left.
     fn axes(&mut self, room: Room) {
         let axis = self.axis();
         let lh = self.line_h();
+        let room = self.titled(room, false);
         // The steps' words take at most a quarter of the width when they can: in full, else
         // without the words after them, else short.
         let width = |form: Form| axis.steps.iter().map(|v| estimate(&self.value_as(*v, axis.decimals, form), self.size)).fold(0.0, f64::max) + 8.0;
@@ -262,9 +276,49 @@ impl Draw<'_> {
             let label = self.chart.labels[i].clone();
             self.words(format!("label-{i}"), &label, plot.x + band * i as f64, plot.y + plot.h + 6.0, band, TextAlign::Center);
         }
-        match self.chart.kind {
-            ChartKind::Bar => self.bars(&axis, plot, band, false),
-            _ => self.lines(&axis, plot, band),
+        // Areas under bars under lines, so none hides another's.
+        self.lines(&axis, plot, band, ChartKind::Area);
+        self.bars(&axis, plot, band, false);
+        self.lines(&axis, plot, band, ChartKind::Line);
+        self.marks(&axis, plot, false);
+    }
+
+    /// The axes' titles, the values' over them and the labels' under them; the room between.
+    /// In a chart lying across it is the labels that stand up the left.
+    fn titled(&mut self, room: Room, across: bool) -> Room {
+        let lh = self.line_h();
+        let (x, y) = (self.chart.x_title.clone(), self.chart.y_title.clone());
+        let (over, under) = if across { (x, y) } else { (y, x) };
+        let mut room = room;
+        if let Some(words) = over.filter(|words| !words.is_empty()) {
+            self.words(if across { "x-title" } else { "y-title" }.into(), &words, room.x, room.y, room.w, TextAlign::Left);
+            room = Room { y: room.y + lh + 4.0, h: (room.h - lh - 4.0).max(1.0), ..room };
+        }
+        if let Some(words) = under.filter(|words| !words.is_empty()) {
+            self.words(if across { "y-title" } else { "x-title" }.into(), &words, room.x, room.y + room.h - lh, room.w, TextAlign::Center);
+            room.h = (room.h - lh - 4.0).max(1.0);
+        }
+        room
+    }
+
+    /// A dashed line at each of the chart's marks that its axis reaches, its words over its end.
+    fn marks(&mut self, axis: &Axis, plot: Room, across: bool) {
+        let lh = self.line_h();
+        for (k, mark) in self.chart.marks.iter().flatten().enumerate() {
+            let at = axis.at(mark.value);
+            if !(0.0..=1.0).contains(&at) {
+                continue;
+            }
+            let color = mark.color.clone().or_else(|| self.chart.color.clone()).unwrap_or_else(|| MARK.into());
+            let [x, y, w, h] = if across { [plot.x + plot.w * at, plot.y, 0.0, plot.h] } else { [plot.x, plot.y + plot.h * (1.0 - at), plot.w, 0.0] };
+            let line = self.node(NodeKind::Line, format!("mark-{k}"), [x, y, w, h]);
+            line.points = Some(vec![[0.0, 0.0], [round(w), round(h)]]);
+            (line.stroke, line.stroke_width, line.dash) = (Some(color.clone()), Some(1.5), Some(vec![5.0, 4.0]));
+            if let Some(words) = mark.label.as_deref().filter(|words| !words.is_empty()) {
+                let wide = estimate(words, self.size);
+                let (x, y) = if across { (x + 4.0, plot.y) } else { (plot.x + plot.w - wide, if y - lh - 2.0 >= self.bounds.y { y - lh - 2.0 } else { y + 2.0 }) };
+                self.words(format!("mark-name-{k}"), words, x, y, wide, if across { TextAlign::Left } else { TextAlign::Right }).color = Some(color);
+            }
         }
     }
 
@@ -272,6 +326,7 @@ impl Draw<'_> {
     fn across(&mut self, room: Room) {
         let axis = self.axis();
         let lh = self.line_h();
+        let room = self.titled(room, true);
         let gutter = self.chart.labels.iter().map(|l| estimate(l, self.size)).fold(0.0, f64::max);
         let gutter = (gutter + 8.0).min(room.w * 0.4);
         // Room past the longest bar for its value, 4 px from its end.
@@ -297,6 +352,7 @@ impl Draw<'_> {
             self.words(format!("label-{i}"), &label, room.x, plot.y + band * (i as f64 + 0.5) - lh / 2.0, gutter - 8.0, TextAlign::Right);
         }
         self.bars(&axis, plot, band, true);
+        self.marks(&axis, plot, true);
     }
 
     /// A line at each step of `axis` (`at` gives its start and its length across or down) and its
@@ -321,7 +377,11 @@ impl Draw<'_> {
     fn bars(&mut self, axis: &Axis, plot: Room, band: f64, across: bool) {
         let c = self.chart;
         let stacked = c.stacked == Some(true);
-        let m = c.series.len();
+        let mine: Vec<usize> = self.of(ChartKind::Bar).collect();
+        let m = mine.len();
+        if m == 0 {
+            return;
+        }
         let group = band * (1.0 - c.gap.unwrap_or(0.3));
         let thick = if stacked { group } else { group / m as f64 };
         let zero = axis.at(0.0_f64.clamp(axis.lo, axis.hi));
@@ -333,8 +393,8 @@ impl Draw<'_> {
         let every = every(need, if stacked || m == 1 { band } else { thick });
         for i in 0..c.labels.len() {
             let (mut up, mut down) = (0.0_f64, 0.0_f64);
-            for j in 0..m {
-                let v = c.series[j].values[i];
+            for (place, &j) in mine.iter().enumerate() {
+                let Some(v) = c.series[j].values[i] else { continue };
                 let (from, to) = if stacked {
                     let base = if v >= 0.0 { up } else { down };
                     if v >= 0.0 { up += v } else { down += v };
@@ -343,14 +403,15 @@ impl Draw<'_> {
                     (zero, axis.at(v.clamp(axis.lo, axis.hi)))
                 };
                 let (a, b) = (from.min(to), from.max(to));
-                let offset = band * i as f64 + (band - group) / 2.0 + if stacked { 0.0 } else { thick * j as f64 };
+                let offset = band * i as f64 + (band - group) / 2.0 + if stacked { 0.0 } else { thick * place as f64 };
                 let rect = if across {
                     [plot.x + plot.w * a, plot.y + offset, plot.w * (b - a), thick]
                 } else {
                     [plot.x + offset, plot.y + plot.h * (1.0 - b), thick, plot.h * (b - a)]
                 };
                 // A stack rounds only its outer end: the last segment its side of zero.
-                let outer = !stacked || c.series[j + 1..].iter().all(|s| (s.values[i] >= 0.0) != (v >= 0.0) || s.values[i] == 0.0);
+                let after = || mine[place + 1..].iter().filter_map(|&k| c.series[k].values[i]);
+                let outer = !stacked || after().all(|other| (other >= 0.0) != (v >= 0.0) || other == 0.0);
                 let corner = if outer { (thick / 4.0).min(4.0).round() } else { 0.0 };
                 // The rounded end is the one away from the axis.
                 let radii = match (across, v >= 0.0) {
@@ -362,8 +423,8 @@ impl Draw<'_> {
                 let color = c.value_color(j, i);
                 let bar = self.node(NodeKind::Rect, format!("bar-{j}-{i}"), rect);
                 (bar.fill, bar.radii) = (Some(color), Some(radii));
-                let nth = if stacked { i } else { i * m + j };
-                if c.values == Some(true) && (!stacked || j + 1 == m) && nth % every == 0 {
+                let nth = if stacked { i } else { i * m + place };
+                if c.values == Some(true) && (!stacked || after().next().is_none()) && nth % every == 0 {
                     let shown = if stacked { up + down } else { v };
                     let words = self.written(shown, form);
                     let [x, y, w, h] = rect;
@@ -381,48 +442,188 @@ impl Draw<'_> {
         }
     }
 
-    /// A line through each series' points at the middle of each label's room, an area under it
-    /// down to zero for an area chart, a dot at each point and each value above it as asked.
-    fn lines(&mut self, axis: &Axis, plot: Room, band: f64) {
+    /// A line through the points of each series drawn as `kind`, at the middle of each label's
+    /// room and broken where it has no value, an area under it for an area (down to zero, or to
+    /// the one it is stacked on), a dot at each point and each value above it as asked.
+    fn lines(&mut self, axis: &Axis, plot: Room, band: f64, kind: ChartKind) {
         let c = self.chart;
-        let base = plot.y + plot.h * (1.0 - axis.at(0.0_f64.clamp(axis.lo, axis.hi)));
         let lh = self.line_h();
         let (form, size, need) = self.value_fit(band);
         let every = every(need, band);
-        for (j, s) in c.series.iter().enumerate() {
+        let smooth = c.smooth == Some(true);
+        let y_of = |v: f64| round(plot.y + plot.h * (1.0 - axis.at(v.clamp(axis.lo, axis.hi))));
+        let x_of = |i: usize| round(plot.x + band * (i as f64 + 0.5));
+        let stacked = kind == ChartKind::Area && c.stacked == Some(true);
+        // What the areas so far reach at each label.
+        let mut under = vec![0.0_f64; c.labels.len()];
+        for j in self.of(kind).collect::<Vec<_>>() {
+            let s = &c.series[j];
             let color = c.series_color(j);
-            let points: Vec<[f64; 2]> = s.values.iter().enumerate()
-                .map(|(i, v)| [round(plot.x + band * (i as f64 + 0.5)), round(plot.y + plot.h * (1.0 - axis.at(v.clamp(axis.lo, axis.hi))))])
-                .collect();
-            if c.kind == ChartKind::Area && points.len() > 1 {
-                let mut shape = points.clone();
-                shape.push([points[points.len() - 1][0], round(base)]);
-                shape.push([points[0][0], round(base)]);
-                let area = self.line_through(format!("area-{j}"), &shape);
-                (area.fill, area.closed, area.stroke_width, area.opacity) = (Some(color.clone()), Some(true), Some(0.0), Some(0.2));
+            let tops: Vec<Option<f64>> = s.values.iter().zip(&under).map(|(v, base)| v.map(|v| if stacked { base + v } else { v })).collect();
+            let points: Vec<Option<[f64; 2]>> = tops.iter().enumerate().map(|(i, v)| v.map(|v| [x_of(i), y_of(v)])).collect();
+            // Each stretch of labels that have a value, one after another.
+            let mut runs: Vec<Vec<usize>> = Vec::new();
+            for i in (0..points.len()).filter(|&i| points[i].is_some()) {
+                match runs.last_mut().filter(|run| run.last() == Some(&(i - i.min(1))) && i > 0) {
+                    Some(run) => run.push(i),
+                    None => runs.push(vec![i]),
+                }
             }
-            // One label is one point: a dot, with nothing to run a line between.
-            let alone = points.len() < 2;
-            if !alone {
-                let smooth = c.smooth == Some(true);
-                let line = self.line_through(format!("line-{j}"), &points);
+            for (k, run) in runs.iter().filter(|run| run.len() > 1).enumerate() {
+                let part = |name: &str| if k == 0 { format!("{name}-{j}") } else { format!("{name}-{j}-part-{k}") };
+                let line: Vec<[f64; 2]> = run.iter().filter_map(|&i| points[i]).collect();
+                if kind == ChartKind::Area {
+                    let floor: Vec<[f64; 2]> = if stacked { run.iter().map(|&i| [x_of(i), y_of(under[i])]).collect() } else { vec![[line[0][0], y_of(0.0)], [line[line.len() - 1][0], y_of(0.0)]] };
+                    // Under a smooth line its fill is as smooth, but not its corners.
+                    let mut shape = if smooth { curved(&line) } else { line.clone() };
+                    shape.extend(if smooth && stacked { curved(&floor) } else { floor }.into_iter().rev());
+                    let area = self.line_through(part("area"), &shape);
+                    let opacity = if stacked { 0.45 } else { 0.2 };
+                    (area.fill, area.closed, area.stroke_width, area.opacity) = (Some(color.clone()), Some(true), Some(0.0), Some(opacity));
+                }
+                let line = self.line_through(part("line"), &line);
                 (line.stroke, line.stroke_width) = (Some(color.clone()), Some(2.0));
                 line.smooth = smooth.then_some(true);
             }
-            for (i, [x, y]) in points.iter().copied().enumerate() {
-                // A point with a colour of its own is shown, so a line can mark one.
+            for (i, point) in points.iter().enumerate() {
+                let (Some([x, y]), Some(v)) = (*point, s.values[i]) else { continue };
+                // A point with a colour of its own is shown, so a line can mark one; and one with
+                // no neighbour, which no line runs through.
                 let own = s.colors.as_ref().and_then(|cs| cs.get(i)).is_some_and(Option::is_some);
-                if c.points == Some(true) || alone || own {
+                if c.points == Some(true) || own || runs.iter().any(|run| run.as_slice() == [i]) {
                     let dot = self.node(NodeKind::Ellipse, format!("dot-{j}-{i}"), [x - 3.0, y - 3.0, 6.0, 6.0]);
                     dot.fill = Some(c.value_color(j, i));
                 }
                 if c.values == Some(true) && i % every == 0 {
-                    let v = s.values[i];
                     let words = self.written(v, form);
                     let wide = band.max(estimate(&words, size));
                     self.words(format!("value-{j}-{i}"), &words, x - wide / 2.0, y - lh - 4.0, wide, TextAlign::Center).font_size = Some(size);
                 }
             }
+            if stacked {
+                under = tops.iter().zip(&under).map(|(top, base)| top.unwrap_or(*base)).collect();
+            }
+        }
+    }
+
+    /// A radar: rings at the axis' steps, a spoke to each label, each series an outline through
+    /// its values with a faint fill.
+    fn radar(&mut self, room: Room) {
+        let c = self.chart;
+        let axis = self.axis();
+        let (n, lh) = (c.labels.len(), self.line_h());
+        let widest = c.labels.iter().map(|l| estimate(l, self.size)).fold(0.0, f64::max).min(room.w * 0.3);
+        let r = ((room.w - 2.0 * (widest + 6.0)).min(room.h - 2.0 * (lh + 4.0)) / 2.0).max(4.0);
+        let (cx, cy) = (room.x + room.w / 2.0, room.y + room.h / 2.0);
+        let at = |i: usize, share: f64| {
+            let turn = std::f64::consts::TAU * i as f64 / n as f64;
+            [cx + r * share * turn.sin(), cy - r * share * turn.cos()]
+        };
+        let grid = c.grid_color.clone().unwrap_or_else(|| GRID.to_string());
+        if c.grid != Some(false) {
+            for (k, v) in axis.steps.iter().enumerate().filter(|(_, v)| axis.at(**v) > 0.0) {
+                let ring: Vec<[f64; 2]> = (0..n).map(|i| at(i, axis.at(*v))).collect();
+                let ring = self.line_through(format!("grid-{k}"), &ring);
+                (ring.stroke, ring.stroke_width, ring.closed) = (Some(grid.clone()), Some(1.0), Some(true));
+            }
+            for i in 0..n {
+                let spoke = self.line_through(format!("spoke-{i}"), &[[cx, cy], at(i, 1.0)]);
+                (spoke.stroke, spoke.stroke_width) = (Some(grid.clone()), Some(1.0));
+            }
+        }
+        for j in 0..c.series.len() {
+            // A label with no value is passed over: the outline runs from its neighbours.
+            let points: Vec<(usize, [f64; 2])> = c.series[j].values.iter().enumerate()
+                .filter_map(|(i, v)| Some((i, at(i, axis.at((*v)?.clamp(axis.lo, axis.hi)))))).collect();
+            let color = c.series_color(j);
+            if points.len() > 1 {
+                let outline: Vec<[f64; 2]> = points.iter().map(|(_, p)| *p).collect();
+                let area = self.line_through(format!("area-{j}"), &outline);
+                (area.fill, area.closed, area.stroke_width, area.opacity) = (Some(color.clone()), Some(true), Some(0.0), Some(0.2));
+                let line = self.line_through(format!("line-{j}"), &outline);
+                (line.stroke, line.closed, line.stroke_width) = (Some(color), Some(true), Some(2.0));
+            }
+            for (i, [x, y]) in points {
+                if c.points == Some(true) || c.series[j].colors.as_ref().is_some_and(|colors| colors[i].is_some()) {
+                    self.node(NodeKind::Ellipse, format!("dot-{j}-{i}"), [x - 3.0, y - 3.0, 6.0, 6.0]).fill = Some(c.value_color(j, i));
+                }
+            }
+        }
+        for i in 0..n {
+            let [x, y] = at(i, 1.0 + 6.0 / r);
+            let side = (x - cx) / r;
+            let align = if side > 0.1 { TextAlign::Left } else if side < -0.1 { TextAlign::Right } else { TextAlign::Center };
+            let left = match align { TextAlign::Left => x, TextAlign::Right => x - widest, TextAlign::Center => x - widest / 2.0 };
+            // Above the top one, below the bottom one, beside the rest.
+            let top = y - lh / 2.0 + (y - cy) / r * lh / 2.0;
+            let label = c.labels[i].clone();
+            self.words(format!("label-{i}"), &label, left, top, widest, align);
+        }
+        if c.values == Some(true) {
+            for (k, v) in axis.steps.iter().enumerate().filter(|(_, v)| axis.at(**v) > 0.0) {
+                let words = self.value_as(*v, axis.decimals, Form::Short);
+                self.words(format!("tick-{k}"), &words, cx + 4.0, cy - r * axis.at(*v) - lh / 2.0, estimate(&words, self.size), TextAlign::Left);
+            }
+        }
+    }
+
+    /// A heatmap: a row per series, a square per label, its colour the series' at an opacity
+    /// from the least value's to the greatest's.
+    fn heatmap(&mut self, room: Room) {
+        let c = self.chart;
+        let room = self.titled(room, false);
+        let (n, m, lh) = (c.labels.len(), c.series.len(), self.line_h());
+        let named = c.series.iter().any(|s| !s.name.is_empty());
+        let gutter = if named { (c.series.iter().map(|s| estimate(&s.name, self.size)).fold(0.0, f64::max) + 8.0).min(room.w * 0.4) } else { 0.0 };
+        let all = || c.series.iter().flat_map(|s| s.values.iter().flatten().copied());
+        let lo = c.min.unwrap_or_else(|| all().fold(f64::INFINITY, f64::min).min(0.0));
+        let hi = c.max.unwrap_or_else(|| all().fold(f64::NEG_INFINITY, f64::max));
+        let (wide, high) = ((room.w - gutter) / n as f64, (room.h - lh - 6.0).max(1.0) / m as f64);
+        let between = (wide.min(high) * c.gap.unwrap_or(0.1).min(0.9)).min(6.0);
+        let (form, size, need) = self.value_fit(wide - between);
+        for j in 0..m {
+            let y = room.y + high * j as f64;
+            if named {
+                let name = c.series[j].name.clone();
+                self.words(format!("name-{j}"), &name, room.x, y + high / 2.0 - lh / 2.0, gutter - 8.0, TextAlign::Right);
+            }
+            for i in 0..n {
+                let x = room.x + gutter + wide * i as f64;
+                let value = c.series[j].values[i];
+                let own = c.series[j].colors.as_ref().is_some_and(|colors| colors[i].is_some());
+                // One hue for all of them, so a square's strength alone says its value.
+                let color = if own { c.value_color(j, i) } else { c.series[j].color.clone().unwrap_or_else(|| c.palette_color(0)) };
+                let share = value.map(|v| if hi > lo { ((v - lo) / (hi - lo)).clamp(0.0, 1.0) } else { 1.0 });
+                let cell = self.node(NodeKind::Rect, format!("cell-{j}-{i}"), [x + between / 2.0, y + between / 2.0, wide - between, high - between]);
+                (cell.fill, cell.radius) = (Some(if share.is_some() { color.clone() } else { GRID.into() }), Some((wide.min(high) / 6.0).min(4.0).round()));
+                let cell_opacity = share.map(|share| ((0.12 + 0.88 * share) * 100.0).round() / 100.0).filter(|_| !own);
+                cell.opacity = cell_opacity;
+                if let Some(v) = value.filter(|_| c.values == Some(true) && need <= 0.0 && high - between >= size * 1.2) {
+                    let words = self.written(v, form);
+                    // Dark or light, whichever reads on the square: on its colour as strong as it
+                    // is there, over a light ground.
+                    let part = if own { 1.0 } else { cell_opacity.unwrap_or(1.0) };
+                    let [r, g, b, _] = relay_bus::design::parse_color(&color).unwrap_or([0, 0, 0, 255]);
+                    let over = |c: u8| (f64::from(c) * part + 255.0 * (1.0 - part)).round() as u8;
+                    let ground = format!("#{:02X}{:02X}{:02X}", over(r), over(g), over(b));
+                    let text = self.words(format!("value-{j}-{i}"), &words, x + between / 2.0, y + high / 2.0 - lh / 2.0, wide - between, TextAlign::Center);
+                    text.font_size = Some(size);
+                    // The faintest squares show what is under the chart, and take the colour it gives.
+                    if part > 0.3 {
+                        let better = |a: &'static str, b: &'static str| if super::color::contrast(a, &ground) >= super::color::contrast(b, &ground) { a } else { b };
+                        text.color = Some(better("#111111", "#FFFFFF").into());
+                    }
+                }
+            }
+        }
+        // Every so many labels when all of them do not fit.
+        let widest = c.labels.iter().map(|l| estimate(l, self.size)).fold(0.0, f64::max);
+        let each = every(if widest > wide { widest } else { 0.0 }, wide);
+        for i in (0..n).filter(|i| i % each == 0) {
+            let label = c.labels[i].clone();
+            let room_for = wide * each as f64;
+            let middle = room.x + gutter + wide * (i as f64 + 0.5);
+            self.words(format!("label-{i}"), &label, middle - room_for / 2.0, room.y + high * m as f64 + 6.0, room_for, TextAlign::Center);
         }
     }
 
@@ -443,10 +644,10 @@ impl Draw<'_> {
         let (cx, cy, r) = (room.x + room.w / 2.0, room.y + room.h / 2.0, d / 2.0);
         let inner = if c.kind == ChartKind::Pie { 0.0 } else { c.inner.unwrap_or(0.6) };
         let values = &c.series[0].values;
-        let total: f64 = values.iter().sum();
+        let total: f64 = values.iter().flatten().sum();
         let lh = self.line_h();
         let mut start = 0.0;
-        for (i, v) in values.iter().enumerate() {
+        for (i, v) in values.iter().enumerate().filter_map(|(i, v)| Some((i, (*v)?))) {
             let sweep = 360.0 * v / total;
             if sweep <= 0.0 {
                 continue;
@@ -472,6 +673,23 @@ impl Draw<'_> {
             (n.font_size, n.font_weight) = (Some(size), Some(600));
         }
     }
+}
+
+/// The points along the smooth line through `points`, as the painter curves one.
+fn curved(points: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    let from: Vec<(f64, f64)> = points.iter().map(|p| (p[0], p[1])).collect();
+    let mut out = vec![points[0]];
+    let mut a = from[0];
+    for [b, c, d] in smooth_segments(&from, false) {
+        for step in 1..=8 {
+            let u = f64::from(step) / 8.0;
+            let v = 1.0 - u;
+            let (p, q, r, s) = (v * v * v, 3.0 * v * v * u, 3.0 * v * u * u, u * u * u);
+            out.push([p * a.0 + q * b.0 + r * c.0 + s * d.0, p * a.1 + q * b.1 + r * c.1 + s * d.1]);
+        }
+        a = d;
+    }
+    out
 }
 
 /// A round step near `raw`: 1, 2 or 5 times a power of ten.
@@ -574,6 +792,60 @@ mod tests {
         assert_eq!((nice(23.0), nice(0.3), nice(140.0), nice(7.0)), (50.0, 0.5, 200.0, 10.0));
         assert_eq!((decimals_of(50.0), decimals_of(0.25), decimals_of(0.5)), (0, 2, 1));
         assert_eq!((grouped(1240.5, 2), grouped(-1_234_567.0, 0), grouped(-0.001, 1), grouped(999.0, 0)), ("1,240.50".into(), "-1,234,567".into(), "0.0".into(), "999".into()));
+    }
+
+    /// A label with no value breaks its line and draws no bar; a lone value is a dot; a sum below
+    /// zero has its sign before its currency.
+    #[test]
+    fn a_gap_in_the_data_is_a_gap() {
+        let f = frame(json!({"kind": "line", "labels": ["a", "b", "c", "d", "e"], "series": [{"values": [-200, 5, null, null, 9]}], "prefix": "$", "values": true}), 400.0, 240.0);
+        let line = parts(&f);
+        assert_eq!(part(&line, "line-0").points.as_ref().unwrap().len(), 2);
+        assert_eq!(part(&line, "dot-0-4").kind, NodeKind::Ellipse);
+        assert_eq!(part(&line, "value-0-0").text.as_deref(), Some("-$200"));
+        assert!(line.iter().all(|n| n.id != "spend.value-0-2" && n.id != "spend.line-0-part-1"));
+        let bars = parts(&frame(json!({"kind": "bar", "labels": ["a", "b"], "series": [{"values": [4, null]}]}), 400.0, 240.0));
+        assert!(bars.iter().any(|n| n.id == "spend.bar-0-0") && bars.iter().all(|n| n.id != "spend.bar-0-1"));
+    }
+
+    #[test]
+    fn lines_over_bars_marks_and_titles_share_one_axis() {
+        let f = frame(json!({"kind": "bar", "labels": ["a", "b", "c"], "series": [{"name": "Spent", "values": [10, 20, 30]}, {"name": "Plan", "values": [15, 15, 15], "kind": "line"}],
+            "marks": [{"value": 45, "label": "Limit"}], "x_title": "Month", "y_title": "Dollars"}), 400.0, 240.0);
+        let parts = parts(&f);
+        let (bar, line, mark) = (part(&parts, "bar-0-1"), part(&parts, "line-1"), part(&parts, "mark-0"));
+        // One series of bars has each label's room to itself.
+        assert!(bar.w > 60.0 && parts.iter().all(|n| !n.id.contains("bar-1-")), "{bar:?}");
+        assert!(mark.y < bar.y && bar.y < line.y, "45 over 20 over 15");
+        assert_eq!(part(&parts, "mark-name-0").text.as_deref(), Some("Limit"));
+        assert!(part(&parts, "x-title").y > part(&parts, "label-0").y && part(&parts, "y-title").y < mark.y);
+    }
+
+    #[test]
+    fn stacked_areas_stand_on_each_other_and_a_smooth_line_has_a_smooth_fill() {
+        let f = frame(json!({"kind": "area", "stacked": true, "labels": ["a", "b", "c"], "series": [{"values": [1, 2, 1]}, {"values": [2, 2, 2]}]}), 400.0, 240.0);
+        let both = parts(&f);
+        let bottom = |n: &Node| n.y + n.h;
+        assert!(bottom(part(&both, "line-1")) < part(&both, "line-0").y + part(&both, "line-0").h, "it stands on the first");
+        assert_eq!(part(&both, "area-1").points.as_ref().unwrap().len(), 6);
+        let smooth = parts(&frame(json!({"kind": "area", "smooth": true, "labels": ["a", "b", "c"], "series": [{"values": [1, 2, 1]}]}), 400.0, 240.0));
+        assert!(part(&smooth, "area-0").points.as_ref().unwrap().len() > 12);
+    }
+
+    #[test]
+    fn a_radar_and_a_heatmap_stay_inside_their_frame() {
+        let series = json!([{"name": "Ann", "values": [3, 5, 4, null, 2]}, {"name": "Bo", "values": [1, 2, 5, 4, 4]}]);
+        for kind in ["radar", "heatmap"] {
+            let f = frame(json!({"kind": kind, "values": true, "labels": ["Speed", "Power", "Range", "Comfort", "Price"], "series": series}), 360.0, 260.0);
+            f.chart.as_ref().unwrap().check().unwrap();
+            let parts = parts(&f);
+            for n in parts.iter().filter(|n| n.kind != NodeKind::Text) {
+                assert!(n.x >= 0.0 && n.y >= 0.0 && n.x + n.w <= 360.0 && n.y + n.h <= 260.0, "{kind}: {} at {} {} {} {}", n.id, n.x, n.y, n.w, n.h);
+            }
+            assert_eq!((0..5).filter(|i| parts.iter().any(|n| n.id == format!("spend.label-{i}"))).count(), 5, "{kind}");
+        }
+        let heat = parts(&frame(json!({"kind": "heatmap", "labels": ["a", "b"], "series": [{"values": [0, 10]}]}), 200.0, 80.0));
+        assert_eq!((part(&heat, "cell-0-0").opacity, part(&heat, "cell-0-1").opacity), (Some(0.12), Some(1.0)));
     }
 
     /// Bars stand on zero in the middle of their label's room, the tallest under a round top,
@@ -710,7 +982,7 @@ mod tests {
     fn lines_areas_and_rings() {
         let lines = parts(&frame(json!({"kind": "area", "points": true, "smooth": true, "labels": ["Mo", "Tu", "We"], "series": [{"values": [1, 3, 2]}]}), 300.0, 200.0));
         let (line, area) = (part(&lines, "line-0"), part(&lines, "area-0"));
-        assert_eq!((line.points.as_ref().unwrap().len(), area.points.as_ref().unwrap().len(), area.closed, line.smooth), (3, 5, Some(true), Some(true)));
+        assert_eq!((line.points.as_ref().unwrap().len(), area.points.as_ref().unwrap().len(), area.closed, line.smooth), (3, 19, Some(true), Some(true)), "a smooth line's fill follows its curve");
         let dot = part(&lines, "dot-0-1");
         let label = part(&lines, "label-1");
         assert!((dot.x + 3.0 - (label.x + label.w / 2.0)).abs() <= 0.5);

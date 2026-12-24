@@ -261,13 +261,13 @@ class DesignModelTest {
     fun `the fixture's page leaves out only what the phone cannot draw yet`() {
         val got = decodeDesignGot(reply)!!
         // Blurred: slide-2, and header-bar's frosted ground. Glowing: the text, icon and line with shadows. SVG: diagram.
-        // Moving: title, progress, fab, pen.
-        assertEquals(Omissions(blur = 2, glow = 3, svg = 1, moving = 4, models = 1), omissions(got.scene(), "page-1", got.unreadable))
+        // Moving: title, progress, fab, pen. Plainer: link-round, hollow, toned, soft.
+        assertEquals(Omissions(blur = 2, glow = 3, svg = 1, moving = 4, models = 1, plain = 4), omissions(got.scene(), "page-1", got.unreadable))
         // A frame of a layout the phone does not know: drawn, and what it holds counted.
         val scene = DesignScene(
             listOf(
                 DesignNode(id = "p", kind = "page"),
-                DesignNode(id = "g", parent = "p", kind = "frame", layout = "grid"),
+                DesignNode(id = "g", parent = "p", kind = "frame", layout = "masonry"),
                 DesignNode(id = "g1", parent = "g", kind = "rect"),
                 DesignNode(id = "g2", parent = "g", kind = "frame"),
                 DesignNode(id = "g3", parent = "g2", kind = "text", text = "x"),

@@ -159,6 +159,7 @@ pub fn place(els: Vec<El>, stored: &dyn Fn(&str) -> Option<String>) -> Result<Pl
     for el in rest {
         out.els.push(placer.el(el, 0, 1)?);
     }
+    out.els = super::widgets::expand(std::mem::take(&mut out.els), &mut out.warnings);
     Ok(out)
 }
 
@@ -292,6 +293,14 @@ impl Fill<'_> {
                 }
                 Part::El(inside) if inside.tag == "slot" => parts.extend(self.slot.take().unwrap_or_default()),
                 Part::El(mut inside) => {
+                    // `if={icon}`: a node the use says nothing for is not there.
+                    if let Some(at) = inside.attrs.iter().position(|(key, _)| key == "if") {
+                        let mut asked = inside.attrs.remove(at).1;
+                        self.words(&mut asked, false);
+                        if asked.trim().is_empty() {
+                            continue;
+                        }
+                    }
                     self.el(&mut inside, false, run);
                     parts.push(Part::El(inside));
                 }

@@ -155,7 +155,7 @@ pub fn even(hang: &mut [Vec<(u16, f32)>], tris: &[[u32; 3]], names: &[String], b
     let of = |n: &str| bones.iter().any(|p| n.starts_with(p));
     let hand: Vec<bool> = names.iter().map(|n| of(n)).collect();
     let mine: Vec<usize> = (0..hang.len()).filter(|v| hang[*v].iter().filter(|(b, _)| hand[*b as usize]).map(|x| x.1).sum::<f32>() > 0.03).collect();
-    among(hang, tris, &mine, rounds);
+    among(hang, tris, &mine, rounds, None);
 }
 
 /// The same round some places, `(at, how far round it, how wide it runs over)` in metres: in an armpit and a groin what
@@ -166,11 +166,13 @@ pub fn run_over(hang: &mut [Vec<(u16, f32)>], at: &[V3], tris: &[[u32; 3]], roun
         let mine: Vec<usize> = (0..at.len()).filter(|v| near(at[*v])).collect();
         let (sum, n) = tris.iter().filter(|t| near(at[t[0] as usize])).fold((0f32, 0f32), |s, t| (s.0 + len(sub(at[t[0] as usize], at[t[1] as usize])), s.1 + 1.));
         // Each round it runs on by half an edge; of a body made to be baked nothing is moved.
-        among(hang, tris, &mine, (4. * (wide * n / sum.max(1e-6)).powi(2)).round().min(48.) as usize);
+        among(hang, tris, &mine, (4. * (wide * n / sum.max(1e-6)).powi(2)).round().min(48.) as usize, Some(at));
     }
 }
 
-fn among(hang: &mut [Vec<(u16, f32)>], tris: &[[u32; 3]], mine: &[usize], rounds: usize) {
+/// `at`: the nearer a neighbour the more it counts. Else the two ends of an edge much shorter than those round it take after
+/// far points on either side, and part.
+fn among(hang: &mut [Vec<(u16, f32)>], tris: &[[u32; 3]], mine: &[usize], rounds: usize, at: Option<&[V3]>) {
     let mut place = vec![u32::MAX; hang.len()];
     mine.iter().enumerate().for_each(|(i, v)| place[*v] = i as u32);
     let mut near: Vec<Vec<u32>> = vec![Vec::new(); mine.len()];
@@ -182,12 +184,17 @@ fn among(hang: &mut [Vec<(u16, f32)>], tris: &[[u32; 3]], mine: &[usize], rounds
         }
     }
     near.iter_mut().for_each(|n| { n.sort_unstable(); n.dedup() });
+    let share: Vec<Vec<f32>> = mine.iter().zip(&near).map(|(v, near)| {
+        let w: Vec<f32> = near.iter().map(|n| at.map_or(1., |at| 1. / len(sub(at[*v], at[*n as usize])).max(1e-5))).collect();
+        let sum: f32 = w.iter().sum();
+        w.iter().map(|w| w * 0.5 / sum).collect()
+    }).collect();
     for _ in 0..rounds {
-        let next: Vec<Vec<(u16, f32)>> = mine.par_iter().zip(&near).map(|(v, near)| {
+        let next: Vec<Vec<(u16, f32)>> = mine.par_iter().zip(&near).zip(&share).map(|((v, near), share)| {
             let mut out: Vec<(u16, f32)> = hang[*v].iter().map(|(b, w)| (*b, w * 0.5)).collect();
-            for n in near {
+            for (n, much) in near.iter().zip(share) {
                 for (b, w) in &hang[*n as usize] {
-                    let w = w * 0.5 / near.len() as f32;
+                    let w = w * much;
                     match out.iter_mut().find(|x| x.0 == *b) { Some(x) => x.1 += w, None => out.push((*b, w)) }
                 }
             }

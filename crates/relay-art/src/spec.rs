@@ -378,7 +378,8 @@ c.aim("head", place, start, end, most=70)     its front turned at a place
 c.plant(["foot_l"], start, end)     held where they are; c.plant() with no bones puts every standing foot down for good
 c.go("kneel")  c.go("stand")     down and up again, one call after another one performance: "kneel" (knees=1: on one), "heels"
   (back on them), "sit" (on what scene() has behind it, or on=.45 high; else the floor), "fours", "crawl" (speed=.5, cycles=2),
-  "belly" (flat along the floor on elbows and knees, speed=.3, cycles=2), "lie" (back=True: on its back), "stand". The weight goes over
+  "belly" (flat along the floor on elbows and knees, speed=.3, cycles=2), "lie" (back=True: on its back), "stand". A clip with
+  loop=True that ends in "crawl" or "belly" is only the crawling, on its spot, as a looped walk is. The weight goes over
   what carries it first, hands help (hands=False: they hang), a giant takes its time. seconds=, hold= (how long it then stays,
   breathing), knee="r" (down first, up last), start="Idle". It goes on from a walk that stops: w.walk(1.2, path=[(0, -2)], stop=True); w.go("kneel")
 c.scene({"altar": solid.box(...), "bench": "art/bench.glb"}, floor=0)     what stands round it in this clip, where it stands in the

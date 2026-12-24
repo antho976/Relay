@@ -7,7 +7,7 @@ use gtk::prelude::*;
 use gtk::{gdk, graphene, gsk, pango};
 use gtk4 as gtk;
 use relay_bus::design::{
-    parse_color, strip_controls, Blend, Gradient, GradientKind, ImageFit, Node, NodeKind, Pose, Shadow, StrokeCap, StrokeJoin, TextAlign, TextRun,
+    parse_color, strip_controls, Blend, Gradient, GradientKind, Node, NodeKind, Pose, Shadow, StrokeAlign, StrokeCap, StrokeJoin, TextAlign, TextRun,
     MAX_COORD, MAX_SHADOW_BLUR,
 };
 use relay_client::design::layout::{sticky_inner, Measure, Placed};
@@ -784,7 +784,7 @@ impl Painter {
         };
         let reach = shapes::shadow_reach(n) + shapes::cap_reach(n, &r) + stroke.max(0.0) + n.blur.unwrap_or(0.0).max(0.0) * 2.0 + 16.0;
         // A connector runs wherever its ends are, not inside its stored box.
-        let connector = n.kind == NodeKind::Line && (n.from.is_some() || n.to.is_some());
+        let connector = n.kind == NodeKind::Line && (n.from.is_some() || n.to.is_some() || n.text.is_some());
         // A posed node may be anywhere its motion takes it: never culled.
         let culls = (!n.kind.holds_children() || clips) && !connector && pose.is_none();
         if culls && view.is_some_and(|v| !v.intersects(&shapes::rotated_bounds(&r, turn).inflate(reach))) {
@@ -998,10 +998,28 @@ impl Painter {
         }
         let w = n.stroke_width.unwrap_or(1.0);
         if w > 0.0 && (n.stroke.is_some() || n.stroke_gradient.is_some()) {
-            // Twice as wide, clipped to the inside.
-            snap.push_fill(path, gsk::FillRule::Winding);
-            self.stroke_with(snap, n, path, &stroke_of(n, w * 2.0), n.stroke.as_deref().map(rgba).as_ref(), Some(r));
-            snap.pop();
+            self.stroke_along(snap, n, path, path, w, n.stroke_align.unwrap_or(StrokeAlign::Inside), n.stroke.as_deref().map(rgba).as_ref(), Some(r));
+        }
+    }
+
+    /// Stroke `drawn`, all or part of the edge of `path`, `w` px wide: inside it, on it or
+    /// outside it. All on one side is twice as wide, kept to that side.
+    #[allow(clippy::too_many_arguments)]
+    fn stroke_along(&self, snap: &gtk::Snapshot, n: &Node, path: &gsk::Path, drawn: &gsk::Path, w: f64, place: StrokeAlign, color: Option<&gdk::RGBA>, bounds: Option<&Rect>) {
+        match place {
+            StrokeAlign::Center => self.stroke_with(snap, n, drawn, &stroke_of(n, w), color, bounds),
+            StrokeAlign::Inside => {
+                snap.push_fill(path, gsk::FillRule::Winding);
+                self.stroke_with(snap, n, drawn, &stroke_of(n, w * 2.0), color, bounds);
+                snap.pop();
+            }
+            StrokeAlign::Outside => {
+                snap.push_mask(gsk::MaskMode::InvertedAlpha);
+                snap.append_fill(path, gsk::FillRule::Winding, &gdk::RGBA::BLACK);
+                snap.pop();
+                self.stroke_with(snap, n, drawn, &stroke_of(n, w * 2.0), color, bounds);
+                snap.pop();
+            }
         }
     }
 
@@ -1049,12 +1067,13 @@ impl Painter {
         }
     }
 
-    /// The outline drawn inside the edge; dashed or in a gradient, as a stroke along the edge
+    /// The outline drawn inside the edge, or where `stroke_align` puts it; dashed or in a gradient, as a stroke along the edge
     /// inset by half its width. With `stroke_widths`, each side its own width.
     fn border(&self, snap: &gtk::Snapshot, n: &Node, r: &Rect) {
         if n.stroke.is_none() && n.stroke_gradient.is_none() {
             return;
         }
+        let r = &shapes::border_box(n, r).0;
         if let Some(sides) = n.stroke_widths {
             return self.border_sides(snap, n, r, sides);
         }
@@ -1066,7 +1085,7 @@ impl Painter {
         if n.dash.is_some() || n.stroke_gradient.is_some() {
             // Along the middle of the border, its corners following the fill's.
             let half = (w / 2.0).min(r.w / 2.0).min(r.h / 2.0) as f32;
-            let mut inset = outline(n, r);
+            let mut inset = border_outline(n, r);
             inset.shrink(half, half, half, half);
             let b = gsk::PathBuilder::new();
             b.add_rounded_rect(&inset);
@@ -1077,7 +1096,7 @@ impl Painter {
             }
             self.stroke_with(snap, n, &b.to_path(), &pen, c.as_ref(), Some(r));
         } else if let Some(c) = c {
-            snap.append_border(&outline(n, r), &[w as f32; 4], &[c, c, c, c]);
+            snap.append_border(&border_outline(n, r), &[w as f32; 4], &[c, c, c, c]);
         }
     }
 
@@ -1089,7 +1108,7 @@ impl Painter {
         if sides.iter().all(|w| *w <= 0.0) {
             return;
         }
-        let rr = outline(n, r);
+        let rr = border_outline(n, r);
         let c = n.stroke.as_deref().map(rgba);
         let [t, right, b, l] = sides;
         if n.dash.is_some() {
@@ -1128,7 +1147,30 @@ impl Painter {
         let layout = self.layout(n, wrap);
         snap.save();
         snap.translate(&graphene::Point::new(r.x as f32, r.y as f32));
-        snap.append_layout(&layout, &rgba(&text_color(scene, n)));
+        let own = rgba(&text_color(scene, n));
+        let outline = n.stroke.as_deref().filter(|_| n.kind == NodeKind::Text && n.stroke_width.unwrap_or(1.0) > 0.0);
+        let gradient_of = n.gradient.as_ref().filter(|_| n.kind == NodeKind::Text);
+        if outline.is_none() && gradient_of.is_none() {
+            snap.append_layout(&layout, &own);
+        } else {
+            let letters = gsk::PathBuilder::new();
+            letters.add_layout(&layout);
+            let letters = letters.to_path();
+            if let Some(g) = gradient_of {
+                snap.push_fill(&letters, gsk::FillRule::Winding);
+                gradient(snap, g, &Rect::new(0.0, 0.0, r.w, r.h), self.vector.get());
+                snap.pop();
+                // A stretch with a colour of its own keeps it, over the gradient.
+                if n.runs.iter().flatten().any(|run| run.color.is_some()) {
+                    snap.append_layout(&layout, &gdk::RGBA::TRANSPARENT);
+                }
+            } else {
+                snap.append_layout(&layout, &own);
+            }
+            if let Some(color) = outline {
+                self.stroke_along(snap, n, &letters, &letters, n.stroke_width.unwrap_or(1.0), n.stroke_align.unwrap_or(StrokeAlign::Outside), Some(&rgba(color)), None);
+            }
+        }
         snap.restore();
     }
 
@@ -1217,13 +1259,34 @@ impl Painter {
         let color = rgba(n.stroke.as_deref().unwrap_or(STROKE));
         let shown = n.stroke_gradient.is_some() || n.stroke.as_deref().is_none_or(|s| parse_color(s).is_some_and(|c| c[3] > 0));
         let trim = trim.unwrap_or(1.0);
-        let drawn = trimmed(&path, trim);
+        // Where its label is, it stops.
+        let label = shapes::line_label(scene, placed, n, r, self);
+        if let Some(label) = &label {
+            let own = Rect::new(label.rect.x - r.x, label.rect.y - r.y, label.rect.w, label.rect.h);
+            let words = Node { align: Some(n.align.unwrap_or(TextAlign::Center)), ..n.clone() };
+            // Laid at its own width, which its lines are centred in.
+            self.text(snap, scene, &words, &own, Some(own.w.ceil()));
+        }
+        let drawn = match label.and_then(|label| label.gap) {
+            Some(gap) => {
+                let runs = shapes::line_runs(scene, placed, n, r, &gap, (trim < 1.0).then_some(trim));
+                let b = gsk::PathBuilder::new();
+                for run in &runs {
+                    let (x, y) = local(run[0]);
+                    b.move_to(x, y);
+                    for p in &run[1..] {
+                        let (x, y) = local(*p);
+                        b.line_to(x, y);
+                    }
+                }
+                (!runs.is_empty()).then(|| b.to_path())
+            }
+            None => trimmed(&path, trim),
+        };
         if width > 0.0 && shown {
             if shapes::closed_shape(n) {
                 if let Some(drawn) = &drawn {
-                    snap.push_fill(&path, gsk::FillRule::Winding);
-                    self.stroke_with(snap, n, drawn, &stroke_of(n, width * 2.0), Some(&color), None);
-                    snap.pop();
+                    self.stroke_along(snap, n, &path, drawn, width, n.stroke_align.unwrap_or(StrokeAlign::Inside), Some(&color), None);
                 }
             } else {
                 let pen = stroke_of(n, width);
@@ -1231,16 +1294,16 @@ impl Painter {
                 let end = path.end_point().map(|p| p.position(&path)).filter(|_| trim < 1.0);
                 let heads: Vec<gsk::Path> = shapes::arrowheads(scene, placed, n, r)
                     .into_iter()
-                    .filter(|[tip, ..]| end.is_none_or(|e| {
-                        let (x, y) = local(*tip);
+                    .filter(|head| end.is_none_or(|e| {
+                        let (x, y) = local(head.tip);
                         (x - e.x()).abs() > 0.01 || (y - e.y()).abs() > 0.01
                     }))
-                    .map(|[tip, a, b]| {
+                    .map(|head| {
                         let p = gsk::PathBuilder::new();
-                        let [(tx, ty), (ax, ay), (bx, by)] = [local(tip), local(a), local(b)];
-                        p.move_to(tx, ty);
-                        p.line_to(ax, ay);
-                        p.line_to(bx, by);
+                        for (i, corner) in head.outline.iter().enumerate() {
+                            let (x, y) = local(*corner);
+                            if i == 0 { p.move_to(x, y) } else { p.line_to(x, y) }
+                        }
                         p.close();
                         p.to_path()
                     })
@@ -1281,16 +1344,16 @@ impl Painter {
         };
         match natural {
             Some((tw, th)) => {
-                let (sx, sy) = (r.w / tw.max(1.0), r.h / th.max(1.0));
-                let target = match n.fit.unwrap_or(ImageFit::Cover) {
-                    ImageFit::Stretch => *r,
-                    fit => {
-                        let s = if fit == ImageFit::Cover { sx.max(sy) } else { sx.min(sy) };
-                        let (w, h) = (tw * s, th * s);
-                        Rect::new(r.cx() - w / 2.0, r.cy() - h / 2.0, w, h)
-                    }
-                };
-                // The fit is centred on the box, so it mirrors about the box's centre.
+                let target = shapes::picture_box(n, r, tw.max(1.0), th.max(1.0));
+                let toned = n.adjust.as_ref().and_then(relay_bus::design::Adjust::matrix);
+                if let Some(rows) = &toned {
+                    let row = |i: usize| rows[i].map(|v| v as f32);
+                    let [[rr, rg, rb, ra], [gr, gg, gb, ga], [br, bg, bb, ba]] = [row(0), row(1), row(2)];
+                    // Its rows are what each channel gives, as GSK multiplies a pixel by it.
+                    let matrix = graphene::Matrix::from_float([rr, gr, br, 0.0, rg, gg, bg, 0.0, rb, gb, bb, 0.0, 0.0, 0.0, 0.0, 1.0]);
+                    snap.push_color_matrix(&matrix, &graphene::Vec4::new(ra, ga, ba, 0.0));
+                }
+                // The box's centre is what it mirrors about.
                 let flipped = flip_about(snap, n, r);
                 match &picture {
                     Picture::Ready(t) if self.vector.get() => texture_on_cairo(snap, t, &target),
@@ -1305,6 +1368,9 @@ impl Painter {
                 }
                 if flipped {
                     snap.restore();
+                }
+                if toned.is_some() {
+                    snap.pop();
                 }
             }
             None => {
@@ -1565,6 +1631,20 @@ pub fn outline(n: &Node, r: &Rect) -> gsk::RoundedRect {
         }
         None => rounded(r, n.radius.unwrap_or(shapes::default_radius(n.kind))),
     }
+}
+
+/// The outline a border runs inside, in the box `r` it is drawn in (`shapes::border_box`): a
+/// node's own, its rounded corners as much rounder as its border lies outside it.
+fn border_outline(n: &Node, r: &Rect) -> gsk::RoundedRect {
+    let w = n.stroke_widths.map_or(n.stroke_width.unwrap_or(1.0), |sides| sides.into_iter().fold(0.0, f64::max));
+    let out = shapes::stroke_out(n, w);
+    if out <= 0.0 || n.kind == NodeKind::Ellipse {
+        return outline(n, r);
+    }
+    let own = shapes::corner_radii(n, &r.inflate(-out));
+    let grown = own.map(|v| graphene::Size::new(if v > 0.0 { (v + out) as f32 } else { 0.0 }, if v > 0.0 { (v + out) as f32 } else { 0.0 }));
+    let [tl, tr, br, bl] = grown;
+    gsk::RoundedRect::new(grect(r), tl, tr, br, bl)
 }
 
 fn polygon_path(n: &Node, r: &Rect) -> gsk::Path {

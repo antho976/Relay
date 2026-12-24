@@ -161,6 +161,21 @@ pub struct About {
     /// by the ids its tools take.
     #[schemars(length(min = 1, max = 2000))]
     pub told: String,
+    /// Layers picked on the design canvas: the agent is handed their markup with the words, and
+    /// draws at once (`design.quick`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub design: Option<AboutDesign>,
+}
+
+/// The layers a message written on the design canvas is about.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "ChatAboutDesign")]
+pub struct AboutDesign {
+    pub design_id: Id,
+    /// The picked layers' ids, at most 500: the rest are the agent's to read.
+    #[schemars(length(min = 1, max = 500))]
+    pub nodes: Vec<String>,
 }
 
 payload!(#[schemars(rename = "ChatWriteIn")] WriteIn {

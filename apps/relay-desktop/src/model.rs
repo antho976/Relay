@@ -131,7 +131,8 @@ impl Render for ModelView {
             let Some(model) = scene.node(ID).and_then(|node| node.model.as_deref()) else { return };
             let mut held = solids.borrow_mut();
             held.begin(window);
-            let _ = held.paint(ID, model, None, [0; 3], bounds, window);
+            let seen = window.content_mask().bounds;
+            let _ = held.paint(ID, model, None, [0; 3], bounds, seen, &|place| (place, Default::default()), window);
             let jobs = held.end(&scene);
             let runs = held.next().is_some();
             drop(held);
