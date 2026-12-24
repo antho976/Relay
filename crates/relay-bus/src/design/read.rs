@@ -60,6 +60,7 @@ fn read_map(mut map: Map<String, Value>) -> Result<Node, String> {
         Some(kind) => kind.clone(),
     };
     NodeKind::deserialize(&kind).map_err(|e| format!("kind: {e}"))?;
+    super::looks::settle_heads(&mut map);
     let mut unread = Map::new();
     // Both spellings of one size do not read together: the alias waits aside.
     for (field, alias) in [("w", "width"), ("h", "height")] {
@@ -241,7 +242,7 @@ mod tests {
         assert_eq!((both.w, both.extra.get("width")), (10.0, Some(&json!(320))));
         assert_eq!(both.check_new().unwrap_err(), "w: give w or width, not both");
         let unread = Node::read(json!({"kind": "frame", "parent": "p", "width": "wide"})).unwrap();
-        assert!(unread.check_new().unwrap_err().starts_with("width: invalid type"), "{:?}", unread.check_new());
+        assert!(unread.check_new().unwrap_err().starts_with("width: give a number"), "{:?}", unread.check_new());
     }
 
     #[test]

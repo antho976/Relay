@@ -57,7 +57,9 @@ pub fn text_color(scene: &Scene, n: &Node) -> String {
         let ground = n.gradient.as_ref().and_then(|g| g.stops.first()).map(|s| s.color.clone()).or_else(|| fill_of(n)).unwrap_or_default();
         return if luminance(&ground) > 0.35 { DARK_TEXT } else { LIGHT_TEXT }.into();
     }
-    over(scene, scene.ancestors(&n.id).into_iter().filter(|id| *id != n.id)).into()
+    // A closed line's label sits on its fill.
+    let own = crate::design::shapes::closed_shape(n).then_some(n.id.as_str());
+    over(scene, own.into_iter().chain(scene.ancestors(&n.id).into_iter().filter(|id| *id != n.id))).into()
 }
 
 /// Dark or light, whichever reads on what `id` holds is drawn on: its own ground, else that of
@@ -71,9 +73,10 @@ fn over<'a>(scene: &Scene, mut holders: impl Iterator<Item = &'a str>) -> &'stat
     if luminance(ground.as_deref().unwrap_or(CANVAS)) > 0.35 { DARK_TEXT } else { LIGHT_TEXT }
 }
 
-/// The colour a node shows behind what is on it: its fill, or the middle of its gradient.
+/// The colour a node shows behind what is on it: its fill, or the middle of its gradient (a text's
+/// is its letters').
 pub fn ground_of(n: &Node) -> Option<String> {
-    match &n.gradient {
+    match n.gradient.as_ref().filter(|_| n.kind != NodeKind::Text) {
         Some(g) if !g.stops.is_empty() => {
             let mut stops = g.stops.clone();
             stops.sort_by(|a, b| a.at.total_cmp(&b.at));

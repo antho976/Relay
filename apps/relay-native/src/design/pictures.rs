@@ -884,7 +884,7 @@ pub(super) fn caption_ops(scene: &Scene, id: &str, caption: &str, text: String, 
             words.w_sizing = image.w_sizing.filter(|s| *s == Sizing::Fill);
             vec![NodeOp::Add { node: words, index: Some(index + 1) }]
         }
-        Layout::Row | Layout::Wrap => {
+        Layout::Row | Layout::Wrap | Layout::Grid => {
             let mut wrap = Node::new(NodeKind::Frame);
             wrap.id = frame.clone();
             wrap.parent = Some(parent.to_string());
