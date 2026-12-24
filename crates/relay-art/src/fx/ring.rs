@@ -181,11 +181,18 @@ pub fn trail(n: &Now) -> Glow {
         // Its two ends by time, not by length: they go at different speeds.
         let at = |p: &[V3], x: f32| { let t = x * (p.len() - 1) as f32; let i = (t as usize).min(p.len() - 2); let f = t - i as f32; let g = |k: isize| p[(i as isize + k).clamp(0, p.len() as isize - 1) as usize]; let (a, b, c, d) = (g(-1), g(0), g(1), g(2)); let (f2, f3) = (f * f, f * f * f); std::array::from_fn::<f32, 3, _>(|k| 0.5 * (2. * b[k] + (c[k] - a[k]) * f + (2. * a[k] - 5. * b[k] + 4. * c[k] - d[k]) * f2 + (3. * (b[k] - c[k]) + d[k] - a[k]) * f3)) };
         let size = a.size;
+        // It is the cut that shines: the wind-up before it, slow or the other way, does not.
+        let pace: Vec<f32> = (0..=FINE).map(|i| { let x = i as f32 / FINE as f32; len(sub(at(&far, (x + 0.02).min(1.)), at(&far, (x - 0.02).max(0.)))) }).collect();
+        let top = pace.iter().take(FINE / 2).fold(1e-6f32, |m, p| m.max(*p));
+        let mut cut = 1f32;
+        let cut: Vec<f32> = pace.iter().enumerate().map(|(i, p)| { if i > 3 { cut = cut.min(step(0.12, 0.55, p / top)); } cut }).collect();
+        // Its threads run out before the cut began, or they would all end on one line.
+        let end = (cut.iter().rposition(|c| *c > 0.5).unwrap_or(FINE) as f32 / FINE as f32).max(0.15);
         for j in 0..threads {
             let u = |k: u32| luck(seed, j as u32, k);
             let v = (j as f32 + 0.5) / threads as f32;
             // Threads of a stroke of paint: each as long and as bright as it happens to be.
-            let long = 0.45 + 0.55 * u(0).max(v * v);
+            let long = end * (0.35 + 0.65 * (0.75 * u(0)).max(v * v));
             let bright = (0.12 + 0.88 * u(1).powi(3)) * (0.1 + 0.9 * v.powf(1.7));
             let wide = blade * size / threads as f32 * (0.55 + 0.9 * u(2));
             let mut was: Option<(V3, V3)> = None;
@@ -195,7 +202,7 @@ pub fn trail(n: &Now) -> Glow {
                 // It curls in on itself a little as it ages.
                 let w = 1. - (1. - v) * size.min(1.) - 0.06 * x * x * u(3) * a.wild;
                 let place = add(p, mul(sub(q, p), w));
-                let k = 0.75 * there * bright * (1. - x / long).max(0.).powf(1.5) * (0.75 + 0.25 * (TAU * (x * 3. * (1. + u(4)) + u(5))).sin());
+                let k = 0.75 * cut[i] * there * bright * (1. - x / long).max(0.).powf(1.5) * (0.75 + 0.25 * (TAU * (x * 3. * (1. + u(4)) + u(5))).sin());
                 let c = mul(heat(&a.ramp, 0.95 * (1. - x / long).max(0.) * (0.45 + 0.55 * v) + 0.1), 1.05 * k);
                 if let Some((o, oc)) = was { out.push(Line { at: [o, place], r: [wide; 2], c: [oc, c], dot: false, hides: 0. }) }
                 was = Some((place, c));
@@ -205,7 +212,7 @@ pub fn trail(n: &Now) -> Glow {
         let mut was: Option<(V3, V3)> = None;
         for i in 0..=FINE {
             let x = i as f32 / FINE as f32;
-            let (p, c) = (at(&far, x), mul(a.ramp[0], 5.5 * there * (1. - x).powf(2.2)));
+            let (p, c) = (at(&far, x), mul(a.ramp[0], 5.5 * cut[i] * there * (1. - x / end).max(0.).powf(1.8)));
             if let Some((o, oc)) = was {
                 out.push(Line { at: [o, p], r: [blade * 0.0045 * (1.3 - x); 2], c: [oc, c], dot: false, hides: 0. });
                 out.push(Line { at: [o, p], r: [blade * 0.03; 2], c: [mul(a.ramp[1], 0.16 * lum(oc)), mul(a.ramp[1], 0.16 * lum(c))], dot: false, hides: 0. });
@@ -215,12 +222,12 @@ pub fn trail(n: &Now) -> Glow {
         out.push(Line { at: [near[0], far[0]], r: [blade * 0.03; 2], c: [mul(a.ramp[1], 0.35 * there), mul(a.ramp[1], 0.9 * there)], dot: false, hides: 0. });
         for i in 0..(70. * a.sparks) as u32 {
             let u = |k: u32| luck(seed ^ 0x5b, i, k);
-            let x = u(0).powf(1.4);
+            let x = u(0).powf(1.4) * end;
             let (p, q) = (at(&near, x), at(&far, x));
             let v = 1. - 0.5 * u(1) * u(1);
             let on = sub(at(&far, (x - 0.02).max(0.)), at(&far, (x + 0.02).min(1.)));
             let p = add(add(p, mul(sub(q, p), v)), mul(way(seed, i, 2), blade * 0.12 * x * u(5)));
-            let k = there * (1. - x).powf(1.2) * u(6);
+            let k = cut[(x * FINE as f32) as usize] * there * (1. - x / end).max(0.).powf(1.2) * u(6);
             out.push(Line { at: [p, sub(p, mul(on, 0.5 * u(7)))], r: [blade * (0.002 + 0.004 * u(8)); 2], c: [mul(heat(&a.ramp, 0.9), 2.4 * k), mul(heat(&a.ramp, 0.6), k)], dot: true, hides: 0. });
         }
         g.lines.push(out);
