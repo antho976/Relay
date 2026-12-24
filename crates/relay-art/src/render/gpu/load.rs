@@ -7,6 +7,7 @@ use super::{shoot::Job, store::Store};
 use crate::render::light::{Gobo, Group, Light, Lit, Shape, World, MOST};
 use crate::render::material::{Holes, Laid, Material};
 use crate::render::scene::{closes, Thing};
+use crate::tex::grain;
 use bytemuck::{Pod, Zeroable};
 use relay_mesh::math::{cross, len, sub, unit, V3};
 use relay_mesh::{Data, Mesh};
@@ -55,7 +56,7 @@ pub(super) struct Setup {
     pub table: u32,
     pub pool_mask: u32,
     pub samples: u32,
-    pub pad: u32,
+    pub tiles: u32,
     pub noise: f32,
     pub goes_wide: f32,
     pub band_top: u32,
@@ -64,6 +65,8 @@ pub(super) struct Setup {
     pub steps: u32,
     pub goes_hi: V3,
     pub movers: u32,
+    pub pixel: [f32; 2],
+    pub pad: [u32; 2],
 }
 
 /// Bits of [`Setup::flags`].
@@ -132,7 +135,8 @@ struct Mat {
     pics: [u32; 4],
     table: u32,
     table_ior: f32,
-    pad: [u32; 2],
+    grain: u32,
+    grain_by: f32,
 }
 
 #[repr(C)]
@@ -225,6 +229,15 @@ fn pic(store: &mut Store, card: (&wgpu::Device, &wgpu::Queue), l: &Laid) -> Resu
     store.own(card.0, card.1, &words)
 }
 
+/// How the fine tiles lie on a set, as grain.wgsl has it; `used` gets a bit for each tile that is named.
+fn fine(store: &mut Store, card: (&wgpu::Device, &wgpu::Queue), l: &Arc<grain::Laid>, used: &mut u64) -> Result<u32, String> {
+    let (side, px) = l.parts();
+    let owner: std::sync::Weak<dyn std::any::Any + Send + Sync> = Arc::<grain::Laid>::downgrade(l);
+    let (at, k) = store.known(card.0, card.1, owner, px.as_flattened())?;
+    *used |= *store.facts.entry(key(&[b"tiles", &k])).or_insert_with(|| px.iter().fold(0, |a, p| a | 1 << (p[0] & 63) | 1 << (p[1] & 63)));
+    store.own(card.0, card.1, &[at, side as u32, l.metres.to_bits(), l.strength.to_bits()])
+}
+
 /// The colour a corner has, its place and so on, one after another: only what the mesh has.
 fn layer(store: &mut Store, card: (&wgpu::Device, &wgpu::Queue), m: &Mesh, name: &str) -> Result<Option<(u32, [u8; 32])>, String> {
     let (d, q) = card;
@@ -263,7 +276,7 @@ fn named(job: &Job) {
             let Material {
                 name: _, color: _, color_map: _, alpha: _, holes: _, metal: _, rough: _, orm_map: _, normal_map: _, emit: _, emit_map: _, coat: _, coat_rough: _, glass: _, ior: _, shine: _,
                 thin: _, absorb: _, soft: _, over: _, sheen: _, wear: _, dirt: _, tint: _, guessed: _, table: _,
-                other: _, cover: _, water: _, grain: _, // refused in draw.rs
+                grain: _, other: _, cover: _, water: _, // the last three: refused in draw.rs
             } = m;
         }
     }
@@ -300,6 +313,7 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
     let mut asks = false;
     let mut tri = 0u32;
     let mut going = Going::new(job.moments.len());
+    let mut tiles = 0u64;
     for (i, t) in job.moments[job.moments.len() / 2].iter().enumerate() {
         let m = t.mesh;
         let faces = m.corners() / 3;
@@ -364,12 +378,13 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
                 Some(g) => { let (ior, t) = g.parts(); (store.list(gpu.0, gpu.1, bytemuck::cast_slice(t))?.0, ior) }
                 None => (NONE, 0.),
             };
+            let (grain, grain_by) = match &o.grain { Some((g, by)) => (fine(store, gpu, g, &mut tiles)?, *by), None => (NONE, 0.) };
             let bit = |on: bool, b: u32| if on { b } else { 0 };
             mats.push(Mat {
                 color: o.color, alpha: o.alpha, emit: o.emit, metal: o.metal, absorb: o.absorb, rough: o.rough, sheen: o.sheen, soft: o.soft,
                 wear: o.wear.unwrap_or_default(), coat: o.coat, dirt: o.dirt.unwrap_or_default(), coat_rough: o.coat_rough, glass: o.glass, ior: o.ior, shine: o.shine, over: o.over,
                 flags: match o.holes { Holes::None => 0, Holes::Cut(_) => 1, Holes::Blend => 2 } | bit(o.thin, 4) | bit(o.tint, 8) | bit(o.wear.is_some(), 16) | bit(o.dirt.is_some(), 32),
-                cut: if let Holes::Cut(at) = o.holes { at } else { 0. }, bumpy: o.normal_map.as_ref().map_or(0., |n| n.1), group: NONE, pics, table, table_ior, pad: [0; 2],
+                cut: if let Holes::Cut(at) = o.holes { at } else { 0. }, bumpy: o.normal_map.as_ref().map_or(0., |n| n.1), group: NONE, pics, table, table_ior, grain, grain_by,
             });
         }
         // Faces that rays have to ask about lie in a part of the tree of their own: the rest cost no questions.
@@ -449,6 +464,15 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
         s.flags |= on::LIT_SEEN;
     }
     world(store, gpu, job.world, &mut s)?;
+    // Each fine tile that is named: where it lies, and its two sides.
+    let mut words = vec![NONE; if tiles == 0 { 0 } else { 63 * 3 }];
+    for n in (1..64u8).filter(|n| tiles >> n & 1 == 1) {
+        if let Some(t) = grain::drawn(n) {
+            let at = store.made(gpu.0, gpu.1, key(&[b"tile", &grain::LIBRARY.to_le_bytes(), &[n]]), || t.copies().iter().flatten().map(|p| u32::from_le_bytes(*p)).collect())?.0;
+            words[(n as usize - 1) * 3..][..3].copy_from_slice(&[at, t.size[0].to_bits(), t.size[1].to_bits()]);
+        }
+    }
+    s.tiles = store.own(gpu.0, gpu.1, &words)?;
     s.table = store.list(gpu.0, gpu.1, bytemuck::cast_slice(crate::render::surface::given()))?.0;
 
     // Trees over what is new, and one over all that stand in the picture.

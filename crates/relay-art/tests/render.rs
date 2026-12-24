@@ -384,9 +384,7 @@ fn a_call_brings_the_same_by_the_card() {
         for file in ["path", "glow", "normal", "depth"].into_iter().filter(|f| !hand[f].is_null()) {
             let ((_, _, a), (_, _, b)) = (open(&t.read(&card[file])), open(&t.read(&hand[file])));
             let (off, most) = a.iter().zip(&b).fold((0u64, 0), |(s, m), (a, b)| (s + a.abs_diff(*b) as u64, m.max(a.abs_diff(*b))));
-            // The card's cleaner does not know fine work yet (`Film::graven`): 0.1 for it too once it does.
-            let may = if clean { 0.8 } else { 0.1 };
-            assert!(a.len() == b.len() && off as f64 <= a.len() as f64 * may, "{what}, cleaned {clean}, {file}: {} of 255 off, {most} at most", off as f64 / a.len() as f64);
+            assert!(a.len() == b.len() && off as f64 <= a.len() as f64 * 0.1, "{what}, cleaned {clean}, {file}: {} of 255 off, {most} at most", off as f64 / a.len() as f64);
         }
     }
 }
